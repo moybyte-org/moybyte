@@ -75,6 +75,7 @@ import moy_carts
 from moy_carts import PAYLOADS
 from moy_store_base import builtin_name
 import ui_draw as _ui_draw
+import ui_cover as _ui_cover
 RUN_ONLY = ("palette",)
 _RESLIM_DROPS = PAYLOADS + RUN_ONLY
 _SLIM_DROPS = _RESLIM_DROPS + ("icon_rows",)
@@ -163,6 +164,10 @@ class CartManager:
         duplicate, delete, install, removal and the browser sync's re-scan),
         and `app_context`'s `Carts.apply`."""
         if items:
+            gone = set(c.get("title") for c in self.all)
+            gone.difference_update(c.get("title") for c in items)
+            if gone:
+                _ui_cover.forget(gone)   # a title tile the shelf no longer shows
             self.all = list(items)
             self.gen += 1
             ws = self.ws
@@ -176,6 +181,7 @@ class CartManager:
             # nothing (what this did before #209 landing C) let slim()'s bake
             # hit the STALE entry and make it permanent.
             ws.covers.invalidate(paths)
+            _perms().forget_signed(paths)  # a changed folder's native modules are read again
             self.slim(paths)               # #66: bake the new entries' icons, mark them lazy
             ws.launcher.set_items(ws.home.launcher_view_items())   # #105: keep an active filter
             if ws.projects_grid is not None:

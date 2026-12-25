@@ -551,11 +551,11 @@ class BoardCheck:
         rec = sh.get("record") if isinstance(sh.get("record"), dict) else {}
         out = []
         for c in carts:
-            p = _ci.plan(c, sh.get("chip"), sh.get("fmt"), bool(sh.get("ranges")))
-            folder = _cart_path(self.board.root, c["folder"])
-            present = _exists(folder)
             entry = rec.get(c["folder"])
             entry = entry if isinstance(entry, dict) else None
+            p = _ci.plan(c, sh.get("chip"), sh.get("fmt"), bool(sh.get("ranges")), None, entry)
+            folder = _cart_path(self.board.root, c["folder"])
+            present = _exists(folder)
             man = None
             if present and (entry is None or entry.get("id") != c["id"]
                             or _ci.is_official(c)):

@@ -1,0 +1,14 @@
+{
+  "format": "moy-3",
+  "title": "Code Race",
+  "id": "elf.code_race",
+  "runtime": "wasm",
+  "main": "main.wasm",
+  "memory": 4,
+  "canvas": "128x128",
+  "moybyte": {
+    "type": "game",
+    "native": [],
+    "permissions": ["full_access"]
+  }
+}

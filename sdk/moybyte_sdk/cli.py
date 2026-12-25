@@ -88,7 +88,7 @@ UITREE_EXT = "moybyte.uitree"
 WASM_OS = "moybyte.os"
 # Moybyte's own extensions a compiled cart imports from by their names
 # (native/moycore/moycore_wasm_ext.h, sdk/include/moybyte/cart.h).
-WASM_CART_EXTS = ("moybyte.scenes", "moybyte.images", "moybyte.prefs")
+WASM_CART_EXTS = ("moybyte.scenes", "moybyte.images", "moybyte.prefs", "moybyte.world")
 # A WASI program's own files: WASI's path calls, which reach only the folder
 # its `files` permission names, beside its moybyte.os `files_*` rows; read
 # from its source, the C library's file calls.
@@ -672,7 +672,49 @@ def check_cart(cart):
         b = _base(p)
         if b in inferable and b not in used_any and b not in USED_UNCALLED:
             warnings.append('"%s" is declared and nothing the cart calls needs it' % p)
+    warnings += front_warnings(man, cart)
     return errors, warnings, notes
+
+
+# What keeps a game off the kernel's front, by the rule's clause
+# (native/moy_play/moy_play.h, THE NATIVE GAME IN FRONT and the rule above it).
+FRONT_WHY = {
+    "permission": 'a permission outside graphics, input, audio, multiplayer, and, for a '
+                  'native or compiled game, full_access and "files:<folder>"',
+    "import": "it imports a row the Python console serves",
+    "type": 'its "type" is not "game"',
+    "runtime": "its runtime has no VM-free run",
+}
+
+
+def front_warnings(man, cart):
+    """A warning for each module of a game that the console would play through
+    its Python frame instead of the kernel's front, which draws a compiled or
+    native game's frames with no Python a frame: the console's own rule's
+    verdict (moy_play.census, the C the Player launches with). Nothing where
+    the rule's C does not build here, or the cart is not a game."""
+    ven = man.get(VENDOR_KEY) if isinstance(man, dict) else None
+    ven = ven if isinstance(ven, dict) else {}
+    rt = man.get("runtime") if isinstance(man, dict) else None
+    if ven.get("type", "game") != "game" or rt not in ("lua", "wasm", "elf"):
+        return []
+    try:
+        from runtime import moy_play
+    except Exception:  # noqa: BLE001 -- no C compiler: nothing to judge with
+        return []
+    tiers = (["elf"] if ven.get("native") else []) + (["wasm"] if rt == "wasm" else [])
+    out = []
+    for tier in tiers or [None]:
+        try:
+            v = moy_play.census(cart, tier=tier)
+        except Exception:  # noqa: BLE001
+            return out
+        if v is None or v[1] or v[2] == "native":
+            continue
+        out.append("the %s module plays through the console's Python frame, not the "
+                   "kernel's front, which costs it frame time on a board: %s (%s)"
+                   % (tier or v[0], FRONT_WHY.get(v[2], v[2]), v[2]))
+    return out
 
 
 def cmd_check(a):

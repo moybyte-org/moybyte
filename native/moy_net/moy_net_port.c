@@ -40,10 +40,15 @@ void moy_net_sleep_ms(uint32_t ms) {
     vTaskDelay(moy_ticks_by(ms ? ms : 1));
 }
 
-// The kernel's small-block pool first (moy_kernel.h): the decoded keys live
-// for the board's life, made at the first check.
+// PSRAM.
 void *moy_net_alloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_SMALL | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+}
+
+// A table kept for the board's life from its first use (the decoded keys,
+// the web sign-in's state): the region whatever its size.
+void *moy_net_alloc_lasting(size_t n) {
+    return moy_kalloc(n, MOY_LIFE_BOARD, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
 }
 
 void moy_net_free(void *p) {
@@ -73,7 +78,11 @@ void moy_net_sleep_ms(uint32_t ms) {
 }
 
 void *moy_net_alloc(size_t n) {
-    return moy_kalloc(n ? n : 1, MOY_KMEM_ZERO);
+    return moy_kalloc(n ? n : 1, MOY_LIFE_KEPT, MOY_KMEM_ZERO);
+}
+
+void *moy_net_alloc_lasting(size_t n) {
+    return moy_kalloc(n ? n : 1, MOY_LIFE_BOARD, MOY_KMEM_ZERO);
 }
 
 void moy_net_free(void *p) {
@@ -436,6 +445,8 @@ int moy_gpio_sense(int pin) {
 #include "esp_flash_partitions.h"
 #include "esp_image_format.h"
 #include "esp_ota_ops.h"
+#include "esp_cpu.h"
+#include "esp_memory_utils.h"
 #include "esp_partition.h"
 #include "mbedtls/net_sockets.h"
 #include "mbedtls/platform_time.h"
@@ -458,6 +469,8 @@ extern int esp_crt_verify_callback(void *buf, mbedtls_x509_crt *crt, int depth,
 #include "moy_kernel.h"
 #pragma weak moy_kernel_watchdog
 #pragma weak moy_kernel_feed
+#pragma weak moy_kernel_watch_off
+#pragma weak moy_kernel_watch_on
 
 static void tick(void) {
     static uint32_t last;
@@ -514,7 +527,7 @@ int moy_conn_verifies(void) {
 #define SEEN_STEP 86400
 
 static mbedtls_time_t (*s_clock)(mbedtls_time_t *);
-static int64_t s_floor, s_seen_kept;
+static int64_t s_floor, s_seen, s_seen_kept;
 
 static int64_t answer(void) {
     int64_t at = 0;
@@ -542,9 +555,19 @@ static void seen_raise(int64_t t) {
     if (t <= s_floor) {
         return;
     }
-    s_floor = t;
+    s_floor = s_seen = t;
+}
+
+// Kept by whichever verified handshake runs on an internal stack: NVS is flash,
+// and a flash write from a PSRAM stack (moy_fetch's worker) aborts
+// (moy_kvfs.c, A WRITE NEEDS AN INTERNAL STACK).
+static void seen_keep(void) {
+    int64_t t = s_seen;
     nvs_handle_t h;
-    if (t - s_seen_kept >= SEEN_STEP && nvs_open(SEEN_NS, NVS_READWRITE, &h) == ESP_OK) {
+    if (t - s_seen_kept < SEEN_STEP) {
+        return;
+    }
+    if (!esp_ptr_external_ram((const void *)esp_cpu_get_sp()) && nvs_open(SEEN_NS, NVS_READWRITE, &h) == ESP_OK) {
         if (nvs_set_i64(h, SEEN_KEY, t) == ESP_OK && nvs_commit(h) == ESP_OK) {
             s_seen_kept = t;
         }
@@ -649,8 +672,14 @@ int moy_conn_open(const char *host, uint16_t port, int tls, void **out) {
     memset(&hints, 0, sizeof(hints));
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
-    tick();
-    if (getaddrinfo(host, ps, &hints, &ai) != 0 || ai == NULL) {
+    // lwIP gives a server that does not answer about 7 s and asks up to
+    // three, in one call: past the watchdog's 15 s.
+    bool off = moy_kernel_watch_off != NULL && moy_kernel_watch_off();
+    int found = getaddrinfo(host, ps, &hints, &ai);
+    if (off) {
+        moy_kernel_watch_on();
+    }
+    if (found != 0 || ai == NULL) {
         return -EHOSTUNREACH;
     }
     conn_t *c = moy_net_alloc(sizeof(conn_t));
@@ -753,6 +782,7 @@ int moy_conn_open(const char *host, uint16_t port, int tls, void **out) {
     #if defined(CONFIG_MBEDTLS_CERTIFICATE_BUNDLE)
     if (c->seen != 0 && mbedtls_ssl_get_verify_result(&c->ssl) == 0) {
         seen_raise(c->seen);
+        seen_keep();
     }
     #endif
     *out = c;
@@ -1298,7 +1328,7 @@ static int s_open, s_closed;
 int moy_slot_open(uint32_t size, uint32_t *cap) {
     *cap = moy_slot_host_cap;
     moy_kfree(moy_slot_host_data);
-    moy_slot_host_data = moy_kalloc(moy_slot_host_cap ? moy_slot_host_cap : 1, MOY_KMEM_LIBC);
+    moy_slot_host_data = moy_kalloc(moy_slot_host_cap ? moy_slot_host_cap : 1, MOY_LIFE_KEPT, MOY_KMEM_LIBC);
     moy_slot_host_n = 0;
     s_open = 1;
     s_closed = 0;
@@ -1385,7 +1415,7 @@ int moy_inst_open(uint32_t size, uint32_t *cap) {
         return -EFBIG;
     }
     moy_kfree(moy_inst_host_data);
-    moy_inst_host_data = moy_kalloc(*cap, MOY_KMEM_LIBC);
+    moy_inst_host_data = moy_kalloc(*cap, MOY_LIFE_KEPT, MOY_KMEM_LIBC);
     if (moy_inst_host_data == NULL) {
         return -ENOMEM;
     }

@@ -516,11 +516,12 @@ def sram_parts(esp32=None, kernel=None, moycore=None):
     display (`moy_kernel.bands`), and the Lua heap's internal bytes for the
     VM while a Lua run is up (`alloc_stats`). `kalloc` is the internal SRAM
     the kernel's allocator holds (`moy_kernel.kalloc_sites`, None where it
-    keeps no table) and `sites` its rows, (return address, bytes, blocks):
+    keeps no table) and `sites` its rows, (return address, bytes, blocks, spare):
     which code holds it. `unnamed` is the heap's used bytes less the parts'
     heap blocks and `kalloc`: IDF's drivers (the radio's buffers
     once it is up, USB's records, the I2S DMA), libc and every block no part
-    names. A static stack (IDF's idle tasks) is internal SRAM outside the
+    names. The heap's total counts ESP-IDF's DMA pool, a heap inside the heap
+    (`moy_kernel.sram_pool`), once. A static stack (IDF's idle tasks) is internal SRAM outside the
     heap: its part counts it and `unnamed` does not. Read once at a probe:
     a heap walk per task."""
     tasks = getattr(kernel, "tasks", None)
@@ -532,6 +533,7 @@ def sram_parts(esp32=None, kernel=None, moycore=None):
         free += r[1]
         low += r[3]
         big = max(big, r[2])
+    total -= kernel.sram_pool()
     parts = {p: 0 for p in SRAM_PARTS}
     for part, names in SRAM_HAS.items():
         if not _importable(names):
@@ -605,7 +607,7 @@ def sram_line(esp32=None, kernel=None, moycore=None):
         out.append(" %s=%s" % (p, _num(got["parts"][p])))
     out.append(" kalloc=%s" % _num(got["kalloc"]))
     out.append(" sites=" + ",".join(
-        "%x:%d:%d" % r for r in sorted(got["sites"], key=lambda r: -r[1])))
+        "%x:%d:%d" % r[:3] for r in sorted(got["sites"], key=lambda r: -r[1])))
     out.append(" tasks=" + ",".join(
         "%s:%s:%d" % (name.replace(" ", "_").replace(",", "_").replace(":", "_"), part, n)
         for name, part, n in got["tasks"] if n))
@@ -779,7 +781,7 @@ def owners_line(moycore=None, moy_mem=None, covers=None):
 LEDGER_FIELDS = ("psram_free", "psram_largest", "table_cap", "table_used", "table_high",
                  "rows", "rows_high", "refused", "over", "cache_refused", "drops",
                  "drop_bytes", "strays", "stale", "caches", "cache_bytes", "posts",
-                 "reserved", "runs")
+                 "reserved", "runs", "reserve", "step", "spare_bytes", "spare_pages")
 
 
 def ledger_line(moy_mem=None, gc=None):

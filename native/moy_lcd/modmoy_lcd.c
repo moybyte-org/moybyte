@@ -498,7 +498,7 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
     // Framebuffers in PSRAM, bounce buffers in internal DMA-capable SRAM.
     // Allocated BEFORE the bus so a memory failure leaves nothing half-built.
     for (int i = 0; i < nfbs; i++) {
-        s_fbs[i] = moy_kalloc(MOY_LCD_FB_BYTES, MOY_KMEM_PSRAM);
+        s_fbs[i] = moy_kalloc(MOY_LCD_FB_BYTES, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
         if (s_fbs[i] == NULL) {
             moy_lcd_free_all();
             *what = "no PSRAM framebuffer";
@@ -556,7 +556,7 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
     MOY_LCD_TRY(esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t)MOY_LCD_SPI_HOST,
                                            &io_cfg, &s_io), "panel_io_spi");
     if (s_turn == NULL) {
-        moy_mutex_t *turn = moy_kalloc(sizeof *turn, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE);
+        moy_mutex_t *turn = moy_kalloc(sizeof *turn, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE);
         if (turn != NULL) {
             moy_mutex_init(turn, true);
             s_turn = turn;

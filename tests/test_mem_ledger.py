@@ -10,10 +10,15 @@ CACHES, made only from headroom, dropped in the declared order on the VM's
 task alone, and the chaos lever. Phase 5's: THE RUNS, a run's need held as a
 reservation the reserve counts, and THE SHORTFALL, posted to the VM's task."""
 
+import os
+import sys
+
 import pytest
 
 from runtime import moy_mem as mm
 from runtime import moy_play as mp
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
 
 KIB, MIB = 1024, 1 << 20
 CONSOLES = ("tdeck", "guition_s3", "cores3", "p4", "guition_p4", "elecrow_p4")
@@ -254,6 +259,7 @@ def test_the_glass_books_its_buffers_by_use():
     (native/moy_glass/moy_buf.h, THE LEDGER): the glass's own under GLASS, a
     cart owner's under PROCS, the CACHE role and the pool under CACHE."""
     from runtime import glass_binding as g
+    g.evict()                               # what an earlier check pooled
     k0, c0, x0 = mm.held(mm.GLASS), mm.held(mm.PROCS), mm.held(mm.CACHE)
     o = g.owner("t_ledger")
     a = g.buf(300, g.ROLE_SCRATCH)
@@ -491,6 +497,128 @@ def test_a_cache_is_made_only_from_headroom(s3_line):
     mm.give(ok)
     mm.give(filler)
     assert not mm.cached(ok)
+
+
+def test_a_cache_of_pages_counts_what_its_runs_hold_beside_its_bytes(s3_line):
+    """A cache made of pages takes the heap its bytes and what its runs hold
+    beside them (a run's front and tail, `held`), and the stats' cache bytes
+    count both: the heap's free bytes and the cache bytes move by the same
+    amount when it is made and when it goes, which a check that sets one
+    against the other (the pause menu's, tests/glass/test_carts.py) rests on.
+    A cache that is one heap block counts its own bytes."""
+    mm.fake_pages(256 * KIB)
+    mm.fake_front(12 * KIB)
+    free0, bytes0 = mm.stats()[0], mm.stats()[CACHE_BYTES]
+    page = mm.cache_raw(mm.HELD_PAGE, 1200 * KIB, flags=mm.KMEM_PSRAM | mm.KMEM_PAGES)
+    assert page and mm.fake_read()[4] == 1, "made as pages"
+    free1, bytes1 = mm.stats()[0], mm.stats()[CACHE_BYTES]
+    assert free0 - free1 == 1212 * KIB, "the fake's block of pages holds its front"
+    assert bytes1 - bytes0 == free0 - free1
+    flat = mm.cache_raw(mm.STAMP, 100 * KIB)
+    assert flat and mm.fake_read()[4] == 1
+    assert mm.stats()[CACHE_BYTES] - bytes1 == 100 * KIB
+    mm.give(flat)
+    mm.give(page)
+    assert (mm.stats()[0], mm.stats()[CACHE_BYTES]) == (free0, bytes0)
+    mm.fake_front(0)
+    mm.fake_pages(0)
+
+
+SPARE_BYTES, SPARE_PAGES = 21, 22
+
+
+def test_the_spare_is_the_caches_a_take_would_drop_and_no_other_block(s3_line):
+    """What the drift, the end's free and room, and the residue count as free
+    (tools/perf_pass.py, THE SPARE): a held cache is not in it, nor a cache
+    made a row's block again, and the drops give back exactly it."""
+    mm.fake_pages(256 * KIB)
+    flat, page = mm.cache_raw(mm.STAMP, 100 * KIB), \
+        mm.cache_raw(mm.SNAPSHOT, 600 * KIB, flags=mm.KMEM_PSRAM | mm.KMEM_PAGES)
+    held, kept = mm.cache_raw(mm.HELD_PAGE, 300 * KIB), mm.cache_raw(mm.STRIP, 40 * KIB)
+    mm.hold(held)
+    assert mm.uncache(kept, mm.kind_row(mm.BUFS)) == mm.OK
+    st = mm.stats()
+    assert st[SPARE_BYTES] == 700 * KIB and st[SPARE_PAGES] == 600 * KIB
+    assert st[CACHE_BYTES] == 1000 * KIB, "the held one is a cache still"
+    assert [mm.fake_block(p)[1] for p in (flat, page, held, kept)] == [True, True, False, False]
+    free = st[0]
+    while mm.drop(8 * MIB - 1 * MIB, True):
+        pass
+    assert mm.stats()[0] == free + 700 * KIB and mm.stats()[SPARE_BYTES] == 0
+    assert mm.cached(held) and mm.fake_block(kept) == (40 * KIB, False)
+    mm.unhold(held)
+    assert mm.stats()[SPARE_BYTES] == 300 * KIB
+    mm.give(held)
+    mm.give(kept)
+    mm.fake_pages(0)
+
+
+def test_the_passs_drop_leaves_a_held_cache_and_no_other(s3_line, monkeypatch):
+    """perf_pass.DROP_CACHES, the word the end probe and the soak drop with,
+    on the ledger itself: a held cache among them stops no drop, and none is
+    made until the lever goes back."""
+    import sys
+    import perf_pass as pp
+    monkeypatch.setitem(sys.modules, "moy_mem", mm)
+    stamp, held, strip = (mm.cache_raw(o, n * KIB) for o, n in
+                          ((mm.STAMP, 300), (mm.SNAPSHOT, 200), (mm.STRIP, 100)))
+    mm.hold(held)
+    free = mm.stats()[0]
+    assert eval(pp.DROP_CACHES) == 0
+    assert not mm.cached(stamp) and not mm.cached(strip) and mm.cached(held)
+    assert mm.stats()[0] == free + 400 * KIB
+    assert not mm.cache_raw(mm.STAMP, 4 * KIB)
+    mm.chaos(mm.CHAOS_OFF)
+    again = mm.cache_raw(mm.STAMP, 4 * KIB)
+    assert again
+    mm.unhold(held)
+    mm.give(held)
+    mm.give(again)
+
+
+def _census(site, p):
+    """The census of `site`, which asked for the block at `p` alone, from
+    the row a board's kalloc_sites gives of it."""
+    import perf_pass as pp
+    n, spare = mm.fake_block(p)
+    return pp.census([(1, n, 1, n if spare else 0)], {1: site})
+
+
+def test_a_cache_left_is_no_residue_until_somebody_holds_it(s3_line):
+    import perf_pass as pp
+    p = mm.cache_raw(mm.SNAPSHOT, 200 * KIB)
+    assert pp.residue({}, _census("px_cache", p)) == []
+    mm.hold(p)
+    assert pp.residue({}, _census("px_cache", p)) == ["px_cache"]
+    mm.unhold(p)
+    assert mm.uncache(p, mm.kind_row(mm.GLASS)) == mm.OK
+    assert pp.residue({}, _census("px_cache", p)) == ["px_cache"]
+    mm.give(p)
+    q = mm.take(mm.kind_row(mm.BUFS), 5000)
+    assert pp.residue({}, _census("mem_buf", q)) == ["mem_buf"]
+    mm.give(q)
+
+
+def test_a_refused_holder_is_told_when_a_cache_would_fit(s3_line):
+    """`cache_fits` answers as `cache` would, without a count or a word: no
+    while a run's reservation takes the headroom, yes once it ended; and no
+    for a size the heap had no block for, until more bytes are free."""
+    n, refused = 200 * KIB, mm.stats()[CACHE_REFUSED]
+    assert mm.cache_fits(n)
+    assert mm.need(7 * MIB, 1 * MIB), mm.why()
+    assert not mm.cache_fits(n)
+    mm.need_end()
+    assert mm.cache_fits(n) and mm.stats()[CACHE_REFUSED] == refused
+    filler = _down_to(KEEP + 4 * STEP)          # past where the largest block is asked
+    mm.fake_largest(64 * KIB)
+    assert mm.cache_fits(n) and not mm.cache_raw(mm.STAMP, n)
+    assert "the heap gave none" in mm.why()
+    assert not mm.cache_fits(n) and not mm.cache_fits(2 * n) and mm.cache_fits(n // 8)
+    mm.fake_largest(0)
+    mm.give(filler)
+    p = mm.cache_raw(mm.STAMP, n)
+    assert p and mm.cache_fits(n)
+    mm.give(p)
 
 
 def test_near_the_line_a_cache_leaves_the_largest_block_a_step(s3_line):
@@ -759,6 +887,67 @@ def test_a_runs_need_drops_caches_until_it_fits_and_holds_its_room(s3_line):
     mm.give(filler)
 
 
+def test_what_more_a_module_plays_better_with_is_held_for_it_or_not_promised(s3_line):
+    """A module's `heap` with a fifth number (runtime/system/cart_modules.py):
+    the room the run is told of is free when it is told, the caches that were
+    in it dropped, and stays free until its start has taken it from a task
+    that can drop nothing; where the drops cannot make it, half a megabyte beside
+    it, the run is told 0 and the stated need alone stays held."""
+    from runtime.run.elf_run import ElfRuntime
+    rt = ElfRuntime.__new__(ElfRuntime)
+    rt.pages = lambda: 256 * KIB
+    more = 2 * MIB
+    stated = (3 * MIB, 1 * MIB)
+    for free, told in ((5 * MIB + 812 * KIB, 2048), (5 * MIB + 212 * KIB, 0)):
+        filler = _down_to(free)
+        stamp = mm.cache_raw(mm.STAMP, 600 * KIB)
+        assert stamp and mm.need(*stated)
+        cart = {"heap": (2 * MIB, 1 * MIB, 0, 0, more)}
+        rt.hold(cart, stated)
+        assert cart["room_kib"] == told
+        assert mm.cached(stamp) == (not told), "dropped for the room, or left where it cannot make it"
+        held = stated[0] + (more if told else 0)
+        assert mm.stats()[RESERVED] == held
+        assert not mm.cache_raw(mm.STAMP, 1 * MIB), "no cache comes back into it"
+        mm.elsewhere(True)
+        takes = [mm.take(mm.kind_row(mm.PROCS), 1 * MIB) for _ in range(held // MIB)]
+        mm.elsewhere(False)
+        assert all(takes), mm.why()
+        for p in takes:
+            mm.give(p)
+        mm.need_end()
+        if not told:
+            mm.uncache(stamp, 0)
+        mm.give(filler)
+    cart = {"heap": (2 * MIB, 1 * MIB, 0, 0, 0)}
+    rt.hold(cart, stated)
+    assert "room_kib" not in cart and not mm.heap_lent()
+
+
+def test_a_start_with_no_pages_has_the_caches_dropped_past_what_it_states(s3_line):
+    """An S3's free bytes lie in pieces, some too small for a module's blocks:
+    the caches go for half a megabyte past the stated need, or a quarter, where
+    they hold it, and the reservation stays the stated one."""
+    from runtime.run.elf_run import ElfRuntime
+    rt = ElfRuntime.__new__(ElfRuntime)
+    rt.pages = lambda: 0
+    stated = (3 * MIB, 1 * MIB)
+    cart = {"heap": (2 * MIB, 1 * MIB, 0, 0, 0)}
+    # beside a cache of 300 KB: what is free, and whether dropping it helps
+    for free, drops in ((3 * MIB + 312 * KIB, True), (3 * MIB + 100 * KIB, True), (4 * MIB, False)):
+        stamp = mm.cache_raw(mm.STAMP, 300 * KIB)
+        filler = _down_to(free)
+        assert stamp, mm.why()
+        assert mm.need(*stated), mm.why()
+        rt.hold(cart, stated)
+        assert mm.cached(stamp) == (not drops), (free, drops)
+        assert mm.stats()[RESERVED] == stated[0]
+        mm.need_end()
+        if mm.cached(stamp):
+            mm.uncache(stamp, 0)
+        mm.give(filler)
+
+
 def test_a_need_counts_what_other_runs_have_still_to_take(s3_line):
     filler = _down_to(4 * MIB)
     a = mm.row(mm.PROCS, "a run")
@@ -789,3 +978,127 @@ def test_a_need_the_caches_cannot_make_is_refused_naming_the_run_and_the_fix(s3_
     assert mm.need_row(r, 64, 0) == mm.STALE and "no live row" in mm.why()
     mm.give(a)
     mm.give(filler)
+
+
+# -- THE REGION and THE MARK (native/moy_kernel/moy_kmem.h; G4 of
+# native/moy_kernel/memory_lifetimes_2026-12.md) -----------------------------------------
+
+
+@pytest.mark.parametrize("n,life,flags,region", [
+    (64 * KIB, mm.LIFE_BOARD, mm.KMEM_PSRAM, True),       # a lasting table, any size
+    (16, mm.LIFE_KEPT, mm.KMEM_PSRAM, True),              # a small kept block
+    (1024, mm.LIFE_KEPT, mm.KMEM_PSRAM, True),
+    (1025, mm.LIFE_KEPT, mm.KMEM_PSRAM, False),           # a bigger one: the heap
+    (64 * KIB, mm.LIFE_KEPT, mm.KMEM_PSRAM, False),
+    (64, mm.LIFE_RUN, mm.KMEM_PSRAM, False),              # a run's: the heap's low end
+    (64, mm.LIFE_BRIEF, mm.KMEM_PSRAM, False),
+    (64, mm.LIFE_BOARD, mm.KMEM_INTERNAL, False),         # internal SRAM has no region
+    (64, mm.LIFE_KEPT, 0, False),                         # the C library's rule
+    (64, mm.LIFE_BOARD, mm.KMEM_PSRAM | mm.KMEM_DMA, False),
+    (64, mm.LIFE_KEPT, mm.KMEM_PSRAM | mm.KMEM_PAGES, False),
+    (64, 0, mm.KMEM_PSRAM, False),                        # no lifetime: refused anyway
+])
+def test_the_region_takes_what_lasts_and_nothing_else(n, life, flags, region):
+    """A BOARD block of any size and a KEPT one of 1 KiB or less that ask
+    PSRAM go to the region; a bigger kept one, a run's, a brief one and every
+    other placement go where their flags say."""
+    assert mm.route(n, life, flags) == region
+
+
+def test_the_mark_keeps_the_alive_blocks_that_end_or_last_by_their_call():
+    """THE MARK's table keeps RUN, BRIEF and BOARD blocks made after it
+    (KEPT ones are not its), forgets each at its free, holds a run past a
+    hole a free left, and counts what it has no room for."""
+    mm.late(0)
+    assert mm.late_list() is None
+    mm.late(16)
+    try:
+        for i in range(8):
+            mm.late_add(0x1000 + 8 * i, 0x42000000 + i, 100 + i, mm.LIFE_RUN)
+        mm.late_add(0x9000, 0x42001000, 50, mm.LIFE_KEPT)
+        mm.late_add(0x9008, 0x42002000, 70, mm.LIFE_BOARD)
+        n, lost, rows = mm.late_list()
+        assert n == 9 and lost == 0
+        assert sorted(rows)[-1] == (0x42002000, 70, mm.LIFE_BOARD)
+        for i in range(0, 8, 2):
+            mm.late_del(0x1000 + 8 * i)
+        n, lost, rows = mm.late_list()
+        assert n == 5
+        assert sorted(r[0] for r in rows) == [0x42000001, 0x42000003, 0x42000005,
+                                              0x42000007, 0x42002000]
+        mm.late_del(0xdead0)                        # a block it never kept
+        for i in range(1, 8, 2):
+            mm.late_del(0x1000 + 8 * i)
+        mm.late_del(0x9008)
+        assert mm.late_list() == (0, 0, [])
+        for i in range(13):                         # three quarters of 16 fit
+            mm.late_add(0x2000 + 8 * i, 1, 1, mm.LIFE_BRIEF)
+        n, lost, _rows = mm.late_list()
+        assert (n, lost) == (12, 1)
+    finally:
+        mm.late(0)
+
+
+def test_the_mark_s_table_agrees_with_a_set_over_random_churn():
+    import random
+    rng = random.Random(7)
+    mm.late(64)
+    alive = {}
+    try:
+        for step in range(4000):
+            if alive and rng.random() < 0.5:
+                a = rng.choice(sorted(alive))
+                mm.late_del(a)
+                del alive[a]
+            elif len(alive) < 48:
+                a = 8 * rng.randrange(1, 400)
+                if a not in alive:
+                    alive[a] = step
+                    mm.late_add(a, step, 1, mm.LIFE_RUN)
+            n, lost, rows = mm.late_list(max_rows=64)
+            assert lost == 0 and n == len(alive)
+            assert sorted(r[0] for r in rows) == sorted(alive.values())
+    finally:
+        mm.late(0)
+
+
+# -- THE LATE CHECK (native/moy_kernel/moy_kmem.h, THE GUARDS) ---------------
+
+
+LATE_CHILD = """
+import sys
+sys.path.insert(0, %r)
+from runtime import moy_mem as mm
+mm.board_take(64)
+print("before the mark: made", flush=True)
+mm.host_mark(True)
+mm.board_take(64)
+print("after the mark: made", flush=True)
+"""
+
+
+def test_a_board_block_made_after_the_mark_stops_the_host_naming_its_site():
+    """Before the mark a MOY_LIFE_BOARD block is the start's; after it, one
+    from a site THE LATE SITES do not list stops the process and says which
+    file and function made it. Run in a process of its own: the check
+    aborts."""
+    import subprocess
+    import sys
+    from pathlib import Path
+    root = str(Path(__file__).resolve().parent.parent)
+    done = subprocess.run([sys.executable, "-c", LATE_CHILD % root], capture_output=True,
+                          text=True, timeout=300, cwd=root)
+    assert done.returncode != 0, done.stdout + done.stderr
+    assert "before the mark: made" in done.stdout
+    assert "after the mark: made" not in done.stdout
+    assert "moy_mem_host.c:moy_mem_host_board_take" in done.stderr, done.stderr
+
+
+def test_the_late_sites_name_a_file_and_its_function_exactly():
+    """A listed "file:func" passes; the same function in another file, a
+    prefix of its name, or the file alone does not."""
+    assert mm.late_listed("modmoy_spine.c", "spine_alloc")
+    assert not mm.late_listed("moy_spine.c", "spine_alloc")
+    assert not mm.late_listed("modmoy_spine.c", "spine_all")
+    assert not mm.late_listed("modmoy_spine.c", "")
+    assert not mm.late_listed("moy_mem_host.c", "moy_mem_host_board_take")

@@ -48,6 +48,8 @@
 #     modtime.c's time.time() is whole seconds, an int, as on every board.
 #   - py/obj.h: an equal-length slice store moves no tail
 #     (tools/patch_slice_store.py, the VM patch every board takes).
+#   - py/obj.c: an immediate object past True is a world's actor
+#     (tools/patch_actor_value.py, as every console board does).
 #   - py/map.c: a hash map grows at three quarters full
 #     (tools/patch_map_load.py, as every console board does).
 set -euo pipefail
@@ -78,6 +80,20 @@ case "${1:-}" in
   --stage-only) STAGE_ONLY=1 ;;
   --site) SITE=1 ;;
 esac
+
+# One build of a checkout at a time: every mode shares .build/ (the staged
+# usermods, their usermods.next, stage/), so a second build's restage pulls
+# files out from under the first's compile. A board pass builds the console
+# first, so two passes from one worktree start two of these at once (#456).
+mkdir -p "${BUILD_DIR}"
+if command -v flock >/dev/null 2>&1; then
+  exec {WEB_BUILD_LOCK}>"${BUILD_DIR}/.build.lock"
+  if ! flock -n "${WEB_BUILD_LOCK}"; then
+    echo "== waiting for this checkout's other console build"
+    flock "${WEB_BUILD_LOCK}"
+  fi
+fi
+
 # Each variant compiles in a tree of its own, so switching between them
 # rebuilds nothing: build-moybyte (the boards') and build-moybyte-site.
 WASM_BUILD="build-moybyte"
@@ -179,6 +195,8 @@ PYEOF
   "${PY}" "${REPO_ROOT}/tools/patch_slice_store.py" "${MPY_DIR}"
   # A hash map grows at three quarters full, as on every console board.
   "${PY}" "${REPO_ROOT}/tools/patch_map_load.py" "${MPY_DIR}"
+  # A world's actor is a value, as on every console board.
+  "${PY}" "${REPO_ROOT}/tools/patch_actor_value.py" "${MPY_DIR}"
   # frozen_content.c is written again when the C build's qstrs move, as on
   # every board.
   "${PY}" "${REPO_ROOT}/tools/patch_frozen_qstrs.py" "${MPY_DIR}"
@@ -297,7 +315,8 @@ PYEOF
   # moy_uitree: the UI engine every console page draws through, as on every
   # console board (its fragment opens moycore's Lua face too); a compiled
   # app's pages reach it through moy_app's rows.
-  for m in moy_glass moy_input moy_net moy_kernel moy_play moy_app moy_ui moy_uitree moy_sh moy_media; do
+  # moy_world: the 2D event world a game opts into, as on every console.
+  for m in moy_glass moy_input moy_net moy_kernel moy_play moy_app moy_ui moy_uitree moy_world moy_sh moy_media; do
     cp -r "${REPO_ROOT}/native/${m}" "${USERMODS_DIR}/${m}"
   done
 
@@ -353,7 +372,7 @@ mkdir -p "${STAGE_DIR}/modules"
 # answering rather than off the console actually binding one. A headless Zero
 # therefore had no update row at all. tests/test_staging_closure.py now derives
 # this list rather than trusting it.
-for _mod in web_boot web_canvas gpio_link update_link carts_link media_link page_link wifi_link offline_link web_p8 web_vfs; do
+for _mod in web_boot web_canvas gpio_link update_link carts_link media_link page_link wifi_link offline_link trash_link web_p8 web_vfs; do
   cp "${SCRIPT_DIR}/${_mod}.py" "${STAGE_DIR}/modules/${_mod}.py"
 done
 

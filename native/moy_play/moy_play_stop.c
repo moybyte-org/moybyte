@@ -22,7 +22,10 @@
 // back (the VM's heap and the serial shell's idle session) it must then fit
 // (moy_play_stop_fit). The media service plays on through the stop, so what
 // its run holds is not given back: a cart that would fit only with it too is
-// KEEP_MEDIA, which the console asks about first. `vmstop force` (the dev
+// KEEP_MEDIA, which the console asks about first. A cart that fits keeps the
+// VM with its footprint reserved (moy_mem_need), and one whose load finds no
+// room all the same is asked about again (moy_play_stop_again), its fit
+// failing: a game the stopped path holds is never refused. `vmstop force` (the dev
 // channel's, never a kid's) makes the fit read as failing, so a board where
 // the cart fits can still be made to stop.
 //
@@ -100,6 +103,11 @@ bool moy_mem_drop(size_t total, bool pages);
 #elif CONFIG_IDF_TARGET_ESP32P4
 #define STOP_CHIP "esp32p4"
 #endif
+
+#include "../moy_kernel/moy_screen.h"
+// The console's screen this start (moy_screen.h): the board's own, or turned.
+#define PANEL_W (moy_kernel_screen_w())
+#define PANEL_H (moy_kernel_screen_h())
 
 #define PSRAM_CAPS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
 #define MAX_PAGES 16384u            // device/moycore_glue.py's _MAX_PAGES
@@ -266,9 +274,9 @@ uint8_t moy_play_stop_verdict(const moy_cat_entry_t *e, const char *path, uint32
         }
     }
     if (MOY_KERNEL_PANEL(fbn)(0) == NULL || MOY_KERNEL_PANEL_ROT != 0
-        || (e->canvas != 0 && (e->canvas_w != MOY_KERNEL_PANEL_W
-                               || e->canvas_h != MOY_KERNEL_PANEL_H))
-        || (e->canvas == 0 && (MOY_KERNEL_PANEL_W < CART_W || MOY_KERNEL_PANEL_H < CART_H))) {
+        || (e->canvas != 0 && (e->canvas_w != PANEL_W
+                               || e->canvas_h != PANEL_H))
+        || (e->canvas == 0 && (PANEL_W < CART_W || PANEL_H < CART_H))) {
         return MOY_PLAY_KEEP_FRONT;
     }
     module_t m;
@@ -279,6 +287,14 @@ uint8_t moy_play_stop_verdict(const moy_cat_entry_t *e, const char *path, uint32
     footprint(&m, &total, &block);
     size_t free_ = usable_free(&m);
     size_t largest = heap_caps_get_largest_free_block(PSRAM_CAPS);
+    // What the run takes ahead of its load with the VM up: the cart's audio
+    // session (Player._prepare_world) and its frame's scratch (WasmRun).
+    uint32_t bpp = moy_play_direct(m.f.main) ? 2u : 1u;
+    uint64_t beside = e->canvas != 0 ? MOY_PLAY_FRAME_BYTES(e->canvas_w, e->canvas_h, bpp)
+                                     : MOY_PLAY_FRAME_BYTES(CART_W, CART_H, bpp);
+    #ifdef STOP_AUDIO
+    beside += moy_aud_session_bytes();
+    #endif
     // The room the load would find: the caches its takes would drop are
     // dropped first, as the Player's reservation drops them (moy_mem_need),
     // so a session's caches never stop the VM for a cart that fits beside it
@@ -286,8 +302,8 @@ uint8_t moy_play_stop_verdict(const moy_cat_entry_t *e, const char *path, uint32
     // launch makes anyway.
     bool paged = moy_wasm_wants_pages((uint64_t)m.pages * 65536u, m.f.size, m.shape,
                                       moy_pages_from());
-    while ((free_ < total || largest < block) && !s_force && moy_mem_drop != NULL
-           && moy_mem_drop((size_t)total, paged)) {
+    while ((free_ < total + beside || largest < block) && !s_force && moy_mem_drop != NULL
+           && moy_mem_drop((size_t)(total + beside), paged)) {
         free_ = usable_free(&m);
         largest = heap_caps_get_largest_free_block(PSRAM_CAPS);
     }
@@ -297,10 +313,10 @@ uint8_t moy_play_stop_verdict(const moy_cat_entry_t *e, const char *path, uint32
     fit[2] = (uint32_t)free_;
     fit[3] = (uint32_t)largest;
     fit[4] = (uint32_t)held;
-    return moy_play_stop_fit(total, block, free_, largest, held,
-                             moy_media_pid != NULL && moy_media_pid() != 0u
-                                 ? moy_share_held(MOY_SHARE_MEDIA) : 0u,
-                             s_force);
+    uint64_t media = moy_media_pid != NULL && moy_media_pid() != 0u
+                         ? moy_share_held(MOY_SHARE_MEDIA) : 0u;
+    return moy_play_stop_hold(total, block, beside, free_, largest, held, media,
+                              s_force || (flags & MOY_PLAY_NOROOM));
 }
 
 // -- the load ----------------------------------------------------------------------
@@ -332,7 +348,7 @@ static stop_t *S;
 static int entry_read(void *ctx, const moy_cat_entry_t *e) {
     const char *path = ctx;
     S->compiled = e->compiled != 0;
-    S->own = e->canvas == 0 && (MOY_KERNEL_PANEL_W != CART_W || MOY_KERNEL_PANEL_H != CART_H);
+    S->own = e->canvas == 0 && (PANEL_W != CART_W || PANEL_H != CART_H);
     if (!S->compiled || !module_of(e, path, &S->m)) {
         return 0;
     }
@@ -389,10 +405,12 @@ static void pmem_save(void) {
 // -- the kernel's present -----------------------------------------------------------
 
 static int s_back;
-// The run's own canvas (S->own), centred on the panel at (OWN_X, OWN_Y).
+// The run's own canvas (S->own) on the panel at (OWN_X, OWN_Y): centred, or
+// in the top of a panel taller than wide, where the console plays a game
+// (runtime/wm/wm.py's FullscreenStackWM.viewport).
 static uint16_t *s_own;
-#define OWN_X ((MOY_KERNEL_PANEL_W - CART_W) / 2)
-#define OWN_Y ((MOY_KERNEL_PANEL_H - CART_H) / 2)
+#define OWN_X ((PANEL_W - CART_W) / 2)
+#define OWN_Y (PANEL_H > PANEL_W ? 0 : (PANEL_H - CART_H) / 2)
 
 static uint16_t *k_canvas(void *ctx, int *w, int *h) {
     (void)ctx;
@@ -401,8 +419,8 @@ static uint16_t *k_canvas(void *ctx, int *w, int *h) {
         *h = CART_H;
         return s_own;
     }
-    *w = MOY_KERNEL_PANEL_W;
-    *h = MOY_KERNEL_PANEL_H;
+    *w = PANEL_W;
+    *h = PANEL_H;
     return (uint16_t *)MOY_KERNEL_PANEL(fbn)(s_back);
 }
 
@@ -414,7 +432,7 @@ static void k_present(void *ctx, bool drew) {
     if (s_own != NULL) {
         uint16_t *fb = (uint16_t *)MOY_KERNEL_PANEL(fbn)(s_back);
         for (int y = 0; y < CART_H; y++) {
-            memcpy(fb + (size_t)(OWN_Y + y) * MOY_KERNEL_PANEL_W + OWN_X,
+            memcpy(fb + (size_t)(OWN_Y + y) * PANEL_W + OWN_X,
                    s_own + (size_t)y * CART_W, CART_W * sizeof(uint16_t));
         }
     }
@@ -431,12 +449,12 @@ static bool k_map(void *ctx, int32_t *x, int32_t *y) {
         *y -= OWN_Y;
         return *x >= 0 && *y >= 0 && *x < CART_W && *y < CART_H;
     }
-    return *x >= 0 && *y >= 0 && *x < MOY_KERNEL_PANEL_W && *y < MOY_KERNEL_PANEL_H;
+    return *x >= 0 && *y >= 0 && *x < PANEL_W && *y < PANEL_H;
 }
 
 // The run's own canvas, and the panel's buffers black around it.
 static bool own_open(void) {
-    s_own = moy_kalloc((size_t)CART_W * CART_H * sizeof(uint16_t),
+    s_own = moy_kalloc((size_t)CART_W * CART_H * sizeof(uint16_t), MOY_LIFE_KEPT,
                        MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (s_own == NULL) {
         return false;
@@ -444,7 +462,7 @@ static bool own_open(void) {
     MOY_KERNEL_PANEL(wait)();
     for (int i = 0; i < MOY_KERNEL_PANEL(nfbs)(); i++) {
         memset(MOY_KERNEL_PANEL(fbn)(i), 0,
-               (size_t)MOY_KERNEL_PANEL_W * MOY_KERNEL_PANEL_H * sizeof(uint16_t));
+               (size_t)PANEL_W * PANEL_H * sizeof(uint16_t));
     }
     return true;
 }
@@ -479,13 +497,21 @@ static int load(uint32_t run, const char *path, bool *notice) {
     size_t free_ = usable_free(&S->m);
     size_t largest = heap_caps_get_largest_free_block(PSRAM_CAPS);
     if (total > free_ || block > largest) {
+        // What the usable figure was made of: the heap's free bytes, the
+        // whole pages its free blocks hold and the window's longest free run.
+        moy_pages_stats_t ps;
+        moy_pages_stats(&ps);
+        printf("STOP fit: shape=%d need=%u/%u usable=%u free=%u room=%u window=%u/%u "
+               "largest=%u\n", S->m.shape, (unsigned)total, (unsigned)block, (unsigned)free_,
+               (unsigned)heap_caps_get_free_size(PSRAM_CAPS), (unsigned)moy_pages_room(),
+               (unsigned)ps.used, (unsigned)ps.longest, (unsigned)largest);
         moy_chrome_fit_text(S->err, sizeof(S->err), S->title, (uint32_t)total, (uint32_t)block,
                             (uint32_t)free_, (uint32_t)largest);
         *notice = true;
         return 1;
     }
-    printf("STOP load: %s interp=%d size=%u pages=%u need=%u/%u\n", S->m.f.module,
-           (int)S->m.f.interp, (unsigned)S->m.f.size, (unsigned)S->m.pages, (unsigned)total,
+    printf("STOP load: %s shape=%d size=%u pages=%u need=%u/%u\n", S->m.f.module,
+           S->m.shape, (unsigned)S->m.f.size, (unsigned)S->m.pages, (unsigned)total,
            (unsigned)block);
     if (S->own && !own_open()) {
         snprintf(S->err, sizeof(S->err), "%s", moy_chrome_say_text(MOY_SAY_NOLOAD));
@@ -493,7 +519,8 @@ static int load(uint32_t run, const char *path, bool *notice) {
         return 1;
     }
     S->cfg_len = moy_play_cfg(path, S->cfg, sizeof(S->cfg));
-    S->snap[SNAP_PLAYERS] = 1;
+    uint8_t seats[MOY_INPUT_SOURCES];
+    S->snap[SNAP_PLAYERS] = moy_input_players(moy_input_kernel(), seats);   // as its init may ask
     int w, h;
     uint16_t *fb = k_canvas(NULL, &w, &h);
     uint32_t flags = moy_play_flags();
@@ -530,7 +557,7 @@ static __attribute__((noinline)) bool sh_release(char **cwd) {
         return false;
     }
     size_t n = strlen(at) + 1;
-    *cwd = moy_kalloc(n, MOY_KMEM_PSRAM);
+    *cwd = moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
     if (*cwd != NULL) {
         memcpy(*cwd, at, n);
     }
@@ -563,9 +590,15 @@ void moy_play_stopped_run(void) {
     snprintf(cart, sizeof(cart), "%s", path);
     char *sh_cwd;
     bool sh_kept = sh_release(&sh_cwd);
-    // The gate's reading: PSRAM after the stop, before the load.
-    moy_kernel_heaps("STOP", "down", "");
-    S = moy_kalloc(sizeof(stop_t), MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    // The gate's reading: PSRAM after the stop, before the load, with the
+    // whole pages its free blocks hold and the page window's longest free run.
+    moy_pages_stats_t ps;
+    moy_pages_stats(&ps);
+    char pages[64];
+    snprintf(pages, sizeof(pages), "room=%u window=%u/%u", (unsigned)moy_pages_room(),
+             (unsigned)ps.used, (unsigned)ps.longest);
+    moy_kernel_heaps("STOP", "down", pages);
+    S = moy_kalloc(sizeof(stop_t), MOY_LIFE_BRIEF, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (S == NULL) {
         moy_play_end(run, MOY_PLAY_END_CRASH);
         sh_restore(sh_kept, sh_cwd);

@@ -151,7 +151,7 @@ def _keys(drv, text):
 
 def completion(carts):
     """The handheld's Code tab over Star Catcher's draw, a word begun at the
-    end of its floor's height: the completion list open on what was typed,
+    end of its floor's line: the completion list open on what was typed,
     its first row's signature and doc line under it."""
     from runtime import ui_draw
     ws = _handheld(carts)
@@ -162,7 +162,8 @@ def completion(carts):
     ui_draw.input_kind("keys")
     ed = ws.editor
     lines = list(ed.lines)
-    at = lines.index("    by = H - 24 - BH", lines.index("def _draw():"))
+    at = next(i for i in range(lines.index("def _draw():"), len(lines))
+              if lines[i].startswith("    rect("))
     drv = host_app.ConsoleDriver(ws)
     drv.frame(DT)
     ed.goto_row(at, len(ed.lines[at]))
@@ -231,6 +232,65 @@ def services(carts):
         ssh_service._N = real
 
 
+def _edit(ws, title, tab):
+    """The seed cart `title` open in the Editor on `tab`."""
+    ws.home.select_cart(next(c for c in ws.home.runnable_items() if c.get("title") == title))
+    ws.open_in_editor()
+    ws.text.set_menu_view(tab)
+    _frames(ws, 10)
+
+
+def blocks(carts):
+    """The handheld's Blocks tab over Coin Quest: the Stage's scripts."""
+    ws = _handheld(carts)
+    _edit(ws, "Coin Quest", "blocks")
+    return _image(ws)
+
+
+def world(carts):
+    """Harpoon Pop on the handheld: its menu, a page drawn from the game's own
+    sheet, over the world it holds still."""
+    ws = _handheld(carts)
+    drv = host_app.ConsoleDriver(ws)
+    ws.home.select_cart(next(c for c in ws.home.runnable_items()
+                             if c.get("title") == "Harpoon Pop"))
+    ws.open()
+    _frames(ws, 60)
+    _keys(drv, "\r")
+    _frames(ws, 20)
+    return _image(ws)
+
+
+def _upright(carts):
+    """The Guition S3's console held upright, under a finger."""
+    random.seed(1)
+    ws = host_app.build_workstation(carts, sys_size=(320, 480), panel_diagonal_in=3.5)
+    ws.use_inputs([("local", "touch")])
+    ws.look.set_theme("moy", persist=False, variant="dark")
+    ws.bar_layer.clock_text = lambda: CLOCK
+    ws.ach.mute = True
+    _frames(ws, 3)
+    return ws
+
+
+def upright(carts):
+    """The upright glass twice, at half its size: Star Catcher's Sprites tab,
+    and the game over the touch pad."""
+    from PIL import Image
+    ws = _upright(carts)
+    _edit(ws, "Star Catcher", "paint")
+    sprites = _image(ws)
+    ws = _upright(carts)
+    ws.home.select_cart(next(c for c in ws.home.runnable_items()
+                             if c.get("title") == "Star Catcher"))
+    ws.open()
+    _frames(ws, 60)
+    out = Image.new("RGB", (320, 240), (0, 0, 0))
+    for x, glass in ((6, sprites), (164, _image(ws))):
+        out.paste(glass.resize((150, 225), Image.LANCZOS), (x, 7))
+    return out
+
+
 # name -> its render; the picture's alt text is the notes' (docs/releases/).
 SHOTS = {
     "0.22/handbook": handbook_chapters,
@@ -240,6 +300,9 @@ SHOTS = {
     "0.25/completion": completion,
     "0.25/services": services,
     "0.25/island": island_blueprint,
+    "0.26/world": world,
+    "0.26/blocks": blocks,
+    "0.26/upright": upright,
 }
 
 

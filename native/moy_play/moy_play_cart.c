@@ -82,6 +82,45 @@ static void close_read(int gated, moy_vol_file_t *f) {
     moy_vol_gate_leave(gated);
 }
 
+// The last head read: its path's hash, and what moy_play_direct answers of it.
+static struct {
+    uint32_t path;
+    bool direct;
+} s_head;
+
+static uint32_t path_hash(const char *p) {
+    uint32_t h = 2166136261u;
+    while (*p) {
+        h = (h ^ (uint8_t)*p++) * 16777619u;
+    }
+    return h ? h : 1u;
+}
+
+// Whether the head's import section names moy's blit565: the entry's two
+// names as the section spells them, each after its length.
+static bool imports_direct(const uint8_t *h, size_t n) {
+    static const char ENTRY[] = "\x03" "moy" "\x07" "blit565";
+    const size_t len = sizeof(ENTRY) - 1u;
+    for (size_t i = 0; i + len <= n; i++) {
+        if (h[i] == 3 && memcmp(h + i, ENTRY, len) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool moy_play_direct(const char *p) {
+    if (s_head.path != path_hash(p)) {
+        uint8_t *h;
+        size_t n;
+        if (moy_play_head(p, &h, &n) != 0) {
+            return true;
+        }
+        moy_kfree(h);
+    }
+    return s_head.direct;
+}
+
 int moy_play_head(const char *p, uint8_t **head, size_t *len) {
     int gated;
     moy_vol_file_t *f;
@@ -91,7 +130,7 @@ int moy_play_head(const char *p, uint8_t **head, size_t *len) {
         e = moy_vol_size(f, &size);
     }
     size_t want = size < HEAD_MAX ? size : HEAD_MAX;
-    uint8_t *h = e == 0 ? moy_kalloc(want ? want : 1, MOY_KMEM_PSRAM) : NULL;
+    uint8_t *h = e == 0 ? moy_kalloc(want ? want : 1, MOY_LIFE_KEPT, MOY_KMEM_PSRAM) : NULL;
     size_t got = 0;
     if (e == 0 && h == NULL) {
         e = MOY_ENOMEM;
@@ -135,6 +174,8 @@ int moy_play_head(const char *p, uint8_t **head, size_t *len) {
         }
         got = at;
     }
+    s_head.path = path_hash(p);
+    s_head.direct = imports_direct(h, got);
     *head = h;
     *len = got;
     return 0;
@@ -144,7 +185,7 @@ int moy_play_sha(const char *p, char hex[65]) {
     int gated;
     moy_vol_file_t *f;
     int e = open_read(p, &gated, &f);
-    uint8_t *buf = e == 0 ? moy_kalloc(PIECE, MOY_KMEM_PSRAM) : NULL;
+    uint8_t *buf = e == 0 ? moy_kalloc(PIECE, MOY_LIFE_KEPT, MOY_KMEM_PSRAM) : NULL;
     if (e == 0 && buf == NULL) {
         e = MOY_ENOMEM;
     }
@@ -177,7 +218,8 @@ int moy_play_sha(const char *p, char hex[65]) {
 int moy_play_retry(const char *err) {
     if (strncmp(err, "refused: bad signature", 22) == 0
         || strncmp(err, "refused: malformed signature", 28) == 0
-        || strstr(err, "at that type") != NULL) {
+        || strstr(err, "at that type") != NULL
+        || strncmp(err, "out of memory", 13) == 0) {
         return MOY_PLAY_INTERP_NONE;
     }
     return strncmp(err, "refused: unsigned module", 24) == 0 ? MOY_PLAY_INTERP_UNSIGNED

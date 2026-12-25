@@ -217,8 +217,8 @@ static void class_fix(const char *prop, int type, char *fix, size_t n)
 const char *uit_check_prop(const char *kind, const char *prop, int vc, const char *word, char *out, size_t n)
 {
     char what[96], expected[400], fix[sizeof expected + 64];
-    int app = vc & UIT_VC_APP;
-    vc &= ~UIT_VC_APP;
+    int game = vc & UIT_VC_GAME, app = game | (vc & UIT_VC_APP);
+    vc &= ~(UIT_VC_APP | UIT_VC_GAME);
     const uit_skind_t *K = kind_of(kind);
     if (!K) {
         snprintf(what, sizeof what, "no kind '%s'", kind);
@@ -226,6 +226,10 @@ const char *uit_check_prop(const char *kind, const char *prop, int vc, const cha
     }
     if (app && (K->flags & UIT_SF_SHELL)) {
         snprintf(what, sizeof what, "ui.%s is the shell's own, not an app's", kind);
+        return say(out, n, "N09", what, "", "an app's own kind");
+    }
+    if (app && !game && (K->flags & UIT_SF_GAME)) {
+        snprintf(what, sizeof what, "ui.%s is a game's page's, not an app's", kind);
         return say(out, n, "N09", what, "", "an app's own kind");
     }
     if (!prop[0])
@@ -262,6 +266,10 @@ const char *uit_check_prop(const char *kind, const char *prop, int vc, const cha
     }
     if (app && (P->flags & UIT_SF_SHELL)) {
         snprintf(what, sizeof what, "ui.%s %s= is the shell's own, not an app's", kind, prop);
+        return say(out, n, "N09", what, "", "drop it");
+    }
+    if (app && !game && (P->flags & UIT_SF_GAME)) {
+        snprintf(what, sizeof what, "ui.%s %s= is a game's page's, not an app's", kind, prop);
         return say(out, n, "N09", what, "", "drop it");
     }
     const char *words = PWORDS(P);
@@ -722,7 +730,7 @@ static const char *takes_bad(const dargs_t *A, int takes, const char *kind, cons
                     "drop takes=, and read the state in the handler");
     }
     W_("the %s '%s' takes %s", kind, name, D_(takes));
-    return say4(out, n, "A09", M->what, strcmp(kind, "hook") ? "none, row, arg, char or pointer" : "none, row, arg or pointer",
+    return say4(out, n, "A09", M->what, strcmp(kind, "hook") ? "none, row, arg, char, pointer or cells" : "none, row, arg or pointer",
                 D_(takes), "takes=\"none\" (the default) or the one thing every site hands it");
 }
 

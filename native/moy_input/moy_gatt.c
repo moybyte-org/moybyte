@@ -95,7 +95,7 @@ static int open_(uint32_t owner) {
         return -MOY_GATT_EBUSY;
     }
     if (G == NULL) {
-        G = moy_kalloc(sizeof(*G), MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+        G = moy_kalloc(sizeof(*G), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
         if (G == NULL) {
             return -MOY_GATT_ENODEV;
         }

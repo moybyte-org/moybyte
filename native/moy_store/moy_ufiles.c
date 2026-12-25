@@ -34,6 +34,7 @@ static const struct {
     { "recordings", "", "recording", "Recordings", 1, 0 },
     { "stories", "", "story", "Documents/Stories", 1, 0 },
     { "downloads", "", "download", "Downloads", 0, 1 },
+    { "roms", "", "rom", "Roms", 0, 1 },
 };
 #define DOCS 1
 
@@ -513,9 +514,18 @@ static int ensure_history_trash_dir(const char *root, int kind) {
     return mkdirs(root, 0, TRASH_DIR, HISTORY_DIR, KINDS[kind].name);
 }
 
+#pragma weak moy_fs_clone
+
+static int cloned(const char *src, const char *dst) {
+    return moy_fs_clone != NULL && moy_fs_clone(src, dst) == 0;
+}
+
 // A plain copy, read whole and written over `dst` in place (moy_fs._copy).
 static int copy_file(const char *src, const char *dst) {
     moy_buf_t b;
+    if (cloned(src, dst)) {
+        return 0;
+    }
     int rc = moy_fs_read_file(src, (size_t)-1, &b);
     if (rc == 0) {
         rc = moy_fs_write(dst, b.p, b.n);
@@ -1148,6 +1158,38 @@ static int path_pair(char **a, char **b) {
     return 0;
 }
 
+// Item `name` of kind `k` moved from where `from` keeps it to where `to` does,
+// as `as` of kind `t`, and then its sidecar, whose own trouble is no failure:
+// the item is there. A sidecar's folder is made for a sidecar alone.
+static int item_move(const char *root, int k, const char *name, path_fn from, path_fn from_h,
+                     int t, const char *as, path_fn to, path_fn to_h) {
+    int rc;
+    char *src = from(root, k, name), *dst = to(root, t, as);
+    if ((rc = path_pair(&src, &dst)) != 0) {
+        return rc;
+    }
+    rc = moy_fs_rename(src, dst);
+    if (rc == 0) {
+        moy_fs_forget_bak(src);     // the backup does not follow it
+    }
+    str_free(src);
+    str_free(dst);
+    if (rc != 0) {
+        return rc;
+    }
+    src = from_h(root, k, name);
+    dst = to_h(root, t, as);
+    if (path_pair(&src, &dst) == 0) {
+        if (exists(src) && (to_h == history_path ? ensure_history_dir(root, t)
+                                                 : ensure_history_trash_dir(root, t)) == 0) {
+            sidecar_move(src, dst);
+        }
+        str_free(src);
+        str_free(dst);
+    }
+    return 0;
+}
+
 int moy_uf_rename(const char *root, const char *kind, const char *name,
                   const char *title, char *name_out) {
     if (!has_alnum(title)) {
@@ -1166,32 +1208,8 @@ int moy_uf_rename(const char *root, const char *kind, const char *name,
         return MOY_UF_BAD;
     }
     rc = unique_name(root, k, s, file_path, name_out);
-    if (rc != 0) {
-        return rc;
-    }
-    char *src = file_path(root, k, name), *dst = file_path(root, k, name_out);
-    if ((rc = path_pair(&src, &dst)) != 0) {
-        return rc;
-    }
-    rc = moy_fs_rename(src, dst);
-    if (rc == 0) {
-        moy_fs_forget_bak(src);
-        rc = ensure_history_dir(root, k);
-    }
-    str_free(src);
-    str_free(dst);
-    if (rc != 0) {
-        return rc;
-    }
-    src = history_path(root, k, name);
-    dst = history_path(root, k, name_out);
-    if ((rc = path_pair(&src, &dst)) != 0) {
-        return rc;
-    }
-    sidecar_move(src, dst);
-    str_free(src);
-    str_free(dst);
-    return 0;
+    return rc != 0 ? rc : item_move(root, k, name, file_path, history_path, k, name_out,
+                                    file_path, history_path);
 }
 
 // The item `name` of kind `to` would be once moved from kind `k`, unslugged,
@@ -1243,41 +1261,17 @@ int moy_uf_move(const char *root, const char *kind, const char *name,
     if (src == NULL) {
         return MOY_ENOMEM;
     }
-    if (!exists(src)) {
-        str_free(src);
+    int there = exists(src);
+    str_free(src);
+    if (!there) {
         return MOY_UF_NONE;
     }
     rc = ensure_kind_dir(root, t);
     if (rc == 0) {
         rc = unique_name(root, t, s, file_path, name_out);
     }
-    char *dst = rc == 0 ? file_path(root, t, name_out) : NULL;
-    if (rc != 0) {
-        str_free(src);
-        return rc;
-    }
-    if ((rc = path_pair(&src, &dst)) != 0) {
-        return rc;
-    }
-    rc = moy_fs_rename(src, dst);
-    if (rc == 0) {
-        moy_fs_forget_bak(src);
-        rc = ensure_history_dir(root, t);
-    }
-    str_free(src);
-    str_free(dst);
-    if (rc != 0) {
-        return rc;
-    }
-    src = history_path(root, k, name);
-    dst = history_path(root, t, name_out);
-    if ((rc = path_pair(&src, &dst)) != 0) {
-        return rc;
-    }
-    sidecar_move(src, dst);
-    str_free(src);
-    str_free(dst);
-    return 0;
+    return rc != 0 ? rc : item_move(root, k, name, file_path, history_path, t, name_out,
+                                    file_path, history_path);
 }
 
 static int copy_tree(const char *src, const char *dst) {
@@ -1323,7 +1317,7 @@ int moy_uf_duplicate(const char *root, const char *kind, const char *name,
     }
     if (KINDS[k].folder) {
         rc = copy_tree(src, dst);
-    } else {
+    } else if (!cloned(src, dst)) {
         moy_buf_t b;
         rc = moy_fs_read(src, NULL, &b);
         if (rc == 0) {
@@ -1333,9 +1327,6 @@ int moy_uf_duplicate(const char *root, const char *kind, const char *name,
     }
     str_free(src);
     str_free(dst);
-    if (rc == 0) {
-        rc = ensure_history_dir(root, k);
-    }
     if (rc != 0) {
         return rc;
     }
@@ -1344,12 +1335,144 @@ int moy_uf_duplicate(const char *root, const char *kind, const char *name,
     if ((rc = path_pair(&src, &dst)) != 0) {
         return rc;
     }
-    if (exists(src)) {
+    if (exists(src) && ensure_history_dir(root, k) == 0) {
         copy_file(src, dst);
     }
     str_free(src);
     str_free(dst);
     return 0;
+}
+
+static char *order_path(const char *root);
+static int order_note(const char *root, int k, const char *name);
+static int prune_but(const char *root, uint32_t keep, int kk, const char *name);
+
+// -- into the trash and back -------------------------------------------------------------
+
+#if MOY_UF_LOG
+// The log (moy_uf_trash_log): records packed as it hands them out.
+static struct {
+    moy_sb_t b;
+    uint32_t n;
+    uint8_t on;
+} LOG;
+
+static void log_add(char verb, int k, const char *name, const char *as) {
+    if (!LOG.on) {
+        return;
+    }
+    char v[2] = { verb, 0 };
+    moy_sb_put(&LOG.b, v, 2);
+    moy_sb_put(&LOG.b, KINDS[k].name, strlen(KINDS[k].name) + 1u);
+    moy_sb_put(&LOG.b, name, strlen(name) + 1u);
+    moy_sb_put(&LOG.b, as, strlen(as) + 1u);
+    LOG.n++;
+}
+
+int moy_uf_trash_log(moy_buf_t *out, uint32_t *count) {
+    out->p = NULL;
+    out->n = 0;
+    *count = 0;
+    if (!LOG.on) {
+        LOG.on = 1;
+        LOG.b = moy_sb_grown(&STORE_MEM);
+    }
+    if (LOG.n == 0) {
+        return 0;
+    }
+    int rc = LOG.b.failed ? MOY_ENOMEM : 0;
+    out->p = rc == 0 ? moy_store_alloc(LOG.b.n + 1u) : NULL;
+    if (out->p != NULL) {
+        memcpy(out->p, LOG.b.p, LOG.b.n);
+        out->n = LOG.b.n;
+        *count = LOG.n;
+    } else {
+        rc = MOY_ENOMEM;
+    }
+    moy_sb_free(&LOG.b);
+    LOG.b = moy_sb_grown(&STORE_MEM);
+    LOG.n = 0;
+    return rc;
+}
+#else
+#define log_add(verb, k, name, as) ((void)0)
+#endif
+
+static int ensure_trash_dir(const char *root, int k) {
+    return mkdirs(root, 0, TRASH_DIR, KINDS[k].name, NULL);
+}
+
+// The item where `at` keeps it removed for good, and its sidecar.
+static int item_remove(const char *root, int k, const char *name, path_fn at, path_fn at_h) {
+    char *p = at(root, k, name), *h = at_h(root, k, name);
+    int rc = path_pair(&p, &h);
+    if (rc != 0) {
+        return rc;
+    }
+    if (is_dir(p)) {
+        moy_cat_rmtree(p);
+        rc = exists(p) ? MOY_EIO : 0;
+    } else {
+        rc = moy_fs_remove(p);
+    }
+    if (rc == 0) {
+        moy_fs_forget_bak(p);
+        moy_fs_remove(h);
+    }
+    str_free(p);
+    str_free(h);
+    return rc;
+}
+
+static int trashed(const char *root, int k, const char *name, const char *as) {
+    order_note(root, k, as);        // one that fails still goes: prune_but keeps it now
+    return item_move(root, k, name, file_path, history_path, k, as,
+                     trash_path, history_trash_path);
+}
+
+// The trash's folders that hold nothing go, and its record with the last: on
+// littlefs a folder is two blocks, of a store that may have a few hundred. A
+// folder that holds something is no volume's to remove.
+static void trash_tidy(const char *root) {
+    char *f = files_root(root);
+    char *top = f ? cat(f, "/", TRASH_DIR, NULL) : NULL;
+    str_free(f);
+    if (top == NULL) {
+        return;
+    }
+    for (int k = 0; k <= MOY_UF_KINDS; k++) {
+        const char *kind = k < MOY_UF_KINDS ? KINDS[k].name : HISTORY_DIR;
+        char *a = cat(top, "/", HISTORY_DIR, "/", kind, NULL), *b = cat(top, "/", kind, NULL);
+        if (path_pair(&a, &b) == 0) {
+            moy_fs_remove(a);
+            moy_fs_remove(b);
+            str_free(a);
+            str_free(b);
+        }
+    }
+    entries_t es;
+    int missing;
+    if (list_dir(top, &es, &missing) == 0) {
+        if (es.n == 1 && strcmp(es.e[0].name, ".order") == 0) {
+            char *order = order_path(root);
+            if (order != NULL) {
+                moy_fs_remove(order);
+            }
+            str_free(order);
+        }
+        entries_free(&es);
+        moy_fs_remove(top);
+    }
+    str_free(top);
+}
+
+static int restored(const char *root, int k, const char *name, const char *as) {
+    int rc = item_move(root, k, name, trash_path, history_trash_path, k, as,
+                       file_path, history_path);
+    if (rc == 0) {
+        trash_tidy(root);
+    }
+    return rc;
 }
 
 int moy_uf_delete(const char *root, const char *kind, const char *name,
@@ -1373,43 +1496,36 @@ int moy_uf_delete(const char *root, const char *kind, const char *name,
         str_free(m);
         return rc;
     }
-    rc = mkdirs(root, 0, TRASH_DIR, KINDS[k].name, NULL);
+    rc = ensure_trash_dir(root, k);
     char *src = rc == 0 ? file_path(root, k, name) : NULL;
     if (rc == 0 && src == NULL) {
         rc = MOY_ENOMEM;
     } else if (rc == 0 && !exists(src)) {
         rc = MOY_UF_NONE;
     }
+    str_free(src);
     if (rc == 0) {
         rc = unique_name(root, k, name, trash_path, name_out);
     }
-    if (rc != 0) {
-        str_free(src);
-        return rc;
-    }
-    char *dst = trash_path(root, k, name_out);
-    if ((rc = path_pair(&src, &dst)) != 0) {
-        return rc;
-    }
-    rc = moy_fs_rename(src, dst);
     if (rc == 0) {
-        moy_fs_forget_bak(src);     // the backup does not follow it
-        rc = ensure_history_trash_dir(root, k);
+        rc = trashed(root, k, name, name_out);
     }
-    str_free(src);
-    str_free(dst);
     if (rc != 0) {
         return rc;
     }
-    src = history_path(root, k, name);
-    dst = history_trash_path(root, k, name_out);
-    if ((rc = path_pair(&src, &dst)) != 0) {
-        return rc;
+    log_add('i', k, name, name_out);
+    prune_but(root, MOY_UF_TRASH_KEEP, k, name_out);    // its trouble is no failure: the item is there
+    return 0;
+}
+
+int moy_uf_delete_final(const char *root, const char *kind, const char *name,
+                        char *name_out) {
+    int rc = moy_uf_delete(root, kind, name, name_out);
+    if (rc > 0) {
+        rc = item_remove(root, moy_uf_kind_of(kind), name, file_path, history_path);
+        name_out[0] = 0;
     }
-    sidecar_move(src, dst);
-    str_free(src);
-    str_free(dst);
-    return moy_uf_prune_trash(root, MOY_UF_TRASH_KEEP);
+    return rc;
 }
 
 int moy_uf_restore(const char *root, const char *kind, const char *name,
@@ -1423,35 +1539,62 @@ int moy_uf_restore(const char *root, const char *kind, const char *name,
     if (rc == 0) {
         rc = unique_name(root, k, name, file_path, name_out);
     }
-    if (rc != 0) {
-        return rc;
-    }
-    char *src = trash_path(root, k, name), *dst = file_path(root, k, name_out);
-    if ((rc = path_pair(&src, &dst)) != 0) {
-        return rc;
-    }
-    rc = moy_fs_rename(src, dst);
     if (rc == 0) {
-        moy_fs_forget_bak(src);
-        rc = ensure_history_dir(root, k);
+        rc = restored(root, k, name, name_out);
     }
-    str_free(src);
-    str_free(dst);
-    if (rc != 0) {
-        return rc;
+    if (rc == 0) {
+        log_add('o', k, name, name_out);
     }
-    src = history_trash_path(root, k, name);
-    dst = history_path(root, k, name_out);
-    if ((rc = path_pair(&src, &dst)) != 0) {
-        return rc;
-    }
-    sidecar_move(src, dst);
-    str_free(src);
-    str_free(dst);
-    return 0;
+    return rc;
 }
 
 // -- the trash ------------------------------------------------------------------------------
+
+static char *order_path(const char *root) {
+    char *f = files_root(root);
+    char *out = f ? cat(f, "/", TRASH_DIR, "/.order", NULL) : NULL;
+    str_free(f);
+    return out;
+}
+
+// What a line of the record adds to an entry's time: past any file's own.
+#define ORDER_BASE ((int64_t)1 << 40)
+
+// Each entry the record names given its last line's place as its time.
+static int order_apply(const char *root, entries_t *es) {
+    if (es->n == 0) {
+        return 0;
+    }
+    char *path = order_path(root);
+    if (path == NULL) {
+        return MOY_ENOMEM;
+    }
+    moy_buf_t b = { NULL, 0 };
+    int rc = moy_fs_read_file(path, (size_t)-1, &b);
+    str_free(path);
+    if (rc != 0) {
+        return rc == MOY_ENOMEM ? rc : 0;
+    }
+    int64_t at = ORDER_BASE;
+    for (const char *p = b.p, *end = b.p + b.n; p < end; at++) {
+        const char *nl = memchr(p, '\n', (size_t)(end - p));
+        size_t n = (size_t)((nl != NULL ? nl : end) - p);
+        for (size_t i = 0; i < es->n; i++) {
+            int k = es->e[i].kind;
+            const char *kind = KINDS[k].name, *name = es->e[i].name, *ext = item_ext(k, name);
+            size_t kn = strlen(kind), nn = strlen(name);
+            if (n == kn + 1u + nn + strlen(ext) && memcmp(p, kind, kn) == 0 && p[kn] == '/'
+                && memcmp(p + kn + 1u, name, nn) == 0
+                && memcmp(p + kn + 1u + nn, ext, strlen(ext)) == 0) {
+                es->e[i].mtime = at;
+                break;
+            }
+        }
+        p += n + 1u;
+    }
+    moy_buf_free(&b);
+    return 0;
+}
 
 static int trash_entries(const char *root, entries_t *out) {
     memset(out, 0, sizeof *out);
@@ -1473,8 +1616,56 @@ static int trash_entries(const char *root, entries_t *out) {
             return rc;
         }
     }
+    int rc = order_apply(root, out);
+    if (rc != 0) {
+        entries_free(out);
+        return rc;
+    }
     sort_entries(out);
     return 0;
+}
+
+// The record rewritten once it is longer than this: a line for each item the
+// trash holds.
+#define ORDER_MAX 8192u
+
+static int order_line(moy_vol_file_t *f, int kind, const char *name) {
+    int rc = moy_vol_write(f, KINDS[kind].name, strlen(KINDS[kind].name));
+    rc = rc ? rc : moy_vol_write(f, "/", 1);
+    rc = rc ? rc : moy_vol_write(f, name, strlen(name));
+    rc = rc ? rc : moy_vol_write(f, item_ext(kind, name), strlen(item_ext(kind, name)));
+    return rc ? rc : moy_vol_write(f, "\n", 1);
+}
+
+// The delete of `name` noted as the newest, before its file moves: an item
+// without its line would be the first to go.
+static int order_note(const char *root, int k, const char *name) {
+    char *path = order_path(root);
+    moy_vol_t v;
+    const char *rest;
+    moy_vol_file_t *f = NULL;
+    moy_vol_stat_t st;
+    if (path == NULL) {
+        return MOY_ENOMEM;
+    }
+    int rc = moy_vol_at(path, &v, &rest);
+    entries_t es = { 0 };
+    int whole = rc == 0 && moy_vol_stat(&v, rest, &st) == 0 && st.size > ORDER_MAX;
+    if (whole) {
+        rc = trash_entries(root, &es);
+    }
+    rc = rc ? rc : moy_vol_open(&v, rest, whole ? MOY_VOL_WRITE : MOY_VOL_APPEND, &f);
+    if (rc == 0) {
+        for (size_t i = es.n; i > 0 && rc == 0; i--) {
+            rc = order_line(f, es.e[i - 1u].kind, es.e[i - 1u].name);
+        }
+        rc = rc ? rc : order_line(f, k, name);
+        int c = moy_vol_close(f);
+        rc = rc ? rc : c;
+    }
+    entries_free(&es);
+    str_free(path);
+    return rc;
 }
 
 int moy_uf_trash_list(const char *root, moy_buf_t *out, uint32_t *count) {
@@ -1491,24 +1682,12 @@ int moy_uf_trash_list(const char *root, moy_buf_t *out, uint32_t *count) {
 }
 
 static void remove_trash_entry(const char *root, int k, const char *name) {
-    char *p = trash_path(root, k, name);
-    char *h = history_trash_path(root, k, name);
-    if (p != NULL) {
-        if (is_dir(p)) {
-            moy_cat_rmtree(p);
-        } else {
-            moy_fs_remove(p);
-        }
-        moy_fs_forget_bak(p);
-    }
-    if (h != NULL) {
-        moy_fs_remove(h);
-    }
-    str_free(p);
-    str_free(h);
+    item_remove(root, k, name, trash_path, history_trash_path);
 }
 
-int moy_uf_prune_trash(const char *root, uint32_t keep) {
+// Past `keep` items, those deleted longest ago; never `name` of kind `kk`
+// (NULL: none), the one just deleted.
+static int prune_but(const char *root, uint32_t keep, int kk, const char *name) {
     size_t total = 0;
     for (int k = 0; k < MOY_UF_KINDS; k++) {
         char *d = trash_dir(root, k);
@@ -1526,6 +1705,9 @@ int moy_uf_prune_trash(const char *root, uint32_t keep) {
         entries_free(&raw);
     }
     if (total <= keep) {
+        if (total == 0) {
+            trash_tidy(root);
+        }
         return 0;
     }
     entries_t es;
@@ -1534,10 +1716,114 @@ int moy_uf_prune_trash(const char *root, uint32_t keep) {
         return rc;
     }
     for (size_t i = keep; i < es.n; i++) {
-        remove_trash_entry(root, es.e[i].kind, es.e[i].name);
+        if (name == NULL || es.e[i].kind != kk || strcmp(es.e[i].name, name) != 0) {
+            remove_trash_entry(root, es.e[i].kind, es.e[i].name);
+            log_add(keep ? 'p' : 'e', es.e[i].kind, es.e[i].name, "");
+        }
     }
     entries_free(&es);
+    trash_tidy(root);
     return 0;
+}
+
+int moy_uf_prune_trash(const char *root, uint32_t keep) {
+    return prune_but(root, keep, 0, NULL);
+}
+
+// -- the trash by path, for a page (moy_ufiles.h) -----------------------------------------
+
+// Path `rel` under the files root as an item of kind `k` in the folder
+// `dir`: its name into `name` (MOY_UF_NAME_MAX + 1), 1; else 0.
+static int item_of(int k, const char *rel, const char *dir, char *name) {
+    size_t d = strlen(dir), keep = 0;
+    if (strncmp(rel, dir, d) != 0 || rel[d] != '/') {
+        return 0;
+    }
+    const char *leaf = rel + d + 1;
+    size_t n = strlen(leaf);
+    if (n == 0 || n > MOY_UF_NAME_MAX || leaf[0] == '.' || strchr(leaf, '/') != NULL
+        || !kind_item(k, leaf, n, KINDS[k].folder, &keep)) {
+        return 0;
+    }
+    memcpy(name, leaf, keep);
+    name[keep] = 0;
+    return 1;
+}
+
+// The kind whose trash holds `trash`, its name there into `name`; -1 for none.
+static int trash_item(const char *trash, char *name) {
+    for (int k = 0; k < MOY_UF_KINDS; k++) {
+        char dir[32];
+        snprintf(dir, sizeof dir, "%s/%s", TRASH_DIR, KINDS[k].name);
+        if (item_of(k, trash, dir, name)) {
+            return k;
+        }
+    }
+    return -1;
+}
+
+// NONE where nothing is at `from`'s, EEXIST where something is at `to`'s.
+static int can_move(const char *root, int k, const char *name, const char *as,
+                    path_fn from, path_fn to) {
+    int rc;
+    char *src = from(root, k, name), *dst = to(root, k, as);
+    if ((rc = path_pair(&src, &dst)) != 0) {
+        return rc;
+    }
+    rc = !exists(src) ? MOY_UF_NONE : exists(dst) ? MOY_EEXIST : 0;
+    str_free(src);
+    str_free(dst);
+    return rc;
+}
+
+int moy_uf_trash_in(const char *root, const char *rel, const char *trash) {
+    char name[MOY_UF_NAME_MAX + 1], as[MOY_UF_NAME_MAX + 1];
+    int k = trash_item(trash, as);
+    if (k < 0 || !item_of(k, rel, KINDS[k].dir, name)) {
+        return MOY_UF_BAD;
+    }
+    int rc = can_move(root, k, name, as, file_path, trash_path);
+    if (rc == 0) {
+        rc = ensure_trash_dir(root, k);
+    }
+    if (rc == 0) {
+        rc = trashed(root, k, name, as);
+    }
+    if (rc == 0) {
+        prune_but(root, MOY_UF_TRASH_KEEP, k, as);
+    }
+    return rc;
+}
+
+int moy_uf_trash_out(const char *root, const char *trash, const char *rel) {
+    char name[MOY_UF_NAME_MAX + 1], as[MOY_UF_NAME_MAX + 1];
+    int k = trash_item(trash, name);
+    if (k < 0 || !item_of(k, rel, KINDS[k].dir, as)) {
+        return MOY_UF_BAD;
+    }
+    int rc = can_move(root, k, name, as, trash_path, file_path);
+    if (rc == 0) {
+        rc = ensure_kind_dir(root, k);
+    }
+    return rc != 0 ? rc : restored(root, k, name, as);
+}
+
+int moy_uf_trash_drop(const char *root, const char *trash) {
+    char name[MOY_UF_NAME_MAX + 1];
+    int k = trash_item(trash, name);
+    if (k < 0) {
+        return MOY_UF_BAD;
+    }
+    remove_trash_entry(root, k, name);
+    trash_tidy(root);
+    return 0;
+}
+
+int moy_uf_trash_rel(const char *kind, const char *name, char *out, size_t cap) {
+    int k = moy_uf_kind_of(kind);
+    int n = k < 0 ? -1 : snprintf(out, cap, "%s/%s/%s%s%s", TRASH_DIR, KINDS[k].name, name,
+                                  item_ext(k, name), KINDS[k].folder ? "/" : "");
+    return n < 0 || (size_t)n >= cap ? MOY_UF_BAD : 0;
 }
 
 // -- the sidecars ----------------------------------------------------------------------------
@@ -2447,6 +2733,7 @@ int moy_uf_copy_save(const char *root, const char *data, size_t n) {
 const moy_uf_ops_t moy_uf_ops = {
     moy_uf_list, moy_uf_count, moy_uf_load, moy_uf_save, moy_uf_new_name,
     moy_uf_free_name, moy_uf_rename, moy_uf_duplicate, moy_uf_delete,
+    moy_uf_delete_final,
     moy_uf_restore, moy_uf_trash_list, moy_uf_prune_trash, moy_uf_history,
     moy_uf_history_ops, moy_uf_history_commit, moy_uf_sig, moy_uf_stamp,
     moy_uf_provenance, moy_uf_encode_image, moy_uf_decode_image,

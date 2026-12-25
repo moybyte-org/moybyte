@@ -31,7 +31,7 @@ s = ui.state(
     shape_icon="oval", clip=False, mirrored=False,
     pop=ui.enum("none", "more", "pickers", init="none"), shifting=False,
     color=0, sized=ui.enum("1", "2", "3", init="1"),
-    pad=6, mpad=2, gap=6, span=144, grid_w=152, grid_h=150, words=False, sw=11, pal_w=22, pal_h=88, pitch=24, flags_h=24, preview_h=34, sheet_h=64,
+    pad=6, mpad=2, gap=6, span=144, grid_w=152, grid_h=150, words=False, below=False, cols=2, sw=11, pal_w=22, pal_h=88, pitch=24, flags_h=24, preview_h=34, sheet_h=64,
     more_w=150, pick_w=200,
     k_copy="", k_fliph="", k_flipv="", k_rot="", k_sleft="", k_sright="", k_sup="", k_sdown="",
     k_clear="",
@@ -57,15 +57,16 @@ def sync(vals):
     shifts' page, the colour, the size, and the host's measures: the rows'
     pad (the grid's row's, less the grid's margin) and gap, the grid's
     canvas's side (its span and a margin round it for the cursor), whether
-    the foot's buttons wear their words, a palette cell's side and the palette's
+    the foot's buttons wear their words, whether the palette and the flags
+    stand under the grid, the palette's cells across, a cell's side and the palette's
     width and height, a tool's pitch, the flags' and the preview's heights,
     the sheet's, the more menu's width and the pickers', and the
     operations' keys). A canvas's height, a button's width and a cell's side
     are in the page's unit (the handheld's font scale), its pads and gap at
     1x (the engine scales them), the rest in pixels."""
     (s.none, s.pane, s.tall, s.n, s.size, s.status, tool, s.shape_icon, s.clip, s.mirrored, pop,
-     s.shifting, color, sized, s.pad, s.mpad, s.gap, s.grid_w, s.grid_h, s.words, s.sw, s.pal_w, s.pal_h,
-     s.pitch, s.flags_h, s.preview_h, s.sheet_h, s.more_w, s.pick_w, keys) = vals
+     s.shifting, color, sized, s.pad, s.mpad, s.gap, s.grid_w, s.grid_h, s.words, s.below, s.cols, s.sw,
+     s.pal_w, s.pal_h, s.pitch, s.flags_h, s.preview_h, s.sheet_h, s.more_w, s.pick_w, keys) = vals
     if s.tool != tool:
         s.tool = tool
     if s.pop != pop:
@@ -197,13 +198,18 @@ def _steps():
     ui.button("next", icon="forward", kind="bar", alone=True, shown="!@touch")
 
 
+def _palette(when):
+    with ui.grid(1, 1, w="{pal_w}", h="{pal_h}", gap=0, pad=0, shown=when):
+        ui.cells("color", first=0, count=16, cols="{cols}", side="{sw}", clear=0, on="colored")
+
+
 def sprite_page():
     with ui.page(""):
         ui.empty("No sprites", icon="art", lines=["This cart has no sprite sheet"], shown="none")
         with ui.row("head", pad="{pad}", gap="{gap}", shown="!none && !pane"):
             ui.label("Sprite {n}", tone="dim")
             ui.canvas("flags", _draw_flags, h="{flags_h}", keys=flags_keys, pointer="flags_tap",
-                      mark=False)
+                      mark=False, shown="!below")
             _steps()
             ui.button("pickers", label="Size {size}", kind="bar", marked="pop=pickers")
         with ui.row("tools", pad="{pad}", gap=0, shown="!none && pane"):
@@ -211,9 +217,13 @@ def sprite_page():
         with ui.row("main", pad="{mpad}", gap="{gap}", shown="!none"):
             ui.canvas("grid", _draw_grid, w="{grid_w}", h="{grid_h}", keys=grid_keys, pointer="grid",
                       mark=False)
-            with ui.grid(1, 1, w="{pal_w}", h="{pal_h}", gap=0, pad=0):
-                ui.cells("color", first=0, count=16, cols=2, side="{sw}", clear=0, on="colored")
+            _palette("!below")
             ui.canvas("map", _draw_map, pointer="map_tap", shown="!pane")
+        with ui.row("colours", pad="{pad}", shown="!none && !pane && below"):
+            _palette("below")
+        with ui.row("flags_row", pad="{pad}", shown="!none && !pane && below"):
+            ui.canvas("flags", _draw_flags, h="{flags_h}", keys=flags_keys, pointer="flags_tap",
+                      mark=False)
         with ui.row("nav", pad="{pad}", gap="{gap}", shown="!none && pane"):
             _steps()
             ui.button("pickers", label="{size}", kind="bar", marked="pop=pickers")

@@ -3,7 +3,7 @@
 reaches on each tier, with the permissions each answers under (any one of
 them), from native/os_calls.json."""
 
-VERSION = 139
+VERSION = 143
 SPEC_NAMES = ('print',)
 
 # a wasm app's "moybyte.app" imports
@@ -49,6 +49,8 @@ WASM_APP = {
     'moybyte_item_write': (),
     'moybyte_lobby': (),
     'moybyte_log': (),
+    'moybyte_match_digest': (),
+    'moybyte_menuitem': (),
     'moybyte_name': (),
     'moybyte_notify': ('notifications',),
     'moybyte_on': (),
@@ -156,6 +158,8 @@ WASM_OS = {
     'item_write': (),
     'lobby': (),
     'log': (),
+    'match_digest': (),
+    'menuitem': (),
     'name': (),
     'nav_open_app': ('launch', 'front'),
     'notify': ('notifications',),
@@ -317,6 +321,10 @@ ELF = {
     136: ('moy_files_restore', ('files',)),
     137: ('moy_present_lut', ()),
     138: ('moy_game_sfx', ()),
+    139: ('moy_code_publish', ()),
+    140: ('moy_present_size', ()),
+    141: ('moy_menuitem', ()),
+    142: ('moy_match_digest', ()),
 }
 
 # the ordinals of the retired rows, which no module built now calls
@@ -367,7 +375,9 @@ PY = {
     'moybyte.lobby': (),
     'moybyte.log': (),
     'moybyte.lora': ('lora',),
+    'moybyte.match_digest': (),
     'moybyte.media': ('media', 'media:url'),
+    'moybyte.menuitem': (),
     'moybyte.mic': ('mic',),
     'moybyte.midi': ('midi',),
     'moybyte.name': (),
@@ -444,6 +454,8 @@ LUA = {
     'moybyte.key_shared': (),
     'moybyte.lobby': (),
     'moybyte.log': (),
+    'moybyte.match_digest': (),
+    'moybyte.menuitem': (),
     'moybyte.name': (),
     'moybyte.notify': ('notifications',),
     'moybyte.on': (),

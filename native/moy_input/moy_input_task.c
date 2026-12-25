@@ -63,6 +63,7 @@
 #include "freertos/task.h"
 
 #include "moy_board.h"
+#include "moy_screen.h"
 #include "moy_bus.h"
 
 // -- the bus -----------------------------------------------------------------------
@@ -142,8 +143,8 @@ extern const size_t MOY_INPUT_TOUCH_FW_PAGES;
 // has a byte over, which the call that finds the end may write.
 static uint8_t *touch_fw(size_t *n) {
     *n = MOY_INPUT_TOUCH_FW_PAGES * MOY_GSL_PAGE;
-    uint8_t *out = moy_kalloc(*n + 1u, MOY_KMEM_PSRAM);
-    uzlib_uncomp_t *z = moy_kalloc(sizeof(*z), MOY_KMEM_PSRAM);
+    uint8_t *out = moy_kalloc(*n + 1u, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
+    uzlib_uncomp_t *z = moy_kalloc(sizeof(*z), MOY_LIFE_BRIEF, MOY_KMEM_PSRAM);
     int st = UZLIB_DATA_ERROR;
     if (out != NULL && z != NULL) {
         uzlib_uncompress_init(z, NULL, 0);
@@ -378,6 +379,9 @@ bool moy_input_board_touch(moy_touchdev_t **d, int32_t w, int32_t h) {
             .edge_w = b->touch.edge_w, .edge_h = b->touch.edge_h,
         };
         memcpy(m.edges, b->touch.edges, sizeof m.edges);
+        if (moy_kernel_turned()) {
+            moy_touch_map_turn(&m);         // the screen this start (moy_screen.h)
+        }
         moy_touchdev_init(&s_touch, b->touch.kind, b->touch.addr, &m,
                           b->touch.extrapolate, 0.5f,
                           b->touch.hold_ms != 0 ? b->touch.hold_ms : MOY_TOUCH_HOLD_MS);

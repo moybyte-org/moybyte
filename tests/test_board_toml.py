@@ -254,7 +254,7 @@ def test_the_panel_diagonal_is_declared_once_and_reaches_the_console():
     # glass floors its chrome a size above its font; the desks' glass makes
     # them desks, whose 32px icons need no floor (layout_base.class_of).
     for name, board_dir, glass, floor in (
-            ("guition-s3", GUITION, (480, 320), 2),
+            ("guition-s3", GUITION, (320, 480), 2),
             ("guition-p4", GUITION_P4, (1280, 800), 1),
             ("p4", P4, (1024, 600), 1),
             ("elecrow-p4", ELECROW_P4, (1024, 600), 1)):
@@ -325,6 +325,8 @@ def test_board_values_carry_what_board_toml_says(tmp_path):
             "BATTERY_HOLD_MV": bat.get("hold_mv"),
             "DESK_GLASS": (board_config.glass(board_dir.parent / panel["desk_glass"])
                            if "desk_glass" in panel else None),
+            "TOUCH_GLASS": (board_config.glass(board_dir.parent / panel["touch_glass"])
+                            if "touch_glass" in panel else None),
         }, board_dir.name
         mod = board_dir / "modules" / "moy_runtime.py"
         if mod.exists():
@@ -544,6 +546,20 @@ def test_every_board_decides_the_wasm_engine(board):
 
 
 @pytest.mark.parametrize("board", sorted(BOARDS))
+def test_every_board_decides_code_a_module_makes_and_only_the_p4s_take_it(board):
+    """native/moy_exec, executable memory for a native module
+    (native/moy_elf/README.md, Code a module makes), rests on the P4's U-mode
+    and PMP: every P4 takes it and every other board denies it with a why."""
+    takes = board_config.native_takes(BOARDS[board])
+    denies = board_config.native_denials(BOARDS[board])
+    assert "moy_exec" in takes or "moy_exec" in denies, (
+        "%s/board.toml neither takes nor denies moy_exec" % board)
+    staged = "moy_exec" in board_config.native_modules(BOARDS[board], ROOT)
+    chip = board_config.load(BOARDS[board])["board"]["chip"]
+    assert staged == (chip == "esp32p4"), "%s: code a module makes is the P4s'" % board
+
+
+@pytest.mark.parametrize("board", sorted(BOARDS))
 def test_every_board_decides_the_kernel_entry(board):
     """Taking native/moy_kernel hands app_main to the kernel
     (docs/history/kernel_spine_2026-10.md §8): every ESP32 board takes it, the Zero
@@ -748,10 +764,11 @@ def test_the_p4_denies_exactly_its_missing_hardware():
     a PSRAM framebuffer continuously, so moy_flush's feeder + bounce slots
     would be dead code and dead SRAM, and no SPI panel for moy_lcd. Its ES8311 audio is moy_audio's (#82). Its card takes
     moy_sd (SDMMC slot 0 under the store's card volume). The T-Deck denies
-    nothing. If this changes, it should be because a board's hardware story
+    only the P4s' executable memory (moy_exec), which is a chip's, not
+    hardware it lacks. If this changes, it should be because a board's hardware story
     changed -- update board.toml first, this pin second."""
     assert sorted(board_config.native_denials(P4)) == ["moy_flush", "moy_lcd"]
-    assert board_config.native_denials(TDECK) == {}
+    assert sorted(board_config.native_denials(TDECK)) == ["moy_exec"]
     # The Guition's denial is a bring-up staging decision (audio is a stage of
     # its own, docs/board_port_guide.md step 10), named in board.toml; its
     # card opens through moy_sd (the store's card volume). Update there first,
@@ -759,9 +776,9 @@ def test_the_p4_denies_exactly_its_missing_hardware():
     # give this board no MEDIA row, so it denies moy_media too. USB mass
     # storage is the P4s' and the T-Deck's (docs/os_2026-11/between_apps.md §2),
     # and the USB host the P4s' and the S3 handhelds' with a battery.
-    assert sorted(board_config.native_denials(GUITION)) == ["moy_audio", "moy_lcd",
-                                                             "moy_media", "moy_usb",
-                                                             "moy_usbdisk"]
+    assert sorted(board_config.native_denials(GUITION)) == ["moy_audio", "moy_exec",
+                                                             "moy_lcd", "moy_media",
+                                                             "moy_usb", "moy_usbdisk"]
 
 
 @pytest.mark.parametrize("board", sorted(BOARDS))
@@ -1408,3 +1425,25 @@ def test_each_console_image_names_its_shares_line_by_its_ota_id(board):
         assert ota in _shares_lines()
     else:
         assert named == [] and ota not in _shares_lines()
+
+
+def test_a_screen_that_turns_is_declared_in_board_toml_alone(tmp_path):
+    """[panel] orientations (Settings' Screen): the board's own first, as its
+    glass is, then the one it turns to; the image's profile carries it as
+    `turns` (native/moy_kernel/moy_board.h), and a board that names none
+    turns not at all. Today the Guition S3 alone."""
+    turns = {d.parent.name for d in ALL_DECLS if board_config.orientations(d.parent)}
+    assert turns == {GUITION.name}
+    assert board_config.orientations(GUITION) == ("portrait", "landscape")
+    for d in ALL_DECLS:
+        if (d.parent / "boards").is_dir():
+            assert (".turns = true," in board_config.profile_header(d.parent)) == (
+                d.parent.name in turns), d.parent.name
+    board = tmp_path / "b"
+    board.mkdir()
+    text = (GUITION / "board.toml").read_text(encoding="utf-8")
+    for bad in ('["landscape", "portrait"]', '["portrait"]', '["portrait", "upside"]'):
+        (board / "board.toml").write_text(text.replace('["portrait", "landscape"]', bad),
+                                          encoding="utf-8")
+        with pytest.raises(ValueError, match="orientations"):
+            board_config.orientations(board)

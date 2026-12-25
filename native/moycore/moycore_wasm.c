@@ -9,6 +9,9 @@
 #include "moycore_files.h"
 #if MOYCORE_WASM
 #include "moy_play.h"
+// The board's serial line out (native/moy_kernel), weak: a host has none.
+void moy_kernel_say(const char *line);
+#pragma weak moy_kernel_say
 #include "moycore_imports.h"
 #endif
 
@@ -47,6 +50,7 @@ enum { WCALL_INIT = 0, WCALL_UPDATE, WCALL_DRAW, WCALL_LAYOUT };
 
 #if MOYCORE_WASM
 
+#define MX_ON_VM(fn, arg) moy_wasm_on_vm(fn, arg)
 #include "moycore_wasm_ext.h"
 
 // A compiled cart's run state, its run's row's (`wr`): several compiled runs
@@ -144,7 +148,7 @@ uint32_t moycore_wpages;        // the manifest's "memory"
 
 static void *wmem_calloc(size_t n, size_t size)
 {
-    return moy_kalloc(n * size, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+    return moy_kalloc(n * size, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
 }
 
 static void wmem_free(void *p)
@@ -251,7 +255,7 @@ void moycore_keep_log(char op, const char *keep_dir, const char *path)
     if (need > g_keep.cap) {
         size_t cap = g_keep.cap ? g_keep.cap : 256;
         while (cap < need) cap *= 2;
-        if ((log = (char *)moy_krealloc(g_keep.log, cap, MOY_KMEM_LIBC)) == NULL) return;
+        if ((log = (char *)moy_krealloc(g_keep.log, cap, MOY_LIFE_KEPT, MOY_KMEM_LIBC)) == NULL) return;
         g_keep.log = log;
         g_keep.cap = cap;
     }
@@ -578,6 +582,27 @@ static int call_layout(char *err, size_t errlen)
 }
 #endif
 
+// The event world's part of the tick, around the cart's _update
+// (moycore_world_wasm.h): nothing for a run that opened none.
+static void world_begin(float dt)
+{
+#if MOYCORE_WORLD
+    if (RUN.world != NULL) moycore_world_begin(RUN.world, dt);
+#else
+    (void)dt;
+#endif
+}
+
+static int world_step(char *err, size_t errlen)
+{
+#if MOYCORE_WORLD
+    if (RUN.world != NULL && !WR->w.quitting) return mw_tick(RUN.world, &WR->w, err, errlen);
+#endif
+    (void)err;
+    (void)errlen;
+    return 0;
+}
+
 static int wo_call(void *user, int what, float dt, char *err, size_t errlen)
 {
     (void)user;
@@ -587,7 +612,10 @@ static int wo_call(void *user, int what, float dt, char *err, size_t errlen)
         if (moy_wasm_init(&WR->w, err, errlen) != 0) return 1;
         return lanes_start(err, errlen);
     }
-    if (what == WCALL_UPDATE) return moy_wasm_update(&WR->w, dt, err, errlen);
+    if (what == WCALL_UPDATE) {
+        world_begin(dt);
+        return moy_wasm_update(&WR->w, dt, err, errlen) || world_step(err, errlen);
+    }
     return moy_wasm_draw(&WR->w, err, errlen);
 #else
     // The page's engine calls the cart's three hooks alone: no `_layout`.
@@ -600,10 +628,11 @@ static int wo_call(void *user, int what, float dt, char *err, size_t errlen)
     // unreachable, an access outside its memory) is the engine's message.
     int hook = what == WCALL_INIT ? MOY_WASM_INIT
              : what == WCALL_UPDATE ? MOY_WASM_UPDATE : MOY_WASM_DRAW;
+    if (hook == MOY_WASM_UPDATE) world_begin(dt);
     moy_wasm_begin(&WR->w, hook);
     err[0] = 0;
     int threw = moy_wasm_session_export(hook, dt, err, errlen);
-    if (!moy_wasm_end(&WR->w, threw)) return 0;
+    if (!moy_wasm_end(&WR->w, threw)) return hook == MOY_WASM_UPDATE ? world_step(err, errlen) : 0;
     const char *trap = moy_wasm_trapped(&WR->w);
     if (trap) snprintf(err, errlen, "%s", trap);
     else if (!err[0]) snprintf(err, errlen, "the cart trapped");
@@ -712,6 +741,8 @@ int moycore_wasm_begin(const char *path, const char *sha, const char *dir,
             return 1;
         }
         memcpy(WR->writable, writable, writable_len);
+        // A folder grant rides the list (moy_files.h, A FOLDER GRANT).
+        if (dir) moy_files_mounts_take(dir, WR->writable, writable_len);
         WR->w.writable = WR->writable;
     }
     WR->w.written = hw_written;
@@ -757,14 +788,21 @@ int moycore_wasm_begin(const char *path, const char *sha, const char *dir,
     WR->sess = moy_wasm_session_current();
     RUN.wasm = 1;
     moycore_run_tick_begin();
+    // The runaway watch (moy_play.h) holds `_layout` and `_init` to its
+    // budget: the caller waits here and feeds no task watchdog.
+    moy_play_watch_open();
+    int rc = 0;
     if (layout) {
         memcpy(WR->layout, layout, sizeof WR->layout);
-        if (moy_wasm_session_call(WCALL_LAYOUT, 0.0f, err, errlen) != 0) {
-            wasm_trapped();
-            return 1;
-        }
+        rc = moy_wasm_session_call(WCALL_LAYOUT, 0.0f, err, errlen);
     }
-    if (moy_wasm_session_call(WCALL_INIT, 0.0f, err, errlen) != 0) {
+    if (rc == 0) {
+        rc = moy_wasm_session_call(WCALL_INIT, 0.0f, err, errlen);
+    }
+    if (moy_play_watch_shut(err, errlen)) {
+        rc = 1;
+    }
+    if (rc != 0) {
         wasm_trapped();
         return 1;
     }
@@ -843,8 +881,8 @@ int moycore_wasm_cart(const moycore_open_c_t *o, int *cause, char *err, size_t n
         return 1;
     }
     // The scenes of a run that read its world from its folder, for its
-    // moybyte.scenes imports (moycore_files.h, THE RUN'S WORLD).
-    if (moycore_RUN.c.world && (o->exts & MOYCORE_EXT_SCENES) && o->dir != NULL
+    // moybyte.scenes and moybyte.world imports (moycore_files.h, THE RUN'S WORLD).
+    if (moycore_RUN.c.world && (o->exts & (MOYCORE_EXT_SCENES | MOYCORE_EXT_WORLD)) && o->dir != NULL
         && moycore_files_scenes(o->dir) != 0) {
         moy_kfree(head);
         snprintf(err, n, "out of memory: no room for the scenes");
@@ -857,6 +895,12 @@ int moycore_wasm_cart(const moycore_open_c_t *o, int *cause, char *err, size_t n
                                 o->writable_len, o->swapped, o->allow_unsigned, m->interp,
                                 o->ring, o->app, o->layout, o->exts, err, n);
     int why = rc != 0 && !m->interp && !moycore_wasm_ran() ? moy_play_retry(err) : 0;
+    if (rc != 0 && !m->interp && moy_kernel_say != NULL) {
+        // What this console said of its module, whichever way the run goes on.
+        char line[224];
+        snprintf(line, sizeof(line), "PLAY module: %.48s: %.150s", base, err);
+        moy_kernel_say(line);
+    }
     if (why != MOY_PLAY_INTERP_NONE) {
         // This console cannot use the module the cart carries for it: the
         // cart plays on the interpreter, as with no module at all.

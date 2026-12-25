@@ -41,6 +41,7 @@ from new_picker import new_rows, pick_new  # noqa: E402
 
 def _mk(root, title, **kw):
     kw.setdefault("src", "def _draw():\n    cls(1)\n")
+    kw.setdefault("type", "game")        # a made game: Mine's (an app is Apps')
     return moy_carts.create(title, root, **kw)
 
 
@@ -884,3 +885,19 @@ def test_the_play_row_reads_as_json_dumps_of_its_records_in_their_order(tmp_path
     want[a["path"]] = [1, 20261014]
     assert ws.system.text("plays") == json.dumps(want)
     play(a, 20261014)
+
+
+def test_apply_forgets_the_title_tile_of_a_cart_that_left(tmp_path):
+    """The title tile `ui_cover` keeps for a cart goes when the cart leaves
+    the shelf: kept, it would outlive its cart."""
+    from runtime import ui_cover
+    ws = build_ws(tmp_path)
+    root = str(ws.carts_root)
+    _mk(root, "Leaver")
+    _mk(root, "Stayer")
+    ws.carts.apply(shelf(root))
+    ui_cover._initial_got("Leaver")
+    ui_cover._initial_got("Stayer")
+    ws.carts.apply([c for c in shelf(root) if c["title"] != "Leaver"])
+    assert "Leaver" not in ui_cover._initial_of
+    assert "Stayer" in ui_cover._initial_of

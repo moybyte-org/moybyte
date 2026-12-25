@@ -193,6 +193,16 @@ def test_direct_launch_never_arms_radio_and_lobby_arms_only_when_opened(tmp_path
                for r in ws.play_sheet.rows)
     ws.play_sheet.cancel()
 
+    # A radio with no ESP-NOW (a P4's C6 on its vendor's firmware): a sentence,
+    # no number, and nothing to host.
+    link.error = "262"
+    for usable in (True, False):            # the first try, and after it
+        link.available = lambda usable=usable: usable
+        ws.play_sheet.open_lobby()
+        assert [(r["label"], r["live"], r["sub"]) for r in ws.play_sheet.rows] == [
+            ("This console can't play over the radio", False, "")]
+        ws.play_sheet.cancel()
+
 
 def test_same_screen_runs_two_players_with_chooser_as_p0_and_clears_on_exit(tmp_path):
     carts = tmp_path / "carts"
@@ -239,16 +249,16 @@ def test_editor_play_and_in_game_title_menu_opens_os_lobby(tmp_path):
     assert ws.screen == "desktop"
     assert link.started == 0
 
-    # Brick Siege opens on its in-game title menu (menu=1: PRESS START).
-    assert ws.ns["menu"] == 1
-    # Press A -> mode choice (menu=2: SINGLE PLAYER / MULTIPLAYER).
+    # Brick Siege opens on its in-game title menu (PRESS A TO PLAY).
+    assert ws.ns["mode"] == "title"
+    # Press A -> the choice: SINGLE PLAYER / MULTIPLAYER.
     ws.input.set_held("a", True)
     ws.input.begin_frame()
     ws.frame(1 / 30)
     ws.input.set_held("a", False)
     ws.input.begin_frame()
     ws.frame(1 / 30)
-    assert ws.ns["menu"] == 2 and ws.ns["menu_sel"] == 0
+    assert ws.ns["mode"] == "pick" and ws.ns["choice"] == 0
 
     # Down -> MULTIPLAYER, A -> calls moybyte.lobby() -> fullscreen OS Multiplayer Lobby!
     ws.input.set_held("down", True)
@@ -267,7 +277,7 @@ def test_editor_play_and_in_game_title_menu_opens_os_lobby(tmp_path):
     ws.play_sheet.cancel()
     _drain(ws)
     assert ws.play_sheet.open is False
-    assert ws.ns["menu"] == 2
+    assert ws.ns["mode"] == "pick"
 
 
 def test_fullscreen_lobby_draws_on_handheld_and_desk(tmp_path):
@@ -355,7 +365,7 @@ def test_phase_c_nearby_host_guest_start_back_to_lobby_and_end_card(tmp_path):
     assert a.play_sheet.open is False and b.play_sheet.open is False
     assert a.netplay is not None and b.netplay is not None
     assert a.netplay.index == 0 and b.netplay.index == 1
-    assert a.ns["menu"] == 0 and b.ns["menu"] == 0
+    assert a.ns["mode"] == "play" and b.ns["mode"] == "play"
 
     # Host opens PauseMenu -> local_paused=True, peer sees peer_paused=True.
     a.pause.show()
@@ -402,7 +412,7 @@ def test_nearby_signal_omitted_when_none_and_proto3_row_is_grey(tmp_path):
     cart_a = next(c for c in a.carts.all if c["title"] == "Brick Siege")
     a.open(cart_a)
     a.play_sheet.open_lobby()
-    old = bytes([P.PROTO_OLD, P.T_BEACON, 1]) + b"OldBox|tdeck|Brick Siege|30|1"
+    old = bytes([P.PROTO - 1, P.T_BEACON, 1]) + b"OldBox|tdeck|Brick Siege|30|1"
     full = (bytes([P.PROTO, P.T_BEACON, 3])
             + b"FullBox|tdeck|Brick Siege|30|1|moybyte.brick_siege|1|00001234|2/2|0")
     a.link._dispatch(a, b"\x08" * 6, old, rssi=None)

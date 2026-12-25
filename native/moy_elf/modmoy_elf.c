@@ -25,7 +25,7 @@
 //       killed by the watchdog (moy_os_reap); the scheduler's poll calls it, and
 //       the loop's job runs the watchdog once a frame while a service lives
 //   moy_elf.stop(pid) -> status, or -1 for no such service
-//   moy_elf.info(pid) -> (threads, handles, wakes, events, mapped, cpu_us) or None
+//   moy_elf.info(pid) -> (threads, handles, wakes, events, mapped, cpu_us, to_rx, to_rw, cross) or None
 //   moy_elf.stats() -> (started, swept, killed, leaked)
 //   moy_elf.mem() -> (internal free, internal largest, psram free, psram largest)
 //   moy_elf.load() -> (read_us, check_us, reloc_us, internal free before, after,
@@ -80,6 +80,7 @@
 #endif
 #ifdef MOY_OS_UMODE
 #include "riscv/csr.h"
+#include "moy_pages.h"
 #include "moy_umode.h"
 #endif
 #if CONFIG_IDF_TARGET_ESP32S3
@@ -148,7 +149,7 @@ void *__wrap_esp_elf_malloc(uint32_t n, bool exec) {
     }
     for (int i = 0; i < BLOCKS; i++) {
         if (g_block[i] == NULL) {
-            uint8_t *b = heap_caps_aligned_alloc(MOY_U_ALIGN, GATE + MOY_U_UP(n), PSRAM_CAPS);
+            uint8_t *b = moy_os_u_take(GATE + MOY_U_UP(n));
             if (b == NULL) {
                 return NULL;
             }
@@ -164,8 +165,7 @@ void *__wrap_esp_elf_malloc(uint32_t n, bool exec) {
 void __wrap_esp_elf_free(void *ptr) {
     for (int i = 0; ptr != NULL && i < BLOCKS; i++) {
         if (g_block[i] != NULL && g_block[i] + GATE == ptr) {
-            memset(g_block[i], 0, heap_caps_get_allocated_size(g_block[i]));
-            heap_caps_free(g_block[i]);
+            moy_os_u_scrub_free(g_block[i]);
             g_block[i] = NULL;
             return;
         }
@@ -271,6 +271,7 @@ bool moy_code_admit_elf(const uint8_t *p, size_t n) {
     return moy_xip_admit(p, n, CHIP, MACHINE, &x, err, sizeof err) == NULL;
 }
 
+#if CONFIG_IDF_TARGET_ESP32S3
 static void scrub_free(void *p) {
     if (p != NULL) {
         memset(p, 0, heap_caps_get_allocated_size(p));
@@ -278,7 +279,6 @@ static void scrub_free(void *p) {
     }
 }
 
-#if CONFIG_IDF_TARGET_ESP32S3
 // The file's copy is moy_kalloc's on an S3 (load()), heap_caps' on a P4.
 #define FILE_FREE moy_kfree
 #define PAGE MOY_XIP_LIT_PAGE
@@ -346,7 +346,7 @@ static void xip_unload(void *loaded) {
     if (r->extent != NULL) {
         moy_code_done(r->extent);
     }
-    heap_caps_free(r);
+    moy_kfree(r);
 }
 
 // A module's text and pool written into PSRAM by the CPU: written back, and
@@ -466,12 +466,12 @@ static int xip_copy(xip_run_t *r, const moy_xip_t *x, uint8_t *buf, uint32_t pid
 static void xip_unload(void *loaded) {
     xip_run_t *r = loaded;
     moy_elf_maps_drop(r);
-    scrub_free(r->block);
+    moy_os_u_scrub_free(r->block);
     FILE_FREE(r->file);
     if (r->extent != NULL) {
         moy_code_done(r->extent);
     }
-    heap_caps_free(r);
+    moy_kfree(r);
 }
 
 // A module's text written into PSRAM by the CPU: written back, the
@@ -494,7 +494,7 @@ static int xip_module(const moy_xip_t *x, uintptr_t exec, xip_run_t *r, moy_os_m
                       char *err, size_t errlen) {
     size_t got;
     size_t rw = MOY_U_UP(moy_xip_block(x, &got));
-    uint8_t *b = heap_caps_aligned_alloc(MOY_U_ALIGN, GATE + rw, PSRAM_CAPS);
+    uint8_t *b = moy_os_u_take(GATE + rw);
     if (b == NULL) {
         snprintf(err, errlen, "out of memory: no PSRAM for the module's data");
         return -1;
@@ -605,7 +605,7 @@ static int xip_found(mp_obj_t path, uint8_t *buf, size_t size, uint32_t pid, moy
     }
     int32_t at = moy_code_place(MOY_CODE_KIND_ELF, key, key_n, sig, (uint32_t)size, NULL,
                                 MOY_CODE_NO_PAGE);
-    xip_run_t *r = moy_kalloc(sizeof *r, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    xip_run_t *r = moy_kalloc(sizeof *r, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (r == NULL) {
         FILE_FREE(buf);
         snprintf(err, errlen, "out of memory");
@@ -645,7 +645,7 @@ static int xip_found(mp_obj_t path, uint8_t *buf, size_t size, uint32_t pid, moy
 static int xip_load(mp_obj_t path, uint8_t *buf, size_t size, size_t len, moy_xip_t *x,
                     uint32_t pid, const uint8_t sha[32], moy_os_module_t *m, char *err,
                     size_t errlen) {
-    xip_run_t *r = moy_kalloc(sizeof *r, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    xip_run_t *r = moy_kalloc(sizeof *r, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (r == NULL) {
         FILE_FREE(buf);
         snprintf(err, errlen, "out of memory");
@@ -762,7 +762,7 @@ static int load(mp_obj_t path, uint32_t flags, uint32_t pid, moy_os_module_t *m,
         memset(buf + size, 0, MOY_U_UP(size) - (size_t)size);
     }
 #else
-    uint8_t *buf = moy_kalloc((size_t)size, MOY_KMEM_PSRAM);
+    uint8_t *buf = moy_kalloc((size_t)size, MOY_LIFE_RUN, MOY_KMEM_PSRAM);
 #endif
     if (buf == NULL) {
         mp_stream_close(f);
@@ -827,7 +827,7 @@ static int load(mp_obj_t path, uint32_t flags, uint32_t pid, moy_os_module_t *m,
         return -1;
     }
 #endif
-    esp_elf_t *elf = moy_kalloc(sizeof *elf, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    esp_elf_t *elf = moy_kalloc(sizeof *elf, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (elf == NULL) {
         moy_kfree(buf);
         snprintf(err, errlen, "out of memory");
@@ -1125,6 +1125,13 @@ static mp_obj_t mod_frame(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_frame_obj, 5, 6, mod_frame);
 
+// serve(pid, max_us) -> moy_os_game_serve's answer.
+static mp_obj_t mod_serve(mp_obj_t pid, mp_obj_t max_us) {
+    return MP_OBJ_NEW_SMALL_INT(moy_os_game_serve((uint32_t)mp_obj_get_int(pid),
+                                                  (uint32_t)mp_obj_get_int(max_us)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_serve_obj, mod_serve);
+
 // screen(pid) -> a view of the game's frame for its life, or None.
 static mp_obj_t mod_screen(mp_obj_t pid) {
     int w = 0, h = 0, depth = 1;
@@ -1203,12 +1210,14 @@ static mp_obj_t mod_info(mp_obj_t pid) {
     if (moy_os_info((uint32_t)mp_obj_get_int(pid), &i) != 0) {
         return mp_const_none;
     }
-    mp_obj_t t[6] = {
+    mp_obj_t t[9] = {
         mp_obj_new_int_from_uint(i.threads), mp_obj_new_int_from_uint(i.handles),
         mp_obj_new_int_from_uint(i.wakes), mp_obj_new_int_from_uint(i.events),
         mp_obj_new_int_from_uint(i.mapped), mp_obj_new_int_from_uint(i.cpu_us),
+        mp_obj_new_int_from_uint(i.to_rx), mp_obj_new_int_from_uint(i.to_rw),
+        mp_obj_new_int_from_uint(i.cross),
     };
-    return mp_obj_new_tuple(6, t);
+    return mp_obj_new_tuple(9, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_info_obj, mod_info);
 
@@ -1223,14 +1232,22 @@ static mp_obj_t mod_stats(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_stats_obj, mod_stats);
 
+// mem() -> (internal free, largest, PSRAM free, largest, pages): `pages` the
+// size from which a module's data and mappings are PSRAM's pages where no one
+// block holds them (moy_os_u_take), 0 where each takes one block.
 static mp_obj_t mod_mem(void) {
-    mp_obj_t t[4] = {
+    mp_obj_t t[5] = {
         mp_obj_new_int_from_uint(heap_caps_get_free_size(INTERNAL_CAPS)),
         mp_obj_new_int_from_uint(heap_caps_get_largest_free_block(INTERNAL_CAPS)),
         mp_obj_new_int_from_uint(heap_caps_get_free_size(PSRAM_CAPS)),
         mp_obj_new_int_from_uint(heap_caps_get_largest_free_block(PSRAM_CAPS)),
+#ifdef MOY_OS_UMODE
+        mp_obj_new_int_from_uint((mp_uint_t)moy_pages_from()),
+#else
+        MP_OBJ_NEW_SMALL_INT(0),
+#endif
     };
-    return mp_obj_new_tuple(4, t);
+    return mp_obj_new_tuple(5, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_mem_obj, mod_mem);
 
@@ -1313,6 +1330,14 @@ static mp_obj_t mod_umode(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_umode_obj, mod_umode);
 
+// Whether a module's threads keep the vector unit's registers (moy_umode.h,
+// THE VECTOR UNIT), its instructions those of a P4 before v3.
+#if defined(MOY_OS_UMODE) && CONFIG_ESP32P4_SELECTS_REV_LESS_V3
+#define MOD_VECTORS 1
+#else
+#define MOD_VECTORS 0
+#endif
+
 static const mp_rom_map_elem_t moy_elf_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_faults), MP_ROM_PTR(&mod_faults_obj) },
     { MP_ROM_QSTR(MP_QSTR_umode), MP_ROM_PTR(&mod_umode_obj) },
@@ -1320,6 +1345,7 @@ static const mp_rom_map_elem_t moy_elf_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_CHIP), MP_ROM_QSTR(CHIP_QSTR) },
     { MP_ROM_QSTR(MP_QSTR_ROWS), MP_ROM_INT(MOY_OS_ROWS) },
     { MP_ROM_QSTR(MP_QSTR_VERSION), MP_ROM_INT(MOY_OS_VERSION) },
+    { MP_ROM_QSTR(MP_QSTR_VECTORS), MP_ROM_INT(MOD_VECTORS) },
     { MP_ROM_QSTR(MP_QSTR_command), MP_ROM_PTR(&mod_command_obj) },
     { MP_ROM_QSTR(MP_QSTR_load), MP_ROM_PTR(&mod_load_obj) },
     { MP_ROM_QSTR(MP_QSTR_area), MP_ROM_PTR(&mod_area_obj) },
@@ -1333,6 +1359,7 @@ static const mp_rom_map_elem_t moy_elf_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_reap), MP_ROM_PTR(&mod_reap_obj) },
     { MP_ROM_QSTR(MP_QSTR_game), MP_ROM_PTR(&mod_game_obj) },
     { MP_ROM_QSTR(MP_QSTR_frame), MP_ROM_PTR(&mod_frame_obj) },
+    { MP_ROM_QSTR(MP_QSTR_serve), MP_ROM_PTR(&mod_serve_obj) },
     { MP_ROM_QSTR(MP_QSTR_screen), MP_ROM_PTR(&mod_screen_obj) },
     { MP_ROM_QSTR(MP_QSTR_wire), MP_ROM_PTR(&mod_wire_obj) },
     { MP_ROM_QSTR(MP_QSTR_lut), MP_ROM_PTR(&mod_lut_obj) },

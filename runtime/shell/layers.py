@@ -212,6 +212,12 @@ class Layer:
         ending untapped where one opened: True where one opened."""
         return False
 
+    def ball_click(self):
+        """The trackball pressed on a surface whose caret takes its roll
+        (`InputRouter.ball`): True where the surface took the press, else
+        it is the pointer's."""
+        return False
+
     def pad_roles(self):
         """What only a pad's X and Y (as its band names them) or its
         shoulders reach on it now: ((words, run), ...), `run` doing what
@@ -242,6 +248,10 @@ class Layer:
     def release(self):
         """It is let go (`Spine.release_closed`): what outside it refers
         back to it lets go of it, so nothing keeps it."""
+
+    def put_away(self):
+        """Nothing shows it now, and it stays built (an app with a declared
+        service, `Spine.release_closed`): what only a visit reads goes."""
 
 
 class AppLayer(Layer):
@@ -396,8 +406,15 @@ class _BlocksLayer(Layer):
         return True
 
     def typing(self):
-        """An entry prompt's keypad types."""
-        return self.ws.block_ui.blk_kbd is not None
+        """An entry prompt's keypad types, and the value editor's field
+        (the on-screen keyboard's 123 where no keyboard is in hand)."""
+        bu = self.ws.block_ui
+        return bu.blk_kbd is not None or (bu.blk_val is not None and _ui_draw.app_typing(bu._host.ctx))
+
+    def typing_ctx(self):
+        """The context of the page the value editor's field types on (the
+        on-screen keyboard's, which opens on its 123)."""
+        return self.ws.block_ui._host.ctx
 
     def back(self):
         """Esc or B in an entry prompt: it closes, as its Cancel does."""
@@ -607,6 +624,11 @@ class _MusicLayer(Layer):
     def at_top(self):
         """Up goes on to the bar from the first step (InputRouter._bar_keys)."""
         return self.ws.music_ui.at_top()
+
+    def back(self):
+        """Back one level inside the tab (`InputPolicy.back`: the T-Deck's
+        Backspace): False from its buttons, which leaves the Editor."""
+        return self.ws.music_ui.back()
 
     def handle_input(self, i):
         # D-pad navigates the steps (#50): up/down move the step/slot cursor,

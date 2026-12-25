@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 7,
+  "version": 8,
   "title": "Storybook",
   "id": "moybyte.storybook",
   "runtime": "python",
@@ -9,6 +9,7 @@
   "description": "Make stories from slides of words, shapes and pictures, and show them one slide at a time.",
   "moybyte": {
     "type": "app",
+    "read_only": true,
     "system": true,
     "order": 310,
     "app": {

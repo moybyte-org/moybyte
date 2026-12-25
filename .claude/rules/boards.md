@@ -212,7 +212,15 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   `MOYBYTE_GC_GROW_MAX` (`moybyte_patch_gc_grow_step`) caps a growth, a bigger
   request still getting its own size: 512 KB on the S3s, and on the P4s the
   value each board's soak chose (#363), because every area lengthens every
-  collection.
+  collection. A request of `MOYBYTE_GC_SOLO_MIN` (64 KB) or more grows an area
+  of its own size that no smaller request is placed in
+  (`moybyte_patch_gc_solo`), so the sweep after it dies frees it whole: a big
+  transient late in a session gives its growth back (#389).
+  A heap free only in pieces grows by a page on the S3s
+  (`MOYBYTE_GC_GROW_GAP`, `docs/os_2026-11.md`), which takes no request under
+  2 KB, and the collect a request
+  makes keeps the empty area it fits (`moybyte_patch_gc_empty_area`): given
+  back there, the same request grew it again at once.
   Every area is a block of the PSRAM ledger's HEAP row, taken as 64 KB pages
   where it can be (`moybyte_patch_gc_ledger`; `native/moy_kernel/moy_mem.h`,
   THE HEAP; the design is `native/moy_kernel/memory_budget.md`), and a growth
@@ -570,7 +578,9 @@ stages 1–6 all absent. Its README is the authority; what bites:
   request and the Python heap one block of 66 KB that never grows (the
   README's SSH and No PSRAM paragraphs). A block that lives for good is made
   at start, beside the others: one made mid-session splits the free heap for
-  good, in the C side's heap and in Python's alike. A module a running host
+  good, in the C side's heap and in Python's alike, and the one the WiFi
+  driver makes at each group-key rekey lands in the hole the start cuts last
+  (`native/moy_kernel/moy_kmem.c`, THE LANDING). A module a running host
   imports goes in `zero_host.LASTING`, and `tests/test_zero_heap.py` fails a
   staged module that is in neither it nor the test's reasoned list, and
   plays a page's session at the host's twin in the heap this board has. One factory

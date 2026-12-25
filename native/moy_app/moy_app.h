@@ -60,7 +60,7 @@ typedef struct moy_input_ptr moy_input_ptr_t;      // an image with no pointer (
 #define MOY_APP_ID_MAX 63u      // an id's, and a prefs namespace's, bytes
 #define MOY_APP_KEY_MAX 127u    // a namespaced prefs key's bytes
 #define MOY_APP_CLIP_MAX 4096u  // the clipboard's text, in bytes (configuration)
-#define MOY_APP_KINDS 4u        // the shared folders a files permission may name
+#define MOY_APP_KINDS 5u        // the shared folders a files permission may name
 #define MOY_APP_NAME_MAX 31u    // a theme's and a variant's name bytes
 #define MOY_APP_TOKENS 38u      // the token vocabulary's roles
 #define MOY_TOKEN_ABSENT INT32_MIN  // a role the live theme does not set
@@ -375,6 +375,8 @@ int moy_app_files_save(moy_appabi_t *a, uint32_t g, const char *kind,
                        const char *name, const char *data, size_t n, char *name_out);
 int moy_app_files_delete(moy_appabi_t *a, uint32_t g, const char *kind,
                          const char *name, char *name_out);
+int moy_app_files_delete_final(moy_appabi_t *a, uint32_t g, const char *kind,
+                               const char *name, char *name_out);
 int moy_app_files_duplicate(moy_appabi_t *a, uint32_t g, const char *kind,
                             const char *name, char *name_out);
 int moy_app_files_rename(moy_appabi_t *a, uint32_t g, const char *kind,

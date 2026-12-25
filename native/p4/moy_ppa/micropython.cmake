@@ -17,6 +17,7 @@ target_sources(usermod_moy_ppa INTERFACE
 # the header is there whenever this file compiles.
 target_include_directories(usermod_moy_ppa INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/../moy_gfx
+    ${CMAKE_CURRENT_LIST_DIR}/../moy_kernel
 )
 
 # fbcpy is esp_lcd's 2D-DMA block copy (esp_async_fbcpy, built into esp_lcd on

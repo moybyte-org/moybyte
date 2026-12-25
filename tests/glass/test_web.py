@@ -122,6 +122,7 @@ pass appends to the board's history for tools/perf_ledger.py.
 """
 
 import ast
+import base64
 import contextlib
 import gzip
 import hashlib
@@ -130,14 +131,17 @@ import os
 import queue
 import re
 import shutil
+import socket
 import statistics
 import subprocess
 import sys
 import threading
 import time
+import types
 import urllib.error
 import urllib.parse
 import urllib.request
+import warnings
 import zlib
 
 import pytest
@@ -146,7 +150,7 @@ import glass
 from glass import needs, check
 import web_e2e
 import zero_glass as Z
-from on_glass import ROOT, web_console_add_on_fits_the_image
+from on_glass import ROOT, _home_desk, web_console_add_on_fits_the_image
 
 RUNNER = ROOT / "firmware" / "web_runner"
 SERVING = re.compile(r"ZERO serving (\S+)\s+\(mDNS (\S+)\)")
@@ -174,6 +178,7 @@ LIVE_LOG = re.compile(r"LIVE|live|WEBHOST|WEBAUTH|alloc|refus|busy|ssh", re.I)
 sys.path.insert(0, str(ROOT / "tools"))
 import board_config  # noqa: E402
 import gen_web_blob  # noqa: E402
+import perf_pass  # noqa: E402
 from p4_autotest import P4Board  # noqa: E402
 
 
@@ -275,12 +280,12 @@ class Zero:
         run = subprocess.run([sys.executable, str(ROOT / "tools" / "board.py"), self.name,
                               "reboot", "--port", self.port],
                              capture_output=True, text=True, timeout=240, cwd=str(ROOT))
-        self.b = P4Board(self.port, board_dir=str(self.dir))
-        self.resets += 1
-        print("%s: reset and serving again in %.1f s" % (self.name, time.monotonic() - t))
         up = [ln for ln in run.stdout.splitlines() if " is up on " in ln]
         assert run.returncode == 0 and up, "%s did not come back from its reset: %s" % (
             self.name, (run.stdout + run.stderr)[-800:])
+        self.b = P4Board(self.port, board_dir=str(self.dir))
+        self.resets += 1
+        print("%s: reset and serving again in %.1f s" % (self.name, time.monotonic() - t))
         assert (then or "ZERO serving") in up[-1], up[-1]
         m = SERVING.search(up[-1])
         if m:
@@ -635,14 +640,14 @@ class Browser:
         return self.proc.poll() is None
 
     def run(self, steps, base=None, query=None, boot_ms=120000, out=None, env=None,
-            on_line=None, check=True, timeout=600, quiet=False):
+            on_line=None, check=True, timeout=600, quiet=False, strict=False):
         """The steps' output, scrubbed. `base` or `query` loads the page
         first (the board's URL and the handheld page by default), `env`
         names the files its file steps read, `on_line(line)` sees each line
         as it comes, `check` fails the test on a failed step, `quiet`
-        prints none of it. A scenario that outlives `timeout` ends the
-        browser."""
-        batch = {"steps": steps, "env": env or {}}
+        prints none of it, `strict` makes a waitFor that runs out a failed
+        step. A scenario that outlives `timeout` ends the browser."""
+        batch = {"steps": steps, "env": env or {}, "strict": bool(strict)}
         if base is not None or query is not None:
             batch.update(base=base or self.z.url, query=query or "?handheld=1&dev=1",
                          boot_ms=boot_ms)
@@ -667,12 +672,13 @@ class Browser:
             got.append(line)
             if on_line is not None:
                 on_line(line)
-        text = _scrub("".join(got), self.z)
+        text = _scrub(web_e2e.told("".join(got)), self.z)
         if not quiet:
             print(text[-4000:])
         if check:
             assert failed is not None, "the browser did not finish:\n" + text[-3000:]
-            assert failed == 0 and "STEP FAILED" not in text, text[-3000:]
+            assert failed == 0 and "STEP FAILED" not in text, "%s\n...\n%s" % (
+                "\n".join(re.findall(r"^boot -> .*$", text, re.M)), text[-3000:])
         return text
 
     def leave(self):
@@ -872,6 +878,10 @@ def test_the_root_and_what_a_page_load_costs_the_board(zero):
 
 BOOTED = "window.__moyState().then(function (s) { return s && s.stack ? " \
          "Math.round(performance.now()) : 0; })"
+# The page reloaded, and the page it leaves gone: that one still answers for as
+# long as the board takes to send the next, so a wait begun at once reads it.
+RELOAD = [{"js": "window.__leaving = 1, location.reload(), 1"},
+          {"waitFor": "!window.__leaving", "timeout": 30000}]
 
 
 @needs("headless")
@@ -888,7 +898,7 @@ def test_chrome_boots_the_console(zero, mirror, tmp_path):
              {"js": "'LINK ' + JSON.stringify((document.getElementById('s') || {}).textContent"
                     " || null)"},
              {"waitFor": BOOTED, "timeout": 120000},
-             {"js": "location.reload(), 1"},
+             *RELOAD,
              {"waitFor": BOOTED, "timeout": 120000},
              {"js": "'BOOT ' + JSON.stringify({boot: window.moyBoot || null})"}]
     for name, base in (("ip", zero.url), ("local", zero.local)):
@@ -923,7 +933,7 @@ def test_the_console_signs_in_and_syncs_a_cart(zero, mirror, tmp_path):
         {"wait": 1500}, {"click": [117, 9]}, {"wait": 1500},
         {"click": [160, 100]}, {"wait": 800},
         {"key": "Enter"}, {"wait": 8000},
-        {"js": "location.reload(), 1"},
+        *RELOAD,
         {"waitFor": "document.getElementById('s').textContent == 'live'", "timeout": 120000},
         {"js": "pzAsk(), 1"}, {"wait": 1000},
         {"js": "(window.__moyCarts || []).join(',')"},
@@ -1152,7 +1162,7 @@ def _page_held(zero, tmp_path, name, query):
     the page holds it)."""
     zero.restart()
     steps = sign_in(zero) + [{"waitFor": BOOTED, "timeout": 120000},
-                             {"js": "location.reload(), 1"},
+                             *RELOAD,
                              {"waitFor": BOOTED, "timeout": 120000}, {"wait": 5000},
                              {"js": REQS % "HELD"}]
     with _fresh_browser(zero, tmp_path / name) as b:
@@ -1589,9 +1599,28 @@ def test_the_fast_console_runs_through_the_secure_door(zero, mirror, tmp_path):
     socket, and the board's internal RAM read while the page holds it; then
     the page gone, the door closes itself and its RAM comes back. The page's
     pack comes from this machine's http mirror, which headless Chrome fetches
-    from an https page and Safari would not (the C3 README)."""
+    from an https page and Safari would not (the C3 README).
+
+    The largest block may come back split once: an access point renews its
+    group key by the clock (every hour, on many), and the Wi-Fi driver keeps
+    the new one, 184 bytes, where the heap had room at that moment, which
+    under a page's TLS is the middle of it. A second round starts from a
+    reset board with that key taken at its start."""
     _needs_password(zero)
     _needs_ssh(zero)
+    for left in (1, 0):
+        before, after = _fast_round(zero, tmp_path / ("fast%d" % left))
+        assert after[0] >= before[0] - 1024, (before, after)
+        if after[1] >= before[1] - 4096:
+            return
+        assert left, "split twice: %s" % ((before, after),)
+        print("%s: %d the largest block where it was %d: once more, for a group key renewed "
+              "under the page" % (zero.name, after[1], before[1]))
+
+
+def _fast_round(zero, out_dir):
+    """The secure door's check from a reset to the door closed again: the
+    internal heap (`Zero.look`'s "idf") before and after."""
     zero.restart()
     before = zero.look()["idf"]
     if not _door_open(zero):
@@ -1601,7 +1630,7 @@ def test_the_fast_console_runs_through_the_secure_door(zero, mirror, tmp_path):
     low = "ln => ln.indexOf('%s') >= 0" % FAST_TERM_LOW
     first = sign_in(zero) + [
         {"waitFor": BOOTED, "timeout": 120000},
-        {"js": "location.reload(), 1"},
+        *RELOAD,
         {"waitFor": BOOTED, "timeout": 120000},
         {"waitFor": "window.__moyState().then(function (s) { return !!(s.term && "
                     "s.term.some(function (ln) { return (%s)(ln) || (%s)(ln); })); })"
@@ -1628,7 +1657,7 @@ def test_the_fast_console_runs_through_the_secure_door(zero, mirror, tmp_path):
         {"js": REQS % "HELD"},
     ]
     held = None
-    with _fresh_browser(zero, tmp_path / "fast", "--ignore-certificate-errors") as b:
+    with _fresh_browser(zero, out_dir, "--ignore-certificate-errors") as b:
         out = b.run(first, base=base, query="?dev=1&desktop=1&cart=Terminal", check=False)
         refused = _tagged(out, "LOW")
         out += b.run(([{"wait": 20000}] if refused else []) + then, check=False)
@@ -1651,7 +1680,7 @@ def test_the_fast_console_runs_through_the_secure_door(zero, mirror, tmp_path):
           "after the door closed; page %s; the Terminal at the boot %s" % (
               zero.name, took[1], held[0], held[1], held[2], before[0], before[1], after[0],
               after[1], reqs, "refused for the heap, then opened" if refused else "opened"))
-    assert after[0] >= before[0] - 1024 and after[1] >= before[1] - 4096, (before, after)
+    return before, after
 
 
 # -- the board's Wi-Fi from its page -------------------------------------------------------
@@ -1696,11 +1725,14 @@ def _heard(z, scans=3):
     return ast.literal_eval(out.strip().splitlines()[-1])
 
 
-def _wifi_browse(z, base, steps, out, secrets):
+def _wifi_browse(z, base, steps, out, secrets, strict=False):
     """The suite's browser with the console's Settings -> Wi-Fi open first,
     then `steps` (`base` None: the steps go on on the panel as the last
     left it), every one of `secrets` (the bench passwords) scrubbed from
-    what it prints."""
+    what it prints, which is all of it: a walk that went wrong went wrong
+    at its first step that differs, not in its last lines. `strict`: every
+    wait of `steps` must come true (a walk whose waits may run out, as
+    over a row a scan may lose, is not)."""
     from test_web_zero_wifi_e2e import ENTER, _keys, _panel
     import web_e2e
     if base is not None:
@@ -1708,12 +1740,14 @@ def _wifi_browse(z, base, steps, out, secrets):
                  + [{"wait": 1500}] + _keys(ENTER)
                  + [_panel("p.nets.length > 0 && p.focus", 60000)] + steps)
     text = z.browser().run(steps, base=base, query="?handheld=1&dev=1" if base else None,
-                           out=out, check=False, timeout=900, quiet=True)
+                           out=out, check=False, timeout=900, quiet=True, strict=strict)
     for pw in secrets:
         if pw:
             text = text.replace(pw, "***")
-    print(text[-4000:])
-    assert "BATCH END 0" in text and "STEP FAILED" not in text, text[-3000:]
+    print(text)
+    first = text.find("STEP FAILED")
+    assert first < 0, "the walk's first step that failed:\n" + text[first:first + 600]
+    assert "BATCH END 0" in text, text[-3000:]
     return text
 
 
@@ -1766,10 +1800,10 @@ def _save_only(ssid, password):
     showing it: each key goes only while its row, its password field or
     its question is up. A neighbour's network comes and goes from a scan,
     and a key sent after it went lands on the row that took its place."""
-    from test_web_zero_wifi_e2e import _focus, _panel
+    from test_web_zero_wifi_e2e import _asking, _focus, _panel
     row = "p.nets.indexOf(%s) >= 0 && p.focus == 'net' + p.nets.indexOf(%s) + '/join'" % (
         json.dumps(ssid), json.dumps(ssid))
-    pick = "p.pick == %s" % json.dumps(ssid)
+    pick = _asking(ssid)
     card = "p.card && p.card[0] == 'switch_save'"
     return (_focus(ssid=ssid)
             + [_when(row, _press(13), "SAVE"), {"wait": 400}, _panel(pick, 5000),
@@ -1830,9 +1864,10 @@ def test_the_page_manages_the_boards_wifi(zero, mirror, tmp_path):
         print("%s put back: %s" % (zero.name, _wifi_put_back(zero, on)))
 
 
-def _manage_and_move(zero, tmp_path, look, on, saved, secrets, heard):
-    """The Wi-Fi check's forget, save and moves (test_the_page_manages_the_boards_wifi)."""
-    from test_web_zero_wifi_e2e import ENTER, _keys, _move, _panel, _say
+def _forget_and_save(zero, tmp_path, look, on, saved, secrets):
+    """The Wi-Fi check's forget and save by keys; None, or why no key was
+    pressed (the moves are checked either way)."""
+    from test_web_zero_wifi_e2e import _panel, _say
     gone, known = ("p.known.indexOf(%s) " + c + " && !p.card" for c in ("< 0", ">= 0"))
 
     # Forget and Save by keys, on the last network heard (the row the keys
@@ -1841,8 +1876,7 @@ def _manage_and_move(zero, tmp_path, look, on, saved, secrets, heard):
     # saved under a bench password and forgotten.
     z = look["p"]["nets"][-1]
     if z == on:
-        pytest.skip("%s hears its own network last: no other row the keys can forget"
-                    % zero.name)
+        return "it hears its own network last, and the keys reach Forget from no other row"
     if z in saved:
         steps = (_forget_only(z) + [_panel(gone % json.dumps(z)), {"wait": 1500}, _say("FORGOT")]
                  + _save_only(z, saved[z])
@@ -1856,7 +1890,12 @@ def _manage_and_move(zero, tmp_path, look, on, saved, secrets, heard):
     out = _wifi_browse(zero, zero.url, steps, tmp_path / "manage", secrets)
     withheld = None
     if "SAVE withheld" in out:
-        withheld = "the scan lost %s before the keys saved it" % z
+        card = _tagged(out, "SAVE withheld")[2]
+        if card and card[0] == "switch":
+            # an open network: the panel asks no password and its question has no Save
+            withheld = "%s asks no password, so the panel saves none for it" % z
+        else:
+            withheld = "the scan lost %s before the keys saved it" % z
         if z in saved:
             with zero.quiet() as r:
                 r.run("import zero_host\nzero_host.make_wifi('t').request({'action': 'add', "
@@ -1870,6 +1909,14 @@ def _manage_and_move(zero, tmp_path, look, on, saved, secrets, heard):
             forgot["w"],)
         assert z in saved_again["p"]["known"], saved_again["p"]["known"]
         assert saved_again["w"][:2] == [True, on], saved_again["w"]
+    return withheld
+
+
+def _manage_and_move(zero, tmp_path, look, on, saved, secrets, heard):
+    """The Wi-Fi check's forget, save and moves (test_the_page_manages_the_boards_wifi)."""
+    from test_web_zero_wifi_e2e import _ENTER_NOW, _at_sight, _move, _panel, _say
+    known = "p.known.indexOf(%s) >= 0 && !p.card"
+    withheld = _forget_and_save(zero, tmp_path, look, on, saved, secrets)
 
     # The moves: to the strongest other saved network, where it and the one
     # the board is on are both heard at MOVE_RSSI or better. It is unsaved
@@ -1888,23 +1935,35 @@ def _manage_and_move(zero, tmp_path, look, on, saved, secrets, heard):
     with zero.quiet() as r:
         assert "forgotten" in r.run("import zero_host\nprint(zero_host.make_wifi('t')"
                                     ".request({'action': 'forget', 'ssid': %r}))" % x)
-    rest = (_move(x, WRONG_PASSWORD, 2)
-            + [_panel("p.card && p.card[0] == 'tell'", 90000), _say("FAILED")]
-            + _keys(ENTER) + [_panel("!p.card", 5000)]
-            + _move(x, saved[x], 1)
-            + [_panel(known % json.dumps(x)), {"wait": 1500}, _say("RESAVED")]
-            + _move(x, None, 1, card="switch")
-            + [{"waitFor": "window.__moyState().then(s => (window.__moyLinkCard && "
-                           "window.__moyLinkCard.go) || (s.wifi_panel && "
-                           "!s.wifi_panel.joining && s.wifi && s.wifi[1] == %s))"
-                           % json.dumps(x), "timeout": 90000},
-               {"wait": 1000}, _say("MOVED")])
-    out = _wifi_browse(zero, zero.url, rest, tmp_path / "move", secrets)
-    resaved = _tagged(out, "RESAVED")
-    assert x in resaved["p"]["known"] and resaved["w"][:2] == [True, on], resaved
+    # Each walk is a batch of its own on the one page, every wait of it
+    # held to: a wait that runs out ends the check there, with the step
+    # named, before the next walk's keys reach a panel that is not where
+    # they expect it. The failed move's card is answered the moment the
+    # state shows it (the state shows a card once a key can answer it).
+    out = _wifi_browse(
+        zero, zero.url,
+        _move(x, WRONG_PASSWORD, 2)
+        + [_at_sight("p.card && p.card[0] == 'tell'", _ENTER_NOW, "FAILED", 90000),
+           _panel("!p.card", 5000)],
+        tmp_path / "refused", secrets, strict=True)
     failed = _tagged(out, "FAILED")
     assert failed["p"]["card"] == ["tell", "Still on %s" % on], failed
     assert failed["w"][:2] == [True, on], failed["w"]
+    out = _wifi_browse(
+        zero, None,
+        _move(x, saved[x], 1) + [_panel(known % json.dumps(x)), {"wait": 1500}, _say("RESAVED")],
+        tmp_path / "save", secrets, strict=True)
+    resaved = _tagged(out, "RESAVED")
+    assert x in resaved["p"]["known"] and resaved["w"][:2] == [True, on], resaved
+    out = _wifi_browse(
+        zero, None,
+        _move(x, None, 1, card="switch")
+        + [{"waitFor": "window.__moyState().then(s => (window.__moyLinkCard && "
+                       "window.__moyLinkCard.go) || (s.wifi_panel && "
+                       "!s.wifi_panel.joining && s.wifi && s.wifi[1] == %s))"
+                       % json.dumps(x), "timeout": 90000},
+           {"wait": 1000}, _say("MOVED")],
+        tmp_path / "move", secrets, strict=True)
     moved = _tagged(out, "MOVED")
     card = moved["link"]
     if card and card.get("go"):
@@ -1923,7 +1982,7 @@ def _manage_and_move(zero, tmp_path, look, on, saved, secrets, heard):
                            "!s.wifi_panel.joining && s.wifi && s.wifi[1] == %s))"
                            % json.dumps(on), "timeout": 90000},
                {"wait": 1000}, _say("BACK")])
-    out = _wifi_browse(zero, base, back, tmp_path / "back", secrets)
+    out = _wifi_browse(zero, base, back, tmp_path / "back", secrets, strict=True)
     back = _tagged(out, "BACK")
     if not (back["link"] or {}).get("go"):
         assert back["w"][:2] == [True, on], back
@@ -2421,6 +2480,101 @@ def test_a_cart_uploaded_from_the_page_reads_back_byte_exact(zero, mirror, ssh, 
         _remove(ssh, folder)
 
 
+FILES = STORE + "/files"
+FILES_DESK = "?dev=1&desktop=1&size=1024x600"
+OPEN_FILES = [{"wait": 3000},
+              {"js": "WORKER.postMessage({t: 'open', cart: 'moybyte.files.moy'}), 1"},
+              {"wait": 4000}]
+FILES_SENT = [{"wait": 5000}, {"waitFor": "window.__moyState().then(function (s) "
+                                          "{ return !s.sync.busy; })", "timeout": 60000},
+              {"wait": 3000}, {"shot": "after"}]
+
+
+def _walk(page, key, stop, most=120):
+    """`key` pressed until the page's focus rests on `stop`: where a button
+    lies differs with the board's desk and radios, its name does not."""
+    seen = []
+    for _ in range(most):
+        seen.append(_tagged(page.run([{"js": STOP}], quiet=True), "STOP"))
+        if seen[-1] == stop:
+            return
+        page.run([{"key": key}, {"wait": 300}], quiet=True)
+    pytest.fail("the focus never rested on %s; it passed %s" % (stop, seen))
+
+
+def _in_files(page, place, verb):
+    """In the open Files: `place`'s first row, then `verb` (Delete's key, or
+    the foot's button of that name)."""
+    _walk(page, "Tab", place + "/open_place")
+    page.run([{"key": "Enter"}], quiet=True)
+    # On the place's first row by itself, or on nothing: a walk from an empty
+    # place comes to another's rows, which are a person's.
+    out = page.run([{"waitFor": "%s.then(function (s) { return s == 'STOP \"r0/open\"'; })" % STOP,
+                     "timeout": 20000}, {"shot": "opened"}, {"js": STOP}], quiet=True)
+    assert _tagged(out, "STOP") == "r0/open", "no row of %s after 20 s: the focus is on %s" % (
+        place, _tagged(out, "STOP"))
+    if verb == "Delete":
+        page.run([{"shot": "before"}, {"key": verb}, {"wait": 1000}])
+        return
+    _walk(page, "ArrowRight", verb)
+    page.run([{"shot": "before"}, {"key": "Enter"}, {"wait": 1500}])
+    if verb == "empty":                     # asked first, on Cancel
+        page.run([{"shot": "asked"}, {"key": "ArrowRight"}, {"wait": 300}, {"key": "Enter"},
+                  {"wait": 1000}])
+
+
+@needs("headless")
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_a_delete_in_the_page_s_files_is_in_the_board_s_trash(zero, mirror, ssh, tmp_path):
+    """Files on the page deletes a file: the board has it in its own Trash,
+    byte for byte. A page loaded after that restores it by name alone; the
+    board's shell takes it out of the Trash and the next page has it back;
+    emptied on the page, the board's Trash is empty, its folders gone: the
+    files the store held before, and no folder more."""
+    body = _text_file(5000, "trash")
+    here, there = FILES + "/Downloads/zbench.txt", FILES + "/.Trash/downloads/zbench.txt"
+
+    def files():
+        return {ln for ln in ssh.run("find %s" % FILES)[1].decode().splitlines()
+                if ln.startswith(FILES) and not ln.endswith("/.sh_history")}
+
+    before = files()
+    held = [ln for ln in before if ln.startswith(FILES + "/.Trash/")
+            and "." in ln.rsplit("/", 1)[1].lstrip(".")]
+    assert ssh.run("mkdir -p %s/Downloads; cat > %s" % (FILES, here), stdin=body)[0] == 0
+    assert _cat(ssh, here) == body
+
+    def page(name, place, verb):
+        _browse(zero, zero.url, sign_in(zero) + OPEN_FILES, tmp_path / name, query=FILES_DESK)
+        _in_files(zero.browser(), place, verb)
+        zero.browser().run(FILES_SENT)
+        zero.browser().leave()
+
+    try:
+        page("delete", "downloads", "Delete")
+        assert _cat(ssh, here) is None and _cat(ssh, there) == body, "deleted on the page"
+        page("restore", "trash", "v_restore")
+        assert _cat(ssh, there) is None and _cat(ssh, here) == body, "restored on the page"
+        page("again", "downloads", "Delete")
+        assert _cat(ssh, here) is None and _cat(ssh, there) == body, "deleted again"
+        rc, out, err = ssh.run("mv %s %s" % (there, here))
+        assert rc == 0, out + err
+        page("last", "downloads", "Delete")
+        assert _cat(ssh, here) is None and _cat(ssh, there) == body, "the board's own restore, deleted"
+        if held:
+            print("%s: its Trash held %d before: not emptied" % (zero.name, len(held)))
+        else:
+            page("empty", "trash", "empty")
+            assert _cat(ssh, here) is None and _cat(ssh, there) is None, "emptied on the page"
+            more = {f for f in files() - before if f not in (FILES, FILES + "/Downloads")}
+            assert not more, "an emptied Trash leaves %s" % sorted(more)
+    finally:
+        ssh.run("rm -f %s %s" % (here, there))
+        for d in (FILES + "/Downloads", FILES):     # made here, and empty again
+            if d not in before:
+                ssh.run("rmdir %s" % d)
+
+
 def _pmem(ssh, folder, tmp):
     """The cart's pmem cells as the board keeps them, None with no record."""
     data = _cat(ssh, "%s/%s/pmem.bin" % (CARTS, folder))
@@ -2616,12 +2770,10 @@ def test_appearance_changes_reach_the_board_and_it_keeps_serving(zero, mirror, s
         _appearance_change("CODE", DOWN, LEFT) + [
         # Chrome size, Pointer, Pointer size, then Keep as a theme.
         _presses(DOWN, DOWN, DOWN, DOWN), {"key": "Enter"}, {"wait": 1000},
-        {"js": "(function(){var k=document.getElementById('kbin');k.focus();"
-               "k.value='zbench';k.dispatchEvent(new Event('input'));return 1;})()"},
+        {"js": "(function(){'zbench'.split('').forEach(function(c){"
+               "send({type:'key',code:c.charCodeAt(0)});});return 1;})()"},
         {"wait": 1000}, ACK0,
-        {"js": "(function(){var k=document.getElementById('kbin');k.dispatchEvent(new "
-               "KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));"
-               "return 1;})()"}] + APPEARANCE_SYNCED + [
+        {"js": "send({type:'key',code:13}), 1"}] + APPEARANCE_SYNCED + [
         {"js": THEME % "KEPT"},
         {"js": "'PAGE ' + JSON.stringify({s: document.getElementById('s').textContent, "
                "link: window.__moyLink || ''})"},
@@ -2901,8 +3053,18 @@ def test_an_imported_cart_and_a_setting_survive_a_reset(zero, mirror, ssh, tmp_p
 SSH_SWITCH = "ssh/on"            # the Services page's SSH switch (console_services.SSH)
 NOTE_JS = ("window.__moyState().then(s => '%s ' + JSON.stringify({note: s.note_up, "
            "stack: s.stack, focus: (s.settings || {}).sub_focus, svc: s.svc && s.svc.board}))")
+# The middle of the notification's banner, which stands BANNER_MS
+# (runtime/system/notifications.py); None with none up.
+NOTE_AT = ("window.__moyState().then(s => s.note_up && "
+           "[s.note_up.rect[0] + (s.note_up.rect[2] >> 1), "
+           "s.note_up.rect[1] + (s.note_up.rect[3] >> 1)])")
 NO_MEMORY_UP = ("window.__moyState().then(s => !!(s.note_up && "
                 "/not enough memory/.test(s.note_up.summary)))")
+
+
+def _ssh_lines(log):
+    """The board's last serial lines on SSH and its services."""
+    return [ln for ln in log if re.search(r"ssh|svc|memory|restart|ZERO", ln, re.I)][-12:]
 
 
 def _to_switch(key):
@@ -2993,6 +3155,8 @@ def _mesh_unbenched(zero, found):
 SVC_EXITED = 4                   # device/zero_svc.py's SVC_EXITED
 SSH_SWITCHED = ("(lambda z, s: s.switched_on(z._state['ws']))"
                 "(__import__('zero_shell'), __import__('ssh_service'))")
+# The board's memory floor (device/zero_shell.py's THE FLOOR), None without one.
+SSH_FLOOR = "__import__('zero_shell')._free()"
 # The SSH switch moved as a page's batch moves it (zero_host.keys_changed).
 SSH_SWITCH_TO = ("import zero_shell\nzero_shell._state['ws'].system.rows.set('ssh', %r)\n"
                  "zero_shell.switched()")
@@ -3009,8 +3173,11 @@ def test_ssh_switched_on_beside_moy_mesh_says_so_and_its_notification_opens_serv
     opens Settings, Services, whose SSH row says so beside its switch, and
     SSH switched off there leaves Moy Mesh running on the board (owner,
     2026-12-09: the person chooses what to turn off). A run with
-    MOYBYTE_CLICK_SHOTS names a folder that keeps each step's page."""
+    MOYBYTE_CLICK_SHOTS names a folder that keeps each step's page. A board
+    that keeps no floor (the XIAO) refuses nothing for memory: skipped."""
     _needs_password(zero)
+    if zero.peek(SSH_FLOOR) is None:
+        pytest.skip("%s keeps no memory floor: SSH is never refused for memory" % zero.name)
     info = _mesh_up(zero, 5)
     found = None
     if not _mesh_runs(info):
@@ -3021,8 +3188,14 @@ def test_ssh_switched_on_beside_moy_mesh_says_so_and_its_notification_opens_serv
                 said = _svc_look(zero)[4]
             finally:
                 _mesh_unbenched(zero, found)
-            pytest.skip("Moy Mesh's service does not run on %s: %s; its log %s"
-                        % (zero.name, info, said))
+            why = ("Moy Mesh's service does not run on %s: %s; its log %s"
+                   % (zero.name, info, said))
+            # Without the Lua signing key the C3 has only its scripts' text,
+            # which its Python heap cannot read (_mesh_benched).
+            import lua_sign
+            if lua_sign.signing_key() is None:
+                pytest.skip(why)
+            pytest.fail(why)
     serving, _refused = zero.peek(SSH_STATE)
     if serving:
         _mesh_unbenched(zero, found)
@@ -3048,16 +3221,24 @@ def test_ssh_switched_on_beside_moy_mesh_says_so_and_its_notification_opens_serv
             + _to_switch(SSH_SWITCH) + [{"wait": 800}, {"page": "2_services_before"},
                                         {"key": "Enter"},
                                         {"waitFor": NO_MEMORY_UP, "timeout": 60000},
-                                        {"page": "3_notification"}, {"js": NOTE_JS % "NOTE"}],
-            query="?handheld=1&dev=1", out=shots, on_line=keep)
+                                        {"page": "3_notification"}, {"js": NOTE_JS % "NOTE"},
+                                        # One scenario from the banner to its click: it goes
+                                        # by itself, and this side reads the board's lines
+                                        # between two.
+                                        {"key": "Escape"}, {"wait": 300},
+                                        {"key": "Escape"}, {"wait": 300},
+                                        {"js": NOTE_JS % "LEFT"},
+                                        {"page": "3b_settings_left"}, {"click": NOTE_AT}],
+            query="?handheld=1&dev=1", out=shots, on_line=keep, check=False)
         note = (_tagged(out, "NOTE") or {}).get("note")
-        assert note and "SSH" in note["summary"], "no notification of SSH refused: %s" % (
-            _tagged(out, "NOTE"),)
-        x, y, w, h = note["rect"]
-        out += page.run([{"key": "Escape"}, {"wait": 300}, {"key": "Escape"}, {"wait": 300},
-                         {"js": NOTE_JS % "LEFT"}, {"page": "3b_settings_left"},
-                         {"click": [x + w // 2, y + h // 2]},
-                         {"waitFor": "window.__moyState().then(s => (s.settings || {}).sub_focus)",
+        if not note or "SSH" not in note["summary"]:
+            log.extend(_board_lines(zero, 2.0))
+            pytest.fail("no notification of SSH refused: %s; SSH (serves, refused) on the board "
+                        "%s, its switch %r; the board: %s"
+                        % (_tagged(out, "NOTE"), zero.peek(SSH_STATE), zero.peek(SSH_SWITCHED),
+                           _ssh_lines(log)))
+        assert "STEP FAILED" not in out, "the click on the notification: %s" % out[-1500:]
+        out += page.run([{"waitFor": "window.__moyState().then(s => (s.settings || {}).sub_focus)",
                           "timeout": 15000}, {"wait": 1000}, {"page": "4_services_opened"},
                          {"js": NOTE_JS % "OPENED"}]
                         + _to_switch(SSH_SWITCH) + [{"wait": 600}, {"page": "5_ssh_row"},
@@ -3075,7 +3256,7 @@ def test_ssh_switched_on_beside_moy_mesh_says_so_and_its_notification_opens_serv
         print("%s: the notification %s; Services after its click %s; after SSH off %s; "
               "Moy Mesh %s; the ssh switch %r; the board: %s"
               % (zero.name, note, opened, _tagged(out, "AFTER"), info, ssh_now,
-                 [ln for ln in log if re.search(r"ssh|svc|memory|restart|ZERO", ln, re.I)][-12:]))
+                 _ssh_lines(log)))
         assert _mesh_runs(info), "Moy Mesh does not run after SSH off: %s" % (info,)
         assert ssh_now is False, "the SSH switch after its turn off: %r" % (ssh_now,)
     finally:
@@ -3726,7 +3907,7 @@ def test_zy_a_session_soak_keeps_the_board_s_ram(zero, mirror, ssh, tmp_path):
     free0, big0 = _heap(zero, "before the soak")
     looks = [zero.look()]
     archive, folder, _c = _bench_cart(tmp_path, "soak", "Zero Bench Soak")
-    steps = sign_in(zero) + [{"js": "location.reload(), 1"}, {"wait": 3000}, LIVE_NOW] + \
+    steps = sign_in(zero) + [*RELOAD, {"wait": 3000}, LIVE_NOW] + \
         _import_steps("IMPORTED") + _get_carts_steps() + \
         [{"js": "location.search = '?handheld=1&dev=1', 1"}, {"wait": 3000}, LIVE_NOW]
     rounds, frees, log = [], [], []
@@ -4037,13 +4218,10 @@ def test_a_zero_s_runtimes_started_and_stopped_leave_no_memory_behind(zero, tmp_
                                % (SERVICES, ECHO))
             assert ids, "the services host does not list the Echo app"
             refused = _echo_room(zero, ids[0])
-            if refused:
-                _absent(zero, "lua", "the board refuses a service at its idle: %s" % refused)
-                print("%s: %s" % (zero.name, refused))
-            else:
-                got = _zero_cycle(zero, "lua", lambda: _echo_open_close(zero, ids[0]))
-                if got:
-                    over["lua"] = got
+            assert not refused, "%s refuses a service at its idle: %s" % (zero.name, refused)
+            got = _zero_cycle(zero, "lua", lambda: _echo_open_close(zero, ids[0]))
+            if got:
+                over["lua"] = got
         finally:
             with zero.repl(clean=False) as r:
                 if ssh_was is not False:
@@ -4203,6 +4381,79 @@ def test_zy_the_suite_keeps_the_board_s_ram(zero):
                 what, worked[0][0], [(t, k["idf"][i]) for t, k in worked])
 
 
+@needs("headless")
+def test_zy_the_kernel_region_and_the_runs_keep_nothing(zero):
+    """THE GUARDS (native/moy_kernel/memory_lifetimes_2026-12.md) over the suite's heap
+    trace, exact, no band: after every test the kernel's small-block pool
+    has missed no block since the boot, the PSRAM ledger's kinds only a run
+    holds (PROCS, ELF, LANES) hold nothing, and no block made after the
+    start whose lifetime says it ends (RUN, BRIEF: THE MARK,
+    native/moy_kernel/moy_kmem.h) is alive; the functions whose PSRAM census
+    grew from a stretch's first look to its last are on the board's pinned
+    residue (tests/glass/residue_pins.py): one not on it fails, a pinned one
+    not found warns. The C3 keeps no pool, ledger, census or mark's table,
+    and an image with none of them skips."""
+    from glass import residue_pins
+    import prof_sample
+    # a look's KMEM: (pool, census, PSRAM total, the mark's table, the run
+    # kinds); an image from before the mark printed no table
+    looks = [(t, n, k["kmem"] if len(k["kmem"]) == 5 else k["kmem"][:3] + (None,) + k["kmem"][3:])
+             for t, n, k in zero.trace if k is not None and k.get("kmem")]
+    if not looks or all(km[0] is None and km[1] is None and km[3] is None
+                        for _t, _n, km in looks):
+        pytest.skip("the board keeps no small-block pool, no PSRAM census and no mark")
+    pool = [(t, km[0], km[2]) for t, _n, km in looks if km[0] is not None]
+    if pool:
+        t, got, total = pool[-1]
+        zero.conditions["kmem"] = {
+            "kpool size": got[2] if len(got) > 2 else perf_pass.kpool_size(total),
+            "kpool high": got[0], "kpool misses": got[1]}
+        print("%s after %s: kpool %s" % (zero.name, t, zero.conditions["kmem"]))
+    missed = [(t, km[0][1]) for t, _n, km in looks if km[0] is not None and km[0][1]]
+    held = [(t, km[4]) for t, _n, km in looks if km[4] is not None and any(km[4])]
+    late_ras = sorted({r[0] for _t, _n, km in looks if km[3] for r in km[3][1]})
+    late_names, _why = prof_sample.site_names(str(zero.dir), late_ras)
+    ended, made_late = [], set()
+    for t, _n, km in looks:
+        got = perf_pass.late(km, late_names)
+        if got is not None:
+            ended += [(t,) + r for r in perf_pass.ended_alive(got[1])]
+            made_late.update(r[0] for r in got[1] if r[2] == "BOARD")
+    zero.conditions["kmem late board"] = sorted(made_late)
+    print("%s lasting blocks made after the mark: %s" % (zero.name, sorted(made_late)))
+    assert not missed, "the kernel's pool refused blocks, after: %s" % missed
+    assert not held, "PROCS, ELF, LANES held bytes with no run alive, after: %s" % held
+    assert not ended, "RUN or BRIEF blocks alive between tests (after, function, bytes, " \
+        "lifetime): %s" % ended
+    stretches = {}
+    for t, n, km in looks:
+        if km[1] is not None:
+            stretches.setdefault(n, []).append((t, km[1]))
+    ras = sorted({r[0] for run in stretches.values() for _t, rows in run for r in rows})
+    names, why = prof_sample.site_names(str(zero.dir), ras)
+    found = set()
+    for run in stretches.values():
+        if len(run) > 1:
+            found.update(perf_pass.residue(perf_pass.census(run[0][1], names),
+                                           perf_pass.census(run[-1][1], names)))
+    zero.conditions["residue"] = sorted(found)
+    print("%s residue: %s" % (zero.name, sorted(found)))
+    assert not missed, "the kernel's pool refused blocks, after: %s" % missed
+    assert not held, "PROCS, ELF, LANES held bytes with no run alive, after: %s" % held
+    if not stretches:
+        return
+    if why:
+        pytest.skip("no symbols for this board's image: %s" % why)
+    pinned = residue_pins.PINS.get(zero.name)
+    if pinned is None:
+        pytest.skip("no residue pin for %s yet; this suite's: %s" % (zero.name, sorted(found)))
+    new, gone = perf_pass.residue_verdict(found, pinned)
+    if gone:
+        warnings.warn("%s: pinned residue sites this suite did not find (remove their "
+                      "pins from tests/glass/residue_pins.py once fixed): %s" % (zero.name, gone))
+    assert not new, "residue sites not pinned (a block a stretch made and kept): %s" % new
+
+
 # -- given back -------------------------------------------------------------------------------
 
 
@@ -4247,7 +4498,19 @@ def test_the_board_serves_its_web_console(board):
             assert r.status == 200, r.status
         assert b"<" in body, body[:80]
     finally:
-        board.pyval("ws.webhost.serving and ws.web.toggle() or 1", timeout=20)
+        _web_off(board)
+
+
+def _web_off(board):
+    """The browser console off and its radio let go: the host keeps both for
+    its goodbye (moy_net.h's MOY_WEB_CLOSING_MS, 5 s), so a page can say why.
+    Stopped, never toggled: a toggle would start a host that died under the
+    screen."""
+    board.cmd("py ws.web.stop(); print('WEBOFF')", wait_for="WEBOFF", timeout=8.0)
+    end = time.monotonic() + 12.0
+    while ("web" in (board.state(keys=("wifi_held",)).get("wifi_held") or ())
+           and time.monotonic() < end):
+        board.drain(0.5)
 
 
 def _skip_served_off(board, why):
@@ -4259,8 +4522,7 @@ def _skip_served_off(board, why):
     with the console off its desk, and the suite shares ONE board in file
     order: every later test read a board not where it boots. The finally at
     the bottom does this for the paths that reach it."""
-    board.cmd("py ws.web.stop(); print('WEBOFF')",
-              wait_for="WEBOFF", timeout=8.0)
+    _web_off(board)
     # A push that reached the board leaves its handler rescanning the store,
     # and on this board's TF card that is a minute during which nothing
     # answers. Skip only once the console is answering again, or the next
@@ -4269,102 +4531,179 @@ def _skip_served_off(board, why):
     pytest.skip(why)
 
 
+def _served(board):
+    """The browser console served: its address; skipped where the bench has no
+    network."""
+    line = board.cmd("web", wait_for="WEB ", timeout=60)
+    url, end = "", time.monotonic() + 90
+    while time.monotonic() < end and ("//" not in url or "//0.0.0.0" in url):
+        url = board.pyval("ws.webhost.serving and ws.webhost.url() or ''", timeout=20) or ""
+        time.sleep(1)
+    if "//" not in url or "//0.0.0.0" in url:
+        _skip_served_off(board, "the console did not serve on a network: %r" % line)
+    return url.split("#", 1)[0].rstrip("/")
+
+
+# The bench's store on the internal flash of a console whose own is a card.
+FLASH_STORE = "/zbench_web"
+WEB_BENCH = """
+import os as _zos
+def _zw(path):
+    def read():
+        try:
+            with open(path) as f:
+                return f.read()
+        except OSError:
+            return None
+    g = getattr(ws, 'with_sd', None)
+    return read() if g is None else g(read)
+_zwas = []
+def _zroots(root):
+    wh = ws.webhost
+    _zwas.append((wh.carts_root, wh.files_root, wh.auth, wh._auth_source))
+    wh.carts_root, wh.files_root, wh.auth = root + '/carts', root + '/files', root + '/system'
+    wh._auth_source = lambda: root + '/system'
+    wh._configure(wh.port)
+def _zback():
+    wh = ws.webhost
+    if _zwas:
+        wh.carts_root, wh.files_root, wh.auth, wh._auth_source = _zwas.pop()
+        wh._configure(wh.port)
+def _zkeys(path, text):
+    def write():
+        with open(path, 'w') as f:
+            f.write(text)
+    g = getattr(ws, 'with_sd', None)
+    write() if g is None else g(write)
+    net = __import__('moy_net')
+    net.web_auth(None)
+    net.web_auth(ws.webhost.auth)
+def _zkeep():
+    ws._g['_zkept'] = (ws.webhost.auth + '/webkeys', _zw(ws.webhost.auth + '/webkeys'))
+def _zmake(root):
+    for d in ('', '/carts', '/files', '/system'):
+        try:
+            _zos.mkdir(root + d)
+        except OSError:
+            pass
+def _zdrop(p):
+    try:
+        names = _zos.listdir(p)
+    except OSError:
+        try:
+            _zos.remove(p)
+        except OSError:
+            pass
+        return
+    for n in names:
+        _zdrop(p + '/' + n)
+    _zos.rmdir(p)
+"""
+
+
 @needs("console", "http")
 def test_sync_push_writes_the_store_and_the_shelf_follows(board):
-    """The 3.4 sync RPC against the REAL board: bring the webhost up, POST a
-    batch from this machine over the LAN, and read the result back over
-    serial -- the file on the TF card, the cart on the LIVE home's tabs (the
-    shelf rescan, with no reboot anywhere), then a dc batch that removes it
-    again. Skips rather than fails when the bench has no shared network:
-    everything up to the HTTP hop is the other tests' job.
+    """What a page saves is in this console's store: a batch posted to its own
+    web address, sealed as a page's is, answers that every op landed, and the
+    console reads each file back; a cart is on the live home at once. The
+    browser that paired is in system/webkeys and signs in again once the
+    console has read that file anew, as a restart does. On this console's own
+    store and, where that is a card, on its internal flash too, whose writes
+    the server's task hands to the VM's (moy_vol.h, THE WRITER'S TASK). Every
+    op is taken back the same way."""
+    import seal_client
+    base = _served(board)
+    at = urllib.parse.urlsplit(base)
 
-    Runs LAST-ish on purpose: it flips WiFi + the webhost on, and puts both
-    back the way it found them."""
-    import json as _json
-    import urllib.request
+    def send(method, target, body):
+        c = socket.create_connection((at.hostname, at.port or 80), timeout=60)
+        try:
+            c.sendall(b"%s %s HTTP/1.1\r\nHost: %s\r\nContent-Length: %d\r\n\r\n%s" % (
+                method.encode(), target.encode(), at.hostname.encode(), len(body), body))
+            got = b""
+            while True:
+                k = c.recv(65536)
+                if not k:
+                    return got
+                got += k
+        finally:
+            c.close()
 
-    line = board.cmd("web", wait_for="WEB ", timeout=30.0)
-    if line is None or "http://" not in line:
-        _skip_served_off(board,
-                       "webhost did not come up (no wifi on this bench): %r"
-                       % line)
-    # Since #197 the `web` line is the PAIRED url -- the pin rides ?pin= and
-    # every write batch must carry it (a bare batch is the 403 the pin exists
-    # to give). The browser console serves while this runs.
-    paired = "http://" + line.split("http://", 1)[1].split()[0].rstrip("/")
-    pin = paired.split("pin=", 1)[1].split("&")[0] if "pin=" in paired else None
-    url = paired.split("?", 1)[0].rstrip("/")
     try:
-        batch = _json.dumps({"v": 1, "pin": pin, "ops": [
-            {"p": "pytest_sync.moy/manifest.json",
-             "t": '{"title": "Pytest Sync", "type": "game", "main": "main.py"}'},
-            {"p": "pytest_sync.moy/main.py",
-             "t": "def _draw():\n    cls(11)\n"},
-        ]}).encode()
-        r = urllib.request.urlopen(urllib.request.Request(
-            url + "/sync", data=batch,
-            headers={"Content-Type": "application/json"}), timeout=15)
-        doc = _json.loads(r.read())
+        seal_client.Browser(send).hello()
     except OSError as exc:
-        _skip_served_off(board,
-                       "board url unreachable from this machine: %s" % exc)
+        _skip_served_off(board, "board url unreachable from this machine: %s" % exc)
+
+    def on(expr):
+        return board.pyval("(lambda g=ws._g: %s)()" % expr, timeout=60, strict=True)
+
+    def on_home():
+        board.drain(0.5)
+        return on("any((c.get('path') or '').endswith('pytest_sync.moy') "
+                  "for c in ws.home.runnable_items())")
+
+    def read(path):
+        return on("g['_zw'](%r)" % path)
+
+    def token():
+        """The QR's, minted now: base64url in the link, hex to a browser."""
+        link = on("ws.webhost.paired_url()")
+        t = urllib.parse.parse_qs(link.split("#", 1)[1])["t"][0]
+        return base64.urlsafe_b64decode(t + "=" * (-len(t) % 4)).hex()
+
+    main = "def _draw():\n    cls(11)\n"
+    note = "Documents/zbench_web.md"
+    words = "saved by a page %d\n" % int(time.time())
+
+    def round_trip(carts, files, auth, token, home):
+        page = seal_client.Browser(send, name="zbench")
+
+        def push(root, *ops):
+            status, doc = page.json("POST", "/sync", {
+                "v": 1 if root == "carts" else 2, "root": root, "ops": list(ops)})
+            assert (status, doc) == (200, {"ok": len(ops), "err": []}), (root, carts, doc)
+
+        page.pair_token(token)
+        kid = page.keys[page.board][0]
+        try:
+            assert kid in (read(auth + "/webkeys") or ""), \
+                "the paired browser is not kept in %s: gone at the next restart" % auth
+            board.pyexec("import moy_net\nmoy_net.web_auth(None)\nmoy_net.web_auth(%r)" % auth,
+                         strict=True)
+            page.sign_in()
+            push("carts", {"p": "pytest_sync.moy/manifest.json",
+                           "t": '{"title": "Pytest Sync", "type": "game", "main": "main.py"}'},
+                 {"p": "pytest_sync.moy/main.py", "t": main})
+            assert read(carts + "/pytest_sync.moy/main.py") == main
+            assert not home or on_home() is True, "the shelf did not follow the page's batch"
+            push("carts", {"p": "pytest_sync.moy", "dc": 1})
+            assert read(carts + "/pytest_sync.moy/main.py") is None
+            assert not home or on_home() is False
+            assert read(files + "/" + note) is None, "a note of the bench's name is there"
+            push("files", {"p": note, "t": words})
+            assert read(files + "/" + note) == words
+            assert page.json("GET", "/files.json")[1][note] == words
+            push("files", {"p": note, "d": 1})
+            assert read(files + "/" + note) is None
+        finally:
+            on("__import__('moy_net').web_key_drop(%r)" % kid)
+
     try:
-        assert doc == {"ok": 2, "err": []}, doc
-        if pin:
-            # The gate itself, on glass: the same batch without the pin.
-            import urllib.error
-            try:
-                urllib.request.urlopen(urllib.request.Request(
-                    url + "/sync",
-                    data=_json.dumps({"v": 1, "ops": []}).encode(),
-                    headers={"Content-Type": "application/json"}), timeout=15)
-                assert False, "a pinless batch was accepted"
-            except urllib.error.HTTPError as exc:
-                assert exc.code == 403, exc.code
-            # ...and the READ half is gated too since 2026-08-25: this board's
-            # store is a child's work, and it used to be there for the asking
-            # to anything on the same WiFi. The boot assets stay open, because
-            # the page is what asks for the pin.
-            for path in ("/carts.json", "/files.json"):
-                try:
-                    urllib.request.urlopen(url + path, timeout=20)
-                    assert False, "%s answered without a pin" % path
-                except urllib.error.HTTPError as exc:
-                    assert exc.code == 403, (path, exc.code)
-            r = urllib.request.urlopen(url + "/carts.json?pin=" + pin,
-                                       timeout=60)
-            assert "pytest_sync.moy/main.py" in _json.loads(r.read())
-            r = urllib.request.urlopen(url + "/sync", timeout=15)
-            assert _json.loads(r.read())["sync"] == 1, \
-                "the capability marker must stay open, or no page finds a board"
-        board.drain(0.5)
-        line = board.cmd(
-            "py print('SYNCED=' + repr(any((c.get('path') or '')"
-            ".endswith('pytest_sync.moy') for c in ws.home.runnable_items())))",
-            wait_for="SYNCED=", timeout=8.0)
-        assert line is not None and "SYNCED=True" in line, line
-        # ...and the dc op takes it back off the card AND the shelf.
-        batch = _json.dumps({"v": 1, "pin": pin,
-                             "ops": [{"p": "pytest_sync.moy",
-                                      "dc": 1}]}).encode()
-        r = urllib.request.urlopen(urllib.request.Request(
-            url + "/sync", data=batch,
-            headers={"Content-Type": "application/json"}), timeout=15)
-        assert _json.loads(r.read())["ok"] == 1
-        board.drain(0.5)
-        line = board.cmd(
-            "py import os; print('GONE=' + repr("
-            "any((c.get('path') or '').endswith('pytest_sync.moy') "
-            "for c in ws.home.runnable_items()) is False "
-            "and 'pytest_sync.moy' not in os.listdir(ws.carts_root)))",
-            wait_for="GONE=", timeout=8.0)
-        assert line is not None and "GONE=True" in line, line
+        board.pyexec(WEB_BENCH, strict=True)
+        on("g['_zkeep']()")         # a full table lets its oldest browser go for the bench's
+        own = on("(ws.webhost.carts_root, ws.webhost.files_root, ws.webhost.auth)")
+        round_trip(*own, token(), home=True)
+        if own[0].startswith("/sd"):
+            on("g['_zmake'](%r)" % FLASH_STORE)
+            on("g['_zroots'](%r)" % FLASH_STORE)
+            round_trip(*(FLASH_STORE + d for d in ("/carts", "/files", "/system")),
+                       token(), home=False)
     finally:
-        # Leave the board as found: the host stopped and the switch off.
-        # stop, not toggle -- a toggle would START a host that died under
-        # the screen (the reason the verb exists).
-        board.cmd("py ws.web.stop(); print('WEBOFF')",
-                  wait_for="WEBOFF", timeout=8.0)
+        on("(g['_zback'](), '_zkept' in g and g['_zkept'][1] and g['_zkeys'](*g['_zkept']), "
+           "g['_zdrop'](%r), [g.pop(k, None) for k in "
+           "('_zw', '_zkeys', '_zkeep', '_zkept', '_zroots', '_zback', '_zwas', '_zmake', '_zdrop', '_zos')]) and None"
+           % FLASH_STORE)
+        _web_off(board)
 
 
 # THE TWO WRITERS (runtime/system/open_guard.py): a cart open on one side is
@@ -4402,9 +4741,10 @@ def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, tmp_path):
 
     # The board's serial is one port with one reader: this thread is its
     # only user until the finally below has joined it.
+    # It watches for as long as the page runs: a slow link's boot is no part of
+    # what is timed, which `took` below measures from the page's own word.
     def board_side():
-        end = time.monotonic() + 120
-        while time.monotonic() < end and "opens" not in seen and not page_done.is_set():
+        while "opens" not in seen and not page_done.is_set():
             got = board.pyval("__import__('moy_net').web_opens()", timeout=20) or ()
             if "carts/" + page_cart in got:
                 seen["opens"] = (time.time(), list(got))
@@ -4450,7 +4790,7 @@ def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, tmp_path):
             if board.state().get("desk") is False:
                 board.pyexec("ws.home.open_desk()")
         finally:
-            board.cmd("py ws.web.stop(); print('WEBOFF')", wait_for="WEBOFF", timeout=8.0)
+            _web_off(board)
             board.cmd("state", wait_for="STATE ", timeout=120.0)    # _skip_served_off's
     page = next(json.loads(j[5:]) for j in js if isinstance(j, str) and j.startswith("PAGE "))
     assert page["edited"].startswith("editing "), page
@@ -4462,3 +4802,197 @@ def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, tmp_path):
     other = next(json.loads(j[6:]) for j in js if isinstance(j, str) and j.startswith("BOARD "))
     assert other["edited"] == "Open on the console", (other, seen)
     assert other["notice"] and other["notice"][0] == "Open on the console", other
+
+
+# The console's side of the Trash check: a bench file in a place that holds
+# nothing on this board, so no row a key falls on is a person's, and a Trash of
+# the check's own, the console's put aside for it (`_zaside`): a full one lets
+# its oldest item go for each the check deletes.
+CONSOLE_TRASH = """
+import os as _zos, binascii as _zba
+def _zst(fn):
+    g = getattr(ws, 'with_sd', None)
+    return fn() if g is None else g(fn)
+def _zls(p):
+    try:
+        return _zos.listdir(p)
+    except OSError:
+        return None
+def _zrm(p):
+    for fn in (_zos.remove, _zos.rmdir):
+        try:
+            fn(p)
+            return
+        except OSError:
+            pass
+def _zsum(p):
+    try:
+        with open(p, 'rb') as f:
+            return _zba.crc32(f.read())
+    except OSError:
+        return None
+_zroot = __import__('moy_sync').files_root(ws.carts_root)
+_ztrash = _zroot + '/.Trash'
+def _zfree():
+    for kind, d in (('downloads', 'Downloads'), ('roms', 'Roms')):
+        if not _zls(_zroot + '/' + d):
+            return kind, d, [_zroot + '/' + d] if _zls(_zroot + '/' + d) is None else []
+def _zaside():
+    if _zls(_ztrash + '_kept') is not None:
+        raise OSError(_ztrash + '_kept: a run that died left the Trash there, to be put back')
+    if _zls(_ztrash) is not None:
+        _zos.rename(_ztrash, _ztrash + '_kept')
+def _zunside():
+    def drop(p):
+        for n in _zls(p) or ():
+            drop(p + '/' + n)
+        _zrm(p)
+    drop(_ztrash)
+    if _zls(_ztrash + '_kept') is not None:
+        _zos.rename(_ztrash + '_kept', _ztrash)
+def _zmake(d, name, n):
+    try:
+        _zos.mkdir(_zroot + '/' + d)
+    except OSError:
+        pass
+    with open(_zroot + '/' + d + '/' + name, 'wb') as f:
+        f.write(b'the bench file of the one Trash\\n' * n)      # text: a page gets no binary
+    return _zsum(_zroot + '/' + d + '/' + name)
+def _zblock(kind):
+    _zrm(_ztrash + '/' + kind)
+    if _zls(_ztrash) is None:
+        _zos.mkdir(_ztrash)             # an emptied Trash leaves no folder
+    with open(_ztrash + '/' + kind, 'w') as f:
+        f.write('')
+def _zfiles(place, name):
+    a = ws.app('files')
+    if ws.wm.top_kind() != 'files':
+        ws.spine.open_app(a)
+    a.open_place(place)
+    a.select(name)
+    return a.sel_name()
+def _zbox(key):
+    r = ws.app('files').page_host().box(key)
+    if r is None:
+        return None
+    w = getattr(ws.wm, 'windows', {}).get('files')
+    ox, oy = w.content_rect()[:2] if w is not None and ws.wm.has_desk else (0, 0)
+    k = getattr(ws, 'render_scale', 1)
+    return ((r[0] + ox + r[2] // 2) * k, (r[1] + oy + r[3] // 2) * k)
+_zkf = ws.carts_root[:ws.carts_root.rfind('/')] + '/system/webkeys'
+def _zkeep():
+    try:
+        with open(_zkf, 'rb') as f:
+            ws._g['_zkept'] = f.read()
+    except OSError:
+        ws._g['_zkept'] = None
+def _zback():
+    if _zkept is None:
+        return _zrm(_zkf)
+    with open(_zkf, 'wb') as f:
+        f.write(_zkept)
+"""
+
+
+def _paired_page(board, tmp_path):
+    """The console's own page in headless Chrome, paired by its QR's token:
+    (the browser, a function that loads the page again with Files open)."""
+    line = board.cmd("web", wait_for="WEB ", timeout=60)
+    url, end = "", time.monotonic() + 90
+    while time.monotonic() < end and ("#" not in url or "//0.0.0.0" in url):
+        url = board.pyval("ws.webhost.serving and ws.webhost.paired_url() or ''", timeout=20) or ""
+        time.sleep(1)
+    if "#" not in url or "//0.0.0.0" in url:
+        _skip_served_off(board, "the console did not serve on a network: %r" % line)
+    base, frag = url.split("#", 1)
+    page = Browser(types.SimpleNamespace(url=base.rstrip("/"), password=None), tmp_path / "chrome")
+    frags = ["#" + frag]                    # spent by the first load
+
+    def load():
+        page.run([{"waitFor": "(function () { var s = document.getElementById('s'); "
+                              "return !!(s && s.textContent == 'live'); })()", "timeout": 120000}]
+                 + OPEN_FILES, query=FILES_DESK + (frags.pop() if frags else ""),
+                 boot_ms=180000, strict=True, quiet=True)
+    return page, load
+
+
+@needs("console", "http")
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_the_page_and_the_console_share_one_trash(board, tmp_path):
+    """A file deleted in the served page's Files is in this console's Trash,
+    where its own Files restores it; deleted in its own Files, the page
+    restores it, byte for byte each time. Where the Trash cannot take it, the
+    console asks "Delete for good?" on its screen: a tap on Cancel keeps it,
+    one on Delete removes it."""
+    if board.pyval("__import__('moy_net').page_state()", strict=True) != 3:   # MOY_PAGE_READY
+        pytest.skip("no browser console add-on that fits this image on the board")
+    board.pyexec(CONSOLE_TRASH, strict=True)
+
+    def on(expr):
+        return board.pyval("ws._g['_zst'](lambda g=ws._g: %s)" % expr, timeout=30, strict=True)
+
+    free = on("g['_zfree']()")
+    if free is None:
+        pytest.skip("Roms and Downloads both hold files here: no place of the check's own")
+    kind, folder, made = free
+    name = "zbench.txt"
+    here, there = "g['_zroot'] + '/%s/%s'" % (folder, name), "g['_ztrash'] + '/%s/%s'" % (kind, name)
+
+    def where():
+        return on("(g['_zsum'](%s), g['_zsum'](%s))" % (here, there))
+
+    def act(place, verb):
+        assert board.pyval("ws._g['_zfiles'](%r, %r)" % (place, name), strict=True) == name
+        board.pyexec("ws.app('files')._act(%r, %r)" % (verb, name), strict=True)
+        board.drain(1.0)
+
+    def tap(key):
+        at = board.pyval("ws._g['_zbox'](%r)" % key, strict=True)
+        assert at, "%s is not on the glass" % key
+        board.tap(at[0], at[1], settle=1.0)
+
+    on("g['_zkeep']()")                     # the paired browsers, less this one after
+    on("g['_zaside']()")
+    page = None
+    try:
+        crc = on("g['_zmake'](%r, %r, 160)" % (folder, name))
+        page, load = _paired_page(board, tmp_path)
+        load()
+        _in_files(page, kind, "Delete")
+        page.run(FILES_SENT, quiet=True)
+        assert where() == (None, crc), "deleted on the page"
+        act("trash", "RESTORE")
+        assert where() == (crc, None), "restored on the console"
+        act(kind, "DEL")
+        assert where() == (None, crc), "deleted on the console"
+        first = board.pyval("ws.app('files').trash[0]", strict=True)
+        assert tuple(first) == (kind, name), "the Trash's first row is not the check's: %r" % (first,)
+        load()
+        _in_files(page, "trash", "v_restore")
+        page.run(FILES_SENT, quiet=True)
+        assert where() == (crc, None), "restored on the page"
+        page.close()
+        _web_off(board)
+
+        on("g['_zblock'](%r)" % kind)
+        act(kind, "DEL")
+        asked = "[ws.app('files').dialog, ws.app('files').engine.focus_key, ws.app('files').status]"
+        assert board.pyval(asked, strict=True)[:2] == ["final", "Cancel"]
+        tap("Cancel")
+        assert board.pyval("ws.app('files').dialog") is None and where()[0] == crc, "Cancel"
+        act(kind, "DEL")
+        tap("Delete")
+        assert where() == (None, None), "Delete"
+        assert board.pyval(asked, strict=True)[::2] == [None, "Deleted"]
+    finally:
+        if page is not None:
+            page.close()
+            _web_off(board)
+        on("g['_zrm'](%s)" % here)
+        on("g['_zunside']()")
+        for p in reversed(made):
+            on("g['_zrm'](%r)" % p)
+        on("g['_zback']()")
+        board.pyexec("for _k in [k for k in ws._g if k[:2] == '_z']:\n    del ws._g[_k]")
+        _home_desk(board)
+        board.cmd("state", wait_for="STATE ", timeout=120.0)

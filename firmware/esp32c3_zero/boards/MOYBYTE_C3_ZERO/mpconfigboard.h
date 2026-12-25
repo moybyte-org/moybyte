@@ -33,8 +33,13 @@
 #define MICROPY_HW_I2C0_SDA                 (5)
 #define MICROPY_HW_I2C0_SCL                 (6)
 
-// No SD slot: the cart store is the internal VFS (/moy/carts).
+// No SD slot: the cart store is the internal VFS (/moy/carts), a LittleFS,
+// so the image carries no FAT: the port names MICROPY_VFS_FAT on every
+// compile line, and this is where a board takes it back (native/moy_store's
+// volumes follow it, moy_vol.h).
 #define MICROPY_HW_ENABLE_SDCARD            (0)
+#undef MICROPY_VFS_FAT
+#define MICROPY_VFS_FAT                     (0)
 
 // The deflate compressor every board builds (the XIAO's reason: a .moyimg is a
 // deflate stream, and the port's ROM level builds `deflate` read-only).

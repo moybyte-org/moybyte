@@ -11,7 +11,18 @@ here" seam (`docs/app_api_v1.md`); intents are the one an app reaches
 (`runtime/system/intents.py`). An app's manifest declares what it
 **handles** (`"moybyte": {"handles": ["text/markdown", "image/*",
 "x-scheme-handler/https"]}`; `type/*` takes every subtype), which the shelf's
-catalogue entry carries. An app calls `moybyte.open_with(item)` (a URL, a user
+catalogue entry carries; a game's may too, an emulator's ROMs. A compiled
+cart's `modules` name a module for some of those types
+(`runtime/system/cart_modules.py`): opened with a file of one, the cart runs
+that module as its main, the file read as its own `open.<ext>`. Where the
+cart's own main asked (a library's pick), the module's run takes the main's
+place and, left by its own door (the pause card's Quit, the stop card's
+Home, its `quit()`), ends at that main, run again; a file another app asked
+the shell to open ends at that app (Files), on a board that stopped the VM
+for the run too (the resume record's `back`, `Pace.reopen_caller`). A cart
+has one run: a file opened while another run of the cart is held in the
+running set (its main, or a module's run of another file) ends that run,
+as a close ends it, and plays (`Procs.launch`). An app calls `moybyte.open_with(item)` (a URL, a user
 file named by its path in the shared folders, `"Documents/todo.md"` (§2), or
 a grant it was handed) or
 `moybyte.share(data, mime)`; the OS routes to the one app that matches, or,
@@ -69,7 +80,7 @@ the real picture" (2026-11-03):
 |---|---|---|
 | `carts/` | installed carts and the kid's projects | the shell (`carts`, `install`), the Editor; an app only through `nav` |
 | `apps/<id>/` | **app-private storage**: a cart's written files (`runtime/carts/cart_files.py`, `native/moy_store/moy_files.h`; `<id>` its folder less `.moy`), and an app's prefs, one file of its prefs namespace's rows (`moy_docs.PREFS_NAME`, a name no written file takes; `native/moy_spine/moy_settings.h`'s THE APPS' PREFS), which left `system/settings` through the store's door (`moy_seed.step_app_prefs`, owner, 2026-12-13; a site-mode browser's store through the same step, `moy_seed.site_door`), and which a board merges key by key with its page's (`moy_settings.h`'s THE MERGE) | its own app, no permission |
-| `files/` | the **shared user folders**, named on disk as the OS shows them: `Documents/` (notes; stories in `Documents/Stories/`), `Pictures/` (drawings; sprite sheets in `Pictures/Sprites/`), `Music/`, `Recordings/`, `Downloads/`, and the layer's own `.Trash/` and `.history/` | an app with `files:<folder>` (`files:documents`, `files:pictures`, `files:music`, `files:recordings`; one folder a grant), or one file at a time through the picker |
+| `files/` | the **shared user folders**, named on disk as the OS shows them: `Documents/` (notes; stories in `Documents/Stories/`), `Pictures/` (drawings; sprite sheets in `Pictures/Sprites/`), `Music/`, `Recordings/`, `Downloads/`, `Roms/` (any file under its whole name, as Downloads), and the layer's own `.Trash/` and `.history/` | an app with `files:<folder>` (`files:documents`, `files:pictures`, `files:music`, `files:recordings`, `files:roms`; one folder a grant), or one file at a time through the picker |
 | `system/` | the console's documents as plain-text files (`system.md` §5) | the shell |
 
 **The shared folders carry their real names on disk (owner, 2026-11-03)**,
@@ -92,7 +103,9 @@ kind in its folder (`files:pictures`: drawings and sprite sheets) and no
 other; a Python app's `files` and a Lua run's io work in the folder's own
 kind (documents' notes, pictures' drawings). A compiled command (WASI or
 native) is given the same folder by path, its only preopened root
-(`sh_door.wasi_roots`, from the same policy). One folder a grant on every
+(`sh_door.wasi_roots`, from the same policy). A compiled game's
+`files:roms` reads the folder as its own files under `Roms/`
+(`native/moy_store/moy_files.h`, A FOLDER GRANT). One folder a grant on every
 tier: a manifest naming two is refused, at launch and at a command's run.
 Downloads, `.Trash` and `.history` are no grant's (`files:downloads` names
 no folder and grants nothing): a download reaches an app one file at a time,

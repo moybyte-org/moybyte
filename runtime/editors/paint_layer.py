@@ -102,10 +102,8 @@ _TOOL_MODE = {
 _FLAG_INKS = (8, 9, 10, 11, 12, 13, 14, 15)
 
 
-def _row_h(desk, fs):
-    """A placed row's height (moy_uitree_walk.c's h_row): 48 on the desk,
-    22 at the scale on a handheld."""
-    return 48 if desk else 22 * fs
+# A palette cell's side at most, under the grid on a glass with the board's tap floor.
+TAP_SIDE = 36
 
 
 class PaintLayout(LayoutBase):
@@ -118,7 +116,10 @@ class PaintLayout(LayoutBase):
     formulas as every canvas.
 
     The handheld's arrangement stacks the head row (the flags in it, a
-    row's height a flag), the grid's row, the foot row and the band; the pane's the tool row, the grid's row, the
+    row's height a flag), the grid's row, the foot row and the band; under
+    the board's tap floor each colour is a finger's, four across beside the
+    grid, or where that leaves the map no room eight across under it with
+    the flags on a row of their own (`below`); the pane's the tool row, the grid's row, the
     sprite's row, the flags, their line of help and the preview (a tall
     pane's) and the band
     (the band under an input with keys, `keys`)."""
@@ -130,8 +131,9 @@ class PaintLayout(LayoutBase):
         self.desk = desk = _metric_class() == _DESK
         self.pane = pane = desk and _in_pane()
         fs = self.fs
-        row = _row_h(desk, fs)
-        band = row if keys else 0
+        row = _ui_draw.placed_row(desk, fs, True)
+        tap = not desk and _ui_draw.tap_floor()
+        band = _ui_draw.placed_row(desk, fs) if keys else 0
         cw, ch = self.cw, self.ch
         # the grid's margin, which its cursor's ring reaches into
         gm = self.gm = _ui_draw.mark_reach("cell") + 2
@@ -162,6 +164,18 @@ class PaintLayout(LayoutBase):
             # the flags in the head row, beside the sprite's number: a disc a row's height apart
             self.flag_cell = self.flags_h = row
             self.preview_h = 0
+        self.below = False
+        self.cols = 2                       # the palette's cells across
+        if tap:
+            side = _ui_draw.TAP_CTL
+            sheet = 128 + 2 * gm            # the map's whole width, the grid's margin
+            wroom = cw - 2 * self.pad - 2 * self.gap - sheet - 4 * side
+            self.cols = 4
+            if wroom < 96:
+                self.below, self.cols = True, 8
+                side = min(TAP_SIDE, (cw - 2 * self.pad) // 8)
+                wroom = cw - 2 * self.pad - self.gap - sheet
+                hroom -= 2 * side + 4 + row
         span = max(48, 48 * (min(hroom, wroom) // 48))
         self.span = span
         # ...on either side, and over and under it as far as its room
@@ -175,12 +189,16 @@ class PaintLayout(LayoutBase):
         self.grid = (span + 2 * gm, span + 2 * gmv)
         self.mpad1 = max(0, self.pad - gm) // sp
         sw = span // 8 if pane else max(6 * fs, span * 11 // 144)
+        if not pane and not keys:
+            sw = max(sw, 16 * fs)           # under a finger each colour is a tap target of its own
+        if tap:
+            sw = side
         self.sw = max(1, sw // unit)        # a palette cell's side in the page's unit
-        self.pal = (2 * self.sw * unit, 8 * self.sw * unit)
+        self.pal = (self.cols * self.sw * unit, 16 // self.cols * self.sw * unit)
         self.words = False
         if not pane:
             pitch = min(48 if desk else 24 * fs, span // len(_TOOLS))
-            self.pitch = pitch - pitch % unit
+            self.pitch = _ui_draw.TAP_CTL if tap else pitch - pitch % unit
             # the foot's load, save and to-Files buttons wear their words
             # where the three fit beside the tools, else their icons alone
             room = cw - 2 * self.pad - len(_TOOLS) * self.pitch - 2 * (len(_TOOLS) + 2)
@@ -238,7 +256,7 @@ class PaintLayer(Layer):
         self._shape = PaintEditor.OVAL   # the shape button's shape when not in use
         self._grid_q = None           # the grid's coloured and clear cells, as quads
         self.page = None              # the page's engine (editor_sprite.py), made at its first use
-        self._host = _ui_draw.AppHost("editor_sprite", self)
+        self._host = _ui_draw.kept_host(ws.kept_hosts, "editor_sprite", "editor_sprite", self)
         self._made = [None] * 14      # what `_sync` made the page's values from
         self._shown = None            # the values it handed the page last
         self._menu_top = False        # a menu just opened: its first row takes focus at the next draw
@@ -339,7 +357,7 @@ class PaintLayer(Layer):
         if pe is None:
             vals = (True, lay.pane, lay.tall, "0", "", "", "other", "oval", False, False, "none",
                     False, 0, "1", lay.pad1, lay.mpad1, lay.gap1, lay.grid[0], lay.grid[1],
-                    lay.words, lay.sw,
+                    lay.words, lay.below, lay.cols, lay.sw,
                     lay.pal[0], lay.pal[1], lay.pitch, lay.flags_h // lay.unit,
                     lay.preview_h, 64, lay.more_w, 200, self._keys_shown[1])
         else:
@@ -356,7 +374,8 @@ class PaintLayer(Layer):
                     st or "", tid, _SHAPE_ICON[pe.tool if pe.tool in _SHAPES else self._shape],
                     bool(pe.has_clip), bool(pe.mirror), self._pop or "none", self._shifts,
                     pe.color, str(pe.size), lay.pad1, lay.mpad1, lay.gap1, lay.grid[0],
-                    lay.grid[1] // lay.unit, lay.words, lay.sw, lay.pal[0], lay.pal[1],
+                    lay.grid[1] // lay.unit, lay.words, lay.below, lay.cols, lay.sw,
+                    lay.pal[0], lay.pal[1],
                     lay.pitch // lay.unit, lay.flags_h // lay.unit, lay.preview_h, sheet_h // lay.unit,
                     lay.more_w, pick_w,
                     self._keys_shown[1])

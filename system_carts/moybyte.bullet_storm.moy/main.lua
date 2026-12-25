@@ -1,323 +1,491 @@
--- Bullet Storm -- dodge the storm core's bullet patterns as long as you can.
--- A Lua cart (#67): hundreds of live bullets is exactly the workload the Lua
--- runtime exists for -- every bullet is one spr() through the native batch,
--- and the whole swarm updates in plain Lua with no GC hiccups.
---
--- It models the fast-cart habits (docs/moy_cart_api.md "Make it fast"):
---   * the scrolling starfield is a LAYER built once and window-copied per frame
---   * bullets/sparks live in POOLS (tables reused via swap-remove, so the
---     steady-state play loop allocates nothing)
---   * every bullet is spr(tile, x, y, 0) -- one contiguous batch run per frame
---
--- Make it mine (config cards): STORM intensity, ship SPEED, LIVES, PATTERN.
+-- BULLET STORM
+-- The storm core at the top fires waves of bullets. Fly
+-- your ship with the arrows, or drag a finger, and dodge
+-- them as long as you can. Only the white dot in the middle
+-- of the ship can be hit! Flying close past a bullet is a
+-- GRAZE: brave, and worth 5 points. Lose every heart and
+-- the storm wins; tap or press A to fly again. The cards
+-- set the STORM, your SPEED, your LIVES and the PATTERN.
 
--- sheet tiles
-T_SHIP, T_FLAME_A, T_FLAME_B = 1, 2, 3
-T_ORB, T_ORB2, T_STAR, T_DART = 4, 5, 6, 7
-T_SPARKLE, T_SPARK = 8, 9
-T_CORE_A, T_CORE_B = 10, 11
-T_BG1, T_BG2, T_HEART = 12, 13, 14
+-- tiles on the sprite sheet
+SHIP, FLAME_A, FLAME_B = 1, 2, 3
+ORB, ORB2, STAR, DART = 4, 5, 6, 7
+SPARKLE, SPARK = 8, 9
+CORE_A, CORE_B = 10, 11
+DOT_A, DOT_B, HEART = 12, 13, 14
 
-MAXB = 500                 -- bullet pool cap (the device batch queue is 512)
-MAXS = 60                  -- spark/sparkle pool cap
+-- At most this many at once (the
+-- console batches 512 sprites a frame)
+MAX_BULLETS = 500
+MAX_SPARKS = 60
 
--- tuning (read from the config cards in _init)
-storm, ship_speed, max_lives, pattern = 5, 160, 3, "cycle"
+-- Bullets and sparks are tables made once and used again: a
+-- bullet that goes is swapped with the last one and the
+-- count goes down. Playing makes no new tables.
+bullets, bullet_count = {}, 0
+sparks, spark_count = {}, 0
 
--- state
-px, py = 160, 200          -- the ship
-lives, iframe = 3, 0       -- iframe = invincible seconds after a hit
-score_f, graze, best = 0, 0, 0
-t, wave, toast, toast_t = 0, 1, "", 0
-over = false
-bullets, nb = {}, 0        -- pooled: {x, y, vx, vy, tile, grazed}
-sparks, ns = {}, 0         -- pooled: {x, y, vx, vy, life, tile}
-lay = nil                  -- the starfield layer (built once)
-ex, ey = 160, 55           -- the storm core
-spiral_a, spiral_acc, ring_cd, fan_cd = 0, 0, 0, 0
-flash = 0
-
-local function trunc(x)
-  if x >= 0 then return math.floor(x) end
-  return math.ceil(x)
-end
-
--- ---------------------------------------------------------------- the pools
-
-local function spawn(x, y, vx, vy, tile)
-  if nb >= MAXB then return end
-  nb = nb + 1
-  local b = bullets[nb]
-  if b == nil then b = {} bullets[nb] = b end      -- allocated once, reused forever
-  b.x, b.y, b.vx, b.vy, b.tile, b.grazed = x, y, vx, vy, tile, false
-end
-
-local function kill_bullet(i)
-  bullets[i], bullets[nb] = bullets[nb], bullets[i]  -- swap-remove keeps the table
-  nb = nb - 1
-end
-
-local function spark(x, y, tile)
-  if ns >= MAXS then return end
-  ns = ns + 1
-  local s = sparks[ns]
-  if s == nil then s = {} sparks[ns] = s end
-  s.x, s.y, s.life, s.tile = x, y, 0.35, tile
-  local a = rnd(6.28)
-  s.vx, s.vy = math.cos(a) * 40, math.sin(a) * 40
-end
-
--- ------------------------------------------------------------- the patterns
-
-local function eff()                     -- intensity grows with the wave
-  local e = storm + (wave - 1) * 0.6
-  local warm = 0.35 + t * 0.11           -- the first ~6s ramp up gently
-  if warm < 1 then e = e * warm end
-  if e > 14 then e = 14 end
-  return e
-end
-
-local function pat_spiral(dt)
-  local e = eff()
-  spiral_acc = spiral_acc + dt * (6 + e * 2.2)
-  local arms = 1 + math.floor(e / 4)
-  while spiral_acc >= 1 do
-    spiral_acc = spiral_acc - 1
-    for arm = 0, arms - 1 do
-      local a = spiral_a + arm * (6.28 / arms)
-      spawn(ex, ey, math.cos(a) * (45 + e * 3), math.sin(a) * (45 + e * 3), T_ORB)
-    end
-    spiral_a = spiral_a + 2.39996              -- the golden angle never repeats
-  end
-end
-
-local function pat_rings(dt)
-  local e = eff()
-  ring_cd = ring_cd - dt
-  if ring_cd <= 0 then
-    ring_cd = 2.0 - e * 0.13
-    if ring_cd < 0.7 then ring_cd = 0.7 end
-    local k = 8 + math.floor(e) * 2
-    local base = rnd(6.28)
-    for i = 0, k - 1 do
-      local a = base + i * (6.28 / k)
-      spawn(ex, ey, math.cos(a) * 55, math.sin(a) * 55, T_ORB2)
-    end
-  end
-end
-
-local function pat_fans(dt)
-  local e = eff()
-  fan_cd = fan_cd - dt
-  if fan_cd <= 0 then
-    fan_cd = 1.1 - e * 0.05
-    if fan_cd < 0.45 then fan_cd = 0.45 end
-    local aim = math.atan(py - ey, px - ex)    -- straight at the ship
-    local shots = 3 + math.floor(e / 3)
-    for i = 0, shots - 1 do
-      local a = aim + (i - (shots - 1) / 2) * 0.22
-      spawn(ex, ey, math.cos(a) * 95, math.sin(a) * 95, T_DART)
-    end
-    spawn(ex, ey, math.cos(aim) * 60, math.sin(aim) * 60, T_STAR)
-  end
-end
-
--- ---------------------------------------------------------------- lifecycle
-
-local function reset()
-  nb, ns = 0, 0
-  lives = max_lives
-  score_f, graze = 0, 0
-  t, wave = 0, 1
-  spiral_a, spiral_acc, ring_cd, fan_cd = 0, 0, 1.5, 2.0
-  iframe, flash = 1, 0
-  px, py = W // 2, H - 40
-  over = false
-  toast, toast_t = "DODGE THE STORM!", 2.5
-end
+-- safe: seconds it can't be hit
+ship = {x = 160, y = 200, lives = 3, safe = 0}
+core = {x = 160, y = 55}   -- the storm
 
 function _init()
   storm = cfg("storm", 5)
   ship_speed = cfg("ship_speed", 160)
   max_lives = cfg("lives", 3)
   pattern = cfg("pattern", "cycle")
-  best = pmem(0)
-  -- The starfield: a double-height layer whose star pattern repeats every H
-  -- pixels, so the camera can loop over it seamlessly (built ONCE, stamped
-  -- per frame -- the #54 scroll-layer habit).
-  lay = make_layer(W, H * 2)
-  lay:cls(0)
-  for i = 1, 70 do
-    local sx, sy = trunc(rnd(W - 8)), trunc(rnd(H))
-    local tile = T_BG1
-    if i % 7 == 0 then tile = T_BG2 end
-    lay:spr(tile, sx, sy, 0)
-    lay:spr(tile, sx, sy + H, 0)                 -- the wrap twin
-  end
-  reset()
+  best = pmem(0)   -- saved between runs
+  make_starfield()
+  new_game()
 end
 
-local function move_ship(dt)
-  local sp = ship_speed
-  if btn("left") then px = px - sp * dt end
-  if btn("right") then px = px + sp * dt end
-  if btn("up") then py = py - sp * dt end
-  if btn("down") then py = py + sp * dt end
-  local tx, ty, tapped, held = touch()
-  if held then                                   -- the ship chases the finger
-    local gx, gy = tx, ty - 18                   -- sit above it, not under it
-    local step = sp * 1.6 * dt
-    if px < gx - step then px = px + step elseif px > gx + step then px = px - step else px = gx end
-    if py < gy - step then py = py + step elseif py > gy + step then py = py - step else py = gy end
+function _update(dt)
+  t = t + dt   -- seconds of play
+  if flash > 0 then
+    flash = flash - dt
   end
-  if px < 6 then px = 6 elseif px > W - 6 then px = W - 6 end
-  if py < 24 then py = 24 elseif py > H - 6 then py = H - 6 end
+  if message_time > 0 then
+    message_time = message_time - dt
+  end
+  -- sparks fly on after GAME OVER too
+  move_sparks(dt)
+  if over then
+    move_bullets(dt)
+    local _, _, tapped = touch()
+    if tapped or btnp("a") then
+      new_game()
+    end
+    return
+  end
+  points = points + dt * 10
+  if ship.safe > 0 then
+    ship.safe = ship.safe - dt
+  end
+  next_wave()
+  move_ship(dt)
+  -- the storm core wanders about
+  core.x = W / 2 + math.sin(t * 0.5) * 90
+  core.y = 55 + math.sin(t * 0.83) * 22
+  fire(dt)
+  move_bullets(dt)
 end
 
-local function hit_ship()
-  lives = lives - 1
-  iframe = 2
+function _draw()
+  -- the stars scroll down: draw a
+  -- window of the starfield that moves
+  draw_layer(stars, 0, H - (t * 14) % H)
+  local look = CORE_A
+  if math.floor(t * 4) % 2 == 1 then
+    look = CORE_B
+  end
+  -- scale 2: twice the size
+  spr(look, core.x - 8, core.y - 8, 0, 2)
+  for i = 1, bullet_count do
+    local b = bullets[i]
+    spr(b.tile, b.x - 4, b.y - 4, 0)
+  end
+  for i = 1, spark_count do
+    local s = sparks[i]
+    spr(s.tile, s.x - 4, s.y - 4, 0)
+  end
+  if not over then
+    draw_ship()
+  end
+  for i = 1, ship.lives do
+    spr(HEART, W - 10 * i - 2, 4, 0)
+  end
+  if flash > 0 then   -- just hit
+    rectb(0, 0, W, H, 7)
+    rectb(1, 1, W - 2, H - 2, 7)
+  end
+  print("SCORE " .. score(), 6, 4, col("white"))
+  print("GRAZE " .. grazes, 6, 14, col("light_grey"))
+  if message_time > 0 then
+    local x = W // 2 - #message * 4
+    print(message, x, 60, col("yellow"))
+  end
+  if over then
+    draw_game_over()
+  end
+end
+
+-- ------------------------- the game
+
+function new_game()
+  bullet_count = 0
+  spark_count = 0
+  ship.lives = max_lives
+  points = 0   -- 10 a second alive
+  grazes = 0
+  t = 0
+  wave = 1
+  -- each pattern's own clock
+  spiral_angle = 0
+  spiral_due = 0
+  ring_wait = 1.5
+  fan_wait = 2.0
+  ship.safe = 1
+  flash = 0
+  ship.x = W // 2
+  ship.y = H - 40
+  over = false
+  show("DODGE THE STORM!", 2.5)
+end
+
+function score()
+  return math.floor(points) + grazes * 5
+end
+
+-- a few words in the middle for a while
+function show(words, seconds)
+  message = words
+  message_time = seconds
+end
+
+-- a new wave every 18 seconds
+function next_wave()
+  local w = 1 + math.floor(t / 18)
+  if w ~= wave then
+    wave = w
+    show("WAVE " .. wave, 1.5)
+    beep(660, 0.12)
+  end
+end
+
+function move_ship(dt)
+  local step = ship_speed * dt
+  if btn("left") then
+    ship.x = ship.x - step
+  end
+  if btn("right") then
+    ship.x = ship.x + step
+  end
+  if btn("up") then
+    ship.y = ship.y - step
+  end
+  if btn("down") then
+    ship.y = ship.y + step
+  end
+  local fx, fy, _, held = touch()
+  if held then
+    -- chase the finger, staying just
+    -- above it so you can see the ship
+    local chase = ship_speed * 1.6 * dt
+    fy = fy - 18
+    ship.x = toward(ship.x, fx, chase)
+    ship.y = toward(ship.y, fy, chase)
+  end
+  ship.x = clamp(ship.x, 6, W - 6)
+  ship.y = clamp(ship.y, 24, H - 6)
+end
+
+function hit_ship()
+  ship.lives = ship.lives - 1
+  ship.safe = 2
   flash = 0.3
   beep(180, 0.25)
-  spark(px, py, T_SPARK) spark(px, py, T_SPARK) spark(px, py, T_SPARK)
-  -- the shockwave: clear the swarm around the ship so respawning is fair
-  local i = 1
-  while i <= nb do
-    local b = bullets[i]
-    local dx, dy = b.x - px, b.y - py
-    if dx * dx + dy * dy < 4900 then kill_bullet(i) else i = i + 1 end
+  for i = 1, 3 do
+    add_spark(ship.x, ship.y, SPARK)
   end
-  if lives <= 0 then
+  clear_around_ship()
+  if ship.lives <= 0 then
     over = true
-    local sc = math.floor(score_f) + graze * 5
-    if sc > best then best = sc pmem(0, best) end
+    if score() > best then
+      best = score()
+      pmem(0, best)
+    end
     beep(120, 0.5)
   end
 end
 
-function _update(dt)
-  t = t + dt
-  if flash > 0 then flash = flash - dt end
-  if toast_t > 0 then toast_t = toast_t - dt end
-  -- sparks always animate (they decorate the game-over screen too)
+-- A shockwave clears the bullets near the ship (70 pixels),
+-- so flying on after a hit is fair.
+function clear_around_ship()
   local i = 1
-  while i <= ns do
-    local s = sparks[i]
-    s.x, s.y = s.x + s.vx * dt, s.y + s.vy * dt
-    s.life = s.life - dt
-    if s.life <= 0 then
-      sparks[i], sparks[ns] = sparks[ns], sparks[i]
-      ns = ns - 1
+  while i <= bullet_count do
+    local b = bullets[i]
+    local dx = b.x - ship.x
+    local dy = b.y - ship.y
+    if dx * dx + dy * dy < 4900 then
+      remove_bullet(i)
     else
       i = i + 1
     end
   end
-  if over then
-    -- bullets drift on behind the panel; a tap (or A) restarts
-    i = 1
-    while i <= nb do
-      local b = bullets[i]
-      b.x, b.y = b.x + b.vx * dt, b.y + b.vy * dt
-      if b.x < -8 or b.x > W + 8 or b.y < -8 or b.y > H + 8 then
-        kill_bullet(i)
-      else
-        i = i + 1
-      end
-    end
-    local _, _, tapped = touch()
-    if tapped or btnp("a") then reset() end
+end
+
+-- --------------------- the bullets
+
+function add_bullet(x, y, vx, vy, tile)
+  if bullet_count >= MAX_BULLETS then
     return
   end
-  score_f = score_f + dt * 10
-  if iframe > 0 then iframe = iframe - dt end
-  local w = 1 + math.floor(t / 18)               -- a new wave every 18s
-  if w ~= wave then
-    wave = w
-    toast, toast_t = "WAVE " .. wave, 1.5
-    beep(660, 0.12)
+  bullet_count = bullet_count + 1
+  local b = bullets[bullet_count]
+  if b == nil then   -- the first time
+    b = {}
+    bullets[bullet_count] = b
   end
-  move_ship(dt)
-  -- the storm core wanders
-  ex = W / 2 + math.sin(t * 0.5) * 90
-  ey = 55 + math.sin(t * 0.83) * 22
-  -- emit this wave's pattern
-  local p = pattern
-  if p == "cycle" then
-    local pick = wave % 3
-    if pick == 1 then p = "spiral" elseif pick == 2 then p = "rings" else p = "fans" end
-  end
-  if p == "spiral" then pat_spiral(dt)
-  elseif p == "rings" then pat_rings(dt)
-  else pat_fans(dt) end
-  -- the swarm: move, cull, graze, collide -- one tight loop
-  i = 1
-  while i <= nb do
+  b.x, b.y = x, y
+  b.vx, b.vy = vx, vy   -- speed
+  b.tile = tile
+  b.grazed = false
+end
+
+function remove_bullet(i)
+  -- swap it with the last one
+  local last = bullets[bullet_count]
+  bullets[bullet_count] = bullets[i]
+  bullets[i] = last
+  bullet_count = bullet_count - 1
+end
+
+-- The core shoots a bullet at an angle
+-- (in radians: 6.28 is a full turn).
+function shoot(angle, speed, tile)
+  add_bullet(core.x, core.y, math.cos(angle) * speed,
+             math.sin(angle) * speed, tile)
+end
+
+-- Move every bullet. One off the screen is gone; one that
+-- touches the ship hits it, and one that flies close is a
+-- graze.
+function move_bullets(dt)
+  local i = 1
+  while i <= bullet_count do
     local b = bullets[i]
-    b.x, b.y = b.x + b.vx * dt, b.y + b.vy * dt
-    if b.x < -8 or b.x > W + 8 or b.y < -8 or b.y > H + 8 then
-      kill_bullet(i)
-    else
-      local dx, dy = b.x - px, b.y - py
-      local d2 = dx * dx + dy * dy
-      if d2 < 36 and iframe <= 0 then            -- the hitbox is TINY (that's the genre)
-        kill_bullet(i)
-        hit_ship()
-        if over then return end
-      elseif d2 < 144 and not b.grazed then      -- a graze: brave, and worth points
-        b.grazed = true
-        graze = graze + 1
-        spark(px + dx / 2, py + dy / 2, T_SPARKLE)
-        i = i + 1
-      else
-        i = i + 1
+    b.x = b.x + b.vx * dt
+    b.y = b.y + b.vy * dt
+    local dx = b.x - ship.x
+    local dy = b.y - ship.y
+    -- the distance, squared: no
+    -- square root needed to compare
+    local d2 = dx * dx + dy * dy
+    -- within 6 pixels: a hit
+    local hit = d2 < 36 and ship.safe <= 0
+    -- within 12 pixels: a graze
+    local graze = d2 < 144 and not b.grazed
+    if b.x < -8 or b.x > W + 8
+       or b.y < -8 or b.y > H + 8 then
+      remove_bullet(i)
+    elseif over then
+      i = i + 1   -- just drifting by
+    elseif hit then
+      remove_bullet(i)
+      hit_ship()
+      if over then
+        return
       end
+    elseif graze then
+      b.grazed = true
+      grazes = grazes + 1
+      -- halfway between the two
+      add_spark(ship.x + dx / 2, ship.y + dy / 2, SPARKLE)
+      i = i + 1
+    else
+      i = i + 1
     end
   end
 end
 
-function _draw()
-  -- the starfield scrolls by stamping a moving window of the layer (no cls)
-  draw_layer(lay, 0, H - (t * 14) % H)
-  -- the storm core (scale 2 = its own batch run)
-  local core = T_CORE_A
-  if math.floor(t * 4) % 2 == 1 then core = T_CORE_B end
-  spr(core, ex - 8, ey - 8, 0, 2)
-  -- the swarm: same colorkey+scale for every bullet -> ONE native batch run
-  for i = 1, nb do
-    local b = bullets[i]
-    spr(b.tile, b.x - 4, b.y - 4, 0)
+-- ------------------- the patterns
+
+-- How hard the storm blows: the STORM card, more each wave,
+-- gentle for the first few seconds, 14 at most.
+function strength()
+  local s = storm + (wave - 1) * 0.6
+  local warm = 0.35 + t * 0.11
+  if warm < 1 then
+    s = s * warm
   end
-  for i = 1, ns do
+  if s > 14 then
+    s = 14
+  end
+  return s
+end
+
+function fire(dt)
+  local p = pattern
+  if p == "cycle" then   -- one a wave
+    local pick = wave % 3
+    if pick == 1 then
+      p = "spiral"
+    elseif pick == 2 then
+      p = "rings"
+    else
+      p = "fans"
+    end
+  end
+  if p == "spiral" then
+    fire_spiral(dt)
+  elseif p == "rings" then
+    fire_rings(dt)
+  else
+    fire_fans(dt)
+  end
+end
+
+-- arms of orbs turning round and round
+function fire_spiral(dt)
+  local s = strength()
+  spiral_due = spiral_due + dt * (6 + s * 2.2)
+  local arms = 1 + math.floor(s / 4)
+  local speed = 45 + s * 3
+  while spiral_due >= 1 do
+    spiral_due = spiral_due - 1
+    for arm = 0, arms - 1 do
+      local a = spiral_angle + arm * (6.28 / arms)
+      shoot(a, speed, ORB)
+    end
+    -- the golden angle: the spiral
+    -- never lines up the same twice
+    spiral_angle = spiral_angle + 2.39996
+  end
+end
+
+-- a ring of orbs all at once
+function fire_rings(dt)
+  local s = strength()
+  ring_wait = ring_wait - dt
+  if ring_wait <= 0 then
+    ring_wait = 2.0 - s * 0.13
+    if ring_wait < 0.7 then
+      ring_wait = 0.7
+    end
+    local count = 8 + math.floor(s) * 2
+    local turn = rnd(6.28)
+    for i = 0, count - 1 do
+      local gap = 6.28 / count
+      local a = turn + i * gap
+      shoot(a, 55, ORB2)
+    end
+  end
+end
+
+-- a fan of darts aimed at the ship,
+-- and a slow star in the middle
+function fire_fans(dt)
+  local s = strength()
+  fan_wait = fan_wait - dt
+  if fan_wait <= 0 then
+    fan_wait = 1.1 - s * 0.05
+    if fan_wait < 0.45 then
+      fan_wait = 0.45
+    end
+    -- the angle from core to ship
+    local dy = ship.y - core.y
+    local dx = ship.x - core.x
+    local aim = math.atan(dy, dx)
+    local darts = 3 + math.floor(s / 3)
+    for i = 0, darts - 1 do
+      local spread = i - (darts - 1) / 2
+      local a = aim + spread * 0.22
+      shoot(a, 95, DART)
+    end
+    shoot(aim, 60, STAR)
+  end
+end
+
+-- ----------------------- the sparks
+
+function add_spark(x, y, tile)
+  if spark_count >= MAX_SPARKS then
+    return
+  end
+  spark_count = spark_count + 1
+  local s = sparks[spark_count]
+  if s == nil then
+    s = {}
+    sparks[spark_count] = s
+  end
+  s.x, s.y = x, y
+  s.life = 0.35   -- seconds
+  s.tile = tile
+  -- fly off in any direction
+  local a = rnd(6.28)
+  s.vx = math.cos(a) * 40
+  s.vy = math.sin(a) * 40
+end
+
+function move_sparks(dt)
+  local i = 1
+  while i <= spark_count do
     local s = sparks[i]
-    spr(s.tile, s.x - 4, s.y - 4, 0)
+    s.x = s.x + s.vx * dt
+    s.y = s.y + s.vy * dt
+    s.life = s.life - dt
+    if s.life <= 0 then
+      sparks[i] = sparks[spark_count]
+      sparks[spark_count] = s
+      spark_count = spark_count - 1
+    else
+      i = i + 1
+    end
   end
-  if not over and (iframe <= 0 or math.floor(t * 10) % 2 == 0) then
-    spr(T_SHIP, px - 4, py - 4, 0)
-    local fl = T_FLAME_A
-    if math.floor(t * 12) % 2 == 1 then fl = T_FLAME_B end
-    spr(fl, px - 4, py + 4, 0)
-    pix(px, py, 7)                               -- the true hitbox, always visible
+end
+
+-- ---------------------- the drawing
+
+-- The starfield is drawn once into a layer twice as tall as
+-- the screen, each star twice, H apart: a window H tall
+-- anywhere in it shows the same sky, so it scrolls round
+-- and round without a seam.
+function make_starfield()
+  stars = make_layer(W, H * 2)
+  stars:cls(0)
+  for i = 1, 70 do
+    local x = math.floor(rnd(W - 8))
+    local y = math.floor(rnd(H))
+    local tile = DOT_A
+    if i % 7 == 0 then
+      tile = DOT_B   -- every 7th: big
+    end
+    stars:spr(tile, x, y, 0)
+    stars:spr(tile, x, y + H, 0)
   end
-  for i = 1, lives do
-    spr(T_HEART, W - 10 * i - 2, 4, 0)
+end
+
+function draw_ship()
+  -- blink while it can't be hit
+  local blink = math.floor(t * 10) % 2
+  if ship.safe > 0 and blink == 1 then
+    return
   end
-  if flash > 0 then
-    rectb(0, 0, W, H, 7)
-    rectb(1, 1, W - 2, H - 2, 7)
+  local x, y = ship.x, ship.y
+  spr(SHIP, x - 4, y - 4, 0)
+  local flame = FLAME_A
+  if math.floor(t * 12) % 2 == 1 then
+    flame = FLAME_B
   end
-  print("SCORE " .. (math.floor(score_f) + graze * 5), 6, 4, col("white"))
-  print("GRAZE " .. graze, 6, 14, col("light_grey"))
-  if toast_t > 0 then
-    print(toast, W // 2 - #toast * 4, 60, col("yellow"))
+  spr(flame, x - 4, y + 4, 0)
+  pix(x, y, 7)  -- the dot to hit
+end
+
+function draw_game_over()
+  rect(62, 86, 196, 74, 0)
+  rectb(62, 86, 196, 74, 8)
+  print("THE STORM WINS", 104, 96, col("red"))
+  print("SCORE " .. score(), 104, 112, col("white"))
+  print("BEST  " .. best, 104, 122, col("yellow"))
+  print("TAP TO FLY AGAIN", 96, 138, col("green"))
+  print("MENU KEY TO LEAVE", 92, 148, col("dark_grey"))
+end
+
+-- ------------------------- helpers
+
+function clamp(v, lo, hi)
+  if v < lo then return lo end
+  if v > hi then return hi end
+  return v
+end
+
+-- step v toward goal, never past it
+function toward(v, goal, step)
+  if v < goal - step then
+    return v + step
   end
-  if over then
-    local sc = math.floor(score_f) + graze * 5
-    rect(62, 86, 196, 74, 0)
-    rectb(62, 86, 196, 74, 8)
-    print("THE STORM WINS", 104, 96, col("red"))
-    print("SCORE " .. sc, 104, 112, col("white"))
-    print("BEST  " .. best, 104, 122, col("yellow"))
-    print("TAP TO FLY AGAIN", 96, 138, col("green"))
-    print("MENU KEY TO LEAVE", 92, 148, col("dark_grey"))
+  if v > goal + step then
+    return v - step
   end
+  return goal
 end

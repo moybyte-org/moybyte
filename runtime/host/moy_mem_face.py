@@ -7,11 +7,11 @@ import ctypes as _c
 import face_ctypes as _f
 
 __all__ = (
-    "stats", "epoch", "room", "drop", "chaos", "held", "why", "kind_name", "PROCS", "MEDIA",
-    "RINGS", "ELF", "LANES", "HEAP", "GLASS", "BUFS", "KERNEL", "CACHE", "KINDS", "ROW_MIN",
-    "GC_BIG", "OK", "FIT", "NOMEM", "STALE", "FULL", "HELD", "BAD", "POOL", "STAMP",
-    "SNAPSHOT", "RETAINED", "HELD_PAGE", "BACKDROP", "STRIP", "BAKE", "COVER", "ORDERS",
-    "CHAOS_OFF", "CHAOS_DROP", "CHAOS_REFUSE",
+    "stats", "epoch", "cache_fits", "room", "drop", "chaos", "held", "why", "kind_name",
+    "PROCS", "MEDIA", "RINGS", "ELF", "LANES", "HEAP", "GLASS", "BUFS", "KERNEL", "CACHE",
+    "KINDS", "ROW_MIN", "GC_BIG", "OK", "FIT", "NOMEM", "STALE", "FULL", "HELD", "BAD", "POOL",
+    "STAMP", "SNAPSHOT", "RETAINED", "HELD_PAGE", "BACKDROP", "STRIP", "BAKE", "COVER",
+    "ORDERS", "CHAOS_OFF", "CHAOS_DROP", "CHAOS_REFUSE",
 )
 
 PROCS = 0
@@ -72,12 +72,15 @@ class moy_mem_stats_t(_c.Structure):
         ("runs", _c.c_uint32),
         ("reserve", _c.c_uint32),
         ("step", _c.c_uint32),
+        ("spare_bytes", _c.c_uint32),
+        ("spare_pages", _c.c_uint32),
     ]
 
 
 _SIGS = (
     ("moy_mem_stats", [_c.POINTER(moy_mem_stats_t)], None),
     ("moy_mem_epoch", [], _c.c_uint32),
+    ("moy_mem_cache_fits", [_c.c_size_t], _c.c_bool),
     ("moy_mem_room", [_c.c_size_t, _c.c_size_t], _c.c_bool),
     ("moy_mem_drop", [_c.c_size_t, _c.c_bool], _c.c_bool),
     ("moy_mem_chaos", [_c.c_int], None),
@@ -97,11 +100,15 @@ def stats():
     return (out.psram_free, out.psram_largest, out.table_cap, out.table_used, out.table_high,
             out.rows, out.rows_high, out.refused, out.over, out.cache_refused, out.drops,
             out.drop_bytes, out.strays, out.stale, out.caches, out.cache_bytes, out.posts,
-            out.reserved, out.runs, out.reserve, out.step)
+            out.reserved, out.runs, out.reserve, out.step, out.spare_bytes, out.spare_pages)
 
 
 def epoch():
     return _lib().moy_mem_epoch()
+
+
+def cache_fits(n):
+    return bool(_lib().moy_mem_cache_fits(int(n)))
 
 
 def room(total, block):

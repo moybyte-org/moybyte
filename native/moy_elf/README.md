@@ -16,6 +16,7 @@ decisions the code rests on.
 | `moy_os_int.h` | what those four files share, and nothing else includes |
 | `moy_elf.h`, `moy_elf_check.c` | the verdict a module passes before it is relocated |
 | `moy_umode.h`, `moy_umode.c`, `moy_umode.S` | the P4s' isolation: the boot PMP layout, the trap side, the windows |
+| `../moy_exec/` | the P4s' take: a module's published code made visible to instruction fetch (Code a module makes) |
 | `moy_os_check.c` | generated from `os_table.json`'s `u`: each row's argument rule, checked before a U-mode call runs |
 | `modmoy_elf.c` | the boards' binding (`moy_elf`): store file to PSRAM, signature, verdict, relocation, or a P4's start in place |
 | `moy_xip.h`, `moy_xip.c`, `modmoy_xip.c` | a module run in place (`moy_xip`): its table, its block, its admission into the code area; the C3's part, the unix port's, and the P4s' table and admission |
@@ -51,8 +52,8 @@ decisions the code rests on.
 The table is the rows of `native/os_calls.json` that carry an ordinal: the
 POSIX rows and the kernel's own (`moy_log`, `moy_term_size`, the service
 model's `moy_send` and `moy_on`, which a WASI program imports too, and a
-game's screen, `moy_screen` and `moy_present`, 117 and 118, and
-`moy_present_lut`, 137) with
+game's screen, `moy_screen` and `moy_present`, 117 and 118,
+`moy_present_lut`, 137, and `moy_present_size`, 140) with
 their C prototypes as written there, and the app calls, whose prototypes
 the generator writes from the row's neutral types. The service timers and
 input readers (`moy_timer_every`, `moy_timer_cancel`, `moy_events`, 38 to
@@ -114,7 +115,10 @@ toolkit's `ui` rows are deferred for this tier (`"elf": "deferred"`).
   A game's threads besides its first (its par lane) have no core on a P4
   or an S3: FreeRTOS SMP runs them on whichever core is free, at the VM
   task's priority, under the compositor and present tasks
-  (`moy_os_caps_t`'s lane; owner, 2026-11-19).
+  (`moy_os_caps_t`'s lane; owner, 2026-11-19). On a P4 the VM is raised one
+  above them while a game is live, so a lane that is busy takes what the VM
+  leaves of its core and never a turn from it (`moy_os_proc.c`, THE VM OVER
+  A GAME'S LANES).
   `pthread_create` is the one thread verb; the table has no task, timer or
   ISR primitive.
 - A service is `main` on its own task, a loop blocked in `poll` on its
@@ -145,7 +149,12 @@ toolkit's `ui` rows are deferred for this tier (`"elf": "deferred"`).
   game, LENDS it: the front shows it from where it lies and the present
   returns once nothing reads it (`moy_screen_slot.h`, THE LEND), so to the
   module it is a copy either way. A compiled cart's palette frame, whose
-  colours lie apart from its indices, is `moy_present_lut`. The frame has one writer at a time: a
+  colours lie apart from its indices, is `moy_present_lut`. A module whose
+  picture is another size than its screen (an emulator's) names it with
+  `moy_present_size` and presents frames of that size: the console scales
+  each into the rectangle of the screen the module gave, with the PPA from
+  the frame's own pixels where the board's front has that op and by nearest
+  into the slot anywhere else (`moy_screen_slot.h`, A SIZED FRAME). The frame has one writer at a time: a
   present waits while the frame is READY or TAKEN, and the console's frame
   call (`moy_os_game_frame`) lets the taken one go only at its next call,
   once it has drawn it. That call serves the game's hops while it waits, as
@@ -164,7 +173,10 @@ toolkit's `ui` rows are deferred for this tier (`"elf": "deferred"`).
   and both serve their steps through `native/moy_sh/moy_sh_prog.h`'s one loop.
 - Memory a module maps (`mmap`, the SDK's heap arenas) and its sockets are
   handles in the same record, so the end frees and closes them
-  (`moy_os.h`'s MEMORY and SOCKETS).
+  (`moy_os.h`'s MEMORY and SOCKETS). On a P4 a mapping, or a
+  module's own block, of 256 KB or more needs no one free block of PSRAM: where
+  none holds it, it is made of pages (`moy_os_u_take`, `native/moy_pages/moy_pages.h`),
+  and `moy_elf.mem()`'s last number tells the Player so.
 - The network is the radio's `native` lease tag
   (`native/moy_kernel/moy_lease.h`): a process's first socket calls the net
   hook (`moy_elf.on_net` on a board, `elf_binding.on_net` on the host) on
@@ -219,6 +231,14 @@ fba7f028b's every module relocated; built in 8b64791d5.
   (`elf_cart.CHIPS`' `xip_min`), and a smaller one stays relocated. The
   flash it costs is the extent's alignment: up to a page less a sector of
   the area below it stays free.
+- **Relocated**, a module is two PSRAM blocks: its text, with its literal
+  pool behind it, and its data sections at the spacing they were linked at
+  (about a page more than their sizes: the gap the linker leaves before the
+  writable ones). A block the heap cannot give fails the load, which the
+  console's log says ("Failed to malloc") and the run answers.
+- **An address below `.rodata`** (a table of constants read from `&tab[-1]`)
+  would lie in the text, which moves apart from the data, so the build puts
+  room for it in front (`elf_cart.before_rodata`).
 - **Where it cannot**: a text whose last `l32r` cannot reach back to its
   pool (256 KB, less the pool), or one the pass refuses, links as an
   ordinary module;
@@ -344,6 +364,49 @@ traps; what the rest rests on:
   ending and the way back to the caller all run after one; the lazy FPU
   enable (IDF's illegal-instruction trap) is the exception that finds it.
 
+## Code a module makes (the P4s)
+
+A JIT (the Retro cart's GBA and PlayStation recompilers, #467) writes code and
+runs it. How a U-mode module gets that: `moy_umode.h`'s
+THE CODE is the authority; what it rests on:
+
+- **A board TAKES it** (`native/moy_exec`, board.toml): the three P4 boards
+  take it, and every board on another chip denies it with its reason. Its
+  switch, `MOY_OS_EXEC`, turns on the row and the store's turn; without it
+  `moy_code_publish` answers ENOTSUP, as it does on the host and the S3s.
+- **Code is a mapping the process published.** `mmap` hands out RW memory as
+  ever; `moy_code_publish(code, n)` takes a range inside one mapping,
+  writes it back from the D-cache, drops it from both cores' I-caches under
+  ESP-IDF's sync lock, fences this core's fetch, and turns the WHOLE mapping
+  RX (a mapping is one PMP extent; a JIT keeps its code cache in one
+  mapping, or its windows take turns). The module's block, its stacks and
+  anything not mapped are never code.
+- **Never W and X at once, on either core.** A store into published code
+  faults and turns the mapping RW, and it runs nothing until the next
+  publish; a fetch from it then ends the process (SIGSEGV). So a JIT that
+  patches its own code in place (gpSP's block links, self-modifying games)
+  needs no call of its own to write: its store is the turn, and its publish
+  the turn back. A publish of a mapping that is RX already syncs its range
+  and is no turn (no window is reloaded), so a JIT that publishes every
+  range it wrote before it runs them pays one turn for the lot. Each turn reaches the other core before the call or the
+  store goes on: when that core is in U-mode in the process (its mark,
+  `moy_u_in`), an IPC interrupts it, and its way back in reloads its
+  windows; when it is not, nothing is waited for, since its way in sees the
+  turn. A row's argument
+  check sees the mapping as it stands, so a row never writes published code.
+- **A trapped access is judged by the mapping as it is now**, whole, in one
+  hold of the lock (`moy_u_access`): the other core may have turned it since
+  the trap. Allowed now, it retries; the retry needs a turn this core had
+  not seen, so an access no turn helps ends as a fault, never in a loop. The
+  IPC waits with the lock let go and the trap closed.
+  `tests/test_moy_umode_code.py` walks every interleaving of two cores.
+- **What a turn costs** is a trap and, with a thread of the process on the
+  other core, an IPC; `moy_u_proc_t`'s `turns` counts each way and the
+  turns that waited on the other core (`moy_elf.info(pid)`'s last three).
+  A command's threads all run on one core, a game's lanes on either: the
+  glass check that both cores turn one mapping at once is a game's
+  (`tests/fixtures/elf/elf_code_race.moy`).
+
 ## Signing
 
 A signed module carries the AOT modules' trailer under its own scheme,
@@ -354,6 +417,15 @@ present must verify, and an unsigned module runs only with the loader's
 UNSIGNED flag, which `runtime/run/elf_run.py` sets from the cart's consent to
 `full_access` (`app_perms.run_admits_unsigned`).
 `tools/elf_cart.py` signs as `tools/wasm_module.py` does.
+
+**A signed module runs by default (owner, 2026-12-23).** A compiled cart whose
+native modules for the chip all carry a trailer made with a key of the image
+runs them on the S3s too, with no consent and so without the UNSIGNED flag
+(`app_perms.native_on`; `docs/os_2026-11/tiers.md` §1 has the decision). The
+console reads a file's last MOY_OTA_TAIL bytes for it
+(`moy_ota_signed_tail`); the load's admission is what verifies the module, and
+one it refuses does not run. On an S3 this module is unconfined: its fault
+resets the board, and a file it parses reaches code at the kernel's trust.
 
 ## A crash's core dump
 
@@ -400,7 +472,8 @@ frames carry the pointer and the key typed. What its wasm twin's binding hands
 the console it hands over the rows `moy_game_sound` to `moy_game_list`, 128 to
 134 (`moy_os.h`, A GAME'S CHANNELS): the audio verbs and the stream, the pmem
 image, the cart's files (a hop to the VM's task, over
-`native/moycore/moycore_files.h`), and a frame on its MIXED screen
+`native/moycore/moycore_files.h`, a write's work on the medium done by the
+calling thread between two hops), and a frame on its MIXED screen
 (`moy_screen_slot.h`): indices, a palette frame or little-endian RGB565, which
 the console shows from the screen as a compiled cart's frame goes from the
 cart's memory (`moycore_glue.SlotFrame`), and, played full screen, in the

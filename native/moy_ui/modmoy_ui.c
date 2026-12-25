@@ -8,7 +8,7 @@
 
 #include "moy_kmem.h"
 
-#define JOINED_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
+#define JOINED_ALLOC(n) moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 
 #include "py/obj.h"
 #include "py/runtime.h"
@@ -355,6 +355,24 @@ static mp_obj_t ui_sheet_clear(void) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(ui_sheet_clear_obj, ui_sheet_clear);
+
+// skin_set(pix, w, h, cells, key) -> rc: a game's skin (moy_ui_skin_set),
+// `cells` an array('h') of each block's x and y; pix None: no skin. `pix` is
+// a sheet's Buf, off the heap, which the caller keeps while the skin is set.
+static mp_obj_t ui_skin_set(size_t n_args, const mp_obj_t *args) {
+    if (args[0] == mp_const_none) {
+        return MP_OBJ_NEW_SMALL_INT(moy_ui_skin_set(NULL, 0, 0, NULL, 0));
+    }
+    mp_buffer_info_t px, cl;
+    mp_get_buffer_raise(args[0], &px, MP_BUFFER_READ);
+    mp_get_buffer_raise(args[3], &cl, MP_BUFFER_READ);
+    int w = mp_obj_get_int(args[1]), h = mp_obj_get_int(args[2]);
+    if (cl.len < 2 * MOY_UI_SKINS * sizeof(int16_t) || w <= 0 || h <= 0 || px.len < (size_t)w * h) {
+        mp_raise_ValueError(MP_ERROR_TEXT("skin_set: bad sheet or cells"));
+    }
+    return MP_OBJ_NEW_SMALL_INT(moy_ui_skin_set(px.buf, w, h, cl.buf, mp_obj_get_int(args[4])));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_skin_set_obj, 5, 5, ui_skin_set);
 
 // sheet_cells() -> ((part, state, button, x, y, w, h, nine), ...): the role
 // sheet's cells in pixels (style.json's theme.sprite_cells; button is a
@@ -1611,6 +1629,7 @@ static mp_obj_t ui_button(size_t n_args, const mp_obj_t *a) {
     k.colors[0] = k.colors[1] = k.colors[2] = MOY_UI_FROM_STYLE;
     k.app = i16(a[9]);
     k.icon = -1;
+    k.trail = 0;
     check(moy_ui_button(&s, box_of(a[2]), mp_obj_get_int(a[3]), mp_obj_get_int(a[4]),
                         mp_obj_get_int(a[5]), &k, mp_obj_get_int(a[8])));
     return mp_const_none;
@@ -1637,6 +1656,7 @@ static mp_obj_t ui_chip(size_t n_args, const mp_obj_t *a) {
     colors3(a[9], k.colors);
     k.app = -1;
     k.icon = -1;
+    k.trail = 0;
     check(moy_ui_chip(&s, box_of(a[2]), mp_obj_get_int(a[3]), mp_obj_get_int(a[4]),
                       mp_obj_get_int(a[5]), &k, mp_obj_get_int(a[10])));
     return mp_const_none;
@@ -1755,6 +1775,17 @@ static mp_obj_t ui_hint_text(size_t n_args, const mp_obj_t *a) {
     return mp_obj_new_bool(moy_ui_hint_text());
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_hint_text_obj, 0, 1, ui_hint_text);
+
+// hint_typing([on]) -> on: whether the hints draw the directions as the
+// keys that move where the letters type (moy_ui_hint_typing); set when `on`
+// is given.
+static mp_obj_t ui_hint_typing(size_t n_args, const mp_obj_t *a) {
+    if (n_args > 0) {
+        moy_ui_set_hint_typing(mp_obj_is_true(a[0]));
+    }
+    return mp_obj_new_bool(moy_ui_hint_typing());
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_hint_typing_obj, 0, 1, ui_hint_typing);
 
 // hint_keys(input, action) -> str: the keys input `input` does hint action
 // `action` with (moy_ui_hint_keys), "" where it has none or names no action.
@@ -2965,6 +2996,7 @@ static const mp_rom_map_elem_t moy_ui_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_sheet_check), MP_ROM_PTR(&ui_sheet_check_obj) },
     { MP_ROM_QSTR(MP_QSTR_sheet_load), MP_ROM_PTR(&ui_sheet_load_obj) },
     { MP_ROM_QSTR(MP_QSTR_sheet_clear), MP_ROM_PTR(&ui_sheet_clear_obj) },
+    { MP_ROM_QSTR(MP_QSTR_skin_set), MP_ROM_PTR(&ui_skin_set_obj) },
     { MP_ROM_QSTR(MP_QSTR_sheet_cells), MP_ROM_PTR(&ui_sheet_cells_obj) },
     { MP_ROM_QSTR(MP_QSTR_sheet_set), MP_ROM_PTR(&ui_sheet_set_obj) },
     { MP_ROM_QSTR(MP_QSTR_sheet_caps), MP_ROM_PTR(&ui_sheet_caps_obj) },
@@ -3057,6 +3089,7 @@ static const mp_rom_map_elem_t moy_ui_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_menu_twin), MP_ROM_PTR(&ui_menu_twin_obj) },
     { MP_ROM_QSTR(MP_QSTR_hint_input), MP_ROM_PTR(&ui_hint_input_obj) },
     { MP_ROM_QSTR(MP_QSTR_hint_text), MP_ROM_PTR(&ui_hint_text_obj) },
+    { MP_ROM_QSTR(MP_QSTR_hint_typing), MP_ROM_PTR(&ui_hint_typing_obj) },
     { MP_ROM_QSTR(MP_QSTR_hint_keys), MP_ROM_PTR(&ui_hint_keys_obj) },
     { MP_ROM_QSTR(MP_QSTR_status), MP_ROM_PTR(&ui_status_obj) },
     { MP_ROM_QSTR(MP_QSTR_game_btn), MP_ROM_PTR(&ui_game_btn_obj) },

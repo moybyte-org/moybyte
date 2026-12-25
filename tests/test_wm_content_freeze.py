@@ -331,7 +331,7 @@ def test_a_throttled_game_beside_leaves_the_freeze_as_it_was(tmp_path):
         drv.frame(1 / 30)
     drv.pan(0, 0)
     assert calls[0] == 0                       # the focused content froze
-    assert proc.ups - ups == 4                 # the throttled game updated
+    assert proc.ups - ups == 4 * 2             # its world's 60 steps a second, in 30 frames
     assert proc.draws - draws == 4 // ws.procs.n
     ws.mark_dirty()
     drv.frame(1 / 30)

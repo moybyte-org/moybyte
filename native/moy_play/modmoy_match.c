@@ -13,11 +13,12 @@
 //   port_drops(port), port_sent(port), port_refused(port), port_waiting(port)
 //   -> n|-1, ports_open() -> n, port_gather(port, on) -> 0|code,
 //   channel_note(now) -> (kind, name, ch)|None,
-//   action() -> title|None, dispatch(mac, msg, now), peers(),
+//   lobby_file(file, size, hash, module), lobby_has(has),
+//   action() -> (kind, title, why, file hash)|None, dispatch(mac, msg, now), peers(),
 //   candidate(cart, now), begin(index, seed, session, cfg), close(),
 //   pending(now), due(now), advance(held[, now]) -> 1|0|-1, resend(),
 //   packet(data[, now]) -> bool, tps(now), expand(f16),
-//   beam_send(title, what, size, now), beam_listen(now), beam_accept(now),
+//   beam_send(title, what, size, now[, to]), beam_listen(now[, from]), beam_accept(now),
 //   beam_refuse(why) -> 0|code, beam_room(), beam_fill(buf, n, now) -> taken,
 //   beam_held(), beam_take(buf, now) -> count, beam_end(),
 //   beam_info() -> (role, state, why, title, peer, size, done, what, sent,
@@ -136,6 +137,26 @@ static mp_obj_t mt_lobby_ready(mp_obj_t self, mp_obj_t ready) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mt_lobby_ready_obj, mt_lobby_ready);
 
+static mp_obj_t mt_lobby_file(size_t n, const mp_obj_t *a) {
+    (void)n;
+    uint8_t h[MOY_MATCH_FILE_HASH] = {0};
+    mp_buffer_info_t hb;
+    if (mp_get_buffer(a[3], &hb, MP_BUFFER_READ)) {
+        memcpy(h, hb.buf, hb.len < sizeof(h) ? hb.len : sizeof(h));
+    }
+    moy_match_lobby_file(M(a[0]), a[1] == mp_const_none ? NULL : mp_obj_str_get_str(a[1]),
+                         (uint32_t)mp_obj_get_int_truncated(a[2]), h,
+                         (uint32_t)mp_obj_get_int_truncated(a[4]));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mt_lobby_file_obj, 5, 5, mt_lobby_file);
+
+static mp_obj_t mt_lobby_has(mp_obj_t self, mp_obj_t has) {
+    moy_match_lobby_has(M(self), mp_obj_is_true(has));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mt_lobby_has_obj, mt_lobby_has);
+
 static mp_obj_t mt_lobby_start(size_t n, const mp_obj_t *a) {
     bool has = n > 2 && a[2] != mp_const_none;
     return mp_obj_new_bool(moy_match_lobby_start(
@@ -150,11 +171,13 @@ static mp_obj_t mt_lobby_back(mp_obj_t self) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mt_lobby_back_obj, mt_lobby_back);
 
-static mp_obj_t mt_lobby_leave(mp_obj_t self) {
-    moy_match_lobby_leave(M(self));
+// lobby_leave([module]): `module` true when the guest leaves over its module.
+static mp_obj_t mt_lobby_leave(size_t n, const mp_obj_t *a) {
+    moy_match_lobby_leave(M(a[0]), n > 1 && mp_obj_is_true(a[1]) ? MOY_LEAVE_MODULE
+                                                                 : MOY_LEAVE_PLAIN);
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(mt_lobby_leave_obj, mt_lobby_leave);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mt_lobby_leave_obj, 1, 2, mt_lobby_leave);
 
 // goodbye() -> bytes: what stopping would say now (moy_match_goodbye).
 static mp_obj_t mt_goodbye(mp_obj_t self) {
@@ -168,7 +191,7 @@ static mp_obj_t mt_lobby_info(mp_obj_t self) {
     if (l->role == MOY_LOBBY_NONE) {
         return mp_const_none;
     }
-    mp_obj_t t[15] = {
+    mp_obj_t t[21] = {
         MP_OBJ_NEW_SMALL_INT(l->role), mp_obj_new_int_from_uint(l->id),
         mp_obj_new_bytes(l->host_mac, 6), mp_obj_new_bytes(l->guest_mac, 6),
         mp_obj_new_bool(l->has_guest), mp_obj_new_bool(l->guest_ready),
@@ -176,8 +199,11 @@ static mp_obj_t mt_lobby_info(mp_obj_t self) {
         mp_obj_new_bool(l->full), str_of(l->host_name), str_of(l->guest_name),
         str_of(l->note), str_of(l->cart_id),
         mp_obj_new_int_from_uint(l->cart_version), MP_OBJ_NEW_SMALL_INT(l->host_ch),
+        str_of(l->file), mp_obj_new_int_from_uint(l->file_size),
+        mp_obj_new_bytes(l->file_hash, MOY_MATCH_FILE_HASH), mp_obj_new_bool(l->file_has),
+        mp_obj_new_bool(l->file_want), mp_obj_new_int_from_uint(l->file_module),
     };
-    return mp_obj_new_tuple(15, t);
+    return mp_obj_new_tuple(21, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mt_lobby_info_obj, mt_lobby_info);
 
@@ -198,11 +224,12 @@ static mp_obj_t mt_drain(mp_obj_t self, mp_obj_t now, mp_obj_t budget) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(mt_drain_obj, mt_drain);
 
-static mp_obj_t mt_end(mp_obj_t self) {
-    moy_match_end(M(self));
+// end([why]): drop the match, its BYE saying `why` (MOY_MATCH_BYE_*).
+static mp_obj_t mt_end(size_t n, const mp_obj_t *a) {
+    moy_match_end_why(M(a[0]), n > 1 ? (uint8_t)mp_obj_get_int(a[1]) : MOY_MATCH_BYE_LEFT);
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(mt_end_obj, mt_end);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mt_end_obj, 1, 2, mt_end);
 
 static mp_obj_t mt_broadcast(mp_obj_t self, mp_obj_t data) {
     mp_buffer_info_t b;
@@ -314,12 +341,14 @@ static MP_DEFINE_CONST_FUN_OBJ_2(mt_channel_note_obj, mt_channel_note);
 static mp_obj_t mt_action(mp_obj_t self) {
     char cart[MOY_MATCH_CART + 1];
     char why[48];
-    int a = moy_match_action_why(M(self), cart, sizeof(cart), why, sizeof(why));
+    uint8_t hash[MOY_MATCH_START_HASH];
+    int a = moy_match_action_file(M(self), cart, sizeof(cart), why, sizeof(why), hash);
     if (a == MOY_MATCH_ACT_NONE) {
         return mp_const_none;
     }
-    mp_obj_t t[3] = {MP_OBJ_NEW_SMALL_INT(a), str_of(cart), str_of(why)};
-    return mp_obj_new_tuple(3, t);
+    mp_obj_t t[4] = {MP_OBJ_NEW_SMALL_INT(a), str_of(cart), str_of(why),
+                     mp_obj_new_bytes(hash, sizeof(hash))};
+    return mp_obj_new_tuple(4, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mt_action_obj, mt_action);
 
@@ -336,13 +365,26 @@ static mp_obj_t mt_dispatch(size_t n, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mt_dispatch_obj, 4, 5, mt_dispatch);
 
-static mp_obj_t mt_beam_send(size_t n, const mp_obj_t *a) {
-    return MP_OBJ_NEW_SMALL_INT(moy_match_beam_send(M(a[0]), mp_obj_str_get_str(a[1]),
-                                                    (uint8_t)mp_obj_get_int(a[2]),
-                                                    (uint32_t)mp_obj_get_int_truncated(a[3]),
-                                                    now_of(a[4])));
+// A MAC argument as six bytes into `out`: `out`, or NULL for None.
+static const uint8_t *mac_or_null(mp_obj_t o, uint8_t out[6]) {
+    if (o == mp_const_none) {
+        return NULL;
+    }
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(o, &b, MP_BUFFER_READ);
+    memset(out, 0, 6);
+    memcpy(out, b.buf, b.len < 6 ? b.len : 6);
+    return out;
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mt_beam_send_obj, 5, 5, mt_beam_send);
+
+static mp_obj_t mt_beam_send(size_t n, const mp_obj_t *a) {
+    uint8_t m6[6];
+    return MP_OBJ_NEW_SMALL_INT(moy_match_beam_send_to(
+        M(a[0]), n > 5 ? mac_or_null(a[5], m6) : NULL, mp_obj_str_get_str(a[1]),
+        (uint8_t)mp_obj_get_int(a[2]), (uint32_t)mp_obj_get_int_truncated(a[3]),
+        now_of(a[4])));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mt_beam_send_obj, 5, 6, mt_beam_send);
 
 static mp_obj_t mt_beam_room(mp_obj_t self) {
     return mp_obj_new_int_from_uint(moy_match_beam_room(M(self)));
@@ -360,10 +402,12 @@ static mp_obj_t mt_beam_fill(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mt_beam_fill_obj, 4, 4, mt_beam_fill);
 
-static mp_obj_t mt_beam_listen(mp_obj_t self, mp_obj_t now) {
-    return MP_OBJ_NEW_SMALL_INT(moy_match_beam_listen(M(self), now_of(now)));
+static mp_obj_t mt_beam_listen(size_t n, const mp_obj_t *a) {
+    uint8_t m6[6];
+    return MP_OBJ_NEW_SMALL_INT(moy_match_beam_listen_from(
+        M(a[0]), n > 2 ? mac_or_null(a[2], m6) : NULL, now_of(a[1])));
 }
-static MP_DEFINE_CONST_FUN_OBJ_2(mt_beam_listen_obj, mt_beam_listen);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mt_beam_listen_obj, 2, 3, mt_beam_listen);
 
 static mp_obj_t mt_beam_accept(mp_obj_t self, mp_obj_t now) {
     return MP_OBJ_NEW_SMALL_INT(moy_match_beam_accept(M(self), now_of(now)));
@@ -466,9 +510,20 @@ static MP_DEFINE_CONST_FUN_OBJ_2(mt_due_obj, mt_due);
 static mp_obj_t mt_advance(size_t n, const mp_obj_t *a) {
     bool timed = n > 2 && a[2] != mp_const_none;
     return MP_OBJ_NEW_SMALL_INT(moy_lockstep_advance(
-        M(a[0]), (uint8_t)mp_obj_get_int(a[1]), timed ? now_of(a[2]) : 0u, timed));
+        M(a[0]), (uint16_t)mp_obj_get_int(a[1]), timed ? now_of(a[2]) : 0u, timed));
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mt_advance_obj, 2, 3, mt_advance);
+
+static mp_obj_t mt_hold(mp_obj_t self) {
+    return MP_OBJ_NEW_SMALL_INT(moy_lockstep_hold(M(self)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mt_hold_obj, mt_hold);
+
+static mp_obj_t mt_choose(mp_obj_t self, mp_obj_t index) {
+    moy_lockstep_choose(M(self), mp_obj_get_int(index));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mt_choose_obj, mt_choose);
 
 static mp_obj_t mt_gate(mp_obj_t self, mp_obj_t now, mp_obj_t due) {
     return mp_obj_new_bool(moy_lockstep_gate(M(self), now_of(now), mp_obj_is_true(due)));
@@ -506,6 +561,12 @@ static mp_obj_t mt_world_check(mp_obj_t self, mp_obj_t on) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mt_world_check_obj, mt_world_check);
 
+static mp_obj_t mt_tree(mp_obj_t self, mp_obj_t ticks, mp_obj_t digest) {
+    moy_lockstep_tree(M(self), mp_obj_get_int(ticks), (uint32_t)mp_obj_get_int_truncated(digest));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(mt_tree_obj, mt_tree);
+
 static mp_obj_t mt_world_due(mp_obj_t self) {
     return mp_obj_new_bool(moy_lockstep_world_due(M(self)));
 }
@@ -521,6 +582,12 @@ static mp_obj_t mt_world(mp_obj_t self, mp_obj_t data) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mt_world_obj, mt_world);
+
+static mp_obj_t mt_told(mp_obj_t self, mp_obj_t ticks, mp_obj_t digest) {
+    return mp_obj_new_bool(moy_lockstep_told(M(self), mp_obj_get_int(ticks),
+                                             (uint32_t)mp_obj_get_int_truncated(digest)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(mt_told_obj, mt_told);
 
 static mp_obj_t mt_tps(mp_obj_t self, mp_obj_t now) {
     return mp_obj_new_int_from_uint(moy_lockstep_tps(M(self), now_of(now)));
@@ -596,8 +663,15 @@ static void match_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
         case MP_QSTR_m_ema:
             dest[0] = s->has_ema ? mp_obj_new_float((mp_float_t)s->m_ema) : mp_const_none;
             return;
-        case MP_QSTR_held: {
-            mp_obj_t t[2] = {MP_OBJ_NEW_SMALL_INT(s->held[0]), MP_OBJ_NEW_SMALL_INT(s->held[1])};
+        case MP_QSTR_choice: {
+            mp_obj_t t[2] = {MP_OBJ_NEW_SMALL_INT(s->choice[0]), MP_OBJ_NEW_SMALL_INT(s->choice[1])};
+            dest[0] = mp_obj_new_tuple(2, t);
+            return;
+        }
+        case MP_QSTR_held:
+        case MP_QSTR_pressed: {
+            const uint16_t *b = attr == MP_QSTR_held ? s->held : s->pressed;
+            mp_obj_t t[2] = {MP_OBJ_NEW_SMALL_INT(b[0]), MP_OBJ_NEW_SMALL_INT(b[1])};
             dest[0] = mp_obj_new_tuple(2, t);
             return;
         }
@@ -618,6 +692,8 @@ static const mp_rom_map_elem_t match_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_lobby_join), MP_ROM_PTR(&mt_lobby_join_obj) },
     { MP_ROM_QSTR(MP_QSTR_lobby_ready), MP_ROM_PTR(&mt_lobby_ready_obj) },
     { MP_ROM_QSTR(MP_QSTR_lobby_start), MP_ROM_PTR(&mt_lobby_start_obj) },
+    { MP_ROM_QSTR(MP_QSTR_lobby_file), MP_ROM_PTR(&mt_lobby_file_obj) },
+    { MP_ROM_QSTR(MP_QSTR_lobby_has), MP_ROM_PTR(&mt_lobby_has_obj) },
     { MP_ROM_QSTR(MP_QSTR_lobby_back), MP_ROM_PTR(&mt_lobby_back_obj) },
     { MP_ROM_QSTR(MP_QSTR_lobby_leave), MP_ROM_PTR(&mt_lobby_leave_obj) },
     { MP_ROM_QSTR(MP_QSTR_goodbye), MP_ROM_PTR(&mt_goodbye_obj) },
@@ -648,15 +724,19 @@ static const mp_rom_map_elem_t match_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_pending), MP_ROM_PTR(&mt_pending_obj) },
     { MP_ROM_QSTR(MP_QSTR_due), MP_ROM_PTR(&mt_due_obj) },
     { MP_ROM_QSTR(MP_QSTR_advance), MP_ROM_PTR(&mt_advance_obj) },
+    { MP_ROM_QSTR(MP_QSTR_hold), MP_ROM_PTR(&mt_hold_obj) },
+    { MP_ROM_QSTR(MP_QSTR_choose), MP_ROM_PTR(&mt_choose_obj) },
     { MP_ROM_QSTR(MP_QSTR_resend), MP_ROM_PTR(&mt_resend_obj) },
     { MP_ROM_QSTR(MP_QSTR_packet), MP_ROM_PTR(&mt_packet_obj) },
     { MP_ROM_QSTR(MP_QSTR_tps), MP_ROM_PTR(&mt_tps_obj) },
+    { MP_ROM_QSTR(MP_QSTR_tree), MP_ROM_PTR(&mt_tree_obj) },
     { MP_ROM_QSTR(MP_QSTR_world_due), MP_ROM_PTR(&mt_world_due_obj) },
     { MP_ROM_QSTR(MP_QSTR_arm_worlds), MP_ROM_PTR(&mt_world_check_obj) },
     { MP_ROM_QSTR(MP_QSTR_hz_at), MP_ROM_PTR(&mt_hz_at_obj) },
     { MP_ROM_QSTR(MP_QSTR_gate), MP_ROM_PTR(&mt_gate_obj) },
     { MP_ROM_QSTR(MP_QSTR_ms), MP_ROM_PTR(&mt_ms_obj) },
     { MP_ROM_QSTR(MP_QSTR_world), MP_ROM_PTR(&mt_world_obj) },
+    { MP_ROM_QSTR(MP_QSTR_told), MP_ROM_PTR(&mt_told_obj) },
     { MP_ROM_QSTR(MP_QSTR_expand), MP_ROM_PTR(&mt_expand_obj) },
     { MP_ROM_QSTR(MP_QSTR_beam_send), MP_ROM_PTR(&mt_beam_send_obj) },
     { MP_ROM_QSTR(MP_QSTR_beam_room), MP_ROM_PTR(&mt_beam_room_obj) },

@@ -2,9 +2,27 @@
 session that leaks, a DSI scan's underruns, the windowed tier's meters and a
 drag, the PPA, and the idle ladder's blank, wake and saver."""
 
+import contextlib
+
 import glass
 from glass import needs, check, chaos
 from on_glass import display_underruns_are_zero, perf_diag
+
+
+@contextlib.contextmanager
+def a_window_up(board, kind="settings"):
+    """A window over the desk for the block: `kind`'s, opened where the desk
+    has none (`open` toggles) and closed after it."""
+    mine = not (board.state().get("order") or ())
+    if mine:
+        board.open(kind)
+        board.drain(1.0)
+    try:
+        yield
+    finally:
+        if mine:
+            board.pyexec("ws.wm.close_window_kind(%r)" % kind)
+            board.drain(0.5)
 
 
 def a_leaked_session_leaves_the_panel_flushing(board):
@@ -40,12 +58,9 @@ def draw_gates_are_installed(board, windowed=False):
     assert board.pyval("str(type(ws.sys_canvas.rect))") == "<class 'draw_gate'>"
     assert board.pyval("ws.sys_canvas._gate_ctx is not None") is True
     if windowed:
-        # `open` toggles: a window the previous test left up stays up.
-        if not (board.state().get("order") or ()):
-            board.open("settings")
-            board.drain(1.0)
-        gated = board.pyval(
-            "[(k, w.buf._gate_ctx is not None) for k, w in ws.wm.windows.items()]")
+        with a_window_up(board):
+            gated = board.pyval(
+                "[(k, w.buf._gate_ctx is not None) for k, w in ws.wm.windows.items()]")
         assert gated and all(ok for _k, ok in gated), gated
 
 
@@ -165,7 +180,7 @@ def wm_meters_answer_for_the_frame_they_measured(board, win="settings"):
     writing `wmr` BY DESIGN. A moving window uncovers genuinely damaged backdrop
     every frame, which is the comment at the skip.
 
-    Leaves the window where it found it -- these suites are one ordered tour.
+    Leaves the desk as it found it -- these suites are one ordered tour.
     Returns {column: the first number it carried}.
     """
     # These three are gated on `perf_capture`, and the line on PERF DIAG, so
@@ -176,17 +191,14 @@ def wm_meters_answer_for_the_frame_they_measured(board, win="settings"):
     with perf_diag(board):
         assert board.state()["diag"] is True, \
             "the deep meters would not be written"
-        return _wm_meters_measured(board, win)
+        with a_window_up(board, win):
+            board.drain(0.5)
+            return _wm_meters_measured(board)
 
 
-def _wm_meters_measured(board, win):
+def _wm_meters_measured(board):
     """The rest half and the drag half, under a PERF DIAG already armed."""
     from runtime.perf_line import parse_perf
-
-    # `open` TOGGLES, so a window the previous test left up would be closed.
-    if not (board.state().get("order") or ()):
-        board.open(win)
-        board.drain(1.5)
 
     n0 = len(board.lines)
     board.drain(4.0)
@@ -201,11 +213,8 @@ def _wm_meters_measured(board, win):
 
     # The board's OWN drag verb, which exists for exactly this: it grabs the
     # TOP window's title strip and oscillates it "so the PERF sampler reports
-    # DRAG-time fps". Hand-aiming a swipe at a window by NAME is what a tour
-    # cannot do -- the P4 suite leaves one window up and the Guition P4 suite
-    # leaves the projects window stacked over it, so the swipe landed on it and
-    # settings never moved. Oscillating also returns the window to where it
-    # started, so nothing has to be put back.
+    # DRAG-time fps", whichever window that is. Oscillating also returns the
+    # window to where it started, so nothing has to be put back.
     # 80 frames: two of its 40-frame swings, several PERF samples (one each
     # ~2 s) at a P4's drag rate.
     n0 = len(board.lines)
@@ -300,15 +309,20 @@ def a_drag_touches_no_storage_and_rebuilds_no_cache(board):
 @check("panel")
 def test_the_panel_is_its_declared_glass(board):
     """The system canvas is the glass the board's panel row declares
-    (`check_canvas`), over the one 320x240 game canvas; a fullscreen tier
+    (`check_canvas`, or turned: `check_viewport_turned`), over the one
+    320x240 game canvas; a fullscreen tier
     whose glass is bigger places the game at the declared viewport, and a
     desk on rotated glass is one landscape buffer the compositor turns onto
     the portrait panel at the declared angle."""
     w, h = glass.fact("panel", "canvas")
+    viewport = glass.fact("panel", "viewport")
+    screen = board.pyval("ws.toggles.screen()", strict=True)
+    if screen is not None and screen[0] != ("portrait" if h > w else "landscape"):
+        # Turned this start (board.toml [panel] orientations, Settings' Screen).
+        w, h, viewport = h, w, glass.fact("panel", "viewport_turned")
     got = board.pyval("(ws.sys_canvas.w, ws.sys_canvas.h, ws.run.canvas.w, ws.run.canvas.h)",
                       strict=True)
     assert list(got) == [w, h, 320, 240], got
-    viewport = glass.fact("panel", "viewport")
     if viewport:
         assert list(board.pyval("ws.wm.viewport()", strict=True)) == viewport
     angle = glass.fact("panel", "rotated")
@@ -350,14 +364,17 @@ def test_the_wm_meters_answer_for_the_frame_they_measured(board):
 
 @needs("console", "windowed")
 def test_a_drag_touches_no_storage_and_rebuilds_no_cache(board):
-    a_drag_touches_no_storage_and_rebuilds_no_cache(board)
+    try:
+        a_drag_touches_no_storage_and_rebuilds_no_cache(board)
+    finally:
+        board.pyexec("ws.wm.close_window_kind('projects')")
+        board.drain(0.5)
 
 
 # Calc, a cart, opens in the run window (kind "desktop") whatever this
 # board remembers of it (`win_full`, `_places`), over a desk no window covers: a full-screen one covers the
 # desk, which then draws nothing and holds no cache in any buffer
-# (`WindowedWM.full_cover`). An earlier test leaves its window open (the
-# drag's projects window, full screen where this board remembers it so).
+# (`WindowedWM.full_cover`).
 _BANNER_OPEN = """
 import time
 _wm = ws.wm

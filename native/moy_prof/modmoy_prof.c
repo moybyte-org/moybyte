@@ -159,7 +159,7 @@ static mp_obj_t moy_prof_start(size_t n_args, const mp_obj_t *args) {
     // trying to measure, and on the Guition this allocation is a fifth of the
     // free internal region -- which is why it is freed on stop().
     size_t bytes = (size_t)cap * sizeof(moy_prof_sample_t);
-    s_ring = moy_kalloc(bytes, MOY_KMEM_INTERNAL);
+    s_ring = moy_kalloc(bytes, MOY_LIFE_KEPT, MOY_KMEM_INTERNAL);
     if (s_ring == NULL) {
         mp_raise_msg(&mp_type_MemoryError,
                      MP_ERROR_TEXT("no internal SRAM for the sample ring"));

@@ -240,13 +240,17 @@ class Hints:
 
     # -- watching the run --------------------------------------------------------------
 
+    def _each(self, tag):
+        """The run's things of kind `tag`: a loop, empty where no world runs."""
+        w = self.ws.run.player.world
+        return w.each(tag) if w is not None else ()
+
     def _hero(self):
         hero = self.j.hero()
-        ns = self.ws.ns
-        sc = ns.get("_moy_scenes") if ns is not None else None
-        if hero is None or sc is None:
-            return None
-        return sc.world().first(hero)
+        if hero is not None:
+            for a in self._each(hero):
+                return a
+        return None
 
     def watch(self, dt):
         """One drawn frame of Junior: the run read, the timers moved, a
@@ -272,7 +276,7 @@ class Hints:
             self._moved_on(self._level, level)
         elif won and not self._won and level == self._level:
             self._moved_on(level, level + 1)        # the last level: the game's YOU WIN
-        elif a is not None and self._actor is not None and a is not self._actor:
+        elif a is not None and self._actor is not None and a != self._actor:
             self._restarted()
         self._level = level
         self._actor = a
@@ -329,20 +333,23 @@ class Hints:
         self.asks = [q for q in self.asks if q[2] > self.clock]
         k = self.goal_level()
         touch = set()
-        sc = self.ws.ns.get("_moy_scenes")
-        if k is not None and sc is not None and not self.target(k):
+        if k is not None and not self.target(k):
             page = self.challenge(k).get("page")
             kinds = self.j.kinds()
-            for o in sc.world().actors():
-                if o is a or abs(o.x - a.x) > 8 or abs(o.y - a.y) > 8 \
-                        or (o.tag != page and not kinds.solid(o.tag)):
-                    continue
-                touch.add(id(o))
-                if id(o) not in self._touch:
-                    self.asks.append((level, o.tag, self.clock + ASK_S))
-                    if not on:
-                        self.bumps += 1
-                    self.ws.mark_dirty()
+            tags = set()
+            for r in self.ws.ns["scene"]():
+                tags.add(r.tag)
+            for tag in tags:
+                for o in self._each(tag):
+                    if o == a or abs(o.x - a.x) > 8 or abs(o.y - a.y) > 8 \
+                            or (tag != page and not kinds.solid(tag)):
+                        continue
+                    touch.add(o)
+                    if o not in self._touch:
+                        self.asks.append((level, tag, self.clock + ASK_S))
+                        if not on:
+                            self.bumps += 1
+                        self.ws.mark_dirty()
         self._touch = touch
 
     def _restarted(self):

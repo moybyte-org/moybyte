@@ -40,7 +40,7 @@ typedef struct moycore_files {
     char keep_dir[320];          // where its written files are kept
 } moycore_files_t;
 
-enum { OP_OPEN, OP_CLOSE, OP_READ, OP_WRITTEN, OP_WRITE, OP_ERASE, OP_LIST };
+enum { OP_OPEN, OP_CLOSE, OP_READ, OP_WRITTEN, OP_WRITE, OP_ERASE, OP_LIST, OP_BEGIN, OP_END };
 
 typedef struct {
     int op;
@@ -77,6 +77,17 @@ static void fop_body(fop_t *q) {
                 break;
             }
             q->r = moy_files_write(s->f, (const uint8_t *)q->path, n, q->data, q->len);
+            if (q->r == 0 && moycore_keep_log != NULL) moycore_keep_log('p', s->keep_dir, q->path);
+            break;
+        case OP_BEGIN:
+            if (moycore_keep_refuses != NULL && moycore_keep_refuses(q->index)) {
+                q->r = MOY_FILES_NO_ROOM;
+                break;
+            }
+            q->r = moy_files_write_begin(s->f, (const uint8_t *)q->path, n, (char *)q->dst, q->len);
+            break;
+        case OP_END:
+            q->r = moy_files_write_end(s->f, (const uint8_t *)q->path, n, (int32_t)q->index);
             if (q->r == 0 && moycore_keep_log != NULL) moycore_keep_log('p', s->keep_dir, q->path);
             break;
         case OP_ERASE:
@@ -148,7 +159,7 @@ void moycore_files_close(moycore_files_t *s) {
 
 moycore_files_t *moycore_files_open(const char *dir, const char *writable, size_t n) {
     size_t dn = strlen(dir);
-    moycore_files_t *s = moy_kalloc(sizeof(*s), MOY_KMEM_PSRAM);
+    moycore_files_t *s = moy_kalloc(sizeof(*s), MOY_LIFE_RUN, MOY_KMEM_PSRAM);
     if (s == NULL || dn >= sizeof(s->dir)) {
         moy_kfree(s);
         return NULL;
@@ -157,11 +168,15 @@ moycore_files_t *moycore_files_open(const char *dir, const char *writable, size_
     memcpy(s->dir, dir, dn + 1);
     if (writable != NULL && n > 0) {
         // Two NULs end libmoy's list, whatever the joined form ended with.
-        if ((s->writable = moy_kalloc(n + 2u, MOY_KMEM_PSRAM)) == NULL) {
+        if ((s->writable = moy_kalloc(n + 2u, MOY_LIFE_RUN, MOY_KMEM_PSRAM)) == NULL) {
             moy_kfree(s);
             return NULL;
         }
         memcpy(s->writable, writable, n);
+        s->writable[n] = 0;
+        s->writable[n + 1] = 0;
+        // A folder grant rides the list (moy_files.h, A FOLDER GRANT).
+        n = moy_files_mounts_take(dir, s->writable, n);
         s->writable[n] = 0;
         s->writable[n + 1] = 0;
     }
@@ -196,6 +211,42 @@ int32_t moycore_files_write(moycore_files_t *s, const char *path, size_t n,
     if (p == NULL) return MOY_FILE_NOT_WRITABLE;
     if (len > MOY_FILE_WRITE_MAX) return MOY_FILE_NO_ROOM;
     int32_t r = h_write(s, p, data, len);
+    return r == 0 || r == MOY_FILE_NO_ROOM ? r : MOY_FILE_FAILED;
+}
+
+int32_t moycore_files_write_begin(moycore_files_t *s, const char *path, size_t n,
+                                  uint32_t len, char *part, size_t cap) {
+    char buf[MOY_FILE_PATH_MAX + 1];
+    const char *p = s ? moy_path_written(s->writable, (const uint8_t *)path, n, buf) : NULL;
+    if (p == NULL) return MOY_FILE_NOT_WRITABLE;
+    if (len > MOY_FILE_WRITE_MAX) return MOY_FILE_NO_ROOM;
+    fop_t q = { OP_BEGIN, s, p, NULL, 0, len, (uint8_t *)part, (uint32_t)cap, MOY_FILES_FAILED };
+    int32_t r = fop(&q);
+    return r == 0 || r == MOY_FILE_NO_ROOM ? r : MOY_FILE_FAILED;
+}
+
+int32_t moycore_files_write_bytes(const char *part, const uint8_t *data, uint32_t len) {
+    moy_vol_t v;
+    const char *rest;
+    // A module's thread has its stack in PSRAM, which no flash write may run
+    // on (moy_kvfs.c, A WRITE NEEDS AN INTERNAL STACK).
+    if (moy_vol_at(part, &v, &rest) == 0 && v.kind == MOY_VOL_KIND_LFS2) {
+        return MOYCORE_FILES_NEEDS_VM;
+    }
+    int gated = moy_vol_gate_enter(part);
+    if (gated < 0) return MOYCORE_FILES_NEEDS_VM;
+    int32_t r = moy_files_write_bytes(part, data, len);
+    moy_vol_gate_leave(gated);
+    return r;
+}
+
+int32_t moycore_files_write_end(moycore_files_t *s, const char *path, size_t n,
+                                int32_t wrote) {
+    char buf[MOY_FILE_PATH_MAX + 1];
+    const char *p = s ? moy_path_written(s->writable, (const uint8_t *)path, n, buf) : NULL;
+    if (p == NULL) return MOY_FILE_NOT_WRITABLE;
+    fop_t q = { OP_END, s, p, NULL, 0, (uint32_t)wrote, NULL, 0, MOY_FILES_FAILED };
+    int32_t r = fop(&q);
     return r == 0 || r == MOY_FILE_NO_ROOM ? r : MOY_FILE_FAILED;
 }
 
@@ -260,7 +311,7 @@ static void sheet_body(sheet_op_t *q) {
     if (moy_vol_at(q->path, &v, &rest) != 0 || moy_vol_open(&v, rest, MOY_VOL_READ, &f) != 0) {
         return;
     }
-    char *text = moy_vol_size(f, &n) == 0 ? moy_kalloc(n ? n : 1u, MOY_KMEM_PSRAM) : NULL;
+    char *text = moy_vol_size(f, &n) == 0 ? moy_kalloc(n ? n : 1u, MOY_LIFE_KEPT, MOY_KMEM_PSRAM) : NULL;
     size_t got = 0;
     if (text != NULL && moy_vol_read(f, text, n, &got) == 0) {
         q->rows = moy_sheet_hex(q->pix, q->cap, MOY_SHEET_W, MOY_SHEET_H, text, got, 0);
@@ -305,7 +356,7 @@ static void slurp_body(slurp_op_t *q) {
         return;
     }
     uint32_t n = 0;
-    char *text = moy_vol_size(f, &n) == 0 ? moy_kalloc(n ? n : 1u, MOY_KMEM_PSRAM) : NULL;
+    char *text = moy_vol_size(f, &n) == 0 ? moy_kalloc(n ? n : 1u, MOY_LIFE_KEPT, MOY_KMEM_PSRAM) : NULL;
     size_t got = 0;
     if (text != NULL && moy_vol_read(f, text, n, &got) == 0) {
         q->text = text;

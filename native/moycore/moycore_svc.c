@@ -170,11 +170,11 @@ static void row_put(uint32_t slot, svc_t *s) {
 // -- the clock, the memory -------------------------------------------------------
 
 static void *mem_realloc(void *p, size_t n) {
-    return moy_krealloc(p, n, MOY_KMEM_PSRAM);
+    return moy_krealloc(p, n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
 }
 
 static void *mem_calloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
 }
 
 static char *mem_copy(const char *p, size_t n) {
@@ -200,7 +200,7 @@ static uint32_t s_pool_misses;
 
 void moycore_svc_reserve(void) {
     if (s_pool == NULL) {
-        s_pool = moy_kalloc(MOYCORE_SVC_POOL_BYTES, MOY_KMEM_PSRAM);
+        s_pool = moy_kalloc(MOYCORE_SVC_POOL_BYTES, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
         s_pool_heap = s_pool != NULL ? multi_heap_register(s_pool, MOYCORE_SVC_POOL_BYTES)
                                      : NULL;
         if (s_pool_heap != NULL) {
@@ -651,8 +651,9 @@ static void end(svc_t *s, int32_t code) {
     s->ans = NULL;
     s->req = REQ_NONE;
     s->exit = code;
+    uint32_t pid = s->pid;              // read before the end: the row may be reaped from there
     s->state = MOYCORE_SVC_EXITED;
-    moy_evq_want(MOY_EVQ_WANT_POLL);    // its reap is the VM's
+    moy_evq_want(pid, MOY_EVQ_WANT_POLL);    // its reap is the VM's
 }
 
 static bool has_wakes(const svc_t *s) {

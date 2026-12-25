@@ -111,7 +111,7 @@ static block_t *block_of(moy_ui_inst_t *I, moy_ui_span_t id, int make) {
         if (!make) {
             return NULL;
         }
-        I->blocks = (block_t *)KEPT_ALLOC(MOY_UI_BLOCKS * sizeof(block_t));
+        I->blocks = (block_t *)KEPT_ALLOC(I, MOY_UI_BLOCKS * sizeof(block_t));
         if (I->blocks == NULL) {
             return NULL;
         }
@@ -603,6 +603,9 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
         // current row, wherever the app put it
         int stepped = !car && focused && ((xa ? c->step_x : c->step_y) || (st & MOY_UI_ST_ACTIVATED));
         int moved = !stepped && cur >= 0 && ((carry && cur != c->tc.cur) || kp->rh == 0);
+        // its view shrank under its current row (a card docked under the table): the row
+        // comes back into view at once, at the view's foot
+        moved = moved || (!stepped && cur >= 0 && kp->view_ext > ext && (cur + 1) * rh > offset + ext);
         int snap = o->snap == 1 && count > 0 && !o->has_offset && !car;
         moved = moved && !car;
         if (cur >= 0 && (stepped || moved) && !o->has_offset) {
@@ -660,6 +663,7 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
         kp->drawn = offset;
         kp->gen = o->gen;
         kp->rh = (int16_t)rh;
+        kp->view_ext = (int16_t)ext;
         kp->s0 = kp->sn = 0;
     }
     if (si >= 0 && c->cur[si].id == id) {
@@ -976,9 +980,12 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
         if (any && !part) {
             // the row the view's foot cuts draws clipped to it, and the
             // fade, a row tall, lies over what shows of it (the desk's
-            // Files ends its view half a row into one); a part's table
-            // draws them over its parts (mua_parts_close)
-            mua_edge_fades(c, s, view, count * rh, offset, MOY_UI_DEFAULT, 1, rh);
+            // Files ends its view half a row into one), but on a peek
+            // table, whose cut row shows flat; a part's table draws them
+            // over its parts (mua_parts_close)
+            if (!(o->flags2 & MOY_UI_O2_PEEK)) {
+                mua_edge_fades(c, s, view, count * rh, offset, MOY_UI_DEFAULT, 1, rh);
+            }
             mua_thumb_track(c, kp, view, count * rh, offset);
             mua_thumb(c, s, view, count * rh, offset);   // as a region's (mua_nest_close)
         }
@@ -1020,10 +1027,11 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
         c->tp.carry = (uint8_t)(carry && valid && mua_armed(c) && c->fl.stage != 0);
         c->tp.keep = (uint8_t)keeping;
         c->tp.np = (uint8_t)(o->has_across && nc < 256 ? nc : 1);
-        // (rows side by side, rows the app scrolls itself, and rows exactly as tall as the view --
-        // a page at a time, which a fade a row tall would veil whole -- fade at no edge)
+        // (rows side by side, rows the app scrolls itself, rows exactly as tall as the view --
+        // a page at a time, which a fade a row tall would veil whole -- and a peek table's,
+        // its cut row flat, fade at no edge)
         c->tp.fade = (uint8_t)(placed && !xa && !cl && !o->has_offset && rh != view.h && pv.x0 < pv.x1 &&
-                               pv.y0 < pv.y1);
+                               pv.y0 < pv.y1 && !(o->flags2 & MOY_UI_O2_PEEK));
         if (xa) {
             c->tp.w = (int16_t)(ph > 0 && ph < view.h ? ph : view.h);   // a row's height
         }
@@ -1134,7 +1142,7 @@ static mua_edit_t *edit_of(moy_ui_inst_t *I, const moy_ui_ctx_t *c, uint32_t id,
         return NULL;
     }
     if (e == NULL) {
-        e = I->edits = (mua_edit_t *)KEPT_ALLOC(MOY_UI_API_EDITS * sizeof(mua_edit_t));
+        e = I->edits = (mua_edit_t *)KEPT_ALLOC(I, MOY_UI_API_EDITS * sizeof(mua_edit_t));
         if (e == NULL) {
             return NULL;
         }
@@ -1188,7 +1196,7 @@ int32_t moy_ui_api_field(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
     int stacked;
     // in a group the field fits the row (moy_ui_field); elsewhere the row
     // grows to hold the field and its ring
-    int h = mua_row_h(c), fh = c->grp_open ? h : moy_ui_field_h(s, c->fs, c->cls);
+    int h = c->grp_open ? mua_vrow_h(c) : mua_ctl_h(c), fh = c->grp_open ? h : moy_ui_field_h(s, c->fs, c->cls);
     // in a dialog's body a field is captioned: its label over it, the field
     // across the body
     int caph = label.n && !c->grp_open && c->n_nest && c->nest[c->n_nest - 1].kind == 2
@@ -1245,7 +1253,9 @@ int32_t moy_ui_api_field(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
     // field's box under its caption, its flags, its text (a secret's `*`s)
     int f = mua_mark_flags(st, o) & ~MOY_UI_F_ON;
     int fill = (o->flags2 & MOY_UI_O2_BARE) && !stacked && !c->grp_open && !caph ? MOY_UI_F_FILL : 0;
-    int fflags = f | fill | (disabled ? MOY_UI_F_DISABLED : 0);
+    int fflags = f | fill | (disabled ? MOY_UI_F_DISABLED : 0)
+                 | ((o->flags2 & MOY_UI_O2_NUMBER) ? MOY_UI_F_END : 0)
+                 | ((o->flags2 & MOY_UI_O2_PICKED) ? MOY_UI_F_PICKED : 0);
     moy_ui_box_t fb = b;
     moy_ui_span_t lb = label;
     if (caph) {
@@ -1671,7 +1681,7 @@ int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     if (kind < 0 || kind >= 5) {
         kind = 1;
     }
-    int fs = c->fs, rh = mua_row_h(c);
+    int fs = c->fs, rh = mua_row_h(c), ch = mua_ctl_h(c);
     uint32_t id = mua_hash(title.p, title.n, DIALOG_SALT);
     moy_ui_keep_t *kb = mua_keep_of(c, id);
     int body = kb != NULL && kb->rows > 0 ? kb->rows : rh;
@@ -1682,7 +1692,7 @@ int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     int nb = moy_ui_fields(buttons, len);
     // the foot pads the buttons' focus ring as the top pads the title
     int reach = moy_ui_mark_reach(MOY_UI_ITEM_CELL) * fs;
-    int foot = nb ? rh + 2 * pad + reach : pad;     // no buttons: the keys are the hint strip's
+    int foot = nb ? ch + 2 * pad + reach : pad;     // no buttons: the keys are the hint strip's
     int top = pad + rh + pad / 2;
     // tight: a glass whose wash leaves the body under three rows at the card's pads, where
     // the card stands a third of a pad clear of the wash's edges, its body right under the
@@ -1690,7 +1700,7 @@ int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     c->dlg.tight = (uint8_t)(moy_ui_api_wash_box(c).h - 2 * pad - top - foot < 3 * rh);
     if (c->dlg.tight) {
         top = pad + rh;
-        foot = nb ? rh + pad + reach : foot;
+        foot = nb ? ch + pad + reach : foot;
     }
     moy_ui_box_t sf = c->surface;
     int w = mua_pmetric(c, MOY_UI_M_VALUE_ROW_MODAL);
@@ -1801,7 +1811,7 @@ int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     uint8_t body_stop = c->page_stop;
     c->page_stop = NO_PAGE;             // a button is no row of the body's
     int x = card.x + w - pad - total;
-    int by = card.y + h - (foot - rh - reach) / 2 - reach - rh;    // the foot's pads shared about them
+    int by = card.y + h - (foot - ch - reach) / 2 - reach - ch;    // the foot's pads shared about them
     for (int i = 0; i < nb; i++) {
         size_t at = 0;
         int k = 0;
@@ -1817,7 +1827,7 @@ int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
                 k++;
             }
         }
-        moy_ui_box_t bb = {(int16_t)x, (int16_t)by, (int16_t)bw[i], (int16_t)rh};
+        moy_ui_box_t bb = {(int16_t)x, (int16_t)by, (int16_t)bw[i], (int16_t)ch};
         // `o.disabled`: the last button (the dialog's verb) is off, no stop
         int off = o->disabled == 1 && i == nb - 1;
         uint32_t bid = mua_hash(t.p, t.n, id);
@@ -1840,6 +1850,7 @@ int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
         bt.colors[0] = bt.colors[1] = bt.colors[2] = MOY_UI_FROM_STYLE;
         bt.app = (int16_t)(c->app - 1);
         bt.icon = -1;
+        bt.trail = 0;
         clip_t bk_;
         EACH_PIECE(c, bk_, s, bb) {
             moy_ui_button(s, bb, moy_ui_button_kind(kn, strlen(kn)),

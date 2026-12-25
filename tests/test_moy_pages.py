@@ -44,6 +44,7 @@ def lib():
         ("moy_pages_host_forgot", [], U32),
         ("moy_pages_room", [], ctypes.c_size_t),
         ("moy_pages_owns", [P], ctypes.c_bool),
+        ("moy_pages_held", [P], ctypes.c_size_t),
         ("moy_pages_stats", [ctypes.POINTER(Stats)], None),
     ))
 
@@ -257,11 +258,11 @@ def test_a_cut_up_block_gives_back_the_runs_past_its_new_end(heap):
         heap.moy_pages_host_pin(page)
     free = heap.moy_pages_host_free_pages()
     p = heap.moy_pages_alloc(16 * PAGE)
-    assert stats(heap).runs == 15
+    assert stats(heap).runs == 8                        # two pages of each
     assert heap.moy_pages_cut(p, 5 * PAGE)
     s = stats(heap)
-    assert (s.used, s.runs) == (5, 5)
-    assert heap.moy_pages_host_free_pages() == free - 10    # a page and its tail's, each
+    assert (s.used, s.runs) == (5, 3)
+    assert heap.moy_pages_host_free_pages() == free - 8     # each run's pages and its tail's
     assert -1 not in entries(heap, p, 5)
     heap.moy_pages_free(p)
     assert heap.moy_pages_host_free_pages() == free
@@ -285,10 +286,23 @@ def test_the_room_is_the_whole_pages_the_heap_s_pieces_give_at_most_the_window_s
     for page in range(0, 256, 6):                         # pieces of five pages
         lib.moy_pages_host_pin(page)
     room = lib.moy_pages_room()
-    assert room == 42 * 3 * PAGE + 1 * PAGE               # three of each; the last piece is three
-    p = lib.moy_pages_alloc(16 * 3 * PAGE)                # sixteen pieces, as the room counts them
+    assert room == 16 * 4 * PAGE                          # four of each of the sixteen a block takes
+    p = lib.moy_pages_alloc(room)                         # sixteen pieces, as the room counts them
     assert p
-    assert lib.moy_pages_room() == room - 16 * 3 * PAGE
+    assert lib.moy_pages_room() == room                   # twenty-six pieces of four are left
+    lib.moy_pages_free(p)
+    assert lib.moy_pages_host_errors() == 0
+
+
+def test_the_room_counts_only_the_pieces_one_block_may_have(lib):
+    lib.moy_pages_host_reset(256, 256)
+    for page in range(0, 256, 3):                         # 85 pieces of two pages: a page each
+        lib.moy_pages_host_pin(page)
+    room = lib.moy_pages_room()
+    assert room == 16 * PAGE                              # sixteen of them, not 85
+    assert lib.moy_pages_alloc(room + PAGE) is None       # what the room does not promise
+    p = lib.moy_pages_alloc(room)
+    assert p
     lib.moy_pages_free(p)
     assert lib.moy_pages_host_errors() == 0
 
@@ -311,3 +325,24 @@ def test_a_big_moy_alloc_buffer_is_the_heap_s_first_then_pages():
     assert rel.index("moy_pages_free(p)") < rel.index("heap_caps_free(p)")
     assert not re.search(r"heap_caps_free\((buf|node->ptr)\)", src), \
         "a buffer freed past buf_release"
+
+
+def test_a_block_holds_its_runs_whole(heap):
+    """moy_pages_held: the heap bytes behind a block, each run's heap block
+    whole. On the fake a run of k pages holds k + 1, so a block of one run
+    holds a page more than its pages, one of two runs two more, a block cut
+    where it stands what its runs are cut to, and any other pointer none."""
+    one = heap.moy_pages_alloc(8 * PAGE)
+    assert heap.moy_pages_held(one) == 9 * PAGE
+    assert heap.moy_pages_free(one) and heap.moy_pages_held(one) == 0
+    # the heap in pieces of 7 pages: a run of 6 is the most one gives
+    for page in range(7, 256, 8):
+        heap.moy_pages_host_pin(page)
+    two = heap.moy_pages_alloc(12 * PAGE)
+    assert two and stats(heap).runs == 2
+    assert heap.moy_pages_held(two) == 14 * PAGE
+    assert heap.moy_pages_cut(two, 4 * PAGE)
+    assert stats(heap).runs == 1 and heap.moy_pages_held(two) == 5 * PAGE
+    assert heap.moy_pages_held(two + PAGE) == 0, "not a block's start"
+    assert heap.moy_pages_held(1 << 20) == 0, "not the window's"
+    assert heap.moy_pages_free(two)

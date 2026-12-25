@@ -50,8 +50,9 @@ gotAssets=true;}
 else if(m.t==="clip"){clipOut(m.s);}
 else if(m.t==="ask"){asks(m.a);}
 else if(m.t==="cursor"){setCursor(m.c,m.i);}
-else if(m.t==="text"){kbText(m.on);}
 else if(m.t==="unsaved"){UNSAVED=!!m.on;}
+else if(m.t==="paste_at"){PASTE_AT=m.r;}
+else if(m.t==="keys"){kbKeys(m.k);}
 else if(m.t==="sounds"){audioWanted();}
 else if(m.t==="frame"){
 if(pendingFB&&WORKER)WORKER.postMessage({t:"fbret",b:pendingFB},[pendingFB]);
@@ -279,11 +280,10 @@ var a=document.createElement("a");a.href=url;a.download=name;document.body.appen
 document.body.removeChild(a);setTimeout(function(){URL.revokeObjectURL(url);},4000);
 window.__moySaved=name;pzSay("Saved "+name,false);}
 // An import is work going on: its notice's tile says so (a PICO-8 cart's
-// converter says its stages over it, worker.js THE CONVERTER).
+// converter says its stages over it, worker.js THE CONVERTER). The File crosses
+// as itself: the worker reads the bytes it needs, a big one's in pieces.
 function pzImport(file){if(!WORKER||!file)return;send({type:"page",say:["Importing "+file.name,"","busy"]});
-file.arrayBuffer().then(function(buf){
-WORKER.postMessage({t:"import",name:file.name,buf:buf},[buf]);})
-.catch(function(e){pzSay("Could not read that file",true);console.error(e);});}
+WORKER.postMessage({t:"import",name:file.name,file:file});}
 // Drop a .moy zip or a PICO-8 cart (.p8 / .p8.png, #194) anywhere on the page.
 // In every mode, once the worker has reported one. On a board-served page the
 // new cart lands in the VFS like any other change and the sweep ships it to the
@@ -340,12 +340,10 @@ w.postMessage({t:"vis",hidden:document.hidden?1:0});};
 // match the tab's throttled frames held up says so when it moves again.
 document.addEventListener("visibilitychange",function(){
 if(WORKER)WORKER.postMessage({t:"vis",hidden:document.hidden?1:0});});
-// ?pad=1 forces the touch controls on ANY device (desktop demos, touch laptops).
-// Phones show them automatically -- the core's media query hides them only on
-// hover-capable fine-pointer (i.e. mouse) devices; per-cart input hints still
-// hide the pad for touch-only carts unless forced here.
-if(new URLSearchParams(location.search).get("pad")){
-document.getElementById("ctl").style.display="flex";}
+// ?pad=1 declares a touch page on any device: a laptop with a touch screen,
+// whose main pointer is its mouse, gets the console's touch pad and keyboard
+// under a finger as a phone does.
+var PAD=!!new URLSearchParams(location.search).get("pad");
 // ---- GAMEPAD (#254) -----------------------------------------------------------
 // A gamepad held at the browser presses the console's buttons as a board's
 // does, from its own source, "gamepad" (web_input.GAMEPAD_SOURCE), read once a
@@ -524,13 +522,15 @@ try {
   const w = new Worker(assets ? assets["worker.js"] : "worker.js?v=" + MOY_BUILD,
                        { type: "module" });
   window.__moyAttach(w);
-  // A coarse pointer is a finger: the console's hints start on touch. The
+  // A coarse pointer is a finger, and so is a page that says ?pad=1: the
+  // console declares touch, its hints start there, and it draws its touch
+  // pad and keyboard. The
   // touches it reads at once are what a cart's `needs` is held to: a touch
   // screen's, at most the console's five, and none for a mouse.
   w.postMessage({ t: "init", search: glassSearch(), channel: MOY_CHANNEL, auth: auth,
                   assets: assets, base: location.href,
                   rate: actx ? actx.sampleRate : 0,
-                  coarse: !!(window.matchMedia && matchMedia("(pointer: coarse)").matches),
+                  coarse: PAD || !!(window.matchMedia && matchMedia("(pointer: coarse)").matches),
                   touches: Math.min(5, navigator.maxTouchPoints | 0),
                   scheme: moyScheme() });
   // Leaving the page ends the VM with it. A page the back-forward cache keeps

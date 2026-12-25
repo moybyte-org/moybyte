@@ -8,7 +8,7 @@
 //                    drawings `Pictures/`, sprites `Pictures/Sprites/`, docs
 //                    `Documents/`, stories `Documents/Stories/`, music
 //                    `Music/`, recordings `Recordings/`, downloads
-//                    `Downloads/`. A kind's name is what every verb and every
+//                    `Downloads/`, roms `Roms/`. A kind's name is what every verb and every
 //                    caller takes; its folder is where it lives on disk
 //                    (moy_store_base.FILE_KIND_DIRS restates it).
 //   the kinds        drawings (.moyimg), docs (.md), sprites (.moygfx), music
@@ -18,7 +18,7 @@
 //                    loads, saves (its item made on need) and deletes (unkept)
 //                    by that name, and the item lists, renames, duplicates and
 //                    goes to the trash whole.
-//   a whole kind     downloads holds any file under its own WHOLE name, any
+//   a whole kind     downloads and roms hold any file under its own WHOLE name, any
 //                    extension: a name is kept as it is given, never slugged,
 //                    and refused where it is no one file's (a `/` or `\`, a
 //                    leading dot, a control character, a `.tmp` the store
@@ -43,7 +43,14 @@
 //                    journaled. A project has no sidecar, no trash and no names.
 //   the trash        a delete moves the item to `files/.Trash/<kind>/` under a
 //                    unique name, its sidecar with it; a restore moves it back;
-//                    past MOY_UF_TRASH_KEEP entries the oldest go.
+//                    past MOY_UF_TRASH_KEEP entries those deleted longest
+//                    ago go, never the one just deleted. `files/.Trash/.order`
+//                    is when: each delete's path under `.Trash`, oldest first,
+//                    since a rename keeps the file's own time and a board may
+//                    have no clock. An item with no line is older than every
+//                    one that has, by its file's time. A folder of the trash
+//                    that holds nothing goes with its last item, and `.Trash`
+//                    itself; a sidecar's folder is made for a sidecar alone.
 //   the sidecars     `files/.history/<kind>/<name>.jsonl`, the op history: a
 //                    keyframe line `{"t": "kf", "doc": ...}` and op-segment lines
 //                    `{"t": "seg", "ops": [...]}`, appended raw; a line that is
@@ -88,7 +95,7 @@
 #define MOY_UF_NONE (-1)
 #define MOY_UF_BAD (-2)
 #define MOY_UF_NAME_MAX 255u        // a stored name's bytes
-#define MOY_UF_KINDS 7
+#define MOY_UF_KINDS 8
 #define MOY_UF_TRASH_KEEP 50u
 #define MOY_UF_HISTORY_KEEP 32u
 // The layout's names: the default root, and the folders and suffixes under it.
@@ -163,6 +170,10 @@ int moy_uf_duplicate(const char *root, const char *kind, const char *name,
 // delete: NONE where `name` names nothing.
 int moy_uf_delete(const char *root, const char *kind, const char *name,
                   char *name_out);
+// ...and where it can't go into the trash (no room, a file in the way), removed
+// for good: `name_out` is "" then. For a person who was asked.
+int moy_uf_delete_final(const char *root, const char *kind, const char *name,
+                        char *name_out);
 int moy_uf_restore(const char *root, const char *kind, const char *name,
                    char *name_out);
 // move: the file into kind `to` under the name that kind keeps it by (a
@@ -174,10 +185,37 @@ int moy_uf_move(const char *root, const char *kind, const char *name,
 
 // -- the trash ---------------------------------------------------------------------------
 
-// Every trashed item, newest first across kinds: kind and name, each
+// Every trashed item, last deleted first across kinds: kind and name, each
 // NUL-terminated, `*count` pairs.
 int moy_uf_trash_list(const char *root, moy_buf_t *out, uint32_t *count);
 int moy_uf_prune_trash(const char *root, uint32_t keep);
+
+// The same by path under the files root, for a page whose store of record
+// this is (native/moy_net/moy_sync_apply.c): the item at `rel` ("Pictures/a.moyimg",
+// "Recordings/one") into the trash at `trash` (".Trash/drawings/a.moyimg") and
+// back, each under the name the page gave it, and one removed for good (0
+// where it is gone already). BAD where a path is not such an item's or the
+// two are of different kinds, NONE where nothing is at the first,
+// MOY_EEXIST where something is at the second; nothing moved on any error.
+int moy_uf_trash_in(const char *root, const char *rel, const char *trash);
+int moy_uf_trash_out(const char *root, const char *trash, const char *rel);
+int moy_uf_trash_drop(const char *root, const char *trash);
+// The path of trashed item `name` of `kind`, a folder's with a last `/`.
+int moy_uf_trash_rel(const char *kind, const char *name, char *out, size_t cap);
+
+// What this layer's own verbs did to the trash since the last call, for a page
+// whose store of record is elsewhere (runtime/carts/moy_sync_trash.py):
+// `*count` records of four NUL-terminated strings, a verb, the kind, a name
+// and what it became. 'i': a file into the trash as; 'o': a trashed one
+// back as; 'e': one gone for good, the trash emptied; 'p': one pruned. The
+// first call starts it. No board carries it.
+#include "moy_platform.h"
+#ifdef MOY_ON_BOARD
+#define MOY_UF_LOG 0
+#else
+#define MOY_UF_LOG 1
+#endif
+int moy_uf_trash_log(moy_buf_t *out, uint32_t *count);
 
 // -- the sidecars ------------------------------------------------------------------------
 
@@ -253,6 +291,7 @@ typedef struct moy_uf_ops {
     int (*rename)(const char *, const char *, const char *, const char *, char *);
     int (*duplicate)(const char *, const char *, const char *, char *);
     int (*del)(const char *, const char *, const char *, char *);
+    int (*del_final)(const char *, const char *, const char *, char *);
     int (*restore)(const char *, const char *, const char *, char *);
     int (*trash_list)(const char *, moy_buf_t *, uint32_t *);
     int (*prune_trash)(const char *, uint32_t);

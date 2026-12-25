@@ -195,6 +195,153 @@ def test_a_game_too_big_for_the_console_gets_the_fit_notice(ws, monkeypatch):
     assert p.notice is not None and p.lua is None, p.cart_error
 
 
+def test_a_module_whose_wasm_is_the_browsers_alone_is_refused_on_another_chip(tmp_path, built):
+    """A cart module that names `"wasm": "browser"` (cart_modules.py), run on
+    a console whose chip its native modules leave out (here the host, as an
+    S3 is for a Game Boy Advance ROM), is refused before anything loads, on
+    the notice that says this console cannot play it."""
+    from runtime.host_app import build_workstation
+    from runtime.moy_input import InputTable
+    from runtime import cart_modules
+    carts = tmp_path / "carts"
+    carts.mkdir()
+    dst = carts / "elf_game.moy"
+    shutil.copytree(built, str(dst))
+    man = json.loads((dst / "manifest.json").read_text())
+    man["moybyte"]["modules"] = {"main": {"types": ["application/x-gba-rom"],
+                                          "native": ["esp32p4"], "wasm": "browser"}}
+    (dst / "manifest.json").write_text(json.dumps(man))
+    ws = build_workstation(str(carts))
+    if "elf" not in ws.runtimes:
+        pytest.skip("no host native tier")
+    ws.input = InputTable()
+    cart = next(c for c in ws.carts.all if c["title"] == "Game Native")
+    run = cart_modules.run_of(cart, "application/x-gba-rom", str(tmp_path / "x.gba"))
+    ws.open(run)
+    p = ws.run.player
+    en = json.load(open(os.path.join(ROOT, "native", "moy_spine", "strings", "en.json")))
+    assert p.lua is None
+    assert p.notice == en["strings"]["say.faster_text"]
+    assert p.notice_title == en["strings"]["say.faster"]
+
+
+def test_a_module_whose_wasm_the_copy_went_without_says_where_it_plays(tmp_path, built, monkeypatch):
+    """A console whose store had no room for the whole cart installs it
+    without the browser's wasm (cart_index.plan): the page it serves, which
+    has no native tier, says the game plays on the console, and the console,
+    with the cart's native code off, how to turn it on."""
+    from runtime.host_app import build_workstation
+    from runtime.moy_input import InputTable
+    from runtime import cart_modules
+    import app_perms
+    carts = tmp_path / "carts"
+    carts.mkdir()
+    dst = carts / "elf_game.moy"
+    shutil.copytree(built, str(dst))
+    man = json.loads((dst / "manifest.json").read_text())
+    man["runtime"] = "wasm"
+    man["memory"] = 1
+    man["moybyte"]["modules"] = {"gbc": {"types": ["application/x-gba-rom"], "native": ["host"]}}
+    (dst / "manifest.json").write_text(json.dumps(man))
+    ws = build_workstation(str(carts))
+    if "wasm" not in ws.runtimes:
+        pytest.skip("no host wasm tier")
+    ws.input = InputTable()
+    cart = next(c for c in ws.carts.all if c["title"] == "Game Native")
+    run = cart_modules.run_of(cart, "application/x-gba-rom", str(tmp_path / "x.gba"))
+    assert run["main"] == "gbc.wasm"
+    words = json.load(open(os.path.join(ROOT, "native", "moy_spine", "strings", "en.json")))["strings"]
+    p = ws.run.player
+    monkeypatch.setattr(app_perms, "tier_of", lambda cart, rec=None: "wasm")
+    for chip, say in ((None, "say.no_browser"), ("host", "say.no_wasm")):
+        monkeypatch.setitem(app_perms._HERE, "chip", chip)
+        monkeypatch.setattr(app_perms, "CONFINING", ())
+        ws.open(dict(run))
+        assert p.notice_title == words[say] and p.notice == words[say + "_text"]
+
+
+def test_a_module_that_states_its_memory_is_held_to_it_before_it_loads(tmp_path, built, monkeypatch):
+    """A module's `heap` (cart_modules.py), with the ROM it holds, is
+    in what its start is held to: more than the console has free, in all or
+    in one block, and it is refused before anything loads, on the notice that
+    names both amounts; the same module plays where there is room."""
+    from runtime.host_app import build_workstation
+    from runtime.moy_input import InputTable
+    from runtime import cart_modules
+    carts = tmp_path / "carts"
+    carts.mkdir()
+    dst = carts / "elf_game.moy"
+    shutil.copytree(built, str(dst))
+    man = json.loads((dst / "manifest.json").read_text())
+    man["moybyte"]["modules"] = {"main": {"types": ["application/x-gba-rom"], "native": ["host"],
+                                          "heap": [2048, 1024, 4096]}}
+    (dst / "manifest.json").write_text(json.dumps(man))
+    ws = build_workstation(str(carts))
+    if "elf" not in ws.runtimes:
+        pytest.skip("no host native tier")
+    ws.input = InputTable()
+    rom = tmp_path / "x.gba"
+    rom.write_bytes(bytes(3 * 1024 * 1024))
+    cart = next(c for c in ws.carts.all if c["title"] == "Game Native")
+    run = cart_modules.run_of(cart, "application/x-gba-rom", str(rom))
+    rt = ws.runtimes["elf"]
+    alone, with_heap = rt.footprint(cart), rt.footprint(run)
+    assert with_heap == (alone[0] + 5 * 1024 * 1024, 3 * 1024 * 1024)       # the file whole in one
+    small = tmp_path / "y.gba"
+    small.write_bytes(bytes(4096))
+    assert rt.footprint(dict(run, opened=str(small))) == (alone[0] + 2048 * 1024 + 4096, 1024 * 1024)
+    # A console that makes a big mapping of pages needs no one block for it.
+    with monkeypatch.context() as m:
+        m.setattr(type(rt), "pages", lambda self: 256 * 1024)
+        assert rt.footprint(run) == (with_heap[0], alone[1])
+    p = ws.run.player
+    for free, want in (((5000000, 4000000), "4.7 MB free"), ((9000000, 1000000), "is 0.9 MB")):
+        monkeypatch.setattr(type(rt), "memory", lambda self, free=free: free)
+        ws.open(dict(run))
+        assert p.lua is None and want in p.notice, p.notice
+    monkeypatch.setattr(type(rt), "memory", lambda self: (9000000, 4000000))
+    ws.open(dict(run))
+    assert p.lua is not None and p.notice is None, p.cart_error
+    p.lua.close()
+    # One that plays with a megabyte of it: the most there is room for, what
+    # the ledger can drop (an earlier test's picture) counted in.
+    from runtime.run import elf_run
+    spare = elf_run._mem.stats()[elf_run.SPARE]
+    paged = dict(run, heap=run["heap"][:3] + (1024 * 1024,))
+    for free, kib in ((9000000, 3072), (alone[0] + (2048 + 2688) * 1024 + 5, 1664), (4000000, 1024)):
+        monkeypatch.setattr(type(rt), "memory", lambda self, free=free: (free - spare, 4000000))
+        total, block = rt.footprint(paged)
+        assert block == 1024 * 1024             # which it need not hold in one
+        assert (total - alone[0], paged["opened_kib"]) == ((2048 + kib) * 1024, kib)
+    held = dict(run, heap=(2048 * 1024, 4096, 4096 * 1024, 1024 * 1024))
+    total, block = rt.footprint(held)           # nor the least of it, given that alone
+    assert held["opened_kib"] == 1024 and block < 1024 * 1024
+    # What more it plays better with is no part of what it is refused for, and
+    # its run is told whether the console holds it.
+    assert cart_modules._heap([1, 2]) == (1024, 2048, 0, 0, 0)
+    assert cart_modules._heap([1, 2, 3]) == (1024, 2048, 3072, 3072, 0)
+    assert cart_modules._heap([1, 2, 3, 2]) == (1024, 2048, 3072, 2048, 0)
+    better = dict(run, heap=run["heap"][:4] + (2 * 1024 * 1024,))
+    assert rt.footprint(better) == with_heap
+    monkeypatch.setattr(type(rt), "memory", lambda self: (9000000, 4000000))
+    monkeypatch.setattr(type(rt), "pages", lambda self: 256 * 1024)
+    for room, told in ((True, "2048"), (False, "0")):
+        needs = []
+        monkeypatch.setattr(elf_run._mem, "need", lambda total, block, room=room: needs.append(total)
+                            or room or total <= with_heap[0])
+        ws.open(dict(better))
+        assert str(p.ns["_moy_cfg"]["room_kib"]) == told
+        assert needs[:2] == [with_heap[0], with_heap[0] + 2560 * 1024]
+        assert needs[-1] == 0               # a host game's memory is not the ledger's
+        p.lua.close()
+    # Whether the console keeps the vector unit for it: this one has none.
+    assert "vectors" not in p.ns["_moy_cfg"]
+    monkeypatch.setattr(rt.engine, "VECTORS", 1, raising=False)
+    ws.open(dict(run))
+    assert str(p.ns["_moy_cfg"]["vectors"]) == "1"
+    p.lua.close()
+
+
 def test_a_game_built_for_another_chip_gets_the_chip_notice(tmp_path, built):
     """A native cart with no module for this console (a backup of an S3's
     store restored onto a P4) is refused before it loads, with the notice
@@ -282,7 +429,7 @@ def test_the_game_links_libmoy_for_each_chip_under_the_loader_s_rules(tmp_path, 
     with open(os.path.join(dst, "manifest.json")) as f:
         assert json.load(f)["moybyte"]["native"] == [chip]
 
-ALLOC_SCRIPT = r'''
+PLAYER_SCRIPT = r'''
 import gc
 import sys
 sys.path.insert(0, @TREE@)
@@ -329,6 +476,7 @@ class Canvas:
 
 class Player:
     pid = 7
+    netplay = None
 
 
 class Run:
@@ -353,6 +501,9 @@ class Runtime:
 
 g = elf_run.ElfGame(Runtime(), WS(), {"id": "elf.game"}, None)
 upd, drw = g.update, g.draw
+'''
+
+ALLOC_SCRIPT = PLAYER_SCRIPT + r'''
 dt = 1 / 30
 for _ in range(20):
     upd(dt)
@@ -386,3 +537,111 @@ def test_a_native_game_s_frame_allocates_nothing(tmp_path):
     done = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stdout + done.stderr
     assert "ALLOC 0\n" in done.stdout, done.stdout
+
+
+CLOCK_SCRIPT = PLAYER_SCRIPT + r'''
+import editors_code
+import uitree_app
+import wasi_run
+
+
+class Slot:
+    """moy_evq's half a WASI app's screen is."""
+
+    def has(self, pid):
+        return True
+
+    def listen(self, pid, kind, on):
+        return True
+
+    def screen_open(self, pid, w, h, depth):
+        return 0
+
+    def screen_pixels(self, pid):
+        return bytearray(64)
+
+    def screen_frame(self, pid, held, pressed, ms, wait, words):
+        told.append(ms)
+        return 3                        # every message taken
+
+
+class Services:
+    def service(self, cart, pid, run):
+        return None
+
+    def keep(self, pid):
+        pass
+
+    def done(self, pid):
+        return False
+
+
+wasi_run._E = Slot()
+Engine.frame = lambda self, pid, held, pressed, ms, wait, words=None: (
+    told.append(ms), 3)[1]
+app = wasi_run.WasiApp(Services(), WS(), {"id": "wasi.app"}, None)
+app._input = lambda: app._masks         # no console to read the input words from
+for name, upd in (("game", upd), ("app", app.update)):
+    for ms in range(1, 101):
+        told = []
+        for _ in range(50):
+            upd(ms / 1000.0)
+        print("CLOCK", name, ms, sum(told))
+
+
+class Tree(uitree_app.Engine):
+    def __init__(self):
+        self.frame_no = self.clock = 0
+        self.clock_us = [0]
+        self.timers = ()
+
+    def _posts(self):
+        pass
+
+
+for ms in range(1, 101):
+    page = Tree()
+    for _ in range(50):
+        page._start(ms / 1000.0)
+    print("CLOCK", "page", ms, page.clock)
+
+
+class Text:
+    top = 0
+
+    def scroll(self, rows, cols):
+        self.top += rows
+
+
+for ms in range(1, 101):
+    mouse, text = editors_code.TextMouse(), Text()
+    mouse.middle(0, 0, True)
+    for _ in range(50):
+        mouse.autoscroll(text, 0, 5000, ms / 1000.0, 10)
+    # at its fastest: MAX rows a second, so MAX thousandths of one a ms
+    print("CLOCK", "scroll", ms, (text.top * 1000 + mouse._acc) // mouse.MAX)
+'''
+
+
+def test_a_program_is_told_all_the_time_that_passed(tmp_path):
+    """The loop's frames are whole milliseconds and reach a native game
+    (elf_run.ElfGame), a WASI app (wasi_run.WasiApp), the clock a page's
+    timers go by (uitree_app) and a text's autoscroll (editors_code) as a
+    board's floats, a little under them (0.033 is 0.0329999): fifty frames of
+    each length come to their milliseconds, none cut off."""
+    from unix_mp import require_unix_mp, runtime_tree
+    exe = require_unix_mp(board_model=True, why="a program's clock: a board's floats are "
+                          "short of the 64-bit build's")
+    script = tmp_path / "clock.py"
+    script.write_text(CLOCK_SCRIPT.replace("@TREE@", repr(runtime_tree())))
+    done = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stdout + done.stderr
+    lost, seen = {}, 0
+    for line in done.stdout.splitlines():
+        if line.startswith("CLOCK"):
+            _, name, ms, told = line.split()
+            seen += 1
+            if abs(50 * int(ms) - int(told)) > 1:
+                lost.setdefault(name, {})[int(ms)] = 50 * int(ms) - int(told)
+    assert seen == 400, done.stdout
+    assert not lost, "frames of so many ms lost so many ms in fifty: %r" % lost

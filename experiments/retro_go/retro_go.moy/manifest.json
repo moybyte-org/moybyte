@@ -1,0 +1,201 @@
+{
+  "format": "moy-4",
+  "title": "Retro",
+  "id": "local.retro",
+  "runtime": "wasm",
+  "main": "main.wasm",
+  "memory": 4,
+  "canvas": "320x240",
+  "fps": "free",
+  "input": [
+    "buttons"
+  ],
+  "extensions": [
+    "moybyte.app"
+  ],
+  "writable": [
+    "saves/"
+  ],
+  "description": "Plays your own game files from the Roms folder: Game Boy, Game Boy Color, NES, Master System, Game Gear and PC Engine, and on an ESP32-P4 also Super Nintendo, Mega Drive, Game Boy Advance and PlayStation (experimental). Comes with no games.",
+  "moybyte": {
+    "type": "game",
+    "native": [
+      "host",
+      "esp32s3",
+      "esp32p4"
+    ],
+    "permissions": [
+      "files:roms",
+      "multiplayer"
+    ],
+    "handles": [
+      "application/x-gameboy-rom",
+      "application/x-gameboy-color-rom",
+      "application/x-nes-rom",
+      "application/x-snes-rom",
+      "application/x-sms-rom",
+      "application/x-gamegear-rom",
+      "application/x-pc-engine-rom",
+      "application/x-gba-rom",
+      "application/x-genesis-rom",
+      "application/x-cue",
+      "application/x-iso9660-image",
+      "application/x-psp-eboot"
+    ],
+    "modules": {
+      "gbc": {
+        "types": [
+          "application/x-gameboy-rom",
+          "application/x-gameboy-color-rom"
+        ],
+        "native": [
+          "host",
+          "esp32s3",
+          "esp32p4"
+        ],
+        "memory": 32,
+        "match": "2d8eec2a",
+        "heap": [
+          1950,
+          712,
+          8192,
+          64
+        ]
+      },
+      "nes": {
+        "types": [
+          "application/x-nes-rom"
+        ],
+        "native": [
+          "host",
+          "esp32s3",
+          "esp32p4"
+        ],
+        "memory": 40,
+        "match": "80a18197",
+        "heap": [
+          1550,
+          530,
+          2048
+        ]
+      },
+      "sms": {
+        "types": [
+          "application/x-sms-rom",
+          "application/x-gamegear-rom"
+        ],
+        "native": [
+          "host",
+          "esp32s3",
+          "esp32p4"
+        ],
+        "memory": 32,
+        "match": "f8c439e4",
+        "heap": [
+          2450,
+          780,
+          8192
+        ]
+      },
+      "pce": {
+        "types": [
+          "application/x-pc-engine-rom"
+        ],
+        "native": [
+          "host",
+          "esp32s3",
+          "esp32p4"
+        ],
+        "memory": 40,
+        "match": "90ad0b63",
+        "heap": [
+          1650,
+          520,
+          8192
+        ]
+      },
+      "gba": {
+        "types": [
+          "application/x-gba-rom"
+        ],
+        "native": [
+          "host",
+          "esp32p4"
+        ],
+        "memory": 160,
+        "wasm": "browser",
+        "match": "5b8ca653",
+        "heap": [
+          9100,
+          4160,
+          8192,
+          1024
+        ]
+      },
+      "gen": {
+        "types": [
+          "application/x-genesis-rom"
+        ],
+        "native": [
+          "host",
+          "esp32p4"
+        ],
+        "memory": 128,
+        "wasm": "browser",
+        "match": "c40ae930",
+        "heap": [
+          2100,
+          4160,
+          8192
+        ]
+      },
+      "ps1": {
+        "types": [
+          "application/x-cue",
+          "application/x-iso9660-image",
+          "application/x-psp-eboot"
+        ],
+        "native": [
+          "host",
+          "esp32p4"
+        ],
+        "memory": 128,
+        "wasm": "browser",
+        "match": "4df51910",
+        "heap": [
+          14000,
+          2176,
+          0,
+          0,
+          2048
+        ]
+      },
+      "snes": {
+        "types": [
+          "application/x-snes-rom"
+        ],
+        "native": [
+          "host",
+          "esp32p4"
+        ],
+        "memory": 192,
+        "wasm": "browser",
+        "match": "84f3fc71",
+        "heap": [
+          3000,
+          4160,
+          8192
+        ]
+      }
+    },
+    "api": 19
+  },
+  "buttons": [
+    "x",
+    "y",
+    "l",
+    "r",
+    "select",
+    "start"
+  ]
+}

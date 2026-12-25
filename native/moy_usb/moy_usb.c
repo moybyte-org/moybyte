@@ -123,7 +123,7 @@ static int find(uint8_t addr) {
 }
 
 static void *zalloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
 }
 
 static int alloc(void) {

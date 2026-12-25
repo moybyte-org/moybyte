@@ -1012,8 +1012,13 @@ pair. Little-endian; every field is a byte but those named:
 | then | the rest | each record's coverage in record order: its box's pixels row-major at `bpp` bits, the first pixel in the high bits of its byte, a glyph starting on a byte, its pad bits 0 |
 
 A version 2 font decodes text as UTF-8: Latin-1 draws at its own byte, the
-byte map's symbols (`MOY_FONT_BYTE_MAP`: − ← → ↑ ↓ … • “ ” ‘ ’ – —) at `0x80`
-up, anything else and a malformed sequence at byte 0. Widths add the pairs.
+byte map's symbols and letters (`MOY_FONT_BYTE_MAP`: − ← → ↑ ↓ … • “ ” ‘ ’ – —,
+then Č č Ć ć Š š Ž ž Đ đ) at `0x80` up, anything else and a malformed
+sequence at byte 0. A letter and the combining mark after it draw as the one
+letter they make where the font has it (a name written decomposed, S and a
+caron, is Š), a mark that makes none and a zero-width codepoint draw
+nothing. Widths add the pairs: ASCII and the symbols kern, the accented
+letters do not.
 `moy_text`'s fitted text cuts with "…" in a version 2 font that covers it
 (`moy_text_cut_px`); petme128 and version 1 cut as they did.
 
@@ -1590,6 +1595,10 @@ window is the Projects window's **Play**, a Make card's third button, which
 runs the cart in a window from the start. The Editor's playtest stands
 docked in its Run slot and is the Editor's: closing the Editor ends it, as
 the pause card's Quit does, and it never stands on the desk alone (#354).
+A game stands there at the largest whole scale the slot holds; an app cart,
+which has no raster to scale, lays out at the slot, the playtest's window
+being the slot's rect, and the slot names no scale (`EditorDesk._game`).
+Nothing the slot runs stands past it: the dock is held to the slot's rect.
 While the Editor is off the glass (its chip, HOME, another screen) the
 playtest waits hidden in it, its run held by the Player's pause, and goes on
 in its slot when the Editor comes back, as it does when a workspace with no
@@ -1693,8 +1702,8 @@ release.
 
 **Boards with one mode, and the hardware reason.** The T-Deck's one canvas IS
 the 320×240 game raster (`runtime/wm/wm.py`), so there is no system canvas to
-put a window on. The Guition S3 has a 480×320 system canvas, but at #203's
-tap floor its chrome scale is 2: a window's title strip alone is 36 of 320
+put a window on. The Guition S3 has a 320×480 system canvas, but at #203's
+tap floor its chrome scale is 2: a window's title strip alone is 36 of 480
 rows and a 16-logical icon 32 px, so a window smaller than the glass holds
 nothing worth having; its board.toml denies the windowed halves for that
 reason, and its PSRAM outside the Python heap is the cart-runtime reserve
@@ -1747,10 +1756,14 @@ bar as widgets — the X became its own widget so that a layout can place it,
 instead of riding inside the right zone, and a layout without it has the
 zone's back chevron (§8.7); `chips`, `text`, `spacer` and `separator` are new
 cells. A zone owner that declares `zone_need` -- the Editor, whose narrow bar
-is ten tap-floor squares -- takes the battery's room and then the Wi-Fi's on
-its own surface's bar wherever its zone is narrower than that, and the clock
-keeps its cell (`BarLayer._make_room`; owner, 2026-10-20: every Editor item on
-the Guition S3). Every widget is compact (L13): the tallest cell any of them needs is
+is ten tap-floor squares -- takes the status widgets' room on its own
+surface's bar wherever its zone is narrower than that, in `bar_layer._YIELD`'s
+order: the screens' indicator, the battery, the Wi-Fi and the control
+center's icon (`BarLayer._make_room`; owner, 2026-10-20: every Editor item on
+the Guition S3). A row still too narrow shares its zone, its cells narrower
+(below, the Editor's head row), and the clock gives its room last and for
+less: only to a row whose cells do not fit at their least widths
+(`zone_least`; owner, 2026-12-22, a bar 320 wide). Every widget is compact (L13): the tallest cell any of them needs is
 16 logical pixels, the clock's two lines on a side bar and an icon across a
 top bar, which is why §8.3 caps a bar at 32. There is no `home` widget: the HOME key is the way home (L11, L12). There is no `settings` widget: Settings is a row of the system menu
 (L0). The home's verbs ride in `zone` wherever a theme puts it, so D7's
@@ -2173,7 +2186,7 @@ WMs), and the composer is `runtime/toolkit/shell_layout.py`'s `resolve`.
 | board | glass, input | modes (default first) | WM | widgets placeable |
 |---|---|---|---|---|
 | T-Deck | 320×240, keyboard and trackball | console | `FullscreenStackWM` | all but `chips` |
-| Guition S3 | 480×320, touch | console | `FullscreenStackWM` | all but `chips` |
+| Guition S3 | 320×480 portrait, or 480×320 landscape (Settings' Screen, at the next start), touch | console | `FullscreenStackWM` | all but `chips` |
 | Waveshare P4 | 1024×600, touch | desktop, console | `WindowedWM` | all; `chips` in desktop mode |
 | Guition P4 | 1280×800 landscape desk rotated onto 800×1280 portrait glass (`firmware/guition_jc8012p4a1c/README.md`), touch | desktop, console | `WindowedWM` | all; `chips` in desktop mode; side bars since their on-glass check (§8.11) |
 | browser | the arrangement picked at boot | handheld arrangement: console; desktop arrangement: desktop, console | as the arrangement | as the arrangement |
@@ -2280,12 +2293,23 @@ carousel whatever the pick (L17), and the kids desk's home its own (§8.13).
 | tab | source | tap (console mode, every board) | verbs (the hint strip; on the desk its buttons, and the strip naming them, add COPY beside CHANGE; Make's buttons on a real card are its own, CHANGE first, NEW kept on the + tile and the strip's N) |
 |---|---|---|---|
 | Games | the installed carts that are games — the seeds and the store's — and not the kid's own | run, fullscreen | PLAY, CHANGE (an editable one), SEARCH (the launcher's search row, `tests/test_launcher_search_favorites.py`) |
-| Mine | the kid's own carts | run | PLAY, CHANGE |
-| Apps | the registered apps (`ws.app_layers`, minus `HIDDEN_APPS`; the kids desk's four, §8.13) | the app fullscreen, pushed | OPEN |
+| Mine | the kid's own carts but their apps (Apps lists those, but on the kids desk) | run | PLAY, CHANGE |
+| Apps | the registered apps (`ws.app_layers`, minus `HIDDEN_APPS`; the kids desk's four, §8.13), then the app carts no app claims, the user's own among them | the app fullscreen, pushed | OPEN, and CHANGE on the user's own app, LOOK INSIDE on a shipped one `console_home.INSIDE_APPS` names (Calc, #452) |
 | Make | "+ New" first, then every editable cart (owner, 2026-10-13): the one projects list (L15) | the Editor: fullscreen, pushed, on a board with no desk; a window on the desk on one with a desk (L18) | NEW, CHANGE, COPY, DEL (DEL asks first); in the desk's Projects window PLAY too, the third button, which runs the cart in a desk window (§8.1) |
 
 Games and Mine do not overlap: a cart the kid made or took to make their own
-is Mine's, not Games'. **The selected card's verbs beyond its tap are one
+is Mine's, not Games'. Nor do Mine and Apps: the user's own app (a copy of
+Calc) is an app, beside the shipped one on Apps and the desk's column. CHANGE
+opens a cart in the Editor to change, but two kinds. On Moy's Jump it opens
+the user's own copy, made on the first and remembered (`Home.own_copy`). A
+shipped cart whose manifest says `"read_only": true` (the shell's apps, never
+the games; owner, 2026-12-20, #452) wears LOOK INSIDE instead and opens
+read-only from every door (`Workstation.looks_inside`): an edit is taken back
+on its frame, and a card says it is a Moybyte cart, with Not now and Make my
+own (`EditorApp.refuse_edit`), so a look leaves no copy behind and the
+shipped cart keeps its updates; Make my own opens the user's own copy
+(`Home.make_own`). A copy's desk tile wears its original's icon
+(`Home.original_id`), and the Make tab's tap does as CHANGE does. **The selected card's verbs beyond its tap are one
 list** (`LauncherHomeLayer.card_verbs`): its favourite star (#105), CHANGE
 with COPY beside it, and Make's DEL. Every input reaches the whole list
 (`tests/test_home_card_verbs.py`): the system menu over the home opens on it,
@@ -2312,8 +2336,18 @@ the bar (runtime/editors/editor_ui.py, laid out by
 `uitree_editor.BarZone`): every label where the row holds them, the open
 tab on its plate; else icons with the open tab named where it fits at no
 gaps, on the theme's current mark as a pill in the mark's ink, as the home's
-bar tabs are (`EditorApp.draw_tab`); else icons alone; else the icons that
-fit beside a More whose menu holds the rest. The T-Deck's bar names the
+bar tabs are (`EditorApp.draw_tab`); else icons alone; else the cells share
+the zone, with no gap, each its width over their number: never wider than the
+band is tall, and never under `BarZone.LEAST_W` of it, the one width under
+the tap floor, which rests on a shared cell being the finger's across its
+whole width and wherever on the band the tap lands (owner, 2026-12-22: every
+item showing on the Guition S3 held upright and on a phone's page, whose
+320 px hold the seven tabs, undo, redo and Play so; no width is written, a
+wider bar's cells come back to their size by the same sum). Under that
+least width undo and redo go into a More's menu and the rest share again;
+then the tabs stand in a strip that scrolls sideways under a finger beside
+Play and the More, the open tab brought whole into it, and no tab goes into
+the menu while one fits. The T-Deck's bar names the
 open tab. On the desk's full-screen row the window's title shows whole or
 not at all (its icon alone), and where the row needs the title's slot the
 zone starts after that icon (`WindowedWM._row_start`).
@@ -2519,28 +2553,28 @@ theme's desktop colour (`wm.bezel`).
 room does not, the handheld: a window with a pointer takes the largest N whose
 canvas still holds 320x240 (a 690x560 window: N 2, a 345x280 glass), so the
 canvas fills the room to under N device pixels; a touch phone takes the phone
-rule: landscape, a canvas 240 tall at the room's aspect, portrait the 320x240
-console, each scaled to the room (fractional, as the page always did). A glass
-without the desk's room declares no panel, as the T-Deck declares none
-(`web_boot.glass_in`), so it lays out the T-Deck's class at chrome scale 1,
-and its console mode is held with the home as the floor: no back chevron, and
+rule: a canvas in the room's own shape, 240 tall held sideways and 320 wide
+upright, scaled to the room (fractional, as the page always did). A pointer's
+glass without the desk's room declares no panel, as the T-Deck declares none
+(`web_boot.glass_in`), so it lays out the T-Deck's class at chrome scale 1;
+a phone's declares the Guition S3's at that board's density, the handheld at
+chrome scale 2, its tap floor. Either's console mode is held with the home as
+the floor: no back chevron, and
 back on the home does nothing, as on a handheld. Console mode the user chose
 on a glass with the desk's room keeps the way back to the desk. The page has no rows of its own
-(`.claude/rules/web.md`), so the canvas has the whole viewport; a touch
-phone held sideways gives it the full height, centred, and its side
-margins hold the touch controls, the stick left and A/B right sized to the
-margin, the keyboard summon and the burger small in the top corners; each
-margin is what a 4:3 canvas leaves, at least 104 and at most 180 CSS pixels,
-so where a 4:3 game would leave less the canvas narrows instead of a pad
-overlapping it (`room`, `padPlace`). **The choices** are the percents
+(`.claude/rules/web.md`) and draws no control, so the canvas has the whole
+viewport: a phone's touch controls and keyboard are the console's own, drawn
+in the canvas as the Guition S3 draws them (`runtime/shell/touch_pad.py`
+beside a game held sideways and under it upright, `console_osk.py` at the
+glass's foot). **The choices** are the percents
 that land on whole device pixels and leave the canvas 320x240, up to 400%:
 100%, 200%, 300% at a devicePixelRatio of 1; 67%, 133%, 200% at 1.5; 50%,
 100%, 150%, 200% at 2. The choice is kept per browser.
 
 | case (CSS viewport, devicePixelRatio) | Auto | UI size offers | Text size |
 |---|---|---|---|
-| phone portrait 390x844, 3 | the 320x240 console over the width, the touch controls under it | Auto, 33%, 67%, 100% | none |
-| phone landscape 844x390, 3 | 320x240 full height between the pads, console mode | Auto, 33%..133% | none |
+| phone portrait 390x844, 3 | 320x693, the upright handheld; a game at the top, the console's touch pad under it | Auto, 33%, 67%, 100% | none |
+| phone landscape 844x390, 3 | 519x240, the handheld; a game in the middle, the console's touch pad beside it | Auto, 33%..133% | none |
 | window 700x560, 1 | N 2: 350x280, the handheld | Auto, 100%, 200% | none |
 | window 900x600, 1.25 | N 3: 375x250, the handheld | Auto, 80%, 160%, 240% | none |
 | window 1100x650, 1 | 100%: 1100x650, the desk | Auto, 100%, 200% | none |

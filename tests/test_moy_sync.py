@@ -703,6 +703,266 @@ def test_the_files_watcher_walks_kinds_and_nothing_else(tmp_path):
     assert w.take() is None
 
 
+def test_a_page_that_keeps_its_files_takes_what_no_batch_carries(tmp_path):
+    """A ROM renamed or deleted in a page that keeps its own store: the wire
+    never carries one, so its deletion is an op and its new bytes are named
+    for the page to write (`keeps`, `take_kept`). Without it the store kept
+    the old name, and the next start brought the ROM back under it."""
+    root = _files_store(tmp_path)
+    roms = root / "Roms"
+    roms.mkdir()
+    for name in ("a.gb", "b.gb"):
+        (roms / name).write_bytes(b"\xff\xfe" + name.encode())
+    w = StoreWatcher(str(root), root_id=FILES_ROOT_ID,
+                     keeps=moy_sync.FILES_ROOT.watch_keeps(True))
+    assert not w.sweep() and w.take_kept() == [], "what the store holds is no change"
+    (roms / "a.gb").rename(roms / "c.gb")
+    (roms / "b.gb").unlink()
+    w.sweep()
+    assert w.take_kept() == ["Roms/c.gb"] and w.take_kept() == []
+    assert w.take() is None, "neither goes before what came with it is there"
+    w.landed("Roms/c.gb", True)
+    assert w.take() == [{"p": "Roms/a.gb", "d": 1}, {"p": "Roms/b.gb", "d": 1}]
+    w.ack(True)
+    # Written over with other bytes, then with a text the wire does carry.
+    (roms / "c.gb").write_bytes(b"\xff\xfd, and more")
+    w.sweep()
+    assert w.take_kept() == ["Roms/c.gb"] and w.take() is None
+    (roms / "c.gb").write_text("a note")
+    _bump_mtime(roms / "c.gb")
+    w.sweep()
+    assert w.take_kept() == [] and w.take() == [{"p": "Roms/c.gb", "t": "a note"}]
+
+
+def test_a_rename_the_browser_has_no_room_for_leaves_it_the_old_file(tmp_path):
+    """A ROM under BIG renamed goes by its bytes under the new name, which a
+    full storage refuses: the old one stays there, whatever it is renamed to
+    after, until one name of it has landed."""
+    root = _files_store(tmp_path)
+    (root / "Roms").mkdir()
+    (root / "Roms/a.gb").write_bytes(b"\xff\xfea")
+    w = StoreWatcher(str(root), root_id=FILES_ROOT_ID, keeps=True)
+
+    def rename(a, b):
+        (root / "Roms" / a).rename(root / "Roms" / b)
+        w.sweep()
+        return w.take_kept()
+
+    assert rename("a.gb", "b.gb") == ["Roms/b.gb"]
+    assert rename("b.gb", "c.gb") == ["Roms/c.gb"]
+    w.landed("Roms/b.gb", True)             # written late, under the name between
+    w.sweep()
+    assert w.take() is None
+    w.landed("Roms/c.gb", False)
+    w.sweep()
+    # What stood under the name between goes; the first name's file does not.
+    assert w.take() in (None, [{"p": "Roms/b.gb", "d": 1}])
+    w.ack(True)
+    assert rename("c.gb", "d.gb") == ["Roms/d.gb"]
+    w.landed("Roms/d.gb", True)
+    assert "Roms/a.gb" not in [op["p"] for op in w.take() or ()]
+
+
+def test_a_big_file_is_named_and_never_read(tmp_path):
+    """From BIG on a file stays in the browser's storage, a text the wire could
+    carry included: the sweep names it by its size and date alone, and its
+    rename and deletion are the page's to follow (worker.js, THE BIG FILES)."""
+    root = _files_store(tmp_path)
+    docs = root / "Documents"
+    docs.mkdir()
+    (docs / "long.md").write_text("x" * moy_sync.BIG)
+    read = []
+
+    def reads(path):
+        read.append(os.path.basename(path))
+        return moy_sync_watch._read_payload(path)
+
+    w = StoreWatcher(str(root), root_id=FILES_ROOT_ID, keeps=True, read=reads)
+    (docs / "story.md").write_text("y" * moy_sync.BIG)
+    (docs / "note.md").write_text("y" * (moy_sync.BIG - 1))
+    w.sweep()
+    assert w.take_kept() == ["Documents/story.md"]
+    assert {op["p"] for op in w.take()} == {"Documents/note.md"}
+    w.ack(True)
+    (docs / "story.md").rename(docs / "tale.md")
+    (docs / "long.md").unlink()
+    w.sweep()
+    assert w.take_kept() == ["Documents/tale.md"]
+    assert not any(op.get("d") for op in w.take() or ())
+    # One the page has not said it wrote may be there all the same.
+    w.ack(True)
+    w.landed("Documents/tale.md", True)
+    assert w.take() == [{"p": "Documents/story.md", "d": 1}]
+    assert not {"long.md", "story.md", "tale.md"} & set(read)
+
+
+def test_a_big_text_still_crosses_to_a_board(tmp_path):
+    """A page a board serves keeps nothing itself: the board gets a long
+    document as it always did, in parts."""
+    src, dst = _files_store(tmp_path), tmp_path / "board"
+    w = StoreWatcher(str(src), root_id=FILES_ROOT_ID,
+                     keeps=moy_sync.FILES_ROOT.watch_keeps(False))
+    text = "a line\n" * (moy_sync.BIG // 4)
+    (src / "Documents").mkdir()
+    (src / "Documents" / "long.md").write_text(text)
+    w.sweep()
+    while True:
+        ops = w.take()
+        if not ops:
+            break
+        _, errors, _ = apply_ops(str(dst), ops, FILES_ROOT_ID)
+        assert not errors
+        w.ack(True)
+    assert w.take_kept() == []
+    assert (dst / "Documents" / "long.md").read_text() == text
+
+
+class _Page:
+    """A page's copy of a board's files, and the board: what the board sends
+    is what tests/test_moy_webhost.py's pull says, by hand."""
+
+    def __init__(self, tmp_path, files, theirs=()):
+        self.here, self.board = _files_store(tmp_path, "here"), tmp_path / "board"
+        for rel, data in dict(files, **dict(theirs)).items():
+            for root in (self.board,) if rel in dict(theirs) else (self.here, self.board):
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_bytes(data)
+        self.w = StoreWatcher(str(self.here), root_id=FILES_ROOT_ID, theirs=dict(theirs))
+        self.order = []
+
+    def push(self, refuse=(), sweeps=3, batches=99):
+        for _ in range(sweeps):
+            self.w.sweep()
+            while batches:
+                ops = self.w.take()
+                if not ops:
+                    break
+                batches -= 1
+                out = [i for i, op in enumerate(ops) if op["p"] in refuse]
+                self.order += [(op["p"], "d" if "d" in op or "dc" in op else "w") for op in ops]
+                n, errors, _ = apply_ops(str(self.board), [op for i, op in enumerate(ops)
+                                                          if i not in out], FILES_ROOT_ID)
+                assert not errors
+                self.w.ack(True, json.dumps({"ok": n, "err": [[i, "no"] for i in out]}))
+
+    def on_board(self):
+        return {p.relative_to(self.board).as_posix(): p.read_bytes()
+                for p in self.board.rglob("*") if p.is_file() and ".moybak" not in p.name}
+
+
+ROM = bytes(range(256)) * 400
+
+
+def test_a_rename_reaches_the_board_new_name_first(tmp_path):
+    """The old name goes once the whole of the new one is there, so a tab closed
+    between two batches leaves the board the file, never neither."""
+    p = _Page(tmp_path, {"Roms/z.bin": ROM, "Documents/a.md": b"a"})
+    (p.here / "Roms/z.bin").rename(p.here / "Roms/b.bin")
+    p.push(batches=1)
+    assert p.on_board()["Roms/z.bin"] == ROM
+    p.push()
+    assert p.on_board() == {"Roms/b.bin": ROM, "Documents/a.md": b"a"}
+    assert p.order[-1] == ("Roms/z.bin", "d")
+    (p.here / "Documents/a.md").unlink()
+    p.push()
+    assert set(p.on_board()) == {"Roms/b.bin"}
+
+
+def test_a_rename_the_board_refuses_leaves_it_the_old_file(tmp_path):
+    p = _Page(tmp_path, {"Roms/z.bin": ROM, "Recordings/one/part0.pcm": ROM,
+                         "Recordings/one/take.json": b"{}"})
+    (p.here / "Roms/z.bin").rename(p.here / "Roms/b.bin")
+    p.push(refuse=("Roms/b.bin",))
+    assert p.on_board()["Roms/z.bin"] == ROM
+    (p.here / "Recordings/one").rename(p.here / "Recordings/two")
+    p.push(refuse=("Recordings/two/part0.pcm",))
+    assert p.on_board()["Recordings/one/part0.pcm"] == ROM
+    # An answer that names fewer errors than it counts refused may be any op.
+    p.w.sweep()
+    assert list(moy_sync_watch.refused('{"ok": 1, "err": [[0, "no"]]}', 3)) == [0, 1, 2]
+    assert list(moy_sync_watch.refused("", 2)) == [0, 1]
+
+
+def test_a_rename_to_a_name_no_batch_carries_leaves_the_board_its_file(tmp_path):
+    """Files' rename of a `.bin` ROM drops the suffix, which is what lets its
+    bytes cross: the board lost the file and got nothing."""
+    p = _Page(tmp_path, {"Roms/z.bin": ROM, "Documents/a.md": b"a"})
+    (p.here / "Roms/z.bin").rename(p.here / "Roms/mine")
+    p.push()
+    (p.here / "Roms/mine").rename(p.here / "Roms/again")
+    p.push()
+    assert p.on_board()["Roms/z.bin"] == ROM
+    # Nothing else is written there, and its own bytes under it are no news.
+    (p.here / "Roms/z.bin").write_bytes(b"other")
+    p.push()
+    assert p.w.take_blocked() == ["Roms/z.bin"] and p.on_board()["Roms/z.bin"] == ROM
+    (p.here / "Roms/z.bin").unlink()
+    p.push()
+    (p.here / "Roms/again").rename(p.here / "Roms/z.bin")
+    p.push()
+    assert p.w.take_blocked() == []
+    assert p.on_board() == {"Roms/z.bin": ROM, "Documents/a.md": b"a"}
+    (p.here / "Roms/z.bin").rename(p.here / "Roms/y.bin")
+    p.push()
+    assert p.on_board() == {"Roms/y.bin": ROM, "Documents/a.md": b"a"}
+
+
+def test_what_the_board_did_not_send_whole_is_never_written_nor_deleted(tmp_path):
+    cut = b"text " * 1000 + b"\xff"
+    p = _Page(tmp_path, {"Documents/a.md": b"a", "Recordings/one/take.json": b"{}"},
+              theirs={"Roms/cut.gb": cut, "Documents/latin.txt": cut,
+                      "Recordings/one/part0.pcm": ROM})
+    (p.here / "Roms").mkdir()
+    (p.here / "Roms/cut.gb").write_text("text")
+    p.push()
+    assert p.w.take_blocked() == ["Roms/cut.gb"]
+    (p.here / "Roms/cut.gb").rename(p.here / "Roms/new.gb")
+    p.push()
+    (p.here / "Roms/new.gb").unlink()
+    (p.here / "Documents/a.md").rename(p.here / "Documents/latin.txt")
+    p.push()
+    (p.here / "Recordings/one").rename(p.here / "Recordings/two")
+    p.push()
+    got = p.on_board()
+    for rel, data in (("Roms/cut.gb", cut), ("Documents/latin.txt", cut),
+                      ("Recordings/one/part0.pcm", ROM), ("Documents/a.md", b"a"),
+                      ("Recordings/two/take.json", b"{}")):
+        assert got[rel] == data, rel
+    # The board's next pull has it whole: it is this page's to edit again.
+    p.w.pulled(["Documents/latin.txt"])
+    (p.here / "Roms/cut.gb").write_text("mine")
+    p.push()
+    assert p.on_board()["Roms/cut.gb"] == b"mine"
+
+
+def test_which_files_stay_in_the_browsers_storage():
+    """A person's, from BIG on, the Trash's included (moy_ufiles.h's folder,
+    which the store reads back at the next start)."""
+    big = moy_sync.BIG
+    for rel in ("Roms/psx/disc.bin", ".Trash/roms/disc.bin"):
+        assert moy_sync.local_big(FILES_ROOT_ID, rel, big)
+        assert not moy_sync.local_big(FILES_ROOT_ID, rel, big - 1)
+        assert moy_sync.local_folder(FILES_ROOT_ID, rel.rpartition("/")[0])
+    for rel in ("disc.bin", "Roms/../x"):
+        assert not moy_sync.local_big(FILES_ROOT_ID, rel, big)
+    assert not moy_sync.local_big("carts", "x.moy/data.bin", big)
+
+
+def test_a_watcher_over_a_boards_files_never_names_one_it_cannot_carry(tmp_path):
+    """A page a board serves has no road for such a file: neither its bytes
+    nor its deletion leave the page."""
+    root = _files_store(tmp_path)
+    p = root / "Roms" / "a.gb"
+    p.parent.mkdir()
+    p.write_bytes(b"\xff\xfe")
+    assert not moy_sync.FILES_ROOT.watch_keeps(False)
+    assert not moy_sync.CARTS_ROOT.watch_keeps(True)
+    w = StoreWatcher(str(root), root_id=FILES_ROOT_ID)
+    p.rename(p.with_name("b.gb"))
+    w.sweep()
+    assert w.take_kept() == [] and w.take() is None
+
+
 def test_the_files_watcher_stamps_the_rooted_protocol(tmp_path):
     root = _files_store(tmp_path)
     w = StoreWatcher(str(root), root_id=FILES_ROOT_ID)

@@ -14,7 +14,7 @@
 #  fragments into the wasm port, structurally unlike the boards' USER_C_MODULES
 #  cmake), the runner's own authored modules (web_boot.py /
 #  web_canvas.py / gpio_link.py / update_link.py / carts_link.py / web_p8.py /
-#  media_link.py / page_link.py / wifi_link.py / web_vfs.py),
+#  media_link.py / page_link.py / wifi_link.py / trash_link.py / web_vfs.py),
 #  which build.sh copies by name the way a board's tracked modules/ files
 #  simply exist -- and the p8 importer
 #  (#194), the one set of modules staged out of `tools/`: the two VENDORED files
@@ -38,17 +38,19 @@ blit_game), picked at boot. So unlike the S3 it stages wm_windowed.py, and
 unlike both boards it keeps host_api.py -- deliberately
 portable, the wasm head's cart API -- and input.py, the host InputState
 web_input decodes into."""
-font_tier = ["handheld", "desktop"]
+font_tier = ["handheld", "desktop", "tap"]
 font_why = """
 `tools/make_font.py module` freezes the board's font set as `fonts_data`, the
 way every console board does, with the icon sets' files beside it
 (tools/make_icons.py). The browser runs both board arrangements, each on its
 board's metric class: the handheld 320x240 declares no glass, as the T-Deck
 declares none, so it lays out on the handheld's metrics
-(`layout_base.class_of(None)`); the 1024x600 desk declares the Waveshare P4's
+(`layout_base.class_of(None)`); a phone's touch page declares the Guition
+S3's glass ([panel] touch_glass), the handheld's metrics at that board's tap
+floor; the 1024x600 desk declares the Waveshare P4's
 7-inch glass ([panel] desk_glass), so it lays out on the desk's. The
-image therefore carries both tiers' faces and icon masks, the union of what
-the T-Deck and the P4 freeze, and `iconsets.carried` and every theme role
+image therefore carries both tiers' faces and icon masks and the tap floor's
+two faces, the union of what the T-Deck, the Guition S3 and the P4 freeze, and `iconsets.carried` and every theme role
 resolve here as on that board's glass (tests/test_web_look_parity.py holds
 the sets and the number to the boards', tests/test_web_fonts.py runs the
 real wasm in both arrangements)."""
@@ -56,8 +58,11 @@ real wasm in both arrangements)."""
 [panel]
 # No glass of its own: the board whose glass the browser's desk declares, at
 # that board's pixel density at any page size (`web_boot.glass_in`), handed
-# to the runtime as `board_values.DESK_GLASS`.
+# to the runtime as `board_values.DESK_GLASS`; and the one a touch page below
+# the desk's room declares (a phone, whose console is that board's portrait
+# handheld with a taller glass), `board_values.TOUCH_GLASS`.
 desk_glass = "esp32_p4_wifi6_touch_lcd_7b"
+touch_glass = "guition_jc3248w535"
 
 # ---------------------------------------------------------------------------
 

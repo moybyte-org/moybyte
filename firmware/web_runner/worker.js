@@ -37,8 +37,9 @@
 //   {t:"kept", state}    the page's answer to {t:"keep"}: "granted" | "denied"
 //   {t:"carts"}          list the cart folders (the export picker)
 //   {t:"export", cart}   zip one cart out of the VFS
-//   {t:"import", name, buf}  a dropped file into the store: an MP3 (Music), a .moy zip, or a
-//                        PICO-8 .p8 / .p8.png, which is CONVERTED first (#194)
+//   {t:"import", name, file}  a dropped File into the store: an MP3 (Music), a .moy zip, a
+//                        PICO-8 .p8 / .p8.png, which is CONVERTED first (#194), or
+//                        any other file, into its shared folder (a ROM into Roms)
 //   {t:"edit", cart, tab}  open a cart in the Editor (the import report's
 //                        action); `tab` optionally lands on paint/map/music
 //   {t:"open", cart}     play a cart the console holds, as ?cart= does at boot
@@ -133,6 +134,7 @@ let mp = null, step = null, applyEvents = null, assets = null, reload = null;
 // The drop's and the export's Python entry points (#194), bound at boot like
 // the rest.
 let importP8Json = null, p8Target = null, importArchiveJson = null, exportCart = null, dropKind = null;
+let dropFile = null;
 let editCart = null, openCart = null, stateJson = null;
 let wantAssets = false;   // an assets request that arrived before the VM was up
 let idleCollect = null;
@@ -149,7 +151,9 @@ let fbAddr = null, fbLen = null;
 // for is inside the body, chosen by web_boot, and the disable-on-404 above is
 // about the ENDPOINT, not about either store. Whether the files half runs at
 // all is settled once at boot by the files.json fetch (see writeFiles).
-let syncPoll = null, syncAck = null, syncOff = null, syncRoot = null, syncTooBusy = null, rescan = null;
+let syncPoll = null, syncKept = null, syncAck = null, syncOff = null, syncRoot = null, syncTooBusy = null,
+    syncTheirs = null, syncBlocked = null, syncLanded = null, rescan = null,
+    trashWants = null, trashOwes = null, trashPulled = null, trashListed = null;
 let openJson = null, openSaid = null;
 let syncBusy = false, lastSyncAt = 0;
 const SYNC_MS = 1000;
@@ -584,6 +588,23 @@ export function installCartEngine(M) {
         }
         return out;
     }
+    // The table's `read`, a long one made in pieces, so a game's file is in the
+    // page once, in the cart's memory, and never whole in the VM's beside it.
+    function pieced(table) {
+        const read = table.read;
+        if (read) table.read = (name, n, at, dst, len) => {
+            let got = 0;
+            do {
+                const k = len > WINDOW ? Math.min(WINDOW, len - got) : len;
+                const r = read(name, n, at + got, dst + got, k);
+                if (r <= 0) return got || r;
+                got += r;
+                if (r < k) break;
+            } while (got < len);
+            return got;
+        };
+        return table;
+    }
     M.moyEngine = {
         // Compile and instantiate the cart (the session's load, which the host
         // half has already checked against SPEC.md 16's shape). "" when it
@@ -605,7 +626,7 @@ export function installCartEngine(M) {
                 // first malloc.
                 const module = new WebAssembly.Module(bytes);
                 if (!imports) {
-                    imports = { moy: adapters(C.natives) };
+                    imports = { moy: pieced(adapters(C.natives)) };
                     if (C.appNatives) imports["moybyte.app"] = adapters(C.appNatives);
                     for (let i = 0; C.extModule && C.extModule(i); i++)
                         imports[cstr(C.extModule(i))] = adapters((cp) => C.extNatives(i, cp));
@@ -630,6 +651,19 @@ export function installCartEngine(M) {
                 if (h === 0) ex._init();
                 else if (h === 1) ex._update(dt);
                 else ex._draw();
+                return null;
+            } catch (e) {
+                if (!(e instanceof Error)) throw e;
+                return String(e.message || e);
+            }
+        },
+        // A compiled cart's `world_event` (the C face's moy_wasm_session_event),
+        // answered as a hook is.
+        event(id, self, other) {
+            const fn = instance.exports.world_event;
+            if (!fn) return "the module exports no world_event(i32, i32, i32)";
+            try {
+                fn(id, self, other);
                 return null;
             } catch (e) {
                 if (!(e instanceof Error)) throw e;
@@ -809,6 +843,161 @@ export function installCommandEngine(M) {
     };
 }
 
+// THE BIG FILES. A person's file of moy_sync.BIG or more (a ROM, a disc, a
+// recording, a long text) stays in the browser's storage while the console
+// runs: the VFS holds a node with its name, size and date and none of its
+// bytes, and a read takes them from the storage at the place it asks for. The
+// node is MEMFS's own with its `read` turned to the store's File
+// (FileReaderSync: the VM cannot wait, and a File is read by any number of
+// tabs at once, OPFS's and IndexedDB's alike, where a sync access handle is
+// made asynchronously and is one tab's), so a listing, a stat, a rename, a move
+// and a delete are the VFS's as any file's.
+//
+//   A READ goes through one WINDOW a file holds while it is open: a disc read
+//     by the sector asks the storage once every WINDOW bytes. One as long as
+//     the window goes straight to who asked.
+//   A WRITE makes the node an ordinary memory file again: emptied first, as
+//     every whole-file write does, without reading it, else read whole
+//     (WARM_MAX at most: EFBIG). The sweep names it changed and it goes back
+//     to the storage (keepOne).
+//   A COPY (moy_fs_clone: Files' Duplicate, the shell's cp) is a node over the
+//     same File until the pump has copied it in the storage.
+//   THE PLACES. `held` has each node's place in the store; the pump (bigPump)
+//     follows a node the VFS moved or let go, before the sweep's batch goes
+//     out. A File dies with its path, so a move gives the node the new one
+//     with the frame loop held (still), and a file still open is deleted once
+//     it is closed.
+const WINDOW = 262144, WARM_MAX = 33554432;
+const E_FBIG = 22, E_IO = 29;             // emscripten's errno values
+
+function bigFiles(FS, vfs) {
+    // node -> its place in the store: a path, a parked file's handle, or null
+    // for a copy the store has yet to make
+    const held = new Map();
+    const empty = new Uint8Array(0);
+    let own = null;                      // MEMFS's ops for a file
+    const node = (path) => {
+        try { return FS.lookupPath(path).node; } catch (e) { return null; }
+    };
+    const bytes = (file, at, n) => {
+        try {
+            const b = new Uint8Array(new FileReaderSync().readAsArrayBuffer(file.slice(at, at + n)));
+            if (b.length === n) return b;
+        } catch (e) { console.log("[moy] files: " + file.name + " not read -- " + e); }
+        throw new FS.ErrnoError(E_IO);
+    };
+    const warm = (n, whole) => {
+        if (whole && n.usedBytes > WARM_MAX) throw new FS.ErrnoError(E_FBIG);
+        n.contents = whole ? bytes(n.file, 0, n.usedBytes) : empty;
+        if (!whole) n.usedBytes = 0;
+        n.file = n.win = null;
+        n.node_ops = own.node;
+        n.stream_ops = own.stream;
+    };
+    const ops = () => ({
+        node: Object.assign({}, own.node, {
+            setattr(n, a) {
+                if (n.file && a.size !== undefined) warm(n, a.size > 0);
+                own.node.setattr(n, a);
+            },
+        }),
+        // An open stream keeps the ops it opened with, so each asks the node.
+        stream: Object.assign({}, own.stream, {
+            read(st, buf, off, len, pos) {
+                const n = st.node;
+                if (!n.file) return own.stream.read(st, buf, off, len, pos);
+                const end = Math.min(pos + len, n.usedBytes);
+                let at = pos;
+                while (at < end) {
+                    if (end - at >= WINDOW) {
+                        buf.set(bytes(n.file, at, WINDOW), off + at - pos);
+                        at += WINDOW;
+                        continue;
+                    }
+                    let w = n.win;
+                    if (!w || at < w.at || at >= w.at + w.b.length) {
+                        const from = at - at % 65536;
+                        w = n.win = { at: from, b: bytes(n.file, from,
+                                                         Math.min(WINDOW, n.usedBytes - from)) };
+                    }
+                    const k = Math.min(end, w.at + w.b.length) - at;
+                    buf.set(w.b.subarray(at - w.at, at - w.at + k), off + at - pos);
+                    at += k;
+                }
+                return Math.max(0, end - pos);
+            },
+            write(st, ...a) {
+                if (st.node.file) warm(st.node, true);
+                return own.stream.write(st, ...a);
+            },
+            mmap(st, ...a) {
+                if (st.node.file) warm(st.node, true);
+                return own.stream.mmap(st, ...a);
+            },
+            close(st) { st.node.win = null; },
+        }),
+    });
+    let mine = null;
+    const big = {
+        held, node: (rel) => node(vfs + "/" + rel),
+        // `n`'s bytes left to `file`, which the store has at `rel`.
+        leave(n, rel, file) {
+            if (!own) {
+                own = { node: n.node_ops, stream: n.stream_ops };
+                mine = ops();
+            }
+            n.contents = empty;
+            n.usedBytes = file.size;
+            n.mtime = n.ctime = file.lastModified;
+            n.file = file;
+            n.win = null;
+            n.node_ops = mine.node;
+            n.stream_ops = mine.stream;
+            held.set(n, rel);
+        },
+        // `file` at `rel` of the VFS and of the store.
+        put(rel, file) {
+            const path = vfs + "/" + rel;
+            mkdirs(dirOf(path));
+            FS.writeFile(path, empty);
+            big.leave(node(path), rel, file);
+        },
+        // Where the VFS has `n`: its path under the root, null once it is
+        // gone, "" anywhere else.
+        at(n) {
+            const top = node(vfs);
+            let rel = "";
+            for (; n !== top; n = n.parent) {
+                if (n.parent === n) return "";
+                if (n.parent.contents[n.name] !== n) return null;
+                rel = rel ? n.name + "/" + rel : n.name;
+            }
+            return rel;
+        },
+        open: (n) => FS.streams.some((st) => st && st.node === n),
+        warm(n) { if (n.file) warm(n, true); },
+        // A copy of the big file at `from`, or false for any other.
+        clone(from, to) {
+            const src = node(from);
+            if (!src || !src.file || node(to) === src) return false;
+            try { FS.writeFile(to, empty); } catch (e) { return false; }
+            const n = node(to);
+            if (!big.at(n)) return false;       // not among the files: bytes
+            big.leave(n, null, src.file);
+            return true;
+        },
+        // Every node out of the VFS, and back (siteDoor).
+        away() {
+            const out = [...held].map(([n, rel]) => [rel, n.file]);
+            for (const [rel] of out) FS.unlink(vfs + "/" + rel);
+            held.clear();
+            return out;
+        },
+        back(files) { for (const [rel, file] of files) big.put(rel, file); },
+    };
+    return big;
+}
+
 function mkdirs(p) {
     let cur = "";
     for (const part of p.split("/")) {
@@ -835,8 +1024,14 @@ let installRecord = null;
 // the page's channel's within it (moy_store.channelNav), set by init before
 // anything is seeded.
 let opfsNav = navigator;
+// The files root's big files (bigFiles), in a page that keeps its own.
+let bigs = null;
 // The roots initStore seeded, which web_boot builds its watchers over.
 let seededRoots = null;
+// What the board's first pulls did not send whole, by root id (writePull).
+const theirs = {};
+// What the board's Trash holds, as web_boot.store_mode takes it (askTrash).
+let boardTrash = "";
 
 function writeStore(root, files) {
     // mkdirs(root) even for an empty set: a root with no files YET (a board's
@@ -849,10 +1044,28 @@ function writeStore(root, files) {
     for (const rel in files) {
         const data = store.fileData(files[rel]);   // text, or a cover's bytes
         if (data === null) continue;
+        if (data instanceof Blob) { bigs.put(rel, data); continue; }
         const full = root + "/" + rel;
         mkdirs(full.slice(0, full.lastIndexOf("/")));
         mp.FS.writeFile(full, data);
     }
+}
+
+// A pull of root `r` a board answered, `doc`, into the VFS, or of what lies
+// under `pre` alone. A null is a file the board holds and did not send whole
+// (moy_webhost.c, THE PULLS): an older copy here goes, and the VM is told its
+// name, so no batch writes over it (StoreWatcher's `theirs`).
+function writePull(r, doc, pre = "") {
+    const files = {}, held = [];
+    for (const rel in doc) {
+        if (!rel.startsWith(pre)) continue;
+        if (doc[rel] !== null) { files[rel] = doc[rel]; continue; }
+        held.push(rel);
+        try { mp.FS.unlink(r.vfs + "/" + rel); } catch (e) { /* no copy here */ }
+    }
+    writeStore(r.vfs, files);
+    if (syncTheirs) syncTheirs(r.id, JSON.stringify(held), pre);
+    else theirs[r.id] = held;                // the watchers' at their start (store_mode)
 }
 
 // `d` is the DETAIL -- how many files moved and how long it took. It rides the
@@ -907,7 +1120,7 @@ function keptAnswer(state) {
 async function seedRoot(root, data, site) {
     data = data || {};
     if (!site) {                             // board mode: the console owns it
-        writeStore(root.vfs, data);
+        writePull(root, data);
         return "board";
     }
     const s = await store.openStore(opfsNav, root.id);
@@ -947,7 +1160,15 @@ async function seedRoot(root, data, site) {
 // order -- each cart's manifest last, so a reload part-way is seeded again.
 // "seed" (a first visit) vs "load" is the evidence the E2E reads back.
 async function seedLocal(root, s, data) {
-    writeStore(root.vfs, await store.readAll(s));
+    const at = [];                       // when the Trash's files were written: its order
+    if (root.songs) {
+        bigs = bigFiles(mp.FS, root.vfs);
+        mp._module.moyClone = bigs.clone;
+    }
+    writeStore(root.vfs, await store.readAll(s, (rel, ms) => {
+        if (rel.startsWith(".")) at.push([root.vfs + "/" + rel, ms]);
+    }));
+    for (const [path, ms] of at) mp.FS.utime(path, ms, ms);
     writeStore(VFS.seed, data);
     mp.runPython("import moy_sync, moy_seed, json\n_moy_seeded = json.dumps(moy_sync.seed_store("
                  + [root.id, VFS.seed, VFS.carts].map((v) => JSON.stringify(v)).join(", ")
@@ -979,6 +1200,7 @@ function bindStore() {
         path: (id, rel, dc) => sync.local_segs(id, rel, dc),
         folder: (id, rel) => sync.local_folder(id, rel),
         song: (rel) => sync.local_song(rel),
+        big: (id, rel, size) => sync.local_big(id, rel, size),
         plain: (name) => ci.plain_name(name),
         record: installRecord,
         stage: ci.STAGE_DIR,
@@ -1017,6 +1239,17 @@ async function initStore(fetched) {
     }
     if (site) await seedWritten();
     if (site) await siteDoor();
+    if (!site && fetched.files) {
+        boardTrash = "null";             // unanswered: each Delete is asked about
+        for (let tries = 1; tries <= GONE_TRIES; tries++) {
+            const names = await askTrash();
+            if (names !== undefined) {
+                boardTrash = names === false ? "" : JSON.stringify(names);
+                break;
+            }
+            await new Promise((ok) => setTimeout(ok, GONE_MS * tries));
+        }
+    }
     if (!site) {
         persist("board", "carts are kept on the console");
     } else if (!anySite) {
@@ -1036,13 +1269,23 @@ async function initStore(fetched) {
     }
 }
 
+// moy_sync's rules for a big file of the files root: whether one stays in the
+// storage, and where the store keeps it.
+function isBig(rel, size) { return mp.pyimport("moy_sync").local_big("files", rel, size); }
+function mayPlace(rel) { return mp.pyimport("moy_sync").local_segs("files", rel) > 0; }
+
 // The store's format door (moy_sync.site_door: moy_seed's steps, the backup
 // export first), run once every root is in the VFS and before the console
 // boots; each file it wrote goes into its root's store of record, in the
 // order written, so a reload part-way steps again from where the store is.
+// The big files are out of the VFS meanwhile: they never left the storage, so
+// no step touches them and the export need not hold them.
 async function siteDoor() {
-    mp.runPython("import moy_sync, json\n_moy_door = json.dumps(moy_sync.site_door("
-                 + JSON.stringify(VFS.carts) + "))\n");
+    const away = bigs ? bigs.away() : [];
+    try {
+        mp.runPython("import moy_sync, json\n_moy_door = json.dumps(moy_sync.site_door("
+                     + JSON.stringify(VFS.carts) + "))\n");
+    } finally { if (bigs) bigs.back(away); }
     const wrote = JSON.parse(mp.globals.get("_moy_door"));
     mp.runPython("del _moy_door");
     for (const [id, rel] of wrote) {
@@ -1165,21 +1408,69 @@ function exportZip(cart) {
 
 // A dropped song into this browser's music folder, where Music finds it; a
 // board-served page's songs are the board's own.
-async function importSong(name, buf) {
+async function importSong(name, file) {
     if (mode === "board") throw new Error("songs play from the console's own music folder");
     const s = opfsStores.files;
     if (!s) throw new Error("this browser keeps no songs");
-    const kept = await opfsSerial(() => store.keepSong(s, name, new Uint8Array(buf)));
-    if (!kept) throw new Error("not a song: " + name);
+    const base = String(name).slice(String(name).lastIndexOf("/") + 1);
+    const land = await pour(s, s.root.songs + "/" + base, base, file);
+    await opfsSerial(land);
     await mediaList(siteSongs);
-    return "added " + kept + " to your music";
+    return "added " + base + " to your music";
+}
+
+// A user file into its shared folder, as the VM names it (web_boot.drop_file_json):
+// kept in the files store, and in the VFS, so the console has it now: a big
+// one's name there, a small one's bytes. A page a board serves keeps no files
+// of its own.
+async function importFile(name, file) {
+    if (mode === "board") throw new Error("a file goes onto the console from the console");
+    if (!dropFile) throw new Error("this console cannot import files yet");
+    const s = opfsStores.files;
+    if (!s) throw new Error("this browser keeps no files");
+    const t = JSON.parse(dropFile(String(name || "")));
+    if (t.error) throw new Error(t.error);
+    const rel = t.folder + "/" + t.name;
+    const land = await pour(s, rel, t.name, file);
+    await opfsSerial(() => still(async () => {
+        await clearPlace(s, rel);
+        const f = await land();
+        writeStore(s.root.vfs, { [rel]: isBig(rel, f.size) ? f : new Uint8Array(await f.arrayBuffer()) });
+    }));
+    return "added " + t.name + " to " + t.folder;
+}
+
+// A dropped file's bytes into the store, the console running on and saying how
+// far it is; the step that puts it in its place. One the browser has no room
+// for leaves nothing behind: refused by the browser's own estimate before a
+// byte is copied, or by its storage on the way.
+async function pour(s, rel, name, file) {
+    const mb = (n) => (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + " MB";
+    const full = (left) => new Error("no room in this browser for " + name + " (" + mb(file.size)
+                                     + (left === undefined ? ")" : ", " + mb(left) + " left)"));
+    let est = null;
+    try { est = await navigator.storage.estimate(); } catch (e) { /* none on plain http */ }
+    if (est && est.quota && est.quota - est.usage < file.size)
+        throw full(Math.max(0, est.quota - est.usage));
+    let at = 0;
+    const said = (done) => {
+        const now = performance.now();
+        if (now - at < P8_BEAT_MS / 2) return;
+        at = now;
+        p8Say("Adding " + name, Math.floor(100 * done / file.size) + "% of " + mb(file.size), P8_SAY_MS);
+    };
+    let land;
+    try { land = await store.keepFile(s, rel, file, said); }
+    catch (e) { throw e && e.name === "QuotaExceededError" ? full() : e; }
+    if (!land) throw new Error("a file cannot be named " + name);
+    return land;
 }
 
 // Which importer a dropped file goes to: the VM's call, from its name and
 // its first bytes (web_boot.drop_kind).
-function dropped(name, buf) {
+async function dropped(name, file) {
     if (!dropKind) throw new Error("this console cannot import yet");
-    const head = buf ? new Uint8Array(buf, 0, Math.min(8, buf.byteLength)) : [];
+    const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
     return dropKind(String(name || ""), JSON.stringify(Array.from(head)));
 }
 
@@ -1358,6 +1649,7 @@ function signInWaitSays(ms) {
 
 let auth = { keys: {}, token: null, board: null, name: "a browser" };
 let authOpen = false;           // the host has no sign-in: plain requests
+let openBoard = false;          // ...and said so itself, as a board's twin does
 // A boot whose sign-in met no answer asks again this many times, the n-th
 // wait n times GONE_MS, before it says the console does not answer.
 const GONE_TRIES = 5, GONE_MS = 1000;
@@ -1447,7 +1739,7 @@ async function hello() {
     if (open || none) {
         if (!sealedOnce && Object.keys(auth.keys).length === 0
             && (open || (await store.probeMode((u, o) => fetch(u, o))) !== "board")) {
-            return { open: true };
+            return { open: true, board: open };
         }
         return { r: open ? { status: 0, doc: {} } : r };
     }
@@ -1498,6 +1790,7 @@ async function signInOnce() {
     let h = await hello();
     if (h.open) {
         authOpen = true;
+        openBoard = h.board;
         if (liveWs && liveWs.readyState === 1) liveUp(liveWs);
         return true;
     }
@@ -1715,6 +2008,18 @@ function crashMessage(e) {
 // where the length is the bytes' (none where the host compressed them).
 async function wasmFetched() {
     if (wasmUrl) return wasmUrl;
+    for (let tries = 1; ; tries++) {
+        try {
+            return await wasmOnce();
+        } catch (e) {
+            if (tries >= GONE_TRIES) throw e;
+            console.log("[moy] the engine's download broke off (" + e + "): asking again");
+            await new Promise((ok) => setTimeout(ok, GONE_MS * tries));
+        }
+    }
+}
+
+async function wasmOnce() {
     const r = await fetch("micropython.wasm").catch(() => null);
     if (!r || !r.ok || !r.body) return undefined;
     const n = r.headers.get("content-encoding") ? 0 : +r.headers.get("content-length") || 0;
@@ -1785,7 +2090,7 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
     // Every root's pull, at the endpoint the VM's registry names: the carts,
     // and the roots firmware before them 404s (the files layer, the console's
     // own documents, the apps' private folders).
-    let pulled, fetched, cartsRes, live = null, probed = false;
+    let pulled = [], fetched, lacks, live = null, probed = false;
     for (let tries = 1; ; tries++) {
         // The live socket first (its probe is open; a host without one
         // answers it 404): where the board takes requests on it (THE
@@ -1800,17 +2105,25 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
                 liveOpen();
             }
         }
-        pulled = await Promise.all(store.roots().map((r) => r.id === "carts"
-            ? gated("/" + r.endpoint) : gated("/" + r.endpoint).catch(none)));
+        // What came whole is not asked for twice.
+        pulled = await Promise.all(store.roots().map((r, i) => pulled[i] && pulled[i].json !== null
+            ? pulled[i] : gated("/" + r.endpoint).catch(none)));
         fetched = {};
         store.roots().forEach((r, i) => { fetched[r.id] = pulled[i].json; });
-        cartsRes = pulled[store.roots().indexOf(store.rootById("carts"))];
-        if (signedIn || authOpen) break;
-        if (authNeed && authNeed.gone) {
-            // NO ANSWER AT ALL (a fetch that failed, a 5xx): a slow phone's
-            // first requests can meet a link or a host still busy with the
-            // boot's downloads, so the boot asks again, saying what it does,
-            // before it says the console does not answer.
+        // A board that has a root sends it whole or not at all: only its 404
+        // says there is none. A static host answers what it likes for the rest.
+        lacks = store.roots().filter((r, i) => pulled[i].json === null
+            && (r.id === "carts" || ((signedIn || openBoard) && pulled[i].status !== 404)));
+        if ((signedIn || authOpen) && !lacks.length) break;
+        if (signedIn || authOpen || (authNeed && authNeed.gone)) {
+            // NO ANSWER AT ALL (a fetch that failed, a 5xx), or a root's
+            // answer did not come whole (a sealed record that does not
+            // open): a slow phone's first requests can meet a link or a
+            // host still busy with the boot's downloads, so the boot asks
+            // again, saying what it does, before it says the console does
+            // not answer. A console is never seeded without a root its
+            // board has: Files would be empty, and what a person made there
+            // would reach the board never.
             if (tries >= GONE_TRIES) break;
             say("Loading your carts");
             await new Promise((ok) => setTimeout(ok, GONE_MS * tries));
@@ -1829,11 +2142,11 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
         await new Promise((ok) => { pairWait = ok; });
         say("Loading your carts");
     }
-    if (!signedIn && !authOpen && cartsRes.json === null) {
-        // The board went away between the page and its pulls: no shelf to
-        // seed, and nothing to sign in to.
+    if (lacks.length) {
+        // The board went away between the page and its pulls, or never sent
+        // a root of its store whole: nothing to seed.
         say("the console does not answer");
-        console.log("[moy] sign-in: the console does not answer");
+        console.log("[moy] sign-in: the console did not send " + lacks.map((r) => r.endpoint).join(", "));
         return;
     }
     await initStore(fetched);
@@ -1856,7 +2169,8 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
         // `mode || ""` and not `mode`: JSON.stringify(null) is the token `null`,
         // which is a NameError in the Python this string becomes.
         + "web_boot.store_mode(" + JSON.stringify(mode || "") + ", "
-        + JSON.stringify(seededRoots || []) + ")\n"
+        + JSON.stringify(seededRoots || []) + ", " + JSON.stringify(JSON.stringify(theirs))
+        + ", " + JSON.stringify(boardTrash) + ")\n"
         // indexes.json: the shelves Get Carts lists and the release it lists
         // official carts from, chosen by whoever SERVES this page.
         + (shelves ? "web_boot.site_sources(" + JSON.stringify(VFS.carts) + ", "
@@ -1894,13 +2208,15 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
         + "web_boot.page_start()\n"
         + "from web_boot import assets_json, step_frame_json, apply_events_json, "
         + "reload_cart, idle_collect, fb_addr, fb_len, "
-        + "sync_poll_json, sync_ack, sync_busy, sync_off, sync_root, store_mode, "
+        + "sync_poll_json, sync_kept_json, sync_ack, sync_busy, sync_off, sync_root, store_mode, "
+        + "sync_theirs, sync_blocked_json, sync_landed, "
+        + "trash_wants_json, trash_owes, trash_pulled, trash_listed, "
         + "open_json, open_said, "
         + "rescan_store, gpio_poll_json, gpio_ack_json, gpio_off, "
         + "update_poll_json, update_wants_poll, update_ack_json, update_off, "
         + "wifi_poll_json, wifi_wants_poll, wifi_ack_json, wifi_moved, "
         + "services_json, carts_poll_json, carts_event_json, "
-        + "import_p8_json, p8_target_json, import_archive_json, export_cart, drop_kind, "
+        + "import_p8_json, p8_target_json, import_archive_json, export_cart, drop_kind, drop_file_json, "
         + "edit_cart, open_cart, state_json, pcm_addr, "
         + "term_enable, term_poll_json, term_feed, term_state, "
         + "live_pump, live_feed, live_state, live_hints, official_hint, store_pulled");
@@ -1913,10 +2229,19 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
     fbAddr = mp.globals.get("fb_addr");
     fbLen = mp.globals.get("fb_len");
     syncPoll = mp.globals.get("sync_poll_json");
+    syncKept = mp.globals.get("sync_kept_json");
     syncAck = mp.globals.get("sync_ack");
     syncOff = mp.globals.get("sync_off");
     syncTooBusy = mp.globals.get("sync_busy");
     syncRoot = mp.globals.get("sync_root");
+    syncTheirs = mp.globals.get("sync_theirs");
+    syncBlocked = mp.globals.get("sync_blocked_json");
+    syncLanded = mp.globals.get("sync_landed");
+    trashWants = mp.globals.get("trash_wants_json");
+    trashOwes = mp.globals.get("trash_owes");
+    trashPulled = mp.globals.get("trash_pulled");
+    trashListed = mp.globals.get("trash_listed");
+    trashListed(boardTrash || "null");
     openJson = mp.globals.get("open_json");
     openSaid = mp.globals.get("open_said");
     rescan = mp.globals.get("rescan_store");
@@ -1928,6 +2253,7 @@ async function init(search, coarse, touches, channel, scheme, signin, rate) {
     importArchiveJson = mp.globals.get("import_archive_json");
     exportCart = mp.globals.get("export_cart");
     dropKind = mp.globals.get("drop_kind");
+    dropFile = mp.globals.get("drop_file_json");
     editCart = mp.globals.get("edit_cart");
     openCart = mp.globals.get("open_cart");
     stateJson = mp.globals.get("state_json");
@@ -2107,6 +2433,7 @@ function pushPump() {
     if (!storeHintAt || storeBusy || !storePulled || now - storeHintAt < STORE_QUIET_MS) return;
     if (outstanding) return;                 // this page's own change goes first
     if (cartsLive.size) return;              // ...and Get Carts' request in hand, which brings its own
+    if (trashOwes()) return;                 // ...and what goes into its Trash
     storeHintAt = 0;
     storeBusy = true;
     storePull().finally(() => { storeBusy = false; });
@@ -2139,10 +2466,55 @@ async function storePull() {
                 if (!Object.keys(docs[0]).some((rel) => rel.startsWith(pre))) rmTree(r.vfs + "/" + n);
             }
         }
-        writeStore(r.vfs, docs[i]);
+        writePull(r, docs[i]);
     });
     HINTS.pulls++;
     try { storePulled(); } catch (e) { }
+    if (boardTrash) await trashAgain();
+}
+
+// THE BOARD'S TRASH (trash_link.py). Its names: a list, null from a board
+// that has none, false from firmware without the question (404), undefined
+// where it did not answer.
+async function askTrash() {
+    try {
+        const r = await sealed("GET", "/trash.json");
+        if (r.status === 404) return false;
+        const doc = r.status === 200 ? sealedJson(r) : null;
+        if (doc) return doc.trash;
+    } catch (e) { }
+    return undefined;
+}
+async function trashAgain() {
+    const names = await askTrash();
+    if (Array.isArray(names)) trashListed(JSON.stringify(names));
+}
+// What its moves left to ask: the files a Restore brought back there, each
+// pulled by itself, and the Trash's names again.
+let trashBusy = false;
+function trashPump() {
+    if (trashBusy || outstanding || !trashWants) return;
+    const doc = trashWants();
+    if (!doc) return;
+    trashBusy = true;
+    trashAsk(JSON.parse(doc)).catch((e) => console.log("[moy] trash: " + e))
+        .finally(() => { trashBusy = false; });
+}
+async function trashAsk(want) {
+    const root = store.rootById("files");
+    for (const rel of want.pull) {
+        const r = await sealed("GET", "/" + root.endpoint + "?f=" + hexUtf8(rel));
+        const doc = r.status === 200 ? sealedJson(r) : null;
+        if (!doc) {
+            self.postMessage({ t: "imported", ok: false,
+                s: rel.slice(rel.lastIndexOf("/") + 1) + " is back on the console, which did not "
+                   + "send it. Load this page again to open it." });
+            continue;
+        }
+        writePull(root, doc, doc[rel] === undefined ? rel + "/" : rel);
+        trashPulled(rel);
+    }
+    if (want.list) await trashAgain();
 }
 
 function wifiPump() {
@@ -2950,7 +3322,7 @@ async function pumpLocal(body) {
                 + JSON.stringify(r.errors[0]));
         persistFails = 0;
         persistBatches++;
-        try { syncAck(1); } catch (e) { }
+        try { syncAck(1, JSON.stringify({ ok: r.applied, err: r.errors })); } catch (e) { }
         sitePersist(rootId + " " + ops.length + " ops in "
                     + (performance.now() - t0).toFixed(1) + "ms");
     } catch (e) {
@@ -2968,6 +3340,138 @@ async function pumpLocal(body) {
     } finally {
         syncBusy = false;
     }
+}
+
+// The files the sweep found changed that no batch carries (a ROM moved or
+// renamed in Files, a recording, whatever is big), written into their store by
+// their bytes; the old name of one goes once the VM hears that the new one is
+// there (syncLanded), and stays where it could not be. A big one then
+// leaves the VFS its name alone, once nothing has it open. One the browser has
+// no room for is said once and stays in this tab.
+const keptLate = new Set();              // the big ones open or changed meanwhile
+function keptPump() {
+    let doc = "";
+    try { doc = syncKept(); }
+    catch (e) { console.log("[moy] persist: " + e); return; }
+    const files = doc ? JSON.parse(doc).files || [] : [];
+    for (const rel of new Set([...files, ...keptLate])) opfsSerial(() => keepOne(rel));
+    keptLate.clear();
+}
+
+async function keepOne(rel) {
+    const s = opfsStores.files;
+    if (!s) return;
+    const t0 = performance.now();
+    const n = bigs.node(rel);
+    if (!n) return;                      // gone again: the sweep finds it
+    if (n.file) { syncLanded("files", rel, 1); return; }     // the storage has it: bigPump's
+    const size = n.usedBytes, big = isBig(rel, size), was = n.mtime;
+    if (big && bigs.open(n)) { keptLate.add(rel); return; }
+    try {
+        const land = await store.keepFile(s, rel, new Blob([n.contents.subarray(0, size)]));
+        if (!land) { syncLanded("files", rel, 0); return; }
+        await still(async () => {
+            await clearPlace(s, rel);
+            const f = await land();
+            // Gone meanwhile, it is the sweep's to delete, once what it became
+            // is kept: it has not landed.
+            if (bigs.node(rel)) syncLanded("files", rel, 1);
+            if (bigs.at(n) !== rel) return;
+            if (n.mtime !== was || n.usedBytes !== size) keptLate.add(rel);
+            else if (big && !bigs.open(n)) bigs.leave(n, rel, f);
+            else if (big) keptLate.add(rel);
+        });
+        persistBatches++;
+        sitePersist("files kept " + rel + " in " + (performance.now() - t0).toFixed(1) + "ms");
+    } catch (e) {
+        syncLanded("files", rel, 0);
+        console.log("[moy] persist: " + rel + " not kept -- " + e);
+        self.postMessage({ t: "imported", ok: false,
+            s: "this browser could not keep " + rel.slice(rel.lastIndexOf("/") + 1) });
+    }
+}
+
+// The frame loop held over `fn`: no step runs while a File is between two
+// paths.
+let stillN = 0;
+async function still(fn) {
+    stillN++;
+    try { return await fn(); } finally { stillN--; }
+}
+
+// The big files the VFS copied, moved or let go since the last sweep, in the
+// store: the copies first, while the File each is made from is there.
+function bigPump() {
+    for (const [n, place] of bigs.held)
+        if (place === null) opfsSerial(() => bigCopied(n));
+    for (const [n, place] of bigs.held)
+        if (place !== null && bigs.at(n) !== place) opfsSerial(() => still(() => bigMoved(n)));
+}
+
+async function bigCopied(n) {
+    const s = opfsStores.files, at = bigs.at(n);
+    if (!s || bigs.held.get(n) !== null) return;
+    if (!n.file || !at || !mayPlace(at)) { bigs.held.delete(n); return; }
+    try {
+        const land = await store.keepFile(s, at, n.file);
+        await still(async () => {
+            await clearPlace(s, at);
+            const f = await land();
+            if (n.file) n.file = f;
+            bigs.held.set(n, at);        // where it went meanwhile is bigMoved's
+        });
+    } catch (e) {
+        console.log("[moy] persist: " + at + " not copied -- " + e);
+        bigs.held.delete(n);
+        if (bigs.at(n) !== null) mp.FS.unlink(mp.FS.getPath(n));
+        self.postMessage({ t: "imported", ok: false,
+            s: "this browser could not copy to " + at.slice(at.lastIndexOf("/") + 1) });
+    }
+}
+
+async function bigMoved(n) {
+    const s = opfsStores.files, place = bigs.held.get(n), at = bigs.at(n);
+    if (!s || place === undefined || place === null || at === place) return;
+    if (at === "") {                     // out of the files: that root's to keep
+        try { bigs.warm(n); } catch (e) { return; }
+    }
+    if (!n.file || at === null) {
+        // Gone, or written over: the store's copy goes, unless a file the
+        // sweep keeps stands there now.
+        if (bigs.open(n) && n.file) return;
+        bigs.held.delete(n);
+        if (typeof place !== "string" || !bigs.node(place)) await store.removeFile(s, place);
+        return;
+    }
+    if (!mayPlace(at)) return;       // a name the store does not take: it keeps the old one
+    try {
+        await clearPlace(s, at);
+        const got = await store.moveFile(s, place, at);
+        n.file = got.file;
+        bigs.held.set(n, at);
+    } catch (e) {
+        console.log("[moy] persist: " + place + " not moved to " + at + " -- " + e);
+        // another tab took it: no later sweep finds it either
+        if (e && e.name === "NotFoundError") bigs.held.delete(n);
+    }
+}
+
+// Whether a node's bytes stand at `rel` of the store.
+function placed(rel) {
+    for (const [n, place] of bigs.held) if (place === rel) return n;
+    return null;
+}
+
+// `rel` of the store free for other bytes: a node whose bytes stand there and
+// that the VFS has elsewhere (two files that swapped names), or that is gone and
+// still read, is parked until its own turn.
+async function clearPlace(s, rel) {
+    const n = placed(rel);
+    if (!n || bigs.at(n) === rel) return;
+    if (!n.file || (bigs.at(n) === null && !bigs.open(n))) { bigs.held.delete(n); return; }
+    const got = await store.moveFile(s, rel, null);
+    n.file = got.file;
+    bigs.held.set(n, got.at);
 }
 
 function cartsPump() {
@@ -3081,9 +3585,7 @@ async function cartsRefold(j) {
         return;
     }
     rmTree(j.root + "/" + j.folder);
-    const files = {}, pre = j.folder + "/";
-    for (const rel in doc) if (rel.startsWith(pre)) files[rel] = doc[rel];
-    writeStore(j.root, files);
+    writePull(store.rootById("carts"), doc, j.folder + "/");
     cartsSay({ id: j.id, kept: 1 });
 }
 
@@ -3360,9 +3862,12 @@ function syncPump() {
         syncPoll = null;
         return;
     }
+    if (bigs) bigPump();
     let body = "";
     try { body = syncPoll(); } catch (e) { return; }
     if (LOOP) longest("sweep", performance.now() - now);
+    if (bigs) keptPump();
+    if (mode === "board") { blockedSaid(); trashPump(); }
     if (!body) { heartbeat(now); holdsSay(now); return; }
     outstanding = true;
     syncBusy = true;
@@ -3410,11 +3915,11 @@ function syncPump() {
                          + "Scan the code in its Settings, Browser console, to pair again.");
                 return;
             }
-            if (ok) { syncOk(now); outstanding = false; syncBusyRun = 0; storeFullSaid(r.text); openRefusedSaid(r.text); }
+            if (ok) { syncOk(now); outstanding = false; syncBusyRun = 0; refusedSaid(r.text); }
             else if (r.status === 503 && goodbye(r.text)) closingSaid(r.text);
             else if (r.status === 503) { syncOk(now); busySaid(); return; }
             else syncFailed(now);
-            try { syncAck(ok ? 1 : 0); } catch (e) { }
+            try { syncAck(ok ? 1 : 0, r.text); } catch (e) { }
         })
         .catch(() => {
             // The board is unreachable, not merely unhappy: no status at all.
@@ -3426,8 +3931,9 @@ function syncPump() {
 
 // A BOARD TOO BUSY FOR A BATCH. A 503 that is not the goodbye is a board
 // that answered with no room for this batch now: a Zero's one heap, which
-// holds a request on the live socket whole (moy_live.c, THE REQUESTS). The
-// batch goes again on the next sweep, the batches after it smaller
+// holds a request on the live socket whole (moy_live.c, THE REQUESTS), or a
+// game that kept its VM from the write (moy_webhost.c, sync_post). The batch
+// goes again on the next sweep, the batches after it smaller
 // (web_boot.sync_busy) down to one op each. A board still too busy for one
 // after SYNC_BUSY_TRIES answers in a row has the batch dropped, as a full
 // store's is (nothing replays), and the person is told that what they saved
@@ -3445,24 +3951,37 @@ function busySaid() {
     try { n = Number(syncTooBusy(1)) || 0; } catch (e) { }
     console.log("[moy] sync: the console stayed too busy for a batch, " + n + " file(s) dropped");
     self.postMessage({ t: "imported", ok: false,
-        s: "The console has no memory free for what you saved: " + n
+        s: "The console was too busy for what you saved: " + n
            + (n === 1 ? " file was" : " files were") + " not saved on it. "
-           + "Free some on it (Settings, Services) and save again." });
+           + "Leave its game or free some memory (Settings, Services), and save again." });
 }
 
-// THE CONSOLE'S STORE IS FULL. A batch its store has no room for is answered
-// 200 with each write refused "OSError: [Errno 28]" (moy_sync_apply.c), and
-// the batch is acked like any other refusal, so nothing replays: the person
-// is told, once per batch, that what they made is in this tab alone.
-function storeFullSaid(text) {
+// WHAT THE CONSOLE REFUSED. A batch the console took is answered 200 with
+// each write it could not keep named, and it is acked like any other, so
+// nothing replays: the person is told, once per batch, that the change is in
+// this tab alone. A full store refuses "OSError: [Errno 28]"
+// (moy_sync_apply.c), a write into what the console holds open "open on the
+// board"; any other reason is said as it came.
+function refusedSaid(text) {
     let err;
-    try { err = (JSON.parse(text || "{}").err) || []; } catch (e) { return; }
-    const full = err.filter((e) => /\[Errno 28\]/.test(String(e && e[1]))).length;
-    if (!full) return;
-    console.log("[moy] sync: the console's storage is full, " + full + " write(s) refused");
-    self.postMessage({ t: "imported", ok: false,
-        s: "The console's storage is full: " + full + (full === 1 ? " file was" : " files were")
-           + " not saved on it. Remove a cart there and save again." });
+    try { err = ((JSON.parse(text || "{}").err) || []).map((e) => String(e && e[1])); } catch (e) { return; }
+    const full = err.filter((e) => /\[Errno 28\]/.test(e)).length;
+    const held = err.filter((e) => e === "open on the board").length;
+    const rest = err.filter((e) => !/\[Errno 28\]/.test(e) && e !== "open on the board");
+    const files = (n) => n + (n === 1 ? " file was" : " files were");
+    const say = (log, s) => {
+        console.log("[moy] sync: " + log);
+        self.postMessage({ t: "imported", ok: false, s: s });
+    };
+    if (held) say(held + " write(s) refused, open on the console",
+        "That cart is open on the console: what you changed here was not saved "
+        + "on it. Close it there and edit it again.");
+    if (rest.length) say(rest.length + " write(s) refused, first " + rest[0],
+        "The console could not save what you changed: " + files(rest.length)
+        + " not saved on it (" + rest[0] + "). Save again.");
+    if (full) say("the console's storage is full, " + full + " write(s) refused",
+        "The console's storage is full: " + files(full)
+        + " not saved on it. Remove a cart there and save again.");
 }
 
 // THE TWO WRITERS (runtime/system/open_guard.py, moy_webhost.c): a page a
@@ -3489,18 +4008,16 @@ function holdsSay(now) {
         .finally(() => { syncBusy = false; });
 }
 
-// A batch's write into what the console holds open is refused there "open
-// on the board" (moy_sync_apply.c), acked like any refusal: the person is
-// told once per batch that the change stays in this tab.
-function openRefusedSaid(text) {
-    let err;
-    try { err = (JSON.parse(text || "{}").err) || []; } catch (e) { return; }
-    const held = err.filter((e) => String(e && e[1]) === "open on the board").length;
-    if (!held) return;
-    console.log("[moy] sync: " + held + " write(s) refused, open on the console");
+// A file saved under a name the console has one under that this page was not
+// sent whole (writePull) goes nowhere: the console's stays.
+function blockedSaid() {
+    let doc = "";
+    try { doc = syncBlocked(); } catch (e) { return; }
+    if (!doc) return;
+    const names = JSON.parse(doc).map((rel) => rel.slice(rel.lastIndexOf("/") + 1));
     self.postMessage({ t: "imported", ok: false,
-        s: "That cart is open on the console: what you changed here was not saved "
-           + "on it. Close it there and edit it again." });
+        s: "The console has another " + names.join(", ") + " that this page cannot open: "
+           + "yours was not saved on it. Save it under another name." });
 }
 
 // WHAT AN IDLE PAGE ASKS. With nothing to push there is no POST, and with no
@@ -3593,6 +4110,7 @@ function expected(head, body, go) {
 let nextAt = 0, lastStep = 0, simTime = 0, wallFrom = 0;
 function loop() {
     if (!running) return;
+    if (stillN) { setTimeout(loop, 1); return; }
     const now = performance.now();
     if (nextAt && now < nextAt - 1) {
         setTimeout(loop, Math.max(0, nextAt - now));
@@ -3646,20 +4164,23 @@ function loop() {
         if (LOOP) longest("step", _d);
         const sounded = shipPCM();
         if (s && (s.indexOf('"clip"') >= 0 || s.indexOf('"ask"') >= 0
-                  || s.indexOf('"cursor"') >= 0 || s.indexOf('"text"') >= 0
-                  || s.indexOf('"unsaved"') >= 0)) {
+                  || s.indexOf('"cursor"') >= 0 || s.indexOf('"unsaved"') >= 0
+                  || s.indexOf('"paste_at"') >= 0 || s.indexOf('"keys"') >= 0)) {
             // A copy in the console: the page puts its text on the browser's
             // clipboard. An ask of a console row: the page does it
             // (page_link.py). The pointer's shape turned: the page sets its
-            // CSS cursor. Text mode turned: the page opens or closes the
-            // phone's keyboard. Each from a message of its own, since the
-            // page keeps only its newest frame.
+            // CSS cursor. A held finger's menu shows or drops its Paste row:
+            // the page reads the browser's clipboard in the tap that lands
+            // there. A finger's typing begins or ends: the page brings the
+            // phone's keyboard. Each from a message of its own, since the page keeps
+            // only its newest frame.
             const o = JSON.parse(s);
             if (o.clip !== undefined) self.postMessage({ t: "clip", s: o.clip });
             if (o.ask) self.postMessage({ t: "ask", a: o.ask });
             if (o.cursor) self.postMessage({ t: "cursor", c: o.cursor, i: o.cimg || null });
-            if (o.text !== undefined) self.postMessage({ t: "text", on: !!o.text });
             if (o.unsaved !== undefined) self.postMessage({ t: "unsaved", on: !!o.unsaved });
+            if (o.paste_at !== undefined) self.postMessage({ t: "paste_at", r: o.paste_at || null });
+            if (o.keys !== undefined) self.postMessage({ t: "keys", k: o.keys || null });
             if (!o.paint) s = "";
         }
         if (s) { WP.painted++; WP.bytes += s.length; shipFrame(s); }
@@ -3780,7 +4301,7 @@ self.onmessage = async (ev) => {
             if (got[0].wait >= 0) { say(signInWaitSays(got[0].wait)); return; }
             const docs = got.map((r) => r.status === 200 ? sealedJson(r) : null);
             if (!docs[0]) { say("the console did not send its carts"); return; }
-            roots.forEach((r, i) => { if (docs[i]) writeStore(r.vfs, docs[i]); });
+            roots.forEach((r, i) => { if (docs[i]) writePull(r, docs[i]); });
             reload();
             self.postMessage({ t: "assets", json: assets() });
         } else if (m.t === "pod") {
@@ -3802,12 +4323,15 @@ self.onmessage = async (ev) => {
             }
         } else if (m.t === "import") {
             try {
-                const kind = dropped(m.name, m.buf);
+                const kind = await dropped(m.name, m.file);
                 if (kind === "song") {
-                    const s = await importSong(m.name, m.buf);
+                    const s = await importSong(m.name, m.file);
+                    self.postMessage({ t: "imported", ok: true, s: s });
+                } else if (kind === "file") {
+                    const s = await importFile(m.name, m.file);
                     self.postMessage({ t: "imported", ok: true, s: s });
                 } else if (kind === "p8") {
-                    const r = await importP8(m.name, m.buf);
+                    const r = await importP8(m.name, await m.file.arrayBuffer());
                     if (!r.ok) {
                         self.postMessage({ t: "imported", ok: false,
                             s: "could not import " + m.name, report: r.report });
@@ -3821,7 +4345,7 @@ self.onmessage = async (ev) => {
                             report: r.report, dir: r.dir });
                     }
                 } else {
-                    const r = await importZip(m.name, m.buf);
+                    const r = await importZip(m.name, await m.file.arrayBuffer());
                     self.postMessage({ t: "imported", ok: true,
                         s: "imported " + r.dir + " into your carts" });
                 }

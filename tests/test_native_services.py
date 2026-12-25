@@ -100,6 +100,18 @@ def test_a_native_service_is_started_listed_and_stopped_as_any_service(svc):
     assert not s._poll                              # gone with the last service
 
 
+def test_a_queue_closed_under_a_native_service_ends_it(svc):
+    """The event descriptor hangs up, as at its stop: no wake can come any
+    more, and a poll that answered otherwise at once would never rest."""
+    ws, s, cart, peer = svc
+    pid = S.start_cart(ws, cart, s)
+    p = s.procs[pid]
+    assert _polled(s, lambda: moy_evq.send(peer, "elf.svc", "ping", "[1]")[0] == 1)
+    moy_evq.close(pid)
+    assert _polled(s, lambda: p.state == S.EXITED), p.state
+    assert p.code == 0
+
+
 def test_its_app_calls_are_answered_on_the_vms_task(svc):
     """moy_notify from the service's own task is the kernel's notification
     queue's (native/moy_kernel/moy_notes.h), taken into the list as the

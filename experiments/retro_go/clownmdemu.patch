@@ -1,0 +1,56 @@
+diff --git a/source/clownmdemu.h b/source/clownmdemu.h
+index 192d810..b56f099 100644
+--- a/source/clownmdemu.h
++++ b/source/clownmdemu.h
+@@ -196,14 +196,22 @@ typedef struct ClownMDEmu_State
+ 
+ 		struct
+ 		{
++#ifdef CLOWNMDEMU_NO_MEGA_CD
++			cc_u16l buffer[1]; /* A cartridge alone: nothing reads it. */
++#else
+ 			cc_u16l buffer[0x40000];
++#endif
+ 			cc_u8l bank;
+ 			cc_u8l write_protect;
+ 		} prg_ram;
+ 
+ 		struct
+ 		{
++#ifdef CLOWNMDEMU_NO_MEGA_CD
++			cc_u16l buffer[1];
++#else
+ 			cc_u16l buffer[0x20000];
++#endif
+ 			cc_bool in_1m_mode;
+ 			cc_bool dmna, ret;
+ 		} word_ram;
+diff --git a/source/vdp.c b/source/vdp.c
+index 363d91d..563df7b 100644
+--- a/source/vdp.c
++++ b/source/vdp.c
+@@ -128,6 +128,10 @@ static void WriteVRAM(VDP* const vdp, const cc_u32f address, const cc_u8f value)
+ 
+ 	const cc_u32f decoded_address = DecodeVRAMAddress(state, address);
+ 
++#ifdef CLOWNMDEMU_VRAM_HOOK
++	gen_vram_write();
++#endif
++
+ 	/* Update sprite cache if we're writing to the sprite table */
+ 	/* TODO: Do DMA fills and copies do this? */
+ 	const cc_u32f sprite_table_index = address - GetSpriteTableAddress(state);
+diff --git a/source/vdp.h b/source/vdp.h
+index 3993a7e..3ca03fb 100644
+--- a/source/vdp.h
++++ b/source/vdp.h
+@@ -178,6 +178,9 @@ typedef struct VDP_State
+ 		cc_u8l forced_layer;
+ 	} debug;
+ 
++#ifdef CLOWNMDEMU_VRAM_HOOK
++	cc_u32l vram_alignment; /* What follows starts on a word, so a tile's row can be read as one. */
++#endif
+ 	cc_u8l vram[0x10000];
+ 	cc_u16l cram[VDP_PALETTE_LINE_LENGTH * VDP_TOTAL_PALETTE_LINES];
+ 	/* http://gendev.spritesmind.net/forum/viewtopic.php?p=36727#p36727 */

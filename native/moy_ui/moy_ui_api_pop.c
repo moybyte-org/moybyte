@@ -61,7 +61,9 @@ static void wash_view(const moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_
 // room, its body cut to that room (pop_body: it scrolls to focus, a fade at
 // the cut edge). An anchor that is a point (a finger's, `h` 0) starts the
 // card there and slides it to fit whole where the surface has the room, as
-// a phone's context menu does.
+// a phone's context menu does. An anchor with no room for a row on either
+// side (it fills the surface) has the card inside it, at the surface's foot.
+// A body that cannot scroll (c->pop.whole) slides as a point's does.
 // How far a popover's card keeps off the surface's sides: one hung from
 // ui.at's rect the page's gutters (8 px at the scale, 12 on the desk), any
 // other the modal band.
@@ -110,8 +112,11 @@ static moy_ui_box_t pop_place(moy_ui_ctx_t *c, const moy_ui_keep_t *kb, int body
         int below = y1 - top, above = foot - y0;
         int dn = 2 * pad + bh <= below || (2 * pad + bh > above && below >= above);
         int room = dn ? below : above;
-        if (a.h == 0 && 2 * pad + bh > room && 2 * pad + bh <= y1 - y0) {
+        if ((a.h == 0 || c->pop.whole) && 2 * pad + bh > room && 2 * pad + bh <= y1 - y0) {
             y = dn ? y1 - (2 * pad + bh) : y0;
+        } else if (room < 2 * pad + (bh < rh ? bh : rh)) {
+            bh = pop_body(c, kb, bh, y1 - y0 - 2 * pad, rh);
+            y = y1 - (2 * pad + bh);
         } else {
             bh = pop_body(c, kb, bh, room - 2 * pad, rh);
             y = dn ? top : foot - (2 * pad + bh);
@@ -174,7 +179,7 @@ int mua_lend(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t t, int kind) 
         h = H - y;
     }
     struct moy_ui_lent *l = (struct moy_ui_lent *)moy_kalloc(
-        sizeof(*l) + (size_t)t.w * (size_t)h * sizeof(uint16_t),
+        sizeof(*l) + (size_t)t.w * (size_t)h * sizeof(uint16_t), MOY_LIFE_KEPT,
         MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
     if (l == NULL) {
         return 0;
@@ -346,6 +351,7 @@ int moy_ui_api_popover(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id
     if (id.n == 0) {
         if (c->n_nest && c->nest[c->n_nest - 1].kind == 3) {
             int used = c->nest[c->n_nest - 1].used;
+            int most = c->page.w - 2 * pop_lp(c);   // a button row wider than this stacks
             moy_ui_keep_t *pk = mua_page_keep(c);
             int took = mua_nest_close(c, s, 3);
             int bw = c->brow_w;
@@ -354,6 +360,7 @@ int moy_ui_api_popover(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id
             // deepest row middle plus half the fade above it, so the top
             // of a row's words shows over the fade
             int peek = c->pop.cut > 0 && took > c->pop.cut && !c->pop.inside ? c->pop.peek : 0;
+            int first = c->pop.hide || mua_lent_of(c, 3) != NULL;
             if (mua_lent_of(c, 3) != NULL) {
                 if (pk != NULL) {
                     pk->peek = (int16_t)peek;   // its first frame lands cut there
@@ -368,6 +375,7 @@ int moy_ui_api_popover(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id
             }
             c->pop.cut = 0;
             if (bw != c->brow_was) {
+                c->pop.again = first && (bw <= most) != (c->brow_was <= most);
                 c->brow_was = (int16_t)bw;
                 c->owe = 1;             // its button row laid out for other widths
             }
@@ -397,12 +405,14 @@ int moy_ui_api_popover(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id
         c->pop.mid = c->focus_box.w == 0;   // nothing to hang from: centred
         c->pop.placed = 0;
     }
+    c->pop.whole = c->pop.whole_next;
+    c->pop.whole_next = 0;
     moy_ui_box_t a = c->pop.at;
     int fs = c->fs, rh = mua_row_h(c);
     uint32_t pid = mua_hash(id.p, id.n, POPOVER_SALT);
     moy_ui_keep_t *kb = mua_keep_of(c, pid);
     int body = kb != NULL && kb->rows > 0 ? kb->rows : rh;
-    if (!c->modal) {
+    if (!c->modal || c->pop.again) {
         c->owe = 1;                     // its first frame: focus opens in it on the next
     }
     int pad = moy_ui_modal_band(fs, c->cls);
@@ -436,7 +446,8 @@ int moy_ui_api_popover(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id
     // showing it at that size
     c->pop.hide = 0;
     int lent = 0;
-    if (kb == NULL) {
+    if (kb == NULL || c->pop.again) {
+        c->pop.again = 0;
         moy_ui_box_t t = {card.x, (int16_t)(sf.y + gap), (int16_t)w, (int16_t)(sf.h - 2 * gap)};
         if (t.h >= 2 * pad + rh && mua_lend(c, s, t, 3)) {
             lent = 1;
@@ -450,7 +461,8 @@ int moy_ui_api_popover(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id
             if (!c->pop.mid) {
                 int top = a.y + a.h + gap > y0 ? a.y + a.h + gap : y0;
                 int foot = a.y - gap < y1 ? a.y - gap : y1;
-                room = y1 - top >= foot - y0 ? y1 - top : foot - y0;
+                int side = y1 - top >= foot - y0 ? y1 - top : foot - y0;
+                room = side < 2 * pad + rh ? room : side;
             }
             c->pop.cut = (int16_t)(room - 2 * pad > 0 ? room - 2 * pad : 1);
             c->pop.peek = 0;
@@ -510,7 +522,7 @@ int32_t moy_ui_api_menu(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t l
                         const moy_ui_over_t *o) {
     o = mua_over(o);
     mua_group_close(c, s);
-    int fs = c->fs, rh = mua_row_h(c);
+    int fs = c->fs, rh = mua_vrow_h(c);
     // placed: the rows from ui.at's rect's top left, across its width
     int placed = c->has_at;
     moy_ui_box_t at = c->at;
@@ -1107,7 +1119,7 @@ int moy_ui_api_tool(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t icon,
     int slot = moy_ui_icon_slot(icon.p, icon.n), glyph = moy_ui_icon_glyph(icon.p, icon.n);
     moy_ui_span_t word = tool_word(label);
     int stacked;
-    moy_ui_box_t b = mua_place(c, mua_row_h(c), &stacked);
+    moy_ui_box_t b = mua_place(c, mua_ctl_h(c), &stacked);
     int disabled = o->disabled == 1;
     int st = disabled ? 0 : mua_stop(c, mua_id_of(c, o, word), b, 0, mua_name_of(o, word));
     if (st < 0) {

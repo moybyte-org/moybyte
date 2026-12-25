@@ -7,7 +7,7 @@
 
 #include "moy_kmem.h"
 
-#define CTX_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
+#define CTX_ALLOC(n) moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 
 #include "moy.h"
 #include "moy_canvas.h"
@@ -25,6 +25,8 @@ _Static_assert(sizeof(moy_pixel) == sizeof(uint16_t), "the RUN sink lends an RGB
 // by one console from its own start, so a later console (or run) can reach the
 // same number on another theme: the look is rebuilt for each run.
 static uint32_t s_gen, s_gen_serial;
+static uint32_t s_ink_serial;           // the run whose inks (moy_ui_run_inks) s_ink are
+static int16_t s_ink[3];
 
 // The live theme's token row and its name, copied when the generation differs
 // from `have`: native/moy_app/moy_app_wasm.c's. Answers the generation, 0
@@ -105,6 +107,17 @@ static int open_run(run_t *r, moy_canvas *c) {
             moy_ui_shape_use(sh);
             moy_kfree(sh);
         }
+        if (serial == s_ink_serial) {
+            static const uint8_t INKS[][2] = {      // the skin's ink, dim ink and focus ink
+                {MOY_UI_T_INK, 0}, {MOY_UI_T_CHROME_INK, 0}, {MOY_UI_T_TITLE_INK, 0}, {MOY_UI_T_VALUE_INK, 0},
+                {MOY_UI_T_INK_DIM, 1}, {MOY_UI_T_CHROME_INK_DIM, 1}, {MOY_UI_T_SELECTION_INK, 2}, {MOY_UI_T_FOCUS, 2},
+            };
+            for (size_t i = 0; i < sizeof INKS / sizeof INKS[0]; i++) {
+                if (s_ink[INKS[i][1]] >= 0) {
+                    tok[INKS[i][0]] = s_ink[INKS[i][1]];
+                }
+            }
+        }
         moy_ui_look_set(MOY_UI_LOOK_RUN, tok);
         s_gen = gen;
     }
@@ -150,8 +163,8 @@ static int close_run(run_t *r, int rc) {
 //
 // One run at a time, so one context: begun lazily by the first frame of each
 // tick, over the run's snapshot, and reset when a new run opens. The first
-// frame any run draws allocates it (CTX_ALLOC: PSRAM where the board has it)
-// and it is kept: a static would hold its size in internal SRAM from boot on
+// frame any run draws allocates it (the region, moy_kmem.h: PSRAM where the
+// board has it) and it is kept: a static would hold its size in internal SRAM from boot on
 // a console that never runs an app on the UI tree. NULL: none could be had.
 
 static moy_ui_ctx_t *s_ctx;
@@ -162,6 +175,9 @@ static size_t s_paste_n;
 static int32_t s_rep, s_keyrep;            // moy_ui_run_steps', likewise
 static int s_taken;                        // moy_ui_run_keys_taken's, likewise
 static int32_t s_pad;                      // moy_ui_run_pad's, likewise
+static int s_acts;                         // the frame begun last took input that acts after its pass
+static int s_own;                          // moy_ui_run_own's, likewise: 1 its pass is owed
+static int32_t s_own_in[3];
 static int32_t s_role[2];                  // the frame's role keys (moy_ui_run_role_keys)
 static int (*s_hint_fn)(void *, char *, size_t);  // moy_ui_run_hinter's
 static void *s_hint_e;
@@ -192,7 +208,8 @@ static int32_t role_key_of(int32_t ev) {
 static moy_ui_ctx_t *run_ctx(const void *target) {
     const moy_canvas *c = (const moy_canvas *)target;
     uint32_t tick = 0, serial = 0;
-    if (s_ctx == NULL && (s_ctx = CTX_ALLOC(sizeof(*s_ctx))) == NULL) {
+    if (s_ctx == NULL && (s_ctx = moy_kalloc(sizeof(*s_ctx), MOY_LIFE_BOARD,
+                                             MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)) == NULL) {
         return NULL;
     }
     const int32_t *snap = moycore_ui_snap(&tick, &serial);
@@ -203,7 +220,7 @@ static moy_ui_ctx_t *run_ctx(const void *target) {
         s_live = 1;
         (void)moycore_ui_dt_take();         // the clock starts with the run
     }
-    if (tick != s_tick) {
+    if (tick != s_tick || s_own) {
         int32_t in[MOY_UI_IN_LEN] = {0};
         int32_t role = 0;
         int flags = 0;
@@ -226,6 +243,20 @@ static moy_ui_ctx_t *run_ctx(const void *target) {
         in[MOY_UI_IN_REP] = s_rep;
         in[MOY_UI_IN_KEYREP] = s_keyrep;
         s_rep = s_keyrep = 0;
+        if (s_own) {                        // a game's page's pass: what it takes alone
+            s_own = 0;
+            if (!(s_own_in[1] & MOY_UI_RUN_KEYS)) {
+                memset(in, 0, sizeof in);
+                role = 0;
+            }
+            in[MOY_UI_IN_BTN] = in[MOY_UI_IN_BTNP] = s_own_in[0];
+            in[MOY_UI_IN_X] = snap != NULL ? snap[MOYCORE_UI_SNAP_X] : 0;
+            in[MOY_UI_IN_Y] = snap != NULL ? snap[MOYCORE_UI_SNAP_Y] : 0;
+            in[MOY_UI_IN_PTR] = (s_own_in[1] & MOY_UI_RUN_POINTER) && snap != NULL ? snap[MOYCORE_UI_SNAP_PTR] : 0;
+            if (s_own_in[1] & MOY_UI_RUN_MATCH) {
+                flags &= ~MOY_UI_TAP;
+            }
+        }
         if (!s_taken && s_key_fn != NULL && s_key_e != NULL && s_key_serial == s_serial
             && s_key_fn(s_key_e, in, snap != NULL ? snap[MOYCORE_UI_SNAP_KEY_PRESS] : 0)) {
             s_taken = 1;                    // a text editor's document took them
@@ -262,7 +293,7 @@ static moy_ui_ctx_t *run_ctx(const void *target) {
                 }
             }
         }
-        moy_ui_api_begin(s_ctx, in, surf, flags, face_fs(run_face()));
+        s_acts = moy_ui_api_begin(s_ctx, in, surf, flags, face_fs(run_face())) == 0;
         if (s_paste_n > 0) {
             moy_ui_api_paste(s_ctx, s_paste, s_paste_n);
             s_paste_n = 0;
@@ -270,6 +301,19 @@ static moy_ui_ctx_t *run_ctx(const void *target) {
         s_tick = tick;
     }
     return s_ctx;
+}
+
+void moy_ui_run_own(int32_t btnp, int what) {
+    s_own = 1;
+    s_own_in[0] = btnp;
+    s_own_in[1] = what;
+}
+
+void moy_ui_run_inks(const int16_t ink[3]) {
+    uint32_t tick = 0;
+    (void)moycore_ui_snap(&tick, &s_ink_serial);
+    memcpy(s_ink, ink, sizeof s_ink);
+    s_gen = 0;                              // the look is made again
 }
 
 void moy_ui_run_keys_taken(void) {
@@ -316,6 +360,11 @@ static moy_ui_ctx_t *run_ctx_now(void) {
     uint32_t tick = 0, serial = 0;
     const int32_t *snap = moycore_ui_snap(&tick, &serial);
     return snap != NULL && s_ctx != NULL && s_live && serial == s_serial ? s_ctx : NULL;
+}
+
+int moy_ui_run_owes(void) {
+    moy_ui_ctx_t *c = run_ctx_now();
+    return c != NULL && (s_acts || moy_ui_api_owes(c));
 }
 
 const char *moy_ui_run_page_title(void) {

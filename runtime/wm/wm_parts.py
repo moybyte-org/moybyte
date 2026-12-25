@@ -325,10 +325,11 @@ class _PlayerWindowLayer(Layer):
             # already present in BOTH ping-pong buffers (the two full paints any
             # change costs); repainting them measured ~half the quiet frame.
             # Under the system menu's scrim the frame is washed after its
-            # composite, which therefore lands now, not at the present.
+            # composite, and a popover is painted after it: it therefore
+            # lands now, not at the present.
             up = wm._scrim_up()
             wm._draw_player_window(win, True, wm.focus_key == "desktop", dt,
-                                   full=False, defer=not up)
+                                   full=False, defer=not (up or wm._pop_game_next))
             if up and wm._wash_all:
                 # The scrim's first frame: every rect it covers washed once,
                 # the system button's tile as the menu now stands.

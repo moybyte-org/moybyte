@@ -193,6 +193,7 @@ class moy_ui_button_t(_c.Structure):
         ("colors", _c.c_int16 * 3),
         ("app", _c.c_int16),
         ("icon", _c.c_int16),
+        ("trail", _c.c_int16),
     ]
 
 

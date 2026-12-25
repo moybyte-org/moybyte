@@ -144,7 +144,7 @@ struct moy_wasi {
 // -- the host's pieces ------------------------------------------------------------
 
 static void *w_alloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
 }
 
 static void w_free(void *p) {
@@ -708,6 +708,12 @@ static uint32_t w_proc_raise(wasm_exec_env_t e, uint32_t sig) {
 // DESCRIPTOR): fd_read takes one record into its first buffer that is not
 // empty, poll_oneoff waits on it in the one kernel wait (w_poll_oneoff).
 
+// The event descriptor has hung up: the stop asked, or, a service's, its
+// queue closed under it (nothing will wake it again).
+static bool evq_over(const moy_wasi_t *w) {
+    return w->hup || (w->listed && !moy_evq_has(w->pid));
+}
+
 // fd_read on it: a[1] the iovs, a[2] their count, a[3] where the count goes,
 // a[4] 1 to write, a[5] 1 with an offset.
 static void b_evq_read(call_t *c) {
@@ -716,11 +722,11 @@ static void b_evq_read(call_t *c) {
         c->r = c->a[4] ? W_BADF : W_SPIPE;
         return;
     }
-    if (w->pid == 0 || !moy_evq_has(w->pid)) {
+    if (w->pid == 0 || (!w->listed && !moy_evq_has(w->pid))) {
         c->r = W_BADF;
         return;
     }
-    if (w->hup) {
+    if (evq_over(w)) {
         c->r = put32(c, c->a[3], 0) ? W_OK : W_FAULT;     // stopped: its end of file
         return;
     }
@@ -1900,9 +1906,9 @@ static void b_poll(call_t *c) {
             uint16_t hangup = 0;
             if (f != NULL && f->kind == K_EVQ) {
                 c->a[6] = 1;
-                if (s[8] != 1 || w->pid == 0 || !moy_evq_has(w->pid)) {
+                if (s[8] != 1 || w->pid == 0 || (!w->listed && !moy_evq_has(w->pid))) {
                     err = W_BADF;
-                } else if (w->hup) {
+                } else if (evq_over(w)) {
                     hangup = 1;         // __WASI_EVENTRWFLAGS_FD_READWRITE_HANGUP
                 } else if (moy_evq_queued(w->pid) == 0) {
                     evq_wait = true;
@@ -1979,7 +1985,7 @@ static uint32_t evq_rest(wasm_exec_env_t e, moy_wasi_t *w, int64_t us, bool *wok
     int64_t end = us < 0 ? 0 : moy_now_us() + us;
     *woke = false;
     for (;;) {
-        if (w->hup || (moy_evq_queued(w->pid) > 0 && !moy_super_held(w->pid))) {
+        if (evq_over(w) || (moy_evq_queued(w->pid) > 0 && !moy_super_held(w->pid))) {
             *woke = true;
             return W_OK;
         }

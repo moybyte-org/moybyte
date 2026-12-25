@@ -1,5 +1,6 @@
 # Map (grep -n a name to jump there):
 #   ProjectStore                   the open cart's data, builders and commit verbs
+#   ProjectStore.__init__          the cart's fields, read_only among them (Look inside)
 #   ProjectStore._journal          append a durable undo-journal entry
 #   ProjectStore.commit_config     persist the config cards
 #   ProjectStore.commit_manifest   persist edited metadata
@@ -19,6 +20,11 @@ the builders and commits need: the SD-session wrapper `ws.with_sd`, the cart
 store `ws.carts_store`, `ws.can_manage`, the run's audio session `ws.run.audio`,
 the save-failure UI field `ws.cart_error` and
 the achievements link `ws.ach`.
+
+A project opened `read_only` (a shipped app the home's Look inside opens,
+`Workstation.looks_inside`) writes nothing: every commit verb here returns before its
+write, its RAM sync and its journal line, so the cart's files stay as they
+shipped (`EditorApp.refuse_edit` takes the edit back and offers Make my own).
 
 `Project` (runtime/editors/project.py) is this class plus the Editor's half -- the
 per-tab op-history registry (`history_for`) and the CONFIG tab's undo codec --
@@ -154,6 +160,10 @@ class ProjectStore:
         self._flags_seen = None       # the Editor's flags as the run last took them
         self._run_own = False         # the run's world is its own, not the Editor's copy
         self._run_reads = False       # ...which it reads from the folder in C
+        self._made_for = None         # the cart `open_made_code` last checked
+        self._made_base = None        # ...and its main.py, when that is what
+                                      # an older compiler made of its blocks
+        self.read_only = False        # a shipped app looked inside: no commit writes
 
     @property
     def sheet(self):
@@ -543,7 +553,7 @@ class ProjectStore:
         if store is None or not self.cart or new_bytes is None:
             return
         h = self.cart.get("h")
-        if not h or not ws.can_manage:
+        if not h or not ws.can_manage or self.read_only:
             return
         try:
             seq = ws.with_sd(lambda: moy_catalogue.journal_append(
@@ -557,6 +567,44 @@ class ProjectStore:
             # their enabled state on the next frame (#88), even when the active tab
             # hasn't changed (zone_gen wouldn't otherwise bump for a plain autosave).
             ws.bar_layer.invalidate()
+
+    def open_made_code(self):
+        """What the Editor makes of a Blocks cart's main.py as it opens it,
+        writing nothing over it (spec Section 8). Code today's compiler makes
+        is the usual case. Code that is not today's compile is either what an
+        older compiler made -- blocks.json's "made" digest matches it, or the
+        cart predates that record -- and becomes the cart's BASELINE: code
+        commits that only restyle it graduate nothing, and the next blocks
+        save makes main.py again; or it was changed outside the Editor (the
+        record does not match), and the cart graduates now, journaled as a
+        code commit is, so an Undo past it gives the blocks back. A graduated
+        cart is left as it is. Checked once per cart the workspace opens."""
+        cart = self.cart
+        if cart is None or cart is self._made_for:
+            return
+        self._made_for = cart
+        self._made_base = None
+        prog = cart.get("blocks")
+        src = cart.get("src")
+        mainf = cart.get("main", "main.py")
+        if (cart.get("graduated") or prog is None or src is None
+                or mainf != "main.py"):
+            return
+        import blocks as _blocks_mod
+        if _blocks_mod.source_roundtrips(prog, src):
+            return
+        made = prog.get("made")
+        if made is None or made == _blocks_mod.made_digest(src):
+            self._made_base = src
+            return
+        self._journal_code_toward(
+            mainf, src, cart, lambda: False,
+            lambda: _blocks_mod.compile_blocks(prog))
+
+    def blocks_saved(self):
+        """main.py was made again from the blocks: the code the cart opened
+        with is no longer what they last made."""
+        self._made_base = None
 
     def _journal_code(self, src, ops=None, name=None):
         """Journal a main.py code commit, DETECTING GRADUATION for a
@@ -584,12 +632,18 @@ class ProjectStore:
             return
         if prog is not None:
             # The block compiler (#29), imported by the block cart's commit:
-            # graduation recompiles its frozen blocks.json and compares.
+            # graduation recompiles its frozen blocks.json and compares, and
+            # compares with the code an older compiler made (open_made_code).
             import blocks as _blocks_mod
+            base = self._made_base
             self._journal_code_toward(
                 mainf, src, cart,
-                lambda: _blocks_mod.source_roundtrips(prog, src),
-                lambda: _blocks_mod.compile_blocks(prog), ops=ops)
+                lambda: (_blocks_mod.source_roundtrips(prog, src)
+                         or (base is not None
+                             and _blocks_mod.normalize_for_roundtrip(base)
+                             == _blocks_mod.normalize_for_roundtrip(src))),
+                lambda: (base if base is not None
+                         else _blocks_mod.compile_blocks(prog)), ops=ops)
             return
         self._journal(mainf, src, ops=ops)                # code-only: never graduates
 
@@ -639,7 +693,7 @@ class ProjectStore:
     def commit_config(self):
         # Persist edits to the SD cartridge (embedded fallback carts have no path).
         ws = self.ws
-        if self.cart and self.cart.get("path"):
+        if self.cart and self.cart.get("path") and not self.read_only:
             self.cart["cfg"] = dict(self.config)   # in-RAM sync (always)
             if not ws.can_manage:
                 return                             # writes deferred on device
@@ -675,7 +729,7 @@ class ProjectStore:
         only on an actual store-write failure."""
         ws = self.ws
         cart = self.cart
-        if not (cart and cart.get("path")):
+        if not (cart and cart.get("path")) or self.read_only:
             return False
         t = title.strip() if isinstance(title, str) else None
         if t == "":
@@ -724,6 +778,8 @@ class ProjectStore:
         the crash guard is NOT forgiven, which would otherwise re-arm a `type:
         "app"` cart that still cannot compile."""
         ws = self.ws
+        if self.read_only:
+            return False
         # #183 stage split. On glass a single commit frame took 37.3 SECONDS with the
         # store write measured at 355ms and the whole in-frame draw breakdown summing
         # to 20ms -- i.e. ~37s inside this method, outside the one part that was
@@ -807,6 +863,8 @@ class ProjectStore:
         cart_error, _err_text-guarded so a weird exception's __str__
         cannot itself escape. Returns True on a persisted commit."""
         ws = self.ws
+        if self.read_only:
+            return False
         try:
             ws.with_sd(save)
             if clean is not None:
@@ -839,8 +897,17 @@ class ProjectStore:
             # A sprite's flags (the Sprite pane's toggles) ride the sheet's
             # commit: they are the sprites' own data.
             self.flags_dirty = False
-            flags = self.flags
-            ws.with_sd(lambda: ws.carts_store.save_flags(self.cart, flags))
+            self.commit_flags()
+
+    def commit_flags(self):
+        """Persist the tile flags (SPEC.md 3.5) to the cart's flags file:
+        the sheet's commit, and Editor Junior's solid toggles at once."""
+        ws = self.ws
+        cart = self.cart
+        flags = self.flags
+        if self.read_only or flags is None or not (cart and cart.get("path")):
+            return
+        ws.with_sd(lambda: ws.carts_store.save_flags(cart, flags))
 
     def commit_map(self):
         """Persist the cart's tilemap to map.moymap (#32). The running cart

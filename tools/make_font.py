@@ -111,7 +111,9 @@ CALC = "0123456789.,−×÷+%=CE"
 # symbols); a symbol whose stand-in is missing too is left uncovered.
 STAND_INS = {"−": "-", "←": "<", "→": ">", "↑": "^", "↓": "v",
              "•": "·", "“": '"', "”": '"', "‘": "'", "’": "'",
-             "–": "-", "—": "-"}
+             "–": "-", "—": "-",
+             "Č": "C", "č": "c", "Ć": "C", "ć": "c", "Š": "S", "š": "s",
+             "Ž": "Z", "ž": "z", "Đ": "D", "đ": "d"}
 # HarfBuzz options for the kerning query: no ligature or contextual swap
 # stands in for a pair's own width.
 KERN_FEATURES = ["kern", "-liga", "-clig", "-calt", "-dlig"]
@@ -132,11 +134,18 @@ def to_byte(cp, bmap):
     return 0x80 + bmap.index(cp) if cp in bmap else None
 
 
+def symbols():
+    """How many of the byte map's first codepoints are symbols, from the
+    header (MOY_FONT_SYMBOLS); the rest are letters."""
+    return int(re.search(r"#define MOY_FONT_SYMBOLS (\d+)", open(HEADER).read()).group(1))
+
+
 def kerned(b):
     """The bytes kerning pairs are kept between: ASCII's inked glyphs and the
-    byte map's symbols. Latin-1's accented letters draw unkerned, which keeps
-    a handheld family's pairs a fifth of what every pair costs."""
-    return 0x21 <= b <= 0x7E or 0x80 <= b <= 0x9F
+    byte map's symbols. Latin-1's accented letters and the byte map's letters
+    draw unkerned, which keeps a handheld family's pairs a fifth of what
+    every pair costs."""
+    return 0x21 <= b <= 0x7E or 0x80 <= b < 0x80 + symbols()
 
 
 def full_chars(bmap):

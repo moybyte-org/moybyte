@@ -324,7 +324,9 @@ void moy_tline(moy_canvas *c, const moy_sheet *s, const moy_map *m,
  * one; a cart MUST be playable with the other six. */
 typedef enum {
     MOY_BTN_LEFT = 0, MOY_BTN_RIGHT, MOY_BTN_UP, MOY_BTN_DOWN,
-    MOY_BTN_A, MOY_BTN_B, MOY_BTN_RUN, MOY_BTN_COUNT
+    MOY_BTN_A, MOY_BTN_B, MOY_BTN_RUN,
+    MOY_BTN_X, MOY_BTN_Y, MOY_BTN_L, MOY_BTN_R, MOY_BTN_SELECT, MOY_BTN_START,
+    MOY_BTN_COUNT
 } moy_button;
 
 /* Everything the console needs FROM a platform, and nothing else. This is the
@@ -459,6 +461,14 @@ int moy_lua_open(struct lua_State *L, moy_console *con);
 int moy_lua_init  (struct lua_State *L, char *err, size_t errlen);
 int moy_lua_update(struct lua_State *L, float dt, char *err, size_t errlen);
 int moy_lua_draw  (struct lua_State *L, char *err, size_t errlen);
+/* menuitem's rows (SPEC.md 9), for a host with a pause menu; one without calls
+ * neither. The label of row `index` (1 to MOY_MENU_ROWS) as the menu opens,
+ * NULL for no row: the cart's own bytes, good until it runs again. And the
+ * function of the row the player chose, called at the top of the tick after,
+ * before moy_lua_update; as the hooks above, and 0 for a row that is gone. */
+#define MOY_MENU_ROWS 5
+const char *moy_lua_menu_label(struct lua_State *L, int index);
+int moy_lua_menu  (struct lua_State *L, int index, char *err, size_t errlen);
 
 /* -- the PICO-8 machine, for ported carts (src/moy_p8.c, PICO8.md) --------
  *

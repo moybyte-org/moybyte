@@ -22,6 +22,10 @@
  *   e:node_action(node, a) e:build_end()
  *   e:open() e:close() e:want_focus(key) e:focus_missed()
  *   e:frame(flags)              -> uit_run_frame over the run's canvas
+ *   e:page(btnp, from)          -> uit_run_page over the run's canvas and sheet, a game's page
+ *   e:pausing()                 -> whether the page lowered last pauses the game
+ *   e:keep() e:over()           uit_run_keep, uit_run_over with the run's canvas
+ *   e:skin(...) e:seats() e:tell(ticks, front) e:step(run)     a game's look, a match's presses and digest, its world's step
  *   e:backed()                  -> whether the host took the way back the frame
  *                               drawn last offered (uit_run_backed), once
  *   e:keys_taken()              the front's canvas took this tick's keys: the
@@ -35,6 +39,7 @@
  *   e:can(a, row) e:letter(ch) e:dialog() e:unfocused() e:editing()
  *   e:back_dialog() e:back_popover() -> action (-1 none, -2 no popover), key
  *   e:focused() e:popover() e:hints() e:leave() e:dump()
+ *   e:set_app(app)              whose the pages are: 1 an app's, 2 a game's (uit_set_app)
  *   e:set_placed(on)            the page lowered next is placed (uit_set_placed): one
  *                               that holds panes, a pane or tools
  *   e:panes_set(du, pane_cur, mouse, clock) uit_panes_set: the pane the keys reach (its
@@ -105,6 +110,7 @@ static moycore_uit_t *moycore_uit_of(lua_State *L)
 {
     moycore_uit_t *u = (moycore_uit_t *)luaL_checkudata(L, 1, MOYCORE_UIT_MT);
     if (u->e == NULL) luaL_error(L, "the UI tree store is freed");
+    uit_use(u->e);
     return u;
 }
 
@@ -135,7 +141,7 @@ static const char *moycore_uit_opt(lua_State *L, int i)
 static int l_uit_new(lua_State *L)
 {
     moycore_uit_t *u = (moycore_uit_t *)lua_newuserdatauv(L, sizeof *u, 1);    // its documents
-    u->e = uit_new();
+    u->e = uit_new(0);
     u->L = NULL;
     u->draw = u->raised = u->src = LUA_NOREF;
     if (u->e == NULL) return luaL_error(L, "no memory for a UI tree store");
@@ -875,12 +881,9 @@ static int l_uit_pics_stats(lua_State *L)
 }
 
 #ifndef MOYCORE_UITREE_STORE
-static int l_uit_frame(lua_State *L)
+// What a canvas's draw raised inside the frame, raised after it; else `r` pushed.
+static int moycore_uit_framed(lua_State *L, moycore_uit_t *u, int r)
 {
-    moycore_uit_t *u = moycore_uit_of(L);
-    int flags = moycore_uit_int(L, 2);
-    u->L = L;
-    int r = uit_run_frame(u->e, moycore_RUN.c.con.canvas, flags);
     u->L = NULL;
     if (u->raised != LUA_NOREF) {
         lua_rawgeti(L, LUA_REGISTRYINDEX, u->raised);
@@ -891,7 +894,103 @@ static int l_uit_frame(lua_State *L)
     lua_pushinteger(L, r);
     return 1;
 }
+
+static int l_uit_frame(lua_State *L)
+{
+    moycore_uit_t *u = moycore_uit_of(L);
+    int flags = moycore_uit_int(L, 2);
+    u->L = L;
+    return moycore_uit_framed(L, u, uit_run_frame(u->e, moycore_RUN.c.con.canvas, flags));
+}
+
+static int l_uit_page(lua_State *L)
+{
+    moycore_uit_t *u = moycore_uit_of(L);
+    int32_t btnp = moycore_uit_int(L, 2);
+    int from = moycore_uit_int(L, 3);
+    const moy_sheet *sh = moycore_RUN.c.con.sheet;
+    u->L = L;
+    return moycore_uit_framed(L, u, uit_run_page(u->e, moycore_RUN.c.con.canvas, sh ? sh->pix : NULL,
+                                                 MOY_SHEET_W, MOY_SHEET_H, btnp, from));
+}
+
+static int l_uit_pausing(lua_State *L)
+{
+    int32_t g[6];
+    lua_pushboolean(L, uit_page_game(moycore_uit(L), g) && !g[0]);
+    return 1;
+}
+
+static int l_uit_keep(lua_State *L)
+{
+    lua_pushinteger(L, uit_run_keep(moycore_uit(L), moycore_RUN.c.con.canvas));
+    return 1;
+}
+
+static int l_uit_over(lua_State *L)
+{
+    uit_run_over(moycore_uit(L), moycore_RUN.c.con.canvas);
+    return 0;
+}
+
+// skin(panel, button, focus, item, key, ink, dim, focus_ink, ground): the
+// blocks by their top-left tile, -1 none
+static int l_uit_skin(lua_State *L)
+{
+    int16_t cells[8], ink[3];
+    for (int i = 0; i < 4; i++) {
+        int t = moycore_uit_int(L, 2 + i);
+        cells[2 * i] = (int16_t)(t < 0 ? -1 : t % 16 * 8);
+        cells[2 * i + 1] = (int16_t)(t < 0 ? -1 : t / 16 * 8);
+    }
+    for (int i = 0; i < 3; i++) ink[i] = (int16_t)moycore_uit_int(L, 7 + i);
+    uit_run_skin(moycore_uit(L), cells, moycore_uit_int(L, 6), ink, moycore_uit_int(L, 10));
+    return 0;
+}
+
+// seats() -> the match's ticks simulated (0 outside a match), the presses of
+// its two players, or outside one the console's as the first
+static int l_uit_seats(lua_State *L)
+{
+    const int32_t *s = moycore_run_cur != NULL ? moycore_run_cur->snap : NULL;
+    lua_pushinteger(L, s ? s[SNAP_MATCH] : 0);
+    lua_pushinteger(L, s ? s[SNAP_BTNP] : 0);
+    lua_pushinteger(L, s ? s[SNAP_BTNP_P1] : 0);
+    return 3;
+}
+
+// step(run): the run's world steps now, in the page layer's tick, or with
+// `run` false not at all this tick (moycore_lua_step)
+static int l_uit_step(lua_State *L)
+{
+    char err[256];
+    if (moycore_lua_step(lua_toboolean(L, 2), err, sizeof err) != 0) {
+        lua_pushstring(L, err);
+        return lua_error(L);
+    }
+    return 0;
+}
+
+// tell(ticks, front): the digest of the pages after the match's `ticks`, the
+// front's own part (its page stack and timers, a text) mixed in first
+static int l_uit_tell(lua_State *L)
+{
+    size_t n;
+    int ticks = moycore_uit_int(L, 2);
+    const char *front = luaL_checklstring(L, 3, &n);
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < n; i++) h = (h ^ (uint8_t)front[i]) * 16777619u;
+    moycore_RUN.tree[0] = ticks;
+    moycore_RUN.tree[1] = (int32_t)uit_digest(moycore_uit(L), h);
+    return 0;
+}
 #endif
+
+static int l_uit_set_app(lua_State *L)
+{
+    uit_set_app(moycore_uit(L), moycore_uit_int(L, 2));
+    return 0;
+}
 
 static int l_uit_backed(lua_State *L)
 {
@@ -1167,9 +1266,10 @@ static void moycore_uitree_open(lua_State *L)
         {"pics", l_uit_pics}, {"pics_step", l_uit_pics_step}, {"pics_owed", l_uit_pics_owed},
         {"pics_changed", l_uit_pics_changed}, {"pics_held", l_uit_pics_held}, {"pics_stats", l_uit_pics_stats},
 #ifndef MOYCORE_UITREE_STORE
-        {"frame", l_uit_frame},
+        {"frame", l_uit_frame}, {"page", l_uit_page}, {"pausing", l_uit_pausing}, {"keep", l_uit_keep},
+        {"over", l_uit_over}, {"skin", l_uit_skin}, {"seats", l_uit_seats}, {"tell", l_uit_tell}, {"step", l_uit_step},
 #endif
-        {"backed", l_uit_backed}, {"keys_taken", l_uit_keys_taken}, {"on_draw", l_uit_on_draw}, {"next", l_uit_next}, {"trace_next", l_uit_trace_next},
+        {"set_app", l_uit_set_app}, {"backed", l_uit_backed}, {"keys_taken", l_uit_keys_taken}, {"on_draw", l_uit_on_draw}, {"next", l_uit_next}, {"trace_next", l_uit_trace_next},
         {"can", l_uit_can}, {"live", l_uit_live}, {"set_placed", l_uit_set_placed},
         {"panes_set", l_uit_panes_set}, {"pane_ask", l_uit_pane_ask}, {"panes", l_uit_panes}, {"letter", l_uit_letter}, {"dialog", l_uit_dialog},
         {"unfocused", l_uit_unfocused}, {"editing", l_uit_editing}, {"back_dialog", l_uit_back_dialog},

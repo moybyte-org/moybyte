@@ -90,7 +90,16 @@ _PAGE_TITLES = {"achievements": "Achievements", "licences": "Licences", "log": "
 _HINT_TYPE = ("confirm", "Done", "cancel", "Cancel")
 
 WIFI_LOOKING = "Looking for networks..."  # the panel's line while a scan runs
+WIFI_NO_MEMORY = "Not enough memory to start Wi-Fi. Restart Moybyte and try again."
+WIFI_NO_START = "Wi-Fi couldn't start (%s). Restart Moybyte and try again."
 WIFI_POLL_MS = 100            # a running scan or join, asked this often
+
+
+def _wifi_down(exc):
+    """The panel's words for a radio that did not start (the service's
+    `start_error`): 257 is ESP_ERR_NO_MEM."""
+    code = exc.args[0] if exc.args else type(exc).__name__
+    return WIFI_NO_MEMORY if code == 257 else WIFI_NO_START % (code,)
 
 
 def _capital(s):
@@ -429,8 +438,10 @@ class SettingsLayer(Layer):
 
     def moved(self):
         """The Bluetooth picker's scan or pairing moves, a record came to the
-        System log page, or the USB drive's state moved under its page."""
-        return self.bluetooth_animating() or self.log_moved() or self.usb_moved()
+        System log page, the USB drive's state moved under its page, or a
+        value the rows show moved (`RowsPage.moved`)."""
+        return (self.bluetooth_animating() or self.log_moved() or self.usb_moved()
+                or self.page is None and self._rows is not None and self._rows.moved())
 
     def is_app(self, cart):
         """No cart is Settings: it opens from the bar's gear and the menu."""
@@ -677,9 +688,16 @@ class SettingsLayer(Layer):
             nets = poll() if poll is not None else w.scan()
             if nets is None:
                 return
-            self.wifi_nets = list(nets)
-            self.wifi_known = list(w.known())
-            if self.wifi_msg == WIFI_LOOKING:
+            self.wifi_known = known = list(w.known())
+            heard = [n[0] for n in nets]
+            # A saved network the scan did not hear is listed last, its signal
+            # None: one far off is missed by some scans, and it can be joined
+            # or forgotten all the same.
+            self.wifi_nets = list(nets) + [(k, None, False) for k in known if k not in heard]
+            down = getattr(w, "start_error", None)
+            if down is not None:
+                self.wifi_msg = _wifi_down(down)
+            elif self.wifi_msg == WIFI_LOOKING:
                 self.wifi_msg = ""
         except Exception as exc:  # noqa: BLE001 -- a radio hiccup must not crash Settings
             self.wifi_nets = []
@@ -877,7 +895,9 @@ class SettingsLayer(Layer):
         ssid = self.wifi_nets[self.wifi_sel % len(self.wifi_nets)][0]
         try:
             w.forget(ssid)
-            self.wifi_known = list(w.known())
+            self.wifi_known = known = list(w.known())
+            self.wifi_nets = [n for n in self.wifi_nets if n[1] is not None or n[0] in known]
+            self.wifi_sel = max(0, min(self.wifi_sel, len(self.wifi_nets) - 1))
             self.wifi_msg = ("Forgot " + str(ssid))[:34]
         except Exception as exc:  # noqa: BLE001
             self.wifi_msg = "Can't forget: " + str(exc)
@@ -1100,6 +1120,11 @@ class SettingsLayer(Layer):
             # HOME STYLE arranges the full-screen home, which the desk has not
             # got (its Projects window draws the console home's design)
             rows = tuple(r for r in rows if r[0] != "home_style")
+        if ws.toggles.screen_keep() is not None:
+            # SCREEN: portrait or landscape, where the board's screen turns
+            # (board.toml [panel] orientations). Asked once a start, so the
+            # cache need not ask it again.
+            rows = rows + (("screen", "SCREEN", "screen"),)
         if len(sizes) < 2:
             # TEXT SIZE only where the glass offers more than one
             # (`Appearance.font_scales`)
@@ -1269,6 +1294,11 @@ class SettingsLayer(Layer):
             return
         if kind == "home":                      # HOME STYLE: THEME / an arrangement
             ws.look.cycle_home_style(d)
+            return
+        if kind == "screen":                    # SCREEN: the other, for the next start
+            now = ws.toggles.screen()
+            if now is not None:
+                ws.toggles.set_screen("landscape" if now[1] == "portrait" else "portrait")
             return
         if kind == "level":                     # VOLUME / BRIGHTNESS
             self.set_level(key, self.level(key)[0] + d)
@@ -1556,7 +1586,7 @@ class SettingsLayer(Layer):
             r = self._rect = (x, y, w, h)
         return r
 
-    def _draw_page(self):
+    def _draw_page(self, again=False):
         """The page the open panel is, else the rows, filling the content
         rect."""
         ws = self.ws
@@ -1593,6 +1623,13 @@ class SettingsLayer(Layer):
             _PAGES[view][3](self)
             self._sub_focused = host.focused()
         host.end()                    # the fade where the rows run on below
+        if view is None and self.page is not None and not again:
+            # a row's answer opened a page: this frame draws it, a frame
+            # sooner on the glass than the frame after
+            ws.frame_state.dirty = was or ws.frame_state.dirty
+            _lb.ground_round(ws.sys_canvas, self._content(), ws.theme_colors["panel"])
+            self._draw_page(again=True)
+            return
         if ws.frame_state.dirty or self.page != view or host.owed or host.owes() or host.tap == 2:
             ws.request_frame()        # an answer changed what the page shows
         ws.frame_state.dirty = was or ws.frame_state.dirty

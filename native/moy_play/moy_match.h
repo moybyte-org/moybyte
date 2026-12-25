@@ -19,14 +19,15 @@
 //      console's own sampling lead, so the two sides may run different
 //      values.
 //   2. REDUNDANCY, NOT RETRANSMIT: every packet carries the last REDUNDANCY
-//      frames of input (a byte each), and the frame its sender is waiting
+//      frames of input (two bytes each), and the frame its sender is waiting
 //      for, so a stalled peer is served the frame it is stuck on (the fixed
 //      window deadlocked two consoles on a desk). The radio's ack
 //      lies (64 of 200 messages arrived while every send said True).
 //   3. A MISSING INPUT STALLS THE SIM. Advancing on a guess desyncs the two
 //      consoles permanently and invisibly.
 // A DESYNC IS SAID: every CHECK_EVERY frames each console stamps the hash of
-// the inputs it applied (and its tier's world digest while the world check is
+// the inputs it applied (and its world's digest: the game's own where it says
+// one, moy_lockstep_told, else its tier's while the world check is
 // armed), every input packet carries the newest stamp, and the first that
 // disagrees is printed and noticed on the screen.
 // Determinism: every frame's tick is the match's (TICK_FAST when both consoles
@@ -129,6 +130,19 @@
 // console takes (moy_match_action): a VM's console on its frame, the kernel's
 // run by ending with why LINK. The host's tuning rides START (at most
 // MOY_MATCH_CFG bytes of JSON, else "{}": wrong together beats wrong apart).
+//   THE LOBBY'S FILE. A cart the host runs opened with a file (a ROM its
+// module plays: runtime/system/cart_modules.py) hosts a lobby for that file
+// too (moy_match_lobby_file): its path in the console's files, its size and
+// its SHA-256 ride the ROSTER, and the hash's first MOY_MATCH_START_HASH bytes
+// ride START, so the guest's launch opens the cart with its own copy of the
+// same bytes or not at all. The guest says in its JOIN and READY
+// whether it holds them (moy_match_lobby_has), and is ready only once it
+// does; one that lacks them is beamed the file by its host (BEAMING A FILE,
+// each side dealing with the other alone: moy_match_beam_send_to,
+// _listen_from), the JOIN being the guest's consent. The ROSTER ends with the
+// number of the module that plays the file (cart_modules.py's `match`, 0 where
+// the cart states none): a guest whose own module for the file has another
+// leaves before it looks for the file, since the two would not stay in step.
 //
 // INSTANCES. The protocol is an instance so the host's tests run two consoles
 // in one process; a board has one, the kernel's (moy_match_kernel), allocated
@@ -141,8 +155,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define MOY_MATCH_PROTO 4
-#define MOY_MATCH_PROTO_OLD 3           // beacons parsed to list "needs an update", never answered
+#define MOY_MATCH_PROTO 7
+#define MOY_MATCH_ROW_SHIFT 13          // an input frame's mask: thirteen buttons, then the row chosen
+#define MOY_MATCH_PROTO_OLD 4           // from this one on, an older beacon is parsed to list "needs an update", never answered
 #define MOY_MATCH_PORT_PROTO 3          // THE PORT WIRE: what a T_PORT says
 enum {
     MOY_MATCH_T_BEACON = 1, MOY_MATCH_T_JOIN = 2, MOY_MATCH_T_START = 3,
@@ -160,6 +175,9 @@ enum {
     MOY_LOBBY_CLOSE  = 5,
     MOY_LOBBY_BACK   = 6,
 };
+// Why a guest leaves, a byte after LEAVE's MAC where it is not its person's
+// wish: its module for the lobby's file is another version of the host's.
+enum { MOY_LEAVE_PLAIN = 0, MOY_LEAVE_MODULE = 1 };
 enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 
 // The lockstep clock and its levers (configuration; docs/netplay_v1.md has
@@ -191,8 +209,8 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 #define MOY_MATCH_SLEW_TARGET_MS 12
 #define MOY_MATCH_SLEW_BAND_MS 4
 // The desync check: every CHECK_EVERY frames each console stamps a checkpoint
-// (the hash of every input it applied, and the world digest its tier gave
-// it), and every input packet carries the sender's newest one.
+// (the hash of every input it applied, and the world digest its game or its
+// tier gave it), and every input packet carries the sender's newest one.
 #define MOY_MATCH_CHECK_EVERY 32
 #define MOY_MATCH_CHECKS 4
 #define MOY_MATCH_IN_HDR 23             // an input packet's header (22 + flags byte)
@@ -296,6 +314,9 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 #define MOY_MATCH_MSG_MAX 240           // a net.send payload
 #define MOY_MATCH_CFG 100               // the host's tuning carried by START
 #define MOY_MATCH_CART 120              // the title START carries
+#define MOY_MATCH_FILE 160              // the lobby's file: its path the ROSTER carries (what its frame holds)
+#define MOY_MATCH_FILE_HASH 32          // ...and its SHA-256
+#define MOY_MATCH_START_HASH 8          // ...whose first bytes START carries
 #define MOY_MATCH_DEFER 8               // non-input frames a mid-frame drain parks
 #define MOY_MATCH_INBOX 8               // net.* messages waiting for the cart
 #define MOY_MATCH_PORTS 8               // ports open on this console at once
@@ -362,8 +383,9 @@ enum { MOY_MATCH_FROM_ANY = 0, MOY_MATCH_FROM_MATCH = 1 };
 #define MOY_MATCH_BEAM_DONES 3          // a receiver's DONE and either side's NO, sent this many times
 enum { MOY_MATCH_BEAM_OFFER = 1, MOY_MATCH_BEAM_NEED = 2, MOY_MATCH_BEAM_DATA = 3,
        MOY_MATCH_BEAM_NO = 4, MOY_MATCH_BEAM_DONE = 5, MOY_MATCH_BEAM_SUM = 6 };
-// What a beam carries: a cart's `.moy` archive, or a person's file.
-enum { MOY_BEAM_CART = 1, MOY_BEAM_FILE = 2 };
+// What a beam carries: a cart's `.moy` archive, or a person's file; an
+// offer's kind byte marks one made to one console with MOY_BEAM_TO_ONE.
+enum { MOY_BEAM_CART = 1, MOY_BEAM_FILE = 2, MOY_BEAM_TO_ONE = 0x80 };
 // A beam's role, state and why it failed (moy_match_beam_info).
 enum { MOY_BEAM_SEND = 1, MOY_BEAM_RECEIVE = 2 };
 enum {
@@ -444,7 +466,7 @@ typedef struct {
     uint32_t cart_size;                 // Download Play bytes (0 if unavailable)
     uint8_t have, want;                 // lobby slots filled / total (e.g. 1/2)
     uint8_t state;                      // 0 idle, 1 looking, 2 playing, 3 hosting
-    uint8_t proto;                      // MOY_MATCH_PROTO (4) or MOY_MATCH_PROTO_OLD (3)
+    uint8_t proto;                      // MOY_MATCH_PROTO, or an older one from MOY_MATCH_PROTO_OLD on
     int8_t rssi;                        // smoothed dBm when has_rssi
     bool has_rssi;                      // false when radio reports no signal
     uint32_t seen;
@@ -500,7 +522,7 @@ typedef struct {
     int32_t last_sent;
     uint32_t stall_mark;
     int32_t mine_f[MOY_MATCH_TAPE], theirs_f[MOY_MATCH_TAPE];
-    uint8_t mine_m[MOY_MATCH_TAPE], theirs_m[MOY_MATCH_TAPE];
+    uint16_t mine_m[MOY_MATCH_TAPE], theirs_m[MOY_MATCH_TAPE];
     int32_t arr_f[64];
     uint32_t arr_t[64];
     bool has_ema;
@@ -511,7 +533,12 @@ typedef struct {
     bool has_tps;
     uint32_t tps_ms;
     // The two global players' buttons as the last advance applied them.
-    uint8_t held[2], prev[2], pressed[2];
+    uint16_t held[2], prev[2], pressed[2];     // a cart's buttons, SPEC.md 7.3's order
+    // A row of the game's own on the pause card (`menuitem`), 1..5 and 0 none,
+    // rides the frame's mask above the thirteen buttons (ROW_SHIFT): the one
+    // this console's player chose, until a frame samples it, and the two
+    // players' in the frame the last advance applied.
+    uint8_t choose, choice[2];
     uint32_t frame_seed;                // the seed the last advance's frame starts from
     char config[MOY_MATCH_CFG + 1];     // the host's tuning, "" for none
     // The desync check. `hist` folds every applied frame's inputs; a
@@ -520,6 +547,10 @@ typedef struct {
     uint32_t hist;
     int32_t world_f;
     uint32_t world_d;
+    int32_t told_f;                     // the ticks a game last gave a digest for, -1 none
+    uint32_t told_d;
+    int32_t tree_f;                     // ...and those the game's pages last did, -1 none
+    uint32_t tree_d;
     int32_t ck_f[MOY_MATCH_CHECKS];
     uint32_t ck_in[MOY_MATCH_CHECKS], ck_w[MOY_MATCH_CHECKS];
     int32_t ck_last;                    // the newest checkpoint's frame, -1 none
@@ -602,7 +633,13 @@ typedef struct {
     uint32_t cart_version;
     uint32_t cart_size;
     uint32_t heard_at;                  // last packet from lobby partner
-    char note[48];                      // last lobby event message
+    char note[MOY_MATCH_CART + 40];     // last lobby event message, room for a title in it
+    // THE LOBBY'S FILE: "" for none; the guest's from the ROSTER.
+    char file[MOY_MATCH_FILE + 1];
+    uint32_t file_size;
+    uint8_t file_hash[MOY_MATCH_FILE_HASH];
+    bool file_has, file_want;           // the guest holds it, or lacks it (HOST: as it says)
+    uint32_t file_module;               // the number of the host's module that plays it, 0 unsaid
 } moy_lobby_t;
 
 typedef struct {
@@ -638,6 +675,8 @@ typedef struct {
     uint8_t act;
     char act_cart[MOY_MATCH_CART + 1];
     char act_why[48];
+    uint8_t bye_why;                    // what the BYE being said says (moy_match_end_why)
+    uint8_t act_hash[MOY_MATCH_START_HASH];  // a LAUNCH's file, as START names it; 0s for none
     char error[48];
     moy_lobby_t lobby;
     bool world_check;                   // the tiers note world digests (a diag)
@@ -723,13 +762,22 @@ int moy_match_lobby_join(moy_match_t *m, const uint8_t host_mac[6], uint32_t lob
                          const char *title, const char *cart_id, uint32_t version,
                          uint8_t host_ch, uint32_t now);
 void moy_match_lobby_ready(moy_match_t *m, bool ready);
+// THE LOBBY'S FILE. The host's: `file` ("" or NULL for none, cut to
+// MOY_MATCH_FILE bytes), its `size` and `hash` (MOY_MATCH_FILE_HASH bytes),
+// said in the next ROSTER; its guest is ready only once it says it holds
+// them. The guest's: whether it holds the file the ROSTER named (false: it
+// lacks it, and wants it), said in its READY.
+void moy_match_lobby_file(moy_match_t *m, const char *file, uint32_t size, const uint8_t *hash,
+                          uint32_t module);
+void moy_match_lobby_has(moy_match_t *m, bool has);
 // Host starts the match (or restarts a live match from frame zero: RESTART MATCH).
 // Returns 1 if started, 0 if not ready or not host.
 int moy_match_lobby_start(moy_match_t *m, uint32_t now, bool has_seed, uint32_t seed);
 // Either side in a match: return both consoles to the lobby with slots intact.
 void moy_match_lobby_back(moy_match_t *m);
-// Leave or cancel the lobby (host says CLOSE, guest says LEAVE).
-void moy_match_lobby_leave(moy_match_t *m);
+// Leave or cancel the lobby (host says CLOSE, guest says LEAVE and `why`, a
+// MOY_LEAVE_*, which the host's lobby then shows).
+void moy_match_lobby_leave(moy_match_t *m, uint8_t why);
 // Pause / resume this console in a live match (§3.5).
 void moy_lockstep_pause(moy_match_t *m, bool on);
 // The frame's tail: the parked frames, the ring, and on the beacon tick the
@@ -740,6 +788,12 @@ int moy_match_poll(moy_match_t *m, uint32_t now);
 int moy_match_drain_input(moy_match_t *m, uint32_t now, int budget);
 // Drop the match; the link stays up.
 void moy_match_end(moy_match_t *m);
+// The same, its BYE saying why (MOY_MATCH_BYE_*): a byte after the session
+// the BYE names, which a console that does not know it reads as a leave.
+#define MOY_MATCH_BYE_LEFT 0            // the console left: no byte
+#define MOY_MATCH_BYE_NO_START 1        // its cart did not load at the match's start
+#define MOY_MATCH_BYE_STOPPED 2         // its cart raised, or the runaway watch ended it
+void moy_match_end_why(moy_match_t *m, uint8_t why);
 // One frame to every console in range: false when the link is down or the
 // radio refused it.
 bool moy_match_broadcast(moy_match_t *m, const uint8_t *p, size_t n);
@@ -782,6 +836,10 @@ int moy_match_ports_open(const moy_match_t *m);
 // The console's pending action, taken: ACT_LAUNCH / ACT_LOBBY / ACT_END.
 int moy_match_action(moy_match_t *m, char *cart, size_t cap);
 int moy_match_action_why(moy_match_t *m, char *cart, size_t cap, char *why, size_t wcap);
+// ...and a LAUNCH's file hash into `hash` (MOY_MATCH_START_HASH bytes, 0s for
+// none; NULL to skip), read before the action is taken.
+int moy_match_action_file(moy_match_t *m, char *cart, size_t cap, char *why, size_t wcap,
+                          uint8_t *hash);
 int moy_match_peer_count(const moy_match_t *m, uint32_t now);
 const moy_match_peer_t *moy_match_peer_at(const moy_match_t *m, int i);
 // The handshake's pure halves, for the tests: a frame in, as the drain sees it.
@@ -804,6 +862,13 @@ int moy_match_beam_fill(moy_match_t *m, const uint8_t *p, size_t n, uint32_t now
 int moy_match_beam_listen(moy_match_t *m, uint32_t now);
 int moy_match_beam_accept(moy_match_t *m, uint32_t now);
 int moy_match_beam_refuse(moy_match_t *m, uint8_t why);
+// A beam with the console `mac` alone (a lobby's file, THE LOBBY'S FILE): an
+// offer only it takes, marked so (MOY_BEAM_TO_ONE in its kind) that a console
+// in the receive state a person opened never holds it; a receive state only
+// its offer reaches. 0, or MOY_BEAM_E_*.
+int moy_match_beam_send_to(moy_match_t *m, const uint8_t mac[6], const char *title,
+                           uint8_t what, uint32_t size, uint32_t now);
+int moy_match_beam_listen_from(moy_match_t *m, const uint8_t mac[6], uint32_t now);
 // The bytes a MOVING receiver holds in order past what its console took, and
 // the next of them copied into `out` (at most `n`: the count). What is taken
 // is the console's to keep: its ring room goes back to the sender.
@@ -842,7 +907,16 @@ bool moy_lockstep_gate(moy_match_t *m, uint32_t now, bool due);
 // One lockstep frame with the local console's held mask: 1 simulate (the
 // players' buttons and the frame's seed are set), 0 STALL, -1 no session.
 // `timed` false: no clock (the phase controller and arrival stamps idle).
-int moy_lockstep_advance(moy_match_t *m, uint8_t held, uint32_t now, bool timed);
+int moy_lockstep_advance(moy_match_t *m, uint16_t held, uint32_t now, bool timed);
+// Row `index` of the game's own chosen on this console's pause card: the next
+// frame it samples carries it, and both consoles' games hear it as that frame
+// starts (`choice`, player 0's first).
+void moy_lockstep_choose(moy_match_t *m, int index);
+// A frame this console's game has not taken its last tick by (a native
+// game's frame message unread, runtime/run/elf_run.py): a STALL counted as a
+// missing input's is, so a game that never takes it ends the match at
+// MOY_MATCH_GIVE_UP as a peer that never answers does. 0, -1 no session.
+int moy_lockstep_hold(moy_match_t *m);
 void moy_lockstep_resend(moy_match_t *m);
 // One inbound frame: 1 taken, 0 not this session's input.
 int moy_lockstep_packet(moy_match_t *m, const uint8_t *data, size_t n, uint32_t now,
@@ -856,6 +930,18 @@ uint32_t moy_lockstep_seed_of(uint32_t seed, int32_t f);
 bool moy_lockstep_world_due(const moy_match_t *m);
 void moy_match_world_check(moy_match_t *m, bool on);
 void moy_lockstep_world(moy_match_t *m, int32_t frame, uint32_t digest);
+// A game's own digest of its world after `ticks` of the match's ticks
+// (`moybyte.match_digest`), with no diag asked for: checkpoint f takes the
+// one said for f - MOY_MATCH_TOLD_LAG, late enough that a game on threads of
+// its own has said it whenever its call comes (the match never runs more
+// than a message past what the game has read). Two consoles compare the
+// same tick's, whatever tier each is on.
+#define MOY_MATCH_TOLD_LAG 4
+bool moy_lockstep_told(moy_match_t *m, int32_t ticks, uint32_t digest);
+// The digest of the UI tree pages a game holds after `ticks` (moy_uitree.h's
+// uit_digest), said by the tier that hosts them: the checkpoint takes it for
+// the same tick, mixed with the game's own where it said one.
+void moy_lockstep_tree(moy_match_t *m, int32_t ticks, uint32_t digest);
 // FNV-1a over `n` bytes, folded into `h` (start from MOY_LOCKSTEP_HASH0).
 #define MOY_LOCKSTEP_HASH0 2166136261u
 uint32_t moy_lockstep_hash(uint32_t h, const uint8_t *p, size_t n);
@@ -878,6 +964,9 @@ size_t moy_match_offset_s(void);
 // The board's link over native/moy_net's ring (NULL where the image has no
 // link, or before the first start); the loop's tail polls it.
 moy_match_t *moy_match_kernel(void);
+// A build with no link (the host, whose consoles each hold a match): `m` is the
+// kernel's until the next call, NULL none.
+void moy_match_kernel_use(moy_match_t *m);
 // Made on first use, over the board's radio: NULL where there is none.
 moy_match_t *moy_match_kernel_make(const char *name, const char *board, uint32_t entropy);
 // The frame tail's poll of the kernel's link, when it is live.

@@ -50,6 +50,14 @@ keeps the matrix a clean product instead of a pile of special cases.
                            these two rows together are the proof the mechanism
                            was built for -- the bar, the ≡ menu and the
                            Settings rows grew, and not one glyph did.
+  guition_320x480_tapfloor_dark, guition_320x480_tapfloor_touchpad,
+  guition_320x480_tapfloor_osk
+                           the Guition S3 as it ships, held upright: the
+                           tap-floor row's surfaces on its portrait glass,
+                           then its touch pad under the game in the glass's
+                           top half and the on-screen keyboard docked in the
+                           lower half. One axis (the glass's orientation)
+                           from guition_tapfloor_dark and its plans.
   big_960x720_fs3_dark     font_scale 3. fs=2 renders elsewhere but is never a
                            pinned reference and fs=3 never drew a shell frame
                            at all (`ui_widgets_2026-08.md` A-m6). 960x720 is
@@ -98,7 +106,8 @@ keeps the matrix a clean product instead of a pile of special cases.
                            (docs/history/look_2026-10.md step 25a) in the `moy` seed's
                            Day, and only those surfaces (a config's `plan`):
                            the system menu over the home (the T-Deck) or the
-                           desk (the P4), and the pause menu and its Options
+                           desk (the P4), and the pause menu, the same with a
+                           row of the game's own, and its Options
                            page over Star Catcher, held after a fixed run of
                            frames from a seeded `rnd` (the P4's in console
                            mode, where a game plays fullscreen).
@@ -433,6 +442,9 @@ CONFIGS = {
     "guition_tapfloor_dark": dict(
         sys_size=(480, 320), font_scale=1, windowed=False, variant="dark",
         diagonal_in=3.5),
+    "guition_320x480_tapfloor_dark": dict(
+        sys_size=(320, 480), font_scale=1, windowed=False, variant="dark",
+        diagonal_in=3.5),
     "big_960x720_fs3_dark": dict(
         sys_size=(960, 720), font_scale=3, windowed=False, variant="dark",
         diagonal_in=None),
@@ -581,6 +593,14 @@ CONFIGS = {
     "guition_tapfloor_touchpad": dict(
         sys_size=(480, 320), font_scale=1, windowed=False, variant="dark",
         diagonal_in=3.5, plan="touchpad"),
+    # The Guition S3 held upright: the game in the glass's top half and the
+    # pad under it, the on-screen keyboard docked in the lower half
+    "guition_320x480_tapfloor_touchpad": dict(
+        sys_size=(320, 480), font_scale=1, windowed=False, variant="dark",
+        diagonal_in=3.5, plan="touchpad"),
+    "guition_320x480_tapfloor_osk": dict(
+        sys_size=(320, 480), font_scale=1, windowed=False, variant="dark",
+        diagonal_in=3.5, plan="osk", touch=True),
     "cores3_320x240_fs1_osk": dict(
         sys_size=None, font_scale=1, windowed=False, variant="dark",
         diagonal_in=None, plan="osk"),
@@ -1046,6 +1066,7 @@ def _surface_plan(ws, cfg):
     from runtime import ui_draw
     kind = ui_draw.input_kind(), ui_draw.hint_kind()
     plan += _terminal_plan(ws, cfg)
+    plan += _code_plan(ws, cfg, cart)
     plan.append(("open_with", lambda: (_input_as_built(kind), _open_with(ws, home))))
     plan.append(("pick", lambda: _pick(ws, home)))
     plan.append(("app_files_document", lambda: _files_document(ws)))
@@ -1057,6 +1078,52 @@ def _surface_plan(ws, cfg):
     if cfg.get("card"):
         plan += [("card_" + kind, _card_trouble(ws, kind, desktop)) for kind in CARD_TROUBLE]
     return plan
+
+
+CODE_SURFACES = ("editor_code_complete", "editor_code_fill", "editor_code_menu", "editor_code_tools")
+
+
+def _code_plan(ws, cfg, cart):
+    """The Code tab's completion and tools on a handheld under its own
+    keys (#263): the list with the words about its row, a call's fill-in
+    with the status naming its argument, the tools as the menu a key
+    opens, and a touch's tool row."""
+    if not cfg.get("appearance") or cfg["windowed"]:
+        return []
+    from runtime import ui_draw
+
+    def code(text, kind="tdeck", menu=False):
+        ws.sysmenu.close()
+        ws._golden_popover = menu
+        ws._golden_toast = False
+        settle_badges(ws)
+        ws.toast_until = 0
+        ui_draw.input_kind(kind)
+        ui_draw.hint_kind(kind)
+        ws.open_in_editor(cart)
+        ws.text.set_menu_view("code")
+        ed = ws.editor
+        ed.set_text(text)
+        ed.row, ed.col = len(ed.lines) - 1, len(ed.lines[-1])
+        for _ in range(3):              # the Editor's opening settles: it closes any menu
+            ws.frame(1 / 30)
+        return ws.code_layer
+
+    def complete():
+        code("def _draw():\n    cls(1)\n    sp").run("complete_open")
+
+    def fill():
+        cl = code("def _draw():\n    cls(1)\n    sp")
+        cl.run("complete_open")
+        cl.run("complete_cur")
+
+    def menu():
+        code("def _draw():\n    cls(1)\n    spr(1, 8, 8)", menu=True).tools_menu()
+
+    def tools():
+        code("def _draw():\n    cls(1)\n    spr(1, 8, 8)", "touch").run("tools")
+
+    return list(zip(CODE_SURFACES, (complete, fill, menu, tools)))
 
 
 # The store's verdicts the desk is told at boot (`Notices.card_trouble`),
@@ -1454,9 +1521,11 @@ def _after_appearance(ws, enter):
 
 # The game the pause menu holds, and the frames it plays first.
 _PAUSE_CART, _PAUSE_FRAMES = "Star Catcher", 30
-MENU_SURFACES = ("sysmenu", "pause", "pause_options")
+MENU_SURFACES = ("sysmenu", "pause", "pause_rows", "pause_options")
 # Options is the desk's card's alone: a handheld's bar shows over its game.
-HAND_MENU_SURFACES = ("sysmenu", "pause")
+# ...and the game's rows it cannot hold stand behind Game menu, a page of
+# their own.
+HAND_MENU_SURFACES = ("sysmenu", "pause", "pause_rows", "pause_game_menu")
 # The badges the About surfaces show found, with the targets' two days.
 # The System log page's ring: (t_us, level, process, text), levels syslog's.
 GOLDEN_LOG = (
@@ -1478,6 +1547,10 @@ GOLDEN_BADGES = (("first_open", 20261001), ("first_run", 20261001), ("first_pain
                  ("toolbox", 20261001), ("konami", 20261001), ("clock_tinker", 20261001))
 
 
+_OWN_ROWS = ("Choose another game", "Swap sides", "Fast forward", "Save the state",
+             "Load the state")
+
+
 def _menus_plan(ws, cfg):
     """The system menu over the home (or the desk), then the pause menu and
     its Options page over a game held after a fixed run: the seed's `rnd`
@@ -1492,7 +1565,7 @@ def _menus_plan(ws, cfg):
         ws.system_key()
         assert ws.sysmenu.open and ws.menu_ui.looked()
 
-    def pause(options):
+    def pause(options, own=0):
         def enter():
             ws._golden_popover = False
             ws.sysmenu.close()
@@ -1506,14 +1579,20 @@ def _menus_plan(ws, cfg):
             for _ in range(_PAUSE_FRAMES):
                 _quiesce(ws)
                 ws.frame(_DT)
+            for i in range(own):     # rows of the game's own (`moybyte.menuitem`)
+                ws.run.player.menu_item(i + 1, _OWN_ROWS[i])
             ws.system_key()
             assert ws.pause.open
             if options:
                 ws.pause.choose(ws.pause.rows.index("Options"))
+            if ws.pause.GAME_MENU in ws.pause.rows:     # its page, where the card cannot hold the five
+                ws.pause.choose(ws.pause.rows.index(ws.pause.GAME_MENU))
+                assert ws.pause.rows == _OWN_ROWS
         return enter
 
-    plan = [("sysmenu", sysmenu), ("pause", pause(False)), ("pause_options", pause(True))]
-    return plan if cfg["windowed"] else plan[:2]
+    plan = [("sysmenu", sysmenu), ("pause", pause(False)), ("pause_rows", pause(False, 1))]
+    return plan + [("pause_options", pause(True)) if cfg["windowed"]
+                   else ("pause_game_menu", pause(False, 5))]
 
 
 PROCS_SURFACES = ("desk_two_games", "desk_close_refusal")
@@ -1629,7 +1708,7 @@ def _osk_plan(ws, cfg):
     from runtime import host_app
     from runtime.console_osk import ABC, K_CHAR, K_SHOW, NUM
     drv = host_app.ConsoleDriver(ws)
-    ws.use_inputs(list(OSK_TOUCH if cfg["windowed"] else OSK_PAD))
+    ws.use_inputs(list(OSK_TOUCH if cfg["windowed"] or cfg.get("touch") else OSK_PAD))
 
     def frames(n=3):
         for _ in range(n):
@@ -1853,8 +1932,13 @@ def _status_plan(ws, cfg):
     def focus():
         bl = ws.bar_layer
         items = bl.focus_items("home")
-        k = [j for j, it in enumerate(items) if it[2] == "cluster"][0]
-        assert bl.focus_enter("home", k=k)
+        k = [j for j, it in enumerate(items) if it[2] == "cluster"]
+        if not k:
+            # a bar too narrow for the cluster beside the home's tabs (the
+            # S3 held upright) gave its room to the zone (bar_layer._YIELD)
+            assert ws.sys_canvas.w < 480, items
+            return
+        assert bl.focus_enter("home", k=k[0])
 
     def cc():
         ws.bar_layer.focus_leave()
@@ -1986,7 +2070,8 @@ MUSIC_HANDHELD = ("music_radio", "music_radio_connecting", "music_files", "music
                   "music_files_nosd", "music_nowifi", "music_now_radio", "music_now_list",
                   "music_now_failed", "music_add", "music_add_https", "music_cc",
                   "music_bar_paused")
-MUSIC_DESK = ("music_desk", "music_desk_files", "music_desk_menu", "music_desk_failed")
+MUSIC_DESK = ("music_desk", "music_desk_files", "music_desk_now", "music_desk_menu",
+              "music_desk_failed")
 
 
 class _MusicFace:
@@ -2076,8 +2161,8 @@ def _music_plan(ws, cfg):
     Radio without Wi-Fi, Now playing (a station, a paused list, a station
     that failed), Add a station (and an https address it refuses), the
     control center with Music's card and the bar with it paused; on the
-    desk its window on Radio and My music, Music's status menu and a
-    station that failed; on the Guition S3, which has no audio, its
+    desk its window on Radio, My music and Now playing, Music's status menu
+    and a station that failed; on the Guition S3, which has no audio, its
     no-audio page."""
     from runtime import music_app as M
     groove = ("radio", "Groove Salad", M.STATIONS[0][2])
@@ -2095,6 +2180,9 @@ def _music_plan(ws, cfg):
         def desk_files():
             _music(ws, _MUSIC_LIST, road, tab=1, files=_MUSIC_FILES)
 
+        def desk_now():
+            _music(ws, _MUSIC_LIST, road, tab=1, files=_MUSIC_FILES, page="now")
+
         def desk_menu():
             from runtime.status_items import ITEMS
             ws.home.open_desk()
@@ -2110,7 +2198,8 @@ def _music_plan(ws, cfg):
                    ("radio", "Secret Agent", M.STATIONS[5][2]))
             ws.notices.open_status_menu(ws.status_open)
         return [("music_desk", desk), ("music_desk_files", desk_files),
-                ("music_desk_menu", desk_menu), ("music_desk_failed", desk_failed)]
+                ("music_desk_now", desk_now), ("music_desk_menu", desk_menu),
+                ("music_desk_failed", desk_failed)]
 
     def connecting():
         _music(ws, dict(_MUSIC_RADIO, state="opening", title=""),
@@ -3113,6 +3202,8 @@ def surface_names(config_name):
             names.append("app_terminal_touch")
         names += ["app_terminal_edit", "app_terminal_top", "app_terminal_neofetch",
                   "app_terminal_colours", "app_terminal_ansi"]
+        if not cfg["windowed"]:
+            names += list(CODE_SURFACES)
     names += ["open_with", "pick", "app_files_document", "app_moymesh"]
     names += [name for name, _lua in MESH_PAGES]
     if cfg["windowed"] and not cfg.get("console"):
@@ -3216,6 +3307,17 @@ def _updating(request):
 
 
 _CAPTURED = {}          # config -> {surface: hash}, filled only while updating
+
+
+@pytest.fixture(autouse=True)
+def _ssh_service_back():
+    """The SSH server a net config fakes is the process's one: left serving,
+    it lights the shell's status item in every later test's console."""
+    from runtime import ssh_service
+    was, state = ssh_service._N, dict(ssh_service._state)
+    yield
+    ssh_service._N = was
+    ssh_service._state.update(state)
 
 
 @pytest.fixture(scope="module", autouse=True)

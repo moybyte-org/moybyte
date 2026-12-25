@@ -167,6 +167,38 @@ def board():
             b.cmd("diag 0")
 
 
+FOUND = ("wifi_held", "stack")
+
+
+def _found(board):
+    st = board.state(keys=FOUND, timeout=20)
+    return {k: st.get(k) for k in FOUND}
+
+
+@pytest.fixture(autouse=True)
+def left_as_found(request):
+    """A check on the console leaves no holder of the radio and no window or
+    run that it did not find (`on_glass.left_over`): the suite shares one
+    board, and a check that left the browser console holding the radio
+    failed every later check that read it. The check that leaked fails at
+    its teardown, naming what it left; the next check is held to what it
+    finds. The start probe goes
+    without: a state read leaves garbage its heap line would count."""
+    if ("board" not in request.fixturenames
+            or request.node.name == "test_perf_start_probe"):
+        yield
+        return
+    b = request.getfixturevalue("board")
+    before = _found(b)
+    yield
+    after = _found(b)
+    left = ["%s %r (found %r)" % (k, more, before[k]) for k, more in
+            ((k, on_glass.left_over(before[k], after[k])) for k in FOUND) if more]
+    if left:
+        pytest.fail("%s left on the console: %s"
+                    % (request.node.name, "; ".join(left)), pytrace=False)
+
+
 CARD_OFF = "the card is turned off in Settings"
 # Use SD card as the board keeps it (moy_kernel.card): read once a session,
 # where a check that needs the card first asks.
@@ -202,6 +234,14 @@ def _push_scope(fixture_name, config):
 def store_room(request):
     if STORE_ROOM and "board" in request.fixturenames:
         on_glass.store_room(request.getfixturevalue("board"), STORE_ROOM)
+
+
+@pytest.fixture
+def doom(board):
+    """The published Doom on the store for the check, and taken off after
+    (`on_glass.published`): no check depends on a store that holds it."""
+    with on_glass.published(board, glass.BOARD_DIR, "doom") as titles:
+        yield titles[0]
 
 
 @pytest.fixture(scope=_push_scope)

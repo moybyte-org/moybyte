@@ -295,6 +295,7 @@ except ImportError:  # pragma: no cover - an image without the kernel
 import moy_evq as _E
 import moy_play as _P
 import face_errors as _C
+from status_items import ITEMS as _STATUS
 
 try:
     import json as _json
@@ -370,6 +371,9 @@ class Wakes:
                                     # (the scheduler's `own`)
         self.named = None           # fn() -> the console's name (the scheduler's)
         self.lobby = None           # fn() -> open the fullscreen OS multiplayer lobby
+        self.menu = None            # fn(pid, index, label) -> a row of the run's
+                                    # own on the pause card (`menuitem`)
+        self.digest = None          # fn(pid, ticks, digest) -> `match_digest`
         self.keys = None            # fn(pid, verb, name, peer) -> key_<verb>'s
                                     # answer (the scheduler's `keys`)
         self._rbuf = None
@@ -728,6 +732,16 @@ def on_end(stage, fn):
     _END_AT.insert(i, s)
 
 WAKES = Wakes()
+# A process whose callbacks need something of its own in place first: its pid
+# -> what to call (a Python run's 2D world, runtime/run/world2d.py, whose
+# actors are values that name no world).
+_ENTER = {}
+
+# A compiled item's panel posts its presses. Bound here, with the boot's other
+# lasting objects: the bound method this makes lives as long as the console,
+# and made at a process's end it would sit wherever that moment's gc heap
+# reached, parting its longest free run for good.
+_STATUS.post = WAKES.post
 
 
 def bind(table):
@@ -877,10 +891,7 @@ def notify(summary, body="", icon=None, actions=(), urgency=1, replaces_id=0):
 
 
 def _items():
-    from status_items import ITEMS
-    if ITEMS.post is None:
-        ITEMS.post = WAKES.post     # a compiled item's panel posts its presses
-    return ITEMS
+    return _STATUS
 
 
 def status(icon, section, order=0):
@@ -976,6 +987,25 @@ def lobby():
     Returns 1 when opened, 0 when no console lobby is attached or not in a game."""
     fn = WAKES.lobby
     return 1 if (fn is not None and fn()) else 0
+
+
+def menuitem(index, label=None):
+    """Row `index` (1 to 5) of the calling run's own rows on the pause card,
+    after Resume: `label` its words, None or empty the row taken away.
+    Chosen, the run is given back and hears `moy_menu(index)` before its next
+    tick. 1 where the console holds the row, 0 for an index it has none for
+    or a process with no run."""
+    fn = WAKES.menu
+    return 1 if (fn is not None and fn(_pid(), index, label)) else 0
+
+
+def match_digest(ticks, digest):
+    """The world of the calling run's match, in a word, as `ticks` of its
+    ticks left it (`digest`, 0 none): the two consoles compare what each said
+    for the 28th of every 32 ticks, and one that differs is said on both, Out
+    of sync (docs/netplay_v1.md section 2). 1 where a match took it."""
+    fn = WAKES.digest
+    return 1 if (fn is not None and fn(_pid(), ticks, digest)) else 0
 
 
 def _keys(verb, name, peer=None):

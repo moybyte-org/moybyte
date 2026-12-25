@@ -11,6 +11,7 @@ JSON view, is `config_page` over the same state."""
 import uitree as ui
 
 import layout_base as _lb
+import ui_draw as _D
 
 # What the handlers reach: the workstation and the host (a CodeLayer), set
 # by the host once.
@@ -29,7 +30,7 @@ s = ui.state(
     over=ui.enum("none", "complete", "goto", "scripts", init="none"),
     cands=ui.model(key="word", word="", kind=""),
     cand=ui.row_of("cands"),
-    cand_sig="", cand_doc="",
+    cand_sig="", cand_doc="", cand_about="",
     call_hint="",
     goto_q="",
     defs=ui.model(key="at", at="", name="", line=0),
@@ -40,7 +41,7 @@ s = ui.state(
     issue=False,
     stopped="",
     read_only=False, ro_words="",
-    touch=False, tools_open=False, select=False,
+    touch=False, sym_h=22, tools_open=False, select=False,
     full=True,
     note="", noted=False,
 )
@@ -177,21 +178,25 @@ def _list(explicit):
 
 
 def _about(word):
-    """The selected row's signature and its line of words."""
+    """The selected row's signature and its line of words, and the two as
+    the one line a handheld shows under its list."""
     c = _c()
     c.about = word
     k = c.kinds.get(word)
     if k is None:
-        s.cand_sig = s.cand_doc = ""
+        s.cand_sig = s.cand_doc = s.cand_about = ""
         return
     sig, words = engine().info(word, k, _host[0].lang())
     s.cand_sig = sig if sig != word else ""
     s.cand_doc = words
+    import code_complete as _cc
+    short = _cc.short_sig(s.cand_sig)
+    s.cand_about = (words + " \u00b7 " + short) if words and short else words or short
 
 
 def complete_open():
-    """Ctrl+Space (a T-Deck's Sym tapped alone), Ctrl+E or the tool row's
-    AC: the list at the caret, an empty word listing every name in scope."""
+    """Ctrl+Space (a T-Deck's Sym tapped alone), Ctrl+E or the tools'
+    Complete: the list at the caret, an empty word listing every name in scope."""
     engine().end()
     _list(True)
 
@@ -318,6 +323,25 @@ def fill_next():
             _fill.pop()
             ed.clear_select()
             ed.col = close + 1
+        return True
+    return False
+
+
+def fill_close():
+    """`)` typed in a call's fill-in with the caret at its closing bracket:
+    the caret steps over the bracket and the fill-in of the call ends. False
+    where no fill-in holds the caret there (the key is the text's)."""
+    ed = _ed()
+    while _fill and ed is not None:
+        row, at = _fill[-1]
+        got = _arg_spans(ed.lines[row], at) if ed.row == row else None
+        if got is None or not at < ed.col <= got[1]:
+            _fill.pop()             # the caret left it: it is over
+            continue
+        if ed.col != got[1] or ed.has_selection():
+            return False
+        _fill.pop()
+        ed.col = got[1] + 1
         return True
     return False
 
@@ -488,6 +512,12 @@ def tools():
     s.tools_open = not s.tools_open
 
 
+def tools_menu():
+    """The tools as a menu (`CodeLayer.tools_menu`): the row's More, a
+    pad's X, a keyboard's Menu key."""
+    _host[0].tools_menu()
+
+
 def select_mode():
     s.select = not s.select
     ed = _ed()
@@ -549,6 +579,7 @@ def console(v):
     s.read_only = ro
     s.ro_words = ro_words
     s.touch = touch
+    s.sym_h = _D.TAP_CTL + 2 if _D.tap_floor() else 22
     s.full = full
     s.note = note
     s.noted = noted
@@ -616,6 +647,7 @@ ui.action("cut", "Cut", cut, keys=("ctrl+x",), hint="")
 ui.action("paste", "Paste", paste, keys=("ctrl+v",), hint="")
 ui.action("duplicate", "Duplicate line", duplicate, keys=("ctrl+d",), hint="")
 ui.action("tools", "Tools", tools, hint="")
+ui.action("tools_menu", "More", tools_menu, keys=("role:menu",), when="full", off="hide", hint="")
 ui.action("select_mode", "Select", select_mode, hint="")
 ui.action("indent", "Indent", indent, hint="")
 ui.action("outdent", "Outdent", outdent, hint="")
@@ -651,19 +683,15 @@ def code_page():
         _find_strip()
         ui.text_editor("code", find="find_q", find_on="finding", marks="marks",
                        gutter="gutter_on", focus=True)
+        # a touch glass's tools: completion first, the ones a finger uses
+        # most, and More, the rest as a menu (`CodeLayer.tools_menu`)
         with ui.tools("tool_row", shown="touch && tools_open"):
+            ui.button("complete_open", label="Complete")
             ui.button("select_mode", icon="select", alone=True, marked="select")
             ui.button("copy", icon="copy", alone=True)
-            ui.button("cut", icon="cut", alone=True)
             ui.button("paste", icon="paste", alone=True)
             ui.button("find", icon="find", alone=True, marked="finding")
-            ui.button("indent", icon="indent", alone=True)
-            ui.button("outdent", icon="outdent", alone=True)
-            ui.button("gutter", icon="linenums", alone=True, marked="gutter_on")
-            ui.button("complete_open", label="AC")
-            ui.button("goto_open", label="DEF")
-            ui.button("undo", icon="undo", alone=True)
-            ui.button("redo", icon="redo", alone=True)
+            ui.button("tools_menu", icon="more", alone=True)
         # a handheld's keys band stands in for the status line while the
         # find strip or an overlay holds the keys: the code keeps its rows
         with ui.row("status_row", shown="@desk || bare"):
@@ -671,13 +699,17 @@ def code_page():
             ui.status("Ln {code.line}, Col {code.col} · {code.lines} lines · "
                       "{issue?1 issue:No issues}", shown="!call_hint")
             ui.button("tools", icon="tools", alone=True, shown="touch", marked="tools_open")
-        ui.canvas("symbols", _draw_symbols, h=22, pointer="symbol", shown="touch", ground="surface")
-        with ui.popover("complete", anchor="code.word", w="{@desk?300:150}", close="complete_close",
+        # a handheld's list is its rows alone, short enough to hang clear of
+        # the line being typed; the row it is on is told here, over the keys
+        with ui.row("about_row", pad=8, shown="!@desk && over=complete"):
+            ui.label("{cand_about}", face="caption", tone="dim")
+        ui.canvas("symbols", _draw_symbols, h="{sym_h}", pointer="symbol", shown="touch", ground="surface")
+        with ui.popover("complete", anchor="code.word", w="{@desk?300:200}", close="complete_close",
                         shown="over=complete"):
             with ui.rows("cands", cur="cand"):
                 ui.link("complete", "{.kind}", label="{.word}")
-            ui.label("{cand_sig}", face="mono", wrap="word", lines=2, shown="cand_sig")
-            ui.label("{cand_doc}", tone="dim", face="caption", wrap="word", lines=2, shown="cand_doc")
+            ui.label("{cand_sig}", face="mono", wrap="word", lines=2, shown="@desk && cand_sig")
+            ui.label("{cand_doc}", tone="dim", face="caption", wrap="word", lines=2, shown="@desk && cand_doc")
         with ui.popover("goto", anchor="{@desk?code.caret:code}", w="{@desk?420:228}", close="overlay_close",
                         shown="over=goto"):
             ui.field("", "goto_q", 32, changed="goto_filter", on="goto_pick", hint="Go to a definition",

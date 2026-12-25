@@ -72,93 +72,82 @@ static moy_mutex_t s_lock = MOY_MUTEX_INIT;
 static uint32_t s_entry_flags;
 #endif
 
-// A run is taken from the TOP of the largest free block, or from a smaller
-// block it fits: the heap hands out a block's low end and keeps its high end
-// free, so a run asked for plainly sits at the bottom of the largest block,
-// what the console allocates next lands right above it, and the run's pages
-// given back leave a hole under that rather than joining the free space. So
-// pads first take the largest block's bottom, all but what the heap needs to
-// place the run aligned (pg_fit), and go once the run has its place. The
-// heap rounds a request up to its size class's step (1/32 of its power of
-// two), so a pad is cut down to a whole step, or it would take the bytes the
-// run was to come from; what a step leaves above the run is padded again,
-// until less than PG_PAD_LEAST would be. The pads are held for those few
-// allocations, while another core allocates (wifi, audio, the flush) and the
-// gc may grow: so a pad is taken only where the ledger's floor
-// (moy_mem_heap_floor, the reserve and a growth step) stays free beside it
-// and the run, and a run the floor leaves no whole pad for lands where the
-// heap puts it. A pad cut down to the floor would only split the block
-// under the run, not lift the run to its top.
-#define PG_PAD_LEAST (16u * 1024u)
-#define PG_PADS 6
-
-static size_t pg_step(size_t n) {
-    size_t top = 1u;
-    while (top <= n / 2u) {
-        top <<= 1;
-    }
-    return top >= 32u ? top / 32u : 1u;
-}
-
-// The free block the heap needs for `want` bytes aligned to a page: the
-// request, the alignment and a block header, rounded to the alignment, then
-// up to its size class's step.
-static size_t pg_fit(size_t want) {
-    size_t n = (want + 2u * MOY_PAGE + 32u - 1u) / MOY_PAGE * MOY_PAGE;
-    size_t st = pg_step(n);
-    return (n + st - 1u) / st * st;
+// THE TOP. A run is a heap block of its own that starts on a page, cut from the
+// high end of a free block (heap_caps_aligned_alloc_top,
+// patches/esp_heap_aligned_alloc_top.patch). The heap cuts every other block
+// from the low end: left to that, the layers and gc areas sat among the small
+// blocks made after them, and each left a hole between those when it went. A
+// run is asked at its size class's whole step first, the sizes the heap hands
+// out: a P4 layer cut to the byte leaves room before the next for a shelf
+// cover, which then parts the free space when both go.
+#if defined(HEAP_CAPS_HAS_ALIGNED_ALLOC_TOP)
+static size_t pg_up(size_t n) {
+    size_t step = n >= 32u ? ((size_t)1u << (31 - __builtin_clz(n))) / 32u : 1u;
+    return (n + step - 1u) / step * step;
 }
 
 static void *pg_run_alloc(size_t bytes) {
     size_t want = bytes + PG_TAIL;
-    void *pad[PG_PADS];
-    int np = 0;
-    size_t fit = pg_fit(want), floor = moy_mem_heap_floor();
-    while (np < PG_PADS) {
-        size_t big = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
-        size_t free = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
-        if (big < fit + PG_PAD_LEAST || free < fit + floor + PG_PAD_LEAST) {
-            break;
-        }
-        size_t p = big - fit;
-        p -= p % pg_step(p);
-        if (p < PG_PAD_LEAST || p > free - fit - floor
-            || (pad[np] = heap_caps_malloc(p, MALLOC_CAP_SPIRAM)) == NULL) {
-            break;
-        }
-        np++;
-    }
-    void *run = heap_caps_aligned_alloc(MOY_PAGE, want, MALLOC_CAP_SPIRAM);
-    while (np > 0) {
-        heap_caps_free(pad[--np]);
-    }
-    return run;
+    void *run = heap_caps_aligned_alloc_top(MOY_PAGE, pg_up(want), MALLOC_CAP_SPIRAM);
+    return run ? run : heap_caps_aligned_alloc_top(MOY_PAGE, want, MALLOC_CAP_SPIRAM);
 }
+#elif CONFIG_HEAP_POISONING_DISABLED
+#error "ESP-IDF without heap_caps_aligned_alloc_top: the board's build.sh calls moybyte_patch_heap_alloc_top"
+#else
+static void *pg_run_alloc(size_t bytes) {
+    return heap_caps_aligned_alloc(MOY_PAGE, bytes + PG_TAIL, MALLOC_CAP_SPIRAM);
+}
+#endif
 
 static void pg_run_free(void *run) {
     heap_caps_free(run);
+}
+
+// What a run's block takes of the heap, its class's step with it.
+static size_t pg_run_held(void *run, size_t bytes) {
+    (void)bytes;
+    return heap_caps_get_allocated_size(run);
 }
 
 static size_t pg_largest(void) {
     return heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
 }
 
-// A free block's whole pages a run could take: the heap rounds a request
-// up to its size class's step before it looks (pg_step), the run is aligned
-// to a page (up to one lost in front) and carries a tail and a header (one
-// more behind).
+// A free block's whole pages a run could take: from its first page boundary
+// (a front the heap can keep below it, PG_FRONT) to its end less the tail.
+#define PG_FRONT 16u
+
+typedef struct {
+    uint32_t n;
+    size_t top[MOY_PAGES_RUNS];         // the most a block gives, most first
+} pg_room_t;
+
 static bool pg_room_block(walker_heap_into_t heap, walker_block_info_t b, void *user) {
     (void)heap;
-    size_t lost = pg_step(b.size) + 2u * MOY_PAGE;
+    pg_room_t *r = user;
+    uintptr_t at = (uintptr_t)b.ptr;
+    size_t lost = (at % MOY_PAGE == 0u ? 0u : PG_FRONT + MOY_PAGE - 1u
+                   - (at + PG_FRONT - 1u) % MOY_PAGE) + PG_TAIL;
     if (!b.used && b.size > lost) {
-        *(size_t *)user += (b.size - lost) / MOY_PAGE * MOY_PAGE;
+        size_t give = (b.size - lost) / MOY_PAGE * MOY_PAGE;
+        for (uint32_t k = 0; k < r->n; k++) {
+            if (give > r->top[k]) {
+                size_t t = r->top[k];
+                r->top[k] = give;
+                give = t;
+            }
+        }
     }
     return true;
 }
 
-static size_t pg_room(void) {
+static size_t pg_room(uint32_t pieces) {
+    pg_room_t r = { pieces < MOY_PAGES_RUNS ? pieces : MOY_PAGES_RUNS, { 0 } };
+    heap_caps_walk(MALLOC_CAP_SPIRAM, pg_room_block, &r);
     size_t n = 0;
-    heap_caps_walk(MALLOC_CAP_SPIRAM, pg_room_block, &n);
+    for (uint32_t k = 0; k < r.n; k++) {
+        n += r.top[k];
+    }
     return n;
 }
 
@@ -220,7 +209,7 @@ static void pg_forget(uintptr_t va, size_t bytes) {
 }
 
 static void *pg_meta_alloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
 }
 
 static void pg_meta_free(void *p) {
@@ -242,7 +231,7 @@ static const moy_pages_ops_t s_ops = {
 #else
     pg_run_trim,
 #endif
-    pg_forget, pg_meta_alloc, pg_meta_free, pg_lock, pg_unlock,
+    pg_forget, pg_meta_alloc, pg_meta_free, pg_lock, pg_unlock, pg_run_held,
 };
 
 // From app_main, before the VM: its stack is internal, which esp_mmu_map()

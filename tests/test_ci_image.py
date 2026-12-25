@@ -107,6 +107,19 @@ def test_the_host_images_name_leaves_out_the_board_stage():
     assert "--target host" in run and "--target board" in BOARD_SH
 
 
+def test_a_build_in_the_image_keeps_its_records_on_the_host(monkeypatch):
+    """A build's image record (docs/perf/image.md's source) and its timing go
+    to the host's own folders, not into the compiler cache's volume under them."""
+    monkeypatch.syspath_prepend(str(ROOT / "tools"))
+    monkeypatch.delenv("MOYBYTE_IMAGE_DIR", raising=False)
+    monkeypatch.delenv("MOYBYTE_TIMINGS", raising=False)
+    import image_ledger
+    import timings
+    for path in (image_ledger.history_dir(), os.path.dirname(timings.log_path())):
+        rel = os.path.relpath(path, os.path.expanduser("~"))
+        assert '-v "${HOME}/%s:${CI_HOME}/%s"' % (rel, rel) in BOARD_SH, rel
+
+
 def _fake_build(tmp_path):
     sh = tmp_path / "build.sh"
     sh.write_text("set -euo pipefail\nREPO_ROOT='%s'\n"

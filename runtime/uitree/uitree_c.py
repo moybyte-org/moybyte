@@ -2,6 +2,7 @@
 #   CEngine            uitree_app.Engine with its frame, focus and hints in C
 #   CEngine.lower      the checked tree into the C store, one build call a node and a prop
 #   CEngine.committed  the commit's writes pushed to C's slots
+#   CEngine.offer      a host's values outside a handler, diffed against C's slots
 #   CEngine.paint      one frame: one call into C, then the events it queued
 #   EngineGap          a kind, prop or form the C engine does not draw yet
 #   CPage              a hosted page (uitree_app.Page) on the C engine
@@ -14,7 +15,8 @@ store, whose compiler takes every template and condition and refuses a
 mistake with the contract's code, and each frame is one call into C that
 walks it through the toolkit's verbs. The engine computes the derives, a
 work's due= and an action's when=. Python runs for handlers only: the
-commit's writes are pushed to C's slots at its end, and the engine's own
+commit's writes are pushed to C's slots at its end, a host's values are
+diffed against them (`offer`), and the engine's own
 writes (a toggle, a list's cursor) are pulled back before any handler
 runs."""
 
@@ -105,6 +107,26 @@ def _role_key(ev):
     return code
 
 
+def _cells(t, rows):
+    """Model `t`'s `rows` as the engine takes them (uit_set_model): each
+    cell's text, NUL-terminated, row by row."""
+    cells = []
+    add = cells.append
+    for r in rows:
+        d = r._f
+        for f, k in t.wire:
+            c = d[f]
+            if k == 0:
+                add(c)
+            elif k == 2:
+                add("1" if c else "0")
+            elif k == 3 or k == 5:
+                add(repr(c) if c is not None else "")
+            else:
+                add(str(c))
+    return ("\0".join(cells) + "\0").encode("utf-8") if cells else b""
+
+
 class _NoDamage:
     def all(self):
         pass
@@ -137,7 +159,7 @@ class EngineGap(S.UIError):
 # the engine's numbers (native/moy_uitree/moy_uitree.h)
 BOOL, INT, NUM, TEXT, ENUM, ROWOF, MODEL = 1, 2, 3, 4, 5, 6, 7
 OPTIONAL = 0x80             # UIT_OPTIONAL: or'ed into a state's type, an optional one (ui.opt)
-EV_NONE, EV_ACTION, EV_WRITE, EV_CELL = 0, 1, 2, 3
+EV_NONE, EV_ACTION, EV_WRITE, EV_CELL, EV_DOC, EV_CELLS = 0, 1, 2, 3, 4, 5
 F_DESK, F_ON_BAR, F_BAND, F_BARE, F_TRACE, F_UP, F_DOWN, F_GEN = 1, 2, 4, 8, 16, 32, 64, 128
 F_PAGES_SHIFT = 8
 F_BAR = 1 << 17          # the page is a bar (`Page.bar`): one icon size across it
@@ -161,7 +183,7 @@ _KINDS = {"page": 1, "group": 2, "label": 3, "info": 4, "link": 5, "button": 6, 
           "cards": 27, "card": 28, "picture": 29, "popover": 30,
           "tools": 31, "row": 32, "status": 33, "text_editor": 34, "panes": 35, "pane": 36,
           "slot": 37, "panel": 38, "lent": 39, "rule": 40, "note": 41, "grid": 42,
-          "bubble": 43, "month": 44, "toast": 45, "cells": 46, "stepper": 47, "hints": 48}
+          "bubble": 43, "month": 44, "toast": 45, "cells": 46, "stepper": 47, "hints": 48, "items": 49}
 # the placed kinds: a page the engine's layout places holds them (`CEditorPage`); a
 # `tools` that lends its row (`lend=`) stands on any page, drawn at the site it lends to
 _PLACED_KINDS = ("tools", "row", "status", "text_editor", "panes", "pane", "slot", "panel", "lent")
@@ -171,7 +193,7 @@ _PANE_KINDS = ("panes", "pane")
 _HEAD = {"rows": ("model",), "table": ("model",), "cards": ("model",), "dialog": ("buttons",), "page": ("arg",)}
 _KIND_NAMES = dict((v, k) for k, v in _KINDS.items())
 _KIND_NAMES[len(_KINDS) + 1] = "cycle"          # UIT_KINDS: a seg of the cycle look
-_BOUND = ("toggle", "seg", "slider", "field", "text_view", "tabs", "cells", "hints")       # a two-way control: bound to the state of its key
+_BOUND = ("toggle", "seg", "slider", "field", "text_view", "tabs", "cells", "hints", "items")       # a two-way control: bound to the state of its key
 _LIT_ONLY = {"seg": ("values", "words", "model", "labels"), "text_view": ("name",),
              "switch": ("name",), "case": ("v",), "tabs": ("labels", "values", "model")}    # a switch's and a case's: in their keys   # what the Builder keeps beside a node's props
 _TYPED = "typed in "
@@ -213,6 +235,9 @@ class CEngine(Engine):
     # A host's own pictures: fn(node, pic, r), `_pic`'s contract, in place of the engine's
     # decoded ones (the console's home draws its covers so); set before the page opens.
     pictures = None
+    # A page its host keeps from its first open for the board's life (Settings' rows):
+    # its store's blocks are MOY_LIFE_BOARD's (uit_new); set before the page opens.
+    lasting = False
 
     def __init__(self, *a, **k):
         Engine.__init__(self, *a, **k)
@@ -227,12 +252,14 @@ class CEngine(Engine):
                                 # own focus moved past (OWE), or actions run after it drew
         self._lowered = None    # the page function whose tree the store holds
         self._slot, self._names, self._types, self._pushed = {}, [], [], {}
+        self._rows_pushed = {}  # a model's rows as the engine holds them (`_push`)
         self._clean = -1        # the versions' sum when the last commit had pushed every one
         self._draws, self._drawing = {}, False
         self._canvas_keys = {}          # a canvas's key -> (its keys= function, the model of the list it stands in or None)
         self._grounds = {}      # a canvas's ground= role, by its node
         self._row_clip = array("i", [0, 0, 0, 0])     # a list row's canvas's clip (`_draw`)
         self._docs = {}         # a document's state -> the document the store holds (`_push`)
+        self._offer = None      # (the dict, its size, its keys, their slots, moved, its models) `offer` last looked up
         self._pn = {}           # a panes or pane node -> its stand-in (`_pane_node`)
         self._pn_roots = None   # ...the outermost panes' nodes, found at the first frame
         self._pointers = []     # (key, its pointer= action, the model of the list it stands in or None,
@@ -256,16 +283,18 @@ class CEngine(Engine):
         """The store, made and declared at the first way in that needs it."""
         x = self._x
         if x is None:
-            self._x = x = _New()
+            self._x = x = _New(self.lasting)
             x.run(S.RUN_HANDLER, -1)    # an engine that acts runs the app's code: a handler's, a hook's
-            x.set_app(S._is_cart(self.decl.module))
+            x.set_app(2 if self.decl.game else 1 if S._is_cart(self.decl.module) else 0)
             if self.PLACED:
                 x.set_placed(1)
             if self._band_extra:
                 x.band_extra(self._band_extra)
             self._slot, self._names, self._types, self._pushed = {}, [], [], {}
+            self._rows_pushed = {}  # a model's rows as the engine holds them (`_push`)
             self._clean = -1
             self._docs = {}
+            self._offer = None
             self._drawing = False
             self._classes_b = -1     # the size classes' bits `classes` holds (`paint`)
             self._bind()            # the module's state holds this engine's values before any is pushed
@@ -507,22 +536,16 @@ class CEngine(Engine):
                 return
             t = t.base
         if isinstance(t, S.Model):
-            cells = []
-            add = cells.append
-            for r in v:
-                d = r._f
-                for f, k in t.wire:
-                    c = d[f]
-                    if k == 0:
-                        add(c)
-                    elif k == 2:
-                        add("1" if c else "0")
-                    elif k == 3 or k == 5:
-                        add(repr(c) if c is not None else "")
-                    else:
-                        add(str(c))
-            raw = ("\0".join(cells) + "\0").encode("utf-8") if cells else b""
-            self._ck(x.set_model(slot, len(v), raw), "model " + name)
+            was, n = self._rows_pushed.get(name), len(v)
+            h = self._offer_held.get(name)      # where an offer moved them (`S._offered`)
+            at = h[4] if h is not None and h[0] is v and h[3] is was and was is not None else None
+            if at is None:
+                self._ck(x.set_model(slot, n, _cells(t, v)), "model " + name)
+            elif n > len(was):      # rows after the engine's own: theirs alone encoded
+                self._ck(x.model_append(slot, n - at, _cells(t, v[at:])), "model " + name)
+            else:                   # one row in place of its own
+                self._ck(x.model_row(slot, at, _cells(t, v[at:at + 1])), "model " + name)
+            self._rows_pushed[name] = v
             self._drain()
         elif t is S.BOOL or t is S.INT:
             x.set_int(slot, int(bool(v)) if t is S.BOOL else int(v))
@@ -544,6 +567,45 @@ class CEngine(Engine):
         for name in self._docs:
             if self._docs[name] is not st._v[name]:
                 self._hold_doc(name, st._v[name])
+
+    def offer(self, got):
+        """`Engine.offer` with the store's diff in C (`uit_offer_*`): each
+        value compared with its slot's, written and the frame damaged where
+        they differ, the mirror moved for those alone. A model's rows are
+        Python's (`Engine.offer`), pushed by the commit that follows."""
+        x = self._x
+        if x is None or self._shut:
+            return Engine.offer(self, got)          # the store takes them at the next open
+        self._bind()
+        st = self.s
+        o = self._offer
+        if o is None or o[0] is not got or o[1] != len(got):    # another dict, or a name joined
+            keys = tuple(k for k in got if not isinstance(st._t[k], S.Model))
+            for k in keys:
+                t = self._types[self._slot[k]]
+                if not (t is S.BOOL or t is S.INT or t is S.TEXT or isinstance(t, (S.Enum, S.RowOf))):
+                    raise S.UIError("S03", "offer: s.%s is a %s; a host offers a bool, an int, a text or a model" % (k, t),
+                                    fix="write it in a handler")
+            models = dict((k, got[k]) for k in got if isinstance(st._t[k], S.Model))
+            o = self._offer = (got, len(got), keys, tuple(self._slot[k] for k in keys), bytearray(len(keys)), models)
+        _g, _n, keys, slots, moved, models = o
+        n = self._ck(x.offer(slots, keys, got, moved), "offer")
+        if n:
+            ver, pushed = st._ver, self._pushed
+            for i in range(len(keys)):
+                if moved[i]:
+                    k = keys[i]
+                    st._v[k] = S._check(st._t[k], got[k], "s." + k)
+                    ver[k] += 1
+                    pushed[k] = ver[k]
+        m = 0
+        if models:
+            for k in models:
+                models[k] = got[k]
+            m = Engine.offer(self, models)          # its commit, when a model moved
+        if n and not m:
+            S.commit(self)
+        return n + m
 
     def committed(self):
         """The end of a commit: each slot whose version moved, pushed."""
@@ -593,7 +655,7 @@ class CEngine(Engine):
         d = dict(old._f)
         d[f] = v
         new = S.Row(old._m, d)
-        st._v[name] = tuple(new if r is old else r for r in rows)
+        st._v[name] = self._rows_pushed[name] = tuple(new if r is old else r for r in rows)
         st._ver[name] += 1
         self._pushed[name] = st._ver[name]
 
@@ -624,6 +686,9 @@ class CEngine(Engine):
                 self._pull(a)
             elif k == EV_CELL:
                 self._pull_cell(a, m, r)
+            elif k == EV_CELLS:                 # an item dropped: the two cells, (grid, index) each
+                src, one, two = text.split("\x02")
+                self.q.append((self._acts[a], ((one, m), (two, r)), src))
             elif k == EV_ACTION:
                 act = self._acts[a]
                 row = self.s._v[self._names[m]][r] if m >= 0 and r >= 0 else None

@@ -90,6 +90,22 @@ def test_an_unlent_buffer_is_freed_never_pooled():
     assert _pooled(n) == before and g.live_bytes() == live
 
 
+def test_only_a_runs_layer_comes_out_of_the_pool():
+    """A window's buffer, or a run's bake, of a pooled layer's size is made
+    apart: freed later, the pooled one would leave a hole where it stood."""
+    g.evict()
+    n = 4096 + 192
+    o = g.owner("t_kept")
+    g.buf(n, g.ROLE_LAYER, o)
+    g.reclaim(o)
+    assert _pooled(n) == 1
+    for made in (g.buf(n, g.ROLE_LAYER), g.buf(n, g.ROLE_BAKE, o)):
+        assert made.origin == g.ORIGIN_ALLOC and _pooled(n) == 1
+        made.release()
+    assert _pooled(n) == 1
+    g.owner_end(o)
+
+
 def test_the_pool_is_bounded_and_the_bound_evicts():
     st = g.stats()
     try:

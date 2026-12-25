@@ -57,6 +57,26 @@ def test_the_microphone_reads_samples(board):
     assert int(out[-1].split()[0]) >= rate // 4 * 2 * 9 // 10, (rate, out)
 
 
+# The reader task alone is 3.4 KB, and it and the least ring (4 x 256 mono
+# frames) 5.4: what comes back is both.
+MIC_HELD = 5000
+
+
+@needs("console")
+@check("mic")
+def test_a_recording_gives_its_ring_back(board):
+    """The mic's DMA ring is internal SRAM: held while a process records,
+    free again once it lets go, also where the receive half shares the
+    speaker's I2S and stays set up (native/moy_audio/moy_aud_out.c)."""
+    opened, held, closed, after = board.pyval(
+        "(lambda M, F, o: (M.open(o), F(), M.close(o), F()))("
+        "__import__('moy_mic'), lambda: sum(r[1] for r in "
+        "__import__('esp32').idf_heap_info(0x804)), 1 << 20)", timeout=20, strict=True)
+    assert opened == closed == 0, (opened, closed)
+    assert after - held >= MIC_HELD, (
+        "the closed microphone keeps its ring: %d bytes came back" % (after - held))
+
+
 @needs("console")
 @check("battery")
 def test_the_battery_reads_in_range(board):

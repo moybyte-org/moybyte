@@ -66,7 +66,6 @@ tools/board.py tdeck mem                      # python heap, internal SRAM, PSRA
 tools/board.py tdeck psram                    # the kernel allocator's PSRAM blocks of 2 KB and up, by the function that asked
 tools/board.py p4 sh "cd /proc" "ls" "pkg update"   # lines in the C shell's serial session
 tools/board.py tdeck tail 3 --send heapcaps --grep HEAPCAPS  # every heap's total/free/largest/low-water, one line
-tools/board.py tdeck tail 4 --send "heapwalk run"         # every block left in the last compiled run's window (THE TRACE in moy_kernel.c: who made each)
 tools/board.py tdeck tail 3 --send room --grep ROOM      # each heap's free, largest and room (PSRAM's: the whole pages its free blocks hold)
 tools/board.py tdeck tail 4 --send "heapwalk gaps"        # PSRAM's free blocks that can hold a page and the used blocks parting them (THE GAPS)
 tools/board.py tdeck soak --rounds 12                     # the soak (tests/glass/test_soak.py, #389): booted, then rounds of every runtime, the Editor, a beam and Wi-Fi, a row a round

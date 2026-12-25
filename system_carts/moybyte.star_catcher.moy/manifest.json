@@ -1,12 +1,15 @@
 {
   "format": "moy-1",
-  "version": 14,
+  "version": 17,
   "title": "Star Catcher",
   "id": "moybyte.star_catcher",
-  "fps": "free",
+  "fps": 60,
   "runtime": "python",
   "main": "main.py",
   "canvas": "320x240",
+  "extensions": [
+    "moybyte.world"
+  ],
   "description": "Catch the falling stars before they hit the floor. Catches build a combo; lose three hearts and it starts over.",
   "genre": "arcade",
   "moybyte": {
@@ -17,11 +20,13 @@
       "graphics",
       "input"
     ],
+    "world": {
+      "view": "side"
+    },
     "config": {
       "star_count": 5,
       "fall_speed": 70,
-      "basket": 0,
-      "autoplay": 0
+      "basket": 0
     },
     "edit": [
       {
@@ -63,21 +68,6 @@
         ],
         "display": "sprite-tiles",
         "card": "CATCHER IS A {value}"
-      },
-      {
-        "key": "autoplay",
-        "label": "AUTOPLAY",
-        "type": "choice",
-        "choices": [
-          0,
-          1
-        ],
-        "icons": [
-          "close",
-          "run"
-        ],
-        "display": "choice-icons",
-        "card": "AUTOPLAY {value}"
       }
     ]
   }

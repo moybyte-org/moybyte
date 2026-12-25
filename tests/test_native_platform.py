@@ -68,7 +68,7 @@ OWNERS = {
 HARNESS = "a host test harness: never in an image"
 FLUSH = ("the panel flush: tests/moy_flush_harness compiles it with no board, "
          "stubbing the clock and the semaphores")
-P4 = "the P4 silicon tier (native/p4): its drivers own their DMA, locks and tasks"
+P4 = "the P4 silicon tier (native/p4): its drivers own their DMA and locks"
 
 # (glob, rule): why it stays raw.
 ALLOWED = {
@@ -82,7 +82,7 @@ ALLOWED = {
     ("p4/*", "clock"): P4,
     ("p4/*", "mutex"): P4,
     ("p4/*", "alloc"): P4,
-    ("p4/*", "task"): P4,
+    ("p4/moy_c6/*", "task"): "the C6 driver's transmit task",
     ("moy_sh/moy_sh_cmds.c", "clock"):
         "built under dash's shim, whose macros collide with the FreeRTOS headers "
         "moy_platform.h brings",
@@ -92,7 +92,7 @@ ALLOWED = {
         "a buffer's registry node: read once a buffer, any internal heap serves it",
     ("moy_kernel/moy_devbus.c", "alloc"): "a bus transfer's DMA bounce buffer",
     ("moy_pages/moy_pages_esp.c", "alloc"):
-        "a block's runs, 64 KB-aligned PSRAM heap blocks, and the pads that place them",
+        "a block's runs, 64 KB-aligned PSRAM heap blocks",
     ("moy_net/moy_lora.c", "alloc"): "the radio's SPI transfer buffers, DMA-capable",
     ("moy_sd/moy_sd.c", "alloc"): "the card's bounce buffer, in the caps the host's DMA takes",
     ("moy_elf/modmoy_elf.c", "alloc"): "a program's memory: aligned to its sandbox's unit",
@@ -174,7 +174,8 @@ def _header_decls():
             continue
         code = re.sub(r'extern "C" \{|#if\w* (?:defined\()?__cplusplus\)?\s*\}\s*#endif', "",
                       _code(rel))
-        code = re.sub(r"^[ \t]*#[^\n]*", "", code, flags=re.M)
+        # A directive goes whole, its continuation lines with it.
+        code = re.sub(r"^[ \t]*#(?:\\\n|[^\n])*", "", code, flags=re.M)
         depth, cur = 0, []
         for ch in code:
             if ch == "{":
@@ -201,6 +202,8 @@ FOREIGN_WEAK = {
     # FatFs (MicroPython's lib/oofatfs), where an image builds the FAT VFS.
     "f_mount", "f_open", "f_read", "f_write", "f_close", "f_lseek", "f_stat", "f_opendir",
     "f_readdir", "f_closedir", "f_mkdir", "f_unlink", "f_rename", "f_chdir",
+    # MicroPython's own, put there by our patches: patch_native_lines, patch_socket_wait.
+    "mp_native_go", "moy_socket_waits",
 }
 
 UNGATED = re.compile(r'(?P<pre>[^\n]*\n)#include "(?P<h>[\w.]+)"\n#pragma weak')

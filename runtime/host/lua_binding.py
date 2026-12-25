@@ -96,7 +96,7 @@ def _lua_names():
 # context (native/moycore/moycore_uitree.h, native/moy_ui/moy_ui_run.h).
 PART = native_build.Part("lua", list(_RASTER) + [
     "moy_lua.c", "moy_cartpath.h", "moy_p8.c", "moycore_run.h", "moycore_run.c", "moycore_lua.h",
-    "moycore_lua.c", "moycore_sandbox.h", "moycore_sandbox.c", "moycore_files.h", "moycore_files.c", "moy_files.h", "moy_files.c",
+    "moycore_lua.c", "moycore_world.h", "moycore_world.c", "moycore_sandbox.h", "moycore_sandbox.c", "moycore_files.h", "moycore_files.c", "moy_files.h", "moy_files.c",
     "moycore_layers.h", "moycore_superset.h", "moycore_scene.h",
     "moy_gfx_kernels.h", "moy_gfx_kernels.c", "moy_gfx_base.h", "moy_gfx_base.c",
     "moy_text.h", "moy_text.c",
@@ -130,7 +130,7 @@ PART = native_build.Part("lua", list(_RASTER) + [
 WASM_PART = native_build.Part("wasm", (
     "moy_wasm.c", "moy_wasm.h", "moy_cartpath.h", "moy_wasm_footprint.h", "moy_audio.c", "moy_audio.h", "moycore_moybyte.h",
     "moy_files.h", "moy_files.c", "moyhost_wasm.c", "moycore_run.h", "moycore_lua.h", "moy_code_uses.h", "moycore_files.h",
-    "moycore_wasm_ext.h", "moycore_imports.h",
+    "moycore_wasm_ext.h", "moycore_world_wasm.h", "moycore_imports.h",
     "moy_ui_run.h", "moy.h", "moy_pixel.h",
     "moy_app_run.h", "moy_proc.h",
     "moy_wasi.c", "moy_wasi.h", "moy_wasi_os_rows.h", "moy_evq.h", "moy_screen_slot.h", "moy_vmq.h", "moy_super.h", "moy_sh.h", "moy_sh_board.h", "moy_sh_prog.h", "moy_log.h", "moy_proc_exit.h"),
@@ -182,6 +182,8 @@ _SIGS = (
     ("hl_layer_pixels", [_P, _I, ctypes.POINTER(_P), ctypes.POINTER(_I), ctypes.POINTER(_I)], _I),
     ("hl_exec", [_P, _C, _I, _C, _P, _I], _I),
     ("hl_own", [_P, _U32, _P, _I], _I),
+    ("hl_world2d", [_P, ctypes.POINTER(_I), _P, _I], _I),
+    ("hl_world2d_digest", [_P], _U32),
     ("hl_call", [_P, _C, _C, _I, _P, _I], _I),
     ("hl_load", [_P, ctypes.POINTER(_C), ctypes.POINTER(_I), ctypes.POINTER(_C),
                  ctypes.POINTER(_C), _I, _C, _P, _P, _I], _I),
@@ -202,6 +204,8 @@ _SIGS = (
     ("moycore_files_list", [_P, _C, ctypes.c_size_t, _U32, _P, _U32], ctypes.c_int32),
     ("moycore_files_sheet", [_C, _P, ctypes.c_size_t], _I),
     ("moycore_files_flags", [_C, _P, ctypes.c_size_t], _I),
+    ("hl_menu_label", [_P, _I], _C),
+    ("hl_menu", [_P, _I], None),
     ("hl_get_global_num", [_P, _C, ctypes.POINTER(ctypes.c_double)], _I),
     ("hl_get_global_str", [_P, _C, _P, _I], _I),
     ("hl_get_global_len", [_P, _C], _I),
@@ -214,7 +218,7 @@ _SIGS = (
     ("hl_split", [ctypes.POINTER(_U32), ctypes.POINTER(_U32)], None),
     ("hl_free", [_P], None),
     ("hl_play_rows", [_I], None),
-    ("hl_play_launch", [_C, _I, ctypes.POINTER(_U32)], _I),
+    ("hl_play_launch", [_C, _C, _I, ctypes.POINTER(_U32)], _I),
     ("hl_play_bind", [_U32, _P, _U32, _P], _I),
     ("hl_play_open", [_U32], _I),
     ("hl_play_frame", [_U32, _I, _F, _I, _I, _I, _I, _I, _I, _I, _I, _I,
@@ -295,7 +299,7 @@ def _lib():
     return _LIB[0] or None
 
 
-SNAP_LEN = 36
+SNAP_LEN = 37
 SNAP_BTN, SNAP_BTNP, SNAP_BTN_P1, SNAP_BTNP_P1 = 0, 1, 2, 3
 SNAP_PLAYERS, SNAP_TIME_MS = 4, 5
 SNAP_TOUCH_X, SNAP_TOUCH_Y, SNAP_TOUCH_DOWN, SNAP_TOUCH_MS = 6, 7, 8, 9
@@ -304,9 +308,16 @@ SNAP_FACE = 14
 SNAP_ROOM_X, SNAP_ROOM_Y, SNAP_ROOM_W, SNAP_ROOM_H = 15, 16, 17, 18
 SNAP_SLOT = 19          # touch(1)..touch(4): x, y, flags each
 SNAP_KEY_EVENT, SNAP_KEY_PRESS, SNAP_MODS = 31, 32, 33   # an app's keys (moycore_run.h)
+SNAP_MATCH = 36         # the ticks of a match simulated, 0 outside one
 AQ_SLOTS = 5
 AQ_MAX = 32
 AQ_SFX, AQ_MUSIC, AQ_BEEP, AQ_MUSIC_STOP, AQ_SOUND_STOP, AQ_VOLUME = range(6)
+
+
+def world_cfg(settings):
+    """world2d.settings' tuple as moycore_lua_world2d takes it."""
+    actors, events, solid, side, bounds = settings
+    return (_I * 9)(actors, events, solid, bool(side), bounds is not None, *(bounds or ()))
 
 
 class HostLuaRun:
@@ -562,6 +573,14 @@ class HostLuaRun:
         err = ctypes.create_string_buffer(256)
         return self._err(self._d.hl_own(self._r, int(pid), ctypes.cast(err, _P), 256), err)
 
+    def world2d(self, settings):
+        """The run's 2D event world with world2d.settings': None, or the error."""
+        err = ctypes.create_string_buffer(256)
+        return self._err(self._d.hl_world2d(self._r, world_cfg(settings), ctypes.cast(err, _P), 256), err)
+
+    def world2d_digest(self):
+        return self._d.hl_world2d_digest(self._r)
+
     def call(self, fn, args):
         """The run's global `fn` with the values of JSON array `args`: None,
         or the error."""
@@ -569,6 +588,15 @@ class HostLuaRun:
         b = args.encode("utf-8") if isinstance(args, str) else bytes(args)
         return self._err(self._d.hl_call(self._r, str(fn).encode(), b, len(b),
                                          ctypes.cast(err, _P), 256), err)
+
+    def menu_rows(self):
+        """The run's `menuitem` rows, [(index, label)], a label its bytes."""
+        rows = [(i, self._d.hl_menu_label(self._r, i)) for i in range(1, 6)]
+        return [r for r in rows if r[1] is not None]
+
+    def menu(self, index):
+        """Row `index` of the run's own chosen: its next tick's to hear."""
+        self._d.hl_menu(self._r, int(index))
 
     def load(self, chunks, layout=None, cart=None):
         """The chunks given in order, then the cart's own scripts where

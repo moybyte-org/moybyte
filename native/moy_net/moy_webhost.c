@@ -12,7 +12,9 @@
 //   POST /tls                                  open, where the board takes the secure door:
 //                                              it opens (moy_net.h, HTTPS on demand),
 //                                              {"tls":1} while it starts, {"tls":2} up
-//   GET  /carts.json, /files.json, /apps.json  sealed: the store, streamed
+//   GET  /carts.json, /files.json, /apps.json  sealed: the store, streamed; of the
+//                                              files, none past FILE_MAX
+//   GET  /trash.json                           sealed: what the Trash holds, by name
 //   GET  /media                                sealed: the music folder's songs, the
 //                                              bytes a browser's Music plays (below)
 //   POST /sync                                 sealed: a batch applied
@@ -101,10 +103,18 @@
 // {"<top>/<rel>": {"b": base64}} for a cover and for every file of the apps
 // root (the apps' private folders, all bytes), in chunks through one 8 KB
 // buffer, a file read in 4 KB pieces, so a pull's cost never scales with the
-// biggest file. What the wire skips (moy_store_skip) stays home, a files root
-// is walked through its kinds alone (which keeps .history and trash home), a
-// file that does not read as UTF-8 is absent, and one that stops reading as it
-// mid-way ends its value.
+// biggest file. What the wire skips (moy_store_skip) stays home, and a files
+// root is walked through its kinds alone (which keeps .history and .Trash home).
+// `GET /files.json?f=<hex>` is the one file at that path, or all in that
+// folder, in the same shape, its path's UTF-8 bytes in hex; `GET /trash.json`
+// is the Trash by name alone, {"trash": [".Trash/<kind>/<item>", ...]}, newest
+// first, a folder item with a last `/`, and null where the image has no Trash.
+// A file the page does not get whole is null: one that is not UTF-8 to its
+// last byte, one past FILE_MAX, one the card gave up on, a folder that did not
+// list. That shows only once some of a value is out, so the null may follow a
+// value cut short under the same name, and JSON.parse keeps the last. The page
+// then has nothing to write back, and writes nothing over that name
+// (moy_sync_watch.py's `theirs`).
 //
 // THE MEDIA ROUTE carries what the pull cannot: a song's bytes, for the
 // Music a board-served page plays in the browser. `GET /media` answers the
@@ -131,7 +141,13 @@
 // THE SERVER'S TASK (moy_web_task): on a console the passes below are a
 // task's of its own, so a page load, a sign-in or a slow client never
 // holds the console's frame; the VM takes and answers what is parked for
-// it and reads the events and the shelf, under the webhost's own lock.
+// it and reads the events and the shelf, under the webhost's own lock. That
+// task's stack is in PSRAM, so what it writes to the store (a batch, a paired
+// browser's key, the password, a certificate, a save the log holds) goes
+// through moy_web_write_on (moy_vol.h, THE WRITER'S TASK): on the internal
+// flash the VM's task runs it whole at its next poll, or the kernel's frame
+// while no VM runs. A request the VM had no time for in MOY_WEB_DEFER_MS is
+// answered 503 with nothing written.
 //
 // THE GOODBYE: a stop with a reason answers every request, ahead of the sign-in,
 // with {"error":"closing","why":...} for MOY_WEB_CLOSING_MS before the socket
@@ -168,6 +184,7 @@
 #include "moy_json.h"
 #include "moy_net.h"
 #pragma weak moy_gpio_pins
+#include "moy_ufiles.h"
 #include "moy_vol.h"
 #include "moy_webauth.h"
 #include "moy_ws.h"
@@ -224,6 +241,9 @@ static const moy_htab_mem_t STORE_MEM = { moy_store_alloc, moy_store_free };
 #define DOC_MAX 512
 #define READ_CHUNK 4096
 #define BIN_CHUNK 3072              // READ_CHUNK * 3 / 4: whole base64 quanta
+// The largest of a person's files the pull carries. A disc (`game.bin`) is
+// hundreds of MB the page would hold whole.
+#define FILE_MAX (1024u * 1024u)
 // A request's head, and a body that fits beside it, are read into these kept
 // bytes; a longer body gets a buffer sized to its request (cut at
 // MOY_HTTP_REQ_MAX) that goes back when the request ends, so an idle host
@@ -320,15 +340,17 @@ typedef struct {
     moy_mutex_t run, mu;
     uint8_t want_task;              // the passes are the task's (moy_web_task)
     uint8_t tasked;                 // ...and it runs
-    uint8_t ask;                    // a control call waits for `run`: the pass ends its request
+    int ask;                        // a control call waits for `run`: the pass ends its request
     uint8_t park;                   // (mu) a parked request waits for the VM
     uint32_t taken_at;              // (mu) when the VM took it
     char *ans;                      // (mu) the VM's answer to it, for the pass to send
     size_t ans_n;
+    #if MOY_WEB_SIDES
     // THE TWO WRITERS (below), under `mu`: the board's open paths and the page's
     char opens[2][MOY_WEB_OPENS][MOY_WEB_OPEN_MAX];
     uint32_t page_at;               // the page's last POST /open
-    uint32_t asked_at;              // the last request's start, 0 before the bind's first
+    #endif
+    uint32_t asked_at;              // the last request's start | 1, 0 before the bind's first
 } web_t;
 
 static web_t *W;
@@ -487,6 +509,10 @@ static void unhold(void) {
     moy_mutex_unlock(&W->run);
 }
 
+int moy_web_write_on(const char *path, void (*fn)(void *), void *arg) {
+    return moy_vol_write_on(path, fn, arg, MOY_WEB_DEFER_MS, &W->ask);
+}
+
 static void task_spawn(void);
 
 static int start(const moy_web_cfg_t *cfg);
@@ -594,6 +620,7 @@ void moy_web_stop(const char *why) {
         return;
     }
     hold();
+    moy_wa_flush();
     if (why == NULL) {
         stop_now();
     } else {
@@ -660,7 +687,9 @@ int moy_web_page(void) {
         return 0;
     }
     uint32_t at = __atomic_load_n(&W->asked_at, __ATOMIC_RELAXED);
-    return at != 0 && (uint32_t)(moy_net_ms() - at) < MOY_WEB_OPEN_MS;
+    // its low bit is the "asked" mark: an even start's stamp is a millisecond
+    // ahead, which read in that millisecond would be MOY_WEB_OPEN_MS old
+    return at != 0 && (uint32_t)(moy_net_ms() - (at & ~1u)) < MOY_WEB_OPEN_MS;
 }
 
 uint32_t moy_web_events(void) {
@@ -791,6 +820,18 @@ static void rawz(out_t *o, const char *s) {
     raw(o, s, strlen(s));
 }
 
+// One record of a sealed answer, sealed in place. A seal that fails ends
+// the answer there: the page finds no last record and asks again, where a
+// record sent unsealed would read as one that does not open.
+static void seal_rec(out_t *o, int status, int last, uint8_t head[MOY_SEAL_HEAD], uint8_t *p,
+                     size_t n, uint8_t tag[MOY_SEAL_TAG]) {
+    if (moy_seal_rec(1, o->seal->kb, o->seal->seq, o->ri++, status, last, head, p, n, tag)
+        != MOY_SEAL_OK) {
+        printf("WEBSEAL record %u did not seal: the answer ends there\n", (unsigned)(o->ri - 1u));
+        o->err = 1;
+    }
+}
+
 // One HTTP chunk of what W->chunk holds: a sealed record of it when the
 // answer is sealed, its head and tag around the bytes in place.
 static void frame(out_t *o) {
@@ -798,8 +839,7 @@ static void frame(out_t *o) {
     size_t n = o->cn;
     if (o->seal != NULL) {
         uint8_t *d = (uint8_t *)start;
-        moy_seal_rec(1, o->seal->kb, o->seal->seq, o->ri++, o->status, 0, d - MOY_SEAL_HEAD,
-                     d, n, d + n);
+        seal_rec(o, o->status, 0, d - MOY_SEAL_HEAD, d, n, d + n);
         start -= MOY_SEAL_HEAD;
         n += MOY_SEAL_HEAD + MOY_SEAL_TAG;
     }
@@ -825,15 +865,14 @@ static void sealed_records(out_t *o, const char *p, size_t n) {
     while (n > 0 && !o->err) {
         size_t k = n < SEAL_PIECE ? n : SEAL_PIECE;
         memcpy(W->io, p, k);
-        moy_seal_rec(1, o->seal->kb, o->seal->seq, o->ri++, o->status, 0, head,
-                     (uint8_t *)W->io, k, tag);
+        seal_rec(o, o->status, 0, head, (uint8_t *)W->io, k, tag);
         raw(o, head, sizeof head);
         raw(o, W->io, k);
         raw(o, tag, sizeof tag);
         p += k;
         n -= k;
     }
-    moy_seal_rec(1, o->seal->kb, o->seal->seq, o->ri++, o->status, 1, head, NULL, 0, tag);
+    seal_rec(o, o->status, 1, head, NULL, 0, tag);
     raw(o, head, sizeof head);
     raw(o, tag, sizeof tag);
 }
@@ -913,8 +952,7 @@ static void chunked_end(out_t *o) {
         char last[4 + MOY_SEAL_HEAD + MOY_SEAL_TAG + 2];
         uint8_t *r = (uint8_t *)last + 4;
         memcpy(last, "14\r\n", 4);
-        moy_seal_rec(1, o->seal->kb, o->seal->seq, o->ri++, o->status, 1, r, NULL, 0,
-                     r + MOY_SEAL_HEAD);
+        seal_rec(o, o->status, 1, r, NULL, 0, r + MOY_SEAL_HEAD);
         memcpy(last + 4 + MOY_SEAL_HEAD + MOY_SEAL_TAG, "\r\n", 2);
         if (o->lv != NULL) {
             raw(o, last + 4, MOY_SEAL_HEAD + MOY_SEAL_TAG);
@@ -1135,23 +1173,58 @@ static int read_next(const char *path, moy_vol_file_t **f, uint32_t pos,
     return read_some(*f, W->io + at, cap, got);
 }
 
-static void text_value(out_t *o, const char *path, const char *rel, int *first) {
-    moy_vol_file_t *f;
-    size_t carry = 0, got = 0, whole = 0;
-    uint32_t pos = 0;
-    if (open_first(path, READ_CHUNK, &f, &got) != 0) {
-        return;                     // the card gave up: skip, never fail the pull
-    }
-    whole = moy_utf8_whole(W->io, got);
-    if (!moy_utf8_valid(W->io, whole)) {
-        moy_vol_close(f);
-        return;                     // not text: absent, never present and empty
-    }
+static void key(out_t *o, const char *rel, int *first) {
     if (!*first) {
         body(o, ",", 1);
     }
     *first = 0;
     jstr(o, rel, strlen(rel));
+}
+
+// `rel` is here and the page has no bytes of it: null, after any value cut
+// short (THE PULLS: the last value of a name is the one that counts).
+static void not_whole(out_t *o, const char *rel, int *first) {
+    key(o, rel, first);
+    body(o, ":null", 5);
+}
+
+// The first `cap` bytes of the file at `path` and its size: 0, or an error,
+// a file longer than `max` (0 for any) one of them.
+static int open_whole(const char *path, size_t cap, uint32_t max,
+                      moy_vol_file_t **f, size_t *got, uint32_t *size) {
+    int rc = open_first(path, cap, f, got);
+    if (rc != 0) {
+        return rc;
+    }
+    rc = moy_vol_size(*f, size);
+    if (rc == 0 && max && *size > max) {
+        rc = MOY_EIO;
+    }
+    if (rc != 0) {
+        moy_vol_close(*f);
+        *f = NULL;
+    }
+    return rc;
+}
+
+// Text is what is UTF-8 to its last byte, which a file streamed 4 KB at a
+// time shows only at its end.
+static void text_value(out_t *o, const char *path, const char *rel, uint32_t max,
+                       int *first) {
+    moy_vol_file_t *f;
+    size_t carry = 0, got = 0, whole = 0;
+    uint32_t pos = 0, size = 0;
+    if (open_whole(path, READ_CHUNK, max, &f, &got, &size) != 0) {
+        not_whole(o, rel, first);
+        return;
+    }
+    whole = moy_utf8_whole(W->io, got);
+    if (!moy_utf8_valid(W->io, whole) || (got < READ_CHUNK && whole != got)) {
+        moy_vol_close(f);
+        not_whole(o, rel, first);
+        return;
+    }
+    key(o, rel, first);
     body(o, ":\"", 2);
     for (;;) {
         esc(o, W->io, whole);
@@ -1169,28 +1242,28 @@ static void text_value(out_t *o, const char *path, const char *rel, int *first) 
         got = carry + k;
         whole = moy_utf8_whole(W->io, got);
         if (!moy_utf8_valid(W->io, whole)) {
-            break;                  // not text past here: end the value
+            break;                  // not text
         }
     }
     if (f != NULL) {
         moy_vol_close(f);
     }
     body(o, "\"", 1);
+    if (pos != size) {
+        not_whole(o, rel, first);
+    }
 }
 
 static void binary_value(out_t *o, const char *path, const char *rel,
-                         int *first) {
+                         uint32_t max, int *first) {
     moy_vol_file_t *f;
     size_t got = 0;
-    uint32_t pos = 0;
-    if (open_first(path, BIN_CHUNK, &f, &got) != 0) {
+    uint32_t pos = 0, size = 0;
+    if (open_whole(path, BIN_CHUNK, max, &f, &got, &size) != 0) {
+        not_whole(o, rel, first);
         return;
     }
-    if (!*first) {
-        body(o, ",", 1);
-    }
-    *first = 0;
-    jstr(o, rel, strlen(rel));
+    key(o, rel, first);
     body(o, ":{\"b\":\"", 7);
     while (got > 0 && !o->err) {
         body(o, W->b64, moy_b64_encode((const uint8_t *)W->io, got, W->b64, 0));
@@ -1204,11 +1277,20 @@ static void binary_value(out_t *o, const char *path, const char *rel,
         moy_vol_close(f);
     }
     body(o, "\"}", 2);
+    if (pos != size) {
+        not_whole(o, rel, first);
+    }
 }
 
 // moy_pmem.h's (weak: an image without the pmem record links none).
 int moy_pmem_settle(const char *path);
 #pragma weak moy_pmem_settle
+int moy_pmem_unsettled(const char *path);
+#pragma weak moy_pmem_unsettled
+
+static void settle_run(void *arg) {
+    moy_pmem_settle(arg);
+}
 
 // runtime/carts/moy_sync.py's is_binary: a cart's cover by name, a theme
 // package's fonts and sheets and a cart's recorded sounds, data and saves and
@@ -1238,16 +1320,18 @@ typedef struct {
     char path[MOY_WEB_PATH_MAX + 512];
     char rel[512];
     int bytes;                      // every file as bytes (the apps root)
+    uint32_t max;                   // the largest file sent, 0 for any
 } walk_t;
 
 static void walk(out_t *o, walk_t *w, size_t pn, size_t rn, int depth,
                  int *first) {
-    if (depth > WALK_DEPTH || o->err) {
+    if (o->err) {
         return;
     }
     names_t l;
     const char **ix;
-    if (!list_sorted(w->path, &l, &ix)) {
+    if (depth > WALK_DEPTH || !list_sorted(w->path, &l, &ix)) {
+        not_whole(o, w->rel, first);        // the folder's name, for all it holds
         return;
     }
     for (size_t i = 0; i < l.count && !o->err; i++) {
@@ -1266,16 +1350,19 @@ static void walk(out_t *o, walk_t *w, size_t pn, size_t rn, int depth,
         if (is_dir_of(name)) {
             walk(o, w, pn + 1u + len, rn + 1u + len, depth + 1, first);
         } else if (w->bytes || is_binary(name)) {
-            if (strcmp(name, "pmem.bin") == 0 && moy_pmem_settle != NULL) {
-                moy_pmem_settle(w->path);   // the file holds the newest save
+            if (strcmp(name, "pmem.bin") == 0 && moy_pmem_unsettled != NULL
+                && moy_pmem_unsettled(w->path)
+                && moy_web_write_on(w->path, settle_run, w->path) != 0) {
+                not_whole(o, w->rel, first);    // the file is older than the cart's save
+                continue;
             }
-            binary_value(o, w->path, w->rel, first);
+            binary_value(o, w->path, w->rel, w->max, first);
             if (w->bytes && depth == 0 && moy_prefs_served != NULL
                 && strcmp(name, "%prefs") == 0) {
                 moy_prefs_served(w->rel, rn, w->path);
             }
         } else {
-            text_value(o, w->path, w->rel, first);
+            text_value(o, w->path, w->rel, w->max, first);
         }
         w->path[pn] = '\0';
         w->rel[rn] = '\0';
@@ -1310,6 +1397,7 @@ static void pack(out_t *o, const char *root, const char *kinds, int bytes) {
     walk_t *w = moy_store_alloc(sizeof(walk_t));
     if (w != NULL) {
         w->bytes = bytes;
+        w->max = kinds != NULL ? FILE_MAX : 0;
     }
     names_t l;
     const char **ix;
@@ -1338,6 +1426,7 @@ static void pack(out_t *o, const char *root, const char *kinds, int bytes) {
 
 // -- THE TWO WRITERS (the header) -----------------------------------------------------
 
+#if MOY_WEB_SIDES
 enum { OPEN_BOARD, OPEN_PAGE };
 
 static const char *root_name(int root) {
@@ -1501,6 +1590,19 @@ static void open_route(out_t *o, int post, const char *b, size_t bn) {
     body(o, "]}", 2);
     chunked_end(o);
 }
+#else
+int moy_web_open(const char *path, int on) {
+    (void)path, (void)on;
+    return 0;
+}
+
+size_t moy_web_opens(char *out, size_t cap) {
+    if (cap != 0) {
+        out[0] = '\0';
+    }
+    return 0;
+}
+#endif
 
 // -- the routes ------------------------------------------------------------------------
 
@@ -1708,14 +1810,65 @@ static void page_root(out_t *o, const char *t, size_t tn) {
     o->status = 302;
 }
 
+// moy_wa_auth, with what it keeps kept (moy_webauth.h, THE KEPT FILES) before
+// its answer goes. A browser's key the VM's task had no time for in
+// MOY_WEB_DEFER_MS works meanwhile, and the VM's next poll writes it; a
+// password it had no time for is refused 503, nothing set.
+typedef struct {
+    uint32_t peer;
+    const char *b;
+    size_t n;
+    char *doc;
+    size_t cap;
+    int st;
+} auth_t;
+
+static void auth_run(void *arg) {
+    auth_t *a = arg;
+    a->st = moy_wa_auth(a->peer, a->b, a->n, a->doc, a->cap);
+}
+
+static void flush_run(void *arg) {
+    (void)arg;
+    moy_wa_flush();
+}
+
+static void auth_keep(void) {
+    if (moy_wa_owes()) {
+        moy_web_write_on(moy_wa_dir(), flush_run, NULL);
+    }
+}
+
+static int auth_on(uint32_t peer, const char *b, size_t n, char *doc, size_t cap) {
+    auth_t a = { peer, b, n, doc, cap, 0 };
+    auth_run(&a);
+    if (a.st == MOY_WA_ELSEWHERE && moy_web_write_on(moy_wa_dir(), auth_run, &a) != 0) {
+        snprintf(doc, cap, "{\"error\":\"busy\"}");
+        return 503;
+    }
+    auth_keep();
+    return a.st;
+}
+
 // THE SYSTEM ROOT IS THE VM'S. Which of a browser's Settings a board takes,
 // and what changing one sets off, are the console's own (runtime/carts/moy_sync.py,
 // merge_system), so a signed-in system batch is parked for the VM -- the one that
 // serves its pull, /console.json -- and refused where no VM answers it.
 static const char SYSTEM_PULL[] = "/console.json";
 
+// A batch being applied, on the task that may write its store (moy_vol.h, THE
+// WRITER'S TASK), and its answer.
+typedef struct {
+    moy_sync_batch_t batch;
+    int mine;
+    char doc[64 + MOY_SYNC_ERRS * 56];
+} apply_t;
+
+static void sync_run(void *arg);
+
 // 1 when answered, 0 when the batch is parked for the VM.
 static int sync_post(out_t *o, const char *b, size_t n) {
+    apply_t a;
     moy_sync_batch_t batch;
     if (moy_sync_batch(b, n, &batch) != MOY_SYNC_OK) {
         json(o, 400, "{\"error\":\"bad batch\"}");
@@ -1731,6 +1884,22 @@ static int sync_post(out_t *o, const char *b, size_t n) {
         json(o, 400, "{\"error\":\"no such store\"}");
         return 1;
     }
+    // the live socket's own page's changes are no news to it (moy_live.c, THE HINTS)
+    a.mine = moy_live_store_mine != NULL && moy_wa_holds(MOY_WA_LIVE, o->seal);
+    a.batch = batch;
+    if (moy_web_write_on(batch.root == MOY_SYNC_FILES ? W->files
+                         : batch.root == MOY_SYNC_APPS ? W->apps : W->carts, sync_run, &a) != 0) {
+        json(o, 503, "{\"error\":\"busy\"}");      // nothing of it was applied: sent again
+        return 1;
+    }
+    json(o, 200, a.doc);
+    return 1;
+}
+
+static void sync_run(void *arg) {
+    apply_t *a = arg;
+    moy_sync_batch_t batch = a->batch;
+    int mine = a->mine;
     char shelf[MOY_WEB_SHELF_BYTES] = "";
     moy_sync_store_t s = {
         .carts = W->carts,
@@ -1742,11 +1911,11 @@ static int sync_post(out_t *o, const char *b, size_t n) {
         .shelf_cap = sizeof(shelf),
         .apps = W->has_apps ? W->apps : NULL,
         .spend = 1,                 // the request's own buffer, opened in place
+        #if MOY_WEB_SIDES
         .held = board_held,
+        #endif
     };
     moy_sync_result_t r;
-    // the live socket's own page's changes are no news to it (moy_live.c, THE HINTS)
-    int mine = moy_live_store_mine != NULL && moy_wa_holds(MOY_WA_LIVE, o->seal);
     store_gate();
     if (mine) {
         moy_live_store_mine(1);
@@ -1763,18 +1932,15 @@ static int sync_post(out_t *o, const char *b, size_t n) {
         printf("SYNC %u applied, %u refused: %s\n", (unsigned)r.applied,
                (unsigned)r.refused, r.err[0].why);
     }
-    char doc[64 + MOY_SYNC_ERRS * 56];
-    int k = snprintf(doc, sizeof(doc), "{\"ok\": %u, \"err\": [",
-                     (unsigned)r.applied);
-    for (uint32_t i = 0; i < r.nerr && (size_t)k < sizeof(doc); i++) {
-        k += snprintf(doc + k, sizeof(doc) - (size_t)k, "%s[%u, \"%s\"]",
+    const size_t cap = sizeof(a->doc);
+    int k = snprintf(a->doc, cap, "{\"ok\": %u, \"err\": [", (unsigned)r.applied);
+    for (uint32_t i = 0; i < r.nerr && (size_t)k < cap; i++) {
+        k += snprintf(a->doc + k, cap - (size_t)k, "%s[%u, \"%s\"]",
                       i ? ", " : "", (unsigned)r.err[i].index, r.err[i].why);
     }
-    if ((size_t)k < sizeof(doc)) {
-        snprintf(doc + k, sizeof(doc) - (size_t)k, "]}");
+    if ((size_t)k < cap) {
+        snprintf(a->doc + k, cap - (size_t)k, "]}");
     }
-    json(o, 200, doc);
-    return 1;
 }
 
 static void pull(out_t *o, const char *root, const char *kinds, int bytes) {
@@ -1817,15 +1983,14 @@ static uint32_t query_u32(const char *t, size_t tn, const char *name, int *ok) {
     return (uint32_t)x;
 }
 
-// `f`'s hex as a song's name in the music folder: its path into `path`, 1;
-// else 0.
-static int song_path(const char *t, size_t tn, char *path, size_t cap) {
+// The query's `f`, the UTF-8 bytes of a name in hex, into `name` (`cap`
+// bytes, NUL-ended): its length, 0 for none.
+static size_t query_name(const char *t, size_t tn, char *name, size_t cap) {
     const char *v;
     size_t vn;
     moy_http_query(t, tn, "f", 1, &v, &vn);
     size_t n = vn / 2u;
-    char name[MEDIA_NAME_MAX + 1];
-    if (vn == 0 || vn % 2u || n > MEDIA_NAME_MAX) {
+    if (vn == 0 || vn % 2u || n >= cap) {
         return 0;
     }
     for (size_t i = 0; i < n; i++) {
@@ -1839,12 +2004,20 @@ static int song_path(const char *t, size_t tn, char *path, size_t cap) {
             }
         }
         name[i] = (char)(d[0] << 4 | d[1]);
-        if (name[i] == '/' || name[i] == '\\' || name[i] == '\0') {
+        if (name[i] == '\0') {
             return 0;
         }
     }
     name[n] = '\0';
-    if (!moy_sync_song(name, n) || moy_store_skip(name, n, 0) || !moy_utf8_valid(name, n)) {
+    return moy_utf8_valid(name, n) ? n : 0;
+}
+
+// `f` as a song's name in the music folder: its path into `path`, 1; else 0.
+static int song_path(const char *t, size_t tn, char *path, size_t cap) {
+    char name[MEDIA_NAME_MAX + 1];
+    size_t n = query_name(t, tn, name, sizeof name);
+    if (n == 0 || strpbrk(name, "/\\") != NULL || !moy_sync_song(name, n)
+        || moy_store_skip(name, n, 0)) {
         return 0;
     }
     int k = snprintf(path, cap, "%s/" MEDIA_DIR "/%s", W->files, name);
@@ -1869,8 +2042,7 @@ static void song_bytes(out_t *o, moy_vol_file_t *f, uint32_t n) {
             return;
         }
         if (o->seal != NULL) {
-            moy_seal_rec(1, o->seal->kb, o->seal->seq, o->ri++, 200, 0, rh, (uint8_t *)W->io,
-                         want, tag);
+            seal_rec(o, 200, 0, rh, (uint8_t *)W->io, want, tag);
             raw(o, rh, sizeof rh);
             raw(o, W->io, want);
             raw(o, tag, sizeof tag);
@@ -1880,10 +2052,78 @@ static void song_bytes(out_t *o, moy_vol_file_t *f, uint32_t n) {
         n -= (uint32_t)want;
     }
     if (o->seal != NULL) {
-        moy_seal_rec(1, o->seal->kb, o->seal->seq, o->ri++, 200, 1, rh, NULL, 0, tag);
+        seal_rec(o, 200, 1, rh, NULL, 0, tag);
         raw(o, rh, sizeof rh);
         raw(o, tag, sizeof tag);
     }
+}
+
+// GET /files.json?f=<hex>: the pull of what lies at that one path (THE PULLS).
+static void pull_one(out_t *o, const char *t, size_t tn) {
+    walk_t *w = moy_store_alloc(sizeof(walk_t));
+    size_t n = w != NULL ? query_name(t, tn, w->rel, sizeof w->rel) : 0;
+    size_t top = n ? strcspn(w->rel, "/") : 0;
+    int k = n ? snprintf(w->path, sizeof w->path, "%s/%s", W->files, w->rel) : 0;
+    if (w == NULL || moy_sync_path(w->rel, n, 0) < 2 || !in_list(W->kinds, w->rel, top)
+        || k <= 0 || (size_t)k >= sizeof w->path) {
+        json(o, w == NULL ? 503 : 400, "{\"error\":\"bad path\"}");
+    } else {
+        store_gate();
+        chunked_head(o);
+        body(o, "{", 1);
+        moy_vol_stat_t st;
+        int first = 1;
+        w->max = FILE_MAX;
+        if (moy_fs_stat(w->path, &st) == 0) {
+            if (st.is_dir) {
+                walk(o, w, (size_t)k, n, 0, &first);
+            } else if (is_binary(strrchr(w->rel, '/') + 1)) {
+                binary_value(o, w->path, w->rel, w->max, &first);
+            } else {
+                text_value(o, w->path, w->rel, w->max, &first);
+            }
+        }
+        body(o, "}", 1);
+        chunked_end(o);
+    }
+    if (w != NULL) {
+        moy_store_free(w, sizeof(walk_t));
+    }
+}
+
+// The user-files layer's Trash (weak: an image that denies moy_app
+// links no such layer).
+#pragma weak moy_uf_trash_list
+#pragma weak moy_uf_trash_rel
+
+// GET /trash.json (THE PULLS).
+static void trash_list(out_t *o) {
+    moy_buf_t b = { 0 };
+    uint32_t n = 0;
+    store_gate();
+    if (moy_uf_trash_list == NULL) {
+        json(o, 200, "{\"trash\":null}");
+        return;
+    }
+    if (moy_uf_trash_list(W->carts, &b, &n) != 0) {
+        json(o, 503, "{\"error\":\"trash\"}");
+        return;
+    }
+    chunked_head(o);
+    body(o, "{\"trash\":[", 10);
+    const char *p = b.p;
+    int first = 1;
+    for (uint32_t i = 0; i < n && !o->err; i++) {
+        char rel[MOY_UF_NAME_MAX + 48];
+        const char *kind = p, *name = p + strlen(p) + 1u;
+        p = name + strlen(name) + 1u;
+        if (moy_uf_trash_rel(kind, name, rel, sizeof rel) == 0) {
+            key(o, rel, &first);
+        }
+    }
+    moy_buf_free(&b);
+    body(o, "]}", 2);
+    chunked_end(o);
 }
 
 static void media(out_t *o, const char *t, size_t tn) {
@@ -1942,10 +2182,12 @@ static int gated(int post, int get, const char *p, size_t pn) {
     return (post && path_is(p, pn, "/sync"))
            || (get && (path_is(p, pn, "/carts.json") || path_is(p, pn, "/term")
                        || path_is(p, pn, "/live")
-                       || ((path_is(p, pn, "/files.json") || path_is(p, pn, "/media"))
+                       || ((path_is(p, pn, "/files.json") || path_is(p, pn, "/media")
+                            || path_is(p, pn, "/trash.json"))
                            && W->has_files)
                        || (path_is(p, pn, "/apps.json") && W->has_apps)))
-           || ((post || get) && (path_is(p, pn, "/gpio") || path_is(p, pn, "/open")));
+           || ((post || get) && (path_is(p, pn, "/gpio")
+                                 || (MOY_WEB_SIDES && path_is(p, pn, "/open"))));
 }
 
 // A sealed route's request opened (`o->bn` its body's length, `o->seal` its
@@ -1998,7 +2240,7 @@ static int route(out_t *o, const char *m, size_t mn, const char *t, size_t tn,
     }
     if (post && path_is(t, pn, "/auth")) {
         char doc[DOC_MAX];
-        int st = moy_wa_auth(W->peer, b, bn, doc, sizeof doc);
+        int st = auth_on(W->peer, b, bn, doc, sizeof doc);
         if (st == 0) {
             return ROUTE_LATER;
         }
@@ -2032,10 +2274,12 @@ static int route(out_t *o, const char *m, size_t mn, const char *t, size_t tn,
     if (post && path_is(t, pn, "/sync")) {
         return sync_post(o, b, bn) ? ROUTE_DONE : ROUTE_PARKED;
     }
+    #if MOY_WEB_SIDES
     if (path_is(t, pn, "/open") && (post || get)) {
         open_route(o, post, b, bn);
         return ROUTE_DONE;
     }
+    #endif
     const uint8_t *gpins;
     if (path_is(t, pn, "/gpio") && (post || get) && moy_gpio_pins != NULL
         && moy_gpio_pins(&gpins) > 0) {
@@ -2078,6 +2322,16 @@ static int route(out_t *o, const char *m, size_t mn, const char *t, size_t tn,
     }
     if (path_is(t, pn, "/media") && W->has_files) {
         media(o, t, tn);
+        return ROUTE_DONE;
+    }
+    if (path_is(t, pn, "/trash.json") && W->has_files) {
+        trash_list(o);
+        return ROUTE_DONE;
+    }
+    const char *fv;
+    size_t fn;
+    if (path_is(t, pn, "/files.json") && W->has_files && moy_http_query(t, tn, "f", 1, &fv, &fn)) {
+        pull_one(o, t, tn);
         return ROUTE_DONE;
     }
     int carts = path_is(t, pn, "/carts.json");
@@ -2648,7 +2902,7 @@ static void signin_request(int i, const uint8_t *p, size_t n) {
         signin_answer(s, id, 503, doc);
         return;
     }
-    int st = moy_wa_auth(s->peer, q + an, n - an, doc, sizeof doc);
+    int st = auth_on(s->peer, q + an, n - an, doc, sizeof doc);
     if (st == 0) {
         close_conn(&W->afd);
         W->asi = (int8_t)i;
@@ -2901,6 +3155,9 @@ static void via_take(int fd) {
 static void later(void) {
     char doc[DOC_MAX];
     int st = moy_wa_later(doc, sizeof doc);
+    if (st != 0) {
+        auth_keep();
+    }
     if (st != 0 && W->afd >= 0) {
         out_t o = {.fd = W->afd};
         json(&o, st, doc);
@@ -3185,6 +3442,7 @@ int moy_web_poll(void) {
         moy_mutex_lock(&W->mu);
         int waits = W->park && !W->taken;
         moy_mutex_unlock(&W->mu);
+        moy_wa_flush();
         return waits;               // the task's passes: the VM's part is the take
     }
     moy_mutex_lock(&W->run);

@@ -286,7 +286,7 @@ void moycore_run_set_sheet(moycore_run_t *c, uint8_t *pix, size_t nbytes) {
 
 int moycore_run_blank_sheet(moycore_run_t *c) {
     moy_kfree(c->sheet_own);
-    c->sheet_own = moy_kalloc((size_t)MOY_SHEET_W * MOY_SHEET_H, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    c->sheet_own = moy_kalloc((size_t)MOY_SHEET_W * MOY_SHEET_H, MOY_LIFE_RUN, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (c->sheet_own == NULL) {
         return -1;
     }
@@ -312,7 +312,7 @@ int moycore_run_own_map(moycore_run_t *c, int w, int h) {
     if (w <= 0 || h <= 0 || (size_t)w * (size_t)h > MOYCORE_MAP_MAX) {
         return 0;
     }
-    c->map_own = moy_kalloc((size_t)w * (size_t)h, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    c->map_own = moy_kalloc((size_t)w * (size_t)h, MOY_LIFE_RUN, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (c->map_own == NULL) {
         return -1;
     }
@@ -352,7 +352,7 @@ int moycore_run_set_cfg(moycore_run_t *c, const char *blob, size_t len) {
     if (!blob || len == 0) {
         return 0;
     }
-    c->cfg = (char *)moy_kalloc(len + 1, MOY_KMEM_LIBC);
+    c->cfg = (char *)moy_kalloc(len + 1, MOY_LIFE_RUN, MOY_KMEM_LIBC);
     if (c->cfg == NULL) {
         return -1;
     }

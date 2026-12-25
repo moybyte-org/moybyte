@@ -1,11 +1,11 @@
-"""The U-mode lazy FPU rule (native/moy_elf/moy_umode.h, moy_u_fpu_lazy),
+"""The U-mode lazy coprocessor rule (native/moy_elf/moy_umode.h, moy_u_lazy),
 compiled from the header the P4 boards build and run here.
 
-ESP-IDF turns the FPU off on every interrupt and context switch and back on
-when the next FPU instruction traps. An interrupt between that enable and the
-instruction's retry makes the same instruction trap again with the FPU off,
-which must go to the enable again, not end the process: the decision is the
-FPU state at the trap, never the instruction's history."""
+ESP-IDF turns the FPU and the vector unit off on every interrupt and context
+switch and each back on when its next instruction traps. An interrupt between
+that enable and the instruction's retry makes the same instruction trap again
+with its unit off, which must go to the enable again, not end the process: the
+decision is the unit's state at the trap, never the instruction's history."""
 
 import subprocess
 from pathlib import Path
@@ -33,6 +33,9 @@ FADD = 0x00F7F7D3            # fadd.s fa5, fa5, fa5
 C_FLWSP = 0x6782             # c.flwsp fa5, 0(sp)
 HWLP = 0x0000002B            # a hardware-loop opcode
 EXT_ILL_FPU, EXT_ILL_PIE = 1, 4
+PIE_OFF, PIE_INITIAL, PIE_CLEAN, PIE_DIRTY = 0, 1, 2, 3
+VLD = 0x0203223B             # esp.vld.128.ip q0, a4, 16 (v1.x)
+PIE_NONE = 0xFFFFFFDF        # in the unit's opcodes, no instruction
 
 
 @pytest.fixture(scope="module")
@@ -42,10 +45,11 @@ def lazy(tmp_path_factory):
     src.write_text(
         '#include <stdio.h>\n#include <stdlib.h>\n#include "moy_umode.h"\n'
         "int main(int argc, char **argv) {\n"
-        "    for (int i = 1; i + 2 < argc; i += 3) {\n"
-        "        printf(\"%d\\n\", moy_u_fpu_lazy((uint32_t)strtoul(argv[i], 0, 0),\n"
+        "    for (int i = 1; i + 3 < argc; i += 4) {\n"
+        "        printf(\"%d\\n\", moy_u_lazy((uint32_t)strtoul(argv[i], 0, 0),\n"
         "               (uint32_t)strtoul(argv[i + 1], 0, 0),\n"
-        "               (uint32_t)strtoul(argv[i + 2], 0, 0)));\n"
+        "               (uint32_t)strtoul(argv[i + 2], 0, 0),\n"
+        "               (uint32_t)strtoul(argv[i + 3], 0, 0)));\n"
         "    }\n    return 0;\n}\n")
     exe = d / "lazy"
     subprocess.run([CC, "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(HEADER_DIR),
@@ -53,8 +57,8 @@ def lazy(tmp_path_factory):
 
     def run(*cases):
         args = [str(exe)]
-        for insn, ill, mstatus in cases:
-            args += [hex(insn), hex(ill), hex(mstatus)]
+        for insn, ill, mstatus, *pie in cases:
+            args += [hex(insn), hex(ill), hex(mstatus), hex(pie[0] if pie else PIE_OFF)]
         out = subprocess.run(args, capture_output=True, text=True, check=True).stdout
         return [int(x) for x in out.split()]
     return run
@@ -76,7 +80,19 @@ def test_a_trap_with_the_fpu_on_is_an_illegal_instruction(lazy):
     assert lazy(*cases) == [0, 0, 0]
 
 
-def test_what_idf_aborts_on_from_a_task_never_goes(lazy):
-    cases = [(HWLP, 0, FS_OFF), (FADD, EXT_ILL_PIE | EXT_ILL_FPU, FS_OFF),
+def test_a_vector_instruction_goes_by_the_vector_units_own_state(lazy):
+    # the FPU's state says nothing of it
+    for fs in (FS_OFF, FS_ON, FS_DIRTY):
+        assert lazy(*[(VLD, EXT_ILL_PIE, fs, p) for p in
+                      (PIE_OFF, PIE_INITIAL, PIE_CLEAN, PIE_DIRTY)]) == [1, 0, 0, 0]
+
+
+def test_no_such_vector_instruction_goes_once_and_is_illegal_after(lazy):
+    # IDF enables the unit for it, and it traps again with the unit on
+    assert lazy((PIE_NONE, EXT_ILL_PIE, FS_OFF, PIE_OFF), (PIE_NONE, EXT_ILL_PIE, FS_OFF, PIE_INITIAL)) == [1, 0]
+
+
+def test_a_hardware_loop_or_no_coprocessor_never_goes(lazy):
+    cases = [(HWLP, 0, FS_OFF), (HWLP, EXT_ILL_PIE, FS_OFF), (HWLP, 2, FS_OFF),
              (CSRR_MCYCLE, 0, FS_OFF), (0, 0, FS_OFF)]
-    assert lazy(*cases) == [0, 0, 0, 0]
+    assert lazy(*cases) == [0] * len(cases)

@@ -43,6 +43,11 @@ NEW_ROWS = (("junior", "JUNIOR GAME", "blocks", "Junior game"),
 RESUME_MAX = 512        # the kernel's resume record's bytes (MOY_KERNEL_RESUME_MAX)
 
 
+def _folder(cart):
+    """`cart`'s folder name in the store ("" for a card with no path)."""
+    return str((cart or {}).get("path") or "").rstrip("/").rsplit("/", 1)[-1]
+
+
 def _with_cron(rec, json):
     """Record `rec`'s text with what cron carries through the stop
     (cron.held), as many at jobs as fit RESUME_MAX, soonest first; one
@@ -71,6 +76,10 @@ def _with_cron(rec, json):
 KIDS_APPS = ("artwork", "jukebox", "myart", "handbook")
 # The setup's first make, a copy of Moy's Jump (docs/junior_learning_2026-12.md).
 STARTER = "moybyte.moys_jump.moy"
+# The shipped apps (their folders) Apps offers Look inside on, as it offers
+# Change on the user's own: Calc, the pilot of shipped apps a user makes
+# their own (#452).
+INSIDE_APPS = ("moybyte.calc.moy",)
 HOME_TAB_IDS = tuple(t for t, _l in HOME_TABS)
 
 
@@ -100,7 +109,7 @@ class Home:
             return
         if grid.tab == "make":
             if sel is not None:
-                ws.open_in_editor(sel)
+                self.edit(sel)
             return
         ws.open(sel)
 
@@ -165,11 +174,14 @@ class Home:
 
     # -- the resume record (docs/history/kernel_cartpath_2026-10.md 5.4) --------------
 
-    def resume_record(self, run=None):
+    def resume_record(self, run=None, main=False, back=None):
         """The launcher's place as the resume record's text: the selection,
         the shelf's scroll, the search and the selected cart's folder (the
         selection is found by it again, in case the shelf moved), the folder
-        of the cart `run` the VM stops for (Pace.reopen_failed), the paths
+        of the cart `run` the VM stops for (Pace.reopen_failed), with `main`
+        that its run is a module's that ends at the cart's own main
+        (Pace.reopen_main) or `back`, the app whose file it opens and that
+        app's place (Pace.reopen_caller), the paths
         of the Python services running, which the console after the stop
         starts again (scheduler.pause), and the services on tasks of their
         own, which run on through it and that console takes back
@@ -182,12 +194,19 @@ class Home:
                "search": ws.search_query, "path": sel.get("path"), "run": run,
                "svc": _scheduler.SCHED.running_paths(),
                "keep": _scheduler.SCHED.kept_rows()}
+        if main:
+            rec["main"] = 1
+        elif back:
+            rec["back"] = back
         return _with_cron(rec, json)
 
     def resume_launcher(self, text):
         """Land the launcher where the resume record left it, and open the
         cart the VM was stopped for on its panel when its run failed
-        (Pace.reopen_failed). A record that will not read changes nothing."""
+        (Pace.reopen_failed), its own main where the run was a module's
+        that ends there (Pace.reopen_main), or the app whose file the run
+        opened (Pace.reopen_caller). A record that will not read changes
+        nothing."""
         ws = self.ws
         import json
         try:
@@ -216,7 +235,13 @@ class Home:
         except (ValueError, TypeError, AttributeError) as exc:
             print("Moybyte resume: %s" % exc)
             return
-        ws.run.player.pace.reopen_failed(rec.get("run"))
+        pace = ws.run.player.pace
+        if pace.reopen_failed(rec.get("run")):
+            return
+        if rec.get("main"):
+            pace.reopen_main(rec.get("run"))
+        elif rec.get("back"):
+            pace.reopen_caller(rec.get("back"))
 
     # -- the desk (the windowed tier's DESKTOP mode, and the way to console) --
 
@@ -249,26 +274,55 @@ class Home:
         self.go_home()
 
     def change_selected(self, grid=None):
-        """CHANGE (visual identity v1 Sections 1.2-1.3): open `grid`'s (the home's
-        by default) selected cartridge IN PLACE in the Studio/Editor, landing on
-        Config (or the gentlest editable tab when the cart has no edit schema --
-        editor_app.open decides, deterministically per project). The bridge from
-        playing to making: same Project, same persistence path, never a surprise
-        duplicate (COPY stays an explicit Make verb). Moy's Jump, the starter,
-        is the exception: it is everyone's first play, so its Change opens the
-        kid's own copy (`own_starter`) and the built-in stays as it shipped
-        (docs/junior_learning_2026-12.md §3.12). No-op for the "+ New" card
-        (one verb: its tap)."""
+        """CHANGE, and a flagged cart's LOOK INSIDE (visual identity v1
+        Sections 1.2-1.3): open `grid`'s (the home's by default) selected
+        cartridge in the Editor (`edit`), landing on Config (or the gentlest
+        editable tab when the cart has no edit schema -- editor_app.open
+        decides, deterministically per project). The user's own opens IN
+        PLACE: same Project, same persistence path, never a surprise
+        duplicate (COPY stays an explicit verb); so does every shipped cart
+        but two kinds: Moy's Jump, which opens as the user's own copy
+        (`edit`, docs/junior_learning_2026-12.md §3.12), and one its
+        manifest flags `read_only` (the shell's apps), which opens
+        read-only, its Make my own the one way to change it (owner,
+        2026-12-20, #452). No-op for the "+ New" card (one verb: its tap)."""
         ws = self.ws
         sel = (grid or ws.launcher).selected()
         if sel is None or sel.get("type") in PSEUDO_TILE_TYPES:
             return
-        starter = self.starter()
-        if starter is not None and sel.get("path") == starter.get("path"):
-            sel = self.own_starter()
-            if sel is None:
+        self.edit(sel)
+
+    def edit(self, cart):
+        """Open `cart` in the Editor: to change in place, Moy's Jump
+        (`STARTER`) as the user's own copy of it (`own_copy`, made once and
+        remembered), and a shipped cart its manifest flags (the shell's
+        apps) read-only (`Workstation.looks_inside`): an edit there is taken
+        back and offers Make my own (`make_own`), so a look leaves no copy
+        behind and the shipped app stays as it shipped, its updates still
+        its own."""
+        if self.copies_own(cart):
+            cart = self.own_copy(cart)
+            if cart is None:
                 return
-        ws.open_in_editor(sel)
+        self.ws.open_in_editor(cart)
+
+    def copies_own(self, cart):
+        """Whether `cart` is Moy's Jump, whose Change opens the user's own
+        copy (`STARTER`, docs/junior_learning_2026-12.md §3.12)."""
+        return _folder(cart) == STARTER
+
+    def make_own(self, cart):
+        """Make my own: the user's own copy of the shipped `cart`
+        (`own_copy`), opened in the Editor to change; nothing where none
+        could be made."""
+        own = self.own_copy(cart)
+        if own is not None:
+            self.ws.open_in_editor(own)
+
+    def inside_app(self, cart):
+        """Whether `cart` is a shipped app Apps offers Look inside on
+        (`INSIDE_APPS`)."""
+        return _folder(cart) in INSIDE_APPS
 
     # -- the home in a window (the desk's PROJECTS) --------------------------
 
@@ -344,44 +398,87 @@ class Home:
     def starter(self):
         """Moy's Jump on the shelf (`STARTER`), or None."""
         for cart in self.ws.carts.all:
-            if str(cart.get("path") or "").rsplit("/", 1)[-1] == STARTER:
+            if _folder(cart) == STARTER:
                 return cart
         return None
 
     def own_starter(self):
-        """The kid's own copy of Moy's Jump, the first make: the copy made
-        last (its folder the `starter_copy` row) while it is on the shelf,
-        else one made before the row was kept (`_made_starter`), else a new
-        copy; the one returned is remembered. None where none could be made
-        (no starter, a read-only store)."""
+        """The kid's own copy of Moy's Jump, the first make (`own_copy`)."""
+        starter = self.starter()
+        return None if starter is None else self.own_copy(starter)
+
+    def own_copy(self, cart):
+        """The user's own copy of the shipped `cart`: the copy made last (its
+        folder kept in a row, `_kept_copy`) while it is on the shelf, else one
+        made before the row was kept (`_made_copy`), else a new copy; the one
+        returned is remembered. None where none could be made (a read-only
+        store)."""
         ws = self.ws
-        kept = ws.system.get("starter_copy")
+        folder = _folder(cart)
+        kept = self._kept_copy(folder)
         if kept:
-            for cart in ws.carts.all:
-                if str(cart.get("path") or "").rsplit("/", 1)[-1] == kept:
-                    return cart
-        cart = self.starter()
-        if cart is None:
-            return None
-        own = self._made_starter(cart) or ws.carts.dup(cart)
+            for c in ws.carts.all:
+                if _folder(c) == kept:
+                    return c
+        own = self._made_copy(cart) or ws.carts.dup(cart)
         if own is not None:
-            ws.system.set("starter_copy", own["path"].rstrip("/").rsplit("/", 1)[-1])
+            self._keep_copy(folder, _folder(own))
         return own
 
-    def _made_starter(self, starter):
-        """A copy of `starter` the kid already owns, made before the
-        `starter_copy` row: the first own cart that carries the starter's
-        Editor Junior field (a copy keeps it, `moy_carts.duplicate`, and
-        nothing rewrites it), else the first own cart titled as a copy names
-        it ("Moy's Jump copy"). None where there is none."""
+    def _kept_copy(self, folder):
+        """The folder of the user's own copy of the shipped `folder`, as its
+        row keeps it: Moy's Jump's in `starter_copy`, every other's in
+        `own_copies` (shipped folder -> copy folder). None where none is kept."""
+        rows = self.ws.system
+        if folder == STARTER:
+            return rows.get("starter_copy")
+        kept = rows.get("own_copies")
+        return kept.get(folder) if isinstance(kept, dict) else None
+
+    def _keep_copy(self, folder, own):
+        """Keep `own` as the user's copy of the shipped `folder`
+        (`_kept_copy`'s rows)."""
+        rows = self.ws.system
+        if folder == STARTER:
+            rows.set("starter_copy", own)
+            return
+        kept = rows.get("own_copies")
+        kept = dict(kept) if isinstance(kept, dict) else {}
+        kept[folder] = own
+        rows.set("own_copies", kept)
+
+    def original_id(self, cart):
+        """The id of the shipped cart `cart` is the user's own copy of, as
+        `own_copy`'s rows keep it, else `cart`'s own: the id whose last part
+        names the icon its desk tile wears and the size its window opens at
+        (a copy of Calc wears Calc's)."""
+        folder = _folder(cart)
+        rows = self.ws.system
+        shipped = STARTER if folder and rows.get("starter_copy") == folder else None
+        kept = rows.get("own_copies")
+        if folder and shipped is None and isinstance(kept, dict):
+            for k, v in kept.items():
+                if v == folder:
+                    shipped = k
+                    break
+        if shipped:
+            return shipped[:-len(_moy_carts.CART_EXT)]
+        return str((cart or {}).get("id") or "")
+
+    def _made_copy(self, shipped):
+        """A copy of `shipped` the user already owns, made before its row
+        was kept: the first own cart that carries the shipped cart's Editor
+        Junior field (a copy keeps it, `moy_carts.duplicate`, and nothing
+        rewrites it), else the first own cart titled as a copy names it
+        ("Moy's Jump copy"). None where there is none."""
         ws = self.ws
         own = [c for c in ws.carts.all if ws.carts.is_own(c)]
-        field = _moy_carts.junior_of(starter["path"])
+        field = _moy_carts.junior_of(shipped["path"])
         if field:
             for c in own:
                 if _moy_carts.junior_of(c["path"]) == field:
                     return c
-        title = str(starter.get("title") or "") + " copy"
+        title = str(shipped.get("title") or "") + " copy"
         for c in own:
             if c.get("title") == title:
                 return c
@@ -499,7 +596,7 @@ class Home:
                 ws.run.fat_cart = None
             ws.run.project = Project(ws)
         ws.run.player.cart_error = None
-        ws.pause.dismiss()                 # ...and the stop card it left up
+        ws.pause.dismiss()                 # ...and the card of a run kept (`keep`)
         ws.ach_ui._konami_pos = 0          # fresh Konami run on the home desktop (#21)
         ws.ach_ui._clock_taps = 0
 
@@ -512,10 +609,11 @@ class Home:
           games  the installed carts that play -- the seeds and the store's --
                  that are not the kid's own (`CartManager.is_own`), not a
                  registered app's and not app- or tool-typed;
-          mine   the kid's own carts (made, or taken to make their own);
+          mine   the kid's own carts (made, or taken to make their own) but
+                 the app- and tool-typed ones Apps lists;
           apps   the registered apps' carts (`shown_apps`), then, but on the
                  kids desk, the installed app- and tool-typed carts no app
-                 claims;
+                 claims, the user's own among them (`unclaimed_apps`);
           make   "+ New" first, then every editable cart (`_make_items`).
 
         The first three hold only what runs here (`runs_here`): a cart
@@ -546,7 +644,7 @@ class Home:
             if c.get("type") in ("wallpaper", "theme", "service") or ws.spine.is_system_app(c):
                 continue
             if tab == "mine":
-                if own(c):
+                if own(c) and (ws.kids_desk or c.get("type") not in ("app", "tool")):
                     out.append(c)
             elif not own(c) and c.get("type") not in ("app", "tool"):
                 out.append(c)
@@ -565,12 +663,11 @@ class Home:
 
     def unclaimed_apps(self, carts):
         """The installed app- and tool-typed carts of `carts` that no
-        registered app claims and the kid did not make: the Apps tab's tail
-        and the desk column's (`wm_desk`)."""
+        registered app claims, the user's own (a copy of Calc, `own_copy`)
+        among them: the Apps tab's tail and the desk column's (`wm_desk`)."""
         ws = self.ws
-        own = ws.carts.is_own
         return [c for c in carts if c.get("type") in ("app", "tool")
-                and not own(c) and not ws.spine.is_system_app(c)]
+                and not ws.spine.is_system_app(c)]
 
     def runnable_items(self):
         """Every cart a tap on the home RUNS or opens -- Games, Mine and Apps,
@@ -827,7 +924,7 @@ class Home:
                 if not claimed:
                     keep.append(c)
             carts = keep
-        first = [c for c in carts if str(c.get("path") or "").rsplit("/", 1)[-1] == STARTER]
+        first = [c for c in carts if _folder(c) == STARTER]
         return [self.new_card()] + first + [c for c in carts if c not in first]
 
     def leave_or_home(self, leave):

@@ -182,6 +182,7 @@ class DeviceWifi:
         # the radio up only on first real use (scan/connect), never at boot. Whether WiFi
         # and the display can coexist at all on this RAM budget is an open #38 question.
         self.wlan = None
+        self.start_error = None  # why the last start failed (its exception), None once up
         self._driver_ran = False  # the port's network.WLAN has started this boot
         self._join = None        # (ssid, password, stored, started) while a join runs
         self._joined = None      # the last join's verdict
@@ -202,22 +203,6 @@ class DeviceWifi:
             pass
         return self._driver_ran
 
-    @property
-    def station_made(self):
-        """Whether the station's interface was made this boot: once a boot
-        brings WiFi up it keeps its internal RAM until the next boot, though
-        the driver under it ends with the stop (`driver_up` False again).
-        The port's network.WLAN keeps it from its first start, as its
-        driver."""
-        try:
-            import moy_net
-            if hasattr(moy_net, "wifi_on"):
-                st = moy_net.wifi_status()
-                return bool(st[6]) if len(st) > 6 else bool(st[0])
-        except ImportError:
-            pass
-        return self._driver_ran
-
     def _ensure_wlan(self):
         """Bring the radio up on demand (never at boot -- see __init__)."""
         if self.wlan is not None:
@@ -226,7 +211,9 @@ class DeviceWifi:
             self.wlan = kernel_wlan()
             self._driver_ran = True
             self.wlan.active(True)
+            self.start_error = None
         except Exception as exc:  # noqa: BLE001 -- no radio / no network module -> degrade
+            self.start_error = exc
             _diag_note("wifi", "WLAN unavailable, offline: %s" % (exc,))
             self.wlan = None
         return self.wlan
@@ -516,7 +503,7 @@ def autoconnect_wifi(wifi):
         join = getattr(wifi, "join", None) or wifi.connect
         ok = join(n["ssid"], n.get("password", ""))
         if ok:
-            _diag_note("wifi", "autoconnected: %s" % (n["ssid"],))
+            _diag_note("wifi", "autoconnected")
         return ok
     except Exception as exc:  # noqa: BLE001 -- autoconnect must never block/crash boot
         _diag_note("wifi", "autoconnect failed: %s" % (exc,))

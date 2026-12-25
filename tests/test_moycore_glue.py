@@ -668,6 +668,7 @@ class World:
             sys.modules["moy_wasm"] = None     # no engine in this build
         else:
             mw = types.ModuleType("moy_wasm")
+            mw.fit = lambda *a: None            # nothing to size
             mw.CHIP = wasm_chip
             mw.FORMAT = format_version()
             sys.modules["moy_wasm"] = mw
@@ -995,7 +996,7 @@ def test_the_deny_lists_are_the_shared_ones_and_not_a_local_copy(w):
 
     assert w.mod.LIBMOY_VERBS is lua_ext.LIBMOY_VERBS
     assert w.mod.NOT_REGISTRABLE is lua_ext.NOT_REGISTRABLE
-    assert w.mod.MOY_BUTTONS is lua_ext.MOY_BUTTONS
+    assert w.mod.NO_START is lua_ext.NO_START
 
 
 # -- the handle route (object-valued verbs) ------------------------------------
@@ -1164,6 +1165,44 @@ def test_a_start_that_fails_gives_its_arrays_to_the_next_run(w):
     assert w.mod._SPARE == spare
 
 
+def test_the_first_spare_arrays_are_made_with_the_runtimes():
+    """The pair the first run takes exists before it, made with the
+    runtimes at boot: made by the first run, it lasted the boot wherever
+    that run had left the gc heap."""
+    world = World()
+    try:
+        world.mod._SPARE.clear()
+        world.mod.make_runtimes(FakeWs())
+        assert len(world.mod._SPARE) == 1
+        spare = world.mod._SPARE[0]
+        world.mod.make_runtimes(FakeWs())
+        assert world.mod._SPARE == [spare], "one pair, made once"
+    finally:
+        world.close()
+    world = World(moycore=False)
+    try:
+        world.mod._SPARE.clear()
+        world.mod.make_runtimes(FakeWs())
+        assert world.mod._SPARE == []
+    finally:
+        world.close()
+
+
+def test_a_closed_run_is_no_longer_the_p8_pair_s_holder(w):
+    """The reserved PICO-8 pair is lent to a run and the loan ends at its
+    close: a holder kept past it held the closed run, its whole object
+    graph, until the next p8 run."""
+    w.core.p8_memory = lambda mem, rom: None
+    w.mod._P8_BUFFERS.extend([bytearray(1), bytearray(1)])
+    run = w.run()
+    assert w.mod._P8_HOLDER[0] is run
+    run.close()
+    assert w.mod._P8_HOLDER[0] is None
+    again = w.run()
+    assert w.mod._P8_HOLDER[0] is again, "the pair is lent again"
+    again.close()
+
+
 class RadioWs(FakeWs):
     """A console whose open cart holds `perms` and whose radio link is up
     or not."""
@@ -1290,14 +1329,14 @@ def test_draw_is_present_and_empty_rather_than_none(w):
 
 
 def test_the_buttons_cross_as_one_masks_call_in_the_abi_order(w):
-    from runtime.lua_ext import MOY_BUTTONS
+    from runtime.lua_ext import MOY_BUTTONS, NO_START
 
     inp = FakeInput()
     inp._held = {"up", "a"}
     inp._pressed = {"a"}
     run = w.run(ws=FakeWs(inp=inp))
     run._refresh()
-    assert inp.mask_calls == [MOY_BUTTONS]
+    assert inp.mask_calls == [NO_START]       # a run with no order: start blank
     assert run.snap[C_CONSTS["SNAP_BTN"]] == (1 << MOY_BUTTONS.index("up")
                                               | 1 << MOY_BUTTONS.index("a"))
     assert run.snap[C_CONSTS["SNAP_BTNP"]] == 1 << MOY_BUTTONS.index("a")
@@ -1309,7 +1348,7 @@ def test_an_input_without_button_masks_falls_back_and_agrees_bit_for_bit(w):
     crash-to-code editor with `no attribute button_masks`. The fallback used
     to carry its OWN copy of the order, so the slow path and the fast path
     disagreed about which button the kid pressed."""
-    from runtime.lua_ext import MOY_BUTTONS
+    from runtime.lua_ext import MOY_BUTTONS, NO_START
 
     combos = ({"left"}, {"up", "b"}, {"run"}, set(MOY_BUTTONS), set())
     for held in combos:
@@ -1365,13 +1404,13 @@ def test_one_player_costs_a_count_and_leaves_the_second_slot_alone(w):
 def test_player_two_fills_its_own_slots_through_the_router(w):
     """Until 2026-08-22 nothing filled them, so libmoy's `players()` answered
     1 forever and the Lua twin of a 2P cart fielded one tank."""
-    from runtime.lua_ext import MOY_BUTTONS
+    from runtime.lua_ext import MOY_BUTTONS, NO_START
 
     inp = FakeInput(players=FakePlayers(n=2, held=0b101, pressed=0b100))
     run = w.run(ws=FakeWs(inp=inp))
     run._refresh()
     assert run.snap[C_CONSTS["SNAP_PLAYERS"]] == 2
-    assert inp.players.mask_calls == [(MOY_BUTTONS, 1)]
+    assert inp.players.mask_calls == [(NO_START, 1)]
     assert run.snap[C_CONSTS["SNAP_BTN_P1"]] == 0b101
     assert run.snap[C_CONSTS["SNAP_BTNP_P1"]] == 0b100
 
@@ -1472,7 +1511,7 @@ def test_a_pointer_read_that_raises_reports_no_pointer_rather_than_dying(w):
 
 
 def test_an_input_with_no_pointer_and_no_masks_and_no_players_still_refreshes(w):
-    from runtime.lua_ext import MOY_BUTTONS
+    from runtime.lua_ext import MOY_BUTTONS, NO_START
 
     run = w.run(ws=FakeWs(inp=MinimalInput(held=("b",), pressed=("b",))))
     run._refresh()
@@ -2533,6 +2572,30 @@ def test_a_compiled_cart_takes_its_frames_where_the_canvas_shows_them(tmp_path):
         assert len(bytes(run.frame.lut)) == 512
     finally:
         world.close()
+
+
+def test_a_load_with_no_room_beside_the_frames_scratch_goes_without_it(tmp_path):
+    """The scratch is made ahead of the load, from the same room: one that
+    leaves the load short is given back before the module opens."""
+    cart, _main = _compiled(tmp_path)
+    for free, kept in ((400_000, True), (100_000, False)):
+        world = _wasm_world()
+        try:
+            world.mod._moy_wasm.fit = lambda *a: (300_000, 40_000, free, free)
+            held = []
+            opened = world.core.wasm_open
+            world.core.wasm_open = lambda *a: held.append(
+                world.mod.CartFrame.made[-1]._scratch is not None) or opened(*a)
+            real = world.mod._cart_frame
+            world.mod.CartFrame.made = []
+            world.mod._cart_frame = lambda w, h: world.mod.CartFrame.made.append(
+                real(w, h)) or world.mod.CartFrame.made[-1]
+            ws = FakeWs(project=_CartProject(cart))
+            ws.sys_canvas = PresentingCanvas()
+            run = world.mod.WasmRun(ws, make_ns(), None)
+            assert held == [kept] and ws.run.cart_frame is run.frame
+        finally:
+            world.close()
 
 
 def test_a_canvas_without_a_palette_resolve_takes_only_direct_colour(tmp_path):

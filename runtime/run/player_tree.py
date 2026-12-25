@@ -1,3 +1,21 @@
+# Map (grep -n a name to jump there):
+#   wants                    whether a Python cart is on the UI tree API
+#   UI                       the `ui` an app cart's declarations are made through
+#   namespace                the names a tree cart's module starts with
+#   CartTree                 an app cart's pages on the engine, hosted by the Player
+#   CartTree.input           the run's input into the engine's pass
+#   CartTree.draw            the page painted into the app's content rect
+#   -- a game's pages        a game cart's pages over its own frame
+#   wants_game               whether a game declares the extension
+#   GameUI                   the `ui` a game's pages are declared through
+#   GameTree                 a game's page stack, opened over its frame
+#   GameTree.push            open a page over the game
+#   GameTree.pop             close the top page
+#   GameTree.tick            the game's tick, its pages' timers run
+#   GameTree.held_frame      one frame under a page that pauses the game
+#   GameTree.match_tick      ...a match's tick, from both players' buttons
+#   GameTree.digest          what a match compares of the pages
+#   GameTree.run_frame       a running page's layer over the game's frame
 """A Python app cart's pages on the UI tree engine: the cart that declares
 the extension `moybyte.uitree` gets `uitree` as its `ui` and the name
 `cart:<id>` its declarations are made under, and its pages run on the
@@ -8,17 +26,21 @@ app's content rect.
 
 The cart declares its state, its `ui.app(...)` and its actions at the top
 level, and names its root page `build`. Its `_update` and `_draw` are the
-engine's: a cart defines neither. A cart whose state holds a `ui.doc`
-(a text editor's document) runs on the Editor's kinds
-(`uitree_c.CEditorEngine`).
+engine's: an app cart defines neither. A game that declares the extension
+keeps its own and opens pages over its frame (`GameTree`, below). A cart
+whose state holds a `ui.doc` (a text editor's document) runs on the
+Editor's kinds (`uitree_c.CEditorEngine`).
 
 Canonical home is runtime/; build.sh stages a copy into the firmware
 modules/ tree, as it does player.py. The engine is imported at a tree
 cart's start, never at the Player's.
 """
 
+import sys
+from array import array
 import layout_base as _lb
 import ui_draw as _ui_draw
+from ticks import whole_ms
 
 EXT = "moybyte.uitree"
 
@@ -38,7 +60,11 @@ class UI:
 _UI = [None]
 
 
-def _ui():
+def cart_api():
+    """The one UI tree API carts are handed. A console makes it at its boot
+    (`desktop_spine.build_desktop`), with what else lasts: made at the first
+    tree cart's start instead, it lands wherever the gc heap's free space
+    then starts, and splits it for good."""
     if _UI[0] is None:
         import uitree
         api = UI()
@@ -56,9 +82,19 @@ def namespace(ns, cart):
     """Give the cart's namespace the UI tree API as its `ui`, and the module
     name its declarations are made under."""
     import uitree
-    ns["ui"] = _ui()
+    ns["ui"] = cart_api()
     ns["__name__"] = name = "cart:" + str(cart.get("id") or cart.get("title") or "")
     uitree.named(name)          # a board's frames name no module: its declarations, made under it
+
+
+def unwound():
+    """No code of any page runs now: the runaway watch's hard stop passes
+    every `finally` that would have said so."""
+    S = sys.modules.get("uitree")
+    if S is not None:
+        now = S._NOW
+        now.app = now.action = now.importing = None
+        now.building = now.frame = now.load_move = False
 
 
 class _Damage:
@@ -329,3 +365,508 @@ class CartTree:
         eng.forget()
         import uitree
         uitree.forget(self.decl)
+
+
+# -- a game's pages (#461, spikes S1 and S2) -------
+
+def wants_game(cart):
+    """Whether `cart` is a Python game that hosts UI tree pages."""
+    return wants(cart)
+
+
+class GameUI:
+    """The UI tree API as a game is handed it: the app's names, with `push`
+    and `pop` answering a game too (`GameTree`)."""
+
+
+class _GameDamage:
+    def __init__(self, gt):
+        self.gt = gt
+
+    def all(self):
+        self.gt.dirty = True
+
+
+# The look's tokens a skin's inks stand in for (ui_draw._TOKENS).
+_INKS = (("ink", "chrome_ink", "title_ink", "value_ink"), ("ink_dim", "chrome_ink_dim"),
+         ("selection_ink", "focus"))
+
+
+class _Seat:
+    """One player's buttons of a match's tick, as the input a page takes:
+    the keys, the pointer and a held key's repeats are one console's own and
+    cross no air, so it has none."""
+
+    typed = mods = 0
+
+    def __init__(self, np):
+        self.np = np
+        self.names = np._buttons
+        self.bits = 0
+
+    def take(self, player):
+        self.bits = self.np.pressed[player]
+        return self
+
+    def pressed(self, name):
+        n = self.names
+        return name in n and bool(self.bits >> n.index(name) & 1)
+
+    steps = pressed
+
+    def any_pressed(self):
+        return self.bits != 0
+
+    any_held = any_pressed
+
+
+# The digest's basis, and the tick of each checkpoint's 32 it is told for
+# (native/moy_play/moy_match.h: MOY_MATCH_CHECK_EVERY less MOY_MATCH_TOLD_LAG).
+_BASIS, _EVERY, _TOLD = 2166136261, 32, 28
+
+
+class GameTree:
+    """A Python game's pages on the UI tree engine, held by its Player as
+    `player.game_ui`. The game keeps its `_update` and `_draw`. With no
+    page open the tree draws nothing and takes no input.
+
+    - `ui.push(page)` from the game's code opens `page`; from a handler it
+      opens over the page shown, as in an app. `ui.pop()` from the game's
+      code closes every page; from a handler it closes the page on top, and
+      on the first page closes them all.
+    - The page on top with `world="pause"` (the default) takes the keys and
+      the pointer and pauses the game: no tick, no `_draw`. Its frame is the
+      game's last, held (`_held`), and the page is drawn over it on change.
+    - The page on top with `world="run"` leaves the game running and takes
+      no input. It paints into a layer of its own `rect=` on change, which
+      is copied over the game's frame after every drawn `_draw`.
+    - `back=False` on a page: B on it does nothing.
+    - The game's ticks run as the page's handlers, so they write the state
+      its pages read (`run`), and its timers (`ui.after`) run on the ticks:
+      one fires at the first tick its time has passed at, a page open or not.
+    - `ui.skin(...)` names the 9-slices and inks the pages draw in, from the
+      game's own sheet (`moy_ui.skin_set`).
+    - In a match a page is both players' (`match_tick`): it steps inside the
+      tick from the two players' buttons, on both consoles alike, and what it
+      holds is told to the match's world check."""
+
+    def __init__(self, pl):
+        self.pl = pl
+        self.eng = None             # the engine, made as the game starts
+        self.host = None
+        self.decl = None
+        self.game = array("i", [0] * 6)     # the page shown, its own props (moy_uitree.h's uit_page_game)
+        self._game_of = None        # ...the engine's lowered page they are of
+        self.dirty = True           # the page's last paint is not what it shows
+        self._held = None           # the game's frame under a pausing page
+        self._held_on = False       # ...kept for the page shown now
+        self._hud = None            # the layer a running page paints into
+        self._hud_of = None         # ...and the page it holds
+        self._band = None           # ...its rect, as the engine paints it
+        self._rect = (0, 0, 0, 0)   # the held frame's rect, as the engine paints a page over it
+        self._box = array("i", [0, 0, 0, 0])    # what the paint owed changes: x0, y0, x1, y1
+        self._step = array("i", [0, 0, 0, 0])
+        self._boxed = False         # ...a paint owed there alone (`_draw_held`)
+        self._buf_at = None         # the buffer the last paint drew into
+        self._lag = False           # ...the paint owed next is owed only to another buffer, which lags it
+        self._sig = -1              # the state's version sum the last paint drew
+        self._csig = -1             # ...the last commit after the game's code
+        self._upd = None            # the game's code its tick runs
+        self._framed = False        # the game has drawn a frame a page can hold
+        self._fresh = False         # ...one the frame kept is not
+        self._seat = None           # a match's player's buttons, as the page takes them
+        self._th = None             # the theme the pages draw in, and the one it is made from
+        self._th_of = None
+        self._cells = None          # the skin's blocks on the sheet, and the sheet's key
+        self._key = 0
+
+    def namespace(self, ns, cart):
+        """The game's `ui` and the module name its declarations are made under."""
+        import uitree
+        api = GameUI()
+        base = cart_api()
+        for k in dir(base):
+            if k[:1] != "_":
+                setattr(api, k, getattr(base, k))
+        api.push = self.push
+        api.pop = self.pop
+        ns["ui"] = api
+        ns["__name__"] = name = "cart:" + str(cart.get("id") or cart.get("title") or "")
+        uitree.named(name, True)
+
+    def start(self, ns):
+        """The cart's top level ran: its declaration found, and its engine
+        made, whose first page is the first `ui.push`'s."""
+        import uitree as _S
+        import uitree_app as _app
+        _S.named(None)
+        self.decl = _S.decl_of(ns["__name__"])
+        sk = self.decl.skin or _BARE
+        self._cells, self._key = _ui_draw.skin_cells(sk[0]), sk[1]
+        self.host = _ui_draw.AppHost()
+        code = ns.get("_draw") or ns.get("_update") or ns["_init"]
+        self.eng = eng = _app._engine_class(True)(code, self.host, _GameDamage(self), close=self._close, env=self)
+        eng.bare = True             # the game's frame is its ground
+        eng.band = False            # a game's page shows no hints band
+        eng._made()
+        eng.close()                 # its store holds the state; no page is open
+
+    # -- the cart's calls
+
+    def push(self, build, row=None):
+        import uitree as _S
+        eng = self.eng
+        self.dirty = True
+        if not eng._shut:
+            now = _S._NOW
+            was = now.app
+            now.app = eng           # from the game's code too: over the page shown
+            try:
+                _S.push(build, row)
+            finally:
+                now.app = was
+            return
+        if not callable(build):
+            raise _S.UIError("P01", "ui.push(%r) names no page" % (build,), fix="ui.push(PAGE), the page function")
+        eng.pages[0] = build
+        eng.open()
+        self._held_on = False
+
+    def pop(self):
+        import uitree as _S
+        eng = self.eng
+        if _S._NOW.app is eng and _S._NOW.action != "tick" and len(eng.pages) > 1:
+            _S.pop()
+            self.dirty = True
+            return
+        self._close()
+
+    def _back(self):
+        """B on a page that allows it: a dialog's first button, else the page
+        on top closed (a popover on it is the page's card, not its own way
+        back), the last one resuming the game."""
+        import uitree as _S
+        eng = self.eng
+        if eng.dialog_shown():
+            eng.back()
+        else:
+            now = _S._NOW
+            was = now.app
+            now.app = eng
+            try:
+                _S.pop()
+            finally:
+                now.app = was
+        self.dirty = True
+
+    def _close(self):
+        eng = self.eng
+        eng.close()
+        eng.pages = eng.pages[:1]
+        eng.openers = []
+        self._held_on = False
+        self.dirty = True
+
+    # -- the Player's
+
+    def shown(self):
+        """The shown page's own props (`game`), or None with no page open."""
+        eng = self.eng
+        if eng is None or eng._shut:
+            return None
+        if eng.root is None:        # pushed or popped since: built now
+            eng._bind()
+            eng._ready()
+            self._game_of = None
+        if self._game_of is not eng.pages[-1]:
+            self._game_of = eng.pages[-1]
+            eng._x.page_game(self.game)
+        return self.game
+
+    def pausing(self):
+        """Whether the page shown pauses the game."""
+        g = self.shown()
+        return g is not None and not g[0]
+
+    def holds(self):
+        """Whether a page that pauses the game is shown over a frame of it."""
+        return self._framed and self.pausing()
+
+    def run(self, fn, *a):
+        """Run the game's code `fn` as the pages' handler: it writes the
+        state they read."""
+        import uitree as _S
+        now = _S._NOW
+        eng = self.eng
+        was, act = now.app, now.action
+        eng._bind()
+        now.app, now.action = eng, "tick"
+        try:
+            fn(*a)
+        finally:
+            now.app, now.action = was, act
+        sig = _S.ver_sum(eng.s._ver)
+        if sig != self._csig:
+            self._csig = sig
+            _S.commit(eng)
+
+    def tick_with(self, update):
+        """The game's `_update` (None: it has none), run as the pages' handler."""
+        self._upd = update
+        return self.tick
+
+    def tick(self, dt):
+        self.clocked(1, dt)
+        if self._upd is not None and not self.holds():      # (a timer's page holds it from here)
+            self.run(self._upd, dt)
+
+    def clocked(self, n, dt):
+        """`n` ticks of the pages' clock, which `ui.after` counts, and the
+        posts and timers due at it."""
+        eng = self.eng
+        if n:
+            eng.clock += whole_ms(n * dt, eng.clock_us)
+        if eng.decl.posts:
+            eng._posts()
+        if eng.timers:
+            eng._timers_due()
+
+    def held_frame(self, ws, cv, dt, render):
+        """A frame under a pausing page: the page takes the input, and is
+        drawn over the game's frame held when anything it shows moved."""
+        i = ws.input
+        gp = getattr(i, "game_pointer", None)
+        self._input(i, i.pressed("stop") or getattr(i, "typed", 0) == 27)
+        if gp is not None and self.eng.root is not None and (gp[2] or gp[3] or self.host.hold):
+            if not self.eng._x.items_point(gp[0], gp[1], gp[2], gp[3]):
+                self.eng.point(gp[0], gp[1], gp[2])
+            else:
+                self.dirty = True
+        elif gp is not None and self.eng.root is not None and self.eng._x.items_point(gp[0], gp[1], False, False):
+            self.dirty = True       # a carried item let go
+        i.spend_edges()             # the page took them,
+        i.drop_edges()              # and a paced game's latch (#217) keeps none for its first tick after
+        if not self.holds():
+            self._held_on = False
+            return                  # the input closed it, or showed a running page
+        if render or self.dirty:    # the input it took acts in the pass that paints it
+            self._draw_held(ws, cv, dt)
+
+    def _input(self, i, leave=False):
+        """The page's keys from input `i`: B puts a lifted item back, else is
+        the page's way back; a grid of items takes the arrows and A while the
+        keys are on it (one step a frame, a held arrow's repeats among them);
+        the rest is the engine's."""
+        eng = self.eng
+        x = eng._x
+        self.shown()
+        if i.pressed("b") or leave:
+            if x.items_back():
+                self.dirty = True
+            elif self.shown()[1]:
+                self._back()
+            return
+
+        dx = bool(i.steps("right")) - bool(i.steps("left"))
+        dy = bool(i.steps("down")) - bool(i.steps("up"))
+        go = i.pressed("a") or i.pressed("run")
+        if (dx or dy or go) and x.items_keys(dx, dy, 1 if go else 0, self._step):
+            s, b = self._step, self._box
+            if s[2] <= s[0]:
+                self.dirty = True           # a lift or a drop: the whole grid, and what the model writes
+            elif not self._boxed:
+                b[0], b[1], b[2], b[3] = s[0], s[1], s[2], s[3]
+                self._boxed = True
+            else:
+                b[0], b[1] = min(b[0], s[0]), min(b[1], s[1])
+                b[2], b[3] = max(b[2], s[2]), max(b[3], s[3])
+            eng._drain()
+            return
+        eng.keys(i)
+
+    def match_tick(self, ws, cv, dt):
+        """A match's tick under a pausing page, the same on both consoles: the
+        two players' buttons in their order, each a pass of the page, which is
+        laid out and painted every tick (focus moves through what was drawn),
+        as keys and at the least row height whatever this console has."""
+        eng, np = self.eng, self.pl.netplay
+        seat = self._seat
+        if seat is None or seat.np is not np:
+            self._seat = seat = _Seat(np)
+        floor, kind = _ui_draw._TAP_FLOOR[0], _ui_draw.input_kind()
+        _ui_draw._TAP_FLOOR[0] = False
+        _ui_draw.input_kind("keys")
+        ms = _ui_draw._DT_MS[0]
+        try:
+            for p in (0, 1):
+                if p and not np.pressed[p] or not self.pausing():
+                    break           # (the first player closed it)
+                _ui_draw.frame_dt(0 if p else 1000 * dt)
+                self._input(seat.take(p))
+                if self.pausing():
+                    self.dirty = True
+                    self._draw_held(ws, cv, dt)
+        finally:
+            _ui_draw._TAP_FLOOR[0] = floor
+            _ui_draw.input_kind(kind)
+            _ui_draw.frame_dt(ms)
+        ws.input.spend_edges()
+        ws.input.drop_edges()
+        if not self.pausing():
+            self._held_on = False
+
+    def told(self, np):
+        """After a match's tick: at the tick each checkpoint asks for, what
+        the pages hold said as the game's world (moybyte.match_digest's)."""
+        if np.frame % _EVERY == _TOLD:
+            np.tree(np.frame, self.digest())
+
+    def digest(self):
+        """The pages' state as one word: the pages open, by their functions'
+        names, the timers pending, and the engine's own (uit_digest)."""
+        eng = self.eng
+        t = [] if eng._shut else [b.__name__ for b in eng.pages]
+        for at, act in eng.timers:
+            t.append("%d %s" % (at, act.name))
+        h = _BASIS
+        for c in "\n".join(t).encode():
+            h = ((h ^ c) * 16777619) & 0xFFFFFFFF
+        eng._bind()
+        x = eng._made()
+        eng.committed()
+        return x.digest(h) or 1
+
+    def drawn(self, ws, cv, dt):
+        """After a drawn `_draw`: a running page's layer over the frame, or
+        a pausing page the tick opened over it."""
+        self._framed = True
+        self._fresh = True
+        g = self.shown()
+        if g is None:
+            return
+        if g[0]:
+            self.run_frame(ws, cv, dt)
+        elif self.pl.netplay is None:
+            self._draw_held(ws, cv, dt)
+
+    def _draw_held(self, ws, cv, dt):
+        if not self._held_on:
+            if self._fresh or self._held is None:
+                self._keep(ws, cv)
+            else:                   # the game drew nothing since: the frame kept stands
+                self._held_on = True
+                self.dirty = True
+        lay = self._held
+        r = self._rect
+        if r[2] != cv.w or r[3] != cv.h:
+            self._rect = r = (0, 0, cv.w, cv.h)
+        buf = getattr(cv, "_buf", None)
+        same = buf is not None and buf is self._buf_at       # it holds the last paint
+        if self._lag and same:
+            self.dirty = False      # the paint a lagging buffer was owed: this one lags nothing
+        self._lag = False
+        if self._boxed and same and not self._owes():
+            b = self._box
+            x0, y0, x1, y1 = b[0], b[1], b[2], b[3]
+            cv.blit_strip_rect(lay, 0, 0, x0, y0, x1 - x0, y1 - y0)
+            cv.clip(x0, y0, x1 - x0, y1 - y0)
+            try:
+                self._paint(ws, cv, r, dt)
+            finally:
+                cv.clip()
+        elif self._owes() or self._boxed:
+            cv.blit_strip_rect(lay, 0, 0, 0, 0, lay.w, lay.h)
+            self._paint(ws, cv, r, dt)
+        else:
+            return
+        self._boxed = False
+        self._buf_at = buf
+
+    def run_frame(self, ws, cv, dt):
+        """After a drawn `_draw` under a running page: its layer painted
+        where anything it shows moved, then copied over the frame."""
+        g = self.game
+        x, y, w, h = g[2], g[3], g[4], g[5]
+        lay = self._hud
+        if lay is None or lay.w != w or lay.h != h:
+            if lay is not None:
+                lay.release()
+            self._hud = lay = cv.new_layer(w, h)
+            self._band = (0, 0, w, h)
+            self.dirty = True
+        if self._owes():
+            lay.rect(0, 0, w, h, self.decl.skin[3] if self.decl.skin else 0)
+            self._paint(ws, lay, self._band, dt)
+            self._hud_of = self.eng.pages[-1]
+        cv.blit_strip(lay, x, y)
+        self._hud_at = (x, y)
+
+    def _keep(self, ws, cv):
+        lay = self._held
+        if lay is None or lay.w != cv.w or lay.h != cv.h:
+            if lay is not None:
+                lay.release()
+            self._held = lay = cv.new_layer(cv.w, cv.h)
+        lay.blit_strip(cv, 0, 0)
+        if self._hud_of in self.eng.pages:      # a running page under this one still shows
+            lay.blit_strip(self._hud, self._hud_at[0], self._hud_at[1])
+        self._held_on = True
+        self._fresh = False
+        self.dirty = True
+
+    def _owes(self):
+        import uitree as _S
+        sig = _S.ver_sum(self.eng.s._ver)
+        if sig != self._sig:
+            self._sig = sig
+            self.dirty = True
+        return self.dirty
+
+    def _paint(self, ws, cv, rect, dt):
+        host = self.host
+        eng = self.eng
+        th = self._theme(ws.theme_colors)
+        eng._started = True         # its clock and timers are the ticks' (`clocked`)
+        eng.frame_no += 1
+        _ui_draw.skin_set(self.pl.run.project.sheet, self._cells, self._key)  # this game's, while it paints
+        try:
+            host.whole()            # its ground was put back whole: every node draws
+            host.begin(cv, th, rect, False)
+            eng.paint(dt, cv, th, rect, False)
+        finally:
+            _ui_draw.skin_set(None, None)
+        owed = host.owed or host.owes() or eng.owes
+        self.dirty = bool(owed or host.due())
+        self._lag = self.dirty and not owed         # due only for a buffer that lags (`_draw_held`)
+
+    def close(self):
+        """The run ends: the pages' store, layers and declarations let go."""
+        import uitree as _S
+        eng, self.eng = self.eng, None
+        if eng is not None:
+            eng.leave()
+            eng.forget()
+        for lay in (self._held, self._hud):
+            if lay is not None:
+                lay.release()
+        self._held = self._hud = None
+        _S.named(None)
+        d, self.decl = self.decl, None
+        if d is not None:
+            _S.forget(d)
+
+    def _theme(self, th):
+        """The theme the pages draw in: the console's, its inks the skin's."""
+        if self.decl.skin is None:
+            return th
+        if self._th_of is not th:
+            self._th_of = th
+            self._th = dict(th)
+            for names, c in zip(_INKS, self.decl.skin[2]):
+                if c is not None:
+                    for n in names:
+                        self._th[n] = c
+        return self._th
+
+
+_BARE = ((None, None, None, None), 0)       # a game that names no skin: its sheet alone, for its items

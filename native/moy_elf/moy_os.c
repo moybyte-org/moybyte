@@ -4,7 +4,7 @@
 // -- the platform: memory, clocks, semaphores, tasks, timers -------------------------
 
 void *moy_os_alloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
 }
 
 void moy_os_free(void *p) {
@@ -288,6 +288,7 @@ static void *thr_main(void *arg)
     thr_t *t = arg;
     moy_os_proc_t *p = t->p;
     const bool service = p->service;
+    const uint32_t pid = p->pid;
     t->task = task_self();
     moy_os_lock();
     self_set(t);
@@ -327,7 +328,7 @@ static void *thr_main(void *arg)
         }
         moy_os_unlock();
         if (service) {
-            moy_evq_want(MOY_EVQ_WANT_POLL);    // its reap is the VM's
+            moy_evq_want(pid, MOY_EVQ_WANT_POLL);    // its reap is the VM's
         }
     } else {
         t->in_row = 0;
@@ -368,16 +369,19 @@ static size_t env_len(const char *e) {
 
 // A U-mode process's memory -- its stacks and its maps -- is a block of the
 // PSRAM ledger's PROCS row (moy_mem.h), so the run's reservation sees it
-// taken (THE RUNS).
-static void *u_take(size_t len) {
-    return moy_mem_take(moy_mem_kind_row(MOY_MEM_PROCS), len, MOY_U_ALIGN, MOY_KMEM_PSRAM);
+// taken (THE RUNS). One no free block of PSRAM holds is made of its pages
+// (moy_kmem.h, MOY_KMEM_SPILL), so a game that fits what is free starts
+// however many pieces it is in.
+void *moy_os_u_take(size_t len) {
+    return moy_mem_take(moy_mem_kind_row(MOY_MEM_PROCS), len, MOY_U_ALIGN,
+                        MOY_KMEM_PSRAM | MOY_KMEM_SPILL);
 }
 
 // Memory a process could read, zeroed and freed: what a dead process held
 // never reaches the next holder of the heap's block.
 void moy_os_u_scrub_free(void *mem) {
     if (mem != NULL) {
-        memset(mem, 0, heap_caps_get_allocated_size(mem));
+        moy_kmem_scrub(mem);
         (void)moy_mem_give(mem);
     }
 }
@@ -391,7 +395,7 @@ static int u_thread(thr_t *t) {
     size_t extra = first ? u_strings(p->argv, &argc) + (argc + 1) * sizeof(char *)
                            + env_len(p->env) + 16 : 0;
     uint32_t len = MOY_U_UP(p->caps.stack + sizeof(u_area_t) + extra);
-    uint8_t *mem = u_take(len);
+    uint8_t *mem = moy_os_u_take(len);
     moy_u_space_t *u = moy_os_alloc(sizeof *u);
     if (mem == NULL || u == NULL || moy_u_add(p->u, (uint32_t)mem, (uint32_t)mem + len,
                                               MOY_U_R | MOY_U_W) != 0) {
@@ -854,6 +858,7 @@ void moy_os__exit(int code) {
     }
     moy_os_proc_t *p = t->p;
     const bool service = p->service;
+    const uint32_t pid = p->pid;
     moy_os_lock();
     if (!p->main_done) {
         p->code = code & 0xff;
@@ -862,7 +867,7 @@ void moy_os__exit(int code) {
     p->ending = 1;
     moy_os_unlock();
     if (service) {
-        moy_evq_want(MOY_EVQ_WANT_POLL);
+        moy_evq_want(pid, MOY_EVQ_WANT_POLL);
     }
     thr_end(t);
 }
@@ -1106,6 +1111,11 @@ static uint32_t *mutex_word(pthread_mutex_t *m) {
     return (uint32_t *)(void *)m;
 }
 
+// A module's mutex is a binary semaphore, given at its making: any thread may
+// give what another took, which is a module's one way to wait for a wake
+// (sdk/src/moycart.c's par lane holds two empty between calls). Never a FreeRTOS
+// mutex: that has an owner, an owner of any keeps every priority lent to it,
+// and a row's own lock lends one (moy_game_snd takes the audio feeder's).
 // The mutex `m` names, held for the row (mutex_let) so no destroy frees it
 // under a wait: its slot in *k.
 static sem_t_ *mutex_of(thr_t *t, pthread_mutex_t *m, bool make, int *k) {
@@ -1118,7 +1128,8 @@ static sem_t_ *mutex_of(thr_t *t, pthread_mutex_t *m, bool make, int *k) {
     if (h < 0 && make) {
         sem_t_ *s = moy_os_alloc(sizeof *s);
         if (s != NULL) {
-            moy_os_sem_init(s, true);
+            moy_os_sem_init(s, false);
+            moy_os_sem_give(s);
             h = moy_os_handle_new(t->p, H_MUTEX, s, -1);
             if (h < 0) {
                 moy_os_sem_fini(s);
@@ -1272,6 +1283,16 @@ int moy_os_moy_screen(int *w, int *h) {
     return r;
 }
 
+// A game's first frame handed over: its start is over, so what it had still to
+// take of its run's reservation goes back to the heap and the caches (moy_mem.h,
+// THE RUNS). Until then its memory, asked for on its own task, is held for it.
+static void begun(moy_os_proc_t *p, int r) {
+    if (r == 0 && !p->begun) {
+        p->begun = 1;
+        (void)moy_mem_need(moy_mem_kind_row(MOY_MEM_PROCS), 0u, 0u);
+    }
+}
+
 int moy_os_moy_present(const void *px, size_t n) {
     thr_t *t = moy_os_enter();
     if (t == NULL || !t->p->game) {
@@ -1280,9 +1301,29 @@ int moy_os_moy_present(const void *px, size_t n) {
         return -1;
     }
     int r = moy_screen_slot_present(t->p->pid, px, n);
+    begun(t->p, r);
     if (r != 0) {
         // a game's slot gone is its stop
         moy_os_errno_set(r == -ENODEV ? EINTR : -r);
+        r = -1;
+    }
+    moy_os_leave(t);
+    return r;
+}
+
+// A game's frames from its next present on: `w` x `h` RGB565 words shown in
+// the rectangle (x, y, rw, rh) of its screen (moy_screen_slot.h, A SIZED
+// FRAME); w and h 0: the screen's own size again.
+int moy_os_moy_present_size(int w, int h, int x, int y, int rw, int rh) {
+    thr_t *t = moy_os_enter();
+    if (t == NULL || !t->p->game) {
+        moy_os_errno_set(ENODEV);
+        moy_os_leave(t);
+        return -1;
+    }
+    int r = moy_screen_slot_sized(t->p->pid, w, h, x, y, rw, rh);
+    if (r != 0) {
+        moy_os_errno_set(-r);
         r = -1;
     }
     moy_os_leave(t);
@@ -1300,6 +1341,7 @@ int moy_os_moy_present_lut(const void *px, size_t n, const void *lut, size_t lut
     }
     int r = lut_n == MOY_SCREEN_SLOT_PAL_BYTES
             ? moy_screen_slot_present_lut(t->p->pid, px, n, (const uint16_t *)lut) : -EINVAL;
+    begun(t->p, r);
     if (r != 0) {
         moy_os_errno_set(r == -ENODEV ? EINTR : -r);
         r = -1;
@@ -1405,7 +1447,7 @@ int moy_os_moy_game_pmem(const int32_t *cells, size_t n) {
         memcpy(img, cells, k * sizeof(int32_t));    // read once: its memory is its own
         moy_os_lock();
         memcpy(ch->pmem, img, k * sizeof(int32_t));
-        ch->pmem_moved = 1;
+        ch->pmem_moved = PMEM_MOVED;
         moy_os_unlock();
         r = 0;
     }
@@ -1446,6 +1488,80 @@ static void gfile_body(void *arg) {
     }
 }
 
+// THE WRITE OFF THE FRAME. A write's work on the medium is the calling
+// thread's, under the store's lock, so the console's frame does not wait for
+// it: a hop readies the folder and names the staging file, the thread writes
+// it and makes it the file (its time the console's, as a here row's is), and
+// a second hop puts it in the session's list (moycore_files.h). Where the
+// thread cannot write the file's volume (internal flash) the second hop is the
+// whole write, in the console's frame. The
+// thread is inside a row from the first hop to the last, so a stop waits for
+// it and never deletes it with the lock held (moy_os.h, ENDING). The medium's
+// part runs at the idle priority.
+typedef struct {
+    gfile_t *c;
+    char *part;
+    int32_t wrote;
+} gwrite_t;
+
+static void gwrite_begin(void *arg) {
+    gwrite_t *w = arg;
+    gfile_t *c = w->c;
+    c->r = moycore_files_write_begin(c->ch->files, c->name, c->n, (uint32_t)c->len, w->part,
+                                     MOYCORE_FILES_PART);
+}
+
+static void gwrite_end(void *arg) {
+    gwrite_t *w = arg;
+    gfile_t *c = w->c;
+    int32_t r = moycore_files_write_end(c->ch->files, c->name, c->n, w->wrote);
+    if (w->wrote == MOYCORE_FILES_NEEDS_VM) {
+        gfile_body(c);
+    } else {
+        c->r = r;
+    }
+}
+
+static bool game_write(moy_os_proc_t *p, gfile_t *c) {
+    if (moycore_files_write_begin == NULL || c->len > 0x7FFFFFFFu) {
+        return vm_hop(p, gfile_body, c);
+    }
+    gwrite_t w = { c, moy_os_alloc(MOYCORE_FILES_PART), 0 };
+    if (w.part == NULL) {
+        return vm_hop(p, gfile_body, c);
+    }
+    bool ok = vm_hop(p, gwrite_begin, &w);
+    if (ok && c->r == 0) {
+        moy_os_lock();
+        p->here++;
+        moy_os_unlock();
+        int64_t t0 = moy_now_us();
+#ifdef MOY_ON_BOARD
+        // Below every frame: the card's driver polls, and at the frame's
+        // priority its turns are whole ticks of the core the frame is on.
+        // Whoever waits for the store's lock lends its holder its own.
+        UBaseType_t prio = uxTaskPriorityGet(NULL);
+        vTaskPrioritySet(NULL, tskIDLE_PRIORITY);
+#endif
+        w.wrote = moycore_files_write_bytes(w.part, c->buf, (uint32_t)c->len);
+#ifdef MOY_ON_BOARD
+        vTaskPrioritySet(NULL, prio);
+#endif
+        int64_t took = moy_now_us() - t0;
+        moy_os_lock();
+        p->here--;
+        if (p->woke_us != 0) {
+            p->woke_us += took;
+        } else {
+            p->started_us += took;
+        }
+        moy_os_unlock();
+        ok = vm_hop(p, gwrite_end, &w);
+    }
+    moy_os_free(w.part);
+    return ok;
+}
+
 // A file verb's row: its name copied, the verb hopped to the VM's task.
 static int game_file(int op, const char *name, size_t n, uint32_t arg, void *buf, size_t len) {
     static const int32_t none[] = { 0, -3, -1, -1 };    // a host with no files
@@ -1464,7 +1580,7 @@ static int game_file(int op, const char *name, size_t n, uint32_t arg, void *buf
             }
             copy[n] = 0;
             gfile_t c = { ch, op, copy, n, arg, buf, len, r };
-            if (vm_hop(t->p, gfile_body, &c)) {
+            if (op == GF_WRITE ? game_write(t->p, &c) : vm_hop(t->p, gfile_body, &c)) {
                 r = c.r;
             }
             if (copy != stack) {
@@ -1497,10 +1613,14 @@ int moy_os_moy_game_list(const char *prefix, size_t n, uint32_t index, void *dst
 // The process's event queue (moy_evq.h), read as descriptor MOY_EVQ_FD: by
 // read (evq_read), poll and select (poll_in), on the calling thread.
 
+bool moy_os_evq_over(const moy_os_proc_t *p) {
+    return p->hup || (p->service && !moy_evq_has(p->pid));
+}
+
 // A record of `p`'s queue into buf: its bytes, 0 once its stop hung the
 // descriptor up, or -1 with errno.
 long moy_os_evq_read(moy_os_proc_t *p, void *buf, size_t n) {
-    if (p->hup) {
+    if (moy_os_evq_over(p)) {
         return 0;
     }
     size_t len = 0;
@@ -1573,7 +1693,7 @@ void *moy_os_u_map(moy_os_proc_t *p, size_t len) {
     }
     uint32_t n = MOY_U_UP(len);
     map_t *m = moy_os_alloc(sizeof *m);
-    void *mem = u_take(n);
+    void *mem = moy_os_u_take(n);
     if (m == NULL || mem == NULL
         || moy_u_add(p->u, (uint32_t)mem, (uint32_t)mem + n, MOY_U_R | MOY_U_W) != 0) {
         moy_os_free(m);
@@ -1689,6 +1809,44 @@ int moy_os_munmap(void *addr, size_t len) {
     return m != NULL ? 0 : -1;
 }
 
+// THE CODE (moy_umode.h; native/moy_exec, the boards that take it): the
+// mapping holding [code, code+n) whole, made visible to instruction fetch
+// over that range and turned RX. Anything else: EINVAL; a board without
+// moy_exec, or a process outside U-mode: ENOTSUP.
+int moy_os_moy_code_publish(void *code, size_t n) {
+    thr_t *t = moy_os_enter();
+    int r = -1;
+    if (t == NULL) {
+        moy_os_errno_set(EPERM);
+#if defined(MOY_OS_UMODE) && defined(MOY_OS_EXEC)
+    } else if (t->p->u != NULL) {
+        uint32_t a = (uint32_t)code, lo = 0;
+        moy_os_lock();
+        for (map_t *m = t->p->maps; m != NULL; m = m->next) {
+            uint32_t mlo = (uint32_t)m->mem;
+            if (a >= mlo && a - mlo <= m->len && n <= m->len - (a - mlo)) {
+                lo = mlo;
+                break;
+            }
+        }
+        moy_os_unlock();
+        if (lo == 0) {
+            moy_os_errno_set(EINVAL);
+        } else if (moy_exec_sync(a, n) != 0 || moy_u_publish(t->p->u, lo) != 0) {
+            moy_os_errno_set(EIO);
+        } else {
+            r = 0;
+        }
+#endif
+    } else {
+        (void)code;
+        (void)n;
+        moy_os_errno_set(ENOTSUP);
+    }
+    moy_os_leave(t);
+    return r;
+}
+
 // -- a game -----------------------------------------------------------------------------
 //
 // A game's record is freed only on the console's task (moy_os_game_stop, a
@@ -1699,6 +1857,9 @@ static moy_os_proc_t *game_of(uint32_t pid) {
     moy_os_proc_t *p = moy_os_proc_of(pid);
     return p != NULL && p->game ? p : NULL;
 }
+
+_Static_assert(MOY_SCREEN_SLOT_IN_SEED == MOY_OS_FRAME_IN_SEED
+               && MOY_SCREEN_SLOT_IN >= MOY_OS_FRAME_WORDS, "the slot reads the frame's words");
 
 int moy_os_game_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_t ms,
                       uint32_t max_us, const int32_t *in, int n_in) {
@@ -1716,6 +1877,26 @@ int moy_os_game_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_t ms
         return r;
     }
     return p->main_done ? MOY_OS_ENDED : r;
+}
+
+int moy_os_game_await(uint32_t pid, uint32_t max_us) {
+    moy_os_proc_t *p = game_of(pid);
+    if (p == NULL) {
+        return -1;
+    }
+    bool done = p->main_done;
+    int r = moy_screen_slot_await(pid, done ? 0u : (max_us + 999u) / 1000u);
+    if (r < 0) {
+        return -1;
+    }
+    if (r & MOY_SCREEN_SLOT_SHOWN) {
+        return r;
+    }
+    return p->main_done ? MOY_OS_ENDED : r;
+}
+
+int moy_os_game_serve(uint32_t pid, uint32_t max_us) {
+    return moy_os_game_frame(pid, 0u, 0u, 0u, max_us, NULL, -1);
 }
 
 int moy_os_game_sound(uint32_t pid, int32_t *out, int max) {
@@ -1755,10 +1936,12 @@ int moy_os_game_pmem(uint32_t pid, int32_t out[256]) {
     }
     moy_os_lock();
     int moved = p->ch->pmem_moved;
-    memcpy(out, p->ch->pmem, sizeof p->ch->pmem);
-    p->ch->pmem_moved = 0;
+    if (moved != PMEM_NONE) {
+        memcpy(out, p->ch->pmem, sizeof p->ch->pmem);
+        p->ch->pmem_moved = PMEM_READ;
+    }
     moy_os_unlock();
-    return moved;
+    return moved == PMEM_NONE ? -1 : moved == PMEM_MOVED;
 }
 
 const uint8_t *moy_os_game_screen(uint32_t pid, int *w, int *h, int *depth) {
@@ -1794,7 +1977,7 @@ static const char *u_why(uint32_t cause, int *sig) {
     case 5: return "read outside its memory";
     case 7: return "wrote outside its memory";
     case 0: case 4: case 6: *sig = 7; return "made a misaligned access";
-    case 2: *sig = 4; return "ran an illegal instruction";
+    case 2: case MOY_U_BAD_VEC: *sig = 4; return "ran an illegal instruction";
     case 3: *sig = 5; return "hit a breakpoint";
     case MOY_U_BAD_ROW: *sig = 31; return "called no such row";
     default: break;
@@ -1922,6 +2105,13 @@ int moy_os_info(uint32_t pid, moy_os_info_t *out) {
     }
     out->mapped = (uint32_t)p->mapped;
     out->cpu_us = p->cpu_us;
+#ifdef MOY_OS_UMODE
+    if (p->u != NULL) {
+        out->to_rx = p->u->turns[0];
+        out->to_rw = p->u->turns[1];
+        out->cross = p->u->turns[2];
+    }
+#endif
     moy_os_unlock();
     return 0;
 }

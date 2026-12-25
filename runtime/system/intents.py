@@ -62,7 +62,26 @@ TYPES = {
     ".moygfx": "image/x-moygfx",
     ".moysong": "audio/x-moysong",
     ".png": "image/png",
+    ".gb": "application/x-gameboy-rom",
+    ".gbc": "application/x-gameboy-color-rom",
+    ".nes": "application/x-nes-rom",
+    ".sfc": "application/x-snes-rom",
+    ".smc": "application/x-snes-rom",
+    ".sms": "application/x-sms-rom",
+    ".gg": "application/x-gamegear-rom",
+    ".pce": "application/x-pc-engine-rom",
+    ".gba": "application/x-gba-rom",
+    ".gen": "application/x-genesis-rom",
+    ".smd": "application/x-genesis-rom",
+    # a game disc: its sheet or its image (DISCS)
+    ".cue": "application/x-cue",
+    ".chd": "application/x-chd",
+    ".iso": "application/x-iso9660-image",
+    ".pbp": "application/x-psp-eboot",
 }
+# A Mega Drive ROM also goes by a note's name (.md) and by any raw file's
+# (.bin): in the Roms folder those are ROMs, anywhere else what TYPES says.
+ROM_NAMES = {".md": "application/x-genesis-rom", ".bin": "application/x-genesis-rom"}
 OCTET = "application/octet-stream"
 SCHEME = "x-scheme-handler/"
 KEY = "open_with"                 # system/settings' row: {mime: app key}
@@ -103,10 +122,28 @@ def item_of(kind, name):
     return None if d is None else d + "/" + _file_name(kind, name)
 
 
+def _granted(item):
+    """A file below a folder a cart's grant reads (moy_store_base.FOLDER_GRANTS:
+    Roms), in subfolders of its own as a collection keeps them a folder per
+    system: (kind, its path inside the folder), else None. No segment is
+    empty, hidden, `.` or `..`."""
+    from moy_store_base import FOLDER_GRANTS
+    top, _, rest = item.partition("/")
+    if top not in [f for _p, f in FOLDER_GRANTS] or "\\" in rest:
+        return None
+    if any(not s or s[0] == "." for s in rest.split("/")):
+        return None
+    for kind, d in _dirs().items():
+        if d == top:
+            return kind, rest
+    return None
+
+
 def split(item):
     """A user file's item as the layer's (kind, name): its folder one kind's
     and its file one that kind keeps (a note's `.md` dropped, a vault file's
-    whole name kept, a folder item's name as it is), else None."""
+    whole name kept, a folder item's name as it is), or a file in subfolders
+    of a granted folder (`_granted`), else None."""
     if not isinstance(item, str) or "://" in item:
         return None
     k = item.rfind("/")
@@ -117,7 +154,10 @@ def split(item):
         if d == folder:
             break
     else:
-        return None
+        nested = _granted(item)
+        if nested is None:
+            return None
+        return nested
     modes = _modes()
     if kind == "docs" and modes.is_whole_name(f):
         return kind, f
@@ -129,9 +169,32 @@ def split(item):
     return None
 
 
+# The disc types, which a console's Roms folder takes with its ROMs.
+DISCS = ("application/x-cue", "application/x-chd", "application/x-iso9660-image",
+         "application/x-psp-eboot")
+
+
+def folder_for(name):
+    """The shared folder (moy_store_base.SHARED_FOLDERS) a user file named
+    `name` belongs in, by its type: a ROM or a game disc in Roms, an image
+    in Pictures, a sound in Music, text in Documents, anything else in
+    Downloads."""
+    mime = TYPES.get(_ext(name), OCTET)
+    if mime.startswith("application/x-") and mime.endswith("-rom") or mime in DISCS:
+        return "Roms"
+    if mime.startswith("image/"):
+        return "Pictures"
+    if mime.startswith("audio/"):
+        return "Music"
+    if mime.startswith("text/") or mime == "application/json":
+        return "Documents"
+    return "Downloads"
+
+
 def mime_of(item):
     """The MIME type of `item`: a URL's scheme handler, a Grant's own type,
-    a user file's by its stored name's extension."""
+    a user file's by its stored name's extension, and for a name two kinds
+    of file share (ROM_NAMES) by its folder."""
     if isinstance(item, Grant):
         return item.mime
     if not isinstance(item, str) or not item:
@@ -139,7 +202,10 @@ def mime_of(item):
     k = item.find("://")
     if k > 0:
         return SCHEME + item[:k].lower()
-    return TYPES.get(_ext(item), OCTET)
+    ext = _ext(item)
+    if ext in ROM_NAMES and (item.startswith("Roms/") or "/Roms/" in item):
+        return ROM_NAMES[ext]
+    return TYPES.get(ext, OCTET)
 
 
 def matches(pattern, mime):
@@ -176,6 +242,7 @@ class Grant:
         self.file = file
         self._data = data
         self._io = None           # the Intents whose store reads a file
+        self.by = None            # the process that asked for it to be opened
         self.live = True
 
     def read(self):
@@ -336,6 +403,7 @@ class Intents:
         cands, pick = self.route(g.mime)
         if not cands:
             return False
+        g.by = pid
         app = None if pick is None or choose else str(pick.get("title") or "an app")
         if g.name:
             what = "Wants to open " + g.name + (" in " + app if app else "")

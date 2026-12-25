@@ -1,11 +1,12 @@
 // The installer's panel on the Guition S3: the AXS15231B over QSPI
 // (moy_axs_panel.h, the OS's own facts: its opcodes and the init sequence
 // proven on this glass), its pins the board profile's. The framebuffer is the
-// kernel screens' landscape one (480x320, unturned: MOY_KERNEL_PANEL_ROT 0)
-// in PSRAM, and goes out whole at each present, turned onto the portrait
-// glass a band at a time through internal memory the SPI's DMA reaches, as
-// modmoy_axs.c's rotate_band turns it at its default angle: no flush engine,
-// because the installer draws a few frames a second at most.
+// kernel screens' one in the board's own orientation (MOY_KERNEL_PANEL_W x
+// H, unturned: MOY_KERNEL_PANEL_ROT 0) in PSRAM, and goes out whole at each
+// present a band at a time through internal memory the SPI's DMA reaches:
+// straight onto the portrait glass, or a landscape one turned as
+// modmoy_axs.c's rotate_band turns it at its default angle (TURNED). No
+// flush engine, because the installer draws a few frames a second at most.
 
 #include "moy_platform.h"
 
@@ -24,7 +25,9 @@
 #define BAND_ROWS 32
 #define ROW_BYTES (MOY_AXS_PANEL_W * 2)
 #define BAND_BYTES (BAND_ROWS * ROW_BYTES)
-#define FB_BYTES ((size_t)MOY_AXS_W * MOY_AXS_H * 2)
+#define W MOY_KERNEL_PANEL_W
+#define TURNED (MOY_KERNEL_PANEL_W != MOY_AXS_PANEL_W)
+#define FB_BYTES ((size_t)MOY_AXS_PANEL_W * MOY_AXS_PANEL_H * 2)
 
 static spi_device_handle_t s_dev;
 static uint16_t *s_fb;
@@ -48,15 +51,15 @@ static esp_err_t cmd(uint8_t c, const uint8_t *data, size_t len) {
 }
 
 int panel_up(uint16_t **fb, const char **what) {
-    _Static_assert(MOY_AXS_W == MOY_KERNEL_PANEL_W && MOY_AXS_H == MOY_KERNEL_PANEL_H,
+    _Static_assert(MOY_KERNEL_PANEL_W * MOY_KERNEL_PANEL_H == MOY_AXS_PANEL_W * MOY_AXS_PANEL_H,
                    "the kernel's screen is this panel's");
     int bl = moy_board_pin("backlight", "bl");
     if (bl >= 0) {
         gpio_set_direction(bl, GPIO_MODE_OUTPUT);
         gpio_set_level(bl, 0);       // dark until the first picture: power-on GRAM is noise
     }
-    s_fb = moy_kalloc(FB_BYTES, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
-    s_band = moy_kalloc(BAND_BYTES, MOY_KMEM_INTERNAL | MOY_KMEM_DMA);
+    s_fb = moy_kalloc(FB_BYTES, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    s_band = moy_kalloc(BAND_BYTES, MOY_LIFE_KEPT, MOY_KMEM_INTERNAL | MOY_KMEM_DMA);
     if (s_fb == NULL || s_band == NULL) {
         *what = "no framebuffer";
         return -1;
@@ -127,12 +130,16 @@ void panel_present(void) {
     esp_err_t err = spi_device_polling_transmit(s_dev, &t);
     for (int y = 0; err == ESP_OK && y < MOY_AXS_PANEL_H; y += BAND_ROWS) {
         int rows = MOY_AXS_PANEL_H - y < BAND_ROWS ? MOY_AXS_PANEL_H - y : BAND_ROWS;
-        // Panel (px, py) is landscape (MOY_AXS_PANEL_H - 1 - py, px).
         uint16_t *d = (uint16_t *)s_band;
-        for (int px = 0; px < MOY_AXS_PANEL_W; px++) {
-            const uint16_t *srow = s_fb + (size_t)px * MOY_AXS_W + (MOY_AXS_PANEL_H - 1 - y);
-            for (int r = 0; r < rows; r++) {
-                d[r * MOY_AXS_PANEL_W + px] = srow[-r];
+        if (!TURNED) {
+            memcpy(d, s_fb + (size_t)y * W, (size_t)rows * ROW_BYTES);
+        } else {
+            // Panel (px, py) is landscape (MOY_AXS_PANEL_H - 1 - py, px).
+            for (int px = 0; px < MOY_AXS_PANEL_W; px++) {
+                const uint16_t *srow = s_fb + (size_t)px * W + (MOY_AXS_PANEL_H - 1 - y);
+                for (int r = 0; r < rows; r++) {
+                    d[r * MOY_AXS_PANEL_W + px] = srow[-r];
+                }
             }
         }
         spi_transaction_t b = {

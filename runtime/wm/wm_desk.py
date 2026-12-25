@@ -289,6 +289,16 @@ class _BackdropLayer(Layer):
             wm._desk_painted = True
             _perf = getattr(self.ws, "perf_capture", False)
             _t0 = _ticks_ms() if _perf else 0
+            # The last frame's stamp is shown the moment it has landed: asked
+            # before the restore, which it has usually landed by, and again
+            # after it, whose engine copies wait behind it. A show takes
+            # effect at the panel's next refresh, and the next frame waits
+            # for that refresh before it draws into the buffer the show
+            # leaves, so each ms the show comes later is a ms nearer to a
+            # frame that waits a whole refresh.
+            land = getattr(wm.root_canvas, "show_landed", None)
+            if land is not None:
+                land()
             union = wm._blit_backdrop_cache()
             if wm._restored is None:
                 laid = wm._bar_laid           # the cache's bar, laid whole
@@ -298,7 +308,6 @@ class _BackdropLayer(Layer):
                 self._parts_again(col)
             if wm._restored is not False:
                 wm.draw_unders(wm._restored)
-            land = getattr(wm.root_canvas, "show_landed", None)
             if land is not None:
                 land()                         # the last frame's stamp landed under it
             if _perf:
@@ -643,14 +652,24 @@ class _BackdropLayer(Layer):
         ix = {}
         for key, label, cart in self._catalog:
             pic = desk_ui.ui.image.own(key)
-            ix[repr(pic)] = (key, cart)
-            v = _tile_fill(tiles, key)
+            icon = self._icon_of(key, cart)
+            ix[repr(pic)] = (icon, cart)
+            v = _tile_fill(tiles, icon)
             rows.append(dict(k=key, label=label, fill="" if v is None else _hex(v), pic=pic))
         s.tiles = rows
         s.tone = "#FFFFFF" if ws.look.wallpaper_id is not None else ""
         s.side = _layout_base.metric("tile", fs)
         s.pitch = _layout_base.metric("tile_cell", fs)
         self._pic_ix = ix
+
+    def _icon_of(self, key, cart):
+        """The icon tile `key` wears: its key's, else, for an app cart
+        keyed by its whole id, the slot its original's id's last part names
+        (`Home.original_id`: the user's copy of Calc wears Calc's)."""
+        if cart is None or _iconsets.slot_of(key) is not None:
+            return key
+        tail = self.ws.home.original_id(cart).rsplit(".", 1)[-1]
+        return tail if tail in _iconsets.SLOT else key
 
     def _tile_picture(self, node, pic, r):
         """A tile's icon (the engine's picture call, `r` its square -- 24 of

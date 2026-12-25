@@ -610,6 +610,30 @@ def profile(board_dir):
     return out
 
 
+ORIENTATIONS = ("portrait", "landscape")
+
+
+def orientations(board_dir):
+    """board.toml [panel] orientations, checked: the board's own (its glass,
+    the panel's check_canvas) first, then the one the console's screen turns
+    to, or None where the board declares one orientation (no Screen row)."""
+    cfg = load(board_dir)
+    got = cfg.get("panel", {}).get("orientations")
+    if got is None:
+        return None
+    where = "%s/board.toml [panel] orientations" % board_dir
+    if not isinstance(got, list) or sorted(got) != sorted(ORIENTATIONS):
+        raise ValueError("%s must name both of %s, the board's own first"
+                         % (where, ", ".join(ORIENTATIONS)))
+    g = glass(board_dir)
+    if g is None:
+        raise ValueError("%s needs [panel] diagonal_in and the panel's check_canvas" % where)
+    if got[0] != ("portrait" if g[2] > g[1] else "landscape"):
+        raise ValueError("%s: the first is the board's own, its check_canvas %dx%d"
+                         % (where, g[1], g[2]))
+    return tuple(got)
+
+
 def profile_header(board_dir):
     """moy_board.gen.h's text: this image's board profile as C, the pin table
     and MOY_BOARD_IMAGE (native/moy_kernel/moy_board.h)."""
@@ -625,6 +649,8 @@ def profile_header(board_dir):
     lines.append("static const moy_board_t MOY_BOARD_IMAGE = {")
     lines.append("    .pins = %s, .npins = %d," % ("MOY_BOARD_PINS" if pins else "NULL",
                                                     len(pins)))
+    if orientations(board_dir):
+        lines.append("    .turns = true,")
     for dev in PROFILE:
         vals = dict(prof[dev]) if dev in prof else dict(PROFILE_ABSENT.get(dev, {}))
         if not vals:
@@ -1056,11 +1082,16 @@ def put(src, dest):
     return wrote
 
 
+HEADERS = ("*.h", "*.hpp", "*.inc")
+
+
 def mirror(src, dest, ignore=(), keep=()):
     """Make `dest` hold exactly `src`'s tree, less names matching `ignore`,
     each file through `put`. Whatever else `dest` holds goes, except names
-    matching `keep` (files a build generates INTO the staged copy)."""
+    matching `keep` (files a build generates INTO the staged copy). Returns
+    the headers it wrote where `dest` had none (`redate_probes`)."""
     src, dest = Path(src), Path(dest)
+    born = []
 
     def skip(name, patterns):
         return any(fnmatch.fnmatch(name, p) for p in patterns)
@@ -1073,7 +1104,11 @@ def mirror(src, dest, ignore=(), keep=()):
         for f in filenames:
             if not skip(f, ignore):
                 want.add(rel / f)
-                put(Path(dirpath) / f, dest / rel / f)
+                to = dest / rel / f
+                fresh = skip(f, HEADERS) and not to.exists()
+                put(Path(dirpath) / f, to)
+                if fresh:
+                    born.append(to)
     if not dest.exists():
         dest.mkdir(parents=True)
     for dirpath, dirnames, filenames in os.walk(dest, topdown=False):
@@ -1085,6 +1120,22 @@ def mirror(src, dest, ignore=(), keep=()):
             p = Path(dirpath) / d
             if rel / d not in want and not any(p.iterdir()):
                 p.rmdir()
+    return born
+
+
+def redate_probes(root):
+    """Date NOW every file under `root` that asks `__has_include`, so make and
+    ninja compile each again. A header that appears in a staged tree can turn
+    such a probe from no to yes, and a probe that answered no left no
+    dependency behind: the object it compiled to (a unit that compiles to
+    nothing without its header, native/moy_app/moy_app_lua.c) is otherwise
+    newer than everything make knows it read, and is kept (#456). A header
+    that goes needs nothing: the dependency files name every header a unit
+    read, and a missing one rebuilds it."""
+    for p in Path(root).rglob("*"):
+        if p.suffix in (".c", ".h", ".cpp", ".hpp", ".inc") and p.is_file():
+            if b"__has_include" in p.read_bytes():
+                os.utime(p)
 
 
 def native_dest(board_dir):
@@ -1282,6 +1333,9 @@ def board_values(board_dir):
       DESK_GLASS         [panel] desk_glass, on a tier without glass of its
                          own (the browser's): the board whose glass a desk
                          there declares, as that board's `glass`
+      TOUCH_GLASS        [panel] touch_glass, there too: the board whose
+                         glass a touch page below the desk's room (a phone)
+                         declares
     """
     cfg = load(board_dir)
     where = "%s/board.toml" % board_dir
@@ -1294,11 +1348,13 @@ def board_values(board_dir):
             raise ValueError("%s [canvas] %s must be a whole number > 0" % (where, key))
     panel = cfg.get("panel", {})
     diag, rot = panel.get("diagonal_in"), panel.get("rotation")
-    desk = panel.get("desk_glass")
-    if desk is not None:
-        desk = glass(Path(board_dir).parent / desk)
-        if desk is None:
-            raise ValueError("%s [panel] desk_glass names a board without glass" % where)
+    named = {}
+    for key in ("desk_glass", "touch_glass"):
+        named[key] = panel.get(key)
+        if named[key] is not None:
+            named[key] = glass(Path(board_dir).parent / named[key])
+            if named[key] is None:
+                raise ValueError("%s [panel] %s names a board without glass" % (where, key))
     if diag is not None and (isinstance(diag, bool) or not isinstance(diag, (int, float))
                              or diag <= 0):
         raise ValueError("%s [panel] diagonal_in must be inches > 0" % where)
@@ -1317,7 +1373,8 @@ def board_values(board_dir):
         "BATTERY_ADC": bat.get("pins", {}).get("adc"),
         "BATTERY_RATIO": bat.get("ratio"),
         "BATTERY_HOLD_MV": bat.get("hold_mv"),
-        "DESK_GLASS": desk,
+        "DESK_GLASS": named["desk_glass"],
+        "TOUCH_GLASS": named["touch_glass"],
     }
 
 
@@ -1401,6 +1458,10 @@ def stage_native(board_dir, root=ROOT, quiet=False):
         lines.append("list(APPEND MICROPY_CPP_DEF_EXTRA %s=%d)" % (define, v))
     for define, v in lease_defines(board_dir):
         lines.append('target_compile_definitions(usermod INTERFACE "%s=%s")' % (define, v))
+    if any(m == "moy_lua" for m, _src in mods):
+        # A unit that probes for the VM's headers fails where they are
+        # missing (native/moy_app/moy_app_lua.c).
+        lines.append("target_compile_definitions(usermod INTERFACE MOY_HAS_LUA=1)")
     pub = lua_pub_define()
     if pub is not None:
         lines.append('target_compile_definitions(usermod INTERFACE "MOY_CODE_LUA_PUB=%s")' % pub)
@@ -1410,14 +1471,17 @@ def stage_native(board_dir, root=ROOT, quiet=False):
                      % spec)
     for module, part in sorted(native_parts(board_dir).items()):
         lines.append('set(%s_PART "%s")' % (module.upper(), part))
+    born = []
     for m, src in mods:
-        mirror(src, dest / m, ignore=("__pycache__", "*.pyc", GENERATED),
-               keep=(GENERATED,))
+        born += mirror(src, dest / m, ignore=("__pycache__", "*.pyc", GENERATED),
+                       keep=(GENERATED,))
         if m == "moy_kernel":
             write_if_changed(dest / m / "moy_board.gen.h",
                              profile_header(board_dir).encode("utf-8"))
         lines.append("include(${CMAKE_CURRENT_LIST_DIR}/%s/micropython.cmake)"
                      % m)
+    if born:
+        redate_probes(dest)
     mods = [m for m, _src in mods]
     write_if_changed(dest / "micropython.cmake",
                      ("\n".join(lines) + "\n").encode("utf-8"))
@@ -1636,7 +1700,8 @@ def main(argv):
         ignore = [argv[i + 1] for i in range(4, len(argv) - 1)
                   if argv[i] == "--ignore"]
         if Path(argv[2]).is_dir():
-            mirror(argv[2], argv[3], ignore=ignore)
+            if mirror(argv[2], argv[3], ignore=ignore):
+                redate_probes(argv[3])
         else:
             put(argv[2], argv[3])
         return 0

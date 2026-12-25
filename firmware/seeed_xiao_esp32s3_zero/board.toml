@@ -519,6 +519,10 @@ why = """
 The UI engine, which draws through the widget toolkit this board denies: it
 runs no apps."""
 
+[[native.shared.deny]]
+module = "moy_world"
+why = "The 2D event world of a running game: this board runs no carts."
+
 [[native.shared.take]]
 module = "moy_gfx"
 why = """
@@ -601,6 +605,15 @@ runs on). This board runs no cart in any language -- a cart paired with it runs
 in the browser console it serves, whose compiled tier is the browser's own
 WebAssembly engine running a cart's main.wasm (native/moy_wasm_web) -- so the
 runtime would be flash spent in both OTA slots for code nothing calls."""
+
+[[native.shared.deny]]
+module = "moy_exec"
+why = """
+Executable memory for a native module (native/moy_elf/README.md, Code a
+module makes) rests on the P4's U-mode and PMP: a module here runs at the
+kernel's own privilege, with nothing to keep writable apart from
+executable, and the recompilers that would use it emit RV32 (#467: an
+Xtensa GBA JIT is not planned). moy_code_publish answers ENOTSUP."""
 
 [[native.shared.deny]]
 module = "moy_elf"

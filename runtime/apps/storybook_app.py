@@ -1407,6 +1407,13 @@ class StorybookAppLayer(uitree_app.app_layer("storybook", "Storybook", build)):
         self.forget_slides()
         super().close()
 
+    def release(self):
+        """It is let go (`Spine.release_closed`): the view's canvas lets go
+        of it, or the module, which Paint's story page keeps imported,
+        would keep it and all it holds."""
+        if _LAYER[0] is self:
+            _LAYER[0] = None
+
     def forget_covers(self, name=None):
         """The cards' pictures let go (story `name`'s): drawn again when a
         card next shows one."""

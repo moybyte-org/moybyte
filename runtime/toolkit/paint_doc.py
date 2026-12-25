@@ -39,8 +39,8 @@ class PaintDocument:
 
     Its pixels are a BUFS block off the gc heap (`moy_mem.buf`): a desk drawing is 600 KB
     every collect would scan, in one run the heap must find whole. The
-    document is their one owner, and `release` gives them back when its app
-    replaces it."""
+    document is their one owner: `release` gives them back when its app
+    replaces it, `rest` while its app is closed."""
 
     PAPER = _PAPER
     # The off-heap loan key for this document's bake (#186). The app id, so a
@@ -56,9 +56,8 @@ class PaintDocument:
     def __init__(self, width=GAME_W, height=GAME_H, seed=False):
         self.W = int(width)
         self.H = int(height)
-        self.pix = _mem.buf(self.W * self.H)
-        _gfx.ifill(self.pix, self.W, self.H, 0, 0, self.W, self.H, self.PAPER)
-        self.image = Bitmap(self.W, self.H, self.pix, self.OWNER)
+        self.image = Bitmap(self.W, self.H, None, self.OWNER)
+        self.wake()
         self.tiles_x = (self.W + self.TILE - 1) // self.TILE
         self.history = []
         self.future = []
@@ -85,6 +84,28 @@ class PaintDocument:
         self.future = []
         self.invalidate()
         return True
+
+    def wake(self):
+        """Its pixels, a clean sheet of paper."""
+        self.pix = self.image.pix = _mem.buf(self.W * self.H)
+        _gfx.ifill(self.pix, self.W, self.H, 0, 0, self.W, self.H, self.PAPER)
+
+    def rest(self):
+        """Its pixels given back in place, its drawing saved and its bakes
+        gone back first: `wake` or `load` makes them again."""
+        pix = self.pix
+        self.pix = self.image.pix = None
+        if pix is not None:
+            _mem.free(pix)
+
+    def forget_undo(self):
+        """Its undo and redo let go, in place: the drawing is left, and the
+        next open reads it afresh (`load`)."""
+        self.history.clear()
+        self.future.clear()
+        self._act = None
+        self._held = 0
+        self._lost = False
 
     def release(self):
         """Give the pixels back: the document is replaced and its bakes went

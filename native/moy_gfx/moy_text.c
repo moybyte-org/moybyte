@@ -12,7 +12,10 @@
 
 #include "moy_kmem.h"
 
-#define FONT_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM)
+// The shell's fonts, loaded at its start and again after a VM stop, which
+// frees them: lasting, so in the region (moy_kmem.h), where the reload after
+// a stop takes the room the stop gave back.
+#define FONT_ALLOC(n) moy_kalloc((n), MOY_LIFE_BOARD, MOY_KMEM_PSRAM)
 #define FONT_FREE(p) moy_kfree(p)
 
 #define FONT_GLYPHS 96
@@ -359,10 +362,57 @@ static int cont(uint8_t b) {
     return (b & 0xC0) == 0x80;
 }
 
-// The byte the codepoint at s[*i] draws at (moy_text.h), *i moved past it: a
-// malformed sequence is its first byte alone, at byte 0.
+// The letter `base` and combining mark U+0300 + `mark` make (moy_text.h), 0
+// where they make none a font draws: each row a mark, its bases and what
+// they make, in the bases' order.
+static int32_t composed(int32_t base, int32_t mark) {
+    static const struct {
+        uint8_t mark;
+        const char *bases;
+        uint16_t made[12];
+    } MADE[] = {
+        {0x00, "AEIOUaeiou", {0xC0, 0xC8, 0xCC, 0xD2, 0xD9, 0xE0, 0xE8, 0xEC, 0xF2, 0xF9}},
+        {0x01, "AEIOUYaeiouy", {0xC1, 0xC9, 0xCD, 0xD3, 0xDA, 0xDD, 0xE1, 0xE9, 0xED, 0xF3, 0xFA,
+                                0xFD}},
+        {0x01, "Cc", {0x106, 0x107}},
+        {0x02, "AEIOUaeiou", {0xC2, 0xCA, 0xCE, 0xD4, 0xDB, 0xE2, 0xEA, 0xEE, 0xF4, 0xFB}},
+        {0x03, "ANOano", {0xC3, 0xD1, 0xD5, 0xE3, 0xF1, 0xF5}},
+        {0x08, "AEIOUaeiouy", {0xC4, 0xCB, 0xCF, 0xD6, 0xDC, 0xE4, 0xEB, 0xEF, 0xF6, 0xFC, 0xFF}},
+        {0x0A, "Aa", {0xC5, 0xE5}},
+        {0x0C, "CcSsZz", {0x10C, 0x10D, 0x160, 0x161, 0x17D, 0x17E}},
+        {0x27, "Cc", {0xC7, 0xE7}},
+    };
+    if (base < 'A' || base > 'z') {
+        return 0;
+    }
+    for (size_t r = 0; r < sizeof(MADE) / sizeof(MADE[0]); r++) {
+        if (MADE[r].mark != mark) {
+            continue;
+        }
+        const char *at = strchr(MADE[r].bases, (int)base);
+        if (at != NULL) {
+            return MADE[r].made[at - MADE[r].bases];
+        }
+    }
+    return 0;
+}
+
+// The byte the codepoint at s[*i] draws at (moy_text.h), *i moved past it and
+// past the marks and zero-width codepoints that follow it: a malformed
+// sequence is its first byte alone, at byte 0.
 static int next_byte(const uint8_t *s, size_t n, size_t *i) {
     int32_t cp = moy_utf8_next(s, n, i);
+    while (cp >= 0 && *i < n && s[*i] >= 0xCC) {
+        size_t j = *i;
+        int32_t m = moy_utf8_next(s, n, &j);
+        if (m >= 0x300 && m <= 0x36F) {
+            int32_t made = composed(cp, m - 0x300);
+            cp = made ? made : cp;
+        } else if (!(m >= 0x200B && m <= 0x200D) && m != 0xFE0F && m != 0xFEFF) {
+            break;
+        }
+        *i = j;
+    }
     if (cp < 0x80) {
         return cp < 0 ? 0 : cp;
     }

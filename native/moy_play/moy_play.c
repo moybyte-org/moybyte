@@ -27,7 +27,15 @@ int moy_tpad_front(moy_input_t *t, const moy_input_sample_t *p, moy_input_contac
 #include "moy_loop.h"
 #include "moy_play.h"
 #pragma weak moy_play_stop_verdict
+// The verdict's reservation (native/moy_kernel/moy_mem.h, THE RUNS): weak, for
+// an image without the ledger.
+#include "moy_mem.h"
+#pragma weak moy_mem_need_end
+#pragma weak moy_mem_kind_row
 #pragma weak moy_play_interrupt_pending
+#include "moy_evq.h"
+#pragma weak moy_evq_close
+#pragma weak moy_evq_post
 #include "moy_rt.h"
 #include "moy_tick.h"
 #include "moycore_lua.h"
@@ -42,7 +50,9 @@ int moy_os_game_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_t ms
                       uint32_t max_us, const int32_t *in, int n_in);
 int moy_os_game_sound(uint32_t pid, int32_t *out, int max);
 int moy_os_game_pmem(uint32_t pid, int32_t out[256]);
+int moy_os_game_await(uint32_t pid, uint32_t max_us);
 #pragma weak moy_os_game_frame
+#pragma weak moy_os_game_await
 #pragma weak moy_os_game_sound
 #pragma weak moy_os_game_pmem
 // native/moy_store/moy_save.h's, where the image links the saver.
@@ -60,6 +70,10 @@ _Static_assert(MOY_PLAY_UPC == MOY_UPC_CLASSES, "a run's books carry every cross
 #endif
 #endif
 
+#include "moy_kernel.h"
+#pragma weak moy_kernel_feed
+#pragma weak moy_kernel_watchdog
+
 // -- the runaway watch (moy_play.h) ----------------------------------------------
 //
 // The tick's start and budget, written by the run's task around each tick
@@ -73,6 +87,11 @@ static struct {
     volatile bool fired;            // the watcher ended it
     uint32_t override;              // moy_play_watch_budget's, 0: the slots' rule
     const char *what;               // the stuck words the live tick's run ends with
+    bool (*stop)(int stage);        // a guest's: how its VM is stopped (moy_play_watch_guest)
+    uint8_t stage;                  // ...the stages fired
+    uint32_t taken;                 // ...when its VM had taken the first, at the latest
+    uint32_t hold_at;               // ...a wait of the console's own runs since, 0 none
+    uint32_t held;                  // ...ms such waits were given back
     bool on;                        // the watcher polls
 } W;
 
@@ -160,7 +179,20 @@ bool moy_play_watch(void) {
     // it, a tick begun while the poll waited for the lock started after
     // `now`, and the unsigned difference wrapped past every budget.
     uint32_t now_ms = moycore_run_now_ms();
-    if (W.since != 0u && !W.fired && moy_play_watch_over(now_ms, W.since, W.budget)) {
+    if (W.since != 0u && W.stop != NULL) {
+        bool waits = W.hold_at != 0u
+                     && now_ms - W.hold_at < MOY_PLAY_WATCH_HOLD_MS - W.held;
+        if (W.stage == 1u && W.stop(0)) {
+            W.taken = now_ms;           // still to be taken: its VM is in a call
+        } else if (!waits && W.stage == 0u && moy_play_watch_over(now_ms, W.since, W.budget)) {
+            W.stage = 1u;
+            W.taken = now_ms;
+            fire = W.stop(1);
+        } else if (W.stage == 1u && moy_play_watch_over(now_ms, W.taken, MOY_PLAY_WATCH_HARD_MS)) {
+            W.stage = 2u;
+            fire = W.stop(2);
+        }
+    } else if (W.since != 0u && !W.fired && moy_play_watch_over(now_ms, W.since, W.budget)) {
         W.fired = fire = true;
         moycore_stuck(W.what != NULL ? W.what : "stuck");
     }
@@ -174,18 +206,25 @@ void moy_play_watch_budget(uint32_t ms) {
 
 // The budget a run's ticks get: MOY_PLAY_STUCK_SLOTS of its pacing slot
 // (a paced run's rate, else the console's 30), within the floor and ceiling.
-static uint32_t watch_budget(const moy_tick_t *t) {
+static uint32_t watch_budget_at(uint32_t rate) {
     if (W.override != 0u) {
         return W.override;
     }
-    uint32_t rate = t != NULL && t->rate > 0 ? (uint32_t)t->rate : 30u;
+    rate = rate != 0u ? rate : 30u;
     uint32_t ms = MOY_PLAY_STUCK_SLOTS * 1000u / rate;
     return ms < MOY_PLAY_STUCK_MIN_MS ? MOY_PLAY_STUCK_MIN_MS
          : ms > MOY_PLAY_STUCK_MAX_MS ? MOY_PLAY_STUCK_MAX_MS : ms;
 }
 
-static void watch_begin(uint32_t budget, const char *what) {
+static uint32_t watch_budget(const moy_tick_t *t) {
+    return watch_budget_at(t != NULL && t->rate > 0 ? (uint32_t)t->rate : 0u);
+}
+
+static void watch_begin_as(uint32_t budget, const char *what, bool (*stop)(int stage)) {
     watch_lock();
+    W.stop = stop;
+    W.stage = 0u;
+    W.hold_at = W.held = 0u;
     uint32_t now = moycore_run_now_ms();
     W.budget = budget;
     W.what = what;
@@ -194,13 +233,30 @@ static void watch_begin(uint32_t budget, const char *what) {
     watch_unlock();
 }
 
+static void watch_begin(uint32_t budget, const char *what) {
+    watch_begin_as(budget, what, NULL);
+}
+
+// A tick that took this long feeds the task watchdog as it ends: each tick is
+// held to its own budget, and two in one frame may pass the timeout together.
+#define WATCH_LONG_MS 1000u
+
+static void watch_close(void) {
+    uint32_t since = W.since;
+    W.since = 0u;
+    watch_unlock();
+    if (since != 0u && moy_kernel_feed != NULL
+        && moy_play_watch_over(moycore_run_now_ms(), since, WATCH_LONG_MS)) {
+        moy_kernel_feed();
+    }
+}
+
 // The tick is over: whether the watcher ended it.
 static bool watch_end(void) {
     watch_lock();
-    W.since = 0u;
     bool fired = W.fired;
     W.fired = false;
-    watch_unlock();
+    watch_close();
     return fired;
 }
 
@@ -216,7 +272,6 @@ uint32_t moy_play_stack_free(void) {
 
 // The crash record's OPEN id (moy_crash.h's GAME role): the board's kernel
 // keeps it; weak, so an image or a host without one arms nothing.
-#include "moy_kernel.h"
 #pragma weak moy_kernel_arm
 #pragma weak moy_kernel_arm_pid
 // The OS log's current process (moy_log.h): the run's, which its start in
@@ -224,6 +279,10 @@ uint32_t moy_play_stack_free(void) {
 // Weak: an image without the log.
 #include "moy_log.h"
 #pragma weak moy_log_current
+
+#pragma weak moy_log_name
+
+static uint32_t s_named;                // the process the record names by pid (moy_play_ticking)
 
 static void arm(const char *id) {
     if (moy_kernel_arm != NULL) {
@@ -396,6 +455,21 @@ static void arm_row(run_t *r) {
             moy_kernel_arm_pid(r->pid);
         }
         g_runs->armed = slot;
+        s_named = 0u;
+    }
+}
+
+void moy_play_ticking(uint32_t pid) {
+    if (pid == s_named || pid <= MOY_LOG_SHELL || moy_log_name == NULL) {
+        return;
+    }
+    arm(moy_log_name(pid));
+    if (moy_kernel_arm_pid != NULL) {
+        moy_kernel_arm_pid(pid);
+    }
+    s_named = pid;
+    if (g_runs != NULL) {
+        g_runs->armed = -1;             // a kernel run's next tick names it again
     }
 }
 
@@ -404,6 +478,7 @@ typedef struct {
     bool seen;
     const char *path;
     uint32_t flags;
+    const char *main;           // the module the run loads, NULL: the manifest's
 } launch_ctx_t;
 
 static const char *const STOP_NAMES[MOY_PLAY_STOP_WHYS] = {
@@ -414,8 +489,33 @@ const char *moy_play_stop_name(uint8_t why) {
     return why < MOY_PLAY_STOP_WHYS ? STOP_NAMES[why] : "?";
 }
 
-static int entry_seen(void *ctx, const moy_cat_entry_t *e) {
+static int s_cart_start = -1;           // the table bit a cart's start reads, -1 none
+
+void moy_play_cart_start(int bit) {
+    s_cart_start = bit >= 0 && bit < 32 ? bit : -1;
+}
+
+uint32_t moy_play_cart_mask(uint32_t bits, int buttons) {
+    static const uint8_t FROM[5] = {8, 9, 16, 17, 13};     // x y l r select
+    uint32_t out = bits & MOY_PLAY_BUTTON_MASK;
+    for (int i = 0; i < 5; i++) {
+        out |= ((bits >> FROM[i]) & 1u) << (7 + i);
+    }
+    if (((buttons >> MOY_PLAY_CART_START) & 1) && s_cart_start >= 0) {
+        out |= ((bits >> s_cart_start) & 1u) << MOY_PLAY_CART_START;
+    }
+    return out;
+}
+
+static int entry_seen(void *ctx, const moy_cat_entry_t *at) {
     launch_ctx_t *c = ctx;
+    c->info->buttons = at->buttons;
+    moy_cat_entry_t m = *at;
+    if (c->main != NULL) {
+        m.main = c->main;
+        m.main_n = strlen(c->main);
+    }
+    const moy_cat_entry_t *e = &m;
     char line[48];
     moy_play_census_line(e, line, sizeof(line));
     char *sp = strchr(line, ' ');
@@ -469,7 +569,48 @@ static int entry_seen(void *ctx, const moy_cat_entry_t *e) {
     return 0;
 }
 
-int moy_play_launch(const char *cart, const char *caller, uint32_t flags, uint32_t *run) {
+static void need_end(const run_t *r) {
+    if (r->info.stop_why == MOY_PLAY_KEEP_FITS && r->info.fit[0] != 0u && moy_mem_need_end != NULL) {
+        moy_mem_need_end(moy_mem_kind_row(MOY_MEM_PROCS));
+    }
+}
+
+typedef struct {
+    const run_t *r;
+    uint32_t fit[5];
+    uint8_t why;
+} again_t;
+
+static int again_seen(void *ctx, const moy_cat_entry_t *e) {
+    again_t *a = ctx;
+    a->why = moy_play_stop_verdict(e, a->r->path, a->r->flags | MOY_PLAY_NOROOM, a->fit);
+    return 0;
+}
+
+int moy_play_stop_again(uint32_t run, uint8_t *why) {
+    run_t *r = live(run);
+    if (r == NULL) {
+        return MOY_PLAY_STALE;
+    }
+    *why = r->info.stop_why;
+    // Only a fit check's answer is asked again, of the run the stop would
+    // carry (moy_play_current).
+    if (*why != MOY_PLAY_KEEP_FITS || r->info.fit[0] == 0u || moy_play_stop_verdict == NULL
+        || r != &R) {
+        return MOY_PLAY_OK;
+    }
+    need_end(r);
+    again_t a = { r, {0}, MOY_PLAY_KEEP_FITS };
+    if (moy_cat_entry(r->path, again_seen, NULL, &a) == 0
+        && (a.why == MOY_PLAY_STOPS || a.why == MOY_PLAY_KEEP_MEDIA)) {
+        *why = r->info.stop_why = a.why;
+        memcpy(r->info.fit, a.fit, sizeof(r->info.fit));
+    }
+    return MOY_PLAY_OK;
+}
+
+int moy_play_launch(const char *cart, const char *main, const char *caller, uint32_t flags,
+                    uint32_t *run) {
     (void)caller;
     if (!runs_make(moy_loop_alloc)) {
         return MOY_PLAY_NOMEM;
@@ -496,12 +637,13 @@ int moy_play_launch(const char *cart, const char *caller, uint32_t flags, uint32
     memset(&R.info, 0, sizeof(R.info));
     R.info.say = -1;
     R.mc = NULL;
-    launch_ctx_t c = { &R.info, false, cart, flags };
+    launch_ctx_t c = { &R.info, false, cart, flags, main };
     if (moy_cat_entry(cart, entry_seen, NULL, &c) != 0 || !c.seen) {
         return MOY_PLAY_NOCART;
     }
     const moy_rt_ops_t *rt = (flags & MOY_PLAY_ELF) ? &RT_ELF : moy_rt_get(R.info.runtime);
     if (rt == NULL) {
+        need_end(&R);
         return MOY_PLAY_NORT;
     }
     g_runs->gen = g_runs->gen >= 0xFFFFFu ? 1u : g_runs->gen + 1u;
@@ -527,7 +669,7 @@ int moy_play_launch(const char *cart, const char *caller, uint32_t flags, uint32
     moy_chrome_stuck_text(R.what, sizeof(R.what), R.budget);
     watch_run(true);
     // Armed before the runtime loads: a fault in the load names the cart.
-    R.armed = R.info.game;
+    R.armed = true;
     arm_row(&R);
     // The run's lifetime in the glass: what its runtime loads -- a Lua run's
     // layer and image pixels -- is on loan to it and goes with it.
@@ -590,11 +732,7 @@ int moy_play_input(uint32_t run, const moy_play_in_t *in) {
     if (r == NULL) {
         return MOY_PLAY_STALE;
     }
-    r->ptr[0] = in->x;
-    r->ptr[1] = in->y;
-    // A paced run takes no tick on some frames: the press edge such a frame
-    // carries waits for the next tick, as a button's does (moy_input_tick_edges).
-    r->ptr[2] = in->touch | (r->ptr[2] & 4);
+    moy_input_cart_pointer(r->ptr, in->x, in->y, in->touch);
     r->face = in->face;
     memcpy(r->room, in->room, sizeof(r->room));
     return MOY_PLAY_OK;
@@ -647,10 +785,10 @@ static void refresh(run_t *r, int32_t *s) {
     if (m != NULL && m->s.live) {
         // A match: the session's two global players, as its last advance
         // applied them -- the same truth on both consoles.
-        s[SNAP_BTN] = m->s.held[0] & MOY_PLAY_BUTTON_MASK;
-        s[SNAP_BTNP] = m->s.pressed[0] & MOY_PLAY_BUTTON_MASK;
-        s[SNAP_BTN_P1] = m->s.held[1] & MOY_PLAY_BUTTON_MASK;
-        s[SNAP_BTNP_P1] = m->s.pressed[1] & MOY_PLAY_BUTTON_MASK;
+        s[SNAP_BTN] = m->s.held[0];
+        s[SNAP_BTNP] = m->s.pressed[0];
+        s[SNAP_BTN_P1] = m->s.held[1];
+        s[SNAP_BTNP_P1] = m->s.pressed[1];
         s[SNAP_PLAYERS] = 2;
         s[SNAP_KEY] = 0;
         refresh_keys(s, 0, 0);
@@ -661,8 +799,10 @@ static void refresh(run_t *r, int32_t *s) {
         }
         // time() is the match's clock: two consoles' wall clocks are two worlds.
         s[SNAP_TIME_MS] = moy_lockstep_ms(m, m->s.frame);
+        s[SNAP_MATCH] = m->s.frame;
         return;
     }
+    s[SNAP_MATCH] = 0;
     uint32_t held = 0, pressed = 0;
     uint8_t slots[MOY_INPUT_SOURCES];
     uint8_t n = 1;
@@ -674,8 +814,8 @@ static void refresh(run_t *r, int32_t *s) {
         if (n > 1) {
             uint32_t h1 = 0, p1 = 0;
             moy_input_masks(r->in, 1, &h1, &p1);
-            s[SNAP_BTN_P1] = (int32_t)(h1 & MOY_PLAY_BUTTON_MASK);
-            s[SNAP_BTNP_P1] = (int32_t)(p1 & MOY_PLAY_BUTTON_MASK);
+            s[SNAP_BTN_P1] = (int32_t)moy_play_cart_mask(h1, r->info.buttons);
+            s[SNAP_BTNP_P1] = (int32_t)moy_play_cart_mask(p1, r->info.buttons);
         }
         s[SNAP_KEY] = moy_input_last_key(r->in);
         ev = moy_input_key_event(r->in);
@@ -685,8 +825,8 @@ static void refresh(run_t *r, int32_t *s) {
     refresh_keys(s, ev, mods);
     s[SNAP_WHEEL_X] = wx;
     s[SNAP_WHEEL_Y] = wy;
-    s[SNAP_BTN] = (int32_t)(held & MOY_PLAY_BUTTON_MASK);
-    s[SNAP_BTNP] = (int32_t)(pressed & MOY_PLAY_BUTTON_MASK);
+    s[SNAP_BTN] = (int32_t)moy_play_cart_mask(held, r->info.buttons);
+    s[SNAP_BTNP] = (int32_t)moy_play_cart_mask(pressed, r->info.buttons);
     s[SNAP_PLAYERS] = n < 1 ? 1 : n;
     s[SNAP_TOUCH_X] = r->muted ? 0 : r->ptr[0];
     s[SNAP_TOUCH_Y] = r->muted ? 0 : r->ptr[1];
@@ -728,6 +868,79 @@ static bool aud_op(run_t *r, const int32_t *q) {
     }
     return true;
 #endif
+}
+
+uint32_t moy_play_watch_guest(int rate, bool (*stop)(int stage)) {
+    if (W.since != 0u) {
+        return 0u;                      // inside another tick, which is watched
+    }
+    uint32_t budget;
+    if (rate < 0) {
+        budget = W.override != 0u ? W.override : moy_play_watch_open_ms();
+        if (moy_kernel_feed != NULL) {
+            moy_kernel_feed();          // its load before it is over
+        }
+    } else {
+        budget = watch_budget_at((uint32_t)rate);
+    }
+    watch_run(true);
+    watch_begin_as(budget, NULL, stop);
+    return budget;
+}
+
+int moy_play_watch_guest_end(void) {
+    watch_lock();
+    int stage = W.stage;
+    W.stop = NULL;
+    watch_close();
+    return stage;
+}
+
+void moy_play_watch_hold(bool on) {
+    watch_lock();
+    uint32_t now = moycore_run_now_ms();
+    if (on) {
+        W.hold_at = W.since != 0u ? (now != 0u ? now : 1u) : 0u;
+    } else if (W.hold_at != 0u) {
+        uint32_t ms = now - W.hold_at, room = MOY_PLAY_WATCH_HOLD_MS - W.held;
+        ms = ms < room ? ms : room;
+        W.held += ms;
+        W.since += ms;
+        W.hold_at = 0u;
+    }
+    watch_unlock();
+}
+
+static char s_open_what[96];
+
+uint32_t moy_play_watch_open_ms(void) {
+    uint32_t timeout = 0, gap, frames;
+    if (moy_kernel_watchdog == NULL || !moy_kernel_watchdog(&timeout, &gap, &frames, false)
+            || timeout <= 2u * MOY_PLAY_OPEN_SPARE_MS) {
+        return MOY_PLAY_OPEN_MS;
+    }
+    return timeout - MOY_PLAY_OPEN_SPARE_MS;
+}
+
+void moy_play_watch_open(void) {
+    uint32_t budget = W.override != 0u ? W.override : moy_play_watch_open_ms();
+    moy_chrome_stuck_text(s_open_what, sizeof(s_open_what), budget);
+    // The load before them is over: their budget is the whole of the task
+    // watchdog's, less the spare.
+    if (moy_kernel_feed != NULL) {
+        moy_kernel_feed();
+    }
+    watch_run(true);
+    watch_begin(budget, s_open_what);
+}
+
+bool moy_play_watch_shut(char *err, size_t n) {
+    bool fired = watch_end();
+    watch_run(g_runs != NULL && any_live());
+    if (fired) {
+        snprintf(err, n, "%s", s_open_what);
+    }
+    return fired;
 }
 
 // The tick's audio, in its order, into the run's session. A session that is
@@ -872,6 +1085,7 @@ int moy_play_hold(uint32_t run, uint32_t ms) {
         return MOY_PLAY_STALE;
     }
     r->start_ms += ms;
+    r->ptr[2] = 0;                      // a tap from before the pause is not the game's
     return MOY_PLAY_OK;
 }
 
@@ -895,6 +1109,7 @@ int moy_play_end(uint32_t run, int why) {
     }
     r->info.ended = true;
     r->info.end_why = (uint8_t)why;
+    need_end(r);
     uint32_t frame[MOY_UPC_CLASSES], total[MOY_UPC_CLASSES];
     moy_loop_upcalls(frame, total);
     for (int i = 0; i < MOY_UPC_CLASSES; i++) {
@@ -942,6 +1157,24 @@ bool moy_play_lock_seed(uint32_t *seed) {
     return true;
 }
 
+// The rows of the game's own the frame about to be simulated carries, player
+// 0's first: a Lua run hears each as its tick starts, any other run's process
+// as the message `moy_menu` its game reads before the tick's frame.
+static void hear_rows(const run_t *r, const moy_lockstep_t *s) {
+    for (int i = 0; i < 2; i++) {
+        if (s->choice[i] == 0u) {
+            continue;
+        }
+        if (r->mc != NULL && r->mc->L != NULL) {
+            moycore_lua_menu(r->mc, s->choice[i]);
+        } else if (r->pid != 0u && moy_evq_post != NULL) {
+            char arg[8];
+            int n = snprintf(arg, sizeof(arg), "[%d]", s->choice[i]);
+            moy_evq_post(r->pid, 0u, "moy_menu", arg, (size_t)n);
+        }
+    }
+}
+
 bool moy_play_lockstep(uint32_t run, uint32_t now, uint8_t *ticks) {
     *ticks = 0;
     run_t *r = live(run);
@@ -966,12 +1199,18 @@ bool moy_play_lockstep(uint32_t run, uint32_t now, uint8_t *ticks) {
         if (r->in != NULL) {
             moy_input_masks(r->in, MOY_INPUT_UNION, &held, &pressed);
         }
+        int32_t tree[2];
+        if (moycore_lua_tree(tree)) {
+            moy_lockstep_tree(m, tree[0], (uint32_t)tree[1]);
+        }
         if (moy_lockstep_world_due(m)) {
             moy_lockstep_world(m, m->s.frame, moycore_lua_digest());
         }
-        if (moy_lockstep_advance(m, (uint8_t)(held & MOY_PLAY_BUTTON_MASK), now, true) == 1) {
+        if (moy_lockstep_advance(m, (uint16_t)moy_play_cart_mask(held, r->info.buttons), now,
+                                 true) == 1) {
             *ticks = 1;
             r->reseed = true;
+            hear_rows(r, &m->s);
         }
     } else {
         // Between ticks: no simulation, but the newest input goes out again
@@ -1055,6 +1294,7 @@ static struct {
     const moy_front_ops_t *ops;
     uint32_t run;
     bool live;
+    bool back;                          // the console asked for the frame (moy_play_front_back)
 } F;
 
 void moy_play_reserve(void *(*alloc)(size_t n)) {
@@ -1068,6 +1308,11 @@ void moy_play_front_ops(const moy_front_ops_t *ops) {
 
 bool moy_play_front_live(void) {
     return F.live && live(F.run) != NULL;
+}
+
+bool moy_play_front_back(void) {
+    F.back = moy_play_front_live();
+    return F.back;
 }
 
 // -- the native game in front --------------------------------------------------------
@@ -1156,9 +1401,11 @@ int moy_play_front(uint32_t run) {
         }
         F.run = run;
         F.live = true;
+        F.back = false;
         // Its presents lend their pixels from here (moy_screen_slot.h's
         // THE LEND): the board shows a frame from where it lies, as a
         // compiled cart's from its memory, and fences it as that does.
+        moy_screen_slot_glass(r->prog, F.ops->frame_sized != NULL ? F.ops->sized_scale : 0);
         moy_screen_slot_lend(r->prog, F.ops->frame != NULL);
         return MOY_PLAY_OK;
     }
@@ -1182,6 +1429,7 @@ int moy_play_front(uint32_t run) {
     }
     F.run = run;
     F.live = true;
+    F.back = false;
     return MOY_PLAY_OK;
 }
 
@@ -1194,6 +1442,9 @@ static void front_settle(void) {
         if (F.ops->frame_fence != NULL) {
             F.ops->frame_fence(F.ops->ctx);
         }
+        if (F.ops->frame_show != NULL) {
+            F.ops->frame_show(F.ops->ctx);
+        }
         moy_screen_slot_lend(r->prog, 0);
         prog_settle(r);
         return;
@@ -1203,6 +1454,9 @@ static void front_settle(void) {
     }
     if (F.ops->frame_fence != NULL) {
         F.ops->frame_fence(F.ops->ctx);
+    }
+    if (F.ops->frame_show != NULL) {
+        F.ops->frame_show(F.ops->ctx);
     }
     moycore_wasm_settle();
 }
@@ -1216,6 +1470,7 @@ static int front_ended(int why) {
         front_settle();
     }
     moy_play_end(F.run, why);
+    F.back = false;
     F.live = false;
     return -1;
 }
@@ -1230,6 +1485,7 @@ bool moy_play_front_end(int why) {
 
 static int front_back(void) {
     front_settle();
+    F.back = false;
     F.live = false;                     // the console drives the run from here
     return -1;
 }
@@ -1245,6 +1501,9 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
     }
     if (r->prog == 0u) {
         moycore_run_use(r->mc);         // the canvas below is its row's
+    }
+    if (F.back) {
+        return front_back();
     }
     // A Ctrl-C ends the run; the console's next upcall raises it.
     if (moy_play_interrupt_pending != NULL && moy_play_interrupt_pending()) {
@@ -1265,8 +1524,8 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
     // The fingers: the pointer and the other contacts, in glass pixels. The
     // console's touch pad beside the game (moy_tpad.h, armed by the console
     // where it stands still beside this run) takes its own first: a press on
-    // its stick, A or B is the pad's to its release, one on pause the
-    // console's. Every other press outside the game, in the glass around it,
+    // its stick, A, B or a pill is the pad's to its release, one on pause or
+    // on Start's pill the console's. Every other press outside the game, in the glass around it,
     // is the console's too: its frame -- this same loop frame -- takes it.
     moy_input_sample_t smp;
     moy_input_sample(r->in, &smp);
@@ -1293,9 +1552,7 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
         if (smp.edge && !in && pad <= 0) {
             return front_back();
         }
-        r->ptr[0] = x;
-        r->ptr[1] = y;
-        r->ptr[2] = (in && smp.down ? 3 : 0) | (in && smp.edge ? 4 : 0) | (r->ptr[2] & 4);
+        moy_input_cart_pointer(r->ptr, x, y, (in && smp.down ? 3 : 0) | (in && smp.edge ? 4 : 0));
     }
     // The other contacts, into the run's touch(1)..touch(4), each mapped as
     // the pointer is; one the pad holds is not the game's (C_OUT).
@@ -1353,6 +1610,9 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
     bool shows = moycore_RUN.wasm && F.ops->frame != NULL && moycore_wasm_owed != NULL;
     if (shows && F.ops->frame_fence != NULL) {
         F.ops->frame_fence(F.ops->ctx);
+    }
+    if (shows && F.ops->frame_show != NULL) {
+        F.ops->frame_show(F.ops->ctx);
     }
     uint32_t out = 0;
     int rc = moy_play_frame(F.run, ticks, dt, render, &out);
@@ -1422,7 +1682,7 @@ static int front_prog(run_t *r, uint32_t now, uint32_t dt_us, uint32_t held,
     if (r->muted) {
         held = pressed = 0;
     }
-    r->prog_pressed |= pressed & MOY_PLAY_BUTTON_MASK;
+    r->prog_pressed |= moy_play_cart_mask(pressed, r->info.buttons);
     if (in != NULL && r->prog_n > IN_KEY) {
         in[IN_X] = r->muted ? 0 : r->ptr[0];
         in[IN_Y] = r->muted ? 0 : r->ptr[1];
@@ -1443,9 +1703,22 @@ static int front_prog(run_t *r, uint32_t now, uint32_t dt_us, uint32_t held,
         if (F.ops->frame_fence != NULL) {
             F.ops->frame_fence(F.ops->ctx);
         }
-        rc = moy_os_game_frame(r->prog, held & MOY_PLAY_BUTTON_MASK, r->prog_pressed,
-                               r->prog_ms, wait > PROG_WAIT_US ? PROG_WAIT_US : wait, in,
-                               r->prog_n);
+        wait = wait > PROG_WAIT_US ? PROG_WAIT_US : wait;
+        if (F.ops->frame_show != NULL && moy_os_game_await != NULL) {
+            // The message first, so the game works on its frame while the
+            // last one's show comes to its end; then the wait for its
+            // present.
+            rc = moy_os_game_frame(r->prog, moy_play_cart_mask(held, r->info.buttons),
+                                   r->prog_pressed, r->prog_ms, 0u, in, r->prog_n);
+            F.ops->frame_show(F.ops->ctx);
+            if (rc >= 0 && !(rc & MOY_SCREEN_SLOT_SHOWN)) {
+                int got = moy_os_game_await(r->prog, wait);
+                rc = got < 0 ? got : (rc | got);
+            }
+        } else {
+            rc = moy_os_game_frame(r->prog, moy_play_cart_mask(held, r->info.buttons),
+                                   r->prog_pressed, r->prog_ms, wait, in, r->prog_n);
+        }
         if (rc < 0) {
             // It ended: the console's next frame says how, from its own
             // frame call, and the front takes it no more.
@@ -1456,6 +1729,9 @@ static int front_prog(run_t *r, uint32_t now, uint32_t dt_us, uint32_t held,
             r->prog_pressed = r->prog_ms = 0;
             r->prog_key = 0;
             r->ptr[2] &= ~4;
+            if (in != NULL && r->prog_n > IN_KEY) {
+                in[IN_PTR] &= ~4;       // the console's frames fill the same words
+            }
             if (r->prog_n > IN_KEYREP) {
                 in[IN_REP] = in[IN_KEYREP] = 0;
             }
@@ -1492,6 +1768,27 @@ static int front_prog(run_t *r, uint32_t now, uint32_t dt_us, uint32_t held,
     if (!(rc & MOY_SCREEN_SLOT_SHOWN) && !over) {
         F.ops->present(F.ops->ctx, false);  // the last frame is on the glass
         return 0;
+    }
+    // A SIZED frame (moy_screen_slot.h) is the board's to scale where it has
+    // the op for it. Anywhere else the slot scales it into its own pixels,
+    // which lets the game go, and those are the frame from here on.
+    int geo[6];
+    const uint8_t *big = (rc & MOY_SCREEN_SLOT_SHOWN) ? moy_screen_slot_sized_frame(r->prog, geo)
+                         : NULL;
+    if (big != NULL && !over && F.ops->frame_sized != NULL) {
+        const uint8_t *copy = NULL;
+        if (F.ops->frame_sized(F.ops->ctx, big, geo, &copy)) {
+            if (copy != NULL && F.ops->frame_fence != NULL) {
+                F.ops->frame_fence(F.ops->ctx);
+            } else {
+                copy = NULL;
+            }
+            moy_screen_slot_shown(r->prog, copy);
+            return 1;
+        }
+    }
+    if (big != NULL) {
+        moy_screen_slot_shown(r->prog, NULL);
     }
     if ((rc & MOY_SCREEN_SLOT_SHOWN) && !over && F.ops->frame != NULL) {
         int sw = 0, sh = 0;
@@ -1616,14 +1913,12 @@ size_t moy_play_state_json(char *o, size_t n) {
 // -- the running set (moy_play.h, THE RUNNING SET) -------------------------------
 
 #include "moy_lease.h"
-#include "moy_evq.h"
 #include "moy_vmq.h"
 #include "moy_super.h"
 #pragma weak moy_log_spawn
 #pragma weak moy_log_write
 #pragma weak moy_log_set_current
 #pragma weak moy_lease_sweep
-#pragma weak moy_evq_close
 #pragma weak moy_vmq_drop
 #pragma weak moy_super_forget
 
@@ -1692,6 +1987,7 @@ int moy_play_begin(const char *name, uint8_t at, uint32_t *pid) {
     g_set.at[g_set.n] = at <= MOY_PLAY_AT_OWN ? at : MOY_PLAY_AT_BACK;
     g_set.n++;
     set_current();
+    moy_play_ticking(*pid);             // its load runs next
     return MOY_PLAY_OK;
 }
 
@@ -1716,6 +2012,10 @@ int moy_play_promote(uint32_t pid) {
 
 // The C half of process `pid`'s end: what the kernel holds for it.
 static void sweep(uint32_t pid) {
+    if (pid == s_named) {
+        arm("");                        // the board survived it
+        s_named = 0u;
+    }
     if (moy_lease_sweep != NULL) {
         moy_lease_sweep(pid);
     }
@@ -1752,6 +2052,9 @@ int moy_play_close(uint32_t pid, const char *why) {
     sweep(pid);
     if (i >= 0) {
         set_current();
+    }
+    if (g_set.n == 0u && W.since == 0u) {
+        watch_run(g_runs != NULL && any_live());
     }
     return i >= 0 ? MOY_PLAY_OK : MOY_PLAY_STALE;
 }

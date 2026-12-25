@@ -99,7 +99,7 @@ def test_code_chrome_is_drawn_by_the_toolkit(tmp_path, monkeypatch):
     find strip a row of a field, its count and Aa, and the status line one
     `status_row`. Counted with the tool row AND the find strip open -- the
     states no golden enters."""
-    from runtime import code_layer, ui_draw
+    from runtime import ui_draw
     ws = _editor(tmp_path, "code", sys_size=(480, 320))
     ui_draw.input_kind("touch")              # the symbol keys show after touch (D-17)
     cl = ws.code_layer
@@ -110,7 +110,8 @@ def test_code_chrome_is_drawn_by_the_toolkit(tmp_path, monkeypatch):
     keys = len(cl._symbols())
     assert counter.n["button"] == keys * (ws.frame_state.frames_drawn - k)   # the symbol keys
     assert cl.box("tools") is not None        # the always-visible tools toggle
-    assert all(cl.box(a) is None for a in code_layer._TOOL_ACTION.values() if a != "tools")
+    row = ("complete_open", "select_mode", "copy", "paste", "find", "tools_menu")
+    assert all(cl.box(a) is None for a in row)
 
     cl.run("tools")
     cl.run("find")
@@ -119,8 +120,7 @@ def test_code_chrome_is_drawn_by_the_toolkit(tmp_path, monkeypatch):
     counter.reset()
     k = ws.frame_state.frames_drawn
     _frame(ws)
-    assert all(cl.box(a) is not None for a in code_layer._TOOL_ACTION.values()), \
-        [a for a in code_layer._TOOL_ACTION.values() if cl.box(a) is None]
+    assert all(cl.box(a) is not None for a in row), [a for a in row if cl.box(a) is None]
     assert counter.n["button"] == keys * (ws.frame_state.frames_drawn - k)
     assert cl.box("find_q") is not None and cl.box("case") is not None
     assert cl.page.rect_of("find_strip") is not None      # the row of its field, its count and Aa, placed this frame

@@ -182,6 +182,7 @@ def _move_clock(ws, ms):
     ws.run.cart_start_ms -= ms
 
 
+@pytest.mark.serial
 def test_the_cart_draws_the_replay_s_every_frame_on_the_clock(built, tmp_path):
     from runtime import lua_binding
     if not lua_binding.HostLuaRun.available():

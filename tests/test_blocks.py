@@ -155,7 +155,7 @@ def test_if_else_compiles_and_branches():
                    mk("cls", {"color": "black"})])])],
     )
     src = blocks.compile_blocks(prog)
-    assert "if (hit > 0):" in src and "    else:" in src
+    assert "if hit > 0:" in src and "    else:" in src
     _assert_micropython_safe(src)
     fake = _run_cart(src)
     # hit defaults to 0, so the else branch ran: cls(col("black")) -> col -> 0
@@ -171,9 +171,9 @@ def test_nested_repeat_indentation():
                     mk("pix", {"x": 1, "y": 1, "color": "white"})])])])],
     )
     src = blocks.compile_blocks(prog)
-    # distinct loop vars per nesting level, properly indented
-    assert "    for _i1 in range(int(2)):" in src
-    assert "        for _i2 in range(int(3)):" in src
+    # distinct loop vars per nesting level, properly indented, a whole count bare
+    assert "    for i in range(2):" in src
+    assert "        for j in range(3):" in src
     assert "            pix(1, 1, col(" in src
     _assert_micropython_safe(src)
     fake = _run_cart(src)
@@ -204,14 +204,14 @@ def test_forever_runs_once_a_frame_and_wait_waits_its_seconds():
 # ----------------------------------------------------------------------------
 
 def test_expression_tree_renders_with_precedence_parens():
-    # (a + b) * c, nested expression blocks
+    # (a + b) * c, nested expression blocks: the pair the precedence needs, and no other
     expr = mk("op_mul", {
         "a": mk("op_add", {"a": mk("var", {"var": "a"}), "b": mk("var", {"var": "b"})}),
         "b": mk("var", {"var": "c"})})
     prog = _program(["a", "b", "c", "out"],
                     [mk("on_update", children=[mk("set_var", {"var": "out", "value": expr})])])
     src = blocks.compile_blocks(prog)
-    assert "out = ((a + b) * c)" in src
+    assert "out = (a + b) * c" in src
     _assert_micropython_safe(src)
     _run_cart(src)
 
@@ -354,11 +354,15 @@ def test_save_blocks_persists_tree_and_compiled_main(tmp_path):
     assert status == moy_carts.SAVE_OK, msg
     # both files landed; main.py is the compiled, runnable source
     reloaded = moy_carts.load(cart["path"])
-    assert reloaded["blocks"] == prog                  # blocks.json round-trips
+    # blocks.json round-trips, with the digest of the code it made beside it
+    made = reloaded["blocks"].pop("made")
+    assert made == blocks.made_digest(reloaded["src"])
+    assert reloaded["blocks"] == prog
     assert reloaded["src"].startswith("# Made with Moybyte blocks")
     assert "def _draw():" in reloaded["src"]
     # load_blocks reads the tree directly too (by path or cart)
-    assert moy_carts.load_blocks(cart["path"]) == prog
+    tree = moy_carts.load_blocks(cart["path"])
+    assert tree.pop("made") == made and tree == prog
     # the compiled main.py actually runs as a cart
     _run_cart(reloaded["src"], frames=2)
 
@@ -423,7 +427,7 @@ def test_literal_in_expr_slot_compiles_bare_and_runs():
     ])])
     src = blocks.compile_blocks(prog)
     assert "score = 0" in src and "x = 50" in src
-    assert "(x > 100)" in src
+    assert "if x > 100:" in src and "score += 1" in src
     _assert_micropython_safe(src)
     fake = _run_cart(src)
     assert fake["score"] == 0 and fake["x"] == 50
@@ -466,7 +470,7 @@ def test_op_rnd_is_an_integer_and_takes_an_expression():
     # an expression as the bound compiles too
     prog2 = _program(["r"], [mk("on_start", children=[
         mk("set_var", {"var": "r", "value": mk("op_rnd", {"n": mk("op_add", {"a": 100, "b": 5})})})])])
-    assert "int(rnd((100 + 5)))" in blocks.compile_blocks(prog2)
+    assert "int(rnd(100 + 5))" in blocks.compile_blocks(prog2)
 
 
 def test_tap_position_readers_compile_and_hit_test():
@@ -537,18 +541,18 @@ def test_tap_only_red_scores_a_red_and_misses_a_lure(tmp_path):
     ws.input.game_pointer = None
     for _ in range(3):
         ws.frame(1 / 30)
-    actors = ws.ns["actors"]
-    red = [a for a in actors("red") if 40 <= a.y <= 180][0]
-    assert red.flags.get("size") == 400, "a bubble is drawn, and tapped, 32px wide"
+    from ws_helpers import things
+    red = [a for a in things(ws, "red") if 40 <= a.y <= 180][0]
+    assert red.size == 400, "a bubble is drawn, and tapped, 32px wide"
     _tap(ws, red)
     assert (ws.ns["score"], ws.ns["misses"]) == (1, 0)
     assert red.y >= 230, "a popped bubble starts again below the screen"
-    lure = [a for a in actors("lure") if 40 <= a.y <= 180][0]
+    lure = [a for a in things(ws, "lure") if 40 <= a.y <= 180][0]
     _tap(ws, lure)
     assert (ws.ns["score"], ws.ns["misses"]) == (1, 1)
     # a red that floats off the top is a miss too, and five misses start over
     ws.ns["misses"] = 4
-    red = list(actors("red"))[0]
+    red = things(ws, "red")[0]
     red.y = -40
     ws.frame(1 / 30)
     ws.frame(1 / 30)
@@ -569,58 +573,163 @@ def test_tap_only_red_is_in_the_device_cart_bundle():
     compile(gen_device_carts.render_module(carts), "<carts_data>", "exec")
 
 
-class _Actor:
-    def __init__(self, x=0, y=0, tag="", tile=0):
-        self.x, self.y, self.flags, self.tag, self.tile = x, y, {}, tag, tile
-
-
-def test_bumps_is_true_once_a_touch():
+def test_bumps_is_true_once_a_touch(tmp_path):
     """A bump is the overlap's edge; with a solid thing (its picture's flag
     0) edge contact counts, so a body stopped against it bumps it."""
-    prog = {"vars": ["n"], "scripts": [], "objects": [{"tag": "coin", "scripts": [
+    from blocks_helpers import blocks_run
+    from ws_helpers import things
+    prog = {"vars": ["n", "over"], "scripts": [], "objects": [{"tag": "coin", "scripts": [
         mk("on_update", children=[
+            mk("set_var", {"var": "over", "value": mk("actor_touching", {"tag": "moy"})}),
             mk("if", {"cond": mk("actor_bumps", {"tag": "moy"})},
                children=[mk("change_var", {"var": "n", "value": 1})])])]}]}
-    src = blocks.compile_blocks(prog)
-    _assert_micropython_safe(src)
-    fake = _FakeAPI()
-    coin, moy = _Actor(0, 0, "coin", 5), _Actor(40, 0, "moy", 1)
-    fake["actors"] = lambda tag: {"coin": [coin], "moy": [moy]}.get(tag, [])
-    fake["scene"] = lambda: []
-    solid = [False]
-    fake["fget"] = lambda t, f=None: solid[0] and t == 5
-    fake["draw_scene"] = lambda: None
-    _run_cart(src, frames=2, fake=fake)
-    assert fake["n"] == 0
+    _assert_micropython_safe(blocks.compile_blocks(prog))
+    rows = [{"tag": "coin", "tile": 5, "x": 0, "y": 0}, {"tag": "moy", "tile": 1, "x": 40, "y": 0}]
+    for solid in (False, True):
+        ws, frame = blocks_run(tmp_path / str(solid), prog, rows, flags={5: 1} if solid else {})
+        moy = things(ws, "moy")[0]
 
-    def frames(k, x):
-        moy.x = x
-        for _ in range(k):
-            fake["_update"](1 / 30)
-    frames(5, 4)
-    assert fake["n"] == 1                       # five frames touching: one bump
-    frames(1, 40)
-    frames(1, 4)
-    assert fake["n"] == 2                       # the next touch bumps again
-    frames(1, 8)
-    assert fake["n"] == 2                       # side by side is no touch
-    frames(1, 40)
-    solid[0] = True
-    coin.flags.clear()
-    frames(1, 8)
-    assert fake["n"] == 3                       # ... but a solid one's edge is
+        def frames(k, x):
+            moy.x = x
+            frame(k)
+        frames(2, 40)
+        assert ws.ns["n"] == 0
+        frames(5, 4)
+        assert ws.ns["n"] == 1                  # five frames touching: one bump
+        frames(1, 40)
+        frames(1, 4)
+        assert ws.ns["n"] == 2                  # the next touch bumps again
+        frames(1, 40)
+        frames(1, 8)
+        assert ws.ns["n"] == (3 if solid else 2)        # side by side touches a solid one alone
+        assert ws.ns["over"] is False                   # and "touching?" is the overlap
 
 
-def test_bounce_turns_at_the_carts_own_canvas_edge():
+def test_bounce_turns_at_the_carts_own_canvas_edge(tmp_path):
+    from blocks_helpers import blocks_run
+    from ws_helpers import things
     prog = {"vars": [], "scripts": [], "objects": [{"tag": "ball", "scripts": [
+        mk("on_start", children=[mk("point_dir", {"d": 90})]),
         mk("on_update", children=[mk("bounce_edge")])]}]}
     src = blocks.compile_blocks(prog)
     assert "312" not in src and "232" not in src
-    fake = _FakeAPI()
-    fake["W"], fake["H"] = 160, 120
-    ball = _Actor(155, 50)
-    ball.flags["dir"] = 90
-    fake["actors"] = lambda tag: [ball]
-    fake["draw_scene"] = lambda: None
-    _run_cart(src, frames=1, fake=fake)
-    assert ball.flags["dir"] == 270 and ball.x == 151    # inside a 160-wide canvas
+    ws, frame = blocks_run(tmp_path, prog, [{"tag": "ball", "tile": 1, "x": 155, "y": 50}],
+                           canvas=(160, 120))
+    frame()
+    ball = things(ws, "ball")[0]
+    assert ball.turn == 270 and ball.x == 151            # inside a 160-wide canvas
+
+
+# -- readable code: the parentheses Python needs, and the Code tab's 40 columns --
+
+_OPS = ("op_add", "op_sub", "op_mul", "op_div", "op_mod", "op_eq", "op_lt", "op_gt",
+        "op_le", "op_ge", "op_ne", "op_and", "op_or", "op_min", "op_max")
+
+
+def _tree(r, depth):
+    if depth <= 0 or r.random() < 0.25:
+        if r.random() < 0.4:
+            return r.choice([0, 1, 2, -1, -3, 0.5, -0.5, 7, True])
+        return mk("var", {"var": r.choice("abc")})
+    k = r.random()
+    if k < 0.7:
+        return mk(r.choice(_OPS), {"a": _tree(r, depth - 1), "b": _tree(r, depth - 1)})
+    if k < 0.85:
+        return mk(r.choice(("op_not", "op_abs", "op_round", "op_sqrt")), {"a": _tree(r, depth - 1)})
+    return mk("op_join", {"a": _tree(r, depth - 1), "b": r.choice(["x", _tree(r, depth - 1)])})
+
+
+def _parenthesized(v):
+    """`v` with every operator in parentheses: the form the compiler wrote
+    before it dropped the ones Python's precedence makes needless."""
+    if not isinstance(v, dict):
+        return repr(v) if not isinstance(v, str) else '"' + v + '"'
+    t, p = v["t"], v.get("p", {})
+    if t == "var":
+        return p["var"]
+    if t == "op_join":
+        return "(str(%s) + str(%s))" % (_parenthesized(p["a"]), _parenthesized(p["b"]))
+    d = blocks.block_def(t)
+    code = d["expr"]
+    for s in d["slots"]:
+        code = code.replace("{" + s["name"] + "}", "(" + _parenthesized(p[s["name"]]) + ")")
+    return "(" + code + ")" if "prec" in d else code
+
+
+def _outcome(code, a, b, c):
+    try:
+        v = eval(code, {}, {"a": a, "b": b, "c": c})
+        return (type(v).__name__, repr(v))
+    except Exception as e:  # noqa: BLE001 -- the same error is the same outcome
+        return ("raises", type(e).__name__)
+
+
+def test_an_expression_evaluates_as_its_fully_parenthesized_form():
+    """The compiler parenthesizes only where Python's precedence needs it
+    (`a + b * c`, `(a + b) * c`), and every expression it writes evaluates
+    exactly as the same tree with every operator in parentheses: the same
+    value, the same type, the same error."""
+    import random
+    r = random.Random(29)
+    values = [0, 1, 2, -2, 0.5, 3.75, -1.5, "s", ""]
+    for _ in range(600):
+        e = _tree(r, 5)
+        prog = _program(["a", "b", "c", "out"], [mk("on_update", children=[
+            mk("set_var", {"var": "out", "value": e})])])
+        src = blocks.compile_blocks(prog)
+        made = src.split("def _update(dt):\n", 1)[1].split("\n\n", 1)[0]
+        made = "\n".join(ln[4:] for ln in made.split("\n") if not ln.strip().startswith("global"))
+        assert made.startswith("out = "), made
+        code = made[len("out = "):]
+        for _k in range(3):
+            a, b, c = (r.choice(values) for _i in range(3))
+            assert _outcome(code, a, b, c) == _outcome(_parenthesized(e), a, b, c), (code, a, b, c)
+
+
+def test_an_else_holding_one_if_is_its_elif():
+    prog = _program(["n", "out"], [mk("on_update", children=[
+        mk("if_else", {"cond": mk("op_lt", {"a": mk("var", {"var": "n"}), "b": 0})}, children=[
+            mk("set_var", {"var": "out", "value": -1}), mk("else"),
+            mk("if_else", {"cond": mk("op_eq", {"a": mk("var", {"var": "n"}), "b": 0})},
+               children=[mk("set_var", {"var": "out", "value": 0}), mk("else"),
+                         mk("set_var", {"var": "out", "value": 1})])])])])
+    src = blocks.compile_blocks(prog)
+    assert "    if n < 0:\n        out = -1\n    elif n == 0:\n        out = 0\n    else:\n" in src
+    for n, want in ((-5, -1), (0, 0), (3, 1)):
+        ns = {}
+        exec(src, ns)
+        ns["n"] = n
+        ns["_update"](0)
+        assert ns["out"] == want
+
+
+def test_a_long_line_breaks_inside_its_brackets_to_fit_60_columns():
+    """A long and/or condition breaks before its operators and a long call
+    after a comma, inside brackets, so every line fits 60 columns (owner,
+    2026-12-19) and the code runs as one line would."""
+    solid = lambda x, y: mk("solid_at", {"x": x, "y": y})  # noqa: E731
+    v = lambda n: mk("var", {"var": n})  # noqa: E731
+    add = lambda a, b: mk("op_add", {"a": a, "b": b})  # noqa: E731
+    cond = mk("op_and", {"a": mk("op_ge", {"a": v("speed_y"), "b": 0}),
+                         "b": mk("op_or", {"a": solid(add(v("hero_x"), 1), add(v("hero_y"), 8)),
+                                           "b": solid(add(v("hero_x"), 6), add(v("hero_y"), 8))})})
+    prog = _program(["speed_y", "hero_x", "hero_y", "landed"], [mk("on_update", children=[
+        mk("if", {"cond": cond}, children=[
+            mk("set_var", {"var": "landed", "value": 1}),
+            mk("print", {"text": "landed on the ground, well done", "x": v("hero_x"),
+                         "y": v("hero_y"), "color": "yellow"})])])])
+    src = blocks.compile_blocks(prog)
+    made = src.split("def _update(dt):\n", 1)[1].split("\n\n", 1)[0]
+    assert max(len(ln) for ln in made.split("\n")) <= 60, made
+    assert ("    if (speed_y >= 0\n"
+            "            and (world.solid(hero_x + 1, hero_y + 8)\n"
+            "                 or world.solid(hero_x + 6, hero_y + 8))):\n") in made
+    assert ('        print("landed on the ground, well done", hero_x,\n'
+            '              hero_y, col("yellow"))') in made
+    ns = {"print": lambda *a: printed.append(a), "col": lambda n: n,
+          "world": type("w", (), {"solid": staticmethod(lambda x, y: "wall" if y >= 80 else None)})}
+    printed = []
+    exec(src, ns)
+    ns.update(speed_y=1, hero_x=0, hero_y=72)
+    ns["_update"](0)
+    assert ns["landed"] == 1 and printed == [("landed on the ground, well done", 0, 72, "yellow")]

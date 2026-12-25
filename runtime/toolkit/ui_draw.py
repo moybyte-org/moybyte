@@ -256,6 +256,32 @@ def sheet_clear():
     _C.sheet_clear()
 
 
+def skin_set(sheet, cells, key=0):
+    """A game's skin (`player_tree.GameTree.skin`, moy_ui.h's
+    moy_ui_skin_set): the 9-slices its pages' panel, button, focused button
+    and item cell draw from on `sheet` (a cart's sprite sheet: `pix`, `w`,
+    `h`), `cells` their places on it (`skin_cells`), `key` the sheet's
+    transparent index; None `sheet`: no skin. Whether one is set. A paint
+    sets it and lets it go, so it makes nothing."""
+    if sheet is None:
+        _C.skin_set(None, 0, 0, None, 0)
+        return False
+    return _C.skin_set(sheet.pix, sheet.w, sheet.h, cells, key) == 0
+
+
+def skin_cells(tiles):
+    """`skin_set`'s cells of four 3x3 blocks named by their top-left tile
+    (None: none; none at all: the sheet alone, which an item grid draws
+    from): each block's x and y on the sheet, an array('h')."""
+    at = array("h", [-1] * 8)
+    for i in range(4):
+        t = tiles[i]
+        if t is not None:
+            at[2 * i] = (t % 16) * 8
+            at[2 * i + 1] = (t // 16) * 8
+    return at
+
+
 def sheet_caps():
     """(width, sprite rows, icon rows, sprite bytes, icon bytes): a sheet's
     caps."""
@@ -1203,6 +1229,7 @@ def _tab_label(tabs, tid):
 # keyboard, the T-Deck's keyboard, a gamepad, and touch alone, which shows no
 # keycaps.
 INPUTS = ("keys", "tdeck", "pad", "touch")
+SELECT_INPUTS = ("pad", "touch")    # the inputs with a Select: a game's Start is its own there
 
 
 def input_kind(name=None):
@@ -1249,6 +1276,15 @@ def hint_text(on=None):
     if on is not None:
         _C.hint_text(bool(on))
     return _C.hint_text()
+
+
+def hint_typing(on=None):
+    """Whether the letters type (the console's text mode), as the hints
+    draw the directions: the T-Deck's W A S D outside it, its trackball
+    inside; `on` sets it first. The input policy sets it with `hint_text`."""
+    if on is not None:
+        _C.hint_typing(bool(on))
+    return _C.hint_typing()
 
 
 # The band's verbs only a pad's X and Y press, and the button's bit
@@ -1759,6 +1795,8 @@ _PANEL = 32                             # ... and MOY_UI_PANEL
 _ELSEWHERE = 4                          # ... and MOY_UI_ELSEWHERE
 _KEY_EDGE = 16                          # ... and MOY_UI_KEY_EDGE
 _TAP = 8                                # ... and MOY_UI_TAP
+TAP_ROW = 36                            # a finger's row, MOY_UI_TAP_ROW
+TAP_CTL = 30                            # ... and a button's height, MOY_UI_TAP_CTL
 _APP_SHIFT = 8                          # moy_ui_api.h's MOY_UI_APP_SHIFT
 UI_SIZE = _C.api_size()
 
@@ -1955,7 +1993,18 @@ def ui_context():
     return bytearray(UI_SIZE)
 
 
-_PASSIVE = [None]               # the passive passes' one context (`passive_frame`)
+def ui_context_reset(ctx):
+    """`ctx` made fresh where it lies: its first word is moy_ui_ctx_t's
+    magic, and a context without it is reset at its next use
+    (moy_ui_api_ctx_in), which gives back what its last frames kept. A host
+    keeps one context for its life: one made again per visit lands wherever
+    the gc heap's free space then starts, and splits it for good."""
+    ctx[0] = ctx[1] = ctx[2] = ctx[3] = 0
+
+
+# The passive passes' one context (`passive_frame`), made with the module,
+# at boot, with what else lasts.
+_PASSIVE = [ui_context()]
 
 
 def passive_frame(cv, th, rect, desk):
@@ -1964,10 +2013,7 @@ def passive_frame(cv, th, rect, desk):
     begin keeps no stop, focus or kept state of a pass before it for the
     next: a page that needs any (the bar's focus walk, a field's edit, a
     host's buffers) holds a context of its own."""
-    ctx = _PASSIVE[0]
-    if ctx is None:
-        ctx = _PASSIVE[0] = ui_context()
-    return ui_frame(ctx, cv, th, rect=rect, desk=desk, elsewhere=True)
+    return ui_frame(_PASSIVE[0], cv, th, rect=rect, desk=desk, elsewhere=True)
 
 
 def ui_frame(ctx, cv, th, rect=None, inp=None, desk=False, window=False, app=None,
@@ -2040,6 +2086,10 @@ UNDER = [None]
 # The pointer's press was taken this frame by a second finger
 # (runtime/shell/two_fingers.py): its release, this frame, activates nothing.
 TAKEN = [False]
+# Whether a page took keys since the console's last frame. They act in the next
+# frame that draws the page, so the console draws this one, whatever a paced
+# game under the page planned (`Workstation.frame`).
+KEYS_WAIT = [False]
 
 
 def paste_text():
@@ -2251,6 +2301,16 @@ def tap_floor(on=None):
     return _TAP_FLOOR[0]
 
 
+def placed_row(desk, fs, taps=False):
+    """A placed row's height (moy_uitree_walk.c's h_row): 48 on the desk, 22
+    at the scale on a handheld; with `taps`, one holding a control, a
+    finger's under the board's tap floor (h_taps)."""
+    if desk:
+        return 48
+    h = 22 * fs
+    return max(h, TAP_CTL + 4) if taps and _TAP_FLOOR[0] else h
+
+
 def bar_or(items):
     """`items`, or `BAR_KEYS` while the keys are on the bar (`on_bar`)."""
     return BAR_KEYS if _ON_BAR[0] else items
@@ -2262,7 +2322,8 @@ def console_reset():
     `overdrew`), no window's word, no change spoken, no host holding the
     keys, no press past a page's top, the keys off the bar, no
     on-screen keyboard docked (`keys_docked`) and the keys typing no text
-    (`hint_text`, which the input policy sets with the text mode). A board
+    (`hint_text` and `hint_typing`, which the input policy sets with the
+    text mode). A board
     runs one console; a process that runs one after another (the host's
     tests, a workstation each) calls this between them, or the next one's
     frame numbers, counted from 0 again, meet the last one's marks: an FPS
@@ -2282,6 +2343,7 @@ def console_reset():
     _KEYS_DOCKED[0] = False
     _TAP_FLOOR[0] = False
     _C.hint_text(False)
+    _C.hint_typing(False)
 
 
 console_reset()
@@ -2364,8 +2426,8 @@ from ui_font import (print_face, print_font, print_size, print_symbols, print_wi
                      print_ellipsis)
 from ui_scroll import drag_steps, PaintRing, ScrollRegion, DragTap
 from ui_cover import initial_block, initial_cover, initial_parts
-from ui_host import (AppHost, wash_page, NO_WASH, HOLD_PUT, HOLD_LAST, HOLD_DRAW,
-                     HOLD_LEFT, Hold, text_at, text_aim, text_reveal, text_cover,
-                     held_layer)
+from ui_host import (AppHost, kept_host, wash_page, NO_WASH, HOLD_PUT, HOLD_LAST,
+                     HOLD_DRAW, HOLD_LEFT, Hold, text_at, text_aim, text_reveal,
+                     text_cover, held_layer)
 
 _load_metrics()

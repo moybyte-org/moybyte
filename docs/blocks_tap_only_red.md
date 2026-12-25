@@ -54,7 +54,7 @@ of each other colour.
 Open the **Blocks** tab. The tabs above the script are **Stage** and one per
 tag: `red` and `lure`. Start on **Stage**.
 
-Make two variables: in the insert menu (**Pick a kind**), choose
+Make two variables: in the palette (**+ Add**), choose
 **Variables**, then **+ new variable**, and type the name.
 
 - `score` -- the reds you tapped

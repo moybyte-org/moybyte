@@ -32,6 +32,7 @@ match), and its own comment says the guard matters more than the edit.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -206,7 +207,7 @@ def test_a_board_with_moycore_and_moy_uitree_freezes_the_lua_layer(tmp_path):
     run()
     ns = {}
     exec((mods / "uitree_lua.py").read_text(encoding="utf-8"), ns)
-    assert sorted(ns["SRC"]) == ["uitree.lua", "uitree_engine.lua"]
+    assert sorted(ns["SRC"]) == ["uitree.lua", "uitree_engine.lua", "uitree_game.lua"]
     (board / "native" / "moycore").rmdir()
     run()
     assert not (mods / "uitree_lua.py").exists()
@@ -1094,6 +1095,52 @@ def test_the_map_load_patch_is_idempotent_and_refuses_a_changed_hunk(tmp_path):
         g, r = _map_load_c(tmp_path / ("b%d" % i), changed)
         assert r.returncode != 0 and "did not apply" in r.stderr
         assert pml.MARKER not in g.read_text(encoding="utf-8")
+
+
+# -- a world's actor is an immediate object ---------------------------------------
+
+def test_the_actor_value_patch_is_idempotent_and_refuses_a_changed_hunk(tmp_path):
+    """Its three hunks land in mp_obj_get_type; a warm tree is left as it is,
+    and a stock tree where a hunk changed shape stops the build with nothing
+    written."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    try:
+        import patch_actor_value as pav
+    finally:
+        sys.path.pop(0)
+
+    def patched(where, hunks):
+        f = where / "py" / "obj.c"
+        if hunks is not None:
+            f.parent.mkdir(parents=True)
+            f.write_text("\n// ...\n\n".join(hunks), encoding="utf-8")
+        return f, sh("moybyte_patch_actor_value", MPY_DIR=str(where), REPO_ROOT=str(ROOT),
+                     BUILD_PYTHON=sys.executable)
+
+    stock = [s for s, _p in pav.HUNKS]
+    f, r = patched(tmp_path / "a", stock)
+    assert r.returncode == 0, r.stderr
+    once = f.read_text(encoding="utf-8")
+    assert pav.MARKER in once and once.count("return &moy_type_actor;") == 2
+    f, r = patched(tmp_path / "a", None)
+    assert r.returncode == 0 and f.read_text(encoding="utf-8") == once
+    for i in range(len(stock)):
+        changed = list(stock)
+        changed[i] = changed[i].replace("o_in", "o", 1)
+        f, r = patched(tmp_path / ("b%d" % i), changed)
+        assert r.returncode != 0 and "did not apply" in r.stderr
+        assert pav.MARKER not in f.read_text(encoding="utf-8")
+
+
+def test_every_board_that_takes_the_world_patches_its_actors_in():
+    """moy_world's actors are values only under the patch: a board.toml that
+    takes the module and a build.sh that does not patch would crash at the
+    first actor's type."""
+    for toml in sorted((ROOT / "firmware").glob("*/board.toml")):
+        takes = '[[native.shared.take]]\nmodule = "moy_world"' in toml.read_text(encoding="utf-8")
+        calls = re.search(r"^\s*moybyte_patch_actor_value\b", (toml.parent / "build.sh").read_text(encoding="utf-8"),
+                          re.M) is not None
+        assert takes == calls, toml.parent.name
 
 
 # -- a found extensible built-in enters sys.modules ------------------------------
@@ -2568,6 +2615,45 @@ def test_a_gc_grow_step_line_that_changed_shape_FAILS_and_writes_nothing(tmp_pat
     assert gc_c.read_text(encoding="utf-8") == text
 
 
+
+def test_the_gc_solo_patch_lands_beside_the_growth_step_in_either_order(tmp_path):
+    """Both patch gc_try_add_heap and neither hunk touches the other's lines:
+    either order gives the same files, and a big request's area is sized
+    after the step's cap, so `needed` alone decides it."""
+    P = _tool("patch_gc_solo")
+    setup, skip = (old for f, n, old, _new in P.HUNKS if n in ("setup", "skip"))
+    texts = {"py/gc.c": setup + _GC_C_GROW_STOCK + skip,
+             "py/mpstate.h": next(old for f, _n, old, _ in P.HUNKS if f == "py/mpstate.h")}
+    tools = ROOT / "tools"
+    out = []
+    for d, order in ((tmp_path / "a", ("patch_gc_solo", "patch_gc_grow_step")),
+                     (tmp_path / "b", ("patch_gc_grow_step", "patch_gc_solo"))):
+        for rel, text in texts.items():
+            (d / rel).parent.mkdir(parents=True, exist_ok=True)
+            (d / rel).write_text(text, encoding="utf-8")
+        for name in order:
+            r = subprocess.run([sys.executable, str(tools / (name + ".py")), str(d)],
+                               capture_output=True, text=True)
+            assert r.returncode == 0, r.stderr
+        out.append({rel: (d / rel).read_text(encoding="utf-8") for rel in texts})
+    assert out[0] == out[1]
+    src = out[0]["py/gc.c"]
+    assert (src.index("total_heap = (size_t)(MOYBYTE_GC_GROW_MAX);")
+            < src.index("total_heap = 0;") < src.index("MIN(avail, MAX(total_heap, needed))"))
+
+
+def test_a_gc_solo_line_that_changed_shape_FAILS_and_writes_nothing(tmp_path):
+    texts = _gc_stock_of("patch_gc_solo")
+    texts["py/gc.c"] = texts["py/gc.c"].replace("n_free = 0;", "n_free = 0u;")
+    for rel, text in texts.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    r = subprocess.run([sys.executable, str(ROOT / "tools" / "patch_gc_solo.py"), str(tmp_path)],
+                       capture_output=True, text=True)
+    assert r.returncode != 0 and "did not apply" in r.stderr
+    for rel, text in texts.items():
+        assert (tmp_path / rel).read_text(encoding="utf-8") == text
+
 # The stock lines tools/patch_gc_ledger.py anchors on: gc_try_add_heap's
 # query, its allocation and its refusal, the port's query and the port's
 # initial heap size.
@@ -3102,20 +3188,58 @@ def test_the_p4_boot_check_resets_the_chip_once_for_an_axi_deadlock():
 # A patcher keyed on its marker alone skips a tree patched by its older text,
 # and the image compiles the old patch silently: the keyed patchers' marker
 # carries a digest of their hunks (tools/patch_key.py).
-def _gc_big_stock():
-    """The stock lines tools/patch_gc_big.py anchors on, from its hunks."""
-    P = _tool("patch_gc_big")
+def _gc_stock_of(name):
+    """The stock lines a keyed patcher anchors on, from its hunks."""
+    P = _tool(name)
     texts = {}
     for f, _n, old, _new in P.HUNKS:
         texts[f] = texts.get(f, "") + "/* stock */\n" + old
     return texts
 
 
+def _gc_big_stock():
+    """The stock lines tools/patch_gc_big.py anchors on, from its hunks."""
+    return _gc_stock_of("patch_gc_big")
+
+
 _KEYED = (
     ("patch_gc_ledger", lambda: _GC_LEDGER_STOCK, ("MARKER",)),
     ("patch_gc_big", _gc_big_stock, ("MARKER",)),
     ("patch_gc_shrink_tail", lambda: _GC_SHRINK_STOCK, ("MARKER", "LENT_MARKER")),
+    ("patch_gc_solo", lambda: _gc_stock_of("patch_gc_solo"), ("MARKER",)),
+    ("patch_gc_empty_area", lambda: _gc_stock_of("patch_gc_empty_area"), ("MARKER",)),
+    ("patch_stack_margin", lambda: _gc_stock_of("patch_stack_margin"), ("MARKER",)),
+    ("patch_fatfs_names", lambda: _fatfs_names_stock(), ("MARKER",)),
+    ("patch_socket_wait", lambda: _gc_stock_of("patch_socket_wait"), ("MARKER",)),
 )
+
+
+def _fatfs_names_stock():
+    """tools/patch_fatfs_names.py's stock lines, and the listing it reads."""
+    return dict(_gc_stock_of("patch_fatfs_names"), **{"extmod/vfs_fat.c": "/* stock */\n"})
+
+
+def test_the_fat_names_patch_turns_on_the_utf8_api_and_nothing_else(tmp_path):
+    """The patch moves FatFS's API encoding and leaves the listing stock; a
+    tree whose listing carries an older version of it is refused, with the
+    reset named, and nothing written."""
+    P = _tool("patch_fatfs_names")
+    for rel, text in _fatfs_names_stock().items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    assert P.apply(str(tmp_path)) == "patched"
+    conf = (tmp_path / "lib/oofatfs/ffconf.h").read_text(encoding="utf-8")
+    assert "#define FF_LFN_UNICODE  2\n" in conf and "FF_LFN_UNICODE  0" not in conf
+    assert (tmp_path / "extmod/vfs_fat.c").read_text(encoding="utf-8") == "/* stock */\n"
+    (tmp_path / "extmod/vfs_fat.c").write_text(
+        "// a listing skips a name (tools/patch_fatfs_names.py).\n", encoding="utf-8")
+    (tmp_path / "lib/oofatfs/ffconf.h").write_text(
+        _fatfs_names_stock()["lib/oofatfs/ffconf.h"], encoding="utf-8")
+    with pytest.raises(SystemExit) as err:
+        P.apply(str(tmp_path))
+    assert "another version of this patch" in str(err.value)
+    assert "checkout -- ." in str(err.value)
+    assert "FF_LFN_UNICODE  0" in (tmp_path / "lib/oofatfs/ffconf.h").read_text(encoding="utf-8")
 
 
 def _tool(name):
@@ -3225,3 +3349,34 @@ def test_a_source_that_registers_nothing_now_loses_its_stale_split(tmp_path):
     assert r.returncode == 0, r.stderr
     assert not stale.exists()
     assert "MP_QSTR_kept" in (split / "kept.c.module").read_text()
+
+
+def test_the_stack_reserve_patch_moves_the_ports_margin_and_nothing_else(tmp_path):
+    """The reserve is the port's one margin, which every Python-running task's
+    limit subtracts (py/cstack.h): the VM task's, a thread's, a Bluetooth
+    handler's. The patched tree names the tool's RESERVE there, once."""
+    P = _tool("patch_stack_margin")
+    f = tmp_path / "ports" / "esp32" / "mpconfigport.h"
+    f.parent.mkdir(parents=True)
+    f.write_text("#define MICROPY_ENABLE_GC                   (1)\n"
+                 "#define MICROPY_STACK_CHECK_MARGIN          (1024)\n"
+                 "#define MICROPY_ENABLE_EMERGENCY_EXCEPTION_BUF (1)\n", encoding="utf-8")
+    r = sh("moybyte_patch_stack_margin", MPY_DIR=str(tmp_path),
+           REPO_ROOT=str(ROOT), BUILD_PYTHON=sys.executable)
+    assert r.returncode == 0, r.stderr
+    c = f.read_text(encoding="utf-8")
+    assert c.count("MICROPY_STACK_CHECK_MARGIN") == 1
+    assert "#define MICROPY_STACK_CHECK_MARGIN          (%d)\n" % P.RESERVE in c
+    assert P.RESERVE >= 4096 and "(1024)" not in c
+    assert "#define MICROPY_ENABLE_GC                   (1)\n" in c
+    assert P.apply(str(tmp_path)) == "already"
+
+
+def test_the_vm_task_counts_its_stack_check_from_its_real_stack():
+    """moy_vm_task hands the check the stack it has under its own frame, never
+    the task's nominal size: counted from the nominal size the frames above
+    it came out of the reserve."""
+    src = (ROOT / "native" / "moy_kernel" / "moy_kernel.c").read_text(encoding="utf-8")
+    assert "mp_cstack_init_with_top((void *)sp, MICROPY_TASK_STACK_SIZE)" not in src
+    assert ("mp_cstack_init_with_top((void *)sp, "
+            "(size_t)((uintptr_t)sp - (uintptr_t)pxTaskGetStackStart(NULL)))") in src

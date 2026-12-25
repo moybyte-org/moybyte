@@ -585,6 +585,48 @@ def test_the_panel_with_no_radio_says_no_wi_fi_device_alone(tmp_path):
     assert ws2.settings_layer.wifi.engine._ui.box("rescan") is not None
 
 
+@pytest.mark.parametrize("exc, says", [
+    (OSError(257), "Not enough memory to start Wi-Fi."),
+    (OSError(259), "Wi-Fi couldn't start (259).")])
+def test_a_radio_that_cannot_start_is_not_an_empty_neighbourhood(tmp_path, monkeypatch, exc, says):
+    """The station's start refused (257 is ESP_ERR_NO_MEM, seen on a CoreS3
+    after a while of games): the panel says so, and never that there are no
+    networks. Once the radio starts, Scan again lists them."""
+    from ws_helpers import build_ws
+    net = _FakeNetwork()
+    dev = _device_wifi_over(net, tmp_path / "dev")
+    refuse = [exc]
+
+    class Sta(_FakeSta):
+        def active(self, v=None):
+            if v and refuse:
+                raise refuse[0]
+            return _FakeSta.active(self, v)
+
+        def scan(self):
+            return [(b"home", b"", 1, -40, 3, False)]
+
+    net._sta = Sta(net.log)
+    monkeypatch.setitem(type(dev)._ensure_wlan.__globals__, "kernel_wlan", lambda: net.WLAN(0))
+    ws = build_ws(tmp_path)
+    ws.wifi = dev
+    ws.open_wifi_panel()
+    sl = ws.settings_layer
+
+    def frames():
+        for _ in range(6):
+            ws.input.begin_frame()
+            ws.frame(1 / 30)
+    frames()
+    import wifi_ui
+    assert sl.wifi_msg.startswith(says), sl.wifi_msg
+    assert len(wifi_ui.s.nets) == 0 and wifi_ui.s.msg
+    refuse.clear()
+    sl._wifi_rescan()
+    frames()
+    assert [n[0] for n in sl.wifi_nets] == ["home"] and sl.wifi_msg == ""
+
+
 def _network_cart(carts_dir):
     """A cart that declares the "network" permission."""
     import json
@@ -834,24 +876,6 @@ def test_the_kernel_driver_says_whether_it_is_up(tmp_path, monkeypatch):
     assert dev.driver_up is True
     status[0] = False
     assert dev.driver_up is False
-
-
-def test_the_station_made_this_boot_is_a_fact_of_its_own(tmp_path, monkeypatch):
-    """The station's interface keeps its internal RAM from the first start to
-    the next boot (moy_net.wifi_status()'s seventh field), while the driver
-    under it ends with the stop: `station_made` stays True where `driver_up`
-    reads False again, which is what an idle-desk measurement asks."""
-    import types
-    status = [False, False, False, None, None, 0, False]
-    stub = types.SimpleNamespace(wifi_on=lambda: None,
-                                 wifi_status=lambda: tuple(status))
-    monkeypatch.setitem(sys.modules, "moy_net", stub)
-    dev = _device_wifi_class()(None, str(tmp_path))
-    assert dev.station_made is False
-    status[0] = status[6] = True
-    assert dev.driver_up is True and dev.station_made is True
-    status[0] = False
-    assert dev.driver_up is False and dev.station_made is True
 
 
 # -- the radio's slow halves are polled, never waited on -----------------------
@@ -1121,6 +1145,53 @@ def test_a_saved_locked_network_that_fails_asks_for_its_password_again(tmp_path)
     w.verdict = False
     sl._wifi_tick()
     assert sl.wifi_pick == "Cafe"
+
+
+class _WeakWifi(_SlowWifi):
+    """Two saved networks, the second not heard by the scan."""
+
+    def __init__(self):
+        super().__init__()
+        self.polls = 10
+        self.saved = ["Cafe", "Attic"]
+        self.asked = []
+
+    def known(self):
+        return list(self.saved)
+
+    def forget(self, ssid):
+        self.saved.remove(ssid)
+
+    def join(self, ssid, password=""):
+        self.asked.append(ssid)
+        return None
+
+
+def test_a_saved_network_the_scan_missed_is_listed_joined_and_forgotten(tmp_path):
+    from runtime import wifi_ui
+    from ws_helpers import build_ws
+
+    ws = build_ws(tmp_path)
+    ws.wifi = w = _WeakWifi()
+    ws.open_settings()
+    sl = ws.settings_layer
+    sl.open_page("wifi")
+    ws.frame(1 / 30)
+    assert [n[0] for n in sl.wifi_nets] == ["Cafe", "Attic"]
+    assert [(r.name, r.saved) for r in wifi_ui.s.nets] == [("Cafe", "Saved"), ("Attic", "Not heard")]
+    sl.wifi_sel = 1
+    sl._wifi_activate()
+    w.verdict = False
+    sl._wifi_tick()
+    # Out of range is no wrong password: none is asked.
+    assert w.asked == ["Attic"] and sl.wifi_pick is None and not sl.wifi_busy()
+    sl.wifi_sel = 1
+    sl._wifi_forget()
+    assert w.saved == ["Cafe"] and [n[0] for n in sl.wifi_nets] == ["Cafe"] and sl.wifi_sel == 0
+    # A heard one forgotten stays listed, unsaved.
+    sl._wifi_forget()
+    ws.frame(1 / 30)
+    assert w.saved == [] and [(r.name, r.saved) for r in wifi_ui.s.nets] == [("Cafe", "")]
 
 
 class _LateWifi(_SlowWifi):

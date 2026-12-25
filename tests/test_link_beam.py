@@ -762,29 +762,6 @@ def test_a_beam_never_starts_beside_a_game_and_a_game_ends_one(tmp_path):
     assert b.active and "link" in wsb.spine.held   # the game's hold stands
 
 
-def test_a_beam_sends_at_its_own_phy_rate_and_a_game_takes_the_matchs_back(tmp_path):
-    """A beam resends the same bytes, so it leaves at a rate where a frame's
-    delivery does not depend on them; the match keeps its own."""
-    air, clock, a, b, wsa, wsb = _setup(tmp_path)
-    for lk in (a, b):
-        lk._rate_match, lk._rate_beam = 54, 12
-    b.beam_receive(wsb)
-    a.beam_send(wsa, _cart(wsa))
-    assert a.radio.cfg["rate"] == 12 and b.radio.cfg["rate"] == 12
-    _offered(a, b, wsa, wsb, clock)
-    wsb.confirm.yes()
-    assert _run(a, b, wsa, wsb, clock, 30000, until=_both_done(a, b))
-    _parted(a, b, wsa, wsb, clock)
-    assert not a.active and not b.active
-    a.start()                              # a game brings the radio up
-    assert a.radio.cfg["rate"] == 54
-    a.stop()
-    b.beam_receive(wsb)                    # ...and one that starts over a beam
-    assert b.radio.cfg["rate"] == 12
-    b.start()
-    assert b.radio.cfg["rate"] == 54 and b.beam_role() is None
-
-
 def test_a_live_match_refuses_a_beam_in_c(tmp_path):
     air, clock, a, b, wsa, wsb = _setup(tmp_path)
     a._up()

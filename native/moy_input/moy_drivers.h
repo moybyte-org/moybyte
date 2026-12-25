@@ -90,6 +90,9 @@ typedef struct {
 
 // The buttons a typed byte fires (an upper-case letter fires its lower case's).
 uint32_t moy_kbd_buttons_for_key(int32_t key);
+// The pad buttons past A and B a key presses for a game (moy_kbd.c, A PAD'S
+// OTHER BUTTONS): 0 for every other key.
+uint32_t moy_kbd_pad_for_key(int32_t key);
 // Five matrix bytes -> the held buttons and the key the C3 would type (Sym and
 // Shift applied; the last match wins).
 void moy_kbd_decode_raw(const uint8_t d[5], uint32_t *held, int32_t *key);

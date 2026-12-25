@@ -178,6 +178,10 @@
 // the heap holding the least of the caps that cost no area and no pause over
 // stock; 512 KB held little less for more areas.
 #define MOYBYTE_GC_GROW_MAX                 (1024 * 1024)
+// A request of a PSRAM page or more that a collect cannot place grows an
+// area of its own size, which no smaller request is placed in and the sweep
+// frees once the request's object dies (tools/patch_gc_solo.py, #389).
+#define MOYBYTE_GC_SOLO_MIN                 (64 * 1024)
 
 // The PSRAM page window (native/moy_pages/moy_pages.h): the addresses a big
 // block of scattered 64 KB pages is mapped at, all 32 MB the PSRAM MMU has
@@ -217,3 +221,8 @@
 // the T-Deck's mpconfigboard.h).
 #define MP_PLAT_EXEC_ROM                    moy_code_exec
 #endif
+
+// THE REGION (native/moy_kernel/moy_kmem.h), the kernel's blocks that last:
+// above the 512 KiB a full suite filled on the Waveshare P4, where the share
+// formula's size refused blocks (#456).
+#define MOY_KPOOL_REGION                    (1024u * 1024u)

@@ -200,8 +200,8 @@ library over that wait. Three kernel pieces carry it, every tier's alike:
   (`docs/app_api_v1.md` §8). A compiled command's
   process gets a queue from the shell's door (`runtime/shell/sh_door.py`),
   and a compiled service's from the scheduler, its app id and `receives`;
-  its stop hangs the descriptor up (`POLLHUP`, WASI's hangup flag, a read's
-  end of file) for its `main` or `_start` to return. `sdk/include/moybyte/os.h`
+  its stop, or that queue closed under it, hangs the descriptor up
+  (`POLLHUP`, WASI's hangup flag, a read's end of file) for its `main` or `_start` to return. `sdk/include/moybyte/os.h`
   carries the record and both rows for either tier, and the example service
   of each, a loop that blocks in poll and answers a "ping" with a "pong",
   is `tests/fixtures/elf/elf_svc.moy` and `tests/fixtures/wasm/wasi_svc.moy`.
@@ -221,12 +221,13 @@ library over that wait. Three kernel pieces carry it, every tier's alike:
   (137), since a suspension cannot hold a wake that is still running; a
   start that reaches no poll within its stop time is killed too. Native
   code is not aborted mid-wake, so an ELF wake is killed where it stands; a
-  WASI one's instance is terminated (`wasm_runtime_terminate`), which its
-  `_start` reads at its next import call, so a loop that calls none runs on
-  until it does.
+  WASI one's instance is terminated (`wasm_runtime_terminate`), and
+  when its `_start` reads that is `native/moy_wasm/README.md`'s "Stopping a
+  run".
 - **The VM's queue** (`native/moy_kernel/moy_vmq.h`): the one way a process
   on its own task enters the console. A HOP runs C on the VM's task while
-  the poster waits (a role row of its app's run); a CALL is a console call
+  the poster waits (a role row of its app's run, a kernel task's write to the
+  internal flash: `moy_vol.h`, THE WRITER'S TASK); a CALL is a console call
   by name (a Lua program's `moybyte.notify`, `open_with`, `share`, a
   function the console handed a system process), answered in Python as the calling
   process at the scheduler's poll, the poster woken by the answer.
@@ -314,7 +315,8 @@ OS reads:
   (`lease:<resource>` naming a row of the board's resource table,
   `hardware.md` §1), or `full_access` (what a native cart must ask for, and
   what admits a module with no signature on either compiled tier,
-  `moy_ota_admit_module`). A permission the manifest also lists in
+  `moy_ota_admit_module`; a compiled cart whose native modules Moybyte
+  signed runs them without it, `tiers.md` §1). A permission the manifest also lists in
   `"moybyte": {"required": [...]}` is required: absent, it makes the launch
   refused with a message naming it, where any other absent permission reads
   `None`;
@@ -376,7 +378,10 @@ foreground or service, has every run grant of its app recomputed at once
 (`app_perms.regrant`), so its next call to a role the permission names
 answers `DENIED`. An update that adds
 a permission prompts again, all or nothing; one that adds none, and a cart
-that asks for nothing a game does not, install unasked.
+that asks for nothing a game does not, install unasked. A compiled cart that
+will run its native module on an S3 by Moybyte's signature (`tiers.md` §1) is
+not asked for that; a prompt it shows for its permissions says it
+(`app_perms.SIGNED`).
 
 **Consent is recorded with the grant's key**: the console's `system/settings`
 holds one record per app id (`moy_app.id_for`, what the grant, the prefs
@@ -586,7 +591,7 @@ having closed with the VM. Its device handles the kernel owns (every lease:
 `native/moy_kernel/moy_dev.h`) answer on its own task, a pin's edges read
 through a reader the stop keeps; a call on a device API's handle, which the
 console's Python serves, waits for the VM as a role row the door serves does. A soft reset carries no record, so it stops each such service as
-a stop would and logs its exit (`moy_os_services_end`, the WASI tier's
+a stop would and logs its exit, and a native game with them (`moy_os_services_end`, the WASI tier's
 `moy_wasm_services_end`, the Lua services' `moycore_svc_vm_stop`). The
 shell's cron and at jobs are the console's alarms: the resume record carries
 the at jobs and the crontab's armed minute, and one whose time passed during
@@ -728,9 +733,10 @@ menu's Tasks and by holding the console's key (`start`, the T-Deck's Mic)
 for `START_HOLD_MS` (500 ms) on every board: the key acts when it comes
 up, so a tap is the system menu or the pause menu as before, and a hold
 never touches the field; a key that comes during the hold makes it a chord,
-which opens nothing. A desk keyboard's Ctrl+Shift+Esc opens it too. On a handheld it goes
-on top, holding the front game while it shows, and its back returns to it;
-on the desk it is a window.
+which opens nothing. A desk keyboard's Ctrl+Shift+Esc opens it too. Where no
+desk shows (a handheld, a desk board in console mode) it goes on top, holding
+the front game while it shows, and its back, its close and Switch to on the
+game's row return to it; on the desk it is a window.
 
 **Admission.** An app that does not fit THE SHARES (`native/moy_play/moy_play.h`)
 beside what is already running is **refused with a message naming what to

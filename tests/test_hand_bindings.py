@@ -37,6 +37,8 @@ HAND_WRITTEN = {
     "moy_sh": "object types (Screen, Job, Face) over the C shell's state",
     "moy_uitree": "an object type (Engine) over the UI engine's store; its frame takes "
                   "the toolkit's context and sink from moy_ui's C",
+    "moy_world": "an object type whose values are the actors themselves, loops over "
+                 "them, and a tick that calls the cart's Python handlers",
     "moy_ui": "the toolkit's engine rows, buffer-heavy and on the frame path; "
               "its engine verbs are generated (`api`, tools/gen_os/ui.py)",
     "moy_guard": "runs a Python callback under the scheduler's slice and stops it "
@@ -89,6 +91,9 @@ HAND_WRITTEN = {
     # -- small board-only rows, not yet converted -----------------------------
     "moy_kernel": "the boot verdict, watchdog and VM rows, answering dicts and "
                   "tuples; board only; not yet converted",
+    "moy_gcwalk": "reads the VM's own gc heap block by block under a collect and "
+                  "answers tuples of its blocks, objects and types; the desktop "
+                  "MicroPython's only, a board's rows are moy_kernel's",
     "moy_crash": "the crash record kept across a reset, registered from "
                  "modmoy_kernel.c; board only; not yet converted",
     "moy_png": "two rows over moy_png.h; board only; not yet converted",

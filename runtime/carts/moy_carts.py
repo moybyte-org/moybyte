@@ -272,6 +272,8 @@ def save_scene(cart, name, text):
     elif name not in (cart.get("scene_names") or []):
         # No/bad manifest to update -- keep the live ordered list consistent anyway.
         cart["scene_names"] = list(cart.get("scene_names") or []) + [name]
+    if cart.get("blocks") is not None and WORLD_EXT in (cart.get("extensions") or ()):
+        follow_blocks(cart, cart.get("src") or "")      # a fuller scene asks more of its world
 
 
 # --- sibling stores ----------------------------------------------------------
@@ -387,9 +389,10 @@ def load(path, lean=False, into=None):
     `into`, the cart's entry as the shelf holds it, is filled with what
     loading adds to an entry (PAYLOADS and the palette) and answered: the
     shelf's rehydrate makes no second dict to merge, and the entry's own
-    fields, already read, are not read again, but for `graduated`, which
-    the journal's grad commits (a graduation, an undo across one) write in
-    place behind the entry the shelf holds."""
+    fields, already read, are not read again, but for what is written in
+    place behind the entry the shelf holds: `graduated` (the journal's grad
+    commits: a graduation, an undo across one), and `fps` and `extensions`
+    (`follow_blocks`)."""
     return _native.load(path, lean, into)
 
 
@@ -484,6 +487,16 @@ def junior_of(cart_dir):
         return {}
     got = vendor(man).get("junior")
     return got if isinstance(got, dict) else {}
+
+
+def world_of(cart_dir):
+    """The manifest's `moybyte.world` (docs/moy_cart_api.md, "The event
+    world"), else None."""
+    try:
+        man = json.loads(_read_recover(cart_dir + "/manifest.json"))
+    except (OSError, ValueError):
+        return None
+    return vendor(man).get("world")
 
 
 def set_editor(cart_dir, editor):
@@ -911,7 +924,13 @@ def save_blocks(cart, program):
     ok, msg = compile_check(src)        # belt-and-braces: the emitted code must parse
     if not ok:
         return SAVE_BAD_SYNTAX, msg
-    text = json.dumps(program)
+    if blocks.in_world(src) and cart.get("type", "game") != "game":
+        return SAVE_BAD_SYNTAX, "things are for a game"
+    # "made" is the digest of the code this save makes (blocks.made_digest):
+    # main.py that no longer matches it was changed outside the Editor.
+    rec = dict(program)
+    rec["made"] = blocks.made_digest(src)
+    text = json.dumps(rec)
     _write_atomic(cart["path"] + "/blocks.json", text)
     # A DEEP COPY, never the live tree (#93): the block editor keeps mutating
     # `program` in place after this save, and its undo/redo REBINDS its own
@@ -920,10 +939,85 @@ def save_blocks(cart, program):
     # compare reads cart["blocks"]). The json round-trip reuses the text already
     # serialized for the file, so the snapshot is exactly what was written.
     cart["blocks"] = json.loads(text)
+    follow_blocks(cart, src)
     _write_atomic(cart["path"] + "/main.py", src)
     drop_copy(cart)
     cart["src"] = src
     return SAVE_OK, ""
+
+
+WORLD_EXT = "moybyte.world"
+
+
+# What a world holds unless its manifest says more, the most it may say
+# (native/moy_world/moy_world.h), and the room a cart whose scripts make
+# things gets over its fullest scene.
+_WORLD_ACTORS, _WORLD_MOST, _WORLD_ROOM = 256, 1024, 128
+
+
+def _world_actors(cart, src):
+    """How many things a Blocks cart's world must hold: its fullest scene's,
+    and room for what its code `src` makes."""
+    most = 0
+    for name in cart.get("scene_names") or ():
+        text = (cart.get("scenes") or {}).get(name)
+        if text is None and cart.get("path"):
+            text = load_scene(cart["path"], name)
+        most = max(most, (text or "").count('"tag"'))
+    if "spawn(" in src:
+        most += _WORLD_ROOM
+    return min(most, _WORLD_MOST)
+
+
+def follow_blocks(cart, src):
+    """`cart`'s manifest made what its code `src`, which the blocks made, needs:
+    the extension `moybyte.world` where it is a cart of the event world
+    (`blocks.in_world`) and none where it is not, as code made before the world
+    was. The world ticks at 30 or 60; a rate it does not know becomes 30, what
+    a game that says none runs at. A scene fuller than a world is by default
+    has the manifest's `world.actors` say so, which is never made less, and a
+    program that gives a thing a gravity its `world.view` "side". `cart`
+    follows in RAM, and one with no folder is that alone."""
+    _blocks = _import_blocks()
+    want = _blocks.in_world(src)
+    was = list(cart.get("extensions") or ())
+    exts = was
+    if want != (WORLD_EXT in was):
+        exts = was + [WORLD_EXT] if want else [e for e in was if e != WORLD_EXT]
+    fps = 30 if want and cart.get("fps") not in (30, 60) else cart.get("fps")
+    hold = _world_actors(cart, src) if want else 0
+    path = cart.get("path")
+    has = (world_of(path) if path else cart.get("world")) if want else None
+    has = has if isinstance(has, dict) else {}
+    view = "side" if want and _blocks.side_view(src) else "top"
+    if exts == was and fps == cart.get("fps") and hold <= _WORLD_ACTORS and view == has.get("view", "top"):
+        return
+    man = {}
+    if path:
+        try:
+            man = json.loads(_read_recover(path + "/manifest.json"))
+        except (OSError, ValueError):
+            return
+    before = json.dumps(man)
+    man["extensions"] = exts
+    if not exts:
+        del man["extensions"]
+    if fps != cart.get("fps"):
+        man["fps"] = fps
+    world = dict(has)
+    n = world.get("actors")
+    if hold > _WORLD_ACTORS and (type(n) is not int or n < hold):
+        world["actors"] = hold
+    if view != world.get("view", "top"):
+        world["view"] = view
+    if world != has:
+        man[VENDOR_KEY] = dict(vendor(man), world=world)
+        if not path:
+            cart["world"] = world
+    if path and json.dumps(man) != before:
+        _write_atomic(path + "/manifest.json", json.dumps(man))
+    cart["extensions"] = exts
+    cart["fps"] = fps
 
 
 def drop_copy(cart):
@@ -1025,7 +1119,9 @@ def save_shared_sheet(hex_text, root=CARTS_DIR):
 # `type=="game"` so a kid's brand-new creation is a real game project with
 # "Make it mine" cards, not a wallpaper. Its state is actors it makes with
 # add_actor, so no function writes a module-level name and none says `global`
-# (owner, 2026-12-16). A new project has no sheet, so it draws them itself.
+# (owner, 2026-12-16). The dot starts left of where any star is put, so no
+# star is taken before the first press. A new project has no sheet, so it
+# draws them itself.
 NEW_TEMPLATE = {
     "type": "game",
     "src": (
@@ -1039,7 +1135,7 @@ NEW_TEMPLATE = {
         "\n"
         "def _init():\n"
         "    stars()\n"
-        "    add_actor('dot', 0, W // 2, H // 2)\n"
+        "    add_actor('dot', 0, 4, H // 2)\n"
         "\n"
         "\n"
         "def _update(dt):\n"
@@ -1196,8 +1292,9 @@ def _copy_cart_files(src, dst, main):
 # the permissions it asks for (its consent is its own, under its new id), the
 # MIME types its app opens, the messages it takes, its badges, its entry
 # points and whether it draws every frame; and, read from its manifest, the
-# Editor it opens in and Junior's hero and challenges (`editor_of`,
-# `junior_of`), so a copy of a Junior starter opens in Junior with its hints.
+# Editor it opens in, Junior's hero and challenges and the event world's
+# settings (`editor_of`, `junior_of`, `world_of`), so a copy of a Junior
+# starter opens in Junior with its hints.
 # A seed cart's own fields (`system`, `order`, `targets`, `app`) do not follow
 # a copy: the copy is the kid's.
 COPY_KEEPS = ("permissions", "required", "handles", "receives", "achievements",
@@ -1208,11 +1305,13 @@ def _kept(cart):
     kept = {k: cart[k] for k in COPY_KEEPS if cart.get(k)}
     path = cart.get("path")
     if path:
-        editor, junior = editor_of(path), junior_of(path)
+        editor, junior, world = editor_of(path), junior_of(path), world_of(path)
         if editor:
             kept["editor"] = editor
         if junior:
             kept["junior"] = junior
+        if world is not None:
+            kept["world"] = world
     return kept
 
 

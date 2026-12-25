@@ -51,7 +51,7 @@ a cart without one shows its icon instead, and a file outside the profile is
 ignored, never refused.
 
 A manifest's `format` says the console a cart needs (SPEC.md §13): `"moy-"` and a
-level. This console runs level 3 (`runtime/run/player_fit.py`'s `FORMAT_LEVEL`), and a
+level. This console runs level 5 (`runtime/run/player_fit.py`'s `FORMAT_LEVEL`), and a
 cart above it, in any language, is refused before any of its code runs, on the
 "Needs a newer console." notice a compiled cart missing an import gets. A `format`
 that names no level, such as the `"moybyte-cart-v1"` a cart made here carries, is a
@@ -107,6 +107,10 @@ An app cart (`"type": "app"`) is the exception: it is drawn on change, its
 sits still (`docs/history/ui_api_2026-10.md`, "Drawn on change"), unless its
 manifest says `"animates": true` (`docs/app_api_v1.md` §3).
 
+A game that requires the event world (below) has its handlers beside these:
+the world moves its actors after `_update` and then calls them, before
+`_draw`.
+
 ## Writing a cart in Lua (#67)
 
 A cart can be **Lua instead of Python**: set `"runtime": "lua"` and
@@ -143,8 +147,8 @@ end
 **Why pick Lua:** speed. Logic-heavy carts run flat frame times with no
 garbage-collector pauses (the measured verdicts live in issue #67 — e.g. Sakura's
 logic at a flat 3–4ms where the Python twin spikes to 19–24ms).
-`system_carts/moybyte.sakura_lua.moy` is the living example — a line-by-line twin of
-`moybyte.sakura.moy`, pixel-identical by test.
+`system_carts/moybyte.sakura_lua.moy` is the living example — a twin of
+`moybyte.sakura.moy` that draws the same petals, pixel-identical by test.
 
 The few Lua-specific notes:
 
@@ -448,8 +452,9 @@ playable projection** is the *actor world* — the same actors, but you can move
 remove and add them and the changes stick from frame to frame. It's built for you
 from the active scene the first time you touch it (a cart with no scenes starts with
 an empty world), and starts fresh from the scene on every run and at every
-`load_scene`, which clears the actors code added too. These are the cart-API mirrors of the **Actors** blocks (a coin collector is
-~8 blocks) — a kid who graduates to code calls exactly what they used to click.
+`load_scene`, which clears the actors code added too. The **Actors** blocks compile to
+[the event world](#the-event-world-moybyteworld)'s verbs, or, in a cart made
+before it and not saved in Blocks since, to these.
 
 | call | does |
 |---|---|
@@ -468,6 +473,10 @@ numbers live — its speed, its hearts, its safe time — with no `global`. Read
 field never set is an error (Python's `AttributeError`; in Lua, "actor has no
 field"), so set it where you make the actor. `.flags` stays what a scene placed.
 `draw_scene` draws from `.tile`/`.x`/`.y`/`.flip`/`.flags` and ignores the rest.
+
+These verbs are marked keep for #414's freeze: published block carts call
+them, so they stay as they are. The event world (below) binds some of the
+same names to itself, only in a cart that requires it.
 
 A full coin collector, in code — the actors made in `_init`, so it plays with no
 scene at all, and the win read from what's left:
@@ -543,8 +552,172 @@ A platformer adds the map: *draw the map* under *camera to x y*, so each level i
 a region of the one tilemap the camera looks at, and *map at x y has flag 0?* to
 find the solid tiles. *make black see-through* lets the sky show around sprites
 and tiles, and *play music* starts a song from the bank.
-`system_carts/moybyte.moys_jump.moy` is the built-in demo: its walls, gravity and
-jump are custom blocks (`fall`, `jump`, `walk`), and its rules call them.
+A thing that is *pulled down* by a number (5 is the usual pull) falls, lands, is
+stopped by the ground and by solid things and rides the one it stands on; *set my
+speed x to*, *jump N pixels high* and *standing?* are the rest of a hero.
+`system_carts/moybyte.moys_jump.moy` is the built-in demo: its custom blocks
+(`walk`, `jump`, `fall`) say what the hero should do, and the world does it.
+
+### The event world (`moybyte.world`)
+
+A game can hand its actors to the console: it says what kinds
+of thing there are and what happens when they meet, and the console moves them, finds
+the meetings and calls the game's functions. It is a **preview**: what it
+offers may change between API levels until it is marked stable
+(`docs/future/world2d_2026-12.md`). It is written here for Python and Lua; a
+compiled cart has it too ([its own section](#a-compiled-carts-event-world)).
+Two seed games are carts of it to read: Star Catcher, the short one, and
+Harpoon Pop, for one or two players with its menu a page (`ui`, A game's pages
+in `docs/app_api_v1.md`, which stop the world while they are open).
+
+The manifest asks for it, and may set it up:
+
+```json
+"type": "game", "fps": 30, "extensions": ["moybyte.world"],
+"moybyte": {"world": {"view": "side"}}
+```
+
+| setting | is |
+|---|---|
+| `view` | `"side"`: characters fall. `"top"` (the default): nothing falls |
+| `solid` | the tile flag that makes a map tile a wall, 0 to 7 (0) |
+| `actors`, `events` | the most actors at once and the most events in a tick, 1 to 1024 (256). One actor more is an error, at a `spawn` or in a level `load_scene` loads; Blocks sets `actors` itself where a project's scene has more |
+| `bounds` | `[x, y, w, h]` in pixels, what an actor can `leave`: the map's extent, or the screen's with no map |
+
+```python
+world.kind("hero", tile=1, w=8, h=8, hearts=3)
+world.kind("coin", tile=2, body="area")
+
+def _init():
+    stage.score = 0
+    stage.hero = spawn("hero", 20, 100)
+    for i in range(5):
+        spawn("coin", 60 + i * 40, 60)
+
+def _update(dt):
+    hero = stage.hero
+    hero.vx = 80 if btn("right") else -80 if btn("left") else 0
+    hero.vy = 80 if btn("down") else -80 if btn("up") else 0
+
+@on("coin", "touch", "hero")
+def collect(self, hero):
+    stage.score += 1
+    remove_actor(self)
+
+def _draw():
+    cls(col("dark_blue"))
+    draw_scene()
+    print(stage.score, 4, 4, col("white"))
+```
+
+The same in Lua: what Python gives by name goes in a table, and `on` takes the
+function last, with or without a filter before it:
+
+```lua
+world.kind("hero", {tile=1, w=8, h=8, hearts=3})
+world.kind("coin", {tile=2, body="area"})
+
+function _init()
+  stage.score = 0
+  stage.hero = spawn("hero", 20, 100)
+  for i = 0, 4 do spawn("coin", 60 + i * 40, 60) end
+end
+
+function _update(dt)
+  local hero = stage.hero
+  hero.vx = btn("right") and 80 or btn("left") and -80 or 0
+  hero.vy = btn("down") and 80 or btn("up") and -80 or 0
+end
+
+on("coin", "touch", "hero", function(self, hero)
+  stage.score = stage.score + 1
+  remove_actor(self)
+end)
+
+function _draw()
+  cls(col("dark_blue"))
+  draw_scene()
+  print(stage.score, 4, 4, col("white"))
+end
+```
+
+`world.kind(name, ...)` says what a kind is, before the first tick:
+
+| prop | is |
+|---|---|
+| `body` | `"character"` (the default): stopped by walls and solid actors. `"area"`: goes through everything and is only touched |
+| `w`, `h` | its box in pixels (8 by 8), whose top-left corner is the actor's `x`, `y` |
+| `solid` | `True`: characters stand on it, are stopped by it, and it pushes and carries them (a platform, a crate). Platforms of one kind that nothing pulls take no notice of each other in a `"side"` view, so one may be made of several pieces. `"tile"`: it is where the tile of a level's first one has the wall flag, as a map's is |
+| `rot` | how `turn` turns its picture: `"none"` (the default) not at all, `"all"` all around, `"left-right"` mirrored when it points left |
+| `gravity` | pixels a second a second, in a `"side"` view: 800 for a character, 0 for an area |
+| `tile`, `tw`, `th`, `scale`, `ox`, `oy` | its picture: a sheet tile, how many across and down, how big, and how far from the box |
+| `layer` | -8 to 7 (0): a higher one draws over a lower; in one layer, the last spawned is on top |
+| `life` | seconds until it goes by itself |
+| `leave` | when it goes out of the bounds, once it has been inside: `"remove"` takes it out, `"event"` tells its handler. One your code puts somewhere else, more than 16 pixels away, has not left |
+| `groups` | a list of names several kinds share: a handler or a loop for the group is for all of them |
+| any other name | a field of its actors' own, with what it starts as (`hearts=3`) |
+
+`spawn(kind, x, y, ...)` answers a live actor at once; more fields may be given
+by name (`spawn("ball", 0, 0, vx=60)`, in Lua `spawn("ball", 0, 0, {vx=60})`). An actor has `x y vx vy` (pixels, and
+pixels a second), `tile flip hidden turn player`, `size` (a percent, 100: its picture
+is drawn as many whole times larger), `rot` and `gravity` (its kind's
+until you write its own: `a.gravity = 200` on the moon), `say` (a text of up to ten letters in a bubble
+over it, or `None`), its kind's own fields, and,
+only read, `tag` (its kind), `cx cy` (the map cell of its middle), `solid` and `live`.
+`size`, `rot` and `say` change its picture alone, never its box.
+A field its kind did not declare is an error. **A removed actor is never
+another**: keep one as long as you like and ask `live`. In the tick it went in
+its fields still read as they were; after that reading them is
+an error, and writing them always does nothing.
+
+`@on(who, event, filter)` above a function makes it the handler (in Lua
+`on(who, event, filter, fn)`). `who` is a
+kind, a group or `stage`, the game itself: `stage` keeps the game's own numbers
+(`stage.score`) and hears what no single actor does.
+
+| event | filter | when | the function takes |
+|---|---|---|---|
+| `"start"` | | the tick after the actor was spawned | `self` |
+| `"timer"` | the timer's name | a `world.later` or `world.every` is due | `self` |
+| `"land"` | | it came down on a wall or a solid actor. One that starts on the floor has not landed | `self` |
+| `"bump"` | a side, or none for any | something stopped it: `side` is `"left"`, `"right"`, `"up"`, or in a `"top"` view `"down"`. Once, until it comes free | `self, side` |
+| `"leave"` | | its box is out of the bounds (`leave="event"`) | `self` |
+| `"touch"` | a kind or a group, or none for any | two actors began to touch | `self, other` |
+| `"untouch"` | the same | they no longer touch, both still there | `self, other` |
+| `"press"` | a button | the actor's `player` pressed it; the stage hears every player | `self, player` |
+| `"receive"` | the message | `send("message")` was called in the tick before | `self` |
+
+Each tick runs `_update`, then moves every actor, then calls the handlers in
+the table's order. For one actor its kind's handlers come first, then its
+groups', then the stage's. An actor removed on the way hears nothing more.
+
+| call | does |
+|---|---|
+| `remove_actor(a)` | takes it out now |
+| `send(message)` | tells every handler of that message, in the next tick: once, however often it is sent |
+| `move_actor(a, dx, dy)` | moves it now, stopped by what stops it |
+| `touching(a, b)` | the actor of the kind, group or actor `b` that `a` overlaps, or `None` |
+| `world.each(kind)` | a loop over a kind's or a group's actors (in Lua `for a in world.each("coin") do`); removing one on the way is fine |
+| `world.count(kind)` | how many there are |
+| `world.within(a, r, kind)`, `world.nearest(a, kind, r)` | a loop over those within `r` pixels of `a`, middle to middle; the closest of them, or `None` |
+| `world.cast(x, y, dx, dy)` | the first thing on the line from `x, y`: an actor, `"wall"`, or `None` |
+| `world.solid(x, y, skip)` | what is solid at a point: a solid actor, `"wall"`, or `None`. `skip`, an actor or a kind, does not count |
+| `world.top(x, y)` | the `y` of the top edge of what is solid there, or `None` |
+| `world.on_floor(a)` | `True` if it stands on a wall or a solid actor |
+| `world.turn(a, d)`, `world.forward(a, n)`, `world.face(a, b)` | turns it `d` degrees clockwise, moves it `n` pixels the way it is turned, turns it towards `b`. `a.turn` is 0 up, 90 right (where it starts); `rot` says whether its picture turns |
+| `world.later(a, secs, name)`, `world.every(a, secs, name)` | a timer on an actor or on `stage`, once or every `secs`; the same name sets it anew, and 0 seconds stops it. A world's timers count seconds of the game, where `moybyte.every` and `moybyte.after` count milliseconds of the clock |
+| `world.pause(on)`, `world.step()` | stops the actors, the timers and the events; lets one tick through |
+| `world.reset()` | takes every actor and timer out; a message already sent is still heard |
+| `load_scene(name)` | the same, then spawns the scene's rows: a row's tag is its kind, and a tag no kind has is a still thing drawing the row's tile, solid where the tile is a wall. A row's flags set the fields of the same names. With no name, the scene the game stands at: its first, until it loads another |
+| `draw_scene()` | draws every actor that is not `hidden`, where you call it in `_draw`, every pixel of its picture: `palt(0, True)` before it makes black see-through, for the rest of the frame |
+| `world.log(on)` | prints each event, its handler and the handler's line |
+| `world.boxes(on)` | `draw_scene` draws each actor's box and name over it |
+
+`actors`, `move_actor_to` and `add_actor` are the classic world's alone: here
+`world.each`, `a.x = ...` and `spawn` do their work. `scene(name)` still reads
+a scene's rows.
+
+---
 
 ## Make it fast (five habits)
 
@@ -568,8 +741,8 @@ it's painting **more pixels than the frame needs**. Five habits keep any cart sm
    with `draw_layer(lay, 0, 0)`. One flat copy replaces `cls` + a full `map()`
    re-render, and it erases last frame's sprites for free. For scrolling worlds make
    the layer wider than the screen and pan with `draw_layer(lay, cam_x, 0)`.
-   (Letter Blitz draws its floor and arena into one layer this way — read where it
-   builds `_bg`.)
+   (Letter Blitz draws its floor and arena into one layer this way — read its
+   `paint_arena`.)
 4. **Lots of sprites? Just call `spr()` in a loop.** The engine coalesces consecutive
    `spr()` calls into one native batch automatically — there is no manual form and you
    do not need one. Likewise one `map()` call always beats drawing tiles one by one.
@@ -585,7 +758,19 @@ it's painting **more pixels than the frame needs**. Five habits keep any cart sm
 
 ## Input
 
-Buttons are named. The canonical set a cart reads is `left, right, up, down, a, b, run`.
+Buttons are named. The canonical set a cart reads is `left, right, up, down, a, b, run`,
+then a pad's other buttons `x, y, l, r, select, start` (moy-spec SPEC.md 7.3, format level
+4), which a cart lists in its manifest's `"buttons"`: the console's touch pad draws a pill
+for each it lists (`runtime/shell/touch_pad.py`, on a touch board and a phone's page alike),
+and `start` reaches only a cart that lists it,
+because it is the console's key. For such a cart, played on an input that has a Select (a
+pad, the touch pad), Start's tap is the game's and Start with Select opens the pause menu,
+as an emulator's does (`Workstation.game_takes_start`); on the T-Deck's keys and a desk
+keyboard Start (Mic, Super) stays the console's, and the game's Start is ENTER, where the
+cart does not read `run` itself (`cart_api.cart_buttons`, which follows the input in use).
+The console's own pause button (the touch pad's pause) is never the
+game's. A match carries
+all thirteen (`docs/netplay_v1.md`).
 
 **Which key is which.** The buttons are the same everywhere; the *keys* differ, because
 a thumb keyboard and a desktop keyboard are not the same instrument:
@@ -596,6 +781,10 @@ a thumb keyboard and a desktop keyboard are not the same instrument:
 | `a` | **L** or **SPACE** | **Z** or **SPACE** |
 | `b` | **K** | **X** |
 | `run` | **ENTER** | **ENTER** |
+| `x` `y` | **O** **I** (above L and K) | **C** **V** |
+| `l` `r` | **Q** **E** (beside W) | **Q** **E** |
+| `select` | **$** (left of ENTER) | **TAB** |
+| `start` | **ENTER**, for a cart that lists it and not `run` | **ENTER**, the same |
 | `stop` | — | **ESC** |
 
 On the T-Deck the left thumb steers and the right thumb fires, both on the home row.
@@ -605,8 +794,9 @@ and comfortable `Z`/`X`, which is PICO-8's layout and every emulator's, so it ge
 those. `SPACE` is jump and `ENTER` is `run` on both.
 
 `run` is also the launcher's **open this cart**, so Enter confirms in menus.
-On a desktop keyboard (the simulator's, the browser's, a BLE one) the letters
-and `SPACE` are buttons only while a game owns the keys; in the shell, the
+On a desktop keyboard (the simulator's, the browser's, a BLE one) the letters,
+`TAB` and `SPACE` are buttons only while a game owns the keys, and the T-Deck's
+pad keys (O I Q E $) the same; in the shell, the
 Editor and the apps they are keys and nothing else, and the arrows, `ENTER` and
 `ESC` navigate. The T-Deck, with no arrows, keeps `WASD` everywhere: on every
 surface where letters do not type they are its directions and no letter, a
@@ -648,11 +838,10 @@ also the single biggest speed lever a port has.
 `"input"` list naming the input groups a cart actually reads — any of `"buttons"`
 (`btn`/`btnp`), `"touch"` (`touch()`), `"keyboard"` (`key`/`keyp`/`textmode`), e.g.
 `"input": ["touch"]` for a touch-only game. It's purely a hint for surfaces that draw
-optional controls (the web view's virtual gamepad + soft-keyboard summon —
-`"buttons"` shows the d-pad + A/B, `"keyboard"` shows the ⌨ toggle; the ☰ console-key
-button always shows, so even a `["touch"]` cart can reach the pause menu — and the
-console's own touch pad beside a game, `runtime/shell/touch_pad.py`, which without
-`"buttons"` is its pause control alone); it changes nothing about
+optional controls (the console's touch pad beside a game, on a touch board and
+on a phone's browser alike, `runtime/shell/touch_pad.py`: `"buttons"` shows the
+stick and A/B, and without it the pad is its pause control alone, so even a
+`["touch"]` cart can reach the pause menu); it changes nothing about
 which calls actually work. **Omit it and every control shows** (today's behavior,
 zero regression) — only declare it once a cart's input is settled.
 
@@ -707,8 +896,10 @@ game (`docs/netplay_lobby_2026-12.md`):
 > **Writing a game that works two-console:** always read `btn(name, 0)` and
 > `btn(name, 1)` with an explicit player number, never bare `btn(name)`, for
 > anything that moves the game. Bare `btn(name)` means "whoever is holding *this*
-> console", which is a different answer on each screen. Keep it for things where
-> that is what you want, like "press anything to restart".
+> console", which is a different answer on each screen. That goes for a menu and
+> for "press anything to restart" too: ask every player,
+> `for p in range(players()): if btnp("a", p): ...`, or one console starts again
+> and the other does not.
 >
 > Two linked consoles run the *same game twice*, one on each screen, and they stay
 > in step by trading only which buttons are held. That works as long as both sides
@@ -1013,14 +1204,15 @@ same here as on any other console that implements the spec.
 | call | does |
 |---|---|
 | `time()` | milliseconds since the cart started |
-| `quit()` | END this cart and return to the launcher (or the editor it was run from). Bind it to a key or an on-screen ✕/back button. Optional: the console's key opens a pause menu with Quit in every mode. (It was a no-op for **Lua** carts until 2026-09-12: libmoy set a snapshot flag that nothing on either tier read back) |
+| `quit()` | END this cart and return to the launcher (or the editor it was run from). Bind it to a key or an on-screen ✕/back button. Optional: the console's key opens a pause menu with Quit in every mode. In a Python cart `sys.exit()` does the same, and `sys.exit("words")` or a code other than 0 ends the cart with that as its error. (It was a no-op for **Lua** carts until 2026-09-12: libmoy set a snapshot flag that nothing on either tier read back) |
 | `pmem(index, value=None)` | persistent memory: `pmem(i)` reads an int, `pmem(i, v)` writes+persists (high scores, saves) |
 | `prefs.get(key)`, `prefs.set(key, value)`, `prefs.clear(key)` | a game's settings: any value JSON carries, under its own key, kept across runs; `None` (Lua `nil`) for a key never set. Every game holds them without asking; an app asks for them with the `prefs` permission. They are Moybyte's, not moy-spec's, and `docs/app_api_v1.md` §5 is their guide |
-| `cfg(key, default=None)` | read a value from the cart's `config.json` — the **"Make it mine"** tuning a kid edits (speed, counts, colors…) — or one the console hands a single run over it (Editor Junior's frame names the `level` to start on) |
+| `cfg(key, default=None)` | read a value from the cart's `config.json` — the **"Make it mine"** tuning a kid edits (speed, counts, colors…) — or one the console hands a single run over it (Editor Junior's frame names the `level` to start on; a module opened with a file reads the file's name as `opened`, `runtime/system/cart_modules.py`) |
 | `col(name_or_index)` | resolve a color **name** (0–15) or int to a `0–63` palette index |
 | `rnd(n=1.0)` | random float in `[0, n)` |
 | `srand(seed=0)` | seed `rnd`: the same seed replays the same sequence on the same tier |
 | `flr(x)` | floor to int |
+| `menuitem(index, label, fn)` | the cart's own row `index` (1 to 5) on the pause card; without a label or a function the row goes. See **The pause card's rows** below |
 | `W`, `H` | canvas size (320, 240) |
 | `wifi` | Python's older, wider door to the radio: **only present** if the cart's manifest `moybyte.permissions` include `"network"` (capability-gated, `#38`), and `None` while that is turned off in Settings. A normal cart has no `wifi` name at all. The way in from every tier is `moybyte.http` under `"http"` (below); a Lua or wasm cart that asks for `"network"` is refused at install and launch, and `moy app check` says so |
 | `net` / `on_net` | **only present** if the cart's manifest `moybyte.permissions` include `"multiplayer"` (capability-gated, `#65`), and `None` while that is turned off in Settings. See **Multiplayer** above |
@@ -1081,6 +1273,52 @@ players: `dev_set(h, "gather=0")` as a game starts, `"gather=1"` back in its
 lobby, which is all that lets consoles on two Wi-Fi channels meet without
 deafening a game under way (`docs/app_api_v1.md` §10 has the port).
 
+**The pause card's rows** (`menuitem(index, label, fn)`, SPEC.md §9, format
+level 5, API level 21): a game puts up to five rows of its own on the
+console's pause card, after Resume, each its label under the game's icon.
+`index` is 1 to 5 and orders them, a label is shown to 24 characters, and a
+call without a label or a function takes the row away. A label the card
+already has (Quit) is the card's. A row chosen gives the run back, and its
+function is called as the next tick starts, before `_update`; what it raises
+is the cart's crash. The rows are the run's: a restart starts with none. The
+same call in Python and in Lua, and what a PICO-8 import's own `menuitem`
+goes to (`PICO8.md` in moy-spec has what differs):
+
+```python
+def _init():
+    menuitem(1, "Skip this level", next_level)
+```
+
+Rows the card would not hold whole on its glass stand behind one row of it,
+Game menu, a second page with the game's rows alone, B back to the first
+(`PauseMenu._holds`: a handheld's 320x240 card holds one such row beside its
+own). In a match either player's card has the rows, and one chosen rides that
+console's next input frame, so both consoles' games hear it in the same tick
+(`docs/netplay_v1.md` §2).
+
+A compiled cart cannot hand over a function, so its rows are
+`moybyte.menuitem(index, label)` (API level 18), chosen as the event
+`moy_menu(index)`: a native module's `void moy_menu(int32_t index)`
+(`sdk/include/moybyte/cart.h`, with `moybyte_menuitem`), a wasm module's the
+message `moy_menu` it reads itself (`moybyte_on`, `moybyte_recv`). A Python
+or Lua cart holds that call too, with a function named `moy_menu`; a cart uses
+one or the other. The row is the Python console's, so a compiled cart that
+imports it keeps the VM (`native/moy_play/moy_play_rule.c`, WHY_IMPORT), as a
+native module's run does; a run the kernel stopped the VM for has no pause
+card. Retro's games put up Choose another game
+(`experiments/retro_go/port/moy_rg_match.c`).
+
+**A match's world, compared** (`moybyte.match_digest(ticks, digest)`, API
+level 19): in a match, a game says its world in a word: `digest`, a 32-bit
+hash of everything its next ticks depend on (0 says nothing), as `ticks` of
+the match's updates left it. The two consoles compare the 28th of every 32
+ticks, so a game says those alone (`ticks % 32 == 28`, up to two updates
+later), and where they differ both screens say Out of sync
+(`docs/netplay_v1.md` §2). 1 where a match took it, 0 outside one. In C it is
+`moybyte_match_digest`, with `MOYBYTE_MATCH_CHECK` and `MOYBYTE_MATCH_AT`
+(`sdk/include/moybyte/cart.h`). Leave out what is each console's own: a high
+score in `pmem`, its settings, what only this screen shows.
+
 ## A compiled cart's Moybyte verbs
 
 A `"runtime": "wasm"` cart imports moy-spec's verbs from module `"moy"`
@@ -1097,11 +1335,62 @@ the boards, the host and the browser run.
 | `moybyte.scenes` | `scene(name, name_n, out, cap)`, `load_scene(name, name_n)`, `scene_name(i, dst, cap)`, `scene_flags(name, name_n, i, dst, cap)` | `scene()`, `scene(name)` and `load_scene(name)` above: the actors as 32-byte records (tile, x, y, flip as `int32`, then the tag cut at 15 bytes), the count answered, -1 for no such scene; an empty name is the active scene, the first at each run. A scene's names and an actor's `flags` object (as JSON text) have their own rows. The live actor world is the cart's own arrays |
 | `moybyte.images` | `image(name, name_n)`, `image_size(h)`, `image_spr(h, x, y)`, `image_sspr(h, sx, sy, sw, sh, dx, dy, dw, dh, colorkey, flip)` | `image(name)`: a handle, 0 for none; its size as `w << 16 \| h`; placed on the draw target (the screen, or the layer `target` chose) under its camera, clip, `pal` and `palt`; `image_sspr` is Python's and Lua's `sspr(img, ...)` with every argument passed |
 | `moybyte.prefs` | `get(key, key_n, json, cap)`, `set(key, key_n, json, json_n)`, `clear(key, key_n)` | `prefs.get`, `prefs.set` and `prefs.clear` (State & utility): a value as its JSON text, its length answered, -8 for a key never set, -7 for text that is no JSON value. `sdk/include/moybyte/cart.h` names them `game_prefs_get`, `game_prefs_set` and `game_prefs_clear` (an app's `prefs_get` is `moybyte.app`'s). The game's run holds a grant with the prefs role, and these are its app-extension rows `prefs_get`, `prefs_set` and `prefs_clear` |
-| `moybyte.app` | `moybyte_award`, `moybyte_progress`, `moybyte_dev_open`, ... | a game's achievements and device handles (`docs/app_api_v1.md` §9, §10): a compiled game that declares it holds a grant of its own, as an app does, under its permissions and their consent |
+| `moybyte.world` | `world_kind`, `world_on`, `world_spawn`, ... | [the event world](#a-compiled-carts-event-world) |
+| `moybyte.app` | `moybyte_award`, `moybyte_progress`, `moybyte_dev_open`, `moybyte_menuitem`, `moybyte_match_digest`, ... | a game's achievements, device handles, rows on the pause card and world in a match (`docs/app_api_v1.md` §9, §10): a compiled game that declares it holds a grant of its own, as an app does, under its permissions and their consent |
 
-A cart declaring `moybyte.scenes`, `moybyte.images` or `moybyte.prefs` keeps
-the VM up (`native/moy_play/moy_play.h`'s rule): the console hands the run its
-scenes and paint images, and makes the grant its prefs are served from. `tests/fixtures/wasm/game_ext.moy` uses every row.
+A cart declaring `moybyte.scenes`, `moybyte.images`, `moybyte.prefs` or
+`moybyte.world` keeps the VM up (`native/moy_play/moy_play.h`'s rule): the
+console hands the run its scenes, its paint images and its world's settings, and
+makes the grant its prefs are served from. `tests/fixtures/wasm/game_ext.moy`
+uses every row but the world's.
+
+### A compiled cart's event world
+
+A compiled game's manifest asks for [the event world](#the-event-world-moybyteworld)
+and sets it up as a script's does, and the module `moybyte.world` holds its
+verbs by the same names behind `world_`: `world.nearest` is `world_nearest`,
+`spawn` is `world_spawn`, `draw_scene` is `world_draw`. It is a preview as the
+rest is, and a wasm module's alone: a native module has none.
+`sdk/include/moybyte/cart.h` declares every row, and
+`tests/fixtures/world2d/parity/main.c` is a whole cart of it.
+
+```c
+enum { CAUGHT, GONE };
+
+void init(void) {
+    world_kind(S("star"), S("{\"tile\": 2, \"w\": 8, \"h\": 8, \"body\": \"area\", \"leave\": \"event\"}"));
+    world_kind(S("basket"), S("{\"tile\": 1, \"w\": 16, \"h\": 8}"));
+    world_on(CAUGHT, S("star"), S("touch"), S("basket"));
+    world_on(GONE, S("star"), S("leave"), S(""));
+}
+
+void world_event(int32_t id, world_actor_t self, int32_t with) {
+    if (id == CAUGHT) score++;
+    world_set(self, WORLD_Y, -20);
+}
+```
+
+`S(s)` is `s, sizeof(s) - 1`: a name crosses as a pointer and its length. What
+is not as in a script:
+
+- **One function hears every event.** A function cannot cross to the console, so
+  `world_on(id, ...)` gives a number and the module's export `world_event(id,
+  self, with)` hears it, in the order a script's handlers are called. `with` is
+  the other actor of a touch or an untouch, the player of a press, or the side
+  of a bump (`WORLD_LEFT`...); `self` is `WORLD_STAGE` for the stage's.
+- **A kind's own fields are the cart's.** `world_kind` takes the engine's props
+  alone, as JSON; what Python would add (`hp=3`) is an array of the cart's
+  indexed by `world_slot(actor)`, set where the actor is spawned.
+  `world_load_scene` writes the actors in the order of the scene's rows, whose
+  own `flags` `moybyte.scenes` reads.
+- **An actor is a number**, 0 for none, and its fields are read and written with
+  `world_get(a, WORLD_VX)` and `world_set`, the texts with `world_get_text` and
+  `world_set_text`.
+- **A loop is a list.** `world_each` and `world_within` fill an array with the
+  actors as they are at the call; a script's loop asks as it goes.
+- What raises an error in a script ends a compiled run with the same words.
+- A cart played in a match gives its own check
+  (`moybyte_match_digest`): `world_digest()` and what it keeps itself.
 
 ---
 

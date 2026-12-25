@@ -1,0 +1,13 @@
+.src/
+.gpsp/
+.pcsx/
+.mame/
+.nestopia/
+.faust/
+roms/
+build/
+*.moy/*.elf
+*.moy/*.wasm
+retro_go.moy/LICENSES.txt
+.clownmdemu/
+.musashi/

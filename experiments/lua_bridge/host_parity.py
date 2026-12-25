@@ -31,13 +31,13 @@ what holds through both:
     STRADDLE, a sprite pair with one side at or past the shed line, which is
     counted and capped (STRADDLES_MAX);
   * the PRNG cursors: EQUAL at the end of every frame that is not a straddle
-    or the frame after one. Every _shed draws three randoms from the shared
+    or the frame after one. Every shed draws three randoms from the shared
     stream, so a straddle offsets the cursors for one frame and nothing else
     may; a second petal shedding in between would hand later petals different
     randoms, and every one of them would then fail the stream;
-  * the final petal state: every float within DRIFT_TOL, `base` exact, and a
-    straddled petal -- one frame behind on one side by construction -- checked
-    to within STRADDLE_PX instead.
+  * the final petal state: every float within DRIFT_TOL, the blossom tile
+    exact, and a straddled petal -- one frame behind on one side by
+    construction -- checked to within STRADDLE_PX instead.
 
 DT is 1/32 for the reason brick_parity.py gives (a dyadic step keeps every
 clock exact in both widths); the run's summary line prints the largest pixel
@@ -61,7 +61,7 @@ if _ROOT not in sys.path:
 from runtime.widgets import Scenes                             # noqa: E402
 from parity_wire import lua_run                     # noqa: E402
 from parity_wire import (decode, same, FloatStats, Lcg, PRNG_LUA,   # noqa: E402
-                         check_prng_twins, ENC_LUA, FakeWs, FLOAT_TOL)
+                         check_prng_twins, ENC_LUA, FakeWs)
 
 _CARTS = os.path.join(_ROOT, "system_carts")
 PY_CART_DIR = os.path.join(_CARTS, "moybyte.sakura.moy")        # the Python original
@@ -69,7 +69,7 @@ LUA_CART_DIR = os.path.join(_CARTS, "moybyte.sakura_lua.moy")   # the #67 A/B tw
 DT = 1.0 / 32.0
 SEED = 0xC0FFEE % 2147483648
 PIXEL_TOL = 1          # a truncated float32 position may land one pixel over
-SHED_LINE = 240 + 4.0  # the cart's `p[1] > H + 4.0`
+SHED_LINE = 240 + 4.0  # the carts' `p.y > H + 4.0`
 STRADDLES_MAX = 3      # shed-line straddles tolerated in a run (1 seen in 600)
 STRADDLE_PX = 3        # a straddled petal, one frame apart: within this
 DRIFT_TOL = 1e-4       # 600 frames of inexact float32 steps: 2.6e-5 seen,
@@ -236,7 +236,7 @@ class PyCart:
 
     def petal_state(self):
         return ([[float(v) for v in p] for p in self.ns["petals"]],
-                float(self.ns["t"]), int(self.ns["base"]))
+                int(self.ns["base"]))
 
 
 # --- Lua side ------------------------------------------------------------------
@@ -285,8 +285,13 @@ do
     if v == nil then return d end
     return v
   end
+  -- the petals in the Python twin's list order
   function __dump()
-    rec("STATE|" .. enc(petals) .. "|" .. enc(t) .. "|" .. enc(base))
+    local rows = {}
+    for i, p in ipairs(petals) do
+      rows[i] = {p.x, p.y, p.speed, p.phase, p.sway, p.shade}
+    end
+    rec("STATE|" .. enc(rows) .. "|" .. enc(blossom))
   end
   function __cursor()
     rec("CUR|" .. enc(__rnd_state))
@@ -341,8 +346,8 @@ class LuaCart:
         return decode(recs[0])
 
     def petal_state(self):
-        _tag, petals, t, base = self._probe("__dump()")
-        return ([[float(v) for v in p] for p in petals], float(t), int(base))
+        _tag, petals, tile = self._probe("__dump()")
+        return ([[float(v) for v in p] for p in petals], int(tile))
 
     def cursor(self):
         return self._probe("__cursor()")[1]
@@ -435,14 +440,10 @@ def _state_same(py_state, lua_state, straddled, stats, verbose):
         if verbose:
             print("  petal count: py=%d lua=%d"
                   % (len(py_state[0]), len(lua_state[0])))
-    if not same(py_state[1], lua_state[1], FLOAT_TOL, stats):
+    if py_state[1] != lua_state[1]:
         ok = False
         if verbose:
-            print("  t: py=%r lua=%r" % (py_state[1], lua_state[1]))
-    if py_state[2] != lua_state[2]:
-        ok = False
-        if verbose:
-            print("  base: py=%r lua=%r" % (py_state[2], lua_state[2]))
+            print("  blossom tile: py=%r lua=%r" % (py_state[1], lua_state[1]))
     return ok
 
 

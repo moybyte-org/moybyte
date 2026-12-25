@@ -97,6 +97,28 @@ _COVER_CACHE_MAX_BYTES = 32 * SIDE * SIDE * 2
 # rebuild after the diet) reads no storage. A cover is at most 64KB and most are
 # a few KB, so this holds every cover a shelf has.
 _COVER_SRC_MAX_BYTES = 512 * 1024
+_TICK_MAX = 1 << 28       # an LRU stamp stays a small int (`_touch`)
+
+
+def _oldest(used):
+    """The key of the LRU `used` (key -> stamp) used longest ago."""
+    best = None
+    low = 0
+    for k in used:
+        t = used[k]
+        if best is None or t < low:
+            best = k
+            low = t
+    return best
+
+
+def _renumber(used, t):
+    """`used`'s stamps numbered again from `t` + 1 in their order; the last
+    one given."""
+    for k in sorted(used, key=used.get):
+        t += 1
+        used[k] = t
+    return t
 # diet: how many newest LRU entries (pictures AND files) SURVIVE the release at
 # cart start -- the visible shelf stays warm, the long tail leaves the heap.
 _COVER_DIET_KEEP = 6
@@ -156,7 +178,7 @@ class _CoverJob:
         # The picture is a ledger cache (moy_mem.COVER), held while it
         # decodes, asked before the decode starts: where the ledger has no
         # headroom for it there is no cover this time, and the size is not
-        # asked for again until a layer is released (`take`,
+        # asked for again until there is room for it (`take`,
         # DeviceCanvas.cache_bytes).
         out = take(cover_png.out_size(div, fmt))
         self.refused = not out.live
@@ -254,7 +276,11 @@ class CoverCache:
         # cart's Image never went away.
         self.icons = {}
         self._cache = {}         # (path, div) -> decoded cover (or None)
-        self._order = []         # LRU keys (oldest first)
+        # The LRUs are stamps (key -> when it was last used, `_touch`), not
+        # ordered lists: a hit writes a small int into a dict that already
+        # holds the key, where a list's remove and append reallocated its
+        # storage mid-session wherever the gc heap's first fit then stood.
+        self._used = {}          # (path, div) -> its stamp
         self._bytes = 0          # bytes of decoded pictures held
         self._jobs = {}          # (path, div) -> the in-flight _CoverJob (at most one)
         self._built = False      # per-frame cover-build budget (see cover_for)
@@ -263,7 +289,8 @@ class CoverCache:
         self._keys = {}          # path -> {div: (path, div)}: one key a cover (`_key`)
         self._buf = None         # the decode scratch, cover_png.WORK bytes
         self._src = {}           # path -> cover file bytes, LRU-bounded
-        self._src_order = []     # LRU keys (oldest first)
+        self._src_used = {}      # path -> its stamp
+        self._tick = 0           # the last stamp given
         self._src_bytes = 0
         self._deferred = False   # a build was pushed past the budget -> stay dirty
         self._seen = True        # idle prefetch armed (see prefetch_tick); True from
@@ -342,12 +369,7 @@ class CoverCache:
         key = self._key(path, div)
         cache = self._cache
         if key in cache and self._held_live(key):
-            order = self._order
-            try:
-                order.remove(key)
-            except ValueError:
-                pass
-            order.append(key)
+            self._touch(self._used, key)
             return cache[key]
         # Per-frame build budget: a TIME slice. Cheap builds all land on the
         # same frame, an expensive one still yields.
@@ -411,12 +433,7 @@ class CoverCache:
         key = (path, c, alpha)
         cache = self._cache
         if key in cache and self._held_live(key):
-            order = self._order
-            try:
-                order.remove(key)
-            except ValueError:
-                pass
-            order.append(key)
+            self._touch(self._used, key)
             return cache[key]
         base = self.cover_for(cart, BASE)
         cv = getattr(self.ws, "sys_canvas", None)
@@ -494,7 +511,7 @@ class CoverCache:
 
     def _take(self, n):
         """A COVER cache of `n` bytes, asked through the system canvas, which
-        asks no more for a size the ledger refused until a layer is released
+        asks no more for a size the ledger refused until it has room for it
         (DeviceCanvas.cache_bytes)."""
         return self.ws.sys_canvas.cache_bytes(n, _mem.COVER)
 
@@ -628,15 +645,15 @@ class CoverCache:
             for k in [k for k in jobs if k[0] in paths]:
                 self._drop_job(k)             # <- FIRST. See above.
             cache = self._cache
-            for k in [k for k in self._order if k[0] in paths]:
-                self._order.remove(k)
+            for k in [k for k in self._used if k[0] in paths]:
+                del self._used[k]
                 img = cache.pop(k, None)
                 if img is not None:
                     self._bytes -= img.nbytes
                     self._free_img(img)
             src = self._src
-            for p in [p for p in self._src_order if p in paths]:
-                self._src_order.remove(p)
+            for p in [p for p in self._src_used if p in paths]:
+                del self._src_used[p]
                 gone = src.pop(p, None)
                 if gone is not None:
                     self._src_bytes -= len(gone)
@@ -645,20 +662,22 @@ class CoverCache:
         for job in self._jobs.values():
             job.drop()
         self._jobs = {}                       # <- FIRST. See above.
-        order = self._order
+        order = self._used
         cache = self._cache
         while len(order) > keep:
-            k = order.pop(0)
+            k = _oldest(order)
+            del order[k]
             img = cache.pop(k, None)
             if img is not None:
                 self._bytes -= img.nbytes
                 self._free_img(img)           # #186: pix + bakes off-heap
         if not order:
             self._bytes = 0
-        sorder = self._src_order
+        sorder = self._src_used
         src = self._src
         while len(sorder) > keep:
-            k = sorder.pop(0)
+            k = _oldest(sorder)
+            del sorder[k]
             gone = src.pop(k, None)
             if gone is not None:
                 self._src_bytes -= len(gone)
@@ -868,34 +887,25 @@ class CoverCache:
         data = self._src.get(path)
         if data is None:
             return None
-        order = self._src_order
-        try:
-            order.remove(path)
-        except ValueError:
-            pass
-        order.append(path)
+        self._touch(self._src_used, path)
         return data
 
     def _src_put(self, path, data):
         """Cache a cover file, LRU-bounded by bytes."""
         cache = self._src
-        order = self._src_order
+        order = self._src_used
         old = cache.get(path)
         if old is not None:
             self._src_bytes -= len(old)
             self._free_src(old)          # #186: a replaced file returns
-            try:
-                order.remove(path)
-            except ValueError:
-                pass
         cache[path] = data
-        order.append(path)
+        self._touch(order, path)
         self._src_bytes += len(data)
-        while order and self._src_bytes > _COVER_SRC_MAX_BYTES:
-            drop = order.pop(0)
-            if drop == path:              # never evict the one just stored
-                order.insert(0, drop)
-                break
+        # never the one just stored: it is the newest, so the oldest of two
+        # or more is another
+        while len(order) > 1 and self._src_bytes > _COVER_SRC_MAX_BYTES:
+            drop = _oldest(order)
+            del order[drop]
             gone = cache.pop(drop, None)
             if gone is not None:
                 self._src_bytes -= len(gone)
@@ -917,19 +927,28 @@ class CoverCache:
         LRU cache and return it."""
         cache = self._cache
         cache[key] = img
-        order = self._order
-        order.append(key)
+        order = self._used
+        self._touch(order, key)
         self.gen += 1
         if img is not None:
             self._bytes += img.nbytes
-        while (len(order) > _COVER_CACHE_MAX_ENTRIES
-               or self._bytes > _COVER_CACHE_MAX_BYTES):
-            old_key = order.pop(0)
+        while order and (len(order) > _COVER_CACHE_MAX_ENTRIES
+                         or self._bytes > _COVER_CACHE_MAX_BYTES):
+            old_key = _oldest(order)
+            del order[old_key]
             old_img = cache.pop(old_key, None)
             if old_img is not None:
                 self._bytes -= old_img.nbytes
                 self._free_img(old_img)   # #186: pix + bakes off-heap
         return img
+
+    def _touch(self, used, key):
+        """`key` of the LRU `used` is the newest. The stamps stay small ints:
+        past _TICK_MAX both LRUs are numbered again in their order."""
+        t = self._tick + 1
+        if t > _TICK_MAX:
+            t = _renumber(self._used, _renumber(self._src_used, 0))
+        used[key] = self._tick = t
 
     def _held_live(self, key):
         """Whether the LRU's entry `key` still holds its picture: a cover the
@@ -939,10 +958,7 @@ class CoverCache:
         if img is None or img.pix.live:
             return True
         self._cache.pop(key)
-        try:
-            self._order.remove(key)
-        except ValueError:
-            pass
+        self._used.pop(key, None)
         self._bytes -= img.nbytes
         self._free_img(img)
         self.gen += 1

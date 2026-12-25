@@ -77,6 +77,7 @@ class Pace:
         if _loop is not None:
             _loop.tick(pl.tick_ms)
         pl.keyp_latch = 0
+        pl.press_at = None
         inp = ws.input
         pl.tick_edges = getattr(inp, "tick_edges", None)
         pl.keep_edges = getattr(inp, "keep_edges", None)
@@ -108,7 +109,13 @@ class Pace:
             flags |= getattr(_moy_play, "UNSIGNED", 0)
         if cart.get("native"):
             flags |= getattr(_moy_play, {"elf": "ELF", "wasm": "WASM"}.get(tier, ""), 0)
+        # The module the run loads, where it is not the manifest's own (a
+        # cart's module for the file it was opened with: the rule reads its
+        # imports, runtime/system/cart_modules.py).
+        main = cart.get("main") if cart.get("opened") else None
         try:
+            if main:
+                return launch(path, paced, flags, main)
             return launch(path, paced, flags) if flags else launch(path, paced)
         except RuntimeError as exc:
             print("PLAY launch:", exc)
@@ -143,6 +150,19 @@ class Pace:
         ws.notices.ask_stop_music(cart)
         return True
 
+    def stop_makes_room(self, run):
+        """True when the load of run `run`, which found no room, is to follow
+        a VM stop, or the question about the music, instead of a refusal: the
+        kernel's verdict asked again (moy_play_stop_again), which kept the VM
+        because the cart fit. The run's `info` then says "stops" or "media"."""
+        again = getattr(_moy_play, "stop_again", None)
+        if not run or again is None:
+            return False
+        try:
+            return again(run) in ("stops", "media")
+        except RuntimeError:
+            return False
+
     def stop_for(self, run, cart, info=None):
         """True when the kernel decided at the launch to stop the VM for the
         run (docs/history/kernel_cartpath_2026-10.md 5.2, the `need` policy: a VM-free
@@ -168,7 +188,11 @@ class Pace:
         resume = getattr(moy_kernel, "resume", None)
         if rec is not None and resume is not None:
             try:
-                resume(rec(cart.get("path")))
+                main = False
+                if cart.get("opened"):
+                    import cart_modules     # loaded: it made this run
+                    main = bool(cart.get(cart_modules.FROM_MAIN))
+                resume(rec(cart.get("path"), main, self._caller_place()))
             except Exception as exc:  # noqa: BLE001 -- a lost place is not a lost run
                 print("PLAY resume:", exc)
         # The VM's heap goes with the stop: every Python service TERMed now,
@@ -181,6 +205,19 @@ class Pace:
         pl._stopping = True
         stop()
         return True
+
+    def _caller_place(self):
+        """The app whose file the launch opens (`Workstation.open`'s
+        caller: Files) as the resume record's `back`: its id, and the
+        place it says it stands on (its `where()`); None for a launch
+        from the home."""
+        ws = self.pl.ws
+        app = getattr(ws, "launch_caller", None)
+        kind = getattr(app, "id", None)
+        if not isinstance(kind, str) or ws.registered_app(kind) is None:
+            return None
+        where = getattr(app, "where", None)
+        return [kind, where() if where is not None else None]
 
     def reopen_failed(self, path):
         """The return start's half of a run the kernel stopped the VM for
@@ -201,6 +238,51 @@ class Pace:
             return False
         self.pl._stopped = (path, info[15], info[7])
         ws.open(cart)
+        return True
+
+    def reopen_main(self, path):
+        """The return start's half of a module's run the kernel stopped the
+        VM for that took the place of its cart's own main (the resume
+        record's `main`, cart_modules.follows) and ended by its own door,
+        its quit(): the main of the cart at `path` opens again, as
+        `Spine.end_run` opens it with the VM up. A run that ended any other
+        way (the dev channel's `end`, the shell's `kill`, a Ctrl-C) leaves
+        the launcher. True when it opened."""
+        info_of = getattr(_moy_play, "info", None)
+        info = info_of() if info_of is not None else None
+        if (info is None or len(info) < 13 or not info[12]
+                or info[10] != _moy_play.END_QUIT):
+            return False
+        ws = self.pl.ws
+        cart = next((c for c in ws.carts.all if path and c.get("path") == path), None)
+        if cart is None:
+            return False
+        ws.open(cart)
+        return True
+
+    def reopen_caller(self, back):
+        """The return start's half of a run the kernel stopped the VM for
+        that an app's file opened (the resume record's `back`,
+        `_caller_place`) and that ended by its own door, its quit(): that
+        app opens again on the place it stood on (its `back_to`), as
+        `Spine.exit_to_caller` lands on it with the VM up. A run that ended
+        any other way leaves the launcher. True when it opened."""
+        info_of = getattr(_moy_play, "info", None)
+        info = info_of() if info_of is not None else None
+        if (info is None or len(info) < 13 or not info[12]
+                or info[10] != _moy_play.END_QUIT):
+            return False
+        ws = self.pl.ws
+        try:
+            kind, where = back
+            app = ws.registered_app(kind)
+        except (TypeError, ValueError):
+            return False
+        if app is None or not ws.spine.open_app(app):
+            return False
+        to = getattr(ws.app(kind), "back_to", None)
+        if to is not None and where is not None:
+            to(where)
         return True
 
     def bind(self, run):
@@ -291,8 +373,10 @@ class Pace:
         tp = getattr(ws, "tpad", None)
         if tp is not None:
             tp.from_front()             # the holds a finger made in front
-        info = _moy_play.info()
-        if info is None or not info[6]:
+        # This run by its handle: the last launched may be another, a window
+        # opened over this game. No row left is an ended run too.
+        info = _moy_play.info(pl._run_handle)
+        if info is not None and not info[6]:
             # a press beside the game gave it back (pause, or a press off the
             # pad's controls): while a finger is on the touch pad, or the pad
             # is still being painted, the console keeps the frame, and asks
@@ -301,7 +385,10 @@ class Pace:
                 pl._front_want = True
             return False
         ws.reset_canvas_state()
-        ws.spine.exit_to_caller()
+        if info is not None and info[10] == _moy_play.END_QUIT:
+            ws.spine.end_run()          # its own door: quit()
+        else:
+            ws.spine.exit_to_caller()   # `end`, a Ctrl-C: the cable's
         return True
 
     # -- the pause menu's hold (docs/history/look_2026-10.md step 25a) -----------------
@@ -313,11 +400,16 @@ class Pace:
     def pause(self):
         """Hold the run for the pause menu: no tick, no draw, its time() and
         its music stopped where they are (the mix loses its session, which
-        keeps its state unheard), and the keys it kept dropped."""
+        keeps its state unheard), the keys it kept dropped, and the frame
+        the console's again where the kernel had it."""
         pl = self.pl
         if pl.paused_at:
             return
         pl.paused_at = _ticks_ms() or 1
+        if pl.front:
+            # a pause the game asked for (`moybyte.lobby()`), where Super's
+            # press gave no frame back: the console's screen needs its frames
+            _moy_play.front_back()
         pl._pmem_flush()                # a pause persists, as an exit does
         na = _audio_native()
         if na is not None:
@@ -373,6 +465,7 @@ class Pace:
         resume on a press made before it was covered."""
         pl = self.pl
         pl.keyp_latch = 0
+        pl.press_at = None
         if pl.detached:
             return                      # the edges are the front run's
         de = getattr(pl.ws.input, "drop_edges", None)

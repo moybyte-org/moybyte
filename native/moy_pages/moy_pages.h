@@ -43,15 +43,18 @@
 #define MOY_PAGES_BLOCKS (48u)          // blocks held at once
 
 typedef struct {
-    // A 64 KB-aligned heap block with room for `bytes` (whole cache lines)
-    // and the tail; NULL where the heap has none.
+    // A run: 64 KB-aligned memory for `bytes` (whole cache lines) and the
+    // tail, in a heap block of its own; NULL where the heap has none. What
+    // it returns is the run's handle, which every other op takes: the
+    // platform's word, never dereferenced here.
     void *(*run_alloc)(size_t bytes);
     void (*run_free)(void *run);
     // The heap's largest free block.
     size_t (*largest)(void);
     // The bytes of whole pages its free blocks could give as runs, each
-    // block's alignment, tail and size-class rounding left out.
-    size_t (*room)(void);
+    // block's front below its first page and its tail left out, counting only
+    // the `pieces` blocks that give the most.
+    size_t (*room)(uint32_t pieces);
     // The physical page numbers of the pages a run's `bytes` touch, the
     // lines of those bytes under its heap address dropped (no further: the
     // rest of a last page is the heap's).
@@ -71,6 +74,9 @@ typedef struct {
     void (*meta_free)(void *p);
     void (*lock)(void);
     void (*unlock)(void);
+    // The heap bytes the block behind a run of `bytes` holds: its bytes, its
+    // tail and what its size was rounded up by.
+    size_t (*run_held)(void *run, size_t bytes);
 } moy_pages_ops_t;
 
 typedef struct {
@@ -118,12 +124,20 @@ bool moy_pages_free(void *p);
 // code that runs with the caches off (the PSRAM pointer check's wrap).
 extern uintptr_t moy_pages_lo, moy_pages_hi;
 // The bytes a block of pages could be made of now: the whole pages the
-// heap's free blocks hold (moy_pages_ops_t's `room`), at most the window's
-// longest free run; 0 where there is no window. A walk of the heap: for a
+// heap's MOY_PAGES_RUNS free blocks that hold the most hold (moy_pages_ops_t's
+// `room`; a block of more runs is refused), at most the window's longest
+// free run; 0 where there is no window. A walk of the heap: for a
 // decision about a load, not a frame.
 size_t moy_pages_room(void);
 // True for an address inside the window.
 bool moy_pages_owns(const void *p);
+// The heap bytes the block of pages at `p` holds while it lives: each of
+// its runs' heap blocks whole, so a run's tail and the front a plain run
+// keeps before its first page (moy_pages_esp.c, THE RUN'S BLOCK) are counted
+// with its bytes. 0 for any other pointer. What the block costs the heap's
+// free bytes, which the ledger reads as a cache's bytes (moy_mem.h's
+// `held`).
+size_t moy_pages_held(const void *p);
 void moy_pages_stats(moy_pages_stats_t *out);
 
 // The board's window, registered at boot (moy_pages_esp.c); a build with

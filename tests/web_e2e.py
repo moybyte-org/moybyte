@@ -294,10 +294,11 @@ class Host:
         self.httpd.server_close()
 
 
-def serve(site, port):
-    """serve.py over a static `site` (the page's own host), and its base URL."""
+def serve(site, port, *more):
+    """serve.py over a static `site` (the page's own host), and its base URL;
+    `more` its other arguments."""
     import pytest
-    p = subprocess.Popen([sys.executable, "serve.py", str(port), str(site)],
+    p = subprocess.Popen([sys.executable, "serve.py", str(port), str(site), *more],
                          cwd=RUNNER, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     base = "http://127.0.0.1:%d" % port
     for _ in range(50):
@@ -310,6 +311,21 @@ def serve(site, port):
             time.sleep(0.1)
     p.terminate()
     pytest.fail("serve.py never answered")
+
+
+def lan_address():
+    """This machine's address on its network (not loopback), or None: a page
+    there is not a secure context, as a dev server on the LAN is not."""
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))
+        ip = s.getsockname()[0]
+    except OSError:
+        return None
+    finally:
+        s.close()
+    return None if ip.startswith("127.") else ip
 
 
 # What the page's audio played: a tap on its output after the sink
@@ -376,13 +392,20 @@ def ceilinged(steps):
     return out
 
 
+def told(text):
+    """browsershot's output without the worker's line of timings a second,
+    which bury what a page that never started said."""
+    return "\n".join(ln for ln in text.splitlines() if "[moy worker] step " not in ln)
+
+
 def run(tmp_path, name, query, steps, base, profile, env=None, boot_ms=15000,
-        device=None, scheme=None, ua=None, init=None):
+        device=None, scheme=None, ua=None, init=None, timezone=None):
     """One browsershot scenario against `base` in the Chrome profile
     `profile`: (its stdout, every `js` step's value in order). `device` is
     browsershot's phone/tablet shape ({"width", "height", "dpr", "mobile"});
     `scheme` the browser's prefers-color-scheme ("dark" or "light"); `ua`
-    its user agent; `init` script run before every document it loads. The
+    its user agent; `init` script run before every document it loads;
+    `timezone` the browser's time zone, an IANA name. The
     scenario is strict, its ceilings `ceilinged`: a waitFor that runs out
     fails the run at that step."""
     path = tmp_path / ("%s.json" % name)
@@ -396,16 +419,19 @@ def run(tmp_path, name, query, steps, base, profile, env=None, boot_ms=15000,
         scenario["ua"] = ua
     if init:
         scenario["init"] = init
+    if timezone:
+        scenario["timezone"] = timezone
     path.write_text(json.dumps(scenario))
     r = subprocess.run(
         ["node", "browsershot.mjs", str(path), str(tmp_path / ("shots_" + name))],
         cwd=RUNNER, env=dict(os.environ, MOY_BASE=base, MOY_PROFILE=str(profile),
                              **(env or {})),
         capture_output=True, text=True, timeout=300)
-    failed = [ln for ln in r.stdout.splitlines() if ln.startswith("STEP FAILED")
+    out = told(r.stdout)
+    failed = [ln for ln in out.splitlines() if ln.startswith(("STEP FAILED", "boot -> "))
               or "waitFor ran out" in ln]
     assert r.returncode == 0, "browsershot %s failed:\n%s\n...\n%s\n%s" % (
-        name, "\n".join(failed), r.stdout[-4000:], r.stderr[-500:])
+        name, "\n".join(failed), out[-4000:], r.stderr[-500:])
     js = [json.loads(j) for j in re.findall(r"js -> (.*)$", r.stdout, re.M)]
     return r.stdout, js
 

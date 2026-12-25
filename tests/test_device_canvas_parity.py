@@ -2140,7 +2140,9 @@ def test_blit_game_snapshots_the_row_range_and_sync_back_fences_it():
                            112, 40, 2)]
     comp.calls.clear()
     sc.blit_game(gc2, 64, 20, 2, src=(16, 14, 96, 100))
-    assert comp.calls[1] == ("snap", 14 * 128 * 2, 128 * 100 * 2, 96, 100,
+    # the narrower crop snapshots its 100 rows into the 120-row scratch the
+    # last one made, which holds them (take_fold's reuse)
+    assert comp.calls[1] == ("snap", 14 * 128 * 2, 128 * 120 * 2, 96, 100,
                              16, 128, 64, 20, 2)
     # A synchronous snapshot (the engine declined; the C memcpy'd) has
     # nothing in flight to fence. (The DMA arm above is still owed its fence

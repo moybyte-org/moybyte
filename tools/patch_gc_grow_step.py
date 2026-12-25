@@ -16,16 +16,28 @@ allocation still gets an area of its own size. Undefined, the stock doubling
 stands. The heap's ceiling stays the PSRAM ledger's reserve
 (tools/patch_gc_ledger.py).
 
+A request a collect cannot place is not always a full heap: a T-Deck's desk
+kept 265 KB free in pieces of at most 8,240 bytes, and Music's open, asking for
+8,920, added the whole 512 KB step, the room Doom needs beside it (#389). With
+MOYBYTE_GC_GROW_GAP defined too, a capped growth of a heap that still has a
+quarter of the step free adds that many bytes instead, again unless the
+request needs more. A request under a 32nd of the gap (2 KB) grows by the
+step: pieces too small for it are a heap that is full.
+
 Applied by `moybyte_patch_gc_grow_step` in tools/esp32_build_lib.sh, to
 `py/gc.c`. All-or-nothing: the hunk must match exactly once or nothing is
-written and the exit is non-zero. A tree already carrying the marker is left
-as it is. Independent of the other gc patches: no hunk touches their lines.
+written and the exit is non-zero. A tree carrying this version is left as it
+is; one carrying another version is refused, naming the reset
+(tools/patch_key.py). Independent of the other gc patches: no hunk touches
+their lines.
 """
 
 from __future__ import annotations
 
 import os
 import sys
+
+import patch_key
 
 MARKER = "Moybyte: growth step cap"
 
@@ -37,26 +49,52 @@ HUNKS = [
      "    total_heap = (total_heap + BYTES_PER_BLOCK - 1) & (~(BYTES_PER_BLOCK - 1));\n"
      "\n"
      "    #ifdef MOYBYTE_GC_GROW_MAX\n"
-     "    // Moybyte: growth step cap -- an area adds at most MOYBYTE_GC_GROW_MAX\n"
+     "    // %s -- an area adds at most MOYBYTE_GC_GROW_MAX\n"
      "    // bytes; `needed` below still gives a big request its own size.\n"
      "    if (total_heap > (size_t)(MOYBYTE_GC_GROW_MAX)) {\n"
      "        total_heap = (size_t)(MOYBYTE_GC_GROW_MAX);\n"
+     "        #ifdef MOYBYTE_GC_GROW_GAP\n"
+     "        // Room enough, in pieces too small for this request: a small area.\n"
+     "        // Counted a table word (16 blocks, 2 bits each) at a time and only as\n"
+     "        // far as it takes: gc_info's walk of a console's heap is 14 ms.\n"
+     "        size_t want = (size_t)(MOYBYTE_GC_GROW_MAX) / 4 / BYTES_PER_BLOCK, had = 0;\n"
+     "        typedef uint32_t __attribute__((may_alias)) atb_word_t;\n"
+     "        bool gap = failed_alloc >= (size_t)(MOYBYTE_GC_GROW_GAP) / 32;\n"
+     "        for (mp_state_mem_area_t *a = &MP_STATE_MEM(area); gap && a != NULL && had < want; a = NEXT_AREA(a)) {\n"
+     "            const atb_word_t *t = (const atb_word_t *)a->gc_alloc_table_start;\n"
+     "            const atb_word_t *end = t + a->gc_alloc_table_byte_len / 4;\n"
+     "            while (t < end && had < want) {\n"
+     "                uint32_t w = *t++;\n"
+     "                w = ~(w | w >> 1) & 0x55555555u; // a bit for each free block\n"
+     "                if (w == 0x55555555u) {\n"
+     "                    had += 16;\n"
+     "                } else if (w != 0) { // 15 at most: the bits' sum in the top nibble\n"
+     "                    had += ((w & 0x33333333u) + (w >> 2 & 0x33333333u)) * 0x11111111u >> 28;\n"
+     "                }\n"
+     "            }\n"
+     "        }\n"
+     "        if (had >= want) {\n"
+     "            total_heap = (size_t)(MOYBYTE_GC_GROW_GAP);\n"
+     "        }\n"
+     "        #endif\n"
      "    }\n"
-     "    #endif\n"),
+     "    #endif\n" % MARKER),
 ]
 
 
 def apply(mpy_dir):
     """Patch the checkout under `mpy_dir`; returns "patched" or "already", or
-    exits naming the hunk that did not match exactly once."""
+    exits naming the hunk that did not match exactly once, or the reset a
+    tree carrying another version needs."""
     paths = sorted({f for f, _, _, _ in HUNKS})
     texts = {}
     for rel in paths:
         with open(os.path.join(mpy_dir, rel), encoding="utf-8") as fh:
             texts[rel] = fh.read()
-    if all(MARKER in texts[rel] for rel in paths):
+    k, hunks = patch_key.keyed(MARKER, HUNKS)
+    if patch_key.state(texts, MARKER, k, mpy_dir, "gc growth-step patch") == "applied":
         return "already"
-    for rel, name, old, new in HUNKS:
+    for rel, name, old, new in hunks:
         n = texts[rel].count(old)
         if n != 1:
             sys.exit("!! gc growth-step patch did not apply -- %s hunk %r matches %d times "

@@ -51,6 +51,7 @@ def run(src, map_text, config, seed, frames, dt):
     for name in ("award", "progress"):
         ns.setdefault(name, _nothing)
     random.seed(seed)
+    api = set(ns)
     exec(compile(src, "<cart>", "exec"), ns)
     ns["_init"]()
     kid = seed & 0x7FFFFFFF
@@ -63,7 +64,7 @@ def run(src, map_text, config, seed, frames, dt):
         inp.now = held
         ns["_update"](dt)
         ns["_draw"]()
-        print(f, binascii.crc32(world_text(ns).encode()))
+        print(f, binascii.crc32(world_text(ns, api).encode()))
 
 
 run(SRC, MAP, CONFIG, SEED, FRAMES, 1 / 30)  # noqa: F821 -- prepended

@@ -765,8 +765,7 @@ static mp_obj_t mod_wifi_mdns(mp_obj_t host) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_wifi_mdns_obj, mod_wifi_mdns);
 
-// (driver, on, connected, ssid or None, ip or None, last disconnect reason,
-//  the station's interface made this boot)
+// (driver, on, connected, ssid or None, ip or None, last disconnect reason)
 static mp_obj_t mod_wifi_status(void) {
     moy_wifi_state_t st;
     moy_wifi_state(&st);
@@ -778,11 +777,11 @@ static mp_obj_t mod_wifi_status(void) {
                          (unsigned)(st.ip >> 24));
         ip = mp_obj_new_str(b, (size_t)n);
     }
-    mp_obj_t t[7] = {mp_obj_new_bool(st.driver), mp_obj_new_bool(st.on),
+    mp_obj_t t[6] = {mp_obj_new_bool(st.driver), mp_obj_new_bool(st.on),
                      mp_obj_new_bool(st.connected),
                      st.ssid[0] ? mp_obj_new_str(st.ssid, strlen(st.ssid)) : mp_const_none,
-                     ip, MP_OBJ_NEW_SMALL_INT(st.reason), mp_obj_new_bool(st.station)};
-    return mp_obj_new_tuple(7, t);
+                     ip, MP_OBJ_NEW_SMALL_INT(st.reason)};
+    return mp_obj_new_tuple(6, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_wifi_status_obj, mod_wifi_status);
 
@@ -1260,6 +1259,19 @@ static mp_obj_t mod_ota_verify_digest(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_ota_verify_digest_obj, 2, 3, mod_ota_verify_digest);
 
+// ota_signed_tail(tail, keys=None) -> whether a module file whose last bytes
+// are `tail` ends in a trailer a key made (moy_ota.h, a module's ADMISSION).
+static mp_obj_t mod_ota_signed_tail(size_t n_args, const mp_obj_t *args) {
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(args[0], &b, MP_BUFFER_READ);
+    moy_ota_key_t *keys = m_new(moy_ota_key_t, KEYS_MAX);
+    int nk = keys_of(n_args > 1 ? args[1] : mp_const_none, keys, KEYS_MAX);
+    int ok = nk == 0 ? 0 : moy_ota_signed_tail(b.buf, b.len, nk < 0 ? NULL : keys, nk);
+    m_del(moy_ota_key_t, keys, KEYS_MAX);
+    return mp_obj_new_bool(ok);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_ota_signed_tail_obj, 1, 2, mod_ota_signed_tail);
+
 // ota_judge(text, board, require_sig, keys=None) -> None, or why it is refused.
 static mp_obj_t mod_ota_judge(size_t n_args, const mp_obj_t *args) {
     size_t n;
@@ -1528,6 +1540,7 @@ static const mp_rom_map_elem_t moy_net_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_ota_keys), MP_ROM_PTR(&mod_ota_keys_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_verify), MP_ROM_PTR(&mod_ota_verify_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_verify_digest), MP_ROM_PTR(&mod_ota_verify_digest_obj)},
+    {MP_ROM_QSTR(MP_QSTR_ota_signed_tail), MP_ROM_PTR(&mod_ota_signed_tail_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_judge), MP_ROM_PTR(&mod_ota_judge_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_canonical), MP_ROM_PTR(&mod_ota_canonical_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_canonical_c6), MP_ROM_PTR(&mod_ota_canonical_c6_obj)},

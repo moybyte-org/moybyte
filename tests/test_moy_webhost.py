@@ -213,7 +213,7 @@ def test_a_carts_cover_crosses_the_wire_as_its_bytes(tmp_path):
     (root / "hop.moy" / "main.wasm").write_bytes(b"\0asm\1\0\0\0\xff\xfe")
     b = _pull(root)
     assert base64.b64decode(b["hop.moy/cover.png"]["b"]) == data
-    assert "hop.moy/main.wasm" not in b
+    assert b["hop.moy/main.wasm"] is None
 
 
 def test_a_theme_packages_font_crosses_both_ways_as_its_bytes(tmp_path):
@@ -310,11 +310,11 @@ def test_a_loose_file_beside_the_carts_is_not_a_cart(tmp_path):
 def test_an_unreadable_file_is_skipped_not_fatal(tmp_path):
     """A binary asset in a cart folder must not take the whole endpoint down --
     the store is the kid's, and one odd file in it should cost that file. And
-    it is ABSENT, never present and empty."""
+    it is null, never present and empty."""
     root = _store(tmp_path)
     (root / "hop.moy" / "blob.dat").write_bytes(b"\xff\xfe\x00\x01")
     b = _pull(root)
-    assert "hop.moy/blob.dat" not in b
+    assert b["hop.moy/blob.dat"] is None
     assert "hop.moy/main.py" in b, "one bad file killed the rest"
 
 
@@ -324,14 +324,68 @@ def test_an_empty_file_crosses_as_an_empty_value(tmp_path):
     assert _pull(root)["hop.moy/empty.txt"] == ""
 
 
-def test_a_file_that_stops_being_text_ends_its_value(tmp_path):
-    """Decided on the first piece: past it, bytes that cannot be UTF-8 END the
-    value, so the response stays valid JSON holding a short file rather than
-    a pull that dies half way."""
+def test_a_file_is_text_only_to_its_last_byte(tmp_path):
+    """A pull streams 4 KB at a time, so a file that stops being text is found
+    out with some of it sent: its name comes again, null, and the page never
+    holds a part of a file as the file."""
     root = _store(tmp_path)
-    (root / "hop.moy" / "odd.txt").write_bytes(b"a" * 5000 + b"\xff" + b"b" * 10)
-    v = _pull(root)["hop.moy/odd.txt"]
-    assert v == "a" * len(v) and 4096 <= len(v) <= 5000
+    odd = {}
+    for n in (0, 1, 4093, 4094, 4095, 4096, 4097, 5000, 8191, 8192, 100000):
+        for k, tail in enumerate((b"\xff", b"\xff" + b"b" * 5000, b"\xc3", b"\xe2\x82", b"\xed\xa0\x80")):
+            odd["odd%d_%d.txt" % (n, k)] = b"a" * n + tail
+    whole = {"at%d.txt" % n: "a" * n + "\u20ac\u0161" for n in range(4090, 4100)}
+    whole["zeros.gb"] = "\0" * 5000
+    whole["bom.txt"] = "\ufeffa"
+    for name, data in odd.items():
+        (root / "hop.moy" / name).write_bytes(data)
+    for name, text in whole.items():
+        (root / "hop.moy" / name).write_bytes(text.encode())
+    b = _pull(root)
+    assert {n: b["hop.moy/" + n] for n in odd} == dict.fromkeys(odd)
+    assert {n: b["hop.moy/" + n] for n in whole} == whole
+
+
+def _files_host(tmp_path):
+    root = _store(tmp_path)
+    files = root.parent / "files"
+    for rel, data in {"Roms/game.gb": b"rom", "Roms/game.gbc": b"color", "Roms/big.gb": b"a" * (1 << 20) + b"b",
+                      "Recordings/one/part0.pcm": b"\0\1", "Recordings/one/take.json": b"{}",
+                      "Documents/\u0161.md": b"note", ".Trash/x": b""}.items():
+        (files / rel).parent.mkdir(parents=True, exist_ok=True)
+        (files / rel).write_bytes(data)
+    host = wh.WebHost(str(root))
+
+    def one(rel):
+        return host.handle_http("GET", "/files.json?f=" + rel.encode().hex(), b"")
+    return host, str(root), one
+
+
+def test_one_file_or_folder_is_pulled_by_its_path(tmp_path):
+    """What a page asks after a Restore of what it has by name alone."""
+    host, _root, one = _files_host(tmp_path)
+    assert _json(one("Roms/game.gb")) == {"Roms/game.gb": "rom"}
+    assert _json(one("Documents/\u0161.md")) == {"Documents/\u0161.md": "note"}
+    assert _json(one("Roms/big.gb")) == {"Roms/big.gb": None}
+    assert _json(one("Recordings/one")) == {"Recordings/one/part0.pcm": {"b": "AAE="},
+                                            "Recordings/one/take.json": "{}"}
+    assert _json(one("Roms/none.gb")) == {}
+    for bad in ("Roms", ".Trash/x", "../carts/hop.moy", "Roms/../../x", "Roms/a\0b", "Other/x"):
+        assert h_status(one(bad)).endswith(b"400 Bad Request"), bad
+    assert h_status(host.handle_http("GET", "/files.json?f=zz", b"")).endswith(b"400 Bad Request")
+    assert "Roms/game.gbc" in _json(host.handle_http("GET", "/files.json", b""))
+
+
+def test_the_trash_is_answered_by_name_newest_first(tmp_path):
+    from runtime import moy_ufiles as uf
+    host, root, _one = _files_host(tmp_path)
+    assert _json(host.handle_http("GET", "/trash.json", b"")) == {"trash": []}
+    for i, (kind, name) in enumerate((("roms", "game.gb"), ("docs", "\u0161"), ("recordings", "one"))):
+        os.utime(uf.file_path(kind, name, root), (1000 + i, 1000 + i))
+        uf.delete_file(kind, name, root)
+    os.utime(uf.trash_path("recordings", "one", root), (1002, 1002))
+    assert _json(host.handle_http("GET", "/trash.json", b"")) == {"trash": [
+        ".Trash/recordings/one/", ".Trash/docs/\u0161.md", ".Trash/roms/game.gb"]}
+    assert not [rel for rel in _json(host.handle_http("GET", "/files.json", b"")) if "Trash" in rel]
 
 
 def test_a_big_file_is_streamed_in_pieces_and_never_held(tmp_path):
@@ -1124,6 +1178,29 @@ def test_files_json_serves_the_kinds_and_nothing_else(tmp_path):
     assert "application/json" in _head(r)
     assert _json(r) == {"Pictures/sunset.moyimg": "0,1,",
                         "Recordings/take_1/part0.json": "[1]"}
+
+
+def test_files_json_leaves_a_disc_on_the_board(tmp_path):
+    """A PlayStation disc is a `.bin`, which the wire carries as bytes: the
+    page a console serves pulled every one on its card, whole, in base64."""
+    files = tmp_path / "files"
+    (files / "Roms").mkdir(parents=True)
+    (files / "Roms" / "disc.bin").write_bytes(b"\0\xff" * (512 * 1024) + b"\0")
+    (files / "Roms" / "disc.img").write_bytes(b"\0" * (1024 * 1024 + 1))
+    (files / "Roms" / "small.bin").write_bytes(b"\0\xff" * 1000)
+    (files / "Documents").mkdir()
+    (files / "Documents" / "long.txt").write_text("a line\n" * 20000)
+    (files / "Documents" / "all.txt").write_text("x" * (1024 * 1024))
+    got = wh.pack_store(str(files), tops=("Roms", "Documents"))
+    assert sorted(k for k in got if got[k] is not None) == [
+        "Documents/all.txt", "Documents/long.txt", "Roms/small.bin"]
+    assert got["Roms/disc.bin"] is None and got["Roms/disc.img"] is None
+    assert got["Documents/long.txt"] == "a line\n" * 20000
+    # A cart's own data has no such bound.
+    cart = tmp_path / "carts" / "x.moy"
+    cart.mkdir(parents=True)
+    (cart / "data.bin").write_bytes(b"\xff" * (1024 * 1024 + 1))
+    assert "x.moy/data.bin" in wh.pack_store(str(tmp_path / "carts"))
 
 
 def test_files_json_answers_on_a_board_that_has_made_nothing_yet(tmp_path):
@@ -2303,10 +2380,10 @@ def test_a_join_that_never_gets_a_link_fails_and_says_so(tmp_path):
     h = wh.WebHost(str(_store(tmp_path)), port=free_port(),
                    on_failed=lambda: failed.append(h.error))
     h.start()
-    nb._skew_clock(WC_JOIN_MS - 1)
+    nb._skew_clock(WC_JOIN_MS - 1000)        # a second short: the test's own time is real
     h.poll()
     assert failed == [] and h.joining
-    nb._skew_clock(2)
+    nb._skew_clock(1000)
     h.poll()
     assert failed == ["no wifi"]
     assert not h.joining and not h.serving

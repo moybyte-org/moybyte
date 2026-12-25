@@ -1,0 +1,22 @@
+{
+  "format": "moy-1",
+  "version": 1,
+  "title": "Tiny Bag Lua",
+  "id": "moybyte.tiny_bag_lua",
+  "fps": 30,
+  "runtime": "lua",
+  "main": "main.lua",
+  "canvas": "320x240",
+  "extensions": [
+    "moybyte.uitree"
+  ],
+  "description": "Tiny Bag in Lua: the same page over the same game.",
+  "genre": "puzzle",
+  "moybyte": {
+    "type": "game",
+    "permissions": [
+      "graphics",
+      "input"
+    ]
+  }
+}

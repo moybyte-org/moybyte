@@ -107,6 +107,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "moy_platform.h"
+
 enum {
     MOY_EVQ_OK = 0,
     MOY_EVQ_STALE = 1,          // no queue for that pid
@@ -123,7 +125,14 @@ enum {
 // native/os_calls.json's evq_errors says what each tier makes of a code
 // (moy_evq_codes.h).
 
-#define MOY_EVQ_PROCS 24u           // queues at once
+// Queues at once. A board without PSRAM keeps the rows in its one heap's
+// static DRAM ([image] static_dram_max) and runs MOYCORE_SVCS services and a
+// few pages' and shells' processes beside them.
+#if defined(MOY_ON_BOARD) && !defined(MOY_HAS_PSRAM)
+#define MOY_EVQ_PROCS 16u
+#else
+#define MOY_EVQ_PROCS 24u
+#endif
 #define MOY_EVQ_DEPTH 64u           // events a queue holds
 #define MOY_EVQ_SENDER 16u          // ... of one sender's
 #define MOY_EVQ_BATCH 4u            // events a step hands
@@ -246,8 +255,14 @@ uint32_t moy_evq_live(void);
 
 #define MOY_EVQ_WANT_MAIL 0x01u
 #define MOY_EVQ_WANT_POLL 0x02u
-// The VM wanted for `bits` (THE VM'S WAKE), from any task.
-void moy_evq_want(uint32_t bits);
+// The VM wanted for `bits` (THE VM'S WAKE) by process `pid` (0: the console),
+// from any task.
+void moy_evq_want(uint32_t pid, uint32_t bits);
+// How often `pid` has wanted it since its queue opened; the count of the
+// console's own wants, and of those of a process with no queue, where it has
+// none: whose a MOY_SVC_TASKS crossing was. 0 on a board without PSRAM, which
+// plays no run to ask it of and keeps no counts.
+uint32_t moy_evq_asked(uint32_t pid);
 // What is wanted, left set (the loop's question).
 uint32_t moy_evq_wants(void);
 // What is wanted of `mask`, taken (the VM's task, before it does it).

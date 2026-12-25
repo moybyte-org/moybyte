@@ -73,6 +73,21 @@ def test_a_text_past_the_most_keeps_its_first_bytes():
     assert texts() == ["x" * L.TEXT_MAX]
 
 
+def test_a_record_is_text_whatever_was_written():
+    """A game's own bytes in a line, a character cut by the longest text, and
+    the same over the ring's end; a well-formed one is kept as it is."""
+    L.write(L.INFO, None, b"title \xff\xc3( ok\x80")
+    L.write(L.INFO, None, b"\xed\xa0\x80 surrogate, \xc0\xaf overlong")
+    L.write(L.INFO, None, "\u010da\u0161a \u20ac \U0001f600")
+    L.write(L.INFO, None, "x" * (L.TEXT_MAX - 1) + "\u20ac")
+    assert texts() == ["title ??( ok?", "??? surrogate, ?? overlong",
+                       "\u010da\u0161a \u20ac \U0001f600", "x" * (L.TEXT_MAX - 1)]
+    L.init(200)
+    for i in range(60):
+        L.write(L.INFO, None, b"%d \xff\xfe \xe2\x82\xac \xe2\x82" % i)
+        assert texts()[-1] == "%d ?? \u20ac ??" % i
+
+
 # -- process ids -------------------------------------------------------------------
 
 def test_the_kernel_and_the_shell_have_the_first_two_pids():
@@ -219,6 +234,9 @@ before = gc.mem_alloc()
 frame(300)
 print("ALLOC", gc.mem_alloc() - before)
 L.init(4096)
+L.write(6, None, b"title \\xff\\xc3(")      # a board's str takes no such byte
+print("TEXT", L.read()[-1][4])
+L.init(4096)
 p = L.spawn("game")
 L.current(p)
 logging.basicConfig(level=logging.DEBUG)
@@ -246,6 +264,7 @@ def test_on_the_vm_a_write_and_a_log_call_allocate_nothing(tmp_path):
     for tag, x in exes:
         out = _vm(x, tmp_path, tag)
         assert "ALLOC 0" in out, (tag, out)
+        assert "TEXT title ??(" in out, (tag, out)
         assert ("RECS [(6, True, 'root'), (3, True, 'score: lives 0')]") in out, (tag, out)
 
 

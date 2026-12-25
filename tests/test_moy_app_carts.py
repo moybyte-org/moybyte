@@ -52,6 +52,7 @@ LISTED = {
     # head.c's fopen reaches open through the SDK's C library, which a scan of
     # the source does not follow (a built module's rows show it).
     "tests/fixtures/elf/elf_head.moy": (r'^"files" is declared and nothing',),
+    "tests/fixtures/elf/elf_vec.moy": (r'^"files" is declared and nothing',),
     # tests/test_elf_commands.py pins it refused: "nav.open_app -1 EACCES".
     "tests/fixtures/elf/elf_app.moy": (r"^main uses moy_nav_open_app, which needs \"launch\"",),
     # tests/test_wasi_commands.py sets this service's permissions per test and
@@ -60,6 +61,8 @@ LISTED = {
     # An official compiled cart carries its source: the release builds its
     # modules (tools/web_pack.py's built_seed).
     "system_carts/moybyte.sakura_c.moy": (r"not built: `moy app build",),
+    # Its prefs are the Python console's, so it plays through its frame.
+    "tests/fixtures/partypack.moy": (r"plays through the console's Python frame",),
     # tests/test_services_vm_stop.py grants its "pin" round lease:gpio per test.
     "tests/fixtures/elf/elf_svc.moy": (r"^main uses moy_dev_",),
 }

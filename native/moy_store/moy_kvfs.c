@@ -138,10 +138,16 @@ static void kv_quiet(void) {
 // never attempted: littlefs's, the code area's (moy_code.c) and its growth's
 // alike. Every writer of the store runs on the VM's task or hops there (the
 // shell's faces, moy_tty.h; a compiled cart's files, moycore_wasm.c; a native
-// module's, moy_os_files.c; a Lua service's rows), so this is the guard on a
-// rule, not a path anything takes.
+// module's, moy_os_files.c; a Lua service's rows; the web server's,
+// moy_vol_write_on), so this is the guard on a rule, not a path anything
+// takes: a writer on a task of its own asks first (moy_vol.h, THE WRITER'S
+// TASK).
+int moy_kvfs_writes_here(void) {
+    return !esp_ptr_external_ram((const void *)esp_cpu_get_sp());
+}
+
 static bool kv_stack_ok(void) {
-    if (!esp_ptr_external_ram((const void *)esp_cpu_get_sp())) {
+    if (moy_kvfs_writes_here()) {
         return true;
     }
     static bool said;
@@ -254,7 +260,7 @@ static kvol_t *kvol_new(void) {
     if (p == NULL) {
         return NULL;
     }
-    kvol_t *k = moy_kalloc(sizeof(kvol_t), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+    kvol_t *k = moy_kalloc(sizeof(kvol_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
     if (k == NULL) {
         return NULL;
     }
@@ -275,9 +281,9 @@ static kvol_t *kvol_new(void) {
     }
     uint32_t blocks = p->size / 4096;
     #else
-    kvol_t *k = moy_kalloc(sizeof(kvol_t), MOY_KMEM_LIBC | MOY_KMEM_ZERO);
+    kvol_t *k = moy_kalloc(sizeof(kvol_t), MOY_LIFE_KEPT, MOY_KMEM_LIBC | MOY_KMEM_ZERO);
     uint32_t blocks = MOY_KVFS_RAM_BLOCKS;
-    if (k == NULL || (k->ram = moy_kalloc(blocks * 4096u, MOY_KMEM_LIBC)) == NULL) {
+    if (k == NULL || (k->ram = moy_kalloc(blocks * 4096u, MOY_LIFE_KEPT, MOY_KMEM_LIBC)) == NULL) {
         moy_kfree(k);
         return NULL;
     }

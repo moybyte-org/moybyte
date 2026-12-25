@@ -43,6 +43,7 @@ try:
 except ImportError:  # pragma: no cover - host: the ctypes binding
     from runtime import glass_binding as _glass
 import moy_mem as _mem
+import gc as _collector
 
 # THE EDITOR SURFACES ARE IMPORTED AT THEIR FIRST USE (docs/history/kernel_cartpath_2026-10.md
 # section 5.5): the block, map, scene and music editors' UIs and the sprite/icon
@@ -647,8 +648,6 @@ class Workstation:
     _news = None
     _cart_keys = False              # what the input table was told last
     pf_home = None                 # the home frame's split, under perf_capture (home_band)
-    # A soft keyboard the board offers beside its inputs (the browser page's).
-    soft_keyboard = False
     # A panel light Brightness sets: False where there is none to set (the
     # browser page), and the Brightness rows are not offered.
     panel_light = True
@@ -780,6 +779,7 @@ class Workstation:
         # The launcher's RUN in progress (open()): the run's route is HOME,
         # which the Player hands the kernel's stop verdict.
         self.home_launch = False
+        self.launch_caller = None       # the app whose file a launch opens, while it loads
         self.wm = FullscreenStackWM(self)
         # windowed_chrome is a PROPERTY (mode-aware): it is True only in the
         # windowed WM's DESKTOP mode -- see the property below the screen
@@ -1288,6 +1288,8 @@ class Workstation:
         self.confirm = DeleteConfirm(self)   # the question before a cart is deleted
         self.play_sheet = PlaySheet(self)    # #350: fullscreen OS Multiplayer Lobby
         _moybyte.WAKES.lobby = self.play_sheet.open_lobby
+        _moybyte.WAKES.menu = self.procs.menu_item
+        _moybyte.WAKES.digest = self.procs.match_digest
         self.last_input_src = None
         self.same_screen_armed = None
         self._marks_held = False      # a modal turned the focus marks off
@@ -1343,7 +1345,7 @@ class Workstation:
         self._theme_config_layer = None
         # The task manager (runtime/system/tasks_ui.py): the running set and
         # the services, their CPU and memory, Switch to and Close.
-        self._tasks_return = None     # the kind a handheld's task manager goes back to
+        self._tasks_return = None     # the kind a task manager on top goes back to
         # The system APPS are constructed AND registered below, from the
         # declarations (`_init_apps`) -- Paint's indexed document + reflowing
         # chrome, Storybook's compiling decks, Files' user-files gallery and
@@ -1385,6 +1387,8 @@ class Workstation:
         self.app_layers = []
         self._apps_by_id = {}
         self._app_hosts = {}            # id -> the AppHost of an app on the UI verbs
+        # key -> the one host a surface made again per visit takes (ui_host.kept_host)
+        self.kept_hosts = {}
         self.spine._init_apps()
         # The boot logo is a draw-time takeover of the screen content (input still
         # routes to the underlying screen), so it's not in _content_layers.
@@ -1473,6 +1477,14 @@ class Workstation:
         code = self._code_layer
         if code is not None:
             code.release()
+        cards = self._cards_layer
+        if cards is not None:
+            cards.release()
+        for attr in self.EDITOR_PARTS:
+            # a part's host is the console's (`kept_hosts`): it lets go of the part
+            host = getattr(self.built(attr), "_host", None)
+            if host is not None:
+                host.renew()
         for attr in self.EDITOR_PARTS:
             setattr(self, _SLOTS[attr], None)
 
@@ -2065,8 +2077,10 @@ class Workstation:
 
     def open_tasks(self):
         """The task manager (runtime/system/tasks_ui.py): from the system
-        menu and a held console key. On a handheld it goes on top, holding
-        a front game while it shows; on the desk it is a window. Opened while
+        menu and a held console key. Where no desk shows (a handheld, a desk
+        board in console mode) it goes on top, holding a front game while it
+        shows, and back where it was opened from; on the desk it is a
+        window. Opened while
         a notification's banner is up, it takes the banner down and opens on
         the Notifications tab with that one current."""
         self.close_popover()
@@ -2092,7 +2106,7 @@ class Workstation:
             layer.open(note)
             pl = self.run.player
             layer.held = False
-            if self.procs.handheld():
+            if not self.wm.desk_open():
                 self._tasks_return = self.wm.top_kind()
                 if self.wm.top_is_player() and not pl.pace.paused \
                         and self.cart_error is None:
@@ -2130,11 +2144,11 @@ class Workstation:
         run's) shown and given the keys."""
         procs = self.procs
         p = procs.by_key.get(key)
+        if p is None and not self.wm.desk_open():
+            self.close_tasks()          # the front run, under a task manager on top
+            return
         if procs.handheld():
             layer = self.tasks_layer
-            if p is None:
-                self.close_tasks()
-                return
             if layer.held:
                 layer.held = False
                 self.run.player.pace.resume()
@@ -2159,13 +2173,17 @@ class Workstation:
         if procs.handheld():
             self.tasks_layer.held = False
             self.run.player.release_world()
-            self.pause.dismiss()
             if self.wm.stack.remove("desktop"):
                 self.wm.on_nav()
             if self._tasks_return == "desktop":
                 self._tasks_return = self.wm.root_kind()
             procs.gen += 1
             return
+        if not self.wm.desk_open():
+            # console mode on a desk board: the game's exit goes back where
+            # it was launched from, the task manager over it gone with it
+            self.tasks_layer.held = False
+            self._tasks_return = None
         _ck = getattr(self.wm, "close_window_kind", None)
         if _ck is not None:
             _ck("desktop")
@@ -2212,9 +2230,17 @@ class Workstation:
         self.input_kinds = None if kinds is None else dict(kinds)
         self._news = None if kinds is None else getattr(self.input, "news", None)
         if kinds:
-            _ui_draw.input_kind(kinds[0][1])
+            self._input_kind(kinds[0][1])
             self.frame_state.dirty = True
         self.tpad.sync()
+
+    def _input_kind(self, kind):
+        """The input in use becomes `kind` (`ui_draw.input_kind`), and a game's
+        button order follows it (`Player.follow_buttons`)."""
+        _ui_draw.input_kind(kind)
+        p = self.run.player
+        if p is not None and self.run.buttons is not None:
+            p.follow_buttons()
 
     def input_joined(self, source, kind):
         """An input that comes and goes (a gamepad at the browser) arrived:
@@ -2240,7 +2266,7 @@ class Workstation:
         if back is not None:
             kinds[source] = back
         if kind == _ui_draw.input_kind() and kinds:
-            _ui_draw.input_kind(next(iter(kinds.values())))
+            self._input_kind(next(iter(kinds.values())))
             self.frame_state.dirty = True
         self.tpad.sync()
 
@@ -2260,7 +2286,7 @@ class Workstation:
             self.osk.keys_used()
         if kind is not None and kind != _ui_draw.input_kind():
             keys = _ui_draw.hint_kind()
-            _ui_draw.input_kind(kind)
+            self._input_kind(kind)
             if kind == "touch":
                 _ui_draw.hint_kind(keys)
                 if self.bar_layer.focus is not None:
@@ -2332,6 +2358,26 @@ class Workstation:
         return (self.wm.top_is_player() and self.cart_error is None
                 and not self.run.player.is_app()
                 and (not self.wm.desk_open() or self.wm.game_full()))
+
+    def game_takes_start(self):
+        """A game in play whose "buttons" lists start (SPEC.md 7.3), with no
+        pause menu over it, played on an input that has a Select (a pad, the
+        touch pad; the run's order follows the input, `Player.follow_buttons`):
+        Start's tap is the game's, and Start with Select opens the pause menu
+        (`console_input`). On the T-Deck's keys and a desk keyboard, which
+        have none, Start (Mic, Super) stays the console's and the game's
+        Start is Enter."""
+        b = self.run.buttons
+        return (b is not None and b[-1] == "start" and not self.pause.open
+                and (self.plays_fullscreen() or self.game_pauses()))
+
+    def say_start_select(self):
+        """Start became the game's (a game whose "buttons" lists start began,
+        or came back from the pause menu): a short notice of the way to the
+        menu, where the input in use has a Select (`game_takes_start`)."""
+        b = self.run.buttons
+        if b is not None and b[-1] == "start":
+            self.notices.notice("Start + Select: menu", "", "ok", 2500)
 
     def game_pauses(self):
         """The desk's other play Super pauses: the game docked in the
@@ -2745,6 +2791,7 @@ class Workstation:
         _cp = getattr(self.wm, "close_player", None)
         if _cp is not None and self.wm.desk_open():
             _cp()
+        self.run.project.read_only = self.looks_inside(self.cart)
         self.editor_app.open(self.run.project)
         self.editor = None            # rebuild over the file that raised
         self.text.set_menu_view("code")
@@ -3007,16 +3054,25 @@ class Workstation:
         if ed is not None and (self.text.editing_theme or ed.project is self.run.project):
             self.leave_surface("menu")
 
-    def open(self, cart=None, plan=None, chooser=None):
+    def open(self, cart=None, plan=None, chooser=None, caller=None):
         # RUN landing (spec shell_ux_v1.md Section 2): build the workspace + run the
         # cart (`cart`, else the home's selected one) on the desktop, recording the
-        # launcher home as the caller so QUIT pops home. Open to the desktop even if
+        # launcher home as the caller so QUIT pops home, or `caller`, the app
+        # whose file the run opens (Files). Open to the desktop even if
         # the cart failed to start: frame() shows the error panel there so the kid
         # isn't stranded (a silent stay-on-launcher would be a dead end on the
         # device). Authoring is a separate app (the Editor), reached through the
         # home's Make tab or CHANGE, not a tap-mode on the played tabs.
         if self.usb_drive_refuses():
             return
+        # One collect as a launch begins, off the play path as a run's end
+        # is (Player.release_world): what the shell and the run keep from it
+        # (the play record, the run's world and hosts, the bar's and the
+        # window's answers for it) is then made at the foot of the gc heap's
+        # free space, not wherever the desk's garbage had brought first fit,
+        # where it splits the largest free run for as long as it lives
+        # (native/moy_kernel/memory_lifetimes_2026-12.md, section 7).
+        _collector.collect()
         self.close_popover()           # the run is not drawn under a bar popover
         selected = cart if cart is not None else self.launcher.selected()
         self.carts.note_recent(selected)   # every launcher-tap run counts
@@ -3045,7 +3101,7 @@ class Workstation:
         # question's callback and its arguments are made only when it asks,
         # so a launch boxes none of open's locals.
         if self.notices.asks(selected) and self.notices.ask_first(
-                selected, self.open, selected, plan, chooser):
+                selected, self.open, selected, plan, chooser, caller):
             return
         # Several games at once (runtime/shell/procs.py): the front one joins
         # the running set, a game already running comes forward, or the
@@ -3055,15 +3111,17 @@ class Workstation:
         # The run's route is HOME (the launcher is its caller): what lets the
         # kernel stop the VM for it (docs/history/kernel_cartpath_2026-10.md 5.1).
         self.home_launch = True
+        self.launch_caller = caller
         self.run.player.declined = False
         try:
             self.open_workspace(selected, plan=plan, chooser=chooser)
         finally:
             self.home_launch = False
+            self.launch_caller = None
         if self.run.player.declined:
             self.run.player.declined = False      # the shell asked first (ask_stop_music)
             return
-        self.spine.play(self.launcher_layer)   # activate desktop, record caller
+        self.spine.play(caller or self.launcher_layer)   # activate desktop, record caller
 
     def run_script(self, kind, name):
         """RUN a SCRIPT: a bare `.py`/`.lua` file in the vault, which is a cart
@@ -3225,7 +3283,7 @@ class Workstation:
         self._project_return = into_project
         return True
 
-    def open_in_editor(self, cart=None):
+    def open_in_editor(self, cart=None, read_only=None):
         """Open `cart` (default: the launcher selection) in the Editor,
         landing on Config (spec Section 6). The cart is started (ready for
         PLAY) but not shown; the Editor owns its screen until PLAY runs it.
@@ -3236,12 +3294,16 @@ class Workstation:
         from the desk's Projects full screen, the Editor takes its screen
         and its back gives it back (`WindowedWM.hand_screen`). A cart
         that arrived as files is asked first (`Notices.ask_first`), as its
-        launch is: the Editor starts it."""
+        launch is: the Editor starts it. `read_only`: the project writes
+        nothing and an edit is taken back (`ProjectStore.read_only`); None,
+        every door's default, is `looks_inside`'s answer."""
         if cart is None:
             cart = self.launcher.selected()
+        if read_only is None:
+            read_only = self.looks_inside(cart)
         if open_guard.refuse(self, cart):
             return                      # the page this console serves is editing it
-        if self.notices.ask_first(cart, lambda: self.open_in_editor(cart)):
+        if self.notices.ask_first(cart, lambda: self.open_in_editor(cart, read_only)):
             return
         wm = self.wm
         back = None
@@ -3256,6 +3318,7 @@ class Workstation:
             # cart lands on rather than opening the Editor over an empty project.
             self.spine.play(self.launcher_layer)
             return
+        self.run.project.read_only = read_only
         self.editor_app.open(self.run.project)
         if projects:
             # A full-screen Projects hands its screen to the Editor (owner,
@@ -3263,6 +3326,18 @@ class Workstation:
             wm.hand_screen("projects", "menu", self.home.open_projects)
         if back is not None:
             self._editor_from = back + (frozenset(wm.window_kinds()),)
+
+    def looks_inside(self, cart):
+        """Whether the Editor opens `cart` read-only (`ProjectStore.read_only`):
+        a cart whose manifest says so (`"moybyte": {"read_only": true}`, the
+        shell's apps), not the user's own (`CartManager.is_own`: a copy
+        never carries the flag), on a store that manages projects, whatever
+        door opens it -- Look inside, See why after a crash, a project
+        file's return (owner, 2026-12-20, #452). The games are there to be
+        changed and carry no flag."""
+        return (bool(getattr(self, "can_manage", True))
+                and (cart or {}).get("read_only") is True
+                and not self.carts.is_own(cart))
 
     def editor_closed(self):
         """The Editor's window closed (its X): an Editor the console-mode
@@ -3567,8 +3642,10 @@ class Workstation:
         # A surface that follows an async state draws again when it moved
         # (`Layer.moved`): Settings' Bluetooth scan, System log and USB drive,
         # the task manager's rows. A static wallpaper would otherwise close the
-        # redraw gate after the first frame and hide what moved.
-        if top is not None and top.moved():
+        # redraw gate after the first frame and hide what moved. Only where
+        # the glass shows it: a minimised or covered window is not drawn, so
+        # the frame it owes would never come and the gate would never close.
+        if top is not None and top.moved() and self.wm.glass_shows(kind):
             return True
         # A verbs page the last painted frame drew coasts on a fling or eases
         # on a glide (`api_moving`): its next frame is due with nothing dirty.
@@ -3748,14 +3825,25 @@ class Workstation:
         music_app.follow(lambda: self.app_context(
             music_app.MusicAppLayer.id, ("nav",)).nav)
 
+    def _pressed(self):
+        """Whether something was pressed, typed or tapped since the last
+        frame, or a page took keys (`ui_draw.KEYS_WAIT`)."""
+        i = self.input
+        p = self.pointer
+        return bool(_ui_draw.KEYS_WAIT[0] or i.any_pressed() or i.typed or (p is not None and p.click))
+
     def frame(self, dt):
         if self._plane is not None:
             self._plane_frame()
         # A slide between two screens owns the glass until it ends
-        # (`screens.Slide`); the frame after it draws whole.
+        # (`screens.Slide`); the frame after it draws whole. A press ends it:
+        # a page's keys act as it is drawn and a game's as it ticks.
         sl = self.screens.slide
-        if sl.phase == 2 and sl.frame():
-            return
+        if sl.phase == 2:
+            if self._pressed():
+                sl.end()
+            elif sl.frame():
+                return
         # DEEP meters (the per-op canvas timers, the batch counters, the DRAWBRK
         # EMA tail) run ONLY under perf_capture -- the measurement-session mode,
         # which follows Settings -> PERF DIAG on device. perf_hud alone keeps
@@ -3870,7 +3958,11 @@ class Workstation:
         # back. Sits BEFORE the redraw gate so it never consumes dirty state. A
         # lockstep match (#65) owns its clock in there: the world moves only on
         # the shared tick, so a frame that tick is not due for holds the last
-        # agreed frame instead of repainting it.
+        # agreed frame instead of repainting it. A frame that a page over the
+        # game took keys on draws all the same: they act as the page is drawn.
+        waits = _ui_draw.KEYS_WAIT[0]
+        if waits:
+            _ui_draw.KEYS_WAIT[0] = False
         procs = self.procs
         procs.frame(dt)               # the running set's games, by their states
         # The front run, taken once for the frame's head: the running set
@@ -3881,7 +3973,7 @@ class Workstation:
         if (self.wm.top_is_player() and player.cart_error is None and not self.pause.open
                 and not self.play_sheet.open
                 and not procs.front_minimised()):
-            if not player.frame_plan(dt):
+            if not player.frame_plan(dt) and not waits:
                 player.tick(dt, render=False)
                 return
         elif player.tick_ms:
@@ -3906,22 +3998,22 @@ class Workstation:
         # overlay always reports animating, so it redraws every frame as before.
         # A picture a card in view waits for, one a frame, before the frame
         # paints: its damage paints it now, and the page is not quiet until
-        # every picture it shows has come (uitree_pics). The Config tab's
-        # pickers are the Editor's one page that shows pictures, and Set up's
-        # theme cards Settings'.
+        # every picture it shows has come (uitree_pics). The Editor's pages
+        # that show pictures are the Config tab's pickers and the Blocks
+        # tab's object tabs, and Set up's theme cards Settings'.
         try:
             for app in self.app_layers:
                 if getattr(app, "view_owed", False):
                     app.idle_step()
                     break
             else:
-                cards = self._cards_layer
+                cards, blocks, st = self._cards_layer, self._block_ui, self._settings_layer
                 if cards is not None and cards.view_owed:
                     cards.idle_step()
-                else:
-                    st = self._settings_layer
-                    if st is not None and st.view_owed:
-                        st.idle_step()
+                elif blocks is not None and blocks.view_owed:
+                    blocks.idle_step()
+                elif st is not None and st.view_owed:
+                    st.idle_step()
         except Exception as exc:  # noqa: BLE001 -- a picture never ends a session
             if not self._idle_warned:
                 self._idle_warned = True
@@ -4044,6 +4136,13 @@ class Workstation:
         # it); the chrome/overlays + cursor then draw on top on the system canvas. The
         # cursor is always the top system layer, so a game-domain content is always
         # composited before it -- reproducing the pre-refactor single composite step.
+        # A run that ends inside this frame's game layer (its exit from the
+        # kernel's front, quit() in its draw) leaves the rest of this stack to
+        # draw over a game that is gone: its canvas is no run's any more, and
+        # compositing it would make again the fold's snapshot its end gave back
+        # (DeviceCanvas.release_fold), a whole game canvas kept at the desk until
+        # the next run.
+        _run_pid = self.run.player.pid
         _prev_domain = None
         # The canvas probes below are re-taken only when a canvas object
         # changes (#66 lever 1): a probe answers for the object, so keying on
@@ -4143,13 +4242,14 @@ class Workstation:
                 if _game_open:                      # close the placement span
                     _view()
                     _game_open = False
-                self._composite_game()
-                _fold_live = True
-                if self.run.player.is_app() and self.bar_layer.tool_band() is not None:
-                    _dsf = self._disarm_fn()        # #190: the band paints the root
-                    if _dsf is not None:
-                        _dsf()
-                    self._draw_tool_band()
+                if _run_pid is None or self.run.player.pid == _run_pid:
+                    self._composite_game()
+                    _fold_live = True
+                    if self.run.player.is_app() and self.bar_layer.tool_band() is not None:
+                        _dsf = self._disarm_fn()    # #190: the band paints the root
+                        if _dsf is not None:
+                            _dsf()
+                        self._draw_tool_band()
             if _fold_live and (layer is not self.cursor_layer or self.pointer_owes()):
                 _dsf = self._disarm_fn()
                 if _dsf is not None:
@@ -4345,7 +4445,8 @@ class Workstation:
                 under.keep(cv, b[0], b[1], b[2], b[3])
                 _pointers.draw(cv, fam, shape, p.x, p.y, px, self.look.pointer_fill)
                 under.drawn(cv)
-                d[0], d[1], d[2], d[3] = b[0], b[1], b[2], b[3]
+                d[0], d[1] = b[0], b[1]
+                d[2], d[3] = b[2], b[3]
 
     def pointer_owes(self):
         """Whether the cursor changes pixels this frame: it is visible, or a

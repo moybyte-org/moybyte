@@ -235,10 +235,17 @@ def ssh(h, password, *args, key=False, methods=None, stdin=None, timeout=30):
                           stdin=None if stdin is not None else subprocess.DEVNULL)
 
 
-def stats(h):
-    h["log"].seek(0)
-    lines = [l for l in h["log"].read().splitlines() if l.startswith("STATS ")]
-    return dict(kv.split("=") for kv in lines[-1].split()[1:]) if lines else {}
+def stats(h, wait=10.0):
+    """The harness's last whole STATS line: a loaded host reads the log
+    before the first one is out, or while one is being written."""
+    deadline = time.time() + wait
+    while True:
+        h["log"].seek(0)
+        lines = [l for l in h["log"].read().splitlines(True)
+                 if l.startswith("STATS ") and l.endswith("\n")]
+        if lines or time.time() >= deadline:
+            return dict(kv.split("=") for kv in lines[-1].split()[1:]) if lines else {}
+        time.sleep(0.05)
 
 
 def test_a_session_that_does_not_sign_in_is_refused(harness):

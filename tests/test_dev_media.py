@@ -59,6 +59,7 @@ def _icy_body():
 
 class _H(http.server.BaseHTTPRequestHandler):
     seen = []
+    script = ["icy"]
 
     def _send(self, body, ctype, extra=()):
         self.send_response(200)
@@ -85,6 +86,16 @@ class _H(http.server.BaseHTTPRequestHandler):
             self.wfile.flush()
             time.sleep(0.4)
             self.wfile.write(body[cut:])
+        elif self.path.startswith("/drop"):
+            # A station that plays a moment: its answers in _H.script, one a
+            # request (an HTTP status, "icy" or "plain"), the last repeated.
+            say = _H.script.pop(0) if len(_H.script) > 1 else _H.script[0]
+            if isinstance(say, int):
+                self.send_response(say)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self._send(MP3, "audio/mpeg", (("icy-name", "Moy FM"),) if say == "icy" else ())
         elif self.path in ("/a.mp3", "/b.mp3"):
             self._send(MP3, "audio/mpeg")
         elif self.path == "/list.pls":
@@ -193,7 +204,9 @@ def test_an_icy_streams_now_playing_text_and_its_station(media, server):
     assert now["rate"] == 44100 and now["channels"] == 2 and now["kbps"] == 128
     pcm = array("h")
     assert _drive(lambda: moybyte.media.now()["title"] == TITLES[1], out=pcm)
-    assert _drive(lambda: _state() == "ended", out=pcm)
+    # The station's line closed: asked for again, never an end of its own.
+    assert _drive(lambda: _state() == "opening" and moybyte.media.now()["tries"] == 1, out=pcm)
+    _as(pid, moybyte.media.stop)
     # The metadata never reached the decoder: what the mix played is the tone.
     assert abs(_freq(pcm, AUDIO.rate()) - 1000) < 20
 
@@ -357,6 +370,142 @@ def test_a_file_seeks_and_a_stream_does_not(media, server, tmp_path):
     _as(pid, lambda: moybyte.media.play(server + "/radio"))
     assert _drive(lambda: moybyte.media.now()["state"] == "playing")
     assert _as(pid, lambda: moybyte.media.seek(1)) is False
+
+
+# Twelve seconds made for these checks (ffmpeg's lavfi and libmp3lame, mono):
+# six of a quiet 440 Hz sine, then six of a 3 kHz sine under noise, so a
+# varying bitrate's frames are small, then large. HALVES is VBR at 44.1 kHz
+# with a Xing header and its table; BARE the same sound at 48 kHz with no
+# header (-write_xing 0); CBR 48 kbit/s at 48 kHz with an Info header.
+_MEDIA = Path(__file__).resolve().parent / "fixtures" / "media"
+HALVES = (_MEDIA / "halves_vbr_44k.mp3").read_bytes()
+BARE = (_MEDIA / "halves_vbr_48k_bare.mp3").read_bytes()
+CBR = (_MEDIA / "halves_cbr_48k.mp3").read_bytes()
+
+
+def _covered(body, cover=300000):
+    """`body` behind an ID3v2.3 tag that carries a title and a picture of
+    `cover` bytes, as a song with its sleeve in it."""
+    pic = b"\0image/png\0\x03\0" + bytes(range(256)) * (cover // 256)
+    frames = (b"TIT2" + (6).to_bytes(4, "big") + b"\0\0" + b"\0Song\0"
+              + b"APIC" + len(pic).to_bytes(4, "big") + b"\0\0" + pic)
+    n = len(frames)
+    return (b"ID3\x03\0\0" + bytes([(n >> 21) & 0x7f, (n >> 14) & 0x7f, (n >> 7) & 0x7f,
+                                      n & 0x7f]) + frames + body)
+
+
+def _untabled(body):
+    """`body` with its Xing or Info header's table flag cleared: the frames
+    and the bytes stay where they are, the table is not one."""
+    k = max(body.find(b"Xing"), body.find(b"Info"))
+    flags = int.from_bytes(body[k + 4:k + 8], "big") & ~4
+    return body[:k + 4] + flags.to_bytes(4, "big") + body[k + 8:]
+
+
+def _headless(body):
+    """`body` from its second frame: no header frame at all."""
+    return body[body.index(body[:2], 4):]
+
+
+def _heard_after_seek(pid, sec):
+    """seek(sec), then (the place it reports, the loudness of the next
+    quarter second, the seconds played from there to the end)."""
+    assert _as(pid, lambda: moybyte.media.seek(sec)) is True
+    at = moybyte.media.now()["at"]
+    pcm = array("h")
+    assert _drive(lambda: _state() == "ended", out=pcm)
+    rate = AUDIO.rate()
+    heard = [v for v in pcm if v]
+    return at, _rms(heard[rate // 8:rate // 8 + rate // 4]), len(heard) / rate
+
+
+_COUNTED = {"a table": (HALVES, 0.7), "no table": (_untabled(HALVES), 1.5),
+            "constant": (CBR, 0.7), "constant, no table": (_untabled(CBR), 0.7)}
+
+
+@pytest.mark.parametrize("name", sorted(_COUNTED))
+@pytest.mark.parametrize("sleeve", [False, True], ids=["bare", "sleeve"])
+def test_a_file_with_its_own_count_has_its_length_at_once_and_seeks_by_it(
+        media, tmp_path, name, sleeve):
+    """A FILE'S LENGTH (moy_media.h): the Xing or Info header's frames are
+    the length probe() answers and the playing file shows from its first
+    frame, with a tag and a large picture ahead of it or none; a seek lands
+    where it says (the quiet half, the loud half, a second from the end),
+    to the share of the bytes where a varying file has no table."""
+    body, near = _COUNTED[name]
+    song = tmp_path / "song.mp3"
+    song.write_bytes(_covered(body) if sleeve else body)
+    assert moybyte.media.probe(str(song))[0] == 12
+    pid = L.spawn("t.count")
+    quiet = loud = None
+    for sec in (3, 9, 11):
+        _as(pid, lambda: moybyte.media.play(str(song)))
+        assert _drive(lambda: moybyte.media.now()["len"] > 0)
+        assert moybyte.media.now()["len"] == 12, name
+        assert moybyte.media.now()["title"] == ("Song" if sleeve else "")
+        # a picture's bytes are not read: the file is read from the tag's end
+        assert N.status()[dev_media._FEED_AT] == (len(_covered(b"")) if sleeve else 0)
+        at, rms, left = _heard_after_seek(pid, sec)
+        assert sec - 1 <= at <= sec, (name, sec, at)
+        assert abs(left - (12 - sec)) < near, (name, sec, left)
+        if sec == 3:
+            quiet = rms
+        elif sec == 9:
+            loud = rms
+    assert loud > 8 * quiet, (name, quiet, loud)
+
+
+@pytest.mark.parametrize("name, exact", [("varying", False), ("constant", True)])
+def test_a_file_with_no_count_has_its_length_from_the_bytes_after_its_tag(
+        media, tmp_path, name, exact):
+    """With no header the length starts as probe()'s, the bytes after the
+    tag at the first frame's bitrate, so a picture in the tag adds nothing
+    to it: a constant bitrate has it at once, a varying one (whose first
+    frame here is its largest) by its end, and a seek near the end lands
+    near the end."""
+    song = tmp_path / "song.mp3"
+    song.write_bytes(_covered(_headless(CBR) if exact else BARE))
+    listed = moybyte.media.probe(str(song))[0]
+    assert listed == 12 if exact else 2 <= listed < 12, (name, listed)
+    pid = L.spawn("t.bare")
+    _as(pid, lambda: moybyte.media.play(str(song)))
+    assert _drive(lambda: moybyte.media.now()["len"] > 0)
+    assert abs(moybyte.media.now()["len"] - listed) <= 1, name
+    assert _drive(lambda: moybyte.media.now()["at"] >= 11)
+    assert 11 <= moybyte.media.now()["len"] <= 13, name
+    at, _rms_, left = _heard_after_seek(pid, 11)
+    assert 10 <= at <= 11 and 0.3 < left < 2.5, (name, at, left)
+
+
+def test_a_file_plays_on_through_the_files_named_after_it(media, tmp_path):
+    """play()'s `then`: the files that follow in the service's list. The
+    first one's end plays the next with nothing asked of the face, one that
+    will not open is passed over, and past the last the run ends; a run
+    whose followers all fail ends after what did play."""
+    a, b = tmp_path / "a.mp3", tmp_path / "b.mp3"
+    a.write_bytes(MP3)
+    b.write_bytes(_covered(HALVES))                     # behind a picture, which is not read
+    gone = str(tmp_path / "gone.mp3")
+    pid = L.spawn("t.then")
+    _as(pid, lambda: moybyte.media.play(str(a), then=[gone, str(b)]))
+    n = moybyte.media.now()
+    assert (n["entry"], n["entries"]) == (0, 3)
+    seen = []
+
+    def on_b():
+        n = moybyte.media.now()
+        if n is not None and n["src"] not in seen:
+            seen.append(n["src"])
+        return n is not None and n["src"] == str(b) and n["state"] == "playing"
+    pcm = array("h")
+    assert _drive(on_b, out=pcm)
+    assert seen == [str(a), str(b)] or seen == [str(a), gone, str(b)], seen
+    assert moybyte.media.now()["len"] == 12
+    assert _drive(lambda: _state() == "ended", out=pcm)
+    heard = len([v for v in pcm if v]) / AUDIO.rate()
+    assert 13.0 < heard < 15.0, heard                   # two seconds, then twelve
+    _as(pid, lambda: moybyte.media.play(str(a), then=[gone]))
+    assert _drive(lambda: _state() == "ended")
 
 
 def test_a_files_place_and_length_and_a_streams_none(media, server):
@@ -533,6 +682,113 @@ def test_a_url_with_no_link_fails_no_network_once_the_dial_ran_out(media, server
     assert e.value.errno == 101 and _H.seen == []
 
 
+PAUSES = (1, 2, 4, 8, 16, 30, 30)
+
+
+def _asked():
+    return sum(p.startswith("/drop") for p, _i in _H.seen)
+
+
+def _lost(server, station, *script):
+    """A station playing whose line has just dropped, its next answers
+    `script`: the pid that plays it."""
+    pid = L.spawn("t.drop")
+    station._link("10.0.0.7")
+    _H.seen.clear()
+    _H.script = ["icy"] + list(script)
+    _as(pid, lambda: moybyte.media.play(server + "/drop"))
+    assert _drive(lambda: _state() == "opening" and moybyte.media.now()["tries"] == 1)
+    assert _asked() == 1
+    return pid
+
+
+def test_a_lost_station_is_asked_again_after_pauses_that_grow_then_given_up(media, server, station):
+    """Each pause passes with nothing asked and no connection held; four
+    minutes after the loss the stream has failed, the reason kept."""
+    from runtime.host import net_binding as nb
+    pid = _lost(server, station, 503)
+    total = 0
+    for i, secs in enumerate(PAUSES):
+        assert moybyte.media.now()["tries"] == i + 1
+        station._skew_clock(secs * 1000 - 400)
+        for _ in range(5):
+            _frame()
+        assert _asked() == i + 1, "asked inside its pause"
+        station._skew_clock(500)
+        want = i + 2
+        assert _drive(lambda: _asked() == want, rounds=200), (i, _asked())
+        total += secs
+        _drive(lambda: (moybyte.media.now() or {}).get("tries") == want, rounds=50)
+    assert _state() == "opening" and total < 240
+    station._skew_clock(240000)
+    assert _drive(lambda: _state() == "failed", rounds=200)
+    end = moybyte.media.last()
+    assert end["err"] == 5 and end["state"] == "failed"
+    asked = _asked()
+    _H.script = ["icy"]                             # Play starts it anew
+    _as(pid, lambda: moybyte.media.play(server + "/drop"))
+    assert _drive(lambda: _state() == "playing") and _asked() == asked + 1
+    assert moybyte.media.now()["tries"] == 0
+    _as(pid, moybyte.media.stop)
+
+
+def test_a_station_that_plays_on_for_a_while_has_its_tries_back(media, server, station):
+    """Its line dropped again and again, 40 s of playing between: every loss
+    is a first one, so it plays for as long as the person lets it."""
+    pid = _lost(server, station, "icy")
+    for n in range(2, 14):
+        station._skew_clock(1100)
+        want = n
+        assert _drive(lambda: _state() == "playing" and _asked() == want, rounds=200), n
+        assert _drive(lambda: (N.status() or [0] * 16)[15] > 0)
+        station._skew_clock(40000)
+        assert _drive(lambda: _state() == "opening"), n
+        assert moybyte.media.now()["tries"] == 1, n
+    _as(pid, moybyte.media.stop)
+
+
+def test_a_station_that_only_ever_plays_a_moment_is_given_up(media, server, station):
+    pid = _lost(server, station, "icy")
+    for _ in range(40):
+        station._skew_clock(10000)
+        if not _drive(lambda: _state() in ("opening", "playing"), rounds=20):
+            break
+        _drive(lambda: _state() != "playing")
+    assert _drive(lambda: _state() == "failed", rounds=200)
+    assert moybyte.media.last()["err"] == errno.ECONNRESET and _asked() < 15
+    assert pid
+
+
+@pytest.mark.parametrize("status", (404, 410, 403))
+def test_a_server_that_says_no_such_stream_is_not_asked_again(media, server, station, status):
+    _lost(server, station, status)
+    station._skew_clock(1100)
+    assert _drive(lambda: _state() == "failed", rounds=200)
+    assert _asked() == 2
+
+
+def test_a_stop_or_another_song_ends_the_waiting_at_once(media, server, station):
+    pid = _lost(server, station, 503)
+    _as(pid, moybyte.media.stop)
+    _frame()
+    assert N.pid() == 0 and _asked() == 1           # the run and its connection gone
+    pid = _lost(server, station, 503)
+    _as(pid, lambda: moybyte.media.play(str(TONE)))
+    _frame()
+    now = moybyte.media.now()
+    assert now["state"] == "playing" and now["tries"] == 0 and _asked() == 1
+
+
+def test_a_plain_urls_end_is_an_end_after_two_more_openings(media, server, station):
+    """With no icy- header and no length nothing says it is a station."""
+    pid = L.spawn("t.plain")
+    station._link("10.0.0.7")
+    _H.seen.clear()
+    _H.script = ["plain"]
+    _as(pid, lambda: moybyte.media.play(server + "/drop"))
+    assert _drive(lambda: _state() == "ended") and _asked() == 3
+
+
 def test_the_media_keys_answer_the_stream_from_a_game_that_owns_the_keys(media, tmp_path):
     """A keyboard's media keys are MEDIA records on the console's table, the
     service's as Super is the console's: the frame's job answers them while a
@@ -601,6 +857,24 @@ def test_the_parsers():
     assert N.list_kind(None, None, "﻿[playlist]\nFile1=a") == 2
     assert N.list_kind("audio/mpeg", "/stream", b"\xff\xfb") == 0
     assert os.path.getsize(TONE) == len(MP3)
+
+
+def test_a_runs_end_wants_the_poll_that_takes_it_out_of_the_running_set(media):
+    """On a board nothing else asks for the poll when music ends (THE VM'S
+    WAKE): rows left in are each counted as holding their memory, and after a
+    few dozen songs no game fits beside music that is long over."""
+    from runtime import scheduler as S
+    pid = L.spawn("t.many")
+    for _ in range(3):
+        moy_evq.wanted(0xff)
+        _as(pid, lambda: moybyte.media.play(str(TONE)))
+        run = N.pid()
+        S.SCHED.figures()
+        assert run in [p for p, _n in S.SCHED.holding()]
+        _as(pid, moybyte.media.stop)
+        S.SCHED.woken()
+        assert run not in [p for p, _n in S.SCHED.holding()]
+        assert run not in S.SCHED.procs or S.SCHED.procs[run].state == S.EXITED
 
 
 def test_the_run_is_on_demand_and_plays_on_through_a_vm_stop(media, tmp_path):

@@ -321,6 +321,36 @@ static mp_obj_t mod_empty_trash(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_empty_trash_obj, 0, 1, mod_empty_trash);
 
+#if MOY_UF_LOG
+// trash_log() -> None, or what this layer did to the trash since the last
+// call: [(verb, kind, name, as), ...] (moy_uf_trash_log)
+static mp_obj_t mod_trash_log(void) {
+    moy_buf_t b = { NULL, 0 };
+    uint32_t n = 0;
+    int rc = moy_uf_trash_log(&b, &n);
+    if (rc) {
+        face_raise_uf(rc);
+    }
+    if (n == 0) {
+        return mp_const_none;
+    }
+    mp_obj_t out = mp_obj_new_list(0, NULL);
+    const char *p = b.p;
+    for (uint32_t i = 0; i < n; i++) {
+        mp_obj_t t[4];
+        for (int k = 0; k < 4; k++) {
+            size_t len = strlen(p);
+            t[k] = mp_obj_new_str(p, len);
+            p += len + 1u;
+        }
+        mp_obj_list_append(out, mp_obj_new_tuple(4, t));
+    }
+    moy_buf_free(&b);
+    return out;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_trash_log_obj, mod_trash_log);
+#endif
+
 // -- the sidecars -----------------------------------------------------------------------------
 
 typedef int (*json_fn)(const char *, const char *, const char *, moy_buf_t *);
@@ -681,6 +711,9 @@ static const mp_rom_map_elem_t moy_ufiles_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_trash_list), MP_ROM_PTR(&mod_trash_list_obj) },
     { MP_ROM_QSTR(MP_QSTR_prune_trash), MP_ROM_PTR(&mod_prune_trash_obj) },
     { MP_ROM_QSTR(MP_QSTR_empty_trash), MP_ROM_PTR(&mod_empty_trash_obj) },
+#if MOY_UF_LOG
+    { MP_ROM_QSTR(MP_QSTR_trash_log), MP_ROM_PTR(&mod_trash_log_obj) },
+#endif
     { MP_ROM_QSTR(MP_QSTR_load_history), MP_ROM_PTR(&mod_load_history_obj) },
     { MP_ROM_QSTR(MP_QSTR_history_ops), MP_ROM_PTR(&mod_history_ops_obj) },
     { MP_ROM_QSTR(MP_QSTR_history_commit), MP_ROM_PTR(&mod_history_commit_obj) },

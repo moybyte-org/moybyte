@@ -47,9 +47,14 @@ import moy_mem as _mem
 from moy_store import pmem_cell as _pmem_cell
 
 
+# What MicroPython's RuntimeError and CPython's RecursionError both say.
+_TOO_DEEP = "maximum recursion depth exceeded"
+
+
 def _err_text(exc):
     """A short, kid-readable one-liner for an exception (type: message). Robust
-    on MicroPython, whose exceptions sometimes stringify oddly."""
+    on MicroPython, whose exceptions sometimes stringify oddly. A recursion
+    that never stopped is said in plain words."""
     try:
         name = type(exc).__name__
     except Exception:  # noqa: BLE001
@@ -58,7 +63,20 @@ def _err_text(exc):
         msg = str(exc)
     except Exception:  # noqa: BLE001
         msg = ""
+    if _TOO_DEEP in msg:
+        return "The program called itself too many times"
+    if name == "Stuck":         # the runaway watch's words, whole (moy_play.guest)
+        return msg
+    if name == "SystemExit":    # sys.exit("words") or sys.exit(3)
+        code = exc.args[0] if exc.args else 0
+        return ("exit %d" % code) if isinstance(code, int) else str(code)
     return (name + ": " + msg) if msg else name
+
+
+def leaves(exc):
+    """Whether what a cart raised is a sys.exit() with nothing to say, which
+    ends it as `quit()` does. One with words or a code is its error."""
+    return isinstance(exc, SystemExit) and not (exc.args and exc.args[0])
 
 
 def rect_in(px, py, rect):
@@ -402,8 +420,8 @@ class SceneWorld:
     the world never drifts the scene's parse cache), and dropped by Scenes.reset() at
     each run's start, so a fresh run always projects from the scene again.
 
-    The declarative floor of #85 Section 8 lives HERE, not in a C engine: the actor
-    blocks compile to plain calls on these verbs -- `actors(tag)` (a SNAPSHOT list, so
+    This is a classic cart's world; a cart that requires `moybyte.world` has the
+    event world in its place (native/moy_world). The actor blocks compile to plain calls on these verbs -- `actors(tag)` (a SNAPSHOT list, so
     a for-each can safely remove during iteration), `touching(a, b)` (AABB over the
     8px tile boxes; `b` an Actor or a tag string), `move_actor`/`move_actor_to`,
     `remove_actor`, `add_actor` -- and the SAME verbs ship in make_api, so a kid who graduates to

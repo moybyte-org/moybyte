@@ -259,6 +259,12 @@ UNIX_MP_R32 := $(UNIX_MP_SRC)/ports/unix/build-moybyte-board/micropython
 UNIX_MP_CFLAGS := -DMICROPY_PY_DEFLATE_COMPRESS=1 -ffp-contract=off -DMICROPY_ENABLE_VM_ABORT=1 \
 	-DMICROPY_FATFS_REENTRANT=1 -DMICROPY_FATFS_SYNC_T=uintptr_t -DMICROPY_FATFS_ENABLE_LFN=2 \
 	-DMOY_CODE_LUA_TEST_KEY=1 -DMP_PLAT_EXEC_ROM=moy_code_exec
+# Its heap is split, as a console's is: the first area is `-X heapsize`'s, and
+# a growth takes up to the environment's MOY_GC_ROOM bytes, none where it is
+# unset (moy_mem_host.c, which MOY_GC_TRACE makes name each growth), with
+# the S3 consoles' step and solo floor. The
+# growth's stock lines call malloc where gc.c declares none, and add to a void
+# pointer, as the esp32 port's compiler takes them.
 # Its floats are computed in SSE registers, at single precision as a board's
 # FPU and the browser's wasm compute them: 32-bit x86 otherwise computes them
 # on the x87 at extended precision, which rounds the same single arithmetic
@@ -267,7 +273,11 @@ UNIX_MP_CFLAGS := -DMICROPY_PY_DEFLATE_COMPRESS=1 -ffp-contract=off -DMICROPY_EN
 UNIX_MP_R32_CFLAGS := $(UNIX_MP_CFLAGS) \
 	-DMICROPY_OBJ_REPR=MICROPY_OBJ_REPR_C \
 	-DMICROPY_FLOAT_IMPL=MICROPY_FLOAT_IMPL_FLOAT \
-	-msse2 -mfpmath=sse
+	-msse2 -mfpmath=sse \
+	-DMICROPY_GC_SPLIT_HEAP=1 -DMICROPY_GC_SPLIT_HEAP_AUTO=1 -DMOY_HOST_GC_GROWS=1 \
+	-DMOYBYTE_GC_GROW_MAX=524288 -DMOYBYTE_GC_GROW_GAP=65536 -DMOYBYTE_GC_SOLO_MIN=65536 \
+	'-DMP_PLAT_ALLOC_HEAP(n)=({ void *moy_host_heap_alloc(__SIZE_TYPE__); moy_host_heap_alloc(n); })' '-DMP_PLAT_FREE_HEAP(p)=__builtin_free(p)' \
+	-Wno-pointer-arith
 UNIX_MP_NATIVE := native
 # Every native module that ships a Makefile fragment. moy_alloc/moy_sd have
 # none (ESP-IDF only) and are skipped by the port's own discovery anyway.
@@ -290,7 +300,7 @@ UNIX_MP_NATIVE := native
 # (docs/history/kernel_appabi_2026-10.md), moy_ui sprint 6's toolkit
 # (docs/history/kernel_toolkit_2026-10.md).
 UNIX_MP_MODULES ?= moy_gfx moy_lua moycore moy_audio moy_web moy_png moy_index moy_spine moy_store moy_elf \
-    moy_glass moy_input moy_net moy_kernel moy_play moy_app moy_ui moy_uitree
+    moy_glass moy_input moy_net moy_kernel moy_play moy_app moy_ui moy_uitree moy_world
 UNIX_MP_INDEX ?= c
 UNIX_MP_JOBS ?= $(shell nproc 2>/dev/null || echo 4)
 
@@ -304,9 +314,15 @@ host-mpy-cross:
 	@$(PYTHON) tools/patch_fatfs_lfn.py $(UNIX_MP_SRC)
 # A FAT file's close is final, as on every board (tools/patch_fatfs_close.py).
 	@$(PYTHON) tools/patch_fatfs_close.py $(UNIX_MP_SRC)
+# A FAT volume's names are UTF-8, as on every board with a card
+# (tools/patch_fatfs_names.py).
+	@$(PYTHON) tools/patch_fatfs_names.py $(UNIX_MP_SRC)
 # The console boards' map growth (tools/patch_map_load.py): a lookup's probe
 # length is part of what a frame costs, so the model grows its maps as they do.
 	@$(PYTHON) tools/patch_map_load.py $(UNIX_MP_SRC)
+# An immediate object past True is a world's actor, as on every console board
+# (tools/patch_actor_value.py).
+	@$(PYTHON) tools/patch_actor_value.py $(UNIX_MP_SRC)
 # A native function raises where bytecode raises and names its line, as on
 # every board (tools/patch_native_lines.py).
 	@$(PYTHON) tools/patch_native_lines.py $(UNIX_MP_SRC)
@@ -317,6 +333,17 @@ host-mpy-cross:
 # gc.big() counts the big byte buffers made on the gc heap, for
 # tests/test_big_alloc.py (tools/patch_gc_big.py).
 	@$(PYTHON) tools/patch_gc_big.py $(UNIX_MP_SRC)
+# The consoles' split heap grows as theirs does: a growth capped at the step
+# (tools/patch_gc_grow_step.py), a big request in an area of its own
+# (tools/patch_gc_solo.py). Only the boards' object model defines them.
+	@$(PYTHON) tools/patch_gc_grow_step.py $(UNIX_MP_SRC)
+	@$(PYTHON) tools/patch_gc_solo.py $(UNIX_MP_SRC)
+# A sweep frees a grown area only when no block of it is live, as every
+# board's does (tools/patch_gc_empty_area.py).
+	@$(PYTHON) tools/patch_gc_empty_area.py $(UNIX_MP_SRC)
+# Each area keeps where its runs of free blocks start, as every board's does
+# (tools/patch_gc_run_hints.py): part of the header a growth pays for.
+	@$(PYTHON) tools/patch_gc_run_hints.py $(UNIX_MP_SRC)
 	@$(MAKE) --no-print-directory -C $(UNIX_MP_SRC)/mpy-cross -j$(UNIX_MP_JOBS)
 
 .PHONY: unix-micropython
@@ -339,6 +366,10 @@ unix-micropython: host-mpy-cross
 # this proves the parity of a stale snapshot.
 	@for m in $(UNIX_MP_MODULES); do \
 	    ln -sfn $(abspath $(UNIX_MP_NATIVE))/$$m $(UNIX_MP_USERMODS)/$$m; done
+# A build killed mid-compile leaves an empty object newer than its source, which
+# make takes as built and the link then finds nothing in.
+	@find $(UNIX_MP_SRC)/ports/unix/build-moybyte $(UNIX_MP_SRC)/ports/unix/build-moybyte-board \
+	    -name '*.o' -size 0 -delete 2>/dev/null || true
 # The frozen bytecode carries a SUPPLEMENTARY qstr enum: every name the frozen
 # modules use that the compiled pool does not already have. A usermod that adds
 # or drops one of those names moves it across that boundary, and upstream's own
@@ -365,6 +396,9 @@ unix-micropython: host-mpy-cross
 	    USER_C_MODULES=$(abspath $(UNIX_MP_USERMODS)) -j$(UNIX_MP_JOBS)
 	@echo "$(UNIX_MP_INDEX)" > $(UNIX_MP_SRC)/ports/unix/build-moybyte/moy_index_impl
 	@echo "$(UNIX_MP_CFLAGS)" > $(UNIX_MP_SRC)/ports/unix/build-moybyte/moy_cflags
+# The sources each build compiled, by sha256 (tests/unix_mp.py's write_stamp):
+# a source rewritten with the same bytes after the link is not a stale build.
+	@$(PYTHON) tests/unix_mp.py --stamp $(UNIX_MP_SRC)/ports/unix/build-moybyte
 	@echo "desktop MicroPython with the native usermods: $(UNIX_MP)"
 	@if echo 'int main(void){return 0;}' | cc -m32 -x c - -o /dev/null 2>/dev/null; then \
 	  $(MAKE) --no-print-directory -C $(UNIX_MP_SRC)/ports/unix \
@@ -375,6 +409,7 @@ unix-micropython: host-mpy-cross
 	    USER_C_MODULES=$(abspath $(UNIX_MP_USERMODS)) -j$(UNIX_MP_JOBS) && \
 	  echo "$(UNIX_MP_INDEX)" > $(UNIX_MP_SRC)/ports/unix/build-moybyte-board/moy_index_impl && \
 	  echo "$(UNIX_MP_R32_CFLAGS)" > $(UNIX_MP_SRC)/ports/unix/build-moybyte-board/moy_cflags && \
+	  $(PYTHON) tests/unix_mp.py --stamp $(UNIX_MP_SRC)/ports/unix/build-moybyte-board && \
 	  echo "...and in the boards' object model (32-bit, REPR_C, one GIL): $(UNIX_MP_R32)"; \
 	else \
 	  echo "no 32-bit C toolchain (gcc-multilib): the boards' object-model build is skipped"; \

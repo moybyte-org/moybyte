@@ -105,9 +105,10 @@ class P4SystemCanvas(SystemCanvas):
             self.set_strips = ss
             self.strip_moved = comp.strip_moved
         # A compositor that queues a frame's show behind its stamp shows the
-        # landed ones when asked mid-draw: the WM asks once a drag's restore
-        # has run, so the refresh that takes a stamped frame on glass comes
-        # before the next frame claims the buffer it leaves.
+        # landed ones when asked mid-draw: the WM asks before a drag's
+        # restore and once it has run, so the refresh that takes a stamped
+        # frame on glass comes before the next frame claims the buffer it
+        # leaves.
         sl = getattr(comp, "show_landed", None)
         if sl is not None:
             self.show_landed = sl
@@ -277,6 +278,12 @@ class P4SystemCanvas(SystemCanvas):
 
     # -- the native composite hooks (probed via getattr by the shared code) ----
 
+    def _land_marked(self):
+        """A game this frame marked already (another window's) lands before
+        the next one's frame takes the scratch it is painted from."""
+        if getattr(self._comp, "rotated", False):
+            self._comp.disarm_scale_fold()
+
     def blit_game(self, gc, ox, oy, scale, defer=None, src=None):
         # A cart-declared VIEW (`view(w, h)`, e.g. celeste's 128x128 p8 screen):
         # crop the source rect into a scratch layer via one dest-clipped blit565
@@ -284,6 +291,7 @@ class P4SystemCanvas(SystemCanvas):
         # scratch through the normal path below -- the PPA's scaled-fit check
         # passes and the composite reads a SMALLER source than the full canvas.
         if src is not None and self._gfx is not None:
+            self._land_marked()
             fb0 = getattr(gc, "flush_batch", None)
             if fb0 is not None:
                 fb0()
@@ -306,7 +314,9 @@ class P4SystemCanvas(SystemCanvas):
         """A run's end (SystemCanvas.release_fold), and this canvas's own
         buffers sized to the game: the cart view's crop and the rotated
         compositor's copy of the game (`drop_scratch`), each waited out
-        first and made again by the next game frame that needs it."""
+        first and made again by the next game frame that needs it. The PPA's
+        copy engine goes with them (`moy_ppa.copy_release`), but on the
+        rotated compositor, whose desk frames copy with it too."""
         SystemCanvas.release_fold(self)
         scr = self._view_crop
         if scr is not None:
@@ -317,6 +327,9 @@ class P4SystemCanvas(SystemCanvas):
         drop = getattr(self._comp, "drop_scratch", None)
         if drop is not None:
             drop()
+        free = getattr(self._ppa, "copy_release", None)
+        if free is not None and not getattr(self._comp, "rotated", False):
+            free()
 
     def _blit_game_full(self, gc, ox, oy, scale, defer=None):
         """wm_paint._blit_game's device path (#58/#73): integer-scale the
@@ -439,19 +452,21 @@ class P4SystemCanvas(SystemCanvas):
         return (n + 3 * line - 1) & -line
 
     def present_frame(self, cf, view, gc, ox, oy, scale, src=None,
-                      defer=False):
+                      defer=None):
         """Show a compiled cart's blit565 frame where blit_game would have
         composited the game canvas: `view` is the frame the CartFrame `cf`
         owes or keeps (the game canvas `gc`'s size), `src` the cart's view
-        rect, `defer` blit_game's -- the composite may be the frame's last
-        write. The Waveshare scales `view` itself: its deferred composite
-        is a "game" show, fenced before the cart's next hook as the canvas's
-        is. The rotated compositor's quiet-frame op outlives that fence, so
-        it scales the snapshot. CRISP PIXELS does not apply: the bilinear
-        scale is the frame's either way. False when it cannot take the
-        frame -- a palette frame, a geometry the PPA cannot place, more patch
-        rows than the picture holds, no scratch: the caller settles it into
-        the canvas and composites as ever."""
+        rect, `defer` blit_game's: True, the composite may be the frame's last
+        write; False, the console paints over it, so it lands now; None,
+        whoever paints over it says so (`disarm_scale_fold`). The Waveshare
+        scales `view` itself: its deferred composite is a "game" show, fenced
+        before the cart's next hook as the canvas's is. The rotated
+        compositor's quiet-frame op outlives that fence, so it scales the
+        snapshot. CRISP PIXELS does not apply: the bilinear scale is the
+        frame's either way. False when it cannot take the frame -- a palette
+        frame, a geometry the PPA cannot place, more patch rows than the
+        picture holds, no scratch: the caller settles it into the canvas and
+        composites as ever."""
         ppa = self._ppa
         gw = gc.w
         gh = gc.h
@@ -471,6 +486,7 @@ class P4SystemCanvas(SystemCanvas):
         if (ox < 0 or oy < 0 or ox + vw * scale > self.w
                 or oy + vh * scale > self.h):
             return False
+        self._land_marked()
         base = self._snap_room(n)
         pic_n = 2 * gw * self.PATCH_ROWS
         scr = cf.scratch(base + pic_n)
@@ -505,6 +521,8 @@ class P4SystemCanvas(SystemCanvas):
                                True, frame=(sx, sy, vw, vh, self._pic,
                                             self.PATCH_ROWS,
                                             self._fr_patches, npatch))
+                if defer is False:
+                    comp.disarm_scale_fold()
         except (OSError, ValueError) as exc:
             print("Moybyte P4 frame composite refused -> canvas:", exc)
             ppa.sync()

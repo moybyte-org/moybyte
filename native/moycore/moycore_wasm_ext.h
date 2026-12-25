@@ -50,6 +50,9 @@
 //   prefs rows, served from the grant the Player makes a game's run
 //   (native/moy_app/moy_app_wasm.h's moy_app_wasm_prefs_*); a negative
 //   answer is moy_app.h's code negated.
+//   moybyte.world
+//     The 2D event world: moycore_world_wasm.h, its rows and its tick. A build
+//     without native/moy_world has none of its rows.
 //
 // A name and a buffer are a pointer and its length ('*~'), never
 // NUL-terminated; an answer longer than its buffer is cut, its whole length
@@ -80,7 +83,8 @@
 #define MOYCORE_EXT_SCENES 1u
 #define MOYCORE_EXT_IMAGES 2u
 #define MOYCORE_EXT_PREFS  4u
-#define MOYCORE_EXT_COUNT  3u
+#define MOYCORE_EXT_WORLD  8u
+#define MOYCORE_EXT_COUNT  4u
 
 static const char MX_ITEM[] = "moy: an import called from a par item";
 
@@ -154,6 +158,23 @@ static int32_t mx_image_size(void *e, int32_t h)
     return (int32_t)((w & 0xFFFFu) << 16 | (ht & 0xFFFFu));
 }
 
+// Before a draw on the target: a frame the screen lacks is written first (a
+// JavaScript engine's frame never stays in the cart's memory).
+static void mx_drawn(moy_wasm *w)
+{
+#ifndef MOY_WASM_JS
+    if (w->target == w->screen && (w->owed || w->kept)) {
+        if (!w->owed) {
+            w->owed = w->kept;
+            w->kept = NULL;
+        }
+        moy_wasm_settle(w);
+    }
+#else
+    (void)w;
+#endif
+}
+
 // libmoy's moy_bitmap_sspr, as a Python and a Lua cart's sspr(image, ...)
 // draw: through the target's store, palt, camera and clip; image_spr is its
 // whole picture at 1:1.
@@ -166,17 +187,7 @@ static void mx_image_draw(void *e, int32_t h, int32_t sx, int32_t sy, int32_t sw
     const uint8_t *pix = w ? moycore_image_pix(h, &iw, &ih) : NULL;
     moy_bitmap b;
     if (pix == NULL) return;
-#ifndef MOY_WASM_JS
-    // A frame the screen lacks is written first (a JavaScript engine's
-    // frame never stays in the cart's memory).
-    if (w->target == w->screen && (w->owed || w->kept)) {
-        if (!w->owed) {
-            w->owed = w->kept;
-            w->kept = NULL;
-        }
-        moy_wasm_settle(w);
-    }
-#endif
+    mx_drawn(w);
     b.pix = pix;
     b.w = (int)iw;
     b.h = (int)ih;
@@ -233,6 +244,10 @@ static int32_t mx_prefs_clear(void *e, const uint8_t *key, uint32_t n)
     return moy_app_wasm_prefs_clear ? moy_app_wasm_prefs_clear(e, key, n) : MX_ABSENT;
 }
 
+#if MOYCORE_WORLD
+#include "moycore_world_wasm.h"
+#endif
+
 // -- the tables ---------------------------------------------------------------
 
 // Each in strcmp order of its names, which WAMR's sorted registration takes
@@ -265,6 +280,11 @@ static const moy_wasm_ext MOYCORE_EXTS[MOYCORE_EXT_COUNT] = {
     { MX_NAMES[0], MX_SCENES, MX_ROWS(MX_SCENES) },
     { MX_NAMES[1], MX_IMAGES, MX_ROWS(MX_IMAGES) },
     { MX_NAMES[2], MX_PREFS, MX_ROWS(MX_PREFS) },
+#if MOYCORE_WORLD
+    { MX_NAMES[3], MX_WORLD, MX_ROWS(MX_WORLD) },
+#else
+    { MX_NAMES[3], NULL, 0 },
+#endif
 };
 
 // The extensions of `mask` (the ones the cart declares) into `out`, which

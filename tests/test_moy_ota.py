@@ -558,6 +558,20 @@ def test_a_release_s_own_index_is_beside_its_manifest(board):
                                        .rsplit("/", 1)[0] + "/carts-tdeck.json")
 
 
+def test_the_offer_s_index_is_beside_the_manifest_that_offers_it(board, monkeypatch):
+    """An update to another channel, and a dev build's to a release, take
+    the offered image's add-on from that image's release, not from the
+    running one's (own_index)."""
+    board.u.poll_online = lambda: True
+    monkeypatch.setattr(board.mod.moy_net, "ota_check", lambda *_a: (0, "{}"))
+    for dev in (False, True):
+        board.mod.FIRMWARE_DEV = dev
+        for ch in ("stable", "unstable"):
+            board.u.check_online(ch)
+            assert board.u.offer_index() == (board.mod.default_manifest_url(ch)
+                                             .rsplit("/", 1)[0] + "/carts-tdeck.json")
+
+
 def test_a_dev_build_reads_the_dev_channel_s_index(board):
     """A build no release published (no channel chosen at build) reads the
     index the dev site publishes from dev's tree: its release's would list

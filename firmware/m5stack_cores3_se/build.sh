@@ -44,14 +44,25 @@ moybyte_patch_gc_meters
 # The mark rejects a word outside the heap's areas before it walks them:
 # every board takes it (tools/patch_gc_ptr_bounds.py, #363).
 moybyte_patch_gc_ptr_bounds
+# A sweep frees a grown area only when no block of it is live: every board
+# takes it (tools/patch_gc_empty_area.py, #389).
+moybyte_patch_gc_empty_area
 # The mark stack in PSRAM, 4096 deep: every board with PSRAM takes it
 # (tools/patch_gc_stack_psram.py, #363).
 moybyte_patch_gc_stack_psram
 moybyte_patch_slice_store
+# A recursion at its limit keeps the stack its C needs: every board takes it
+# (tools/patch_stack_margin.py).
+moybyte_patch_stack_margin
 moybyte_patch_fatfs_lfn
 moybyte_patch_fatfs_close
+# A FAT volume's names are UTF-8: every board that carries FAT takes it
+# (tools/patch_fatfs_names.py).
+moybyte_patch_fatfs_names
 moybyte_patch_import_cache
 moybyte_patch_map_load
+# A world's actor is a value (tools/patch_actor_value.py): every console takes it.
+moybyte_patch_actor_value
 # The gc heap's areas are the PSRAM ledger's (native/moy_kernel/memory_budget.md
 # section 4.2): pages where they can be, the reserve kept for the C side.
 moybyte_patch_gc_ledger
@@ -61,6 +72,9 @@ moybyte_patch_gc_grow_step
 # A grown area gives its free tail back at a sweep, past
 # MOYBYTE_GC_SHRINK_MIN (mpconfigboard.h, #386).
 moybyte_patch_gc_shrink_tail
+# A request of MOYBYTE_GC_SOLO_MIN or more grows an area of its own, which
+# the sweep frees once it dies (mpconfigboard.h, #389).
+moybyte_patch_gc_solo
 
 # The esp_lcd tx_color no-acquire patch (#66), the T-Deck's: the feeder's bands
 # queue without re-acquiring the bus per band.
@@ -73,6 +87,9 @@ moybyte_patch_native_code_psram
 # (moybyte_patch_native_code_psram above).
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
+# A socket's waits are named, and a name's lookup is off the watchdog
+# (tools/patch_socket_wait.py).
+moybyte_patch_socket_wait
 # The save fields on RAM-compiled code alone (MOY_CODE_SAVE, #320).
 moybyte_patch_code_save
 # A saved copy's machine code runs in place from the code area (#320).
@@ -111,6 +128,12 @@ moybyte_patch_lwip_pcb_pool
 # DECLINED moybyte_patch_p4_coredump_dram -- an ESP32-P4 linker patch: the
 # rev < v3 P4's high-SRAM data section. The S3's linker script has none.
 
+# DECLINED moybyte_patch_p4_pie_state -- an ESP32-P4 FreeRTOS patch: the P4's
+# vector unit between tasks. This board is no P4.
+
+# DECLINED moybyte_patch_p4_fpu_first_use -- an ESP32-P4 FreeRTOS patch: the
+# P4's FPU between tasks. This board is no P4.
+
 # DECLINED moybyte_patch_p4_restart_system -- an ESP32-P4 restart patch: the
 # P4's SDMMC host's DMA, which this chip's boards do not use.
 
@@ -129,6 +152,9 @@ moybyte_patch_lwip_pcb_pool
 # DECLINED moybyte_patch_p4_usb_hcd_buffer_flash -- the ESP32-P4 USB host
 # driver's buffer fill from flash. This board is an ESP32-S3, with no USB
 # host.
+
+# The USB host's reset recovery behind a hub (the lib says why).
+moybyte_patch_usb_ext_port_recovery
 
 # DECLINED moybyte_patch_hosted_rx_psram -- ESP-Hosted's SDIO transport, the
 # P4s' C6 link; this board's radio is on-die and its lwIP buffers already PSRAM
@@ -159,6 +185,16 @@ moybyte_patch_lwip_pcb_pool
 # A card transfer asked on a PSRAM stack takes no internal DMA block: sdspi's
 # command bytes go through the slot's bounce (patches/sdspi_stack_bounce.patch).
 moybyte_patch_sdspi_stack_bounce
+
+# A task on core 1 runs at the tick that ends its wait, not half a tick later
+# (the lib says why).
+moybyte_patch_tick_wakes_other_core
+moybyte_patch_heap_alloc_top
+
+# The AES DMA never touches PSRAM: a PSRAM buffer goes through internal DMA
+# memory (patches/esp_aes_dma_psram_bounce.patch), so a seal made on a PSRAM
+# stack opens.
+moybyte_patch_aes_dma_psram_bounce
 
 moybyte_stage_native
 "${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" stage "${SCRIPT_DIR}"

@@ -252,6 +252,14 @@ uint32_t moy_hid_buttons_for_key(int32_t key, bool cart) {
         case 'z': return B_A;
         case ' ': return B_A;
         case 'x': return B_B;
+        // a pad's other buttons (SPEC.md 7.3), beside the ones a game has:
+        // X and Y after Z and X, the shoulders beside W, Select on Tab; the
+        // game's Start is Enter (runtime/run/cart_api.py)
+        case 'c': return B_X;
+        case 'v': return B_Y;
+        case 'q': return B_L;
+        case 'e': return B_R;
+        case 0x09: return B_SELECT;
         default: return 0;
     }
 }

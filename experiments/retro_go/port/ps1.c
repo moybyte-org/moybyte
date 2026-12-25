@@ -1,0 +1,818 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Its memory hooks and parts of its environment are from pcsx-esp32's
+// main/pcsx_map.c and main/pcsx_frontend.c, Copyright (C) 2026 Midworld Kim.
+//
+// The PlayStation module: PCSX ReARMed as midworld/pcsx-esp32 carries it,
+// over the cart's hooks. The core is a libretro core, so this file is its
+// frontend, as port/gba.c is gpSP's: the environment it asks (the HLE BIOS,
+// so no BIOS file), the picture it hands over, the samples it makes and the
+// pad it reads, each the cart's. A disc is read from the Roms grant a
+// sector at a time through the port's file layer (moy_files.c on a chip,
+// moy_wasi.c in wasm), never whole into memory.
+//
+// The step is the one the cart's other modules take (README.md, The step).
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+#include "libretro.h"
+#include "moybyte/cart.h"
+#include "moy_rg.h"
+#include "moy_wait.h"
+#include "psxmem_map.h"
+
+#ifdef PS1_SCRIPT                       // a check or measuring build (ps1_script.c)
+void ps1_script_run(void);
+int32_t ps1_script_btn(int32_t b, int32_t player);
+int64_t ps1_now(void);
+void ps1_waited(int64_t since);
+#undef moy_btn
+#define moy_btn ps1_script_btn
+#define retro_run ps1_script_run
+#endif
+
+#define W 320
+#define H 240
+#define SND_RATE 22050
+#define SND_RING 8192
+#ifndef STATS_FRAMES
+#define STATS_FRAMES 3600
+#endif
+
+static uint16_t g_screens[2][W * H];
+static uint16_t *g_screen = g_screens[0];   // the picture draw() shows
+static char g_disc[160] = "rom.cue";
+static int g_ready;
+static uint32_t g_pad;
+static const struct retro_core_option_v2_definition *g_options;
+
+// -- the core's memory: zeroed blocks of the heap ------------------------------
+
+// The core asks for its RAM at the PlayStation's own address first, and lets
+// go of what it was given anywhere else to ask again: no such address is a
+// module's, and a console keeps what a running game unmaps until it ends
+// (native/moy_elf/moy_os.c's u_free), so that first ask is given nothing.
+#define RAM_AT 0x80000000ul
+
+static void *map(unsigned long addr, size_t size, enum psxMapTag tag, int *can_retry_addr) {
+    (void)tag;
+    *can_retry_addr = 0;
+    if (addr == RAM_AT) {
+        return (void *)-1;
+    }
+    void *p = calloc(1, size);
+    return p != NULL ? p : (void *)-1;
+}
+
+static void unmap(void *ptr, size_t size, enum psxMapTag tag) {
+    (void)size, (void)tag;
+    free(ptr);
+}
+
+// -- the recompiler's code: one code mapping (moy_umode.h, THE CODE) ----------
+#ifdef RV32REC
+#include <strings.h>
+#include <sys/mman.h>
+#include <time.h>
+
+#include "moybyte/os.h"
+
+static void *g_code_map;
+static size_t g_code_len;
+
+// What the console could give beyond what the manifest states this module takes
+// (runtime/system/cart_modules.py's `heap`), in bytes; 0 where it does not say.
+static size_t beyond(void) {
+    char s[12];
+    int32_t n = moy_cfg("room_kib", 8, s, sizeof s - 1);
+    s[n > 0 && n < (int32_t)sizeof s ? n : 0] = 0;
+    return (size_t)atoi(s) * 1024u;
+}
+
+// Whether the console keeps the vector unit for this module's threads
+// (runtime/run/elf_run.py): the recompiler then makes the GTE's RTPS and RTPT
+// with it.
+int rv32rec_vectors(void) {
+    char s[2];
+    return moy_cfg("vectors", 7, s, sizeof s) == 1 && s[0] == '1';
+}
+
+// The recompiler's one code cache, 256-aligned for its cache-line work. It is
+// asked for at its full size first (build.py's PCSX_CODE_KB), which is given
+// where the console has that much beyond what the manifest states; else at its
+// least, which the manifest counts and without which there is no game.
+void *rv32rec_exec_alloc(size_t size) {
+    int least = size <= RV32REC_CODE_LEAST_KB * 1024u;
+    if (!least && beyond() < size - RV32REC_CODE_LEAST_KB * 1024u) {
+        return NULL;
+    }
+    g_code_len = size + 256u;
+    void *m = mmap(NULL, g_code_len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (m == MAP_FAILED) {
+        if (least) {
+            moy_rg_room_short(g_code_len);
+        }
+        return NULL;
+    }
+    g_code_map = m;
+    return (void *)(((uintptr_t)m + 255u) & ~(uintptr_t)255u);
+}
+
+void rv32rec_exec_free(void *code) {
+    (void)code;
+    if (g_code_map != NULL) {
+        munmap(g_code_map, g_code_len);
+        g_code_map = NULL;
+    }
+}
+
+int rv32rec_exec_publish(void *code, size_t size) {
+    return moy_code_publish(code, size) == 0;
+}
+
+// The core looks game names up with strcasestr, which the chip's libc lacks
+// (build.py names it this on the P4).
+char *ps1_strcasestr(const char *hay, const char *needle) {
+    size_t n = strlen(needle);
+    for (; *hay; hay++) {
+        if (strncasecmp(hay, needle, n) == 0) {
+            return (char *)hay;
+        }
+    }
+    return n == 0 ? (char *)hay : NULL;
+}
+
+// libgcc's own takes a table by an absolute address, which a module (a
+// shared object) cannot hold; __builtin_clz is the SDK's.
+__attribute__((used)) int __clrsbsi2(int a) {
+    unsigned u = (unsigned)(a < 0 ? ~a : a);
+    return u == 0 ? 31 : __builtin_clz(u) - 1;
+}
+
+int64_t rv32rec_now_us(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+}
+#endif
+
+// -- the core's environment ----------------------------------------------------
+
+static void core_log(enum retro_log_level level, const char *fmt, ...) {
+    if (level < RETRO_LOG_WARN) {
+        return;
+    }
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+}
+
+// THE BATCH, as port/gba.c has it: the core's frameskip is libretro's, asked
+// for before every frame of a batch but the last. Where another core draws, a
+// picture costs the emulated speed little, so it is never two in a row; the
+// browser draws in the emulator's own thread, and there it is three at most.
+#ifdef __wasm__
+#define SKIPS "3"
+#else
+#define SKIPS "1"
+#endif
+static retro_audio_buffer_status_callback_t g_behind;
+static uint32_t g_emulated, g_shown;    // frames run, and pictures the core handed over
+static float g_secs;                    // and over how long
+
+// The answers a frontend's settings would give: the HLE BIOS, RGB565, the
+// frameskip the batch asks for, and each other option's default.
+static const char *option(const char *key) {
+    static const struct {
+        const char *key, *value;
+    } OPTIONS[] = {
+        {"pcsx_rearmed_bios", "HLE"},
+        {"pcsx_rearmed_rgb32_output", "disabled"},
+        {"pcsx_rearmed_frameskip_type", "auto"},
+        {"pcsx_rearmed_frameskip_interval", SKIPS},
+        {"pcsx_rearmed_show_bios_bootlogo", "disabled"},
+#ifdef PS1_INLINE                       // a check build's, the emulator drawing
+        {"pcsx_rearmed_gpu_thread_rendering", "disabled"},
+        {"pcsx_rearmed_spu_thread", "disabled"},
+#else
+        {"pcsx_rearmed_gpu_thread_rendering", "enabled"},
+        {"pcsx_rearmed_spu_thread", "enabled"},
+#endif
+    };
+    for (size_t i = 0; i < sizeof OPTIONS / sizeof OPTIONS[0]; i++) {
+        if (strcmp(key, OPTIONS[i].key) == 0) {
+            return OPTIONS[i].value;
+        }
+    }
+    for (const struct retro_core_option_v2_definition *o = g_options; o && o->key; o++) {
+        if (strcmp(key, o->key) == 0) {
+            return o->default_value;
+        }
+    }
+    return NULL;
+}
+
+static bool environment(unsigned cmd, void *data) {
+    switch (cmd) {
+    case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
+        ((struct retro_log_callback *)data)->log = core_log;
+        return true;
+    case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION:
+        *(unsigned *)data = 2;
+        return true;
+    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2:
+        g_options = ((const struct retro_core_options_v2 *)data)->definitions;
+        return true;
+    case RETRO_ENVIRONMENT_GET_VARIABLE: {
+        struct retro_variable *v = data;
+        v->value = option(v->key);
+        return v->value != NULL;
+    }
+    case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
+        *(bool *)data = false;
+        return true;
+    case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
+        return *(const enum retro_pixel_format *)data == RETRO_PIXEL_FORMAT_RGB565;
+    case RETRO_ENVIRONMENT_SET_AUDIO_BUFFER_STATUS_CALLBACK:
+        g_behind = data != NULL ? ((const struct retro_audio_buffer_status_callback *)data)->callback : NULL;
+        return true;
+    case RETRO_ENVIRONMENT_SET_MINIMUM_AUDIO_LATENCY:
+        return true;
+    case RETRO_ENVIRONMENT_GET_LANGUAGE:
+        *(unsigned *)data = RETRO_LANGUAGE_ENGLISH;
+        return true;
+    default:
+        return false;
+    }
+}
+
+// -- the picture: the frame stretched to the canvas, nearest -------------------
+//
+// The core hands over a picture a frame; the one an update ends with is
+// stretched, once, after its batch: each canvas column's source column from
+// a table made when the game changes its width, a row that repeats copied.
+
+static const uint8_t *g_frame;          // the core's last picture, its own buffer
+static unsigned g_fw, g_fh;
+static size_t g_pitch;
+
+static int video_threaded(const void *data);
+
+static void video(const void *data, unsigned w, unsigned h, size_t pitch) {
+    if (data == NULL || w == 0 || h == 0 || video_threaded(data)) {
+        return;
+    }
+    g_frame = data;
+    g_fw = w;
+    g_fh = h;
+    g_pitch = pitch;
+    g_shown++;
+}
+
+static void stretch(uint16_t *screen) {
+    static uint16_t xs[W];
+    static unsigned xs_w;
+    if (xs_w != g_fw) {
+        for (unsigned x = 0; x < W; x++) {
+            xs[x] = (uint16_t)(x * g_fw / W);
+        }
+        xs_w = g_fw;
+    }
+    const uint16_t *last = NULL;
+    for (unsigned y = 0; y < H; y++) {
+        const uint16_t *src = (const uint16_t *)(g_frame + (size_t)(y * g_fh / H) * g_pitch);
+        uint16_t *dst = screen + (size_t)y * W;
+        if (src == last) {
+            memcpy(dst, dst - W, W * sizeof *dst);
+        } else if (g_fw == W) {
+            memcpy(dst, src, W * sizeof *dst);
+        } else {
+            for (unsigned x = 0; x < W; x++) {
+                dst[x] = src[xs[x]];
+            }
+        }
+        last = src;
+    }
+    g_frame = NULL;
+}
+
+// -- the renderer: the PlayStation's GPU drawn beside its CPU ---------------------
+//
+// THE RENDERER. The core queues the GPU's commands and a thread of its own
+// draws them (gpulib's gpu_async.c), on a chip's other core, while the
+// emulator runs on: a frame's picture is a command in that queue too (the
+// core's pl_vout_async), so the thread converts it out of video memory in
+// its place among the drawing, with the core's own conversion, and
+// stretches it here. The emulator waits for the thread only where the core
+// does: a read of video memory, a full queue, a third picture asked for
+// with two still to draw.
+//
+// The thread stretches into the screen draw() does not show, and an update
+// takes the newest whole picture for the one it does, so a picture is shown
+// when it is drawn, an update or two after its frame was emulated. Where
+// the core's buffer lies is learnt from the first picture it hands over the
+// emulator's way (video), which stretches what the thread converted before.
+//
+// The core's waits are condition variables, which the SDK has none of: each
+// is a mutex held empty that the one signal for the one waiter gives (its
+// mutex is a binary semaphore any thread may give). With no thread to be
+// had the emulator draws, as it does in wasm.
+#ifndef __wasm__
+#include <pthread.h>
+
+#include "../frontend/plugin_lib.h"
+#include "../frontend/pcsxr-threads.h"
+#include "../plugins/gpulib/gpu.h"
+#include "../plugins/gpulib/gpu_async.h"
+
+static int g_threaded;                  // the pictures come from the thread
+
+struct sthread {
+    pthread_t thread;
+    void (*run)(void *);
+};
+
+struct slock {
+    pthread_mutex_t mutex;
+};
+
+struct scond {
+    pthread_mutex_t given;              // held but while a signal is owed its waiter
+    int waiting;                        // under the waiter's lock
+};
+
+int pcsxr_sthread_core_count = 2;
+
+static void *thread_run(void *arg) {
+    ((struct sthread *)arg)->run(NULL);
+    return NULL;
+}
+
+struct sthread *pcsxr_sthread_create(void (*run)(void *), enum pcsxr_thread_type type) {
+    struct sthread *t = type == PCSXRT_GPU || type == PCSXRT_SPU ? malloc(sizeof *t) : NULL;
+    if (t == NULL) {
+        return NULL;
+    }
+    t->run = run;
+    if (pthread_create(&t->thread, NULL, thread_run, t) != 0) {
+        free(t);
+        return NULL;
+    }
+    g_threaded |= type == PCSXRT_GPU;
+    return t;
+}
+
+void sthread_join(struct sthread *t) {
+    if (t != NULL) {
+        pthread_join(t->thread, NULL);
+        free(t);
+    }
+}
+
+struct slock *slock_new(void) {
+    struct slock *l = malloc(sizeof *l);
+    if (l != NULL) {
+        pthread_mutex_init(&l->mutex, NULL);
+    }
+    return l;
+}
+
+void slock_free(struct slock *l) {
+    if (l != NULL) {
+        pthread_mutex_destroy(&l->mutex);
+        free(l);
+    }
+}
+
+void slock_lock(struct slock *l) {
+    pthread_mutex_lock(&l->mutex);
+}
+
+void slock_unlock(struct slock *l) {
+    pthread_mutex_unlock(&l->mutex);
+}
+
+struct scond *scond_new(void) {
+    struct scond *c = malloc(sizeof *c);
+    if (c != NULL) {
+        pthread_mutex_init(&c->given, NULL);
+        pthread_mutex_lock(&c->given);
+        c->waiting = 0;
+    }
+    return c;
+}
+
+void scond_free(struct scond *c) {
+    if (c != NULL) {
+        pthread_mutex_unlock(&c->given);
+        pthread_mutex_destroy(&c->given);
+        free(c);
+    }
+}
+
+// The core waits and signals under `l`, one waiter a condition, and takes a
+// wake for its signal: none comes without one.
+void scond_wait(struct scond *c, struct slock *l) {
+    c->waiting = 1;
+#ifdef PS1_BUDGET
+    int64_t since = ps1_now();
+#endif
+    pthread_mutex_unlock(&l->mutex);
+    pthread_mutex_lock(&c->given);
+    pthread_mutex_lock(&l->mutex);
+#ifdef PS1_BUDGET
+    ps1_waited(since);
+#endif
+}
+
+void scond_signal(struct scond *c) {
+    if (c->waiting) {
+        c->waiting = 0;
+        pthread_mutex_unlock(&c->given);
+    }
+}
+
+// The core's buffer and the screen not shown are the thread's, but under
+// this lock the emulator's for a moment (video, renderer_take).
+static pthread_mutex_t g_fresh_lock = PTHREAD_MUTEX_INITIALIZER;
+static int g_fresh;                     // the screen not shown holds a newer picture
+static const uint8_t *g_vout;           // the core's buffer, once known
+static void (*g_set_mode)(int w, int h, int raw_w, int raw_h, int bpp);
+
+static void fresh(void) {
+    g_frame = g_vout;
+    stretch(g_screens[g_screen == g_screens[0]]);
+    g_fresh = 1;
+}
+
+// The thread at a frame's place in its queue: the core's conversion into
+// its own buffer and the stretch.
+static int flip(const struct pl_vout_frame *f) {
+    pthread_mutex_lock(&g_fresh_lock);
+    pl_rearmed_cbs.pl_vout_flip(f->vram, f->vram_offset, f->bgr24, f->x, f->y, f->w, f->h, f->dims_changed);
+    g_fw = (unsigned)f->out_w;
+    g_fh = (unsigned)f->out_h;
+    g_pitch = (size_t)f->out_w * sizeof(uint16_t);
+    if (g_vout != NULL && g_fw != 0 && g_fh != 0) {
+        fresh();
+    }
+    pthread_mutex_unlock(&g_fresh_lock);
+    return 0;
+}
+
+static int video_threaded(const void *data) {
+    if (!g_threaded) {
+        return 0;
+    }
+    if (g_vout == NULL) {
+        pthread_mutex_lock(&g_fresh_lock);
+        g_vout = data;
+        if (g_fw != 0 && g_fh != 0) {
+            fresh();
+        }
+        pthread_mutex_unlock(&g_fresh_lock);
+    }
+    return 1;
+}
+
+static const struct pl_vout_async FLIPS = {flip, NULL, NULL};
+
+// The conversion reads the picture's size as the core last set it, so a
+// new size waits for the pictures asked for at the old one.
+static void set_mode(int w, int h, int raw_w, int raw_h, int bpp) {
+    gpu_async_sync_flips(&gpu);
+    g_set_mode(w, h, raw_w, raw_h, bpp);
+}
+
+static void renderer_start(void) {
+    g_set_mode = pl_rearmed_cbs.pl_vout_set_mode;
+    pl_rearmed_cbs.pl_vout_set_mode = set_mode;
+    pl_rearmed_cbs.pl_vout_async = &FLIPS;
+}
+
+// The newest whole picture becomes the one draw() shows.
+static void renderer_take(void) {
+    pthread_mutex_lock(&g_fresh_lock);
+    if (g_fresh) {
+        g_fresh = 0;
+        g_screen = g_screens[g_screen == g_screens[0]];
+        g_shown++;
+    }
+    pthread_mutex_unlock(&g_fresh_lock);
+}
+#else
+static int video_threaded(const void *data) {
+    (void)data;
+    return 0;
+}
+#endif
+
+// -- the sound: stereo at the core's rate in, mono at the stream's out ---------
+
+static int16_t g_snd[SND_RING];
+static uint32_t g_snd_n;
+static uint32_t g_snd_phase;            // 16.16 of a source frame
+static uint32_t g_snd_rate = 44100;
+
+static size_t audio_batch(const int16_t *data, size_t frames) {
+    uint32_t step = (uint32_t)(((uint64_t)g_snd_rate << 16) / SND_RATE);
+    while ((g_snd_phase >> 16) < frames) {
+        const int16_t *f = data + 2u * (g_snd_phase >> 16);
+        if (g_snd_n < SND_RING) {
+            g_snd[g_snd_n++] = (int16_t)(((int32_t)f[0] + f[1]) / 2);
+        }
+        g_snd_phase += step;
+    }
+    g_snd_phase -= (uint32_t)frames << 16;
+    return frames;
+}
+
+static void audio_sample(int16_t left, int16_t right) {
+    int16_t f[2] = {left, right};
+    audio_batch(f, 1);
+}
+
+// -- the pad: a digital controller -------------------------------------------------
+
+static void read_pad(void) {
+    static const struct {
+        int btn, id;
+    } MAP[] = {
+        {MOY_UP, RETRO_DEVICE_ID_JOYPAD_UP},       {MOY_DOWN, RETRO_DEVICE_ID_JOYPAD_DOWN},
+        {MOY_LEFT, RETRO_DEVICE_ID_JOYPAD_LEFT},   {MOY_RIGHT, RETRO_DEVICE_ID_JOYPAD_RIGHT},
+        {MOY_A, RETRO_DEVICE_ID_JOYPAD_A},         {MOY_B, RETRO_DEVICE_ID_JOYPAD_B},
+        {MOY_X, RETRO_DEVICE_ID_JOYPAD_X},         {MOY_Y, RETRO_DEVICE_ID_JOYPAD_Y},
+        {MOY_L, RETRO_DEVICE_ID_JOYPAD_L},         {MOY_R, RETRO_DEVICE_ID_JOYPAD_R},
+        {MOY_SELECT, RETRO_DEVICE_ID_JOYPAD_SELECT}, {MOY_START, RETRO_DEVICE_ID_JOYPAD_START},
+        {MOY_RUN, RETRO_DEVICE_ID_JOYPAD_START},
+    };
+    uint32_t pad = 0;
+    for (size_t i = 0; i < sizeof MAP / sizeof MAP[0]; i++) {
+        if (moy_btn(MAP[i].btn, 0)) {
+            pad |= 1u << MAP[i].id;
+        }
+    }
+    g_pad = pad;
+}
+
+static void input_poll(void) {
+}
+
+static int16_t input_state(unsigned port, unsigned device, unsigned index, unsigned id) {
+    (void)index;
+    if (port != 0 || (device & RETRO_DEVICE_MASK) != RETRO_DEVICE_JOYPAD || id > 15) {
+        return 0;
+    }
+    return (int16_t)((g_pad >> id) & 1u);
+}
+
+// -- a disc's sheet: the opened .cue names its tracks' files, which the run
+// reads from the Roms folder (the cart's `files:roms` grant, `Roms/`) --------
+
+static int ends_with(const char *s, const char *ext) {
+    size_t n = strlen(s), k = strlen(ext);
+    return n >= k && strcasecmp(s + n - k, ext) == 0;
+}
+
+// The sheet's first FILE: its name, quoted or not, without its folder.
+static int cue_first_file(const char *cue, char *out, size_t cap) {
+    static char text[2048];
+    int32_t got = moy_read(cue, (int32_t)strlen(cue), 0, text, sizeof text - 1);
+    if (got <= 0) {
+        return 0;
+    }
+    text[got] = 0;
+    for (char *line = text; line && *line; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL) {
+        while (*line == ' ' || *line == '\t') {
+            line++;
+        }
+        if (strncasecmp(line, "FILE", 4) != 0) {
+            continue;
+        }
+        char *a = line + 4, *b;
+        while (*a == ' ') {
+            a++;
+        }
+        if (*a == '"') {
+            b = strchr(++a, '"');
+        } else {
+            for (b = a; *b && *b != ' ' && *b != '\r' && *b != '\n'; b++) {
+            }
+        }
+        if (b == NULL || b == a) {
+            return 0;
+        }
+        for (char *c = b; c > a; c--) {
+            if (c[-1] == '/' || c[-1] == '\\') {
+                a = c;
+                break;
+            }
+        }
+        size_t n = (size_t)(b - a);
+        if (n >= cap) {
+            return 0;
+        }
+        memcpy(out, a, n);
+        out[n] = 0;
+        return 1;
+    }
+    return 0;
+}
+
+// A .cue opened as `open.cue` names its track files by their names beside
+// it, which the run does not hold: the disc goes in as its first track's
+// file found anywhere under Roms/, from which the core takes the sheet of
+// the same name beside it and the rest of its tracks.
+static void cue_to_track(void) {
+    char want[96], path[sizeof g_disc];
+    if (!ends_with(g_disc, ".cue") || !cue_first_file(g_disc, want, sizeof want)) {
+        return;
+    }
+    for (int32_t i = 0;; i++) {
+        int32_t n = moy_list("Roms/", 5, i, path, sizeof path - 1);
+        if (n <= 0) {
+            return;
+        }
+        if (n >= (int32_t)sizeof path) {
+            continue;
+        }
+        path[n] = 0;
+        const char *base = strrchr(path, '/') + 1;
+        if (strcasecmp(base, want) == 0) {
+            memcpy(g_disc, path, (size_t)n + 1);
+            return;
+        }
+    }
+}
+
+// -- the core's stack ----------------------------------------------------------------
+//
+// A game's thread has less stack than the core's disc loading takes, so on
+// the P4 the core runs on one of the module's own data, which its block's
+// window holds (moy_umode.h). Its low end is checked after every call: run
+// past, the module's data below it is no longer to be trusted.
+#ifdef RV32REC
+#define STACK_WORDS (64u * 1024u / 4u)
+#define STACK_FENCE 64u
+#define STACK_FILL 0x5AC35AC3u
+static uint32_t g_stack[STACK_WORDS] __attribute__((aligned(16)));
+
+__attribute__((naked, __noinline__)) static void run_on(void (*fn)(void), void *top) {
+    __asm__ volatile("addi sp, sp, -16\n sw ra, 12(sp)\n sw s0, 8(sp)\n mv s0, sp\n"
+                     "mv sp, a1\n jalr a0\n"
+                     "mv sp, s0\n lw s0, 8(sp)\n lw ra, 12(sp)\n addi sp, sp, 16\n ret");
+}
+
+static void core_call(void (*fn)(void)) {
+    if (g_stack[0] != STACK_FILL) {
+        for (size_t i = 0; i < STACK_WORDS; i++) {
+            g_stack[i] = STACK_FILL;
+        }
+    }
+    run_on(fn, g_stack + STACK_WORDS);
+    for (size_t i = 0; i < STACK_FENCE; i++) {
+        if (g_stack[i] != STACK_FILL) {
+            fprintf(stderr, "ps1: the core ran past its stack\n");
+            abort();
+        }
+    }
+}
+#else
+static void core_call(void (*fn)(void)) {
+    fn();
+}
+#endif
+
+// -- the cart's hooks ---------------------------------------------------------------
+
+#ifdef __wasm__
+_Noreturn void moy_rg_halt(int32_t code) {
+    fprintf(stderr, "ps1: the core ended (%d)\n", (int)code);
+    __builtin_trap();
+}
+#endif
+
+// A disc is several files (a sheet and its tracks), all a match reads too;
+// its memory card is not one of them (moy_rg_save.c opens none in a match).
+int moy_rg_readable(const char *name) {
+    (void)name;
+    return 1;
+}
+
+static void start(void) {
+    // The file the console opened the cart with, `open.<ext>`
+    // (runtime/system/cart_modules.py); the cart's own `rom.<ext>` where
+    // none (a run of the module as the cart's main).
+    int32_t n = moy_list("open.", 5, 0, g_disc, sizeof(g_disc) - 1);
+    if (n <= 0 || n >= (int32_t)sizeof(g_disc)) {
+        n = moy_list("rom.", 4, 0, g_disc, sizeof(g_disc) - 1);
+    }
+    g_disc[n > 0 && n < (int32_t)sizeof(g_disc) ? n : (int32_t)strlen(g_disc)] = 0;
+    cue_to_track();
+    psxMapHook = map;
+    psxUnmapHook = unmap;
+    retro_set_environment(environment);
+    retro_set_video_refresh(video);
+    retro_set_audio_sample(audio_sample);
+    retro_set_audio_sample_batch(audio_batch);
+    retro_set_input_poll(input_poll);
+    retro_set_input_state(input_state);
+    retro_init();
+#ifndef __wasm__
+    renderer_start();
+#endif
+    struct retro_game_info game = {g_disc, NULL, 0, NULL};
+    g_ready = retro_load_game(&game);
+    if (!g_ready) {
+        fprintf(stderr, "ps1: %s did not load\n", g_disc);
+        return;
+    }
+    // Memory card 1 (moy_rg.h, THE SAVE), which the core leaves to its
+    // frontend: one card a disc.
+    moy_rg_save_t save = {retro_get_memory_data(RETRO_MEMORY_SAVE_RAM),
+                          (uint32_t)retro_get_memory_size(RETRO_MEMORY_SAVE_RAM), NULL, 0, NULL};
+    moy_rg_save_open(g_disc, &save);
+    retro_set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
+    struct retro_system_av_info av;
+    retro_get_system_av_info(&av);
+    g_snd_rate = (uint32_t)av.timing.sample_rate;
+}
+
+uint32_t moy_rg_state(void) {
+    return moy_rg_ram(retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM),
+                      retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM));
+}
+
+static void start_in_room(void) {
+    if (!moy_rg_start(start)) {
+        g_ready = 0;
+    }
+}
+
+void init(void) {
+    core_call(start_in_room);
+}
+
+static int g_due;                       // the frames this update runs
+
+static void frames(void) {
+    for (int i = 0; i < g_due; i++) {
+        if (g_behind != NULL) {
+            g_behind(true, 50, i + 1 < g_due);
+        }
+        retro_run();
+        moy_rg_save_frame();
+    }
+}
+
+void update(float dt) {
+    moy_rg_update();
+    if (!g_ready) {
+        return;
+    }
+    read_pad();
+    moy_rg_stand();
+    int n = moy_rg_frames(dt, 60);
+#ifdef PS1_FLIPS                        // a check build (ps1_script.c):
+    n = 1;                              // a frame an update, every one drawn
+#endif
+    g_due = n;
+    core_call(frames);
+#ifndef __wasm__
+    if (g_threaded) {
+        renderer_take();
+    } else
+#endif
+    if (g_frame != NULL) {
+        stretch(g_screen);
+    }
+    // Emulated against drawn, a line a minute of full-speed play (`dmesg`).
+    g_emulated += (uint32_t)n;
+    g_secs += dt;
+    if (g_emulated >= STATS_FRAMES) {
+        fprintf(stderr, "ps1: %u frames, %u drawn in %u ms\n", (unsigned)g_emulated, (unsigned)g_shown,
+                (unsigned)(g_secs * 1000.0f));
+        g_emulated = g_shown = 0;
+        g_secs = 0;
+    }
+    if (g_snd_n > 0) {
+        moy_snd(g_snd, (int32_t)g_snd_n);
+        g_snd_n = 0;
+    }
+}
+
+void draw(void) {
+    if (moy_rg_room_draw()) {
+        return;
+    }
+    if (!g_ready) {
+        moy_cls(0);
+        moy_print("This disc did not load.", 23, 4, 4, 8);
+        return;
+    }
+    moy_blit565(g_screen);
+    moy_rg_save_draw();
+}

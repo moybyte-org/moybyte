@@ -93,7 +93,7 @@ def _jaside():
         if kept and str(c.get('path') or '').rstrip('/').rsplit('/', 1)[-1] == kept:
             own = c
     if own is None and _jjump is not None:
-        own = ws.home._made_starter(_jjump)
+        own = ws.home._made_copy(_jjump)
     if own is None:
         return None
     r = str(ws.carts_root).rstrip('/')
@@ -201,12 +201,16 @@ def _jswipe(i):
     k = getattr(ws, 'render_scale', 1)
     return [(x + w // 2) * k, a * k, b * k]
 def _jnumber(i):
+    import ui_font
     u = ws.block_ui
     be = u.blocks_ed
     row = be.rows[i]
     b = row.block
-    x0, x1 = u._slot_spans(b, be.slots(b), u._row_x(row) + u._text_off(u._is_hat_block(b)))[0]
-    return _jglass((x0, _jrow_y(i), x1 - x0, int(u.s.row_h)))
+    was = ui_font.print_face('ui')
+    sg = [r for r in u._seg_layout(b)[0] if r[2]][0]
+    ui_font.print_font(was)
+    x0 = u._row_x(row) + u._text_off(u._is_hat_block(b)) + sg[3]
+    return _jglass((x0, _jrow_y(i), sg[4], int(u.s.row_h)))
 def _jcell(v):
     u = ws.block_ui
     p = u.blk_pick

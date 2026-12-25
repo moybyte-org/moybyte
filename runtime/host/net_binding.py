@@ -60,7 +60,7 @@ _SPINE = os.path.join(native_build.ROOT, "native", "moy_spine")
 _STORE = os.path.join(native_build.ROOT, "native", "moy_store")
 _WEB = os.path.join(native_build.ROOT, "native", "moy_web")
 _SHIM = os.path.join(_NET, "moy_net_host.c")
-_SOURCES = ("moy_net.h", "moy_http.c", "moy_net_port.c","moy_sync.c", "moy_sync_apply.c",
+_SOURCES = ("moy_net.h", "moy_rxref.h", "moy_http.c", "moy_net_port.c","moy_sync.c", "moy_sync_apply.c",
             "moy_webhost.c", "moy_live.h", "moy_ws.h", "moy_seal.h", "moy_webauth.h", "moy_webauth.c", "moy_seal_web.c",
             "moy_ota.h", "moy_ota.c", "moy_sha256.h", "moy_sha256.c", "moy_webconsole.c", "moy_gpio.c", "moy_dns.c", "moy_json.h", "moy_json.c", "moy_vol.h",
             "moy_vol.c", "moy_fs.h", "moy_fs.c", "moy_arena.h",
@@ -135,6 +135,7 @@ _SIGS = (
     ("moy_ota_key", [_I], ctypes.c_void_p),
     ("moy_ota_verify", [ctypes.c_void_p, _Z, _P, _Z, ctypes.c_void_p, _I], _I),
     ("moy_ota_verify_digest", [ctypes.c_void_p, _P, _Z, ctypes.c_void_p, _I], _I),
+    ("moy_ota_signed_tail", [_P, _Z, ctypes.c_void_p, _I], _I),
     ("moy_ota_admit_module", [_P, _Z, _P, _P, _I, ctypes.c_void_p, _I,
                               ctypes.POINTER(_Z)], _P),
     ("moy_ota_canonical", [_P, _Z, ctypes.c_void_p, _Z], _Z),
@@ -668,6 +669,13 @@ def ota_verify_digest(digest, sig, keys=None):
     got = _with_keys(keys, lambda arr, n: _lib().moy_ota_verify_digest(
         d, s, len(s), arr, n))
     return bool(got)
+
+
+def ota_signed_tail(tail, keys=None):
+    """Whether a module file whose last bytes are `tail` ends in a trailer a
+    baked key (or `keys`) made: moy_ota_signed_tail."""
+    t = _bytes(tail)
+    return bool(_with_keys(keys, lambda arr, n: _lib().moy_ota_signed_tail(t, len(t), arr, n)))
 
 
 def ota_admit_module(data, scheme, chip, consented, keys=None):

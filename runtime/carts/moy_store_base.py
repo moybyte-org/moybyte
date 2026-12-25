@@ -166,18 +166,44 @@ def _sibling_path(root, name):
 # lower case. tests/test_userfiles_parity.py holds these to the C.
 FILES_DIR = "files"
 FILE_KIND_NAMES = ("drawings", "docs", "sprites", "music", "recordings", "stories",
-                   "downloads")
+                   "downloads", "roms")
 FILE_KIND_DIRS = {
     "drawings": "Pictures", "docs": "Documents", "sprites": "Pictures/Sprites",
     "music": "Music", "recordings": "Recordings", "stories": "Documents/Stories",
-    "downloads": "Downloads",
+    "downloads": "Downloads", "roms": "Roms",
 }
-SHARED_FOLDERS = ("Documents", "Pictures", "Music", "Recordings", "Downloads")
+SHARED_FOLDERS = ("Documents", "Pictures", "Music", "Recordings", "Downloads", "Roms")
 
 
 def files_root(root):
     """The user-files root, beside the carts folder."""
     return _sibling_path(root, FILES_DIR)
+
+
+# A FOLDER GRANT a compiled run reads as its own files (native/moy_store/
+# moy_files.h): the permission, the folder and the prefix its paths take.
+FOLDER_GRANTS = (("files:roms", "Roms"),)
+
+
+def run_writable(cart):
+    """A compiled run's "writable" entries as its open takes them: the
+    manifest's, the file it was opened with (`"opened"`, its path, which
+    runtime/system/cart_modules.py sets) as `open.<ext>`, then one
+    `<prefix>>/<folder>` entry for each folder grant its permissions name;
+    the C takes the last two out (moy_files_mounts_take)."""
+    out = list(cart.get("writable") or ())
+    path = cart.get("path")
+    perms = cart.get("permissions") or ()
+    opened = cart.get("opened")
+    if opened:
+        dot = opened.rfind(".")
+        out.append("open%s>%s" % (opened[dot:] if dot > opened.rfind("/") else "", opened))
+    if path:
+        for perm, folder in FOLDER_GRANTS:
+            if perm in perms:
+                out.append("%s/>%s/%s" % (folder, files_root(path.rstrip("/").rsplit("/", 1)[0]),
+                                          folder))
+    return out
 
 
 # The apps' private folders, `apps/<id>/`, beside the carts folder too: what a
@@ -244,7 +270,8 @@ VENDOR_KEY = "moybyte"
 VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles", "receives",
                  "achievements", "config", "edit", "targets", "app", "assets",
                  "graduated", "editor", "junior", "glass", "pictures", "animates", "native", "audio_ring",
-                 "entries", "wasi", "fixture", "seed", "api", "service_kib")
+                 "entries", "wasi", "fixture", "seed", "api", "service_kib", "read_only",
+                 "modules", "world")
 
 # The console API level (docs/app_api_v1.md, "The API level"): one integer that
 # goes up whenever any app-facing table grows or changes. A cart names the level
@@ -252,15 +279,37 @@ VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles"
 # tools/api_level.py writes the fingerprint line below, the tables at this level,
 # and tests/test_api_level.py fails a table that moves without it (once frozen,
 # without a bump).
-API_LEVEL = 7
+API_LEVEL = 22
 # Frozen (owner, 2026-12-08): a table that moves without the level going up
 # is red. Level 1 is the API before the image verbs; level 2 adds them
 # (cart_verbs.IMAGE_DRAWS, moybyte.images' image_sspr); level 3 adds the OS
 # row moy_present_lut; level 4 the text editor's look="ring"; level 5 a prose
 # text view's links (links=, on=); level 6 the cart verb add_actor; level 7
-# sfx's offset and length (moy-spec format level 3, the OS row moy_game_sfx).
+# sfx's offset and length (moy-spec format level 3, the OS row moy_game_sfx);
+# level 8 the UI tree's additions for the Blocks editor: a table's
+# look="peek", a button's look="menu", a row_of tab row's icons=, a field's
+# selected=; level 9 the manifest's read_only; level 10 the reserved names
+# (cart_verbs.RESERVED_VERBS); level 11
+# a UI tree handler's takes="cells"; level 12 the manifest's "modules" (a
+# cart's module for the file types it opens, runtime/system/cart_modules.py);
+# level 13 a pad's other buttons (moy-spec format level 4: x y l r select
+# start, and the manifest's "buttons"); level 14 a slider's look="seek";
+# level 15 the OS row moy_code_publish (a native module's published code,
+# native/moy_elf/README.md); level 16 a module's "wasm" (cart_modules.py:
+# "browser", its wasm module the browser's alone); level 17 the OS row
+# moy_present_size (a native module's frame of another size than its screen,
+# native/moy_kernel/moy_screen_slot.h); level 18 a game's own rows on the
+# pause card (the OS row moybyte.menuitem and the event moy_menu,
+# runtime/shell/shell_cards.py's PauseMenu); level 19 what a match's two
+# consoles compare: a module's "match" (cart_modules.py: its number) and the
+# OS row moybyte.match_digest (the world of a game's match in a word); level
+# 20 a module's "heap" (cart_modules.py: the memory its native build takes);
+# level 21 the cart verb menuitem (moy-spec format level 5) and the 2D event
+# world, a preview: the extension moybyte.world, the manifest's "world" and a
+# world cart's names (cart_verbs.WORLD_VERBS); level 22 a game's UI tree pages
+# (ui.skin, ui.items, a page's world=, back= and rect=, in Python and Lua).
 API_FROZEN = True
-# API fingerprint: level 7 sha256 b2b1c4f043337309b7374b889f7f1b57704f2b12811d20439fd125220ebe0771
+# API fingerprint: level 22 sha256 0fdd32d778410e8642147ff58b7e08e982ef639e979aa2cb6a270ccbb56b8db2
 API_LOWEST = 1
 
 

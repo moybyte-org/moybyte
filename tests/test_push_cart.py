@@ -22,6 +22,7 @@ under test is what the tool DOES about each, not how long it waits.
 
 import builtins as _builtins
 import hashlib
+import json
 import os
 import shutil
 import sys
@@ -699,6 +700,28 @@ def test_a_corrupt_upload_leaves_the_old_file_in_place(tmp_path):
         push_cart.push_file_raw(b, src, dst, push_cart.Link(window))
     assert "main.lua" in str(exc.value) and SHA in str(exc.value)
     assert dev.fs.files == {dst: b"the cart that still works\n"}
+
+
+def test_the_wait_for_the_boards_hash_grows_with_the_file(monkeypatch, tmp_path):
+    """The board reads the whole file back before it says `done`: a disc of
+    695 MB took it longer than the wait of any one window, and the push failed
+    with every byte on the card."""
+    waits = []
+    reply = push_cart._recv_reply
+
+    def timed(b, seen, timeout=60.0):
+        waits.append(timeout)
+        return reply(b, seen, timeout)
+
+    monkeypatch.setattr(push_cart, "_recv_reply", timed)
+    monkeypatch.setattr(push_cart, "READ_BACK_BPS", 100)
+    dev = _FakeConsole()
+    b, window = _raw(dev)
+    src = _cart(tmp_path, {"main.lua": BIG}) + "/main.lua"
+    dst = "/moy/carts/demo.moy/main.lua"
+    assert push_cart.push_file_raw(b, src, dst, push_cart.Link(window)) is True
+    assert waits[-1] == 60.0 + len(BIG) / 100
+    assert max(waits[:-1]) <= 60.0
 
 
 def test_an_empty_file_needs_no_window_at_all(tmp_path):
@@ -1427,3 +1450,27 @@ def test_push_fixtures_pushes_only_the_test_fixtures_it_is_named(monkeypatch):
                                                  "Bench", "Star Catcher", "No Such"])
     assert calls == ["moybyte.brick_siege_lua.moy", "moybyte.bench.moy"]
     assert got == ["moybyte.brick_siege_lua.moy"]
+
+
+def test_each_module_a_cart_opens_files_with_gets_its_compiled_module(monkeypatch, tmp_path):
+    """A cart's `modules` (runtime/system/cart_modules.py) are wasm of their
+    own: the push compiles and sends each one's module for the board's chip
+    beside the main's, or the console runs them on the interpreter."""
+    from tools import wasm_module
+    man = {"title": "D", "runtime": "wasm", "main": "main.wasm", "memory": 1,
+           "moybyte": {"modules": {"gbc": {"types": ["application/x-gameboy-rom"]},
+                                   "nes": {"types": ["application/x-nes-rom"]}}}}
+    cart = _cart(tmp_path, {"manifest.json": json.dumps(man).encode(),
+                            "main.wasm": b"\0asm\1\0\0\0", "gbc.wasm": b"\0asm\1\0\0\0"})
+    built = []
+
+    def build(wasm, chip, out, signed=True):
+        built.append(os.path.basename(out))
+        with open(out, "wb") as f:
+            f.write(b"aot")
+    monkeypatch.setattr(wasm_module, "build", build)
+    got = push_cart.compiled_modules(cart, "esp32p4", str(tmp_path), log=lambda *a: None)
+    names = [g[0] for g in got]
+    assert names[0].startswith("main.esp32p4.") and names[1].startswith("gbc.esp32p4.")
+    assert len(names) == 2, "a module whose wasm the cart lacks is not compiled"
+    assert built == names

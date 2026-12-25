@@ -48,6 +48,8 @@ import fcntl
 import os
 import time
 
+import pytest
+
 import glass
 import perf_drift
 import perf_pass
@@ -66,6 +68,9 @@ class Run:
         self.drift = {}
         self.worse = []           # the metrics a check failed on (the gate's)
         self.forced = {}          # the ledger's counts a check made on purpose (`forcing`)
+        self.forced_at = []       # [(boot, {key: n})]: each `forcing` block's, by its boot
+        self.sites = {}           # "start", "end": each probe's PSRAM census by function
+        self.late = {}            # "start", "end": THE MARK's (lost, rows) at each probe
 
 
 RUN = Run()
@@ -143,6 +148,7 @@ def probe(st, taken, past=None):
     taken.phase("code", st.code)
     taken.phase("owners", st.owners)
     taken.phase("ledger", st.ledger)
+    taken.phase("kmem", st.kmem)
     taken.phase("desk idle loop", st.desk_loop)
     if past is not None:
         taken.retake(past(st.metrics))
@@ -277,6 +283,16 @@ def radio_text():
     return perf_pass.radio_text(rec, perf_pass.previous(perf_pass.history(glass.BOARD), rec))
 
 
+def skip_absent(st, condition, entries):
+    """Skip the test of a bench this checkout holds none of the `entries` of,
+    with what each lacks (`st`'s condition, perf_pass.py): it measured
+    nothing, which is no pass."""
+    absent = st.conditions.get(condition) or ()
+    if len(absent) >= entries:
+        why = sorted(set(absent.values())) if isinstance(absent, dict) else absent
+        pytest.skip("measured nothing, %s: %s" % (condition, "; ".join(why)))
+
+
 def worse_text(worse):
     return "; ".join(("%s %s against a baseline of %s (band %.0f%%)" % (n, v, b, bd))
                      if v is not None else
@@ -295,10 +311,11 @@ def forcing(board):
     a probe that makes PSRAM short to watch the ledger drop or refuse
     (test_compiled.py's posted shortfall). What they add to the ledger's
     counts is the run's `forced`, which the end probe takes out of the
-    session's (test_perf.py) and the record keeps in its conditions: the
-    session's counts are what the console's own work made (memory_budget.md
-    section 7). A block that reboots the board inside it is no block of
-    this: the counts start again at a boot."""
+    session's (test_perf.py, subtract_forced: only those of the boot the end
+    probe reads, since the counts start again at a reset) and the record
+    keeps in its conditions: the session's counts are what the console's own
+    work made (memory_budget.md section 7). A block that reboots the board
+    inside it is no block of this: the counts start again at a boot."""
     read = "(lambda s: (%s))(__import__('moy_mem').stats())" % ", ".join(
         "s[%d]" % i for i in FORCED.values())
     before = board.pyval(read, strict=True)
@@ -306,8 +323,51 @@ def forcing(board):
         yield
     finally:
         after = board.pyval(read, strict=True)
-        for key, a, b in zip(FORCED, before, after):
-            RUN.forced[key] = RUN.forced.get(key, 0) + b - a
+        made = {key: b - a for key, a, b in zip(FORCED, before, after)}
+        RUN.forced_at.append((boot(board), made))
+        for key, n in made.items():
+            RUN.forced[key] = RUN.forced.get(key, 0) + n
+
+
+# THE BOOT a reading belongs to: the host's clock at the board's boot,
+# taken from its uptime (time.ticks_ms, esp_timer's since the chip's reset,
+# which a VM's restart does not reset). Two readings of one boot agree to
+# the serial's round trip; a reset moves it by the uptime it ended. The
+# ledger's counts start again at a reset, so a forced count belongs to the
+# session's only while the board is in the boot that made it.
+BOOT_SLACK_S = 5.0
+
+
+def boot(board):
+    t0 = time.time()
+    up = board.pyval("__import__('time').ticks_ms()", strict=True)
+    return (t0 + time.time()) / 2.0 - up / 1000.0
+
+
+def same_boot(a, b):
+    import p4_perf
+    period = p4_perf._TICKS_PERIOD / 1000.0      # the uptime wraps, and the estimate with it
+    d = (a - b + period / 2.0) % period - period / 2.0
+    return abs(d) <= BOOT_SLACK_S
+
+
+def subtract_forced(metrics, board, prefix):
+    """The session's ledger counts in `metrics` (`prefix` + each
+    LEDGER_SPEC name, counted since the board's boot) less what the
+    `forcing` blocks of that same boot made the ledger count; the record's
+    `forced` keeps every block's."""
+    now = boot(board)
+    made = {}
+    for at, counts in RUN.forced_at:
+        if same_boot(at, now):
+            for key, n in counts.items():
+                made[key] = made.get(key, 0) + n
+    for name, key, _u, _g in perf_pass.LEDGER_SPEC:
+        m = metrics.get(prefix + name)
+        if key in made and m is not None and m.get("value") is not None:
+            m["value"] -= made[key]
+    RUN.conditions["forced"] = dict(RUN.forced)
+    RUN.conditions["forced_this_boot"] = made
 
 
 def took(name, value, unit, better, sram=False):

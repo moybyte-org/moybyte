@@ -154,6 +154,17 @@ def test_an_end_by_itself_is_reaped_into_its_restart_policy(svc):
     s.pending.clear()
 
 
+def test_a_queue_closed_under_a_wasi_service_ends_it(svc):
+    """As a native service's: the event descriptor hangs up."""
+    ws, s, cart, peer = svc
+    pid = S.start_cart(ws, cart, s)
+    p = s.procs[pid]
+    assert _polled(s, lambda: moy_evq.send(peer, cart["id"], "ping", "[1]")[0] == 1)
+    moy_evq.close(pid)
+    assert _polled(s, lambda: p.state == S.EXITED), p.state
+    assert p.code == 0
+
+
 def test_a_wake_that_never_polls_again_is_struck_out_killed_and_terminated(svc):
     """The watchdog at the poll strikes a wake once for each abort budget it
     runs on, and the third strike, which suspension cannot hold, kills it
@@ -353,7 +364,10 @@ def test_a_wasi_service_reads_the_wall_clock_and_its_local_time(svc, synced):
         unix = int(got[1])
         assert t0 <= unix <= t1, (t0, got, t1)
         if synced:
-            assert got[3:] == [str(unix + wc.offset(unix)), "errno", "0"], got
+            # the service reads the wall clock, then its local time: two reads
+            # a second's edge can fall between
+            local = unix + wc.offset(unix)
+            assert got[3:] in ([str(local), "errno", "0"], [str(local + 1), "errno", "0"]), got
             assert wc.offset(unix) != 0, "Belgrade is east of UTC"
         else:
             assert got[3:] == ["-1", "errno", "44"], got            # WASI's NOENT

@@ -433,26 +433,50 @@ class Running:
     cart's own `lib/`. The release takes the folder off the path, forgets
     every module imported from it, and unmounts the image."""
 
+    # The start under way, which a hard stop leaves with no handler run.
+    starting = None
+
     def __init__(self, at, where, mount=None, lib=None):
+        Running.starting = self
         self.at = at
         self.where = where
         self.mount = mount
         self.lib = lib
 
+    def modules(self):
+        """(name, module) of every module imported from the cart's folder."""
+        if self.lib is None:
+            return []
+        at = self.lib + "/"
+        return [(name, mod) for name, mod in list(sys.modules.items())
+                if str(getattr(mod, "__file__", "")).startswith(at)]
+
+    def ran(self):
+        """Its start came back: the caller holds it."""
+        Running.starting = None
+        return self
+
     def release(self):
+        Running.starting = None
+        for name, _mod in self.modules():
+            del sys.modules[name]
         lib, self.lib = self.lib, None
         if lib is not None:
             while lib in sys.path:
                 sys.path.remove(lib)
-            for name, mod in list(sys.modules.items()):
-                if str(getattr(mod, "__file__", "")).startswith(lib + "/"):
-                    del sys.modules[name]
         mount, self.mount = self.mount, None
         if mount is not None:
             _vfs.umount(mount)
         if self.at is not None:
             _code.pin(self.at, False)
             self.at = None
+
+
+def abandon():
+    """A start the runaway watch's hard stop ended (native/moy_play/moy_play.h):
+    no `except` of run or run_source ran, so what it held goes here."""
+    if Running.starting is not None:
+        Running.starting.release()
 
 
 def run(cart, ns):
@@ -476,7 +500,26 @@ def run(cart, ns):
     except BaseException:
         run.release()
         raise
-    return run
+    return run.ran()
+
+
+def run_source(cart, main, gate):
+    """`cart` run from its source: `main()` runs it, with its own `lib/` on
+    the path as its compiled copy's run has it. Its Running, or None for a
+    cart with no modules. The folder is read, and its modules imported,
+    through `gate`, the store's own (`ws.with_sd`)."""
+    lib = gate(lambda: _source_lib(cart))
+    if lib is None:
+        main()
+        return None
+    run = Running(None, "ram", lib=lib)
+    sys.path.insert(0, lib)
+    try:
+        gate(main)
+    except BaseException:
+        run.release()
+        raise
+    return run.ran()
 
 
 def _source_lib(cart):
@@ -514,7 +557,7 @@ def run_at(at, ns, lib=None):
     except BaseException:
         run.release()
         raise
-    return run
+    return run.ran()
 
 
 def _has_lib(fs):

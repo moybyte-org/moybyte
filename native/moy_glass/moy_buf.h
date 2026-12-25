@@ -11,8 +11,9 @@
 // keeps a recycled lifetime from returning another's.
 //
 // THE POOL is the set of free BUF rows, keyed by byte size: a layer a dead
-// owner gave back waits there for the next layer of its size, up to the pool's
-// bound in bytes; above it a released buffer is freed. Each pooled row is a
+// owner gave back waits there for the next owner's layer of its size, up to the
+// pool's bound in bytes; above it a released buffer is freed, and a buffer on
+// loan to no owner (a window's) neither goes there nor comes from there. Each pooled row is a
 // ledger cache of the first drop order (MOY_GLASS_POOL_ORDER), made where its
 // bytes stand, so no headroom is asked of it. NOMEM from the allocator, once
 // the ledger has dropped what it could, is the binding's to answer.
@@ -157,8 +158,8 @@ void moy_glass_stats(moy_glass_stats_t *out);
 uint32_t moy_glass_kernel_epoch(void);
 void moy_glass_kernel_bump(void);
 
-// A buffer of `nbytes` on loan to `owner` (0: the kernel's): the pool's free row
-// of that size first, then the allocator (whose take the ledger answers with
+// A buffer of `nbytes` on loan to `owner` (0: the kernel's): for an owner's
+// layer the pool's free row of that size first, then the allocator (whose take the ledger answers with
 // its drops). OK, FULL, NOMEM, STALE (a dead owner) or BAD.
 int moy_buf_new(uint32_t *h, size_t nbytes, uint8_t role, uint32_t owner);
 // A buffer of `nbytes` the kernel holds as a ledger cache of `order` (moy_mem.h's

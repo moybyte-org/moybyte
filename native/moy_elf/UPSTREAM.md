@@ -25,7 +25,9 @@ instead of becoming 0, the validation's section-name table taken from the
 loader's own allocator (PSRAM) instead of internal RAM, two messages that
 formatted a long long, which the boards' printf cannot, a NONE
 relocation skipped before its target is looked up (ld leaves unused slots so,
-at offset 0), and the P4's cache syncs of the loaded code made over its own
+at offset 0), the S3's data sections placed at the spacing they were linked
+at, so an address a compiler forms outside a table (its `&tab[-1]`, its end)
+stays its distance from it (`tests/test_elf_loader_place.py`), and the P4's cache syncs of the loaded code made over its own
 range under ESP-IDF's sync lock instead of over the whole cache without it
 (`tests/test_native_cache_sync.py` holds every sync a P4 compiles to that
 lock).

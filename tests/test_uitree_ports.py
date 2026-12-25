@@ -351,7 +351,9 @@ FRAME_DESK_SCRIPT = ["cell:ws:art", "cell:ws:world", "cell:ws:sound", "cell:ws:s
                      "cell:ws:code", "k:down", "t:x", "cell:undo", "cell:redo", "cell:undo", "cell:play",
                      "f:4", "cell:restart", "f:4", "cell:stop", "f:4"]
 
-# The desk Editor's panes: the Code pane takes a typed letter; F6 and
+# The desk Editor's panes: the Code pane takes a typed "#" (a letter that
+# starts a name opens the completion list, whose popover the divider's
+# press would close instead of dragging); F6 and
 # Shift+F6 move the keys to the next pane and back; the Code pane's divider
 # dragged 100 px left by touch, a tap in the Code pane focusing it and
 # moving its caret, Ctrl+Alt+Right moving the divider 8 px back and Ctrl+0
@@ -359,7 +361,7 @@ FRAME_DESK_SCRIPT = ["cell:ws:art", "cell:ws:world", "cell:ws:sound", "cell:ws:s
 # Ctrl+Shift+Enter growing it and Esc giving the workspace back; Ctrl+Tab to
 # World, a tap on its first pane, the row back to Code, whose pane keeps the
 # keys and takes a second letter
-FRAME_PANES_SCRIPT = ["t:x", "key:F6", "key:F6", "key:S-F6", "div:0:-100", "pane:0",
+FRAME_PANES_SCRIPT = ["t:#", "key:F6", "key:F6", "key:S-F6", "div:0:-100", "pane:0",
                       "key:C-A-Right",
                       "key:C-0", "key:C-4", "pane:1", "key:C-S-Enter", "back", "key:C-Tab",
                       "pane:0", "cell:ws:code", "t:y"]

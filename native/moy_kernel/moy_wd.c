@@ -47,6 +47,15 @@ void moy_kernel_rest(void) {
     }
 }
 
+bool moy_kernel_watch_off(void) {
+    return s_wd_armed && esp_task_wdt_status(NULL) == ESP_OK && esp_task_wdt_delete(NULL) == ESP_OK;
+}
+
+void moy_kernel_watch_on(void) {
+    esp_task_wdt_add(NULL);
+    moy_kernel_feed();
+}
+
 bool moy_kernel_watchdog(uint32_t *timeout_ms, uint32_t *max_gap_ms, uint32_t *frames, bool reset) {
     bool armed = s_wd_armed;
     *timeout_ms = (uint32_t)CONFIG_ESP_TASK_WDT_TIMEOUT_S * 1000u;

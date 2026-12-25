@@ -15,8 +15,8 @@
  *   an ecall is a table row (moy_u_ecall), or ordinal -1, the module
  *     returning to moy_u_enter's caller;
  *   any other exception is moy_u_fault's: a window to load and a retry, an
- *     FPU instruction for IDF's lazy enable (_panic_handler's coprocessor
- *     path, which returns to u_resume), or the thread killed.
+ *     FPU or vector instruction for IDF's lazy enable (_panic_handler's
+ *     coprocessor path, which returns to u_resume), or the thread killed.
  *
  * The stubs' targets are vectors_clic.S's; moy_u_ready refuses to install
  * when IDF's _mtvt_table says otherwise (u_mtvt_want). */
@@ -112,6 +112,12 @@
     la    gp, __global_pointer$
     .option pop
     lw    tp, FRAME+UC_KTP(sp)
+    /* this core is out of U-mode (moy_umode.h, WHO IS IN U-MODE) */
+    csrr  t1, mhartid
+    slli  t1, t1, 2
+    la    t2, moy_u_in
+    add   t1, t1, t2
+    sw    zero, 0(t1)
 .endm
 
     .section .iram1.moy_umode, "ax"
@@ -285,6 +291,7 @@ u_exc_u:
     csrr  a3, CSR_EXT_ILL
     call  moy_u_fault
     bnez  a0, 3f
+    csrci mstatus, MSTATUS_MIE          /* a code store's turn closed the trap */
     mv    a0, sp
     call  moy_u_return
     j     u_out

@@ -746,20 +746,11 @@ def _print_sites(a, sites):
     """Rows (ra, bytes, blocks), largest first, each site named from the
     board's built image (the one this tree built for it: the names are true
     only of the image it runs)."""
-    names = {}
-    try:
-        import prof_sample
-        elf = prof_sample.board_elf(boards()[a.board])
-        a2l = prof_sample.addr2line_for(elf)
-        addrs = [r[0] for r in sites if r[0]]
-        pcs = addrs
-        if "xtensa" in os.path.basename(a2l):
-            # the windowed ABI keeps the call's size in a return address's top bits
-            pcs = [(ra & 0x3fffffff) | 0x40000000 for ra in addrs]
-        names = dict(zip(addrs, prof_sample.symbolize(elf, a2l, pcs)))
-    except (SystemExit, OSError) as exc:
-        print("  (no symbols: %s)" % exc)
-    for ra, n, blocks in sorted(sites, key=lambda r: -r[1]):
+    import prof_sample
+    names, why = prof_sample.site_names(boards()[a.board], [r[0] for r in sites])
+    if why:
+        print("  (no symbols: %s)" % why)
+    for ra, n, blocks in sorted((r[:3] for r in sites), key=lambda r: -r[1]):
         print("  %7d B %3d  %s" % (n, blocks, names.get(ra) or "%x" % ra))
 
 
@@ -775,6 +766,127 @@ def cmd_psram(b, a):
         return 1 if b.last_error else 0
     print("the ledger's booked PSRAM blocks: %d B" % sum(r[1] for r in sites))
     _print_sites(a, sites)
+    return 0
+
+
+# THE GC WALK's console half (native/moy_kernel/modmoy_kernel.c): each live
+# run that splits the gc heap's free space, its blocks, and for each block the
+# chain of blocks that hold it up to a module or a VM root, named by path where
+# Python can name it (a module's globals, an instance's attributes, a dict's
+# keys, a list's or tuple's places). It walks after a collect and reads only;
+# the lines it answers are made after the walk. An address crosses as its
+# sixteenth (`at`, a small int), so no answer holds one; id() is a small int
+# with the address's top bit dropped, which no RAM address sets. A big int
+# left anywhere the collector scans (the VM's stack among it) holds an
+# address in its digits, so the walk makes none.
+GCWALK = """
+def _gw(min_free, per, depth):
+    import sys, moy_kernel as K
+    areas, isl = K.gc_islands(min_free)
+    def adr(o):
+        # shifted first, so no step is a big int
+        return (id(o) >> 4) & 0x7ffffff
+    named = {}
+    for n, m in sys.modules.items():
+        named[adr(m)] = (n, m)
+        d = getattr(m, '__dict__', None)
+        if d is not None:
+            named[adr(d)] = (n, m)
+    def kids(o):
+        d = o if type(o) is dict else getattr(o, '__dict__', None)
+        if isinstance(d, dict):
+            dot = type(o) is not dict
+            for k, v in d.items():
+                yield ('.%s' % k if dot and isinstance(k, str) else '[%r]' % (k,)), v
+        if isinstance(o, (list, tuple)):
+            for i, v in enumerate(o):
+                yield '[%d]' % i, v
+    def digits(r):
+        # a big int's digits: data that only reads as an address
+        if r[2] == 'int':
+            return True
+        if r[2] is not None:
+            return False
+        hs = K.gc_refs(r[0], 2) or ()
+        return bool(hs) and all(h[2] == 'int' for h in hs)
+    def chain(at):
+        c, seen = [], {at}
+        cur = at
+        for _ in range(depth):
+            rs = K.gc_refs(cur, 8) or ()
+            up = None
+            for r in rs:
+                if r[0] == 0:
+                    c.append(r)
+                    return c
+                if r[0] not in seen and not digits(r):
+                    up = r
+                    break
+            if up is None:
+                return c
+            c.append(up)
+            seen.add(up[0])
+            if up[0] in named:
+                return c
+            cur = up[0]
+        return c
+    def path(at, t, c):
+        top = None
+        for i in range(len(c) - 1, -1, -1):
+            if c[i][0] in named:
+                top = i
+                break
+        if top is None:
+            return ' < '.join(r[2] or ('root' if r[0] == 0 else 'block') for r in c)
+        p, o = named[c[top][0]]
+        steps = [r for r in reversed(c[:top]) if r[2] is not None] + [(at, 0, t or 'block')]
+        for s, r in enumerate(steps):
+            for k, v in kids(o):
+                if adr(v) == r[0]:
+                    p, o = p + k, v
+                    break
+            else:
+                return p + ' > ' + ' > '.join(x[2] for x in steps[s:])
+        return p
+    def name(o_at, o_n, o_t):
+        # the path first: the address the line prints is a big int, whose
+        # digits the climb would find as one more holder
+        p = path(o_at, o_t, chain(o_at))
+        return '  %x %6d B %-12s %s' % (o_at << 4, o_n, o_t or '-', p)
+    out = []
+    for i, a in enumerate(areas):
+        out.append('area %d at %x: %d KiB, largest free %d KiB' % (i, a[0] << 4, a[1] // 1024, a[2] // 1024))
+        if a[2] >= min_free:
+            for side, b in (('below', a[3]), ('above', a[4])):
+                for o in K.gc_objs(b, 16)[:1] if b else ():
+                    out.append('  ' + side + name(*o))
+    for ar, at, n, lo, hi in sorted(isl, key=lambda r: -(r[3] + r[4])):
+        out.append('island area %d at %x: %d B between %d KiB and %d KiB free' % (ar, at << 4, n, lo // 1024, hi // 1024))
+        objs = K.gc_objs(at, n)
+        for o in objs[:per]:
+            out.append(name(*o))
+        if len(objs) > per:
+            out.append('  ... %d more blocks' % (len(objs) - per))
+    return out
+ws._g['_gw'] = _gw
+"""
+
+
+def cmd_gcwalk(b, a):
+    """The gc heap's splitters by path (GCWALK)."""
+    need_console(b, a.board)
+    if not b.pyexec(GCWALK, timeout=30):
+        print("ERR %s" % b.last_error)
+        return 1
+    if not b.pyexec("ws._g['_gwo'] = ws._g['_gw'](%d, %d, %d)"
+                    % (a.min_kib * 1024, a.per, a.depth), timeout=a.timeout):
+        print("ERR %s" % b.last_error)
+        return 1
+    n = b.pyval("len(ws._g['_gwo'])", timeout=10)
+    for i in range(0, n or 0, 8):
+        for line in b.pyval("ws._g['_gwo'][%d:%d]" % (i, i + 8), timeout=10) or ():
+            print(line)
+    b.pyexec("ws._g.pop('_gwo', None); ws._g.pop('_gw', None)", timeout=10)
     return 0
 
 
@@ -1135,7 +1247,13 @@ def wait_for_zero(name, dirs, port, timeout=WAIT_S, b=None):
     end = time.time() + timeout
     seen = []
     own = b is None
-    b = P4Board(port, board_dir=dirs[name]) if own else b
+    while b is None:
+        try:
+            b = P4Board(port, board_dir=dirs[name])
+        except OSError:                 # the C3's USB may leave with its reset, and take
+            if time.time() > end:       # seconds to come back
+                raise
+            time.sleep(0.2)
     try:
         while time.time() < end:
             for line in b.drain(0.5):
@@ -1343,7 +1461,7 @@ ON_THE_CONSOLE = {"state": cmd_state, "py": cmd_py, "run": cmd_run,
                   "pmem": cmd_pmem, "mem": cmd_mem, "sram": cmd_sram, "psram": cmd_psram, "tap": cmd_tap,
                   "swipe": cmd_swipe, "open": cmd_open, "tail": cmd_tail,
                   "shot": cmd_shot, "sh": cmd_sh, "remove": cmd_remove,
-                  "touches": cmd_touches}
+                  "touches": cmd_touches, "gcwalk": cmd_gcwalk}
 
 
 def _common(ap, default):
@@ -1458,6 +1576,13 @@ def parser(dirs):
     verb("mem", help="python heap, internal SRAM, PSRAM")
     verb("sram", help="internal SRAM by part, and the kernel's blocks by the code that asked")
     verb("psram", help="the kernel's PSRAM blocks of 2 KB and up by the code that asked")
+    p = verb("gcwalk", help="the gc heap's live runs that split its free space, "
+                            "each block named by the path that holds it")
+    p.add_argument("--min-kib", type=int, default=4,
+                   help="free KiB a run needs on both sides to count")
+    p.add_argument("--per", type=int, default=6, help="blocks named per run")
+    p.add_argument("--depth", type=int, default=12, help="holders climbed per block")
+    p.add_argument("--timeout", type=float, default=120.0)
     p = verb("tap", help="a tap at X Y, through the pointer feed")
     p.add_argument("x", type=int)
     p.add_argument("y", type=int)

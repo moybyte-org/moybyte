@@ -126,7 +126,7 @@ static int file_read(const char *leaf, unsigned char *out, size_t cap, size_t *n
     return rc == 0 && *n > 0 && *n < cap ? 0 : -1;
 }
 
-static int file_write(const char *leaf, const unsigned char *p, size_t n) {
+static int put(const char *leaf, const unsigned char *p, size_t n) {
     char path[MOY_WEB_PATH_MAX + 16], tmp[MOY_WEB_PATH_MAX + 20];
     snprintf(path, sizeof path, "%s%s", s_system, leaf);
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
@@ -151,6 +151,24 @@ static int file_write(const char *leaf, const unsigned char *p, size_t n) {
     }
     moy_vol_gate_leave(g);
     return rc;
+}
+
+typedef struct {
+    const char *leaf;
+    const unsigned char *p;
+    size_t n;
+    int rc;
+} put_t;
+
+static void put_run(void *arg) {
+    put_t *w = arg;
+    w->rc = put(w->leaf, w->p, w->n);
+}
+
+static int file_write(const char *leaf, const unsigned char *p, size_t n) {
+    put_t w = { leaf, p, n, 0 };
+    int rc = moy_web_write_on(s_system, put_run, &w);  // the webhost's pass
+    return rc ? rc : w.rc;
 }
 
 // DER written at the END of `buf` by mbedtls: moved to its start.
@@ -365,7 +383,7 @@ static void conn_open(void) {
     socklen_t an = sizeof a;
     memset(&a, 0, sizeof a);
     int fd = accept(D->lfd, (struct sockaddr *)&a, &an);
-    conn_t *c = fd >= 0 && i < MOY_TLS_CONNS ? moy_kalloc(sizeof(conn_t), MOY_KMEM_LIBC | MOY_KMEM_ZERO)
+    conn_t *c = fd >= 0 && i < MOY_TLS_CONNS ? moy_kalloc(sizeof(conn_t), MOY_LIFE_KEPT, MOY_KMEM_LIBC | MOY_KMEM_ZERO)
                                               : NULL;
     if (c == NULL) {
         if (fd >= 0) {
@@ -534,8 +552,8 @@ int moy_tls_open(uint16_t back) {
     if (s_system[0] == '\0') {
         return -MOY_EINVAL;
     }
-    D = moy_kalloc(sizeof(door_t), MOY_KMEM_LIBC | MOY_KMEM_ZERO);
-    unsigned char *buf = moy_kalloc(PUMP, MOY_KMEM_LIBC);
+    D = moy_kalloc(sizeof(door_t), MOY_LIFE_KEPT, MOY_KMEM_LIBC | MOY_KMEM_ZERO);
+    unsigned char *buf = moy_kalloc(PUMP, MOY_LIFE_KEPT, MOY_KMEM_LIBC);
     if (D == NULL || buf == NULL) {
         moy_kfree(D);
         moy_kfree(buf);

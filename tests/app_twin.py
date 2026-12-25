@@ -89,10 +89,11 @@ NAME_MAX = 31
 DOC_MAX = 255
 # The shared folders a files grant is made for, each by its name and its own
 # kind; a grant reaches every kind in its folder (moy_store_base.FILE_KIND_DIRS).
-_FOLDERS = ("documents", "pictures", "music", "recordings")
-_KINDS = ("docs", "drawings", "music", "recordings")
+_FOLDERS = ("documents", "pictures", "music", "recordings", "roms")
+_KINDS = ("docs", "drawings", "music", "recordings", "roms")
 _KIND_FOLDER = {"docs": "documents", "stories": "documents", "drawings": "pictures",
-                "sprites": "pictures", "music": "music", "recordings": "recordings"}
+                "sprites": "pictures", "music": "music", "recordings": "recordings",
+                "roms": "roms"}
 _PERMS = (("appearance", "theme"), ("files", "files"), ("launch", "nav"),
           ("prefs", "prefs"), ("clipboard", "clipboard"))
 _ALL, _AGAIN = 1, 2
@@ -781,7 +782,7 @@ class Files(_Role):
     def save(self, kind, name, blob):
         return self._op("save", kind, "write", _layer().save_file, kind, name, blob)
 
-    def delete(self, kind, name):
+    def delete(self, kind, name, final=False):
         """(None, None) where `name` names nothing, as load answers."""
         return self._op("delete", kind, "write", _delete_or_none, kind, name)
 

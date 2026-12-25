@@ -76,14 +76,16 @@ typedef struct blk {
 static blk_t *scratch;
 static size_t mem_now, mem_high;
 
-// The kernel's small-block pool first (moy_kernel.h).
+// PSRAM, KEPT: a kept block (a held file, a root, the files table, the log)
+// as a scratch one, so only the small ones reach the region (moy_kmem.h).
 static void *raw_alloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_SMALL | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
 }
 
-// A block outside the gc heap that is never freed: the owned card volume's.
+// A block outside the gc heap that is never freed: the owned card volume's,
+// in the region (moy_kmem.h).
 void *moy_store_raw_alloc(size_t n) {
-    return raw_alloc(n);
+    return moy_kalloc(n, MOY_LIFE_BOARD, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
 }
 
 static void raw_free(void *p) {
@@ -816,6 +818,11 @@ static void cat_note(void *ctx, const char *what, const char *path,
     }
 }
 
+static void put_run(mp_obj_t d, const moy_cat_entry_t *e) {
+    put(d, MP_QSTR_fps, json_or(e->fps, MP_OBJ_NEW_SMALL_INT(e->spec ? 30 : 0)));
+    put(d, MP_QSTR_extensions, json_or(e->extensions, mp_obj_new_list(0, NULL)));
+}
+
 static mp_obj_t entry_dict(const cat_ctx_t *c, const moy_cat_entry_t *e) {
     mp_obj_t d = mp_obj_new_dict(28);
     if (c->whole_path) {
@@ -849,9 +856,8 @@ static mp_obj_t entry_dict(const cat_ctx_t *c, const moy_cat_entry_t *e) {
     put(d, MP_QSTR_wasi, mp_obj_new_bool(e->wasi));
     put(d, MP_QSTR_pictures, json_or(e->pictures, mp_const_none));
     put(d, MP_QSTR_native, json_or(e->native, mp_const_none));
-    put(d, MP_QSTR_fps, json_or(e->fps, MP_OBJ_NEW_SMALL_INT(e->spec ? 30 : 0)));
+    put_run(d, e);
     put(d, MP_QSTR_palette, json_or(e->palette, mp_const_none));
-    put(d, MP_QSTR_extensions, json_or(e->extensions, mp_obj_new_list(0, NULL)));
     if (e->icon_ok) {
         mp_obj_t t[3] = { mp_obj_new_int_from_ll(e->icon[0]),
                           mp_obj_new_int_from_ll(e->icon[1]),
@@ -867,6 +873,7 @@ static mp_obj_t entry_dict(const cat_ctx_t *c, const moy_cat_entry_t *e) {
     put(d, MP_QSTR_receives, json_or(e->receives, mp_const_none));
     put(d, MP_QSTR_entries, json_or(e->entries, mp_const_none));
     put(d, MP_QSTR_achievements, json_or(e->achievements, mp_const_none));
+    put(d, MP_QSTR_buttons, MP_OBJ_NEW_SMALL_INT(e->buttons));
     if (e->input_n == MOY_CAT_NO_INPUT) {
         put(d, MP_QSTR_input, mp_const_none);
     } else {
@@ -895,6 +902,9 @@ static mp_obj_t entry_dict(const cat_ctx_t *c, const moy_cat_entry_t *e) {
     put(d, MP_QSTR_tags, tg);
     if (e->animates) {
         put(d, MP_QSTR_animates, mp_const_true);
+    }
+    if (e->read_only) {
+        put(d, MP_QSTR_read_only, mp_const_true);
     }
     if (e->broken != NULL) {
         put(d, MP_QSTR_broken, mp_obj_new_str(e->broken, strlen(e->broken)));
@@ -1046,9 +1056,11 @@ static int load_one(void *ctx, const moy_cart_t *c) {
         // what the shelf drops (CartManager.slim) only the palette is one.
         // `graduated` is read again: the journal's grad commits (a
         // graduation, an undo across one) write it in place, behind the
-        // entry the shelf holds (moy_journal.c).
+        // entry the shelf holds (moy_journal.c); and what the Blocks write
+        // with a cart's code (moy_carts.follow_blocks).
         put(d, MP_QSTR_palette, json_or(c->e.palette, mp_const_none));
         put(d, MP_QSTR_graduated, mp_obj_new_bool(c->e.graduated));
+        put_run(d, &c->e);
     }
     mp_obj_t cfg = mp_obj_new_dict(0);
     update_from(cfg, c->cfg_manifest.p, c->cfg_manifest.e);

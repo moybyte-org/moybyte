@@ -10,7 +10,11 @@
 //      with the runtime "wasm" where the image carries native/moy_app (a
 //      compiled game declaring the app extension is read as such an app);
 //   3. every permission is in the native set: graphics, input, audio,
-//      multiplayer -- or, for a compiled app, a role's permission or a
+//      multiplayer -- or, for a native or compiled game, `full_access`, which
+//      decides only whether an unsigned module loads, and a folder grant
+//      (`files:<folder>`), which the run reads through its files in C
+//      (native/moy_store/moy_files.h, A FOLDER GRANT); or, for a compiled
+//      app, a role's permission or a
 //      `lease:<row>`, which pass when every row the module imports from the
 //      app extension is C-served (moy_play_vm_free_at): the kernel's device
 //      table takes a compiled program's leases without MOY_LEASE_VM, and a
@@ -31,7 +35,8 @@
 // a native cart with no wasm module is the same run.
 // A cart that fails it runs with the VM up, and `why` names the first clause
 // it failed. Everything outside the native set keeps the VM, by name:
-// `network`, `console`, `pins`, `files` and every `files:<folder>`, `prefs`, and
+// `network`, `console`, `pins`, `files` and every `files:<folder>` but a native
+// or compiled game's, `prefs`, and
 // every role permission runtime/shell/system_api.py grants. The census pins the
 // verdict against every seed cart's and PICO-8 import's real manifest.
 //
@@ -63,9 +68,11 @@
 // runtime row turns open, tick and draw into APP upcalls.
 //
 // THE CRASH RECORD. `launch` arms the
-// record's GAME role with a game's id (its folder's stem) before the runtime
-// opens, and `end` clears it: a fault or a hang inside a run names its cart,
-// and a game earns no strikes (no ledger counts the role). The board's kernel
+// record's GAME role with the cart's id (its folder's stem) before the runtime
+// opens, and `end` clears it; a Python run's is its process's name
+// (moy_play_ticking), from its start to its end. A fault or a hang inside a
+// run names its cart and is not counted as the console's own (moy_crash.h's
+// THE CRASH COUNT), and the role earns no strikes (no ledger counts it). The board's kernel
 // is what arms it (moy_kernel_arm); an image without one arms nothing.
 //
 // THE PLAYER (moy_play.c). MOY_PLAY_RUNS runs at once, each a row named by a
@@ -158,6 +165,9 @@ struct moy_input_contact;
 enum {
     MOY_PLAY_PACED = 1u, MOY_PLAY_HOME = 2u, MOY_PLAY_UNSIGNED = 4u,
     MOY_PLAY_WASM = 8u, MOY_PLAY_ELF = 16u,
+    // The verdict's own (moy_play_stop_again): the load found no room with
+    // the VM up, so the fit reads as failing.
+    MOY_PLAY_NOROOM = 32u,
 };
 
 // THE SHARES (2026-10-05; configuration, derived from #224's measurements,
@@ -255,19 +265,22 @@ uint32_t moy_share_kill_below(uint32_t procs_held);
 // console board and one row per owner of internal SRAM, with the FLOOR the
 // board keeps free of every start for what must stay internal whatever runs
 // (the panel's and the radio's DMA buffers, lwIP's packets, IDF's own
-// allocations). The S3s' floor is the deepest those dipped under the heap's
-// steady free bytes on the T-Deck with WiFi up and Doom running (2026-12-12:
-// its DMA-capable free against its low-water, the figures on #386), rounded
-// up to whole KiB. A row is what its owner's start takes of the heap, the S3s'
-// measured on the T-Deck (2026-12-11, its internal DMA-capable free at the
-// idle desk against the same with the owner up; the figures are on #320):
+// allocations). The S3s' floor holds two takes at one moment, measured with
+// both radios up and music streaming (2026-12-23, the DMA-capable free sampled
+// each millisecond, moy_kernel.sram_dip): the deepest dip a download makes and
+// what a native cart holds while it runs. A least free of the heap since the
+// boot is no such reading: it adds each region's own least, met at different
+// moments. A row is what its owner's start takes of the heap, the S3s' measured
+// as the DMA-capable free without the owner against the same with it:
 //   DISPLAY  the panel flush's bounce slots and its feeder's stack (boot);
 //   RADIO    the station's start: on a chip whose radio is its own, its
 //            driver's receive buffers, task and queues, which its stop gives
 //            back (native/moy_net/moy_wifi.c, driver_end); on a P4 the C6
 //            link's tasks, made at boot;
-//   AUDIO    the media service's start: the audio task's stack, the decode
-//            lying in PSRAM (native/moy_media/moy_media.h, THE MEMORY);
+//   AUDIO    the speaker's start, which the first music or sound makes and
+//            which stays: the I2S DMA ring, the decode and the feeder's stack
+//            lying in PSRAM (native/moy_media/moy_media.h, THE MEMORY). Music
+//            beside a speaker that runs takes nothing more (moy_sram_spent);
 //   LUA      a game's Lua heap in internal SRAM, MOYCORE_SRAM_CAP, which its
 //            allocator takes only above the Lua floor and else serves from
 //            PSRAM: it never crosses, so no start of it is refused;
@@ -288,9 +301,9 @@ enum {
 };
 #define MOY_SRAM_LINES(X)                                                          \
     /*  board          FLOOR DISPLAY           RADIO AUDIO             LUA SVCS KERNEL */ \
-    X("tdeck",         36,   48,               40,   8,                48, 4,   4)        \
-    X("guition_s3",    36,   48,               40,   MOY_SHARE_ABSENT, 48, 4,   4)        \
-    X("cores3",        36,   48,               40,   8,                48, 4,   4)        \
+    X("tdeck",         17,   48,               38,   8,                48, 1,   4)        \
+    X("guition_s3",    17,   48,               38,   MOY_SHARE_ABSENT, 48, 1,   4)        \
+    X("cores3",        17,   48,               38,   8,                48, 1,   4)        \
     X("p4",            48,   MOY_SHARE_ABSENT, 48,   8,                48, 4,   4)        \
     X("guition_p4",    48,   MOY_SHARE_ABSENT, 48,   8,                48, 4,   4)        \
     X("elecrow_p4",    48,   MOY_SHARE_ABSENT, 48,   8,                48, 4,   4)
@@ -304,6 +317,9 @@ uint32_t moy_sram_row(const char *board, uint8_t row);
 // MOY_PLAY_FIT where free_ less the row would pass under the floor. An
 // absent row has no start to refuse (OK), and with no line everything fits.
 int moy_sram_fit(uint8_t row, uint32_t free_);
+// `free_` with `row`'s bytes added back, for a start whose owner holds them
+// already: it takes nothing more, and still leaves the floor.
+uint32_t moy_sram_spent(uint8_t row, uint32_t free_);
 // The internal heap's free bytes now (DMA-capable, the tightest of them on
 // every board): MOY_SHARE_NONE off a board.
 uint32_t moy_sram_free(void);
@@ -347,6 +363,20 @@ const char *moy_play_stop_name(uint8_t why);
 // bytes, KEEP_MEDIA with the music's too, else KEEP_BIG.
 uint8_t moy_play_stop_fit(uint64_t total, uint64_t block, uint64_t free_, uint64_t largest,
                           uint64_t held, uint64_t media, bool force);
+// THE VERDICT'S RESERVATION: moy_play_stop_fit, where a cart fits with the VM
+// up only with `beside` as well, what the console makes for its run ahead of
+// the load; and KEEP_FITS holds what it read -- both reserved as it is
+// returned (moy_mem_need, the PROCS row), so nothing else made between the
+// verdict and the load grows into them; what the ledger cannot reserve does
+// not fit. The run's end gives it back (moy_play_end), however far the run got.
+uint8_t moy_play_stop_hold(uint64_t total, uint64_t block, uint64_t beside, uint64_t free_,
+                           uint64_t largest, uint64_t held, uint64_t media, bool force);
+// The part of `beside` that is the frame's: the scratch a `w` x `h` compiled
+// run's frames go to the glass through (device_canvas.frame_scratch), at
+// `bpp` bytes a pixel, 2 where the module can leave a direct-colour frame
+// (moy_play_direct) and 1 where every frame is indices.
+#define MOY_PLAY_FRAME_BYTES(w, h, bpp) \
+    ((uint32_t)(bpp) * (uint32_t)(w) * (uint32_t)(h) + 128u + 512u + 8192u)
 // What a stop gives a compiled cart back (the VM's heap, the shell's idle
 // session), the verdict's `held`; weak: an image without the stop has none.
 uint64_t moy_play_stop_gives(void);
@@ -356,6 +386,11 @@ uint64_t moy_play_stop_gives(void);
 // up when the verdict reached it (moy_play_info_t's `fit`).
 uint8_t moy_play_stop_verdict(const moy_cat_entry_t *e, const char *path, uint32_t flags,
                               uint32_t fit[5]);
+// The verdict asked again for run `run`, whose load found no room although
+// the verdict said it fits: `*why` is STOPS or KEEP_MEDIA where the stop
+// makes the room, and the run's own verdict from here on; any other answer
+// leaves the run's as it was. MOY_PLAY_STALE for a run that has ended.
+int moy_play_stop_again(uint32_t run, uint8_t *why);
 // THE SCRIPTS (moy_play_scripts.c, #320): a Lua cart's window run's scripts
 // as its state loads them, read from the cart's folder -- its manifest's
 // window order (native/moy_store/moy_cat.h's moy_cat_lua_order: its
@@ -403,6 +438,12 @@ bool moy_play_cart_module(const char *folder, const char *main, size_t main_n, c
 // the declared memory from: a block of PSRAM the caller moy_kfree()s. 0, or
 // the volume's errno.
 int moy_play_head(const char *path, uint8_t **head, size_t *len);
+// Whether the main.wasm at `path` can leave a direct-colour frame (it imports
+// moy's blit565): the frame's scratch holds two bytes a pixel for it, and one
+// for a module whose every frame is blit's indices. Answered from the last
+// head read where it was this module's, as at a launch, whose imports the
+// Player reads first; true for a module that cannot be read.
+bool moy_play_direct(const char *path);
 // A file's SHA-256 as 64 hex digits, streamed in pieces. 0, or the errno.
 int moy_play_sha(const char *path, char hex[65]);
 // Whether the engine's refusal `err` of the module this console loads
@@ -410,7 +451,10 @@ int moy_play_sha(const char *path, char hex[65]);
 // notice says): NONE for TAMPER EVIDENCE -- signature bytes present that do
 // not verify -- which stays the cart's hard refusal, and for an import the
 // table does not hold at the module's type, which the interpreter links
-// main.wasm against too (libmoy's moy_wasm_check). Every other refusal means
+// main.wasm against too (libmoy's moy_wasm_check), and for a load this
+// console has no memory for ("out of memory: ..."), which ends as the fit
+// notice: the interpreter keeps main.wasm beside its memory and plays a
+// cart that size too slowly to show a frame. Every other refusal means
 // only that THIS console's copy of the module is unusable: UNSIGNED (no
 // signature, no consent to run it), FIRMWARE (it calls a helper this
 // firmware's runtime does not register, #229), MISSING (anything else, as
@@ -436,9 +480,19 @@ enum {                                          // why a run ended
     MOY_PLAY_END_CRASH = 3, MOY_PLAY_END_LINK = 4, MOY_PLAY_END_SERIAL = 5,
 };
 
-// libmoy's seven buttons are the input table's first seven bits.
+// libmoy's seven buttons are the input table's first seven bits; its other six
+// (SPEC.md 7.3: x y l r select start, at 7 to 12) are the table's x 8, y 9,
+// l 16, r 17, select 13 and start 14, which moy_play_cart_mask moves to
+// theirs. A cart reads start only when its "buttons" lists it (the info's
+// `buttons`): it is the console's key otherwise. Which table bit its start
+// reads is the console's, set as the input in use changes
+// (`moy_play_cart_start`, runtime/run/cart_api.py's orders): a pad's start,
+// or on keys `run` (Enter), or none (-1, as at boot).
 #define MOY_PLAY_BUTTON_MASK 0x7Fu
 #define MOY_PLAY_START_BIT 14           // moy_input's `start`: Super, the pause menu
+#define MOY_PLAY_CART_START 12          // start's SPEC.md 7.3 index
+uint32_t moy_play_cart_mask(uint32_t bits, int buttons);
+void moy_play_cart_start(int bit);
 // A run handle: its launch's number << 10 | its row << 8 | this.
 #define MOY_PLAY_TAG 0x5Au
 #define MOY_PLAY_RUNS 4u        // the runs at once: a power of two, the owner tags' count
@@ -471,6 +525,7 @@ typedef struct {
     bool raised;
     bool ended;
     bool game;                  // the manifest's type, with the store's default
+    int buttons;                // its "buttons" (moy_cat.h): what moy_play_cart_mask passes
     char title[48];             // the manifest's title, "" when it names none
     char id[24];                // the folder's stem: what the crash record names
     // The verdict's fit check, the VM up: the compiled cart's footprint (total,
@@ -490,7 +545,11 @@ typedef struct {
 // outlives it inside the free run a stop leaves. Otherwise the first launch
 // and the first front make them.
 void moy_play_reserve(void *(*alloc)(size_t n));
-int  moy_play_launch(const char *cart, const char *caller, uint32_t flags, uint32_t *run);
+// `main`, where not NULL, is the module the run loads in place of the
+// manifest's own (a cart's module for the file it was opened with,
+// runtime/system/cart_modules.py): the rule reads its imports.
+int  moy_play_launch(const char *cart, const char *main, const char *caller, uint32_t flags,
+                     uint32_t *run);
 int  moy_play_bind(uint32_t run, struct moy_input *in, uint32_t audio, moy_tick_t *tick);
 int  moy_play_open(uint32_t run);
 int  moy_play_input(uint32_t run, const moy_play_in_t *in);
@@ -537,14 +596,30 @@ uint32_t moy_play_last(void);          // the last run launched, live or ended
 // thread has none -- polls every MOY_PLAY_WATCH_POLL_MS while a run is live,
 // and ends a tick past its budget through moycore_stuck: a Lua run's count
 // hook, installed from C outside the cart's reach, raises at its next
-// instruction on the line it is on; a compiled cart is terminated and stops
-// at its next import call. The run then reads as raised with `stuck` set,
-// its error the panel's stuck words (moy_chrome_stuck_text) and the panel
+// instruction on the line it is on; a wasm cart is terminated and stops at
+// its next import call or, on the interpreter, its next branch back to a
+// loop. The run then reads as raised with `stuck` set, its error the panel's stuck words (moy_chrome_stuck_text) and the panel
 // titled "stuck" (moy_chrome_crash_title), and the board says
-// "PLAY stuck: <id>: <error>". A compiled loop that calls no import cannot be
+// "PLAY stuck: <id>: <error>". A compiled loop that calls none cannot be
 // stopped (native/moy_wasm/README.md): the task watchdog resets the board,
 // and the crash record names the cart through the GAME role armed above.
-// A Python cart's tick is not watched (#212).
+//
+// A PYTHON RUN IS A GUEST of the same watch (moy_play_watch_guest): its start
+// and each tick run on the VM, under the budgets of a compiled cart's start
+// and of a tick. The watcher stops it in two stages. First an exception the
+// VM takes at its next jump, a native loop's next turn (mp_native_go,
+// tools/patch_native_lines.py), a socket's wait or a sleep: it is no
+// Exception, so a cart's `except Exception` lets it by, and it names the line.
+// MOY_PLAY_WATCH_HARD_MS after the VM took it, where a bare `except:` or a
+// scheduled callback swallowed it, the VM abort, which no handler takes. A
+// Wi-Fi scan's wait is the console's own and gives its time back, up to
+// MOY_PLAY_WATCH_HOLD_MS a tick (moy_play_watch_hold). A service's callback
+// has its own guard (modmoy_guard.c). What nothing stops is C that never
+// looks. A lookup of a name (tools/patch_socket_wait.py) is off the task
+// watchdog and the run stops as it returns; any other such call has the task
+// watchdog, whose record names the run.
+#define MOY_PLAY_WATCH_HARD_MS 1000u
+#define MOY_PLAY_WATCH_HOLD_MS 30000u
 #define MOY_PLAY_STUCK_SLOTS 120u
 #define MOY_PLAY_STUCK_MIN_MS 4000u
 #define MOY_PLAY_STUCK_MAX_MS 10000u
@@ -556,9 +631,34 @@ bool moy_play_watch(void);
 // Whether a tick begun at `since` is past `budget` at `now_ms`: wrap-safe,
 // and a `now_ms` before `since` is never past it.
 bool moy_play_watch_over(uint32_t now_ms, uint32_t since, uint32_t budget);
+// A Python run's tick at `rate` (0: unpaced), or its start (rate < 0), begins:
+// its budget in ms, or 0 inside a tick already watched, which has no end of
+// its own. `stop(1)`, then `stop(2)`, from the watcher's task; `stop(0)` asks
+// whether the first is still to be taken. The end answers the stages fired.
+uint32_t moy_play_watch_guest(int rate, bool (*stop)(int stage));
+int moy_play_watch_guest_end(void);
+// A wait of the console's own begins, or ends, inside a tick.
+void moy_play_watch_hold(bool on);
 // The budget the next launch's ticks run under, in ms; 0 restores the slots'
 // rule. The tests' lever.
 void moy_play_watch_budget(uint32_t ms);
+// A compiled cart's `_layout` and `_init` run under the watch as one tick
+// (moycore_wasm_begin): the console's task waits for them and feeds no task
+// watchdog meanwhile, and main.wasm on the interpreter can take longer than
+// its timeout to boot. A start that loads a big cart from a card is slow by
+// right, so their budget is all the task watchdog gives: its timeout,
+// counted from a feed as they start, less MOY_PLAY_OPEN_SPARE_MS for the
+// watcher's poll and the cart's way to its next import (13 s on the boards'
+// 15; MOY_PLAY_OPEN_MS where no watchdog is armed). A cart that loads
+// across its frames, a loading screen drawn meanwhile, is each tick's
+// budget, and a native game starts on its own thread beside the console's
+// frames: neither is this watch's. `moy_play_watch_shut` answers whether
+// the watcher ended them, and then writes the stuck words to `err`.
+#define MOY_PLAY_OPEN_SPARE_MS 2000u
+#define MOY_PLAY_OPEN_MS 13000u
+uint32_t moy_play_watch_open_ms(void);
+void moy_play_watch_open(void);
+bool moy_play_watch_shut(char *err, size_t n);
 // A LOCKSTEP MATCH (moy_match.h) over the run, when the kernel's link has a
 // live session: the frame's inputs are drained from the ring, and one advance
 // runs when the session's tick is due or a stall retries (the newest packet
@@ -603,7 +703,10 @@ bool moy_play_lock_seed(uint32_t *seed);
 // refuses it, a banner is up, or the board has none. Its presents lend their
 // pixels while it is in front (moy_screen_slot.h's THE LEND): the board's
 // `frame` op reads them where they lie, as a compiled cart's memory, and the
-// game has them back once the op's copy is fenced. The board's fence runs
+// game has them back once the op's copy is fenced. A SIZED frame
+// (moy_screen_slot.h) goes to the board's `frame_sized` op, which scales it
+// from where it lies; a board with none, or a banner up, has the slot's own
+// copy of it, scaled into the screen, as its frame. The board's fence runs
 // before every frame call, which may hand the screen to the game's next
 // present. A game that ends hands the frame back, and the console's next
 // frame reports how, from its own frame call: the front takes it no more. A
@@ -640,6 +743,22 @@ typedef struct {
     // goes back to the console. NULL: the front composes no view, and a run
     // that declares one stays the console's.
     bool (*view)(void *ctx, int w, int h, int *sy, int *vh);
+    // The show `frame` left running past its fence comes to its end: what
+    // it queued has landed and is on its way to the glass. The front calls
+    // it once the cart's next frame is under way (a game's frame message
+    // posted: the wait is beside the game's work), before a compiled cart's
+    // next hook, and before the run leaves the front. NULL: `frame` leaves
+    // nothing running past `frame_fence`.
+    void (*frame_show)(void *ctx);
+    // A game's SIZED frame (moy_screen_slot.h), from its memory: `px` its
+    // g[0] x g[1] RGB565 words, shown scaled into the rectangle (g[2], g[3],
+    // g[4], g[5]) of the canvas and the rest of the canvas black. `frame`'s
+    // answers and fences. NULL, or false: the slot's own copy of it, scaled
+    // into the canvas, is what the front shows.
+    bool (*frame_sized)(void *ctx, const uint8_t *px, const int *g, const uint8_t **kept);
+    // The glass `frame_sized` scales for: the canvas's scale there, which
+    // the slot's own copy follows (moy_screen_slot_glass).
+    int sized_scale;
 } moy_front_ops_t;
 #define MOY_PLAY_FREE_DT 0.1f           // a free-running cart's dt clamp
 void moy_play_front_ops(const moy_front_ops_t *ops);
@@ -655,6 +774,11 @@ int moy_play_program(uint32_t run, uint32_t pid, const int32_t *in, int n,
 // no front or the run's canvas is not the one its present composes.
 int moy_play_front(uint32_t run);
 bool moy_play_front_live(void);
+// The console wants the frame of the run in front (a screen it opens over a
+// game that asked for it: `moybyte.lobby()`): the front's next frame gives
+// it back as Super's press does, before anything of the game runs. False
+// with no run in front.
+bool moy_play_front_back(void);
 // One loop frame of the run in front, `dt_us` since the last: 1 drew, 0 did
 // not, -1 the front gave the frame back (the run ended, or needs the console).
 int moy_play_front_frame(uint32_t now, uint32_t dt_us);
@@ -725,6 +849,11 @@ int moy_play_begin(const char *name, uint8_t at, uint32_t *pid);
 int moy_play_detach(uint32_t pid);
 // Run `pid` is the front one; the run that was goes BACK. 0: none is.
 int moy_play_promote(uint32_t pid);
+// Run `pid` ticks, or starts: the crash record names it, by its name in the OS
+// log. How a Python run is named, whose ticks are the VM's, not moy_play_frame.
+void moy_play_ticking(uint32_t pid);
+// The host's crash record (moy_play_host.c): the id named, and its process.
+const char *moy_play_host_named(uint32_t *pid);
 // Process `pid` ended, `why` its record ("exit", "restart", "declined"): its
 // row out, the sweep above. STALE where it had no row (swept all the same).
 int moy_play_close(uint32_t pid, const char *why);

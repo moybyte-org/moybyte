@@ -37,11 +37,12 @@ import test_frame_alloc as FA  # noqa: E402
 # boards' 32-bit layout, its byte fields packed into its padding).
 DESK_MAX = 20 * 1024 - 256
 # The lowered trees and state values of the pages below, kept after each is
-# left (58,575 B, 18.4 KB of it values; the rows page is 20,870 B of it, the
-# Use SD card toggle and the line under it 796 B among it). Each page's engine
+# left (60,521 B; the rows page is 22,544 B of it, the Use SD card toggle and
+# the line under it 796 B among it, and the Screen row, its line and Restart
+# now 1,674 B). Each page's engine
 # also keeps the buffer its band's last words are held in (`band_last`, 12 B a
 # page, the band kept through a focus in passage).
-KEPT_MAX = 58 * 1024
+KEPT_MAX = 60 * 1024
 ROUNDS = 20
 
 DRIVER = r'''

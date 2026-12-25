@@ -46,6 +46,7 @@ import subprocess
 import sys
 
 from . import native_build
+from .lua_binding import world_cfg
 from .lua_ext import cfg_blob, put_scenes
 from .moy_wasm_face import NativeSymbol as _NativeSymbol
 
@@ -274,6 +275,8 @@ def _lib():
             d.hw_pmem_flush.restype = _I
             d.hw_world.argtypes = [_P, _C, _I, _I]
             d.hw_world.restype = _I
+            d.hw_world2d.argtypes = [_P, _P, _P, _I]
+            d.hw_world2d.restype = _I
             d.hw_get_view.argtypes = [_P, ctypes.POINTER(_I), ctypes.POINTER(_I)]
             d.hw_get_view.restype = _I
             d.hw_handle.argtypes = [_P]
@@ -555,7 +558,7 @@ TRAPPED, REFUSED = -1, -3                # run_command's: moy_wasi.h's MOY_WASI_
 RUNNING = -100                           # moy_wasi.h's MOY_WASI_RUNNING
 
 
-SNAP_LEN = 36
+SNAP_LEN = 37
 SNAP_BTN, SNAP_BTNP, SNAP_BTN_P1, SNAP_BTNP_P1 = 0, 1, 2, 3
 SNAP_PLAYERS, SNAP_TIME_MS = 4, 5
 SNAP_TOUCH_X, SNAP_TOUCH_Y, SNAP_TOUCH_DOWN, SNAP_TOUCH_MS = 6, 7, 8, 9
@@ -564,6 +567,7 @@ SNAP_FACE = 14
 SNAP_ROOM_X, SNAP_ROOM_Y, SNAP_ROOM_W, SNAP_ROOM_H = 15, 16, 17, 18
 SNAP_SLOT = 19          # touch(1)..touch(4): x, y, flags each
 SNAP_KEY_EVENT, SNAP_KEY_PRESS, SNAP_MODS = 31, 32, 33   # an app's keys (moycore_run.h)
+SNAP_MATCH = 36         # the ticks of a match simulated, 0 outside one
 AQ_SLOTS = 5
 AQ_SFX, AQ_MUSIC, AQ_BEEP, AQ_MUSIC_STOP, AQ_SOUND_STOP, AQ_VOLUME = range(6)
 
@@ -589,7 +593,8 @@ class HostWasmRun:
     def __init__(self, buf, w, h, cart_dir, main, pages, sheet=None,
                  tilemap=None, wire=None, wire_swapped=False, flags=None,
                  cfg=None, files=None, writable=None, ring=None, app=None,
-                 exts=0, images=None, scenes=None, world=False, snap=None, aq=None):
+                 exts=0, images=None, scenes=None, world=False, snap=None, aq=None,
+                 world2d=None):
         """The run reads its pmem from `cart_dir` and, with `world`, its map,
         tile flags and scenes (native/moycore/moycore_files.h, THE RUN'S
         WORLD), in place of `tilemap`, `flags` and `scenes` (a Scenes, or
@@ -618,7 +623,8 @@ class HostWasmRun:
         if not self._r:
             raise RuntimeError("host wasm: could not open a run (canvas %dx%d "
                                "needs %d bytes, got %d)" % (w, h, w * h * 2, len(buf)))
-        self.snap[SNAP_PLAYERS] = 1
+        if snap is None:
+            self.snap[SNAP_PLAYERS] = 1
         self._sheet_ref = self._map_ref = None
         if sheet is not None:
             pix = sheet.pix if hasattr(sheet, "pix") else sheet
@@ -670,7 +676,7 @@ class HostWasmRun:
                     raise MemoryError("host wasm: no memory for %s" % name)
             else:
                 self._put(d.hw_image_put, name, text)
-        if d.hw_world(self._r, os.fsencode(cart_dir), int(bool(world)), int(exts) & 1):
+        if d.hw_world(self._r, os.fsencode(cart_dir), int(bool(world)), int(exts) & 9):
             self.close()
             raise MemoryError("host wasm: no memory for the cart's world")
         if scenes is not None and not world:
@@ -680,6 +686,10 @@ class HostWasmRun:
                 for name, text in scenes:
                     self._put(d.hw_scene_put, name, text)
         err = ctypes.create_string_buffer(256)
+        if world2d is not None and d.hw_world2d(self._r, world_cfg(world2d), ctypes.cast(err, _P), 256):
+            msg = err.value.decode("utf-8", "replace")
+            self.close()
+            raise RuntimeError(msg)
         if d.hw_load(self._r, os.fsencode(cart_dir), os.fsencode(main),
                      int(pages or 0), ctypes.cast(err, _P), 256):
             msg = err.value.decode("utf-8", "replace")

@@ -190,7 +190,7 @@ typedef struct {
     moy_ui_span_t id;               // p NULL: the label's
     int8_t current, disabled, nav, mark;    // -1 absent
     int8_t steps;                   // a slider: 1 a segment per step, no number; 2 the same
-                                    // blocks across the whole row (a meter)
+                                    // blocks across the whole row (a meter); 3 a seek bar
     moy_ui_span_t hint;             // a field's placeholder (p NULL: none)
     int8_t wash;                    // a popover: wash what it covers (-1 absent), or
                                     // 2 ("view") its anchor's view alone, less the
@@ -360,6 +360,7 @@ typedef struct {
     // back this pass (2).
     uint8_t live;
     int16_t rh;                     // a placed table: its row height as it drew
+    int16_t view_ext;               // a table: its view's extent along its axis as it drew
     uint8_t rest;                   // a page under `follow`: it rests on its foot
     uint8_t cancel;
     // A field's edit mode: `edit` while its keys type, `begun` once its edit took the text it
@@ -548,6 +549,8 @@ typedef struct {
     uint8_t back;               // the host's back took the popover: gone next frame
     uint8_t mid;                // it opened with nothing to hang from: centred
     uint8_t placed;             // it hangs from ui.at's rect
+    uint8_t whole;              // its body is never cut (moy_ui_api_whole)
+    uint8_t whole_next;         // ...said for the next popover to open
     uint32_t id;                // the popover drawn this frame (0: none)
     // Its body's cut while its rows lay out (content coordinates, 0: not
     // cut): the deepest row middle at or above it, and whether it already
@@ -557,6 +560,9 @@ typedef struct {
     // its first frame where the canvas cannot lend it the room to draw at
     // once (the instance's `lent`): laid out to size it, drawn the next
     uint8_t hide;
+    // its first frame laid its button row out side by side where its widths
+    // stack it: the next lays it out as a first frame, by those widths
+    uint8_t again;
 } moy_ui_pop_t;
 
 // The next grid's spread: moy_ui_ctx_t's `spread`, owned by moy_ui_api_pop.c.
@@ -693,6 +699,7 @@ typedef struct {
     uint8_t win;                    // the page lies in a window's body (1), on a panel (2)
     uint8_t elsewhere;              // the keys are another surface's: no focus
     uint8_t tap;                    // the board's tap floor (moy_ui.h's MOY_UI_TAP)
+    uint8_t tap_row;                // ...its rows' height, px, where the host says (0: MOY_UI_TAP_ROW)
     uint8_t app;                    // its buttons' row of app_buttons + 1, 0 none
     uint8_t n_prev, n_cur, has_at, gesture;    // gesture: 0 none, 1 down, 2 a scroll, 3 sideways
     // The stops last frame recorded and this one's: the context's own tables
@@ -950,6 +957,9 @@ typedef struct {
     // struct's tail padding.
     int8_t page_y;
     uint8_t kv, kv_next, kv_n;
+    // The tab row drawn last (moy_ui_api_choice), for its icons' boxes (moy_ui_api_tab_icon).
+    moy_ui_vrow_t tabs_r;
+    moy_ui_box_t tabs_b;
 } moy_ui_ctx_t;
 
 // A context's size, for a face that owns it as bytes; and a fresh one, of
@@ -1191,6 +1201,10 @@ int moy_ui_api_twin_taken(moy_ui_ctx_t *c);
 // option, a tap the one tapped. Answers the new cur.
 int32_t moy_ui_api_choice(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy_ui_span_t label,
                           const uint8_t *opts, size_t len, int32_t cur, const moy_ui_over_t *o);
+// The icon box of option `i` of the tab row moy_ui_api_choice drew last, as out (x, y, w, h):
+// 1 where it has one, 0 where none (no icon, no tab row, a row drawn since). Asked straight
+// after that call: the row's words and icons are the caller's, read in place.
+int moy_ui_api_tab_icon(const moy_ui_ctx_t *c, const moy_ui_sink_t *s, int i, int32_t out[4]);
 // A pictures row (MOY_UI_V_PICS, moy_ui_pics_tile): its label, then `n` tiles at its right,
 // `cur` (from 0, -1 none) on the selection's plate. Left and right are its own while focused
 // and wrap; activation takes the next tile, a tap the one tapped. The caller draws each tile's
@@ -1802,6 +1816,8 @@ int moy_ui_api_moved(const moy_ui_ctx_t *c);
 // tap's count in its run on that stop -- 1 a single tap, 2 a double click's
 // second.
 int moy_ui_api_taps(const moy_ui_ctx_t *c);
+// A seek bar's row in units of the scale: the desk's, a finger's under the tap floor, or plain.
+int moy_ui_api_seek_row(const moy_ui_ctx_t *c);
 // Whether a page of the context moves on its own -- a fling coasts or a
 // glide eases -- so the next frame is due though no input comes: the
 // declared animation (docs/surface_model_v1.md §3's Class B) a host's frame
@@ -2018,6 +2034,9 @@ int moy_ui_api_focus_at(moy_ui_ctx_t *c, int x, int y);
 // that opened the menu of what it was held on).
 void moy_ui_api_press_end(moy_ui_ctx_t *c);
 void moy_ui_api_at(moy_ui_ctx_t *c, int x, int y, int w, int h);
+// The next popover's body cannot scroll (a drawing): where no side of its anchor has the room
+// for it, its card lies over the anchor instead of being cut to that room.
+void moy_ui_api_whole(moy_ui_ctx_t *c);
 // While `on`, what a ui.at rect places draws clipped to the view the rows stack in now, as a
 // stacked row's does: a flowing row's cells scroll with its page and end at its view. Answers
 // whether it was on.
@@ -2171,6 +2190,7 @@ enum {
     MOY_UI_HP_SAME,                 // 1 the canvas, 2 the theme, of the frame begun last
     MOY_UI_HP_TAP,                  // the pointer's tap (a press, held or released: nonzero)
     MOY_UI_HP_HOST,                 // MOY_UI_HH_*: the host's own
+    MOY_UI_HP_TAP_ROW,              // a finger's row under the tap floor, px (0: MOY_UI_TAP_ROW)
     MOY_UI_HP_DEAD,                 // out: the directions whose steps moved nothing
     MOY_UI_HP_N,                    // out: the moves the canvas makes, then each x, y, w, h, dy
     MOY_UI_HP_MOVES,

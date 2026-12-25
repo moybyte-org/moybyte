@@ -106,16 +106,25 @@ class CardsLayer(Layer):
         self._NAMES = names
         self._err_text = err_text
         self._ui_mod = editor_settings
-        self._host = _ui_draw.AppHost(None, self)
+        # the console's one for the Config tab, which a handheld makes
+        # again per Editor visit (`Workstation.release_editor`)
+        self._host = _ui_draw.kept_host(ws.kept_hosts, "editor_cards", None, self)
         self.page = None              # the pages' engine, made at the tab's first open
         self._opened = False
-        self._shown = None            # what `_sync` wrote last
+        self._shown = None            # what `_sync` read last
+        self._got = {}                # what `_sync` offered the page last
         self._count = (None, 0)       # (the cart's path, its files)
         self._pics = (None, ())       # (what the pickers' pictures were drawn from, their puts)
         self._pointed = False         # the pointer moved a slider last, not a key
         self._band = None             # what the page's band adds: F6, a desk pane's
         sc = ws.sys_canvas
         self.layout = CardsLayout(sc.w, sc.h, getattr(sc, "font_scale", 1))
+
+    def release(self):
+        """It is let go (`Workstation.release_editor`): the page's module
+        lets go of the pickers' pictures it put, whose renders are this
+        layer's, or the module would keep it."""
+        self._ui_mod._put[0] = ()
 
     def relayout(self, w, h, fs, cs=None):
         """Rebuild the geometry (#39 step 3) -- called by ws.relayout on a
@@ -206,8 +215,14 @@ class CardsLayer(Layer):
         return rows
 
     def _sync(self):
-        """The cart's values the page shows, handed to its `sync` hook where
-        they moved; a card that fails to build leaves the reason, exact."""
+        """The cart's values the page shows, offered to its state where they
+        moved (`Engine.offer`: no handler runs, and a value a card wrote
+        itself moves nothing), and the pickers' pictures put by its
+        `pictures` hook when they are others; a card that fails to build
+        leaves the reason, exact."""
+        if not self._opened:
+            self._open()                # which syncs
+            return
         ws = self.ws
         cart = ws.cart or {}
         why = (cart.get("broken") or "") if ws.run.project.cart else ""
@@ -220,9 +235,19 @@ class CardsLayer(Layer):
             ws.cart_error = self._err_text(exc)
             print("Moybyte cards error:", exc)
             vals = ((), "", ws.cart_error, "This page didn't draw", False, "", "", ())
-        if vals != self._shown:
-            self._shown = vals
-            self.run("sync", vals)
+        if vals == self._shown:
+            return
+        self._shown = vals
+        rows, missing, broken, broken_title, fixable, title, nfiles, pics = vals
+        got = self._got
+        got["cards"], got["missing"], got["broken"], got["broken_title"] = rows, missing, broken, broken_title
+        got["fixable"], got["title"], got["nfiles"] = fixable, title, nfiles
+        got["broken_do"] = "" if not broken else (
+            editor_settings.BROKEN_FIX if fixable else editor_settings.BROKEN_ELSEWHERE)
+        if self.page.offer(got):
+            self.ws.mark_dirty()
+        if pics is not editor_settings._put[0]:
+            self.run("pictures", pics)
 
     def _file_count(self):
         """The project's files, counted once a cart (the list reads the
@@ -360,6 +385,9 @@ class CardsLayer(Layer):
     def commit_meta(self, title, author):
         """Cart info's Save: "" where it saved, else why it stays open."""
         title = title.strip()
+        if self.ws.run.project.read_only:
+            self.ws.editor_app.offer_own()
+            return ""
         if not title:
             return "Give it a title."     # never persist a blank title
         if not self.ws.run.project.commit_manifest(title=title, author=author.strip()):
@@ -371,6 +399,9 @@ class CardsLayer(Layer):
         opened on it, else why it stays open."""
         ws = self.ws
         cart = ws.run.project.cart
+        if ws.run.project.read_only:
+            ws.editor_app.offer_own()
+            return ""
         name = self._newf_filename(typed)
         if name is None:
             return "Start its name with a letter."
@@ -611,6 +642,9 @@ class CardsLayer(Layer):
             return
         if "/" in name and not _modes.is_image(name):
             self.s.files_msg = "Nothing on this console opens that file."
+            return
+        if ws.run.project.read_only:
+            ws.editor_app.offer_own()     # another app would write the file in place
             return
         # a picture and a text file open another app: at the frame's tail,
         # never inside the page's handler

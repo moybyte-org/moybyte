@@ -30,7 +30,8 @@ def _steps():
             yield pid, i, st
 
 
-CODE = [(pid, i, st) for pid, i, st in _steps() if st.get("c")]
+# (The Event World's game needs a world: test_the_event_world_page_names_what_a_world_cart_has runs it.)
+CODE = [(pid, i, st) for pid, i, st in _steps() if st.get("c") and pid != "cheat.world"]
 CARTS = [(pid, i, st) for pid, i, st in CODE if st.get("cart")]
 
 
@@ -1047,7 +1048,7 @@ def test_a_link_lights_where_the_keys_focus_it_and_not_where_a_finger_left_focus
 @pytest.mark.parametrize("size,desk,diag", [
     ((1024, 600), True, 7.0),
     ((480, 320), False, 3.5),
-    ((320, 240), False, 2.8),
+    ((320, 240), False, None),      # its board.toml declares no diagonal
 ], ids=["p4_1024x600", "s3_480x320", "tdeck_320x240"])
 def test_scrolling_chapter_stacks_steps_and_sticky_header_tracks_pgdn_pgup(tmp_path, size, desk, diag):
     """Phase 1 across all three hardware sizes: a multi-step chapter renders all
@@ -1158,15 +1159,16 @@ def test_search_rich_returns_part_badges_and_match_snippets():
 
 
 def test_verb_card_layout_shows_signature_args_and_see_also_chips(tmp_path):
-    """Verb pages show the signature, the arguments it lets a cart leave out
-    with what they are then (from the API doc's signature), and See also
+    """Verb pages show the signature, each argument and what it is (verbs.md's
+    `Arg:` lines; one it has no line for by its default, from the API doc's
+    signature), and See also
     chips of the verb's group that push onto the trail so Back returns."""
     import handbook_app as H
     ws, drv, app = _book(tmp_path, "v.spr", code=True)
     e = app.engine
     assert H.s.is_verb and "spr(" in H.s.verb_sig
-    assert H.s.has_args and [(r.name, r.desc) for r in H.s.verb_args][:2] == [
-        ("colorkey", "-1 when left out"), ("scale", "1 when left out")]
+    args = [(r.name, r.desc) for r in H.s.verb_args]
+    assert H.s.has_args and args[:2] == [("n", "the sheet tile's number"), ("x", "its left edge")]
     assert H.s.has_see and H.s.see0_on
     see = H.s.see0_lbl
     assert BOOK.group("v." + see) == BOOK.group("v.spr")
@@ -1182,10 +1184,10 @@ def test_verb_card_layout_shows_signature_args_and_see_also_chips(tmp_path):
     assert H.s.pid == "v.spr" and not H.s.has_crumb
 
 
-def test_four_cheat_sheets_exist_and_render_on_lookup(tmp_path):
-    """Phase 3: All four cheat sheets live on Look up and render cleanly."""
+def test_the_cheat_sheets_exist_and_render_on_lookup(tmp_path):
+    """The cheat sheets live on Look up and render cleanly."""
     import handbook_app as H
-    assert BOOK.pages("cheats") == ["cheat.colours", "cheat.keys", "cheat.grid", "cheat.blocks"]
+    assert BOOK.pages("cheats") == ["cheat.colours", "cheat.keys", "cheat.grid", "cheat.blocks", "cheat.world"]
     ws, drv, app = _book(tmp_path, "cheat.colours", code=False)
     for pid in BOOK.pages("cheats"):
         app.show(pid, deep=False)
@@ -1193,6 +1195,30 @@ def test_four_cheat_sheets_exist_and_render_on_lookup(tmp_path):
         for _ in range(3):
             drv.frame(DT)
         assert H.s.pid == pid
+
+
+def test_the_event_world_page_names_what_a_world_cart_has(tmp_path):
+    """The Event World names every verb and event a cart of the world has, and
+    its game runs as one: a coin walked into is a point."""
+    from cart_verbs import WORLD_TABLE, WORLD_VERBS
+    from tools import api_level
+    from test_world2d import world_ws
+    steps = BOOK.body("cheat.world")["s"]
+    words = json.dumps(steps)
+    for name in WORLD_VERBS:
+        assert name in words, name
+    for name in WORLD_TABLE:
+        assert "world." + name in words, name
+    for event in api_level.world_table()["events"]:
+        assert '\\"%s\\"' % event in words, event
+    code = next(st["c"] for st in steps if st.get("c"))
+    ws, drv = world_ws(tmp_path, code)
+    stage = ws.ns["stage"]
+    stage.hero.x, stage.hero.y = 60, 60
+    drv.frame(1 / 30)
+    drv.frame(1 / 30)
+    assert ws.cart_error is None, ws.cart_error
+    assert stage.score == 1 and ws.ns["world"].count("coin") == 4
 
 
 def test_phase4_art_try_it_and_ten_recipes_open_in_editor(tmp_path):
@@ -1221,7 +1247,7 @@ def test_phase4_art_try_it_and_ten_recipes_open_in_editor(tmp_path):
         cid = b.get("cart", "")
         assert cid and (ROOT / "system_carts" / (cid + ".moy")).is_dir(), (pid, cid)
     # Open a recipe and trigger Open in Editor on a seeded console.
-    ws, drv, app = _book(tmp_path, "aabb", code=True)
+    ws, drv, app = _book(tmp_path, "particles", code=True)
     assert H.s.has_example and "Star Catcher" in H.s.example_title
     app.engine.run_action(app.engine.actions["open_example"], (), "host")
     ws.mark_dirty()

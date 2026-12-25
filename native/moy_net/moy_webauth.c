@@ -177,8 +177,11 @@ typedef struct {
     uint64_t all_last, all_until;
     job_t job;
     uintptr_t worker;
+    uint8_t owed;                       // OWE_*: files the next flush writes
     char text[FILE_MAX];                // the keys file, read or being written
 } wa_t;
+
+enum { OWE_KEYS = 1, OWE_CLAIM = 2 };
 
 static int s_cable;                     // moy_wa_cable: this board pairs over the cable
 
@@ -292,7 +295,21 @@ static int write_text(const char *leaf, size_t n) {
     return rc;
 }
 
+// Whether this task may write the kept files; one that may not notes what is
+// owed (moy_webauth.h, THE KEPT FILES).
+static int may_write(int owe) {
+    if (moy_vol_writes_here(A->dir)) {
+        A->owed &= (uint8_t)~owe;
+        return 1;
+    }
+    A->owed |= (uint8_t)owe;
+    return 0;
+}
+
 static void save(void) {
+    if (!may_write(OWE_KEYS)) {
+        return;
+    }
     char id[2 * MOY_SEAL_RAND + 1];
     moy_hex_encode(A->id, MOY_SEAL_RAND, id);
     size_t n = (size_t)snprintf(A->text, FILE_MAX, "moy-webkeys 1 %s\n", id);
@@ -488,10 +505,19 @@ static int has_password(void) {
     return has;
 }
 
-static void claim_drop(void) {
+// The claim's file as the claim is: written, or removed.
+static void claim_save(void) {
     char path[MOY_WEB_PATH_MAX + 16];
-    moy_seal_wipe(A->claim, sizeof A->claim);
-    A->claim_on = 0;
+    if (!may_write(OWE_CLAIM)) {
+        return;
+    }
+    if (A->claim_on) {
+        moy_hex_encode(A->claim, MOY_SEAL_RAND, A->text);
+        A->text[2 * MOY_SEAL_RAND] = '\n';
+        write_text(CLAIM_FILE, 2 * MOY_SEAL_RAND + 1);
+        moy_seal_wipe(A->text, sizeof A->text);
+        return;
+    }
     path_of(path, sizeof path, CLAIM_FILE);
     moy_vol_t v;
     const char *rest;
@@ -502,13 +528,28 @@ static void claim_drop(void) {
     moy_vol_gate_leave(g);
 }
 
+static void claim_drop(void) {
+    moy_seal_wipe(A->claim, sizeof A->claim);
+    A->claim_on = 0;
+    claim_save();
+}
+
 static void claim_mint(void) {
     moy_seal_random(A->claim, MOY_SEAL_RAND);
     A->claim_on = 1;
-    moy_hex_encode(A->claim, MOY_SEAL_RAND, A->text);
-    A->text[2 * MOY_SEAL_RAND] = '\n';
-    write_text(CLAIM_FILE, 2 * MOY_SEAL_RAND + 1);
-    moy_seal_wipe(A->text, sizeof A->text);
+    claim_save();
+}
+
+static void wa_flush(void) {
+    if (A == NULL || !A->on || !A->owed || !moy_vol_writes_here(A->dir)) {
+        return;
+    }
+    if (A->owed & OWE_KEYS) {
+        save();
+    }
+    if (A->owed & OWE_CLAIM) {
+        claim_save();
+    }
 }
 
 // A board with no password takes back the claim it kept; one with a password
@@ -529,7 +570,7 @@ static void claim_load(void) {
 
 static int wa_config(const char *system_dir) {
     if (A == NULL) {
-        A = moy_net_alloc(sizeof *A);
+        A = moy_net_alloc_lasting(sizeof *A);
         if (A == NULL) {
             return MOY_ENOMEM;
         }
@@ -1159,6 +1200,9 @@ static int token_live(void) {
 // credential to the backoff), 400 "record" for a record that does not parse,
 // which spends nothing.
 static int claim(uint32_t peer, const char *o, const char *oe, char *doc, size_t cap) {
+    if (!moy_vol_writes_here(A->dir)) {
+        return MOY_WA_ELSEWHERE;
+    }
     uint32_t ms = wait_of(peer, 1);
     if (ms) {
         snprintf(doc, cap, "{\"error\":\"wait\",\"ms\":%u}", (unsigned)ms);
@@ -1490,6 +1534,23 @@ int moy_wa_auth(uint32_t peer, const char *body, size_t n, char *doc, size_t cap
     int r = wa_auth(peer, body, n, doc, cap);
     moy_mutex_unlock(&s_mu);
     return r;
+}
+
+const char *moy_wa_dir(void) {
+    return A != NULL && A->on ? A->dir : "";
+}
+
+int moy_wa_owes(void) {
+    moy_mutex_lock(&s_mu);
+    int r = A != NULL && A->on && A->owed != 0;
+    moy_mutex_unlock(&s_mu);
+    return r;
+}
+
+void moy_wa_flush(void) {
+    moy_mutex_lock(&s_mu);
+    wa_flush();
+    moy_mutex_unlock(&s_mu);
 }
 
 int moy_wa_later(char *doc, size_t cap) {

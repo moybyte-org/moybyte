@@ -113,7 +113,8 @@ _ZONE_LEFT_GAME = (2, _BAR_Y, _ZONE_CLOCK[0] - 4, _BAR_ICON)     # the app-lent 
 # The status widgets that give their room to a zone too narrow for what its
 # owner draws (`BarLayer._make_room`), in the order they give it: the
 # screens' indicator first, then the battery, then the Wi-Fi, then the control
-# center's icon. The clock never does.
+# center's icon. The clock goes last and for less: only to a row that cannot
+# stand at its cells' least widths (the owner's `zone_least`).
 _YIELD = ("screens", "battery", "wifi", "control")
 # Under this charge the bar's battery is drawn low, all in the danger ink;
 # its exact level is Settings' (owner, 2026-11-05).
@@ -415,6 +416,34 @@ class ZoneLook:
         finally:
             _ui_draw.print_font(was)
 
+    def hold(self, zone, px, py):
+        """A tap at (px, py) of the row's own coordinates landed on its
+        tabs' strip (`BarZone.zone_tap`). Where it is the pointer's press,
+        the bar holds it to its release (`BarLayer.zone_held`), each sample
+        `zone`'s `zone_drag`, and this answers True; the bar's key walk's
+        confirm is a tap already, held by nobody."""
+        ws = self.ws
+        p = ws.pointer
+        if p is None or not p.down:
+            return False
+        ws.bar_layer.hold_zone(zone, p.x - px, p.y - py)
+        return True
+
+    def strip_begin(self, cv, strip):
+        """The tabs of a strip that scrolls (`BarZone.strip`) are drawn next:
+        cut at its edges, inside what the bar repaints."""
+        only = self.ws.bar_layer.only
+        r = strip if only is None else _cut(strip, only)
+        cv.clip(r[0], r[1], max(0, r[2]), max(0, r[3]))
+
+    def strip_end(self, cv):
+        """The strip's tabs are drawn: the bar's own clip again."""
+        only = self.ws.bar_layer.only
+        if only is None:
+            cv.clip()
+        else:
+            cv.clip(only[0], only[1], only[2], only[3])
+
     def draw_line(self, cv, x, zone):
         fs = self.zone_scale()
         cut = 3 * fs
@@ -584,6 +613,8 @@ class BarLayer:
         # (runtime/editors/editor_desk.py): the pane takes no bar, and the tab's own
         # strip draw and bar tap are no-ops.
         self.held = False
+        self._zone_held = [None, 0, 0]  # the row whose strip holds a press, its origin on the glass
+        self.only = None                # the rect of the bar `_render_bar` repaints (None: all of it)
         self._app_zones = {}            # app id -> the row its page lends (`_app_zone`)
         self._row_k = [None, -1, 0, 0]  # row_need's last: its zone, zone_gen, font scale, need
         self._k8 = {}                   # where -> [key[8]'s title, the times it moved]
@@ -660,6 +691,35 @@ class BarLayer:
         """Repaint every cached bar strip on the next frame: something its key
         does not carry moved its pixels (a bar placement, a journal flip)."""
         self._bar_cache_gen += 1
+
+    # -- a press held on a lent row's strip of tabs -------------------------------
+
+    def hold_zone(self, zone, ox, oy):
+        """`zone` (a `BarZone`) holds the press that landed on its strip;
+        (ox, oy) is its row's origin on the glass."""
+        z = self._zone_held
+        z[0], z[1], z[2] = zone, ox, oy
+
+    def zone_held(self, px, py, click, down):
+        """The frame's pointer while a lent row's strip holds a press: the
+        row's (`BarZone.zone_drag`: a drag scrolls its tabs, a clean release
+        takes the tab under it), before any layer. True: the bar took it."""
+        z = self._zone_held
+        zone = z[0]
+        if zone is None:
+            return False
+        if click:
+            z[0] = None                 # another press: the held one is over
+            zone.zone_drag(px - z[1], py - z[2], False)
+            return False
+        ws = self.ws
+        got = zone.zone_drag(px - z[1], py - z[2], down, ws.frame_state.frame_dt_ms)
+        if got == 2:
+            z[0] = None
+        if got:
+            self.invalidate()
+            ws.mark_dirty()
+        return True
 
     # -- the strips a rotated compositor presents ------------------------------
 
@@ -758,6 +818,12 @@ class BarLayer:
             z = self._app_zones[app.id] = BarZone(app.engine, ZoneLook(self.ws, "app"), host=app)
         z.back_title = app.bar_title        # (a new one moves its zone_gen)
         return z
+
+    def forget_app(self, app_id):
+        """App `app_id` was let go (`Spine.release_closed`): its zone goes
+        with it, or it would keep the app and replay its engine to the one
+        built next."""
+        self._app_zones.pop(app_id, None)
 
     def _zone_app(self, where):
         ws = self.ws
@@ -947,8 +1013,11 @@ class BarLayer:
         a `zone_need(h)` -- the narrowest rect, at band height `h`, in which
         everything it draws stands at the tap floor -- takes a widget's room
         until its rect is that wide, and only where the room reaches it (a
-        layout whose status cluster is on another bar keeps it). Inside a
-        window the zone runs to the strip's end already (`lent_zone`)."""
+        layout whose status cluster is on another bar keeps it). A row
+        still too narrow shares what it has, its cells narrower
+        (`BarZone._share`); the clock goes only where even their least
+        widths do not fit (`zone_least(h)`). Inside a window the zone runs
+        to the strip's end already (`lent_zone`)."""
         owner = self._zone_owner(where)
         need = getattr(owner, "zone_need", None)
         if need is None or self._in_window(where):
@@ -962,15 +1031,25 @@ class BarLayer:
         if had is None or had[0] >= need(had[1]):
             return bars
         out = bars
+        gone = ("wifi",) if where == "menu" else ()
         give = tuple(n for n in _YIELD if _cell_of(bars, n) is not None)    # the ones laid out
         for k in range(1, len(give) + 1):
-            wider = layout.bars_without(give[:k] + (("wifi",) if where == "menu" else ()))
+            names = give[:k] + (("wifi",) if where == "menu" else ())
+            wider = layout.bars_without(names)
             got = self._owner_w(where, wider)
             if got is None or got[0] <= had[0]:
                 break
-            out, had = wider, got
+            out, had, gone = wider, got, names
             if got[0] >= need(got[1]):
                 break
+        least = getattr(owner, "zone_least", None)
+        if least is not None and _cell_of(out, "clock") is not None:
+            narrow = least(had[1])
+            if narrow and had[0] < narrow:
+                wider = layout.bars_without(gone + ("clock",))
+                got = self._owner_w(where, wider)
+                if got is not None and got[0] > had[0]:
+                    out = wider
         return out
 
     def _owner_w(self, where, packed):
@@ -1008,6 +1087,12 @@ class BarLayer:
                 g[2] = of
                 g[3] = content_of(cv.w, cv.h, _STATUS_H, of)
             return g[3]
+        g = self._cr_game
+        if g[3] is not None:
+            # the game zone's answer goes once a game no longer holds it: it
+            # was made in the run, wherever the gc heap then stood
+            g[0] = g[1] = 0
+            g[2] = g[3] = None
         L = self.ws.layout
         return self._kept_rect(L.cx, L.cy, L.cw, L.ch)
 
@@ -1574,6 +1659,7 @@ class BarLayer:
         the cache build and the direct path. `only`, a rect in the bar,
         draws the cells and the zone that meet it alone (`_render_cart_part`,
         the canvas clipped to it)."""
+        self.only = only
         ws = self.ws
         where = key[0]
         mp = _ch.chrome_inks(ws.theme_colors, self._NAMES)

@@ -5,7 +5,13 @@
 #   paint_saves_a_stroke_on_leaving  Paint's save on leaving
 #   -- a Lua app on the UI tree     a_lua_tree_app_runs_on_the_engine
 #   a_lua_run_folds_to_the_glass_in_front  a Lua run folded to banded glass
+#   a_pause_card_goes_with_its_run  a paused run left, or started over, from outside its card
 #   test_a_cart_runs_and_exits      the tests start here
+#   test_a_timer_and_a_thread_keep_their_time_behind_a_run_in_front  Python's due callbacks behind it
+#   test_the_crash_record_names_a_python_cart  a hang or a fault in it is its own, not the console's
+#   test_a_python_cart_that_hangs_is_stopped  a loop, a swallowed stop, a silent socket, a slow start
+#   test_a_thread_and_the_console_print_at_once  the wire and the GIL, never waited for in a ring
+#   test_a_carts_own_interrupts_end_with_it  a cart's machine.Timer and Pin.irq at its close
 #   test_the_console_s_atan2_is_the_wasm_s  the numbers a match's two sides agree on
 """Python and Lua carts really running: launched through the launcher and
 left by the tier's door, the pause menu's heap, the VM-free frames, a run
@@ -21,10 +27,12 @@ import time
 import pytest
 
 import glass
+import push_cart
 from glass import needs, chaos
 from on_glass import (a_cart_error_names_its_line, a_held_stick_keeps_the_front, CART_ERRORS, cart_up, KEEPS, ROOT, WASM_RUN_SRAM_MAX, _Keeps, _clear_to_console, _door,
                       _home_desk, _in_the_room, _internal_heap, _runs_clean, run_gone, launched, can_front,
-                      a_vm_free_frame_makes_no_crossing, push_fixture, _push_folder, RESCAN)
+                      a_vm_free_frame_makes_no_crossing, push_fixture, _push_folder, RESCAN,
+                      Background, less_service)
 
 
 def paint_saves_a_stroke_on_leaving(board, budget_ms=3000):
@@ -186,9 +194,11 @@ def a_front_run_makes_no_crossing(board, spec, title, clear=0, front=True):
     `clear` is cart_runs_and_exits's. `front` False: a board whose
     compositor gives the kernel no front, where the console's frame drives
     the same Player -- its CONSOLE crossing a frame is the only one, and the
-    run is left by the shell."""
+    run is left by the shell. SERVICE crossings are held to the background
+    apps' own (on_glass.Background)."""
     import time
     _clear_to_console(board, clear)
+    others = Background(board)
     fronts = can_front(board)
     line = board.cmd("run %s" % spec, wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
@@ -209,16 +219,16 @@ def a_front_run_makes_no_crossing(board, spec, title, clear=0, front=True):
                        "stop": KEEPS if front else NO_FRONT, "vm_down": False}, st["run"]
         f0, t0 = st["play"]["frames"], st["play"]["ticks"]
         launch = list(st["play"]["upcalls"]) if front else [0] * 6
-        assert launch[1:] == [0] * 5, \
+        assert less_service(launch)[1:] == [0] * 5, \
             "%s crossed into Python before the front: %r" % (title, launch)
         for _ in range(5):
             time.sleep(0.2)
             st = board.state(keys=("upcalls", "play", "front", "cart"))
             frame_up = st["upcalls"] if front else [0] + list(st["upcalls"][1:])
-            assert frame_up == [0, 0, 0, 0, 0, 0], \
+            assert less_service(frame_up) == [0, 0, 0, 0, 0, 0], \
                 "a frame of %s crossed into Python: %r" % (title, st["upcalls"])
             run_up = list(st["play"]["upcalls"]) if front else [0] + list(st["play"]["upcalls"][1:])
-            assert run_up == launch, st["play"]
+            assert less_service(run_up) == less_service(launch), st["play"]
         assert st["play"]["frames"] > f0, "%s is not drawing" % title
         assert st["play"]["ticks"] > t0, "%s draws but never ticks" % title
         if front:
@@ -230,8 +240,9 @@ def a_front_run_makes_no_crossing(board, spec, title, clear=0, front=True):
         info = board.pyval("__import__('moy_play').info()")
         assert info[6] is True, "the run did not end: %r" % (info,)
         books = list(info[5]) if front else [0] + list(info[5][1:])
-        assert books == launch, \
+        assert less_service(books) == less_service(launch), \
             "%s crossed into Python from launch to exit: %r" % (title, info[5])
+        others.made(books[3], title)
         # the console's frames before the front: the touch pad's, where it stood
         assert launch[0] == 0 or board.pyval("ws.tpad.on and ws.tpad.fits", strict=True), \
             "%s crossed into Python before the front with no pad: %r" % (title, launch)
@@ -264,8 +275,11 @@ def _free_heaps(board):
 
 
 def _cache_bytes(board):
-    """The bytes the PSRAM ledger's caches hold (moy_mem.stats' cache_bytes):
-    room the ledger gives back where a take needs it."""
+    """The heap bytes the PSRAM ledger's caches hold (moy_mem.stats'
+    cache_bytes): room the ledger gives back where a take needs it. A cache
+    made of pages counts what its runs keep beside its own bytes, a run's
+    front and tail (moy_pages_held), so PSRAM's free bytes and this move
+    together when a cache is dropped and made again somewhere else."""
     return board.pyval("__import__('moy_mem').stats()[15]", strict=True)
 
 
@@ -467,9 +481,72 @@ def a_lua_run_folds_to_the_glass_in_front(board, title="Brick Siege Lua", second
     return f1 - f0
 
 
+def a_pause_card_goes_with_its_run(board, title="Star Catcher", other="Tap Only Red"):
+    """`title` paused, then left and started over from outside the card (the
+    dev channel's `leave`, Home, `run`): the card is off the console's state
+    and off the glass, where the screen is what a run left unpaused leaves,
+    and the run that comes next is not held."""
+    import board as tool
+
+    def run(name):
+        line = board.cmd("run %s" % name.lower(), wait_for="REMOTE run", timeout=60)
+        assert line is not None and "no cart match" not in line, line
+        board.drain(2.0)
+
+    def picture(rect):
+        px, w, _h = tool.grab(board, "screen")
+        x, y, rw, rh = rect
+        return [px[r * w + c] for r in range(y, y + rh, 3) for c in range(x, x + rw, 3)]
+
+    ways = {"leave": board.leave_cart,
+            "Home": lambda: board.pyexec("ws.home.go_home()", strict=True)}
+    try:
+        for way, go in ways.items():
+            run(title)
+            assert board.pyexec("ws.pause.show()"), board.last_error
+            board.drain(1.0)
+            rect = board.pyval("ws.pause.open and tuple(map(int, ws.pause.card_rect()))",
+                               strict=True)
+            assert rect, "the pause card did not open"
+            card = picture(rect)
+            assert board.pyexec("ws.pause.close()"), board.last_error
+            board.drain(0.5)
+            go()
+            board.drain(2.0)
+            plain = picture(rect)                       # as an unpaused run leaves it
+            assert sum(a != b for a, b in zip(card, plain)) > len(card) // 10, (
+                "%s: the card's place looks alike with and without it" % way)
+            run(title)
+            assert board.pyexec("ws.pause.show()"), board.last_error
+            board.drain(1.0)
+            go()
+            board.drain(2.0)
+            assert not board.pyval("ws.pause.open", strict=True), (
+                "%s: the pause card outlived its run" % way)
+            off = sum(a != b for a, b in zip(picture(rect), plain))
+            assert off <= len(plain) // 20, (
+                "%s: %d of %d pixels read in the card's place are not the screen's"
+                % (way, off, len(plain)))
+        run(title)
+        assert board.pyexec("ws.pause.show()"), board.last_error
+        board.drain(1.0)
+        run(other)
+        got = board.pyval("(ws.cart['title'], ws.pause.open, ws.run.player.pace.paused)",
+                          strict=True)
+        assert tuple(got) == (other, False, False), "run over a paused game: %r" % (got,)
+    finally:
+        board.leave_cart()
+        board.pyexec("[ws.procs.close(p) for p in list(ws.procs.list)]")
+
+
 @needs("console")
 def test_a_cart_runs_and_exits(board):
-    cart_runs_and_exits(board, "star", title="Star Catcher", **_door())
+    cart_runs_and_exits(board, "Star Catcher", title="Star Catcher", **_door())
+
+
+@needs("console")
+def test_a_pause_card_goes_with_its_run(board):
+    a_pause_card_goes_with_its_run(board)
 
 
 @needs("console", "lua")
@@ -495,6 +572,51 @@ def test_a_front_run_makes_no_crossing(board, spec, title):
     a_front_run_makes_no_crossing(board, spec, title, clear=_door()["clear"])
 
 
+# A one-shot timer 700 ms into a silent game, and a thread asleep as long:
+# when each came, in ms from the ask. A `py` word is a console frame, which
+# runs what is held whatever the loop's sleep does, so nothing is sent until
+# both are long due.
+LATE = """def _late():
+    import machine, time, _thread
+    t0 = time.ticks_ms(); at = ws._g['_late_at'] = {}
+    def mark(k):
+        at[k] = time.ticks_diff(time.ticks_ms(), t0)
+    def nap():
+        time.sleep_ms(700)
+        mark('thread')
+    ws._g['_late_t'] = machine.Timer(2)
+    if THREAD:
+        _thread.start_new_thread(nap, ())
+    else:
+        ws._g['_late_t'].init(mode=machine.Timer.ONE_SHOT, period=700, callback=lambda t: mark('timer'))
+ws._g['_late'] = _late"""
+
+
+@needs("console", "lua")
+def test_a_timer_and_a_thread_keep_their_time_behind_a_run_in_front(board):
+    """What Python has due while the kernel drives a game (moy_front_wait.h):
+    asked one at a time, since a thread awake runs the timer's callback."""
+    if not can_front(board):
+        pytest.skip("no kernel front: Python runs every frame")
+    _clear_to_console(board, _door()["clear"])
+    line = board.cmd("run sakura lua", wait_for="REMOTE run")
+    assert line is not None and "no cart match" not in line, line
+    try:
+        launched(board, "Sakura Lua", True)
+        for what in ("timer", "thread"):
+            assert board.pyval("exec(%r, dict(ws=ws)) or 1" % LATE.replace(
+                "THREAD", str(what == "thread")), strict=True) == 1
+            board.pyexec("ws._g['_late']()")
+            board.drain(2.0)
+            at = board.pyval("ws._g['_late_at']", strict=True)
+            board.pyexec("ws._g['_late_t'].deinit()")
+            assert 690 <= at.get(what, 0) <= 800, "%s due at 700 ms came at %r" % (what, at)
+        assert board.state().get("front"), "the game was not in front"
+    finally:
+        board.cmd("end", wait_for="REMOTE")
+        run_gone(board)
+
+
 @needs("console", "lua", "check:touch")
 def test_a_held_stick_keeps_the_front(board):
     a_held_stick_keeps_the_front(board, "brick siege lua", "Brick Siege Lua",
@@ -504,6 +626,274 @@ def test_a_held_stick_keeps_the_front(board):
 @needs("console", "lua", "uitree")
 def test_a_lua_tree_app_runs_on_the_engine(board, tree_form):
     a_lua_tree_app_runs_on_the_engine(board)
+
+
+# A cart with interrupts and a thread of its own, counting into a list the
+# test keeps past the cart's close. `own_part` is a module of the
+# cart's own folder.
+TICKER = {
+    "manifest.json": """{"format": "moy-4", "title": "Ticker", "id": "local.ticker", "runtime": "python",
+ "main": "main.py", "canvas": "320x240"}""",
+    "main.py": """import machine, time, _thread
+import own_part
+at = [0] * 6
+def tick(t):
+    at[0] += 1
+class Called:
+    def __init__(self, n):
+        self.n = n
+        self.at = at
+    def __call__(self, t):
+        self.at[self.n] += 1
+def edge(p):
+    at[3] += 1
+def nap():
+    while 1:
+        time.sleep_ms(50)
+        at[4] += 1
+timers = [machine.Timer(n) for n in range(3)]
+for t, fn in zip(timers, (tick, own_part.counter(at, 1), Called(2))):
+    t.init(mode=machine.Timer.PERIODIC, period=50, callback=fn)
+if PIN >= 0:
+    pin = machine.Pin(PIN, machine.Pin.OUT, value=0)
+    pin.irq(edge, machine.Pin.IRQ_RISING)
+_thread.start_new_thread(nap, ())
+def _draw():
+    cls(1)
+""",
+    "lib/own_part.py": """def counter(at, n):
+    def tick(t):
+        at[n] += 1
+    return tick
+"""}
+SHELLS = """def _shells():
+    import machine
+    at = ws._g['_ticker_at']
+    t = ws._g['_ticker_t'] = machine.Timer(3)
+    def tick(t):
+        at[5] += 1
+    t.init(mode=machine.Timer.PERIODIC, period=50, callback=tick)
+_shells()"""
+
+
+@needs("console")
+def test_a_carts_own_interrupts_end_with_it(board, tmp_path):
+    """moy_kernel.end_irqs: the timer and the pin of a closed cart, of its
+    main and of a module it brought, a function's and an object's, end; its
+    thread stops at the first name gone, and the shell's timer goes on."""
+    _clear_to_console(board, _door()["clear"])
+    from tools import board_config
+    free = sorted(p for r in board_config.hardware(board.board_dir)[2]
+                  if r["name"] == "gpio" and r["class"] == "lease" for p in r["pins"])
+    pin = free[0] if free else -1
+    for name, text in TICKER.items():
+        path = tmp_path / "ticker.moy" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text.replace("PIN", str(pin)))
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board.board_dir, str(tmp_path / "ticker.moy"), root + "/ticker.moy")
+    board.pyval(RESCAN, timeout=60)
+    pulse = "[__import__('machine').Pin(%d).value(v) for v in (1, 0) * 5]" % pin
+    try:
+        # A source cart's first run saves the compiled copy whose runs have its
+        # folder's modules on their path (code_area.run_at).
+        for _ in range(2):
+            line = board.cmd("run ticker", wait_for="REMOTE run")
+            assert line is not None and "no cart match" not in line, line
+            board.drain(2.0)
+            said = board.pyval("ws.run.player.cart_error or ''", strict=True)
+            if "own_part" not in said:
+                break
+            board.leave_cart()
+        assert not said
+        board.pyexec("ws._g['_ticker_at'] = ws.run.player.ns['at']")
+        assert board.pyval("exec(%r, dict(ws=ws)) or 1" % SHELLS, strict=True) == 1
+        if pin >= 0:
+            board.pyval(pulse, strict=True)
+        board.drain(1.0)
+        on = board.pyval("list(ws._g['_ticker_at'])", strict=True)
+        assert all(n > 3 for i, n in enumerate(on) if pin >= 0 or i != 3), on
+        board.leave_cart()
+        board.drain(1.0)
+        then = board.pyval("list(ws._g['_ticker_at'])", strict=True)
+        seen = len(board.lines)
+        if pin >= 0:
+            board.pyval(pulse, strict=True)
+        board.drain(1.0)
+        now = board.pyval("list(ws._g['_ticker_at'])", strict=True)
+        moved = [b - a for a, b in zip(then, now)]
+        assert moved[:5] == [0] * 5 and moved[5] > 5, moved
+        assert not [ln for ln in board.lines[seen:] if "NameError" in ln]
+    finally:
+        board.leave_cart()
+        board.pyexec("[__import__('machine').Timer(n).deinit() for n in range(4)]")
+        board.pyexec("ws._g.pop('_ticker_at', None)")
+        if pin >= 0:
+            board.pyexec("__import__('machine').Pin(%d, 0)" % pin)
+
+
+@needs("console")
+def test_the_crash_record_names_a_python_cart(board, tmp_path):
+    """moy_play.h, THE CRASH RECORD: while a Python cart runs, a hang or a
+    fault names it, and nothing once it is closed."""
+    _clear_to_console(board, _door()["clear"])
+    cart = tmp_path / "named.moy"
+    cart.mkdir()
+    (cart / "manifest.json").write_text(
+        '{"format": "moy-4", "title": "Named", "id": "local.named", "runtime": "python",'
+        ' "main": "main.py", "canvas": "320x240"}')
+    (cart / "main.py").write_text("def _draw():\n    cls(1)\n")
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board.board_dir, str(cart), root + "/named.moy")
+    board.pyval(RESCAN, timeout=60)
+    armed = "__import__('moy_crash').armed()"
+    try:
+        line = board.cmd("run named", wait_for="REMOTE run")
+        assert line is not None and "no cart match" not in line, line
+        board.drain(1.0)
+        role, cid, pid = board.pyval(armed, strict=True)
+        assert (role, cid) == ("game", "local.named")
+        assert pid == board.pyval("ws.run.player.pid", strict=True)
+        board.leave_cart()
+        board.drain(0.5)
+        assert board.pyval(armed, strict=True) is None
+    finally:
+        board.leave_cart()
+        push_cart.remove_folders(board, ["named.moy"])
+
+
+HANGS = {
+    # name: (main.py, its error's head, its line)
+    "loop": ("""n = 0
+def _update(dt):
+    global n
+    n += 1
+    while n > 30:
+        try:
+            n += 1
+        except Exception:
+            pass
+""", "stuck: one frame ran over", (5, 6, 7, 8)),
+    "swallowed": ("""n = 0
+def _update(dt):
+    global n
+    n += 1
+    while n > 30:
+        try:
+            while True:
+                pass
+        except:
+            pass
+""", "stuck: one frame ran over", (7, 8)),
+    "network": ("""n = 0
+def _update(dt):
+    global n
+    n += 1
+    if n == 30:
+        import socket
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.bind(("127.0.0.1", 47123))
+        s.recv(10)
+""", "stuck: waited over", (9,)),
+    "start": ("def _init():\n    while True:\n        pass\n", "stuck: one frame ran over", (2, 3)),
+}
+
+
+@needs("console")
+@pytest.mark.parametrize("name", sorted(HANGS))
+def test_a_python_cart_that_hangs_is_stopped(board, tmp_path, name):
+    """moy_play.h, A PYTHON RUN IS A GUEST: the console stops it on its line
+    and goes on, the same boot."""
+    src, error, lines = HANGS[name]
+    _clear_to_console(board, _door()["clear"])
+    board.pyexec("ws._g['_same_boot'] = 1")
+    cart = tmp_path / "hang.moy"
+    cart.mkdir()
+    (cart / "manifest.json").write_text(
+        '{"format": "moy-4", "title": "Hang", "id": "local.hang", "runtime": "python",'
+        ' "main": "main.py", "canvas": "320x240"}')
+    (cart / "main.py").write_text(src + "def _draw():\n    cls(1)\n")
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board.board_dir, str(cart), root + "/hang.moy")
+    board.pyval(RESCAN, timeout=60)
+    try:
+        board.cmd("run hang", wait_for="REMOTE run", timeout=30)
+        board.drain(7.0 if name != "start" else 1.0)
+        err, line = board.pyval("(ws.run.player.cart_error, ws.run.player.crash_line)",
+                                timeout=20, strict=True)
+        assert err is not None and err.startswith(error) and line in lines, (err, line)
+        assert board.pyval("ws._g.get('_same_boot')", strict=True) == 1
+    finally:
+        board.leave_cart()
+        push_cart.remove_folders(board, ["hang.moy"])
+
+
+EXITS = {
+    "init": ("import sys\ndef _init():\n    sys.exit()\n", None),
+    "update": ("import sys\ndef _update(dt):\n    sys.exit()\n", None),
+    "handler": ("import sys, moybyte\ndef _init():\n    moybyte.after(0, sys.exit)\n", None),
+    "words": ("import sys\ndef _update(dt):\n    sys.exit('no map here')\n", "no map here"),
+}
+
+
+@needs("console")
+@pytest.mark.parametrize("name", sorted(EXITS))
+def test_a_python_carts_sys_exit_ends_that_cart_alone(board, tmp_path, name):
+    """A cart's SystemExit is its own end (Player.left), not the VM's reset:
+    the console goes on, the same boot."""
+    src, error = EXITS[name]
+    _clear_to_console(board, _door()["clear"])
+    board.pyexec("ws._g['_same_boot'] = 1")
+    cart = tmp_path / "leave.moy"
+    cart.mkdir()
+    (cart / "manifest.json").write_text(
+        '{"format": "moy-4", "title": "Leave", "id": "local.leave", "runtime": "python",'
+        ' "main": "main.py", "canvas": "320x240"}')
+    (cart / "main.py").write_text(src + "def _draw():\n    cls(1)\n")
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board.board_dir, str(cart), root + "/leave.moy")
+    board.pyval(RESCAN, timeout=60)
+    try:
+        board.cmd("run leave", wait_for="REMOTE run", timeout=30)
+        board.drain(2.0)
+        assert board.pyval("ws._g.get('_same_boot')", timeout=20, strict=True) == 1
+        err, plays = board.pyval("(ws.run.player.cart_error, ws.wm.top_is_player())",
+                                 timeout=20, strict=True)
+        assert err == error and bool(plays) is (error is not None), (err, plays)
+    finally:
+        board.leave_cart()
+        push_cart.remove_folders(board, ["leave.moy"])
+
+
+PRINTERS = """def _printers():
+    import _thread, time, machine
+    n = ws._g['_printed'] = [0, 0]
+    t0 = time.ticks_ms()
+    def th():
+        while time.ticks_diff(time.ticks_ms(), t0) < 2000:
+            print('a line of a thread, longer than twenty bytes')
+            n[0] += 1
+            time.sleep_ms(3)
+    def tick(t):
+        print('a line of the console, longer than twenty bytes')
+        n[1] += 1
+    t = ws._g['_printer'] = machine.Timer(2)
+    t.init(mode=machine.Timer.PERIODIC, period=10, callback=tick)
+    _thread.start_new_thread(th, ())
+_printers()"""
+
+
+@needs("console")
+def test_a_thread_and_the_console_print_at_once(board):
+    """moy_conline.h, THE GIL: a thread's print waits for the wire and the
+    console's for the GIL, and neither for good (a hang the watchdog ends)."""
+    _clear_to_console(board, _door()["clear"])
+    board.pyval("exec(%r, dict(ws=ws)) or 1" % PRINTERS, strict=True)
+    board.drain(3.0)
+    board.pyexec("ws._g['_printer'].deinit()")
+    board.drain(0.5)
+    n = board.pyval("ws._g.pop('_printed')", strict=True)
+    assert n[0] > 50 and n[1] > 50, n
 
 
 # Banded glass: the panel is fed by moy_flush's bands, and a small game

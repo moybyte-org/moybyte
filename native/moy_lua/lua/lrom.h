@@ -29,8 +29,8 @@
 **   whose strings another held image has is not held, and a short string
 **   made later is looked up in the held images when the string table has
 **   none (lstring.c's internshrstr), so it is never made twice;
-** - its hash is the state's: a state that holds an image hashes with
-**   LUA_ROMSEED, which the image's strings were hashed with.
+** - its hash is the state's: every state hashes with LUA_ROMSEED, which
+**   the image's strings were hashed with.
 */
 
 #ifndef lrom_h
@@ -41,7 +41,7 @@
 #include "lua.h"
 
 
-/* the seed of every state that holds an image, and of its strings' hashes */
+/* the seed of every state's string hashes, and of an image's */
 #define LUA_ROMSEED	0x6d6f7962u
 
 /* the images a state holds at most */

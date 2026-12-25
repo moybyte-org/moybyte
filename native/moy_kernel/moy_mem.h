@@ -158,7 +158,9 @@ enum { MOY_MEM_CHAOS_OFF = 0, MOY_MEM_CHAOS_DROP = 1, MOY_MEM_CHAOS_REFUSE = 2 }
 // block is internal SRAM; `resize` makes a block hold `n` bytes where it
 // stands and returns it, or NULL with the block as it was (NULL: nothing is
 // resized); `page_room` reads the bytes a block of pages could be made of
-// now (moy_pages_room; NULL: the free bytes).
+// now (moy_pages_room; NULL: the free bytes); `held` reads the heap bytes a
+// block of pages of `n` bytes takes while it lives, its runs' tails and the
+// fronts they keep with its own (moy_pages_held; NULL: `n`).
 typedef struct {
     void *(*alloc)(size_t n, size_t align, unsigned kmem_flags);
     void (*free)(void *p);
@@ -168,12 +170,14 @@ typedef struct {
     void *(*resize)(void *p, size_t n);
     bool (*paged)(const void *p);       // a block made as pages (NULL: none is)
     size_t (*page_room)(void);
+    size_t (*held)(const void *p, size_t n);
 } moy_mem_ops_t;
 
 typedef struct {
     uintptr_t addr;
     uint32_t bytes, ra;
     uint32_t row;               // its row's handle, 0 for an internal block
+    bool spare;                 // a cache nobody holds: the ledger may drop it
 } moy_mem_block_t;
 
 typedef struct {
@@ -186,12 +190,19 @@ typedef struct {
     uint32_t drops, drop_bytes; // caches given back to make room
     uint32_t strays;            // gives of a block the table has no entry for
     uint32_t stale;             // entries a new block at the same address replaced
-    uint32_t caches, cache_bytes;   // the caches now, held ones included
+    // The caches now, held ones included, and the heap bytes they take: a
+    // cache of pages with what its runs hold beside its own bytes (`held`),
+    // so the heap's free bytes and these move by the same amount when a
+    // cache is made or dropped.
+    uint32_t caches, cache_bytes;
     uint32_t posts;             // shortfalls posted to the VM's task
     uint32_t reserved;          // what the runs have still to take of their needs
     uint32_t runs;              // rows that reserve now (THE RUNS)
     uint32_t reserve;           // the reserve now: the desk's figure, or the lent one and the runs'
     uint32_t step;              // the heap's growth step, which a cache leaves above the reserve
+    // What the drops could give back now: of `cache_bytes`, the caches nobody
+    // holds, and those of them made of pages, which come back as whole ones.
+    uint32_t spare_bytes, spare_pages;
 } moy_mem_stats_t;
 
 // The ledger made over `ops` with a block table of `entries` (0: none, a
@@ -223,9 +234,6 @@ bool moy_mem_heap_lent(void);
 // The bytes one growth could take now: PSRAM's free bytes less the reserve,
 // at most its largest block. A pure query, for gc_info under the gc's mutex.
 size_t moy_mem_heap_room(void);
-// The PSRAM an allocator's passing hold leaves free: the reserve and one
-// growth step, read without the lock like the room.
-size_t moy_mem_heap_floor(void);
 // The VM's first area: a HEAP block of exactly `n` bytes, or NULL.
 void *moy_mem_heap_area(size_t n);
 // A grown area of at least `needed` and at most `want` bytes, its size in
@@ -241,6 +249,7 @@ uint32_t moy_mem_unbook(void *p);
 int moy_mem_move(void *p, uint32_t row);                // a block to another row
 uint32_t moy_mem_ra_of(const void *p);                  // its caller, 0 for none
 uint32_t moy_mem_row_of(const void *p);                 // its row, 0 for none
+uint32_t moy_mem_bytes_of(const void *p);               // the bytes asked, 0 for none
 // Every block of `row` given back (the VM's end, for its BUFS row): how many.
 uint32_t moy_mem_give_row(uint32_t row);
 
@@ -249,6 +258,10 @@ uint32_t moy_mem_give_row(uint32_t row);
 // moy_mem_why). `drop(ctx)` runs when the ledger drops it.
 void *moy_mem_cache(uint8_t order, size_t n, unsigned kmem_flags,
                     void (*drop)(void *ctx), void *ctx);
+// Whether a cache of `n` bytes would be made now, asked by a holder that was
+// refused one: neither counted nor named. No for a size the heap had no
+// block for, until PSRAM has more bytes free than then.
+bool moy_mem_cache_fits(size_t n);
 // A booked block made a cache of `order` where it stands, or a cache made a
 // block of `row` again: OK, STALE (no such block, or no such cache: it was
 // dropped), FULL (no cache slot) or BAD.

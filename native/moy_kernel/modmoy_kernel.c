@@ -20,9 +20,25 @@
 //   moy_kernel.stamps()            the start's six stamps, ms after the app's start
 //                                  (None: not reached): exit, vm, imports, ws,
 //                                  wired, frame
-//   moy_kernel.kpool()             (high-water bytes, misses) of the kernel's
-//                                  small-block pool (moy_kernel.h), None
-//                                  on a board that keeps none
+//   moy_kernel.kpool()             (high-water bytes, misses, bytes) of the
+//                                  kernel's small-block pool, THE REGION
+//                                  (moy_kmem.h), None on a board that keeps none
+//   moy_kernel.kmem_mark()         THE MARK (moy_kmem.h): a board's start ends
+//                                  here (the consoles' first frame marks it)
+//   moy_kernel.kalloc_late()       (lost, [(ra, bytes, life), ...]): the RUN,
+//                                  BRIEF and BOARD blocks made after the mark
+//                                  that are alive (life moy_life_t's number),
+//                                  None before it
+//   moy_kernel.gc_islands(min_free=4096)   THE GC WALK (moy_gcwalk.c; an address
+//                                  is `at`, its sixteenth): each gc
+//                                  area (at, bytes, largest free run, the
+//                                  blocks below and above that run) and
+//                                  the live runs with min_free free bytes on
+//                                  both sides, (area, at, bytes, below, above)
+//   moy_kernel.gc_objs(at, bytes)  the blocks starting in that range: (at,
+//                                  bytes, type name or None)
+//   moy_kernel.gc_refs(at, most=8) the live blocks pointing into the block at
+//                                  `at`, as gc_objs names them (at 0: a VM root)
 //   moy_kernel.tasks()             ((name, stack bytes, internal bytes, in a
 //                                  heap, stack never used), ...): every
 //                                  FreeRTOS task, the internal SRAM its stack
@@ -35,9 +51,17 @@
 //   moy_kernel.sram_watch(on)      True: internal SRAM's low-water restarts
 //                                  now; False: the least free since (bytes)
 //                                  and the low-water is since boot again
+//   moy_kernel.sram_dip([on])     the least internal SRAM free at one moment, sampled, and the
+//                                 heap's refusals (mod_sram_dip)
 //   moy_kernel.stack_watch(on)     True: the VM task's stack low-water
 //                                  restarts now; False: the least of it left
 //                                  free since (bytes)
+//   moy_kernel.end_irqs(ns)        THE RUN'S INTERRUPTS: every machine.Timer
+//                                  and Pin.irq whose callback is a function
+//                                  of `ns`, a namespace or a module, ends, and what the
+//                                  scheduler holds of them runs nothing; how
+//                                  many ended
+//   moy_kernel.threads()           whether a `_thread` lives
 //   moy_kernel.time_imports(rows)  DEV: the memory census's import timer
 //                                  (device/mem_census.py), installed as
 //                                  builtins.__import__ by the census
@@ -45,6 +69,7 @@
 //   moy_crash.arm(role, id)        the ledger's OPEN id (None clears), into RTC
 //   moy_crash.last()               the last record this board made, or None
 //   moy_crash.take()               this boot's fresh record, once, or None
+//   moy_crash.armed()             (role, id, pid) a crash now would name, or None
 //   moy_crash.crash_limit([n])     (limit, crashes): the console's crashes in a
 //                                  row that open the recovery console, set first
 //   moy_crash.dump()               the core dump's size in flash, or None
@@ -54,8 +79,11 @@
 
 #include <string.h>
 
+#include "py/gc.h"
 #include "py/runtime.h"
+#include "py/objmodule.h"
 #include "py/objstr.h"
+#include "py/objtype.h"
 #include "py/builtin.h"
 #include "py/mphal.h"
 #include "py/mpthread.h"
@@ -68,6 +96,7 @@
 #include "freertos/idf_additions.h"
 
 #include "moy_boot.h"
+#include "moy_screen.h"
 #include "moy_boot_anim.h"
 #include "moy_crash.h"
 #include "moy_kernel.h"
@@ -237,6 +266,30 @@ static mp_obj_t mod_card(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_card_obj, 0, 1, mod_card);
 
+#ifdef MOY_KERNEL_PANEL
+// screen() -> the orientation the next start's screen takes, "portrait" or
+// "landscape", or None on a board with one (its board.toml's [panel]
+// orientations); screen(name) keeps it for the next start (moy_screen.h):
+// whether it wrote. This start's is the console's size.
+static mp_obj_t mod_screen(size_t n_args, const mp_obj_t *args) {
+    const bool own_portrait = MOY_KERNEL_PANEL_H > MOY_KERNEL_PANEL_W;
+    int kept = moy_kernel_turn_kept();
+    if (kept < 0) {
+        return mp_const_none;
+    }
+    if (n_args == 0) {
+        bool portrait = own_portrait != (kept == 1);
+        return MP_OBJ_NEW_QSTR(portrait ? MP_QSTR_portrait : MP_QSTR_landscape);
+    }
+    qstr q = mp_obj_str_get_qstr(args[0]);
+    if (q != MP_QSTR_portrait && q != MP_QSTR_landscape) {
+        mp_raise_ValueError(MP_ERROR_TEXT("portrait or landscape"));
+    }
+    return mp_obj_new_bool(moy_kernel_turn_keep((q == MP_QSTR_portrait) != own_portrait));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_screen_obj, 0, 1, mod_screen);
+#endif
+
 // boot_play_wait() -> None once the glass is the console's (moy_boot.h).
 static mp_obj_t mod_boot_play_wait(void) {
     moy_boot_play_stats_t st;
@@ -366,15 +419,23 @@ static mp_obj_t mod_time_imports(mp_obj_t rows) {
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_time_imports_obj, mod_time_imports);
 
 static mp_obj_t mod_kpool(void) {
-    size_t high;
+    size_t size, high;
     uint32_t misses;
-    if (!moy_kpool_stats(&high, &misses)) {
+    if (!moy_kpool_stats(&size, &high, &misses)) {
         return mp_const_none;
     }
-    mp_obj_t t[2] = { mp_obj_new_int_from_uint(high), mp_obj_new_int_from_uint(misses) };
-    return mp_obj_new_tuple(2, t);
+    mp_obj_t t[3] = { mp_obj_new_int_from_uint(high), mp_obj_new_int_from_uint(misses),
+                      mp_obj_new_int_from_uint(size) };
+    return mp_obj_new_tuple(3, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_kpool_obj, mod_kpool);
+
+// landing() -> the bytes of the hole cut at the internal heap's free run's
+// foot, or 0 (moy_kmem.h, THE LANDING).
+static mp_obj_t mod_landing(void) {
+    return mp_obj_new_int_from_uint(moy_kmem_landing());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_landing_obj, mod_landing);
 
 // svc_pool() -> (high, misses), or None: the Lua services' pool
 // (native/moycore/moycore_svc.h, THE POOL), its bytes in use at the high
@@ -463,6 +524,25 @@ static mp_obj_t mod_sram_watch(mp_obj_t on) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_sram_watch_obj, mod_sram_watch);
 
+// sram_dip([on]) -> True, or with no argument (the least internal free, the
+// least largest block, the samples, the refused requests since the boot, the
+// last one's size, its caps): moy_kmem.h's sampler and its count.
+static mp_obj_t mod_sram_dip(size_t n_args, const mp_obj_t *a) {
+    if (n_args > 0) {
+        return mp_obj_new_bool(moy_kmem_sample(mp_obj_is_true(a[0])));
+    }
+    moy_kmem_dip_t d;
+    moy_kmem_dip(&d);
+    uint32_t size, caps, n = moy_kmem_refused(&size, &caps);
+    mp_obj_t t[6] = {
+        mp_obj_new_int_from_uint(d.free), mp_obj_new_int_from_uint(d.block),
+        mp_obj_new_int_from_uint(d.samples), mp_obj_new_int_from_uint(n),
+        mp_obj_new_int_from_uint(size), mp_obj_new_int_from_uint(caps),
+    };
+    return mp_obj_new_tuple(6, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_sram_dip_obj, 0, 1, mod_sram_dip);
+
 // The VM task's stack low-water from now: its free part is filled again
 // with the pattern FreeRTOS's high-water mark counts (tskSTACK_FILL_BYTE),
 // from the stack's end to STACK_GAP under the caller, which an interrupt's
@@ -500,36 +580,170 @@ static mp_obj_t mod_bands(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_bands_obj, mod_bands);
 
-// kalloc_sites(psram=False) -> [(ra, bytes, blocks)], the internal SRAM
-// moy_kalloc's blocks hold now (with `psram`, every PSRAM block the ledger
-// booked) by the code that asked (moy_kmem.h, moy_kmem_sites), or None on a
-// board that keeps no table.
+// sram_pool() -> the bytes of internal SRAM ESP-IDF took from the heap at boot
+// for DMA and registered as a heap of its own (esp_psram_extram_reserve_dma_pool):
+// heap_caps_get_info counts them in both. 0 on a board without PSRAM.
+static mp_obj_t mod_sram_pool(void) {
+    #if CONFIG_SPIRAM_USE_MALLOC && CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL
+    return MP_OBJ_NEW_SMALL_INT(CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL);
+    #else
+    return MP_OBJ_NEW_SMALL_INT(0);
+    #endif
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_sram_pool_obj, mod_sram_pool);
+
+// kalloc_sites(psram=False) -> [(ra, bytes, blocks, spare)], the internal SRAM
+// moy_kalloc's blocks hold now (`psram` True or 1: every PSRAM block the
+// ledger booked; 2: those outside the region) by the code that asked
+// (moy_kmem.h, moy_kmem_sites; `spare` the bytes in caches the ledger may
+// drop), or None on a board that keeps no table.
 #include "moy_kmem.h"
 #define KALLOC_ROWS 48
 static mp_obj_t mod_kalloc_sites(size_t n_args, const mp_obj_t *args) {
     moy_kmem_site_t rows[KALLOC_ROWS];
-    int n = moy_kmem_sites(rows, KALLOC_ROWS, n_args > 0 && mp_obj_is_true(args[0]));
+    int psram = n_args == 0 ? 0 : mp_obj_is_int(args[0]) ? (int)mp_obj_get_int(args[0])
+                                : mp_obj_is_true(args[0]);
+    int n = moy_kmem_sites(rows, KALLOC_ROWS, psram);
     if (n < 0) {
         return mp_const_none;
     }
     mp_obj_t l = mp_obj_new_list(0, NULL);
     for (int i = 0; i < n; i++) {
-        mp_obj_t t[3] = { mp_obj_new_int_from_uint(rows[i].ra),
+        mp_obj_t t[4] = { mp_obj_new_int_from_uint(rows[i].ra),
                           mp_obj_new_int_from_uint(rows[i].bytes),
-                          mp_obj_new_int_from_uint(rows[i].blocks) };
-        mp_obj_list_append(l, mp_obj_new_tuple(3, t));
+                          mp_obj_new_int_from_uint(rows[i].blocks),
+                          mp_obj_new_int_from_uint(rows[i].spare) };
+        mp_obj_list_append(l, mp_obj_new_tuple(4, t));
     }
     return l;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_kalloc_sites_obj, 0, 1, mod_kalloc_sites);
 
+static mp_obj_t mod_kmem_mark(void) {
+    moy_kmem_mark();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_kmem_mark_obj, mod_kmem_mark);
+
+static mp_obj_t mod_kalloc_late(void) {
+    moy_kmem_late_row_t rows[KALLOC_ROWS];
+    uint32_t lost;
+    int n = moy_kmem_late(rows, KALLOC_ROWS, &lost);
+    if (n < 0) {
+        return mp_const_none;
+    }
+    mp_obj_t l = mp_obj_new_list(0, NULL);
+    for (int i = 0; i < n && i < KALLOC_ROWS; i++) {
+        mp_obj_t t[3] = { mp_obj_new_int_from_uint(rows[i].ra),
+                          mp_obj_new_int_from_uint(rows[i].bytes),
+                          mp_obj_new_int_from_uint(rows[i].life) };
+        mp_obj_list_append(l, mp_obj_new_tuple(3, t));
+    }
+    mp_obj_t t[2] = { mp_obj_new_int_from_uint(lost), l };
+    return mp_obj_new_tuple(2, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_kalloc_late_obj, mod_kalloc_late);
+
+// THE GC WALK: moy_gcwalk.c, one body with the host's.
+#include "moy_gcwalk.h"
+
+// -- the run's interrupts --------------------------------------------------------
+//
+// A cart's own machine.Timer or Pin.irq belongs to the port, which knows no
+// runs: closed, the cart's namespace is emptied and the callback raises at
+// every tick. A callback is the run's by the globals of its function: a
+// function, a method, a lambda or a closure the cart wrote, or an object of a
+// class whose __call__ it wrote. One that has none (a built-in) or another
+// module's is not known for the run's and goes on, as the shell's and a
+// service's do. An image with no screen has no Player, and no run.
+#if MOY_KERNEL_SCR
+#include "driver/gpio.h"
+#include "machine_timer.h"
+
+static bool of_run(mp_obj_t fn, mp_obj_t ns) {
+    if (fn == MP_OBJ_NULL || fn == mp_const_none) {
+        return false;
+    }
+    mp_obj_t got[2];
+    // An object's own lookup may be Python: its class is asked instead.
+    if (mp_obj_is_instance_type(mp_obj_get_type(fn))) {
+        mp_load_method_maybe(MP_OBJ_FROM_PTR(mp_obj_get_type(fn)), MP_QSTR___call__, got);
+        fn = got[0];
+        if (fn == MP_OBJ_NULL || mp_obj_is_instance_type(mp_obj_get_type(fn))) {
+            return false;
+        }
+    }
+    mp_load_method_maybe(fn, MP_QSTR___globals__, got);
+    return got[0] == ns;
+}
+
+static mp_obj_t mod_irq_ended(mp_obj_t arg) {
+    (void)arg;
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_irq_ended_obj, mod_irq_ended);
+
+static mp_obj_t mod_end_irqs(mp_obj_t ns) {
+    int n = 0;
+    if (mp_obj_is_type(ns, &mp_type_module)) {
+        ns = MP_OBJ_FROM_PTR(((mp_obj_module_t *)MP_OBJ_TO_PTR(ns))->globals);
+    }
+    for (machine_timer_obj_t *t = MP_STATE_PORT(machine_timer_obj_head); t != NULL; t = t->next) {
+        if (t->handle != NULL && of_run(t->callback, ns)) {
+            mp_obj_t end[2];
+            mp_load_method(MP_OBJ_FROM_PTR(t), MP_QSTR_deinit, end);
+            mp_call_method_n_kw(0, 0, end);
+            t->callback = mp_const_none;
+            n++;
+        }
+    }
+    for (int i = 0; i < GPIO_PIN_COUNT; i++) {
+        if (GPIO_IS_VALID_GPIO(i) && of_run(MP_STATE_PORT(machine_pin_irq_handler)[i], ns)) {
+            gpio_isr_handler_remove(i);
+            MP_STATE_PORT(machine_pin_irq_handler)[i] = MP_OBJ_NULL;
+            n++;
+        }
+    }
+    // An interrupt adds behind these; only a holder of the GIL takes them.
+    for (int k = 0; k < MP_STATE_VM(sched_len); k++) {
+        mp_sched_item_t *q = &MP_STATE_VM(sched_queue)[(MP_STATE_VM(sched_idx) + k) & (MICROPY_SCHEDULER_DEPTH - 1)];
+        if (of_run(q->func, ns)) {
+            q->func = MP_OBJ_FROM_PTR(&mod_irq_ended_obj);
+        }
+    }
+    return MP_OBJ_NEW_SMALL_INT(n);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_end_irqs_obj, mod_end_irqs);
+#endif
+
+bool moy_kernel_py_threads(void) {
+    return xTaskGetHandle("mp_thread") != NULL;
+}
+
+static mp_obj_t mod_threads(void) {
+    return mp_obj_new_bool(moy_kernel_py_threads());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_threads_obj, mod_threads);
+
 static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_kalloc_sites), MP_ROM_PTR(&mod_kalloc_sites_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sram_pool), MP_ROM_PTR(&mod_sram_pool_obj) },
+    { MP_ROM_QSTR(MP_QSTR_kalloc_late), MP_ROM_PTR(&mod_kalloc_late_obj) },
+    { MP_ROM_QSTR(MP_QSTR_kmem_mark), MP_ROM_PTR(&mod_kmem_mark_obj) },
+    { MP_ROM_QSTR(MP_QSTR_gc_islands), MP_ROM_PTR(&moy_gcwalk_islands_obj) },
+    { MP_ROM_QSTR(MP_QSTR_gc_objs), MP_ROM_PTR(&moy_gcwalk_objs_obj) },
+    { MP_ROM_QSTR(MP_QSTR_gc_refs), MP_ROM_PTR(&moy_gcwalk_refs_obj) },
     { MP_ROM_QSTR(MP_QSTR_bands), MP_ROM_PTR(&mod_bands_obj) },
     { MP_ROM_QSTR(MP_QSTR_tasks), MP_ROM_PTR(&mod_tasks_obj) },
+    #if MOY_KERNEL_SCR
+    { MP_ROM_QSTR(MP_QSTR_end_irqs), MP_ROM_PTR(&mod_end_irqs_obj) },
+    #endif
+    { MP_ROM_QSTR(MP_QSTR_threads), MP_ROM_PTR(&mod_threads_obj) },
     { MP_ROM_QSTR(MP_QSTR_sram_watch), MP_ROM_PTR(&mod_sram_watch_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sram_dip), MP_ROM_PTR(&mod_sram_dip_obj) },
     { MP_ROM_QSTR(MP_QSTR_stack_watch), MP_ROM_PTR(&mod_stack_watch_obj) },
     { MP_ROM_QSTR(MP_QSTR_kpool), MP_ROM_PTR(&mod_kpool_obj) },
+    { MP_ROM_QSTR(MP_QSTR_landing), MP_ROM_PTR(&mod_landing_obj) },
     { MP_ROM_QSTR(MP_QSTR_svc_pool), MP_ROM_PTR(&mod_svc_pool_obj) },
     { MP_ROM_QSTR(MP_QSTR_time_imports), MP_ROM_PTR(&mod_time_imports_obj) },
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_kernel) },
@@ -551,6 +765,9 @@ static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     #endif
     { MP_ROM_QSTR(MP_QSTR_boot_play_wait), MP_ROM_PTR(&mod_boot_play_wait_obj) },
     { MP_ROM_QSTR(MP_QSTR_card), MP_ROM_PTR(&mod_card_obj) },
+    #ifdef MOY_KERNEL_PANEL
+    { MP_ROM_QSTR(MP_QSTR_screen), MP_ROM_PTR(&mod_screen_obj) },
+    #endif
     { MP_ROM_QSTR(MP_QSTR_mode), MP_ROM_PTR(&mod_mode_obj) },
     { MP_ROM_QSTR(MP_QSTR_test), MP_ROM_PTR(&mod_test_obj) },
     { MP_ROM_QSTR(MP_QSTR_feed), MP_ROM_PTR(&mod_feed_obj) },
@@ -613,6 +830,20 @@ static mp_obj_t mod_arm(mp_obj_t role, mp_obj_t id) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_arm_obj, mod_arm);
 
+static mp_obj_t mod_armed(void) {
+    const char *id;
+    uint32_t pid;
+    int role = moy_kernel_armed(&id, &pid);
+    if (role == MOY_ROLE_NONE) {
+        return mp_const_none;
+    }
+    mp_obj_t t[3] = { mp_obj_new_str_from_cstr(moy_crash_role_name(role)),
+                      mp_obj_new_str_from_cstr(id),
+                      mp_obj_new_int_from_uint(pid) };
+    return mp_obj_new_tuple(3, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_armed_obj, mod_armed);
+
 static mp_obj_t mod_last(void) {
     return rec_dict(moy_kernel_last_crash());
 }
@@ -660,6 +891,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_panic_obj, 1, 2, mod_panic);
 static const mp_rom_map_elem_t moy_crash_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_crash) },
     { MP_ROM_QSTR(MP_QSTR_arm), MP_ROM_PTR(&mod_arm_obj) },
+    { MP_ROM_QSTR(MP_QSTR_armed), MP_ROM_PTR(&mod_armed_obj) },
     { MP_ROM_QSTR(MP_QSTR_last), MP_ROM_PTR(&mod_last_obj) },
     { MP_ROM_QSTR(MP_QSTR_take), MP_ROM_PTR(&mod_take_obj) },
     { MP_ROM_QSTR(MP_QSTR_panic), MP_ROM_PTR(&mod_panic_obj) },

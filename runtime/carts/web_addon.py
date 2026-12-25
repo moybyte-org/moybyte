@@ -423,6 +423,11 @@ class AddonStep:
             self._stamp = self.inst.op(lambda: official_stamp(root))
         return self._stamp != want
 
+    def left_out(self):
+        """Whether the last attempt brought no add-on because the store has
+        no room for one."""
+        return self.phase is None and self._addon_short
+
     def busy(self):
         return self.phase is not None
 
@@ -448,12 +453,15 @@ class AddonStep:
         addon = self._addon_wanted() and self.short() is None
         if not addon and not self._behind():
             return False                # the add-on has no room, the carts nothing to do
-        return self._begin(addon, _ci.page_want())
+        url = self.index() if callable(self.index) else self.index
+        return self._begin(addon, _ci.page_want(), url)
 
-    def fetch(self, manifest, extra=0):
+    def fetch(self, manifest, extra, index):
         """An update's own (runtime/system/update_ui.py, before its image
         downloads): the add-on of the page the manifest's image names
-        (`page_named`), installed beside the one this image serves. That one
+        (`page_named`), from that image's own release `index`
+        (moy_ota.OtaUpdater.offer_index), installed beside the one this image
+        serves. That one
         stays until the new image confirms itself and its `tidy` takes it
         off, so an image the bootloader rolls back still finds its own. The
         room is checked for the add-on and `extra`, the bytes the image takes
@@ -471,10 +479,9 @@ class AddonStep:
             return False
         if PREFIX + want[:12] + ".moy" in self._addons(self.inst.root()):
             return False
-        return self._begin(True, want, extra)
+        return self._begin(True, want, index, extra)
 
-    def _begin(self, addon, want, extra=None):
-        url = self.index() if callable(self.index) else self.index
+    def _begin(self, addon, want, url, extra=None):
         if not url:
             self.error = "no update address"
             self._ended = _now()
@@ -1101,10 +1108,10 @@ class OfficialCarts:
             rec = _ci.load_record(root)
             out = []
             for c in carts:
-                p = _ci.plan(c, chip, fmt, ranges)
+                entry = rec.get(c["folder"])
+                p = _ci.plan(c, chip, fmt, ranges, None, entry)
                 folder = _cart_path(root, c["folder"])
                 present = _exists(folder)
-                entry = rec.get(c["folder"])
                 man = None
                 if present and (entry is None or entry.get("id") != c["id"]
                                 or _ci.is_official(c)):
@@ -1159,8 +1166,10 @@ class OfficialCarts:
             return True
         chip, fmt = self.inst.chip()
         ranges = bool(getattr(self.inst.net(), "ranges", False))
-        p = _ci.plan(cart, chip, fmt, ranges)
-        keep, arc = _archive_keep(p)
+        keep, arc = _archive_keep(_ci.plan(cart, chip, fmt, ranges))
+        free = (room[0] - (arc if keep == "store" else 0), room[1]) if room is not None else None
+        p = _ci.plan(cart, chip, fmt, ranges, free,
+                     self.inst.op(lambda: _ci.load_record(root)).get(cart["folder"]))
         if room is not None:
             why = _ci.room_why(_ci.need_bytes(p, room[1]) + (arc if keep == "store" else 0),
                                room[0])

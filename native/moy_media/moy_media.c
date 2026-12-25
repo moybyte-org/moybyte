@@ -24,6 +24,8 @@
 #include "moy_loop.h"
 #pragma weak moy_loop_job
 #pragma weak moy_loop_job_drop
+#include "moy_evq.h"
+#pragma weak moy_evq_want
 // The kernel's notification queue (moy_notes.h); weak, for an image without it.
 #pragma weak moy_notes_system
 
@@ -74,6 +76,34 @@
 _Static_assert((MOY_MEDIA_IN_BYTES & IN_MASK) == 0, "the stream buffer is a power of two");
 _Static_assert((MOY_MEDIA_PCM_FRAMES & OUT_MASK) == 0, "the decoded ring is a power of two");
 
+// A file's own count (moy_media.h, A FILE'S LENGTH): the first frame's rate,
+// samples and bytes a second, and what its Xing, Info or VBRI header says of
+// the whole file: the frames, the bytes from that frame on, and a Xing seek
+// table (the byte, in 256ths, each hundredth of the length starts at).
+typedef struct {
+    uint32_t hz, spf, bps;
+    uint32_t frames, bytes;         // 0 where the file does not say
+    uint32_t at;                    // the frame's place in what was read
+    int toc;
+    uint8_t table[100];
+} mp3_head_t;
+
+static int mp3_head(const uint8_t *b, size_t n, mp3_head_t *h);
+
+// The length *h counts for a file of `body` bytes from its first frame on, in
+// ms; 0 where it counts none, or counts the bytes of another length of file
+// (one cut short, or joined to another), whose frames it does not know.
+static uint32_t mp3_ms(const mp3_head_t *h, uint32_t body) {
+    if (h->frames == 0 || h->hz == 0 || body == 0) {
+        return 0;
+    }
+    uint32_t off = h->bytes > body ? h->bytes - body : body - h->bytes;
+    if (h->bytes > 0 && off > body / 8u) {
+        return 0;
+    }
+    return (uint32_t)((uint64_t)h->frames * h->spf * 1000u / h->hz);
+}
+
 typedef struct {
     uint32_t pid;                   // the service's own, spawned at its start
     int out_rate, out_ch;
@@ -118,7 +148,16 @@ typedef struct {
     volatile int state;
     int err;
     int played;                     // the entry decoded a frame
-    int retries;
+    // A LOST STREAM (moy_media.h, A STREAM'S LIFE), kept through its openings
+    int live, icy, ever;            // no length; an icy- answer; it has played
+    int reopen;                     // the task's own move opens the same entry again
+    int refused;                    // the server said no such stream
+    int ends;                       // plain ends opened again
+    volatile int tries;
+    int lost;                       // an entry was given up after playing
+    uint32_t lost_ms;               // since when, 0 none
+    uint32_t wait_from, wait_ms;    // the pause before the next opening, 0 none
+    uint32_t good_ms;               // since when it plays
     uint32_t dial_ms;               // since when an opening URL waits for the link, 0 none
     int eof;                        // the entry's source has no more bytes
     int h;                          // the URL's client, 0 for none
@@ -134,6 +173,10 @@ typedef struct {
     volatile uint32_t e_dec, e_used;
     uint32_t e_size;
     volatile uint32_t e_head;       // its tag's bytes before the first frame
+    // the file's own count, read once at its first frame (the task writes
+    // x, then x_seen, which the others read)
+    mp3_head_t x;
+    volatile int x_seen;
 
     // the frame's job: the file it reads (the VM's thread)
     moy_vol_file_t *f;
@@ -210,7 +253,7 @@ static moy_mutex_t s_life = MOY_MUTEX_INIT;
 #define STORE(p, v) __atomic_store_n((p), (v), __ATOMIC_RELEASE)
 
 static void *block_alloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
 }
 
 static void block_free(void *p) {
@@ -977,6 +1020,27 @@ int moy_media_page(int on) {
     return 0;
 }
 
+// The bytes a second a file with no count is due for what it has not decoded:
+// the first frame's bitrate as it starts, which is what probe() goes by, and
+// the rate of what it has decoded as that outweighs MOY_MEDIA_RATE_MS of the
+// first frame's; 0 before its first frame.
+#define MOY_MEDIA_RATE_MS 30000u
+static uint32_t rest_bps(const media_t *m, uint32_t dec, uint32_t used) {
+    if (!m->x_seen || m->x.bps == 0 || m->out_rate <= 0) {
+        return 0;
+    }
+    uint64_t ms = (uint64_t)dec * 1000u / (uint32_t)m->out_rate;
+    return (uint32_t)(((uint64_t)used * 1000u + (uint64_t)MOY_MEDIA_RATE_MS * m->x.bps)
+                      / (ms + MOY_MEDIA_RATE_MS));
+}
+
+// The playing file's own count in ms for its `size` bytes, 0 before its first
+// frame and where it has none.
+static uint32_t own_ms(const media_t *m, uint32_t size) {
+    uint32_t first = m->e_head + m->x.at;
+    return m->x_seen && size > first ? mp3_ms(&m->x, size - first) : 0;
+}
+
 int moy_media_seek(uint32_t ms) {
     media_t *m = s_m;
     if (m == NULL) {
@@ -992,8 +1056,35 @@ int moy_media_seek(uint32_t ms) {
     } else if (m->gen != m->seen || size == 0 || used == 0 || dec == 0) {
         rc = -MOY_MEDIA_EAGAIN;
     } else {
+        uint32_t own = own_ms(m, size);
+        if (own > 0 && ms > own) {
+            ms = own;
+        }
         uint64_t frames = (uint64_t)ms * (uint32_t)m->out_rate / 1000u;
         uint64_t byte = head + frames * used / dec;
+        uint32_t bps = rest_bps(m, dec, used);
+        if (own == 0 && frames > dec && bps > 0) {
+            // past what was decoded: on from there at the rate the rest is due
+            byte = (uint64_t)head + used + (frames - dec) * bps / (uint32_t)m->out_rate;
+        }
+        if (own > 0) {
+            // the file's own count: its table's byte where it has one, else
+            // the same share of its bytes as of its length
+            uint32_t first = head + m->x.at, body = size - first;
+            if (m->x.bytes > 0 && m->x.bytes < body) {
+                body = m->x.bytes;
+            }
+            uint64_t part = (uint64_t)ms * 25600u / own;        // 256ths of a hundredth
+            if (m->x.toc) {
+                uint32_t i = (uint32_t)(part / 256u);
+                uint32_t a = i < 100u ? m->x.table[i] : 256u;
+                uint32_t b = i + 1u < 100u ? m->x.table[i + 1u] : 256u;
+                part = (uint64_t)a * 256u + (uint64_t)(b > a ? b - a : 0u) * (part % 256u);
+                byte = first + (uint64_t)body * part / 65536u;
+            } else {
+                byte = first + (uint64_t)body * part / 25600u;
+            }
+        }
         if (byte > size) {
             byte = size;
             frames = (uint64_t)(size > head ? size - head : 0) * dec / used;
@@ -1191,6 +1282,7 @@ int moy_media_status(moy_media_status_t *st) {
     st->idle = m->idle;
     st->sram = m->sram;
     st->dec_us = LOAD(&m->dec_us);
+    st->tries = m->tries;
     uint32_t size = m->e_size;
     UNLOCK(m);
     uint32_t dec = m->e_dec, used = m->e_used;
@@ -1200,8 +1292,21 @@ int moy_media_status(moy_media_status_t *st) {
     uint32_t heard = dec > held ? dec - held : 0;
     if (m->out_rate > 0) {
         st->at_ms = (uint32_t)((uint64_t)heard * 1000u / (uint32_t)m->out_rate);
-        if (size > 0 && used > 0) {
-            st->len_ms = (uint32_t)((uint64_t)size * dec / used * 1000u / (uint32_t)m->out_rate);
+        uint32_t head = m->e_head;
+        uint32_t own = own_ms(m, size);
+        if (own > 0) {
+            st->len_ms = own;
+        } else if (size > head && used > 0) {
+            uint32_t body = size - head, bps = rest_bps(m, dec, used);
+            if (bps > 0) {
+                // what was decoded, and the bytes left at the rate they are due
+                uint32_t rest = body > used ? body - used : 0;
+                st->len_ms = (uint32_t)((uint64_t)dec * 1000u / (uint32_t)m->out_rate
+                                        + (uint64_t)rest * 1000u / bps);
+            } else {
+                st->len_ms = (uint32_t)((uint64_t)body * dec / used * 1000u
+                                        / (uint32_t)m->out_rate);
+            }
         }
     }
     st->in_bytes = LOAD(&m->in_w) - LOAD(&m->in_r);
@@ -1222,6 +1327,7 @@ int32_t moy_media_stamp(void) {
     h = h * 31u + (uint32_t)s.entry;
     h = h * 31u + (uint32_t)s.volume;
     h = h * 31u + (uint32_t)s.err;
+    h = h * 31u + (uint32_t)s.tries;
     h = h * 31u + s.text_gen;
     h = h * 31u + s.at_ms / 1000u;
     h = h * 31u + s.len_ms / 1000u;
@@ -1350,15 +1456,53 @@ static uint32_t url_len(const media_t *m) {
 #endif
 }
 
-// The entry moves on by itself: again for a URL that played and has retries
-// left, else the next. A command since wins.
+#if MOY_MEDIA_CLIENT
+// A lost stream's clock, never 0: every stamp and every reading of one, so a
+// reading is never before its stamp.
+static uint32_t clock_ms(void) {
+    return moy_net_ms() | 1u;
+}
+#endif
+
+// Whether the entry that ended with `err` (0: its bytes ended) is opened
+// again, and the pause before it (moy_media.h, A STREAM'S LIFE).
+static int opens_again(media_t *m, int err) {
+    if (m->kind != MOY_MEDIA_URL || !m->live || !m->ever || m->refused) {
+        return 0;
+    }
+#if MOY_MEDIA_CLIENT
+    if (m->icy || err != 0) {
+        uint32_t now = clock_ms();
+        if (m->lost_ms == 0) {
+            m->lost_ms = now;
+        }
+        if (now - m->lost_ms >= MOY_MEDIA_LOST_MS) {
+            return 0;
+        }
+        uint32_t w = MOY_MEDIA_PAUSE_MS << (m->tries < 5 ? m->tries : 5);
+        m->wait_ms = w < MOY_MEDIA_PAUSE_MAX_MS ? w : MOY_MEDIA_PAUSE_MAX_MS;
+        m->wait_from = now;
+        m->tries++;
+        return 1;
+    }
+#else
+    (void)err;
+#endif
+    return m->ends++ < MOY_MEDIA_RETRIES;
+}
+
+// The entry moves on by itself: again, or the next. A command since wins.
 static void advance(media_t *m, int err) {
-    m->err = err;
     conn_close(m);
+    int again = opens_again(m, err);
+    if (!again && m->ever && (m->lost_ms != 0 || m->refused)) {
+        m->lost = 1;
+        err = err != 0 ? err : MOY_MEDIA_ECONNRESET;
+    }
+    m->err = err;
+    m->reopen = again;
     LOCK(m);
     if (m->gen == m->seen && !m->stop) {
-        int again = m->kind == MOY_MEDIA_URL && url_len(m) == 0 && m->played
-                    && m->retries < MOY_MEDIA_RETRIES;
         m->entry = again ? m->cur : m->cur + 1;
         m->gen++;
         m->soft = 1;
@@ -1395,6 +1539,7 @@ static void begin(media_t *m) {
         m->e_dec = 0;
         m->e_used = 0;
         m->e_head = 0;
+        m->x_seen = 0;
     }
     m->armed_at = seek != NO_SEEK ? seek : 0;
     m->face_gen = kind == MOY_MEDIA_URL && !MOY_MEDIA_CLIENT ? m->seen : 0;
@@ -1404,7 +1549,7 @@ static void begin(media_t *m) {
     if (e < 0) {
         m->state = MOY_MEDIA_IDLE;
     } else if (kind == 0) {
-        m->state = m->list_played ? MOY_MEDIA_ENDED : MOY_MEDIA_FAILED;
+        m->state = m->list_played && !m->lost ? MOY_MEDIA_ENDED : MOY_MEDIA_FAILED;
     } else {
         m->state = kind == MOY_MEDIA_URL ? MOY_MEDIA_OPENING : MOY_MEDIA_PLAYING;
     }
@@ -1417,7 +1562,20 @@ static void begin(media_t *m) {
     }
     UNLOCK(m);
     m->kind = kind;
-    m->retries = again && seek == NO_SEEK ? m->retries + 1 : 0;
+    if (!(soft && m->reopen)) {
+        m->live = 0;
+        m->icy = 0;
+        m->ever = 0;
+        m->ends = 0;
+        m->tries = 0;
+        m->lost_ms = 0;
+        m->wait_ms = 0;
+        if (!soft) {
+            m->lost = 0;
+        }
+    }
+    m->reopen = 0;
+    m->refused = 0;
     m->dial_ms = 0;
     m->played = 0;
     m->eof = 0;
@@ -1485,6 +1643,12 @@ static void take_list(media_t *m) {
 // "media" row dials the station (THE BOOK), and the entry waits for it from
 // its begin, MOY_NET_DIAL_MS at most, then fails ENET (no network).
 static int open_url(media_t *m) {
+    if (m->wait_ms != 0) {
+        if (clock_ms() - m->wait_from < m->wait_ms) {
+            return 0;
+        }
+        m->wait_ms = 0;
+    }
     int up = moy_net_await(&m->dial_ms);
     if (up == 0) {
         return 0;
@@ -1507,6 +1671,7 @@ static int open_url(media_t *m) {
     m->h = h;
     m->clen = clen;
     if (status != 200) {
+        m->refused = status >= 400 && status < 500 && status != 408 && status != 429;
         advance(m, 5);                  // EIO: no stream behind it
         return 1;
     }
@@ -1524,6 +1689,8 @@ static int open_url(media_t *m) {
         set_text(m, m->station, name, (size_t)nn);
     }
     m->icy_int = (uint32_t)header_int(h, "icy-metaint");
+    m->live = clen == 0;
+    m->icy = nn >= 0 || m->icy_int > 0;
     m->icy_left = m->icy_int;
     m->state = MOY_MEDIA_PLAYING;
     return 1;
@@ -1563,6 +1730,7 @@ static int open_url(media_t *m) {
     if (LOAD(&m->in_w) == m->in_r && !m->eof) {
         return 0;
     }
+    m->live = url_len(m) == 0;
     m->state = MOY_MEDIA_PLAYING;
     return 1;
 }
@@ -1705,6 +1873,24 @@ static int decode_one(media_t *m) {
             UNLOCK(m);
             m->skip = total;
             m->e_head = total;
+            if (m->kind == MOY_MEDIA_FILE && total > m->win_n + MOY_MEDIA_IN_BYTES) {
+                // a tag longer than what is read (a picture): the file is
+                // begun again at the tag's end, as the task's own move, so
+                // what still sounds is kept and its bytes are never read
+                LOCK(m);
+                int ours = m->gen == m->seen;
+                if (ours) {
+                    m->seek_req = total;
+                    m->seek_dec = 0;
+                    m->entry = m->cur;
+                    m->soft = 1;
+                    m->gen++;
+                }
+                UNLOCK(m);
+                if (ours) {
+                    return 1;
+                }
+            }
         }
         m->head_seen = 1;
         return 1;
@@ -1714,6 +1900,12 @@ static int decode_one(media_t *m) {
     }
     if (m->win_n < MOY_MEDIA_WIN_MIN && !last) {
         return 0;
+    }
+    if (!m->x_seen) {
+        if (!mp3_head(w, m->win_n, &m->x)) {
+            m->x.frames = 0;
+        }
+        m->x_seen = 1;
     }
     mp3dec_frame_info_t info;
 #ifdef MOY_ON_BOARD
@@ -1743,6 +1935,10 @@ static int decode_one(media_t *m) {
         resample(m, m->pcm, s, info.channels, info.hz);
         if (!m->played) {
             m->played = 1;
+            m->ever = 1;
+#if MOY_MEDIA_CLIENT
+            m->good_ms = clock_ms();
+#endif
             LOCK(m);
             m->list_played = 1;
             UNLOCK(m);
@@ -1784,6 +1980,12 @@ static int step(media_t *m) {
     if (st != MOY_MEDIA_PLAYING) {
         return 0;
     }
+#if MOY_MEDIA_CLIENT
+    if (m->lost_ms != 0 && m->played && clock_ms() - m->good_ms >= MOY_MEDIA_GOOD_MS) {
+        m->lost_ms = 0;
+        m->tries = 0;
+    }
+#endif
     int work = m->kind == MOY_MEDIA_URL ? read_url(m) : 0;
     for (int i = 0; i < 4; i++) {
         int r = decode_one(m);
@@ -2074,6 +2276,44 @@ static int find4(const uint8_t *b, size_t n, size_t from, const char *pat) {
     return -1;
 }
 
+// The first frame in `b` and its header's count into *h; 0 where `b` holds no
+// frame. A Xing or Info header sits in the frame's side information's place,
+// a VBRI one 32 bytes after the frame's own four.
+static int mp3_head(const uint8_t *b, size_t n, mp3_head_t *h) {
+    memset(h, 0, sizeof(*h));
+    for (size_t at = 0; at + 4 < n; at++) {
+        if (!frame_head(b + at, &h->bps, &h->hz, &h->spf)) {
+            continue;
+        }
+        h->at = (uint32_t)at;
+        int k = find4(b, n, at, "Xing");
+        if (k < 0 || (size_t)k >= at + 64) {
+            k = find4(b, n, at, "Info");
+        }
+        if (k >= 0 && (size_t)k < at + 64 && (size_t)k + 8 <= n) {
+            uint32_t flags = be32(b + k + 4);
+            size_t q = (size_t)k + 8;
+            if ((flags & 1u) && q + 4 <= n) {
+                h->frames = be32(b + q);
+                q += 4;
+            }
+            if ((flags & 2u) && q + 4 <= n) {
+                h->bytes = be32(b + q);
+                q += 4;
+            }
+            if ((flags & 4u) && q + 100 <= n) {
+                memcpy(h->table, b + q, 100);
+                h->toc = 1;
+            }
+        } else if (at + 36 + 18 <= n && memcmp(b + at + 36, "VBRI", 4) == 0) {
+            h->bytes = be32(b + at + 36 + 10);
+            h->frames = be32(b + at + 36 + 14);
+        }
+        return 1;
+    }
+    return 0;
+}
+
 int moy_media_probe(const char *path, moy_media_probe_t *out) {
     memset(out, 0, sizeof(*out));
     uint8_t *b = moy_store_alloc(MOY_MEDIA_TAG_READ);
@@ -2089,21 +2329,11 @@ int moy_media_probe(const char *path, moy_media_probe_t *out) {
             rc = vol_read_at(path, skip, b, MOY_MEDIA_TAG_READ, &n, &size);
         }
     }
-    for (size_t at = 0; rc == 0 && at + 4 < n; at++) {
-        uint32_t bps, hz, spf;
-        if (!frame_head(b + at, &bps, &hz, &spf)) {
-            continue;
-        }
-        int k = find4(b, n, at, "Xing");
-        if (k < 0) {
-            k = find4(b, n, at, "Info");
-        }
-        if (k >= 0 && (size_t)k < at + 64 && (size_t)k + 12 <= n && (b[k + 7] & 1)) {
-            out->seconds = (uint32_t)((uint64_t)be32(b + k + 8) * spf / hz);
-        } else if (bps > 0) {
-            out->seconds = (size > skip ? size - skip : 0) / bps;
-        }
-        break;
+    mp3_head_t h;
+    if (rc == 0 && mp3_head(b, n, &h)) {
+        uint32_t body = size > skip + h.at ? size - skip - h.at : 0;
+        uint32_t ms = mp3_ms(&h, body);
+        out->seconds = ms > 0 ? ms / 1000u : (h.bps > 0 ? body / h.bps : 0);
     }
     moy_store_free(b, MOY_MEDIA_TAG_READ);
     return -rc;
@@ -2152,19 +2382,29 @@ int moy_media_open(int rate, int channels) {
 // under the board's floor is refused before anything is made, and the person
 // told, as the system, whichever client asked.
 static const char NO_SRAM[] = "Can't start the music: not enough memory";
-static const char NO_SRAM_WHY[] = "Close an app or stop a service, then play it again.";
+static const char NO_SRAM_WHY[] = "Close an app, or turn off Wi-Fi or Bluetooth, then play it again.";
 
 static bool s_sram_told;        // told once until a start passes again
 
-static int sram_refused(void) {
-    if (moy_sram_fit(MOY_SRAM_AUDIO, moy_sram_free()) == MOY_PLAY_OK) {
-        s_sram_told = false;
-        return 0;
-    }
+static void sram_tell(void) {
     if (!s_sram_told && moy_notes_system != NULL) {
         s_sram_told = true;
         moy_notes_system(NO_SRAM, sizeof NO_SRAM - 1u, NO_SRAM_WHY, sizeof NO_SRAM_WHY - 1u);
     }
+}
+
+static int sram_refused(void) {
+    uint32_t free_ = moy_sram_free();
+#if MOY_MEDIA_MIX
+    if (moy_aud_out_state(NULL) == MOY_AUD_OUT_RUNNING) {
+        free_ = moy_sram_spent(MOY_SRAM_AUDIO, free_);  // the speaker holds its row
+    }
+#endif
+    if (moy_sram_fit(MOY_SRAM_AUDIO, free_) == MOY_PLAY_OK) {
+        s_sram_told = false;
+        return 0;
+    }
+    sram_tell();
     return 1;
 }
 
@@ -2178,7 +2418,10 @@ static int media_open(uint32_t pid, int rate, int channels) {
         return -MOY_MEDIA_ENOMEM;
     }
 #if MOY_MEDIA_MIX
-    moy_aud_out_start();
+    if (moy_aud_out_start() == MOY_AUD_OUT_NONE) {
+        sram_tell();                    // it found no memory: the next open asks again
+        return -MOY_MEDIA_ENOMEM;
+    }
     rate = moy_aud_out_rate();
     channels = moy_aud_out_channels();
 #else
@@ -2227,7 +2470,7 @@ static int media_open(uint32_t pid, int rate, int channels) {
     m->keys_r = -1;
     moy_mutex_init(&m->mtx, false);
 #ifdef MOY_ON_BOARD
-    m->stack = moy_kalloc(MOY_MEDIA_STACK, MOY_KMEM_PSRAM);
+    m->stack = moy_kalloc(MOY_MEDIA_STACK, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
 #endif
     m->dec = block_alloc(sizeof(mp3dec_t));
     if (m->dec == NULL) {
@@ -2249,7 +2492,7 @@ static int media_open(uint32_t pid, int rate, int channels) {
         return moy_loop_job == NULL ? -MOY_MEDIA_ENODEV : -MOY_MEDIA_EBUSY;
     }
 #ifdef MOY_ON_BOARD
-    m->tcb = moy_kalloc(sizeof(StaticTask_t), MOY_KMEM_INTERNAL | MOY_KMEM_ZERO);
+    m->tcb = moy_kalloc(sizeof(StaticTask_t), MOY_LIFE_KEPT, MOY_KMEM_INTERNAL | MOY_KMEM_ZERO);
     if (m->tcb != NULL && m->stack != NULL) {
         m->task = moy_task_spawn_static(MOY_TASK_MEDIA, task, m, m->stack, m->tcb);
     }
@@ -2331,6 +2574,9 @@ static void reap(media_t *m) {
     s_end.client = m->client;
     s_end.state = m->ending ? m->end_state : MOY_MEDIA_IDLE;
     s_end.err = m->ending ? m->end_err : 0;
+    if (moy_evq_want != NULL) {
+        moy_evq_want(pid, MOY_EVQ_WANT_POLL);    // the console's row for it is the poll's to end
+    }
     keys_close(m);
     conn_close(m);
     file_close(m, 0);

@@ -80,8 +80,10 @@ licences in `LICENSES.txt`.
   for the same CRCs, and names the attract loop's transitions;
   `tests/test_doom_cart.py` holds the host run (the frames do not depend on
   the draw cadence; every level of the episode loads and plays at the cart's
-  zone) and `tests/on_glass.py`'s `doom_frames_match_the_host` holds a board
-  to it. Both skip until the recipe has built the cart.
+  zone), and skips until the recipe has built the cart. The on-glass suite's
+  `doom_frames_match_the_host` (`tests/glass/test_compiled.py`) holds a board
+  to the host run of the published cart, which `tests/on_glass.py`'s
+  `published` fetches and pushes for the check.
 
 **Where it runs.** A cart above the tier's floor is allowed: a board that
 can fit its load runs it from the launcher, and one that cannot refuses it at

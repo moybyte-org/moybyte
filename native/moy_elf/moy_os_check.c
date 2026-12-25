@@ -678,6 +678,12 @@ static int u_check_137(const moy_u_space_t *u, const void *px, size_t n, const v
         && U_BUF(lut, u_n((size_t)lut_n, 1), MOY_U_R);
 }
 
+// 141 moy_menuitem
+_Static_assert(U_REGS(int32_t) + U_REGS(const char *) <= 7, "moy_menuitem's registers");
+static int u_check_141(const moy_u_space_t *u, int32_t index, const char *label) {
+    return U_STR0(label);
+}
+
 int moy_os_check(const moy_u_space_t *u, uint32_t row, const uint32_t *a) {
     u_check_fn *fn;
     switch (row) {
@@ -778,6 +784,7 @@ int moy_os_check(const moy_u_space_t *u, uint32_t row, const uint32_t *a) {
     case 134: fn = (u_check_fn *)(void *)u_check_134; break;
     case 136: fn = (u_check_fn *)(void *)u_check_136; break;
     case 137: fn = (u_check_fn *)(void *)u_check_137; break;
+    case 141: fn = (u_check_fn *)(void *)u_check_141; break;
     default: return 1;
     }
     return fn(u, a[0], a[1], a[2], a[3], a[4], a[5], a[6]);

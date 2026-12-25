@@ -449,7 +449,7 @@ def test_cart_without_audio_backend_still_runs(tmp_path, monkeypatch):
     root = str(tmp_path / "carts")
     moy_carts.ensure_dirs(root)
     moy_carts.create("Noisy", root,
-                     src="def _draw():\n    sfx(0)\n    beep(440)\n    cls(1)\n")
+                     src="def _draw():\n    sfx(0)\n    beep(440)\n    cls(1)\n", type="game")
     ws = console.Workstation(host_app._NullComp(), Canvas(320, 240), InputState(),
                              moy_carts.scan(root))
     ws.make_api = host_app.make_api

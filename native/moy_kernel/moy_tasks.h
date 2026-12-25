@@ -6,13 +6,12 @@
 // THE TABLE (MOY_TASKS, board only): X(id, name, stack bytes, priority, core,
 // stack in PSRAM, on a board that has it: moy_platform.h). A value the table leaves to the spawner is MOY_TASK_GIVEN
 // (moy_task_spawn_as passes it: a name, a stack, a priority or a core);
-// MOY_TASK_CALLER takes the spawning task's priority or core. A row whose
-// stack the spawner hands in whole is moy_task_spawn_static's.
+// MOY_TASK_CALLER takes the spawning task's core. A row whose stack the
+// spawner hands in whole is moy_task_spawn_static's.
 //
 // Outside the table: MicroPython's own mp_task (moy_kernel.c's pinned copy of
 // the port's), the panel flush's feeder (native/moy_flush, whose harness builds
-// it with no board) and the P4 silicon tier's (native/p4), but for its USB
-// host's daemon and client (USBLIB, USBCLI: native/moy_usb/moy_usb_host.c).
+// it with no board) and the P4 C6 driver's transmit task (native/p4/moy_c6).
 
 #ifndef MOY_TASKS_H
 #define MOY_TASKS_H
@@ -87,6 +86,12 @@
 #include "esp_task.h"
 #include "sdkconfig.h"
 
+// The VM's task, and the kernel loop's that stands in for it (moy_kernel_int.h's
+// MP_TASK_PRIORITY). On a P4 the VM's is one more while a native game is live
+// (native/moy_elf/moy_os_proc.c, THE VM OVER A GAME'S LANES), so what runs
+// beside the VM names this and never the caller's.
+#define MOY_VM_PRIO (ESP_TASK_PRIO_MIN + 1)
+
 #define MOY_TASK_GIVEN (-2)
 #define MOY_TASK_CALLER (-1)
 
@@ -108,9 +113,13 @@
 #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_FREERTOS_NUMBER_OF_CORES == 1
 #define MOY_TASK_SVC_CORE 0
 #define MOY_TASK_SVC_PSRAM 0
+#define MOY_TASK_AUDIO_PSRAM 0
+#define MOY_TASK_INPUT_PSRAM 0
 #else
 #define MOY_TASK_SVC_CORE 1
 #define MOY_TASK_SVC_PSRAM 1
+#define MOY_TASK_AUDIO_PSRAM 1
+#define MOY_TASK_INPUT_PSRAM 1
 #endif
 
 // The USB host (native/moy_usb/moy_usb_host.c): the host library's
@@ -125,19 +134,31 @@
 // The ESP-NOW link's service (native/moy_net/moy_link.c, THE SERVICE) runs
 // on core 0 above lwIP's task and below the WiFi driver's, its stack in
 // PSRAM: it touches no flash, and the radio copies every frame it is handed.
+// The PPA's bounce worker (native/p4/moy_ppa, P4 boards) runs on the VM's
+// core, above it, its stack in PSRAM: it queues copies and scales, touches no
+// flash, and lives from the first frame that needs it to the reboot.
 // The webhost's server (native/moy_net/moy_webhost.c, THE SERVER'S TASK) runs
 // on core 0 at the bottom, its stack in PSRAM as the saver's and a shell
 // runner's are: it reaches the store only through the store's lock and bus
 // gate, and lives only while a console serves its browser console.
+// The speaker's feeder (native/moy_audio/moy_aud_out.c) has its stack in
+// PSRAM on the S3s, its mix block with it: the driver copies the block into
+// its own DMA ring, the task touches no flash, and it lives from the first
+// sound to the reboot, beside both radios on the chip's own internal heap
+// (THE SRAM BUDGET, native/moy_play/moy_play.h).
+// The input task (native/moy_input/moy_input_task.c) has its stack in PSRAM on
+// the S3s: its passes read the touch and keyboard buses and touch no flash,
+// and it lives from the boot to the reboot, beside both radios.
 // The `http` API's fetch (native/moy_net/moy_fetch.c) and the LoRa radio's
 // task (native/moy_net/moy_lora.c) have PSRAM stacks for the same reason:
 // neither touches flash, the radio's SPI moves its own buffers (never one
 // on the stack), and both live as long as the desk holds the API.
 #define MOY_TASKS(X) \
-    X(LOOP, "moy_loop", MOY_LOOP_TASK_STACK, ESP_TASK_PRIO_MIN + 1, MOY_TASK_CALLER, 0) \
-    X(INPUT, "moy_input", MOY_INPUT_TASK_STACK, ESP_TASK_PRIO_MIN + 2, 0, 0) \
+    X(LOOP, "moy_loop", MOY_LOOP_TASK_STACK, MOY_VM_PRIO, MOY_TASK_CALLER, 0) \
+    X(INPUT, "moy_input", MOY_INPUT_TASK_STACK, ESP_TASK_PRIO_MIN + 2, 0, MOY_TASK_INPUT_PSRAM) \
     X(CURSOR, "moy_cursor", 3072, ESP_TASK_PRIO_MIN + 3, MOY_TASK_CALLER, 1) \
-    X(AUDIO, "moy_audio", MOY_TASK_GIVEN, MOY_AUDIO_PRIO, MOY_AUDIO_CORE, 0) \
+    X(BOUNCE, "moy_rb", 4096, 10, 1, 1) \
+    X(AUDIO, "moy_audio", MOY_TASK_GIVEN, MOY_AUDIO_PRIO, MOY_AUDIO_CORE, MOY_TASK_AUDIO_PSRAM) \
     X(MIC, "moy_mic", 3072, 6, 0, 0) \
     X(MIDI, "midi", 2560, 12, 0, 0) \
     X(MEDIA, "moy_media", MOY_MEDIA_STACK, MOY_MEDIA_PRIO, 0, 0) \
@@ -148,7 +169,7 @@
     X(USBLIB, "usb_lib", 3072, 6, 0, 1) \
     X(USBCLI, "usb_cli", 4096, 5, 0, 1) \
     X(SVC, "moy_svc", MOYCORE_SVC_STACK, MOYCORE_SVC_PRIO, MOY_TASK_SVC_CORE, MOY_TASK_SVC_PSRAM) \
-    X(SH, "moy_sh", MOY_SH_RUN_STACK, MOY_TASK_CALLER, MOY_TASK_CALLER, 1) \
+    X(SH, "moy_sh", MOY_SH_RUN_STACK, MOY_VM_PRIO, MOY_TASK_CALLER, 1) \
     X(TTY, NULL, MOY_TASK_GIVEN, 1, 0, 1) \
     X(PAKE, "moy_pake", MOY_PAKE_STACK, 1, 0, 1) \
     X(LIVE, "moy_live", MOY_LIVE_STACK, 2, 0, 0) \

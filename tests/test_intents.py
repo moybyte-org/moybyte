@@ -464,3 +464,104 @@ def test_files_open_with_says_so_where_no_app_opens_it(tmp_path):
     app._act("WITH")
     _frames(drv)
     assert not ws.confirm.open and app.status == "No app opens it"
+
+
+def test_a_rom_runs_the_module_its_type_names(tmp_path):
+    """A compiled cart's `modules` (runtime/system/cart_modules.py): a file
+    of a type one opens runs that module as the cart's main, on the chips it
+    names, the file its `opened`; a type none opens runs nothing."""
+    from runtime import cart_modules
+    assert I.mime_of("Roms/x.gbc") == "application/x-gameboy-color-rom"
+    assert I.mime_of("Roms/x.gb") == "application/x-gameboy-rom"
+    assert I.mime_of("Roms/x.nes") == "application/x-nes-rom"
+    # A Mega Drive ROM's names: two of its own, and two it shares with a note
+    # and with any raw file, which are ROMs in the Roms folder alone.
+    assert I.mime_of("Roms/x.gen") == I.mime_of("Roms/x.smd") == "application/x-genesis-rom"
+    assert I.mime_of("Roms/Mega Drive/x.md") == I.mime_of("/f/Roms/x.BIN") == "application/x-genesis-rom"
+    assert I.mime_of("Documents/x.md") == "text/markdown"
+    assert I.mime_of("Downloads/x.bin") == I.OCTET
+    assert I.folder_for("x.gen") == "Roms" and I.folder_for("x.md") == "Documents"
+    cart = tmp_path / "emu.moy"
+    cart.mkdir()
+    (cart / "manifest.json").write_text(json.dumps({"moybyte": {"modules": {
+        "gbc": {"types": ["application/x-gameboy-rom", "application/x-gameboy-color-rom"],
+                "native": ["esp32s3"], "memory": 64},
+        "nes": {"types": ["application/x-nes-rom"], "heap": [2000, 900]},
+        "gen": {"types": ["application/x-genesis-rom"], "heap": [2100, 2048, 8192]},
+        "pce": {"types": ["application/x-pc-engine-rom"], "heap": "all"}}}}))
+    c = {"path": str(cart), "main": "main.wasm", "native": None, "title": "Emu"}
+    run = cart_modules.run_of(c, "application/x-gameboy-color-rom", "/f/Roms/x.gbc")
+    assert run == dict(c, main="gbc.wasm", native=["esp32s3"], opened="/f/Roms/x.gbc",
+                       memory=64)
+    assert c["main"] == "main.wasm", "the catalogue's cart changed"
+    nes = cart_modules.run_of(c, "application/x-nes-rom", "/f/x.nes")
+    assert nes["native"] == [] and "memory" not in nes
+    assert nes["heap"] == (2000 * 1024, 900 * 1024, 0, 0, 0)
+    assert cart_modules.run_of(c, "application/x-genesis-rom", "/f/x.gen")["heap"] == (
+        2100 * 1024, 2048 * 1024, 8192 * 1024, 8192 * 1024, 0)
+    assert cart_modules.run_of(c, "application/x-pc-engine-rom", "/f/x.pce")["heap"] is None
+    assert cart_modules.run_of(c, "text/plain", "/f/a.txt") is None
+    assert cart_modules.run_of({"path": str(tmp_path / "none.moy")}, "application/x-nes-rom",
+                               "/f/x.nes") is None
+
+
+def test_a_module_whose_wasm_is_the_browsers_alone_plays_natively_or_in_the_browser(tmp_path):
+    """`"wasm": "browser"` (cart_modules.py): a Game Boy Advance ROM runs its
+    native module on a P4 and on the host, its wasm module in the browser
+    (no native tier: no chip), and an S3 refuses it before it loads
+    (app_perms.plays_here, the Player's notice)."""
+    from runtime import cart_modules
+    import app_perms
+    assert I.mime_of("Roms/x.gba") == "application/x-gba-rom"
+    cart = tmp_path / "emu.moy"
+    cart.mkdir()
+    (cart / "manifest.json").write_text(json.dumps({"moybyte": {"modules": {
+        "gba": {"types": ["application/x-gba-rom"], "native": ["host", "esp32p4"],
+                "wasm": "browser"},
+        "nes": {"types": ["application/x-nes-rom"], "native": ["esp32s3"]}}}}))
+    c = {"path": str(cart), "main": "main.wasm", "native": None, "title": "Emu"}
+    gba = cart_modules.run_of(c, "application/x-gba-rom", "/f/Roms/x.gba")
+    nes = cart_modules.run_of(c, "application/x-nes-rom", "/f/Roms/x.nes")
+    assert gba["wasm"] == "browser" and "wasm" not in nes
+    here = dict(app_perms._HERE)
+    try:
+        for chip, plays in (("esp32p4", True), ("host", True), (None, True),
+                            ("esp32s3", False), ("esp32c3", False)):
+            app_perms._HERE["chip"] = chip
+            assert app_perms.plays_here(gba) is plays, chip
+            assert app_perms.plays_here(nes), chip
+        assert app_perms.plays_here(None) and app_perms.plays_here(c)
+    finally:
+        app_perms._HERE.update(here)
+
+
+def test_a_run_reads_the_name_of_the_file_it_was_opened_with(tmp_path):
+    """A module's run (cart_modules.run_of's `opened`) reads the name of its
+    file, without the folder, as `cfg("opened")`: Retro names a game's save
+    by it. A run from the launcher reads none."""
+    ws, drv = _ws(tmp_path, handles=["text/markdown"])
+    jot = next(c for c in ws.carts.all if c.get("title") == "Jot")
+    ws.open(dict(jot, opened="/f/Roms/Game Boy/My Game (v2).gb"))
+    _frames(drv)
+    assert _jot_ns(ws)["cfg"]("opened") == "My Game (v2).gb"
+    ws.spine.exit()
+    ws.open(jot)
+    _frames(drv)
+    assert _jot_ns(ws)["cfg"]("opened") is None
+
+
+def test_a_rom_in_a_folder_of_its_own_names_its_file():
+    """A collection kept a folder per system opens as it is: a file in
+    subfolders of a folder a cart's grant reads (Roms) names its path
+    there, and nowhere else does a path go below a kind's folder."""
+    assert I.split("Roms/Game Boy Color/ZELDA.GBC") == ("roms", "Game Boy Color/ZELDA.GBC")
+    assert I.split("Roms/nes/a/thwaite.nes") == ("roms", "nes/a/thwaite.nes")
+    assert I.split("Roms/x.gbc") == ("roms", "x.gbc")
+    for bad in ("Roms/a/../b.gb", "Roms/.hidden/x.gb", "Roms//x.gb", "Documents/a/b.md"):
+        assert I.split(bad) is None, bad
+
+
+def test_a_file_goes_to_the_folder_of_its_type():
+    assert [I.folder_for(n) for n in ("a.gbc", "b.NES", "c.png", "d.md", "e.json", "f",
+                                      "g.cue", "h.chd", "i.iso")] == [
+        "Roms", "Roms", "Pictures", "Documents", "Documents", "Downloads", "Roms", "Roms", "Roms"]

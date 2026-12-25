@@ -36,6 +36,7 @@ from moy_glass_face import (
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _GLASS = os.path.join(native_build.ROOT, "native", "moy_glass")
+_KERNEL = os.path.join(native_build.ROOT, "native", "moy_kernel")
 _SPINE = os.path.join(native_build.ROOT, "native", "moy_spine")
 # The toolkit (native/moy_ui) is compiled into this library: its primitives
 # draw into the canvas rows this library holds (runtime/host/moy_ui_binding.py).
@@ -43,7 +44,7 @@ _UI = os.path.join(native_build.ROOT, "native", "moy_ui")
 _GFX = os.path.join(native_build.ROOT, "native", "moy_gfx")
 _SHIM = os.path.join(_GLASS, "moy_glass_host.c")
 _CACHE = os.path.join(native_build.ROOT, ".build", "host_glass")   # an edited style's
-_SOURCES = ("moy_buf.h", "moy_canvas.h", "moy_present.h",
+_SOURCES = ("moy_buf.h", "moy_canvas.h", "moy_present.h", "moy_screen_slot.h",
             "moy_glass.c", "moy_present_banded.c", "moy_present_dsi.c", "moy_present_rot.c", "moy_present_game.c", "moy_cursor.h", "moy_cursor.c", "moy_htab.h", "moy_htab.c",
             "moy_ui.h", "moy_ui.c", "moy_ui_glyph.c", "moy_ui_draw.c", "moy_ui_paint.c", "moy_ui_depth.c", "moy_ui_parts.c",
             "moy_ui_interact.c", "moy_ui_api.h", "moy_ui_over_keys.h", "moy_ui_api_int.h", "moy_ui_api.c", "moy_ui_api_text.c",
@@ -118,7 +119,7 @@ _PyBUF_WRITE = 0x200
 
 def _part(ui_dir=None):
     return native_build.Part("glass", _SOURCES, (_GLASS, _SPINE, ui_dir or _UI, _GFX,
-                                                  native_build.LIBMOY), shim=_SHIM)
+                                                  native_build.LIBMOY, _KERNEL), shim=_SHIM)
 
 
 # This module's share of the host's one library (runtime/host/host_native.py).
@@ -552,6 +553,8 @@ def _dsi_lib():
         lib.moy_dsi_present_pending.argtypes = [ctypes.POINTER(_Dsi)]
         lib.moy_dsi_fence.argtypes = [ctypes.POINTER(_Dsi)]
         lib.moy_dsi_show_landed.argtypes = [ctypes.POINTER(_Dsi)]
+        lib.moy_dsi_show_game.argtypes = [ctypes.POINTER(_Dsi)]
+        lib.moy_dsi_show_game.restype = None
         lib.moy_dsi_last.argtypes = [ctypes.POINTER(_Dsi)]
         lib.moy_dsi_last.restype = ctypes.c_int
         lib.moy_present_copy_rect.argtypes = [_P, _P] + [ctypes.c_int] * 5
@@ -752,6 +755,19 @@ class DsiCompositor:
     def present_pending(self):
         _dsi_lib().moy_dsi_present_pending(ctypes.byref(self._d))
 
+    # A LATE GAME SHOW (moy_present.h): the queued game frame was composited
+    # from the compositor's own copy.
+    @property
+    def _game_late(self):
+        return self._d.game_late
+
+    @_game_late.setter
+    def _game_late(self, on):
+        self._d.game_late = bool(on)
+
+    def show_game(self):
+        _dsi_lib().moy_dsi_show_game(ctypes.byref(self._d))
+
     def copy_last(self, x, y, w, h):
         _shift_fence(self._ppa, self)
         last = _dsi_lib().moy_dsi_last(ctypes.byref(self._d))
@@ -871,6 +887,7 @@ def _rot_lib():
                            ("moy_rot_set_angle", [R, ctypes.c_int]),
                            ("moy_rot_note_damage", [R] + [ctypes.c_int] * 4),
                            ("moy_rot_paint_game", [R]),
+                           ("moy_rot_next_game", [R] + [ctypes.c_int] * 5),
                            ("moy_rot_note_beside", [R] + [ctypes.c_int] * 4),
                            ("moy_rot_strip_moved", [R] + [ctypes.c_int] * 4),
                            ("moy_rot_set_strips", [R, ctypes.POINTER(_Rect), ctypes.c_int]),
@@ -1073,6 +1090,8 @@ class RotatedCompositor:
         _rot_lib().moy_rot_set_angle(ctypes.byref(self._r), angle)
 
     def mark_game(self, src, sw, sh, ox, oy, scale, paint, quiet, direct, frame=None):
+        _rot_lib().moy_rot_next_game(ctypes.byref(self._r), int(sw), int(sh), int(ox),
+                                     int(oy), int(scale))
         g = self._r.game
         g.sw, g.sh, g.ox, g.oy, g.scale = int(sw), int(sh), int(ox), int(oy), int(scale)
         if paint is None:

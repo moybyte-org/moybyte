@@ -17,6 +17,9 @@
 //   {"drag":[x0,y0,x1,y1,steps]} {"key":"a"} {"key":"z","mods":["ctrl"]}
 //   {"key":"v","mods":["ctrl"],"commands":["paste"]} (the browser's paste)
 //   {"key":"Meta"} (a modifier alone) {"click":[x,y],"mods":["shift"]}
+//   {"click":"<js expression>"} the point is the expression's [x,y], read as
+//                  the click is made (a thing that stands for a few seconds);
+//                  one that names none fails the step
 //   {"tap":[x,y]} a finger's tap (touch events: a touch device's pointer),
 //                  held `hold` ms (80); `hold` 0 sends the lift with the
 //                  press, so it reaches the page before anything the console
@@ -315,6 +318,8 @@ async function load(scenario) {
     if (scenario.device) await viewport(scenario.device);
     // {"ua":"..."}: the browser's user agent (an iPhone's Safari, say).
     if (scenario.ua) await cdp("Emulation.setUserAgentOverride", { userAgent: scenario.ua });
+    // The browser's time zone, an IANA name ("Europe/Belgrade"): what its Date reads.
+    if (scenario.timezone) await cdp("Emulation.setTimezoneOverride", { timezoneId: scenario.timezone });
     // {"cpu":N}: the page's CPU N times slower (a phone's, roughly).
     if (scenario.cpu) await cdp("Emulation.setCPUThrottlingRate", { rate: scenario.cpu });
     // {"init":"<js>"}: run before every document from the first (a stand-in for
@@ -466,9 +471,11 @@ async function runSteps(steps, env = {}) {
             if (step.move) { await mouse("mouseMoved", step.move[0], step.move[1]); await sleep(60); }
             if (step.click) {
                 const m = (step.mods || []).reduce((a, k) => a | MODKEY[k][3], 0);
-                await mouse("mousePressed", step.click[0], step.click[1], "left", 1, m);
+                const at = typeof step.click === "string" ? await evaluate(step.click) : step.click;
+                if (!Array.isArray(at)) throw new Error("click: no point at " + step.click);
+                await mouse("mousePressed", at[0], at[1], "left", 1, m);
                 await sleep(80);
-                await mouse("mouseReleased", step.click[0], step.click[1], "left", 1, m);
+                await mouse("mouseReleased", at[0], at[1], "left", 1, m);
                 await sleep(step.settle ?? 400);
             }
             if (step.dblclick) {

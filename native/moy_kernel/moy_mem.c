@@ -116,6 +116,7 @@ static struct {
     bool (*post)(void (*fn)(void *arg), void *arg);   // the shortfall's way to the VM's task
     cache_t *caches;            // MOY_MEM_CACHES of them, or none
     uint32_t seq, epoch;
+    size_t none_n, none_free;           // the last cache admitted but not made: its size, PSRAM's free bytes then
     int chaos;
     who_t vm;                   // the task that drops, or none yet
     bool elsewhere;             // the host's tests: the caller is not the VM's task
@@ -686,6 +687,17 @@ uint32_t moy_mem_ra_of(const void *p) {
     return ra;
 }
 
+uint32_t moy_mem_bytes_of(const void *p) {
+    if (p == NULL || !made() || M.cap == 0u) {
+        return 0u;
+    }
+    lock();
+    uint32_t s = find((uintptr_t)p);
+    uint32_t n = s == UINT32_MAX ? 0u : BYTES_OF(M.tab[s].nr);
+    unlock();
+    return n;
+}
+
 uint32_t moy_mem_row_of(const void *p) {
     if (p == NULL || !made() || M.cap == 0u) {
         return 0u;
@@ -847,6 +859,28 @@ static void drop_all(void) {
     unlock();
 }
 
+// Why a cache of `n` bytes is not to be made now, or NULL. `free` gets
+// PSRAM's free bytes.
+static const char *cache_no(size_t n, size_t *free) {
+    size_t line = reserve() + M.step, big = SIZE_MAX;
+    size_t f = *free = psram_free();
+    if (f != SIZE_MAX && f >= n && f - n < line + 2u * M.step) {
+        big = M.ops->largest != NULL ? M.ops->largest() : SIZE_MAX;
+    }
+    return M.caches == NULL ? "this board keeps no caches"
+        : M.chaos == MOY_MEM_CHAOS_REFUSE ? "the chaos lever refuses every cache"
+        : f != SIZE_MAX && (f < n || f - n < line) ? "PSRAM's free bytes"
+        : big != SIZE_MAX && (big >= n ? big - n : big) < M.step ? "PSRAM's largest block"
+        : NULL;
+}
+
+bool moy_mem_cache_fits(size_t n) {
+    size_t free;
+    ensure();
+    return cache_no(n, &free) == NULL
+        && !(M.none_n != 0u && n >= M.none_n && free <= M.none_free);
+}
+
 void *moy_mem_cache(uint8_t order, size_t n, unsigned kmem_flags,
                     void (*drop)(void *ctx), void *ctx) {
     uint32_t ra = (uint32_t)(uintptr_t)__builtin_return_address(0);
@@ -857,15 +891,9 @@ void *moy_mem_cache(uint8_t order, size_t n, unsigned kmem_flags,
             (unsigned)MOY_MEM_BLOCK_MAX);
         return NULL;
     }
-    size_t free = psram_free(), line = reserve() + M.step, big = SIZE_MAX;
-    if (free != SIZE_MAX && free >= n && free - n < line + 2u * M.step) {
-        big = M.ops->largest != NULL ? M.ops->largest() : SIZE_MAX;
-    }
-    const char *no = M.caches == NULL ? "this board keeps no caches"
-        : M.chaos == MOY_MEM_CHAOS_REFUSE ? "the chaos lever refuses every cache"
-        : free != SIZE_MAX && (free < n || free - n < line) ? "PSRAM's free bytes"
-        : big != SIZE_MAX && (big >= n ? big - n : big) < M.step ? "PSRAM's largest block"
-        : NULL;
+    size_t free;
+    const char *no = cache_no(n, &free);
+    const bool admitted = no == NULL;
     void *p = NULL;
     if (no == NULL) {
         p = take(moy_mem_kind_row(MOY_MEM_CACHE), n, 64u, kmem_flags, ra, true);
@@ -874,6 +902,10 @@ void *moy_mem_cache(uint8_t order, size_t n, unsigned kmem_flags,
     lock();
     if (p != NULL && cache_put((uintptr_t)p, (uint32_t)n, order, drop, ctx) == UINT32_MAX) {
         no = "every cache slot is taken";
+    }
+    if (admitted) {
+        M.none_n = no != NULL ? n : 0u;
+        M.none_free = no != NULL ? free : 0u;
     }
     if (no != NULL) {
         M.st.cache_refused++;
@@ -1200,18 +1232,15 @@ size_t moy_mem_heap_room(void) {
     return big < room ? big : room;
 }
 
-size_t moy_mem_heap_floor(void) {
-    return reserve() + M.step;
-}
-
 void *moy_mem_heap_area(size_t n) {
     return take(moy_mem_kind_row(MOY_MEM_HEAP), n, 0u, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK,
                 (uint32_t)(uintptr_t)__builtin_return_address(0), false);
 }
 
 // One growth's asks: as much of `want` as the reserve leaves, as pages; then
-// one block of PSRAM's largest; then `needed` alone. NULL where the reserve
-// leaves less than `needed` or no ask is given.
+// one block of PSRAM's largest, read only then, for reading it walks every
+// block of PSRAM; then `needed` alone. NULL where the reserve leaves less than
+// `needed` or no ask is given.
 static void *grow_once(size_t needed, size_t want, size_t *got, uint32_t ra) {
     size_t free = psram_free(), keep = reserve();
     size_t room = free > keep ? free - keep : 0u;
@@ -1220,17 +1249,17 @@ static void *grow_once(size_t needed, size_t want, size_t *got, uint32_t ra) {
     }
     size_t n = want > needed ? want : needed;
     n = n < room ? n : room;
-    size_t big = psram_largest();
-    size_t ask[3] = { n, big < n ? big : n, needed }, tried = SIZE_MAX;
+    size_t tried = SIZE_MAX;
     for (int k = 0; k < 3; k++) {
-        if (ask[k] < needed || ask[k] >= tried) {
+        size_t ask = k == 0 ? n : k == 1 ? psram_largest() : needed;
+        if (ask < needed || ask >= tried) {
             continue;
         }
-        tried = ask[k];
-        void *p = take(moy_mem_kind_row(MOY_MEM_HEAP), ask[k], 0u,
+        tried = ask;
+        void *p = take(moy_mem_kind_row(MOY_MEM_HEAP), ask, 0u,
                        MOY_KMEM_PSRAM | MOY_KMEM_PAGES, ra, true);
         if (p != NULL) {
-            *got = ask[k];
+            *got = ask;
             return p;
         }
     }
@@ -1304,8 +1333,16 @@ void moy_mem_stats(moy_mem_stats_t *out) {
     out->table_used = M.used;
     for (uint32_t c = 0u; M.caches != NULL && c < MOY_MEM_CACHES; c++) {
         if (M.caches[c].p != 0u) {
+            const cache_t *k = &M.caches[c];
+            size_t held = k->paged && M.ops->held != NULL
+                ? M.ops->held((const void *)k->p, k->n) : k->n;
+            uint32_t n = (uint32_t)(held > k->n ? held : k->n);
             out->caches++;
-            out->cache_bytes += M.caches[c].n;
+            out->cache_bytes += n;
+            if (k->holds == 0u) {
+                out->spare_bytes += n;
+                out->spare_pages += k->paged ? n : 0u;
+            }
         }
     }
     out->reserved = (uint32_t)reserved(0u);
@@ -1326,8 +1363,9 @@ void moy_mem_each(void (*fn)(const moy_mem_block_t *b, void *ctx), void *ctx) {
             continue;
         }
         uint32_t i = ROW_OF(e->nr);
-        moy_mem_block_t b = { e->p, BYTES_OF(e->nr), e->ra,
-                              i != 0u ? handle_of(i) : 0u };
+        uint32_t c = i != 0u && M.rows[i].kind == MOY_MEM_CACHE ? cache_slot(e->p) : UINT32_MAX;
+        moy_mem_block_t b = { e->p, BYTES_OF(e->nr), e->ra, i != 0u ? handle_of(i) : 0u,
+                              c != UINT32_MAX && M.caches[c].holds == 0u };
         fn(&b, ctx);
     }
     unlock();

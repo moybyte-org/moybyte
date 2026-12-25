@@ -5,6 +5,8 @@
 #   EditorApp.bar_zone   the head row lent to the bar: tabs or workspaces, UNDO/REDO, PLAY
 #   EditorApp._activate_zone_tab  what a cell of the head row asks
 #   EditorApp.save_tab   route one tab's commit to its owner
+#   EditorApp.edited     whether the open project changed in RAM (a read-only one's test)
+#   EditorApp.refuse_edit  a read-only project's edit taken back, Make my own offered (`offer_own`)
 #   EditorApp.open_theme  the theme mode: a theme package's Config
 """The EDITOR app (Stage 3 of docs/history/shell_ux_technical_plan_v1.md).
 
@@ -80,6 +82,7 @@ _ZONE_REDO = "\x00redo"          # sentinel: REDO -> ws.history.redo() (#88)
 _ZONE_STOP = "\x00stop"          # sentinel: Stop, while a playtest runs (D-23)
 _ZONE_RESTART = "\x00restart"    # sentinel: Restart, beside it
 _OPENS = ("cards", "blocks", "code", "paint", "map", "scene", "music")   # the tabs
+_HAS_OPENS = tuple((t, "has_" + t) for t in _OPENS[1:])     # (a tab, the state that offers it)
 
 # The tabs save_tab() can route a commit to -- and the only ones commit_later
 # will owe. The theme mode's tab commits through its ThemeDoc
@@ -112,6 +115,11 @@ _TAB_LAYOUT_UI = {
 # (ELF) run is handed none of them (docs/os_2026-11/tiers.md section 1).
 # "mine" is the Config tab's Make it mine cards.
 _UNREAD = {"wasm": ("scene",), "elf": ("paint", "map", "scene", "music", "mine")}
+# What the Editor says over a read-only project's edit (`refuse_edit`): a
+# shipped cart its manifest flags is looked inside, and changed only as the
+# user's own copy.
+SHIPPED_TITLE = "This is a Moybyte cart"
+SHIPPED_LINE = "Make your own copy to change it."
 
 
 def _tier(cart):
@@ -237,6 +245,7 @@ class EditorApp:
         reported and where the file that caused it is offered."""
         self.project = project
         ws = self.ws
+        project.open_made_code()
         self._drop_theme()
         ws.wm.activate("menu")   # Stage 6e: spawn/return the Editor on the back-stack
         # Another cart may ladder differently (a compiled cart without `src/`
@@ -335,7 +344,8 @@ class EditorApp:
         return self._editor[1]
 
     def _set_editor(self, path, field):
-        self.ws.with_sd(lambda: _carts.set_editor(path, field))
+        if not self.project.read_only:
+            self.ws.with_sd(lambda: _carts.set_editor(path, field))
         self._editor = (path, field)
 
     def enter_junior(self):
@@ -991,6 +1001,7 @@ class EditorApp:
     # -- the head row: a `uitree` page lent to the bar (editor_ui.py) -----------
 
     _head_zone = None    # the head row's zone (`bar_zone`), made on first ask
+    _head_got = None     # what `head_sync` last offered the head row
     _HEAD_TAB = {"undo": _ZONE_UNDO, "redo": _ZONE_REDO, "play": None,
                  "restart": _ZONE_RESTART, "stop": _ZONE_STOP}
 
@@ -1008,7 +1019,8 @@ class EditorApp:
             import editor_ui
             import uitree_editor
             editor_ui._host[0] = self
-            page = uitree_editor.page(editor_ui.head, _ui_draw.AppHost(), _HeadDamage(self.ws))
+            host = _ui_draw.kept_host(self.ws.kept_hosts, "editor_head")
+            page = uitree_editor.page(editor_ui.head, host, _HeadDamage(self.ws))
             page.open(hook="none")
             z = self._head_zone = uitree_editor.BarZone(page, ZoneLook(self.ws, "menu"),
                                                         host=self)
@@ -1072,53 +1084,36 @@ class EditorApp:
         return self._activate_zone_tab(self._HEAD_TAB.get(name, name))
 
     def head_sync(self):
-        """The console's values the head row shows, written into its state
-        (before each of its passes: a strip drawn, a tap, the bar's keys)."""
-        self._head().engine.run(self._head_write)
-
-    def _head_write(self):
+        """The console's values the head row shows, offered to its state
+        (before each of its passes: a strip drawn, a tap, the bar's keys),
+        no handler run."""
         import editor_ui
-        hs = editor_ui.s
-        ws = self.ws
+        got, ws = self._head_got, self.ws
+        if got is None:
+            got = self._head_got = {}
         theme = self.theme is not None
-        if hs.theme != theme:
-            hs.theme = theme
+        got["theme"] = theme
         if theme:
-            name = self.theme.name
-            if hs.theme_name != name:
-                hs.theme_name = name
-        elif self.tab in _OPENS and hs.tab != self.tab:
-            hs.tab = self.tab
-        for t in _OPENS[1:]:
-            on = self._offers(t)
-            if getattr(hs, "has_" + t) != on:
-                setattr(hs, "has_" + t, on)
-        u, r = ws.history.can_both()
-        if hs.can_undo != u:
-            hs.can_undo = u
-        if hs.can_redo != r:
-            hs.can_redo = r
-        p = bool(self.playing())
-        if hs.playing != p:
-            hs.playing = p
-        if hs.restart_owed != self.restart_owed:
-            hs.restart_owed = self.restart_owed
+            got["theme_name"] = self.theme.name
+        elif self.tab in _OPENS:
+            got["tab"] = self.tab
+        for t, name in _HAS_OPENS:
+            got[name] = self._offers(t)
+        got["can_undo"], got["can_redo"] = ws.history.can_both()
+        got["playing"] = bool(self.playing())
+        got["restart_owed"] = self.restart_owed
         desk = self._desk()
-        if hs.desk != (desk is not None):
-            hs.desk = desk is not None
-        if desk is None:
-            return
-        junior = self.junior and desk.junior is not None
-        if hs.junior != self.junior:
-            hs.junior = self.junior
-        if hs.words_on != (junior and desk.junior.words):
-            hs.words_on = junior and desk.junior.words
-        if desk.key in editor_ui.KEYS and hs.space != desk.key:
-            hs.space = desk.key
-        have = [k for k, _l, _i in self.workspaces()]
-        for k in editor_ui.KEYS:
-            if getattr(hs, "has_space_" + k) != (k in have):
-                setattr(hs, "has_space_" + k, k in have)
+        got["desk"] = desk is not None
+        if desk is not None:
+            junior = self.junior and desk.junior is not None
+            got["junior"] = self.junior
+            got["words_on"] = junior and desk.junior.words
+            if desk.key in editor_ui.KEYS:
+                got["space"] = desk.key
+            have = [k for k, _l, _i in self.workspaces()]
+            for k, name in editor_ui.HAS_SPACE:
+                got[name] = k in have
+        self._head().engine.offer(got)
 
     def playing(self):
         """Whether a playtest runs beside the Editor (the desk): Play then
@@ -1247,6 +1242,47 @@ class EditorApp:
                     and _quiet(proj.config_hist))
         return False                 # unknown tab: commit as before
 
+    def edited(self):
+        """Whether the open project changed in RAM since its files were read or
+        written: an editor core's `dirty` (the flag each core sets where it
+        mutates its document, `_tab_is_clean`), a tile flag toggled, or
+        Config's values apart from the cart's. What a read-only project
+        (`ProjectStore.read_only`) asks after each input (`HistoryRouter.idle_tick`)."""
+        ws = self.ws
+        proj = self.project
+        if proj is None or not proj.cart:
+            return False
+        if getattr(ws.editor, "dirty", False) or proj.flags_dirty:
+            return True
+        if proj.config is not None and proj.config != (proj.cart.get("cfg") or {}):
+            return True
+        # the sheet and the map as built, never built here by a read
+        if getattr(proj._sheet, "dirty", False) or getattr(proj._tilemap, "dirty", False):
+            return True
+        for ui, core in (("block_ui", "blocks_ed"), ("scene_ui", "sceneedit"),
+                         ("music_ui", "musicedit")):
+            if getattr(getattr(ws.built(ui), core, None), "dirty", False):
+                return True
+        return False
+
+    def refuse_edit(self):
+        """A read-only project's edit (`edited`), taken back: the cart's files
+        adopted again over it (`HistoryRouter.reload_files`), and the card
+        saying it is a Moybyte cart, whose Make my own opens the user's own
+        copy (`Home.make_own`)."""
+        self._pending = []
+        self.ws.history.reload_files()
+        self.offer_own()
+
+    def offer_own(self):
+        """The card a read-only project answers an edit with: it is a Moybyte
+        cart, Not now and Make my own (`Home.make_own`), which opens the
+        user's own copy of it to change."""
+        ws = self.ws
+        cart = ws.cart
+        ws.confirm.ask_close(SHIPPED_TITLE, SHIPPED_LINE, lambda: ws.home.make_own(cart),
+                             verb="make_own")
+
     def _code_is_src(self, ed, src):
         """Whether the Code tab's lines are `src`, the persisted source: the
         compare a switch and every commit path ask, kept while the editor's
@@ -1349,6 +1385,8 @@ class EditorApp:
         ws = self.ws
         if tab in THEME_TABS:
             return self.theme is not None and self.theme.save()
+        if self.project is not None and self.project.read_only:
+            return False             # a shipped app looked inside writes nothing
         if self._tab_is_clean(tab):
             return False             # nothing changed -> nothing to persist
         if tab == "code":

@@ -349,6 +349,7 @@ def _session(p):
     p.held_key(moy_input.KEY_UP, 12)
     if not p.windowed:
         _fling(p)                               # a drag scrolls, its release coasts
+        p.run("ws.editor.row, ws.editor.col = 11, 13; ws.mark_dirty()")     # ...the caret left behind
     p.held_key(_BS, 10)                         # Backspace held
     p.key(moy_input.KEY_DOWN, mods=moy_input.SHIFT)     # a selection
     p.key(moy_input.KEY_DOWN, mods=moy_input.SHIFT)
@@ -451,23 +452,29 @@ def test_a_held_keys_steps_draw_each_row_once(tmp_path):
     pieces. The view grounds them under one fill and lays out a row that
     crosses from one piece into the next once (it was a row twice and a
     page ground under the view's own: 16 fills and up to 21 texts a frame).
+    So a step's budget is nine fills, and a text for each colour run and
+    line number of those three rows and one for the status line's caret
+    position: read from the rows the step shows, not from a cart's text.
     A dearer step needs a reason before this budget moves."""
     p = Pair(tmp_path, 1, False)
     _code(p)
     p.run("ws.editor.row = ws.editor.top + ws.editor.ROWS - 1; ws.mark_dirty()")
     p.frame(4)
     cv = p.root(p.a)
-    got = []
+    ed = p.a.editor
+    got, budget = [], []
     for _ in range(10):
+        left = ed.row
         cv.gate_counts_reset()
         p.both("key_down", moy_input.KEY_DOWN, 0)
         p.frame()
         assert p.kinds[-1], "the step's frame drew whole"
         got.append(tuple(cv.gate_counts()[:2]))
+        rows = {left, ed.row, ed.top + ed.ROWS - 1}
+        assert len(rows) == 3, "the step did not move the caret and uncover a row"
+        budget.append((9, 1 + sum(1 + len(_c_runs(ed.lines[r], ui_draw.SYN_PYTHON)) for r in rows)))
         p.both("key_up", moy_input.KEY_DOWN, 0)
         p.frame()
-    budget = [(9, 10), (9, 14), (9, 14), (9, 16), (9, 16), (9, 14), (9, 12), (9, 10), (9, 10),
-              (9, 9)]
     over = [(i, g, b) for i, (g, b) in enumerate(zip(got, budget)) if g[0] > b[0] or g[1] > b[1]]
     assert not over, "steps drew more (fills, texts) than their budget: %r" % (over,)
 

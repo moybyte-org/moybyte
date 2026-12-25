@@ -376,6 +376,10 @@ def frames(config, surface, script, carts_dir=None):
     ws = None
     try:
         ws = g._build(g.CONFIGS[config], carts_dir)
+        # the idle autosave lands on the wall clock and its commit moves the
+        # Editor's undo: a loaded host passes its quiet window between two
+        # steps a recording took in one breath
+        ws.history.edit_debounce_ms = ws.history.draw_debounce_ms = 1 << 28
         surface.open(ws)
         driver = ConsoleDriver(ws)
         cv = ws.glass_canvas

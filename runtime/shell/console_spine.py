@@ -2,6 +2,7 @@
 #   Spine                the run and exit verbs, apps, the WiFi lease
 #   Spine.load_system    read the system settings and apply them
 #   Spine.play           show the front run's cart, recording its caller
+#   Spine.end_run        the front run left by its own door: a module's to its main
 #   Spine.exit           the taskbar app's X: back toward the launcher
 #   Spine.register_app   a system app into the registry
 #   Spine.built          a registered app, built at its first ask
@@ -167,6 +168,9 @@ class Spine:
         loading never re-writes what it just read."""
         ws = self.ws
         ws.prefs.load()
+        consent = getattr(ws, "consent", None)
+        if consent is not None:
+            consent.load()          # the records the rows just read, read at the start
         self.forgive_reseeded()
         # System font scale (#39): apply the persisted choice (1/2/3) so the desktop
         # boots at the saved text size. look.set_font_scale relays it into the system
@@ -252,7 +256,7 @@ class Spine:
             ws.pause.stop()          # a cart this console cannot run: its card over
             return                     # the screen it was opened from
         ws.crash_popup = None        # a clean launch retires any stale popup
-        ws.pause.dismiss()           # ...and a stop card a run left
+        ws.pause.dismiss()           # ...and a card left up
         kind = self._caller_kind(caller)
         ws.returns.run(kind)
         # #178: the caller already says WHY this run is starting, so the windowed
@@ -261,7 +265,10 @@ class Spine:
         # fits). Stamped BEFORE the push that creates the window.
         ws.wm.set_play_intent("dev" if kind == EDITOR else "play")
         if keys or not ws.wm.stack.has("desktop"):
-            ws.wm.goto("desktop")    # Stage 6e: push the Player process onto the back-stack
+            # Stage 6e: the Player process pushed onto the back-stack; on a
+            # desk its window, where it has one, comes forward and the
+            # windows over it stay (the caller's: Files).
+            ws.wm.activate("desktop")
 
     def _caller_kind(self, caller):
         """The kind a run started by `caller` records: the Editor's for the
@@ -296,7 +303,6 @@ class Spine:
         # (see Player.release_world's docstring for the measured mechanism).
         ws = self.ws
         ws.run.player.release_world()
-        ws.pause.dismiss()           # a stop card goes with its run
         ran = ws._script_return
         if ran is not None:
             # A script an editor handle ran: back into the cart that ran it,
@@ -337,6 +343,24 @@ class Spine:
         if route == ROUTE_APP and self._return_to_app(caller):
             return
         self._go_home_or_back()
+
+    def end_run(self):
+        """The front run ends by its own door: the pause card's Quit, the
+        stop card's Home, the lobby's Quit over it, the cart's `quit()`. A
+        module's run that took the place of its cart's own main
+        (cart_modules.follows: a library's pick) lands on that main, run
+        again where the module ran; any other run goes back to its caller
+        (`exit_to_caller`), as a window's X and the running set's close
+        send every run."""
+        ws = self.ws
+        import cart_modules
+        main = cart_modules.main_of(ws.run.project.cart, ws.carts.all)
+        if main is not None:
+            ws.run.player.release_world()
+            ws.open(main)
+            if ws.run.project.cart is main:
+                return
+        self.exit_to_caller()
 
     def _return_to_app(self, app_id):
         """Land back on registered app `app_id`'s own surface, on the row it was
@@ -479,7 +503,17 @@ class Spine:
         its build imported out of `sys.modules` (each one no module left
         holds), their `uitree` declarations let go. Its next open builds it
         again, as its first did. Run at the frame after the back-stack
-        grew shorter (`note_route`), never inside a route's own verbs."""
+        grew shorter (`note_route`), never inside a route's own verbs.
+
+        An app with a declared service (Paint, over `ws.artwork`) stays
+        built once built and is put away instead (`Layer.put_away`): the
+        service is the console's for good and refers back to its app
+        (`on_leave`), so the app is lasting state, its layer, engine,
+        document and ui context kept where they were made and reset in
+        place at each open (`open`). Built again per visit,
+        each would land wherever the gc heap's free space then starts and
+        split it for good (native/moy_kernel/memory_lifetimes_2026-12.md,
+        section 7)."""
         self.release_owed = False
         if not self._slots:
             return
@@ -494,7 +528,12 @@ class Spine:
                 continue
             if keep is None:
                 keep = ws.returns.back() or ""
-            if k != keep:
+            if k == keep:
+                continue
+            if ent[0].service is not None:
+                self._opened.discard(k)
+                made.put_away()
+            else:
                 self._unbuild(made, ent)
 
     def note_route(self, stack):
@@ -520,6 +559,7 @@ class Spine:
         ws._apps_by_id[k] = slot
         ws._content_layers.pop(k, None)
         ws._app_hosts.pop(k, None)
+        ws.bar_layer.forget_app(k)
         rc = getattr(ws.wm, "root_ctx", None)
         if rc is not None:
             rc.app_layouts.pop(k, None)

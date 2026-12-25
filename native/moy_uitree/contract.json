@@ -1002,6 +1002,10 @@
   },
   "pictures": {
    "level": 2
+  },
+  "skin": {
+   "level": 3,
+   "owner": "game"
   }
  },
  "queries": {
@@ -1095,6 +1099,21 @@
     "shown": {
      "type": "action|hook",
      "level": 2
+    },
+    "world": {
+     "type": "word:pause,run",
+     "level": 3,
+     "owner": "game"
+    },
+    "back": {
+     "type": "bool",
+     "level": 3,
+     "owner": "game"
+    },
+    "rect": {
+     "type": "list",
+     "level": 3,
+     "owner": "game"
     }
    },
    "heads": "Python: a page is a function opening `with ui.page(TITLE):`, pushed as `ui.push(FUNCTION)` (L2); Lua and C: a named page, `ui.page(NAME, BUILD, { title = ... })`, pushed by its name"
@@ -1554,7 +1573,7 @@
      "level": 2
     },
     "look": {
-     "type": "word:hero",
+     "type": "word:hero,menu",
      "level": 2
     }
    }
@@ -1676,7 +1695,7 @@
      "level": 1
     },
     "look": {
-     "type": "word:bar,steps,blocks",
+     "type": "word:bar,steps,blocks,seek",
      "level": 2
     },
     "icon": {
@@ -1739,6 +1758,10 @@
     },
     "changed": {
      "type": "hook",
+     "level": 2
+    },
+    "selected": {
+     "type": "cond",
      "level": 2
     }
    }
@@ -2045,6 +2068,10 @@
     },
     "row": {
      "type": "int",
+     "level": 2
+    },
+    "look": {
+     "type": "word:peek",
      "level": 2
     }
    }
@@ -2382,6 +2409,29 @@
      "level": 2
     }
    }
+  },
+  "items": {
+   "head": "model",
+   "level": 3,
+   "owner": "game",
+   "props": {
+    "cols": {
+     "type": "int",
+     "level": 3
+    },
+    "rows": {
+     "type": "int",
+     "level": 3
+    },
+    "move": {
+     "type": "action",
+     "level": 3
+    },
+    "focus": {
+     "type": "cond",
+     "level": 3
+    }
+   }
   }
  },
  "takes": {
@@ -2404,6 +2454,10 @@
   "pointer": {
    "level": 2,
    "params": 1
+  },
+  "cells": {
+   "level": 2,
+   "params": 2
   }
  },
  "roles": {

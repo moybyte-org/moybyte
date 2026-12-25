@@ -14,6 +14,7 @@
 #   board_share           the PROCS row admission counts (THE SHARES' rows)
 #   given_back            what closing the running set would give a load back
 #   app_need              what one app of the running set holds
+#   _module_left          a cart's module whose wasm this copy went without
 #   admit                 whether a cart fits beside the running set, else what to close
 """What the Player decides about a cart before and after it runs, as
 functions of the cart and its runtime: whether it fits and whether it was
@@ -32,6 +33,7 @@ import sys
 import chrome_ops as _ch
 from widgets import _err_text
 import moy_carts as _carts
+import moy_fs
 from moy_store_base import api_above as _api_above, needs_why as _needs_why, needs_text as _needs_text
 import moy_play as _moy_play
 
@@ -294,6 +296,10 @@ _IMPORT_TYPE = "at that type"
 # other non-tamper refusal (a corrupt or foreign-chip key despite a matching
 # file name) reads the same as "missing": this console's copy is not one it
 # can use, whatever the reason.
+# "off" is the console's own, before any of these: the cart carries a native
+# module for this chip and Settings' switch for it is off, turned off or, for
+# one Moybyte did not sign, never turned on (app_perms.native_choice), which
+# is what the person can change.
 # The sub-lines are the shell's strings (`slow.<cause>`), in a kid's words:
 # the cause's detail is the cart log's (moycore_glue's interp line).
 INTERP_NOTICE_TITLE = "Running slowly"
@@ -301,6 +307,7 @@ INTERP_NOTICE_SUB = {
     "missing": "slow.missing",
     "unsigned": "slow.unsigned",
     "firmware": "slow.firmware",
+    "off": "slow.off",
 }
 INTERP_NOTICE_SUB_DEFAULT = INTERP_NOTICE_SUB["missing"]
 
@@ -310,12 +317,16 @@ class _Refused(Exception):
     the title it is drawn under."""
 
 
+class _NoRoom(_Refused):
+    """The refusal of a cart its load has no room for with the VM up."""
+
+
 # The moy-spec format level this console implements (SPEC.md 13). A cart whose
 # `format` names a level above it was built for a newer console, and is refused
 # before any of its code runs, whatever its runtime, on the notice a compiled
 # cart missing an import gets. A `format` that names no level -- Moybyte's own
 # "moybyte-cart-v1", or none -- is a Moybyte cart and runs.
-FORMAT_LEVEL = 3
+FORMAT_LEVEL = 5
 
 
 def _format_newer(cart):
@@ -406,6 +417,20 @@ def _fits(fit):
     """A `_cart_fit` answer's verdict: the total and the largest block each
     within what the console has free."""
     return fit[0] <= fit[2] and fit[1] <= fit[3]
+
+
+def _module_left(ws, cart):
+    """Whether `cart` is a run of a cart's module (cart_modules.py) whose wasm
+    this copy of the cart does not have: a console whose store had no room
+    for the whole cart installed it without (cart_index.plan)."""
+    main = cart.get("main") or ""
+    if not cart.get("opened") or not cart.get("path") or not main.endswith(".wasm"):
+        return False
+
+    def there():
+        return moy_fs._exists(cart["path"] + "/" + main)
+    gate = getattr(ws, "with_sd", None)
+    return not (gate(there) if gate is not None else there())
 
 
 def _cart_missing(make, cart):

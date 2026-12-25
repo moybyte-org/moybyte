@@ -189,7 +189,7 @@ one lockstep world.
 | a guest LEAVEs a lobby | back to Nearby | the slot reads "Ben left", then "waiting…" |
 | the host CANCELs | back to the Players sheet | "Ana closed the game", back to Nearby |
 | a lobby member goes silent (`MOY_MATCH_LOBBY_HOLD_MS`, `docs/netplay_v1.md` §2) | — | guest: "Lost Ana's T-Deck", back to Nearby; host: the slot frees |
-| Quit in a match (pause menu) | home | the end card: "Ana left the game" |
+| Quit in a match (pause menu) | home, or the cart's own main where the match's run took its place (a library's game, `runtime/system/cart_modules.py`'s `follows`) | the end card: "Ana left the game" |
 | a console vanishes in a match (reboot, power, range) | it boots to its desk; nothing forms again, because nothing forms by itself | the give-up (`docs/netplay_v1.md` §3), then the end card: "Lost Ana's T-Deck" |
 | BACK TO LOBBY in a match (pause menu, either side) | both consoles return to the lobby with the same slots | the host can START again (a rematch), a guest can LEAVE |
 | RESTART MATCH (pause menu, host only) | a new START in the same lobby: both run from frame zero | a notice: "Ana restarted the match" |
@@ -280,11 +280,11 @@ protocol 4 the beacon says what the console is doing, and forms nothing:
 
 | frame | from → to | carries | said |
 |---|---|---|---|
-| JOIN (2) | guest → host | host MAC, lobby id, hz, needs-cart flag | until the host's ROSTER names the guest |
-| LOBBY (9) ROSTER | host → its guests | lobby id, each slot's MAC, name and ready flag | on every change and every beacon tick |
+| JOIN (2) | guest → host | host MAC, lobby id, hz, ready / lacks the lobby's file / holds it | until the host's ROSTER names the guest |
+| LOBBY (9) ROSTER | host → its guests | lobby id, each slot's MAC, name and ready flag, the lobby's file (§3.7) | on every change and every beacon tick |
 | LOBBY FULL | host → a joiner | lobby id | once per JOIN |
 | LOBBY READY | guest → host | lobby id | until the ROSTER shows the slot ready |
-| LOBBY LEAVE | guest → host | lobby id | `MOY_MATCH_BYE_SENDS` times |
+| LOBBY LEAVE | guest → host | lobby id, host MAC, and why where its module is another version (`MOY_LEAVE_MODULE`) | `MOY_MATCH_BYE_SENDS` times |
 | LOBBY CLOSE | host → its guests | lobby id | `MOY_MATCH_BYE_SENDS` times |
 | LOBBY BACK | either → the other, in a match | lobby id, session | `MOY_MATCH_BYE_SENDS` times: the session ends, the lobby stays |
 | INVITE (10) ASK | host → one console | lobby id, host name, title, id, version, size, channel | until answered or `MOY_MATCH_INVITE_WAIT_MS` |
@@ -308,7 +308,8 @@ taken by the radio service whatever runs, under the flood rules (§1.5).
 ### 3.4 The handshake into lockstep
 
 START keeps its layout (session, index, seed, the destination MAC, the
-match's tick, the title and the host's tuning) and gains the lobby id. The
+match's tick, the title and the host's tuning) and gains the lobby id and
+the lobby's file's hash (§3.7). The
 host sends it when its person presses START; the guest, whose console
 already sits in that lobby with no cart running, builds the session and
 opens the cart, so neither side re-runs anything. The host chases START
@@ -338,6 +339,24 @@ never forms with it and never takes its START; the new console lists it as
 "needs an update" and offers nothing. Two protocol-3 consoles keep forming
 as they do today until they update; the release that carries protocol 4 is
 the one that stops it.
+
+### 3.7 The lobby's file (2026-12-22, #467)
+
+A cart its host runs opened with a file (a ROM Retro's module plays,
+`runtime/system/cart_modules.py`) hosts its lobby for that file too: the
+ROSTER names it by its place among the person's files, its size and its
+SHA-256, and START names it by the hash's first bytes. The guest is ready
+only once it says it holds the same bytes, a copy in its own files hashed
+whole; one that lacks them is offered the file by its host to it alone
+(`docs/netplay_v1.md` §7), its person asked "Get <name>?" before a byte
+crosses (no leaves the lobby), and what lands is hashed whole again. A
+START whose hash the guest holds no copy of launches nothing and ends the
+match. Only a file in a folder a cart's grant reads (Roms), at most one
+folder down, its place at most 160 bytes long (`MOY_MATCH_FILE`, what the
+ROSTER's one frame holds), is named, found or landed; a cart opened with any
+other file hosts its lobby for none.
+`native/moy_play/moy_match.h` (THE LOBBY'S FILE) has the frames and
+`runtime/run/link_file.py` the console's half.
 
 ## 4. The page a Zero serves
 

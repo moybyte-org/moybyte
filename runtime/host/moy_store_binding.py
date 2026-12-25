@@ -242,7 +242,7 @@ def _entry(at, e):
          "edit": _json(e.edit, []), "permissions": _json(e.permissions, []),
          "required": _json(e.required, []), "handles": _json(e.handles, []),
          "receives": _json(e.receives, None), "entries": _json(e.entries, None),
-         "achievements": _json(e.achievements, None)}
+         "achievements": _json(e.achievements, None), "buttons": e.buttons}
     if e.input_n == c.c_size_t(-1).value:
         d["input"] = None
     else:
@@ -257,6 +257,8 @@ def _entry(at, e):
     d["tags"] = [e.tags[i].value.decode("utf-8", "surrogateescape") for i in range(e.tags_n)]
     if e.animates:
         d["animates"] = True
+    if e.read_only:
+        d["read_only"] = True
     if e.broken is not None:
         d["broken"] = e.broken.decode("utf-8", "surrogateescape")
     names, lens = c.cast(e.scenes, _PV), c.cast(e.scene_n, _PS)
@@ -294,6 +296,8 @@ def _whole(at, ct, lean=False, into=None):
         d = into
         d["palette"] = _json(ct.e.palette, None)
         d["graduated"] = bool(ct.e.graduated)
+        d["fps"] = _json(ct.e.fps, 30 if ct.e.spec else 0)
+        d["extensions"] = _json(ct.e.extensions, [])
     cfg = {}
     _update(cfg, _span(ct.cfg_manifest))
     _update(cfg, _span(ct.cfg_file))

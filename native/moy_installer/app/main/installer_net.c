@@ -270,7 +270,7 @@ int net_up(const char **why) {
         // A join the network did not answer is made twice: a C6 just brought
         // up over ESP-Hosted lost its first association (reason 8) on glass.
         for (int t = 0; t < JOIN_TRIES; t++) {
-            inst_log("joining %s", (const char *)wc.sta.ssid);
+            inst_log("joining a saved network");  // unnamed: people paste this log
             xEventGroupClearBits(s_ev, GOT_IP | LOST);
             s_reason = 0;
             if (esp_wifi_set_config(WIFI_IF_STA, &wc) != ESP_OK || esp_wifi_connect() != ESP_OK) {
@@ -281,12 +281,12 @@ int net_up(const char **why) {
                                                 pdMS_TO_TICKS(JOIN_MS));
             if (b & GOT_IP) {
                 s_up = true;
-                inst_log("joined %s", (const char *)wc.sta.ssid);
+                inst_log("joined");
                 return 0;
             }
             esp_wifi_disconnect();
             *why = (b & LOST) ? reason_text(s_reason) : "the saved network did not answer";
-            inst_log("join %s: %s (reason %d)", (const char *)wc.sta.ssid, *why, s_reason);
+            inst_log("join: %s (reason %d)", *why, s_reason);
             if (strcmp(*why, "the saved network did not answer") != 0) {
                 break;                      // a password or a network out of reach: once
             }

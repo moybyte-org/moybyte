@@ -39,7 +39,7 @@ DESIGN.md, "The sizes"), gets windows; a smaller one gets the handheld's
 presentation, full-screen pages at that scale, as a 1024×600 glass does at
 font scale 2 (owner, 2026-11-24). Settings' Text size offers a scale only where
 the glass over the render scale and that font scale still holds the handheld's
-320×240: the T-Deck and a 480×320 glass
+320×240: the T-Deck and the Guition S3's 320×480 glass
 offer one size and hide the row, a 1024×600 offers Normal and Large, and a
 1280×800 Larger too. The tier follows the scale live: the frame after a
 change of text size that crosses the line is drawn on the other tier, Settings
@@ -250,7 +250,9 @@ door — no setting, no mode:
 - **The selected card also exposes the two verbs PLAY / CHANGE** (visual identity
   v1 §1.2): PLAY runs it (same as the tap), CHANGE opens the SAME project in the
   Editor landing on Config — the bridge from playing to making, in place, never a
-  surprise duplicate. The verbs ride the home's hint strip on every tier (on
+  surprise duplicate. A shipped cart its manifest flags `read_only` (the
+  shell's apps) shows LOOK INSIDE instead and opens read-only
+  (`docs/theme_and_shell_2026-11.md` §8.10). The verbs ride the home's hint strip on every tier (on
   the desk also the details pane's buttons), the active tab's set. The `C`
   (code) key is the keyboard route.
 - **Making is an app you launch:** the home's **Make** tab — fullscreen, or on
@@ -326,8 +328,9 @@ Config → Blocks → Code → Sprites → Map → Scene → Music   [ PLAY ]
   own hands. Carries a full small-editor toolset behind an on-screen tool palette
   (#89): text selection with copy/cut/paste (an internal clipboard, identical on
   device), incremental find, a line-number gutter (on by default), and block
-  indent/outdent — every verb touch-reachable, with host Ctrl+C/X/V/F/Z/Y as
-  conveniences on top.
+  indent/outdent — every verb touch-reachable (a tool row and its More menu) and,
+  with no touch, in the tools menu a key opens (the T-Deck's trackball pressed),
+  with host Ctrl+C/X/V/F/Z/Y as conveniences on top.
 - **Sprites / Map / Scene / Music** — the asset editors, each with an icon-buttoned
   tool row (#90/#91/#92): the sprite painter has PICO-8's row (pen, fill, shape,
   select, stamp) with stroke-level undo/redo, and its operations
@@ -425,7 +428,13 @@ when they can't:
   Code tab, and see what your program *is* — that flip is the single most valuable
   teaching gesture in the console.
 - **Blocks → code is always smooth.** Regenerate any time; the code view is never
-  stale.
+  stale. Opening a project never writes its code
+  (`ProjectStore.open_made_code`). Code an older compiler made (blocks.json's
+  `"made"` digest still matches it) is the baseline a code edit is measured
+  against, so restyling it graduates nothing, and the next blocks edit makes the
+  code again. Code changed outside the Editor (an SSH edit, a sync, a push) no
+  longer matches that digest and graduates as the Editor opens it: the same
+  journaled step a diverging code commit is, so Undo past it gives the blocks back.
 - **Code → blocks only holds while hand-edits stay within the block vocabulary.** Edit
   the code in ways blocks can still express, and the round trip survives.
 - **The moment you write code beyond the vocabulary, you've GRADUATED.** The Blocks
@@ -480,7 +489,9 @@ the sprite tab's clears, and back there stays Esc, the chevron, B and the
 T-Deck's Mic+Backspace. Files, Notes and My Art move to the Trash
 by Del, and on the T-Deck, which has no Del, by the row menu (M)
 and the foot. Its key hints draw the back key as it is there: ⌫ outside text,
-Mic ⌫ inside (`moy_ui_hint_text`).
+Mic ⌫ inside (`moy_ui_hint_text`), and the directions as what moves there:
+W A S D outside text, the trackball's sign where the letters type
+(`moy_ui_hint_typing`: a completion's Pick in the Code tab and the Terminal).
 
 **Leaving text never throws typing away, and in text Esc dismisses** (owner,
 2026-12-07). A multi-line text (a Notes body, the Code buffer) keeps its
@@ -516,7 +527,9 @@ and only then leaves the tab.
 For a game holding the keys BACKSPACE reaches the game like any other key, in every input
 mode (a text game's delete included, autorepeat or none). The way out is the
 console's key (§9a): its pause menu's Quit returns control to whoever called `run` —
-launcher or Editor.
+launcher or Editor, the app whose file the run opened (Files), or, for a cart's
+module that its own main opened, that main, run again (`Spine.end_run`,
+`runtime/system/cart_modules.py`).
 
 One game leaves by Esc alone: the one Editor Junior's Play put full screen
 (owner, 2026-12-01: "Esc should quit immediately"). Esc there docks it back
@@ -552,11 +565,15 @@ A tap over a fullscreen game opens the **pause menu**; anywhere else it opens th
 the one it opened, and **Esc** closes either and steps back (Options to the pause
 menu, the pause menu to the game). The pause menu holds the run — no tick, no draw,
 its `time()` and its music stopped where they are — and offers Resume, Restart (the
-same cart from the top, the same caller) and Quit (return to caller); Resume gives
+same cart from the top, the same caller) and Quit (return to caller; a library's
+game to its library, as above); Resume gives
 the cart its next frame as if no time passed. The console's settings are the bar's,
 which shows over the paused game: its system menu's Settings and the control
 center's Volume (owner, 2026-11-30). The desk shows no bar over a paused game, so
 there the menu keeps Options, the console's Volume.
+A game's own rows follow Resume (`menuitem`, `docs/moy_cart_api.md`);
+those the card would not hold whole on its glass stand behind **Game menu**,
+the card's second page, which B leaves for the first.
 On a board with a desk, in console mode and on the desk alike, the menu over a
 game full screen, or docked in the Editor's Run slot, has **Play in a window**
 after Resume (owner, 2026-10-31): the run goes on where it stood in a desk

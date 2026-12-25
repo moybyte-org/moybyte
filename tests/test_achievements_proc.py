@@ -452,10 +452,11 @@ def test_harpoon_pop_awards_its_badges_as_it_plays(tmp_path):
     ws = build_ws(tmp_path)
     try:
         open_cart(ws, "Harpoon Pop")
-        ws.ns["menu"] = 0                   # past the title menu, into play
+        ws.ns["stage"].mode = "play"        # past the title menu, into play
         drv = make_drv(ws)
         drv.frame(1 / 30)
-        del ws.ns["bubbles"][:]             # the arena cleared
+        for b in ws.ns["world"].each("bubble"):
+            ws.ns["remove_actor"](b)        # the arena cleared
         drv.frame(1 / 30)
         settle_badges(ws)
         rec = ws.ach.doc()[GAME]

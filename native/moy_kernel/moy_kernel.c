@@ -48,6 +48,7 @@
 #include "moy_kernel_int.h"
 #include "moy_conline.h"
 #include "moy_board.h"
+#include "moy_screen.h"
 
 RTC_NOINIT_ATTR moy_kstate_t moy_k_kst;
 RTC_NOINIT_ATTR moy_crash_rec_t moy_k_krec;
@@ -216,7 +217,7 @@ static bool moy_kernel_unclean(esp_reset_reason_t rr) {
 
 static moy_crash_rec_t *moy_kernel_rec_buf(void) {
     if (s_last == NULL) {
-        s_last = moy_kalloc(sizeof(moy_crash_rec_t), MOY_KMEM_PSRAM);
+        s_last = moy_kalloc(sizeof(moy_crash_rec_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
     }
     return s_last;
 }
@@ -355,6 +356,7 @@ int moy_kernel_mode(void) {
 }
 
 void moy_kernel_boot_ok(void) {
+    moy_kmem_mark();
     moy_kernel_stamp(MOY_STAMP_FRAME);
     s_proven = true;
     moy_boot_proven(&moy_k_kst);
@@ -370,6 +372,12 @@ void moy_kernel_arm(int role, const char *id) {
 
 void moy_kernel_arm_pid(uint32_t pid) {
     moy_kstate_arm_pid(&moy_k_kst, pid);
+}
+
+int moy_kernel_armed(const char **id, uint32_t *pid) {
+    int role = moy_kstate_open_id(&moy_k_kst, id);
+    *pid = moy_kstate_open_pid(&moy_k_kst, role);
+    return role;
 }
 
 int moy_kernel_crash_limit(int n, int *count) {
@@ -440,7 +448,7 @@ void nlr_jump_fail(void *val) {
 // The kernel's serial and its screens' scratch (moy_kernel_int.h)
 // ---------------------------------------------------------------------------
 
-static size_t moy_k_wire(const char *s, size_t n) {
+size_t moy_k_wire(const char *s, size_t n) {
     #if MICROPY_HW_ESP_USB_SERIAL_JTAG
     usb_serial_jtag_tx_strn(s, n);
     #endif
@@ -484,12 +492,12 @@ static uint8_t *s_scr_mem;
 
 void moy_k_scr_reserve(void) {
     if (s_scr_mem == NULL) {
-        s_scr_mem = moy_kalloc(K_SCRATCH + K_BAND, MOY_KMEM_PSRAM);
+        s_scr_mem = moy_kalloc(K_SCRATCH + K_BAND, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
     }
 }
 
 void moy_k_geom(moy_rgeom_t *g) {
-    moy_rgeom_init(g, MOY_KERNEL_PANEL_W, MOY_KERNEL_PANEL_H,
+    moy_rgeom_init(g, moy_kernel_screen_w(), moy_kernel_screen_h(),
                    MOY_KERNEL_PANEL_ROT, MOY_KERNEL_PANEL_SWAP);
     #if !defined(MOY_INPUT_KBD_TDECK)
     if (moy_board()->touch.kind != MOY_BOARD_NONE) {
@@ -627,6 +635,37 @@ bool moy_kernel_card_keep(bool on) {
     return keep_u8(MOY_KERNEL_NVS_CARD, &s_card, 1, on ? 1 : 0);
 }
 
+static int8_t s_turn = -2;          // the kept turn, 1 turned
+static int8_t s_turned = -1;        // this start's, -1 not asked yet
+
+int moy_kernel_turn_kept(void) {
+    if (!moy_board()->turns) {
+        return -1;
+    }
+    return kept_u8("turn", &s_turn, 1) == 1;
+}
+
+bool moy_kernel_turn_keep(bool on) {
+    return moy_board()->turns && keep_u8("turn", &s_turn, 1, on ? 1 : 0);
+}
+
+bool moy_kernel_turned(void) {
+    if (s_turned < 0) {
+        s_turned = moy_kernel_turn_kept() == 1;
+    }
+    return s_turned != 0;
+}
+
+#ifdef MOY_KERNEL_PANEL
+int moy_kernel_screen_w(void) {
+    return moy_kernel_turned() ? MOY_KERNEL_PANEL_H : MOY_KERNEL_PANEL_W;
+}
+
+int moy_kernel_screen_h(void) {
+    return moy_kernel_turned() ? MOY_KERNEL_PANEL_W : MOY_KERNEL_PANEL_H;
+}
+#endif
+
 // ---------------------------------------------------------------------------
 // The entry and the VM service: mp_task, copied (see the header)
 // ---------------------------------------------------------------------------
@@ -686,6 +725,10 @@ __attribute__((weak)) void moy_play_reserve(void *(*alloc)(size_t n)) {
 // The compiled cart's audio stream ring (native/moy_audio). Weak, so an image
 // without the audio module links.
 __attribute__((weak)) void moy_aud_reserve(void) {
+}
+
+// The runs' render-ahead streams at a soft reset, there too.
+__attribute__((weak)) void moy_audio_snd_close_all(void) {
 }
 
 // The links' teardown (native/moy_net/moy_ota.h): the client's connections and
@@ -856,7 +899,7 @@ const uint32_t *moy_kernel_stamps(void) {
 }
 
 static void *kernel_psram(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
 }
 
 // The small-block pool (moy_kernel.h).
@@ -869,7 +912,7 @@ static portMUX_TYPE s_kpool_mux = portMUX_INITIALIZER_UNLOCKED;
 static uint32_t s_kpool_misses;
 
 void *moy_kpool_alloc(size_t n) {
-    if (s_kpool_heap == NULL || n > MOY_KPOOL_MAX) {
+    if (s_kpool_heap == NULL) {
         return NULL;
     }
     void *p = multi_heap_malloc(s_kpool_heap, n ? n : 1u);
@@ -897,7 +940,8 @@ size_t moy_kpool_size(const void *p) {
     return multi_heap_get_allocated_size(s_kpool_heap, (void *)p);
 }
 
-bool moy_kpool_stats(size_t *high, uint32_t *misses) {
+bool moy_kpool_stats(size_t *size, size_t *high, uint32_t *misses) {
+    *size = s_kpool_bytes;
     *high = 0;
     *misses = s_kpool_misses;
     if (s_kpool_heap == NULL) {
@@ -916,6 +960,10 @@ bool moy_kpool_stats(size_t *high, uint32_t *misses) {
 void moycore_svc_reserve(void);
 #pragma weak moycore_svc_reserve
 
+// The station's lasting blocks (native/moy_net/moy_net.h), the radio off.
+int moy_wifi_reserve(void);
+#pragma weak moy_wifi_reserve
+
 static void moy_kernel_reserve(void) {
     // newlib's struct tm for this task, which its gmtime makes at the first
     // call and keeps while the task lives: mbedTLS's certificate check
@@ -928,9 +976,13 @@ static void moy_kernel_reserve(void) {
     }
     #ifdef MOY_HAS_PSRAM
     if (s_kpool == NULL) {
+        #ifdef MOY_KPOOL_REGION
+        s_kpool_bytes = MOY_KPOOL_REGION;
+        #else
         size_t share = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / MOY_KPOOL_SHARE;
         s_kpool_bytes = share > MOY_KPOOL_BYTES ? share & ~(size_t)4095u : MOY_KPOOL_BYTES;
-        s_kpool = moy_kalloc(s_kpool_bytes, MOY_KMEM_PSRAM);
+        #endif
+        s_kpool = moy_kalloc(s_kpool_bytes, MOY_LIFE_BOARD, MOY_KMEM_PSRAM);
         s_kpool_heap = s_kpool != NULL ? multi_heap_register(s_kpool, s_kpool_bytes) : NULL;
         if (s_kpool_heap != NULL) {
             multi_heap_set_lock(s_kpool_heap, &s_kpool_mux);
@@ -942,6 +994,9 @@ static void moy_kernel_reserve(void) {
         moycore_svc_reserve();
     }
     moy_aud_reserve();
+    if (moy_wifi_reserve != NULL) {
+        (void)moy_wifi_reserve();
+    }
     #ifdef MOY_KERNEL_PANEL
     moy_k_scr_reserve();
     #endif
@@ -1064,10 +1119,7 @@ static void moy_kernel_kstop_line(const char *when) {
 // block moy_kalloc made names the code that asked (moy_kmem_site_of; 0 for
 // one it did not make or does not keep). Gathered
 // under the heap's lock into a table in PSRAM, printed after it; past
-// WALK_MAX rows the rest are counted as small. `heapwalk run` walks only
-// the last compiled run's window (moy_kmem_high_window) and WALK_PAD on
-// each side of it, every used block: what outlives a run and parts the free
-// space it gives back.
+// WALK_MAX rows the rest are counted as small.
 //
 // THE TRACE, in a debug image only (native/moy_kernel/sdkconfig.heaptrace,
 // built with MOYBYTE_SDKCONFIG_EXTRA naming it): `heapwalk trace` records
@@ -1080,10 +1132,8 @@ static void moy_kernel_kstop_line(const char *when) {
 #define WALK_FREE (128u * 1024u)
 #define WALK_INT_USED 512u
 #define WALK_INT_FREE 4096u
-#define WALK_PAD (64u * 1024u)
 typedef struct {
     uint32_t n, skipped_used, skipped_bytes, used_min, free_min;
-    uintptr_t lo, hi;           // the window walked; hi 0: the whole heap
     struct { uintptr_t at; uint32_t size, w0; bool used; } b[WALK_MAX];
 } walk_t;
 static walk_t *s_walk;
@@ -1093,9 +1143,6 @@ static uint32_t s_walk_used = WALK_USED;
 static bool walk_block(walker_heap_into_t heap, walker_block_info_t blk, void *user) {
     (void)heap;
     walk_t *w = user;
-    if (w->hi != 0u && ((uintptr_t)blk.ptr < w->lo || (uintptr_t)blk.ptr >= w->hi)) {
-        return true;
-    }
     if ((blk.used && blk.size < w->used_min) || (!blk.used && blk.size < w->free_min)
         || w->n >= WALK_MAX) {
         if (blk.used) {
@@ -1119,7 +1166,7 @@ static heap_trace_record_t *s_trace;
 
 static bool trace_start(void) {
     if (s_trace == NULL) {
-        s_trace = moy_kalloc(TRACE_MAX * sizeof(heap_trace_record_t),
+        s_trace = moy_kalloc(TRACE_MAX * sizeof(heap_trace_record_t), MOY_LIFE_KEPT,
                              MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
         if (s_trace == NULL || heap_trace_init_standalone(s_trace, TRACE_MAX) != ESP_OK) {
             return false;
@@ -1170,20 +1217,17 @@ static void trace_print(const char *tag, const walk_t *w) {
 }
 #endif
 
-static void heapwalk_in(const char *tag, bool internal, uint32_t used_min, uintptr_t lo,
-                        uintptr_t hi) {
+static void heapwalk(const char *tag, bool internal) {
     if (s_walk == NULL) {
-        s_walk = moy_kalloc(sizeof(walk_t), MOY_KMEM_PSRAM);
+        s_walk = moy_kalloc(sizeof(walk_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
         if (s_walk == NULL) {
             printf("HEAPWALK %s: no memory\n", tag);
             return;
         }
     }
     memset(s_walk, 0, sizeof(walk_t));
-    s_walk->used_min = used_min;
+    s_walk->used_min = internal ? WALK_INT_USED : s_walk_used;
     s_walk->free_min = internal ? WALK_INT_FREE : WALK_FREE;
-    s_walk->lo = lo;
-    s_walk->hi = hi;
     heap_caps_walk(internal ? MALLOC_CAP_INTERNAL : MALLOC_CAP_SPIRAM, walk_block, s_walk);
     for (uint32_t k = 0; k < s_walk->n; k++) {
         printf("HEAPWALK %s %s 0x%08x %u 0x%08x 0x%08x\n", tag, s_walk->b[k].used ? "used" : "free",
@@ -1199,27 +1243,12 @@ static void heapwalk_in(const char *tag, bool internal, uint32_t used_min, uintp
     fflush(stdout);
 }
 
-static void heapwalk(const char *tag, bool internal) {
-    heapwalk_in(tag, internal, internal ? WALK_INT_USED : s_walk_used, 0u, 0u);
-}
-
 void moy_kernel_heapwalk(const char *tag) {
     heapwalk(tag, false);
 }
 
 void moy_kernel_heapwalk_int(const char *tag) {
     heapwalk(tag, true);
-}
-
-bool moy_kernel_heapwalk_run(const char *tag) {
-    uintptr_t lo, hi;
-    moy_kmem_high_window(&lo, &hi);
-    if (hi == 0u) {
-        return false;
-    }
-    printf("HEAPWALK %s window 0x%08x 0x%08x\n", tag, (unsigned)lo, (unsigned)hi);
-    heapwalk_in(tag, false, 1u, lo - WALK_PAD, hi + WALK_PAD);
-    return true;
 }
 
 // THE GAPS (#389): what parts PSRAM's free space. Each free block of
@@ -1294,7 +1323,7 @@ static const char *gap_owner(const void *p) {
 }
 
 void moy_kernel_heapwalk_gaps(const char *tag) {
-    gaps_t *w = moy_kalloc(sizeof(gaps_t), MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    gaps_t *w = moy_kalloc(sizeof(gaps_t), MOY_LIFE_BRIEF, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     if (w == NULL) {
         printf("HEAPWALK %s: no memory\n", tag);
         return;
@@ -1529,8 +1558,10 @@ static void moy_vm_task(void *pvParameter) {
     moy_kernel_first_light();
 
 soft_reset:
-    // initialise the stack pointer for the main thread
-    mp_cstack_init_with_top((void *)sp, MICROPY_TASK_STACK_SIZE);
+    // MOY: the stack check counts this task's own stack under `sp`, what the
+    // frames above it took left out, so a recursion at its limit leaves the
+    // whole reserve (MICROPY_STACK_CHECK_MARGIN, tools/patch_stack_margin.py).
+    mp_cstack_init_with_top((void *)sp, (size_t)((uintptr_t)sp - (uintptr_t)pxTaskGetStackStart(NULL)));
     gc_init(mp_task_heap, mp_task_heap + MICROPY_GC_INITIAL_HEAP_SIZE);
     mp_init();
     moy_kernel_stamp(MOY_STAMP_VM);
@@ -1621,6 +1652,7 @@ soft_reset_exit:
         if (moy_os_services_end != NULL) {
             moy_os_services_end();
         }
+        moy_audio_snd_close_all();
     }
     moy_play_vm_stop();
     if (moycore_svc_vm_stop != NULL) {

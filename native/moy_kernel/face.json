@@ -47,8 +47,9 @@
       "MOY_MEM_CHAOS_REFUSE as CHAOS_REFUSE"
     ],
     "rows": [
-      {"py": "stats()", "c": "moy_mem_stats", "out": {"out": ["psram_free", "psram_largest", "table_cap", "table_used", "table_high", "rows", "rows_high", "refused", "over", "cache_refused", "drops", "drop_bytes", "strays", "stale", "caches", "cache_bytes", "posts", "reserved", "runs", "reserve", "step"]}},
+      {"py": "stats()", "c": "moy_mem_stats", "out": {"out": ["psram_free", "psram_largest", "table_cap", "table_used", "table_high", "rows", "rows_high", "refused", "over", "cache_refused", "drops", "drop_bytes", "strays", "stale", "caches", "cache_bytes", "posts", "reserved", "runs", "reserve", "step", "spare_bytes", "spare_pages"]}},
       {"py": "epoch()", "c": "moy_mem_epoch", "example": []},
+      {"py": "cache_fits(n)", "c": "moy_mem_cache_fits", "example": [64]},
       {"py": "room(total, block)", "c": "moy_mem_room", "example": [0, 0]},
       {"py": "drop(total, pages=False)", "c": "moy_mem_drop", "example": [0]},
       {"py": "chaos(mode)", "c": "moy_mem_chaos", "example": [0]},
@@ -57,6 +58,7 @@
       {"py": "kind_name(kind)", "c": "moy_mem_kind_name", "example": [2]},
       {"py": "need(total, block)", "hand": true},
       {"py": "need_end()", "hand": true},
+      {"py": "mark()", "hand": true, "absent": ["host"]},
       {"py": "buf(n)", "hand": true},
       {"py": "cache(n, order)", "hand": true},
       {"py": "free(buf)", "hand": true},
@@ -87,6 +89,8 @@
       {"py": "drop_next()", "hand": true, "absent": ["mp"]},
       {"py": "fake_pages(from_bytes)", "hand": true, "absent": ["mp"]},
       {"py": "fake_scatter(n)", "hand": true, "absent": ["mp"]},
+      {"py": "fake_block(p)", "hand": true, "absent": ["mp"]},
+      {"py": "fake_front(n)", "hand": true, "absent": ["mp"]},
       {"py": "resize(p, n)", "hand": true, "absent": ["mp"]},
       {"py": "row_of(p)", "hand": true, "absent": ["mp"]},
       {"py": "give_row(r)", "hand": true, "absent": ["mp"]},
@@ -99,7 +103,23 @@
       {"py": "need_end_row(r)", "hand": true, "absent": ["mp"]},
       {"py": "post(total, block)", "hand": true, "absent": ["mp"]},
       {"py": "post_pages(total)", "hand": true, "absent": ["mp"]},
-      {"py": "poster(on)", "hand": true, "absent": ["mp"]}
+      {"py": "poster(on)", "hand": true, "absent": ["mp"]},
+      {"py": "route(n, life, flags)", "hand": true, "absent": ["mp"]},
+      {"py": "late(slots)", "hand": true, "absent": ["mp"]},
+      {"py": "late_add(addr, ra, n, life)", "hand": true, "absent": ["mp"]},
+      {"py": "late_del(addr)", "hand": true, "absent": ["mp"]},
+      {"py": "late_list(max_rows=64)", "hand": true, "absent": ["mp"]},
+      {"py": "host_mark(on)", "hand": true, "absent": ["mp"]},
+      {"py": "board_take(n)", "hand": true, "absent": ["mp"]},
+      {"py": "late_listed(file, func)", "hand": true, "absent": ["mp"]},
+      {"py": "LIFE_BOARD", "hand": true, "absent": ["mp"]},
+      {"py": "LIFE_KEPT", "hand": true, "absent": ["mp"]},
+      {"py": "LIFE_RUN", "hand": true, "absent": ["mp"]},
+      {"py": "LIFE_BRIEF", "hand": true, "absent": ["mp"]},
+      {"py": "KMEM_PSRAM", "hand": true, "absent": ["mp"]},
+      {"py": "KMEM_INTERNAL", "hand": true, "absent": ["mp"]},
+      {"py": "KMEM_DMA", "hand": true, "absent": ["mp"]},
+      {"py": "KMEM_PAGES", "hand": true, "absent": ["mp"]}
     ]
   },
   "moy_lease": {
@@ -218,7 +238,8 @@
       {"py": "drop(pid)", "c": "moy_vmq_drop", "example": [901]},
       {"py": "vm_stop()", "c": "moy_evq_vm_stop", "example": []},
       {"py": "live()", "c": "moy_evq_live", "example": []},
-      {"py": "want(bits)", "c": "moy_evq_want", "example": [0]},
+      {"py": "want(pid, bits)", "c": "moy_evq_want", "example": [0, 0]},
+      {"py": "asked(pid)", "c": "moy_evq_asked", "example": [0]},
       {"py": "wanted(mask)", "c": "moy_evq_wanted", "example": [0]},
       {"py": "wants()", "c": "moy_evq_wants", "example": []},
       {"py": "listening(name)", "c": "moy_evq_listening", "example": ["tick"]},
@@ -250,6 +271,11 @@
     "about": "the boot animation and its chime for a tier with no kernel of its own (the browser, the desktop MicroPython)",
     "host": null,
     "c": "modmoy_boot.c"
+  },
+  "moy_gcwalk": {
+    "about": "the gc walk's reads off a board (the desktop MicroPython's own heap, tests/test_lasting_state.py); a board's are moy_kernel's",
+    "host": null,
+    "c": "moy_gcwalk.c"
   },
   "moy_kernel": {
     "about": "the kernel's small bindings: the boot's verdict, the watchdog, the VM's stop",

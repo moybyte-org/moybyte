@@ -109,11 +109,14 @@ void moy_http_close(int fd);
 
 // The platform under the links: a millisecond clock since boot (moy_net_ms64,
 // which never wraps, and its low 32 bits), a sleep, and memory that is the
-// kernel's (PSRAM on a board), never the VM's heap.
+// kernel's (PSRAM on a board), never the VM's heap: moy_net_alloc_lasting's for
+// a table kept for the board's life from its first use (the region on a
+// board, moy_kmem.h), both zeroed and freed with moy_net_free.
 uint64_t moy_net_ms64(void);
 uint32_t moy_net_ms(void);
 void moy_net_sleep_ms(uint32_t ms);
 void *moy_net_alloc(size_t n);
+void *moy_net_alloc_lasting(size_t n);
 void moy_net_free(void *p);
 // The SHA-256 of `n` bytes at `p`, at the platform's speed: the board's SHA
 // engine (mbedtls) on a board, moy_ota.h's software digest elsewhere. A
@@ -265,7 +268,9 @@ int moy_sync_song(const char *name, size_t n);
 // the apps root, NULL when the receiver has none, which refuses every apps
 // op. An apps op names `<id>/<key>`, one file of one app's folder, as bytes
 // ("b"), never text; its dc names `<id>`, the folder whole; a name holding
-// '~' (a write's staging, moy_files.h) is refused.
+// '~' (a write's staging, moy_files.h) is refused. A files op may move an
+// item into the store's Trash, back, or remove one of it (runtime/carts/
+// moy_sync.py has the four ops): the user-files layer's own moves, by name.
 typedef struct {
     const char *carts;
     const char *files;              // NULL: no files layer
@@ -349,6 +354,9 @@ int moy_prefs_service_owns(const char *id, size_t n);
 
 #define MOY_WEB_CLOSING_MS 5000     // the goodbye window: outlasts the page's 3 s heartbeat
 #define MOY_WEB_DEFER_MS 3000
+// moy_vol_write_on for the webhost's passes: at most MOY_WEB_DEFER_MS, and
+// given up for a control call of the VM's, which waits for the pass.
+int moy_web_write_on(const char *path, void (*fn)(void *), void *arg);
 #define MOY_WEB_POLL_MAX 4          // new connections one poll accepts
 // The longest folder (a root or the system folder) a start takes, its NUL
 // with it: a board's are a few bytes under /sd; the host library takes a
@@ -456,6 +464,13 @@ int moy_web_signout(void);
 // contains or one containing it, or the table is full); the page's are its
 // POST /open's, kept MOY_WEB_OPEN_MS from its last. moy_web_opens copies the
 // page's into `out`, each NUL-terminated and an empty one last: its length.
+// An image with no screen (a Zero) has no console beside its page: no side
+// to hold a path, so no /open (404, which the page asks once) and no table.
+#if defined(MOY_ON_BOARD) && !__has_include("moy_scr.h")
+#define MOY_WEB_SIDES 0
+#else
+#define MOY_WEB_SIDES 1
+#endif
 #define MOY_WEB_OPENS 8
 #define MOY_WEB_OPEN_MAX 128
 #define MOY_WEB_OPEN_MS 15000u
@@ -595,9 +610,8 @@ int moy_net_dialing(void);
 #define MOY_NET_DIAL_MS 30000u
 
 // THE NETWORK'S GATE: whether a request may reach the network now. On a board
-// its station's link holds an address (moy_wifi.c): lwIP's tcpip task exists
-// only once the station's driver started, so nothing reaches lwIP before the
-// link is up. The host's twin (moy_net_host.c) models a station only when a
+// its station's link holds an address (moy_wifi.c), so nothing reaches lwIP
+// before the link is up. The host's twin (moy_net_host.c) models a station only when a
 // test asks for one; an image with neither (the unix port, the browser) has
 // no gate. moy_conn_open refuses MOY_NET_ENET behind it, so every client on
 // it (moy_httpc, the fetch worker, the media service, the updater) is gated.
@@ -889,8 +903,6 @@ static inline int moy_wifi_txp_learn(moy_wifi_txp_slot_t *t, const char *ssid,
 
 typedef struct {
     uint8_t driver;         // initialised: on an S3 until the station's stop
-    uint8_t station;        // the station's interface made this boot: it keeps
-                            // its internal RAM until the next boot, driver or not
     uint8_t on;             // started: the radio is up
     uint8_t connected;      // associated and holding an address
     uint8_t reason;         // the last disconnect's reason, 0 after an address
@@ -905,6 +917,63 @@ typedef struct {
 } moy_wifi_ap_t;
 
 #define MOY_WIFI_SCAN_MAX 24
+
+// THE JOIN. An address counts only when the station is on the network that was
+// asked for, with the password it was asked with: a companion radio (a P4's
+// C6) joins the last network it was given by itself at its start, and answers
+// a connect asked meanwhile as if it were that one's. So an ask that differs
+// from the last one starts `fresh`, and an association made before it says
+// nothing; one that repeats it may be answered by the join under way.
+// moy_wifi.c keeps one of these under its latch and feeds it the driver's
+// events.
+typedef struct {
+    volatile uint8_t want;  // a connect is asked for: retry on loss
+    char asked[33];
+    char on[33];            // the network associated with, "" none that counts
+} moy_wifi_join_t;
+
+static inline void moy_wifi_join_ask(moy_wifi_join_t *j, const char *ssid, int fresh) {
+    size_t n = strlen(ssid);
+    n = n < sizeof j->asked ? n : sizeof j->asked - 1u;
+    memcpy(j->asked, ssid, n);
+    j->asked[n] = '\0';
+    if (fresh) {
+        j->on[0] = '\0';
+    }
+    j->want = 1;
+}
+
+// Whether the network the station is on is the one asked for.
+static inline int moy_wifi_join_right(const moy_wifi_join_t *j) {
+    return j->want && j->asked[0] != '\0' && strcmp(j->asked, j->on) == 0;
+}
+
+// The station associated with a network: 0 when it is to be left.
+static inline int moy_wifi_join_on(moy_wifi_join_t *j, const uint8_t *ssid, size_t n) {
+    n = n < sizeof j->on ? n : sizeof j->on - 1u;
+    memcpy(j->on, ssid, n);
+    j->on[n] = '\0';
+    return moy_wifi_join_right(j);
+}
+
+static inline void moy_wifi_join_lost(moy_wifi_join_t *j) {
+    j->on[0] = '\0';
+}
+
+// The pause before the next attempt, `since` ms after the ask (or the loss of
+// an address), `n` pauses made past the eager time: 0.5 s while a person
+// waits for the join, then doubling to 8 s. A Guition P4's C6 misses a network
+// at -62 dBm in about a third of its scans, up to four in a row, and each
+// doubling cost a try of the 30 s a request waits (moy_ota.py's DIAL_MS).
+#define MOY_WIFI_EAGER_MS 30000u
+#define MOY_WIFI_PAUSE_MS 500u
+
+static inline uint32_t moy_wifi_pause(uint32_t since, unsigned n) {
+    if (since < MOY_WIFI_EAGER_MS) {
+        return MOY_WIFI_PAUSE_MS;
+    }
+    return MOY_WIFI_PAUSE_MS << (n < 4u ? n : 4u);
+}
 
 // THE BOOK. The station's power follows the lease table's radio rows
 // (moy_lease.h's THE RADIO), the one record of who holds it: the table calls
@@ -930,6 +999,8 @@ typedef struct {
 // own. A connect is asked once and kept (the driver re-associates on a loss)
 // until a disconnect or the radio goes down; its result is the state, polled.
 void moy_wifi_book(uint32_t mask);
+// The station's lasting blocks, made at the boot with the radio off (moy_wifi.c).
+int moy_wifi_reserve(void);
 int moy_wifi_on(void);
 void moy_wifi_off(void);
 int moy_wifi_connect(const char *ssid, const char *password);

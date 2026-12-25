@@ -60,6 +60,7 @@ import ui_draw as _ui_draw
 import uitree as ui
 import uitree_app
 import layout_base as _lb
+from widgets import _err_text, leaves as _leaves
 
 # Where an echoed line's answer starts in its row: what was typed draws in
 # `value` (`draw`), and the row as read has no mark.
@@ -366,9 +367,9 @@ class TextConsole:
                 next(gen)
             except StopIteration:
                 state[0] = state[1] = None
-            except Exception as exc:  # noqa: BLE001 -- into the console
+            except (Exception, SystemExit) as exc:  # noqa: BLE001 -- into the console
                 state[0] = state[1] = None
-                self.crash(exc)
+                self.stopped(exc)
 
         def _tick(dt):
             self.pump()
@@ -383,9 +384,9 @@ class TextConsole:
                 return
             try:
                 got = fn(dt)
-            except Exception as exc:  # noqa: BLE001 -- into the console
+            except (Exception, SystemExit) as exc:  # noqa: BLE001 -- into the console
                 state[0] = None
-                self.crash(exc)
+                self.stopped(exc)
                 return
             if hasattr(got, "__next__"):
                 # A GENERATOR `_update`. Calling it ran none of its body, so
@@ -396,6 +397,11 @@ class TextConsole:
                 state[1] = got
                 _step(got)
         return _tick
+
+    def stopped(self, exc):
+        """What the script raised: a sys.exit() with nothing to say ends it."""
+        if not _leaves(exc):
+            self.crash(exc)
 
     def crash(self, exc):
         """A script's failure, in the console. `exc` may be an exception or the
@@ -475,15 +481,6 @@ class TextConsole:
             if own:
                 _ui_draw.window_frame(0)
             _ui_draw.cart_text(was)
-
-
-def _err_text(exc):
-    """An exception as one line, never raising itself (the Player's rule: a
-    cart whose `__str__` raises must not become a silent hang)."""
-    try:
-        return "%s: %s" % (type(exc).__name__, exc)
-    except Exception:  # noqa: BLE001
-        return "error"
 
 
 def _missing_name(text):

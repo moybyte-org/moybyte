@@ -13,6 +13,7 @@ cards (`PauseMenu`), the delete confirm (`DeleteConfirm`), the system menu
 
 from widgets import DANGER_ICON as _DANGER_ICON
 import chrome_ops as _ch
+from chrome import finger_px as _finger_px
 import ui_draw as _ui_draw
 import layout_base as _lb
 import shell_layout as _shell_layout
@@ -39,7 +40,9 @@ _LOOK_ICON = {"menu.delete_cart": "trash", "menu.home": "home",
               "menu.reboot": "power"}
 # The selected card's verbs (LauncherHomeLayer.card_verbs) as menu rows:
 # (the chrome's label, icon, the look's text); the star's are the string ids'.
-_CARD_ROW = {"change": ("CHANGE", "pencil", "Change"), "copy": ("DUPLICATE", "dup", "Duplicate"),
+_CARD_ROW = {"change": ("CHANGE", "pencil", "Change"),
+             "inside": ("LOOK INSIDE", "search", "Look inside"),
+             "copy": ("DUPLICATE", "dup", "Duplicate"),
              "send": ("SEND", "export", "Send"),
              "save": ("DOWNLOAD", "save", "Download"),
              "pod": ("PLAY ON THE CONSOLE", "play", "Play on the console"),
@@ -127,7 +130,12 @@ class PauseMenu:
     shows over the paused game (`shows_bar`; owner, 2026-11-30): its system
     menu and control center (Volume). The desk shows no bar over a paused
     game, so its card keeps Options, a second page with the console's Volume
-    (Esc goes back). The card is
+    (Esc goes back). The game's own rows follow Resume, each its label
+    under the game's icon (`menuitem`, five at most, `Player.menu_rows`):
+    one chosen gives the run back, which hears it as its next tick starts; in
+    a match both consoles' runs do, in the same tick (`Player.menu_chosen`). Where the card would not hold them whole on what it centres
+    on (`_holds`), they stand behind one row, Game menu: a second page of
+    the card with the game's rows alone, B back to the first. The card is
     runtime/shell/pause_ui.py's page, a popover with nothing to hang from,
     drawn on the system canvas over the frozen frame; its keys and taps are
     its engine's, and a row chosen acts at the frame's tail.
@@ -152,7 +160,11 @@ class PauseMenu:
     stands under the sentence; on the handheld, and for a notice's cause,
     it waits under Details, the card's last row: chosen, it stands where
     the words were, and chosen again, the words come back. A compiled cart that ships
-    `src/` has See the code, its `src/` to read (`Workstation.see_code`)."""
+    `src/` has See the code, its `src/` to read (`Workstation.see_code`).
+
+    Either card belongs to the run it opened over and goes with it: a run
+    that ends, or that another starts in the place of, takes its own card
+    down (`ended`, from `Player`), whichever way it ends."""
 
     ITEMS = ("Resume", "Restart", "Quit")
     ICONS = ("play", "rotate", "close")
@@ -169,11 +181,19 @@ class PauseMenu:
     # Options only here: the desk shows no bar over a paused game (`shows_bar`)
     DESK_ITEMS = ("Resume", WINDOW, "Restart", "Options", "Quit")
     DESK_ICONS = ("play", "maximize", "rotate", "settings", "close")
+    OWN_ICON = "game"               # a row of the game's own
+    GAME_MENU = "Game menu"         # the row the game's own stand behind where they do not fit
+    # The card's height but for its rows, at font scale 1, its head a row of
+    # the metric: the handheld's and the desk's (tests/test_menuitem.py holds
+    # both to the card drawn).
+    CARD_REST, CARD_REST_DESK = 86, 126
     SEE_WHY, RESTART, HOME, UPDATES = "See why", "Restart", "Home", "Open Updates"
     SEE_CODE, DETAILS = "See the code", "Details"
     TELL = "Tell its maker"
+    NATIVE = "Open Settings"        # App permissions, which has the native code switch
     _STOP_ICONS = {"See why": "code", "Restart": "rotate", "Home": "home",
-                   "Open Updates": "settings", "See the code": "code", "Details": "doc",
+                   "Open Updates": "settings", "Open Settings": "settings",
+                   "See the code": "code", "Details": "doc",
                    "Tell its maker": "bubble"}
 
     def __init__(self, ws):
@@ -189,6 +209,7 @@ class PauseMenu:
         # whole. Where the game is composited, its frame repaints under it.
         self._hold = _ui_draw.Hold()
         self._capture = False       # keep that frame before the card first draws
+        self._of = None             # the Player it is open over
         self.stopped = False        # the stop card, over a run that stopped
         self.details = False        # ...its Details shown: the error exact
         self.code = None            # ...the report's code shown (its index), or None
@@ -198,6 +219,7 @@ class PauseMenu:
         self._new_rows = None       # the row the next `put` hands the page the rows on
         self.rows = self.ITEMS      # the card's rows
         self.icons = self.ICONS
+        self._own = None            # the game's own among them, {label: index}
         self._chosen = None         # the row a handler chose, taken at the frame's tail
         self._fresh = False         # the next `put` is an open's
         self._painting = False      # inside the card's draw (`all`)
@@ -224,23 +246,107 @@ class PauseMenu:
             return
         ws.run.player.pace.pause()
         self.stopped = False
+        self._own = self._more = self._first = None
         np = ws.netplay
+        offers = getattr(ws.wm, "offers_window", None)
         if np is not None:
             np.pause(True)
             if np.index == 0:
                 self.rows, self.icons = self.HOST_MATCH_ITEMS, self.HOST_MATCH_ICONS
             else:
                 self.rows, self.icons = self.GUEST_MATCH_ITEMS, self.GUEST_MATCH_ICONS
-            self._open()
-            return
-        offers = getattr(ws.wm, "offers_window", None)
-        if offers is not None and offers():
+        elif offers is not None and offers():
             self.rows, self.icons = self.DESK_ITEMS, self.DESK_ICONS
         elif ws.procs.handheld() and ws.procs._detachable():
             self.rows, self.icons = self.HAND_ITEMS, self.HAND_ICONS
         else:
             self.rows, self.icons = self.ITEMS, self.ICONS
+        self._own_rows(ws.run.player.menu_rows())
         self._open()
+
+    def _own_rows(self, own):
+        """The game's own rows into the card, after Resume, in their order;
+        a label the card already has is left out. Rows the card would not
+        hold whole stand behind Game menu, its second page."""
+        if not own:
+            return
+        rows, by = [], {}
+        for index, label in own:
+            if label not in self.rows and label not in by and label != self.GAME_MENU:
+                by[label] = index
+                rows.append(label)
+        if not rows:
+            return
+        self._own = by
+        if not self._holds(len(self.rows) + len(rows)):
+            self._more = tuple(rows)
+            rows = [self.GAME_MENU]
+        self.rows = self.rows[:1] + tuple(rows) + self.rows[1:]
+        self.icons = self.icons[:1] + (self.OWN_ICON,) * len(rows) + self.icons[1:]
+
+    def card_h(self, n):
+        """The height of the menu card with `n` rows, as the toolkit lays
+        it out: its rows (`_row_px`) under what the card is without them
+        (CARD_REST: its head is a row too)."""
+        return self._card_at(n, self._row_px(n))
+
+    def _card_at(self, n, px):
+        """...with its rows `px` tall."""
+        lay = self.ws.layout
+        fs = lay.fs
+        row = _ui_draw.metrics("row")
+        if _desk_class():
+            rest = self.CARD_REST_DESK * fs + px - row[6] * fs
+        else:
+            rest = self.CARD_REST * fs + px - row[5] * fs
+        return rest + n * (px + row[7] * fs)
+
+    def _row_px(self, n):
+        """How tall a card of `n` rows has each: the row metric; a finger's
+        (`ui_draw.TAP_ROW`) where the board's tap floor stands and on a desk
+        whose own rows are under a finger's size (`chrome.finger_px`, the
+        7-inch P4); and there no less than that size where the card would
+        not hold them otherwise (the 3.5-inch glass on its side)."""
+        ws = self.ws
+        desk = _desk_class()
+        px = _ui_draw.metrics("row")[6 if desk else 5] * ws.layout.fs
+        w, h = ws.panel_wh
+        least = _finger_px(w, h, ws.panel_diagonal_in)
+        if not (_ui_draw.tap_floor() or desk and least > px):
+            return px
+        tall = max(px, _ui_draw.TAP_ROW)
+        return tall if self._card_at(n, tall) <= self._room() else max(px, least)
+
+    def _room(self):
+        """The height a card may take: what it centres on, under the bar
+        where one shows over the paused game (there less the gap a popover
+        keeps, where a tap floor's card may take it whole: `surface`)."""
+        ws = self.ws
+        room = self._ground()[3]
+        if self._bar_over():
+            room -= ws.layout.cy
+            if _ui_draw.tap_floor():
+                room -= 8 * ws.layout.fs
+        return room
+
+    def _holds(self, n):
+        """Whether the menu card holds `n` rows whole."""
+        return self.card_h(n) <= self._room()
+
+    def _game_menu(self, on):
+        """The card's second page, the game's own rows alone (`on`), or the
+        first again, the keys on Game menu. None of a page's rows is on the
+        other, so the page opens again on them, as the card's open does."""
+        if on:
+            self._first = (self.rows, self.icons)
+            self.rows, self.icons = self._more, (self.OWN_ICON,) * len(self._more)
+            self.page, self._new_rows = 2, self.rows[0]
+        else:
+            self.rows, self.icons = self._first
+            self.page, self._new_rows = 0, self.GAME_MENU
+        self._fresh = True
+        self._page.open(hook="put")
+        self.ws.pause_touch()
 
     def stop(self):
         """Open the stop card over the run that stopped (its error, or its
@@ -248,9 +354,11 @@ class PauseMenu:
         ws = self.ws
         player = ws.run.player
         self.stopped = True
+        self._own = None
         cart = ws.cart or {}
         if player.notice is not None:
-            rows = (self.UPDATES, self.HOME) if player.newer else (self.HOME,)
+            rows = ((self.UPDATES, self.HOME) if player.newer else
+                    (self.NATIVE, self.HOME) if player.native_off else (self.HOME,))
             if player.notice_detail:
                 rows += (self.DETAILS,)
         elif ws.run.project is None:
@@ -272,6 +380,7 @@ class PauseMenu:
     def _open(self):
         ws = self.ws
         self.open = True
+        self._of = ws.run.player
         self.page = 0
         self._chosen = None
         self._fresh = True
@@ -294,11 +403,11 @@ class PauseMenu:
         ws = self.ws
         cart = ws.cart
         s.title = str((cart.get("title") if cart else "") or "Cart")
-        s.card = "stop" if self.stopped else ("options" if self.page else "menu")
+        s.card = "stop" if self.stopped else ("options" if self.page == 1 else "menu")
         focus = None
         if self._fresh or self._new_rows:   # an open: its rows, the keys on the first
             s.rows = [{"id": r, "icon": i} for r, i in zip(self.rows, self.icons)]
-            s.sel = self.rows[0] if self._fresh else self._new_rows
+            s.sel = self._new_rows or self.rows[0]
             focus = None if self._fresh else self._new_rows
             self._fresh = False
             self._new_rows = None
@@ -331,8 +440,11 @@ class PauseMenu:
             s.state = "Stopped"
             s.sentence = _ch.crash_title(ws.cart_error, player.crash_line)
             rows = self._stop_rows[0] if self.details and self._stop_rows else self.rows
-            s.words = _ui_draw.s("stop.yours" if self.SEE_WHY in rows else "stop.maker")
-            s.error = str(ws.cart_error or "").strip() or _ui_draw.s("chrome.no_text")
+            err = str(ws.cart_error or "").strip()
+            net = err.startswith(_ui_draw.s("stuck.net").split("%")[0])
+            s.words = _ui_draw.s("stop.maker" if self.SEE_WHY not in rows
+                                 else "stop.net" if net else "stop.yours")
+            s.error = err or _ui_draw.s("chrome.no_text")
         return focus
 
     def _put(self):
@@ -445,7 +557,9 @@ class PauseMenu:
     def away(self):
         """A press outside the card: Options back to the menu, the menu
         back to the game (at the frame's tail); the stop card stays."""
-        if self.page:
+        if self.page == 2:
+            self.ws.defer(self.back, toast=False)   # its rows change: outside the page's run
+        elif self.page:
             self.back()
         elif not self.stopped:
             self.chosen("Resume")
@@ -464,10 +578,11 @@ class PauseMenu:
 
     def step_aside(self):
         """A press on another window: a paused game resumes beside it, as a
-        playtest runs beside the Editor typed in; a stopped run ends, as
-        its card's Home ends it."""
+        playtest runs beside the Editor typed in; a stopped run ends for
+        its caller, and no main of its cart opens in the window the press
+        turned from (`choose_row`'s `aside`)."""
         if self.stopped:
-            self.choose_row(self.HOME)
+            self.choose_row(self.HOME, aside=True)
         else:
             self.close()
 
@@ -505,6 +620,7 @@ class PauseMenu:
             self.ws.netplay.pause(False)
         self.ws.run.player.pace.resume()
         self.ws.pause_touch()
+        self.ws.say_start_select()
 
     def _release(self):
         """The page lets go of what it holds: the card holds nothing while
@@ -519,6 +635,8 @@ class PauseMenu:
             self._untell()
         elif self.details and self.stopped:
             self._details()
+        elif self.page == 2:
+            self._game_menu(False)
         elif self.page:
             self.page = 0
             self._put()
@@ -526,12 +644,26 @@ class PauseMenu:
             self.close()
 
     def dismiss(self):
-        """Close a stop card a run left, if one is up (its run gone)."""
-        if self.open and self.stopped:
+        """Close the card, if one is up: what it was open over is left."""
+        if self.open:
             self._shut()
 
+    def ended(self, player):
+        """`player`'s run ended, or another starts in its place: a card
+        open over it goes. Another run's stays."""
+        if self.open and self._of is player:
+            self._shut()
+
+    def go_behind(self):
+        """The front run goes behind another on the desk: a paused one goes
+        on there, its card down."""
+        if self.stopped:
+            self.dismiss()
+        else:
+            self.close()
+
     def _shut(self):
-        """The stop card goes, the run's last frame put back."""
+        """The card goes, the run's last frame put back."""
         self.open = False
         self.stopped = False
         self._hold.unsnap(self.ws, self.ws.sys_canvas)
@@ -541,12 +673,15 @@ class PauseMenu:
         self.ws.pause_touch()
         self.ws.mark_dirty()
 
-    def choose_row(self, row):
+    def choose_row(self, row, aside=False):
         """A stop card's row: See why throws into the Code tab on the line,
         See the code opens a compiled cart's `src/` there to read, Restart
-        runs the cart again, Open Updates opens Settings' Updates, Home
-        leaves for the run's caller, and Details shows or hides the error
-        exact, the card staying up."""
+        runs the cart again, Open Updates opens Settings' Updates and Open
+        Settings its App permissions, Home
+        leaves by the run's own door (`Spine.end_run`: for its caller, a
+        module's run for its cart's main), and Details shows or hides the
+        error exact, the card staying up. `aside`: the run only ends, for
+        its caller (`step_aside`)."""
         ws = self.ws
         if row == self.DETAILS:
             self._details()
@@ -566,10 +701,16 @@ class PauseMenu:
         ws.cart_error = None
         ws.reset_canvas_state()
         if ws.wm.top_is_player():
-            ws.spine.exit_to_caller()
+            if row == self.HOME and not aside:
+                ws.spine.end_run()
+            else:
+                ws.spine.exit_to_caller()
         if row == self.UPDATES:
             ws.open_settings()
             ws.settings_layer.show_row("ota_channel")
+        elif row == self.NATIVE:
+            ws.open_settings()
+            ws.settings_layer.open_page("permissions")
 
     def choose(self, i):
         ws = self.ws
@@ -579,6 +720,15 @@ class PauseMenu:
             return
         if row == "Resume":
             self.close()
+            return
+        if row == self.GAME_MENU and self._more and not self.page:
+            self._game_menu(True)
+            return
+        own = self._own
+        if own and row in own:
+            self.close()                  # the run again, which hears its row
+            ws.run.player.menu_chosen(own[row])
+            ws.mark_dirty()
             return
         if row == self.WINDOW:
             self.close()
@@ -617,7 +767,7 @@ class PauseMenu:
             else:
                 self.close()
             ws.reset_canvas_state()
-            ws.spine.exit_to_caller()
+            ws.spine.end_run()
         ws.mark_dirty()
 
     def handle_input(self, i):
@@ -630,8 +780,11 @@ class PauseMenu:
         """Whether the bar shows over the paused game (owner, 2026-11-05):
         on a handheld, over a game full screen, so the status cluster and
         the control center are reachable while it is paused."""
+        return self.open and self._bar_over()
+
+    def _bar_over(self):
         ws = self.ws
-        return (self.open and not self.stopped and ws.wm.top_is_player()
+        return (not self.stopped and ws.wm.top_is_player()
                 and not ws.windowed_chrome and not _desk_class())
 
     def at_top(self):
@@ -646,8 +799,20 @@ class PauseMenu:
         self._page.point(px, py, click)
 
     def surface(self):
-        """The rect the card centres on: the paused game's window content on
-        the windowed desk, else the glass."""
+        """The rect the card centres on: `_ground`, or on a tap floor's
+        glass what the bar leaves of it, where the card would lie under
+        the bar."""
+        x, y, w, h = self._ground()
+        if (_ui_draw.tap_floor() and not self.stopped and self.page != 1
+                and self._bar_over()):
+            cy = self.ws.layout.cy
+            if (h - self.card_h(len(self.rows))) // 2 < cy:
+                return (x, y + cy, w, h - cy)
+        return (x, y, w, h)
+
+    def _ground(self):
+        """The paused game's window content on the windowed desk, else the
+        glass."""
         ws = self.ws
         wm = ws.wm
         if getattr(wm, "mode", None) == "desktop":
@@ -781,6 +946,9 @@ class PauseMenu:
         ws = self.ws
         cv = ws.sys_canvas
         rect, desk = self.surface(), _desk_class()
+        px = self._row_px(len(self.rows))
+        self._host.finger = desk and px > _ui_draw.metrics("row")[6] * ws.layout.fs
+        self._host.finger_row = px
         self._host.begin(cv, ws.theme_colors, rect, desk)
         self._painting, self._grew = True, False
         try:
@@ -826,6 +994,12 @@ class DeleteConfirm:
     row its app's icon and title, the one chosen last first and focused, and
     Cancel.
 
+    And the Editor's over an edit of a shipped app it opened read-only
+    (`ask_close` with `verb` "make_own", `EditorApp.refuse_edit`): it is a
+    Moybyte cart, Not now and Make my own. Its buttons, like every page's,
+    take only a press that starts on them (`ui_host.AppHost.point`), so the
+    stroke whose edit opened it never answers it as it lifts.
+
     And what the console tells once and waits to be read (`tell`,
     `Notices.card_trouble`): a title over its lines, and OK; every way the
     dialog closes dismisses it."""
@@ -842,6 +1016,8 @@ class DeleteConfirm:
         self._host = _ui_draw.AppHost()
         self._page = None
         self.focused = None          # the focused button as the last frame left it
+        self.drawn = False           # the question has been on the glass: until its first
+        #                              frame it has no button, and a key answers nothing
         self.line = self.UNDONE      # the line under the title
         self._act = None             # what the verb does
         self.rows = ()               # a choice's rows (`choose`), else ()
@@ -857,6 +1033,7 @@ class DeleteConfirm:
         self.verb = verb
         self.open = True
         self.focused = None
+        self.drawn = False
         ws.input.spend_key()         # the key that asked is no press of the dialog's
         if self._page is None:
             import uitree_app
@@ -1066,6 +1243,7 @@ class DeleteConfirm:
         self._page.paint(0.0, cv, ws.theme_colors, rect, desk)
         self._unwash_strip(cv)
         self.focused = self._host.focused()
+        self.drawn = True
         if self.open and self._host.due():
             ws.request_frame()
 
@@ -1206,7 +1384,7 @@ class SystemMenuUI:
         # a tier with none); restarting the console is last.
         if getattr(self.ws, "idle_ladder", None) is not None:
             rows.append(_row("item", "menu.sleep", self._menu_sleep))
-        rows.append(_row("item", "menu.reboot", self._menu_reboot))
+        rows.append(_row("item", "menu.reboot", self.reboot))
         return rows
 
     def card_rows(self, home=None):
@@ -1305,9 +1483,11 @@ class SystemMenuUI:
             sl.commit_name()   # a Name still being typed is kept
         self.ws.idle_ladder.sleep()
 
-    def _menu_reboot(self):
-        # Device: the injected reboot hook (machine.reset). Host / no hook: a safe
-        # fallback to the home launcher (a hard reset would kill the sim window).
+    def reboot(self):
+        """Restart Moybyte (the menu's row, and Settings' offer after a
+        change a start takes). Device: the injected reboot hook
+        (machine.reset). Host / no hook: a safe fallback to the home
+        launcher (a hard reset would kill the sim window)."""
         self.ws.mark_dirty()
         sl = self.ws.built("settings_layer")
         if sl is not None:

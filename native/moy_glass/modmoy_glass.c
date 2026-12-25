@@ -48,10 +48,10 @@
 
 // -- the allocators -------------------------------------------------------------
 
-// The kernel's small-block pool first (moy_kernel.h), then PSRAM.
+// PSRAM.
 static void *tab_alloc(size_t n) {
-    return moy_kalloc(n ? n : 1u,
-                      MOY_KMEM_SMALL | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
+    return moy_kalloc(n ? n : 1u, MOY_LIFE_KEPT,
+                      MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
 }
 
 static void tab_release(void *p, size_t n) {
@@ -1151,6 +1151,9 @@ typedef struct {
     bool (*frame)(void *ctx, const uint8_t *px, const uint16_t *lut, const uint8_t **kept);
     void (*frame_fence)(void *ctx);
     bool (*view)(void *ctx, int w, int h, int *sy, int *vh);
+    void (*frame_show)(void *ctx);
+    bool (*frame_sized)(void *ctx, const uint8_t *px, const int *g, const uint8_t **kept);
+    int sized_scale;
 } moy_front_ops_t;                      // moy_play.h's, field for field
 #endif
 
@@ -1165,10 +1168,14 @@ void moy_play_front_ops(const moy_front_ops_t *ops);
 #else
 int moy_ppa_k_scale_nb(uint16_t *dst, int dw, int dh, int dx, int dy, const void *src, int sw, int sh, int scale);
 long moy_ppa_k_snap(uint8_t *scr, size_t len, const uint8_t *frame, size_t n);
+long moy_ppa_k_copy_scale(uint16_t *dst, int dw, int dh, int dx, int dy, uint8_t *scr, size_t len, const uint8_t *frame, int sw, int sh, int s16x, int s16y);
+void moy_ppa_k_copied(void);
 void moy_ppa_k_sync(void);
 #endif
 #pragma weak moy_ppa_k_scale_nb
 #pragma weak moy_ppa_k_snap
+#pragma weak moy_ppa_k_copy_scale
+#pragma weak moy_ppa_k_copied
 #pragma weak moy_ppa_k_sync
 // The console's touch pad beside the game (native/moy_input's moy_tpad.h):
 // what changed of it, drawn into the buffer a present is about to show.
@@ -1199,8 +1206,12 @@ static struct {
     size_t fr_len;
     uint32_t shown;                     // frames shown from the cart's memory
     size_t kept_off;                    // where the last one's copy sits in `frames`
-    uint8_t kept_fmt;                   // ...and its layout: moy_fold's LE565 1, IDX8 2
+    uint8_t kept_fmt;                   // ...and its layout: moy_fold's LE565 1, IDX8 2,
+                                        // a sized frame's own 3
     bool padded;                        // this present's buffer has the pad drawn
+    uint8_t boxed;                      // front_dsi_frame_sized's THE BOX AROUND IT: the
+    moy_sized_t sized;                  // buffers painted (the rotated compositor's paint
+                                        // buffers), and where the picture is
     uint16_t bezel;                     // the letterbox, as the glass holds it
 } G;
 MP_REGISTER_ROOT_POINTER(mp_obj_t moy_glass_front_frames);
@@ -1344,7 +1355,9 @@ static void front_dsi_pad(glass_dsi_obj_t *c, mp_obj_t fb) {
     int16_t out[4 * 3];                 // moy_tpad.h's MOY_TPAD_RECTS
     if (!G.padded) {
         G.padded = true;
-        front_pad(fb, (int)c->w, (int)c->h, c->d.nfbs, out);
+        if (front_pad(fb, (int)c->w, (int)c->h, c->d.nfbs, out) > 0) {
+            G.boxed = 0;
+        }
     }
 }
 
@@ -1356,17 +1369,28 @@ static void front_dsi_present(void *ctx, bool drew) {
     mp_obj_t fb = mp_obj_subscr(c->fbs, MP_OBJ_NEW_SMALL_INT(c->d.back), MP_OBJ_SENTINEL);
     front_dsi_pad(c, fb);
     G.padded = false;
+    G.boxed = 0;
     glass_game(fb, (int)c->w, (int)c->h, G.ox, G.oy, MP_STATE_VM(moy_glass_front_game), G.gw,
                G.gh, G.scale, false, false);
     moy_dsi_present(&c->d, false);
 }
 
-// A compiled run's frame, from the cart's memory: the PPA's scale into the
-// back buffer, queued, then the GDMA's copy into the scratch, the show
-// queued behind the scale (moy_dsi_present's deferred composite). The scale
-// goes first: its submit writes the frame's cache lines back, which the
-// copy then reads. Both read the cart's memory until the next frame's
-// fence (front_dsi_frame_fence, and moy_dsi_present_pending before it).
+// A compiled run's frame, from the cart's memory. THE COPY FIRST: the
+// worker's GDMA copies the frame into the scratch and the PPA scales the
+// COPY into the back buffer (moy_ppa_k_copy_scale), the show queued behind
+// the scale as a late game show (moy_present.h). The cart's memory is read
+// until the copy lands, which is all front_dsi_frame_fence waits for: the
+// cart is let go to its next frame while the scale runs. The scratch is the
+// kept copy from then: the engine reads it until the scale lands
+// (front_dsi_frame_show, or the next copy's job, which waits for every
+// earlier transaction), and the front's readers of it only read.
+//
+// Where the worker does not take the frame, the scale is from the cart's
+// memory, queued, then the GDMA's copy into the scratch: the scale first,
+// its submit writing back the frame's cache lines the copy then reads. Both
+// read the cart's memory until the fence, which waits for both.
+static bool s_dsi_copied;               // the last frame's scale reads the scratch
+
 static bool front_dsi_frame(void *ctx, const uint8_t *px, const uint16_t *lut,
                             const uint8_t **kept) {
     glass_dsi_obj_t *c = ctx;
@@ -1377,13 +1401,23 @@ static bool front_dsi_frame(void *ctx, const uint8_t *px, const uint16_t *lut,
     mp_obj_t fb = mp_obj_subscr(c->fbs, MP_OBJ_NEW_SMALL_INT(c->d.back), MP_OBJ_SENTINEL);
     uint16_t *dst = view_px(fb, &n);
     front_dsi_pad(c, fb);               // a scale the PPA refuses: the present's, kept
-    if (moy_ppa_k_scale_nb(dst, (int)c->w, (int)c->h, G.ox, G.oy, px, G.gw, G.gh,
-                           G.scale) != 0) {
-        return false;
+    G.boxed = 0;
+    long off = -1;
+    if (moy_ppa_k_copy_scale != NULL && moy_ppa_k_copied != NULL && c->d.nfbs >= 3) {
+        off = moy_ppa_k_copy_scale(dst, (int)c->w, (int)c->h, G.ox, G.oy, G.fr, G.fr_len, px,
+                                   G.gw, G.gh, G.scale * 16, G.scale * 16);
+    }
+    s_dsi_copied = off >= 0;
+    if (!s_dsi_copied) {
+        if (moy_ppa_k_scale_nb(dst, (int)c->w, (int)c->h, G.ox, G.oy, px, G.gw, G.gh,
+                               G.scale) != 0) {
+            return false;
+        }
+        off = moy_ppa_k_snap(G.fr, G.fr_len, px, (size_t)G.gw * (size_t)G.gh * 2u);
     }
     G.padded = false;
     c->d.composite_pending = true;
-    long off = moy_ppa_k_snap(G.fr, G.fr_len, px, (size_t)G.gw * (size_t)G.gh * 2u);
+    c->d.game_late = s_dsi_copied;
     moy_dsi_present(&c->d, false);
     G.shown++;
     G.kept_off = (size_t)off;
@@ -1394,9 +1428,69 @@ static bool front_dsi_frame(void *ctx, const uint8_t *px, const uint16_t *lut,
 
 static void front_dsi_frame_fence(void *ctx) {
     (void)ctx;
-    if (moy_ppa_k_sync != NULL) {
+    if (s_dsi_copied) {
+        moy_ppa_k_copied();
+    } else if (moy_ppa_k_sync != NULL) {
         moy_ppa_k_sync();
     }
+}
+
+// A game's SIZED frame (moy_play.h's frame_sized), by the copy-first route
+// alone: the PPA scales the frame's own pixels into its rectangle of the
+// game's box on the glass, each way by the largest step of a sixteenth that
+// fits it, centred (moy_sized_place). THE BOX AROUND IT is black: a buffer comes to a frame with
+// whatever was last drawn in it (a canvas frame under a banner, the console's
+// own frame, another size's picture), so the box around the picture is
+// painted before the job is queued, in each buffer once (`G.boxed`, a bit a
+// buffer) until something else draws into the buffers: the present from the
+// canvas, a frame of the canvas's size, the touch pad, another picture's
+// place, or the console, whose every return to the front binds it anew.
+static bool front_dsi_frame_sized(void *ctx, const uint8_t *px, const int *g,
+                                  const uint8_t **kept) {
+    glass_dsi_obj_t *c = ctx;
+    if (G.fr == NULL || moy_ppa_k_copy_scale == NULL || moy_ppa_k_copied == NULL
+            || c->d.nfbs < 3) {
+        return false;
+    }
+    moy_sized_t p;
+    if (!moy_sized_place(g, G.ox, G.oy, G.scale, &p)) {
+        return false;
+    }
+    size_t n;
+    mp_obj_t fb = mp_obj_subscr(c->fbs, MP_OBJ_NEW_SMALL_INT(c->d.back), MP_OBJ_SENTINEL);
+    uint16_t *dst = view_px(fb, &n);
+    front_dsi_pad(c, fb);
+    int W = (int)c->w;
+    if (memcmp(&p, &G.sized, sizeof p) != 0) {
+        G.sized = p;
+        G.boxed = 0;
+    }
+    uint8_t bit = (uint8_t)(1u << (c->d.back & 7u));
+    if (!(G.boxed & bit)) {
+        moy_sized_box(dst, W, G.ox, G.oy, G.gw * G.scale, G.gh * G.scale, &p);
+        G.boxed |= bit;
+    }
+    long off = moy_ppa_k_copy_scale(dst, W, (int)c->h, p.x, p.y, G.fr, G.fr_len, px, g[0], g[1],
+                                    p.sx, p.sy);
+    if (off < 0) {
+        return false;                   // the canvas's present draws the box
+    }
+    s_dsi_copied = true;
+    G.padded = false;
+    c->d.composite_pending = true;
+    c->d.game_late = true;
+    moy_dsi_present(&c->d, false);
+    G.shown++;
+    G.kept_off = (size_t)off;
+    G.kept_fmt = 3;                     // a sized frame: not the canvas's layout
+    *kept = G.fr + off;
+    return true;
+}
+
+// The late game show's end (moy_play.h's frame_show).
+static void front_dsi_frame_show(void *ctx) {
+    glass_dsi_obj_t *c = ctx;
+    moy_dsi_show_game(&c->d);
 }
 
 // The rotated compositor (the Guition P4): every front frame is a quiet game
@@ -1418,12 +1512,19 @@ void moy_ppa_k_snap_wait(void);
 #pragma weak moy_ppa_k_snap_wait
 static mp_obj_array_t front_rot_kept;   // the snapshot, as the queued op's source
 
+// Whether nothing but the game changed: not on a sized frame whose box this
+// paint buffer has just taken (front_rot_frame_sized), which is on the glass
+// with a whole rotate alone.
+static bool s_rot_loud;
+
 static mp_obj_t front_rot_quiet(void) {
-    return mp_const_true;
+    return mp_obj_new_bool(!s_rot_loud);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(front_rot_quiet_obj, front_rot_quiet);
 
-static void front_rot_flush(glass_rot_obj_t *c, mp_obj_t src, bool frame) {
+static void front_rot_flush(glass_rot_obj_t *c, mp_obj_t src, bool frame, const int *fg,
+                            const moy_sized_t *p) {
+    s_rot_loud = p != NULL && s_rot_loud;
     // The touch pad's changes into the paint buffer this flush rotates from,
     // each a rect beside the game's quiet one (two paint buffers in turn).
     int16_t out[4 * 3];                 // moy_tpad.h's MOY_TPAD_RECTS
@@ -1438,6 +1539,15 @@ static void front_rot_flush(glass_rot_obj_t *c, mp_obj_t src, bool frame) {
     g->ox = G.ox;
     g->oy = G.oy;
     g->scale = G.scale;
+    g->sx = g->sy = 0;
+    if (p != NULL) {                    // a sized frame: its own size, place and scales
+        g->sw = fg[0];
+        g->sh = fg[1];
+        g->ox = p->x;
+        g->oy = p->y;
+        g->sx = p->sx;
+        g->sy = p->sy;
+    }
     g->direct = frame || moy_game_direct((int)c->r.w, (int)c->r.h, G.ox, G.oy, G.gw, G.gh,
                                          G.scale);
     g->frame = frame;
@@ -1459,8 +1569,20 @@ static void front_rot_flush(glass_rot_obj_t *c, mp_obj_t src, bool frame) {
 
 static void front_rot_present(void *ctx, bool drew) {
     if (drew) {
-        front_rot_flush(ctx, MP_STATE_VM(moy_glass_front_game), false);
+        G.boxed = 0;
+        front_rot_flush(ctx, MP_STATE_VM(moy_glass_front_game), false, NULL, NULL);
     }
+}
+
+// A frame's snapshot, `n` bytes `off` into `frames`, as the queued op's source.
+static mp_obj_t front_rot_snap(long off, size_t n) {
+    mp_obj_array_t *v = &front_rot_kept;
+    v->base.type = &mp_type_memoryview;
+    v->typecode = 'B';
+    v->free = 0;
+    v->len = n;
+    v->items = G.fr + off;
+    return MP_OBJ_FROM_PTR(v);
 }
 
 static bool front_rot_frame(void *ctx, const uint8_t *px, const uint16_t *lut,
@@ -1473,16 +1595,53 @@ static bool front_rot_frame(void *ctx, const uint8_t *px, const uint16_t *lut,
         moy_ppa_k_sync();               // nothing reads the last copy now
     }
     long off = moy_ppa_k_snap(G.fr, G.fr_len, px, n);
-    mp_obj_array_t *v = &front_rot_kept;
-    v->base.type = &mp_type_memoryview;
-    v->typecode = 'B';
-    v->free = 0;
-    v->len = n;
-    v->items = G.fr + off;
-    front_rot_flush(ctx, MP_OBJ_FROM_PTR(v), true);
+    G.boxed = 0;
+    front_rot_flush(ctx, front_rot_snap(off, n), true, NULL, NULL);
     G.shown++;
     G.kept_off = (size_t)off;
     G.kept_fmt = 1;
+    *kept = G.fr + off;
+    return true;
+}
+
+// A game's SIZED frame (moy_play.h's frame_sized; moy_present.h's THE SIZED
+// FRAME): its snapshot is scaled and turned into the scan buffer in one PPA
+// op, as a frame of the canvas's size is, the game let go as the copy lands.
+// THE BOX AROUND IT is black: each paint buffer takes the box once (`G.boxed`,
+// a bit a paint buffer) until the canvas's own frame is drawn over it, the
+// picture's place changes or the console has the glass, and a frame that
+// puts it there is no quiet one, so its whole rotate carries the box to the
+// glass and leaves the other scan buffers to be brought current whole.
+static bool front_rot_frame_sized(void *ctx, const uint8_t *px, const int *g,
+                                  const uint8_t **kept) {
+    glass_rot_obj_t *c = ctx;
+    moy_sized_t p;
+    if (!moy_sized_place(g, G.ox, G.oy, G.scale, &p)) {
+        return false;
+    }
+    size_t n = (size_t)g[0] * (size_t)g[1] * 2u;
+    moy_ppa_k_sync();                   // nothing reads the last copy now
+    long off = moy_ppa_k_snap(G.fr, G.fr_len, px, n);
+    if (off < 0) {
+        return false;                   // a frame past the copy's room
+    }
+    if (memcmp(&p, &G.sized, sizeof p) != 0) {
+        G.sized = p;
+        G.boxed = 0;
+    }
+    uint8_t bit = (uint8_t)(1u << c->r.pi);
+    s_rot_loud = !(G.boxed & bit);
+    if (s_rot_loud) {
+        size_t k;
+        uint16_t *d = view_px(c->bufs[MOY_ROT_PAINT0 + c->r.pi], &k);
+        moy_sized_box(d, c->r.w, G.ox, G.oy, G.gw * G.scale, G.gh * G.scale, &p);
+        G.boxed |= bit;
+    }
+    front_rot_flush(c, front_rot_snap(off, n), true, g, &p);
+    s_rot_loud = false;
+    G.shown++;
+    G.kept_off = (size_t)off;
+    G.kept_fmt = 3;                     // a sized frame: not the canvas's layout
     *kept = G.fr + off;
     return true;
 }
@@ -1495,17 +1654,20 @@ static void front_rot_frame_fence(void *ctx) {
 }
 
 // `frames` (the third argument) taken: a 64-aligned buffer with room for
-// the gw x gh frame's 64-aligned span and a palette frame's colours. False:
-// none given, or one too small, and the compositor shows only its canvas.
+// the gw x gh frame's 64-aligned span at `bpp` bytes a pixel, the least a
+// frame this compositor shows has, and a palette frame's colours. False:
+// none given, or one too small, and the compositor shows only its canvas. A
+// fold's is a palette frame's, 1: a direct-colour frame is held to its own
+// size as it is armed (moy_fold_arm_frame), and one past it is drawn.
 #define FRONT_FRAMES_SLACK 640u         // the span's slack and moy_fold's LUT bytes
-static bool front_frames(size_t n_args, const mp_obj_t *a) {
+static bool front_frames(size_t n_args, const mp_obj_t *a, size_t bpp) {
     if (n_args < 3 || a[2] == mp_const_none) {
         return false;
     }
     mp_buffer_info_t b;
     mp_get_buffer_raise(a[2], &b, MP_BUFFER_WRITE);
     if (((uintptr_t)b.buf & 63u) != 0
-            || b.len < (size_t)G.gw * (size_t)G.gh * 2u + FRONT_FRAMES_SLACK) {
+            || b.len < (size_t)G.gw * (size_t)G.gh * bpp + FRONT_FRAMES_SLACK) {
         return false;
     }
     G.fr = b.buf;
@@ -1598,7 +1760,7 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         if (G.viewed) {
             G.ops.view = front_game_view;
         }
-        if (front_frames(n_args, a)) {
+        if (front_frames(n_args, a, 1u)) {
             G.ops.frame = front_banded_frame;
             G.ops.frame_fence = front_banded_frame_fence;
         }
@@ -1615,7 +1777,7 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         G.gw = (int)c->w;
         G.gh = (int)c->h;
         G.scale = 1;
-        if (front_frames(n_args, a)) {
+        if (front_frames(n_args, a, 1u)) {
             G.ops.frame = front_banded_frame;
             G.ops.frame_fence = front_banded_frame_fence;
         }
@@ -1647,9 +1809,12 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
                 || G.oy + G.gh * G.scale > c->h) {
             mp_raise_ValueError(MP_ERROR_TEXT("front: game"));
         }
-        if (moy_ppa_k_snap != NULL && front_frames(n_args, a)) {
+        if (moy_ppa_k_snap != NULL && front_frames(n_args, a, 2u)) {
             G.ops.frame = front_dsi_frame;
             G.ops.frame_fence = front_dsi_frame_fence;
+            G.ops.frame_show = front_dsi_frame_show;
+            G.ops.frame_sized = front_dsi_frame_sized;
+            G.ops.sized_scale = G.scale;
         }
         // The bezel: every scan buffer in its colour once, so none shows
         // what the screen before the run left around the game -- unless the
@@ -1689,9 +1854,13 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
                 || G.ox + G.gw * G.scale > c->r.w || G.oy + G.gh * G.scale > c->r.h) {
             mp_raise_ValueError(MP_ERROR_TEXT("front: game"));
         }
-        if (front_frames(n_args, a)) {
+        if (front_frames(n_args, a, 2u)) {
             G.ops.frame = front_rot_frame;
             G.ops.frame_fence = front_rot_frame_fence;
+            if (moy_ppa_k_snap != NULL && moy_ppa_k_sync != NULL && c->ops.rotate_sized != NULL) {
+                G.ops.frame_sized = front_rot_frame_sized;
+                G.ops.sized_scale = G.scale;
+            }
         }
         // The bezel: every scan and paint buffer in its colour once, every
         // scan buffer then current -- unless the console keeps the glass.

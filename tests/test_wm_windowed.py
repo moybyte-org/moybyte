@@ -1713,6 +1713,42 @@ def test_union_restore_engages_and_is_partial(tmp_path):
     assert area < ws.sys_canvas.w * ws.sys_canvas.h  # sanity: << one full screen
 
 
+def test_a_drag_frame_asks_for_the_landed_show_before_its_restore(tmp_path):
+    """A drag frame on a compositor that queues a frame's show behind its
+    stamp (`show_landed`, the P4s' DsiCompositor) asks for that show before
+    the restore's first copy and again after its last: the next frame waits
+    a panel refresh for the buffer the show leaves, so a show asked only
+    after the restore put every frame that much nearer to that wait."""
+    ws = _ws(tmp_path)
+    drv = _drv(ws)
+    win = _engage_drag(ws, drv)
+    hx, hy = win._hold
+    seen = []
+    cache = ws.wm._backdrop
+    rc = ws.wm.root_canvas
+    real_rect = rc.blit_strip_rect
+
+    def spy_rect(layer, dst_x, dst_y, rx, ry, rw, rh):
+        if layer is cache:
+            seen.append("restore")
+        return real_rect(layer, dst_x, dst_y, rx, ry, rw, rh)
+
+    rc.blit_strip_rect = spy_rect
+    rc.show_landed = lambda: seen.append("show")
+    try:
+        for i in range(3):
+            del seen[:]
+            drv.touch_drag(hx + (i + 1) * 10, hy)
+            drv.frame(0.0)
+            assert "restore" in seen, seen
+            assert seen[0] == "show" and seen[-1] == "show", seen
+            assert seen.count("show") == 2, seen
+    finally:
+        del rc.show_landed
+        rc.blit_strip_rect = real_rect
+
+
+
 def test_union_restore_matches_full_restore_while_moving(tmp_path):
     """A MOVING drag under the union restore is pixel-identical to the same drag
     under the full-screen restore -- the damage history covers every trail the
@@ -2658,8 +2694,8 @@ def test_a_dead_window_releases_its_buffer_and_the_backdrop_survives_a_relayout(
 # installs each window's layout context: a row the console shared, or one read
 # from the last window installed, lays an app out at the other window's size.
 TWO_WINDOWS = (
-    "643d2b21d2e6c56c2fef2a8f4d590297b769186082c7f4464edb5da3bbf35c2d",
-    "99d4e813963d8f1eb23c1ea07736b16b724bdcf7d8d533d3d8f481d42f7b13f1",
+    "cb39801b0d66234b6b23490dc83c2eed940fc1d1b8e6bd98689d62a74aaae076",
+    "c86bc0f46bfe01d4b59e16c835dfd76ccd34c62693afde22c5b26f4f0ec4802d",
 )
 
 
@@ -5168,7 +5204,7 @@ def test_the_frame_path_is_found_on_the_class_or_its_first_base():
 def _refused(make, w, h, order, asks=None):
     """A cache layer the ledger refused (moy_mem's chaos lever), noted in
     `asks` where the ledger was asked (`new_cache` asks no more for a size
-    it was refused at until a layer is released)."""
+    it was refused at until the ledger has room for it)."""
     was = mm.stats()[9]
     mm.chaos(mm.CHAOS_REFUSE)
     try:
@@ -5233,21 +5269,26 @@ def test_a_snapshot_with_no_room_repaints_whole_instead_of_failing_every_frame(t
 
 def test_an_idle_snapshot_mint_with_no_room_is_asked_once(tmp_path):
     """The system menu's scrim snapshot is minted on idle frames. Refused, it
-    is not asked for again until the WM gives a layer back."""
+    is not asked for again until the WM gives a layer back, and not of the
+    ledger while there is no room for it; with the room back it is minted."""
     ws, drv, ring = _scrim_desk(tmp_path, windows=True)
     wm = ws.wm
     wm._release_layer(wm._pop_wash[0])
     wm._pop_wash[0] = None
+    room = ws.sys_canvas.new_cache
     asks = _no_room_over(ws, ws.layout.cw * ws.layout.ch * 2)
     for _ in range(12):
         drv.frame(1 / 30)
     assert len(asks) == 1, asks
-    ws.close_app(ws.app("handbook")) if hasattr(ws, "close_app") else \
-        wm.close_window_kind("handbook")
-    for _ in range(12):
-        _quiesce(ws)
-        drv.frame(1 / 30)
-    assert len(asks) == 2, asks
+    for room_back in (False, True):
+        if room_back:
+            ws.sys_canvas.new_cache = room
+        wm._release_layer(ws.sys_canvas.new_layer(8, 8))
+        for _ in range(12):
+            _quiesce(ws)
+            drv.frame(1 / 30)
+        assert len(asks) == 1, asks
+        assert (wm._pop_wash[0] is not None) is room_back
 
 
 def test_a_desk_tile_the_keys_moved_to_opens(tmp_path):
@@ -5574,3 +5615,41 @@ def test_a_window_with_no_room_at_either_size_closes_and_the_frames_run(tmp_path
     ws.open_settings()
     drv.frame(1 / 30)
     assert "settings" in ws.wm.windows
+
+
+def test_a_window_the_glass_does_not_show_keeps_no_frame_going(tmp_path):
+    """A window's surface that owes a frame (`Layer.moved`: a page whose
+    actions ran after it drew) keeps the console drawing only while the
+    glass shows the window: minimised, or under a full-screen window, it is
+    not drawn, so its owed frame would never come and the desk would repaint
+    its chrome every frame for nothing. It draws the frame once it shows."""
+    from ws_helpers import no_unlock_banner, quiesce
+    ws = _ws(tmp_path)
+    no_unlock_banner(ws)
+    drv = _drv(ws)
+    ws.spine.open_app(ws.app("appearance"))
+    quiesce(ws)
+    for _ in range(3):
+        drv.frame(1 / 30)
+    wm = ws.wm
+    app = wm.windows["appearance"]
+    lay = ws.layer_of("appearance")
+    assert not ws.animating(1 / 30)
+    lay.engine.owes = True
+    assert ws.animating(1 / 30) and wm.glass_shows("appearance")
+    wm.minimize(app, True)
+    drv.frame(1 / 30)
+    lay.engine.owes = True
+    assert not wm.glass_shows("appearance")
+    assert not ws.animating(1 / 30) and not wm.keeps_animating(1 / 30)
+    wm.minimize(app, False)
+    assert ws.animating(1 / 30)
+    drv.frame(1 / 30)
+    assert not lay.engine.owes and not ws.animating(1 / 30)
+    ws.open_settings()
+    drv.frame(1 / 30)
+    wm.toggle_max(wm.windows["settings"])
+    drv.frame(1 / 30)
+    lay.engine.owes = True
+    assert not wm.glass_shows("appearance")
+    assert not ws.animating(1 / 30) and not wm.keeps_animating(1 / 30)

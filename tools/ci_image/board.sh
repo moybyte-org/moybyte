@@ -40,7 +40,8 @@
 # checkout on the machine, so a worktree's first build reuses what another
 # compiled, as ccache does natively. ~/.cache/moybyte is the host's: the timing
 # log (tools/timings.py), the browser console packs a build stores and the
-# configure lock, which a native build takes too. The Lua signing key the seed
+# configure lock, which a native build takes too; ~/.cache/moybyte-image, the
+# image ledger's records (tools/image_ledger.py), is too. The Lua signing key the seed
 # carts are signed with is passed in as the host has it, read-only
 # ($MOYBYTE_LUA_SIGNING_KEY, else ~/.moybyte-lua-signing-key.pem); nothing
 # else of $HOME is.
@@ -134,9 +135,11 @@ CI_HOME=/home/ci                       # the image's HOME (tools/ci_image/Docker
 mounts+=(-v "${VOL_CACHE}:${CI_HOME}/.cache" -v "${VOL_BUILD}:${ROOT}/.build")
 
 # The machine's own moybyte cache: the timing log and the browser console
-# packs a build stores (tools/gen_web_blob.py) are the host's.
-mkdir -p "${HOME}/.cache/moybyte"
-mounts+=(-v "${HOME}/.cache/moybyte:${CI_HOME}/.cache/moybyte")
+# packs a build stores (tools/gen_web_blob.py) are the host's, and so are the
+# image records docs/perf/image.md is written from (tools/image_ledger.py).
+mkdir -p "${HOME}/.cache/moybyte" "${HOME}/.cache/moybyte-image"
+mounts+=(-v "${HOME}/.cache/moybyte:${CI_HOME}/.cache/moybyte"
+         -v "${HOME}/.cache/moybyte-image:${CI_HOME}/.cache/moybyte-image")
 envs=()
 if [ -n "${MOYBYTE_TIMINGS:-}" ]; then
   timings="$(readlink -f "$(dirname "${MOYBYTE_TIMINGS}")")"

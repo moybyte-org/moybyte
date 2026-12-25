@@ -17,6 +17,12 @@
 // cart is refused, an optional one's removal recorded before it goes, and
 // the first file to land in a cart folder drops the folder's line
 // (native/moy_store/moy_removed.h).
+// A files delete that names a place in the Trash (`trash`) is the user-files
+// layer's own move there, its history with it, and a `restore` its move back
+// (native/moy_store/moy_ufiles.h): no byte of the file crosses. Where the
+// move cannot be done the op is refused with nothing moved, "name taken"
+// and "not there" by those names. An image without the layer (the Zeros)
+// has no Trash and refuses both, "no Trash".
 
 #include "moy_cold.h"
 #include <stdio.h>
@@ -24,11 +30,13 @@
 
 #include "moy_sb.h"
 #include "moy_codec.h"
+#include "moy_files.h"
 #include "moy_fs.h"
 #include "moy_journal.h"
 #include "moy_json.h"
 #include "moy_net.h"
 #include "moy_removed.h"
+#include "moy_ufiles.h"
 #include "moy_vol.h"
 
 // What a builder here grows in: the store's call scratch.
@@ -70,6 +78,12 @@ static int is_shelf(const char *name) {
     }
     return 0;
 }
+
+// The user-files layer's trash by path (weak: an image that
+// denies moy_app links no such layer).
+#pragma weak moy_uf_trash_in
+#pragma weak moy_uf_trash_out
+#pragma weak moy_uf_trash_drop
 
 // moy_pmem.h's (weak: an image without the pmem record links none).
 void moy_pmem_forget(const char *path);
@@ -461,6 +475,30 @@ static int in_kinds(const char *kinds, const char *seg, size_t n) {
     return 0;
 }
 
+// A files op's move into the Trash (`in`: the path its `trash` names) or back
+// (from the path its `restore` names): 0, or 1 with the refusal in `out`.
+static int trash_op(op_t *o, const char *op, const char *op_end, int in, char *out) {
+    size_t n = 0, cap = 0;
+    char *at = str_field(op, op_end, in ? "trash" : "restore", &n, &cap);
+    int rc = moy_uf_trash_in == NULL ? MOY_ENODEV
+             : at == NULL || !moy_sync_path(at, n, 0) ? MOY_UF_BAD
+             : in ? moy_uf_trash_in(o->s->carts, o->rel, at)
+             : moy_uf_trash_out(o->s->carts, at, o->rel);
+    if (at != NULL) {
+        moy_store_free(at, cap);
+    }
+    if (rc == 0) {
+        return 0;
+    }
+    if (rc > 0 && rc != MOY_EEXIST && rc != MOY_ENODEV) {
+        oserr(out, rc);
+    } else {
+        why(out, rc == MOY_EEXIST ? "name taken" : rc == MOY_UF_NONE ? "not there"
+                 : rc == MOY_ENODEV ? "no Trash" : "not a Trash path");
+    }
+    return 1;
+}
+
 // One op: 0 and *shelf, or 1 with the refusal in `out`.
 static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
                      char *out) {
@@ -490,6 +528,17 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
             why(out, "no files layer");
             return 1;
         }
+        const char *tv, *tve;
+        if (o->nseg == 3 && truthy(op, op_end, "d") && moy_uf_trash_drop != NULL
+            && o->seg_n[0] == sizeof(MOY_UF_TRASH_DIR) - 1u
+            && memcmp(o->rel, MOY_UF_TRASH_DIR, o->seg_n[0]) == 0) {
+            // one item of the Trash, a file or a folder, for good
+            int rc = moy_uf_trash_drop(o->s->carts, o->rel);
+            if (rc != 0) {
+                why(out, "not a Trash path");
+            }
+            return rc != 0;
+        }
         if (!in_kinds(o->s->kinds, o->rel, o->seg_n[0])) {
             why(out, "not a file kind");
             return 1;
@@ -497,6 +546,10 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
         if (o->nseg < 2) {
             why(out, dc ? "dc wants an item" : "not a file");
             return 1;
+        }
+        int in = (dc || truthy(op, op_end, "d")) && has(op, op_end, "trash", &tv, &tve);
+        if (in || has(op, op_end, "restore", &tv, &tve)) {
+            return trash_op(o, op, op_end, in, out);
         }
     }
     if (o->root == MOY_SYNC_APPS) {
@@ -538,6 +591,9 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
             }
         }
         memcpy(o->tree, full, strlen(full) + 1u);
+        if (o->root == MOY_SYNC_APPS) {
+            moy_files_settle(o->tree);
+        }
         rmtree(o, strlen(full), 0);
         *shelf = o->root == MOY_SYNC_CARTS;
         return 0;
@@ -569,6 +625,7 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
     }
     if (truthy(op, op_end, "d")) {
         moy_fs_remove(full);
+        moy_fs_forget_bak(full);        // a save's marker does not outlive its file
         prefs_landed(o, 1);
         *shelf = o->root == MOY_SYNC_CARTS && is_shelf(last);
         return 0;

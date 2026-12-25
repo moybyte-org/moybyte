@@ -354,3 +354,14 @@ CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D3_4BIT_BUS_SLOT_1=14
 # The SDIO clock: 20 MHz, the Guition P4's setting for the same C6 over the
 # same kind of wiring, where 40 MHz failed under a sustained download.
 CONFIG_ESP_HOSTED_SDIO_CLOCK_FREQ_KHZ=20000
+
+# The USB host (native/moy_usb) takes an external hub on its port, its
+# bus at full speed at most (patches/p4_usb_host_fsls_only.patch), where no
+# split transaction is needed; what a hub's devices do on glass is
+# moy_usb.h's THE BUS.
+CONFIG_USB_HOST_HUBS_SUPPORTED=y
+
+# Every transfer's buffer and the controller's descriptor lists are PSRAM,
+# which the P4's USB-DWC DMA reads and writes (the host syncs the cache over
+# each); only its 128-byte frame list stays internal.
+CONFIG_USB_HOST_DWC_DMA_CAP_MEMORY_IN_PSRAM=y

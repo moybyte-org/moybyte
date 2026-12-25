@@ -93,7 +93,8 @@ its V1.2 hardware guide, the vendor's examples, the wiki, issue threads.
 | USB 2.0 Type-C (J16) | the high-speed OTG port's DP / DM (`USB2_D+` / `USB2_D-`) | CC pins pulled down (R96, R101); its `+VBUS2` reaches the board's 5 V through two Schottky diodes (D007 to `VCC5V`, D008 to `VCC5V_IN`), so it takes 5 V and never gives it |
 
 J16 carries the USB host (`moy_usb`, board.toml's `usb_host` row) and the
-drive (`moy_usbdisk`) on the one OTG port. Nothing on the board drives
+drive (`moy_usbdisk`) on the one OTG port. A hub on it enumerates
+(2026-12-22). Nothing on the board drives
 `+VBUS2`, so a device plugged in there gets no 5 V: a pad or keyboard needs a
 USB-C OTG adapter with a charging input or a powered hub, as on the T-Deck.
 

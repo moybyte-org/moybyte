@@ -1392,3 +1392,43 @@ int moy_game_sfx(int n, int chan, int offset, int length)
     return ((moy_os_fn_moy_game_sfx *)__moy_os->fn[138])(n, chan, offset, length);
 }
 #endif
+
+#if MOY_OS_ROW(139)
+#include "moybyte/os.h"
+typedef int moy_os_fn_moy_code_publish(void *code, size_t n);
+MOY_OS_USED(139);
+int moy_code_publish(void *code, size_t n)
+{
+    return ((moy_os_fn_moy_code_publish *)__moy_os->fn[139])(code, n);
+}
+#endif
+
+#if MOY_OS_ROW(140)
+#include "moybyte/os.h"
+typedef int moy_os_fn_moy_present_size(int w, int h, int x, int y, int rw, int rh);
+MOY_OS_USED(140);
+int moy_present_size(int w, int h, int x, int y, int rw, int rh)
+{
+    return ((moy_os_fn_moy_present_size *)__moy_os->fn[140])(w, h, x, y, rw, rh);
+}
+#endif
+
+#if MOY_OS_ROW(141)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_menuitem(int32_t index, const char *label);
+MOY_OS_USED(141);
+int32_t moy_menuitem(int32_t index, const char *label)
+{
+    return ((moy_os_fn_moy_menuitem *)__moy_os->fn[141])(index, label);
+}
+#endif
+
+#if MOY_OS_ROW(142)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_match_digest(int32_t ticks, int32_t digest);
+MOY_OS_USED(142);
+int32_t moy_match_digest(int32_t ticks, int32_t digest)
+{
+    return ((moy_os_fn_moy_match_digest *)__moy_os->fn[142])(ticks, digest);
+}
+#endif

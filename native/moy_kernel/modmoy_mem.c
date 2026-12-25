@@ -6,7 +6,7 @@
 //                      table_high, rows, rows_high, refused, over,
 //                      cache_refused, drops, drop_bytes, strays, stale,
 //                      caches, cache_bytes, posts, reserved, runs,
-//                      reserve, step)
+//                      reserve, step, spare_bytes, spare_pages)
 //   held(kind)         a kind's rows: their blocks and charges, in bytes
 //   why()              the last refusal, with its fix
 //   kind_name(kind)
@@ -15,6 +15,9 @@
 //   epoch(), chaos(mode)
 //   need(total, block) the run in front reserves its need: THE RUNS, below
 //   need_end()
+//   mark()             THE MARK (moy_kmem.h): the console's start ends here,
+//                      where its first frame proved it; off a board it arms
+//                      THE LATE CHECK
 //   PROCS .. CACHE, KINDS, ROW_MIN, GC_BIG, POOL .. COVER, CHAOS_*
 
 #include <string.h>
@@ -400,10 +403,21 @@ static mp_obj_t mem_need_end(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mem_need_end_obj, mem_need_end);
 
+static mp_obj_t mem_mark(void) {
+    #ifdef MOY_ON_BOARD
+    moy_kmem_mark();
+    #else
+    moy_mem_host_mark(true);
+    #endif
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mem_mark_obj, mem_mark);
+
 static const mp_rom_map_elem_t mem_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_mem) },
     { MP_ROM_QSTR(MP_QSTR_need), MP_ROM_PTR(&mem_need_obj) },
     { MP_ROM_QSTR(MP_QSTR_need_end), MP_ROM_PTR(&mem_need_end_obj) },
+    { MP_ROM_QSTR(MP_QSTR_mark), MP_ROM_PTR(&mem_mark_obj) },
     { MP_ROM_QSTR(MP_QSTR_buf), MP_ROM_PTR(&mem_buf_obj) },
     { MP_ROM_QSTR(MP_QSTR_free), MP_ROM_PTR(&mem_free_obj) },
     { MP_ROM_QSTR(MP_QSTR_cache), MP_ROM_PTR(&mem_cache_obj) },

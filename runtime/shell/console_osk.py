@@ -1,6 +1,8 @@
 # Map (grep -n a name to jump there):
 #   Osk                 the on-screen keyboard: when it shows, its keys, what they type
 #   Osk.sync            shown or hidden from the input policy's typing, once a change
+#   Osk.system          whether the phone's own keyboard is the keys (a browser page's)
+#   Osk.typed           a byte the phone's keyboard typed
 #   Osk.handle_keys     a gamepad's buttons on its keys
 #   Osk.handle_pointer  a finger on its keys
 #   Osk.tapped          a tap while Hide holds it hidden: it shows again
@@ -15,9 +17,8 @@ WHEN IT SHOWS. A console offers it (`available`) where it can take a finger
 or a pad -- its declared inputs (`Workstation.use_inputs`) name a `touch`
 or `pad` source -- and has no keyboard of its own: a board that declares a
 `tdeck` input (the T-Deck's keyboard is in hand, its trackball is no pad)
-and a page with a soft keyboard of its own (the browser's: the page opens
-the OS keyboard as text mode comes on, page_core.html's THE PHONE'S
-KEYBOARD) never show it. It shows while the surface holding the keys
+never shows it. The browser console on a phone or a tablet declares touch,
+so it docks there as on a touch board. It shows while the surface holding the keys
 types (`InputPolicy.typing`: a field's open edit, a prompt, a cart in text
 mode) and the input in use is touch or a pad, until a physical keyboard is
 used in the session (a USB or Bluetooth one: `keys_used`), its Hide key or
@@ -47,6 +48,25 @@ keys, the four directions: a field's left and right, and its up and down,
 its start and end (a text view's line up and down). A handheld has none:
 its glass has no row to spare, and its pad no button free (its directions
 walk the keys).
+
+THE PHONE'S OWN KEYBOARD (owner, 2026-12-22). A browser page a finger
+drives brings the phone's keyboard for typing (`PageLink.sys_keys`), which
+lies over the page's foot. The console stays the authority: while the input
+in use is touch, this keyboard docks in its system form (`system`): it
+takes the height the page says the phone's covers (`PageLink.keys_h`) off
+every surface as its own would, and draws no key, so a page's own keys (the
+Code tab's symbols) stand on the phone's keyboard, the field stays in view
+and the status line stands above it. Nothing docks until the page has said
+that height. What the phone's keyboard types comes as edits (the page's
+`typed`: so many characters taken back, then text, which is how swipe
+typing, a correction and a held Backspace arrive) and is typed a byte a
+frame through this keyboard's own input source (`typed`), so the typing is
+the glass's and no physical keyboard's. The console types ASCII: the page
+sends an accented letter as its letter and leaves the rest out. The
+person closing the phone's keyboard is its Hide (`PageLink.heard`); a page
+that could not bring it says so and this one's keys show meanwhile
+(`PageLink.keys_miss`); Settings' Phone keyboard switch chooses Moybyte's
+keys instead (`phone_keys`), and a pad in use is driven on them as on a board.
 
 A GAMEPAD drives it as a grid: the directions move the focused key, A types
 it, B deletes (held, it repeats), X turns the page, Y is Space, Start's
@@ -145,6 +165,9 @@ class Osk:
         self.shift = False
         self.show_secret = False    # Show is on: the secret drawn plain
         self.secret = False         # the field typed into is a secret
+        self.asks = False           # a surface types and a finger is the input: the keys are wanted
+        self.sys = False            # docked in its system form: the phone's keyboard is the keys
+        self.sys_h = 0              # ...and the height it covers
         self.rect = (0, 0, 0, 0)    # the keyboard on the glass
         self.keys = []              # (x, y, w, h, kind, label, row) of the page
         self.rows = []              # each row's indices into `keys`, top to foot
@@ -156,6 +179,7 @@ class Osk:
         self._src = None            # the input source its keys type through
         self._ctx = None            # the page context Show revealed
         self._field = None          # (surface, context, id) of the field typed into
+        self._number = False        # ...and whether its keys were a number's as it opened
         self._held = None           # (kind, label) of the key held in the source, None
         self._owe_up = False        # ...lifted before a merge saw it: it comes up a frame on
         self._owe_focus = False     # the field's page shows its focus once laid out above it
@@ -171,12 +195,8 @@ class Osk:
 
     def available(self):
         """Whether this console offers the keyboard: it takes touch or a pad
-        and has no keyboard of its own (a T-Deck's) and no page soft
-        keyboard (the browser's)."""
-        ws = self.ws
-        if ws.soft_keyboard:
-            return False
-        kinds = ws.input_kinds
+        and has no keyboard of its own (a T-Deck's)."""
+        kinds = self.ws.input_kinds
         if not kinds:
             return False
         offer = False
@@ -204,25 +224,49 @@ class Osk:
             return False
         return self.available()
 
+    def offered(self):
+        """Whether the page brings the phone's own keyboard for a finger's
+        typing: a browser page that says it can (`PageLink.sys_keys`),
+        unless Settings chose Moybyte's keys."""
+        pg = getattr(self.ws, "page", None)
+        return (pg is not None and pg.sys_keys and _ui_draw.input_kind() == "touch"
+                and getattr(self.ws, "phone_keys", True))
+
+    def system(self):
+        """Whether the phone's own keyboard is the keys now: offered, and
+        the page has not said it could not bring it."""
+        return self.offered() and not self.ws.page.keys_miss
+
     def sync(self, typing):
         """Shown or hidden as `wanted` says, the change applied once. The
         input policy's look at the keyboard's mode calls it."""
         if not typing:
             self.hidden = False
-        on = self.wanted(typing)
+        on = self.asks = self.wanted(typing)
+        sys = on and self.system()
+        up = self.ws.page.keys_h if sys else 0
+        if sys and up < 0:
+            on = False                  # the phone's keyboard is not up yet: nothing docks
+        if on and self.shown and (sys != self.sys or up != self.sys_h):
+            self._hide()                # another form or height: docked again below
         if not on:
             if self.shown:
                 self._hide()
             return
+        self.sys, self.sys_h = sys, up
         field, bits = self._typed()
         self.secret = bool(bits & _ui_draw.TYPED_SECRET)
+        number = bool(bits & _ui_draw.TYPED_NUMBER)
         if not self.shown:
             self._field = field
+            self._number = number
             self._show(bits)
-        elif field[2] is not None and not _same(field, self._field):
-            # focus moved on to another field: its keys open as the
-            # keyboard's do, Show off
+        elif field[2] is not None and (not _same(field, self._field) or number != self._number):
+            # focus moved on to another field, or the field's keys came to
+            # be a number's after its first frame (an edit opened as focus
+            # came onto it): its keys open as the keyboard's do, Show off
             self._field = field
+            self._number = number
             self._reveal(False)
             self._open(bits)
             self.ws.mark_dirty()
@@ -326,7 +370,10 @@ class Osk:
         return pad, gap, caret, strip, max(8, min(_ROW_H[cls] * cs, (cap - rest) // 4))
 
     def height(self, w, h):
-        """The keyboard's height on a `w` x `h` glass."""
+        """The keyboard's height on a `w` x `h` glass: in its system form
+        what the phone's keyboard covers."""
+        if self.sys:
+            return min(self.sys_h, h)
         pad, gap, caret, strip, row = self._parts(h)
         return 2 * pad + 4 * row + 3 * gap + (caret + gap if caret else 0) + strip
 
@@ -339,6 +386,14 @@ class Osk:
         kh = self.height(w, h)
         top = h - kh
         self.rect = (0, top, w, kh)
+        if self.sys:
+            # the phone's keyboard lies over this room: no key of ours
+            self.keys = []
+            self.rows = []
+            self.top = 0
+            self.focus = 0
+            self._built = (w, h, self.page, self.secret, strip)
+            return
         span = w - 2 * pad + gap         # 20 half units, each with its share of a gap
         specs = []
         if caret:
@@ -399,6 +454,17 @@ class Osk:
         ctx = self._typing_ctx()
         if ctx is not None:
             _ui_draw.app_glass_key(ctx, byte)
+
+    def typed(self, byte):
+        """A byte the phone's keyboard typed (the page's `typed` word, a
+        Backspace for each character it took back, `PageLink.type_step`),
+        through this keyboard's source, as its own keys type. False where
+        the source's queue is full: the caller types it a frame on."""
+        try:
+            self._type(byte)
+        except OSError:
+            return False
+        return True
 
     def _keys(self):
         """What its face shows changed, and nothing beyond its rect: the
@@ -514,7 +580,7 @@ class Osk:
         input in use: True where it took the frame's buttons (spent, so the
         field under it reads none of them). While Hide holds it hidden, A
         on the field that types shows it again."""
-        if (not self.shown and not self.hidden) or _ui_draw.input_kind() != "pad":
+        if (not self.shown and not self.hidden) or self.sys or _ui_draw.input_kind() != "pad":
             return False
         if self._held is not None and self._held[0] == K_CARET and self.down < 0:
             # A on a caret key held its direction for this frame, whose
@@ -588,7 +654,7 @@ class Osk:
         """A finger on the keyboard: a press holds the key under it and its
         release over the same key types it. True where the keyboard took
         the pointer."""
-        if not self.shown:
+        if not self.shown or self.sys:
             return False
         p = self.ws.pointer
         down = p is not None and p.down
@@ -666,6 +732,10 @@ class Osk:
             if ctx is not None:
                 _ui_draw.app_show_focus(ctx)
                 ws.request_frame()
+        if self.sys:
+            # the room under the phone's keyboard: its ground, no key
+            _ui_draw.frame_band(cv, ws.theme_colors, self.rect, side=_ui_draw.BAND_TOP)
+            return
         face = self._face_for(cv)
         if face is None:
             self._paint(cv, 0, 0)

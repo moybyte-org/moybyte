@@ -25,9 +25,9 @@ the places; `FilesAppLayer.move_kinds`), DUPLICATE, WALLPAPER / USE IN GAME / US
 drawing (`picture_copies.PictureCopies`), SEND to a console nearby where the
 console's radio link can come up (`intents.Intents.send`,
 runtime/run/link_beam.py), and DELETE, which moves it to the restorable
-Trash and never destroys -- the Trash restores, Ctrl+Z takes the last
-Deletes back out in turn, and emptying the Trash is the one verb that asks
-first.
+Trash -- the Trash restores, Ctrl+Z takes the last Deletes back out in turn.
+Two things ask first, because they destroy: emptying the Trash, and a Delete
+of what can't go into it ("Delete for good?").
 
 A `.moy` cartridge identity on the launcher (`moybyte.files.moy`) backed by
 a SYSTEM process. Projects is a place beside the file kinds but never a store
@@ -38,7 +38,7 @@ Themes are the store's theme packages, whose rows open the Appearance app.
 import uitree as ui
 import uitree_app
 from picture_copies import PictureCopies
-from app_shell import ListShellApp
+from app_shell import ListShellApp, NO_STORE
 import text_modes as _modes
 import intents as _intents
 
@@ -54,6 +54,7 @@ DOCUMENTS = "documents"
 PICTURES = "pictures"
 MUSIC = "music"
 DOWNLOADS = "downloads"
+ROMS = "roms"
 TRASH = "trash"
 
 # The places, in the side's order: key, label, icon, and the store kinds a
@@ -66,6 +67,7 @@ PLACES = (
     (PICTURES, "Pictures", "paint", ("drawings", "sprites")),
     (MUSIC, "Music", "music", ("music", "recordings")),
     (DOWNLOADS, "Downloads", "arrow_down", ("downloads",)),
+    (ROMS, "Roms", "game", ("roms",)),
     (THEMES, "Themes", "wallpaper", ()),
     (TRASH, "Trash", "trash", ()),
 )
@@ -78,6 +80,7 @@ KIND_OF = {
     "music": ("Song", "music"),
     "recordings": ("Recording", "music"),
     "downloads": ("File", "doc"),
+    "roms": ("ROM", "game"),
 }
 # A download's, by its extension: our formats and the vault's by name, any
 # other by its extension in capitals (KIND_OF's "File" where it has none).
@@ -122,7 +125,7 @@ def _cap(word):
 def kind_of(kind, name):
     """What a `kind` file named `name` is called as its kind, and its icon:
     a download's by its extension."""
-    if kind == DOWNLOADS:
+    if kind == DOWNLOADS or kind == ROMS:
         ext = _modes.ext_of(name)
         got = DOWNLOAD_KIND.get(ext)
         if got is not None:
@@ -168,7 +171,8 @@ s = ui.state(
     none_line="",                   # what an empty place says
     view=ui.enum("places", "files", init="places"),     # what a handheld shows (the desk shows both)
     status="",                      # what the last verb did, at the foot's start
-    asking=ui.enum("none", "rename", "empty", "game", "used", "move", init="none"),
+    asking=ui.enum("none", "rename", "empty", "final", "game", "used", "move", init="none"),
+    final_line="",                  # what can't go into the Trash, as its dialog says it
     typed="",                       # the rename dialog's name
     empty_line="",                  # the Trash's count, as emptying it says it
     targets=ui.model(key="id", id="", title=""),        # Use in game's projects
@@ -235,6 +239,10 @@ def empty_it():
     _f()._empty_trash()
 
 
+def delete_it():
+    _f()._delete_final()
+
+
 def add(row):
     f = _f()
     f._game_pick(int(row.id))
@@ -291,6 +299,7 @@ ui.action("close_menu", "Close", close_menu)
 ui.action("cancel", "Cancel", cancel)
 ui.action("rename_it", "Rename", rename_it)
 ui.action("empty_it", "Empty", empty_it)
+ui.action("delete_it", "Delete", delete_it)
 ui.action("add", "Add", add, takes="row", row="target", off="hide")
 ui.action("close_used", "Close", cancel)
 ui.action("resend", "Send again", resend, takes="row", row="use", off="hide")
@@ -347,6 +356,8 @@ def files_page():
             ui.field("Name", "typed", ListShellApp.RENAME_MAX, on="rename_it", edit="open")
         with ui.dialog("Empty the Trash?", ["cancel", "empty_it"], kind="danger", shown="asking=empty"):
             ui.label("{empty_line}", wrap="word")
+        with ui.dialog("Delete for good?", ["cancel", "delete_it"], kind="danger", shown="asking=final"):
+            ui.label("{final_line}", wrap="word")
         with ui.dialog("Use in a game", ["cancel", "add"], shown="asking=game"):
             with ui.rows("targets", cur="target"):
                 ui.link("add", icon="game", label="{.title}")
@@ -416,6 +427,7 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
         self.counts = {}
         self.trash = ()
         self._trashed = []            # (kind, name in the Trash) each Delete put there
+        self._final = None            # (kind, name) the "Delete for good?" dialog is about
         self._save_failed = False
         self.project_names = ()       # Use in game's targets
         self.used_rows = ()           # provenance "used in:" rows (#108 phase 2)
@@ -469,7 +481,7 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
 
     @property
     def dialog(self):
-        """None | rename | empty | game | used: the dialog that is up."""
+        """None | rename | empty | final | game | used | move: the dialog that is up."""
         d = self._get("asking")
         return None if d == "none" else d
 
@@ -614,6 +626,27 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
             if self.rows:
                 ui.focus(s.cur + "/open")
 
+    def where(self):
+        """The place shown and its current row's name: what `back_to`
+        takes, for a return that crosses a restart of the console (a run
+        the VM stopped for, Pace.reopen_caller)."""
+        return [self.place, self.sel_name()]
+
+    @_inside
+    def back_to(self, where):
+        """Stand where `where()` said: its place opened, its row current
+        where the place still lists it. A value that does not read changes
+        nothing."""
+        try:
+            key, name = where
+        except (TypeError, ValueError):
+            return
+        if key in [p[0] for p in PLACES]:
+            self.open_place(key, show=True)
+            if name in self.names_shown():
+                self.select(name)
+                ui.focus(s.cur + "/open")
+
     def _model_row(self, i, r, place, send):
         labels = self._labels(place, r[1], r[0], send)
         row = {"id": row_id(i), "name": r[0], "kind": r[2], "icon": r[3]}
@@ -627,6 +660,15 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
     def _refresh(self, keep=None):
         self._refresh_counts()
         self.open_place(self.place, keep)
+
+    def relist(self, status=None):
+        """The files changed under the page (a browser's console: a move its
+        board refused, one it brought): the counts and the place again, and
+        `status` where what the page last said no longer holds."""
+        if self.engine.root is not None:
+            self._in(self._refresh, self.sel_name())
+            if status is not None:
+                self.status = status
 
     def names_shown(self):
         """The names the place lists, in its order."""
@@ -665,7 +707,7 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
         labels = self._row_labels(place, kind, name)
         if "MOVE" in labels and not self.move_kinds(kind, name):
             labels = tuple(v for v in labels if v != "MOVE")
-        if send and kind in self.SEND_KINDS:
+        if send and place != TRASH and kind in self.SEND_KINDS:
             if labels[-1:] == ("DEL",):
                 return labels[:-1] + ("SEND", "DEL")
             return labels + ("SEND",)
@@ -678,7 +720,7 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
             return self.THEME_ACTIONS
         if place == TRASH:
             return self.TRASH_ACTIONS
-        if kind == DOWNLOADS:
+        if kind == DOWNLOADS or kind == ROMS:
             return self.DOWNLOAD_ACTIONS
         if kind == "drawings":
             return self.PICTURE_ACTIONS
@@ -909,14 +951,36 @@ class FilesAppLayer(uitree_app.app_layer("files", "Files", files_page),
             s.use = "0" if self.used_rows else ""
             s.asking = "used"
         elif verb == "DEL":
-            res = self._store.delete(kind, name)
-            if self._persist(res):
+            self._delete(kind, name)
+
+    def _delete(self, kind, name, final=False):
+        """`name` into the Trash; where it can't go there a person is asked
+        first, and `final` is that answer: gone for good, unless the Trash
+        takes it by then."""
+        res = self._store.delete(kind, name, True) if final else self._store.delete(kind, name)
+        if res[1] is not None and res[1] is not NO_STORE and not final:
+            self.status = ""
+            self._final = (kind, name)
+            s.final_line = "%s can't go into the Trash." % name
+            s.asking = "final"
+        elif self._persist(res):
+            if final and not res[0]:
+                self.status = "Deleted"
+            else:
                 self._trashed.append((kind, res[0] or name))
                 s.untrash = True
                 self.status = "Moved to the Trash"
-                cur = self.cur
-                self._refresh()
-                self.cur = min(cur, len(self.rows) - 1)
+            cur = self.cur
+            self._refresh()
+            self.cur = min(cur, len(self.rows) - 1)
+
+    @_inside
+    def _delete_final(self):
+        s.asking = "none"
+        if self._final is not None:
+            (kind, name), self._final = self._final, None
+            self._delete(kind, name, True)
+        self._focus_cur()
 
     def _uses(self):
         self.used_rows = tuple(self._copies.usage(self.used_name))

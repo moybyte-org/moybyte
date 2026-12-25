@@ -44,7 +44,10 @@ to whoever called it.
     graduation detection.
   - **All seven Editor tabs lay out through their `*Layout` formulas on every
     canvas, the T-Deck's 320×240 included**, so the Editor reflows to any panel
-    or window size — **only a RUNNING CART is fixed at 320×240**.
+    or window size — **only a RUNNING GAME is fixed at its canvas (320×240
+    unless it declares one)**; an app that lays out (`_layout`, a UI tree)
+    takes the surface it runs on: the glass, its desk window, or the desk
+    Editor's Run slot.
   - **`ws.screen` is a read-only PROJECTION of the WM back-stack top**, not state.
     The visible/draw stack is memoized (zero per-frame list churn, #66).
   - **`WindowedWM` is host/P4 only and deliberately NOT staged to the S3.**
@@ -163,7 +166,8 @@ to whoever called it.
     sidecars.** Get Carts draws a cart the console holds through that same
     cache (`image.cart`, `uitree_pics.py`), never a fetch or a decode of its own.
   - **A FILE's DELETE moves it to `files/.Trash/`, restorable, and never confirms**; emptying
-    the Trash is Files' one verb that asks first (a `ui.dialog`). A CART has no
+    the Trash asks first (a `ui.dialog`), and so does a Delete of what can't go into it. On a page it is
+    the board's Trash (`web.md`), and what cannot go into it is asked about. A CART has no
     Trash: its delete removes the folder, so every route asks first in the
     same `ui.dialog`. WALL/GAME/wallpaper
     are **copy-on-use** — a kid's drawing is never mutated by being used

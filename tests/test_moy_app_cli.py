@@ -475,3 +475,27 @@ def test_network_on_a_lua_cart_is_an_error_that_names_http(tmp_path):
             'internet through "http"') in errors
     _manifest(cart, lambda m: m["moybyte"].update(permissions=["http"]))
     assert not [e for e in cli.check_cart(cart)[0] if "never granted" in e]
+
+
+def _front(warnings):
+    return [w for w in warnings if "kernel's front" in w]
+
+
+@pytest.mark.parametrize("tier", ["wasm", "lua"])
+def test_check_says_when_a_game_misses_the_kernels_front(tmp_path, tier):
+    """A game the console would play through its Python frame is told so,
+    by the console's own rule (cli.front_warnings over moy_play.census): a
+    new game is drawn by the kernel's front, and one that declares a
+    permission outside its set is not."""
+    pytest.importorskip("runtime.moy_play")
+    cart = _new(tmp_path, "g_" + tier, tier=tier, typ="game")
+    if tier == "wasm":                  # built: the rule reads its module
+        with open(os.path.join(cart, "main.wasm"), "wb") as f:
+            f.write(b"\0asm\x01\0\0\0")
+    assert _front(cli.check_cart(cart)[1]) == []
+
+    def add(man):
+        man.setdefault("moybyte", {}).setdefault("permissions", []).append("network")
+    _manifest(cart, add)
+    front = _front(cli.check_cart(cart)[1])
+    assert front and all("(permission)" in w for w in front), front

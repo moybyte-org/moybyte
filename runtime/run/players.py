@@ -335,13 +335,15 @@ import json
 
 import moy_play as _mp
 
-PROTO = 4
-PROTO_OLD = 3
+PROTO = 7
+PROTO_OLD = 4           # the oldest whose beacon is listed, as needing an update
+PORT_PROTO = 3          # what a port frame says (moy_match.h, THE PORT WIRE)
 T_BEACON, T_JOIN, T_START, T_INPUT, T_MSG, T_BYE, T_PORT, T_BEAM = 1, 2, 3, 4, 5, 6, 7, 8
 T_LOBBY, T_INVITE = 9, 10
 LOBBY_ROSTER, LOBBY_FULL, LOBBY_READY, LOBBY_LEAVE, LOBBY_CLOSE, LOBBY_BACK = 1, 2, 3, 4, 5, 6
 LOBBY_NONE, LOBBY_HOST, LOBBY_GUEST = 0, 1, 2
 ACT_NONE, ACT_LAUNCH, ACT_LOBBY, ACT_END = 0, 1, 2, 3
+BYE_LEFT, BYE_NO_START, BYE_STOPPED = 0, 1, 2   # moy_match.h's MOY_MATCH_BYE_*
 # A process's port (moy_match.h, PORTS): the sender rule it opens with, and
 # what the port calls answer where they fail.
 FROM_ANY, FROM_MATCH = 0, 1
@@ -370,19 +372,20 @@ START_TRIES = 12
 # (a live change desyncs the ring for good); not the default 526 (64 of 200
 # messages arrived at the default while every send said True), and room for a
 # bound beam's whole window between two polls (MOY_MATCH_BEAM_DRAIN); then
-# the PHY rate, after active() (an activation resets it to 1M; `phy`). The
+# the PHY rate, after active() (an activation resets it to 1M). The
 # station's power save is none on every board and is the idle ladder's to
 # rest (native/moy_net/moy_net.h), never the link's.
 RXBUF = 163840
-# The PHY rates (moy_net's names): a match's frames leave at 24M, a beam's at
-# 12M (docs/netplay_v1.md §4).
-MATCH_RATE = "RATE_24M"
-BEAM_RATE = "RATE_12M"
+# The PHY rate every frame leaves at (moy_net's name): above it whether a
+# frame arrives depends on its bytes, and a stalled match repeats the same
+# ones (docs/netplay_v1.md §4).
+LINK_RATE = "RATE_12M"
 DRAIN_MAX = 24
 
 
 def mask_of(state, buttons, player=None):
-    """An input's held buttons as one byte, in `buttons` order. `held`, not
+    """An input's held buttons as one mask, in `buttons` order (a cart's
+    order, cart_api.cart_buttons: a name of "" holds no bit). `held`, not
     `pressed`: both consoles derive edges from consecutive held masks."""
     m = 0
     bit = 1
@@ -458,30 +461,42 @@ class _SendIo:
         pass
 
 
-def _plain(v, depth):
+def _plain(v, depth, kinds=()):
     if v is None or isinstance(v, (bool, int, float, str)):
         return repr(v)
     if depth > 0 and isinstance(v, (list, tuple)):
-        return "[" + ",".join(_plain(x, depth - 1) or "?" for x in v) + "]"
+        return "[" + ",".join(_plain(x, depth - 1, kinds) or "?" for x in v) + "]"
     if depth > 0 and isinstance(v, dict):
         ks = [k for k in v if isinstance(k, (int, str))]
         ks.sort(key=repr)
-        return "{" + ",".join("%r:%s" % (k, _plain(v[k], depth - 1) or "?") for k in ks) + "}"
+        return "{" + ",".join("%r:%s" % (k, _plain(v[k], depth - 1, kinds) or "?")
+                              for k in ks) + "}"
+    if depth > 0 and type(v) in kinds:
+        # A cart's own object is the container of its fields.
+        return _plain(v.__dict__, depth, kinds)
     return None
 
 
-def world_text(ns):
+def world_text(ns, api=(), world=None):
     """A Python cart's world as text, for the desync check's world digest:
     every global that is data (names with a leading underscore are the
-    console's), three containers deep. Objects and functions are not the
-    world."""
+    console's), three containers deep, an object of a class the cart wrote
+    counting as the container of its fields. `api` names what the console
+    put in the namespace before the cart ran: its classes are not the cart's,
+    and nor are its objects and functions. `world` is the run's 2D world
+    (world2d.WorldRun) or None: its `stage`'s fields are the cart's data, its
+    actors its own digest."""
+    kinds = tuple(v for k, v in ns.items() if isinstance(v, type) and k not in api)
     out = []
     for k in sorted(ns):
         if k[:1] == "_":
             continue
-        t = _plain(ns[k], 3)
+        t = _plain(ns[k], 3, kinds)
         if t is not None:
             out.append(k + "=" + t)
+    if world is not None:
+        out.append("stage=" + _plain(world.stage.__dict__, 3, kinds))
+        out.append(world.text())
     return "\n".join(out)
 
 
@@ -538,7 +553,8 @@ class LockstepSession:
                     "last_peer_frame", "peer_need", "tick_ms", "delay_max", "raises",
                     "lowers", "peer_margin", "step_from", "tick_hz", "desync",
                     "desync_kind", "checks", "late_ms", "stall_ms", "slew_ms",
-                    "local_paused", "peer_paused", "lobby_id"):
+                    "local_paused", "peer_paused", "lobby_id", "frame_seed",
+                    "held", "pressed", "choice"):
             # self._m, never self.__dict__: on a board __dict__ is a copy
             # of the instance's attributes, made at every read.
             return getattr(self._m, name)
@@ -602,6 +618,28 @@ class LockstepSession:
         import random
         random.seed(self._m.frame_seed)
         return True
+
+    def told(self, ticks, digest):
+        """The game's own digest of its world after `ticks` of the match's
+        (`moybyte.match_digest`, moy_lockstep_told)."""
+        m = self._m
+        return bool(m.live and m.session == self.session and m.told(ticks, digest))
+
+    def tree(self, ticks, digest):
+        """The digest of the game's pages after `ticks` (`player_tree`,
+        moy_lockstep_tree)."""
+        self._m.tree(ticks, digest)
+
+    def hold(self):
+        """A tick this console's game has not taken its last by: a STALL,
+        counted as a missing input's (moy_lockstep_hold)."""
+        self._m.hold()
+
+    def choose(self, index):
+        """Row `index` of the game's own chosen on this console's pause card
+        (`menuitem`): the next frame sampled carries it, and both consoles'
+        games hear it as that frame starts (`choice`)."""
+        self._m.choose(index)
 
     def _apply(self, slot, mask):
         if slot is not None:
@@ -685,7 +723,9 @@ class Lobby:
         (self.role, self.id, self.host_mac, self.guest_mac,
          self.has_guest, self.guest_ready, self.joined, self.closed,
          self.full, self.host_name, self.guest_name, self.note,
-         self.cart_id, self.cart_version, self.host_ch) = row
+         self.cart_id, self.cart_version, self.host_ch,
+         self.file, self.file_size, self.file_hash, self.file_has, self.file_want,
+         self.file_module) = row
 
 
 class EspNowNet(NetService):
@@ -869,8 +909,6 @@ class EspNowLink:
     _beaming = False                    # ...and a beam (link_beam.Beam)
     _beam = None
     _ble_paused = False                 # idle BLE paused to free internal SRAM for Wi-Fi
-    _rate_match = None                  # the PHY rates the radio offers: a match's
-    _rate_beam = None                   # ...and a beam's (`phy`)
 
     # -- lifecycle --
     def start(self):
@@ -880,25 +918,7 @@ class EspNowLink:
         self._game = True
         if self._beaming and self._m is not None:
             self._m.beam_end()
-        up = self._up()
-        self.phy(False)
-        return up
-
-    def phy(self, beam):
-        """The PHY rate every frame leaves at: the match's MATCH_RATE or a
-        beam's BEAM_RATE. At 54M a frame's delivery depends on its bytes
-        and its pair of boards: from a Guition S3 some full frames never
-        arrive however often they are sent, and a T-Deck's match frames
-        reached a CoreS3 less often than at 24M (docs/netplay_v1.md §4)."""
-        rate = self._rate_beam if beam else self._rate_match
-        if rate is None or rate == self._rate:
-            return
-        self._rate = rate
-        if self.active and self.radio is not None:
-            try:
-                self.radio.config(rate=rate)
-            except Exception as exc:  # noqa: BLE001
-                print("Moybyte espnow rate:", exc)
+        return self._up()
 
     def _pause_idle_ble(self):
         """If NimBLE is running with no connected device, stop it to reclaim
@@ -945,10 +965,7 @@ class EspNowLink:
                 if kernel:
                     import moy_net
                     self.radio = moy_net.Link()
-                    self._rate_match = getattr(moy_net, MATCH_RATE, None)
-                    self._rate_beam = getattr(moy_net, BEAM_RATE, None)
-                if self._rate is None or self._game:
-                    self._rate = self._rate_match
+                    self._rate = getattr(moy_net, LINK_RATE, None)
                 try:
                     self.radio.config(rxbuf=RXBUF)      # BEFORE active(), never after
                 except Exception as exc:  # noqa: BLE001
@@ -1078,6 +1095,16 @@ class EspNowLink:
     def ports_open(self):
         return 0 if self._m is None else self._m.ports_open()
 
+    # -- the lobby's file (runtime/run/link_file.py) --
+    _file = None
+
+    def lobby_file(self):
+        f = self._file
+        if f is None:
+            from link_file import LobbyFile
+            f = self._file = LobbyFile(self)
+        return f
+
     # -- beaming a file (runtime/run/link_beam.py) --
     def beamer(self):
         b = self._beam
@@ -1141,6 +1168,10 @@ class EspNowLink:
             self._router = getattr(ws.input, "players", None)
         if self._beam is not None:
             self._beam.tend(ws)
+        if m.lobby_role and self.session is None:
+            self.lobby_file().tend(ws, self.lobby_info())
+        elif self._file is not None and self._file.checked is not None and not m.lobby_role:
+            self._file.tend(ws, None)
         self._say_channel(ws)
         s = self.session
         if s is not None:
@@ -1170,17 +1201,30 @@ class EspNowLink:
         act = m.action()
         if act is None:
             return
-        kind, title, why = act
+        kind, title, why, file_hash = act
         if kind == ACT_LAUNCH:
             ok = False
-            if self._launch is not None:
+            # A lobby's file (link_file.py): the copy of the bytes START names,
+            # None for a cart opened with none, False where this console has none.
+            path = self.lobby_file().launch_path(file_hash)
+            if self._launch is not None and path is not False:
                 try:
-                    ok = self._launch(ws, title)
+                    ok = self._launch(ws, title, path)
                 except Exception as exc:  # noqa: BLE001
                     print("Moybyte link launch failed:", exc)
+            pl = getattr(getattr(ws, "run", None), "player", None)
             if not ok and m.live:
-                print("Moybyte link: no cart named %r here" % title)
+                print("Moybyte link: no cart named %r here" % title if path is not False
+                      else "Moybyte link: not the host's file for %r" % title)
                 self.end_match(ws)
+            elif m.live and getattr(pl, "cart_error", None) is not None:
+                # The cart opened onto its panel (no memory for it, a load
+                # that raised): nothing here ticks the match, so this
+                # console leaves it, and the peer's End card says why.
+                print("Moybyte link: %r did not start here" % title)
+                self.end_match(ws, BYE_NO_START)
+                if getattr(getattr(pl, "netplay", None), "_m", None) is m:
+                    pl.netplay = None
             elif ok and why:
                 self._say_note(ws, why)
         elif kind == ACT_LOBBY:
@@ -1314,9 +1358,11 @@ class EspNowLink:
         self._host_cart = cart
         self._apply_rate(fps)
         self._apply_config(ws)
-        return bool(self._m.lobby_host(
-            title or "", cart_id or "", int(version or 0), int(size or 0),
-            self._ticks_ms()))
+        if not self._m.lobby_host(title or "", cart_id or "", int(version or 0),
+                                  int(size or 0), self._ticks_ms()):
+            return False
+        self.lobby_file().host(ws, cart)
+        return True
 
     def lobby_join(self, host_mac, lobby_id, title, cart_id="", version=0,
                    host_ch=0, fps=None):
@@ -1353,13 +1399,14 @@ class EspNowLink:
         if ws is not None:
             ws.netplay = None
 
-    def lobby_leave(self, ws=None):
-        """Leave or cancel the lobby."""
+    def lobby_leave(self, ws=None, module=False):
+        """Leave or cancel the lobby; `module`: over this console's module
+        for the lobby's file, which the host's lobby then says."""
         if self._m is not None:
             if self._view is not None:
                 self._view.release()
                 self._view = None
-            self._m.lobby_leave()
+            self._m.lobby_leave(module)
         if ws is not None:
             ws.netplay = None
 
@@ -1378,11 +1425,11 @@ class EspNowLink:
         return None if r is None else Lobby(r)
 
     def sessions_for(self, cart_id="", title=""):
-        """Hosted lobbies matching `cart_id` / `title`, plus proto-3 peers on
+        """Hosted lobbies matching `cart_id` / `title`, plus older peers on
         the same cart so Nearby can show them as needing an update."""
         out = []
         for p in self.peers.values():
-            if p.proto == PROTO_OLD:
+            if PROTO_OLD <= p.proto < PROTO:
                 if not title or p.cart == title:
                     out.append(p)
                 continue
@@ -1395,12 +1442,15 @@ class EspNowLink:
                 out.append(p)
         return out
 
-    def end_match(self, ws=None):
-        """Drop the match, and the console's reference to it."""
+    def end_match(self, ws=None, why=BYE_LEFT):
+        """Drop the match, and the console's reference to it; its BYE says
+        `why` (BYE_*)."""
         if self._m is not None:
+            # the match's end first: the view's close says a plain BYE
+            # where the session is still live
+            self._m.end(why)
             if self._view is not None:
                 self._view.close()
-            self._m.end()
         self._view = None
         if ws is not None:
             ws.netplay = None
@@ -1483,12 +1533,39 @@ def _cart_buttons():
     return CART_BUTTONS
 
 
-def launch_cart(ws, title):
-    """The guest's half: open the cart the host named. The kid may already be
-    playing it -- a match start or host restart re-runs it from frame zero,
-    where it shows. A cart that is only the open project (its run ended to
-    its caller, which on the desk closes its window) is opened again: a
-    re-run there has no place on screen, and nothing ticks its match."""
+def cart_titled(ws, title):
+    """(its place, the shelf's entry of the cart titled `title`), the one a
+    match's START names; (None, None) for none."""
+    want = (title or "").lower()
+    items = getattr(getattr(ws, "launcher", None), "items", ())
+    for i in range(len(items)):
+        it = items[i]
+        if it.get("path") and want and want == str(it.get("title") or "").lower():
+            return i, it
+    return None, None
+
+
+def start_players(ws):
+    """The players a run starts with, which `players()` answers in its
+    `_init`: a match's two, else the router's."""
+    run = getattr(ws, "run", None)
+    if getattr(getattr(run, "player", None), "netplay", None) is not None:
+        return 2
+    pr = getattr(getattr(ws, "input", None), "players", None)
+    return max(1, pr.count()) if pr is not None else 1
+
+
+def launch_cart(ws, title, path=None):
+    """The guest's half: open the cart the host named, opened with this
+    console's copy of the lobby's file at `path` where it names one
+    (link_file.py; its module's run, runtime/system/cart_modules.py). The
+    kid may already be playing it -- a match start or host restart re-runs
+    it from frame zero, where it shows, and a module's run that takes the
+    place of its cart's own main ends there (cart_modules.follows: the
+    guest joined from the library). A cart that is only the open project
+    (its run ended to its caller, which on the desk closes its window) is
+    opened again: a re-run there has no place on screen, and nothing ticks
+    its match."""
     want = (title or "").lower()
     if not want:
         return False
@@ -1498,18 +1575,23 @@ def launch_cart(ws, title):
     open_now = getattr(ws, "cart", None)
     procs = getattr(ws, "procs", None)
     if open_now and str(open_now.get("title") or "").lower() == want \
+            and open_now.get("opened") == path \
             and (procs is None or procs.front_shown()):
         return bool(ws.start(plan="nearby"))
-    items = getattr(ws.launcher, "items", [])
-    for i in range(len(items)):
-        it = items[i]
-        if not it.get("path"):
-            continue
-        if want == str(it.get("title") or "").lower():
-            ws.launcher.sel = i
-            ws.open(it, plan="nearby")
-            return True
-    return False
+    i, it = cart_titled(ws, title)
+    if it is None:
+        return False
+    if path is not None:
+        import cart_modules
+        import intents
+        it = cart_modules.run_of(it, intents.mime_of(path), path)
+        if it is None:
+            return False
+        if procs is None or procs.front_shown():
+            cart_modules.follows(it, open_now)
+    ws.launcher.sel = i
+    ws.open(it, plan="nearby")
+    return True
 
 
 def on_match_lobby(ws, title, why):

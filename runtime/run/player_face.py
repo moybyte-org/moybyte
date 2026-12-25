@@ -18,7 +18,8 @@ tree, as it does player.py.
 
 from array import array as _array
 
-from cart_api import CART_BUTTONS as _NET_BUTTONS
+from cart_api import CART_BUTTONS
+_NET_BUTTONS = CART_BUTTONS[:7]       # an app's UI reads the seven its engine knows (moy_ui)
 from moy_input import pointer_state as _pointer_state
 from system_api import look_app as _look_app
 import layout_base as _layout_base
@@ -80,9 +81,14 @@ class AppFace:
         self.pad = 0                  # X and Y the system menu pressed, for the run's next frame
 
     def reset(self):
-        """The run's frame of `ui` verbs ends: a start, an exit."""
+        """The run's frame of `ui` verbs ends: a start, an exit. What the
+        run bound goes with it: kept past its end, each is a block made in
+        the run that lasts wherever the gc heap then stood."""
         self.pl.ui = None
         self._uh = None
+        self._masks = None
+        self._cls = None
+        self._bg = None
         self.on_change = False
         self._pass = False
         self._drew = False
@@ -150,11 +156,13 @@ class AppFace:
         scale: the shell's where the app owns a surface of its own (the
         system canvas, or the canvas a window lends it, which carries no
         scale of its own), as `Player._layout_args` tells it; else the
-        canvas's. A game's is its window bit alone: the cart's look at
-        scale 1."""
+        canvas's. A game's is its window bit and the tap floor its pages'
+        rows meet: the cart's look at scale 1."""
         pl = self.pl
         ws = pl.ws
         f = _FACE_WINDOW if ws.windowed_chrome else 0
+        if _ui_draw.tap_floor():
+            f |= _FACE_TAP
         if pl._app_id is None:
             return f
         run = pl.run
@@ -162,8 +170,6 @@ class AppFace:
             f |= _FACE_DESK
         if pl._responsive:
             f |= _FACE_LOOK
-        if _ui_draw.tap_floor():
-            f |= _FACE_TAP
         fs = (ws.look.effective_font_scale() if run.app_full_canvas
               else getattr(run.canvas, "font_scale", 1))
         return f | (fs if fs > 1 else 1) << _FACE_FS_SHIFT

@@ -139,8 +139,8 @@ moybyte_patch_p4_clk_switch() {
 }
 
 # The ESP32-P4 USB host speed patch (the P4 boards with a USB host,
-# marker-guarded like the ones above). The P4's high-speed OTG controller has
-# no split transactions (ESP-IDF's DWC_OTG notes: OTG_SINGLE_POINT), so a
+# marker-guarded like the ones above). ESP-IDF's host driver makes no split
+# transactions on the P4's high-speed OTG controller, which can, so a
 # full- or low-speed keyboard or mouse receiver behind a high-speed hub is
 # never reached. The patch has the controller enumerate at full speed at most
 # (HCFG.FSLSSupp, set at every root port power-on, which follows the core's
@@ -161,6 +161,19 @@ moybyte_patch_p4_usb_fsls_only() {
   fi
 }
 
+# The USB host's reset recovery behind a hub (every board with a USB host,
+# marker-guarded like the ones above). ESP-IDF counts a hub port's recovery
+# delay from its reset's request, not from the reset's end, so a device that
+# needs its recovery is asked for its descriptor too soon and fails (fixed in
+# esp-usb 1.7.0, espressif/esp-usb issue 687; ESP-IDF's own copy has not).
+moybyte_patch_usb_ext_port_recovery() {
+  local f="${IDF_DIR}/components/usb/ext_port.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte: the reset recovery runs from the reset's end" "${f}"; then
+    echo "== applying USB hub port reset recovery patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/usb_ext_port_reset_recovery.patch"
+  fi
+}
+
 # The ESP32-P4 USB host's buffer fill and exec out of IRAM (the P4 boards
 # with a USB host, marker-guarded like the ones above). ESP-IDF marks the
 # host controller driver's _buffer_fill and _buffer_exec IRAM_ATTR, but their
@@ -172,6 +185,24 @@ moybyte_patch_p4_usb_hcd_buffer_flash() {
   if [ -f "${f}" ] && ! grep -q "Moybyte: the buffer fill and exec run from flash" "${f}"; then
     echo "== applying P4 USB host buffer-fill-from-flash patch"
     patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_usb_hcd_buffer_flash.patch"
+  fi
+}
+
+# A tick's wake reaches the other core at once (every two-core board). Core 0
+# alone counts ticks. For a task pinned to core 1 whose delay or timeout ends,
+# ESP-IDF's xTaskIncrementTick sets a flag that core 1 reads in its own tick,
+# which runs half a period after core 0's: 5 ms at the boards' 100 Hz, in which
+# core 1 goes on with its idle task or a task of lower priority. Every other
+# wake in the kernel interrupts the core it is for, and with the patch the
+# tick's does too: one interrupt a tick at most, only for a task that goes
+# before what core 1 runs, sent when the kernel's lock is released. ESP-IDF has
+# the wait in every branch from 5.3 to master (looked at 2026-12-23) and its
+# documents do not name it.
+moybyte_patch_tick_wakes_other_core() {
+  local f="${IDF_DIR}/components/freertos/FreeRTOS-Kernel/tasks.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte: a tick interrupts the core" "${f}"; then
+    echo "== applying FreeRTOS tick-wakes-the-other-core patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/esp_freertos_tick_wakes_other_core.patch" || exit 1
   fi
 }
 
@@ -218,6 +249,57 @@ moybyte_patch_sdspi_stack_bounce() {
   fi
 }
 
+# The ESP32-S3's AES DMA off PSRAM (patches/esp_aes_dma_psram_bounce.patch):
+# ESP-IDF runs AES (every GCM, CTR and CCM of mbedTLS: the webhost's seals,
+# TLS, the apps' crypto rows) through the AES unit's DMA, which on the S3 it
+# lets read and write PSRAM directly. The patch moves a PSRAM buffer through
+# one 512-byte internal block the CPU copies through the cache, a piece at a
+# time, under the AES unit's lock: no allocation per operation, where ESP-IDF's
+# own bounce for a misaligned buffer allocates its pieces (one such allocation
+# failed under the browser console's load and ended a sealed answer on the
+# T-Deck, 2026-12-20). The T-Deck's sealed /carts.json carried
+# records whose tags did not verify, in bursts under load, made on the
+# webhost's PSRAM stack (2026-12-19). Only an S3 with PSRAM compiles the
+# patched branch: a P4's AES DMA takes the cache-line path above it, and a
+# board without PSRAM leaves CONFIG_SPIRAM off. Reads IDF_DIR, REPO_ROOT.
+moybyte_patch_aes_dma_psram_bounce() {
+  local f="${IDF_DIR}/components/mbedtls/port/aes/dma/esp_aes_dma_core.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte (patches/esp_aes_dma_psram_bounce.patch)" "${f}"; then
+    echo "== applying AES DMA PSRAM bounce patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/esp_aes_dma_psram_bounce.patch" || exit 1
+  fi
+}
+
+# The ESP32-P4 FPU-state patch (every P4 board, marker-guarded like the ones
+# above). ESP-IDF gives the FPU to the task whose FPU instruction traps, and
+# restores its registers when it has used the FPU before. A task's first use
+# finds what the last owner left in f0..f31 and fcsr: for two native modules
+# (native/moy_elf/moy_umode.h), one process reads another's. The patch zeroes
+# them there.
+moybyte_patch_p4_fpu_first_use() {
+  local f="${IDF_DIR}/components/freertos/FreeRTOS-Kernel/portable/riscv/portasm.S"
+  if [ -f "${f}" ] && ! grep -q "Moybyte P4: a task's first use finds the registers zeroed" "${f}"; then
+    echo "== applying P4 FPU-state patch (the registers zeroed at a task's first use)"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_fpu_zeroed_at_first_use.patch" || exit 1
+  fi
+}
+
+# The ESP32-P4 vector-unit-state patch (every P4 board, over the FPU's above).
+# ESP-IDF saves the vector unit's (PIE) registers when another task of the core
+# uses it. v5.5.6's save leaves q3 out and its restore writes SAR and
+# FFT_BIT_WIDTH each into the other's register (ESP-IDF master has both fixed),
+# and neither keeps CFG. The patch keeps the whole state, in the same 216
+# bytes, and zeroes it at a task's first use, so two processes that use the
+# unit (native/moy_elf/moy_umode.h, THE LAZY COPROCESSORS) neither corrupt nor
+# read each other's.
+moybyte_patch_p4_pie_state() {
+  local f="${IDF_DIR}/components/freertos/FreeRTOS-Kernel/portable/riscv/portasm.S"
+  if [ -f "${f}" ] && ! grep -q "Moybyte P4: the last 8 bytes, as ESP-IDF master packs them" "${f}"; then
+    echo "== applying P4 vector-unit-state patch (PIE kept whole, zeroed at first use)"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_pie_state_kept_whole.patch" || exit 1
+  fi
+}
+
 # esp_lcd's SPI colour write without the bus acquire (#66,
 # patches/esp_lcd_tx_color_noacquire.patch): a continuation write (lcd_cmd < 0)
 # is queue-only, but esp_lcd still calls spi_device_acquire_bus first, which
@@ -232,6 +314,21 @@ moybyte_patch_esp_lcd_tx_color() {
   fi
 }
 
+# A block cut from the high end of the heap's free space
+# (patches/esp_heap_aligned_alloc_top.patch): heap_caps_aligned_alloc_top, on
+# TLSF's own trim of a free block's front. ESP-IDF's heap cuts every block from
+# the low end, so the layers and gc areas moy_pages takes (2 MB each on a P4)
+# stood among the small blocks that last and left PSRAM in pieces when they
+# went (native/moy_pages/moy_pages_esp.c, which does not build without it).
+# Reads IDF_DIR, REPO_ROOT.
+moybyte_patch_heap_alloc_top() {
+  local f="${IDF_DIR}/components/heap/multi_heap.c"
+  if [ -f "${f}" ] && ! grep -q "multi_heap_aligned_alloc_top" "${f}"; then
+    echo "== applying the heap's high-end allocation patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/esp_heap_aligned_alloc_top.patch" || exit 1
+  fi
+}
+
 # Every ESP-IDF patch a board takes, onto IDF_DIR: what the board image's tree
 # is made with (tools/ci_image/Dockerfile). The tree is one for every board, on
 # a machine too (the boards reuse the P4's checkout), so each board builds
@@ -242,14 +339,20 @@ moybyte_patch_esp_lcd_tx_color() {
 moybyte_idf_patches() {
   moybyte_patch_esp_lcd_tx_color
   moybyte_patch_psram_retune
+  moybyte_patch_tick_wakes_other_core
   moybyte_patch_sdspi_stack_bounce
+  moybyte_patch_aes_dma_psram_bounce
   moybyte_patch_p4_dsi_underrun
   moybyte_patch_p4_ppa_srm_mb_order
   moybyte_patch_p4_ppa_trans_context
   moybyte_patch_p4_coredump_dram
   moybyte_patch_p4_heap_low_sram
+  moybyte_patch_heap_alloc_top
   moybyte_patch_p4_clk_switch
   moybyte_patch_p4_restart_system
+  moybyte_patch_p4_fpu_first_use
+  moybyte_patch_p4_pie_state
   moybyte_patch_p4_usb_fsls_only
   moybyte_patch_p4_usb_hcd_buffer_flash
+  moybyte_patch_usb_ext_port_recovery
 }

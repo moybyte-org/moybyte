@@ -67,17 +67,23 @@ moybyte_patch_native_code_psram
 # (moybyte_patch_native_code_psram above).
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
+# A socket's waits are named, and a name's lookup is off the watchdog
+# (tools/patch_socket_wait.py).
+moybyte_patch_socket_wait
 # DECLINED moybyte_patch_code_save -- MOY_CODE_SAVE (a console saving its own compiles, #320) is the console boards'; this headless board runs no game cart and its header does not carry it
 # DECLINED moybyte_patch_native_in_place -- it runs the machine code of a copy this board saves (MOY_CODE_SAVE), which it does not
 #
 # An equal-length slice store moves no tail: every board takes it, and
 # tools/patch_slice_store.py carries the measurement.
 moybyte_patch_slice_store
+# A recursion at its limit keeps the stack its C needs: every board takes it
+# (tools/patch_stack_margin.py).
+moybyte_patch_stack_margin
 # DECLINED moybyte_patch_fatfs_lfn -- the long-name buffer on the stack, for a
-# re-entrant oofatfs: the Zero runs no program on a task of its own, so its
-# FatFS stays the port's, unlocked.
-# A FAT file's close is final: every board takes it (tools/patch_fatfs_close.py).
-moybyte_patch_fatfs_close
+# re-entrant oofatfs: no card and no drive mounts here, so the image carries
+# no FAT (mpconfigboard.h).
+# DECLINED moybyte_patch_fatfs_close -- no FAT file to close, for that reason.
+# DECLINED moybyte_patch_fatfs_names -- no FAT name, for that reason.
 # A found extensible built-in enters sys.modules: every board takes it,
 # and tools/patch_import_cache.py carries the measurement.
 moybyte_patch_import_cache
@@ -126,6 +132,9 @@ moybyte_patch_usj_improv
 #    request. Taken the day something here allocates at a rate, with the
 #    rebuild and the boot check that costs.
 #
+# DECLINED moybyte_patch_actor_value -- the 2D world's actors as values, for a
+#    board that runs carts; this one denies moy_world.
+#
 # DECLINED moybyte_patch_map_load -- a hash map grown at three quarters full
 #    shortens the probe a missing attribute walks, paid for in heap on every
 #    map above twelve slots. It is bought per frame and this board has no
@@ -134,6 +143,9 @@ moybyte_patch_usj_improv
 # The mark rejects a word outside the heap's areas before it walks them:
 # every board takes it (tools/patch_gc_ptr_bounds.py, #363).
 moybyte_patch_gc_ptr_bounds
+# A sweep frees a grown area only when no block of it is live: every board
+# takes it (tools/patch_gc_empty_area.py, #389).
+moybyte_patch_gc_empty_area
 # The mark stack in PSRAM, 4096 deep: every board with PSRAM takes it
 # (tools/patch_gc_stack_psram.py, #363).
 moybyte_patch_gc_stack_psram
@@ -176,6 +188,9 @@ moybyte_patch_lwip_pcb_pool
 # DECLINED moybyte_patch_gc_grow_step -- the split heap's growth step cap, for
 #    a console whose canvas and layers share PSRAM with the heap; headless, this
 #    board has neither.
+# DECLINED moybyte_patch_gc_solo -- a big request's own area, given back to
+#    a C side whose canvas and layers share PSRAM with the heap; headless,
+#    this board has neither.
 # DECLINED moybyte_patch_gc_ledger -- the gc heap's areas as the PSRAM ledger's
 #    HEAP rows, as pages, held to a reserve: for a console whose canvas and
 #    layers share PSRAM with the heap; headless, this board has neither, and
@@ -201,10 +216,26 @@ moybyte_patch_lwip_pcb_pool
 # DECLINED moybyte_patch_p4_clk_switch -- an ESP32-P4 startup patch: the
 #    P4's CPU clock switch. This board is an ESP32-S3.
 
+# DECLINED moybyte_patch_p4_pie_state -- an ESP32-P4 FreeRTOS patch: the P4's
+# vector unit between tasks. This board is no P4.
+
+# DECLINED moybyte_patch_p4_fpu_first_use -- an ESP32-P4 FreeRTOS patch: the
+# P4's FPU between tasks. This board is no P4.
+
 # DECLINED moybyte_patch_p4_restart_system -- an ESP32-P4 restart patch: the
 # P4's SDMMC host's DMA, which this chip's boards do not use.
 
 # DECLINED moybyte_patch_sdspi_stack_bounce -- the board has no card.
+
+# A task on core 1 runs at the tick that ends its wait, not half a tick later
+# (the lib says why).
+moybyte_patch_tick_wakes_other_core
+moybyte_patch_heap_alloc_top
+
+# The AES DMA never touches PSRAM: a PSRAM buffer goes through internal DMA
+# memory (patches/esp_aes_dma_psram_bounce.patch), so a seal made on a PSRAM
+# stack opens.
+moybyte_patch_aes_dma_psram_bounce
 
 # DECLINED moybyte_patch_p4_usb_fsls_only -- the ESP32-P4 USB host's bus
 # speed. This board is an ESP32-S3, with no USB host.
@@ -215,6 +246,9 @@ moybyte_patch_lwip_pcb_pool
 #
 # DECLINED moybyte_patch_hosted_rx_psram -- ESP-Hosted's SDIO transport, the
 # P4s' C6 link; this board's radio is on-die and no ESP-Hosted transport is built.
+
+# DECLINED moybyte_patch_usb_ext_port_recovery -- the USB host's reset
+# recovery behind a hub. This board has no USB host.
 
 # DECLINED moybyte_patch_esp_hosted_bump -- the ESP-Hosted 2.12.12 bump. That
 #    component is the P4's radio (a C6 slave over SDIO); this board's WiFi is

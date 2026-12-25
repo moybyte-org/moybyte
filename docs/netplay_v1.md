@@ -59,8 +59,9 @@ the packets lost. The tape is first-write-wins at both ends, and every frame up
 to the sampling lead is written before a packet carries it.
 
 **Redundancy instead of retransmit, and the window must chase the peer.** Every
-packet repeats the last few frames of input (a mask is one byte, so it is free,
-and a drop heals on the next packet rather than a round trip — the
+packet repeats the last few frames of input (a mask is two bytes, a cart's thirteen
+buttons in SPEC.md 7.3's order, and above them the row its player chose on the
+pause card, so it is free, and a drop heals on the next packet rather than a round trip — the
 acknowledgement lies, §4) and states **the frame its sender is still stuck on**.
 Fixed span is a deadlock: a console stalled past it drops out, and then each
 side waits on a frame the other has scrolled past. Two boards ran to frame ~150
@@ -191,14 +192,30 @@ and the first that disagrees prints `Moybyte link: OUT OF SYNC at frame N
 (inputs|worlds differ)` and puts "Out of sync" over whatever screen is up (the
 kernel's notice for a run it drives, the console's otherwise); the match plays
 on. The input half is always on and is C alone. The world half is the
-frame-aligned probe of §5 built in, and a diag: `link check on` on the dev
-channel of BOTH consoles, a digest only being compared against another (a
-Python cart's data globals as text, `players.world_text`; a Lua cart's by
-`moycore_lua_digest`; a compiled cart gives none). A cart that reads local
+frame-aligned probe of §5 built in, and for a Python or a Lua cart a diag:
+`link check on` on the dev channel of BOTH consoles, a digest only being
+compared against another (a Python cart's data globals as text,
+`players.world_text`, a world cart's `stage` and a digest of its actors with
+them; a Lua cart's by `moycore_lua_digest`). A game that knows
+its own world says it with no diag asked for, a compiled one as any other:
+`moybyte.match_digest(ticks, digest)`, a word over its state after `ticks` of
+the match (`docs/moy_cart_api.md`), which the checkpoint takes for the tick
+`MOY_MATCH_TOLD_LAG` before it. The checkpoint takes a game's UI tree pages for
+the same tick, with no diag either: `uit_digest` over their state, the focused
+stop, the item grids' cells and lift, the pages open and the timers pending
+(`moy_lockstep_tree`), mixed with the word the game said. A cart that reads local
 state on purpose -- Harpoon Pop's high score is each console's own `pmem` --
 reads as a world desync there. The check rides the input packet, so
 `MOY_MATCH_PROTO` went to 2 with it (3 with the step down's notice), and
 consoles on different protocols do not see each other.
+
+**A game's page in a match is both players'** (`docs/app_api_v1.md`, A game's
+pages). It steps inside the tick, from the two players' presses as the match
+applied them: a pass of the page for the first player, and one for the second
+where that one pressed. So either player opens it, works it and closes it, and
+nothing of it goes on the air. Focus moves through what the pass before drew,
+so each tick lays the page out on both consoles alike: as keys, with no tap
+floor, at scale 1, with no typed key, repeat or pointer.
 
 **Two consoles meet on one channel** (2026-11-06). ESP-NOW is heard only on
 the channel it is sent on, and a station associated to an AP -- SSH's while it
@@ -278,12 +295,34 @@ a live match is bound to its peer's address, and an input frame, a BYE or a
 `net` message from any other console is dropped; outside a match a `net`
 message is taken from a console heard beaconing this cart. A START or ROSTER is
 taken only from the host whose lobby this console joined and only with that
-lobby's id (`MOY_MATCH_PROTO = 4`); sitting on the same cart never auto-pairs,
-and protocol-3 beacons are listed in Nearby as `"needs an update"` and never
+lobby's id; sitting on the same cart never auto-pairs, and the beacons of an
+older protocol (from `MOY_MATCH_PROTO_OLD` on) are listed in Nearby as `"needs an update"` and never
 answered. A paused console sets `MOY_MATCH_IN_PAUSED` on its input packets (and
 resends every beacon tick while paused): the peer stalls without counting toward
 `MOY_MATCH_GIVE_UP`, while real silence past `MOY_MATCH_PEER_TTL_MS` clears the
 paused flag and triggers give-up normally.
+
+**A row of the game's own on the pause card is an input** (2026-12-24, #461).
+The card is outside the lockstep, so the row a player chooses (`menuitem`,
+`docs/moy_cart_api.md`) is not acted on there: the next frame that console
+samples carries it in the mask's three bits above the thirteen buttons
+(`MOY_MATCH_ROW_SHIFT`, `moy_lockstep_choose`), once, where a delay raised in
+that frame samples two. Both consoles' games hear it as that frame starts,
+player 0's row first where both chose. The packet is as long as it was; the
+protocol went to 7 with it, since a console that did not know the bits would
+play on without the row.
+
+**A native game plays a match one tick a message** (2026-12-22, #467). Its
+game runs on its own thread, and the console hands it frames as it takes
+them (`runtime/run/elf_run.py`), so in a match a tick waits until the game
+has read the last one (`ElfGame.lockstep_ready`): the console stalls as for
+a missing input (`moy_lockstep_hold`, counted toward `MOY_MATCH_GIVE_UP`,
+so a game that never reads its tick ends the match on both consoles), its
+frame loop, pause card and stop going on, and it still takes the game's
+presents (`moy_os_game_serve`). Each message carries every player's buttons
+and the frame's seed (`sdk/include/moybyte/frame.h`, THE SEATS), its
+milliseconds the tick's to the microsecond carried over, so both consoles'
+games read the same frames (`tests/test_elf_seats.py`, one of them slow).
 
 **A lobby holds a quiet member as long as a channel is followed**
 (2026-12-03). A host keeps its guest, and a guest its host, until no frame of
@@ -364,7 +403,14 @@ session on `ws.netplay` (a host `Restart Match` or guest `START`) across
 (the pause menu's Quit, a `leave`, a stopped link) sends T_BYE naming the
 session, `MOY_MATCH_BYE_SENDS` times since the air has no ack, and the peer
 opens the End card on its next poll instead of waiting for `MOY_MATCH_GIVE_UP`
-stalled retries. A BYE naming another session is dropped.
+stalled retries. A BYE naming another session is dropped. A console whose
+cart did not load at the match's start (no memory for it, a load that
+raised) leaves the same way, its BYE carrying one more byte
+(`MOY_MATCH_BYE_NO_START`, 2026-12-22): its own screen shows the cart's
+panel, and the peer's End card reads "<name> couldn't start the game". One
+whose cart raises or is ended by the runaway watch in the match does too
+(`MOY_MATCH_BYE_STOPPED`, 2026-12-23): "<name>'s game stopped". A console
+that does not know the byte reads a leave.
 
 **The match's player slots go with it** (2026-11-27). A session registers
 both of its players' slots on the console's router, and a registered slot
@@ -414,17 +460,21 @@ either field, and the kernel's loop writes both from its own match
   in BEFORE `active(True)` — reconfiguring the ring live desyncs it until a full
   activation cycle — and the PHY rate after. At the 526-byte default, 64 of 200
   messages arrived while `send(sync=True)` answered True for every one.
-- **A match sends at 24M** (2026-11-27, on glass). A bench of 26-byte
-  frames of varied bytes, the size of a match's inputs, from a T-Deck to a
-  CoreS3 delivered 89–90% at 54M against 99–100% at 24M and 97% at 12M; the
-  other way every rate delivered all but a frame or two. In a Brick Siege
-  match at 54M the T-Deck's losses came in bursts, and both consoles
-  stalled together through them. `players.MATCH_RATE` names it, and
-  `BEAM_RATE` the beam's 12M below. Between a CoreS3 and a Waveshare P4
-  (2026-12-16, #350's table, `tools/link_bench.py`), no PHY rate from 1M
-  to 54M and no transmit ceiling from 8.5 to 20 dBm moved delivery past
-  the bench's spread, and 24M at the radio's full power kept over 95% both
-  ways, so a match keeps it. **A station whose join lowered its
+- **Every frame leaves at 12M** (`players.LINK_RATE`, 2026-12-23, on glass).
+  Above it whether a frame arrives depends on its bytes. A Guition S3's 54M
+  frames reach a T-Deck and a Waveshare P4 by content: a given full frame
+  arrives nearly every time or never, whatever the number of sends, and the
+  same frames all arrive at 12M and at 6M (2026-11-19, #7). At 24M a match
+  between that S3 and that P4 ended "Lost" in four of eight: two consoles that
+  wait for each other repeat the same few bytes, the S3's no longer arrived
+  while its beacons did and it heard the P4 throughout, and the match gave up
+  some five seconds later; the S3's rate changed to 12M in such a stall, the
+  match went on within 0.3 s. Between a T-Deck and a CoreS3 varied 26-byte
+  frames arrived 97% of the time at 12M against 99–100% at 24M (2026-11-27),
+  a loss the inputs' redundancy heals, and between a CoreS3 and a Waveshare
+  P4 no PHY rate from 1M to 54M and no transmit ceiling from 8.5 to 20 dBm
+  moved delivery past the bench's spread (2026-12-16, #350's table,
+  `tools/link_bench.py`). **A station whose join lowered its
   transmit power sends at 1M** whatever either asks (2026-11-30, on glass,
   `moy_link_rate`): a C3 Super Mini that had joined below full power sent
   24M and 12M frames a T-Deck on its channel all but never heard while its
@@ -441,16 +491,6 @@ either field, and the kernel's loop writes both from its own match
   and under half at 17 and 16, all of them from 15 dBm down, and its 1M
   frames all arrived at 20 dBm; so a page it served could beam to no
   console. Its station keeps full power, which its router needs.
-- **At 54M a frame's delivery depends on its bytes, so a beam sends at 12M**
-  (2026-11-19, on glass, #7). A Guition S3's 54M frames reach a T-Deck and a
-  Waveshare P4 by content: a given full frame arrives nearly every time or
-  never, whatever the number of sends, and the same frames all arrive at 12M
-  and at 6M. A match's frame carries the inputs the last one did, so a lost
-  one costs a stall at worst, but a beam resends the same bytes: a report
-  whose bitmap was all ones never bound its sender, and a chunk of the wrong
-  bytes would stall a file for good. `EspNowLink.phy` gives the radio
-  `RATE_12M` while a beam holds it and the match's `RATE_24M` back when a
-  game takes it; at a beam's pace the air time of 12M is not what bounds it.
 - **The receive ring is the kernel's** (`native/moy_net/moy_link.c`, since
   2026-10-07). The port's modespnow committed a record in three ring puts while
   its reader waited only for the header, so a busy drain catching one
@@ -493,7 +533,7 @@ one parser of its own (`native/moy_lua/moy_strtof.c`).
 T-Deck, the Guition S3, the CoreS3 SE, the Waveshare P4, and the page either Zero serves,
 which plays on its board's radio (below). The Guition P4's C6 runs Guition's
 factory slave with no ESP-NOW shim, so its link comes up inactive (its
-README). The three S3s talk to their own silicon. The Waveshare P4 has none of its
+README) and Multiplayer says "This console can't play over the radio". The three S3s talk to their own silicon. The Waveshare P4 has none of its
 own and reaches the C6 over ESP-Hosted 2.12.12's custom RPC through
 `native/p4/moy_c6` — seventeen
 `esp_now_*` wrappers plus the rate lever, under the same link protocol the S3s
@@ -673,6 +713,32 @@ by, and with them a beam into that console stopped the C6 answering a few
 seconds in, until the console's watchdog restarted it. A game's stop takes its cart out of the beacon
 (`EspNowLink.stop`), so the radio a beam brings up at the home invites
 nobody to the last game.
+
+A lobby's file (`docs/netplay_lobby_2026-12.md` §3.7) crosses as a beam
+between the lobby's host and the guest that lacks it, each dealing with the
+other alone: the offer is marked as made to one console, so a console in a
+receive state its person opened never holds it, and the guest's person is
+asked ("Get <name>?") before a byte crosses; it lands where the host keeps
+it among the person's files, beside a different file of that name
+(`tests/test_lobby_file.py`).
+
+**The file's module is the same on both consoles, or there is no match**
+(2026-12-23). Equal bytes are one game only where what plays them is one
+too: two versions of an emulator's module differ by a few cycles, and the
+two games drift apart with nothing said. So a module states a number in its
+cart's manifest (`match`, `runtime/system/cart_modules.py`), one for all its
+builds, and the ROSTER ends with the number of the host's module for the
+file. A guest compares it with its own module's for that file as the ROSTER
+first names it, before it looks for the file or is asked about one, and
+where they differ, or only one of the two states a number, it leaves the
+lobby: "Both consoles need the same version of <title>", which its LEAVE has the
+host's lobby say too. Two carts that
+state none are matched by the file alone. A console before protocol 6 has
+no such field and never reaches it: its beacon is listed as "needs an
+update", and it ignores a protocol 6 one. So two consoles of
+different protocols play no game together, the ones with no file included,
+until both are updated: a refusal that says so is the price of never drifting
+apart in silence.
 
 `tests/test_link_beam.py` is the net: two consoles over a lossy, reordering
 air, a file of several megabytes against the beam's fixed RAM and one

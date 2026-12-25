@@ -36,7 +36,7 @@ BOOT_LOOP_STARTS = 4
 # what its mpconfigboard.h declares, and whether a finger picks on it.
 CONSOLES = {
     "tdeck": (320, 240, 0, 1),
-    "guition_s3": (480, 320, 0, 1),
+    "guition_s3": (320, 480, 0, 1),
     "p4": (1024, 600, 0, 0),
     "guition_p4": (1280, 800, 270, 0),
     "elecrow_p4": (1024, 600, 0, 0),

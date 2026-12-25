@@ -71,6 +71,12 @@ moybyte_patch_p4_coredump_dram
 #     lib says why).
 moybyte_patch_p4_restart_system
 
+#     The FPU's registers zeroed at a task's first use (the lib says why).
+moybyte_patch_p4_fpu_first_use
+
+#     The vector unit's state kept whole between tasks (the lib says why).
+moybyte_patch_p4_pie_state
+
 #     The low SRAM's heap priority on a rev < v3 P4 (the lib says why).
 moybyte_patch_p4_heap_low_sram
 
@@ -88,6 +94,14 @@ moybyte_patch_p4_usb_fsls_only
 #     The USB host controller driver's buffer fill from flash, not IRAM (the
 #     lib says why).
 moybyte_patch_p4_usb_hcd_buffer_flash
+
+# A task on core 1 runs at the tick that ends its wait, not half a tick later
+# (the lib says why).
+moybyte_patch_tick_wakes_other_core
+moybyte_patch_heap_alloc_top
+
+# The USB host's reset recovery behind a hub (the lib says why).
+moybyte_patch_usb_ext_port_recovery
 
 # 2c) moy_dsi needs esp_lcd, moy_ppa needs esp_driver_ppa (the P4 pixel
 #     accelerator) in the main component's REQUIRES.
@@ -114,6 +128,9 @@ moybyte_patch_native_code_free
 moybyte_patch_native_code_icache
 # A cart's native function raises where bytecode raises, and names its line.
 moybyte_patch_native_lines
+# A socket's waits are named, and a name's lookup is off the watchdog
+# (tools/patch_socket_wait.py).
+moybyte_patch_socket_wait
 # The save fields on RAM-compiled code alone (MOY_CODE_SAVE, #320).
 moybyte_patch_code_save
 # A saved copy's machine code runs in place from the code area (#320).
@@ -148,23 +165,34 @@ moybyte_patch_gc_meters
 # The mark rejects a word outside the heap's areas before it walks them:
 # every board takes it (tools/patch_gc_ptr_bounds.py, #363).
 moybyte_patch_gc_ptr_bounds
+# A sweep frees a grown area only when no block of it is live: every board
+# takes it (tools/patch_gc_empty_area.py, #389).
+moybyte_patch_gc_empty_area
 # The mark stack in PSRAM, 4096 deep: every board with PSRAM takes it
 # (tools/patch_gc_stack_psram.py, #363).
 moybyte_patch_gc_stack_psram
 # An equal-length slice store moves no tail: every board takes it, and
 # tools/patch_slice_store.py carries the measurement.
 moybyte_patch_slice_store
+# A recursion at its limit keeps the stack its C needs: every board takes it
+# (tools/patch_stack_margin.py).
+moybyte_patch_stack_margin
 # FatFS's long-name buffer on the calling task's stack, which the re-entrant
 # oofatfs needs (mpconfigboard.h, tools/patch_fatfs_lfn.py).
 moybyte_patch_fatfs_lfn
-# A FAT file's close is final: every board takes it (tools/patch_fatfs_close.py).
+# A FAT file's close is final: every board that carries FAT takes it (tools/patch_fatfs_close.py).
 moybyte_patch_fatfs_close
+# A FAT volume's names are UTF-8: every board that carries FAT takes it
+# (tools/patch_fatfs_names.py).
+moybyte_patch_fatfs_names
 # A found extensible built-in enters sys.modules: every board takes it,
 # and tools/patch_import_cache.py carries the measurement.
 moybyte_patch_import_cache
 # A hash map grows at three quarters full: every console board takes it, and
 # tools/patch_map_load.py carries the measurement.
 moybyte_patch_map_load
+# A world's actor is a value (tools/patch_actor_value.py): every console takes it.
+moybyte_patch_actor_value
 # The VM's thread state in a `__thread` variable, not a FreeRTOS TLS slot
 # whose lookup masks interrupts: tools/patch_thread_state_tls.py carries the
 # P4 profile behind it.
@@ -216,6 +244,9 @@ moybyte_patch_gc_grow_step
 moybyte_patch_gc_ledger
 # DECLINED moybyte_patch_gc_split_reserve -- the reserve for a board without
 #    PSRAM; the PSRAM ledger holds this one's heap (moybyte_patch_gc_ledger).
+# A request of MOYBYTE_GC_SOLO_MIN or more grows an area of its own, which
+# the sweep frees once it dies (mpconfigboard.h, #389).
+moybyte_patch_gc_solo
 
 # DECLINED moybyte_patch_mdns_psram -- measured on the two S3s, whose internal
 # SRAM is the squeeze (#246); this board's mDNS keeps the component's statics.
@@ -233,6 +264,8 @@ moybyte_patch_tinyusb_msc_psram
 # entirely (200MHz or the DSI scan-out underruns -- see this dir's README).
 
 # DECLINED moybyte_patch_sdspi_stack_bounce -- its card is SDMMC (native/moy_sd), not sdspi.
+# DECLINED moybyte_patch_aes_dma_psram_bounce -- the S3's AES DMA path; a P4's
+#    AES DMA takes ESP-IDF's cache-line path, which the patch leaves alone.
 
 # ---------------------------------------------------------------------------
 # 3) Stage: the shared native modules (board.toml [native.shared] -- the

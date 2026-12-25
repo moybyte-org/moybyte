@@ -246,9 +246,6 @@ def doom_runs_with_the_vm_down(board, title="Doom", cycles=1, ctrl_c=False,
     lets it go. Returns each cycle's PSRAM (free, largest) after the stop and
     before the load."""
     import time
-    titles = board.pyval("[c['title'] for c in ws.carts.all]", strict=True)
-    if title not in titles:
-        pytest.skip("%s is not in this board's store" % title)
     line = board.cmd("vmstop force", wait_for="REMOTE vmstop")
     assert line is not None and "force" in line, line
     psram = []
@@ -311,9 +308,6 @@ def a_run_off_the_shelf_keeps_the_vm_for_its_place(board, title="Doom"):
     a run whose caller is a live Python surface), keeps the VM, and the run
     names the reason "place"."""
     import time
-    titles = board.pyval("[c['title'] for c in ws.carts.all]", strict=True)
-    if title not in titles:
-        pytest.skip("%s is not in this board's store" % title)
     line = board.cmd("vmstop force", wait_for="REMOTE vmstop")
     assert line is not None and "force" in line, line
     try:
@@ -458,6 +452,55 @@ def a_big_buffer_the_heap_cannot_give_whole_is_pages(board):
     assert kept == 0, "%d bytes of the window stayed mapped after its free" % kept
 
 
+# A big transient at the idle desk (#389, tools/patch_gc_solo.py): a request
+# larger than the heap's largest gap, whatever the session before it grew,
+# grows an area of its own, small objects made and kept while it lives go
+# elsewhere, and once it dies a collect gives its area back. The heap's areas
+# are the PSRAM ledger's heap kind. (areas before, with it, after it died, its
+# bytes); None without the ledger.
+_SOLO = """
+import gc, moy_mem
+def _solo():
+    kinds = [k for k in range(moy_mem.KINDS) if moy_mem.kind_name(k) == "heap"]
+    if not kinds:
+        return None
+    gc.collect()
+    before = moy_mem.held(kinds[0])
+    n = max(a[4] for a in gc.area_map()) + 64 * 1024
+    big = bytearray(n)
+    grown = moy_mem.held(kinds[0])
+    keep = [bytes(24) for _ in range(500)]
+    big = None
+    gc.collect()
+    after = moy_mem.held(kinds[0])
+    keep = None
+    return before, grown, after, n
+ws._g["_solo"] = _solo
+"""
+
+
+def a_big_transient_gives_its_area_back(board):
+    board.pyexec(_SOLO, strict=True)
+    try:
+        got = board.pyval("ws._g['_solo']()", strict=True, timeout=60)
+    finally:
+        board.pyexec("del ws._g['_solo']\nimport gc\ngc.collect()", strict=True)
+    if got is None:
+        pytest.skip("this board's gc heap is not the PSRAM ledger's")
+    before, grown, after, big = got
+    print("\nSOLO %s: gc areas %d KiB, %d with the transient, %d once it died"
+          % (glass.BOARD, before // 1024, grown // 1024, after // 1024))
+    assert grown >= before + big, "the transient did not grow the heap: %r" % (got,)
+    assert after <= before + 64 * 1024, (
+        "the heap's areas held %d bytes before a %d-byte transient and %d after it died"
+        % (before, big, after))
+
+
+@needs("console")
+def test_a_big_transient_gives_its_area_back(board):
+    a_big_transient_gives_its_area_back(board)
+
+
 def mem_reports_the_heap(board):
     line = board.cmd("mem", wait_for="REMOTE mem")
     assert line is not None and "live=" in line and "free=" in line, line
@@ -511,6 +554,58 @@ def test_the_control_center_leaves_the_vm_stack_room(board):
     assert min(lows) >= STACK_MARGIN, "the VM task's stack kept %s bytes free" % lows
 
 
+# What a recursion at its limit leaves the VM task: the stack check's reserve
+# (tools/patch_stack_margin.py, 4096) less the frame that runs between two
+# checks and the RuntimeError's own making. The C the deepest frame calls
+# runs in it; the port's stock margin left about 100 bytes here and a board
+# reset on "A stack overflow in task mp_task".
+RECURSION_LEAVES = glass.floor("RECURSION_LEAVES", 3072)
+# The depth a plain function still reaches from the dev channel's own depth.
+RECURSION_DEPTH = glass.floor("RECURSION_DEPTH", 32)
+
+_RECURSE = """
+import moy_kernel
+def _d1(n):
+    ws._g['_n'] = n
+    _d1(n + 1)
+def _d2(n, a=1, b=2, c=3):
+    x = a + n; y = [x, b]; z = {'k': y}
+    ws._g['_n'] = n
+    return _d2(n + 1, x, b, c) + len(z)
+class _T:
+    def walk(self, n):
+        ws._g['_n'] = n
+        try:
+            return self.walk(n + 1)
+        finally:
+            pass
+out = []
+for fn in (_d1, _d2, _T().walk):
+    moy_kernel.stack_watch(True)
+    try:
+        fn(0)
+    except RuntimeError:
+        pass
+    out.append((ws._g['_n'], moy_kernel.stack_watch(False)))
+ws._rec = out
+"""
+
+
+@needs("console")
+def test_a_recursion_at_its_limit_leaves_the_vm_task_its_reserve(board):
+    """Three shapes of runaway recursion (a plain call, one with locals and
+    containers, a method under try/finally) each end in RuntimeError with
+    the reserve still free under the deepest frame, and still reach a
+    working depth."""
+    board.pyexec(_RECURSE, strict=True, timeout=30)
+    got = board.pyval("ws._rec", strict=True)
+    board.pyexec("ws._rec = None", strict=True)
+    assert min(low for _n, low in got) >= RECURSION_LEAVES, (
+        "(depth reached, least stack free) by shape: %r" % (got,))
+    assert min(n for n, _low in got) >= RECURSION_DEPTH, (
+        "(depth reached, least stack free) by shape: %r" % (got,))
+
+
 @needs("console")
 def test_a_big_buffer_the_heap_cannot_give_whole_is_pages(board):
     a_big_buffer_the_heap_cannot_give_whole_is_pages(board)
@@ -543,18 +638,18 @@ def test_vm_stops_leave_psram_flat_and_the_routes_read_back(board):
 
 
 @needs("console", "wasm", "vm_stop")
-def test_doom_runs_with_the_vm_down(board):
-    doom_runs_with_the_vm_down(board, hold_link=True)
+def test_doom_runs_with_the_vm_down(board, doom):
+    doom_runs_with_the_vm_down(board, doom, hold_link=True)
 
 
 @needs("console", "wasm", "vm_stop")
-def test_a_ctrl_c_during_a_stopped_run_reaches_a_vm(board):
-    doom_runs_with_the_vm_down(board, ctrl_c=True)
+def test_a_ctrl_c_during_a_stopped_run_reaches_a_vm(board, doom):
+    doom_runs_with_the_vm_down(board, doom, ctrl_c=True)
 
 
 @needs("console", "wasm", "vm_stop")
-def test_a_run_off_the_shelf_keeps_the_vm_for_its_place(board):
-    a_run_off_the_shelf_keeps_the_vm_for_its_place(board)
+def test_a_run_off_the_shelf_keeps_the_vm_for_its_place(board, doom):
+    a_run_off_the_shelf_keeps_the_vm_for_its_place(board, doom)
 
 
 @needs("console", "wasm", "vm_stop")

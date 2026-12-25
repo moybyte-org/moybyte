@@ -441,6 +441,22 @@ int32_t moy_os_moy_files_restore(const char *kind, const char *name, void *resto
     return moy_os_call(37u, MOY_OS_HERE, a, 2, restored, restored_cap);   // files.restore
 }
 
+int32_t moy_os_moy_menuitem(int32_t index, const char *label) {
+    const moy_os_arg_t a[2] = {
+        { NULL, 0u, index, MOY_OS_ARG_INT },
+        { label, 0u, 0, MOY_OS_ARG_OPT },
+    };
+    return moy_os_call(175u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.menuitem
+}
+
+int32_t moy_os_moy_match_digest(int32_t ticks, int32_t digest) {
+    const moy_os_arg_t a[2] = {
+        { NULL, 0u, ticks, MOY_OS_ARG_INT },
+        { NULL, 0u, digest, MOY_OS_ARG_INT },
+    };
+    return moy_os_call(176u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.match_digest
+}
+
 // Retired 2026-11-08: one service model (docs/os_2026-11/processes.md section 1): a service's timer is the deadline it passes to poll, its events the messages it reads from its event descriptor.
 static int moy_os_retired_moy_timer_every(uint32_t period_us) {
     (void)period_us;
@@ -629,6 +645,10 @@ const moy_os_table_t moy_os_table = {
         (void *)moy_os_moy_files_restore,
         (void *)moy_os_moy_present_lut,
         (void *)moy_os_moy_game_sfx,
+        (void *)moy_os_moy_code_publish,
+        (void *)moy_os_moy_present_size,
+        (void *)moy_os_moy_menuitem,
+        (void *)moy_os_moy_match_digest,
     },
 };
 
@@ -772,4 +792,8 @@ const char *const moy_os_row_names[MOY_OS_ROWS] = {
     "moy_files_restore",
     "moy_present_lut",
     "moy_game_sfx",
+    "moy_code_publish",
+    "moy_present_size",
+    "moy_menuitem",
+    "moy_match_digest",
 };

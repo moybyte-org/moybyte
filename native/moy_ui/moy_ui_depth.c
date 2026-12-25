@@ -10,7 +10,7 @@
 
 #include "moy_kmem.h"
 
-#define MARKS_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
+#define MARKS_ALLOC(n) moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 
 #include "moy_canvas.h"
 #include "moy_shape.h"
@@ -224,7 +224,7 @@ static void moy_ui_depth_use_w(const char *name, size_t n, int light) {
         name = moy_theme_seed_names[0];
         n = strlen(name);
     }
-    moy_theme_look_t *look = moy_kalloc(sizeof(moy_theme_look_t),
+    moy_theme_look_t *look = moy_kalloc(sizeof(moy_theme_look_t), MOY_LIFE_BRIEF,
                                         MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK);
     if (look != NULL) {
         depth_of(d, look, name, n, light);
@@ -941,6 +941,16 @@ int moy_ui_focus_in(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int r, int
         *content = b;
     }
     *ink = -1;
+    if (moy_ui_skin_on(s)) {
+        // a game's skin: the focus block under the content, the selection's ink
+        if (!(flags & MOY_UI_MARK_INK) && !after) {
+            moy_ui_skin_paint(s, b, MOY_UI_SKIN_FOCUS, f);
+        }
+        dd_t d;
+        open_dd(s, &d, 0);
+        *ink = moy_ui_token(d.look, MOY_UI_T_SELECTION_INK);
+        return MOY_UI_OK;
+    }
     kind = clamp_kind(kind);
     const moy_ui_mark_t *k = moy_ui_mark_of(kind, MOY_UI_MS_FOCUS);
     const moy_ui_mark_t *on = moy_ui_mark_of(kind, MOY_UI_MS_ON);
@@ -1081,7 +1091,7 @@ int moy_ui_current_in(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int r, i
     open_dd(s, &d, crossing);
     const moy_ui_mark_t *k = moy_ui_mark_of(clamp_kind(kind), MOY_UI_MS_ON);
     *ink = -1;
-    if (k->mark == MOY_UI_MK_NONE) {
+    if (k->mark == MOY_UI_MK_NONE || moy_ui_skin_on(s)) {   // a skin's parts draw their own on
         return MOY_UI_OK;
     }
     int back = (flags & MOY_UI_MARK_BACK) != 0;

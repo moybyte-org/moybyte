@@ -71,21 +71,6 @@ def _run(scenario, base, profile, outdir):
     return r.stdout, [j.strip().strip('"') for j in js]
 
 
-def _lan_address():
-    """This machine's address on its network (not loopback), or None: a page
-    there is not a secure context, as a dev server on the LAN is not."""
-    import socket
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        s.connect(("10.255.255.255", 1))
-        ip = s.getsockname()[0]
-    except OSError:
-        return None
-    finally:
-        s.close()
-    return None if ip.startswith("127.") else ip
-
-
 @pytest.mark.parametrize("host", ["loopback", "lan"])
 def test_a_cart_made_in_the_browser_survives_a_reload(tmp_path, host):
     """#193's done-when, in one run: make a cart on a STATIC host, close the
@@ -97,7 +82,7 @@ def test_a_cart_made_in_the_browser_survives_a_reload(tmp_path, host):
     profile = tmp_path / "chrome"          # fixed: OPFS lives in the profile
     server, base = _serve(port)
     if host == "lan":
-        ip = _lan_address()
+        ip = web_e2e.lan_address()
         if ip is None:
             server.terminate()
             pytest.skip("this machine has no address but loopback")
@@ -359,10 +344,10 @@ def test_a_theme_imports_under_its_own_name_byte_for_byte(tmp_path, monkeypatch)
         server.wait(timeout=10)
 
 
-def test_name_on_the_desk_survives_a_phone_keyboards_enter(tmp_path):
-    """Appearance → NAME… on the desk, the name typed and ENTERed the way a
-    phone's on-screen keyboard delivers them (#kbin's input event, then its
-    keydown): `custom` becomes the theme and the console keeps running. The
+def test_name_on_the_desk_survives_a_typed_enter(tmp_path):
+    """Appearance → NAME… on the desk, the name typed and ENTERed as
+    one-shot typed keys (the wire's `key` event, a key that is typed and
+    never held): `custom` becomes the theme and the console keeps running. The
     ENTER is the last event before the next draw, which then drew a focus
     on NAME…'s row after the row had gone (an IndexError, the page's
     "console crash")."""

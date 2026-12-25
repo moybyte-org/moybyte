@@ -113,6 +113,7 @@ class UpdateUI:
         self._upd_at = 0              # update screen: timestamp the install finished
         self._online_manifest = None  # the fetched update manifest dict
         self._addon = None            # the browser console add-on's fetch while it runs
+        self._no_console = False      # this update brings no browser console: the store has no room
         self._open = False            # the screen is open: a way out of it lets go (`close`)
         self._live = False            # the screen holds the radio for a check or a download
         # The version the last online check offered ("0.9"), which About's
@@ -216,7 +217,7 @@ class UpdateUI:
 
     def _start_download(self):
         """The download phase: first the browser console add-on the new image
-        names, installed beside this image's from the release's index
+        names, installed beside this image's from the offered release's index
         (runtime/carts/web_addon.py's `fetch`, the room for it and the image
         checked together), then the image (`_begin_image`). An add-on that
         fails fails the update."""
@@ -225,9 +226,10 @@ class UpdateUI:
             return
         self.ws.mark_dirty()
         self._upd_phase = "downloading"
+        self._no_console = False
         addon = getattr(self.ws, "addon", None)
         m = self._online_manifest
-        if addon is not None and addon.fetch(m, u.store_bytes(m)):
+        if addon is not None and addon.fetch(m, u.store_bytes(m), u.offer_index()):
             self._addon = addon
             return
         if addon is not None and addon.error:
@@ -518,6 +520,7 @@ class UpdateUI:
                 if addon.error:
                     self._addon_failed(addon)
                 else:
+                    self._no_console = addon.left_out()
                     self._begin_image()
                 return
             more = u.download_step()           # one chunk: socket -> slot (+ running sha256)
@@ -707,6 +710,8 @@ class UpdateUI:
             say(name[:24])
             say("%d KB" % (size // 1024))
             say("running: %s" % slot)
+            if self._no_console:
+                say("No room for the browser console")
             # One slot (moy_ota.INSTALLER_STAGED): the installer writes it.
             go, leave = ("Restart to install" if installer else "Install"), "Cancel"
         elif phase == "install":

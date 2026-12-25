@@ -642,7 +642,7 @@ class Notices:
         procs = ws.procs
         pl = ws.run.player
         if pl is not None and pl.pid == pid:
-            if not procs.handheld():
+            if ws.wm.desk_open():
                 ws.wm.bring_forward("desktop")
             elif ws.wm.top_is(ws.TASKS):
                 ws.close_tasks()

@@ -67,6 +67,13 @@
 // in: measured on the T-Deck 2026-11-04, Brick Siege collected once in 120 s
 // on the stock 1 MB step and on this one, three times on a 256 KB step.
 #define MOYBYTE_GC_GROW_MAX                 (512 * 1024)
+// A heap that keeps a quarter of the step free, in pieces too small for the
+// request, grows by one PSRAM page instead (tools/patch_gc_grow_step.py, #389).
+#define MOYBYTE_GC_GROW_GAP                 (64 * 1024)
+// A request of a PSRAM page or more that a collect cannot place grows an
+// area of its own size, which no smaller request is placed in and the sweep
+// frees once the request's object dies (tools/patch_gc_solo.py, #389).
+#define MOYBYTE_GC_SOLO_MIN                 (64 * 1024)
 // An area grown while a run reserves (a compiled or native cart's) whose free
 // tail reaches an eighth of the growth step gives that tail back at a sweep
 // (tools/patch_gc_shrink_tail.py, THE LENT AREAS, #386).
@@ -114,12 +121,14 @@
 #define MOY_SERIAL_RING_BYTES               (32768)
 
 // The kernel's recovery floor (native/moy_kernel): moy_axs's entry points, its
-// landscape 480x320 framebuffer in wire order (the module turns the bands onto
-// the portrait glass). Its input is the AXS15231's touch below (board.toml's [profile.touch]),
+// portrait 320x480 framebuffer in wire order, the glass's own and the
+// console's default (moy_axs ships it straight; turned to 480x320 by
+// Settings' Screen, board.toml's [panel] orientations, it is turned in the
+// band copy: moy_kernel_screen_w/h). Its input is the AXS15231's touch below (board.toml's [profile.touch]),
 // brought up by the floor on the kernel's bus.
 #define MOY_KERNEL_PANEL(fn)                moy_axs_k##fn
-#define MOY_KERNEL_PANEL_W                  (480)
-#define MOY_KERNEL_PANEL_H                  (320)
+#define MOY_KERNEL_PANEL_W                  (320)
+#define MOY_KERNEL_PANEL_H                  (480)
 #define MOY_KERNEL_PANEL_ROT                (0)
 #define MOY_KERNEL_PANEL_SWAP               (1)
 // The boot animation (native/moy_kernel/moy_boot.h): moy_axs's kblit, klend,
@@ -200,3 +209,8 @@
 // the T-Deck's mpconfigboard.h).
 #define MP_PLAT_EXEC_ROM                    moy_code_exec
 #endif
+
+// THE REGION (native/moy_kernel/moy_kmem.h), the kernel's blocks that last:
+// its high water over a full suite plus a fifth, in
+// whole 16 KiB (the readings: #456).
+#define MOY_KPOOL_REGION                    (464u * 1024u)

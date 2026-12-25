@@ -11,16 +11,21 @@
 
 // -- the engine's memory ---------------------------------------------------------
 // A block carries the size it was asked for in front of it, which is what
-// uit_mem counts. The kernel's small-block pool first (moy_kernel.h): a
-// node's text or a short list lives as long as its page, and cut from PSRAM's
-// one heap it landed at the start of the free run, after whatever was just
-// made there, and parted the run when that went (a Guition S3's soak, #389).
-// PSRAM next; internal SRAM only when PSRAM has none.
+// uit_mem counts. A node's text or a short list lives as long as its page:
+// PSRAM, internal SRAM only when PSRAM has none. Its lifetime is the engine's
+// that uit_use named: the binding names an engine at each of its calls and
+// again after each callback into Python, a document and a compiled run none.
 
 #define UIT_HEAD 8u
-#define UIT_PLACE (MOY_KMEM_SMALL | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
+#define UIT_PLACE (MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 
 static uint32_t mem_live, mem_peak, mem_blocks;
+static moy_life_t mem_life = MOY_LIFE_KEPT;
+
+void uit_use(const uit_t *e)
+{
+    mem_life = e != NULL && e->lasting ? MOY_LIFE_BOARD : MOY_LIFE_KEPT;
+}
 
 static void *mem_took(char *b, size_t n)
 {
@@ -39,23 +44,31 @@ static size_t mem_size(void *p)
     return n;
 }
 
-void *uit_malloc(size_t n)
+static void *mem_alloc(size_t n, moy_life_t life)
 {
-    char *b = moy_kalloc(n + UIT_HEAD, UIT_PLACE);
+    char *b = moy_kalloc(n + UIT_HEAD, life, UIT_PLACE);
     return b ? mem_took(b, n) : NULL;
 }
 
-void *uit_realloc(void *p, size_t n)
+void *uit_malloc(size_t n)
 {
-    if (!p)
-        return uit_malloc(n);
+    return mem_alloc(n, mem_life);
+}
+
+static void *mem_realloc(void *p, size_t n, moy_life_t life)
+{
     size_t was = mem_size(p);
-    char *b = moy_krealloc((char *)p - UIT_HEAD, n + UIT_HEAD, UIT_PLACE);
+    char *b = moy_krealloc((char *)p - UIT_HEAD, n + UIT_HEAD, life, UIT_PLACE);
     if (!b)
         return NULL;
     mem_live -= (uint32_t)was;
     mem_blocks--;
     return mem_took(b, n);
+}
+
+void *uit_realloc(void *p, size_t n)
+{
+    return p ? mem_realloc(p, n, mem_life) : uit_malloc(n);
 }
 
 void uit_mfree(void *p)
@@ -294,12 +307,14 @@ static int pool_puts(uit_t *e, const char *s)
 
 // -- the engine -----------------------------------------------------------------
 
-uit_t *uit_new(void)
+uit_t *uit_new(int lasting)
 {
+    mem_life = lasting ? MOY_LIFE_BOARD : MOY_LIFE_KEPT;
     uit_t *e = UIT_MALLOC(sizeof *e);
     if (!e)
         return NULL;
     memset(e, 0, sizeof *e);
+    e->lasting = lasting != 0;
     uit_buf_put(&e->pool, "", 0);       // offset 0 is the empty text
     e->ccur = -1;
     e->pane_cur = -1;
@@ -450,7 +465,7 @@ void uit_free(uit_t *e)
     UIT_FREE(e->conds); UIT_FREE(e->terms); UIT_FREE(e->nodes); UIT_FREE(e->props);
     UIT_FREE(e->btns); UIT_FREE(e->ids); UIT_FREE(e->prev); UIT_FREE(e->evs);
     UIT_FREE(e->drew); UIT_FREE(e->orders); UIT_FREE(e->want); UIT_FREE(e->drafts);
-    UIT_FREE(e->labels); UIT_FREE(e->tvl); UIT_FREE(e->rects); UIT_FREE(e->arr);
+    UIT_FREE(e->items); UIT_FREE(e->labels); UIT_FREE(e->tvl); UIT_FREE(e->rects); UIT_FREE(e->arr);
     UIT_FREE(e->car); UIT_FREE(e->cel); UIT_FREE(e->anc); UIT_FREE(e->mcells); UIT_FREE(e->err);
     uit_buf_free(&e->pool); uit_buf_free(&e->scratch); uit_buf_free(&e->evtext); uit_buf_free(&e->cells);
     uit_buf_free(&e->trace);
@@ -849,6 +864,28 @@ int uit_set_text(uit_t *e, int slot, const char *s, size_t n)
     return r;
 }
 
+int uit_offer_int(uit_t *e, int slot, int32_t v)
+{
+    if (!slot_ok(e, slot))
+        return UIT_E_ARG;
+    const uit_slot_t *S = &e->slots[slot];
+    if (!S->absent && S->i == v && S->f == (double)v)
+        return 0;
+    int r = uit_set_int(e, slot, v);
+    return r < 0 ? r : 1;
+}
+
+int uit_offer_text(uit_t *e, int slot, const char *s, size_t n)
+{
+    if (!slot_ok(e, slot))
+        return UIT_E_ARG;
+    const uit_slot_t *S = &e->slots[slot];
+    if (!S->absent && S->sn == n && (n == 0 || !memcmp(S->s, s, n)))
+        return 0;
+    int r = uit_set_text(e, slot, s, n);
+    return r < 0 ? r : 1;
+}
+
 int uit_absent(const uit_t *e, int slot)
 {
     return slot >= 0 && slot < e->nslots && e->slots[slot].absent;
@@ -866,6 +903,21 @@ int uit_set_absent(uit_t *e, int slot)
     S->ver++;
     e->dmoved = 1;
     return 0;
+}
+
+// A model's rows moved: its version, the frame's damage, and the removal rule for each list over it
+// with a cur= (settle); `from` >= 0 where they are the rows before it and rows appended from it.
+static void model_moved(uit_t *e, int slot, int from)
+{
+    e->dmoved = 1;
+    e->slots[slot].ver++;
+    for (int k = 0; k < e->nnodes; k++)
+        if (UIT_IS_LIST(e->nodes[k].kind) && e->nodes[k].slot == slot && e->nodes[k].cur >= 0) {
+            if (from >= 0)
+                uit_after_append(e, k, from);
+            else
+                uit_after_removal(e, k);
+        }
 }
 
 int uit_set_model(uit_t *e, int slot, int n, const char *cells, size_t len)
@@ -899,11 +951,76 @@ int uit_set_model(uit_t *e, int slot, int n, const char *cells, size_t len)
     S->at = at;
     S->cells_n = (uint32_t)len;
     S->nrows = n;
-    S->ver++;
-    // the removal rule, for each list over this model with a cur= (settle)
-    for (int k = 0; k < e->nnodes; k++)
-        if (UIT_IS_LIST(e->nodes[k].kind) && e->nodes[k].slot == slot && e->nodes[k].cur >= 0)
-            uit_after_removal(e, k);
+    model_moved(e, slot, -1);
+    return 0;
+}
+
+int uit_model_append(uit_t *e, int slot, int n, const char *cells, size_t len)
+{
+    if (slot < 0 || slot >= e->nslots || e->slots[slot].type != UIT_MODEL || n < 0)
+        return UIT_E_ARG;
+    if (n == 0)
+        return 0;
+    uit_slot_t *S = &e->slots[slot];
+    uint32_t base = S->cells ? S->cells_n : 0;
+    int was = S->nrows * S->nf, now = was + n * S->nf;
+    char *c = UIT_REALLOC(S->cells, (size_t)base + len + 1);
+    if (!c)
+        return UIT_E_NOMEM;
+    S->cells = c;
+    c[base] = 0;
+    uint32_t *at = UIT_REALLOC(S->at, sizeof(uint32_t) * (size_t)(now + 1));
+    if (!at)
+        return UIT_E_NOMEM;
+    S->at = at;
+    memcpy(c + base, cells, len);
+    c[base + len] = 0;
+    size_t p = 0;
+    for (int i = was; i < now; i++) {
+        if (p > len) {
+            c[base] = 0;
+            return uit_fail(e, UIT_E_ARG, UIT_MSG("model: %d cells short", "model %d"), now - i);
+        }
+        at[i] = base + (uint32_t)p;
+        p += text_len(c + base + p, len - p) + 1;
+    }
+    S->cells_n = base + (uint32_t)len;
+    S->nrows += n;
+    model_moved(e, slot, S->nrows - n);
+    return 0;
+}
+
+int uit_model_row(uit_t *e, int slot, int row, const char *cells, size_t len)
+{
+    if (slot < 0 || slot >= e->nslots || e->slots[slot].type != UIT_MODEL || row < 0 || row >= e->slots[slot].nrows)
+        return UIT_E_ARG;
+    uit_slot_t *S = &e->slots[slot];
+    int nf = S->nf, i0 = row * nf;
+    size_t L = 0;
+    for (int f = 0; f < nf; f++) {
+        if (L >= len)
+            return uit_fail(e, UIT_E_ARG, UIT_MSG("model: %d cells short", "model %d"), nf - f);
+        L += text_len(cells + L, len - L) + 1;
+    }
+    uint32_t a = S->at[i0], b = row + 1 < S->nrows ? S->at[i0 + nf] : S->cells_n;
+    uint32_t n = S->cells_n - (b - a) + (uint32_t)L;
+    if (n > S->cells_n) {
+        char *c = UIT_REALLOC(S->cells, (size_t)n + 1);
+        if (!c)
+            return UIT_E_NOMEM;
+        S->cells = c;
+    }
+    memmove(S->cells + a + L, S->cells + b, S->cells_n + 1 - b);
+    memcpy(S->cells + a, cells, L);
+    for (int j = i0 + nf; j < S->nrows * nf; j++)
+        S->at[j] = S->at[j] + (uint32_t)L - (b - a);
+    size_t p = 0;
+    for (int f = 0; f < nf; f++) {
+        S->at[i0 + f] = a + (uint32_t)p;
+        p += strlen(S->cells + a + p) + 1;
+    }
+    S->cells_n = n;
+    model_moved(e, slot, -1);
     return 0;
 }
 
@@ -1038,7 +1155,7 @@ static int check_fail(uit_t *e, const char *code, char *out);
 
 void uit_set_app(uit_t *e, int app)
 {
-    e->app = (uint8_t)(app != 0);
+    e->app = (uint8_t)app;
 }
 
 // Whether node `node` was given prop `name`.
@@ -1089,7 +1206,7 @@ int uit_node(uit_t *e, int kind, const char *key, int parent)
         return uit_fail(e, UIT_E_ARG, UIT_MSG("node %s: parent %d", "node %s %d"), key, parent);
     if (e->app) {
         char out[200];
-        int r = check_fail(e, uit_check_prop(uit_kind_names[kind], "", UIT_VC_APP, NULL, out, sizeof out), out);
+        int r = check_fail(e, uit_check_prop(uit_kind_names[kind], "", e->app > 1 ? UIT_VC_GAME : UIT_VC_APP, NULL, out, sizeof out), out);
         if (r)
             return r;
     }
@@ -1179,7 +1296,7 @@ const char *const uit_kind_names[UIT_KINDS] = {"", "page", "group", "label", "in
                                                "popover", "tools", "row", "status", "text_editor",
                                                "panes", "pane", "slot", "panel", "lent",
                                                "rule", "note", "grid", "bubble", "month", "toast", "cells",
-                                               "stepper", "hints"};
+                                               "stepper", "hints", "items"};
 
 static const char *const TONES[] = {"ink", "dim", "value", "danger"};
 static const char *const BKINDS[] = {"normal", "primary", "tonal", "danger", "toggle", "bar"};   // moy_ui's, then its bar item
@@ -1375,7 +1492,7 @@ static int api_check(uit_t *e, int kind, const char *name, const char *src)
                 return 0;
     }
     char out[600];
-    return check_fail(e, uit_check_prop(kn, name, e->app ? UIT_VC_APP : UIT_VC_ANY, src, out, sizeof out), out);
+    return check_fail(e, uit_check_prop(kn, name, e->app > 1 ? UIT_VC_GAME : e->app ? UIT_VC_APP : UIT_VC_ANY, src, out, sizeof out), out);
 }
 
 int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *repr)
@@ -1443,6 +1560,12 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
             return uit_fail(e, UIT_E_ARG, UIT_MSG("seg icons=%s: a seg over a row_of, after it", "seg %s"), src);
         model = e->slots[N->slot].model;
         tslot = &N->t_aux;
+    } else if (kind == UIT_TABS && !strcmp(name, "icons") && N->slot >= 0 &&
+               e->slots[N->slot].type == UIT_ROWOF) {
+        // tabs over a row_of: each row's icon before its word (an image's text a picture), a
+        // template over its model's rows
+        model = e->slots[N->slot].model;
+        tslot = &N->t_main;
     } else if ((kind == UIT_SEG || kind == UIT_TABS) && !strcmp(name, "text")) {
         // a seg or tabs over a row_of: each row's word, a template over its model's rows; a
         // seg bound to a row's field: its items, one a line, a template over that row
@@ -1544,7 +1667,7 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
                 return uit_check_fail(e, "T03", UIT_MSG("%s %s=%s is a %s, not an int", "%s %s %s %s"), uit_kind_names[kind], name, src,
                                       uit_type_name(T->type));
         } else if (!((kind == UIT_SEG || kind == UIT_TABS) && !strcmp(name, "text")) &&
-                   !(kind == UIT_SEG && !strcmp(name, "icons"))) {      // row words: any type
+                   !((kind == UIT_SEG || kind == UIT_TABS) && !strcmp(name, "icons"))) {   // row words: any type
             if (T->type == UIT_BOOL || T->type == UIT_MODEL)
                 return uit_check_fail(e, "T03", UIT_MSG("%s %s=%s is a %s, not a text", "%s %s %s %s"), uit_kind_names[kind], name, src,
                                       uit_type_name(T->type));
@@ -1777,10 +1900,19 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
     }
     if (!strcmp(name, "look") && kind == UIT_BUTTON) {
         // look="hero" (BT_HERO): the page's lead verb, half again a row's height, twice the pads, a
-        // wider least width
-        if (strcmp(src, "hero"))
-            return uit_fail(e, UIT_E_KIND, UIT_MSG("button look=%s: \"hero\"", "button look=%s"), src);
-        N->btn |= BT_HERO;
+        // wider least width; look="menu" (BT_MENU): a down chevron after its label, the menu it opens
+        if (strcmp(src, "hero") && strcmp(src, "menu"))
+            return uit_fail(e, UIT_E_KIND, UIT_MSG("button look=%s: \"hero\" or \"menu\"", "button look=%s"),
+                            src);
+        N->btn |= src[0] == 'h' ? BT_HERO : BT_MENU;
+        return add_prop(e, node, name, src, repr, PK_LIT, src[0] == 'h' ? 1 : 2);
+    }
+    if (!strcmp(name, "look") && kind == UIT_TABLE) {
+        // look="peek" (TB_PEEK): its rows run flat to its view's edge, the row the edge cuts
+        // drawn cut, no fade over it
+        if (strcmp(src, "peek"))
+            return uit_fail(e, UIT_E_KIND, UIT_MSG("table look=%s: \"peek\"", "table look=%s"), src);
+        N->lit |= TB_PEEK;
         return add_prop(e, node, name, src, repr, PK_LIT, 1);
     }
     if (kind == UIT_STEPPER && (!strcmp(name, "grow") || !strcmp(name, "tone"))) {
@@ -1918,7 +2050,7 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
     if (!strcmp(name, "bind")) {
         int s = uit_slot_find(e, src, strlen(src));
         int t = s < 0 ? 0 : e->slots[s].type;
-        int ok = kind == UIT_TOGGLE ? t == UIT_BOOL : UIT_IS_LIST(kind) || kind == UIT_HINTS ? t == UIT_MODEL
+        int ok = kind == UIT_TOGGLE ? t == UIT_BOOL : UIT_IS_LIST(kind) || kind == UIT_HINTS || kind == UIT_ITEMS ? t == UIT_MODEL
                  : kind == UIT_TABS ? t == UIT_ENUM || t == UIT_ROWOF
                  : kind == UIT_SEG ? t == UIT_ENUM || t == UIT_ROWOF : kind == UIT_SLIDER || kind == UIT_CELLS ? t == UIT_INT
                  : kind == UIT_FIELD ? t == UIT_TEXT : kind == UIT_TEXT_VIEW ? t == UIT_TEXT || t == UIT_MODEL : 0;
@@ -1928,6 +2060,16 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
             return uit_check_fail(e, "T03", UIT_MSG("%s bound to %s, which is a %s", "%s %s %s"), uit_kind_names[kind], src,
                                   uit_type_name(t));
         N->slot = (int16_t)s;
+        if (kind == UIT_ITEMS) {        // its cells' tile and count, int fields of the model
+            static const char *const FIELDS[] = {"tile", "count"};
+            for (int i = 0; i < 2; i++) {
+                int f = uit_field_find(e, s, FIELDS[i], strlen(FIELDS[i]));
+                if (f < 0 || e->slots[s].mf->ftype[f] != UIT_INT)
+                    return uit_check_fail(e, "T03", UIT_MSG("ui.items(%s): the model has no int field %s", "%s %s"),
+                                          src, FIELDS[i]);
+                *(i ? &N->mark : &N->cur) = (int16_t)f;
+            }
+        }
         return 0;               // the head, not a prop the dump lists
     }
     if (!strcmp(name, "labels") && (kind == UIT_SEG || kind == UIT_TABS)) {
@@ -1964,6 +2106,8 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
             N->lit |= NL_PICS;
         else if (kind == UIT_SLIDER && !strcmp(src, "blocks"))
             N->lit |= NL_BLOCKS;
+        else if (kind == UIT_SLIDER && !strcmp(src, "seek"))
+            N->lit |= NL_SEEK;
         return add_prop(e, node, name, src, repr, PK_LIT, N->lit);
     }
     if (kind == UIT_FIELD && (!strcmp(name, "max") || !strcmp(name, "commit") || !strcmp(name, "secret"))) {
@@ -1972,6 +2116,14 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
         else if (!strcmp(src, "True"))
             N->lit |= name[0] == 'c' ? NL_COMMIT : NL_SECRET;
         return add_prop(e, node, name, src, repr, PK_LIT, 0);
+    }
+    if (kind == UIT_FIELD && !strcmp(name, "selected")) {
+        // its whole text drawn selected while the condition holds: the next key replaces it
+        int c = uit_cond_compile(e, src, model);
+        if (c < 0)
+            return c;
+        N->cur = (int16_t)c;
+        return add_prop(e, node, name, src, repr, PK_COND, c);
     }
     if (kind == UIT_FIELD && (!strcmp(name, "edit") || !strcmp(name, "keys"))) {
         // edit="open": focus coming onto it begins its edit; keys="number": the on-screen
@@ -1985,6 +2137,15 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
             N->lit |= NL_NAME;
         return add_prop(e, node, name, src, repr, PK_LIT, 0);
     }
+    if (kind == UIT_ITEMS && (!strcmp(name, "cols") || !strcmp(name, "rows"))) {
+        int v = (int)strtol(src, NULL, 10);
+        if (v < 1 || v > UIT_ITEM_CELLS)
+            return uit_check_fail(e, "N01", UIT_MSG("ui.items %s=%s, not 1 to 64", "%s=%s"), name, src);
+        *(name[0] == 'c' ? &N->btn : &N->nbtn) = (uint16_t)v;
+        return add_prop(e, node, name, src, repr, PK_LIT, v);
+    }
+    if (kind == UIT_PAGE && (!strcmp(name, "world") || !strcmp(name, "back") || !strcmp(name, "rect")))
+        return add_prop(e, node, name, src, repr, PK_LIT, 0);       // a game's page (uit_page_game)
     if (kind == UIT_CELLS && !strcmp(name, "edge")) {
         if (!strcmp(src, "True"))
             N->lit |= NL_EDGE;
@@ -1996,7 +2157,7 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
         (!strcmp(name, "changed") && kind == UIT_FIELD) || (!strcmp(name, "cut") && kind == UIT_BUBBLE) ||
         (!strcmp(name, "close") && (kind == UIT_POPOVER || kind == UIT_ROW || kind == UIT_GROUP)) ||
         ((kind == UIT_MONTH || kind == UIT_STEPPER) && (!strcmp(name, "prev") || !strcmp(name, "next"))) ||
-        (kind == UIT_CELLS && !strcmp(name, "pick")) || (kind == UIT_PAGE && !strcmp(name, "shown"))) {
+        (kind == UIT_CELLS && !strcmp(name, "pick")) || (kind == UIT_ITEMS && !strcmp(name, "move")) || (kind == UIT_PAGE && !strcmp(name, "shown"))) {
         // on= (and close=, a month's or a stepper's prev=) in `on`; changed= (cut=, next=, a cells' pick=, a
         // page's shown=) in `changed`
         for (int a = 0; a < e->nacts; a++)
@@ -2400,6 +2561,20 @@ static void trim(void **p, int n, int *cap, size_t size)
 
 #define TRIM(e, arr, n, cap) trim((void **)&(e)->arr, (e)->n, &(e)->cap, sizeof *(e)->arr)
 
+// The kinds a page lays out a row tall at a game's scale (`h_row`).
+enum { UIT_ROW_H = 22 };
+static int is_row_tall(int kind)
+{
+    switch (kind) {
+    case UIT_ROW: case UIT_ROWS: case UIT_LINK: case UIT_BUTTON: case UIT_TOGGLE: case UIT_FIELD:
+    case UIT_SLIDER: case UIT_SEG: case UIT_CARDS: case UIT_TABLE: case UIT_INFO: case UIT_MENU:
+    case UIT_ITEMS:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 int uit_build_end(uit_t *e)
 {
     intern_drop(e);
@@ -2421,10 +2596,29 @@ int uit_build_end(uit_t *e)
         }
     }
     e->has_panes = 0;
+    int32_t gp[6];
+    if (uit_page_game(e, gp) && gp[0]) {
+        // a page the game runs under paints in its rect, and does not scroll: what the rect cuts
+        // never shows
+        if (gp[4] < 1 || gp[5] < 1)
+            return uit_check_fail(e, "N01", UIT_MSG("a world=\"run\" page names no rect=", ""));
+        for (int k = 1; k < e->nnodes && gp[5] < UIT_ROW_H; k++)
+            if (is_row_tall(e->nodes[k].kind)) {
+                e->err_node = (int16_t)k;
+                return uit_check_fail(e, "N01", UIT_MSG("a world=\"run\" page %d pixels tall holds a ui.%s, a row of %d",
+                                                        "%d %s %d"), (int)gp[5], uit_kind_names[e->nodes[k].kind],
+                                      UIT_ROW_H);
+            }
+    }
     for (int k = 0; k < e->nnodes; k++) {
         if (e->nodes[k].kind == UIT_PANES)
             e->has_panes = 1;
         const uit_node_t *N = &e->nodes[k];
+        if (N->kind == UIT_ITEMS && (!N->btn || !N->nbtn || N->btn * N->nbtn > UIT_ITEM_CELLS)) {
+            e->err_node = (int16_t)k;
+            return uit_check_fail(e, "N01", UIT_MSG("ui.items(%s) is cols=%d by rows=%d, not 1 to 64 cells", "%s %d %d"),
+                                  uit_str(e, N->key), (int)N->btn, (int)N->nbtn);
+        }
         if (N->kind == UIT_DIALOG) {    // labels=: one a button, or none
             int nl = 0;
             for (int p = N->props; p != (int)UIT_NONE; p = e->props[p].next)

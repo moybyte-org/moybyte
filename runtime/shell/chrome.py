@@ -144,6 +144,17 @@ _CURSOR_ACCEL = 2
 MIN_TAP_MM = 4.5
 
 
+def finger_px(w, h, diagonal_in=None):
+    """MIN_TAP_MM across in pixels on a `diagonal_in`-inch glass of `w` x `h`,
+    rounded up; 0 when no diagonal is declared."""
+    if not diagonal_in:
+        return 0
+    mm = MIN_TAP_MM * (float(w) * float(w) + float(h) * float(h)) ** 0.5 \
+        / float(diagonal_in) / 25.4
+    n = int(mm)
+    return n + 1 if mm > n else n
+
+
 def chrome_scale_floor(w, h, diagonal_in=None):
     """The smallest chrome SIZE that keeps a bar icon at least MIN_TAP_MM wide
     on a `diagonal_in`-inch panel of `w` x `h` pixels: a `_BAR_ICON`-px icon
@@ -155,7 +166,7 @@ def chrome_scale_floor(w, h, diagonal_in=None):
     state it keeps chrome on the font scale exactly as before. Every silence is a
     decision, and each board.toml carries its own; the state of the lineup:
 
-      Guition S3   3.5" 480x320, DECLARED -- the board the floor exists for.
+      Guition S3   3.5" 320x480, DECLARED -- the board the floor exists for.
                    FONT_SCALE 2 was built, shipped and reverted first (#202).
                    A handheld: its floor is 2.
       Guition P4  10.1" 1280x800, DECLARED 2026-09-06 from the desk: 2.7mm icons
@@ -172,10 +183,12 @@ def chrome_scale_floor(w, h, diagonal_in=None):
                    would have to change before it is worth re-proposing.
       Browser      its two arrangements are those boards': the desk declares
                    the P4's glass at the P4's density
-                   (`layout_base.desk_diagonal_in`); a glass below the
-                   desk's room, the 320x240 handheld's among them, declares
+                   (`layout_base.desk_diagonal_in`); a touch page's glass
+                   below the desk's room (a phone) declares the Guition
+                   S3's at the S3's density, floor 2; a pointer's glass
+                   below it, the 320x240 handheld's among them, declares
                    none, as the T-Deck. The host simulator's desk
-                   declares the same.
+                   declares the P4's too.
 
     A floor of 3 is not reachable by any panel in the lineup; a board that
     started answering 3 is a red test in tests/test_board_toml.py."""

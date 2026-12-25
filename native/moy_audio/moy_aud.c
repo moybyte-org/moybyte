@@ -104,6 +104,7 @@ typedef struct {
     int trace_on;
 #ifdef AUD_STEREO
     moy_aud_up_t up;            // the stereo output's upsampler
+    int up_still;               // the frames of silence it has had in a row, to its history's length
 #endif
 #if !MOY_ON_BOARD
     aud_out_t out;
@@ -115,9 +116,15 @@ static aud_t A = {.rate = 22050, .console = 7};
 
 // -- memory: PSRAM on a board, the C heap elsewhere ----------------------------
 
-// The kernel's small-block pool first (moy_kernel.h).
+// PSRAM, zeroed.
 static void *aud_alloc(size_t n) {
-    return moy_kalloc(n, MOY_KMEM_SMALL | MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+}
+
+// The mixer's trace and the render-ahead ring, kept from their first use:
+// the region (moy_kmem.h).
+static void *aud_alloc_lasting(size_t n) {
+    return moy_kalloc(n, MOY_LIFE_BOARD, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
 }
 
 static void aud_release(void *p, size_t n) {
@@ -361,6 +368,10 @@ static void carry_play(moy_audio *a, const moy_bank *old, const moy_bank *b) {
 }
 
 // -- sessions ---------------------------------------------------------------------
+
+size_t moy_aud_session_bytes(void) {
+    return sizeof(moy_audio) + sizeof(moy_bank);
+}
 
 int moy_aud_open(uint32_t *s, uint32_t owner, const char *bank_json, size_t n) {
     if (owner == 0u) {
@@ -894,15 +905,28 @@ static void render_lock(void) {
     }
 }
 
+// Whether the session's next frames are silence that moves nothing in it: no
+// source, and no voice's reverb still ringing.
+static int silent(const aud_sess_t *r) {
+    for (int i = 0; i < MOY_A_CHANNELS; i++) {
+        if (r->a->v[i].fxtail > 0) {
+            return 0;
+        }
+    }
+    return !sounding(r);
+}
+
 // What the mix's rate carries, `n` frames: the focused session's synth and
-// sample voices, or silence.
-static void render_sessions(aud_sess_t *r, int16_t *out, int n) {
-    if (r != NULL) {
+// sample voices, or silence, and whether it was silence (`silent`): a game
+// that plays its own stream has the synth at rest all along.
+static int render_sessions(aud_sess_t *r, int16_t *out, int n) {
+    if (r != NULL && !silent(r)) {
         moy_audio_render(r->a, out, n);
         mix_samples(r, out, n);
-    } else {
-        memset(out, 0, (size_t)n * sizeof(int16_t));
+        return 0;
     }
+    memset(out, 0, (size_t)n * sizeof(int16_t));
+    return 1;
 }
 
 // `n` output frames rendered, `samples` of them in `out`: the counters, and
@@ -996,8 +1020,13 @@ void moy_aud_render_st(int16_t *out, int n) {
         int16_t *o = out + 2 * off;
         render_lock();
         aud_sess_t *r = A.focus;
-        render_sessions(r, mono, k / 2);
-        moy_aud_up2(&A.up, mono, k / 2, up);
+        int still = render_sessions(r, mono, k / 2);
+        if (still && A.up_still >= 2 * MOY_AUD_UP_TAPS) {
+            memset(up, 0, (size_t)k * sizeof up[0]);    // a history of nothing but silence
+        } else {
+            moy_aud_up2(&A.up, mono, k / 2, up);
+            A.up_still = still ? A.up_still + k / 2 : 0;
+        }
         mix_streams(up, k, 2 * A.rate);
         for (int i = 0; i < k; i++) {
             o[2 * i] = o[2 * i + 1] = up[i];
@@ -1112,7 +1141,7 @@ void moy_aud_stats_reset_max(void) {
 
 void moy_aud_trace_on(int on) {
     if (on && A.trace == NULL) {
-        A.trace = aud_alloc(MOY_AUD_TRACE_ROWS * MOY_AUD_TRACE_COLS * sizeof(int32_t));
+        A.trace = aud_alloc_lasting(MOY_AUD_TRACE_ROWS * MOY_AUD_TRACE_COLS * sizeof(int32_t));
     }
     A.trace_on = on && A.trace != NULL;
     A.trace_n = 0;
@@ -1134,7 +1163,7 @@ size_t moy_aud_trace_read(int32_t *rows, size_t max) {
 // the free run the stop gave it).
 void moy_aud_reserve(void) {
     if (A.pcm_ring == NULL) {
-        A.pcm_ring = aud_alloc(MOY_AUDIO_SND_DEPTH * sizeof(int16_t));
+        A.pcm_ring = aud_alloc_lasting(MOY_AUDIO_SND_DEPTH * sizeof(int16_t));
     }
 }
 
@@ -1161,7 +1190,7 @@ static int16_t *ring_take(size_t bytes) {
         return moy_mem_take(moy_mem_kind_row(AUD_RINGS_KIND), bytes, 0u,
                             MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
     }
-    return moy_kalloc(bytes, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
+    return moy_kalloc(bytes, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
 }
 
 static void ring_give(int16_t *ring) {
@@ -1265,6 +1294,14 @@ void moy_audio_snd_close(int s) {
     ring_give(ring);
     if (!left) {
         moy_aud_out_shallow(0);
+    }
+}
+
+void moy_audio_snd_close_all(void) {
+    for (int s = 1; s <= MOY_AUDIO_SND_STREAMS; s++) {
+        if (A.snd[s - 1].open) {
+            moy_audio_snd_close(s);
+        }
     }
 }
 

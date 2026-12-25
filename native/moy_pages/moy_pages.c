@@ -115,14 +115,17 @@ static bool gather(block_t *b, size_t bytes, uint32_t *phys) {
         size_t ask = left;
         void *r = o->run_alloc(ask);
         if (r == NULL) {
-            // An aligned run of k pages needs up to k + 2 pages of block (the
-            // alignment in front, the tail behind), so the largest block says
-            // where to start; the heap's answer is the one that counts.
+            // A run of k pages needs a block of k + 1 pages and a few bytes
+            // (the alignment in front, the tail behind), so the largest block
+            // says where to start, a page less where the bytes do not fit;
+            // the heap's answer is the one that counts.
             size_t big = o->largest() / MOY_PAGE;
-            size_t k = big > 3u ? big - 2u : 1u;
+            size_t k = big > 2u ? big - 1u : 1u;
             ask = k * MOY_PAGE < left ? k * MOY_PAGE : left;
-            while ((r = o->run_alloc(ask)) == NULL && ask > MOY_PAGE) {
-                ask = (ask / MOY_PAGE + 1u) / 2u * MOY_PAGE;
+            for (bool first = true; (r = o->run_alloc(ask)) == NULL && ask > MOY_PAGE;
+                 first = false) {
+                ask = first ? (ask - 1u) / MOY_PAGE * MOY_PAGE
+                            : (ask / MOY_PAGE + 1u) / 2u * MOY_PAGE;
             }
             if (r == NULL) {
                 break;
@@ -324,11 +327,39 @@ bool moy_pages_free(void *p) {
     return true;
 }
 
+size_t moy_pages_held(const void *p) {
+    if (!moy_pages_owns(p)) {
+        return 0;
+    }
+    const moy_pages_ops_t *o = P.ops;
+    uint32_t first = (uint32_t)(((uintptr_t)p - P.base) / MOY_PAGE);
+    size_t held = 0;
+    o->lock();
+    for (uint32_t i = 0; i < MOY_PAGES_BLOCKS; i++) {
+        const block_t *b = P.blocks[i];
+        if (b == NULL || b->first != first) {
+            continue;
+        }
+        // Every run is whole pages but the last, which ends where the
+        // block's bytes do.
+        size_t left = b->bytes;
+        for (uint32_t r = 0; r < b->nruns; r++) {
+            size_t whole = (size_t)b->run_pages[r] * MOY_PAGE;
+            size_t bytes = r + 1u < b->nruns && whole < left ? whole : left;
+            held += o->run_held(b->runs[r], bytes);
+            left -= bytes;
+        }
+        break;
+    }
+    o->unlock();
+    return held;
+}
+
 size_t moy_pages_room(void) {
     if (P.pages == 0) {
         return 0;
     }
-    size_t heap = P.ops->room();
+    size_t heap = P.ops->room(MOY_PAGES_RUNS);
     P.ops->lock();
     size_t window = (size_t)longest_free() * MOY_PAGE;
     P.ops->unlock();

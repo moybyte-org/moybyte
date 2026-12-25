@@ -41,8 +41,11 @@ stdout, a cart's error).
 
 import os
 import re
+import time
 
 import pytest
+
+import sched_python
 
 from runtime import console_home
 from runtime import host_app
@@ -51,6 +54,7 @@ from runtime import os_log
 from runtime import setup_ui
 from runtime import ssh_service
 from runtime.console_osk import K_CHAR, K_ENTER, K_PAGE, K_SHIFT, K_SPACE
+from blocks_helpers import slot_spans
 from ws_helpers import ship_shelf
 
 DT = 1 / 30
@@ -162,6 +166,15 @@ TAPS = {
         "play it": (1, 0),
     },
 }
+
+
+@pytest.fixture(autouse=True)
+def _services_on_their_own_time(monkeypatch):
+    """A service's callback is charged the processor time it took, not the
+    wall's: a loaded machine takes the processor away in the middle of a
+    callback of a millisecond, and the supervisor struck it for 27. One that
+    works past its slice is struck here as on a board."""
+    monkeypatch.setattr(sched_python, "_ticks_us", lambda: time.thread_time_ns() // 1000)
 
 
 class Journey:
@@ -356,13 +369,13 @@ class Journey:
 
     def block_number(self, i):
         """The first argument of row `i` of the Blocks outline, where the
-        row draws it (`BlockEditorUI._slot_spans`) on the row its table
+        row draws it (`BlockEditorUI._seg_layout`) on the row its table
         lays out."""
         u = self.ws.block_ui
         be = u.blocks_ed
         row = be.rows[i]
         b = row.block
-        x0, x1 = u._slot_spans(b, be.slots(b), u._row_x(row) + u._text_off(u._is_hat_block(b)))[0]
+        x0, x1 = slot_spans(u, b, u._row_x(row) + u._text_off(u._is_hat_block(b)))[0]
         y = u._host.box("lines")[1]
         rh = int(u.s.row_h)
         return (x0, y + i * rh, x1 - x0, rh), "row %d's number" % i
@@ -980,6 +993,73 @@ def test_the_starter_is_made_once(tmp_path):
     assert again is not None and ws.carts.is_own(again) and os.path.isdir(again["path"])
 
 
+def test_calc_opens_read_only_and_make_my_own_makes_the_users_app(tmp_path):
+    """Calc, the pilot of shipped apps the user makes their own (#452): the
+    Apps tab offers Look inside on it, and Look inside -- or Make's tap --
+    opens Calc itself read-only, copying nothing. Make my own makes one
+    copy, the user's own, however often; the shipped Calc stays as it
+    shipped, and the copy is an app beside it on Apps and the desk's column,
+    not a game on Mine, with Change on it."""
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
+                                    font_scale=1, windowed=True, panel_diagonal_in=7.0)
+    ship_shelf(ws, "device")
+    calc = next(c for c in ws.carts.all if c["path"].endswith("/moybyte.calc.moy"))
+    with open(os.path.join(calc["path"], "main.py"), "rb") as f:
+        shipped = f.read()
+    opened = []
+    ws.open_in_editor = lambda cart, read_only=None: opened.append(
+        (cart["path"], ws.looks_inside(cart) if read_only is None else read_only))
+    g = ws.launcher
+    ws.home.set_home_tab("apps")
+    g.sel = [it.get("path") for it in g.items].index(calc["path"])
+    assert ws.launcher_layer.zone_verbs() == ("open", "inside")
+    ws.home.change_selected(g)
+    ws.home.set_home_tab("make")
+    g.sel = [it.get("path") for it in g.items].index(calc["path"])
+    ws.home.launch_selected(g)
+    assert opened == [(calc["path"], True)] * 2, opened
+    assert not any(ws.carts.is_own(c) for c in ws.carts.all)
+    ws.home.make_own(calc)
+    ws.home.make_own(calc)
+    assert len(opened) == 4 and opened[2] == opened[3] and opened[2][0] != calc["path"], opened
+    assert opened[2][1] is False
+    own = next(c for c in ws.carts.all if c["path"] == opened[2][0])
+    assert ws.carts.is_own(own) and own.get("type") == "app"
+    assert ws.system.get("own_copies") == {
+        "moybyte.calc.moy": own["path"].rstrip("/").rsplit("/", 1)[-1]}
+    with open(os.path.join(calc["path"], "main.py"), "rb") as f:
+        assert f.read() == shipped
+    apps = [c.get("path") for c in ws.home.launcher_items(ws.carts.all, "apps")]
+    assert calc["path"] in apps and own["path"] in apps, apps
+    assert own["path"] not in [c.get("path") for c in ws.home.launcher_items(ws.carts.all, "mine")]
+    column = [c.get("path") for _k, _l, c in ws.wm._backdrop_layer._icon_catalog() if c]
+    assert calc["path"] in column and own["path"] in column, column
+    ws.home.set_home_tab("apps")
+    g.sel = [it.get("path") for it in g.items].index(own["path"])
+    assert ws.launcher_layer.zone_verbs() == ("open", "change")
+    ws.home.change_selected(g)
+    assert opened[-1] == (own["path"], False) and len(opened) == 5, opened
+
+
+def test_the_users_copy_wears_the_icon_of_the_app_it_copies(tmp_path):
+    """The desk's tile for the user's copy of Calc wears Calc's icon, by
+    the row that keeps the copy (`Home.original_id`); a cart of the user's
+    own that copies nothing keeps its own id."""
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
+                                    font_scale=1, windowed=True, panel_diagonal_in=7.0)
+    ship_shelf(ws, "device")
+    calc = next(c for c in ws.carts.all if c["path"].endswith("/moybyte.calc.moy"))
+    own = ws.home.own_copy(calc)
+    assert ws.home.original_id(own) == "moybyte.calc"
+    assert ws.home.original_id(calc) == "moybyte.calc"
+    desk = ws.wm._backdrop_layer
+    key = next(k for k, _l, c in desk._icon_catalog() if c is not None and c["path"] == own["path"])
+    assert key == own["id"] and desk._icon_of(key, own) == "calc"
+    other = ws.carts.dup(calc)
+    assert ws.home.original_id(other) == other["id"]
+    assert desk._icon_of(other["id"], other) == other["id"]
+
+
 @pytest.mark.parametrize("renamed", [False, True])
 def test_a_copy_made_before_the_row_is_adopted(tmp_path, renamed):
     """A console set up before `starter_copy` was kept has the kid's copy of
@@ -1009,3 +1089,21 @@ def test_a_copy_made_before_the_row_is_adopted(tmp_path, renamed):
     assert ws.system.get("starter_copy") == old["path"].rstrip("/").rsplit("/", 1)[-1]
     owns = sorted(c["path"] for c in ws.carts.all if ws.carts.is_own(c))
     assert len(owns) == 2 and old["path"] in owns, owns
+
+
+def test_a_service_that_works_past_its_slice_still_fails_a_journey(tmp_path):
+    """On its own time, and no less: the first overrun is a warning, the
+    second the strike a journey's record refuses."""
+    from scheduler import SCHED
+
+    def work():
+        t0 = time.thread_time_ns()
+        while time.thread_time_ns() - t0 < 25000000:
+            pass
+    j = Journey(tmp_path, "tdeck")
+    SCHED.python._guarded(4242, lambda: time.sleep(0.03))
+    j.errors("asleep")
+    SCHED.python._guarded(4242, work)
+    SCHED.python._guarded(4242, work)
+    with pytest.raises(AssertionError, match="strike 1 of 3"):
+        j.errors("at work")

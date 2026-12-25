@@ -15,14 +15,48 @@ function change() {
     if (crash.at && crash.at.left-- <= 0) throw new Error("the page went away here");
 }
 
+// How many bytes the fake has room for in one write, a full storage's refusal
+// past it (null: any).
+export const room = { left: null };
+
+// A file's File: its bytes as they were when it was asked for, and dead once
+// the file is moved, removed or written, as a browser's is. `reads` counts
+// the bytes asked of any.
+export const reads = { bytes: 0 };
+class FakeFile extends Blob {
+    constructor(fh, name, at = 0, end = fh.data.length) {
+        super([]);
+        Object.assign(this, { fh, name, at, end, was: fh.gen, lastModified: fh.mtime });
+    }
+    get size() { return this.end - this.at; }
+    slice(a = 0, b = this.size) {
+        const f = new FakeFile(this.fh, this.name, this.at + Math.min(a, this.size),
+                               this.at + Math.min(b, this.size));
+        f.was = this.was;
+        return f;
+    }
+    now() {
+        if (this.was !== this.fh.gen) throw new DOMException("the file moved on", "NotFoundError");
+        reads.bytes += this.size;
+        return this.fh.data.slice(this.at, this.end);
+    }
+    async arrayBuffer() { return this.now().buffer; }
+    async text() { return dec.decode(this.now()); }
+}
+globalThis.FileReaderSync = class {
+    readAsArrayBuffer(f) { return f.now().buffer; }
+};
+
 export function makeDir(sync) {
     const children = new Map();
     const dir = {
         kind: "directory",
+        _put(name, c) { children.set(name, c); c.home = [dir, name]; },
+        _drop(name) { children.delete(name); },
         async getDirectoryHandle(name, opts) {
             let c = children.get(name);
             if (!c) {
-                if (!opts || !opts.create) throw new Error("NotFoundError: " + name);
+                if (!opts || !opts.create) throw new DOMException(name, "NotFoundError");
                 change();
                 c = makeDir(sync);
                 children.set(name, c);
@@ -33,17 +67,17 @@ export function makeDir(sync) {
         async getFileHandle(name, opts) {
             let c = children.get(name);
             if (!c) {
-                if (!opts || !opts.create) throw new Error("NotFoundError: " + name);
+                if (!opts || !opts.create) throw new DOMException(name, "NotFoundError");
                 change();
                 c = makeFile(sync);
-                children.set(name, c);
+                dir._put(name, c);
             }
             if (c.kind !== "file") throw new Error("TypeMismatchError: " + name);
             return c;
         },
         async removeEntry(name, opts) {
             const c = children.get(name);
-            if (!c) throw new Error("NotFoundError: " + name);
+            if (!c) throw new DOMException(name, "NotFoundError");
             if (c.kind === "directory" && !(opts && opts.recursive) && c._size())
                 throw new Error("InvalidModificationError");
             // A recursive removal is not atomic on a real filesystem: entry by
@@ -53,7 +87,9 @@ export function makeDir(sync) {
                 for await (const [k] of c.entries()) inner.push(k);
                 for (const k of inner) await c.removeEntry(k, { recursive: true });
             }
+            if (c.locked) throw new DOMException("in use", "NoModificationAllowedError");
             change();
+            if (c.kind === "file") c.gen++;
             children.delete(name);
         },
         async *entries() { for (const [k, v] of children) yield [k, v]; },
@@ -65,28 +101,40 @@ export function makeDir(sync) {
 function makeFile(sync) {
     const fh = {
         kind: "file",
-        data: new Uint8Array(0),
-        async getFile() {
-            return { text: async () => dec.decode(fh.data),
-                     arrayBuffer: async () => fh.data.slice().buffer };
+        data: new Uint8Array(0), gen: 0, mtime: 1700000000000, home: null, locked: false,
+        get name() { return fh.home[1]; },
+        async getFile() { return new FakeFile(fh, fh.home ? fh.home[1] : ""); },
+        async move(dir, name) {
+            change();
+            fh.home[0]._drop(fh.home[1]);
+            fh.gen++;
+            dir._put(name, fh);
         },
     };
     if (sync) {
-        fh.createSyncAccessHandle = async () => ({
-            truncate(n) { change(); fh.data = fh.data.slice(0, n); },
+        fh.createSyncAccessHandle = async () => {
+          if (fh.locked) throw new DOMException("in use", "NoModificationAllowedError");
+          fh.locked = true;
+          return {
+            truncate(n) { change(); fh.gen++; fh.data = fh.data.slice(0, n); },
             write(bytes, o) {
                 change();
+                fh.gen++;
+                if (room.left !== null && (room.left -= bytes.length) < 0)
+                    throw new DOMException("no room", "QuotaExceededError");
                 const at = (o && o.at) || 0;
                 const out = new Uint8Array(Math.max(fh.data.length, at + bytes.length));
                 out.set(fh.data, 0);
                 out.set(bytes, at);
                 fh.data = out;
+                return bytes.length;
             },
-            flush() { }, close() { },
-        });
+            flush() { }, close() { fh.locked = false; },
+          };
+        };
     } else {
         fh.createWritable = async () => ({
-            async write(bytes) { change(); fh.data = bytes; },
+            async write(bytes) { change(); fh.gen++; fh.data = bytes; },
             async close() { },
         });
     }
@@ -103,6 +151,25 @@ export async function dumpTree(dir, prefix = "", out = {}) {
         const rel = prefix ? prefix + "/" + name : name;
         if (h.kind === "directory") await dumpTree(h, rel, out);
         else out[rel] = Buffer.from(h.data).toString("base64");
+    }
+    return out;
+}
+
+// The file at `rel` under `dir`, or null, and every path there with how often
+// it changed.
+export async function fileAt(dir, rel) {
+    const parts = rel.split("/");
+    try {
+        for (const p of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(p);
+        return (await dir.getFileHandle(parts[parts.length - 1])).data;
+    } catch (e) { return null; }
+}
+
+export async function listTree(dir, prefix = "", out = {}) {
+    for await (const [name, h] of dir.entries()) {
+        const rel = prefix ? prefix + "/" + name : name;
+        if (h.kind === "directory") await listTree(h, rel, out);
+        else out[rel] = h.gen;
     }
     return out;
 }
@@ -132,6 +199,7 @@ sys.path.insert(0, sys.argv[1])
 from runtime import cart_index, moy_pack, moy_sync
 fns = {"skip": moy_pack.pack_skip, "path": moy_sync.local_segs,
        "folder": moy_sync.local_folder,
+       "big": moy_sync.local_big,
        "song": moy_sync.local_song, "plain": cart_index.plain_name}
 asks = open(sys.argv[2])
 out = open(sys.argv[3], "w")
@@ -184,6 +252,7 @@ export async function vmRules(store) {
         path: (id, rel, dc) => call("path", id, rel, !!dc),
         folder: (id, rel) => call("folder", id, rel),
         song: (rel) => call("song", rel),
+        big: (id, rel, size) => call("big", id, rel, size),
         plain: (name) => call("plain", name),
     };
     store.bind(rules);

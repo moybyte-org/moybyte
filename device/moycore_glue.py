@@ -61,7 +61,7 @@ split it justified.
 
 from array import array
 
-from lua_ext import (run_prelude, MOY_BUTTONS, cart_chunks,
+from lua_ext import (run_prelude, NO_START, cart_chunks,
                      LIBMOY_VERBS, NOT_REGISTRABLE, NATIVE_NAMES, ROLE_NAMES,
                      install_handles, end_handles, put_scenes, put_wasm_media,
                      wasm_exts, layer_restore,
@@ -69,7 +69,8 @@ from lua_ext import (run_prelude, MOY_BUTTONS, cart_chunks,
                      snap_slots, audio_ops, snap_shared, run_room, run_face, sync_view,
                      drain_audio, wants_layout)
 from moy_input import pointer_state
-from moy_store_base import SPRITES_NAME
+from moy_store_base import SPRITES_NAME, run_writable
+from players import start_players
 
 try:
     import moycore as _moycore
@@ -159,7 +160,11 @@ def _p8_for(run):
 
 
 def _p8_give(run):
-    """A run's own pair back to the ledger, at its close."""
+    """A run's own pair back to the ledger, at its close, and the reserved
+    pair's loan ended: the holder kept a closed run, its whole object graph,
+    until the next p8 run."""
+    if _P8_HOLDER[0] is run:
+        _P8_HOLDER[0] = None
     own = getattr(run, "_p8_own", None)
     run._p8_own = None
     if own:
@@ -225,9 +230,9 @@ def _lua_files(ws, project):
 # port's open then fails with ESP_ERR_NO_MEM. A run whose radio is already up
 # (a match's) needs no room kept. A run that starts while a station plays
 # keeps the same room: the stream's connection and the WiFi driver's receive
-# buffers take internal SRAM through every frame (#320). It is the S3s' SRAM
-# floor and the radio's row together (native/moy_play/moy_play.h, THE SRAM
-# BUDGET), so the station's start is admitted.
+# buffers take internal SRAM through every frame (#320). It holds the S3s' SRAM
+# floor and the radio's row (native/moy_play/moy_play.h, THE SRAM BUDGET), so
+# the station's start is admitted.
 RADIO_FLOOR_KB = 76
 
 
@@ -324,20 +329,31 @@ def _pmem_hold(project, run, holds):
         hold(run, holds)
 
 # The arrays a closed run handed run_begin (its snapshot and audio queue),
-# kept for the next run: a launch while they lie here makes none.
+# kept for the next run: a launch while they lie here makes none. The first
+# pair is made with the runtimes (make_runtimes), among the boot's objects:
+# made by the first run, it lasted the boot wherever that run had left the
+# gc heap, parting its longest free run.
 _SPARE = []
 
 
-def _run_arrays():
-    """(snap, aq) for a run, zeroed: the spare ones, else new."""
+def _new_arrays():
+    return (array("i", bytearray(4 * _moycore.SNAP_LEN)),
+            array("i", bytearray(4 * (1 + _moycore.AQ_SLOTS * MoycoreRun.AUDIO_MAX))))
+
+
+def _run_arrays(ws):
+    """(snap, aq) for a run, zeroed: the spare ones, else new; and the
+    players it starts with, which its `_init` may ask before the first
+    frame's refresh says them."""
     if _SPARE:
         arrs = _SPARE.pop()
         for a in arrs:
             for i in range(len(a)):
                 a[i] = 0
-        return arrs
-    return (array("i", bytearray(4 * _moycore.SNAP_LEN)),
-            array("i", bytearray(4 * (1 + _moycore.AQ_SLOTS * MoycoreRun.AUDIO_MAX))))
+    else:
+        arrs = _new_arrays()
+    arrs[0][_moycore.SNAP_PLAYERS] = start_players(ws)
+    return arrs
 
 
 def _give_arrays(run):
@@ -409,7 +425,7 @@ class MoycoreRun:
         tilemap, flags = _world(project)
 
         _bind_slots()
-        self.snap, self.aq = _run_arrays()
+        self.snap, self.aq = _run_arrays(ws)
 
         # The wire table: what an index looks like in THIS canvas's buffer.
         # Read from the canvas rather than assumed, for the same reason
@@ -508,6 +524,13 @@ class MoycoreRun:
             err = run_prelude(_moycore.exec)
             if err:
                 raise RuntimeError(err)
+            world = ns.get("_moy_world")
+            if world is not None:
+                # The 2D event world's verbs over the prelude's actor world
+                # (native/moycore/moycore_world.h).
+                err = _moycore.world2d(world)
+                if err:
+                    raise RuntimeError(err)
             # The namespace's OWN prelude, if it brought one (the text console's
             # `print`/`input` binding -- runtime/apps/text_console.py's).
             # A string, so the registration loop above skipped it.
@@ -536,7 +559,6 @@ class MoycoreRun:
             finally:
                 raise RuntimeError(err)
 
-        self.snap[_moycore.SNAP_PLAYERS] = 1   # refreshed every frame by _refresh
         self._view = None
         self._sync_view()          # a view declared in _init must land now
         # init already ran inside load (libmoy's moy_lua_init), after
@@ -575,6 +597,7 @@ class MoycoreRun:
         on the module object a dozen times a frame."""
         s = self.snap
         inp = self.ws.input
+        order = getattr(self.ws.run, "buttons", None) or NO_START
         if inp is not self._mask_inp:
             # Asked once per input object: a getattr that finds the method
             # hands back a new bound method, and this runs every frame.
@@ -588,24 +611,24 @@ class MoycoreRun:
             # with `no attribute button_masks`. One getattr per input object is
             # cheap insurance.
             #
-            # The fallback walks MOY_BUTTONS too. It used to carry its own copy
+            # The fallback walks the run's order too. It used to carry its own copy
             # of the order, which made it the fourth in the tree and -- because
             # it was the copy that happened to be RIGHT -- meant the slow path
             # and the fast path disagreed about which button the kid pressed.
             held = pressed = 0
-            for i, name in enumerate(MOY_BUTTONS):
+            for i, name in enumerate(order):
                 if inp.held(name):
                     held |= 1 << i
                 if inp.pressed(name):
                     pressed |= 1 << i
         else:
-            held, pressed = inp.button_masks(MOY_BUTTONS, None, self._masks)
+            held, pressed = inp.button_masks(order, None, self._masks)
         s[self._I_BTN] = held
         s[self._I_BTNP] = pressed
         snap_shared(s, inp, self.ws.run.cart_start_ms, self._I_SNAP, pointer_state,
                     self._touch_out, _since_ms,
                     run_face(self.ws),
-                    run_room(self.ws.run), getattr(self.ws.run, "slots", None))
+                    run_room(self.ws.run), getattr(self.ws.run, "slots", None), order)
         s[self._I_KEY] = int(getattr(inp, "last_key", 0) or 0)
 
     def _sync_view(self):
@@ -840,6 +863,16 @@ class MoycoreRun:
             return "the run has closed"
         return _moycore.call(fn, args)
 
+    def menu_rows(self):
+        """The cart's `menuitem` rows, [(index, label)], a label its bytes."""
+        return _moycore.menu_rows() if _moycore.use(self._h) else ()
+
+    def menu(self, index):
+        """Row `index` of the cart's own, chosen on the pause card: its next
+        tick starts with it (moycore_lua_menu)."""
+        if _moycore.use(self._h):
+            _moycore.menu(index)
+
     def heap(self):
         """The run's Lua heap in bytes, Lua's own count, or None: a run with
         no VM, or one that has closed."""
@@ -986,6 +1019,9 @@ class CartFrame:
     # rects, MOY_FOLD_PATCH_BYTES of them (native/moy_flush/moy_fold.h).
     MAX_PATCHES = 4
     PATCH_BYTES = 8192
+    # A frame's bytes a pixel at most: 1 for a run whose every frame is blit's
+    # indices, so its scratch is half a direct-colour one's (WasmRun).
+    bpp = 2
 
     def __init__(self, w, h):
         self.w = w
@@ -1223,6 +1259,7 @@ class WasmRun(MoycoreRun):
 
     interp = False
     interp_cause = None
+    menu = None                         # it hears a row chosen as a message (Player.menu_hear)
 
     def __init__(self, ws, ns, src):
         del src                          # a compiled cart has no source text
@@ -1253,7 +1290,7 @@ class WasmRun(MoycoreRun):
         sheet_pix = _sheet_of(project)
         tilemap, flags = _world(project)
         _bind_slots()
-        self.snap, self.aq = _run_arrays()
+        self.snap, self.aq = _run_arrays(ws)
         wire = getattr(canvas, "_wire", None)
         import device_canvas
         if wire is None:
@@ -1272,7 +1309,6 @@ class WasmRun(MoycoreRun):
         self._pmem_of = project
         _sheet_file(project, self._h, sheet_pix)
         self._sheet_hook = _sheet_adopt(project, self, sheet_pix)
-        self.snap[_moycore.SNAP_PLAYERS] = 1
         # The cart's reads and its written files (moy-spec SPEC.md 16.12) are
         # moycore's C over the kernel's volume, inside the board's bus gate
         # (native/moy_store/moy_files.h). The cart's consent, as it stands at
@@ -1283,7 +1319,7 @@ class WasmRun(MoycoreRun):
         # MemoryError when it cannot hold the module file, and a run left
         # open here would refuse every later cart's run_begin.
         unsigned_ok = admits_unsigned(_granted(ws.run))
-        writable = cart.get("writable") or ()
+        writable = run_writable(cart)
         joined = "\0".join(writable) if writable else None
         ring = cart.get("audio_ring") or 0
         # The app's run (the Player's, moy_app's `run()`): its imports from
@@ -1295,16 +1331,25 @@ class WasmRun(MoycoreRun):
         # moycore_wasm_ext.h), and the scenes and paint images theirs read.
         exts = wasm_exts(cart)
 
-        # The frame's scratch is made before the run's load, inside the room
-        # the Player reserved for the run (native/moy_kernel/moy_mem.h, THE
-        # RUNS).
+        # The frame's scratch is made before the run's load, where the load
+        # still fits beside it: the kernel's verdict counts both
+        # (MOY_PLAY_FRAME_BYTES), and a run it was not asked about, the
+        # Editor's, plays through its canvas rather than not at all.
         sc = getattr(ws, "sys_canvas", None)
         frame = None
         if getattr(sc, "presents_frames", False):
             frame = _cart_frame(canvas.w, canvas.h)
+            frame.bpp = 2 if _moy_play is None or _moy_play.direct(path + "/" + main) else 1
             sc.frame_scratch(frame, canvas.w, canvas.h)
+            fit = _moy_wasm.fit(path, main, int(pages))
+            if fit is not None and (fit[0] > fit[2] or fit[1] > fit[3]):
+                frame.drop()
         try:
             put_wasm_media(ns, exts, _moycore.image_put, _moycore.scene_put)
+            world = ns.get("_moy_world")
+            err = None if world is None else _moycore.world2d(world)    # before its _init
+            if err:
+                raise RuntimeError(err)
             err = _moycore.wasm_open(path, main, int(pages), _moy_wasm.CHIP, _moy_wasm.FORMAT,
                                      swapped, unsigned_ok, joined, ring, app, lay, exts)
             self.interp_cause = _moycore.wasm_interp()
@@ -1618,6 +1663,8 @@ def make_runtimes(ws):
     manifest name a cart gives it. An absent key is a runtime this build lacks,
     and the Player's runtime-missing panel is what a cart naming it gets."""
     out = {}
+    if _moycore is not None and not _SPARE:
+        _SPARE.append(_new_arrays())
     from elf_run import make_elf_runtime
     for name, make in (("lua", make_moycore_runtime), ("wasm", make_wasm_runtime),
                        ("elf", make_elf_runtime)):

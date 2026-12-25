@@ -240,7 +240,8 @@ is its run grant's, `moy_app_grant_folder`).
   rate (44,100 Hz on a P4, 22,050 on the T-Deck: a reader takes `rate()`)
   from the ES7210 on the kernel's I²C bus, on the T-Deck's own I2S1, on
   a P4 the speaker's I2S0 opened full duplex, the ES7210's four inputs in
-  TDM and the two slots' mean (`moy_mic.c` says why).
+  TDM and the two slots' mean (`moy_mic.c` says why). Its DMA ring is
+  internal SRAM, held only while a process records.
   `moybyte.mic.holder()` names the process recording. While one holds it
   the **recording indicator** stands at the glass's top right, a dot in the
   theme's `danger` (native/moy_ui's `moy_ui_rec`): the shell's `rec`
@@ -597,11 +598,16 @@ metadata**: `icy-name` is the station, `StreamTitle` the now-playing text) or
 an **M3U/PLS playlist** (a file, or a URL known by its content type or path),
 whose entries play in turn: an entry that ends or fails moves to the next,
 and a live stream (no Content-Length) that drops after playing is opened
-again twice first. `seek(seconds)` starts the current file again at that
-place (its byte from the bytes its frames have taken against the frames they
-made), its decoded tail dropped; a stream has no place. A file's ID3v2 tag
-gives `now()` its title and artist, and `probe(path)` reads a song's length
-and tag without playing it (Music's folder list). An `https` stream verifies
+again twice first. `play(file, then=files)` puts the files that follow it in
+the same list, which is how Music plays on through a folder with no app
+awake. `seek(seconds)` starts the current file again at that
+place, its decoded tail dropped; a stream has no place. A file's length and a
+seek's byte come from the file's own count, the Xing, Info or VBRI header of
+its first frame after the tag, and without one from what has decoded and the
+first frame's bitrate over the bytes left (`moy_media.h`, A FILE'S LENGTH). A file's ID3v2
+tag gives `now()` its title and artist, and `probe(path)` reads a song's
+length, by the same reader, and its tag without playing it (Music's folder
+list). An `https` stream verifies
 as `http` does, and `moybyte.media.tls()` says whether one plays here.
 **Media keys** on a keyboard arrive as events of kind `MEDIA` (§2: `a` the
 consumer-page usage, `b` 1 down and 0 up) the service answers when no focused

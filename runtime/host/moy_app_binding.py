@@ -47,7 +47,7 @@ from moy_app_face import (
     moy_app_policy_t as _Policy, moy_app_run_t as _Run, moy_app_surface_t as _Surf,
     moy_grant_t as _Grant)
 from moy_store_face import moy_buf_t as _Buf
-KINDS_N, TOKENS_N = 4, 38
+KINDS_N, TOKENS_N = 5, 38
 UF_NAME_MAX = 255        # moy_ufiles.h's MOY_UF_NAME_MAX
 NONE_UF, BAD_UF = -1, -2
 DOC_MAX = 255
@@ -152,6 +152,7 @@ _SIGS = (
                             c.POINTER(c.c_int)], c.c_int),
     ("moy_app_files_save", [_P, _U32, _PCHAR, _PCHAR, _PCHAR, _SIZE, _PCHAR], c.c_int),
     ("moy_app_files_delete", [_P, _U32, _PCHAR, _PCHAR, _PCHAR], c.c_int),
+    ("moy_app_files_delete_final", [_P, _U32, _PCHAR, _PCHAR, _PCHAR], c.c_int),
     ("moy_app_files_duplicate", [_P, _U32, _PCHAR, _PCHAR, _PCHAR], c.c_int),
     ("moy_app_files_restore", [_P, _U32, _PCHAR, _PCHAR, _PCHAR], c.c_int),
     ("moy_app_files_rename", [_P, _U32, _PCHAR, _PCHAR, _PCHAR, _PCHAR], c.c_int),
@@ -830,8 +831,9 @@ def binding(sanitize=False):
             b = blob if isinstance(blob, bytes) else _str(str(blob))
             return self._named(lib.moy_app_files_save, _str(kind), _str(name), b, len(b))
 
-        def delete(self, kind, name):
-            return self._named(lib.moy_app_files_delete, _str(kind), _str(name),
+        def delete(self, kind, name, final=False):
+            return self._named(lib.moy_app_files_delete_final if final else
+                               lib.moy_app_files_delete, _str(kind), _str(name),
                                absent_none=True)
 
         def duplicate(self, kind, name):

@@ -10,6 +10,8 @@ the front takes its frames with the VM up. What each check watches for:
   * a palette frame, which the stand-in (like a P4) does not show, is
     written into the canvas in the wire order, the same frame the wasm
     module draws;
+  * the game reads a pad's other buttons (x y l r select, and the start its
+    manifest lists) as a Lua or a wasm run does, by moy_play_cart_mask;
   * Super hands the frame back with the last frame in the canvas;
   * a game that ends hands the frame back, and the front takes it no more.
 
@@ -19,6 +21,8 @@ tests/fixtures/wasm/dual.moy.
 """
 
 import ctypes
+import json
+import os
 
 import pytest
 
@@ -110,6 +114,59 @@ def test_a_palette_frame_is_written_into_the_canvas(tmp_path, front_of):
     assert bytes(buf) == wasm
 
 
+def _first_pixel(frames):
+    """The first pixel of the last frame the front showed, as the cart wrote
+    it (little-endian)."""
+    last = [f for f in frames if f is not None][-1]
+    return last[0] | last[1] << 8
+
+
+def test_the_game_in_front_reads_a_pads_other_buttons(tmp_path, front_of, monkeypatch):
+    """Retro's Game Boy Advance and PlayStation games are played with the
+    shoulders, Select and Start. The front hands a native game the buttons
+    moy_play_cart_mask gives a compiled run: x y l r select at SPEC.md 7.3's
+    places, and start where the cart's "buttons" lists it, read from the
+    input in use (on keys, Enter)."""
+    from runtime.moy_input import InputTable
+    import test_compiled_cart
+    built = test_compiled_cart._built
+
+    def listed(src, dst):
+        out = built(src, dst)
+        with open(os.path.join(out, "manifest.json")) as f:
+            man = json.load(f)
+        man["buttons"] = ["x", "y", "l", "r", "select", "start"]
+        with open(os.path.join(out, "manifest.json"), "w") as f:
+            json.dump(man, f)
+        return out
+
+    monkeypatch.setattr(test_compiled_cart, "_built", listed)
+    ws, buf, presents, frames = front_of(tmp_path, 6)
+    ws.input = InputTable()
+    _start(ws, buf, presents, frames)
+    _shown(frames, 2)
+    inp = mp._BOUND[0]
+    src = inp.source("kbd")
+    now = [20000]
+
+    def held(*names):
+        for n in names:
+            src.set_button(n, True)
+        for _ in range(3):
+            inp.begin_frame()
+            now[0] += 33
+            assert mp.front_frame(now[0], 33333) >= 0, "the front gave the frame back"
+        for n in names:
+            src.set_button(n, False)
+        return _first_pixel(frames)
+
+    assert held() == 0
+    for i, name in enumerate(("x", "y", "l", "r", "select")):
+        assert held(name) == 1 << i, name
+    assert held("l", "r") == 1 << 2 | 1 << 3
+    assert held("run") == 1 << 5, "on keys Enter is the game's Start"
+
+
 def test_super_gives_the_frame_back_with_it_in_the_canvas(tmp_path, front_of):
     from runtime.moy_input import InputTable
     ws, buf, presents, frames = front_of(tmp_path, 6)
@@ -146,3 +203,50 @@ def test_a_game_that_ends_in_front_is_not_taken_again(tmp_path, front_of):
     # front takes the run no more, or nothing ever would
     assert ws.run.player.pace.take_front() is False
     assert mp.front(ws.run.player._run_handle) is False
+
+
+def test_a_screen_the_game_asks_for_takes_the_frame_back(tmp_path, front_of):
+    """`moybyte.lobby()` from a game in front (Retro's module, opened to host
+    a match): the Multiplayer screen pauses the run, and the kernel, which
+    no press told, kept the frame, so the screen drew nothing and its Start
+    never went live. The pause asks for the frame, the front's next frame
+    gives it back, and the resume takes the front again."""
+    ws, buf, presents, frames = front_of(tmp_path, 6)
+    _start(ws, buf, presents, frames)
+    _shown(frames, 2)
+    p = ws.run.player
+    assert ws.play_sheet.open_lobby() is True
+    assert p.pace.paused and mp.front_live()
+    assert mp.front_frame(5000, 33333) == -1, "the front kept the frame"
+    assert not mp.front_live() and mp.info()[6] is False
+    ws.frame(1 / 30)
+    assert p.front is False and ws.play_sheet.open
+    n = len(frames)
+    assert mp.front_frame(5066, 33333) == -1 and len(frames) == n
+    ws.play_sheet.cancel()
+    assert not p.pace.paused
+    assert p.front is True and mp.front_live(), "the resume did not take the front again"
+    assert mp.front_frame(5100, 33333) >= 0
+
+
+@pytest.mark.parametrize("perms", [["files:roms"], ["full_access"], ["files:roms", "full_access"]])
+def test_a_native_game_asking_full_access_or_a_folder_still_takes_the_front(tmp_path, front_of,
+                                                                           perms):
+    """`full_access`, which every native cart asks for (the SDK's template
+    writes it), decides only whether the module loads, and a folder grant
+    ("files:<folder>") is served by the game's process files in C
+    (native/moy_store/moy_files.h, A FOLDER GRANT): the rule keeps a native
+    game holding either VM-free (moy_play_rule.c's clause 3)."""
+    import app_perms
+    ws, buf, presents, frames = front_of(tmp_path, 6)
+    mp_path = os.path.join(str(tmp_path / "carts"), "dual_n.moy", "manifest.json")
+    with open(mp_path) as f:
+        man = json.load(f)
+    man["moybyte"]["permissions"] = perms
+    with open(mp_path, "w") as f:
+        json.dump(man, f)
+    ws.carts.rescan()
+    for p in perms:
+        ws.consent.opt(app_perms.app_id(man), p, True)
+    _start(ws, buf, presents, frames)
+    assert _shown(frames) is not None, "the frame op showed nothing"

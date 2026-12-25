@@ -51,6 +51,7 @@ enum {
     SNAP_MODS,           // the modifiers held now, every source's (moy_input_mods)
     SNAP_WHEEL_X,        // the frame's wheel notches, every source's (moy_input_wheel):
     SNAP_WHEEL_Y,        // an app's ui frame scrolls the page under the pointer by them
+    SNAP_MATCH,          // the ticks of a match simulated, this one among them; 0 outside one
     SNAP_LEN,
 };
 
@@ -196,7 +197,7 @@ int moycore_wasm_cart(const moycore_open_c_t *o, int *cause, char *err, size_t n
 // Moybyte's extensions a compiled cart may import from, bit i the i-th
 // (moycore_wasm_ext.h has their tables, runtime/run/lua_ext.py's WASM_EXTS the
 // same names), and the bits of those a manifest's "extensions" JSON list names.
-#define MOYCORE_EXT_NAMES "moybyte.scenes", "moybyte.images", "moybyte.prefs"
+#define MOYCORE_EXT_NAMES "moybyte.scenes", "moybyte.images", "moybyte.prefs", "moybyte.world"
 uint32_t moycore_exts_of(const char *v, const char *v_end);
 int moycore_wasm_ran(void);
 void moycore_close_c(void);

@@ -294,7 +294,7 @@ def test_sessions_for_matches_hosted_lobbies_by_cart_and_ignores_playing():
 
 def test_sitting_on_the_same_cart_never_auto_pairs():
     """Protocol 4: two consoles on the same cart never hijack each other."""
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     wsa, wsb = _Ws(), _Ws()
     a.announce("Brick Siege", 1)
     b.announce("Brick Siege", 1)
@@ -309,7 +309,7 @@ def test_sitting_on_the_same_cart_never_auto_pairs():
 def test_a_full_handshake_gives_each_console_the_other_half_of_one_game():
     launched = []
 
-    def launch(ws, title):
+    def launch(ws, title, path):
         launched.append(title)
         ws.launched.append(title)
         return True
@@ -333,7 +333,7 @@ def test_the_host_names_the_tick_and_the_guest_takes_it():
     for fps, force, theirs, hz in ((None, None, "free", 30), ("free", None, "free", 60),
                                    (60, None, 60, 60), ("free", None, 30, 30),
                                    (None, 60, 30, 60), ("free", 30, "free", 30)):
-        air, clock, a, b = _pair(lambda ws, title: True)
+        air, clock, a, b = _pair(lambda ws, title, path: True)
         a.rate_force = force
         wsa, wsb = _Ws(), _Ws()
         _start_lobby(a, b, clock, wsa, wsb, "Brick Siege", fps_a=fps, fps_b=theirs)
@@ -350,9 +350,9 @@ def test_a_match_across_a_page_opens_at_the_page_s_delay():
     for page, fps, hz, delay in ((False, None, 30, 1), (True, None, 30, 2),
                                  (True, "free", 60, 3)):
         air, clock = _Air(), _Clock()
-        a = _link(air, clock, b"\x01" * 6, "tdeck", "Ada", lambda ws, title: True)
+        a = _link(air, clock, b"\x01" * 6, "tdeck", "Ada", lambda ws, title, path: True)
         b = _link(air, clock, b"\x02" * 6, "web" if page else "guition_s3", "Bo",
-                  lambda ws, title: True)
+                  lambda ws, title, path: True)
         wsa, wsb = _Ws(), _Ws()
         _see_each_other(a, b, clock)
         _start_lobby(a, b, clock, wsa, wsb, "Brick Siege", fps_a=fps, fps_b=fps)
@@ -366,7 +366,7 @@ def test_a_free_console_finds_a_peer_pinned_to_its_aps_channel():
     the channel it is sent on: the pinned console hosts on 6, the free one
     scans Nearby at 150 ms, hears the pinned host's beacon on 6, joins on 6,
     and the match forms there with the station still associated."""
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     a.wlan.ch, a.wlan.assoc = 6, True        # a's station is on its AP
     wsa, wsb = _Ws(), _Ws()
     assert a.lobby_host(wsa, "Brick Siege", cart_id="moybyte.brick_siege", version=1)
@@ -403,7 +403,7 @@ def test_a_free_host_finds_a_guest_pinned_to_its_aps_channel():
     channel, where the guest finds the game, joins, and the match forms with
     the guest's station still associated. Once its guest has joined, a host
     holds its channel."""
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     b.wlan.ch, b.wlan.assoc = 6, True        # the guest's station is on its AP
     wsa, wsb = _Ws(), _Ws()
     assert a.lobby_host(wsa, "Brick Siege", cart_id="moybyte.brick_siege", version=1)
@@ -444,7 +444,7 @@ def test_a_pinned_guest_answers_a_probing_host_so_it_stays():
     host of its cart that arrives with its beacon at once: here every beacon
     it sends in a poll that heard no host is lost, and the host still stays
     on the guest's channel and is listed there for good."""
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     b.wlan.ch, b.wlan.assoc = 6, True
     wsa, wsb = _Ws(), _Ws()
     assert a.lobby_host(wsa, "Brick Siege", cart_id="moybyte.brick_siege", version=1)
@@ -508,7 +508,7 @@ def test_a_free_host_holds_a_lossy_pinned_guest_s_channel():
     channel through the gaps, the guest's JOIN lands again, and the match
     starts there."""
     hold, ttl = _match_header("FOLLOW_HOLD_MS"), _match_header("PEER_TTL_MS")
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     b.wlan.ch, b.wlan.assoc = 6, True
     wsa, wsb = _Ws(), _Ws()
     assert a.lobby_host(wsa, "Brick Siege", cart_id="moybyte.brick_siege", version=1)
@@ -808,7 +808,7 @@ def _lossy_lobby(every):
     """A lobby on one channel whose guest's frames reach the air one in
     `every`; returns the air, the clock, both links and their worlds, and the
     times the guest's frames got through."""
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     wsa, wsb = _Ws(), _Ws()
     _join_lobby(a, b, clock, wsa, wsb)
     through = []
@@ -854,7 +854,7 @@ def test_a_lobby_member_that_falls_silent_is_lost_once_the_hold_ends():
     host's slot frees and says Lost, and a guest whose host fell silent
     closes its lobby the same way."""
     hold, beacon = _match_header("LOBBY_HOLD_MS"), _match_header("BEACON_MS")
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     wsa, wsb = _Ws(), _Ws()
     _join_lobby(a, b, clock, wsa, wsb)
     clock.advance(beacon)
@@ -879,7 +879,7 @@ def test_a_lobby_member_that_falls_silent_is_lost_once_the_hold_ends():
 
 
 def test_two_free_consoles_meet_at_home_and_a_match_never_tunes():
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     b.wlan.ch = 9                            # a station's scan left it elsewhere
     wsa, wsb = _Ws(), _Ws()
     a.lobby_host(wsa, "Brick Siege", cart_id="moybyte.brick_siege", version=1)
@@ -911,7 +911,7 @@ def test_two_free_consoles_meet_at_home_and_a_match_never_tunes():
 
 
 def test_the_guest_ends_the_match_when_it_does_not_have_the_cart():
-    air, clock, a, b = _pair(lambda ws, title: False)     # "no such cart here"
+    air, clock, a, b = _pair(lambda ws, title, path: False)     # "no such cart here"
     wsa, wsb = _Ws(), _Ws()
     _join_lobby(a, b, clock, wsa, wsb, "Brick Siege")
     a.lobby_start(wsa)
@@ -962,7 +962,7 @@ def test_an_input_packet_wants_exactly_while_its_console_lacks_the_peers_input()
     Each packet's peek (moy_match_rt_peek, what the radio service reads)
     gives its session, newest frame, wait and want."""
     from runtime import moy_play as host_play
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     wsa, wsb = _Ws(), _Ws()
     _start_lobby(a, b, clock, wsa, wsb, "Brick Siege")
     _run(a, b, wsa, wsb, 6)
@@ -1015,7 +1015,7 @@ def test_an_input_packet_wants_exactly_while_its_console_lacks_the_peers_input()
 
 
 def test_two_consoles_play_one_game_over_the_radio():
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     wsa, wsb = _Ws(), _Ws()
     _start_lobby(a, b, clock, wsa, wsb, "Brick Siege")
 
@@ -1033,11 +1033,10 @@ def test_two_consoles_play_one_game_over_the_radio():
     assert ra.count() == 2 and rb.count() == 2
 
 
-def test_a_match_leaves_at_24m_and_a_beam_at_12m(monkeypatch):
-    """The kernel radio's PHY rates (docs/netplay_v1.md §4, 2026-11-27): a
-    T-Deck's 54M match frames reached a CoreS3 less often than its 24M
-    ones, in bursts both consoles stalled through. The rate goes in
-    after active(), which resets it."""
+def test_every_frame_leaves_at_12m(monkeypatch):
+    """The kernel radio's one PHY rate (docs/netplay_v1.md §4): above it a
+    frame arrives or not by its bytes, and a stalled match repeats the same
+    ones. The rate goes in after active(), which resets it."""
     import sys
     log = []
 
@@ -1057,18 +1056,17 @@ def test_a_match_leaves_at_24m_and_a_beam_at_12m(monkeypatch):
     lk = moy_espnow.EspNowLink(board="tdeck", name="A", ticks_ms=_Clock(),
                                wlan=_FakeWlan(b"\x01" * 6))
     lk.start()
-    assert (lk._rate_match, lk._rate_beam) == (0x09, 0x0A)
     up = log.index(("active", True))
-    assert ("config", {"rate": 0x09}) in log[up:], "24M, after the activation"
+    assert ("config", {"rate": 0x0A}) in log[up:], "12M, after the activation"
     import os
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     src = open(os.path.join(root, "native", "moy_net", "modmoy_net.c")).read()
-    assert "MP_QSTR_RATE_24M), MP_ROM_INT(WIFI_PHY_RATE_24M)" in src, \
+    assert "MP_QSTR_RATE_12M), MP_ROM_INT(WIFI_PHY_RATE_12M)" in src, \
         "the board's moy_net names the rate the link asks for"
 
 
 def test_a_dead_link_stalls_both_consoles_and_neither_runs_ahead():
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     wsa, wsb = _Ws(), _Ws()
     _start_lobby(a, b, clock, wsa, wsb, "Brick Siege")
     _run(a, b, wsa, wsb, 6)
@@ -1195,7 +1193,7 @@ def test_drain_input_dispatches_inputs_and_parks_everything_else():
     ANY other frame is parked for the tail poll, because a T_START can relaunch
     the cart and a T_BYE can tear down the match from inside the Player's own
     frame."""
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     wsa, wsb = _Ws(), _Ws()
     _start_lobby(a, b, clock, wsa, wsb, "Brick Siege")
     del a.radio.inbox[:]                  # b's beacons from the meeting
@@ -1216,7 +1214,7 @@ def test_drain_input_dispatches_inputs_and_parks_everything_else():
 
 
 def test_a_stale_input_frame_from_a_previous_match_cannot_reach_a_new_one():
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     wsa, wsb = _Ws(), _Ws()
     _start_lobby(a, b, clock, wsa, wsb, "Brick Siege")
     old = a.session.session
@@ -1242,7 +1240,7 @@ def test_the_host_config_wins_so_two_tunings_cannot_desync_the_sims():
     """'Make it mine' lets each kid retune their own copy. Two consoles running
     the same cart with different tuning diverge on frame one -- silently, since
     both screens still look like a working game."""
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     wsa, wsb = _Ws(), _Ws()
     wsa.run.project.config = {"enemies": 9}
     wsb.run.project.config = {"enemies": 3}
@@ -1261,7 +1259,7 @@ def test_a_lobby_hosted_from_outside_the_cart_sends_the_hosted_carts_config(tmp_
     folder.mkdir()
     (folder / "config.json").write_text('{"enemies": 7, "autoplay": 0}')
     hosted = {"title": "Brick Siege", "id": "moybyte.brick_siege", "path": str(folder)}
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     wsa, wsb = _Ws(), _Ws()
     wsa.run.project = types.SimpleNamespace(
         config={"theme": "dark"}, cart={"id": "moybyte.desk", "path": "/desk.moy"})
@@ -1288,7 +1286,7 @@ def test_a_lobby_hosted_from_outside_the_cart_sends_the_hosted_carts_config(tmp_
 
 
 def test_an_oversized_config_is_dropped_rather_than_half_applied():
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     wsa, wsb = _Ws(), _Ws()
     wsa.run.project.config = {("k%d" % i): i for i in range(40)}
     _start_lobby(a, b, clock, wsa, wsb, "Brick Siege")
@@ -1300,7 +1298,7 @@ def test_announce_cannot_downgrade_a_live_match():
     """The Player announces the cart on EVERY start, restart included -- and the
     restart is exactly what a forming match triggers. Writing "available" over
     "matched" there tells the peer we are free while we are already playing it."""
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     wsa, wsb = _Ws(), _Ws()
     _start_lobby(a, b, clock, wsa, wsb, "Brick Siege")
     assert a.state == 2
@@ -1410,7 +1408,7 @@ def _lose_invites(air, n):
 def test_a_lost_invite_is_re_sent_until_the_guest_answers():
     """THE ON-GLASS DEADLOCK (2026-08-22). START is chased on beacon ticks
     until the guest's first input arrives."""
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     wsa, wsb = _Ws(), _Ws()
     _join_lobby(a, b, clock, wsa, wsb, "Brick Siege")
 
@@ -1431,7 +1429,7 @@ def test_a_lost_invite_is_re_sent_until_the_guest_answers():
 def test_a_guest_still_asking_gets_told_again():
     """The other half of the same heal: the guest that lost the invite sends
     JOIN again and the host re-sends START (same session and seed)."""
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     wsa, wsb = _Ws(), _Ws()
     p = _join_lobby(a, b, clock, wsa, wsb, "Brick Siege")
     _lose_invites(air, 1)
@@ -1453,7 +1451,7 @@ def test_a_host_whose_peer_never_answers_returns_to_lobby():
     lobby (ACT_LOBBY) rather than stalling forever or forcing a solo run."""
     returned = []
     air, clock, a, b = _pair(
-        launch=lambda ws, title: True,
+        launch=lambda ws, title, path: True,
         on_lobby=lambda ws, title, why: returned.append((ws.netplay, title, why)),
     )
     wsa, wsb = _Ws(), _Ws()
@@ -1477,7 +1475,7 @@ def _matched(ended=None, returned=None):
     seen_end = ended if ended is not None else []
     seen_lob = returned if returned is not None else []
     air, clock, a, b = _pair(
-        launch=lambda ws, title: True,
+        launch=lambda ws, title, path: True,
         on_lobby=lambda ws, title, why: seen_lob.append((ws, ws.netplay, title, why)),
         on_end=lambda ws, title, why: seen_end.append((ws, ws.netplay, title, why)),
     )
@@ -1519,6 +1517,33 @@ def test_a_peer_that_says_goodbye_opens_the_end_card():
     assert a.active
 
 
+def test_a_cart_that_does_not_load_at_the_start_leaves_the_match_and_says_why():
+    """A match's START opened the guest's cart onto its panel (no memory for
+    its module, on glass 2026-12-22): the launch had answered, so the
+    guest kept a session nothing ticked, at frame 0, and said nothing. It
+    leaves, and the host's End card says the game could not start there."""
+    ended = []
+
+    def launch(ws, title, path):
+        if getattr(ws, "fails", False):
+            ws.run.player = types.SimpleNamespace(cart_error="Too big for this console.",
+                                                  netplay=ws.netplay)
+        return True
+    air, clock, a, b = _pair(launch=launch,
+                             on_end=lambda ws, title, why: ended.append((ws, title, why)))
+    wsa, wsb = _Ws(), _Ws()
+    wsb.fails = True
+    _join_lobby(a, b, clock, wsa, wsb, "Brick Siege")
+    assert a.lobby_start(wsa) is True
+    b.poll(wsb)
+    assert b.session is None and wsb.netplay is None and wsb.run.player.netplay is None
+    a.poll(wsa)
+    assert a.session is None and wsa.netplay is None
+    assert [(ws, why) for ws, _t, why in ended] == [(wsa, "Bo couldn't start the game")]
+    # a plain leave says it left, as it did
+    assert netplay.BYE_NO_START == _match_header("BYE_NO_START") == 1
+
+
 def _pads_at_end(seen):
     def on_end(ws, title, why):
         r = ws.input.players
@@ -1527,7 +1552,7 @@ def _pads_at_end(seen):
 
 
 def _matched_pads(seen):
-    air, clock, a, b = _pair(launch=lambda ws, title: True, on_end=_pads_at_end(seen))
+    air, clock, a, b = _pair(launch=lambda ws, title, path: True, on_end=_pads_at_end(seen))
     wsa, wsb = _Ws(), _Ws()
     _start_lobby(a, b, clock, wsa, wsb, "Brick Siege")
     _run(a, b, wsa, wsb, 6)
@@ -1669,14 +1694,14 @@ def test_a_stranger_can_neither_play_nor_end_nor_talk_into_a_match():
 def _start_from(to, session, lobby_id, cart):
     return (bytes([netplay.PROTO, netplay.T_START, session, 1, 7, 0, 0, 0]) + bytes(to)
             + bytes([netplay.TICK_HZ]) + int(lobby_id).to_bytes(4, "little")
-            + cart.encode() + b"\x00{}")
+            + bytes(8) + cart.encode() + b"\x00{}")
 
 
 def test_a_start_or_roster_from_a_stranger_or_wrong_lobby_is_dropped():
     """START and ROSTER are accepted ONLY from the host whose lobby this
     console joined, and ONLY with that lobby's id."""
     launched = []
-    air, clock, a, b = _pair(lambda ws, title: launched.append(title) or True)
+    air, clock, a, b = _pair(lambda ws, title, path: launched.append(title) or True)
     wsa, wsb = _Ws(), _Ws()
     p = _join_lobby(a, b, clock, wsa, wsb, "Brick Siege")
     stranger = b"\x07" * 6
@@ -1744,7 +1769,7 @@ def test_a_run_never_adopts_a_dead_session(tmp_path):
 
 
 def test_the_chase_stops_the_moment_the_guest_is_heard():
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     wsa, wsb = _Ws(), _Ws()
     _start_lobby(a, b, clock, wsa, wsb, "Brick Siege")
     # One exchange in each direction, then the host should stop re-inviting.
@@ -1769,7 +1794,7 @@ def test_hearing_a_peer_registers_it_with_the_radio():
 def test_the_handshake_is_broadcast_and_addressed_in_the_payload():
     """JOIN, ROSTER and START are broadcast with the destination in the
     payload, never unicast."""
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     wsa, wsb = _Ws(), _Ws()
     seen = []
     real = air.carry
@@ -1785,7 +1810,7 @@ def test_the_handshake_is_broadcast_and_addressed_in_the_payload():
 
 def test_an_invite_meant_for_somebody_else_is_ignored():
     """A bystander in Nearby is never dragged into someone else's match."""
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     c = _link(air, clock, b"\x03" * 6, "tdeck", "Cy", lambda ws, t: True)
     wsa, wsb, wsc = _Ws(), _Ws(), _Ws()
     c.looking("Brick Siege")
@@ -1798,7 +1823,7 @@ def test_an_invite_meant_for_somebody_else_is_ignored():
 def test_a_stopped_link_asks_nothing_of_the_next_run():
     """A START landing in the C poll before stop() is discarded on stop."""
     launched = []
-    air, clock, a, b = _pair(lambda ws, title: launched.append(title) or True)
+    air, clock, a, b = _pair(lambda ws, title, path: launched.append(title) or True)
     wsa, wsb = _Ws(), _Ws()
     _join_lobby(a, b, clock, wsa, wsb, "Brick Siege")
     assert a.lobby_start(wsa) is True
@@ -1887,8 +1912,17 @@ def _cart_world(ws):
     """The cart's state as text: every plain global of its namespace, the
     frame-aligned world checksum the cross-architecture hunt used
     (docs/netplay_v1.md §5). A console's own high score (pmem) is local by
-    design and stays out."""
+    design and stays out. A cart's own object (Brick Siege's Tank) reads
+    as its fields."""
     import types
+
+    def plain(v):
+        if isinstance(v, (list, tuple)):
+            return "[" + ",".join(plain(x) for x in v) + "]"
+        if ws.ns.get(type(v).__name__) is type(v):
+            return type(v).__name__ + plain(sorted(vars(v).items()))
+        return repr(v)
+
     out = []
     ns = ws.ns
     for k in sorted(ns):
@@ -1896,7 +1930,7 @@ def _cart_world(ws):
         if k.startswith("_") or k == "best" or callable(v) \
                 or isinstance(v, types.ModuleType):
             continue
-        r = repr(v)
+        r = plain(v)
         if " at 0x" not in r:
             out.append("%s=%s" % (k, r))
     return "\n".join(out)
@@ -2045,7 +2079,7 @@ def test_two_consoles_whose_copies_are_tuned_apart_play_one_world_past_the_first
     for ws in wss:
         np = ws.run.player.netplay
         assert np.config == {"enemies": 7, "autoplay": 0}
-        assert ws.ns["spawn_q"] + len(ws.ns["enemies"]) <= 7
+        assert ws.ns["waiting"] + len(ws.ns["enemies"]) <= 7
         assert np.checks >= 3 and np.desync < 0, "the checkpoints compared and agreed"
 
 
@@ -2238,7 +2272,7 @@ def test_a_tick_the_clock_reaches_after_the_plan_waits_for_a_drawn_frame(
 # -- Phase B pins: protocol 4 lobby, RSSI, pause, back to lobby, restart -----
 
 def test_lobby_full_rejects_third_console_and_leave_frees_slot():
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     c = _link(air, clock, b"\x03" * 6, "tdeck", "Cy", lambda ws, t: True)
     wsa, wsb, wsc = _Ws(), _Ws(), _Ws()
     p = _join_lobby(a, b, clock, wsa, wsb, "Brick Siege")
@@ -2283,20 +2317,21 @@ def test_lobby_close_and_silence_end_lobby_cleanly():
     assert b.lobby_info().closed is True and "Lost" in b.lobby_info().note
 
 
-def test_protocol_3_beacon_is_listed_as_needs_update_and_never_answered():
+@pytest.mark.parametrize("proto", range(moy_espnow.PROTO_OLD, moy_espnow.PROTO))
+def test_an_older_beacon_is_listed_as_needing_an_update_and_never_answered(proto):
     air, clock, a, b = _pair()
     wsa = _Ws()
     a.looking("Brick Siege")
     old_mac = b"\x09" * 6
-    old_beacon = bytes([moy_espnow.PROTO_OLD, netplay.T_BEACON, 1]) + b"Old|tdeck|Brick Siege|30|1"
+    old_beacon = bytes([proto, netplay.T_BEACON, 1]) + b"Old|tdeck|Brick Siege|30|1"
     sent_before = air.sent
     a._dispatch(wsa, old_mac, old_beacon, rssi=-55)
     found = a.sessions_for("moybyte.brick_siege", "Brick Siege")
     assert len(found) == 1
-    assert found[0].proto == moy_espnow.PROTO_OLD
+    assert found[0].proto == proto
     assert found[0].name == "Old"
     assert found[0].rssi == -55
-    assert air.sent == sent_before, "protocol-3 beacon is never answered"
+    assert air.sent == sent_before, "an older beacon is never answered"
 
 
 def test_rssi_recorded_and_smoothed_when_present_and_none_when_absent():
@@ -2315,7 +2350,7 @@ def test_rssi_recorded_and_smoothed_when_present_and_none_when_absent():
 
 
 def test_pause_stalls_peer_without_give_up_while_silence_still_gives_up():
-    air, clock, a, b = _pair(lambda ws, title: True)
+    air, clock, a, b = _pair(lambda ws, title, path: True)
     wsa, wsb = _Ws(), _Ws()
     _start_lobby(a, b, clock, wsa, wsb, "Brick Siege")
     _run(a, b, wsa, wsb, 5)
@@ -2365,7 +2400,7 @@ def test_back_to_lobby_returns_both_with_slots_intact_and_no_bye():
     returned = []
     ended = []
     air, clock, a, b = _pair(
-        launch=lambda ws, title: True,
+        launch=lambda ws, title, path: True,
         on_lobby=lambda ws, title, why: returned.append((ws, title, why)),
         on_end=lambda ws, title, why: ended.append((ws, title, why)),
     )
@@ -2391,7 +2426,7 @@ def test_back_to_lobby_returns_both_with_slots_intact_and_no_bye():
 
 def test_host_restart_match_restarts_both_from_frame_zero_in_same_lobby():
     launched = []
-    air, clock, a, b = _pair(launch=lambda ws, title: launched.append(title) or True)
+    air, clock, a, b = _pair(launch=lambda ws, title, path: launched.append(title) or True)
     wsa, wsb = _Ws(), _Ws()
     _start_lobby(a, b, clock, wsa, wsb, "Brick Siege")
     _run(a, b, wsa, wsb, 8)

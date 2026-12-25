@@ -12,7 +12,11 @@
 
 #include "moy_kmem.h"
 
-#define KEPT_ALLOC(n) moy_kalloc((n), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
+// An instance's tables, kept from their first use: the main instance's for
+// the board's life (nothing frees it), in the region (moy_kmem.h).
+#define KEPT_ALLOC(I, n) ((I) == moy_ui_inst_main()                                   \
+    ? moy_kalloc((n), MOY_LIFE_BOARD, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)           \
+    : moy_kalloc((n), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK))
 #define KEPT_FREE(p) moy_kfree(p)
 
 #include "moy_ui_api.h"
@@ -97,6 +101,8 @@ typedef struct {
 uint32_t mua_hash(const uint8_t *p, size_t n, uint32_t salt);
 int mua_kmetric(int kind, int slot);
 int mua_row_h(const moy_ui_ctx_t *c);
+int mua_vrow_h(const moy_ui_ctx_t *c);
+int mua_ctl_h(const moy_ui_ctx_t *c);
 int mua_inside(moy_ui_box_t b, int x, int y);
 int32_t mua_word(const uint8_t *w, int i);
 const moy_ui_over_t *mua_over(const moy_ui_over_t *o);

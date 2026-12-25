@@ -34,8 +34,8 @@
 // (EAGAIN), MOY_EVQ_BATCH reads a wake (the poll is the queue's step). It
 // listens with moy_on and sends with moy_send, both the kernel's, under the
 // queue's rule; a send BACKPRESSURE refuses is EAGAIN. Its stop makes the descriptor hang up
-// (poll's POLLHUP, a read's end of file), and main returns within
-// MOY_OS_STOP_US or the process is killed. A command whose process has a
+// (poll's POLLHUP, a read's end of file), as its queue closed under it does,
+// and main returns within MOY_OS_STOP_US or the process is killed. A command whose process has a
 // queue reads the same descriptor. Each wake, from the poll's return to its
 // next poll of the descriptor, is charged to the one supervisor
 // (moy_super.h); a suspended process's poll waits, unserved, until it is
@@ -47,6 +47,9 @@
 //
 // MEMORY. mmap's anonymous mappings (the SDK's malloc takes its arenas so)
 // are PSRAM on a board, each in its process's record and freed at its end.
+// A P4 that takes native/moy_exec lets a process publish a mapping as code
+// (moy_code_publish, moy_umode.h's THE CODE): a JIT's; elsewhere that row
+// answers ENOTSUP.
 //
 // SOCKETS (the `network` permission, MOY_OS_NET). The rows are BSD sockets
 // over the console's stack: lwIP's on a board, the host's own on the host,
@@ -130,7 +133,9 @@ typedef struct {
 // S3 has no core (-1, tskNO_AFFINITY), so FreeRTOS SMP runs it on whichever
 // core is free, at the VM task's priority (owner, 2026-11-19): the
 // compositor and present tasks, far above it, always win a contended core,
-// and the VM waits out its par call while the lane runs. One below the VM
+// and the VM waits out its par call while the lane runs. On a P4 the VM is
+// one above that while the game is live (moy_os_proc.c, THE VM OVER A GAME'S
+// LANES). One below the VM
 // would be the idle task's priority on these boards, sharing each tick with
 // idle (configIDLE_SHOULD_YIELD 0), so half a free core. IDF pins a task to the core it first
 // uses the FPU on, so a lane that computes in float keeps that core.
@@ -260,12 +265,16 @@ moy_os_proc_t *moy_os_game(const moy_os_module_t *m, const moy_os_caps_t *caps, 
 // - THE PMEM. moy_game_pmem(cells, n) leaves the module's pmem image (n cells,
 //   256 at most) in the record, marked moved; moy_os_game_pmem copies the
 //   record's 256 cells into `out`: 1 where they moved since the last ask, 0
-//   where not, -1 for no such game.
+//   where not, -1 for no such game and for one that has left no image (a
+//   game that only read its pmem), `out` then as it was.
 // - THE FILES. moy_game_read, moy_game_write, moy_game_erase and
 //   moy_game_list are SPEC.md 9.1's verbs over the cart's files
 //   (native/moycore/moycore_files.h: its folder and the written copies the
 //   "writable" entries keep), with moycore_files' answers; each is a hop on
-//   the VM's queue (moy_vmq.h), which the game's frame call serves. With no
+//   the VM's queue (moy_vmq.h), which the game's frame call serves, but a
+//   write's work on the medium, which the calling thread does itself between
+//   two hops where it can write the file's volume, a card's (moy_os.c, THE
+//   WRITE OFF THE FRAME), so a frame does not wait for it. With no
 //   files, a read is 0, a write -3 and an erase and a list -1.
 #define MOY_OS_SOUND_SFX 0
 #define MOY_OS_SOUND_MUSIC 1
@@ -282,7 +291,7 @@ int moy_os_game_pmem(uint32_t pid, int32_t out[256]);
 // On the console's task, once a frame: its screen slot's frame call
 // (native/moy_kernel/moy_screen_slot.h): the frame the last call took let
 // go, the frame message posted unless one waits unread (its arguments
-// followed by the `n_in` words at `in`, MOY_OS_FRAME_IN at most), then up to
+// followed by the `n_in` words at `in`, MOY_OS_FRAME_WORDS at most), then up to
 // `max_us` waiting for a present, the game's hops served meanwhile. A mask, MOY_OS_FRAME_SENT where the message was posted and
 // MOY_OS_FRAME_SHOWN where a frame was presented, taken until the next call;
 // MOY_OS_ENDED once main has ended (moy_os_game_stop answers its status); -1
@@ -319,8 +328,28 @@ int moy_os_game_pmem(uint32_t pid, int32_t out[256]);
 #define MOY_OS_FRAME_IN_LAYOUT_FS 12
 #define MOY_OS_FRAME_IN_REP 13
 #define MOY_OS_FRAME_IN_KEYREP 14
+// The words after them are the run's seats (sdk/include/moybyte/frame.h,
+// THE SEATS): its players (0 or 1: one), a match frame's seed (0: none), and
+// players 1 to MOY_OS_FRAME_PLAYERS_MAX - 1's buttons held and pressed. The
+// words are only ever appended to, and a module parses the message's text
+// into its own frame, reading those it knows: one built before the seats
+// reads one player.
+#define MOY_OS_FRAME_IN_PLAYERS 16
+#define MOY_OS_FRAME_IN_SEED 17
+#define MOY_OS_FRAME_IN_SEAT(p) (18 + 2 * ((p) - 1))
+#define MOY_OS_FRAME_PLAYERS_MAX 4
+#define MOY_OS_FRAME_WORDS MOY_OS_FRAME_IN_SEAT(MOY_OS_FRAME_PLAYERS_MAX)
 int moy_os_game_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_t ms,
                       uint32_t max_us, const int32_t *in, int n_in);
+// The wait of moy_os_game_frame alone, for a frame whose message a call with
+// `max_us` 0 posted: up to `max_us` for the game's present, its answers.
+int moy_os_game_await(uint32_t pid, uint32_t max_us);
+// The same frame call posting no message: the frame the last call took let
+// go and up to `max_us` waiting for a present. A match's console makes it
+// while its game has not read its last tick (runtime/run/elf_run.py's
+// lockstep_ready), so a present that waits for room still lands. Its
+// answer is moy_os_game_frame's, never MOY_OS_FRAME_SENT.
+int moy_os_game_serve(uint32_t pid, uint32_t max_us);
 // Game `pid`'s frame, w x h pixels of `depth` bytes, for the game's life (a
 // frame call's SHOWN frame is what it holds until the next call); NULL for
 // no such game.
@@ -353,9 +382,9 @@ bool moy_os_watch(void);
 // swept. Its exit status (137 when main ran out of time), or -1 for no such
 // service.
 int moy_os_stop(uint32_t pid);
-// Every service stopped as moy_os_stop stops one, its exit logged: a soft
-// reset, whose next VM has no record to take them back by (a VM stop keeps
-// them, docs/os_2026-11/processes.md section 5). How many it stopped.
+// Every service stopped as moy_os_stop stops one, its exit logged, and every
+// game: a soft reset, whose next VM has no record to take them back by (a VM
+// stop keeps them, docs/os_2026-11/processes.md section 5). How many it stopped.
 uint32_t moy_os_services_end(void);
 
 // What the OS knows of process `pid`: 0, or -1 for none.
@@ -371,6 +400,7 @@ typedef struct {
     uint32_t sockets;           // sockets open
     uint32_t mapped;            // bytes of its mappings
     uint32_t cpu_us;            // its wakes' cost, summed (wrapping)
+    uint32_t to_rx, to_rw, cross; // its code's turns (moy_umode.h, THE CODE): 0 without
 } moy_os_info_t;
 int moy_os_info(uint32_t pid, moy_os_info_t *out);
 

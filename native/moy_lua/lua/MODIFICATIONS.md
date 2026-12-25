@@ -185,6 +185,15 @@ the code area's writer makes (`native/moy_store/code_area.md` section 5).
   pushes a chunk's, its first upvalue the global table. `lua_newstate` is
   `lua_newstaterom` with none.
 
+## 8. `lstate.c` — every state hashes its strings with one seed
+
+`luai_makeseed` is `LUA_ROMSEED` (item 7's), where Lua makes one from the clock
+and two addresses. The seed decides how a table's string keys share its slots,
+so a cart's speed was drawn at each start, by up to a quarter for one with many
+globals, and `pairs` over string keys went in another order each time, on
+each console of a match too. What Lua's random seed is for, a table filled with
+keys chosen to collide, slows the run that filled it alone.
+
 ## Verifying
 
 ```bash

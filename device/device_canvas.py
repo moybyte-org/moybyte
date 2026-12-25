@@ -350,6 +350,10 @@ MOY64_RGB = bytes.fromhex(
     "e6a1a1e6b9a1e6d2a1aee6a1a1e6d1a1d1e6a1b4e6b7a1e6d8a1e6e6a1cae6a1b1a1e6e68c6b4da88d7966502eccbf9f"
     "50734757382b857a6d9e936ae0582de0992dd2e02d30e02d2de08a2de0e02d8ae0512de0a72de0e02dc4e02d7871e02d"
     "dae1f2afb6c7828899585d6be6dcd38c857e393d47292929662e2e66492e2e66552e55662e3e66402e66662e60662e45")
+# The stock table as `palette` answers it: one list every canvas shares, made
+# with the module. Read-only: a caller sets a palette by assigning one.
+MOY64_TABLE = [(MOY64_RGB[i * 3], MOY64_RGB[i * 3 + 1], MOY64_RGB[i * 3 + 2])
+               for i in range(64)]
 
 
 def _rgb565(rgb):
@@ -1254,13 +1258,11 @@ class DeviceCanvas:
 
         SPEC.md 3.1 lets a cart ship its own; runtime/run/player.py reads this to
         save the current one before applying the cart's, and assigns it back on
-        exit. Built lazily from MOY64_RGB so the stock case costs nothing.
+        exit. The stock table is MOY64_TABLE, which every canvas shares;
+        assigning it back puts the canvas on the shared wire buffer again.
         """
-        if self._palette is None:
-            m = MOY64_RGB
-            self._palette = [(m[i * 3], m[i * 3 + 1], m[i * 3 + 2])
-                             for i in range(64)]
-        return self._palette
+        p = self._palette
+        return MOY64_TABLE if p is None else p
 
     @palette.setter
     def palette(self, table):
@@ -1282,6 +1284,16 @@ class DeviceCanvas:
         """
         if not table or len(table) != 64:
             return
+        if table is MOY64_TABLE:
+            # the stock table back (a run's exit): the shared buffers, so a
+            # restore makes nothing that outlives it where the gc heap stands
+            self._wire_base = _PAL565_WIRE_BUF
+            sp = self._spal
+            self._wire = (_PAL565_WIRE_BUF if sp is None
+                          else array("H", [_PAL565_WIRE_BUF[sp[i]] for i in range(64)]))
+            self._palette = None
+            self._palette_swapped()
+            return
         wire = array("H", bytearray(2 * 64))
         canonical = PAL565_WIRE is PAL565
         for i in range(64):
@@ -1296,6 +1308,9 @@ class DeviceCanvas:
         else:
             self._wire = array("H", [wire[sp[i]] for i in range(64)])
         self._palette = [tuple(c) for c in table]
+        self._palette_swapped()
+
+    def _palette_swapped(self):
         # A new table means every pal-state id learned under the old one is a
         # different colour now. Retire them and move the epoch forward so no id
         # can alias across the swap.
@@ -1523,6 +1538,26 @@ class DeviceCanvas:
         self._snap_live = True
         return scr.framebuffer()
 
+    def take_fold(self, gw, gh):
+        """A run's start (Player.start, before a line of the cart runs): the
+        fold's snapshot scratch for its `gw` x `gh` game, made while the heap
+        is the desk's. Made at the first game frame instead, it came after the
+        cart's VM had grown and took whatever hole that left, mid-heap. Kept
+        for the run; blit_game and front_scratch take it as theirs (a view's
+        crop snapshots fewer rows into it), release_fold gives it back."""
+        if not self._snap_probed:
+            self._snap_probed = True
+            self._snap_fn = getattr(self._comp, "snap_scale_fold", None)
+        if self._snap_fn is None or self._gfx is None:
+            return
+        scr = self._snap_scratch
+        if scr is not None and scr._w == gw and scr._h == gh:
+            return
+        self._comp.fold_fence()
+        if scr is not None:
+            scr.release()
+        self._snap_scratch = _LayerComp(gw, gh, self._gfx, 0, _ROLE_SCRATCH)
+
     def release_fold(self):
         """A run's end (Player.release_world): give back the fold's snapshot
         and the view crop's scratch, which only a game frame uses -- a
@@ -1613,7 +1648,7 @@ class DeviceCanvas:
             comp.fold_fence()
             self.bezel_wire()             # the fed bands are done with the last
             scr = self._snap_scratch
-            if scr is None or scr._w != gw or scr._h != vh:
+            if scr is None or scr._w != gw or scr._h < vh:
                 # A new geometry: give the old scratch back (off-heap, no
                 # collector). The fence above means no feed reads it and its
                 # snapshot has landed, and every arm is consumed by the
@@ -1673,14 +1708,14 @@ class DeviceCanvas:
 
     def frame_scratch(self, cf, gw, gh, n=0):
         """The scratch `cf`'s frames are folded from -- an `n`-byte frame's
-        span (a direct-colour one's where `n` is 0), a palette frame's colours
+        span (`cf.bpp` bytes a pixel where `n` is 0), a palette frame's colours
         and the patches' pixels -- for present_frame and for a run the
         kernel's front shows from the cart's memory (moy_glass.front): the
         run's one scratch, which a smaller request keeps as it is. None when
         there is none to be had."""
-        return cf.scratch((n or 2 * gw * gh) + 128 + 512 + cf.PATCH_BYTES)
+        return cf.scratch((n or cf.bpp * gw * gh) + 128 + 512 + cf.PATCH_BYTES)
 
-    def present_frame(self, cf, view, gc, ox, oy, scale, src=None):
+    def present_frame(self, cf, view, gc, ox, oy, scale, src=None, defer=False):
         """Hand the flush a compiled cart's frame straight from its memory in
         place of blit_game: `view` is the frame the CartFrame `cf` owes (the
         game canvas `gc`'s size, of indices whose colours are `cf.lut` or of
@@ -1693,7 +1728,8 @@ class DeviceCanvas:
         next hook; an overlay after this disarms and gets the composite, as
         it does over any fold. False when it cannot take the frame (no room,
         a geometry the fold refuses): the caller settles it into the game
-        canvas and composites as ever."""
+        canvas and composites as ever. `defer` is blit_game's, accepted for
+        signature parity with the P4 (a desk window's frame passes it)."""
         comp = self._comp
         gw = gc.w
         gh = gc.h
@@ -2745,15 +2781,13 @@ class DeviceCanvas:
     def cache_bytes(self, n, order):
         """A ledger cache of `n` bytes that is no layer (`moy_mem.cache`: a
         shelf cover's picture), asked under new_cache's rule: a size refused
-        is not asked for again until a layer is released (`_SHORT`), and is
-        a buffer that is not live meanwhile."""
+        is not asked for again until the ledger has room for it (`_short`),
+        and is a buffer that is not live meanwhile."""
         n = int(n)
-        short = _SHORT[0]
-        if short and n >= short:
+        if _short(n):
             return _REFUSED
         b = _mem.cache(n, order)
-        if not b.live:
-            _SHORT[0] = n if not short or n < short else short
+        _asked(n, b.live)
         return b
 
     def new_cache(self, w, h, order):
@@ -2766,17 +2800,15 @@ class DeviceCanvas:
         before each use and draws without it, or makes it again. `hold()` keeps it from
         the drops until `unhold()`, and `with lay.hold():` for the block.
         A size refused is not asked for again (each refusal is counted, and
-        holders ask on frames) until a layer is released: one that size or
-        larger is refused here meanwhile (`_SHORT`)."""
+        holders ask on frames) until the ledger has room for it: one that
+        size or larger is refused here meanwhile (`_short`)."""
         w = int(w)
         h = int(h)
-        short = _SHORT[0]
-        if short and w * h * 2 >= short:
+        if _short(w * h * 2):
             comp = _LayerComp(w, h, self._gfx, 0, _ROLE_LAYER, -2)
         else:
             comp = _LayerComp(w, h, self._gfx, 0, _ROLE_LAYER, int(order))
-            if not comp._b.live:
-                _SHORT[0] = w * h * 2 if not short or w * h * 2 < short else short
+            _asked(w * h * 2, comp._b.live)
         lay = self._make_layer(comp)
         if _WATCH is not None and comp._b is not _REFUSED:
             _WATCH(comp._b, lay)
@@ -2830,8 +2862,6 @@ class DeviceCanvas:
         next user. A root canvas (no releasable compositor) ignores it."""
         rel = getattr(self._comp, "release", None)
         if rel is not None:
-            if self.live:
-                _SHORT[0] = 0           # room again, maybe: a refused cache asks again
             rel()
             self._buf = _NO_PIXELS
             self._crow.point(_NO_PIXELS)
@@ -3179,7 +3209,7 @@ _NO_PIXELS = bytearray(2)
 
 class _Refused:
     """The buffer of a cache layer refused without asking (`new_cache`'s
-    `_SHORT`): not live, no bytes, nothing to hold or give back."""
+    `_short`): not live, no bytes, nothing to hold or give back."""
     live = False
     h = 0
     nbytes = 0
@@ -3199,9 +3229,27 @@ class _Refused:
 
 
 _REFUSED = _Refused()
-# The fewest bytes a cache was refused at since a layer was last released
-# (0: none): `new_cache` asks no more for that size or larger until then.
+# The fewest bytes a cache was refused at (0: none since one that size was
+# made): `new_cache` asks no more for that size or larger until it fits.
 _SHORT = [0]
+
+
+def _short(n):
+    """Whether a cache of `n` bytes is still refused as one that size or
+    smaller was. The ledger says when it is not: the room comes back with a
+    run's end, a heap's cut or a drop as well as with a layer's release."""
+    s = _SHORT[0]
+    return bool(s) and n >= s and not _mem.cache_fits(n)
+
+
+def _asked(n, live):
+    """What the ledger answered for a cache of `n` bytes."""
+    s = _SHORT[0]
+    if live:
+        if s and n >= s:
+            _SHORT[0] = 0
+    elif not s or n < s:
+        _SHORT[0] = n
 
 
 def _blit565_resize_py(d, stride, buf, w, h, x, y, tw, th, cx0, cy0, cx1, cy1):

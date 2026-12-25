@@ -171,6 +171,13 @@ DEFAULT_CHANNEL_RELEASES = {
 }
 
 
+def _index_beside(url):
+    """The release index published beside the manifest at `url`, or None."""
+    if not url or "/" not in url:
+        return None
+    return url.rsplit("/", 1)[0] + "/" + OWN_INDEX % BOARD
+
+
 def default_manifest_url(channel, board=None):
     base = DEFAULT_CHANNEL_RELEASES.get(channel)
     return base and (base + "/latest-%s.json" % (board or BOARD))
@@ -263,7 +270,7 @@ class OtaUpdater(SlotHealth):
         self._manifest_text = None
         self.joining = False      # the link is being dialled; check_online asks again
         self._dialled = None      # ticks_ms of that dial (poll_online's `since`)
-        self._url = None          # the manifest url of the check that is dialling
+        self._url = None          # the manifest url of the last check (offer_index)
         self._fetch = None        # the manifest text the installer is to fetch, or None
         self._then = None         # (manifest, sink) to download once the installer is written
         self._inst_failed = False  # the installer's write failed: the update stops there
@@ -529,9 +536,14 @@ class OtaUpdater(SlotHealth):
         url, from_card = self._manifest_source()
         if FIRMWARE_DEV and not from_card:
             return DEV_INDEX % BOARD
-        if not url or "/" not in url:
-            return None
-        return url.rsplit("/", 1)[0] + "/" + OWN_INDEX % BOARD
+        return _index_beside(url)
+
+    def offer_index(self):
+        """The index beside the manifest check_online last read: the offered
+        image's release's, which lists the add-on its page fits. After a
+        channel switch, and on a dev build, that is another release than the
+        running image's (own_index)."""
+        return _index_beside(self._url)
 
     def _manifest_source(self, channel=None):
         """(url, from_card): where the url came from decides whether an

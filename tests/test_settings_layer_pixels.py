@@ -343,6 +343,7 @@ def capture(cfg, carts_dir):
         out["row_" + key] = page(focus=key)             # a row's node is keyed by its row key
     out["row_achievements"] = page(focus="achievements")
     ws.wifi = _Wifi(False)
+    sl.rows.due = True                  # a source with no gen: read within the second, here now
     out["row_wifi_off"] = page(focus="wifi")
     ws.wifi = _Wifi(True)
 
@@ -383,6 +384,7 @@ def capture(cfg, carts_dir):
     drive = _usb.UsbDrive(_UsbLever(), lambda: None, lambda: None,
                           lambda: True, dev_channel=True)
     ws.usb_drive = drive
+    sl.rows.due = True
     sl._draw_page()
     out["row_usb_drive"] = page(focus="usb_drive")
     sl.open_page("usb")

@@ -15,6 +15,7 @@
 native/moy_kernel/modmoy_loop.c  vm_up  4  counted CONSOLE SERVICE: the loop's dispatcher, counted by moy_loop.c's up(); a VM-up run launched within the boot's first HEALTHY_LOOPS frames counts one SERVICE, the OTA-healthy confirm (moy_loop.c's once bit), once a boot
 native/moy_kernel/modmoy_loop.c  vm_role  1  counted ROLE: the ROLE door's dispatcher (moy_loop_role), a compiled app's call of a role row the Python console serves, one per call, on the VM's task
 native/moy_kernel/modmoy_guard.c  guard_call  2  binding: a wake's callback the Python scheduler runs under the VM abort, inside the SERVICE crossing it runs in (the host's frame: the DRIVER's)
+native/moy_kernel/modmoy_kernel.c  mod_end_irqs  1  binding: a closing cart's machine.Timer deinitialised, within the Player's call
 native/moycore/modmoycore.c  call_py  1  counted APP: a Lua cart's trampoline into a name a VM-kept run registered
 native/moy_wasm/modmoy_wasm.c  read_module  1  binding: a module's bytes read for the Python glue's open
 native/moy_store/modmoy_store.c  int_or  1  binding: a store verb's argument
@@ -27,3 +28,4 @@ native/moy_store/moy_kvfs.c  moy_kvol_vm_mount  1  vm: internal flash mounted at
 native/moy_net/modmoy_net.c  loads  1  binding: a sync batch's JSON decoded for the Python caller
 native/moy_input/modmoy_input.c  attr_or  1  binding: the pointer a Python cart reads, from its own input object
 native/moy_input/modmoy_input.c  input_pointer_state  1  binding: the same
+native/moy_play/modmoy_play.c  mod_guest  2  binding: a Python run's start, tick or event, which the Player calls under the runaway watch

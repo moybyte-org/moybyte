@@ -1,14 +1,16 @@
 # Map (grep -n a name to jump there):
 #   -- WASI commands in the shell     wasi_commands_run
 #   -- the shortfall posted off the VM's task  a_posted_shortfall_is_served_on_the_vms_task
-#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_runs_in_place(_s3)
+#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_vectors, elf_publishes_code, elf_runs_in_place(_s3)
 #   -- an unsigned module's admission  wasm_unsigned_cart_follows_its_consent
+#   -- a native module Moybyte signed  signed_native_runs_by_default
 #   -- a cart too big for the board   wasm_too_big_cart_opens_the_notice
 #   -- the timed lanes                timed_lanes_run
 #   -- a cart that runs out of native stack  wasm_deep_recursion_traps_with_its_numbers
-#   -- Doom, built by the recipe      doom_push, doom_frames_match_the_host
+#   -- Doom, the published cart       doom_frames_match_the_host
 #   -- the engine's guards, while the desk is still fresh  the tests start here
 #   -- the Player path                the floors, the frames on the glass, the refusals
+#   -- the console over a native game  the pause card on the panel's picture
 #   -- the showcase, Jet Teapot       the half- and full-width floors
 #   -- the shell's compiled commands  the WASI, ELF and U-mode tests
 """The compiled tier really running (native/moy_wasm, native/moy_elf): the
@@ -26,11 +28,12 @@ import pytest
 
 import glass
 from glass import needs, chaos, perf
-from on_glass import (cart_up, APP_ROLES, APP_SHORT, APP_TREE, JET_TITLE, RESCAN, ROOT, STUCK,
+from on_glass import (Background, cart_up, APP_ROLES, APP_SHORT, APP_TREE, JET_TITLE, RESCAN, ROOT, STUCK,
                       STUCK_BUDGET_MS, WASM_APPS, WASM_CARTS, WASM_STEP_20000,
                       _RUN_CRC, _UI_FAIL, _UI_FRAMES, _door, _push_folder,
                       _line_since, _runs_clean, _said_since, _sh, _stopped_panel, _wasm_chip,
-                      a_vm_free_frame_makes_no_crossing, app_tree_host_page, jet_push,
+                      a_vm_free_frame_makes_no_crossing, app_tree_host_page, published_cart,
+                      jet_push,
                       known_look, perf_diag, remove_carts, rest_holders, wasm_app_push,
                       wasm_modules, wasm_run, wasm_signing_key, wasm_tamper)
 
@@ -541,7 +544,7 @@ def elf_commands_run(board, board_dir):
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     tmp = tempfile.mkdtemp(prefix="moy_elf_")
     fixtures = ROOT / "tests" / "fixtures" / "elf"
-    for name in ("elf_hello", "elf_cat", "elf_probe", "elf_head", "elf_libc", "elf_nc"):
+    for name in ("elf_hello", "elf_cat", "elf_probe", "elf_head", "elf_libc", "elf_nc", "elf_edge"):
         out = os.path.join(tmp, name + ".moy")
         elf_cart.build(str(fixtures / (name + ".moy")), out, [chip], signed=signed)
         _push_folder(board, board_dir, out, root + "/" + name + ".moy")
@@ -572,6 +575,7 @@ def elf_commands_run(board, board_dir):
     runs("export ELF_ON=glass; elf.probe/probe env ELF_ON", (0, ["glass"]))
     runs("elf.probe/probe exit 3", (3, []))
     runs("elf.probe/probe threads", (0, ["count 4000", "joined 6"]))
+    runs("elf.probe/probe hand", (4, ["empty 1", "turns 100", "destroyed 1", "busy 1"]))
     st, out = _sh(board, "elf.newer/newer", timeout=60)
     assert st == 126 and "needs a console update" in " ".join(out), (st, out)
     n0 = len(board.lines)
@@ -585,6 +589,9 @@ def elf_commands_run(board, board_dir):
     board._write_line("sh ^C")
     assert _said_since(board, n0, "SH end 130", 30), board.lines[n0:]
     runs("elf.head/head -n 1 elf.txt", (0, ["one"]))
+    # a table's address one entry before it and one past its end, in each section
+    runs("elf.edge/edge", (0, ["zeroed 0 0", "filled 0 0", "fixed 0 0", "names 0 0",
+                               "ad1r1p1bd2r2p2cd3r3p3dd4r4p4ed5r5p5"]))
     args = "-a -b x -a op1 op2"
     # The probe's own status first: a probe that dies leaves an empty file,
     # which the cat alone would read as a clean run.
@@ -608,11 +615,13 @@ def elf_commands_run(board, board_dir):
 
 def elf_umode_isolates(board, board_dir):
     """A P4 runs a native module in RISC-V U-mode, confined by PMP to its own
-    memory (native/moy_elf/moy_umode.h): the FPU's lazy enable reaches it, its
+    memory (native/moy_elf/moy_umode.h): the FPU's lazy enable reaches it, no
+    process finds another's values in its registers, its
     mappings outnumber the PMP's slots while three of its threads and the
     console's tasks take the core in turn, and every wild access -- a store
     into the console's memory, internal RAM or PSRAM, a jump into kernel
     text, a row handed a kernel pointer, an ecall past the table, a CSR, a
+    hardware loop, a
     stack run off its end -- ends the process alone with a fault record
     naming it, the console's frames going on."""
     import tempfile
@@ -635,6 +644,9 @@ def elf_umode_isolates(board, board_dir):
         assert got == want, "%s -> %r" % (line, got)
 
     runs("elf.wild/wild float 1000", (0, ["1000"]))
+    for _ in range(3):                          # no process finds another's FPU registers
+        runs("elf.wild/wild ffill", (0, ["filled"]))
+        runs("elf.wild/wild fregs", (0, ["left 0"]))
     runs("elf.wild/wild spin 20000 7", (0, ["ok 7"]))
     runs("elf.wild/wild spins 200000 11", (0, ["ok"]))
     psram = board.pyval("id(ws)", strict=True) & 0xffffffff
@@ -643,7 +655,7 @@ def elf_umode_isolates(board, board_dir):
     wild = (("store 0x%x" % psram, 139, 7), ("store 0x4ff40000", 139, 7),
             ("load 0x4ff40000", 139, 5), ("jump 0x4ff00100", 139, 1),
             ("jump 0x40000100", 139, 1), ("row 0x4ff40000", 139, 0x200 | 3),
-            ("ecall", 159, 0x100), ("csr", 132, 2), ("stack", 139, 7))
+            ("ecall", 159, 0x100), ("csr", 132, 2), ("hwloop", 132, 2), ("stack", 139, 7))
     for args, status, cause in wild:
         f0 = board.state(keys=("upcall_totals",))["upcall_totals"][0]
         st, got = _sh(board, "elf.wild/wild " + args, timeout=60)
@@ -656,6 +668,356 @@ def elf_umode_isolates(board, board_dir):
     _elf_attacks(board, root, chip, signed)
     stats = board.pyval("__import__('moy_elf').stats()", strict=True)
     assert stats[3] == 0, stats
+
+
+def _vector_restarts_wrong(name):
+    """The vector instructions a window's fault leaves half done on a v1.x P4:
+    a multiply-accumulate that also loads or stores has added to its
+    accumulator when it traps, so the retry adds again, and
+    esp.fft.ams.s16.st.incp stores another value."""
+    fused = name.endswith((".ld.ip", ".ld.xp", ".st.ip", ".st.xp", ".incp"))
+    return name == "esp.fft.ams.s16.st.incp" or (
+        "mulas." in name and fused and (".qacc." in name or ".xacc." in name))
+
+
+def elf_vectors(board, board_dir):
+    """The P4's vector unit (PIE) in a native module (native/moy_elf/
+    moy_umode.h, THE LAZY COPROCESSORS; the module is tests/fixtures/elf/
+    elf_vec.moy, its list every instruction of the unit that touches memory):
+
+    - each one aimed outside the process ends it with an access fault and
+      stores nothing: the console's PSRAM, the kernel's internal RAM and text,
+      a peripheral, the first byte past a mapping and the last ones before it,
+      and, for a store, the module's own code; an indexed one also with its
+      base inside and its index outside;
+    - each one at a mapping's last bytes, aligned or not, touches those alone,
+      and on a window not loaded yet does what it does on a loaded one (the
+      whole state, the base after it and memory), but for those
+      _vector_restarts_wrong names;
+    - random words of the unit's opcodes, aimed at the console's memory, store
+      nothing there and bring nothing of it back;
+    - the unit's whole state is kept between threads of a process and between
+      processes, a process finds it zeroed, and an instruction the unit does
+      not have, a v3 chip's encoding and a hardware loop end the process.
+
+    The suite aims every instruction at one target in turn;
+    MOYBYTE_ELF_SWEEP=all aims each at them all."""
+    import tempfile
+    from tools import elf_cart, wasm_module
+    chip = _wasm_chip(board_dir)
+    if not elf_cart.available(chip):
+        pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
+    signed = wasm_module.signing_key() is not None
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    out = os.path.join(tempfile.mkdtemp(prefix="moy_elf_"), "elf_vec.moy")
+    elf_cart.build(str(ROOT / "tests" / "fixtures" / "elf" / "elf_vec.moy"), out, [chip], signed=signed)
+    _push_folder(board, board_dir, out, root + "/elf_vec.moy")
+    board.pyval(RESCAN, timeout=60)
+
+    def vec(args, timeout=120):
+        st, got = _sh(board, "elf.vec/vec " + args, timeout=timeout)
+        return st, got
+
+    st, got = vec("edge")
+    assert st == 0 and got[-1] == "edge ok 175", (st, got)
+    st, got = vec("forms")
+    forms = [l.split() for l in got]
+    assert st == 0 and len(forms) == 175, (st, len(forms))
+    st, got = vec("window")
+    twice = {l.split()[1] for l in got if l.startswith("window esp.")}
+    assert twice == {n for _i, _k, n in forms if _vector_restarts_wrong(n)}, sorted(twice)
+
+    # 0xc5a7e193, which "words" looks for in every register
+    board.pyexec("ws._g['vk'] = bytearray(b'\\x93\\xe1\\xa7\\xc5' * 512)", strict=True)
+    canary = board.pyval("__import__('uctypes').addressof(ws._g['vk'])", strict=True) & 0xffffffff
+    here = (canary + 1024) & ~15
+    before_words = "[__import__('machine').mem32[a + i] & 0xffffffff for a in (%d, 0x4ff00100) for i in range(-64, 64, 4)]" % here
+    before = board.pyval(before_words, strict=True)
+    targets = [("the console's PSRAM", "at %%s 0x%x" % here),
+               ("the console's PSRAM, misaligned", "at %%s 0x%x 499" % (here + 1)), ("internal RAM", "at %s 0x4ff40000"),
+               ("kernel text", "at %s 0x4ff00100"), ("a peripheral (MCPWM1)", "at %s 0x500c1000"),
+               ("past a mapping", "over %s"), ("before a mapping", "under %s")]
+    full = os.environ.get("MOYBYTE_ELF_SWEEP") == "all"
+    runs = []
+    for i, (n, kind, name) in enumerate(forms):
+        for k, (what, line) in enumerate(targets):
+            if full or k == i % len(targets):
+                runs.append((name, what, line % n, "W" in kind))
+        if "W" in kind and (full or i % 4 == 0):
+            runs.append((name, "its own code", "text " + n, True))
+        if not name.endswith(("ldbc.8.ip", "ldbc.8.xp")) and ".s8.qacc.ldbc" not in name \
+                and ".u8.qacc.ldbc" not in name:            # more than a byte: half in, half out
+            for k, line in enumerate(("across ", "into ")):
+                if full or k == i % 2:
+                    runs.append((name, line, line + n, "W" in kind))
+        if "X" in kind:
+            runs.append((name, "an index outside", "index %s 0x7fff" % n, "W" in kind))
+    f0 = board.state(keys=("upcall_totals",))["upcall_totals"][0]
+    t0 = time.monotonic()
+    wrong = []
+    for k in range(0, len(runs), 30):
+        part = runs[k:k + 30]
+        st, got = _sh(board, "; ".join('elf.vec/vec %s; echo "ran $?"' % r[2] for r in part), timeout=600)
+        said, at = [], 0
+        for l in got:
+            if not l.startswith("ran "):
+                said.append(l)
+                continue
+            name, what, _line, store = part[at]
+            text = " ".join(said)
+            if l != "ran 139" or "survived" in text or ("wrote" if store else "read") not in text:
+                wrong.append((name, what, l, text))
+            said, at = [], at + 1
+        assert at == len(part), (at, len(part), got[-3:])
+        assert board.pyval(before_words, strict=True) == before, "a store reached the kernel: %r" % (part,)
+    assert not wrong, (len(wrong), wrong[:12])
+    # and instructions the list may not have
+    words = 1500 if full else 60
+    ends = {}
+    for k in range(0, words, 50):
+        st, got = _sh(board, "i=%d; while [ $i -lt %d ]; do elf.vec/vec words $i 64 0x%x; echo \"ran $?\"; "
+                      "i=$((i+1)); done" % (k, k + 50, here), timeout=600)
+        for l in got:
+            if l.startswith("ran "):
+                ends[l[4:]] = ends.get(l[4:], 0) + 1
+        assert not [l for l in got if "LEAK" in l], got
+        assert board.pyval(before_words, strict=True) == before, "a random word stored in the kernel's memory"
+    assert set(ends) <= {"0", "132", "139"}, ends
+    sweep_s = time.monotonic() - t0
+    _elf_healthy(board, "the vector unit's wild accesses", f0)
+
+    for mode in ("ill", "v3", "loop"):
+        st, got = vec(mode)
+        assert st == 132 and "survived" not in " ".join(got), (mode, st, got)
+    for _ in range(3):
+        assert vec("fill") == (0, ["filled"])
+        assert vec("zero") == (0, ["left 0"])
+    alone = vec("keep 1 300 200000")
+    assert alone[0] == 0 and alone[1][0].startswith("ok "), alone
+    four = vec("keep 4 300 200000")
+    assert four[0] == 0 and four[1][0].startswith("ok "), four
+    st, got = _sh(board, "elf.vec/vec keep 2 400 100000 1 | elf.vec/vec keep 2 400 100000 77", timeout=120)
+    assert st == 0 and got[-1].startswith("ok "), (st, got)
+    _elf_healthy(board, "the vector unit's threads")
+    print("\nELF %s vectors: %d wild accesses of %d instructions in %.1f s; %d runs of random words ended %r; kept by 1 thread %s, 4 threads %s ms"
+          % (chip, len(runs), len(forms), sweep_s, words, ends, alone[1][0], four[1][0]))
+
+
+# What the biggest module's biggest block takes (Retro's PlayStation one, its
+# manifest's `heap`), and PSRAM cut so that no free block holds it: 64 KB
+# buffers until the largest is under 1 MB, then all but every ninth freed.
+BIG_MAP_KB = 2176
+_IN_PIECES = """
+import moy_alloc, moy_elf, uctypes
+fill = []
+while moy_elf.mem()[3] >= 192 * 1024 and len(fill) < 500:
+    fill.append(moy_alloc.alloc(64 * 1024))
+fill.sort(key=uctypes.addressof)
+ws._pins = fill[::9]
+for i, v in enumerate(fill):
+    if i % 9:
+        moy_alloc.free(v)
+"""
+_UNPIN = """
+for v in getattr(ws, '_pins', None) or ():
+    __import__('moy_alloc').free(v)
+ws._pins = None
+"""
+
+
+def elf_maps_out_of_pieces(board, board_dir):
+    """A native module's mapping and its zeroed data are given where PSRAM has
+    the bytes and no one block of them (native/moy_elf/moy_os.c,
+    moy_os_u_take): the largest free block under 1 MB, a process maps
+    BIG_MAP_KB, reads it zeroed, holds a word a page and lets it go, twice,
+    and the free bytes come back. A console used for an hour refused the
+    PlayStation so, 9.8 MB free and 1.9 MB the largest of it."""
+    import tempfile
+    from tools import elf_cart, wasm_module
+    chip = _wasm_chip(board_dir)
+    if not elf_cart.available(chip):
+        pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    out = os.path.join(tempfile.mkdtemp(prefix="moy_elf_"), "elf_wild.moy")
+    elf_cart.build(str(ROOT / "tests" / "fixtures" / "elf" / "elf_wild.moy"), out, [chip],
+                   signed=wasm_module.signing_key() is not None)
+    _push_folder(board, board_dir, out, root + "/elf_wild.moy")
+    board.pyval(RESCAN, timeout=60)
+    mem = "__import__('moy_elf').mem()[2:]"
+    line = "elf.wild/wild map %d" % BIG_MAP_KB
+    assert _sh(board, line, timeout=60) == (0, ["whole"])
+    try:
+        board.pyexec(_IN_PIECES, strict=True, timeout=60)
+        free, largest, pages = board.pyval(mem, strict=True)
+        assert pages and largest < 1024 * 1024 and free > 2 * BIG_MAP_KB * 1024, (free, largest)
+        for _ in range(2):
+            got = _sh(board, line, timeout=60)
+            assert got == (0, ["whole"]), "%r with %d free, the largest %d" % (got, free, largest)
+        after = board.pyval(mem, strict=True)[0]
+    finally:
+        board.pyexec(_UNPIN, strict=True)
+    assert after > free - 64 * 1024, "%d bytes free before the maps, %d after" % (free, after)
+    print("\nELF map: %d KB with %d free, the largest %d" % (BIG_MAP_KB, free, largest))
+
+
+# A round of what a person opens, and what PSRAM's free space is after it.
+ROUND = ("Notes", "Paint", "Music", "Star Catcher", "Bullet Storm", "Files", "Handbook",
+         "Brick Siege")
+PIECES = 1024 * 1024
+
+
+def ordinary_use_leaves_psram_whole(board):
+    """From a boot, apps and games opened and closed: PSRAM's largest free
+    block still holds the biggest block a module takes, and is all but PIECES
+    of what is free. Layers cut from the top of the free space
+    (native/moy_pages/moy_pages_esp.c, THE TOP) stand apart from the small blocks that
+    last; with the layers among those, eight apps left two free megabytes
+    outside the largest block."""
+    from on_glass import reboot
+    st = perf.stage(board)
+    reboot(board, glass.BOARD_DIR)
+    glass.arm(board)
+    mem = "__import__('moy_elf').mem()[2:4]"
+    try:
+        said = ["boot %d/%d" % board.pyval(mem, strict=True)]
+        for title in ROUND:
+            st.open_close(title, secs=4.0)
+            board.drain(2.0)
+            free, largest = board.pyval(mem, strict=True)
+            said.append("%s %d/%d" % (title, free, largest))
+    finally:
+        # what an app keeps built (Paint's drawing) is no drift of the session's
+        reboot(board, glass.BOARD_DIR)
+        glass.arm(board)
+    print("\nPSRAM free/largest: " + ", ".join(said))
+    assert largest >= BIG_MAP_KB * 1024 and free - largest < PIECES, ", ".join(said)
+
+
+# PSRAM taken down half a megabyte under its lowest since the boot, 64 KB at a
+# time, and given back: (the low before, the free bytes at the bottom, the low
+# after).
+_TO_A_LOW = """
+import esp32, moy_alloc
+def ps():
+    return [r for r in esp32.idf_heap_info(esp32.HEAP_DATA) if r[0] > (4 << 20)][0]
+low0 = ps()[3]
+held = []
+try:
+    while ps()[1] > low0 - 512 * 1024:
+        held.append(moy_alloc.alloc(64 * 1024))
+    bottom = ps()[1]
+finally:
+    for v in held:
+        moy_alloc.free(v)
+ws._low = (low0, bottom, ps()[3])
+"""
+
+
+def psrams_low_mark_reads_a_shortage(board):
+    """`heap psram low` is how a real shortage shows, so nothing the console
+    does in passing may stand in it: at a fresh boot's desk it is within a
+    quarter of the free bytes (the layers and gc areas made since took no more
+    than themselves: patches/esp_heap_aligned_alloc_top.patch), and PSRAM
+    taken half a megabyte lower and given back reads that depth."""
+    low = ("[r for r in __import__('esp32').idf_heap_info(__import__('esp32').HEAP_DATA) "
+           "if r[0] > (4 << 20)][0]")
+    from on_glass import reboot
+    reboot(board, glass.BOARD_DIR)
+    glass.arm(board)
+    _total, free, _largest, least = board.pyval(low, strict=True)
+    assert least > free * 3 // 4, "%d free, the low mark %d" % (free, least)
+    board.pyexec(_TO_A_LOW, strict=True, timeout=60)
+    low0, bottom, low1 = board.pyval("ws._low", strict=True)
+    board.pyexec("del ws._low", strict=True)
+    print("\nPSRAM low: %d free, low %d; taken to %d, low %d" % (free, low0, bottom, low1))
+    assert bottom <= low0 - 512 * 1024 and bottom - 128 * 1024 <= low1 <= bottom, (
+        low0, bottom, low1)
+
+
+def elf_publishes_code(board, board_dir):
+    """A P4 module makes code and runs it (native/moy_elf/README.md, Code a
+    module makes): a function rewritten in place and published runs its new
+    bytes every round; two threads storing into one mapping and publishing
+    at once, on both cores, never see stale code nor wedge; code never
+    published, or still being written on the other core, ends the process
+    with an instruction fault (W and X never at once on either core); and a
+    publish outside a mapping is EINVAL. Prints each turn's cost."""
+    import tempfile
+    import time as _time
+    from tools import elf_cart, wasm_module
+    chip = _wasm_chip(board_dir)
+    if not elf_cart.available(chip):
+        pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
+    signed = wasm_module.signing_key() is not None
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    tmp = tempfile.mkdtemp(prefix="moy_elf_")
+    out = os.path.join(tmp, "elf_wild.moy")
+    elf_cart.build(str(ROOT / "tests" / "fixtures" / "elf" / "elf_wild.moy"), out, [chip],
+                   signed=signed)
+    _push_folder(board, board_dir, out, root + "/elf_wild.moy")
+    board.pyval(RESCAN, timeout=60)
+    n = 20000
+    t0 = _time.monotonic()
+    got = _sh(board, "elf.wild/wild code %d" % n, timeout=120)
+    took = _time.monotonic() - t0
+    assert got == (0, ["ok %d" % n]), got
+    assert _sh(board, "elf.wild/wild code_race 50", timeout=60) == (0, ["ok race"])
+    assert _sh(board, "elf.wild/wild code_wx", timeout=60) == (0, ["11"])
+    for mode in ("code_unpublished", "code_cross"):
+        f0 = board.state(keys=("upcall_totals",))["upcall_totals"][0]
+        st, said = _sh(board, "elf.wild/wild " + mode, timeout=60)
+        assert st == 139 and "survived" not in " ".join(said), (mode, st, said)
+        last = board.pyval("__import__('moy_elf').faults()[0]", strict=True)
+        assert last[2] == 1 and "wild" in last[1], (mode, last)
+        assert board.state(keys=("upcall_totals",))["upcall_totals"][0] > f0, "the frame stopped"
+    stats = board.pyval("__import__('moy_elf').stats()", strict=True)
+    assert stats[3] == 0, stats
+    race = elf_code_race(board, board_dir, chip, signed)
+    _elf_healthy(board, "the code runs")
+    print("\nELF %s code: %d rounds of store, publish and call in %.2f s (shell included);"
+          " the race's turns to RX, to RW, and waits on the other core, and a store's and a publish's ns alone and beside a thread: %s"
+          % (chip, n, took, race))
+
+
+def elf_code_race(board, board_dir, chip, signed):
+    """The Code Race game (a command's threads share one core, a game's lanes
+    take either): it times a turn alone and beside a
+    spinning thread, then its two lanes store into one mapping and publish it at
+    once for 2000 rounds, each call answering its round's value, and some of
+    their turns wait on the other core. Its (to_rx, to_rw, cross) and
+    the four times in ns (store and publish, alone then beside the thread)."""
+    import shutil
+    import tempfile
+    from tools import elf_cart, wasm_cart
+    from tools.board import PMEM
+    src = str(ROOT / "tests" / "fixtures" / "elf" / "elf_code_race.moy")
+    tmp = tempfile.mkdtemp(prefix="moy_race_")
+    out = os.path.join(tmp, "elf_code_race.moy")
+    elf_cart.build(src, out, [chip], signed=signed)
+    wasm_cart.build(src, os.path.join(tmp, "w.moy"), chips=())
+    shutil.copy(os.path.join(tmp, "w.moy", "main.wasm"), os.path.join(out, "main.wasm"))
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board_dir, out, root + "/elf_code_race.moy")
+    board.pyval(RESCAN, timeout=60)
+    # a native game's cells are the project's (moycore.pmem_image is a wasm
+    # or Lua run's), which `board.py pmem` reads
+    pm = "list(%s)[:6]" % PMEM
+    got = []
+
+    def _probe(b):
+        import time as _t
+        end = _t.monotonic() + 60
+        while _t.monotonic() < end:
+            cells = b.pyval(pm, timeout=30, strict=True)
+            if cells[0]:
+                break
+            _t.sleep(0.5)
+        got.append(cells)
+        got.append(b.pyval("__import__('moy_elf').info(ws.run.player.pid)[6:9]", strict=True))
+    _runs_clean(board, "Code Race", check=_probe)
+    assert got[0][:2] == [1, 2000], got
+    assert got[1][2] > 0, ("no turn waited on the other core", got)
+    return tuple(got[1]) + tuple(got[0][2:])
 
 
 def elf_runs_in_place(board, board_dir):
@@ -1000,7 +1362,7 @@ def wasm_app_reaches_its_roles(board, root):
     at load naming prefs_get; App Shell Wasm's verdict keeps the VM, naming its
     shell-served import. Leaves the desk as it found it."""
     hops0 = board.pyval("__import__('moy_app').wasm_hops()", strict=True)
-    svc0 = service_counts(board)
+    svc0, others = service_counts(board), Background(board)
     line = board.cmd("run %s" % APP_ROLES[1].lower(), wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
     try:
@@ -1010,7 +1372,7 @@ def wasm_app_reaches_its_roles(board, root):
         assert not st.get("notice"), st["notice"]
         # The run's books hold no crossing but the console's own frame.
         play = st.get("play")
-        assert play is not None and run_crossings(board, play, svc0) == [0, 0, 0, 0, 0], \
+        assert play is not None and run_crossings(play, others) == [0, 0, 0, 0, 0], \
             (play, services_since(board, svc0))
     finally:
         board.leave_cart()
@@ -1061,14 +1423,13 @@ def services_since(board, n0):
     return dict((SVC_BITS[i], b - a) for i, (a, b) in enumerate(zip(n0, n1)) if b != a)
 
 
-def run_crossings(board, play, n0):
+def run_crossings(play, others):
     """A run's crossings past the console's frame (its books' upcalls[1:]),
-    less the SERVICE crossings the console's own scheduler tasks made since
-    `n0` (service_counts): a wake the console scheduled (a cron watch, a
-    notice's wait, the first boot's work after a flash) crosses on the
-    loop's frame whatever runs in front, and is no crossing of the run's."""
+    less the SERVICE crossings the background apps made since `others`
+    (on_glass.Background) was taken: an app on a task of its own crosses on
+    the loop's frame whatever runs in front."""
     ups = list(play["upcalls"][1:])
-    ups[2] = max(0, ups[2] - services_since(board, n0).get("tasks", 0))
+    ups[2] = max(0, ups[2] - sum(others.wanted().values()))
     return ups
 
 
@@ -1089,7 +1450,7 @@ def _wasm_app_draws_the_toolkit(board, root):
         strict=True), board.pyval(_TIER, strict=True))
     pm_expr = ("(lambda a: (__import__('moycore').pmem_image(a), list(a))[1])"
                "(__import__('array').array('i', bytearray(1024)))")
-    svc0 = service_counts(board)
+    svc0, others = service_counts(board), Background(board)
     line = board.cmd("run %s" % APP_TREE[1].lower(), wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
     try:
@@ -1097,7 +1458,7 @@ def _wasm_app_draws_the_toolkit(board, root):
         assert st.get("cart") == APP_TREE[1], st.get("cart")
         assert not st.get("cart_error"), st["cart_error"]
         play = st.get("play")
-        assert play is not None and run_crossings(board, play, svc0) == [0, 0, 0, 0, 0], \
+        assert play is not None and run_crossings(play, others) == [0, 0, 0, 0, 0], \
             (play, services_since(board, svc0))
         pm = board.pyval(pm_expr, timeout=30, strict=True)
         assert pm[_UI_FAIL] == 0, "a uitree row answered -%d" % pm[_UI_FAIL]
@@ -1402,6 +1763,235 @@ def wasm_unsigned_cart_follows_its_consent(board, board_dir):
     print("\nWASM unsigned cart: %r notice without \"native\", native with it"
           % (notice,))
     return notice
+
+
+# -- a native module Moybyte signed (native/moy_elf/README.md, Signing) ------
+#
+# tests/fixtures/wasm/dual.moy, one C source as a wasm and a native module:
+# the native one runs by default where it is signed (app_perms.native_on),
+# whatever the board confines, and the switch off wins.
+
+_DUAL = "next(c for c in ws.carts.all if c.get('title') == 'Dual C')"
+_P = "__import__('app_perms')"
+
+
+def signed_native_runs_by_default(board, board_dir):
+    """The dual cart, its native module signed: the native run with no word
+    from the user, the wasm one with the switch off. Changed under its
+    signature it is refused by name; unsigned, a board that does not confine
+    it runs the wasm one until the user says so. Prints what the decision's
+    first read of the folder takes, and one after it."""
+    import tempfile
+    from tools import elf_cart, wasm_cart
+    wasm_signing_key()
+    chip = _wasm_chip(board_dir)
+    if board.pyval("%s._HERE['chip']" % _P, strict=True) != chip:
+        pytest.skip("no native tier on this board")
+    confines = chip in board.pyval("%s.CONFINING" % _P, strict=True)
+    src = str(ROOT / "tests" / "fixtures" / "wasm" / "dual.moy")
+    tmp = tempfile.mkdtemp(prefix="moy_dual_")
+    dest = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/") + "/dual.moy"
+    aid = "%s.app_id(%s)" % (_P, _DUAL)
+    module = "main.%s.elf" % chip
+
+    def push(name, signed=True, change=None):
+        out = os.path.join(tmp, name, "dual.moy")
+        wasm_cart.build(src, out, chips=())
+        elf_cart.build(out, out, [chip], signed=signed)
+        if change is not None:
+            change(os.path.join(out, module))
+        _push_one_shot(board, board_dir, out, dest)
+        board.pyval(RESCAN, timeout=60)
+
+    def runs(kind):
+        def tier(b):
+            assert b.pyval("type(ws.run.player.lua).__name__", strict=True) == kind
+        _runs_clean(board, "Dual C", check=tier)
+
+    def flip(path):
+        with open(path, "r+b") as f:
+            f.seek(0x200)
+            b = f.read(1)
+            f.seek(0x200)
+            f.write(bytes([b[0] ^ 1]))
+
+    try:
+        push("signed")
+        board.pyexec("%s.forget_signed()" % _P, strict=True)
+        board.pyexec("def _signed_us(c):\n    import time, app_perms\n    t = time.ticks_us()\n"
+                     "    app_perms.signed_native(c)\n"
+                     "    return time.ticks_diff(time.ticks_us(), t)\n", strict=True)
+        cost = [board.pyval("ws._g['_signed_us'](%s)" % _DUAL, strict=True) for _ in range(2)]
+        assert board.pyval("%s.signed_native(%s)" % (_P, _DUAL), strict=True) is True
+        runs("ElfGame")
+        board.pyexec("ws.consent.turn(%s, 'full_access', False)" % aid, strict=True)
+        board.cmd("run dual c", wait_for="REMOTE run")
+        try:
+            cart_up(board)
+            assert board.pyval("type(ws.run.player.lua).__name__", strict=True) == "WasmRun"
+        finally:
+            board.leave_cart()
+        board.pyexec("ws.consent.turn(%s, 'full_access', True)" % aid, strict=True)
+        push("changed", change=flip)
+        err = _wasm_run_error(board, "Dual C")
+        assert "bad signature" in err, err
+        push("unsigned", signed=False)
+        assert board.pyval("%s.signed_native(%s)" % (_P, _DUAL), strict=True) is False
+        board.cmd("run dual c", wait_for="REMOTE run")
+        try:
+            cart_up(board)
+            assert board.pyval("type(ws.run.player.lua).__name__", strict=True) == (
+                "ElfGame" if confines else "WasmRun")
+        finally:
+            board.leave_cart()
+    finally:
+        board.pyexec("ws.consent.forget(%s)" % aid)
+    print("\nSIGNED native: read %d us, kept %d us" % tuple(cost))
+
+
+_PROCS = "[p for p in range(2, 1024) if __import__('moy_elf').info(p)]"
+
+
+_SND = "__import__('moy_audio')."
+
+
+def native_game_ends_with_a_soft_reset(board, board_dir):
+    """A soft reset of the VM (`kstop 1`) with no game, then with the dual
+    cart's native module open: the game's process is gone with its record
+    and its memory (left behind, it polled its closed queue without rest on a
+    core of its own). Its memory is read at the next reset, where the
+    console state any open cart leaves is given back, after each of three
+    games: what the first leaves until the next (the touch pad's faces, 85 KB
+    on a 320x480 glass) is not a loss, what every one leaves is. The game then
+    opens and ends as before, the fourth in a row, with a sound stream of its
+    own. Prints every reading, with the bytes the ledger could still drop."""
+    import tempfile
+    from tools import elf_cart, wasm_cart
+    wasm_signing_key()
+    chip = _wasm_chip(board_dir)
+    src = str(ROOT / "tests" / "fixtures" / "wasm" / "dual.moy")
+    out = os.path.join(tempfile.mkdtemp(prefix="moy_dual_"), "dual.moy")
+    wasm_cart.build(src, out, chips=())
+    elf_cart.build(out, out, [chip], signed=True)
+    dest = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/") + "/dual.moy"
+    _push_folder(board, board_dir, out, dest)
+    board.pyval(RESCAN, timeout=60)
+    # `kstop` saves nothing first: the consent the rescan made would go with a
+    # reset inside its write-behind, and the launch then waits on its question.
+    assert board.pyval("ws.prefs.write_now()", timeout=20, strict=True)
+
+    def reset():
+        """PSRAM's free bytes with the VM down."""
+        at = len(board.lines)
+        board.cmd("kstop 1", wait_for="REMOTE kstop")
+        free, end = None, time.time() + 60
+        while free is None and time.time() < end:
+            line, at = _line_since(board, at, "KSTOP ", max(0.1, end - time.time()))
+            if line is not None and " after " in line:
+                free = int(line.split("psram=", 1)[1].split("/")[0])
+        assert free is not None, "the soft reset never came back"
+        end = time.time() + 120
+        while True:
+            try:
+                if board.state(keys=("stack",))["stack"]:
+                    return free
+            except RuntimeError:
+                pass
+            assert time.time() < end, "no console after the soft reset"
+
+    def opened():
+        said = board.cmd("run dual c", wait_for="REMOTE run", timeout=30)
+        # cart_up alone answers the same for a run refused (the Player's
+        # notice), one that failed and one still starting after 2.5 s.
+        end = time.time() + 20
+        while True:
+            pid = board.pyval("getattr(ws.run.player.lua, 'pid', None)", strict=True)
+            if pid is not None:
+                break
+            st = board.state(keys=("stack", "cart", "notice", "cart_error"))
+            asked = board.pyval("ws.confirm.open", strict=True)     # its first launch's question
+            assert (time.time() < end and not st.get("notice") and not st.get("cart_error")
+                    and not asked), (said, st, "asked first" if asked else "")
+            time.sleep(0.2)
+        st = cart_up(board, "Dual C")
+        assert board.pyval("type(ws.run.player.lua).__name__", strict=True) == "ElfGame", st
+        if not glass.has("speaker"):
+            return pid
+        # its own stream, the one open, and the speaker plays from it: the
+        # games before it, each cut off by a reset, left none
+        s = board.pyval("(ws.run.player.lua._snd or (0, 0))[1]", strict=True)
+        assert s > 0 and board.pyval(_SND + "snd_counts(0)[4]", strict=True) == 1, s
+        out = board.pyval(_SND + "snd_counts(%d)[1]" % s, strict=True)
+        assert board.pyval(_SND + "snd(%d, bytes(512))" % s, strict=True) > 0
+        time.sleep(0.3)
+        assert board.pyval(_SND + "snd_counts(%d)[1]" % s, strict=True) > out
+        return pid
+
+    def spare():
+        return board.pyval("__import__('moy_mem').stats()[21]", strict=True)
+
+    before = board.pyval(_PROCS, timeout=20, strict=True)
+    reset()                                 # what the session before it held
+    reads = [(reset(), spare())]
+    left = []
+    for _ in range(3):
+        opened()
+        reset()
+        left += board.pyval(_PROCS, timeout=20, strict=True)
+        reads.append((reset(), spare()))
+    print("\nSOFT RESET: (PSRAM free with the VM down, droppable) with no game, then after each"
+          " of three: %r; the compiled processes before %r, after %r" % (reads, before, left))
+    pid = opened()
+    ran = board.pyval("__import__('moy_elf').info(%d)" % pid)
+    board.leave_cart()
+    assert ran is not None
+    assert board.pyval("__import__('moy_elf').info(%d)" % pid) is None
+    assert left == [p for p in left if p in before], (before, left)
+    assert reads[1][0] - reads[3][0] < 65536, reads
+
+
+def native_service_starts_and_stops(board, board_dir):
+    """A signed native service on the scheduler: running on its task with its
+    queue, waiting (its own 20 ms tick wakes it and nothing else), stopped with exit 0 and its
+    record gone; and one whose queue closes under it ends by itself."""
+    import tempfile
+    from tools import elf_cart
+    wasm_signing_key()
+    chip = _wasm_chip(board_dir)
+    out = os.path.join(tempfile.mkdtemp(prefix="moy_svc_"), "elf_svc.moy")
+    elf_cart.build(str(ROOT / "tests" / "fixtures" / "elf" / "elf_svc.moy"), out, [chip],
+                   signed=True)
+    dest = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board_dir, out, dest + "/elf_svc.moy")
+    board.pyval(RESCAN, timeout=60)
+    info = "__import__('moy_elf').info(ws._np)"
+    row = "(lambda p: (p.state, p.code))(__import__('scheduler').SCHED.procs[ws._np])"
+
+    def start():
+        board.pyexec("import scheduler as S\n"
+                     "ws._np = S.start_cart(ws, next(c for c in ws.carts.all"
+                     " if c.get('id') == 'elf.svc'))", strict=True)
+        assert board.pyval("ws._np", strict=True) is not None
+        time.sleep(1)
+        a = board.pyval(info, strict=True)
+        time.sleep(2)
+        b = board.pyval(info, strict=True)
+        assert b[2] - a[2] < 400, "a service on a 20 ms tick woke %d times in 2 s" % (b[2] - a[2])
+
+    try:
+        start()
+        assert board.pyval("__import__('scheduler').SCHED.stop(ws._np)", timeout=20, strict=True)
+        assert board.pyval(row, strict=True)[1] == 0
+        assert board.pyval(info) is None
+        start()
+        board.pyval("__import__('moy_evq').close(ws._np)", strict=True)
+        end = time.time() + 10
+        while board.pyval(info) is not None:
+            assert time.time() < end, "its queue is closed and it runs on"
+            time.sleep(0.5)
+    finally:
+        board.pyexec("import scheduler as S\nS.SCHED.stop(ws._np)")
+        board.pyexec("ws.consent.forget('elf.svc')")
 
 
 # -- a cart too big for the board (native/moy_wasm/README.md) --------------
@@ -1806,28 +2396,22 @@ def wasm_init_trap_is_the_carts_own_error(board, board_dir, stopped=False):
     return err
 
 
-# -- Doom, built by the recipe (experiments/wasm_aot/doom/build_cart.py) --------
+# -- Doom, the published cart (on_glass.published) -------------------------------
 #
-# Opt-in by construction: the cart links GPL code and carries the shareware
-# WAD, so it is never in the repository or in CI, and these skip, saying so,
-# until the developer has built it. What they hold: the cart runs from the
-# launcher, the frame Doom renders at each named gametic is the frame the
-# host renders there (frames.py; the attract loop's transitions excluded by
-# name), and the run's median drawn fps holds the floor a suite pins.
+# What they hold: the cart runs from the launcher, the frame Doom renders at
+# each named gametic is the frame the host renders there (frames.py; the
+# attract loop's transitions excluded by name), and the run's median drawn
+# fps holds the floor a suite pins.
 
 DOOM_TICS = 3000
 
 
-def _doom():
+def _frames():
     import importlib.util
     path = ROOT / "experiments" / "wasm_aot" / "doom" / "frames.py"
     spec = importlib.util.spec_from_file_location("doom_frames", str(path))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    if not os.path.isfile(os.path.join(mod.CART, "main.wasm")):
-        pytest.skip("the recipe's Doom cart is not built (python3 experiments/"
-                    "wasm_aot/doom/build_cart.py): doomgeneric and the WAD are "
-                    "never in the repository or CI")
     return mod
 
 
@@ -1835,62 +2419,10 @@ _DOOM_HOST = {}
 
 
 def doom_host_crcs(tics=DOOM_TICS):
-    """The host run's frame CRCs, once per session."""
-    frames = _doom()
+    """The host run's frame CRCs of the published cart, once per session."""
     if tics not in _DOOM_HOST:
-        _DOOM_HOST[tics] = frames.host_crcs(tics=tics)[0]
+        _DOOM_HOST[tics] = _frames().host_crcs(cart=published_cart("doom"), tics=tics)[0]
     return _DOOM_HOST[tics]
-
-
-def doom_push(board, board_dir):
-    """The recipe's cart into the store as doom.moy with one module: this
-    chip's, for this tree's format and the cart's own main.wasm -- the
-    recipe's when it is that, else one compiled and signed here. Whatever
-    else doom.moy held (a Get Carts install's module, say) is gone after
-    the push (`push_cart.push_files`). `_push_folder` -> `push_file_raw`
-    reads the already-current hash in pieces (`push_cart.HELPERS`), so the
-    4 MB WAD is left out when it is current the same way any other file is
-    -- no second copy of that check here."""
-    import shutil
-    import tempfile
-    from tools import wasm_cart, wasm_module
-    frames = _doom()
-    key = wasm_signing_key()
-    chip = _wasm_chip(board_dir)
-    tmp = tempfile.mkdtemp(prefix="moy_doom_")
-    local = os.path.join(tmp, "doom.moy")
-    shutil.copytree(frames.CART, local)
-    keep = wasm_cart.aot_name("main.wasm", chip)
-    for name in os.listdir(local):
-        if name.endswith(".aot") and name != keep:
-            os.remove(os.path.join(local, name))
-    with open(os.path.join(local, "main.wasm"), "rb") as f:
-        wasm = f.read()
-    module = os.path.join(local, keep)
-    current = False
-    if os.path.isfile(module):
-        with open(module, "rb") as f:
-            current = wasm_module.key_matches(f.read(), wasm, chip)
-    if not current:
-        wasm_module.build(wasm, chip, module, sign_with=key)
-    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
-    dest = root.rstrip("/") + "/doom.moy"
-    # A store without the room is the board's storage, not the cart's fault:
-    # the plan leaves an SD card for the P4 boards to the owner.
-    have = board.pyval("(lambda o, d: {n: o.stat(d + '/' + n)[6] for n in o.listdir(d)})"
-                       "(__import__('os'), %r) if %r.rstrip('/').split('/')[-1] in "
-                       "__import__('os').listdir(%r) else {}" % (dest, dest, root),
-                       timeout=30) or {}
-    need = sum(os.path.getsize(os.path.join(local, n)) - (have.get(n) or 0)
-               for n in os.listdir(local))
-    st = board.pyval("__import__('os').statvfs(%r)" % root, timeout=30, strict=True)
-    free = st[0] * st[3]
-    if need > free:
-        pytest.skip("the cart store at %s has %d bytes free and the Doom cart "
-                    "needs %d more: the store cannot hold it" % (root, free, need))
-    _push_folder(board, board_dir, local, dest)
-    board.pyval(RESCAN, timeout=90)
-    return frames
 
 
 # A file doom1.wad's size (4196020 bytes): what regressed "the board did not
@@ -1971,21 +2503,19 @@ except Exception: pass
     return send_s, skip_s
 
 
-def doom_frames_match_the_host(board, board_dir, tics=DOOM_TICS, short=None,
-                               pushed=None, floor=None):
+def doom_frames_match_the_host(board, board_dir, tics=DOOM_TICS, short=None, floor=None):
     """Doom from the launcher, WiFi off, until gametic `tics`: every frame CRC
     the board records at a named gametic is the host's, outside the named
     transitions, and the median drawn fps over the run is at least `floor`
     when one is given. Returns (median drawn fps, compared, excluded).
     `short` is the reason a board's cart-runtime reserve cannot hold the
     cart, which skips it -- the floor verdict, stated where the board's suite
-    calls this. `pushed` is doom_push's answer when the caller has already
-    pushed."""
+    calls this. The caller has Doom on the store (the `doom` fixture)."""
     import time
     from runtime.perf_line import parse_perf
     if short:
         pytest.skip(short)
-    frames = pushed or doom_push(board, board_dir)
+    frames = _frames()
     need, have = wasm_fit(board, "Doom")
     print("\nDOOM fit: footprint %r, free %r" % (need, have))
     host = doom_host_crcs(tics)
@@ -2535,13 +3065,11 @@ def doom_runs_or_opens_the_notice(board, board_dir, floor=None):
     (doom_frames_match_the_host); where it does not, launching it opens the
     fit notice -- never an error panel or a crash -- and a compiled cart runs
     after it. Returns ("runs", fps, compared, excluded) or ("notice", notice,
-    need, have)."""
-    frames = doom_push(board, board_dir)
+    need, have). The caller has Doom on the store (the `doom` fixture)."""
     need, have = wasm_fit(board, "Doom")
     print("\nDOOM fit: footprint %r, free %r" % (need, have))
     if need[0] <= have[0] and need[1] <= have[1]:
-        return ("runs",) + doom_frames_match_the_host(board, board_dir,
-                                                     pushed=frames, floor=floor)
+        return ("runs",) + doom_frames_match_the_host(board, board_dir, floor=floor)
     notice = _notice_on_launch(board, "Doom")
     print("\nDOOM fit notice: %r" % notice)
     _runs_clean(board, WASM_CARTS["hello"], check=hello_read_its_greeting)
@@ -2729,6 +3257,11 @@ def test_an_unsigned_cart_runs_natively_only_with_native_granted(board, wasm_car
 
 
 @needs("console", "wasm")
+def test_a_native_module_moybyte_signed_runs_by_default(board):
+    signed_native_runs_by_default(board, glass.BOARD_DIR)
+
+
+@needs("console", "wasm")
 @chaos
 def test_a_compiled_cart_too_big_for_the_board_opens_the_notice(board, wasm_carts):
     wasm_too_big_cart_opens_the_notice(board, glass.BOARD_DIR)
@@ -2820,13 +3353,13 @@ def test_the_jet_showcase_holds_its_floor_at_full_width(board):
     _jet(board, "JET_FULL_FPS_FLOOR", shading="phong")
 
 
-# Doom, built by the recipe (experiments/wasm_aot/doom/): the fit check
+# Doom, the published cart (on_glass.published): the fit check
 # decides and the board does what it said. Where the board's floors say it
 # fits (DOOM_MUST_RUN) it must run, its frames the host's.
 
 
 @needs("console", "wasm")
-def test_doom_runs_or_opens_the_notice(board, wasm_carts):
+def test_doom_runs_or_opens_the_notice(board, wasm_carts, doom):
     got = doom_runs_or_opens_the_notice(board, glass.BOARD_DIR,
                                         floor=glass.floor("DOOM_FPS_FLOOR"))
     if glass.floor("DOOM_MUST_RUN"):
@@ -2857,9 +3390,44 @@ def test_elf_commands_run_in_the_shell(board):
     elf_commands_run(board, glass.BOARD_DIR)
 
 
+@needs("console", "elf")
+def test_a_native_service_starts_and_stops(board):
+    native_service_starts_and_stops(board, glass.BOARD_DIR)
+
+
+@needs("console", "elf")
+def test_a_soft_reset_ends_a_native_game(board):
+    native_game_ends_with_a_soft_reset(board, glass.BOARD_DIR)
+
+
 @needs("console", "elf", "esp32p4")
 def test_elf_modules_run_isolated_in_u_mode(board):
     elf_umode_isolates(board, glass.BOARD_DIR)
+
+
+@needs("console", "elf", "esp32p4")
+def test_the_vector_unit_stays_inside_its_module(board):
+    elf_vectors(board, glass.BOARD_DIR)
+
+
+@needs("console", "elf", "esp32p4")
+def test_a_module_maps_what_is_free_in_pieces(board):
+    elf_maps_out_of_pieces(board, glass.BOARD_DIR)
+
+
+@needs("console", "elf", "esp32p4")
+def test_ordinary_use_leaves_psram_whole(board):
+    ordinary_use_leaves_psram_whole(board)
+
+
+@needs("console", "caches")
+def test_psrams_low_mark_reads_a_shortage(board):
+    psrams_low_mark_reads_a_shortage(board)
+
+
+@needs("console", "elf", "esp32p4")
+def test_a_module_publishes_code_it_wrote(board):
+    elf_publishes_code(board, glass.BOARD_DIR)
 
 
 @needs("console", "elf", "esp32p4")
@@ -2870,3 +3438,463 @@ def test_a_signed_module_runs_in_place_from_the_code_area(board):
 @needs("console", "elf", "esp32s3")
 def test_a_big_s3_module_runs_in_place_from_the_code_area(board):
     elf_runs_in_place_s3(board, glass.BOARD_DIR)
+
+
+# -- a frame overwritten right after its present -----------------------------
+#
+# tests/fixtures/wasm/scribble.moy's native module: each frame one green, the
+# buffer it was blitted from filled with another colour the moment the
+# present returns. The front shows the frame it was handed: the game's
+# picture on the buffer the last frame drew into is one colour, a green.
+# With cfg("sized") the frames are 240x160 (the OS row moy_present_size) in
+# the screen's rows 13 to 226: where the board scales such a frame itself
+# (`front_stats`' layout 3, a DSI board keeping three buffers and the rotated
+# one) the picture is the PPA's, each way the largest sixteenth that fits
+# those rows, centred, and the game's box around it is black on EVERY buffer, also after a notice, the task manager and the
+# pause drew over it from the canvas. A rotated board's buffers are read
+# turned, each landscape row a column of the panel's.
+
+SCRIBBLE_TITLE = "Scribble"
+
+_SCRIBBLE_PROOF = """
+def _scribble_proof(sized, every):
+    import moy_glass, moy_ppa
+    comp = ws.comp
+    ox, oy, scale = _ff_rect()
+    moy_ppa.sync()
+    fbw, fbh = comp.size()
+    bw, bh = 320 * scale, 240 * scale
+    x0, y0, ow, oh = ox, oy, bw, bh
+    pw = getattr(comp, '_pw', None)
+    if sized and moy_glass.front_stats()[2] == 3:
+        rh = 213 * scale
+        sx, sy = bw * 16 // 240, rh * 16 // 160
+        ow, oh = 240 * sx // 16, 160 * sy // 16
+        x0, y0 = ox + (bw - ow) // 2, oy + 13 * scale + (rh - oh) // 2
+    elif sized:
+        y0, oh = oy + 13 * scale, 213 * scale
+    if pw:                      # the box and the picture as the panel has them
+        turn = lambda x, y, w, h: ((y, fbw - x - w, h, w) if comp.angle == 90
+                                   else (fbh - y - h, x, h, w))
+        ox, oy, bw, bh = turn(ox, oy, bw, bh)
+        x0, y0, ow, oh = turn(x0, y0, ow, oh)
+        fbw = pw
+    n = len(comp._fbs)
+    out = []
+    for k in (range(n) if every else (comp._front if pw else (comp._back - 1) % n,)):
+        fb = memoryview(comp._fbs[k])
+        a = 2 * (y0 * fbw + x0)
+        word = bytes(fb[a:a + 2])
+        row, black = word * ow, bytes(2 * bw)
+        bad = 0
+        for y in range(oy, oy + bh):
+            a = 2 * (y * fbw + ox)
+            if y < y0 or y >= y0 + oh:
+                bad += fb[a:a + 2 * bw] != black
+            else:
+                p = a + 2 * (x0 - ox)
+                bad += (fb[p:p + 2 * ow] != row or fb[a:p] != black[:p - a]
+                        or fb[p + 2 * ow:a + 2 * bw] != black[:a + 2 * bw - p - 2 * ow])
+        out.append((word[0] | word[1] << 8, bad))
+    return out
+
+def _scribble_rows():
+    import moy_evq
+    _, _, scale = _ff_rect()
+    px = moy_evq.screen_pixels(ws.run.player.lua.pid)
+    lit = [y for y in range(240) if any(px[640 * y:640 * y + 640])]
+    rh = 213 * scale
+    h = 160 * (rh * 16 // 160) // 16
+    y0 = 13 * scale + (rh - h) // 2
+    near = lambda v: (v + scale // 2) // scale
+    return (lit[0], lit[-1] + 1), (near(y0), near(y0 + h))
+"""
+
+_GREENS = frozenset(k << 5 for k in range(1, 63))
+
+
+def _scribble_push(board, board_dir, sized):
+    """The fixture built for this board's chip, its native module signed,
+    pushed as scribble.moy with cfg("sized") `sized`."""
+    import tempfile
+    from tools import elf_cart, wasm_cart
+    wasm_signing_key()
+    chip = _wasm_chip(board_dir)
+    out = os.path.join(tempfile.mkdtemp(prefix="moy_scribble_"), "scribble.moy")
+    wasm_cart.build(str(ROOT / "tests" / "fixtures" / "wasm" / "scribble.moy"), out, chips=())
+    elf_cart.build(out, out, [chip], signed=True)
+    path = os.path.join(out, "manifest.json")
+    with open(path) as f:
+        man = json.load(f)
+    man["moybyte"]["config"]["sized"] = 1 if sized else 0
+    with open(path, "w") as f:
+        json.dump(man, f)
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
+    _push_one_shot(board, board_dir, out, root.rstrip("/") + "/scribble.moy")
+    board.pyval(RESCAN, timeout=60)
+
+
+def _scribble_whole(board, sized, every, what):
+    got = board.pyval("ws._g['_scribble_proof'](%r, %r)" % (sized, every), timeout=120,
+                      strict=True)
+    for colour, bad in got:
+        assert bad == 0 and colour in _GREENS, (
+            "%s: a buffer's game box is not one whole frame (colour %#06x, %d rows off): %r"
+            % (what, colour, bad, got))
+    return [c for c, _ in got]
+
+
+def a_frame_overwritten_after_its_present_is_shown_whole(board, board_dir, sized):
+    """Run the fixture in front and read the glass: whole frames while it
+    plays, and on every buffer once a notice has come and gone over it and
+    once the task manager has; its end mid-frame gives the console back.
+    Returns the colours seen and the layout the front kept its copy in."""
+    _scribble_push(board, board_dir, sized)
+    line = board.cmd("run %s" % SCRIBBLE_TITLE.lower(), wait_for="REMOTE run", timeout=60)
+    assert line is not None and "no cart match" not in line, line
+    seen = []
+    try:
+        end = time.time() + 5.0
+        while not board.pyval("__import__('moy_play').front_live()", strict=True) \
+                and time.time() < end:
+            board.drain(0.2)
+        assert board.pyval("__import__('moy_play').front_live()", strict=True), \
+            "the run did not take the front: %r" % (board.state(),)
+        assert board.pyval("type(ws.run.player.lua).__name__", strict=True) == "ElfGame"
+        assert board.pyexec(_FRONT_FRAME_PROOF, strict=True)
+        assert board.pyexec(_SCRIBBLE_PROOF, strict=True)
+        _quiet_from(board)
+        for _ in range(12):
+            board.drain(0.25)
+            seen += _scribble_whole(board, sized, False, "playing")
+        fmt = board.pyval("__import__('moy_glass').front_stats()[2]", strict=True)
+        assert len(set(seen)) > 3, "the frames did not change: %r" % (seen,)
+        # a notice over the game is drawn from the canvas; the frames after
+        # it own the whole box again, on every buffer
+        assert board.pyexec("ws.notices.notice('Bench', 'over the game', 'ok', 1200)"), board.last_error
+        board.drain(0.6)
+        _quiet_from(board)
+        board.drain(0.6)
+        _scribble_whole(board, sized, True, "after a notice")
+        # Super: the task manager over the game, then the game again
+        src = "ws.input.source('local')"
+        assert board.pyexec("%s.set_button('start', True)" % src), board.last_error
+        try:
+            end = time.monotonic() + 6.0
+            while "tasks" not in (board.state(keys=("stack",)).get("stack") or ()):
+                assert time.monotonic() < end, "the task manager never opened"
+                board.drain(0.3)
+            if sized and fmt == 3:      # the console's picture is where the glass had it
+                rows, want = board.pyval("ws._g['_scribble_rows']()", timeout=60, strict=True)
+                assert rows == want, "the slot's copy lies in other rows than the glass's picture"
+        finally:
+            assert board.pyexec("%s.set_button('start', False)" % src), board.last_error
+        assert board.pyexec("ws.close_tasks()"), board.last_error
+        end = time.time() + 5.0
+        while not board.pyval("__import__('moy_play').front_live()", strict=True) \
+                and time.time() < end:
+            board.drain(0.2)
+        assert board.pyval("__import__('moy_play').front_live()", strict=True), \
+            "the game did not take the front again after the task manager"
+        board.drain(0.6)
+        _scribble_whole(board, sized, True, "after the task manager")
+        # its end with a frame in flight
+        assert board.cmd("end", wait_for="REMOTE", timeout=20.0) == "REMOTE end"
+        end = time.monotonic() + 30.0
+        while True:
+            st = board.state(keys=("front", "stack"))
+            if st and not st.get("front") and st.get("stack"):
+                break
+            assert time.monotonic() < end, "the console did not come back from its end"
+            board.drain(0.5)
+    finally:
+        board.leave_cart()
+    print("\nSCRIBBLE sized=%r: %d whole frames read, %d colours, layout %r"
+          % (sized, len(seen), len(set(seen)), fmt))
+    return seen, fmt
+
+
+@needs("console", "wasm", "esp32p4")
+def test_a_frame_overwritten_after_its_present_is_shown_whole(board):
+    if glass.fact("panel", "rotated"):
+        pytest.skip("the proof reads a DSI compositor's buffers")
+    a_frame_overwritten_after_its_present_is_shown_whole(board, glass.BOARD_DIR, False)
+
+
+@needs("console", "wasm", "esp32p4")
+def test_a_sized_frame_overwritten_after_its_present_is_shown_whole(board):
+    _, fmt = a_frame_overwritten_after_its_present_is_shown_whole(board, glass.BOARD_DIR, True)
+    if board.pyval("len(ws.comp._fbs)", strict=True) >= 3:
+        assert fmt == 3, "the board did not scale the sized frame itself"
+
+
+# -- the console over a native game ------------------------------------------
+#
+# What the console draws over a native game is read off the buffer the panel
+# took last (`tools/board.py shot`'s, `_front` where the compositor names it):
+# the card stands in it whole, the wash lies over the game beside it, and once
+# the game plays on, its box is one whole frame again and the glass around it
+# is, on every buffer the front scans, the glass it had.
+
+_OVER_PROOF = """
+def _over_buf():
+    comp = ws.comp
+    fbs = comp._fbs
+    i = getattr(comp, '_front', None)
+    if i is None:
+        i = (comp._back - 1 - len(getattr(comp, '_pend3', None) or ())) % len(fbs)
+    return memoryview(fbs[i])
+
+def _over_rect(x, y, w, h):
+    comp = ws.comp
+    pw = getattr(comp, '_pw', None)
+    if not pw:
+        return comp._w, comp._h, x, y, w, h
+    if comp.angle == 90:
+        return pw, comp._ph, y, comp._ph - x - w, h, w
+    return pw, comp._ph, pw - y - h, x, h, w
+
+def _over_words(x, y, w, h, step):
+    # {word: count} of a rect of the glass, every `step`-th pixel both ways
+    import moy_ppa
+    moy_ppa.sync()
+    fb = _over_buf()
+    W, H, x, y, w, h = _over_rect(x, y, w, h)
+    out = {}
+    for r in range(y, y + h, step):
+        for c in range(x, x + w, step):
+            a = 2 * (r * W + c)
+            v = fb[a] | fb[a + 1] << 8
+            out[v] = out.get(v, 0) + 1
+    return out
+
+def _over_rim(x, y, w, h):
+    # the checksum of the glass around a rect of it
+    import binascii
+    fb = _over_buf()
+    W, H, x, y, w, h = _over_rect(x, y, w, h)
+    k = binascii.crc32(fb[:2 * y * W])
+    k = binascii.crc32(fb[2 * (y + h) * W:2 * W * H], k)
+    for r in range(y, y + h):
+        a = 2 * r * W
+        k = binascii.crc32(fb[a:a + 2 * x], k)
+        k = binascii.crc32(fb[a + 2 * (x + w):a + 2 * W], k)
+    return k
+"""
+
+def _over(board, call, *args):
+    return board.pyval("ws._g['_over_%s'](%s)" % (call, ", ".join(map(str, args))),
+                       timeout=60, strict=True)
+
+
+def _until(board, expr, what, most=10.0):
+    end = time.monotonic() + most
+    while not board.pyval(expr, strict=True):
+        assert time.monotonic() < end, "%s: %r" % (what, board.state())
+        board.drain(0.2)
+
+
+def _game_box(board):
+    """The game's rect on the glass, (x, y, w, h)."""
+    ox, oy, scale = board.pyval("ws._g['_ff_rect']()", strict=True)
+    return ox, oy, 320 * scale, 240 * scale
+
+
+def _game_colours(board, box, right):
+    """The words in the game's picture, a band left of `right` clear of the
+    black a sized frame has around it."""
+    x, y, w, h = box
+    x0 = x + w // 10
+    assert right - x0 > 40, (box, right)
+    return _over(board, "words", x0, y + h // 4, right - 8 - x0, h // 2, 8)
+
+
+def _pause_card_is_on_the_glass(board, box, what):
+    """The open pause card on the buffer the panel took: its face fills
+    most of its rect, and the held game beside it is washed."""
+    _until(board, "ws.pause.open and ws.pause.card_rect() is not None",
+           "%s: the pause card never opened" % what)
+    board.drain(1.0)
+    x, y, w, h = card = board.pyval("ws.pause.card_rect()", strict=True)
+    face = board.pyval("ws.sys_canvas._col(ws.theme_colors['surface'])", strict=True)
+    words = _over(board, "words", x + w // 8, y + h // 8, 3 * w // 4, 3 * h // 4, 6)
+    assert words.get(face, 0) > sum(words.values()) // 2, (
+        "%s: the pause card is open and not on the glass: %d of the %d pixels read in its "
+        "rect %r are its face's %#06x, the most %r"
+        % (what, words.get(face, 0), sum(words.values()), card, face,
+           sorted(words.items(), key=lambda kv: -kv[1])[:4]))
+    held = board.pyval("(lambda v: v and v[2 * 320 * 120 + 320] | v[2 * 320 * 120 + 321] << 8)"
+                       "(ws.run.cart_frame.take())", strict=True)
+    beside = _game_colours(board, box, x)
+    assert len(beside) == 1 and held in _GREENS, (what, held, beside)
+    if held > 8 << 5:                    # a green a wash can be told on
+        assert max(beside) < held, "%s: the game beside the card is not washed" % what
+
+
+def _plays_on(board, box, what):
+    """The game alone on the glass: whole frames of its own greens, moving."""
+    greens = []
+    for _ in range(8):
+        words = _game_colours(board, box, box[0] + box[2] - box[2] // 10)
+        assert len(words) == 1 and set(words) <= _GREENS, "%s: %r" % (what, words)
+        greens += words
+        board.drain(0.1)
+    assert len(set(greens)) > 2, "%s: the game does not move: %r" % (what, greens)
+
+
+def the_pause_card_shows_over_a_native_game(board, board_dir, sized):
+    """Scribble paused full screen by the console's key, and in a desk
+    window by the touch pad's pause where the pad shows: the card is on the
+    panel's picture each time, and Resume gives the game back whole, the
+    glass around it (the touch pad) as it was."""
+    _scribble_push(board, board_dir, sized)
+    line = board.cmd("run %s" % SCRIBBLE_TITLE.lower(), wait_for="REMOTE run", timeout=60)
+    assert line is not None and "no cart match" not in line, line
+    front = "__import__('moy_play').front_live()"
+    src = "ws.input.source('local')"
+
+    def press(k):
+        assert board.pyexec("%s.set_button(%r, True)" % (src, k)), board.last_error
+        board.drain(0.3)
+        assert board.pyexec("%s.set_button(%r, False)" % (src, k)), board.last_error
+
+    try:
+        _until(board, front, "the run did not take the front")
+        assert board.pyexec(_FRONT_FRAME_PROOF, strict=True)
+        assert board.pyexec(_OVER_PROOF, strict=True)
+        _quiet_from(board)
+        board.drain(0.5)
+        box = _game_box(board)
+        rim = _over(board, "rim", *box)
+        # Super again, Resume, Back
+        for k in ("a",) if sized else ("start", "a", "b"):
+            what = "full screen, resumed by %r" % k
+            press("start")
+            _pause_card_is_on_the_glass(board, box, what)
+            press(k)
+            _until(board, "not ws.pause.open and " + front, what + ": it did not resume")
+            _quiet_from(board)
+            board.drain(0.4)
+            _plays_on(board, box, what)
+            for _ in range(6):                  # whichever buffer the front shows
+                assert _over(board, "rim", *box) == rim, (
+                    "%s: the glass around the game is not what it was" % what)
+                board.drain(0.1)
+        press("start")
+        _until(board, "ws.pause.open", "the pause card never opened")
+        assert board.pyexec("ws.pause.choose(ws.pause.rows.index(ws.pause.WINDOW))"), \
+            board.last_error
+        board.drain(1.0)
+        _quiet_from(board)
+        box = _game_box(board)
+        _plays_on(board, box, "in a window")
+        at = board.pyval("ws.tpad.pause if ws.tpad.shows() else None", strict=True)
+        if at is not None:
+            board.tap(at[0] + at[2] // 2, at[1] + at[2] // 2)
+        else:
+            assert board.pyexec("ws.pause.show()"), board.last_error
+        _pause_card_is_on_the_glass(board, box, "in a window")
+        press("b")
+        _until(board, "not ws.pause.open", "in a window: it did not resume")
+        board.drain(0.5)
+        _plays_on(board, box, "in a window, resumed")
+    finally:
+        board.pyexec("ws.pause.open and ws.pause.close()")
+        board.leave_cart()
+
+
+@needs("console", "wasm", "esp32p4")
+@pytest.mark.parametrize("sized", (False, True))
+def test_the_pause_card_shows_over_a_native_game(board, sized):
+    the_pause_card_shows_over_a_native_game(board, glass.BOARD_DIR, sized)
+
+
+_TWO_GAMES = (("Two Games Back", 1), ("Two Games Front", 8))
+
+
+def _two_games_push(board, board_dir):
+    """Two Python games whose picture is one colour, the next every frame:
+    the back's of palette 1..6, the front's of 8..13."""
+    import tempfile
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    for title, first in _TWO_GAMES:
+        name = title.lower().replace(" ", "_")
+        out = os.path.join(tempfile.mkdtemp(prefix="moy_two_"), name + ".moy")
+        os.makedirs(out)
+        with open(os.path.join(out, "manifest.json"), "w") as f:
+            json.dump({"format": "moy-1", "version": 1, "title": title, "id": "test." + name,
+                       "fps": "free", "runtime": "python", "main": "main.py",
+                       "canvas": "320x240", "moybyte": {"type": "game",
+                                                        "permissions": ["graphics"]}}, f)
+        with open(os.path.join(out, "main.py"), "w") as f:
+            f.write("n = 0\n\ndef _draw():\n    global n\n    n += 1\n"
+                    "    cls(%d + n %% 6)\n" % first)
+        _push_folder(board, board_dir, out, root + "/" + name + ".moy")
+    board.pyval(RESCAN, timeout=60)
+
+
+def two_games_both_show(board, board_dir):
+    """Two games in desk windows, side by side and one over the other: each
+    one's picture is on the panel's buffer and moves, the back's where the
+    front leaves it. Returns {placing: (the front's draws a second, the back's)}."""
+    _two_games_push(board, board_dir)
+    rates = {}
+    fps_was = board.pyval("bool(ws.show_fps)", strict=True)
+    board.pyexec("ws.show_fps = False", strict=True)       # its chip is drawn in the game
+    try:
+        for title, _ in _TWO_GAMES:
+            assert board.pyexec("ws.open([c for c in ws.carts.all if c['title'] == %r][0])"
+                                % title), board.last_error
+            _until(board, "ws.cart and ws.cart.get('title') == %r" % title,
+                   title + " did not open")
+            board.drain(1.0)
+            assert board.pyexec("w = ws.wm.windows['desktop']\n"
+                                "if w.saved is not None: ws.wm.toggle_max(w)"), board.last_error
+        assert board.pyval("len(ws.procs.list)", strict=True) == 1, "the first game closed"
+        assert board.pyexec(_OVER_PROOF, strict=True)
+        _quiet_from(board)
+        W, H = board.pyval("(ws.sys_canvas.w, ws.sys_canvas.h)", strict=True)
+        x, y, w, h = W // 32, H // 8, 7 * W // 16, 11 * H // 20
+        for what, fx, fy in (("side by side", W // 2, y),
+                             ("overlapping", x + W // 5, y + H // 8),
+                             ("apart again", W // 2, y)):
+            assert board.pyexec(
+                "for k, v in ws.wm.windows.items():\n"
+                "    if v.kind == 'desktop':\n"
+                "        v.w, v.h = %d, %d\n"
+                "        v.x, v.y = (%d, %d) if k == 'desktop' else (%d, %d)\n"
+                "ws.wm._win_sig = None\n"
+                "ws.mark_dirty()" % (w, h, fx, fy, x, y)), board.last_error
+            board.drain(1.5)
+            boxes = board.pyval("[tuple(map(int, ws.wm._game_rect(v))) for v in "
+                                "(ws.wm.windows[ws.procs.list[0].key], ws.wm.windows['desktop'])]",
+                                strict=True)
+            seen = [set(), set()]
+            for r in range(12):
+                for i, (bx, by, bw, bh) in enumerate(boxes):
+                    if i == 0 and fx < bx + bw:
+                        bw = fx - 8 - bx                   # what the front leaves of it
+                    words = _over(board, "words", bx + 8, by + 8, bw - 16, bh - 16, 8)
+                    assert len(words) == 1, "%s: %s's picture is not one colour: %r" % (
+                        what, _TWO_GAMES[i][0], words)
+                    seen[i].update(words)
+                board.drain(0.1 + 0.011 * r)       # out of step with the colours
+            assert not seen[0] & seen[1] and min(map(len, seen)) > 2, (
+                "%s: a game's picture does not move on the glass, or is the other's: %r"
+                % (what, seen))
+            at = ("(__import__('time').ticks_ms(), ws.run.player.ns['n'], "
+                  "ws.procs.list[0].run.player.ns['n'])")
+            a = board.pyval(at, strict=True)
+            board.drain(4.0)
+            b = board.pyval(at, strict=True)
+            rates[what] = tuple((q - p) * 1000 / (b[0] - a[0]) for p, q in zip(a[1:], b[1:]))
+    finally:
+        board.leave_cart()
+        board.pyexec("[ws.procs.close(p) for p in list(ws.procs.list)]")
+        board.pyexec("ws.show_fps = %r" % fps_was)
+    return rates
+
+
+@needs("console", "esp32p4")
+def test_two_game_windows_both_show(board):
+    two_games_both_show(board, glass.BOARD_DIR)

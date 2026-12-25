@@ -292,6 +292,11 @@ def open_calc(ws):
     ws.open(cart)
 
 
+def things(ws, tag):
+    """The actors of kind `tag` in the running cart's event world."""
+    return list(ws.run.player.world.each(tag))
+
+
 def open_cart(ws, title, plan="solo"):
     """Open a seeded cart by TITLE. Games, the kid's carts and apps live in
     the home's tabs; a WALLPAPER leaves them (spec shell_ux_v1.md) but stays
@@ -328,6 +333,32 @@ def settle_badges(ws=None):
         if p.state != scheduler.EXITED and ns and "SAVE_MS" in ns and "_later" in ns:
             s.python._guarded(p.pid, ns["_later"])
     return ws
+
+
+def own_calls(build):
+    """What `build()` answers, each console it built in this process serving
+    its own game's calls in its frames: the kernel's loop holds one console's
+    door (`moy_loop.role`) and `moybyte` one console's hooks."""
+    import moy_loop
+    from runtime import moybyte, scheduler
+    doors, role = [], moy_loop.role
+    moy_loop.role = lambda door: (doors.append(door), role(door))[1]
+    try:
+        out = build()
+    finally:
+        moy_loop.role = role
+    for door in doors:
+        if door is None:
+            continue
+        ws = door._ws
+
+        def frame(dt, door=door, ws=ws, real=ws.frame):
+            moy_loop.role(door)
+            moybyte.WAKES.digest = ws.procs.match_digest
+            real(dt)
+            scheduler.SCHED.poll()
+        ws.frame = frame
+    return out
 
 
 def quiesce(ws):

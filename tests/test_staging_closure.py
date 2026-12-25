@@ -110,8 +110,8 @@ NATIVE = {
     # other board.toml says why it denies it); moy_usb, the USB host and the
     # OTG PHY's owner the drive stands on, is the P4s' and the T-Deck's. moy_leds, the `leds` device API, stages on every
     # board, the Zero's too; a board with no bar reports none (its hooks are weak).
-    # moy_pages, big PSRAM blocks of scattered pages, stages on every board; one
-    # with no window (no PSRAM, or no MOY_PAGES_WINDOW_KIB) reports None.
+    # moy_pages, big PSRAM blocks of scattered pages, stages on every board
+    # with PSRAM; one that names no MOY_PAGES_WINDOW_KIB reports None.
     #
     # The same shared usermods, plus this board's own panel backend -- and
     # NONE of the fork's lvgl/lcd_bus family, which is the point of the port.
@@ -122,7 +122,7 @@ NATIVE = {
                        "moycore", "moy_web", "moy_flush", "moy_lcd", "moy_prof",
                        "moy_wasm", "moy_elf", "moy_serial", "moy_png", "moy_index", "moy_store",
                        "moy_spine", "moy_kernel", "moy_play", "moy_glass", "moy_input",
-                       "moy_net", "moy_app", "moy_ui", "moy_uitree", "moy_media", "moy_sh", "moy_ssh", "moy_tty", "moy_leds",
+                       "moy_net", "moy_app", "moy_ui", "moy_uitree", "moy_world", "moy_media", "moy_sh", "moy_ssh", "moy_tty", "moy_leds",
                        "moy_usbdisk", "moy_usb", "moy_pages"},
     # The P4 has no banded flush to feed -- DPI scans PSRAM continuously -- so
     # it denies moy_flush; moy_audio drives its ES8311 (#82). moy_sd brings its TF card up on
@@ -134,8 +134,9 @@ NATIVE = {
     "p4": {"moy_gfx", "moy_alloc", "moy_audio", "moy_lua", "moycore", "moy_web", "moy_dsi",
            "moy_ppa", "moy_c6", "moy_usb", "moy_prof", "moy_wasm", "moy_elf",
            "moy_serial", "moy_png", "moy_index", "moy_store", "moy_spine", "moy_kernel", "moy_play",
-           "moy_sd", "moy_glass", "moy_input", "moy_net", "moy_app", "moy_ui", "moy_uitree", "moy_media",
-           "moy_sh", "moy_ssh", "moy_tty", "moy_leds", "moy_usbdisk", "moy_pages"},
+           "moy_sd", "moy_glass", "moy_input", "moy_net", "moy_app", "moy_ui", "moy_uitree", "moy_world", "moy_media",
+           "moy_sh", "moy_ssh", "moy_tty", "moy_leds", "moy_usbdisk", "moy_pages",
+           "moy_exec"},
     # The Guition P4 (2026-09-06): the Waveshare's set less moy_usbdisk, because the
     # P4 modules are the SILICON tier (native/p4, a second board.toml
     # source) since the day this board became their second consumer -- it
@@ -145,15 +146,15 @@ NATIVE = {
                    "moy_dsi", "moy_ppa", "moy_c6", "moy_usb", "moy_prof",
                    "moy_wasm", "moy_elf", "moy_serial", "moy_png", "moy_index", "moy_store",
                    "moy_spine", "moy_kernel", "moy_play", "moy_sd", "moy_glass", "moy_input",
-                   "moy_net", "moy_app", "moy_ui", "moy_uitree", "moy_media", "moy_sh", "moy_ssh", "moy_tty", "moy_leds",
-                   "moy_pages"},
+                   "moy_net", "moy_app", "moy_ui", "moy_uitree", "moy_world", "moy_media", "moy_sh", "moy_ssh", "moy_tty", "moy_leds",
+                   "moy_pages", "moy_exec"},
     # The Guition denies moy_audio for now (stage 5 of its bring-up, see its
     # board.toml), and with it moy_media; moy_sd opens its TF card on SPI3; moy_axs is its board-authored QSPI panel backend,
     # and moy_flush is the engine under it.
     "guition-s3": {"moy_gfx", "moy_alloc", "moy_lua", "moycore", "moy_web",
                    "moy_flush", "moy_axs", "moy_prof", "moy_wasm", "moy_elf", "moy_serial",
                    "moy_png", "moy_index", "moy_store", "moy_spine", "moy_kernel", "moy_play",
-                   "moy_sd", "moy_glass", "moy_input", "moy_net", "moy_app", "moy_ui", "moy_uitree",
+                   "moy_sd", "moy_glass", "moy_input", "moy_net", "moy_app", "moy_ui", "moy_uitree", "moy_world",
                    "moy_sh", "moy_ssh", "moy_tty", "moy_leds", "moy_pages"},
     # The Zero is HEADLESS (#41): no panel, no touch, no frame loop, no carts
     # running on it. Besides the store, the kernel's entry (a serial-only
@@ -168,7 +169,7 @@ NATIVE = {
     "web": {"moy_gfx", "moy_lua", "moy_audio", "moycore", "moy_png", "js",
             "jsffi", "moy_index", "moy_store", "moy_spine", "moy_glass",
             "moy_input", "moy_net", "moy_kernel", "moy_play", "moy_app", "moy_ui",
-            "moy_uitree"},
+            "moy_uitree", "moy_world"},
 }
 
 # A usermod that registers more than its own name: moy_kernel is the kernel's
@@ -297,6 +298,8 @@ NATIVE["c3-zero"] = NATIVE["c3-zero"] | {"moycore", "moy_lua", "moy_app"}
 # ...and moy_elf's in-place part: a C module run from the code area, without
 # the relocating loader or the process model (owner, 2026-12-09, #320).
 NATIVE["c3-zero"] = NATIVE["c3-zero"] | {"moy_elf"}
+# ...and has no PSRAM for a page window.
+NATIVE["c3-zero"] = NATIVE["c3-zero"] - {"moy_pages"}
 
 # The Elecrow P4 is the Waveshare's console on a 16 MB flash
 # (firmware/elecrow_crowpanel_p4_10_1/board.toml): the same native modules and
@@ -771,6 +774,33 @@ def test_every_module_the_zero_makes_first_is_on_its_image(board):
                and (services or n not in SERVICES_ONLY)
                and (updater or n not in UPDATER_ONLY)]
     assert not missing, "%s does not stage %s" % (board.name, missing)
+
+
+def _fat_off(board):
+    """Whether the board's MicroPython config takes MICROPY_VFS_FAT back from
+    the port's compile line."""
+    heads = sorted(board.glob("boards/*/mpconfigboard.h"))
+    assert heads, "%s has no mpconfigboard.h" % board.name
+    lines = [ln.split("//")[0].split() for h in heads for ln in h.read_text().splitlines()]
+    return (["#undef", "MICROPY_VFS_FAT"] in lines
+            and ["#define", "MICROPY_VFS_FAT", "(0)"] in lines)
+
+
+@pytest.mark.parametrize("board", sorted(
+    p.parent for p in (ROOT / "firmware").glob("*/board.toml")
+    if list(p.parent.glob("boards/*/mpconfigboard.h"))), ids=lambda b: b.name)
+def test_an_image_carries_fat_only_where_a_card_or_a_drive_mounts(board):
+    """FAT is the card's and the USB drive's filesystem (native/moy_sd,
+    native/moy_usbdisk); a board that stages neither keeps its store on the
+    internal flash's LittleFS and compiles the port's FAT, VfsFat and the
+    store's FAT volumes out (moy_vol.h's MOY_VOL_FAT follows the switch). A
+    board with a card that lost FAT would mount nothing."""
+    native = set(board_config.native_modules(board, ROOT))
+    mounts = bool(native & {"moy_sd", "moy_usbdisk"})
+    assert _fat_off(board) == (not mounts), (
+        "%s %s a card or a drive and builds %s FAT"
+        % (board.name, "stages" if mounts else "stages neither",
+           "without" if mounts else "with"))
 
 
 def test_the_zero_stages_the_sync_stack_and_nothing_that_draws():

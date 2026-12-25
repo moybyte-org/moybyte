@@ -93,6 +93,7 @@ class _Compiled:
         self.console = console
         self.images = {}
         self.scenes = []
+        self.world = None
         self.pmem_path = None
         self.run = None
         self.closed = False
@@ -111,6 +112,14 @@ class _Compiled:
     def scene_put(self, name, text):
         self.scenes.append((name, text))
 
+    def world2d(self, settings):
+        self.world = settings
+
+    def world2d_digest(self):
+        import lua_binding
+        self.use()
+        return lua_binding.play_lib().moycore_lua_world2d_digest()
+
     def open(self, path, main, pages, swapped, writable, ring, app, lay, exts):
         c = self.console
         from wasm_binding import HostWasmRun
@@ -119,15 +128,22 @@ class _Compiled:
             tilemap=c["map"], wire=c["wire"], wire_swapped=swapped, flags=c["flags"],
             cfg=c["cfg"], files=path, writable=writable, ring=ring, app=app,
             exts=exts, images=self.images or None, scenes=self.scenes,
-            world=c["world"], snap=c["snap"], aq=c["aq"])
+            world=c["world"], snap=c["snap"], aq=c["aq"], world2d=self.world)
         self.images = self.scenes = None
         r.pmem_to(self.pmem_path)
         # _layout, then _init, as a Lua run's load() runs them: the glue's
         # `init` hook has nothing left to do, and a trap in either is a
-        # start error.
-        err = r.layout(*lay) if lay is not None else None
-        if not isinstance(err, str):
-            err = r.init()
+        # start error. Both under the runaway watch, as moycore_wasm_begin
+        # runs a board's (moy_play.h).
+        import moy_play
+        moy_play.watch_open()
+        try:
+            err = r.layout(*lay) if lay is not None else None
+            if not isinstance(err, str):
+                err = r.init()
+        finally:
+            stuck = moy_play.watch_shut()
+        err = stuck or err
         if err:
             return err
         sp = _SPEAKER[0]
@@ -177,6 +193,9 @@ class _Compiled:
 
     def call(self, fn, args):
         return "a compiled cart has no chunks to run"
+
+    def menu_rows(self):
+        return []
 
     def flag_xor(self, n, mask):
         pass
@@ -373,8 +392,24 @@ def own(pid):
     return _run().own(pid)
 
 
+def world2d(settings):
+    return _run().world2d(settings)
+
+
+def world2d_digest():
+    return _run().world2d_digest()
+
+
 def call(fn, args):
     return _run().call(fn, args)
+
+
+def menu_rows():
+    return _run().menu_rows()
+
+
+def menu(index):
+    _run().menu(index)
 
 
 def load(chunks, layout=None):

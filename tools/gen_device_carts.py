@@ -61,6 +61,10 @@ Phase 5, 2026-08-19). A system cart declares, in its own `manifest.json`'s
                                image, browser bundle or host store carries it,
                                and a tool that runs one on a board pushes it
                                for the run as it does a fixture.
+    "read_only": true       -- optional; the Editor opens it read-only and
+                               offers Make my own (`Workstation.looks_inside`):
+                               the shell's apps. A seeded manifest keeps it
+                               (moy_seed.c); a copy never does.
 
 Five hand-maintained lists used to hold that same information -- `CART_ORDER`
 here, the title->folder map in tests/test_device_seed_parity.py, the web
@@ -215,9 +219,12 @@ def is_unseeded(man):
     """Whether the seed cart whose manifest is `man` is an official cart no
     store is seeded with (`"moybyte": {"seed": false}`,
     moy_store_base.unseeded, which the store's seed reads too): its
-    release's index lists it (tools/web_pack.py) and a cable flash keeps a
-    store's copy current (tools/board_flash.py), but no console image,
-    browser bundle or host store is seeded with it."""
+    release's index lists it (tools/web_pack.py) and Get Carts updates a
+    store's copy from it; a Zero's cable flash brings its store's copy to
+    the tree's (tools/board_flash.py install_carts), a console board's
+    leaves it as it is (a tool that runs one pushes it, push_cart.
+    push_fixtures); no console image, browser bundle or host store is seeded
+    with it."""
     return unseeded(man)
 
 
@@ -415,12 +422,16 @@ def build_carts(system_carts_dir, fixtures=False, lua_key=None):
             cart["achievements"] = vendor(man)["achievements"]
         if vendor(man).get("glass") is True:   # a per-glass wallpaper
             cart["glass"] = True
+        if vendor(man).get("read_only") is True:   # the Editor opens it read-only
+            cart["read_only"] = True
         if "pictures" in vendor(man):           # a picture wallpaper
             cart["pictures"] = vendor(man)["pictures"]
         if "editor" in vendor(man):             # the editor it opens in ("junior")
             cart["editor"] = vendor(man)["editor"]
         if "junior" in vendor(man):             # Editor Junior's hero and challenges
             cart["junior"] = vendor(man)["junior"]
+        if "world" in vendor(man):              # the 2D event world as it sets it up
+            cart["world"] = vendor(man)["world"]
         if "input" in man:                # #42 Thread 3 input-kind hint, optional
             cart["input"] = man["input"]
         if man.get("extensions"):         # the extensions it requires (SPEC.md 10)

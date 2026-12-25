@@ -10,7 +10,8 @@ runs), `fake_largest(n)` caps that heap's largest free block, `fake_read()`
 is (used, allocs, frees, calls made under the ledger's lock, blocks made as
 pages), `fake_pages(n)` gives that heap a window whose blocks start at `n`
 bytes, `fake_scatter(n)` leaves `n` of its free bytes in pieces no page can
-use; `row`, `end`, `take`, `give`, `charge`, `uncharge`, `book`, `unbook`,
+use, `fake_front(n)` has each block of pages made from then on take `n` heap
+bytes beside its own; `row`, `end`, `take`, `give`, `charge`, `uncharge`, `book`, `unbook`,
 `move`, `resize`, `row_of`, `give_row`, `row_bytes`, THE HEAP's `heap_*` and
 THE CACHES' `cache_raw`, `cache_of`, `uncache`, `hold`, `unhold` and `cached`
 are the C face's calls, an address an int (a raw cache's drops are recorded
@@ -39,7 +40,9 @@ _HAND = (
     ("moy_mem_host_fake_largest", [_U32], None),
     ("moy_mem_host_fake_pages", [_U32], None),
     ("moy_mem_host_fake_scatter", [_U32], None),
+    ("moy_mem_host_fake_front", [_U32], None),
     ("moy_mem_host_fake_read", [ctypes.POINTER(_U32 * 5)], None),
+    ("moy_mem_host_block", [_P, ctypes.POINTER(_U32 * 2)], _I),
     ("moy_mem_row", [_U8, ctypes.c_char_p], _U32),
     ("moy_mem_kind_row", [_U8], _U32),
     ("moy_mem_end", [_U32], _I),
@@ -74,7 +77,65 @@ _HAND = (
     ("moy_mem_post", [_Z, _Z], ctypes.c_bool),
     ("moy_mem_post_pages", [_Z], ctypes.c_bool),
     ("moy_mem_host_poster", [ctypes.c_bool], None),
+    ("moy_mem_host_route", [_U32, _U32, _U32], ctypes.c_bool),
+    ("moy_mem_host_late", [_U32], None),
+    ("moy_mem_host_late_add", [ctypes.c_size_t, _U32, _U32, _U32], None),
+    ("moy_mem_host_late_del", [ctypes.c_size_t], None),
+    ("moy_mem_host_late_list", [ctypes.c_void_p, _I, ctypes.POINTER(_U32)], _I),
+    ("moy_mem_host_mark", [ctypes.c_bool], None),
+    ("moy_mem_host_board_take", [_U32], None),
+    ("moy_mem_host_late_listed", [ctypes.c_char_p, ctypes.c_char_p], ctypes.c_bool),
 )
+
+
+# THE REGION's rule and THE MARK's table (native/moy_kernel/moy_kmem.h), host
+# only: moy_kmem_route's verdict, and a table of `slots` made (0: none) that
+# add, drop and list ((ra, bytes, life) rows, the count alive, the lost).
+LIFE_BOARD, LIFE_KEPT, LIFE_RUN, LIFE_BRIEF = 1, 2, 3, 4
+KMEM_PSRAM, KMEM_INTERNAL, KMEM_DMA, KMEM_PAGES = 0x02, 0x04, 0x20, 0x80
+
+
+def route(n, life, flags):
+    return bool(_hand().moy_mem_host_route(int(n), int(life), int(flags)))
+
+
+def late(slots):
+    _hand().moy_mem_host_late(int(slots))
+
+
+def late_add(addr, ra, n, life):
+    _hand().moy_mem_host_late_add(int(addr), int(ra), int(n), int(life))
+
+
+def late_del(addr):
+    _hand().moy_mem_host_late_del(int(addr))
+
+
+def late_list(max_rows=64):
+    rows = (_U32 * (3 * max_rows))()
+    lost = _U32(0)
+    n = _hand().moy_mem_host_late_list(ctypes.cast(rows, ctypes.c_void_p), max_rows,
+                                      ctypes.byref(lost))
+    if n < 0:
+        return None
+    k = min(n, max_rows)
+    return n, lost.value, [tuple(rows[3 * i:3 * i + 3]) for i in range(k)]
+
+
+# THE LATE CHECK (moy_kmem.h), host only: the mark set or taken back, a
+# BOARD block made from a site THE LATE SITES never name, and whether they
+# name "file:func". The CPython process never marks on its own: its tests
+# share one process across many consoles' starts.
+def host_mark(on):
+    _hand().moy_mem_host_mark(bool(on))
+
+
+def board_take(n):
+    _hand().moy_mem_host_board_take(int(n))
+
+
+def late_listed(file, func):
+    return bool(_hand().moy_mem_host_late_listed(file.encode(), func.encode()))
 
 
 def _hand():
@@ -95,6 +156,10 @@ def fake_pages(from_bytes):
 
 def fake_scatter(n):
     _hand().moy_mem_host_fake_scatter(int(n))
+
+
+def fake_front(n):
+    _hand().moy_mem_host_fake_front(int(n))
 
 
 def fake_read():
@@ -156,6 +221,13 @@ _DROP = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
 @_DROP
 def _raw_dropped(ctx):
     _SEEN.append(ctx)
+
+
+def fake_block(p):
+    """(bytes, spare) of the booked block at `p` as moy_mem_each gives it,
+    None where there is none."""
+    out = (_U32 * 2)()
+    return (out[0], bool(out[1])) if _hand().moy_mem_host_block(p, ctypes.byref(out)) else None
 
 
 def cache_raw(order, n, flags=0x02):

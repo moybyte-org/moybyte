@@ -53,11 +53,22 @@ int mua_row_h(const moy_ui_ctx_t *c) {
 }
 
 // A value row's height (an info, a link, a toggle, a slider, a cycle, a seg,
-// swatches, tabs): the stacked row's, MOY_UI_TAP_ROW at least under the board's tap
+// swatches, tabs), and a menu's row's: the stacked row's, MOY_UI_TAP_ROW at least under the board's tap
 // floor, as a list's rows are, so a card's rows keep one rhythm.
-static int vrow_h(const moy_ui_ctx_t *c) {
+int mua_vrow_h(const moy_ui_ctx_t *c) {
     int h = mua_row_h(c);
-    return c->tap && h < MOY_UI_TAP_ROW ? MOY_UI_TAP_ROW : h;
+    int least = !c->tap ? 0 : c->tap_row ? c->tap_row : MOY_UI_TAP_ROW;
+    return h < least ? least : h;
+}
+
+// A button's and a field's height: the stacked row's, a finger's at least under the board's tap floor.
+int mua_ctl_h(const moy_ui_ctx_t *c) {
+    int h = mua_row_h(c);
+    return c->tap && !c->cls && h < MOY_UI_TAP_CTL ? MOY_UI_TAP_CTL : h;
+}
+
+int moy_ui_api_seek_row(const moy_ui_ctx_t *c) {
+    return c->cls ? MOY_UI_SEEK_ROW_DESK : c->tap ? MOY_UI_SEEK_ROW_TAP : MOY_UI_SEEK_ROW;
 }
 
 int mua_inside(moy_ui_box_t b, int x, int y) {
@@ -196,6 +207,15 @@ void moy_ui_over_put(moy_ui_over_t *o, int k, const int32_t *v) {
             break;
         case MOY_UI_OV_NUMBER:
             o->flags2 = v[0] ? o->flags2 | MOY_UI_O2_NUMBER : o->flags2 & ~MOY_UI_O2_NUMBER;
+            break;
+        case MOY_UI_OV_PEEK:
+            o->flags2 = v[0] ? o->flags2 | MOY_UI_O2_PEEK : o->flags2 & ~MOY_UI_O2_PEEK;
+            break;
+        case MOY_UI_OV_TRAIL:
+            o->flags2 = v[0] ? o->flags2 | MOY_UI_O2_TRAIL : o->flags2 & ~MOY_UI_O2_TRAIL;
+            break;
+        case MOY_UI_OV_PICKED:
+            o->flags2 = v[0] ? o->flags2 | MOY_UI_O2_PICKED : o->flags2 & ~MOY_UI_O2_PICKED;
             break;
         default: break;
     }
@@ -432,7 +452,7 @@ static int stops_spill(moy_ui_ctx_t *c) {
         }
     }
     if (s == NULL && empty >= 0) {
-        s = I->spill[empty] = (struct mua_spill *)KEPT_ALLOC(sizeof(struct mua_spill));
+        s = I->spill[empty] = (struct mua_spill *)KEPT_ALLOC(I, sizeof(struct mua_spill));
     }
     s = s != NULL ? s : old;
     if (s == NULL) {
@@ -1514,6 +1534,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     c->win = (uint8_t)((flags & MOY_UI_WINDOW) ? 1 : (flags & MOY_UI_PANEL) ? 2 : 0);
     c->elsewhere = (uint8_t)((flags & MOY_UI_ELSEWHERE) ? 1 : 0);
     c->tap = (uint8_t)((flags & MOY_UI_TAP) ? 1 : 0);
+    c->tap_row = 0;
     if (c->elsewhere) {
         // the keys another surface's (the shell's bar): no stop holds focus, and the one that
         // held it takes it back when they come back while it still draws
@@ -4219,17 +4240,17 @@ int moy_ui_api_button(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
         if (!c->brow) {
             c->brow_x = 0;
             if (as_row) {
-                b = mua_place(c, mua_row_h(c) + reach, &stacked);
+                b = mua_place(c, mua_ctl_h(c) + reach, &stacked);
                 c->brow_y = (int16_t)(b.y - c->page.y + c->scroll + reach);
             }
         }
         if (as_row) {
             b = (moy_ui_box_t){(int16_t)(right - c->brow_was + c->brow_x),
                                (int16_t)(c->page.y + c->brow_y - c->scroll), (int16_t)bw,
-                               (int16_t)mua_row_h(c)};
+                               (int16_t)mua_ctl_h(c)};
             stacked = 1;
         } else {
-            b = mua_place(c, mua_row_h(c), &stacked);
+            b = mua_place(c, mua_ctl_h(c), &stacked);
         }
         c->brow = 1;                    // placing a row ends a row: this one goes on
         c->brow_x = (int16_t)(c->brow_x + bw + gap);
@@ -4238,14 +4259,14 @@ int moy_ui_api_button(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
         // `fit`: its natural width at the row's start, its focus ring's
         // reach inside the row on every side but the foot
         int reach = ring_reach(c), bw = button_w(c, s, label);
-        rb = mua_place(c, mua_row_h(c) + reach, &stacked);
+        rb = mua_place(c, mua_ctl_h(c) + reach, &stacked);
         b = rb;
         b.x = (int16_t)(b.x + reach);
         b.y = (int16_t)(b.y + reach);
-        b.h = (int16_t)mua_row_h(c);
+        b.h = (int16_t)mua_ctl_h(c);
         b.w = (int16_t)(bw < rb.w - 2 * reach ? bw : rb.w - 2 * reach);
     } else {
-        rb = mua_place(c, mua_row_h(c), &stacked);
+        rb = mua_place(c, mua_ctl_h(c), &stacked);
         b = rb;
         if (stacked) {
             // a row of the stack: its focus ring's reach inside the page's edges
@@ -4281,6 +4302,7 @@ int moy_ui_api_button(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
         colours(s, o, bt.colors);
         bt.app = (int16_t)(c->app - 1);
         bt.icon = -1;
+        bt.trail = (int16_t)((o->flags2 & MOY_UI_O2_TRAIL) != 0);
         int fl = mua_mark_flags(st, o) | (disabled ? MOY_UI_F_DISABLED : 0);
         if (c->row_slot >= 0 || c->row_glyph >= 0) {
             fl |= MOY_UI_F_ICON;
@@ -4329,7 +4351,7 @@ int moy_ui_api_toggle(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
                       const moy_ui_over_t *o) {
     o = mua_over(o);
     int stacked;
-    moy_ui_box_t b = mua_place(c, vrow_h(c), &stacked);
+    moy_ui_box_t b = mua_place(c, mua_vrow_h(c), &stacked);
     int st = mua_vrow_stop(c, mua_id_of(c, o, label), b, 0, o, label);
     on = on ? 1 : 0;
     if (st & MOY_UI_ST_ACTIVATED) {
@@ -4360,7 +4382,7 @@ int32_t moy_ui_api_slider(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
         hi = t;
     }
     int stacked;
-    moy_ui_box_t b = mua_place(c, vrow_h(c), &stacked);
+    moy_ui_box_t b = mua_place(c, o->steps == 3 ? moy_ui_api_seek_row(c) * c->fs : mua_vrow_h(c), &stacked);
     uint32_t id = mua_id_of(c, o, label);
     int st = mua_vrow_stop(c, id, b, STOP_KEEP_LR, o, label);
     if ((st & MOY_UI_ST_FOCUS) && c->step_x) {
@@ -4370,7 +4392,7 @@ int32_t moy_ui_api_slider(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
     mua_vrow_init(c, &r, label);
     r.lo = lo;
     r.hi = hi;
-    r.steps = o->steps == 1 || o->steps == 2 ? o->steps : 0;
+    r.steps = o->steps >= 1 && o->steps <= 3 ? o->steps : 0;
     int p = c->in[MOY_UI_IN_PTR];
     if (o->disabled != 1 && c->press == id && c->gesture == 3 && (p & MOY_UI_P_LIVE)
         && (p & MOY_UI_P_HELD) && b.w > 0) {
@@ -4393,7 +4415,7 @@ int moy_ui_api_stepper(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t va
                        int tone, const moy_ui_over_t *o, int32_t box[4]) {
     o = mua_over(o);
     int stacked, at = c->has_at;
-    moy_ui_box_t rb = mua_place(c, mua_row_h(c), &stacked), b = rb;
+    moy_ui_box_t rb = mua_place(c, mua_ctl_h(c), &stacked), b = rb;
     int w = moy_ui_stepper_w(value, b.h, c->fs);
     if (!at && w < b.w) {
         b.x = (int16_t)(b.x + (b.w - w) / 2);
@@ -4588,7 +4610,7 @@ int moy_ui_api_value(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy_ui_s
         kind = MOY_UI_V_INFO;
     }
     int stacked;
-    moy_ui_box_t b = mua_place(c, vrow_h(c), &stacked);
+    moy_ui_box_t b = mua_place(c, mua_vrow_h(c), &stacked);
     int st = kind == MOY_UI_V_LINK ? mua_vrow_stop(c, mua_id_of(c, o, label), b, 0, o, label) : 0;
     moy_ui_vrow_t r;
     mua_vrow_init(c, &r, label);
@@ -4630,7 +4652,7 @@ int32_t moy_ui_api_choice(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy
         n = 255;
     }
     int stacked;
-    moy_ui_box_t b = mua_place(c, vrow_h(c), &stacked);
+    moy_ui_box_t b = mua_place(c, mua_vrow_h(c), &stacked);
     int st = mua_vrow_stop(c, mua_id_of(c, o, label), b, STOP_KEEP_LR, o, label);
     moy_ui_vrow_t r;
     mua_vrow_init(c, &r, label);
@@ -4641,9 +4663,10 @@ int32_t moy_ui_api_choice(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy
         r.value.p = opts;
         r.value.n = (uint16_t)(len > 0xffff ? 0xffff : len);
     }
-    if (kind == MOY_UI_V_SEG) {
+    if (kind == MOY_UI_V_SEG || kind == MOY_UI_V_TABS) {
         r.icons = o->icons;             // each option's icon before its word (o.icons)
     }
+
     if (n > 0) {
         int step = (st & MOY_UI_ST_FOCUS) ? c->step_x : 0;
         if (kind == MOY_UI_V_TABS && c->tab_step && o->disabled != 1) {
@@ -4695,7 +4718,18 @@ int32_t moy_ui_api_choice(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy
         }
     }
     mua_vrow_draw(c, s, b, stacked, kind, st, o, &r);
+    c->tabs_r = r;
+    c->tabs_b = kind == MOY_UI_V_TABS ? b : (moy_ui_box_t){0, 0, 0, 0};
     return cur;
+}
+
+int moy_ui_api_tab_icon(const moy_ui_ctx_t *c, const moy_ui_sink_t *s, int i, int32_t out[4]) {
+    if (c->tabs_b.w <= 0 || i < 0 || i >= c->tabs_r.n) {
+        return 0;
+    }
+    moy_ui_box_t ib = moy_ui_vrow_icon(s, c->tabs_b, &c->tabs_r, i);
+    out[0] = ib.x, out[1] = ib.y, out[2] = ib.w, out[3] = ib.h;
+    return ib.w > 0;
 }
 
 int32_t moy_ui_api_pics(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t label, int n,
@@ -5335,7 +5369,7 @@ int moy_ui_api_measure(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy_ui
         }
     } else if (kind == MOY_UI_MEASURE_BUTTON) {
         int reach = (o->flags2 & MOY_UI_O2_FIT) && !c->has_at ? ring_reach(c) : 0;
-        h = mua_row_h(c) + reach;
+        h = mua_ctl_h(c) + reach;
         w = button_w(c, s, text) + 2 * reach;
     } else if (kind == MOY_UI_MEASURE_PROGRESS) {
         h = moy_ui_vrow_tall_h(c->cls, c->fs);
@@ -5355,7 +5389,7 @@ int moy_ui_api_measure(moy_ui_ctx_t *c, const moy_ui_sink_t *s, int kind, moy_ui
         v.icon_slot = c->icon_slot;
         v.icon_glyph = c->icon_glyph;
         v.value = value;
-        h = vrow_h(c);
+        h = mua_vrow_h(c);
         if (kind == MOY_UI_MEASURE_SEG) {
             v.icon_slot = c->row_slot;      // as ui.choice's (mua_vrow_init)
             v.icon_glyph = c->row_glyph;
@@ -5930,6 +5964,10 @@ void moy_ui_api_press_end(moy_ui_ctx_t *c) {
 
 int moy_ui_api_tap_armed(const moy_ui_ctx_t *c) {
     return c->press != 0 && c->gesture != 2;
+}
+
+void moy_ui_api_whole(moy_ui_ctx_t *c) {
+    c->pop.whole_next = 1;
 }
 
 void moy_ui_api_at(moy_ui_ctx_t *c, int x, int y, int w, int h) {

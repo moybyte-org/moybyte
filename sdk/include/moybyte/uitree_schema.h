@@ -11,7 +11,7 @@ enum {
     UT_ITEM, UT_SPLIT, UT_CANVAS, UT_TABS, UT_SWITCH, UT_CASE, UT_TABLE, UT_COL, UT_FOOT,
     UT_CARDS, UT_CARD, UT_PICTURE, UT_POPOVER, UT_TOOLS, UT_ROW, UT_STATUS, UT_TEXT_EDITOR,
     UT_PANES, UT_PANE, UT_SLOT, UT_PANEL, UT_LENT, UT_RULE, UT_NOTE, UT_GRID, UT_BUBBLE,
-    UT_MONTH, UT_TOAST, UT_CELLS, UT_STEPPER, UT_HINTS,
+    UT_MONTH, UT_TOAST, UT_CELLS, UT_STEPPER, UT_HINTS, UT_ITEMS,
 };
 
 // Each kind's name by its number: an unkeyed node's key is its kind's name and its place.
@@ -21,6 +21,7 @@ static const char *const ut_kind_names_[] = {
     "canvas", "tabs", "switch", "case", "table", "col", "foot", "cards", "card", "picture",
     "popover", "tools", "row", "status", "text_editor", "panes", "pane", "slot", "panel",
     "lent", "rule", "note", "grid", "bubble", "month", "toast", "cells", "stepper", "hints",
+    "items",
 };
 
 // A word prop's words (`off` takes the action's: "hide", "grey").
@@ -56,9 +57,11 @@ static const char *const ut_kind_names_[] = {
 #define UT_LOOK_COUNT "count"
 #define UT_LOOK_WELL "well"
 #define UT_LOOK_HERO "hero"
+#define UT_LOOK_MENU "menu"
 #define UT_LOOK_BAR "bar"
 #define UT_LOOK_STEPS "steps"
 #define UT_LOOK_BLOCKS "blocks"
+#define UT_LOOK_SEEK "seek"
 #define UT_LOOK_SEG "seg"
 #define UT_LOOK_CYCLE "cycle"
 #define UT_LOOK_SWATCHES "swatches"
@@ -67,6 +70,7 @@ static const char *const ut_kind_names_[] = {
 #define UT_LOOK_SHELF "shelf"
 #define UT_LOOK_ICONS "icons"
 #define UT_LOOK_COLUMN "column"
+#define UT_LOOK_PEEK "peek"
 #define UT_LOOK_KEYS "keys"
 #define UT_LOOK_RING "ring"
 #define UT_SIZE_FIT "fit"
@@ -82,6 +86,8 @@ static const char *const ut_kind_names_[] = {
 #define UT_WASH_PAGE "page"
 #define UT_WASH_VIEW "view"
 #define UT_WASH_NONE "none"
+#define UT_WORLD_PAUSE "pause"
+#define UT_WORLD_RUN "run"
 #define UT_WRAP_CUT "cut"
 #define UT_WRAP_WORD "word"
 #define UT_WRAP_CHAR "char"
@@ -94,6 +100,7 @@ static inline int32_t ut_p_alone(int v) { return ut_prop_("alone", v ? "True" : 
 static inline int32_t ut_p_anchor(const char *v) { return ut_prop_("anchor", v); }
 static inline int32_t ut_p_arg(const char *v) { return ut_prop_("arg", v); }
 static inline int32_t ut_p_at(const char *v) { return ut_prop_("at", v); }
+static inline int32_t ut_p_back(int v) { return ut_prop_("back", v ? "True" : "False"); }
 static inline int32_t ut_p_badge(const char *v) { return ut_prop_("badge", v); }
 static inline int32_t ut_p_burst(int32_t v) { return ut_prop_int_("burst", v); }
 static inline int32_t ut_p_buttons(const char *v) { return ut_prop_("buttons", v); }
@@ -155,6 +162,7 @@ static inline int32_t ut_p_max(int32_t v) { return ut_prop_int_("max", v); }
 static inline int32_t ut_p_mid(int v) { return ut_prop_("mid", v ? "True" : "False"); }
 static inline int32_t ut_p_min(const char *v) { return ut_prop_("min", v); }
 static inline int32_t ut_p_month(int32_t v) { return ut_prop_int_("month", v); }
+static inline int32_t ut_p_move(const char *v) { return ut_prop_("move", v); }
 static inline int32_t ut_p_new(const char *v) { return ut_prop_("new", v); }
 static inline int32_t ut_p_next(const char *v) { return ut_prop_("next", v); }
 static inline int32_t ut_p_off(const char *v) { return ut_prop_("off", v); }
@@ -165,11 +173,13 @@ static inline int32_t ut_p_pick(const char *v) { return ut_prop_("pick", v); }
 static inline int32_t ut_p_pointer(const char *v) { return ut_prop_("pointer", v); }
 static inline int32_t ut_p_prev(const char *v) { return ut_prop_("prev", v); }
 static inline int32_t ut_p_reads(const char *v) { return ut_prop_("reads", v); }
+static inline int32_t ut_p_rect(const char *v) { return ut_prop_("rect", v); }
 static inline int32_t ut_p_row(int32_t v) { return ut_prop_int_("row", v); }
 static inline int32_t ut_p_rows(int32_t v) { return ut_prop_int_("rows", v); }
 static inline int32_t ut_p_rule(int v) { return ut_prop_("rule", v ? "True" : "False"); }
 static inline int32_t ut_p_scale(int32_t v) { return ut_prop_int_("scale", v); }
 static inline int32_t ut_p_secret(int v) { return ut_prop_("secret", v ? "True" : "False"); }
+static inline int32_t ut_p_selected(const char *v) { return ut_prop_("selected", v); }
 static inline int32_t ut_p_shown(const char *v) { return ut_prop_("shown", v); }
 static inline int32_t ut_p_side(const char *v) { return ut_prop_("side", v); }
 static inline int32_t ut_p_signal(int32_t v) { return ut_prop_int_("signal", v); }
@@ -193,6 +203,7 @@ static inline int32_t ut_p_value(const char *v) { return ut_prop_("value", v); }
 static inline int32_t ut_p_w(int32_t v) { return ut_prop_int_("w", v); }
 static inline int32_t ut_p_wash(const char *v) { return ut_prop_("wash", v); }
 static inline int32_t ut_p_when(const char *v) { return ut_prop_("when", v); }
+static inline int32_t ut_p_world(const char *v) { return ut_prop_("world", v); }
 static inline int32_t ut_p_wrap(const char *v) { return ut_prop_("wrap", v); }
 static inline int32_t ut_p_year(int32_t v) { return ut_prop_int_("year", v); }
 

@@ -53,7 +53,7 @@ board, where the images build -O2 (`tests/test_native_cold.py` holds the set).
 **The tasks** are `moy_tasks.h`'s table, plus MicroPython's `mp_task` (the
 VM: `moy_kernel.c` starts it on the core the port names, core 1 on the
 dual-core chips), the panel's flush feeder (`native/moy_flush`) and the P4
-silicon tier's (`native/p4`). On the host the same code runs as threads
+C6 driver's transmit task (`native/p4/moy_c6`). On the host the same code runs as threads
 (`MOY_THREADS`); in the browser as stepped callbacks (`MOY_BROWSER`), where
 every lock is empty and nothing blocks.
 
@@ -179,6 +179,10 @@ domain and over Lua numerals that a double's rounding reads wrong, and every con
   `native/moy_kernel/memory_budget.md`).** It reverses 2026-09-27's "no interim
   memory mechanism": the VM stop undoes such work only while a compiled game
   runs in front, and the shell and the Editor run with the VM up.
+- **Every kernel block states how long it lives (2026-12-20, #456,
+  `native/moy_kernel/memory_lifetimes_2026-12.md`).** `moy_kalloc` takes a lifetime beside
+  its placement; a block that lasts stays out of the general heap, and the
+  on-glass suite names by call site a block that breaks the rule.
 - **Not built, by decision (2026-09-27):** a retained widget tree, in any
   language (`docs/surface_model_v1.md` L7); a soft-reset backstop; raising
   the gc heap's reserve (declined 2026-09-26, #158; `MOYBYTE_GC_SPLIT_KEEP`). A fixed region for

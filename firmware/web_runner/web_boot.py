@@ -61,7 +61,7 @@ import page_link
 import web_canvas
 import web_input
 import web_vfs
-from board_values import DESK_GLASS
+from board_values import DESK_GLASS, TOUCH_GLASS
 from idle_ladder import ROWS as _IDLE_ROWS
 from moy_input import InputTable
 from audio_session import PcmPump, console_volume
@@ -260,13 +260,15 @@ def _make_api(*a, **kw):
 
 
 # The inputs a page declares (Workstation.use_inputs): its keyboard, the
-# driver's "local" source; its on-screen gamepad, the "pad" source its holds
-# name (web_input.PAD_SOURCE); and on a coarse-pointer page (a phone, a tablet)
+# driver's "local" source; and on a coarse-pointer page (a phone, a tablet)
 # touch first, in use from boot, since a finger is what such a page is used
-# with; a fine pointer is a mouse, no finger, as on the host. A gamepad held
-# at the page joins them while one is connected (`_gamepad`).
-WEB_INPUTS = (("local", "keys"), ("pad", "pad"))
-WEB_TOUCH_INPUTS = (("touch", "touch"), ("local", "keys"), ("pad", "pad"))
+# with: the console stands its touch pad beside a game and docks its
+# keyboard for a field there, as a touch board does (runtime/shell/
+# touch_pad.py, console_osk.py), until a key is pressed. A fine pointer is a
+# mouse, no finger, as on the host. A gamepad held at the page joins them
+# while one is connected (`_gamepad`).
+WEB_INPUTS = (("local", "keys"),)
+WEB_TOUCH_INPUTS = (("touch", "touch"), ("local", "keys"))
 
 
 def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
@@ -278,7 +280,8 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
     `hud=False` suppresses the perf HUD -- see the note at the ws.show_fps
     assignment below for why a bundle would want that. `coarse` is the
     page's `(pointer: coarse)`: touch is then its input in use until a key
-    is pressed (WEB_TOUCH_INPUTS). `touches` is how many the page reads at
+    is pressed (WEB_TOUCH_INPUTS), and its glass a touch board's
+    (`glass_in`). `touches` is how many the page reads at
     once (its `navigator.maxTouchPoints`, at most moy_input.CONTACTS; 0 for
     none), the count a cart's `needs` is held to: its touch and pen pointers
     are the contacts of the "touch" source (web_input.PageContacts). `scheme` is the page's colour scheme ("dark"
@@ -442,7 +445,7 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
         host_api._NullComp(), game, inp, carts, moy_carts, carts_root, _make_api,
         _S.get("wifi"),
         sys_canvas=sysc if big else None, font_scale=font_scale if big else 1,
-        panel_diagonal_in=glass_in(width, height) if big else None,
+        panel_diagonal_in=glass_in(width, height, coarse) if big else None,
         # The inputs a page declares: touch first on a coarse-pointer page,
         # in use until a key is pressed (WEB_TOUCH_INPUTS).
         input_kinds=WEB_TOUCH_INPUTS if coarse else WEB_INPUTS,
@@ -474,7 +477,6 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
         ws.show_fps = False
         ws.perf_hud = False
     driver = host_api.ConsoleDriver(ws, own_repeat=True)   # the browser repeats its keys
-    ws.soft_keyboard = True     # the page opens the browser's keyboard for text mode
     ws.panel_light = False      # no light to set: Brightness is not offered
     # The page around the console: its asks and its word (page_link.py). A
     # page a console serves plays a cart on that console's glass too.
@@ -487,6 +489,7 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
     ws.page.boot_anim(getattr(ws, "boot_anim", True))
     ws.page.volume(console_volume())
     _S["ws"] = ws
+    _S["coarse"] = bool(coarse)
     # The 3.4 sync push (moy_sync): watch this VFS store for committed changes
     # and hand them to the worker as wire batches; the worker POSTs them to
     # the relative /sync of whoever served the page. Constructed AFTER the
@@ -693,7 +696,13 @@ def _build_watchers(carts_root, site, seeded=None):
                 continue                 # not seeded -> not watched
             out[root.id] = moy_sync_watch.StoreWatcher(
                 path, root_id=root.id, skip=root.watch_skip(site),
-                top=root.watch_top(site), read=moy_sync_watch.watch_read(root))
+                top=root.watch_top(site), read=moy_sync_watch.watch_read(root),
+                keeps=root.watch_keeps(site),
+                theirs=None if site else (_S.get("theirs") or {}).get(root.id, ()))
+            if root.id == moy_sync.FILES_ROOT_ID and (site or _S.get("trash")):
+                import trash_link
+                trash_link.Trash(out[root.id], carts_root,
+                                 True if site else json.loads(_S["trash"]))
     except Exception as exc:  # noqa: BLE001 -- sync must never block a boot
         print("sync watcher unavailable:", exc)
         return {}
@@ -723,9 +732,12 @@ def page_boot(carts_root, query_json, coarse=False, scheme="", touches=0):
     call 2026-08-14) -- on moybyte.com and on a board serving its own console
     alike. It was the handheld 320x240 tier, which made the full-size product
     the thing you had to know a url parameter to see.
-      ?handheld=1  the 320x240 console (the phone-shaped one); with
-                   ?size=WxH, the full-screen tier on that glass, as the
-                   Guition S3 runs it at 480x320 (`boot`), never the desk
+      ?handheld=1  the 320x240 console; with ?size=WxH, the full-screen
+                   tier on that glass, as the Guition S3 runs it (`boot`),
+                   never the desk. A touch page's handheld (this, or the
+                   one-cart player) always takes the size its page passes,
+                   a phone's room in its own shape, and follows it live:
+                   the touch pad stands in the room beside the game
       ?size=WxH    the glass's size (1024x600); the page passes its own,
                    live, unless its address names one, which stays fixed
       ?zoom=N&zooms=0,N,..  the glass zooms: the UI size chosen (0: Auto)
@@ -758,17 +770,17 @@ def page_boot(carts_root, query_json, coarse=False, scheme="", touches=0):
     wh = (q.get("size") or "").split("x")
     size = (int(wh[0]), int(wh[1])) if (len(wh) == 2 and wh[0].isdigit()
                                         and wh[1].isdigit()) else None
+    zoom = q.get("zoom")
+    zoom = int(zoom) if zoom is not None and zoom.isdigit() else None
+    zooms = tuple(int(z) for z in (q.get("zooms") or "0,1").split(",") if z.isdigit()) or (0, 1)
     if desktop:
         w, h = size or (1024, 600)
-        zoom = q.get("zoom")
-        zooms = tuple(int(z) for z in (q.get("zooms") or "0,1").split(",") if z.isdigit())
         boot(carts_root, None, w, h, True, coarse=coarse, scheme=scheme,
-             zoom=int(zoom) if zoom is not None and zoom.isdigit() else None,
-             zooms=zooms or (0, 1), touches=touches)
+             zoom=zoom, zooms=zooms, touches=touches)
     else:
-        w, h = size if q.get("handheld") and size else (320, 240)
+        w, h = size if (q.get("handheld") or coarse) and size else (320, 240)
         boot(carts_root, cart=cart, width=w, height=h, coarse=coarse, scheme=scheme,
-             touches=touches)
+             zoom=zoom if coarse and size else None, zooms=zooms, touches=touches)
     _S["page_start"] = (q.get("edit"), q.get("tab"), bool(q.get("play")),
                         desktop, cart, len(names), bool(q.get("console")),
                         q.get("only") == "desk")
@@ -982,10 +994,10 @@ def start_edit(name, tab=None, play=False):
 def drop_kind(name, head_json):
     """What a file dropped on the page is, from its name and its first bytes
     (`head_json`, a JSON list of them): "song" for one Music keeps
-    (moy_sync.local_song), "p8" for a PICO-8 cart, else "archive" (a `.moy`
-    export, a zip). A text cart is known by its name, a `.p8.png` by its
-    bytes too: a BBS cart saved by a person is named anything, and the only
-    other thing the page imports is a zip, so a PNG is a cart attempt and
+    (moy_sync.local_song), "p8" for a PICO-8 cart, "archive" for a `.moy`
+    export or a zip, else "file", a user file `drop_file_json` places. A
+    text cart is known by its name, a `.p8.png` by its bytes too: a BBS cart
+    saved by a person is named anything, so a PNG is a cart attempt and
     `png_problem` says so kindly when it is a holiday photo."""
     import moy_sync
     base = name.rsplit("/", 1)[-1]
@@ -994,8 +1006,28 @@ def drop_kind(name, head_json):
     low = base.lower()
     if low.endswith(".p8") or low.endswith(".p8.png"):
         return "p8"
+    head = bytes(json.loads(head_json))
     import p8_writer
-    return "p8" if p8_writer.looks_like_png(bytes(json.loads(head_json))) else "archive"
+    if p8_writer.looks_like_png(head):
+        return "p8"
+    if low.endswith(".moy") or low.endswith(".zip") or head[:4] == b"PK\x03\x04":
+        return "archive"
+    return "file"
+
+
+def drop_file_json(name):
+    """Where a user file dropped as `name` goes: {"folder": its shared folder
+    (intents.folder_for), "name": the file's, "path": its path in the VFS},
+    or {"error": why} for a name the files store keeps no file under."""
+    import moy_sync
+    from intents import folder_for
+    from moy_store_base import files_root
+    base = name.rsplit("/", 1)[-1]
+    folder = folder_for(base)
+    if moy_sync.local_segs(moy_sync.FILES_ROOT_ID, folder + "/" + base) != 2:
+        return json.dumps({"error": "a file cannot be named " + base})
+    return json.dumps({"folder": folder, "name": base,
+                       "path": files_root(web_vfs.CARTS) + "/" + folder + "/" + base})
 
 
 def p8_target_json(name, root):
@@ -1072,8 +1104,8 @@ def assets_json():
     of it is deleted with the replayer.
 
     What the page still cannot derive: how big the surface is, what the cart is
-    called, the audio rate its worklet resamples to, which on-screen controls to
-    show, and how this build orders the bytes of a 565 pixel (below).
+    called, the audio rate its worklet resamples to, and how this build
+    orders the bytes of a 565 pixel (below).
     """
     ws = _S["ws"]
     ws.mark_dirty()                 # the reloaded page wants a full frame
@@ -1083,7 +1115,6 @@ def assets_json():
         "w": cv.w, "h": cv.h,
         "cart": _cart_title(),
         "audio_rate": _audio_rate(),
-        "input": web_input.effective_input_kinds(ws),
         "blank": _blank_after(),
         # BYTE ORDER of the RGB565 framebuffer, reported rather than assumed.
         # device_canvas picks its palette table from the PANEL it is talking to:
@@ -1179,12 +1210,10 @@ def _step(dt, played):
     Returns "" when the console skipped the redraw (#44 dirty gate: nothing
     moved) -- the page then simply keeps the pixels it already has. Otherwise
     a small JSON string carrying what does not live in the framebuffer:
-    whether it painted, the cart title and the input hint, where a copy
-    changed the console's clipboard its text (`clip`), where an Editor edit
+    whether it painted, the cart title, where a copy
+    changed the console's clipboard its text (`clip`), and where an Editor edit
     began or ended waiting for its autosave (`unsaved`: the page asks before
-    a tab closes over one), and where text mode
-    turned its new state (`text`: the page opens and closes the phone's
-    keyboard with it, page_core.html's THE PHONE'S KEYBOARD), which a frame
+    a tab closes over one), which a frame
     that did not paint carries too (its `paint` 0). `played` is the
     page's sink's count of samples played (-1 = no sink): _RunnerPump tops
     its depth up from it.
@@ -1203,7 +1232,10 @@ def _step(dt, played):
     painted_before = ws.frame_state.frames_drawn
     _STEPS[0] += 1
     _feed_events()
+    if ws.page is not None:
+        ws.page.type_step(ws)
     _S["driver"].frame(dt)
+    _trash_step(ws)
     painted = ws.frame_state.frames_drawn != painted_before
     clip = _clip_out()
     pcm = _PCM
@@ -1226,28 +1258,30 @@ def _step(dt, played):
     turned = (shape != _SHAPE[0] or fam != _SHAPE[1] or large != _SHAPE[2]
               or fill != _SHAPE[3])
     _SHAPE[0], _SHAPE[1], _SHAPE[2], _SHAPE[3] = shape, fam, large, fill
-    text = 1 if ws.input.text_mode else 0
-    typed = text != _TEXT[0]
-    _TEXT[0] = text
     unsaved = 0 if ws.history.edit_ms is None else 1
     owed = unsaved != _UNSAVED[0]
     _UNSAVED[0] = unsaved
+    spot = ws.input_policy.text_row("Paste") if page is not None else None
+    spotted = spot != _PASTE_AT[0]
+    _PASTE_AT[0] = spot
+    keys = page.keys_turned(ws) if page is not None else None
     if (clip is None and asks is None and not moved and not painted and not turned
-            and not typed and not owed):
+            and not owed and not spotted and keys is None):
         return ""
     cv = _S.get("canvas") or ws.sys_canvas
-    out = {"paint": 1 if painted else 0, "cart": _cart_title(),
-           "input": web_input.effective_input_kinds(ws), "w": cv.w, "h": cv.h}
+    out = {"paint": 1 if painted else 0, "cart": _cart_title(), "w": cv.w, "h": cv.h}
     if clip is not None:
         out["clip"] = clip
     if asks is not None:
         out["ask"] = asks
     if zoom is not None:
         out["zoom"] = zoom
-    if typed:
-        out["text"] = text
     if owed:
         out["unsaved"] = unsaved
+    if spotted:
+        out["paste_at"] = list(spot) if spot else 0
+    if keys is not None:
+        out["keys"] = keys
     if turned:
         out["cursor"] = shape or "arrow"
         out["cimg"] = _cursor_images(fam, large, shape or "arrow", fill)
@@ -1305,13 +1339,15 @@ def _pointer_shape(ws):
 # every frame names it, since the page keeps only the newest frame.
 _ZOOM = [None]
 
-# Whether the console was in text mode at the last frame (`text` in the JSON
-# of a frame where it turned).
-_TEXT = [0]
-
 # Whether an Editor edit waited for its autosave at the last frame
 # (`unsaved` in the JSON of a frame where it turned: the page's guard).
 _UNSAVED = [0]
+# Where a held finger's menu shows its Paste row (`InputPolicy.text_row`),
+# `paste_at` in a frame's JSON where it moved, 0 once it is gone: a browser
+# hands its clipboard over only inside a tap's own handler, so the page reads
+# it in the tap that lands there (page_core.html, THE CLIPBOARD) and answers
+# the row's ask (`PageLink.paste`) with what it read.
+_PASTE_AT = [None]
 
 
 def glass(w, h, zoom, zooms):
@@ -1322,19 +1358,24 @@ def glass(w, h, zoom, zooms):
     ws = _S["ws"]
     _ZOOM[0] = int(zoom)
     ws.look.zoom_glass(int(zoom), tuple(int(z) for z in zooms))
-    ws.resize_glass(int(w), int(h), glass_in(int(w), int(h)))
+    ws.resize_glass(int(w), int(h), glass_in(int(w), int(h), _S["coarse"]))
 
 
-def glass_in(w, h):
+def glass_in(w, h, touch=False):
     """The diagonal a `w` x `h` page glass declares: where it holds the
     desk's room (`layout_base.desk_room`), the P4's glass at the P4's pixel
     density (`layout_base.desk_diagonal_in` over board.toml's DESK_GLASS),
     so it lays out on the desk's
-    metrics and tap floor as that board does at any page size; below it
-    none, as the T-Deck declares none, so a phone and a small window lay
-    out the handheld at its chrome scale."""
+    metrics and tap floor as that board does at any page size; below it,
+    on a `touch` page (a phone), the Guition S3's at the S3's density
+    (TOUCH_GLASS), so its bars and rows meet that board's tap floor and its
+    touch pad measures that board's millimetres; and a pointer's none, as
+    the T-Deck declares none, so a small window lays out the handheld at
+    its chrome scale."""
     if layout_base.desk_room(w, h, 1):
         return layout_base.desk_diagonal_in(w, h, DESK_GLASS)
+    if touch:
+        return layout_base.desk_diagonal_in(w, h, TOUCH_GLASS)
     return None
 
 
@@ -1363,15 +1404,24 @@ def _pcm_buf(au):
 def _wifi_panel(ws):
     """The Wi-Fi panel as a harness drives it: the networks listed, the
     saved ones, its line, the focused stop, whether a join runs, and the
-    console's question or card over it (its verb and title)."""
+    console's question or card over it (its verb and title) once a key
+    can answer it (`_card`)."""
     sl = getattr(ws, "settings_layer", None)
     if sl is None:
         return None
-    c = ws.confirm
+    c = _card(ws)
     return {"nets": [n[0] for n in sl.wifi_nets], "known": list(sl.wifi_known),
             "msg": sl.wifi_msg, "focus": sl._sub_focused, "pick": sl.wifi_pick,
             "joining": sl.wifi_joining is not None,
-            "card": [c.verb, c.title] if c.open else None}
+            "card": [c.verb, c.title] if c is not None else None}
+
+
+def _card(ws):
+    """The console's question once a key can answer it: a harness that
+    presses on first sight of a card presses after the card's first frame,
+    never into the frame that has no button yet (`ConfirmCard.drawn`)."""
+    c = ws.confirm
+    return c if c.open and c.drawn else None
 
 
 def _edit_state(ws):
@@ -1403,7 +1453,8 @@ def _edit_state(ws):
         page = getattr(ws.code_layer, "page", None) if out["tab"] == "code" else None
         view = page.view("code") if page is not None else None
         if view is not None:
-            from uitree_c import VIEW_Y, VIEW_CELL, VIEW_LH, VIEW_X0
+            from uitree_c import VIEW_Y, VIEW_CELL, VIEW_LH, VIEW_X0, VIEW_ROWS
+            out["rows"] = view[VIEW_ROWS]       # the lines its text view shows
             out["autoscroll"] = ws.code_layer.autoscrolling()
             # where the text lies on the glass: x of column 0, y of the top
             # row, a cell, a line, as the page last drew its text view. On
@@ -1464,8 +1515,11 @@ def _input_state(ws):
     (`ui_draw.INPUTS`), the sources declared, the desk's focused tile, the
     home's tab and selected card, the stop the focus rests on in the
     focused window's page (`stop`: its key, "" none; None where that window
-    is not a page), and the pause card's rows and the one focused while it
-    is up."""
+    is not a page), the pause card's rows and the one focused while it
+    is up, the touch pad where it stands (`tpad`: the stick's centre and
+    ring, and the rect of A, B, pause and each pill, in canvas pixels;
+    None) and the on-screen keyboard while it shows (`osk`: its rect and
+    each key's [kind, label, x, y, w, h]; None)."""
     import ui_draw
     p = ws.pause
     wm = ws.wm
@@ -1477,7 +1531,29 @@ def _input_state(ws):
             "sources": sorted(ws.input_kinds or ()),
             "home_sel": getattr(ws.launcher, "sel", None),
             "home_tab": getattr(ws.launcher, "tab", None),
-            "pause": list(p.rows) if p.open else None, "pause_sel": p.focused()}
+            "pause": list(p.rows) if p.open else None, "pause_sel": p.focused(),
+            "tpad": _tpad_state(ws.tpad), "osk": _osk_state(ws.osk)}
+
+
+def _tpad_state(tp):
+    if not tp.shows():
+        return None
+    import touch_pad
+    st = {"pause": list(tp.pause), "full": tp.full, "pills": {}}
+    if tp.full:
+        st["stick"] = [tp.cx, tp.cy, tp.ring]
+        st["a"], st["b"] = list(tp.a), list(tp.b)
+        for i, name in enumerate(touch_pad.PILLS):
+            if tp.pills >> i & 1:
+                st["pills"][name] = list(tp._pill[i])
+    return st
+
+
+def _osk_state(osk):
+    if not osk.shown:
+        return None
+    return {"rect": list(osk.rect), "sys": osk.sys,
+            "keys": [[k[4], k[5], k[0], k[1], k[2], k[3]] for k in osk.keys]}
 
 
 def state_json():
@@ -1539,10 +1615,11 @@ def state_json():
                      "holder": face.holder() if face is not None else 0}
     else:
         st["mic"] = None
-    cf = _S["ws"].confirm
+    cf = _card(_S["ws"])
     st["card"] = {"verb": cf.verb, "title": cf.title,
-                  "lines": [t for t, _tone in cf.line_rows()]} if cf.open else None
+                  "lines": [t for t, _tone in cf.line_rows()]} if cf is not None else None
     st["input"] = _input_state(_S["ws"])
+    st["clock"] = _S["ws"].bar_layer.clock_text()
     st["wifi_panel"] = _wifi_panel(_S["ws"])
     ws = _S["ws"]
     st["notice_up"] = (list(ws.notice_up) if ws.notice_up is not None
@@ -1694,7 +1771,7 @@ def _gamepad(on):
         ws.input_left(web_input.GAMEPAD_SOURCE)
 
 
-def store_mode(mode=None, seeded=None):
+def store_mode(mode=None, seeded=None, theirs=None, trash=""):
     """Which world this page is in, told to us by the worker BEFORE boot().
 
     The worker decides it (moy_store.probeMode) before anything is written,
@@ -1712,9 +1789,15 @@ def store_mode(mode=None, seeded=None):
 
     `seeded` is the ids of the roots the worker seeded (None: unknown, every
     present root): a board-mode page watches only what its board served.
+    `theirs` is what the board holds and did not send whole, as JSON: the names
+    by root id (StoreWatcher's `theirs`). `trash` is what its Trash holds as
+    JSON (`GET /trash.json`), "null" for a board with none, "" for firmware
+    without the question.
     """
+    _S["trash"] = trash
     _S["store_mode"] = mode or None
     _S["seeded"] = None if seeded is None else tuple(seeded)
+    _S["theirs"] = json.loads(theirs) if theirs else {}
     return ""
 
 
@@ -1784,6 +1867,116 @@ def sync_poll_json():
     return ""
 
 
+def sync_kept_json():
+    """The files that changed and no batch carries, by root id, for a
+    site-mode page to write into its store by their bytes
+    (StoreWatcher.take_kept); "" for none."""
+    out = {w.root_id: w.take_kept() for w in _watchers() if w.kept}
+    return json.dumps(out) if out else ""
+
+
+def sync_theirs(root_id, theirs, prefix=""):
+    """The board's files of `root_id` under `prefix` came again: `theirs`, a
+    JSON list, names those it did not send whole (StoreWatcher.pulled)."""
+    w = (_S.get("watchers") or {}).get(root_id)
+    if w is not None:
+        w.pulled(json.loads(theirs), prefix)
+    return ""
+
+
+def sync_landed(root_id, rel, ok):
+    """The kept file `rel` of `root_id` (`sync_kept_json`) is in the page's
+    store, or could not be written there: what waits for it goes, or stays
+    (StoreWatcher.landed)."""
+    w = (_S.get("watchers") or {}).get(root_id)
+    if w is not None:
+        w.landed(rel, bool(ok))
+    return ""
+
+
+# -- the Trash (trash_link.py) ----------------------------------------------------
+
+def _trash():
+    w = (_S.get("watchers") or {}).get("files")
+    return None if w is None else w.trash
+
+
+def _trash_step(ws):
+    """A frame's: what the files layer did to the Trash, taken down, and the
+    question about what could not go into it."""
+    bin = _trash()
+    if bin is None:
+        return
+    bin.follow()
+    if not bin.asks or ws.confirm.open:
+        return
+    asks, bin.asks = bin.asks, []
+    names = [p[p.rfind("/") + 1:] for p in asks]
+
+    def final():
+        for p in asks:
+            trash_link.remove(bin.top + "/" + p)
+        _files_moved(ws, "Deleted")
+    import trash_link
+    _files_moved(ws, "")
+    ws.confirm.ask_close("Delete for good?", "%s can't go into the Trash." % (
+        names[0] if len(names) == 1 else "%d items" % len(names)), final, "delete")
+
+
+def _files_moved(ws, status=None):
+    """Files, where it is open, lists again, saying `status`."""
+    again = getattr(ws.registered_app("files"), "relist", None)
+    if again is not None:               # not its slot: it has run
+        again(status)
+
+
+def trash_wants_json():
+    """What the Trash's moves left the page to ask its board, each once:
+    `pull`, the files to pull, and `list`, its Trash's names again; "" for
+    nothing, and while a move is still to go."""
+    bin = _trash()
+    if bin is None or bin.owes() or not (bin.wants or bin.relist):
+        return ""
+    wants, bin.wants = bin.wants, []
+    again, bin.relist = bin.relist, False
+    if bin.lost:
+        lost, bin.lost = bin.lost, []
+        _S["ws"].notices.notice("Can't restore", ", ".join(lost) + ": no longer in the Trash", "warn")
+    return json.dumps({"pull": wants, "list": again})
+
+
+def trash_owes():
+    """Whether a move of the Trash's is still to go, which a pull of the
+    board's files would undo here."""
+    bin = _trash()
+    return bin is not None and bin.owes()
+
+
+def trash_pulled(rel):
+    """The board's file, or folder, at `rel` is in the VFS."""
+    w = (_S.get("watchers") or {}).get("files")
+    if w is not None:
+        w.adopt(rel)
+        _files_moved(_S["ws"])
+    return ""
+
+
+def trash_listed(names):
+    """The board's Trash, a JSON list newest first, into the page's
+    (trash_link.Trash.listed)."""
+    bin = _trash()
+    out = None if bin is None or bin.none else bin.listed(json.loads(names) or [])
+    if out is not None and _S.get("ws") is not None:
+        _files_moved(_S["ws"])
+
+
+def sync_blocked_json():
+    """The names a person wrote here that the board holds a file under which
+    this page does not have whole, so nothing was sent; "" for none."""
+    out = [rel for w in _watchers() for rel in w.take_blocked()]
+    return json.dumps(out) if out else ""
+
+
 def sync_root():
     """The root id of the batch `sync_poll_json` last handed out: the store a
     site-mode page applies it into."""
@@ -1791,16 +1984,17 @@ def sync_root():
     return _S.get("sync_took") or moy_sync.CARTS_ROOT_ID
 
 
-def sync_ack(ok):
+def sync_ack(ok, answer=None):
     """Settle the in-flight batch: the worker's POST got an answer (ok=True
-    clears it; anything else requeues every path it carried). Routed to the
+    clears it, `answer` its body, saying which ops were refused; anything else
+    requeues every path it carried). Routed to the
     watcher that TOOK it -- acking the wrong root would strand its batch in
     flight forever and requeue nothing."""
     import moy_sync
     watchers = _S.get("watchers") or {}
     w = watchers.get(_S.get("sync_took") or moy_sync.CARTS_ROOT_ID)
     if w is not None:
-        w.ack(bool(ok))
+        w.ack(bool(ok), answer)
     if ok:
         _S["sync_acked"] = _S.get("sync_acked", 0) + 1
     return ""

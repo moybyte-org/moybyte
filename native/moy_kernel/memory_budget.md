@@ -8,6 +8,8 @@ stop undoes such work, which is true only while a compiled game runs in front.
 The shell, the Editor and every app run with the VM up, and the P4s have no
 stop at all (`MOY_PLAY_KEEP_LEVER`, `native/moy_play/moy_play.h`). This
 document is the design; #386 holds the readings and the phases' state.
+How long each `moy_kalloc` block lives, and where that sends it, is
+`native/moy_kernel/memory_lifetimes_2026-12.md` (#456).
 
 ## 1. The problem
 
@@ -19,7 +21,7 @@ answers a shortage its own way:
 | the split reserve (`moybyte_patch_gc_split_reserve`, `tools/esp32_build_lib.sh`) and its loan (`native/moy_wasm/modmoy_wasm.c`, THE LOAN) | PSRAM free and the largest block against a figure a boolean lowers | the heap does not grow; Python raises MemoryError |
 | THE SHARES (`native/moy_play/moy_play.h`, `native/moy_play/moy_shares.c`) | a cap and a count per kind, lockless, VM task only | the taker refuses; the count is kept apart from the allocation |
 | the glass's buffer table (`native/moy_glass/moy_buf.h`) | every off-heap pixel buffer, its role, owner and liveness, and the pool | the pool is evicted and the allocation tried once more; then a gc-heap buffer |
-| `moy_kmem` (`native/moy_kernel/moy_kmem.h`) | placement, the sites table of large blocks, THE HIGH END | NULL |
+| `moy_kmem` (`native/moy_kernel/moy_kmem.h`) | placement, the sites table of large blocks | NULL |
 | the `moybuf` registry (`native/moy_alloc/`, the Python `moybuf` over it until phase 3) | Python's off-heap payloads | a `bytearray` on the gc heap instead |
 | the WMs (`release_cache` in `runtime/wm/wm.py` and `runtime/wm/wm_windowed.py`) | their caches, in a fixed order | released by whichever caller caught the error |
 
@@ -46,7 +48,10 @@ outside any ledger: section 3.)
    `moy_kmem.c` gives a board and `moy_mem_host.c` the host and the browser).
    `moy_kalloc`'s sites table is the ledger's block table, and every PSRAM
    block of `MOY_MEM_ROW_MIN` (4 KiB) or more is an entry of it, so nothing
-   bypasses it. The glass's cache and pool rows are
+   bypasses it. The kernel's region (`native/moy_kernel/moy_kmem.h`, THE
+   REGION) is one such entry: the blocks it gives are its own, not the
+   table's, so a residue census (`moy_kernel.kalloc_sites(2)`) reads PSRAM
+   outside it. The glass's cache and pool rows are
    its view of ledger entries, THE SHARES' lines are its caps, and the split
    reserve is its rule for the heap. Section 4.5 lists what each loses. Every
    app, WM and editor stays Python (`native/moy_kernel/README.md`): Python asks
@@ -171,7 +176,6 @@ bool moy_mem_post(size_t total, size_t block);                    // the shortfa
 bool moy_mem_post_pages(size_t total);                            // the same, in whole pages
 void moy_mem_poster(bool (*post)(void (*fn)(void *), void *));    // the kernel's way to the VM
 void *moy_mem_heap_grow(size_t needed, size_t want, size_t *got); // the gc's growth (4.2)
-size_t moy_mem_heap_floor(void);                                  // the reserve and a step
 const char *moy_mem_why(void);  // the last refusal, with its fix
 void moy_mem_stats(moy_mem_stats_t *out);
 ```
@@ -240,11 +244,13 @@ today's reserve, tightening the heap exactly where the failures were.
 Each board's two figures are its `mpconfigboard.h`'s, which the kernel
 hands the ledger at boot (`moy_mem_heap_reserve`); the P4s keep no desk
 reserve (decided 2026-12-13), so their reserve is their runs' reservations
-alone. A hold that passes in a few allocations leaves the reserve and a
-growth step free too (`moy_mem_heap_floor`): a pad that would place a run of
-pages at the top of PSRAM's largest block (`native/moy_pages/moy_pages_esp.c`)
-is taken only where it leaves that free, since the gc grows and the other
-core allocates while it is held. The run in front reserves on the PROCS row: the Player asks
+alone. The run in front reserves on the PROCS row. On
+a board with the VM stop the kernel's verdict that a cart fits counts what the
+run takes ahead of its load too, the audio session and the frame's scratch
+(two bytes a pixel, or one for a module that imports no `blit565`), and reserves it with the footprint as it is given
+(`moy_play_stop_hold`), so the heap cannot grow into it before the load, and the run's end gives it back however far the run got; a
+load that finds no room all the same has the verdict asked again
+(`moy_play_stop_again`) and plays with the VM down. The Player asks
 `moy_mem.need` with the load's footprint before a compiled or native cart
 loads (`runtime/run/player.py`: a compiled cart's is the footprint its fit
 check reads, `moy_wasm_footprint.h`; a native module's its own sizes from the
@@ -381,8 +387,8 @@ frame's drop meets would take several covers (#386 has the readings).
 | holder | today | in the ledger |
 |---|---|---|
 | gc heap areas | `MP_PLAT_ALLOC_HEAP` under the split reserve | HEAP blocks, pages (section 9) |
-| a compiled run's blocks, window, frame scratch and AOT load | `moy_kmem_high_hold`, the loan, a high glass buffer made before the run | the PROCS row's reservation of the load's footprint (`moy_mem.need`); the high hold, sized to that footprint, places the blocks, and the frame scratch is made inside the reserved room |
-| a native module's memory and stack | `heap_caps_aligned_alloc` (`native/moy_elf/moy_os.c`, `moy_os_proc.c`) | the PROCS row's blocks (`moy_mem_take`), drawing its reservation down; its text the ELF loader's |
+| a compiled run's blocks, window, frame scratch and AOT load | `moy_kalloc`, the loan, a high glass buffer made before the run | the PROCS row's reservation of the load's footprint (`moy_mem.need`); the frame scratch is made inside the reserved room. The run's blocks are made the plain way: a run cut from the high end of PSRAM's largest free block left the Python heap's areas grown under it mid-heap at its end (the high end went in phase 2 of `native/moy_kernel/memory_lifetimes_2026-12.md`, #456) |
+| a native module's memory and stack | `heap_caps_aligned_alloc` (`native/moy_elf/moy_os.c`, `moy_os_proc.c`) | the PROCS row's blocks (`moy_mem_take`), drawing its reservation down; on a P4 its data, stacks and maps, made of pages where no free block holds one (`moy_os_u_take`); its text the ELF loader's |
 | a Lua game's heap | `heap_caps_aligned_alloc` chunks (`native/moycore/moycore_lua.c`) | the PROCS row's blocks, the chunks adding bytes; a chunk or big block PSRAM refuses posts its shortfall |
 | a Lua service's heap | the same, on its own task | the same, posted from its own task |
 | the media service, rings, lanes | the rings take from the RINGS row; the media service's figure and the lanes' pthread stacks (`stack_alloc_caps`, `native/moy_wasm/moy_wasm_thread.c`) are charged to their rows, their blocks `moy_kalloc`'s | takes; a pthread stack moved to a static task over a ledger block |

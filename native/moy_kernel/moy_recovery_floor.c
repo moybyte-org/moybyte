@@ -48,6 +48,7 @@ static int k_getc(void) {
 #include "moy_drivers.h"
 #include "moy_sh_floor.h"
 #include "moy_ui.h"
+#include "moy_screen.h"
 _Static_assert((int)K_RETRY == (int)MOY_SH_FLOOR_RETRY && (int)K_SAFE == (int)MOY_SH_FLOOR_SAFE
                && (int)K_REBOOT == (int)MOY_SH_FLOOR_REBOOT
                && (int)K_REPL == (int)MOY_SH_FLOOR_REPL,
@@ -428,7 +429,7 @@ static void k_floor_up(k_floor_t *k) {
         k->click = click;
         any = true;
     }
-    if (moy_input_board_touch(&k->touch, MOY_KERNEL_PANEL_W, MOY_KERNEL_PANEL_H)) {
+    if (moy_input_board_touch(&k->touch, moy_kernel_screen_w(), moy_kernel_screen_h())) {
         moy_input_source(t, "touch", 0, &k->touch_src);
         any |= k->touch->available;
     }
@@ -444,8 +445,8 @@ static void k_floor_up(k_floor_t *k) {
     } else {
         moy_str_copy(k->hint, sizeof(k->hint), MOY_S_RECOVERY_HINT_TOUCH);
     }
-    int desk = MOY_KERNEL_PANEL_W >= 800;
-    moy_sh_floor_geom_t fg = {MOY_KERNEL_PANEL_W, MOY_KERNEL_PANEL_H, desk, desk ? 2 : 1,
+    int desk = moy_kernel_screen_w() >= 800;
+    moy_sh_floor_geom_t fg = {moy_kernel_screen_w(), moy_kernel_screen_h(), desk, desk ? 2 : 1,
                               MOY_KERNEL_PANEL_SWAP, input};
     k->fl = moy_sh_floor_new(&fg, NULL);
     if (k->fl == NULL) {
@@ -578,7 +579,7 @@ void moy_kernel_recovery(int why) {
     // PSRAM, which no VM has taken on a floor's boot: the view and the
     // screen's state are kilobytes that internal SRAM would hold from boot on
     // every console.
-    k_floor_t *k = moy_kalloc(sizeof(*k), MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+    k_floor_t *k = moy_kalloc(sizeof(*k), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
     if (k == NULL) {
         moy_k_out("KERNEL recovery no memory\r\n");
         vTaskDelay(pdMS_TO_TICKS(1000));

@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include "moy_ota.h"
 void *moy_net_alloc(size_t n) { return malloc(n); }
+void *moy_net_alloc_lasting(size_t n) { return calloc(1, n); }
 void moy_net_free(void *p) { free(p); }
 void moy_net_sha256(const void *p, size_t n, uint8_t out[32])
 {

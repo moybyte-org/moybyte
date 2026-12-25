@@ -21,6 +21,11 @@ which GitHub Actions sets itself, or `MOYBYTE_REQUIRE_UNIX_MP` for anyone who
 wants the same locally. Deleting the build step from the workflow therefore
 turns these suites red rather than quiet.
 
+A STALE build is louder still: one older than a source it compiled (read
+from the dependency files beside it, what make itself would rebuild) raises
+`StaleBuild` naming `make unix-micropython`, everywhere, because its checks
+fail as if the change under test broke a binding it never compiled.
+
 Callers name the MODULES they need and the binary is PROBED for them, because
 the legacy candidates below are partial builds: the tree that has moy_gfx does
 not have moycore, and picking it for a moycore suite would produce an
@@ -223,18 +228,132 @@ def has_gil(exe):
     return _PROBED[key]
 
 
+class StaleBuild(RuntimeError):
+    """A build older than a source it compiled: its checks would test the
+    bindings as they were, and fail as if the change under test broke them."""
+
+
+STAMP = "moy_deps.json"
+
+
+def _deps(build):
+    """Every source the build in `build` compiled (its objects' dependency
+    files, `*.P`), as paths, and each usermod's micropython.mk."""
+    port = os.path.dirname(build)       # the make's directory: relative deps start here
+    deps = set()
+    for top, _dirs, files in os.walk(build):
+        for f in files:
+            if f.endswith(".P"):
+                with open(os.path.join(top, f)) as fh:
+                    for tok in fh.read().split():
+                        if tok != "\\" and not tok.endswith(":") and not tok.startswith("/usr/"):
+                            deps.add(os.path.normpath(os.path.join(port, tok)))
+    if build.startswith(str(ROOT / ".build" / "unix_micropython")):
+        mods = ROOT / ".build" / "unix_micropython" / "usermods"
+        deps.update(str(p) for p in mods.glob("*/micropython.mk"))
+    return sorted(deps)
+
+
+def _sha(path):
+    import hashlib
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def write_stamp(build):
+    """What `make unix-micropython` writes beside each build it made: the
+    binary's link time and the sha256 of every source it compiled, so a
+    source rewritten with the same bytes after the link (a generator run in
+    write mode, a checkout) is not read as a change. Kept while the link is
+    the one it names."""
+    import json
+    exe = os.path.join(build, "micropython")
+    path = os.path.join(build, STAMP)
+    linked = os.stat(exe).st_mtime
+    try:
+        with open(path) as f:
+            if json.load(f).get("linked") == linked:
+                return
+    except (OSError, ValueError):
+        pass
+    sums = {}
+    for p in _deps(build):
+        try:
+            sums[p] = _sha(p)
+        except OSError:
+            pass
+    with open(path + ".tmp", "w") as f:
+        json.dump({"linked": linked, "deps": sums}, f)
+    os.replace(path + ".tmp", path)
+
+
+def stale_sources(exe):
+    """The sources the build at `exe` compiled that changed or went away
+    after it was linked: newer than the link, and, where the build's stamp
+    (`write_stamp`) is of this link, with other bytes than it compiled.
+    Empty for a binary with no dependency files beside it (a
+    MOYBYTE_MICROPYTHON built elsewhere). Cached per binary."""
+    import json
+    key = ("stale", exe)
+    if key in _PROBED:
+        return _PROBED[key]
+    build = os.path.dirname(exe)
+    linked = os.stat(exe).st_mtime
+    sums = None
+    try:
+        with open(os.path.join(build, STAMP)) as f:
+            stamp = json.load(f)
+        if stamp.get("linked") == linked:
+            sums = stamp["deps"]
+    except (OSError, ValueError, KeyError):
+        pass
+    out = []
+    for p in _deps(build):
+        try:
+            if os.stat(p).st_mtime <= linked:
+                continue
+            if sums is not None and sums.get(p) == _sha(p):
+                continue
+            out.append(p)
+        except OSError:
+            out.append(p + " (gone)")
+    _PROBED[key] = out
+    return out
+
+
+def stale_message(exe, newer):
+    shown = [os.path.relpath(os.path.realpath(p.split(" (")[0]), ROOT)
+             + (" (gone)" if p.endswith(" (gone)") else "") for p in newer[:5]]
+    return ("the desktop MicroPython at %s is older than %d of the sources it "
+            "compiled (%s%s): its native modules are the ones before that change, "
+            "so its checks would fail as if the change broke them. Run\n\n"
+            "    make unix-micropython\n"
+            % (os.path.relpath(exe, ROOT), len(newer), ", ".join(shown),
+               ", ..." if len(newer) > 5 else ""))
+
+
+def _fresh(exe):
+    newer = stale_sources(exe)
+    if newer:
+        raise StaleBuild(stale_message(exe, newer))
+    return exe
+
+
 def find_unix_mp(*modules, board_model=False):
-    """The first desktop MicroPython that provides `modules`, or None."""
+    """The first desktop MicroPython that provides `modules`, or None. A
+    build older than a source it compiled raises StaleBuild, ahead of the
+    probe, which a stale build fails for a module it predates."""
     if board_model:
-        if (BOARD_MODEL.exists() and _provides(str(BOARD_MODEL), modules, True)
-                and has_gil(str(BOARD_MODEL))):
-            return str(BOARD_MODEL)
+        exe = str(BOARD_MODEL)
+        if (BOARD_MODEL.exists() and _fresh(exe) and _provides(exe, modules, True)
+                and has_gil(exe)):
+            return exe
         return None
     env = os.environ.get("MOYBYTE_MICROPYTHON")
-    if env and os.path.exists(env) and _provides(env, modules):
+    if env and os.path.exists(env) and _fresh(env) and _provides(env, modules):
         return env
     for cand in CANDIDATES:
-        if cand.exists() and _provides(str(cand), modules):
+        if cand.exists() and _fresh(str(cand)) and _provides(str(cand), modules):
             return str(cand)
     return None
 
@@ -278,3 +397,10 @@ def require_unix_mp(*modules, **kw):
     warnings.warn(UserWarning(text), stacklevel=2)
     pytest.skip("no desktop MicroPython with %s (see the warning above)"
                 % (", ".join(modules) or "the native usermods"))
+
+
+if __name__ == "__main__":
+    # `make unix-micropython`, after each build: unix_mp.py --stamp BUILD_DIR
+    assert sys.argv[1:2] == ["--stamp"], sys.argv
+    for b in sys.argv[2:]:
+        write_stamp(os.path.abspath(b))

@@ -66,6 +66,14 @@ moy_match_t *moy_match_kernel(void) {
     return g_kernel;
 }
 
+#ifndef K_HAS_LINK
+// A build with no radio (the host's): the session a run is stepped with, as
+// the kernel's, so it reads its buttons and its lockstep where a board's does.
+void moy_match_kernel_use(moy_match_t *m) {
+    g_kernel = m;
+}
+#endif
+
 moy_match_t *moy_match_kernel_make(const char *name, const char *board, uint32_t entropy) {
 #ifdef K_HAS_LINK
     if (g_kernel == NULL) {

@@ -41,6 +41,7 @@ static uit_t *eng(mp_obj_t self)
     eng_obj_t *o = MP_OBJ_TO_PTR(self);
     if (o->e == NULL)
         mp_raise_ValueError(MP_ERROR_TEXT("moy_uitree: engine freed"));
+    uit_use(o->e);
     return o->e;
 }
 
@@ -70,10 +71,11 @@ static const char *str_or_null(mp_obj_t v, size_t *n)
 
 static mp_obj_t eng_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args)
 {
-    mp_arg_check_num(n_args, n_kw, 0, 0, false);
-    (void)args;
+    // Engine(lasting=False): a store its host keeps for the board's life (uit_new)
+    mp_arg_check_num(n_args, n_kw, 0, 1, false);
+    int lasting = n_args > 0 && mp_obj_is_true(args[0]);
     eng_obj_t *o = mp_obj_malloc_with_finaliser(eng_obj_t, type);
-    o->e = uit_new();
+    o->e = uit_new(lasting);
     o->draw = o->pic = o->raised = o->pic_r = o->src = o->src_got = o->docs = o->ev = MP_OBJ_NULL;
     for (int i = 0; i < PIC_NAMES; i++)
         o->pic_s[i] = MP_OBJ_NULL;
@@ -309,6 +311,65 @@ static mp_obj_t eng_set_model(size_t n, const mp_obj_t *a)
                                               raw ? raw : "", rn));
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_set_model_obj, 4, 4, eng_set_model);
+
+// model_append(slot, n, raw): n rows after the model's own; model_row(slot, row, raw): one row again.
+static mp_obj_t eng_model_append(size_t n, const mp_obj_t *a)
+{
+    (void)n;
+    size_t rn;
+    const char *raw = str_or_null(a[3], &rn);
+    return MP_OBJ_NEW_SMALL_INT(uit_model_append(eng(a[0]), mp_obj_get_int(a[1]), mp_obj_get_int(a[2]),
+                                                 raw ? raw : "", rn));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_model_append_obj, 4, 4, eng_model_append);
+
+static mp_obj_t eng_model_row(size_t n, const mp_obj_t *a)
+{
+    (void)n;
+    size_t rn;
+    const char *raw = str_or_null(a[3], &rn);
+    return MP_OBJ_NEW_SMALL_INT(uit_model_row(eng(a[0]), mp_obj_get_int(a[1]), mp_obj_get_int(a[2]),
+                                              raw ? raw : "", rn));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_model_row_obj, 4, 4, eng_model_row);
+
+// offer(slots, keys, got, moved): a host's values outside a handler, got[keys[i]] for
+// slots[i] (an int or a bool, else a text), each written where it differs from the store's;
+// moved[i] 1 where it did. Answers how many moved, or the first error.
+static mp_obj_t eng_offer(size_t n_args, const mp_obj_t *a)
+{
+    (void)n_args;
+    uit_t *e = eng(a[0]);
+    size_t ns, nk;
+    mp_obj_t *sl, *kl;
+    mp_obj_get_array(a[1], &ns, &sl);
+    mp_obj_get_array(a[2], &nk, &kl);
+    if (!mp_obj_is_type(a[3], &mp_type_dict))
+        mp_raise_TypeError(MP_ERROR_TEXT("offer: a dict"));
+    mp_buffer_info_t mb;
+    mp_get_buffer_raise(a[4], &mb, MP_BUFFER_WRITE);
+    if (nk < ns || mb.len < ns)
+        return MP_OBJ_NEW_SMALL_INT(UIT_E_ARG);
+    uint8_t *moved = mb.buf;
+    int n = 0;
+    for (size_t i = 0; i < ns; i++) {
+        mp_obj_t v = mp_obj_dict_get(a[3], kl[i]);
+        int slot = mp_obj_get_int(sl[i]), r;
+        if (mp_obj_is_str(v)) {
+            size_t vn;
+            const char *t = mp_obj_str_get_data(v, &vn);
+            r = uit_offer_text(e, slot, t, vn);
+        } else {
+            r = uit_offer_int(e, slot, mp_obj_get_int(v));
+        }
+        if (r < 0)
+            return MP_OBJ_NEW_SMALL_INT(r);
+        moved[i] = (uint8_t)r;
+        n += r;
+    }
+    return MP_OBJ_NEW_SMALL_INT(n);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_offer_obj, 5, 5, eng_offer);
 
 static mp_obj_t eng_get_int(mp_obj_t self, mp_obj_t slot)
 {
@@ -662,10 +723,10 @@ static mp_obj_t eng_set_scale(mp_obj_t self, mp_obj_t sc)
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(eng_set_scale_obj, eng_set_scale);
 
-// set_app(app)
+// set_app(app): 0 the shell's, 1 an app's, 2 a game's
 static mp_obj_t eng_set_app(mp_obj_t self, mp_obj_t a)
 {
-    uit_set_app(eng(self), mp_obj_is_true(a));
+    uit_set_app(eng(self), mp_obj_get_int(a));
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(eng_set_app_obj, eng_set_app);
@@ -744,6 +805,7 @@ static void draw_tramp(void *ud, int node, int model, int row, int x, int y, int
     } else {
         o->raised = MP_OBJ_FROM_PTR(nlr.ret_val);
     }
+    uit_use(o->e);              // the callback may have driven another engine
 }
 
 static mp_obj_t eng_on_draw(mp_obj_t self, mp_obj_t fn)
@@ -806,6 +868,7 @@ static int pic_tramp(void *ud, int node, const char *pic, size_t n, const int32_
     } else {
         o->raised = MP_OBJ_FROM_PTR(nlr.ret_val);
     }
+    uit_use(o->e);
     return held;
 }
 
@@ -866,6 +929,7 @@ static void src_tramp(void *ud, const char *pic, size_t n, int w, int h, int len
         o->raised = MP_OBJ_FROM_PTR(nlr.ret_val);
         out->form = UIT_PIC_NONE;
     }
+    uit_use(o->e);
 }
 
 static void raise_kept(eng_obj_t *o)
@@ -1171,6 +1235,44 @@ static mp_obj_t eng_role_keys(mp_obj_t self, mp_obj_t pad, mp_obj_t key)
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(eng_role_keys_obj, eng_role_keys);
 
+// items_keys(dx, dy, confirm, box) (uit_items_keys): box an array('i') of 4; whether a grid took them
+static mp_obj_t eng_items_keys(size_t n, const mp_obj_t *a)
+{
+    (void)n;
+    return MP_OBJ_NEW_SMALL_INT(uit_items_keys(eng(a[0]), mp_obj_get_int(a[1]), mp_obj_get_int(a[2]),
+                                               mp_obj_get_int(a[3]), words_of(a[4], 4)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_items_keys_obj, 5, 5, eng_items_keys);
+
+// items_point(x, y, press, down) (uit_items_point): whether a grid took the pointer
+static mp_obj_t eng_items_point(size_t n, const mp_obj_t *a)
+{
+    (void)n;
+    return mp_obj_new_bool(uit_items_point(eng(a[0]), mp_obj_get_int(a[1]), mp_obj_get_int(a[2]),
+                                           mp_obj_is_true(a[3]), mp_obj_is_true(a[4])));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_items_point_obj, 5, 5, eng_items_point);
+
+static mp_obj_t eng_items_back(mp_obj_t self)
+{
+    return mp_obj_new_bool(uit_items_back(eng(self)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(eng_items_back_obj, eng_items_back);
+
+// page_game(out) (uit_page_game): out an array('i') of 6
+static mp_obj_t eng_page_game(mp_obj_t self, mp_obj_t out)
+{
+    return mp_obj_new_bool(uit_page_game(eng(self), words_of(out, 6)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(eng_page_game_obj, eng_page_game);
+
+// digest(h) (uit_digest)
+static mp_obj_t eng_digest(mp_obj_t self, mp_obj_t h)
+{
+    return mp_obj_new_int_from_uint(uit_digest(eng(self), (uint32_t)mp_obj_get_int_truncated(h)));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(eng_digest_obj, eng_digest);
+
 static mp_obj_t eng_back_dialog(mp_obj_t self)
 {
     char evbuf[EVBUF];
@@ -1422,7 +1524,10 @@ static const mp_rom_map_elem_t eng_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_set_int), MP_ROM_PTR(&eng_set_int_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_num), MP_ROM_PTR(&eng_set_num_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_text), MP_ROM_PTR(&eng_set_text_obj) },
+    { MP_ROM_QSTR(MP_QSTR_offer), MP_ROM_PTR(&eng_offer_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_model), MP_ROM_PTR(&eng_set_model_obj) },
+    { MP_ROM_QSTR(MP_QSTR_model_append), MP_ROM_PTR(&eng_model_append_obj) },
+    { MP_ROM_QSTR(MP_QSTR_model_row), MP_ROM_PTR(&eng_model_row_obj) },
     { MP_ROM_QSTR(MP_QSTR_get_int), MP_ROM_PTR(&eng_get_int_obj) },
     { MP_ROM_QSTR(MP_QSTR_get_text), MP_ROM_PTR(&eng_get_text_obj) },
     { MP_ROM_QSTR(MP_QSTR_get_cell), MP_ROM_PTR(&eng_get_cell_obj) },
@@ -1468,6 +1573,11 @@ static const mp_rom_map_elem_t eng_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_set_unit), MP_ROM_PTR(&eng_set_unit_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_scale), MP_ROM_PTR(&eng_set_scale_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_app), MP_ROM_PTR(&eng_set_app_obj) },
+    { MP_ROM_QSTR(MP_QSTR_items_keys), MP_ROM_PTR(&eng_items_keys_obj) },
+    { MP_ROM_QSTR(MP_QSTR_items_point), MP_ROM_PTR(&eng_items_point_obj) },
+    { MP_ROM_QSTR(MP_QSTR_items_back), MP_ROM_PTR(&eng_items_back_obj) },
+    { MP_ROM_QSTR(MP_QSTR_page_game), MP_ROM_PTR(&eng_page_game_obj) },
+    { MP_ROM_QSTR(MP_QSTR_digest), MP_ROM_PTR(&eng_digest_obj) },
     { MP_ROM_QSTR(MP_QSTR_panes), MP_ROM_PTR(&eng_panes_obj) },
     { MP_ROM_QSTR(MP_QSTR_splits), MP_ROM_PTR(&eng_splits_obj) },
     { MP_ROM_QSTR(MP_QSTR_split_held), MP_ROM_PTR(&eng_split_held_obj) },

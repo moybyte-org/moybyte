@@ -35,6 +35,7 @@ import hashlib
 import json
 import os
 import shutil
+import sys
 import types
 
 import pytest
@@ -59,8 +60,9 @@ def _binding_or_skip():
     if moy_wasm.available():
         return
     why = wasm_binding.why_unavailable() or "unknown"
-    if os.environ.get("CI") or os.environ.get("MOYBYTE_REQUIRE_HOST_WASM"):
-        pytest.fail("the host wasm binding did not build: %s" % why)
+    if os.environ.get("CI") or os.environ.get("MOYBYTE_REQUIRE_HOST_WASM") \
+            or "initialise" in why:         # it built: a table WAMR refuses, unsorted say
+        pytest.fail("no host wasm binding: %s" % why)
     pytest.skip("no host wasm binding: %s" % why)
 
 
@@ -257,6 +259,45 @@ def test_the_hooks_run_under_the_tick_model(tmp_path):
     assert 29 <= got[1] <= 31, got[:4]           # one second at 30 ticks
     assert 1 <= got[2] <= got[1], got[:4]
     assert abs(got[3] - 33333) <= 1, got[3]      # dt is the tick's period
+
+
+# A cart whose pmem slot 0 is the players its _init was told, wasm and Lua.
+SEATED = """
+(module
+  (import "moy" "pmem" (func $pmem (param i32 i32 i32) (result i32)))
+  (import "moy" "players" (func $players (result i32)))
+  (memory (export "memory") 1 1)
+  (func (export "_init")
+    (drop (call $pmem (i32.const 0) (call $players) (i32.const 1))))
+  (func (export "_update") (param $dt f32))
+  (func (export "_draw")))
+"""
+
+
+def _seated_lua(root):
+    d = os.path.join(root, "seated_lua.moy")
+    os.makedirs(d)
+    with open(os.path.join(d, "manifest.json"), "w") as f:
+        json.dump({"format": "moy-1", "title": "Seated Lua", "runtime": "lua",
+                   "main": "main.lua"}, f)
+    with open(os.path.join(d, "main.lua"), "w") as f:
+        f.write("function _init() pmem(0, players()) end\n"
+                "function _update(dt) end\nfunction _draw() end\n")
+
+
+@pytest.mark.parametrize("title", ("Seated", "Seated Lua"))
+@pytest.mark.parametrize("match", (False, True))
+def test_a_cart_s_init_is_told_its_players(tmp_path, monkeypatch, title, match):
+    """A compiled module asks in its _init whether it plays a match, and the
+    first frame's count comes after it."""
+    _binding_or_skip()
+    ws = host_app.build_workstation(_store(
+        tmp_path, _wat_cart("Seated", SEATED, 1), _seated_lua))
+    if match:
+        monkeypatch.setattr(ws.input.players, "count", lambda: 2)
+    open_cart(ws, title)
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    assert _pmem(ws)[0] == (2 if match else 1)
 
 
 # A cart that counts, in pmem slot 0, the ticks it saw "right" held.
@@ -845,7 +886,7 @@ def test_on_a_board_with_pages_only_the_text_needs_one_piece(tmp_path):
     assert (total, block) == (call(lib.fp, *small, 0)[0], heap(heap(2 * 65536)))
     total, block = call(lib.ifp, *doom, paged)
     assert total == call(lib.ifp, *doom, 0)[0]
-    assert block == heap(32 * 1024 + 737565 // 6)  # file and memory pages, the pool not
+    assert block == 0       # file, memory and pool pages: the pool, with its two stacks, is past a page
 
 
     # What of the peak is pages, and the free a load can count on: a heap
@@ -853,7 +894,8 @@ def test_on_a_board_with_pages_only_the_text_needs_one_piece(tmp_path):
     pool = 256 * 1024 + 737565 // 4
     assert lib.paged(*doom, 0, paged) == pool + 30 * 65536     # the memory outlasts the file
     assert lib.paged(*doom, 0, 0) == 0
-    assert lib.paged(*doom, 1, paged) == 737565 + 30 * 65536   # file and memory; pool one piece
+    assert lib.paged(*doom, 1, paged) == (737565 + 30 * 65536  # file, memory and the pool,
+                                          + 32 * 1024 + 2 * 64 * 1024 + 737565 // 6)  # past a page with its stacks
     total, block = call(lib.fp, *doom, paged)
     p = lib.paged(*doom, 0, paged)
     mb = 1024 * 1024
@@ -915,7 +957,7 @@ def test_a_cart_bigger_than_the_console_opens_the_notice_not_an_error(tmp_path):
     # The host always interprets (there is no AOT tier on it), so this is the
     # interpreted rule's number: the module file is never reused for the
     # linear memory, so a 40 MB declaration holds two ~41 MB blocks at once.
-    assert p.notice == ("Huge Wasm needs 82.6 MB of memory to run. This console has "
+    assert p.notice == ("Huge Wasm needs 82.7 MB of memory to run. This console has "
                         "32.0 MB free. Restarting the console might free "
                         "enough."), p.notice
     assert p.lua is None and p.update is None and p.draw is None
@@ -941,7 +983,7 @@ def test_the_hosts_configured_limit_is_what_it_refuses_by(tmp_path, monkeypatch)
     ws = host_app.build_workstation(_store(tmp_path, _hello))
     monkeypatch.setattr(moy_wasm, "MEMORY_LIMIT", 300 * 1024)
     open_cart(ws, "Hello Wasm")
-    assert ws.run.player.notice == ("Hello Wasm needs 0.5 MB of memory to run. This "
+    assert ws.run.player.notice == ("Hello Wasm needs 0.6 MB of memory to run. This "
                                 "console has 0.2 MB free. Restarting the console "
                                 "might free enough."), ws.run.player.notice
     ws.spine.exit_to_caller()
@@ -977,7 +1019,7 @@ def test_a_heap_cut_too_fine_for_pages_opens_the_notice_before_the_load(tmp_path
     assert rt.fit(cart)[0] < rt.memory()[0], "the plain free total would pass it"
     open_cart(ws, "Huge Wasm")
     p = ws.run.player
-    assert p.notice == ("Huge Wasm needs 82.6 MB of memory to run. This console has "
+    assert p.notice == ("Huge Wasm needs 82.7 MB of memory to run. This console has "
                         "50.3 MB free. Restarting the console might free "
                         "enough."), p.notice
     assert p.notice_title == "Too big for this console." and loads == []
@@ -1018,7 +1060,7 @@ def test_a_load_that_still_runs_out_of_memory_gets_the_same_notice(tmp_path):
     _binding_or_skip()
     ws = host_app.build_workstation(_store(tmp_path, _hello))
     real = ws.runtimes["wasm"]
-    want = ("Hello Wasm needs 0.5 MB of memory to run. This console has 32.0 MB "
+    want = ("Hello Wasm needs 0.6 MB of memory to run. This console has 32.0 MB "
             "free, but not in pieces it can use. Restarting the console might free "
             "enough.")
     for exc in (RuntimeError("out of memory: AOT module instantiate failed: "
@@ -1065,6 +1107,185 @@ def test_a_compiled_run_reserves_its_footprint_meets_it_and_gives_it_back(tmp_pa
         assert ws.run.player.notice or ws.run.player.cart_error
         assert not moy_mem.heap_lent()
         ws.spine.exit_to_caller()
+
+
+@pytest.fixture
+def stops(monkeypatch):
+    """A console whose board has the VM stop: `room(free, held[, media,
+    beside])` is what its verdict reads for Hello Wasm, `stops.vm` how often it stopped."""
+    from runtime import moy_play as mp
+    try:
+        mp._play()
+    except RuntimeError as exc:
+        pytest.skip(str(exc))
+    got = types.SimpleNamespace(vm=0, need=(600000, 40000))
+
+    def stop():
+        got.vm += 1
+
+    def room(free, held, media=0, beside=0):
+        monkeypatch.setitem(sys.modules, "moy_kernel",
+                            types.SimpleNamespace(stop=stop, resume=lambda rec: None))
+        mp.stop_room(got.need + (free, free, held), media, beside)
+    got.room = room
+    yield got
+    mp.stop_room(None)
+
+
+def _short_check(ws, monkeypatch):
+    ws.runtimes["wasm"].mem = (500000, 500000)      # the Player's own fit check
+
+
+def _short_load(ws, monkeypatch):
+    ws.runtimes["wasm"].start = RuntimeError("out of memory: allocate linear memory failed")
+
+
+def _short_world(ws, monkeypatch):
+    def none(*a):
+        raise MemoryError("memory allocation failed, allocating 4096 bytes")
+    monkeypatch.setattr(ws.run.player, "_prepare_world", none)
+
+
+@pytest.mark.parametrize("short", (_short_check, _short_load, _short_world))
+def test_a_game_whose_room_goes_after_the_verdict_plays_by_the_stopped_path(
+        tmp_path, monkeypatch, stops, short):
+    """The kernel's verdict keeps the VM for a game that fits, and the room is
+    gone by the load (Doom beside Music and Moy Mesh on a T-Deck, refused in
+    one launch of two): the VM stops and the game plays, no notice, nothing
+    left reserved."""
+    _binding_or_skip()
+    import moy_mem
+    from runtime import moy_play as mp
+    ws = host_app.build_workstation(_store(tmp_path, _hello))
+    ws.runtimes["wasm"] = _Runtime(ws.runtimes["wasm"])
+    short(ws, monkeypatch)
+    stops.room(800000, 1 << 20)
+    open_cart(ws, "Hello Wasm")
+    pl = ws.run.player
+    assert (stops.vm, pl.notice, pl.cart_error) == (1, None, None)
+    assert mp.info()[11] == "stops" and mp.info()[6] is False, "the run the stop carries"
+    assert not moy_mem.heap_lent()
+    mp.end(mp.current())
+
+
+def test_the_verdict_counts_what_the_run_takes_ahead_of_its_load(tmp_path, stops):
+    """The audio session and the frame's scratch come out of the same room: a
+    game that fits only without them is one the VM stops for, and one that
+    fits with them reserves them too."""
+    _binding_or_skip()
+    import moy_mem
+    from runtime import moy_play as mp
+    ws = host_app.build_workstation(_store(tmp_path, _hello))
+    stops.room(800000, 1 << 20, beside=213000)
+    open_cart(ws, "Hello Wasm")
+    assert stops.vm == 1 and mp.info()[11] == "stops" and not moy_mem.heap_lent()
+    mp.end(mp.current())
+    held = []
+    prepare = ws.run.player._prepare_world
+    ws.run.player._prepare_world = lambda *a: held.append(moy_mem.stats()[17]) or prepare(*a)
+    ws.run.player._stopping = False
+    stops.room(900000, 1 << 20, beside=213000)
+    open_cart(ws, "Hello Wasm")
+    assert stops.vm == 1 and held == [813000] and ws.run.player.cart_error is None
+
+
+def test_the_kernels_frame_bytes_are_the_canvas_s_scratch():
+    """MOY_PLAY_FRAME_BYTES, the verdict's, against frame_scratch, which asks
+    for it: a cart whose frames are all indices takes half a frame less."""
+    import re
+
+    import device_canvas
+    import moycore_glue
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    text = open(os.path.join(root, "native", "moy_play", "moy_play.h")).read()
+    rest = re.search(r"\(uint32_t\)\(bpp\) \* \(uint32_t\)\(w\) \* \(uint32_t\)\(h\) \+ (.*)\)", text)
+    tail = sum(int(n) for n in re.findall(r"(\d+)u", rest.group(1)))
+    for bpp in (1, 2):
+        asked = []
+        cf = types.SimpleNamespace(scratch=asked.append, bpp=bpp,
+                                   PATCH_BYTES=moycore_glue.CartFrame.PATCH_BYTES)
+        device_canvas.DeviceCanvas.frame_scratch(None, cf, 320, 240)
+        assert asked == [bpp * 320 * 240 + tail]
+
+
+def test_a_module_says_whether_it_can_leave_a_direct_colour_frame(tmp_path):
+    from runtime import moy_play as mp
+    try:
+        mp._lib()
+    except RuntimeError as exc:
+        pytest.skip(str(exc))
+    for name, want in (("blit", False), ("blit565", True)):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "main.wasm").write_bytes(wat.assemble(
+            '(module (import "moy" "%s" (func (param i32))) (memory (export "memory") 1))' % name))
+        assert mp.direct(str(d / "main.wasm")) is want
+        assert mp.direct(str(d / "main.wasm")) is want, "from the last head read"
+    assert mp.direct(str(tmp_path / "none.wasm")) is True
+
+
+def _shrinking(real, room):
+    """The console's runtime, whose load finds PSRAM as `room()` leaves it."""
+    def load(ns, src):
+        room()
+        raise MemoryError("no PSRAM for the module file")
+    load.fit = real.fit
+    return load
+
+
+def test_a_game_that_does_not_fit_with_the_vm_down_either_is_refused(tmp_path, stops):
+    """The notice is for a game no path has room for; nothing stays reserved."""
+    _binding_or_skip()
+    import moy_mem
+    ws = host_app.build_workstation(_store(tmp_path, _hello))
+    ws.runtimes["wasm"] = _shrinking(ws.runtimes["wasm"], lambda: stops.room(500000, 50000))
+    stops.room(700000, 50000)
+    open_cart(ws, "Hello Wasm")
+    assert stops.vm == 0 and not moy_mem.heap_lent()
+    assert ws.run.player.notice.startswith("Hello Wasm needs ")
+
+
+def test_the_music_is_asked_about_when_only_its_room_would_do(tmp_path, monkeypatch, stops):
+    _binding_or_skip()
+    import moy_mem
+    ws = host_app.build_workstation(_store(tmp_path, _hello))
+    ws.runtimes["wasm"] = _shrinking(ws.runtimes["wasm"],
+                                     lambda: stops.room(500000, 0, 1 << 20))
+    asked = []
+    monkeypatch.setattr(ws.notices, "ask_stop_music", lambda cart: asked.append(cart["title"]))
+    stops.room(700000, 0, 1 << 20)
+    open_cart(ws, "Hello Wasm")
+    assert asked == ["Hello Wasm"] and stops.vm == 0
+    assert ws.run.player.notice is None and not moy_mem.heap_lent()
+
+
+def test_the_verdict_reserves_what_it_read_until_the_run_ends(tmp_path, monkeypatch, stops):
+    """From the verdict to the load the game's footprint is reserved, so
+    nothing the console makes meanwhile grows into it; a start that raises on
+    the way gives it back."""
+    _binding_or_skip()
+    import moy_mem
+    ws = host_app.build_workstation(_store(tmp_path, _hello))
+    pl = ws.run.player
+    seen = []
+    prepare = pl._prepare_world
+
+    def watched(*a):
+        seen.append(moy_mem.stats()[17])
+        if len(seen) > 1:
+            raise ValueError("a start that fails")
+        return prepare(*a)
+    monkeypatch.setattr(pl, "_prepare_world", watched)
+    stops.room(800000, 1 << 20)
+    open_cart(ws, "Hello Wasm")
+    assert seen == [stops.need[0]] and pl.cart_error is None and stops.vm == 0
+    ws.spine.exit_to_caller()
+    assert not moy_mem.heap_lent()
+    try:
+        open_cart(ws, "Hello Wasm")
+    except ValueError:
+        pass
+    assert len(seen) == 2 and not moy_mem.heap_lent()
 
 
 def test_a_console_whose_largest_block_is_too_small_says_so(tmp_path):
@@ -1613,3 +1834,12 @@ def test_an_xip_module_in_place_holds_neither_its_file_nor_its_text(tmp_path):
     assert call(lib.sfp, memory, module, 3, 256 * 1024)[1] == heap(module // 16)
     assert lib.paged(memory, module, 3, 256 * 1024) == pool + memory
     assert lib.paged(memory, module, 2, 256 * 1024) == pool + memory + module
+    # The T-Deck's stopped launch of the published doom-v7 (its S3 module
+    # built `xip 0`, 718665 bytes, 30 pages): relocated, the load asks one
+    # piece the module's size (moy_play_stop.c's STOP load line); the same
+    # module built `xip 1` and installed asks none, its text in the area.
+    doom = 30 * 65536, 718665
+    assert call(lib.sfp, *doom, 0, 256 * 1024) == (3205403, 742147)
+    total, block = call(lib.sfp, *doom, 3, 256 * 1024)
+    assert block == heap(doom[1] // 16) < 64 * 1024
+    assert total == 3205403 - (doom[1] - doom[1] // 16)

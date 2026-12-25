@@ -11,6 +11,8 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import sys
 import time
 
 import pytest
@@ -23,7 +25,7 @@ if native_build.cc() is None:
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES = os.path.join(ROOT, "tests", "fixtures", "elf")
 NAMES = ("elf_hello", "elf_cat", "elf_probe", "elf_svc", "elf_nc", "elf_head", "elf_libc",
-         "elf_app", "elf_crypto")
+         "elf_app", "elf_crypto", "elf_edge")
 
 
 @pytest.fixture(scope="module")
@@ -443,6 +445,14 @@ def test_cat_through_pipes_redirections_and_files(term, tmp_path):
         "cat: missing.txt: No such file or directory", "status 1"]
 
 
+def test_tables_are_read_from_one_before_and_to_their_end(term):
+    """What the glass's run of the same fixture must print."""
+    _ws, app = term
+    assert out(app, "elf.edge/edge") == [
+        "zeroed 0 0", "filled 0 0", "fixed 0 0", "names 0 0",
+        "ad1r1p1bd2r2p2cd3r3p3dd4r4p4ed5r5p5"]
+
+
 def test_files_are_made_written_listed_moved_and_removed(term, tmp_path):
     _ws, app = term
     assert out(app, "elf.probe/probe files /files/Documents") == [
@@ -487,6 +497,56 @@ def test_exit_codes_from_main_and_from_a_thread(term):
 def test_threads_and_a_mutex(term):
     _ws, app = term
     assert out(app, "elf.probe/probe threads") == ["count 4000", "joined 6"]
+
+
+def test_a_mutex_one_thread_takes_another_gives(term):
+    from runtime import elf_binding
+    _ws, app = term
+    before = elf_binding.stats()
+    assert out(app, "elf.probe/probe hand; echo status $?") == [
+        "empty 1", "turns 100", "destroyed 1", "busy 1", "status 4"]
+    assert elf_binding.stats()["leaked"] == before["leaked"]
+
+
+def test_a_module_s_mutex_has_no_owner_on_a_board():
+    """A FreeRTOS mutex has one, which keeps a priority lent to it for as long
+    as it holds any: a game that held one empty and played a sound kept the
+    audio feeder's (moy_os.c, mutex_of). The kernel's own locks, taken and
+    given by one thread within a row, are the two that are mutexes."""
+    import glob
+    import re
+    made = {}
+    for path in sorted(glob.glob(os.path.join(ROOT, "native", "moy_elf", "moy_os*.c"))):
+        with open(path) as f:
+            text = f.read()
+        for what, mutex in re.findall(r"moy_os_sem_init\(([^,]+), (\w+)\);", text):
+            made[(os.path.basename(path), what)] = mutex
+        assert "CreateMutex" not in text.replace("xSemaphoreCreateMutexStatic(&s->buf)", "")
+    owned = {k for k, mutex in made.items() if mutex != "false"}
+    assert owned == {("moy_os.c", "&g_lock"), ("moy_os_proc.c", "&p->hop_lock")}
+    assert made[("moy_os.c", "s")] == "false"          # mutex_of's
+
+
+def test_the_vm_is_over_a_game_s_lanes_on_a_p4_and_no_longer():
+    """Raised where a game's first thread is started, lowered on both
+    ways out of proc_end, the one end of every process, and nothing that runs beside the
+    VM takes its priority from the raised one."""
+    import re
+
+    def text(*path):
+        with open(os.path.join(ROOT, "native", *path)) as f:
+            return f.read()
+    proc = text("moy_elf", "moy_os_proc.c")
+    assert re.findall(r"^ +vm_over\((.*)\);$", proc, re.M) == ["p, false", "p, false", "p, p->game"]
+    end = proc[proc.index("static bool proc_end("):]
+    end = end[:end.index("\n}\n")]
+    assert end.index("vm_over(p, false);\n            return false;") < end.index("\n    vm_over(p, false);")
+    assert end.count("return false;") == 1
+    assert re.search(r"vm_over\(p, p->game\);\n    if \(moy_os_thr_spawn\(", proc)
+    assert "uxTaskPriorityGet" not in proc and "c.lane_prio = MOY_VM_PRIO;" in proc
+    for row in re.findall(r"X\((\w+, .*)\) *\\?$", text("moy_kernel", "moy_tasks.h"), re.M):
+        at = [v.strip() for v in re.sub(r"\([^()]*\)", "", row).split(",")]
+        assert at[3] != "MOY_TASK_CALLER", at
 
 
 def test_what_a_command_left_held_is_swept(term):
@@ -729,3 +789,25 @@ def test_a_signature_that_is_present_must_verify(built, tmp_path):
     cut = tmp_path / "cut.elf"
     cut.write_bytes(data + b"\x00\x00\x00\x00moybyte-sig1")
     assert elf_binding.check(str(cut)) == "refused: malformed signature"
+
+
+def test_the_mit_files_alone_build_a_module(tmp_path):
+    """What a cart's source carries of ours to build its native module:
+    elf_cart.py with the files it reads, each one LICENSE.md calls MIT or
+    names a constant's, and no other of this repository."""
+    take = ["tools/elf_cart.py", "tools/elf_xip.py", "tools/wasm_module.py", "tools/ota_sign.py",
+            "tools/key_source.py", "runtime/host/native_build.py", "runtime/carts/rsa_check.py",
+            "native/os_calls.json", "native/moy_elf/moy_elf.h", "native/moy_net/moy_ota.h"]
+    for path in take:
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(os.path.join(ROOT, path), str(tmp_path / path))
+    for folder in ("sdk", "native/moy_gfx/libmoy"):
+        shutil.copytree(os.path.join(ROOT, folder), str(tmp_path / folder))
+    out = tmp_path / "main.host.elf"
+    src = tmp_path / "main.c"
+    src.write_text('#include <moybyte/cart.h>\nvoid init(void) {}\nvoid update(float dt) { (void)dt; }\n'
+                   "void draw(void) {}\n")
+    p = subprocess.run([sys.executable, "-I", str(tmp_path / "tools" / "elf_cart.py"), "module", str(src),
+                        "--chip", "host", "--cart", "--unsigned", "-o", str(out)],
+                       capture_output=True, text=True, cwd=str(tmp_path))
+    assert p.returncode == 0 and out.stat().st_size, p.stderr

@@ -56,7 +56,7 @@ class moy_app_policy_t(_c.Structure):
     _fields_ = [
         ("roles", _c.c_uint32),
         ("nkinds", _c.c_uint8),
-        ("kinds", _c.c_int8 * 4),
+        ("kinds", _c.c_int8 * 5),
     ]
 
 

@@ -79,7 +79,7 @@ class MonthView:
     def __init__(self, ws):
         self.ws = ws
         self.off = 0
-        self.host = _ui_draw.AppHost()
+        self.host = _ui_draw.kept_host(ws.kept_hosts, "popover_month")
         self.engine = None
         self.y = self.m = self.d = 0    # the month shown and its day marked (0 none)
         self._t = None                  # the date and paging they were made at
@@ -195,7 +195,7 @@ class WifiPanel:
         self.ws = ws
         self.rect = None
         self.need = 0                 # the card's height its rows take
-        self.host = _ui_draw.AppHost()
+        self.host = _ui_draw.kept_host(ws.kept_hosts, "popover_wifi")
         self.page = None
 
     def all(self):
@@ -205,12 +205,10 @@ class WifiPanel:
     def size(self):
         desk = _desk()
         fs = self.ws.layout.fs
-        row = _ui_draw.metrics("row")
-        rh, gap = row[6 if desk else 5] * fs, row[7] * fs
         cap = _ui_draw.metrics("group")[4 if desk else 3] * fs
         n = self.ws.settings_layer.wifi_listed() + 2   # the head, the networks, Scan again
         foot = _foot(fs) if desk else 0
-        self.need = 2 * _pad(self.ws) + cap + n * (rh + gap) + foot
+        self.need = 2 * _pad(self.ws) + cap + _rows_h(n, fs, desk) + foot
         return ((300 if desk else 232) * fs, self.need)
 
     def keys(self):
@@ -282,14 +280,16 @@ def _cut(r, c):
 
 class _Section:
     """A page section in its slot (`status_items`, SECTION): the item's own
-    engine over its own UI context, its runs as the item's process."""
+    engine over its own UI context, its runs as the item's process. The
+    context is the console's one for the slot (`key`), made again with the
+    popover at each open."""
 
-    def __init__(self, ws, it):
+    def __init__(self, ws, it, key):
         import uitree_app
         self.ws = ws
         self.it = it
         self.sec = it.section
-        self.host = _ui_draw.AppHost()
+        self.host = _ui_draw.kept_host(ws.kept_hosts, key)
         self.rect = None                # where it painted last, clipped to the card
         self.gen = _ITEMS.gen
         self.engine = uitree_app.hosted_page(self.sec.page, self.host, self, env=self.sec)
@@ -356,10 +356,12 @@ class _Rows:
     def __init__(self, ws):
         self.ws = ws
         self.rect = None
-        self.host = _ui_draw.AppHost()
+        # the console's one for this popover, which each open makes again
+        self.host = _ui_draw.kept_host(ws.kept_hosts, type(self).__name__)
         self.page = None
         self.gen = -1                 # the items' gen the groups were written at
         self.secs = [None] * _CAP     # each group's page section, made as it shows
+        self.lay = ws.layout          # the console's layout it is sized in
         self.held = None              # the stop the page's focus was on last frame
 
     def items(self):
@@ -400,7 +402,8 @@ class _Rows:
         e = self._engine()
         e.band = _desk()          # a handheld's popover strip says its keys
         e.run(cc_ui.poll, self, action="cc_poll")
-        if g != self.gen and g != -1:
+        if g != self.gen and g != -1 or ws.layout is not self.lay:
+            self.lay = ws.layout        # laid out again: a docked keyboard came or went
             _fit(ws, self)
         cc_ui.ui.commit(e)        # (cc_ui's uitree)
         inner = _inner(ws, rect)
@@ -434,7 +437,7 @@ class _Rows:
             if sc is None or sc.sec is not it.section:
                 if sc is not None:
                     sc.close()
-                sc = self.secs[g] = _Section(ws, it)
+                sc = self.secs[g] = _Section(ws, it, "%s.%d" % (type(self).__name__, g))
             r = e.slot_rect(cc_ui.SLOTS[g])
             sc.rect = _cut(r, inner) if r is not None else None
             if sc.rect is None:
@@ -445,8 +448,13 @@ class _Rows:
             if held and (self.held != f or not sc.engine.focused_id()):
                 was = self.host.box(self.held) if self.held and self.held != f else None
                 sc.engine.want_focus = sc.end_stop(was is None or was[1] < r[1])
-            sc.host.begin(cv, th, sc.rect, desk, "panel", elsewhere=not held)
-            _ITEMS.run_as(it, sc.engine.paint, 0.0, cv, th, sc.rect, desk)
+            cut = sc.rect != tuple(r)       # laid out in its whole slot, drawn where the card shows it
+            if cut:
+                cv.clip(*sc.rect)
+            sc.host.begin(cv, th, r, desk, "panel", elsewhere=not held)
+            _ITEMS.run_as(it, sc.engine.paint, 0.0, cv, th, r, desk)
+            if cut:
+                cv.clip()
             if sc.host.due() or sc.host.tap == 2:
                 ws.popover_touch()
             any_ = True
@@ -513,9 +521,13 @@ class _Rows:
 
 
 def _rows_h(n, fs, desk=False):
-    """`n` stacked rows' height at font scale `fs`."""
+    """`n` stacked rows' height at font scale `fs`, a finger's rows under the
+    board's tap floor."""
     row = _ui_draw.metrics("row")
-    return n * (row[6 if desk else 5] + row[7]) * fs
+    h = row[6 if desk else 5] * fs
+    if _ui_draw.tap_floor():
+        h = max(h, _ui_draw.TAP_ROW)
+    return n * (h + row[7] * fs)
 
 
 def _item_h(it, fs, desk=False):

@@ -423,6 +423,15 @@ int hl_exec(host_lua *r, const char *src, int len, const char *name,
     return moycore_lua_exec(src, (size_t)len, name, err, errlen > 0 ? (size_t)errlen : 0) != 0;
 }
 
+/* The run's 2D event world (moycore_lua_world2d), and its digest alone. */
+int hl_world2d(host_lua *r, const int *cfg, char *err, int errlen)
+{
+    if (!LIVE(r)) return 1;
+    return moycore_lua_world2d(cfg, err, errlen > 0 ? (size_t)errlen : 0) != 0;
+}
+
+uint32_t hl_world2d_digest(host_lua *r) { return LIVE(r) ? moycore_lua_world2d_digest() : 0; }
+
 /* The run's `moybyte` table for process `pid` (moycore_lua_own), and its
  * global `fn` called with a JSON array's values (moycore_lua_call): 0, or 1
  * with the message in err. */
@@ -436,6 +445,18 @@ int hl_call(host_lua *r, const char *fn, const char *json, int len, char *err, i
 {
     if (!LIVE(r) || !RUN.L) return 0;
     return moycore_lua_call(fn, json, (size_t)len, err, errlen > 0 ? (size_t)errlen : 0) != 0;
+}
+
+/* modmoycore.c's menu_rows and menu: a `menuitem` row's label or NULL, and a
+ * row of the run's own chosen (moycore_lua_menu). */
+const char *hl_menu_label(host_lua *r, int index)
+{
+    return LIVE(r) && RUN.L ? moy_lua_menu_label(RUN.L, index) : NULL;
+}
+
+void hl_menu(host_lua *r, int index)
+{
+    if (LIVE(r) && RUN.L) moycore_lua_menu(&RUN, index);
 }
 
 /* The chunks given in order, then the cart's own scripts where `cart` (its
@@ -614,8 +635,34 @@ uint32_t hl_handle(host_lua *r)
 void hl_play_rows(int wasm) { moy_play_rows(true, wasm != 0, true); }
 
 /* `flags`: bit 0 paced, then moy_play.h's MOY_PLAY_HOME, _UNSIGNED, _WASM and _ELF. */
-int hl_play_launch(const char *cart, int flags, uint32_t *run)
-{ return moy_play_launch(cart, NULL, (uint32_t)flags, run); }
+int hl_play_launch(const char *cart, const char *main, int flags, uint32_t *run)
+{ return moy_play_launch(cart, main, NULL, (uint32_t)flags, run); }
+
+/* A board's stop verdict over figures a test sets (hl_play_stop_room: what
+ * the cart needs, PSRAM as the verdict reads it, what a stop frees), its
+ * route's clause and its fit's: the clauses a panel or a lease decides are
+ * the board's (moy_play_stop.c). With none set the lever is absent. */
+static struct { bool on; uint32_t fit[5]; uint64_t media, beside; } g_room;
+
+void hl_play_stop_room(const uint32_t *fit, uint32_t media, uint32_t beside)
+{
+    g_room.on = fit != NULL;
+    if (fit != NULL) memcpy(g_room.fit, fit, sizeof(g_room.fit));
+    g_room.media = media;
+    g_room.beside = beside;
+}
+
+uint8_t moy_play_stop_verdict(const moy_cat_entry_t *e, const char *path, uint32_t flags,
+                              uint32_t fit[5])
+{
+    (void)path;
+    if (!g_room.on) return MOY_PLAY_KEEP_LEVER;
+    if (!(flags & MOY_PLAY_HOME)) return MOY_PLAY_KEEP_PLACE;
+    if (!e->compiled) return MOY_PLAY_KEEP_FITS;
+    memcpy(fit, g_room.fit, sizeof(g_room.fit));
+    return moy_play_stop_hold(fit[0], fit[1], g_room.beside, fit[2], fit[3], fit[4], g_room.media,
+                              (flags & MOY_PLAY_NOROOM) != 0);
+}
 
 int hl_play_bind(uint32_t run, moy_input_t *in, uint32_t audio, moy_tick_t *tick)
 { return moy_play_bind(run, in, audio, tick); }

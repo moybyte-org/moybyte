@@ -34,9 +34,10 @@ chip changes.
   and loop in the free heap this board has, and the on-glass suite reads both
   heaps on the board after every test (its heap trace). The C side's heap
   keeps the first rule too: what is made at its first use and kept
-  is taken at the start (the crypto engines' locks and ESP-NOW's,
-  `native/moy_net/moy_wifi.c`, which also makes the fetch client's table
-  and the updater's state, `moy_ota_reserve`; the console's,
+  is taken at the start (the station's lasting blocks, lwIP's task and the
+  crypto engines' locks among them, `moy_wifi_reserve`, and ESP-NOW's lock,
+  `native/moy_net/moy_wifi.c`; the fetch client's table and the updater's
+  state, `moy_ota_reserve`; the console's,
   `native/moy_kernel/moy_kernel.c`'s `app_main`; newlib's `struct tm` of
   the VM's task, `moy_kernel_reserve`),
   lwIP's TCP control blocks are slots of the image, in internal .bss here
@@ -52,7 +53,12 @@ chip changes.
   (`firmware/web_runner/worker.js`, A BOARD TOO BUSY FOR A BATCH). The
   station sends no aggregates, whose block-ack records the driver makes
   mid-session, again after every rejoin (`sdkconfig.board`, NO TRANSMIT
-  AGGREGATION). The WiFi/lwIP window set the XIAO takes is left
+  AGGREGATION). A block the driver makes mid-session that no setting
+  takes away, the new key of each group-key rekey the access point sends,
+  lands in a hole of 1 to 2 KB the start cuts last at the foot of the free
+  run, which a block of a few bytes keeps apart from the run for good
+  (`native/moy_kernel/moy_kmem.c`, THE LANDING; THE HEAP'S SHAPE's rule 4):
+  cut from the run instead, one key split it until the next reset. The WiFi/lwIP window set the XIAO takes is left
   out for the same reason (`boards/MOYBYTE_C3_ZERO/sdkconfig.board`).
 - **A C module runs in place.** With no PSRAM to relocate it into, its
   text stays in its code-area extent and only its data, bss and GOT take

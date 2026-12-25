@@ -101,6 +101,13 @@
 // in: measured on the T-Deck 2026-11-04, Brick Siege collected once in 120 s
 // on the stock 1 MB step and on this one, three times on a 256 KB step.
 #define MOYBYTE_GC_GROW_MAX                 (512 * 1024)
+// A heap that keeps a quarter of the step free, in pieces too small for the
+// request, grows by one PSRAM page instead (tools/patch_gc_grow_step.py, #389).
+#define MOYBYTE_GC_GROW_GAP                 (64 * 1024)
+// A request of a PSRAM page or more that a collect cannot place grows an
+// area of its own size, which no smaller request is placed in and the sweep
+// frees once the request's object dies (tools/patch_gc_solo.py, #389).
+#define MOYBYTE_GC_SOLO_MIN                 (64 * 1024)
 // An area grown while a run reserves (a compiled or native cart's) whose free
 // tail reaches an eighth of the growth step gives that tail back at a sweep
 // (tools/patch_gc_shrink_tail.py, THE LENT AREAS, #386).
@@ -257,3 +264,8 @@
 // a CoreS3 (2026-12-05), and the UI tree's walk stops 2 KB over MicroPython's
 // stack limit (native/moy_uitree/modmoy_uitree.c, UIT_STACK_RESERVE).
 #define MICROPY_TASK_STACK_SIZE             (20 * 1024)
+
+// THE REGION (native/moy_kernel/moy_kmem.h), the kernel's blocks that last:
+// its high water over a full suite plus a fifth, in
+// whole 16 KiB (the readings: #456).
+#define MOY_KPOOL_REGION                    (480u * 1024u)

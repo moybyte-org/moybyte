@@ -25,7 +25,7 @@ static uint32_t next(void) {
 // The model: what each source holds, and the union's edges.
 typedef struct {
     uint32_t h;
-    uint32_t held;
+    uint32_t held, seen;
     uint8_t player;
     int32_t key;
     uint16_t q[MOY_INPUT_KEYQ];
@@ -119,6 +119,7 @@ static void step(moy_input_t *t, uint8_t nb) {
                 CHECK(rc == MOY_INPUT_BAD);
             } else {
                 CHECK(rc == MOY_INPUT_OK);
+                src[s].seen |= on ? (1u << b) & ~src[s].held : 0;
                 src[s].held = on ? (src[s].held | (1u << b)) : (src[s].held & ~(1u << b));
             }
             break;
@@ -155,7 +156,8 @@ static void step(moy_input_t *t, uint8_t nb) {
                 if (src[i].queued) {
                     model_key(i, model_dequeue(&src[i]));
                 }
-                held |= src[i].held;
+                held |= src[i].held | src[i].seen;
+                src[i].seen = 0;
             }
             m_pressed = held & ~m_last;
             m_last = held;
@@ -169,7 +171,7 @@ static void step(moy_input_t *t, uint8_t nb) {
         case 8:
             moy_input_release_all(t);
             for (int i = 0; i < nsrc; i++) {
-                src[i].held = 0;
+                src[i].held = src[i].seen = 0;
             }
             m_held = 0;
             break;

@@ -69,6 +69,16 @@ static bool native_perm(const char *v, const char *e) {
     return false;
 }
 
+// A permission a compiled or native game holds with no VM: `full_access`,
+// which every native cart asks for (the SDK's check refuses one without it)
+// and which decides only whether an unsigned module loads; and a folder grant
+// ("files:<folder>"), which the run reads through its files, whose mounts the
+// run's open registered in C (native/moy_store/moy_files.h, A FOLDER GRANT).
+static bool module_perm(const char *v, const char *e) {
+    return *v == '"' && ((e - v > 8 && memcmp(v + 1, "files:", 6) == 0)
+                         || moy_json_str_is(v, e, "full_access", 11));
+}
+
 // A permission a compiled app may hold VM-free: one whose role's rows it
 // imports are C-served (its imports decide, below). "files:<folder>" is files.
 static bool role_perm(const char *v, const char *e) {
@@ -109,10 +119,11 @@ static bool declares(const moy_cat_entry_t *e, const char *name) {
 }
 
 // The extensions whose data the Python console hands a compiled run before
-// its load (device/moycore_glue.py's WasmRun), and the prefs, whose grant the
-// Player makes: a cart declaring one keeps the VM, its extension named as the
+// its load (device/moycore_glue.py's WasmRun), its event world's settings among
+// them, and the prefs, whose grant the Player makes: a cart declaring one keeps the VM, its extension named as the
 // import.
-static const char *const VM_EXTS[] = { "moybyte.scenes", "moybyte.images", "moybyte.prefs" };
+static const char *const VM_EXTS[] = { "moybyte.scenes", "moybyte.images", "moybyte.prefs",
+                                      "moybyte.world" };
 
 typedef struct {
     char *imp;
@@ -237,8 +248,9 @@ static uint8_t verdict(const char *path, const moy_cat_entry_t *e, uint32_t flag
     if (!app && (e->type.v == NULL ? !e->spec : !str_is(e->type, "game"))) {
         return MOY_PLAY_WHY_TYPE;
     }
-    // 3: the native set, or none at all; for a compiled app also the
-    // permissions of roles and device leases, whose rows it imports decide.
+    // 3: the native set, or none at all; for a native or compiled game also
+    // `full_access` and a folder grant; for a compiled app also the permissions of roles and device
+    // leases, whose rows it imports decide.
     if (e->permissions.v != NULL) {
         if (*e->permissions.v != '[') {
             return MOY_PLAY_WHY_PERM;
@@ -247,7 +259,8 @@ static uint8_t verdict(const char *path, const moy_cat_entry_t *e, uint32_t flag
         const char *k, *ke, *v, *ve;
         moy_json_iter(&it, e->permissions.v, e->permissions.e);
         while (moy_json_next(&it, &k, &ke, &v, &ve)) {
-            if (!native_perm(v, ve) && !(app && (role_perm(v, ve) || lease_perm(v, ve)))) {
+            if (!native_perm(v, ve) && !((elf || wasm) && module_perm(v, ve))
+                && !(app && (role_perm(v, ve) || lease_perm(v, ve)))) {
                 return MOY_PLAY_WHY_PERM;
             }
         }

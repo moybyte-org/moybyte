@@ -60,16 +60,17 @@
 //
 // THE BUS runs full speed at most (the P4's patched host,
 // patches/p4_usb_host_fsls_only.patch and p4_usb_host_fsls_reset.patch, at
-// power-on and at each port reset): its OTG controller has no split
-// transactions, so a full-speed keyboard behind a high-speed hub would never
-// be reached. ESP-IDF's external hub driver takes a hub itself (no client
-// sees it), and its devices come to this driver as any device does. On the
-// Guition P4 a powered USB 3.0 hub, the LC-Power LC-HUB-U3-4-C, enumerates
-// at full speed, but every one of its four ports, the two with nothing in
-// them too, reports a low-speed device connected (wPortStatus 0x0301), and
-// no reset ever enables one (2026-12-01, the hub driver's DEBUG trace): the
-// hub reports no real port at a full-speed upstream. What works there is
-// one device on the port, a composite receiver's interfaces all read. On the
+// power-on and at each port reset): ESP-IDF's host driver makes no split
+// transactions, though the P4's controller can (its GHWCFG2 has SingPnt
+// clear), so a full-speed keyboard behind a high-speed hub would never be
+// reached. ESP-IDF's external hub driver takes a hub itself (no client sees
+// it), and its devices come to this driver as any device does. A hub's empty
+// port may claim a low-speed device (wPortStatus 0x0301) that no reset
+// enables: the LC-Power LC-HUB-U3-4-C's do. On the Elecrow P4 the hub driver
+// gives such a port up and goes on to the next, and a Logitech receiver
+// (046d:c53f) on that hub's port 3 is read (2026-12-22). Every port of the
+// same hub, the receiver's too, claimed one on the Guition P4 (2026-12-01)
+// and on the Elecrow until the hub was unplugged and plugged in again. On the
 // Waveshare a USB 2.0 hub comes up at full speed and its
 // Logitech receiver (046d:c53f) is read behind it (2026-12-05). An S3's OTG
 // controller is full speed alone, so a hub on it is at full speed unpatched.

@@ -111,6 +111,18 @@ EM_JS(int, web_open, (const uint8_t *bytes, uint32_t len, char *err, int errlen)
     return 1;
 });
 
+// A copy of one of the browser's big files (worker.js, THE BIG FILES): 0, or -1
+// for a file whose bytes are here, which the caller copies.
+EM_JS(int, web_clone, (const char *src, const char *dst), {
+    return Module.moyClone && Module.moyClone(UTF8ToString(src), UTF8ToString(dst)) ? 0 : -1;
+});
+
+int moy_fs_clone(const char *src, const char *dst);
+int moy_fs_clone(const char *src, const char *dst)
+{
+    return web_clone(src, dst);
+}
+
 EM_JS(void, web_bind, (void *binding), {
     Module.moyEngine.bind(binding);
 });
@@ -121,6 +133,20 @@ EM_JS(int, web_hook, (int hook, float dt, char *err, int errlen), {
     stringToUTF8(why, err, errlen);
     return 1;
 });
+
+EM_JS(int, web_event, (int32_t id, int32_t self, int32_t other, char *err, int errlen), {
+    var why = Module.moyEngine.event(id, self, other);
+    if (why === null) return 0;
+    stringToUTF8(why, err, errlen);
+    return 1;
+});
+
+// A compiled cart's `world_event` (native/moycore/moycore_world_wasm.h).
+int moy_wasm_session_event(int32_t id, int32_t self, int32_t other, char *err, size_t errlen);
+int moy_wasm_session_event(int32_t id, int32_t self, int32_t other, char *err, size_t errlen)
+{
+    return web_event(id, self, other, err, (int)errlen);
+}
 
 // A compiled app's canvas draw (native/moy_uitree/moy_uitree_wasm.c): its
 // exported `_uitree_draw(node, x, y, w, h)`, called inside the frame the
@@ -185,7 +211,7 @@ static void read_module(const char *path, uint8_t **out, uint32_t *out_len)
         mp_stream_close(f);
         mp_raise_ValueError(MP_ERROR_TEXT("module file is empty, unreadable or too big"));
     }
-    uint8_t *buf = moy_kalloc((size_t)size, MOY_KMEM_LIBC);
+    uint8_t *buf = moy_kalloc((size_t)size, MOY_LIFE_KEPT, MOY_KMEM_LIBC);
     if (!buf) {
         mp_stream_close(f);
         mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("no memory for the module file"));
@@ -520,8 +546,8 @@ static mp_obj_t mod_command_start(size_t n_args, const mp_obj_t *args)
     } else {
         return cmd_answer(-3, "the module file will not read");
     }
-    cmd_t *c = moy_kalloc(sizeof *c, MOY_KMEM_LIBC | MOY_KMEM_ZERO);
-    const char **argv = moy_kalloc((argc ? argc : 1) * sizeof *argv, MOY_KMEM_LIBC | MOY_KMEM_ZERO);
+    cmd_t *c = moy_kalloc(sizeof *c, MOY_LIFE_KEPT, MOY_KMEM_LIBC | MOY_KMEM_ZERO);
+    const char **argv = moy_kalloc((argc ? argc : 1) * sizeof *argv, MOY_LIFE_BRIEF, MOY_KMEM_LIBC | MOY_KMEM_ZERO);
     if (c == NULL || argv == NULL) {
         moy_kfree(c);
         moy_kfree(argv);

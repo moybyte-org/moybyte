@@ -549,6 +549,15 @@ SRAM is the tighter of the two S3 floors, and the on-glass suite's wasm checks
 are the gate on it. The run stack's size and placement are this board's
 MOY_WASM_* settings in mpconfigboard.h, with the measurement that chose them."""
 
+[[native.shared.deny]]
+module = "moy_exec"
+why = """
+Executable memory for a native module (native/moy_elf/README.md, Code a
+module makes) rests on the P4's U-mode and PMP: a module here runs at the
+kernel's own privilege, with nothing to keep writable apart from
+executable, and the recompilers that would use it emit RV32 (#467: an
+Xtensa GBA JIT is not planned). moy_code_publish answers ENOTSUP."""
+
 [[native.shared.take]]
 module = "moy_elf"
 why = """
@@ -586,6 +595,13 @@ why = """
 The UI engine (native/moy_uitree/moy_uitree.h): a page an app's build function
 describes, drawn from C through moy_ui's verbs. Every console takes it beside
 moy_ui."""
+
+[[native.shared.take]]
+module = "moy_world"
+why = """
+The 2D event world a game opts into with the extension "moybyte.world"
+(native/moy_world/README.md). It holds nothing until such a cart runs. Every
+console takes it."""
 
 [[native.shared.take]]
 module = "moy_kernel"

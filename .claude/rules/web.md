@@ -90,8 +90,11 @@ nor those docs will warn you about:
 - **The browser draws what its boards draw: each arrangement on its board's
   metric class, in the theme's fonts and icon set** (owner, 2026-10-20: the
   browser and the boards never diverge). The handheld 320x240 declares no
-  glass, as the T-Deck declares none, and so does any page glass below the
-  desk's room (a phone, a small window: `web_boot.glass_in`); the desk declares
+  glass, as the T-Deck declares none, and so does a pointer's page glass
+  below the desk's room (a small window: `web_boot.glass_in`); a touch
+  page's glass below it (a phone) declares the Guition S3's at the S3's
+  pixel density (`board_values.TOUCH_GLASS`, `[panel] touch_glass`), the
+  handheld at that board's tap floor; the desk declares
   the P4's at the P4's pixel density at any page size
   (`layout_base.desk_diagonal_in` over `board_values.DESK_GLASS`, which
   board.toml's `[panel] desk_glass` names), so it lays
@@ -106,6 +109,40 @@ nor those docs will warn you about:
   pixel for pixel; `tests/test_web_fonts.py` names the face a seed theme lost.
   A web-only tweak to what the console draws (web_boot) is a divergence that
   test reports: the page's own chrome is the only look the browser owns.
+- **The console's clock is the browser's.** The wasm port's `time.localtime`
+  is UTC, so the page says its offset from UTC in its word to the console
+  (`tz`, minutes east, said again when summer time turns it) and
+  `PageLink.keep_time` sets that as a fixed zone (`wallclock.fixed`), unless
+  Settings chose a time zone, which wins and is the only one kept.
+- **A touch page is a touch board: the page draws no control** (#466). A
+  page whose pointer is a finger (`pointer:coarse`, or `?pad=1` on a laptop
+  with a touch screen) declares the console's
+  `touch` input (`web_boot.WEB_TOUCH_INPUTS`), so the console draws its own
+  touch pad beside or under a game (`runtime/shell/touch_pad.py`), as the
+  Guition S3 does, and the page sends its pointers. A phone's canvas is the room's shape
+  (`glassPlan`: 240 tall held sideways, 320 wide upright), so an upright
+  phone has the pad's room under a 4:3 game, and the one-cart player and
+  `?handheld=1` take that shape there too. A held finger's Paste reads the
+  browser's clipboard in the tap that lands on its row: the frame says
+  where the row is drawn (`paste_at`), since a browser hands its clipboard
+  over only inside a tap's own handler, and the row's ask (`PageLink.paste`)
+  takes what that tap read, or the console's own clipboard.
+- **A phone types on its own keyboard, and the console docks its room**
+  (owner, 2026-12-22; `console_osk.py`, THE PHONE'S OWN KEYBOARD;
+  `page_core.html`, THE PHONE'S KEYBOARD). The page focuses a hidden input
+  when a frame's `keys` says a finger's typing begins, says what the
+  keyboard covers in the glass's rows (`kb`, read off `visualViewport`: the
+  one thing a page on plain http is told, which is why the viewport says
+  `interactive-widget=resizes-visual` and not `overlays-content`; read again
+  on every move of either viewport and four times a second while the
+  keyboard is up, since Chrome lifts its address bar onto the keyboard
+  after the keyboard's own resize and announces nothing), and sends
+  what was typed as edits (`typed`). Nothing of the page resizes: `room`
+  holds the glass while the keyboard is up. Where no keyboard comes (iOS
+  outside a tap's own handler, a page nobody tapped) the page says so and
+  Moybyte's keys dock, so there is never no keyboard; Settings' Phone
+  keyboard switch chooses them for good. The console types ASCII: an
+  accented letter goes as its letter, anything else is left out.
 - **A gamepad held at the browser is a board's pad** (#254): the page polls
   the Gamepad API once a frame (`page_tail.js`, `GP_BTN`: the standard
   mapping by place, bottom A and right B) and holds buttons of its own
@@ -148,9 +185,7 @@ nor those docs will warn you about:
   over the page's top, so there, and wherever the browser has none, the
   system menu offers Add to Home Screen, whose card has the steps, beside
   any Full screen, until the page runs as the app (`navigator.standalone`,
-  `display-mode`), which shows neither. That strip is why the page's own
-  controls keep out of the top corners (the burger and the keyboard summon
-  sit at the bottom of a landscape phone's margins) and why an iPhone's
+  `display-mode`), which shows neither. That strip is why an iPhone's
   element full screen takes a 50-pixel top inset (`html.iosfs`). The manifest and Moy's icons are `tools/web_app.py`'s,
   written beside the page by both builds and named in the webhost's ASSETS
   table, so a board serves them too; the page's head carries iOS's tags and
@@ -225,6 +260,38 @@ nor those docs will warn you about:
   before a system cart shipped would ever see it; without the second, an app
   kept from an older console runs its old manifest on the new one (Notes'
   `files:docs` after the folders took their names: no `files`, a NameError).
+- **A person's big file never enters the page's memory** (worker.js, THE BIG
+  FILES): in a page that keeps its own files, a file of `moy_sync.BIG` or
+  more under the shared folders stays in OPFS or IndexedDB, and the VFS holds
+  its name, size and date over the store's File. What bites:
+  - **Read it by stat and by the piece, never whole to look at it.** A
+    `read()` in the console brings all of it into the VM's heap, which is what
+    froze a page with a disc in its store. `StoreWatcher` passes one by its
+    size (`keeps`).
+  - **Its rename, move, copy and delete are the worker's to follow**
+    (`bigPump`, from the VFS's nodes), not the sweep's: no batch names one. C
+    that copies a file asks `moy_fs_clone` first, so the copy is the
+    storage's too.
+  - **A File dies with its path.** Whatever moves a file in the store gives
+    the node its new File with the loop held (`still`); a write in place kills
+    it too, so new bytes land through `moy_store.keepFile`, poured beside
+    the stores and moved in. In a second tab a file the first one moved or
+    deleted fails to read (EIO) until that tab loads again.
+  - **IndexedDB holds a big file as a Blob, never as an array**
+    (`moy_store.mjs`, `idbData`): a listing reads every row it lists. The
+    first start over a store of arrays makes them Blobs (`idbBlobs`).
+  - **A small file the wire cannot carry is kept by its bytes** by the same
+    call (`StoreWatcher.take_kept`): a cartridge of 32 KB, a recording. The
+    worker answers each (`sync_landed`), and a renamed one's old name goes
+    only then: a full storage keeps the old file.
+- **A page never writes over, nor deletes, what its board did not send it
+  whole.** A pull answers null for such a file (`moy_webhost.c`, THE PULLS: not
+  UTF-8 to its last byte, past `FILE_MAX`, a card error), perhaps after a value
+  cut short under the same name, and the watcher keeps the name in `theirs`.
+  A new way for a file's bytes to reach the page answers null the same way
+  where they are not all there. A deletion that came in one sweep with a new
+  file waits until that file has landed, and stays home if it was refused or
+  no batch carries it (`moy_sync_watch.py`, NOTHING THE FAR SIDE HOLDS).
 - **A channel's site keeps its own storage.** The stable site (`/`) and the
   dev site (`/dev/`, both from `tools/site_local.sh`) share the
   origin os.moybyte.com, so they share its OPFS. So does My consoles
@@ -255,7 +322,7 @@ nor those docs will warn you about:
   applies them only where the console lands on the desk, so in console mode
   (a phone) the visit lands on the home (the site's one embedded console
   passes all four and lays itself out from its frame, the desk's aspect on
-  a wide page and the handheld's 4:3 on a phone, with no tiers to pick). The framed player posts
+  a wide page and the upright handheld's 2:3 on a phone, with no tiers to pick). The framed player posts
   `{moyChrome}` and, at its first painted frame, `{moyLive}`; a page that
   played the boot animation before it framed the player hands its clock over
   in the address (`?startat=<epoch ms>`, the animation's moment 0 on the wall
@@ -293,7 +360,22 @@ nor those docs will warn you about:
   `{"v": 2, "root": "files"}` — the bump is what makes a board flashed before it
   REFUSE the batch instead of writing `Pictures/…` into its carts store. A files
   path must start with a shared folder (`moy_store_base.SHARED_FOLDERS`), which
-  is the one rule keeping `.history/` and `.Trash/` home in both directions.
+  is the one rule keeping the files of `.history/` and `.Trash/` home in both
+  directions.
+- **The Trash is the store of record's** (`trash_link.py`, whose docstring has
+  the ops). The files layer logs what each of its verbs did to the page's
+  Trash (`moy_uf_trash_log`), and the same move is made on the board, or in
+  the browser's storage, by name: no byte crosses. The page shows a board's
+  Trash (`GET /trash.json`) by empty stand-ins, and a Restore of one pulls
+  that file alone (`GET /files.json?f=`). Moves go before any other change and
+  a move refused leaves the file where it was, on both sides.
+  - **What cannot go into the Trash is asked about first** ("Delete for
+    good?", the console's own confirm): a move the board refuses, and any on a
+    board with no Trash (`null`: an image that denies `moy_app`, and the
+    files layer with it; the Zeros take it).
+    Firmware that answers 404 gets the plain delete, final there.
+  - A cart has no Trash on any console, so the page's delete of one asks
+    first and is final, as the board's own is.
 - **The console's own documents are a THIRD root** (`moy_sync.SYSTEM_ROOT`,
   owner 2026-10-20): `system/settings` (the theme, every Setting and the
   apps' prefs, the achievements process's badges row among them), the edited
@@ -441,7 +523,7 @@ nor those docs will warn you about:
   URL, a song) the C arms for the face, which feeds it from `ws.media_net`
   (`media_link.py`) in both modes, from the byte a seek asks for (`mget`'s
   `at`). What bites:
-  - **A song never enters the VFS.** A site-mode page's songs stay in OPFS
+  - **A song never enters the VFS**, not by name either. A site-mode page's songs stay in OPFS
     (`moy_store.readAll` leaves `files/Music/*.mp3` out; a dropped MP3 is
     written there), a board-served page's on the board, read through its
     sealed `GET /media` 32 KiB a request; the worker lists either into
@@ -512,7 +594,10 @@ nor those docs will warn you about:
   console its passes are its own task's (`moy_web`, THE SERVER'S TASK), so no
   frame waits on a page, a pairing or a slow client: a connection waits in
   the task's set until its bytes come, its head within `MOY_HTTP_RECV_MS`
-  and its body within `MOY_HTTP_BODY_MS` of it. `device/moy_webhost.py`
+  and its body within `MOY_HTTP_BODY_MS` of it. What the page writes into
+  the internal flash runs on the VM's task (`moy_vol.h`, THE WRITER'S TASK):
+  the request waits `MOY_WEB_DEFER_MS` for it, then answers 503 with nothing
+  written, which the page sends again. `device/moy_webhost.py`
   is its Settings contract and answers the routes the VM owns (`/run`,
   `/update`), which the C parks for the frame's poll to take; the Zero's `/gpio` is
   the C's own route over its pin table, and its setup form rides the same
@@ -575,7 +660,8 @@ nor those docs will warn you about:
   SSH's is off until turned on on a console too). Its connection screen is
   how a browser pairs, opened from the row and left back to Settings with
   the server serving. **THE TWO WRITERS** are the guard's
-  (`runtime/system/open_guard.py`, over `moy_webhost.c`'s table): what one
+  (`runtime/system/open_guard.py`, over `moy_webhost.c`'s table; an image
+  with no screen has neither the table nor `/open`): what one
   side holds open is read-only to the other. The board's Editor holds its
   cart (`moy_net.web_open`), and a page's write into it is refused "open on
   the board"; the page says what it holds (sealed `POST /open`, the
@@ -609,6 +695,20 @@ nor those docs will warn you about:
   and the page's errors (`shot /?dev=1` serves this tree's dist for the shot;
   `tools/web.py serve` serves it on a free port until stopped). It drives the
   SYSTEM Chrome through Playwright, the `web` extra: never `playwright install`.
+- **A browser test presses on what the page's state shows, and the state
+  shows a card once a key can answer it.** A card that opens by itself (a
+  join's verdict, told at a frame's tail) has no button until its first
+  frame, and a key that lands in that frame answers nothing: right for a
+  person, who has not seen it, and a dropped step for a harness that
+  pressed on first sight. So `__moyState()`'s `card` and the Wi-Fi panel's
+  (`web_boot._card`) are None until that frame (`DeleteConfirm.drawn`), and
+  a password is pasted once the panel's focus is its field
+  (`test_web_zero_wifi_e2e._asking`): a paste one frame behind the pick has
+  no field to land in. `_at_sight` acts in the turn the state first shows
+  what it waits for, which is the test that the state does not lie. A walk
+  whose every wait must come true runs strict (`browsershot`'s `strict`):
+  a wait that runs out unnoticed lets every later key land one stop off,
+  and the failure reads as the last step's.
 - **The p8 import is UPSTREAM of us, BOTH halves.** SPEC.md says what a
   converted cart MEANS, so corrections are worked out in moy-spec and travel
   HERE — and once they did not: upstream fixed a pitch offset, our hand-copy

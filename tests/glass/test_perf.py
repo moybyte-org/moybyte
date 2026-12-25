@@ -113,6 +113,7 @@ def test_perf_start_probe(board):
     finally:
         st.end()
     perf.RUN.start = {k: dict(v) for k, v in st.metrics.items()}
+    keep_sites("start", st)
     worse = perf.gate(st, taken)
     assert not st.errors.get("sram"), st.errors["sram"]
     assert st.metrics["desk idle fps"]["value"] == 0, st.metrics["desk idle fps"]
@@ -124,8 +125,9 @@ def test_perf_start_probe(board):
 @needs("console")
 def test_perf_roster(board):
     """The #66 roster's drawn fps and frame ms (but the probe's cart), the
-    window drag where windows are and Jet Teapot uncapped where the compiled
-    tier is, each within its history band."""
+    window drag where windows are, the UI tree's pages (#352: a page's open,
+    its scroll, press to glass, a long list's scroll) and Jet Teapot
+    uncapped where the compiled tier is, each within its history band."""
     import p4_perf
     st = perf.stage(board)
     taken = perf.Taken(st)
@@ -135,6 +137,7 @@ def test_perf_roster(board):
     try:
         if st.windowed:
             taken.phase("window drag", st.drag)
+        taken.phase("tree pages", st.tree_pages)
         st.put_back(roster)
         pushed = st.push_fixtures(roster)
         tiles = st.tiles()
@@ -158,7 +161,8 @@ def test_perf_p8_bench(board):
     """The PICO-8 bench (tools/p8_bench.py): each cart this machine's corpus
     holds, imported, driven into play by its scenario and measured uncapped
     as a roster cart, within its history band; one the corpus lacks is
-    ABSENT, its metrics None and gating nothing."""
+    ABSENT, its metrics None and gating nothing. With none held the test
+    skips."""
     import p8_bench
     st = perf.stage(board)
     taken = perf.Taken(st)
@@ -172,6 +176,43 @@ def test_perf_p8_bench(board):
         st.end()
     worse = perf.gate(st, taken)
     assert not worse, perf.worse_text(worse)
+    perf.skip_absent(st, "p8_absent", len(p8_bench.BENCH))
+
+
+@needs("console", "elf")
+def test_perf_retro_bench(board):
+    """The Retro bench (tools/retro_bench.py): one homebrew ROM a system,
+    opened with Retro and measured on the native tier, within its history
+    band; a system this checkout lacks a module or a ROM for is ABSENT,
+    its metrics None and gating nothing, and with none present the test
+    skips. What the console holds at the idle
+    desk after the bench, against before, is a condition of the record."""
+    import retro_bench
+    st = perf.stage(board)
+    taken = perf.Taken(st)
+    st.begin()
+    try:
+        run = st.retro_absent()
+        if run:
+            before = st.warm_memory()
+            for entry in run:
+                label = retro_bench.label(entry)
+                with perf.lock(label):
+                    taken.phase(label, lambda e=entry: st.retro(e))
+            st.retro_memory(before)
+    finally:
+        st.end()
+    worse = perf.gate(st, taken)
+    assert not worse, perf.worse_text(worse)
+    perf.skip_absent(st, "retro_absent", len(retro_bench.BENCH))
+    # A system that is present and drew no frame fails before it has a
+    # history too, which is all the gate holds it to.
+    failed = {}
+    for label in map(retro_bench.label, run):
+        m = st.metrics.get(label + " fps") or {}
+        if label in st.errors or not m.get("value"):
+            failed[label] = st.errors.get(label, "drew no frame")
+    assert not failed, failed
 
 
 @needs("console")
@@ -250,6 +291,10 @@ def end_probe(board):
             taken.phase("window drag", st.drag)
         perf.RUN.conditions["end"] = {k: st.conditions.get(k)
                                       for k in ("wifi_held", "sram_tasks")}
+        keep_sites("end", st)
+        # the last thing read: it drops the caches everything above drew with
+        if glass.has("caches"):
+            taken.phase("room dropped", st.room_dropped)
     finally:
         st.end()
     for name, m in st.metrics.items():
@@ -259,15 +304,22 @@ def end_probe(board):
     perf.RUN.metrics.update(perf_drift.metrics(perf.RUN.start, st.metrics))
     perf.RUN.metrics.update({SESSION + name: dict(st.metrics[name]) for name in LEDGER + FELT
                              if name in st.metrics})
-    perf.RUN.metrics.update({perf_pass.END + name: dict(st.metrics[name])
-                             for name in perf_pass.ROOM_END if name in st.metrics})
+    perf.RUN.metrics.update(perf_pass.end_metrics(
+        st.metrics, perf_pass.ROOM_END + (perf_pass.ROOM_DROPPED,) + KMEM_END))
     # less what the suite's checks made the ledger count on purpose (perf.forcing)
-    for name, key, _u, _g in perf_pass.LEDGER_SPEC:
-        m = perf.RUN.metrics.get(SESSION + name)
-        if key in perf.RUN.forced and m is not None and m.get("value") is not None:
-            m["value"] -= perf.RUN.forced[key]
-    perf.RUN.conditions["forced"] = dict(perf.RUN.forced)
+    perf.subtract_forced(perf.RUN.metrics, board, SESSION)
     return st.metrics
+
+
+def keep_sites(when, st):
+    """The probe's PSRAM census by function (perf_pass.Stage.kmem) kept for
+    the residue, and in the record's conditions with THE MARK's table."""
+    if st.late is not None:
+        perf.RUN.late[when] = st.late
+        perf.RUN.conditions["kmem late " + when] = {"lost": st.late[0], "rows": st.late[1]}
+    if st.sites is not None:
+        perf.RUN.sites[when] = (st.sites, st.sites_named)
+        perf.RUN.conditions["kmem sites " + when] = st.sites
 
 
 def drifted(end, names):
@@ -298,6 +350,11 @@ LEDGER = tuple(name for name, _k, _u, _g in perf_pass.LEDGER_SPEC)
 # What the session cost what the person feels, read at its end: a modal's
 # first frame, opened and closed, and a window's drag (where windows are).
 FELT = ("modal open frame", "modal close frame", "window drag fps", "window drag frame")
+
+# The region's figures the end probe records again as `end <name>`
+# (native/moy_kernel/memory_lifetimes_2026-12.md, THE GUARDS): what the session made it
+# take and miss.
+KMEM_END = ("kpool high", "kpool misses")
 
 RATES = ("desk idle fps", "desk idle loop", "%s fps" % perf.PROBE_CART,
          "%s frame" % perf.PROBE_CART)
@@ -359,12 +416,15 @@ def test_perf_drift_ledger(end_probe):
 
 @needs("console")
 def test_perf_drift_room(end_probe):
-    """Every heap's free bytes, largest block and room at the session's end
-    (perf_pass.ROOM_END), each within its band of the board's history: a
+    """Every heap's free bytes and largest block at the session's end
+    (perf_pass.ROOM_END), and PSRAM's room with the caches dropped
+    (perf_pass.ROOM_DROPPED), each within its band of the board's history: a
     heap whose free total holds while its room falls is cut into pieces too
     small for what a session asks of it (#389). A heap the board lacks reads
-    None."""
-    worse = perf.gate_keys([perf_pass.END + n for n in perf_pass.ROOM_END])
+    None, and PSRAM's largest block and the gc heap's longest run are
+    information."""
+    worse = perf.gate_keys([perf_pass.END + n for n in
+                            perf_pass.ROOM_END + (perf_pass.ROOM_DROPPED,)])
     assert not worse, perf.worse_text(worse)
 
 
@@ -377,3 +437,72 @@ def test_perf_drift_felt(end_probe):
     assert SESSION + "modal open frame" in names, "the modal's frame was not read"
     worse = perf.gate_keys(names)
     assert not worse, perf.worse_text(worse)
+
+
+# -- THE GUARDS (native/moy_kernel/memory_lifetimes_2026-12.md): exact, no band ------------------
+
+
+@needs("console")
+def test_perf_drift_region_takes_every_block(end_probe):
+    """The kernel's small-block pool took every block it was asked for
+    since the boot: a miss is a lasting block the general heap took
+    instead (moy_kernel.kpool()). A board with no pool reads None."""
+    misses = end_probe["kpool misses"]["value"]
+    if misses is None:
+        pytest.skip("the board keeps no small-block pool")
+    assert misses == 0, "the kernel's pool refused %d blocks since the boot (its " \
+        "high water %s KiB of %s KiB)" % (misses, end_probe["kpool high"]["value"],
+                                          end_probe["kpool size"]["value"])
+
+
+@needs("console")
+def test_perf_drift_no_run_leaves_memory(end_probe):
+    """At the session's end, no run alive, the PSRAM ledger's kinds only a
+    run holds (perf_pass.RUN_KINDS: PROCS, ELF, LANES) hold nothing, and no
+    block made after the start whose lifetime says it ends (RUN, BRIEF:
+    THE MARK, native/moy_kernel/moy_kmem.h) is alive, each named by its
+    call: a run's owners gave back all it took. A board with no ledger and
+    no mark reads None."""
+    held = {k: end_probe["psram " + k]["value"] for k in perf_pass.RUN_KINDS}
+    late = perf.RUN.late.get("end")
+    if all(v is None for v in held.values()) and late is None:
+        pytest.skip("the board keeps no PSRAM ledger and no mark")
+    left = {k: v for k, v in held.items() if v}
+    assert not left, "held at the idle desk with no run alive, KiB: %s" % left
+    if late is not None:
+        lost, rows = late
+        alive = perf_pass.ended_alive(rows)
+        assert not alive, "RUN or BRIEF blocks alive at the idle desk (function, " \
+            "bytes, lifetime): %s" % alive
+        if lost:
+            warnings.warn("%s: the mark's table had no room for %d blocks: the check "
+                          "saw the rest" % (glass.BOARD, lost))
+
+
+@needs("console")
+def test_perf_drift_residue_sites_only_shrink(end_probe):
+    """The functions whose PSRAM census grew from the start probe to the
+    end probe (the residue: blocks a session made and kept) are on the
+    board's pinned list (tests/glass/residue_pins.py): a site not on it
+    fails, a new residue; a pinned one this session did not find warns,
+    naming itself, so its pin is removed by hand. A board with no census
+    skips; one with no pin yet records its list."""
+    from glass import residue_pins
+    if "start" not in perf.RUN.sites or "end" not in perf.RUN.sites:
+        pytest.skip("the board keeps no PSRAM census")
+    (start, named), (end, named_end) = perf.RUN.sites["start"], perf.RUN.sites["end"]
+    if not (named and named_end):
+        pytest.skip("no symbols for this board's image: %s"
+                    % perf.RUN.conditions.get("kmem symbols"))
+    found = perf_pass.residue(start, end)
+    perf.RUN.conditions["residue"] = {k: [start.get(k, [0, 0, 0]), end[k]] for k in found}
+    print("%s residue: %s" % (glass.BOARD, perf.RUN.conditions["residue"]))
+    pinned = residue_pins.PINS.get(glass.BOARD)
+    if pinned is None:
+        pytest.skip("no residue pin for %s yet; this session's: %s" % (glass.BOARD, found))
+    new, gone = perf_pass.residue_verdict(found, pinned)
+    if gone:
+        warnings.warn("%s: pinned residue sites this session did not find (remove "
+                      "their pins from tests/glass/residue_pins.py once fixed): %s"
+                      % (glass.BOARD, gone))
+    assert not new, "residue sites not pinned (a block a session made and kept): %s" % new

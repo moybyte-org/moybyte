@@ -31,7 +31,7 @@ PART = native_build.Part("uitree", ("moy_uitree.h", "moy_uitree_int.h", "moy_uit
                                     "moy_uitree_lang.c", "moy_uitree_walk.c", "moy_uitree_aot.c", "moy_uitree_run.c",
                                     "moy_uitree_check.c", "moy_uitree_check.h", "moy_uitree_schema.h",
                                     "moy_uitree_wasm.h", "moy_uitree_wasm_rows.h", "moy_uitree_wasm.c",
-                                    "moy_uitree_pics.c", "moy_uitree_doc.h", "moy_uitree_doc.c", "moy_png.h",
+                                    "moy_uitree_pics.c", "moy_uitree_items.c", "moy_uitree_doc.h", "moy_uitree_doc.c", "moy_png.h",
                                     "moy_png.c", "moy_img.h"),
                           (_DIR, os.path.join(native_build.ROOT, "native", "moy_png"),
                            os.path.join(native_build.ROOT, "native", "moy_store")))
@@ -47,7 +47,7 @@ def _addr(words, n):
     return words.buffer_info()[0]
 
 _SIGS = (
-    ("uit_new", [], _P),
+    ("uit_new", [c.c_int], _P),
     ("uit_free", [_P], None),
     ("uit_error", [_P], _S),
     ("uit_error_code", [_P], _S),
@@ -62,6 +62,11 @@ _SIGS = (
     ("uit_action", [_P, _S, _S, _S, _S, _I, _I, _S, _S], _I),
     ("uit_letter", [_P, _I], _I),
     ("uit_role_keys", [_P, _I, _I], _I),
+    ("uit_items_keys", [_P, _I, _I, _I, _P], _I),
+    ("uit_items_point", [_P, _I, _I, _I, _I], _I),
+    ("uit_items_back", [_P], _I),
+    ("uit_page_game", [_P, _P], _I),
+    ("uit_digest", [_P, c.c_uint32], c.c_uint32),
     ("uit_labels", [_P, _S, _S, _Z, _S, _Z], _I),
     ("uit_derive", [_P, _I, _S, _I], _I),
     ("uit_derive_settle", [_P], _I),
@@ -83,7 +88,11 @@ _SIGS = (
     ("uit_set_num", [_P, _I, c.c_double], _I),
     ("uit_set_absent", [_P, _I], _I),
     ("uit_set_text", [_P, _I, _S, _Z], _I),
+    ("uit_offer_int", [_P, _I, c.c_int32], _I),
+    ("uit_offer_text", [_P, _I, _S, _Z], _I),
     ("uit_set_model", [_P, _I, _I, _S, _Z], _I),
+    ("uit_model_append", [_P, _I, _I, _S, _Z], _I),
+    ("uit_model_row", [_P, _I, _I, _S, _Z], _I),
     ("uit_get_int", [_P, _I], c.c_int32),
     ("uit_get_text", [_P, _I, c.POINTER(_Z)], c.POINTER(c.c_char)),
     ("uit_get_cell", [_P, _I, _I, _I], c.c_char_p),
@@ -276,7 +285,7 @@ class Engine:
     `moy_uitree.Engine` has, name for name: the front end
     (runtime/uitree/uitree_c.py) drives either."""
 
-    def __init__(self):
+    def __init__(self, lasting=False):
         from runtime.moy_ui_face import moy_ui_sink_t
         self._L = L = lib()
         if not getattr(L, "_uit_sink", False):
@@ -284,7 +293,7 @@ class Engine:
             L.moy_ui_sink_row.restype = c.c_int
             L._uit_sink = True
         self._Sink = moy_ui_sink_t
-        self._e = L.uit_new()
+        self._e = L.uit_new(1 if lasting else 0)
         self._ev = (c.c_int32 * 3)()
         self._buf = c.create_string_buffer(512)
         self._lent = None
@@ -343,6 +352,21 @@ class Engine:
 
     def role_keys(self, pad, key):
         return self._L.uit_role_keys(self._e, pad, key)
+
+    def items_keys(self, dx, dy, confirm, box):
+        return self._L.uit_items_keys(self._e, dx, dy, confirm, _addr(box, 4))
+
+    def items_point(self, x, y, press, down):
+        return bool(self._L.uit_items_point(self._e, x, y, 1 if press else 0, 1 if down else 0))
+
+    def items_back(self):
+        return bool(self._L.uit_items_back(self._e))
+
+    def page_game(self, out):
+        return bool(self._L.uit_page_game(self._e, _addr(out, 6)))
+
+    def digest(self, h):
+        return self._L.uit_digest(self._e, h)
 
     def labels(self, name, keys, words):
         return self._L.uit_labels(self._e, b(name), keys, len(keys), words, len(words))
@@ -417,8 +441,29 @@ class Engine:
         raw = b(v)
         return self._L.uit_set_text(self._e, slot, raw, len(raw))
 
+    def offer(self, slots, keys, got, moved):
+        L, e, n = self._L, self._e, 0
+        for i in range(len(slots)):
+            v = got[keys[i]]
+            if isinstance(v, str):
+                raw = b(v)
+                r = L.uit_offer_text(e, slots[i], raw, len(raw))
+            else:
+                r = L.uit_offer_int(e, slots[i], int(v))
+            if r < 0:
+                return r
+            moved[i] = r
+            n += r
+        return n
+
     def set_model(self, slot, n, raw):
         return self._L.uit_set_model(self._e, slot, n, raw, len(raw))
+
+    def model_append(self, slot, n, raw):
+        return self._L.uit_model_append(self._e, slot, n, raw, len(raw))
+
+    def model_row(self, slot, row, raw):
+        return self._L.uit_model_row(self._e, slot, row, raw, len(raw))
 
     def get_int(self, slot):
         return self._L.uit_get_int(self._e, slot)
@@ -488,7 +533,7 @@ class Engine:
         self._L.uit_set_scale(self._e, int(scale))
 
     def set_app(self, app):
-        self._L.uit_set_app(self._e, 1 if app else 0)
+        self._L.uit_set_app(self._e, int(app))
 
     def panes_set(self, du, pane_cur, mouse, clock):
         self._L.uit_panes_set(self._e, du, b(pane_cur or ""), 1 if mouse else 0, clock & 0xffffffff)

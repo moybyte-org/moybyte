@@ -25,7 +25,12 @@
 // Nothing here allocates or blocks a foreign writer: the ring and the state
 // are behind one spinlock, and the writer's half is IRAM-safe, so any
 // context may write; it drains only while the cache is on. Only the console
-// waits, for one foreign burst at most.
+// waits, for one foreign burst at most, and for another task's write.
+//
+// THE GIL. Python's threads print too, and one waits for the wire with the GIL
+// held where its write is short. So nothing that has the wire takes the GIL: a
+// long write lets it go before the wire and has it back after. Taken inside,
+// as the port's own writer takes it, the two waited for each other for good.
 
 #ifndef MOY_CONLINE_H
 #define MOY_CONLINE_H
@@ -50,6 +55,8 @@
 void moy_conline_init(void);
 // One write of the console's, through `write`; answers what `write` did.
 size_t moy_conline_console(const char *s, size_t n, size_t (*write)(const char *, size_t));
+// The console's wire itself (moy_kernel.c), which takes no lock.
+size_t moy_k_wire(const char *s, size_t n);
 // Foreign bytes, from any context.
 void moy_conline_foreign(const char *s, size_t n);
 // printf's shape, for a foreign writer that formats (the engine's BH_VPRINTF).

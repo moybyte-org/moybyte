@@ -1,0 +1,297 @@
+"""A game's unsaved progress and the ways out of it: Retro's save
+(experiments/retro_go/port/moy_rg_save.c) under the console's ends of a run
+(`Spine.end_run`, `Spine.exit_to_caller`, `Procs.launch`). A game whose
+memory changed a few frames ago, sooner than its save's rule would write it,
+is left by each door there is, and the change is in the file before the next
+cart opens and in the same game opened again. The cart is
+tests/fixtures/retro/keeper.c with the port's own save and pause row,
+built as the host's native module; experiments/retro_go/save_check.py plays
+the same over the emulators. A wasm module, a browser's, hears of no end
+but its own quit, so what it has to be is quick: a change a third of a second
+old is in the file whatever comes next.
+"""
+
+import json
+import os
+import subprocess
+
+import pytest
+
+from runtime import intents as I
+from ws_helpers import make_drv, no_unlock_banner, open_cart, quiesce
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PORT = os.path.join(ROOT, "experiments", "retro_go", "port")
+SOURCES = [os.path.join(ROOT, "tests", "fixtures", "retro", "keeper.c"),
+           os.path.join(PORT, "moy_rg_save.c"), os.path.join(PORT, "moy_rg_match.c")]
+ROM = "application/x-gameboy-rom"
+TITLE, OTHER = "Keeper", "Star Catcher"
+N = 32768
+DT = 1 / 30
+
+
+@pytest.fixture(scope="module")
+def module(tmp_path_factory):
+    from tools import elf_cart
+    if not elf_cart.available("host"):
+        pytest.skip("no host C compiler")
+    out = str(tmp_path_factory.mktemp("keeper") / "main.host.elf")
+    return elf_cart.build_module(SOURCES, "host", out, cflags=["-I", PORT],
+                                 signed=False, cart=True)
+
+
+@pytest.fixture(scope="module")
+def wasm(tmp_path_factory):
+    from runtime import moy_wasm
+    from tools import jet_cart
+    sdk = jet_cart.wasi_sdk()
+    if sdk is None or not moy_wasm.available():
+        pytest.skip("no wasi-sdk, or no host wasm tier")
+    out = str(tmp_path_factory.mktemp("keeper_wasm") / "main.wasm")
+    subprocess.run(
+        [os.path.join(sdk, "bin", "clang"), "--target=wasm32-wasip1", "-mexec-model=reactor",
+         "--sysroot=" + os.path.join(sdk, "share", "wasi-sysroot"), "-O2", "-w",
+         "-Wl,--initial-memory=262144", "-Wl,--max-memory=262144",
+         "-Wl,--export=__stack_pointer", "-I", os.path.join(ROOT, "sdk", "include"),
+         "-I", PORT, "-o", out] + SOURCES + [os.path.join(PORT, "moy_wasi.c")], check=True)
+    return out
+
+
+class _Console:
+    """A console with the cart on its shelf, `module` its host's native
+    module, or its wasm one, as a page's is."""
+
+    def __init__(self, tmp_path, module, **kw):
+        import app_perms
+        import shutil
+        from runtime import host_app
+        root = tmp_path / "carts"
+        host_app.moy_carts.ensure_dirs(str(root))
+        cart = root / "keeper.moy"
+        cart.mkdir()
+        self.tier = "WasmRun" if module.endswith(".wasm") else "ElfGame"
+        native = [] if self.tier == "WasmRun" else ["host"]
+        man = {"format": "moy-3", "title": TITLE, "id": "local.keeper", "runtime": "wasm",
+               "main": "main.wasm", "memory": 4, "canvas": "320x240", "input": ["buttons"],
+               "writable": ["saves/"], "extensions": ["moybyte.app"],
+               "moybyte": {"type": "game", "native": native, "permissions": [], "handles": [ROM],
+                           "modules": {"main": {"types": [ROM], "native": native}}}}
+        (cart / "manifest.json").write_text(json.dumps(man))
+        (cart / "main.wasm").write_bytes(b"\0asm\1\0\0\0")
+        shutil.copy(module, str(cart / os.path.basename(module)))
+        self.kept = tmp_path / "apps" / "keeper"
+        self.ws = ws = no_unlock_banner(host_app.build_workstation(str(root), **kw))
+        if ("elf" if native else "wasm") not in ws.runtimes:
+            pytest.skip("no host tier for the module")
+        ws.consent.opt(app_perms.app_id(man), "full_access", True)
+        quiesce(ws)
+        for i in range(2):
+            ws.carts_store.save_file("roms", "rom%d.gb" % i, bytes([i]) * 64, ws.carts_root)
+        self.drv = make_drv(ws)
+        I.INTENTS.reset()
+        self.frames()
+
+    def frames(self, n=3):
+        for _ in range(n):
+            self.drv.frame(DT)
+            assert self.ws.run.player.cart_error is None, self.ws.run.player.cart_error
+
+    def key(self, name):
+        self.drv.press(name)
+        self.frames(2)
+
+    def library(self):
+        open_cart(self.ws, TITLE)
+        self.frames()
+        assert self.on_library()
+
+    def pick(self, rom=0):
+        """The library opens a ROM; the count its game shows."""
+        assert I.INTENTS.open_with(self.ws.run.player.pid, "Roms/rom%d.gb" % rom)
+        for _ in range(120):            # its first update puts its row up
+            self.frames(1)
+            if self.ws.run.player.menu:
+                break
+        self.frames()
+        c = self.ws.cart
+        assert str(c.get("opened") or "").endswith("/Roms/rom%d.gb" % rom)
+        assert type(self.ws.run.player.lua).__name__ == self.tier
+        return self.ws.run.canvas.pix(0, 0)
+
+    def on_library(self):
+        c = self.ws.cart
+        return (c is not None and c.get("title") == TITLE and not c.get("opened")
+                and self.ws.wm.top_is_player() and self.ws.run.player.lua is not None
+                and self.ws.run.canvas.pix(0, 0) == 15)
+
+    def saved(self):
+        """The one save on the medium as its count, None with no file."""
+        files = sorted(os.listdir(str(self.kept))) if self.kept.is_dir() else []
+        if not files:
+            return None
+        assert len(files) == 1 and files[0].endswith(".sav"), files
+        got = (self.kept / files[0]).read_bytes()
+        assert got == got[:1] * N
+        return got[0]
+
+    def card(self, row):
+        ws = self.ws
+        if ws.plays_fullscreen():
+            self.drv.system_key()
+        else:
+            ws.pause.show()
+        self.frames(2)
+        assert ws.pause.open and row in ws.pause.rows, ws.pause.rows
+        for _ in range(ws.pause.rows.index(row)):
+            self.key("down")
+        self.key("a")
+
+    def opens(self):
+        """What the medium holds at each `Workstation.open` from here on."""
+        seen, was = [], self.ws.open
+
+        def opened(cart=None, *a, **k):
+            seen.append(((cart or {}).get("title"), self.saved()))
+            return was(cart, *a, **k)
+        self.ws.open = opened
+        return seen
+
+    def end(self):
+        I.INTENTS.reset()
+        self.ws.spine.exit()
+
+
+@pytest.fixture
+def hand(tmp_path, module):
+    c = _Console(tmp_path, module)
+    yield c
+    c.end()
+
+
+@pytest.fixture
+def desk(tmp_path, module):
+    c = _Console(tmp_path, module, sys_size=(1024, 600), font_scale=1, windowed=True)
+    c.ws.home.open_desk()
+    yield c
+    c.end()
+
+
+def _again(c, count):
+    """The game opened from the library again, its progress there."""
+    if not c.on_library():
+        c.library()
+    assert c.pick() == count
+
+
+@pytest.mark.parametrize("row", ["Quit", "Choose another game"])
+def test_a_row_that_leaves_for_the_library_keeps_the_save(hand, row):
+    hand.library()
+    assert hand.pick() == 0
+    for count in (1, 2):
+        hand.key("a")
+        assert hand.saved() == (count - 1 or None), "written before it was left"
+        seen = hand.opens()
+        hand.card(row)
+        for _ in range(60):
+            if hand.on_library():
+                break
+            hand.frames(1)
+        assert seen and seen[0] == (TITLE, count), "the library opened on %r" % seen
+        _again(hand, count)
+
+
+def test_the_windows_x_keeps_the_save(desk):
+    ws = desk.ws
+    desk.library()
+    ws.wm.play_in_window()
+    desk.frames()
+    desk.pick()
+    desk.key("a")
+    assert desk.saved() is None
+    ws.wm.close_window_kind("desktop")
+    assert desk.saved() == 1
+    desk.frames()
+    _again(desk, 1)
+
+
+def test_another_cart_opened_over_the_game_keeps_the_save(hand):
+    """A handheld's launch over a game that plays ends it."""
+    hand.library()
+    hand.pick()
+    hand.key("a")
+    assert hand.saved() is None
+    open_cart(hand.ws, OTHER)
+    assert hand.saved() == 1
+    hand.frames()
+    _again(hand, 1)
+
+
+def test_another_rom_opened_over_a_minimised_game_keeps_the_save(hand):
+    """A cart has one run: a ROM Files opens ends the held game first, so
+    its save is written before the ROM's own is looked for."""
+    ws = hand.ws
+    hand.library()
+    hand.pick()
+    hand.key("a")
+    hand.card("Minimise")
+    hand.frames()
+    assert len(ws.procs.list) == 1
+    open_cart(ws, "Files")
+    hand.frames()
+    seen = hand.opens()
+    assert I.INTENTS.open_with(I.SHELL, "Roms/rom1.gb")
+    hand.frames()
+    assert not ws.procs.list and str(ws.cart.get("opened")).endswith("/Roms/rom1.gb")
+    assert hand.saved() == 1, seen
+    hand.card("Quit")
+    hand.frames()
+    _again(hand, 1)
+
+
+def test_another_cart_opened_beside_a_game_on_the_desk_keeps_the_save(desk):
+    """On a desk the game goes on in its own window, its change written as
+    any that rests; closed, it is what the game opened again has."""
+    ws = desk.ws
+    desk.library()
+    ws.wm.play_in_window()
+    desk.frames()
+    desk.pick()
+    desk.key("a")
+    open_cart(ws, OTHER)
+    desk.frames()
+    assert [p.title() for p in ws.procs.list] == [TITLE]
+    ws.procs.close(ws.procs.list[0])
+    assert desk.saved() == 1
+    desk.frames()
+    _again(desk, 1)
+
+
+@pytest.mark.parametrize("way", ["Quit", "Choose another game", "another cart", "another ROM",
+                                 "a page that closes"])
+def test_a_wasm_game_saved_a_moment_ago_has_its_save(tmp_path, wasm, way):
+    """A person sees the game save, then leaves: by then a wasm module has
+    written it, for nothing tells it of an end (a page that closes tells no
+    one). Played on, it writes nothing more."""
+    c = _Console(tmp_path, wasm)
+    try:
+        ws = c.ws
+        c.library()
+        assert c.pick() == 0
+        c.key("a")
+        c.frames(18)                    # with the press's, a third of a second of a game's frames
+        if way == "a page that closes":
+            assert c.saved() == 1       # nothing after it runs
+            c.frames(60)
+            assert c.saved() == 1
+            return
+        if way == "another cart":
+            open_cart(ws, OTHER)
+        elif way == "another ROM":
+            assert I.INTENTS.open_with(I.SHELL, "Roms/rom1.gb")
+        else:
+            c.card(way)
+        assert c.saved() == 1
+        c.frames()
+        _again(c, 1)
+    finally:
+        c.end()

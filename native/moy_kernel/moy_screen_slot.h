@@ -51,12 +51,14 @@
 #ifndef MOY_SCREEN_SLOT_H
 #define MOY_SCREEN_SLOT_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #define MOY_SCREEN_SLOTS 4u             // programs with a screen at once
 #define MOY_SCREEN_SLOT_MIXED 3         // a depth: indices or RGB565, frame by frame
-#define MOY_SCREEN_SLOT_IN 16           // input words a frame message carries at most
+#define MOY_SCREEN_SLOT_IN 24           // words a frame message carries at most (MOY_OS_FRAME_WORDS)
+#define MOY_SCREEN_SLOT_IN_SEED 17      // the word set in a match's frame alone (MOY_OS_FRAME_IN_SEED)
 
 // The VM's task. Open: 0, or an errno negated (ENOSPC every slot another's,
 // EINVAL a size or depth refused, ENOMEM). Close: the slot freed, a present
@@ -78,6 +80,39 @@ int moy_screen_slot_present(uint32_t pid, const void *px, size_t n);
 // `lut`.
 int moy_screen_slot_present_lut(uint32_t pid, const void *px, size_t n, const uint16_t *lut);
 
+// A SIZED FRAME. The program's thread: its frames from the next present on
+// are `fw` x `fh` RGB565 words (a present's `n` then 2 * fw * fh), shown
+// scaled into the rectangle (x, y, w, h) of its screen, the rest of the
+// screen black; fw and fh 0: the screen's own size again. Every reader of the
+// slot sees the screen's size: the slot scales a sized frame by nearest as it
+// copies it in, and a sized frame lent or kept is read through
+// moy_screen_slot_sized_frame alone. 0, -ENODEV, or -EINVAL (a rectangle
+// outside the screen, a side over MOY_SCREEN_SLOT_SIZED_MAX, an indexed
+// screen).
+#define MOY_SCREEN_SLOT_SIZED_MAX 1024
+int moy_screen_slot_sized(uint32_t pid, int fw, int fh, int x, int y, int w, int h);
+// The console's task: the sized frame lent or kept, its words, and `g` its
+// fw, fh, x, y, w, h; NULL where the frame held is the screen's size.
+const uint8_t *moy_screen_slot_sized_frame(uint32_t pid, int g[6]);
+
+// THE PICTURE'S PLACE, a P4's glass. Its PPA scales by sixteenths, so a sized
+// frame the glass scales itself is, each way, the largest of them that fits
+// the module's rectangle, centred in it: `g` as above, the screen lying at
+// (ox, oy) of the glass, `scale` times. The rectangle's shape is the module's
+// word (a console's dots are not square). False: smaller than the engine's
+// step.
+typedef struct {
+    int16_t x, y, w, h;                 // where the picture is on the glass
+    int16_t sx, sy;                     // its scales, in sixteenths
+} moy_sized_t;
+bool moy_sized_place(const int *g, int ox, int oy, int scale, moy_sized_t *p);
+// The console's task: the glass that shows this slot's sized frames scales
+// them itself, its screen `scale` times; 0, the slot's as long as none is
+// said: no glass does. The slot's own copy then lies on the screen pixels
+// nearest that place, so a picture the console draws from the slot (under the
+// pause card, a notice) is where the glass had it.
+void moy_screen_slot_glass(uint32_t pid, int scale);
+
 // The console's task. THE LEND (above): `on` lends from the next present;
 // off, a frame still lent or kept as the console's copy is written into the
 // slot first (the console's show of it fenced).
@@ -89,7 +124,11 @@ void moy_screen_slot_lend(uint32_t pid, int on);
 void moy_screen_slot_shown(uint32_t pid, const uint8_t *kept);
 
 // The VM's task, once a frame: the frame message posted unless one waits
-// unread (its arguments followed by the `n_in` words at `in`), then up to
+// unread, or whatever waits where the frame is a match's, each a tick its
+// console held until the last was read (runtime/run/elf_run.py's
+// lockstep_ready) and what waits before it a message for that tick (its arguments followed by the `n_in` words at `in`; none at all
+// where `n_in` is below 0: a match's tick the program has not taken yet,
+// whose frames it still presents, moy_os.h's moy_os_game_serve), then up to
 // `max_ms` waiting for a present (the frame taken let go to it), the
 // program's hops served meanwhile (0 where no task can block: stepped). A
 // mask: MOY_SCREEN_SLOT_SENT where the message was posted,
@@ -103,6 +142,10 @@ void moy_screen_slot_shown(uint32_t pid, const uint8_t *kept);
 #define MOY_SCREEN_SLOT_PAL_BYTES 512u  // a palette frame's colours
 int moy_screen_slot_frame(uint32_t pid, uint32_t held, uint32_t pressed, uint32_t ms,
                           const int32_t *in, int n_in, uint32_t max_ms);
+// The VM's task: the wait of a frame call alone, no message posted: up to
+// `max_ms` more for the present of a frame whose message a call with
+// `max_ms` 0 posted. Its mask (never SENT), or -ENODEV.
+int moy_screen_slot_await(uint32_t pid, uint32_t max_ms);
 // Any task: a hop of process `pid` queued (moy_vmq_hop): the frame call
 // waiting on its slot, if one has a slot, woken to serve it.
 void moy_screen_slot_kick(uint32_t pid);

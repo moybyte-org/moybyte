@@ -494,6 +494,26 @@ def test_sram_bounce_flush_wired():
     assert "MOY_LCD_BOUNCE_SLOTS" in _c
 
 
+def test_a_tick_interrupts_the_core_it_wakes_a_task_on():
+    """xTaskIncrementTick (core 0's) marks core 1's waiting yield in two places,
+    a task pinned there and one with no core. Both ask for the interrupt, which
+    goes out below the kernel lock and not from an unwound pended tick; every
+    board with two cores takes the patch."""
+    patch = (_REPO / "patches" / "esp_freertos_tick_wakes_other_core.patch").read_text(encoding="utf-8")
+    lines = [ln[1:].strip() for ln in patch.splitlines()]
+    marks = [i for i, ln in enumerate(lines) if ln == "xYieldPending[ 1 ] = pdTRUE;"]
+    assert len(marks) == 2 and all(lines[i + 1] == "xYieldOtherCore = pdTRUE;" for i in marks)
+    sent = lines.index("taskYIELD_CORE( 1 );")
+    assert lines.index("prvEXIT_CRITICAL_SAFE_SMP_ONLY( &xKernelLock );") < sent
+    assert "xPendedTicks == ( TickType_t ) 0" in lines[sent - 2]
+    for build in sorted((_REPO / "firmware").glob("*/build.sh")):
+        text = build.read_text(encoding="utf-8")
+        if "moybyte_patch_" not in text:
+            continue
+        taken = re.search(r"^moybyte_patch_tick_wakes_other_core$", text, re.M) is not None
+        assert taken == (build.parent.name != "esp32c3_zero"), build.parent.name
+
+
 # -- one body, on both moy_gfx surfaces -------------------------------------------
 
 def test_the_pre_kernel_guards_are_one_body():
@@ -594,9 +614,9 @@ def test_seed_carts_model_the_fast_draw_habits():
     assert 'rect(0, 0, FIELD, FIELD' not in battle      # no double-paint backdrop
     blitz = (Path("system_carts") / "moybyte.letter_blitz.moy" / "main.py").read_text(
         encoding="utf-8")
-    assert "def _redraw_bg():" in blitz
-    assert "_bg.map(0, 0, GRID_COLS, GRID_ROWS" in blitz    # the arena rendered once
-    assert "draw_layer(_bg, 0, 0)" in blitz             # stamped per frame
+    assert "def paint_arena():" in blitz
+    assert "arena.map(0, 0, COLS, ROWS" in blitz        # the arena rendered once
+    assert "draw_layer(arena, 0, 0)" in blitz           # stamped per frame
     api_doc = (Path("docs") / "moy_cart_api.md").read_text(encoding="utf-8")
     assert "## Make it fast" in api_doc                 # the habits are documented
 
@@ -746,6 +766,30 @@ def test_the_gc_tail_shrink_call_and_the_board_define_agree():
             "%s: calls the tail-shrink patch = %r but defines "
             "MOYBYTE_GC_SHRINK_MIN = %r" % (build, called, defined))
 
+
+
+def test_the_gc_solo_call_and_the_board_define_agree():
+    """The solo-area patch gives a big request nothing of its own without
+    MOYBYTE_GC_SOLO_MIN, and a define without the call names an area that is
+    never made: the call and the define travel together, both ways, and only
+    over the growth step's cap, whose step a solo area stands beside."""
+    for build in _esp32_builds():
+        called = _opts_in(build, "moybyte_patch_gc_solo")
+        hdr = board_config.sdkconfig_path(build.parent).parent / "mpconfigboard.h"
+        defined = "MOYBYTE_GC_SOLO_MIN" in hdr.read_text(encoding="utf-8")
+        assert called == defined, (
+            "%s: calls the solo-area patch = %r but defines "
+            "MOYBYTE_GC_SOLO_MIN = %r" % (build, called, defined))
+        if called:
+            assert _opts_in(build, "moybyte_patch_gc_grow_step"), (
+                "%s: solo areas without the growth step's cap" % build)
+
+
+def test_every_board_frees_a_grown_area_only_when_none_of_it_is_live():
+    """Every board's heap grows by areas, and MicroPython's sweep frees one
+    under a live object in its first block (tests/test_gc_solo.py)."""
+    for build in _esp32_builds():
+        assert _opts_in(build, "moybyte_patch_gc_empty_area"), build
 
 # The gc mark stack (#363). A board with PSRAM takes
 # tools/patch_gc_stack_psram.py, which keeps the stack in one PSRAM block 4096
@@ -985,7 +1029,7 @@ def test_the_feeder_task_is_pinned_lazy_and_chunked():
 
     assert "moy_task_spawn_as(MOY_TASK_AUDIO, NULL, 4096 + OUT_SAMPLES * 2" in out
     # The table's row: its priority and the core, unless the board names one.
-    assert 'X(AUDIO, "moy_audio", MOY_TASK_GIVEN, MOY_AUDIO_PRIO, MOY_AUDIO_CORE, 0)' in tasks
+    assert 'X(AUDIO, "moy_audio", MOY_TASK_GIVEN, MOY_AUDIO_PRIO, MOY_AUDIO_CORE, MOY_TASK_AUDIO_PSRAM)' in tasks
     assert "#define MOY_AUDIO_CORE 1 " in tasks
     # Under the esp_timer task where the two share a core.
     assert "#define MOY_AUDIO_PRIO (ESP_TASK_TIMER_PRIO - 1)" in tasks

@@ -28,7 +28,8 @@
 // the S3's internal budget is shared with WiFi, BLE and the panel's DMA), so
 // kernel data is placed in PSRAM unless it is latency-bound (on a board built
 // without PSRAM that placement is the one internal heap: moy_platform.h). Every block is
-// one moy_kalloc call whose flags name its placement (moy_kmem.h);
+// one moy_kalloc call that states its lifetime and whose flags name its
+// placement (moy_kmem.h);
 // tests/test_native_platform.py holds every native allocation to it. The
 // kernel's share is configuration (native/moy_play/moy_play.h, "the shares").
 //
@@ -92,6 +93,8 @@ void moy_kernel_boot_failed(const char *what);
 void moy_kernel_arm(int role, const char *id);
 // The process the armed GAME runs as: a record of the game names it.
 void moy_kernel_arm_pid(uint32_t pid);
+// What a crash now would name: its role (NONE: nothing), id and process.
+int moy_kernel_armed(const char **id, uint32_t *pid);
 // The crash count's limit (moy_crash.h's THE CRASH COUNT): `n` 0..32 sets it
 // (0: never), -1 reads it; the limit, and the count so far at *count.
 int moy_kernel_crash_limit(int n, int *count);
@@ -120,6 +123,11 @@ const char *moy_kernel_reset_name(int reason);
 void moy_kernel_feed(void);
 void moy_kernel_rest(void);
 bool moy_kernel_watchdog(uint32_t *timeout_ms, uint32_t *max_gap_ms, uint32_t *frames, bool reset);
+// A wait on the VM task that ends by itself, may outlast the timeout and has
+// no turn to feed in (lwIP's name lookup): off the watchdog around it. False
+// where the caller's task is not the watched one, which then calls no `on`.
+bool moy_kernel_watch_off(void);
+void moy_kernel_watch_on(void);
 
 // Dev only: arm a MOY_TEST_* one-shot and restart; crash the board now, or
 // `after_us` from now while the caller goes on (from the esp_timer task).
@@ -176,9 +184,6 @@ void moy_kernel_heaps(const char *tag, const char *when, const char *extra);
 void moy_kernel_heapwalk(const char *tag);
 void moy_kernel_heapwalk_int(const char *tag);
 void moy_kernel_heapwalk_at_stop(bool on, bool all);
-// The last compiled run's window and a margin round it, every used block;
-// false: no run has taken a window.
-bool moy_kernel_heapwalk_run(const char *tag);
 // THE GAPS (moy_kernel.c): PSRAM's free blocks that can hold a page, and the
 // used blocks that part them.
 void moy_kernel_heapwalk_gaps(const char *tag);
@@ -200,31 +205,31 @@ enum {
 void moy_kernel_stamp(int part);
 const uint32_t *moy_kernel_stamps(void);
 
-// THE KERNEL'S SMALL-BLOCK POOL (moy_kernel.c). A kernel table or string that
-// outlives the call that made it -- a store marker, a glass or audio table's
-// rows, a spine table's growth -- made while a VM is up would land among the
-// VM's heap areas, and a VM stop would find it splitting the free run it gives
-// the next cart (#224). The store, the glass, the audio mixer and the spine
-// take every block of at most MOY_KPOOL_MAX bytes from this pool, made before
-// the VM's first area and below every area a VM holds; a larger block, or one
-// the full pool cannot take, comes from PSRAM as before; the uitree engine's
-// small blocks come from it too (moy_uitree.c). The pool is a MOY_KPOOL_SHARE'th
-// of PSRAM and at least MOY_KPOOL_BYTES: a P4's pages hold five times a
-// T-Deck's tree, whose 64 KB pool a P4's soak filled (#389). A board built
-// without PSRAM keeps no pool (moy_platform.h): there its 64 KB would be a
-// fifth of the one internal heap WiFi shares, and the free run it keeps is a
-// VM stop's, a lever (MOY_VM_STOP) such a board does not take.
+// THE KERNEL'S SMALL-BLOCK POOL (moy_kernel.c) is THE REGION (moy_kmem.h):
+// the BOARD blocks of any size and the small KEPT ones (moy_kmem_route), made
+// at the start below every area a VM holds, so a lasting block made while a
+// VM is up does not split the free run a VM's stop gives the next cart (#224,
+// native/moy_kernel/memory_lifetimes_2026-12.md). A board that measured its
+// region's use (moy_kernel.kpool()'s high water over a full suite) sizes it
+// with MOY_KPOOL_REGION in its
+// mpconfigboard.h; another takes a MOY_KPOOL_SHARE'th of PSRAM and at least
+// MOY_KPOOL_BYTES. A board built without PSRAM keeps no region
+// (moy_platform.h): its 64 KB would be a fifth of the one internal heap WiFi
+// shares.
 #define MOY_KPOOL_BYTES (64u * 1024u)
 #define MOY_KPOOL_SHARE 64u
-#define MOY_KPOOL_MAX 1024u
-// A zeroed block from the pool, or NULL: too big, the pool full, or no pool.
+// A zeroed block from the pool, or NULL: the pool full (a miss), or no pool.
 void *moy_kpool_alloc(size_t n);
 // Frees `p` when it is the pool's: false when it is not.
 bool moy_kpool_free(void *p);
 // The bytes a block of the pool holds, or 0 for a block the pool did not give.
 size_t moy_kpool_size(const void *p);
-// (bytes in use at the high water, allocations the pool could not take);
-// false, the high water 0, when there is no pool.
-bool moy_kpool_stats(size_t *high, uint32_t *misses);
+// (its bytes, bytes in use at the high water, allocations the pool could not
+// take); false, the size and high water 0, when there is no pool.
+bool moy_kpool_stats(size_t *size, size_t *high, uint32_t *misses);
+
+// Whether a Python thread beside the VM's own lives, by the port's name for
+// them (mpthreadport.c).
+bool moy_kernel_py_threads(void);
 
 #endif // MOY_KERNEL_H

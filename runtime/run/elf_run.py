@@ -86,6 +86,8 @@ SOUND_OPS = (0, 1, 2, 3, 4, 5)
 SOUND_MAX = 32
 SOUND_ROW = 5
 NET_TAG = "native"
+MIB = 1024 * 1024
+SPARE = 21              # moy_mem.stats()' spare_bytes (moy_mem.h's moy_mem_stats_t)
 STACK = 16 * 1024       # moy_os_default_caps' stack: a game's one thread
 # The longest a tick waits for a present, so a game that falls behind costs
 # the console a frame at its slowest.
@@ -96,10 +98,14 @@ SIGNALS = {4: "SIGILL", 5: "SIGTRAP", 7: "SIGBUS", 9: "SIGKILL", 11: "SIGSEGV",
 WHAT = {4: "an illegal instruction", 5: "a breakpoint", 7: "a misaligned access",
         9: "killed", 11: "a memory fault", 31: "a call the console lacks"}
 
-from lua_ext import MOY_BUTTONS, cfg_blob, drain_audio, put_scenes, run_face, run_room, wasm_exts
-from moy_input import pointer_state
+from lua_ext import NO_START, cfg_blob, drain_audio, put_scenes, run_face, run_room, wasm_exts
+from moy_input import pointer_state, P_LIVE, P_HELD, P_CLICK
+from moy_store_base import run_writable
+from players import start_players
 import moy_play as _moy_play
-from ticks import _ticks_us, _ticks_diff
+from ticks import _ticks_us, _ticks_diff, whole_ms
+import moy_evq as _evq
+import moy_mem as _mem
 
 from array import array
 
@@ -109,11 +115,17 @@ IN_ROOM_X, IN_ROOM_Y, IN_ROOM_W, IN_ROOM_H = range(6, 10)
 IN_LAYOUT_W, IN_LAYOUT_H, IN_LAYOUT_FS = range(10, 13)
 IN_REP, IN_KEYREP = range(13, 15)
 IN_WORDS = 16
+# ...and a game's seats after them (moy_os.h's MOY_OS_FRAME_IN_PLAYERS on;
+# sdk/include/moybyte/frame.h, THE SEATS): its players, a match frame's
+# seed, and players 1 to PLAYERS_MAX - 1's buttons held and pressed.
+IN_PLAYERS, IN_SEED = 16, 17
+PLAYERS_MAX = 4
+WORDS = 18 + 2 * (PLAYERS_MAX - 1)
 
 
 # The data a compiled cart's native module reads at its start (moy_game_data;
 # its layout is sdk/src/moycart.c's): an entry's kind.
-D_SHEET, D_FLAGS, D_MAP, D_CFG, D_PMEM, D_SCENE, D_IMAGE, D_WIRE = range(1, 9)
+D_SHEET, D_FLAGS, D_MAP, D_CFG, D_PMEM, D_SCENE, D_IMAGE, D_WIRE, D_SEATS = range(1, 10)
 ACTOR_TAG = 16          # moycore_lua.h's MOYCORE_ACTOR_TAG
 
 
@@ -178,8 +190,10 @@ def game_data(ws, cart, ns):
     sdk/src/moycart.c): the run's sprites, flags, map, config and pmem, the
     scenes and paint images of the extensions its manifest declares, as the
     console hands a wasm run of the same cart (device/moycore_glue.py's
-    WasmRun, on every tier), and the canvas's words for the
-    palette, which a direct-colour frame's drawn pixels become."""
+    WasmRun, on every tier), the canvas's words for the
+    palette, which a direct-colour frame's drawn pixels become, and the
+    players the run starts with, which `players()` answers in its `_init`,
+    before its first frame message brings the seats."""
     import struct
     project = getattr(getattr(ws, "run", None), "project", None)
     parts = []
@@ -220,10 +234,16 @@ def game_data(ws, cart, ns):
     wire = getattr(getattr(getattr(ws, "run", None), "canvas", None), "_wire", None)
     if wire is not None and len(wire) >= 64:
         put(D_WIRE, "", struct.pack("<64H", *[int(wire[i]) for i in range(64)]))
+    put(D_SEATS, "", struct.pack("<I", min(start_players(ws), PLAYERS_MAX)))
     total = 12 + sum(len(p) for p in parts)
-    out = bytearray(b"MOYG" + struct.pack("<II", total, len(parts) // 2))
+    parts.insert(0, b"MOYG" + struct.pack("<II", total, len(parts) // 2))
+    # Off the gc heap: the sheet alone is 32 KB, and the heap may not grow
+    # while the start holds its room (Player._start_runtime).
+    out, at = _mem.buf(total), 0
+    view = memoryview(out)
     for p in parts:
-        out += p
+        view[at:at + len(p)] = memoryview(p)
+        at += len(p)
     return out
 
 
@@ -281,15 +301,16 @@ def elf_defines(path, name):
     return False
 
 
-def read_buttons(inp, masks, out):
+def read_buttons(inp, masks, out, order):
     """The buttons held and pressed this frame into out[0] and out[1], a bit
-    each in libmoy's moy_button order: through `masks`, the input's
-    button_masks bound once by the caller (None: it has none)."""
+    each in `order`, the run's (libmoy's moy_button order, lua_ext.MOY_BUTTONS,
+    start's name blank for a cart that does not take it): through `masks`, the
+    input's button_masks bound once by the caller (None: it has none)."""
     if masks is not None:
-        masks(MOY_BUTTONS, None, out)
+        masks(order, None, out)
         return
     held = pressed = 0
-    for i, name in enumerate(MOY_BUTTONS):
+    for i, name in enumerate(order):
         if inp.held(name):
             held |= 1 << i
         if inp.pressed(name):
@@ -320,9 +341,10 @@ def fill_words(ws, words, ptr, ring, lay=None, quiet=False):
     """An app's input words for this frame (IN_*), into the array('i')
     `words`; `ptr` a four-item list pointer_state fills, `ring` the keys
     typed and not yet sent (key_ring): this frame's joins it, and the
-    oldest is the word; `lay` the (w, h, fs) its `_layout` was last told
-    (the Player's), None for none. `quiet` (a run held aside) reads no
-    pointer, key or step."""
+    oldest is the word; a press no message has carried keeps its edge, and
+    once it lifts its place (moy_input.h's moy_input_cart_pointer); `lay`
+    the (w, h, fs) its `_layout` was last told (the Player's), None for none.
+    `quiet` (a run held aside) reads no pointer, key or step."""
     inp = ws.input
     try:
         if quiet:
@@ -331,9 +353,14 @@ def fill_words(ws, words, ptr, ring, lay=None, quiet=False):
             pointer_state(inp, ptr)
     except Exception:  # noqa: BLE001 -- no pointer this frame, not a dead app
         ptr[2] = 0
-    words[IN_X] = int(ptr[0])
-    words[IN_Y] = int(ptr[1])
-    words[IN_PTR] = int(ptr[2])
+    f = int(ptr[2])
+    owed = 0 if quiet else words[IN_PTR] & P_CLICK
+    if owed and not f & P_HELD:
+        words[IN_PTR] = P_LIVE | P_CLICK
+    else:
+        words[IN_X] = int(ptr[0])
+        words[IN_Y] = int(ptr[1])
+        words[IN_PTR] = f | owed
     key = 0 if quiet else int(getattr(inp, "last_key", 0) or 0)
     if key and ring[1] < KEYS_HELD:
         ring[2 + (ring[0] + ring[1]) % KEYS_HELD] = key
@@ -374,7 +401,8 @@ def add_steps(inp, words):
 
 
 def sent(words):
-    """A posted frame message carried the steps."""
+    """A posted frame message carried the press and the steps."""
+    words[IN_PTR] &= ~P_CLICK
     words[IN_REP] = words[IN_KEYREP] = 0
 
 
@@ -401,7 +429,7 @@ class RunInput:
         if self._muted:
             out[0] = out[1] = 0
         else:
-            read_buttons(self._ws.input, self._mask_of, out)
+            read_buttons(self._ws.input, self._mask_of, out, getattr(self._ws.run, "buttons", None) or NO_START)
         self._pressed |= out[1]
         if self._words is not None:
             fill_words(self._ws, self._words, self._ptr, self._keys, self._lay, self._muted)
@@ -465,6 +493,11 @@ class ElfRuntime:
         cart = ws.cart or {}
         if cart.get("type") in ("command", "service"):
             raise RuntimeError("a native %s runs in the Terminal" % cart["type"])
+        told = {k: cart[k] for k in ("opened_kib", "room_kib") if cart.get(k) is not None}
+        if getattr(self.engine, "VECTORS", 0):
+            told["vectors"] = 1         # a module may use the chip's vector unit
+        if told:
+            ns["_moy_cfg"] = dict(ns.get("_moy_cfg") or {}, **told)
         return ElfGame(self, ws, cart, ns.get("_moy_app"), ns.get("_moy_layout"), ns)
 
     def wants_layout(self, cart):
@@ -482,8 +515,10 @@ class ElfRuntime:
     def footprint(self, cart, w=320, h=240):
         """(total, block) a game's start takes: its module (its file bounds
         what loads), its `w` x `h` screen twice (the module's and the
-        process's frame), at two bytes a pixel for an app, and its thread's
-        stack (an app's twice a game's); None with no module."""
+        process's frame), at two bytes a pixel for an app, its thread's
+        stack (an app's twice a game's), and what its module states it takes
+        once it runs (cart_modules.py's `heap`), its largest block no part of
+        `block` where the console makes it of pages; None with no module."""
         path = self.module(cart)
         if path is None:
             return None
@@ -498,7 +533,25 @@ class ElfRuntime:
         app = cart.get("type") == "app"
         px = w * h * (2 if app else 1)
         stack = STACK * (2 if app else 1)       # moy_os_game's for an app
-        return size + 2 * px + stack, max(size, px, stack)
+        heap, most, rom, least = (cart.get("heap") or (0, 0, 0, 0))[:4]
+        total = size + 2 * px + stack + heap
+        if rom:
+            try:
+                rom = min(rom, os.stat(cart["opened"])[6])
+            except (KeyError, OSError):
+                rom = 0
+            if least >= rom:
+                most = max(most, rom)           # one that needs it whole reads it into one block
+            if least < rom:
+                # What the ledger's drops could make room for, in pieces of
+                # 64 KB, a megabyte kept back.
+                room = self.memory()[0] + _mem.stats()[SPARE] - total
+                rom = min(rom, max(least, (room - MIB) // 65536 * 65536))
+                cart["opened_kib"] = rom // 1024
+        pages = self.pages()
+        if pages and most >= pages:
+            most = 0
+        return total + rom, max(size, px, stack, most)
 
     def fit(self, cart):
         """(need, need_block, free, largest): `footprint` against `memory`,
@@ -510,6 +563,24 @@ class ElfRuntime:
         have = self.memory()
         return need[0], need[1], have[0], have[1]
 
+    def hold(self, cart, fit):
+        """The Player's reservation (moy_mem.h, THE RUNS) of `fit`, which it
+        has, made larger by what more the cart's module plays better with
+        (cart_modules.py's `heap`), where the ledger's drops leave half a
+        megabyte beside it for the console: the run then reads it as
+        cfg("room_kib"), else 0.
+
+        Where a module's memory is no pages (an S3) part of what is free lies in
+        pieces too small for its blocks, so caches are dropped for half a
+        megabyte past `fit`, or a quarter: what they give, and no refusal."""
+        if cart.get("heap") and not self.pages():
+            if _mem.need(fit[0] + MIB // 2, fit[1]) or _mem.need(fit[0] + MIB // 4, fit[1]):
+                _mem.need(fit[0], fit[1])
+        more = (cart.get("heap") or (0,))[4:]
+        if more and more[0]:
+            held = _mem.need(fit[0] + more[0] + MIB // 2, fit[1]) and _mem.need(fit[0] + more[0], fit[1])
+            cart["room_kib"] = more[0] // 1024 if held else 0
+
     def memory(self):
         """(free, largest block) of the memory a module and its frame take:
         a board's PSRAM (moy_elf.mem), the host's limit."""
@@ -519,17 +590,25 @@ class ElfRuntime:
         got = mem()
         return got[2], got[3]
 
+    def pages(self):
+        """The size from which a module's own memory is pages where PSRAM is
+        free in pieces (moy_elf.mem's last), 0 where it is one block."""
+        got = getattr(self.engine, "mem", tuple)()
+        return got[4] if len(got) > 4 else 0
+
     def module(self, cart):
         """The path of the cart's module for this console, or None: its
-        main's stem (`main` of `main.<chip>.elf`, `svc` of an app's service
-        entry `svc.elf`) and this console's chip."""
+        main's stem (`main` of `main.<chip>.elf` or `main.wasm`, `svc` of an
+        app's service entry `svc.elf`) and this console's chip."""
         chip = self.engine.CHIP
         chips = cart.get("native") or ()
         if chip not in chips:
             return None
         main = cart.get("main") or ""
         stem = "main"
-        if main.endswith(".elf"):
+        if main.endswith(".wasm"):
+            stem = main[:-5]            # a cart's module run (cart_modules.py)
+        elif main.endswith(".elf"):
             stem = main[:-4]
             head, _, tail = stem.rpartition(".")
             if head and tail in chips:
@@ -649,7 +728,10 @@ class ElfGame(RunInput):
         self._w, self._h = canvas.w, canvas.h
         self._app = cart.get("type") == "app"
         dual = is_cart(cart)
-        self._words = array("i", bytes(4 * IN_WORDS)) if self._app or dual else None
+        # A game's frames carry its seats; an app's and a compiled cart's
+        # its input words too (`_fill`).
+        self._words = array("i", bytes(4 * WORDS))
+        self._fill = self._app or dual
         # A responsive app's surface rides its frame words (IN_LAYOUT_*).
         self._lay = list(lay) if lay is not None and self._app else None
         self._ptr = [0, 0, 0, 0]
@@ -668,7 +750,7 @@ class ElfGame(RunInput):
                 sc.frame_scratch(self.frame, self._w, self._h)
         if dual:
             # Its files are the store a wasm run's are (moycore_files.h).
-            writable = cart.get("writable") or ()
+            writable = run_writable(cart)
             why = self._e.game(path, self.pid, cart.get("id") or "", rt._flags(cart, False),
                                self._w, self._h, run, MIXED, data, cart.get("path"),
                                "\0".join(writable).encode() if writable else None)
@@ -698,9 +780,19 @@ class ElfGame(RunInput):
             ws.run.cart_frame = self.frame
         self._masks = [0, 0]
         self._mask_of = getattr(ws.input, "button_masks", None)
+        self._seats = getattr(ws.input, "players", None)   # the router: a run's players
+        self._player = player
         self._pressed = 0
         self._ms = 0                    # the time since the last frame message
+        self._us = [0]                  # the microseconds not yet in a message (whole_ms),
+        self._match_us = [0]            # and a match's
+        self._prev = [0, 0]             # a match's players' buttons the last tick held
         self._shown = False
+        # Its memory is the ledger's own (moy_os_u_take), so the run's
+        # reservation goes down as its start takes it, on its own task, and
+        # its first frame ends it (moy_os.c, begun).
+        umode = getattr(self._e, "umode", None)
+        self.takes = umode is not None and umode() is not None
         self.presented = 0              # the frames it has presented
         self.from_slot = False          # its frames are shown from `kept`
         self.owe = False                # the next draw puts `kept` in the canvas
@@ -718,12 +810,92 @@ class ElfGame(RunInput):
         lay[1] = h
         lay[2] = fs
 
+    def _input(self):
+        """RunInput's, and the run's seats into its frame words (THE SEATS):
+        in a match the two players' buttons its last advance applied, their
+        presses this tick's edges; else with more than one player (Same
+        screen) every player's from the router; player 0's the frame's own."""
+        out = self._masks
+        words = self._words
+        np = self._player.netplay if self._player is not None else None
+        pr = self._seats
+        n = 1 if self._muted else 2 if np is not None else 1 if pr is None else pr.count()
+        if n < 2:
+            words[IN_PLAYERS] = 1
+            if self._fill:
+                return RunInput._input(self)
+            read_buttons(self._ws.input, self._mask_of if not self._muted else None, out,
+                         getattr(self._ws.run, "buttons", None) or NO_START)
+            if self._muted:
+                out[0] = out[1] = 0
+            self._pressed |= out[1]
+            return out
+        if n > PLAYERS_MAX:
+            n = PLAYERS_MAX
+        order = getattr(self._ws.run, "buttons", None) or NO_START
+        if np is not None:
+            held = np.held
+            prev = self._prev
+            h = held[0]
+            p = h & ~prev[0]
+            prev[0] = h
+        else:
+            h, p = pr.button_masks(order, 0)
+        out[0] = h
+        out[1] = p
+        self._pressed |= p
+        words[IN_PLAYERS] = n
+        k = IN_SEED + 1
+        for i in range(1, PLAYERS_MAX):
+            if i < n:
+                if np is not None:
+                    h = held[i]
+                    p = h & ~prev[i]
+                    prev[i] = h
+                else:
+                    h, p = pr.button_masks(order, i)
+                words[k] = h
+                words[k + 1] |= p
+            else:
+                words[k] = words[k + 1] = 0
+            k += 2
+        if self._fill:
+            fill_words(self._ws, words, self._ptr, self._keys, self._lay, False)
+        return out
+
+    def lockstep_ready(self):
+        """Whether the game has taken its last frame message: a match's next
+        tick waits until it has (the Player's lockstep gate), so each of its
+        frames is one tick on every console. While it has not, the console
+        still serves its frames (moy_os_game_serve), so the present it makes
+        before it reads the next one is not left waiting for room."""
+        if not self._live or _evq.queued(self.pid) == 0:
+            return True
+        got = self._e.serve(self.pid, 0)
+        if got == ENDED or got < 0:
+            self._end()
+            return True
+        if got & FRAME_SHOWN:
+            self._took(got)
+        return False
+
     def _update(self, dt):
         if not self._live:
             return
         out = self._input()
         self._shown = False             # the call lets the last frame go
-        tick = int(dt * 1000)
+        np = self._player.netplay if self._player is not None else None
+        words = self._words
+        if np is None:
+            tick = whole_ms(dt, self._us)
+            words[IN_SEED] = 0
+        else:
+            # A match's ticks are whole frames of fixed dt (1/60 s: 16, 17,
+            # 17, ...), counted from the match's own start, the same on both
+            # consoles, and its frame starts the random stream from the
+            # match's seed.
+            tick = whole_ms(dt, self._match_us)
+            words[IN_SEED] = np.frame_seed or 1
         self._ms += tick
         wait = tick * 1000
         if wait > WAIT_US_MAX:
@@ -737,18 +909,23 @@ class ElfGame(RunInput):
             self._pressed = 0
             self._ms = 0
             key_sent(self._keys)
-            if words is not None:
-                sent(words)
+            sent(words)
+            for k in range(IN_SEED + 2, WORDS, 2):
+                words[k] = 0            # the seats' presses: sent
         if got & FRAME_SHOWN:
-            self._shown = True
-            self._kind = got & (FRAME_DIRECT | FRAME_PALETTE)
-            self._direct = bool(got & FRAME_DIRECT)
-            self.presented += 1
-            f = self.frame
-            if f is not None and not f.off:
-                f.shown()
+            self._took(got)
         if self._sound is not None:
             self._drain_sound()
+
+    def _took(self, got):
+        """A frame call's SHOWN frame: what the screen holds now."""
+        self._shown = True
+        self._kind = got & (FRAME_DIRECT | FRAME_PALETTE)
+        self._direct = bool(got & FRAME_DIRECT)
+        self.presented += 1
+        f = self.frame
+        if f is not None and not f.off:
+            f.shown()
 
     def _drain_sound(self):
         """The audio verbs the game queued, onto the run's session as a Lua or
@@ -789,14 +966,18 @@ class ElfGame(RunInput):
         """The game's pmem image into the console's Pmem, if it moved, as a
         wasm run's (moycore_glue.MoycoreRun.flush_pmem); `whole`, as it
         is, moved or not: the run's end, after the kernel's front may have
-        saved what moved while it had the run (THE NATIVE GAME IN FRONT)."""
+        saved what moved while it had the run (THE NATIVE GAME IN FRONT). A
+        game that left no image keeps the console's cells as they are."""
         img = self._pmem
         if img is None or not self._live:
             return False
         pmem = getattr(self._ws.run.project, "pmem", None)
         cell = getattr(pmem, "cell", None) if pmem is not None else None
-        if cell is None or (self._e.game_pmem(self.pid, img) != 1 and not whole):
+        if cell is None:
             return False
+        got = self._e.game_pmem(self.pid, img)
+        if got < 0 or (got != 1 and not whole):
+            return False        # no image of its own (it only read), or none new
         for i in range(256):
             cell(i, int(img[i]))
         return True
@@ -881,12 +1062,13 @@ class ElfGame(RunInput):
         try:
             au = ws.run.audio
             _moy_play.bind(run, ws.input, int(getattr(au, "h", 0) or 0), tick)
-            if self._words is not None:
-                fill_words(ws, self._words, self._ptr, key_ring(), None, True)
+            words = self._words if self._fill else None
+            if words is not None:
+                fill_words(ws, words, self._ptr, key_ring(), None, True)
             # its pmem saved in front where the console persists it (Pmem.path)
             pm = getattr(getattr(ws.run.project, "pmem", None), "path", None) \
                 if self._pmem is not None else None
-            if not prog(run, self.pid, self._words, ws.run.canvas._wire, pm or None):
+            if not prog(run, self.pid, words, ws.run.canvas._wire, pm or None):
                 return None
         except (RuntimeError, TypeError, ValueError, AttributeError) as exc:
             print("PLAY bind:", exc)

@@ -121,8 +121,8 @@ Panes from x 6–1018, y 90–594 (1012 × 504). Each workspace's picture is
 |---|---|---|---|
 | **Settings** (`config`) | Settings | 6, 90, 360, 504 | rows ≥ 36: Run at (one slider, the value at its right), Hero (sprite tiles), Autorun (a toggle); This project: Cart info, Files |
 | | Game | 372, 90, 646, 504 | no header; 2× (640 × 480) while running, else the still frame |
-| **Blocks** (`blocks`) | Block palette | 6, 90, 200, 504 | the eleven categories as a 2-column grid of 32 px chips, then the current one's blocks as 32 px rows |
-| | Blocks | 212, 90, 460, 504 | object tabs (the actor kind, Stage, the others); add, delete, up, down, more; the outline with "+ add block" under each hat |
+| **Blocks** (`blocks`) | Block palette | 6, 90, 200, 504 | Blocks or Values; where a block added goes; the filter; the categories that hold them as a 2-column grid of 32 px chips, then the current one's statements (Blocks) or reporters (Values) as 32 px rows |
+| | Blocks | 212, 90, 460, 504 | header: add, up, down, duplicate, delete, more; object tabs (the actor kind, Stage, the others); the outline with "+ add block" under each script's last block |
 | | Scene · Game | 678, 90, 340, 282 | the scene at 1×; picking an actor opens its script; Play switches to Game |
 | | Code | 678, 378, 340, 216 | the code the blocks make, read only |
 | **Code** (`code`) | Code | 6, 90, 666, 504 | file tabs; find, go to definition, more; ~79 columns × 32 rows at 11 px; a 26 px status line (Ln, Col, lines, issues, language; F6) |
@@ -209,8 +209,8 @@ system menu's HANDBOOK row is the Editor's Help on a handheld. Settings' glyph i
 `moy-{light,dark}_handheld_<tab>-editor.png`, and:
 
 - **Settings** (`config`): the cards as one group, Run at focused; This project.
-- **Blocks:** the object picker, the outline, "+ add block", the tools and
-  See code, the door to the Code tab.
+- **Blocks:** the object picker, the outline, "+ add block", the tools, the
+  palette and the block menu's See code, the door to the Code tab.
 - **Code:** step 23's tab under the one bar.
 - **Sprites:** step 24's arrangement under the one bar, the sprite's 8 flags in its head
   row (Q-03); `_more` opens the more menu.

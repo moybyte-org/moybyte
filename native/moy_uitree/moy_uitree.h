@@ -54,6 +54,7 @@ enum {
     UIT_CELLS,              // level 2: a palette's colours as square cells, a stop bound to an int
     UIT_STEPPER,            // level 2: a value between two chevrons that fire prev= and next=, a stop
     UIT_HINTS,              // level 2: a model's rows as keycap hints, no stop; a press fires on= with its row
+    UIT_ITEMS,              // level 3: a model's rows as a game's item cells, a stop (ITEM GRIDS)
     UIT_KINDS
 };
 
@@ -66,6 +67,8 @@ enum {
     UIT_EV_WRITE = 2,       // a = the slot the engine wrote
     UIT_EV_CELL = 3,        // a = the model slot, b = the row, c = the field the engine wrote (`uit_get_cell`)
     UIT_EV_DOC = 4,         // a = the document's slot whose text a run's keys moved (uit_run_frame's)
+    UIT_EV_CELLS = 5,       // a = an item grid's move= action, b and c = the cells from and to; text: the source,
+                            // 0x02 and the grid (its model's name) moved from, 0x02 and the one moved to
 };
 
 // Frame flags (`uit_frame`).
@@ -95,7 +98,12 @@ enum { UIT_A_HOOK = 1, UIT_A_ROLE_CONFIRM = 2, UIT_A_ROLE_BACK = 4, UIT_A_ROW = 
 
 typedef struct uit uit_t;
 
-uit_t *uit_new(void);
+// `lasting`: the store lasts the board's life (a page its host keeps from its
+// first open), so its blocks are MOY_LIFE_BOARD's; else MOY_LIFE_KEPT's.
+uit_t *uit_new(int lasting);
+// The engine whose calls follow: the blocks they make take its lifetime
+// (NULL: MOY_LIFE_KEPT, a document's or a compiled run's).
+void uit_use(const uit_t *e);
 void uit_free(uit_t *e);
 // The visit is over: what it made (ids, orders, drafts, the lists' cursor
 // syncs, events, the trace, the scratch) is freed, and the declarations, the
@@ -190,12 +198,21 @@ int uit_command(uit_t *e, int op, const char *name);
 int uit_set_int(uit_t *e, int slot, int32_t v);
 int uit_set_num(uit_t *e, int slot, double v);
 int uit_set_text(uit_t *e, int slot, const char *s, size_t n);
+// A host's write outside a handler (`CEngine.offer`): the value written and the
+// store moved only where it differs from the slot's; 1 it moved, 0 it held it, or an error.
+int uit_offer_int(uit_t *e, int slot, int32_t v);
+int uit_offer_text(uit_t *e, int slot, const char *s, size_t n);
 // An optional state (ui.opt) absent: it draws as nothing and is false in a
 // condition until a value is set again.
 int uit_set_absent(uit_t *e, int slot);
 // A model's rows: `n` rows of nf cells, each cell's text NUL-terminated in
 // order (an int field's text its decimal digits).
 int uit_set_model(uit_t *e, int slot, int n, const char *cells, size_t len);
+// `n` rows after a model's own, their cells as uit_set_model's: the rows before them kept as
+// they are (a host's list that grew, CEngine._push).
+int uit_model_append(uit_t *e, int slot, int n, const char *cells, size_t len);
+// Row `row` of a model written again, its nf cells as uit_set_model's: the others kept.
+int uit_model_row(uit_t *e, int slot, int row, const char *cells, size_t len);
 int32_t uit_get_int(const uit_t *e, int slot);
 // A text slot's bytes (n out), NULL for another type.
 const char *uit_get_text(const uit_t *e, int slot, size_t *n);
@@ -205,7 +222,8 @@ const char *uit_get_cell(const uit_t *e, int slot, int row, int f);
 // -- the build (each page) -------------------------------------------------
 // A fresh tree; `page_id` the toolkit id of the page (its build and level).
 void uit_build_begin(uit_t *e, const char *page_id);
-// The store is an app's (1) or the shell's (0, a new store's): an app's refuses, at the node and
+// The store is an app's (1), a game's (2) or the shell's (0, a new store's): a game's alone takes what the
+// contract marks a game's own (`"owner": "game"`), and an app's and a game's refuse, at the node and
 // the prop that names it, every kind, prop and word the contract marks the shell's own (N09).
 // Every Lua and compiled store is an app's; a Python store is where its page is a cart's.
 void uit_set_app(uit_t *e, int app);
@@ -396,6 +414,38 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
 // there, for the host to raise, instead of running the stack past its end.
 void uit_stack_floor(uit_t *e, const char *floor);
 int uit_deep(const uit_t *e);
+// ITEM GRIDS (`ui.items`, a game's page; moy_uitree_items.c): model `bind`'s
+// rows as cells of 24 pixels at the frame's scale, `cols` to a row and `rows`
+// of them, a cell a row of the model in order: its `tile` on the sheet the
+// skin names (moy_ui_skin_set), -1 for an empty cell, and its `count`. A grid
+// is one stop. The arrows walk its cells and go on to the next stop past its
+// top, its foot and its sides; confirm lifts the item in the cell they are on
+// and confirm again drops it in another, of this grid or another on the page;
+// a finger presses, drags and lets go. A drop queues UIT_EV_CELLS for the
+// move= action of the grid it fell on (or the one it left); the model is the
+// front's to write. The front takes a frame's input to these before it draws
+// the frame, as it does a canvas's keys=.
+#define UIT_ITEM_CELLS 64       // cells a grid holds at most
+// The arrows' step (`dx`, `dy`, one cell) or confirm to the grid the keys are
+// on: 1 where it took them, `box` (x0, y0, x1, y1) then the pixels a step alone
+// changed (empty where more did). 0: the page's.
+int uit_items_keys(uit_t *e, int dx, int dy, int confirm, int32_t box[4]);
+// The pointer at (x, y), `press` its first frame down and `down` while it is
+// held: 1 where a grid took it (a press on an item, then its drag to its end).
+int uit_items_point(uit_t *e, int x, int y, int press, int down);
+// Back with an item lifted: it goes back, 1. 0: nothing was lifted.
+int uit_items_back(uit_t *e);
+
+// A game's page's own props (`world=`, `back=`, `rect=`) into out: whether the
+// game runs under it, whether Back leaves it, and the rect a running page
+// paints in (x, y, w, h). 0 with no page built.
+int uit_page_game(uit_t *e, int32_t out[6]);
+
+// What a match compares of the page (docs/netplay_v1.md): every state's value,
+// the focused stop and the item grids' cells and lift, mixed into `h`. The
+// front's own (its page stack, its timers) it mixes in first.
+uint32_t uit_digest(const uit_t *e, uint32_t h);
+
 // One frame of the page on a run (a Lua or compiled app's, moy_uitree_run.c):
 // uit_frame over the RUN face's context and sink into `target` (the run's
 // canvas), in the run's content rect, at its font scale and input, the desk
@@ -403,6 +453,35 @@ int uit_deep(const uit_t *e);
 // role keys owed before it (moy_ui_run_role_keys into uit_role_keys). Answers
 // as uit_frame, or below 0 where no run is open.
 int uit_run_frame(uit_t *e, void *target, int flags);
+// -- a game's page on a run --------------------------------------------------
+//
+// A game's page is painted into a layer of its own, the game's canvas copied
+// into it first where the page pauses the game (`uit_run_keep`'s copy, held
+// while it does) or its rect of the skin's ground where the game runs on
+// (uit_page_game), and the layer copied over the canvas a frame
+// (`uit_run_over`): so a tick that draws nothing lays the page out, and
+// nothing the game's frame does moves it.
+
+// The page's look: its skin's blocks, key, inks (text, dim, focus; -1 the
+// theme's) and ground.
+void uit_run_skin(uit_t *e, const int16_t cells[8], int key, const int16_t ink[3], int ground);
+// The game's canvas `target` kept as the frame under a pausing page. 0, or UIT_E_NOMEM.
+int uit_run_keep(uit_t *e, const void *target);
+// One pass of the page into its layer, `sheet` (w by h, a cart's) what its
+// skin and its item grids draw from: the presses `btnp` taken by the grid the
+// keys are on or by the page, and by whose they are (`from`): this console's
+// own with the run's keys and pointer; a match's player's alone, as keys and
+// at the same sizes on every console; or nobody's, a look alone. A page
+// over a running game takes nothing. Answers as uit_frame, or'ed with
+// UIT_RUN_LEFT where the page's B was pressed and the page allows it, and
+// UIT_RUN_OWES where the next pass shows what this one's input did.
+#define UIT_RUN_LEFT 0x100000
+#define UIT_RUN_OWES 0x200000
+enum { UIT_RUN_OWN = 0, UIT_RUN_MATCH = 1, UIT_RUN_NOBODY = 2 };
+int uit_run_page(uit_t *e, const void *target, const uint8_t *sheet, int w, int h, int32_t btnp, int from);
+// The page's layer over the game's canvas.
+void uit_run_over(const uit_t *e, void *target);
+
 // Whether the host took the way back the run's frame drawn last offered
 // (UIT_F_BACK: a page under the top one, a dialog, a popover, a pane grown,
 // the back role): 1 once, then 0. The front steps back before its next frame.

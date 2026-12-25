@@ -88,7 +88,7 @@ int moy_edge_open(int pin, uint32_t depth, bool loop, uint32_t *h) {
         return MOY_INPUT_BAD;
     }
     if (s_edge == NULL) {
-        s_edge = moy_kalloc(MOY_EDGE_PINS * sizeof(edge_t), MOY_KMEM_INTERNAL | MOY_KMEM_ZERO);
+        s_edge = moy_kalloc(MOY_EDGE_PINS * sizeof(edge_t), MOY_LIFE_KEPT, MOY_KMEM_INTERNAL | MOY_KMEM_ZERO);
         if (s_edge == NULL) {
             return MOY_INPUT_NOMEM;
         }

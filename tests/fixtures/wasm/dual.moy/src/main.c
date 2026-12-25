@@ -12,7 +12,8 @@
 // palette once and draws over it each frame, 3 blits RGB565, 4 blits indices
 // with no palette, 5 plays the audio verbs at its second update and
 // keeps the stream full at each, 6 blits RGB565 each frame with nothing drawn
-// over it, 7 blits RGB565 once and draws over it each frame after, 8 blits
+// over it (its first pixel the other buttons held: x y l r select start, a
+// bit each), 7 blits RGB565 once and draws over it each frame after, 8 blits
 // a frame through a palette each frame with nothing drawn over it, and 9
 // does that once and nothing after.
 
@@ -187,6 +188,10 @@ static int blitted(void) {
             moy_blit(frame8, pal);
         }
     } else if (mode == 6) {
+        frame16[0] = 0;
+        for (int32_t b = MOY_X; b <= MOY_START; b++) {
+            frame16[0] |= (uint16_t)((moy_btn(b, 0) ? 1 : 0) << (b - MOY_X));
+        }
         moy_blit565(frame16);
         return 1;
     } else if (mode == 8 || mode == 9) {

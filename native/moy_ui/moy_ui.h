@@ -580,6 +580,9 @@ enum {
     MOY_UI_F_BAND = 16, MOY_UI_F_EDGE_LAST = 32, MOY_UI_F_LABEL = 64, MOY_UI_F_ICON = 128,
     MOY_UI_F_GLYPH = 256, MOY_UI_F_FOCUS = 512, MOY_UI_F_LEAD = 1024, MOY_UI_F_WRAP = 2048,
     MOY_UI_F_PART = 4096, MOY_UI_F_BAR = 8192, MOY_UI_F_PRESSED = 16384, MOY_UI_F_FILL = 32768,
+    // a field's: its text (and what an empty one shows) at its box's end, as a number stands;
+    // its whole text drawn selected while it is not being edited
+    MOY_UI_F_END = 65536, MOY_UI_F_PICKED = 131072,
 };
 // A widget whose caller draws an icon image (or its own glyph) between the
 // frame and the content draws in two calls, FRAME then CONTENT; every other
@@ -660,6 +663,8 @@ typedef struct {
     int16_t app;                    // button: its app's row of overrides, or -1
     int16_t icon;                   // button, with F_ICON: an icon set's slot it draws (its
                                     // glyph where the set has none), or -1: the caller's
+    int16_t trail;                  // button: 1, its icon after its label (a menu button's
+                                    // chevron), else 0: before it
 } moy_ui_button_t;
 // A button: the field, its rings, the icon or glyph, the label (centred by
 // the style; in the `key` or `op` role's face where the kind's font leaf
@@ -732,6 +737,42 @@ int moy_ui_panel(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t title, in
 // when the role sheet sets its cell, else its surface, as a primitive paints
 // its frame. *painted: 0 when the part has neither there (nothing drawn).
 int moy_ui_paint(const moy_ui_sink_t *s, moy_ui_box_t b, int part, int state, int *painted);
+
+// A game's skin (#461; runtime/run/player_tree.py's GameTree): the 9-slices
+// its pages draw from, each a 3x3 block of 8-pixel tiles of the game's own
+// sheet at (x, y) in `cells` (-1: none), `pix` its `w` by `h` palette indices,
+// `key` the index that leaves the target as it is. Under a skin a page draws
+// the skin ONLY: every part's surface is its block (a panel's, a dialog's or a
+// popover's card the panel; a button, a row, a cell, a field the button, the
+// button again while pressed or on; a part with no block draws no surface),
+// the focus mark is the focus block under the selection's ink, and the
+// theme's glyphs that only decorate (a link's chevron) are not drawn. The
+// caller keeps `pix` alive while it is set; NULL `pix`: no skin. A skin draws
+// only inside the app-cart boundary (a sink's `cart`). 0, or MOY_UI_BAD for a
+// block off the sheet.
+enum { MOY_UI_SKIN_PANEL, MOY_UI_SKIN_BUTTON, MOY_UI_SKIN_FOCUS, MOY_UI_SKIN_ITEM, MOY_UI_SKINS };
+int moy_ui_skin_set(const uint8_t *pix, int w, int h, const int16_t cells[2 * MOY_UI_SKINS], int key);
+// Whether sink `s` draws under a skin.
+int moy_ui_skin_on(const moy_ui_sink_t *s);
+// A grid of items (a game's `ui.items`, #461): `n` cells of 24 pixels at
+// scale `fs` from (x, y), `cols` to a row, each the skin's item block (the
+// focus block on cell `focus`, -1 none) under sheet tile `tile[k]` (-1: an
+// empty cell) drawn at twice the scale, its `count[k]` in petme128 in colour
+// `ink` where more than one. Cell `lift` (-1 none) shows empty, its item
+// lifted off it, and tile `carry` (-1 none) is drawn raised over cell
+// `focus`: the item the keys carry. Drawn from the sheet moy_ui_skin_set
+// names: 0, or MOY_UI_BAD with no sheet set.
+int moy_ui_items_paint(const moy_ui_sink_t *s, int x, int y, int cols, int n,
+                       const int16_t *tile, const int16_t *count, int focus, int lift,
+                       int carry, int ink, int fs);
+// One item of the sheet moy_ui_skin_set names, twice the scale `fs`, at (x, y).
+int moy_ui_item_paint(const moy_ui_sink_t *s, int tile, int x, int y, int fs);
+// Skin cell `which` stretched over `b` on sink `s` at scale `fs`: 1, or 0
+// (nothing drawn) where no skin names it or the sink is no cart's.
+int moy_ui_skin_paint(const moy_ui_sink_t *s, moy_ui_box_t b, int which, int fs);
+// The skin's block for theme part `part` (a MOY_UI_K_* kind) in `state`:
+// a MOY_UI_SKIN_*, or -1 for a part that draws no surface under a skin.
+int moy_ui_skin_of(int part, int state);
 // A theme part's id by name, or -1.
 int moy_ui_part(const char *name, size_t n);
 
@@ -910,15 +951,23 @@ int moy_ui_dragtap_frame(moy_ui_dragtap_t *t, moy_ui_scroll_t *s, const int32_t 
 // it lies on a popover's panel, whose ground is the panel part's field.
 // MOY_UI_TAP: the board's tap floor -- its chrome stands over its font scale
 // so a bar icon is chrome.MIN_TAP_MM across on its glass (the Guition S3) --
-// so the rows a finger aims at meet it: a list's rows and the value rows (an
+// so the rows a finger aims at meet it: a list's rows, a menu's and the value rows (an
 // info, a link, a toggle, a slider, a cycle, a seg, swatches, tabs) are MOY_UI_TAP_ROW tall
-// at least, a bubble takes its tap metrics and faces (MOY_UI_FONT_TAP_*).
+// at least, a button and a field MOY_UI_TAP_CTL (owner, 2026-12-24), a bubble takes its
+// tap metrics and faces (MOY_UI_FONT_TAP_*).
 // MOY_UI_CARDED: on the desk, a group's card (ui.group's `card`) is a ring
 // round its rows, as the handheld's card is, not rules alone.
 // MOY_UI_ON_CARD: text lies on a group's card (a handheld's card's inks).
 enum { MOY_UI_DESK = 1, MOY_UI_WINDOW = 2, MOY_UI_TAP = 8, MOY_UI_PANEL = 32, MOY_UI_CARDED = 64,
        MOY_UI_ON_CARD = 128 };
 #define MOY_UI_TAP_ROW 36
+#define MOY_UI_TAP_CTL 30
+// A seek bar's row (a slider's steps 3), at the scale: its 9 unit knob and room to aim
+// at it, lower than the value rows it stands among; a desk's slider's height, and a
+// finger's under the board's tap floor (moy_ui_api_seek_row).
+#define MOY_UI_SEEK_ROW 24
+#define MOY_UI_SEEK_ROW_DESK 28
+#define MOY_UI_SEEK_ROW_TAP 32
 // moy_ui_api_begin's: the keys are another surface's this frame (a cart's
 // editor handle holds them), so no stop holds focus.
 #define MOY_UI_ELSEWHERE 4
@@ -941,7 +990,9 @@ typedef struct {
                                     // card: on a group's card
     int16_t icon_slot, icon_glyph;  // the icon before the label (-1 none)
     int16_t steps;                  // slider: 1 a segment per step, no number, 2 those
-                                    // segments across the row (a meter);
+                                    // segments across the row (a meter), 3 a seek bar
+                                    // (the track across the row, no number, the
+                                    // label's two texts, a tab between, at its ends);
                                     // progress: a count, its label alone (no percent)
     int16_t kind;                   // MOY_UI_VROW_*: a danger row inks its label and icon
                                     // in the menu danger ink
@@ -956,8 +1007,10 @@ typedef struct {
                                     // there (the current pick)
     int16_t two;                    // pics: its label on a line of its own over the tiles
                                     // (moy_ui_pics_two), the row a line taller
-    moy_ui_span_t icons;            // seg: each option's icon before its word, by name,
-                                    // NUL-separated as value's (n 0: none; an empty name none)
+    moy_ui_span_t icons;            // seg, tabs: each option's icon before its word, by name,
+                                    // NUL-separated as value's (n 0: none; an empty name none;
+                                    // a name with a colon a picture its caller draws in the
+                                    // icon's box, moy_ui_vrow_icon)
     int16_t twin;                   // link: the menu button (moy_ui_twin) in its chevron's place
 } moy_ui_vrow_t;
 enum { MOY_UI_VROW_PLAIN = 0, MOY_UI_VROW_DANGER = 1 };
@@ -989,6 +1042,8 @@ int moy_ui_pics_two(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_ui_vrow_t 
 // option (-1 none), a slider's value (lo..hi), -1 for another kind.
 int32_t moy_ui_vrow_at(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, const moy_ui_vrow_t *r,
                        int x);
+// A tab row's option i's icon box on row box b, 0 wide where it has no icon.
+moy_ui_box_t moy_ui_vrow_icon(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_ui_vrow_t *r, int i);
 // A table (ui.table): its columns' x and width over box b, the picture
 // column first where its header is empty, a column the first text column's
 // room drops 0 wide; `head` 1 where any header is named.
@@ -1366,6 +1421,11 @@ int moy_ui_hint_input(void);
 // hints were drawn under (moy_ui_hint_word).
 void moy_ui_set_hint_text(int on);
 int moy_ui_hint_text(void);
+// Whether the letters type (the console's text mode alone): the T-Deck's
+// W A S D are no directions there, so move, scroll and change are the
+// trackball's. Part of the hint word on the T-Deck too.
+void moy_ui_set_hint_typing(int on);
+int moy_ui_hint_typing(void);
 int moy_ui_hint_word(void);
 // The hints' actions, which a pair names in place of its keys: confirm, back,
 // change (left and right), tabs (the previous and the next), menu (the

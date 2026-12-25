@@ -87,6 +87,9 @@ typedef struct {
     int glass;                  // a per-glass wallpaper: moybyte.glass is JSON true
     int animates;               // an app drawn every frame: moybyte.animates is JSON true
     int wasi;                   // a WASI app the Player runs: moybyte.wasi is JSON true
+    int read_only;              // a shipped cart the Editor opens read-only: moybyte.read_only is JSON true
+    int buttons;                // "buttons": a bit for each optional button the cart
+                                // reads, at its SPEC.md 7.3 index (run 6 to start 12)
     int icon_ok;                // the normalised icon: tile, w, h
     int64_t icon[3];
     size_t input_n;             // -1 cast: None; else the kinds, in order

@@ -39,7 +39,6 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <time.h>
-#include <unistd.h>
 
 #include "moy.h"
 #include "moybyte/frame.h"
@@ -132,10 +131,12 @@ static int g_has_wire;
 // verb drew over a direct one, merged.
 #define UNDRAWN 0xFFu
 #define PAL_BYTES 512u          // moy_screen_slot.h's MOY_SCREEN_SLOT_PAL_BYTES
-enum { SHOWN_NONE, SHOWN_565, SHOWN_IDX };
+enum { SHOWN_NONE, SHOWN_565, SHOWN_IDX, SHOWN_SIZED };
 static uint16_t *g_direct, *g_out;
 static int g_direct_on;
 static const uint16_t *g_owed;
+static size_t g_owed_words;             // a sized frame's words (0: the screen's)
+static int g_size[6];                   // the size the console was last told
 static const uint8_t *g_owed_idx;
 static uint16_t g_lut[256];
 static int g_shown;
@@ -249,6 +250,13 @@ static void load_data(void) {
                     g_wire[k] = (uint16_t)u16_at(v + 2u * k);
                 }
                 g_has_wire = 1;
+            }
+            break;
+        case 9:
+            // the players the run starts with: `players()` in `_init`,
+            // before the first frame message's seats
+            if (n >= 4) {
+                g_f.in[MOY_FRAME_PLAYERS] = (int32_t)u32_at(v);
             }
             break;
         default:
@@ -447,14 +455,14 @@ void moy_mset(int32_t x, int32_t y, int32_t tile) {
 // -- input -------------------------------------------------------------------------
 
 int32_t moy_btn(int32_t b, int32_t player) {
-    return player == 0 && b >= 0 && b < MOY_BTN_COUNT && (g_f.held & MOY_BIT(b)) ? 1 : 0;
+    return b >= 0 && b < MOY_BTN_COUNT && (moy_frame_buttons(&g_f, player, 0) & MOY_BIT(b)) ? 1 : 0;
 }
 
 int32_t moy_btnp(int32_t b, int32_t player) {
-    return player == 0 && b >= 0 && b < MOY_BTN_COUNT && (g_f.pressed & MOY_BIT(b)) ? 1 : 0;
+    return b >= 0 && b < MOY_BTN_COUNT && (moy_frame_buttons(&g_f, player, 1) & MOY_BIT(b)) ? 1 : 0;
 }
 
-int32_t moy_players(void) { return 1; }
+int32_t moy_players(void) { return moy_frame_players(&g_f); }
 
 // touch(0) is the pointer word's flags: 1 live, 2 held, 4 the press edge; 0
 // no pointer. A program's frame carries no other contacts: touch(1)..(4) nil.
@@ -612,9 +620,11 @@ static void pmem_hand(void) {
     }
 }
 
+// The run ends as it does where the console stops it and main returns:
+// atexit's functions run and the streams are flushed.
 void moy_quit(void) {
     pmem_hand();
-    _exit(0);
+    exit(0);
 }
 
 // -- the framebuffer: blit, blit565 ---------------------------------------------------
@@ -643,6 +653,7 @@ static int direct_room(void) {
 
 static void direct_off(void) {
     g_direct_on = 0;
+    g_owed_words = 0u;
     g_owed = NULL;
     g_owed_idx = NULL;
     g_shown = SHOWN_NONE;
@@ -674,7 +685,11 @@ static void words_idx(uint16_t *dst, const uint8_t *idx, const uint16_t *lut, si
 // shows, put in g_direct under its pixels marked UNDRAWN.
 static void settle(void) {
     size_t n = screen_n();
-    if (g_owed != NULL) {
+    if (g_owed != NULL && g_owed_words != 0u) {
+        g_owed = NULL;                  // a sized frame: nothing to draw over
+        g_owed_words = 0u;
+        return;
+    } else if (g_owed != NULL) {
         memcpy(g_direct, g_owed, 2u * n);
     } else if (g_owed_idx != NULL) {
         words_idx(g_direct, g_owed_idx, g_lut, n);
@@ -683,6 +698,7 @@ static void settle(void) {
     } else if (g_shown == SHOWN_IDX) {
         words_idx(g_direct, g_shown_at, g_lut, n);
     } else {
+        g_shown = SHOWN_NONE;           // a sized one: the screen instead of it
         return;
     }
     direct_begin();
@@ -718,10 +734,38 @@ void moy_blit565(const uint16_t *frame) {
     if (frame == NULL || !direct_room()) {
         return;
     }
+    if (g_size[0] != 0 && moy_present_size(0, 0, 0, 0, 0, 0) == 0) {
+        memset(g_size, 0, sizeof g_size);
+    }
     g_direct_on = 0;
     g_shown = SHOWN_NONE;
     g_owed_idx = NULL;
+    g_owed_words = 0u;
     g_owed = frame;
+}
+
+// A module's own frame of another size (the OS row moy_present_size):
+// `frame`, w x h little-endian RGB565 words, owed until the present and
+// shown by the console scaled into the screen's rectangle (x, y, rw, rh),
+// the rest of the screen black. 1, or 0 where the console does not take it,
+// and the module blits a frame of the screen's size instead.
+int moy_cart_blit565_sized(const uint16_t *frame, int w, int h, int x, int y, int rw, int rh) {
+    int want[6] = {w, h, x, y, rw, rh};
+    if (frame == NULL || w < 1 || h < 1) {
+        return 0;
+    }
+    if (memcmp(g_size, want, sizeof want) != 0) {
+        if (moy_present_size(w, h, x, y, rw, rh) != 0) {
+            return 0;
+        }
+        memcpy(g_size, want, sizeof want);
+    }
+    g_direct_on = 0;
+    g_shown = SHOWN_NONE;
+    g_owed_idx = NULL;
+    g_owed_words = (size_t)w * (size_t)h;
+    g_owed = frame;
+    return 1;
 }
 
 // The frame to present: the owed frame (its words, or its indices and
@@ -730,6 +774,15 @@ void moy_blit565(const uint16_t *frame) {
 // it (a pixel drawn since in the console's colour for it, little-endian).
 static void present(void *px) {
     size_t n = screen_n();
+    if (g_owed != NULL && g_owed_words != 0u) {
+        // A sized frame is the console's to scale: no verb draws over it, and
+        // none is drawn from it.
+        moy_present(g_owed, 2u * g_owed_words);
+        g_shown = SHOWN_SIZED;
+        g_owed = NULL;
+        g_owed_words = 0u;
+        return;
+    }
     if (g_owed != NULL) {
         moy_present(g_owed, 2u * n);
         g_shown_at = (const uint8_t *)g_owed;
@@ -802,6 +855,18 @@ extern void init(void) HOOK;
 extern void update(float dt) HOOK;
 extern void draw(void) HOOK;
 extern void par_item(int32_t i, int32_t arg) HOOK;
+extern void moy_menu(int32_t index) HOOK;
+
+// The rows of the game's own chosen on the pause card (the console's message
+// `moy_menu`), until the next update hears them: a match's two players may
+// each have chosen one for the same tick.
+static int32_t g_menu[2];
+
+static void heard(const moy_evq_ev_t *ev, const char *args) {
+    if (ev->from <= 1u && strcmp(ev->name, "moy_menu") == 0) {
+        moy_game_num_(args, &g_menu[g_menu[0] != 0]);
+    }
+}
 
 // moy_wasm.c's w_par: the calling thread and a lane take the items in turn,
 // the next untaken one each, and par returns when every one has. The lane is
@@ -1056,6 +1121,23 @@ int32_t game_prefs_clear(const char *key, uint32_t key_n) {
     return r;
 }
 
+int32_t moybyte_menuitem(int32_t index, const char *label, uint32_t label_n) {
+    char lb[64];
+    char *l = text_of(label, label_n, lb, sizeof lb);
+    if (l == NULL) {
+        return 0;
+    }
+    int32_t r = moy_menuitem(index, l);
+    if (l != lb) {
+        free(l);
+    }
+    return r > 0 ? 1 : 0;
+}
+
+int32_t moybyte_match_digest(int32_t ticks, int32_t digest) {
+    return moy_match_digest(ticks, digest) > 0 ? 1 : 0;
+}
+
 // -- the game ------------------------------------------------------------------------
 
 int main(int argc, char **argv) {
@@ -1076,12 +1158,27 @@ int main(int argc, char **argv) {
     clock_gettime(CLOCK_MONOTONIC, &ts);
     r_srand(&g_con, (uint32_t)ts.tv_nsec ^ (uint32_t)ts.tv_sec);
     load_data();
+    if (moy_menu != NULL) {
+        moy_on("moy_menu", 1);
+    }
     if (init != NULL) {
         init();
     }
-    while (moy_game_frame(&g_f, NULL)) {
+    while (moy_game_frame(&g_f, moy_menu != NULL ? heard : NULL)) {
         g_ms += g_f.ms;
         g_target = &g_screen;
+        // A match's frame starts the random stream from its seed, on every
+        // console alike (THE SEATS).
+        if (g_f.in[MOY_FRAME_SEED] != 0) {
+            r_srand(&g_con, (uint32_t)g_f.in[MOY_FRAME_SEED]);
+        }
+        for (int i = 0; i < 2; i++) {
+            int32_t row = g_menu[i];
+            g_menu[i] = 0;
+            if (row != 0) {
+                moy_menu(row);
+            }
+        }
         if (update != NULL) {
             update((float)g_f.ms / 1000.0f);
         }

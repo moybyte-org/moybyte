@@ -82,7 +82,7 @@ here, with the window table, the modes and the window verbs.
 
 import moy_mem as _mem
 
-from wm import FullscreenStackWM
+from wm import FullscreenStackWM, _COVERS
 from widgets import _err_text
 from wm_desk import _BackdropLayer
 from wm_parts import (_LayoutCtx, _Win, _Parked, _WindowStackLayer, _RepeatLayer,
@@ -297,6 +297,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # `_repeating` says this frame repeats the last one. The scrim
         # counts its own (`_wash_seq`): a card still settling under a
         # scrim that is not changes the card's rect alone (`_wash_repeats`).
+        self._pop_up = False         # a popover was open at its last change (popover_changed)
         self._pop_seq = 0
         self._pop_seq_f = 0
         self._repeating = False
@@ -931,6 +932,10 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             for g in list(self.windows):
                 if g not in alive:
                     self._drop_win(self.windows.pop(g))
+                    # the answers kept for its app's view go with it: each
+                    # was made in the run, wherever the gc heap then stood
+                    self._app_wc.pop(g, None)
+                    self._app_src.pop(g, None)
                     self.ws.procs.dropped(g)    # a running set's game ends with it
             # The z-order keeps its windows where they were; a new one opens
             # on top. The gone ones leave it before a new window is made,
@@ -1006,8 +1011,9 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             return _desk_size(key, fs)
         if key == "desktop" and self.ws.run.app_window_canvas:
             # a window-bound app cart (Notes): its designed size, by the
-            # last part of its id, else the default panel below
-            cid = str((self.ws.cart or {}).get("id") or "")
+            # last part of its id (its original's, for the user's copy of
+            # a shipped app: `Home.original_id`), else the default panel below
+            cid = self.ws.home.original_id(self.ws.cart)
             key = cid[cid.rfind(".") + 1:] or key
             if _layout_base.metric_class() == _layout_base.DESK and key in DESK_SIZES:
                 return _desk_size(key, fs)
@@ -1632,6 +1638,19 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             if win is not None and not win.minimized and win.saved is not None:
                 return i
         return -1
+
+    def glass_shows(self, kind):
+        """Whether the glass shows window `kind`: not minimised, and not under
+        the topmost full-screen window. A kind with no window of its own (the
+        desk, the launcher), and every kind in console mode, is drawn."""
+        win = self.windows.get(kind)
+        if win is None or self.mode == "console":
+            return True
+        if win.minimized:
+            return False
+        top = self.full_cover()
+        order = self.z_order
+        return top < 0 or kind not in order or order.index(kind) >= top
 
     def _full_slot(self, win, head=None):
         """Where a full-screen row's title slot ends (EDITOR_LAYOUT.md's
@@ -2367,6 +2386,9 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         cart's window is open anywhere on the desktop -- not just while it's the
         stack top -- so a game visibly keeps playing under Settings / beside a
         focused editor. Mirrors _animating's own desktop branch conditions.
+        A window's surface that moved (`Layer.moved`) or a picture landed in
+        it counts only where the glass shows the window: a minimised or
+        covered one is not drawn, so the frame it owes would never come.
 
         Deliberately NO gesture leg here: a WM gesture's repaint is guaranteed
         by the POINTER leg (window movement implies pointer movement; a
@@ -2395,20 +2417,17 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             return True                 # a parked desk's wallpaper is not drawn
         if ws.procs.list:
             return True                 # a running set's game steps every frame
-        for k in self.windows:
-            if not docked and self.windows[k].docked is not None:
-                continue
-            lyr = ws.layer_of(k)
-            if lyr is not None and lyr.moved():
-                return True             # a window's surface moved on its own
         order = self.z_order
         for i in range(max(self.full_cover(), 0), len(order)):
             win = self.windows[order[i]]
-            if not docked and win.docked is not None:
+            if win.minimized or (not docked and win.docked is not None):
                 continue
             lyr = ws.layer_of(order[i])
-            if (lyr is not None and not win.minimized
-                    and getattr(lyr, "landed", 0) != win._landed):
+            if lyr is None:
+                continue
+            if lyr.moved():
+                return True             # the surface of a window the glass shows moved on its own
+            if getattr(lyr, "landed", 0) != win._landed:
                 return True             # a picture landed in a window the glass shows
         if not docked and self.docked("desktop"):
             return False
@@ -2572,6 +2591,10 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         # painted frame (a live wallpaper, an unlock's banner, a notice) and
         # is still now has left it: this frame is a change, never a copy of
         # that one, and the desk renders whole and is cached again.
+        order = self.z_order
+        if (self.cache_sig & _COVERS or self._pop_live() or not order
+                or order[-1] != "desktop"):
+            self._pv_since = -1           # not the game's glass alone (play_viewport)
         moved = self.desk_moves(1 / 60)
         ended = self._moved_f == f - 1 and not moved
         if moved:
@@ -2619,8 +2642,11 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         still = self._still() and not ended
         # A window over the game's casts its shadow on it and must stay over
         # it: the quiet stack repaints the game window alone, so not then.
+        # Nor under a popover that found no room to ride (`_pop_reset`): it is
+        # painted by the whole frame alone.
         quiet = (still and "desktop" in self.windows and not self._player_under
-                 and (not up or self._scrim_rides()))
+                 and (not up or self._scrim_rides())
+                 and (self._pop_cur is not None or not ws.sysmenu.open))
         if self._wash_all:
             if quiet and pop:
                 # The frame before held all but the game and the wash: its

@@ -260,7 +260,8 @@ function fillp(p, c) end
 -- --- input ------------------------------------------------------------------
 
 ---Is a button held this frame? Names: "left" "right" "up" "down" "a" "b",
----plus "run" on hosts that have it (SPEC.md 7.3).
+---plus "run" "x" "y" "l" "r" "select" "start" on hosts that have them, false
+---elsewhere; a cart reading those lists them in "buttons" (SPEC.md 7.3).
 ---@param name string
 ---@param player? integer extra controller slot (default 0 = the console)
 ---@return boolean
@@ -366,6 +367,14 @@ function list(prefix) end
 ---End this cart and return to whoever launched it. The ONLY exit for a
 ---textmode(true) cart.
 function quit() end
+
+---Your own row on the console's pause menu: `label` its words, `fn` called with
+---no argument at the top of the tick after the player chose it (SPEC.md 9).
+---Without either, the row goes. A console with no pause menu shows nothing.
+---@param index integer 1 to 5, the rows' order
+---@param label? string its first 16 characters at least are shown
+---@param fn? fun()
+function menuitem(index, label, fn) end
 
 ---Declare a logical viewport: the console composites the centered w x h region
 ---of the canvas at the largest integer scale that fits (a 128x128 game fills the

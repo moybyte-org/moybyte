@@ -17,13 +17,14 @@ design is docs/media/music_2026-11/README.md.
   * My music: the MP3s and the .m3u/.pls playlists in the music folder of
     the user files (`files/Music/` on the SD card);
   * Now playing: the media card at its full density (the art, the title,
-    the artist and the station, LIVE or a file's bar a tap seeks along, the
-    transport, the volume meter between - and +), its keys the page's own
-    (Enter the focused button, Q E step, the arrows the volume and seek a
-    file SEEK_STEP seconds, Back the list); on a handheld the strip over
-    either list's foot, and its Player button, open it;
+    the artist and the station or LIVE, a file's bar a tap or a drag seeks
+    along, the transport, the volume meter between - and +), its keys the
+    page's own (Enter the focused button, Q E step, the arrows the volume
+    and seek a file SEEK_STEP seconds, Back the list); on a handheld the
+    strip over either list's foot, and its Player button, open it;
   * on the desk one window: the Library's two places beside the table, the
-    media card in one row across its foot.
+    media card in one row across its foot, a file's bar over it; a press
+    on the card's head opens Now playing.
 
 What plays is the media service's stream, the system's (the app is one of
 its clients): leaving the app keeps it playing, and Back on the desk
@@ -170,7 +171,10 @@ class Stream:
             return False
         self.what = (kind, name, src)
         try:
-            m.play(src, label=label_of(kind, name))
+            if kind == "song":
+                m.play(src, label=label_of(kind, name), then=self._after(src))
+            else:
+                m.play(src, label=label_of(kind, name))
         except OSError:
             self.card = card_of(None, self.what, FAILED)
             self._changed()
@@ -179,6 +183,12 @@ class Stream:
         self._start()
         self.poll()
         return True
+
+    def _after(self, src):
+        """The folder's songs after `src`, which the service plays on
+        through (dev_media.play's `then`)."""
+        paths = [p[1] for p in self.songs]
+        return paths[paths.index(src) + 1:] if src in paths else ()
 
     @_as_shell
     def toggle(self):
@@ -327,6 +337,8 @@ class Stream:
         lab = n.get("label")
         if lab is not None and lab != label_of(*self.what[:2]):
             self.what = what_of(n)           # another client's play: what it named
+        if self.what[0] == "song" and (n.get("src") or self.what[2]) != self.what[2]:
+            self.what = ("song", _stem(n["src"]), n["src"])  # the list moved on
         self.run = n.get("pid", 0)
         if n["state"] == "ended":
             self.stop()
@@ -336,7 +348,8 @@ class Stream:
         if c["state"] == OPENING:
             self.tick += 1
         sig = (c["state"], c["paused"], c["title"], c["station"], c["entry"],
-               c["volume"], c["at"], c["len"], self.tick if c["state"] == OPENING else 0)
+               c["volume"], c["at"], c["len"], self.tick if c["state"] == OPENING else 0,
+               c["artist"])
         if sig != self.sig:
             item_moved = self.sig is None or sig[:6] != self.sig[:6] or c["state"] == OPENING
             self.sig = sig
@@ -355,7 +368,9 @@ class Stream:
         if e is None or e["pid"] != self.run or e["state"] != "failed":
             return False
         self.run = 0
+        lost = c is not None and (c["tries"] or c["state"] != OPENING)
         self.card = card_of(None, self.what, FAILED)
+        self.card["lost"] = bool(lost)
         self._item(FAILED)
         self._changed()
         return True
@@ -396,7 +411,9 @@ def what_of(n):
     else the source's (a list, a station or a song) and its client's name."""
     kind, _, name = (n.get("label") or "").partition("\t")
     src = n.get("src") or ""
-    if kind in ("radio", "song", "list") and name:
+    if kind == "song" and src:
+        return kind, _stem(src), src         # the song of its list that plays now
+    if kind in ("radio", "list") and name:
         return kind, name, src
     if (n.get("entries") or 1) > 1:
         kind = "list"
@@ -425,8 +442,8 @@ def follow(nav_of=None):
 def card_of(n, what, state=None):
     """The media card's answers: state ("playing", "opening", "failed"),
     paused, the title, the station (or the list, or "My music"), the place
-    in a list, the volume, the kind, and a file's place and length in
-    seconds (0 where it has none)."""
+    in a list, the volume, the kind, a song's artist as its tag has it, and
+    a file's place and length in seconds (0 where it has none)."""
     kind, name, _src = what
     st = state or (n["state"] if n else FAILED)
     if st not in (PLAYING, OPENING, FAILED):
@@ -444,8 +461,10 @@ def card_of(n, what, state=None):
             "station": station, "entry": (n or {}).get("entry", 0) or 0,
             "entries": (n or {}).get("entries", 1) or 1,
             "volume": (n or {}).get("volume", 0) or 0, "kind": kind,
+            "artist": (n or {}).get("artist") or "" if kind == "song" else "",
             "at": (n or {}).get("at", 0) or 0, "len": (n or {}).get("len", 0) or 0,
-            "err": (n or {}).get("err", 0) or 0}
+            "err": (n or {}).get("err", 0) or 0,
+            "tries": (n or {}).get("tries", 0) or 0, "lost": False}
 
 
 def _artist_title(text):
@@ -456,12 +475,30 @@ def _artist_title(text):
     return text, ""
 
 
+ARTIST_MAX = 28
+POS_STEPS = 100             # a file's bar: its length in hundredths
+
+
+def _first_artist(text):
+    """A tag's artist as the card's second line: the first of a list of
+    them where the whole list is long."""
+    if len(text) <= ARTIST_MAX:
+        return text
+    for sep in (", ", "; ", " / ", " & ", " feat"):
+        k = text.find(sep)
+        if 0 < k:
+            text = text[:k]
+    return text
+
+
 def lines(c):
     """The card's two lines, one order everywhere: the title, then the
     artist and the station (or the list and its place)."""
     if c["state"] == OPENING:
-        return c["station"], "Connecting..."
+        return c["station"], "Reconnecting..." if c.get("tries") else "Connecting..."
     if c["state"] == FAILED:
+        if c.get("lost"):
+            return c["station"], "Connection lost"
         return c["station"], "Blocks browsers" if c.get("err") == EACCES else "Not answering"
     title, artist = _artist_title(c["title"])
     if c["kind"] == "list":
@@ -469,7 +506,7 @@ def lines(c):
     if c["kind"] == "radio" and not title:
         return c["station"], "Live"
     if c["kind"] == "song":
-        return title, c["station"]
+        return title, _first_artist(c.get("artist") or "") or c["station"]
     return title, (artist + " · " if artist else "") + c["station"]
 
 
@@ -489,7 +526,7 @@ class MusicSection:
         return music_card.page
 
     def height(self, desk):
-        return music_card.H_DESK if desk else music_card.H
+        return music_card.H_DESK if desk else music_card.H_TAP if _D.tap_floor() else music_card.H
 
     def open(self):
         if self.nav is not None:
@@ -666,12 +703,6 @@ def art(cv, x, y, w, h, name, fs, r=8):
 
 
 _R = [0, 0, 0, 0]               # a text's box: one list, so a draw allocates nothing
-_DRAWN = {"head": [0, 0, 0, 0, 1]}  # a canvas's last rect and scale
-
-
-def _drawn(key, x, y, w, h, fs):
-    d = _DRAWN[key]
-    d[0], d[1], d[2], d[3], d[4] = x, y, w, h, fs
 
 
 def _text(cv, x, y, w, h, t, ink, role="ui"):
@@ -769,12 +800,11 @@ def draw_wide(cv, x, y, w, h):
 
 def draw_now(cv, x, y, w, h):
     """Now playing's head: the art, the title, the artist then the station
-    (the list, then the place), LIVE or the file's bar."""
+    (the list, then the place), a station's LIVE."""
     c = STREAM.card
     if c is None:
         return
     th, fs = ui.colors(), _fs(cv)
-    _drawn("head", x, y, w, h, fs)
     art(cv, x, y, h, h, c["station"], fs)
     tx = x + h + 12 * fs
     tw = x + w - tx
@@ -782,35 +812,20 @@ def draw_now(cv, x, y, w, h):
     k = meta.find(" · ")
     first, second = (meta[:k], meta[k + 3:]) if k >= 0 else (meta, "")
     _text(cv, tx, y, tw, 20 * fs, title, th["chrome_ink"], "title")
+    lh = _line_h(fs)
     state_line(cv, th, c, tx, y + 20 * fs, tw, fs, meta=first)
     if second:
-        _text(cv, tx, y + 37 * fs, tw, 18 * fs, second, th["chrome_ink_dim"])
-    sy = y + 56 * fs
-    if c["state"] != PLAYING:
+        _text(cv, tx, y + 20 * fs + lh, tw, 18 * fs, second, th["chrome_ink_dim"])
+    sy = y + max(56 * fs, 20 * fs + 2 * lh)
+    if c["state"] != PLAYING or c["kind"] != "radio":
         return
-    if c["kind"] == "radio":
-        live = not c["paused"]
-        ink = th["value"] if live else paused_ink(th)
-        cy = sy + 8 * fs
-        for i in range(7):
-            half = _DIAMOND[i]
-            cv.rect(tx + (3 - half) * fs, cy - 3 * fs + i * fs, (2 * half + 1) * fs, fs, ink)
-        _text(cv, tx + 11 * fs, sy, 60 * fs, 18 * fs, "LIVE", ink if live else th["chrome_ink_dim"])
-        return
-    if not c["len"]:
-        return
-    t = s.clock
-    bw = _bar_w(tw, fs)
-    cv.rrect(tx, sy + 8 * fs, bw, 4 * fs, 2 * fs, th["border"])
-    done = bw * min(c["at"], c["len"]) // c["len"]
-    if done > 0:
-        cv.rrect(tx, sy + 8 * fs, done, 4 * fs, 2 * fs, th["value"])
-    _text(cv, tx + bw + 8 * fs, sy, tw - bw - 8 * fs, 18 * fs, t, th["chrome_ink_dim"])
-
-
-def _bar_w(tw, fs):
-    """A file's bar's width in Now playing's head, its time after it."""
-    return tw - _D.text_width(s.clock, fs, "ui") - 10 * fs
+    live = not c["paused"]
+    ink = th["value"] if live else paused_ink(th)
+    cy = sy + 8 * fs
+    for i in range(7):
+        half = _DIAMOND[i]
+        cv.rect(tx + (3 - half) * fs, cy - 3 * fs + i * fs, (2 * half + 1) * fs, fs, ink)
+    _text(cv, tx + 11 * fs, sy, 60 * fs, 18 * fs, "LIVE", ink if live else th["chrome_ink_dim"])
 
 
 def level(c):
@@ -850,7 +865,9 @@ s = ui.state(
     main_word="Pause",
     seekable=False,         # ...a file's place
     radio=False,            # ...a station's, whose step is Station
-    clock="",
+    played="",              # ...the bar's two ends: the time played, its length
+    length="",
+    pos=0,                  # ...and its place on the bar, of POS_STEPS
     vol=0,                  # the volume's meter, ten steps
     url="",                 # Add a station's fields
     name="",
@@ -884,7 +901,8 @@ def fill(lay):
         s.main_icon, s.main_word = MAIN[state]
         s.seekable = bool(c["len"]) and c["state"] == PLAYING
         s.radio = c["kind"] == "radio"
-        s.clock = "%s / %s" % (_clock(c["at"]), _clock(c["len"]))
+        s.played, s.length = _clock(c["at"]), _clock(c["len"])
+        s.pos = min(c["at"], c["len"]) * POS_STEPS // c["len"] if c["len"] else 0
         s.vol = level(c)
     elif s.view == "now":
         s.view = s.tab
@@ -1079,22 +1097,17 @@ def ahead():
 
 
 def strip_at(ev):
-    """A press on the strip's head: Now playing."""
+    """A press on the strip's head, or on the desk's card: Now playing."""
     if ev.kind == "down":
         now()
 
 
-def seek_at(ev):
-    """A tap on a file's bar in Now playing's head: the second it names."""
+def pos_set():
+    """The bar moved (a tap, a drag, its keys): the file from that share of
+    its length, the second that reads back as the same step."""
     c = STREAM.card
-    if c is None or not c["len"] or ev.kind != "down":
-        return
-    d = _DRAWN["head"]
-    fs = d[4]
-    tx = d[3] + 12 * fs
-    bw = _bar_w(d[2] - tx, fs)
-    if ev.y >= 56 * fs and tx <= ev.x < tx + bw:
-        STREAM.seek(c["len"] * (ev.x - tx) // max(1, bw))
+    if c is not None and c["len"]:
+        STREAM.seek((c["len"] * s.pos + POS_STEPS - 1) // POS_STEPS)
 
 
 def wifi():
@@ -1111,7 +1124,7 @@ ui.hook("row_moved", row_moved, takes="row")
 ui.hook("url_moved", url_moved)
 ui.hook("strip_at", strip_at, takes="pointer")
 ui.hook("vol_set", lambda: set_level(s.vol))
-ui.hook("seek_at", seek_at, takes="pointer")
+ui.hook("pos_set", pos_set)
 ui.action("pick", "Play", pick, takes="row", hint="{verb}")
 ui.action("place", "Open", place, takes="row")
 ui.action("back", "{view=add?Cancel:Back}", back, when="paged", off="hide")
@@ -1176,8 +1189,9 @@ def _listing():
             ui.info("{tab=files?Name:Station}", "{tab=files?Length:Style}")
             ui.switch("tab", {"radio": _radio, "files": _files})
     with ui.foot(shown="playing && @desk"):
+        _seek()
         with ui.row("card", gap=8):
-            ui.canvas("wide", draw_wide, grow=True, h=64)
+            ui.canvas("wide", draw_wide, grow=True, h=64, pointer="strip_at")
             ui.button("back_one", icon="prev", label="", w=40)
             ui.button("main", "primary", icon="{main_icon}", label="", w=80)
             ui.button("on_one", icon="next", label="", w=40)
@@ -1188,13 +1202,22 @@ def _listing():
             ui.button("harder", icon="plus", label="", w=32)
 
 
+def _seek():
+    """A file's bar: the time played, the track, its length; a tap or a
+    drag on it seeks."""
+    ui.slider("{played}\t{length}", "pos", 0, POS_STEPS, look="seek", on="pos_set",
+              when="seekable", off="hide")
+
+
 def _now():
-    """Now playing on a 12 px grid, its block centred: the head, the
-    transport on a 1:2:1 + 1 grid, the volume. Its keys are the page's own:
-    Enter plays, pauses or tries again, Q E step, W S the volume, A D seek
-    a file, M goes to the list."""
-    with ui.split("col", sizes=(72, 36, 28, "1*"), gap=8, pad=8):
-        ui.canvas("head", draw_now, pointer="seek_at")
+    """Now playing in rows, its block centred: the head, a file's
+    bar, the transport on a 1:2:1 + 1 grid, the volume. Its keys are the
+    page's own: Enter plays, pauses or tries again, Q E step, W S the
+    volume, A D seek a file, M goes to the list."""
+    with ui.split("col", sizes=(72, 30, 36, 28, "1*"), gap=6, pad=8):
+        ui.canvas("head", draw_now)
+        with ui.grid(1, 1, gap=0):      # its cell kept where a station hides it
+            _seek()
         with ui.grid(5, 1, gap=8):
             ui.button("prev", icon="prev", label="")
             ui.button("toggle", "primary", icon="{main_icon}", label="", span=2, focus=True)
@@ -1301,7 +1324,12 @@ class MusicAppLayer(uitree_app.app_layer("jukebox", "Music", build)):
         self.stream.on_change = None    # the next build's, at its make
 
     def close(self):
+        """What plays goes on with Music closed (minimised is not closed); a
+        lost stream's waiting ends with it."""
         self.shown = False
+        c = self.stream.card
+        if c is not None and c["state"] == OPENING and c["tries"]:
+            self.stream.stop()
         super().close()
 
     def draw(self, dt):
