@@ -1405,3 +1405,15 @@ def test_a_game_opened_over_another_starts_with_no_step_of_it(small):
     j.undo()
     _run(drv)
     assert _files(ws.cart["path"]) == was
+
+
+def test_a_game_that_is_only_to_look_at_opens_in_the_full_editor(small):
+    """The full Editor takes an edit of it back (test_look_inside.py); Junior would keep it on show."""
+    ws, drv = small
+    path = ws.cart["path"]
+    ws.home.go_home()
+    _run(drv)
+    ws.open_in_editor([c for c in ws.carts.all if c["path"] == path][0], True)
+    _run(drv, 4)
+    assert ws.run.project.read_only and not ws.editor_app.junior
+    assert not ws.editor_app.junior_band_shown()

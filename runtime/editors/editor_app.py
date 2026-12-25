@@ -330,10 +330,12 @@ class EditorApp:
 
     def _junior_takes(self):
         """Whether Junior can take the open cart: its blocks are Python and
-        have not graduated, and the Editor is on a desk's metrics or on a
-        handheld's whole glass (a small window holds neither Junior)."""
+        have not graduated, it is the user's to change, and the Editor is on
+        a desk's metrics or on a handheld's whole glass (a small window holds
+        neither Junior)."""
         ws = self.ws
         return ((_lb.metric_class() == _lb.DESK or not ws.wm.desk_open())
+                and not ws.run.project.read_only
                 and not ws.cart.get("graduated") and ws.text.takes_blocks())
 
     def junior_host(self):
