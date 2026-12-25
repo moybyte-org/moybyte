@@ -228,6 +228,7 @@ def test_a_thousand_row_list_scrolls_running_no_handler(tmp_path, size):
     g.settle()
     e = g.ws.run.player.tree.engine
     assert len(_value(e, "items")) == 1000
+    assert _total(e) >= 1, "the perf pass reads this count, and holds it to the `opened` hook's run"
     x, y, w, h = g.rect("desktop")
     cx, y0, dy = x + w // 2, y + h * 4 // 5, -(h // 2)
     ran = []

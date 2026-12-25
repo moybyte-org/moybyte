@@ -561,13 +561,25 @@ def owned(said):
             "kmem": ast.literal_eval(kmem.group(1)) if kmem else None}
 
 
+def not_owed(board_dir):
+    """The METRICS a board has nothing to read for: the code area's where its
+    board.toml gives the store none ([store])."""
+    from tools import board_config
+    if board_config.store_defines(board_dir):
+        return ()
+    return tuple(n for n, _unit, _better in METRICS if n.startswith("zero code "))
+
+
 def take_owned(zero, got, when):
     """The code area's used, free and held and the Lua heap, KiB, as the
-    record's `zero ... <when>` metrics (`zero.take`), each one the board
-    lacks None with its reason in `zero.errors`."""
+    record's `zero ... <when>` metrics (`zero.take`), each one that could not
+    be read None with its reason in `zero.errors`; one the board does not owe
+    (`not_owed`) is neither."""
     code, lua = got["code"], got["lua"]
     for key in ("used", "free", "held"):
         name = "zero code %s %s" % (key, when)
+        if name in zero.not_owed:
+            continue
         if code is None:
             zero.errors[name] = "no code area on this board's store"
         else:
@@ -606,19 +618,22 @@ METRICS = (
 UNGATED = ("zero page root",)
 
 
-def zero_record(board, taken, errors, image, secs=None, leaks=None, conditions=None):
+def zero_record(board, taken, errors, image, secs=None, leaks=None, conditions=None,
+                not_owed=()):
     """The suite's numbers as one perf record. `taken`: {name: (value,
-    samples)}; a metric the run did not take is None, and `errors` says why.
+    samples)}; a metric the run did not take is None, and `errors` says why;
+    one of `not_owed` is not in it.
     `leaks`: the memory cycle's `leak ` metrics (tools/perf_drift.py), as
     they are."""
     import perf_pass
     metrics = dict(leaks or {})
-    for name, unit, better in METRICS:
+    owed = [m for m in METRICS if m[0] not in not_owed]
+    for name, unit, better in owed:
         value, samples = taken.get(name, (None, ()))
         metrics[name] = perf_pass.metric(value, unit, better, samples,
                                          gated=name not in UNGATED)
     errors = dict(errors)
-    for name, _unit, _better in METRICS:
+    for name, _unit, _better in owed:
         if metrics[name]["value"] is None and name not in errors:
             errors[name] = "not taken (its test did not run)"
     stamp = (image or {}).get("stamp") or "?"

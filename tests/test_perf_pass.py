@@ -601,6 +601,22 @@ def test_a_metric_with_a_baseline_that_measured_nothing_is_lost():
     assert warm["flag"] == "warming", "nothing to lose without a baseline"
 
 
+def test_a_metric_whose_own_error_stands_is_lost():
+    """A cart's frame that a spinning loop leaves out of the record, on a
+    board that has measured it: its error is the metric's, not the cart's."""
+    def run(i, frame, errors=None):
+        got = {"Sakura Lua fps": pp.metric(30.0, "fps", pp.HIGHER)}
+        if frame:
+            got["Sakura Lua frame"] = pp.metric(frame, "ms", pp.LOWER)
+        return pp.record("cores3", got, "c%07d" % i, date="2026-11-%02dT10:00:00" % (i + 1),
+                         errors=errors, protocol=pp.protocol(pp.PASS))
+    recs = [run(i, 33.0) for i in range(6)]
+    spun = {"Sakura Lua frame": "the loop spins"}
+    assert pp.gate(run(9, None, spun), recs, [])["Sakura Lua frame"]["flag"] == pp.LOST
+    never = [run(i, None, spun) for i in range(6)]
+    assert "Sakura Lua frame" not in pp.gate(run(9, None, spun), never, [])
+
+
 def test_an_ungated_metric_reports_its_move_and_never_fails():
     """An information-only metric (pp.INFO) is shown beside its baseline,
     and neither a move past the band nor a reading of nothing fails it."""

@@ -198,6 +198,7 @@ class Zero:
         self.pack = ROOT / os.path.dirname(cfg["flash"]["image"]) / "moybyte_web.pack"
         self.env_password = os.environ.get("MOYBYTE_%s_PASSWORD" % name.upper())
         hide(self.env_password)
+        self.not_owed = Z.not_owed(board_dir)
         self.b = P4Board(self.port, board_dir=str(board_dir))
         self.url = self.local = None
         self.password = None
@@ -521,7 +522,7 @@ def _record(z):
     stamp = os.environ.get("MOYBYTE_PERF_IMAGE") or "?"
     image = {"stamp": stamp, "flashed": bool(os.environ.get("MOYBYTE_PERF_IMAGE"))}
     rec = Z.zero_record(z.name, z.taken, z.errors, image, secs=time.monotonic() - z.t0,
-                        leaks=z.leaks, conditions=z.conditions)
+                        leaks=z.leaks, conditions=z.conditions, not_owed=z.not_owed)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w") as f:
         json.dump(rec, f, indent=1)

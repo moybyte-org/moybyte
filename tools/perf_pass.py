@@ -328,12 +328,9 @@ _TREE = (
     "        ws.wm.close_window_kind('settings')\n"
     "    elif ws.wm.top_kind() == 'settings':\n"
     "        ws.settings_layer.leave()\n"
-    "def _tp_calls(e):\n"
-    "    ws._tp_n = [0]\n"
-    "    def run(*a, _r=e.run, **k):\n"
-    "        ws._tp_n[0] += 1\n"
-    "        return _r(*a, **k)\n"
-    "    e.run = run\n")
+    "def _tp_runs():\n"
+    "    e = ws.run.player.tree.engine\n"
+    "    return sum(e.frame_calls) + e.calls\n")
 TREE_OPENS = 5              # Settings opened over the idle desk, the median of their first frames
 TREE_SWIPE = 20             # the frames a scroll's drag takes
 LONG_LIST = "Long List"     # the app of a thousand rows the long list's scroll measures, pushed for it
@@ -830,7 +827,7 @@ def lost(records, rec, labels, accepts=()):
     for r in records:
         for name, m in (r.get("metrics") or {}).items():
             if name not in have and name not in seen and gated(m) and any(
-                    name.startswith(lb + " ") for lb in labels):
+                    name == lb or name.startswith(lb + " ") for lb in labels):
                 seen.append(name)
     return [n for n in seen if baseline(records, rec, n, accepts)[0] is not None]
 
@@ -1934,8 +1931,9 @@ class Stage:
         dragged and coasting; `press to glass`, from the frame that takes a
         press on its Time zone row to the end of the frame that first shows
         that page; and Long List's thousand rows scrolled the same way,
-        `long list scroll frame` and `long list handler runs` (none is
-        owed: its frames are the engine's)."""
+        `long list scroll frame` and `long list handler runs`, the engine's
+        own count over the scroll (none is owed: its frames are the
+        engine's), which must have counted the app's opening."""
         b = self.b
         # the phase's functions live in the console's namespace for the rest
         # of the session: made after a collect, they land at the foot of the
@@ -2012,10 +2010,12 @@ class Stage:
             raise RuntimeError("%s is not on the board" % LONG_LIST)
         self._gx("ws.open([c for c in ws.carts.all if c.get('title') == %r][0])" % LONG_LIST, strict=True)
         b.drain(3.0)
-        self._gx("_tp_calls(ws.run.player.tree.engine)", strict=True)
+        opened = self._gv("_tp_runs()", strict=True)
+        if not opened:
+            raise RuntimeError("the engine counted no run of the app's `opened` hook: its count is not the handlers'")
         kind = "desktop" if self.windowed else None
         frames = self._tree_scroll(kind)
-        runs = self._gv("ws._tp_n[0]")
+        runs = self._gv("_tp_runs()", strict=True) - opened
         self.metrics["long list scroll frame"] = metric(
             statistics.median(frames) if frames else None, "ms", LOWER, frames)
         self.metrics["long list handler runs"] = metric(runs, "count", LOWER)
@@ -2076,14 +2076,16 @@ class Stage:
                 samples = self.perf_samples(r["title"], n=n, since=n0)
             finally:
                 self.diag(False)
-            self.metrics["%s frame" % label] = perf_metrics(samples, label)[
-                "%s frame" % label]
+            spun = bool(samples) and all(spins(s) for s in samples)
+            if not spun:
+                self.metrics["%s frame" % label] = perf_metrics(samples, label)[
+                    "%s frame" % label]
             if split:
                 # where the frame went: PERF's phase ms, each a median
                 self.conditions.setdefault("split", {})[label] = {
                     k: p4_perf._median(s.get(k) for s in samples)
                     for k in SPLIT}
-            if samples and all(spins(s) for s in samples):
+            if spun:
                 self.errors["%s frame" % label] = (
                     "the loop spins between drawn frames (%d loop frames a "
                     "second): no frame cost to read off LOOP"
