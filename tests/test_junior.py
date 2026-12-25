@@ -2543,6 +2543,31 @@ def test_every_page_lays_out_in_a_window_of_any_size(junior, size, tab, touch):
         assert "mrule" in kinds
 
 
+@pytest.mark.parametrize("size", [None, (860, 500), (1, 1)])
+def test_moys_hand_points_on_every_tab_with_the_game_beside_it_or_not(junior, monkeypatch, size):
+    ws, drv = junior
+    j = _j(ws)
+    j.play_level(1)
+    if size is not None:
+        win = ws.wm.windows["menu"]
+        ws.wm.toggle_max(win)
+        ws.wm.resize_window(win, size[0], size[1])
+    _frames(ws, drv, 3)
+    assert j.full == (size is None)
+    j.hints._show(Hn.LEVEL, 2)
+    real, drawn = j.pic, []
+    monkeypatch.setattr(j, "pic", lambda cv, name, r, ink: drawn.append((name, r)) or real(cv, name, r, ink))
+    for tab in ("map", "paint", "music", "rules"):
+        j.tab = tab
+        del drawn[:]
+        _frames(ws, drv, 1)
+        (x, y, w, h), _ring = j.hints.pointed()
+        lay = ws.editor_desk._drew_in
+        hand = [r for name, r in drawn if name == "hand" and x <= r[0] <= x + w and y <= r[1] <= y + h]
+        assert hand, tab
+        assert hand[-1][0] + 48 <= lay.cx + lay.cw and hand[-1][1] + 48 <= lay.cy + lay.ch
+
+
 # -- the starter: solid things, Moy's hints, the stars (docs/junior_learning_2026-12.md §3-§4)
 
 def test_the_junior_field_names_the_hero_and_the_challenges(junior):

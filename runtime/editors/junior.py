@@ -1479,8 +1479,7 @@ class Junior:
                 _ui.cursor(cv, self._focus_rect())
             else:
                 self._ring(cv, th, u)
-        if full:
-            self._hand(cv, th, u)
+        self._hand(cv, th, (x0 + W, y0 + H), u)
         if self.held is not None:
             self._held(cv, th, u)
 
@@ -2428,9 +2427,10 @@ class Junior:
                 if row >> (4 - x) & 1:
                     cv.rect(x0 + x * s, y0 + y * s, s, s, ink)
 
-    def _hand(self, cv, th, u):
-        """Hint 2's hand on the next step of its path (§4.4); a picker's
-        tile it points at wears a ring. It takes no input."""
+    def _hand(self, cv, th, end, u):
+        """Hint 2's hand on the next step of its path (§4.4), kept inside
+        the content rect's `end`; a picker's tile it points at wears a ring.
+        It takes no input."""
         got = self.hints.pointed()
         if got is None:
             return
@@ -2439,7 +2439,8 @@ class Junior:
             g = 4 * u
             cv.rrect(x - g, y - g, w + 2 * g, h + 2 * g, 14 * u, None, th["value"], 3 * u)
         d = 48 * u
-        self.pic(cv, "hand", (x + w // 2 - 8 * u, y + h // 2, d, d), th["value"])
+        self.pic(cv, "hand", (min(x + w // 2 - 8 * u, end[0] - d), min(y + h // 2, end[1] - d), d, d),
+                 th["value"])
 
     def _held(self, cv, th, u):
         """A held tile's word in a bubble under it."""
