@@ -478,9 +478,19 @@ class Junior:
             self._give_blocks()
         return self._field[1]
 
+    def hush(self):
+        """Junior goes, by any way out (home, Grow, Play, another game): the
+        song Hear plays ends and a take lets the microphone go."""
+        m = self._music
+        if m is not None:
+            if m.recorder is not None:
+                m.rec_close()
+            m.quiet()
+
     def _let_go(self):
         """Nothing kept of the workspace open before: no step, no picker, no
-        finger's hold, no slide."""
+        finger's hold, no slide, no sound."""
+        self.hush()
         self._done = []
         self._undone = []
         self.pick = self.touched = self.flash = self.held = self.carry = None

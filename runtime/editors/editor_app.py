@@ -351,6 +351,11 @@ class EditorApp:
             host = ws.built("junior_layer")
         return host.junior if self.junior and host is not None else None
 
+    def _junior_hush(self):
+        j = self._junior()
+        if j is not None:
+            j.hush()
+
     def _editor_field(self, path, fresh=False):
         """The manifest's `editor` field of the cart at `path` ("junior",
         "grown" or None): read from the store as the cart opens (`fresh`) or
@@ -401,6 +406,7 @@ class EditorApp:
 
     def _junior_off(self):
         ws = self.ws
+        self._junior_hush()
         self.junior = False
         self.junior_host().junior_shown(False)
         ws.wm.note_content_change()
@@ -509,6 +515,7 @@ class EditorApp:
     def junior_play(self):
         """Junior's Play: the game full screen from the level it is on, in
         a window of its own, the keys its own."""
+        self._junior_hush()
         ws = self.ws
         wm = ws.wm
         win = getattr(wm, "windows", {}).get("desktop")
@@ -1398,7 +1405,8 @@ class EditorApp:
 
     def close(self):
         """Leaving the Editor, by any route (`Workstation.leave_surface`): the
-        theme mode's text, else the open tab, written."""
+        theme mode's text, else the open tab, written, and Junior quiet."""
+        self._junior_hush()
         if self.theme is not None:
             self.ws.look.save_theme()
         else:
