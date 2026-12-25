@@ -77,7 +77,8 @@
 #include "riscv/rvruntime-frames.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-extern void u_resume(void) __attribute__((weak));
+extern void u_resume(void);
+#pragma weak u_resume
 #define MOY_PROF_FRAMES 2
 #define MOY_PROF_SELF 0   // mepc IS the interruptee, [1] its ra
 #endif
