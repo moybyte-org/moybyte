@@ -1853,6 +1853,14 @@
      "type": "int",
      "level": 2
     },
+    "colors": {
+     "type": "tpl",
+     "level": 2
+    },
+    "h": {
+     "type": "int",
+     "level": 2
+    },
     "count": {
      "type": "int",
      "level": 2

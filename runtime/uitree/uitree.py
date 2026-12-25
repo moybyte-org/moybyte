@@ -1576,7 +1576,7 @@ SCHEMA = {
                    max="lit", lines="lit", on="action1", cut="action1"),
     "month": dict(_C, year="int", month="int", today="int", prev="action0", next="action0"),
     "toast": dict(_C, text="text", icon="text", sub="text", burst="int", look="lit", key="lit"),
-    "cells": dict(_C, first="int", count="int", cols="int", side="int", gap="int", clear="int", edge="lit",
+    "cells": dict(_C, first="int", count="int", cols="int", side="int", gap="int", clear="int", h="int", colors="text", edge="lit",
                   on="action0", pick="action0", focus="cond"),
     "stepper": dict(_C, value="text", prev="action0", next="action0", tone="lit", grow="lit", focus="cond"),
     "hints": dict(_C, keys="text", label="text", tail="cond", drop="cond", on="action1"),
@@ -2215,9 +2215,11 @@ def toast(text, **p):
 
 
 def cells(name, **p):
-    """A palette's colours as square cells, a stop bound to int state
-    `name`, the current colour: `count` of them from `first`, `cols` to a
-    row, each a `side` square (desk units) less `gap`, `edge=True` a border
+    """A palette's colours as cells, a stop bound to int state `name`, the
+    current colour: `count` of them from `first`, or the ones `colors=`
+    names (MOY64 indices, spaces between: "11 3 12"), `cols` to a row, each
+    `side` across and `h` tall (a square with none; desk units) less `gap`,
+    `edge=True` a border
     round them; in a split's cell, as tall as it holds their rows at most,
     and a third of `side` at least. The current cell wears the current mark and, focused, the
     keys' cursor; the arrows move it (on= hears it move), and Enter or a tap

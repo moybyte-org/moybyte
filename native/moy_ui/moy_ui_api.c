@@ -6312,11 +6312,11 @@ void moy_ui_api_scroll_to(moy_ui_ctx_t *c, moy_ui_span_t id, int32_t y) {
     c->moved = 1;
 }
 
-int32_t moy_ui_api_cells(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id, int first,
-                         int count, int cols, int side, int gap, int32_t cur, int edge, int clear,
-                         const moy_ui_over_t *o, int *picked) {
+int32_t moy_ui_api_cells(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id,
+                         const moy_ui_cells_t *q, int32_t cur, const moy_ui_over_t *o, int *picked) {
     o = mua_over(o);
     *picked = 0;
+    int count = q->count, cols = q->cols, side = q->side, gap = q->gap;
     if (count < 1) {
         count = 1;
     }
@@ -6326,21 +6326,24 @@ int32_t moy_ui_api_cells(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
     if (side < 1) {
         side = 1;
     }
-    int rows = (count + cols - 1) / cols;
+    int rows = (count + cols - 1) / cols, h = q->h > 0 ? q->h : side;
     int stacked;
-    moy_ui_box_t b = mua_place(c, rows * side, &stacked);
+    moy_ui_box_t b = mua_place(c, rows * h, &stacked);
     if (!stacked) {
-        // placed: the rows as tall as the box holds them, at most `side`
-        int fit = b.h / rows;
-        side = fit < side ? (fit > 1 ? fit : 1) : side;
-        gap = 2 * gap < side ? gap : side / 4;
+        // placed: the rows as tall as the box holds them, at most `h` (a square stays one)
+        int fit = b.h / rows > 1 ? b.h / rows : 1;
+        side = q->h <= 0 && fit < side ? fit : side;
+        h = fit < h ? fit : h;
+        gap = 2 * gap < h ? gap : h / 4;
     }
+    moy_ui_cells_t at = *q;
+    at.count = count, at.cols = cols, at.side = side, at.h = h, at.gap = gap;
     // the cells centred across the room they were given
     int gw = cols * side;
     moy_ui_box_t g = {(int16_t)(b.x + (b.w > gw ? (b.w - gw) / 2 : 0)), b.y, (int16_t)gw,
-                      (int16_t)(rows * side)};
-    int i = cur - first;
-    int r0 = i >= 0 && i < count ? i / cols : -1;
+                      (int16_t)(rows * h)};
+    int i = moy_ui_cells_index(&at, cur);
+    int r0 = i >= 0 ? i / cols : -1;
     // the arrows are its own while they move the current cell: up at the top row, down at the
     // last, go on to the next stop
     int flags = STOP_KEEP_LR | STOP_KEEP_UD | (r0 <= 0 ? STOP_AT_TOP : 0)
@@ -6351,7 +6354,7 @@ int32_t moy_ui_api_cells(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
         st = 0;
     }
     if ((st & MOY_UI_ST_FOCUS) && (c->step_x || c->step_y)) {
-        if (i < 0 || i >= count) {
+        if (i < 0) {
             i = 0;
         } else {
             int x = i % cols + c->step_x, y = i / cols + c->step_y;
@@ -6359,15 +6362,15 @@ int32_t moy_ui_api_cells(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
             y = y < 0 ? 0 : y >= rows ? rows - 1 : y;
             i = y * cols + x < count ? y * cols + x : count - 1;
         }
-        cur = first + i;
+        cur = moy_ui_cells_colour(&at, i);
     }
     if (st & MOY_UI_ST_ACTIVATED) {
         *picked = 1;            // Enter on it, or a tap on a cell: that cell
         if (c->tap_x != INT16_MIN) {
             int x = c->tap_x - g.x, y = c->tap_y - g.y;
-            if (x >= 0 && y >= 0 && x / side < cols && y / side < rows
-                && (y / side) * cols + x / side < count) {
-                cur = first + (y / side) * cols + x / side;
+            if (x >= 0 && y >= 0 && x / side < cols && y / h < rows
+                && (y / h) * cols + x / side < count) {
+                cur = moy_ui_cells_colour(&at, (y / h) * cols + x / side);
             } else {
                 *picked = 0;
             }
@@ -6379,7 +6382,7 @@ int32_t moy_ui_api_cells(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
     mua_band_mark(c, b, stacked, 0);
     EACH_ROW(c, k, s, b, stacked, c->page) {
         mua_band(c, s, b, stacked);
-        moy_ui_cells_draw(s, g.x, g.y, first, count, cols, side, gap, cur, ring, edge, clear);
+        moy_ui_cells_draw(s, g.x, g.y, &at, cur, ring);
         mua_clip_out(&k);
     }
     return cur;

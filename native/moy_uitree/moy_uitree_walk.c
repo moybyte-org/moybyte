@@ -3036,16 +3036,46 @@ static void fit_heights(uit_t *e, const int *kids, int nk, int model, int row, i
 
 static int32_t h_row(const uit_t *e);
 
-// The least a palette of cells takes in a column: its rows, each a third of its side and 8 px at
+// A palette's cells as its props have them: the colours from first=, count= of them, or colors='s
+// (numbers with spaces between, into `list`), in rows of cols=, each side= across (a handheld's at
+// its scale) and h= tall, a square with none, less gap=; clear= the colour shown as clear, -1 none.
+static void cells_of(uit_t *e, int k, int model, int row, moy_ui_cells_t *q, uint8_t list[64])
+{
+    int32_t sc = (e->flags & UIT_F_DESK) ? 1 : e->fs;
+    uint32_t n, mark = e->scratch.n, at = prop_text(e, k, "clear", model, row, &n);
+    memset(q, 0, sizeof *q);
+    q->clear = n ? (int)strtol(e->scratch.p + at, NULL, 10) : -1;
+    q->first = prop_int(e, k, "first", model, row), q->count = prop_int(e, k, "count", model, row);
+    q->cols = prop_int(e, k, "cols", model, row), q->gap = prop_int(e, k, "gap", model, row) * space_unit(e);
+    q->side = prop_int(e, k, "side", model, row) * sc, q->h = prop_int(e, k, "h", model, row) * sc;
+    q->edge = (NODE(k)->lit & NL_EDGE) != 0;
+    at = prop_text(e, k, "colors", model, row, &n);
+    if (n) {
+        const char *p = e->scratch.p + at;
+        q->count = 0, q->list = list;
+        while (q->count < 64) {
+            char *z;
+            long v = strtol(p, &z, 10);
+            if (z == p)
+                break;
+            list[q->count++] = (uint8_t)(v & 63);
+            p = z;
+        }
+    }
+    e->scratch.n = mark;
+    q->count = q->count ? q->count : 64, q->cols = q->cols ? q->cols : 8;
+    q->side = q->side ? q->side : 12 * sc;
+}
+
+// The least a palette of cells takes in a column: its rows, each a third of its height and 8 px at
 // least -- a square still told apart and pointed at.
 static int32_t cells_least(uit_t *e, int k, int model, int row)
 {
-    int32_t sc = (e->flags & UIT_F_DESK) ? 1 : e->fs;
-    int32_t count = prop_int(e, k, "count", model, row), cols = prop_int(e, k, "cols", model, row);
-    int32_t side = prop_int(e, k, "side", model, row) * sc, least;
-    count = count ? count : 64, cols = cols ? cols : 8, side = side ? side : 12 * sc;
-    least = (side + 2) / 3 > 8 ? (side + 2) / 3 : 8;
-    return (count + cols - 1) / cols * (least < side ? least : side);
+    moy_ui_cells_t q;
+    uint8_t list[64];
+    cells_of(e, k, model, row, &q, list);
+    int32_t h = q.h ? q.h : q.side, least = (h + 2) / 3 > 8 ? (h + 2) / 3 : 8;
+    return (q.count + q.cols - 1) / q.cols * (least < h ? least : h);
 }
 
 // A column split whose cells run past its room (a window shorter than its design, a font
@@ -4060,11 +4090,11 @@ static int32_t flow_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, 
         int32_t rows = G->lit >> 4;
         return rows * h_row(e) + (rows > 1 ? (rows - 1) * gap_px(e, G->nbtn) : 0) + 2 * gap_px(e, G->btn);
     }
-    case UIT_CELLS: {                   // a palette's cells: its rows of side= squares
-        int32_t count = prop_int(e, g, "count", model, row), cols = prop_int(e, g, "cols", model, row);
-        int32_t side = prop_int(e, g, "side", model, row) * ((e->flags & UIT_F_DESK) ? 1 : e->fs);
-        count = count ? count : 64, cols = cols ? cols : 8;
-        return (count + cols - 1) / cols * (side ? side : 12 * ((e->flags & UIT_F_DESK) ? 1 : e->fs));
+    case UIT_CELLS: {                   // a palette's cells: its rows
+        moy_ui_cells_t q;
+        uint8_t list[64];
+        cells_of(e, g, model, row, &q, list);
+        return (q.count + q.cols - 1) / q.cols * (q.h ? q.h : q.side);
     }
     case UIT_ROW:                       // a row in a column: its cells' height in the cell
         moy_ui_api_at(c, x, y, w, 0);
@@ -5336,23 +5366,16 @@ static UIT_OWN_FRAME void draw_leaf(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink
         moy_ui_api_rule(c, s);
         break;
     case UIT_CELLS: {
-        // the palette's colours from first=, count= of them in rows of cols=, each a side=
-        // square (a handheld's at its scale) less gap=, the colour clear= (none where it has
-        // none) shown as clear; the int it is bound to their current one, which on= hears
-        // move; Enter or a tap on a cell fires pick=
-        int32_t sc = (e->flags & UIT_F_DESK) ? 1 : e->fs;
-        uint32_t cn, cm = e->scratch.n, ca = prop_text(e, k, "clear", model, row, &cn);
-        int32_t clear = cn ? (int32_t)strtol(e->scratch.p + ca, NULL, 10) : -1;
-        e->scratch.n = cm;
-        int32_t first = prop_int(e, k, "first", model, row), count = prop_int(e, k, "count", model, row);
-        int32_t cols = prop_int(e, k, "cols", model, row), side = prop_int(e, k, "side", model, row) * sc;
-        int32_t gap = prop_int(e, k, "gap", model, row) * space_unit(e), cur = e->slots[N->slot].i;
+        // a palette's cells (cells_of); the int it is bound to their current colour, which on=
+        // hears move; Enter or a tap on a cell fires pick=
+        moy_ui_cells_t q;
+        uint8_t list[64];
+        cells_of(e, k, model, row, &q, list);
+        int32_t cur = e->slots[N->slot].i;
         int picked = 0;
         over_for(e, k, model, row, c, &o, id);
         moy_ui_over_put(&o, MOY_UI_OV_MARK, &(int32_t){0});    // its mark is the cursor on its cell
-        int32_t got = moy_ui_api_cells(c, s, span_of(id, strlen(id)), first, count ? count : 64,
-                                       cols ? cols : 8, side ? side : 12 * sc, gap, cur,
-                                       (N->lit & NL_EDGE) != 0, clear, &o, &picked);
+        int32_t got = moy_ui_api_cells(c, s, span_of(id, strlen(id)), &q, cur, &o, &picked);
         if (got != cur) {
             char was[16], now[16];
             uit_set_int(e, N->slot, got);

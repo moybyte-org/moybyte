@@ -674,59 +674,73 @@ int moy_ui_sink_glyph(const moy_ui_sink_t *s, int g, int x, int y, int w, int h,
     return MOY_UI_OK;
 }
 
-// A clear colour's cell at (x, y), `t` across: the grey checker in squares of `q`, its first
+// A clear colour's cell at (x, y), `t` by `u`: the grey checker in squares of `q`, its first
 // light, then the white stroke from its top right corner to its bottom left.
-static void clear_cell(draw_t *d, int x, int y, int t, int q) {
+static void clear_cell(draw_t *d, int x, int y, int t, int u, int q) {
     int dark = moy_theme_fixed(MOY_THEME_FIXED_DARK), white = moy_theme_fixed(MOY_THEME_FIXED_WHITE);
-    fill(d, x, y, t, t, moy_theme_fixed(MOY_THEME_FIXED_LIGHT));
-    for (int j = 0; j * q < t; j++) {
+    fill(d, x, y, t, u, moy_theme_fixed(MOY_THEME_FIXED_LIGHT));
+    for (int j = 0; j * q < u; j++) {
         for (int i = (j & 1) ? 0 : 1; i * q < t; i += 2) {
-            int w = t - i * q < q ? t - i * q : q, h = t - j * q < q ? t - j * q : q;
+            int w = t - i * q < q ? t - i * q : q, h = u - j * q < q ? u - j * q : q;
             fill(d, x + i * q, y + j * q, w, h, dark);
         }
     }
-    for (int k = 0; k < t; k++) {
-        fill(d, x + t - 1 - k, y + k, 1, 1, white);
+    for (int k = 0; k < u; k++) {
+        int a = t - 1 - (k + 1) * t / u + 1, b = t - k * t / u;
+        fill(d, x + a, y + k, b > a ? b - a : 1, 1, white);
     }
 }
 
-int moy_ui_cells_draw(const moy_ui_sink_t *s, int x, int y, int first, int count, int cols,
-                      int side, int gap, int cur, int ring, int edge, int clear) {
+int moy_ui_cells_colour(const moy_ui_cells_t *q, int i) {
+    return q->list != NULL ? q->list[i] : q->first + i;
+}
+
+int moy_ui_cells_index(const moy_ui_cells_t *q, int v) {
+    for (int i = 0; q->list != NULL && i < q->count; i++) {
+        if (q->list[i] == v) {
+            return i;
+        }
+    }
+    return q->list == NULL && v >= q->first && v < q->first + q->count ? v - q->first : -1;
+}
+
+int moy_ui_cells_draw(const moy_ui_sink_t *s, int x, int y, const moy_ui_cells_t *q, int cur, int ring) {
     draw_t d;
     open_draw(s, &d);
-    int t = side - gap;
-    if (cols < 1 || t < 1) {
+    int side = q->side, h = q->h > 0 ? q->h : side, cols = q->cols, gap = q->gap;
+    int t = side - gap, u = h - gap;
+    if (cols < 1 || t < 1 || u < 1) {
         return MOY_UI_OK;
     }
-    int rows = (count + cols - 1) / cols;
-    int fs = s->fs > 0 ? s->fs : 1, q = t / 4 > 3 * fs ? t / 4 : 3 * fs;
-    for (int i = 0; i < count; i++) {
-        int cx = x + (i % cols) * side, cy = y + (i / cols) * side;
-        if (first + i == clear) {
-            clear_cell(&d, cx, cy, t, q);
+    int rows = (q->count + cols - 1) / cols, least = t < u ? t : u;
+    int fs = s->fs > 0 ? s->fs : 1, sq = least / 4 > 3 * fs ? least / 4 : 3 * fs;
+    for (int i = 0; i < q->count; i++) {
+        int cx = x + (i % cols) * side, cy = y + (i / cols) * h, v = moy_ui_cells_colour(q, i);
+        if (v == q->clear) {
+            clear_cell(&d, cx, cy, t, u, sq);
         } else {
-            fill(&d, cx, cy, t, t, (first + i) & 63);
+            fill(&d, cx, cy, t, u, v & 63);
         }
     }
     int sf = moy_ui_token(d.look, MOY_UI_T_SURFACE);
-    if (edge) {
-        rectb(&d, x - gap / 2, y - gap / 2, cols * side, rows * side,
+    if (q->edge) {
+        rectb(&d, x - gap / 2, y - gap / 2, cols * side, rows * h,
               moy_ui_token(d.look, MOY_UI_T_BORDER));
     }
-    int i = cur - first;
-    if (i < 0 || i >= count) {
+    int i = moy_ui_cells_index(q, cur);
+    if (i < 0) {
         return MOY_UI_OK;
     }
-    int cx = x + (i % cols) * side, cy = y + (i / cols) * side;
+    int cx = x + (i % cols) * side, cy = y + (i / cols) * h;
     // the current mark: a line of ink, one of surface within, never a palette colour
-    rectb(&d, cx, cy, t, t, moy_ui_token(d.look, MOY_UI_T_INK));
-    rectb(&d, cx + 1, cy + 1, t - 2, t - 2, sf);
+    rectb(&d, cx, cy, t, u, moy_ui_token(d.look, MOY_UI_T_INK));
+    rectb(&d, cx + 1, cy + 1, t - 2, u - 2, sf);
     if (ring) {
         // the keys' cursor (ui_draw.cursor): a dark keyline, surface, the accent ring, surface
-        rectb(&d, cx - 1, cy - 1, t + 2, t + 2, 0);
-        rectb(&d, cx - 2, cy - 2, t + 4, t + 4, sf);
-        rings(&d, cx - 4, cy - 4, t + 8, t + 8, moy_ui_token(d.look, MOY_UI_T_ACCENT), 2);
-        rectb(&d, cx - 5, cy - 5, t + 10, t + 10, sf);
+        rectb(&d, cx - 1, cy - 1, t + 2, u + 2, 0);
+        rectb(&d, cx - 2, cy - 2, t + 4, u + 4, sf);
+        rings(&d, cx - 4, cy - 4, t + 8, u + 8, moy_ui_token(d.look, MOY_UI_T_ACCENT), 2);
+        rectb(&d, cx - 5, cy - 5, t + 10, u + 10, sf);
     }
     return MOY_UI_OK;
 }
