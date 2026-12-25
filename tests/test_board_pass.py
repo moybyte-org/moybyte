@@ -129,8 +129,9 @@ class FakeSteps:
     """The runner: records each command, holds builds, writes junit XML."""
 
     def __init__(self, fail=(), build_s=0.15, s3_barrier=None, build_rc=None,
-                 build_barrier=None, links_nothing=()):
+                 build_barrier=None, links_nothing=(), no_shim=()):
         self.cmds = []
+        self.no_shim = set(no_shim)     # boards whose C6 has no ESP-NOW
         self.links_nothing = set(links_nothing)    # boards whose build answers 0 and writes no image
         self.fail = dict(fail)
         self.build_s = build_s
@@ -164,6 +165,11 @@ class FakeSteps:
         if cmd[1:2] == [board_pass.BOARD_PY] and cmd[3] == "flash":
             with open(log, "a") as f:
                 f.write("board flash: written in 0.0s\n")
+            return 0
+        if board_pass.C6_SHIM in cmd:
+            with open(log, "a") as f:
+                f.write("%s -> %s\n" % (board_pass.C6_SHIM,
+                                        None if cmd[2] in self.no_shim else 5))
             return 0
         if cmd[0] == "bash":
             name, chip = self.chip_of(cmd[1])
@@ -430,14 +436,42 @@ def test_without_the_tdeck_the_zeros_pair_with_the_next_console_present(bench, c
     assert "c3_zero+cores3" in capsys.readouterr().out
 
 
-def test_the_pair_console_is_the_first_of_the_list_whose_suite_ran():
+def test_the_pair_console_is_the_first_whose_suite_ran_and_whose_radio_carries_the_link(tmp_path):
     row = board_pass.Row
     ran, built = row("x"), row("x")
     ran.passed = 3
-    assert board_pass.pair_console({"p4": ran, "cores3": ran, "tdeck": ran}) == "tdeck"
-    assert board_pass.pair_console({"p4": ran, "tdeck": built, "guition_s3": ran}) == "guition_s3"
-    assert board_pass.pair_console({"p4": ran, "c3_zero": ran}) == "p4"
-    assert board_pass.pair_console({"tdeck": built, "xiao_zero": ran}) is None
+
+    def pick(rows, **steps):
+        ctx = {"dirs": DIRS, "ports": {n: "/dev/fake-" + n for n in rows},
+               "run": FakeSteps(**steps), "logdir": str(tmp_path)}
+        return board_pass.pair_console(rows, ctx)
+    assert pick({"p4": ran, "cores3": ran, "tdeck": ran}) == ("tdeck", {})
+    assert pick({"p4": ran, "tdeck": built, "guition_s3": ran}) == ("guition_s3", {})
+    assert pick({"p4": ran, "c3_zero": ran}) == ("p4", {})
+    assert pick({"tdeck": built, "xiao_zero": ran}) == (None, {})
+    lacks = {"p4": "its C6 has no ESP-NOW"}
+    assert pick({"p4": ran, "guition_p4": ran}, no_shim=("p4",)) == ("guition_p4", lacks)
+    assert pick({"p4": ran}, no_shim=("p4",)) == (None, lacks)
+
+
+def test_a_console_whose_c6_does_not_answer_is_passed_over(tmp_path):
+    def run(cmd, log, env=None):
+        with open(log, "a") as f:
+            f.write("%s -> ERR no reply\n" % board_pass.C6_SHIM)
+        return 1
+    ctx = {"dirs": DIRS, "ports": {"p4": "/dev/fake-p4"}, "run": run, "logdir": str(tmp_path)}
+    assert board_pass.link_lack("p4", ctx) == "its C6 did not answer"
+
+
+def test_a_pass_whose_consoles_have_no_link_says_so_and_runs_no_pair(bench, capsys):
+    """The Guition P4's C6 runs its vendor's slave: a Zero beside it alone
+    has nobody to play, which is a line of the pass and no failure."""
+    steps = FakeSteps(no_shim=("guition_p4",))
+    assert run_pass(bench, steps, "guition_p4", "c3_zero", "--no-perf") == 0
+    assert not [c for c, _e in steps.cmds if "pytest" in c and board_pass.PAIR in c]
+    said = capsys.readouterr().out
+    assert "pair stage: not run for c3_zero" in said
+    assert "guition_p4, its C6 has no ESP-NOW" in said
 
 
 def test_every_console_with_the_netplay_core_is_a_pair_console():

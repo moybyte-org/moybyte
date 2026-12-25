@@ -8,6 +8,7 @@
 #   glass_env           the suite's environment: its board, its pair stage's peer
 #   suite_perf          a suite and the perf record it writes
 #   chaos_stage         the suite's chaos checks under each mode of the ledger's lever
+#   link_lack           what a console lacks of the link a Zero plays over
 #   pair_console        the console a Zero's pair stage plays against
 #   pair_stage          each Zero against that console, after every board's suite
 #   serve_mirror        this machine's browser console mirror, for the Zeros' suites
@@ -45,6 +46,9 @@ and Moy Mesh over LoRa -- one Zero at a time, a row of its own
 (`xiao_zero+tdeck`). The console is the first of PAIR_CONSOLES whose suite
 ran (pair_console): the T-Deck where it is in the pass, as Moy Mesh needs
 its LoRa, and a check whose peer lacks what it needs skips by capability.
+A P4's radio is its C6, whose slave has ESP-NOW or not by the unit, so the
+stage asks it (link_lack) and passes over one without; where no console of
+the pass has it, the stage says so and runs nothing.
 
 THE CHAOS STAGE follows each suite on a board whose set has `caches`
 (tools/board_caps.py: every console): the suite's checks marked `chaos`
@@ -184,9 +188,8 @@ HEADROOM_RE = re.compile(r"App image: \d+ bytes of a \d+-byte \S+ slot -- "
 # The one suite every board runs, and the pair stage's module in it.
 SUITE = "tests/glass"
 PAIR = "tests/glass/test_pair.py"
-# The consoles a Zero's pair stage plays against, the first whose suite ran:
-# the T-Deck first (the one with LoRa), the P4s whose C6 runs a vendor's
-# slave last. tests/test_board_pass.py holds every console with `play`
+# The consoles a Zero's pair stage plays against, in the order they are asked
+# (pair_console): the T-Deck first (the one with LoRa). tests/test_board_pass.py holds every console with `play`
 # (the netplay core) to this list.
 PAIR_CONSOLES = ("tdeck", "cores3", "guition_s3", "p4", "elecrow_p4", "guition_p4")
 # What a pass sets for the suite; a value the caller exported is not passed on.
@@ -670,28 +673,57 @@ def chaos_stage(row, a, ctx):
             r.passed, r.skipped, r.failed, r.failing = got
 
 
-def pair_console(rows):
-    """The console the pair stage takes: the first of PAIR_CONSOLES whose
-    suite ran in this pass, None where none did."""
+# The version of the ESP-NOW shim in a C6's slave, None with none.
+C6_SHIM = "__import__('moy_c6').shim_version()"
+
+
+def link_lack(name, ctx):
+    """Why console `name` cannot carry a Zero's link (ESP-NOW), or None where
+    it can. A radio of the chip's own always can; a C6 can where its slave
+    has the ESP-NOW shim, which the board at its desk is asked."""
+    if "c6" not in board_caps.caps(ctx["dirs"][name]):
+        return None
+    path = os.path.join(ctx["logdir"], "%s.link.log" % name)
+    ctx["run"]([sys.executable, BOARD_PY, name, "py", C6_SHIM, "--port",
+                ctx["ports"][name]], path)
+    with open(path) as f:
+        said = [ln.split(" -> ", 1)[1].strip() for ln in f if ln.startswith(C6_SHIM + " -> ")]
+    if said and said[-1].isdigit():
+        return None
+    return "its C6 has no ESP-NOW" if said and said[-1] == "None" else "its C6 did not answer"
+
+
+def pair_console(rows, ctx):
+    """(console, lacks): the console the pair stage takes, the first of
+    PAIR_CONSOLES whose suite ran in this pass and whose radio carries the
+    link, None where none does; and {console: why} of those passed over."""
+    lacks = {}
     for n in PAIR_CONSOLES:
         row = rows.get(n)
         if row is not None and row.passed is not None:
-            return n
-    return None
+            why = link_lack(n, ctx)
+            if why is None:
+                return n, lacks
+            lacks[n] = why
+    return None, lacks
 
 
 def pair_stage(a, ctx, rows, names):
     """tests/glass/test_pair.py on each Zero in the pass with pair_console's
     console as its peer, once both boards' own suites ran: one Zero at a
     time, a row each. Never raises."""
-    peer = pair_console(rows)
-    if peer is None or a.build_only:
+    zeros = [n for n in names if n in rows and rows[n].passed is not None
+             and not board.is_console(ctx["dirs"][n])]
+    if a.build_only or not zeros:
+        return []
+    peer, lacks = pair_console(rows, ctx)
+    if peer is None:
+        if lacks:
+            print("pair stage: not run for %s, no console of this pass carries the link: %s"
+                  % (", ".join(zeros), "; ".join("%s, %s" % kv for kv in lacks.items())))
         return []
     out = []
-    for n in names:
-        zero = rows.get(n)
-        if zero is None or board.is_console(ctx["dirs"][n]) or zero.passed is None:
-            continue
+    for n in zeros:
         row = Row("%s+%s" % (n, peer))
         out.append(row)
         path = os.path.join(ctx["logdir"], "%s.pair.log" % n)
