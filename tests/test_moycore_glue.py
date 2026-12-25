@@ -1252,6 +1252,51 @@ def test_a_run_beside_a_playing_station_keeps_the_radios_room(w):
     assert w.core.calls[-1] == ("set_sram_floor", 24)
 
 
+class BleKeyboard:
+    settings_capable = True
+
+    def __init__(self, on=True, up=False, paired=(0, b"abcdef"), error=None):
+        self.available = up
+        self.said = (on, "off", None, paired, error)
+
+    def settings_status(self):
+        return self.said
+
+
+@pytest.fixture
+def budget(monkeypatch):
+    line = [17 * 1024, None, 38 * 1024, None, 48 * 1024, 1024, 4096, 49 * 1024]
+    monkeypatch.setitem(sys.modules, "moy_play",
+                        types.SimpleNamespace(sram=lambda: tuple(line), SRAM_BLE=6))
+    return line
+
+
+@pytest.mark.parametrize("where", ("keyboard", "ble_keyboard"))
+def test_a_run_leaves_room_for_a_bluetooth_that_is_on_and_not_up(w, budget, where):
+    """A paired pad whose start waits, or one refused for memory: the Lua
+    heap stays out of its start's room, whatever the cart may do, and beside
+    a cart that may start the radio too it leaves both."""
+    for kb in (BleKeyboard(), BleKeyboard(paired=None, error="not enough memory")):
+        for perms, want in ((), 17 + 49), (("multiplayer",), w.mod.RADIO_FLOOR_KB + 49):
+            ws = RadioWs(perms=perms)
+            setattr(ws, where, kb)
+            lua_run(w, ws).close()
+            assert w.core.calls[-1] == ("set_sram_floor", 24)
+            assert [c for c in w.core.calls if c[0] == "set_sram_floor"][-2][1] == want
+
+
+def test_a_bluetooth_off_up_or_with_nothing_paired_takes_no_room(w, budget):
+    for kb in (BleKeyboard(on=False), BleKeyboard(up=True), BleKeyboard(paired=None)):
+        ws = RadioWs(perms=())
+        ws.ble_keyboard = kb
+        lua_run(w, ws).close()
+    budget[7] = None                            # a P4: its Bluetooth is the C6's
+    ws = RadioWs(perms=())
+    ws.keyboard = BleKeyboard()
+    lua_run(w, ws).close()
+    assert "set_sram_floor" not in w.core.verbs()
+
+
 def test_a_floor_at_or_above_the_radios_is_left_alone(w):
     w.core.floor = w.mod.RADIO_FLOOR_KB * 1024
     lua_run(w, RadioWs()).close()
