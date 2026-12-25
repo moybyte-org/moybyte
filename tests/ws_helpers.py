@@ -47,13 +47,14 @@ class _HeldTime:
         return getattr(time, name)
 
 
-def hold_ticks(monkeypatch, now):
+def hold_ticks(monkeypatch, now, us=False):
     """The console's tick clock held at `now[0]` for this test, in every
     module, loaded now or later: each `_ticks_ms` in the runtime is
     `ticks._ticks_ms` (the host face's reads it on every call), which looks
     `time` up in its own module at each tick. `_ticks_us` stays the real
-    clock."""
-    monkeypatch.setattr(ticks, "time", _HeldTime(now))
+    clock, unless `us` holds it at the same instant: a cart's pace reads what
+    its ticks cost there, so its frames follow how busy the machine is."""
+    monkeypatch.setattr(ticks, "time", (_StoppedTime if us else _HeldTime)(now))
 
 
 class _StoppedTime(_HeldTime):
