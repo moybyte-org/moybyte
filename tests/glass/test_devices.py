@@ -11,7 +11,7 @@ import pytest
 
 import glass
 from glass import needs
-from on_glass import RESCAN, _push_folder, _wasm_chip, cart_up, wasm_signing_key
+from on_glass import RESCAN, _push_folder, _wasm_chip, cart_up, services_aside, wasm_signing_key
 
 TONE = glass.ROOT / "tests" / "fixtures" / "media" / "tone_1k.mp3"
 
@@ -174,17 +174,26 @@ def test_one_program_reads_its_devices_alike_in_python_lua_and_c(board, tmp_path
             src = out
         _push_folder(board, glass.BOARD_DIR, src, "%s/devices_%s.moy" % (root, lang))
     board.pyval(RESCAN, timeout=60)
-    got = {}
-    for lang in ("py", "lua", "c"):
-        since = board.pyval("__import__('moy_log').next()", strict=True)
-        line = board.cmd("run devices %s" % lang, wait_for="REMOTE run")
-        assert line is not None and "no cart match" not in line, line
-        try:
-            st = cart_up(board, frames=60, most=20)
-            assert not st.get("cart_error") and not st.get("notice"), st
-        finally:
-            board.leave_cart()
-        got[lang] = said(board.pyval("[r[4] for r in __import__('os_log').records(%d, 128) "
-                                     "if r[4][:4] == '@dev']" % since, timeout=20, strict=True))
-        print("DEVICES %s %r" % (lang, got[lang]))
+    back = services_aside(board, *["moy_" + d for d in devices if d != "media"])
+    try:
+        got = {lang: run_program(board, lang) for lang in ("py", "lua", "c")}
+    finally:
+        if back is not None:
+            back()
     assert got == dict.fromkeys(got, wanted(devices)), got
+
+
+def run_program(board, lang):
+    """The devices' program of `lang` run and left: what it said."""
+    since = board.pyval("__import__('moy_log').next()", strict=True)
+    line = board.cmd("run devices %s" % lang, wait_for="REMOTE run")
+    assert line is not None and "no cart match" not in line, line
+    try:
+        st = cart_up(board, frames=60, most=20)
+        assert not st.get("cart_error") and not st.get("notice"), st
+    finally:
+        board.leave_cart()
+    got = said(board.pyval("[r[4] for r in __import__('os_log').records(%d, 128) "
+                           "if r[4][:4] == '@dev']" % since, timeout=20, strict=True))
+    print("DEVICES %s %r" % (lang, got))
+    return got
