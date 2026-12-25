@@ -3323,7 +3323,7 @@ def test_the_gc_ledger_patch_names_the_split_reserve_a_tree_carries(tmp_path):
     assert "checkout -- ." in r.stderr
 
 
-def _guarded(tmp_path, python):
+def _guarded(tmp_path, python, root=None):
     """The toolchain guard run over a build dir holding one configured tree,
     with the IDF's Python environment `python`: whether the tree survived."""
     build = tmp_path / "build"
@@ -3333,8 +3333,9 @@ def _guarded(tmp_path, python):
         (tree / "CMakeCache.txt").write_text("PYTHON:FILEPATH=%s\n" % python)
     idf = tmp_path / "idf"
     idf.mkdir(exist_ok=True)
-    r = sh("BUILD_DIR='%s'; IDF_DIR='%s'; MPY_DIR='%s'\nmoybyte_toolchain_guard bash"
-           % (build, idf, build / "micropython"), IDF_PYTHON_ENV_PATH=python)
+    r = sh("BUILD_DIR='%s'; IDF_DIR='%s'; MPY_DIR='%s'%s\nmoybyte_toolchain_guard bash"
+           % (build, idf, build / "micropython", "; REPO_ROOT='%s'" % root if root else ""),
+           IDF_PYTHON_ENV_PATH=python)
     assert r.returncode == 0, r.stderr
     return (tree / "CMakeCache.txt").exists()
 
@@ -3347,6 +3348,22 @@ def test_a_moved_idf_python_starts_the_configured_trees_again(tmp_path):
     assert not _guarded(tmp_path, "/opt/py_env/idf5.5_py3.11_env")
     stamp = (tmp_path / "build" / ".toolchain").read_text()
     assert "python=/opt/py_env/idf5.5_py3.11_env" in stamp
+
+
+def test_other_idf_patches_start_the_configured_trees_again(tmp_path):
+    """A board image made for other patches holds other ESP-IDF sources: a tree
+    that went back to an older image kept the newer image's object, a patch
+    this checkout no longer had, for ninja goes by the files' times."""
+    root = tmp_path / "root"
+    (root / "patches").mkdir(parents=True)
+    (root / "tools").mkdir()
+    (root / "tools" / "esp32_idf_patches.sh").write_text("")
+    (root / "patches" / "a.patch").write_text("one")
+    env = "/opt/py_env/idf5.5_py3.11_env"
+    assert _guarded(tmp_path, env, root)
+    assert _guarded(tmp_path, env, root)
+    (root / "patches" / "a.patch").write_text("two")
+    assert not _guarded(tmp_path, env, root)
 
 
 def test_a_source_that_registers_nothing_now_loses_its_stale_split(tmp_path):
