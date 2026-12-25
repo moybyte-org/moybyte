@@ -1458,6 +1458,13 @@ def test_forced_counts_of_a_boot_the_board_left_are_not_subtracted(monkeypatch):
     perf.subtract_forced(metrics, board, "session ")
     assert metrics["session ledger drops"]["value"] == 0
     assert perf.RUN.conditions["forced"] == {"refused": 0, "cache_refused": 0, "drops": 3}
+
+    board = _LedgerBoard()
+    perf = _session_drops(board, monkeypatch, 3)
+    metrics = {"session ledger drops": pp.metric(1, "count", pp.LOWER, n=1)}
+    perf.subtract_forced(metrics, board, "session ")
+    assert metrics["session ledger drops"]["value"] is None, "a count below zero"
+    assert "forced 3" in perf.RUN.errors["session ledger drops"]
     period = (1 << 30) / 1000.0
     assert perf.same_boot(1000.0, 1000.0 + period + 1.0)     # the uptime wrapped
     assert not perf.same_boot(1000.0, 1030.0)                 # a reset
