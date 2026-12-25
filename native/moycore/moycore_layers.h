@@ -186,6 +186,8 @@ static inline void moycore_layers_open(lua_State *L, moycore_layers *ls,
     ls->forget = NULL;
     ls->blit_state = NULL;
     luaL_newmetatable(L, MOYCORE_LAYER_MT);
+    lua_pushboolean(L, 0);
+    lua_setfield(L, -2, "__metatable");
     lua_pop(L, 1);
     lua_pushlightuserdata(L, ls);
     lua_pushcclosure(L, moycore_layers_canvas, 1);

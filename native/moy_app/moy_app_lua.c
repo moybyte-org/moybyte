@@ -344,6 +344,7 @@ static void json_table(lua_State *L, buf_t *b, int i, int depth) {
     if (depth >= JSON_DEPTH) {
         luaL_error(L, "a value nested too deep");
     }
+    luaL_checkstack(L, 8, "a value nested too deep");
     lua_Integer n = (lua_Integer)lua_rawlen(L, i);
     lua_Integer keys = 0;
     int seq = 1, strs = 1;
@@ -1553,6 +1554,8 @@ int moy_app_lua_open_hop(lua_State *L, const struct moy_app_run *run,
         lua_newtable(L);
         luaL_setfuncs(L, file_methods, 0);
         lua_setfield(L, -2, "__index");
+        lua_pushboolean(L, 0);
+        lua_setfield(L, -2, "__metatable");
         lua_pop(L, 1);
 
         static const luaL_Reg io_fns[] = {

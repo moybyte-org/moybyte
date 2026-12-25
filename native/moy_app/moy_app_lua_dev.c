@@ -1138,6 +1138,8 @@ static void req_meta(lua_State *L) {
     luaL_setfuncs(L, fns, 0);
     lua_pushvalue(L, -1);
     lua_setfield(L, -2, "__index");
+    lua_pushboolean(L, 0);
+    lua_setfield(L, -2, "__metatable");
     lua_pop(L, 1);
 }
 
@@ -1178,6 +1180,7 @@ static void face_open(lua_State *L, const face_t *f) {
 
 // `moybyte`'s __index: the device object made at its first read, and kept.
 static int l_face(lua_State *L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
     const char *name = lua_type(L, 2) == LUA_TSTRING ? lua_tostring(L, 2) : "";
     for (size_t i = 0; i < sizeof FACES / sizeof FACES[0]; i++) {
         if (strcmp(name, FACES[i].name) == 0) {
@@ -1207,10 +1210,12 @@ void moy_app_lua_dev_open(lua_State *L, uint32_t devs) {
         return;                     // no device of its own: the table as it was
     }
     if (lua_getglobal(L, "moybyte") == LUA_TTABLE) {
-        lua_createtable(L, 0, 1);
+        lua_createtable(L, 0, 2);
         lua_pushinteger(L, (lua_Integer)devs);
         lua_pushcclosure(L, l_face, 1);
         lua_setfield(L, -2, "__index");
+        lua_pushboolean(L, 0);      // out of a program's reach, as every metatable of C's
+        lua_setfield(L, -2, "__metatable");
         lua_setmetatable(L, -2);
     }
     lua_pop(L, 1);

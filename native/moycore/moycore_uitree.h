@@ -622,6 +622,8 @@ static void moycore_uitree_doc_open(lua_State *L)
         lua_setfield(L, -2, "__index");
         lua_pushcfunction(L, l_doc_free);
         lua_setfield(L, -2, "__gc");
+        lua_pushboolean(L, 0);
+        lua_setfield(L, -2, "__metatable");
     }
     lua_pop(L, 1);
     lua_pushcfunction(L, l_doc_new);
@@ -1285,6 +1287,8 @@ static void moycore_uitree_open(lua_State *L)
         lua_setfield(L, -2, "__index");
         lua_pushcfunction(L, l_uit_free);
         lua_setfield(L, -2, "__gc");
+        lua_pushboolean(L, 0);
+        lua_setfield(L, -2, "__metatable");
     }
     lua_pop(L, 1);
     lua_pushcfunction(L, l_uit_new);
