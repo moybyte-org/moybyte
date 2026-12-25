@@ -16,10 +16,13 @@ second (a reply or resend the peer took counts in its `in`), the world
 check's first disagreement, and the lanes' counts over the window where its
 image has them.
 
-With --page both serve their browser console all along, and a second window
-follows the first with a page signed in on each, reading the carts and saving
-32 KB every few seconds (tests/board_page.py): what the match then reads as
-beside the first window is what a page costs it.
+With --page host (or guest) that console serves its browser console all along,
+and three windows follow the first with a page signed in on it: open and left
+alone, reading the carts, and saving 32 KB, each every 3 s
+(tests/board_page.py): what the match then reads as beside the first window is
+what a page costs it. One console
+only: serving holds it on its access point's channel, which the other follows,
+and two held on two channels cannot meet (docs/netplay_v1.md).
 
 Both are given back at their launcher with the link stopped and its lease
 let go (`link off`)."""
@@ -73,13 +76,13 @@ def _serve(b):
     raise SystemExit("a console did not serve on a network")
 
 
-def _page(b, url, seconds):
+def _page(b, url, seconds, work):
     link = b.pyval("ws.webhost.paired_url()", timeout=60)
     t = urllib.parse.parse_qs(link.split("#", 1)[1])["t"][0]
     token = base64.urlsafe_b64decode(t + "=" * (-len(t) % 4)).hex()
     return subprocess.Popen(
         [sys.executable, os.path.join(os.path.dirname(HERE), "tests", "board_page.py"), url,
-         token, "--seconds", str(seconds)], stdout=subprocess.PIPE, text=True)
+         token, "--seconds", str(seconds), "--work", work], stdout=subprocess.PIPE, text=True)
 
 
 def _window(a, boards, what):
@@ -124,14 +127,16 @@ def main(argv=None):
     ap.add_argument("--check", choices=("on", "off"), default="on",
                     help="the desync check's world digest every checkpoint (a console's "
                          "own play runs without it)")
-    ap.add_argument("--page", action="store_true",
-                    help="a second window, a page at work on each console")
+    ap.add_argument("--page", choices=("host", "guest"),
+                    help="three more windows, a page on that console: open, reading, saving")
     a = ap.parse_args(argv)
     dirs = board.boards()
     with board_session.take(a.host), board_session.take(a.guest):
         h, g = (board.attach(n, dirs) for n in (a.host, a.guest))
+        paged = {"host": a.host, "guest": a.guest}.get(a.page)
+        boards = {a.host: h, a.guest: g}
         try:
-            urls = {n: _serve(b) for n, b in ((a.host, h), (a.guest, g))} if a.page else {}
+            url = _serve(boards[paged]) if paged else None
             rt = a.realtime == "on"
             for b in (h, g):
                 _link(b, "check " + a.check)
@@ -160,21 +165,18 @@ def main(argv=None):
             while time.time() < end and (_sample(h) is None or _sample(g) is None):
                 time.sleep(1.0)
             time.sleep(a.settle)
-            boards = {a.host: h, a.guest: g}
             if not _window(a, boards, "no page" if a.page else None):
                 return 1
-            if a.page:
-                pages = [_page(b, urls[n], a.seconds + 6) for n, b in boards.items()]
+            for work in ("open", "read", "save") if paged else ():
+                page = _page(boards[paged], url, a.seconds + 6, work)
                 time.sleep(4.0)
-                ok = _window(a, boards, "a page on each")
-                for n, p in zip(boards, pages):
-                    out, _ = p.communicate(timeout=60)
-                    print("%-8s page: %s" % (n, (out.strip().splitlines() or ["nothing"])[-1]))
-                    if p.returncode == 0:
-                        boards[n].pyval("__import__('moy_net').web_key_drop(%r)"
-                                        % json.loads(out.strip().splitlines()[-1])["kid"],
-                                        timeout=20)
-                if not ok or any(p.returncode for p in pages):
+                ok = _window(a, boards, "a page on %s, %s" % (paged, work))
+                said = (page.communicate(timeout=60)[0].strip().splitlines() or ["nothing"])[-1]
+                print("%-8s page: %s" % (paged, said), flush=True)
+                if page.returncode == 0:
+                    boards[paged].pyval("__import__('moy_net').web_key_drop(%r)"
+                                        % json.loads(said)["kid"], timeout=20)
+                if not ok or page.returncode:
                     return 1
         finally:
             for b in (h, g):
@@ -185,7 +187,7 @@ def main(argv=None):
                     _link(b, "check off")
                     b.leave_cart()
                     _link(b, "off")
-                    if a.page:
+                    if b is boards.get(paged):
                         b.pyval("ws.web.turn(False) or 1", timeout=20)
                 finally:
                     b.close()

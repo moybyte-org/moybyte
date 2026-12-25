@@ -3,11 +3,12 @@ done by hand: the glass suite's checks ride one (`BoardPage`), and
 tools/match_bench.py runs one a console beside a match, each in a process of
 its own (the page's seal keeps its session in one library's state).
 
-    python tests/board_page.py URL TOKEN --seconds 60
-        signed in by the QR's token (hex), then a page at work until the time
-        is up: a beat a second, the carts read, and a cart of four 8 KB files
-        saved every few seconds and taken back at the end. Prints its counts
-        and its longest request as JSON.
+    python tests/board_page.py URL TOKEN --seconds 60 --work open|read|save
+        signed in by the QR's token (hex), then a page until the time is up:
+        `open` one nobody touches, a beat a second; `read` also the carts
+        read every 3 s; `save` instead a cart of four 8 KB files saved every
+        3 s, taken back at the end. Prints UP once
+        its socket is up, then its counts and its longest request as JSON.
 """
 
 import argparse
@@ -108,9 +109,12 @@ def main(argv=None):
     ap.add_argument("url")
     ap.add_argument("token")
     ap.add_argument("--seconds", type=float, default=60.0)
+    ap.add_argument("--work", choices=("open", "read", "save"), default="save")
     a = ap.parse_args(argv)
     sock = BoardPage(a.url, "zbench")
     page = sock.signed(lambda b: b.pair_token(a.token))
+    sock.pump()
+    print("UP", flush=True)
     said = {"pulls": 0, "saves": 0, "longest_ms": 0}
 
     def ask(*req):
@@ -126,14 +130,20 @@ def main(argv=None):
     end = time.monotonic() + a.seconds
     try:
         while time.monotonic() < end:
-            ask("GET", "/carts.json")
-            said["pulls"] += 1
-            save([{"p": "zpage.moy/" + n, "t": "-- save %d\n" % said["saves"] * 700}
-                  for n in names])
-            said["saves"] += 1
-            time.sleep(3.0)
+            if a.work == "read":
+                ask("GET", "/carts.json")
+                said["pulls"] += 1
+            elif a.work == "save":
+                save([{"p": "zpage.moy/" + n, "t": "-- save %d\n" % said["saves"] * 700}
+                      for n in names])
+                said["saves"] += 1
+            for _ in range(30):
+                time.sleep(0.1)
+                sock.pump()
+                assert sock.closed is None, "the socket closed: %r" % (sock.closed,)
     finally:
-        save([{"p": "zpage.moy", "dc": 1}])
+        if a.work == "save":
+            save([{"p": "zpage.moy", "dc": 1}])
         said["kid"] = page.keys[page.board][0]
         sock.drop()
     print(json.dumps(said))
