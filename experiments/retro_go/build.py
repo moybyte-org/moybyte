@@ -258,6 +258,10 @@ def gba_flags(chip):
         # The ROM's first 4 MB held, the rest paged in from the file: the
         # module's memory is the manifest's, which a phone can give.
         out += ["-DROM_BUFFER_SIZE=4"]
+    if chip == "esp32s3":
+        # An l32r reaches 256 KB back, and the code is more. Of a cartridge
+        # 1 MB is held, by pages of 4 KB (gpsp.patch).
+        out += ["-mtext-section-literals", "-DROM_BUFFER_SIZE=1"]
     if chip == "esp32p4":
         out += [P4_ISA, P4_OPT, "-DGPSP_RV32_JIT=1"] + ["-DGPSP_RV32_USE_%s=%d" % e for e in JIT_EXT.items()]
     else:

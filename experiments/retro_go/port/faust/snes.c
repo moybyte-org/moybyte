@@ -18,7 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "bell.h"
+#include "../bell.h"
 #include "faust.h"
 #include "parts.h"
 #include "moy_rg.h"

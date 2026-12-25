@@ -15,7 +15,7 @@
 #ifndef FAUST_DRAWER_H
 #define FAUST_DRAWER_H
 
-#include "bell.h"
+#include "../bell.h"
 #ifndef __wasm__
 static bell_t Work, Room;
 #endif

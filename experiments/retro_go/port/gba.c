@@ -239,72 +239,63 @@ static bool environment(unsigned cmd, void *data) {
 // The thread sleeps with nothing to draw and is woken with WAKE_AT lines
 // waiting, so the core it runs on is the console's whenever it idles, and a
 // game whose lines are cheap costs the emulator a wake every WAKE_AT lines.
+//
+// WHO DRAWS A LINE. Lines are counted from the start, and a line's record is
+// its count's place in a ring. Each word below has one writer, since an
+// ESP32-S3's exchange is not atomic between its cores in PSRAM. The thread
+// draws from g_front up, the emulator's wait from g_back down, and each says
+// the line it goes for before it looks at the other's word: so of two at one
+// line at least one sees the other. The thread then steps back, and the
+// emulator waits to see it drawn or left.
 #ifndef __wasm__
 #include <pthread.h>
 
+#include "bell.h"
 #include "video_line.h"
 
 #define LINES 256                       // a ring over a frame's 160
 #define WAKE_AT 8
+#define SEE(word) __atomic_load_n(&(word), __ATOMIC_SEQ_CST)
+#define SAY(word, v) __atomic_store_n(&(word), (v), __ATOMIC_SEQ_CST)
+#define PAST(a, b) ((int32_t)((a) - (b)) > 0)
 static video_line g_line[LINES];
-static uint32_t g_taken;                // lines the emulator took
-static uint32_t g_first, g_end;         // the lines nobody draws yet, g_claim's
-static uint32_t g_claim;                // 1 while one of the two takes a line to draw
-static uint32_t g_asleep;               // the thread sleeps, or is about to
-// The thread's sleep: held empty, the emulator's unlock its wake (the SDK
-// has no condition variable; its mutex is a binary semaphore any thread may
-// give).
-static pthread_mutex_t g_wake = PTHREAD_MUTEX_INITIALIZER;
-
-static void claim_lock(void) {
-    while (__atomic_exchange_n(&g_claim, 1, __ATOMIC_ACQUIRE)) {
-    }
-}
-
-static void claim_unlock(void) {
-    __atomic_store_n(&g_claim, 0, __ATOMIC_RELEASE);
-}
-
-// A line nobody draws yet, the first of them or the last, or NULL.
-static const video_line *line_claim(int last) {
-    const video_line *line = NULL;
-    claim_lock();
-    if (g_first != g_end) {
-        line = &g_line[(last ? --g_end : g_first++) % LINES];
-    }
-    claim_unlock();
-    return line;
-}
+static uint32_t g_taken;                // the emulator's: lines it took,
+static uint32_t g_start;                // those drawn when it last waited,
+static uint32_t g_back;                 // and where the lines it leaves the thread end
+static uint32_t g_front, g_drawn;       // the thread's: the line it goes for, and those it drew
+static bell_t g_bell;
 
 // The emulator's wait for every line taken to be drawn.
 static void lines_settle(void) {
-    while (__atomic_load_n(&video_lines_behind, __ATOMIC_SEQ_CST) != 0) {
-        const video_line *line = line_claim(1);
-        if (line != NULL) {
-            video_line_draw2(line);
-            __atomic_sub_fetch(&video_lines_behind, 1, __ATOMIC_SEQ_CST);
+    for (uint32_t i = g_taken; i != g_start && PAST(i, SEE(g_drawn));) {
+        SAY(g_back, --i);
+        while (PAST(SEE(g_front), i) && !PAST(SEE(g_drawn), i)) {
         }
+        if (PAST(SEE(g_drawn), i)) {
+            break;                      // the thread's, and every line before it
+        }
+        video_line_draw2(&g_line[i % LINES]);
     }
-    claim_lock();
-    g_first = g_end = g_taken;          // past the lines it drew from the end
-    claim_unlock();
+    SAY(g_start, g_taken);              // before g_back, which the thread reads first
+    SAY(g_back, g_taken);
+    video_lines_behind = 0;
 }
 
-// A wake is given once for each time the thread says it sleeps, and always
-// taken, so the mutex is never unlocked twice (which ends a host's program).
-// One missed (the thread saw no line as the emulator saw it awake) is the
-// next line's.
 static void *lines_thread(void *arg) {
     (void)arg;
     for (;;) {
-        for (const video_line *line; (line = line_claim(0)) != NULL;) {
-            video_line_draw(line);
-            __atomic_sub_fetch(&video_lines_behind, 1, __ATOMIC_SEQ_CST);
+        uint32_t start = SEE(g_start), i = PAST(start, g_front) ? start : g_front;
+        SAY(g_front, i + 1);
+        if (PAST(SEE(g_back), i) && !PAST(SEE(g_start), i)) {
+            video_line_draw(&g_line[i % LINES]);
+            SAY(g_drawn, i + 1);
+            continue;
         }
-        __atomic_store_n(&g_asleep, 1, __ATOMIC_SEQ_CST);
-        if (__atomic_load_n(&video_lines_behind, __ATOMIC_SEQ_CST) == 0 ||
-            !__atomic_exchange_n(&g_asleep, 0, __ATOMIC_SEQ_CST)) {
-            pthread_mutex_lock(&g_wake);        // asleep, or to take the wake that is on its way
+        SAY(g_front, i);
+        bell_say(&g_bell);
+        start = SEE(g_start);
+        if (!PAST(SEE(g_back), PAST(start, i) ? start : i)) {
+            bell_sleep(&g_bell);
         }
     }
     return NULL;
@@ -312,17 +303,18 @@ static void *lines_thread(void *arg) {
 
 // The emulator at a visible line's hblank, the frame one that is drawn.
 static void line_post(void) {
-    if (__atomic_load_n(&video_lines_behind, __ATOMIC_SEQ_CST) >= LINES) {
+    if (g_taken - g_start >= LINES) {
         lines_settle();
     }
+    uint32_t drawn = SEE(g_drawn);
+    if (!PAST(g_taken, drawn)) {
+        video_lines_behind = 0;         // video_line_take forgets the pages they read
+    }
     video_line_take(&g_line[g_taken % LINES]);
-    uint32_t behind = __atomic_add_fetch(&video_lines_behind, 1, __ATOMIC_SEQ_CST);
-    claim_lock();
-    g_end = ++g_taken;
-    claim_unlock();
-    if (behind >= WAKE_AT && __atomic_load_n(&g_asleep, __ATOMIC_SEQ_CST) &&
-        __atomic_exchange_n(&g_asleep, 0, __ATOMIC_SEQ_CST)) {
-        pthread_mutex_unlock(&g_wake);
+    video_lines_behind++;
+    SAY(g_back, ++g_taken);
+    if (g_taken - (PAST(g_start, drawn) ? g_start : drawn) >= WAKE_AT) {
+        bell_ring(&g_bell);
     }
 }
 
@@ -330,7 +322,7 @@ static void line_post(void) {
 // core's own way.
 static void lines_start(void) {
     pthread_t thread;
-    pthread_mutex_lock(&g_wake);
+    bell_init(&g_bell);
     if (pthread_create(&thread, NULL, lines_thread, NULL) != 0) {
         return;
     }

@@ -84,6 +84,7 @@ PROJECTS = {
     "port/gen_fm.c": ("clownmdemu", "AGPL-3.0-or-later", "its header"),
     "port/gen_lines.c": ("clownmdemu", "AGPL-3.0-or-later", "its header"),
     "port/gen_psg.c": ("clownmdemu", "AGPL-3.0-or-later", "its header"),
+    "port/bell.h": ("Moybyte", "GPL-2.0-or-later", "its header"),
     "port/faust/voices.h": ("Supafaust", "GPL-2.0-or-later", "its header"),
     "port/faust/lines.h": ("Supafaust", "GPL-2.0-or-later", "its header"),
     "port/faust/objs.h": ("Supafaust", "GPL-2.0-or-later", "its header"),

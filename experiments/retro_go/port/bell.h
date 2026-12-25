@@ -9,8 +9,8 @@
 //
 // A word has one writer, so an atomic load or store is all either side needs:
 // an ESP32-S3's compare-and-set is not atomic between its cores in PSRAM.
-#ifndef FAUST_BELL_H
-#define FAUST_BELL_H
+#ifndef MOY_BELL_H
+#define MOY_BELL_H
 #ifndef __wasm__
 #include <pthread.h>
 #include <stdint.h>
