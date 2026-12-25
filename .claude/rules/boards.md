@@ -172,8 +172,8 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   (`native/moy_glass/moy_present_game.c`). The triple framebuffer
   shipped; the double game canvas was built, measured and REVERTED (`26e1f9f` —
   the game fence was already ~free and the retention memcpy cost more); #159's
-  L2 cache 128→256 KB closed the game chapter (512 KB does not boot — the
-  internal/DMA pool, 0x101).
+  L2 cache 128→256 KB closed the game chapter (512 KB leaves too little
+  internal SRAM: `docs/perf/levers.md`).
 - **Do NOT give the S3 VM more internal SRAM**: lowering the floor 48 → 16 KB
   made the tick SLOWER (the drivers starve). The VM's win in internal memory is
   instruction placement (`MOY_HOT`); its allocator is a small-object pool
