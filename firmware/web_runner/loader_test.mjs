@@ -124,9 +124,10 @@ function opener(origin, answer = () => { }) {
 // `idb` the origin's store, `site` the opener (opener()), `ua` the browser's
 // user agent, `store` its localStorage as a Map ("throw": one that throws),
 // `search` the address's query, `pick` the fast console card's answer
-// [button, remember]. Returns what the loader did.
+// [button, remember], `silent` how many /sync asks get no answer at all (the
+// loader's 8 s wait on one runs out at once here). Returns what the loader did.
 async function load({ sync, net = {}, idb = fakeIDB(), mirrors = [DEV, SITE], site = null,
-                      ua = "node", store = new Map(), search = "", pick = null }) {
+                      ua = "node", store = new Map(), search = "", pick = null, silent = 0 }) {
     const asked = [], status = { textContent: "", card: null,
         set innerHTML(h) {
             this.card = h.replace(/<style>.*<\/style>/, "").replace(/<[^>]*>/g, "");
@@ -144,10 +145,12 @@ async function load({ sync, net = {}, idb = fakeIDB(), mirrors = [DEV, SITE], si
         removeItem: (k) => store.delete(k),
     };
     let written = null;
-    const fetch = async (url) => {
+    const fetch = async (url, how = {}) => {
         url = String(url);
         if (url.startsWith("blob:")) return new Response(resolveObjectURL(url));
         asked.push(url);
+        if (url == "/sync" && silent-- > 0)
+            return new Promise((_, no) => how.signal.addEventListener("abort", () => no(how.signal.reason)));
         if (url == "/sync") return new Response(JSON.stringify(sync));
         if (url == "/tls") return new Response(JSON.stringify({ tls: 2, port: 443 }));
         const got = net[url];
@@ -160,7 +163,8 @@ async function load({ sync, net = {}, idb = fakeIDB(), mirrors = [DEV, SITE], si
         write(h) { written = h; },
     };
     const ctx = vm.createContext({ document, fetch, indexedDB: idb, performance, console,
-        DecompressionStream, Response, Blob, TextDecoder, URL, setTimeout,
+        DecompressionStream, Response, Blob, TextDecoder, URL,
+        AbortController, clearTimeout, setTimeout: (f, ms) => setTimeout(f, ms == 8000 ? 20 : ms),
         location: { href: "http://192.168.1.57/" + search, protocol: "http:", hostname: "192.168.1.57", search },
         navigator: { userAgent: ua, platform: "", maxTouchPoints: 0 }, localStorage,
         addEventListener: (t, f) => { if (t == "message" && site) site.listeners.push(f); } });
@@ -347,6 +351,12 @@ const handing = (bytes) => (m, send) => {
     let r = await load({ sync: { sync: 1, page: null, pack: null, local: 0 } });
     ok("an image that names no console says so", r.written === null && /names no/.test(r.said));
     r = await load({ sync: null });
+    const net = { [SITE + good.page + ".pack"]: good.data };
+    const lost = await load({ sync: syncOf(good), net, silent: 2 });
+    ok("an answer that never comes is asked for again", lost.written == PAGE, lost.said);
+    const dead = await load({ sync: syncOf(good), net, silent: 99 });
+    ok("a board silent three times says so", dead.written === null && /did not answer/.test(dead.said)
+       && dead.asked.filter((u) => u == "/sync").length == 3, dead.said + " " + dead.asked);
     ok("a board with no answer says so", r.written === null && /did not answer/.test(r.said), r.said);
 }
 

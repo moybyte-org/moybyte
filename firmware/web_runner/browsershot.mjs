@@ -336,10 +336,18 @@ async function load(scenario) {
     // A handheld's is 320x240 unless its query names one.
     let query = scenario.query || "";
     if (!scenario.device && !/[?&](size|handheld)=/.test(query)) query += (query.includes("?") ? "&" : "?") + "size=1024x600";
-    await cdp("Page.navigate", { url: `${ORIGIN}/${query}` });
+    const nav = await cdp("Page.navigate", { url: `${ORIGIN}/${query}` });
     const bootMs = scenario.boot_ms || 6000;
     const bootStatus = await waitLive(bootMs);
     console.log("boot -> " + (bootStatus || "(still booting after " + bootMs + "ms)"));
+    // Why no page came up: the navigation's own error, and what the document
+    // is (Chrome's error page keeps the title of the host it could not open).
+    if (nav.errorText) console.log("NAVIGATION FAILED " + nav.errorText);
+    if (!bootStatus) {
+        const seen = `JSON.stringify([document.readyState, document.title, (document.body||{}).innerText||"",
+            performance.getEntriesByType("resource").map((r) => [r.name, Math.round(r.startTime), Math.round(r.duration)]).slice(-5)])`;
+        console.log("PAGE " + String(await evaluate(seen).catch((e) => e)).slice(0, 600));
+    }
     took("boot");
 }
 

@@ -157,7 +157,13 @@ let n = 0, handed = null;
 const tell = (m) => { m = Object.assign({ moylink: 1, id: ++n }, m); if (O) for (const o of SITES) try { O.postMessage(m, o); } catch (e) { } };
 const fail = (t) => { say(t); show(true); tell({ kind: "state", state: "failed", said: t }); };
 let s = null;
-try { s = await (await fetch("/sync", { cache: "no-store" })).json(); } catch (e) { }
+// Asked three times, 8 s each: a connection that died with no word (Wi-Fi's)
+// answers nothing, and a browser waits on it for minutes behind the splash.
+for (let i = 0; i < 3 && !s; i++) {
+const c = new AbortController(), k = setTimeout(() => c.abort(), 8000);
+try { s = await (await fetch("/sync", { cache: "no-store", signal: c.signal })).json(); } catch (e) { }
+clearTimeout(k);
+}
 if (!s || !s.pack) {
 fail(s ? "This board's firmware names no browser console." : "This board did not answer.");
 return;
