@@ -875,10 +875,9 @@ def ordinary_use_leaves_psram_whole(board):
     outside the largest block. What is outside is counted from the block's
     exact size (on_glass.psram_whole); what a module can take is the heap's
     own rounded figure."""
-    from on_glass import psram_whole, reboot
+    from on_glass import psram_whole
     st = perf.stage(board)
-    reboot(board, glass.BOARD_DIR)
-    glass.arm(board)
+    glass.reboot(board)
     try:
         said = ["boot %d/%d" % psram_whole(board)]
         for title in ROUND:
@@ -889,8 +888,7 @@ def ordinary_use_leaves_psram_whole(board):
         gives = board.pyval("__import__('moy_elf').mem()[3]", strict=True)
     finally:
         # what an app keeps built (Paint's drawing) is no drift of the session's
-        reboot(board, glass.BOARD_DIR)
-        glass.arm(board)
+        glass.reboot(board)
     print("\nPSRAM free/largest: " + ", ".join(said))
     assert gives >= BIG_MAP_KB * 1024, "a module can take %d bytes (%s)" % (gives, ", ".join(said))
     assert free - largest < PIECES, "%d bytes outside the largest block (%s)" % (
@@ -925,9 +923,7 @@ def psrams_low_mark_reads_a_shortage(board):
     taken half a megabyte lower and given back reads that depth."""
     low = ("[r for r in __import__('esp32').idf_heap_info(__import__('esp32').HEAP_DATA) "
            "if r[0] > (4 << 20)][0]")
-    from on_glass import reboot
-    reboot(board, glass.BOARD_DIR)
-    glass.arm(board)
+    glass.reboot(board)
     _total, free, _largest, least = board.pyval(low, strict=True)
     assert least > free * 3 // 4, "%d free, the low mark %d" % (free, least)
     board.pyexec(_TO_A_LOW, strict=True, timeout=60)
@@ -1033,7 +1029,6 @@ def elf_runs_in_place(board, board_dir):
     copy instead; a reboot keeps the extents and the next run starts from
     them, its data fresh. Prints what each way holds."""
     import tempfile
-    from on_glass import reboot
     from tools import elf_cart, wasm_module
     chip = _wasm_chip(board_dir)
     if not elf_cart.available(chip):
@@ -1072,7 +1067,7 @@ def elf_runs_in_place(board, board_dir):
         board.pyval(elf + ".area(True)", strict=True)
     print("\nELF %s in place holds %d B, from its file %d B; started in %d us, "
           "admitted in %d us" % (chip, area[6], copy[6], area[2], area[1]))
-    reboot(board, board_dir)
+    glass.reboot(board)
     n0 = board.pyval(elf + ".area()[1]", strict=True)
     runs("elf.xip/xip bump 0", (1, ["counter 1 total 10 ring 1 made 42"]), 2)
     assert board.pyval(elf + ".area()[1]", strict=True) == n0 + 1
@@ -1090,7 +1085,6 @@ def elf_runs_in_place_s3(board, board_dir):
     area(False) runs it from its file's copy; a reboot keeps the extent and
     the next run starts from it, its data fresh. Prints what each way holds."""
     import tempfile
-    from on_glass import reboot
     from tools import elf_cart, elf_xip, wasm_module
     chip = _wasm_chip(board_dir)
     if not elf_cart.available(chip):
@@ -1130,7 +1124,7 @@ def elf_runs_in_place_s3(board, board_dir):
         board.pyval(elf + ".area(True)", strict=True)
     print("\nELF %s in place holds %d B, from its file %d B; started in %d us, "
           "admitted in %d us" % (chip, area[6], copy[6], area[2], area[1]))
-    reboot(board, board_dir)
+    glass.reboot(board)
     n0 = board.pyval(elf + ".area()[1]", strict=True)
     runs("elf.xip/xip bump 0", (1, ["counter 1 total 10 ring 1 made 42"]), 2)
     assert board.pyval(elf + ".area()[1]", strict=True) == n0 + 1
@@ -3428,7 +3422,7 @@ def test_the_speaker_leaves_the_free_space_whole(board, under):
     the internal heap, as a compiled run holds its own, or under both radios;
     then a stream with the same coming inside it and staying past its end:
     after each, what came given back, the largest free block is the boot's."""
-    from on_glass import _ble, reboot, rest_holders, station_up
+    from on_glass import _ble, rest_holders, station_up
     if under == "radios" and not (glass.has("ble") and glass.has("net")):
         pytest.skip("no radios of its own to bring up")
     aud = "__import__('moy_audio')."
@@ -3458,8 +3452,7 @@ def test_the_speaker_leaves_the_free_space_whole(board, under):
             board.pyval("%s.stop()" % ble, timeout=30)
         board.drain(6.0)
 
-    reboot(board, glass.BOARD_DIR)
-    glass.arm(board)
+    glass.reboot(board)
     if under == "radios" and rest_holders(board):
         pytest.skip("the SSH server holds the radio")
     was_ble = under == "radios" and val("bool(getattr(%s, 'available', False))" % ble)

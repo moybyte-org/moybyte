@@ -100,14 +100,12 @@ def test_a_boot_resets_the_ft6336u(board):
     """The touch chip keeps its power over a reboot, so one that stopped
     answering needs the bring-up to pulse its reset line: a touch threshold
     (register 0x80) written before the boot is the chip's own after it."""
-    import on_glass
     reg = lambda: board.pyval(C3 + ".reg(0x38, 0x80, 1)", strict=True)
     own = reg()
     other = bytes([own[0] ^ 1])
     assert board.pyval(C3 + ".reg(0x38, 0x80, %r)" % other, strict=True) is True
     assert reg() == other
-    on_glass.reboot(board, glass.BOARD_DIR)
-    glass.arm(board)
+    glass.reboot(board)
     assert reg() == own
 
 

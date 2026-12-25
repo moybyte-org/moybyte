@@ -620,3 +620,21 @@ def test_a_state_line_another_line_joined_still_reads(monkeypatch):
     monkeypatch.setattr(b, "cmd", lambda *a, **k: snapshot[:-4])
     with pytest.raises(json.JSONDecodeError):
         b.state()
+
+
+def test_the_suite_boots_its_board_through_the_one_door():
+    """A boot puts off what the session set on the desk (glass.arm: the block
+    recorder, a P4's diag, the chaos lever), so a check boots the board with
+    `glass.reboot`, which sets it again, and with nothing else."""
+    loose = []
+    for path in sorted((ROOT / "tests" / "glass").rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text())):
+            name = None
+            if isinstance(node, ast.ImportFrom) and node.module == "on_glass":
+                name = next((a.name for a in node.names if a.name == "reboot"), None)
+            elif isinstance(node, ast.Attribute) and node.attr == "reboot":
+                name = getattr(node.value, "id", "?")
+                name = None if name == "glass" else name
+            if name is not None:
+                loose.append("%s:%d" % (path.relative_to(ROOT), node.lineno))
+    assert [x.split(":")[0] for x in loose] == ["tests/glass/__init__.py"], loose

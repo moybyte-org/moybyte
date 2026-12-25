@@ -159,8 +159,7 @@ def test_every_heaps_room_comes_back_round_after_round(board, wasm_carts):
         compiled = [t for t in compiled if t is not None]
         b.pyval(on_glass.RESCAN, timeout=60)
         st.put_back([t for r, t in carts if r in ("python", "lua")])
-        on_glass.reboot(b, glass.BOARD_DIR)
-        glass.arm(b)
+        glass.reboot(b)
         boot = read(st)
         boot_fits = {t: _fits(b.pyval(FIT % t, timeout=20, strict=True)) for t in compiled}
         print("\nSOAK %s, %d rounds; KiB: %s" % (glass.BOARD, rounds, " ".join(

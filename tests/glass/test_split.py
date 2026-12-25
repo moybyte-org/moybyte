@@ -215,8 +215,7 @@ def _fresh(board, boots):
     """The board on a boot of this module's: the rows share one, and a row
     that split its space, or stopped half way, leaves the next another."""
     if not boots["fresh"]:
-        on_glass.reboot(board, glass.BOARD_DIR)
-        glass.arm(board)
+        glass.reboot(board)
         board.drain(3.0)
     boots["fresh"] = False              # until this row ends well
 
