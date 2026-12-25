@@ -177,6 +177,9 @@ def _lib(real="float"):
                 ("moy_sram_row", [ctypes.c_char_p, _U8], _U32),
                 ("moy_sram_fit", [_U8, _U32], ctypes.c_int),
                 ("moy_sram_spent", [_U8, _U32], _U32),
+                ("moy_sram_words", [ctypes.c_char_p] * 3 + [ctypes.c_bool, ctypes.c_char_p,
+                 ctypes.c_size_t, ctypes.c_char_p, ctypes.c_size_t], None),
+                ("moy_play_title", [], ctypes.c_char_p),
                 ("moy_sram_free", [], _U32),
                 ("moy_play_stop_fit", [ctypes.c_uint64] * 6 + [_B], _U8),
                 ("moy_play_cart_module", [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t,
@@ -290,12 +293,12 @@ def share_held(row):
 
 # -- THE SRAM BUDGET (native/moy_play/moy_play.h) ----------------------------
 
-SRAM_DISPLAY, SRAM_RADIO, SRAM_AUDIO, SRAM_LUA, SRAM_SVCS, SRAM_KERNEL = range(6)
-SRAM_ROWS = 6
+SRAM_DISPLAY, SRAM_RADIO, SRAM_AUDIO, SRAM_LUA, SRAM_SVCS, SRAM_KERNEL, SRAM_BLE = range(7)
+SRAM_ROWS = 7
 
 
 def sram(board=None):
-    """(floor, display, radio, audio, lua, svcs, kernel) in bytes for
+    """(floor, display, radio, audio, lua, svcs, kernel, ble) in bytes for
     `board`'s line (None: the line in use), None for an absent row; None
     when there is no line."""
     d = _lib()
@@ -328,6 +331,21 @@ def sram_fit(row, free=None):
     if free is None:
         free = d.moy_sram_free() if _SRAM_FREE[0] is None else _SRAM_FREE[0]
     return d.moy_sram_fit(row, free) == 0
+
+
+def sram_words(what, game, help, waits):
+    """Host only: the notice of a start refused for memory, (summary, body)
+    (moy_sram_words)."""
+    s, b = ctypes.create_string_buffer(48), ctypes.create_string_buffer(200)
+    _lib().moy_sram_words(what.encode(), game.encode() if game else None, help.encode(),
+                          bool(waits), s, len(s), b, len(b))
+    return s.value.decode(), b.value.decode()
+
+
+def title():
+    """Host only: the title of the run launched last that still lives, ""
+    for none (moy_play_title)."""
+    return _lib().moy_play_title().decode()
 
 
 def sram_spent(row, free):

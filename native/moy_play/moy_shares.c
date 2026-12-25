@@ -4,6 +4,7 @@
 // BUDGET's lines beside them, with the check a start of an owner asks.
 
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 
 #if defined(__has_include)
@@ -125,7 +126,7 @@ typedef struct {
     uint32_t kib[MOY_SRAM_ROWS];
 } sram_line_t;
 
-#define SLINE(b, f, d, r, a, l, s, k) { b, f, { d, r, a, l, s, k } },
+#define SLINE(b, f, d, r, a, l, s, k, t) { b, f, { d, r, a, l, s, k, t } },
 static const sram_line_t SLINES[] = { MOY_SRAM_LINES(SLINE) };
 #undef SLINE
 #define NSLINES (sizeof(SLINES) / sizeof(SLINES[0]))
@@ -176,6 +177,39 @@ int moy_sram_fit(uint8_t row, uint32_t free_) {
 uint32_t moy_sram_spent(uint8_t row, uint32_t free_) {
     uint32_t held = moy_sram_row(NULL, row);
     return held >= MOY_SHARE_NONE || free_ >= MOY_SHARE_NONE - held ? free_ : free_ + held;
+}
+
+void moy_sram_words(const char *what, const char *game, const char *help, bool waits,
+                    char *summary, size_t sn, char *body, size_t bn) {
+    snprintf(summary, sn, "Can't start %s: not enough memory", what);
+    if (game != NULL && *game) {
+        snprintf(body, bn, "There's no room for it beside %s. Quit that, %s.", game,
+                 waits ? "and it starts by itself" : "then try again");
+    } else {
+        snprintf(body, bn, "%s", help);
+    }
+}
+
+#pragma weak moy_notes_system
+int32_t moy_notes_system(const char *summary, size_t sn, const char *body, size_t bn);
+
+void moy_sram_tell(const char *what, const char *help, bool waits, bool *told) {
+    if (!*told && moy_notes_system != NULL) {
+        char s[48], b[200];         // moy_notes.h's MOY_NOTES_SUMMARY and _BODY
+        *told = true;
+        moy_sram_words(what, moy_play_title(), help, waits, s, sizeof s, b, sizeof b);
+        moy_notes_system(s, strlen(s), b, strlen(b));
+    }
+}
+
+bool moy_sram_start(uint8_t row, uint32_t free_, const char *what, const char *help, bool waits,
+                    bool *told) {
+    if (moy_sram_fit(row, free_) != MOY_PLAY_OK) {
+        moy_sram_tell(what, help, waits, told);
+        return false;
+    }
+    *told = false;
+    return true;
 }
 
 // The heap's reading and the hold are the allocator's (moy_kmem.h): the

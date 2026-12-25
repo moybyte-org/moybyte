@@ -484,33 +484,20 @@ int moy_wifi_reserve(void) {
 // the internal heap, and a start that would take it under the board's floor
 // is refused (ESP_ERR_NO_MEM, as a failed start answers) and the person told.
 // Through a companion radio that memory is the companion's.
-#pragma weak moy_sram_fit
+#pragma weak moy_sram_start
 #pragma weak moy_sram_free
-#pragma weak moy_notes_system
-int moy_sram_fit(uint8_t row, uint32_t free_);
+bool moy_sram_start(uint8_t row, uint32_t free_, const char *what, const char *help, bool waits,
+                    bool *told);
 uint32_t moy_sram_free(void);
-int32_t moy_notes_system(const char *summary, size_t sn, const char *body, size_t bn);
-#if SOC_WIFI_SUPPORTED
-static const char NO_SRAM[] = "Can't start Wi-Fi: not enough memory";
-static const char NO_SRAM_WHY[] = "Close an app, or turn off Bluetooth, then try again.";
-
-// Told once until a start passes the check again: a refused start is
-// asked again by every holder's retry.
-static bool s_sram_told;
-#endif
 
 static bool sram_refused(void) {
     #if SOC_WIFI_SUPPORTED
-    if (moy_sram_fit == NULL || moy_sram_free == NULL
-        || moy_sram_fit(1u /* MOY_SRAM_RADIO */, moy_sram_free()) == 0) {
-        s_sram_told = false;
-        return false;
-    }
-    if (!s_sram_told && moy_notes_system != NULL) {
-        s_sram_told = true;
-        moy_notes_system(NO_SRAM, sizeof NO_SRAM - 1u, NO_SRAM_WHY, sizeof NO_SRAM_WHY - 1u);
-    }
-    return true;
+    // Bluetooth off keeps its memory until the restart (moy_ble.h).
+    static bool told;
+    return moy_sram_start != NULL && moy_sram_free != NULL
+           && !moy_sram_start(1u /* MOY_SRAM_RADIO */, moy_sram_free(), "Wi-Fi",
+                              "Close an app, or turn Bluetooth off and restart, then try again.",
+                              false, &told);
     #else
     return false;
     #endif

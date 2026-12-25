@@ -425,6 +425,17 @@ static run_t *live(uint32_t run) {
     return run == r->h ? r : NULL;
 }
 
+const char *moy_play_title(void) {
+    const run_t *best = NULL;
+    for (uint32_t i = 0; g_runs != NULL && i < MOY_PLAY_RUNS; i++) {
+        const run_t *r = &g_runs->row[i];
+        if (r->h != 0u && r->info.game && r->info.title[0] && (best == NULL || r->h > best->h)) {
+            best = r;
+        }
+    }
+    return best != NULL ? best->info.title : "";
+}
+
 static bool runs_make(void *(*alloc)(size_t n)) {
     if (g_runs == NULL) {
         g_runs = alloc(sizeof(runs_t));

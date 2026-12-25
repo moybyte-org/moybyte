@@ -995,6 +995,7 @@ static const mp_rom_map_elem_t moy_play_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_sram_hold), MP_ROM_PTR(&mod_sram_hold_obj) },
     { MP_ROM_QSTR(MP_QSTR_SRAM_RADIO), MP_ROM_INT(MOY_SRAM_RADIO) },
     { MP_ROM_QSTR(MP_QSTR_SRAM_AUDIO), MP_ROM_INT(MOY_SRAM_AUDIO) },
+    { MP_ROM_QSTR(MP_QSTR_SRAM_BLE), MP_ROM_INT(MOY_SRAM_BLE) },
     { MP_ROM_QSTR(MP_QSTR_SRAM_SVCS), MP_ROM_INT(MOY_SRAM_SVCS) },
     { MP_ROM_QSTR(MP_QSTR_kill_below), MP_ROM_PTR(&mod_kill_below_obj) },
     { MP_ROM_QSTR(MP_QSTR_stop_gives), MP_ROM_PTR(&mod_stop_gives_obj) },

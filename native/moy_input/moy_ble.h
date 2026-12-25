@@ -28,7 +28,17 @@ moy_hid_t *moy_ble_hid(void);
 // console starts it once and never stops it (Settings' switch is a verb that
 // keeps the host up); stop is the on-glass suites', and answers whether it
 // took a running host down.
+//
+// On a chip whose radio is its own the start is THE SRAM BUDGET's
+// (native/moy_play/moy_play.h, BLE): with too little internal SRAM nothing is
+// made, the person is told, false comes back with the machine's error saying
+// it, and the start waits: moy_ble_frame makes it once there is room, unless
+// it is turned off first. A Lua run that begins meanwhile leaves its room
+// (device/moycore_glue.py, `_ble_room`).
 bool moy_ble_start(void);
+// Once a console frame, on the VM's task: the machine's frame (moy_hid_frame),
+// and a start that waits tried again each second.
+void moy_ble_frame(moy_hid_t *h);
 bool moy_ble_stop(void);
 bool moy_ble_up(void);
 // Queue a verb for the host task.
