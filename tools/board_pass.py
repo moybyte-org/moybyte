@@ -540,13 +540,14 @@ def _run_board(row, a, ctx):
     if board.holders(port):
         return stop("port held", path)
     console = board.is_console(d)
+    if a.no_flash or not console:
+        # What a script left on a board not flashed now goes. On a headless
+        # board the flash's installs reset it through its REPL; a reset
+        # through esptool and its boot line put it where the suite attaches.
+        run(verb("reboot"), path)
     if console:
         run(verb("desk"), path)
         run(verb("py", DIM), path)
-    if not console and not a.no_flash:
-        # The flash's installs reset the board through its REPL; a reset
-        # through esptool and its boot line put it where the suite attaches.
-        run(verb("reboot"), path)
     if console and not a.no_flash:
         # The browser console add-on that fits the image just flashed, so the
         # suite's add-on check serves it (tests/on_glass.py), then a reboot:

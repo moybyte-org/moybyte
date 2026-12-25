@@ -860,7 +860,8 @@ class P4Board:
         # NB: plain getattr-or, not ws.__dict__.setdefault -- a MicroPython
         # instance __dict__ is not a full dict (no setdefault; raises TypeError).
         for setup in ("py setattr(ws, '_up', {}) or 1",
-                      "py ws._g = getattr(ws, '_g', None) or {'ws': ws, 'wm': ws.wm}"):
+                      "py ws._g = getattr(ws, '_g', None) or {}; "
+                      "ws._g.update({'ws': ws, 'wm': ws.wm})"):
             line = self._idempotent(setup, timeout)
             if line is None or "PY ERR" in line:
                 self._fail("upload setup failed: %s"

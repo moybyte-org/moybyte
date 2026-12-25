@@ -909,7 +909,7 @@ python -m pytest -q tests/test_board_caps.py tests/test_glass_map.py
 ```bash
 tools/board.py pass example                 # build, flash, boot, the whole suite, its perf checks
 tools/board.py pass example --skip-build    # flash what dist/ has
-tools/board.py pass example --no-flash      # the suite only, on the image the board runs
+tools/board.py pass example --no-flash      # a restart, then the suite, on the image the board runs
 tools/board.py pass example --no-flash -k touch   # -k goes to pytest, for one area
 ```
 
