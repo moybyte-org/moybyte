@@ -2255,9 +2255,9 @@ class Junior:
             self.small(cv, kind, r, ink, scale // self.u)
 
     def switch(self, cv, th, x, y, on, u):
-        """A switch at (x, y) that shows on (the play ink, its knob right) or off."""
-        track, _e, knob = self.tint(LIT if on else OFF)
-        cv.rrect(x, y, 52 * u, 28 * u, 14 * u, track)
+        """A switch at (x, y) that shows on (Play's, its knob right) or off."""
+        track, edge, knob = self.tint(LIT if on else OFF)
+        cv.rrect(x, y, 52 * u, 28 * u, 14 * u, track, edge, 2 * u)
         cv.circ(x + (38 if on else 14) * u, y + 14 * u, 10 * u, knob)
 
     def picture(self, cv, name, r, s):

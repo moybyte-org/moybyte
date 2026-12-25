@@ -57,8 +57,8 @@ triple.
 + 2 px `edge` + crisp `ink` (never solid neon slabs). Selected chord keeps its
 own `fill` + a thicker `edge`; unselected chords tint 55% toward `fill`
 so white notes never sit on white. Drum pads use `plate.fill` + `plate.edge`
-dots; a switch that is on uses `play.fill` with a white knob, in every theme
-(Contrast's `play.edge` is the white of its own switched-off track).
+dots. A switch that is on wears `play.fill` and `play.edge` with a white knob in
+every theme; one that is off is an outline in `border` with an `ink_dim` knob.
 
 | Role | Moy Night (`moy.json` dark) | Moy Day (`moy.json` light) | Blocks (`blocks.json`) | Contrast Dark | Contrast Light |
 |---|---|---|---|---|---|

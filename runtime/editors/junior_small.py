@@ -1503,8 +1503,8 @@ class Small(PageHost, Layer):
             def draw(cv, w, h):
                 x = max(0, (w - 68) // 2)
                 pic(cv, (x, 0, 26, h))
-                track, _e, knob = j.tint(W.LIT if lit else W.OFF)
-                cv.rrect(x + 30, h // 2 - 11, 38, 22, 11, track)
+                track, edge, knob = j.tint(W.LIT if lit else W.OFF)
+                cv.rrect(x + 30, h // 2 - 11, 38, 22, 11, track, edge, 2)
                 cv.circ(x + (57 if lit else 41), h // 2, 8, knob)
             return draw
         self._put("drums", song["on"], switched(lambda cv, r: j.picture(cv, "drum", r, 3), song["on"]))

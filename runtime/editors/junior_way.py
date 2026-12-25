@@ -41,7 +41,7 @@ def tint(ws, kind):
     if kind == LIT:
         return live.junior[PLAY][:2] + live.fixed[3:]
     if kind == OFF:
-        return th["border"], th["border"], th["surface"]
+        return th["surface"], th["border"], th["ink_dim"]
     if kind == STAR:
         c = live.junior[R.WHEN][1]
         return c, c, c
