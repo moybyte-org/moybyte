@@ -131,7 +131,6 @@ import os
 import queue
 import re
 import shutil
-import socket
 import statistics
 import subprocess
 import sys
@@ -148,9 +147,9 @@ import pytest
 
 import glass
 from glass import needs, check
-import seal_client
-import test_live_link
+import board_page
 import web_e2e
+from board_page import BoardPage
 import zero_glass as Z
 from on_glass import ROOT, _home_desk, web_console_add_on_fits_the_image
 
@@ -4654,71 +4653,6 @@ def _zdrop(p):
 """
 
 
-def _http(base):
-    """One plain request to the console at `base`: its whole answer."""
-    at = urllib.parse.urlsplit(base)
-
-    def send(method, target, body=b""):
-        c = socket.create_connection((at.hostname, at.port or 80), timeout=60)
-        try:
-            c.sendall(b"%s %s HTTP/1.1\r\nHost: %s\r\nContent-Length: %d\r\n\r\n%s" % (
-                method.encode(), target.encode(), at.hostname.encode(), len(body), body))
-            got = b""
-            while True:
-                k = c.recv(65536)
-                if not k:
-                    return got
-                got += k
-        finally:
-            c.close()
-
-    return send
-
-
-class _Page(test_live_link.Page):
-    """A page's live socket to the console at `base`, the worker's job done by
-    hand: `browser` signs in on it and asks its sealed requests there. It
-    beats on a thread of its own, as a page does while its bench does
-    something else."""
-
-    def __init__(self, base, name):
-        at = urllib.parse.urlsplit(base)
-        host = test_live_link.live_host(types.SimpleNamespace(
-            addr=at.hostname, port=at.port or 80, send=_http(base)))
-        super().__init__(host, None, True)
-        self.browser = seal_client.Browser(host.ask, name)
-        self.lock = threading.Lock()
-
-    def send(self, pl, op=2):
-        with self.lock:
-            super().send(pl, op)
-
-    def sign_in(self, how):
-        how(self.browser)
-        self.send(b"cS")
-        seal_client.lib().moy_sw_ws(1, 0)
-        self.on = True
-        self.host.page = self.browser
-
-    def signed(self, how):
-        """A socket opened anew and signed in on by `how` (a call of the
-        browser)."""
-        if self.c is not None:
-            self.drop()
-        c = self.open(signin=how).c
-
-        def beat():
-            while self.c is c and not self.closed:
-                try:
-                    self.send(b"cb")
-                except OSError:
-                    return
-                time.sleep(1.0)
-
-        threading.Thread(target=beat, daemon=True).start()
-        return self.browser
-
-
 def _token(board):
     """The QR's token, minted now: base64url in the link, hex to a browser."""
     link = board.pyval("ws.webhost.paired_url()", timeout=60, strict=True)
@@ -4747,7 +4681,7 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
     op is taken back the same way."""
     base = _served(board)
     try:
-        _http(base)("GET", "/sync")
+        board_page.http(base)("GET", "/sync")
     except OSError as exc:
         _skip_served_off(board, "board url unreachable from this machine: %s" % exc)
 
@@ -4767,7 +4701,7 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
     words = "saved by a page %d\n" % int(time.time())
 
     def round_trip(carts, files, auth, token, home):
-        sock = _Page(base, "zbench")
+        sock = BoardPage(base, "zbench")
         page = sock.browser
 
         def push(root, *ops):
@@ -4833,7 +4767,7 @@ def test_a_page_s_save_leaves_the_console_its_frames(board):
     """While a page saves into the console's internal flash, a game on its
     glass draws on: the longest frame of a save beside the longest with none
     (the kernel's LOOP and HITCH lines, PERF DIAG on)."""
-    sock = _Page(_served(board), "zbench")
+    sock = BoardPage(_served(board), "zbench")
     was, page, longest = board.state()["diag"], sock.browser, {}
 
     def worst(secs, work=None):

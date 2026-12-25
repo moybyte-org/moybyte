@@ -146,8 +146,9 @@ def _shell(b):
 def _page_on(b):
     """A page signed in on its live socket, the browser console switched on for
     it."""
+    from board_page import BoardPage
     from glass import test_web as web
-    b.split_page = page = web._Page(web._served(b), "zbench")
+    b.split_page = page = BoardPage(web._served(b), "zbench")
     token = web._token(b)
     page.signed(lambda br: br.pair_token(token))
     b.drain(3.0)
