@@ -56,19 +56,30 @@ static const struct retro_core_option_v2_definition *g_options;
 // (native/moy_elf/moy_os.c's u_free), so that first ask is given nothing.
 #define RAM_AT 0x80000000ul
 
+// Each starts on a multiple of PHASE, not a few bytes past one as the heap has
+// it: what the game and the GPU keep in one cache line is then in one of a
+// P4's, and the same lines meet in its L2 on every start. The heap's own
+// address is kept in the word before it.
+#define PHASE 65536u
+
 static void *map(unsigned long addr, size_t size, enum psxMapTag tag, int *can_retry_addr) {
     (void)tag;
     *can_retry_addr = 0;
     if (addr == RAM_AT) {
         return (void *)-1;
     }
-    void *p = calloc(1, size);
-    return p != NULL ? p : (void *)-1;
+    char *b = calloc(1, size + PHASE);
+    if (b == NULL) {
+        return (void *)-1;
+    }
+    void **p = (void **)(((uintptr_t)b + PHASE) & ~(uintptr_t)(PHASE - 1));
+    p[-1] = b;
+    return p;
 }
 
 static void unmap(void *ptr, size_t size, enum psxMapTag tag) {
     (void)size, (void)tag;
-    free(ptr);
+    free(((void **)ptr)[-1]);
 }
 
 // -- the recompiler's code: one code mapping (moy_umode.h, THE CODE) ----------
