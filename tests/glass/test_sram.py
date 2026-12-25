@@ -213,6 +213,7 @@ def test_the_speaker_starts_under_a_grown_lua_heap(board, sram_grow):
 
 # The internal DMA-capable heap THE SRAM BUDGET reads (native/moy_play).
 DMA_FREE = "sum(r[1] for r in __import__('esp32').idf_heap_info(0x80C))"
+DMA_LARGEST = "max(r[2] for r in __import__('esp32').idf_heap_info(0x80C))"
 SPEAKER = 8 * 1024          # its row there: what the speaker's first start keeps
 SONG = "halves_cbr_48k.mp3"  # 12 s
 PLAY_S = 20.0
@@ -253,8 +254,10 @@ def _plays(board, path, secs):
 @needs("console", "net", "ble", "media", "speaker")
 def test_both_radios_start_after_the_speaker(board):
     """The speaker first, then Bluetooth and Wi-Fi: both come up, no
-    request for internal memory is refused, and a song beside them plays with no
-    gap."""
+    request for internal memory is refused, a song beside them plays with no
+    gap, and once they stop the largest free block is what it was: ESP-IDF's
+    interrupt descriptions, which it never gives back, stand in a table
+    (patches/esp_intr_descriptions_in_a_table.patch)."""
     from on_glass import _ble
     ble, dip = _ble(board), "__import__('moy_kernel').sram_dip"
     song = str(board.pyval("str(ws.carts_root)", strict=True)).rsplit("/", 1)[0] + "/_glass_song.mp3"
@@ -265,6 +268,7 @@ def test_both_radios_start_after_the_speaker(board):
         assert board.pyval("__import__('moy_audio').start()[0]", timeout=20, strict=True) == 1
         _plays(board, song, 3.0)
         speaker = board.pyval(DMA_FREE, timeout=10, strict=True)
+        whole = board.pyval(DMA_LARGEST, timeout=10, strict=True)
         assert board.pyval(dip + "(True)", strict=True) is True
         assert board.pyval("%s.start()" % ble, timeout=30) is True, "Bluetooth did not start"
         board.drain(3.0)
@@ -280,10 +284,14 @@ def test_both_radios_start_after_the_speaker(board):
         if not was_ble:
             board.pyval("%s.stop()" % ble, timeout=30)
         board.pyexec("__import__('os').remove(%r)" % song)
-    print("AFTER speaker %d both radios %d; least %d block %d; gaps %d, %.3f of real time"
-          % (speaker, both, least, block, gaps, real))
+    board.drain(6.0)
+    end = board.pyval(DMA_LARGEST, timeout=10, strict=True)
+    print("AFTER speaker %d both radios %d; least %d block %d; gaps %d, %.3f of real time; "
+          "largest %d to %d" % (speaker, both, least, block, gaps, real, whole, end))
     assert gaps == 0 and real > 0.98, (gaps, real)
     assert board.pyval(dip + "()[3]", strict=True) == refused, "internal memory was refused"
+    if not was_ble and not rest_holders(board):
+        assert end >= whole, "the radios left the largest free block cut"
 
 
 @needs("console", "net", "ble", "media", "speaker", "lua", "esp32s3")

@@ -192,6 +192,7 @@ moybyte_patch_tick_wakes_other_core
 moybyte_patch_heap_alloc_top
 # DECLINED moybyte_patch_p4_lasting_dma -- an ESP32-P4 patch: the radios here
 # need the DMA reserve.
+moybyte_patch_intr_table
 
 # The AES DMA never touches PSRAM: a PSRAM buffer goes through internal DMA
 # memory (patches/esp_aes_dma_psram_bounce.patch), so a seal made on a PSRAM

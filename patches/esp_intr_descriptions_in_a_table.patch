@@ -1,0 +1,19 @@
+--- a/components/esp_hw_support/intr_alloc.c
++++ b/components/esp_hw_support/intr_alloc.c
+@@ -169,7 +169,16 @@
+ {
+     vector_desc_t *vd = find_desc_for_int(intno, cpu);
+     if (vd == NULL) {
++#if SOC_CPU_CORES_NUM > 1
++        /* Moybyte: a slot of its own for each core's interrupt. A description
++         * is never given back, so one from the heap, made the first time a
++         * radio or the USB host needs one interrupt more than ever, stayed
++         * wherever the heap stood then, in the middle of its free space. */
++        static DRAM_ATTR vector_desc_t s_descs[SOC_CPU_CORES_NUM][SOC_CPU_INTR_NUM];
++        vector_desc_t *newvd = &s_descs[cpu][intno];
++#else
+         vector_desc_t *newvd = heap_caps_malloc(sizeof(vector_desc_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
++#endif
+         if (newvd == NULL) {
+             return NULL;
+         }

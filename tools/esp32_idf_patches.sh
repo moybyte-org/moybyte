@@ -344,6 +344,21 @@ moybyte_patch_p4_lasting_dma() {
   fi
 }
 
+# Interrupt descriptions in a table (every two-core board,
+# patches/esp_intr_descriptions_in_a_table.patch): ESP-IDF makes a 16-byte
+# one from internal SRAM the first time a core uses an interrupt, and never
+# gives it back. The first time the radios, a song or the USB host together
+# needed one more than ever, it stood where the heap was then: a CoreS3's
+# largest free block went from 87 KB to 60 for the rest of the boot. Reads
+# IDF_DIR, REPO_ROOT.
+moybyte_patch_intr_table() {
+  local f="${IDF_DIR}/components/esp_hw_support/intr_alloc.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte: a slot of its own" "${f}"; then
+    echo "== applying the interrupt description table patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/esp_intr_descriptions_in_a_table.patch" || exit 1
+  fi
+}
+
 # Every ESP-IDF patch a board takes, onto IDF_DIR: what the board image's tree
 # is made with (tools/ci_image/Dockerfile). The tree is one for every board, on
 # a machine too (the boards reuse the P4's checkout), so each board builds
@@ -364,6 +379,7 @@ moybyte_idf_patches() {
   moybyte_patch_p4_heap_low_sram
   moybyte_patch_heap_alloc_top
   moybyte_patch_p4_lasting_dma
+  moybyte_patch_intr_table
   moybyte_patch_p4_clk_switch
   moybyte_patch_p4_restart_system
   moybyte_patch_p4_fpu_first_use
