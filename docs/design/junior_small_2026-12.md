@@ -160,7 +160,7 @@ and **Leave** (house icon; saves and exits). There is no System row (`Mic` /
     Leave is a house/door icon.
   - **Disabled states** are drawn dimmed for Undo (Step 1 when nothing has been
     done), Redo (in `···` and portrait top bar when redo stack is empty), and
-    Trash (in Picture Sheet when a built-in/in-use picture is selected).
+    Trash (in Picture Sheet when the picture has nothing to delete).
 
 ### 3.2 Rules, Level Counters, and Pickers
 
@@ -233,8 +233,9 @@ and `junior_music.py`):**
 - **Picture Sheet (`320x240_19_picture_sheet.png`, `320x480_16_picture_sheet.png`):**
   opened by tapping/selecting `[Moy 2× ▾]` (its own button; `M`/`Y` stays Moy).
   Pinned top row holds the 3 picture-only drawer tabs (`Q/E` on T-Deck), `+`,
-  and Trash (dimmed when a built-in/in-use picture is selected); only the
-  picture cards scroll.
+  and Trash (dimmed when there is nothing to delete: the hero's picture, empty
+  and on no level); only the picture cards scroll. Trash asks first
+  about a picture in use, as big Junior's bin does.
 - **Backdrop (`320x240_06b_paint_backdrop.png`, `320x480_04b_paint_backdrop.png`):**
   shows **all 12 colours** and the **picture switcher button** on both sizes,
   plus 3 pencil sizes, bucket, eraser, and no mirror (`160×120` canvas at 1× on
