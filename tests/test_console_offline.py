@@ -93,3 +93,36 @@ def test_the_row_installs_shows_progress_and_removes(tmp_path, monkeypatch):
     off.press()
     off.poll()
     assert off.word() == board.refuse
+
+
+def test_the_page_asks_before_a_console_s_copy_goes(tmp_path):
+    """A console holding a copy nobody chose says "asks": the page asks once,
+    on its home, and only Remove takes the copy."""
+    import offline_link
+    from ws_helpers import build_ws
+    ws = build_ws(tmp_path)
+    board = Board(tmp_path)
+    board.offline = dict(board.offline, asks=True, installed=True, needs=3100000)
+
+    def asked(answer):
+        off = ws.console_offline = offline_link.ConsoleOffline(board, ws)
+        for _ in range(4):
+            off.ask()
+        assert ws.confirm.open and ws.confirm.verb == "remove"
+        assert "3.1 MB" in ws.confirm.line and "Works offline" in ws.confirm.line
+        assert off.word() == "Keep (≈3.1 MB)"
+        answer()
+        for _ in range(4):
+            ws.run_deferred()
+            off.ask()
+        assert not ws.confirm.open, "asked once"
+
+    asked(ws.confirm.cancel)
+    assert board.asked == []
+    asked(ws.confirm.answer)
+    assert board.asked == [{"action": "offline", "on": False}]
+    board.offline = dict(board.offline, asks=False, busy=False)
+    off = offline_link.ConsoleOffline(board, ws)
+    for _ in range(4):
+        off.ask()
+    assert not ws.confirm.open

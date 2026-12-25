@@ -238,7 +238,7 @@ dist/p4/moybyte_p4.bin`; board.toml's `[flash]` has why that rate and stub.)
   integer-upscale composite the windowed presentation needs. `moy_web` is
   staged the same way: it names the **browser console this image serves**
   (the digest of `firmware/web_runner/dist`'s pack, `tools/gen_web_blob.py`),
-  and the webhost serves only the add-on cart whose pack has that digest, so
+  and the loader boots, and the webhost serves, only the pack with that digest, so
   a flashed board never serves a console older or newer than its own firmware
   (`.claude/rules/web.md` carries the rule and what follows from it).
 - `modules/` — the P4-authored device backend (tracked) + build-staged copies

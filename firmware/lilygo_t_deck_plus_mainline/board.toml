@@ -332,6 +332,12 @@ which is what makes pixel parity a fact rather than a hope."""
 
 # ---------------------------------------------------------------------------
 
+[web]
+# The browser console's pack comes to the browser from a mirror by digest
+# (docs/web_console_online_2026-11.md); Works offline keeps a copy in the
+# store (runtime/carts/console_copy.py).
+console = "online"
+
 [flash]
 # Read by tools/board_flash.py (Phase A of the board-port kit, #202): the
 # facts a cable flash needs, beside the board they describe. The merged image

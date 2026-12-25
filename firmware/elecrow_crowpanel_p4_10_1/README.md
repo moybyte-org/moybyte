@@ -26,7 +26,8 @@ at its end):
 - the suite gives the store back before a test when little of it is free, and
   scopes its compiled-cart fixtures to the test (`on_glass.store_room`); it
   carries no doom-sized upload;
-- when the browser console add-on (the pack in `dist/elecrow_p4/`) does not
+- with Works offline chosen, when the browser console add-on (the pack in
+  `dist/elecrow_p4/`) does not
   fit the free store beside the room a console keeps for its owner's carts
   (`web_addon.CONSOLE_RESERVE`), a board with no card in use runs without it:
   an update checks the room before it writes anything, records that the

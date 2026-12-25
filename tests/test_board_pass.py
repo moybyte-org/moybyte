@@ -395,9 +395,10 @@ def test_the_mirror_is_the_pass_s_from_before_every_suite_to_after_the_pair_stag
     assert max(b for _a, b in spans) <= t1
 
 
-def test_a_pass_without_a_zero_serves_no_mirror(bench):
-    assert run_pass(bench, FakeSteps(), "tdeck", "--no-perf") == 0
+def test_a_pass_with_no_suite_or_no_online_board_serves_no_mirror(bench, monkeypatch):
     assert run_pass(bench, FakeSteps(), "xiao_zero", "--build-only") == 0
+    monkeypatch.setattr(board_pass.board_config, "web_console", lambda d: "addon")
+    assert run_pass(bench, FakeSteps(), "tdeck", "--no-perf") == 0
     assert MIRROR == []
 
 

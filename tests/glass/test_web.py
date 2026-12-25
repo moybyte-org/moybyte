@@ -549,28 +549,35 @@ def _first_byte(url, timeout=30):
     return (t1 - t) * 1000, (time.monotonic() - t) * 1000
 
 
-def _mirrors(zero):
-    """The mirrors the loader the board serves names, in its order."""
-    page = gzip.decompress(_get(zero.url + "/")[0]).decode()
+def _mirrors(base):
+    """The mirrors the loader the board at `base` serves names, in its order."""
+    page = gzip.decompress(_get(base + "/")[0]).decode()
     return json.loads(re.search(r"\}\)\((\[.*?\])\)\.catch", page, re.S).group(1))
 
 
 @pytest.fixture(scope="module")
 def mirror(zero):
-    """For an online board, this worktree's serve.py on the port of the
-    mirror on this machine the image names (gen_web_blob's DEV_PORT, unless
-    the build was given MOYBYTE_WEB_MIRRORS), or the one already there when
-    it serves this pack: a board pass serves it for both Zeros' suites
-    (tools/board_pass.py, THE MIRROR IS THE PASS'S). Yields what it started
-    (None: nothing)."""
+    """`_mirrored` for this module's Zero. Yields what it started (None:
+    nothing)."""
     if not zero.online:
         yield None
         return
+    with _mirrored(zero.url, _pack(zero)[0]) as server:
+        yield server
+
+
+@contextlib.contextmanager
+def _mirrored(base, page):
+    """For the online board at `base`, whose image names pack `page`, this
+    worktree's serve.py on the port of the
+    mirror on this machine the image names (gen_web_blob's DEV_PORT, unless
+    the build was given MOYBYTE_WEB_MIRRORS), or the one already there when
+    it serves this pack: a board pass serves it for its boards' suites
+    (tools/board_pass.py, THE MIRROR IS THE PASS'S)."""
     here = "http://%s:" % gen_web_blob.lan_address()
-    mine = [m for m in _mirrors(zero) if m.startswith(here)]
+    mine = [m for m in _mirrors(base) if m.startswith(here)]
     assert mine, "the image names no mirror on this machine (%s...)" % here
     port = int(mine[0][len(here):].split("/", 1)[0])
-    page, _whole = _pack(zero)
     url = "http://127.0.0.1:%d/console/%s.pack" % (port, page)
     server = None
     try:
@@ -868,7 +875,7 @@ def test_the_root_and_what_a_page_load_costs_the_board(zero):
     page = gzip.decompress(body).decode()
     if zero.online:
         assert "no-cache" in head.get("Cache-Control")
-        mirrors = _mirrors(zero)
+        mirrors = _mirrors(zero.url)
         assert mirrors[-1] == gen_web_blob.SITE_MIRROR and len(mirrors) == 2, mirrors
     else:
         assert "<canvas id=cv" in page, "the root is the console's page"
@@ -4505,8 +4512,7 @@ def test_the_board_serves_its_web_console(board):
     joined: the page answers a GET from this machine, then the service goes
     off again as the console was found."""
     import urllib.request
-    if board.pyval("__import__('moy_net').page_state()", strict=True) != 3:   # MOY_PAGE_READY
-        pytest.skip("no browser console add-on that fits this image on the board")
+    _needs_page(board)
     line = board.cmd("web", wait_for="WEB ", timeout=60)
     assert line is not None and "http" in line, line
     url = line.split()[1]
@@ -4518,6 +4524,34 @@ def test_the_board_serves_its_web_console(board):
         assert b"<" in body, body[:80]
     finally:
         _web_off(board)
+
+
+@contextlib.contextmanager
+def _paged(board, base):
+    """The page the console at `base` serves can come up: from its own copy,
+    or for an online one with none from this machine's mirror."""
+    state, online, want = board.pyval(
+        "(__import__('moy_net').page_state(), __import__('moy_net').page_online(), "
+        "__import__('moy_web').page_want())", strict=True)
+    if state != 3 and online:                    # MOY_PAGE_READY
+        with _mirrored(base, want):
+            yield
+        return
+    yield
+
+
+@pytest.fixture
+def paged(board):
+    """`_paged` for the test's length, once it has the console's address."""
+    with contextlib.ExitStack() as held:
+        yield lambda base: held.enter_context(_paged(board, base.rstrip("/")))
+
+
+def _needs_page(board):
+    """Skip a console whose page has nowhere to come from."""
+    if board.pyval("__import__('moy_net').page_state() != 3 and "
+                   "not __import__('moy_net').page_online()", strict=True):
+        pytest.skip("no browser console add-on that fits this image on the board")
 
 
 def _web_off(board):
@@ -4863,14 +4897,13 @@ CART_OF = ("[c for c in ws.home.runnable_items() "
 
 @needs("console", "http")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, tmp_path):
+def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, paged, tmp_path):
     """The served page, paired by the QR's token in headless Chrome, opens
     one cart in its Editor: within OPEN_MS (and a round trip) the board's
     table holds it, and the board's Editor refuses it, "Open in a browser".
     The board's Editor then opens the other, and the page's Editor refuses
     that one, "Open on the console"."""
-    if board.pyval("__import__('moy_net').page_state()", strict=True) != 3:   # MOY_PAGE_READY
-        pytest.skip("no browser console add-on that fits this image on the board")
+    _needs_page(board)
     page_cart, board_cart = TWO_WRITERS
     line = board.cmd("web", wait_for="WEB ", timeout=60)
     url, end = "", time.monotonic() + 90
@@ -4883,6 +4916,7 @@ def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, tmp_path):
     if "#" not in url or "//0.0.0.0" in url:
         _skip_served_off(board, "the console did not serve on a network: %r" % line)
     base, frag = url.split("#", 1)
+    paged(base)
     seen = {}
     page_done = threading.Event()
 
@@ -5041,7 +5075,7 @@ def _zback():
 """
 
 
-def _paired_page(board, tmp_path):
+def _paired_page(board, paged, tmp_path):
     """The console's own page in headless Chrome, paired by its QR's token:
     (the browser, a function that loads the page again with Files open)."""
     line = board.cmd("web", wait_for="WEB ", timeout=60)
@@ -5052,6 +5086,7 @@ def _paired_page(board, tmp_path):
     if "#" not in url or "//0.0.0.0" in url:
         _skip_served_off(board, "the console did not serve on a network: %r" % line)
     base, frag = url.split("#", 1)
+    paged(base)
     page = Browser(types.SimpleNamespace(url=base.rstrip("/"), password=None), tmp_path / "chrome")
     frags = ["#" + frag]                    # spent by the first load
 
@@ -5065,14 +5100,13 @@ def _paired_page(board, tmp_path):
 
 @needs("console", "http")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-def test_the_page_and_the_console_share_one_trash(board, tmp_path):
+def test_the_page_and_the_console_share_one_trash(board, paged, tmp_path):
     """A file deleted in the served page's Files is in this console's Trash,
     where its own Files restores it; deleted in its own Files, the page
     restores it, byte for byte each time. Where the Trash cannot take it, the
     console asks "Delete for good?" on its screen: a tap on Cancel keeps it,
     one on Delete removes it."""
-    if board.pyval("__import__('moy_net').page_state()", strict=True) != 3:   # MOY_PAGE_READY
-        pytest.skip("no browser console add-on that fits this image on the board")
+    _needs_page(board)
     board.pyexec(CONSOLE_TRASH, strict=True)
 
     def on(expr):
@@ -5103,7 +5137,7 @@ def test_the_page_and_the_console_share_one_trash(board, tmp_path):
     page = None
     try:
         crc = on("g['_zmake'](%r, %r, 160)" % (folder, name))
-        page, load = _paired_page(board, tmp_path)
+        page, load = _paired_page(board, paged, tmp_path)
         load()
         _in_files(page, kind, "Delete")
         page.run(FILES_SENT, quiet=True)

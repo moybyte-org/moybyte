@@ -695,7 +695,7 @@ def web_console_add_on_fits_the_image(board):
     """The browser console this board serves is the add-on cart that fits its
     image (native/moy_net/moy_page.h), and the webhost's state agrees with
     the store: READY with the fitting folder, ABSENT with none, STALE with
-    only others.
+    only others; an online console's page is then its loader.
 
     EVERY board asks, because the failures are silent: an image built without
     `firmware/web_runner/dist` names no page and boots and runs (two shipped
@@ -720,11 +720,13 @@ def web_console_add_on_fits_the_image(board):
     state = board.pyval("__import__('moy_net').page_state()")
     note = board.pyval("__import__('moy_webhost').WebHost(%r).source_note()" % root)
     fits = "web_console_%s.moy" % want[:12]
+    online = board.pyval("__import__('moy_net').page_online()")
     if not folders:
-        assert state == 1 and "Get Carts" in note, (state, note)
+        assert state == 1 and ("loader" if online else "Get Carts") in note, (state, note)
         return
     if fits not in folders:
-        assert state == 2 and "page updated" in note, (state, folders, note)
+        assert state == 2 and ("loader" if online else "page updated") in note, (
+            state, folders, note)
         return
     assert state == 3, (state, folders)
     head = board.pyval(

@@ -32,17 +32,18 @@ nor those docs will warn you about:
   (its identity) and the whole file's, and the loader page
   (`firmware/web_runner/loader.html`); the release publishes the cart beside
   the payload (`.claude/rules/ota.md`). A board whose board.toml declares its
-  console online (`[web] console`: the C3 Zero's since 2026-11-23, whose
-  store the add-on outgrew, and the XIAO Zero's since 2026-11-26) keeps no
-  add-on unless its owner chose Works offline in the page's Settings
-  (`zero_offline.Offline`, `firmware/web_runner/offline_link.py`), and its `/` is the loader;
+  console online (`[web] console`: every board) keeps no
+  add-on unless its owner chose Works offline, in the page's Settings or a
+  console's own (`runtime/carts/console_copy.py`,
+  `firmware/web_runner/offline_link.py`; a copy an older firmware left goes by
+  its owner's answer on the page alone), and its `/` is the loader;
   every board's `/loader.html` is too. `docs/web_console_online_2026-11.md`
   §3 and §4 are how it picks a source; what bites is that it runs nothing
   whose sha256 is not the whole-file digest `GET /sync` names, a read from
   its own cache included, and that a local image's mirror is this
   machine's port 8321, where the `moybyte-packs` user unit serves every
   local build's pack from the machine's console store, or a `serve.py` that
-  took the port does (`tools/packsrv/README.md`). EVERY OTHER BOARD HAS THE ADD-ON BY DEFAULT
+  took the port does (`tools/packsrv/README.md`). A board whose board.toml says nothing HAS THE ADD-ON BY DEFAULT
   (owner, 2026-11-17): the website's install writes it into the board's internal
   store (`tools/store_image.py`; a board on a card moves it there on its
   first boot, `moy_seed.bring_addon`, which takes other pages' add-ons off

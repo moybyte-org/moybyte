@@ -2547,6 +2547,8 @@ def live_pump(gap_ms=0, hidden=0):
             _live_say(ws, "match_waited")
     else:
         st["gap"] = st["hidden"] = False
+    if ws.console_offline is not None:
+        ws.console_offline.ask()
     import moy_net
     if lk is not None and hasattr(moy_net, "live_will"):
         moy_net.live_will(lk.goodbye())

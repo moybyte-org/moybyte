@@ -40,9 +40,17 @@ prefers (`GET /sync`'s `local`); Remove takes the folder back and the
 loader is online again; a store that cannot hold it is refused with both
 sizes. The choice is a file of the store (`system/console_offline`), so an
 update brings the add-on that fits the new image. The board's half is
-`device/zero_offline.py` behind `/official`, the page's
-`firmware/web_runner/offline_link.py`; it needs the image's release index,
-so the C3, which has no updater, does not offer it.
+`runtime/carts/console_copy.py` behind `/official` (`device/zero_offline.py`
+there), the page's `firmware/web_runner/offline_link.py`; it needs the
+image's release index, so the C3, which has no updater, does not offer it.
+
+**The consoles with a screen are online too** (#256): the store's room is
+their carts', and "Works offline" is a row of the console's own Settings as
+well (`device/console_webhost.py`'s `OwnCopy`). A console whose older
+firmware kept a copy nobody chose keeps it until its owner answers: the page
+asks once, "Remove the console's copy?", and nothing else takes it, the
+confirm's tidy included. A console that knows no Wi-Fi network neither asks
+nor removes.
 
 **Owner, 2026-11-23: the OS site is os.moybyte.com.** That one app holds the
 flasher, My consoles, the PWA, the packs and, later, flow 3. moybyte.com

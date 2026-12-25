@@ -34,6 +34,7 @@ import board_flash  # noqa: E402
 import web_pack  # noqa: E402
 
 # Each board: its folder, the store's offset and size its table and chip give.
+ZEROS = ("c3_zero", "xiao_zero")
 BOARDS = {
     "tdeck": ("lilygo_t_deck_plus_mainline", 0x9A0000, 0x660000),
     "guition_s3": ("guition_jc3248w535", 0x9A0000, 0x660000),
@@ -118,10 +119,15 @@ def _wasm_pack(size):
     return gen_web_blob.pack_bytes([("micropython.wasm.gz", body)])[0]
 
 
-def test_the_check_fails_a_pack_that_outgrows_a_board_s_store():
-    """Every board with a store is checked, and a pack whose add-on does not
-    fit one fails it: one a block over the 16 MB P4s' stores, the smallest."""
+def test_the_check_fails_a_pack_that_outgrows_a_board_s_store(monkeypatch):
+    """Every board with a store is checked, and on boards whose stores hold
+    the add-on a pack that does not fit one fails it: one a block over the
+    16 MB P4s' stores, the smallest but the Zeros'."""
     import io
+    real = board_config.web_console
+    monkeypatch.setattr(board_config, "web_console", lambda d: "online" if any(
+        os.path.basename(str(d)) == BOARDS[z][0] for z in ZEROS) else "addon")
+    assert {real(_board(n)) for n in BOARDS} == {"online"}
     assert sorted(os.path.basename(d) for d in store_image.board_dirs()) == sorted(b[0] for b in BOARDS.values())
     out = io.StringIO()
     assert store_image.check(_wasm_pack(1 << 20), out) == [], out.getvalue()
@@ -133,18 +139,14 @@ def test_the_check_fails_a_pack_that_outgrows_a_board_s_store():
     assert "do not fit a store of %d blocks" % blocks in out.getvalue()
 
 
-ONLINE = ("c3_zero", "xiao_zero")      # the Zeros (owner, 2026-11-23 and 2026-11-26)
-
-
-@pytest.mark.parametrize("name", ONLINE)
+@pytest.mark.parametrize("name", ZEROS)
 def test_a_board_whose_console_is_online_gets_no_add_on(tmp_path, name):
-    """A Zero's console is online (`[web] console`): its install's store
-    holds no add-on, and the check holds its store to its first boot's
+    """Every board's console is online (`[web] console`): its install's
+    store holds no add-on, and the check holds its store to its first boot's
     carts and the seed's reserve alone, whatever the pack."""
     import io
     c3 = _board(name)
     assert board_config.web_console(c3) == "online"
-    assert set(board_config.web_console(_board(n)) for n in BOARDS if n not in ONLINE) == {"addon"}
     toml = tmp_path / "board.toml"
     toml.write_text('[web]\nconsole = "cloud"\n')
     with pytest.raises(ValueError, match="console must be one of addon, online"):

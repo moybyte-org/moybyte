@@ -161,6 +161,12 @@ rasterizes from the same bytes the host draws from."""
 
 # ---------------------------------------------------------------------------
 
+[web]
+# The browser console's pack comes to the browser from a mirror by digest
+# (docs/web_console_online_2026-11.md); Works offline keeps a copy in the
+# store (runtime/carts/console_copy.py).
+console = "online"
+
 [flash]
 # Read by tools/board_flash.py. The merged image flashes at 0x2000 (the P4's
 # bootloader offset) and carries the installer at factory; otadata is at

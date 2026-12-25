@@ -147,6 +147,11 @@ lua_code puts an app's signed Lua chunks into the code area and finds them
 there (zero_svc's services run them in place)."""
 
 [[modules.shared.group]]
+files = ["console_copy.py"]
+why = """
+Works offline's choice and its install (zero_offline.py, below, over it)."""
+
+[[modules.shared.group]]
 files = ["app_keys.py"]
 why = """
 Each app's own X25519 key pairs (`moybyte.key_make`, `key_shared`), which

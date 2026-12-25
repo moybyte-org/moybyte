@@ -108,7 +108,8 @@ def wire_links(ws, link_id, update_dir, carts_root, with_sd, c6_updater, log,
     # the image, served from the board. Constructed, NOT started -- __init__
     # binds no socket, so injecting it only makes the Settings row appear.
     try:
-        from console_webhost import make_webhost
+        from console_webhost import make_webhost, own_copy
+        ws.console_offline = own_copy(ws)
         ws.webhost = make_webhost(ws, carts_root,
                                   autoconnect=autoconnect_wifi,
                                   with_sd=with_sd)

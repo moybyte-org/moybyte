@@ -14,13 +14,10 @@ The board is read when Settings first shows the row, then every POLL_MS
 while its install or removal runs."""
 
 from carts_link import _read_answer
+from console_copy import _mb, word
 from ticks import _ticks_ms, _ticks_diff
 
 POLL_MS = 1000
-
-
-def _mb(n):
-    return "%.1f MB" % (n / 1e6)
 
 
 class ConsoleOffline:
@@ -34,6 +31,7 @@ class ConsoleOffline:
         self.said = None            # a refusal's reason, until the next press
         self._answer = None
         self._at = None
+        self._told = False          # `ask` has had its answer
         self._pressed = False       # a press before the board's answer: acted on at the answer
 
     def _ask(self, doc=None):
@@ -65,22 +63,25 @@ class ConsoleOffline:
 
     def word(self):
         self.poll()
-        if self.said:
-            return self.said
-        st = self.state
-        if st is None:
-            return "..."
-        if st.get("busy"):
-            prog = st.get("progress")
-            if st.get("on") and prog and prog[1]:
-                return "Installing %d%%" % (100 * prog[0] // prog[1])
-            return "Installing" if st.get("on") else "Removing"
-        if st.get("on") and st.get("installed"):
-            return "Remove"
-        if st.get("on"):
-            return st.get("error") or "Installing"
-        need = st.get("needs")
-        return "Install (%s)" % ("≈" + _mb(need) if need else "?")
+        return self.said or word(self.state)
+
+    def ask(self):
+        """Once a page: a console that holds a copy its owner never chose
+        ("asks") asks here before it goes. Polled between frames until the
+        board has answered and the question found the glass free."""
+        if self._told:
+            return
+        self.poll()
+        st, ws = self.state, self.ws
+        if st is None or ws.confirm.open or ws.screen != "launcher":
+            return
+        self._told = True
+        if st.get("asks"):
+            ws.confirm.ask_close(
+                "Remove the console's copy?",
+                "This page comes from the internet now. Works offline in Settings "
+                "keeps the copy (%s)." % _mb(st.get("needs") or 0),
+                lambda: self._ask({"action": "offline", "on": False}), verb="remove")
 
     def press(self):
         """Install where it is off, remove where it is on: at once, or once

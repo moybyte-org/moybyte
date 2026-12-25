@@ -75,7 +75,7 @@ Outputs land in `dist/tdeck_mainline/`:
 | `moybyte_tdeck.bin` | bootloader + partition table + the installer in `factory` + the OS in `ota_0`, merged | cable flash at **0x0** (the S3's bootloader offset; the P4's is 0x2000) |
 | `moybyte_tdeck_app.bin` | the OS alone | what an update installs into `ota_0`, through the installer |
 | `moybyte_tdeck_installer.bin` | the installer alone (`native/moy_installer`) | `factory`, at 0x20000; what an update's installer block writes |
-| `moybyte_tdeck_install.bin` | the merged image, then at the internal store's 0x9A0000 a store holding the browser console add-on (`tools/store_image.py firmware/lilygo_t_deck_plus_mainline`) | the website's install at **0x0**: it erases the internal store, an SD card is not touched, and the first boot on a card moves the add-on there |
+| `moybyte_tdeck_install.bin` | the merged image, then at the internal store's 0x9A0000 an empty store (`tools/store_image.py firmware/lilygo_t_deck_plus_mainline`) | the website's install at **0x0**: it erases the internal store, an SD card is not touched, and the browser console comes online |
 
 The board has one app slot beside the installer (#385): the OS in `ota_0`, the
 installer in `factory`, which takes an update from the card the OS staged it
@@ -298,7 +298,7 @@ from the REPL stops it.
 
 The real thing: `moy_runtime.run_desktop()` over the shared boot spine
 (`runtime/boot/device_boot.py`), the shared `console.Workstation`, carts on SD, Lua
-carts through `moycore`, OTA, and the browser console add-on its image names.
+carts through `moycore`, OTA, and the browser console its image names.
 
 Boot is the same sequence every console board runs, because it is the same
 code. What you should see:

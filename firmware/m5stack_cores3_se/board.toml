@@ -294,6 +294,12 @@ which is what makes pixel parity a fact rather than a hope."""
 
 # ---------------------------------------------------------------------------
 
+[web]
+# The browser console's pack comes to the browser from a mirror by digest
+# (docs/web_console_online_2026-11.md); Works offline keeps a copy in the
+# store (runtime/carts/console_copy.py).
+console = "online"
+
 [flash]
 # Read by tools/board_flash.py. The T-Deck's arrangement (its board.toml has
 # each why): the merged image at 0x0, otadata erased first so the bootloader
