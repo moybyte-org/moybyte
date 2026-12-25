@@ -119,7 +119,7 @@ def test_a_rule_is_made_by_touch(small):
     ws, drv = small
     L = ws.junior_layer
     was = _rules(ws, "moy")
-    L.shut()
+    L.shut(L._says)
     _run(drv)
     L._go(("rule", -1, -1))
     _run(drv)
@@ -160,7 +160,7 @@ def test_a_drag_along_a_strip_slides_it_and_a_drag_down_scrolls_the_list(small):
     for _ in range(10):
         L.take(("add", 0, -1))
         L.take(("pick", "jump"))
-    L.shut()
+    L.shut(L._says)
     _run(drv, 6)
     before = _rules(ws, "moy")
     x, y, w, h = _box(L, "r0/strip")
@@ -260,7 +260,7 @@ def _paint(ws, drv):
     L = ws.junior_layer
     L.take(("tab", "paint"))
     _run(drv)
-    L.shut()
+    L.shut(L._says)
     _run(drv)
     return L, L.junior.paintview()
 
@@ -387,7 +387,7 @@ def _map(ws, drv):
     L.take(("tab", "map"))
     _run(drv)
     while L._says is not None:
-        L.shut()
+        L.shut(L._says)
         _run(drv)
     return L, L.junior.mapview()
 
@@ -518,3 +518,177 @@ def test_the_zoom_shows_larger_cells_about_the_same_place(wide):
     assert m._geo[4] == c * 3 // 2
     _button(ws, drv, "zoom")
     assert m._geo[4] == c
+
+
+# -- what a press reaches, what closes, what is drawn again -----------------------------
+
+def _long(ws, drv):
+    """Moy's page with rules past the screen, scrolled to its last."""
+    L = ws.junior_layer
+    j = L.junior
+    while L._says is not None:
+        L.shut(L._says)
+        _run(drv)
+    for _ in range(9 if L.tall else 5):
+        L.take(("rule", -1, -1))
+        L.take(("pick", "press:a"))
+    L._go(("rule", -1, -1))
+    _run(drv, 4)
+    return L, j
+
+
+def test_a_strip_scrolled_away_takes_no_tap_over_the_bar(small):
+    ws, drv = small
+    L, j = _long(ws, drv)
+    x, y, w, h = _box(L, "r0/strip")
+    top = _box(L, "who")
+    assert y < top[1] + top[3], "the first rule is scrolled away"
+    assert all(L.page._x.hit("r%d/strip" % i, 60, 5) is None for i in range(len(j.strips())))
+    L.take(("tab", "paint"))
+    _run(drv)
+    L.take(("tab", "rules"))
+    _run(drv, 4)
+    _button(ws, drv, "moy" if L.tall else "tab_rules")
+    assert j.pick is None and j.tab == "rules"
+
+
+def test_right_past_the_last_pill_goes_on_to_the_solid_switch(wide):
+    ws, drv = wide
+    L = ws.junior_layer
+    L.take(("page", "coin"))
+    _run(drv)
+    L.run("focus_to", "who")
+    _run(drv)
+    for _ in range(12):
+        _keys(drv, "right")
+        if L.page._focus_key() != "who":
+            break
+    assert L.page._focus_key() == "solid_on"
+
+
+def test_a_tap_closes_the_banner_it_went_down_on_and_no_other(small):
+    ws, drv = small
+    L = ws.junior_layer
+    L.junior.hints.card = True
+    ws.mark_dirty()
+    _run(drv)
+    assert L._says[0] == "card"
+    x, y, w, h = L.rect_of("say")
+    _tap(ws, drv, x + w // 2, y + h // 2)
+    assert L._says is not None and L._says[0] != "card", "the one after it shows"
+
+
+def test_a_tap_beside_the_cards_closes_the_picker_and_a_drag_there_does_not(small):
+    ws, drv = small
+    L = ws.junior_layer
+    i = len(L.junior.strips()) - 1
+
+    def gap():
+        """The empty place after the last card, 0 to 10 in rows of six."""
+        x, y, w, h = _box(L, "p10/take")
+        return x + w + w // 2, y + h // 2
+    L.take(("tile", i, 0))
+    _run(drv)
+    x, y = gap()
+    drv.touch(x, y)
+    drv.frame(DT)
+    drv.touch_drag(x, y - 30)
+    drv.frame(DT)
+    drv.touch_up()
+    _run(drv)
+    assert L.junior.pick is not None
+    L.back()
+    L.take(("tile", i, 0))
+    _run(drv)
+    _tap(ws, drv, *gap())
+    assert L.junior.pick is None
+    L.sheet("more")
+    _run(drv)
+    b = _box(L, "grow")
+    _tap(ws, drv, b[0] - 3, b[1] + b[3] // 2)
+    assert L.sheet_ is None
+
+
+def test_a_card_is_drawn_again_once_what_it_shows_moved(small):
+    """A sound picked lights its card and puts the last one out."""
+    ws, drv = small
+    L = ws.junior_layer
+    j = L.junior
+    L.take(("page", "coin"))
+    _run(drv)
+    puts = []
+    put = L._put
+    L._put = lambda key, sig, *a: (puts.append((key, sig)), put(key, sig, *a))[1]
+    try:
+        L.take(("add", 0, -1))
+        _run(drv)
+        coin = dict(puts)
+        L.back()
+        L.take(("page", "level"))
+        _run(drv)
+        del puts[:]
+        i = len(j.strips())
+        L.take(("rule", -1, -1))
+        L.take(("pick", "start"))
+        L.take(("add", i, -1))
+        _run(drv)
+    finally:
+        del L._put
+    level = dict(puts)
+    assert "t0" in coin and "t0" in level and coin["t0"] != level["t0"]
+
+
+def test_undo_with_a_picker_open_on_the_rule_it_takes_away(wide):
+    ws, drv = wide
+    L = ws.junior_layer
+    n = len(L.junior.strips())
+    L.take(("rule", -1, -1))
+    L.take(("pick", "press:a"))
+    L.take(("add", n, -1))
+    _run(drv)
+    L.junior.keys = True
+    L.take(("undo", False))
+    _run(drv)
+    assert len(L.junior.strips()) == n and L.junior.pick is None
+    assert L._focus() == "new"
+
+
+def test_the_words_leave_the_new_rule_strip_unslid(small):
+    ws, drv = small
+    L = ws.junior_layer
+    L.words()
+    _run(drv)
+    assert L._laid(L.junior, "new", L.cw)[2] == 0
+
+
+def test_a_resting_finger_and_a_banner_that_pulses_draw_no_frame_of_their_own(small):
+    ws, drv = small
+    L = ws.junior_layer
+    while L._says is not None:
+        L.shut(L._says)
+        _run(drv)
+    _run(drv, 40)
+    n = [0]
+    draw = L.draw
+    L.draw = lambda dt: (n.__setitem__(0, n[0] + 1), draw(dt))[1]
+    try:
+        x, y, w, h = _box(L, "who")
+        drv.touch(x + 10, y + 10)
+        drv._src.pointer_buttons = 0        # a touchscreen's press, as a board has it, no mouse's
+        _run(drv, 4)
+        n[0] = 0
+        _run(drv, 20)
+        assert n[0] <= 1, n[0]
+        drv.touch_up()
+        _run(drv, 4)
+        L.junior.hints.free = lambda: True
+        L.junior.hints.current = lambda: None
+        L._shut = None
+        ws.mark_dirty()
+        _run(drv, 6)
+        assert L._says == ("free", None)
+        n[0] = 0
+        _run(drv, 30)
+        assert n[0] <= 3, n[0]
+    finally:
+        del L.draw

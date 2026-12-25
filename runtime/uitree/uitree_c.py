@@ -1238,7 +1238,7 @@ class CEngine(Engine):
     def give_press(self):
         """The press a canvas holds given to the page from where it began:
         the list the canvas stands in scrolls with it, and the canvas hears
-        no more of it."""
+        no more of it. The shell's own surfaces call it; no app's verb."""
         if self._held is None:
             return
         self._held = None

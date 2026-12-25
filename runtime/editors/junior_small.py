@@ -148,7 +148,7 @@ def _tab_buttons():
 
 def _bar():
     """The bar over a wide screen: the four tabs, Undo, Play and the sheet."""
-    with ui.split("row", sizes=(38, 38, 38, 38, 36, "1*", 34), gap=3, pad=2):
+    with ui.split("row", sizes=(38, 38, 38, 38, 36, "1*", 34), gap=3, pad=0):
         _tab_buttons()
         _pic("undo")
         _pic("play")
@@ -168,7 +168,7 @@ def _bar_tall():
 
 def _rules():
     with ui.split("col", sizes=TOP_ROW, gap=2, pad=0):
-        with ui.split("row", sizes="{who_w}", gap=4, pad=2):
+        with ui.split("row", sizes="{who_w}", gap=4, pad=1):
             ui.canvas("who", _draw_who, reads=["who"], mark=False,
                       keys=lambda i: _env().strip_keys(i, "who"), pointer="who_press")
             ui.toggle("", "solid_on", icon="own:solid", on="solid_flip", shown="solid")
@@ -181,7 +181,7 @@ def _rules():
 
 def _picker():
     with ui.split("col", sizes="{fit}", gap=2, pad=2):
-        with ui.split("row", sizes="{head_w}", gap=4, pad=2, shown="head"):
+        with ui.split("row", sizes="{head_w}", gap=4, pad=1, shown="head"):
             _do("wide -1", shown="wide")
             ui.canvas("big", _draw_big, reads=["big"], shown="num")
             _do("wide 1", shown="wide")
@@ -381,6 +381,7 @@ class Small(PageHost, Layer):
         self._pan = {}              # strip id -> how far it is slid
         self._press = None          # (strip id, x, y, the pan then, sliding) of a finger on one
         self._says = self._said = None      # Moy's banner, and as last drawn
+        self._saying = None         # the one a finger went down on
         self._stamp = K.ERASE       # the stamp the eraser took the place of
         self.near = False           # the Map's cells larger
         self._akey = None           # (target, when): A down on the tray's stamp
@@ -392,6 +393,8 @@ class Small(PageHost, Layer):
         self._ver = 0
         self._due_focus = None      # the stop the page just made starts on
         self._sig = None
+        self._ss = None             # the page's strips as last read (`_strips`)
+        self._out = None            # where a press on no stop went down: outside the sheet
         self.relayout(ws.sys_canvas.w, ws.sys_canvas.h)
 
     def relayout(self, w, h, fs=1, cs=1):
@@ -461,6 +464,7 @@ class Small(PageHost, Layer):
         j = self.junior_view()
         th = ws.theme_colors
         j._targets = []
+        self._ss = None
         j.look(ws.sys_canvas, th)
         self._look = (ws.look.look_gen, _ui.hint_kind(), j.words)
         can_u, can_r = ws.history.can_both()
@@ -516,7 +520,7 @@ class Small(PageHost, Layer):
         elif j.tab == "rules":
             pg = j._page()
             ts += [("page", k) for k, _t in j.shown_pages()] + [("solid", pg)]
-            for i, st in enumerate(j.strips()):
+            for i, st in enumerate(self._strips()):
                 ts += j._stops(j.program(), st, i)
             ts.append(("rule", -1, -1))
         got = j.hints.pointed([(t, t) for t in ts])
@@ -581,7 +585,7 @@ class Small(PageHost, Layer):
         j.pic(cv, "trash", (w - 36 if whole else 0, 0, 36 if whole else w, h), j.th["danger"])
         if whole:
             i = j.pick["strip"]
-            st = j.strips()[i]
+            st = self._strips()[i]
             x, d = 2, min(h, 28)
             for n, (t, _w) in enumerate(self._row_of(j, "r%d" % i)):
                 if t[0] == "add" or x + d > w - 40:
@@ -601,7 +605,7 @@ class Small(PageHost, Layer):
         if thing:
             on = k.solid(pg)
             self._put("solid", (pg, on, self._hand == ("solid", pg)), lambda cv, w, h: self._solid_pic(cv, w, h, pg, on), "surface")
-        ids = ["r%d" % i for i in range(len(j.strips()))] + ["new"]
+        ids = ["r%d" % i for i in range(len(self._strips()))] + ["new"]
         if pg == R.LEVEL:
             ids.insert(0, "count")
         who = "1* " + ("66 " if thing else "") + ("" if self.tall else "54")
@@ -631,6 +635,12 @@ class Small(PageHost, Layer):
             x += w // 2
             self._at[rid] = min(range(len(new)), key=lambda k: max(new[k][1] - x, x - new[k][1] - new[k][2], 0))
 
+    def _strips(self):
+        """The page's strips, read once a frame and after each edit."""
+        if self._ss is None:
+            self._ss = self.junior.strips()
+        return self._ss
+
     def _focus(self):
         """The strip the keys are on, by id, or None."""
         pg = self.page
@@ -642,7 +652,7 @@ class Small(PageHost, Layer):
         if rid == "who":
             return [(("page", k), self.T) for k, _t in j.shown_pages()]
         if rid == "new":
-            return [(("rule", -1, -1), self.cw - 2 * GAP - 8)]
+            return [(("rule", -1, -1), 0)]                      # the strip's own width
         if rid == "count":
             out = []
             for c in R.counters(j.program()):
@@ -654,7 +664,7 @@ class Small(PageHost, Layer):
             row += [(t, self.T) for t in self._stamps(j, v)]
             return row + [(("new", v.drawer), self.T)] if j.kinds().room() else row
         i = int(rid[1:])
-        ss = j.strips()
+        ss = self._strips()
         return [(t, self.T) for t in j._stops(j.program(), ss[i], i)] if i < len(ss) else []
 
     def _laid(self, j, rid, w):
@@ -662,6 +672,8 @@ class Small(PageHost, Layer):
         where its sliding part starts and how far it can slide. A rule's
         trigger stands and its actions slide past it."""
         row = self._row_of(j, rid)
+        if rid == "new":
+            return [(row[0][0], 2 * GAP, w - 4 * GAP)], 2 * GAP, 0
         rule = rid[0] == "r" or rid == "tray" and row and row[0][0] == ("pics",)     # its first tile stands
         words = self.junior.words and rid != "who"
         g = 28 if words else GAP
@@ -709,7 +721,7 @@ class Small(PageHost, Layer):
         at = min(self._at.get(rid, 0), len(row) - 1) if self._focus() == rid else -1
         st = None
         if rid[0] == "r":
-            st = j.strips()[int(rid[1:])]
+            st = self._strips()[int(rid[1:])]
             self._arrow(cv, x + row[0][1] + self.T + (9 if j.words else 5), top + self.T // 2, th["ink_dim"])
         pin = st is not None or row[0][0] == ("pics",)
         ring = None
@@ -832,7 +844,10 @@ class Small(PageHost, Layer):
         at = min(self._at.get(rid, 0), len(row) - 1)
         d = i.pressed("right") - i.pressed("left")
         if d:
-            self._at[rid] = max(0, min(len(row) - 1, at + d))
+            to = max(0, min(len(row) - 1, at + d))
+            if to == at:
+                return False            # past its end: on to what stands beside it
+            self._at[rid] = to
             self._seen(j, rid)
             self.ws.mark_dirty()
             return True
@@ -951,7 +966,7 @@ class Small(PageHost, Layer):
         if n:
             for k, g in enumerate(groups):
                 t = ts[of.index(g)]
-                self._put("group%d" % k, (t, k == self.group), self._group_face(j, t, k == self.group),
+                self._put("group%d" % k, (t, k == self.group, j._page(), j.edits), self._group_face(j, t, k == self.group),
                           "selection" if k == self.group else "surface_alt")
             ts = [t for t, g in zip(ts, of) if g == groups[self.group]]
         self._targets = ts
@@ -971,7 +986,7 @@ class Small(PageHost, Layer):
         """A sheet's states: its cards, targets `ts` of which `cur` is lit,
         `cols` to a row and `h` tall, under a row of `cells`, `n` groups in it."""
         for k, t in enumerate(ts):
-            self._put("t%d" % k, (t, t == cur, t == self._hand, j.edits if t[0] in ("pic", "stamp", "level") else 0),
+            self._put("t%d" % k, (t, cur, t == self._hand, j._page(), j.edits),
                       self._face(j, t, cur), "surface")
         words = j.words and ts and ts[0][0] not in ("num", "cpicked")
         return [("g%d" % k, k < n) for k in range(GROUPS)] + [
@@ -1069,14 +1084,13 @@ class Small(PageHost, Layer):
     def _art_of(self, name, ink):
         return lambda cv, w, h: self.junior.pic(cv, name, (0, 0, w, h), ink)
 
-    @staticmethod
-    def _current(j, p):
+    def _current(self, j, p):
         """The open picker's tile as it stands, a target, or None."""
         if "cur" in p:
             return ("num", p["cur"]) if p["kind"] in ("num", "cnum") else ("clip", p["cur"])
         if p["kind"] != "tile":
             return None
-        st = j.strips()[p["strip"]]
+        st = self._strips()[p["strip"]]
         return ("pick", st.when if p["tile"] < 0 else R.action_of(j.program(), st.acts[p["tile"]]))
 
     def _group_face(self, j, t, on):
@@ -1157,14 +1171,16 @@ class Small(PageHost, Layer):
         j.strip = None
 
     def say_press(self, ev):
-        if ev.kind == "up":
-            self.shut()
+        if ev.kind == "down":
+            self._saying = self._says
+        elif ev.kind == "up":
+            self.shut(self._saying)
 
-    def shut(self):
-        """The banner closed: a hint as the big bubble's x, any other until
-        Moy says another."""
-        self._shut = self._says
-        if self._says is not None and self._says[0] == "hint":
+    def shut(self, says):
+        """Banner `says`, as `Junior.says` has it, closed: a hint as the big
+        bubble's x, any other until Moy says another."""
+        self._shut = says
+        if says is not None and says[0] == "hint":
             self.junior.hints.dismiss()
         self.junior.hints.card = False
         self.ws.mark_dirty()
@@ -1203,7 +1219,7 @@ class Small(PageHost, Layer):
         if p is None or "hi" not in p:
             return
         t = ("counter", p["var"]) if p["kind"] == "cnum" else ("tile", p["strip"], p["tile"])
-        self._tile(cv, j, t, (x + 2, y + 1, self.T, self.T), None if p["kind"] == "cnum" else j.strips()[p["strip"]])
+        self._tile(cv, j, t, (x + 2, y + 1, self.T, self.T), None if p["kind"] == "cnum" else self._strips()[p["strip"]])
         cv.rrect(x + self.T + 8, y + 1, 56, self.T, 8, th["selection"])
         text = str(p["cur"])
         _big_text(cv, text, x + self.T + 36 - 12 * len(text), y + 7, 3, th["selection_ink"])
@@ -1419,6 +1435,7 @@ class Small(PageHost, Layer):
             j.tap(("pbin",))
         else:
             j.tap(t)
+            self._ss = None
             if t[0] in ("pic", "stamp") and t[1] != K.SKY or t[0] in ("level", "dropl"):
                 j.pick = None
         if t[0] == "moy":
@@ -1450,6 +1467,8 @@ class Small(PageHost, Layer):
         rid = "who" if t is None else "count" if t[0] in ("counter", "chow", "cnew") else \
             "new" if t[0] == "rule" else "r%d" % t[1] if t[0] in ("tile", "add") else "who"
         ts = [q[0] for q in self._row_of(j, rid)]
+        if not ts:                          # its rule is gone (an Undo)
+            rid, ts = "new", [("rule", -1, -1)]
         self._at[rid] = ts.index(t) if t in ts else 0
         self._seen(j, rid)
         self._due_focus = rid if rid == "who" else rid + "/strip"
@@ -1592,6 +1611,23 @@ class Small(PageHost, Layer):
             self._page().keys(i)
         return True
 
+    def _outside(self, px, py, click):
+        """A tap on no stop closes the sheet or the picker; a drag from
+        there scrolls its cards."""
+        if self.junior.pick is None and self.sheet_ is None:
+            self._out = None
+        elif click:
+            box = self.page._ui.box
+            hit = any(_in(box(k), px, py) for k in self.page.stop_kinds() if box(k) is not None)
+            self._out = None if hit else (px, py)
+        elif self._out is not None:
+            x, y = self._out
+            if max(abs(px - x), abs(py - y)) >= J.DRAG:
+                self._out = None
+            elif not self.page.pointer_down():
+                self._out = None
+                self.back()
+
     def handle_pointer(self, px, py, click):
         if click:
             j = self.junior_view()
@@ -1600,9 +1636,14 @@ class Small(PageHost, Layer):
             j.keys = False
             j.hints.card = False
         PageHost.handle_pointer(self, px, py, click)
+        self._outside(px, py, click)
         if self._akey is not None and self._press is not None:
             self._held_on()
         return True
+
+
+def _in(r, x, y):
+    return r[0] <= x < r[0] + r[2] and r[1] <= y < r[1] + r[3]
 
 
 def _act_group(k):

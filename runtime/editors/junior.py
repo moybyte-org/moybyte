@@ -211,6 +211,7 @@ class Junior:
         self.pick = None            # an open picker: dict(kind, strip, tile, ...)
         self.keys = False           # a key or pad press came last: rings and hints
         self.focus = (0, 0)         # (row, stop) of the focus stops
+        self._flip = None           # the wake the pulse flips at (`pulse`)
         self._pans = {}             # a row wider than its view, by key: its ScrollRegion
         self._sliding = []          # those the last draw showed
         self._swipe = None          # (region, last x or y) of the finger sliding one
@@ -2493,10 +2494,17 @@ class Junior:
                       "Play it, or make a new level", th["ink"], 1)
 
     def pulse(self):
-        """The free level's pulse: whether it is lit this frame (a frame is
-        asked for while it pulses)."""
-        self.ws.request_frame()
-        return (_ticks_ms() // PULSE_MS) % 2 == 0
+        """The free level's pulse: whether it is lit this frame. The next
+        frame it owes is the one it flips in."""
+        now = _ticks_ms()
+        if self._flip is None:
+            import moybyte as _mb
+            self._flip = _mb.WAKES.after(PULSE_MS - now % PULSE_MS, self._flipped)
+        return (now // PULSE_MS) % 2 == 0
+
+    def _flipped(self):
+        self._flip = None
+        self.ws.mark_dirty()
 
     def _tile_sprite(self, cv, t, x, y, s):
         """Sheet tile `t` at scale `s`."""
