@@ -329,7 +329,7 @@ static live_t *const L = &S;
 
 int moy_web_live_link(uint8_t mac[6]) {
     moy_link_mac(mac);
-    return 1;
+    return MOY_LIVE_RADIO;
 }
 
 // Whether the socket's send buffer has room for a whole frame, waiting for
@@ -424,6 +424,9 @@ static int state(int ws, int err) {
 }
 
 static int radio_up(void) {
+    if (!MOY_LIVE_RADIO) {
+        return ENODEV;                  // this board's own matches have it
+    }
     if (L->radio) {
         return 0;
     }

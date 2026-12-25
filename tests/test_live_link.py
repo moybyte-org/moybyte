@@ -213,6 +213,7 @@ class Page:
 
     def __init__(self, host, lib, sealed):
         self.host, self.lib, self.sealed = host, lib, sealed
+        self.addr = getattr(host, "addr", "127.0.0.1")
         self.on = False                 # its frames sealed
         self.id = 0                     # its last request's
         self.frames = []                # (kind, plaintext length) of each answer frame
@@ -239,7 +240,7 @@ class Page:
             path, _b, seq = self.host.page.seal("GET", "/live")
             seal_client.lib().moy_sw_ws(1, seq)
         if via is None:
-            c = socket.create_connection(("127.0.0.1", self.host.port), timeout=5)
+            c = socket.create_connection((self.addr, self.host.port), timeout=5)
         else:
             c = socket.socket()
             c.settimeout(5)
@@ -839,3 +840,30 @@ def test_a_page_that_reconnects_says_no_goodbye(twin_exe, page_so, tmp_path, mon
         assert _console_sees(lc, wc, clock, [pa], lambda: lc.lobby_info().has_guest)
     finally:
         ha.end()
+
+
+def test_a_board_with_a_screen_keeps_its_radio(tmp_path_factory, page_so, tmp_path,
+                                               monkeypatch, air):
+    """Its own matches play on it: the probe names no link, and a page that
+    asks for the radio is told it has none."""
+    exe = T._build(tmp_path_factory.mktemp("screen"),
+                   extra=[os.path.join(T.NET, "moy_live.c"),
+                          os.path.join(T.NET, "moy_link_host.c")],
+                   defines=("MOY_NET_LIVE=1", "MOY_NET_LINK=1", "MOY_LIVE_RADIO=0"))
+    h = _twin(exe, tmp_path, monkeypatch, air, MAC_A, True)
+    try:
+        assert h.probe()["link"] == 0 and "mac" not in h.probe()
+        page = Page(h, None, True).open()
+        heard = []
+        page.lib = types.SimpleNamespace(moy_link_web_give=lambda p, n: heard.append(p[:n]),
+                                         moy_link_web_take=lambda b, n: 0,
+                                         moy_link_web_open=lambda on: None)
+        page.send(b"nU")
+        end = time.monotonic() + 3
+        while time.monotonic() < end and not any(p[3:5] != b"\0\0" for p in heard):
+            page.pump()
+            time.sleep(0.01)
+        assert heard and all(p[:2] == b"nH" and p[2] == 0 for p in heard), heard
+        assert heard[-1][3:5] == b"\x13\0", "ENODEV"
+    finally:
+        h.end()

@@ -9,6 +9,7 @@
 
 #include "moy_kmem.h"
 
+#include "moy_fs.h"
 #include "moy_vol.h"
 
 #if MOY_VOL_FAT
@@ -378,7 +379,7 @@ int ff_del_syncobj(FF_SYNC_t sobj) {
 
 struct moy_vol_file {
     struct moy_vol_file *next;      // the open list moy_vol_unwind walks
-    uint8_t wrote;                  // a write went in: its close is a change
+    uint8_t wrote, news;            // a write went in, to a path whose close is a change
     uintptr_t who;                  // the task that opened it
     size_t bytes;                   // as allocated
     uint8_t kind;
@@ -1226,9 +1227,50 @@ static int vol_replace(const moy_vol_t *v, const char *src, const char *dst) {
 
 // -- every call under the store's lock ------------------------------------------
 
+// What a page that keeps a copy of the store would pull again
+// (moy_vol_changes): a written file's close and every folder or name change
+// that succeeded, but not a game's own saves, an app's settings or the names
+// the pulls leave home, which a console writes many times a minute.
+static uint32_t s_changes;
+
+static int news(const char *path) {
+    int in = 0;
+    const char *last = path;
+    size_t ln = 0;
+    for (const char *p = path; *p;) {
+        size_t n = strcspn(p, "/");
+        if (in && moy_store_skip(p, n, 0)) {
+            return 0;
+        }
+        in |= (n == 5u && (memcmp(p, "carts", 5) == 0 || memcmp(p, "files", 5) == 0))
+              || (n == 4u && memcmp(p, "apps", 4) == 0);
+        if (n > 0u) {
+            last = p;
+            ln = n;
+        }
+        p += n + (p[n] == '/');
+    }
+    return in && !(ln == 8u && memcmp(last, "pmem.bin", 8) == 0)
+           && !(ln == 6u && memcmp(last, "%prefs", 6) == 0);
+}
+
+static int changed(int rc, const char *path) {
+    if (rc == 0 && news(path)) {
+        __atomic_add_fetch(&s_changes, 1, __ATOMIC_RELAXED);
+    }
+    return rc;
+}
+
+uint32_t moy_vol_changes(void) {
+    return __atomic_load_n(&s_changes, __ATOMIC_RELAXED);
+}
+
 int moy_vol_open(const moy_vol_t *v, const char *path, int mode, moy_vol_file_t **out) {
     moy_store_lock();
     int rc = vol_open(v, path, mode, out);
+    if (rc == 0) {
+        (*out)->news = (uint8_t)news(path);
+    }
     moy_store_unlock();
     return rc;
 }
@@ -1238,21 +1280,6 @@ int moy_vol_read(moy_vol_file_t *f, void *buf, size_t n, size_t *got) {
     int rc = vol_read(f, buf, n, got);
     moy_store_unlock();
     return rc;
-}
-
-// What the volumes changed (moy_vol_changes): a written file's close and
-// every folder or name change that succeeded.
-static uint32_t s_changes;
-
-static int changed(int rc) {
-    if (rc == 0) {
-        __atomic_add_fetch(&s_changes, 1, __ATOMIC_RELAXED);
-    }
-    return rc;
-}
-
-uint32_t moy_vol_changes(void) {
-    return __atomic_load_n(&s_changes, __ATOMIC_RELAXED);
 }
 
 int moy_vol_write(moy_vol_file_t *f, const void *buf, size_t n) {
@@ -1278,11 +1305,14 @@ int moy_vol_seek(moy_vol_file_t *f, uint32_t at) {
 }
 
 int moy_vol_close(moy_vol_file_t *f) {
-    int wrote = f->wrote;
+    int wrote = f->wrote && f->news;
     moy_store_lock();
     int rc = vol_close(f);
     moy_store_unlock();
-    return wrote ? changed(rc) : rc;
+    if (wrote && rc == 0) {
+        __atomic_add_fetch(&s_changes, 1, __ATOMIC_RELAXED);
+    }
+    return rc;
 }
 
 int moy_vol_stat(const moy_vol_t *v, const char *path, moy_vol_stat_t *st) {
@@ -1321,14 +1351,14 @@ int moy_vol_mkdir(const moy_vol_t *v, const char *path) {
     moy_store_lock();
     int rc = vol_mkdir(v, path);
     moy_store_unlock();
-    return changed(rc);
+    return changed(rc, path);
 }
 
 int moy_vol_remove(const moy_vol_t *v, const char *path) {
     moy_store_lock();
     int rc = vol_remove(v, path);
     moy_store_unlock();
-    return changed(rc);
+    return changed(rc, path);
 }
 
 int moy_vol_room(const moy_vol_t *v, const char *dir, uint64_t *bytes) {
@@ -1369,12 +1399,12 @@ int moy_vol_rename(const moy_vol_t *v, const char *src, const char *dst) {
     moy_store_lock();
     int rc = vol_rename(v, src, dst);
     moy_store_unlock();
-    return changed(rc);
+    return changed(rc, dst);
 }
 
 int moy_vol_replace(const moy_vol_t *v, const char *src, const char *dst) {
     moy_store_lock();
     int rc = vol_replace(v, src, dst);
     moy_store_unlock();
-    return changed(rc);
+    return changed(rc, dst);
 }

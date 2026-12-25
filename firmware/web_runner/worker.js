@@ -2398,7 +2398,10 @@ async function probeWifi() {
 // case one went with a dropped socket. The socket's own beat is the board's
 // liveness then, so the idle heartbeat asks nothing. A page with no live
 // socket (or a board without the hints) keeps its clocks.
-const HINT_MIN_MS = 250, PUSH_BACKSTOP_MS = 15000, STORE_QUIET_MS = 300;
+// A pull reads the whole store, and a console writing on (its Editor's saves)
+// draws its frames beside it: the next waits PULL_REST times what the last took.
+const HINT_MIN_MS = 250, PUSH_BACKSTOP_MS = 15000, STORE_QUIET_MS = 300, PULL_REST = 4;
+let storeNextAt = 0;
 let liveHints = false, officialHint = null, storePulled = null, liveHintsSay = null;
 let wifiHint = false, updateHint = false, storeHintAt = 0, storeBusy = false;
 let pushedWas = false;
@@ -2434,9 +2437,14 @@ function pushPump() {
     if (outstanding) return;                 // this page's own change goes first
     if (cartsLive.size) return;              // ...and Get Carts' request in hand, which brings its own
     if (trashOwes()) return;                 // ...and what goes into its Trash
+    if (now < storeNextAt) return;           // ...and the board has a rest from the last pull
     storeHintAt = 0;
     storeBusy = true;
-    storePull().finally(() => { storeBusy = false; });
+    storePull().finally(() => {
+        const end = performance.now();
+        storeNextAt = end + (end - now) * PULL_REST;
+        storeBusy = false;
+    });
 }
 // The served store over this page's copy (the reload's pull, no cart
 // restarted): every root the VM reads from the store, the carts first, a cart

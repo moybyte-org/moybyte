@@ -6,9 +6,11 @@ ON AND OFF), each kept across a reboot."""
 
 import os
 import shutil
+import sys
 
 import pytest
 
+from runtime import app_perms
 from runtime import host_app
 from runtime import ssh_service
 from runtime import scheduler as S
@@ -109,6 +111,26 @@ def test_an_app_service_turned_on_starts_and_starts_at_boot(ws, mesh, monkeypatc
     assert started == ["moymesh"]
     assert S.SCHED.choice("moymesh") is True and rows(ws)["app:moymesh"]["on"]
     assert S.wants_autostart(ws, mesh)            # its manifest asks no autostart: the choice does
+
+
+def test_a_page_is_told_which_services_run_on_this_console(ws, mesh, monkeypatch):
+    """Its windows reach them over the live socket, and it starts none of
+    its own; an ended one is no longer the console's."""
+    from runtime import net_binding
+    said = []
+    monkeypatch.setattr(net_binding, "live_serve", lambda app, on: said.append((app, on)),
+                        raising=False)
+    monkeypatch.setitem(sys.modules, "moy_net", net_binding)
+    cart = {"id": "io.example.t", "title": "T", "type": "service", "runtime": "python",
+            "src": "import moybyte\nmoybyte.every(1000, lambda: None)\n", "permissions": [],
+            "required": [], "path": "/carts/t.moy"}
+    S.attach(ws)
+    pid = S.SCHED.start(cart, None, app_perms.services(ws), None, ws, cart)
+    app = S.SCHED.app_id(pid, cart)
+    assert pid and said == [(app, True)]
+    S.SCHED.stop(pid)
+    S.SCHED.tick()
+    assert said == [(app, True), (app, False)]
 
 
 def test_an_app_service_turned_off_is_refused_its_app_s_start(ws, mesh, monkeypatch):

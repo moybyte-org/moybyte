@@ -253,6 +253,8 @@
 // The mDNS name (`<name>.local`, Settings' Name) the console answers to while
 // its SSH server serves (runtime/system/ssh_service.py).
 #define MOY_NET_MDNS                        (1)
+// The live socket between the page this console serves and it (native/moy_net/moy_live.h).
+#define MOY_NET_LIVE                        (1)
 
 // The VM abort: the scheduler stops a background Python callback that never
 // returns while the shell goes on (native/moy_kernel/modmoy_guard.c).

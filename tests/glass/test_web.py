@@ -148,6 +148,8 @@ import pytest
 
 import glass
 from glass import needs, check
+import seal_client
+import test_live_link
 import web_e2e
 import zero_glass as Z
 from on_glass import ROOT, _home_desk, web_console_add_on_fits_the_image
@@ -4618,12 +4620,11 @@ def _zdrop(p):
 """
 
 
-def _asks(base):
-    """A page's requests to the console at `base`, over HTTP: `seal_client`'s
-    `send`."""
+def _http(base):
+    """One plain request to the console at `base`: its whole answer."""
     at = urllib.parse.urlsplit(base)
 
-    def send(method, target, body):
+    def send(method, target, body=b""):
         c = socket.create_connection((at.hostname, at.port or 80), timeout=60)
         try:
             c.sendall(b"%s %s HTTP/1.1\r\nHost: %s\r\nContent-Length: %d\r\n\r\n%s" % (
@@ -4638,6 +4639,50 @@ def _asks(base):
             c.close()
 
     return send
+
+
+class _Page(test_live_link.Page):
+    """A page's live socket to the console at `base`, the worker's job done by
+    hand: `browser` signs in on it and asks its sealed requests there. It
+    beats on a thread of its own, as a page does while its bench does
+    something else."""
+
+    def __init__(self, base, name):
+        at = urllib.parse.urlsplit(base)
+        host = test_live_link.live_host(types.SimpleNamespace(
+            addr=at.hostname, port=at.port or 80, send=_http(base)))
+        super().__init__(host, None, True)
+        self.browser = seal_client.Browser(host.ask, name)
+        self.lock = threading.Lock()
+
+    def send(self, pl, op=2):
+        with self.lock:
+            super().send(pl, op)
+
+    def sign_in(self, how):
+        how(self.browser)
+        self.send(b"cS")
+        seal_client.lib().moy_sw_ws(1, 0)
+        self.on = True
+        self.host.page = self.browser
+
+    def signed(self, how):
+        """A socket opened anew and signed in on by `how` (a call of the
+        browser)."""
+        if self.c is not None:
+            self.drop()
+        c = self.open(signin=how).c
+
+        def beat():
+            while self.c is c and not self.closed:
+                try:
+                    self.send(b"cb")
+                except OSError:
+                    return
+                time.sleep(1.0)
+
+        threading.Thread(target=beat, daemon=True).start()
+        return self.browser
 
 
 def _token(board):
@@ -4666,10 +4711,9 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
     store and, where that is a card, on its internal flash too, whose writes
     the server's task makes itself (moy_kvfs.c, A WRITE NEEDS AN INTERNAL STACK). Every
     op is taken back the same way."""
-    import seal_client
-    send = _asks(_served(board))
+    base = _served(board)
     try:
-        seal_client.Browser(send).hello()
+        _http(base)("GET", "/sync")
     except OSError as exc:
         _skip_served_off(board, "board url unreachable from this machine: %s" % exc)
 
@@ -4689,21 +4733,22 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
     words = "saved by a page %d\n" % int(time.time())
 
     def round_trip(carts, files, auth, token, home):
-        page = seal_client.Browser(send, name="zbench")
+        sock = _Page(base, "zbench")
+        page = sock.browser
 
         def push(root, *ops):
             status, doc = page.json("POST", "/sync", {
                 "v": 1 if root == "carts" else 2, "root": root, "ops": list(ops)})
             assert (status, doc) == (200, {"ok": len(ops), "err": []}), (root, carts, doc)
 
-        page.pair_token(token)
+        sock.signed(lambda b: b.pair_token(token))
         kid = page.keys[page.board][0]
         try:
             assert kid in (read(auth + "/webkeys") or ""), \
                 "the paired browser is not kept in %s: gone at the next restart" % auth
             board.pyexec("import moy_net\nmoy_net.web_auth(None)\nmoy_net.web_auth(%r)" % auth,
                          strict=True)
-            page.sign_in()
+            sock.signed(lambda b: b.sign_in())
             push("carts", {"p": "pytest_sync.moy/manifest.json",
                            "t": '{"title": "Pytest Sync", "type": "game", "main": "main.py"}'},
                  {"p": "pytest_sync.moy/main.py", "t": main})
@@ -4719,6 +4764,7 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
             push("files", {"p": note, "d": 1})
             assert read(files + "/" + note) is None
         finally:
+            sock.drop()
             on("__import__('moy_net').web_key_drop(%r)" % kid)
 
     try:
@@ -4753,9 +4799,8 @@ def test_a_page_s_save_leaves_the_console_its_frames(board):
     """While a page saves into the console's internal flash, a game on its
     glass draws on: the longest frame of a save beside the longest with none
     (the kernel's LOOP and HITCH lines, PERF DIAG on)."""
-    import seal_client
-    send = _asks(_served(board))
-    was, page, longest = board.state()["diag"], None, {}
+    sock = _Page(_served(board), "zbench")
+    was, page, longest = board.state()["diag"], sock.browser, {}
 
     def worst(secs, work=None):
         """The longest frame (ms) of the next `secs`, `work` on a thread
@@ -4777,8 +4822,8 @@ def test_a_page_s_save_leaves_the_console_its_frames(board):
         board.pyexec(WEB_BENCH, strict=True)
         board.pyval("(ws._g['_zkeep'](), ws._g['_zmake'](%r), ws._g['_zroots'](%r)) and None"
                     % (FLASH_STORE, FLASH_STORE), timeout=60, strict=True)
-        page = seal_client.Browser(send, name="zbench")
-        page.pair_token(_token(board))
+        token = _token(board)
+        sock.signed(lambda b: b.pair_token(token))
         board.cmd("run coin quest", wait_for="REMOTE run")
         board.cmd("diag 1", wait_for="REMOTE diag")
         board.drain(6)                      # the launch's own frames
@@ -4799,6 +4844,8 @@ def test_a_page_s_save_leaves_the_console_its_frames(board):
         print("the longest frame, ms: %s" % longest)
         assert max(longest.values()) <= SAVE_FRAME_MS, longest
     finally:
+        if sock.c is not None:
+            sock.drop()
         if not was:
             board.cmd("diag 0", wait_for="REMOTE diag")
         board.leave_cart()

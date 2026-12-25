@@ -37,7 +37,7 @@ def _batch(path, text):
 def shell_writes(board, rel, text):
     """A cart file written as an SSH session's command writes it (tty_main's
     `run`): a store change no page made."""
-    for cmd in ("mkdir /sd/moybyte/carts/" + rel.rsplit("/", 1)[0],
+    for cmd in ("mkdir -p /sd/moybyte/carts/" + rel.rsplit("/", 1)[0],
                 "echo '%s' > /sd/moybyte/carts/%s" % (text, rel)):
         at = len(board.log())
         board.say("run " + cmd)
@@ -69,6 +69,10 @@ def test_a_store_change_the_page_did_not_make_is_hinted(board, page_so, tmp_path
     assert b"s" in _heard(page)
     assert (board.tree / "sd" / "moybyte" / "carts" / "theirs.moy" / "main.py").read_text() \
         == "y = 2\n"
+    # what a console writes on as it plays, or keeps home: no pull's news
+    for name in ("pmem.bin", "journal.jsonl", "main.py.tmp"):
+        shell_writes(board, "theirs.moy/" + name, "z")
+        assert b"s" not in _heard(page, 0.4), name
     # a shell's write (the page's own Terminal on the board, as an SSH
     # session's would be)
     t = LT.Term(page)

@@ -53,7 +53,7 @@
 // the same bytes in the socket's frames), and over HTTP POST /auth and every
 // sealed route are refused 410 {"error":"live"}. Its HTTP is the bundle, the
 // marker, the probe and the upgrade, and the setup form's host (below). A
-// board without the socket (the consoles) serves them all over HTTP.
+// host without the socket (the dev server) serves them all over HTTP.
 //
 // A SEALED ROUTE takes a request of a signed-in session and nothing else
 // (moy_seal.h: the session, the sequence number and the tag ride the query;

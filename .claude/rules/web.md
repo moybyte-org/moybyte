@@ -614,44 +614,44 @@ nor those docs will warn you about:
   events → InputState/Pointer, which the sync RPC speaks). The recording-tier
   surface machinery in `wm_windowed` and the kernel's surface table were
   deleted on 2026-10-27 (`docs/surface_model_v1.md` §16).
-- **The live socket is a Zero's page's, and the worker's to move** (#256,
-  `native/moy_net/moy_live.h`): one sealed WebSocket to `GET /live` (seal
-  slot 1; seq 0 on a socket that signed in on itself), multiplexed by its frames' first byte, served
-  on the board's own task. Its terminal channel ('t') is the page's
-  Terminal (`native/moy_tty/moy_tty_live.c`): a Zero serves no `GET /term`,
-  which the consoles' pages keep (seal slot 0). Its request channel
-  (`moy_live.c`, THE REQUESTS) carries the page's sealed requests, the
-  pulls, syncs, songs and probes, to the webhost's own routes and answers
-  them there: each request is sealed as a sealed route's inside the
-  socket's seal, so the board serves the page ONE connection (an https page
-  holds one TLS connection's RAM, the reason: owner, 2026-11-26). The
-  sign-in rides it too (`moy_live.c`, THE SIGN-IN): a page with no session
-  opens the socket in the clear, signs in on it, and seals it under the
-  session that made, and nothing else is served before. Such a board
-  refuses `POST /auth` and every sealed route over HTTP (410); its HTTP is
-  the bundle, the marker, the open probe and the upgrade, and the setup
-  form's host. `worker.js`'s `boardFetch` and `authPost` are the one
-  wrapper: the socket where the probe names `req`, HTTP on a board without
-  the socket (the consoles). Its control channel's hints
-  (`moy_live.c`, THE HINTS) say when what the page reads from those routes
-  changed (the store, `/wifi`, `/update`, `/official`), and while the socket
-  is open the worker asks them on a hint, never on its clocks. Its first channel relays the board's ESP-NOW, so
-  the page's link (`moy_link_web.c`, the kernel's Match over it) plays a
-  console's match, a Python cart's as a Lua one's: the wasm computes floats
-  as the boards' do (REPR_C over 32-bit words, single precision,
-  `variant/mpconfigvariant.h`), which the lockstep contract requires
-  (`docs/netplay_v1.md` §5). So a count, an address or a time the page and
-  the VM exchange rides an integer, never a float, which keeps 22 bits:
-  `web_boot._PCM` is 64-bit integers, and `time.time()` is whole seconds
-  as on a board. Its device channel ('d') relays the board's device APIs
-  that have a relay list (`native/moy_kernel/moy_dev_kinds.h`, THE RELAY;
-  lora): the probe names them, and the page's handles of them are remote
-  rows of its handle table (`moy_dev_web.c`) that never wait on the socket,
-  served on the board under the page session's own process, which its end
-  sweeps. A Python program holds faces, not handles, so a relayed device is
-  absent to it (`app_perms._why_absent`). The worker moves its bytes between
-  frames (`liveStep`, `web_boot.live_*`), never inside a step, and reopens a
-  dropped socket itself; a console board builds no bridge and 404s the probe.
+- **The live socket is a board's page's, and the worker's to move** (#256,
+  `native/moy_net/moy_live.h`): one sealed WebSocket to `GET /live` (seal slot
+  1; seq 0 on a socket that signed in on itself), multiplexed by its frames'
+  first byte, served on the board's own task. Its terminal channel ('t') is the
+  page's Terminal (`native/moy_tty/moy_tty_live.c`): a board serves no `GET
+  /term`. Its request channel (`moy_live.c`, THE REQUESTS) carries the page's
+  sealed requests, the pulls, syncs, songs and probes, to the webhost's own
+  routes and answers them there: each request is sealed as a sealed route's
+  inside the socket's seal, so the board serves the page ONE connection (an
+  https page holds one TLS connection's RAM, the reason: owner, 2026-11-26).
+  The sign-in rides it too (`moy_live.c`, THE SIGN-IN): a page with no session
+  opens the socket in the clear, signs in on it, and seals it under the session
+  that made, and nothing else is served before. Such a board refuses `POST
+  /auth` and every sealed route over HTTP (410); its HTTP is the bundle, the
+  marker, the open probe and the upgrade, and the setup form's host.
+  `worker.js`'s `boardFetch` and `authPost` are the one wrapper: the socket
+  where the probe names `req`, HTTP on a board without the socket (the dev
+  server). Its control channel's hints (`moy_live.c`, THE HINTS) say when what
+  the page reads from those routes changed (the store, `/wifi`, `/update`,
+  `/official`), and while the socket is open the worker asks them on a hint,
+  never on its clocks. Its first channel relays a Zero's ESP-NOW (a board with
+  a screen plays its own matches on its radio, `MOY_LIVE_RADIO`), so the page's
+  link (`moy_link_web.c`, the kernel's Match over it) plays a console's match,
+  a Python cart's as a Lua one's: the wasm computes floats as the boards' do
+  (REPR_C over 32-bit words, single precision, `variant/mpconfigvariant.h`),
+  which the lockstep contract requires (`docs/netplay_v1.md` §5). So a count,
+  an address or a time the page and the VM exchange rides an integer, never a
+  float, which keeps 22 bits: `web_boot._PCM` is 64-bit integers, and
+  `time.time()` is whole seconds as on a board. Its device channel ('d') relays
+  the board's device APIs that have a relay list
+  (`native/moy_kernel/moy_dev_kinds.h`, THE RELAY; lora): the probe names them,
+  and the page's handles of them are remote rows of its handle table
+  (`moy_dev_web.c`) that never wait on the socket, served on the board under
+  the page session's own process, which its end sweeps. A Python program holds
+  faces, not handles, so a relayed device is absent to it
+  (`app_perms._why_absent`). The worker moves its bytes between frames
+  (`liveStep`, `web_boot.live_*`), never inside a step, and reopens a dropped
+  socket itself; a host with no bridge 404s the probe.
 - **THE BROWSER CONSOLE IS A BACKGROUND SERVICE, AS SSH IS** (owner,
   2026-11-10, #256; it replaced 2026-08-25's parked glass): Settings' Browser
   console switch (and Services' row) serves the page while the glass stays
