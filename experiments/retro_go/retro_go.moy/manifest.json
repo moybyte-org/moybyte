@@ -126,7 +126,7 @@
         ],
         "memory": 160,
         "wasm": "browser",
-        "match": "bf315096",
+        "match": "5d2791a3",
         "heap": [
           9100,
           4160,
@@ -189,7 +189,7 @@
         ],
         "memory": 192,
         "wasm": "browser",
-        "match": "1e4663cf",
+        "match": "f9dab7c3",
         "heap": [
           1500,
           1300,

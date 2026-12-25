@@ -5,8 +5,10 @@
 // goes on to show the newest picture; the thread runs them, so neither the
 // console's frame nor its wait for the glass stops a game. Every second frame
 // has a picture: the drawing and the show of one take the other core and the
-// memory from both, and a game's speed and sound come first. So a frame that
-// is late has none either, up to every fourth.
+// memory from both, and a game's speed and sound come first. So while the
+// thread is late there is one in every fourth: while it owes a frame of an
+// update before the last. An update brings as many as the console's own frame
+// took, so how many there are to run says nothing of it.
 //
 // A match's update waits for its frames: each is of that tick's buttons.
 //
@@ -20,8 +22,9 @@
 #include "bell.h"
 #include "moy_wait.h"
 
-enum { AHEAD_EVERY = 2, AHEAD_LATE = 4, AHEAD_LEAD = 1 };
+enum { AHEAD_EVERY = 2, AHEAD_LATE = 4, AHEAD_LEAD = 1, AHEAD_OWED = 6 };
 static uint32_t g_due, g_ran;           // the update's count, and the thread's
+static uint32_t g_before;               // the update's as it was before the last
 static bell_t g_go, g_done;
 static int g_ahead;                     // the thread runs
 
@@ -32,7 +35,7 @@ static void *ahead_thread(void *arg) {
     for (;;) {
         while (__atomic_load_n(&g_due, __ATOMIC_SEQ_CST) != g_ran) {
             static uint32_t since;
-            const int late = __atomic_load_n(&g_due, __ATOMIC_SEQ_CST) - g_ran > 1 + AHEAD_LEAD;
+            const int late = (int32_t)(__atomic_load_n(&g_before, __ATOMIC_SEQ_CST) - g_ran) > 0;
             const int shown = ++since >= (late ? AHEAD_LATE : AHEAD_EVERY) && may_ask();
             if (shown) since = 0;
             play(shown);
@@ -63,14 +66,15 @@ static void ahead_start(void) {
     atexit(ahead_settle);
 }
 
-// The frames `dt` is worth: no more are owed than MOY_RG_BATCH, and a console
-// too slow for that plays slower. Updates come at the glass's pace, not the
-// game's, so the thread is a frame ahead of them and has one to run while the
-// next update is late.
+// The frames `dt` is worth: no more are owed than AHEAD_OWED, and a console
+// too slow for that plays slower. That is two of the console's own frames at
+// their longest, so one long one is caught up and not lost. Updates come at
+// the glass's pace, not the game's, so the thread is a frame ahead of them and
+// has one to run while the next update is late.
 static int ahead_due(float dt, int rate) {
     static float owed = AHEAD_LEAD;
     owed += dt * (float)rate;
-    int n = (int)owed, room = MOY_RG_BATCH - (int)(g_due - ran());
+    int n = (int)owed, room = AHEAD_OWED - (int)(g_due - ran());
     owed -= (float)n;
     return n < room ? n : room > 0 ? room : 0;
 }
@@ -78,6 +82,7 @@ static int ahead_due(float dt, int rate) {
 // An update's part: how many frames it asked for.
 static int ahead_run(float dt, int rate) {
     const int match = moy_rg_match(), n = match ? moy_rg_frames(dt, rate) : ahead_due(dt, rate);
+    __atomic_store_n(&g_before, g_due, __ATOMIC_SEQ_CST);
     __atomic_store_n(&g_due, g_due + (uint32_t)n, __ATOMIC_SEQ_CST);
     bell_ring(&g_go);
     if (match) ahead_settle();
