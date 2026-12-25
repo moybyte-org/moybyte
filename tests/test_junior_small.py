@@ -1417,3 +1417,40 @@ def test_a_game_that_is_only_to_look_at_opens_in_the_full_editor(small):
     _run(drv, 4)
     assert ws.run.project.read_only and not ws.editor_app.junior
     assert not ws.editor_app.junior_band_shown()
+
+
+def _cut_rules(ws, drv, j):
+    j.pick = {"kind": "add", "strip": 0, "tile": -1}
+    ws.junior_layer.take(("pick", "jump"))
+
+
+@pytest.mark.parametrize("edit", [
+    _cut_rules, lambda ws, drv, j: j.did(j.mapview().add_level()), lambda ws, drv, j: j.solid("coin"),
+    lambda ws, drv, j: j.musicview().tap(("drum", 1))], ids=["rules", "level", "solid", "music"])
+def test_the_power_gone_between_a_saves_files_leaves_a_game_junior_opens(tmp_path, edit):
+    import moy_carts
+
+    class Cut(BaseException):
+        pass
+    k = cut = 0
+    while cut == k:                             # each write of the save, then none
+        ws, drv = _open(tmp_path / str(k), WIDE)
+        write, done = moy_carts._write_atomic, []
+
+        def until(path, *a):
+            if len(done) == k:
+                raise Cut
+            done.append(path)
+            return write(path, *a)
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(moy_carts, "_write_atomic", until)
+            try:
+                edit(ws, drv, ws.junior_layer.junior)
+                _run(drv)
+                ws.home.go_home()
+            except Cut:
+                cut += 1
+        ws, drv = _open(tmp_path / str(k), WIDE)
+        assert ws.editor_app.junior and not ws.cart.get("graduated") and not ws.cart_error, done
+        k += 1
+    assert k > 1
