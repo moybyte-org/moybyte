@@ -832,8 +832,7 @@ that has pins.
 
 **And the names are only there when the console has pins.** On moybyte.com, on a
 T-Deck or a Guition S3, or in a browser tab you opened from a file, `pin_write` does
-not exist at all and using it is a `NameError` — the same rule as `wifi` and
-`net`. That is on purpose: a verb that pretends to work while nothing happens
+not exist at all and using it is a `NameError`. That is on purpose: a verb that pretends to work while nothing happens
 is the hardest possible bug for a kid to see.
 
 **On a P4 they are instant**: the pin is the console's own, and your cart
@@ -857,6 +856,10 @@ is down, about **30 times a second** over plain web requests). So:
 
 None of that is enough to notice for a light, a buzzer or a button. It is not
 fast enough to bit-bang a protocol, and it is not meant to be.
+
+In C they are `moy_pin_write(n, v)` and `moy_pin_read(n)`
+(`sdk/include/moybyte/cart.h`), over the handle `"pins"` (`docs/app_api_v1.md`
+§10): 1 or 0, and the level or -1. A wasm module declares `moybyte.app`.
 
 **Which pins?** Each board publishes its own list, and a pin that is not on it
 is **refused, never driven** — the board needs some of its pins to stay alive
@@ -1106,11 +1109,11 @@ own). In a match either player's card has the rows, and one chosen rides that
 console's next input frame, so both consoles' games hear it in the same tick
 (`docs/netplay_v1.md` §2).
 
-A compiled cart cannot hand over a function, so its rows are
-`moybyte.menuitem(index, label)` (API level 18), chosen as the event
-`moy_menu(index)`: a native module's `void moy_menu(int32_t index)`
-(`sdk/include/moybyte/cart.h`, with `moybyte_menuitem`), a wasm module's the
-message `moy_menu` it reads itself (`moybyte_on`, `moybyte_recv`). The row is the Python console's, so a compiled cart that
+C cannot hand over a function, so there the call is
+`moy_menuitem(index, label)` (`sdk/include/moybyte/cart.h`) and the choice the
+event `moy_menu(index)`: a native module's `void moy_menu(int32_t index)`, a
+wasm module's the message `moy_menu` it reads itself (`moybyte_on`,
+`moybyte_recv`). The row is the Python console's, so a compiled cart that
 imports it keeps the VM (`native/moy_play/moy_play_rule.c`, WHY_IMPORT), as a
 native module's run does; a run the kernel stopped the VM for has no pause
 card. Retro's games put up Choose another game

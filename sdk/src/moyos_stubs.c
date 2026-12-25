@@ -1110,16 +1110,6 @@ int32_t moy_dev_set(int32_t h, const char *cfg)
 }
 #endif
 
-#if MOY_OS_ROW(109)
-#include "moybyte/os.h"
-typedef int32_t moy_os_fn_moy_dev_get(int32_t h, const char *what);
-MOY_OS_USED(109);
-int32_t moy_dev_get(int32_t h, const char *what)
-{
-    return ((moy_os_fn_moy_dev_get *)__moy_os->fn[109])(h, what);
-}
-#endif
-
 #if MOY_OS_ROW(110)
 #include "moybyte/os.h"
 typedef int32_t moy_os_fn_moy_ed25519_public(const void *secret, size_t secret_len, void *pub, size_t pub_cap);
@@ -1417,5 +1407,15 @@ MOY_OS_USED(142);
 int32_t moy_match_digest(int32_t ticks, int32_t digest)
 {
     return ((moy_os_fn_moy_match_digest *)__moy_os->fn[142])(ticks, digest);
+}
+#endif
+
+#if MOY_OS_ROW(143)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_dev_get(int32_t h, const char *what, void *value, size_t value_cap);
+MOY_OS_USED(143);
+int32_t moy_dev_get(int32_t h, const char *what, void *value, size_t value_cap)
+{
+    return ((moy_os_fn_moy_dev_get *)__moy_os->fn[143])(h, what, value, value_cap);
 }
 #endif

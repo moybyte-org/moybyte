@@ -261,6 +261,13 @@ int moycore_mb_call(lua_State *L) {
     lua_pushstring(L, verb + sizeof "moybyte." - 1u);
     push_array(L, 1, n);
     lua_call(L, 2, 1);
+    size_t len;
+    const char *why = lua_type(L, -1) == LUA_TSTRING ? lua_tolstring(L, -1, &len) : NULL;
+    if (why != NULL && len > 1u && why[0] == 0) {       // a refusal: nil and its code's name
+        lua_pushnil(L);
+        lua_pushlstring(L, why + 1, len - 1u);
+        return 2;
+    }
     return 1;
 }
 

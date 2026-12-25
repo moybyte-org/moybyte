@@ -1953,8 +1953,9 @@ addr=0x48"`, `"url=http://example.com/ cap=4096"`). On the handle,
 `dev_read(h, buf, cap)` takes what waits (0 when nothing does),
 `dev_write(h, data, len)` sends, `dev_xfer(h, data, len, buf, cap)` writes
 then reads as one transfer (SPI's full duplex, an I²C register read),
-`dev_set(h, cfg)` configures it again and `dev_get(h, what)` reads one
-number (`"value"`, `"any"`, `"status"`, `"rssi"`, ...); `dev_close(h)` gives
+`dev_set(h, cfg)` configures it again and `dev_get(h, what, &value, sizeof value)`
+reads one number (`"value"`, `"any"`, `"status"`, `"rssi"`, ...) into an
+`int32_t`, so one below 0 is no refusal (the call's answer is); `dev_close(h)` gives
 it back, and the process's end closes what it left open. A ring's records
 are read through the handle on every tier, never posted as messages: a
 pin's edges (`dev_set(h, "edges=both")`, then 8 bytes an edge from
@@ -1973,8 +1974,8 @@ Lua holds the rows as `moybyte.dev_open(name[, cfg])`,
 `dev_xfer(h, bytes[, cap])`, `dev_set(h, cfg)` and `dev_get(h, what)`
 (`native/moy_app/moy_app_lua.c`): a read answers the bytes as a string (at
 most `cap`, 4096 by default), an error is nil and its name (`"BUSY"`,
-`"DENIED"`, `"BAD"`, `"ABSENT"`, `"FULL"`, ...), and `dev_get` answers the
-number as the row does. A Lua service calls them on its own task, so its
+`"DENIED"`, `"BAD"`, `"ABSENT"`, `"FULL"`, ...), as every console call's
+refusal is. A Lua service calls them on its own task, so its
 radio, its pins and its other kernel handles keep working through an S3's
 VM stop.
 
@@ -2116,8 +2117,8 @@ menu: a tap on it opens the app (its run comes to the front, or its cart
 opens). A description no kind reads is BAD (`EINVAL`), a handle not the
 process's ABSENT (`ENOENT`). In Lua, `moybyte.status_show(icon[, state[,
 order]])`, `status_state`, `status_panel(h[, rows])` and `status_remove`
-answer the row's number (the handle, 0, or the code negated: FULL -2, BAD
--7, ABSENT -8), and the press is `moybyte.on("moybyte.status", fn)`'s
+answer the handle or 0, a refusal nil and its name (`"FULL"`, `"BAD"`,
+`"ABSENT"`), and the press is `moybyte.on("moybyte.status", fn)`'s
 `fn(from, item, id, value)`, `from` being `"system"`.
 `runtime/system/status_items.py` is the authority (`parse`, `Panel`).
 

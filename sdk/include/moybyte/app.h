@@ -17,7 +17,7 @@
 extern "C" {
 #endif
 
-#define MOYBYTE_APP_VERSION 143
+#define MOYBYTE_APP_VERSION 144
 
 #define MOYBYTE_APP_IMPORT(name) __attribute__((import_module("moybyte.app"), import_name(#name)))
 
@@ -175,8 +175,8 @@ int32_t moybyte_dev_xfer(int32_t h, const void *data, uint32_t data_n, void *int
 int32_t moybyte_dev_set(int32_t h, const char *cfg,
                         uint32_t cfg_n) MOYBYTE_APP_IMPORT(moybyte_dev_set);
 // moybyte.dev_get: lease, http, lora, mic, ble, usb, midi, camera, media, media:url, leds, pins, multiplayer
-int32_t moybyte_dev_get(int32_t h, const char *what,
-                        uint32_t what_n) MOYBYTE_APP_IMPORT(moybyte_dev_get);
+int32_t moybyte_dev_get(int32_t h, const char *what, uint32_t what_n, void *value,
+                        uint32_t value_cap) MOYBYTE_APP_IMPORT(moybyte_dev_get);
 // moybyte.ed25519_public
 int32_t moybyte_ed25519_public(const void *secret, uint32_t secret_n, void *pub,
                                uint32_t pub_cap) MOYBYTE_APP_IMPORT(moybyte_ed25519_public);

@@ -596,12 +596,6 @@ Arg: w -- the surface's width, in pixels
 Arg: h -- the surface's height, in pixels
 Arg: fs -- the font scale
 
-## Image
-Arg: w -- how wide, in pixels
-Arg: h -- how tall, in pixels
-Arg: indices -- every pixel's colour, row by row
-Arg: transparent -- the see-through colour
-
 ## tline
 Arg: x0 -- the start, from the left
 Arg: y0 -- the start, from the top

@@ -784,7 +784,6 @@ def _verbs():
                 "menuitem": menuitem,
                 "col": color,
                 "rnd": _rnd, "srand": _srand, "flr": _flr,
-                "Image": Image,
                 "image": image,
             }
         if first or canvas_ is not canvas:

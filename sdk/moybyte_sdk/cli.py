@@ -115,6 +115,7 @@ STUB_FILES = {
     "lua": (("moybyte_os.lua", os.path.join(STUBS, "moybyte_os.lua")),),
     "wasm": (("include/moybyte/app.h", os.path.join(SDK_INCLUDE, "moybyte", "app.h")),
              ("include/moybyte/cart.h", os.path.join(SDK_INCLUDE, "moybyte", "cart.h")),
+             ("include/moybyte/pins.h", os.path.join(SDK_INCLUDE, "moybyte", "pins.h")),
              ("include/moy_cart.h", os.path.join(SDK_INCLUDE, "moy_cart.h")),
              ("include/moybyte/os.h", os.path.join(SDK_INCLUDE, "moybyte", "os.h"))),
     "wasi": (("include/moybyte/os.h", os.path.join(SDK_INCLUDE, "moybyte", "os.h")),),
@@ -416,12 +417,17 @@ def _wasm_program(prog, cart, stem, app, man):
         if app:
             prog.used = {"%s.%s" % (WASM_APP, n): p for n, p in os_table.WASM_APP.items()
                          if n in calls}
+            prog.used.update((n, ("pins",)) for n in CART_PINS if n in calls)
         else:
             prog.used = {"%s.%s" % (WASM_OS, n): p for n, p in os_table.WASM_OS.items()
                          if "moy_" + n in calls}
             prog.used.update((n, ("files",)) for n in WASI_FILE_CALLS if n in calls)
     else:
         prog.missing = True
+
+
+# moybyte/cart.h's functions over a handle of their own permission's.
+CART_PINS = ("moy_pin_write", "moy_pin_read")
 
 
 def libc_rows():

@@ -30,6 +30,7 @@ import struct
 import pytest
 
 import spec_table
+from test_every_row import buses  # noqa: F401 -- the stand-in board's pins
 from tools import wat
 
 FRONTS = ("python", "lua", "wasm")
@@ -199,13 +200,9 @@ STEPS = [
 _NO_FN = "a function crosses no wasm import"
 _CLASSIC = "a compiled cart's live actors are its own arrays"
 ABSENT = {
-    "menuitem": {"wasm": _NO_FN + "; moybyte.menuitem is its call"},
-    "Image": {"lua": "a Python class", "wasm": "a Python class"},
     "col": {"wasm": "a compiled cart writes the index"},
     "W": {"wasm": "the canvas is the manifest's (SPEC.md 16.3)"},
     "H": {"wasm": "the canvas is the manifest's (SPEC.md 16.3)"},
-    "pin_write": {"wasm": "dev_open(\"pins\") is its handle"},
-    "pin_read": {"wasm": "dev_open(\"pins\") is its handle"},
     "actors": {"wasm": _CLASSIC}, "touching": {"wasm": _CLASSIC}, "move_actor": {"wasm": _CLASSIC},
     "move_actor_to": {"wasm": _CLASSIC}, "remove_actor": {"wasm": _CLASSIC},
     "add_actor": {"wasm": _CLASSIC}, "draw_scene": {"wasm": _CLASSIC},
@@ -215,7 +212,6 @@ ABSENT = {
 # the test that has it.
 ELSEWHERE = {
     "quit": "test_cart_exit", "menuitem": "test_menuitem",
-    "Image": "test_cart_api_unified",
     "pin_write": "test_verb_fronts", "pin_read": "test_verb_fronts",
     "W": "test_cart_canvas", "H": "test_cart_canvas",
     "scene_name": "test_wasm_game_ext", "scene_flags": "test_wasm_game_ext",
@@ -928,6 +924,48 @@ def test_the_verbs_a_permission_grants(front, tmp_path):
         assert set(pins.wrote) == {(21, 1)}
     finally:
         ws.spine.exit()
+
+
+@pytest.mark.parametrize("native", [False, True], ids=["wasm", "native"])
+def test_a_compiled_cart_drives_the_board_s_pins(tmp_path, buses, native):
+    """moy_pin_write and moy_pin_read (tests/fixtures/wasm/pins.moy) over the
+    handle "pins", beside the host's stand-in for a board's: a pin written
+    reads back, one the board has not answers 0 and -1."""
+    import app_perms
+    from runtime import host_app, moy_wasm
+    from tools import elf_cart, wasm_cart
+    from ws_helpers import make_drv, open_cart
+    if not moy_wasm.available():
+        pytest.skip("no host wasm binding")
+    root = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(root)
+    dst = os.path.join(root, "pins.moy")
+    try:
+        wasm_cart.build(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "wasm", "pins.moy"),
+                        dst, [], signed=False)
+    except wasm_cart.ToolchainMissing as exc:
+        pytest.skip(str(exc))
+    if native:
+        elf_cart.build(dst, dst, ["host"], signed=False)
+    ws = host_app.build_workstation(root)
+    if native and "elf" not in ws.runtimes:
+        pytest.skip("no host native tier")
+    aid = app_perms.app_id({"id": "local.pins", "title": "Pins C"})
+    ws.consent.made(aid)
+    if native:
+        ws.consent.opt(aid, "full_access", True, asked=("pins",))
+    drv = make_drv(ws)
+    open_cart(ws, "Pins C")
+    try:
+        for _ in range(4):
+            drv.frame(1 / 30)
+        pl = ws.run.player
+        assert pl.cart_error is None, pl.cart_error
+        assert bool(getattr(pl.lua, "pmem_cells", None)) is not native, "the other tier ran it"
+        pm = ws.run.project.pmem
+    finally:
+        ws.spine.exit()
+    assert [pm.cell(i) for i in range(7)] == [1, 1, 1, 1, 0, 0, -1]
 
 
 # -- the boards' Python and Lua ---------------------------------------------------------

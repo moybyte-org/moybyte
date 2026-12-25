@@ -25,7 +25,7 @@
     X(clipboard_text, "(*~)i") \
     X(clock, "(i)i") \
     X(dev_close, "(i)i") \
-    X(dev_get, "(i*~)i") \
+    X(dev_get, "(i*~*~)i") \
     X(dev_open, "(*~*~)i") \
     X(dev_read, "(i*~)i") \
     X(dev_set, "(i*~)i") \
@@ -404,9 +404,10 @@ static int32_t w_os_dev_set(wasm_exec_env_t e, int32_t h, const char *cfg, uint3
     return os_role(e, MOY_T_MOYBYTE_DEV_SET, OS_HERE, a, 2, NULL, 0);
 }
 
-static int32_t w_os_dev_get(wasm_exec_env_t e, int32_t h, const char *what, uint32_t what_n) {
-    const os_arg_t a[2] = { OS_I(h), OS_O(what, what_n) };
-    return os_role(e, MOY_T_MOYBYTE_DEV_GET, OS_HERE, a, 2, NULL, 0);
+static int32_t w_os_dev_get(wasm_exec_env_t e, int32_t h, const char *what, uint32_t what_n,
+                            uint8_t *value, uint32_t value_cap) {
+    const os_arg_t a[3] = { OS_I(h), OS_O(what, what_n), OS_CAP(value_cap) };
+    return os_role(e, MOY_T_MOYBYTE_DEV_GET, OS_HERE, a, 3, value, value_cap);
 }
 
 static int32_t w_os_ed25519_public(wasm_exec_env_t e, const uint8_t *secret, uint32_t secret_n,

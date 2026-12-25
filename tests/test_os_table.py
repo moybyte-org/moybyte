@@ -120,7 +120,7 @@ def test_a_gone_row_keeps_its_slot_and_answers_enosys():
     c = open(gen_os_table.KERNEL_C).read()
     slots = re.findall(r"^        \(void \*\)moy_os_(\w+),$", c, re.M)
     assert len(slots) == src["version"]
-    assert [i for i, n in enumerate(slots) if n == "gone"] == src["gone"] == [38, 39, 40, 119, 120, 126]
+    assert [i for i, n in enumerate(slots) if n == "gone"] == src["gone"] == [38, 39, 40, 109, 119, 120, 126]
     assert "moy_os_errno_set(ENOSYS);" in c
     bad = dict(src, gone=src["gone"][1:])
     with pytest.raises(gen_os_table.TableError):

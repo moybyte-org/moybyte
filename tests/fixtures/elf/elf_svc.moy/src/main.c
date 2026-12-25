@@ -28,6 +28,13 @@
 
 #include "moybyte/os.h"
 
+// A handle's number, or its refusal (-1 and errno).
+static int dev_num(int32_t h, const char *what) {
+    int32_t v = 0;
+    int32_t r = moy_dev_get(h, what, &v, sizeof v);
+    return r < 0 ? r : v;
+}
+
 #define TICK_MS 20
 
 static void say(const char *what, int n) {
@@ -155,8 +162,8 @@ static void *nap(void *arg) {
 static void pin_round(const char *app) {
     char b[48];
     int h = (int)moy_dev_open("gpio4", "mode=out value=1");
-    int hi = h > 0 ? (int)moy_dev_get(h, "value") : -1;
-    int lo = h > 0 && moy_dev_set(h, "value=0") == 0 ? (int)moy_dev_get(h, "value") : -1;
+    int hi = h > 0 ? (int)dev_num(h, "value") : -1;
+    int lo = h > 0 && moy_dev_set(h, "value=0") == 0 ? (int)dev_num(h, "value") : -1;
     int c = h > 0 ? (int)moy_dev_close(h) : -1;
     if (h > 0 && hi >= 0 && lo >= 0 && c == 0) {
         memcpy(b, "[1,1,0]", 8);

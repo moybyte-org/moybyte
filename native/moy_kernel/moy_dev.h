@@ -263,7 +263,8 @@ int32_t moy_dev_write(uint32_t pid, int32_t h, const uint8_t *data, size_t n);
 int32_t moy_dev_xfer(uint32_t pid, int32_t h, const uint8_t *data, size_t n, uint8_t *out,
                      size_t cap);
 int32_t moy_dev_set(uint32_t pid, int32_t h, const char *cfg, size_t n);
-int32_t moy_dev_get(uint32_t pid, int32_t h, const char *what, size_t n);
+// One number, into `v`: 0, or a code. A number may be below 0 (a radio's rssi).
+int32_t moy_dev_get(uint32_t pid, int32_t h, const char *what, size_t n, int32_t *v);
 // Process `pid` ended: every handle it held closed. How many.
 uint32_t moy_dev_sweep(uint32_t pid);
 // Whether process `pid` holds lease class `cls`'s device by a handle here.

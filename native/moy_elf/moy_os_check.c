@@ -522,12 +522,6 @@ static int u_check_108(const moy_u_space_t *u, int32_t h, const char *cfg) {
     return U_STR(cfg);
 }
 
-// 109 moy_dev_get
-_Static_assert(U_REGS(int32_t) + U_REGS(const char *) <= 7, "moy_dev_get's registers");
-static int u_check_109(const moy_u_space_t *u, int32_t h, const char *what) {
-    return U_STR(what);
-}
-
 // 110 moy_ed25519_public
 _Static_assert(U_REGS(const void *) + U_REGS(size_t) + U_REGS(void *) + U_REGS(size_t) <= 7, "moy_ed25519_public's registers");
 static int u_check_110(const moy_u_space_t *u, const void *secret, size_t secret_len, void *pub, size_t pub_cap) {
@@ -672,6 +666,13 @@ static int u_check_141(const moy_u_space_t *u, int32_t index, const char *label)
     return U_STR0(label);
 }
 
+// 143 moy_dev_get
+_Static_assert(U_REGS(int32_t) + U_REGS(const char *) + U_REGS(void *) + U_REGS(size_t) <= 7, "moy_dev_get's registers");
+static int u_check_143(const moy_u_space_t *u, int32_t h, const char *what, void *value, size_t value_cap) {
+    return U_STR(what)
+        && U_BUF(value, u_n((size_t)value_cap, 1), MOY_U_W);
+}
+
 int moy_os_check(const moy_u_space_t *u, uint32_t row, const uint32_t *a) {
     u_check_fn *fn;
     switch (row) {
@@ -749,7 +750,6 @@ int moy_os_check(const moy_u_space_t *u, uint32_t row, const uint32_t *a) {
     case 106: fn = (u_check_fn *)(void *)u_check_106; break;
     case 107: fn = (u_check_fn *)(void *)u_check_107; break;
     case 108: fn = (u_check_fn *)(void *)u_check_108; break;
-    case 109: fn = (u_check_fn *)(void *)u_check_109; break;
     case 110: fn = (u_check_fn *)(void *)u_check_110; break;
     case 111: fn = (u_check_fn *)(void *)u_check_111; break;
     case 112: fn = (u_check_fn *)(void *)u_check_112; break;
@@ -771,6 +771,7 @@ int moy_os_check(const moy_u_space_t *u, uint32_t row, const uint32_t *a) {
     case 136: fn = (u_check_fn *)(void *)u_check_136; break;
     case 137: fn = (u_check_fn *)(void *)u_check_137; break;
     case 141: fn = (u_check_fn *)(void *)u_check_141; break;
+    case 143: fn = (u_check_fn *)(void *)u_check_143; break;
     default: return 1;
     }
     return fn(u, a[0], a[1], a[2], a[3], a[4], a[5], a[6]);

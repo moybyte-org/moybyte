@@ -550,8 +550,13 @@ static void field_int(buf_t *b, int32_t v) {
 }
 
 // An out's answer of `r` bytes at `ans`: a string, or a table of its
-// NUL-separated names.
+// NUL-separated names, or the number they are.
 static void push_out(lua_State *L, char shape, int32_t r, const uint8_t *ans) {
+    if (shape == 'v') {
+        lua_pushinteger(L, (int32_t)((uint32_t)ans[0] | (uint32_t)ans[1] << 8 | (uint32_t)ans[2] << 16
+                                     | (uint32_t)ans[3] << 24));
+        return;
+    }
     if (shape != 'n') {
         lua_pushlstring(L, (const char *)ans, (size_t)r);
         return;
@@ -571,9 +576,6 @@ static void push_out(lua_State *L, char shape, int32_t r, const uint8_t *ans) {
 static int answer(lua_State *L, const lrow_t *d, int32_t r, const uint8_t *ans, int nargs) {
     int code = r < 0 ? (int)-r : MOY_APP_OK;
     switch (d->ret) {
-        case LR_RAW:
-            lua_pushinteger(L, r);
-            return 1;
         case LR_VALUE_NAME:
             if (code == MOY_APP_OK) {
                 break;
@@ -676,7 +678,7 @@ static int l_row(lua_State *L) {
     const lrow_t *d = lua_touserdata(L, lua_upvalueindex(1));
     int nargs = 0;
     for (const char *c = d->in; *c; c++) {
-        nargs += *c != 'k';
+        nargs += *c != 'k' && *c != 'w';
     }
     lua_settop(L, nargs + (d->ret == LR_JSON_OR));
     buf_t b;
@@ -713,6 +715,10 @@ static int l_row(lua_State *L) {
                 break;
             case 'd':
                 v = luaL_optinteger(L, ++arg, d->def[def++]);
+                break;
+            case 'w':                   // a number's room
+                v = (lua_Integer)(cap = 4u);
+                grow = 0;
                 break;
             default:                    // 'c', an out's capacity
                 v = luaL_optinteger(L, ++arg, d->def[def++]);

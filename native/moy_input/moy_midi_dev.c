@@ -293,18 +293,19 @@ static int32_t midi_write(uint32_t slot, uint32_t pid, const uint8_t *data, size
     return r < 0 ? r : (int32_t)n;
 }
 
-static int32_t midi_get(uint32_t slot, uint32_t pid, const char *what, size_t n) {
+static int32_t midi_get(uint32_t slot, uint32_t pid, const char *what, size_t n,
+                       int32_t *v) {
     const midi_t *m = &s_midi[slot];
     if (moy_dev_is(what, n, "port")) {
-        return m->port;
+        return moy_dev_value(v, m->port);
     }
     if (moy_dev_is(what, n, "state")) {
         if (m->transport != MOY_MIDI_BLE) {
-            return 1;                   // a UART's and a USB device's flow at once
+            return moy_dev_value(v, 1);                   // a UART's and a USB device's flow at once
         }
         int st = moy_midi_ble_state(pid, m->port);
-        return st == MOY_MIDI_BLE_READY ? 1 : st == MOY_MIDI_BLE_CONNECTING
-               || st == MOY_MIDI_BLE_FINDING ? 0 : 2;
+        return moy_dev_value(v, st == MOY_MIDI_BLE_READY ? 1 : st == MOY_MIDI_BLE_CONNECTING
+               || st == MOY_MIDI_BLE_FINDING ? 0 : 2);
     }
     return MOY_DEV_EBAD;
 }

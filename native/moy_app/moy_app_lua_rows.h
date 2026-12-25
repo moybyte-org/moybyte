@@ -11,7 +11,7 @@
 // dispatcher's, the table row it calls, 1 where the row runs where it
 // is called (how "here", on a Lua service's own task too, hopped only where
 // it answers NEEDS_VM), what it answers (LR_*), the answer's shape (i a
-// number, t an out's bytes, n its NUL-separated names), its fields (gen_os
+// number, t an out's bytes, n its NUL-separated names, v the number they are), its fields (gen_os
 // lua.py's lua_fields), two defaults, and an enum answer's names, split
 // on |, a null's empty).
 
@@ -31,7 +31,6 @@ enum {
     LR_TAKEN,
     LR_ENUM,
     LR_VALUE_NAME,
-    LR_RAW,
     LR_HAND,
 };
 
@@ -73,13 +72,13 @@ enum {
     X(MOY_ROLE_MOYBYTE, "moybyte", "dev_write", 0, NULL, MOY_T_MOYBYTE_DEV_WRITE, 1, LR_VALUE_NAME, 'i', "ib", 0, 0, NULL) \
     X(MOY_ROLE_MOYBYTE, "moybyte", "dev_xfer", 0, NULL, MOY_T_MOYBYTE_DEV_XFER, 1, LR_VALUE_NAME, 't', "ibc", 4096, 0, NULL) \
     X(MOY_ROLE_MOYBYTE, "moybyte", "dev_set", 0, NULL, MOY_T_MOYBYTE_DEV_SET, 1, LR_VALUE_NAME, 'i', "is", 0, 0, NULL) \
-    X(MOY_ROLE_MOYBYTE, "moybyte", "dev_get", 0, NULL, MOY_T_MOYBYTE_DEV_GET, 1, LR_RAW, 'i', "is", 0, 0, NULL) \
+    X(MOY_ROLE_MOYBYTE, "moybyte", "dev_get", 0, NULL, MOY_T_MOYBYTE_DEV_GET, 1, LR_VALUE_NAME, 'v', "isw", 0, 0, NULL) \
     X(MOY_ROLE_MOYBYTE, "moybyte", "ed25519_public", 1, l_moybyte_ed25519_public, MOY_T_MOYBYTE_ED25519_PUBLIC, 0, LR_HAND, 't', "b", 0, 0, NULL) \
     X(MOY_ROLE_MOYBYTE, "moybyte", "ed25519_sign", 1, l_moybyte_ed25519_sign, MOY_T_MOYBYTE_ED25519_SIGN, 0, LR_HAND, 't', "bb", 0, 0, NULL) \
     X(MOY_ROLE_MOYBYTE, "moybyte", "ed25519_verify", 1, l_moybyte_ed25519_verify, MOY_T_MOYBYTE_ED25519_VERIFY, 0, LR_HAND, 'i', "bbb", 0, 0, NULL) \
-    X(MOY_ROLE_MOYBYTE, "moybyte", "status_show", 0, NULL, MOY_T_MOYBYTE_STATUS_SHOW, 1, LR_RAW, 'i', "sdd", 0, 0, NULL) \
-    X(MOY_ROLE_MOYBYTE, "moybyte", "status_state", 0, NULL, MOY_T_MOYBYTE_STATUS_STATE, 1, LR_RAW, 'i', "ii", 0, 0, NULL) \
-    X(MOY_ROLE_MOYBYTE, "moybyte", "status_remove", 0, NULL, MOY_T_MOYBYTE_STATUS_REMOVE, 1, LR_RAW, 'i', "i", 0, 0, NULL) \
+    X(MOY_ROLE_MOYBYTE, "moybyte", "status_show", 0, NULL, MOY_T_MOYBYTE_STATUS_SHOW, 1, LR_VALUE_NAME, 'i', "sdd", 0, 0, NULL) \
+    X(MOY_ROLE_MOYBYTE, "moybyte", "status_state", 0, NULL, MOY_T_MOYBYTE_STATUS_STATE, 1, LR_VALUE_NAME, 'i', "ii", 0, 0, NULL) \
+    X(MOY_ROLE_MOYBYTE, "moybyte", "status_remove", 0, NULL, MOY_T_MOYBYTE_STATUS_REMOVE, 1, LR_VALUE_NAME, 'i', "i", 0, 0, NULL) \
     X(MOY_ROLE_MOYBYTE, "moybyte", "aes_ctr", 1, l_moybyte_aes_ctr, MOY_T_MOYBYTE_AES_CTR, 0, LR_HAND, 't', "bb", 0, 0, NULL) \
     X(MOY_ROLE_MOYBYTE, "moybyte", "aes_ccm_seal", 1, l_moybyte_aes_ccm_seal, MOY_T_MOYBYTE_AES_CCM_SEAL, 0, LR_HAND, 't', "bbi", 0, 0, NULL) \
     X(MOY_ROLE_MOYBYTE, "moybyte", "aes_ccm_open", 1, l_moybyte_aes_ccm_open, MOY_T_MOYBYTE_AES_CCM_OPEN, 0, LR_HAND, 't', "bbi", 0, 0, NULL) \

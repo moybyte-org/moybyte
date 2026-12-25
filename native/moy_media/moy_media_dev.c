@@ -359,42 +359,43 @@ static int32_t media_set(uint32_t slot, uint32_t pid, const char *cfg, size_t n)
     return 0;
 }
 
-static int32_t media_get(uint32_t slot, uint32_t pid, const char *what, size_t n) {
+static int32_t media_get(uint32_t slot, uint32_t pid, const char *what, size_t n,
+                       int32_t *v) {
     (void)slot;
     if (moy_dev_is(what, n, "tls")) {
-        return moy_media_tls() ? 1 : 0;
+        return moy_dev_value(v, moy_media_tls() ? 1 : 0);
     }
     if (moy_dev_is(what, n, "stamp")) {
         int32_t h = moy_media_stamp();
-        return h < 0 ? 0 : h;
+        return moy_dev_value(v, h < 0 ? 0 : h);
     }
     moy_media_status_t st;
     bool live = moy_media_status(&st) != 0;
     if (moy_dev_is(what, n, "state")) {
-        return live ? st.state : 0;
+        return moy_dev_value(v, live ? st.state : 0);
     }
     if (moy_dev_is(what, n, "mine")) {
-        return live && st.client == pid;
+        return moy_dev_value(v, live && st.client == pid);
     }
     for (size_t i = 0; i < sizeof NOW / sizeof NOW[0]; i++) {
         if (!moy_dev_is(what, n, NOW[i])) {
             continue;
         }
         if (!live) {
-            return 0;
+            return moy_dev_value(v, 0);
         }
         bool fed = st.len_ms > 0u;          // a file's: only a file has a length
         switch (i) {
-            case 0: return st.paused ? 1 : 0;
-            case 1: return st.entry;
-            case 2: return st.entries;
-            case 3: return st.rate;
-            case 4: return st.channels;
-            case 5: return st.kbps;
-            case 6: return st.volume;
-            case 7: return st.err;
-            case 8: return fed ? (int32_t)(st.at_ms / 1000u) : 0;
-            default: return fed ? (int32_t)(st.len_ms / 1000u) : 0;
+            case 0: return moy_dev_value(v, st.paused ? 1 : 0);
+            case 1: return moy_dev_value(v, st.entry);
+            case 2: return moy_dev_value(v, st.entries);
+            case 3: return moy_dev_value(v, st.rate);
+            case 4: return moy_dev_value(v, st.channels);
+            case 5: return moy_dev_value(v, st.kbps);
+            case 6: return moy_dev_value(v, st.volume);
+            case 7: return moy_dev_value(v, st.err);
+            case 8: return moy_dev_value(v, fed ? (int32_t)(st.at_ms / 1000u) : 0);
+            default: return moy_dev_value(v, fed ? (int32_t)(st.len_ms / 1000u) : 0);
         }
     }
     return MOY_DEV_EBAD;

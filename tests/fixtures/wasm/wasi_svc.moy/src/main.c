@@ -72,6 +72,13 @@
 
 #include "moybyte/os.h"
 
+// A handle's number, or its refusal (-1 and errno).
+static int dev_num(int32_t h, const char *what) {
+    int32_t v = 0;
+    int32_t r = moy_dev_get(h, what, &v, sizeof v);
+    return r < 0 ? r : v;
+}
+
 #define TICK_MS 20
 #define DUE_POLLS 1000
 
@@ -258,7 +265,7 @@ int main(void) {
         } else if (strcmp(m.ev.name, "wake") == 0 && strcmp(m.b + sizeof m.ev, "[\"dev\"]") == 0) {
             int pin = (int)moy_dev_open("gpio6", "mode=out value=1");
             printf("dev_open.gpio6 %d errno %d\n", pin > 0 ? 1 : pin, pin < 0 ? errno : 0);
-            int r = (int)moy_dev_get(pin, "value");
+            int r = (int)dev_num(pin, "value");
             printf("dev_get.value %d errno %d\n", r, r < 0 ? errno : 0);
             int u = (int)moy_dev_open("uart1", "baudrate=9600");
             printf("dev_open.uart1 %d errno %d\n", u > 0 ? 1 : u, u < 0 ? errno : 0);
@@ -269,7 +276,7 @@ int main(void) {
             printf("dev_read %.*s errno %d\n", r > 0 ? r : 0, b, r < 0 ? errno : 0);
             r = (int)moy_dev_close(u);
             printf("dev_close %d errno %d\n", r, r < 0 ? errno : 0);
-            r = (int)moy_dev_get(9999, "value");
+            r = (int)dev_num(9999, "value");
             printf("dev_get.none %d errno %d\n", r, r < 0 ? errno : 0);
             fflush(stdout);
         } else if (strcmp(m.ev.name, "wake") == 0 && strcmp(m.b + sizeof m.ev, "[\"ble\"]") == 0) {
@@ -291,7 +298,7 @@ int main(void) {
                      r[14], r[15], r[16], r[17]);
             int c = (int)moy_dev_set(h, cfg);
             printf("ble_connect %d errno %d\n", c, c < 0 ? errno : 0);
-            c = (int)moy_dev_get(h, "connected");
+            c = (int)dev_num(h, "connected");
             printf("ble_connected %d errno %d\n", c, c < 0 ? errno : 0);
             fflush(stdout);
         } else if (strcmp(m.ev.name, "wake") == 0 && strcmp(m.b + sizeof m.ev, "[\"due\"]") == 0) {
@@ -377,7 +384,7 @@ int main(void) {
                    (const char *)r + 4, n < 0 ? errno : 0);
             n = (int)moy_dev_write(h, path, strlen(path));
             printf("media_play %d errno %d\n", n == (int)strlen(path) ? 1 : n, n < 0 ? errno : 0);
-            n = (int)moy_dev_get(h, "mine");
+            n = (int)dev_num(h, "mine");
             printf("media_mine %d errno %d\n", n, n < 0 ? errno : 0);
             n = (int)moy_dev_read(h, r, sizeof r);
             int src = 0;
@@ -392,7 +399,7 @@ int main(void) {
                    n < 0 ? errno : 0);
             n = (int)moy_dev_set(h, "volume=40");
             if (n == 0) {
-                n = (int)moy_dev_get(h, "volume");
+                n = (int)dev_num(h, "volume");
             }
             printf("media_volume %d errno %d\n", n, n < 0 ? errno : 0);
             fflush(stdout);

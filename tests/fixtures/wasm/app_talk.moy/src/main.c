@@ -61,7 +61,8 @@ int32_t moybyte_dev_open(const char *name, uint32_t name_n, const char *cfg,
 int32_t moybyte_dev_close(int32_t h) APP(moybyte_dev_close);
 int32_t moybyte_dev_read(int32_t h, char *data, uint32_t cap) APP(moybyte_dev_read);
 int32_t moybyte_dev_write(int32_t h, const char *data, uint32_t n) APP(moybyte_dev_write);
-int32_t moybyte_dev_get(int32_t h, const char *what, uint32_t what_n) APP(moybyte_dev_get);
+int32_t moybyte_dev_get(int32_t h, const char *what, uint32_t what_n, void *value,
+                        uint32_t value_cap) APP(moybyte_dev_get);
 int32_t moybyte_dev_set(int32_t h, const char *cfg, uint32_t cfg_n) APP(moybyte_dev_set);
 int32_t moybyte_status_show(const char *icon, uint32_t icon_n, int32_t state,
                             int32_t order) APP(moybyte_status_show);
@@ -106,6 +107,12 @@ static void put_int(int32_t v) {
     while (k) {
         put(&d[--k], 1);
     }
+}
+
+static void put_num(int32_t h, const char *what, uint32_t n) {
+    int32_t v = 0;
+    int32_t r = moybyte_dev_get(h, what, n, &v, 4);
+    put_int(r < 0 ? r : v);
 }
 
 static void say(void) {
@@ -158,7 +165,7 @@ EXPORT(_init) void init(void) {
     put_int(pin > 0 ? 1 : pin);
     say();
     put(S("dev_get "));
-    put_int(moybyte_dev_get(pin, S("value")));
+    put_num(pin, S("value"));
     say();
     int32_t u = moybyte_dev_open(S("uart1"), S("baudrate=9600"));
     put(S("dev_write "));
@@ -181,7 +188,7 @@ EXPORT(_init) void init(void) {
     put_int(pins > 0 ? 1 : pins);
     say();
     put(S("pins_get "));
-    put_int(moybyte_dev_get(pins, S("gpio28")));
+    put_num(pins, S("gpio28"));
     say();
     put(S("pins_again "));
     put_int(moybyte_dev_open(S("pins"), S("")));
@@ -196,7 +203,7 @@ EXPORT(_init) void init(void) {
                                     "app_key=8E3F2A1B0C9D8E7F6A5B4C3D2E1F0A9B")));
     say();
     put(S("lora_busy "));
-    put_int(moybyte_dev_get(lora, S("busy")));
+    put_num(lora, S("busy"));
     say();
     put(S("lora_uplink "));
     put_int(moybyte_dev_write(lora, S("early")));

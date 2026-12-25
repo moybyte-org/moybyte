@@ -41,6 +41,13 @@
 
 #include "moybyte/os.h"
 
+// A handle's number, or its refusal (-1 and errno).
+static int dev_num(int32_t h, const char *what) {
+    int32_t v = 0;
+    int32_t r = moy_dev_get(h, what, &v, sizeof v);
+    return r < 0 ? r : v;
+}
+
 static void said(const char *what, int32_t r, const char *buf) {
     if (r < 0) {
         printf("%s -1 %s\n", what, errno == EACCES ? "EACCES" : errno == ERANGE ? "ERANGE"
@@ -155,7 +162,7 @@ static int lease(void) {
     int32_t pin = moy_dev_open("gpio6", "mode=out");
     said("dev_open.gpio6", pin > 0 ? 1 : pin, NULL);
     said("dev_set.value", moy_dev_set(pin, "value=1"), NULL);
-    said("dev_get.value", moy_dev_get(pin, "value"), NULL);
+    said("dev_get.value", dev_num(pin, "value"), NULL);
     int32_t u = moy_dev_open("uart1", "baudrate=9600");
     said("dev_open.uart1", u > 0 ? 1 : u, NULL);
     said("dev_write", moy_dev_write(u, "hello", 5), NULL);
@@ -167,7 +174,7 @@ static int lease(void) {
     said("dev_xfer", moy_dev_xfer(s, "\x9f\x00", 2, buf, sizeof buf), NULL);
     said("dev_xfer.short", moy_dev_xfer(s, "\x9f\x00", 2, buf, 1), NULL);
     said("dev_open.gpio7", moy_dev_open("gpio7", NULL), NULL);
-    said("dev_get.none", moy_dev_get(9999, "value"), NULL);
+    said("dev_get.none", dev_num(9999, "value"), NULL);
     return 0;
 }
 
@@ -211,7 +218,7 @@ static int ble(void) {
     said("dev_write", moy_dev_write(h, "\x07", 1), NULL);
     said("dev_open.again", moy_dev_open("ble", NULL), NULL);
     said("dev_set.two", moy_dev_set(h, "scan=1 read=0x20"), NULL);
-    said("dev_get.connected", moy_dev_get(h, "connected"), NULL);
+    said("dev_get.connected", dev_num(h, "connected"), NULL);
     return 0;
 }
 

@@ -191,7 +191,7 @@ cart in C (`"runtime": "wasm"`, a game or a wallpaper) includes one header,
 - **The verbs are moy-spec's**, by the names libmoy's `moy_cart.h` gives them
   for C (`moy_cls`, `moy_spr`, ...; vendored as `include/moy_cart.h` by
   `make vendor-libmoy`), with Moybyte's extension rows (`scene`, `image`,
-  `get`, ...), `moybyte_menuitem` (a row of the game's own on the pause
+  `get`, ...), `moy_menuitem` (a row of the game's own on the pause
   card) and the hooks `init`, `update(dt)`, `draw`, `par_item` and
   `moy_menu(index)`, which hears such a row chosen. The event world
   (`moybyte.world`, `world_*`) is a wasm module's alone.

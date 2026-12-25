@@ -46,7 +46,7 @@ CART_VERBS = (
     # 2026-08-19 vendor (SPEC.md 6; upstream b9dbba1 moved them out of the
     # §10 `layers` extension -- a verb that degrades truthfully cannot be an
     # extension). `image` is moybyte's own, still `moybyte.images`.
-    "make_layer", "draw_layer", "Image", "image",
+    "make_layer", "draw_layer", "image",
     # Tilemap, the sheet pixels, and the tile flags map filters on
     # (SPEC.md 3.5 / 7.1 / 7.2)
     "map", "mget", "mset", "sget", "sset", "fget", "fset",

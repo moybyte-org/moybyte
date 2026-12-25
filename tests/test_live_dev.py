@@ -85,7 +85,7 @@ def _page_lib(so, name):
             ("moy_link_web_open", [ctypes.c_int], None), ("moy_dev_web_kinds", [B, Z], None),
             ("moy_dev_open", [U, U, B, Z, B, Z], I), ("moy_dev_close", [U, I], I),
             ("moy_dev_read", [U, I, B, Z], I), ("moy_dev_write", [U, I, B, Z], I),
-            ("moy_dev_set", [U, I, B, Z], I), ("moy_dev_get", [U, I, B, Z], I),
+            ("moy_dev_set", [U, I, B, Z], I), ("moy_dev_get", [U, I, B, Z, ctypes.POINTER(I)], I),
             ("moy_dev_xfer", [U, I, B, Z, B, Z], I),
             ("moy_evq_open", [U, B, B, U], ctypes.c_int),
             ("moy_evq_listen", [U, B, ctypes.c_bool], ctypes.c_int),
@@ -117,7 +117,9 @@ class Cart:
         return self.lib.moy_dev_set(self.pid, h, cfg, len(cfg))
 
     def get(self, h, what):
-        return self.lib.moy_dev_get(self.pid, h, what, len(what))
+        v = ctypes.c_int32()
+        r = self.lib.moy_dev_get(self.pid, h, what, len(what), ctypes.byref(v))
+        return v.value if r == 0 else r
 
     def read(self, h):
         n = self.lib.moy_dev_read(self.pid, h, self.buf, len(self.buf))

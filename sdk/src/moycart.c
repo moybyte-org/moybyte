@@ -1146,6 +1146,11 @@ int32_t moybyte_menuitem(int32_t index, const char *label, uint32_t label_n) {
     return r > 0 ? 1 : 0;
 }
 
+#define MOYBYTE_PINS_OPEN() moy_dev_open("pins", NULL)
+#define MOYBYTE_PINS_SET(h, s, n) ((void)(n), moy_dev_set(h, s))
+#define MOYBYTE_PINS_GET(h, s, n, v) ((void)(n), moy_dev_get(h, s, v, 4u))
+#include "moybyte/pins.h"
+
 int32_t moybyte_match_digest(int32_t ticks, int32_t digest) {
     return moy_match_digest(ticks, digest) > 0 ? 1 : 0;
 }

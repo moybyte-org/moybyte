@@ -21,7 +21,7 @@ import spec_table
 # verbs (docs/moy_cart_api.md: a colour's name, the paint images)
 # and the run's handles a C tier reads by name, which no cart calls.
 PY_OWN = frozenset((
-    "col", "Image", "image",
+    "col", "image",
     "_moy_restore_bg", "_moy_cfg", "_moy_images",
 ))
 

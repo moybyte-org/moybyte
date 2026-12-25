@@ -490,7 +490,7 @@ LIBMOY_VERBS = frozenset((
 
 # Names moybyte owns that still must NOT be registered, each for its own reason.
 #
-# make_layer/draw_layer/image/Image are object-valued, and objects do not cross
+# make_layer/draw_layer/image are object-valued, and objects do not cross
 # any of these bindings -- moy_lua passed scalars, moycore passes scalars and
 # tuples, the host's ctypes binding passes ints, strings and tuples of ints.
 # They ride install_handles + prelude_handles() below instead, and an image's
@@ -513,7 +513,6 @@ LIBMOY_VERBS = frozenset((
 # not an oversight: a moybyte cart never sees the degrading form.
 NOT_REGISTRABLE = frozenset((
     "make_layer", "draw_layer", "image",   # object-valued: prelude + handles
-    "Image",                               # a constructor, likewise
     "scene", "load_scene", "actors",       # rows of actors: prelude + C
     "touching", "move_actor", "move_actor_to", "remove_actor", "draw_scene",
     "add_actor",
@@ -1091,7 +1090,8 @@ def _moybyte_call(verb, text):
         r = fn(*_json.loads(text))
     except Exception as exc:  # noqa: BLE001 -- refused: the OS log says why
         mod.log(mod.ERR, "moybyte.%s: %s: %s" % (verb, type(exc).__name__, exc))
-        return None
+        import dev_handles
+        return "\0" + dev_handles.refusal(exc)         # moycore_mb_call: nil and the code
     return r if r is None or isinstance(r, (bool, int, str)) else None
 
 

@@ -883,16 +883,21 @@ static int32_t bus_set(dev_row_t *d, const char *cfg, size_t n) {
     }
 }
 
-static int32_t bus_get(dev_row_t *d, const char *what, size_t n) {
-    switch (d->kind) {
-        case K_UART: return moy_dev_is(what, n, "any") ? moy_devbus_uart_any(d->unit) : MOY_DEV_EBAD;
-        case K_I2C: return moy_dev_is(what, n, "addr") ? d->addr : MOY_DEV_EBAD;
-        case K_PWM:
-            return moy_dev_is(what, n, "freq") ? (int32_t)d->freq
-                   : moy_dev_is(what, n, "duty") ? (int32_t)d->duty : MOY_DEV_EBAD;
-        case K_ADC: return moy_dev_is(what, n, "value") ? moy_devbus_adc_read(d->pin) : MOY_DEV_EBAD;
-        default: return MOY_DEV_EBAD;
+static int32_t bus_get(dev_row_t *d, const char *what, size_t n, int32_t *v) {
+    if (d->kind == K_UART && moy_dev_is(what, n, "any")) {
+        *v = moy_devbus_uart_any(d->unit);
+    } else if (d->kind == K_I2C && moy_dev_is(what, n, "addr")) {
+        *v = d->addr;
+    } else if (d->kind == K_PWM && moy_dev_is(what, n, "freq")) {
+        *v = (int32_t)d->freq;
+    } else if (d->kind == K_PWM && moy_dev_is(what, n, "duty")) {
+        *v = (int32_t)d->duty;
+    } else if (d->kind == K_ADC && moy_dev_is(what, n, "value")) {
+        *v = moy_devbus_adc_read(d->pin);
+    } else {
+        return MOY_DEV_EBAD;
     }
+    return *v < 0 ? *v : 0;             // the driver's refusal is a code
 }
 
 // -- the rows ------------------------------------------------------------------------
@@ -1021,19 +1026,19 @@ int32_t moy_dev_set(uint32_t pid, int32_t h, const char *cfg, size_t n) {
     })
 }
 
-int32_t moy_dev_get(uint32_t pid, int32_t h, const char *what, size_t n) {
+int32_t moy_dev_get(uint32_t pid, int32_t h, const char *what, size_t n, int32_t *v) {
+    *v = 0;
     WITH_ROW(pid, h, d, {
         if (d->kind == K_API) {
-            r = moy_dev_kind_get(slot_of(d), what, n);
-        } else if (d->kind == K_GPIO) {
-            r = moy_dev_is(what, n, "value") ? moy_lease_pin_level(d->pin) : MOY_DEV_EBAD;
-        } else if (d->kind != K_PINS) {
-            r = bus_get(d, what, n);
+            r = moy_dev_kind_get(slot_of(d), what, n, v);
+        } else if (d->kind != K_PINS && d->kind != K_GPIO) {
+            r = bus_get(d, what, n, v);
         } else {
-            int pin = pin_of(what, n);
-            r = pin < 0 ? MOY_DEV_EBAD : pins_take(d, pin, false);
+            int pin = d->kind == K_GPIO ? moy_dev_is(what, n, "value") ? d->pin : -1 : pin_of(what, n);
+            r = pin < 0 ? MOY_DEV_EBAD : d->kind == K_PINS ? pins_take(d, pin, false) : 0;
             if (r == 0) {
-                r = moy_lease_pin_level(pin);
+                *v = moy_lease_pin_level(pin);
+                r = *v < 0 ? *v : 0;
             }
         }
     })

@@ -766,8 +766,8 @@ def _err_codes(err, row=None):
         return {err["code"]}
     if isinstance(err, bytes):
         text = err.decode("utf-8", "replace")
-        if row is not None and row.get("lua_ret") == "value_name" and text in ERRORS:
-            return {text}           # the code's own name (moy_app_lua.c, LR_VALUE_NAME)
+        if row is not None and text in ERRORS and (row.get("lua_ret") == "value_name" or row["server"] == "call"):
+            return {text}           # the code's own name (moy_app_lua.c, LR_VALUE_NAME; moycore_mb_call)
         return _codes_of_text(text)
     return None
 
@@ -785,7 +785,8 @@ def outcome(row, tier, ans):
                 return (_none_of({code}) if code else {"rc%d" % rc}), None
             return _none_of(WASI_ERRNO.get(-rc, {"errno%d" % -rc})), None
         if ans["out"] is not None:
-            return None, binascii.unhexlify(ans["out"])
+            out = binascii.unhexlify(ans["out"])
+            return None, struct.unpack("<i", out)[0] if row.get("out_shape") == "int" else out
         if row.get("lua_enum") and rc < len(row["lua_enum"]):
             name = row["lua_enum"][rc]          # the index of the table's enum
             return (NONE, None) if name is None else (None, name.encode())
@@ -932,6 +933,8 @@ STORIES = {
         (("moybyte.key_shared", "ada", Out(4)), ANY),
         (("moybyte.key_shared", "bo", Out(1)), R(5)),
         (("moybyte.key_shared", "cy", Out(1)), None),
+        (("moybyte.key_shared", "ada", "none"), "BAD"),
+        (("moybyte.key_make", "../x"), "BAD"),
     )),
     "its own service": (("python", "lua", "wasm"), (SERVICE,), (
         (("moybyte.service_running",), 0),

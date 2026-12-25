@@ -38,6 +38,7 @@
 #ifndef MOYBYTE_CART_H
 #define MOYBYTE_CART_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifndef __wasm__
@@ -211,10 +212,34 @@ int32_t game_prefs_set(const char *key, uint32_t key_n, const char *json,
 int32_t game_prefs_clear(const char *key, uint32_t key_n) MOYBYTE_PREFS(clear);
 
 // The game's own rows on the pause card (docs/moy_cart_api.md, The pause
-// card's rows): 1 where the console holds the row, 0 for an index it has none
-// for. A wasm module imports it from moybyte.app.
+// card's rows), its label NUL-terminated, NULL for none, and the board's pins,
+// under the `pins` permission: moy_pin_write answers 1, or 0 for a pin the
+// console will not drive; moy_pin_read the pin's level, or -1 for none. A wasm
+// module makes them of moybyte.app's imports.
+#ifndef __wasm__
+int32_t moy_menuitem(int32_t index, const char *label);
+int32_t moy_pin_write(int32_t n, int32_t v);
+int32_t moy_pin_read(int32_t n);
+#endif
+// moy_menuitem as the Retro cart's published source calls it (`GONE`'s rule:
+// it works until that cart is published again).
 int32_t moybyte_menuitem(int32_t index, const char *label,
                          uint32_t label_n) MOYBYTE_APP_ROW(moybyte_menuitem);
+#ifdef __wasm__
+int32_t moybyte_dev_open(const char *name, uint32_t name_n, const char *cfg,
+                         uint32_t cfg_n) MOYBYTE_APP_ROW(moybyte_dev_open);
+int32_t moybyte_dev_set(int32_t h, const char *cfg, uint32_t cfg_n) MOYBYTE_APP_ROW(moybyte_dev_set);
+int32_t moybyte_dev_get(int32_t h, const char *what, uint32_t what_n, void *value,
+                        uint32_t value_cap) MOYBYTE_APP_ROW(moybyte_dev_get);
+
+__attribute__((weak)) int32_t moy_menuitem(int32_t index, const char *label) {
+    return moybyte_menuitem(index, label, label ? (uint32_t)__builtin_strlen(label) : 0u);
+}
+#define MOYBYTE_PINS_OPEN() moybyte_dev_open("pins", 4, "", 0)
+#define MOYBYTE_PINS_SET(h, s, n) moybyte_dev_set(h, s, n)
+#define MOYBYTE_PINS_GET(h, s, n, v) moybyte_dev_get(h, s, n, v, 4)
+#include "moybyte/pins.h"
+#endif
 
 // A match's world in a word (docs/moy_cart_api.md, A match's world, compared),
 // looked at where `ticks % MOYBYTE_MATCH_CHECK == MOYBYTE_MATCH_AT`. The call

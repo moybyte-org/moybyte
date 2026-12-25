@@ -37,6 +37,11 @@ class _Console:
         self.holds.discard((tag, pid))
 
 
+def _num(pid, h, what):
+    r = H.number(pid, h, what)
+    return r if isinstance(r, int) else int.from_bytes(r, "little", signed=True)
+
+
 def _make(air, clock, mac, name):
     radio, wlan = _FakeRadio(air, mac), _FakeWlan(mac)
     radio.wlan = wlan
@@ -121,7 +126,7 @@ def test_two_processes_on_two_ports_each_hear_only_their_own(two):
     assert H.write(41, h7, b"back") == 4
     _hear(b)
     assert b.port_take(7) == (A_MAC, b"back") and b.port_take(9) is None
-    assert H.get(41, h7, "port") == 7 and H.get(41, h7, "peers") == 0
+    assert _num(41, h7, "port") == 7 and _num(41, h7, "peers") == 0
 
 
 def test_a_port_is_one_opener_s_and_port_0_is_the_game_s(two):
@@ -181,7 +186,7 @@ def test_a_full_queue_drops_the_newest_and_a_short_read_is_full(two):
         assert b.port_send(7, bytes([65 + i]) * 20) == 0
         clock.advance(1000 // P.PORT_RATE)
     _hear(a)
-    assert H.get(41, h, "drops") == 2
+    assert _num(41, h, "drops") == 2
     assert H.read(41, h, 29) == H.FULL, "a record is 10 + its bytes, whole"
     one = H.read(41, h, 30)
     assert _records(one) == [(B_MAC, 7, b"A" * 20)]
@@ -292,7 +297,7 @@ def test_a_burst_past_the_budget_is_refused_and_nothing_extra_reaches_the_air(tw
     before = air.sent
     assert _writes(41, h, P.PORT_BURST + 3) == [1] * P.PORT_BURST + [H.BUSY] * 3
     assert air.sent - before == P.PORT_BURST
-    assert H.get(41, h, "sent") == P.PORT_BURST and H.get(41, h, "refused") == 3
+    assert _num(41, h, "sent") == P.PORT_BURST and _num(41, h, "refused") == 3
     b.poll()
     heard = 0
     while b.port_take(7) is not None:
@@ -325,7 +330,7 @@ def test_every_port_together_spends_the_console_s_budget(two):
         spent += _writes(41, h, P.PORT_BURST).count(1)
     assert spent == P.PORTS_BURST == 2 * P.PORT_BURST
     assert H.write(42, hs[2], b"x") == H.BUSY
-    assert H.get(42, hs[2], "refused") == 1 and H.get(42, hs[2], "sent") == 0
+    assert _num(42, hs[2], "refused") == 1 and _num(42, hs[2], "sent") == 0
 
 
 def test_a_live_match_narrows_the_ports(two):
@@ -419,9 +424,9 @@ def test_a_port_s_owner_says_whether_its_game_still_takes_players(two):
     real = a.port_gather
     a.port_gather = lambda port, on: said.append((port, on)) or real(port, on)
     h = _open(41, "port=42")
-    assert _as(41, lambda: H.get(41, h, "gather")) == 1
+    assert _as(41, lambda: _num(41, h, "gather")) == 1
     assert _as(41, lambda: H.set(41, h, "gather=0")) in (None, 0)
-    assert _as(41, lambda: H.get(41, h, "gather")) == 0
+    assert _as(41, lambda: _num(41, h, "gather")) == 0
     assert _as(41, lambda: H.set(41, h, "gather=1")) in (None, 0)
     assert said == [(42, False), (42, True)]
     assert _as(41, lambda: H.set(41, h, "gather=2")) == H.BAD

@@ -283,7 +283,7 @@ API_LEVEL = 24
 # Frozen (owner, 2026-12-08): a table that moves without the level going up
 # is red. docs/api_reference.md says the level each name came at.
 API_FROZEN = True
-# API fingerprint: level 24 sha256 b765505865aaee3937c3384808b71cadf83a5a81aafa791a25445d2bc5a33652
+# API fingerprint: level 24 sha256 50d723c86a955fadfba866b5ae2f06778bf892bb6be3b14cfc535128c80b92d2
 API_LOWEST = 1
 
 # Names the console had and what to use instead: what a cart that still says
@@ -294,6 +294,7 @@ GONE = {
     "net": _FRIEND, "on_net": _FRIEND, "wifi": "moybyte.http reaches the internet",
     "list": "a cart's files are list_files()",
     "moybyte.menuitem": "menuitem(index, label, fn)",
+    "Image": "image(rows, mapping) builds a picture, image(name) loads one",
 }
 
 

@@ -294,10 +294,11 @@ static int32_t ble_write(uint32_t slot, uint32_t pid, const uint8_t *data, size_
     return r < 0 ? r : (int32_t)n;
 }
 
-static int32_t ble_get(uint32_t slot, uint32_t pid, const char *what, size_t n) {
+static int32_t ble_get(uint32_t slot, uint32_t pid, const char *what, size_t n,
+                       int32_t *v) {
     (void)slot;
     if (moy_dev_is(what, n, "connected")) {
-        return moy_gatt_owner() == pid && moy_gatt_state() == MOY_GATT_CONNECTED;
+        return moy_dev_value(v, moy_gatt_owner() == pid && moy_gatt_state() == MOY_GATT_CONNECTED);
     }
     return MOY_DEV_EBAD;
 }

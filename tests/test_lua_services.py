@@ -303,7 +303,7 @@ def test_console_calls_are_answered_on_the_vms_task(sched, monkeypatch):
     sched.send(pid, "go", ())
     sched.mail()
     texts = _texts(since, pid)
-    assert texts[1:5] == ["42", "boom: ValueError: no", "nil the console refused boom", "slept"]
+    assert texts[1:5] == ["42", "boom: ValueError: no", "nil BAD", "slept"]
     assert texts[5].startswith("false ") and "outside the service's own call" in texts[5]
     assert not [t for t in texts if "strike" in t]
     n = notifications.NOTES.list[0]
@@ -581,16 +581,17 @@ def test_a_lua_app_holds_the_radio_by_handle(tmp_path, radio):
 
 
 STATUS = """
+local function said(v, why) return why or v end
 moybyte.after(1, function()
     H = moybyte.status_show("wifi", 1, 5)
-    print("show " .. tostring(H > 0) .. " " .. moybyte.status_show("", 0))
+    print("show " .. tostring(H > 0) .. " " .. said(moybyte.status_show("", 0)))
     print("panel " .. moybyte.status_panel(H, "text Uplink\\tup\\nbutton sync Sync now"))
-    print("bad " .. moybyte.status_state(H, 9) .. " none " .. moybyte.status_state(99, 0))
+    print("bad " .. said(moybyte.status_state(H, 9)) .. " none " .. said(moybyte.status_state(99, 0)))
 end)
 moybyte.on("moybyte.status", function(who, item, id, v)
     print(who .. " " .. tostring(item == H) .. " " .. id .. " " .. v)
     print("state " .. moybyte.status_state(H, 2) .. " bare " .. moybyte.status_panel(H))
-    print("remove " .. moybyte.status_remove(H) .. " " .. moybyte.status_remove(H))
+    print("remove " .. moybyte.status_remove(H) .. " " .. said(moybyte.status_remove(H)))
     moybyte.exit(0)
 end)
 """
@@ -607,7 +608,7 @@ def test_a_lua_service_shows_a_status_item_and_hears_its_panel(desk):
     since = L.next()
     pid = S.SCHED.start(_cart(STATUS), ws=ws)
     _frames(drv, 60)
-    assert _texts(since, pid)[1:] == ["show true -7", "panel 0", "bad -7 none -8"]
+    assert _texts(since, pid)[1:] == ["show true BAD", "panel 0", "bad BAD none ABSENT"]
     h = next(it.k + 1 for it in ITEMS.slots if it.pid == pid)
     it = ITEMS.of(pid, h)
     assert it is not None and it.state == PAUSED and it.order == 5 and it.section.n == 2
@@ -615,7 +616,7 @@ def test_a_lua_service_shows_a_status_item_and_hears_its_panel(desk):
         ("Uplink", "up", "sync")
     it.section._press(1, 1)
     _frames(drv, 60)
-    assert _texts(since, pid)[4:] == ["system true sync 1", "state 0 bare 0", "remove 0 -8",
+    assert _texts(since, pid)[4:] == ["system true sync 1", "state 0 bare 0", "remove 0 ABSENT",
                                        "exit 0"]
     assert ITEMS.of(pid, h) is None and ITEMS.count() == 0
     assert S.SCHED.procs[pid].state == S.EXITED
@@ -676,6 +677,7 @@ from array import array
 import moy_spine, moy_app, moycore, moy_evq, time
 import moy_log as L
 import moybyte
+import dev_handles
 from status_items import ITEMS
 
 app = moy_app.App(moy_spine.Prefs(lambda ns: None))
@@ -686,6 +688,8 @@ def panel(pid, *args):
     L.current(pid)
     try:
         return moybyte.status_panel(*args)
+    except (OSError, ValueError) as exc:
+        return dev_handles.refusal(exc)
     finally:
         L.current(was)
 
@@ -700,15 +704,16 @@ def item(pid):
 
 # a Lua service: the rows on its own task, the panel a console call
 SVC = """
+local function said(v, why) return why or v end
 moybyte.after(1, function()
     H = moybyte.status_show("wifi", 1, 5)
-    print("show " .. tostring(H > 0) .. " " .. moybyte.status_show("", 0))
+    print("show " .. tostring(H > 0) .. " " .. said(moybyte.status_show("", 0)))
     print("panel " .. moybyte.status_panel(H, "button sync Sync now"))
 end)
 moybyte.on("moybyte.status", function(who, item, id, v)
     print(who .. " " .. tostring(item == H) .. " " .. id .. " " .. v)
     print("state " .. moybyte.status_state(H, 2) .. " remove " .. moybyte.status_remove(H)
-          .. " " .. moybyte.status_remove(H))
+          .. " " .. said(moybyte.status_remove(H)))
     moybyte.exit(0)
 end)
 """
@@ -736,12 +741,12 @@ moycore.svc_reap(h)
 # a Lua app: the rows on the VM's task, the panel the run's console call
 APP = """
 H = moybyte.status_show("wifi")
-BAD = moybyte.status_state(H, 9)
+_, BAD = moybyte.status_state(H, 9)
 local n = 0
 function _update()
     n = n + 1
     if n == 2 then S = moybyte.status_state(H, 2) end
-    if n == 3 then R = moybyte.status_remove(H); R2 = moybyte.status_remove(H) end
+    if n == 3 then R = moybyte.status_remove(H); _, R2 = moybyte.status_remove(H) end
 end
 function _draw() end
 """
@@ -784,10 +789,10 @@ def test_on_the_vm_a_board_runs_lua_status_items(tmp_path):
     assert done.returncode == 0, done.stdout + done.stderr
     assert done.stdout.splitlines() == [
         "call 9 moybyte.status_panel", "svc (1, 1, 5, 1)", "svc None (4, 0)",
-        "log show true -7", "log panel 0", "log system true sync 1",
-        "log state 0 remove 0 -8",
-        "load None", "app True -7 (1, 0, 0, 0)", "panel 0 -7 -8 -8", "heard True",
-        "app (1, 2, 0, 1) 0", "app 0 -8 None"], done.stdout
+        "log show true BAD", "log panel 0", "log system true sync 1",
+        "log state 0 remove 0 ABSENT",
+        "load None", "app True BAD (1, 0, 0, 0)", "panel 0 BAD ABSENT ABSENT", "heard True",
+        "app (1, 2, 0, 1) 0", "app 0 ABSENT None"], done.stdout
 
 
 @pytest.mark.parametrize("found_by", ["stop", "figures"])

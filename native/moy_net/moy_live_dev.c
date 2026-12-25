@@ -221,7 +221,9 @@ static size_t read_gets(const relay_row_t *d, const char *l, uint8_t *out) {
         while (*e && *e != ',' && *e != ':') {
             e++;
         }
-        put32(out + n, moy_dev_get(D.pid, d->h, l, (size_t)(e - l)));
+        int32_t v;
+        moy_dev_get(D.pid, d->h, l, (size_t)(e - l), &v);
+        put32(out + n, v);
         n += 4;
         l = *e == ',' ? e + 1 : e;
     }

@@ -459,10 +459,14 @@ static int console_k(lua_State *L, int status, lua_KContext ctx) {
         s->ans = NULL;
         return 1;
     }
+    lua_pushnil(L);
+    if (s->ans != NULL && s->ans_n > 1u && s->ans[0] == '!') {     // a refusal's code
+        lua_pushlstring(L, s->ans + 1, s->ans_n - 1u);
+    } else {
+        lua_pushfstring(L, "the console refused %s", s->req_name);
+    }
     moy_kfree(s->ans);
     s->ans = NULL;
-    lua_pushnil(L);
-    lua_pushfstring(L, "the console refused %s", s->req_name);
     return 2;
 }
 

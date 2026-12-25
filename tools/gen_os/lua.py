@@ -9,8 +9,8 @@ from .cproto import HEAD
 # one dispatcher in native/moy_app/moy_app_lua.c serves.
 LUA_RETS = ("value", "bool", "nil", "value_nil", "nil_absent", "value_err",
             "value_err_absent_nil", "text_err", "json_or", "taken", "enum", "value_name",
-            "raw", "hand")
-OUT_SHAPES = ("names",)
+            "hand")
+OUT_SHAPES = ("names", "int")
 
 
 def lua_ret(r, name):
@@ -25,13 +25,15 @@ def lua_fields(r):
     """(the fields a Lua name packs, one character each, and their defaults):
     k the grant's files kind, s a text, o an optional text (nil is empty), b
     bytes, i a number, d an optional number, j any value JSON-encoded, c an
-    out's capacity, an optional number packed as its field."""
+    out's capacity, an optional number packed as its field, w a number's 4 bytes."""
     sig, defs = "", []
     over = r.get("lua_in", {})
     for n, t in params(r):
         how = over.get(n)
         if t == "out":
-            if cap_packed(r):
+            if r.get("out_shape") == "int":
+                sig += "w"
+            elif cap_packed(r):
                 if not isinstance(how, int):
                     raise TableError("%s: a packed out takes its capacity's default" % r["name"])
                 sig += "c"
@@ -136,7 +138,7 @@ def gen_lua_h(src):
          "// dispatcher's, the table row it calls, 1 where the row runs where it\n"
          "// is called (how \"here\", on a Lua service's own task too, hopped only where\n"
          "// it answers NEEDS_VM), what it answers (LR_*), the answer's shape (i a\n"
-         "// number, t an out's bytes, n its NUL-separated names), its fields (gen_os\n"
+         "// number, t an out's bytes, n its NUL-separated names, v the number they are), its fields (gen_os\n"
          "// lua.py's lua_fields), two defaults, and an enum answer's names, split\n"
          "// on |, a null's empty).\n",
          "#ifndef MOY_APP_LUA_ROWS_H", "#define MOY_APP_LUA_ROWS_H", "",
@@ -148,7 +150,7 @@ def gen_lua_h(src):
         name = "%s.%s" % (tbl, fn) if tbl else fn
         ret = lua_ret(r, name)
         sig, defs = lua_fields(r)
-        shape = "i" if r.get("ret") != "len" else "n" if r.get("out_shape") == "names" else "t"
+        shape = "i" if r.get("ret") != "len" else {"names": "n", "int": "v"}.get(r.get("out_shape"), "t")
         enum = r.get("lua_enum")
         enum = "NULL" if enum is None else _enum_text(enum)
         o.append('    X(MOY_ROLE_%s, %s, "%s", %d, %s, MOY_T_%s, %d, LR_%s, \'%s\', "%s", %d, %d, %s) \\' % (
