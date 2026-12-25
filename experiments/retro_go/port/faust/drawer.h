@@ -7,8 +7,9 @@
 // a game reads never depends on when a line is drawn.
 //
 // The drawer is a thread that sleeps and is woken every WAKE_LINES lines, at a
-// picture's end, and when the log is full: a picture's drawing goes on beside
-// the frames after it. With no thread the emulator draws where it would wake it.
+// frame's end, and when the log is full: a picture's drawing goes on beside the
+// frames after it, and one of them waits for it only where the log has no room
+// at all, and then for some. With no thread the emulator draws where it would wake it.
 //
 // A word has one writer: a count is the emulator's or the drawer's, and an
 // atomic load or store is all either needs of the other's.
@@ -28,6 +29,15 @@ static std::atomic_uint_least32_t Drawn;        // the drawer's
 static INLINE bool LogEmpty(void)
 {
  return ITC.TMP_ReadPos.load(std::memory_order_seq_cst) == ITC.TMP_WritePos.load(std::memory_order_seq_cst);
+}
+
+// The drawer has done the writes before `to`.
+static INLINE void LogRead(size_t to)
+{
+ ITC.TMP_ReadPos.store(to, std::memory_order_seq_cst);
+#ifndef __wasm__
+ if(Beside) bell_ring(&Room);
+#endif
 }
 
 #ifndef __wasm__
@@ -67,6 +77,23 @@ void MTIF_Go(void)
 #endif
  PART(PART_DRAW);
  Drain();
+}
+
+// There is room for the write before `next`: what the emulator last knew of the
+// drawer's place is an old one, so most often there is.
+void MTIF_Room(size_t next)
+{
+ for(;;)
+ {
+  ITC.ReadPos = ITC.TMP_ReadPos.load(std::memory_order_seq_cst);
+  if(ITC.ReadPos != next) return;
+  MTIF_Go();
+#ifndef __wasm__
+  if(!Beside) continue;
+  bell_say(&Room);
+  if((size_t)ITC.TMP_ReadPos.load(std::memory_order_seq_cst) == next) bell_sleep(&Room);
+#endif
+ }
 }
 
 // All of it is drawn.

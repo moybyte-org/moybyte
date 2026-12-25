@@ -59,7 +59,7 @@ int faust_frame(uint16_t *pic, int16_t *sound)
  Spec.skip = !pic;
  Spec.SoundBuf = sound;
  EmulateReal(&Spec);
- if(pic) PPU_MTRENDER::MTIF_Go();
+ PPU_MTRENDER::MTIF_Go();
  Spec.VideoFormatChanged = false;
  return Spec.SoundBufSize;
 }

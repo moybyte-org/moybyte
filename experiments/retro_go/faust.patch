@@ -3710,7 +3710,7 @@ index 0595b2f..b3b1701 100644
  
  void PPU_Reset(bool powering_up)
 diff --git a/mednafen/snes_faust/ppu_mtrender.cpp b/mednafen/snes_faust/ppu_mtrender.cpp
-index aa8f725..542b9bd 100644
+index aa8f725..c679a81 100644
 --- a/mednafen/snes_faust/ppu_mtrender.cpp
 +++ b/mednafen/snes_faust/ppu_mtrender.cpp
 @@ -23,7 +23,7 @@
@@ -3763,7 +3763,7 @@ index aa8f725..542b9bd 100644
    CGRAM_Addr++;
   }
   else
-@@ -415,15 +421,15 @@ void MTIF_Reset(bool powering_up)
+@@ -415,15 +421,16 @@ void MTIF_Reset(bool powering_up)
   RenderCommon_Reset(powering_up);
  }
  
@@ -3772,6 +3772,7 @@ index aa8f725..542b9bd 100644
 - bool ret = true;
 +static uint32 Taken;             // the pictures begun
 +static INLINE void PictureDone(void);
++static INLINE void LogRead(size_t to);
 +static INLINE void PictureTake(unsigned which);
  
 - if(Command == COMMAND_EXIT)
@@ -3786,7 +3787,7 @@ index aa8f725..542b9bd 100644
   }
   else if(Command == COMMAND_RENDER_LINE)
   {
-@@ -437,12 +443,17 @@ static INLINE bool DoCommand(uint8 Command, uint8 Arg8)
+@@ -437,12 +444,17 @@ static INLINE bool DoCommand(uint8 Command, uint8 Arg8)
    const bool skip = (bool)(Arg8 & 0x80);
  
    if(!skip)
@@ -3804,7 +3805,7 @@ index aa8f725..542b9bd 100644
   else if(Command == COMMAND_RESET_LINE_TARGET)
   {
    const bool PAL = Arg8 & 0x1;
-@@ -452,32 +463,16 @@ static INLINE bool DoCommand(uint8 Command, uint8 Arg8)
+@@ -452,32 +464,16 @@ static INLINE bool DoCommand(uint8 Command, uint8 Arg8)
    Status[1] = field << 7;
    RenderCommon_ResetLineTarget(PAL, ilaceon, field);
   }
@@ -3841,7 +3842,15 @@ index aa8f725..542b9bd 100644
    uint8 Command;
    uint8 Arg8;
  
-@@ -498,14 +493,19 @@ static MDFN_HOT int RThreadEntry(void* data)
+@@ -490,6 +486,7 @@ static MDFN_HOT int RThreadEntry(void* data)
+     Arg8 = e->Arg8;
+     //
+     ReadPos = (ReadPos + 1) % ITC.WQ.size();
++    if(!(ReadPos % LOG_STEP)) LogRead(e - &ITC.WQ[0]);        // not this one: it is yet to be done
+    }
+    //
+    if(Command < COMMAND_BASE)
+@@ -498,14 +495,19 @@ static MDFN_HOT int RThreadEntry(void* data)
     }
     else
     {
@@ -3864,7 +3873,7 @@ index aa8f725..542b9bd 100644
  void MTIF_Init(const uint64 affinity)
  {
   RenderCommon_Init();
-@@ -516,36 +516,10 @@ void MTIF_Init(const uint64 affinity)
+@@ -516,36 +518,10 @@ void MTIF_Init(const uint64 affinity)
   ITC.ReadPos = 0;
   ITC.TMP_WritePos = 0;
   ITC.TMP_ReadPos = 0;
@@ -3902,7 +3911,7 @@ index aa8f725..542b9bd 100644
  
  
 diff --git a/mednafen/snes_faust/ppu_mtrender.h b/mednafen/snes_faust/ppu_mtrender.h
-index dd27e2f..80189df 100644
+index dd27e2f..900e326 100644
 --- a/mednafen/snes_faust/ppu_mtrender.h
 +++ b/mednafen/snes_faust/ppu_mtrender.h
 @@ -1,5 +1,4 @@
@@ -3980,7 +3989,7 @@ index dd27e2f..80189df 100644
   uint8 padding1[64];
   size_t WritePos;
   size_t ReadPos;
-@@ -203,33 +177,18 @@ struct ITC_S
+@@ -203,33 +177,20 @@ struct ITC_S
   std::atomic_int_least32_t TMP_WritePos;
   std::atomic_int_least32_t TMP_ReadPos;
  
@@ -4014,6 +4023,8 @@ index dd27e2f..80189df 100644
 +void MTIF_Settle(void);
 +enum { WAKE_LINES = 64 };       // the drawer is woken with so many lines to draw
 +void MTIF_Go(void);
++void MTIF_Room(size_t next);
++enum { LOG_STEP = 1024 };       // the drawer tells how far it is every so many writes
 +bool MTIF_Beside(void);
 +void MTIF_Forget(void);
 +void MTIF_Picture(uint16* pic);
@@ -4022,7 +4033,7 @@ index dd27e2f..80189df 100644
  
  static MDFN_HOT void WWQ(uint8 Command, uint8 Arg8 = 0)
  {
-@@ -239,20 +198,10 @@ static MDFN_HOT void WWQ(uint8 Command, uint8 Arg8 = 0)
+@@ -239,20 +200,10 @@ static MDFN_HOT void WWQ(uint8 Command, uint8 Arg8 = 0)
   e->Arg8 = Arg8;
   //
   size_t nwp = (ITC.WritePos + 1) % ITC.WQ.size();
@@ -4040,11 +4051,11 @@ index dd27e2f..80189df 100644
    SNES_DBG("[PPUMT] fifo full\n");
 -  // FIXME, more efficient solution
 -  Wakeup(true);
-+  MTIF_Settle();
++  MTIF_Room(nwp);
   }
   //
   ITC.WritePos = nwp;
-@@ -267,29 +216,14 @@ static INLINE void MTIF_ResetLineTarget(bool PAL, bool ilaceon, bool field)
+@@ -267,29 +218,14 @@ static INLINE void MTIF_ResetLineTarget(bool PAL, bool ilaceon, bool field)
  static INLINE void MTIF_EnterVBlank(bool PAL, const bool skip)
  {
   WWQ(COMMAND_ENTER_VBLANK, PAL | (skip << 7));
