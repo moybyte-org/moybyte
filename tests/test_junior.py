@@ -3028,9 +3028,14 @@ def test_a_stall_shows_hint_one_then_hint_two_whose_hand_follows_the_child(junio
     assert pointed() == ("pick", "press:a") and j.hints.pointed()[1]     # ringed
     _shot(ws, "hint-2-picker")
     _tap(ws, drv, lambda t: t == ("pick", "press:a"))
-    assert j.hints.current() is None and j.hints.mark                    # the page edited
     assert [s.when for s in j.strips()] == ["held:lr", "press:a", "always"]
-    # stuck again: the hint comes back, and now its hand is on the new strip's +
+    assert pointed() == ("add", 1, -1)                                   # half a rule
+    _tap(ws, drv, lambda t: t == ("add", 1, -1))
+    assert pointed() == ("pick", "jump")
+    _tap(ws, drv, lambda t: t == ("pick", "jump"))
+    assert j.hints.current() is None and j.hints.mark                    # the fix is in
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    # stuck again: the hint comes back, its hand on the strip's +
     _restart(ws, drv, 5)
     _tap(ws, drv, lambda t: t == ("moy",))
     _frames(ws, drv, 2)

@@ -707,7 +707,8 @@ child is stuck.
   view and the hand (under keys the focus ring) on the step. A child who
   cannot read is taken to the right thing's page, not told about it.
 - **A hint goes when** its level is beaten, or when the child edits the page
-  it points at. Moy then shows a small "?" and the hint comes back only if the
+  it points at, but where the edit begins the rule the hand asks for: a
+  picked trigger alone keeps it, and the hand goes on to the action. Moy then shows a small "?" and the hint comes back only if the
   child stalls again.
 - **The bubble's ×** hides that level's hints for the session. A tap on Moy
   brings them back.

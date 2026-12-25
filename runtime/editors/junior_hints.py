@@ -154,6 +154,12 @@ class Hints:
         c = self.challenge(n)
         return c is not None and c.get("star", True) is not False
 
+    def _begun(self, c):
+        """Whether challenge `c`'s rule stands with its trigger alone."""
+        rule = c and (c.get("rule") or c.get("add"))
+        return bool(rule) and any(s.when == rule[0] and not s.acts for s in R.strips(
+            self.j.program(), c.get("page")))
+
     def _act(self, c):
         for k in ("rule", "add"):
             v = c.get(k)
@@ -455,7 +461,8 @@ class Hints:
     def edited(self, page=None):
         """An edit: the idle clock starts again, and a hint whose path goes
         through `page` goes, a "?" left (it comes back if the child stalls
-        again)."""
+        again), but where the edit began the rule the hand asks for: it goes
+        on to the action."""
         self.idle = 0.0
         if self.kind in (RUNAWAY_K, FALLING, NOHERO, IDLE):
             self._go()
@@ -463,6 +470,8 @@ class Hints:
         lvl = self.level()
         c = self.challenge(lvl) if lvl is not None else None
         if self.kind == LEVEL and (c is None or page is None or c.get("page") == page):
+            if self.stage == 2 and self._begun(c):
+                return
             self._go()
             self.stall = 0.0
             self.restarts = 0

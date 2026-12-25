@@ -470,6 +470,7 @@ class Small(PageHost, Layer):
         self._puts = 0              # and how many ever were
         self._hand = None           # the target the hint's hand is on
         self._ver = 0
+        self._tried = 0             # the edits the last Play had
         self._due_focus = None      # the stop the page just made starts on
         self._sig = None
         self._ss = None             # the page's strips as last read (`_strips`)
@@ -608,6 +609,9 @@ class Small(PageHost, Layer):
                 ts += j._stops(j.program(), st, i)
             ts.append(("rule", -1, -1))
         got = j.hints.pointed([(t, t) for t in ts])
+        if got is None and p is None and j.edits != self._tried and j.level not in j.hints.stars() \
+                and j.hints.target(j.level):
+            return ("play",)            # the level's fix is in: try it
         return got[0] if got is not None else None
 
     def _buttons(self, j, th, can_u, can_r):
@@ -636,7 +640,7 @@ class Small(PageHost, Layer):
         self._put("redo", can_r, pic("redo", can_r))
         self._put("home", 0, lambda cv, w, h: self._art(cv, "leave", w, h, th["ink"]))
         self._put("grow", 0, lambda cv, w, h: j._sprout(cv, (0, 0, w, h), 6))
-        self._put("play", 0, self._draw_play)
+        self._put("play", hand == ("play",), handed(self._draw_play, ("play",)))
         self._put("more", 0, self._draw_dots)
         self._put("aa", j.words, lambda cv, w, h: _big_text(
             cv, "Aa", w // 2 - 32, h // 2 - 16, 4, j.plate(j.words)[2]),
@@ -1609,6 +1613,8 @@ class Small(PageHost, Layer):
             j._home = t
         if t[0] == "moy":
             self._shut = None
+        elif t[0] == "play":
+            self._tried = j.edits
         if t[0] in ("pics", "levels"):
             j.pick = {"kind": t[0], "strip": -1, "tile": -1}
         elif t[0] == "bin" and was is not None and was["kind"] == "pics":

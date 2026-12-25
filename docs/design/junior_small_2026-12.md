@@ -328,13 +328,15 @@ move"): `320x240_11_step1_off.png`..`320x240_16_step3_aa.png` and
 5. **Adding the jump (H3, 3 picks):** hand on `+ [when] →` → Trigger picker
    opens on Keys/Pad with hand on `L pressed` / `A pressed` → hand on `+` →
    Action picker opens on Move (no Trash) with hand on `jump`.
-6. **Testing (H4):** hand points at green `▶ Play`. Child plays, jumps the gap,
+6. **Testing (H4):** once the level's fix is in, until it is played, the hand
+   points at green `▶ Play`. Child plays, jumps the gap,
    beats Level 2, earns the star, and enters Level 3.
 
 ### 4.2 New Game from `+ New` → A Hero That Moves
 
-1. **Home → Make → `+ New`:** opens **Paint** with Step 1 banner (picture-only
-   with `Aa` off; `"Draw someone to play"` with `Aa` on; Undo disabled).
+1. **Home → Make → `+ New` → Junior game:** opens **Rules** with Step 1's
+   banner and the hand on **Paint** (picture-only with `Aa` off; `"Draw someone
+   to play"` with `Aa` on; Undo disabled); Moy's key opens it.
 2. **Draw 10+ pixels** (touch or held `A`/`↵` + arrows): Step 1 clears; Step 2
    opens **Map** with the banner in the sub-bar's place and the Map tray below.
 3. **Place on ground** (tap or `A`/`↵`): Step 2 clears; Step 3 banner points at
