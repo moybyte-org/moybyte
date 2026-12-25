@@ -232,6 +232,7 @@ def bench(tmp_path, monkeypatch):
     monkeypatch.setattr(board, "resolve", lambda n, dirs: ("/dev/fake-" + n, "t"))
     monkeypatch.setattr(board, "stable", lambda p: p)
     monkeypatch.setattr(board, "holders", lambda p: [])
+    monkeypatch.setattr(board_pass.retro_bench, "trees", lambda: None)
     MIRROR.clear()
 
     @contextlib.contextmanager
@@ -250,6 +251,34 @@ MIRROR = []
 def run_pass(bench, steps, *argv):
     return board_pass.main(list(argv) + ["--logs", str(bench / "logs")],
                            run=steps, dirs=DIRS, main_checkout=False)
+
+
+def test_the_emulator_bench_s_modules_build_once_from_the_cache(bench, monkeypatch, capsys):
+    """Once for the pass, for the chips of its consoles, before any board's
+    build; a line where the sources are not here, and nothing is fetched; a
+    build that fails is a row of its own and no board's."""
+    def retro(steps):
+        return [c for c, _e in steps.cmds if board_pass.RETRO_BENCH in c]
+    steps = FakeSteps()
+    assert run_pass(bench, steps, "tdeck", "p4", "c3_zero", "--no-perf") == 0
+    assert retro(steps) == []
+    assert "retro bench: not measured" in capsys.readouterr().out
+    monkeypatch.setattr(board_pass.retro_bench, "trees", lambda: "/cache")
+    steps = FakeSteps()
+    assert run_pass(bench, steps, "tdeck", "cores3", "p4", "--no-perf") == 0
+    assert [c[2:] for c in retro(steps)] == [["--build", "--chip", "esp32p4", "--chip", "esp32s3"]]
+    for argv in (("c3_zero",), ("tdeck", "-k", "wasm"), ("tdeck", "--no-flash"),
+                 ("tdeck", "--build-only")):
+        steps = FakeSteps()
+        run_pass(bench, steps, *argv, "--no-perf")
+        assert retro(steps) == [], argv
+
+    class Fails(FakeSteps):
+        def __call__(self, cmd, log, env=None):
+            return super().__call__(cmd, log, env) or int(board_pass.RETRO_BENCH in cmd)
+    capsys.readouterr()
+    assert run_pass(bench, Fails(), "tdeck", "--no-perf") == 1
+    assert "retro build failed" in capsys.readouterr().out
 
 
 def test_every_board_builds_at_once(bench):

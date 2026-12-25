@@ -2149,8 +2149,8 @@ class Stage:
     def retro_absent(self):
         """tools/retro_bench.py's BENCH entries this board's chip runs from
         this checkout; each one absent (no module for the chip, no ROM, no
-        native tier) has its metrics None, information only, and the
-        condition `retro_absent` naming why."""
+        native tier) has no metrics, and the condition `retro_absent` names
+        why."""
         import retro_bench
         from tools import board_config
         chip = board_config.load(self.board_dir)["board"]["chip"]
@@ -2160,11 +2160,8 @@ class Stage:
                 "no native tier on %s" % chip)
             if why is None:
                 run.append(e)
-                continue
-            for suffix, unit, better in ((" fps", "fps", HIGHER), (" frame", "ms", LOWER)):
-                self.metrics[retro_bench.label(e) + suffix] = metric(None, unit, better,
-                                                                     gated=False)
-            self.conditions.setdefault("retro_absent", {})[e["system"]] = why
+            else:
+                self.conditions.setdefault("retro_absent", {})[e["system"]] = why
         return run
 
     def warm_memory(self):

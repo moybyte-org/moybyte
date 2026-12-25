@@ -8,6 +8,7 @@
 #   glass_env           the suite's environment: its board, its pair stage's peer
 #   suite_perf          a suite and the perf record it writes
 #   chaos_stage         the suite's chaos checks under each mode of the ledger's lever
+#   retro_build         the emulator bench's modules, built once for the pass
 #   link_lack           what a console lacks of the link a Zero plays over
 #   pair_console        the console a Zero's pair stage plays against
 #   pair_stage          each Zero against that console, after every board's suite
@@ -37,6 +38,10 @@ THE SUITE IS ONE (tests/glass): each board runs it with its id and port
 (MOYBYTE_GLASS_BOARD, MOYBYTE_GLASS_PORT), and its board.toml's
 capabilities say which checks run there (tools/board_caps.py). Every board
 runs from the first minute, the Zeros included.
+
+THE RETRO BENCH'S modules (tools/retro_bench.py) are built once too, for the
+chips in the pass, from the sources its cache holds; a pass fetches none,
+and where there are none it says so in a line and the bench does not run.
 
 THE PAIR STAGE follows when a Zero and a console are both in the pass:
 once their own suites have ended, tests/glass/test_pair.py runs on the
@@ -166,6 +171,7 @@ import board                                                       # noqa: E402
 import gen_web_blob                                                # noqa: E402
 import perf_ledger                                                 # noqa: E402
 import perf_pass                                                   # noqa: E402
+import retro_bench                                                 # noqa: E402
 import timings                                                     # noqa: E402
 
 BOARD_PY = os.path.join(HERE, "board.py")
@@ -173,6 +179,7 @@ BOARD_PY = os.path.join(HERE, "board.py")
 # pass that builds images builds the bundle first.
 WEB_BUILD = os.path.join(ROOT, "firmware", "web_runner", "build.sh")
 WEB_RUNNER = os.path.join(ROOT, "firmware", "web_runner")
+RETRO_BENCH = os.path.join(HERE, "retro_bench.py")
 # What a build that lost the component cache's index.lock prints, CMake's
 # wrap between the two halves included; such a build runs again after a pause
 # drawn from RETRY_PAUSE_S.
@@ -708,6 +715,30 @@ def pair_console(rows, ctx):
     return None, lacks
 
 
+def retro_build(a, todo, dirs, run, logdir):
+    """The Retro bench's modules (tools/retro_bench.py) for the chips of the
+    pass's consoles with a native tier, once, before the boards' own runs.
+    Nothing is fetched here: without the sources a line says the bench does
+    not run. A Row where the build failed, else None."""
+    chips = sorted({board.board_file(dirs[n])["board"]["chip"] for n in todo
+                    if {"console", "elf"} <= board_caps.caps(dirs[n])})
+    if not chips or a.build_only or (a.k and not re.search("retro|perf", a.k)):
+        return None
+    if retro_bench.trees() is None:
+        print("retro bench: not measured, no emulator sources here "
+              "(python3 tools/retro_bench.py --fetch)", flush=True)
+        return None
+    row = Row("retro")
+    row.logs.append(os.path.join(logdir, "retro.build.log"))
+    cmd = [sys.executable, RETRO_BENCH, "--build"]
+    t = time.monotonic()
+    if run(cmd + [w for c in chips for w in ("--chip", c)], row.logs[0]) == 0:
+        return None
+    row.note = "retro build failed (retro.build.log)"
+    row.times["build"] = row.times["total"] = time.monotonic() - t
+    return row
+
+
 def pair_stage(a, ctx, rows, names):
     """tests/glass/test_pair.py on each Zero in the pass with pair_console's
     console as its peer, once both boards' own suites ran: one Zero at a
@@ -954,6 +985,8 @@ def _run(a, names, dirs, run, sessions, t0):
                 rows[n].note = "web build failed (web.build.log)"
                 rows[n].logs.append(web_log)
             todo = []
+    retro = (retro_build(a, todo, dirs, run, logdir)
+             if todo and not (a.skip_build or a.no_flash) else None)
     zeros = [n for n in todo if not board.is_console(dirs[n])]
     with (serve_mirror(os.path.join(logdir, "mirror.log")) if zeros and not a.build_only
           else contextlib.nullcontext()):
@@ -962,7 +995,7 @@ def _run(a, names, dirs, run, sessions, t0):
                 for row in pool.map(lambda n: run_board(n, a, ctx), todo):
                     rows[row.name] = row
         ordered = ([r for n in names for r in [rows[n]] + rows[n].chaos]
-                   + pair_stage(a, ctx, rows, names))
+                   + pair_stage(a, ctx, rows, names) + ([retro] if retro else []))
     perf_gate(ordered)
     ok = all(r.ok for r in ordered)
     wall = time.monotonic() - t0

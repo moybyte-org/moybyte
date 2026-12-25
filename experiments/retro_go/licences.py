@@ -32,6 +32,22 @@ sys.path.insert(0, HERE)
 import build  # noqa: E402
 from tools import elf_cart  # noqa: E402
 
+
+def fetched(path):
+    """Whether a relative name is in one of fetch.sh's folders (`.src/`)."""
+    return path.startswith(".") and not path.startswith("..")
+
+
+def at(path):
+    """Where a file this module names is: a source fetch.sh got, else ours."""
+    return os.path.join(build.TREES if fetched(path) else HERE, path)
+
+
+def named(f):
+    """`at`'s other way: a file by the name this module has for it."""
+    got = os.path.relpath(f, build.TREES)
+    return got if fetched(got) else os.path.relpath(f, HERE)
+
 RG, CORE, PCSX = ".src/components/retro-go/", ".src/retro-core/components/", ".pcsx/components/pcsx/"
 
 # Where a path is from, the longest prefix first to match: the name SOURCE.txt
@@ -170,7 +186,7 @@ def files(module):
     for folder in ("sdk/src", "sdk/libc", "native/moy_gfx/libmoy"):     # what a native module links of the SDK
         for at, _, names in os.walk(os.path.join(build.ROOT, folder)):
             found |= {os.path.join(at, n) for n in names if n.endswith((".c", ".h", ".S"))}
-    return sorted(os.path.relpath(f, HERE) for f in found)
+    return sorted(map(named, found))
 
 
 def comments(path):
@@ -189,7 +205,7 @@ def licence(path):
     if best is None:
         return ("?", ["?"], ""), "no project here is known to have it"
     project, own, where = PROJECTS[best]
-    words = comments(os.path.join(HERE, path))
+    words = comments(at(path))
     bad = re.search(REFUSED, words, re.I)
     wrong = "it says \"%s\"" % words[max(0, bad.start() - 60):bad.end() + 60].strip() if bad else None
     if project == "Moybyte":                        # its comments speak of others' files
@@ -242,7 +258,7 @@ def unspoken():
 def notices():
     """LICENSES.txt: the texts the modules' licences ask a copy to carry."""
     def text(*path):
-        with open(os.path.join(HERE, *path)) as f:
+        with open(at(os.path.join(*path))) as f:
             return f.read().strip("\n")
 
     def comment(path, start):

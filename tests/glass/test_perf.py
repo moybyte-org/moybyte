@@ -207,9 +207,8 @@ def test_perf_p8_bench(board):
 def test_perf_retro_bench(board):
     """The Retro bench (tools/retro_bench.py): one homebrew ROM a system,
     opened with Retro and measured on the native tier, within its history
-    band; a system this checkout lacks a module or a ROM for is ABSENT,
-    its metrics None and gating nothing, and with none present the test
-    skips. What the console holds at the idle
+    band; a system this checkout lacks a module or a ROM for is ABSENT and
+    has no metrics, and with none present the test skips. What the console holds at the idle
     desk after the bench, against before, is a condition of the record."""
     import retro_bench
     st = perf.stage(board)
