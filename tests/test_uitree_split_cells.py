@@ -53,3 +53,27 @@ def test_the_last_cell_takes_the_rest_of_the_room_not_less(cells):
     first, last = cells[0], cells[2]
     gap = cells[1][0] - (first[0] + first[2])
     assert last[0] + last[2] - first[0] >= 3 * first[2] + 2 * gap - 1, cells
+
+
+def test_a_switch_s_one_node_is_the_cell_and_a_cell_s_canvases_keep_to_its_view(tmp_path):
+    """The shown case's split fills the switch's cell; a canvas a list in a
+    cell scrolls half out is clipped to what the cell shows of it."""
+    import uitree_app
+    import uitree_split_cells as F
+    ws = build_ws(tmp_path)
+    host = ui_draw.AppHost()
+    pg = uitree_app.hosted_page(F.switched, host, _Damage())
+    pg.open()
+    cv, th = ws.sys_canvas, ws.theme_colors
+
+    def frame():
+        F.SEEN.clear()
+        host.begin(cv, th, RECT, True, elsewhere=True)
+        pg.paint(0.0, cv, th, RECT, True)
+    frame()
+    assert host.box("press/0") == (RECT[0], RECT[1], 150, 40)
+    host.scroll_to("split split#0 1", 30)
+    frame()
+    top, foot = RECT[1] + 40, RECT[1] + RECT[3]
+    assert F.SEEN and any(row[1] < top for row in F.SEEN), F.SEEN
+    assert all(row[3] >= top and row[4] <= foot for row in F.SEEN), F.SEEN

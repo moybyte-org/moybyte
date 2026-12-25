@@ -528,7 +528,8 @@ page.
 out in a split, its own or one in a switch's shown case, has the band cut
 from its room). A split among a page's other rows, or in a group or a
 scroll, stands where they flow instead, as tall as its tallest cell (a
-column split its cells' sum), each cell a column.
+column split its cells' sum), each cell a column. A cell that is a switch
+whose shown case holds one node is laid out as that node.
 
 **Groups and splits.** `ui.group("", look="card")` lays its rows on a card
 (as a split's cell, the cell is the card), and `look="rules"` parts its rows

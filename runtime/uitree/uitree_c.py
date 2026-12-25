@@ -1224,11 +1224,22 @@ class CEngine(Engine):
             self.q.append((act, (ev,), "pointer down on canvas %r" % key))
             if self.pointer_down():
                 self._held = hit
+                self._press_at = (px, py)
             else:
                 self.q.append((act, (S.Ev("up", ev.x, ev.y, "touch", row),), "pointer up on canvas %r" % key))
             self._damage.all()
             return True
         return Engine.point(self, px, py, click)
+
+    def give_press(self):
+        """The press a canvas holds given to the page from where it began:
+        the list the canvas stands in scrolls with it, and the canvas hears
+        no more of it."""
+        if self._held is None:
+            return
+        self._held = None
+        p = self._press_at
+        Engine.point(self, p[0], p[1], True)
 
     def _canvas_under(self, px, py):
         """(key, action, rect, row) of the canvas with pointer= the last

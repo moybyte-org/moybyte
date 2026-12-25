@@ -3297,6 +3297,22 @@ static void flow_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k,
 static void place_at(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row,
                      const int32_t r[4]);
 
+// A split's cell `g`: a switch whose shown case is one node is that node, laid out as if it stood there.
+static int cell_node(uit_t *e, int g)
+{
+    while (NODE(g)->kind == UIT_SWITCH) {
+        int cs = uit_case_of(e, g), one = -1, n = 0;
+        if (cs >= 0) {
+            KIDS(cs, k)
+            one = k, n++;
+        }
+        if (n != 1)
+            return g;
+        g = one;
+    }
+    return g;
+}
+
 static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model,
                                      int row)
 {
@@ -3319,7 +3335,7 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
     int kids[SPLIT_CELLS], nk = 0;
     KIDS(k, g)
     if (nk < SPLIT_CELLS && uit_shown(e, g, model, row))
-        kids[nk++] = g;
+        kids[nk++] = cell_node(e, g);
     int32_t over = 0;
     if (across)
         fit_spans(e, c, s, kids, nk, model, row, spans, nz, r[3]);
@@ -5039,7 +5055,7 @@ static UIT_OWN_FRAME void draw_canvas(uit_t *e, moy_ui_ctx_t *c, const moy_ui_si
         put_cell(e, k, model, row, at); // in a list's body: its row's (`uit_rect`'s ROWKEY/KEY)
     canvas_drew(e, k);
     if (e->draw_fn && !c->pa_none) {
-        if (e->in_scroll) {
+        if (e->in_scroll || e->in_cell) {
             if (c->pic_clip.w <= 0 || c->pic_clip.h <= 0
                 || c->pa_box.y + c->pa_box.h <= c->pic_clip.y
                 || c->pa_box.y >= c->pic_clip.y + c->pic_clip.h)
@@ -6890,7 +6906,7 @@ static void draw_canvas_at(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, in
     put_rect(e, k, at);
     canvas_drew(e, k);
     if (e->draw_fn && !c->pa_none) {
-        if (e->in_scroll) {
+        if (e->in_scroll || e->in_cell) {
             if (c->pic_clip.w <= 0 || c->pic_clip.h <= 0
                 || c->pa_box.y + c->pa_box.h <= c->pic_clip.y
                 || c->pa_box.y >= c->pic_clip.y + c->pic_clip.h)
