@@ -154,7 +154,8 @@ flashed it), the tree that measured, how long the stage took, the conditions
 (WiFi holders), the protocol and each metric's value, unit, sample count and
 samples. It is
 appended to `~/.cache/moybyte-perf/<board>.jsonl` (MOYBYTE_PERF_DIR moves the
-directory), outside the repo because the numbers are this machine's boards',
+directory), a metric that is the last record's to the digit by its name alone
+(`same`, which `history` fills in), outside the repo because the numbers are this machine's boards',
 and written to `--out`, the pass's log dir.
 
 THE PROTOCOL. How the board got to its measurement, because a board measures
