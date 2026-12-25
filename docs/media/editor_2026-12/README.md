@@ -620,12 +620,14 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   placement on the level's scene (Moy's stamp moves the level's one start).
   The page is a 24 px grid a drag pans; under the keys a ring is the cell
   ↵ stamps on, which the arrows move, held ones running to the level's edge
-  (a fresh press there moves the focus on). A new level is no undo step: it can widen the map, which
-  moves every cell an earlier step names, so the map's steps go. Wider
-  and narrower beside the page set the level's width, the cart's setting
-  `screens<n>` (an undo step of Junior's, `JuniorMap.widen`); the first
+  (a fresh press there moves the focus on). Wider and narrower beside the
+  page set the level's width, the cart's setting `screens<n>`; the first
   width moves the level to its home under the one-screen levels
-  (`JuniorMap.home`, docs/junior_learning_2026-12.md §6.1).
+  (`JuniorMap.home`, docs/junior_learning_2026-12.md §6.1). A new level, a
+  level taken away and a width are undo steps of Junior's, each the level
+  before and after (`JuniorMap.add_level`, `drop_level`, `widen`). The map
+  grown for one keeps its own steps, each cell they name where it stands
+  in the wider map (`MapEditor.grow`).
 - **Paint** (`runtime/editors/junior_paint.py`) paints through a
   `PaintEditor` of its own over the cart's sheet: a stroke or a fill is
   one of its steps. Its drawers are the Map's: a stamp picks the picture

@@ -108,7 +108,7 @@ _MUSIC = ("chord", "beat", "drum", "inst", "drums", "hear", "mrule", "ready", "c
           "rgo", "rhear", "rkeep", "ragain")
 _WORDY = ("solid", "counter", "chow", "cnew", "cpicked", "tile", "pick", "ptool", "mirror",
           "pic", "chord", "inst", "drums", "hear", "ready", "clip", "rec", "stamp", "drawer",
-          "new", "eye", "moveto", "wide")
+          "new", "eye", "moveto", "wide", "dropl")
 # The stamps a drag carries onto a drawer's tab (`Kinds.move`).
 _CARRIED = ("stamp", "pic")
 DRAG = 12                       # a stamp's press moving this far carries it
@@ -368,11 +368,6 @@ class Junior:
         for v in (self._map, self._paint, self._music):
             if v is not None:
                 v.commit()
-
-    def dropped(self, kind):
-        """Undo and Redo forget the steps of `kind` (a map grown wider)."""
-        self._done = [e for e in self._done if e[0] != kind]
-        self._undone = [e for e in self._undone if e[0] != kind]
 
     def play_level(self, n):
         """The frame plays level `n` from its start."""
@@ -783,10 +778,18 @@ class Junior:
         if kind == "level":
             n = t[1]
             if n < 0:
-                n = self.mapview().add_level()
-                if n is None:
+                got = self.mapview().add_level()
+                if got is None:
                     return
+                n = got[1]
+                self.did(got, restart=False)
             self.play_level(n)
+            return
+        if kind == "dropl":
+            got = self.mapview().drop_level()
+            if got is not None:
+                self.did(got, restart=False)
+                self.play_level(got[1] - 1)
             return
         if kind == "stamp":
             self.mapview().stamp = t[1]
@@ -1135,7 +1138,7 @@ class Junior:
             k = self.kinds()
             w = k.word(t[1]) if t[0] == "stamp" else K.WORD[t[1]]
             return "new " + w if t[0] == "new" else w
-        if t[0] in ("eye", "wide"):
+        if t[0] in ("eye", "wide", "dropl"):
             return self.mapview().word(t)
         if t[0] == "solid":
             return "solid: on" if self.kinds().solid(t[1]) else "solid: off"

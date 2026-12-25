@@ -276,6 +276,23 @@ def save_scene(cart, name, text):
         follow_blocks(cart, cart.get("src") or "")      # a fuller scene asks more of its world
 
 
+def drop_scene(cart, name):
+    """Scene `name`'s file removed and the manifest no longer listing it."""
+    path = cart["path"] + "/manifest.json"
+    man = json.loads(_read_recover(path))
+    scenes = (vendor(man).get("assets") or {}).get("scenes") or []
+    if name in scenes:
+        scenes.remove(name)
+        _write_atomic(path, json.dumps(man))
+    cart["scene_names"] = [n for n in cart.get("scene_names") or () if n != name]
+    if isinstance(cart.get("scenes"), dict):
+        cart["scenes"].pop(name, None)
+    try:
+        _remove(cart["path"] + "/" + SCENES_DIR + "/" + name + SCENE_EXT)
+    except OSError:
+        pass
+
+
 # --- sibling stores ----------------------------------------------------------
 #
 # System-state documents live BESIDE the carts dir (one level up from `root`), so

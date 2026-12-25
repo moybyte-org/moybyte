@@ -844,6 +844,28 @@ class MapEditor(OpHistoryMixin):
         self._hist.clear()
         self.sel = None
 
+    def grow(self, w, h):
+        """The map at least `w` x `h` cells, its undo and redo steps kept:
+        each cell they name is where it stands in the grown map."""
+        tm = self.tilemap
+        ow, oh = tm.w, tm.h
+        w, h = max(w, ow), max(h, oh)
+        if (w, h) == (ow, oh):
+            return
+        self._hist_before()
+        tm.resize(w, h)
+        pad = "00" * (w - ow)
+
+        def grown(blob):
+            return "".join(blob[y * ow * 2:(y + 1) * ow * 2] + pad for y in range(oh)) \
+                + "00" * (w * (h - oh))
+
+        def moved(op):
+            if op[0] == "snap":
+                return ("snap", w, h, grown(op[3]), grown(op[4])) if tuple(op[1:3]) == (ow, oh) else op
+            return [(e[0] // ow * w + e[0] % ow, e[1], e[2]) for e in op]
+        self._hist.rewrite(moved)
+
     def stamp_span(self):
         """The (tw, th) tile block the current brush stamps: `size` clamped
         independently to what fits the sheet right of / below tile n -- the SAME

@@ -283,6 +283,17 @@ class History(object):
 
     # -- undo / redo -----------------------------------------------------------
 
+    def rewrite(self, fn):
+        """Every op held replaced by `fn(op)`: the document's own addresses
+        moved (a map grown wider)."""
+        new = {}                        # an op waiting for flush is the undo stack's own
+        for ops in (self._undo, self._redo, self._pending):
+            for i in range(len(ops)):
+                k = id(ops[i])
+                if k not in new:
+                    new[k] = (ops[i], fn(ops[i]))
+                ops[i] = new[k][1]
+
     def can_undo(self):
         return bool(self._undo)
 

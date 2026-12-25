@@ -1416,8 +1416,8 @@ def test_a_new_level_comes_with_ground_a_start_and_a_flag_and_plays(jmap):
 def test_wider_moves_the_level_home_and_plays_it_wide_and_undo_takes_it_back(jmap):
     """Wider beside the level's page makes it a screen wider: the first time
     its cells and things move to its home, the new screens with ground
-    across their foot; the game plays it wide from there. Undo takes the
-    width back and the level stays home, one screen wide."""
+    across their foot; the game plays it wide from there. Undo puts it back
+    on its screen as it was."""
     ws, drv = jmap
     j = _j(ws)
     m = j.mapview()
@@ -1443,12 +1443,17 @@ def test_wider_moves_the_level_home_and_plays_it_wide_and_undo_takes_it_back(jma
     ws.editor_app.save_current()
     cfg = json.loads(open(ws.cart["path"] + "/config.json").read())
     assert cfg == {"screens2": 2}
-    # Undo: a screen again, at home; Redo: wide again
+    # Undo: its screen as it was; Redo: wide again
     _tap(ws, drv, lambda t: t == ("undo", False))
-    assert m.screens(1) == 1 and m.origin(1) == (60, 30) and j.tab == "map"
+    assert m.screens(1) == 1 and m.origin(1) == (20, 0) and j.tab == "map"
+    assert [[tm.mget(20 + cx, cy) for cx in range(20)] for cy in range(15)] == slot
+    assert sorted((a["tag"], a["x"], a["y"]) for a in m.scene(1).rows) == starts
+    assert all(tm.mget(60 + cx, 30 + cy) < 0 for cx in range(60) for cy in range(15))
     assert m.flash[:3] == (1, 19, 12)
     _frames(ws, drv, 3)
-    assert (ws.ns["level_x"], ws.ns["level_w"]) == (480, 160)
+    assert (ws.ns["level_x"], ws.ns["level_w"]) == (160, 160)
+    ws.editor_app.save_current()
+    assert json.loads(open(ws.cart["path"] + "/config.json").read()) == {}
     _tap(ws, drv, lambda t: t == ("undo", True))
     assert m.screens(1) == 2
     # wider to the most, then narrower
@@ -1458,6 +1463,72 @@ def test_wider_moves_the_level_home_and_plays_it_wide_and_undo_takes_it_back(jma
     assert m.screens(1) == 2 and m.origin(1) == (60, 30)
     _frames(ws, drv, 3)
     assert ws.ns["level_w"] == 320
+
+
+def test_a_new_level_and_a_width_are_undo_steps_and_keep_the_steps_before_them(jmap):
+    """The map grows for each; a cell put before is still Undo's after both,
+    on the cell it was put on, and Redo brings all three back."""
+    ws, drv = jmap
+    j = _j(ws)
+    m = j.mapview()
+    tm = ws.run.project.tilemap
+    j.play_level(2)
+    first = bytes(tm.cells[:tm.w])
+    m.stamp = 17
+    j.stamp_at((5, 4))
+    j.play_level(6)
+    _frames(ws, drv, 2)
+    _tap(ws, drv, lambda t: t == ("level", -1))
+    assert m.count() == 8 and j.level == 7
+    _tap(ws, drv, lambda t: t == ("wide", 1))
+    assert m.screens(7) == 2 and tm.w == 120
+    ws.editor_app.save_current()
+    assert os.path.exists(ws.cart["path"] + "/scenes/level8.moyscene")
+    j.undo()
+    assert m.screens(7) == 1 and m.count() == 8 and m.origin(7) == m.screen(7)
+    j.undo()
+    assert m.count() == 7 and j.level == 6
+    j.undo()
+    x, y = m.origin(2)
+    assert tm.mget(x + 5, y + 4) < 0 and bytes(tm.cells[:len(first)]) == first
+    ws.editor_app.save_current()
+    assert not os.path.exists(ws.cart["path"] + "/scenes/level8.moyscene")
+    man = json.loads(open(ws.cart["path"] + "/manifest.json").read())
+    assert "level8" not in json.dumps(man)
+    for _ in range(3):
+        j.undo(True)
+    assert tm.mget(x + 5, y + 4) == 17 and m.count() == 8 and m.screens(7) == 2 and j.level == 7
+    ws.editor_app.save_current()
+    assert os.path.exists(ws.cart["path"] + "/scenes/level8.moyscene")
+
+
+def test_the_last_level_goes_in_its_bin_and_undo_brings_it_back(jmap):
+    ws, drv = jmap
+    j = _j(ws)
+    m = j.mapview()
+    assert ("dropl",) not in [t for _r, t in j._targets]    # not the last: no bin
+    j.play_level(6)
+    _frames(ws, drv, 2)
+    rows = m.scene(6).serialize()
+    cells = bytes(ws.run.project.tilemap.cells)
+    _shot(ws, "level-bin")
+    _tap(ws, drv, lambda t: t == ("dropl",))
+    assert m.count() == 6 and j.level == 5
+    assert m.tiles(6) == set()
+    _frames(ws, drv, 3)
+    assert ws.ns["level"] == 5 and ws.run.player.cart_error is None
+    ws.editor_app.save_current()
+    assert not os.path.exists(ws.cart["path"] + "/scenes/level7.moyscene")
+    j.undo()
+    assert m.count() == 7 and j.level == 6 and m.scene(6).serialize() == rows
+    assert bytes(ws.run.project.tilemap.cells) == cells
+    _frames(ws, drv, 3)
+    assert ws.ns["level"] == 6
+    while m.count() > 1:
+        j.play_level(m.count() - 1)
+        j.tap(("dropl",))
+    _frames(ws, drv, 2)
+    assert ("dropl",) not in [t for _r, t in j._targets] and m.drop_level() is None
 
 
 def test_keys_go_from_the_page_right_onto_wider(jmap):

@@ -312,7 +312,7 @@ class Kinds:
         tm = p.tilemap
         m = self.j.mapview()
         return (bytes(fl) if fl is not None else None,
-                bytes(tm.cells) if tm is not None else None,
+                (tm.w, tm.h, bytes(tm.cells)) if tm is not None else None,
                 [m.scene(n).serialize() for n in range(m.count())],
                 dict(self.made), set(self.kept))
 
@@ -325,8 +325,10 @@ class Kinds:
             p.flags[:] = fl
             self._save_flags()
         tm = p.tilemap
-        if cells is not None and tm is not None and len(cells) == len(tm.cells):
-            tm.cells[:] = cells
+        if cells is not None and tm is not None:
+            w, h, was = cells               # the map may have grown since
+            for y in range(min(h, tm.h)):
+                tm.cells[y * tm.w:y * tm.w + w] = was[y * w:(y + 1) * w]
             tm.dirty = True
             tm.gen += 1
         m = self.j.mapview()

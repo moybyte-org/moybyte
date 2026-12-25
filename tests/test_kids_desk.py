@@ -184,7 +184,7 @@ def test_every_level_of_a_new_game_plays_its_own_screen(tmp_path):
     ws, drv, j = _open_game(tmp_path)
     m = j.mapview()
     for n in range(1, 8):
-        assert m.add_level() == n
+        assert m.add_level()[:2] == ("level", n)
         assert m.scene(n).rows == [] and m.tiles(n) == set(), "no blank ground, no blank flag"
     for n in (0, 5, 6, 7):
         j.play_level(n)

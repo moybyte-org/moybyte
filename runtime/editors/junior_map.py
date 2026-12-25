@@ -3,9 +3,10 @@
 #   JuniorMap.origin  a level's first cell on the map: its screen, or its home once it has a width
 #   JuniorMap.home    where a level wider than a screen lives: a row of `most` screens
 #   JuniorMap.put     a stamp on a cell (a map tile or a scene's thing): the undo entry it made
-#   JuniorMap.step    Undo or Redo of an entry `put` or `widen` made: the cell it brought back
-#   JuniorMap.add_level  a new level: its map region and its scene
-#   JuniorMap.widen   a level a screen wider or narrower: its setting, the undo entry it made
+#   JuniorMap.step    Undo or Redo of an entry this page made: the cell it brought back
+#   JuniorMap.add_level  a new level: its map region and its scene, the undo entry
+#   JuniorMap.drop_level the last level gone, the undo entry
+#   JuniorMap.widen   a level a screen wider or narrower: its setting, the undo entry
 #   JuniorMap.draw    the page in the work area, its taps recorded on the Junior
 """Editor Junior's Map page (docs/media/editor_2026-12/README.md, "Map";
 docs/junior_learning_2026-12.md §6.1): the cart's levels as pages across
@@ -39,7 +40,7 @@ MapEditor and a SceneEditor a level; Junior's Undo walks them in the order
 the edits were made (`Junior.undo`)."""
 
 from editors_paint_map import MapEditor
-from editors_scene import SceneEditor
+from editors_scene import SceneEditor, parse_rows
 from ticks import _ticks_ms, _ticks_diff
 import junior_kinds as K
 
@@ -114,6 +115,10 @@ class JuniorMap:
         its screen in the rows of one-screen levels."""
         if self.most() > 1 and self._key(n) in self._config():
             return self.home(n)
+        return self.screen(n)
+
+    def screen(self, n):
+        """Level `n`'s screen in the rows of one-screen levels."""
         w, h = self.size()
         k = self.per_row()
         return (n % k) * w, (n // k) * h
@@ -222,7 +227,9 @@ class JuniorMap:
         p = self._project()
         for name in sorted(self._owed):
             got = self._se.get(name)
-            if got is not None:
+            if p.scenes.raw(name) is None:
+                p.drop_scene(name)          # a level taken away
+            elif got is not None:
                 p.commit_scene(name, got[0].serialize())
         self._owed = set()
         tm = p.tilemap
@@ -350,8 +357,9 @@ class JuniorMap:
         """Undo (or Redo) `entry`: the cell it brought back, (level, cx, cy),
         or None where its core had nothing to step."""
         kind, n = entry[0], entry[1]
-        if kind == "wide":
-            self._set_screens(n, entry[3] if redo else entry[2])
+        if kind == "level":
+            self._put_level(n, entry[3] if redo else entry[2])
+            n = min(n, self.count() - 1)
             return (n, self.cols(n) - 1, self.size()[1] - 3)
         if kind == "tile":
             me = self.editor()
@@ -380,29 +388,86 @@ class JuniorMap:
         self.flash = (got[0], got[1], got[2], _ticks_ms())
         self.show(got[1], got[2])
 
+    def _keep(self, n):
+        """What level `n` is, for `_put_level`: the cells of its screen and of
+        its home as far as the map reaches, its SceneEditor and that scene's
+        text (None for no level), and its width setting (None for none)."""
+        p = self._project()
+        tm = p.tilemap
+        w, h = self.size()
+        rects = [self.screen(n) + (w, h)]
+        if self.most() > 1:
+            rects.append(self.home(n) + (self.most() * w, h))
+        cells = []
+        for x, y, rw, rh in rects:
+            rw, rh = max(0, min(rw, tm.w - x)), max(0, min(rh, tm.h - y))
+            cells.append((x, y, rw, [bytes(tm.cells[cy * tm.w + x:cy * tm.w + x + rw])
+                                     for cy in range(y, y + rh)]))
+        name = scene_name(n)
+        text = p.scenes.raw(name)
+        return (cells, self._se.get(name) and self._se[name][0], text,
+                self._config().get(self._key(n)))
+
+    def _put_level(self, n, kept):
+        """Level `n` as `_keep` had it: its cells, its things under its own
+        SceneEditor, whose steps stay true, and its width."""
+        cells, se, text, wide = kept
+        p = self._project()
+        tm = p.tilemap
+        for x, y, rw, rows in cells:
+            for k, row in enumerate(rows):
+                at = (y + k) * tm.w + x
+                tm.cells[at:at + rw] = row
+        tm.dirty = True
+        tm.gen += 1
+        name = scene_name(n)
+        if text is None:
+            p.scenes.drop(name)
+            self._se.pop(name, None)
+        else:
+            p.scenes.put(name, text)
+            if se is None:
+                self._se.pop(name, None)
+            else:
+                se.rows[:] = parse_rows(text)
+                se.sel = None
+                self._se[name] = (se, text)
+        self._owed.add(name)
+        cfg = p.config
+        if wide is not None:
+            cfg[self._key(n)] = wide
+        elif cfg is not None:
+            cfg.pop(self._key(n), None)
+        self._cfg_owed = True
+
+    def _grow(self, w, h):
+        """The map at least `w` x `h` cells, the page's steps kept (the full
+        Editor's Map tab, whose steps name cells of the old one, begins its
+        own again)."""
+        tm = self._project().tilemap
+        if tm.w >= w and tm.h >= h:
+            return
+        self.editor().grow(w, h)
+        mu = getattr(self.ws, "map_ui", None)
+        full = getattr(mu, "mapedit", None) if mu is not None else None
+        if full is not None and full.tilemap is tm:
+            full.clear_history()
+
     def add_level(self):
         """A new last level: its region of the map (grown where it must be)
         and its scene, with what the cart has of a starter's level: the
         ground across its foot where its tiles are drawn, the hero at the
-        start and the flag at the end. Its index, or None at MAX_LEVELS. Not an
-        undo step: a map grown wider moves every cell an undo step names, so
-        the map's steps go."""
+        start and the flag at the end. The undo entry, ("level", n, before,
+        after), or None at MAX_LEVELS."""
         n = self.count()
         p = self._project()
         tm = p.tilemap
-        me = self.editor()
-        if n >= MAX_LEVELS or tm is None or me is None:
+        if n >= MAX_LEVELS or tm is None or self.editor() is None:
             return None
         w, h = self.size()
         x0, y0 = self.origin(n)
-        if tm.w < x0 + w or tm.h < y0 + h:
-            tm.resize(max(tm.w, x0 + w), max(tm.h, y0 + h))
-            me.clear_history()
-            mu = getattr(self.ws, "map_ui", None)
-            full = getattr(mu, "mapedit", None) if mu is not None else None
-            if full is not None and full.tilemap is tm:
-                full.clear_history()
-            self.j.dropped("tile")
+        self._grow(x0 + w, y0 + h)
+        was = self._keep(n)
         for t, cy in ((GRASS, y0 + h - 2), (EARTH, y0 + h - 1)):
             if not self.j.kinds().blank(t):
                 for cx in range(w):
@@ -422,73 +487,69 @@ class JuniorMap:
         p.scenes.put(name, text)
         self._se[name] = (SceneEditor(text), text)
         self._owed.add(name)
-        return n
+        return ("level", n, was, self._keep(n))
+
+    def can_drop(self, n):
+        """Whether level `n` can be taken away: the last of two or more."""
+        return n > 0 and n == self.count() - 1
+
+    def drop_level(self):
+        """The last level gone, its cells and things with it: the undo entry,
+        or None for a cart's only one."""
+        n = self.count() - 1
+        if not self.can_drop(n):
+            return None
+        self.scene(n)                   # its editor, for Undo to give back
+        was = self._keep(n)
+        gone = [(x, y, rw, [bytes(rw)] * len(rows)) for x, y, rw, rows in was[0]]
+        self._put_level(n, (gone, None, None, None))
+        return ("level", n, was, self._keep(n))
 
     def widen(self, n, d):
         """Level `n` a screen wider (`d` 1) or narrower (-1): its setting
-        set, and the undo entry it made, ("wide", n, before, after); None
-        where it is as wide, or as narrow, as it goes. The first width moves
-        the level to its home (`_move_home`). Narrower hides the last screen;
-        what is on it stays, and wider brings it back."""
+        set, and the undo entry it made; None where it is as wide, or as
+        narrow, as it goes. The first width moves the level to its home
+        (`_move_home`). Narrower hides the last screen; what is on it stays,
+        and wider brings it back."""
         most = self.most()
         if most < 2 or not (0 <= n < self.count()):
             return None
-        was = self.screens(n)
-        now = max(1, min(most, was + d))
-        if now == was:
+        now = max(1, min(most, self.screens(n) + d))
+        if now == self.screens(n) or self.editor() is None or self._project().config is None:
             return None
-        if self._key(n) not in self._config() and not self._move_home(n):
-            return None
-        self._set_screens(n, now)
-        return ("wide", n, was, now)
-
-    def _set_screens(self, n, v):
-        self._project().config[self._key(n)] = v
+        w, h = self.size()
+        hx, hy = self.home(n)
+        self._grow(hx + most * w, hy + h)
+        self.scene(n)
+        was = self._keep(n)
+        if self._key(n) not in self._config():
+            self._move_home(n)
+        self._project().config[self._key(n)] = now
         self._cfg_owed = True
+        return ("level", n, was, self._keep(n))
 
     def _move_home(self, n):
         """Level `n`'s cells and things moved from its screen to its home,
         the screen left empty, the home's other screens given the ground
-        across their foot that a new level has. Undo takes a width back and
-        leaves the level home, where one screen plays as its screen did; the
-        map's steps go, as a new level's do, and the level's things' with
-        its scene's history."""
-        p = self._project()
-        tm = p.tilemap
-        me = self.editor()
-        if tm is None or me is None or getattr(p, "config", None) is None:
-            return False
+        across their foot that a new level has."""
+        tm = self._project().tilemap
         w, h = self.size()
-        x0, y0 = self.origin(n)
+        x0, y0 = self.screen(n)
         hx, hy = self.home(n)
-        ww = self.most() * w
-        if tm.w < hx + ww or tm.h < hy + h:
-            tm.resize(max(tm.w, hx + ww), max(tm.h, hy + h))
+        foot = [-1 if self.j.kinds().blank(t) else t for t in (GRASS, EARTH)]
         for cy in range(h):
-            for cx in range(ww):
-                t = tm.mget(x0 + cx, y0 + cy) if cx < w else (
-                    GRASS if cy == h - 2 else EARTH if cy == h - 1 else -1)
+            for cx in range(self.most() * w):
+                t = tm.mget(x0 + cx, y0 + cy) if cx < w else foot[cy - h] if cy >= h - 2 else -1
                 tm.mset(hx + cx, hy + cy, t)
                 if cx < w:
                     tm.mset(x0 + cx, y0 + cy, -1)
-        for t in (GRASS, EARTH):
+        for t in foot:
             self._solid(t)
-        me.clear_history()
-        mu = getattr(self.ws, "map_ui", None)
-        full = getattr(mu, "mapedit", None) if mu is not None else None
-        if full is not None and full.tilemap is tm:
-            full.clear_history()
-        self.j.dropped("tile")
         se = self.scene(n)
         for r in se.rows:
             r["x"] += (hx - x0) * 8
             r["y"] += (hy - y0) * 8
-        text = se.serialize()
-        name = scene_name(n)
-        p.scenes.put(name, text)
-        self._se[name] = (SceneEditor(text), text)
-        self._owed.add(name)
-        return True
+        self._wrote(n)
 
     # -- the pointer ------------------------------------------------------------
 
@@ -605,7 +666,8 @@ class JuniorMap:
         # they are more than fit
         tg = THUMB_GAP * u
         ew = EYE_W * u
-        total = n + (1 if n < MAX_LEVELS else 0)
+        drop = self.can_drop(level)
+        total = n + (1 if n < MAX_LEVELS or drop else 0)
         tw = max(THUMB_MIN * u, min(THUMB_W * u, (w - ew - tg * total) // total))
         fit = max(1, (w - ew) // (tw + tg))
         first = max(0, min(level - 1, total - fit))
@@ -613,8 +675,15 @@ class JuniorMap:
         for k in range(first, min(total, first + fit)):
             r = (x + (k - first) * (tw + tg), y, tw, THUMB_H * u)
             if k == n:
-                self._new_page(cv, th, r, u, sh, sky)
-                j._target(r, ("level", -1), pages)
+                if drop:                    # the last level open: a bin under the new page
+                    b = (r[0], r[1] + r[3] - 40 * u, tw, 40 * u)
+                    r = (r[0], r[1], tw, r[3] - 46 * u)
+                    cv.rrect(b[0], b[1], b[2], b[3], 12 * u, th["surface_alt"], th["danger"], 2 * u)
+                    j.small(cv, "trash", b, th["danger"])
+                    j._target(b, ("dropl",), pages)
+                if n < MAX_LEVELS:
+                    self._new_page(cv, th, r, u, sh, sky)
+                    j._target(r, ("level", -1), pages)
             else:
                 self._page_thumb(cv, th, k, r, u, sh, k == level, sky)
                 j._target(r, ("level", k), pages)
@@ -674,6 +743,8 @@ class JuniorMap:
             return "show me: on" if self.show_me else "show me: off"
         if t[0] == "wide":
             return "wider" if t[1] > 0 else "narrower"
+        if t[0] == "dropl":
+            return "take level away"
         return None
 
     def _wide(self, cv, th, x, y, n, most, u, row):

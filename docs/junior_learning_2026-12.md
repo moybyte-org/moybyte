@@ -899,10 +899,11 @@ them.
   cells and things move from its screen to its **home**, a row of three
   screens below the one-screen levels (two homes to a row of the map, from
   the third row of screens: level n's at column (n mod 2) × 60, row (2 +
-  n div 2) × 15). The screen it left is empty. It stays home: Undo and
-  narrower make it one screen wide there, where it plays as it did. The
-  move drops the map's undo steps, as a new level does, and the level's
-  things' steps.
+  n div 2) × 15). The screen it left is empty. It stays home: narrower
+  makes it one screen wide there, where it plays as it did. Undo of the
+  first width puts it back on its screen.
+- **A new level is one undo step,** and so is taking the last one away: while
+  it is open, a bin stands under the dashed page. A cart keeps its first.
 - **A level's width is the cart's setting** `screens<n>` (the cart's
   `config.json`, beside the Make it mine values), which the starter's code
   reads with the `setting` block when the level starts. A level without
