@@ -134,7 +134,7 @@ def test_toast_renders(tmp_path):
     ws = _ws(tmp_path)
     drv = host_app.ConsoleDriver(ws)
     ws.launcher.sel = 0
-    ws.open()                                # raises the "First Steps" banner
+    ws.ach.award("first_open")               # raises the "First Steps" banner
     settle_badges(ws)                        # ...through the achievements process
     assert ws.ach.toast is not None
     assert ws.toast_until                   # the unlock armed the shell overlay
@@ -273,7 +273,10 @@ def test_konami_egg_fires_and_awards(tmp_path):
         _press(drv, b)
     assert ws.ach.has(A.SYSTEM, "konami")    # hidden "Secret Coder" awarded
     assert (A.HEAD_SECRET, "Secret Coder", "spark", True) in armed
-    drv.frame(1 / 30)                        # the banner and its confetti render
+    ws.home.go_home()                        # its last key, A, opened a game: it waited
+    for _ in range(6):
+        drv.frame(1 / 30)                    # the banner and its confetti render
+    assert ws.toast_until and ws.ach.toast[1] == "Secret Coder"
     assert probe.distinct_pixels_in(drv.rgb888(), 3) > 4
     # Found a second time: nothing shows -- no banner, no beep.
     del armed[:]
@@ -359,9 +362,9 @@ def test_a_settled_achievements_page_paints_nothing(tmp_path):
     assert bytes(ws.sys_canvas._buf) == before
 
 
-def test_the_unlock_banner_over_a_game_sits_at_the_glass_top(tmp_path):
-    """Over a fullscreen game, which has no bar, the banner's card stands at
-    the glass's top centre; over the home, under the bar."""
+def test_the_unlock_banner_stands_under_the_bar_and_over_no_game(tmp_path):
+    """Over the home the banner's room starts under the bar; over a
+    fullscreen game it draws nothing."""
     ws = _ws(tmp_path)
     got = []
     real = ws.notices.paint_banner
@@ -376,7 +379,8 @@ def test_the_unlock_banner_over_a_game_sits_at_the_glass_top(tmp_path):
         for _ in range(3):
             ws.frame(1 / 30)
         assert not ws.running_cart_shows_bar() and ws.wm.top_is_player()
+        del got[:]
         ws.notices._draw_toast()
-        assert got[-1][:3] == (0, 6, ws.sys_canvas.w)
+        assert got == []
     finally:
         del ws.notices.paint_banner

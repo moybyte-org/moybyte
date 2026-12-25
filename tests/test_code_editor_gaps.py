@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parent.parent
 import canvas_probe as probe  # noqa: E402  (pixel-width-agnostic "it drew" probes)
 from ws_helpers import device_frames as _dframe  # noqa: E402
 import pytest
+
+from runtime import host_app
 from ws_helpers import boot_on_fixture, hold_ticks, settle_badges
 
 @pytest.fixture(autouse=True)
@@ -308,22 +310,27 @@ def test_typing_after_bare_anchor_keeps_all_chars():
 # ---------------------------------------------------------------------------
 
 def _ws(tmp_path, **kw):
-    from runtime import host_app
     ws = host_app.build_workstation(str(tmp_path / "carts"), **kw)
     ws.launcher.sel = 0
     ws.open()
-    # the opening's "First Steps" banner stays up, so every frame draws, but
-    # draws nothing over the lines these tests read
     settle_badges(ws)
-    ws.ach.toast = None
     return ws
+
+
+class _Drawing(host_app.ConsoleDriver):
+    """A driver whose every frame draws: these tests move the editor's state
+    under it."""
+
+    def frame(self, dt):
+        self.ws.mark_dirty()
+        super().frame(dt)
 
 
 def _enter_code(ws):
     from runtime import host_app
     ws.screen = "menu"
     ws.text.set_menu_view("code")
-    return host_app.ConsoleDriver(ws)
+    return _Drawing(ws)
 
 
 def _tap(drv, x, y):
@@ -1122,7 +1129,8 @@ def test_a_flung_code_view_coasts_on_frames_its_gate_paints(tmp_path, monkeypatc
     now = [100000]
     hold_ticks(monkeypatch, now)
     ws = _ws(tmp_path)
-    drv = _enter_code(ws)
+    _enter_code(ws)
+    drv = host_app.ConsoleDriver(ws)  # its gate its own
     ws.editor.set_text("\n".join("line %d = %d" % (i, i * 7) for i in range(300)))
 
     settle_badges(ws)

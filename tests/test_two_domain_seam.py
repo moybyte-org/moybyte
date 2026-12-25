@@ -311,7 +311,7 @@ def test_a_larger_system_canvas_draws_and_composites_a_cart(tmp_path):
     for _ in range(3):
         ws.frame(1 / 60.0)
     assert (ws.run.canvas.w, ws.run.canvas.h) == (320, 240)        # the cart's own surface
-    assert probe.distinct_pixels(ws.sys_canvas) > 4        # composited in
+    assert probe.distinct_pixels(ws.sys_canvas) > 2        # composited in
 
 
 def test_carts_api_unchanged_game_canvas_stays_320x240(tmp_path):

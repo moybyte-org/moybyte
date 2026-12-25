@@ -1997,6 +1997,7 @@ def _reference(desk, tab):
     pane = ("sprites", "sounds", "maps", "log")
     d._tabs[pane] = pane.index(tab)
     ws.editor.row, ws.editor.col = 0, 0
+    d._host.owed = True                          # whole: the tab turned under the page
     ws.mark_dirty()
     drv.frame(DT)
     return ws, drv, d

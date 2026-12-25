@@ -27,6 +27,8 @@ from status_items import ITEMS as _ITEMS
 import achievements as _ach
 
 
+BADGE_READ_MS = 1500    # a badge banner up this long was read
+PILL_W, PILL_H = 320, 30    # the badge's one line in a desk bar: the least room for it, its height
 # The banners' pages (`Notices.paint_banner`) and the overlays' (`paint_overlay`):
 # each its own, so each keeps its words.
 UNLOCK, NOTICE, NOTE, LOADING, TIP, SAVER = 0, 1, 2, 3, 4, 5
@@ -101,6 +103,9 @@ class Notices:
         self._was = [0, 0, 0, 0]        # the toolkit's target, given back after a paint
         self._rects = [None] * _PAGES   # each page's room, kept while it stands
         self._cards = [None] * _PAGES   # ...and its toast's rect, kept while its words do
+        self.badges = []                # the badges found and not shown yet (`badge_step`)
+        self._line = ""                 # the badge banner's words on one line...
+        self._pill = None               # ...where it stands in a bar, else None
 
     def load_achievements(self):
         """(Re)start the achievements process (runtime/system/achievements.py,
@@ -127,23 +132,81 @@ class Notices:
         return y * 10000 + m * 100 + d if y >= 2020 else 0
 
     def achievement_unlocked(self, badge):
-        """A fresh unlock's EFFECTS: arm the banner over `badge`, (head,
-        title, icon, secret), then celebrate with a short rising beep when
-        audio is wired (#21, rev-3 event push). The achievements process's
-        notification brings it (`_note_shown`).
+        """A fresh unlock, `badge` (head, title, icon, secret): its banner
+        shows now, over the one up, or where it would cover a game or a
+        control waits for a place (`badge_step`). The achievements process's notification brings
+        it (`_note_shown`)."""
+        if self.badges or self.badge_room() is None:
+            self.badges.append(badge)
+        else:
+            self._show_badge(badge)
+
+    def badge_step(self):
+        """The badge banner kept off games and controls: asked while one is
+        up or waits. The next one waiting goes up once `badge_room` has a
+        place; one up whose place went (a game resumed) comes down, and
+        waits again unless it was up long enough to be read. One whose time
+        is over asks for the frame without it."""
+        ws = self.ws
+        now = _ticks_ms()
+        up = ws.toast_until and _ticks_diff(ws.toast_until, now) > 0
+        if ws.toast_until and not up:
+            ws.toast_until = 0
+            ws.mark_dirty()
+        place = self.badge_room() if up or self.badges else None
+        if up and place is None:
+            if _ticks_diff(now, ws.toast_at) < BADGE_READ_MS:
+                self.badges.insert(0, ws.ach.toast)
+            ws.toast_until = 0
+            ws.mark_dirty()
+            _ch._moy_play().chrome_toast_arm("", "", "", False, 0)
+        elif self.badges and not up and place is not None:
+            self._show_badge(self.badges.pop(0))
+            ws.mark_dirty()
+
+    def badge_room(self):
+        """Where the badge banner stands over what is up, (x, y, w, h), its
+        foot the banner's; None where it would cover a game in play or a
+        control: over a running game, under a pause card with no room below
+        it, and in an Editor whose bar has no free stretch. In one that has
+        (Editor Junior's, `row_gap`) it is one line there (`_pill`)."""
+        ws = self.ws
+        wm = ws.wm
+        cv = ws.sys_canvas
+        self._pill = None
+        if ws.pause.open:
+            desk = _desk_class()
+            fs = ws.layout.fs
+            gap = 12 if desk else 6 * fs
+            box = ws.pause.box()
+            top = cv.h if box is None else box[1] + box[3] + gap
+            h = cv.h - gap - top
+            return self.room(UNLOCK, 0, top, cv.w, h) if h >= (64 if desk else 44 * fs) else None
+        if wm.input_kind() == "menu":
+            r = wm.row_gap("menu")
+            if r is None or r[2] < PILL_W:
+                return None
+            self._pill = self._line
+            return self.room(LOADING, r[0], r[1] + (r[3] - PILL_H) // 2, r[2], PILL_H)
+        if wm.top_is_player() and not ws.run.player.is_app():
+            return None
+        top = self._note_top()
+        return self.room(UNLOCK, 0, top, cv.w, self._toast_foot() - top)
+
+    def _show_badge(self, badge):
+        """Arm the banner over `badge`, then celebrate with a short rising
+        beep when audio is wired (#21, rev-3 event push).
 
         The deadline is written HERE, at the unlock, rather than polled per frame off
         the object -- `animating` and the WM's overlay signature read the flat
-        field and never call into `ach` on the frame path. There is no banner
-        QUEUE to preserve: each unlock overwrites the payload, so a second unlock
-        inside the window replaces the banner and extends the deadline, which is
-        exactly what a later write to this field does. A badge found again
+        field and never call into `ach` on the frame path. A badge found again
         awards nothing, so it reaches neither the banner nor the beep.
 
         The deadline is armed BEFORE the beep so a silent (or broken) backend
         cannot cost the kid the banner; the beep itself is best-effort."""
         ws = self.ws
         t = ws.ach.toast = badge
+        self._line = "%s %s" % (t[0], t[1])
         now = _ticks_ms()
         ws.toast_at = now
         ws.toast_until = now + TOAST_MS
@@ -351,37 +414,33 @@ class Notices:
                                  notice_icon(kind))
 
     def _draw_toast(self):
-        """The badge banner over whatever is up (`ach.toast`), at the foot of
-        the glass, where the top is busier: over the hint strip on a
-        handheld whose input has keys, at the glass's foot over a fullscreen
-        game. Its shine crosses it as it comes, and a secret's bursts
+        """The badge banner (`ach.toast`) where `badge_room` puts it: at the
+        foot of the glass, where the top is busier, over the hint strip on a
+        handheld whose input has keys; under a pause card; one line in Editor
+        Junior's bar. Its shine crosses it as it comes, and a secret's bursts
         confetti from its edges (achievements.py names the heads and the
         entrance's span)."""
         ws = self.ws
         t = ws.ach.toast
-        if t is None:
+        place = self.badge_room()
+        if t is None or place is None:
             return
-        cv = ws.sys_canvas
-        top = self._note_top()
+        if self._pill is not None:
+            self.paint_banner(LOADING, place, self._pill, "", t[2])
+            return
         el = _ticks_diff(_ticks_ms(), ws.toast_at)
         burst = 255 if el >= _ach.BURST_MS else max(1, el * 255 // _ach.BURST_MS)
-        self.paint_banner(UNLOCK, self.room(UNLOCK, 0, top, cv.w, self._toast_foot() - top), t[0], t[1],
-                          t[2], burst, bool(t[3]))
+        self.paint_banner(UNLOCK, place, t[0], t[1], t[2], burst, bool(t[3]))
 
     def _toast_foot(self):
         """Where the badge banner's foot stands: a gap over the content's
-        foot (the glass's over a fullscreen game), and on a handheld whose
-        input has keys over its hint strip too."""
-        ws = self.ws
-        lay = ws.layout
-        desk = _desk_class()
-        gap = 12 if desk else 6 * lay.fs
-        wm = ws.wm
-        if (wm.top_is_player() and getattr(wm, "mode", None) != "desktop"
-                and not ws.running_cart_shows_bar()):
-            return ws.sys_canvas.h - gap
-        foot = lay.cy + lay.ch - gap
-        if not desk and _ui_draw.hint_kind() != "touch":
+        foot, and on a handheld whose input has keys over its hint strip
+        too."""
+        lay = self.ws.layout
+        if _desk_class():
+            return lay.cy + lay.ch - 12
+        foot = lay.cy + lay.ch - 6 * lay.fs
+        if _ui_draw.hint_kind() != "touch":
             foot -= _ui_draw.metrics("value_row")[_VR_HINTS] * lay.fs
         return foot
 

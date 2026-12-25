@@ -151,6 +151,7 @@ def test_the_tdeck_opens_a_song_on_its_four_lanes(tmp_path):
     ws.run.audio.bank.music[:] = []
     mu.build()
     for _ in range(3):
+        ws.mark_dirty()
         drv.frame(DT)
     assert mu.s.mode == "sounds" and mu.page.rect_of("chip_row") is not None
 

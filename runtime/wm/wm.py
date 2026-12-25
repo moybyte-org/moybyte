@@ -303,6 +303,11 @@ class FullscreenStackWM:
         windows (`WindowedWM.band_span`)."""
         return None
 
+    def row_gap(self, kind):
+        """The free stretch of a full-screen window's row; this WM has no
+        windows (`WindowedWM.row_gap`)."""
+        return None
+
     def cursor_shape(self):
         """The pointer's shape where it is not the arrow; this WM resizes
         nothing (`WindowedWM.cursor_shape`)."""
@@ -503,12 +508,14 @@ class FullscreenStackWM:
         the caller may extend. The GAME-domain perf HUD (bit 2) is per-tier."""
         ws = self.ws
         overlays = []
-        if sig & 32:
+        if sig & (32 | 512) == 32:
             overlays.append(ws.toast_layer)
         if sig & 64:
             overlays.append(ws.sysmenu_layer)
         if sig & 512:
             overlays.append(ws.pause_layer)
+            if sig & 32:                # beneath the card, on the dimmed game
+                overlays.append(ws.toast_layer)
         if sig & 128:
             overlays.append(ws.about_layer)
         if sig & 1024:

@@ -2794,6 +2794,9 @@ def _desk_with_three(ws, drv):
     ws.spine.open_app(ws.app("handbook"))
     ws.home.change_selected()
     drv.frame(1 / 30)
+    settle_badges(ws)                   # none waits for the Editor to go
+    ws.toast_until = 0
+    drv.frame(1 / 30)
     assert ws.wm.z_order == ["settings", "handbook", "menu"]
     return {k: ws.wm.windows[k] for k in ws.wm.z_order}
 
@@ -2866,14 +2869,10 @@ def test_the_x_leaves_console_mode_with_the_windows_unrendered(tmp_path, monkeyp
 def test_the_x_back_is_a_full_repaint_in_every_buffer(tmp_path):
     """The home's X on a triple-buffered root: the windows come back
     stamped, the focused one's content held (§14.1), and every buffer
-    equals a full repaint of the desk they make. The banner of the badge
-    the opening found stands still, its shine across: a shine moves with
-    the clock, which a repaint after the frames cannot hold."""
-    from runtime import achievements
+    equals a full repaint of the desk they make."""
     ws = _ws(tmp_path)
     drv = _drv(ws)
     _desk_with_three(ws, drv)
-    ws.toast_at -= achievements.BURST_MS
     ring = _Ring(ws, 3)
     for _ in range(3):
         ws.mark_dirty()
@@ -2881,7 +2880,9 @@ def test_the_x_back_is_a_full_repaint_in_every_buffer(tmp_path):
     ws.home.open_library()
     ring.settle(drv, 4)
     ws.home.open_desk()
-    ring.settle(drv, 4)
+    for _ in range(4):
+        ws.mark_dirty()
+        ring.frame(drv)
     seen = list(ring.bufs)
     assert seen == ring.full(drv)
 

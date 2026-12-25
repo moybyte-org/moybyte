@@ -321,7 +321,8 @@ def settle_badges(ws=None):
     next frames would, before they draw, a queue's MOY_EVQ_BATCH a frame),
     and write what its row holds unwritten (the write it makes SAVE_MS
     later): an unlock banner they raise is then up before a test takes it
-    down, and the row reads what the events made it."""
+    down, and the row reads what the events made it. One that waits for a
+    game or an Editor to go (`Notices.badge_step`) is dropped."""
     from runtime import scheduler
     s = scheduler.SCHED
     for _ in range(64):
@@ -332,6 +333,8 @@ def settle_badges(ws=None):
         ns = p.ns
         if p.state != scheduler.EXITED and ns and "SAVE_MS" in ns and "_later" in ns:
             s.python._guarded(p.pid, ns["_later"])
+    if ws is not None:
+        ws.notices.badges.clear()
     return ws
 
 

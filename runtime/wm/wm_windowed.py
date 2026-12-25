@@ -1699,6 +1699,19 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             return None
         return (self._row_start(win), self._row_end(win))
 
+    def row_gap(self, kind):
+        """The free stretch (x, y, w, h) of full-screen window `kind`'s row,
+        from the last cell its app lends the band to the corner's controls;
+        None where the window has no such row."""
+        win = self.windows.get(kind)
+        if win is None or win.saved is None or win.row:
+            return None
+        r = self._row_rect(win)
+        x0 = self._row_start(win)
+        x1 = self._row_end(win)
+        x0 = self.ws.bar_layer.row_cells_end(kind, (x0, 0, x1 - x0, r[3]))
+        return (x0, r[1], x1 - x0, r[3])
+
     def docked(self, kind):
         """Whether window `kind` stands docked in a window's slot (`dock`)."""
         win = self.windows.get(kind)

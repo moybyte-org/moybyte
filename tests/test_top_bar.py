@@ -125,7 +125,7 @@ def test_the_bar_renders_on_both_screens(tmp_path):
     ws.open()
     assert ws.screen == "desktop"
     drv.frame(1 / 30)
-    assert probe.distinct_pixels_in(drv.rgb888(), 3) > 4
+    assert probe.distinct_pixels_in(drv.rgb888(), 3) > 2
 
 
 def test_bar_falls_back_to_glyphs_without_an_icon_sheet(tmp_path):

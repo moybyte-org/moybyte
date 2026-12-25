@@ -922,13 +922,17 @@ class PauseMenu:
         finally:
             _ui_draw.cart_text(was)
 
+    def box(self):
+        """The card's box on the glass, None before it first draws."""
+        return self._host.box("Pause") if self._host is not None else None
+
     def card_rect(self):
         """The rect the card's last draw painted, its shadow's reach with
         it, on the glass; None before it first draws. A draw that had not
         settled lays its body out before it knows its height, and one whose
         hints moved draws them before the card fits them: down to the foot
         of the surface it centres on."""
-        box = self._host.box("Pause") if self._host is not None else None
+        box = self.box()
         if box is None:
             return None
         x, y, w, h = box

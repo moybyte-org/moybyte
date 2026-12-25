@@ -15,6 +15,7 @@ import pytest
 
 import audio_synth
 from runtime import host_app
+from ws_helpers import settle_badges
 
 ROOT = Path(__file__).resolve().parents[1]
 JUMP = "Moy's Jump"
@@ -73,6 +74,7 @@ def _projects_play(ws, drv, title):
         drv.frame(DT)
     ws._content_layers["projects"]._do_verb("window")
     assert _peak(ws, drv, 30) > 0, "the song plays"
+    settle_badges(ws)                   # its badge's beep comes with no game's end
     win = ws.wm.windows["desktop"]
     assert win.own and not win.full()
     return win

@@ -3689,6 +3689,8 @@ class Workstation:
         kernel drew a frame of its own since this console last painted, which
         reads as dirty for as many frames as the backend retains, so no buffer
         keeps the kernel's picture."""
+        if self.toast_until or self.notices.badges:
+            self.notices.badge_step()
         k = _glass.kernel_epoch()
         m = _mem.epoch()
         if k != self._kepoch or m != self._mepoch:

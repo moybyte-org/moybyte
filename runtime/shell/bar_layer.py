@@ -1137,6 +1137,16 @@ class BarLayer:
             k[3] = need(got[1][3]) if got is not None else 0
         return k[3]
 
+    def row_cells_end(self, where, zone):
+        """Where the last cell of the row `where`'s page lends ends, laid in
+        `zone`: its x, `zone`'s own where it lends none."""
+        end = zone[0]
+        owner = self._zone_owner(where)
+        if owner is not None:
+            for r in owner.zone_targets(zone):
+                end = max(end, r[0] + r[2])
+        return end
+
     def zone_rect(self, where):
         """The rect LENT to `where`'s app for its draw_zone/zone_tap, in its
         bar's coordinates."""

@@ -974,7 +974,13 @@ start runs it again.
   the glass (over a handheld's hint strip where the input has keys) ringed
   in the accent, a shine crossing it as it comes, a secret's burst, the
   beep and the kernel's toast copy; it goes by itself, and the
-  notification stays in the task manager's list.
+  notification stays in the task manager's list. It covers no game in play
+  and no control (`Notices.badge_room`): a badge found in a game waits until
+  the game pauses, and stands under the pause card, or ends (a T-Deck's card
+  leaves no room under it); in Editor Junior it is one line in the free
+  stretch of the bar; in the full Editor, whose bar has none, and in a
+  handheld's it waits until the Editor is left. Badges that wait show in
+  turn.
 - **The task manager** lists it as a service, with its CPU and memory, and
   can stop it.
 - **When it is not running** (stopped, crashed, a build without its cart),
