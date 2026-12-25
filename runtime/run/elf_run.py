@@ -751,14 +751,17 @@ class ElfGame(RunInput):
         if dual:
             # Its files are the store a wasm run's are (moycore_files.h).
             writable = run_writable(cart)
+            self._snd = self._snd_open(cart)
             why = self._e.game(path, self.pid, cart.get("id") or "", rt._flags(cart, False),
                                self._w, self._h, run, MIXED, data, cart.get("path"),
-                               "\0".join(writable).encode() if writable else None)
+                               "\0".join(writable).encode() if writable else None,
+                               self._snd[1] if self._snd else 0)
         else:
             why = self._e.game(path, self.pid, cart.get("id") or "", rt._flags(cart, False),
                                self._w, self._h, run, 2 if self._app else 1, data)
         data = None
         if why is not None:
+            self._snd_close()
             if self.frame is not None:
                 self.frame.close(getattr(ws, "comp", None))
                 self.frame = None
@@ -768,7 +771,6 @@ class ElfGame(RunInput):
         self._direct = False
         self._sound = array("i", bytes(4 * SOUND_ROW * SOUND_MAX)) if dual else None
         self._pmem = array("i", bytes(4 * 256)) if dual else None
-        self._snd = dual and self._snd_open(cart)
         self._px = self._e.screen(self.pid)
         self._kept = (self._px, self._w, self._h, 1)
         self._kept565 = (self._px, self._w, self._h, 2)
@@ -948,12 +950,7 @@ class ElfGame(RunInput):
             s = moy_audio.snd_open(int(cart.get("audio_ring") or 0))
         except (AttributeError, OSError, TypeError, ValueError):
             return False
-        if s <= 0:
-            return False
-        if self._e.game_snd(self.pid, s) != 0:
-            moy_audio.snd_close(s)
-            return False
-        return moy_audio, s
+        return (moy_audio, s) if s > 0 else False
 
     def _snd_close(self):
         snd = self._snd

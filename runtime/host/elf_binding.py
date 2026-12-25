@@ -78,7 +78,7 @@ def _lib():
         d.moy_os_set_net.argtypes = [_NET_FN, _P]
         d.moy_os_set_net.restype = None
         d.hl_elf_game.argtypes = [_C, _U32, _C, _U32, _I, _I, _I, _C, _C, ctypes.c_size_t,
-                                  _C, _C, ctypes.c_size_t, _C, _I]
+                                  _C, _C, ctypes.c_size_t, _P, _I, _C, _I]
         d.hl_elf_game.restype = _I
         d.moy_os_game_frame.argtypes = [_U32, _U32, _U32, _U32, _U32, _P, _I]
         d.moy_os_game_frame.restype = _I
@@ -241,21 +241,23 @@ FRAME_SENT, FRAME_SHOWN = 1, 2
 
 
 def game(path, pid, cid="", flags=0, w=0, h=0, run=None, depth=1, data=None, dir=None,
-         writable=None):
+         writable=None, snd=0):
     """Start the native game at `path` as process `pid` (its Player run's),
     its screen `w` x `h` pixels of `depth` bytes (palette indices, an app's
     RGB565, or MIXED's either a frame), `data` the bytes its moy_game_data
     reads, `dir` its cart's folder and `writable` its "writable" entries
-    NUL-joined (its files), as the boards' `moy_elf.game`: None, or why
-    not."""
+    NUL-joined (its files), `snd` the host speaker's stream its snd writes
+    (audio_binding's snd_open id, 0 none), as the boards' `moy_elf.game`:
+    None, or why not."""
     d = _lib()
     err = ctypes.create_string_buffer(256)
     blob = bytes(data) if data else None
     wr = bytes(writable) if writable else None
+    sink = _snd_sink() if snd else None
     if d.hl_elf_game(path.encode(), int(pid), (cid or "").encode(), int(flags), int(w), int(h),
                      int(depth), _run(run), blob, len(blob) if blob else 0,
                      dir.encode() if dir else None, wr, len(wr) if wr else 0,
-                     err, len(err)) != 0:
+                     sink, int(snd) if sink else 0, err, len(err)) != 0:
         return err.value.decode("utf-8", "replace")
     return None
 

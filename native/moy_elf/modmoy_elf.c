@@ -1035,10 +1035,15 @@ static mp_obj_t mod_service(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_service_obj, 3, 5, mod_service);
 
+// The speaker's render-ahead streams, where the image has them (moy_audio_snd.h).
+uint32_t moy_audio_snd(int s, const uint8_t *pcm, uint32_t n);
+#pragma weak moy_audio_snd
+
 // game(path, pid, id, flags, w, h, run=None, depth=1, data=None, dir=None,
-// writable=None) -> None, or why it did not start: its screen w x h pixels
+// writable=None, snd=0) -> None, or why it did not start: its screen w x h pixels
 // of `depth` bytes, `data` the bytes its moy_game_data reads, `dir` its
-// cart's folder and `writable` its "writable" entries NUL-joined, its files
+// cart's folder and `writable` its "writable" entries NUL-joined, its files,
+// `snd` the speaker's stream its snd writes (moy_audio.snd_open's id, 0 none)
 // (moy_os_game).
 static mp_obj_t mod_game(size_t n_args, const mp_obj_t *args) {
     char err[ERR_MAX];
@@ -1058,15 +1063,16 @@ static mp_obj_t mod_game(size_t n_args, const mp_obj_t *args) {
     if (n_args > 10 && args[10] != mp_const_none) {
         mp_get_buffer_raise(args[10], &wr, MP_BUFFER_READ);
     }
+    int sid = n_args > 11 && moy_audio_snd != NULL ? (int)mp_obj_get_int(args[11]) : 0;
     if (moy_os_game(&m, NULL, (uint32_t)mp_obj_get_int(args[1]), mp_obj_str_get_str(args[2]),
                     mp_obj_get_int(args[4]), mp_obj_get_int(args[5]), depth, rp, data.buf,
-                    data.len, dir, wr.buf, wr.len, err, sizeof err)
+                    data.len, dir, wr.buf, wr.len, sid > 0 ? moy_audio_snd : NULL, sid, err, sizeof err)
             == NULL) {
         return mp_obj_new_str(err, strlen(err));
     }
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_game_obj, 6, 11, mod_game);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_game_obj, 6, 12, mod_game);
 
 // game_sound(pid, out) -> the audio verbs game `pid` queued since the last
 // ask, MOY_OS_SOUND_ROW int32 each into the array('i') `out` (moy_os_game_sound).
@@ -1078,10 +1084,6 @@ static mp_obj_t mod_game_sound(mp_obj_t pid, mp_obj_t out) {
                                                   (int)(b.len / (MOY_OS_SOUND_ROW * sizeof(int32_t)))));
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_game_sound_obj, mod_game_sound);
-
-// The speaker's render-ahead streams, where the image has them (moy_audio_snd.h).
-uint32_t moy_audio_snd(int s, const uint8_t *pcm, uint32_t n);
-#pragma weak moy_audio_snd
 
 // game_snd(pid, s) -> 0, or -1: game `pid`'s snd into the speaker's stream `s`
 // (moy_audio.snd_open's id, which the caller opened), or with `s` 0 nowhere

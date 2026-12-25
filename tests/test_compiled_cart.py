@@ -27,6 +27,7 @@ import json
 import os
 import re
 import shutil
+import time
 
 import pytest
 
@@ -225,6 +226,44 @@ def test_the_audio_verbs_and_the_stream_reach_the_session_on_both_targets(tmp_pa
         assert w_snd[0] > 2048 and w_snd[0] % 256 == 0 and w_snd[2] == 0, w_snd
         assert n_snd[0] % 256 == 0 and abs(n_snd[0] - w_snd[0]) <= 1024, n_snd
         assert n_snd[1] > 0 and n_snd[2] == 0, n_snd
+    finally:
+        ws.spine.exit()
+
+
+INIT_SND_C = """
+#include "moybyte/cart.h"
+static int16_t pcm[1024];
+MOY_EXPORT("_init") void init(void) { moy_snd(pcm, 1024); }
+MOY_EXPORT("_update") void update(float dt) { (void)dt; }
+MOY_EXPORT("_draw") void draw(void) { moy_cls(1); }
+"""
+
+
+def test_the_sound_a_game_queues_in_init_plays_on_both_targets(tmp_path, monkeypatch):
+    """A native game's thread runs its init as soon as it is made, so its
+    stream is there before it (moy_os_game)."""
+    from runtime import elf_binding
+    from sdk.moybyte_sdk import cli
+    src = cli.new_cart("Early", tier="wasm", typ="game", into=str(tmp_path))
+    for f in os.listdir(os.path.join(src, "src")):
+        os.remove(os.path.join(src, "src", f))
+    with open(os.path.join(src, "src", "main.c"), "w") as f:
+        f.write(INIT_SND_C)
+    ws = _ws(tmp_path, src, "early.moy")
+    start = elf_binding.game
+
+    def and_run(*a):
+        why = start(*a)
+        time.sleep(0.2)                 # its init done before the console goes on
+        return why
+    monkeypatch.setattr(elf_binding, "game", and_run)
+    try:
+        kind, _verbs, wasm = _audio_run(ws, "Early")
+        assert kind == "WasmRun" and wasm[0] == 1024
+        with open(os.path.join(src, "manifest.json")) as f:
+            _opt(ws, json.load(f)["id"], "Early")
+        kind, _verbs, native = _audio_run(ws, "Early")
+        assert kind == "ElfGame" and native[0] == 1024
     finally:
         ws.spine.exit()
 
