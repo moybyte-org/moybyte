@@ -515,6 +515,16 @@ CONFIGS = {
     "p4_1024x600_cs2_fs1_junior_window": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0, plan="junior_window"),
+    # Editor Junior on a handheld (docs/design/junior_small_2026-12.md)
+    "tdeck_320x240_fs1_junior": dict(
+        sys_size=None, font_scale=1, windowed=False, variant="dark",
+        diagonal_in=None, plan="junior_small"),
+    "tdeck_320x240_fs1_junior_light": dict(
+        sys_size=None, font_scale=1, windowed=False, variant="light",
+        diagonal_in=None, plan="junior_small"),
+    "guition_320x480_tapfloor_junior": dict(
+        sys_size=(320, 480), font_scale=1, windowed=False, variant="dark",
+        diagonal_in=3.5, plan="junior_small"),
     "tdeck_320x240_fs1_widget_pages": dict(
         sys_size=None, font_scale=1, windowed=False, variant="dark",
         diagonal_in=None, plan="widget_pages"),
@@ -907,6 +917,8 @@ def _surface_plan(ws, cfg):
         return _junior_plan(ws)
     if cfg.get("plan") == "junior_window":
         return _junior_window_plan(ws)
+    if cfg.get("plan") == "junior_small":
+        return _junior_small_plan(ws)
     if cfg.get("plan") == "touchpad":
         return _touchpad_plan(ws, cfg)
     if cfg.get("plan") == "setup":
@@ -2914,6 +2926,69 @@ def _junior_window_plan(ws):
             ("junior_win_min_music", music)]
 
 
+JUNIOR_SMALL_SURFACES = ("junior_s_rules", "junior_s_picker", "junior_s_number", "junior_s_level",
+                         "junior_s_keys", "junior_s_words", "junior_s_paint", "junior_s_pictures",
+                         "junior_s_map", "junior_s_levels", "junior_s_music", "junior_s_sheet",
+                         "junior_s_grow")
+
+
+def _junior_small_plan(ws):
+    """Editor Junior on a handheld over Moy's Jump's second level: each page,
+    a tile's, a number's, the pictures' and the levels' sheet, the keys' ring
+    and strip, the words, and the sheet of the rest with Grow's question."""
+    from runtime import host_app
+    from runtime import junior_rules as R
+    drv = host_app.ConsoleDriver(ws)
+
+    def take(*targets):
+        L = ws.junior_layer
+        for t in targets:
+            L.take(t)
+        for _ in range(12):                 # its pictures, drawn over frames
+            drv.frame(_DT)
+
+    def rules():
+        ws.open_in_editor(_cart_by_title(ws, "Moy's Jump"))
+        for _ in range(3):
+            drv.frame(_DT)
+        ws.junior_layer.junior.play_level(1)
+        take()
+
+    def keys():
+        j = ws.junior_layer.junior
+        take(("page", "moy"))
+        j.keys = True
+        ws.junior_layer.run("focus_to", "r0/strip")
+        take()
+
+    def words():
+        ws.junior_layer.junior.keys = False
+        ws.junior_layer.words()
+        take()
+
+    def sheet(name):
+        ws.junior_layer.sheet(name)
+        take()
+
+    def closed(*targets):
+        ws.junior_layer.back()
+        take(*targets)
+
+    def paint():
+        ws.junior_layer.words()
+        take(("tab", "paint"))
+
+    return [("junior_s_rules", rules), ("junior_s_picker", lambda: take(("rule", -1, -1))),
+            ("junior_s_number", lambda: closed(("tile", 0, 0))),
+            ("junior_s_level", lambda: closed(("page", R.LEVEL))),
+            ("junior_s_keys", keys), ("junior_s_words", words), ("junior_s_paint", paint),
+            ("junior_s_pictures", lambda: take(("pics",))),
+            ("junior_s_map", lambda: closed(("tab", "map"))),
+            ("junior_s_levels", lambda: take(("levels",))),
+            ("junior_s_music", lambda: closed(("tab", "music"))),
+            ("junior_s_sheet", lambda: sheet("more")), ("junior_s_grow", lambda: sheet("grow"))]
+
+
 TOUCHPAD_DESK = ("touchpad_console", "touchpad_console_stick", "touchpad_window",
                  "touchpad_junior", "touchpad_shelf_needs", "touchpad_pause_only")
 TOUCHPAD_HANDHELD = ("touchpad_handheld", "touchpad_handheld_stick",
@@ -3166,6 +3241,8 @@ def surface_names(config_name):
         return list(JUNIOR_SURFACES)
     if cfg.get("plan") == "junior_window":
         return list(JUNIOR_WINDOW_SURFACES)
+    if cfg.get("plan") == "junior_small":
+        return list(JUNIOR_SMALL_SURFACES)
     if cfg.get("plan") == "touchpad":
         return list(TOUCHPAD_DESK if cfg["windowed"] else TOUCHPAD_HANDHELD)
     if cfg.get("plan") == "setup":
