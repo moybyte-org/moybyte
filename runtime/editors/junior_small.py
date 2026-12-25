@@ -457,7 +457,6 @@ class Small(PageHost, Layer):
         self._targets = []          # what each card of the open picker takes
         self._at = {}               # strip id -> the tile the keys are on
         self._on = None             # the strip they are on
-        self._pan = {}              # strip id -> how far it is slid
         self._press = None          # (strip id, x, y, the pan then, sliding) of a finger on one
         self._says = self._said = None      # Moy's banner, and as last drawn
         self._asked = False         # Moy asked for by a key, till the next one
@@ -495,7 +494,6 @@ class Small(PageHost, Layer):
         self.sheet_ = None
         if not on:
             self.junior = None
-            self._pan = {}
             self._at = {}
 
     # -- the page's state --------------------------------------------------------------
@@ -681,8 +679,8 @@ class Small(PageHost, Layer):
                     break
                 self._tile(cv, j, t, (x, (h - d) // 2, d, d), st)
                 if n == 0:
-                    self._arrow(cv, x + d + 3, h // 2, j.th["ink_dim"])
-                x += d + (16 if n == 0 else 4)
+                    j.mark(cv, "then", (x + d, (h - 24) // 2, 24, 24), j.th["ink_dim"])
+                x += d + (24 if n == 0 else 4)
 
     # -- the strips: Junior's tiles in a row ------------------------------------------
 
@@ -693,7 +691,12 @@ class Small(PageHost, Layer):
         thing = pg != R.LEVEL and pg != j.hero() and k.tile_of(pg) is not None
         if thing:
             on = k.solid(pg)
-            self._put("solid", (pg, on, self._hand == ("solid", pg)), lambda cv, w, h: self._solid_pic(cv, w, h, pg, on), j.th["surface"])
+            def solid(cv, w, h):
+                j.solid_pic(cv, pg, (w - 16) // 2, 8, 2, on)
+                if self._hand == ("solid", pg):
+                    self._point(cv, (0, 0, w, h))
+
+            self._put("solid", (pg, on, self._hand == ("solid", pg)), solid, j.th["surface"])
         ids = ["r%d" % i for i in range(len(self._strips()))] + ["new"]
         if pg == R.LEVEL:
             ids.insert(0, "count")
@@ -705,7 +708,7 @@ class Small(PageHost, Layer):
         """A number that moves with whatever the strips draw."""
         self._column(j)
         sig = (self._look, j._page(), j.edits, self._hand,
-               j.keys, tuple(self._pan.items()), tuple(self._at.items()), self._focus())
+               j.keys, tuple([v.offset for v in j._pans.values()]), tuple(self._at.items()), self._focus())
         if sig != self._sig:
             self._sig = sig
             self._ver += 1
@@ -758,11 +761,11 @@ class Small(PageHost, Layer):
 
     def _laid(self, j, rid, w):
         """Strip `rid` laid out in `w`: its stops [(target, x, w)] as slid,
-        where its sliding part starts and how far it can slide. A rule's
+        and the ScrollRegion of those that slide (`Junior.slid`). A rule's
         trigger stands and its actions slide past it."""
         row = self._row_of(j, rid)
         if rid == "new":
-            return [(row[0][0], 2 * GAP, w - 4 * GAP)], 2 * GAP, 0
+            return [(row[0][0], 2 * GAP, w - 4 * GAP)], j.slid(rid, (2 * GAP, 0, w - 4 * GAP, self.T), 0)
         rule = rid[0] == "r" or rid == "tray" and row and row[0][0] == ("pics",)     # its first tile stands
         words = self.junior.words and rid != "who"
         g = 28 if words else GAP
@@ -773,29 +776,33 @@ class Small(PageHost, Layer):
         if rule and row:
             t, tw = row[0]
             out.append((t, x, tw))
-            x0 = x = x + tw + (8 if rid == "tray" else 28 if words else 20)
+            x0 = x = x + tw + (8 if rid == "tray" else 28 if words else 24)
             row = row[1:]
         starts = [0]                    # where a slid row may rest: on whole tiles
         for _t, tw in row:
             starts.append(starts[-1] + tw + g)
         over = starts[-1] - g - (end - x0)
         most = min([v for v in starts if v >= over]) if over > 0 else 0
-        pan = max(0, min(most, self._pan.get(rid, 0)))
-        p = self._press
-        if p is None or p[0] != rid:
-            pan = min(starts, key=lambda v: abs(v - pan))
-        self._pan[rid] = pan
-        x -= pan
+        sv = j.slid(self._key(j, rid), (x0, 0, end - x0, self.T), most + end - x0)
+        if self._press is None or self._press[0] != rid:
+            sv.offset = min(starts, key=lambda v: abs(v - sv.offset))
+        x -= sv.offset
         for t, tw in row:
             out.append((t, x, tw))
             x += tw + g
-        return out, x0, most
+        return out, sv
+
+    @staticmethod
+    def _key(j, rid):
+        """Strip `rid`'s place among Junior's slid rows: a rule's by its page."""
+        return (j._page(), int(rid[1:])) if rid[0] == "r" else rid
 
     def draw_strip(self, cv, x, y, w, h, rid, _ver):
         """Strip `rid` in its canvas's rect (a frame's own clip in force)."""
         j = self.junior
         th = j.th
-        row, x0, most = self._laid(j, rid, w)
+        row, sv = self._laid(j, rid, w)
+        x0, most = sv.view[0], sv.content > sv.view[2]
         if not row:
             return
         who = rid == "who"
@@ -811,9 +818,10 @@ class Small(PageHost, Layer):
         st = None
         if rid[0] == "r":
             st = self._strips()[int(rid[1:])]
-            self._arrow(cv, x + row[0][1] + self.T + (9 if j.words else 5), top + self.T // 2, th["ink_dim"])
+            j.mark(cv, "then", (x + row[0][1] + self.T + (2 if j.words else 0), top + (self.T - 24) // 2, 24, 24), th["ink_dim"])
         pin = st is not None or row[0][0] == ("pics",)
         ring = None
+        g = 12 if j.words else 2            # a word is wider than its tile
         clip = (cv._clip_x0 - cv._ox, cv._clip_y0 - cv._oy,
                 cv._clip_x1 - cv._clip_x0, cv._clip_y1 - cv._clip_y0)
         for n, (t, tx, tw) in enumerate(row):
@@ -821,7 +829,7 @@ class Small(PageHost, Layer):
             if tx + tw <= x0 and (n or not pin) or tx >= w:
                 continue
             if most and (n or not pin):
-                cv.clip(x + x0 - 2, clip[1], w - x0 - 2 * GAP + 4, clip[3])
+                cv.clip(x + x0 - g, clip[1], w - x0 - 2 * GAP + g + 2, clip[3])
             self._tile(cv, j, t, r, st)
             if t == self._hand:
                 self._point(cv, r if t[0] != "rule" else (r[0] + 60, r[1], 40, r[3]))
@@ -830,10 +838,7 @@ class Small(PageHost, Layer):
             if most:
                 cv.clip(*clip)
         if most:
-            v = w - x0 - 2 * GAP                    # how much of it shows, and where
-            tot = most + v
-            cv.rect(x + x0, y + h - 4, v, 2, th["border"])
-            cv.rect(x + x0 + v * self._pan[rid] // tot, y + h - 4, v * v // tot, 2, th["value"])
+            j.slid_bar(cv, th, sv, x, y + h - 4, 1)
         if ring is not None:
             _ui.focus(cv, th, ring, "cell", ring=True)
 
@@ -865,36 +870,15 @@ class Small(PageHost, Layer):
                 j._sprite(cv, t[1], x + (w - 24) // 2, y + (h - 24) // 2, 3)
                 if not j.kinds().placed(t[1]):
                     j._dashed(cv, (x + 3, y + 3, w - 6, h - 6), th["ink"], 1)
-        elif k in ("add", "cnew", "new"):
-            j._dashed(cv, r, th["border"], 1)
-            j.mark(cv, "plus", r, th["ink_dim"])
+        elif k == "new":
+            j.stop(cv, th, ("add",), r, 1)
         elif k == "rule":
             f, e, _i = j.tint(R.WHEN)
             j.small(cv, "plus", (x + 8, y, 20, h), th["ink_dim"], 1)
             cv.rrect(x + 34, y + h // 2 - 9, 18, 18, 4, f, e, 1)
-            self._arrow(cv, x + 58, y + h // 2, th["ink_dim"])
-        elif k == "grey":
-            j._grey(cv, th, t[1], r, 1)
-        elif k == "counter":
-            b = R.counter_of(j.program(), t[1])["p"]
-            cv.rrect(x, y, w, h, 8, th["surface_alt"], th["border"], 1)
-            j._tile_sprite(cv, b.get("pic", 0), x + (w - 16) // 2, y + 6, 2)
-            j._dots(cv, b.get("start", 0), x, y + h - 6, w, th["ink"], 1)
-            j._word(cv, th, r, t[1], 1)
-        elif k == "chow":
-            j._how(cv, th, R.counter_of(j.program(), t[1])["p"], r, 1)
-        elif t[2] < 0:
-            j._when(cv, th, st.when, r, 1, n=R.when_number(st.stmt))
+            j.mark(cv, "then", (x + 54, y + (h - 24) // 2, 24, 24), th["ink_dim"])
         else:
-            b = st.acts[t[2]]
-            j._act(cv, th, R.action_of(j.program(), b), b, r, 1)
-
-    @staticmethod
-    def _arrow(cv, x, y, ink):
-        """The arrow between a rule's tiles, 10 across, its middle at y."""
-        cv.rect(x, y, 9, 1, ink)
-        for k in (1, 2, 3):
-            cv.rect(x + 9 - k, y - k, 1, 2 * k + 1, ink)
+            j.stop(cv, th, t, r, 1, st)
 
     def _art(self, cv, name, w, h, ink):
         """Junior's picture `name`, in the middle of a (w, h), at 48 px where it holds that."""
@@ -911,23 +895,11 @@ class Small(PageHost, Layer):
         j.pics.roles(th, th["border"], th["surface"], th["value"])
         j.pics.draw(j, cv, "hand", r[0] + max(r[2] // 2 - 4, r[2] - 22), r[1] + max(r[3] // 2 - 4, r[3] - 26), 24)
 
-    def _solid_pic(self, cv, w, h, tag, on):
-        """A thing's solid: Moy standing on it on Ground's firm edge, lit while on."""
-        j = self.junior
-        hero = j.hero()
-        if hero:
-            j._sprite(cv, hero, (w - 8) // 2, 0, 1)
-        j._sprite(cv, tag, (w - 16) // 2, 8, 2)
-        if on:
-            cv.rect((w - 16) // 2, 8, 16, 1, K.EDGE)
-        if self._hand == ("solid", tag):
-            self._point(cv, (0, 0, w, h))
-
     def strip_keys(self, i, rid):
         """Left and right walk strip `rid`'s tiles, A takes one."""
         j = self.junior
         self._column(j)
-        row, x0, most = self._laid(j, rid, self._width(rid))
+        row, _sv = self._laid(j, rid, self._width(rid))
         if not row:
             return False
         at = min(self._at.get(rid, 0), len(row) - 1)
@@ -966,15 +938,14 @@ class Small(PageHost, Layer):
 
     def _seen(self, j, rid):
         """Strip `rid` slid to show the tile the keys are on."""
-        row, x0, most = self._laid(j, rid, self._width(rid))
+        row, sv = self._laid(j, rid, self._width(rid))
+        x0 = sv.view[0]
         at = min(self._at.get(rid, 0), len(row) - 1)
-        if most and (at > 0 or row[0][1] >= x0):
-            _t, x, w = row[at]
-            off = x + w + 2 * GAP - self._width(rid)
-            if x < x0:
-                self._pan[rid] += x - x0
-            elif off > 0:                   # on by whole tiles until it shows
-                self._pan[rid] += min([v[1] - x0 for v in row if v[1] - x0 >= off])
+        if at > 0 or row[0][1] >= x0:
+            was = sv.offset
+            sv.scroll_to_show(row[at][1] - x0 + was, row[at][2])
+            rests = [v[1] - x0 + was for v in row]          # on by whole tiles until it shows
+            sv.offset = min([v for v in rests if v >= sv.offset] or [sv.offset])
 
     def _width(self, rid):
         r = self.rect_of(rid) if rid in ("who", "tray") else None
@@ -985,7 +956,7 @@ class Small(PageHost, Layer):
         it, a drag down or up is the list's (`CEngine.give_press`)."""
         rid = rid or ev.row.id
         if ev.kind == "down":
-            self._press = [rid, ev.x, ev.y, self._pan.get(rid, 0), False]
+            self._press = [rid, ev.x, ev.y, ev.x, False]
             t = self._under(rid, ev.x)
             if t is not None and self._moves(t[1]):
                 self._akey = (t[1], _ticks_ms())
@@ -1003,7 +974,8 @@ class Small(PageHost, Layer):
                 p[4] = True
                 self._akey = None
             if p[4]:
-                self._pan[p[0]] = p[3] - dx
+                self._laid(self.junior, rid, self._width(rid))[1].scroll_by(p[3] - ev.x)
+                p[3] = ev.x
                 self.ws.mark_dirty()
             return
         t = self._under(p[0], ev.x)
@@ -1239,23 +1211,13 @@ class Small(PageHost, Layer):
                 cv.rrect(0, 0, w, h, 8, j.plate(on)[0],
                          j.plate(on)[1], 1)
                 if k == "num":
-                    self._count(cv, t[1], w, h, j.plate(on)[2])
+                    j._dots(cv, t[1], 0, h // 2 - (2 if t[1] <= 5 else 0), w, j.plate(on)[2], 1)
                 else:
                     z = min(w, h) // 12
                     j._tile_sprite(cv, t[1], (w - 8 * z) // 2, (h - 8 * z) // 2, z)
             if hand:
                 self._point(cv, (0, 0, w, h))
         return draw
-
-    @staticmethod
-    def _count(cv, n, w, h, ink):
-        """`n` as dots, five a row, none an empty ring."""
-        if n == 0:
-            cv.circb(w // 2, h // 2, 5, ink)
-        for k in range(n):
-            r, c = divmod(k, 5)
-            cols = min(5, n)
-            cv.circ(w // 2 + c * 7 - (cols - 1) * 7 // 2, h // 2 + r * 8 - (4 if n > 5 else 0), 2, ink)
 
     def draw_say(self, cv, x, y, w, h):
         """Moy's banner over the page's foot: Moy, and what its bubble shows."""

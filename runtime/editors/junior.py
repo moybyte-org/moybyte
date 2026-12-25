@@ -1140,11 +1140,8 @@ class Junior:
         x, y, w, h = view
         if total <= w:
             return x, x, w
-        sv = self._pans.get(key)
-        if sv is None:
-            sv = self._pans[key] = _ui.ScrollRegion(True)
         x, w = x + 28 * u, w - 56 * u
-        sv.set((x, y, w, h), total)
+        sv = self.slid(key, (x, y, w, h), total)
         if at is not None:
             sv.scroll_to_show(at[0], at[1])
         self._sliding.append(sv)
@@ -1155,6 +1152,23 @@ class Junior:
             if live:
                 self._target(r, ("pan", key, d))
         return x - sv.offset, x, w
+
+    def slid(self, key, view, total):
+        """Row `key`'s ScrollRegion: `total` wide in `view`."""
+        sv = self._pans.get(key)
+        if sv is None:
+            sv = self._pans[key] = _ui.ScrollRegion(True)
+        sv.set(view, total)
+        return sv
+
+    @staticmethod
+    def slid_bar(cv, th, sv, x, y, u):
+        """How much of a slid row shows, and where: a line under it at `y`,
+        `x` its surface's left."""
+        x += sv.view[0]
+        w = sv.view[2]
+        cv.rect(x, y, w, 2 * u, th["border"])
+        cv.rect(x + sv.offset * w // sv.content, y, w * w // sv.content, 2 * u, th["value"])
 
     def _shown(self, r, x, w, t, row):
         """Stop `t` at `r` of a row that shows in `w` from `x`: a focus stop
@@ -1770,7 +1784,7 @@ class Junior:
         if flash is not None:
             self.ws.request_frame()
         for i, s in enumerate(ss):
-            self._strip(cv, th, prog, s, i, stops[i], see, (x, sy + (i - top) * pitch, w), u,
+            self._strip(cv, th, s, i, stops[i], see, (x, sy + (i - top) * pitch, w), u,
                         flash is not None and flash[1] == i, top <= i < top + fits)
         if len(ss) > fits:                          # how much of them shows, and where
             h = fits * pitch - STRIP_GAP * u
@@ -1798,18 +1812,55 @@ class Junior:
         r = (x, y, (SOLID_W + 64) * u, h)
         cv.rrect(r[0], r[1], r[2], r[3], 12 * u, self.plate(on)[0],
                  self.plate(on)[1], 2 * u)
-        hero = self.hero()
-        if hero:
-            self._sprite(cv, hero, x + 22 * u, y + 4 * u, 3 * u)
-        self._sprite(cv, tag, x + 18 * u, y + 28 * u, 4 * u)
-        if on:
-            cv.rect(x + 18 * u, y + 28 * u, 32 * u, 2 * u, K.EDGE)    # Ground's firm edge
+        self.solid_pic(cv, tag, x + 18 * u, y + 28 * u, 4 * u, on)
         self.switch(cv, th, x + SOLID_W * u, y + (SOLID_H - 28) // 2 * u, on, u)
         self._word(cv, th, r, "solid: on" if on else "solid: off", u)
         row = []
         self._target(r, ("solid", tag), row)
         self._rows.append(row)
         return y + (SOLID_H + 10) * u
+
+    def solid_pic(self, cv, tag, x, y, s, on):
+        """Thing `tag` at (x, y), `s` px a pixel, Moy standing on it, a pixel
+        smaller; `on` lights Ground's firm edge under him."""
+        hero = self.hero()
+        if hero:
+            self._sprite(cv, hero, x + 4, y - 8 * (s - 1), s - 1)
+        self._sprite(cv, tag, x, y, s)
+        if on:
+            cv.rect(x, y, 8 * s, max(1, s // 2), K.EDGE)
+
+    def stop(self, cv, th, t, r, u, st=None, on=False):
+        """Stop `t`'s tile in `r`, lit where a picker is open on it (`on`):
+        one of strip `st`'s, or of the level's counters."""
+        k = t[0]
+        if k in ("add", "cnew"):
+            self._dashed(cv, r, th["value"] if on else th["border"], u)
+            if on and k == "add":
+                cv.rrect(r[0] + 2 * u, r[1] + 2 * u, r[2] - 4 * u, r[3] - 4 * u, 10 * u,
+                         th["selection"])
+            self.mark(cv, "plus", r, th["ink_dim"] if not on else
+                      th["selection_ink"] if k == "add" else th["value"])
+            if k == "cnew":
+                self._word(cv, th, r, "new", u)
+        elif k == "grey":
+            self._grey(cv, th, t[1], r, u)
+        elif k == "counter":
+            c = R.counter_of(self.program(), t[1])["p"]
+            fill, edge, ink = self.plate(on)
+            x, y, w, h = r
+            s = self._side(r, u) // 12
+            cv.rrect(x, y, w, h, 12 * u, fill, edge, 2 * u)
+            self._tile_sprite(cv, c.get("pic", 0), x + (w - 8 * s) // 2, y + 6 * u, s)
+            self._dots(cv, c.get("start", 0), x, y + h - 3 * s, w, ink, u)
+            self._word(cv, th, r, t[1], u)
+        elif k == "chow":
+            self._how(cv, th, R.counter_of(self.program(), t[1])["p"], r, u)
+        elif t[2] < 0:
+            self._when(cv, th, st.when, r, u, n=R.when_number(st.stmt))
+        else:
+            b = st.acts[t[2]]
+            self._act(cv, th, R.action_of(self.program(), b), b, r, u)
 
     def _counters(self, cv, th, x, y, w, u):
         """The level's counters row (§2.4): a tile a counter, its picture
@@ -1835,23 +1886,13 @@ class Junior:
         for c in have:
             var = c["var"]
             on = p is not None and p.get("var") == var
-            r = (tx, y, H, H)
-            cv.rrect(r[0], r[1], H, H, 12 * u, self.plate(on)[0],
-                     self.plate(on)[1], 2 * u)
-            self._tile_sprite(cv, c.get("pic", 0), tx + (H - 32 * u) // 2, y + 6 * u, 4 * u)
-            self._dots(cv, c.get("start", 0), tx, y + H - 12 * u, H,
-                       self.plate(on)[2], u)
-            self._word(cv, th, r, var, u)
-            self._shown(r, vx, vw, ("counter", var), row)
-            hr = (tx + H + 4 * u, y, HOW_W * u, H)
-            self._how(cv, th, c, hr, u)
-            self._shown(hr, vx, vw, ("chow", var), row)
+            for t, r in ((("counter", var), (tx, y, H, H)),
+                         (("chow", var), (tx + H + 4 * u, y, HOW_W * u, H))):
+                self.stop(cv, th, t, r, u, on=on)
+                self._shown(r, vx, vw, t, row)
             tx += step
         r = (tx, y, H, H)
-        on = p is not None and p["kind"] == "cpic"
-        self._dashed(cv, r, th["value"] if on else th["border"], u)
-        self.mark(cv, "plus", r, th["value"] if on else th["ink_dim"])
-        self._word(cv, th, r, "new", u)
+        self.stop(cv, th, ("cnew",), r, u, on=p is not None and p["kind"] == "cpic")
         self._shown(r, vx, vw, ("cnew",), row)
         cv.clip()
         self._rows.append(row)
@@ -1888,7 +1929,7 @@ class Junior:
             ("grey", b) if R.action_of(prog, b) is None else ("tile", i, j)
             for j, b in enumerate(s.acts)] + [("add", i, -1)]
 
-    def _strip(self, cv, th, prog, s, i, stops, see, at, u, flash, shown):
+    def _strip(self, cv, th, s, i, stops, see, at, u, flash, shown):
         """Strip `s` (the page's `i`th) at `at` (x, y, w): its trigger, an
         arrow, its actions and a dashed + where the next action goes, which
         slide past the trigger where they are more than fit. Not `shown`,
@@ -1908,12 +1949,11 @@ class Junior:
                  th["value"] if edited or flash else th["border"], (2 if edited or flash else 1) * u)
         self._strip_y[i] = y
         self._target(r, stops[0], row)
+        self.stop(cv, th, stops[0], r, u, s)
         if s.kind == R.GREY:
-            self._grey(cv, th, s.stmt, r, u)
             _ui.label(cv, (r[0] + T + 12 * u, y, w - T - 36 * u, STRIP_H * u),
                       "Junior has no tile for this yet", th["ink_dim"])
             return
-        self._when(cv, th, s.when, r, u, n=R.when_number(s.stmt))
         tx = r[0] + T + 6 * u
         self.mark(cv, "then", (tx, ty, 26 * u, T), th["ink_dim"])
         tx += 32 * u
@@ -1925,28 +1965,14 @@ class Junior:
                                  (k * step, T) if k >= 0 else None, u)
         if vw < view[2]:
             if not self.words:                      # how much of it shows, and where
-                cv.rect(vx, y + 73 * u, vw, 2 * u, th["border"])
-                cv.rect(vx + (vx - tx) * vw // total, y + 73 * u, vw * vw // total, 2 * u,
-                        th["value"])
+                self.slid_bar(cv, th, self._sliding[-1], 0, y + 73 * u, u)
             cv.clip(vx - 4 * u, y, vw + 8 * u, STRIP_H * u)
         for j, t in enumerate(stops[1:]):
             r = (tx + j * step, ty, T, T)
             if not self._shown(r, vx, vw, t, row):
                 continue
-            if t[0] == "add":
-                on = edited and self.pick["kind"] == "add"
-                self._dashed(cv, r, th["value"] if on else th["border"], u)
-                if on:
-                    cv.rrect(r[0] + 2 * u, r[1] + 2 * u, r[2] - 4 * u, r[3] - 4 * u, 10 * u,
-                             th["selection"])
-                self.mark(cv, "plus", r, th["selection_ink"] if on else th["ink_dim"])
-                break
-            b = s.acts[j]
-            if t[0] == "grey":
-                self._grey(cv, th, b, r, u)
-            else:
-                self._act(cv, th, R.action_of(prog, b), b, r, u)
-            if flash:
+            self.stop(cv, th, t, r, u, s, edited and self.pick["kind"] == "add")
+            if flash and t[0] != "add":
                 cv.rrect(r[0] - 4 * u, r[1] - 4 * u, r[2] + 8 * u, r[3] + 8 * u, 14 * u, None,
                          th["value"], 2 * u)
         cv.clip()
@@ -2068,7 +2094,7 @@ class Junior:
         """`n` as light pips ringed dark, five a row (0 an empty ring in
         `ink`, a numeral past ten or under nothing), smaller where `w` does
         not hold five."""
-        d = 9 * u if w >= 46 * u else 6 * u
+        d = (9 if w >= 46 * u else 7 if w >= 38 * u else 6) * u
         rad = d * 4 // 9
         if n == 0:
             cv.circb(x + w // 2, y, rad, ink)

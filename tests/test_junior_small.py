@@ -61,6 +61,11 @@ def _tile(ws, drv, rid, n):
     _tap(ws, drv, x + tx + tw // 2, y + h // 2 - 4)
 
 
+def _slid(L):
+    """The first strip's ScrollRegion."""
+    return L._laid(L.junior, "r0", L._width("r0"))[1]
+
+
 def _box(L, key):
     return L.page._ui.box(key)
 
@@ -173,9 +178,9 @@ def test_a_drag_along_a_strip_slides_it_and_a_drag_down_scrolls_the_list(small):
             drv.frame(DT)
         drv.touch_up()
         _run(drv, 20)
-    L._pan["r0"] = 0
+    _slid(L).offset = 0
     drag(-120, 0)
-    assert L._pan["r0"] >= 100
+    assert _slid(L).offset >= 100
     for _ in range(4):
         L.take(("rule", -1, -1))
         L.take(("pick", "always"))
@@ -658,7 +663,7 @@ def test_the_words_leave_the_new_rule_strip_unslid(small):
     L = ws.junior_layer
     L.words()
     _run(drv)
-    assert L._laid(L.junior, "new", L.cw)[2] == 0
+    assert L.junior._pans["new"].content == 0
 
 
 def test_a_resting_finger_and_a_banner_that_pulses_draw_no_frame_of_their_own(small):
