@@ -183,8 +183,11 @@ def test_the_prompt_says_the_signed_code_and_is_not_asked_for_it(here, tmp_path)
     assert here.prompt(dict(cart, permissions=[])) is None
     assert here.prompt(cart, ASKED) is None                 # an update asks nothing new
     here._HERE.update(chip="esp32p4")
-    assert here.prompt(cart) == ["Keep its own settings", here.line("full_access")]
+    assert here.prompt(cart) == ["Keep its own settings", here.SIGNED_CONFINED]
     (tmp_path / "u").mkdir()
+    (tmp_path / "p").mkdir()
+    assert here.prompt(_cart(tmp_path / "p", UNSIGNED)) == \
+        ["Keep its own settings", here.line("full_access")]
     here._HERE.update(chip="esp32s3")
     assert here.prompt(_cart(tmp_path / "u", UNSIGNED)) == ["Keep its own settings"]
 
