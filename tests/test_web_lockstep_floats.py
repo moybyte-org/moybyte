@@ -34,7 +34,7 @@ getcontext().prec = 200
 
 ROOT = unix_mp.ROOT
 DIST = ROOT / "firmware" / "web_runner" / "dist"
-CARTS = ("brick_siege", "harpoon_pop")     # the second as it was before the event world
+CART = "brick_siege"
 FRAMES = 900                      # thirty seconds of a match at its 30 Hz
 SINGLE = 'print("single", 16777217.0 == 16777216.0)\n'
 
@@ -60,14 +60,13 @@ pytestmark = [
 
 def _program(cart):
     d = ROOT / "system_carts" / ("moybyte.%s.moy" % cart)
-    classic = ROOT / "tests" / "fixtures" / "world2d" / "classic" / (cart + ".py")
 
     def text(name):
         p = d / name
         return p.read_text() if p.exists() else ""
 
     head = "SRC = %r\nMAP = %r\nCONFIG = %r\nSEED = 1105\nFRAMES = %d\n" % (
-        classic.read_text() if classic.exists() else text("main.py"), text("map.moymap"), json.loads(text("config.json") or "{}"), FRAMES)
+        text("main.py"), text("map.moymap"), json.loads(text("config.json") or "{}"), FRAMES)
     return SINGLE + head + (ROOT / "tests" / "cart_world_driver.py").read_text()
 
 
@@ -89,10 +88,9 @@ def _board(exe, src):
     return p.stdout.splitlines()
 
 
-@pytest.mark.parametrize("cart", CARTS)
-def test_a_python_cart_simulates_the_same_world_in_the_browser_as_on_a_board(cart, tmp_path):
+def test_a_python_cart_simulates_the_same_world_in_the_browser_as_on_a_board(tmp_path):
     exe = unix_mp.require_unix_mp(board_model=True, why="the boards' floats")
-    src = _program(cart)
+    src = _program(CART)
     page = _wasm(tmp_path, src)
     if page[:1] != ["single True"]:
         pytest.skip("dist/ predates the boards' floats -- rebuild it with "

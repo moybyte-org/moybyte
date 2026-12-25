@@ -24,6 +24,7 @@ fps: frames drawn a second, PERF DIAG off. frame ms: the loop's work behind one 
 | Sakura Lua | 30.0 | 33.1 |
 | Letter Blitz | 28.0 | 36.5 |
 | Star Catcher | 30.5 | 32.7 |
+| Harpoon Pop | - | - |
 | Jet Teapot uncapped | 16.3 | 64.8 |
 | Jet Teapot native uncapped | 18.7 | 57.7 |
 | p8 mossmoss-17 | 25.5 | 40.0 |
@@ -52,6 +53,7 @@ fps: frames drawn a second, PERF DIAG off. frame ms: the loop's work behind one 
 | Sakura Lua | 30.1 | - |
 | Letter Blitz | 55.8 | 18.1 |
 | Star Catcher | 62.5 | 11.3 |
+| Harpoon Pop | - | - |
 | Jet Teapot uncapped | 36.9 | 28.0 |
 | Jet Teapot native uncapped | 45.5 | 24.8 |
 | p8 mossmoss-17 | 35.9 | 31.7 |
@@ -82,6 +84,7 @@ fps: frames drawn a second, PERF DIAG off. frame ms: the loop's work behind one 
 | Sakura Lua | 29.9 | - |
 | Letter Blitz | 54.5 | 18.7 |
 | Star Catcher | 60.0 | 16.6 |
+| Harpoon Pop | - | - |
 | Jet Teapot uncapped | 37.7 | 26.8 |
 | Jet Teapot native uncapped | 45.8 | 24.1 |
 | p8 mossmoss-17 | 36.1 | 33.2 |
@@ -112,6 +115,7 @@ fps: frames drawn a second, PERF DIAG off. frame ms: the loop's work behind one 
 | Sakura Lua | 30.1 | - |
 | Letter Blitz | 23.7 | 42.7 |
 | Star Catcher | 56.4 | 17.9 |
+| Harpoon Pop | - | - |
 | Jet Teapot uncapped | 24.7 | 44.0 |
 | Jet Teapot native uncapped | 29.3 | 39.1 |
 | p8 mossmoss-17 | 59.2 | 23.5 |
@@ -142,6 +146,7 @@ fps: frames drawn a second, PERF DIAG off. frame ms: the loop's work behind one 
 | Sakura Lua | 30.1 | - |
 | Letter Blitz | 53.9 | 18.7 |
 | Star Catcher | 60.0 | 16.6 |
+| Harpoon Pop | - | - |
 | Jet Teapot uncapped | 36.3 | 28.4 |
 | Jet Teapot native uncapped | 51.0 | 21.9 |
 | p8 mossmoss-17 | 34.9 | 33.3 |
@@ -172,6 +177,7 @@ fps: frames drawn a second, PERF DIAG off. frame ms: the loop's work behind one 
 | Sakura Lua | 30.1 | - |
 | Letter Blitz | 52.9 | 19.4 |
 | Star Catcher | 60.1 | 16.7 |
+| Harpoon Pop | - | - |
 | Jet Teapot uncapped | 24.0 | 45.5 |
 | Jet Teapot native uncapped | 29.2 | 34.9 |
 | p8 mossmoss-17 | 36.1 | 29.7 |

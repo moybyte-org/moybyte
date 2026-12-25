@@ -1156,6 +1156,58 @@ def test_the_modal_arm_times_the_menus_first_frame_and_gives_frame_back(tmp_path
     assert ws._modal_us is not None and "frame" not in vars(ws)
 
 
+class _ConsoleBoard:
+    """A host console behind the driver's verbs, on a clock of its own: each
+    loop frame costs what `cost(ms since the run)` says, in ms."""
+
+    def __init__(self, ws, clock, cost):
+        self.ws, self.clock, self.cost, self.g, self.t0 = ws, clock, cost, {"ws": ws}, 0.0
+        ws._g = self.g
+
+    def leave_cart(self):
+        pass
+
+    def state(self):
+        return {}
+
+    def cmd(self, line, wait_for=None, timeout=None):
+        assert self.ws.home.launch_named(line[len("run "):])
+        self.t0 = self.clock[0]
+        return "REMOTE " + line
+
+    def drain(self, secs):
+        end = self.clock[0] + secs * 1000
+        while self.clock[0] < end:
+            ms = self.cost(self.clock[0] - self.t0)
+            self.ws.frame(ms / 1000)
+            self.clock[0] += ms
+
+    def pyexec(self, code, strict=False):
+        exec(code, self.g)
+
+    def pyval(self, expr, timeout=None, strict=False):
+        return eval(expr, {"ws": self.ws})
+
+
+@pytest.mark.parametrize("late", (0.0, 1.5))
+def test_climb_is_what_a_frame_costs_more_late_in_its_run(tmp_path, monkeypatch, late):
+    """The board's half run on a host console: the frames that drew, early
+    and late, the collection's spike among them in neither median, and
+    `ws.frame` the console's own again after."""
+    import time
+    from ws_helpers import build_desktop_ws
+    ws = build_desktop_ws(tmp_path)
+    clock = [5000.0]
+    monkeypatch.setattr(time, "ticks_us", lambda: int(clock[0] * 1000), raising=False)
+    monkeypatch.setattr(time, "ticks_diff", lambda a, b: a - b, raising=False)
+    b = _ConsoleBoard(ws, clock, lambda ms: 50.0 if ms % 5000 < 17 else 17.0 + late * (ms > 10000))
+    st = pp.Stage(b, "guition_s3", "/nonexistent", log=lambda s: None)
+    st.climb("Star Catcher")
+    m = st.metrics["Star Catcher climb"]
+    assert m["value"] == pytest.approx(late, abs=0.01) and m["samples"][0] == pytest.approx(17.0, abs=0.01)
+    assert not pp.gated(m) and "frame" not in vars(ws)
+
+
 # -- THE REGION (native/moy_kernel/memory_lifetimes_2026-12.md, THE GUARDS) ------------------
 
 
