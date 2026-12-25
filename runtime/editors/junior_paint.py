@@ -434,6 +434,15 @@ class JuniorPaint:
         j.switch(cv, th, r[0] + 76 * u, r[1] + 26 * u, pe.mirror, u)
         j._word(cv, th, r, self.word(("mirror",)), u)
         j._target(r, ("mirror",), row)
+        # the bin, at the row's end: the open picture deleted
+        r = (x + w - T, y, T, T)
+        live = j.kinds().can_delete(self.pic)
+        ink = th["danger"] if live else th["ink_dim"]
+        cv.rrect(r[0], r[1], T, T, 14 * u, th["surface_alt"], ink if live else th["border"], 2 * u)
+        j.pic(cv, "trash", r, ink)
+        j._word(cv, th, r, "delete", u)
+        if live:
+            j._target(r, ("pbin",), row)
         j._rows.append(row)
         # the sprite, a pixel `cell` px, as big as the page holds over the
         # tray; the clear ones transparency's checker

@@ -428,8 +428,13 @@ ring on the step.
   (`view_host.sprite_cells`, one body for both), with 12 MOY64 swatches
   beside it and the Map's three drawers at the foot, whose stamps pick the
   picture painted (docs/junior_learning_2026-12.md §6.2). A drawer's dashed
-  **+ new** makes an empty picture of its kind and opens it; four fit
-  (sheet tiles 32 to 35). On Paint the Backdrop drawer's second stamp,
+  **+ new** makes an empty picture of its kind and opens it, one left empty
+  before a new one, in the sheet's tiles from 32 to the map's last, 254; with
+  every one taken it is dim. The **bin** at the row's end deletes the open
+  picture: one that cells, things, rules or a counter use asks first, showing
+  how many stand on the levels, with the keys on keep. It takes them all with
+  it, in one undo step; the hero's leaves its stamp empty, with its rules. On
+  Paint the Backdrop drawer's second stamp,
   after the sky, is **the backdrop picture**, a little landscape in a frame
   until something is painted, then the painting. Open, the page is the
   pencil in three sizes (a dot beside each shows its width), the bucket

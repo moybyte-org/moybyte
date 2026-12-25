@@ -108,7 +108,8 @@ _MUSIC = ("chord", "beat", "drum", "inst", "drums", "hear", "mrule", "ready", "c
           "rgo", "rhear", "rkeep", "ragain")
 _WORDY = ("solid", "counter", "chow", "cnew", "cpicked", "tile", "pick", "ptool", "mirror",
           "pic", "chord", "inst", "drums", "hear", "ready", "clip", "rec", "stamp", "drawer",
-          "new", "eye", "moveto", "wide", "dropl")
+          "new", "eye", "moveto", "wide", "dropl",
+          "pbin", "delete")
 # The stamps a drag carries onto a drawer's tab (`Kinds.move`).
 _CARRIED = ("stamp", "pic")
 DRAG = 12                       # a stamp's press moving this far carries it
@@ -303,9 +304,22 @@ class Junior:
         self.did(got + (self.tab,))
         return True
 
+    def delete_kind(self, key):
+        """Stamp `key` deleted (`Kinds.delete`): one of Junior's steps, the
+        drawer's stamp before it picked."""
+        got = self.kinds().delete(key)
+        if got is not None:
+            self._land_kind(got[5])
+            self.did(got + (self.tab,))
+
     def _land_kind(self, at):
-        """The open page's drawer on `at`, (stamp, drawer), that stamp picked."""
+        """The open page's drawer on `at`, (stamp, drawer), that stamp picked;
+        the Map's stamp too where its own is gone."""
         key, kind = at
+        m = self.mapview()
+        if m.stamp not in K.STAYS and m.stamp not in self.kinds().drawer(
+                self.kinds().kind_of(m.stamp)):
+            m.drawer, m.first, m.stamp = kind, 0, key
         v = self._drawers()
         v.drawer = kind
         keys = self.kinds().drawer(kind)
@@ -754,6 +768,21 @@ class Junior:
         if kind == "wide":
             self.did(self.mapview().widen(self.level, t[1]))
             return
+        if kind == "pbin":
+            key = self.paintview().pic
+            n, told = self.kinds().uses(key)
+            if n or told:               # worn: asked first
+                self.pick = {"kind": "delete", "key": key, "n": n, "strip": -1, "tile": -1,
+                             "at": [r for r, got in self._targets if got == t][0]}
+            else:
+                self.delete_kind(key)
+            return
+        if kind == "delete":
+            p = self.pick
+            self.pick = None
+            if t[1] and p is not None and p["kind"] == "delete":
+                self.delete_kind(p["key"])
+            return
         if kind == "moveto":
             p = self.pick
             self.pick = None
@@ -1140,6 +1169,8 @@ class Junior:
             return "new " + w if t[0] == "new" else w
         if t[0] in ("eye", "wide", "dropl"):
             return self.mapview().word(t)
+        if t[0] == "pbin" or t[0] == "delete":
+            return "delete" if t[0] == "pbin" or t[1] else "keep"
         if t[0] == "solid":
             return "solid: on" if self.kinds().solid(t[1]) else "solid: off"
         if t[0] in ("counter", "chow"):
@@ -2572,6 +2603,9 @@ class Junior:
         if p["kind"] == "move":
             self._move_panel(cv, th, x, y, w, u)
             return
+        if p["kind"] == "delete":
+            self._delete_panel(cv, th, x, y, w, u)
+            return
         nx = self._src_x()
         if p["kind"] in ("num", "cnum"):
             self._numbers(cv, th, x, y, w, h, nx, u)
@@ -2654,27 +2688,54 @@ class Junior:
         cv.rrect(r[0], r[1], S, S, 12 * u, th["surface_alt"], th["value"], 2 * u)
         self.kinds().look(cv, th, key, r, th["surface_alt"])
 
+    def _stamp_panel(self, cv, th, x, y, w, n, u):
+        """A panel of `n` 72 px cells in a row, 12 apart, over the target it
+        was opened from (`"at"`), or under one at the page's top, the
+        picker's stamp in its first: its corner."""
+        p = self.pick
+        T, G = 72 * u, 12 * u
+        pw, ph = n * T + (n + 1) * G, T + 2 * G
+        sx, sy, sw, sh = p["at"]
+        nx = sx + sw // 2
+        px = max(x, min(x + w - pw, nx - pw // 2))
+        over = sy - 14 * u - ph >= y
+        py = sy - 14 * u - ph if over else sy + sh + 14 * u
+        self._target((x - 4 * u, y, w + 8 * u, self._wh), ("off",))
+        cv.rrect(px, py, pw, ph, 16 * u, th["surface"], th["value"], 2 * u)
+        ny, d = (py + ph - u, 11 * u) if over else (py + u, -11 * u)
+        cv.tri(nx - 10 * u, ny, nx + 10 * u, ny, nx, ny + d, th["value"])
+        r = (px + G, py + G, T, T)
+        cv.rrect(r[0], r[1], T, T, 12 * u, th["surface_alt"], th["border"], 2 * u)
+        self.kinds().look(cv, th, p["key"], r, th["surface_alt"])
+        return px, py
+
+    def _delete_panel(self, cv, th, x, y, w, u):
+        """The bin's question on a stamp in use: the stamp and how many stand
+        on the levels, then keep it, where the keys start, or the bin."""
+        T, G = 72 * u, 12 * u
+        n = self.pick["n"]
+        px, py = self._stamp_panel(cv, th, x, y, w, 4 if n else 3, u)
+        at = px + G + T + G
+        if n:
+            _ui.label(cv, (at, py + G, T, T), "x " + str(n), th["ink"], 1)
+            at += T + G
+        row = []
+        for yes, name, ink, edge in ((0, "close", th["ink"], th["border"]),
+                                     (1, "trash", th["danger"], th["danger"])):
+            r = (at, py + G, T, T)
+            cv.rrect(r[0], r[1], T, T, 12 * u, th["surface_alt"], edge, 2 * u)
+            self.pic(cv, name, r, ink)
+            self._target(r, ("delete", yes), row)
+            at += T + G
+        self._rows.append(row)
+
     def _move_panel(self, cv, th, x, y, w, u):
         """The move picker (a stamp's A held): the stamp, an arrow and the
         drawers it can go to, over the stamp; its kind's own tab dim."""
-        p = self.pick
         k = self.kinds()
-        key = p["key"]
-        T = 72 * u
-        G = 12 * u
-        pw = 5 * T + 6 * G
-        ph = T + 2 * G
-        sx, sy, sw, _sh = p["at"]
-        px = max(x, min(x + w - pw, sx + sw // 2 - pw // 2))
-        py = max(y, sy - 14 * u - ph)
-        self._target((x - 4 * u, y, w + 8 * u, self._wh), ("off",))
-        cv.rrect(px, py, pw, ph, 16 * u, th["surface"], th["value"], 2 * u)
-        nx = sx + sw // 2
-        cv.tri(nx - 10 * u, py + ph - u, nx + 10 * u, py + ph - u, nx, py + ph + 10 * u,
-               th["value"])
-        r = (px + G, py + G, T, T)
-        cv.rrect(r[0], r[1], T, T, 12 * u, th["surface_alt"], th["border"], 2 * u)
-        k.look(cv, th, key, r, th["surface_alt"])
+        key = self.pick["key"]
+        T, G = 72 * u, 12 * u
+        px, py = self._stamp_panel(cv, th, x, y, w, 5, u)
         self.small(cv, "arrow_right", (px + G + T, py + G, T, T), th["ink_dim"])
         row = []
         was = k.kind_of(key)

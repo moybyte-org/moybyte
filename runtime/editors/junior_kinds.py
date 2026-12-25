@@ -4,6 +4,7 @@
 #   Kinds.move        a picture to another drawer, everywhere it is used: the undo entry
 #   Kinds.step        Undo or Redo of a move: the drawer and the stamp it landed on
 #   Kinds.new         "+ new": an empty picture of a kind, the stamp that wears it
+#   Kinds.delete      a stamp gone, everywhere it is used: the undo entry
 #   Kinds.sky_block   the drawing code's `cls`, whose colour is the game's sky
 #   Kinds.look        a stamp in its kind's look: Ground's edge, Backdrop faded, a thing's dot
 #   Kinds.tray        the drawers' tray: the three tabs, the open drawer's stamps, its + new
@@ -32,7 +33,8 @@ thing there; a kind to Ground or Backdrop turns each of its things into a
 cell and sets the flag. The flag, the map's cells and the scenes are
 snapshotted around the move, and Undo puts them back in place, so the
 MapEditor's and the SceneEditors' own steps before it stay true. The
-picture a kind leaves on its object is a Blocks step taken with it.
+picture a kind leaves on its object is a Blocks step taken with it. A stamp
+deleted (`delete`) is a step of the same shape, its pixels in it.
 
 **The sky** is the colour of the drawing code's `cls` (the level page's
 `on_draw`), stepped through `SKIES` by the Backdrop drawer's first stamp.
@@ -53,7 +55,7 @@ FIXED = (SKY, PICTURE)          # Backdrop's stamps that are no sheet tile
 ERASE = -1                      # the Map's eraser: an empty cell
 STAYS = (SKY, PICTURE, ERASE)   # the stamps no drag carries to another drawer
 SOLID = 1                       # flag 0: Ground, and a solid thing's picture
-NEW_TILES = range(32, 36)       # the sheet's tiles new pictures are made in
+NEW_TILES = range(32, 255)      # the sheet's tiles new pictures are made in: to the map's last
 SKIES = ("blue", "orange", "dark_blue", "pink", "green", "light_grey")
 WORD = {GROUND: "ground", BACKDROP: "backdrop", THINGS: "things"}
 TAB_W, TAB_H = 120, 48           # a drawer's tab, in desk units
@@ -79,6 +81,7 @@ class Kinds:
         self.made = {}              # tag -> tile: a kind made here with no thing yet
         self.kept = set()           # tiles moved to Backdrop with no cell this session
         self.fresh = set()          # tiles "+ new" made, listed while still blank
+        self._drawn = None          # (sheet, its gen, the tiles with a pixel painted)
 
     # -- the cart --------------------------------------------------------------------
 
@@ -89,8 +92,31 @@ class Kinds:
         fl = self._project().flags
         return fl is not None and 0 <= t < len(fl) and fl[t] & SOLID
 
+    def drawn(self):
+        """The sheet's tiles with a pixel painted. The drawers read it each
+        frame, so it is kept until the sheet moves."""
+        sh = self._project().sheet
+        if sh is None:
+            return ()
+        got = self._drawn
+        if got is None or got[0] is not sh or got[1] != sh.gen:
+            out = set()
+            pix, w = sh.pix, sh.w
+            none = bytes(8 * w)
+            for ty in range(sh.h // 8):
+                at = ty * 8 * w
+                if pix[at:at + 8 * w] == none:
+                    continue
+                for tx in range(sh.cols):
+                    for x in range(at + tx * 8, at + tx * 8 + 8 * w, w):
+                        if pix[x:x + 8] != none[:8]:
+                            out.add(ty * sh.cols + tx)
+                            break
+            got = self._drawn = (sh, sh.gen, out)
+        return got[2]
+
     def blank(self, t):
-        return self.painted(t) == 0
+        return t not in self.drawn()
 
     def painted(self, t):
         """How many pixels of sheet tile `t` are painted; 0 for no tile."""
@@ -305,7 +331,9 @@ class Kinds:
 
     # -- a move ----------------------------------------------------------------------
 
-    def _snap(self):
+    def _snap(self, tile=None):
+        """The cart as a move finds or leaves it, picture `tile`'s pixels
+        with it where the move paints them."""
         # bytes, never a list: a board's bytearray takes a slice of bytes only
         p = self._project()
         fl = p.flags
@@ -314,13 +342,18 @@ class Kinds:
         return (bytes(fl) if fl is not None else None,
                 (tm.w, tm.h, bytes(tm.cells)) if tm is not None else None,
                 [m.scene(n).serialize() for n in range(m.count())],
-                dict(self.made), set(self.kept))
+                dict(self.made), set(self.kept), set(self.fresh),
+                None if tile is None else (tile, bytes(
+                    p.sheet.tget(tile, k % 8, k // 8) for k in range(64))))
 
     def _restore(self, snap):
-        fl, cells, scenes, made, kept = snap
+        fl, cells, scenes, made, kept, fresh, pixels = snap
         self.made = dict(made)
         self.kept = set(kept)
+        self.fresh = set(fresh)
         p = self._project()
+        if pixels is not None:
+            self._paint(*pixels)
         if fl is not None and p.flags is not None and len(fl) == len(p.flags):
             p.flags[:] = fl
             self._save_flags()
@@ -338,6 +371,11 @@ class Kinds:
                 se.rows[:] = parse_rows(scenes[n])
                 se.sel = None
                 m._wrote(n)
+
+    def _paint(self, tile, pixels):
+        """Picture `tile`'s 64 pixels, row by row."""
+        for k in range(64):
+            self._project().sheet.tset(tile, k % 8, k // 8, pixels[k])
 
     def _save_flags(self):
         self._project().commit_flags()
@@ -486,23 +524,145 @@ class Kinds:
 
     # -- + new -----------------------------------------------------------------------
 
-    def new(self, kind):
-        """An empty picture of drawer `kind`: the first blank tile of
-        `NEW_TILES` that no cell or thing uses, its flag the kind's (set
-        for Ground). Its stamp, or None where every one is drawn."""
+    def _spare(self):
+        """The tile the next picture is made in: a blank one of `NEW_TILES`
+        that no cell, thing, rule or counter uses, one already made before
+        the others; None where every one is taken."""
         used = self._on_map()
-        worn = set(t for t in (self.tile_of(tag) for tag in self.tags()) if t is not None)
+        for b in R.counters(self.j.program()):
+            used.add(b["p"].get("pic"))
+        worn = set()
+        hero = self.j.hero()
+        for tag in self.tags():
+            t = self.tile_of(tag)
+            if tag == hero or self.placed(tag) or self.has_rules(tag):
+                used.add(t)
+            worn.add(t)
+        drawn = self.drawn()
+        sh = self._project().sheet
+        spare = None
         for t in NEW_TILES:
-            if t in used or t in worn or not self.blank(t):
+            if sh is None or t >= sh.cols * (sh.h // 8):
+                break
+            if t in used or t in drawn:
                 continue
-            self._set_flag(t, kind == GROUND)
-            self.fresh.add(t)
-            if kind != THINGS:
+            if t in worn or t in self.fresh:
                 return t
-            tag = self.tag_for(t)
-            self.keep(tag, t)
-            return tag
-        return None
+            if spare is None:
+                spare = t
+        return spare
+
+    def room(self):
+        """Whether `new` has a picture to give."""
+        taken = len(self.drawn()) + len(self._on_map()) + len(self.tags()) \
+            + len(R.counters(self.j.program()))
+        return taken < len(NEW_TILES) - 32 or self._spare() is not None
+
+    def new(self, kind):
+        """An empty picture of drawer `kind` in the sheet's next one
+        (`_spare`), its flag the kind's (set for Ground). Its stamp, or None
+        where every picture is taken."""
+        t = self._spare()
+        if t is None:
+            return None
+        for tag in self.tags():
+            if self.tile_of(tag) == t:
+                if kind == THINGS:
+                    return tag              # an empty thing made before
+                self.made.pop(tag, None)
+                self.j.note(_forget, tag)
+        self._set_flag(t, kind == GROUND)
+        self.fresh.add(t)
+        if kind != THINGS:
+            return t
+        tag = self.tag_for(t)
+        self.keep(tag, t)
+        return tag
+
+    # -- a stamp deleted -------------------------------------------------------------
+
+    def uses(self, key):
+        """What wears stamp `key`: (how many cells or things on the levels,
+        whether a rule or a counter does)."""
+        t = self.picture(key)
+        if isinstance(key, str):
+            n = sum(1 for a in self.actors() if a.get("tag") == key)
+            told = self.has_rules(key) and key != self.j.hero()
+        else:
+            tm = self._project().tilemap
+            n = 0 if tm is None else sum(1 for c in tm.cells if c == key + 1)
+            told = False
+        return n, told or (not self._shared(key, t) and any(
+            b["p"].get("pic") == t for b in R.counters(self.j.program())))
+
+    def _shared(self, key, t):
+        """Whether another stamp than `key` wears picture `t`."""
+        if isinstance(key, str) and t in self._on_map():
+            return True
+        for tag in self.tags():
+            if tag != key and self.tile_of(tag) == t:
+                return True
+        return False
+
+    def can_delete(self, key):
+        """Whether `delete` has something to take: a sheet picture, the
+        hero's while it is drawn or on a level."""
+        t = self.picture(key)
+        return t is not None and (key != self.j.hero() or not self.blank(t) or self.placed(key))
+
+    def delete(self, key):
+        """Stamp `key` gone: its cells or things on every level, a thing's
+        rules and those of others that touch it, and, where no other stamp
+        wears it, its picture and the counters that show it. The hero's
+        stamp stays, empty, with its rules. The undo entry, as a move's: it
+        lands on the drawer's stamp before it."""
+        if not self.can_delete(key):
+            return None
+        t = self.picture(key)
+        was = self.kind_of(key)
+        row = self.drawer(was)
+        hero = key == self.j.hero()
+        shared = self._shared(key, t)
+        before = self._snap(t)
+        rules = False
+        if isinstance(key, str):
+            m = self.j.mapview()
+            for n in range(m.count()):
+                se = m.scene(n)
+                keep = [a for a in se.rows if a.get("tag") != key]
+                if len(keep) != len(se.rows):
+                    se.rows[:] = keep
+                    se.sel = None
+                    m._wrote(n)
+            if hero:
+                self.made[key] = t
+            else:
+                self.made.pop(key, None)
+        else:
+            tm = self._project().tilemap
+            if tm is not None and t in self._on_map():
+                cells = tm.cells
+                for i in range(len(cells)):
+                    if cells[i] == t + 1:
+                        cells[i] = 0
+                tm.dirty = True
+                tm.gen += 1
+        rules = self.j.edit_quietly(_delete, key, hero, None if shared else t)
+        if not shared:
+            self._paint(t, bytes(64))
+            self.fresh.discard(t)
+            self.kept.discard(t)
+            self._set_flag(t, False)
+        after = self._snap(t)
+        left = self.drawer(was)
+        at = row.index(key) if key in row else 0
+        if hero:
+            now = (key, was)
+        elif left and left[max(0, at - 1)] != SKY:
+            now = (left[max(0, at - 1)], was)
+        else:
+            now = (self.j.hero() or (self.tags() or [SKY])[0], THINGS)
+        return ("kinds", before, after, bool(rules), (key, was), now)
 
     def keep(self, tag, tile):
         """Kind `tag`, none of which stands on a level, wears picture `tile`:
@@ -624,8 +784,13 @@ class Kinds:
         k = (sx, sy, S, S)
         j._dashed(cv, k, th["border"], u)
         j.mark(cv, "plus", k, th["ink_dim"])
-        j._word(cv, th, k, "new", u)
-        j._target(k, ("new", page.drawer), row)
+        if self.room():
+            j._word(cv, th, k, "new", u)
+            j._target(k, ("new", page.drawer), row)
+        else:                           # every picture is taken
+            cv.fillp(HALF)
+            cv.rect(k[0], k[1], S, S, fill)
+            cv.fillp()
         sx += S + gap
         if more:
             a = (sx, sy, S // 2, S)
@@ -736,3 +901,39 @@ def _wear(prog, tag, tile):
     """Kind `tag`'s object, made where it has none, wears picture `tile`."""
     R._scripts(prog, tag, make=True)
     _keep_tile(prog, tag, tile)
+
+
+def _forget(prog, tag):
+    """Kind `tag`'s object gone, where it has one. Whether it had."""
+    objs = prog.get("objects") or []
+    for i, o in enumerate(objs):
+        if o.get("tag") == tag:
+            del objs[i]
+            return True
+    return False
+
+
+def _delete(prog, key, hero, tile):
+    """What the program has of stamp `key` gone (a Blocks edit): a thing's
+    object and the other pages' rules that touch it, and the counters that
+    show `tile`; the hero's object only keeps the picture. Whether anything
+    changed."""
+    got = False
+    if hero:
+        if not any(o.get("tag") == key and o.get("tile") is not None
+                   for o in prog.get("objects") or ()) and tile is not None:
+            _wear(prog, key, tile)
+            got = True
+    elif isinstance(key, str):
+        got = _forget(prog, key)
+        for page, _tag in R.pages(prog):
+            for i in range(len(R.strips(prog, page)) - 1, -1, -1):
+                if R.strips(prog, page)[i].when in ("bump:" + key, "touch:" + key):
+                    R.remove_rule(prog, page, i)
+                    got = True
+    if tile is not None:
+        for b in R.counters(prog):
+            if b["p"].get("pic") == tile:
+                R.remove_counter(prog, b["p"]["var"])
+                got = True
+    return got
