@@ -1593,6 +1593,8 @@ def test_holding_a_stamps_key_offers_the_drawers_to_move_it_to(jmap):
     _tap(ws, drv, lambda t: t == ("moveto", K.BACKDROP))
     assert not ws.run.project.flags[18] & 1 and j.pick is None
     # a quick A is still a tap
+    drv.press("down")
+    _frames(ws, drv, 2)
     row = j._rows[4]
     c = next(c for c, (_r, t) in enumerate(row) if t[0] == "stamp" and t[1] not in (K.SKY, 18))
     j.focus = (4, c)
@@ -1778,6 +1780,138 @@ def test_holding_the_mirror_shows_whether_it_is_on(jpaint):
     assert not j.paintview().editor().mirror
 
 
+def _to_grid(ws, drv):
+    """The keys on the Paint page's picture."""
+    assert _walk(ws, drv, "down", "right")
+    j = _j(ws)
+    if not j._on_grid():
+        _walk(ws, drv, "b")
+    assert j._on_grid()
+
+
+def _stroke(ws, drv, *names):
+    """A held while the arrows `names` are pressed, then let go."""
+    drv.hold("a", True)
+    drv.frame(DT)
+    for name in names:
+        drv.press(name)
+        drv.frame(DT)
+        drv.frame(DT)
+    drv.hold("a", False)
+    _frames(ws, drv, 3)
+
+
+def test_the_keys_alone_paint_a_sprite_and_take_its_colours_away(jpaint):
+    """README "Paint by keys": the arrows move the pixel, A paints it and held draws a line, B is the tools
+    and back, Y the pictures, X the next tool."""
+    ws, drv = jpaint
+    j = _j(ws)
+    pv = j.paintview()
+    n = pv.sprite()
+    drv.press("a")                                  # the first press shows the cursor
+    _frames(ws, drv, 2)
+    assert j.keys and j.tab == "paint"
+    assert _walk(ws, drv, "right", "b") == ("grid",)
+    assert pv.cursor() == (4, 4) and not j._done
+    _walk(ws, drv, "up", "up", "up", "up", "left", "left", "left", "left")
+    assert pv.cursor() == (0, 0) and j._on_grid()
+    x, y, cell = pv._geo
+    assert pv.cursor_rect() == (x, y, cell, cell)
+    _stroke(ws, drv, "right", "right", "down")
+    ink = pv.editor().color
+    assert [_sprite_px(ws, n, *p) for p in ((0, 0), (1, 0), (2, 0), (2, 1))] == [ink] * 4
+    assert j._done == [("paint", pv.pic)], "one step of Undo"
+    _shot(ws, "paint-keys")
+    # the eraser by X, twice; it takes the colour away
+    class _X:
+        typed = 0
+        pressed = staticmethod(lambda b: b == "x")
+        held = staticmethod(lambda b: False)
+        steps = staticmethod(lambda b: 0)
+    assert j.handle_input(_X()) and pv.tool == "fill" and j.handle_input(_X()) and pv.tool == "erase"
+    _stroke(ws, drv)
+    assert _sprite_px(ws, n, 2, 1) == 0 and _sprite_px(ws, n, 2, 0) == ink
+    # B to the tools, on the one in use, and back to the picture
+    assert _walk(ws, drv, "b") == ("ptool", "erase")
+    assert _walk(ws, drv, "right", "a") == ("mirror",) and pv.editor().mirror
+    assert _walk(ws, drv, "b") == ("grid",)
+    # past the picture's edge the colours are beside it, and back
+    assert _walk(ws, drv, *["right"] * 6)[0] == "swatch"
+    assert _walk(ws, drv, "right", "a")[0] == "swatch" and pv.tool == "pen"
+    assert _walk(ws, drv, "left", "left") == ("grid",)
+    drv.type_char(ord("m"))
+    _frames(ws, drv, 2)
+    assert _walk(ws, drv) == ("pic", pv.pic)
+    assert _walk(ws, drv, "right", "a")[0] == "pic" and pv.pic == "coin"
+    assert _walk(ws, drv, "b") == ("grid",)
+
+
+def test_a_held_arrow_stops_at_the_pictures_edge_and_a_fresh_one_leaves(jpaint):
+    ws, drv = jpaint
+    j = _j(ws)
+    _to_grid(ws, drv)
+    drv.hold("down", True)
+    for _ in range(60):
+        drv.frame(DT)
+    drv.hold("down", False)
+    _frames(ws, drv, 2)
+    assert j._on_grid() and j.paintview().cursor()[1] == 7
+    assert _walk(ws, drv, "down")[0] == "drawer"
+    assert _walk(ws, drv, "up") == ("grid",)
+
+
+def test_a_press_of_the_pointer_ends_the_keys_stroke(jpaint):
+    ws, drv = jpaint
+    j = _j(ws)
+    _to_grid(ws, drv)
+    drv.hold("a", True)
+    drv.frame(DT)
+    assert j.paintview().drawing
+    _tap(ws, drv, lambda t: t == ("swatch", 8))
+    assert not j.paintview().drawing and len(j._done) == 1
+    drv.hold("a", False)
+    _frames(ws, drv, 2)
+    assert len(j._done) == 1
+
+
+def _reached(j):
+    """Every target the arrows reach from the rail, over the stops as drawn."""
+    seen, todo = set(), [(0, 0)]
+    while todo:
+        at = todo.pop()
+        if at in seen:
+            continue
+        seen.add(at)
+        for d in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            j.focus = at
+            j._step(*d)
+            todo.append(j._at_focus())
+    return {j._rows[r][c][1] for r, c in seen}
+
+
+@pytest.mark.parametrize("size", [(1024, 600), (1280, 800)])
+def test_the_arrows_reach_every_stop_of_every_page(tmp_path, size):
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=size, panel_diagonal_in=10.1,
+                                    font_scale=1, windowed=True)
+    ws.home.open_desk()
+    ws.open_in_editor([c for c in ws.carts.all if c.get("title") == "Moy's Jump"][0])
+    drv = host_app.ConsoleDriver(ws)
+    _frames(ws, drv)
+    j = _j(ws)
+    pages = [("rules", None), ("paint", None), ("paint", K.PICTURE), ("map", None), ("music", None)]
+    for tab, pic in pages:
+        j.tap(("tab", tab))
+        if pic is not None:
+            j.tap(("drawer", K.BACKDROP))
+            j.tap(("pic", pic))
+        j.keys = True
+        _frames(ws, drv, 2)
+        want = {t for row in j._rows for _r, t in row}
+        assert _reached(j) == want, (tab, pic, want - _reached(j))
+        touch = {t for _r, t in j._targets if t[0] not in ("moy", "hint", "hintx", "goal", "card", "free")}
+        assert touch <= want, (tab, pic, touch - want)
+
+
 # -- the backdrop picture (docs/junior_learning_2026-12.md §6.2) ---------------------
 
 def _bd_pixel(ws, lx, ly):
@@ -1816,6 +1950,31 @@ def test_the_backdrop_drawer_offers_the_picture_after_the_sky_on_paint_only(jpai
     # it stays in its drawer: a drag onto Ground moves nothing
     _drag_to(ws, drv, lambda t: t == ("pic", K.PICTURE), lambda t: t == ("drawer", K.GROUND))
     assert j._done == [] and j.carry is None
+
+
+def test_the_keys_alone_paint_the_backdrop_picture(jbackdrop):
+    """The cursor is the pencil's width; an arrow held goes faster."""
+    ws, drv = jbackdrop
+    j = _j(ws)
+    pv = j.paintview()
+    d = pv.backdrop()
+    _to_grid(ws, drv)
+    assert pv.cursor() == (d.W // 2, d.H // 2)
+    _x, _y, s = pv._geo
+    assert pv.cursor_rect()[2:] == (3 * s, 3 * s)
+    cx, cy = pv.cursor()
+    _stroke(ws, drv, "right", "right")
+    assert all(d.get(cx + k, cy + e) for k in range(3) for e in (-1, 0, 1))
+    assert j._done == [("paint", K.PICTURE)]
+    _shot(ws, "paint-backdrop-keys")
+    drv.hold("left", True)
+    for _ in range(75):
+        drv.frame(DT)
+    drv.hold("left", False)
+    _frames(ws, drv, 2)
+    assert pv.cursor()[0] == 0 and j._on_grid()
+    assert _walk(ws, drv, "b") == ("ptool", "pen", 3)
+    assert _walk(ws, drv, "right", "a", "b") == ("grid",) and pv.size == 6
 
 
 def test_the_backdrop_picture_is_painted_saved_and_played_and_undone(jbackdrop):

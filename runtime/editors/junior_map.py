@@ -539,7 +539,7 @@ class JuniorMap:
             self.cursor = (self.cam[0] + cols // 2, self.cam[1] + rows // 2)
         return self.cursor
 
-    def nudge(self, dy, dx):
+    def nudge(self, dy, dx, _fresh=True):
         """The keys' cell moved by `dy` rows and `dx` columns and shown;
         False where it already stands at the level's edge."""
         cx, cy = self.cursor_cell()

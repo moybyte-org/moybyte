@@ -45,14 +45,18 @@ FRAME_S = 1 / 60
 class Keys:
     """One key pressed, as the input Junior's `handle_input` reads."""
 
-    def __init__(self, name):
+    def __init__(self, name, held=False):
         self.name = name
+        self.down = held
 
     def pressed(self, name):
         return name == self.name
 
     def held(self, name):
-        return False
+        return self.down and name == "a"
+
+    def steps(self, name):
+        return int(name == self.name)
 
 
 def main():
@@ -242,6 +246,15 @@ def main():
         # every tab, under the keys and then by touch
         for tab in ("paint", "map", "music", "rules"):
             verb("tab_" + tab, lambda tab=tab: j.tap(("tab", tab)))
+        # the keys on the picture: a line drawn with A held, and its Undo
+        verb("keys_paint", lambda: j.tap(("tab", "paint")) or j.tap(("pic", "moy")))
+        j.focus = (1, 0)
+        n = len(j._done)
+        verb("keys_to_picture", lambda: j.handle_input(Keys("b")))
+        for name, held in (("a", True), ("right", True), ("down", True), ("", False)):
+            verb("stroke_" + name, lambda name=name, held=held: j.handle_input(Keys(name, held)))
+        info["key_stroke"] = [j._on_grid(), len(j._done) - n]
+        verb("undo_stroke", lambda: j.tap(("undo", False)))
         # Grow to the full Editor and back
         verb("grow", app.grow_junior)
         info["grown"] = not app.junior
@@ -291,6 +304,7 @@ def test_junior_s_verbs_run_on_the_boards_micropython(tmp_path):
     assert info["stamped"] == ["tile"] and info["levels_made"] == 1, info
     assert info["painted"] == "paint", info
     assert info["backdrop"] == [-3, 11, True] and info["backdrop_undone"] == 0, info
+    assert info["key_stroke"] == [True, 1], info
     assert info["keys"] and info["grown"] and info["back"], info
     assert info["verbs"][-2:] == ["grow", "back"], info
     assert info["levels"] == list(range(len(info["levels"]))), info

@@ -42,6 +42,7 @@ CELL_MIN = 16                   # a pixel's least side, where the page is short
 SWATCH, SWATCH_DX, SWATCH_DY = 24, 66, 72
 THING, THING_GAP, TRAY_PAD = 64, 6, 10
 FLASH_MS = 900
+SLOW_STEPS, FAST = 8, 4         # the backdrop's cursor held: steps of one, then of four
 
 # The tools: (key, glyph, word); the eraser last, as on the Map.
 TOOLS = (("pen", "pencil", "pencil"), ("fill", "bucket", "bucket"), ("erase", "eraser", "eraser"))
@@ -84,6 +85,10 @@ class JuniorPaint:
         self._was = None            # its last undo step when the press began
         self._text = None           # its .moyimg text, where unsaved
         self._blank = True          # it has no pixel painted
+        self._cur = {}              # the keys' pixel, by whether it is the backdrop picture's
+        self.drawing = False        # A is down on it: a stroke of the keys
+        self._run = 0               # the steps a held arrow has made
+        self._g = 0                 # the sprite's row of focus stops
 
     def editor(self):
         sh = self.ws.run.project.sheet
@@ -226,6 +231,77 @@ class JuniorPaint:
             return self.j.kinds().word(t[1])
         return None
 
+    # -- the keys ------------------------------------------------------------------
+
+    def _dims(self):
+        d = self._doc
+        return (d.W, d.H) if self.pic == K.PICTURE and d is not None else (8, 8)
+
+    def cursor(self):
+        """The pixel the keys paint: where they left it, else the middle."""
+        w, h = self._dims()
+        x, y = self._cur.get(self.pic == K.PICTURE, (w // 2, h // 2))
+        return min(x, w - 1), min(y, h - 1)
+
+    def cursor_rect(self):
+        """What A paints at the cursor, on the glass: a pixel, or the backdrop
+        pencil's width of them."""
+        x, y, s = self._geo
+        w, h = self._dims()
+        cx, cy = self.cursor()
+        z = self.size if self.pic == K.PICTURE and self.tool != "fill" else 1
+        x0, y0 = max(0, cx - z // 2), max(0, cy - z // 2)
+        return (x + x0 * s, y + y0 * s, (min(w, cx - z // 2 + z) - x0) * s,
+                (min(h, cy - z // 2 + z) - y0) * s)
+
+    def nudge(self, dy, dx, fresh=True):
+        """The cursor moved by `dy` rows and `dx` columns, a stroke of the
+        keys with it; on the backdrop picture an arrow held a while goes four
+        pixels a step. False where it already stands at the edge."""
+        w, h = self._dims()
+        self._run = 0 if fresh else self._run + 1
+        n = FAST if self.pic == K.PICTURE and self._run > SLOW_STEPS else 1
+        x, y = self.cursor()
+        got = (max(0, min(w - 1, x + dx * n)), max(0, min(h - 1, y + dy * n)))
+        if got == (x, y):
+            return False
+        self._cur[self.pic == K.PICTURE] = got
+        if self.drawing:
+            self._drag_to(got)
+        return True
+
+    def pen_down(self):
+        """A down on the picture: the tool in use begins at the cursor."""
+        self.drawing = True
+        self._press_at(self.cursor())
+
+    def next_tool(self):
+        """The next tool of the row, round to the first (a pad's X)."""
+        tools = BTOOLS if self.pic == K.PICTURE else tuple((k, 0) for k, _g, _w in TOOLS)
+        at = [n for n, (k, z) in enumerate(tools) if k == self.tool and z in (0, self.size)][0]
+        self.tool, z = tools[(at + 1) % len(tools)]
+        self.size = z or self.size
+
+    def tool_target(self):
+        """The tool in use's target in the row."""
+        if self.pic == K.PICTURE and self.tool == "pen":
+            return ("ptool", "pen", self.size)
+        return ("ptool", self.tool)
+
+    def beside(self, r, dr, dc):
+        """The row of focus stops from row `r` where it is not the next: the
+        swatches stand beside the picture, so up and down pass them by and
+        left and right go between. None where the rows' own order holds."""
+        g = self._g
+        end = g + (len(SWATCHES) + 2) // 3
+        if r == g:
+            return end + 1 if dr > 0 else (g + 1, end) if dc > 0 else None
+        if g < r <= end:
+            return g - 1 if dr < 0 and r == g + 1 else (g, g) if dc < 0 else None
+        return g if r == end + 1 and dr < 0 else None
+
+    # -- the strokes ---------------------------------------------------------------
+
     def _cell(self, px, py):
         """The picture's pixel under (px, py): the sprite's, or the backdrop
         picture's; None off it."""
@@ -242,8 +318,10 @@ class JuniorPaint:
     def press(self, px, py):
         """The pencil's or the eraser's stroke begun on the pixel pressed, or
         the bucket's fill there."""
+        self._press_at(self._cell(px, py))
+
+    def _press_at(self, c):
         pe = self.editor()
-        c = self._cell(px, py)
         self._last = None
         if pe is None or c is None:
             return
@@ -271,8 +349,10 @@ class JuniorPaint:
     def drag(self, px, py):
         """The stroke on to the pixel under the pointer, the ones between it
         and the last painted too. True where it painted."""
+        return self._drag_to(self._cell(px, py))
+
+    def _drag_to(self, c):
         last = self._last
-        c = self._cell(px, py)
         if last is None or c is None or c == last:
             return False
         pe = self.editor()
@@ -286,9 +366,10 @@ class JuniorPaint:
         self._last = c
         return True
 
-    def release(self, px, py):
+    def release(self, px=0, py=0):
         """The press let go: the undo entry ("paint", picture) it made, or
         None where nothing changed."""
+        self.drawing = False
         pe = self.editor()
         self._last = None
         if pe is None:
@@ -369,6 +450,7 @@ class JuniorPaint:
                 cv.rect(sx + 4 * cell - 2 * u, sy + k, 3 * u, 7 * u, th["value"])
         grid = (sx, sy, 8 * cell, 8 * cell)
         j._target(grid, ("grid",))
+        self._g = len(j._rows)
         j._rows.append([(grid, ("grid",))])
         self._swatches(cv, th, pe, sx + 8 * cell + 24 * u, sy, min(SWATCH_DY * u, 2 * cell), u)
         self._drawers(cv, th, x, y, w, h, u)
@@ -448,6 +530,7 @@ class JuniorPaint:
         cv.blit_indices_scale(d.image, 0, 0, d.W, d.H, sx, sy, s, 0)
         grid = (sx, sy, pw, ph)
         j._target(grid, ("grid",))
+        self._g = len(j._rows)
         j._rows.append([(grid, ("grid",))])
         self._swatches(cv, th, pe, sx + pw + 24 * u, sy, min(SWATCH_DY * u, ph // 4), u)
         self._drawers(cv, th, x, y, w, h, u)

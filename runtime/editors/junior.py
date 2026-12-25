@@ -137,6 +137,9 @@ _GLYPH = {"arrow_left": "arr_l", "arrow_right": "arr_r", "arrow_up": "arr_u",
 # The hint strip after a key or pad press, along Junior's foot.
 _PAD_HINTS = ("confirm", "Pick", "back", "Back", "change", "Tile", "scroll", "Rule")
 _PAD_HINTS_MOY = _PAD_HINTS + ("more", "Hint")     # where Moy has a hint to give
+# Paint's: on the picture, and on the tools, colours and drawers round it.
+_PAINT_HINTS = ("confirm", "Paint", "back", "Tools", "more", "Pictures")
+_TOOL_HINTS = ("confirm", "Pick", "back", "Picture", "more", "Pictures")
 HINT_H = 24
 # The pill's line under keys: the key that gives the game the keys.
 _PLAY_KEYS = ("confirm", "the game to play it")
@@ -202,6 +205,7 @@ class Junior:
         self._home = None           # the target an open picker gives the focus back to
         self._picking = False       # a picker was open when last drawn
         self._entered = False       # another tab opened: the keys start on its page
+        self._seek_pic = False      # Paint's Y: the next draw puts the focus on its stamp
         self.flash = None           # (page, strip, until): what Undo brought back
         self.restarted = 0          # when an edit last restarted the level
         self._press = None          # (target, its rect, when) of a press not yet released
@@ -941,6 +945,8 @@ class Junior:
         ws = self.ws
         down = ws.pointer.down
         if click:
+            if self._paint is not None and self._paint.drawing:
+                self._pen_up()
             self.keys = False
             self.hints.card = False         # the first open's card goes at the first tap
             if ws.wm.input_holder() == "desktop":
@@ -1061,6 +1067,14 @@ class Junior:
         """The arrows move the focus (`_step`), on a page's grid its cell
         (held, it runs on), A or Enter picks, B or Esc goes back, the more
         key (M, a pad's Y) follows Moy's hint (`follow_hint`)."""
+        pv = self._paint
+        if pv is not None and pv.drawing:
+            # A down on the picture: a stroke, over the pixels the arrows cross
+            if i.held("a"):
+                self._grid_keys(i)
+            else:
+                self._pen_up()
+            return True
         ak = self._akey
         if ak is not None:
             # A on a stamp: let go it is a tap; held, the drawers to move it to
@@ -1075,8 +1089,16 @@ class Junior:
             self.tap(ak[0])
             self.ws.mark_dirty()
             return True
-        if (i.pressed("y") or getattr(i, "typed", 0) in (0x6D, 0x4D)) and self._hinted():
-            self._hint_asked()
+        if i.pressed("y") or getattr(i, "typed", 0) in (0x6D, 0x4D):
+            if self._painting():
+                self._pictures_asked()
+                return True
+            if self._hinted():
+                self._hint_asked()
+                return True
+        if self._painting() and i.pressed("x"):
+            self.paintview().next_tool()
+            self.ws.mark_dirty()
             return True
         if self.keys and self._grid_keys(i):
             return True
@@ -1094,12 +1116,14 @@ class Junior:
         first = not self.keys
         self.keys = True
         ws.mark_dirty()
-        if first and moved is not None:
+        if first and not back:
             return True                 # the first press shows where the focus is
         rows = self._rows
         if back:
             if self.pick is not None:
                 self.pick = None
+            elif self.tab == "paint" and rows:
+                self._focus_on(self.paintview().tool_target() if self._on_grid() else ("grid",))
             return True
         if not rows:
             return True
@@ -1108,6 +1132,9 @@ class Junior:
             return True
         r, c = self._at_focus()
         rect, t = rows[r][c]
+        if t == ("grid",) and self.tab == "paint":
+            self.paintview().pen_down()
+            return True
         if self.pick is None:
             self._home = t              # where a picker it opens gives the focus back
             if t[0] in _CARRIED and t[1] not in K.STAYS:
@@ -1125,11 +1152,30 @@ class Junior:
         return r, max(0, min(self.focus[1], len(rows[r]) - 1))
 
     def _on_grid(self):
-        """Whether the focus is on the open page's grid (the Map's)."""
-        if self.pick is not None or self.tab != "map" or not self._rows:
+        """Whether the focus is on the open page's grid (Map, Paint)."""
+        if self.pick is not None or not self._rows:
             return False
         r, c = self._at_focus()
         return self._rows[r][c][1] == ("grid",)
+
+    def _painting(self):
+        """Whether the keys are on the Paint page, not on the rail beside it."""
+        return self.keys and self.pick is None and self.tab == "paint" and self.focus[0] > 0
+
+    def _pictures_asked(self):
+        """Paint's Y: the focus on the painted picture's stamp, its drawer open."""
+        pv = self.paintview()
+        if not any(t == ("pic", pv.pic) for _r, t in self._targets):
+            k = self.kinds()
+            pv.drawer = k.kind_of(pv.pic)
+            pv.first = k.drawer(pv.drawer, True).index(pv.pic)
+        self._seek_pic = True
+        self.ws.mark_dirty()
+
+    def _pen_up(self):
+        """The keys' stroke on the picture let go, one step of Undo."""
+        self.did(self.paintview().release())
+        self.ws.mark_dirty()
 
     def _grid_keys(self, i):
         """The arrows on the page's grid: its cell moves, and a held one runs
@@ -1140,8 +1186,8 @@ class Junior:
         dy = i.steps("down") - i.steps("up")
         if not (dx or dy):
             return False
-        if not self._grid().nudge(dy, dx) and (
-                i.pressed("left") or i.pressed("right") or i.pressed("up") or i.pressed("down")):
+        fresh = i.pressed("left") or i.pressed("right") or i.pressed("up") or i.pressed("down")
+        if not self._grid().nudge(dy, dx, fresh) and fresh:
             return False
         self.ws.mark_dirty()
         return True
@@ -1157,7 +1203,13 @@ class Junior:
         last = len(rows) - 1
         game = last > 0 and self.pick is None and rows[last][0][1][0] in ("game", "play")
         top = last - 1 if game else last            # the page's last row
-        if self.pick is None and (r == 0 or r > top):
+        way = self.paintview().beside(r, dr, dc) \
+            if self.tab == "paint" and self.pick is None and 0 < r <= top else None
+        if type(way) is int:
+            dr = way - r
+        if way is not None and dc and not 0 <= c + dc < len(rows[r]):
+            r, c = self._beside(way[0], way[1], 0 if dc > 0 else -1)
+        elif self.pick is None and (r == 0 or r > top):
             if dr:
                 c = max(0, min(len(rows[r]) - 1, c + dr))
             elif (dc > 0) == (r == 0):
@@ -1208,8 +1260,11 @@ class Junior:
         picking = self.pick is not None
         was, self._picking = self._picking, picking
         entered, self._entered = self._entered, False
+        seek, self._seek_pic = self._seek_pic, False
         if not self.keys:
             return
+        if seek:
+            self._focus_on(("pic", self.paintview().pic))
         if picking and not was:
             self.focus = (1, 0)
             if not self._to_spot():
@@ -1328,7 +1383,7 @@ class Junior:
             rows.append([(self._play_r, ("play",))])
         if self.keys:
             _ui.hints(cv, th, (wx - 8 * u, y0 + H - foot - 4 * u, x0 + W - wx, foot),
-                      _PAD_HINTS_MOY if self._hinted() else _PAD_HINTS, True, answer=False)
+                      self._key_hints(), True, answer=False)
         else:
             self._moy(cv, th, x0 + W, y0 + H, self._play_r[1] + self._play_r[3], full, u)
         if self.pick is not None:
@@ -1340,11 +1395,20 @@ class Junior:
             self._seek = False
             self._to_spot()
         if self.keys:
-            self._ring(cv, th, u)
+            if self._on_grid() and self.tab == "paint":
+                _ui.cursor(cv, self._focus_rect())
+            else:
+                self._ring(cv, th, u)
         if full:
             self._hand(cv, th, u)
         if self.held is not None:
             self._held(cv, th, u)
+
+    def _key_hints(self):
+        """The hint strip's items for where the focus is."""
+        if self._painting():
+            return _PAINT_HINTS if self._on_grid() else _TOOL_HINTS
+        return _PAD_HINTS_MOY if self._hinted() else _PAD_HINTS
 
     def _target(self, r, t, row=None):
         self._targets.append((r, t))

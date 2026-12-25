@@ -351,7 +351,16 @@ Junior is drawn (`Junior._step`):
 
 ↵ (the pad's A) picks and Esc (B) goes back. A picker opens with the focus on
 what is there now, keeps it, and gives it back to its tile, or to the strip's
-+ after a new action, so ↵ again adds the next. Where Moy has a hint to give, the strip names it on the more
++ after a new action, so ↵ again adds the next.
+
+**Paint by keys.** On the picture the arrows move a
+ringed pixel (the backdrop's is the pencil's width, and an arrow held goes
+faster), ↵ uses the tool there and held draws along, one step of Undo, and
+Esc (B) goes to the tool in use and back. M (Y) goes to the painted
+picture's stamp, and a pad's X takes the next tool. A held arrow stops at
+the picture's edge and a fresh press leaves it: up to the tools, right to the
+colours, down to the drawers. Moy's hint is Y on the rail there, and a row
+of the system menu. Where Moy has a hint to give, the strip names it on the more
 key (M, the pad's Y), which follows it as a tap on Moy does and puts the
 ring on the step.
 
