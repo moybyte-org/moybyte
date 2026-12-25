@@ -21,7 +21,7 @@ TONE = glass.ROOT / "tests" / "fixtures" / "media" / "tone_1k.mp3"
 DEVICES = {
     "mic": {
         "py": ("say('mic open', D.mic.open() > 0)",
-               "say('mic heard', D.mic.read(bytearray(1024)) == 512); D.mic.close(); "
+               "say('mic heard', D.mic.read(bytearray(1024)) == 1024); D.mic.close(); "
                "say('mic closed', D.mic.rate() is None)"),
         "lua": ("say('mic open', D.mic.open() > 0)",
                 "say('mic heard', #D.mic.read(1024) == 1024) D.mic.close() "

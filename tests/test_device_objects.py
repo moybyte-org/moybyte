@@ -7,10 +7,9 @@ every front says the same after each call.
 A step is (call, its arguments, what it answers): OK is success with nothing
 to say (Python's None, Lua's true, C's 0 or more), a CODE's name a refusal
 (OSError, nil and the name, a number below 0), SOME a number, a handle. INTO(n)
-stands where Python fills a buffer of n bytes, Lua takes the count and C both
-(the microphone's count is samples in Python, bytes in the others).
-OF(k) is what step k answered, and "k.name" a method of it. A step that is a function is the stand-in's far end acting between the
-program's turns. C skips a call it has by another way (`own` in the table)."""
+stands where Python fills a buffer of n bytes, Lua takes the count and C both.
+OF(k) is what step k answered, and "k.name" a method of it. A step that is a
+function is the stand-in's far end acting between the program's turns. C skips a call it has by another way (`own` in the table)."""
 
 import errno
 import http.server
@@ -222,7 +221,6 @@ import moybyte
 D = moybyte.%s
 V = {}
 N = 0
-UNIT = %d       # the bytes of one of a read's count: the microphone's is samples
 
 
 def J(v):
@@ -241,7 +239,7 @@ def say(k, fn, args, into=None):
     try:
         v = V[k] = fn(*args)
         if into is not None and v is not None:
-            v = [bytes(into[:v[0]])] + list(v[1:]) if isinstance(v, tuple) else bytes(into[:v * UNIT])
+            v = [bytes(into[:v[0]])] + list(v[1:]) if isinstance(v, tuple) else bytes(into[:v])
         v = J(v)
         if type(v).__name__ in ("Request", "Stream"):
             v = 1
@@ -283,7 +281,7 @@ def _py_text(dev, turns, hear):
                                   "V[%d]" % a if isinstance(a, OF) else repr(a)) for a in args),
                 "b" if size is not None else "None"))
         o.append("        pass")
-    return PY % (dev, 2 if dev == "mic" else 1, EVERY, EVERY, "\n".join(o))
+    return PY % (dev, EVERY, EVERY, "\n".join(o))
 
 
 LUA = '''local D = moybyte.%s

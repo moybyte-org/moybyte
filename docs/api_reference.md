@@ -528,7 +528,7 @@ what it would, as `docs/app_api_v1.md` §10 lays its records out.
 | call | does |
 |---|---|
 | `open()`, `close()` | takes it (its rate answered; `OSError` EBUSY while another holds it), and lets it go |
-| `read(buf)` | 16-bit mono samples, oldest first: how many samples in Python, bytes in Lua and C. The first read takes the microphone |
+| `read(buf)` | signed 16-bit mono samples, little-endian, oldest first: how many bytes, two a sample. The first read takes the microphone |
 | `rate()`, `drops()` | samples a second, none before you hold it; samples lost because they were read too late |
 
 ### `moybyte.lora`
