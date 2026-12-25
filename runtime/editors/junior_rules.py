@@ -722,6 +722,55 @@ def set_counter(prog, var, start=None, show=None):
         b["p"]["show"] = show
 
 
+# -- the blocks behind the tiles (`blocks.level_program`) ---------------------------
+
+_BODY = "body"                  # the proc that moves the hero each frame
+# What a new game had before its tiles had these: the proc that opened its
+# level, the variables it kept, and how its drawing drew one.
+_OPEN = "open_level"
+_OPEN_VARS = ("level", "started", "level_x", "level_y")
+_OPEN_DRAW = ("draw_image", "camera", "draw_map", "draw_scene")
+
+
+def lacks_blocks(prog):
+    """Whether `prog` is a Junior game without the blocks behind the tiles:
+    one with nothing in it, or one whose level its `open_level` opens."""
+    procs = [B.proc_name(d) for d in B.collect_procs(prog)]
+    if _OPEN in procs:
+        return _BODY not in procs and not _taken_by_body(prog)
+    return not (procs or any(s.get("c") for s in prog["scripts"])
+                or any(prog.get(k) for k in ("vars", "lists", "objects")))
+
+
+def _taken_by_body(prog):
+    """Whether a variable of the game's own has a name those blocks use."""
+    import level_body
+    return any(v in level_body.VARS and v not in _OPEN_VARS for v in B.collect_vars(prog))
+
+
+def give_blocks(prog, w, h, hero):
+    """`prog` with a new game's blocks for its `w` x `h` canvas and its
+    `hero`; its things, its rules, its sky and its counters kept."""
+    new = B.level_program(w, h, hero)
+    if _OPEN not in [B.proc_name(d) for d in B.collect_procs(prog)]:
+        return new
+    out = dict(prog)
+    out["vars"] = new["vars"] + [v for v in prog.get("vars") or () if v not in new["vars"]]
+    out["procs"] = new["procs"] + [d for d in prog["procs"] if B.proc_name(d) != _OPEN]
+    for hat in ("on_update", "on_draw"):
+        body = _hat(out, LEVEL, hat, make=True)["c"]
+        fresh = _script(new["scripts"], hat)["c"]
+        if hat == "on_draw":
+            sky = [b for b in body if b.get("t") == "cls"]
+            fresh = [sky[0] if sky and b["t"] == "cls" else b for b in fresh]
+            mine = [b for b in body if b.get("t") not in _OPEN_DRAW + ("see_through", "cls")
+                    and not (b.get("t") == "set_var" and _p(b).get("var") in _OPEN_VARS)]
+            body[:] = fresh + mine
+        else:
+            body[:] = [b for b in body if _p(b).get("name") != _OPEN] + fresh
+    return out
+
+
 # -- reading it all --------------------------------------------------------------
 
 def unreadable(prog):

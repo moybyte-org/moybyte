@@ -730,7 +730,7 @@ child is stuck.
     own, so a sixth star earned on an earlier level, the ladder skipped
     through, meets it when the last level is next played: Junior never
     writes into the run);
-  - Moy jumps in the corner for four seconds of Junior's frames, beside the
+  - Moy jumps in the corner for four seconds of play, beside the
     card with every star lit;
   - the cart's cover becomes a snapshot of the child's Level 1: its
     bottom-left 64-pixel square, where the hero starts on the ground, at
@@ -768,19 +768,29 @@ child is stuck.
 A game with no challenges opens on Moy's three steps, each a picture, a few
 words (with Aa off too) and the hand on the control: **Draw someone to
 play** (Paint, which opens on a new thing), **Put them on the level** (Map)
-and **Make them move** (the thing's page, "+ rule", a direction held, that
-move). A step goes when it is done, or with its bubble's ×, and never comes
-back in that game (the settings row `junior_steps`); a later one waits until
-someone is drawn, and is on the level (`Hints._first`). A tap on the bubble
-opens the step's tab. What to make is not asked: that is #359's.
+and **Make them move** (the hero's page, "+ rule", ← → held, walk). A step
+goes when it is done, or with its bubble's × (the settings row
+`junior_steps`); a later one waits until someone is drawn, and is on the
+level (`Hints._first`). They all come back as the last thing on the levels
+goes. A tap on the bubble opens the step's tab. What to make is not asked: that is #359's.
+
+**Every tile is there from the start** (2026-12-25). The first thing a child
+draws is the hero, and its page offers walk, jump and fall; every page offers
+next level and the level again; levels are up to three screens wide. Nothing
+moves by itself: there is no rule until the child picks one, so with no fall
+there is no pull either. The hero stops at the last level's right edge, where
+Moy's Jump is won, and next level past the last level says YOU WIN.
 
 A new game's program is ordinary blocks (`blocks.level_program`), which the
-full Editor shows and changes: the block `open_level`, which starts the
-level Junior plays, and the drawing of the sky, the backdrop picture, the
-map and the things. An empty game whose program draws nothing gets them, and
-a level, as Junior opens it (`Junior._give_blocks`). A level added holds what
-the cart has of a starter's: ground where its tiles are drawn, the hero, the
-flag.
+full Editor shows and changes: the blocks behind the tiles, the ones Moy's
+Jump has. Moy's Jump is their one source: `tools/gen_level_body.py` takes
+them from it, less what is the starter's own (its doors, its coin, Moy's
+pictures), into `runtime/editors/level_body.py`, and a test holds the two
+together. A game without them, an empty one or one made when a new game had
+only a level's drawing, gets them as Junior opens it
+(`Junior._give_blocks`), its things, rules, sky and counters kept and the
+thing its keys move the hero. A level added holds what the cart has of a
+starter's: ground where its tiles are drawn, the hero, the flag.
 
 ---
 
@@ -890,10 +900,11 @@ them.
   cells and things move from its screen to its **home**, a row of three
   screens below the one-screen levels (two homes to a row of the map, from
   the third row of screens: level n's at column (n mod 2) × 60, row (2 +
-  n div 2) × 15). The screen it left is empty. It stays home: Undo and
-  narrower make it one screen wide there, where it plays as it did. The
-  move drops the map's undo steps, as a new level does, and the level's
-  things' steps.
+  n div 2) × 15). The screen it left is empty. It stays home: narrower
+  makes it one screen wide there, where it plays as it did. Undo of the
+  first width puts it back on its screen.
+- **A new level is one undo step,** and so is taking the last one away: while
+  it is open, a bin stands under the dashed page. A cart keeps its first.
 - **A level's width is the cart's setting** `screens<n>` (the cart's
   `config.json`, beside the Make it mine values), which the starter's code
   reads with the `setting` block when the level starts. A level without

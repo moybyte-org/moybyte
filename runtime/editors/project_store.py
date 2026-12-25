@@ -957,6 +957,13 @@ class ProjectStore:
             lambda: ws.carts_store.save_scene(self.cart, name, text),
             self._scene_history())
 
+    def drop_scene(self, name):
+        """Scene `name` gone from the cart's folder (a level Junior took
+        away); its Undo is a `commit_scene`."""
+        ws = self.ws
+        if self.cart and self.cart.get("path") and ws.can_manage and not self.read_only:
+            ws.with_sd(lambda: ws.carts_store.drop_scene(self.cart, name))
+
     def commit_image(self, name, text):
         """Persist one paint image to images/<name>.moyimg, the run's
         `image(name)` reading it from `images` (Editor Junior's backdrop).

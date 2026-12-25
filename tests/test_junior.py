@@ -615,6 +615,9 @@ def test_the_level_page_s_counters_row_is_edited_in_place(junior):
     j.tap(("tile", i, -1))
     assert j.pick["kind"] == "num" and j.pick["cur"] == 0
     _frames(ws, drv, 2)
+    tall = _rect(ws, lambda t: t == ("bin",))
+    assert tall[3] > 2 * tall[2] - 4, "the whole rule's"
+    _shot(ws, "reaches-bin")
     j.tap(("num", 1))
     assert R.when_number(R.strips(j.program(), R.LEVEL)[i].stmt) == 1
     _frames(ws, drv, 2)
@@ -698,6 +701,15 @@ def test_a_trigger_slot_offers_triggers_and_its_bin_removes_the_rule(junior):
     _tap(ws, drv, lambda t: t == ("tile", 1, -1))
     offered = [t[1] for _r, t in j._targets if t[0] == "pick"]
     assert offered == R.triggers(ws.block_ui.blocks_ed.program, "moy", j.tags())
+    _shot(ws, "trigger-bin")
+    wide = _rect(ws, lambda t: t == ("bin",))
+    assert wide[2] > 2 * wide[3], "the whole rule's bin is two cells"
+    # an action's own is one cell, and a + has none: there is nothing to delete
+    _tap(ws, drv, lambda t: t == ("off",))
+    _tap(ws, drv, lambda t: t == ("add", 1, -1))
+    assert j.pick["kind"] == "add" and ("bin",) not in [t for _r, t in j._targets]
+    _tap(ws, drv, lambda t: t == ("off",))
+    _tap(ws, drv, lambda t: t == ("tile", 1, -1))
     _tap(ws, drv, lambda t: t == ("bin",))
     prog = ws.block_ui.blocks_ed.program
     assert [s.when for s in R.strips(prog, "moy")] == ["held:lr", "always"]
@@ -1416,8 +1428,8 @@ def test_a_new_level_comes_with_ground_a_start_and_a_flag_and_plays(jmap):
 def test_wider_moves_the_level_home_and_plays_it_wide_and_undo_takes_it_back(jmap):
     """Wider beside the level's page makes it a screen wider: the first time
     its cells and things move to its home, the new screens with ground
-    across their foot; the game plays it wide from there. Undo takes the
-    width back and the level stays home, one screen wide."""
+    across their foot; the game plays it wide from there. Undo puts it back
+    on its screen as it was."""
     ws, drv = jmap
     j = _j(ws)
     m = j.mapview()
@@ -1443,12 +1455,17 @@ def test_wider_moves_the_level_home_and_plays_it_wide_and_undo_takes_it_back(jma
     ws.editor_app.save_current()
     cfg = json.loads(open(ws.cart["path"] + "/config.json").read())
     assert cfg == {"screens2": 2}
-    # Undo: a screen again, at home; Redo: wide again
+    # Undo: its screen as it was; Redo: wide again
     _tap(ws, drv, lambda t: t == ("undo", False))
-    assert m.screens(1) == 1 and m.origin(1) == (60, 30) and j.tab == "map"
+    assert m.screens(1) == 1 and m.origin(1) == (20, 0) and j.tab == "map"
+    assert [[tm.mget(20 + cx, cy) for cx in range(20)] for cy in range(15)] == slot
+    assert sorted((a["tag"], a["x"], a["y"]) for a in m.scene(1).rows) == starts
+    assert all(tm.mget(60 + cx, 30 + cy) < 0 for cx in range(60) for cy in range(15))
     assert m.flash[:3] == (1, 19, 12)
     _frames(ws, drv, 3)
-    assert (ws.ns["level_x"], ws.ns["level_w"]) == (480, 160)
+    assert (ws.ns["level_x"], ws.ns["level_w"]) == (160, 160)
+    ws.editor_app.save_current()
+    assert json.loads(open(ws.cart["path"] + "/config.json").read()) == {}
     _tap(ws, drv, lambda t: t == ("undo", True))
     assert m.screens(1) == 2
     # wider to the most, then narrower
@@ -1458,6 +1475,72 @@ def test_wider_moves_the_level_home_and_plays_it_wide_and_undo_takes_it_back(jma
     assert m.screens(1) == 2 and m.origin(1) == (60, 30)
     _frames(ws, drv, 3)
     assert ws.ns["level_w"] == 320
+
+
+def test_a_new_level_and_a_width_are_undo_steps_and_keep_the_steps_before_them(jmap):
+    """The map grows for each; a cell put before is still Undo's after both,
+    on the cell it was put on, and Redo brings all three back."""
+    ws, drv = jmap
+    j = _j(ws)
+    m = j.mapview()
+    tm = ws.run.project.tilemap
+    j.play_level(2)
+    first = bytes(tm.cells[:tm.w])
+    m.stamp = 17
+    j.stamp_at((5, 4))
+    j.play_level(6)
+    _frames(ws, drv, 2)
+    _tap(ws, drv, lambda t: t == ("level", -1))
+    assert m.count() == 8 and j.level == 7
+    _tap(ws, drv, lambda t: t == ("wide", 1))
+    assert m.screens(7) == 2 and tm.w == 120
+    ws.editor_app.save_current()
+    assert os.path.exists(ws.cart["path"] + "/scenes/level8.moyscene")
+    j.undo()
+    assert m.screens(7) == 1 and m.count() == 8 and m.origin(7) == m.screen(7)
+    j.undo()
+    assert m.count() == 7 and j.level == 6
+    j.undo()
+    x, y = m.origin(2)
+    assert tm.mget(x + 5, y + 4) < 0 and bytes(tm.cells[:len(first)]) == first
+    ws.editor_app.save_current()
+    assert not os.path.exists(ws.cart["path"] + "/scenes/level8.moyscene")
+    man = json.loads(open(ws.cart["path"] + "/manifest.json").read())
+    assert "level8" not in json.dumps(man)
+    for _ in range(3):
+        j.undo(True)
+    assert tm.mget(x + 5, y + 4) == 17 and m.count() == 8 and m.screens(7) == 2 and j.level == 7
+    ws.editor_app.save_current()
+    assert os.path.exists(ws.cart["path"] + "/scenes/level8.moyscene")
+
+
+def test_the_last_level_goes_in_its_bin_and_undo_brings_it_back(jmap):
+    ws, drv = jmap
+    j = _j(ws)
+    m = j.mapview()
+    assert ("dropl",) not in [t for _r, t in j._targets]    # not the last: no bin
+    j.play_level(6)
+    _frames(ws, drv, 2)
+    rows = m.scene(6).serialize()
+    cells = bytes(ws.run.project.tilemap.cells)
+    _shot(ws, "level-bin")
+    _tap(ws, drv, lambda t: t == ("dropl",))
+    assert m.count() == 6 and j.level == 5
+    assert m.tiles(6) == set()
+    _frames(ws, drv, 3)
+    assert ws.ns["level"] == 5 and ws.run.player.cart_error is None
+    ws.editor_app.save_current()
+    assert not os.path.exists(ws.cart["path"] + "/scenes/level7.moyscene")
+    j.undo()
+    assert m.count() == 7 and j.level == 6 and m.scene(6).serialize() == rows
+    assert bytes(ws.run.project.tilemap.cells) == cells
+    _frames(ws, drv, 3)
+    assert ws.ns["level"] == 6
+    while m.count() > 1:
+        j.play_level(m.count() - 1)
+        j.tap(("dropl",))
+    _frames(ws, drv, 2)
+    assert ("dropl",) not in [t for _r, t in j._targets] and m.drop_level() is None
 
 
 def test_keys_go_from_the_page_right_onto_wider(jmap):
@@ -1907,20 +1990,157 @@ def test_a_drawers_new_makes_an_empty_picture_of_its_kind_to_paint(jpaint):
     drv.touch_up()
     _frames(ws, drv, 2)
     assert _sprite_px(ws, first, 2, 2) == 12
-    # a new thing: a kind of its own, its picture the next empty tile
+    # a new thing: a kind of its own, its picture the next empty tile; the
+    # same one again while it stays empty
+    for _ in range(2):
+        _tap(ws, drv, lambda t: t == ("drawer", K.THINGS))
+        _tap(ws, drv, lambda t: t == ("new", K.THINGS))
+        assert pv.pic == K.thing_tag(first + 1)
     _tap(ws, drv, lambda t: t == ("drawer", K.THINGS))
     _tap(ws, drv, lambda t: t == ("new", K.THINGS))
     tag = K.thing_tag(first + 1)
     assert pv.pic == tag and pv.sprite() == first + 1 and not ws.run.project.flags[first + 1] & 1
     assert tag in k.drawer(K.THINGS) and j.mapview().stamp == tag
-    # the Map's + new opens Paint on it too, a Backdrop picture with no flag
+    # the Map's + new opens Paint on it too, a Backdrop picture with no
+    # flag, in the thing's tile, which nothing was painted in
     _tap(ws, drv, lambda t: t == ("tab", "map"))
     _tap(ws, drv, lambda t: t == ("drawer", K.BACKDROP))
     _tap(ws, drv, lambda t: t == ("new", K.BACKDROP))
-    assert j.tab == "paint" and pv.pic == first + 2 and pv.drawer == K.BACKDROP
-    assert first + 2 in k.drawer(K.BACKDROP)
+    assert j.tab == "paint" and pv.pic == first + 1 and pv.drawer == K.BACKDROP
+    assert first + 1 in k.drawer(K.BACKDROP) and tag not in k.tags()
     _tap(ws, drv, lambda t: t == ("undo", False))
     assert pv.pic == first and _sprite_px(ws, first, 2, 2) == 0
+
+
+def _fill(ws, tile, c=8):
+    for k in range(64):
+        ws.run.project.sheet.tset(tile, k % 8, k // 8, c)
+
+
+def test_new_pictures_fill_the_sheet_and_then_the_plus_is_dim(jpaint):
+    ws, drv = jpaint
+    j = _j(ws)
+    k = j.kinds()
+    for n in range(40):
+        got = k.new(K.GROUND)
+        assert got == 32 + n and k.new(K.GROUND) == got     # empty: the same again
+        _fill(ws, got)
+    j.paintview().open(40)
+    _frames(ws, drv, 2)
+    assert k.room() and ("new", K.GROUND) in [t for _r, t in j._targets]
+    for t in range(72, 255):
+        _fill(ws, t)
+    _frames(ws, drv, 2)
+    assert not k.room() and k.new(K.THINGS) is None
+    assert ("new", K.GROUND) not in [t for _r, t in j._targets]
+    _shot(ws, "paint-full")
+    j.delete_kind(50)
+    assert k.room() and k.new(K.GROUND) == 50
+
+
+def test_a_picture_nothing_wears_goes_at_once_and_undo_brings_it_back(jpaint):
+    ws, drv = jpaint
+    j = _j(ws)
+    k = j.kinds()
+    _tap(ws, drv, lambda t: t == ("drawer", K.GROUND))
+    _tap(ws, drv, lambda t: t == ("new", K.GROUND))
+    _fill(ws, 32, 9)
+    _frames(ws, drv, 2)
+    _tap(ws, drv, lambda t: t == ("pbin",))
+    assert j.pick is None and 32 not in k.drawer(K.GROUND) and k.blank(32)
+    assert not ws.run.project.flags[32] & 1
+    assert j.paintview().pic == k.drawer(K.GROUND)[-1]          # the stamp before it
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    assert j.paintview().pic == 32 and _sprite_px(ws, 32, 3, 3) == 9
+    assert ws.run.project.flags[32] & 1
+    _tap(ws, drv, lambda t: t == ("undo", True))
+    assert k.blank(32) and 32 not in k.drawer(K.GROUND)
+
+
+def test_a_thing_in_use_is_asked_about_and_goes_with_its_rules(jpaint):
+    """The coin goes from every level with its rules; the score that shows
+    its picture goes too, and one Undo brings all of it back."""
+    ws, drv = jpaint
+    j = _j(ws)
+    k = j.kinds()
+    p = ws.run.project
+    j.edit(R.add_rule, "moy", "bump:coin", ["again"])
+    j.mapview().stamp = "coin"
+    j.paintview().open("coin")
+    _frames(ws, drv, 2)
+    tile = k.tile_of("coin")
+    was = (json.dumps(j.program()), [j.mapview().scene(n).serialize() for n in range(7)],
+           p.sheet.to_hex())
+    steps = len(j._done)
+    _tap(ws, drv, lambda t: t == ("pbin",))
+    assert j.pick["kind"] == "delete" and j.pick["n"] == sum(
+        a["tag"] == "coin" for a in k.actors()) > 0
+    _shot(ws, "paint-delete")
+    _tap(ws, drv, lambda t: t == ("delete", 0))
+    assert j.pick is None and k.placed("coin") and len(j._done) == steps
+    _tap(ws, drv, lambda t: t == ("pbin",))
+    _tap(ws, drv, lambda t: t == ("delete", 1))
+    assert not k.placed("coin") and "coin" not in k.tags() and k.blank(tile)
+    assert "bump:coin" not in [s.when for s in R.strips(j.program(), "moy")]
+    assert not any(b["p"]["pic"] == tile for b in R.counters(j.program()))
+    assert j.paintview().pic in k.drawer(K.THINGS) and j.mapview().stamp != "coin"
+    assert len(j._done) == steps + 1
+    _frames(ws, drv, 4)
+    assert ws.run.player.cart_error is None
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    assert (json.dumps(j.program()), [j.mapview().scene(n).serialize() for n in range(7)],
+            p.sheet.to_hex()) == was
+    assert j.tab == "paint" and j.paintview().pic == "coin"
+
+
+def test_a_map_picture_deleted_leaves_its_cells_empty(jpaint):
+    ws, drv = jpaint
+    j = _j(ws)
+    tm = ws.run.project.tilemap
+    cells = bytes(tm.cells)
+    t = j.kinds().drawer(K.GROUND)[0]
+    j.paintview().open(t)
+    _frames(ws, drv, 2)
+    _tap(ws, drv, lambda got: got == ("pbin",))
+    _tap(ws, drv, lambda got: got == ("delete", 1))
+    assert t + 1 not in tm.cells and t not in j.kinds().drawer(K.GROUND)
+    j.undo()
+    assert bytes(tm.cells) == cells
+
+
+def test_the_heros_picture_deleted_leaves_an_empty_one_to_draw(jpaint):
+    ws, drv = jpaint
+    j = _j(ws)
+    k = j.kinds()
+    tile = k.tile_of("moy")
+    rules = [s.when for s in R.strips(j.program(), "moy")]
+    j.paintview().open("moy")
+    j.delete_kind("moy")
+    _frames(ws, drv, 2)
+    assert not k.placed("moy") and k.tile_of("moy") == tile and k.blank(tile)
+    assert j.paintview().pic == "moy" and [s.when for s in R.strips(j.program(), "moy")] == rules
+    assert ("pbin",) not in [t for _r, t in j._targets] and not k.can_delete("moy")
+    j.undo()
+    assert k.placed("moy") and not k.blank(tile)
+
+
+def test_keys_ask_before_the_bin_and_start_on_keep(jpaint):
+    ws, drv = jpaint
+    j = _j(ws)
+    drv.press("down")
+    _frames(ws, drv, 2)
+    j.paintview().open("coin")
+    _frames(ws, drv, 2)
+    assert j._focus_on(("pbin",))
+    drv.press("a")
+    _frames(ws, drv, 2)
+    r, c = j._at_focus()
+    assert j._rows[r][c][1] == ("delete", 0)
+    drv.press("right")
+    _frames(ws, drv, 2)
+    drv.press("a")
+    _frames(ws, drv, 2)
+    assert "coin" not in j.kinds().tags() and j.pick is None
 
 
 def test_holding_the_mirror_shows_whether_it_is_on(jpaint):
@@ -3044,7 +3264,42 @@ def test_play_full_screen_counts_and_a_level_beaten_there_earns_its_star(junior)
     assert j.hints.stars() == {1}
     drv.escape()
     _frames(ws, drv, 2)
-    assert ws.run.player.watch is None and j.level == 2
+    assert ws.editor_app.playing() and j.level == 2
+
+
+def test_the_docked_game_is_watched_while_junior_draws_nothing(junior):
+    """Junior's page draws only as something on it changes, so what reads the
+    run is a tick's: with nothing marking the page dirty, the hint comes and
+    the level the game goes on to is Junior's."""
+    ws, drv = junior
+    j = _j(ws)
+    j.play_level(1)
+    _frames(ws, drv, 3)
+    ws.wm.move_focus("desktop")
+    clock = j.hints.clock
+    for _ in range(30):
+        drv.frame(DT)
+    assert j.hints.clock > clock + 0.9
+    ws.ns["next_level"]()
+    drv.frame(DT)
+    drv.frame(DT)
+    assert j.level == 2
+
+
+def test_play_on_a_desk_with_no_windows_is_watched_too(tmp_path):
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
+                                    panel_diagonal_in=7.0, font_scale=1)
+    assert not hasattr(ws.wm, "dock")
+    drv = host_app.ConsoleDriver(ws)
+    ws.open_in_editor(next(c for c in ws.carts.all if c.get("title") == "Moy's Jump"))
+    _frames(ws, drv, 4)
+    j = _j(ws)
+    ws.editor_app.junior_play()
+    _frames(ws, drv, 4)
+    assert ws.wm.top_kind() == "desktop" and ws.editor_app.junior_runs()
+    clock = j.hints.clock
+    _frames(ws, drv, 30)
+    assert j.hints.clock > clock + 0.9
 
 
 def test_every_tile_has_its_picture_and_a_button_wears_the_input_in_use(junior):

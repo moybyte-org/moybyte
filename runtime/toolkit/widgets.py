@@ -360,6 +360,19 @@ class Scenes:
                 self.active = name
         self._cache.pop(name, None)
 
+    def drop(self, name):
+        """Scene `name` gone from the live object; the active scene, where it
+        was this one, the default again."""
+        if self._raw.pop(name, None) is None:
+            return
+        self.gen += 1
+        self.names.remove(name)
+        self._cache.pop(name, None)
+        if self._default == name:
+            self._default = self.names[0] if self.names else None
+        if self.active == name:
+            self.active = self._default
+
 
 # --- the popover (#52; docs/theme_and_shell_2026-11.md §8.6) ----------------------
 # The ONE popover: a panel anchored to a bar widget's cell, opening into the

@@ -1,6 +1,6 @@
 # Map (grep -n a name to jump there):
 #   Hints             Moy's hints and the stars: what Junior reads of the run it hosts
-#   Hints.watch       one frame of the run: progress, restarts, the level moving on
+#   Hints.watch       one tick of the run: progress, restarts, the level moving on
 #   Hints.current     the hint showing now: (kind, level or None, stage)
 #   Hints.goal_level  the level whose goal card Moy shows and whose page's tab wears the ring
 #   Hints._contacts   Moy touching a thing that does not work yet: Moy asks about it
@@ -60,7 +60,7 @@ STALL_RESTARTS = (3, 2)         # restarts or touches with no progress: hint 1, 
 ASK_S = 1.0                     # Moy asks about a touched thing that does not work yet
 IDLE_S = 30.0                   # no play and no edit on a starter
 STILL_S = 3.0                   # left or right held with the hero still
-RUNAWAY = (3, 2.0)              # restarts within that many seconds of Junior's frames
+RUNAWAY = (3, 2.0)              # restarts within that many seconds of play
 FALLS = 3                       # restarts with the hero never standing
 STOOD = 8                       # frames at one height that count as standing
 STARS = "junior_stars"          # the settings row: {cart path: [levels]}
@@ -120,7 +120,8 @@ class Hints:
         self.still = 0.0
         self._last_x = None
         self.recent = []            # when the last restarts were (`clock`)
-        self.clock = 0.0            # seconds of Junior's frames
+        self.clock = 0.0            # seconds the run has ticked
+        self._stood = None          # the cart whose levels had a thing on them
         self.falls = 0
         self._stood = 0             # frames the hero has kept one height
         self._ever = False          # it stood in this attempt
@@ -261,15 +262,18 @@ class Hints:
                 return a
         return None
 
+    def steps(self):
+        """The first step showing, read as Junior draws: what moves it is an
+        edit."""
+        if not self.challenges():
+            self.step = self._first()
+
     def watch(self, dt):
-        """One drawn frame of Junior: the run read, the timers moved, a
-        hint raised where the child is stuck."""
+        """A tick of the run: it read, the timers moved, a hint raised
+        where the child is stuck."""
         ws = self.ws
         j = self.j
         if not self.challenges():
-            self.step = self._first()
-            return
-        if not ws.editor_app.junior_runs():
             return
         dt = min(dt, 0.1)
         self.clock += dt
@@ -423,6 +427,7 @@ class Hints:
     def _go(self):
         if self.kind is not None:
             self.mark = True
+            self.ws.mark_dirty()
         self.kind = None
         self.stage = 0
 
@@ -479,9 +484,13 @@ class Hints:
     # -- the first steps (§4.7) ----------------------------------------------------------
 
     def someone(self):
-        """The kind of thing the steps are about: one on a level, else one
-        with a picture; None where the game has neither."""
+        """The kind of thing the steps are about: the hero once it has a
+        picture, else one on a level, else one with a picture; None where the
+        game has none."""
         k = self.j.kinds()
+        hero = self.j.hero()
+        if hero is not None and not k.blank(k.picture(hero)):
+            return hero
         drawn = None
         for tag in k.tags():
             if k.placed(tag):
@@ -493,9 +502,17 @@ class Hints:
     def _first(self):
         """The step showing: the first that is neither done nor tapped away
         and that the game is ready for, or None. A step seen done is gone,
-        kept by the cart's path, and never comes back."""
+        kept by the cart's path, and comes back only with the others, as the
+        last thing on the levels goes."""
         rows = self.ws.system.get(GONE, None)
         gone = rows.get(self._path(), 0) if isinstance(rows, dict) else 0
+        if self.j.kinds().actors():
+            self._stood = self._path()
+        elif self._stood == self._path():
+            self._stood = None
+            if gone:
+                gone = 0
+                self._gone(0)
         if gone >= len(STEPS):
             return None
         tag = self.someone()
@@ -520,7 +537,8 @@ class Hints:
         prog = self.j.program()
         for s in R.strips(prog, tag):
             for a in s.acts or ():
-                if (R.action_of(prog, a) or "").startswith("move:"):
+                got = R.action_of(prog, a) or ""
+                if got == "walk" or got.startswith("move:"):
                     return True
         return False
 
@@ -645,6 +663,8 @@ class Hints:
         if kind == STILL:
             return steps + self._rule_steps(page, "held:lr", "walk")
         if kind == FIRST:
+            if page == self.j.hero():
+                return steps + self._rule_steps(page, "held:lr", "walk")
             ss = R.strips(self.j.program(), page)
             way = R.way_of(ss[-1].when) if ss else None
             act = "move:" + (way if way in R.MOVES else "right")

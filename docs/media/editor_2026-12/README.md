@@ -410,8 +410,9 @@ ring on the step.
 - **The picker** (`junior_rules-picker`). Tapping a + opens a panel under
   that strip, its notch at the +. It offers only the tiles legal there: a
   strip's + offers actions, and a trigger's slot or "+ rule" offers
-  triggers. Its bin removes the tile it was opened from, or from a +, the
-  rule (Undo brings it back). The picker is where tiles come from, so Rules
+  triggers. Its bin removes the tile it was opened from. A trigger's removes
+  the rule, and is two cells with a little rule beside the bin; from a +
+  there is nothing to remove and no bin (Undo brings either back). The picker is where tiles come from, so Rules
   has no tray.
 - **More than fits slides** (`Junior._slide`). A rule longer than its strip
   slides past its trigger, between ‹ and › (a tap moves two tiles), with a
@@ -428,8 +429,13 @@ ring on the step.
   (`view_host.sprite_cells`, one body for both), with 12 MOY64 swatches
   beside it and the Map's three drawers at the foot, whose stamps pick the
   picture painted (docs/junior_learning_2026-12.md §6.2). A drawer's dashed
-  **+ new** makes an empty picture of its kind and opens it; four fit
-  (sheet tiles 32 to 35). On Paint the Backdrop drawer's second stamp,
+  **+ new** makes an empty picture of its kind and opens it, one left empty
+  before a new one, in the sheet's tiles from 32 to the map's last, 254; with
+  every one taken it is dim. The **bin** at the row's end deletes the open
+  picture: one that cells, things, rules or a counter use asks first, showing
+  how many stand on the levels, with the keys on keep. It takes them all with
+  it, in one undo step; the hero's leaves its stamp empty, with its rules. On
+  Paint the Backdrop drawer's second stamp,
   after the sky, is **the backdrop picture**, a little landscape in a frame
   until something is painted, then the painting. Open, the page is the
   pencil in three sizes (a dot beside each shows its width), the bucket
@@ -620,12 +626,14 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   placement on the level's scene (Moy's stamp moves the level's one start).
   The page is a 24 px grid a drag pans; under the keys a ring is the cell
   ↵ stamps on, which the arrows move, held ones running to the level's edge
-  (a fresh press there moves the focus on). A new level is no undo step: it can widen the map, which
-  moves every cell an earlier step names, so the map's steps go. Wider
-  and narrower beside the page set the level's width, the cart's setting
-  `screens<n>` (an undo step of Junior's, `JuniorMap.widen`); the first
+  (a fresh press there moves the focus on). Wider and narrower beside the
+  page set the level's width, the cart's setting `screens<n>`; the first
   width moves the level to its home under the one-screen levels
-  (`JuniorMap.home`, docs/junior_learning_2026-12.md §6.1).
+  (`JuniorMap.home`, docs/junior_learning_2026-12.md §6.1). A new level, a
+  level taken away and a width are undo steps of Junior's, each the level
+  before and after (`JuniorMap.add_level`, `drop_level`, `widen`). The map
+  grown for one keeps its own steps, each cell they name where it stands
+  in the wider map (`MapEditor.grow`).
 - **Paint** (`runtime/editors/junior_paint.py`) paints through a
   `PaintEditor` of its own over the cart's sheet: a stroke or a fill is
   one of its steps. Its drawers are the Map's: a stamp picks the picture
@@ -654,8 +662,9 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   in the order they were made and lands on the tab (and the level, the
   thing) of each. Each page keeps its own editor core, so the full
   Editor's commits, which clear their tab's history, never cut Junior's.
-- **A number tile** opens the number picker, whose bin removes the tile;
-  any other tile opens the picker of what may replace it, with the bin. A
+- **A number tile** opens the number picker, whose bin removes the tile
+  ("reaches n", a trigger's, the rule); any other tile opens the picker of
+  what may replace it, with the bin. A
   speed or a jump picks from 1 to 10: the starter's procs name the range
   (`"picks"` on a `proc_def`), which the Blocks tab's picker takes too.
 - **Play** moves the frame's game into a window of its own, full screen,
@@ -734,7 +743,7 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
 | `moy-dark_music_handheld-ask` | the once-only ask on the T-Deck |
 | `moy-dark_music_handheld-sound`, `moy-dark_music_handheld-loop` | a sound alone on the T-Deck, and its loop's row focused |
 | `*_junior_rules` | the blob's rules, the game with the keys, Play from level 1 |
-| `moy-dark_junior_rules-picker` | a strip's + open: the legal actions and the bin |
+| `moy-dark_junior_rules-picker` | a strip's + open: the legal actions |
 | `moy-dark_junior_rules-number` | the number picker under the jump strip |
 | `moy-dark_junior_rules-keys` | after a key press: the focus ring on the jump tile and the hint strip |
 | `moy-dark_junior_rules-words` | Aa on: the level's rules page with "level starts → music on" |
