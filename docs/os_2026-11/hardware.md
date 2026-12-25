@@ -243,10 +243,11 @@ is its run grant's, `moy_app_grant_folder`).
   a P4 the speaker's I2S0 opened full duplex, the ES7210's four inputs in
   TDM and the two slots' mean (`moy_mic.c` says why). Its DMA ring is
   internal SRAM, held only while a process records.
-  While a process holds it, the **recording indicator** stands at the glass's top right, a dot in the
+  While a process holds it, in any language, the **recording indicator** stands at the glass's top right, a dot in the
   theme's `danger` (native/moy_ui's `moy_ui_rec`): the shell's `rec`
   overlay, drawn over everything but the cursor and turned off by nothing
-  (`devices.MIC`, read by the WM's overlay signature), and the kernel's
+  (`devices.MIC`, the holder as each frame starts, read by the WM's overlay
+  signature), and the kernel's
   copy over a run it drives (`moy_chrome_overlay_draw`, which reads
   `moy_mic_owner`). In the browser the page's microphone is the producer
   (`firmware/web_runner/page_link.py`, MicLink): 11,025 Hz, the clips' rate,

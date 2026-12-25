@@ -683,6 +683,29 @@ def test_on_hears_the_same_events_in_python_and_lua(dev, front, tmp_path, stand_
     assert _same(want, heard), heard
 
 
+# -- the microphone's rules, whoever asks -----------------------------------------------
+
+@pytest.mark.parametrize("front", FRONTS)
+def test_the_microphone_shows_has_one_holder_and_goes_with_it(front, tmp_path, stand_ins):
+    """The recording indicator is up for a holder of any tier, another
+    process is refused while it holds, and its end lets the microphone go."""
+    stand_ins("mic")
+    turns = [[(0, ("open", (), 22050))]]
+    text = (_py_text("mic", turns, False) if front == "python" else
+            _lua_text("mic", turns, False) if front == "lua" else _c_text("mic", turns))
+    ws, p, drv, _since = _start(tmp_path, front, "mic", text)
+    assert devices.MIC[0] == 0 and not ws.wm.overlay_sig() & 4096
+    _run(ws, p, drv, ())
+    assert moy_mic.owner() == p.pid
+    assert devices.MIC[0] == p.pid and ws.wm.overlay_sig() & 4096
+    assert moy_mic.open(L.spawn("t.other")) == -errno.EBUSY and devices.MIC[0] == p.pid
+    ws.spine.exit()
+    for _ in range(2):
+        ws.mark_dirty()
+        drv.frame(1.0 / 30)
+    assert moy_mic.owner() == 0 and devices.MIC[0] == 0
+
+
 # -- what the events cost ---------------------------------------------------------------
 
 FLOOD = 200

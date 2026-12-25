@@ -268,6 +268,7 @@ from front import FRONT as _FRONT
 # The media service's face once the console has booted its services: each
 # frame starts with its check for a run a compiled program's handle started.
 _MEDIA = [None]
+_MIC_FACE = [None]
 from procs import Procs, Run
 from shell_cards import SystemMenuUI, PauseMenu, DeleteConfirm
 from play_sheet import PlaySheet
@@ -3821,6 +3822,7 @@ class Workstation:
                 print("Moybyte browser console: %s" % (exc,))
         _cron.boot(self)
         _NET.attach(self)
+        _MIC_FACE[0] = _devices.api("mic")
         media = _devices.api("media")
         if media is not None:
             media.listen(self._music_follows)
@@ -3898,6 +3900,9 @@ class Workstation:
         media = _MEDIA[0]
         if media is not None:
             media.frame()             # a stream a compiled program's handle started
+        mic = _MIC_FACE[0]
+        if mic is not None:
+            mic.frame()               # a program holding the microphone by its handle
         _NET.frame()                  # SSH or the browser console moved: its status item
         if sched.mail_owed():
             sched.mail()              # messages the input sent: served before the draw

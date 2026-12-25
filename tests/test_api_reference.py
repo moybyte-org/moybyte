@@ -176,7 +176,7 @@ def test_python_holds_every_name_the_page_gives_it_and_no_more():
 
 # What a device's face has for the console alone.
 FACE_OWN = {"present", "sweep"}
-CONSOLE_OWN = {"http": {"take", "dial", "settle"},
+CONSOLE_OWN = {"http": {"take", "dial", "settle"}, "mic": {"frame"},
                "media": {"attach", "frame", "listen", "where", "held", "running"}}
 
 

@@ -50,6 +50,13 @@ def close():
     _held()
 
 
+def frame():
+    """At the console's frame start: the holder as the lease table has it, so
+    the indicator shows for a program that took the microphone by its handle,
+    on a task of its own."""
+    _held()
+
+
 def _mine():
     return _N.owner() == _D.pid()
 
