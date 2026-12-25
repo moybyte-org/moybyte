@@ -173,16 +173,23 @@ Junior for the full Editor.
   - On a **non-hero thing's page** (e.g. Cloud), all 5 tabs exist: **Move**
     (`move:r/l/u/d`, `home`), **Sound**, **Look** (`gone`, `hide`, `show`),
     **World**, and **Time**.
-  - **Triggers** group into **Keys/Pad** (9 tiles: 2 pages `8+1` on 320×240, 1
-    page on 320×480), **Bumps** (`ground` + other things, paged if >8 / >9),
-    and **World** (`always`, `start`, `dice`, `reaches`).
+  - **Triggers** group into **Keys/Pad** (9 tiles: fits whole on 320×480;
+    scrolls down on 320×240 with the next row peeking at the bottom edge),
+    **Bumps** (`ground` + other things), and **World** (`always`, `start`,
+    `dice`, `reaches`).
+  - **Scrolling, not paging:** a picker with more tiles than fit scrolls
+    vertically inside the shared scrolling card element (with a 2 px scroll
+    thumb and the next row partly visible at the bottom edge so a child sees
+    there is more); both focus (`d-pad`/`W`/`S`/trackball) and a finger swipe
+    scroll it. Most groups still fit whole with no scrolling.
 - **Trash rules:** a picker opened from **`+`** has **no Trash**. Editing an
   existing action shows Trash; editing an existing **trigger** shows the **whole
   rule preview beside Trash** (`320x240_20_trigger_picker.png`,
   `320x480_17_trigger_picker.png`) so the child sees that deleting the trigger
   removes the whole rule.
 - **Moy's hand inside pickers and sheets:** following a hint opens the picker
-  directly on the hinted tile's **group and page** with the hand on that tile.
+  directly on the hinted tile's **group**, scrolled so the hinted tile is in
+  view, with the hand on that tile.
 - **Number Picker (`320x240_04_rules_number.png`, `320x480_03_rules_number.png`):**
   where `0` is legal (`fall`, counters), the grid gives **`0` its own cell**
   (empty ring) beside `1..10`, plus the giant numeral and Trash.
@@ -308,7 +315,7 @@ ever go back** — never delete, never leave Junior from the top bar. `M`
 |---|---|---|---|---|
 | **Frame & `···` Sheet** | Tap tab, Undo, Play, `···` (or House in portrait) | `Up` enters bar; `←/→` moves; `A` activates; `B` stays in Junior (never leaves); `Start` opens `···` sheet | `L/R` (`Sel+←/→`) switch tabs; `Sel+Start` = Play; `Y` (`Sel+B`) = Moy | `Q/E` switch tabs; `Ctrl+Z` Undo; `P` Play; `Mic` opens `···` sheet; `M` = Moy |
 | **Rules (list)** | Tap thing, solid switch, counter, tile, `+`, `+ rule`; swipe long strip | `d-pad` moves across thing row, counters, strips, tiles; `A` opens picker/toggles; `B` lifts to thing row / bar | `X` (`Sel+A`) deletes focused tile; `Y` (`Sel+B`) = Moy | `W/A/S/D` or Trackball moves; `↵` / ball click picks; `Backspace` goes back (never deletes); `M` = Moy |
-| **Pickers & Sheets** | Tap group tab, `◀/▶` page, tile/dots, Trash; tap outside closes | `d-pad` moves across grid, page arrows & group tabs; `A` picks; `B` closes | `L/R` switches group; `Y` = Moy | Trackball / `W/A/S/D` moves; `↵` picks; `Q/E` group; `Backspace` closes; `M` = Moy |
+| **Pickers & Sheets** | Tap group tab, tile/dots, Trash; swipe vertically to scroll when next row peeks; tap outside closes | `d-pad` moves across grid & group tabs (scrolls automatically when more rows sit below); `A` picks; `B` closes | `L/R` switches group; `Y` = Moy | Trackball / `W/A/S/D` moves & scrolls; `↵` picks; `Q/E` group; `Backspace` closes; `M` = Moy |
 | **Paint (8×8 & Backdrop)** | Drag paints; tap tool, mirror, swatch, `[Pic ▾]`, `+`, `[Moy ?]` | `d-pad` moves cursor; `A` (held) draws stroke; `B` toggles canvas ↔ tools/swatches; focus `[Pic ▾]` + `A` opens Picture Sheet | `X` cycles tool; `Y` = Moy | Trackball / `W/A/S/D` moves; `↵` (held) paints; `Backspace` toggles canvas ↔ tools; focus `[Pic ▾]` + `↵` opens Picture Sheet; `M` = Moy |
 | **Map** | Drag pans; tap rings cell & stamps on lift; tap `[map 2 ▾]`, `[-/+]`, eye, zoom, tray; hold stamp to move drawer | `d-pad` moves cursor (auto-pans); `A` stamps (hold `A` on tray stamp to move drawer); `B` toggles grid ↔ sub-bar/tray; focus `[map 2 ▾]` + `A` opens Level Sheet | `X` toggles Eraser; `Y` = Moy | Trackball / `W/A/S/D` moves; `↵` stamps; `Backspace` toggles grid ↔ tray; focus `[map 2 ▾]` + `↵` opens Level Sheet; `M` = Moy |
 | **Music** | Tap chord, beat, drum dot, instrument, toggles, Hear, `[Moy ?]` | `d-pad` moves; `A` places/toggles (focus Hear + `A` plays); `B` lifts to bar | `X` toggles Hear/Pause; `Y` = Moy | Trackball / `W/A/S/D` moves; `↵` places/toggles; `H` toggles Hear/Pause; `Backspace` lifts; `M` = Moy |
@@ -343,12 +350,19 @@ ever go back** — never delete, never leave Junior from the top bar. `M`
 - `runtime/editors/junior_music.py` — `read_song`, `write_song`, `READY`
   sounds, `chord_steps`, clip recording.
 
+**Shared UI elements vs Junior's own drawing:**
+- The shared interface elements (`ui_draw`, `uitree`, shared scrolling cards
+  and sheets) serve for **tabs, buttons, switches, sheets, cards, swatches, and
+  hints**.
+- Only **the rule tiles and strips, the paint picture, the map grid, the beat
+  strip, and Moy's hand** are Junior's own drawing.
+
 **Needs small-screen work:**
 - **`runtime/editors/junior_hints.py`:** must target tiles inside full-screen
-  pickers and sheets — opening a picker directly on the hinted tile's **group
-  and page**, keeping the hint banner clear of the pointed target (scrolling
-  rules above it), and bringing back the Play exit chip with Moy's `?` when a
-  hint becomes due during Play.
+  pickers and sheets — opening a picker directly on the hinted tile's **group**
+  and scrolling it into view, keeping the hint banner clear of the pointed
+  target (scrolling rules above it), and bringing back the Play exit chip with
+  Moy's `?` when a hint becomes due during Play.
 - **Board staging (`board.toml`):** stage `junior*.py` and `junior.moyjr`
   (~46 KB RAM when inflated) on `tdeck`, `cores3`, and `guition_s3` (§8 D4).
 - **Layout and input branch in `runtime/editors/junior.py`, `junior_paint.py`,
@@ -371,5 +385,5 @@ ever go back** — never delete, never leave Junior from the top bar. `M`
 | **D3** | **Touch-only Play on 320×240:** Runs the 160×120 game at 1× centered at top with touch controls and `[← tab]` below, expanding to 2× fullscreen on any physical key or gamepad press. |
 | **D4** | **Stage all three S3 boards together:** `tdeck`, `cores3`, and `guition_s3` stage `junior*.py` and `junior.moyjr` in the same milestone. |
 | **D5** | **Grow stays available on handhelds:** `Grow` (in `···`/`Start`) asks once with pictures before opening the handheld full Editor, with **Back to Junior** returning. |
-| **D6** | **Larger Moy on action tiles:** Pickers draw `junior.moyjr` at **2× (48 px)** on 320×240 (`73×62 px`, 4×2) and **3× (72 px)** on 320×480 (`94×86 px`, 3×3) with dots below; the 8 single-actor Moy pictures get tighter 24×24 redraws with Moy at 2× (16×16) for strips and category tabs. |
+| **D6** | **Larger Moy on action tiles & scrolling pickers:** Pickers draw `junior.moyjr` at **2× (48 px)** on 320×240 (`73×62 px`, 4 cols) and **3× (72 px)** on 320×480 (`94×86 px`, 3 cols) with dots below; groups with more tiles than fit scroll vertically inside the shared card element with the next row peeking at the bottom edge (no `1/2` paging); the 8 single-actor Moy pictures get tighter 24×24 redraws with Moy at 2× (16×16) for strips and category tabs. |
 | **D7** | **Walkthrough rulings (points 1–15):** `Mic` (T-Deck) and `Start` (pad) leave Play (chip returns with Moy `?` when a hint is due); `M`/`Y` is always Moy with `[Moy ?]` on all four tabs at 320×240; `B`/`Backspace` only ever go back; one `···`/`Start` sheet holds Play/Redo/Aa/System/Grow/Leave; pickers match `junior_rules.py` groups with no Trash from `+` and whole-rule Trash on triggers; dedicated `0` cell where allowed; Level page keeps its counters row; Map drags to pan, taps to stamp on lift, and has `[-/+]` width; plain eye for Show me, `▾` for dropdowns, house for Leave, 3 px focus-ring gap, and tinted backing for white pictures on Moy Day. |
