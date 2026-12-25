@@ -2235,6 +2235,21 @@ def test_moys_jumps_song_reads_back_unchanged():
     assert M.read_song(bank, 0) == song
 
 
+def test_a_new_carts_first_phrase_is_a_new_song_to_junior(junior):
+    """A cart with no sounds.json starts with the default bank, whose phrase
+    is no song of Junior's: the Music page opens on a new song over it."""
+    from runtime import junior_music as M
+    from runtime.audio import AudioBank
+    ws, drv = junior
+    m = _j(ws).musicview()
+    m.editor().bank.music[:] = AudioBank.default().music
+    assert m.song() == M.new_song()
+    m.edit(lambda s: s.__setitem__("wave", 1))
+    assert m.song()["wave"] == 1
+    m.editor().bank.music[m.track()].pattern = [0, 1, 2]    # a phrase someone made
+    assert m.song() is None
+
+
 def test_a_new_song_is_chord_steps_and_drums_on_a_two_lane_row():
     """A chord is one chord step (SPEC.md 8.1), so the song takes two
     channels and leaves the game two."""

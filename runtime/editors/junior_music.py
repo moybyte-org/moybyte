@@ -325,12 +325,14 @@ class JuniorMusic(_ClipHost):
 
     def song(self):
         """The song the page shows: read from the bank, a new one where the
-        bank has no track there, None where its track is the full editor's."""
+        bank has no track there or the phrase every new cart's bank starts
+        with, None where its track is the full editor's."""
         me = self.editor()
         if me is None:
             return None
         bank, t = me.bank, self.track()
-        if t >= len(bank.music) or (bank.music[t].pattern in ([-1], [[-1]], [])):
+        if t >= len(bank.music) or bank.music[t].pattern in ([-1], [[-1]], []) \
+                or bank.music[t].to_dict() == AudioBank.default().music[0].to_dict():
             return new_song()
         return read_song(bank, t)
 
