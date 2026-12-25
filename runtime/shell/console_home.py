@@ -322,9 +322,10 @@ class Home:
         as Change opens it (`edit`: Moy's Jump as the user's own copy)."""
         ws = self.ws
         ed = ws.built("editor_app")
-        if ed is not None and ed.junior_full_back():
-            return
         cart, n = ws.run.project.cart, (ws.run.player.ns or {}).get("level")
+        if ed is not None and ed.junior_full_back():
+            ed.junior_host().junior_view().stuck(n)
+            return
         ws.reset_canvas_state()
         ws.spine.exit_to_caller()
         self.edit(cart)

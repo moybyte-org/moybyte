@@ -384,7 +384,7 @@ class Junior:
         """Opened from the pause card of a run on level `n`: that level, and
         Moy's hint on what it lacks."""
         self.field()
-        if type(n) is int and self.level < n < self.mapview().count():
+        if type(n) is int and n != self.level and 0 <= n < self.mapview().count():
             self.play_level(n)
         self.hints.stuck()
 
