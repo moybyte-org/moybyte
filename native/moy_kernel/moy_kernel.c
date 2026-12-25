@@ -843,6 +843,11 @@ static void moy_kernel_speaker(void) {
     }
 }
 
+// The compiled tier's small blocks for good, made before the VM's heap
+// (native/moy_wasm/moy_wasm_thread.h, MADE AT THE BOOT).
+void moy_wasm_ready(void);
+#pragma weak moy_wasm_ready
+
 #pragma weak moy_kvol_vm_mount
 // moy_alloc's registry: the buffers the swept VM's views named.
 #if __has_include("moy_alloc.h")
@@ -1574,6 +1579,10 @@ static void moy_vm_task(void *pvParameter) {
     moy_kernel_first_light();
     // MOY: the speaker's memory, before the first VM's.
     moy_kernel_speaker();
+    // MOY: and the compiled tier's.
+    if (moy_wasm_ready != NULL) {
+        moy_wasm_ready();
+    }
 
 soft_reset:
     // MOY: the stack check counts this task's own stack under `sp`, what the

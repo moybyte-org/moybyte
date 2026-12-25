@@ -5,9 +5,11 @@
 // cannot add a component to it.
 
 #include "moy_kmem.h"                    // MOY_KMEM_SRAM_CAPS
+#include "moy_join.h"
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 #include <pthread.h>
 #include <errno.h>
 
@@ -37,6 +39,38 @@ int moy_wasm_spawn(pthread_t *tid, void *(*fn)(void *), void *arg,
     esp_pthread_cfg_t dflt = esp_pthread_get_default_config();
     esp_pthread_set_cfg(&dflt);
     return err;
+}
+
+#define READY_POOL (32u * 1024u)
+
+typedef struct {
+    void *pool;
+    void *volatile task;                // moy_join's: this thread's, once it runs
+} ready_t;
+
+static void *ready_thread(void *arg)
+{
+    ready_t *r = arg;
+    r->task = xTaskGetCurrentTaskHandle();
+    RuntimeInitArgs init;
+    memset(&init, 0, sizeof(init));
+    init.mem_alloc_type = Alloc_With_Pool;
+    init.mem_alloc_option.pool.heap_buf = r->pool;
+    init.mem_alloc_option.pool.heap_size = READY_POOL;
+    if (wasm_runtime_full_init(&init)) {
+        wasm_runtime_destroy();
+    }
+    return NULL;
+}
+
+void moy_wasm_ready(void)
+{
+    ready_t r = { moy_kalloc(READY_POOL, MOY_LIFE_BRIEF, MOY_KMEM_PSRAM), NULL };
+    pthread_t t;
+    if (r.pool != NULL && moy_wasm_spawn(&t, ready_thread, &r, 8192, true, 0, 5) == 0) {
+        moy_join(t, &r.task);
+    }
+    moy_kfree(r.pool);
 }
 
 void moy_wasm_env_stack(void *env, void **bound, void **user, pthread_t *by,
