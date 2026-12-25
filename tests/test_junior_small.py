@@ -1025,3 +1025,51 @@ def test_a_ground_button_the_child_painted_stays_as_painted(wide):
     was = _tile14(ws)
     _play(ws, drv)
     assert _tile14(ws) == was
+
+
+@pytest.mark.parametrize("sheet", ["levels", "pics"])
+def test_a_sheet_scrolled_puts_nothing_new(small, sheet):
+    """A drag down a sheet's cards moves the last frame: no picture is
+    drawn again and no state of the page moves, so the engine's fast frames
+    are allowed (`PageHost.OWN_GROUND`)."""
+    ws, drv = small
+    L, _m = _map(ws, drv)
+    L.take((sheet,))
+    _run(drv, 20)
+    assert not L.page.bare and L._shown is not None
+    was = (L._shown, L._puts, L._ver)
+    x, y, w, h = L.page._ui.box("tiles")
+    drv.touch(x + w // 2, y + h - 10)
+    for k in range(12):
+        drv.frame(DT)
+        drv.touch_drag(x + w // 2, y + h - 10 - 8 * k)
+    assert L._shown is was[0] and (L._puts, L._ver) == was[1:]
+    drv.touch_up()
+    _run(drv, 20)
+
+
+def test_a_scrolls_frames_ask_nothing_and_the_frame_after_asks(wide):
+    ws, drv = wide
+    L, _m = _map(ws, drv)
+    L.take(("levels",))
+    _run(drv, 20)
+    n, sync = [], L._sync
+    L._sync = lambda: (n.append(1), sync())
+    x, y, w, h = L.page._ui.box("tiles")
+    drv.touch(x + w // 2, y + h - 10)
+    drv.frame(DT)
+    asked = []
+    for k in range(12):
+        del n[:]
+        drv.touch_drag(x + w // 2, y + h - 14 - 6 * k)
+        drv.frame(DT)
+        if L._host.moved:
+            asked.append(len(n))
+    assert len(asked) > 5 and not any(asked), "a frame that moves the cards asks nothing: %r" % asked
+    del n[:]
+    drv.touch_up()
+    _run(drv, 40)
+    assert n, "the frame after the scroll asks"
+    L.take(("level", 1))
+    _run(drv)
+    assert L.junior.level == 1 and L.junior.pick is None

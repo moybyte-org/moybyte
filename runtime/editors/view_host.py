@@ -153,6 +153,7 @@ class PageHost:
 
     GROUND = "surface"             # the role the page stands on
     BAND = False                       # the page's band names its keys
+    OWN_GROUND = False                 # the page paints its ground, the panel: a scroll moves the last frame
 
     def __init__(self, ws, names, tab, build, host=None):
         self.ws = ws
@@ -171,9 +172,9 @@ class PageHost:
         """The page's engine, made and opened at its first use, the view
         holding the keys."""
         if self.page is None:
-            pg = self.page = uitree_editor.page(self._build, self._host, _Damage(self.ws))
+            pg = self.page = uitree_editor.page(self._build, self._host, _Damage(self.ws), gen=self.OWN_GROUND)
             pg.env = self                   # what its handlers reach (`uitree_app.env()`)
-            pg.bare = True                  # its ground is the host's
+            pg.bare = not self.OWN_GROUND   # else its ground is the host's
             pg.band = self.BAND
             ws = self.ws                    # a canvas holds its press while the pointer is down
             pg.pointer_down = lambda: bool(ws.pointer.down)
@@ -197,6 +198,11 @@ class PageHost:
         coords (None before it drew)."""
         return None if self.page is None else self.page.rect_of(key)
 
+    def _scrolled(self):
+        """Whether the frame begun only moves the last one, so the page is
+        not asked what it shows: the frame after the scroll asks."""
+        return False
+
     def push(self, vals):
         """The page's `sync` hook handed `vals` where they moved."""
         if vals != self._shown:
@@ -214,19 +220,22 @@ class PageHost:
         cv = ws.sys_canvas
         th = ws.theme_colors
         pg = self._page()
-        cv.rect(r[0], r[1], r[2], r[3], th[self.GROUND])
+        if not self.OWN_GROUND:
+            cv.rect(r[0], r[1], r[2], r[3], th[self.GROUND])
         d = ws.editor_desk if lay.pane else None
         # a desk's pane the keys are not in shows no focus
         away = d is not None and d.tab_of(d.focused()[0]) != self.tab
         self._host.begin(cv, th, r, lay.desk, False, away)
-        self._sync()
+        late = self._scrolled()
+        if not late:
+            self._sync()
         due = self._due
         if due is not None:
             self._due = None
             self.run(due)
         pg.paint(dt, cv, th, r, lay.desk)
         self._host.end()
-        if not self._host.still():
+        if late or not self._host.still():
             ws.request_frame()
 
     def at_top(self):

@@ -178,13 +178,13 @@ def _bar_tall():
 def _rules():
     with ui.split("col", sizes=TOP_ROW, gap=2, pad=0):
         with ui.split("row", sizes="{who_w}", gap=4, pad=1):
-            ui.canvas("who", _draw_who, reads=["who"], mark=False,
+            ui.canvas("who", _draw_who, ground="panel", reads=["who"], mark=False,
                       keys=lambda i: _env().strip_keys(i, "who"), pointer="who_press")
             ui.toggle("", "solid_on", icon="own:solid", on="solid_flip", shown="solid")
             _pic("moy", shown="!tall")
         with ui.group("", gap=0):
             with ui.rows("strips"):
-                ui.canvas("strip", _draw_strip, h="{strip_h}", reads=["strips"], mark=False,
+                ui.canvas("strip", _draw_strip, ground="panel", h="{strip_h}", reads=["strips"], mark=False,
                           keys=lambda i, row: _env().strip_keys(i, row.id), pointer="strip_press")
 
 
@@ -192,7 +192,7 @@ def _picker():
     with ui.split("col", sizes="{fit}", gap=2, pad=2):
         with ui.split("row", sizes="{head_w}", gap=4, pad=1, shown="head"):
             _do("wide -1", shown="wide")
-            ui.canvas("big", _draw_big, reads=["big"], shown="num")
+            ui.canvas("big", _draw_big, ground="panel", reads=["big"], shown="num")
             _do("wide 1", shown="wide")
             for k in range(GROUPS):
                 _pic("group%d" % k, marked="group=%d" % k, shown="g%d" % k)
@@ -220,19 +220,19 @@ def _sheet():
 def _ask():
     """A question in pictures, and its two answers."""
     with ui.split("col", sizes=("1*", 60), gap=8, pad=8):
-        ui.canvas("asks", lambda cv, x, y, w, h: _env().draw_ask(cv, x, y, w, h), reads=["big"])
+        ui.canvas("asks", lambda cv, x, y, w, h: _env().draw_ask(cv, x, y, w, h), ground="panel", reads=["big"])
         with ui.split("row", sizes=(1, 1), gap=8, pad=0):
             _pic("ask_no")
             _pic("ask_yes")
 
 
 def _grid():
-    ui.canvas("grid", _draw_grid, reads=["grid"], mark=False, keys=lambda i: _env().grid_keys(i),
+    ui.canvas("grid", _draw_grid, ground="panel", reads=["grid"], mark=False, keys=lambda i: _env().grid_keys(i),
               pointer="grid_press")
 
 
 def _tray():
-    ui.canvas("tray", _draw_tray, reads=["tray"], mark=False,
+    ui.canvas("tray", _draw_tray, ground="panel", reads=["tray"], mark=False,
               keys=lambda i: _env().strip_keys(i, "tray"), pointer="tray_press")
 
 
@@ -310,7 +310,7 @@ def _map_top():
         _do("eye", marked="do_eye")
         _pic("zoom", marked="zoomed", shown="!tall")
         _pic("moy", shown="!tall")
-    ui.canvas("say_top", _draw_say, reads=["say"], pointer="say_press", shown="on_top")
+    ui.canvas("say_top", _draw_say, ground="panel", reads=["say"], pointer="say_press", shown="on_top")
 
 
 def _eraser():
@@ -359,7 +359,7 @@ def _instruments():
 
 
 def _beats():
-    ui.canvas("beats", _draw_beats, reads=["song"], mark=False, keys=lambda i: _env().beat_keys(i),
+    ui.canvas("beats", _draw_beats, ground="panel", reads=["song"], mark=False, keys=lambda i: _env().beat_keys(i),
               pointer="beat_press")
 
 
@@ -405,7 +405,7 @@ def _recorder():
     with ui.split("col", sizes=("1*", 52), gap=6, pad=6):
         with ui.split("{tall?col:row}", sizes=("2*", "3*"), gap=8, pad=0):
             _do("rgo")
-            ui.canvas("take", lambda cv, x, y, w, h: _env().draw_take(cv, x, y, w, h), reads=["big"])
+            ui.canvas("take", lambda cv, x, y, w, h: _env().draw_take(cv, x, y, w, h), ground="panel", reads=["big"])
         with ui.split("row", sizes=(1, 1, 1), gap=8, pad=0):
             for k in ("rhear", "rkeep", "ragain"):
                 _do(k)
@@ -431,8 +431,8 @@ def build():
             ui.switch("tall", {False: _bar, True: _bar_tall})
             ui.switch("view", {"rules": _rules, "pick": _picker, "more": _sheet, "ask": _ask,
                                "paint": _paint, "map": _map, "music": _music, "rec": _recorder})
-            ui.canvas("say", _draw_say, reads=["say"], pointer="say_press", shown="says")
-            ui.canvas("keys", _draw_keys, reads=["hints"], shown="keyed")
+            ui.canvas("say", _draw_say, ground="panel", reads=["say"], pointer="say_press", shown="says")
+            ui.canvas("keys", _draw_keys, ground="panel", reads=["hints"], shown="keyed")
             _tabs_foot()
 
 
@@ -444,6 +444,7 @@ class Small(PageHost, Layer):
     desk = pane = False             # its own layout: the canvas, no bar, one unit
     BAR = None
     GROUND = "panel"                # the big page's
+    OWN_GROUND = True
     tall = False
     cx = cy = 0
 
@@ -473,7 +474,7 @@ class Small(PageHost, Layer):
         self._ver = 0
         self._tried = 0             # the edits the last Play had
         self._due_focus = None      # the stop the page just made starts on
-        self._sig = None
+        self._sig = self._big = None
         self._ss = None             # the page's strips as last read (`_strips`)
         self._out = None            # where a press on no stop went down: outside the sheet
         self.relayout(ws.sys_canvas.w, ws.sys_canvas.h)
@@ -543,6 +544,11 @@ class Small(PageHost, Layer):
                 setattr(s, k, v)
             elif getattr(s, k) != v:
                 setattr(s, k, v)
+
+    def _scrolled(self):
+        """A finger's drag or its fling; the keys' steps move marks the
+        page's canvases draw."""
+        return self._host.moved and not self.junior.keys
 
     def _sync(self):
         ws = self.ws
@@ -1054,6 +1060,11 @@ class Small(PageHost, Layer):
             self._put("t%d" % k, (t, cur, t == self._hand, j._page(), j.edits),
                       self._face(j, t, cur), ground=j.th[self.GROUND])
         words = j.words and ts and ts[0][0] not in ("num", "cpicked")
+        p = j.pick
+        big = (self._look, p["kind"], p.get("cur"), p.get("key"), j.level, j.edits)
+        if big != self._big:                # what the head shows: a scroll moves none of it
+            self._big = big
+            self._ver += 1
         return [("g%d" % k, k < n) for k in range(GROUPS)] + [
             ("tiles", [(("id", "p%d" % k), ("word", (j.word_of(t) or "") if words else ""),
                         ("pic", ui.image.own("t%d" % k))) for k, t in enumerate(ts)]),
@@ -1067,7 +1078,6 @@ class Small(PageHost, Layer):
         k = j.kinds()
         v = j._drawers()
         if p["kind"] == "move":
-            self._ver += 1
             was = k.kind_of(p["key"])
             self._targets = [("moveto", d) for d in K.DRAWERS]
             return self._cards(j, self._targets, ("moveto", was), 0, "1*", 3, 86) \
@@ -1087,7 +1097,6 @@ class Small(PageHost, Layer):
         ts = self._targets = self._stamps(j, v)
         paint = j.tab == "paint"
         self._drawer_pics(j, "group", v.drawer)
-        self._ver += 1
         if paint:
             live = k.can_delete(v.pic)
             self._put("bin", live, self._art_of("trash", j.th["danger"] if live else j.th["ink_dim"]))
@@ -1107,7 +1116,6 @@ class Small(PageHost, Layer):
             self._due_focus = "p%d/take" % max(0, j.level)
         self._targets = ts
         self._n = 0
-        self._ver += 1
         wide = m.most() > 1
         for d, name in ((-1, "minus"), (1, "plus")):
             self._put("wide %d" % d, 0, self._sign_of(name, j.th["ink"]))
