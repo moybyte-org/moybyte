@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from runtime import app_perms, moy_carts
 from runtime import moy_input as mi
 from runtime import ui_draw
 from ws_helpers import (build_desktop_ws, build_ws, hold_ticks, make_drv, no_unlock_banner, open_calc,
@@ -547,3 +548,93 @@ def test_a_windowed_projects_keeps_its_window_beside_the_editor(tmp_path):
     _frames(ws, drv)
     assert "projects" in ws.wm.windows and "menu" in ws.wm.windows
     assert "back" not in [n for n, _r, _s in ws.wm.frame_buttons(ws.wm.windows["menu"])]
+
+
+GAME = {"python": "def _init():\n    pmem(0, 0)\n"
+                  "def _update(dt):\n"
+                  "    for b in ('right', 'down'):\n"
+                  "        if btnp(b): pmem(0, pmem(0) + 1)\n"
+                  "    t = touch()\n"
+                  "    if t and t[2] and pmem(1) == 0: pmem(1, 1)\n"
+                  "def _draw(): cls(1)\n",
+        "lua": "function _update()\n"
+               " for b in all({'right','down'}) do if btnp(b) then pmem(0,pmem(0)+1) end end\n"
+               " local x,y,down=touch() if down and pmem(1)==0 then pmem(1,1) end\n"
+               "end\n"
+               "function all(t) local i=0 return function() i=i+1 return t[i] end end\n"
+               "function _draw() cls(1) end\n"}
+
+
+def _sliding(ws, drv, to):
+    """The slide to screen `to`, its incoming frame drawn and held."""
+    ws.screens.go(to)
+    _frames(ws, drv, 1)
+    assert ws.screens.slide.phase == 2
+
+
+def _key_down(drv):
+    drv.key_down(mi.KEY_DOWN)
+    drv.key_up(mi.KEY_DOWN)
+
+
+@pytest.mark.parametrize("press", (_key_down, lambda drv: drv.press("down")), ids=("keyboard", "pad"))
+def test_a_page_hears_a_key_pressed_as_its_screen_slides_in(tmp_path, press):
+    """A page acts on its keys in the frame that draws it, and a slide's
+    frames draw no page: a press ends the slide."""
+    seen = {}
+    for slide in (None, 200):
+        ws, drv, a, b = _two(tmp_path / str(slide), slide=slide)
+        ws.screens.go(0)
+        _frames(ws, drv, 12)
+        e = ws.app("files").engine
+        if slide:
+            _sliding(ws, drv, 2)
+        else:
+            ws.screens.go(2)
+            _frames(ws, drv, 1)
+        got = seen[slide] = [e.focused_id()]
+        for _ in range(2):
+            press(drv)
+            _frames(ws, drv, 2)
+            got.append(e.focused_id())
+        _frames(ws, drv, 8)
+        assert e.focused_id() == got[-1]
+    assert seen[200] == seen[None] and len(set(seen[None])) == 3, seen
+
+
+@pytest.mark.parametrize("runtime", sorted(GAME))
+def test_a_game_hears_what_is_pressed_as_its_screen_slides_in(tmp_path, runtime):
+    ws, drv = _desk(tmp_path, 200)
+    lua = {} if runtime == "python" else {"runtime": "lua", "main": "main.lua"}
+    moy_carts.create("Hears", ws.carts_root, src=GAME[runtime], type="game", format="moy-1", **lua)
+    ws.carts.rescan()
+    app_perms.made_here(ws, next(c for c in ws.carts.all if c.get("title") == "Hears"))
+    open_cart(ws, "Hears")
+    _frames(ws, drv, 6)
+
+    def cells():
+        ws.run.player._pmem_flush()
+        return tuple(ws.run.project.pmem.values()[:2])
+    for press, want in ((lambda: drv.press("right"), (1, 0)), (lambda: drv.press("down"), (2, 0)),
+                        (lambda: drv.click(500, 300), (2, 1))):
+        ws.screens.go(0)
+        _frames(ws, drv, 12)
+        _sliding(ws, drv, 1)
+        press()
+        _frames(ws, drv, 6)
+        assert ws.run.player.cart_error is None, ws.run.player.cart_error
+        assert cells() == want
+
+
+def test_a_slide_nothing_is_pressed_in_runs_its_length(tmp_path):
+    """The key that switched the screens is down through the slide: held, it
+    is no press."""
+    ws, drv, a, b = _two(tmp_path, slide=200)
+    drv.key_down(mi.KEY_LEFT, mi.SUPER)
+    n = 0
+    _frames(ws, drv, 1)
+    while ws.screens.slide.phase:
+        _frames(ws, drv, 1)
+        n += 1
+    drv.key_up(mi.KEY_LEFT, mi.SUPER)
+    assert n >= 5, n

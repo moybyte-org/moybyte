@@ -3825,14 +3825,25 @@ class Workstation:
         music_app.follow(lambda: self.app_context(
             music_app.MusicAppLayer.id, ("nav",)).nav)
 
+    def _pressed(self):
+        """Whether something was pressed, typed or tapped since the last
+        frame, or a page took keys (`ui_draw.KEYS_WAIT`)."""
+        i = self.input
+        p = self.pointer
+        return bool(_ui_draw.KEYS_WAIT[0] or i.any_pressed() or i.typed or (p is not None and p.click))
+
     def frame(self, dt):
         if self._plane is not None:
             self._plane_frame()
         # A slide between two screens owns the glass until it ends
-        # (`screens.Slide`); the frame after it draws whole.
+        # (`screens.Slide`); the frame after it draws whole. A press ends it:
+        # a page's keys act as it is drawn and a game's as it ticks.
         sl = self.screens.slide
-        if sl.phase == 2 and sl.frame():
-            return
+        if sl.phase == 2:
+            if self._pressed():
+                sl.end()
+            elif sl.frame():
+                return
         # DEEP meters (the per-op canvas timers, the batch counters, the DRAWBRK
         # EMA tail) run ONLY under perf_capture -- the measurement-session mode,
         # which follows Settings -> PERF DIAG on device. perf_hud alone keeps
