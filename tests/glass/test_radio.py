@@ -313,15 +313,19 @@ def _lobby_cycle(board, title):
 def test_a_lobby_round_trip_leaves_internal_sram_where_the_first_left_it(board):
     """A console that hosts round after round keeps its internal heap: after
     the first cycle, each later one ends with the free bytes and the largest
-    block where the first left them, within LOBBY_CYCLE_SRAM_DRIFT. A Python
-    and a Lua cart alternate, as a kid's evening does."""
+    block where the first left them, within LOBBY_CYCLE_SRAM_DRIFT, and the
+    first leaves the largest block where it found it. A Python and a Lua cart
+    alternate, as a kid's evening does."""
     titles = [t for t in ("Brick Siege", "Brick Siege Lua")
               if board.pyval("any(c['title'] == %r for c in ws.carts.all)" % t, strict=True)]
+    found = board.pyval(LOBBY_SRAM, strict=True)
     first = _lobby_cycle(board, titles[0])
     seen = [first]
     for i in range(4):
         seen.append(_lobby_cycle(board, titles[i % len(titles)]))
-    print("lobby cycles (free, largest):", seen)
+    print("lobby cycles (free, largest):", found, seen)
+    if not rest_holders(board):
+        assert first[1] >= found[1] - LOBBY_CYCLE_SRAM_DRIFT, (found, seen)
     for free, largest in seen[1:]:
         assert free >= first[0] - LOBBY_CYCLE_SRAM_DRIFT, seen
         assert largest >= first[1] - LOBBY_CYCLE_SRAM_DRIFT, seen
