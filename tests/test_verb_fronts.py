@@ -200,10 +200,6 @@ _NO_FN = "a function crosses no wasm import"
 _CLASSIC = "a compiled cart's live actors are its own arrays"
 ABSENT = {
     "menuitem": {"wasm": _NO_FN + "; moybyte.menuitem is its call"},
-    "on_net": {"wasm": _NO_FN + "; dev_open(\"net\") is its link"},
-    "net": {"wasm": "dev_open(\"net\") is its link"},
-    "wifi": {"lua": "Python's older door; moybyte.http is every front's",
-             "wasm": "Python's older door; moybyte.http is every front's"},
     "Image": {"lua": "a Python class", "wasm": "a Python class"},
     "col": {"wasm": "a compiled cart writes the index"},
     "W": {"wasm": "the canvas is the manifest's (SPEC.md 16.3)"},
@@ -218,8 +214,8 @@ ABSENT = {
 # A verb with no step: a run of its own, a permission or a second console, and
 # the test that has it.
 ELSEWHERE = {
-    "quit": "test_cart_exit", "menuitem": "test_menuitem", "net": "test_verb_fronts",
-    "on_net": "test_verb_fronts", "wifi": "test_wifi", "Image": "test_cart_api_unified",
+    "quit": "test_cart_exit", "menuitem": "test_menuitem",
+    "Image": "test_cart_api_unified",
     "pin_write": "test_verb_fronts", "pin_read": "test_verb_fronts",
     "W": "test_cart_canvas", "H": "test_cart_canvas",
     "scene_name": "test_wasm_game_ext", "scene_flags": "test_wasm_game_ext",
@@ -878,19 +874,11 @@ def test_a_key_typed_between_two_ticks_is_one_press(front, tmp_path):
 
 GRANTED = {
     "python": """
-GOT = []
-@on_net
-def take(m):
-    GOT.append(m)
-    net.send({"got": m["n"], "list": [1, "two", True]})
 def _update(dt):
     pin_write(21, 1)
     pmem(0, 7 if pin_read(3) == 1 and pin_read(4) is None else 1)
 """,
     "lua": """
-on_net(function(m)
-  net.send({got = m.n, list = {1, "two", true}})
-end)
 function _update(dt)
   pin_write(21, 1)
   pmem(0, (pin_read(3) == 1 and pin_read(4) == nil) and 7 or 1)
@@ -900,9 +888,8 @@ end
 
 @pytest.mark.parametrize("front", SCRIPTS)
 def test_the_verbs_a_permission_grants(front, tmp_path):
-    """pin_write, pin_read, net.send and on_net, beside a stand-in's pins and a
-    second console on the loopback link."""
-    from runtime import host_app, lua_binding, players
+    """pin_write and pin_read, beside a stand-in's pins."""
+    from runtime import host_app, lua_binding
     from ws_helpers import make_drv, open_cart
     if front == "lua" and not lua_binding.HostLuaRun.available():
         pytest.skip("host lua binding not built (needs a C compiler)")
@@ -925,27 +912,20 @@ def test_the_verbs_a_permission_grants(front, tmp_path):
     main = "main.py" if front == "python" else "main.lua"
     (d / "manifest.json").write_text(json.dumps({
         "format": "moy-1", "title": "Granted", "id": "test.granted", "runtime": front, "main": main,
-        "moybyte": {"type": "game", "permissions": ["pins", "multiplayer"]}}))
+        "moybyte": {"type": "game", "permissions": ["pins"]}}))
     (d / main).write_text(GRANTED[front])
     ws = host_app.build_workstation(str(root))
     ws.gpio = pins = Pins()
     ws.consent.made("test.granted")
     open_cart(ws, "Granted")
     drv, pl = make_drv(ws), ws.run.player
-    peer, heard = players.LoopbackNet(), []
-    peer.link(ws.net)
-    peer.on_message(heard.append)
     try:
-        drv.frame(1 / 30)
-        peer.send({"n": 5})
         for _ in range(3):
             drv.frame(1 / 30)
-            peer.pump()
         assert pl.cart_error is None, pl.cart_error
         cell = ws.run.project.pmem.cell(0) if front == "python" else pl.lua.pmem_cells()[0]
         assert cell == 7
         assert set(pins.wrote) == {(21, 1)}
-        assert heard == [{"got": 5, "list": [1, "two", True]}]
     finally:
         ws.spine.exit()
 

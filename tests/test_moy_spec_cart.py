@@ -266,7 +266,7 @@ def test_host_and_device_make_api_agree_with_every_capability_gate_open():
     # Every gate the Player can open, together -- so a name that only appears
     # under a combination is compared too.
     gates = dict(scenes=widgets.Scenes({}, []), images={},
-                 wifi=object(), gpio=_GpioGate())
+                 gpio=_GpioGate())
     full_h, full_d = names(host_app, **gates), names(dev, **gates)
     assert full_h == full_d, (
         "host-only: %s / device-only: %s"
@@ -281,9 +281,7 @@ def test_host_and_device_make_api_agree_with_every_capability_gate_open():
     # This is the assertion that makes it a single source rather than a fifth
     # copy, so it belongs here, beside the two namespaces it describes.
     from runtime.cart_verbs import CART_VERBS
-    from runtime import players as players_mod
-    with_net = names(host_app, net=players_mod.LoopbackNet(), **gates)
-    public = set(n for n in with_net if not n.startswith("_"))
+    public = set(n for n in full_h if not n.startswith("_"))
     assert set(CART_VERBS) == public, (
         "cart_verbs.CART_VERBS drifted from make_api -- missing: %s / extra: %s"
         % (sorted(public - set(CART_VERBS)), sorted(set(CART_VERBS) - public)))

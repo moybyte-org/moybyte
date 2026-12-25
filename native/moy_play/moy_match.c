@@ -1027,12 +1027,6 @@ static bool from_partner(const moy_match_t *m, const uint8_t mac[6]) {
     return m->s.live && m->s.bound && memcmp(mac, m->s.peer_mac, 6) == 0;
 }
 
-// A console heard beaconing the cart this one sits on.
-static bool from_lobby(moy_match_t *m, const uint8_t mac[6]) {
-    const moy_match_peer_t *p = peer_of(m, mac);
-    return p != NULL && m->cart[0] && strcmp(p->cart, m->cart) == 0;
-}
-
 static const char *partner_name(const moy_match_t *m) {
     if (m->lobby.role == MOY_LOBBY_HOST && m->lobby.guest_name[0]) {
         return m->lobby.guest_name;
@@ -2011,20 +2005,6 @@ static void on_lobby(moy_match_t *m, const uint8_t mac[6], const uint8_t *msg, s
     }
 }
 
-static void inbox_put(moy_match_t *m, const uint8_t *body, size_t n) {
-    if (m->inbox_n >= MOY_MATCH_INBOX) {
-        m->inbox_drops++;
-        return;
-    }
-    unsigned at = (m->inbox_head + m->inbox_n) % MOY_MATCH_INBOX;
-    if (n > MOY_MATCH_FRAME) {
-        n = MOY_MATCH_FRAME;
-    }
-    memcpy(m->inbox[at], body, n);
-    m->inbox_len[at] = (uint8_t)n;
-    m->inbox_n++;
-}
-
 static moy_match_port_t *port_of(moy_match_t *m, uint16_t port) {
     for (int i = 0; port != 0 && i < MOY_MATCH_PORTS; i++) {
         if (m->ports[i].port == port) {
@@ -2102,11 +2082,6 @@ void moy_match_dispatch_rssi(moy_match_t *m, const uint8_t mac[6], const uint8_t
             return;
         case MOY_MATCH_T_BEACON:
             on_beacon(m, mac, msg, n, now, has_rssi, rssi);
-            return;
-        case MOY_MATCH_T_MSG:
-            if (m->s.live ? from_partner(m, mac) : from_lobby(m, mac)) {
-                inbox_put(m, msg + 2, n - 2u);
-            }
             return;
         case MOY_MATCH_T_BEAM:
             on_beam(m, mac, msg, n, now);
@@ -2465,32 +2440,6 @@ int moy_match_poll(moy_match_t *m, uint32_t now) {
         lobby_tick(m, now);
     }
     return n;
-}
-
-int moy_match_send_msg(moy_match_t *m, const uint8_t *body, size_t n) {
-    if (n > MOY_MATCH_MSG_MAX) {
-        return -1;
-    }
-    if (!m->active) {
-        return -2;
-    }
-    uint8_t p[2 + MOY_MATCH_MSG_MAX];
-    p[0] = MOY_MATCH_PROTO;
-    p[1] = MOY_MATCH_T_MSG;
-    memcpy(p + 2, body, n);
-    return send_own(m, p, n + 2u) ? 0 : -2;
-}
-
-int moy_match_take_msg(moy_match_t *m, uint8_t *out, size_t cap) {
-    if (m->inbox_n == 0) {
-        return -1;
-    }
-    unsigned at = m->inbox_head;
-    size_t n = m->inbox_len[at];
-    memcpy(out, m->inbox[at], n < cap ? n : cap);
-    m->inbox_head = (uint8_t)((at + 1u) % MOY_MATCH_INBOX);
-    m->inbox_n--;
-    return (int)n;
 }
 
 int moy_match_port_open(moy_match_t *m, uint16_t port, int from) {

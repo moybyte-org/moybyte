@@ -7,7 +7,7 @@
 //   Match(io=None, name="", board="", entropy=0)   OSError where no link
 //   start(mac), stop(), announce(cart, state), set_config(cfg|None),
 //   offer(cart, now[, seed]) -> bool, poll(now), drain(now, budget), end(),
-//   broadcast(b), send_msg(b) -> 0|-1|-2, take_msg() -> bytes|None,
+//   broadcast(b),
 //   port_open(port, from) -> 0|code, port_close(port) -> 0|code,
 //   port_send(port, b, now) -> 0|code, port_take(port, cap) -> (mac, bytes)|None|code,
 //   port_drops(port), port_sent(port), port_refused(port), port_waiting(port)
@@ -237,20 +237,6 @@ static mp_obj_t mt_broadcast(mp_obj_t self, mp_obj_t data) {
     return mp_obj_new_bool(moy_match_broadcast(M(self), b.buf, b.len));
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mt_broadcast_obj, mt_broadcast);
-
-static mp_obj_t mt_send_msg(mp_obj_t self, mp_obj_t data) {
-    mp_buffer_info_t b;
-    mp_get_buffer_raise(data, &b, MP_BUFFER_READ);
-    return MP_OBJ_NEW_SMALL_INT(moy_match_send_msg(M(self), b.buf, b.len));
-}
-static MP_DEFINE_CONST_FUN_OBJ_2(mt_send_msg_obj, mt_send_msg);
-
-static mp_obj_t mt_take_msg(mp_obj_t self) {
-    uint8_t buf[MOY_MATCH_FRAME];
-    int n = moy_match_take_msg(M(self), buf, sizeof(buf));
-    return n < 0 ? mp_const_none : mp_obj_new_bytes(buf, (size_t)n);
-}
-static MP_DEFINE_CONST_FUN_OBJ_1(mt_take_msg_obj, mt_take_msg);
 
 static uint16_t port_arg(mp_obj_t o) {
     mp_int_t p = mp_obj_get_int(o);
@@ -703,8 +689,6 @@ static const mp_rom_map_elem_t match_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_drain), MP_ROM_PTR(&mt_drain_obj) },
     { MP_ROM_QSTR(MP_QSTR_end), MP_ROM_PTR(&mt_end_obj) },
     { MP_ROM_QSTR(MP_QSTR_broadcast), MP_ROM_PTR(&mt_broadcast_obj) },
-    { MP_ROM_QSTR(MP_QSTR_send_msg), MP_ROM_PTR(&mt_send_msg_obj) },
-    { MP_ROM_QSTR(MP_QSTR_take_msg), MP_ROM_PTR(&mt_take_msg_obj) },
     { MP_ROM_QSTR(MP_QSTR_port_open), MP_ROM_PTR(&mt_port_open_obj) },
     { MP_ROM_QSTR(MP_QSTR_port_close), MP_ROM_PTR(&mt_port_close_obj) },
     { MP_ROM_QSTR(MP_QSTR_port_send), MP_ROM_PTR(&mt_port_send_obj) },

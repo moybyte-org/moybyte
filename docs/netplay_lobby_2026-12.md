@@ -301,8 +301,7 @@ lobby does not wait for the lane.
 
 **Who is heard** (`moy_match.h`, WHO IS HEARD) narrows: a JOIN is taken only
 for the lobby this console hosts, a ROSTER, CLOSE or START only from the host
-of the lobby this console joined, by MAC and lobby id, and port 0's `net`
-messages outside a match only from a member of that lobby. An INVITE ASK is
+of the lobby this console joined, by MAC and lobby id. An INVITE ASK is
 taken by the radio service whatever runs, under the flood rules (§1.5).
 
 ### 3.4 The handshake into lockstep

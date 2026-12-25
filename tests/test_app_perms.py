@@ -67,33 +67,30 @@ def test_a_permission_s_tiers_are_the_tiers_that_serve_what_it_grants():
 
 
 def test_a_tier_that_serves_no_row_of_a_permission_is_not_asked_for_it():
-    """A Lua cart asking for Wi-Fi (no Lua name serves it) is not prompted
-    for it, and holds it absent; a Python cart is."""
+    """A Lua cart asking for `network` (a native module's sockets) is not
+    prompted for it, and holds it absent; a native cart is."""
     lua = {"runtime": "lua", "permissions": ["network", "prefs"]}
     assert P.prompt(lua) == ["Keep its own settings"]
     assert "network" not in P.check(lua, None, ())[0]
-    assert P.prompt({"runtime": "python", "permissions": ["network"]})[0] == \
-        "Use Wi-Fi and the internet"
+    assert "Use Wi-Fi and the internet" in P.prompt(
+        {"runtime": "elf", "permissions": ["network", "full_access"]})
 
 
-@pytest.mark.parametrize("runtime", ["lua", "wasm"])
+@pytest.mark.parametrize("runtime", ["python", "lua", "wasm"])
 def test_network_on_a_tier_without_it_is_refused_naming_http(runtime):
-    """`network` hands Python's `wifi` and a native module's sockets; a Lua
-    or wasm cart reaches the internet through `http`. A cart of those tiers
-    that asks for `network` is refused at install and at launch with that
+    """`network` is a native module's sockets; any other cart reaches the
+    internet through `http`. One that asks for `network` is refused at install and at launch with that
     sentence, never run with the name silently absent."""
     cart = {"runtime": runtime, "permissions": ["network", "prefs"]}
     why = P.check(cart, None, ())[2]
-    assert why == ('asks for "network", which is a Python or native cart\'s: a %s cart '
+    assert why == ('asks for "network", which is a native cart\'s: a %s cart '
                    'reaches the internet through "http"' % runtime)
     cart["permissions"] = ["http", "prefs"]
     assert P.check(cart, None, ("wifi",)) == (["http", "prefs"], [], None)
     assert P.prompt(cart)[0] == "Fetch pages from the internet and your network"
-    py = {"runtime": "python", "permissions": ["network"]}
-    assert P.check(py, None, ("wifi",))[2] is None
-    # a wasm app whose Python service holds the sockets asks for them rightly
+    # a wasm app whose native service holds the sockets asks for them rightly
     app = {"runtime": "wasm", "type": "app", "permissions": ["network"],
-           "entries": {"service": "svc.py"}}
+           "entries": {"service": "svc.elf"}}
     assert P.check(app, None, ("wifi",))[2] is None
 
 
@@ -186,9 +183,9 @@ def test_an_update_is_asked_about_only_for_what_it_adds():
 # -- the checks ------------------------------------------------------------------
 
 def test_a_turned_off_permission_is_absent_and_a_required_one_refuses():
-    cart = {"runtime": "python", "permissions": ["prefs", "network"], "required": []}
-    rec = {"perms": ["prefs", "network"], "off": ["prefs"]}
-    assert P.check(cart, rec, ("wifi",)) == (["network"], ["prefs"], None)
+    cart = {"runtime": "python", "permissions": ["prefs", "http"], "required": []}
+    rec = {"perms": ["prefs", "http"], "off": ["prefs"]}
+    assert P.check(cart, rec, ("wifi",)) == (["http"], ["prefs"], None)
     cart["required"] = ["prefs"]
     g, a, why = P.check(cart, rec, ("wifi",))
     assert a == ["prefs"] and why == 'needs "prefs" - turned off in Settings'
@@ -469,14 +466,14 @@ def test_a_turned_off_permission_reads_none_from_the_next_launch(tmp_path):
     assert ws.run.player.granted == ()
 
 
-def test_a_turned_off_device_api_reads_none(tmp_path):
+def test_a_turned_off_permission_is_absent_from_the_run(tmp_path):
     _write_cart(str(tmp_path / "carts"), "Linked", ["multiplayer"])
     ws = build_ws(tmp_path)
     ok, cart = _start(ws, "Linked")
-    assert ok and ws.run.player.ns["net"] is not None
+    assert ok and "multiplayer" in ws.run.player.granted
     ws.consent.turn(P.app_id(cart), "multiplayer", False)
     ok, _cart = _start(ws, "Linked")
-    assert ok and ws.run.player.ns["net"] is None and ws.run.player.ns["on_net"] is None
+    assert ok and ws.run.player.absent == ("multiplayer",)
 
 
 def test_a_turned_off_required_permission_refuses_the_launch(tmp_path):

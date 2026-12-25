@@ -394,8 +394,6 @@ PY = {
     'moybyte.share': ('front',),
     'moybyte.usb': ('usb',),
     'moybyte.x25519': (),
-    'net': ('multiplayer',),
-    'on_net': ('multiplayer',),
     'open_app': ('launch', 'front'),
     'open_editor': ('files',),
     'pin_read': ('pins',),
@@ -406,7 +404,6 @@ PY = {
     'prefs.set': ('prefs',),
     'set_theme': ('appearance',),
     'themes': ('appearance',),
-    'wifi': ('network',),
 }
 
 # the names a Lua app reaches
@@ -472,8 +469,6 @@ LUA = {
     'moybyte.status_show': (),
     'moybyte.status_state': (),
     'moybyte.x25519': (),
-    'net': ('multiplayer',),
-    'on_net': ('multiplayer',),
     'open_app': ('launch', 'front'),
     'pin_read': ('pins',),
     'pin_write': ('pins',),

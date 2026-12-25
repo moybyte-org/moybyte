@@ -285,7 +285,11 @@ what a match's two consoles compare: a module's `match`, its number
 `menuitem` (moy-spec's SPEC.md §9, its format level 5) and the event world:
 the extension `moybyte.world`, the manifest's `world` and a world cart's
 names (`docs/moy_cart_api.md`, The event world); level 22 a game's
-UI tree pages (A game's pages, below). A console
+UI tree pages (A game's pages, below); level 24 the world's `after` and
+`within(a, kind, r)`, `list_files` on every front (moy-spec's SPEC.md §9.1,
+its format level 6), and what went: `net`, `on_net`, Python's `wifi` and
+`moybyte.menuitem` (a compiled cart's alone), and the native rows retired
+before it. A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -1637,8 +1641,8 @@ opens a text file from Files with (Notes).
 | `appearance` | `set_theme(name)`, `themes()` | python, lua, wasm |
 | `launch` | `open_app(id)`: another app, by its registered id | python, lua, wasm, elf |
 | `clipboard` | `clipboard`, the console's clipboard, which the editor handle uses too (§5) | python, lua, wasm, elf |
-| `network` | `wifi` | python, elf |
-| `multiplayer` | `net`, `on_net` (`docs/moy_cart_api.md`, Multiplayer) | python, lua, wasm, elf |
+| `network` | a native module's sockets | elf |
+| `multiplayer` | a match with a nearby console (`docs/moy_cart_api.md`, Multiplayer) and a radio port, `dev_open("net", ...)` | python, lua, wasm, elf |
 | `pins` | `pin_write`, `pin_read` (`docs/moy_cart_api.md`, Pins); by handle on the compiled tiers (§10, Devices by handle) | python, lua, wasm, elf |
 | `console` | `print` writes to the text console's scrollback instead of drawing (a script's, the terminal's) | python, lua |
 | `notifications` | `moybyte.notify` posts (below) | python, lua, wasm, elf |
@@ -1658,9 +1662,9 @@ off in Settings (About → App permissions) has its names bound to `None`
 this console lacks (`pins` on a board without them) leaves no name. A
 permission none of the cart's tiers serves (its own, and its service's) is the
 cart's mistake: the install and the launch refuse it, naming it, and `moy app
-check` reports it as an error. `network` is the one an author meets: it hands
-Python's `wifi` and a native module's sockets, and the way every tier reaches
-the internet is `http` (`moybyte.http`, by handle on the compiled tiers). Only a
+check` reports it as an error. `network` is the one an author meets: it is a
+native module's sockets, and the way every tier reaches the internet is `http`
+(`moybyte.http`, by handle on the compiled tiers). Only a
 `required` one refuses the launch, naming what is missing, at install and
 again at launch; an app requiring a device the console lacks shows no run
 tile (the home's Games, Mine and Apps, the desk), while Files and Make still
@@ -1983,8 +1987,6 @@ and `"ble"` the BLE host, `why` what took it down (0 when it was put down
 or came up). A Python service and a Lua service hear them alike
 (`docs/os_2026-11/between_apps.md` §4), and so does a compiled app that
 listens with `moybyte_on("net", 1)`: its record's arguments are `[up, why]`.
-The multiplayer `net` and `on_net` are a game's (moy-spec's netplay), not
-these events.
 
 **Achievements.** A game declares its badges and tells the console when it
 earns one; the console keeps them, shows the unlock banner ("Harpoon Pop:
@@ -2099,7 +2101,6 @@ rows are §3's, every app's with no permission):
 | `moybyte.recv` | none |  |  | `moybyte_recv` |  |
 | `moybyte.item_read` | none |  |  | `moybyte_item_read`, `moybyte.os.item_read` | `moy_item_read` |
 | `moybyte.item_write` | none |  |  | `moybyte_item_write`, `moybyte.os.item_write` | `moy_item_write` |
-| `net` | `multiplayer` | `net`, `on_net` | `net`, `on_net` |  |  |
 | `pins` | `pins` | `pin_write`, `pin_read` | `pin_write`, `pin_read` |  |  |
 | `console` | `console` | `print` | `print` |  |  |
 | `moybyte.at` | `alarms` | `moybyte.at` | `moybyte.at` | `moybyte_at`, `moybyte.os.at` | `moy_at` |
@@ -2370,8 +2371,8 @@ gpio row for the process at its first use, under `pins` alone (no
 A `net` handle is one port of the radio link other consoles hear
 (`docs/netplay_v1.md`, Ports), the way a socket is: any process opens it,
 whatever runs in front, and each port's messages reach only its holder.
-`dev_open("net", "port=7")` takes port 7 (1 to 65535, one holder a port:
-port 0 is the game in front's `net.send` and `on_net`), `dev_write` sends
+`dev_open("net", "port=7")` takes port 7 (1 to 65535, one holder a
+port), `dev_write` sends
 one message of at most 240 bytes to every console in range on that port,
 and `dev_read` takes the messages heard on it as records: the sender's MAC
 (6 bytes), the port and the length (2 bytes each), then the bytes. Radio

@@ -7,7 +7,7 @@ shared core wiring; the P4 desk asks `c6_updater_class` for its companion
 radio's updater. What it builds, in this order, each a missing Settings row or
 a notice rather than a boot failure when it cannot be built:
 
-  ws.link / ws.net     the ESP-NOW link, INERT until a multiplayer cart arms it
+  ws.link              the ESP-NOW link, INERT until a multiplayer cart arms it
   ws.updater           the OTA updater over the board's store gate
   ws.cart_net          Get Carts' network (device/cart_net.py, over the kernel's client)
   ws.addon             the browser console add-on: an update's, and the confirm's tidy (runtime/carts/web_addon.py)
@@ -55,7 +55,7 @@ def wire_links(ws, link_id, update_dir, carts_root, with_sd, c6_updater, log,
         from players import make_link
         from ssh_service import name as console_name
         ws.link = make_link(board=link_id, name=console_name(ws))
-        ws.net = ws.link.net
+        ws.net = True
     except Exception as exc:  # noqa: BLE001 -- no radio must never cost a console
         log("boot", "link unavailable: %s" % exc)
         ws.link = None

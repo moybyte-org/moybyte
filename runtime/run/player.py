@@ -129,8 +129,6 @@ SUPPORTED_EXTENSIONS = (
     "viewport",           # CORE now (SPEC.md 6): view(w, h)
     "moybyte.scenes",     # #85/#109: scene/load_scene + the actor world
     "moybyte.images",     # #63: image(name) / Image paint-image assets
-    "moybyte.net",        # #65: net.send / on_net (also permission-gated)
-    "moybyte.wifi",       # #38: the injected wifi service (permission-gated)
     "moybyte.app",        # #224: a compiled app's role imports (native/moy_app/moy_app_wasm.h)
     "moybyte.uitree",     # the UI tree API, Lua (runtime/run/uitree.lua)
     "moybyte.prefs",      # a compiled game's prefs imports (native/moycore/moycore_wasm_ext.h)
@@ -431,9 +429,6 @@ class Player(PlayerDiag):
                                       # asks after every tick
         self._sram_run = None         # #211: the Lua allocator's headroom report for the
                                       # run that ENDED, kept until the next run starts
-        self._net = None              # #65: the running cart's net.* service, when it
-                                      # has the "multiplayer" permission (else None); tick()
-                                      # pumps inbound messages to its on_net handler
         self.netplay = None          # #65 Phase 2: the live two-console lockstep session
         self._drain_input = None      # pre-tick radio drain, bound by start()
         self._np_ready = None         # the run's lockstep_ready in a match, bound by start()
@@ -826,11 +821,11 @@ class Player(PlayerDiag):
             self._sram_run = _moycore_sram()
 
     def release_radio(self):
-        """The run's radio leases go: the link's (its radio stopped) and the
-        run's own. A run's teardown calls it, and so does a RETURN start
+        """The run's link lease goes and its radio stops. A run's teardown
+        calls it, and so does a RETURN start
         (docs/history/kernel_cartpath_2026-10.md section 5.4), whose run ended in the
-        kernel with no VM to run this teardown: the leases are the kernel's
-        table, which the stop keeps."""
+        kernel with no VM to run this teardown: the lease is the kernel's
+        table's, which the stop keeps."""
         # Nobody to talk to. UNLESS a session is already arranged for the run about to
         # start -- which is not a hypothetical: the way a match forms is that the
         # peer's invite arrives while this console is already playing, sets
@@ -848,12 +843,6 @@ class Player(PlayerDiag):
             except Exception:  # noqa: BLE001 -- teardown must never block an exit
                 pass
             self.ws.spine.wifi_release("link")
-        # ...and the run's own lease, which its process's end let go; a run
-        # that ended in the kernel has no process left to name, so every
-        # "cart" hold goes (one run holds it at a time). Nothing else holds
-        # the WiFi at a plain exit, so this is where a console goes back to
-        # radio-off.
-        self.ws.spine.wifi_release("cart", 0)
 
     def release_world(self, later=False):
         """Drop the dead run's WORLD at EXIT, not at the next start (#66 the
@@ -968,14 +957,6 @@ class Player(PlayerDiag):
         release_api(self.run)
         if code is not None:
             code.release()
-        # #65: drop the net handler/inbox with the dead run so a stale on_net
-        # callback (closing over the cleared ns) can't fire into the next run.
-        if self._net is not None:
-            try:
-                self._net.reset()
-            except Exception:  # noqa: BLE001 -- reset must never block an exit
-                pass
-        self._net = None
         # The match dies with the run: drop the session's player slots so the
         # console is back to one local player the moment the cart is gone.
         if self.netplay is not None:
@@ -1230,7 +1211,7 @@ class Player(PlayerDiag):
         runtime's load or its Python's exec and _init. True when it started."""
         _hs = _heap_stats if self._diag_enabled() else _no_heap_stats
         t_reclaim, t_audio = self._prepare_world(ws, project, cart, t0)
-        wifi, net, gpio, console = self._grant_services(ws, project, cart)
+        gpio, console = self._grant_services(ws, project, cart)
         # #350: per-run same-screen assignment (the chooser is player 0, the
         # other connected button source is player 1); always cleared first so a
         # prior run never leaks into this one.
@@ -1254,7 +1235,8 @@ class Player(PlayerDiag):
             else:
                 ws.netplay = None
             _np = None
-        if net is not None and link is not None and (plan == "nearby" or _np is not None):
+        near = ws.cart_has_perm("multiplayer")
+        if near and link is not None and (plan == "nearby" or _np is not None):
             try:
                 ws.spine.wifi_hold("link")   # the STA up, owned by the wifi service, BEFORE the radio
                 link.start()
@@ -1263,7 +1245,7 @@ class Player(PlayerDiag):
                 print("Moybyte link failed:", exc)
         # Gated on the same permission: an unlinked console leaves this None and
         # the cart runs exactly as a single-player cart does.
-        self.netplay = ws.netplay if net is not None else None
+        self.netplay = ws.netplay if near else None
         # The pre-tick radio drain (see the frame loop below). Bound once: a
         # linked run drains the link it started with, the way it keeps the
         # session it started with.
@@ -1288,7 +1270,7 @@ class Player(PlayerDiag):
             except Exception as exc:  # noqa: BLE001
                 print("Moybyte link config failed:", exc)
         t2 = _ticks_ms()
-        ns = self._build_namespace(ws, project, cart, wifi, net, gpio, console, over)
+        ns = self._build_namespace(ws, project, cart, gpio, console, over)
         t_api = _ticks_diff(_ticks_ms(), t2)
         src = project.cart["src"]
         # The driving task's stack high-water mark before the runtime opens,
@@ -1633,7 +1615,8 @@ class Player(PlayerDiag):
         missing = [e for e in ((cart.get("extensions") or ()) if cart else ())
                    if e not in SUPPORTED_EXTENSIONS]
         if missing:
-            return "needs extension: " + ", ".join(missing)
+            from cart_verbs import gone_text
+            return gone_text("needs extension: " + ", ".join(missing))
         if cart and WORLD_EXT in (cart.get("extensions") or ()):
             import world2d
             why = world2d.refusal(cart)
@@ -1794,45 +1777,19 @@ class Player(PlayerDiag):
 
     def _grant_services(self, ws, project, cart):
         """The capability services this cart's manifest permissions grant --
-        (wifi, net, gpio, console) -- each None when not declared."""
-        # Capability-permission gate (#38): hand make_api the wifi backend ONLY
-        # when this cart declares the "network" permission, so a normal kid cart
-        # gets NO `wifi` name (sandbox preserved). make_api injects `wifi` into the
-        # cart namespace iff the backend it receives is non-None.
-        # A station that is not a cart's (a Zero's, whose join moves the
-        # board from under the page serving it: `CARTS`) is never handed one.
-        wifi = ws.wifi if ws.cart_has_perm("network") and getattr(ws.wifi, "CARTS", True) \
-            else None
-        if wifi is not None:
-            ws.spine.wifi_hold("cart", self.pid)  # the radio lease for this run; its end lets go
-        # Multiplayer message service (#65): gate net.* by the "multiplayer"
-        # manifest permission exactly like wifi's "network" gate. reset() drops any
-        # handler/inbox from a previous run so a fresh run starts clean; make_api
-        # injects `net`/`on_net` into the namespace iff the backend is non-None.
-        net = ws.net if ws.cart_has_perm("multiplayer") else None
-        # Physical pins (#9), gated HERE with its two siblings rather than in the
-        # tier that happens to supply it. It used to be injected by the browser
-        # tier's own make_api wrapper the moment the serving host answered the pin
-        # probe -- which gave it the CAPABILITY half of the gate (does this
-        # console have pins) and none of the CONSENT half (did this cart ask),
-        # while cart_api's comment claimed it was gated "the same way as wifi and
-        # net". It was not, and the difference stopped being theoretical once a
-        # dropped .p8 could land in a board's own store: a cart nobody wrote
-        # could move a pin nobody declared. The pin ALLOWLIST bounds which pins,
-        # never which carts.
+        (gpio, console) -- each None when not declared."""
+        # Physical pins (#9): what the console has, where the cart asked. The pin
+        # ALLOWLIST bounds which pins, never which carts.
         gpio = ws.gpio if ws.cart_has_perm("pins") else None
-        # The TEXT CONSOLE, gated on the "console" permission exactly as wifi is
-        # on "network": a cart that never declares it keeps `print` as the DRAW
-        # verb, and a script -- whose synthesized manifest DOES declare it --
-        # gets the scrollback instead. The terminal (#115) declares it too.
+        # The TEXT CONSOLE, gated on the "console" permission: a cart that never
+        # declares it keeps `print` as the DRAW verb, and a script -- whose
+        # synthesized manifest DOES declare it -- gets the scrollback instead.
+        # The terminal (#115) declares it too.
         console = (getattr(ws, "script_console", None)
                    if ws.cart_has_perm("console") else None)
-        if net is not None:
-            net.reset()
-        self._net = net
-        return wifi, net, gpio, console
+        return gpio, console
 
-    def _build_namespace(self, ws, project, cart, wifi, net, gpio, console, over=None):
+    def _build_namespace(self, ws, project, cart, gpio, console, over=None):
         """The cart's namespace: make_api over the project, the artwork and
         system-api capabilities a shipped app / user app / script is granted,
         the text console's verbs, and the other scripts either side of main."""
@@ -1849,9 +1806,8 @@ class Player(PlayerDiag):
         rt = cart.get("runtime", "python")
         if rt == "python":
             ns = ws.make_api(self.run.canvas, ws.input, config, project.sheet,
-                             self.run.audio, project.play_map, project.pmem, wifi, project.images,
+                             self.run.audio, project.play_map, project.pmem, project.images,
                              project.play_scenes,   # #85: scene()/load_scene(), the run's own
-                             net=net,           # #65: capability-gated net.* backend
                              gpio=gpio,         # #9: capability-gated physical pins
                              flags=project.play_flags,   # SPEC.md 3.5: the run's own flags
                              owner=self.owner,  # its layer loans end with it
@@ -1860,8 +1816,7 @@ class Player(PlayerDiag):
         else:
             # A run in C answers every verb itself: make_api's closures would
             # be built and never called, and its sheet read (cart_api.make_run_api).
-            ns = make_run_api(config, project.images, project.play_scenes,
-                              wifi=wifi, net=net, gpio=gpio)
+            ns = make_run_api(config, project.images, project.play_scenes, gpio=gpio)
         # Paint is a regular cartridge with one narrow shell capability. Keep it out
         # of the kid API and inject it only into the shipped app identity that asks
         # for the artwork permission; copied/renamed carts do not inherit it.
@@ -2510,12 +2465,6 @@ class Player(PlayerDiag):
         if render and rb is not None and not held:
             rb()
         bg = _ticks_diff(_ticks_us(), _tb) if _perf else 0
-        # Multiplayer (#65): deliver any inbound net.* messages to the cart's
-        # on_net handler BEFORE its _update runs (incoming shared state applied
-        # first -- the lockstep-friendly order). Every frame, drawn or
-        # not. No-op when the cart has no net permission.
-        if self._net is not None:
-            self._net.pump()
         # The Editor's flag edits since the last frame, into the run's
         # own table (E-02: the cart's fset stays the run's).
         if self._flag_put is not None:

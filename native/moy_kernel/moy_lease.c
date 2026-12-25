@@ -575,7 +575,7 @@ static bool pin_rows_held(void) {
 // -- the radio -------------------------------------------------------------------
 
 static const char *const wifi_tags[MOY_LEASE_WIFI_TAGS] = {
-    "web", "update", "settings", "cart", "link", "carts", "dev", "http", "media", "ssh",
+    "web", "update", "settings", "link", "carts", "dev", "http", "media", "ssh",
     "native", "net", "kstop", "sh",
 };
 

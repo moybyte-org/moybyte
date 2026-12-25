@@ -456,9 +456,8 @@ def test_a_move_that_worked_leaves_the_page_waiting_for_the_worker(panel):
     assert ws.wifi_state() == 3              # linked: the board is on a network, elsewhere
 
 
-def test_a_cart_is_never_handed_the_boards_station(panel):
+def test_the_boards_station_joins_by_the_panels_way_alone(panel):
     ws, _sl, link, *_ = panel
-    assert link.CARTS is False
     assert link.connect(RPT, "rptpw") is False
 
 

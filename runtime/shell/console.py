@@ -858,7 +858,7 @@ class Workstation:
         # The console's Paste into an app's focused field reads it here, so
         # the app holds no clipboard grant (ui_draw.PASTE).
         _ui_draw.PASTE[0] = self._paste_text
-        self.make_api = None       # injected: make_api(canvas, input, cfg, sheet, audio, tilemap, pmem, wifi)->ns
+        self.make_api = None       # injected: make_api(canvas, input, cfg, sheet, audio, tilemap, pmem)->ns
         # Paint's document model (runtime/apps/artwork.py's ArtworkService), which
         # Paint builds over its own grant: the backdrop's My Art, the image
         # door and the Paint cart's identity reach it here. None until the
@@ -876,13 +876,11 @@ class Workstation:
         self.leases = Wifi()        # the radio's lease row (moy_lease.h, THE RADIO)
         if self.kernel_tables is None:
             wifi_reset()            # a console with no kernel starts with no holders
-        # Multiplayer message service (#65): the transport-neutral net.* seam (a
-        # players.LoopbackNet in the host sim, None on the device until the ESP-NOW
-        # radio lands). A SYSTEM service like wifi -- exposed to a cart's namespace
-        # ONLY when its manifest permissions include "multiplayer" (see player.start).
+        # True where the console reaches others nearby: what the "multiplayer"
+        # permission needs (app_perms.services).
         self.net = None
-        # PHYSICAL PINS (#9): the transport-neutral gpio seam, and the THIRD
-        # capability service beside wifi and net -- exposed to a cart's namespace
+        # PHYSICAL PINS (#9): the transport-neutral gpio seam, a
+        # capability service -- exposed to a cart's namespace
         # ONLY when its manifest permissions include "pins" (see player.start).
         #
         # Transport-neutral is the point, because there will be two backends. The

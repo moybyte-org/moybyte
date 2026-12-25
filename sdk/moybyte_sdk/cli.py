@@ -43,6 +43,8 @@ that builds to main.wasm and to a native module per chip (moybyte/cart.h);
 """
 
 import argparse
+import ast
+import builtins
 import glob
 import io
 import json
@@ -62,6 +64,7 @@ if ROOT not in sys.path:
 
 from runtime.moy_store_base import VENDOR_KEY, VENDOR_FIELDS, is_cart_id, slug  # noqa: E402
 from runtime import app_perms, scheduler  # noqa: E402
+from runtime.cart_verbs import GONE, gone_text  # noqa: E402
 
 from tools import elf_cart  # noqa: E402
 
@@ -331,6 +334,29 @@ def lua_names(text):
     return set(re.findall(r"(?<![\w.:])[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*", text))
 
 
+def _bound(text, tier):
+    """The bare names a script binds itself: its own `net` or `list` is no
+    call of the console's."""
+    if tier != "python":
+        return set(re.findall(r"\b([A-Za-z_]\w*)\s*(?=[,)]|=(?!=)|\bin\b)", text)) | set(
+            re.findall(r"\b(?:local\s+function|local|function)\s+([A-Za-z_]\w*)", text))
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return set()
+    out = set(dir(builtins))
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
+            out.add(n.id)
+        elif isinstance(n, ast.arg):
+            out.add(n.arg)
+        elif isinstance(n, (ast.FunctionDef, ast.ClassDef)):
+            out.add(n.name)
+        elif isinstance(n, ast.alias):
+            out.add((n.asname or n.name).split(".")[0])
+    return out
+
+
 class Program:
     """One program of a cart: what it is, the names it uses with the
     permissions each answers under, and whether that came from a built
@@ -445,7 +471,7 @@ def _elf_program(prog, cart, stem, src_dir):
 
 def _script_program(prog, cart, files, tier):
     prog.exact = False
-    names = set()
+    names, bound = set(), set()
     for n in files:
         path = os.path.join(cart, n)
         if not os.path.isfile(path):
@@ -453,6 +479,9 @@ def _script_program(prog, cart, files, tier):
             continue
         text = _read(path)
         names |= py_names(text) if tier == "python" else lua_names(text)
+        bound |= _bound(text, tier)
+    for n in sorted(set(_chains(names, GONE)) - bound):
+        prog.errors.append("%s is gone: %s" % (n, GONE[n]))
     prog.used = _chains(names, os_table.PY if tier == "python" else os_table.LUA)
 
 
@@ -608,6 +637,10 @@ def check_manifest(man, cart, errors, warnings):
             else:
                 errors.append("the service entry %s has no %s.<chip>.elf and no src/%s/*.c"
                               % (f, stem, stem))
+    for e in man.get("extensions") or ():
+        said = gone_text(str(e))
+        if said != e:
+            errors.append("the extension %s" % said)
     for p in perms:
         r = app_perms.row(p)
         if r is None:

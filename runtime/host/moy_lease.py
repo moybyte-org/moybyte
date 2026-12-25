@@ -26,7 +26,7 @@ PART = native_build.Part("lease", ("moy_lease.h", "moy_lease.c", "moy_dev.h", "m
                                   "moy_lock.c"),
                          (_KERNEL,))
 
-WIFI_TAGS = ("web", "update", "settings", "cart", "link", "carts", "dev", "http", "media", "ssh",
+WIFI_TAGS = ("web", "update", "settings", "link", "carts", "dev", "http", "media", "ssh",
              "native", "net", "kstop", "sh")
 
 _U32 = ctypes.c_uint32

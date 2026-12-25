@@ -1,12 +1,7 @@
-"""WiFi (#38): the capability-permission-gated `wifi` API, the host fake
-backend, the credential store, and the radio lease -- the same console the
-device runs.
-
-The injection is permission-gated: a cart whose manifest grants "network" gets a
-`wifi` name in its namespace; a normal cart does NOT (sandbox preserved). These
-tests pin that gate, the FakeWifi behavior, persistence + reload, and who holds
-the radio. Setting a network up is Settings' WIFI panel, the one wifi
-implementation (docs/theme_and_shell_2026-11.md §8.6).
+"""WiFi (#38): the host fake backend, the credential store, and the radio
+lease -- the same console the device runs. No cart holds the station: a cart
+reaches the internet through `moybyte.http`. Setting a network up is Settings'
+WIFI panel, the one wifi implementation (docs/theme_and_shell_2026-11.md §8.6).
 """
 
 import sys
@@ -16,77 +11,13 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 
-SYSTEM_CARTS = ROOT / "system_carts"
-
 
 def _bak_path(path):
     from runtime import moy_fs
     return moy_fs._native.bak_path(path)
 
 
-class _Stub:
-    w = 320
-    h = 240
-
-    def __getattr__(self, name):
-        return lambda *a, **k: 0
-
-
-from ws_helpers import StubInput, open_cart as _open_cart
-from tools.board_config import runtime_file
-
-
-# -- the base key-set is identical; `wifi` is the only conditional name --------
-
-def test_make_api_base_keyset_identical_and_wifi_is_conditional():
-    from runtime import host_app
-    base = set(host_app.make_api(_Stub(), StubInput(), {}).keys())
-    assert "wifi" not in base                       # no permission -> no wifi name
-
-    with_wifi = set(host_app.make_api(_Stub(), StubInput(), {},
-                                      wifi=host_app.FakeWifi()).keys())
-    # The ONLY difference between the two namespaces is the gated `wifi` name.
-    assert with_wifi - base == {"wifi"}
-    assert base - with_wifi == set()
-
-
-def test_host_and_device_make_api_keysets_match_except_wifi(monkeypatch):
-    # host == device contract: identical base names, and `wifi` injected the same
-    # way (only when a non-None backend is passed). Compare the key-sets directly.
-    import importlib.util
-    from runtime import host_app
-
-    # Load the device moy_runtime under CPython (mirrors the spike test loader).
-    for name in ("audio", "console"):
-        spec = importlib.util.spec_from_file_location(name, runtime_file(name + ".py"))
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        sys.modules[name] = mod
-    sys.path.insert(0, str(ROOT / "tools"))
-    import gen_device_carts
-    sys.modules["carts_data"] = gen_device_carts.as_module(str(SYSTEM_CARTS))
-    from tools import board_config
-    sys.modules["board_values"] = board_config.board_values_as_module(
-        ROOT / "firmware" / "lilygo_t_deck_plus_mainline")
-    fw = ROOT / "firmware" / "lilygo_t_deck_plus_mainline" / "modules" / "moy_runtime.py"
-    # its board-only imports (tdeck_input) sit beside it: on the path here, not
-    # by whichever other file happened to put them there first
-    monkeypatch.syspath_prepend(str(fw.parent))
-    spec = importlib.util.spec_from_file_location("moy_runtime", fw)
-    dev = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(dev)
-
-    # THE make_api the device runs is device_api's, reached by the spine the
-    # board module above imports; the board module itself names no verb.
-    import device_api
-    host_base = set(host_app.make_api(_Stub(), StubInput(), {}).keys())
-    dev_base = set(device_api.make_api(_Stub(), StubInput(), {}).keys())
-    assert host_base == dev_base
-
-    host_w = set(host_app.make_api(_Stub(), StubInput(), {}, wifi=object()).keys())
-    dev_w = set(device_api.make_api(_Stub(), StubInput(), {}, wifi=object()).keys())
-    assert host_w == dev_w
-    assert host_w - host_base == {"wifi"} == dev_w - dev_base
+from ws_helpers import open_cart as _open_cart
 
 
 # -- FakeWifi backend behavior + persistence ----------------------------------
@@ -161,36 +92,6 @@ def test_moy_carts_wifi_store_remember_forget(tmp_path):
     # Forgetting an unknown ssid is a harmless no-op.
     moy_carts.forget_wifi("Nope", carts)
     assert [n["ssid"] for n in moy_carts.load_wifi(carts)] == ["Net B"]
-
-
-# -- permission gate through the real Workstation -----------------------------
-
-def test_network_cart_gets_wifi_non_network_cart_does_not(tmp_path):
-    from runtime import host_app
-    from runtime import moy_carts
-
-    carts_dir = str(tmp_path / "carts")
-    moy_carts.ensure_dirs(carts_dir)
-    # A normal cart: no network permission.
-    moy_carts.create("Plain", carts_dir, src="def _draw():\n    cls(0)\n")
-    # A privileged cart: declares "network" in its manifest.
-    priv = moy_carts.create("Net Cart", carts_dir, src="def _draw():\n    cls(0)\n")
-    import json
-    man_path = priv["path"] + "/manifest.json"
-    man = json.loads(Path(man_path).read_text())
-    man["moybyte"]["permissions"] = ["graphics", "input", "network"]
-    Path(man_path).write_text(json.dumps(man))
-
-    ws = host_app.build_workstation(carts_dir)
-
-    _open_cart(ws, "Plain")
-    assert ws.cart_error is None
-    assert "wifi" not in ws.ns                     # sandbox preserved
-
-    _open_cart(ws, "Net Cart")
-    assert ws.cart_error is None
-    assert "wifi" in ws.ns                          # capability granted
-    assert ws.ns["wifi"] is ws.wifi                 # the shared system service
 
 
 # -- reconnect to a SAVED network (the on-glass P4 bug, 2026-07-25) -----------
@@ -627,45 +528,13 @@ def test_a_radio_that_cannot_start_is_not_an_empty_neighbourhood(tmp_path, monke
     assert [n[0] for n in sl.wifi_nets] == ["home"] and sl.wifi_msg == ""
 
 
-def _network_cart(carts_dir):
-    """A cart that declares the "network" permission."""
-    import json
-    from runtime import moy_carts
-    moy_carts.ensure_dirs(carts_dir)
-    c = moy_carts.create("Net Cart", carts_dir,
-                         src="def _init():\n    wifi.scan()\ndef _draw():\n    cls(0)\n")
-    man_path = c["path"] + "/manifest.json"
-    man = json.loads(Path(man_path).read_text())
-    man["moybyte"]["permissions"] = ["graphics", "input", "network"]
-    Path(man_path).write_text(json.dumps(man))
-
-
-def test_a_network_cart_holds_the_radio_for_its_run_and_no_longer(tmp_path):
-    """A cart with the "network" permission holds the radio for its run, and
-    leaving it is the moment the console goes back to radio-off."""
-    from runtime import host_app
-
-    carts_dir = str(tmp_path / "carts")
-    _network_cart(carts_dir)
-    ws = host_app.build_workstation(carts_dir)
-    _open_cart(ws, "Net Cart")
-    assert ws.cart_error is None
-    assert ws.leases.holders() == ["cart:%d" % ws.run.player.pid]   # the run's process
-    assert ws.wifi.radio is True
-
-    ws.home.go_home()
-    assert ws.leases.holders() == []
-    assert ws.wifi.radio is False
-    assert ws.wifi.status() == (False, None, None)
-
-
 def test_a_processs_tag_names_its_process(tmp_path):
-    """`cart`, `http`, `media`, `native` and `net` are held under a pid, so the
+    """`http`, `media`, `native` and `net` are held under a pid, so the
     holders name who holds the radio; the console's own tags are bare."""
     from runtime import host_app
 
     ws = host_app.build_workstation(str(tmp_path / "carts"))
-    for tag in ("cart", "http", "media", "native", "net"):
+    for tag in ("http", "media", "native", "net"):
         with pytest.raises(ValueError):
             ws.spine.wifi_hold(tag)
     assert ws.spine.wifi_hold("http", 7) and ws.spine.wifi_hold("settings")

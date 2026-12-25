@@ -658,12 +658,6 @@ Arg: on -- True to type text, False for game keys
 Arg: w -- the game's width, in pixels
 Arg: h -- the game's height, in pixels
 
-## net.send
-Arg: data -- a number, or a short list or dict
-
-## on_net
-Arg: fn -- the function each message is handed to
-
 ## pin_write
 Arg: n -- the pin's number
 Arg: v -- 1 for high, 0 for low

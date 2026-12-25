@@ -478,7 +478,10 @@ def _lua_err_text(exc):
     position (`cart:N:`) lives in the message head."""
     t = _err_text(exc)
     p = t.find("\nstack traceback:")
-    return t if p < 0 else t[:p]
+    if p < 0:
+        return t
+    from cart_verbs import gone_text
+    return gone_text(t[:p])
 
 
 def _lua_cart_at(text, chunk="cart"):

@@ -17,8 +17,7 @@ whoever owns the console -- that asks for shell capabilities in its
 it maps each declared permission to a role on the SAME `AppContext`, builds one
 context with only those roles, and returns the cart globals they publish. The
 Player merges that dict into the cart namespace, so a capability the cart did
-not declare has **no name at all** -- exactly how `wifi` has been gated on the
-`"network"` permission since #38, and `net` on `"multiplayer"` since #65.
+not declare has **no name at all** -- as `pin_write` without `"pins"`.
 
 That "no name" property is the model, and it is worth being explicit about what
 it is and is not. An ungranted verb is a `NameError` inside the cart, not a stub

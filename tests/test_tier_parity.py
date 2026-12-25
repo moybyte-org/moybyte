@@ -14,7 +14,7 @@ import os
 import pytest
 
 from runtime import host_app
-from ws_helpers import editor_row, open_cart
+from ws_helpers import editor_row
 
 MOY = host_app.moy_carts
 
@@ -141,45 +141,6 @@ def test_a_blocks_save_never_writes_python_into_a_lua_cart(tmp_path):
     assert not os.path.exists(os.path.join(path, "main.py"))
     assert not os.path.exists(os.path.join(path, "blocks.json"))
     assert ws.run.project.cart["src"] == ""
-
-
-# -- a Lua cart plays with a friend ----------------------------------------------
-
-NET_LUA = """
-on_net(function(m)
-  net.send({got = m.hello, list = {1, 2.5, "a\\"b\\n"}, ok = true})
-end)
-function _update() end
-function _draw() cls(0) end
-"""
-
-
-def test_a_lua_cart_sends_and_hears_net_messages(tmp_path):
-    from runtime import players as players_mod
-    root = _store(tmp_path)
-    cart = MOY.create("Lua Net", root, src=NET_LUA, type="game",
-                      runtime="lua", main="main.lua")
-    man_path = os.path.join(cart["path"], "manifest.json")
-    with open(man_path) as f:
-        man = json.load(f)
-    man["moybyte"]["permissions"] = ["multiplayer"]
-    with open(man_path, "w") as f:
-        json.dump(man, f)
-    ws = host_app.build_workstation(root)
-    if "lua" not in ws.runtimes:
-        pytest.skip("no host Lua tier")
-    drv = host_app.ConsoleDriver(ws)
-    open_cart(ws, "Lua Net")
-    assert ws.run.player.cart_error is None, ws.run.player.cart_error
-    peer = players_mod.LoopbackNet()
-    peer.link(ws.net)
-    heard = []
-    peer.on_message(heard.append)
-    peer.send({"hello": 7})
-    drv.frame(1 / 30)
-    assert ws.run.player.cart_error is None, ws.run.player.cart_error
-    peer.pump()
-    assert heard == [{"got": 7, "list": [1, 2.5, 'a"b\n'], "ok": True}]
 
 
 # -- the Editor offers a tab only where the run reads what it writes ---------------

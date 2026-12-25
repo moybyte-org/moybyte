@@ -142,8 +142,6 @@ end
 # right mechanism and the wrong words for a kid, so these names get a sentence
 # instead when one escapes into the console.
 GATED = {
-    "wifi": "the internet",
-    "net": "playing with a friend",
     "carts": "making carts",
     "artwork": "the drawing store",
     "shell": "the console itself",

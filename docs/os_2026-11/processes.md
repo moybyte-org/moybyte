@@ -351,8 +351,8 @@ lint, not a boundary: it reads the source at install only, `__import__`,
 `exec` and `getattr` walk past it, and a cart made on the console is never
 installed. What it buys is the statement of what the console will not
 rename under an app; there is no boundary (§3). What a Python app's grants gate is the names its
-namespace is handed: `files` the role row, `wifi` and `moybyte.http` their
-device APIs; `open`, `os`, `socket`, `requests` and `machine` are the real
+namespace is handed: `files` the role row, `moybyte.http` its
+device API; `open`, `os`, `socket`, `requests` and `machine` are the real
 modules, reached with or without a grant. For **ELF** permissions
 are informational (`tiers.md` §1). Where the manifest does not bind, the
 **install prompt** does the telling (the overview's §1).

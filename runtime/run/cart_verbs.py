@@ -13,7 +13,7 @@ list by hand, and by 2026-08-15 there were four copies drifting apart:
     ago. Cosmetic, so nothing ever noticed.
   * `blocks._RESERVED_NAMES` -- names a #48 custom block may NOT take, because
     a proc compiles to `def <name>(...)` and would SHADOW the verb. Missing
-    `sspr`/`tline`/`tri`/`trib`/`view`/`players`/`net`/`on_net`, so a kid could
+    `sspr`/`tline`/`tri`/`trib`/`view`/`players`, so a kid could
     name a block `tri` and silently break every triangle in their cart. NOT
     cosmetic.
 
@@ -29,7 +29,7 @@ same shape as runtime/run/lua_ext.py, and it is staged to the boards by the same
 shared denylist).
 
 This is the CART's vocabulary, not the console's -- the capability-gated names
-are included (`wifi`, `net`, `on_net`, the #85 scene/actor verbs), because a
+are included (the pins, the #85 scene/actor verbs), because a
 name that MIGHT be injected must still be highlighted and must still be
 reserved. A name here that a given run does not inject costs nothing in either
 consumer.
@@ -60,8 +60,6 @@ CART_VERBS = (
     "menuitem",
     # The cart's files (SPEC.md 9.1)
     "read", "write", "erase", "list_files",
-    # Capability-gated: network (#38), multiplayer (#65)
-    "wifi", "net", "on_net",
     # Capability-gated: physical pins (#9), on a host that has them
     "pin_write", "pin_read",
     # Capability-gated: scenes + the actor world (#85 / #109)
@@ -69,6 +67,28 @@ CART_VERBS = (
     "actors", "touching", "move_actor", "move_actor_to", "remove_actor",
     "add_actor",
 )
+
+# Names the console had and what to use instead: what a cart that still says
+# one is told, on the console (gone_text) and by `moy app check`.
+_FRIEND = ("players() and moybyte.lobby() play with a friend, and in Lua "
+           "moybyte.dev_open(\"net\") sends messages")
+GONE = {
+    "net": _FRIEND, "on_net": _FRIEND, "wifi": "moybyte.http reaches the internet",
+    "list": "a cart's files are list_files()",
+    "moybyte.menuitem": "menuitem(index, label, fn)",
+}
+
+
+def gone_text(text):
+    """An error's `text`, with what to use instead where it says that a cart
+    reached for one of GONE's names (a Python NameError, a Lua global that
+    is nil) or an extension of that name."""
+    for name, use in GONE.items():
+        for said in ("name '%s'", "global '%s'", "moybyte.%s"):
+            if (said % name) in text:
+                return "%s. %s is gone: %s" % (text, name, use)
+    return text
+
 
 # The verbs that also draw an Image, given as their first argument
 # (`spr(img, x, y)`, `sspr(img, sx, sy, sw, sh, dx, dy, dw, dh, colorkey,

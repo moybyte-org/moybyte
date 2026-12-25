@@ -339,14 +339,13 @@ live match keeps its own give-up (§3).
 **Ports: the link is a device any process opens** (owner, 2026-11-09,
 recorded on #246). Like a socket, the link belongs to no one game: the
 lockstep match stays the game in front's, and messages are delivered to each
-holder by port. `net.send` and `on_net` are port 0, the game's, on the wire
-they always spoke (`T_MSG`, no port byte). A process opens a port 1..65535
+holder by port. A process opens a port 1..65535
 by a `net` handle (`runtime/system/dev_handles.py`, under `multiplayer`;
 `docs/app_api_v1.md` §10), one holder a port, and a port's message is
 `T_PORT` (`MOY_MATCH_T_PORT`, 7): the port as two little-endian bytes after
 the type, then at most 240 bytes. A new frame type left `MOY_MATCH_PROTO` at
 3: a console without ports drops a `T_PORT` as an unknown type and still
-plays and talks on port 0. Protocol 4 left the port's wire as it was, so a
+plays. Protocol 4 left the port's wire as it was, so a
 `T_PORT` says 3 (`MOY_MATCH_PORT_PROTO`) and one saying 3 or 4 is heard
 (2026-12-03): a Zero's page runs the page its image names, which can be a
 protocol older than the console beside it, and Moy Party Pack between a
@@ -369,8 +368,7 @@ air; the handle's `sent` and `refused` count both. The numbers come from the
 link's cadence (`moy_match.h`, THE SEND BUDGET, has them and the
 arithmetic): lockstep sends at most one frame per `MOY_MATCH_LOCK_MS`, and
 the P4's transport clears one per ~10 ms in one queue with the inputs, so a
-live match lets at most one port frame sit ahead of an input. Port 0 has no
-budget. The radio is up while the game holds it, any port is open or a beam is under
+live match lets at most one port frame sit ahead of an input. The radio is up while the game holds it, any port is open or a beam is under
 way (`EspNowLink`'s three holders; a process's radio lease is `net`, a
 beam's `link`); a game's end with a port open ends the match and leaves the
 radio beaconing the launcher's state, and the last holder's let-go takes it

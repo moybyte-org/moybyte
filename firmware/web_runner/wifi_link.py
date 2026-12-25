@@ -21,16 +21,12 @@ SHAPE: update_link's. Requests QUEUE here and the worker does the I/O, one
 in flight, and the answer is the board's document; the worker polls it only
 while something waits on it (a scan, a move, the panel open) and seldom
 otherwise, so the bar stays true.
-
-A cart is never handed this station (`CARTS`): a cart's `wifi.connect`
-would move the board from under the page with nobody asked.
 """
 
 import json
 
 from ticks import _ticks_ms, _ticks_diff
 
-CARTS = False
 SCAN_GIVE_UP_MS = 20000     # a scan the board never reported ends empty
 HELD_MS = 2000              # the panel shows: the board asked this often
 IDLE_MS = 30000             # ...and otherwise, for the bar
@@ -39,8 +35,6 @@ MOVE_MARGIN_MS = 6000       # past the board's two windows: the move worked
 
 class BoardWifi:
     """`ws.wifi` over the serving Zero's /wifi. `doc` is the probe's answer."""
-
-    CARTS = CARTS
 
     def __init__(self, doc, log=print):
         self._log = log
@@ -159,7 +153,7 @@ class BoardWifi:
         return True
 
     def connect(self, ssid, password=""):
-        """A cart's waited join: refused (this station is never a cart's)."""
+        """A station's waited join: refused, the panel moves the board."""
         return False
 
     def moved(self, ssid):

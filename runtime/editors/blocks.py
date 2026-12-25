@@ -1542,7 +1542,7 @@ _RESERVED_NAMES = set(_CART_VERBS) | set(_RESERVED_VERBS) | set(_WORLD_VERBS) | 
     # (The cart API verbs are DERIVED, from runtime/run/cart_verbs.CART_VERBS --
     # they used to be retyped here under a comment reading "keep in sync if
     # that grows", and by 2026-08-15 the copy was missing sspr/tline/tri/trib/
-    # view/players/net/on_net. That is not cosmetic: a proc compiles to
+    # view/players. That is not cosmetic: a proc compiles to
     # `def <name>(...)`, so a kid who named a custom block `tri` shadowed the
     # verb and silently broke every triangle their cart drew.)
     # builtins the generated code relies on

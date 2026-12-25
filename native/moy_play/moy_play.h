@@ -52,8 +52,7 @@
 //                                world the prelude's Lua tables, at most 256
 //                                actors (a kinded table's cap, 2026-10-08)
 //   col, W, H                    native: globals set at open
-//   net, on_net                  native: moy_match.c's queue, behind multiplayer
-//   wifi, pin_write, pin_read    keep the VM: behind network and pins
+//   pin_write, pin_read          keep the VM: behind pins
 //   open_editor, the app roles,
 //   the console verbs            keep the VM: granted only to app, tool and
 //                                script carts (rule 2)

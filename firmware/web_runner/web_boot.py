@@ -251,10 +251,8 @@ def _make_api(*a, **kw):
     start so the probe's timing and the cart's timing stayed independent. That
     worked and was wrong: it handed `pin_write` to EVERY cart the moment the
     serving host had pins, which is the capability half of the question with the
-    consent half missing -- while cart_api's own comment said pins were gated
-    "the same way as wifi and net", which have both halves. The backend is
-    `ws.gpio` now and `player.start` gates it on the "pins" permission with its
-    two siblings, so there is one gate rather than a second one over here.
+    consent half missing. The backend is `ws.gpio`, and `player.start` gates it
+    on the "pins" permission, so there is one gate.
     """
     return host_api.make_api(*a, **kw)
 
@@ -2450,7 +2448,7 @@ def live_enable(mac):
             from players import EspNowLink, launch_cart
             ws.link = EspNowLink(board="web", name="Browser",
                                  wlan=_LiveWlan(binascii.unhexlify(mac)), launch=launch_cart)
-            ws.net = ws.link.net
+            ws.net = True
         _S["live"] = {"open": False, "said": None, "hidden": False, "gap": False,
                       "check": _S.get("linkcheck", False)}
         # The served apps' prefs rows are the console's Settings before the

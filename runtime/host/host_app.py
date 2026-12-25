@@ -10,7 +10,6 @@ the canvas backend, the cart store's filesystem, and the input source differ.
 import json
 import os
 
-from . import players as _players
 from . import console
 from . import moy_carts  # noqa: E402  (shared .moy store; host-clean)
 from . import moy_store_base as _store_base  # noqa: E402
@@ -355,11 +354,8 @@ def build_workstation(carts_dir=None, sys_size=None, font_scale=1,
         return runtimes
 
     def _services(ws):
-        # Multiplayer (#65): a host-side fake net transport (the sim's fake
-        # radio, for net.*), so a "multiplayer"-permission cart runs in the sim.
-        # Unlinked here (a solo desktop has no second console) -> send() drops;
-        # a test link()s two.
-        ws.net = _players.LoopbackNet()
+        # A "multiplayer" cart runs in the sim, with nobody nearby.
+        ws.net = True
 
     glass = canvas if sys_canvas is None else sys_canvas
     if windowed:

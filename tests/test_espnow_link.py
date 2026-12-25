@@ -1082,67 +1082,6 @@ def test_a_dead_link_stalls_both_consoles_and_neither_runs_ahead():
     assert wsa.netplay.frame > at, "and they carry on when it comes back"
 
 
-# -- net.* over the radio ---------------------------------------------------
-
-def test_a_cart_message_crosses_and_is_pumped_not_delivered_mid_send():
-    air, clock, a, b = _pair()
-    _see_each_other(a, b, clock)
-    got = []
-    b.net.on_message(got.append)
-    assert a.net.send({"hi": 5}) is True
-    b.poll()
-    assert got == [], "queued, not dispatched inside the transport"
-    b.net.pump()
-    assert got == [{"hi": 5}]
-
-
-def test_net_pump_and_send_import_nothing(monkeypatch):
-    """net.pump() runs every frame of a multiplayer cart. On a board `json` is
-    an extensible built-in that never enters sys.modules, so an `import json`
-    there is a filesystem search on every call, and one inside pump halved
-    Brick Siege and Harpoon Pop on every console board (#66)."""
-    import builtins
-    air, clock, a, b = _pair()
-    _see_each_other(a, b, clock)
-    got = []
-    b.net.on_message(got.append)
-    assert a.net.send({"hi": 5}) is True
-    b.poll()
-    seen = []
-    real = builtins.__import__
-
-    def spy(name, *args, **kw):
-        seen.append(name)
-        return real(name, *args, **kw)
-
-    monkeypatch.setattr(builtins, "__import__", spy)
-    b.net.pump()                        # a frame with a message in
-    b.net.pump()                        # and one with none
-    a.net.send({"again": 1})
-    monkeypatch.undo()
-    assert seen == [], "the frame path imported %r" % seen
-    assert got == [{"hi": 5}]
-
-
-def test_an_oversized_message_is_dropped_whole_rather_than_truncated():
-    """A half-delivered message reads as a game-logic bug at the other end, so
-    the honest failure is to refuse it and say so."""
-    air, clock, a, b = _pair()
-    got = []
-    b.net.on_message(got.append)
-    assert a.net.send("x" * (moy_espnow.EspNowNet.MAX + 10)) is False
-    b.poll()
-    b.net.pump()
-    assert got == []
-
-
-def test_net_peers_counts_what_the_radio_can_hear():
-    air, clock, a, b = _pair()
-    assert a.net.peers() == 0
-    _see_each_other(a, b, clock)
-    assert a.net.peers() == 1
-
-
 # -- robustness -------------------------------------------------------------
 
 def test_a_desynced_ring_is_recovered_by_an_active_cycle_not_a_retry():
@@ -1667,13 +1606,12 @@ def test_a_bye_naming_another_session_ends_nothing():
     assert a.session is None
 
 
-def test_a_stranger_can_neither_play_nor_end_nor_talk_into_a_match():
+def test_a_stranger_can_neither_play_nor_end_a_match():
     """Frames carry no signature, so the sender's address is the check: a live
     match is bound to its peer, and an input frame carrying the match's
-    session id, a BYE or a net message from any other console is dropped,
+    session id or a BYE from any other console is dropped,
     whether the frame lands mid-frame (drain_input) or at the tail."""
     air, clock, a, b, wsa, wsb = _matched()
-    a.net.on_message(lambda m: None)
     stranger = b"\x07" * 6
     session = a.session
     inp = bytes([netplay.PROTO, netplay.T_INPUT, session.session, 9, 0, 0xFF, 0]
@@ -1683,12 +1621,8 @@ def test_a_stranger_can_neither_play_nor_end_nor_talk_into_a_match():
     a.drain_input()
     a._dispatch(wsa, stranger, inp)
     assert session.packets_in == before, "a stranger's input reached the match"
-    a._dispatch(wsa, stranger, bytes([netplay.PROTO, netplay.T_MSG]) + b'"hi"')
-    assert a._m._m.inbox_n == 0, "a stranger's message reached on_net"
     a._dispatch(wsa, stranger, bytes(bytearray([netplay.PROTO, netplay.T_BYE])))
     assert a.session is session and wsa.netplay is not None, "a stranger ended the match"
-    a._dispatch(wsa, b.mac, bytes([netplay.PROTO, netplay.T_MSG]) + b'"hi"')
-    assert a._m._m.inbox_n == 1, "the peer's message is taken"
 
 
 def _start_from(to, session, lobby_id, cart):

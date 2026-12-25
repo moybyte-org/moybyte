@@ -142,9 +142,9 @@ TABLE = (
      "Open other apps", None, ("open_app",)),
     ("clipboard", "role:clipboard", ("python", "lua", "wasm", "elf"),
      "Use the clipboard", None, ("clipboard",)),
-    ("network", "api:wifi", ("python", "elf"), "Use Wi-Fi and the internet", "wifi", ("wifi",)),
+    ("network", "api:wifi", ("elf",), "Use Wi-Fi and the internet", "wifi", ()),
     ("multiplayer", "api:net", ("python", "lua", "wasm", "elf"),
-     "Talk to nearby consoles", "net", ("net", "on_net")),
+     "Talk to nearby consoles", "net", ()),
     ("pins", "api:gpio", ("python", "lua", "wasm", "elf"),
      "Switch the console's pins", "gpio", ("pin_write", "pin_read")),
     ("console", "api:console", ("python", "lua"), None, None, ()),
@@ -618,7 +618,7 @@ def _refusal(perm, why, tier):
         return 'needs "%s" - this console has no such folder' % perm
     if why == "tier":
         if perm == "network":
-            return ('asks for "network", which is a Python or native cart\'s: a %s cart '
+            return ('asks for "network", which is a native cart\'s: a %s cart '
                     'reaches the internet through "http"' % tier)
         return 'asks for "%s", which a %s cart cannot hold' % (perm, tier)
     return 'needs "%s" - this console does not know it' % perm

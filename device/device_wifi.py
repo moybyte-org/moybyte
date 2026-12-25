@@ -1,8 +1,7 @@
 """The device WiFi service (#38), extracted from moy_runtime.py.
 
-DeviceWifi is the injected `wifi` backend the shared Workstation exposes to a cart
-whose manifest opts into the "network" permission (host == device: it mirrors the
-host make_wifi). It is a SYSTEM service, and THE RADIO IS A LEASE (2026-09-07):
+DeviceWifi is the console's `ws.wifi` (host == device: it mirrors the host
+make_wifi). It is a SYSTEM service no cart holds, and THE RADIO IS A LEASE (2026-09-07):
 off unless something holds it. The holds are the kernel's lease table's radio
 rows, and the kernel's WiFi driver powers the station from them
 (native/moy_net/moy_net.h's THE BOOK): `Spine.wifi_hold(tag)` takes a
@@ -10,8 +9,7 @@ row, whose first holder powers the station up, and the last
 `wifi_release(tag)` lets it go, which powers it down; radio_on and radio_off
 here keep this service's view of the station in step. A console on a shelf
 spends nothing on WiFi. The holders are the web console, the online update
-screen, the Settings WIFI panel, a cart with the "network" permission for the
-length of its run, the ESP-NOW link for a match, and the Get Carts app while it
+screen, the Settings WIFI panel, the ESP-NOW link for a match, and the Get Carts app while it
 fetches. What persists is the
 CREDENTIAL: the moy_carts wifi.json store, which autoconnect_wifi() replays when
 a holder needs the link.

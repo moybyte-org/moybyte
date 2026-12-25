@@ -39,8 +39,7 @@ answers:
             glass's byte order), whole (FULL where `into` cannot hold it),
             0 bytes before the first; get w, h
   net       the console-to-console radio link (docs/netplay_v1.md, Ports),
-            one port a handle: cfg port=1..65535 (required; port 0 is the
-            game's net.send and on_net) and from=any|match (any by
+            one port a handle: cfg port=1..65535 (required) and from=any|match (any by
             default: every console in range, as a datagram socket hears;
             match: only the live match's peer, nothing outside a match);
             a port another process holds is BUSY; write: one message, at

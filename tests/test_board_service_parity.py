@@ -145,7 +145,7 @@ SERVICES = {
     "reboot_hook": "the sysmenu Reboot row's real reset",
     "battery": "the battery's gauge (#130) behind the bar's battery widget, "
                "its popover and About",
-    "net": "the #65 multiplayer transport behind net.* in a cart",
+    "net": "whether the console reaches others nearby (`multiplayer`)",
     "gpio": "the #9 physical-pin backend behind pin_write/pin_read in a cart",
     "link": "the #7 ESP-NOW radio: discovery, pairing and the two-console lockstep link",
     "windowed_wm": "the windowed tier a board names, which Workstation.place_tier "
@@ -452,8 +452,7 @@ WIRING = {
         "addon": "a page is the browser console; it installs no add-on",
         "battery": "a browser's battery is its own OS's to show",
         "reboot_hook": "a reload is the browser's reset, and the page owns it",
-        "net": "no #65 transport in the browser yet -- the host's LoopbackNet is "
-               "a sim fake for a solo desktop and would mean nothing here",
+        "net": "a page alone reaches nobody; the board that serves one relays its radio",
         "gpio": INJECTED,
         "link": "a wasm sandbox has no radio, and never will. The browser's "
                 "route to a second player is a controller over the page, not "

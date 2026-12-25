@@ -626,7 +626,7 @@ class Wallpaper:
         ns = ws.make_api(canvas, ws.input, cfg,
                          # A wallpaper is silent: it holds no audio session.
                          sheet, None,
-                         tilemap, pmem, None, cart.get("images") or {},
+                         tilemap, pmem, cart.get("images") or {},
                          # A wallpaper is a cart, so it gets the fourth asset
                          # type too: sakura sheds its petals from a scene.
                          ws.build_scenes(cart),

@@ -165,22 +165,19 @@ class _NoRun:
 
 
 def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
-             pmem=None, wifi=None, images=None, scenes=None,
-             net=None, gpio=None, flags=None, owner="cart", run=None, files=None):
+             pmem=None, images=None, scenes=None,
+             gpio=None, flags=None, owner="cart", run=None, files=None):
     """The cartridge global namespace: the frozen TIC-80-style kid API
     (cls/pix/rect/circ/spr/map/print/btn/touch/... -- docs/moy_cart_api.md)
-    bound to a canvas + InputState + the injected audio/wifi backends.
+    bound to a canvas + InputState + the injected audio backend.
     Backend-shape-agnostic: everything tier-specific rides on the `canvas` and
     `input` objects, so the SAME function serves the host sim, the web runner,
     the T-Deck (320x240 panel canvas) and the P4 (offscreen game canvas under
     the windowed WM).
 
-    `wifi` is the capability-gated network backend (#38): the Workstation
-    passes it ONLY for a cart whose manifest permissions include "network", and
-    the `wifi` name enters the namespace iff it is non-None -- a normal kid
-    cart gets no network access at all (the base key-set is identical either
-    way). `net` is the same gate for "multiplayer" (#65). `gpio` is the third
-    such gate (#9): physical pins, which only exist where a host with pins is
+    `gpio` is the capability-gated pins (#9): the Workstation passes them ONLY
+    for a cart whose manifest permissions include "pins", and their names enter
+    the namespace iff they are non-None. They exist where a host with pins is
     on the other end of the page -- so far the Zero. `owner` names the RUN that
     borrows off-heap memory, so the device can hand it back when the run dies:
     layer loans (the #63 leak fix) and, since 2026-09-09, a paint image's
@@ -203,13 +200,13 @@ def make_api(canvas, input, config, sheet=None, audio=None, tilemap=None,
     """
     if run is None:
         return _verbs()(canvas, input, config, sheet, audio, tilemap, pmem,
-                        wifi, images, scenes, net, gpio, flags, owner,
+                        images, scenes, gpio, flags, owner,
                         _NoRun(), files)
     bind = getattr(run, "api", None)
     if bind is None:
         bind = run.api = _verbs()
-    return bind(canvas, input, config, sheet, audio, tilemap, pmem, wifi,
-                images, scenes, net, gpio, flags, owner, run, files)
+    return bind(canvas, input, config, sheet, audio, tilemap, pmem,
+                images, scenes, gpio, flags, owner, run, files)
 
 
 def _verbs():
@@ -220,7 +217,7 @@ def _verbs():
     `bind` re-points: make_api's own frame stays small, because a launch
     calls it."""
     canvas = input = config = sheet = audio = tilemap = pmem = None
-    images = files = net = run = None
+    images = files = run = None
     owner = "cart"
     tile_flags = None
     _world = None
@@ -522,8 +519,8 @@ def _verbs():
         # Replaces a per-frame full-background re-render (map() over a scrolling level,
         # ~12-14ms) with a flat memory copy (~7ms) -- the lever for ~60fps scrollers.
         lc = canvas.new_layer(w, h, owner=owner)   # #63: lent to this program (leak fix)
-        lns = _verbs()(lc, input, config, sheet, audio, tilemap, pmem, None,
-                       images, None, None, None, tile_flags, owner, _NoRun(), None)
+        lns = _verbs()(lc, input, config, sheet, audio, tilemap, pmem,
+                       images, None, None, tile_flags, owner, _NoRun(), None)
         return _Layer(lc, lns)
 
     def make_layer(w=None, h=None):
@@ -648,10 +645,6 @@ def _verbs():
         # The connected player count (>=1) so a cart can offer a 2P/co-op mode.
         return _prouter.count() if _prouter is not None else 1
 
-    def on_net(fn):
-        net.on_message(fn)
-        return fn
-
     def _rot_sprite(_tile, _deg):
         # A cached rotated copy of a sheet sprite (1-degree buckets, #85/#93
         # all-around rotation). rotate_indices fills the exposed corners with
@@ -713,11 +706,11 @@ def _verbs():
                 canvas.print(_t, _a.x + 2, _by + 1, 0)  # black text
 
     def bind(canvas_, input_=None, config_=None, sheet_=None, audio_=None,
-             tilemap_=None, pmem_=None, wifi=None, images_=None, scenes=None,
-             net_=None, gpio=None, flags=None, owner_="cart", run_=None,
+             tilemap_=None, pmem_=None, images_=None, scenes=None,
+             gpio=None, flags=None, owner_="cart", run_=None,
              files_=None):
         nonlocal canvas, input, config, sheet, audio, tilemap, pmem, images
-        nonlocal files, net, run, owner, tile_flags, _world, _spr_entry
+        nonlocal files, run, owner, tile_flags, _world, _spr_entry
         nonlocal _prouter, _held, _pressed, proto
         _img_cache.clear()
         tile_cache.clear()
@@ -727,7 +720,7 @@ def _verbs():
         for i in range(5):
             _touch_last[i] = None
         config, sheet, audio, tilemap, pmem = config_, sheet_, audio_, tilemap_, pmem_
-        images, files, net, owner = images_, files_, net_, owner_
+        images, files, owner = images_, files_, owner_
         _world = None
         if canvas_ is None:
             # The run's end (`release_api`): nothing of its world stays reachable
@@ -823,25 +816,9 @@ def _verbs():
         for k in audio_verbs:
             proto[k] = getattr(audio, k) if audio is not None else _nothing
         ns = proto.copy()
-        # Capability-gated network API (#38): the shared Workstation passes a non-None
-        # wifi backend ONLY for a cart with the "network" permission, so a normal kid
-        # cart's namespace never carries `wifi` (the base key-set is identical on
-        # every tier).
-        if wifi is not None:
-            ns["wifi"] = wifi
-        # Capability-gated multiplayer message API (#65): net.send(data)/on_net(fn),
-        # injected ONLY for a cart whose manifest permissions include "multiplayer"
-        # (the Player passes a non-None backend then, mirroring the wifi gate).
-        # on_net registers the handler the Player pumps each frame (net.on_message)
-        # -- the old radio contract. A normal kid cart's namespace never carries
-        # `net`/`on_net`.
-        if net is not None:
-            ns["net"] = net
-            ns["on_net"] = on_net
         # Capability-gated PHYSICAL I/O (#9): pin_write/pin_read, injected only when
         # the thing serving this page has pins and answered the probe -- today the
-        # Zero, over POST /gpio. Gated the same way and for the same reason as wifi
-        # and net: a verb that cannot work must not have a NAME. A stubbed
+        # Zero, over POST /gpio: a verb that cannot work must not have a NAME. A stubbed
         # `pin_write` that quietly does nothing is the worst of the three answers a
         # kid can get, because the cart looks right and the LED never lights, and
         # there is nothing to search for.
@@ -894,8 +871,7 @@ def release_api(run):
         bind(None)
 
 
-def make_run_api(config, images=None, scenes=None, wifi=None, net=None,
-                 gpio=None):
+def make_run_api(config, images=None, scenes=None, gpio=None):
     """The namespace of a run in C (a Lua or a compiled cart): what its
     runtime reads out of make_api's, and none of the verbs. Every verb such a
     run calls is its runtime's own (libmoy's table, lua_ext.LIBMOY_VERBS,
@@ -907,10 +883,6 @@ def make_run_api(config, images=None, scenes=None, wifi=None, net=None,
     ns = {"_moy_cfg": config, "_moy_images": images}
     if scenes is not None:
         ns["_moy_scenes"] = scenes
-    if wifi is not None:
-        ns["wifi"] = wifi
-    if net is not None:
-        ns["net"] = net
     if gpio is not None:
         ns["pin_write"] = gpio.write
         ns["pin_read"] = gpio.read

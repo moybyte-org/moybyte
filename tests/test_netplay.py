@@ -3,7 +3,7 @@
 The radio is not here. What is here is the part that decides whether two consoles
 show the same game -- the frame clock, the input exchange, the stall -- driven
 through a pair of in-process endpoints so both sides of a match run with no
-hardware, the way LoopbackNet does for net.*.
+hardware.
 
 The measurements these numbers come from (T-Deck <-> Guition, 2026-08-20) are in
 native/moy_play/moy_match.h's header; the tests below pin the BEHAVIOUR those numbers bought:

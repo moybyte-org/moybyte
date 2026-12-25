@@ -22,7 +22,7 @@ Labels are applied on five orthogonal axes plus a `tracker` marker.
 | `area:apps` | Non-game apps: Desk Lab (Storybook), quest system |
 | `area:audio` | the kernel's audio sessions, sfx/music, sound packs, codec bring-up |
 | `area:input` | Keyboard/trackball/touch/BLE/USB-HID, on-screen + unified input model |
-| `area:multiplayer` | ESP-NOW, local co-op, sharing, `net.*` |
+| `area:multiplayer` | ESP-NOW, local co-op, sharing |
 | `area:webview` | Device/host web view + draw-command transport |
 | `area:ota` | OTA firmware update pipeline & channels |
 | `area:perf` | Performance work (fps, frame budget, levers) |

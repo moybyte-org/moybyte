@@ -477,6 +477,26 @@ def test_network_on_a_lua_cart_is_an_error_that_names_http(tmp_path):
     assert not [e for e in cli.check_cart(cart)[0] if "never granted" in e]
 
 
+@pytest.mark.parametrize("tier", ["python", "lua"])
+def test_a_name_that_went_is_an_error_that_says_what_to_use(tmp_path, tier):
+    cart = _new(tmp_path, "old_" + tier, tier=tier, typ="game")
+    main = os.path.join(cart, "main.py" if tier == "python" else "main.lua")
+    with open(main, "a") as f:
+        f.write("\nwifi.status()\non_net(cls)\nmoybyte.menuitem(1, 'x')\n")
+    _manifest(cart, lambda m: m.update(extensions=["moybyte.net"]))
+    errors, _w, _n = cli.check_cart(cart)
+    gone = [e for e in errors if "is gone: " in e]
+    assert sorted(e.split(" is gone")[0].split()[-1] for e in gone) == [
+        "moybyte.menuitem", "net", "on_net", "wifi"], errors
+    # a name the script binds itself is its own
+    with open(main, "w") as f:
+        f.write("def f(net):\n    return list(net)\nwifi = f([1])\nprint(wifi)\n" if tier == "python" else
+                "local function list() return {1} end\nlocal wifi = 2\n"
+                "function f(net) return net[1] + wifi end\nf(list())\n")
+    _manifest(cart, lambda m: m.update(extensions=[]))
+    assert not [e for e in cli.check_cart(cart)[0] if "is gone" in e]
+
+
 def _front(warnings):
     return [w for w in warnings if "kernel's front" in w]
 

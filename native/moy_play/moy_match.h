@@ -54,22 +54,18 @@
 //
 // WHO IS HEARD. Frames are neither signed nor encrypted, so the sender's
 // address is the one check: a live match is bound to its peer's MAC, and an
-// INPUT, a BYE or a net message from anyone else is dropped (outside a match
-// a net message is taken from a console heard beaconing this cart). A START
-// is taken only for the cart this console sits on (announce) and from a
-// console heard beaconing, so it can re-run that cart and open nothing else.
+// INPUT or a BYE from anyone else is dropped. A START is taken only for the
+// cart this console sits on (announce) and from a console heard beaconing, so it can re-run that cart and open nothing else.
 // A PORT's message is taken from the console its port names: FROM_ANY any
 // console in range (a datagram socket's rule: its record carries the sender
 // for the process to judge), FROM_MATCH only the live match's peer.
 //
-// PORTS. T_MSG is port 0, the game's: the cart in front's net.send and
-// on_net. A process opens a port 1..65535 (one opener a port), and T_PORT
+// PORTS. A process opens a port 1..65535 (one opener a port), and T_PORT
 // carries its number; a message for a port nobody opened is dropped, and
 // each open port keeps its own queue, PORT_DEPTH records deep, the newest
 // dropped and counted while it is full. A port never sees an INPUT frame,
-// and a port's frame never reaches the session or the game's inbox. A port
-// sends only while it is open and within its SEND BUDGET (below); port 0 has
-// none, its sends being the game's.
+// and a port's frame never reaches the session. A port sends only while it is
+// open and within its SEND BUDGET (below).
 //   THE PORT WIRE is protocol 3's, which protocol 4 left as it was: a port's
 // frame says PORT_PROTO (3), and one saying 3 or 4 is heard. A port is a
 // datagram socket between programs, not a match, so a console a protocol
@@ -161,7 +157,7 @@
 #define MOY_MATCH_PORT_PROTO 3          // THE PORT WIRE: what a T_PORT says
 enum {
     MOY_MATCH_T_BEACON = 1, MOY_MATCH_T_JOIN = 2, MOY_MATCH_T_START = 3,
-    MOY_MATCH_T_INPUT = 4, MOY_MATCH_T_MSG = 5, MOY_MATCH_T_BYE = 6,
+    MOY_MATCH_T_INPUT = 4, MOY_MATCH_T_BYE = 6,    // 5 was a cart's message: never reused
     MOY_MATCH_T_PORT = 7,               // [proto, 7, port lo, port hi, body]
     MOY_MATCH_T_BEAM = 8,               // [proto, 8, kind, id (4), ...] BEAMING A FILE
     MOY_MATCH_T_LOBBY = 9,              // [proto, 9, kind, lobby_id (4), ...] (#350)
@@ -311,14 +307,13 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 #define MOY_MATCH_PEERS 8
 #define MOY_MATCH_FRAME 250             // ESP-NOW's frame
 #define MOY_MATCH_FRAME_MAX 1470        // ...ESP-NOW v2's, which only a beam's chunk uses
-#define MOY_MATCH_MSG_MAX 240           // a net.send payload
+#define MOY_MATCH_MSG_MAX 240           // a port's message
 #define MOY_MATCH_CFG 100               // the host's tuning carried by START
 #define MOY_MATCH_CART 120              // the title START carries
 #define MOY_MATCH_FILE 160              // the lobby's file: its path the ROSTER carries (what its frame holds)
 #define MOY_MATCH_FILE_HASH 32          // ...and its SHA-256
 #define MOY_MATCH_START_HASH 8          // ...whose first bytes START carries
 #define MOY_MATCH_DEFER 8               // non-input frames a mid-frame drain parks
-#define MOY_MATCH_INBOX 8               // net.* messages waiting for the cart
 #define MOY_MATCH_PORTS 8               // ports open on this console at once
 #define MOY_MATCH_PORT_DEPTH 4          // records a port keeps unread
 #define MOY_MATCH_PORT_HDR 4
@@ -665,11 +660,6 @@ typedef struct {
     uint8_t defer_mac[MOY_MATCH_DEFER][6];
     uint8_t defer_len[MOY_MATCH_DEFER];
     uint8_t defer[MOY_MATCH_DEFER][MOY_MATCH_FRAME];
-    // net.* messages for the cart, oldest first.
-    uint8_t inbox_n, inbox_head;
-    uint8_t inbox_len[MOY_MATCH_INBOX];
-    uint8_t inbox[MOY_MATCH_INBOX][MOY_MATCH_FRAME];
-    uint32_t inbox_drops;
     moy_match_port_t ports[MOY_MATCH_PORTS];
     // The console's pending action.
     uint8_t act;
@@ -797,10 +787,6 @@ void moy_match_end_why(moy_match_t *m, uint8_t why);
 // One frame to every console in range: false when the link is down or the
 // radio refused it.
 bool moy_match_broadcast(moy_match_t *m, const uint8_t *p, size_t n);
-// A cart's net.send: one broadcast T_MSG. 0 sent, -1 too big, -2 not active.
-int moy_match_send_msg(moy_match_t *m, const uint8_t *body, size_t n);
-// The oldest waiting net.* message into `out`: its length, or -1 with none.
-int moy_match_take_msg(moy_match_t *m, uint8_t *out, size_t cap);
 // THE GATHER's word for the lobby at `now`: 0 none; 1 the console `name` is
 // held on another network's channel `*ch`; 2 this console is held on
 // channel `*ch` and has heard nobody for ALONE_MS.

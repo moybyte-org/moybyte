@@ -1,20 +1,17 @@
 # Map (grep -n a name to jump there):
 #   PlayerRouter      input sources to player slots
-#   NetService        the net.* seam
-#   LoopbackNet       its host fake
 #   mask_of           a held mask in the cart's button order
 #   LockstepSession   the console's view of the kernel's session
 #   Peer              a console the link can hear
 #   Lobby             this console's current lobby state
-#   EspNowNet         net.* over the link
 #   EspNowLink        the radio's bring-up and the link's actions
 #   EspNowLink.open_port  a process's port: its messages, apart from the game's
 #   launch_cart       the guest's half: open the cart a host named
 """The unified, transport-neutral MULTIPLAYER layer (#65).
 
-Two concerns, one cart-facing API, and the transport is a backend detail (exactly
-the host==device backend split): a cart never knows HOW an extra player's input
-arrives or HOW a shared-state message crosses to the other console.
+One cart-facing API, and the transport is a backend detail (exactly the
+host==device backend split): a cart never knows HOW an extra player's input
+arrives.
 
   * Input routing -- `PlayerRouter` maps input SOURCES to player SLOTS. Slot 0 is
     the local console's existing controls (the real InputState); it behaves
@@ -24,18 +21,8 @@ arrives or HOW a shared-state message crosses to the other console.
     no netcode, the device is the single source of truth. `btn(name, player)` /
     `players()` read it.
 
-  * Shared state -- `NetService` is the `net.*` seam (architecture B, the "two
-    consoles" fantasy). `net.send(data)` pushes a message; `on_net(fn)` registers
-    the handler the Player drains each frame. `LoopbackNet` is the in-process fake
-    transport for host testing (mirrors the sim's fake radio/audio): two endpoints
-    are link()ed and send() delivers to the peer's inbox, so both sides of a
-    two-console exchange run with zero hardware. The real ESP-NOW transport is a
-    LoopbackNet-shaped backend swapped in on the device.
-
-Both are injected like the other services (ws.wifi / ws.updater): the router is
-attached to the InputState in console.build_console (every tier);
-the net backend is set per board (a LoopbackNet on the host sim, None on the
-device until the ESP-NOW radio lands). MicroPython-safe: plain classes, sets,
+The router is attached to the InputState in console.build_console (every
+tier). MicroPython-safe: plain classes, sets,
 lists -- no host-only idioms, so this module stages to the device unchanged.
 """
 
@@ -238,99 +225,20 @@ class PlayerRouter:
                     s.begin_frame()
 
 
-class NetService:
-    """The transport-neutral `net.*` message seam (architecture B shared state).
-
-    The cart-facing surface is send() + on_message() (bound as `on_net`) + the
-    pump() the Player drains each frame; a real transport subclasses and overrides
-    send() (frame a ~250-byte ESP-NOW packet) and calls deliver() on each inbound
-    frame. The verbs are send / on_message / receive, the shape a cart written
-    against a radio API expects, so such a cart ports cleanly."""
-
-    def __init__(self):
-        self._inbox = []
-        self._handler = None
-
-    def send(self, data):
-        # Transport-specific: the base drops (no peer). LoopbackNet / ESP-NOW override.
-        pass
-
-    def on_message(self, fn):
-        """Register the handler called with each inbound message (decorator-friendly:
-        returns fn). Bound into the cart namespace as `on_net`."""
-        self._handler = fn
-        return fn
-
-    def deliver(self, msg):
-        """A transport queues an inbound message here; pump() dispatches it to the
-        cart's handler on the next frame (never mid-transport, so the cart's state
-        only changes at a known point)."""
-        self._inbox.append(msg)
-
-    def pump(self):
-        """Dispatch every queued inbound message to the registered handler. Called
-        once per frame by the Player (before the cart's _update), so incoming state
-        is applied before the cart's logic runs -- the lockstep-friendly order."""
-        inbox = self._inbox
-        if not inbox:
-            return
-        self._inbox = []
-        h = self._handler
-        if h is None:
-            return
-        for m in inbox:
-            h(m)
-
-    def reset(self):
-        """Drop the handler + any queued messages -- called at each cart (re)start so
-        a fresh run never inherits the previous run's handler or stale packets."""
-        self._inbox = []
-        self._handler = None
-
-    def peers(self):
-        """How many peers this endpoint can reach (0 = solo, no second console)."""
-        return 0
-
-
-class LoopbackNet(NetService):
-    """In-process fake transport for host testing (the sim's fake radio, for net).
-
-    Two endpoints are link()ed; send() delivers straight to the peer's inbox, so a
-    host test drives both sides of a two-console exchange with no hardware. Unlinked
-    (a solo desktop sim -- no second console), send() drops, so a "multiplayer" cart
-    still runs, just with nobody on the other end."""
-
-    def __init__(self):
-        NetService.__init__(self)
-        self._peer = None
-
-    def link(self, other):
-        """Wire two endpoints together (both directions)."""
-        self._peer = other
-        other._peer = self
-
-    def send(self, data):
-        if self._peer is not None:
-            self._peer.deliver(data)
-
-    def peers(self):
-        return 1 if self._peer is not None else 0
-
-
 # -- two consoles: the kernel's link and its lockstep session ------------------
 #
 # The protocol and the session are C (native/moy_play/moy_match.h, which has
 # the rules and the measurements behind them): beacons, the same-cart
 # handshake, the input exchange, the stall. What is here is the console's view
 # of them: the link's bring-up over the radio (the measured recipe below), the
-# session's player slots in this router, a Python cart's random stream, a
-# cart's net.* messages as JSON, and the actions the link leaves for the
+# session's player slots in this router, a Python cart's random stream, and
+# the actions the link leaves for the
 # console (open the cart a host named, re-run it from frame zero).
 
 # json is imported ONCE, here, and never inside a function: on a board it is
 # an extensible built-in, which MicroPython never enters in sys.modules, so
-# every `import json` searches sys.path on the filesystem first -- and
-# net.pump() runs every frame of a multiplayer cart (#66 has the cost).
+# every `import json` searches sys.path on the filesystem first (#66 has the
+# cost).
 import json
 
 import moy_play as _mp
@@ -338,7 +246,7 @@ import moy_play as _mp
 PROTO = 7
 PROTO_OLD = 4           # the oldest whose beacon is listed, as needing an update
 PORT_PROTO = 3          # what a port frame says (moy_match.h, THE PORT WIRE)
-T_BEACON, T_JOIN, T_START, T_INPUT, T_MSG, T_BYE, T_PORT, T_BEAM = 1, 2, 3, 4, 5, 6, 7, 8
+T_BEACON, T_JOIN, T_START, T_INPUT, T_BYE, T_PORT, T_BEAM = 1, 2, 3, 4, 6, 7, 8
 T_LOBBY, T_INVITE = 9, 10
 LOBBY_ROSTER, LOBBY_FULL, LOBBY_READY, LOBBY_LEAVE, LOBBY_CLOSE, LOBBY_BACK = 1, 2, 3, 4, 5, 6
 LOBBY_NONE, LOBBY_HOST, LOBBY_GUEST = 0, 1, 2
@@ -728,47 +636,6 @@ class Lobby:
          self.file_module) = row
 
 
-class EspNowNet(NetService):
-    """A cart's `net.*` over the link: net.send is one broadcast frame of
-    JSON; an inbound message is pumped to on_net before the cart's _update.
-    An oversized message is DROPPED with a line, never truncated."""
-
-    MAX = 240
-
-    def __init__(self, link):
-        NetService.__init__(self)
-        self._link = link
-
-    def send(self, data):
-        try:
-            body = json.dumps(data).encode()
-        except Exception as exc:  # noqa: BLE001 -- a cart must not crash on send
-            print("Moybyte net.send: cannot encode:", exc)
-            return False
-        if len(body) > self.MAX:
-            print("Moybyte net.send: message too big (%d > %d bytes), dropped"
-                  % (len(body), self.MAX))
-            return False
-        m = self._link._m
-        return m is not None and m.send_msg(body) == 0
-
-    def pump(self):
-        m = self._link._m
-        if m is not None:
-            while True:
-                b = m.take_msg()
-                if b is None:
-                    break
-                try:
-                    self.deliver(json.loads(bytes(b).decode()))
-                except Exception as exc:  # noqa: BLE001 -- not ours to crash on
-                    print("Moybyte net recv:", exc)
-        NetService.pump(self)
-
-    def peers(self):
-        return len(self._link.peers)
-
-
 class _RadioIo:
     """An injected radio (the host's tests) as the C link's transport."""
 
@@ -837,7 +704,6 @@ class EspNowLink:
         self.wlan = wlan
         self.mac = b""
         self.error = None
-        self.net = EspNowNet(self)
         self._m = None
         self._view = None
         self._rate = None

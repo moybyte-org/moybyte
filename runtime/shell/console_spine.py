@@ -63,7 +63,7 @@ def _held(name, drop):
 
 # The radio's holders: a process's tags, each held under its pid, and the
 # owner of the console's own (moy_lease.SHELL, the shell's pid).
-PROC_TAGS = ("cart", "http", "media", "native", "net")
+PROC_TAGS = ("http", "media", "native", "net")
 _SHELL = 1
 
 
@@ -789,7 +789,7 @@ class Spine:
         serves, ssh_service.py), "sh" (the shell's `wifi scan` and `wifi
         join` while one runs, sh_roles.py, and in C its `ping` and
         `nslookup`). A process's, held with its `pid`
-        (`PROC_TAGS`): "cart" (a run with the "network" permission), "http"
+        (`PROC_TAGS`): "http"
         (its `moybyte.http` requests while one runs, dev_http.py, or a
         compiled program's http handles from its first to its last, held in
         the kernel, native/moy_net/moy_fetch_dev.c), "media"

@@ -70,7 +70,13 @@ def _err_text(exc):
     if name == "SystemExit":    # sys.exit("words") or sys.exit(3)
         code = exc.args[0] if exc.args else 0
         return ("exit %d" % code) if isinstance(code, int) else str(code)
-    return (name + ": " + msg) if msg else name
+    if not msg:
+        return name
+    msg = name + ": " + msg
+    if " name '" in msg or "global '" in msg:      # a verb the cart does not have
+        from cart_verbs import gone_text
+        msg = gone_text(msg)
+    return msg
 
 
 def leaves(exc):

@@ -10,12 +10,6 @@ def set_theme(*args: Any, **kwargs: Any) -> Any:
 def open_app(*args: Any, **kwargs: Any) -> Any:
     """open_app(id: str): the row nav.open_app; needs launch or front"""
 
-wifi: Any   # network
-
-net: Any   # multiplayer
-
-on_net: Any   # multiplayer
-
 pin_write: Any   # pins
 
 pin_read: Any   # pins

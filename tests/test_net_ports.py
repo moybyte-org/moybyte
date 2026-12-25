@@ -1,7 +1,7 @@
 """The radio link as a device by handle (docs/netplay_v1.md, Ports): a process
 opens `net` on a port and hears only that port's messages, as whole records
-carrying their sender, beside the game in front's `net.send`/`on_net` (port 0)
-and its lockstep match, which no port reaches. Two consoles share the fake air
+carrying their sender, beside the game in front's lockstep match, which no port
+reaches. Two consoles share the fake air
 of tests/test_espnow_link.py; the rows are runtime/system/dev_handles.py's,
 called as a process's door serves them. The compiled tiers' rows are
 tests/test_wasm_app.py's, tests/test_wasi_services.py's and
@@ -141,43 +141,15 @@ def test_a_net_handle_needs_multiplayer_and_a_link(two):
     assert _open(42, "port=8") == H.ABSENT
 
 
-def test_a_game_s_on_net_works_beside_a_service_s_open_port(two):
-    """Port 0 is the game's: B's net.send reaches A's on_net and no port, and
-    B's port message reaches A's handle and never on_net."""
-    _air, clock, a, b = two
-    h = _open(41, "port=5")
-    a.start()
-    b.start()
-    a.announce("Brick Siege", 1)
-    b.announce("Brick Siege", 1)
-    clock.advance(P.BEACON_MS + 1)
-    a.poll()
-    b.poll()
-    got = []
-    a.net.on_message(got.append)
-    assert b.net.send({"hi": 1}) is True
-    assert b.open_port(5) == 0 and b.port_send(5, b"svc") == 0
-    _hear(a)
-    a.net.pump()
-    assert got == [{"hi": 1}]
-    assert _records(H.read(41, h, 512)) == [(B_MAC, 5, b"svc")]
-    assert H.read(41, h, 512) == b""
-
-
-def test_port_0_is_the_wire_net_send_always_spoke():
-    """net.send is T_MSG with no port byte, as it was before ports: a console
-    without ports hears it and a console with them sends it."""
-    air, clock = _Air(), _Clock()
-    a = _make(air, clock, A_MAC, "Ada")
+def test_a_port_message_says_the_port_wire(two):
+    _air, _clock, a, _b = two
     a.start()
     sent = []
     a.radio.send = lambda mac, payload, sync=False: sent.append(bytes(payload)) or True
-    a.net.send({"x": 1})
-    assert sent == [bytes([P.PROTO, P.T_MSG]) + b'{"x": 1}']
     assert a.open_port(3) == 0 and a.port_send(3, b"hey") == 0
     # THE PORT WIRE (moy_match.h): a port's frame says protocol 3
-    assert sent[1] == bytes([P.PORT_PROTO, P.T_PORT, 3, 0]) + b"hey"
-    assert a.port_send(0, b"x") == P.PORT_BAD, "port 0 is net.send's"
+    assert sent == [bytes([P.PORT_PROTO, P.T_PORT, 3, 0]) + b"hey"]
+    assert a.port_send(0, b"x") == P.PORT_BAD
 
 
 def test_a_full_queue_drops_the_newest_and_a_short_read_is_full(two):
@@ -336,18 +308,13 @@ def test_every_port_together_spends_the_console_s_budget(two):
     assert H.get(42, hs[2], "refused") == 1 and H.get(42, hs[2], "sent") == 0
 
 
-def test_a_live_match_narrows_the_ports_and_never_the_game_s_net_send(two):
+def test_a_live_match_narrows_the_ports(two):
     """While a match is live every port together sends LIVE_BURST frames and
-    then one each 1000 / LIVE_RATE ms; the game's net.send (port 0) has no
-    budget."""
+    then one each 1000 / LIVE_RATE ms."""
     air, clock, a, b = two
     h = _open(41, "port=7")
     _match(clock, a, b)
     assert _writes(41, h, 3) == [1] * P.LIVE_BURST + [H.BUSY] * (3 - P.LIVE_BURST)
-    before = air.sent
-    for i in range(20):
-        assert a.net.send({"n": i}) is True
-    assert air.sent - before == 20, "port 0 has no budget"
     clock.advance(1000 // P.LIVE_RATE)
     assert _writes(41, h, 2) == [1, H.BUSY]
     a.stop()

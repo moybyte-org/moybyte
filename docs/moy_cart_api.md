@@ -926,32 +926,12 @@ def _update(dt):
         if btn("down", 1): red.y += 2
 ```
 
-**Two consoles (shared game state).** A cart that declares the `"multiplayer"`
-permission in its manifest also gets a tiny message API — send a bit of data to the
-other console, and handle what arrives:
-
-| call | does |
-|---|---|
-| `net.send(data)` | send `data` (a small value — a number, a short list/dict) to the other console |
-| `on_net(fn)` | register `fn(msg)` — it's called once for **each** message that arrives, right before your `_update` runs |
-
-```python
-# manifest.json: "moybyte": {"permissions": ["multiplayer"]}
-def _catch(msg):
-    other.x, other.y = msg          # the friend's position arrived
-on_net(_catch)
-
-def _update(dt):
-    net.send((me.x, me.y))          # tell the friend where I am
-```
-
-Both `net` and `on_net` are **only present** when the manifest asks for
-`"multiplayer"` — a normal cart has no `net` name at all (just like `wifi`) —
-and are `None` while it is turned off in Settings.
-
-A Lua cart has the same two (`net.send(data)`, `on_net(function(msg) ... end)`).
-A message crosses as JSON, which is how the link carries it, so a Lua table
-arrives as a list or a dict, and a Python tuple as a list.
+**Two consoles.** A cart that declares the `"multiplayer"` permission plays
+with a console nearby through the lobby (`moybyte.lobby()`): the friend is
+player 1 on both screens, read by the same `btn("up", 1)`, and each console
+sends its buttons, never the game's state (`docs/netplay_v1.md`). An app that
+sends messages of its own opens a port, `moybyte.dev_open("net", "port=7")`
+(`docs/app_api_v1.md` §10).
 
 > **Keeping two consoles in step:** if both sides run the same game logic, seed your
 > randomness the same way on both (share a start seed and use it for `rnd()`), and keep
@@ -1219,8 +1199,6 @@ same here as on any other console that implements the spec.
 | `flr(x)` | floor to int |
 | `menuitem(index, label, fn)` | the cart's own row `index` (1 to 5) on the pause card; without a label or a function the row goes. See **The pause card's rows** below |
 | `W`, `H` | canvas size (320, 240) |
-| `wifi` | Python's older, wider door to the radio: **only present** if the cart's manifest `moybyte.permissions` include `"network"` (capability-gated, `#38`), and `None` while that is turned off in Settings. A normal cart has no `wifi` name at all. The way in from every tier is `moybyte.http` under `"http"` (below); a Lua or wasm cart that asks for `"network"` is refused at install and launch, and `moy app check` says so |
-| `net` / `on_net` | **only present** if the cart's manifest `moybyte.permissions` include `"multiplayer"` (capability-gated, `#65`), and `None` while that is turned off in Settings. See **Multiplayer** above |
 
 ### Files (SPEC.md §9.1)
 
