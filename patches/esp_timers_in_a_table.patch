@@ -1,0 +1,59 @@
+--- a/components/esp_timer/src/esp_timer.c
++++ b/components/esp_timer/src/esp_timer.c
+@@ -99,6 +99,38 @@
+ static volatile BaseType_t s_isr_dispatch_need_yield = pdFALSE;
+ #endif // CONFIG_ESP_TIMER_SUPPORTS_ISR_DISPATCH_METHOD
+ 
++#if SOC_CPU_CORES_NUM > 1
++/* Moybyte: the timers stand in a table, the heap behind it. A timer made at
++ * its first use and kept (the WiFi library's own are) stayed wherever the heap
++ * stood then, in the middle of its free space. */
++#define TIMER_TABLE 32      /* a bit each in s_table_taken */
++static DRAM_ATTR struct esp_timer s_table[TIMER_TABLE];
++static DRAM_ATTR uint32_t s_table_taken;
++
++static esp_timer_handle_t timer_alloc(void)
++{
++    for (int i = 0; i < TIMER_TABLE; i++) {
++        if (!(__atomic_fetch_or(&s_table_taken, 1u << i, __ATOMIC_ACQUIRE) & (1u << i))) {
++            memset(&s_table[i], 0, sizeof(s_table[i]));
++            return &s_table[i];
++        }
++    }
++    return heap_caps_calloc(1, sizeof(struct esp_timer), MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
++}
++
++static void timer_free(esp_timer_handle_t timer)
++{
++    if (timer >= s_table && timer < s_table + TIMER_TABLE) {
++        __atomic_fetch_and(&s_table_taken, ~(1u << (timer - s_table)), __ATOMIC_RELEASE);
++    } else {
++        free(timer);
++    }
++}
++#else
++#define timer_alloc() heap_caps_calloc(1, sizeof(struct esp_timer), MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL)
++#define timer_free(t) free(t)
++#endif
++
+ esp_err_t esp_timer_create(const esp_timer_create_args_t* args,
+                            esp_timer_handle_t* out_handle)
+ {
+@@ -109,7 +141,7 @@
+             args->dispatch_method < 0 || args->dispatch_method >= ESP_TIMER_MAX) {
+         return ESP_ERR_INVALID_ARG;
+     }
+-    esp_timer_handle_t result = (esp_timer_handle_t) heap_caps_calloc(1, sizeof(*result), MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
++    esp_timer_handle_t result = timer_alloc();
+     if (result == NULL) {
+         return ESP_ERR_NO_MEM;
+     }
+@@ -493,7 +525,7 @@
+             // It is handled only by ESP_TIMER_TASK (see esp_timer_delete()).
+             // All the ESP_TIMER_ISR timers which should be deleted are moved by esp_timer_delete() to the ESP_TIMER_TASK list.
+             // We want to free memory of the timer in a task context instead of an isr context.
+-            free(it);
++            timer_free(it);
+             it = NULL;
+         } else {
+             it->flags |= FL_CALLBACK_IS_RUNNING;

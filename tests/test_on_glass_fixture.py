@@ -580,3 +580,30 @@ def test_a_background_apps_crossings_are_told_from_the_runs():
     with pytest.raises(AssertionError, match="3 SERVICE crossings.*'moymesh': 2"):
         others.made(3, "Star")
     assert on_glass.less_service([1, 0, 0, 2, 0, 5]) == [1, 0, 0, 0, 0, 5]
+
+
+def test_psram_whole_reads_the_largest_block_to_the_byte():
+    """`psram_whole` (test_ordinary_use_leaves_psram_whole's measure): a
+    Waveshare P4's PSRAM after eight apps, 184 KB outside its largest block
+    where the heap's rounded figure said 443; and with the 1.2 MB layer at
+    the top freed on its own, that layer is outside too."""
+    class Board:
+        def __init__(self, free, gaps):
+            self.free, self.gaps, self.lines = free, gaps, ["HEAPWALK gaps gap free 0x0 99999999"]
+
+        def cmd(self, word, wait_for=None, timeout=0):
+            assert word == "heapwalk gaps"
+            for at, size in self.gaps:
+                self.lines += ["HEAPWALK gaps gap used 74 8672644",
+                               "HEAPWALK gaps gap by 0x49aa0000 1245184 0x00000000 0x00000000 -",
+                               "HEAPWALK gaps gap free 0x%08x %d" % (at, size)]
+            self.lines.append(wait_for)
+
+        def pyval(self, expr, strict=False):
+            return self.free
+
+    free, largest = on_glass.psram_whole(Board(18793196, [(0x485d0a84, 18609528)]))
+    assert free - largest == 183668
+    free, largest = on_glass.psram_whole(Board(
+        18793196 + 1245184, [(0x485d0a84, 18609528), (0x49d20000, 1245184)]))
+    assert free - largest > 1024 * 1024

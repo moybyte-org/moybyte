@@ -419,7 +419,8 @@ static void crypto_locks(void) {
 // running (the domain is up a few microseconds, the RF never); the driver's,
 // its API lock and the one its start takes, which it makes at its first
 // initialising and keeps past its end, so it is initialised and ended here,
-// never started, and the supplicant with it; and the semaphore it keeps for
+// never started, and the supplicant with it; ESP-NOW's, which it keeps past
+// its end the same way (the matches' link); and the semaphore it keeps for
 // each task that calls it: this one, the event task (the handlers) and the
 // timer task (retry). Together 0.7 KiB, but made at the first start and the
 // first failed join they parted the internal heap's free run for good.
@@ -431,6 +432,9 @@ static void radio_locks(void) {
     esp_phy_modem_deinit(PHY_MODEM_WIFI);
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     if (esp_wifi_init(&cfg) == ESP_OK) {
+        #if defined(MOY_NET_LINK) && MOY_NET_LINK && defined(MOY_HAS_PSRAM)
+        moy_link_prime();
+        #endif
         esp_wifi_deinit();
     }
     thread_lock();
@@ -593,7 +597,7 @@ int moy_wifi_on(void) {
         s_st.on = 1;
         esp_wifi_set_ps(ps_mode());
         #if defined(MOY_NET_LINK) && MOY_NET_LINK && !defined(MOY_HAS_PSRAM)
-        moy_link_prime();
+        moy_link_prime();       // the consoles' is made at the boot (radio_locks)
         #endif
         // A driver that was never asked for less is at its own maximum, and
         // full power asks it for nothing; after a lower ask its power is

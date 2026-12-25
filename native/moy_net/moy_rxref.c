@@ -3,8 +3,8 @@
 // long as its reader leaves it there: a paused reader, a stream buffered
 // ahead, holds dozens. From the general heap they landed between the caches,
 // and kept the pieces apart once a launch had dropped those: 40 of them,
-// 1.2 KB, cost Doom 7 to 10 of the 64 KB pages it launches into (#389,
-// experiments/psram_census). So they have a pool of their own, made at the
+// 1.2 KB, cost Doom 7 to 10 of the 64 KB pages it launches into (#389). So
+// they have a pool of their own, made at the
 // boot; past it a reference comes from the heap as ESP-IDF makes it, and no
 // packet is refused for the pool's sake.
 //

@@ -2,7 +2,8 @@
 metrics the perf gate holds (tests/glass/test_perf.py's drift checks).
 
 A session's drift is its end probe less its start probe (tests/glass/perf.py,
-THE PROBE). Two bounds hold it:
+THE PROBE), internal SRAM's from the start's reading with the speaker up
+(perf_pass.Stage.session_sram). Two bounds hold it:
 
 THE ALLOWANCE (`ALLOWANCE`, `judge`): the most each console may end a session
 down, per metric: the worst of the board's records on the day the owner named
@@ -76,13 +77,14 @@ ALLOWANCE = {
               "sram radio": 3.33, "sram usb": 0.0, "sram audio": 4.84,
               "sram display": 0.0, "sram vm": 0.0, "sram kernel": 0.34,
               "sram system": 0.0, "sram unnamed": 18.99},
-    # 9a0df269, 95946ac9, 185f793e, 4c7ab151
+    # 9a0df269, 95946ac9, 185f793e, 4c7ab151. Internal SRAM from the start read
+    # with the speaker up on (2026-12-25): a session keeps nothing in it.
     "cores3": {"before": "aad966de",
-               "heap sram free": -39.79, "heap sram largest": -68.0,
+               "heap sram free": -0.81, "heap sram largest": 0.0,
                PSRAM: -731.9, "heap gc held": 512.06,
-               "sram radio": 3.34, "sram usb": 0.0, "sram audio": 4.84,
-               "sram display": 0.0, "sram vm": 0.0, "sram kernel": 0.34,
-               "sram system": 0.0, "sram unnamed": 31.29},
+               "sram radio": 0.0, "sram usb": 0.0, "sram audio": 0.0,
+               "sram display": 0.0, "sram vm": 0.0, "sram kernel": 0.0,
+               "sram system": 0.0, "sram unnamed": 0.68},
     # 9a0df269 to f223ab96, all but a159c90d's descendants; from a159c90d's
     # range on the same ~46 KiB lands internal at the session's end. PSRAM and
     # the largest block from dca295cd on (owner, 2026-12-06): the journey's
@@ -113,18 +115,17 @@ ALLOWANCE = {
            "sram unnamed": 60.2},
     # 9a0df269 to 1256099c; PSRAM from a4e45005 on (owner, 2026-12-06): the
     # SSH server's first start, 46 KiB kept parked, as guition_s3 (f07a0551, 679795b2).
-    # The largest block from 960824bf on: the boot's rose 88 -> 104 KiB with
-    # the NimBLE pools in PSRAM, and the session's end held at 48 KiB. PSRAM
-    # from 1f851a08e on: a radio start that fails keeps no ring (#257's C6
-    # has no ESP-NOW), a run's end gives back the rotated compositor's copy
+    # Internal SRAM as cores3's. PSRAM from 1f851a08e on: a radio start that
+    # fails keeps no ring (#257's C6 has no ESP-NOW), a run's end gives back
+    # the rotated compositor's copy
     # of its game, and the mic and a theme give back what they took; the
     # cover cache swings the end as on guition_s3.
     "guition_p4": {"before": None,
-                   "heap sram free": -65.99, "heap sram largest": -60.0,
+                   "heap sram free": -0.71, "heap sram largest": 0.0,
                    PSRAM: -258.0, "heap gc held": 0.01,
-                   "sram radio": 3.34, "sram usb": 0.0, "sram audio": 6.21,
-                   "sram display": 0.0, "sram vm": 0.0, "sram kernel": 0.68,
-                   "sram system": 0.0, "sram unnamed": 55.78},
+                   "sram radio": 0.0, "sram usb": 0.0, "sram audio": 0.0,
+                   "sram display": 0.0, "sram vm": 0.0, "sram kernel": 0.0,
+                   "sram system": 0.0, "sram unnamed": 0.92},
     # 29980189 and 5edfed6b (2026-12-17): its store on the internal flash
     # (Settings' Use SD card off), WiFi saved. The radio, the largest block
     # and PSRAM from 5edfed6b on: its C6 took the ESP-NOW shim, so the radio

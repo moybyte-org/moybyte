@@ -278,7 +278,8 @@ uint32_t moy_share_kill_below(uint32_t procs_held);
 //            back (native/moy_net/moy_wifi.c, driver_end); on a P4 the C6
 //            link's tasks, made at boot;
 //   AUDIO    the speaker's start, which the first music or sound makes and
-//            which stays: the I2S DMA ring, the decode and the feeder's stack
+//            which stays: the I2S DMA ring (a P4's four times an S3's: stereo
+//            at twice the rate), the decode and the feeder's stack
 //            lying in PSRAM (native/moy_media/moy_media.h, THE MEMORY). Music
 //            beside a speaker that runs takes nothing more (moy_sram_spent);
 //   LUA      a game's Lua heap in internal SRAM, MOYCORE_SRAM_CAP, which its
@@ -304,9 +305,9 @@ enum {
     X("tdeck",         17,   48,               38,   8,                48, 1,   4)        \
     X("guition_s3",    17,   48,               38,   MOY_SHARE_ABSENT, 48, 1,   4)        \
     X("cores3",        17,   48,               38,   8,                48, 1,   4)        \
-    X("p4",            48,   MOY_SHARE_ABSENT, 48,   8,                48, 4,   4)        \
-    X("guition_p4",    48,   MOY_SHARE_ABSENT, 48,   8,                48, 4,   4)        \
-    X("elecrow_p4",    48,   MOY_SHARE_ABSENT, 48,   8,                48, 4,   4)
+    X("p4",            48,   MOY_SHARE_ABSENT, 48,   28,               48, 4,   4)        \
+    X("guition_p4",    48,   MOY_SHARE_ABSENT, 48,   28,               48, 4,   4)        \
+    X("elecrow_p4",    48,   MOY_SHARE_ABSENT, 48,   28,               48, 4,   4)
 // `board`'s floor (NULL: the line in use, the shares' choice of line) in
 // bytes, or MOY_SHARE_NONE with no line.
 uint32_t moy_sram_floor(const char *board);

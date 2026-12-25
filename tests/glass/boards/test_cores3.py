@@ -10,6 +10,8 @@ import time
 
 import pytest
 
+import glass
+
 
 C3 = "__import__('moy_cores3')"
 
@@ -92,6 +94,21 @@ def test_a_press_on_the_pad_reaches_the_console(board, label, bits, held):
 def test_the_ft6336u_answers(board):
     """The FT6336U at 0x38, the console's pointer."""
     assert board.pyval(C3 + ".reg(0x38, 0xA8, 1)", strict=True) is not None
+
+
+def test_a_boot_resets_the_ft6336u(board):
+    """The touch chip keeps its power over a reboot, so one that stopped
+    answering needs the bring-up to pulse its reset line: a touch threshold
+    (register 0x80) written before the boot is the chip's own after it."""
+    import on_glass
+    reg = lambda: board.pyval(C3 + ".reg(0x38, 0x80, 1)", strict=True)
+    own = reg()
+    other = bytes([own[0] ^ 1])
+    assert board.pyval(C3 + ".reg(0x38, 0x80, %r)" % other, strict=True) is True
+    assert reg() == other
+    on_glass.reboot(board, glass.BOARD_DIR)
+    glass.arm(board)
+    assert reg() == own
 
 
 def test_the_battery_reads_the_axp2101(board):

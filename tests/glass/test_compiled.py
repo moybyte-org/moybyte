@@ -872,25 +872,29 @@ def ordinary_use_leaves_psram_whole(board):
     of what is free. Layers cut from the top of the free space
     (native/moy_pages/moy_pages_esp.c, THE TOP) stand apart from the small blocks that
     last; with the layers among those, eight apps left two free megabytes
-    outside the largest block."""
-    from on_glass import reboot
+    outside the largest block. What is outside is counted from the block's
+    exact size (on_glass.psram_whole); what a module can take is the heap's
+    own rounded figure."""
+    from on_glass import psram_whole, reboot
     st = perf.stage(board)
     reboot(board, glass.BOARD_DIR)
     glass.arm(board)
-    mem = "__import__('moy_elf').mem()[2:4]"
     try:
-        said = ["boot %d/%d" % board.pyval(mem, strict=True)]
+        said = ["boot %d/%d" % psram_whole(board)]
         for title in ROUND:
             st.open_close(title, secs=4.0)
             board.drain(2.0)
-            free, largest = board.pyval(mem, strict=True)
+            free, largest = psram_whole(board)
             said.append("%s %d/%d" % (title, free, largest))
+        gives = board.pyval("__import__('moy_elf').mem()[3]", strict=True)
     finally:
         # what an app keeps built (Paint's drawing) is no drift of the session's
         reboot(board, glass.BOARD_DIR)
         glass.arm(board)
     print("\nPSRAM free/largest: " + ", ".join(said))
-    assert largest >= BIG_MAP_KB * 1024 and free - largest < PIECES, ", ".join(said)
+    assert gives >= BIG_MAP_KB * 1024, "a module can take %d bytes (%s)" % (gives, ", ".join(said))
+    assert free - largest < PIECES, "%d bytes outside the largest block (%s)" % (
+        free - largest, ", ".join(said))
 
 
 # PSRAM taken down half a megabyte under its lowest since the boot, 64 KB at a
@@ -3413,6 +3417,38 @@ def test_the_vector_unit_stays_inside_its_module(board):
 @needs("console", "elf", "esp32p4")
 def test_a_module_maps_what_is_free_in_pieces(board):
     elf_maps_out_of_pieces(board, glass.BOARD_DIR)
+
+
+# What a speaker's start may cut from the largest free block past what it
+# takes of the heap: the control blocks beside its ring.
+SPEAKER_CUT = 4 * 1024
+
+
+@needs("console", "speaker")
+def test_the_speakers_start_leaves_the_free_space_whole(board):
+    """The speaker starts at the first sound and stays, wherever the session
+    is: with 40 KB of the internal heap held, as a compiled run holds its
+    own, the largest free block is, once that is given back, short of the
+    boot's by no more than the start took. A P4's ring is in the DMA reserve
+    (patches/p4_lasting_dma_in_reserve.patch)."""
+    from on_glass import reboot
+    heap = ("(lambda r: (sum(x[1] for x in r), max(x[2] for x in r)))"
+            "(__import__('esp32').idf_heap_info(0x808))")
+    reboot(board, glass.BOARD_DIR)
+    glass.arm(board)
+    if board.pyval("__import__('moy_audio').out()[0]", strict=True) == 1:
+        pytest.skip("the boot's own sound started the speaker")
+    free, big = board.pyval(heap, strict=True)
+    try:
+        held = board.pyval("__import__('moy_play').sram_hold(40960)", strict=True)
+        assert held >= 40960, held
+        assert board.pyval("__import__('moy_audio').start()[0]", timeout=20, strict=True) == 1
+    finally:
+        board.pyval("__import__('moy_play').sram_hold(0)", strict=True)
+    board.drain(1.0)
+    free1, big1 = board.pyval(heap, strict=True)
+    print("SPEAKER free %d to %d, largest %d to %d" % (free, free1, big, big1))
+    assert big - big1 <= free - free1 + SPEAKER_CUT, (free, free1, big, big1)
 
 
 @needs("console", "elf", "esp32p4")

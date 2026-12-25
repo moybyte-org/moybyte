@@ -329,6 +329,49 @@ moybyte_patch_heap_alloc_top() {
   fi
 }
 
+# The ESP32-P4's DMA memory that lasts, in ESP-IDF's DMA reserve
+# (patches/p4_lasting_dma_in_reserve.patch, over the heap's above): the
+# speaker's ring, made again around a compiled cart's stream
+# (native/moy_audio/moy_aud_out.c, chan_swap), and the USB host's frame list,
+# made again after the drive's turn at the port. In the main heap either could
+# stand in the middle of the free space for good. The S3s' ring is a quarter
+# of the size and their radios need the reserve. Reads IDF_DIR, REPO_ROOT.
+moybyte_patch_p4_lasting_dma() {
+  local f="${IDF_DIR}/components/esp_driver_i2s/i2s_common.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte: a ring from ESP-IDF's DMA reserve" "${f}"; then
+    echo "== applying the P4 lasting DMA memory patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_lasting_dma_in_reserve.patch" || exit 1
+  fi
+}
+
+# Interrupt descriptions in a table (every two-core board,
+# patches/esp_intr_descriptions_in_a_table.patch): ESP-IDF makes a 16-byte
+# one from internal SRAM the first time a core uses an interrupt, and never
+# gives it back. The first time the radios, a song or the USB host together
+# needed one more than ever, it stood where the heap was then: a CoreS3's
+# largest free block went from 87 KB to 60 for the rest of the boot. Reads
+# IDF_DIR, REPO_ROOT.
+moybyte_patch_intr_table() {
+  local f="${IDF_DIR}/components/esp_hw_support/intr_alloc.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte: a slot of its own" "${f}"; then
+    echo "== applying the interrupt description table patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/esp_intr_descriptions_in_a_table.patch" || exit 1
+  fi
+}
+
+# ESP-IDF's timers in a table, the heap behind it (every two-core board,
+# patches/esp_timers_in_a_table.patch), for the reason above: the WiFi
+# library makes its power-save timer at the station's first traffic and keeps
+# it, and the HTTP pool's reaper is made at the first request
+# (native/moy_net/moy_net_port.c). Reads IDF_DIR, REPO_ROOT.
+moybyte_patch_timer_table() {
+  local f="${IDF_DIR}/components/esp_timer/src/esp_timer.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte: the timers stand in a table" "${f}"; then
+    echo "== applying the timer table patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/esp_timers_in_a_table.patch" || exit 1
+  fi
+}
+
 # Every ESP-IDF patch a board takes, onto IDF_DIR: what the board image's tree
 # is made with (tools/ci_image/Dockerfile). The tree is one for every board, on
 # a machine too (the boards reuse the P4's checkout), so each board builds
@@ -348,6 +391,9 @@ moybyte_idf_patches() {
   moybyte_patch_p4_coredump_dram
   moybyte_patch_p4_heap_low_sram
   moybyte_patch_heap_alloc_top
+  moybyte_patch_p4_lasting_dma
+  moybyte_patch_intr_table
+  moybyte_patch_timer_table
   moybyte_patch_p4_clk_switch
   moybyte_patch_p4_restart_system
   moybyte_patch_p4_fpu_first_use

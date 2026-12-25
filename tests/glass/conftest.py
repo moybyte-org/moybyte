@@ -28,7 +28,9 @@ from glass import perf
 ORDER = ("boot", "compiled", "carts", "conformance", "panel", "input",
          "services", "store", "web", "radio", "sram", "ota", "journey", "boards", "switching", "memory",
          "soak", "perf", "pair")
-FIRST = ("test_perf_boot_animation", "test_perf_start_probe")
+# After the start probe, a board's own check that boots it: a boot late in the
+# session would hide what the drift checks measure.
+FIRST = ("test_perf_boot_animation", "test_perf_start_probe", "test_a_boot_resets_the_ft6336u")
 LAST = "test_perf_drift_"
 
 

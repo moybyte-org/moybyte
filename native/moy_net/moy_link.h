@@ -113,9 +113,9 @@ typedef struct {
 // back at the stop (resized only while the link is down). Idempotent.
 int moy_link_start(uint32_t rxbuf);
 void moy_link_stop(void);
-// ESP-NOW brought up and down once over a just-started station, link down:
-// its lock, which ESP-IDF makes at the first esp_now_init and keeps, is made
-// with the station's lasting blocks rather than at a page's first match.
+// ESP-NOW brought up and down once over an initialised driver, link down: its
+// lock, which ESP-IDF makes at the first esp_now_init and keeps, is made with
+// the station's lasting blocks rather than at a first match.
 void moy_link_prime(void);
 // The PHY rate the link's frames leave at; a station whose join lowered its
 // power keeps 1 Mbps (moy_link.c).

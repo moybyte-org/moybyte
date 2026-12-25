@@ -157,6 +157,9 @@ moybyte_patch_gc_empty_area
 # DECLINED moybyte_patch_aes_dma_psram_bounce -- the S3's AES DMA off PSRAM; no PSRAM.
 # DECLINED moybyte_patch_tick_wakes_other_core -- one core.
 # DECLINED moybyte_patch_heap_alloc_top -- no PSRAM, so no page window.
+# DECLINED moybyte_patch_p4_lasting_dma -- an ESP32-P4 patch.
+# DECLINED moybyte_patch_intr_table -- one core: a table would cost its DRAM.
+# DECLINED moybyte_patch_timer_table -- one core, the same.
 
 # DECLINED moybyte_patch_esp_hosted_bump -- the P4's radio; this one is on-die.
 # DECLINED moybyte_patch_lfs_sizes -- measured on the P4s' flash only (the

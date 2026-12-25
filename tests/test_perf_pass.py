@@ -691,6 +691,32 @@ def test_a_window_drag_that_drew_nothing_is_an_error_not_zero_fps(drawn):
         assert st.errors["window drag"].startswith("the drag drew no frame")
 
 
+def test_the_drift_starts_with_the_speaker_up_and_the_record_does_not():
+    """The speaker's start is not a session's leak: the drift's start is read
+    with it up, and the probe's own figures stay the booted desk's."""
+    class B:
+        up = False
+
+        def pyval(self, expr, timeout=None):
+            assert "moy_audio" in expr and "start()" in expr
+            B.up = True
+            return 1
+
+        def cmd(self, line, wait_for=None, timeout=None):
+            free = 200000 - 33000 * B.up
+            if line == "heapcaps":
+                return "HEAPCAPS psram=- sram=307200/%d/%d/180000 dma=- gc=-" % (free, free // 2)
+            return "SRAM total=266883 free=%d largest=38912 low=39540 unnamed=52147" % free
+
+    st = pp.Stage(B(), "p4", "/nonexistent", log=lambda s: None)
+    st.heap()
+    booted = st.metrics["heap sram free"]["value"]
+    got = st.session_sram()
+    assert booted == pytest.approx(200000 / 1024, abs=0.1) == st.metrics["heap sram free"]["value"]
+    assert got["heap sram free"]["value"] == pytest.approx(167000 / 1024, abs=0.1)
+    assert got["heap sram largest"]["value"] < st.metrics["heap sram largest"]["value"]
+
+
 def test_the_suite_runs_a_failed_phase_again_and_fails_it_where_it_measured_before(
         tmp_path, monkeypatch):
     """tests/glass/perf.py's gate: a phase that failed where its metrics have

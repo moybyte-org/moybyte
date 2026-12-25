@@ -1203,6 +1203,23 @@ def _internal_heap(board):
     return sum(r[1] for r in regs), max(r[2] for r in regs)
 
 
+def gap_sizes(lines):
+    """The bytes of each free block of PSRAM `heapwalk gaps` lists (those of
+    64 KB or more), exact: heap_caps_get_largest_free_block rounds down to a
+    size class, up to half a megabyte of a 16 MB block."""
+    return [int(ln.rsplit(" ", 1)[1]) for ln in lines
+            if ln.startswith("HEAPWALK gaps gap free ")]
+
+
+def psram_whole(board):
+    """(free, largest) bytes of PSRAM, the largest free block to the byte."""
+    n = len(board.lines)
+    board.cmd("heapwalk gaps", wait_for="REMOTE heapwalk gaps", timeout=60.0)
+    free = board.pyval("sum(r[1] for r in __import__('esp32').idf_heap_info(0x400))",
+                       strict=True)
+    return free, max(gap_sizes(board.lines[n:]))
+
+
 def _ble(board):
     return "(getattr(ws, 'ble_keyboard', None) or ws.keyboard)"
 
