@@ -219,5 +219,8 @@ int moy_os_moy_present_size(int w, int h, int x, int y, int rw, int rh);
 int32_t moy_os_moy_menuitem(int32_t index, const char *label);
 int32_t moy_os_moy_match_digest(int32_t ticks, int32_t digest);
 int32_t moy_os_moy_dev_get(int32_t h, const char *what, void *value, size_t value_cap);
+int32_t moy_os_moy_key_make(const char *name, void *key, size_t key_cap);
+int32_t moy_os_moy_key_public(const char *name, void *key, size_t key_cap);
+int32_t moy_os_moy_key_shared(const char *name, const char *peer, void *shared, size_t shared_cap);
 
 #endif // MOY_OS_ROWS_H

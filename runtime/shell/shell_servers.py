@@ -102,6 +102,15 @@ class ThemeServer:
         """What the Appearance rows show (`Appearance.choices`)."""
         return self.__ws.look.choices()
 
+    def names(self, g, cap=None):
+        """The installed themes' names (`themes()`): a list, or for the door,
+        which names its room, each NUL-ended."""
+        import chrome
+        if cap is None:
+            return list(chrome.theme_names())
+        d = "".join(n + "\0" for n in chrome.theme_names()).encode("utf-8")
+        return _DOOR_FULL if len(d) > cap else d
+
     def set_chrome_scale(self, g, scale):
         """CHROME SIZE: live and persisted; not a change to the theme."""
         self.__ws.look.set_chrome_scale(scale)
@@ -846,6 +855,24 @@ class ConsoleCalls:
         t = _moybyte.clock(bool(local))
         return _DOOR_ABSENT if t is None else t
 
+    def key_make(self, g, name, cap):
+        return self._key(g, cap, _moybyte.key_make, name)
+
+    def key_public(self, g, name, cap):
+        return self._key(g, cap, _moybyte.key_public, name)
+
+    def key_shared(self, g, name, peer, cap):
+        return self._key(g, cap, _moybyte.key_shared, name, peer)
+
+    def _key(self, g, cap, fn, *args):
+        try:
+            hexes = self._as(g, fn, *args)
+        except ValueError:
+            return _DOOR_BAD
+        if hexes is None:
+            return _DOOR_ABSENT
+        return _DOOR_FULL if len(hexes) > cap else hexes
+
     def lobby(self, g):
         return int(bool(self._as(g, _moybyte.lobby)))
 
@@ -937,6 +964,7 @@ SH_DOOR = 0x7368
 DOOR_ARGS = {
     "theme.set": "so",
     "theme.set_variant": "s",
+    "theme.names": "i",
     "theme.edit_file": "",
     "nav.open_app": "s",
     "nav.is_system_app": "c",
@@ -969,6 +997,9 @@ DOOR_ARGS = {
     "moybyte.dev_get": "isi",
     "moybyte.status_panel": "io",
     "moybyte.name": "i",
+    "moybyte.key_make": "si",
+    "moybyte.key_public": "si",
+    "moybyte.key_shared": "ssi",
     "moybyte.clock": "i",
     "moybyte.lobby": "",
     "moybyte.menuitem": "io",

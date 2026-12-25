@@ -148,3 +148,6 @@
 141 moy_menuitem | int32_t moy_menuitem(int32_t index, const char *label)
 142 moy_match_digest | int32_t moy_match_digest(int32_t ticks, int32_t digest)
 143 moy_dev_get | int32_t moy_dev_get(int32_t h, const char *what, void *value, size_t value_cap)
+144 moy_key_make | int32_t moy_key_make(const char *name, void *key, size_t key_cap)
+145 moy_key_public | int32_t moy_key_public(const char *name, void *key, size_t key_cap)
+146 moy_key_shared | int32_t moy_key_shared(const char *name, const char *peer, void *shared, size_t shared_cap)

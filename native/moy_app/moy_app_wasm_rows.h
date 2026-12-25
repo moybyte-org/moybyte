@@ -6,7 +6,7 @@
 // says (run(), moy_app_wasm.c); a direct row is the UI engine's own
 // (native/moy_uitree), weak here, so an image without it answers NULL for it.
 
-#define MOY_APP_WASM_N 105
+#define MOY_APP_WASM_N 109
 
 int32_t moy_uitree_wasm_state(void *, const uint8_t *, uint32_t, int32_t, const uint8_t *,
                               uint32_t) UI_WEAK;
@@ -73,6 +73,11 @@ static int32_t w_theme_set(void *e, const uint8_t *name, uint32_t name_n, const 
 static int32_t w_theme_set_variant(void *e, const uint8_t *variant, uint32_t variant_n) {
     span_t f[1] = { { variant, variant_n } };
     return run(e, HOP, MOY_T_THEME_SET_VARIANT, f, 1, NULL, 0);
+}
+static int32_t w_theme_names(void *e, uint8_t *names, uint32_t names_cap) {
+    uint8_t q_names[4];
+    span_t f[1] = { NUM(q_names, names_cap) };
+    return run(e, HOP, MOY_T_THEME_NAMES, f, 1, names, names_cap);
 }
 static int32_t w_theme_edit_file(void *e) {
     return run(e, HOP, MOY_T_THEME_EDIT_FILE, NULL, 0, NULL, 0);
@@ -383,6 +388,25 @@ static int32_t w_moybyte_name(void *e, uint8_t *name, uint32_t name_cap) {
     span_t f[1] = { NUM(q_name, name_cap) };
     return run(e, HOP, MOY_T_MOYBYTE_NAME, f, 1, name, name_cap);
 }
+static int32_t w_moybyte_key_make(void *e, const uint8_t *name, uint32_t name_n, uint8_t *key,
+                                  uint32_t key_cap) {
+    uint8_t q_key[4];
+    span_t f[2] = { { name, name_n }, NUM(q_key, key_cap) };
+    return run(e, HOP, MOY_T_MOYBYTE_KEY_MAKE, f, 2, key, key_cap);
+}
+static int32_t w_moybyte_key_public(void *e, const uint8_t *name, uint32_t name_n, uint8_t *key,
+                                    uint32_t key_cap) {
+    uint8_t q_key[4];
+    span_t f[2] = { { name, name_n }, NUM(q_key, key_cap) };
+    return run(e, HOP, MOY_T_MOYBYTE_KEY_PUBLIC, f, 2, key, key_cap);
+}
+static int32_t w_moybyte_key_shared(void *e, const uint8_t *name, uint32_t name_n,
+                                    const uint8_t *peer, uint32_t peer_n, uint8_t *shared,
+                                    uint32_t shared_cap) {
+    uint8_t q_shared[4];
+    span_t f[3] = { { name, name_n }, { peer, peer_n }, NUM(q_shared, shared_cap) };
+    return run(e, HOP, MOY_T_MOYBYTE_KEY_SHARED, f, 3, shared, shared_cap);
+}
 static int32_t w_moybyte_clock(void *e, int32_t local) {
     uint8_t q_local[4];
     span_t f[1] = { NUM(q_local, local) };
@@ -444,6 +468,9 @@ static const moy_app_native_t NATIVES[MOY_APP_WASM_N] = {
     { "moybyte_hmac_sha256", FN(w_moybyte_hmac_sha256), "(*~*~*~)i", NULL },
     { "moybyte_item_read", FN(w_moybyte_item_read), "(i*~)i", NULL },
     { "moybyte_item_write", FN(w_moybyte_item_write), "(i*~)i", NULL },
+    { "moybyte_key_make", FN(w_moybyte_key_make), "(*~*~)i", NULL },
+    { "moybyte_key_public", FN(w_moybyte_key_public), "(*~*~)i", NULL },
+    { "moybyte_key_shared", FN(w_moybyte_key_shared), "(*~*~*~)i", NULL },
     { "moybyte_lobby", FN(w_moybyte_lobby), "()i", NULL },
     { "moybyte_log", FN(w_moybyte_log), "(i*~)i", NULL },
     { "moybyte_match_digest", FN(w_moybyte_match_digest), "(ii)i", NULL },
@@ -475,6 +502,7 @@ static const moy_app_native_t NATIVES[MOY_APP_WASM_N] = {
     { "theme_gen", FN(w_theme_gen), "()i", NULL },
     { "theme_light", FN(w_theme_light), "()i", NULL },
     { "theme_name", FN(w_theme_name), "(*~)i", NULL },
+    { "theme_names", FN(w_theme_names), "(*~)i", NULL },
     { "theme_set", FN(w_theme_set), "(*~*~)i", NULL },
     { "theme_set_variant", FN(w_theme_set_variant), "(*~)i", NULL },
     { "theme_token", FN(w_theme_token), "(i)i", NULL },
@@ -523,6 +551,7 @@ static const int16_t NATIVE_ROWS[MOY_APP_WASM_N] = {
     MOY_T_MOYBYTE_DEV_WRITE, MOY_T_MOYBYTE_DEV_XFER, MOY_T_MOYBYTE_ED25519_PUBLIC,
     MOY_T_MOYBYTE_ED25519_SIGN, MOY_T_MOYBYTE_ED25519_VERIFY, MOY_T_MOYBYTE_EVERY,
     MOY_T_MOYBYTE_HMAC_SHA256, MOY_T_MOYBYTE_ITEM_READ, MOY_T_MOYBYTE_ITEM_WRITE,
+    MOY_T_MOYBYTE_KEY_MAKE, MOY_T_MOYBYTE_KEY_PUBLIC, MOY_T_MOYBYTE_KEY_SHARED,
     MOY_T_MOYBYTE_LOBBY, MOY_T_MOYBYTE_LOG, MOY_T_MOYBYTE_MATCH_DIGEST, MOY_T_MOYBYTE_MENUITEM,
     MOY_T_MOYBYTE_NAME, MOY_T_MOYBYTE_NOTIFY, MOY_T_MOYBYTE_ON, MOY_T_MOYBYTE_OPEN_WITH,
     MOY_T_MOYBYTE_PICK, MOY_T_MOYBYTE_PROGRESS, MOY_T_MOYBYTE_RANDOM, MOY_T_MOYBYTE_RECV,
@@ -531,13 +560,13 @@ static const int16_t NATIVE_ROWS[MOY_APP_WASM_N] = {
     MOY_T_MOYBYTE_STATUS_PANEL, MOY_T_MOYBYTE_STATUS_REMOVE, MOY_T_MOYBYTE_STATUS_SHOW,
     MOY_T_MOYBYTE_STATUS_STATE, MOY_T_MOYBYTE_X25519, MOY_T_NAV_OPEN_APP, MOY_T_PREFS_CLEAR,
     MOY_T_PREFS_GET, MOY_T_PREFS_SET, MOY_T_THEME_EDIT_FILE, MOY_T_THEME_GEN,
-    MOY_T_THEME_LIGHT, MOY_T_THEME_NAME, MOY_T_THEME_SET, MOY_T_THEME_SET_VARIANT,
-    MOY_T_THEME_TOKEN, MOY_T_THEME_VARIANT, MOY_T_UITREE_ACTION, MOY_T_UITREE_ACTION_CHARS,
-    MOY_T_UITREE_ACTION_ROW, MOY_T_UITREE_ARG, MOY_T_UITREE_BUILD, MOY_T_UITREE_BUILD_END,
-    MOY_T_UITREE_DRAW_ROW, MOY_T_UITREE_DUMP, MOY_T_UITREE_ERROR, MOY_T_UITREE_FIELD_ENUM,
-    MOY_T_UITREE_FOCUS, MOY_T_UITREE_FRAME, MOY_T_UITREE_GET_CELL, MOY_T_UITREE_GET_INT,
-    MOY_T_UITREE_GET_TEXT, MOY_T_UITREE_LABELS, MOY_T_UITREE_MODEL, MOY_T_UITREE_NEXT,
-    MOY_T_UITREE_NODE, MOY_T_UITREE_NODE_ACTION, MOY_T_UITREE_OPEN,
+    MOY_T_THEME_LIGHT, MOY_T_THEME_NAME, MOY_T_THEME_NAMES, MOY_T_THEME_SET,
+    MOY_T_THEME_SET_VARIANT, MOY_T_THEME_TOKEN, MOY_T_THEME_VARIANT, MOY_T_UITREE_ACTION,
+    MOY_T_UITREE_ACTION_CHARS, MOY_T_UITREE_ACTION_ROW, MOY_T_UITREE_ARG, MOY_T_UITREE_BUILD,
+    MOY_T_UITREE_BUILD_END, MOY_T_UITREE_DRAW_ROW, MOY_T_UITREE_DUMP, MOY_T_UITREE_ERROR,
+    MOY_T_UITREE_FIELD_ENUM, MOY_T_UITREE_FOCUS, MOY_T_UITREE_FRAME, MOY_T_UITREE_GET_CELL,
+    MOY_T_UITREE_GET_INT, MOY_T_UITREE_GET_TEXT, MOY_T_UITREE_LABELS, MOY_T_UITREE_MODEL,
+    MOY_T_UITREE_NEXT, MOY_T_UITREE_NODE, MOY_T_UITREE_NODE_ACTION, MOY_T_UITREE_OPEN,
     MOY_T_UITREE_PICTURES_CHANGED, MOY_T_UITREE_PICTURES_DROP, MOY_T_UITREE_PICTURES_PUT,
     MOY_T_UITREE_PROP, MOY_T_UITREE_ROW_OF, MOY_T_UITREE_SET_ABSENT, MOY_T_UITREE_SET_INT,
     MOY_T_UITREE_SET_MODEL, MOY_T_UITREE_SET_TEXT, MOY_T_UITREE_STATE,

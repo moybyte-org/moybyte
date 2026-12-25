@@ -3,7 +3,7 @@
 reaches on each tier, with the permissions each answers under (any one of
 them), from native/os_calls.json."""
 
-VERSION = 144
+VERSION = 147
 SPEC_NAMES = ('print',)
 
 # a wasm app's "moybyte.app" imports
@@ -47,6 +47,9 @@ WASM_APP = {
     'moybyte_hmac_sha256': (),
     'moybyte_item_read': (),
     'moybyte_item_write': (),
+    'moybyte_key_make': (),
+    'moybyte_key_public': (),
+    'moybyte_key_shared': (),
     'moybyte_lobby': (),
     'moybyte_log': (),
     'moybyte_match_digest': (),
@@ -78,6 +81,7 @@ WASM_APP = {
     'theme_gen': (),
     'theme_light': (),
     'theme_name': (),
+    'theme_names': ('appearance',),
     'theme_set': ('appearance',),
     'theme_set_variant': ('appearance',),
     'theme_token': (),
@@ -156,6 +160,9 @@ WASM_OS = {
     'hmac_sha256': (),
     'item_read': (),
     'item_write': (),
+    'key_make': (),
+    'key_public': (),
+    'key_shared': (),
     'lobby': (),
     'log': (),
     'match_digest': (),
@@ -325,6 +332,9 @@ ELF = {
     141: ('moy_menuitem', ()),
     142: ('moy_match_digest', ()),
     143: ('moy_dev_get', ('lease', 'http', 'lora', 'mic', 'ble', 'usb', 'midi', 'camera', 'media', 'media:url', 'leds', 'pins', 'multiplayer')),
+    144: ('moy_key_make', ()),
+    145: ('moy_key_public', ()),
+    146: ('moy_key_shared', ()),
 }
 
 # the ordinals whose rows are gone
@@ -554,4 +564,5 @@ LUA = {
     'theme.name': (),
     'theme.token': (),
     'theme.variant': (),
+    'themes': ('appearance',),
 }

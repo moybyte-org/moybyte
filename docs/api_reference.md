@@ -334,7 +334,7 @@ What no compiled program has a row for:
 <!-- names: own -->
 | call | does | in | needs | since | example |
 |---|---|---|---|---|---|
-| `moybyte.clock_synced()` | whether the network has set the clock since power-on | Python | — | 1 | `moybyte.clock_synced()` |
+| `moybyte.clock_synced()` | whether the network has set the clock since power-on: elsewhere, `moybyte.clock(true)` answers no time until it has | Python | — | 1 | `moybyte.clock_synced()` |
 | `moybyte.events(into)` | the input records waiting, into an `array('i')` of `EV_FIELDS` ints each: how many | Python | — | 1 | `moybyte.events(array("i", [0] * 7 * 8))` |
 | `moybyte.source(src)` | the name of the source whose records carry `src`, `None` once it has ended | Python | — | 1 | `moybyte.source(1)` |
 
@@ -383,6 +383,7 @@ What no compiled program has a row for:
 | `clipboard.kind()` | `"text"`, or none | all | `clipboard` | 1 | `clipboard.kind()` |
 | `clipboard.seq()` | a number that moves at every put | all | `clipboard` | 1 | `clipboard.seq()` |
 | `set_theme(name)` | the console's theme | Python, Lua, wasm `theme_set` | `appearance` | 1 | `set_theme("midnight")` |
+| `themes()` | the names of the themes this console has, a compiled app's each ending in a zero byte | Python, Lua, wasm `theme_names` | `appearance` | 24 | `themes()` |
 | `theme.token(role)` | a theme colour by its number | Lua, wasm | — | 1 | `theme.token(3)` |
 | `theme.gen()` | a number that moves when the theme does | Lua, wasm | — | 1 | `theme.gen()` |
 | `theme.light()` | whether the theme is light | Lua, wasm | — | 1 | `theme.light()` |
@@ -396,10 +397,9 @@ What no compiled program has a row for:
 <!-- names: own -->
 | call | does | in | needs | since | example |
 |---|---|---|---|---|---|
-| `files.badge(name)` | the short label a list shows by the name: `MD`, `TXT`, `JSON`, `PY`, `LUA` | Python, Lua | `files` | 1 | `files.badge("todo")` |
-| `files.kind` | the kind of item the folder holds (`docs`, `drawings`) | Python, Lua | `files` | 1 | `files.kind` |
-| `open_editor(name=None)` | the console's text editor over a document, `docs/app_api_v1.md` §3; without a name the document the console was asked to open | Python, Lua | `files` | 1 | `ed = open_editor("todo")` |
-| `themes()` | the names of the themes this console has | Python, Lua | `appearance` | 1 | `themes()` |
+| `files.badge(name)` | the short label a list shows by the name: `MD`, `TXT`, `JSON`, `PY`, `LUA`. A compiled app reads the name's own ending, none being `MD` | Python, Lua | `files` | 1 | `files.badge("todo")` |
+| `files.kind` | the kind of item the folder holds (`docs`, `drawings`): a compiled app gives it to each `files_*` call itself | Python, Lua | `files` | 1 | `files.kind` |
+| `open_editor(name=None)` | the console's text editor over a document, `docs/app_api_v1.md` §3; without a name the document the console was asked to open. It draws on a script's page, so a compiled app has none: `moybyte.open_with` opens a document in the console's own editor | Python, Lua | `files` | 1 | `ed = open_editor("todo")` |
 | `theme()` | the theme's colours by token name, read each frame | Python | — | 1 | `theme()["accent"]` |
 | `screen()` | the canvas the app draws on | Python | — | 1 | `screen()` |
 | `content_rect()` | `(x, y, w, h)`: the part of the app's surface the console's bar leaves it | Python, Lua | — | 1 | `x, y, w, h = content_rect()` |
@@ -424,9 +424,9 @@ Bytes in and bytes out, one C body on every tier (`docs/app_api_v1.md` §10).
 | `moybyte.ed25519_public(secret)` | a 32-byte secret's public key | all | — | 1 | `moybyte.ed25519_public(bytes(32))` |
 | `moybyte.ed25519_sign(secret, msg)` | a 64-byte signature | all | — | 1 | `moybyte.ed25519_sign(bytes(32), b"hi")` |
 | `moybyte.ed25519_verify(pub, msg, sig)` | whether the signature checks | all | — | 1 | `moybyte.ed25519_verify(bytes(32), b"hi", bytes(64))` |
-| `moybyte.key_make(name)` | the public key, 64 hex digits, of an X25519 pair the console keeps for the app under `name`, made the first time; its secret never leaves the console | Python, Lua | — | 1 | `mine = moybyte.key_make("chat")` |
-| `moybyte.key_public(name)` | that public key, `None` where none was made | Python, Lua | — | 1 | `moybyte.key_public("chat")` |
-| `moybyte.key_shared(name, peer)` | the pair's shared secret with public key `peer`, in hex | Python, Lua | — | 1 | `moybyte.key_shared("chat", moybyte.key_make("chat"))` |
+| `moybyte.key_make(name)` | the public key, 64 hex digits, of an X25519 pair the console keeps for the app under `name`, made the first time; its secret never leaves the console | all | — | 1 | `mine = moybyte.key_make("chat")` |
+| `moybyte.key_public(name)` | that public key, `None` where none was made | all | — | 1 | `moybyte.key_public("chat")` |
+| `moybyte.key_shared(name, peer)` | the pair's shared secret with public key `peer`, in hex | all | — | 1 | `moybyte.key_shared("chat", moybyte.key_make("chat"))` |
 
 ## Sound of your own
 
@@ -848,7 +848,7 @@ What the `AppContext` of an app frozen into the firmware carries
 |---|---|---|---|
 | `ctx.damage` | whole-surface invalidation: repaint next frame, or ask for one more frame from inside `draw()`; the kernel's flags, folded by the frame gate where it folds the console's dirty flag | the shell | `all()`, `again()` |
 | `ctx.surface` | the grant's surface row, which the shell writes wherever it changes (on the desk, the window the app is in): the canvas the app draws on, its size, its scales, the window flag, the content rect the host's exitable strip leaves a running app (`content_rect()`, `(x, y, w, h)`, and `bar_h()`, its `y` -- what a user app's ungated `content_rect()` and `bar_h()` read), the pointer in the surface's coordinates (`x`, `y`, `down`, `click`, `visible`). | the shell | `canvas()`, `size()`, `font_scale()`, `chrome_scale()`, `windowed()`, `bar_h()`, `content_rect()`, `pointer()` |
-| `ctx.theme` | the live token table the look writes at every switch, under a generation: the token dict (rebuilt only when the generation moves), one token by its role id, the generation, the light flag, the theme's and variant's names (the reads every app is given, the floor); the verbs that change the look; and the Appearance page's (`docs/history/theming_2026-09.md` §9 phase 6 step 7): a change to the theme (landing in `custom`), what its rows show, CHROME SIZE, EDIT FILE, and NAME… (step 8: `custom` renamed into a theme of its own, and why a name will not do) | `appearance` | `colors()`, `token()`, `gen()`, `light()`, `name()`, `variant()`, `set()`, `set_variant()`, `change()`, `choices()`, `set_chrome_scale()`, `edit_file()`, `name_custom()`, `name_check()`, `set_pointer()` |
+| `ctx.theme` | the live token table the look writes at every switch, under a generation: the token dict (rebuilt only when the generation moves), one token by its role id, the generation, the light flag, the theme's and variant's names (the reads every app is given, the floor); the verbs that change the look; and the Appearance page's (`docs/history/theming_2026-09.md` §9 phase 6 step 7): a change to the theme (landing in `custom`), what its rows show, CHROME SIZE, EDIT FILE, and NAME… (step 8: `custom` renamed into a theme of its own, and why a name will not do) | `appearance` | `colors()`, `token()`, `gen()`, `light()`, `name()`, `variant()`, `set()`, `set_variant()`, `change()`, `choices()`, `names()`, `set_chrome_scale()`, `edit_file()`, `name_custom()`, `name_check()`, `set_pointer()` |
 | `ctx.files` | the USER-FILES store (#108), C rows over the layer in `native/moy_store/moy_ufiles.h`: named documents (`docs` is plain Markdown — `files/Documents/<name>.md`, the file's body IS the document), the trash (`delete()` puts an item there; with a true third argument, for a person who was asked, it removes one that can't go there), history sidecars, the image, cover and text codecs, provenance stamps; a grant made for a shared folder (a user app's) reaches the kinds in that folder alone | `files` | `readable()`, `ready()`, `begin()`, `end()`, `list()`, `count()`, `load()`, `save()`, `delete()`, `duplicate()`, `rename()`, `new_name()`, `trash_list()`, `restore()`, `move()`, `empty_trash()`, `history()`, `history_ops()`, `history_commit()`, `encode_image()`, `decode_image()`, `decode_cover()`, `encode_cover()`, `sig()`, `stamp()`, `encode_text()`, `decode_text()`, `provenance()` |
 | `ctx.carts` | the CART store: the live cart list, a new cart, a project's undo journal and its images | the shell | `readable()`, `ready()`, `begin()`, `end()`, `all()`, `can_journal()`, `slug()`, `create()`, `journal()`, `rescan()`, `hydrate()`, `images()`, `save_image()`, `encode_image()` |
 | `ctx.nav` | where the console goes next: another app, the Editor, a document, a run | `launch` | `open_app()`, `is_system_app()`, `projects()`, `edit()`, `open_image()`, `open_text()`, `edit_file()`, `play()`, `run_script()`, `cover()`, `cover_gen()` |

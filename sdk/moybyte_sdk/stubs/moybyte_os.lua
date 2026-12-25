@@ -16,6 +16,8 @@ function theme.name(...) end
 function theme.variant(...) end
 --- set_theme(name: str, variant: str?): the row theme.set; needs appearance
 function set_theme(...) end
+--- themes(): the row theme.names; needs appearance
+function themes(...) end
 files = {}
 --- files.ready(): the row files.ready; needs files
 function files.ready(...) end

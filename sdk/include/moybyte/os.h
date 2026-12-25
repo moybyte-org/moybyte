@@ -19,7 +19,7 @@ extern "C" {
 
 // The OS table this header was made from: a module built against it runs
 // on a console whose table has every row the module calls.
-#define MOY_OS_VERSION 144
+#define MOY_OS_VERSION 147
 
 // THE EVENT DESCRIPTOR (docs/os_2026-11/processes.md section 1, the service
 // model): the process's event queue, readable while a message is queued.
@@ -760,6 +760,39 @@ static inline int32_t moy_name(void *name, size_t name_cap) {
     return (int32_t)r;
 }
 
+int32_t __moy_os_key_make(const char *name, size_t name_len, void *key, size_t key_cap)
+    __attribute__((import_module("moybyte.os"), import_name("key_make")));
+static inline int32_t moy_key_make(const char *name, void *key, size_t key_cap) {
+    int32_t r = __moy_os_key_make(name, name ? __builtin_strlen(name) : 0, key, key_cap);
+    if (r < 0) {
+        errno = (int)-r;
+        return -1;
+    }
+    return (int32_t)r;
+}
+
+int32_t __moy_os_key_public(const char *name, size_t name_len, void *key, size_t key_cap)
+    __attribute__((import_module("moybyte.os"), import_name("key_public")));
+static inline int32_t moy_key_public(const char *name, void *key, size_t key_cap) {
+    int32_t r = __moy_os_key_public(name, name ? __builtin_strlen(name) : 0, key, key_cap);
+    if (r < 0) {
+        errno = (int)-r;
+        return -1;
+    }
+    return (int32_t)r;
+}
+
+int32_t __moy_os_key_shared(const char *name, size_t name_len, const char *peer, size_t peer_len, void *shared, size_t shared_cap)
+    __attribute__((import_module("moybyte.os"), import_name("key_shared")));
+static inline int32_t moy_key_shared(const char *name, const char *peer, void *shared, size_t shared_cap) {
+    int32_t r = __moy_os_key_shared(name, name ? __builtin_strlen(name) : 0, peer, peer ? __builtin_strlen(peer) : 0, shared, shared_cap);
+    if (r < 0) {
+        errno = (int)-r;
+        return -1;
+    }
+    return (int32_t)r;
+}
+
 int32_t __moy_os_clock(int32_t local)
     __attribute__((import_module("moybyte.os"), import_name("clock")));
 static inline int32_t moy_clock(int32_t local) {
@@ -901,6 +934,9 @@ int32_t moy_files_restore(const char *kind, const char *name, void *restored, si
 int32_t moy_menuitem(int32_t index, const char *label);   // moybyte.menuitem
 int32_t moy_match_digest(int32_t ticks, int32_t digest);   // moybyte.match_digest
 int32_t moy_dev_get(int32_t h, const char *what, void *value, size_t value_cap);   // moybyte.dev_get
+int32_t moy_key_make(const char *name, void *key, size_t key_cap);   // moybyte.key_make
+int32_t moy_key_public(const char *name, void *key, size_t key_cap);   // moybyte.key_public
+int32_t moy_key_shared(const char *name, const char *peer, void *shared, size_t shared_cap);   // moybyte.key_shared
 
 #endif // __wasm__
 

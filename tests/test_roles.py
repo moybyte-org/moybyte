@@ -144,7 +144,8 @@ def test_the_doors_shell_rows_take_their_servers_arguments():
         params = list(inspect.signature(getattr(servers[role], verb)).parameters.values())[2:]
         assert len(params) >= len(kinds), (name, kinds)
         for p, k in zip(params, kinds):
-            assert (p.default is not inspect.Parameter.empty) == (k == "o"), (name, p.name, k)
+            if p.name != "cap":         # an answer's room: a face that names none gets a list
+                assert (p.default is not inspect.Parameter.empty) == (k == "o"), (name, p.name, k)
         assert all(p.default is not inspect.Parameter.empty for p in params[len(kinds):]), name
 
 

@@ -673,6 +673,28 @@ static int u_check_143(const moy_u_space_t *u, int32_t h, const char *what, void
         && U_BUF(value, u_n((size_t)value_cap, 1), MOY_U_W);
 }
 
+// 144 moy_key_make
+_Static_assert(U_REGS(const char *) + U_REGS(void *) + U_REGS(size_t) <= 7, "moy_key_make's registers");
+static int u_check_144(const moy_u_space_t *u, const char *name, void *key, size_t key_cap) {
+    return U_STR(name)
+        && U_BUF(key, u_n((size_t)key_cap, 1), MOY_U_W);
+}
+
+// 145 moy_key_public
+_Static_assert(U_REGS(const char *) + U_REGS(void *) + U_REGS(size_t) <= 7, "moy_key_public's registers");
+static int u_check_145(const moy_u_space_t *u, const char *name, void *key, size_t key_cap) {
+    return U_STR(name)
+        && U_BUF(key, u_n((size_t)key_cap, 1), MOY_U_W);
+}
+
+// 146 moy_key_shared
+_Static_assert(U_REGS(const char *) + U_REGS(const char *) + U_REGS(void *) + U_REGS(size_t) <= 7, "moy_key_shared's registers");
+static int u_check_146(const moy_u_space_t *u, const char *name, const char *peer, void *shared, size_t shared_cap) {
+    return U_STR(name)
+        && U_STR(peer)
+        && U_BUF(shared, u_n((size_t)shared_cap, 1), MOY_U_W);
+}
+
 int moy_os_check(const moy_u_space_t *u, uint32_t row, const uint32_t *a) {
     u_check_fn *fn;
     switch (row) {
@@ -772,6 +794,9 @@ int moy_os_check(const moy_u_space_t *u, uint32_t row, const uint32_t *a) {
     case 137: fn = (u_check_fn *)(void *)u_check_137; break;
     case 141: fn = (u_check_fn *)(void *)u_check_141; break;
     case 143: fn = (u_check_fn *)(void *)u_check_143; break;
+    case 144: fn = (u_check_fn *)(void *)u_check_144; break;
+    case 145: fn = (u_check_fn *)(void *)u_check_145; break;
+    case 146: fn = (u_check_fn *)(void *)u_check_146; break;
     default: return 1;
     }
     return fn(u, a[0], a[1], a[2], a[3], a[4], a[5], a[6]);

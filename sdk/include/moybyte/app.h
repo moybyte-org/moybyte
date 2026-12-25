@@ -17,7 +17,7 @@
 extern "C" {
 #endif
 
-#define MOYBYTE_APP_VERSION 144
+#define MOYBYTE_APP_VERSION 147
 
 #define MOYBYTE_APP_IMPORT(name) __attribute__((import_module("moybyte.app"), import_name(#name)))
 
@@ -37,6 +37,8 @@ int32_t theme_set(const char *name, uint32_t name_n, const char *variant,
 // theme.set_variant: appearance
 int32_t theme_set_variant(const char *variant,
                           uint32_t variant_n) MOYBYTE_APP_IMPORT(theme_set_variant);
+// theme.names: appearance
+int32_t theme_names(void *names, uint32_t names_cap) MOYBYTE_APP_IMPORT(theme_names);
 // theme.edit_file: appearance
 int32_t theme_edit_file(void) MOYBYTE_APP_IMPORT(theme_edit_file);
 // files.readable: files
@@ -212,6 +214,16 @@ int32_t moybyte_aes_ccm_open(const void *key, uint32_t key_n, const void *sealed
                              uint32_t plain_cap) MOYBYTE_APP_IMPORT(moybyte_aes_ccm_open);
 // moybyte.name
 int32_t moybyte_name(void *name, uint32_t name_cap) MOYBYTE_APP_IMPORT(moybyte_name);
+// moybyte.key_make
+int32_t moybyte_key_make(const char *name, uint32_t name_n, void *key,
+                         uint32_t key_cap) MOYBYTE_APP_IMPORT(moybyte_key_make);
+// moybyte.key_public
+int32_t moybyte_key_public(const char *name, uint32_t name_n, void *key,
+                           uint32_t key_cap) MOYBYTE_APP_IMPORT(moybyte_key_public);
+// moybyte.key_shared
+int32_t moybyte_key_shared(const char *name, uint32_t name_n, const char *peer, uint32_t peer_n,
+                           void *shared,
+                           uint32_t shared_cap) MOYBYTE_APP_IMPORT(moybyte_key_shared);
 // moybyte.clock
 int32_t moybyte_clock(int32_t local) MOYBYTE_APP_IMPORT(moybyte_clock);
 // moybyte.lobby

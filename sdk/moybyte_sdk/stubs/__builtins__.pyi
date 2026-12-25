@@ -6,6 +6,9 @@ from typing import Any
 def set_theme(*args: Any, **kwargs: Any) -> Any:
     """set_theme(name: str, variant: str?): the row theme.set; needs appearance"""
 
+def themes(*args: Any, **kwargs: Any) -> Any:
+    """themes(): the row theme.names; needs appearance"""
+
 def open_app(*args: Any, **kwargs: Any) -> Any:
     """open_app(id: str): the row nav.open_app; needs launch or front"""
 
@@ -77,5 +80,3 @@ class _clipboard:
 clipboard: _clipboard
 
 open_editor: Any   # files
-
-themes: Any   # appearance

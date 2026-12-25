@@ -1040,9 +1040,9 @@ def test_every_handle_the_prelude_consumes_is_registered(w):
     `files` permission, so its trampolines exist only for a cart that earned
     it and the prelude guards its whole block on their presence. Asserted in
     both states below rather than exempted, because "registered when granted"
-    is the actual invariant and a rename would still break it. The app names
-    that read the Python face's tables (`__themes`, `__files_badge`) are gated
-    the same way, on the role their permission names, and `__net_send` on
+    is the actual invariant and a rename would still break it. The app name
+    that reads the Python face's table (`__files_badge`) is gated
+    the same way, on the role its permission names, and `__net_send` on
     `multiplayer` (`net` in the namespace)."""
     from runtime.lua_ext import prelude_handles
 
@@ -1058,7 +1058,7 @@ def test_every_handle_the_prelude_consumes_is_registered(w):
                "__scene_names", "__scene_rows", "__draw_scene", "__backdrop"}
     wanted = set(re.findall(r"__\w+", "".join(prelude_handles()))) - fields - natives
     gated = {n for n in wanted
-             if n.startswith("__ed_") or n in ("__themes", "__files_badge", "__net_send")}
+             if n.startswith("__ed_") or n in ("__files_badge", "__net_send")}
     assert gated, "the editor handles vanished from the prelude"
     # `__moybyte_call` is the run's `moybyte` table's, which its C takes
     # (moycore.own, native/moycore/moycore_moybyte.h), never the prelude's.
@@ -1105,7 +1105,7 @@ def test_the_app_tables_are_registered_for_a_run_holding_their_roles(w):
                      prefs=object(), set_theme=lambda name: None,
                      open_app=lambda app_id: False))
     reg = w.core.registered
-    assert {"__themes", "__files_badge"} <= set(reg)
+    assert "__files_badge" in reg
     assert not {"themes", "files", "prefs", "set_theme", "open_app"} & set(reg)
 
 

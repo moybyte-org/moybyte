@@ -924,7 +924,7 @@ STORIES = {
         (("moybyte.status_state", R(0), 2), "ABSENT"),
         (("moybyte.status_remove", R(0)), "ABSENT"),
     )),
-    "an app's own keys": (("python", "lua"), (), (
+    "an app's own keys": (("python", "lua", "wasm", "wasi", "elf"), (), (
         (("moybyte.key_public", "ada"), None),
         (("moybyte.key_make", "ada"), ANY),
         (("moybyte.key_make", "ada"), R(1)),
