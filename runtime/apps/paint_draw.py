@@ -18,6 +18,7 @@ binding them, so either may load first. MicroPython-safe; a frame allocates
 nothing here that it did not before.
 """
 
+import open_guard
 import ui_draw as _ui_draw
 import ui_font as _ui_font
 from artwork import colour_name
@@ -465,7 +466,7 @@ class PaintDraw:
         dot = _dot()
         q = self._scale()
         z = ("Fit, " + _scale_word(q)) if self.zoom == FIT else _scale_word(q)
-        state = "saved" if not self._unsaved else "changed"
+        state = open_guard.saved_word() if not self._unsaved else "changed"
         if not self._art.editable():
             state = "only to look at"
         return TOOLS[self.tool][2] + dot + "size %d" % self.size() + dot + z + dot + state

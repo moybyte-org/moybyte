@@ -43,6 +43,7 @@ Autosave (#108): a drawing persists on an idle debounce, a kid never saves;
 the first save of a new drawing says its name in a toast.
 """
 
+import open_guard
 import ui_font as _ui_font
 import uitree as ui
 import uitree_app
@@ -925,8 +926,10 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
         d = self.doc
         if art.save(d.pix, d.W, d.H):
             self._opened = self._pointer()
+            open_guard.wrote()
             if self._first_save:
-                self._say("Saved " + shown(art.doc_name()))
+                word = "Saving " if open_guard.owes() else "Saved "
+                self._say(word + shown(art.doc_name()))
             self._first_save = False
             self._unsaved = False
             self._idle = 0.0

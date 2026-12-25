@@ -519,6 +519,7 @@ class EditorHandle:
         self.ed.dirty = False
         self._unsaved = False
         self._edit_ms = None
+        open_guard.wrote()
         self._commit_history()
         return (True, self._badge)
 

@@ -57,6 +57,7 @@ import host_api
 import layout_base
 import moy_carts
 import moy_catalogue
+import open_guard
 import page_link
 import web_canvas
 import web_input
@@ -479,6 +480,8 @@ def boot(carts_root=web_vfs.CARTS, cart=None, width=320, height=240,
     # The page around the console: its asks and its word (page_link.py). A
     # page a console serves plays a cart on that console's glass too.
     ws.page = page_link.PageLink(served=_S.get("store_mode") == "board", play=open_cart)
+    # ...whose console has the files: a save here is "saving" until it answers.
+    open_guard.page_store(_S.get("store_mode") == "board")
     # What the page's next start plays (page_core.html's THE START): this
     # console's splash, its Boot animation switch and the volume its chime
     # plays at, which the boot's settings applied before the page was here to
@@ -937,7 +940,6 @@ def edit_cart(name, tab=None):
         _S["exit"]()              # the REAL exit (kiosk wraps ws.spine.exit_to_caller)
     ok = _select_cart(name)
     if ok:
-        import open_guard
         held = open_guard.held_elsewhere(ws, ws.launcher.selected())
         if held is not None:
             # the Editor refuses it and its notice says why (open_guard.refuse)
@@ -1256,7 +1258,14 @@ def _step(dt, played):
     turned = (shape != _SHAPE[0] or fam != _SHAPE[1] or large != _SHAPE[2]
               or fill != _SHAPE[3])
     _SHAPE[0], _SHAPE[1], _SHAPE[2], _SHAPE[3] = shape, fam, large, fill
-    unsaved = 0 if ws.history.edit_ms is None else 1
+    # An edit the Editor has not written yet, or a save on its way to the
+    # console that keeps this page's files.
+    if ws.history.edit_ms is not None:
+        _EDITING[0] = True
+    elif _EDITING[0]:
+        _EDITING[0] = False
+        open_guard.wrote()
+    unsaved = 1 if _EDITING[0] or open_guard.owes() else 0
     owed = unsaved != _UNSAVED[0]
     _UNSAVED[0] = unsaved
     spot = ws.input_policy.text_row("Paste") if page is not None else None
@@ -1340,6 +1349,7 @@ _ZOOM = [None]
 # Whether an Editor edit waited for its autosave at the last frame
 # (`unsaved` in the JSON of a frame where it turned: the page's guard).
 _UNSAVED = [0]
+_EDITING = [False]
 # Where a held finger's menu shows its Paste row (`InputPolicy.text_row`),
 # `paste_at` in a frame's JSON where it moved, 0 once it is gone: a browser
 # hands its clipboard over only inside a tap's own handler, so the page reads
@@ -1861,7 +1871,16 @@ def sync_poll_json():
         if body:
             _S["sync_took"] = w.root_id
             return body
+    _settled(True)              # nothing left to send: the console has it all
     return ""
+
+
+def _settled(kept):
+    """The console has, or will not have, what this page saved: the word an
+    app has for it (open_guard.saved_word) is drawn again."""
+    ws = _S.get("ws")
+    if open_guard.settled(kept) and ws is not None:
+        ws.mark_dirty()
 
 
 def sync_kept_json():
@@ -1992,6 +2011,12 @@ def sync_ack(ok, answer=None):
     w = watchers.get(_S.get("sync_took") or moy_sync.CARTS_ROOT_ID)
     if w is not None:
         w.ack(bool(ok), answer)
+    if ok and answer:
+        try:
+            if json.loads(answer).get("err"):
+                _settled(False)
+        except ValueError:
+            pass
     if ok:
         _S["sync_acked"] = _S.get("sync_acked", 0) + 1
     return ""
@@ -2009,6 +2034,7 @@ def sync_busy(last):
     if w is None:
         return ""
     if last:
+        _settled(False)
         return str(w.drop())
     w.ack(False)
     return "1" if w.smaller() else ""
@@ -2017,14 +2043,12 @@ def sync_busy(last):
 def open_json():
     """THE TWO WRITERS (runtime/system/open_guard.py): what this page holds
     open, as the body of its POST /open to the board that serves it."""
-    import open_guard
     return open_guard.page_holds(_S["ws"])
 
 
 def open_said(text):
     """The board's answer to POST /open: what it holds open, which this
     page's Editor opens read-only."""
-    import open_guard
     open_guard.board_said(text)
     return ""
 
@@ -2039,6 +2063,7 @@ def sync_off():
     settled at boot: no files store in the VFS means no files watcher, so
     nothing ever probes for a files endpoint that would 404."""
     _S["watchers"] = {}
+    _settled(False)
     return ""
 
 

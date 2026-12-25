@@ -1433,6 +1433,7 @@ class StorybookAppLayer(uitree_app.app_layer("storybook", "Storybook", build)):
         st.dirty = False
         self._edited_at = None
         _v, err = self._files.save(KIND, st.name + "/" + DOC, D.write(st.doc))
+        open_guard.wrote()
         if err is not None:
             st.dirty = True
             self._say("This story can't be saved here", "warn")

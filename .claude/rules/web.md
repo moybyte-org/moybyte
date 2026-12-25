@@ -671,6 +671,10 @@ nor those docs will warn you about:
   the same way (`open_guard.hold`, by the app that opens it): the other
   side's Notes and Storybook refuse it with a notice, and its Paint shows it
   only to look at. The side that opened first keeps it.
+  A page's save lands in the page first and reaches the console with the next
+  push, so an app calls it by `open_guard.saved_word()`: "saving" until a
+  sweep finds nothing left to send, NOT_KEPT once the console refused it, and
+  the page asks before its tab closes meanwhile.
   The switch is the kernel's (`native/moy_net/moy_webconsole.c`)
   and **a start never waits**: it returns JOINING, the frame's poll binds once
   the WiFi driver's link has an address (the kernel dials the network it kept),

@@ -19,6 +19,10 @@ it reaches the C; in the page the worker carries both lists.
   hold(who, kind, name)     `who` has that document open: None, or why it may
                             only be read (the other side has it)
   drop(who)                 ...and has let it go
+  wrote()                   a save was made: in the page, the console owes
+                            its answer for it
+  saved_word()              what to call that save: "saved", "saving" while
+                            the console has not taken it, or NOT_KEPT
   held_here(folder)         whether this side holds the cart folder open
   tick(ws)                  this side's holds brought to what is open now
   page_holds(ws)            the page's holds, as the worker's POST /open body
@@ -51,6 +55,11 @@ _web_opens = getattr(_N, "web_opens", None)
 # this side's holds as the C last took them (a board), or as the page holds
 # them; and, in the page, the board's as its last answer said
 _held = {"mine": (), "board": (), "cart": None}
+NOT_KEPT = "not saved on the console"
+# The page's saves the console has not answered for: None on a board, whose
+# store is its own; "" with none owed, "saving", or NOT_KEPT (a refusal, until
+# the next save). `web_boot` settles it.
+_owed = [None]
 _docs = {}                      # who -> the document it has open, its path
 
 
@@ -100,6 +109,33 @@ def doc_path(kind, name):
             if f.lower() == kind[6:]:
                 folder = f
     return FILES + folder + "/" + name if folder else None
+
+
+def page_store(on=True):
+    """This side is a page whose files a console keeps (web_boot)."""
+    _owed[0] = "" if on else None
+
+
+def wrote():
+    if _owed[0] is not None:
+        _owed[0] = "saving"
+
+
+def owes():
+    """Whether a save is still on its way to the console."""
+    return _owed[0] == "saving"
+
+
+def settled(kept=True):
+    """The console answered for what was owed; True when the word changed."""
+    if _owed[0] != "saving":
+        return False
+    _owed[0] = "" if kept else NOT_KEPT
+    return True
+
+
+def saved_word():
+    return _owed[0] or "saved"
 
 
 def new_who():
