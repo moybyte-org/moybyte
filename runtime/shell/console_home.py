@@ -28,7 +28,6 @@ from chrome import NAMES
 import scheduler as _scheduler
 import cron as _cron
 import moy_carts as _moy_carts
-from achievements import is_proc as _is_ach_proc
 from moy_store_base import needs_why as _needs_why
 from player_fit import touches as _touches
 import layout_base as _lb
@@ -514,13 +513,12 @@ class Home:
         else:
             hidden = getattr(ws.wm, "HIDDEN_APPS", ())
             apps = [a for a in apps if a.id not in hidden]
-        out = []
-        for app in apps:
-            for c in carts:
-                if app.is_app(c):
-                    out.append((app, c))
-                    break
-        return out
+        rides = {}
+        for c in carts:
+            app = ws.spine.app_of(c)
+            if app is not None and app.id not in rides:
+                rides[app.id] = c
+        return [(app, rides[app.id]) for app in apps if app.id in rides]
 
     def home_key(self):
         """The HOME key (owner, 2026-10-13: back out one level, everywhere).
@@ -578,8 +576,9 @@ class Home:
         if not keep:
             ws.run.project.cart = None
             # #66 fragmentation fix: ns = None alone kept the world alive through
-            # player.update's closure; release clears the dict in place + collects.
-            ws.run.player.release_world()
+            # player.update's closure; release clears the dict in place, and the
+            # collect waits for the home to stand still.
+            ws.run.player.release_world(later=True)
             ws.run.close_audio()    # the next run's start opens its own
             # #66 pin-field fix (the repeat-run CLIFF's other half): going HOME drops
             # the whole workspace. The fat cart re-slims NOW (not at the next open --
@@ -902,28 +901,13 @@ class Home:
         under make_system_api and this filter comes back out.
 
         Deliberately narrow: only carts an app CLAIMS as its identity are hidden
-        (the same is_app() check the desk icons and launcher dispatch use), so a
+        (the same check the desk icons and launcher dispatch use), so a
         kid-made cart of type "app" -- which no shell app claims -- still shows.
         Note this departs from shell_ux_v1's "everything is editable"; the spec
         line is right again once #181 lands. The achievements process's cart
         is the console's own as well (docs/os_2026-11/processes.md §8)."""
         ws = self.ws
-        carts = [c for c in carts if c.get("type") != "theme" and not _is_ach_proc(c)]
-        apps = getattr(ws, "app_layers", ())
-        if apps:
-            keep = []
-            for c in carts:
-                claimed = False
-                for _app in apps:
-                    try:
-                        if _app.is_app(c):
-                            claimed = True
-                            break
-                    except Exception:  # noqa: BLE001 -- a bad claim never hides a cart
-                        pass
-                if not claimed:
-                    keep.append(c)
-            carts = keep
+        carts = [c for c in carts if c.get("type") != "theme" and not ws.spine.is_system_app(c)]
         first = [c for c in carts if _folder(c) == STARTER]
         return [self.new_card()] + first + [c for c in carts if c not in first]
 

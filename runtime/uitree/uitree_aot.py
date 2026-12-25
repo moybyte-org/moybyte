@@ -8,7 +8,8 @@ class, input kind, desk or handheld and font scale a page answers to is a
 template or condition the engine evaluates at draw. So a lowered page is a
 function of its module's code alone, and the variant key is empty (`VARIANT`).
 
-`BLOBS` maps a page ("module.function") to its blob: the image's frozen
+`BLOBS` maps a page ("module.function", or a cart's by the text its main
+is: `cart_key`) to its blob: the image's frozen
 `uitree_pages` module where one was staged, else none, and a page with no
 blob builds on the device as before (an image leaves out the function of a
 page whose blob it holds and no device builds: `tools/uitree_compile.py`'s
@@ -26,6 +27,7 @@ it is.
 
 import sys
 
+import moy_mem as _mem
 import uitree as S
 
 VARIANT = ""
@@ -58,7 +60,36 @@ def key(fn):
 
 
 def blob_for(fn):
-    return BLOBS.get(key(fn)) if BLOBS else None
+    """The image's blob of a page of its own modules; a cart's is its
+    source's (`cart_blob`), whatever its id reads as."""
+    return BLOBS.get(key(fn)) if BLOBS and not _module(fn).startswith("cart:") else None
+
+
+def cart_key(n, crc):
+    """What a cart's root page is filed under: its main's length and crc32,
+    so an edited main, or another version's, names no blob."""
+    return "cart:%d:%08x" % (n, crc)
+
+
+def cart_blob(n, crc):
+    """The blob of the root page of the cart whose main is `n` bytes of
+    crc32 `crc`, where the image has one (`tools/uitree_compile.py` compiles
+    the carts it is seeded with)."""
+    return BLOBS.get(cart_key(n, crc)) if BLOBS else None
+
+
+class Names:
+    """A cart's namespace read as the module its page's functions are
+    named in: a board runs a cart as no module."""
+
+    def __init__(self, ns):
+        self._ns = ns
+
+    def __getattr__(self, name):
+        ns = self._ns
+        if name in ns:
+            return ns[name]
+        raise AttributeError(name)
 
 
 def _u32(b, at):
@@ -126,8 +157,10 @@ def pack(blob):
 
 def unpack(packed):
     """A packed blob (`pack`) whole again: one buffer of the length its
-    header names, filled as it inflates. A bare blob, the length its header
-    names already, is itself."""
+    header names, filled as it inflates, a `moy_mem.buf` the load gives back
+    (`_load`): the Handbook's page is 54 KB, which the gc heap had no run for,
+    so its open waited for a collection and grew the heap. A bare blob, the
+    length its header names already, is itself."""
     n = _u32(packed, 20)
     if len(packed) == n:
         return packed
@@ -141,7 +174,7 @@ def unpack(packed):
         import io
         src = io.BytesIO(packed)
         src.seek(32)
-        out = bytearray(n)
+        out = _mem.buf(n)
         out[:32] = packed[:32]
         mv = memoryview(out)
         got, z = 32, deflate.DeflateIO(src, deflate.RAW, WBITS)
@@ -300,14 +333,17 @@ def _load(eng, x, blob, packed, f, tb):
         bound = [acts[a] for a in f["A"]]
     except KeyError as e:
         raise Refused("no action %r: the blob names one the module does not declare" % e.args[0])
-    mod = sys.modules[_module(eng.pages[0])]
+    mod = eng.home()
     draws = {}
     for node, name in f["D"].items():
         fn = getattr(mod, name, None)
         if fn is None:
             raise Refused("canvas %d: no draw %r in %s" % (node, name, mod.__name__))
         draws[node] = fn
-    r = x.load(unpack(blob) if packed else blob, eng._page_id(), VARIANT)
+    whole = unpack(blob) if packed else blob
+    r = x.load(whole, eng._page_id(), VARIANT)
+    if type(whole) is _mem.Buf:
+        _mem.free(whole)            # the store holds its own copy
     if r < 0:
         raise Refused(x.error())
     eng._slot, eng._aidx = slot, aidx

@@ -51,6 +51,7 @@ is the code line-height for the crash panel, imported from the code editor leaf
 test load).
 """
 
+import gc
 import sys as _sys
 import chrome_ops as _ch
 
@@ -261,6 +262,7 @@ def _no_heap_stats():
 from scheduler import allocated as _allocated, ALLOC_WRAP as _ALLOC_WRAP
 import code_area as _code_area          # a compiled Python cart's code (#320)
 from crash_guard import cart_proof as _cart_proof
+_GC_COUNTS = hasattr(gc, "since")        # (`Workstation.heap_tidy`'s count)
 from binascii import crc32 as _crc32
 try:
     from moy_kernel import end_irqs as _end_irqs, threads as _threads
@@ -396,6 +398,8 @@ class Player(PlayerDiag):
                                       # window resize / font-scale change re-runs it and a
                                       # steady frame costs one tuple compare
         self._app_id = None           # the crash guard's key for this run (#160), or None
+        self._code_sig = None         # its compiled code's signature, taken for the guard (`_gate_spec`)
+        self.main_text = None         # main's text while a run of it starts, None for its compiled copy's
         # The run's permissions (runtime/shell/app_perms.py): the manifest's
         # granted ones and its absent ones.
         self.granted = ()
@@ -850,7 +854,7 @@ class Player(PlayerDiag):
         # radio-off.
         self.ws.spine.wifi_release("cart", 0)
 
-    def release_world(self):
+    def release_world(self, later=False):
         """Drop the dead run's WORLD at EXIT, not at the next start (#66 the
         repeat-run fragmentation fix, glass-fingerprinted 2026-07-10): the ns
         used to linger until the NEXT cart's start() -- go_home() nulled ws.ns
@@ -862,7 +866,11 @@ class Player(PlayerDiag):
         three other carts, with an IDENTICAL live set. Clearing the ns dict IN
         PLACE breaks the globals for every retained function ref; the layer
         reclaim + collect leave a compact heap for the next build. Idempotent;
-        safe on the crash path (the error panel reads cart_error, never ns)."""
+        safe on the crash path (the error panel reads cart_error, never ns).
+
+        `later`: a person waits for what the exit shows, so the collect is
+        owed (`Workstation.heap_tidy`): the still screen's, or the next run's
+        start's, whichever comes first."""
         self.front = False
         self._front_want = False
         self._drop_cards(True)
@@ -1009,11 +1017,10 @@ class Player(PlayerDiag):
             except Exception:  # noqa: BLE001
                 pass
         if had_world:
-            try:
-                import gc
+            if later and _GC_COUNTS:
+                self.ws.heap_owed = True
+            else:
                 gc.collect()       # off the play path: the run just ended
-            except Exception:  # noqa: BLE001
-                pass
             if self._diag_enabled():
                 self._diag_frag()  # #66: the heap the NEXT cart inherits
             self._diag_sram()      # #211: the internal SRAM the run just had
@@ -1094,6 +1101,8 @@ class Player(PlayerDiag):
         `playtest`, the author's own Play in the Editor, which runs it with the
         notice said over its first frames."""
         ws = self.ws
+        if ws.heap_owed:
+            ws.heap_tidy()      # the last run's world, still on the heap (`release_world`)
         self._run_seq += 1
         self._playtest = playtest
         self._left = False
@@ -1304,6 +1313,7 @@ class Player(PlayerDiag):
             src = _carts.source_text(cart)
         if not mpy and src is not None and self._saves_now(cart, src):
             mpy = self._save_copy(project, src, ns)
+        self.main_text = None if mpy else src
         if mpy:
             code, t_compile_native, _ckey, _csig = None, 0, None, None
         else:
@@ -1403,7 +1413,7 @@ class Player(PlayerDiag):
         t5 = _ticks_ms()
         if mpy:
             try:
-                self.code = _code_area.run(cart, ns)
+                self.code = _code_area.run(cart, ns, self._code_sig)
             except ValueError as exc:
                 # A copy the loader refuses as another VM's, before
                 # any of it ran: main's source runs in its place.
@@ -1412,7 +1422,8 @@ class Player(PlayerDiag):
                 print("Moybyte code: %s's copy is another console's: its source runs"
                       % (cart.get("id") or cart.get("title")))
                 _code_area.drop_copy(cart)
-                code = compile(_carts.source_text(cart), "<cart>", "exec")
+                self.main_text = _carts.source_text(cart)
+                code = compile(self.main_text, "<cart>", "exec")
                 self.code = _code_area.run_source(
                     cart, lambda: exec(code, ns), ws.with_sd)
         else:
@@ -1441,6 +1452,7 @@ class Player(PlayerDiag):
         self._hook = None
         if self.ui is not None and _tree.wants(cart):
             self.tree = _tree.CartTree(self, ns)
+        self.main_text = None
         return t6
 
     def follow_buttons(self):
@@ -1613,6 +1625,7 @@ class Player(PlayerDiag):
         extensions, the canvas size, a user app's manifest and crash guard --
         binding the run's canvas on the way. Returns the refusal text, or None
         when the cart may start."""
+        self._code_sig = None
         # Required-extension gate (moy SPEC.md 10): a cart listing an extension
         # this build doesn't implement is refused cleanly -- the normal error
         # panel -- instead of crashing partway into a frame on a missing verb.
@@ -1673,7 +1686,9 @@ class Player(PlayerDiag):
             self._app_id = ws.spine.app_cart_id(cart)
             self._app_drawn = False
             self._boundary = 0 if draws_in_look(cart) else 1
-            if not ws.app_guard.arm(self._app_id, _cart_proof(cart)):
+            if _code_area.runs(cart):
+                self._code_sig = _code_area.signature(cart)
+            if not ws.app_guard.arm(self._app_id, _cart_proof(cart, self._code_sig)):
                 self._write_behind()
                 self._app_id = None
                 return ("app turned off after %d crashes - EDIT it"

@@ -60,8 +60,9 @@ moybyte_patch_map_cache_for_repr_c
 # Size-class run hints for gc_alloc (#66): every console board takes it; the
 # lib and tools/patch_gc_run_hints.py say why, and the verdict is per board.
 moybyte_patch_gc_run_hints
-# The gc meters (gc.pauses, gc.areas): every console board takes them, for
-# the PERF line's gc= field and the dev channel's `heapcaps` word.
+# The gc meters (gc.pauses, gc.areas, gc.since): every console board takes them,
+# for the PERF line's gc= field, the dev channel's `heapcaps` word and when the
+# console collects (`Workstation.heap_tidy`).
 moybyte_patch_gc_meters
 # The mark rejects a word outside the heap's areas before it walks them:
 # every board takes it (tools/patch_gc_ptr_bounds.py, #363).
@@ -89,15 +90,18 @@ moybyte_patch_fatfs_names
 # A found extensible built-in enters sys.modules: every board takes it,
 # and tools/patch_import_cache.py carries the measurement.
 moybyte_patch_import_cache
+# The firmware's qstr pools are sorted by hash and searched by it: every board
+# takes it, and tools/patch_qstr_hash_order.py carries the measurement.
+moybyte_patch_qstr_hash_order
 # A hash map grows at three quarters full: every console board takes it, and
 # tools/patch_map_load.py carries the measurement.
 moybyte_patch_map_load
 # A world's actor is a value (tools/patch_actor_value.py): every console takes it.
 moybyte_patch_actor_value
-# DECLINED moybyte_patch_thread_state_tls -- the VM's thread state as a
-# `__thread` variable. Measured on the P4s (RISC-V), where the TLS slot's
-# lookup was ~5% of an Editor frame; on this Xtensa board it is unmeasured,
-# and a board takes it when a profile here shows the same path.
+# The VM's thread state is a `__thread` variable, not a FreeRTOS TLS slot
+# whose lookup masks interrupts: tools/patch_thread_state_tls.py carries the
+# measurement.
+moybyte_patch_thread_state_tls
 # The gc heap's areas are the PSRAM ledger's (native/moy_kernel/memory_budget.md
 # section 4.2): pages where they can be, the reserve kept for the C side.
 moybyte_patch_gc_ledger

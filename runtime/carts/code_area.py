@@ -344,15 +344,16 @@ def installed(cart, sig=None):
     return None
 
 
-def install(cart):
+def install(cart, sig=None):
     """`cart`'s code written into the area -- the one writer -- and its
     offset; None where there is no area or no room for it. An extent of
     the same cart at another signature is dropped once the new one is down;
     a full area drops the oldest extents no running cart pins until it fits
-    or nothing is left to drop."""
+    or nothing is left to drop. `sig`: the signature, where the caller has
+    just taken it (it reads every code file whole)."""
     if _code is None or not wants(cart) or _code.area() is None:
         return None
-    key, sig = key_of(cart), signature(cart)
+    key, sig = key_of(cart), signature(cart) if sig is None else sig
     if key is None or sig is None:
         return None
     at = installed(cart, sig)
@@ -438,6 +439,7 @@ class Running:
 
     def __init__(self, at, where, mount=None, lib=None):
         Running.starting = self
+        self.src = None         # the main it was compiled from: (length, crc32), a copy's trailer's
         self.at = at
         self.where = where
         self.mount = mount
@@ -479,13 +481,14 @@ def abandon():
         Running.starting.release()
 
 
-def run(cart, ns):
+def run(cart, ns, sig=None):
     """`cart`'s main.mpy run with `ns` as its namespace. Installs the code
-    first when the area has room for it and it is not there yet. Its Running.
+    first when the area has room for it and it is not there yet (`sig`:
+    `install`'s). Its Running.
     Raises ImportError where this console cannot run an `.mpy` (a host)."""
     if _code is None:
         raise ImportError("this console runs no compiled Python cart")
-    at = install(cart)
+    at = install(cart, sig)
     got = run_at(at, ns, _source_lib(cart)) if at is not None else None
     if got is not None:
         return got
@@ -496,6 +499,8 @@ def run(cart, ns):
         run.lib = cart["path"] + "/" + LIB
         sys.path.insert(0, run.lib)
     try:
+        with open(cart["path"] + "/" + files[0], "rb") as f:
+            run.src = _named(f)
         _code.run(cart["path"] + "/" + files[0], ns)
     except BaseException:
         run.release()
@@ -520,6 +525,17 @@ def run_source(cart, main, gate):
         run.release()
         raise
     return run.ran()
+
+
+def _named(f):
+    """The main the `.mpy` open at `f` was compiled from, (length, crc32),
+    by its trailer; None for a compiled cart's, which has none. `f` is left
+    at its start."""
+    import struct
+    f.seek(-TRAILER, 2)
+    n, crc, _flags, magic = struct.unpack("<III4s", f.read(TRAILER))
+    f.seek(0)
+    return (n, crc) if magic == b"MOYS" else None
 
 
 def _source_lib(cart):
@@ -553,7 +569,9 @@ def run_at(at, ns, lib=None):
         elif lib is not None:
             run.lib = lib
             sys.path.insert(0, run.lib)
-        _code.run(fs.open(MAIN, "rb"), ns)
+        f = fs.open(MAIN, "rb")
+        run.src = _named(f)
+        _code.run(f, ns)
     except BaseException:
         run.release()
         raise

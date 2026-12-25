@@ -66,6 +66,9 @@ moybyte_patch_stack_margin
 # DECLINED moybyte_patch_fatfs_close -- no FAT file to close, for that reason.
 # DECLINED moybyte_patch_fatfs_names -- no FAT name, for that reason.
 moybyte_patch_import_cache
+# The firmware's qstr pools are sorted by hash and searched by it: every board
+# takes it, and tools/patch_qstr_hash_order.py carries the measurement.
+moybyte_patch_qstr_hash_order
 # machine.PWM takes its LEDC channels and timers from the kernel's book: every
 # board that links moy_kernel takes it.
 moybyte_patch_pwm_ledc_book
@@ -86,8 +89,8 @@ moybyte_patch_gc_split_reserve
 # session's work had left this one heap, splitting its free run.
 moybyte_patch_lwip_pcb_pool
 
-# DECLINED moybyte_patch_thread_state_tls -- measured on the P4s for an Editor
-#    frame; this board has no frame (the XIAO's reason).
+# DECLINED moybyte_patch_thread_state_tls -- measured for a console's frame;
+#    this board has none (the XIAO's reason).
 # DECLINED moybyte_patch_repr_c -- a cart interpreter's float tax; no cart runs
 #    here (the XIAO's reason).
 # DECLINED moybyte_patch_map_cache_for_repr_c -- REPR_C's consequence, and this

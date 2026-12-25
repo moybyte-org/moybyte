@@ -227,6 +227,8 @@ class CEngine(Engine):
 
     PLACED = False          # the page is stacked by the engine's layout (uit_set_placed)
     _dues = None            # a work's name -> its due= in the store (`uit_expr`), where the app has works
+    compiled = None         # a cart's root page's blob, which its host found (`uitree_aot.cart_blob`)...
+    names = None            # ...and the names its functions are found by (`uitree_aot.Names`)
     _band_extra = ""        # the items its host adds to the band before Back, NUL-separated
     _role_ev = 0            # the key event the last frame's keys held (a role key fires on a press)
     th = None               # the theme's colours the last frame drew in
@@ -306,7 +308,7 @@ class CEngine(Engine):
         """The first page's compiled blob (uitree_aot), where the image has
         one: the store filled with no declaration, build or lowering call. A
         blob this front end does not take is said once and the page built."""
-        blob = _aot.blob_for(self.pages[0])
+        blob = self.compiled if self.compiled is not None else _aot.blob_for(self.pages[0])
         if blob is None:
             return False
         try:
@@ -316,6 +318,11 @@ class CEngine(Engine):
             return False
         self._lowered, self._loaded = self.pages[0], True
         return True
+
+    def home(self):
+        """What names the first page's functions: its module, or a cart's
+        namespace."""
+        return self.names if self.names is not None else sys.modules[_aot._module(self.pages[0])]
 
     def _built_as_loaded(self):
         self.builds += 1
@@ -941,7 +948,7 @@ class CEngine(Engine):
 
     def unfront(self, f):
         """`front`'s literals made again into what lowering leaves the front end."""
-        acts, mod = self.actions, sys.modules[_aot._module(self.pages[0])]
+        acts, mod = self.actions, self.home()
 
         def made(v, d):
             return v if d == 0 else dict(v) if d == 1 else getattr(mod, v)

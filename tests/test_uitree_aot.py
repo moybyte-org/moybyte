@@ -263,7 +263,7 @@ def test_the_browser_stages_its_blobs_bare_and_each_loads_as_it_is(compiled, tmp
     assert UC.stage(str(mods), packed=False) == 0
     ns = {}
     exec((mods / "uitree_pages.py").read_text(), ns)
-    assert set(ns["PAGES"]) == set(compiled.pages)
+    assert set(ns["PAGES"]) == set(compiled.pages) | set(UC.compile_carts("web").pages)
     for page, blob in compiled.pages.items():
         e, b = ns["PAGES"][page], uitree_aot.bare(blob)
         assert e[0] == b and uitree_aot.unpack(e[0]) is e[0], page
@@ -325,7 +325,9 @@ def test_staging_compiles_the_staged_pages_and_names_a_stale_one(compiled, tmp_p
     assert "uitree pages: %d compiled from %d staged modules" % (len(compiled.pages), len(MODULES)) in capsys.readouterr().out
     ns = {}
     exec((mods / "uitree_pages.py").read_text(), ns)
-    blobs = dict((k, v[0]) for k, v in ns["PAGES"].items())
+    carts = set(UC.compile_carts("device").pages)
+    assert carts and carts <= set(ns["PAGES"])
+    blobs = dict((k, v[0]) for k, v in ns["PAGES"].items() if k not in carts)
     assert set(blobs) == set(UC.compile_modules(MODULES).pages)
     # every entry a constant, so a board keeps it in flash and its heap only the dict of them
     assert [k for k, v in ns["PAGES"].items() if not uitree_aot.constant(v)] == []
@@ -362,7 +364,7 @@ def test_a_board_with_no_desk_stages_no_desk_page(compiled, tmp_path, capsys):
     assert "(no desk: no desk page)" in capsys.readouterr().out
     ns = {}
     exec((mods / "uitree_pages.py").read_text(), ns)
-    assert set(ns["PAGES"]) == set(compiled.pages) - gone
+    assert set(ns["PAGES"]) == (set(compiled.pages) - gone) | set(UC.compile_carts("device").pages)
 
 
 def test_a_host_with_no_inflater_stages_every_page_on_the_c_engine_alone(compiled, tmp_path):

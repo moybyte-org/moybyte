@@ -2957,7 +2957,7 @@ def test_play_ends_a_running_playtest(tmp_path):
     assert "desktop" in ws.wm.windows
     released = []
     orig = ws.run.player.release_world
-    ws.run.player.release_world = lambda: (released.append(1), orig())[1]
+    ws.run.player.release_world = lambda **k: (released.append(1), orig(**k))[1]
     ws.home.open_library()
     assert not ws.wm.stack.has("desktop") and released
     assert "desktop" not in ws.wm.parked.kinds

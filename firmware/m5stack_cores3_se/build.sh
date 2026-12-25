@@ -60,7 +60,14 @@ moybyte_patch_fatfs_close
 # (tools/patch_fatfs_names.py).
 moybyte_patch_fatfs_names
 moybyte_patch_import_cache
+# The firmware's qstr pools are sorted by hash and searched by it: every board
+# takes it, and tools/patch_qstr_hash_order.py carries the measurement.
+moybyte_patch_qstr_hash_order
 moybyte_patch_map_load
+# The VM's thread state is a `__thread` variable, not a FreeRTOS TLS slot
+# whose lookup masks interrupts: tools/patch_thread_state_tls.py carries the
+# measurement.
+moybyte_patch_thread_state_tls
 # A world's actor is a value (tools/patch_actor_value.py): every console takes it.
 moybyte_patch_actor_value
 # The gc heap's areas are the PSRAM ledger's (native/moy_kernel/memory_budget.md
@@ -106,10 +113,6 @@ moybyte_patch_lwip_pcb_pool
 
 # The T-Deck's declines, for the T-Deck's reasons (the same chip and the same
 # panel and card arrangement):
-# DECLINED moybyte_patch_thread_state_tls -- the VM's thread state as a
-# `__thread` variable. Measured on the P4s (RISC-V), where the TLS slot's
-# lookup was ~5% of an Editor frame; on this Xtensa board it is unmeasured,
-# and a board takes it when a profile here shows the same path.
 
 # DECLINED moybyte_patch_usj_improv -- Improv's frames off the console: a
 # console with a screen sets its Wi-Fi on glass

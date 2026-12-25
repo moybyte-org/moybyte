@@ -167,17 +167,18 @@ def proof_file(path):
     return None if got is None else "%x-%08x" % got
 
 
-def cart_proof(cart):
+def cart_proof(cart, sig=None):
     """`proof` of the code `cart` is about to run: its compiled copy's
     signature where it runs from that copy (code_area), a Lua main's signed
     chunk's where one lies beside it (lua_code), else its main's text, read
     out of its folder where a lean load left it there (`proof_file`). A run
     whose proof healed before arms with no write, and its heal writes
     nothing: the guard's two settings writes are paid once per firmware and
-    code."""
+    code. `sig`: the copy's signature, where the caller has just taken it."""
     import code_area
     if code_area.runs(cart):
-        sig = code_area.signature(cart)
+        if sig is None:
+            sig = code_area.signature(cart)
         return None if sig is None else proof(b"copy:%d" % sig)
     lua = cart.get("runtime") == "lua"
     path = cart.get("path") or ""

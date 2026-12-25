@@ -19,6 +19,9 @@ change, and the same sources always give the same bytes.
 that the image stages into MODULES_DIR/uitree_pages.py, then checks the
 blobs against the staged copies (`stale`) and leaves each staged page
 function no device builds a one-line body (`strip`, `built_on_device`);
+the root page of each tree app cart the image is seeded with goes beside
+them (`compile_carts`), filed under its main's text, so a console builds
+the page of a main anybody edited;
 `--board` names the board, and
 one with no desk (`has_desk`) carries no page only a desk opens
 (`desk_pages`); `--bare` holds each blob unpacked, for the browser's wasm,
@@ -30,8 +33,11 @@ the device. `--require` makes that a failure.
 
 import argparse
 import ast
+import contextlib
+import json
 import os
 import sys
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -102,29 +108,72 @@ def compile_module(target, out):
     if res.errors:
         raise SystemExit(res.text())
     mod = sys.modules[res.name[:-3]] if res.name.endswith(".py") else sys.modules[target]
-    path = mod.__file__
-    decl = S.decl_of(mod)
-    with open(path, encoding="utf-8") as f:
-        pages = uitree_check.page_functions(ast.parse(f.read(), path))
-    src = source_hash(path)
+    with open(mod.__file__, encoding="utf-8") as f:
+        pages = uitree_check.page_functions(ast.parse(f.read(), mod.__file__))
     for name in pages:
         fn = getattr(mod, name)
-        page = uitree_aot.key(fn)
-        eng = (uitree_c.CEditorEngine if mod.__name__.rpartition(".")[2] in PLACED else uitree_c.CEngine)(
-            decl, fn, None, None, None)
-        try:
-            eng._made()
-            eng._build()
-            eng.lower(eng.root)
-            blob = eng._x.save(uitree_aot.VARIANT, src, uitree_aot.front(eng))
-        except (uitree_c.EngineGap, uitree_aot.Refused) as e:
-            out.skipped.append((page, str(e)))
-            continue
-        finally:
-            eng.forget()
-        if not isinstance(blob, bytes):
-            raise SystemExit("%s: the store would not save (%s)" % (page, blob))
-        out.pages[page] = blob
+        _compile(mod, fn, uitree_aot.key(fn), mod.__name__.rpartition(".")[2] in PLACED, out)
+
+
+def _compile(mod, fn, page, placed, out):
+    """Page function `fn` of `mod` built, lowered and its blob added to
+    `out` as `page`, or named there as skipped."""
+    src = source_hash(mod.__file__)
+    eng = (uitree_c.CEditorEngine if placed else uitree_c.CEngine)(S.decl_of(mod), fn, None, None, None)
+    try:
+        eng._made()
+        eng._build()
+        eng.lower(eng.root)
+        blob = eng._x.save(uitree_aot.VARIANT, src, uitree_aot.front(eng))
+    except (uitree_c.EngineGap, uitree_aot.Refused) as e:
+        out.skipped.append((page, str(e)))
+        return
+    finally:
+        eng.forget()
+    if not isinstance(blob, bytes):
+        raise SystemExit("%s: the store would not save (%s)" % (page, blob))
+    out.pages[page] = blob
+
+
+def tree_cart(folder):
+    """Whether cart `folder` is a Python app on the UI tree API whose root
+    page can be compiled: its main alone makes it (`player_tree.CartTree`).
+    A cart with modules of its own (`lib/`) is none: they change under a main
+    that stays as it is."""
+    with open(os.path.join(folder, "manifest.json"), encoding="utf-8") as f:
+        man = json.load(f)
+    return ((man.get("runtime") or "python") == "python" and (man.get("moybyte") or {}).get("type") == "app"
+            and "moybyte.uitree" in (man.get("extensions") or ()) and not os.path.isdir(os.path.join(folder, "lib"))
+            and (man.get("main") or "main.py").endswith(".py"))
+
+
+def compile_cart(folder, out):
+    """Check the app cart in `folder` (`tree_cart`; refused whole on any
+    error) and add its root page's blob to `out`, filed under the text of
+    its main (`uitree_aot.cart_key`). The names a console hands a cart are
+    not there: a build that asks one of them is no page of its main alone,
+    and is refused."""
+    res = uitree_check.check(folder)
+    if res.errors:
+        raise SystemExit(res.text())
+    mod = sys.modules["cart:" + res.name[:-3]]
+    with open(mod.__file__, "rb") as f:
+        text = f.read()
+    docs = any(isinstance(t, S.Doc) for t in S.decl_of(mod).state._t.values())
+    _compile(mod, mod.build, uitree_aot.cart_key(len(text), zlib.crc32(text)), docs, out)
+
+
+def compile_carts(target):
+    """The root page of every tree app cart a `target` ("device", "web") is
+    seeded with (`gen_device_carts.roster`), compiled: a Compiled."""
+    import gen_device_carts
+    c = Compiled()
+    with _building():
+        for name in gen_device_carts.roster(target):
+            folder = os.path.join(ROOT, "system_carts", name + ".moy")
+            if tree_cart(folder):
+                compile_cart(folder, c)
+    return c
 
 
 def stale(pages, paths=None):
@@ -151,16 +200,23 @@ def module_text(c, packed=True):
     return "\n".join(lines) + "\n"
 
 
-def compile_modules(targets):
+@contextlib.contextmanager
+def _building():
+    """A page is built in here, never loaded."""
     was = uitree_aot.BLOBS
-    uitree_aot.BLOBS = {}           # a page is built here, never loaded
+    uitree_aot.BLOBS = {}
     try:
-        c = Compiled()
-        for t in targets:
-            compile_module(t, c)
-        return c
+        yield
     finally:
         uitree_aot.BLOBS = was
+
+
+def compile_modules(targets):
+    c = Compiled()
+    with _building():
+        for t in targets:
+            compile_module(t, c)
+    return c
 
 
 def write(path, text):
@@ -274,18 +330,21 @@ def stage(modules_dir, require=False, desk=True, packed=True):
     if late:
         raise SystemExit("uitree pages: staged modules differ from the sources compiled: %s"
                          % ", ".join(late))
-    write(out, module_text(c, packed))
+    carts = compile_carts("device" if packed else "web")
+    both = Compiled()
+    both.pages = dict(c.pages, **carts.pages)
+    write(out, module_text(both, packed))
     trees = {}
     for name in sorted(os.listdir(modules_dir)):
         if name.endswith(".py") and name != "uitree_pages.py":
             with open(os.path.join(modules_dir, name), encoding="utf-8") as f:
                 trees[name[:-3]] = ast.parse(f.read(), name)
     cut = strip(modules_dir, c.pages, trees)
-    print("uitree pages: %d compiled from %d staged modules%s, %d B of blobs, into %s; %d page "
-          "functions left to the host%s" % (
-              len(c.pages), len(staged), "" if desk else " (no desk: no desk page)",
-              sum(len(b) for b in c.pages.values()), out, len(cut),
-              "".join("; skipped %s (%s)" % s for s in c.skipped)))
+    print("uitree pages: %d compiled from %d staged modules%s, %d of the carts', %d B of blobs, into %s; "
+          "%d page functions left to the host%s" % (
+              len(c.pages), len(staged), "" if desk else " (no desk: no desk page)", len(carts.pages),
+              sum(len(b) for b in both.pages.values()), out, len(cut),
+              "".join("; skipped %s (%s)" % s for s in c.skipped + carts.skipped)))
     return 0
 
 

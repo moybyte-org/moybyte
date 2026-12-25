@@ -193,6 +193,8 @@ for name, old, new in (
 PYEOF
   # The VM patch every board takes: an equal-length slice store moves no tail.
   "${PY}" "${REPO_ROOT}/tools/patch_slice_store.py" "${MPY_DIR}"
+  # The qstr pools are sorted by hash and searched by it, as on every board.
+  "${PY}" "${REPO_ROOT}/tools/patch_qstr_hash_order.py" "${MPY_DIR}"
   # A hash map grows at three quarters full, as on every console board.
   "${PY}" "${REPO_ROOT}/tools/patch_map_load.py" "${MPY_DIR}"
   # A world's actor is a value, as on every console board.

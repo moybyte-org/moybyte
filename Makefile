@@ -320,6 +320,9 @@ host-mpy-cross:
 # The console boards' map growth (tools/patch_map_load.py): a lookup's probe
 # length is part of what a frame costs, so the model grows its maps as they do.
 	@$(PYTHON) tools/patch_map_load.py $(UNIX_MP_SRC)
+# The qstr pools are sorted by hash and searched by it, as on every board
+# (tools/patch_qstr_hash_order.py).
+	@$(PYTHON) tools/patch_qstr_hash_order.py $(UNIX_MP_SRC)
 # An immediate object past True is a world's actor, as on every console board
 # (tools/patch_actor_value.py).
 	@$(PYTHON) tools/patch_actor_value.py $(UNIX_MP_SRC)
@@ -330,6 +333,9 @@ host-mpy-cross:
 # moy_code_exec: never on a host, which copies it), and the saver aligns it
 # (tools/patch_native_in_place.py).
 	@$(PYTHON) tools/patch_native_in_place.py $(UNIX_MP_SRC)
+# gc.pauses() and gc.since(), as on every console: the console collects while
+# nobody waits by the second (tools/patch_gc_meters.py).
+	@$(PYTHON) tools/patch_gc_meters.py $(UNIX_MP_SRC)
 # gc.big() counts the big byte buffers made on the gc heap, for
 # tests/test_big_alloc.py (tools/patch_gc_big.py).
 	@$(PYTHON) tools/patch_gc_big.py $(UNIX_MP_SRC)

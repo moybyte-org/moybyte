@@ -312,6 +312,32 @@ print("NOAREA", moy_code.area(), r.where, ns["ans"])
     assert got["NOAREA"] == "None ram 43"
 
 
+def test_an_open_reads_its_carts_code_once_for_the_guard_and_the_install(tmp_path):
+    """The crash guard's proof and the area's install both go by the code's
+    signature, which reads every code file whole off the store: the Player
+    takes it once an open (`_gate_spec`) and hands it to both."""
+    cart = tmp_path / "c.moy"
+    cart.mkdir()
+    (cart / "main.mpy").write_bytes(_mpy(tmp_path).read_bytes())
+    out = _run(tmp_path, '''
+import moy_store
+import code_area, crash_guard
+moy_store.kvol_load(None, 4095)
+cart = {"id": "moybyte.c", "path": %r, "version": 1, "main": "main.mpy"}
+sig = code_area.signature(cart)
+plain = crash_guard.cart_proof(cart)
+def unread(cart):
+    raise RuntimeError("read again")
+code_area.signature = unread
+print("PROOF", crash_guard.cart_proof(cart, sig) == plain != None)
+ns = {"add": 100}
+r = code_area.run(cart, ns, sig)
+print("RUN", r.where, ns["ans"])
+''' % str(cart))
+    got = dict(ln.split(" ", 1) for ln in out)
+    assert got == {"PROOF": "True", "RUN": "area 142"}
+
+
 def test_an_edit_that_keeps_the_size_and_the_time_runs_its_new_code(tmp_path):
     """An extent is filed under its cart's code as it reads: a main.mpy
     replaced by one of the same size whose time is kept (an edit inside

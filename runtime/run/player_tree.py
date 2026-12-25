@@ -38,6 +38,7 @@ cart's start, never at the Player's.
 
 import sys
 from array import array
+from binascii import crc32 as _crc32
 import layout_base as _lb
 import ui_draw as _ui_draw
 from ticks import whole_ms
@@ -145,8 +146,26 @@ class CartTree:
             eng.pointer_down = self._down
         self.dt = 0.0
         self._held = None           # the text editor a press placed the caret in, until its release
+        self._compiled(eng, ns)
         eng.open()
         pl.ui[0] = self._host.ctx   # the open's fresh context: the run's frame is its
+
+    def _compiled(self, eng, ns):
+        """The engine handed the cart's root page compiled ahead of time,
+        where the image holds the one of the main that runs: found by that
+        text's length and crc32, so an edited main's page is built."""
+        import uitree_aot as _aot
+        if not _aot.BLOBS:
+            return
+        code, text = self.pl.code, self.pl.main_text
+        src = code.src if code is not None else None
+        if src is None and text is not None:
+            text = text.encode()
+            src = (len(text), _crc32(text) & 0xFFFFFFFF)
+        if src is not None:
+            eng.compiled = _aot.cart_blob(src[0], src[1])
+            if eng.compiled is not None:
+                eng.names = _aot.Names(ns)
 
     def _down(self):
         return bool(getattr(self.pl.ws.pointer, "down", False))

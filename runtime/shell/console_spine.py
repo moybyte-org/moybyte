@@ -42,6 +42,25 @@ import sys
 # holds many consoles at once (the host's tests), whose apps share them.
 DROP_MODULES = sys.implementation.name == "micropython"
 
+
+def _held(name, drop):
+    """Whether a module outside `drop` holds module `name`. A package's own
+    binding of its submodule (the host's `runtime.files_app`) holds nothing.
+    `in` walks a module's values in C, so the bytecode loop runs only over a
+    module that does hold it: the console's modules hold thousands of names,
+    and this runs in the frame that goes home."""
+    made = sys.modules.get(name)
+    if made is None:
+        return False
+    for n, m in sys.modules.items():
+        if n in drop or m is None or made not in m.__dict__.values():
+            continue
+        for a, v in m.__dict__.items():
+            if v is made and made.__name__ != n + "." + a:
+                return True
+    return False
+
+
 # The radio's holders: a process's tags, each held under its pid, and the
 # owner of the console's own (moy_lease.SHELL, the shell's pid).
 PROC_TAGS = ("cart", "http", "media", "native", "net")
@@ -63,6 +82,10 @@ class Spine:
     def __init__(self, ws):
         self.ws = ws
         self._slots = {}            # app id -> (its AppSlot, the modules its build imported)
+        # {the title a declaration claims a cart by: its app id} (`app_of`);
+        # None once an app of no declaration claims carts its own way
+        # (`register_app`).
+        self._titles = dict((d["title"], d["id"]) for d in APPS)
         self._opened = set()        # the built apps `open_app` has opened since their build
         self.release_owed = False   # a kind left the route: a built app may be shown by nothing
         self.depth = 0              # the back-stack's depth at the route's last move
@@ -302,7 +325,7 @@ class Spine:
         # next cart must build into a compact heap, not around this one's corpse
         # (see Player.release_world's docstring for the measured mechanism).
         ws = self.ws
-        ws.run.player.release_world()
+        ws.run.player.release_world(later=True)
         ran = ws._script_return
         if ran is not None:
             # A script an editor handle ran: back into the cart that ran it,
@@ -566,18 +589,18 @@ class Spine:
         if not mods or not DROP_MODULES:
             return
         # A module some module outside them holds stays (a second import
-        # would make a second copy of it); a package's own binding of its
-        # submodule (the host's `runtime.files_app`) holds nothing.
+        # would make a second copy of it), and what that one holds with it.
         drop = set(mods)
-        for n, m in sys.modules.items():
-            if n in drop or m is None:
-                continue
-            for a, v in m.__dict__.items():
-                if type(v) is type(sys):
-                    nm = v.__name__
-                    if nm in drop and nm != n + "." + a:
-                        drop.discard(nm)
-                        drop.discard(nm.rpartition(".")[2])
+        kept = True
+        while kept:
+            kept = False
+            for n in mods:
+                if n in drop and _held(n, drop):
+                    nm = sys.modules[n].__name__
+                    drop.discard(n)
+                    drop.discard(nm)
+                    drop.discard(nm.rpartition(".")[2])
+                    kept = True
         import uitree as _ui
         for n in drop:
             m = sys.modules.pop(n, None)
@@ -621,6 +644,7 @@ class Spine:
         ws.apps.register(app.id, getattr(app, "TITLE", app.id.upper()), min_size)
         if cart:
             ws.app_layers.append(app)
+            self._titles = None
         ws._apps_by_id[app.id] = app
         ws._content_layers[app.id] = app
         hook = getattr(ws.wm, "on_app_registered", None)
@@ -727,13 +751,25 @@ class Spine:
         is the achievements process's -- the registry-side predicate
         (services use it to keep the console's own carts out of project
         lists and App permissions)."""
+        return _is_ach_proc(cart) or self.app_of(cart) is not None
+
+    def app_of(self, cart):
+        """The registered app whose identity `cart` is, else None. The title
+        names the one app to ask, and most carts' names none: the home sorts
+        the whole shelf by this on each tab switch and each key of a search."""
         ws = self.ws
-        if _is_ach_proc(cart):
-            return True
-        for app in getattr(ws, "app_layers", ()):
-            if app.is_app(cart):
-                return True
-        return False
+        if self._titles is None:
+            for app in ws.app_layers:
+                if app.is_app(cart):
+                    return app
+            return None
+        name = cart.get("title") if cart else None
+        name = self._titles.get(name) if isinstance(name, str) else None    # (a manifest's: anything)
+        if name is None:
+            return None
+        apps = getattr(ws, "_apps_by_id", None)     # (None: the console is still being made)
+        app = apps.get(name) if apps else None
+        return app if app is not None and app.is_app(cart) else None
 
     def wifi_hold(self, tag, pid=None):
         """Take the radio for `tag`: the WiFi is OFF unless

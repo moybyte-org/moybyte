@@ -248,13 +248,17 @@ in section 2 reaches inside MicroPython's first fit.
    surface made again per visit, an Editor part or a popover, takes the
    console's one host for it (`ui_host.kept_host`), and an app with a
    declared service, Paint, stays built and is reset in place at each open
-   (`Spine.release_closed`); and what a run bound goes at its end. A launch and a run's end each
-   collect once, off the play path (`Workstation.open`,
-   `Player.release_world`), so what the run and the shell keep from it is
-   made at the foot of the free space.
-   Collecting more often is no lever: a collect stalls the frame it falls
-   in, and a `gc.threshold` step cost the P4's Python carts and window drag
-   their rate (#456).
+   (`Spine.release_closed`); and what a run bound goes at its end. A launch starts on a collected heap,
+   so what the run and the shell keep from it is made at the foot of the free
+   space, and no run starts around the last one's world. A person waits
+   through neither collect (`Workstation.heap_tidy`, 2026-12-25): the idle
+   branch makes it once the screen has stood still and more than HEAP_STALE
+   was given out (`gc.since`), or a run's end owes one
+   (`Player.release_world(later=True)`), and the launch or the run's start
+   makes the one still due. It waits for a game whose clock runs, never for an
+   open app (`Procs.ticking`), so a desk with its apps open has it too. Collecting more often under a frame is no lever: a
+   collect stalls the frame it falls in, and a `gc.threshold` step cost the
+   P4's Python carts and window drag their rate (#456).
 3. `memory_budget.md` decision 8 moves big buffers off the gc heap; each lands
    in PSRAM as BUFS, so each move is checked against assertion 3.
 4. A big request the shell does not move off the heap, a cart's or a

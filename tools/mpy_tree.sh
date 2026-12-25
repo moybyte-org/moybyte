@@ -21,6 +21,10 @@
 #                    stock, so the build re-applies them on top, as it would on
 #                    a fresh clone. Untracked files stay (they are what the
 #                    build stages and overwrites).
+#   * The patchers (tools/patch_*.py) are not the ones the tree was last
+#                    built with -- the same reset: each patcher leaves a file
+#                    that carries its marker as it is, so a tree patched by an
+#                    older one would keep the older patch.
 #   * TAG cannot be had, or DIR is not a git checkout -- exit 1 and say so.
 #                    Compiling whatever is there is the one thing never done.
 #
@@ -71,9 +75,18 @@ if [ -z "${want}" ]; then
 fi
 
 have="$(g rev-parse -q --verify HEAD)" || die "${dir} has no commit checked out"
+patches="$(cat "$(dirname "${BASH_SOURCE[0]}")"/patch_*.py | cksum)"
+stamp="$(g rev-parse --absolute-git-dir)/moybyte-patches"
+why=""
 if [ "${have}" != "${want}" ]; then
-  echo "== micropython tree ${dir} is at ${have:0:12}, not ${tag} (${want:0:12}): resetting it to stock ${tag}, patches re-apply"
+  why="is at ${have:0:12}, not ${tag} (${want:0:12})"
+elif [ "$(cat "${stamp}" 2>/dev/null)" != "${patches}" ] && ! g diff --quiet HEAD; then
+  why="was patched by other patchers than this tree's"
+fi
+if [ -n "${why}" ]; then
+  echo "== micropython tree ${dir} ${why}: resetting it to stock ${tag}, patches re-apply"
   g checkout --quiet --force --detach "${want}" || die "cannot check out ${tag} in ${dir}"
   g reset --quiet --hard "${want}" || die "cannot reset ${dir} to ${tag}"
 fi
 [ "$(g rev-parse HEAD)" = "${want}" ] || die "${dir} is not at ${tag} after resetting it"
+printf '%s\n' "${patches}" > "${stamp}"

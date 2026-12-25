@@ -44,6 +44,10 @@ except ImportError:  # pragma: no cover - host: the ctypes binding
     from runtime import glass_binding as _glass
 import moy_mem as _mem
 import gc as _collector
+_SINCE = getattr(_collector, "since", None)     # bytes given out since the last collection
+#                                                 (tools/patch_gc_meters.py); None: no count
+HEAP_STALE = 32 * 1024          # `heap_tidy` collects past this
+HEAP_QUIET = 12                 # the idle branch asks once in so many quiet frames
 
 # THE EDITOR SURFACES ARE IMPORTED AT THEIR FIRST USE (docs/history/kernel_cartpath_2026-10.md
 # section 5.5): the block, map, scene and music editors' UIs and the sprite/icon
@@ -1188,6 +1192,7 @@ class Workstation:
         # Expensive-event counters (2026-07-26). See note_cost.
         self.costs = {}
         self._quiet_frames = 0        # consecutive frames the redraw gate skipped
+        self.heap_owed = False        # a run ended and its heap is not collected yet (`heap_tidy`)
         # The kernel's own draws (§15 of the surface model): the epoch this
         # console last painted under, and how many more frames repaint because
         # a buffer the backend retains may still hold the kernel's picture.
@@ -3071,8 +3076,9 @@ class Workstation:
         # window's answers for it) is then made at the foot of the gc heap's
         # free space, not wherever the desk's garbage had brought first fit,
         # where it splits the largest free run for as long as it lives
-        # (native/moy_kernel/memory_lifetimes_2026-12.md, section 7).
-        _collector.collect()
+        # (native/moy_kernel/memory_lifetimes_2026-12.md, section 7). A desk
+        # nobody touched for a moment has had it already.
+        self.heap_tidy()
         self.close_popover()           # the run is not drawn under a bar popover
         selected = cart if cart is not None else self.launcher.selected()
         self.carts.note_recent(selected)   # every launcher-tap run counts
@@ -3080,10 +3086,10 @@ class Workstation:
         # SYSTEM APPS (docs/app_api_v1.md): a cartridge identity backed by a
         # responsive system process. Deliberately NOT the Player: the Player is
         # the fixed 320x240 contract, while an app reflows to a P4/web window.
-        for _app in self.app_layers:
-            if _app.is_app(selected):
-                self.spine.open_app(_app, selected)
-                return
+        _app = self.spine.app_of(selected)
+        if _app is not None:
+            self.spine.open_app(_app, selected)
+            return
         if (selected or {}).get("runtime") == "web":
             # The browser console add-on (runtime/carts/web_addon.py): opening
             # it is turning it on, and its screen is the console's own.
@@ -3825,6 +3831,24 @@ class Workstation:
         music_app.follow(lambda: self.app_context(
             music_app.MusicAppLayer.id, ("nav",)).nav)
 
+    def heap_tidy(self):
+        """The gc heap collected, where a run's end owes it (`heap_owed`,
+        Player.release_world) or it has given out more than HEAP_STALE since
+        it last was. A collection stops the console for as long as the live
+        heap takes to mark, so it is made while nobody waits: by the idle
+        branch, each HEAP_QUIET frames the screen has stood still, and
+        by what must not start on a stale heap, a launch and a run's start."""
+        if self.heap_owed or _SINCE is None or _SINCE() > HEAP_STALE:
+            if self.heap_owed:
+                self.heap_owed = False
+            _collector.collect()
+
+    def _heap_idle(self):
+        """Whether the idle branch may collect: a console that counts, no
+        finger down, and no game whose ticks it would stop."""
+        p = self.pointer
+        return _SINCE is not None and not (p is not None and p.down) and not self.procs.ticking()
+
     def _pressed(self):
         """Whether something was pressed, typed or tapped since the last
         frame, or a page took keys (`ui_draw.KEYS_WAIT`)."""
@@ -4076,6 +4100,8 @@ class Workstation:
                         self.launcher_layer.capture_due()
                     if getattr(self.launcher_layer, "_debt_owed", None) is not None:
                         self.launcher_layer.debt_due()   # (a step's buffer behind)
+                    if not self._quiet_frames % HEAP_QUIET and self._heap_idle():
+                        self.heap_tidy()
                 except Exception as exc:  # noqa: BLE001 -- an idle tick never ends a session
                     if not self._idle_warned:
                         self._idle_warned = True

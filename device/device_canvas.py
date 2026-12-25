@@ -266,13 +266,13 @@ def _release_bakes(owner, owners=_OWNERS):
 
 def _indices(img):
     """An Image's pixels as one byte each, which moy_gfx.image reads: a bytes,
-    bytearray or memoryview `pix` as it stands (a paint image, a cart's
+    bytearray, memoryview or Buf `pix` as it stands (a paint image, a cart's
     buffer), so an edit to it shows on the next draw; any other sequence (the
     list from_ascii builds) converted once and kept on the image as `_ix`,
     a negative index, its own `transparent` one and a missing tail as 255,
     which draws nothing, and every other index masked to the palette."""
     pix = img.pix
-    if isinstance(pix, (bytes, bytearray, memoryview)):
+    if isinstance(pix, (bytes, bytearray, memoryview, _mem.Buf)):
         return pix
     ix = getattr(img, "_ix", None)
     if ix is None:

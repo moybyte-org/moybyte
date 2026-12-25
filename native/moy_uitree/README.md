@@ -100,8 +100,8 @@ in flash (the dicts a load binds by made by the load), and the
 blob itself bare of that part (`uitree_aot.bare`: its length and checksum
 made again), so the front is in the image once, and packed
 (`uitree_aot.pack`: the header as it is, the rest raw-deflated), about a
-third of its bytes; a load inflates it (`uitree_aot.unpack`) into the one
-buffer the store is copied from. A board
+third of its bytes; a load inflates it (`uitree_aot.unpack`) into one
+block off the gc heap (`moy_mem.buf`), which it frees once the store is copied. A board
 build that takes this module writes it into its staged modules
 (`moybyte_stage_uitree_pages` in `tools/esp32_build_lib.sh`, which runs
 `tools/uitree_compile.py --staged` over the console's pages, `SYSTEM`); where
@@ -122,8 +122,19 @@ between a 64-bit host, the board model and the boards) and arrays the store
 neither frees nor grows, to save the PSRAM the kept trees hold
 (`tests/test_uitree_c_memory.py` pins it): it is not done.
 
-**A page with no blob** (a cart's app outside the image) builds on the device
-as before. A cart's page can get one later at install: compiled by the
+**A cart's page.** The staging step compiles the page of each cart app on the
+UI tree that the target seeds (`compile_carts`, over the roster its seed step
+takes) into the same module: Python, `"type": "app"`, one file and no `lib/`.
+The page is filed under its source's length and CRC-32 (`uitree_aot.cart_key`),
+never under the cart: a run whose main is another text, a person's edited copy,
+finds none and builds its own, and a copy nobody edited finds it. A compiled
+copy says which text it was made from in its trailer (`code_area.Running.src`),
+and `CartTree` asks for the page by that. The cart itself carries nothing. A
+build that reads one of the console's names cannot be compiled, so the step
+refuses it and that cart builds on the device.
+
+**A page with no blob** (a cart from a store or a card, a newer version of a
+seeded one) builds on the device. It can get one later at install: compiled by the
 console's own engine, stored beside the cart, keyed by the firmware version as
 well as the layout hash, since a later engine may read the same layout
 differently.

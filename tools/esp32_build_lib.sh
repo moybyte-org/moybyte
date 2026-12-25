@@ -790,6 +790,16 @@ moybyte_patch_import_cache() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_import_cache.py" "${MPY_DIR}" || exit 1
 }
 
+# The firmware's qstr pools sorted and searched by hash: every str the
+# interpreter makes asks whether its text is interned, and stock bisects some
+# 19,000 frozen strings in flash with strncmp to say no.
+# tools/patch_qstr_hash_order.py is the patch and the measurement:
+# all-or-nothing, idempotent, no RAM.
+moybyte_patch_qstr_hash_order() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_qstr_hash_order.py" "${MPY_DIR}" || exit 1
+}
+
 # The VM's per-thread state in a `__thread` variable: every MP_STATE_THREAD
 # access (each call's globals swap, the stack check, nlr, gc_alloc) otherwise
 # asks FreeRTOS for a TLS slot through xTaskGetCurrentTaskHandle, which masks
