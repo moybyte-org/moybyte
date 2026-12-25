@@ -78,6 +78,7 @@ KIDS_APPS = ("artwork", "jukebox", "myart", "handbook")
 # Change on the user's own: Calc, the pilot of shipped apps a user makes
 # their own (#452).
 INSIDE_APPS = ("moybyte.calc.moy",)
+NO_MAKING = "Make games in a PC browser"    # `Home.refuses_editor`'s notice
 HOME_TAB_IDS = tuple(t for t, _l in HOME_TABS)
 
 
@@ -496,11 +497,19 @@ class Home:
         to make")."""
         return not self.ws.kids_desk or self.junior_here()
 
+    def refuses_editor(self):
+        """The Editor's door where the home offers no making (`makes`): True,
+        said in a notice. Every way to it asks (`Workstation.open_in_editor`,
+        an app's `nav.edit`): a broken cart's card, a Handbook example."""
+        if self.makes():
+            return False
+        self.ws.notices.notice(NO_MAKING, "", "warn")
+        return True
+
     def finishes_elsewhere(self, cart):
         """Whether `cart` is a game of Editor Junior's on a home that offers
-        no making (`makes`): it plays there, its card says where it is
-        finished (`home_grid.FINISH`), and nothing opens the full Editor on
-        it."""
+        no making (`makes`): its card says where it is finished
+        (`home_grid.FINISH`)."""
         if self.makes():
             return False
         ws = self.ws

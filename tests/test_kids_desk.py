@@ -430,7 +430,7 @@ def test_the_kids_desk_deletes_what_the_kid_made_and_no_built_in(tmp_path):
 
 
 @pytest.mark.parametrize("board", ["tdeck", "guition_s3"])
-def test_a_handhelds_kids_home_plays_a_junior_game_and_sends_its_making_to_a_browser(tmp_path, board):
+def test_a_handhelds_kids_home_plays_every_game_and_changes_none(tmp_path, board):
     ws, drv = _ws(tmp_path, board)
     jump = ws.home.starter()
     own = ws.carts.dup(jump)
@@ -444,19 +444,18 @@ def test_a_handhelds_kids_home_plays_a_junior_game_and_sends_its_making_to_a_bro
 
     assert "change" in at(jump)[0] and "browser" not in at(jump)[2], "the grown-up home changes it"
     ws.toggles.set_kids_desk(True)
-    for c in (jump, own):
+    for c in (jump, own, quest):
         zone, card, words = at(c)
-        assert zone[0] == "play" and "change" not in zone + tuple(card) and "inside" not in zone
-        assert words == "Finish in a PC browser"
+        assert zone[0] == "play" and not {"change", "inside", "copy", "new"} & set(zone + tuple(card))
+        assert (words == "Finish in a PC browser") == (c is not quest), "a Junior game's line alone"
         drv.key_down(ord("c"))
         drv.frame(DT)
         drv.key_up(ord("c"))
         for _ in range(4):
             drv.frame(DT)
         assert ws.screen == "launcher", "C opens no Editor on it"
-    assert "change" in at(quest)[0] and "browser" not in at(quest)[2]
     ws.toggles.set_kids_desk(False)
-    assert "change" in at(jump)[0]
+    assert "change" in at(jump)[0] and "change" in at(quest)[0]
 
 
 def test_the_p4s_kids_desk_still_changes_a_junior_game(tmp_path):
@@ -481,3 +480,46 @@ def test_the_kids_desk_takes_make_off_a_handhelds_bar_at_once(tmp_path):
     bar()
     ws.home.set_home_tab("games")
     assert bar() == now, "what a turn of the tabs draws"
+
+
+def test_no_way_from_a_handhelds_kids_home_leads_to_the_editor(tmp_path):
+    """No New by its key, a broken cart's card and an app's door (the
+    Handbook's Open the example) refused with a notice, and a stopped game
+    with no See why."""
+    from runtime import console_home, shell_servers
+    ws, drv = _ws(tmp_path, "tdeck")
+    ws.toggles.set_kids_desk(True)
+    drv.frame(DT)
+    for tab in ws.home.home_tabs():
+        ws.home.set_home_tab(tab)
+        for ch in "ncm":
+            drv.key_down(ord(ch))
+            drv.frame(DT)
+            drv.key_up(ord(ch))
+            for _ in range(3):
+                drv.frame(DT)
+            assert not any("Change" in str(r) or "New" in str(r) for r in ws.sysmenu.items)
+            ws.close_popover()
+        assert ws.screen == "launcher"
+
+    def refused():
+        assert ws.screen == "launcher" and ws.notice_up[0] == console_home.NO_MAKING
+        ws.notices.withdraw(console_home.NO_MAKING)
+    quest = next(c for c in ws.carts.all if c["path"].endswith("/moybyte.coin_quest.moy"))
+    ws.open(dict(quest, broken=True))
+    refused()
+    ws.open_in_editor(quest)
+    refused()
+    nav = shell_servers.NavServer(ws)
+    assert nav.edit(None, quest) is False
+    refused()
+    assert nav.edit_file(None, quest, "main.py") is False
+    refused()
+
+    ws.home.launch_named("Coin Quest")
+    for _ in range(4):
+        drv.frame(DT)
+    ws.run.player.ns["_update"] = None
+    ws.cart_error = "boom"
+    ws.pause.show()
+    assert ws.pause.rows == (ws.pause.RESTART, ws.pause.HOME, ws.pause.DETAILS)

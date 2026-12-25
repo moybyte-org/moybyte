@@ -309,9 +309,9 @@ class NavServer:
         """Open `cart` in the project EDITOR, optionally on one tab. False when
         there is nothing to edit. Leaving the Editor comes back to the app
         that opened it (`Spine._go_home_or_back`)."""
-        if cart is None:
-            return False
         ws = self.__ws
+        if cart is None or ws.home.refuses_editor():
+            return False
 
         def then():
             ws.spine.note_app_caller()
@@ -340,9 +340,9 @@ class NavServer:
     def edit_file(self, g, cart, name, mode=None):
         """Open one of `cart`'s OWN files in the editor, through that
         project's Editor, so the return re-reads the folder."""
-        if cart is None:
-            return False
         ws = self.__ws
+        if cart is None or ws.home.refuses_editor():
+            return False
 
         def then():
             ws.spine.note_app_caller()

@@ -143,9 +143,10 @@ class PauseMenu:
     A stopped run is its sibling, the stop card (GAPS 49, `stop`): the same
     card over the run's last frame washed, naming the cart and Stopped, the
     sentence (`say.crash_line`), then See why (the Code tab on the line,
-    `Workstation._crash_to_code`; none for a compiled or native cart or
-    one with nothing to edit), Restart, Home and Details (the error exact
-    in the code face, over Tell its maker and Details again: the crash
+    `Workstation._crash_to_code`; none for a compiled or native cart,
+    one with nothing to edit, or a home that offers no making,
+    `Home.makes`), Restart, Home and Details (the error exact in the code
+    face, over Tell its maker and Details again: the crash
     report as QR codes a phone reads, `crash_qr.py`, the card showing a code
     alone, the next one at Enter or a tap and Details again after the last;
     B goes back). A notice (a
@@ -361,7 +362,7 @@ class PauseMenu:
                     (self.NATIVE, self.HOME) if player.native_off else (self.HOME,))
             if player.notice_detail:
                 rows += (self.DETAILS,)
-        elif ws.run.project is None:
+        elif ws.run.project is None or not ws.home.makes():
             rows = (self.RESTART, self.HOME, self.DETAILS)
         elif _carts.is_compiled(cart):
             rows = ((self.RESTART, self.SEE_CODE, self.HOME, self.DETAILS)

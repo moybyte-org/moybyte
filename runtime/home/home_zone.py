@@ -52,8 +52,8 @@ class HomeZone:
         user's own app or LOOK INSIDE on a shipped one `Home.inside_app` names;
         Make NEW, CHANGE, COPY, DEL. CHANGE is LOOK INSIDE ("inside") on a
         shipped cart flagged read-only (`Workstation.looks_inside`,
-        `_change_verbs`), and not offered on a game that is finished in a
-        browser (`Home.finishes_elsewhere`). CHANGE, COPY and DEL need a real cart and a store that
+        `_change_verbs`), and not offered where the home offers no making
+        (`Home.makes`). CHANGE, COPY and DEL need a real cart and a store that
         manages projects, and DEL one a Delete takes (`CartManager.deletable`,
         the open-cart menu's own test: a core built-in is copied, never
         deleted); the "+ New"
@@ -66,7 +66,7 @@ class HomeZone:
         real = sel is not None and sel.get("path") \
             and sel.get("type") not in PSEUDO_TILE_TYPES
         change = (bool(real) and bool(getattr(ws, "can_manage", True))
-                  and not ws.home.finishes_elsewhere(sel))
+                  and ws.home.makes())
         v = None
         if change:
             carts = ws.carts
