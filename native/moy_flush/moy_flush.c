@@ -102,10 +102,11 @@ bool moy_flush_gate_open(void) {
         return false;
     }
     gate_t *g = heap_caps_calloc(1, sizeof(*g), MALLOC_CAP_SPIRAM);
-    if (g == NULL || (g->mx = xSemaphoreCreateMutex()) == NULL) {
-        heap_caps_free(g);
+    if (g == NULL) {
         return false;
     }
+    static StaticSemaphore_t mx;        // a heap block here would be made in mid session
+    g->mx = xSemaphoreCreateMutexStatic(&mx);
     MOY_FLUSH_HANDOFF_BARRIER();
     s_gate = g;
     // A frame the feeder began before the gate existed runs without it: wait

@@ -985,6 +985,8 @@ void moycore_svc_reserve(void);
 int moy_wifi_reserve(void);
 #pragma weak moy_wifi_reserve
 
+#pragma weak moy_guard_ready
+
 static void moy_kernel_reserve(void) {
     // newlib's struct tm for this task, which its gmtime makes at the first
     // call and keeps while the task lives: mbedTLS's certificate check
@@ -1015,6 +1017,9 @@ static void moy_kernel_reserve(void) {
         moycore_svc_reserve();
     }
     moy_aud_reserve();
+    if (moy_guard_ready != NULL) {
+        (void)moy_guard_ready();
+    }
     if (moy_wifi_reserve != NULL) {
         (void)moy_wifi_reserve();
     }

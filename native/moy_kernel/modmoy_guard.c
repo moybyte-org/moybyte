@@ -82,12 +82,21 @@ static void on_timer(void *arg) {
     fire();
 }
 
-static void timer_arm(uint32_t us) {
+// Its timer, made at the boot (moy_kernel_reserve), where the block splits no
+// free run, or at the first guarded call.
+bool moy_guard_ready(void) {
     if (s_timer == NULL) {
         const esp_timer_create_args_t a = {.callback = on_timer, .name = "moy_guard"};
         if (esp_timer_create(&a, &s_timer) != ESP_OK) {
-            return;
+            s_timer = NULL;
         }
+    }
+    return s_timer != NULL;
+}
+
+static void timer_arm(uint32_t us) {
+    if (!moy_guard_ready()) {
+        return;
     }
     s_armed = true;
     esp_timer_start_once(s_timer, us);

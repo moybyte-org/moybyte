@@ -687,14 +687,15 @@ static bool rb_task_setup(void) {
         // in PSRAM as the worker's stack is (moy_tasks.h): only tasks touch it
         s_rb_q = xQueueCreateWithCaps(RB_QUEUE_LEN, sizeof(rb_job_t),
                                       MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        s_rb_dma_sem = xSemaphoreCreateBinary();
+        static StaticSemaphore_t dma, ppa;      // no heap block made in mid session
+        s_rb_dma_sem = xSemaphoreCreateBinaryStatic(&dma);
         // BINARY, not counting: a completion the worker was not waiting for
         // must not bank a wake-up, or a backlog of them makes every later
         // wait return at once -- the first cut counted tries, saw twenty
         // instant returns as a timeout, ran ahead until the engine queue was
         // full and then slept a 10ms tick per refused submit (2026-09-09).
-        s_rb_ppa_sem = xSemaphoreCreateBinary();
-        if (s_rb_q == NULL || s_rb_dma_sem == NULL || s_rb_ppa_sem == NULL) {
+        s_rb_ppa_sem = xSemaphoreCreateBinaryStatic(&ppa);
+        if (s_rb_q == NULL) {
             s_rb_task_dead = true;
             return false;
         }

@@ -348,10 +348,8 @@ static int start_(void) {
         return MP_ENODEV;
     }
     if (s_done == NULL) {
-        s_done = xSemaphoreCreateBinary();
-        if (s_done == NULL) {
-            return MP_ENOMEM;
-        }
+        static StaticSemaphore_t done;  // no heap block made in mid session
+        s_done = xSemaphoreCreateBinaryStatic(&done);
     }
     xSemaphoreTake(s_done, 0);              // a drive that ended by itself gave it
     if (W == NULL) {
