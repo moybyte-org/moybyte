@@ -294,10 +294,8 @@ static esp_err_t moyc6_handshake(uint8_t verb) {
         return reg;
     }
     if (s_ack_sem == NULL) {
-        s_ack_sem = xSemaphoreCreateBinary();
-        if (s_ack_sem == NULL) {
-            return ESP_ERR_NO_MEM;
-        }
+        static StaticSemaphore_t ack;   // no heap block made in mid session
+        s_ack_sem = xSemaphoreCreateBinaryStatic(&ack);
     }
     xSemaphoreTake(s_ack_sem, 0);   // drain a stale give
     s_ack_verb = verb;

@@ -86,6 +86,9 @@ int moy_kernel_mode(void);
 // developer's Ctrl-C asked for the REPL: this start is not a failed one.
 void moy_kernel_boot_ok(void);
 
+// The guarded call's timer made (modmoy_guard.c), at the boot.
+bool moy_guard_ready(void);
+
 // What the console's boot said when it failed, for the record.
 void moy_kernel_boot_failed(const char *what);
 

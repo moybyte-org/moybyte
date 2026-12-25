@@ -93,10 +93,15 @@ def has(name):
 
 def arm(board):
     """What the session sets on a desk as it boots (conftest's `board`, and
-    again after a check boots it again): a P4 runs under PERF DIAG, and the
+    again after a check boots it again): a P4 runs under PERF DIAG, a console
+    records who makes each block of internal SRAM (test_split.py), and the
     chaos stage's lever is thrown (a boot puts it off)."""
     if has("esp32p4"):
         board.cmd("diag 1")
+    if has("console") and has("caches"):
+        line = board.cmd("heapwalk who", wait_for="REMOTE heapwalk who", timeout=20)
+        assert line and line.endswith(" 1"), (
+            "the image keeps no record of its internal blocks: %r" % (line,))
     if CHAOS:
         line = board.cmd("chaos %s" % CHAOS, wait_for="CHAOS ")
         assert line and line.startswith("CHAOS %s" % CHAOS), (

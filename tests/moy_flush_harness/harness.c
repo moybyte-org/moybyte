@@ -424,6 +424,11 @@ SemaphoreHandle_t xSemaphoreCreateMutex(void) {
     return s;
 }
 
+SemaphoreHandle_t xSemaphoreCreateMutexStatic(StaticSemaphore_t *at) {
+    (void)at;
+    return xSemaphoreCreateMutex();
+}
+
 BaseType_t xSemaphoreTake(SemaphoreHandle_t sem, TickType_t ticks) {
     if (sem == NULL) { h_fail("take on a NULL semaphore"); }
     if (sem->count > 0) { sem->count = 0; return pdTRUE; }

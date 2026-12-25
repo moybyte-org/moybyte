@@ -459,6 +459,7 @@ int moy_wifi_reserve(void) {
     }
     crypto_locks();
     moy_ota_reserve();
+    (void)moy_net_reap_ready();
     moy_rxref_reserve();
     esp_err_t e = esp_netif_init();
     if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) {

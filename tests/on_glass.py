@@ -1220,6 +1220,17 @@ def psram_whole(board):
     return free, max(gap_sizes(board.lines[n:]))
 
 
+def snd_plays(board, s):
+    """Sound stream `s` of 512 frames fed until it took more than it holds:
+    the feeder drains it. A write that finds it full answers 0, which the
+    third of three back to back can while the speaker changes its ring."""
+    took, end = 0, time.monotonic() + 3.0
+    while took <= 1024 and time.monotonic() < end:
+        took += board.pyval("__import__('moy_audio').snd(%d, bytes(512))" % s, timeout=20,
+                            strict=True)
+    assert took > 1024, "the stream took %d frames in 3 s" % took
+
+
 def _ble(board):
     return "(getattr(ws, 'ble_keyboard', None) or ws.keyboard)"
 

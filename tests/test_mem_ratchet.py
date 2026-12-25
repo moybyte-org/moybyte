@@ -23,7 +23,8 @@ what makes it a ratchet.
 Every moy_kalloc states its block's lifetime (native/moy_kernel/memory_lifetimes_2026-12.md,
 THE GUARDS, G2): the argument is written at each call, the BRIEF and RUN
 claims are pinned per file, and the C library's own allocations only go
-down."""
+down. A driver's or FreeRTOS's object is a block no moy_kalloc makes: each file
+that makes one says when, and whether it goes back (MAKERS)."""
 
 import ast
 import os
@@ -62,12 +63,12 @@ HANDLERS = {
 
 ALLOCATOR = ("moy_kernel/moy_kmem.c", "moy_kernel/moy_mem.c", "moy_pages/")
 # Never in an image: host stand-ins, fuzz drivers and a vendor's test app.
-NOT_IMAGE = re.compile(r"(_host\.c|/fuzz_[^/]*\.c|/test_apps/)")
+NOT_IMAGE = re.compile(r"((?<!/moy_usb)_host\.c|/fuzz_[^/]*\.c|/test_apps/)")
 
 DIRECT = {
     "moy_alloc/modmoy_alloc.c": 7,
     "moy_elf/modmoy_elf.c": 6,
-    "moy_flush/moy_flush.c": 4,
+    "moy_flush/moy_flush.c": 3,
     "moy_kernel/moy_devbus.c": 3,
     "moy_net/moy_lora.c": 4,
     "moy_sd/moy_sd.c": 2,
@@ -260,6 +261,7 @@ LIFE_CLAIMS = {
     "moy_input/moy_input_task.c": (1, 0),
     "moy_installer/app/main/installer_screen.c": (1, 0),
     "moy_kernel/moy_kernel.c": (1, 0),
+    "moy_kernel/moy_kmem_who.c": (1, 0),
     "moy_net/moy_live_svc.c": (1, 0),
     "moy_net/moy_svc_web.c": (1, 0),
     "moy_net/moy_wifi.c": (1, 0),
@@ -273,6 +275,7 @@ LIFE_CLAIMS = {
     "moy_usb/moy_usb_host.c": (1, 0),
     "moy_wasm/modmoy_wasm.c": (1, 5),
     "moy_wasm/moy_wasm_mem.c": (0, 2),   # the runtime platform's blocks: a run
+    "moy_wasm/moy_wasm_thread.c": (1, 0),
     "moy_wasm/moy_wasm_tlane.c": (0, 1),
     "moy_wasm_web/modmoy_wasm_web.c": (1, 0),
     "moy_world/moy_world.c": (0, 1),     # a world's two blocks: its cart's run
@@ -376,3 +379,124 @@ def test_the_c_library_s_allocations_only_go_down():
         if n:
             got[rel] = n
     _ratchet(got, LIBC_ALLOCS, "the C library's allocations in native/")
+
+
+# What ESP-IDF and FreeRTOS make a heap block for, out of internal SRAM: made
+# after the boot and kept, one stands wherever the heap had room at that
+# moment and parts its free space until the next (moy_kmem.h, THE SPLITTERS;
+# tests/glass/test_split.py finds them on glass). A maker that takes its
+# memory from the caller (xSemaphoreCreateMutexStatic) makes none. A task is
+# the task table's (moy_tasks.h) and a moy_kalloc states its own life.
+MAKER = re.compile(
+    r"\b(xSemaphoreCreate(?!\w*Static)\w*|xQueueCreate(?!\w*Static)\w*"
+    r"|xEventGroupCreate(?!Static)\w*|xTaskCreate(?!Static)\w*|pthread_mutex_init"
+    r"|esp_pthread_set_cfg|esp_timer_create|gptimer_new_timer|esp_event_handler\w*_register"
+    r"|gpio_install_isr_service|gpio_isr_handler_add|uart_driver_install|adc_oneshot_new_unit"
+    r"|spi_bus_initialize|spi_bus_add_device|sdspi_host_init\w*|sdmmc_host_init\w*"
+    r"|i2s_new_channel|ppa_register_client|esp_lcd_new_\w+|usb_host_install"
+    r"|nimble_port_init|esp_wifi_init|esp_now_init)\s*\(")
+BOOT = "made at the boot"
+TEST = "a test's word, no person's"
+# file -> {maker: (calls, when it is made, or the call that gives it back)}
+MAKERS = {
+    "moy_audio/moy_aud_out.c": {
+        "i2s_new_channel": (2, "i2s_del_channel"),
+        "xSemaphoreCreateMutex": (2, BOOT)},        # moy_aud_out_reserve
+    "moy_audio/moy_mic.c": {"i2s_new_channel": (1, "i2s_del_channel")},
+    "moy_elf/moy_os.c": {"pthread_mutex_init": (1, "pthread_mutex_destroy")},
+    "moy_flush/moy_flush.c": {
+        "xSemaphoreCreateBinary": (2, BOOT), "xTaskCreatePinnedToCore": (1, BOOT)},
+    "moy_flush/moy_fold.c": {"xSemaphoreCreateBinary": (1, "vSemaphoreDelete")},
+    "moy_input/moy_ble_task.c": {"nimble_port_init": (1, "nimble_port_deinit")},
+    "moy_input/moy_edge.c": {
+        "gpio_install_isr_service": (1, "one for the board: the touch's or the ball's, at the boot"),
+        "gpio_isr_handler_add": (1, "gpio_isr_handler_remove"),
+        "esp_timer_create": (1, "esp_timer_delete")},
+    "moy_input/moy_input_task.c": {
+        "gpio_install_isr_service": (1, BOOT), "gpio_isr_handler_add": (2, BOOT)},
+    "moy_kernel/modmoy_guard.c": {"esp_timer_create": (1, BOOT)},   # moy_kernel_reserve
+    "moy_kernel/moy_boot_play.c": {
+        "esp_timer_create": (1, "esp_timer_delete"),
+        "ppa_register_client": (1, "ppa_unregister_client")},
+    "moy_kernel/moy_devbus.c": {
+        "uart_driver_install": (1, "uart_driver_delete"),
+        "spi_bus_add_device": (1, "spi_bus_remove_device"),
+        "spi_bus_initialize": (1, "spi_bus_free"),
+        "adc_oneshot_new_unit": (1, "adc_oneshot_del_unit")},
+    "moy_kernel/moy_kernel.c": {
+        "esp_timer_create": (1, TEST), "xTaskCreatePinnedToCore": (1, BOOT)},
+    "moy_kernel/moy_kmem.c": {"esp_timer_create": (1, TEST)},
+    "moy_kernel/moy_tasks.c": {
+        "xTaskCreatePinnedToCore": (1, "vTaskDelete"),
+        "xTaskCreatePinnedToCoreWithCaps": (1, "vTaskDeleteWithCaps")},
+    "moy_lcd/modmoy_lcd.c": {
+        "spi_bus_initialize": (1, BOOT), "esp_lcd_new_panel_io_spi": (1, BOOT),
+        "esp_lcd_new_panel_st7789": (1, BOOT)},
+    "moy_net/moy_link.c": {"esp_now_init": (2, "esp_now_deinit")},
+    "moy_net/moy_lora.c": {
+        "spi_bus_initialize": (1, "spi_bus_free"),
+        "spi_bus_add_device": (1, "spi_bus_remove_device"),
+        "gpio_install_isr_service": (1, "one for the board: the touch's, at the boot"),
+        "gpio_isr_handler_add": (1, "gpio_isr_handler_remove")},
+    "moy_net/moy_net_port.c": {"esp_timer_create": (1, BOOT)},      # moy_wifi_reserve
+    "moy_net/moy_seal.c": {
+        "xSemaphoreCreateMutexWithCaps": (1, BOOT), "xSemaphoreCreateMutex": (1, BOOT)},
+    "moy_net/moy_wifi.c": {
+        "esp_wifi_init": (2, "esp_wifi_deinit"),
+        "esp_event_handler_instance_register": (2, BOOT), "esp_timer_create": (1, BOOT)},
+    "moy_play/moy_play.c": {"esp_timer_create": (1, BOOT)},         # moy_play_reserve
+    "moy_prof/modmoy_prof.c": {"gptimer_new_timer": (1, "gptimer_del_timer")},
+    "moy_prof/moy_prof_cache.c": {"esp_timer_create": (1, "esp_timer_delete")},
+    "moy_sd/moy_sd.c": {
+        "spi_bus_add_device": (1, "spi_bus_remove_device"),
+        "spi_bus_initialize": (1, "the card's bus: once, at the first card"),
+        "sdspi_host_init": (1, "sdspi_host_deinit"),
+        "sdspi_host_init_device": (1, "sdspi_host_remove_device"),
+        "sdmmc_host_init": (1, "sdmmc_host_deinit_slot"),
+        "sdmmc_host_init_slot": (1, "sdmmc_host_deinit_slot")},
+    "moy_sh/moy_sh_board.c": {
+        "xSemaphoreCreateBinary": (2, "vSemaphoreDelete"),
+        "pthread_mutex_init": (1, "pthread_mutex_destroy")},
+    "moy_usb/moy_usb.c": {"esp_timer_create": (1, TEST)},
+    "moy_usb/moy_usb_host.c": {
+        "xSemaphoreCreateBinary": (1, "vSemaphoreDelete"),
+        "usb_host_install": (1, "usb_host_uninstall")},
+    "moy_wasm/modmoy_wasm.c": {"xSemaphoreCreateBinary": (5, "vSemaphoreDelete")},
+    "moy_wasm/moy_wasm_thread.c": {"esp_pthread_set_cfg": (2, BOOT)},   # moy_wasm_ready
+    "moy_wasm/moy_wasm_tlane.c": {"esp_timer_create": (2, "esp_timer_delete")},
+    "p4/moy_c6/modmoy_c6.c": {
+        "xQueueCreateWithCaps": (1, "vQueueDeleteWithCaps"),
+        "xQueueCreate": (1, "vQueueDelete"), "xTaskCreate": (1, "vTaskDelete")},
+    "p4/moy_dsi/modmoy_dsi.c": {
+        "esp_lcd_new_dsi_bus": (1, BOOT), "esp_lcd_new_panel_io_dbi": (1, BOOT)},
+    "p4/moy_ppa/modmoy_ppa.c": {
+        "ppa_register_client": (2, BOOT), "xSemaphoreCreateMutex": (1, BOOT),
+        "xSemaphoreCreateBinary": (1, BOOT), "xQueueCreateWithCaps": (1, "in PSRAM, once")},
+}
+
+
+def test_a_driver_s_block_says_when_it_is_made_or_what_gives_it_back():
+    """MAKERS, both ways: a maker with no line there fails, and a line whose
+    call that gives the block back is gone from its file."""
+    got = {}
+    for rel, path in _native_files(".c"):
+        if NOT_IMAGE.search("/" + rel) or LIBC_NOT_OURS.search(rel) \
+                or rel.startswith(("moy_installer/", "moy_wasm/core/") + tuple(VENDORED)):
+            continue
+        # A definition or a declaration at the margin (moy_c6's esp_now_init)
+        # is no call.
+        calls = Counter(m.group(1) for m in MAKER.finditer(_code(path))
+                        if not re.match(r"[a-z]\w* ", _code(path)[:m.start()].split("\n")[-1]))
+        if calls:
+            got[rel] = dict(calls)
+    pinned = {rel: {k: n for k, (n, _w) in rows.items()} for rel, rows in MAKERS.items()}
+    assert got == pinned, (
+        "makers of heap blocks (now but not pinned: %s; pinned but not now: %s). Make a "
+        "lasting one at the boot or in static memory, or give it back, and say so in MAKERS."
+        % ({r: v for r, v in got.items() if pinned.get(r) != v},
+           {r: v for r, v in pinned.items() if got.get(r) != v}))
+    for rel, rows in MAKERS.items():
+        code = _code(os.path.join(ROOT, "native", rel))
+        for call, (_n, when) in rows.items():
+            if re.fullmatch(r"\w+", when):
+                assert re.search(r"\b%s\s*\(" % when, code), (rel, call, when)

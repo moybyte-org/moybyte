@@ -34,7 +34,7 @@ from on_glass import (Background, cart_up, APP_ROLES, APP_SHORT, APP_TREE, JET_T
                       _line_since, _runs_clean, _said_since, _sh, _stopped_panel, _wasm_chip,
                       a_vm_free_frame_makes_no_crossing, app_tree_host_page, published_cart,
                       jet_push,
-                      known_look, perf_diag, remove_carts, rest_holders, wasm_app_push,
+                      known_look, perf_diag, remove_carts, rest_holders, snd_plays, wasm_app_push,
                       wasm_modules, wasm_run, wasm_signing_key, wasm_tamper)
 
 
@@ -3474,8 +3474,7 @@ def test_the_speaker_leaves_the_free_space_whole(board, under):
     s = val(aud + "snd_open(512)")
     assert s > 0, "no stream"
     try:
-        for _ in range(3):
-            assert val(aud + "snd(%d, bytes(512))" % s) > 0
+        snd_plays(board, s)
         board.drain(0.6)                    # the feeder swaps between blocks
         try:
             come()

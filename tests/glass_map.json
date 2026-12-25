@@ -1000,6 +1000,23 @@
   {"test": "tests/glass/test_sram.py::test_both_radios_start_after_the_speaker", "board": "guition_p4", "target": "glass:tests/glass/test_sram.py::test_both_radios_start_after_the_speaker"},
   {"test": "tests/glass/test_sram.py::test_both_radios_start_after_the_speaker", "board": "elecrow_p4", "target": "glass:tests/glass/test_sram.py::test_both_radios_start_after_the_speaker"},
   {"test": "tests/glass/test_sram.py::test_both_radios_start_after_the_speaker", "board": "tdeck", "target": "glass:tests/glass/test_sram.py::test_both_radios_start_after_the_speaker"},
-  {"test": "tests/glass/test_sram.py::test_both_radios_start_after_the_speaker", "board": "cores3", "target": "glass:tests/glass/test_sram.py::test_both_radios_start_after_the_speaker"}
+  {"test": "tests/glass/test_sram.py::test_both_radios_start_after_the_speaker", "board": "cores3", "target": "glass:tests/glass/test_sram.py::test_both_radios_start_after_the_speaker"},
+  {"test": "tests/glass/test_split.py::test_a_late_start_leaves_the_free_space_whole", "board": "tdeck", "target": "glass:tests/glass/test_split.py::test_a_late_start_leaves_the_free_space_whole"},
+  {"test": "tests/glass/test_split.py::test_a_late_start_leaves_the_free_space_whole", "board": "cores3", "target": "glass:tests/glass/test_split.py::test_a_late_start_leaves_the_free_space_whole"},
+  {"test": "tests/glass/test_split.py::test_a_late_start_leaves_the_free_space_whole", "board": "guition_s3", "target": "glass:tests/glass/test_split.py::test_a_late_start_leaves_the_free_space_whole"},
+  {"test": "tests/glass/test_split.py::test_a_late_start_leaves_the_free_space_whole", "board": "p4", "target": "glass:tests/glass/test_split.py::test_a_late_start_leaves_the_free_space_whole"},
+  {"test": "tests/glass/test_split.py::test_a_late_start_leaves_the_free_space_whole", "board": "guition_p4", "target": "glass:tests/glass/test_split.py::test_a_late_start_leaves_the_free_space_whole"},
+  {"test": "tests/glass/test_split.py::test_a_late_start_leaves_the_free_space_whole", "board": "elecrow_p4", "target": "glass:tests/glass/test_split.py::test_a_late_start_leaves_the_free_space_whole"},
+  {"test": "tests/glass/test_split.py::test_nothing_made_since_the_boot_splits_the_free_space", "board": "tdeck", "target": "glass:tests/glass/test_split.py::test_nothing_made_since_the_boot_splits_the_free_space"},
+  {"test": "tests/glass/test_split.py::test_nothing_made_since_the_boot_splits_the_free_space", "board": "cores3", "target": "glass:tests/glass/test_split.py::test_nothing_made_since_the_boot_splits_the_free_space"},
+  {"test": "tests/glass/test_split.py::test_nothing_made_since_the_boot_splits_the_free_space", "board": "guition_s3", "target": "glass:tests/glass/test_split.py::test_nothing_made_since_the_boot_splits_the_free_space"},
+  {"test": "tests/glass/test_split.py::test_nothing_made_since_the_boot_splits_the_free_space", "board": "p4", "target": "glass:tests/glass/test_split.py::test_nothing_made_since_the_boot_splits_the_free_space"},
+  {"test": "tests/glass/test_split.py::test_nothing_made_since_the_boot_splits_the_free_space", "board": "guition_p4", "target": "glass:tests/glass/test_split.py::test_nothing_made_since_the_boot_splits_the_free_space"},
+  {"test": "tests/glass/test_split.py::test_nothing_made_since_the_boot_splits_the_free_space", "board": "elecrow_p4", "target": "glass:tests/glass/test_split.py::test_nothing_made_since_the_boot_splits_the_free_space"},
+  {"test": "tests/glass/test_split.py::test_radios_inside_a_stream_leave_the_free_space_whole", "board": "tdeck", "target": "glass:tests/glass/test_split.py::test_radios_inside_a_stream_leave_the_free_space_whole"},
+  {"test": "tests/glass/test_split.py::test_radios_inside_a_stream_leave_the_free_space_whole", "board": "cores3", "target": "glass:tests/glass/test_split.py::test_radios_inside_a_stream_leave_the_free_space_whole"},
+  {"test": "tests/glass/test_split.py::test_radios_inside_a_stream_leave_the_free_space_whole", "board": "p4", "target": "glass:tests/glass/test_split.py::test_radios_inside_a_stream_leave_the_free_space_whole"},
+  {"test": "tests/glass/test_split.py::test_radios_inside_a_stream_leave_the_free_space_whole", "board": "guition_p4", "target": "glass:tests/glass/test_split.py::test_radios_inside_a_stream_leave_the_free_space_whole"},
+  {"test": "tests/glass/test_split.py::test_radios_inside_a_stream_leave_the_free_space_whole", "board": "elecrow_p4", "target": "glass:tests/glass/test_split.py::test_radios_inside_a_stream_leave_the_free_space_whole"}
  ]
 }
