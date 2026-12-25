@@ -802,6 +802,7 @@ def test_code_editor_symbol_palette_inserts(tmp_path):
     drv.type_char(ord("x"))                 # keyboard char ...
     drv.frame(1 / 30)
     ui_draw.input_kind("touch")              # the palette shows after touch (D-17),
+    ws.mark_dirty()                          # (as a touch does: Workstation.input_used)
     for _ in range(8):                       # a frame later on a host that stalled
         drv.frame(1 / 30)
         if ws.code_layout.sym_area[3]:

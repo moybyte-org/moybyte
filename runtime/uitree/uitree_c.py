@@ -1138,6 +1138,7 @@ class CEngine(Engine):
             for act, args, src in q:
                 self.run_action(act, args, src)
             self.owes = True        # their writes are the next frame's: a damage mark here is the draw's, spent as it ends
+            self._ui.owed = True    # ...and the host's to ask for (`AppHost.still`)
         if q or r & 0xffff:
             S.commit(self)          # a two-way control's write with no hook moves a derive too
         if self.decl.works:

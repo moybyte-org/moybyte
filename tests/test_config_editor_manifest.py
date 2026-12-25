@@ -265,6 +265,7 @@ def test_meta_modal_draws_without_crashing_and_reset_closes_it(tmp_path):
     assert probe.drew_something(ws.run.canvas)
 
     ws.cards_layer.reset()                              # switching cart must not leak it
+    ws.mark_dirty()                                     # (as the switch does)
     _frames(drv)
     assert ws.cards_layer.s.asking == "none"
     ws.input_policy.sync()                              # the next frame's look
