@@ -131,7 +131,7 @@ typedef struct {
 } chal_t;
 
 typedef struct {
-    uint8_t used;
+    uint8_t used, lived;                // lived: its page had the live socket
     uint8_t sid[MOY_SEAL_SID], kid[MOY_SEAL_KID];
     moy_seal_keys_t k;
     uint64_t top, win;
@@ -763,13 +763,41 @@ static int wa_drop(const char *kid) {
     return gone;
 }
 
-static int wa_take(int w, const moy_wa_seal_t *s) {
-    if (A == NULL || !A->on || w < 0 || w >= MOY_WA_STREAMS || s == NULL || !s->on
-        || !A->st[w].on) {
+// The session `sid` names, NULL where it is none now.
+static sess_t *session_of(const uint8_t *sid) {
+    for (int i = 0; i < MOY_WA_SESSIONS; i++) {
+        sess_t *s = &A->ss[i];
+        if (s->used && fresh(s->at, MOY_WA_SESSION_MS)
+            && memcmp(s->sid, sid, MOY_SEAL_SID) == 0) {
+            return s;
+        }
+    }
+    return NULL;
+}
+
+// st[w].sid stays the last one to take the stream once its socket is down
+// (stream_cut alone wipes it), so a page coming back finds who took it since.
+static int wa_take(int w, const moy_wa_seal_t *s, const uint8_t *had) {
+    if (A == NULL || !A->on || w < 0 || w >= MOY_WA_STREAMS || s == NULL || !s->on) {
         return 0;
     }
-    int taken = memcmp(A->st[w].sid, s->sid, MOY_SEAL_SID) != 0;
-    stream_cut(w, taken);
+    int other = memcmp(A->st[w].sid, s->sid, MOY_SEAL_SID) != 0, taken = 0;
+    if (w == MOY_WA_LIVE && other) {
+        const sess_t *own = session_of(s->sid);
+        if (had == NULL && own != NULL && own->lived) {
+            had = s->sid;
+        }
+        if (had != NULL && memcmp(A->st[w].sid, had, MOY_SEAL_SID) != 0
+            && session_of(A->st[w].sid) != NULL) {
+            return -1;
+        }
+    }
+    if (A->st[w].on) {
+        taken = other;
+        stream_cut(w, taken);
+    }
+    memcpy(A->st[w].kid, s->kid, MOY_SEAL_KID);
+    memcpy(A->st[w].sid, s->sid, MOY_SEAL_SID);
     return taken;
 }
 
@@ -786,6 +814,10 @@ static void wa_stream(int w, const moy_wa_seal_t *s) {
     if (A->st[w].on) {
         memcpy(A->st[w].kid, s->kid, MOY_SEAL_KID);
         memcpy(A->st[w].sid, s->sid, MOY_SEAL_SID);
+        sess_t *own = w == MOY_WA_LIVE ? session_of(s->sid) : NULL;
+        if (own != NULL) {
+            own->lived = 1;
+        }
     }
 }
 
@@ -1591,9 +1623,9 @@ void moy_wa_stream(int w, const moy_wa_seal_t *s) {
     moy_mutex_unlock(&s_mu);
 }
 
-int moy_wa_take(int w, const moy_wa_seal_t *s) {
+int moy_wa_take(int w, const moy_wa_seal_t *s, const uint8_t *had) {
     moy_mutex_lock(&s_mu);
-    int r = wa_take(w, s);
+    int r = wa_take(w, s, had);
     moy_mutex_unlock(&s_mu);
     return r;
 }

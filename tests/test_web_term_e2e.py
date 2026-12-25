@@ -76,9 +76,9 @@ def _board(tty_exe, root, password=None):
     return host
 
 
-def _serve(tmp_path, board_port, dist="dist", extra=()):
+def _serve(tmp_path, board_port, dist="dist", extra=(), port=None):
     web_e2e.warm_host_library()
-    port = web_e2e.free_port()
+    port = port or web_e2e.free_port()
     log = tmp_path / "serve.log"
     args = [sys.executable, "serve.py", str(port), dist, "--board",
             "127.0.0.1:%d" % board_port] + list(extra)

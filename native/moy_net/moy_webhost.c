@@ -2442,10 +2442,12 @@ static int stream(out_t *o, const moy_http_req_t *r, int which) {
         json(o, 400, "{\"error\":\"key\"}");
         return 0;
     }
-    if (!signin) {
-        moy_wa_take(which, o->seal);
-    }
+    int refused = !signin && moy_wa_take(which, o->seal, NULL) < 0;
     if (upgrade(o, r, key, kn, which == MOY_WA_TERM ? "moy.sh" : "moy.live") != 0) {
+        return 0;
+    }
+    if (refused) {
+        moy_ws_close(o->fd, 4001, "taken");
         return 0;
     }
     int took;
@@ -2687,7 +2689,9 @@ static int serve_live(void) {
 // its echoes are answered, and every other channel is dropped. The answer to
 // a credential that made a session is the last plaintext down; the page's
 // 'c' 'S' is its last one up, and the socket goes to the bridge sealed under
-// that session, another session's page's socket taken (moy_wa_take).
+// that session, another session's page's socket taken (moy_wa_take); one
+// followed by a session id is a page signing in by itself after the session
+// it had, which takes the socket from no page that took it since.
 // SIGNINS are held at once: a new one takes a free place, else its own
 // source's, else that of the other source's heard from least recently that
 // has made no session. One silent for SIGNIN_IDLE_MS, or one the bridge has
@@ -2851,7 +2855,9 @@ static void signin_message(int i, uint8_t *p, size_t n) {
         }
         s->state = SI_HANDING;
         s->at = moy_net_ms();
-        moy_wa_take(MOY_WA_LIVE, &s->seal);
+        if (moy_wa_take(MOY_WA_LIVE, &s->seal, n == 2 + MOY_SEAL_SID ? p + 2 : NULL) < 0) {
+            signin_drop(i, 4001, "taken");
+        }
         return;
     }
     if (s->state != SI_AUTH) {

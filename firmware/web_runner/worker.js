@@ -1664,6 +1664,10 @@ let authNeed = null;            // why the last sign-in failed: {pw, wait, why}
 // ({t:"takeback"}), never by itself, so two pages never take it from each
 // other in turn.
 let taken = false;
+// The session this page signed in to, and the one its live socket was last up
+// under, which a sign-in nobody asked for names: the board gives the socket
+// back to it only where no other page took it since (moy_wa_take).
+let mySid = "", liveSid = "";
 const TAKEN_SAYS = "Another browser signed in to this console, so this one was disconnected.";
 let authCable = false;          // the last hello's "cable": the board pairs over the cable
 let pairWait = null;            // resolves the boot a board that has not paired this
@@ -1757,6 +1761,7 @@ function finish(r, fresh) {
         if (r.live) liveDrop(r.live, "proof");     // it waits for a seal that will not come
         return false;
     }
+    mySid = (r.doc && r.doc.sid) || "";
     if (r.live) liveSealNow(r.live);
     signedIn = true;
     sealedOnce = true;
@@ -1927,6 +1932,7 @@ function takenAway() {
 function takeBack() {
     if (!taken) return;
     taken = false;
+    liveSid = "";
     authNeed = null;
     liveRetry = 0;
     if (livePump) { liveOn = true; liveOpen(); }
@@ -2976,7 +2982,8 @@ const liveQ = [];
 // bridge took, each counted at its first sealed frame down once it is up
 // (the sign-in's frames are in the clear, and a socket handed to a bridge
 // still serving another page hears nothing until that page's ends).
-const LIVE = { opens: 0, drops: 0, held: 0, up: 0, down: 0, reqs: 0, rtt: [] };
+const LIVE = { opens: 0, drops: 0, held: 0, up: 0, down: 0, reqs: 0, rtt: [],
+               why: "" };                       // its last close: code and reason
 function liveSend(ws, pl) {
     if (!liveSealed) { ws.send(pl); return; }
     const n = sw().up(1, swPut(pl));
@@ -3111,7 +3118,8 @@ async function liveAuth(text) {
 // socket sealed under the session (seq 0) from the next frame each way.
 function liveSealNow(ws) {
     if (liveWs !== ws || ws.readyState !== 1 || liveSealed) return;
-    ws.send(new Uint8Array([0x63, 0x53]));
+    const had = (liveSid.match(/../g) || []).map((h) => parseInt(h, 16));
+    ws.send(new Uint8Array([0x63, 0x53, ...had]));
     sw().ws(1, 0);
     liveSealed = true;
     liveUp(ws);
@@ -3186,7 +3194,9 @@ function liveOpen() {
     if (liveWs || !liveOn || taken) return;
     let target = "/live";
     liveSealed = false;
-    const resume = signedIn && !authOpen && !liveClear;
+    // a session the board never gave the socket to resumes nothing: the page
+    // signs in anew, naming the one it had
+    const resume = signedIn && !authOpen && !liveClear && (!liveSid || liveSid === mySid);
     liveClear = false;
     if (resume) {
         const C = sw();
@@ -3229,7 +3239,7 @@ function liveOpen() {
             const n = sw().down(1, swPut(u8));
             if (n < 0) { liveDrop(ws, "seal"); return; }
             u8 = swGet(n);
-            if (ws.up && !ws.held) { ws.held = true; LIVE.held++; }
+            if (ws.up && !ws.held) { ws.held = true; LIVE.held++; liveSid = mySid; }
         }
         liveHeard = performance.now();
         LIVE.down++;
@@ -3248,6 +3258,8 @@ function liveOpen() {
         liveWs = null;
         reqEnd(liveFailed("closed"));
         LIVE.drops++;
+        LIVE.why = c.code + (c.reason ? " " + c.reason : "");
+        console.log("[moy] live socket closed: " + LIVE.why);
         // a sealed upgrade refused: the board forgot the session (it
         // restarted), so the next socket signs in
         if (!opened && resume) signedIn = false;

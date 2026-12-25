@@ -120,7 +120,14 @@ void moy_wa_stream(int which, const moy_wa_seal_t *s);
 // asking again); held by `s` itself (a page's own socket the bridge has not
 // seen drop), it closes as a session's end does. 1 when another session's was
 // taken.
-int moy_wa_take(int which, const moy_wa_seal_t *s);
+//
+// The live socket is taken by a person's sign-in alone. A page that opens it
+// again by itself, its last socket gone, names the session it had: its own
+// where it resumes it (`had` NULL; a session whose page had the socket is
+// one), or `had` (MOY_SEAL_SID bytes) where it signed in anew. It has the
+// socket back unless another session took it since and is still one: then
+// -1, nothing cut, and its page is closed 4001 "taken" as if it had been up.
+int moy_wa_take(int which, const moy_wa_seal_t *s, const uint8_t *had);
 // Whether the stream `which` is held now by the session `s` signed (the
 // webhost's: the live socket's page's own sync).
 int moy_wa_holds(int which, const moy_wa_seal_t *s);
