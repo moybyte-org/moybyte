@@ -46,11 +46,12 @@ CFG = ctypes.CFUNCTYPE(ctypes.c_int32, ctypes.c_char_p, ctypes.c_int32, ctypes.c
                        ctypes.c_int32)
 PRINT = ctypes.CFUNCTYPE(None, ctypes.c_char_p, ctypes.c_int32)
 FILL = ctypes.CFUNCTYPE(None)
+NOTIFY = ctypes.CFUNCTYPE(None, ctypes.c_char_p, ctypes.c_char_p)
 
 
 class Verbs(ctypes.Structure):
     _fields_ = [("read", READ), ("write", WRITE), ("list", LIST), ("cfg", CFG),
-                ("print", PRINT), ("fill", FILL), ("players", ctypes.c_int32)]
+                ("print", PRINT), ("fill", FILL), ("notify", NOTIFY), ("players", ctypes.c_int32)]
 
 
 @pytest.fixture(scope="session")
@@ -111,6 +112,7 @@ class Run:
         self.lib = ctypes.CDLL(str(path))
         self.files = moy_play.Files(str(con.cart))
         self.said = []
+        self.told = []                  # the notifications it posts
         self.mem = (ctypes.c_uint8 * cap)()
         self.tail = (ctypes.c_uint8 * max(tail, 1))()
         self.clock = 0
@@ -165,7 +167,8 @@ class Run:
             ctypes.memmove(self.tail, bytes([self.clock & 0xFF]) * tail, tail)
 
         self.keep = Verbs(READ(read), WRITE(write), LIST(names), CFG(cfg),
-                          PRINT(lambda s, n: self.said.append(s[:n].decode())), FILL(fill), players)
+                          PRINT(lambda s, n: self.said.append(s[:n].decode())), FILL(fill),
+                          NOTIFY(lambda line, more: self.told.append(line.decode())), players)
         self.lib.harness_set(ctypes.byref(self.keep))
         self.lib.harness_open.argtypes = [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32,
                                           ctypes.c_void_p, ctypes.c_uint32]
@@ -247,7 +250,27 @@ def test_the_console_closing_the_game_writes_what_is_unwritten(con):
     run.mem[0] = 1
     run.frames(1)
     run.end()
-    assert con.run(ROM).mem[0] == 1
+    assert run.told == [] and con.run(ROM).mem[0] == 1
+
+
+@pytest.mark.parametrize("why,words", [(-2, "is full"), (-3, "failed")])
+def test_a_last_write_the_storage_refuses_is_told_the_console(con, why, words):
+    run = con.run(ROM)
+    con.refuse = why
+    run.mem[0] = 1
+    run.frames(1)
+    run.end()
+    assert run.told == ["Save not kept: storage %s" % words] and con.saved() == {}
+
+
+def test_a_refused_write_that_was_made_since_is_not_told(con):
+    run = con.run(ROM)
+    con.refuse = -3
+    run.mem[0] = 1
+    run.frames(CHECK + SETTLE)
+    con.refuse = 0
+    run.end()
+    assert run.told == [] and next(iter(con.saved().values()))[0] == 1
 
 
 def test_memory_that_never_rests_is_written_every_few_seconds(con):

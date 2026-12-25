@@ -7,6 +7,7 @@
 #include <pthread.h>
 
 #include "moybyte/cart.h"
+#include "moybyte/os.h"
 #include "moy_rg.h"
 
 typedef struct {
@@ -16,6 +17,7 @@ typedef struct {
     int32_t (*cfg)(const char *, int32_t, char *, int32_t);
     void (*print)(const char *, int32_t);
     void (*fill)(void);
+    void (*notify)(const char *, const char *);
     int32_t players;
 } harness_t;
 
@@ -49,6 +51,11 @@ void moy_rect(int32_t x, int32_t y, int32_t w, int32_t h, int32_t c) {
 void moy_print(const char *s, int32_t len, int32_t x, int32_t y, int32_t c) {
     (void)x, (void)y, (void)c;
     g_h.print(s, len);
+}
+
+int32_t moy_notify(const char *summary, const char *body) {
+    g_h.notify(summary, body);
+    return 1;
 }
 
 int moy_rg_match(void) {
