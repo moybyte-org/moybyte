@@ -61,9 +61,9 @@ def test_the_first_game_played_with_keys_names_the_key_that_pauses_it(tmp_path, 
     assert _hint(ws) == words and ws.system.get("pause_hint") is None
     _tap(ws, drv, board)
     assert ws.pause.open, "the key it names pauses"
+    assert _hint(ws) is None, "and the notice goes from over the card"
     ws.pause.close()
     ws.spine.exit()
-    ws.notices.withdraw(words)
     _run(drv)
     ws.home.launch_named("Star Catcher")
     _run(drv)

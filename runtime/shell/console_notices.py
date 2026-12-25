@@ -261,6 +261,12 @@ class Notices:
         ws.system.delete("pause_hint")
         self.notice(hint, "", "back", PAUSE_HINT_MS)
 
+    def pause_found(self):
+        """The pause card opens: the notice naming its key goes from over it."""
+        up = self.ws.notice_up
+        if up is not None and up[0] in PAUSE_HINT.values():
+            self.withdraw(up[0])
+
     def owe_pause_hint(self):
         """The setup is over: the next full-screen game names its pause key
         (`tell_pause`), over a restart too (the row `pause_hint`)."""

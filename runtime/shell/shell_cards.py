@@ -381,6 +381,7 @@ class PauseMenu:
         ws = self.ws
         self.open = True
         self._of = ws.run.player
+        ws.notices.pause_found()
         self.page = 0
         self._chosen = None
         self._fresh = True
