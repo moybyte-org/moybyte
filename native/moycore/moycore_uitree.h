@@ -738,7 +738,13 @@ static void moycore_uit_draw(void *ud, int node, int model, int row, int x, int 
     lua_pushinteger(L, h);
     lua_pushinteger(L, model);
     lua_pushinteger(L, row);
+#ifndef MOYCORE_UITREE_STORE
+    int cut = uit_run_clip(u->e, moycore_RUN.c.con.canvas);
+#endif
     if (lua_pcall(L, 7, 0, 0) != LUA_OK) u->raised = luaL_ref(L, LUA_REGISTRYINDEX);
+#ifndef MOYCORE_UITREE_STORE
+    if (cut) uit_run_unclip(moycore_RUN.c.con.canvas);
+#endif
 }
 
 static int l_uit_on_draw(lua_State *L)
@@ -1184,6 +1190,18 @@ static int l_uit_rect(lua_State *L)
     return 4;
 }
 
+/* Where a press at (x, y) meets node KEY: its x, y, w, h where the last frame
+ * showed it there, else nothing. */
+static int l_uit_hit(lua_State *L)
+{
+    uit_t *e = moycore_uit(L);
+    int32_t r[4];
+    if (!uit_hit(e, luaL_checkstring(L, 2), (int32_t)luaL_checkinteger(L, 3), (int32_t)luaL_checkinteger(L, 4), r))
+        return 0;
+    for (int i = 0; i < 4; i++) lua_pushinteger(L, r[i]);
+    return 4;
+}
+
 static int l_uit_popover(lua_State *L)
 {
     uit_t *e = moycore_uit(L);
@@ -1274,7 +1292,7 @@ static void moycore_uitree_open(lua_State *L)
         {"panes_set", l_uit_panes_set}, {"pane_ask", l_uit_pane_ask}, {"panes", l_uit_panes}, {"letter", l_uit_letter}, {"dialog", l_uit_dialog},
         {"unfocused", l_uit_unfocused}, {"editing", l_uit_editing}, {"back_dialog", l_uit_back_dialog},
         {"back_popover", l_uit_back_popover}, {"focused", l_uit_focused}, {"stop", l_uit_stop},
-        {"popover", l_uit_popover}, {"rect", l_uit_rect}, {"hints", l_uit_hints}, {"leave", l_uit_leave},
+        {"popover", l_uit_popover}, {"rect", l_uit_rect}, {"hit", l_uit_hit}, {"hints", l_uit_hints}, {"leave", l_uit_leave},
         {"dump", l_uit_dump}, {"error", l_uit_error}, {"error_code", l_uit_error_code}, {"error_fix", l_uit_error_fix}, {"error_node", l_uit_error_node},
         {"set_doc", l_uit_set_doc},
         {"free", l_uit_free},

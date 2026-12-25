@@ -85,10 +85,8 @@ typedef struct {
     int refocus_due;            // build_end puts the focus back on this depth's key (-1 none)
     int shown_due;              // the build is of a page pushed or shown again by Back: build_end owes its shown=
     char title[64];             // the page's title, for a trace's "on 'TITLE'"
-    struct {                    // each canvas of the page a pointer is routed to: its pointer= action,
-        int node, act;          // the rect the last frame drew it at and that frame
-        int32_t r[4];
-        uint32_t frame;
+    struct {                    // each canvas of the page a pointer is routed to, its pointer= action
+        int node, act;
         char key[32];
     } ptr[CANVASES];
     int nptr;
@@ -120,19 +118,18 @@ static int32_t handle(const app_t *a, int node) {
     return (int32_t)a->gen << 16 | node;
 }
 
-// A canvas's draw: its rect kept for the pointer, and the app's draw called.
+// A canvas's draw: the app's called.
 static void drawn(void *ud, int node, int model, int row, int x, int y, int w, int h) {
     app_t *a = ud;
-    for (int i = 0; i < a->nptr; i++) {
-        if (a->ptr[i].node == node) {
-            a->ptr[i].r[0] = x, a->ptr[i].r[1] = y, a->ptr[i].r[2] = w, a->ptr[i].r[3] = h;
-            a->ptr[i].frame = a->frames;
-        }
-    }
     a->draw_row = model >= 0 ? row : -1;
     int ran = uit_run(a->e, UIT_RUN_DRAW, node);     // its reads are a draw's: R01 off its reads=
+    void *target = moycore_ui_target != NULL ? moycore_ui_target() : NULL;
+    int cut = uit_run_clip(a->e, target);
     if (moycore_ui_draw_call != NULL && !a->trapped && moycore_ui_draw_call(handle(a, node), x, y, w, h) < 0) {
         a->trapped = 1;
+    }
+    if (cut) {
+        uit_run_unclip(target);
     }
     uit_run(a->e, ran, -1);
     a->draw_row = -1;
@@ -526,7 +523,6 @@ int32_t moy_uitree_wasm_prop(void *x, int32_t node, const uint8_t *name, uint32_
             if (strcmp(uit_str(a->e, a->e->acts[k].name), at(a, s)) == 0) {
                 a->ptr[a->nptr].node = (int)node;
                 a->ptr[a->nptr].act = k;
-                a->ptr[a->nptr].frame = 0;
                 snprintf(a->ptr[a->nptr++].key, sizeof a->ptr[0].key, "%s", uit_str(a->e, a->e->nodes[node].key));
             }
         }
@@ -673,14 +669,9 @@ static int ptr_at(app_t *a, int i, int32_t tx, int32_t ty) {
     }
     a->hm = a->hrow = -1;
     if (m < 0) {
-        const int32_t *r = a->ptr[i].r;
-        if (a->ptr[i].frame != a->frames || tx < r[0] || tx >= r[0] + r[2] || ty < r[1] || ty >= r[1] + r[3]) {
-            return 0;
-        }
-        memcpy(a->hr, r, sizeof a->hr);
-        return 1;
+        return uit_hit(e, a->ptr[i].key, tx, ty, a->hr);
     }
-    int32_t v[4], c[4];
+    int32_t v[4];
     if (uit_rect(e, uit_str(e, e->nodes[lst].key), v) &&
         (tx < v[0] || tx >= v[0] + v[2] || ty < v[1] || ty >= v[1] + v[3])) {
         return 0;               // a row the list's view cuts takes no press past it
@@ -688,8 +679,7 @@ static int ptr_at(app_t *a, int i, int32_t tx, int32_t ty) {
     char id[UIT_ID_MAX + 1];
     for (int r = 0; r < e->slots[m].nrows; r++) {
         snprintf(id, sizeof id, "%s/%s", uit_cell(e, m, r, e->slots[m].key), a->ptr[i].key);
-        if (uit_rect(e, id, c) && tx >= c[0] && tx < c[0] + c[2] && ty >= c[1] && ty < c[1] + c[3]) {
-            memcpy(a->hr, c, sizeof a->hr);
+        if (uit_hit(e, id, tx, ty, a->hr)) {
             a->hm = m, a->hrow = r;
             return 1;
         }

@@ -268,6 +268,9 @@ int uit_place(uit_t *e, int x, int y, int w, int h, int flags, int fs);
 // Where node `key` was placed by the last frame or placement: 1 and its rect
 // into out, else 0 (not placed: hidden, lent, inside a flow).
 int uit_rect(const uit_t *e, const char *key, int32_t out[4]);
+// Where a press at (x, y) meets node `key`: 1 and its whole rect into out where the last frame
+// showed it there (a node its view scrolled or cut away takes none), else 0.
+int uit_hit(const uit_t *e, const char *key, int32_t x, int32_t y, int32_t out[4]);
 
 // Back on a placed page's shown row or group that says what Back does there
 // (`close=`, the innermost): its action, its key into buf; -1 where its
@@ -453,6 +456,10 @@ uint32_t uit_digest(const uit_t *e, uint32_t h);
 // role keys owed before it (moy_ui_run_role_keys into uit_role_keys). Answers
 // as uit_frame, or below 0 where no run is open.
 int uit_run_frame(uit_t *e, void *target, int flags);
+// Inside a canvas's draw on a run: `target`'s own clip, which the app's verbs draw under, set to
+// what the canvas's view shows of it (`uit_draw_clip`; 1 where one cuts it), and after it reset.
+int uit_run_clip(const uit_t *e, void *target);
+void uit_run_unclip(void *target);
 // -- a game's page on a run --------------------------------------------------
 //
 // A game's page is painted into a layer of its own, the game's canvas copied

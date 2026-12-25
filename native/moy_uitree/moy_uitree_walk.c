@@ -3187,6 +3187,7 @@ static int32_t flow_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, 
 static void flow_draw(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int g, int model, int row,
                       const int32_t r[4]);
 static void put_cell(uit_t *e, int k, int model, int row, const int32_t r[4]);
+static void canvas_placed(uit_t *e, moy_ui_ctx_t *c, int k, int model, int row, const int32_t r[5], int cell);
 
 // Whether split `k` stands among a flowing page's rows: in a group or a scroll, or beside a shown
 // row that is no region in its page, its case or its split's cell (a tools row lent to a site
@@ -4870,16 +4871,27 @@ static void put_cell(uit_t *e, int k, int model, int row, const int32_t r[4]);
 static void canvas_draw(uit_t *e, int k, int model, int row, int x, int y, int w, int h)
 {
     const moy_ui_sink_t *s = e->sink;
-    if (s && s->dst) {
-        const int32_t *st = ((const moy_canvas_row_t *)s->dst)->st;
+    int32_t *st = s && s->dst ? ((moy_canvas_row_t *)(uintptr_t)s->dst)->st : NULL, clip[4];
+    if (st) {
         int32_t x0 = x - st[MOY_ST_CAM_X], y0 = y - st[MOY_ST_CAM_Y];
         if (x0 >= st[MOY_ST_CX1] || y0 >= st[MOY_ST_CY1] || x0 + w <= st[MOY_ST_CX0] || y0 + h <= st[MOY_ST_CY0])
             return;
+        for (int i = 0; e->draw_clip_on && i < 2; i++) {    // no further than its view shows
+            int32_t lo = e->draw_clip[i] - st[MOY_ST_CAM_X + i], hi = lo + e->draw_clip[i + 2];
+            int32_t *c0 = &st[MOY_ST_CX0 + i], *c1 = &st[MOY_ST_CX1 + i];
+            clip[i] = *c0, clip[i + 2] = *c1;
+            *c0 = lo > *c0 ? lo : *c0;
+            *c1 = hi < *c1 ? hi : *c1;
+            *c1 = *c1 > *c0 ? *c1 : *c0;
+        }
     }
     int16_t was[3] = {e->fit_k, e->fit_model, e->fit_row};
     if (e->fits_on)
         e->fit_k = (int16_t)k, e->fit_model = (int16_t)model, e->fit_row = (int16_t)row;
+    int cut = st && e->draw_clip_on;
     e->draw_fn(e->draw_ud, k, model, row, x, y, w, h);
+    if (cut)
+        memcpy(&st[MOY_ST_CX0], clip, sizeof clip);
     e->fit_k = was[0], e->fit_model = was[1], e->fit_row = was[2];
 }
 
@@ -5055,27 +5067,7 @@ static UIT_OWN_FRAME void draw_canvas(uit_t *e, moy_ui_ctx_t *c, const moy_ui_si
         moy_ui_over_put(&o, MOY_UI_OV_DISABLED, &one);
     }
     moy_ui_api_part(c, s, span_of(key, strlen(key)), 0, canvas_h(e, k), &o, r);
-    // where it stands, drawn this pass or left as the shift frame's move left it (r's 0s)
-    int32_t at[4] = {c->pa_box.x, c->pa_box.y, c->pa_box.w, c->pa_box.h};
-    put_rect(e, k, at);             // where a press on it lands (`uit_rect`)
-    if (model >= 0)
-        put_cell(e, k, model, row, at); // in a list's body: its row's (`uit_rect`'s ROWKEY/KEY)
-    canvas_drew(e, k);
-    if (e->draw_fn && !c->pa_none) {
-        if (e->in_scroll || e->in_cell) {
-            if (c->pic_clip.w <= 0 || c->pic_clip.h <= 0
-                || c->pa_box.y + c->pa_box.h <= c->pic_clip.y
-                || c->pa_box.y >= c->pic_clip.y + c->pic_clip.h)
-                return;
-            int32_t vc[4] = {c->pic_clip.x, c->pic_clip.y, c->pic_clip.w, c->pic_clip.h};
-            memcpy(e->draw_clip, vc, sizeof e->draw_clip);
-            e->draw_clip_on = 1;
-            canvas_draw(e, k, model, row, r[0], r[1], r[2], r[3]);
-            e->draw_clip_on = 0;
-        } else {
-            canvas_draw(e, k, model, row, r[0], r[1], r[2], r[3]);
-        }
-    }
+    canvas_placed(e, c, k, model, row, r, 1);
 }
 
 // A game's item grid (moy_uitree.h's ITEM GRIDS), centred in the room it was given: its cells
@@ -5990,26 +5982,39 @@ static int32_t fdiv(int32_t a, int32_t b)
 static int rects_ready(uit_t *e)
 {
     if (e->crects < e->nnodes) {
-        int16_t *r = UIT_REALLOC(e->rects, (size_t)e->nnodes * 4 * sizeof *r);
+        int16_t (*r)[4] = UIT_REALLOC(e->rects, (size_t)e->nnodes * sizeof *r);
         if (!r)
             return 0;
         e->rects = r, e->crects = e->nnodes;
+        UIT_FREE(e->cuts);
+        e->cuts = NULL;
     }
     for (int i = 0; i < e->nnodes; i++)
-        e->rects[4 * i + 2] = -1;
+        e->rects[i][2] = -1;
+    if (e->cuts)
+        memset(e->cuts, 0xff, CUTS(e) * sizeof *e->cuts);
     e->nmcells = 0;
     return 1;
 }
 
 static void put_rect(uit_t *e, int k, const int32_t r[4])
 {
-    if (k < e->crects) {
-        int16_t *p = e->rects + 4 * k;
-        p[0] = (int16_t)r[0], p[1] = (int16_t)r[1], p[2] = (int16_t)r[2], p[3] = (int16_t)r[3];
+    for (int i = 0; k < e->crects && i < 4; i++)
+        e->rects[k][i] = (int16_t)r[i];
+}
+
+// The part of `r` (x, y, w, h) that view `v` shows, into `cut`.
+static void cut_to(const int32_t r[4], const int32_t v[4], int16_t cut[4])
+{
+    for (int i = 0; i < 2; i++) {
+        int32_t lo = r[i] > v[i] ? r[i] : v[i];
+        int32_t hi = r[i] + r[i + 2] < v[i] + v[i + 2] ? r[i] + r[i + 2] : v[i] + v[i + 2];
+        cut[i] = (int16_t)lo, cut[i + 2] = (int16_t)(hi > lo ? hi - lo : 0);
     }
 }
 
-int uit_rect(const uit_t *e, const char *key, int32_t out[4])
+// Where node `key` was placed, NULL where it was not, and into `cut` what its view shows of it.
+static const int16_t *rect_of(const uit_t *e, const char *key, const int16_t **cut)
 {
     const char *sl = strchr(key, '/');
     for (int i = 0; sl && i < e->nmcells; i++) {     // ROWKEY/KEY: a model row's cell
@@ -6017,18 +6022,35 @@ int uit_rect(const uit_t *e, const char *key, int32_t out[4])
         const char *rk = uit_cell((uit_t *)e, m->model, m->row, e->slots[m->model].key);
         if (strlen(rk) == (size_t)(sl - key) && !memcmp(rk, key, (size_t)(sl - key)) &&
             !strcmp(uit_str(e, e->nodes[m->node].key), sl + 1)) {
-            out[0] = m->r[0], out[1] = m->r[1], out[2] = m->r[2], out[3] = m->r[3];
-            return 1;
+            *cut = e->cuts && e->cuts[e->crects + i][2] >= 0 ? e->cuts[e->crects + i] : m->r;
+            return m->r;
         }
     }
     for (int k = (e->crects < e->nnodes ? e->crects : e->nnodes) - 1; k >= 0; k--) {
-        const int16_t *p = e->rects + 4 * k;
-        if (p[2] >= 0 && !strcmp(uit_str(e, e->nodes[k].key), key)) {
-            out[0] = p[0], out[1] = p[1], out[2] = p[2], out[3] = p[3];
-            return 1;
+        if (e->rects[k][2] >= 0 && !strcmp(uit_str(e, e->nodes[k].key), key)) {
+            *cut = e->cuts && e->cuts[k][2] >= 0 ? e->cuts[k] : e->rects[k];
+            return e->rects[k];
         }
     }
-    return 0;
+    return NULL;
+}
+
+int uit_rect(const uit_t *e, const char *key, int32_t out[4])
+{
+    const int16_t *cut, *r = rect_of(e, key, &cut);
+    for (int i = 0; r && i < 4; i++)
+        out[i] = r[i];
+    return r != NULL;
+}
+
+int uit_hit(const uit_t *e, const char *key, int32_t x, int32_t y, int32_t out[4])
+{
+    const int16_t *cut, *r = rect_of(e, key, &cut);
+    if (!r || x < cut[0] || x >= cut[0] + cut[2] || y < cut[1] || y >= cut[1] + cut[3])
+        return 0;
+    for (int i = 0; i < 4; i++)
+        out[i] = r[i];
+    return 1;
 }
 
 // A placed row's height: 48 on the desk, 22 at the scale on a handheld.
@@ -6461,8 +6483,41 @@ static void put_cell(uit_t *e, int k, int model, int row, const int32_t r[4])
     if (e->nmcells < UIT_MCELLS) {
         uit_mc_t *m = &e->mcells[e->nmcells++];
         m->node = (int16_t)k, m->model = (int16_t)model, m->row = (int16_t)row;
-        m->r[0] = (int16_t)r[0], m->r[1] = (int16_t)r[1], m->r[2] = (int16_t)r[2], m->r[3] = (int16_t)r[3];
+        for (int i = 0; i < 4; i++)
+            m->r[i] = (int16_t)r[i];
     }
+}
+
+// Canvas `k` where its part placed it (c->pa_box), drawn into `r` this pass or left as the shift
+// frame's move left it (r's 0s): the rect a press on it lands in, and its row's in a list's body
+// (`cell`: ROWKEY/KEY), no more of either than the view it scrolls in shows.
+static void canvas_placed(uit_t *e, moy_ui_ctx_t *c, int k, int model, int row, const int32_t r[5], int cell)
+{
+    int32_t at[4] = {c->pa_box.x, c->pa_box.y, c->pa_box.w, c->pa_box.h};
+    int32_t v[4] = {c->pic_clip.x, c->pic_clip.y, c->pic_clip.w, c->pic_clip.h};
+    int in_view = e->in_scroll || e->in_cell, was = e->nmcells;
+    put_rect(e, k, at);
+    if (cell && model >= 0)
+        put_cell(e, k, model, row, at);
+    if (in_view && !e->cuts && (e->cuts = UIT_MALLOC(CUTS(e) * sizeof *e->cuts)))
+        memset(e->cuts, 0xff, CUTS(e) * sizeof *e->cuts);       // -1: whole
+    if (in_view && e->cuts) {
+        if (k < e->crects)
+            cut_to(at, v, e->cuts[k]);
+        if (e->nmcells > was)
+            cut_to(at, v, e->cuts[e->crects + was]);
+    }
+    canvas_drew(e, k);
+    if (!e->draw_fn || c->pa_none)
+        return;
+    if (in_view) {
+        if (v[2] <= 0 || v[3] <= 0 || at[1] + at[3] <= v[1] || at[1] >= v[1] + v[3])
+            return;
+        memcpy(e->draw_clip, v, sizeof e->draw_clip);
+    }
+    e->draw_clip_on = in_view;
+    canvas_draw(e, k, model, row, r[0], r[1], r[2], r[3]);
+    e->draw_clip_on = 0;
 }
 
 // A bar item's width in a box `h` high: its icon's ink and its label (moy_ui_bar_item_w).
@@ -6909,24 +6964,7 @@ static void draw_canvas_at(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, in
     } else
         moy_ui_over_put(&o, MOY_UI_OV_DISABLED, &(int32_t){1});
     moy_ui_api_part(c, s, span_of(key, strlen(key)), 0, 0, &o, got);
-    int32_t at[4] = {c->pa_box.x, c->pa_box.y, c->pa_box.w, c->pa_box.h};
-    put_rect(e, k, at);
-    canvas_drew(e, k);
-    if (e->draw_fn && !c->pa_none) {
-        if (e->in_scroll || e->in_cell) {
-            if (c->pic_clip.w <= 0 || c->pic_clip.h <= 0
-                || c->pa_box.y + c->pa_box.h <= c->pic_clip.y
-                || c->pa_box.y >= c->pic_clip.y + c->pic_clip.h)
-                return;
-            int32_t vc[4] = {c->pic_clip.x, c->pic_clip.y, c->pic_clip.w, c->pic_clip.h};
-            memcpy(e->draw_clip, vc, sizeof e->draw_clip);
-            e->draw_clip_on = 1;
-            canvas_draw(e, k, model, row, got[0], got[1], got[2], got[3]);
-            e->draw_clip_on = 0;
-        } else {
-            canvas_draw(e, k, model, row, got[0], got[1], got[2], got[3]);
-        }
-    }
+    canvas_placed(e, c, k, model, row, got, 0);
 }
 
 // -- the text editor: its document's rows, its keys, its view ---------------------------------
@@ -7242,7 +7280,7 @@ int uit_te_drawn(const uit_t *e, const char *key)
     if (!e->rects)
         return 0;
     for (int i = 0; i < e->nnodes; i++) {
-        if (e->nodes[i].kind == UIT_TEXT_EDITOR && e->rects[4 * i + 2] >= 0 &&
+        if (e->nodes[i].kind == UIT_TEXT_EDITOR && e->rects[i][2] >= 0 &&
             !strcmp(uit_str(e, e->nodes[i].key), key))
             return 1;
     }
@@ -8146,7 +8184,7 @@ static int anchor_rect(uit_t *e, const char *name, size_t n, int32_t out[4])
         const uit_node_t *N = NODE(k);
         const char *key = uit_str(e, N->key);
         if (N->kind != UIT_POPOVER && strlen(key) == n && !memcmp(key, name, n)) {
-            const int16_t *r = e->rects + 4 * k;
+            const int16_t *r = e->rects[k];
             if (r[2] < 0)
                 continue;           // not placed this frame (hidden): a shown node of the key may be
             for (int j = 0; j < 4; j++)
