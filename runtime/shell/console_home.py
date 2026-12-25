@@ -576,8 +576,9 @@ class Home:
         if not keep:
             ws.run.project.cart = None
             # #66 fragmentation fix: ns = None alone kept the world alive through
-            # player.update's closure; release clears the dict in place + collects.
-            ws.run.player.release_world()
+            # player.update's closure; release clears the dict in place, and the
+            # collect waits for the home to stand still.
+            ws.run.player.release_world(later=True)
             ws.run.close_audio()    # the next run's start opens its own
             # #66 pin-field fix (the repeat-run CLIFF's other half): going HOME drops
             # the whole workspace. The fat cart re-slims NOW (not at the next open --

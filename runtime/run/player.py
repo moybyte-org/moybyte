@@ -51,6 +51,7 @@ is the code line-height for the crash panel, imported from the code editor leaf
 test load).
 """
 
+import gc
 import sys as _sys
 import chrome_ops as _ch
 
@@ -261,6 +262,7 @@ def _no_heap_stats():
 from scheduler import allocated as _allocated, ALLOC_WRAP as _ALLOC_WRAP
 import code_area as _code_area          # a compiled Python cart's code (#320)
 from crash_guard import cart_proof as _cart_proof
+_GC_COUNTS = hasattr(gc, "since")        # (`Workstation.heap_tidy`'s count)
 from binascii import crc32 as _crc32
 try:
     from moy_kernel import end_irqs as _end_irqs, threads as _threads
@@ -851,7 +853,7 @@ class Player(PlayerDiag):
         # radio-off.
         self.ws.spine.wifi_release("cart", 0)
 
-    def release_world(self):
+    def release_world(self, later=False):
         """Drop the dead run's WORLD at EXIT, not at the next start (#66 the
         repeat-run fragmentation fix, glass-fingerprinted 2026-07-10): the ns
         used to linger until the NEXT cart's start() -- go_home() nulled ws.ns
@@ -863,7 +865,11 @@ class Player(PlayerDiag):
         three other carts, with an IDENTICAL live set. Clearing the ns dict IN
         PLACE breaks the globals for every retained function ref; the layer
         reclaim + collect leave a compact heap for the next build. Idempotent;
-        safe on the crash path (the error panel reads cart_error, never ns)."""
+        safe on the crash path (the error panel reads cart_error, never ns).
+
+        `later`: a person waits for what the exit shows, so the collect is
+        owed (`Workstation.heap_tidy`): the still screen's, or the next run's
+        start's, whichever comes first."""
         self.front = False
         self._front_want = False
         self._drop_cards(True)
@@ -1010,11 +1016,10 @@ class Player(PlayerDiag):
             except Exception:  # noqa: BLE001
                 pass
         if had_world:
-            try:
-                import gc
+            if later and _GC_COUNTS:
+                self.ws.heap_owed = True
+            else:
                 gc.collect()       # off the play path: the run just ended
-            except Exception:  # noqa: BLE001
-                pass
             if self._diag_enabled():
                 self._diag_frag()  # #66: the heap the NEXT cart inherits
             self._diag_sram()      # #211: the internal SRAM the run just had
@@ -1095,6 +1100,8 @@ class Player(PlayerDiag):
         `playtest`, the author's own Play in the Editor, which runs it with the
         notice said over its first frames."""
         ws = self.ws
+        if ws.heap_owed:
+            ws.heap_tidy()      # the last run's world, still on the heap (`release_world`)
         self._run_seq += 1
         self._playtest = playtest
         self._left = False

@@ -19,6 +19,12 @@ to. The patch adds all three, as functions on the stock `gc` module:
         counters directly and resets the longest the same way). `gc_sweep_all` at a VM stop runs
         `gc_collect_end` without `gc_collect_start` and is not counted.
 
+    gc.since() -> bytes
+        What the heap has given out since the last collection, less what was
+        handed back by name (a call's spilled frame, a buffer let go): about
+        what a collection could find. A resize in place is not counted. The
+        console collects while nobody waits by it (`Workstation.heap_tidy`).
+
     gc.areas() -> (areas, held_bytes)
         The heap's areas and the bytes they take from the system allocator,
         tables and pool. Read by the dev channel's `heapcaps` word.
@@ -55,6 +61,8 @@ _COUNTERS = """\
 uint32_t moybyte_gc_pause[3];
 static uint32_t moybyte_gc_pause_t0;
 static bool moybyte_gc_pause_open;
+int32_t moybyte_gc_out; // the blocks given out since the last collection, less those freed
+#define MOYBYTE_GC_OUT(n) (moybyte_gc_out += (int32_t)(n))
 #define MOYBYTE_GC_PAUSE_START() do { \\
         moybyte_gc_pause_t0 = (uint32_t)mp_hal_ticks_us(); \\
         moybyte_gc_pause_open = true; \\
@@ -63,6 +71,7 @@ static bool moybyte_gc_pause_open;
         if (moybyte_gc_pause_open) { \\
             uint32_t us = (uint32_t)mp_hal_ticks_us() - moybyte_gc_pause_t0; \\
             moybyte_gc_pause_open = false; \\
+            moybyte_gc_out = 0; \\
             moybyte_gc_pause[0] += 1; \\
             moybyte_gc_pause[1] += us; \\
             if (us > moybyte_gc_pause[2]) { \\
@@ -91,6 +100,7 @@ static inline void moybyte_gc_grow_note(uint32_t t0, bool added) {
 #else
 #define MOYBYTE_GC_PAUSE_START()
 #define MOYBYTE_GC_PAUSE_END()
+#define MOYBYTE_GC_OUT(n)
 #define MOYBYTE_GC_GROW(e) (e)
 #endif
 
@@ -115,6 +125,14 @@ static mp_obj_t gc_pauses(void) {
     return mp_obj_new_tuple(3, t);
 }
 MP_DEFINE_CONST_FUN_OBJ_0(gc_pauses_obj, gc_pauses);
+
+// since(): the bytes given out since the last collection, less those freed.
+extern int32_t moybyte_gc_out;
+static mp_obj_t gc_since(void) {
+    int32_t n = moybyte_gc_out;
+    return mp_obj_new_int_from_uint(n < 0 ? 0 : (size_t)n * MICROPY_BYTES_PER_GC_BLOCK);
+}
+MP_DEFINE_CONST_FUN_OBJ_0(gc_since_obj, gc_since);
 
 // areas(): (areas, bytes held). An area after the first starts with its own
 // struct; the first's is static.
@@ -181,6 +199,39 @@ HUNKS = [
      "    #endif\n"
      "    MOYBYTE_GC_PAUSE_END(); // Moybyte: gc meters\n"
      "}\n"),
+    ("py/gc.c", "alloc",
+     "    MP_STATE_MEM(gc_alloc_amount) += n_blocks;\n",
+     "    MP_STATE_MEM(gc_alloc_amount) += n_blocks;\n"
+     "    MOYBYTE_GC_OUT(n_blocks); // Moybyte: gc meters\n"),
+    # the run's blocks, by its two ends: the free's own loop is stock's
+    ("py/gc.c", "free, its head",
+     "        area->gc_last_free_atb_index = block / BLOCKS_PER_ATB;\n"
+     "    }\n"
+     "\n"
+     "    // free head and all of its tail blocks\n",
+     "        area->gc_last_free_atb_index = block / BLOCKS_PER_ATB;\n"
+     "    }\n"
+     "    MOYBYTE_GC_OUT(block); // Moybyte: gc meters\n"
+     "\n"
+     "    // free head and all of its tail blocks\n"),
+    ("py/gc.c", "free, its end",
+     "    GC_EXIT();\n"
+     "\n"
+     "    #if EXTENSIVE_HEAP_PROFILING\n"
+     "    gc_dump_alloc_table(&mp_plat_print);\n"
+     "    #endif\n"
+     "}\n"
+     "\n"
+     "size_t gc_nbytes(const void *ptr) {\n",
+     "    MOYBYTE_GC_OUT(-(int32_t)block); // Moybyte: gc meters\n"
+     "    GC_EXIT();\n"
+     "\n"
+     "    #if EXTENSIVE_HEAP_PROFILING\n"
+     "    gc_dump_alloc_table(&mp_plat_print);\n"
+     "    #endif\n"
+     "}\n"
+     "\n"
+     "size_t gc_nbytes(const void *ptr) {\n"),
     ("py/gc.c", "grow",
      "            if (!added && gc_try_add_heap(n_bytes)) {\n",
      "            if (!added && MOYBYTE_GC_GROW(gc_try_add_heap(n_bytes))) { // Moybyte: gc meters\n"),
@@ -192,6 +243,7 @@ HUNKS = [
      "    { MP_ROM_QSTR(MP_QSTR_mem_alloc), MP_ROM_PTR(&gc_mem_alloc_obj) },\n",
      "    { MP_ROM_QSTR(MP_QSTR_mem_alloc), MP_ROM_PTR(&gc_mem_alloc_obj) },\n"
      "    { MP_ROM_QSTR(MP_QSTR_pauses), MP_ROM_PTR(&gc_pauses_obj) }, // %s\n"
+     "    { MP_ROM_QSTR(MP_QSTR_since), MP_ROM_PTR(&gc_since_obj) },\n"
      "    { MP_ROM_QSTR(MP_QSTR_areas), MP_ROM_PTR(&gc_areas_obj) },\n"
      "    { MP_ROM_QSTR(MP_QSTR_grows), MP_ROM_PTR(&gc_grows_obj) },\n" % MARKER),
 ]

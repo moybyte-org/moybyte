@@ -769,7 +769,7 @@ def test_closing_the_editor_ends_its_playtest(desk):
     assert ws.wm.windows["desktop"].docked
     released = []
     orig = ws.run.player.release_world
-    ws.run.player.release_world = lambda: (released.append(1), orig())[1]
+    ws.run.player.release_world = lambda **k: (released.append(1), orig(**k))[1]
     ws.wm.close_window_kind("menu")
     for _ in range(3):
         drv.frame(DT)

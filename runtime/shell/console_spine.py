@@ -325,7 +325,7 @@ class Spine:
         # next cart must build into a compact heap, not around this one's corpse
         # (see Player.release_world's docstring for the measured mechanism).
         ws = self.ws
-        ws.run.player.release_world()
+        ws.run.player.release_world(later=True)
         ran = ws._script_return
         if ran is not None:
             # A script an editor handle ran: back into the cart that ran it,

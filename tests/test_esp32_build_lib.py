@@ -597,6 +597,26 @@ static void gc_sweep_free_blocks(void) {
             MP_PLAT_FREE_HEAP(area);
         }
 }
+
+void *gc_alloc(size_t n_bytes) {
+    MP_STATE_MEM(gc_alloc_amount) += n_blocks;
+}
+
+void gc_free(void *ptr) {
+    if (block / BLOCKS_PER_ATB < area->gc_last_free_atb_index) {
+        area->gc_last_free_atb_index = block / BLOCKS_PER_ATB;
+    }
+
+    // free head and all of its tail blocks
+    GC_EXIT();
+
+    #if EXTENSIVE_HEAP_PROFILING
+    gc_dump_alloc_table(&mp_plat_print);
+    #endif
+}
+
+size_t gc_nbytes(const void *ptr) {
+}
 """
 
 _MODGC_C_STOCK = """\
@@ -648,6 +668,12 @@ def test_the_gc_meters_patch_times_every_collect_and_registers_both_reads(
     assert "if (!added && MOYBYTE_GC_GROW(gc_try_add_heap(n_bytes))) {" in c
     assert c.index("#define MOYBYTE_GC_GROW(e)") < c.index("void *gc_alloc_tail(")
     assert "MP_ROM_QSTR(MP_QSTR_grows), MP_ROM_PTR(&gc_grows_obj)" in m
+    # what a collection could find: the blocks given out, less those freed
+    free = c[c.index("void gc_free("):]
+    assert "gc_alloc_amount) += n_blocks;\n    MOYBYTE_GC_OUT(n_blocks);" in c
+    assert free.index("MOYBYTE_GC_OUT(block);") < free.index("// free head") \
+        < free.index("MOYBYTE_GC_OUT(-(int32_t)block);")
+    assert "MP_ROM_QSTR(MP_QSTR_since), MP_ROM_PTR(&gc_since_obj)" in m
 
 
 def test_the_gc_meters_patch_is_idempotent_and_independent_of_the_run_hints(
