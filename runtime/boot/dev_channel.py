@@ -793,8 +793,7 @@ LEDGER_FIELDS = ("psram_free", "psram_largest", "table_cap", "table_used", "tabl
 def ledger_line(moy_mem=None, gc=None):
     """The `LEDGER` line: the PSRAM ledger's counts since boot
     (native/moy_kernel/moy_mem.h), each kind's bytes, and the gc's growth
-    stall (tools/patch_gc_meters.py, gc.grows(); the longest since the last
-    read, which this read resets).
+    stall (tools/patch_gc_meters.py, gc.grows()), in all and the longest.
 
         LEDGER psram_free=F ... stale=T procs=P ... cache=C grows=N added=A
                grow_us=U grow_max_us=M

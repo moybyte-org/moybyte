@@ -304,3 +304,20 @@ def test_without_room_the_board_model_heap_is_the_fixed_one(tmp_path):
                            "except MemoryError:\n print('FIXED')" % (384 * KIB)],
                           capture_output=True, text=True, timeout=60, env={})
     assert done.stdout.strip() == "FIXED", done.stdout + done.stderr
+
+
+def test_reading_the_growth_stall_takes_nothing_from_the_next_reader(tmp_path):
+    """gc.grows() (tools/patch_gc_meters.py) twice, the heap grown before the
+    first and not between them: the same tries, areas, total and longest. The
+    pass's end probe reads the line again after a figure moved, and a longest
+    the first read emptied stood as 0 in every record."""
+    exe = require_unix_mp(board_model=True)
+    code = ("import gc\n"
+            "x = [bytearray(60000) for _ in range(20)]\n"
+            "a, b = gc.grows(), gc.grows()\n"
+            "print('GROWS', a == b, a[0] > 0, a[1] > 0, 0 < a[3] <= a[2])")
+    done = subprocess.run([exe, "-X", "heapsize=%d" % (256 * KIB), "-c", code],
+                          capture_output=True, text=True, timeout=60,
+                          env={"MOY_GC_ROOM": str(4 * 1024 * KIB)})
+    assert done.returncode == 0, done.stderr[-1000:]
+    assert "GROWS True True True True" in done.stdout, done.stdout

@@ -74,9 +74,9 @@ and a P4's suite runs under the diag):
                     (native/moy_kernel/memory_lifetimes_2026-12.md, THE GUARDS)
     ledger          the LEDGER line (dev_channel.ledger_line): the PSRAM
                     ledger's refusals, cache refusals, drops and strays
-                    since the boot, the gc's growth stall and its longest
-                    (LEDGER_SPEC), each gated LOWER; None where the build
-                    lacks the meter
+                    since the boot, each gated LOWER, and the gc's growth
+                    stall and its longest as information (LEDGER_SPEC);
+                    None where the build lacks the meter
     the cycle       one cart per runtime (CYCLE_CARTS) opened and closed
                     CYCLES times after one that warms it, every memory (the
                     heaps with their low-waters, internal SRAM by part, the
@@ -1056,7 +1056,7 @@ def heap_metrics(line):
 # size (its own size from MOYBYTE_GC_SOLO_MIN up, tools/patch_gc_solo.py), so
 # a Python allocation fails where PSRAM gives no such area, never on a short
 # run; a T-Deck's desk idles at 13 to 24 KiB. What a short run costs is the
-# collect and the growth (`session gc grow stall`), and what may cut the runs
+# collect and the growth (`session gc grow stall longest`), and what may cut the runs
 # for good is tests/test_lasting_state.py's.
 ROOM_PAGES_MOVE = 256.0
 ROOM_GC_MOVE = 64.0
@@ -1355,12 +1355,13 @@ def residue_verdict(found, pinned):
 # The LEDGER line's figures (dev_channel.ledger_line) the record keeps:
 # metric, field, unit, gated. The PSRAM ledger's refusals, cache refusals,
 # drops, strays and stale entries (a booked block freed past moy_kfree, its
-# address made again) are counts since the session's boot, and the gc's growth stall the
-# time its growths took (tools/patch_gc_meters.py), the longest since the
-# last read; each gates LOWER against the board's history
-# (native/moy_kernel/memory_budget.md section 7). The block table's high-water
-# mark is information, for sizing the table from data, and so are the bytes
-# the ledger's caches hold now and THE SPARE ones among them.
+# address made again) are counts since the session's boot, each gating LOWER
+# against the board's history (native/moy_kernel/memory_budget.md section 7).
+# Information: the block table's high-water mark, for sizing the table from
+# data; the bytes the ledger's caches hold now and THE SPARE ones among them;
+# and the gc's growth stall (tools/patch_gc_meters.py), whose total counts
+# how often the session made the heap grow, half a millisecond at a time.
+# The longest is what a frame can wait for: gate it once ten passes have it.
 LEDGER_SPEC = (("ledger refused", "refused", "count", True),
                ("ledger cache refusals", "cache_refused", "count", True),
                ("ledger drops", "drops", "count", True),
@@ -1370,8 +1371,8 @@ LEDGER_SPEC = (("ledger refused", "refused", "count", True),
                ("ledger caches", "cache_bytes", "KiB", False),
                ("ledger spare", "spare_bytes", "KiB", False),
                ("ledger spare pages", "spare_pages", "KiB", False),
-               ("gc grow stall", "grow_us", "us", True),
-               ("gc grow stall longest", "grow_max_us", "us", True))
+               ("gc grow stall", "grow_us", "us", False),
+               ("gc grow stall longest", "grow_max_us", "us", False))
 
 
 def ledger_metrics(line):

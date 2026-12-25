@@ -432,10 +432,9 @@ def test_perf_drift_internal_sram(end_probe):
 @needs("console")
 def test_perf_drift_ledger(end_probe):
     """What the session cost the PSRAM ledger, read at its end: the takes
-    refused, the caches refused and dropped, the gives of blocks it never
-    booked and the gc's growth stall, each within its band of the board's
-    history, which gates them LOWER (native/moy_kernel/memory_budget.md section
-    7)."""
+    refused, the caches refused and dropped and the gives of blocks it never
+    booked, each within its band of the board's history, which gates them
+    LOWER (native/moy_kernel/memory_budget.md section 7)."""
     worse = perf.gate_keys([SESSION + name for name in LEDGER])
     assert not worse, perf.worse_text(worse)
 
