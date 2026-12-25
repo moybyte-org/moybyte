@@ -22,6 +22,7 @@ from junior_map import MAX_LEVELS
 from junior_paint import SIZES, SWATCHES
 import junior_rules as R
 import junior_way as W
+import touch_pad
 import ui_draw as _ui
 import uitree as ui
 import uitree_app
@@ -32,7 +33,8 @@ from view_host import PageHost
 
 TOP_ROW = "{tall?46 1* 42:38 1* 42}"     # whose rules or a picker's groups, what is under it, its bin
 GAP = 4
-SAY_H, WORD_H, KEYS_H = 42, 18, 20      # Moy's banner, its line of words (Aa), the keys' strip
+SAY_H, SAID_H, WORD_H, KEYS_H = 42, 22, 18, 20    # Moy's banner, its line of words (Aa), a tile's, the keys' strip
+SONG_MIN = 300                          # the least height that holds the song and a banner's words
 GROUPS = 5                              # the most groups a picker has
 PIC_MS = 12                             # a frame's time for the pictures it owes
 TABS = ("rules", "paint", "map", "music")
@@ -571,10 +573,12 @@ class Small(PageHost, Layer):
         self._hand = self._hinted()
         self._buttons(j, th, can_u, can_r)
         says = j.says() if self.sheet_ is None and p is None else None
+        if j.words and view == "music" and self.layout.ch < SONG_MIN:
+            says = None                 # it waits: with its words the beats had no room
         self._says = says if says != self._shut else None
         up = self._says is not None and j.tab != "map"
         keyed = j.keys and (self.tall or not (up if view == "music" else view == "map" and self._map_says(j)))
-        frame = "%s 1*%s%s%s" % ("44" if self.tall else "38", " %d" % (SAY_H + (WORD_H if j.words else 0)) if up else "",
+        frame = "%s 1*%s%s%s" % ("44" if self.tall else "38", " %d" % (SAY_H + (SAID_H if j.words else 0)) if up else "",
                                  " %d" % KEYS_H if keyed else "", " 50" if self.tall else "")
         self._ver += self._says != self._said or self._says is not None and says[0] in ("free", "card", "asked")
         self._said = self._says
@@ -780,7 +784,7 @@ class Small(PageHost, Layer):
         if rid == "new":
             return [(row[0][0], 2 * GAP, w - 4 * GAP)], j.slid(rid, (2 * GAP, 0, w - 4 * GAP, self.T), 0)
         rule = rid[0] == "r" or rid == "tray" and row and row[0][0] == ("pics",)     # its first tile stands
-        words = self.junior.words and rid != "who"
+        words = self._worded(rid)
         g = 28 if words else GAP
         x = 0 if rid == "who" else 16 if words else 2 * GAP
         out = []
@@ -805,6 +809,11 @@ class Small(PageHost, Layer):
             x += tw + g
         return out, sv
 
+    def _worded(self, rid):
+        """Whether strip `rid`'s tiles say their words (Aa): a rule's do, a
+        page's row and a tray are one tile high."""
+        return self.junior.words and rid not in ("who", "tray")
+
     @staticmethod
     def _key(j, rid):
         """Strip `rid`'s place among Junior's slid rows: a rule's by its page."""
@@ -819,6 +828,7 @@ class Small(PageHost, Layer):
         if not row:
             return
         who = rid == "who"
+        words = self._worded(rid)
         top = y + ((h - self.T) // 2 if who else 0)
         if not who:
             hh = h - 2
@@ -826,7 +836,7 @@ class Small(PageHost, Layer):
                 j._dashed(cv, (x + GAP, y, w - 2 * GAP, hh), th["border"], 1)
             else:
                 cv.rrect(x + GAP, y, w - 2 * GAP, hh, 8, th["surface"], th["border"], 1)
-            top = y + (hh - self.T - (WORD_H if j.words else 0)) // 2
+            top = y + (hh - self.T - (WORD_H if words else 0)) // 2
         at = min(self._at.get(rid, 0), len(row) - 1) if self._focus() == rid else -1
         st = None
         if rid[0] == "r":
@@ -834,7 +844,7 @@ class Small(PageHost, Layer):
             j.mark(cv, "then", (x + row[0][1] + self.T + (2 if j.words else 0), top + (self.T - 24) // 2, 24, 24), th["ink_dim"])
         pin = st is not None or row[0][0] == ("pics",)
         ring = None
-        g = 12 if j.words else 2            # a word is wider than its tile
+        g = 12 if words else 2              # a word is wider than its tile
         clip = (cv._clip_x0 - cv._ox, cv._clip_y0 - cv._oy,
                 cv._clip_x1 - cv._clip_x0, cv._clip_y1 - cv._clip_y0)
         for n, (t, tx, tw) in enumerate(row):
@@ -1057,11 +1067,21 @@ class Small(PageHost, Layer):
             + [("num", num), ("has_rec", big), ("wide", False), ("has_new", False), ("has_bin", j.bin_of() > 0 and not self.tall),
                ("foot_bin", j.bin_of() > 0 and self.tall)]
 
+    def _word(self, t):
+        """Target `t`'s word on its card, a game button's by the key the
+        input in use presses."""
+        w = self.junior.word_of(t)
+        if type(w) is not tuple:
+            return w or ""
+        b = w[0][-1]
+        return (_ui.game_key(b, _ui.hint_kind()).upper() or touch_pad.letter(b)) + " " + w[1]
+
     def _cards(self, j, ts, cur, n, cells, cols, h):
         """A sheet's states: its cards, targets `ts` of which `cur` is lit,
         `cols` to a row and `h` tall, under a row of `cells`, `n` groups in it."""
+        stars = j.hints.stars() if ts and ts[0][0] == "level" else ()
         for k, t in enumerate(ts):
-            self._put("t%d" % k, (t, cur, t == self._hand, j._page(), j.edits),
+            self._put("t%d" % k, (t, cur, t == self._hand, j._page(), j.edits, t[-1] in stars),
                       self._face(j, t, cur), ground=j.th[self.GROUND])
         words = j.words and ts and ts[0][0] not in ("num", "cpicked")
         p = j.pick
@@ -1070,7 +1090,7 @@ class Small(PageHost, Layer):
             self._big = big
             self._ver += 1
         return [("g%d" % k, k < n) for k in range(GROUPS)] + [
-            ("tiles", [(("id", "p%d" % k), ("word", (j.word_of(t) or "") if words else ""),
+            ("tiles", [(("id", "p%d" % k), ("word", self._word(t) if words else ""),
                         ("pic", ui.image.own("t%d" % k))) for k, t in enumerate(ts)]),
             ("group", self.group), ("head", cells != ""), ("head_w", cells or "1*"),
             ("fit", ("" if cells == "" else "58 " if self.tall else "38 ") + "1* 42"),
@@ -1279,7 +1299,9 @@ class Small(PageHost, Layer):
             return
         t = ("counter", p["var"]) if p["kind"] == "cnum" else ("tile", p["strip"], p["tile"])
         d = min(self.T, h - 2)
+        words, j.words = j.words, False     # one tile high: no room for its word
         self._tile(cv, j, t, (x + 2, y + 1, self.T, d), None if p["kind"] == "cnum" else self._strips()[p["strip"]])
+        j.words = words
         fill, edge, ink = j.plate(True)
         cv.rrect(x + self.T + 8, y + 1, 56, d, 8, fill, edge, 1)
         text = str(p["cur"])
@@ -1369,7 +1391,7 @@ class Small(PageHost, Layer):
         self._column(j)
         up = self._map_says(j)
         return [("grid", self._ver), ("tray", self._ver), ("on_top", up),
-                ("top_h", SAY_H + (WORD_H if j.words else 0) if up else 38),
+                ("top_h", SAY_H + (SAID_H if j.words else 0) if up else 38),
                 ("group", K.DRAWERS.index(m.drawer)), ("do_eye", m.show_me), ("do_erase", erase),
                 ("zoomed", self.near)]
 

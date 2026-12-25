@@ -1240,6 +1240,8 @@ class Junior:
             return t[1] + " starts at " + str(b["p"].get("start", 0))
         if t[0] == "cnew":
             return "a new counter"
+        if t[0] == "level":
+            return "level %d" % (t[1] + 1)
         if t[0] == "cpicked":
             return "this picture"
         prog = self.program()
@@ -2473,7 +2475,7 @@ class Junior:
                 self.mark(cv, "then", (r[0], r[1], 24 * u, T), th["ink_dim"])
                 self._whose(cv, tag, [r[0] + 28 * u, r[1], T, T], u)
         if words and word:
-            wr = (bx + 8 * u, top + T + 4 * u, bw - 40 * u, 18 * u)
+            wr = self._line(bx, top + T, bw - 24 * u, u)
             if type(word) is tuple:
                 self.keys_word(cv, th, wr, word)
             else:
@@ -2528,7 +2530,7 @@ class Junior:
             self.small(cv, "arrow_right", (x, y, 32 * u, T), th["value"])
         if self.words:
             who = "Moy" if page == hero else page[:1].upper() + page[1:]
-            _ui.label(cv, (bx + 8 * u, y + T + 4 * u, bw - 16 * u, 18 * u),
+            _ui.label(cv, self._line(bx, y + T, bw, u),
                       who + "'s page needs " + ("a bigger number" if c.get("number")
                                                 else "a rule") + " for " + win, th["ink"], 1)
         self._target((bx, by, bw, bh), ("goal", page))
@@ -2563,6 +2565,12 @@ class Junior:
                by + 40 * u, edge)
         return bx, by, bw, bh, 44 * u, by + 10 * u
 
+    def _line(self, bx, y, bw, u):
+        """The rect of a bubble's line of words under its pictures, whose
+        foot is `y`: in a `strip` it runs on under Moy."""
+        x = bx + 8 * u if self.strip is None else 8
+        return (x, y + 4 * u, bx + bw - 8 * u - x, 18 * u)
+
     def _card(self, cv, th, made, mx, my, u):
         """The first open's card (docs/junior_learning_2026-12.md §4.5): the
         cart's own picture of what is to be made (the field's `card`, Moy's
@@ -2589,7 +2597,7 @@ class Junior:
             self.star(cv, r, c in have)
             k += 1
         if self.words:
-            _ui.label(cv, (bx + 8 * u, top + T + 4 * u, bw - 16 * u, 18 * u),
+            _ui.label(cv, self._line(bx, top + T, bw, u),
                       "You made a game!" if made else
                       "Help Moy finish the game: a star for each level", th["ink"], 1)
         self._target((bx, by, bw, bh), ("card",))
@@ -2618,7 +2626,7 @@ class Junior:
         if t is not None and sh is not None:
             self._tile_sprite(cv, t, r[0] + r[2] - 22 * u, r[1] + T - 16 * u, 2 * u)
         if self.words:
-            _ui.label(cv, (bx + 8 * u, top + T + 4 * u, bw - 16 * u, 18 * u),
+            _ui.label(cv, self._line(bx, top + T, bw, u),
                       "Play it, or make a new level", th["ink"], 1)
 
     def pulse(self):

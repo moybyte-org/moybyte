@@ -127,7 +127,7 @@ CROSSINGS = {
     "dev_channel": ("the desk spine opens the dev channel",
                     ("desktop_spine",)),
     "touch_pad": ("a hint and a button trigger's face name a game button by the letter "
-                  "the touch pad's button wears", ("junior", "junior_pics")),
+                  "the touch pad's button wears", ("junior", "junior_pics", "junior_small")),
     "junior_sign": ("a run's start writes the input's own name on a Junior game's button, in the "
                     "pictures the Map and Paint share with it", ("player",)),
     "editor_ui": ("the Handbook's build names the Editor's tabs as the Editor does",
