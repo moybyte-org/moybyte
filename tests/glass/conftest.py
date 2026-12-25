@@ -32,6 +32,8 @@ ORDER = ("boot", "compiled", "carts", "conformance", "panel", "input",
 # session would hide what the drift checks measure.
 FIRST = ("test_perf_boot_animation", "test_perf_start_probe", "test_a_boot_resets_the_ft6336u")
 LAST = "test_perf_drift_"
+# Past the drift checks: it reads the session's own boot, then boots again.
+AFTER = "split"
 
 
 def _area(item):
@@ -137,6 +139,8 @@ def pytest_collection_modifyitems(config, items):
             return FIRST.index(it.name) - len(FIRST)
         if it.name.startswith(LAST):
             return len(ORDER) + 1
+        if _area(it) == AFTER:
+            return len(ORDER) + 2
         return rank.get(_area(it), len(ORDER))
     items.sort(key=key)
 

@@ -1,0 +1,341 @@
+"""What starts late and stays, or comes and goes, leaves internal SRAM's free
+space whole (native/moy_kernel/moy_kmem.h, THE SPLITTERS).
+
+A small block made once and kept lands wherever the heap has room at that
+moment. Made while a run or the radios hold the memory under it, it stands in
+the middle of the free space once they go, and a console's largest free block
+is halved until the next boot with next to nothing lost. The Wi-Fi driver, the
+speaker, ESP-IDF's interrupt and timer tables and a C6's transmit task each
+did it, found one at a time (#389).
+
+Each row of STARTS starts one thing with HOLD_KB of the main internal heap
+held, lets the hold go, stops the thing where it stops, and does it all again.
+The largest free block may end short of what the row found by no more than the
+row still holds; a block between two free pieces is named, by size, time,
+task and call. The rows share a boot: what a row keeps is in the next row's
+reading, and a row that splits the space gives the next one a fresh boot.
+"""
+
+import pytest
+
+import glass
+import on_glass
+from glass import needs
+
+# Held of the main internal heap while a row starts its thing. The least that
+# takes it off the heap's largest block is used: a board's DMA reserve can
+# swallow the first.
+HOLDS_KB = (24, 60)
+HELD = 16 * 1024
+# ESP-IDF's largest block is rounded down to its size class: 4 KB here.
+CLASS = 4096
+# A split parts two pieces of this or more: less, and nothing large is lost.
+PIECE = 4096
+
+# (free, the largest free block) of internal SRAM
+HEAP = ("(lambda r: (sum(x[1] for x in r), max(x[2] for x in r)))"
+        "(__import__('esp32').idf_heap_info(0x808))")
+
+# What may stand between two free pieces for good: a call's name -> why.
+PINNED = {}
+
+
+def splitters(board, piece=PIECE):
+    """[(below, above, [block, ...])]: the runs of blocks made since `who`
+    that stand between two free pieces of `piece` bytes or more, each block
+    "SIZE bytes at MS ms by TASK: call < call ..."."""
+    import prof_sample
+    at = len(board.lines)
+    line = board.cmd("heapwalk split", wait_for="REMOTE heapwalk split", timeout=60)
+    assert line and not line.endswith(" -1"), "the record of the blocks is not started: %r" % line
+    board.drain(0.3)
+    said = [w.split() for w in board.lines[at:] if w.startswith("SPLIT ")]
+    pcs = sorted({int(p, 16) for w in said if "calls" in w for p in w[w.index("calls") + 1:]} - {0})
+    names, _why = prof_sample.site_names(glass.BOARD_DIR, pcs)
+    out = {}
+    for w in said:
+        if len(w) > 4 and w[3] == "free":
+            out[w[2]] = (int(w[4]), int(w[5]), [])
+        elif len(w) > 4 and w[3] == "block":
+            calls = [names.get(int(p, 16), p).split(" ")[0]
+                     for p in w[w.index("calls") + 1:] if int(p, 16)]
+            task = " ".join(w[w.index("task") + 1:w.index("calls")])
+            out[w[2]][2].append("%s bytes at %s ms by %s: %s" % (
+                w[5], w[7], task, " < ".join(c for c in calls if not c.startswith("heap_caps"))))
+    return [s for s in out.values() if min(s[0], s[1]) >= piece]
+
+
+# -- the starts --------------------------------------------------------------
+
+MIC = "__import__('moy_mic')."
+AUD = "__import__('moy_audio')."
+USB = "__import__('moy_usb')."
+LORA = "__import__('moy_lora')."
+OWNER = 1 << 20                         # no process's: the checks' own holder
+SONG_AT = "/_split_song.mp3"
+
+
+class Start:
+    """One thing that starts late: `on` starts it, `up` says it runs (a row
+    that started nothing proves nothing), `off` stops it (None: it stays for
+    the board's life, and is started once). `needs` are the board's
+    capabilities, `push` a conftest fixture that brings its cart."""
+
+    def __init__(self, on, up, off=None, needs=(), push=None):
+        self.on, self.up, self.off, self.needs, self.push = on, up, off, needs, push
+
+
+def _cart(title):
+    def on(b):
+        said = b.cmd("run " + title, wait_for="REMOTE run", timeout=60)
+        assert said and "no cart match" not in said, said
+        b.drain(4.0)
+
+    def off(b):
+        b.leave_cart()
+        b.drain(2.0)
+    return on, lambda b: bool(b.state(timeout=20).get("cart")), off
+
+
+def _val(expr):
+    return lambda b: b.pyval(expr, timeout=30, strict=True)
+
+
+def _do(expr, wait):
+    def run(b):
+        b.pyexec(expr, timeout=30, strict=True)
+        b.drain(wait)
+    return run
+
+
+def _ble(what, wait=0.0):
+    def run(b):
+        got = b.pyval("%s.%s" % (on_glass._ble(b), what), timeout=30)
+        b.drain(wait)
+        return got
+    return run
+
+
+def _lobby_on(b):
+    b.cmd("run Brick Siege", wait_for="REMOTE run", timeout=60)
+    b.drain(3.0)
+    said = b.cmd("link host Brick Siege", wait_for="LINK ", timeout=30)
+    assert '"active": true' in (said or ""), said
+    b.drain(3.0)
+
+
+def _lobby_off(b):
+    b.cmd("link leave", wait_for="LINK ", timeout=30)
+    b.leave_cart()
+    b.cmd("link off", wait_for="LINK ", timeout=30)
+    b.drain(3.0)
+
+
+def _usb_again(b):
+    b.pyval(USB + "port_yield()", timeout=20)
+    b.drain(1.0)
+    b.pyval(USB + "port_resume()", timeout=20)
+    b.drain(4.0)
+
+
+def _shell(b):
+    st, out = on_glass._sh(b, "ls / | wc -l", timeout=20)
+    assert st == 0 and out, (st, out)
+
+
+def _song_on(b):
+    b.pyexec("__import__('dev_media').play(%r, then=[%r] * 3)" % (SONG_AT, SONG_AT), strict=True)
+    b.drain(3.0)
+
+
+# The LoRa radio's holder, a service (Moy Mesh's), stopped and started again
+# with no choice kept.
+HOLDER_STOP = """def _f():
+    import console_services as c, scheduler as s, moy_lora
+    who = moy_lora.owner()
+    for n, cart in c._app_carts(ws):
+        p = s.SCHED.find(n)
+        if p is not None and p.pid == who:
+            ws._split_cart = cart
+            ws.procs.stop_service(who)
+_f()"""
+HOLDER_START = """def _f():
+    import scheduler as s
+    cart = getattr(ws, '_split_cart', None)
+    ws._split_cart = None
+    if cart is not None:
+        s.start_cart(ws, cart)
+_f()"""
+
+
+def _aside(b, name, s):
+    """What already runs of the row's thing put aside before it is measured:
+    what starts it again, or None."""
+    if name == "lora" and b.pyval(LORA + "owner()", strict=True):
+        b.pyexec(HOLDER_STOP, strict=True)
+        b.drain(3.0)
+        assert not b.pyval(LORA + "owner()", strict=True), "the LoRa radio is still held"
+        return _do(HOLDER_START, 3.0)
+    if name in ("bluetooth", "web console") and s.up(b):
+        s.off(b)
+        return s.on
+    return None
+
+
+STARTS = {
+    "speaker": Start(_val(AUD + "start()"), _val(AUD + "out()[0] == 1"), needs=("speaker",)),
+    "mic": Start(_val(MIC + "open(%d)" % OWNER), _val(MIC + "owner() == %d" % OWNER),
+                 _val(MIC + "close(%d)" % OWNER), needs=("mic",)),
+    "usb host": Start(_usb_again, _val(USB + "count() >= 0"), needs=("usb_host",)),
+    "wifi": Start(_do("ws.spine.wifi_hold('dev')", 4.0), lambda b: on_glass.station_up(b) is True,
+                  _do("ws.spine.wifi_release('dev')", 5.0), needs=("net",)),
+    "bluetooth": Start(_ble("start()", 2.0), lambda b: _ble("available")(b) is True,
+                       _ble("stop()", 3.0), needs=("ble",)),
+    "lobby": Start(_lobby_on, lambda b: True, _lobby_off, needs=("net",)),
+    "lora": Start(_val(LORA + "open(%d)" % OWNER), _val(LORA + "owner() == %d" % OWNER),
+                  _val(LORA + "close(%d)" % OWNER), needs=("lora",)),
+    "web console": Start(_do("ws.web.turn(True)", 8.0), _val("ws.web.switched_on()"),
+                         _do("ws.web.turn(False)", 6.0), needs=("net", "web")),
+    "song": Start(_song_on, _val("(__import__('dev_media').now() or {}).get('state') == 'playing'"),
+                  _do("__import__('dev_media').stop()", 2.0), needs=("media", "speaker")),
+    "shell": Start(_shell, lambda b: True, lambda b: None, needs=("sh",)),
+    "python cart": Start(*_cart("Brick Siege")),
+    "lua cart": Start(*_cart("SRAM Grow"), needs=("lua",), push="sram_grow"),
+    "native cart": Start(*_cart("Lanes Wasm"), needs=("wasm",), push="lanes_carts"),
+}
+RADIO = ("wifi", "lobby", "web console")
+
+
+@pytest.fixture(scope="module")
+def boots():
+    return {"fresh": False}
+
+
+def _fresh(board, boots):
+    """The board on a boot of this module's: the rows share one, and a row
+    that split its space, or stopped half way, leaves the next another."""
+    if not boots["fresh"]:
+        on_glass.reboot(board, glass.BOARD_DIR)
+        glass.arm(board)
+        board.drain(3.0)
+    boots["fresh"] = False              # until this row ends well
+
+
+def _let_go(board):
+    board.pyval("__import__('moy_play').sram_hold(0)", timeout=20, strict=True)
+
+
+def _hold(board, big):
+    """The main heap squeezed: the held bytes came off its largest block."""
+    for kb in HOLDS_KB:
+        got = board.pyval("__import__('moy_play').sram_hold(%d)" % (kb * 1024), timeout=20,
+                          strict=True)
+        if got and big - board.pyval(HEAP, strict=True)[1] >= HELD:
+            return
+    _let_go(board)
+    raise AssertionError("no hold of %s KB took %d bytes off the largest block, %d"
+                         % (HOLDS_KB, HELD, big))
+
+
+def _whole(what, free, big, ends, parted):
+    print("LATE %s: free %d, then %s; largest %d, then %s" % (
+        what, free, [e[0] for e in ends], big, [e[1] for e in ends]))
+    for f, b in ends:
+        assert big - b <= max(0, free - f) + CLASS, (
+            "%s splits internal SRAM: free %d to %d, largest %d to %d; between free pieces: %s"
+            % (what, free, f, big, b, parted or "nothing made since the boot"))
+
+
+@needs("console", "caches")
+def test_nothing_made_since_the_boot_splits_the_free_space(board):
+    """The session's own boot, after every check of it: no block made since
+    stands between two large free pieces but the PINNED ones. It runs before
+    a row below boots the board again."""
+    parted = splitters(board)
+    for below, above, blocks in parted:
+        print("SPLIT %d | %d: %s" % (below, above, "; ".join(blocks)))
+    loose = [s for s in parted if not all(any(p in b for p in PINNED) for b in s[2])]
+    assert not loose, loose
+
+
+@pytest.mark.parametrize("name", list(STARTS))
+@needs("console", "caches")
+def test_a_late_start_leaves_the_free_space_whole(request, board, boots, name):
+    s = STARTS[name]
+    lacks = [k for k in s.needs if not glass.has(k)]
+    if lacks:
+        pytest.skip("this board has no %s" % ", ".join(lacks))
+    _fresh(board, boots)
+    if name in RADIO and on_glass.rest_holders(board):
+        boots["fresh"] = True
+        pytest.skip("the SSH server holds the radio")
+    if (name == "lobby" and glass.has("c6")
+            and board.pyval("__import__('moy_c6').shim_version()", strict=True) is None):
+        boots["fresh"] = True
+        pytest.skip("this unit's C6 has no ESP-NOW")
+    if s.push:
+        request.getfixturevalue(s.push)
+    if name == "song":
+        from glass.test_sram import _song
+        _song(board, SONG_AT)
+    again = _aside(board, name, s)
+    free, big = board.pyval(HEAP, strict=True)
+    ends = []
+    try:
+        for _ in range(2 if s.off else 1):
+            _hold(board, big)
+            try:
+                s.on(board)
+                assert s.up(board), "%s did not start" % name
+            finally:
+                _let_go(board)
+                if s.off:
+                    s.off(board)
+            board.drain(0.5)
+            ends.append(board.pyval(HEAP, strict=True))
+        parted = splitters(board)
+    finally:
+        if again:
+            again(board)
+        if name == "song":
+            board.pyval("__import__('os').remove(%r)" % SONG_AT, timeout=20)
+    _whole(name, free, big, ends, parted)
+    boots["fresh"] = True
+
+
+@needs("console", "caches", "speaker", "net", "ble")
+def test_radios_inside_a_stream_leave_the_free_space_whole(board, boots):
+    """Both radios come up while a compiled cart's sound streams, and stay
+    past its end (a game that joins a match): the speaker's long ring comes
+    back to its own memory (native/moy_audio/moy_aud_out.c, chan_swap)."""
+    _fresh(board, boots)
+    if on_glass.rest_holders(board):
+        boots["fresh"] = True
+        pytest.skip("the SSH server holds the radio")
+    wifi, ble = STARTS["wifi"], STARTS["bluetooth"]
+    was = ble.up(board)
+    if was:
+        ble.off(board)
+    board.pyval(AUD + "start()", timeout=20, strict=True)
+    free, big = board.pyval(HEAP, strict=True)
+    s = board.pyval(AUD + "snd_open(512)", strict=True)
+    assert s > 0, "no stream"
+    try:
+        for _ in range(3):
+            assert board.pyval(AUD + "snd(%d, bytes(512))" % s, strict=True) > 0
+        board.drain(0.6)                # the feeder swaps between blocks
+        ble.on(board)
+        wifi.on(board)
+        assert ble.up(board) and wifi.up(board), "the radios did not start"
+        board.pyval(AUD + "snd_close(%d)" % s, timeout=20)
+        board.drain(0.8)
+    finally:
+        board.pyval(AUD + "snd_close(%d)" % s, timeout=20)
+        wifi.off(board)
+        ble.off(board)
+    after = board.pyval(HEAP, strict=True)
+    parted = splitters(board)
+    if was:
+        ble.on(board)
+    _whole("radios inside a stream", free, big, [after], parted)
+    boots["fresh"] = True

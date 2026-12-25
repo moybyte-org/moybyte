@@ -184,6 +184,20 @@ uint32_t moy_kmem_sram_hold(uint32_t n);
 // board with PSRAM, a second call, or no room).
 #define MOY_KMEM_LANDING 1024u
 uint32_t moy_kmem_landing(void);
+// THE SPLITTERS, a test's (moy_kmem_who.c): from moy_kmem_who_start on, each
+// block of internal SRAM is recorded as it is made, by whatever code: its
+// size, when, the task and the calls that made it. moy_kmem_splitters prints
+// each run of such blocks, and of no older one, that stands between two free
+// pieces of a heap of MOY_KMEM_SPLIT_FREE bytes or more, and answers how many
+// there are. 1 started, 0 no memory; -1 (and from the other before a start) a
+// board without PSRAM, whose image has no such record. The lines, `tag`
+// naming the reading:
+//   SPLIT tag I free BELOW ABOVE by BLOCKS BYTES
+//   SPLIT tag I block ADDR SIZE ms MS task NAME calls PC...
+//   SPLIT tag alive N lost N
+#define MOY_KMEM_SPLIT_FREE 2048u
+int moy_kmem_who_start(void);
+int moy_kmem_splitters(const char *tag);
 #else
 // THE LATE CHECK, off a board (memory_lifetimes_2026-12.md, THE GUARDS):
 // after the host's mark (moy_mem_host_mark: a console's first frame, as on a

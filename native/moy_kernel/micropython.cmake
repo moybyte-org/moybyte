@@ -35,6 +35,7 @@ target_sources(usermod_moy_kernel INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/moy_recovery_floor.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_wd.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_kmem.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_kmem_who.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_mem.c
     ${CMAKE_CURRENT_LIST_DIR}/modmoy_mem.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_platform.c
