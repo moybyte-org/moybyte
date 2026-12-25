@@ -182,7 +182,9 @@ static mp_obj_t app_del(mp_obj_t self_in) {
     if (self->own) {
         // A console's own state goes: unbound if it served the run. The
         // kernel's outlives this view, and a run the VM stopped for keeps it.
+        #ifndef MOY_APP_NO_WASM
         moy_app_wasm_forget(self->a);
+        #endif
         moy_app_free(self->a);
     }
     self->a = NULL;
@@ -538,7 +540,9 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(app_role_obj, 5, 5, app_role);
 static mp_obj_t app_run(mp_obj_t self_in, mp_obj_t g, mp_obj_t roles) {
     app_obj_t *self = MP_OBJ_TO_PTR(self_in);
     uint32_t h = (uint32_t)mp_obj_get_int_truncated(g);
+    #ifndef MOY_APP_NO_WASM
     moy_app_wasm_live(self->a);
+    #endif
     if (h == 0u) {
         return mp_const_none;
     }
@@ -2043,6 +2047,7 @@ static mp_obj_t mod_table(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_table_obj, mod_table);
 
+#ifndef MOY_APP_NO_WASM            // no engine in the image, no adapter (micropython.cmake)
 static mp_obj_t mod_wasm_rows(void) {
     uint32_t n;
     const moy_app_native_t *t = moy_app_wasm_natives(&n);
@@ -2065,6 +2070,7 @@ static mp_obj_t mod_wasm_hops(void) {
     return mp_obj_new_tuple(4, r);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_wasm_hops_obj, mod_wasm_hops);
+#endif
 
 // The kernel's ROLE upcall (native/moy_kernel), which every image carrying
 // this module links.
@@ -2300,8 +2306,10 @@ static const mp_rom_map_elem_t moy_app_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_rows), MP_ROM_PTR(&mod_rows_obj) },
     { MP_ROM_QSTR(MP_QSTR_table), MP_ROM_PTR(&mod_table_obj) },
     { MP_ROM_QSTR(MP_QSTR_door_bind), MP_ROM_PTR(&mod_door_bind_obj) },
+    #ifndef MOY_APP_NO_WASM
     { MP_ROM_QSTR(MP_QSTR_wasm_rows), MP_ROM_PTR(&mod_wasm_rows_obj) },
     { MP_ROM_QSTR(MP_QSTR_wasm_hops), MP_ROM_PTR(&mod_wasm_hops_obj) },
+    #endif
     { MP_ROM_QSTR(MP_QSTR_perms), MP_ROM_PTR(&mod_perms_obj) },
     { MP_ROM_QSTR(MP_QSTR_kinds), MP_ROM_PTR(&mod_kinds_obj) },
     { MP_ROM_QSTR(MP_QSTR_tokens), MP_ROM_PTR(&mod_tokens_obj) },
