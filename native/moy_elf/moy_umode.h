@@ -290,4 +290,7 @@ void moy_os_u_park(moy_u_space_t *s) __attribute__((noreturn));
 // `at`, the return stub's *ret.
 void moy_u_gate(uint32_t at, uint32_t version, uint32_t rows, uint32_t *ret);
 
+// A game's interrupts enter as if this were running (moy_umode.S).
+extern void u_resume(void);
+
 #endif
