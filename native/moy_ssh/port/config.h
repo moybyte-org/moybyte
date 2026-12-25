@@ -28,7 +28,14 @@
 #define HAVE_STRUCT_SOCKADDR_STORAGE 1
 #define HAVE_STRUCT_SOCKADDR_STORAGE_SS_FAMILY 1
 #define HAVE_STRUCT_IN6_ADDR 1
+// lwIP has it with its IPv6 half (an image may leave that out); Dropbear's
+// fake-rfc2553.h has it where the platform does not.
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
+#if !defined(ESP_PLATFORM) || defined(CONFIG_LWIP_IPV6)
 #define HAVE_STRUCT_SOCKADDR_IN6 1
+#endif
 #define HAVE_INTTYPES_H 1
 #define HAVE_LIBGEN_H 1
 #define HAVE_NETDB_H 1

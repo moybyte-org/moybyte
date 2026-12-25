@@ -161,6 +161,11 @@ CONFIG_LWIP_TCP_MSL=5000
 # dozen static bytes; its connection is made per use.
 CONFIG_LWIP_MAX_SOCKETS=16
 
+# IPV4 ALONE: nothing in this image gives the station or the setup access
+# point an IPv6 address (no link-local is made and lwIP's autoconfiguration
+# is off), so its IPv6 half is code and tables no packet reaches.
+CONFIG_LWIP_IPV6=n
+
 # SYSTEM TASK STACKS: esp_timer's, FreeRTOS's timer service's, the idle
 # task's and mDNS's, each sized to its high-water mark under #276's session
 # with at least three quarters of a KB over it, and more than twice it (#276
