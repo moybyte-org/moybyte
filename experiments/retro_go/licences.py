@@ -76,6 +76,8 @@ PROJECTS = {
     # Moybyte's own, but for the files with an emulator's lines in them.
     "port/": ("Moybyte", "MIT", "SOURCE.txt"),
     "port/console_font.c": ("MicroPython", "MIT", "its header"),
+    "port/gba_cpu.cc": ("gpSP", "GPL-2.0-or-later", "its header"),
+    "port/gba_cpu_check.cc": ("gpSP", "GPL-2.0-or-later", "its header"),
     "port/ps1.c": ("pcsx-esp32", "GPL-3.0-or-later", "its header"),
     "port/ps1_regs.S": ("pcsx-esp32", "GPL-3.0-or-later", "its header"),
     "port/gen_core.c": ("clownmdemu", "AGPL-3.0-or-later", "its header"),

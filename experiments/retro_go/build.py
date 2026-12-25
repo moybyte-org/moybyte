@@ -240,6 +240,8 @@ def bios_c():
 def gba_sources(chip):
     jit = chip == "esp32p4"
     files = [os.path.join(GPSP, f) for f in GPSP_CORE + (GPSP_JIT if jit else [])] + [bios_c()]
+    if not jit:
+        files.append(os.path.join(PORT, "gba_cpu.cc"))
     if chip != "wasm":
         # The renderer a second time, for the two that draw at once (port/gba.c, THE LINES).
         files.append(os.path.join(GPSP, "video_second.cc"))
@@ -258,6 +260,8 @@ def gba_flags(chip):
         out += ["-DROM_BUFFER_SIZE=4"]
     if chip == "esp32p4":
         out += [P4_ISA, P4_OPT, "-DGPSP_RV32_JIT=1"] + ["-DGPSP_RV32_USE_%s=%d" % e for e in JIT_EXT.items()]
+    else:
+        out += ["-DGPSP_PORT_CPU"]      # port/gba_cpu.cc
     return out
 
 

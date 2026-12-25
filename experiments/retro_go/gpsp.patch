@@ -20,8 +20,15 @@ again; one with no room for its entries is looked up the core's longer way.
 And an address past the bus's 28 bits, which only a broken game makes, is
 unmapped to the interpreter's fetches and reads, not memory past its table.
 
+And where there is no JIT, the processor is the port's own interpreter
+(GPSP_PORT_CPU, port/gba_cpu.cc), and a cartridge larger than its memory is
+paged by 4 KB in the place of 32: a miss on a card takes 3 ms, not 20, and
+the pages held are the ones a game uses. A read of an I/O register nobody
+has, by code that is itself among the I/O registers, is the bus's last value,
+where it read itself until the stack ran out.
+
 diff --git a/cpu.cc b/cpu.cc
-index ebc86e3..cebd043 100644
+index ebc86e3..d2b4052 100644
 --- a/cpu.cc
 +++ b/cpu.cc
 @@ -47,22 +47,6 @@ const u8 bit_count[256] =
@@ -148,11 +155,50 @@ index ebc86e3..cebd043 100644
                  break;
               }
         }
-@@ -3871,7 +3863,9 @@ void init_cpu(void)
+@@ -3788,10 +3780,20 @@ thumb_loop:
+   }
+ }
+ 
++#ifdef GPSP_PORT_CPU
++// Moybyte: the port's own interpreter (port/gba_cpu.cc), where there is no JIT.
++extern "C" void gba_cpu_run(u32 cycles);
++
++void execute_arm(u32 cycles)
++{
++  gba_cpu_run(cycles);
++}
++#else
+ void execute_arm(u32 cycles)
+ {
+   execute_arm_internal<false>(cycles, false);
+ }
++#endif
+ 
+ #ifdef GPSP_RV32_JIT
+ s32 execute_arm_one(s32 cycles)
+@@ -3836,6 +3838,7 @@ extern "C" uint64_t gpsp_rv32_interpret_one_helper(uint32_t *registers,
+ 
+ #endif
+ 
++#ifndef GPSP_PORT_CPU
+ u32 function_cc execute_arm_vram(u32 cycles)
+ {
+   /* VRAM instructions are never cached. This also covers code rewritten by
+@@ -3855,6 +3858,7 @@ u32 function_cc execute_arm_vram(u32 cycles)
+ #endif
+   return result;
+ }
++#endif
+ 
+ void init_cpu(void)
+ {
+@@ -3870,8 +3874,10 @@ void init_cpu(void)
+   bool force_game_boot = false;
    if (selected_boot_mode == boot_bios)
    {
-     u8 *rom0 = memory_map_read[0x8000000 / (32 * 1024)];
+-    u8 *rom0 = memory_map_read[0x8000000 / (32 * 1024)];
 -    if (!rom0 || memcmp(&rom0[0x04], gba_header_logo, sizeof(gba_header_logo)) != 0)
++    u8 *rom0 = gamepak_mapped(0x8000000);
 +    // Moybyte: a ROM is not held to the console maker's logo, whose picture
 +    // was here to compare: this port starts the game itself (port/gba.c).
 +    if (!rom0)
@@ -348,7 +394,7 @@ index 0e5e340..2603b62 100644
 +  /* Moybyte: no table grows (rv32_tables_reserve). */
  }
 diff --git a/gba_memory.c b/gba_memory.c
-index 924e300..cdd5320 100644
+index 924e300..5c9c71f 100644
 --- a/gba_memory.c
 +++ b/gba_memory.c
 @@ -399,7 +399,7 @@ const u32 def_seq_cycles[16][2] =
@@ -360,7 +406,40 @@ index 924e300..cdd5320 100644
  
  // Up to 128kb, store SRAM, flash ROM, or EEPROM here.
  u8 gamepak_backup[1024 * 128];
-@@ -453,9 +453,7 @@ static u32 rom_page_seen[1024 / 32];
+@@ -422,19 +422,29 @@ bool gamepak_header_nonstandard;
+ // We allocate in 1MB chunks.
+ const unsigned gamepak_buffer_blocksize = 1024*1024;
+ 
+-// Clock replacement over the 32KB slots of the loaded blocks. The hand
++// Clock replacement over the page-sized slots of the loaded blocks. The hand
+ // unmaps a resident page it passes but keeps its data; the next access
+ // maps it again without a file read, which marks the page as used.
+-s16 gamepak_slot_page[1024];  /* ROM page in each slot, or -1 */
+-s16 gamepak_page_slot[1024];  /* Slot holding each ROM page, or -1 */
++s16 gamepak_slot_page[ROM_BUFFER_SIZE * GAMEPAK_BLOCK_PAGES];  /* ROM page in each slot, or -1 */
++s16 gamepak_page_slot[GAMEPAK_PAGES];  /* Slot holding each ROM page, or -1 */
++#ifdef GPSP_PORT_CPU
++u8 *gamepak_map[GAMEPAK_PAGES];
++u32 gamepak_code_page = ~0u;
++#endif
+ u16 gamepak_clock_hand;
+ 
+ // Stick page bit: prevents page eviction for a frame. This is used to prevent
+ // unmapping code pages while being used (ie. in the interpreter).
+ u32 gamepak_sticky_bit[1024/32];
+ 
++#ifdef GPSP_PORT_CPU
++#define gamepak_sb_test(idx)                                                  \
++ (gamepak_code_page != ~0u &&                                                 \
++  gamepak_code_page % (gamepak_size >> GAMEPAK_PAGE_SHIFT) == (u32)(idx))
++#else
+ #define gamepak_sb_test(idx) \
+  (gamepak_sticky_bit[((unsigned)(idx)) >> 5] & (1u << (((unsigned)(idx)) & 31)))
++#endif
+ 
+ // This is global so that it can be kept open for large ROMs to swap
+ // pages from, so there's no slowdown with opening and closing the file
+@@ -453,9 +463,7 @@ static u32 rom_page_seen[1024 / 32];
  
  static inline u32 rom_page_cycle_count(void)
  {
@@ -371,7 +450,44 @@ index 924e300..cdd5320 100644
  }
  
  static inline void rom_page_mark_seen(u32 idx)
-@@ -1941,6 +1939,17 @@ void function_cc write_gpio(u32 address, u32 value) {
+@@ -708,13 +716,12 @@ void function_cc write_eeprom(u32 unused_address, u32 value)
+ }
+ 
+ #define read_memory_gamepak(type)                                             \
+-  u32 gamepak_index = address >> 15;                                          \
+-  u8 *map = memory_map_read[gamepak_index];                                   \
++  u8 *map = gamepak_mapped(address);                                          \
+                                                                               \
+   if(!map)                                                                    \
+-    map = load_gamepak_page(gamepak_index & 0x3FF);                           \
++    map = load_gamepak_page(gamepak_page_of(address));                        \
+                                                                               \
+-  value = readaddress##type(map, address & 0x7FFF)                            \
++  value = readaddress##type(map, address & (GAMEPAK_PAGE_SIZE - 1))           \
+ 
+ 
+ #define unmapped_rom_read8(addr)                                              \
+@@ -732,8 +739,10 @@ void function_cc write_eeprom(u32 unused_address, u32 value)
+    same address, recursing without bound and overflowing the host stack.
+    Detect a prefetch address that would itself land on open bus and fall
+    back to the latched bus value instead of recursing. */
++static inline bool io_read_open_bus16(u32 offset);
+ #define fetch_is_open_bus(a)                                                  \
+   ((((a) >> 24) > 0x0F) || (((a) >> 24) == 0x01) ||                           \
++   ((((a) >> 24) == 0x04) && io_read_open_bus16((a) & 0xFFFFFF)) ||           \
+    ((((a) >> 24) == 0x00) && ((a) >= 0x4000)))
+ 
+ #define read_open8()                                                          \
+@@ -1761,7 +1770,7 @@ static u8 encode_bcd(u8 value)
+ void update_gpio_romregs() {
+   if (rtc_enabled || rumble_enabled) {
+     // Update the registers in the ROM mapped buffer.
+-    u8 *map = memory_map_read[0x8000000 >> 15];
++    u8 *map = gamepak_mapped(0x8000000);
+     if (map) {
+       if (gpio_regs[2]) {
+         // Registers are visible, readable:
+@@ -1941,6 +1950,17 @@ void function_cc write_gpio(u32 address, u32 value) {
  
  #define write_gpio32()                                                        \
  
@@ -389,7 +505,7 @@ index 924e300..cdd5320 100644
  #define write_memory(type)                                                    \
    switch(address >> 24)                                                       \
    {                                                                           \
-@@ -1960,6 +1969,7 @@ void function_cc write_gpio(u32 address, u32 value) {
+@@ -1960,6 +1980,7 @@ void function_cc write_gpio(u32 address, u32 value) {
                                                                                \
      case 0x05:                                                                \
        /* palette RAM */                                                       \
@@ -397,7 +513,7 @@ index 924e300..cdd5320 100644
        write_palette##type(address & 0x3FF, value);                            \
        break;                                                                  \
                                                                                \
-@@ -1969,12 +1979,14 @@ void function_cc write_gpio(u32 address, u32 value) {
+@@ -1969,12 +1990,14 @@ void function_cc write_gpio(u32 address, u32 value) {
        if(address >= 0x18000)                                                  \
          address -= 0x8000;                                                    \
                                                                                \
@@ -412,7 +528,51 @@ index 924e300..cdd5320 100644
          reg[OAM_UPDATED] = 1;                                                 \
          address##type(oam_ram, address & 0x3FF) = eswap##type(value);         \
        }                                                                       \
-@@ -2577,6 +2589,23 @@ static const int dma_stride[4] = {1, -1, 0, 1};
+@@ -2226,21 +2249,21 @@ const dma_region_type dma_region_map[17] =
+ #define dma_oam_ram_src()
+ 
+ #define dma_segmented_load_src()                                              \
+-  memory_map_read[src_current_region]                                         \
++  gamepak_mapped(src_ptr)                                                     \
+ 
+ #define dma_vars_gamepak(type)                                                \
+   u32 type##_new_region;                                                      \
+-  u32 type##_current_region = type##_ptr >> 15;                               \
++  u32 type##_current_region = type##_ptr >> GAMEPAK_PAGE_SHIFT;               \
+   u8 *type##_address_block = dma_segmented_load_##type();                     \
+   if(type##_address_block == NULL)                                            \
+   {                                                                           \
+     if((type##_ptr & 0x1FFFFFF) >= gamepak_size)                              \
+       break;                                                                  \
+-    type##_address_block = load_gamepak_page(type##_current_region & 0x3FF);  \
++    type##_address_block = load_gamepak_page(gamepak_page_of(type##_ptr));    \
+   }                                                                           \
+ 
+ #define dma_gamepak_check_region(type)                                        \
+-  type##_new_region = (type##_ptr >> 15);                                     \
++  type##_new_region = (type##_ptr >> GAMEPAK_PAGE_SHIFT);                     \
+   if(type##_new_region != type##_current_region)                              \
+   {                                                                           \
+     type##_current_region = type##_new_region;                                \
+@@ -2248,7 +2271,7 @@ const dma_region_type dma_region_map[17] =
+     if(type##_address_block == NULL)                                          \
+     {                                                                         \
+       type##_address_block =                                                  \
+-       load_gamepak_page(type##_current_region & 0x3FF);                      \
++       load_gamepak_page(gamepak_page_of(type##_ptr));                        \
+     }                                                                         \
+   }                                                                           \
+ 
+@@ -2276,7 +2299,7 @@ const dma_region_type dma_region_map[17] =
+ #define dma_read_gamepak(type, tfsize)                                        \
+   dma_gamepak_check_region(type);                                             \
+   read_value = readaddress##tfsize(type##_address_block,                      \
+-   type##_ptr & 0x7FFF)                                                       \
++   type##_ptr & (GAMEPAK_PAGE_SIZE - 1))                                      \
+ 
+ // DMAing from the BIOS/open zone causes previous DMA values to be read
+ 
+@@ -2577,6 +2600,23 @@ static const int dma_stride[4] = {1, -1, 0, 1};
  static cpu_alert_type dma_transfer_copy(
    dma_transfer_type *dmach, u32 src_ptr, u32 dest_ptr, u32 length)
  {
@@ -436,8 +596,149 @@ index 924e300..cdd5320 100644
    if (dmach->source_direction < 3)
    {
      int dst_stride = dma_stride[dmach->dest_direction];
+@@ -2672,6 +2712,13 @@ cpu_alert_type dma_transfer(unsigned dma_chan, int *usedcycles)
+ 
+ // Be sure to do this after loading ROMs.
+ 
++#ifdef GPSP_PORT_CPU
++#define map_rom_entry(type, idx, ptr, mirror_blocks) {                        \
++  unsigned at;                                                                \
++  for(at = (idx); at < GAMEPAK_PAGES; at += (mirror_blocks))                  \
++    gamepak_map[at] = (ptr);                                                  \
++}
++#else
+ #define map_rom_entry(type, idx, ptr, mirror_blocks) {                        \
+   unsigned mcount;                                                            \
+   for(mcount = 0; mcount < 1024; mcount += (mirror_blocks)) {                 \
+@@ -2683,6 +2730,8 @@ cpu_alert_type dma_transfer(unsigned dma_chan, int *usedcycles)
+   }                                                                           \
+ }
+ 
++#endif
++
+ #define map_region(type, start, end, mirror_blocks, region)                   \
+   for(map_offset = (start) / 0x8000; map_offset <                             \
+    ((end) / 0x8000); map_offset++)                                            \
+@@ -2718,12 +2767,13 @@ static void reset_gamepak_slots(void)
+ 
+ static u8 *gamepak_slot_ptr(u32 slot)
+ {
+-  return &gamepak_buffers[slot / 32][32 * 1024 * (slot % 32)];
++  return &gamepak_buffers[slot / GAMEPAK_BLOCK_PAGES]
++                         [GAMEPAK_PAGE_SIZE * (slot % GAMEPAK_BLOCK_PAGES)];
+ }
+ 
+ static u32 evict_gamepak_page(void)
+ {
+-  u32 slots = 32 * gamepak_buffer_count;
++  u32 slots = GAMEPAK_BLOCK_PAGES * gamepak_buffer_count;
+   while (1)
+   {
+     u32 slot = gamepak_clock_hand;
+@@ -2736,8 +2786,8 @@ static u32 evict_gamepak_page(void)
+     if (gamepak_sb_test(phyrom))
+       continue;
+     // Mapped means used since the hand last passed: unmap and keep it
+-    if (memory_map_read[(0x8000000 >> 15) + phyrom]) {
+-      map_rom_entry(read, phyrom, NULL, gamepak_size >> 15);
++    if (gamepak_mapped(0x8000000 + ((u32)phyrom << GAMEPAK_PAGE_SHIFT))) {
++      map_rom_entry(read, phyrom, NULL, gamepak_size >> GAMEPAK_PAGE_SHIFT);
+       continue;
+     }
+ 
+@@ -2749,7 +2799,7 @@ static u32 evict_gamepak_page(void)
+ 
+ u8 *load_gamepak_page(u32 physical_index)
+ {
+-  u32 rom_blocks = gamepak_size >> 15;
++  u32 rom_blocks = gamepak_size >> GAMEPAK_PAGE_SHIFT;
+   if (rom_blocks == 0)
+     return &gamepak_buffers[0][0];
+ 
+@@ -2789,13 +2839,13 @@ u8 *load_gamepak_page(u32 physical_index)
+ 
+   u32 file_index = physical_index;
+   if (gamepak_mirror_1m && gamepak_file_blocks != 0)
+-    file_index %= gamepak_file_blocks;
++    file_index %= (gamepak_file_blocks << 15) >> GAMEPAK_PAGE_SHIFT;
+ 
+-  filestream_seek(gamepak_file_large, file_index * (32 * 1024), SEEK_SET);
++  filestream_seek(gamepak_file_large, file_index * GAMEPAK_PAGE_SIZE, SEEK_SET);
+   {
+-    u32 read_len = (u32)filestream_read(gamepak_file_large, swap_location, (32 * 1024));
+-    if (read_len < (32 * 1024))
+-      memset(swap_location + read_len, 0xFF, (32 * 1024) - read_len);
++    u32 read_len = (u32)filestream_read(gamepak_file_large, swap_location, GAMEPAK_PAGE_SIZE);
++    if (read_len < GAMEPAK_PAGE_SIZE)
++      memset(swap_location + read_len, 0xFF, GAMEPAK_PAGE_SIZE - read_len);
+   }
+ 
+   // Map it to the read handlers now
+@@ -3251,7 +3301,7 @@ static s32 load_gamepak_raw(const char *name)
+     // materialize a dedicated 4MiB ROM image and map it directly.
+     if (gamepak_mirror_1m)
+     {
+-      u32 map_blocks = gamepak_size >> 15;
++      u32 map_blocks = gamepak_size >> GAMEPAK_PAGE_SHIFT;
+       u32 phyn;
+       gamepak_mini_rom = (u8*)malloc(gamepak_size);
+       if (gamepak_mini_rom)
+@@ -3269,10 +3319,12 @@ static s32 load_gamepak_raw(const char *name)
+         if (gamepak_buffer_count > 0)
+           memcpy(gamepak_buffers[0], gamepak_mini_rom, gamepak_buffer_blocksize);
+ 
++#ifndef GPSP_PORT_CPU
+         map_null(read, 0x8000000, 0xD000000);
++#endif
+         for (phyn = 0; phyn < map_blocks; phyn++)
+         {
+-          u8 *blkptr = &gamepak_mini_rom[32 * 1024 * phyn];
++          u8 *blkptr = &gamepak_mini_rom[GAMEPAK_PAGE_SIZE * phyn];
+           map_rom_entry(read, phyn, blkptr, map_blocks);
+         }
+         update_gpio_romregs();
+@@ -3299,7 +3351,7 @@ static s32 load_gamepak_raw(const char *name)
+     // Load stuff in 1MB chunks
+     fit_gamepak_buffer(raw_size);
+     u32 buf_blocks = (raw_size + gamepak_buffer_blocksize-1) / (gamepak_buffer_blocksize);
+-    u32 rom_blocks = gamepak_size >> 15;
++    u32 rom_blocks = gamepak_size >> GAMEPAK_PAGE_SHIFT;
+     u32 ldblks = buf_blocks < gamepak_buffer_count ?
+                     buf_blocks : gamepak_buffer_count;
+ 
+@@ -3315,7 +3367,11 @@ static s32 load_gamepak_raw(const char *name)
+     }
+ 
+     // Unmap the ROM space since we will re-map it now
++#ifdef GPSP_PORT_CPU
++    memset(gamepak_map, 0, sizeof(gamepak_map));
++#else
+     map_null(read, 0x8000000, 0xD000000);
++#endif
+     reset_gamepak_slots();
+ #if defined(__riscv)
+     memset(rom_page_seen, 0, sizeof(rom_page_seen));
+@@ -3330,12 +3386,13 @@ static s32 load_gamepak_raw(const char *name)
+         if (read_len < gamepak_buffer_blocksize)
+           memset(gamepak_buffers[i] + read_len, 0xFF, gamepak_buffer_blocksize - read_len);
+       }
+-      for (j = 0; j < 32 && i*32 + j < gamepak_file_blocks; j++)
++      for (j = 0; j < GAMEPAK_BLOCK_PAGES &&
++           ((i*GAMEPAK_BLOCK_PAGES + j) << GAMEPAK_PAGE_SHIFT) < gamepak_file_blocks << 15; j++)
+       {
+-        u32 phyn = i*32 + j;
+-        u8* blkptr = &gamepak_buffers[i][32 * 1024 * j];
+-        gamepak_slot_page[i*32 + j] = phyn;
+-        gamepak_page_slot[phyn] = i*32 + j;
++        u32 phyn = i*GAMEPAK_BLOCK_PAGES + j;
++        u8* blkptr = &gamepak_buffers[i][GAMEPAK_PAGE_SIZE * j];
++        gamepak_slot_page[phyn] = phyn;
++        gamepak_page_slot[phyn] = phyn;
+ #if defined(__riscv)
+         rom_page_mark_seen(phyn);
+ #endif
 diff --git a/gba_memory.h b/gba_memory.h
-index 1582be5..a9ae822 100644
+index 1582be5..40c8b18 100644
 --- a/gba_memory.h
 +++ b/gba_memory.h
 @@ -361,7 +361,7 @@ extern u32 palette_ram_expanded[512];
@@ -449,6 +750,35 @@ index 1582be5..a9ae822 100644
  // Double buffer used for SMC detection
  extern u8 ewram[1024 * 256 * 2];
  extern u8 iwram[1024 * 32 * 2];
+@@ -408,6 +408,28 @@ extern u8 gamepak_backup[1024 * 128];
+ /* Raw .sav size of the detected save type (see include/gpsp_backup.h). */
+ size_t gpsp_backup_size(void);
+ 
++/* Moybyte: the cartridge is paged by 32 KB through memory_map_read, or, for
++ * the port's interpreter (port/gba_cpu.cc), by 4 KB through a map of its
++ * own: a board that holds a part of it reads the rest from a card, where a
++ * small page costs a sixth of a large one and far more of them are held. */
++#ifdef GPSP_PORT_CPU
++#define GAMEPAK_PAGE_SHIFT 12
++extern u8 *gamepak_map[0x2000000 >> GAMEPAK_PAGE_SHIFT];
++extern u32 gamepak_code_page;   /* the page being executed, which stays, or ~0 */
++/* Nothing is mapped at 0x0D, where an EEPROM may be */
++#define gamepak_mapped(address)                                               \
++  (((address) >> 24) == 0x0D ? NULL :                                         \
++   gamepak_map[((address) & 0x1FFFFFF) >> GAMEPAK_PAGE_SHIFT])
++#else
++#define GAMEPAK_PAGE_SHIFT 15
++#define gamepak_mapped(address) memory_map_read[(address) >> 15]
++#endif
++#define GAMEPAK_PAGE_SIZE (1u << GAMEPAK_PAGE_SHIFT)
++#define GAMEPAK_PAGES (0x2000000u >> GAMEPAK_PAGE_SHIFT)
++#define GAMEPAK_BLOCK_PAGES (0x100000u >> GAMEPAK_PAGE_SHIFT)
++#define gamepak_page_of(address)                                              \
++  (((address) & 0x1FFFFFF) >> GAMEPAK_PAGE_SHIFT)
++
+ // Page sticky bit routines
+ extern u32 gamepak_sticky_bit[1024/32];
+ static inline void touch_gamepak_page(u32 physical_index)
 diff --git a/libretro/libretro.c b/libretro/libretro.c
 index 83aac1c..11d32ce 100644
 --- a/libretro/libretro.c
