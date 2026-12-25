@@ -36,7 +36,7 @@ struct State {
     u32 reg_[REG_MAX], spsr_[6], mode[7][7], bus;
     u16 io[512], oam[512], pal[512];
     u8 ram[0x8000], ewram_[0x40000], vram_[0x18000], seq[16][2], nseq[16][2];
-    u8 save[0x500];
+    u8 save[sizeof gamepak_backup];
     dma_transfer_type dma_[4];
     timer_type timer_[4];
     u32 eeprom[3];

@@ -19,6 +19,13 @@
 // or a halt a store asked for, a change to the other instruction set) takes
 // OWED cycles from it and says why in Run's leave; Execute puts them back.
 //
+// WAITING. A game that waits for an interrupt often reads one word over and
+// over. A loop that wrote nothing in a turn, read nothing whose reading does
+// something, and came round with every register as it was comes round the
+// same until the cycles end, since nothing else runs before that: the turns
+// there is room for are taken off the cycles at once, and the last is run.
+// Wrote says so where a store, a mode's change or such a read is made.
+//
 // A cheat's hook is not looked for: port/gba.c gives the core no cheats.
 extern "C" {
 #include "common.h"
@@ -38,6 +45,11 @@ struct Run {
     s32 cycles;
     u32 n, z, c, v;                             // N and V in bit 31, Z where z is 0, C 0 or 1
     u32 leave, thumb;
+    // the last branch back: where, the cycles there, a sum of the registers,
+    // how often it came round the same, and whether anything was written since
+    u32 at, sum, same, wrote;
+    s32 then;
+    u32 was[19];                        // the registers and the flags, once the sum was the same
 };
 Run run;
 
@@ -62,10 +74,45 @@ INLINE_ void Unpack(const u32 *r, Run *c) {
 }
 
 INLINE_ void Leave(Run *c, u32 why) {
+    c->wrote = 1;
     if (c->leave == NO) {
         c->leave = why;
         c->cycles -= OWED;
     }
+}
+
+// The last branch back again, and nothing written since: the turns that
+// cannot differ, once two have been the same.
+__attribute__((noinline)) void Wait(const u32 *r, Run *c) {
+    u32 sum = c->n ^ c->z;
+    for (u32 i = 0; i < 15; i++) sum = (sum << 1 | sum >> 31) + r[i];
+    const s32 turn = c->then - c->cycles;
+    c->then = c->cycles;
+    if (sum != c->sum) {
+        c->sum = sum;
+        c->same = 0;
+        return;
+    }
+    const u32 flags[4] = {c->n, c->z, c->c, c->v};
+    if (c->same++ == 0) {
+        memcpy(c->was, r, 15 * 4);
+        memcpy(c->was + 15, flags, sizeof flags);
+    } else if (turn > 0 && !memcmp(c->was, r, 15 * 4) && !memcmp(c->was + 15, flags, sizeof flags)) {
+        c->cycles -= (c->cycles - 1) / turn * turn;
+        c->then = c->cycles;
+    } else {
+        c->same = 0;
+    }
+}
+enum { NEAR = 32 };                     // the instructions of a loop that may be one
+INLINE_ void Back(const u32 *r, Run *c, u32 pc, u32 to, u32 size) {
+    if (to >= pc || pc - to >= NEAR * size) return;
+    if (c->at == pc && !c->wrote) {
+        Wait(r, c);
+        return;
+    }
+    c->at = pc;
+    c->wrote = c->same = 0;
 }
 
 __attribute__((noinline)) void Point(Run *c, u32 pc) {
@@ -125,6 +172,7 @@ template <Kind k> __attribute__((noinline)) void LoadOther(u32 *r, Run *c, u32 a
         r[rd] = Take(map, k);
         return;
     }
+    c->wrote = 1;
     const u32 pc = r[REG_PC];
     if (io) r[REG_PC] = pc - (c->thumb ? 2 : 4);
     u32 v;
@@ -161,6 +209,7 @@ template <Kind k> __attribute__((noinline)) void StoreOther(Run *c, u32 a, u32 v
 
 // The two work RAMs, which nobody waits for; reg[15] is the next PC.
 template <Kind k> INLINE_ void Store(Run *c, u32 a, u32 v) {
+    c->wrote = 1;
     a &= ~(Bytes(k) - 1);
     const u32 region = a >> 24;
     if (LIKELY((region & ~1u) == 2)) {
@@ -183,6 +232,7 @@ __attribute__((noinline)) u32 BlockLoad(u32 *r, Run *c, u32 a) {
         const u8 *const map = io ? NULL : At(a);
         if (map != NULL) return *(const u32 *)map;
     }
+    c->wrote = 1;
     const u32 pc = r[REG_PC];
     if (io) r[REG_PC] = pc - (c->thumb ? 2 : 4);
     const u32 v = read_memory32(a);
@@ -190,6 +240,7 @@ __attribute__((noinline)) u32 BlockLoad(u32 *r, Run *c, u32 a) {
     return v;
 }
 __attribute__((noinline)) void BlockStore(Run *c, u32 a, u32 v) {
+    c->wrote = 1;
     if (a < 0x10000000) c->cycles -= ws_cyc_seq[a >> 24][1];
     if (write_memory32(a, v) & (CPU_ALERT_HALT | CPU_ALERT_IRQ)) Leave(c, ALERT);
     if ((a >> 24) == 4) c->page = ~0u;
@@ -199,6 +250,7 @@ __attribute__((noinline)) void BlockStore(Run *c, u32 a, u32 v) {
 // NULL: work RAM, and for a load the cartridge and video memory.
 INLINE_ u8 *Whole(Run *c, u32 a, u32 n, bool store) {
     const u32 region = a >> 24;
+    if (store) c->wrote = 1;
     if (region > 15 || (store ? (region & ~1u) != 2 : !(region & 0xB))) return NULL;
     const u32 page = region & 8 ? GAMEPAK_PAGE_SIZE : 0x8000;
     if ((a & (page - 1)) + n * 4 > page) return NULL;
@@ -385,6 +437,7 @@ template <bool spsr_> u32 Mrs(u32 *r, Run *c, u32 op, u32 pc) {
 
 template <bool spsr_, bool imm> u32 Msr(u32 *r, Run *c, u32 op, u32 pc) {
     const u32 field = (op >> 16 & 1) | (op >> 18 & 2);
+    c->wrote = 1;
     r[REG_PC] = pc + 4;
     const u32 v = imm ? Ror(op & 0xFF, op >> 7 & 30) : r[op & 15];
     if (spsr_) {
@@ -418,12 +471,15 @@ u32 Bx(u32 *r, Run *c, u32 op, u32) {
 
 template <bool link> u32 Branch(u32 *r, Run *c, u32 op, u32 pc) {
     if (link) r[REG_LR] = pc + 4;
-    pc += (u32)((s32)(op << 8) >> 6) + 8;
+    const u32 to = pc + (u32)((s32)(op << 8) >> 6) + 8;
+    if (!link) Back(r, c, pc, to, 4);
+    pc = to;
     c->cycles -= ws_cyc_nseq[pc >> 24 & 15][1];
     return pc;
 }
 
 u32 Swi(u32 *r, Run *c, u32, u32 pc) {
+    c->wrote = 1;
     Pack(r, c);
     r[REG_BUS_VALUE] = 0xe3a02004;      // what a read of the BIOS finds after one
     REG_MODE(MODE_SUPERVISOR)[6] = pc + 4;
@@ -780,13 +836,21 @@ INLINE_ bool Holds(const Run *c, u32 cond) {
         default: return false;
     }
 }
-template <unsigned cond> u32 TIf(u32 *, Run *c, u32 op, u32 pc) {
-    pc += Holds(c, cond) ? (u32)((s32)(s8)op * 2) + 4 : 2;
+template <unsigned cond> u32 TIf(u32 *r, Run *c, u32 op, u32 pc) {
+    if (Holds(c, cond)) {
+        const u32 to = pc + (u32)((s32)(s8)op * 2) + 4;
+        Back(r, c, pc, to, 2);
+        pc = to;
+    } else {
+        pc += 2;
+    }
     c->cycles -= ws_cyc_nseq[pc >> 24 & 15][0];
     return pc;
 }
-u32 TBranch(u32 *, Run *c, u32 op, u32 pc) {
-    pc += (u32)((s32)(op << 21) >> 20) + 4;
+u32 TBranch(u32 *r, Run *c, u32 op, u32 pc) {
+    const u32 to = pc + (u32)((s32)(op << 21) >> 20) + 4;
+    Back(r, c, pc, to, 2);
+    pc = to;
     c->cycles -= ws_cyc_nseq[pc >> 24 & 15][0];
     return pc;
 }
@@ -888,6 +952,7 @@ extern "C" void gba_cpu_run(u32 cycles) {
             c->cycles = (s32)cycles_to_run(next);
         }
         c->leave = NO;
+        c->at = 0;                      // an event came between, which may have written
         Unpack(r, c);
         c->thumb = r[REG_CPSR] & 0x20;
         const bool idle = idle_loop_target_pc != 0xFFFFFFFF;
