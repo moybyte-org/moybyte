@@ -963,9 +963,12 @@ def save_blocks(cart, program):
     if blocks.in_world(src) and cart.get("type", "game") != "game":
         return SAVE_BAD_SYNTAX, "things are for a game"
     # "made" is the digest of the code this save makes (blocks.made_digest):
-    # main.py that no longer matches it was changed outside the Editor.
+    # main.py that no longer matches it was changed outside the Editor -- or
+    # is "was", the code this save replaces: the power went between the two
+    # files (ProjectStore.open_made_code finishes the save).
     rec = dict(program)
     rec["made"] = blocks.made_digest(src)
+    rec["was"] = blocks.made_digest(cart.get("src") or "")
     text = json.dumps(rec)
     _write_atomic(cart["path"] + "/blocks.json", text)
     # A DEEP COPY, never the live tree (#93): the block editor keeps mutating
