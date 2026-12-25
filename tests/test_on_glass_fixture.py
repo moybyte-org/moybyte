@@ -607,3 +607,16 @@ def test_psram_whole_reads_the_largest_block_to_the_byte():
     free, largest = on_glass.psram_whole(Board(
         18793196 + 1245184, [(0x485d0a84, 18609528), (0x49d20000, 1245184)]))
     assert free - largest > 1024 * 1024
+
+
+def test_a_state_line_another_line_joined_still_reads(monkeypatch):
+    """A line the kernel prints can land before the snapshot's own newline
+    (a Guition S3's boot animation, 2026-12-25): the snapshot still reads,
+    and one cut short is still an error."""
+    b = p4_autotest.P4Board("fake", board_dir=GUITION, ser=_ChunkedSerial([]))
+    snapshot = 'STATE {"wifi_held": [], "stack": ["launcher"]}'
+    monkeypatch.setattr(b, "cmd", lambda *a, **k: snapshot + "KERNEL boot play bands skipped=4338")
+    assert b.state() == {"wifi_held": [], "stack": ["launcher"]}
+    monkeypatch.setattr(b, "cmd", lambda *a, **k: snapshot[:-4])
+    with pytest.raises(json.JSONDecodeError):
+        b.state()

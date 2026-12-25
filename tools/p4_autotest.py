@@ -674,12 +674,14 @@ class P4Board:
         a short line where the whole snapshot is kilobytes through the
         board's console (a run in the kernel's front answers its own whole
         state either way).
-        A probe, so a missing reply is asked again once, as `cmd` asks."""
+        A probe, so a missing reply is asked again once, as `cmd` asks. The
+        snapshot ends where its JSON does: a line the kernel prints from the
+        other core can land before its newline."""
         line = self.cmd("state" + (" " + ",".join(keys) if keys else ""),
                         wait_for="STATE ", timeout=timeout)
         if line is None:
             raise RuntimeError("no STATE reply")
-        return json.loads(line.split("STATE ", 1)[1])
+        return json.JSONDecoder().raw_decode(line.split("STATE ", 1)[1].lstrip())[0]
 
     def leave_cart(self, settle=0.8):
         """End a running cart and leave the board where it was found. On the
