@@ -833,7 +833,7 @@ def test_an_update_installs_the_add_on_its_image_names_before_the_reboot(
     assert ws.updater.began == both, "the add-on landed before the image began"
     assert sorted(os.listdir(root)) == both
     assert nb.page_state() == web_addon.STATE_READY, "this image still serves its own"
-    _names("ab" * 32, monkeypatch)             # the reboot: the new image names its page
+    _names(pages[1][1], monkeypatch)            # the reboot: the new image names its page
     nb.page_at(root)
     assert nb.page_state() == web_addon.STATE_READY and nb.page_why() is None
 
