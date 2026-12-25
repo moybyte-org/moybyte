@@ -124,7 +124,8 @@ four boards share one usb id.
 THE BOARD IS LEFT AT ITS LAUNCHER (`board.py desk` after the suite), the
 every console at volume 0: the dev channel's `vol 0` is sent before the flash, so
 the boot chime of every reset in the pass is silent (the console keeps its
-volume for the kernel's next boot), and again before and after the suite.
+volume for the kernel's next boot), and again before and after the suite. Its
+screen is at its lowest light for the suite, and at its own again after.
 `--all` is the console boards. A headless board is passed by name: build,
 flash, a reset through esptool to its boot line, and the suite, nothing a
 console's dev channel answers (no desk, add-on or shot). Its perf numbers
@@ -475,6 +476,16 @@ def flash_split(log, start, secs):
     return wrote, secs - wrote
 
 
+# The screen at its lowest light for the suite. The board keeps the level it
+# had, so a pass that dies half way has it put back by the next one.
+DIM = ("(lambda s, l: (s.get('pass_light') is None and "
+       "s.set('pass_light', l.level('brightness')[0]), l.set_level('brightness', 0)) and 1)"
+       "(ws.system, ws.settings_layer)")
+UNDIM = ("(lambda s, l: s.get('pass_light') is not None and "
+         "(l.set_level('brightness', s.get('pass_light')), s.set('pass_light', None)) and 1)"
+         "(ws.system, ws.settings_layer)")
+
+
 def _run_board(row, a, ctx):
     name = row.name
     d, port, run = ctx["dirs"][name], ctx["ports"][name], ctx["run"]
@@ -531,6 +542,7 @@ def _run_board(row, a, ctx):
     console = board.is_console(d)
     if console:
         run(verb("desk"), path)
+        run(verb("py", DIM), path)
     if not console and not a.no_flash:
         # The flash's installs reset the board through its REPL; a reset
         # through esptool and its boot line put it where the suite attaches.
@@ -564,6 +576,7 @@ def _run_board(row, a, ctx):
         chaos_stage(row, a, ctx)
     if console and not board.holders(port):
         run(verb("desk"), path)
+        run(verb("py", UNDIM), path)
         run(verb("tail", "1", "--send", "vol 0", "--grep", "REMOTE"), path)
         if a.shot:
             run(verb("shot", os.path.join(logs, "%s.png" % name)), path)

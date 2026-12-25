@@ -29,9 +29,9 @@ CONFIG_LCD_DSI_ISR_CACHE_SAFE=y
 # L2 cache 128KB (IDF default) -> 256KB (#159, A/B'd on glass 2026-07-27): the
 # desktop working set thrashes a 128KB L2 -- Brick Siege busy 15.5 -> 8.0ms,
 # window drags -5ms/frame, Lua table bench -13%. Costs exactly 128KB of
-# internal heap. 512KB does NOT boot: the carve starves MicroPython's
-# internal/DMA pool reservation (main_task error 0x101 abort loop), so 256KB
-# is the max viable on this port.
+# internal heap. 512KB aborts at boot as the image is laid out (main_task's
+# internal/DMA pool, error 0x101); docs/perf/levers.md says what it takes, and
+# why the boards stay at 256KB.
 CONFIG_CACHE_L2_CACHE_256KB=y
 
 # The board has 32MB flash (the generic P4 board assumes 16MB).

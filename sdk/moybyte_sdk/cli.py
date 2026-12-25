@@ -116,10 +116,13 @@ STUB_FILES = {
     "wasm": (("include/moybyte/app.h", os.path.join(SDK_INCLUDE, "moybyte", "app.h")),
              ("include/moybyte/cart.h", os.path.join(SDK_INCLUDE, "moybyte", "cart.h")),
              ("include/moybyte/pins.h", os.path.join(SDK_INCLUDE, "moybyte", "pins.h")),
+             ("include/moybyte/devices.h", os.path.join(SDK_INCLUDE, "moybyte", "devices.h")),
              ("include/moy_cart.h", os.path.join(SDK_INCLUDE, "moy_cart.h")),
              ("include/moybyte/os.h", os.path.join(SDK_INCLUDE, "moybyte", "os.h"))),
-    "wasi": (("include/moybyte/os.h", os.path.join(SDK_INCLUDE, "moybyte", "os.h")),),
+    "wasi": (("include/moybyte/os.h", os.path.join(SDK_INCLUDE, "moybyte", "os.h")),
+             ("include/moybyte/devices.h", os.path.join(SDK_INCLUDE, "moybyte", "devices.h"))),
     "c": (("include/moybyte/os.h", os.path.join(SDK_INCLUDE, "moybyte", "os.h")),
+          ("include/moybyte/devices.h", os.path.join(SDK_INCLUDE, "moybyte", "devices.h")),
           ("include/moybyte/frame.h", os.path.join(SDK_INCLUDE, "moybyte", "frame.h")),
           ("include/moybyte/game.h", os.path.join(SDK_INCLUDE, "moybyte", "game.h")),
           ("include/moy.h", os.path.join(LIBMOY, "moy.h"))),
@@ -424,8 +427,14 @@ def _wasm_program(prog, cart, stem, app, man):
             prog.used = {"%s.%s" % (WASM_OS, n): p for n, p in os_table.WASM_OS.items()
                          if "moy_" + n in calls}
             prog.used.update((n, ("files",)) for n in WASI_FILE_CALLS if n in calls)
+        prog.used.update(_device_calls(calls))
     else:
         prog.missing = True
+
+
+def _device_calls(calls):
+    """{name: permissions} of moybyte/devices.h's functions among `calls`."""
+    return {n: p for n, p in os_table.DEVICES.items() if n in calls}
 
 
 # moybyte/cart.h's functions over a handle of their own permission's.
@@ -475,6 +484,7 @@ def _elf_program(prog, cart, stem, src_dir):
     prog.exact = False
     by_name = {n: p for n, p in os_table.ELF.values()}
     prog.used = {n: p for n, p in by_name.items() if n in calls}
+    prog.used.update(_device_calls(calls))
 
 
 def _script_program(prog, cart, files, tier, world):

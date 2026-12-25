@@ -207,5 +207,5 @@ static int32_t usb_write(uint32_t slot, uint32_t pid, const uint8_t *data, size_
 
 const moy_dev_ops_t moy_dev_usb = {
     .open = usb_open, .close = usb_close, .read = usb_read, .write = usb_write,
-    .set = usb_set,
+    .set = usb_set, .present = moy_usb_present,
 };

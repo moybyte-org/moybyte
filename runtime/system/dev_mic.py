@@ -38,11 +38,13 @@ def open():  # noqa: A001 -- the verb's name
 
 
 def read(buf):
+    """The next samples into `buf`: how many bytes, two a sample (the driver
+    counts samples)."""
     p = _D.need("mic")
     if _N.owner() != p:
         _D.check(_N.open(p))
         _held()
-    return _D.check(_N.read(p, buf))
+    return _D.check(_N.read(p, buf)) * 2
 
 
 def close():
@@ -50,16 +52,23 @@ def close():
     _held()
 
 
+def frame():
+    """At the console's frame start: the holder as the lease table has it, so
+    the indicator shows for a program that took the microphone by its handle,
+    on a task of its own."""
+    _held()
+
+
+def _mine():
+    return _N.owner() == _D.pid()
+
+
 def rate():
-    return _N.rate() or None
+    return _N.rate() if _mine() else None
 
 
 def drops():
-    return _N.drops()
-
-
-def holder():
-    return _N.owner()
+    return _N.drops() if _mine() else 0
 
 
 def present():

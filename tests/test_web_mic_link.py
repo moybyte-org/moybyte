@@ -55,7 +55,7 @@ def test_the_pages_word_is_the_microphone():
     page = page_link.PageLink()
     assert not clip_record.can_record()
     page.heard(_WS, {"type": "page", "mic": 1})
-    assert clip_record.can_record() and moybyte.mic.rate() == page_link.MIC_RATE == 11025
+    assert clip_record.can_record() and N.rate() == page_link.MIC_RATE == 11025
     page.heard(_WS, {"type": "page", "mic": 0})
     assert not clip_record.can_record() and devices.api("mic") is None
 
@@ -67,7 +67,7 @@ def test_a_take_streams_the_pages_samples_into_the_recorder():
     host = _Host()
     host.rec_open()
     host.rec("go")
-    assert host.recorder.on and moybyte.mic.holder() != 0
+    assert host.recorder.on and N.owner() != 0
     assert page.drain() == [{"do": "mic", "on": True}]
     tone = [12000 if (i // 25) % 2 else -12000 for i in range(2000)]
     page.heard(_WS, {"type": "page", "pcm": _pcm(tone)})

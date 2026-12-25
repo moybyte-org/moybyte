@@ -212,7 +212,12 @@ boot:
   the same code from RAM (`code_area.run`, section 4), which costs what
   importing an `.mpy` costs (issue 81 has both against each other), and
   no notice is shown. The
-  correct code always runs; only the RAM and the launch time differ.
+  correct code always runs; only the RAM and the launch time differ. The
+  log names the cart and why (`code_area.run`).
+- **A run lets go of its hold when it ends or another starts over it**
+  (`Player.release_world`, `Player._replace_code`): `MOY_CODE_PINS` runs hold
+  their code at once, and a hold a run left would send every later one to
+  RAM. Machine code read into RAM goes back with the run too.
 
 **Why the hold is not narrower.** A hold only as long as something points
 into the extent would need to know that nothing does, and three kinds of

@@ -23,8 +23,9 @@ _NOW = [100000]
 
 @pytest.fixture(autouse=True)
 def clock(monkeypatch):
-    """One clock for both desks, a frame's worth a frame."""
-    hold_ticks(monkeypatch, _NOW)
+    """One clock for both desks, a frame's worth a frame: a playtest whose
+    tick took longer on one of them draws another frame."""
+    hold_ticks(monkeypatch, _NOW, us=True)
     yield
 
 

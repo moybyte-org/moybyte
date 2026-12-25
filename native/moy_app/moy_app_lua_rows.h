@@ -41,6 +41,7 @@ enum {
     X(MOY_ROLE_THEME, "theme", "name", 1, NULL, MOY_T_THEME_NAME, 0, LR_VALUE, 't', "", 0, 0, NULL) \
     X(MOY_ROLE_THEME, "theme", "variant", 1, NULL, MOY_T_THEME_VARIANT, 0, LR_VALUE, 't', "", 0, 0, NULL) \
     X(MOY_ROLE_THEME, NULL, "set_theme", 0, NULL, MOY_T_THEME_SET, 0, LR_NIL, 'i', "so", 0, 0, NULL) \
+    X(MOY_ROLE_THEME, NULL, "themes", 0, NULL, MOY_T_THEME_NAMES, 0, LR_VALUE, 'n', "c", 1024, 0, NULL) \
     X(MOY_ROLE_FILES, "files", "ready", 0, NULL, MOY_T_FILES_READY, 1, LR_BOOL, 'i', "", 0, 0, NULL) \
     X(MOY_ROLE_FILES, "files", "list", 0, NULL, MOY_T_FILES_LIST, 1, LR_VALUE_ERR, 'n', "k", 0, 0, NULL) \
     X(MOY_ROLE_FILES, "files", "load", 0, NULL, MOY_T_FILES_LOAD, 1, LR_VALUE_ERR_ABSENT_NIL, 't', "ks", 0, 0, NULL) \

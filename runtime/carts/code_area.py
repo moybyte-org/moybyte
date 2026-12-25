@@ -427,7 +427,8 @@ def forget(cart):
 
 class Running:
     """A compiled cart's code as one run holds it: `where` is "area" (run in
-    place) or "ram" (read in); `release` lets the extent go.
+    place), "ram" (a compiled copy read in) or "source" (compiled here);
+    `release` lets the extent go.
 
     A cart with modules has their folder first on `sys.path` for the run: the
     extent's image mounted (`vfs.VfsRom`, read in place) or, from RAM, the
@@ -493,6 +494,11 @@ def run(cart, ns, sig=None):
     if got is not None:
         return got
     # No room in the area: main.mpy loaded from its file, a buffer at a time.
+    if _code.area() is not None:
+        print("Moybyte code: %s is read into RAM: %s" % (
+            cart.get("id") or cart.get("title"),
+            "it has no place in the code area" if at is None
+            else "the code area's holds are all taken"))
     files = _code_files(cart)
     run = Running(None, "ram")
     if len(files) > 1 or _source_lib(cart):
@@ -517,7 +523,7 @@ def run_source(cart, main, gate):
     if lib is None:
         main()
         return None
-    run = Running(None, "ram", lib=lib)
+    run = Running(None, "source", lib=lib)
     sys.path.insert(0, lib)
     try:
         gate(main)

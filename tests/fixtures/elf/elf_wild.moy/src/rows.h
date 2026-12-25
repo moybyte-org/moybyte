@@ -127,6 +127,9 @@ static const wild_row_t WILD_ROWS[] = {
     { 137, "moy_present_lut", 4, { A_BUF, A_VAL, A_BUF, A_VAL }, { 1, -1, 3, -1 } },
     { 141, "moy_menuitem", 2, { A_VAL, A_STR0 }, { -1, -1 } },
     { 143, "moy_dev_get", 4, { A_VAL, A_STR, A_BUF, A_VAL }, { -1, -1, 3, -1 } },
+    { 144, "moy_key_make", 3, { A_STR, A_BUF, A_VAL }, { -1, 2, -1 } },
+    { 145, "moy_key_public", 3, { A_STR, A_BUF, A_VAL }, { -1, 2, -1 } },
+    { 146, "moy_key_shared", 4, { A_STR, A_STR, A_BUF, A_VAL }, { -1, -1, 3, -1 } },
 };
 
 #define WILD_NROWS (sizeof WILD_ROWS / sizeof WILD_ROWS[0])

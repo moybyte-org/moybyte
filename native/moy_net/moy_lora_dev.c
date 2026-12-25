@@ -209,6 +209,9 @@ static int32_t lora_get(uint32_t slot, uint32_t pid, const char *what, size_t n,
     if (moy_dev_is(what, n, "joined")) {
         return moy_dev_value(v, joined);
     }
+    if (moy_dev_is(what, n, "addr")) {
+        return moy_dev_value(v, joined ? (int32_t)addr : 0);
+    }
     if (moy_dev_is(what, n, "fcnt")) {
         return moy_dev_value(v, joined ? (int32_t)fcnt : 0);
     }

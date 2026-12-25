@@ -9,25 +9,25 @@
 #include "moy_os_rows.h"
 
 int32_t moy_os_moy_files_readable(void) {
-    return moy_os_call(24u, MOY_OS_HERE, NULL, 0, NULL, 0u);   // files.readable
+    return moy_os_call(25u, MOY_OS_HERE, NULL, 0, NULL, 0u);   // files.readable
 }
 
 int32_t moy_os_moy_files_ready(void) {
-    return moy_os_call(25u, MOY_OS_HERE, NULL, 0, NULL, 0u);   // files.ready
+    return moy_os_call(26u, MOY_OS_HERE, NULL, 0, NULL, 0u);   // files.ready
 }
 
 int32_t moy_os_moy_files_list(const char *kind, void *names, size_t names_cap) {
     const moy_os_arg_t a[1] = {
         { kind, 0u, 0, MOY_OS_ARG_STR },
     };
-    return moy_os_call(28u, MOY_OS_HERE, a, 1, names, names_cap);   // files.list
+    return moy_os_call(29u, MOY_OS_HERE, a, 1, names, names_cap);   // files.list
 }
 
 int32_t moy_os_moy_files_count(const char *kind) {
     const moy_os_arg_t a[1] = {
         { kind, 0u, 0, MOY_OS_ARG_STR },
     };
-    return moy_os_call(29u, MOY_OS_HERE, a, 1, NULL, 0u);   // files.count
+    return moy_os_call(30u, MOY_OS_HERE, a, 1, NULL, 0u);   // files.count
 }
 
 int32_t moy_os_moy_files_load(const char *kind, const char *name, void *data, size_t data_cap) {
@@ -35,7 +35,7 @@ int32_t moy_os_moy_files_load(const char *kind, const char *name, void *data, si
         { kind, 0u, 0, MOY_OS_ARG_STR },
         { name, 0u, 0, MOY_OS_ARG_STR },
     };
-    return moy_os_call(30u, MOY_OS_HERE, a, 2, data, data_cap);   // files.load
+    return moy_os_call(31u, MOY_OS_HERE, a, 2, data, data_cap);   // files.load
 }
 
 int32_t moy_os_moy_files_save(const char *kind, const char *name, const void *data, size_t data_len, void *saved, size_t saved_cap) {
@@ -44,7 +44,7 @@ int32_t moy_os_moy_files_save(const char *kind, const char *name, const void *da
         { name, 0u, 0, MOY_OS_ARG_STR },
         { data, data_len, 0, MOY_OS_ARG_BYTES },
     };
-    return moy_os_call(31u, MOY_OS_HERE, a, 3, saved, saved_cap);   // files.save
+    return moy_os_call(32u, MOY_OS_HERE, a, 3, saved, saved_cap);   // files.save
 }
 
 int32_t moy_os_moy_files_delete(const char *kind, const char *name, void *trashed, size_t trashed_cap) {
@@ -52,21 +52,21 @@ int32_t moy_os_moy_files_delete(const char *kind, const char *name, void *trashe
         { kind, 0u, 0, MOY_OS_ARG_STR },
         { name, 0u, 0, MOY_OS_ARG_STR },
     };
-    return moy_os_call(32u, MOY_OS_HERE, a, 2, trashed, trashed_cap);   // files.delete
+    return moy_os_call(33u, MOY_OS_HERE, a, 2, trashed, trashed_cap);   // files.delete
 }
 
 int32_t moy_os_moy_nav_open_app(const char *id) {
     const moy_os_arg_t a[1] = {
         { id, 0u, 0, MOY_OS_ARG_STR },
     };
-    return moy_os_call(66u, MOY_OS_HOP, a, 1, NULL, 0u);   // nav.open_app
+    return moy_os_call(67u, MOY_OS_HOP, a, 1, NULL, 0u);   // nav.open_app
 }
 
 int32_t moy_os_moy_prefs_get(const char *key, void *json, size_t json_cap) {
     const moy_os_arg_t a[1] = {
         { key, 0u, 0, MOY_OS_ARG_STR },
     };
-    return moy_os_call(77u, MOY_OS_HERE, a, 1, json, json_cap);   // prefs.get
+    return moy_os_call(78u, MOY_OS_HERE, a, 1, json, json_cap);   // prefs.get
 }
 
 int32_t moy_os_moy_prefs_set(const char *key, const char *json) {
@@ -74,33 +74,33 @@ int32_t moy_os_moy_prefs_set(const char *key, const char *json) {
         { key, 0u, 0, MOY_OS_ARG_STR },
         { json, 0u, 0, MOY_OS_ARG_STR },
     };
-    return moy_os_call(78u, MOY_OS_HERE, a, 2, NULL, 0u);   // prefs.set
+    return moy_os_call(79u, MOY_OS_HERE, a, 2, NULL, 0u);   // prefs.set
 }
 
 int32_t moy_os_moy_prefs_clear(const char *key) {
     const moy_os_arg_t a[1] = {
         { key, 0u, 0, MOY_OS_ARG_STR },
     };
-    return moy_os_call(79u, MOY_OS_HERE, a, 1, NULL, 0u);   // prefs.clear
+    return moy_os_call(80u, MOY_OS_HERE, a, 1, NULL, 0u);   // prefs.clear
 }
 
 int32_t moy_os_moy_clipboard_put_text(const char *text) {
     const moy_os_arg_t a[1] = {
         { text, 0u, 0, MOY_OS_ARG_STR },
     };
-    return moy_os_call(94u, MOY_OS_HERE, a, 1, NULL, 0u);   // clipboard.put_text
+    return moy_os_call(95u, MOY_OS_HERE, a, 1, NULL, 0u);   // clipboard.put_text
 }
 
 int32_t moy_os_moy_clipboard_text(void *text, size_t text_cap) {
-    return moy_os_call(95u, MOY_OS_SEQ, NULL, 0, text, text_cap);   // clipboard.text
+    return moy_os_call(96u, MOY_OS_SEQ, NULL, 0, text, text_cap);   // clipboard.text
 }
 
 int32_t moy_os_moy_clipboard_kind(void) {
-    return moy_os_call(96u, MOY_OS_SEQ, NULL, 0, NULL, 0u);   // clipboard.kind
+    return moy_os_call(97u, MOY_OS_SEQ, NULL, 0, NULL, 0u);   // clipboard.kind
 }
 
 int32_t moy_os_moy_clipboard_seq(void) {
-    return moy_os_call(97u, MOY_OS_SEQ, NULL, 0, NULL, 0u);   // clipboard.seq
+    return moy_os_call(98u, MOY_OS_SEQ, NULL, 0, NULL, 0u);   // clipboard.seq
 }
 
 int32_t moy_os_moy_notify(const char *summary, const char *body) {
@@ -108,7 +108,7 @@ int32_t moy_os_moy_notify(const char *summary, const char *body) {
         { summary, 0u, 0, MOY_OS_ARG_STR },
         { body, 0u, 0, MOY_OS_ARG_OPT },
     };
-    return moy_os_call(127u, MOY_OS_HERE, a, 2, NULL, 0u);   // moybyte.notify
+    return moy_os_call(128u, MOY_OS_HERE, a, 2, NULL, 0u);   // moybyte.notify
 }
 
 int32_t moy_os_moy_open_with(const char *item, int32_t choose) {
@@ -116,7 +116,7 @@ int32_t moy_os_moy_open_with(const char *item, int32_t choose) {
         { item, 0u, 0, MOY_OS_ARG_STR },
         { NULL, 0u, choose, MOY_OS_ARG_INT },
     };
-    return moy_os_call(128u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.open_with
+    return moy_os_call(129u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.open_with
 }
 
 int32_t moy_os_moy_share(const void *data, size_t data_len, const char *mime) {
@@ -124,14 +124,14 @@ int32_t moy_os_moy_share(const void *data, size_t data_len, const char *mime) {
         { data, data_len, 0, MOY_OS_ARG_BYTES },
         { mime, 0u, 0, MOY_OS_ARG_STR },
     };
-    return moy_os_call(129u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.share
+    return moy_os_call(130u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.share
 }
 
 int32_t moy_os_moy_award(const char *id) {
     const moy_os_arg_t a[1] = {
         { id, 0u, 0, MOY_OS_ARG_STR },
     };
-    return moy_os_call(131u, MOY_OS_HERE, a, 1, NULL, 0u);   // moybyte.award
+    return moy_os_call(132u, MOY_OS_HERE, a, 1, NULL, 0u);   // moybyte.award
 }
 
 int32_t moy_os_moy_progress(const char *id, int32_t value) {
@@ -139,35 +139,35 @@ int32_t moy_os_moy_progress(const char *id, int32_t value) {
         { id, 0u, 0, MOY_OS_ARG_STR },
         { NULL, 0u, value, MOY_OS_ARG_INT },
     };
-    return moy_os_call(132u, MOY_OS_HERE, a, 2, NULL, 0u);   // moybyte.progress
+    return moy_os_call(133u, MOY_OS_HERE, a, 2, NULL, 0u);   // moybyte.progress
 }
 
 int32_t moy_os_moy_every(int32_t ms) {
     const moy_os_arg_t a[1] = {
         { NULL, 0u, ms, MOY_OS_ARG_INT },
     };
-    return moy_os_call(134u, MOY_OS_HERE, a, 1, NULL, 0u);   // moybyte.every
+    return moy_os_call(135u, MOY_OS_HERE, a, 1, NULL, 0u);   // moybyte.every
 }
 
 int32_t moy_os_moy_after(int32_t ms) {
     const moy_os_arg_t a[1] = {
         { NULL, 0u, ms, MOY_OS_ARG_INT },
     };
-    return moy_os_call(135u, MOY_OS_HERE, a, 1, NULL, 0u);   // moybyte.after
+    return moy_os_call(136u, MOY_OS_HERE, a, 1, NULL, 0u);   // moybyte.after
 }
 
 int32_t moy_os_moy_cancel(int32_t id) {
     const moy_os_arg_t a[1] = {
         { NULL, 0u, id, MOY_OS_ARG_INT },
     };
-    return moy_os_call(136u, MOY_OS_HERE, a, 1, NULL, 0u);   // moybyte.cancel
+    return moy_os_call(137u, MOY_OS_HERE, a, 1, NULL, 0u);   // moybyte.cancel
 }
 
 int32_t moy_os_moy_at(int32_t t) {
     const moy_os_arg_t a[1] = {
         { NULL, 0u, t, MOY_OS_ARG_INT },
     };
-    return moy_os_call(142u, MOY_OS_HERE, a, 1, NULL, 0u);   // moybyte.at
+    return moy_os_call(143u, MOY_OS_HERE, a, 1, NULL, 0u);   // moybyte.at
 }
 
 int32_t moy_os_moy_files_duplicate(const char *kind, const char *name, void *copy, size_t copy_cap) {
@@ -175,7 +175,7 @@ int32_t moy_os_moy_files_duplicate(const char *kind, const char *name, void *cop
         { kind, 0u, 0, MOY_OS_ARG_STR },
         { name, 0u, 0, MOY_OS_ARG_STR },
     };
-    return moy_os_call(33u, MOY_OS_HERE, a, 2, copy, copy_cap);   // files.duplicate
+    return moy_os_call(34u, MOY_OS_HERE, a, 2, copy, copy_cap);   // files.duplicate
 }
 
 int32_t moy_os_moy_files_rename(const char *kind, const char *name, const char *title, void *renamed, size_t renamed_cap) {
@@ -184,7 +184,7 @@ int32_t moy_os_moy_files_rename(const char *kind, const char *name, const char *
         { name, 0u, 0, MOY_OS_ARG_STR },
         { title, 0u, 0, MOY_OS_ARG_STR },
     };
-    return moy_os_call(34u, MOY_OS_HERE, a, 3, renamed, renamed_cap);   // files.rename
+    return moy_os_call(35u, MOY_OS_HERE, a, 3, renamed, renamed_cap);   // files.rename
 }
 
 int32_t moy_os_moy_files_new_name(const char *kind, const char *title, void *name, size_t name_cap) {
@@ -192,21 +192,21 @@ int32_t moy_os_moy_files_new_name(const char *kind, const char *title, void *nam
         { kind, 0u, 0, MOY_OS_ARG_STR },
         { title, 0u, 0, MOY_OS_ARG_OPT },
     };
-    return moy_os_call(35u, MOY_OS_HERE, a, 2, name, name_cap);   // files.new_name
+    return moy_os_call(36u, MOY_OS_HERE, a, 2, name, name_cap);   // files.new_name
 }
 
 int32_t moy_os_moy_random(int32_t n, void *data, size_t data_cap) {
     const moy_os_arg_t a[1] = {
         { NULL, 0u, n, MOY_OS_ARG_INT },
     };
-    return moy_os_call(146u, MOY_OS_SEQ, a, 1, data, data_cap);   // moybyte.random
+    return moy_os_call(147u, MOY_OS_SEQ, a, 1, data, data_cap);   // moybyte.random
 }
 
 int32_t moy_os_moy_sha256(const void *data, size_t data_len, void *digest, size_t digest_cap) {
     const moy_os_arg_t a[1] = {
         { data, data_len, 0, MOY_OS_ARG_BYTES },
     };
-    return moy_os_call(147u, MOY_OS_SEQ, a, 1, digest, digest_cap);   // moybyte.sha256
+    return moy_os_call(148u, MOY_OS_SEQ, a, 1, digest, digest_cap);   // moybyte.sha256
 }
 
 int32_t moy_os_moy_hmac_sha256(const void *key, size_t key_len, const void *data, size_t data_len, void *mac, size_t mac_cap) {
@@ -214,7 +214,7 @@ int32_t moy_os_moy_hmac_sha256(const void *key, size_t key_len, const void *data
         { key, key_len, 0, MOY_OS_ARG_BYTES },
         { data, data_len, 0, MOY_OS_ARG_BYTES },
     };
-    return moy_os_call(148u, MOY_OS_SEQ, a, 2, mac, mac_cap);   // moybyte.hmac_sha256
+    return moy_os_call(149u, MOY_OS_SEQ, a, 2, mac, mac_cap);   // moybyte.hmac_sha256
 }
 
 int32_t moy_os_moy_aes_gcm_seal(const void *key, size_t key_len, const void *plain, size_t plain_len, void *sealed, size_t sealed_cap) {
@@ -222,7 +222,7 @@ int32_t moy_os_moy_aes_gcm_seal(const void *key, size_t key_len, const void *pla
         { key, key_len, 0, MOY_OS_ARG_BYTES },
         { plain, plain_len, 0, MOY_OS_ARG_BYTES },
     };
-    return moy_os_call(149u, MOY_OS_SEQ, a, 2, sealed, sealed_cap);   // moybyte.aes_gcm_seal
+    return moy_os_call(150u, MOY_OS_SEQ, a, 2, sealed, sealed_cap);   // moybyte.aes_gcm_seal
 }
 
 int32_t moy_os_moy_aes_gcm_open(const void *key, size_t key_len, const void *sealed, size_t sealed_len, void *plain, size_t plain_cap) {
@@ -230,7 +230,7 @@ int32_t moy_os_moy_aes_gcm_open(const void *key, size_t key_len, const void *sea
         { key, key_len, 0, MOY_OS_ARG_BYTES },
         { sealed, sealed_len, 0, MOY_OS_ARG_BYTES },
     };
-    return moy_os_call(150u, MOY_OS_SEQ, a, 2, plain, plain_cap);   // moybyte.aes_gcm_open
+    return moy_os_call(151u, MOY_OS_SEQ, a, 2, plain, plain_cap);   // moybyte.aes_gcm_open
 }
 
 int32_t moy_os_moy_x25519(const void *secret, size_t secret_len, const void *peer, size_t peer_len, void *shared, size_t shared_cap) {
@@ -238,19 +238,19 @@ int32_t moy_os_moy_x25519(const void *secret, size_t secret_len, const void *pee
         { secret, secret_len, 0, MOY_OS_ARG_BYTES },
         { peer, peer_len, 0, MOY_OS_ARG_BYTES },
     };
-    return moy_os_call(151u, MOY_OS_SEQ, a, 2, shared, shared_cap);   // moybyte.x25519
+    return moy_os_call(152u, MOY_OS_SEQ, a, 2, shared, shared_cap);   // moybyte.x25519
 }
 
 int32_t moy_os_moy_service_start(void) {
-    return moy_os_call(143u, MOY_OS_HOP, NULL, 0, NULL, 0u);   // moybyte.service_start
+    return moy_os_call(144u, MOY_OS_HOP, NULL, 0, NULL, 0u);   // moybyte.service_start
 }
 
 int32_t moy_os_moy_service_stop(void) {
-    return moy_os_call(144u, MOY_OS_HERE, NULL, 0, NULL, 0u);   // moybyte.service_stop
+    return moy_os_call(145u, MOY_OS_HERE, NULL, 0, NULL, 0u);   // moybyte.service_stop
 }
 
 int32_t moy_os_moy_service_running(void) {
-    return moy_os_call(145u, MOY_OS_HERE, NULL, 0, NULL, 0u);   // moybyte.service_running
+    return moy_os_call(146u, MOY_OS_HERE, NULL, 0, NULL, 0u);   // moybyte.service_running
 }
 
 int32_t moy_os_moy_pick(const char *mime, const char *mode) {
@@ -258,7 +258,7 @@ int32_t moy_os_moy_pick(const char *mime, const char *mode) {
         { mime, 0u, 0, MOY_OS_ARG_STR },
         { mode, 0u, 0, MOY_OS_ARG_OPT },
     };
-    return moy_os_call(137u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.pick
+    return moy_os_call(138u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.pick
 }
 
 int32_t moy_os_moy_item_read(int32_t item, void *data, size_t data_cap) {
@@ -266,7 +266,7 @@ int32_t moy_os_moy_item_read(int32_t item, void *data, size_t data_cap) {
         { NULL, 0u, item, MOY_OS_ARG_INT },
         { NULL, 0u, (int32_t)(data_cap < 0x7fffffffu ? data_cap : 0x7fffffffu), MOY_OS_ARG_INT },
     };
-    return moy_os_call(140u, MOY_OS_HERE, a, 2, data, data_cap);   // moybyte.item_read
+    return moy_os_call(141u, MOY_OS_HERE, a, 2, data, data_cap);   // moybyte.item_read
 }
 
 int32_t moy_os_moy_item_write(int32_t item, const void *data, size_t data_len) {
@@ -274,7 +274,7 @@ int32_t moy_os_moy_item_write(int32_t item, const void *data, size_t data_len) {
         { NULL, 0u, item, MOY_OS_ARG_INT },
         { data, data_len, 0, MOY_OS_ARG_BYTES },
     };
-    return moy_os_call(141u, MOY_OS_HERE, a, 2, NULL, 0u);   // moybyte.item_write
+    return moy_os_call(142u, MOY_OS_HERE, a, 2, NULL, 0u);   // moybyte.item_write
 }
 
 int32_t moy_os_moy_dev_open(const char *name, const char *cfg) {
@@ -282,14 +282,14 @@ int32_t moy_os_moy_dev_open(const char *name, const char *cfg) {
         { name, 0u, 0, MOY_OS_ARG_STR },
         { cfg, 0u, 0, MOY_OS_ARG_OPT },
     };
-    return moy_os_call(152u, MOY_OS_HERE, a, 2, NULL, 0u);   // moybyte.dev_open
+    return moy_os_call(153u, MOY_OS_HERE, a, 2, NULL, 0u);   // moybyte.dev_open
 }
 
 int32_t moy_os_moy_dev_close(int32_t h) {
     const moy_os_arg_t a[1] = {
         { NULL, 0u, h, MOY_OS_ARG_INT },
     };
-    return moy_os_call(153u, MOY_OS_HERE, a, 1, NULL, 0u);   // moybyte.dev_close
+    return moy_os_call(154u, MOY_OS_HERE, a, 1, NULL, 0u);   // moybyte.dev_close
 }
 
 int32_t moy_os_moy_dev_read(int32_t h, void *data, size_t data_cap) {
@@ -297,7 +297,7 @@ int32_t moy_os_moy_dev_read(int32_t h, void *data, size_t data_cap) {
         { NULL, 0u, h, MOY_OS_ARG_INT },
         { NULL, 0u, (int32_t)(data_cap < 0x7fffffffu ? data_cap : 0x7fffffffu), MOY_OS_ARG_INT },
     };
-    return moy_os_call(154u, MOY_OS_HERE, a, 2, data, data_cap);   // moybyte.dev_read
+    return moy_os_call(155u, MOY_OS_HERE, a, 2, data, data_cap);   // moybyte.dev_read
 }
 
 int32_t moy_os_moy_dev_write(int32_t h, const void *data, size_t data_len) {
@@ -305,7 +305,7 @@ int32_t moy_os_moy_dev_write(int32_t h, const void *data, size_t data_len) {
         { NULL, 0u, h, MOY_OS_ARG_INT },
         { data, data_len, 0, MOY_OS_ARG_BYTES },
     };
-    return moy_os_call(155u, MOY_OS_HERE, a, 2, NULL, 0u);   // moybyte.dev_write
+    return moy_os_call(156u, MOY_OS_HERE, a, 2, NULL, 0u);   // moybyte.dev_write
 }
 
 int32_t moy_os_moy_dev_xfer(int32_t h, const void *data, size_t data_len, void *into, size_t into_cap) {
@@ -314,7 +314,7 @@ int32_t moy_os_moy_dev_xfer(int32_t h, const void *data, size_t data_len, void *
         { data, data_len, 0, MOY_OS_ARG_BYTES },
         { NULL, 0u, (int32_t)(into_cap < 0x7fffffffu ? into_cap : 0x7fffffffu), MOY_OS_ARG_INT },
     };
-    return moy_os_call(156u, MOY_OS_HERE, a, 3, into, into_cap);   // moybyte.dev_xfer
+    return moy_os_call(157u, MOY_OS_HERE, a, 3, into, into_cap);   // moybyte.dev_xfer
 }
 
 int32_t moy_os_moy_dev_set(int32_t h, const char *cfg) {
@@ -322,14 +322,14 @@ int32_t moy_os_moy_dev_set(int32_t h, const char *cfg) {
         { NULL, 0u, h, MOY_OS_ARG_INT },
         { cfg, 0u, 0, MOY_OS_ARG_STR },
     };
-    return moy_os_call(157u, MOY_OS_HERE, a, 2, NULL, 0u);   // moybyte.dev_set
+    return moy_os_call(158u, MOY_OS_HERE, a, 2, NULL, 0u);   // moybyte.dev_set
 }
 
 int32_t moy_os_moy_ed25519_public(const void *secret, size_t secret_len, void *pub, size_t pub_cap) {
     const moy_os_arg_t a[1] = {
         { secret, secret_len, 0, MOY_OS_ARG_BYTES },
     };
-    return moy_os_call(159u, MOY_OS_SEQ, a, 1, pub, pub_cap);   // moybyte.ed25519_public
+    return moy_os_call(160u, MOY_OS_SEQ, a, 1, pub, pub_cap);   // moybyte.ed25519_public
 }
 
 int32_t moy_os_moy_ed25519_sign(const void *secret, size_t secret_len, const void *msg, size_t msg_len, void *sig, size_t sig_cap) {
@@ -337,7 +337,7 @@ int32_t moy_os_moy_ed25519_sign(const void *secret, size_t secret_len, const voi
         { secret, secret_len, 0, MOY_OS_ARG_BYTES },
         { msg, msg_len, 0, MOY_OS_ARG_BYTES },
     };
-    return moy_os_call(160u, MOY_OS_SEQ, a, 2, sig, sig_cap);   // moybyte.ed25519_sign
+    return moy_os_call(161u, MOY_OS_SEQ, a, 2, sig, sig_cap);   // moybyte.ed25519_sign
 }
 
 int32_t moy_os_moy_ed25519_verify(const void *pub, size_t pub_len, const void *msg, size_t msg_len, const void *sig, size_t sig_len) {
@@ -346,7 +346,7 @@ int32_t moy_os_moy_ed25519_verify(const void *pub, size_t pub_len, const void *m
         { msg, msg_len, 0, MOY_OS_ARG_BYTES },
         { sig, sig_len, 0, MOY_OS_ARG_BYTES },
     };
-    return moy_os_call(161u, MOY_OS_SEQ, a, 3, NULL, 0u);   // moybyte.ed25519_verify
+    return moy_os_call(162u, MOY_OS_SEQ, a, 3, NULL, 0u);   // moybyte.ed25519_verify
 }
 
 int32_t moy_os_moy_status_show(const char *icon, int32_t state, int32_t order) {
@@ -355,7 +355,7 @@ int32_t moy_os_moy_status_show(const char *icon, int32_t state, int32_t order) {
         { NULL, 0u, state, MOY_OS_ARG_INT },
         { NULL, 0u, order, MOY_OS_ARG_INT },
     };
-    return moy_os_call(162u, MOY_OS_HERE, a, 3, NULL, 0u);   // moybyte.status_show
+    return moy_os_call(163u, MOY_OS_HERE, a, 3, NULL, 0u);   // moybyte.status_show
 }
 
 int32_t moy_os_moy_status_state(int32_t item, int32_t state) {
@@ -363,7 +363,7 @@ int32_t moy_os_moy_status_state(int32_t item, int32_t state) {
         { NULL, 0u, item, MOY_OS_ARG_INT },
         { NULL, 0u, state, MOY_OS_ARG_INT },
     };
-    return moy_os_call(163u, MOY_OS_HERE, a, 2, NULL, 0u);   // moybyte.status_state
+    return moy_os_call(164u, MOY_OS_HERE, a, 2, NULL, 0u);   // moybyte.status_state
 }
 
 int32_t moy_os_moy_status_panel(int32_t item, const char *rows) {
@@ -371,14 +371,14 @@ int32_t moy_os_moy_status_panel(int32_t item, const char *rows) {
         { NULL, 0u, item, MOY_OS_ARG_INT },
         { rows, 0u, 0, MOY_OS_ARG_OPT },
     };
-    return moy_os_call(164u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.status_panel
+    return moy_os_call(165u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.status_panel
 }
 
 int32_t moy_os_moy_status_remove(int32_t item) {
     const moy_os_arg_t a[1] = {
         { NULL, 0u, item, MOY_OS_ARG_INT },
     };
-    return moy_os_call(165u, MOY_OS_HERE, a, 1, NULL, 0u);   // moybyte.status_remove
+    return moy_os_call(166u, MOY_OS_HERE, a, 1, NULL, 0u);   // moybyte.status_remove
 }
 
 int32_t moy_os_moy_aes_ctr(const void *key, size_t key_len, const void *data, size_t data_len, void *text, size_t text_cap) {
@@ -386,7 +386,7 @@ int32_t moy_os_moy_aes_ctr(const void *key, size_t key_len, const void *data, si
         { key, key_len, 0, MOY_OS_ARG_BYTES },
         { data, data_len, 0, MOY_OS_ARG_BYTES },
     };
-    return moy_os_call(166u, MOY_OS_SEQ, a, 2, text, text_cap);   // moybyte.aes_ctr
+    return moy_os_call(167u, MOY_OS_SEQ, a, 2, text, text_cap);   // moybyte.aes_ctr
 }
 
 int32_t moy_os_moy_aes_ccm_seal(const void *key, size_t key_len, const void *data, size_t data_len, int32_t tag, void *sealed, size_t sealed_cap) {
@@ -395,7 +395,7 @@ int32_t moy_os_moy_aes_ccm_seal(const void *key, size_t key_len, const void *dat
         { data, data_len, 0, MOY_OS_ARG_BYTES },
         { NULL, 0u, tag, MOY_OS_ARG_INT },
     };
-    return moy_os_call(167u, MOY_OS_SEQ, a, 3, sealed, sealed_cap);   // moybyte.aes_ccm_seal
+    return moy_os_call(168u, MOY_OS_SEQ, a, 3, sealed, sealed_cap);   // moybyte.aes_ccm_seal
 }
 
 int32_t moy_os_moy_aes_ccm_open(const void *key, size_t key_len, const void *sealed, size_t sealed_len, int32_t tag, void *plain, size_t plain_cap) {
@@ -404,25 +404,25 @@ int32_t moy_os_moy_aes_ccm_open(const void *key, size_t key_len, const void *sea
         { sealed, sealed_len, 0, MOY_OS_ARG_BYTES },
         { NULL, 0u, tag, MOY_OS_ARG_INT },
     };
-    return moy_os_call(168u, MOY_OS_SEQ, a, 3, plain, plain_cap);   // moybyte.aes_ccm_open
+    return moy_os_call(169u, MOY_OS_SEQ, a, 3, plain, plain_cap);   // moybyte.aes_ccm_open
 }
 
 int32_t moy_os_moy_name(void *name, size_t name_cap) {
     const moy_os_arg_t a[1] = {
         { NULL, 0u, (int32_t)(name_cap < 0x7fffffffu ? name_cap : 0x7fffffffu), MOY_OS_ARG_INT },
     };
-    return moy_os_call(169u, MOY_OS_HOP, a, 1, name, name_cap);   // moybyte.name
+    return moy_os_call(170u, MOY_OS_HOP, a, 1, name, name_cap);   // moybyte.name
 }
 
 int32_t moy_os_moy_clock(int32_t local) {
     const moy_os_arg_t a[1] = {
         { NULL, 0u, local, MOY_OS_ARG_INT },
     };
-    return moy_os_call(173u, MOY_OS_HERE, a, 1, NULL, 0u);   // moybyte.clock
+    return moy_os_call(174u, MOY_OS_HERE, a, 1, NULL, 0u);   // moybyte.clock
 }
 
 int32_t moy_os_moy_lobby(void) {
-    return moy_os_call(174u, MOY_OS_HOP, NULL, 0, NULL, 0u);   // moybyte.lobby
+    return moy_os_call(175u, MOY_OS_HOP, NULL, 0, NULL, 0u);   // moybyte.lobby
 }
 
 int32_t moy_os_moy_files_restore(const char *kind, const char *name, void *restored, size_t restored_cap) {
@@ -430,7 +430,7 @@ int32_t moy_os_moy_files_restore(const char *kind, const char *name, void *resto
         { kind, 0u, 0, MOY_OS_ARG_STR },
         { name, 0u, 0, MOY_OS_ARG_STR },
     };
-    return moy_os_call(37u, MOY_OS_HERE, a, 2, restored, restored_cap);   // files.restore
+    return moy_os_call(38u, MOY_OS_HERE, a, 2, restored, restored_cap);   // files.restore
 }
 
 int32_t moy_os_moy_menuitem(int32_t index, const char *label) {
@@ -438,7 +438,7 @@ int32_t moy_os_moy_menuitem(int32_t index, const char *label) {
         { NULL, 0u, index, MOY_OS_ARG_INT },
         { label, 0u, 0, MOY_OS_ARG_OPT },
     };
-    return moy_os_call(175u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.menuitem
+    return moy_os_call(176u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.menuitem
 }
 
 int32_t moy_os_moy_match_digest(int32_t ticks, int32_t digest) {
@@ -446,7 +446,7 @@ int32_t moy_os_moy_match_digest(int32_t ticks, int32_t digest) {
         { NULL, 0u, ticks, MOY_OS_ARG_INT },
         { NULL, 0u, digest, MOY_OS_ARG_INT },
     };
-    return moy_os_call(176u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.match_digest
+    return moy_os_call(177u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.match_digest
 }
 
 int32_t moy_os_moy_dev_get(int32_t h, const char *what, void *value, size_t value_cap) {
@@ -455,7 +455,32 @@ int32_t moy_os_moy_dev_get(int32_t h, const char *what, void *value, size_t valu
         { what, 0u, 0, MOY_OS_ARG_STR },
         { NULL, 0u, (int32_t)(value_cap < 0x7fffffffu ? value_cap : 0x7fffffffu), MOY_OS_ARG_INT },
     };
-    return moy_os_call(158u, MOY_OS_HERE, a, 3, value, value_cap);   // moybyte.dev_get
+    return moy_os_call(159u, MOY_OS_HERE, a, 3, value, value_cap);   // moybyte.dev_get
+}
+
+int32_t moy_os_moy_key_make(const char *name, void *key, size_t key_cap) {
+    const moy_os_arg_t a[2] = {
+        { name, 0u, 0, MOY_OS_ARG_STR },
+        { NULL, 0u, (int32_t)(key_cap < 0x7fffffffu ? key_cap : 0x7fffffffu), MOY_OS_ARG_INT },
+    };
+    return moy_os_call(171u, MOY_OS_HOP, a, 2, key, key_cap);   // moybyte.key_make
+}
+
+int32_t moy_os_moy_key_public(const char *name, void *key, size_t key_cap) {
+    const moy_os_arg_t a[2] = {
+        { name, 0u, 0, MOY_OS_ARG_STR },
+        { NULL, 0u, (int32_t)(key_cap < 0x7fffffffu ? key_cap : 0x7fffffffu), MOY_OS_ARG_INT },
+    };
+    return moy_os_call(172u, MOY_OS_HOP, a, 2, key, key_cap);   // moybyte.key_public
+}
+
+int32_t moy_os_moy_key_shared(const char *name, const char *peer, void *shared, size_t shared_cap) {
+    const moy_os_arg_t a[3] = {
+        { name, 0u, 0, MOY_OS_ARG_STR },
+        { peer, 0u, 0, MOY_OS_ARG_STR },
+        { NULL, 0u, (int32_t)(shared_cap < 0x7fffffffu ? shared_cap : 0x7fffffffu), MOY_OS_ARG_INT },
+    };
+    return moy_os_call(173u, MOY_OS_HOP, a, 3, shared, shared_cap);   // moybyte.key_shared
 }
 
 // A slot whose row is gone: no published module calls it.
@@ -610,6 +635,9 @@ const moy_os_table_t moy_os_table = {
         (void *)moy_os_moy_menuitem,
         (void *)moy_os_moy_match_digest,
         (void *)moy_os_moy_dev_get,
+        (void *)moy_os_moy_key_make,
+        (void *)moy_os_moy_key_public,
+        (void *)moy_os_moy_key_shared,
     },
 };
 
@@ -758,4 +786,7 @@ const char *const moy_os_row_names[MOY_OS_ROWS] = {
     "moy_menuitem",
     "moy_match_digest",
     "moy_dev_get",
+    "moy_key_make",
+    "moy_key_public",
+    "moy_key_shared",
 };

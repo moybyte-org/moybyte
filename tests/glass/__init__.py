@@ -93,7 +93,7 @@ def has(name):
 
 def arm(board):
     """What the session sets on a desk as it boots (conftest's `board`, and
-    again after a check boots it again): a P4 runs under PERF DIAG, a console
+    `reboot` below): a P4 runs under PERF DIAG, a console
     records who makes each block of internal SRAM (test_split.py), and the
     chaos stage's lever is thrown (a boot puts it off)."""
     if has("esp32p4"):
@@ -106,6 +106,14 @@ def arm(board):
         line = board.cmd("chaos %s" % CHAOS, wait_for="CHAOS ")
         assert line and line.startswith("CHAOS %s" % CHAOS), (
             "the board did not throw the chaos lever: %r" % (line,))
+
+
+def reboot(board):
+    """The session's board booted again and armed: the one way a check boots
+    it (tests/test_on_glass_fixture.py holds the suite to it)."""
+    import on_glass
+    on_glass.reboot(board, BOARD_DIR)
+    arm(board)
 
 
 def fact(check_name, name, default=None):

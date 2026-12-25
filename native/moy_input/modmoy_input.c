@@ -2334,7 +2334,7 @@ static void loop_inputs_down(uint32_t now, bool *active) {
     moy_input_begin_frame(t, now);
     uint32_t h, pr;
     moy_input_masks(t, MOY_INPUT_UNION, &h, &pr);
-    *active = h != 0 || moy_input_last_key(t) != 0;
+    *active = h != 0 || moy_input_key_event(t) != 0;
 }
 
 void moy_input_loop_inputs(uint32_t now_unused, bool *click, bool *active) {
@@ -2405,7 +2405,7 @@ void moy_input_loop_inputs(uint32_t now_unused, bool *click, bool *active) {
     uint32_t h, pr;
     moy_input_masks(t, MOY_INPUT_UNION, &h, &pr);
     *click = ball_click || (f & MOY_INPUT_P_CLICK) != 0;
-    *active = (f & MOY_INPUT_P_HELD) != 0 || h != 0 || moy_input_last_key(t) != 0
+    *active = (f & MOY_INPUT_P_HELD) != 0 || h != 0 || moy_input_key_event(t) != 0
               || s_nav[0] || s_nav[1] || *click;
 }
 

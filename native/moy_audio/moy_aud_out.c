@@ -172,7 +172,7 @@ uint64_t moy_aud_now_us(void) {
 }
 
 int moy_aud_out_plays(void) {
-    return s_task != NULL;
+    return s_running;
 }
 
 // The speaker's profile, taken once (speaker_cfg): the output rate, the

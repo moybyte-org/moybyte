@@ -924,7 +924,7 @@ STORIES = {
         (("moybyte.status_state", R(0), 2), "ABSENT"),
         (("moybyte.status_remove", R(0)), "ABSENT"),
     )),
-    "an app's own keys": (("python", "lua"), (), (
+    "an app's own keys": (("python", "lua", "wasm", "wasi", "elf"), (), (
         (("moybyte.key_public", "ada"), None),
         (("moybyte.key_make", "ada"), ANY),
         (("moybyte.key_make", "ada"), R(1)),
@@ -1157,10 +1157,9 @@ def test_every_row_a_tier_projects_has_an_example_and_a_probe():
 # native module's alone, or a game verb's.
 ELSEWHERE = {
     "pins": "test_verb_fronts", "console": "test_text_console",
-    "moybyte.lease": "test_leases", "moybyte.http": "test_dev_http", "moybyte.mic": "test_dev_mic",
-    "moybyte.lora": "test_dev_lora", "moybyte.ble": "test_dev_ble", "moybyte.usb": "test_dev_usb",
-    "moybyte.midi": "test_dev_midi", "moybyte.camera": "test_dev_camera",
-    "moybyte.leds": "test_dev_leds", "moybyte.media": "test_dev_media",
+    "moybyte.lease": "test_leases", "moybyte.camera": "test_dev_camera",
+    **dict.fromkeys(("moybyte.http", "moybyte.mic", "moybyte.lora", "moybyte.ble", "moybyte.usb",
+                     "moybyte.midi", "moybyte.leds", "moybyte.media"), "test_device_objects"),
     "moy_term_size": "test_elf_commands", "moy_code_publish": "glass/test_compiled",
     "moy_screen": "test_elf_player", "moy_present": "test_elf_player",
     "moy_present_lut": "test_screen_slot", "moy_present_size": "test_sized_frame",

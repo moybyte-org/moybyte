@@ -436,13 +436,14 @@ class P4SystemCanvas(SystemCanvas):
 
     presents_palette_frames = False
 
-    def frame_scratch(self, cf, gw, gh):
+    def frame_scratch(self, cf, gw, gh, n=0):
         """The scratch `cf`'s frames are snapshotted into, sized as
         present_frame takes it, for a run the kernel's front shows from the
         cart's memory (moy_glass.front): the same buffer either way, so
-        neither path frees the other's. None when there is none to be had."""
-        return cf.scratch(self._snap_room(2 * gw * gh)
-                          + 2 * gw * self.PATCH_ROWS)
+        neither path frees the other's; at least `n` bytes. None when there is
+        none to be had."""
+        return cf.scratch(max(n, self._snap_room(2 * gw * gh)
+                              + 2 * gw * self.PATCH_ROWS))
 
     def _snap_room(self, n):
         """The scratch bytes moy_ppa.snap may write for an `n`-byte frame:

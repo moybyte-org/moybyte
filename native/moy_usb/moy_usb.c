@@ -102,10 +102,17 @@ int moy_usb_present(void) {
     return moy_usb_board_ops() != NULL || s_sim_on;
 }
 
+// The holder told its records wait (moy_evq.h): weak, for an image without it.
+#include "moy_evq.h"
+#pragma weak moy_evq_tell
+
 static void post(uint8_t ev, uint8_t addr, int32_t b) {
     moy_input_t *t = moy_input_kernel();
     if (t != NULL && U != NULL && U->src != 0) {
         moy_input_post(t, U->src, MOY_EV_USB, addr, ev, (uint32_t)b);
+        if (moy_evq_tell != NULL && s_owner != 0) {
+            moy_evq_tell(s_owner, "usb");
+        }
     }
 }
 

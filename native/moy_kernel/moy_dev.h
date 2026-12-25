@@ -62,7 +62,7 @@
 //            5, 14, 0x12, 8 at the open; a set changes the keys it names)
 //            listen=0|1 (1 at the open); set the same; write: a packet out;
 //            read: the next packet in, cut to `cap`; get rssi, snr (dB x 4)
-//            and port of the packet read last. LoRaWAN (the driver's OTAA,
+//            and port of the packet read last, addr (the session's, once joined). LoRaWAN (the driver's OTAA,
 //            class A, EU868; its session the driver's): set join=otaa
 //            dev_eui=<8 bytes hex> join_eui=<8> app_key=<16> (dr=0..5, 5)
 //            starts a join; send=<port> (1..223) makes each write an uplink
@@ -93,17 +93,20 @@
 //            (status, data1, data2: 0 where the message has fewer), whole
 //            messages only (FULL where one does not fit); get port (the
 //            driver's), state (0 while a BLE port connects, 1 once messages
-//            flow, 2 failed or gone); a write to a BLE port before it is
+//            flow, 2 failed or gone), step (moy_midi.h's MOY_MIDI_BLE_*, a
+//            wire always ready), unit (the device's address or the UART's
+//            number); a write to a BLE port before it is
 //            ready is ABSENT. Many handles a process
 //   http     a GET (native/moy_net/moy_fetch.h, served off the caller's task
 //            by the client's worker; the process holds the radio's book,
 //            tag "http", from its first handle to its last, moy_lease.h's
 //            THE RADIO): cfg url (required) cap (a body kept up to cap
 //            bytes, 16384) or window (a body of any length through a window
-//            of that many bytes); read: the body's next bytes, 0 while it
-//            runs and at its end; get status (0 while it runs, the HTTP
+//            of that many bytes, from byte start=<n> on); set at=<n>: the
+//            byte of a kept body the next read starts at; read: the body's
+//            next bytes, 0 while it runs and at its end; get status (0 while it runs, the HTTP
 //            status, IO where it got no response), errno (why), length (a
-//            kept body's), ended (a window's); BAD for a URL that does not
+//            kept body's), available, ended (a window's); BAD for a URL that does not
 //            parse and for https where nothing verifies it, FULL with every
 //            request of the client's taken. Many handles a process
 //   ble      general Bluetooth LE (native/moy_input/moy_gatt.h; its one holder
@@ -112,8 +115,8 @@
 //            through the VM's end): set, one action a set, its outcome a
 //            record -- scan=<ms>, connect=aa:bb:cc:dd:ee:ff | off,
 //            find=<uuid> (16-bit hex, 0x.. or not, or the 128-bit string),
-//            read=<handle>, subscribe=<handle>, unsubscribe=<handle>,
-//            advertise=<name> | off (with data=<hex>, the manufacturer
+//            read=<handle>, subscribe=<handle> (on=0|1, 1), unsubscribe=<handle>,
+//            advertise=<name> | off (%xx a byte the word cannot hold, with data=<hex>, the manufacturer
 //            data, and interval=<ms>); write=<handle> (with response=0|1)
 //            names where a write goes; cfg the same; write: to it (BAD
 //            before a write=); get connected; read: the driver's events,
@@ -164,7 +167,8 @@
 //            opening, 2 playing, 3 ended, 4 failed), paused, entry, entries,
 //            rate, channels, kbps, volume, err, at and len (seconds heard and
 //            long, a file's), stamp (moves when what these show does), mine
-//            (1 where this process's write set what plays), tls; read: the
+//            (1 where this process's write set what plays), tls, last and
+//            last_err (how the last run ended, as state and err); read: the
 //            now-playing text, four lines -- title, artist, station, src --
 //            whole (FULL where it does not fit), 0 bytes with no stream;
 //            xfer: a file's probe, its path in, its length in seconds (u32)
@@ -179,6 +183,12 @@
 //            word checked before any applies; fill, then the LED, then the
 //            brightness); get count. Its close and its process's end turn
 //            them dark
+// THE MESSAGES. A process that listens on "ble", "usb", "midi" or "http" is
+// posted the name, no argument, when its handle has something to read or a
+// request has ended: one message waits at most, and none is made for a
+// process that does not listen (moy_evq_tell). "lora" is posted for every
+// event, with its numbers (moy_lora.c).
+//
 // A device a handle holds stays through the VM's end (moy_lease.h's THE
 // VM'S END, moy_dev_holds) and goes with its process.
 //
@@ -269,6 +279,9 @@ int32_t moy_dev_get(uint32_t pid, int32_t h, const char *what, size_t n, int32_t
 uint32_t moy_dev_sweep(uint32_t pid);
 // Whether process `pid` holds lease class `cls`'s device by a handle here.
 bool moy_dev_holds(uint32_t pid, uint8_t cls);
+// The permissions that open device API `name` (MOY_DEV_P_*, one of them
+// enough), 0 where this console has no such device.
+uint32_t moy_dev_here(const char *name);
 // The handles open (every process's).
 uint32_t moy_dev_count(void);
 // Every handle closed (a test's teardown).

@@ -76,7 +76,7 @@ def uart(row="uart1", baud=31250):
     L = _leases().LEASES
     o = L.offer(row)
     if o is None or not row.startswith("uart"):
-        raise _err(_D.ENODEV)
+        raise _err(_D.EINVAL)
     u = L.take(p, row, {"baudrate": baud})
     port = _N.port(p, UART, o[2])
     if port < 0:

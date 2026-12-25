@@ -119,7 +119,7 @@ def test_the_api_is_frozen_at_level_26_with_the_image_verbs():
     the OS row moybyte.match_digest; level 20 a module's "heap"; level 21
     menuitem (format level 5) and the 2D event world; level 22 a
     game's UI tree pages; level 23 a module's "heaps"; level 24 the world's after and within, list_files on
-    every front (format level 6) and the names that went; level 26 pictures on buttons, toggles and
+    every front (format level 6), cfg("wide_frames") and the names that went; level 26 pictures on buttons, toggles and
     wordless tabs, cells' colors= and h=, and cards' cols= in every look."""
     assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (26, True)
     assert "read_only" in moy_store_base.VENDOR_FIELDS
@@ -338,6 +338,8 @@ def _cart(tmp_path, files, api=None):
     ({"main.py": "im = image('a')\ndef draw():\n    spr(im, 0, 0)\n"}, 1),
     ({"src/main.c": "void draw(void) { image_sspr(h, 0, 0, 8, 8, 0, 0, 8, 8, -1, 0); }\n"}, 2),
     ({"src/main.c": "void draw(void) { image_spr(h, 0, 0); }\n"}, 1),
+    ({"src/main.c": "void init(void) { image_background(image(\"a\", 1)); }\n"}, 24),
+    ({"main.lua": "function _update() moybyte.mic.read(64) end\n"}, 24),
     ({"main.wasm": _wasm_importing(("moybyte.images", "image_sspr"))}, 2),
     ({"main.py": "def _init():\n    menuitem(1, 'Reset', _init)\n"}, 21),
     ({"p8.lua": "function menuitem(i, l, f) end\n", "main.lua": "menuitem(1, 'x')\n"}, 1),

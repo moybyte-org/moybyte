@@ -5,7 +5,8 @@
 // (tests/glass/test_compiled.py). cfg("sized") 1: the frame is 240x160,
 // shown in the screen's rows 13 to 226 (cart.h's moy_cart_blit565_sized,
 // a native module's), and the screen's size where the console takes none; 2: two
-// such frames, then drawn ones, of one colour.
+// such frames, then drawn ones, of one colour; 3: 512x240, a frame wider
+// than the screen.
 #include <stdint.h>
 
 #include "moybyte/cart.h"
@@ -14,13 +15,15 @@
 #define H 240
 #define FW 240
 #define FH 160
+#define WIDE_W 512
+#define WIDE_H 240
 #define SCRIBBLE 0xF81Fu
 
-static uint16_t buf[W * H];
+static uint16_t buf[WIDE_W * WIDE_H];
 static int32_t sized, frames;
 
 static void fill(uint16_t c) {
-    for (int i = 0; i < W * H; i++) {
+    for (int i = 0; i < WIDE_W * WIDE_H; i++) {
         buf[i] = c;
     }
 }
@@ -42,7 +45,7 @@ void draw(void) {
         moy_cls(8);
         return;
     }
-    if (sized && moy_cart_blit565_sized(buf, FW, FH, 0, 13, W, 213)) {
+    if (sized && moy_cart_blit565_sized(buf, sized == 3 ? WIDE_W : FW, sized == 3 ? WIDE_H : FH, 0, 13, W, 213)) {
         return;
     }
 #endif

@@ -247,6 +247,25 @@ def test_a_raising_verb_gives_the_screen_its_canvas_back():
         run.close()
 
 
+def test_a_layer_dropped_while_it_is_drawn_on_stays_until_the_verb_is_done():
+    """A cart's __tostring runs inside print, and may let the layer go."""
+    r = _Run()
+    try:
+        r.lua("cls(0)\n"
+              "L = make_layer(16, 8)\n"
+              "L:cls(1)\n"
+              "KEPT = setmetatable({}, { __mode = 'v' })\n"
+              "KEPT[1] = L.__c\n"
+              "L:print(setmetatable({}, { __tostring = function()\n"
+              "  L.__c = nil L = nil\n"
+              "  for i = 1, 20000 do local t = { i, {} } end\n"
+              "  HELD = KEPT[1] and 1 or 0\n"
+              "  return 'x' end }), 0, 0, 7)\n")
+        assert r.run.get_global("HELD") == 1
+    finally:
+        r.close()
+
+
 def test_a_layer_drawn_by_libmoy_refuses_a_predicted_copy():
     """The layer restore (#54 Stage 2, the kernels' mg_lr_*) kicks a copy of
     the layer at the screen canvas's sync_back and the native draw_layer takes

@@ -179,14 +179,14 @@ def test_the_exit_line_reads_the_heap_and_allocates_nothing_to_measure_it(
 
 def test_a_front_run_ends_with_its_machine_code_given_back(tmp_path, monkeypatch):
     """#360: the esp32 port's exec arena (the native emitter's blobs, internal
-    SRAM) goes back as the front run ends with no running set, its code cache
-    with it; on the Guition S3 the last roster cart's blobs were held at the
+    SRAM) goes back as the last Python run ends, its code cache with it; on the Guition S3 the last roster cart's blobs were held at the
     desk to the next compile and read as the session's internal SRAM drift.
-    With a running set beside the front its worlds' code stays."""
+    While another world runs its code stays."""
     from runtime import host_app
     from runtime import player as player_mod
     freed = []
     monkeypatch.setattr(player_mod, "_free_native_code", lambda: freed.append(1) or True)
+    monkeypatch.setattr(player_mod, "_CODE_RUNS", set())
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     _open_game(ws)
     for _ in range(5):
@@ -198,9 +198,10 @@ def test_a_front_run_ends_with_its_machine_code_given_back(tmp_path, monkeypatch
     _open_game(ws)
     for _ in range(5):
         ws.frame(1 / 60)
-    monkeypatch.setattr(ws.procs, "list", [object()])
+    was = len(freed)
+    player_mod._CODE_RUNS.add(-1)               # another run's
     ws.spine.exit_to_caller()
-    assert freed == [1] and player_mod._CODE_CACHE
+    assert len(freed) == was and player_mod._CODE_CACHE
 
 
 def test_a_lua_run_s_bound_methods_go_with_it(tmp_path):

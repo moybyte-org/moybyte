@@ -693,6 +693,9 @@ def binding(sanitize=False):
         def choices(self, *a, **kw):
             return self._app._serve(self._g, "theme", "choices")(self._g, *a, **kw)
 
+        def names(self, *a, **kw):
+            return self._app._serve(self._g, "theme", "names")(self._g, *a, **kw)
+
         def set_chrome_scale(self, *a, **kw):
             return self._app._serve(self._g, "theme", "set_chrome_scale")(self._g, *a, **kw)
 

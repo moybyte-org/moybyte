@@ -150,7 +150,7 @@ class Recorder:
         crosses the source rate (a box filter, the decimation's low-pass)."""
         if not self.on:
             return
-        n = _as_shell(self.mic.read, self._buf)
+        n = _as_shell(self.mic.read, self._buf) // 2        # two bytes a sample
         buf, rate, out = self._buf, self._rate, self.frames
         acc, cnt, ph, peak = self._acc, self._cnt, self._phase, self._peak
         for i in range(n):

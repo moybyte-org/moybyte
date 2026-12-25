@@ -290,6 +290,7 @@ What a script has another way, or no use for. The `scene_`, `image_` and
 | `image_size(h)` | image `h`'s width << 16, its height added | compiled | — | 1 | `int w = image_size(h) >> 16;` |
 | `image_spr(h, x, y)` | image `h` placed on the draw target: a script's `spr(img, x, y)` | compiled | — | 1 | `image_spr(h, 8, 8);` |
 | `image_sspr(h, sx, sy, sw, sh, dx, dy, dw, dh, colorkey, flip)` | a script's `sspr(img, ...)`, every argument given | compiled | — | 2 | `image_sspr(h, 0, 0, 16, 16, 8, 8, 32, 32, -1, 0);` |
+| `image_background(h)` | image `h` under each `draw()` from here on: a script's `background(img)` | compiled | — | 24 | `image_background(h);` |
 | `world_get(a, field)`, `world_set(a, field, to)` | an actor's field by its number (`WORLD_X`, `WORLD_VY`, ...) | compiled | — | 21 | `world_set(self, WORLD_Y, -20);` |
 | `world_get_text(a, field, dst, cap)`, `world_set_text(a, field, text, n)` | the fields that are text: `WORLD_SAY`, `WORLD_ROT`, `WORLD_TAG` | compiled | — | 21 | `world_set_text(a, WORLD_SAY, "hi", 2);` |
 | `world_slot(a)` | the actor's place, below the manifest's `actors`: what the cart keeps its own fields of an actor by | compiled | — | 21 | `hp[world_slot(a)] = 3;` |
@@ -334,7 +335,7 @@ What no compiled program has a row for:
 <!-- names: own -->
 | call | does | in | needs | since | example |
 |---|---|---|---|---|---|
-| `moybyte.clock_synced()` | whether the network has set the clock since power-on | Python | — | 1 | `moybyte.clock_synced()` |
+| `moybyte.clock_synced()` | whether the network has set the clock since power-on: elsewhere, `moybyte.clock(true)` answers no time until it has | Python | — | 1 | `moybyte.clock_synced()` |
 | `moybyte.events(into)` | the input records waiting, into an `array('i')` of `EV_FIELDS` ints each: how many | Python | — | 1 | `moybyte.events(array("i", [0] * 7 * 8))` |
 | `moybyte.source(src)` | the name of the source whose records carry `src`, `None` once it has ended | Python | — | 1 | `moybyte.source(1)` |
 
@@ -383,6 +384,7 @@ What no compiled program has a row for:
 | `clipboard.kind()` | `"text"`, or none | all | `clipboard` | 1 | `clipboard.kind()` |
 | `clipboard.seq()` | a number that moves at every put | all | `clipboard` | 1 | `clipboard.seq()` |
 | `set_theme(name)` | the console's theme | Python, Lua, wasm `theme_set` | `appearance` | 1 | `set_theme("midnight")` |
+| `themes()` | the names of the themes this console has, a compiled app's each ending in a zero byte | Python, Lua, wasm `theme_names` | `appearance` | 24 | `themes()` |
 | `theme.token(role)` | a theme colour by its number | Lua, wasm | — | 1 | `theme.token(3)` |
 | `theme.gen()` | a number that moves when the theme does | Lua, wasm | — | 1 | `theme.gen()` |
 | `theme.light()` | whether the theme is light | Lua, wasm | — | 1 | `theme.light()` |
@@ -396,10 +398,9 @@ What no compiled program has a row for:
 <!-- names: own -->
 | call | does | in | needs | since | example |
 |---|---|---|---|---|---|
-| `files.badge(name)` | the short label a list shows by the name: `MD`, `TXT`, `JSON`, `PY`, `LUA` | Python, Lua | `files` | 1 | `files.badge("todo")` |
-| `files.kind` | the kind of item the folder holds (`docs`, `drawings`) | Python, Lua | `files` | 1 | `files.kind` |
-| `open_editor(name=None)` | the console's text editor over a document, `docs/app_api_v1.md` §3; without a name the document the console was asked to open | Python, Lua | `files` | 1 | `ed = open_editor("todo")` |
-| `themes()` | the names of the themes this console has | Python, Lua | `appearance` | 1 | `themes()` |
+| `files.badge(name)` | the short label a list shows by the name: `MD`, `TXT`, `JSON`, `PY`, `LUA`. A compiled app reads the name's own ending, none being `MD` | Python, Lua | `files` | 1 | `files.badge("todo")` |
+| `files.kind` | the kind of item the folder holds (`docs`, `drawings`): a compiled app gives it to each `files_*` call itself | Python, Lua | `files` | 1 | `files.kind` |
+| `open_editor(name=None)` | the console's text editor over a document, `docs/app_api_v1.md` §3; without a name the document the console was asked to open. It draws on a script's page, so a compiled app has none: `moybyte.open_with` opens a document in the console's own editor | Python, Lua | `files` | 1 | `ed = open_editor("todo")` |
 | `theme()` | the theme's colours by token name, read each frame | Python | — | 1 | `theme()["accent"]` |
 | `screen()` | the canvas the app draws on | Python | — | 1 | `screen()` |
 | `content_rect()` | `(x, y, w, h)`: the part of the app's surface the console's bar leaves it | Python, Lua | — | 1 | `x, y, w, h = content_rect()` |
@@ -424,9 +425,9 @@ Bytes in and bytes out, one C body on every tier (`docs/app_api_v1.md` §10).
 | `moybyte.ed25519_public(secret)` | a 32-byte secret's public key | all | — | 1 | `moybyte.ed25519_public(bytes(32))` |
 | `moybyte.ed25519_sign(secret, msg)` | a 64-byte signature | all | — | 1 | `moybyte.ed25519_sign(bytes(32), b"hi")` |
 | `moybyte.ed25519_verify(pub, msg, sig)` | whether the signature checks | all | — | 1 | `moybyte.ed25519_verify(bytes(32), b"hi", bytes(64))` |
-| `moybyte.key_make(name)` | the public key, 64 hex digits, of an X25519 pair the console keeps for the app under `name`, made the first time; its secret never leaves the console | Python, Lua | — | 1 | `mine = moybyte.key_make("chat")` |
-| `moybyte.key_public(name)` | that public key, `None` where none was made | Python, Lua | — | 1 | `moybyte.key_public("chat")` |
-| `moybyte.key_shared(name, peer)` | the pair's shared secret with public key `peer`, in hex | Python, Lua | — | 1 | `moybyte.key_shared("chat", moybyte.key_make("chat"))` |
+| `moybyte.key_make(name)` | the public key, 64 hex digits, of an X25519 pair the console keeps for the app under `name`, made the first time; its secret never leaves the console | all | — | 1 | `mine = moybyte.key_make("chat")` |
+| `moybyte.key_public(name)` | that public key, `None` where none was made | all | — | 1 | `moybyte.key_public("chat")` |
+| `moybyte.key_shared(name, peer)` | the pair's shared secret with public key `peer`, in hex | all | — | 1 | `moybyte.key_shared("chat", moybyte.key_make("chat"))` |
 
 ## Sound of your own
 
@@ -482,43 +483,53 @@ What no compiled program has a row for:
 |---|---|---|---|---|---|
 | `moybyte.pins()` | what the board leases, and who holds what | Python | — | 1 | `moybyte.pins()` |
 
-## Device objects, Python's
+## Device objects
 
-Each is `None` on a console without the device, `import moybyte` its home,
-and a call without the permission raises `OSError` EPERM. One program holds a
-device at a time but the network and the player, taken at its first call and
-given back at its end. Lua and the compiled languages reach the same devices
-by handle, above.
+A call has one name in every language: `moybyte.mic.read(buf)` in Python,
+`moybyte.mic.read(cap)` in Lua, `moy_mic_read(buf, cap)` in C, whose header is
+`moybyte/devices.h`. One program holds a device at a time but the network and
+the player: its first call takes the device, its end gives it back.
+
+| | Python | Lua | C |
+|---|---|---|---|
+| no such device | the object is `None` | the object is `nil` | the call answers `MOY_DEV_ABSENT` |
+| no permission | `OSError` EPERM | the object is `nil` | `MOY_DEV_DENIED` |
+| a refusal | `OSError` with its errno | `nil` and its name (`"BUSY"`, `"BAD"`, ...) | a number below 0 (`MOY_DEV_BUSY`, ...) |
+| bytes read (`buf`, `into`) | into a buffer: how many | the bytes, at most `cap` of them | into a buffer and its size: how many |
+| an argument with a default | may be left out | may be left out | is given |
+| events (`on(fn)`) | `fn` is called with each | the same | `moy_on("ble", 1)`, and at that message `moy_dev_read` on `moy_ble_open()`'s handle |
+
+A call marked † has no C name: `moy_dev_read` on the device's handle answers
+what it would, as `docs/app_api_v1.md` §10 lays its records out.
 
 <!-- names: call -->
 | call | does | in | needs | since | example |
 |---|---|---|---|---|---|
-| `moybyte.http` | the web, fetched beside the program | Python | `http` | 1 | `req = moybyte.http.get("http://example.com/")` |
-| `moybyte.mic` | the microphone, one program's at a time; the console shows that it records | Python | `mic` | 1 | `moybyte.mic.read(bytearray(512))` |
-| `moybyte.lora` | the LoRa radio, raw packets and LoRaWAN, one program's at a time | Python | `lora` | 1 | `moybyte.lora.send(b"hello")` |
-| `moybyte.ble` | Bluetooth LE, `None` while the console's Bluetooth is off. Every call answers at once; what it did is an event | Python | `ble` | 1 | `moybyte.ble.scan(3000)` |
-| `moybyte.usb` | the USB port as a host, on the P4 boards. A device is its bus address | Python | `usb` | 1 | `moybyte.usb.devices()` |
-| `moybyte.midi` | MIDI over a UART, USB or Bluetooth | Python | `midi` | 1 | `moybyte.midi.ports()` |
+| `moybyte.http` | the web, fetched beside the program | all | `http` | 1; Lua, C 24 | `req = moybyte.http.get("http://example.com/")` |
+| `moybyte.mic` | the microphone, one program's at a time; the console shows that it records | all | `mic` | 1; Lua, C 24 | `moybyte.mic.read(bytearray(512))` |
+| `moybyte.lora` | the LoRa radio, raw packets and LoRaWAN, one program's at a time | all | `lora` | 1; Lua, C 24 | `moybyte.lora.send(b"hello")` |
+| `moybyte.ble` | Bluetooth LE. Every call answers at once; what it did is an event | all | `ble` | 1; Lua, C 24 | `moybyte.ble.scan(3000)` |
+| `moybyte.usb` | the USB port as a host, on the P4 boards. A device is its bus address | all | `usb` | 1; Lua, C 24 | `moybyte.usb.devices()` |
+| `moybyte.midi` | MIDI over a UART, USB or Bluetooth | all | `midi` | 1; Lua, C 24 | `moybyte.midi.ports()` |
 | `moybyte.camera` | a camera, which no console here has yet: `None` on every board | Python | `camera` | 1 | `moybyte.camera.size()` |
-| `moybyte.leds` | the board's RGB lights, one program's at a time, dark when it ends. A colour is `0xRRGGBB` | Python | `leds` | 1 | `moybyte.leds.fill(0x204060)` |
-| `moybyte.media` | the console's music player, one stream every app shares | Python | `media` or `media:url` | 1 | `moybyte.media.now()` |
+| `moybyte.leds` | the board's RGB lights, one program's at a time, dark when it ends. A colour is `0xRRGGBB` | all | `leds` | 1; Lua, C 24 | `moybyte.leds.fill(0x204060)` |
+| `moybyte.media` | the console's music player, one stream every app shares | all | `media` or `media:url` | 1; Lua, C 24 | `moybyte.media.now()` |
 
 ### `moybyte.http`
 
 | call | does |
 |---|---|
-| `get(url, cap=16384, on_done=None)` | a GET, its body kept to `cap` bytes: a request, on which `state()` is `None` while it runs, else `(status, length)`, `body()` the bytes, `readinto(buf, off=0)` into a buffer, `close()` the end; `on_done(req)` is called as it finishes. `https` verifies the server |
+| `get(url, cap=16384, on_done=None)` | a GET, its body kept to `cap` bytes: a request, on which `state()` is `None` while it runs, else `(status, length)`, `read(cap)` the body's next bytes, `body()` all of them, `close()` the end, and in Python `readinto(buf, off=0)` fills a buffer (Lua's are `req:state()`; C's request is a handle, its status `moy_dev_get(req, "status", ...)`); `on_done(req)` is called as it finishes. `https` verifies the server |
 | `stream(url, window=65536, start=0)` | a GET of any length through a window: beside those, `available()` bytes wait and `ended()` says it has all come |
 | `tls()` | whether this console's `https` verifies; one that cannot refuses it |
-| `take()`, `dial()`, `settle()` | the radio and the link asked for ahead of a `get`, a round trip a frame, and let go where none followed |
 
 ### `moybyte.mic`
 
 | call | does |
 |---|---|
 | `open()`, `close()` | takes it (its rate answered; `OSError` EBUSY while another holds it), and lets it go |
-| `read(buf)` | 16-bit mono samples into `buf`, oldest first: how many. The first read takes the microphone |
-| `rate()`, `drops()`, `holder()` | samples a second; samples lost because they were read too late; the pid that holds it, 0 for none |
+| `read(buf)` | signed 16-bit mono samples, little-endian, oldest first: how many bytes, two a sample. The first read takes the microphone |
+| `rate()`, `drops()` | samples a second, none before you hold it; samples lost because they were read too late |
 
 ### `moybyte.lora`
 
@@ -539,34 +550,40 @@ by handle, above.
 | call | does |
 |---|---|
 | `open()`, `close()` | takes it before the first call, and lets it go |
-| `scan(ms=3000)`, `devices()` | `EV_ADV` for each device heard, then `EV_SCAN_DONE`; the list, `(addr, rssi, name)` each |
+| `scan(ms=3000)`, `devices()`† | `EV_ADV` for each device heard, then `EV_SCAN_DONE`; the list, `(addr, rssi, name)` each |
 | `connect(addr)`, `connected()`, `disconnect()` | to `"aa:bb:cc:dd:ee:ff"`: `EV_CONNECTED`, `EV_DISCONNECTED` |
 | `find(uuid)` | a characteristic, by its 16-bit number or 128-bit text: `EV_FOUND` with its handle |
-| `read(handle)`, `value(into)` | `EV_READ`, then the bytes |
+| `read(handle)`, `value(into)`† | `EV_READ`, then the bytes |
 | `write(handle, data, response=True)` | `EV_WRITTEN` where a response is asked |
-| `subscribe(handle, on=True)`, `notified(into)` | `EV_NOTIFY` for each notification, then its bytes, `(n, handle)` |
+| `subscribe(handle, on=True)`, `notified(into)`† | `EV_NOTIFY` for each notification, then its bytes, `(n, handle)` |
 | `advertise(name, data=b"", interval_ms=200)`, `stop_advertising()` | a beacon others see |
-| `on(fn)`, `source()` | calls `fn(event, value, status)`, `status` 0 or a negative errno; the source its records carry |
-| `addr_bytes(s)`, `addr_str(b)`, `uuid_bytes(u)` | an address and a UUID as bytes, and an address as text |
+| `on(fn)` | calls `fn(event, value, status)`, `status` 0 or a negative errno |
+| `source()`, `addr_bytes(s)`, `addr_str(b)`, `uuid_bytes(u)` | Python's: the source its records carry; an address and a UUID as bytes, and an address as text |
 
 ### `moybyte.usb`
 
 | call | does |
 |---|---|
 | `open()`, `close()` | takes it before the first call, and lets it go |
-| `devices()` | what is plugged in: `(addr, cls, kind, vid, pid, name)` each, `cls` `HID`, `CDC`, `MIDI` or `OTHER` |
-| `report(addr, into)` | a HID device's latest report |
+| `devices()`† | what is plugged in: `(addr, cls, kind, vid, pid, name)` each, `cls` `HID`, `CDC`, `MIDI` or `OTHER` |
+| `report(addr, into)`† | a HID device's latest report |
 | `serial(addr, baud=115200)` | a serial device's line, 8N1 |
-| `write(addr, data)`, `read(addr, into)` | to and from a serial or a MIDI device |
-| `on(fn)`, `source()` | calls `fn(event, addr, value)`: `EV_ATTACH`, `EV_DETACH`, `EV_REPORT`, `EV_DATA`, `EV_SENT`; the source its records carry |
+| `write(addr, data)`, `read(addr, into)`† | to and from a serial or a MIDI device |
+| `on(fn)` | calls `fn(event, addr, value)`: `EV_ATTACH`, `EV_DETACH`, `EV_REPORT`, `EV_DATA`, `EV_SENT` |
+| `source()` | Python's: the source its records carry |
+
+A serial or MIDI device's bytes wait for `read`, the newest 1,024 of each device,
+and in a Lua program the newest 4,096 it has been told of; the oldest past that
+are lost.
 
 ### `moybyte.midi`
 
 | call | does |
 |---|---|
 | `uart(row="uart1", baud=31250)`, `usb(addr)`, `ble(addr)` | a port: the board's UART (its `lease:<row>` too), a USB-MIDI device, a BLE-MIDI one |
-| `send(port, data)` | whole MIDI messages |
-| `on(fn)`, `source()` | calls `fn(port, status, data1, data2)` for each message; the source its records carry |
+| `send(port, data)` | whole MIDI messages. In C a port is a handle: `moy_dev_write` sends, `moy_dev_read` takes 3 bytes a message, `moy_dev_close` ends it |
+| `on(fn)` | calls `fn(port, status, data1, data2)` for each message |
+| `source()` | Python's: the source its records carry |
 | `ports()`, `state(port)` | `(port, transport, unit)` each; `"ready"` once messages flow, else `"connecting"`, `"finding"`, `"failed"` or `"gone"` |
 | `close(port=None)` | a port, or all of them |
 
@@ -574,7 +591,7 @@ by handle, above.
 
 | call | does |
 |---|---|
-| `open()`, `close()`, `holder()` | takes it, lets it go, and the pid that holds it |
+| `open()`, `close()` | takes it, and lets it go |
 | `size()` | `(w, h)` |
 | `capture(into=None)` | the latest frame, RGB565 big-endian, as bytes or into a buffer |
 
@@ -586,20 +603,19 @@ by handle, above.
 | `set(i, rgb)`, `fill(rgb)` | one light's colour, or every one's, shown at once |
 | `show([rgb, ...])` | a frame, a colour a light from the first, the rest dark |
 | `brightness(level)` | 0 to 255 over every colour, 255 at the first take |
-| `open()`, `close()`, `holder()` | takes them before the first call; lets them go dark; the pid that holds them, 0 for none |
+| `open()`, `close()` | takes them before the first call; lets them go dark |
 
 ### `moybyte.media`
 
 | call | does |
 |---|---|
-| `play(src, allow=None, label=None, then=())` | plays a file or a playlist, under `media:url` and `http` a URL, in place of what plays; `label` is your own name for it, `then` the files that follow a file |
+| `play(src, allow=None, label=None, then=())` | plays a file or a playlist, under `media:url` and `http` a URL, in place of what plays; Python's `label` is your own name for it, `then` the files that follow a file |
 | `pause()`, `resume()`, `stop()`, `next()`, `prev()` | `next` and `prev` answer `False` at the list's end |
 | `seek(seconds)`, `volume(v=None)` | a place in the file; the level, 0 to 100 |
-| `now()`, `last()` | what plays, a dict (`state`, `paused`, `title`, `artist`, `station`, `at`, `len`, `entry`, `entries`, ...), and how the last run ended |
+| `now()`†, `last()`† | what plays, a dict (`state`, `paused`, `title`, `artist`, `station`, `at`, `len`, `entry`, `entries`, ...), and how the last run ended |
 | `stamp()` | a number that moves when `now()` would answer something else |
-| `probe(path)` | a song's `(seconds, title, artist)`, without playing it |
-| `where(path)`, `held(folder)` | the path the player opens; the songs of a folder the console does not keep |
-| `tls()`, `running()` | whether an `https` stream plays here; the player's pid, 0 for none |
+| `probe(path)`† | a song's `(seconds, title, artist)`, without playing it |
+| `tls()` | whether an `https` stream plays here |
 
 ## The UI tree
 
@@ -808,7 +824,7 @@ console, which `sdk/include/moybyte/game.h` and `cart.h` use for it.
 | `moy_screen(w, h)` | the size of the screen a game was given; -1, `ENODEV`, in a program without one | WASI, native | — | 1 | `int w, h; moy_screen(&w, &h);` |
 | `moy_present(px, n)` | a whole frame shown, `n` its bytes | WASI, native | — | 1 | `moy_present(frame, sizeof frame);` |
 | `moy_present_lut(px, n, lut, lut_n)` | a frame of indices shown through 256 RGB565 words, from the module's own memory | native | — | 3 | `moy_present_lut(frame, n, lut, sizeof lut);` |
-| `moy_present_size(w, h, x, y, rw, rh)` | the frames after it are `w` by `h`, scaled by the console into the rectangle `x, y, rw, rh` of the screen | native | — | 17 | `moy_present_size(256, 224, 0, 8, 320, 224);` |
+| `moy_present_size(w, h, x, y, rw, rh)` | the frames after it are `w` by `h`, scaled by the console into the rectangle `x, y, rw, rh` of the screen; larger than the screen, they reach the glass at the glass's own detail where `cfg("wide_frames")` is 1 | native | — | 17; `wide_frames` 24 | `moy_present_size(256, 224, 0, 8, 320, 224);` |
 | `moy_game_data(off, dst, n)` | the sprites, map and other assets the console hands a game, from byte `off` | native | — | 1 | `moy_game_data(0, buf, sizeof buf);` |
 | `moy_game_sound(op, a, b)` | the audio verbs of a game, by number | native | — | 1 | `moy_game_sound(op, a, b);` |
 | `moy_game_sfx(n, chan, offset, length)` | `sfx` | native | — | 7 | `moy_game_sfx(0, -1, 0, 0);` |
@@ -837,7 +853,7 @@ What the `AppContext` of an app frozen into the firmware carries
 |---|---|---|---|
 | `ctx.damage` | whole-surface invalidation: repaint next frame, or ask for one more frame from inside `draw()`; the kernel's flags, folded by the frame gate where it folds the console's dirty flag | the shell | `all()`, `again()` |
 | `ctx.surface` | the grant's surface row, which the shell writes wherever it changes (on the desk, the window the app is in): the canvas the app draws on, its size, its scales, the window flag, the content rect the host's exitable strip leaves a running app (`content_rect()`, `(x, y, w, h)`, and `bar_h()`, its `y` -- what a user app's ungated `content_rect()` and `bar_h()` read), the pointer in the surface's coordinates (`x`, `y`, `down`, `click`, `visible`). | the shell | `canvas()`, `size()`, `font_scale()`, `chrome_scale()`, `windowed()`, `bar_h()`, `content_rect()`, `pointer()` |
-| `ctx.theme` | the live token table the look writes at every switch, under a generation: the token dict (rebuilt only when the generation moves), one token by its role id, the generation, the light flag, the theme's and variant's names (the reads every app is given, the floor); the verbs that change the look; and the Appearance page's (`docs/history/theming_2026-09.md` §9 phase 6 step 7): a change to the theme (landing in `custom`), what its rows show, CHROME SIZE, EDIT FILE, and NAME… (step 8: `custom` renamed into a theme of its own, and why a name will not do) | `appearance` | `colors()`, `token()`, `gen()`, `light()`, `name()`, `variant()`, `set()`, `set_variant()`, `change()`, `choices()`, `set_chrome_scale()`, `edit_file()`, `name_custom()`, `name_check()`, `set_pointer()` |
+| `ctx.theme` | the live token table the look writes at every switch, under a generation: the token dict (rebuilt only when the generation moves), one token by its role id, the generation, the light flag, the theme's and variant's names (the reads every app is given, the floor); the verbs that change the look; and the Appearance page's (`docs/history/theming_2026-09.md` §9 phase 6 step 7): a change to the theme (landing in `custom`), what its rows show, CHROME SIZE, EDIT FILE, and NAME… (step 8: `custom` renamed into a theme of its own, and why a name will not do) | `appearance` | `colors()`, `token()`, `gen()`, `light()`, `name()`, `variant()`, `set()`, `set_variant()`, `change()`, `choices()`, `names()`, `set_chrome_scale()`, `edit_file()`, `name_custom()`, `name_check()`, `set_pointer()` |
 | `ctx.files` | the USER-FILES store (#108), C rows over the layer in `native/moy_store/moy_ufiles.h`: named documents (`docs` is plain Markdown — `files/Documents/<name>.md`, the file's body IS the document), the trash (`delete()` puts an item there; with a true third argument, for a person who was asked, it removes one that can't go there), history sidecars, the image, cover and text codecs, provenance stamps; a grant made for a shared folder (a user app's) reaches the kinds in that folder alone | `files` | `readable()`, `ready()`, `begin()`, `end()`, `list()`, `count()`, `load()`, `save()`, `delete()`, `duplicate()`, `rename()`, `new_name()`, `trash_list()`, `restore()`, `move()`, `empty_trash()`, `history()`, `history_ops()`, `history_commit()`, `encode_image()`, `decode_image()`, `decode_cover()`, `encode_cover()`, `sig()`, `stamp()`, `encode_text()`, `decode_text()`, `provenance()` |
 | `ctx.carts` | the CART store: the live cart list, a new cart, a project's undo journal and its images | the shell | `readable()`, `ready()`, `begin()`, `end()`, `all()`, `can_journal()`, `slug()`, `create()`, `journal()`, `rescan()`, `hydrate()`, `images()`, `save_image()`, `encode_image()` |
 | `ctx.nav` | where the console goes next: another app, the Editor, a document, a run | `launch` | `open_app()`, `is_system_app()`, `projects()`, `edit()`, `open_image()`, `open_text()`, `edit_file()`, `play()`, `run_script()`, `cover()`, `cover_gen()` |

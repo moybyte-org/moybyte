@@ -28,6 +28,8 @@ APP_H = os.path.join(ROOT, "native", "moy_app", "moy_app_rows.h")
 WASM_H = os.path.join(ROOT, "native", "moy_app", "moy_app_wasm_rows.h")
 UITREE_H = os.path.join(ROOT, "native", "moy_uitree", "moy_uitree_wasm_rows.h")
 LUA_H = os.path.join(ROOT, "native", "moy_app", "moy_app_lua_rows.h")
+LUA_DEV_H = os.path.join(ROOT, "native", "moy_app", "moy_app_lua_dev_rows.h")
+DEVICES_H = os.path.join(ROOT, "sdk", "include", "moybyte", "devices.h")
 ERR_H = os.path.join(ROOT, "native", "moy_app", "moy_app_err.h")
 FACE_ERRORS = str(runtime_file("face_errors.py"))
 EVQ_CODES_H = os.path.join(ROOT, "native", "moy_kernel", "moy_evq_codes.h")
@@ -94,21 +96,6 @@ DIRECT_ROLES = ("uitree",)
 def load(path=SOURCE):
     with open(path) as f:
         return json.load(f)
-
-
-def dump(src):
-    """The source's text as it is kept: one row a line."""
-    o = ["{", '  "about": %s,' % json.dumps(src["about"]),
-         '  "version": %d,' % src["version"]]
-    keys = [k for k in ("roles", "rows", "permissions", "errors", "evq_errors") if k in src]
-    for key in keys:
-        items = src[key]
-        o.append('  "%s": [' % key)
-        o += ["    %s%s" % (json.dumps(x), "," if i < len(items) - 1 else "")
-              for i, x in enumerate(items)]
-        o.append("  ]" + ("," if key != keys[-1] else ""))
-    o += ["}", ""]
-    return "\n".join(o)
 
 
 def is_door(r):

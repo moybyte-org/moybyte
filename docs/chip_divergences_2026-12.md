@@ -69,6 +69,11 @@ Each file outside the vendored trees that branches on the chip
   core.
 - `native/moy_kernel/moy_tasks.h`: a Lua service's core and stack.
 - `native/moy_kernel/moy_kmem.h`: the P4's internal caps carry DMA.
+- `native/moy_kernel/moy_kmem_who.c`: how a block's maker is named, by the
+  windowed frames on an S3, by the call sites left on the stack on RISC-V.
+- `native/moy_audio/moy_aud_out.c`: an S3 makes the speaker's channel at the
+  boot with its clocks off until the first sound, since a later start would
+  split its internal SRAM; a P4 makes it at the first sound.
 - `native/moy_kernel/moy_kernel.c`, `native/moy_kernel/moy_kernel_int.h`: the
   crash record's exception frame (the backtrace row).
 - `native/moy_kernel/moy_cold.h`: `-Os` for cold units on either compiler.

@@ -1606,11 +1606,10 @@ def state_json():
     mic = getattr(pg, "mic", None)
     if mic is not None:
         import devices
-        face = devices.api("mic")
+        import moy_mic
         st["mic"] = {"can": mic.can, "streaming": mic.streaming,
-                     "present": face is not None,
-                     "rate": face.rate() if face is not None else None,
-                     "holder": face.holder() if face is not None else 0}
+                     "present": devices.api("mic") is not None,
+                     "rate": moy_mic.rate() or None, "holder": moy_mic.owner()}
     else:
         st["mic"] = None
     cf = _card(_S["ws"])

@@ -206,7 +206,9 @@ def _front_binder(ws, comp, game, sys_canvas, glass, loop):
     stands there; a DSI board scales the game canvas into that
     rect. A compiled run's frame goes from the cart's memory where the run
     has a CartFrame and the system canvas a `frame_scratch` (the scratch its
-    present_frame snapshots into, which the front's snapshot shares). The
+    present_frame snapshots into, which the front's snapshot shares), which
+    grows once such a run shows a frame of its own size past it
+    (`ws.front_wider`, moy_glass.front_want). The
     rect is the WM's `play_viewport`: console mode's fullscreen game, or a
     game full screen on the desk once the glass around it is still, whose
     surround the bind keeps (no bezel cleared), as it keeps console mode's
@@ -222,11 +224,34 @@ def _front_binder(ws, comp, game, sys_canvas, glass, loop):
     fold = getattr(comp, "snap_scale_fold", None) is not None
     frame_scratch = getattr(sys_canvas, "frame_scratch", None)
 
+    def wider():
+        # a frame of the run's past the scratch gave the run back (front_want)
+        cf = ws.run.cart_frame
+        n = glass.front_want(False) if cf is not None else 0
+        if n:
+            cf.wide = n
+        return n > 0
+
+    # A fold, and a board with two buffers, show the slot's copy of a frame of
+    # another size.
+    ws.front_wider = (wider if not fold and hasattr(glass, "front_want")
+                      and len(getattr(comp, "_fbs", ())) >= 3 else None)
+
     def frames():
         cf = ws.run.cart_frame
         if cf is None or frame_scratch is None:
             return None
         gc = ws.run.canvas if fold else game
+        if cf.wide is None:             # the run's first bind
+            cf.wide = 0
+            if ws.front_wider is not None:
+                glass.front_want(True)
+        if cf.wide:
+            cf.still(comp)
+            s = frame_scratch(cf, gc.w, gc.h, cf.wide)
+            if s is not None:
+                return s
+            cf.wide = 0
         return frame_scratch(cf, gc.w, gc.h)
 
     def bind():

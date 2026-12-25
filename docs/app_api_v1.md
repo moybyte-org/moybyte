@@ -209,7 +209,7 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `entries` | the cart's entry points beside `main`: `{"service": file}`, its own service's program | §7 |
 | `service_kib` | the RAM its own service needs to run, in KB: where a board runs the service (a Zero), the start checks it against the board's budget | §7 |
 | `achievements` | the badges a game declares | §9 |
-| `native` | the chips a C cart carries a module for (`["esp32s3", "esp32p4"]`); one that uses an ESP32-P4's vector unit asks `cfg("vectors")` first, 1 where the console keeps its registers for a module's threads (`native/moy_elf/moy_umode.h`, THE VECTOR UNIT) | §10 |
+| `native` | the chips a C cart carries a module for (`["esp32s3", "esp32p4"]`); one that uses an ESP32-P4's vector unit asks `cfg("vectors")` first, 1 where the console keeps its registers for a module's threads (`native/moy_elf/moy_umode.h`, THE VECTOR UNIT), and one whose picture is larger than its screen asks `cfg("wide_frames")`, 1 where the console scales such a frame (`moy_present_size`) onto the glass by itself | §10 |
 | `modules` | a compiled cart's module for each file type it opens, run in place of its main when it is opened with such a file (`{"gbc": {"types": [...], "native": [...], "memory": 64}}`, `runtime/system/cart_modules.py`), which it reads as its own `open.<ext>` and whose name is its `cfg("opened")`; the run ends at that main, run again, where the main itself opened the file; `"wasm": "browser"` keeps its wasm module to the browser, so a board whose chip `native` leaves out refuses it before it loads; `"match": "<8 hex digits>"` is the module's number, equal for all its builds, and two consoles play a match only where theirs agree (`docs/netplay_v1.md` §2); `"heap": [KB, KB]` is what its native build takes beside its file once it runs, in all and its largest block (a third number: the most of the opened file it holds; a fourth, where it plays with less of it, the least, its run then told how much there is room for as `cfg("opened_kib")`; a fifth, what more it plays better with, which its run reads as `cfg("room_kib")` where the console holds it, else 0), and a console with less free refuses the start with both amounts; `"heaps": {"esp32s3": [KB, KB]}` is a chip's own, in place of `heap` there | §5 |
 | `wasi` | `true`: an app that is a WASI command the Player runs, drawing its screen whole (`moy_present`) | `runtime/run/wasi_run.py` |
 | `audio_ring` | a compiled cart's audio ring depth in frames | `docs/os_2026-11/hardware.md` §2 |
@@ -260,7 +260,7 @@ before the image verbs. What came later and is no name of the reference's: a
 pad's other buttons, the manifest's `"buttons"` (level 13, moy-spec's SPEC.md
 7.3); the manifest's `read_only` (9), its `modules` (12) and their `wasm` (16),
 `match` (19), `heap` (20) and `heaps` (23); its `world` (21); and at level 24
-what went: `net`, `on_net`, Python's `wifi`, `moybyte.menuitem` in a script, and
+`cfg("wide_frames")` and what went: `net`, `on_net`, Python's `wifi`, `moybyte.menuitem` in a script, and
 the native rows retired before it. A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
@@ -1476,7 +1476,7 @@ permission none of the cart's tiers serves (its own, and its service's) is the
 cart's mistake: the install and the launch refuse it, naming it, and `moy app
 check` reports it as an error. `network` is the one an author meets: it is a
 native module's sockets, and the way every tier reaches the internet is `http`
-(`moybyte.http`, by handle on the compiled tiers). Only a
+(`moybyte.http`, `moy_http_get` in C). Only a
 `required` one refuses the launch, naming what is missing, at install and
 again at launch; an app requiring a device the console lacks shows no run
 tile (the home's Games, Mine and Apps, the desk), while Files and Make still
@@ -1950,10 +1950,20 @@ permissions do not grant is refused at load. A game that declares none
 holds no grant. Its scenes, paint images and mouse are Moybyte's other
 extensions (`docs/moy_cart_api.md`, "A compiled cart's Moybyte verbs").
 
-**Devices by handle.** A compiled program (a compiled app or game, a WASI program,
-a native module) and a Lua program (an app, a game or a service) hold a lease or a
-device API by a handle where a Python program holds an object; Python opens
-one device by handle, the `net` port (`native/moy_kernel/moy_dev.h` is the
+**Devices by name.** The microphone, the LoRa radio, Bluetooth LE, USB, MIDI,
+the lights, the web and the music player are one set of calls in every
+language (2026-12-25): `moybyte.mic.read` in Python and in Lua,
+`moy_mic_read` in C from `moybyte/devices.h`. `docs/api_reference.md`, Device
+objects, lists them, and `native/os_calls.json`'s `devices` is where they are
+written down. Lua's and C's run over the handles below and no second driver,
+so a device has one holder whichever way it was taken. Lua's objects are made
+as a program first names one: a program that names none pays nothing for
+them.
+
+**Devices by handle.** Under those calls is the general door, and the only
+one to the pins, a UART, SPI, I²C, PWM and an ADC outside Python, which
+leases them as objects and opens the `net` port alone by handle
+(`native/moy_kernel/moy_dev.h` is the
 authority on the leases' names, keys and answers,
 `runtime/system/dev_handles.py` on the device APIs'). `dev_open(name, cfg)` answers the handle:
 `name` a lease row (`"gpio<n>"`, `"uart<n>"`, `"spi<n>"`, `"pwm<n>"`,
@@ -1978,7 +1988,10 @@ fn)`, a compiled program's `moy_on`) is posted the system's message
 `"lora"` with the event (1 a packet heard, 2 one sent, then LoRaWAN's
 joined, join failed, downlink and uplink done) and a length for each, so a
 service sleeps until a packet comes; the packet is still read through the
-handle.
+handle. `"ble"`, `"usb"`, `"midi"` and `"http"` say the same with no
+argument, when there is something to read or a request has ended: one such
+message waits at a time, and none is posted to a program that does not
+listen. Lua's `on(fn)` and `on_done` listen for you.
 
 Lua holds the rows as `moybyte.dev_open(name[, cfg])`,
 `dev_close(h)`, `dev_read(h[, cap])`, `dev_write(h, bytes)`,

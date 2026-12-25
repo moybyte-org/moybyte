@@ -381,7 +381,11 @@ class Pace:
             # pad's controls): while a finger is on the touch pad, or the pad
             # is still being painted, the console keeps the frame, and asks
             # for the front again once the pad stands still (`play_viewport`)
-            if tp is not None and tp.on:
+            # A frame of the game's own size past the front's copy gave it back
+            # too: the next bind has the room, or the slot's copy is shown.
+            wider = getattr(ws, "front_wider", None)
+            wider = wider is not None and wider()
+            if wider or (tp is not None and tp.on):
                 pl._front_want = True
             return False
         ws.reset_canvas_state()

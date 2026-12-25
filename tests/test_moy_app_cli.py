@@ -465,6 +465,24 @@ def test_the_package_puts_moy_app_on_path():
     assert callable(cli.main)
 
 
+@pytest.mark.parametrize("tier,name,line", [
+    ("python", "main.py", "\n\ndef _update():\n    moybyte.mic.read(bytearray(64))\n"),
+    ("lua", "main.lua", "\nfunction _update()\n  moybyte.mic.read(64)\nend\n"),
+    ("wasm", None, "\nvoid hear(void) { char b[64]; moy_mic_read(b, 64); }\n"),
+    ("wasi", None, "\nvoid hear(void) { char b[64]; moy_mic_read(b, 64); }\n"),
+    ("c", None, "\nvoid hear(void) { char b[64]; moy_mic_read(b, 64); }\n")])
+def test_a_device_by_name_needs_its_permission_in_every_language(tmp_path, tier, name, line):
+    cart = _new(tmp_path, "ears", tier=tier)
+    src = os.path.join(cart, name) if name else next(
+        os.path.join(cart, "src", f) for f in os.listdir(os.path.join(cart, "src")) if f.endswith(".c"))
+    with open(src, "a") as f:
+        f.write(line)
+    warned = [w for w in _perm_warnings(cli.check_cart(cart)[1]) if "mic" in w]
+    assert len(warned) == 1 and 'needs "mic"' in warned[0], warned
+    _manifest(cart, lambda m: m["moybyte"]["permissions"].append("mic"))
+    assert not [w for w in _perm_warnings(cli.check_cart(cart)[1]) if "mic" in w]
+
+
 def test_network_on_a_lua_cart_is_an_error_that_names_http(tmp_path):
     """The console refuses a Lua cart that asks for `network` (app_perms:
     no Lua name serves it), so `check` says so first, with the door it has."""

@@ -159,15 +159,13 @@ def probe(st, taken, past=None):
 def boot_reading(st):
     """The boot animation's phase for `st`: the boot the session found, read
     as it is; each time it is taken again (THE GATE), the board booted again
-    first, since one boot is one reading (on_glass.reboot)."""
-    import on_glass
+    first, since one boot is one reading (glass.reboot)."""
     calls = []
 
     def read():
         if calls:
             st.log("%s: booted again for a reading of its own" % perf_pass.BOOT_ANIM)
-            on_glass.reboot(st.b, glass.BOARD_DIR)
-            glass.arm(st.b)
+            glass.reboot(st.b)
             RUN.conditions.setdefault("rebooted", []).append(perf_pass.BOOT_ANIM)
         calls.append(1)
         st.boot_anim()

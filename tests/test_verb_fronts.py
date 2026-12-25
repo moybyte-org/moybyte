@@ -177,6 +177,10 @@ STEPS = [
                ("sspr", IMG, 1, 0, 3, 3, 60, 10, 30, 30, -1, 0), ("sspr", IMG, 0, 0, 4, 4, 120, 10, 8, 8, 3, 1),
                ("sspr", IMG, 0, 0, 4, 4, 160, 10)]),
     ("rnd and time", [("srand", 7), ("rnd",), ("rnd", 5), ("time",)]),
+    ("a painted background", [("background", IMG)]),
+    ("a painted background stands", [("rect", 100, 0, 20, 20, 7)]),
+    ("no background", [("background",)]),
+    ("no background stands", [("rect", 0, 30, 20, 20, 7)]),
     # -- the scripts' own: what no import carries ----------------------------------------
     ("defaults left out", [("textmode",), ("cfg", "speed"), ("cfg", "gone"), ("srand",), ("palt", 8),
                            ("spr", 1, 10, 10), ("palt",), ("fillp", 0xA5A5, None), ("rect", 40, 0, 20, 20, 9),
@@ -184,10 +188,6 @@ STEPS = [
                            ("mget", 1.9, 2.2), ("mget", -0.5, 1), ("pix", -0.5, 3), ("rect", 80, 0, 9, 9, -1),
                            ("rect", 90, 0, 9, 9, 99), ("rect", 100, 0, 9, 9, 8.9), ("cls", 3.5)], SCRIPTS),
     ("col", [("col", "red"), ("col", "nope"), ("col", 40), ("col", 99), ("col", -1), ("rect", 0, 0, 9, 9, 8)], SCRIPTS),
-    ("a painted background", [("background", IMG)], SCRIPTS),
-    ("a painted background stands", [("rect", 100, 0, 20, 20, 7)], SCRIPTS),
-    ("no background", [("background",)], SCRIPTS),
-    ("no background stands", [("rect", 0, 30, 20, 20, 7)], SCRIPTS),
 ]
 
 # What a front has not, and why. No step runs a verb on a front it names.
@@ -417,9 +417,11 @@ class _Module(object):
 
     def __init__(self, slots):
         self.sigs = spec_table.wasm_signatures()
-        self.sigs.update(image=("(*~)i"), image_spr="(iii)", image_sspr="(iiiiiiiiiii)", scene="(*~*~)i",
+        self.sigs.update(image=("(*~)i"), image_spr="(iii)", image_sspr="(iiiiiiiiiii)",
+                         image_background="(i)", scene="(*~*~)i",
                          load_scene="(*~)i")
         self.ext = {"image": "moybyte.images", "image_spr": "moybyte.images", "image_sspr": "moybyte.images",
+                    "image_background": "moybyte.images",
                     "scene": "moybyte.scenes", "load_scene": "moybyte.scenes"}
         self.used, self.data, self.strs = {}, [], {}
         self.at = STR
@@ -504,6 +506,8 @@ def _wasm_call(m, k, call):
         if verb == "sspr" and len(var) == 7:
             full = var + [args[3], args[4], -1, 0]
         return [m.raw("image_" + verb, *full)], None
+    if verb == "background" and (not args or isinstance(args[0], V)):
+        return [m.raw("image_background", *(var or [0]))], None
     if verb == "print":
         # the text's bytes: a compiled cart spells its own numbers
         ptr, n = m.text(str(args[0]))
@@ -797,7 +801,7 @@ def test_every_verb_is_here():
     names = set(game["verbs"])
     for rows in game["extensions"].values():
         names |= {r[0] for r in rows}
-    names -= {"image_spr", "image_sspr"}                # spr and sspr of an image, here
+    names -= {"image_spr", "image_sspr", "image_background"}    # spr, sspr and background of an image, here
     ran = {f: set() for f in FRONTS}
     on_layer = set()
     for at, (_step, rows) in enumerate(_numbered()[0]):

@@ -1419,3 +1419,33 @@ int32_t moy_dev_get(int32_t h, const char *what, void *value, size_t value_cap)
     return ((moy_os_fn_moy_dev_get *)__moy_os->fn[143])(h, what, value, value_cap);
 }
 #endif
+
+#if MOY_OS_ROW(144)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_key_make(const char *name, void *key, size_t key_cap);
+MOY_OS_USED(144);
+int32_t moy_key_make(const char *name, void *key, size_t key_cap)
+{
+    return ((moy_os_fn_moy_key_make *)__moy_os->fn[144])(name, key, key_cap);
+}
+#endif
+
+#if MOY_OS_ROW(145)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_key_public(const char *name, void *key, size_t key_cap);
+MOY_OS_USED(145);
+int32_t moy_key_public(const char *name, void *key, size_t key_cap)
+{
+    return ((moy_os_fn_moy_key_public *)__moy_os->fn[145])(name, key, key_cap);
+}
+#endif
+
+#if MOY_OS_ROW(146)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_key_shared(const char *name, const char *peer, void *shared, size_t shared_cap);
+MOY_OS_USED(146);
+int32_t moy_key_shared(const char *name, const char *peer, void *shared, size_t shared_cap)
+{
+    return ((moy_os_fn_moy_key_shared *)__moy_os->fn[146])(name, peer, shared, shared_cap);
+}
+#endif

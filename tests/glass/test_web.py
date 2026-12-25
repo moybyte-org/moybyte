@@ -629,6 +629,7 @@ class Browser:
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                      text=True, bufsize=1)
         self.lines = queue.Queue()
+        self.ended = "it ended by itself"   # why it is gone, where it is
         threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self):
@@ -646,7 +647,9 @@ class Browser:
         names the files its file steps read, `on_line(line)` sees each line
         as it comes, `check` fails the test on a failed step, `quiet`
         prints none of it, `strict` makes a waitFor that runs out a failed
-        step. A scenario that outlives `timeout` ends the browser."""
+        step. A scenario that outlives `timeout` ends the browser, and one
+        run after that fails with the reason."""
+        assert self.alive(), "no browser to run this in: " + self.ended
         batch = {"steps": steps, "env": env or {}, "strict": bool(strict)}
         if base is not None or query is not None:
             batch.update(base=base or self.z.url, query=query or "?handheld=1&dev=1",
@@ -660,6 +663,8 @@ class Browser:
             try:
                 line = self.lines.get(timeout=max(0.1, end - time.monotonic()))
             except queue.Empty:
+                self.ended = "a scenario outlived its %d s, after:\n%s" % (
+                    timeout, _scrub("".join(got), self.z)[-2000:])
                 self.close()
                 break
             if line is None:
@@ -1616,7 +1621,11 @@ def test_the_fast_console_runs_through_the_secure_door(zero, mirror, tmp_path):
     _needs_password(zero)
     _needs_ssh(zero)
     for left in (1, 0):
-        before, after = _fast_round(zero, tmp_path / ("fast%d" % left))
+        try:
+            before, after = _fast_round(zero, tmp_path / ("fast%d" % left))
+        except Exception:
+            zero.restart()              # the door and its sessions are no later test's
+            raise
         assert after[0] >= before[0] - 1024, (before, after)
         if after[1] >= before[1] - 4096:
             return
@@ -1643,7 +1652,7 @@ def _fast_round(zero, out_dir):
                     "s.term.some(function (ln) { return (%s)(ln) || (%s)(ln); })); })"
                     % (shell, low), "timeout": 60000},
         {"js": "window.__moyState().then(function (s) { return 'LOW ' + "
-               "s.term.some(%s); })" % low},
+               "s.term.some(%s); })" % low, "timeout": 10000},
     ]
     # a face refused while the boot's burst held the heap opens once it is
     # over: Enter asks again (on a prompt, it is a new prompt)
@@ -1667,6 +1676,7 @@ def _fast_round(zero, out_dir):
     with _fresh_browser(zero, out_dir, "--ignore-certificate-errors") as b:
         out = b.run(first, base=base, query="?dev=1&desktop=1&cart=Terminal", check=False)
         refused = _tagged(out, "LOW")
+        assert refused is not None, "the page stopped answering:\n" + out[-3000:]
         out += b.run(([{"wait": 20000}] if refused else []) + then, check=False)
         if _tagged(out, "HELD"):
             held = zero.look()["idf"]

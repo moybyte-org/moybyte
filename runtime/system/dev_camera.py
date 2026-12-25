@@ -45,10 +45,6 @@ def capture(into=None):
     return bytes(buf[:_D.check(_N.capture(p, buf))])
 
 
-def holder():
-    return _N.owner()
-
-
 def close():
     sweep(_D.pid())
 

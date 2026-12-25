@@ -86,6 +86,22 @@ static bool uuid_of(const char *v, size_t n, moy_gatt_uuid_t *u) {
     return true;
 }
 
+// A name as the word carries it, `%xx` a byte it cannot (a space, a `%`):
+// false for one too long or a byte that is no hex.
+static bool name_of(const char *v, size_t n, char out[NAME_MAX + 1]) {
+    size_t k = 0;
+    for (size_t i = 0; i < n; i++, k++) {
+        uint8_t c = (uint8_t)v[i];
+        if (k == NAME_MAX || (c == '%' && (n - i < 3 || !moy_dev_hex(v + i + 1, 2, &c, 1)))) {
+            return false;
+        }
+        i += v[i] == '%' ? 2 : 0;
+        out[k] = (char)c;
+    }
+    out[k] = '\0';
+    return true;
+}
+
 static int32_t gatt_rc(int rc) {
     return rc < 0 ? moy_dev_errno(rc) : 0;
 }
@@ -94,7 +110,7 @@ static int32_t ble_set(uint32_t slot, uint32_t pid, const char *cfg, size_t n) {
     ble_t *b = &s_ble[slot];
     enum { NONE, SCAN, CONNECT, OFF, FIND, READ, SUB, UNSUB, ADV, ADV_OFF } act = NONE;
     int acts = 0;
-    int64_t v = 0, interval = 200, target = -1, response = -1;
+    int64_t v = 0, interval = 200, target = -1, response = -1, on = 1;
     uint8_t addr[6], mfg[MOY_GATT_ADV];
     size_t mfg_n = 0;
     bool has_data = false, has_interval = false;
@@ -120,11 +136,7 @@ static int32_t ble_set(uint32_t slot, uint32_t pid, const char *cfg, size_t n) {
             ok = moy_dev_in_range(&w, 1, 0xffff, &v);
         } else if (moy_dev_is(w.k, w.kn, "advertise")) {
             act = moy_dev_is(w.v, w.vn, "off") ? ADV_OFF : ADV;
-            ok = w.vn <= NAME_MAX;
-            if (ok) {
-                memcpy(name, w.v, w.vn);
-                name[w.vn] = '\0';
-            }
+            ok = name_of(w.v, w.vn, name);
         } else {
             is_act = false;
             if (moy_dev_is(w.k, w.kn, "data")) {
@@ -142,6 +154,8 @@ static int32_t ble_set(uint32_t slot, uint32_t pid, const char *cfg, size_t n) {
                 has_interval = true;
             } else if (moy_dev_is(w.k, w.kn, "write")) {
                 ok = moy_dev_in_range(&w, 1, 0xffff, &target);
+            } else if (moy_dev_is(w.k, w.kn, "on")) {
+                ok = moy_dev_in_range(&w, 0, 1, &on);
             } else if (moy_dev_is(w.k, w.kn, "response")) {
                 ok = moy_dev_in_range(&w, 0, 1, &response);
             } else {
@@ -177,7 +191,7 @@ static int32_t ble_set(uint32_t slot, uint32_t pid, const char *cfg, size_t n) {
         }
         case FIND: return gatt_rc(moy_gatt_find(pid, &uuid));
         case READ: return gatt_rc(moy_gatt_read(pid, (uint16_t)v));
-        case SUB: case UNSUB: return gatt_rc(moy_gatt_subscribe(pid, (uint16_t)v, act == SUB));
+        case SUB: case UNSUB: return gatt_rc(moy_gatt_subscribe(pid, (uint16_t)v, act == SUB && on));
         case ADV:
             return gatt_rc(moy_gatt_advertise(pid, name, mfg, mfg_n, (uint32_t)interval));
         case ADV_OFF: return gatt_rc(moy_gatt_stop_advertising(pid));
@@ -305,5 +319,5 @@ static int32_t ble_get(uint32_t slot, uint32_t pid, const char *what, size_t n,
 
 const moy_dev_ops_t moy_dev_ble = {
     .open = ble_open, .close = ble_close, .read = ble_read, .write = ble_write,
-    .set = ble_set, .get = ble_get,
+    .set = ble_set, .get = ble_get, .present = moy_gatt_present,
 };

@@ -38,6 +38,10 @@
 //                                              colorkey transparent (-1 none)
 //                                              and flip as spr's; a sample past
 //                                              the image draws nothing
+//     image_background(h)                      it on a clear screen under each
+//                                              _draw from here on, in place of
+//                                              background's colour, whichever is
+//                                              called last; 0 for neither
 //   moybyte.prefs
 //     get(key, key_n, json, cap) -> i32        the value of `key` as JSON text:
 //                                              its length, -8 (ABSENT) for a
@@ -210,6 +214,30 @@ static void mx_image_sspr(void *e, int32_t h, int32_t sx, int32_t sy, int32_t sw
     mx_image_draw(e, h, sx, sy, sw, sh, dx, dy, dw, dh, ck, flip, 0);
 }
 
+static void mx_image_background(void *e, int32_t h)
+{
+    moy_wasm *w = mx_bound(e);
+    if (w == NULL) return;
+    moycore_RUN.bg_image = h;
+    w->con->has_bg = 0;
+}
+
+// The declared picture, before the cart's _draw: whatever camera, clip and
+// pal the cart left.
+static void mx_backdrop(moy_wasm *w)
+{
+    uint32_t iw, ih;
+    const uint8_t *pix = moycore_RUN.bg_image && !w->con->has_bg
+        ? moycore_image_pix(moycore_RUN.bg_image, &iw, &ih) : NULL;
+    if (pix == NULL) return;
+    mx_drawn(w);
+    moy_canvas c = *w->screen;
+    moy_bitmap b = { .pix = pix, .w = (int)iw, .h = (int)ih };
+    moy_reset_state(&c);
+    moy_cls(&c, 0);
+    moy_bitmap_sspr(&c, &b, 0, 0, b.w, b.h, 0, 0, b.w, b.h, -1, 0);
+}
+
 // -- moybyte.prefs ------------------------------------------------------------
 
 // native/moy_app's rows; weak, so an image without the app ABI answers
@@ -261,6 +289,7 @@ static const NativeSymbol MX_SCENES[] = {
 
 static const NativeSymbol MX_IMAGES[] = {
     { "image", (void *)mx_image, "(*~)i", NULL },
+    { "image_background", (void *)mx_image_background, "(i)", NULL },
     { "image_size", (void *)mx_image_size, "(i)i", NULL },
     { "image_spr", (void *)mx_image_spr, "(iii)", NULL },
     { "image_sspr", (void *)mx_image_sspr, "(iiiiiiiiiii)", NULL },

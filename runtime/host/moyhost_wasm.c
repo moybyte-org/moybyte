@@ -744,6 +744,7 @@ int hw_tick(host_wasm *r, float dt, int draw, char *err, int errlen)
     if (world) moycore_world_begin(world, dt);
     if (moy_wasm_update(&r->w, dt, err, (size_t)errlen)) return trapped(r);
     if (world && !r->w.quitting && mw_tick(world, &r->w, err, (size_t)errlen)) return trapped(r);
+    if (draw && !r->w.quitting) mx_backdrop(&r->w);
     if (draw && !r->w.quitting && moy_wasm_draw(&r->w, err, (size_t)errlen))
         return trapped(r);
     moycore_run_pmem_tick(&WRUN.c);        /* the frame's end: the run's save */

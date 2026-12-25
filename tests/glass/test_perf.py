@@ -125,6 +125,27 @@ def test_perf_start_probe(board):
     assert not worse, perf.worse_text(worse)
 
 
+# ms a cart's frame may cost more twenty seconds into its run than in its
+# first ones.
+CLIMB_MS = 0.5
+
+
+@needs("console")
+def test_perf_a_game_s_frame_does_not_climb_as_it_runs(board):
+    """The probe's cart run once for 22 seconds: its frame at the end costs
+    what it did at the start (perf_pass.Stage.climb). The record keeps the
+    difference; the board's history has no say in it."""
+    st = perf.stage(board)
+    st.begin()
+    try:
+        st.climb(perf.PROBE_CART)
+    finally:
+        st.end()
+    m = st.metrics[perf.PROBE_CART + " climb"]
+    perf.RUN.metrics.update(st.metrics)
+    assert m["value"] < CLIMB_MS, "%.2f ms a frame at first, %.2f after 20 s" % tuple(m["samples"])
+
+
 @needs("console")
 def test_perf_roster(board):
     """The #66 roster's drawn fps and frame ms (but the probe's cart), the

@@ -5,7 +5,7 @@
 #   JuniorMap.put     a stamp on a cell (a map tile or a scene's thing): the undo entry it made
 #   JuniorMap.step    Undo or Redo of an entry this page made: the cell it brought back
 #   JuniorMap.add_level  a new level: its map region and its scene, the undo entry
-#   JuniorMap.drop_level the last level gone, the undo entry
+#   JuniorMap.drop_level  the last level gone, the undo entry
 #   JuniorMap.widen   a level a screen wider or narrower: its setting, the undo entry
 #   JuniorMap.draw    the page in the work area, its taps recorded on the Junior
 """Editor Junior's Map page (docs/media/editor_2026-12/README.md, "Map";

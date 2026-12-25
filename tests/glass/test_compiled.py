@@ -875,10 +875,9 @@ def ordinary_use_leaves_psram_whole(board):
     outside the largest block. What is outside is counted from the block's
     exact size (on_glass.psram_whole); what a module can take is the heap's
     own rounded figure."""
-    from on_glass import psram_whole, reboot
+    from on_glass import psram_whole
     st = perf.stage(board)
-    reboot(board, glass.BOARD_DIR)
-    glass.arm(board)
+    glass.reboot(board)
     try:
         said = ["boot %d/%d" % psram_whole(board)]
         for title in ROUND:
@@ -889,8 +888,7 @@ def ordinary_use_leaves_psram_whole(board):
         gives = board.pyval("__import__('moy_elf').mem()[3]", strict=True)
     finally:
         # what an app keeps built (Paint's drawing) is no drift of the session's
-        reboot(board, glass.BOARD_DIR)
-        glass.arm(board)
+        glass.reboot(board)
     print("\nPSRAM free/largest: " + ", ".join(said))
     assert gives >= BIG_MAP_KB * 1024, "a module can take %d bytes (%s)" % (gives, ", ".join(said))
     assert free - largest < PIECES, "%d bytes outside the largest block (%s)" % (
@@ -925,9 +923,7 @@ def psrams_low_mark_reads_a_shortage(board):
     taken half a megabyte lower and given back reads that depth."""
     low = ("[r for r in __import__('esp32').idf_heap_info(__import__('esp32').HEAP_DATA) "
            "if r[0] > (4 << 20)][0]")
-    from on_glass import reboot
-    reboot(board, glass.BOARD_DIR)
-    glass.arm(board)
+    glass.reboot(board)
     _total, free, _largest, least = board.pyval(low, strict=True)
     assert least > free * 3 // 4, "%d free, the low mark %d" % (free, least)
     board.pyexec(_TO_A_LOW, strict=True, timeout=60)
@@ -1033,7 +1029,6 @@ def elf_runs_in_place(board, board_dir):
     copy instead; a reboot keeps the extents and the next run starts from
     them, its data fresh. Prints what each way holds."""
     import tempfile
-    from on_glass import reboot
     from tools import elf_cart, wasm_module
     chip = _wasm_chip(board_dir)
     if not elf_cart.available(chip):
@@ -1072,7 +1067,7 @@ def elf_runs_in_place(board, board_dir):
         board.pyval(elf + ".area(True)", strict=True)
     print("\nELF %s in place holds %d B, from its file %d B; started in %d us, "
           "admitted in %d us" % (chip, area[6], copy[6], area[2], area[1]))
-    reboot(board, board_dir)
+    glass.reboot(board)
     n0 = board.pyval(elf + ".area()[1]", strict=True)
     runs("elf.xip/xip bump 0", (1, ["counter 1 total 10 ring 1 made 42"]), 2)
     assert board.pyval(elf + ".area()[1]", strict=True) == n0 + 1
@@ -1090,7 +1085,6 @@ def elf_runs_in_place_s3(board, board_dir):
     area(False) runs it from its file's copy; a reboot keeps the extent and
     the next run starts from it, its data fresh. Prints what each way holds."""
     import tempfile
-    from on_glass import reboot
     from tools import elf_cart, elf_xip, wasm_module
     chip = _wasm_chip(board_dir)
     if not elf_cart.available(chip):
@@ -1130,7 +1124,7 @@ def elf_runs_in_place_s3(board, board_dir):
         board.pyval(elf + ".area(True)", strict=True)
     print("\nELF %s in place holds %d B, from its file %d B; started in %d us, "
           "admitted in %d us" % (chip, area[6], copy[6], area[2], area[1]))
-    reboot(board, board_dir)
+    glass.reboot(board)
     n0 = board.pyval(elf + ".area()[1]", strict=True)
     runs("elf.xip/xip bump 0", (1, ["counter 1 total 10 ring 1 made 42"]), 2)
     assert board.pyval(elf + ".area()[1]", strict=True) == n0 + 1
@@ -3428,7 +3422,7 @@ def test_the_speaker_leaves_the_free_space_whole(board, under):
     the internal heap, as a compiled run holds its own, or under both radios;
     then a stream with the same coming inside it and staying past its end:
     after each, what came given back, the largest free block is the boot's."""
-    from on_glass import _ble, reboot, rest_holders, station_up
+    from on_glass import _ble, rest_holders, station_up
     if under == "radios" and not (glass.has("ble") and glass.has("net")):
         pytest.skip("no radios of its own to bring up")
     aud = "__import__('moy_audio')."
@@ -3458,8 +3452,7 @@ def test_the_speaker_leaves_the_free_space_whole(board, under):
             board.pyval("%s.stop()" % ble, timeout=30)
         board.drain(6.0)
 
-    reboot(board, glass.BOARD_DIR)
-    glass.arm(board)
+    glass.reboot(board)
     if under == "radios" and rest_holders(board):
         pytest.skip("the SSH server holds the radio")
     was_ble = under == "radios" and val("bool(getattr(%s, 'available', False))" % ble)
@@ -3523,7 +3516,9 @@ def test_a_big_s3_module_runs_in_place_from_the_code_area(board):
 # buffer it was blitted from filled with another colour the moment the
 # present returns. The front shows the frame it was handed: the game's
 # picture on the buffer the last frame drew into is one colour, a green.
-# With cfg("sized") the frames are 240x160 (the OS row moy_present_size) in
+# With cfg("sized") the frames are 240x160, or 512x240 (WIDE: more pixels than
+# the screen, whose copy the front asks the console for as the first comes),
+# by the OS row moy_present_size, in
 # the screen's rows 13 to 226: where the board scales such a frame itself
 # (`front_stats`' layout 3, a DSI board keeping three buffers and the rotated
 # one) the picture is the PPA's, each way the largest sixteenth that fits
@@ -3532,8 +3527,12 @@ def test_a_big_s3_module_runs_in_place_from_the_code_area(board):
 # turned, each landscape row a column of the panel's.
 
 SCRIBBLE_TITLE = "Scribble"
+SIZED, WIDE = 1, 3                      # the fixture's cfg("sized")
 
 _SCRIBBLE_PROOF = """
+def _scribble_size(sized):
+    return (512, 240) if sized == 3 else (240, 160)
+
 def _scribble_proof(sized, every):
     import moy_glass, moy_ppa
     comp = ws.comp
@@ -3545,8 +3544,9 @@ def _scribble_proof(sized, every):
     pw = getattr(comp, '_pw', None)
     if sized and moy_glass.front_stats()[2] == 3:
         rh = 213 * scale
-        sx, sy = bw * 16 // 240, rh * 16 // 160
-        ow, oh = 240 * sx // 16, 160 * sy // 16
+        fw, fh = ws._g['_scribble_size'](sized)
+        sx, sy = bw * 16 // fw, rh * 16 // fh
+        ow, oh = fw * sx // 16, fh * sy // 16
         x0, y0 = ox + (bw - ow) // 2, oy + 13 * scale + (rh - oh) // 2
     elif sized:
         y0, oh = oy + 13 * scale, 213 * scale
@@ -3575,13 +3575,14 @@ def _scribble_proof(sized, every):
         out.append((word[0] | word[1] << 8, bad))
     return out
 
-def _scribble_rows():
+def _scribble_rows(sized):
     import moy_evq
     _, _, scale = _ff_rect()
     px = moy_evq.screen_pixels(ws.run.player.lua.pid)
     lit = [y for y in range(240) if any(px[640 * y:640 * y + 640])]
     rh = 213 * scale
-    h = 160 * (rh * 16 // 160) // 16
+    fh = ws._g['_scribble_size'](sized)[1]
+    h = fh * (rh * 16 // fh) // 16
     y0 = 13 * scale + (rh - h) // 2
     near = lambda v: (v + scale // 2) // scale
     return (lit[0], lit[-1] + 1), (near(y0), near(y0 + h))
@@ -3603,12 +3604,24 @@ def _scribble_push(board, board_dir, sized):
     path = os.path.join(out, "manifest.json")
     with open(path) as f:
         man = json.load(f)
-    man["moybyte"]["config"]["sized"] = 1 if sized else 0
+    man["moybyte"]["config"]["sized"] = sized
     with open(path, "w") as f:
         json.dump(man, f)
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
     _push_one_shot(board, board_dir, out, root.rstrip("/") + "/scribble.moy")
     board.pyval(RESCAN, timeout=60)
+
+
+def _scribble_in_front(board, sized):
+    """The run is in the kernel's front to stay: a WIDE one gives it back for
+    a few of the console's frames, once, as its first frame asks for room."""
+    live = "__import__('moy_play').front_live()"
+    for settle in (0.0, 1.0) if sized == WIDE else (0.0,):
+        board.drain(settle)
+        end = time.monotonic() + 5.0
+        while not board.pyval(live, strict=True):
+            assert time.monotonic() < end, "the run did not take the front: %r" % (board.state(),)
+            board.drain(0.2)
 
 
 def _scribble_whole(board, sized, every, what):
@@ -3631,12 +3644,7 @@ def a_frame_overwritten_after_its_present_is_shown_whole(board, board_dir, sized
     assert line is not None and "no cart match" not in line, line
     seen = []
     try:
-        end = time.time() + 5.0
-        while not board.pyval("__import__('moy_play').front_live()", strict=True) \
-                and time.time() < end:
-            board.drain(0.2)
-        assert board.pyval("__import__('moy_play').front_live()", strict=True), \
-            "the run did not take the front: %r" % (board.state(),)
+        _scribble_in_front(board, sized)
         assert board.pyval("type(ws.run.player.lua).__name__", strict=True) == "ElfGame"
         assert board.pyexec(_FRONT_FRAME_PROOF, strict=True)
         assert board.pyexec(_SCRIBBLE_PROOF, strict=True)
@@ -3662,7 +3670,7 @@ def a_frame_overwritten_after_its_present_is_shown_whole(board, board_dir, sized
                 assert time.monotonic() < end, "the task manager never opened"
                 board.drain(0.3)
             if sized and fmt == 3:      # the console's picture is where the glass had it
-                rows, want = board.pyval("ws._g['_scribble_rows']()", timeout=60, strict=True)
+                rows, want = board.pyval("ws._g['_scribble_rows'](%d)" % sized, timeout=60, strict=True)
                 assert rows == want, "the slot's copy lies in other rows than the glass's picture"
         finally:
             assert board.pyexec("%s.set_button('start', False)" % src), board.last_error
@@ -3695,12 +3703,13 @@ def a_frame_overwritten_after_its_present_is_shown_whole(board, board_dir, sized
 def test_a_frame_overwritten_after_its_present_is_shown_whole(board):
     if glass.fact("panel", "rotated"):
         pytest.skip("the proof reads a DSI compositor's buffers")
-    a_frame_overwritten_after_its_present_is_shown_whole(board, glass.BOARD_DIR, False)
+    a_frame_overwritten_after_its_present_is_shown_whole(board, glass.BOARD_DIR, 0)
 
 
 @needs("console", "wasm", "esp32p4")
-def test_a_sized_frame_overwritten_after_its_present_is_shown_whole(board):
-    _, fmt = a_frame_overwritten_after_its_present_is_shown_whole(board, glass.BOARD_DIR, True)
+@pytest.mark.parametrize("sized", (SIZED, WIDE))
+def test_a_sized_frame_overwritten_after_its_present_is_shown_whole(board, sized):
+    _, fmt = a_frame_overwritten_after_its_present_is_shown_whole(board, glass.BOARD_DIR, sized)
     if board.pyval("len(ws.comp._fbs)", strict=True) >= 3:
         assert fmt == 3, "the board did not scale the sized frame itself"
 
@@ -3836,7 +3845,7 @@ def the_pause_card_shows_over_a_native_game(board, board_dir, sized):
         assert board.pyexec("%s.set_button(%r, False)" % (src, k)), board.last_error
 
     try:
-        _until(board, front, "the run did not take the front")
+        _scribble_in_front(board, sized)
         assert board.pyexec(_FRONT_FRAME_PROOF, strict=True)
         assert board.pyexec(_OVER_PROOF, strict=True)
         _quiet_from(board)
@@ -3881,7 +3890,7 @@ def the_pause_card_shows_over_a_native_game(board, board_dir, sized):
 
 
 @needs("console", "wasm", "esp32p4")
-@pytest.mark.parametrize("sized", (False, True))
+@pytest.mark.parametrize("sized", (0, SIZED, WIDE))
 def test_the_pause_card_shows_over_a_native_game(board, sized):
     the_pause_card_shows_over_a_native_game(board, glass.BOARD_DIR, sized)
 

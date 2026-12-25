@@ -6279,7 +6279,7 @@ On-glass suite after all of this: **25/25**.
 
 `esp_wifi_remote` redefines every `CONFIG_ESP_WIFI_*` as a promptless mirror of `CONFIG_WIFI_RMT_*`, so upstream's `sdkconfig.p4_wifi_common` asked with a dead name since bring-up: it asks 16/64/64/32/32, the generated config carried **10/32/32/6/6**. With `TCP_WND` already 65534 that is exactly the half-set state 0890249 measured 20× slower than stock on the S3 (big window vs reorder window 6) — and it is consistent with this board's one recorded wifi number, the 2026-08-02 OTA at ~55 KB/s vs the T-Deck's ~137.
 
-`boards/MOYBYTE_P4/sdkconfig.board` now states the set in the RMT namespace; the guard picks it up. Measured on glass (AP `Jovicic_RPT`, single AP for both boards):
+`boards/MOYBYTE_P4/sdkconfig.board` now states the set in the RMT namespace; the guard picks it up. Measured on glass (AP `home repeater`, single AP for both boards):
 
 - **RX, raw socket host→board, 4 MB:** 1.51 MB/s cold, then **3.18 / 3.24 MB/s** — ~1.5× the S3's post-fix 2121 KB/s. New-arm only; the old arm was not reflashed for an A/B (the fix restores upstream's own intent, so the claim rests on the generated config + these absolutes).
 - **TX, webhost serving the 541 KB wasm bundle:** 390–626 KB/s, vs the T-Deck's 1.1–1.3 MB/s *on the same AP*. That gap is not the radio — it smells like `moy_webserver`'s frame-tail blocking-budget sends. **Open question**, unranked.
@@ -16011,7 +16011,7 @@ T-Deck, Brick Siege, stream cost (2026-11-10, image b77b90f80, SomaFM groovesala
 
 #### nikola-j — 2026-11-10
 
-T-Deck, Brick Siege while a stream plays: where the MP3 decoder's memory lives (2026-11-10, dev fdc9a1b5c plus an uncommitted experiment, SomaFM groovesalad-128-mp3, 44.1 kHz stereo, WiFi on Jovicic_RPT, diag off, `perf` medians). This was a measurement only, and nothing from it landed.
+T-Deck, Brick Siege while a stream plays: where the MP3 decoder's memory lives (2026-11-10, dev fdc9a1b5c plus an uncommitted experiment, SomaFM groovesalad-128-mp3, 44.1 kHz stereo, WiFi on home repeater, diag off, `perf` medians). This was a measurement only, and nothing from it landed.
 
 **The experiment:** a second copy of minimp3 with `IRAM_ATTR` on every function and `DRAM_ATTR` on every table, checked in the elf (`mp3dec_decode_frame_ram` at 0x4037c888, tables at 0x3fcaf…/0x3fcb…, against 0x42072acc and 0x3c33… for the flash copy). A mode switch picks:
 - the code's copy (flash or RAM);
@@ -34851,7 +34851,7 @@ Extensible built-ins (path searched before the built-in): time 3.4 ms, binascii 
 | spine done | 18,235 | 7 | 4,192,528 | 682,224 | 960 |
 | launcher (snap, after the first frames) | 21,123 | 7 | 4,192,528 | 736,672 | 54,448 |
 
-**Guition S3: internal SRAM with WiFi AND BLE up** (`sram` on a fresh boot: `wifi_hold` + autoconnect, `ble_keyboard.start()`, 15 s): before 93,615/53,248/89,627 / 85,899/53,248/81,911; after: internal 47,283/31,744/46,707, internal-DMA 39,567/31,744/38,991 (free/largest/low-water); WiFi [True, 'Jovicic_RPT', '192.168.1.23'], BLE ['started', None].
+**Guition S3: internal SRAM with WiFi AND BLE up** (`sram` on a fresh boot: `wifi_hold` + autoconnect, `ble_keyboard.start()`, 15 s): before 93,615/53,248/89,627 / 85,899/53,248/81,911; after: internal 47,283/31,744/46,707, internal-DMA 39,567/31,744/38,991 (free/largest/low-water); WiFi [True, 'home repeater', '192.168.1.23'], BLE ['started', None].
 
 
 **Guition S3: the shelf scan again on the live console** (`scan`: `moy_carts.scan(root, src=False)`, result held, collect before and after): 84 carts, **1,533,904 B live**, 7,501 ms. String bytes by field: sprites 540,214, map 262,482, images 53,717, flags 33,280, scenes 14,839, palette 6,144, edit 3,176, path 1,981. Heaviest carts (string bytes): Bench Lua 37,017, Bench 37,011, ruby eyes BY pAPER sKULL 34,465, bunnysurvivor 9 34,461, petal quest 1.2 34,460, crimson night 34,459, pico off road 34,457, jet pig 34,455. The slimmed catalogue the console keeps holds 48,675 string bytes.
@@ -42681,9 +42681,9 @@ Measured on this C3 (image from `c3txp`, saved networks and the remembered power
 
 | | before | after |
 |---|---|---|
-| Improv join, Jovicic_RPT | fails (reason 2, then 201) | joined in 5.8 s, at 15 dBm; RESULT carries the URL |
-| Improv join, Jovicic | fails (reason 2, then 201) | joined in 7.0 s, at 15 dBm; RESULT carries the URL |
-| boot rejoin, Jovicic, power remembered | n/a | joined 2.4 s after the boot line, 5 of 5 boots |
+| Improv join, home repeater | fails (reason 2, then 201) | joined in 5.8 s, at 15 dBm; RESULT carries the URL |
+| Improv join, home network | fails (reason 2, then 201) | joined in 7.0 s, at 15 dBm; RESULT carries the URL |
+| boot rejoin, home network, power remembered | n/a | joined 2.4 s after the boot line, 5 of 5 boots |
 
 One boot on the first cut of the change failed its 15 s window: a remembered 15 dBm failed, the walk went back to full, and full answered 201, which then held at full. Full now steps on 201/200 too while the join is searching (the network needed less before, or this join saw a garbled handshake), and a board that never needed less still stays at full. Pinned in `tests/test_wifi_txpower.py`.
 
@@ -42691,7 +42691,7 @@ One boot on the first cut of the change failed its 15 s window: a remembered 15 
 
 **C3 Zero internal RAM: the survey and five levers (2026-11-24, branch `c3ram`: 30744e9d7, e748d7526, 4b83d726f, ce01d355a, f1d11daec)**
 
-How it was measured: a temporary probe in a debug image (not committed) printed the internal heap's free bytes, largest block and per-second low-water every second, and every 20 s each task's stack high-water mark and the heap's block map. Its stack and table are static (4.6 KB of .bss), so every free figure below is about 4.6 KB lower than the same image without it. One session per image, the image flashed first: boot and idle serving on `Jovicic` (30 s), headless Chrome booting the console through the loader plus 10 GETs of `/` and `/sync` (75 s), then over the REPL (the serve loop stopped, its C state kept) two https fetches back to back (moybyte-org.github.io/carts/index.json, 22,373 B; the release's carts-c3_zero.json through github.com's redirect, 46,419 B) and the store's `official` check. The TLS half needs a CA bundle, which the base image lacks (every https fetch failed ETLS 93), so the "before" image carries ESP-IDF's common bundle.
+How it was measured: a temporary probe in a debug image (not committed) printed the internal heap's free bytes, largest block and per-second low-water every second, and every 20 s each task's stack high-water mark and the heap's block map. Its stack and table are static (4.6 KB of .bss), so every free figure below is about 4.6 KB lower than the same image without it. One session per image, the image flashed first: boot and idle serving on `home network` (30 s), headless Chrome booting the console through the loader plus 10 GETs of `/` and `/sync` (75 s), then over the REPL (the serve loop stopped, its C state kept) two https fetches back to back (moybyte-org.github.io/carts/index.json, 22,373 B; the release's carts-c3_zero.json through github.com's redirect, 46,419 B) and the store's `official` check. The TLS half needs a CA bundle, which the base image lacks (every https fetch failed ETLS 93), so the "before" image carries ESP-IDF's common bundle.
 
 Not measured: an SSH pty session, the live socket and the page's Get Carts. All three are sealed behind the board's password: the board had none when I started, and the permission system refused my writing a bench password onto it. Later another worker set one (unknown to me), so the last run (V6) had the SSH server up and saw one SSH login from this machine during its boot phase; those figures are below.
 

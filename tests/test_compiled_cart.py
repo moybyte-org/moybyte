@@ -27,6 +27,7 @@ import json
 import os
 import re
 import shutil
+import time
 
 import pytest
 
@@ -225,6 +226,89 @@ def test_the_audio_verbs_and_the_stream_reach_the_session_on_both_targets(tmp_pa
         assert w_snd[0] > 2048 and w_snd[0] % 256 == 0 and w_snd[2] == 0, w_snd
         assert n_snd[0] % 256 == 0 and abs(n_snd[0] - w_snd[0]) <= 1024, n_snd
         assert n_snd[1] > 0 and n_snd[2] == 0, n_snd
+    finally:
+        ws.spine.exit()
+
+
+INIT_SND_C = """
+#include "moybyte/cart.h"
+static int16_t pcm[1024];
+MOY_EXPORT("_init") void init(void) { moy_snd(pcm, 1024); }
+MOY_EXPORT("_update") void update(float dt) { (void)dt; }
+MOY_EXPORT("_draw") void draw(void) { moy_cls(1); }
+"""
+
+
+def test_the_sound_a_game_queues_in_init_plays_on_both_targets(tmp_path, monkeypatch):
+    """A native game's thread runs its init as soon as it is made, so its
+    stream is there before it (moy_os_game)."""
+    from runtime import elf_binding
+    from sdk.moybyte_sdk import cli
+    src = cli.new_cart("Early", tier="wasm", typ="game", into=str(tmp_path))
+    for f in os.listdir(os.path.join(src, "src")):
+        os.remove(os.path.join(src, "src", f))
+    with open(os.path.join(src, "src", "main.c"), "w") as f:
+        f.write(INIT_SND_C)
+    ws = _ws(tmp_path, src, "early.moy")
+    start = elf_binding.game
+
+    def and_run(*a):
+        why = start(*a)
+        time.sleep(0.2)                 # its init done before the console goes on
+        return why
+    monkeypatch.setattr(elf_binding, "game", and_run)
+    try:
+        kind, _verbs, wasm = _audio_run(ws, "Early")
+        assert kind == "WasmRun" and wasm[0] == 1024
+        with open(os.path.join(src, "manifest.json")) as f:
+            _opt(ws, json.load(f)["id"], "Early")
+        kind, _verbs, native = _audio_run(ws, "Early")
+        assert kind == "ElfGame" and native[0] == 1024
+    finally:
+        ws.spine.exit()
+
+
+BACKDROP_C = """
+#include "moybyte/cart.h"
+static int32_t dot, n;
+MOY_EXPORT("_init") void init(void) { dot = image("dot", 3); image_background(dot); }
+MOY_EXPORT("_update") void update(float dt) { (void)dt; n++; }
+MOY_EXPORT("_draw") void draw(void) { moy_rect(n * 9, 50, 4, 4, 8); moy_camera(3, 3, 0); moy_clip(0, 0, 2, 2); }
+"""
+
+
+def test_a_compiled_games_declared_picture_is_a_scripts_background(tmp_path):
+    """image_background(h) is background(img): the picture on a clear screen
+    under each draw(), whatever camera and clip the last one left."""
+    from sdk.moybyte_sdk import cli
+    src = cli.new_cart("Backdrop", tier="wasm", typ="game", into=str(tmp_path))
+    for f in os.listdir(os.path.join(src, "src")):
+        os.remove(os.path.join(src, "src", f))
+    with open(os.path.join(src, "src", "main.c"), "w") as f:
+        f.write(BACKDROP_C)
+    shutil.copytree(os.path.join(DUAL, "images"), os.path.join(src, "images"), dirs_exist_ok=True)
+    mp = os.path.join(src, "manifest.json")
+    with open(mp) as f:
+        man = json.load(f)
+    man["extensions"] = sorted(set(man.get("extensions") or ()) | {"moybyte.images"})
+    with open(mp, "w") as f:
+        json.dump(man, f)
+    ws = _ws(tmp_path, src, "backdrop.moy")
+    try:
+        kind, wasm = _frame(ws, "Backdrop")
+        assert kind == "WasmRun"
+        c = ws.run.canvas
+        with open(os.path.join(DUAL, "images", "dot.moyimg")) as f:
+            from runtime.moyimg import decode_moyimg
+            w, h, idx = decode_moyimg(f.read())
+        want = [c._wire[i] if i < 64 else c._wire[0] for i in idx]
+        at = lambda x, y: int.from_bytes(wasm[(y * c.w + x) * 2:][:2], "little")  # noqa: E731
+        assert [at(x, y) for y in range(h) for x in range(w)] == want
+        assert sum(at(x, 52) == c._wire[8] for x in range(c.w)) <= 4, "each frame starts clear"
+        _opt(ws, "local.backdrop", "Backdrop")
+        kind, native = _frame(ws, "Backdrop")
+        assert kind == "ElfGame"
+        assert wasm == native
     finally:
         ws.spine.exit()
 

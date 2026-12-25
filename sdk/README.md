@@ -96,7 +96,8 @@ standing only where it lists the reason.
   `moy_service_stop` and `moy_service_running`, and `moy_pick`, whose item
   is heard as the message `moy_open` and read and written by its handle with
   `moy_item_read` and `moy_item_write`, the leases and devices by handle,
-  `moy_dev_open` to `moy_dev_get`, and a status item in the bar,
+  the devices by name (`moybyte/devices.h`: `moy_mic_read`,
+  `moy_lora_send`) over `moy_dev_open` to `moy_dev_get`, and a status item in the bar,
   `moy_status_show` to `moy_status_remove`; `docs/api_reference.md` has
   each), all from
   `native/os_calls.json`. The POSIX rows are declared by the toolchain's own

@@ -96,7 +96,11 @@ static int32_t leds_get(uint32_t slot, uint32_t pid, const char *what, size_t n,
     return MOY_DEV_EBAD;
 }
 
+static int leds_present(void) {
+    return moy_leds_count() != 0u;
+}
+
 const moy_dev_ops_t moy_dev_leds = {
     .open = leds_open, .close = leds_close, .write = leds_write, .set = leds_set,
-    .get = leds_get,
+    .get = leds_get, .present = leds_present,
 };

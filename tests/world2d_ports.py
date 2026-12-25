@@ -1,7 +1,6 @@
 """The event world's carts as whole folders, for the checks on the host
 (tests/test_world2d.py, tests/test_world_games.py) and on a board
-(tests/glass/test_world2d.py): the seed games of the world, each beside the
-game it was with its own lists of things, Star Catcher's twin in Lua, and the parity
+(tests/glass/test_world2d.py): Star Catcher's twin in Lua, and the parity
 cart in either language."""
 
 import json
@@ -10,47 +9,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures"
-# a seed game of the world: its main.py before it, and that one's manifest's rate
-CLASSICS = {
-    "star_catcher": (FIXTURES / "world2d" / "classic" / "star_catcher.py", "free"),
-    "harpoon_pop": (FIXTURES / "world2d" / "classic" / "harpoon_pop.py", "free"),
-}
-
-
-def seed_title(name):
-    return name.replace("_", " ").title()
-
-
-def _seed(name, dest, title):
-    """The seed `name` as a cart of its own called `title`, with no code: its
-    folder and its manifest."""
-    cid = "moybyte." + title.replace(" ", "_").lower()
-    out = Path(dest) / (cid + ".moy")
-    shutil.copytree(ROOT / "system_carts" / ("moybyte.%s.moy" % name), out,
-                    ignore=shutil.ignore_patterns("cover.png", "blocks.json", "config.json", "main.py"))
-    man = json.loads((out / "manifest.json").read_text())
-    man["title"], man["id"] = title, cid
-    del man["moybyte"]["system"]
-    return out, man
-
-
-def classic(name, dest):
-    """Seed game `name` as it was before the world, "Classic ..." under
-    `dest`; answers its folder."""
-    main, fps = CLASSICS[name]
-    out, man = _seed(name, dest, "Classic " + seed_title(name))
-    shutil.copyfile(main, out / "main.py")
-    del man["extensions"]
-    man["moybyte"].pop("world", None)
-    man["fps"] = fps
-    man["moybyte"]["permissions"] = ["graphics", "input"]       # nothing to ask a board's owner
-    (out / "manifest.json").write_text(json.dumps(man))
-    return out
 
 
 def lua_twin(dest):
     """Star Catcher in Lua, "Star Catcher Lua" under `dest`; answers its folder."""
-    out, man = _seed("star_catcher", dest, "Star Catcher Lua")
+    out = Path(dest) / "moybyte.star_catcher_lua.moy"
+    shutil.copytree(ROOT / "system_carts" / "moybyte.star_catcher.moy", out,
+                    ignore=shutil.ignore_patterns("cover.png", "blocks.json", "config.json", "main.py"))
+    man = json.loads((out / "manifest.json").read_text())
+    man["title"], man["id"] = "Star Catcher Lua", "moybyte.star_catcher_lua"
+    del man["moybyte"]["system"]
     shutil.copyfile(FIXTURES / "world2d" / "star_catcher.lua", out / "main.lua")
     man["runtime"], man["main"] = "lua", "main.lua"
     (out / "manifest.json").write_text(json.dumps(man))

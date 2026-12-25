@@ -369,6 +369,11 @@ static int32_t media_get(uint32_t slot, uint32_t pid, const char *what, size_t n
         int32_t h = moy_media_stamp();
         return moy_dev_value(v, h < 0 ? 0 : h);
     }
+    if (moy_dev_is(what, n, "last") || moy_dev_is(what, n, "last_err")) {
+        moy_media_end_t e;
+        moy_media_last(&e);
+        return e.runs == 0u ? MOY_DEV_EABSENT : moy_dev_value(v, n == 4u ? e.state : e.err);
+    }
     moy_media_status_t st;
     bool live = moy_media_status(&st) != 0;
     if (moy_dev_is(what, n, "state")) {
@@ -468,5 +473,5 @@ static int32_t media_xfer(uint32_t slot, uint32_t pid, const uint8_t *data, size
 
 const moy_dev_ops_t moy_dev_media = {
     .open = media_open, .close = media_close, .read = media_read, .write = media_write,
-    .xfer = media_xfer, .set = media_set, .get = media_get,
+    .xfer = media_xfer, .set = media_set, .get = media_get, .present = moy_media_present,
 };

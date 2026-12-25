@@ -1018,8 +1018,8 @@ def test_the_feeder_task_is_pinned_lazy_and_chunked():
     VM's core) that owns the IDF
     i2s_std channel and feeds it continuously, decoupled from the frame: the VM
     cannot run Python there, only a pure-C task can. It is created at the
-    first focus of a session (moy_aud_focus -> moy_aud_out_start), never at
-    boot, and renders in chunks, so a verb waits tens of microseconds, not a
+    first focus of a session or the first stream (moy_aud_focus,
+    moy_audio_snd_open -> moy_aud_out_start), never at boot, and renders in chunks, so a verb waits tens of microseconds, not a
     block. C-side facts no host test reaches; the mix itself is executed by
     tests/test_audio_session.py."""
     out = (NATIVE / "moy_audio" / "moy_aud_out.c").read_text(encoding="utf-8")
@@ -1046,11 +1046,14 @@ def test_the_feeder_task_is_pinned_lazy_and_chunked():
         assert fn in out, fn
     assert "off += MIX_CHUNK" in out
     assert "moy_aud_render(block + off, MIX_CHUNK)" in out
-    # The lazy start: only the first focus of a live session reaches it.
-    focus = aud[aud.index("int moy_aud_focus("):]
-    focus = focus[:focus.index("\n}\n")]
-    assert "moy_aud_out_start()" in focus
-    assert "moy_aud_out_start" not in aud.replace(focus, "")
+    # The lazy start: only a live session's focus and a stream's open reach it.
+    rest = aud
+    for opens in ("int moy_aud_focus(", "int moy_audio_snd_open("):
+        fn = aud[aud.index(opens):]
+        fn = fn[:fn.index("\n}\n")]
+        assert "moy_aud_out_start()" in fn
+        rest = rest.replace(fn, "")
+    assert "moy_aud_out_start" not in rest
     # No fallback feed: a board whose output cannot start has no audio.
     for gone in ("machine.I2S", "i2s.irq", "legacy"):
         assert gone not in out, gone

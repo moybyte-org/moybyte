@@ -297,12 +297,13 @@ dist/p4/moybyte_p4.bin`; board.toml's `[flash]` has why that rate and stub.)
   `CONFIG_IDF_EXPERIMENTAL_FEATURES`, set in `sdkconfig.board`). At the
   default speed the 1024×600@60Hz scan-out (~104MB/s) underruns
   ("can't fetch data from external memory fast enough").
-- **L2 cache must be 256KB — and can't be more** (`CONFIG_CACHE_L2_CACHE_256KB`,
+- **L2 cache is 256KB** (`CONFIG_CACHE_L2_CACHE_256KB`,
   set in `sdkconfig.board`, #159). The IDF-default 128KB thrashes under the
-  desktop working set (Brick Siege busy 15.5→8.0ms on the flip alone); 512KB
-  force-carves so much internal SRAM that MicroPython's internal/DMA pool
-  reservation fails at boot (`main_task: Could not reserve internal/DMA pool
-  (error 0x101)` → abort → reboot loop). A new `sdkconfig.board` option used to
+  desktop working set (Brick Siege busy 15.5→8.0ms on the flip alone); at
+  512KB the image as it is laid out aborts at boot (`main_task: Could not
+  reserve internal/DMA pool (error 0x101)`), and one laid out for it keeps too
+  little internal SRAM to build on (`docs/perf/levers.md`, "A 512 KB L2 cache
+  on a P4"). A new `sdkconfig.board` option used to
   need adding by hand to `build.sh`'s guard list or a warm build shipped a
   stale image (this bit once, and again on the S3 boards' WiFi work); since
   2026-08-21 `moybyte_sdkconfig_guard` derives what it checks from

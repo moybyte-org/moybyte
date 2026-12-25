@@ -5,6 +5,7 @@ from . import header
 from .table import c_name, ident, params, perms_of, wasi_name, wasi_rows
 from .cproto import HEAD, c_decl, parse
 from .app import wasm_rows
+from .devices import dev_calls, holds
 
 
 # A name a row hands a tier that is a moy-spec verb already (print draws, the
@@ -15,6 +16,12 @@ PLUGIN_TIERS = ("python", "lua", "wasm", "elf")
 
 def _plugin_perms(r, src):
     return tuple(perms_of(r, src))
+
+
+def _device_rows(src):
+    """{a device object's name: its row} (moybyte.mic: its permissions)."""
+    of = {r["name"]: r for r in src["rows"]}
+    return {"moybyte." + d["name"]: of["moybyte." + d["name"]] for d in src["devices"]}
 
 
 def _named(src, field):
@@ -34,6 +41,8 @@ def _named(src, field):
                 have = out.setdefault(n, [])
                 if p["perm"] not in have:
                     have.append(p["perm"])
+    else:
+        out.update((n, _plugin_perms(r, src)) for n, r in _device_rows(src).items())
     return {n: tuple(ps) for n, ps in out.items()}
 
 
@@ -49,6 +58,9 @@ def plugin_names(src):
     return {"wasm_app": {ident(r["name"]): _plugin_perms(r, src) for r in wasm_rows(src)},
             "wasm_os": {wasi_name(r): _plugin_perms(r, src) for r in wasi_rows(src)},
             "elf": elf_rows,
+            "devices": {"moy_%s_%s" % (d["name"], c["name"]):
+                        _plugin_perms(_device_rows(src)["moybyte." + d["name"]], src)
+                        for d, c in dev_calls(src) if holds(c, "c")},
             "gone": tuple(src["gone"]),
             "py": _named(src, "py"), "lua": _named(src, "lua")}
 
@@ -73,6 +85,7 @@ def gen_plugin_table(src):
     o += _py_dict("ELF", t["elf"], "a native module's rows by ordinal (its .moy.rows): "
                   "(its C name, permissions)")
     o += ["# the ordinals whose rows are gone", "GONE = %r" % (t["gone"],), ""]
+    o += _py_dict("DEVICES", t["devices"], "moybyte/devices.h's functions")
     o += _py_dict("PY", t["py"], "the names a Python app reaches")
     o += _py_dict("LUA", t["lua"], "the names a Lua app reaches")
     return "\n".join(o)
@@ -152,6 +165,13 @@ def gen_lua_stub(src):
             o += ["--- " + _stub_doc(n, r, perms), "%s = {}" % n]
         else:
             o += ["--- " + _stub_doc(n, r, perms), "function %s(...) end" % n]
+    for d in src["devices"]:
+        n = "moybyte." + d["name"]
+        o += ["--- %s: the device, nil where the board has none; needs %s" % (
+            n, " or ".join(perms_of(_device_rows(src)[n], src))), "%s = {}" % n]
+        o += ["%s.%s = %d" % (n, k, v) for k, v in d.get("constants", {}).items()]
+        o += ["function %s.%s(%s) end" % (n, c["name"], ", ".join(c["in"]) if "in" in c else "...")
+              for c in d["calls"] if holds(c, "lua")]
     return "\n".join(o) + "\n"
 
 
@@ -162,10 +182,14 @@ def gen_py_stubs(src):
             "# The names a Python app reaches beyond moy-spec's verbs, for an editor:",
             "# docs/api_reference.md has each call.", "from typing import Any", ""]
     glob, mod, objs = [], [], {}
+    devices = _device_rows(src)
     for n, r, perms in _stub_rows(src, "py"):
         doc = '    """%s"""' % _stub_doc(n, r, perms)
         obj, _, verb = n.rpartition(".")
-        if obj == "moybyte":
+        if n in devices:
+            mod += ["%s: Any   # the device, None where the board has none; needs %s" % (
+                verb, " or ".join(perms)), ""]
+        elif obj == "moybyte":
             mod += ["def %s(*args: Any, **kwargs: Any) -> Any:" % verb, doc, ""]
         elif obj:
             objs.setdefault(obj, []).extend(

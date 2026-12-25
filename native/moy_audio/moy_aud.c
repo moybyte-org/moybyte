@@ -1223,7 +1223,11 @@ int moy_audio_snd_open(uint32_t depth) {
     if (depth == 0u) {
         depth = MOY_AUDIO_SND_DEPTH;
     }
-    if (depth < MOY_AUDIO_SND_MIN || depth > MOY_AUDIO_SND_MAX || !moy_aud_out_plays()) {
+    if (depth < MOY_AUDIO_SND_MIN || depth > MOY_AUDIO_SND_MAX) {
+        return 0;
+    }
+    moy_aud_out_start();            // as a focused session does
+    if (!moy_aud_out_plays()) {
         return 0;
     }
     moy_aud_reserve();

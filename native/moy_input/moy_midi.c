@@ -42,6 +42,10 @@ typedef struct {
 } midi_t;
 static midi_t *M;
 
+// The holder told its records wait (moy_evq.h): weak, for an image without it.
+#include "moy_evq.h"
+#pragma weak moy_evq_tell
+
 static void post(int port, uint8_t status, uint8_t d1, uint8_t d2, uint8_t prov) {
     moy_input_t *t = moy_input_kernel();
     if (t == NULL || M == NULL || M->src == 0) {
@@ -49,6 +53,9 @@ static void post(int port, uint8_t status, uint8_t d1, uint8_t d2, uint8_t prov)
     }
     (void)prov;
     moy_input_post(t, M->src, MOY_EV_MIDI, (uint16_t)(status | d1 << 8), (uint16_t)port, d2);
+    if (moy_evq_tell != NULL && M->owner != 0) {
+        moy_evq_tell(M->owner, "midi");
+    }
 }
 
 // The lease table's lock (moy_lease.h, weak: an image without the kernel's
