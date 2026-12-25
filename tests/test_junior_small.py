@@ -13,7 +13,7 @@ WIDE, TALL = (320, 240), (320, 480)
 
 def _open(tmp_path, size):
     ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=None if size == WIDE else size,
-                                    first_variant="dark")
+                                    first_variant="dark", pad=True)
     drv = host_app.ConsoleDriver(ws)
     ws.open_in_editor([c for c in ws.carts.all if c.get("title") == "Moy's Jump"][0])
     _run(drv, 4)
@@ -55,7 +55,7 @@ def _button(ws, drv, key):
 def _tile(ws, drv, rid, n):
     """A tap on strip `rid`'s tile `n`."""
     L = ws.junior_layer
-    key = "who" if rid == "who" else rid + "/strip"
+    key = rid if rid in ("who", "tray") else rid + "/strip"
     x, y, w, h = _box(L, key)
     _t, tx, tw = L._laid(L.junior, rid, w)[0][n]
     _tap(ws, drv, x + tx + tw // 2, y + h // 2 - 4)
@@ -252,3 +252,129 @@ def test_a_strip_scrolled_half_out_keeps_under_whose_rules(wide):
     _run(drv)
     top = _box(L, "who")[1] + _box(L, "who")[3]
     assert any(y < top for y, _c in seen) and all(c >= top for _y, c in seen)
+
+
+# -- Paint ------------------------------------------------------------------------------
+
+def _paint(ws, drv):
+    L = ws.junior_layer
+    L.take(("tab", "paint"))
+    _run(drv)
+    L.shut()
+    _run(drv)
+    return L, L.junior.paintview()
+
+
+def _pixels(pv):
+    sh = pv.editor().sheet
+    ox, oy = sh.tile_origin(pv.sprite())
+    return [sh.pget(ox + k % 8, oy + k // 8) for k in range(64)]
+
+
+def _spot(pv, cx, cy):
+    x, y, z = pv._geo
+    return x + cx * z + z // 2, y + cy * z + z // 2
+
+
+def test_a_picture_is_painted_by_touch_and_undone(small):
+    ws, drv = small
+    L, pv = _paint(ws, drv)
+    was = _pixels(pv)
+    x, y, w, h = _box(L, "swatch")
+    cols = 6 if L.tall else 4
+    _tap(ws, drv, x + w // cols // 2 + w // cols, y + 8)
+    assert pv.editor().color == 3 and pv.tool == "pen"
+    _button(ws, drv, "do/mirror")
+    drv.touch(*_spot(pv, 0, 0))
+    drv.frame(DT)
+    drv.touch(*_spot(pv, 2, 0))
+    drv.frame(DT)
+    drv.touch_up()
+    _run(drv)
+    got = _pixels(pv)
+    assert got[:8] == [3, 3, 3] + was[3:5] + [3, 3, 3] and got[8:] == was[8:]
+    _button(ws, drv, "undo")
+    assert _pixels(pv) == was
+    _button(ws, drv, "do/ptool erase")
+    assert pv.tool == "erase"
+
+
+def test_the_picture_sheet_picks_makes_and_asks_before_it_deletes(small):
+    ws, drv = small
+    L, pv = _paint(ws, drv)
+    k = L.junior.kinds()
+
+    def sheet():
+        if L.tall:
+            _tile(ws, drv, "tray", 0)
+        else:
+            _button(ws, drv, "pics")
+        assert L.junior.pick["kind"] == "pics"
+    sheet()
+    _button(ws, drv, "group0")
+    assert pv.drawer == "ground" and L.junior.pick is not None
+    _button(ws, drv, "group2")
+    _card(ws, drv, ("pic", "coin"))
+    assert pv.pic == "coin" and L.junior.pick is None
+    sheet()
+    n = len(k.drawer("things"))
+    _button(ws, drv, "new")
+    assert len(k.drawer("things")) == n + 1 and pv.pic == k.drawer("things")[-1] and L.junior.pick is None
+    L.take(("pic", "coin"))
+    _run(drv)
+    sheet()
+    _button(ws, drv, "bin")
+    assert L.junior.pick["kind"] == "delete" and L.junior.pick["n"] > 0
+    _button(ws, drv, "ask_no")
+    assert "coin" in k.drawer("things") and L.junior.pick is None
+    sheet()
+    _button(ws, drv, "bin")
+    _button(ws, drv, "ask_yes")
+    assert "coin" not in k.drawer("things") and L.junior.pick is None
+
+
+def test_the_backdrop_picture_is_painted_with_the_pencils_sizes(small):
+    ws, drv = small
+    L, pv = _paint(ws, drv)
+    L.take(("pics",))
+    _run(drv)
+    _card(ws, drv, ("pic", -3))
+    _button(ws, drv, "do/ptool pen 3")
+    assert pv.tool == "pen" and pv.size > 1
+    drv.touch(*_spot(pv, 20, 20))
+    drv.frame(DT)
+    drv.touch_up()
+    _run(drv)
+    assert sum(1 for v in pv.backdrop().pix if v) > 4
+
+
+def test_the_keys_paint_a_stroke_and_change_tools(wide):
+    ws, drv = wide
+    L, pv = _paint(ws, drv)
+    _keys(drv, "down", "down")
+    L.run("focus_to", "grid")
+    _run(drv)
+    at = pv.cursor_rect()
+    was = _pixels(pv)
+    drv.press("left")
+    drv.frame(DT)
+    assert pv.cursor_rect()[0] == at[0] - at[2]
+    drv.hold("a", True)
+    drv.frame(DT)
+    drv.press("left")
+    _run(drv, 2)
+    assert pv.drawing
+    drv.hold("a", False)
+    _run(drv)
+    assert not pv.drawing and _pixels(pv) != was
+    drv.press("b")
+    _run(drv)
+    assert L._focus() is None and L.page._focus_key().startswith("do/ptool pen")
+    drv.press("b")
+    _run(drv)
+    assert L.page._focus_key() == "grid"
+    tool = pv.tool
+    drv.hold("x", True, "pad")
+    _run(drv)
+    drv.hold("x", False, "pad")
+    assert pv.tool != tool

@@ -448,8 +448,20 @@ class JuniorPaint:
         # tray; the clear ones transparency's checker
         sx, sy = x + 8 * u, y + (TOOL + 16) * u
         cell = max(CELL_MIN * u, min(GRID * u // 8, (y + h - self.tray_h() - 18 * u - sy) // 8))
-        self._geo = (sx, sy, cell)
         self._frame(cv, th, sx, sy, 8 * cell, 8 * cell, u)
+        self.draw_sprite(cv, th, sx, sy, cell, u)
+        grid = (sx, sy, 8 * cell, 8 * cell)
+        j._target(grid, ("grid",))
+        self._g = len(j._rows)
+        j._rows.append([(grid, ("grid",))])
+        self._swatches(cv, th, pe, sx + 8 * cell + 24 * u, sy, min(SWATCH_DY * u, 2 * cell), u)
+        self._drawers(cv, th, x, y, w, h, u)
+
+    def draw_sprite(self, cv, th, sx, sy, cell, u):
+        """The sprite painted, a pixel `cell` px, from (sx, sy), the mirror's
+        line down its middle."""
+        pe = self.editor()
+        self._geo = (sx, sy, cell)
         sh = pe.sheet
         ox, oy = sh.tile_origin(self.sprite())
         greys = self.ws.look.live.fixed
@@ -458,12 +470,13 @@ class JuniorPaint:
         if pe.mirror:
             for k in range(0, 8 * cell, 12 * u):
                 cv.rect(sx + 4 * cell - 2 * u, sy + k, 3 * u, 7 * u, th["value"])
-        grid = (sx, sy, 8 * cell, 8 * cell)
-        j._target(grid, ("grid",))
-        self._g = len(j._rows)
-        j._rows.append([(grid, ("grid",))])
-        self._swatches(cv, th, pe, sx + 8 * cell + 24 * u, sy, min(SWATCH_DY * u, 2 * cell), u)
-        self._drawers(cv, th, x, y, w, h, u)
+
+    def draw_picture(self, cv, sx, sy, s):
+        """The backdrop picture over the sky, a pixel `s` px, from (sx, sy)."""
+        d = self.backdrop()
+        self._geo = (sx, sy, s)
+        cv.rect(sx, sy, d.W * s, d.H * s, self.j.kinds().sky_ink())
+        cv.blit_indices_scale(d.image, 0, 0, d.W, d.H, sx, sy, s, 0)
 
     def _frame(self, cv, th, x, y, w, h, u):
         """The frame round the picture painted, lit a moment where Undo
@@ -534,10 +547,8 @@ class JuniorPaint:
         s = max(1, min(SCALE_MAX, (w - 8 * u - side) // d.W,
                        (y + h - self.tray_h() - 18 * u - sy) // d.H))
         pw, ph = d.W * s, d.H * s
-        self._geo = (sx, sy, s)
         self._frame(cv, th, sx, sy, pw, ph, u)
-        cv.rect(sx, sy, pw, ph, j.kinds().sky_ink())
-        cv.blit_indices_scale(d.image, 0, 0, d.W, d.H, sx, sy, s, 0)
+        self.draw_picture(cv, sx, sy, s)
         grid = (sx, sy, pw, ph)
         j._target(grid, ("grid",))
         self._g = len(j._rows)

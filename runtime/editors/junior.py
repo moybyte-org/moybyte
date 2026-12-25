@@ -780,7 +780,7 @@ class Junior:
             n, told = self.kinds().uses(key)
             if n or told:               # worn: asked first
                 self.pick = {"kind": "delete", "key": key, "n": n, "strip": -1, "tile": -1,
-                             "at": [r for r, got in self._targets if got == t][0]}
+                             "at": next((r for r, got in self._targets if got == t), None)}
             else:
                 self.delete_kind(key)
             return

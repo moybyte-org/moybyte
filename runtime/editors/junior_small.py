@@ -17,6 +17,7 @@ import iconsets as _icons
 import junior as J
 import junior_kinds as K
 import junior_music as Mu
+from junior_paint import SIZES, SWATCHES
 import junior_rules as R
 import ui_draw as _ui
 import uitree as ui
@@ -34,7 +35,7 @@ PIC_MS = 12                             # a frame's time for the pictures it owe
 TABS = ("rules", "paint", "map", "music")
 
 s = ui.state(
-    view=ui.enum("rules", "pick", "more", "grow", "paint", "map", "music", init="rules"),
+    view=ui.enum("rules", "pick", "more", "ask", "paint", "map", "music", init="rules"),
     tab=ui.enum(*TABS, init="rules"),
     tall=False, can_undo=False, can_redo=False,
     who=0,                              # moves with what the pages' row draws
@@ -43,13 +44,16 @@ s = ui.state(
     tiles=ui.model(key="id", id="", word="", pic=ui.IMAGE),
     cols=4, card_h=62,
     group=0,                            # a picker's group, open
-    has_bin=False, num=False, head=False,   # its bin; it sets a number; a row over its cards
+    has_bin=False, foot_bin=False, num=False, has_new=False, head=False,   # its bin; it sets a number; a row over its cards
     big=0,
+    grid=0, tray=0, picture=False,      # Paint: moves with its picture, its stamps; the backdrop's
+    swatch=0,
     words=False, strip_h=48,
     say=0, says=False, hints=0, keyed=False,    # Moy's banner; the keys' strip
     frame="38 1*", fit="38 1*",         # the frame's rows; a picker's
     head_w="1*", who_w="1*",            # those rows' cells
-    **{"g%d" % k: False for k in range(GROUPS)})        # the picker has a group of that number
+    **{k: False for k in ["g%d" % k for k in range(GROUPS)]         # the picker has a group of that number
+       + ["do_" + t for t in ("pen", "fill", "erase", "mirror")] + ["do_pen%d" % z for z in SIZES]})
 
 
 def _env():
@@ -80,11 +84,17 @@ ui.action("bin", "Delete", _tap("bin"))
 ui.action("rule_bin", "Delete", _tap("bin"))
 ui.action("take", "Pick", lambda row: _env().picked(row.id), takes="row")
 ui.action("grow", "Grow", lambda: _env().sheet("grow"))
-ui.action("grow_no", "Back", lambda: _env().sheet(None))
-ui.action("grow_yes", "Grow", lambda: _env().grow())
+ui.action("ask_no", "Back", lambda: _env().answer(False))
+ui.action("ask_yes", "Yes", lambda: _env().answer(True))
+ui.action("do", "Do", lambda arg: _env().do(arg), takes="arg")
+ui.action("pics", "Pictures", _tap("pics"))
+ui.action("new", "New", lambda: _env().new())
 ui.hook("solid_flip", lambda: _env().solid())
 ui.action("aa", "Words", lambda: _env().words())
 ui.hook("strip_press", lambda ev: _env().strip_press(ev), takes="pointer")
+ui.hook("swatch_to", lambda: _env().take(("swatch", s.swatch)))
+ui.hook("grid_press", lambda ev: _env().grid_press(ev), takes="pointer")
+ui.hook("tray_press", lambda ev: _env().strip_press(ev, "tray"), takes="pointer")
 ui.hook("say_press", lambda ev: _env().say_press(ev), takes="pointer")
 ui.hook("who_press", lambda ev: _env().strip_press(ev, "who"), takes="pointer")
 for _k in range(GROUPS):
@@ -97,6 +107,14 @@ def _draw_who(cv, x, y, w, h):
 
 def _draw_strip(cv, x, y, w, h, row):
     _env().draw_strip(cv, x, y, w, h, row.id, row.ver)
+
+
+def _draw_grid(cv, x, y, w, h):
+    _env().draw_grid(cv, x, y, w, h)
+
+
+def _draw_tray(cv, x, y, w, h):
+    _env().draw_strip(cv, x, y, w, h, "tray", s.tray)
 
 
 def _draw_say(cv, x, y, w, h):
@@ -113,6 +131,11 @@ def _draw_big(cv, x, y, w, h):
 
 def _pic(key, **p):
     ui.button(key, icon="own:" + key, alone=True, **p)
+
+
+def _do(arg, **p):
+    """A button that takes Junior's target `arg`, its words by spaces."""
+    ui.button("do", arg=arg, icon="own:" + arg, alone=True, **p)
 
 
 def _tab_buttons():
@@ -159,10 +182,11 @@ def _picker():
             ui.canvas("big", _draw_big, reads=["big"], shown="num")
             for k in range(GROUPS):
                 _pic("group%d" % k, marked="group=%d" % k, shown="g%d" % k)
-            _pic("bin", shown="has_bin && !tall")
+            _pic("new", shown="has_new")
+            _pic("bin", shown="has_bin")
         with ui.cards("tiles", cols="{cols}", h="{card_h}", pad=6):
             ui.card("take", label="{.word}", image=".pic")
-        ui.button("rule_bin", icon="own:bin", alone=True, shown="has_bin && tall")
+        ui.button("rule_bin", icon="own:bin", alone=True, shown="foot_bin")
 
 
 def _more(rows=2):
@@ -178,12 +202,95 @@ def _sheet():
     ui.switch("tall", {False: _more, True: lambda: _more(4)})
 
 
-def _grow():
+def _ask():
+    """A question in pictures, and its two answers."""
     with ui.split("col", sizes=("1*", 48), gap=8, pad=8):
-        ui.canvas("grows", lambda cv, x, y, w, h: _env().draw_grow(cv, x, y, w, h), reads=["big"])
+        ui.canvas("asks", lambda cv, x, y, w, h: _env().draw_ask(cv, x, y, w, h), reads=["big"])
         with ui.split("row", sizes=(1, 1), gap=8, pad=0):
-            ui.button("grow_no", icon="close", alone=True)
-            ui.button("grow_yes", icon="check", alone=True, kind="primary")
+            ui.button("ask_no", icon="close", alone=True)
+            _pic("ask_yes")
+
+
+def _grid():
+    ui.canvas("grid", _draw_grid, reads=["grid"], mark=False, keys=lambda i: _env().grid_keys(i),
+              pointer="grid_press")
+
+
+def _tray():
+    ui.canvas("tray", _draw_tray, reads=["tray"], mark=False,
+              keys=lambda i: _env().strip_keys(i, "tray"), pointer="tray_press")
+
+
+def _swatches(cols, side):
+    ui.cells("swatch", colors=" ".join([str(c) for c in SWATCHES]), cols=cols, side=side, h=30, gap=4, edge=True,
+             on="swatch_to")
+
+
+def _tools(mirror):
+    """The pencil, the bucket and the eraser, and on a thing's picture the mirror."""
+    for t in ("pen", "fill", "erase"):
+        _do("ptool " + t, marked="do_" + t)
+    if mirror:
+        _do("mirror", marked="do_mirror")
+
+
+def _sizes():
+    for z in SIZES:
+        _do("ptool pen %d" % z, marked="do_pen%d" % z)
+
+
+def _paint_wide():
+    with ui.split("row", sizes=(164, "1*"), gap=4, pad=2):
+        _grid()
+        with ui.split("col", sizes=(36, "1*", 36), gap=4, pad=0):
+            with ui.split("row", sizes=(1, 1, 1, 1), gap=3, pad=0):
+                _tools(True)
+            _swatches(4, 34)
+            with ui.split("row", sizes=(1, 1, 1), gap=3, pad=0):
+                _pic("pics")
+                _pic("new")
+                _pic("moy")
+
+
+def _picture_wide():
+    with ui.split("row", sizes=(164, "1*"), gap=4, pad=2):
+        with ui.split("col", sizes=("1*", 36), gap=4, pad=0):
+            _grid()
+            with ui.split("row", sizes=(1, 1), gap=8, pad=0):
+                _pic("pics")
+                _pic("moy")
+        with ui.split("col", sizes=(34, 34, "1*"), gap=4, pad=0):
+            with ui.split("row", sizes=(1, 1, 1), gap=3, pad=0):
+                _sizes()
+            with ui.split("row", sizes=(1, 1), gap=3, pad=0):
+                _do("ptool fill", marked="do_fill")
+                _do("ptool erase", marked="do_erase")
+            _swatches(4, 34)
+
+
+def _paint_tall():
+    with ui.split("col", sizes=(40, "1*", 80, 50), gap=4, pad=2):
+        with ui.split("row", sizes=(1, 1, 1, 1), gap=6, pad=0):
+            _tools(True)
+        _grid()
+        _swatches(6, 46)
+        _tray()
+
+
+def _picture_tall():
+    with ui.split("col", sizes=(40, "1*", 80), gap=4, pad=2):
+        with ui.split("row", sizes="1* 1* 1* 1* 1* 2*", gap=4, pad=0):
+            _sizes()
+            _do("ptool fill", marked="do_fill")
+            _do("ptool erase", marked="do_erase")
+            _pic("pics")
+        _grid()
+        _swatches(6, 46)
+
+
+def _paint():
+    ui.switch("tall", {False: lambda: ui.switch("picture", {False: _paint_wide, True: _picture_wide}),
+                       True: lambda: ui.switch("picture", {False: _paint_tall, True: _picture_tall})})
 
 
 def _soon():
@@ -199,8 +306,8 @@ def build():
     with ui.page("Junior"):
         with ui.split("col", sizes="{frame}", gap=0, pad=0):
             ui.switch("tall", {False: _bar, True: _bar_tall})
-            ui.switch("view", {"rules": _rules, "pick": _picker, "more": _sheet, "grow": _grow,
-                               "paint": _soon, "map": _soon, "music": _soon})
+            ui.switch("view", {"rules": _rules, "pick": _picker, "more": _sheet, "ask": _ask,
+                               "paint": _paint, "map": _soon, "music": _soon})
             ui.canvas("say", _draw_say, reads=["say"], pointer="say_press", shown="says")
             ui.canvas("keys", _draw_keys, reads=["hints"], shown="keyed")
             _tabs_foot()
@@ -313,7 +420,8 @@ class Small(PageHost, Layer):
         can_u = can_u or any(e[0] != "rules" for e in j._done)
         can_r = can_r or any(e[0] != "rules" for e in j._undone)
         p = j.pick
-        view = self.sheet_ or ("pick" if p is not None else j.tab)
+        view = "more" if self.sheet_ == "more" else "ask" if self.sheet_ or p is not None and p["kind"] == "delete" \
+            else "pick" if p is not None else j.tab
         self._hand = self._hinted()
         self._buttons(j, th, can_u, can_r)
         says = j.says() if self.sheet_ is None and p is None else None
@@ -328,8 +436,14 @@ class Small(PageHost, Layer):
                 ("words", j.words)]
         if view == "rules":
             vals += self._rules_vals(j)
+        elif view == "paint":
+            vals += self._paint_vals(j)
         elif view == "pick":
-            vals += self._pick_vals(j, p)
+            vals += self._sheet_vals(j, p) if p["kind"] in ("pics", "move") else self._pick_vals(j, p)
+        elif view == "ask":
+            self._put("ask_yes", p is None, self._art_of("trash", th["danger"]) if p is not None else
+                      lambda cv, w, h: j.small(cv, "check", (0, 0, w, h), th["ink"]))
+            vals.append(("big", self._ver))
         self.push(vals)
         if self._due_focus is not None:
             key, self._due_focus = self._due_focus, None
@@ -342,6 +456,8 @@ class Small(PageHost, Layer):
         ts = [("tab", k) for k in TABS if k != j.tab] + [("undo", False)]
         if j.pick is not None:
             ts += self._choices(j, j.pick)[0]
+        elif j.tab == "paint":
+            ts += [("grid",), ("drawer", "things")] + [("pic", k) for k in j.kinds().drawer(K.THINGS)]
         elif j.tab == "rules":
             pg = j._page()
             ts += [("page", k) for k, _t in j.shown_pages()] + [("solid", pg)]
@@ -464,7 +580,7 @@ class Small(PageHost, Layer):
         """The strip the keys are on, by id, or None."""
         pg = self.page
         key = pg._focus_key() if pg is not None and self.junior.keys else ""
-        return key.split("/")[0] if key == "who" or key.endswith("/strip") else None
+        return key.split("/")[0] if key in ("who", "tray") or key.endswith("/strip") else None
 
     def _row_of(self, j, rid):
         """Strip `rid`'s stops: [(target, its width)]."""
@@ -477,6 +593,10 @@ class Small(PageHost, Layer):
             for c in R.counters(j.program()):
                 out += [(("counter", c["p"]["var"]), self.T), (("chow", c["p"]["var"]), 56)]
             return out + [(("cnew",), self.T)]
+        if rid == "tray":
+            v = j._drawers()
+            row = [(("pics",), self.T + 12)] + [(t, self.T) for t in self._stamps(j, v)]
+            return row + [(("new", v.drawer), self.T)] if j.kinds().room() else row
         i = int(rid[1:])
         ss = j.strips()
         return [(t, self.T) for t in j._stops(j.program(), ss[i], i)] if i < len(ss) else []
@@ -486,7 +606,7 @@ class Small(PageHost, Layer):
         where its sliding part starts and how far it can slide. A rule's
         trigger stands and its actions slide past it."""
         row = self._row_of(j, rid)
-        rule = rid[0] == "r"
+        rule = rid[0] == "r" or rid == "tray"     # its first tile stands
         words = self.junior.words and rid != "who"
         g = 28 if words else GAP
         x = 0 if rid == "who" else 16 if words else 2 * GAP
@@ -496,7 +616,7 @@ class Small(PageHost, Layer):
         if rule and row:
             t, tw = row[0]
             out.append((t, x, tw))
-            x0 = x = x + tw + (28 if words else 20)
+            x0 = x = x + tw + (8 if rid == "tray" else 28 if words else 20)
             row = row[1:]
         starts = [0]                    # where a slid row may rest: on whole tiles
         for _t, tw in row:
@@ -535,15 +655,16 @@ class Small(PageHost, Layer):
         if rid[0] == "r":
             st = j.strips()[int(rid[1:])]
             self._arrow(cv, x + row[0][1] + self.T + (9 if j.words else 5), top + self.T // 2, th["ink_dim"])
+        pin = st is not None or rid == "tray"
         ring = None
         clip = (cv._clip_x0 - cv._ox, cv._clip_y0 - cv._oy,
                 cv._clip_x1 - cv._clip_x0, cv._clip_y1 - cv._clip_y0)
         for n, (t, tx, tw) in enumerate(row):
             r = (x + tx, top, tw, self.T)
-            if tx + tw <= x0 and (n or st is None) or tx >= w:
+            if tx + tw <= x0 and (n or not pin) or tx >= w:
                 continue
-            if most and (n or st is None):
-                cv.clip(max(clip[0], x + x0 - 2), clip[1], clip[2] - x0 + 2, clip[3])
+            if most and (n or not pin):
+                cv.clip(x + x0 - 2, clip[1], w - x0 - 2 * GAP + 4, clip[3])
             self._tile(cv, j, t, r, st)
             if t == self._hand:
                 self._point(cv, r if t[0] != "rule" else (r[0] + 60, r[1], 40, r[3]))
@@ -564,7 +685,18 @@ class Small(PageHost, Layer):
         th = j.th
         k = t[0]
         x, y, w, h = r
-        if k == "page":
+        if k in ("pic", "stamp", "pics"):
+            v = j._drawers()
+            on = k != "pics" and t[1] == self._pictured(v)
+            f = th["selection"] if on else th["surface_alt"]
+            cv.rrect(x, y, w, h, 8, f, th["value"] if on else th["border"], 1)
+            if k == "pics":
+                j.kinds().tab_look(cv, th, v.drawer, (x, y, w - 10, h))
+                for q in range(4):
+                    cv.rect(x + w - 11 + q, y + h // 2 - 2 + q, 8 - 2 * q, 1, th["ink"])
+            else:
+                j.kinds().look(cv, th, t[1], r, f)
+        elif k == "page":
             on = t[1] == j._page()
             cv.rrect(x, y, w, h, 8, th["selection"] if on else th["surface_alt"],
                      th["value"] if on else th["border"], 2 if on else 1)
@@ -576,7 +708,7 @@ class Small(PageHost, Layer):
                 j._sprite(cv, t[1], x + (w - 24) // 2, y + (h - 24) // 2, 3)
                 if not j.kinds().placed(t[1]):
                     j._dashed(cv, (x + 3, y + 3, w - 6, h - 6), th["ink"], 1)
-        elif k in ("add", "cnew"):
+        elif k in ("add", "cnew", "new"):
             j._dashed(cv, r, th["border"], 1)
             j.mark(cv, "plus", r, th["ink_dim"])
         elif k == "rule":
@@ -657,7 +789,7 @@ class Small(PageHost, Layer):
         """Strip `rid` slid to show the tile the keys are on."""
         row, x0, most = self._laid(j, rid, self._width(rid))
         at = min(self._at.get(rid, 0), len(row) - 1)
-        if most and (at > 0 or rid[0] != "r"):
+        if most and (at > 0 or rid[0] not in "rt"):
             _t, x, w = row[at]
             off = x + w + 2 * GAP - self._width(rid)
             if x < x0:
@@ -666,7 +798,7 @@ class Small(PageHost, Layer):
                 self._pan[rid] += min([v[1] - x0 for v in row if v[1] - x0 >= off])
 
     def _width(self, rid):
-        r = self.rect_of("who") if rid == "who" else None
+        r = self.rect_of(rid) if rid in ("who", "tray") else None
         return r[2] if r is not None else self.cw
 
     def strip_press(self, ev, rid=None):
@@ -682,7 +814,7 @@ class Small(PageHost, Layer):
         dx, dy = ev.x - p[1], ev.y - p[2]
         if ev.kind == "drag":
             if not p[4] and max(abs(dx), abs(dy)) >= J.DRAG:
-                if abs(dy) > abs(dx) and rid != "who":
+                if abs(dy) > abs(dx) and rid not in ("who", "tray"):
                     self._press = None
                     self.page.give_press()
                     return
@@ -742,20 +874,91 @@ class Small(PageHost, Layer):
         if opened:
             self._due_focus = "p%d/take" % (ts.index(at) if at in ts else 0)
         num = p["kind"] in ("num", "cnum")
+        big = p["kind"] == "snd"
         if j.bin_of():
             self._put("bin", (j.bin_of(), j.edits, p["strip"]), self._draw_bin, "danger_bg" if "danger_bg" in j.th else "surface_alt")
-        for k, t in enumerate(ts):
-            self._put("t%d" % k, (t, t == cur, t == self._hand, self._ver if t[0] == "clip" else 0),
-                      self._face(j, t, cur), "surface")
         cells = ("1* " if num else "1* " * n) + ("" if self.tall or not j.bin_of() else "126" if j.bin_of() == 2 else "46")
-        return [("g%d" % k, k < n) for k in range(GROUPS)] + [("tiles", [(("id", "p%d" % k), ("word", j.word_of(t) if j.words and not num else ""),
-                            ("pic", ui.image.own("t%d" % k))) for k, t in enumerate(ts)]),
-                ("group", self.group), ("num", num), ("head", cells != ""), ("head_w", cells or "1*"),
-                ("fit", ("" if cells == "" else "58 " if self.tall else "38 ") + "1* 42"),
-                ("has_bin", j.bin_of() > 0), ("big", self._ver),
-                ("cols", 6 if num else 4 if not self.tall or p["kind"] == "snd" else 3),
-                ("card_h", (72 if self.tall else 66) if num else 52 if p["kind"] == "snd"
-                 else 86 if self.tall else 62)]
+        return self._cards(j, ts, cur, n, cells, 6 if num else 4 if big or not self.tall else 3,
+                           (72 if self.tall else 66) if num else 52 if big else 86 if self.tall else 62) \
+            + [("num", num), ("has_new", False), ("has_bin", j.bin_of() > 0 and not self.tall),
+               ("foot_bin", j.bin_of() > 0 and self.tall)]
+
+    def _cards(self, j, ts, cur, n, cells, cols, h):
+        """A sheet's states: its cards, targets `ts` of which `cur` is lit,
+        `cols` to a row and `h` tall, under a row of `cells`, `n` groups in it."""
+        for k, t in enumerate(ts):
+            self._put("t%d" % k, (t, t == cur, t == self._hand, j.edits if t[0] in ("pic", "stamp") else 0),
+                      self._face(j, t, cur), "surface")
+        words = j.words and ts and ts[0][0] not in ("num", "cpicked")
+        return [("g%d" % k, k < n) for k in range(GROUPS)] + [
+            ("tiles", [(("id", "p%d" % k), ("word", (j.word_of(t) or "") if words else ""),
+                        ("pic", ui.image.own("t%d" % k))) for k, t in enumerate(ts)]),
+            ("group", self.group), ("head", cells != ""), ("head_w", cells or "1*"),
+            ("fit", ("" if cells == "" else "58 " if self.tall else "38 ") + "1* 42"),
+            ("big", self._ver), ("cols", cols), ("card_h", h)]
+
+    def _sheet_vals(self, j, p):
+        """The pictures of a drawer, each tab a group, + new and, on Paint,
+        the bin beside them; or a stamp and the drawers it can move to."""
+        k = j.kinds()
+        v = j._drawers()
+        if p["kind"] == "move":
+            self._ver += 1
+            was = k.kind_of(p["key"])
+            return self._cards(j, [("moveto", d) for d in K.DRAWERS if d != was], None, 0, "1*", 2, 86) \
+                + [("num", True), ("has_new", False), ("has_bin", False), ("foot_bin", False)]
+        if p is not self._pick:
+            self._pick = p
+            cur = self._pictured(v)
+            v.drawer = k.kind_of(cur) if cur != K.ERASE else v.drawer
+            self._due_focus = "p0/take"
+            ts = self._stamps(j, v)
+            if cur in [t[1] for t in ts]:
+                self._due_focus = "p%d/take" % [t[1] for t in ts].index(cur)
+        self._n = len(K.DRAWERS)
+        self.group = K.DRAWERS.index(v.drawer)
+        ts = self._targets = self._stamps(j, v)
+        paint = j.tab == "paint"
+        self._drawer_pics(j, "group", v.drawer)
+        self._ver += 1
+        if paint:
+            live = k.can_delete(v.pic)
+            self._put("bin", live, self._art_of("trash", j.th["danger"] if live else j.th["ink_dim"]))
+        self._new_pic(j)
+        return self._cards(j, ts, (ts[0][0], self._pictured(v)) if ts else None, 3,
+                           "1* 1* 1* 46" + (" 46" if paint else ""), 4, 66) \
+            + [("num", False), ("has_new", True), ("has_bin", paint), ("foot_bin", False)]
+
+    @staticmethod
+    def _pictured(v):
+        return v.pic if v.TAB == "paint" else v.stamp
+
+    @staticmethod
+    def _stamps(j, v):
+        """Page `v`'s open drawer's stamps, as its targets."""
+        paint = v.TAB == "paint"
+        return [("pic" if paint else "stamp", key) for key in j.kinds().drawer(v.drawer, paint)]
+
+    def _drawer_pics(self, j, name, on):
+        """The three drawers' buttons, `name` and a number, `on` the open one."""
+        gen = (j.edits, j.kinds().sky_ink())
+        for n, d in enumerate(K.DRAWERS):
+            def draw(cv, w, h, d=d):
+                j.kinds().tab_look(cv, j.th, d, (0, 0, w, h))
+                if d == on:
+                    cv.rrect(0, 0, w, h, 4, None, j.th["value"], 3)
+            self._put("%s%d" % (name, n), (d == on, gen), draw)
+
+    def _new_pic(self, j):
+        live = j.kinds().room()
+
+        def draw(cv, w, h):
+            j._dashed(cv, (0, 0, w, h), j.th["border"], 1)
+            j.mark(cv, "plus", (0, 0, w, h), j.th["ink"] if live else j.th["border"])
+        self._put("new", live, draw)
+
+    def _art_of(self, name, ink):
+        return lambda cv, w, h: self.junior.pic(cv, name, (0, 0, w, h), ink)
 
     @staticmethod
     def _current(j, p):
@@ -796,6 +999,13 @@ class Small(PageHost, Layer):
                     cv.rrect(0, 0, w, h, 12, None, th["value"], 3)
             elif k == "ready":
                 j.musicview().ready_face(cv, th, t[1], r, j.pick["cur"], 1)
+            elif k in ("pic", "stamp", "moveto"):
+                f = th["selection"] if t == cur else th["surface_alt"]
+                cv.rrect(0, 0, w, h, 8, f, th["value"] if t == cur else th["border"], 1)
+                if k == "moveto":
+                    j.kinds().tab_look(cv, th, t[1], r)
+                else:
+                    j.kinds().look(cv, th, t[1], r, f)
             elif k == "clip":
                 j.musicview().clip_face(cv, th, t[1], r, j.pick["cur"], 1)
             else:
@@ -848,6 +1058,11 @@ class Small(PageHost, Layer):
     def draw_keys(self, cv, x, y, w, h):
         """The keys' strip, as the big Junior's (`_key_hints`)."""
         j = self.junior
+        if j.tab == "paint" and j.pick is None and self.sheet_ is None:
+            on = self._on_grid()
+            _ui.hints(cv, j.th, (x, y, w, h), ("confirm", "Paint" if on else "Pick", "back",
+                                               "Tools" if on else "Picture", "more", "Moy"), True, answer=False)
+            return
         items = ("confirm", "Pick", "back", "Close" if self.sheet_ or j.pick is not None else "Back", "more", "Moy")
         _ui.hints(cv, j.th, (x, y, w, h), items, True, answer=False)
 
@@ -856,6 +1071,12 @@ class Small(PageHost, Layer):
         j = self.junior
         p = j.pick
         th = j.th
+        if p is not None and p["kind"] == "move":
+            r = (x + w // 2 - 50, y, h, h)
+            cv.rrect(r[0], r[1], h, h, 8, th["surface_alt"], th["border"], 1)
+            j.kinds().look(cv, th, p["key"], r, th["surface_alt"])
+            j.mark(cv, "then", (x + w // 2 + 10, y, h, h), th["ink_dim"])
+            return
         if p is None or "hi" not in p:
             return
         t = ("counter", p["var"]) if p["kind"] == "cnum" else ("tile", p["strip"], p["tile"])
@@ -864,14 +1085,122 @@ class Small(PageHost, Layer):
         text = str(p["cur"])
         _big_text(cv, text, x + self.T + 36 - 12 * len(text), y + 7, 3, th["selection_ink"])
 
-    def draw_grow(self, cv, x, y, w, h):
-        """Grow's question: Junior's sprout, then the grown-ups' code."""
+    def draw_ask(self, cv, x, y, w, h):
+        """The question: Grow's, Junior's sprout, then the grown-ups' code;
+        a picture's in use, it and how many stand on the levels."""
         j = self.junior
         th = j.th
         my = y + h // 2
-        j._sprout(cv, (x + w // 4 - 32, my - 32, 64, 64), 6)
-        j.mark(cv, "then", (x + w // 2 - 24, my - 24, 48, 48), th["ink_dim"])
-        j.small(cv, "code", (x + w * 3 // 4 - 32, my - 32, 64, 64), th["ink"], 3)
+        if j.pick is None:
+            j._sprout(cv, (x + w // 4 - 32, my - 32, 64, 64), 6)
+            j.mark(cv, "then", (x + w // 2 - 24, my - 24, 48, 48), th["ink_dim"])
+            j.small(cv, "code", (x + w * 3 // 4 - 32, my - 32, 64, 64), th["ink"], 3)
+            return
+        n = j.pick["n"]
+        r = (x + w // 2 - (60 if n else 32), my - 32, 64, 64)
+        cv.rrect(r[0], r[1], 64, 64, 10, th["surface_alt"], th["border"], 1)
+        j.kinds().look(cv, th, j.pick["key"], r, th["surface_alt"])
+        if n:
+            _big_text(cv, "x%d" % n, x + w // 2 + 16, my - 12, 3, th["ink"])
+
+    # -- Paint ---------------------------------------------------------------------------
+
+    def _paint_vals(self, j):
+        pv = j.paintview()
+        pe = pv.editor()
+        th = j.th
+        back = pv.pic == K.PICTURE
+        on = {"pen": pv.tool == "pen", "fill": pv.tool == "fill", "erase": pv.tool == "erase",
+              "mirror": pe.mirror}
+        for z in SIZES:
+            on["pen%d" % z] = on["pen"] and pv.size == z
+        for key, name in (("ptool pen", "pencil"), ("ptool fill", "bucket"), ("ptool erase", "eraser"),
+                          ("mirror", "mirror")):
+            lit = on[key.split(" ")[-1]]
+            self._put(key, lit, self._art_of(name, th["selection_ink"] if lit else th["ink"]),
+                      "selection" if lit else "surface_alt")
+        for z in SIZES:
+            lit = on["pen%d" % z]
+            self._put("ptool pen %d" % z, lit, lambda cv, w, h, z=z, lit=lit: cv.circ(
+                w // 2, h // 2, 1 + z, th["selection_ink"] if lit else th["ink"]),
+                "selection" if lit else "surface_alt")
+        self._ver += 1
+
+        def pics(cv, w, h):
+            j.kinds().look(cv, th, pv.pic, (0, 0, w - 12, h), th["surface_alt"])
+            for k in range(4):
+                cv.rect(w - 11 + k, h // 2 - 2 + k, 8 - 2 * k, 1, th["ink"])
+        self._put("pics", (pv.pic, j.edits, pv.drawing), pics)
+        self._new_pic(j)
+        self._column(j)
+        return [("picture", back), ("swatch", 0 if pv.tool == "erase" else pe.color), ("grid", self._ver),
+                ("tray", self._ver)] + [("do_" + k, v) for k, v in on.items()]
+
+    def draw_grid(self, cv, x, y, w, h):
+        """The open page's grid in its canvas: on Paint the picture, as large
+        as whole pixels let it be, the keys' pixel on it."""
+        j = self.junior
+        th = j.th
+        pv = j.paintview()
+        W, H = pv._dims()
+        z = max(1, min((w - 2) // W, (h - 2) // H))
+        gx, gy = x + (w - W * z) // 2, y + (h - H * z) // 2
+        cv.rectb(gx - 1, gy - 1, W * z + 2, H * z + 2, th["border"])
+        if pv.pic == K.PICTURE:
+            pv.draw_picture(cv, gx, gy, z)
+        else:
+            pv.draw_sprite(cv, th, gx, gy, z, 1)
+        if self._on_grid():
+            _ui.cursor(cv, pv.cursor_rect())
+        if self._hand == ("grid",):
+            self._point(cv, (gx + W * z // 2, gy + H * z // 2, 24, 24))
+
+    def _on_grid(self):
+        pg = self.page
+        return self.junior.keys and pg is not None and pg._focus_key() == "grid"
+
+    def grid_press(self, ev):
+        """A finger on the grid: the page's own press, drag and release."""
+        j = self.junior
+        r = self.rect_of("grid")
+        g = j._grid()
+        x, y = r[0] + ev.x, r[1] + ev.y
+        if ev.kind == "down":
+            g.press(x, y)
+        elif ev.kind == "drag":
+            g.drag(x, y)
+        else:
+            self._let_go(j, g.release(x, y))
+        self.ws.mark_dirty()
+
+    @staticmethod
+    def _let_go(j, got):
+        if j.tab == "map":
+            j.stamp_at(got)
+        else:
+            j.did(got)
+
+    def grid_keys(self, i):
+        """The arrows on the grid move its cell, a held one runs on; past
+        its edge they go on over the page. A begins a stroke (`handle_input`
+        carries it on)."""
+        j = self.junior
+        if i.pressed("a") or i.pressed("run"):
+            j.paintview().pen_down()
+            self.ws.mark_dirty()
+            return True
+        return self._nudged(j, i)
+
+    def _nudged(self, j, i):
+        dx = i.steps("right") - i.steps("left")
+        dy = i.steps("down") - i.steps("up")
+        if not (dx or dy):
+            return False
+        fresh = i.pressed("left") or i.pressed("right") or i.pressed("up") or i.pressed("down")
+        if not j._grid().nudge(dy, dx, fresh) and fresh:
+            return False
+        self.ws.mark_dirty()
+        return True
 
     # -- what the page asks for ----------------------------------------------------------
 
@@ -884,7 +1213,15 @@ class Small(PageHost, Layer):
             j._home = t
         if t[0] == "moy":
             self._shut = None
-        j.tap(t)
+        if t[0] == "pics":
+            j.pick = {"kind": "pics", "strip": -1, "tile": -1}
+        elif t[0] == "bin" and was is not None and was["kind"] == "pics":
+            j.pick = None
+            j.tap(("pbin",))
+        else:
+            j.tap(t)
+            if t[0] in ("pic", "stamp"):
+                j.pick = None
         if t[0] == "moy":
             self._sync()
             if self._hand is not None and j.pick is None:
@@ -902,6 +1239,9 @@ class Small(PageHost, Layer):
         if t is not None and t[0] in ("tab", "undo"):
             self._due_focus = "tab_" + t[1] if t[0] == "tab" else "undo"
             return
+        if j.tab != "rules":
+            self._due_focus = "grid" if t == ("grid",) or j.tab != "paint" or self.tall else "pics"
+            return
         rid = "who" if t is None else "count" if t[0] in ("counter", "chow", "cnew") else \
             "new" if t[0] == "rule" else "r%d" % t[1] if t[0] in ("tile", "add") else "who"
         ts = [q[0] for q in self._row_of(j, rid)]
@@ -912,8 +1252,28 @@ class Small(PageHost, Layer):
     def picked(self, pid):
         self.take(self._targets[int(pid[1:])])
 
+    def do(self, arg):
+        """A button's target, its words by spaces (`_do`)."""
+        self.take(tuple([int(v) if v.isdigit() else v for v in arg.split(" ")]))
+
+    def new(self):
+        """+ new: a picture of the open drawer's kind."""
+        self.take(("new", self.junior._drawers().drawer))
+
+    def answer(self, yes):
+        """The question answered."""
+        if self.junior.pick is not None:
+            self.take(("delete", yes))
+        elif yes:
+            self.grow()
+        else:
+            self.sheet(None)
+
     def group_to(self, k):
         self.group = k
+        p = self.junior.pick
+        if p is not None and p["kind"] == "pics":
+            self.junior.tap(("drawer", K.DRAWERS[k]))
         self.ws.mark_dirty()
 
     def solid(self):
@@ -925,7 +1285,7 @@ class Small(PageHost, Layer):
 
     def sheet(self, name):
         self.junior.pick = None
-        self._due_focus = {"more": "sheet_play", "grow": "grow_no", None: "more"}[name]
+        self._due_focus = {"more": "sheet_play", "grow": "ask_no", None: "more"}[name]
         self.sheet_ = name
         self.ws.mark_dirty()
 
@@ -951,6 +1311,10 @@ class Small(PageHost, Layer):
         elif j.pick is not None:
             j.pick = None
             self._go(j._home)
+        elif j.tab == "paint":              # the picture and its tools
+            pv = j.paintview()
+            self.run("focus_to", "grid" if not self._on_grid() else "do/" + " ".join(
+                [str(v) for v in pv.tool_target()]))
         else:
             self.run("focus_to", "tab_" + j.tab if self._focus() in ("who", None) else "who")
         self.ws.mark_dirty()
@@ -971,10 +1335,20 @@ class Small(PageHost, Layer):
 
     def handle_input(self, i):
         j = self.junior_view()
+        if j.tab == "paint" and j.paintview().drawing:
+            # A down on the picture: a stroke, over the pixels the arrows cross
+            if i.held("a") or i.held("run"):
+                self._nudged(j, i)
+            else:
+                j._pen_up()
+            return True
         ch = getattr(i, "typed", 0) | 0x20
         if i.pressed("y") or ch == 0x6D:            # M: Moy
             j.keys = True
             self.take(("moy",))
+        elif j.tab == "paint" and j.pick is None and i.pressed("x"):
+            j.paintview().next_tool()
+            self.ws.mark_dirty()
         elif ch == 0x7A:                            # Z
             if s.can_undo:
                 self.take(("undo", False))
@@ -993,6 +1367,8 @@ class Small(PageHost, Layer):
     def handle_pointer(self, px, py, click):
         if click:
             j = self.junior_view()
+            if j._paint is not None and j._paint.drawing:
+                j._pen_up()
             j.keys = False
             j.hints.card = False
         PageHost.handle_pointer(self, px, py, click)
