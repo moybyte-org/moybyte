@@ -1199,15 +1199,17 @@ class EditorDesk(Layer):
 
     def _shows(self, c):
         """What part pane `c`'s page shows of what the pane `_BESIDE` names
-        it for edits: the code the blocks make, the palette's category and
-        (My Blocks' calls being the program's) its edit count."""
+        it for edits: the code the blocks make, the palette's category, mode
+        and search and (My Blocks' calls being the program's) its edit
+        count."""
         be = self.ws.block_ui.blocks_ed
         if be is None:
             return None
         if c == "made":
             return (id(be), be.rev)
-        cat = self.part_state.get("block cat", "actors")
-        return (id(be), cat, be.rev if cat == "myblocks" else 0)
+        st = self.part_state
+        cat = st.get("block cat", "actors")
+        return (id(be), cat, st.get("block mode"), st.get("block find"), be.rev if cat == "myblocks" else 0)
 
     def _part_body(self, c, body, dt):
         """Part pane `c`'s page on its body; where it is a `_BESIDE` pane,
