@@ -9,7 +9,7 @@
 //
 // Memory is shared, so what the sound CPU writes while the DSP is behind is
 // logged with its old value. If the DSP reads or writes there in the time it
-// owes, the writes are taken back and made again each at its cycle.
+// owes, those writes are taken back and made again each at its cycle.
 
 // Given: the cycles handed to the sound CPU so far (spc700.inc).
 static uint32 DspAt, TimersAt;  // those the DSP and the timers have done
@@ -38,6 +38,8 @@ static void MarkPages()
  if(writes) memcpy(Twice, EchoPage, sizeof(Twice));
  else memset(Twice, 0, sizeof(Twice));
  if(Control & 0x80) Twice[0xff] = 1;
+ Twice[0] |= 2;                 // the registers' page
+ SPC_CPU.Remap();
  EchoFrom = base[0];
  EchoMoves = base[0] != base[2] || base[1] != base[2] || (size[1] != size[3] && HGS.EchoOffset) || size[2] != size[3]
              || !HGS.EchoWriteDisable != !(Regs[GRA_FLG] & 0x20);
@@ -97,8 +99,7 @@ static int16 Echo[2][8 + BLOCK];                // the echo as it was read
 
 static INLINE int32 Clamp16(int32 v)
 {
- if(MDFN_UNLIKELY(v != (int16)v)) v = v < 0 ? -32768 : 32767;
- return v;
+ return v < -32768 ? -32768 : v > 32767 ? 32767 : v;    // an instruction on an ESP32-S3
 }
 
 static INLINE void Decode(DSP_Voice* v)
@@ -213,15 +214,13 @@ static void VoicesInit()
 }
 
 // What a voice plays at `at`, of the samples it has decoded.
-static INLINE int32 Between(const DSP_Voice* v, const unsigned at)
+static INLINE int32 Between(const int16* const rb, const unsigned at)
 {
- const int16* const rbp = &v->RB[(at >> 12) + v->RB_Pos];
+ const int16* const rbp = &rb[at >> 12];
  const int16* const imp = Imp[(at >> 4) & 0xFF];
  int32 s = ((rbp[0] * imp[0]) >> 11) + ((rbp[1] * imp[1]) >> 11) + ((rbp[2] * imp[2]) >> 11);
  s = sign_15_to_s16(s) + ((rbp[3] * imp[3]) >> 11);
- if(s < -16384) s = -16384;
- if(s > 16383) s = 16383;
- return s;
+ return s < -16384 ? -16384 : s > 16383 ? 16383 : s;
 }
 
 static INLINE void Block(DSP_Voice* v)
@@ -246,6 +245,53 @@ static bool More(DSP_Voice* v)
  if(v->BRR_Offs) return false;
  v->BRR_Addr += 9;
  return v->LoopReload = v->BRR_Header & 0x01;
+}
+
+// A voice with nothing but its envelope's rate and the end of what it has
+// decoded to look out for: from sample i on, to where that is over.
+struct Steady { unsigned i, at; int32 sample; bool ended; };
+template<bool echoes>
+static MDFN_HOT NO_INLINE void Play(DSP_Voice* const v, Steady& run, const unsigned n, const bool more, const unsigned pitch,
+                                    const int32 level, const uint32 mask, const uint32 compare, const int32 left, const int32 right)
+{
+ unsigned i = run.i, at = run.at;
+ int32 sample = run.sample;
+ const int16* rb = &v->RB[v->RB_Pos];
+ int32* sum = &Sums[0][i + 1];
+ const uint16* rate = &Rates[i];
+ enum { NEXT = BLOCK + 1 };
+
+ while(i < n && (*rate++ & mask) != compare)
+ {
+  sample = ((Between(rb, at) * level) >> 10) & ~1;
+  const int32 l = (sample * left) >> 7, r = (sample * right) >> 7;
+  sum[0] = Clamp16(sum[0] + l);
+  sum[NEXT] = Clamp16(sum[NEXT] + r);
+  if(echoes)
+  {
+   sum[2 * NEXT] = Clamp16(sum[2 * NEXT] + l);
+   sum[3 * NEXT] = Clamp16(sum[3 * NEXT] + r);
+  }
+  sum++;
+  i++;
+  if(at & 0x4000)
+  {
+   at &= 0x3FFF;
+   run.ended |= More(v);
+   if(i < n || more)
+   {
+    if(v->LoopReload) { Jump(v, 2); v->LoopReload = false; }
+    Block(v);
+   }
+   rb = &v->RB[v->RB_Pos];
+   at += pitch;
+   if((v->BRR_Header & 0x3) == 0x01) break;
+  }
+  else at += pitch;
+ }
+ run.i = i;
+ run.at = at;
+ run.sample = sample;
 }
 
 // One voice over n samples. `odd` is that a key is pressed or let go in it,
@@ -292,7 +338,7 @@ static MDFN_HOT void Voice(const unsigned num, const unsigned n, const bool odd)
  // sample voice 0 has read the registers for.
  while(i < n && (odd || fill != 12 || !(num | i)))
  {
-  sample = e.level ? (((noisy ? Noise[i] : Between(v, at)) * e.level) >> 10) & ~1 : 0;
+  sample = e.level ? (((noisy ? Noise[i] : Between(&v->RB[v->RB_Pos], at)) * e.level) >> 10) & ~1 : 0;
   if((v->BRR_Header & 0x3) == 0x01) { e.level = 0; e.phase = ADSR_PHASE_RELEASE; }
   if(pressed)
   {
@@ -361,9 +407,20 @@ static MDFN_HOT void Voice(const unsigned num, const unsigned n, const bool odd)
   i++;
   if(bent && i < n) pitch = base + (((Before[i] >> 5) * (int32)base) >> 10);
  };
+ const bool steady = !(bent | noisy | follows | off);
  while(i < n && (e.level || e.phase != ADSR_PHASE_RELEASE))
  {
-  sample = (((noisy ? Noise[i] : Between(v, at)) * e.level) >> 10) & ~1;
+  if(steady && e.phase != ADSR_PHASE_RELEASE && !e.fresh && (v->BRR_Header & 0x3) != 0x01)
+  {
+   Steady run = { i, at, sample, false };
+   (echoes ? Play<true> : Play<false>)(v, run, n, !num, pitch, e.level, e.mask, e.compare, left, right);
+   i = run.i;
+   at = run.at;
+   sample = run.sample;
+   ended |= run.ended;
+   if(i == n) break;
+  }
+  sample = (((noisy ? Noise[i] : Between(&v->RB[v->RB_Pos], at)) * e.level) >> 10) & ~1;
   if((v->BRR_Header & 0x3) == 0x01) { e.level = 0; e.phase = ADSR_PHASE_RELEASE; }
   if(e.phase == ADSR_PHASE_RELEASE) e.Release();
   else if(MDFN_UNLIKELY(!e.Waits(Rates[i]))) e.Step(Rates[i]);
@@ -508,13 +565,15 @@ static MDFN_HOT void Samples(const unsigned n, const bool odd)
 // ---- Catching up ----
 
 struct Range { uint16 from, size; };
-static Range Reach[8 * 13];     // what the voices may read
+static Range Reach[8 * 13 + 64];        // what the voices may read
 static unsigned Reaches;
+static Range Entry[8 * 4];      // the directory's entries of it, and the size of what each leads to
+static unsigned Entries;
 
 static void Reached(unsigned n)
 {
  const unsigned bent = HGS.Latch_PMON | Regs[GRA_PMON], keyed = HGS.IKON | HGS.Latch_IKON;
- Reaches = 0;
+ Reaches = Entries = 0;
  for(unsigned num = 0; num < 8; num++)
  {
   const DSP_Voice* const v = &Voices[num];
@@ -537,6 +596,7 @@ static void Reached(unsigned n)
     if(s && v->Latch_SRCN == reg[VRO_SRCN]) break;
     const uint16 at = ((d ? Regs[GRA_DIR] : HGS.Latch_DIR) << 8) + ((s ? reg[VRO_SRCN] : v->Latch_SRCN) << 2);
     Reach[Reaches++] = { at, 4 };
+    Entry[Entries++] = { at, (uint16)size };
     for(unsigned k = 0; k < 4; k += 2)
      Reach[Reaches++] = { (uint16)(APURAM[(uint16)(at + k)] | APURAM[(uint16)(at + k + 1)] << 8), (uint16)size };
    }
@@ -549,26 +609,48 @@ static bool Crosses()
 {
  for(unsigned r = 0; r < Reaches; r++)
   for(unsigned p = Reach[r].from >> 8, last = (Reach[r].from + Reach[r].size - 1) >> 8; p <= last; p++)
-   if(Twice[(uint8)p]) return true;
+   if(Twice[(uint8)p] & 1) return true;
  return false;
 }
 
-// Whether the DSP may touch what the sound CPU has written since.
-static bool Touched()
+// The log less the writes the DSP cannot tell from their having been there all
+// along; false: too many for that.
+static bool Sift()
 {
  uint8 page[256];
  memcpy(page, EchoPage, sizeof(page));
+ // An entry of the directory that was written has led elsewhere before.
+ for(unsigned e = 0; e < Entries; e++)
+ {
+  const uint16 from = Entry[e].from;
+  uint8 b[4];
+  bool was = false;
+  for(unsigned k = 0; k < e; k++) was |= Entry[k].from == from && Entry[k].size >= Entry[e].size;
+  if(was) continue;
+  for(unsigned k = 0; k < 4; k++) b[k] = APURAM[(uint16)(from + k)];
+  for(unsigned i = Logged; i--; )
+  {
+   const unsigned k = (uint16)(Log[i].where - from);
+   if(MDFN_LIKELY(k >= 4)) continue;
+   if(Reaches == sizeof(Reach) / sizeof(Reach[0])) return false;
+   b[k] = Log[i].other;
+   Reach[Reaches++] = { (uint16)(b[k & 2] | b[k | 1] << 8), Entry[e].size };
+  }
+ }
  for(unsigned r = 0; r < Reaches; r++)
   for(unsigned p = Reach[r].from >> 8, last = (Reach[r].from + Reach[r].size - 1) >> 8; p <= last; p++) page[(uint8)p] |= 2;
+ unsigned n = 0;
  for(unsigned i = 0; i < Logged; i++)
  {
   const uint16 at = Log[i].where;
   const uint8 is = page[at >> 8];
   if(MDFN_LIKELY(!is)) continue;
-  if((is & 1) && (EchoMoves || (uint16)(at - EchoFrom) < EchoSize)) return true;
-  if(is & 2) for(unsigned r = 0; r < Reaches; r++) if((uint16)(at - Reach[r].from) < Reach[r].size) return true;
+  bool told = (is & 1) && (EchoMoves || (uint16)(at - EchoFrom) < EchoSize);
+  if(is & 2) for(unsigned r = 0; r < Reaches && !told; r++) told = (uint16)(at - Reach[r].from) < Reach[r].size;
+  if(told) Log[n++] = Log[i];
  }
- return false;
+ Logged = n;
+ return true;
 }
 
 static void DspTo(const uint32 to, const bool single)
@@ -595,24 +677,20 @@ static void Swap(unsigned i)
 
 static MDFN_HOT NO_INLINE void DspRun(const uint32 now)
 {
+ PART(PART_DSP);
  const unsigned n = (now - DspAt) >> 5;
  const bool writes = !HGS.EchoWriteDisable || !(Regs[GRA_FLG] & 0x20);
- bool single = false, again = Logged != 0;
+ bool single = writes;
  if(n > 1 && (Logged || writes))
  {
   Reached(n + 2);
-  single = writes && Crosses();
-  again = Logged && Touched();
+  if(!Logged || Sift()) single = writes && Crosses();
  }
- if(again)
+ for(unsigned i = Logged; i--; ) Swap(i);
+ for(unsigned i = 0; i < Logged; i++)
  {
-  for(unsigned i = Logged; i--; ) Swap(i);
-  for(unsigned i = 0; i < Logged; i++)
-  {
-   DspTo(Log[i].at, writes);
-   Swap(i);
-  }
-  single = writes;
+  DspTo(Log[i].at, single);
+  Swap(i);
  }
  Logged = 0;
  DspTo(now, single);

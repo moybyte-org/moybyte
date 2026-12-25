@@ -30,13 +30,26 @@ static uint16 Colors[256];      // the palette so
 static uint32 Parts[256];       // and its three parts apart
 static int ShadeOf = -1;
 static ObjLines Objs;
+static uint32 TilesTold = 1;    // the writes to the VRAM (Kept)
 
 // A colour's three parts apart, a bit's room over each.
 enum : uint32 { APART = 0x03e07c1f, ROOM = 0x04008020 };
 static INLINE uint32 Apart(uint32 c) { return (c | c << 16) & APART; }
 
+// The palette's colours with the fixed one: `With` of those that `WithOf` says
+// were worked out since it, the palette or the math last changed.
+static uint16 With[2][256];     // halved or not
+static uint16 WithOf[2][256];
+static uint32 WithWhat;
+static uint16 WithNow = 1;
+static void WithNew(void)
+{
+ if(!++WithNow) { memset(WithOf, 0, sizeof WithOf); WithNow = 1; }
+}
+
 static INLINE void LinesColor(unsigned i)
 {
+ WithNew();
  const uint32 c = CGRAM[i];
  Parts[i] = Apart(c);
  if(ShadeOf >= 0) Colors[i] = Shade[0][c & 31] | Shade[1][c >> 5 & 31] | Shade[2][c >> 10 & 31];
@@ -55,6 +68,7 @@ static void LinesForget(void)
    }
  ShadeOf = -1;
  Objs.Known = false;
+ TilesTold++;
 }
 
 static void SetShade(void)
@@ -163,86 +177,38 @@ static INLINE unsigned MapAt(unsigned sc, unsigned bits, unsigned x, unsigned y)
  return VRAM[adr & 0x7FFF];
 }
 
-// A background's line into a strip for each priority; a bit for each there is.
-// `offs`: the modes where a column has an offset of its own, by the words of
-// background 3's map.
-template<bool offs>
-static unsigned DrawTiles(unsigned n, unsigned depth, Strip strips[2])
+// A tile's row of eight dots: the bits of its planes at p, each dot with the
+// palette `pal`, into the strip of its priority.
+struct Put
 {
- const unsigned bits = BGMode & (0x10 << n) ? 4 : 3, sc = BGSC[n];
- const unsigned chars = (BGNBA[n >> 1] >> ((n & 1) * 4) & 0xF) << 12;
- const unsigned line = scanline - (Mosaic >> n & 1 ? MosaicYOffset : 0);
- unsigned x = BGHOFS[n], y = line + BGVOFS[n], used = 0;
- // the first dot's word, and the bits the tiles are off a word's edge
- unsigned at = 2 - ((x & 7) + 3) / 4;
- const unsigned shift = (0 - x & 3) * 8, count = x & 7 ? 33 : 32;
- const unsigned words = depth * 4, first = (BGMode & 7) == 0 ? 32 * n : 0;
- // the map's row, which stays but for the columns' own offsets
- unsigned map = 0;
- if(!offs)
+ Strip* strips;
+ unsigned used, shift;
+ template<unsigned depth>
+ INLINE void Tile(const uint16* p, unsigned flip, unsigned prio, unsigned pal, unsigned at)
  {
-  map = ((sc & 0xFC) << 8) + ((y >> bits & 31) << 5);
-  if((y >> bits & 32) && (sc & 2)) map += sc & 1 ? 0x800 : 0x400;
- }
- const unsigned wide = sc & 1 ? 0x400 : 0;
- for(unsigned c = 0; c < count; c++, x += 8, at += 2)
- {
-  unsigned tile;
-  if(offs)
+  const uint32 (* const sp)[2] = Spread[flip];
+  const unsigned p1 = p[0], p2 = depth > 2 ? p[8] : 0;
+  unsigned any = p1 | p2, p3 = 0, p4 = 0;
+  if(depth == 8) { p3 = p[16]; p4 = p[24]; any |= p3 | p4; }
+  if(!any) return;
+  uint32 l = sp[p1 & 255][0] | sp[p1 >> 8][0] << 1, r = sp[p1 & 255][1] | sp[p1 >> 8][1] << 1;
+  if(depth > 2)
   {
-   if(c)
-   {
-    const unsigned b3 = BGMode & 0x40 ? 4 : 3, ox = BGHOFS[2] + (c - 1) * 8, oy = BGVOFS[2];
-    const unsigned o = MapAt(BGSC[2], b3, ox, oy);
-    unsigned h = o, v;
-    if((BGMode & 7) == 4) { v = o & 0x8000 ? o : 0; h = o & 0x8000 ? 0 : o; }
-    else v = MapAt(BGSC[2], b3, ox, oy + 8);
-    x = (h & (0x2000 << n) ? h : BGHOFS[n]) + c * 8;
-    y = line + (v & (0x2000 << n) ? v : BGVOFS[n]);
-   }
-   tile = MapAt(sc, bits, x, y);
+   l |= sp[p2 & 255][0] << 2 | sp[p2 >> 8][0] << 3;
+   r |= sp[p2 & 255][1] << 2 | sp[p2 >> 8][1] << 3;
   }
-  else tile = VRAM[(map + (x >> bits & 31) + (x >> bits & 32 ? wide : 0)) & 0x7FFF];
-  unsigned num = tile;
-  if(bits == 4)
+  if(depth == 8)
   {
-   if(!(x & 8) != !(tile & 0x4000)) num += 1;
-   if(!(y & 8) != !(tile & 0x8000)) num += 16;
+   l |= sp[p3 & 255][0] << 4 | sp[p3 >> 8][0] << 5 | sp[p4 & 255][0] << 6 | sp[p4 >> 8][0] << 7;
+   r |= sp[p3 & 255][1] << 4 | sp[p3 >> 8][1] << 5 | sp[p4 & 255][1] << 6 | sp[p4 >> 8][1] << 7;
   }
-  const uint16* const p = &VRAM[(chars + (num & 0x3FF) * words + (tile & 0x8000 ? 7 - (y & 7) : y & 7)) & 0x7FFF];
-  const uint32 (* const sp)[2] = Spread[tile >> 14 & 1];
-  const unsigned p1 = p[0];
-  uint32 l, r, pal = 0;
-  if(depth == 2)
+  else if(pal)
   {
-   if(!p1) continue;
-   l = sp[p1 & 255][0] | sp[p1 >> 8][0] << 1;
-   r = sp[p1 & 255][1] | sp[p1 >> 8][1] << 1;
-   pal = first + ((tile & 0x1C00) >> 8);
+   const uint32* const is = sp[(any | any >> 8) & 255];
+   l |= is[0] * pal;
+   r |= is[1] * pal;
   }
-  else
-  {
-   const unsigned p2 = p[8];
-   if(depth == 4 && !(p1 | p2)) continue;
-   l = sp[p1 & 255][0] | sp[p1 >> 8][0] << 1 | sp[p2 & 255][0] << 2 | sp[p2 >> 8][0] << 3;
-   r = sp[p1 & 255][1] | sp[p1 >> 8][1] << 1 | sp[p2 & 255][1] << 2 | sp[p2 >> 8][1] << 3;
-   if(depth == 4) pal = (tile & 0x1C00) >> 6;
-   else
-   {
-    const unsigned p3 = p[16], p4 = p[24];
-    l |= sp[p3 & 255][0] << 4 | sp[p3 >> 8][0] << 5 | sp[p4 & 255][0] << 6 | sp[p4 >> 8][0] << 7;
-    r |= sp[p3 & 255][1] << 4 | sp[p3 >> 8][1] << 5 | sp[p4 & 255][1] << 6 | sp[p4 >> 8][1] << 7;
-    if(!(l | r)) continue;
-   }
-  }
-  if(pal)
-  {
-   pal *= ONES;
-   l |= pal & Filled(l);
-   r |= pal & Filled(r);
-  }
-  const unsigned prio = tile >> 13 & 1;
-  if(!(used >> prio & 1))
+  if(MDFN_UNLIKELY(!(used >> prio & 1)))
   {
    used |= 1u << prio;
    memset(&strips[prio], 0, sizeof strips[prio]);
@@ -256,7 +222,106 @@ static unsigned DrawTiles(unsigned n, unsigned depth, Strip strips[2])
   }
   else { w[0] = l; w[1] = r; }
  }
- return used;
+};
+
+// Where the dots of a tile of the map are: its first row's word, and what turns
+// a line's row over.
+static INLINE unsigned TileAt(unsigned tile, unsigned bits, unsigned depth, unsigned chars, unsigned x, unsigned y)
+{
+ unsigned num = tile;
+ if(bits == 4)
+ {
+  if(!(x & 8) != !(tile & 0x4000)) num += 1;
+  if(!(y & 8) != !(tile & 0x8000)) num += 16;
+ }
+ return (chars + (num & 0x3FF) * depth * 4) & 0x7FFF;
+}
+static INLINE unsigned TilePal(unsigned tile, unsigned depth, unsigned first)
+{
+ return depth == 2 ? first + ((tile & 0x1C00) >> 8) : depth == 4 ? (tile & 0x1C00) >> 6 : 0;
+}
+
+// The tiles eight lines of a background are made of, but for the empty ones:
+// kept for as long as the lines are, and nothing is written to the VRAM.
+struct Cell { uint16 from; uint8 col, turn, flip, prio, pal, spare; };
+struct Cells { uint32 what, where, told; unsigned count; Cell cell[33]; };
+static Cells Kept[4];
+
+static NO_INLINE void FindCells(Cells* const k, unsigned sc, unsigned bits, unsigned chars, unsigned depth, unsigned first, unsigned x, unsigned y)
+{
+ // the map's row
+ unsigned map = ((sc & 0xFC) << 8) + ((y >> bits & 31) << 5);
+ if((y >> bits & 32) && (sc & 2)) map += sc & 1 ? 0x800 : 0x400;
+ const unsigned wide = sc & 1 ? 0x400 : 0;
+ Cell* c = k->cell;
+ for(unsigned col = 0; col < 33; col++, x += 8)
+ {
+  const unsigned tile = VRAM[(map + (x >> bits & 31) + (x >> bits & 32 ? wide : 0)) & 0x7FFF];
+  const unsigned from = TileAt(tile, bits, depth, chars, x, y);
+  const uint16* p = &VRAM[from];
+  const uint16* const end = p + depth * 4;
+  while(p != end && !*p) p++;
+  if(p == end) continue;
+  *c++ = { (uint16)from, (uint8)col, (uint8)(tile & 0x8000 ? 7 : 0), (uint8)(tile >> 14 & 1), (uint8)(tile >> 13 & 1), (uint8)TilePal(tile, depth, first), 0 };
+ }
+ k->count = c - k->cell;
+}
+
+template<unsigned depth>
+static NO_INLINE unsigned PutCells(const Cells* const k, unsigned y, unsigned at, unsigned shift, unsigned count, Strip strips[2])
+{
+ Put put = { strips, 0, shift };
+ const Cell* c = k->cell;
+ for(const Cell* const end = c + k->count; c != end && c->col < count; c++)
+  put.Tile<depth>(&VRAM[c->from + (y ^ c->turn)], c->flip, c->prio, c->pal, at + 2 * c->col);
+ return put.used;
+}
+
+// A background's line into a strip for each priority; a bit for each there is.
+static unsigned DrawTiles(unsigned n, unsigned depth, bool offs, Strip strips[2])
+{
+ const unsigned bits = BGMode & (0x10 << n) ? 4 : 3, sc = BGSC[n];
+ const unsigned chars = (BGNBA[n >> 1] >> ((n & 1) * 4) & 0xF) << 12;
+ const unsigned line = scanline - (Mosaic >> n & 1 ? MosaicYOffset : 0);
+ unsigned x = BGHOFS[n], y = line + BGVOFS[n];
+ // the first dot's word, and the bits the tiles are off a word's edge
+ unsigned at = 2 - ((x & 7) + 3) / 4;
+ const unsigned shift = (0 - x & 3) * 8, count = x & 7 ? 33 : 32;
+ const unsigned first = (BGMode & 7) == 0 ? 32 * n : 0;
+ if(!offs)
+ {
+  Cells* const k = &Kept[n];
+  const uint32 what = sc | bits << 8 | depth << 12 | chars << 4 | first << 20, where = (x >> 3 & 127) | (y >> 3 & 127) << 8;
+  if(k->told != TilesTold || k->what != what || k->where != where)
+  {
+   FindCells(k, sc, bits, chars, depth, first, x, y);
+   k->what = what; k->where = where; k->told = TilesTold;
+  }
+  return depth == 2 ? PutCells<2>(k, y & 7, at, shift, count, strips) : depth == 4 ? PutCells<4>(k, y & 7, at, shift, count, strips)
+                    : PutCells<8>(k, y & 7, at, shift, count, strips);
+ }
+ // The modes where a column has an offset of its own, by the words of
+ // background 3's map.
+ Put put = { strips, 0, shift };
+ for(unsigned c = 0; c < count; c++, x += 8, at += 2)
+ {
+  if(c)
+  {
+   const unsigned b3 = BGMode & 0x40 ? 4 : 3, ox = BGHOFS[2] + (c - 1) * 8, oy = BGVOFS[2];
+   const unsigned o = MapAt(BGSC[2], b3, ox, oy);
+   unsigned h = o, v;
+   if((BGMode & 7) == 4) { v = o & 0x8000 ? o : 0; h = o & 0x8000 ? 0 : o; }
+   else v = MapAt(BGSC[2], b3, ox, oy + 8);
+   x = (h & (0x2000 << n) ? h : BGHOFS[n]) + c * 8;
+   y = line + (v & (0x2000 << n) ? v : BGVOFS[n]);
+  }
+  const unsigned tile = MapAt(sc, bits, x, y), pal = TilePal(tile, depth, first);
+  const uint16* const p = &VRAM[TileAt(tile, bits, depth, chars, x, y) + (tile & 0x8000 ? 7 - (y & 7) : y & 7)];
+  if(depth == 2) put.Tile<2>(p, tile >> 14 & 1, tile >> 13 & 1, pal, at);
+  else if(depth == 4) put.Tile<4>(p, tile >> 14 & 1, tile >> 13 & 1, pal, at);
+  else put.Tile<8>(p, tile >> 14 & 1, tile >> 13 & 1, 0, at);
+ }
+ return put.used;
 }
 
 // Mode 7: one tile map turned and scaled. `ext`: its colours' top bit is the
@@ -351,8 +416,7 @@ static void DrawLayers(unsigned on, Layers* l)
  else for(unsigned n = 0; n < 4; n++)
  {
   if(!Depths[mode][n] || !(on >> n & 1)) continue;
-  l->used[n] = mode == 2 || mode == 4 ? DrawTiles<true>(n, Depths[mode][n], l->bg[n])
-                                      : DrawTiles<false>(n, Depths[mode][n], l->bg[n]);
+  l->used[n] = DrawTiles(n, Depths[mode][n], mode == 2 || mode == 4, l->bg[n]);
  }
  const unsigned size = (Mosaic >> 4) + 1;
  for(unsigned n = 0; size > 1 && n < 4; n++)
@@ -443,7 +507,18 @@ static INLINE void Out(uint16* out, unsigned a, unsigned b, unsigned c, unsigned
 template<bool subtract, bool half>
 static void Mix(const uint32* main, const uint32* math, const uint32* sub, const uint32* win, uint16* out)
 {
- const uint32 fixed = Apart(FixedColor);
+ const uint32 fixed = Apart(FixedColor), what = FixedColor | subtract << 16;
+ if(what != WithWhat) { WithWhat = what; WithNew(); }
+ const unsigned now = WithNow;
+ auto with = [&](const unsigned c, const bool halved) __attribute__((always_inline)) -> unsigned
+ {
+  if(MDFN_UNLIKELY(WithOf[halved][c] != now))
+  {
+   With[halved][c] = Mixed(Parts[c], fixed, subtract, halved);
+   WithOf[halved][c] = now;
+  }
+  return With[halved][c];
+ };
  const unsigned black = CGWSEL >> 6 & 3, no = CGWSEL >> 4 & 3;  // 1 outside the window, 2 in it, 3 all
  uint32 pm = ~0u, pt = ~0u, ps = 0, pw = 0;
  for(unsigned k = 0; k < WORDS; k++, out += 4)
@@ -469,12 +544,30 @@ static void Mix(const uint32* main, const uint32* math, const uint32* sub, const
    const bool d = dark >> (i * 8) & 1;
    if(!(t & 1)) { out[i] = d ? 0 : Colors[m & 255]; continue; }
    const uint32 c = d ? 0 : Parts[m & 255];
-   if(!sub) out[i] = half && !d ? Mixed(c, fixed, subtract, true) : Mixed(c, fixed, subtract, false);
-   else if(!(s & 255)) out[i] = Mixed(c, fixed, subtract, false);
+   if(!sub || !(s & 255)) out[i] = d ? Mixed(0, fixed, subtract, false) : with(m & 255, half && !sub);
    else out[i] = half && !d ? Mixed(c, Parts[s & 255], subtract, true) : Mixed(c, Parts[s & 255], subtract, false);
   }
  }
 }
+
+#ifdef FAUST_WIDE
+// A console's whole frame, FAUST_WIDE dots a line: the picture's are 8:7 wide,
+// so its 256 are 292 in the middle, by nearest.
+static uint16 WideDots[256];
+static void Widen(uint16* frame, unsigned line)
+{
+ uint16* to = frame + line * FAUST_WIDE + (FAUST_WIDE - 292) / 2;
+ const uint16 *from = WideDots, *const end = WideDots + 256;
+ unsigned over = 0;
+ while(from != end)
+ {
+  const unsigned c = *from++;
+  *to++ = c;
+  over += 292 - 256;
+  if(over >= 256) { over -= 256; *to++ = c; }
+ }
+}
+#endif
 
 // Whether this line is one of ours.
 static INLINE bool LinesTake(void)

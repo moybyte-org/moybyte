@@ -43,6 +43,7 @@ void faust_pad(int port, unsigned buttons)
 
 int faust_frame(uint16_t *pic, int16_t *sound)
 {
+ PART(PART_CPU);
  if(pic) PPU_MTRENDER::MTIF_Picture(pic);
  Spec.skip = !pic;
  Spec.SoundBuf = sound;

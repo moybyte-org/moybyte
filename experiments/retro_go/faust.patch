@@ -1,22 +1,451 @@
 diff --git a/mednafen/snes_faust/Core65816.h b/mednafen/snes_faust/Core65816.h
-index 79305f4..7a34c76 100644
+index 79305f4..edc71ce 100644
 --- a/mednafen/snes_faust/Core65816.h
 +++ b/mednafen/snes_faust/Core65816.h
-@@ -159,6 +159,9 @@ class Core65816
+@@ -21,12 +21,12 @@
+ 
+ struct CPU_Misc;
+ 
+-class Core65816
++// In the CPU_Misc it works on, at its start.
++#define cpum ((CPU_Misc*)this)
++
++class __attribute__((may_alias)) Core65816
+ {
+  public:
+- Core65816() MDFN_COLD;
+- ~Core65816() MDFN_COLD;
+-
+  void Power(void) MDFN_COLD;
+  void Reset(void) MDFN_COLD;
+ 
+@@ -48,23 +48,8 @@ class Core65816
+   C_FLAG = 0x01,
+  };
+ 
+- union
+- {
+-  struct
+-  {
+-#ifdef MSB_FIRST
+-   uint8 PCPBRDummy;
+-   uint8 PBR;
+-   uint16 PC;
+-#else
+-   uint16 PC;
+-   uint8 PBR;
+-   uint8 PCPBRDummy;
+-#endif
+-  };
+-  uint32 PCPBR;
+- };
+  uint32 DBRSL16;
++ uint32 PBRSL16;
+ 
+  uint16 S;
+  uint16 D;
+@@ -97,33 +82,48 @@ class Core65816
+  }
+ 
+  uint16 X, Y;
+- uint8 P;
++ uint8 P;       // but for the three below
+  bool E;
+ 
+-#ifdef ARCH_X86
+- struct
++ // N is Negative's bit 15, Z that Zero is 0, C that Carry is not (0 or 1).
++ uint32 Negative, Zero, Carry;
++
++ typedef void (*OpFunc)(Core65816*);
++ const OpFunc* Ops;     // those of the M and X flags
++
++ INLINE uint32 GetP(void) const
+  {
+-  INLINE void operator=(CPU_Misc* arg)
+-  {
+-  }
++  return (P & ~(N_FLAG | Z_FLAG | C_FLAG)) | ((Negative >> 8) & N_FLAG) | (Zero ? 0 : Z_FLAG) | Carry;
++ }
++ void SetP(uint8 v);
+ 
+-  INLINE operator CPU_Misc*()
+-  {
+-   MDFN_HIDE extern CPU_Misc CPUM;
+-   return &CPUM;
+-  }
++ // The PC, and with its bank. They move with the code read.
++ INLINE uint16 PC(void) { return cpum->CodeAt - (const uint8*)cpum->CodeLess; }
++ INLINE uint32 PCPBR(void) { return PBRSL16 | PC(); }
++ void Go(uint16 pc);            // elsewhere in the bank
++ void Point(uint32 pcpbr);      // anywhere
++ void Seat(void);
+ 
+-  INLINE CPU_Misc* operator->()
+-  {
+-   MDFN_HIDE extern CPU_Misc CPUM;
+-   return &CPUM;
+-  }
+- } cpum;
+-#else
+- CPU_Misc* cpum;
+-#endif
++ INLINE uint32 Op8(void)
++ {
++  const uint32 v = *cpum->CodeAt++;
++  cpum->timestamp += cpum->CodeCycles;
++  cpum->mdr = v;
++  return v;
++ }
++ INLINE uint32 Op16(void)
++ {
++  const uint32 v = CPU_Misc::Two(cpum->CodeAt);
++  cpum->CodeAt += 2;
++  cpum->timestamp += 2 * cpum->CodeCycles;
++  cpum->mdr = v >> 8;
++  return v;
++ }
+ 
+  void SampleIRQ(void);
++ enum Before { NOTHING, INSTEAD, SEATED };
++ Before Interrupted(void);
++ void Run(void);
+ 
+  template<uint8 opcode, typename M_type, typename X_type>
+  void RunInstruction(void);
+@@ -158,7 +158,9 @@ class Core65816
+  //private:
  
   uint16 VecRead(uint32 addr);
-  uint8 OpRead(uint32 addr);
-+ uint16 OpRead16(void);
+- uint8 OpRead(uint32 addr);
 + void Again(void);
 + void Round(void);
++ void Counted(void);
  
   template<typename T> void SetZN(const T arg);
   template<typename T> void Push(T arg);
 diff --git a/mednafen/snes_faust/Core65816.inc b/mednafen/snes_faust/Core65816.inc
-index 59ff2b7..b2f2486 100644
+index 59ff2b7..b9c8a04 100644
 --- a/mednafen/snes_faust/Core65816.inc
 +++ b/mednafen/snes_faust/Core65816.inc
-@@ -449,10 +449,7 @@ INLINE uint32 Core65816::GetEA_AB(void)
+@@ -19,29 +19,11 @@
+ ** 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
+ 
+-Core65816::Core65816()
+-{
+- PCPBRDummy = 0x00;
+-}
+-
+-Core65816::~Core65816()
+-{
+-
+-
+-}
+-
+-//
+-//
+-//
+ template<typename T>
+ INLINE void Core65816::SetZN(T arg)
+ {
+- P &= ~(Z_FLAG | N_FLAG);
+-
+- if(!arg)
+-  P |= Z_FLAG;
+-
+- P |= (arg >> ((sizeof(T) - 1) * 8)) & N_FLAG;
++ Zero = arg;
++ Negative = (uint32)arg << (16 - sizeof(T) * 8);
+ }
+ 
+ template<typename T>
+@@ -49,6 +31,18 @@ INLINE void Core65816::Push(T arg)
+ {
+  if(sizeof(T) == 2)
+  {
++  const uint16 at = S - 1;
++  const CPU_Misc::PlainBlock* const b = &cpum->Plain[at / CPU_Misc::BLOCK];
++
++  if(MDFN_LIKELY(b->Write && at % CPU_Misc::BLOCK != CPU_Misc::BLOCK - 1))
++  {
++   cpum->mdr = arg;
++   cpum->Doings++;
++   cpum->timestamp += 2 * b->Cycles;
++   CPU_Misc::Two((uint8*)(b->Write + at), arg);
++   S -= 2;
++   return;
++  }
+   MemWrite<uint8>(S, arg >> 8);
+   S--;
+  }
+@@ -63,6 +57,12 @@ INLINE T Core65816::Pull(void)
+  T ret = 0;
+ 
+  S++;
++ if(sizeof(T) == 2 && S != 0xFFFF)
++ {
++  ret = MemRead<uint16>(S);
++  S++;
++  return ret;
++ }
+  ret |= MemRead<uint8>(S);
+ 
+  if(sizeof(T) == 2)
+@@ -88,16 +88,15 @@ INLINE void Core65816::ISequence(unsigned which)
+   case ISEQ_IRQ: vecaddr = 0xFFEE; break;
+  }
+ 
+- Push<uint8>(PBR);
+- Push<uint16>(PC);
+- Push<uint8>(P);
++ Push<uint8>(PBRSL16 >> 16);
++ Push<uint16>(PC());
++ Push<uint8>(GetP());
+ 
+  P = (P & ~D_FLAG) | I_FLAG;
+- PBR = 0x00;
+- PC = VecRead(vecaddr);
++ Point(VecRead(vecaddr));
+  BranchOccurred(which);
+ 
+- SNES_DBG("[CPU] ISeq %u: %04x\n", which, PC);
++ SNES_DBG("[CPU] ISeq %u: %04x\n", which, PC());
+ }
+ 
+ //
+@@ -106,9 +105,8 @@ INLINE void Core65816::ISequence(unsigned which)
+ 
+ INLINE void Core65816::Instr_BRK(void)
+ {
+- OpRead(PCPBR);
+- PC++;
+- OpRead(PCPBR);
++ Op8();
++ MemRead<uint8>(PCPBR());
+ 
+  ISequence(ISEQ_BRK);
+  SampleIRQ();
+@@ -116,9 +114,8 @@ INLINE void Core65816::Instr_BRK(void)
+ 
+ INLINE void Core65816::Instr_COP(void)
+ {
+- OpRead(PCPBR);
+- PC++;
+- OpRead(PCPBR);
++ Op8();
++ MemRead<uint8>(PCPBR());
+ 
+  ISequence(ISEQ_COP);
+  SampleIRQ();
+@@ -131,8 +128,7 @@ INLINE void Core65816::Instr_NOP(void)
+ 
+ INLINE void Core65816::Instr_WDM(void)
+ {
+- OpRead(PCPBR);
+- PC++;
++ Op8();
+ }
+ 
+ //
+@@ -148,10 +144,11 @@ INLINE void Core65816::Op_ADC(T arg)
+  {
+   uint32 a, b, c, d;
+ 
+-  a = (AA & 0x000F) + (arg & 0x000F) + (P & 1);
++  a = (AA & 0x000F) + (arg & 0x000F) + Carry;
+   b = (AA & 0x00F0) + (arg & 0x00F0);
+ 
+-  P &= ~(C_FLAG | V_FLAG);
++  P &= ~V_FLAG;
++  Carry = 0;
+ 
+   if(sizeof(T) == 2)
+   {
+@@ -162,7 +159,7 @@ INLINE void Core65816::Op_ADC(T arg)
+    if(b > 0x0090) { c +=  0x0100; b += 0x0060; }
+    if(c > 0x0900) { d +=  0x1000; c += 0x0600; }
+    P |= ((~(AA ^ arg) & (AA ^ d)) >> (sizeof(T) * 8 - 7)) & 0x40;		// V flag
+-   if(d > 0x9000) { P |= C_FLAG;  d += 0x6000; }
++   if(d > 0x9000) { Carry = 1;  d += 0x6000; }
+ 
+    tmp = (a & 0x000F) | (b & 0x00F0) | (c & 0x0F00) | (d & 0xF000);
+   }
+@@ -170,17 +167,18 @@ INLINE void Core65816::Op_ADC(T arg)
+   {
+    if(a > 0x0009) { b +=  0x0010; a += 0x0006; }
+    P |= ((~(AA ^ arg) & (AA ^ b)) >> (sizeof(T) * 8 - 7)) & 0x40;		// V flag
+-   if(b > 0x0090) { P |= C_FLAG;  b += 0x0060; }
++   if(b > 0x0090) { Carry = 1;  b += 0x0060; }
+ 
+    tmp = (a & 0x000F) | (b & 0x00F0);
+   }
+  }
+  else
+  {
+-  tmp = AA + arg + (P & 1);
++  tmp = AA + arg + Carry;
+ 
+-  P &= ~(C_FLAG | V_FLAG);
+-  P |= (tmp >> (sizeof(T) * 8)) & 1;	// C flag
++  P &= ~V_FLAG;
++  Carry = 0;
++  Carry = (tmp >> (sizeof(T) * 8)) & 1;	// C flag
+   P |= ((~(AA ^ arg) & (AA ^ tmp)) >> (sizeof(T) * 8 - 7)) & 0x40;		// V flag
+  }
+ 
+@@ -203,15 +201,12 @@ INLINE void Core65816::Op_BIT(T arg)	// N and V flags are not modified in the im
+ {
+  T& AA = AC<T>();
+ 
+- P &= ~Z_FLAG;
+-
+- if(!(AA & arg))
+-  P |= Z_FLAG;
++ Zero = AA & arg;
+ 
+  if(!immediate)
+  {
+-  P &= ~(N_FLAG | V_FLAG);
+-  P |= (arg >> ((sizeof(T) - 1) * 8)) & (N_FLAG | V_FLAG);
++  Negative = (uint32)arg << (16 - sizeof(T) * 8);
++  P = (P & ~V_FLAG) | ((arg >> ((sizeof(T) - 1) * 8)) & V_FLAG);
+  }
+ }
+ 
+@@ -222,8 +217,7 @@ INLINE void Core65816::Op_Compare(T rv, T arg)
+ 
+  SetZN<T>(tmp);
+ 
+- P &= ~C_FLAG;
+- P |= ((tmp >> (sizeof(T) * 8)) & 1) ^ 1;
++ Carry = ((tmp >> (sizeof(T) * 8)) & 1) ^ 1;
+ }
+ 
+ template<typename T>
+@@ -302,17 +296,18 @@ INLINE void Core65816::Op_SBC(T arg)
+  {
+   uint32 a, b, c, d;
+ 
+-  a = (AA & 0x000F) + (arg & 0x000F) + (P & 1);
++  a = (AA & 0x000F) + (arg & 0x000F) + Carry;
+   b = (AA & 0x00F0) + (arg & 0x00F0) + (a & 0x0010);
+ 
+-  P &= ~(C_FLAG | V_FLAG);
++  P &= ~V_FLAG;
++  Carry = 0;
+ 
+   if(sizeof(T) == 2)
+   {
+    c = (AA & 0x0F00) + (arg & 0x0F00) + (b & 0x0100);
+    d = (AA & 0xF000) + (arg & 0xF000) + (c & 0x1000);
+ 
+-   P |= ((d >> (sizeof(T) * 8)) & 1);	// C flag   
++   Carry = (d >> (sizeof(T) * 8)) & 1;	// C flag   
+ 
+    if(a < 0x00010) { a -= 0x0006; }
+    if(b < 0x00100) { b -= 0x0060; }
+@@ -324,7 +319,7 @@ INLINE void Core65816::Op_SBC(T arg)
+   }
+   else
+   {
+-   P |= ((b >> (sizeof(T) * 8)) & 1);	// C flag   
++   Carry = (b >> (sizeof(T) * 8)) & 1;	// C flag   
+ 
+    if(a < 0x0010) { a -= 0x0006; }
+    P |= ((~(AA ^ arg) & (AA ^ b)) >> (sizeof(T) * 8 - 7)) & 0x40;		// V flag
+@@ -335,10 +330,11 @@ INLINE void Core65816::Op_SBC(T arg)
+  }
+  else
+  {
+-  tmp = AA + arg + (P & 1);
++  tmp = AA + arg + Carry;
+ 
+-  P &= ~(C_FLAG | V_FLAG);
+-  P |= ((tmp >> (sizeof(T) * 8)) & 1);	// C flag
++  P &= ~V_FLAG;
++  Carry = 0;
++  Carry = (tmp >> (sizeof(T) * 8)) & 1;	// C flag
+   P |= ((~(AA ^ arg) & (AA ^ tmp)) >> (sizeof(T) * 8 - 7)) & 0x40;		// V flag
+  }
+ 
+@@ -353,8 +349,7 @@ INLINE void Core65816::Op_SBC(T arg)
+ template<typename T>
+ INLINE void Core65816::Op_ASL(T& arg)
+ {
+- P &= ~C_FLAG;
+- P |= arg >> (8 * sizeof(T) - 1);
++ Carry = arg >> (8 * sizeof(T) - 1);
+ 
+  arg <<= 1;
+ 
+@@ -380,8 +375,7 @@ INLINE void Core65816::Op_INC(T& arg)
+ template<typename T>
+ INLINE void Core65816::Op_LSR(T& arg)
+ {
+- P &= ~C_FLAG;
+- P |= arg & 1;
++ Carry = arg & 1;
+ 
+  arg >>= 1;
+ 
+@@ -391,13 +385,12 @@ INLINE void Core65816::Op_LSR(T& arg)
+ template<typename T>
+ INLINE void Core65816::Op_ROL(T& arg)
+ {
+- const bool new_CF = arg >> (sizeof(T) * 8 - 1);
++ const uint32 new_CF = arg >> (sizeof(T) * 8 - 1);
+ 
+  arg <<= 1;
+ 
+- arg |= (P & 1);
+- P &= ~C_FLAG;
+- P |= new_CF;
++ arg |= Carry;
++ Carry = new_CF;
+ 
+  SetZN<T>(arg);
+ }
+@@ -405,13 +398,12 @@ INLINE void Core65816::Op_ROL(T& arg)
+ template<typename T>
+ INLINE void Core65816::Op_ROR(T& arg)
+ {
+- const bool new_CF = arg & 1;
++ const uint32 new_CF = arg & 1;
+ 
+  arg >>= 1;
+ 
+- arg |= (P & 1) << (sizeof(T) * 8 - 1);
+- P &= ~C_FLAG;
+- P |= new_CF;
++ arg |= Carry << (sizeof(T) * 8 - 1);
++ Carry = new_CF;
+ 
+  SetZN<T>(arg);
+ }
+@@ -421,9 +413,7 @@ INLINE void Core65816::Op_TRB(T& arg)
+ {
+  T& AA = AC<T>();
+ 
+- P &= ~Z_FLAG;
+- if(!(arg & AA))
+-  P |= Z_FLAG;
++ Zero = arg & AA;
+ 
+  arg &= ~AA;
+ }
+@@ -433,9 +423,7 @@ INLINE void Core65816::Op_TSB(T& arg)
+ {
+  T& AA = AC<T>();
+ 
+- P &= ~Z_FLAG;
+- if(!(arg & AA))
+-  P |= Z_FLAG;
++ Zero = arg & AA;
+ 
+  arg |= AA;
+ }
+@@ -449,11 +437,7 @@ INLINE uint32 Core65816::GetEA_AB(void)
  {
   uint32 ea = DBRSL16;
  
@@ -24,11 +453,12 @@ index 59ff2b7..b2f2486 100644
 - PC++;
 -
 - ea |= OpRead(PCPBR) << 8;
-+ ea |= OpRead16();
-  PC++;
+- PC++;
++ ea |= Op16();
  
   return ea;
-@@ -489,10 +486,7 @@ INLINE uint32 Core65816::GetEA_ABL(void)
+ }
+@@ -489,14 +473,8 @@ INLINE uint32 Core65816::GetEA_ABL(void)
  {
   uint32 ea;
  
@@ -36,20 +466,73 @@ index 59ff2b7..b2f2486 100644
 - PC++;
 -
 - ea |= OpRead(PCPBR) << 8;
-+ ea = OpRead16();
-  PC++;
+- PC++;
+-
+- ea |= OpRead(PCPBR) << 16;
+- PC++;
++ ea = Op16();
++ ea |= Op8() << 16;
  
-  ea |= OpRead(PCPBR) << 16;
-@@ -734,6 +728,8 @@ INLINE void Core65816::Instr_Bxx(bool cond)
+  return ea;
+ }
+@@ -515,8 +493,7 @@ INLINE uint16 Core65816::GetEA_DP(void)	// d
+ {
+  uint16 ea;
+ 
+- ea = OpRead(PCPBR);
+- PC++;
++ ea = Op8();
+ 
+  if(D & 0xFF)
    IO();
-   PC += disp;
+@@ -626,8 +603,7 @@ INLINE uint16 Core65816::GetEA_SR(void)
+ {
+  uint16 ea;
+ 
+- ea = OpRead(PCPBR);
+- PC++;
++ ea = Op8();
+ 
+  IO();
+  ea = (ea + S);
+@@ -661,14 +637,7 @@ INLINE void Core65816::Instr_LD_IM(void (Core65816::*op)(T))
+ {
+  T tmp;
+ 
+- tmp = OpRead(PCPBR);
+- PC++;
+-
+- if(sizeof(T) == 2)
+- {
+-  tmp |= OpRead(PCPBR) << 8;
+-  PC++;
+- }
++ tmp = sizeof(T) == 2 ? Op16() : Op8();
+ 
+  (this->*op)(tmp);
+ }
+@@ -726,14 +695,17 @@ INLINE void Core65816::Instr_Bxx(bool cond)
+ {
+  int8 disp;
+ 
+- disp = OpRead(PCPBR);
+- PC++;
++ disp = Op8();
+ 
+  if(cond)
+  {
+   IO();
+-  PC += disp;
++  cpum->CodeAt += disp;
++  if(MDFN_UNLIKELY((uintptr_t)(cpum->CodeAt - cpum->CodeBlock) >= CPU_Misc::BLOCK))
++   Point(PCPBR());
    BranchOccurred();
 +  if(disp < 0)
 +   Again();
   }
  }
  
-@@ -741,25 +737,21 @@ INLINE void Core65816::Instr_BRL(void)
+@@ -741,30 +713,20 @@ INLINE void Core65816::Instr_BRL(void)
  {
   uint16 disp;
  
@@ -57,11 +540,12 @@ index 59ff2b7..b2f2486 100644
 - PC++;
 -
 - disp |= OpRead(PCPBR) << 8;
-+ disp = OpRead16();
-  PC++;
+- PC++;
++ disp = Op16();
  
   IO();
-  PC += disp;
+- PC += disp;
++ Go(PC() + disp);
   BranchOccurred();
 + if((int16)disp < 0)
 +  Again();
@@ -69,17 +553,23 @@ index 59ff2b7..b2f2486 100644
  
  INLINE void Core65816::Instr_JML(void)
  {
-  uint16 npc;
+- uint16 npc;
++ const uint32 npc = Op16();
  
 - npc = OpRead(PCPBR);
 - PC++;
 -
 - npc |= OpRead(PCPBR) << 8;
-+ npc = OpRead16();
-  PC++;
+- PC++;
+-
+- PBR = OpRead(PCPBR);
+-
+- PC = npc;
++ Point(npc | Op8() << 16);
+  BranchOccurred();
+ }
  
-  PBR = OpRead(PCPBR);
-@@ -772,10 +764,7 @@ INLINE void Core65816::Instr_JML_I(void)
+@@ -772,13 +734,10 @@ INLINE void Core65816::Instr_JML_I(void)
  {
   uint32 ea = 0;	// Bank 0, not DBR!
  
@@ -87,22 +577,28 @@ index 59ff2b7..b2f2486 100644
 - PC++;
 -
 - ea |= OpRead(PCPBR) << 8;
-+ ea |= OpRead16();
++ ea |= Op16();
  
-  PC = MemRead<uint16>(ea);
-  PBR = MemRead<uint8>((ea + 2) & 0xFFFFFF);
-@@ -786,23 +775,20 @@ INLINE void Core65816::Instr_JMP(void)
+- PC = MemRead<uint16>(ea);
+- PBR = MemRead<uint8>((ea + 2) & 0xFFFFFF);
++ const uint32 npc = MemRead<uint16>(ea);
++ Point(npc | MemRead<uint8>((ea + 2) & 0xFFFFFF) << 16);
+  BranchOccurred();
+ }
+ 
+@@ -786,25 +745,22 @@ INLINE void Core65816::Instr_JMP(void)
  {
   uint16 npc;
  
 - npc = OpRead(PCPBR);
 - PC++;
--
-- npc |= OpRead(PCPBR) << 8;
-+ npc = OpRead16();
++ npc = Op16();
  
-+ const bool back = npc < PC;
-  PC = npc;
+- npc |= OpRead(PCPBR) << 8;
+-
+- PC = npc;
++ const bool back = npc < (uint16)(PC() - 1);
++ Go(npc);
   BranchOccurred();
 + if(back)
 +  Again();
@@ -116,11 +612,14 @@ index 59ff2b7..b2f2486 100644
 - PC++;
 -
 - ea |= OpRead(PCPBR) << 8;
-+ ea |= OpRead16();
++ ea |= Op16();
  
-  PC = MemRead<uint16>(ea);
+- PC = MemRead<uint16>(ea);
++ Go(MemRead<uint16>(ea));
   BranchOccurred();
-@@ -815,10 +801,7 @@ INLINE void Core65816::Instr_JMP_II(void)
+ }
+ 
+@@ -815,52 +771,41 @@ INLINE void Core65816::Instr_JMP_II(void)
  {
   uint16 ea;
  
@@ -128,34 +627,366 @@ index 59ff2b7..b2f2486 100644
 - PC++;
 -
 - ea |= OpRead(PCPBR) << 8;
-+ ea = OpRead16();
++ ea = Op16();
   IO();
   ea += X;
  
-@@ -832,9 +815,7 @@ INLINE void Core65816::Instr_JSL(void)
- {
-  uint16 npc;
+- PC  = MemRead<uint8>((PBR << 16) | ea);
++ uint32 npc = MemRead<uint8>(PBRSL16 | ea);
+  ea++;
+- PC |= MemRead<uint8>((PBR << 16) | ea) << 8;
++ npc |= MemRead<uint8>(PBRSL16 | ea) << 8;
++ Go(npc);
+  BranchOccurred();
+ }
  
+ INLINE void Core65816::Instr_JSL(void)
+ {
+- uint16 npc;
+-
 - npc = OpRead(PCPBR);
 - PC++;
 - npc |= OpRead(PCPBR) << 8;
-+ npc = OpRead16();
-  PC++;
- 
-  Push<uint8>(PBR);
-@@ -853,9 +834,7 @@ INLINE void Core65816::Instr_JSR(void)	// Different memory access order from 650
- {
-  uint16 npc;
- 
-- npc = OpRead(PCPBR);
 - PC++;
-- npc |= OpRead(PCPBR) << 8;
-+ npc = OpRead16();
++ uint32 npc = Op16();
+ 
+- Push<uint8>(PBR);
++ Push<uint8>(PBRSL16 >> 16);
  
   IO();
  
+- PBR = OpRead(PCPBR);
++ npc |= Op8() << 16;
+ 
+- Push<uint16>(PC);
++ Push<uint16>(PC() - 1);
+ 
+- PC = npc;
++ Point(npc);
+  BranchOccurred();
+ }
+ 
+ INLINE void Core65816::Instr_JSR(void)	// Different memory access order from 6502...
+ {
+- uint16 npc;
+-
+- npc = OpRead(PCPBR);
+- PC++;
+- npc |= OpRead(PCPBR) << 8;
++ const uint16 npc = Op16();
+ 
+  IO();
+ 
+- Push<uint16>(PC);
+- PC = npc;
++ Push<uint16>(PC() - 1);
++ Go(npc);
+  BranchOccurred();
+ }
+ 
+@@ -871,18 +816,18 @@ INLINE void Core65816::Instr_JSR_II(void)
+ {
+  uint16 ea;
+ 
+- ea = OpRead(PCPBR);
+- PC++;
++ ea = Op8();
+ 
+- Push<uint16>(PC);
++ Push<uint16>(PC());
+ 
+- ea |= OpRead(PCPBR) << 8;
++ ea |= Op8() << 8;
+  IO();
+  ea += X;
+ 
+- PC  = MemRead<uint8>((PBR << 16) | ea);
++ uint32 npc = MemRead<uint8>(PBRSL16 | ea);
+  ea++;
+- PC |= MemRead<uint8>((PBR << 16) | ea) << 8;
++ npc |= MemRead<uint8>(PBRSL16 | ea) << 8;
++ Go(npc);
+ }
+ 
+ 
+@@ -891,18 +836,12 @@ INLINE void Core65816::Instr_RTI(void)
+  IO();
+  IO();
+ 
+- P = Pull<uint8>();
+- PC = Pull<uint16>();
++ SetP(Pull<uint8>());
++ const uint32 npc = Pull<uint16>();
+  // TODO: SampleIRQ();
+- PBR = Pull<uint8>();
++ Point(npc | Pull<uint8>() << 16);
+  BranchOccurred();
+ 
+- if(P & X_FLAG)
+- {
+-  X = (uint8)X;
+-  Y = (uint8)Y;
+- }
+-
+  SampleIRQ();
+ }
+ 
+@@ -911,8 +850,8 @@ INLINE void Core65816::Instr_RTL(void)
+  IO();
+  IO();
+ 
+- PC = Pull<uint16>() + 1;
+- PBR = Pull<uint8>();
++ const uint32 npc = (uint16)(Pull<uint16>() + 1);
++ Point(npc | Pull<uint8>() << 16);
+  BranchOccurred();
+ }
+ 
+@@ -921,7 +860,7 @@ INLINE void Core65816::Instr_RTS(void)
+  IO();
+  IO();
+ 
+- PC = Pull<uint16>() + 1;
++ Go(Pull<uint16>() + 1);
+  BranchOccurred();
+ 
+  IO();
+@@ -1090,10 +1029,9 @@ INLINE void Core65816::Instr_XBA(void)
+ 
+ INLINE void Core65816::Instr_XCE(void)
+ {
+- bool new_E = P & C_FLAG;
++ const bool new_E = Carry;
+ 
+- P &= ~C_FLAG;
+- P |= E;
++ Carry = E;
+ 
+  E = new_E;
+ 
+@@ -1109,14 +1047,16 @@ template<unsigned TA_Mask>
+ INLINE void Core65816::Instr_CLx(void)
+ {
+  IO();
+- P &= ~TA_Mask;
++ if(TA_Mask == C_FLAG) Carry = 0;
++ else P &= ~TA_Mask;
+ }
+ 
+ template<unsigned TA_Mask>
+ INLINE void Core65816::Instr_SEx(void)
+ {
+  IO();
+- P |= TA_Mask;
++ if(TA_Mask == C_FLAG) Carry = 1;
++ else P |= TA_Mask;
+ }
+ 
+ //
+@@ -1137,11 +1077,8 @@ INLINE void Core65816::Instr_MVx(void)
+  uint8 SB;
+  uint8 tmp;
+ 
+- DBRSL16 = OpRead(PCPBR) << 16;
+- PC++;
+-
+- SB = OpRead(PCPBR);
+- PC++;
++ DBRSL16 = Op8() << 16;
++ SB = Op8();
+ 
+  //
+  //
+@@ -1158,7 +1095,7 @@ INLINE void Core65816::Instr_MVx(void)
+ 
+  C--;
+  if(C != 0xFFFF)
+-  PC -= 3;
++  cpum->CodeAt -= 3;
+ }
+ 
+ INLINE void Core65816::Instr_PEA(void)	// Push Effective Absolute Address
+@@ -1180,7 +1117,7 @@ INLINE void Core65816::Instr_PER(void)	// Push Effective PC Relative Address
+  uint16 ea = GetEA_AB();
+ 
+  IO();
+- ea += PC;
++ ea += PC();
+ 
+  Push<uint16>(ea);
+ }
+@@ -1207,13 +1144,13 @@ INLINE void Core65816::Instr_PHD(void)
+ INLINE void Core65816::Instr_PHK(void)
+ {
+  IO();
+- Push<uint8>(PBR);
++ Push<uint8>(PBRSL16 >> 16);
+ }
+ 
+ INLINE void Core65816::Instr_PHP(void)
+ {
+  IO();
+- Push<uint8>(P);
++ Push<uint8>(GetP());
+ }
+ 
+ template<typename T>
+@@ -1265,13 +1202,7 @@ INLINE void Core65816::Instr_PLP(void)
+  IO();
+  IO();
+ 
+- P = Pull<uint8>();
+-
+- if(P & X_FLAG)
+- {
+-  X = (uint8)X;
+-  Y = (uint8)Y;
+- }
++ SetP(Pull<uint8>());
+ }
+ 
+ template<typename T>
+@@ -1298,28 +1229,20 @@ INLINE void Core65816::Instr_REP(void)
+ {
+  uint8 tmp;
+ 
+- tmp = OpRead(PCPBR);
+- PC++;
++ tmp = Op8();
+ 
+  IO();
+- P &= ~tmp;
++ SetP(GetP() & ~tmp);
+ }
+ 
+ INLINE void Core65816::Instr_SEP(void)
+ {
+  uint8 tmp;
+ 
+- tmp = OpRead(PCPBR);
+- PC++;
++ tmp = Op8();
+ 
+  IO();
+- P |= tmp;
+-
+- if(P & X_FLAG)
+- {
+-  X = (uint8)X;
+-  Y = (uint8)Y;
+- }
++ SetP(GetP() | tmp);
+ }
+ 
+ 
+@@ -1672,12 +1595,12 @@ INLINE void Core65816::RunInstruction(void)
+   //
+   // Branch Instructions
+   //
+-  case 0x90: Instr_Bxx(!(P & C_FLAG)); break; // BCC
+-  case 0xB0: Instr_Bxx( (P & C_FLAG)); break; // BCS
+-  case 0xF0: Instr_Bxx( (P & Z_FLAG)); break; // BEQ
+-  case 0x30: Instr_Bxx( (P & N_FLAG)); break; // BMI
+-  case 0xD0: Instr_Bxx(!(P & Z_FLAG)); break; // BNE
+-  case 0x10: Instr_Bxx(!(P & N_FLAG)); break; // BPL
++  case 0x90: Instr_Bxx(!Carry); break; // BCC
++  case 0xB0: Instr_Bxx( Carry); break; // BCS
++  case 0xF0: Instr_Bxx(!Zero); break; // BEQ
++  case 0x30: Instr_Bxx( (Negative & 0x8000)); break; // BMI
++  case 0xD0: Instr_Bxx( Zero); break; // BNE
++  case 0x10: Instr_Bxx(!(Negative & 0x8000)); break; // BPL
+   case 0x80: Instr_Bxx(     true    ); break; // BRA
+   case 0x50: Instr_Bxx(!(P & V_FLAG)); break; // BVC
+   case 0x70: Instr_Bxx( (P & V_FLAG)); break; // BVS
+@@ -1723,10 +1646,9 @@ void Core65816::Power(void)
+  E = true;
+  D = 0;
+  DBRSL16 = 0;
+- PC = 0;
+- PBR = 0;
++ Point(0);
+  S = 0;
+- P = 0;
++ SetP(0);
+  X = 0;
+  Y = 0;
+  C = 0;
+@@ -1737,16 +1659,17 @@ void Core65816::Reset(void)
+  E = true; // Oh Tetris Attack, you're so crazy~
+  D = 0x0000;
+  DBRSL16 = 0x00 << 16;
+- PBR = 0x00;
+  S = 0x01FD;
+- P = M_FLAG | X_FLAG | I_FLAG;
++ SetP(M_FLAG | X_FLAG | I_FLAG);
+ 
+- PC = VecRead(0xFFFC);
++ Point(VecRead(0xFFFC));
+  BranchOccurred();
+ }
+ 
+ void Core65816::StateAction(StateMem* sm, const unsigned load, const bool data_only, const char* sname)
+ {
++ uint16 PC = this->PC();
++ uint8 PBR = PBRSL16 >> 16, P = GetP();
+  SFORMAT StateRegs[] =
+  {
+   SFVAR(PC),
+@@ -1764,6 +1687,11 @@ void Core65816::StateAction(StateMem* sm, const unsigned load, const bool data_o
+  };
+ 
+  MDFNSS_StateAction(sm, load, data_only, StateRegs, sname);
++ if(load)
++ {
++  SetP(P);
++  Point(PC | PBR << 16);
++ }
+ };
+ //
+ //
+@@ -1775,7 +1703,7 @@ uint32 Core65816::GetRegister(const unsigned id, char* const special, const uint
+  switch(id)
+  {
+   case GSREG_PCPBR:
+-	ret = PCPBR;
++	ret = PCPBR();
+ 	break;
+ 
+   case GSREG_DBR:
+@@ -1803,7 +1731,7 @@ uint32 Core65816::GetRegister(const unsigned id, char* const special, const uint
+ 	break;
+ 
+   case GSREG_P:
+-	ret = P;
++	ret = GetP();
+ 	break;
+ 
+   case GSREG_E:
+@@ -1819,7 +1747,7 @@ void Core65816::SetRegister(const unsigned id, const uint32 value)
+  switch(id)
+  {
+   case GSREG_PCPBR:
+-	PCPBR = value & 0xFFFFFF;
++	Point(value & 0xFFFFFF);
+ 	break;
+ 
+   case GSREG_DBR:
+@@ -1855,12 +1783,7 @@ void Core65816::SetRegister(const unsigned id, const uint32 value)
+ 	break;
+ 
+   case GSREG_P:
+-	P = value;
+-	if(P & X_FLAG)
+-	{
+-	 X = (uint8)X;
+-	 Y = (uint8)Y;
+-	}
++	SetP(value);
+ 	break;
+ 
+   case GSREG_E:
 diff --git a/mednafen/snes_faust/apu.cpp b/mednafen/snes_faust/apu.cpp
-index 53b4526..4325942 100644
+index 53b4526..6f6c07f 100644
 --- a/mednafen/snes_faust/apu.cpp
 +++ b/mednafen/snes_faust/apu.cpp
 @@ -48,85 +48,58 @@ static uint8 TTARGET[3];
@@ -338,18 +1169,19 @@ index 53b4526..4325942 100644
  	      break;
    }
   }
-@@ -217,7 +193,10 @@ static void MDFN_HOT MDFN_FASTCALL NO_INLINE APU_Update(uint32 master_timestamp)
+@@ -217,7 +193,11 @@ static void MDFN_HOT MDFN_FASTCALL NO_INLINE APU_Update(uint32 master_timestamp)
   //
   //
   if(MDFN_LIKELY(run_count > 0))
 + {
 +  Given += run_count;
++  PART(PART_SPC);
    SPC_CPU.Run(run_count);
 + }
  }
  
  static DEFREAD(MainCPU_APUIORead)
-@@ -242,6 +221,7 @@ static DEFWRITE(MainCPU_APUIOWrite)
+@@ -242,6 +222,7 @@ static DEFWRITE(MainCPU_APUIOWrite)
  
   APU_Update(CPUM.timestamp);
  
@@ -357,7 +1189,43 @@ index 53b4526..4325942 100644
   IOToSPC700[A & 0x3] = V;
  }
  
-@@ -449,6 +429,8 @@ void APU_Reset(bool powering_up)
+@@ -280,7 +261,7 @@ enum : int { HLEPhaseBias = __COUNTER__ + 1 };
+ //
+ // TODO: Fix timing, and any inaccuracies(had to guess at some protocol stuff).
+ //
+-INLINE void SPC700::IPL_HLE(void)
++INLINE void Turn::IPL_HLE(void)
+ {
+  switch(HLEPhase + HLEPhaseBias)
+  {
+@@ -289,12 +270,12 @@ INLINE void SPC700::IPL_HLE(void)
+    default:
+    case __COUNTER__:
+ 
+-   if(PC == 0xFFCA)
++   if(PC() == 0xFFCA)
+     goto SkipMemInit;
+ 
+-   assert(PC == 0xFFC1 || PC == 0xFFC3);
++   assert(PC() == 0xFFC1 || PC() == 0xFFC3);
+ 
+-   PSW = 0x00;
++   s->SetPSW(0x00);
+    SP = 0xEF;
+ 
+    for(A = 0xEF; A >= 0x01; A--)
+@@ -352,8 +333,8 @@ INLINE void SPC700::IPL_HLE(void)
+      A = 0x00;
+      X = 0x00;
+      Y = 0x00;
+-     PSW = (PSW & H_FLAG) | 0x06;
+-     PC = HLELoadAddr;
++     s->SetPSW((PSW & H_FLAG) | 0x06);
++     Go(HLELoadAddr);
+      Halted = false;
+      HLE_YIELD();
+     }
+@@ -449,6 +430,8 @@ void APU_Reset(bool powering_up)
   HLESuckCounter = 0;
   HLETemp = 0;
  #endif
@@ -366,7 +1234,7 @@ index 53b4526..4325942 100644
  }
  
  double APU_Init(const bool IsPAL, double master_clock)
-@@ -473,48 +455,22 @@ double APU_Init(const bool IsPAL, double master_clock)
+@@ -473,48 +456,22 @@ double APU_Init(const bool IsPAL, double master_clock)
  
   DSP_Init();
  
@@ -421,7 +1289,7 @@ index 53b4526..4325942 100644
  
   return DSP.OutputBufPos;
  }
-@@ -522,6 +478,7 @@ uint32 APU_UpdateGetResampBufPos(uint32 master_timestamp)
+@@ -522,6 +479,7 @@ uint32 APU_UpdateGetResampBufPos(uint32 master_timestamp)
  int32 APU_EndFrame(int16* SoundBuf)
  {
   APU_Update(CPUM.timestamp);
@@ -429,7 +1297,7 @@ index 53b4526..4325942 100644
  
   apu_last_master_timestamp = 0;
  
-@@ -536,6 +493,8 @@ void APU_Kill(void)
+@@ -536,6 +494,8 @@ void APU_Kill(void)
  
  void APU_StateAction(StateMem* sm, const unsigned load, const bool data_only)
  {
@@ -438,7 +1306,7 @@ index 53b4526..4325942 100644
   SFORMAT StateRegs[] =
   {
    SFVAR(APURAM),
-@@ -569,6 +528,12 @@ void APU_StateAction(StateMem* sm, const unsigned load, const bool data_only)
+@@ -569,6 +529,12 @@ void APU_StateAction(StateMem* sm, const unsigned load, const bool data_only)
  
   DSP_StateAction(sm, load, data_only);
  
@@ -452,21 +1320,27 @@ index 53b4526..4325942 100644
   SFORMAT HLE_StateRegs[] =
   {
 diff --git a/mednafen/snes_faust/cart-private.h b/mednafen/snes_faust/cart-private.h
-index e2733ce..c017e3d 100644
+index e2733ce..98ebb53 100644
 --- a/mednafen/snes_faust/cart-private.h
 +++ b/mednafen/snes_faust/cart-private.h
-@@ -58,7 +58,8 @@ struct CartInfo
+@@ -58,7 +58,14 @@ struct CartInfo
   size_t ROM_Size;
   unsigned ROMLayout;
   //
 - uint8 ROM[8192 * 1024];
-+ uint8* ROM;	// a power of two long, the cartridge repeated in it as the console sees it
-+ size_t ROM_Mask;
++ uint8* ROM;
++ size_t ROM_Mask;	// what the console sees is a power of two long, the cartridge repeated in it:
++ uint8 ROM_Bank[256];	// its banks of 32 KiB
++ INLINE uint8* At(uint32 A) const
++ {
++  A &= ROM_Mask;
++  return &ROM[(uint32)ROM_Bank[A >> 15] << 15 | (A & 0x7FFF)];
++ }
  };
  
   MDFN_HIDE extern CartInfo Cart;
 diff --git a/mednafen/snes_faust/cart.cpp b/mednafen/snes_faust/cart.cpp
-index 863b941..52547d6 100644
+index 863b941..f074e2f 100644
 --- a/mednafen/snes_faust/cart.cpp
 +++ b/mednafen/snes_faust/cart.cpp
 @@ -29,8 +29,6 @@
@@ -483,7 +1357,7 @@ index 863b941..52547d6 100644
   if(MDFN_UNLIKELY(DBG_InHLRead))
   {
 -  return (Cart.ROM + rom_offset)[(A & 0x7FFF) | ((A >> 1) & 0x3F8000)];
-+  return Cart.ROM[(((A & 0x7FFF) | ((A >> 1) & 0x3F8000)) + rom_offset) & Cart.ROM_Mask];
++  return *Cart.At((((A & 0x7FFF) | ((A >> 1) & 0x3F8000)) + rom_offset));
   }
  
   if(cyc >= 0)
@@ -492,7 +1366,7 @@ index 863b941..52547d6 100644
    CPUM.timestamp += CPUM.MemSelectCycles;
  
 - return (Cart.ROM + rom_offset)[(A & 0x7FFF) | ((A >> 1) & 0x3F8000)];
-+ return Cart.ROM[(((A & 0x7FFF) | ((A >> 1) & 0x3F8000)) + rom_offset) & Cart.ROM_Mask];
++ return *Cart.At((((A & 0x7FFF) | ((A >> 1) & 0x3F8000)) + rom_offset));
  }
  
  template<signed cyc, unsigned rom_offset = 0>
@@ -501,7 +1375,7 @@ index 863b941..52547d6 100644
   if(MDFN_UNLIKELY(DBG_InHLRead))
   {
 -  return (Cart.ROM + rom_offset)[A & 0x3FFFFF];
-+  return Cart.ROM[((A & 0x3FFFFF) + rom_offset) & Cart.ROM_Mask];
++  return *Cart.At(((A & 0x3FFFFF) + rom_offset));
   }
  
   if(cyc >= 0)
@@ -510,14 +1384,14 @@ index 863b941..52547d6 100644
    CPUM.timestamp += CPUM.MemSelectCycles;
  
 - return (Cart.ROM + rom_offset)[A & 0x3FFFFF];
-+ return Cart.ROM[((A & 0x3FFFFF) + rom_offset) & Cart.ROM_Mask];
++ return *Cart.At(((A & 0x3FFFFF) + rom_offset));
 +}
 +
 +const uint8* CART_Plain(readfunc f, uint32 A)
 +{
 + #define PLAIN(kind, offset, at)	\
 +  if(f == kind<MEMCYC_SLOW, offset> || f == kind<-1, offset>)	\
-+   return &Cart.ROM[((at) + offset) & Cart.ROM_Mask];
++   return Cart.At(((at) + offset));
 + #define LOROM(offset) PLAIN(CartRead_LoROM, offset, (A & 0x7FFF) | ((A >> 1) & 0x3F8000))
 + #define HIROM(offset) PLAIN(CartRead_HiROM, offset, A & 0x3FFFFF)
 + LOROM(0) LOROM(0x100000) LOROM(0x200000) LOROM(0x400000)
@@ -529,7 +1403,7 @@ index 863b941..52547d6 100644
  }
  
  template<signed cyc>
-@@ -127,32 +140,29 @@ static MDFN_COLD uint32 DummyEventHandler(uint32 timestamp)
+@@ -127,35 +140,35 @@ static MDFN_COLD uint32 DummyEventHandler(uint32 timestamp)
   return SNES_EVENT_MAXTS;
  }
  
@@ -548,59 +1422,72 @@ index 863b941..52547d6 100644
  
   if(size > max_rom_size)
 -  throw MDFN_Error(0, _("SNES ROM image is too large."));
-+  return -1;
- 
+-
 - fp->seek(copier_header_adjust, SEEK_SET);
 - fp->read(Cart.ROM, size);
 -
-- {
--  sha1_digest sd = sha1(Cart.ROM, size);
--  memcpy(id, &sd[0], 16);
-- }
++  return -1;
++
 + uint32 whole = 0x8000;
 + while(whole < size) whole <<= 1;
-+ // The caller's own block is the cartridge: it has room for `whole` bytes.
++ // The caller's own block is the cartridge: faust_room(size) bytes of it.
 + Cart.ROM = (uint8 *)rom;
 + Cart.ROM_Mask = whole - 1;
 + if(copier_header_adjust) memmove(Cart.ROM, Cart.ROM + copier_header_adjust, size);
- 
-- for(uint32 s = size, i = 0; s < 8192 * 1024; i++)
++
++ // One of another size than a power of two is filled up to one with what is
++ // before: its last bank as bytes, and from there by the banks' numbers.
++ for(unsigned b = 0; b < 256; b++) Cart.ROM_Bank[b] = b;
 + for(uint32 s = size, i = 0; s < whole; i++)
   {
-   if(s & (1U << i))
-   {
+-  sha1_digest sd = sha1(Cart.ROM, size);
+-  memcpy(id, &sd[0], 16);
+- }
+-
+- for(uint32 s = size, i = 0; s < 8192 * 1024; i++)
+- {
+-  if(s & (1U << i))
+-  {
 -   SNES_DBG("[CART] Copy 0x%08x bytes from 0x%08x to 0x%08x\n", 1U << i, s - (1U << i), s);
-    memcpy(Cart.ROM + s, Cart.ROM + s - (1U << i), 1U << i);
-    s += (1U << i);
-   }
-@@ -178,7 +188,7 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+-   memcpy(Cart.ROM + s, Cart.ROM + s - (1U << i), 1U << i);
+-   s += (1U << i);
+-  }
++  const uint32 n = 1U << i;
++  if(!(s & n)) continue;
++  if(n < 0x8000) memcpy(Cart.ROM + s, Cart.ROM + s - n, n);
++  else memcpy(&Cart.ROM_Bank[s >> 15], &Cart.ROM_Bank[(s - n) >> 15], n >> 15);
++  s += n;
+  }
+  //
+  //
+@@ -178,7 +191,7 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
    SPECIAL_CHIP_ST011
   };
   const bool maybe_exrom = (size >= 4 * 1024 * 1024 + 32768);
 - const unsigned rv[4] = { MDFN_de16lsb(&Cart.ROM[0x7FFC]), MDFN_de16lsb(&Cart.ROM[0xFFFC]), MDFN_de16lsb(&Cart.ROM[0x407FFC]), MDFN_de16lsb(&Cart.ROM[0x40FFFC]) };
-+ const unsigned rv[4] = { MDFN_de16lsb(&Cart.ROM[0x7FFC & Cart.ROM_Mask]), MDFN_de16lsb(&Cart.ROM[0xFFFC & Cart.ROM_Mask]), MDFN_de16lsb(&Cart.ROM[0x407FFC & Cart.ROM_Mask]), MDFN_de16lsb(&Cart.ROM[0x40FFFC & Cart.ROM_Mask]) };
++ const unsigned rv[4] = { MDFN_de16lsb(Cart.At(0x7FFC)), MDFN_de16lsb(Cart.At(0xFFFC)), MDFN_de16lsb(Cart.At(0x407FFC)), MDFN_de16lsb(Cart.At(0x40FFFC)) };
   unsigned ram_size = 0;
   unsigned special_chip = SPECIAL_CHIP_NONE;
   unsigned rom_layout = ROM_LAYOUT_INVALID;
-@@ -193,7 +203,7 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+@@ -193,7 +206,7 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
  
   for(unsigned s = 0; s < 4 && header_found <= 0; s++)
   {
 -  uint8* tmp = &Cart.ROM[(s & 1) * 0x8000 + ((s & 2) ? 0x400000 : 0x000000)];
-+  uint8* tmp = &Cart.ROM[((s & 1) * 0x8000 + ((s & 2) ? 0x400000 : 0x000000)) & Cart.ROM_Mask];
++  uint8* tmp = Cart.At(((s & 1) * 0x8000 + ((s & 2) ? 0x400000 : 0x000000)));
  
    if(rv[s] >= 0x8000)
    {
-@@ -373,7 +383,7 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+@@ -373,7 +386,7 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
      // For "Light Fantasy" and "Ys III"
      if(header_developer == 0xC6 || header_developer == 0x53)
      {
 -     for(uint64 i = 0; i < (1024 * 1024 - 7); i++)
-+     for(uint64 i = 0; i < (1024 * 1024 - 7) && i + 7 < whole; i++)
++     for(uint64 i = 0; i < (1024 * 1024 - 7) && i + 7 < size; i++)
       {
        uint8* const p = &Cart.ROM[i];
        bool isd = false;
-@@ -412,7 +422,8 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+@@ -412,7 +425,8 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
  
   if(ram_size)
   {
@@ -610,7 +1497,16 @@ index 863b941..52547d6 100644
    memset(Cart.RAM, 0x00, ram_size);
   }
  
-@@ -554,9 +565,9 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+@@ -425,6 +439,8 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+  //
+  //
+  //
++ if(special_chip == SPECIAL_CHIP_SDD1 && size % (1024 * 1024))    // it reads a megabyte as one
++  return -1;
+  if(special_chip != SPECIAL_CHIP_SUPERFX && special_chip != SPECIAL_CHIP_SDD1)
+  {
+   for(unsigned bank = 0x00; bank < 0x100; bank++)
+@@ -554,9 +570,9 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
    case SPECIAL_CHIP_NONE:
  	break;
  
@@ -623,7 +1519,7 @@ index 863b941..52547d6 100644
  
    case SPECIAL_CHIP_DSP1:
  	CART_DSP1_Init(master_clock);
-@@ -573,10 +584,6 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+@@ -573,10 +589,6 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
    case SPECIAL_CHIP_CX4:
  	CART_CX4_Init(master_clock, cx4_ocmultiplier);
  	break;
@@ -634,7 +1530,7 @@ index 863b941..52547d6 100644
   }
   //
   //
-@@ -603,7 +610,7 @@ void CART_Kill(void)
+@@ -603,7 +615,7 @@ void CART_Kill(void)
  
   if(Cart.RAM)
   {
@@ -668,7 +1564,7 @@ index d274834..eed10b4 100644
  //
  //
 diff --git a/mednafen/snes_faust/cart/cx4.cpp b/mednafen/snes_faust/cart/cx4.cpp
-index 22c66cc..d31c47e 100644
+index 22c66cc..cb5a475 100644
 --- a/mednafen/snes_faust/cart/cx4.cpp
 +++ b/mednafen/snes_faust/cart/cx4.cpp
 @@ -282,8 +282,8 @@ static void LoadCache(unsigned EffP)
@@ -677,8 +1573,8 @@ index 22c66cc..d31c47e 100644
  
 -  tmp = Cart.ROM[(rom_addr + 0) & (sizeof(Cart.ROM) - 1)];
 -  tmp |= Cart.ROM[(rom_addr + 1) & (sizeof(Cart.ROM) - 1)] << 8;
-+  tmp = Cart.ROM[(rom_addr + 0) & Cart.ROM_Mask];
-+  tmp |= Cart.ROM[(rom_addr + 1) & Cart.ROM_Mask] << 8;
++  tmp = *Cart.At((rom_addr + 0));
++  tmp |= *Cart.At((rom_addr + 1)) << 8;
  
    Cache_Active->Data[i] = tmp;
  
@@ -687,7 +1583,7 @@ index 22c66cc..d31c47e 100644
      }
  
 -    tmp = Cart.ROM[((DMASource & 0x7FFF) | ((DMASource >> 1) & 0x7F8000)) & (sizeof(Cart.ROM) - 1)];
-+    tmp = Cart.ROM[((DMASource & 0x7FFF) | ((DMASource >> 1) & 0x7F8000)) & Cart.ROM_Mask];
++    tmp = *Cart.At(((DMASource & 0x7FFF) | ((DMASource >> 1) & 0x7F8000)));
      cycle_counter -= 1 + (WSControl >> 4);
      {
       const size_t index = DMADest & 0xFFF;
@@ -697,8 +1593,8 @@ index 22c66cc..d31c47e 100644
       //printf("MAR: %08x\n", MAR);
 -     MBR = Cart.ROM[((MAR & 0x7FFF) | ((MAR >> 1) & 0x7F8000)) & (sizeof(Cart.ROM) - 1)];
 -     //MBR = Cart.ROM[MAR & (sizeof(Cart.ROM) - 1)];
-+     MBR = Cart.ROM[((MAR & 0x7FFF) | ((MAR >> 1) & 0x7F8000)) & Cart.ROM_Mask];
-+     //MBR = Cart.ROM[MAR & Cart.ROM_Mask];
++     MBR = *Cart.At(((MAR & 0x7FFF) | ((MAR >> 1) & 0x7F8000)));
++     //MBR = *Cart.At(MAR);
       // MBR_ReadyDelay = 
      }
      else if(r == 0x2F)
@@ -827,7 +1723,7 @@ index 2a7c4d3..2d0b642 100644
  
      //const int rawshift = 7 - l2;
 diff --git a/mednafen/snes_faust/cart/sdd1.cpp b/mednafen/snes_faust/cart/sdd1.cpp
-index 214763f..69100bf 100644
+index 214763f..88823cf 100644
 --- a/mednafen/snes_faust/cart/sdd1.cpp
 +++ b/mednafen/snes_faust/cart/sdd1.cpp
 @@ -37,8 +37,8 @@ static uintptr_t ROMPtr[8];
@@ -836,72 +1732,224 @@ index 214763f..69100bf 100644
  {
 - ROMPtr[0 + rbi] = (uintptr_t)&Cart.ROM[(ROMBank[rbi] & 0x80) ? ((ROMBank[rbi] & 0x7) << 20) : (rbi << 20)];
 - ROMPtr[4 + rbi] = (uintptr_t)&Cart.ROM[(ROMBank[rbi] & 0x7) << 20] - ((0xC0 + (rbi << 4)) << 16);
-+ ROMPtr[0 + rbi] = (uintptr_t)&Cart.ROM[((ROMBank[rbi] & 0x80) ? ((ROMBank[rbi] & 0x7) << 20) : (rbi << 20)) & Cart.ROM_Mask];
-+ ROMPtr[4 + rbi] = (uintptr_t)&Cart.ROM[((ROMBank[rbi] & 0x7) << 20) & Cart.ROM_Mask] - ((0xC0 + (rbi << 4)) << 16);
++ ROMPtr[0 + rbi] = (uintptr_t)Cart.At(((ROMBank[rbi] & 0x80) ? ((ROMBank[rbi] & 0x7) << 20) : (rbi << 20)));
++ ROMPtr[4 + rbi] = (uintptr_t)Cart.At(((ROMBank[rbi] & 0x7) << 20)) - ((0xC0 + (rbi << 4)) << 16);
  }
  
  static uint8 DMAEnable[2];
 diff --git a/mednafen/snes_faust/cpu.cpp b/mednafen/snes_faust/cpu.cpp
-index 2c8a5c9..183bc55 100644
+index 2c8a5c9..e26773e 100644
 --- a/mednafen/snes_faust/cpu.cpp
 +++ b/mednafen/snes_faust/cpu.cpp
-@@ -77,17 +77,7 @@ INLINE void Core65816::MemWrite(uint32 addr, T val)
+@@ -62,55 +62,203 @@ void DBG_CPUHook(uint32 PCPBR, uint8 P);
+ 
+ #include "Core65816.h"
+ 
++static_assert(sizeof(Core65816) <= sizeof(((CPU_Misc*)0)->CoreSpace), "the registers' room");
++CPU_Misc CPUM;
++static INLINE Core65816* Core(void) { return (Core65816*)CPUM.CoreSpace; }
++
+ template<typename T>
+ INLINE void Core65816::MemWrite(uint32 addr, T val)
+ {
+- cpum->CPU_Write(addr, val);
+-
+  if(sizeof(T) == 2)
+- {
+-  addr++;
+-  cpum->CPU_Write(addr, val >> 8);
+- }
++  cpum->CPU_Write16(addr, val);
++ else
++  cpum->CPU_Write(addr, val);
+ }
+ 
  template<typename T>
  INLINE T Core65816::MemRead(uint32 addr)
  {
 - T ret;
--
-- ret = cpum->CPU_Read(addr);
--
-- if(sizeof(T) == 2)
-- {
--  addr++;
--  ret |= cpum->CPU_Read(addr) << 8;
-- }
--
-- return ret;
 + return sizeof(T) == 2 ? cpum->CPU_Read16(addr) : cpum->CPU_Read(addr);
- }
- 
- INLINE uint16 Core65816::VecRead(uint32 addr)
-@@ -109,6 +99,53 @@ INLINE uint8 Core65816::OpRead(uint32 addr)
-  return ret;
- }
- 
-+// Two bytes at the PC, which is then at the second.
-+INLINE uint16 Core65816::OpRead16(void)
-+{
-+ const uint32 addr = PCPBR;
-+
-+ PC++;
-+ if(MDFN_LIKELY(PC))
-+  return cpum->CPU_Read16(addr);
-+
-+ const uint8 low = cpum->CPU_Read(addr);
-+ return low | cpum->CPU_Read(PCPBR) << 8;
 +}
 +
++INLINE uint16 Core65816::VecRead(uint32 addr)
++{
++ return MemRead<uint16>(addr);
++}
+ 
+- ret = cpum->CPU_Read(addr);
++// Memory with a handler, and two bytes that are not in one block.
++NO_INLINE uint8 CPU_Misc::ReadOther(uint32 A)
++{
++ Doings++;
++ const uint8 ret = ReadFuncs[RW(A)](A);
+ 
+- if(sizeof(T) == 2)
++ mdr = ret;
++
++ return ret;
++}
++
++NO_INLINE uint32 CPU_Misc::ReadOther16(uint32 A)
++{
++ const uint32 low = CPU_Read(A);
++
++ return low | CPU_Read(A + 1) << 8;
++}
++
++NO_INLINE void CPU_Misc::WriteOther(uint32 A, uint8 V)
++{
++ Doings++;
++ WriteFuncs[RW(A)](A, V);
++}
++
++NO_INLINE void CPU_Misc::WriteOther16(uint32 A, uint32 V)
++{
++ CPU_Write(A, V);
++ CPU_Write(A + 1, V >> 8);
++}
++
++// ---- The code ----
++//
++// An instruction is read where it lies in its 8 KiB block. One over a block's
++// end, or in memory with a handler, is read the slow way into Whole first,
++// byte by byte, when its turn comes.
++static uint8 Whole[8];
++static const uint8 Lengths[256] =       // with 8 bit A, X and Y
++{
++ 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 1, 1, 3, 3, 3, 4,
++ 2, 2, 2, 2, 2, 2, 2, 2, 1, 3, 1, 1, 3, 3, 3, 4,
++ 3, 2, 4, 2, 2, 2, 2, 2, 1, 2, 1, 1, 3, 3, 3, 4,
++ 2, 2, 2, 2, 2, 2, 2, 2, 1, 3, 1, 1, 3, 3, 3, 4,
++ 1, 2, 2, 2, 3, 2, 2, 2, 1, 2, 1, 1, 3, 3, 3, 4,
++ 2, 2, 2, 2, 3, 2, 2, 2, 1, 3, 1, 1, 4, 3, 3, 4,
++ 1, 2, 3, 2, 2, 2, 2, 2, 1, 2, 1, 1, 3, 3, 3, 4,
++ 2, 2, 2, 2, 2, 2, 2, 2, 1, 3, 1, 1, 3, 3, 3, 4,
++ 2, 2, 3, 2, 2, 2, 2, 2, 1, 2, 1, 1, 3, 3, 3, 4,
++ 2, 2, 2, 2, 2, 2, 2, 2, 1, 3, 1, 1, 3, 3, 3, 4,
++ 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 1, 1, 3, 3, 3, 4,
++ 2, 2, 2, 2, 2, 2, 2, 2, 1, 3, 1, 1, 3, 3, 3, 4,
++ 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 1, 1, 3, 3, 3, 4,
++ 2, 2, 2, 2, 2, 2, 2, 2, 1, 3, 1, 1, 3, 3, 3, 4,
++ 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 1, 1, 3, 3, 3, 4,
++ 2, 2, 2, 2, 3, 2, 2, 2, 1, 3, 1, 1, 3, 3, 3, 4,
++};
++
++NO_INLINE void Core65816::Point(uint32 pcpbr)
++{
++ CPU_Misc* const c = cpum;
++ const CPU_Misc::PlainBlock* const b = &c->Plain[pcpbr / CPU_Misc::BLOCK];
++
++ PBRSL16 = pcpbr & 0xFF0000;
++ if(MDFN_LIKELY(b->Read))
+  {
+-  addr++;
+-  ret |= cpum->CPU_Read(addr) << 8;
++  c->CodeLess = b->Read;
++  c->CodeAt = (const uint8*)(b->Read + pcpbr);
++  c->CodeBlock = c->CodeAt - pcpbr % CPU_Misc::BLOCK;
++  c->CodeEnd = c->CodeBlock + CPU_Misc::BLOCK - 4;
++  c->CodeCycles = b->Cycles;
++  return;
+  }
++ c->CodeAt = Whole;
++ c->CodeLess = (uintptr_t)Whole - pcpbr;
++ c->CodeBlock = c->CodeEnd = NULL;
++ c->CodeCycles = 0;
++}
+ 
+- return ret;
++INLINE void Core65816::Go(uint16 pc)
++{
++ CPU_Misc* const c = cpum;
++ const uint8* const at = (const uint8*)(c->CodeLess + (PBRSL16 | pc));
++
++ if(MDFN_LIKELY((uintptr_t)(at - c->CodeBlock) < CPU_Misc::BLOCK))
++  c->CodeAt = at;
++ else
++  Point(PBRSL16 | pc);
+ }
+ 
+-INLINE uint16 Core65816::VecRead(uint32 addr)
++NO_INLINE void Core65816::Seat(void)
+ {
+- uint16 ret;
++ CPU_Misc* const c = cpum;
++ const uint32 pcpbr = PCPBR();
++
++ Point(pcpbr);
++ if(c->CodeAt <= c->CodeEnd)
++  return;
++ const uint8 op = Whole[0] = c->CPU_Read(pcpbr);
++ unsigned n = Lengths[op];
++ if((op & 0x1F) == 0x09) n += !(P & M_FLAG);
++ if(op == 0xA0 || op == 0xA2 || op == 0xC0 || op == 0xE0) n += !(P & X_FLAG);
++ for(unsigned i = 1; i < n; i++) Whole[i] = c->CPU_Read(PBRSL16 | (uint16)(pcpbr + i));
++ c->CodeAt = Whole;
++ c->CodeLess = (uintptr_t)Whole - pcpbr;
++ c->CodeBlock = c->CodeEnd = NULL;
++ c->CodeCycles = 0;
++}
+ 
+- ret = MemRead<uint16>(addr);
 +// After a branch back.
 +INLINE void Core65816::Again(void)
 +{
 + CPU_Misc* const c = cpum;
-+
-+ if(MDFN_LIKELY(c->RoundPC != PCPBR || c->RoundDoings != c->Doings))
+ 
+- return ret;
++ if(MDFN_LIKELY(c->RoundPC != PCPBR() || c->RoundDoings != c->Doings))
 + {
-+  c->RoundPC = PCPBR;
++  if(c->RoundPC == PCPBR() && c->Doings - c->RoundDoings <= 2)
++   Counted();
++  c->RoundPC = PCPBR();
 +  c->RoundDoings = c->Doings;
 +  c->RoundLength = 0;
 +  c->RoundSeen = false;
 +  return;
 + }
 + Round();
-+}
+ }
+ 
+-INLINE uint8 Core65816::OpRead(uint32 addr)
++// A waiting loop that counts its rounds: INC dp, LDA dp, a branch back. One
++// that took what a round takes had nothing else in it, and the next are that
++// many more in the count.
++NO_INLINE void Core65816::Counted(void)
+ {
+- uint8 ret = MemRead<uint8>(addr);
++ CPU_Misc* const c = cpum;
++ const uint8* const code = c->CodeAt;
++ const uint32 was = c->RoundAt;
 +
++ c->RoundAt = c->timestamp;
++ if(E || code > c->CodeEnd - 2 || code[0] != 0xE6 || code[2] != 0xA5 || (code[4] & 0x1F) != 0x10 || code[5] != 0xFA)
++  return;
++ const unsigned wide = (P & M_FLAG) ? 1 : 2;
++ const uint32 count = (uint16)(D + code[1]), flag = (uint16)(D + code[3]);
++ const CPU_Misc::PlainBlock* const b = &c->Plain[count / CPU_Misc::BLOCK];
++ const uint32 length = 6 * c->CodeCycles + 3 * wide * b->Cycles + 6 * (2 + 2 * ((D & 0xFF) != 0));
++ const int32 left = c->next_event_ts - c->timestamp - 1;
++
++ if(c->timestamp - was != length || left < (int32)length || c->PIN_Delay || !b->Write || !c->Plain[flag / CPU_Misc::BLOCK].Read
++    || (count + 1) % CPU_Misc::BLOCK == 0 || (uint32)(flag - count + 1) <= 2)
++  return;
++ uint8* const at = (uint8*)(b->Write + count);
++ const uint32 rounds = (uint32)left / length;
++
++ if(wide == 1) *at += rounds;
++ else CPU_Misc::Two(at, CPU_Misc::Two(at) + rounds);
++ c->timestamp += rounds * length;
++ c->RoundAt = c->timestamp;
++}
+ 
+- //if(popread)
+- // SNES_DBG("  %02x\n", ret);
 +NO_INLINE void Core65816::Round(void)
 +{
 + CPU_Misc* const c = cpum;
-+ const uint32 regs[4] = { C | ((uint32)X << 16), Y | ((uint32)S << 16), DBRSL16 | P, D };
-+
++ const uint32 regs[4] = { C | ((uint32)X << 16), Y | ((uint32)S << 16), DBRSL16 | GetP(), D };
+ 
+- return ret;
 + if(!c->RoundSeen || memcmp(regs, c->RoundRegs, sizeof(regs)))
 + {
 +  memcpy(c->RoundRegs, regs, sizeof(regs));
@@ -913,53 +1961,64 @@ index 2c8a5c9..183bc55 100644
 + if(!c->RoundLength)
 +  c->RoundLength = c->timestamp - c->RoundAt;
 + c->SkipRounds();
-+}
-+
- static Core65816 core;
- CPU_Misc CPUM;
+ }
+ 
+-static Core65816 core;
+-CPU_Misc CPUM;
  #include "cpu_hlif.inc"
+ 
+ }
 diff --git a/mednafen/snes_faust/cpu.h b/mednafen/snes_faust/cpu.h
-index dca56b3..ce92205 100644
+index dca56b3..8277a29 100644
 --- a/mednafen/snes_faust/cpu.h
 +++ b/mednafen/snes_faust/cpu.h
-@@ -30,6 +30,11 @@ class CPU65816;
- typedef uint8 (MDFN_FASTCALL *readfunc)(uint32 A);
- typedef void (MDFN_FASTCALL *writefunc)(uint32 A, uint8 V);
+@@ -32,11 +32,33 @@ typedef void (MDFN_FASTCALL *writefunc)(uint32 A, uint8 V);
  
-+#ifdef FAUST_SMALL
-+#define FAUST_ACCESS NO_INLINE
-+#else
-+#define FAUST_ACCESS INLINE
-+#endif
  struct CPU_Misc
  {
++ // The 65816's registers (cpu.cpp), which reach all of this from their own address.
++ alignas(16) uint8 CoreSpace[48];
++
   uint32 timestamp;
-@@ -71,11 +76,45 @@ struct CPU_Misc
-  // +1 so we can avoid a masking for 16-bit reads/writes(note that this
-  // may result in the address passed to the read/write handlers being
-  // 0x1000000 instead of 0x000000 in some cases, so code with that in mind.
-- uint8 RWIndex[256 * 65536 + 1];
-+ // A page's handler where it has one, 256 and up a row of a handler an address.
-+ uint16 PageIndex[65536 + 1];
-+ uint8 *Rows;
-+ unsigned RowCount;
-+ INLINE unsigned RW(uint32 A) const
+  uint32 next_event_ts;
+  uint32 running_mask;
+ 
+- uint32 PIN_Delay;
++ // The code: where the next byte of it lies, the last place in its 8 KiB block
++ // an instruction is whole from, the block, what an address is less than a
++ // place, and the cycles a byte takes. CodeEnd before CodeAt: no such place
++ // is known, and Seat() finds the next instruction one.
++ const uint8* CodeAt;
++ const uint8* CodeEnd;
++ const uint8* CodeBlock;
++ uintptr_t CodeLess;
++ uint32 CodeCycles;
++
++ // Nothing to look at before an instruction where both are 0.
++ union
 + {
-+  const unsigned p = PageIndex[A >> 8];
-+  return MDFN_LIKELY(p < 256) ? p : Rows[((p - 256) << 8) | (A & 0xFF)];
-+ }
-+ void MapSet(uint32 A1, uint32 A2, uint8 index);
-+
-+ // Memory with nothing to it, 8 KiB at a time: where a block's address 0
-+ // would be, or 0 for a handler's, what a byte of it takes, and whether it
-+ // is written the same way.
-+ enum { BLOCKS = 2048 };
-+ uintptr_t Plain[BLOCKS + 1];
-+ uint8 PlainCycles[BLOCKS];
-+ bool PlainWrites[BLOCKS + 1];
-+ void MapPlain(void) MDFN_COLD;
-+ void SetMemSelect(uint8 cycles);
-+
++  struct
++  {
++   uint8 PIN_Delay;
++   uint8 CombinedNIState;
++  };
++  uint16 Interrupts;
++ };
+ 
+  enum
+  {
+@@ -49,7 +71,6 @@ struct CPU_Misc
+  uint8 halted;
+  uint8 mdr;
+ 
+- uint8 CombinedNIState;
+  bool NMILineState;
+  bool PrevNMILineState;
+  uint8 MultiIRQState;
+@@ -58,6 +79,23 @@ struct CPU_Misc
+ 
+  uint8 InDMABusAccess;
+ 
 + // The last branch back of a waiting loop: where to, its registers and when,
 + // and Doings then: every write, and every read that is not of plain memory.
 + // A round that comes to it alike changed nothing, and nothing changes until
@@ -968,6 +2027,37 @@ index dca56b3..ce92205 100644
 + uint32 RoundDoings, RoundPC, RoundAt, RoundLength;
 + uint32 RoundRegs[4];
 + bool RoundSeen;
++
++ // Memory with nothing to it, 8 KiB at a time: where a block's address 0
++ // would be to read it, or 0 for a handler's, the same to write it, and what
++ // a byte of it takes.
++ enum { BLOCKS = 2048, BLOCK = 8192 };
++ struct PlainBlock { uintptr_t Read, Write; uint32 Cycles, Spare; } Plain[BLOCKS + 1];
++ void MapPlain(void) MDFN_COLD;
++ void SetMemSelect(uint8 cycles);
++
+  readfunc ReadFuncs[256];	// A and B bus read handlers
+  writefunc WriteFuncs[256];	// A and B bus write handlers
+ 
+@@ -71,11 +109,38 @@ struct CPU_Misc
+  // +1 so we can avoid a masking for 16-bit reads/writes(note that this
+  // may result in the address passed to the read/write handlers being
+  // 0x1000000 instead of 0x000000 in some cases, so code with that in mind.
+- uint8 RWIndex[256 * 65536 + 1];
++ // A bank has a row of its 256 pages, which banks alike share: a page's handler
++ // where it has one, 256 and up a row of a handler an address.
++ enum { BANK_ROWS = 20 };
++ uint8 BankRow[256 + 1];
++ uint16 PageIndex[BANK_ROWS][256];
++ enum { ROWS = 12 };
++ uint8 Rows[ROWS][256];
++ INLINE unsigned RW(uint32 A) const
++ {
++  const unsigned p = PageIndex[BankRow[A >> 16]][(A >> 8) & 0xFF];
++  return MDFN_LIKELY(p < 256) ? p : Rows[p - 256][A & 0xFF];
++ }
++ void MapSet(uint32 A1, uint32 A2, uint8 index);
++
 + INLINE void SkipRounds(void)
 + {
 +  const int32 left = next_event_ts - timestamp - 1;
@@ -978,11 +2068,19 @@ index dca56b3..ce92205 100644
   INLINE uint8 ReadA(uint32 A)
   {
 -  uint8 ret = ReadFuncsA[RWIndex[A]](A);
++  const PlainBlock* const b = &Plain[A / BLOCK];
++
++  if(MDFN_LIKELY(b->Read))
++  {
++   timestamp += b->Cycles;
++   return mdr = *(const uint8*)(b->Read + A);
++  }
++
 +  uint8 ret = ReadFuncsA[RW(A)](A);
  
    mdr = ret;
  
-@@ -84,8 +123,9 @@ struct CPU_Misc
+@@ -84,8 +149,9 @@ struct CPU_Misc
  
   INLINE void WriteA(uint32 A, uint8 V)
   {
@@ -993,90 +2091,810 @@ index dca56b3..ce92205 100644
   }
  
   INLINE uint8 ReadB(uint8 A)
-@@ -110,19 +150,50 @@ struct CPU_Misc
+@@ -110,19 +176,74 @@ struct CPU_Misc
   void EventHandler(void) MDFN_HOT;
   //
   //
-- INLINE uint8 CPU_Read(uint32 A)
-+ FAUST_ACCESS uint8 CPU_Read(uint32 A)
++ uint8 ReadOther(uint32 A);
++ uint32 ReadOther16(uint32 A);
++ void WriteOther(uint32 A, uint8 V);
++ void WriteOther16(uint32 A, uint32 V);
++
+  INLINE uint8 CPU_Read(uint32 A)
   {
 -  uint8 ret = ReadFuncs[RWIndex[A]](A);
-+  const uint32 block = A / 8192;
-+  const uintptr_t plain = Plain[block];
-+  if(MDFN_LIKELY(plain))
-+  {
-+   timestamp += PlainCycles[block];
-+   return mdr = *(const uint8*)(plain + A);
-+  }
-+  Doings++;
-+  uint8 ret = ReadFuncs[RW(A)](A);
+-
+-  mdr = ret;
++  const PlainBlock* const b = &Plain[A / BLOCK];
++  const uintptr_t at = b->Read;
++  if(MDFN_UNLIKELY(!at)) return ReadOther(A);
++  timestamp += b->Cycles;
++  return mdr = *(const uint8*)(at + A);
++ }
  
-   mdr = ret;
- 
-   return ret;
+-  return ret;
++ INLINE uint32 CPU_Read16(uint32 A)
++ {
++  const PlainBlock* const b = &Plain[A / BLOCK];
++  const uintptr_t at = b->Read;
++  if(MDFN_UNLIKELY(!at || (A & (BLOCK - 1)) == BLOCK - 1)) return ReadOther16(A);
++  timestamp += 2 * b->Cycles;
++  const uint32 v = Two((const uint8*)(at + A));
++  mdr = v >> 8;
++  return v;
   }
  
-- INLINE void CPU_Write(uint32 A, uint8 V)
-+ FAUST_ACCESS uint16 CPU_Read16(uint32 A)
-+ {
-+  const uint32 block = A / 8192;
-+  const uintptr_t plain = Plain[block];
-+  if(MDFN_LIKELY(plain && (A & 8191) != 8191))
-+  {
-+   const uint8* const at = (const uint8*)(plain + A);
-+   timestamp += 2 * PlainCycles[block];
-+   mdr = at[1];
-+   return at[0] | at[1] << 8;
-+  }
-+  const uint8 low = CPU_Read(A);
-+  return low | CPU_Read(A + 1) << 8;
-+ }
-+
-+ FAUST_ACCESS void CPU_Write(uint32 A, uint8 V)
+  INLINE void CPU_Write(uint32 A, uint8 V)
   {
-+  const uint32 block = A / 8192;
++  const PlainBlock* const b = &Plain[A / BLOCK];
++  const uintptr_t at = b->Write;
    mdr = V;
 -  WriteFuncs[RWIndex[A]](A, V);
++  if(MDFN_UNLIKELY(!at)) { WriteOther(A, V); return; }
 +  Doings++;
-+  if(MDFN_LIKELY(PlainWrites[block]))
-+  {
-+   timestamp += PlainCycles[block];
-+   *(uint8*)(Plain[block] + A) = V;
-+   return;
-+  }
-+  WriteFuncs[RW(A)](A, V);
++  timestamp += b->Cycles;
++  *(uint8*)(at + A) = V;
++ }
++
++ // The low byte first.
++ INLINE void CPU_Write16(uint32 A, uint32 V)
++ {
++  const PlainBlock* const b = &Plain[A / BLOCK];
++  const uintptr_t at = b->Write;
++  if(MDFN_UNLIKELY(!at || (A & (BLOCK - 1)) == BLOCK - 1)) { WriteOther16(A, V); return; }
++  mdr = V >> 8;
++  Doings++;
++  timestamp += 2 * b->Cycles;
++  Two((uint8*)(at + A), V);
++ }
++
++ // Two bytes at any address, the low one first.
++ static INLINE uint32 Two(const uint8* p)
++ {
++#ifdef __XTENSA__
++  uint32 v;                             // an ESP32-S3 loads them where they lie
++  __asm__ ("l16ui %0, %1, 0" : "=r"(v) : "r"(p), "m"(*(const uint8 (*)[2])p));
++  return v;
++#else
++  return p[0] | p[1] << 8;
++#endif
++ }
++
++ static INLINE void Two(uint8* p, uint32 v)
++ {
++#ifdef __XTENSA__
++  __asm__ ("s16i %1, %2, 0" : "=m"(*(uint8 (*)[2])p) : "r"(v), "r"(p));
++#else
++  p[0] = v;
++  p[1] = v >> 8;
++#endif
   }
  
   INLINE void CPU_IO(void)
 diff --git a/mednafen/snes_faust/cpu_hlif.inc b/mednafen/snes_faust/cpu_hlif.inc
-index ef9cbc5..7a3896f 100644
+index ef9cbc5..adbf940 100644
 --- a/mednafen/snes_faust/cpu_hlif.inc
 +++ b/mednafen/snes_faust/cpu_hlif.inc
-@@ -120,6 +120,8 @@ void CPU_Reset(bool powering_up)
+@@ -62,98 +62,181 @@ INLINE void Core65816::BranchOccurred(unsigned iseq)
+ 
+ #include "Core65816.inc"
+ 
+-void CPU_Run(void)
++// ---- The instructions ----
++//
++// A function each, of the registers' two widths where the instruction turns on
++// them, and once where it does not.
++static constexpr uint32 OfM[8] = { 0xf6fef6fau, 0xf6fef6fau, 0xe2eee7eau, 0xe2fee7fau, 0xf3aea6aau, 0xa2aea2aau, 0xe2eee2eau, 0xe2eee2eau };
++static constexpr uint32 OfX[8] = { 0x22020000u, 0x32020000u, 0x26120010u, 0x26020000u, 0x08505150u, 0x7e525555u, 0x26021511u, 0x26021111u };
++
++template<bool> struct Width { typedef uint8 T; };
++template<> struct Width<true> { typedef uint16 T; };
++
++template<uint8 opcode, bool m16, bool x16>
++static MDFN_HOT void Do(Core65816* c)
  {
-  CPU_Misc* const cpum = core.cpum;
+-#ifdef HAVE_COMPUTED_GOTO
+- const void* const LoopTable[4] =
++ c->RunInstruction<opcode, typename Width<m16>::T, typename Width<x16>::T>();
++}
++
++#define OP1(o, m, x) Do<(o), (m) && (OfM[(o) >> 5] >> ((o) & 31) & 1), (x) && (OfX[(o) >> 5] >> ((o) & 31) & 1)>
++#define OP4(o, m, x) OP1(o, m, x), OP1((o) + 1, m, x), OP1((o) + 2, m, x), OP1((o) + 3, m, x)
++#define OP16(o, m, x) OP4(o, m, x), OP4((o) + 4, m, x), OP4((o) + 8, m, x), OP4((o) + 12, m, x)
++#define OP64(o, m, x) OP16(o, m, x), OP16((o) + 16, m, x), OP16((o) + 32, m, x), OP16((o) + 48, m, x)
++#define OP256(m, x) { OP64(0, m, x), OP64(64, m, x), OP64(128, m, x), OP64(192, m, x) }
++static const Core65816::OpFunc Table[4][256] = { OP256(true, true), OP256(true, false), OP256(false, true), OP256(false, false) };
++
++void Core65816::SetP(uint8 v)
++{
++ P = v;
++ Carry = v & C_FLAG;
++ Zero = ~v & Z_FLAG;
++ Negative = v << 8;
++ Ops = Table[(v >> 4) & 0x3];
++ if(v & X_FLAG)
+  {
+-  &&Loop_0, &&Loop_1, &&Loop_2, &&Loop_3,
+- };
+- #define GOTO_MXLOOPTABLE() goto *LoopTable[(lc.P >> 4) & 0x3];
+-#else
+- #define GOTO_MXLOOPTABLE() { switch((lc.P >> 4) & 0x3) { case 0: goto Loop_0; case 1: goto Loop_1; case 2: goto Loop_2; case 3: goto Loop_3; } }
+-#endif
++  X = (uint8)X;
++  Y = (uint8)Y;
++ }
++}
++
++// What an interrupt line that is up does before an instruction: whether it did
++// another thing in its place, or has found it its seat already.
++NO_INLINE Core65816::Before Core65816::Interrupted(void)
++{
++ const uint32 pind = cpum->PIN_Delay;
  
-+ cpum->RoundLength = 0;
-+ cpum->RoundSeen = false;
-  cpum->halted = 0;
-  cpum->mdr = 0x00;
- 
-diff --git a/mednafen/snes_faust/cpu_loop_body.inc b/mednafen/snes_faust/cpu_loop_body.inc
-index 3c27533..7fba1bb 100644
---- a/mednafen/snes_faust/cpu_loop_body.inc
-+++ b/mednafen/snes_faust/cpu_loop_body.inc
-@@ -386,6 +386,11 @@ while(MDFN_LIKELY(lc.cpum->running_mask))
-  }
- 
-  lc.cpum->EventHandler();
-+ // Still in a waiting loop, wherever in it: an event that did nothing to it.
-+ if(lc.cpum->RoundDoings != lc.cpum->Doings || !lc.cpum->RoundLength)
-+  lc.cpum->RoundSeen = false;
-+ else if(!(((lc.P ^ Core65816::I_FLAG) | 0x01) & lc.cpum->CombinedNIState) && !lc.cpum->halted)
-+  lc.cpum->SkipRounds();
+- Core65816 lc = core;
+-
+- lc.cpum->running_mask = ~0U;
+- GOTO_MXLOOPTABLE();
+-
+- #define CPULBMX Loop_0
+- #define CPULBMTYPE	uint16
+- #define CPULBXTYPE	uint16
+- #include "cpu_loop_body.inc"
+- #undef CPULBXTYPE
+- #undef CPULBMTYPE
+- #undef CPULBMX
+-
+- #define CPULBMX Loop_1
+- #define CPULBMTYPE	uint16
+- #define CPULBXTYPE	uint8
+- #include "cpu_loop_body.inc"
+- #undef CPULBXTYPE
+- #undef CPULBMTYPE
+- #undef CPULBMX
+-
+- #define CPULBMX Loop_2
+- #define CPULBMTYPE	uint8
+- #define CPULBXTYPE	uint16
+- #include "cpu_loop_body.inc"
+- #undef CPULBXTYPE
+- #undef CPULBMTYPE
+- #undef CPULBMX
+-
+- #define CPULBMX Loop_3
+- #define CPULBMTYPE	uint8
+- #define CPULBXTYPE	uint8
+- #include "cpu_loop_body.inc"
+- #undef CPULBXTYPE
+- #undef CPULBMTYPE
+- #undef CPULBMX
+-
+-
+- ExitCat: ;
+- core = lc;
++ if(!pind)
++  ;
++ else if(MDFN_LIKELY(!(pind & 0xC1)))	// IRQ
++ {
++  MemRead<uint8>(PCPBR());
++  IO();
++  ISequence(ISEQ_IRQ);
++  cpum->PIN_Delay = 0;
++  return INSTEAD;
++ }
++ else if(MDFN_UNLIKELY(pind & 0x40))	// Reset
++ {
++  Reset();
++  cpum->PIN_Delay = 0;
++  return INSTEAD;
++ }
++ else if(pind & 0x01)	// NMI
++ {
++  MemRead<uint8>(PCPBR());
++  IO();
++  ISequence(ISEQ_NMI);
++  cpum->CombinedNIState &= ~0x01;
++  cpum->PIN_Delay = 0;
++  return INSTEAD;
++ }
++ else	// DMA IRQ/NMI delay kludge
++ {
++  SampleIRQ();
++  if(cpum->CodeAt > cpum->CodeEnd)
++   Seat();
++  const uint8 opcode = *cpum->CodeAt;
++  if(((P & M_FLAG) && opcode == 0xA9) || ((P & X_FLAG) && opcode == 0xA2))
++   cpum->PIN_Delay = 0;
++  return SEATED;
++ }
++ SampleIRQ();
++ return NOTHING;
++}
++
++INLINE void Core65816::Run(void)
++{
++ CPU_Misc* const c = cpum;
++
++ c->running_mask = ~0U;
++ while(MDFN_LIKELY(c->running_mask))
++ {
++  if(MDFN_UNLIKELY(c->halted))
++  {
++   if(c->halted & CPU_Misc::HALTED_DMA)
++    c->RunDMA();
++   //
++   //
++   if(c->halted && !(c->halted & CPU_Misc::HALTED_DMA))
++   {
++    if((c->halted & CPU_Misc::HALTED_WAI) && c->CombinedNIState)
++    {
++     SampleIRQ();
++     IO();
++     IO();
++     // Mortal Kombat II-related kludge.
++     IO();
++     c->halted = CPU_Misc::HALTED_NOT;
++    }
++    else if(c->timestamp < c->next_event_ts)
++     c->timestamp = c->next_event_ts;
++   }
++  }
++
++  while(MDFN_LIKELY(c->timestamp < c->next_event_ts))
++  {
++   const Before before = MDFN_UNLIKELY(c->Interrupts) ? Interrupted() : NOTHING;
++   if(MDFN_UNLIKELY(before == INSTEAD))
++    continue;
++   if(MDFN_UNLIKELY(c->CodeAt > c->CodeEnd) && before != SEATED)
++    Seat();
++   const uint32 opcode = Op8();
++   Ops[opcode](this);
++  }
++
++  c->EventHandler();
++  // Still in a waiting loop, wherever in it: an event that did nothing to it.
++  if(c->RoundDoings != c->Doings || !c->RoundLength)
++   c->RoundSeen = false;
++  else if(!(((P ^ I_FLAG) | 0x01) & c->CombinedNIState) && !c->halted)
++   c->SkipRounds();
++ }
++}
++
++void CPU_Run(void)
++{
++ Core()->Run();
  }
  
- goto ExitCat;
+ void CPU_Reset(bool powering_up)
+ {
+- CPU_Misc* const cpum = core.cpum;
++ CPU_Misc* const c = &CPUM;
+ 
+- cpum->halted = 0;
+- cpum->mdr = 0x00;
++ c->RoundLength = 0;
++ c->RoundSeen = false;
++ c->halted = 0;
++ c->mdr = 0x00;
+ 
+- cpum->CombinedNIState &= ~0x01;
++ c->CombinedNIState &= ~0x01;
+ 
+  if(powering_up)
+-  core.Power();
++  Core()->Power();
+  //
+- cpum->PIN_Delay = 0x40; // Trigger reset
++ c->PIN_Delay = 0x40; // Trigger reset
+ }
+ 
+-void CPU_Init(CPU_Misc* cpum)
++void CPU_Init(CPU_Misc* c)
+ {
+- core.cpum = cpum;
+-
+- cpum->timestamp = 0;
+-
+- cpum->PIN_Delay = 0;
+- cpum->PrevNMILineState = false;
+- cpum->CombinedNIState = 0x00;
+- cpum->MultiIRQState = 0x00;
+- cpum->NMILineState = false;
+- cpum->PrevNMILineState = false;
++  c->timestamp = 0;
++
++ c->PIN_Delay = 0;
++ c->PrevNMILineState = false;
++ c->CombinedNIState = 0x00;
++ c->MultiIRQState = 0x00;
++ c->NMILineState = false;
++ c->PrevNMILineState = false;
+ }
+ 
+ void CPU_StateAction(StateMem* sm, const unsigned load, const bool data_only, const char* sname, const char* sname_core)
+ {
+- CPU_Misc* const cpum = core.cpum;
++ CPU_Misc* const c = &CPUM;
++ uint32 PIN_Delay = c->PIN_Delay;
+ 
+  if(load && load < 0x00102300)
+  {
+   SFORMAT BWCStateRegs[] = 
+   {
+-   SFVARN(cpum->PIN_Delay, "PIN_Delay"),
++   SFVARN(PIN_Delay, "PIN_Delay"),
+    SFEND
+   };
+   MDFNSS_StateAction(sm, load, data_only, BWCStateRegs, sname_core);
+@@ -163,44 +246,47 @@ void CPU_StateAction(StateMem* sm, const unsigned load, const bool data_only, co
+  //
+  SFORMAT StateRegs[] =
+  {
+-  SFVARN(cpum->PIN_Delay, "CPUM.PIN_Delay"),
+-  SFVARN(cpum->mdr, "CPUM.mdr"),
+-  SFVARN(cpum->halted, "CPUM.halted"),
+-  SFVARN(cpum->CombinedNIState, "CPUM.CombinedNIState"),
+-  SFVARN(cpum->NMILineState, "CPUM.NMILineState"),
+-  SFVARN(cpum->PrevNMILineState, "CPUM.PrevNMILineState"),
+-  SFVARN(cpum->MultiIRQState, "CPUM.MultiIRQState"),
+-  SFVARN(cpum->MemSelectCycles, "CPUM.MemSelectCycles"),
++  SFVARN(PIN_Delay, "CPUM.PIN_Delay"),
++  SFVARN(c->mdr, "CPUM.mdr"),
++  SFVARN(c->halted, "CPUM.halted"),
++  SFVARN(c->CombinedNIState, "CPUM.CombinedNIState"),
++  SFVARN(c->NMILineState, "CPUM.NMILineState"),
++  SFVARN(c->PrevNMILineState, "CPUM.PrevNMILineState"),
++  SFVARN(c->MultiIRQState, "CPUM.MultiIRQState"),
++  SFVARN(c->MemSelectCycles, "CPUM.MemSelectCycles"),
+   SFEND
+  };
+ 
+  MDFNSS_StateAction(sm, load, data_only, StateRegs, sname);
+ 
++ if(load)
++  c->PIN_Delay = PIN_Delay;
++
+  if(load && load < 0x00102300)
+  {
+   uint8 new_halted = 0;
+ 
+-  switch(cpum->halted)
++  switch(c->halted)
+   {
+    case 1: new_halted = CPU_Misc::HALTED_WAI; break;
+    case 2: new_halted = CPU_Misc::HALTED_STP; break;
+    case 3: new_halted = CPU_Misc::HALTED_DMA; break;
+   }
+-  cpum->halted = new_halted;
++  c->halted = new_halted;
+  }
+ 
+- core.StateAction(sm, load, data_only, sname_core);
++ Core()->StateAction(sm, load, data_only, sname_core);
+ }
+ //
+ //
+ //
+ uint32 CPU_GetRegister(const unsigned id, char* const special, const uint32 special_len)
+ {
+- return core.GetRegister(id, special, special_len);
++ return Core()->GetRegister(id, special, special_len);
+ }
+ 
+ void CPU_SetRegister(const unsigned id, const uint32 value)
+ {
+- core.SetRegister(id, value);
++ Core()->SetRegister(id, value);
+ }
+ 
+diff --git a/mednafen/snes_faust/cpu_loop_body.inc b/mednafen/snes_faust/cpu_loop_body.inc
+deleted file mode 100644
+index 3c27533..0000000
+--- a/mednafen/snes_faust/cpu_loop_body.inc
++++ /dev/null
+@@ -1,391 +0,0 @@
+-/******************************************************************************/
+-/* Mednafen Fast SNES Emulation Module                                        */
+-/******************************************************************************/
+-/* cpu_loop_body.inc:
+-**  Copyright (C) 2015-2019 Mednafen Team
+-**
+-** This program is free software; you can redistribute it and/or
+-** modify it under the terms of the GNU General Public License
+-** as published by the Free Software Foundation; either version 2
+-** of the License, or (at your option) any later version.
+-**
+-** This program is distributed in the hope that it will be useful,
+-** but WITHOUT ANY WARRANTY; without even the implied warranty of
+-** MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+-** GNU General Public License for more details.
+-**
+-** You should have received a copy of the GNU General Public License
+-** along with this program; if not, write to the Free Software Foundation, Inc.,
+-** 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+-*/
+-
+-CPULBMX :
+-
+-while(MDFN_LIKELY(lc.cpum->running_mask))
+-{
+- if(MDFN_UNLIKELY(lc.cpum->halted))
+- {
+-  if(lc.cpum->halted & CPU_Misc::HALTED_DMA)
+-   lc.cpum->RunDMA();
+-  //
+-  //
+-  if(lc.cpum->halted && !(lc.cpum->halted & CPU_Misc::HALTED_DMA))
+-  {
+-   if((lc.cpum->halted & CPU_Misc::HALTED_WAI) && lc.cpum->CombinedNIState)
+-   {
+-    lc.SampleIRQ();
+-    lc.IO();
+-    lc.IO();
+-#if 1
+-    // Mortal Kombat II-related kludge.
+-    lc.IO();
+-#endif
+-    SNES_DBG("WAI done\n");
+-    lc.cpum->halted = CPU_Misc::HALTED_NOT;
+-   }
+-   else if(lc.cpum->timestamp < lc.cpum->next_event_ts)
+-    lc.cpum->timestamp = lc.cpum->next_event_ts;
+-  }
+-#ifdef SNES_DBG_ENABLE
+-  if(!lc.cpum->halted)
+-   printf("CPU halted finished: %u\n", lc.cpum->timestamp);
+-#endif
+- }
+-
+- while(MDFN_LIKELY(lc.cpum->timestamp < lc.cpum->next_event_ts))
+- {
+-  uint8 opcode;
+-
+-#ifdef SNES_DBG_ENABLE
+-  core = lc;
+-  DBG_CPUHook(core.PCPBR, core.P);
+-  lc = core;
+-#endif
+-
+-  {
+-   const uint32 pind = lc.cpum->PIN_Delay;
+-
+-   if(MDFN_UNLIKELY(pind))
+-   {
+-    if(MDFN_LIKELY(!(pind & 0xC1)))	// IRQ
+-    {
+-     lc.OpRead(lc.PCPBR);
+-     lc.IO();
+-     lc.ISequence(Core65816::ISEQ_IRQ);
+-     lc.cpum->PIN_Delay = 0;
+-    }
+-    else
+-    {
+-     if(MDFN_UNLIKELY(pind & 0x40))	// Reset
+-     {
+-      lc.Reset();
+-      lc.cpum->PIN_Delay = 0;
+-      GOTO_MXLOOPTABLE()
+-     }
+-     else if(pind & 0x01)	// NMI
+-     {
+-      lc.OpRead(lc.PCPBR);
+-      lc.IO();
+-      lc.ISequence(Core65816::ISEQ_NMI);
+-      lc.cpum->CombinedNIState &= ~0x01;
+-      lc.cpum->PIN_Delay = 0;
+-     }
+-     else	// DMA IRQ/NMI delay kludge
+-     {
+-      lc.SampleIRQ();
+-      opcode = lc.OpRead(lc.PCPBR);
+-      lc.PC++;
+-      //
+-      //
+-      //
+-#define COMBINE2(a,b) a ## b
+-#define COMBINE(a,b) COMBINE2(a,b)
+-      //printf("DMANMI: %zd %zd 0x%02x PCPBR=0x%06x\n", sizeof(CPULBMTYPE), sizeof(CPULBXTYPE), opcode, lc.PCPBR);
+-
+-      if(sizeof(CPULBMTYPE) == 1 && opcode == 0xA9)
+-       lc.cpum->PIN_Delay = 0;
+-
+-      if(sizeof(CPULBXTYPE) == 1 && opcode == 0xA2)
+-       lc.cpum->PIN_Delay = 0;
+-
+-      goto COMBINE(CPULBMX, OpDispatch);
+-     }
+-    }
+-    continue;
+-   }
+-  }
+-  //
+-  //
+-  //
+-  lc.SampleIRQ();
+-  opcode = lc.OpRead(lc.PCPBR);
+-  lc.PC++;
+-
+-  COMBINE(CPULBMX, OpDispatch):;
+-#undef COMBINE2
+-#undef COMBINE
+-  switch(opcode)
+-  {
+-   case 0x00: lc.RunInstruction<0x00, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x01: lc.RunInstruction<0x01, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x02: lc.RunInstruction<0x02, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x03: lc.RunInstruction<0x03, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x04: lc.RunInstruction<0x04, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x05: lc.RunInstruction<0x05, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x06: lc.RunInstruction<0x06, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x07: lc.RunInstruction<0x07, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x08: lc.RunInstruction<0x08, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x09: lc.RunInstruction<0x09, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x0A: lc.RunInstruction<0x0A, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x0B: lc.RunInstruction<0x0B, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x0C: lc.RunInstruction<0x0C, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x0D: lc.RunInstruction<0x0D, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x0E: lc.RunInstruction<0x0E, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x0F: lc.RunInstruction<0x0F, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x10: lc.RunInstruction<0x10, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x11: lc.RunInstruction<0x11, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x12: lc.RunInstruction<0x12, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x13: lc.RunInstruction<0x13, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x14: lc.RunInstruction<0x14, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x15: lc.RunInstruction<0x15, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x16: lc.RunInstruction<0x16, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x17: lc.RunInstruction<0x17, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x18: lc.RunInstruction<0x18, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x19: lc.RunInstruction<0x19, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x1A: lc.RunInstruction<0x1A, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x1B: lc.RunInstruction<0x1B, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x1C: lc.RunInstruction<0x1C, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x1D: lc.RunInstruction<0x1D, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x1E: lc.RunInstruction<0x1E, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x1F: lc.RunInstruction<0x1F, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x20: lc.RunInstruction<0x20, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x21: lc.RunInstruction<0x21, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x22: lc.RunInstruction<0x22, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x23: lc.RunInstruction<0x23, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x24: lc.RunInstruction<0x24, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x25: lc.RunInstruction<0x25, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x26: lc.RunInstruction<0x26, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x27: lc.RunInstruction<0x27, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x28: lc.RunInstruction<0x28, CPULBMTYPE, CPULBXTYPE>(); GOTO_MXLOOPTABLE()
+-   case 0x29: lc.RunInstruction<0x29, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x2A: lc.RunInstruction<0x2A, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x2B: lc.RunInstruction<0x2B, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x2C: lc.RunInstruction<0x2C, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x2D: lc.RunInstruction<0x2D, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x2E: lc.RunInstruction<0x2E, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x2F: lc.RunInstruction<0x2F, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x30: lc.RunInstruction<0x30, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x31: lc.RunInstruction<0x31, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x32: lc.RunInstruction<0x32, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x33: lc.RunInstruction<0x33, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x34: lc.RunInstruction<0x34, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x35: lc.RunInstruction<0x35, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x36: lc.RunInstruction<0x36, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x37: lc.RunInstruction<0x37, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x38: lc.RunInstruction<0x38, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x39: lc.RunInstruction<0x39, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x3A: lc.RunInstruction<0x3A, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x3B: lc.RunInstruction<0x3B, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x3C: lc.RunInstruction<0x3C, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x3D: lc.RunInstruction<0x3D, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x3E: lc.RunInstruction<0x3E, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x3F: lc.RunInstruction<0x3F, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x40: lc.RunInstruction<0x40, CPULBMTYPE, CPULBXTYPE>(); GOTO_MXLOOPTABLE()
+-   case 0x41: lc.RunInstruction<0x41, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x42: lc.RunInstruction<0x42, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x43: lc.RunInstruction<0x43, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x44: lc.RunInstruction<0x44, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x45: lc.RunInstruction<0x45, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x46: lc.RunInstruction<0x46, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x47: lc.RunInstruction<0x47, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x48: lc.RunInstruction<0x48, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x49: lc.RunInstruction<0x49, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x4A: lc.RunInstruction<0x4A, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x4B: lc.RunInstruction<0x4B, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x4C: lc.RunInstruction<0x4C, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x4D: lc.RunInstruction<0x4D, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x4E: lc.RunInstruction<0x4E, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x4F: lc.RunInstruction<0x4F, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x50: lc.RunInstruction<0x50, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x51: lc.RunInstruction<0x51, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x52: lc.RunInstruction<0x52, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x53: lc.RunInstruction<0x53, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x54: lc.RunInstruction<0x54, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x55: lc.RunInstruction<0x55, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x56: lc.RunInstruction<0x56, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x57: lc.RunInstruction<0x57, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x58: lc.RunInstruction<0x58, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x59: lc.RunInstruction<0x59, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x5A: lc.RunInstruction<0x5A, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x5B: lc.RunInstruction<0x5B, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x5C: lc.RunInstruction<0x5C, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x5D: lc.RunInstruction<0x5D, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x5E: lc.RunInstruction<0x5E, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x5F: lc.RunInstruction<0x5F, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x60: lc.RunInstruction<0x60, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x61: lc.RunInstruction<0x61, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x62: lc.RunInstruction<0x62, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x63: lc.RunInstruction<0x63, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x64: lc.RunInstruction<0x64, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x65: lc.RunInstruction<0x65, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x66: lc.RunInstruction<0x66, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x67: lc.RunInstruction<0x67, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x68: lc.RunInstruction<0x68, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x69: lc.RunInstruction<0x69, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x6A: lc.RunInstruction<0x6A, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x6B: lc.RunInstruction<0x6B, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x6C: lc.RunInstruction<0x6C, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x6D: lc.RunInstruction<0x6D, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x6E: lc.RunInstruction<0x6E, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x6F: lc.RunInstruction<0x6F, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x70: lc.RunInstruction<0x70, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x71: lc.RunInstruction<0x71, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x72: lc.RunInstruction<0x72, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x73: lc.RunInstruction<0x73, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x74: lc.RunInstruction<0x74, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x75: lc.RunInstruction<0x75, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x76: lc.RunInstruction<0x76, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x77: lc.RunInstruction<0x77, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x78: lc.RunInstruction<0x78, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x79: lc.RunInstruction<0x79, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x7A: lc.RunInstruction<0x7A, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x7B: lc.RunInstruction<0x7B, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x7C: lc.RunInstruction<0x7C, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x7D: lc.RunInstruction<0x7D, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x7E: lc.RunInstruction<0x7E, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x7F: lc.RunInstruction<0x7F, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x80: lc.RunInstruction<0x80, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x81: lc.RunInstruction<0x81, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x82: lc.RunInstruction<0x82, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x83: lc.RunInstruction<0x83, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x84: lc.RunInstruction<0x84, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x85: lc.RunInstruction<0x85, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x86: lc.RunInstruction<0x86, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x87: lc.RunInstruction<0x87, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x88: lc.RunInstruction<0x88, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x89: lc.RunInstruction<0x89, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x8A: lc.RunInstruction<0x8A, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x8B: lc.RunInstruction<0x8B, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x8C: lc.RunInstruction<0x8C, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x8D: lc.RunInstruction<0x8D, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x8E: lc.RunInstruction<0x8E, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x8F: lc.RunInstruction<0x8F, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x90: lc.RunInstruction<0x90, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x91: lc.RunInstruction<0x91, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x92: lc.RunInstruction<0x92, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x93: lc.RunInstruction<0x93, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x94: lc.RunInstruction<0x94, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x95: lc.RunInstruction<0x95, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x96: lc.RunInstruction<0x96, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x97: lc.RunInstruction<0x97, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x98: lc.RunInstruction<0x98, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x99: lc.RunInstruction<0x99, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x9A: lc.RunInstruction<0x9A, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x9B: lc.RunInstruction<0x9B, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x9C: lc.RunInstruction<0x9C, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x9D: lc.RunInstruction<0x9D, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x9E: lc.RunInstruction<0x9E, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0x9F: lc.RunInstruction<0x9F, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xA0: lc.RunInstruction<0xA0, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xA1: lc.RunInstruction<0xA1, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xA2: lc.RunInstruction<0xA2, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xA3: lc.RunInstruction<0xA3, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xA4: lc.RunInstruction<0xA4, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xA5: lc.RunInstruction<0xA5, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xA6: lc.RunInstruction<0xA6, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xA7: lc.RunInstruction<0xA7, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xA8: lc.RunInstruction<0xA8, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xA9: lc.RunInstruction<0xA9, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xAA: lc.RunInstruction<0xAA, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xAB: lc.RunInstruction<0xAB, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xAC: lc.RunInstruction<0xAC, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xAD: lc.RunInstruction<0xAD, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xAE: lc.RunInstruction<0xAE, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xAF: lc.RunInstruction<0xAF, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xB0: lc.RunInstruction<0xB0, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xB1: lc.RunInstruction<0xB1, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xB2: lc.RunInstruction<0xB2, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xB3: lc.RunInstruction<0xB3, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xB4: lc.RunInstruction<0xB4, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xB5: lc.RunInstruction<0xB5, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xB6: lc.RunInstruction<0xB6, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xB7: lc.RunInstruction<0xB7, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xB8: lc.RunInstruction<0xB8, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xB9: lc.RunInstruction<0xB9, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xBA: lc.RunInstruction<0xBA, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xBB: lc.RunInstruction<0xBB, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xBC: lc.RunInstruction<0xBC, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xBD: lc.RunInstruction<0xBD, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xBE: lc.RunInstruction<0xBE, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xBF: lc.RunInstruction<0xBF, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xC0: lc.RunInstruction<0xC0, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xC1: lc.RunInstruction<0xC1, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xC2: lc.RunInstruction<0xC2, CPULBMTYPE, CPULBXTYPE>(); GOTO_MXLOOPTABLE()
+-   case 0xC3: lc.RunInstruction<0xC3, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xC4: lc.RunInstruction<0xC4, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xC5: lc.RunInstruction<0xC5, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xC6: lc.RunInstruction<0xC6, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xC7: lc.RunInstruction<0xC7, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xC8: lc.RunInstruction<0xC8, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xC9: lc.RunInstruction<0xC9, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xCA: lc.RunInstruction<0xCA, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xCB: lc.RunInstruction<0xCB, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xCC: lc.RunInstruction<0xCC, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xCD: lc.RunInstruction<0xCD, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xCE: lc.RunInstruction<0xCE, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xCF: lc.RunInstruction<0xCF, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xD0: lc.RunInstruction<0xD0, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xD1: lc.RunInstruction<0xD1, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xD2: lc.RunInstruction<0xD2, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xD3: lc.RunInstruction<0xD3, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xD4: lc.RunInstruction<0xD4, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xD5: lc.RunInstruction<0xD5, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xD6: lc.RunInstruction<0xD6, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xD7: lc.RunInstruction<0xD7, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xD8: lc.RunInstruction<0xD8, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xD9: lc.RunInstruction<0xD9, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xDA: lc.RunInstruction<0xDA, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xDB: lc.RunInstruction<0xDB, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xDC: lc.RunInstruction<0xDC, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xDD: lc.RunInstruction<0xDD, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xDE: lc.RunInstruction<0xDE, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xDF: lc.RunInstruction<0xDF, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xE0: lc.RunInstruction<0xE0, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xE1: lc.RunInstruction<0xE1, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xE2: lc.RunInstruction<0xE2, CPULBMTYPE, CPULBXTYPE>(); GOTO_MXLOOPTABLE()
+-   case 0xE3: lc.RunInstruction<0xE3, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xE4: lc.RunInstruction<0xE4, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xE5: lc.RunInstruction<0xE5, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xE6: lc.RunInstruction<0xE6, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xE7: lc.RunInstruction<0xE7, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xE8: lc.RunInstruction<0xE8, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xE9: lc.RunInstruction<0xE9, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xEA: lc.RunInstruction<0xEA, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xEB: lc.RunInstruction<0xEB, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xEC: lc.RunInstruction<0xEC, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xED: lc.RunInstruction<0xED, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xEE: lc.RunInstruction<0xEE, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xEF: lc.RunInstruction<0xEF, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xF0: lc.RunInstruction<0xF0, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xF1: lc.RunInstruction<0xF1, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xF2: lc.RunInstruction<0xF2, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xF3: lc.RunInstruction<0xF3, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xF4: lc.RunInstruction<0xF4, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xF5: lc.RunInstruction<0xF5, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xF6: lc.RunInstruction<0xF6, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xF7: lc.RunInstruction<0xF7, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xF8: lc.RunInstruction<0xF8, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xF9: lc.RunInstruction<0xF9, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xFA: lc.RunInstruction<0xFA, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xFB: lc.RunInstruction<0xFB, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xFC: lc.RunInstruction<0xFC, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xFD: lc.RunInstruction<0xFD, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xFE: lc.RunInstruction<0xFE, CPULBMTYPE, CPULBXTYPE>(); continue;
+-   case 0xFF: lc.RunInstruction<0xFF, CPULBMTYPE, CPULBXTYPE>(); continue;
+-  }
+- }
+-
+- lc.cpum->EventHandler();
+-}
+-
+-goto ExitCat;
+diff --git a/mednafen/snes_faust/dma.inc b/mednafen/snes_faust/dma.inc
+index 9680046..4cdf8b8 100644
+--- a/mednafen/snes_faust/dma.inc
++++ b/mednafen/snes_faust/dma.inc
+@@ -77,6 +77,7 @@ static void DMA_UnhaltCPU(void)
+ // TODO: Warning message when DMA overwrites DMA registers.
+ void CPU_Misc::RunDMA(void)
+ {
++ PART(PART_DMA);
+ #ifdef SNES_DBG_ENABLE
+  assert(!InDMABusAccess);
+ #endif
 diff --git a/mednafen/snes_faust/dsp.inc b/mednafen/snes_faust/dsp.inc
 index eb416ac..07c167d 100644
 --- a/mednafen/snes_faust/dsp.inc
@@ -1716,7 +3534,7 @@ index 0595b2f..b3b1701 100644
  
  void PPU_Reset(bool powering_up)
 diff --git a/mednafen/snes_faust/ppu_mtrender.cpp b/mednafen/snes_faust/ppu_mtrender.cpp
-index aa8f725..9b57fa0 100644
+index aa8f725..542b9bd 100644
 --- a/mednafen/snes_faust/ppu_mtrender.cpp
 +++ b/mednafen/snes_faust/ppu_mtrender.cpp
 @@ -23,7 +23,7 @@
@@ -1745,7 +3563,23 @@ index aa8f725..9b57fa0 100644
  }
  
  static PPUMT_DEFWRITE(Write_2105)
-@@ -235,6 +238,7 @@ static PPUMT_DEFWRITE(Write_CGDATA)
+@@ -191,6 +194,7 @@ static PPUMT_DEFWRITE(Write_2118)
+ 
+  VRAM[va] &= 0xFF00;
+  VRAM[va] |= V << 0;
++ TilesTold++;
+ 
+  if(!VMAIN_IncMode)
+   VRAM_Addr += VMAIN_AddrInc;
+@@ -202,6 +206,7 @@ static PPUMT_DEFWRITE(Write_2119)
+ 
+  VRAM[va] &= 0x00FF;
+  VRAM[va] |= V << 8;
++ TilesTold++;
+ 
+  if(VMAIN_IncMode)
+   VRAM_Addr += VMAIN_AddrInc;
+@@ -235,6 +240,7 @@ static PPUMT_DEFWRITE(Write_CGDATA)
   if(CGRAM_Toggle)
   {
    CGRAM[CGRAM_Addr] = ((V & 0x7F) << 8) | CGRAM_Buffer;
@@ -1753,7 +3587,7 @@ index aa8f725..9b57fa0 100644
    CGRAM_Addr++;
   }
   else
-@@ -415,15 +419,15 @@ void MTIF_Reset(bool powering_up)
+@@ -415,15 +421,15 @@ void MTIF_Reset(bool powering_up)
   RenderCommon_Reset(powering_up);
  }
  
@@ -1776,7 +3610,7 @@ index aa8f725..9b57fa0 100644
   }
   else if(Command == COMMAND_RENDER_LINE)
   {
-@@ -437,12 +441,17 @@ static INLINE bool DoCommand(uint8 Command, uint8 Arg8)
+@@ -437,12 +443,17 @@ static INLINE bool DoCommand(uint8 Command, uint8 Arg8)
    const bool skip = (bool)(Arg8 & 0x80);
  
    if(!skip)
@@ -1794,7 +3628,7 @@ index aa8f725..9b57fa0 100644
   else if(Command == COMMAND_RESET_LINE_TARGET)
   {
    const bool PAL = Arg8 & 0x1;
-@@ -452,32 +461,16 @@ static INLINE bool DoCommand(uint8 Command, uint8 Arg8)
+@@ -452,32 +463,16 @@ static INLINE bool DoCommand(uint8 Command, uint8 Arg8)
    Status[1] = field << 7;
    RenderCommon_ResetLineTarget(PAL, ilaceon, field);
   }
@@ -1831,7 +3665,7 @@ index aa8f725..9b57fa0 100644
    uint8 Command;
    uint8 Arg8;
  
-@@ -498,14 +491,19 @@ static MDFN_HOT int RThreadEntry(void* data)
+@@ -498,14 +493,19 @@ static MDFN_HOT int RThreadEntry(void* data)
     }
     else
     {
@@ -1854,7 +3688,7 @@ index aa8f725..9b57fa0 100644
  void MTIF_Init(const uint64 affinity)
  {
   RenderCommon_Init();
-@@ -516,36 +514,10 @@ void MTIF_Init(const uint64 affinity)
+@@ -516,36 +516,10 @@ void MTIF_Init(const uint64 affinity)
   ITC.ReadPos = 0;
   ITC.TMP_WritePos = 0;
   ITC.TMP_ReadPos = 0;
@@ -1892,7 +3726,7 @@ index aa8f725..9b57fa0 100644
  
  
 diff --git a/mednafen/snes_faust/ppu_mtrender.h b/mednafen/snes_faust/ppu_mtrender.h
-index dd27e2f..54fe430 100644
+index dd27e2f..80189df 100644
 --- a/mednafen/snes_faust/ppu_mtrender.h
 +++ b/mednafen/snes_faust/ppu_mtrender.h
 @@ -1,5 +1,4 @@
@@ -1954,7 +3788,23 @@ index dd27e2f..54fe430 100644
  };
  
  struct WQ_Entry
-@@ -203,33 +173,18 @@ struct ITC_S
+@@ -191,10 +161,14 @@ struct WQ_Entry
+  uint8 Arg8;
+ };
+ 
++#ifndef FAUST_LOG
++#define FAUST_LOG 65536          // writes the drawer may be behind by; a full log waits for it
++#endif
++
+ struct ITC_S
+ {
+  uint8 padding0[64];
+- std::array<WQ_Entry, 65536> WQ;
++ std::array<WQ_Entry, FAUST_LOG> WQ;
+  uint8 padding1[64];
+  size_t WritePos;
+  size_t ReadPos;
+@@ -203,33 +177,18 @@ struct ITC_S
   std::atomic_int_least32_t TMP_WritePos;
   std::atomic_int_least32_t TMP_ReadPos;
  
@@ -1996,7 +3846,7 @@ index dd27e2f..54fe430 100644
  
  static MDFN_HOT void WWQ(uint8 Command, uint8 Arg8 = 0)
  {
-@@ -239,20 +194,10 @@ static MDFN_HOT void WWQ(uint8 Command, uint8 Arg8 = 0)
+@@ -239,20 +198,10 @@ static MDFN_HOT void WWQ(uint8 Command, uint8 Arg8 = 0)
   e->Arg8 = Arg8;
   //
   size_t nwp = (ITC.WritePos + 1) % ITC.WQ.size();
@@ -2018,7 +3868,7 @@ index dd27e2f..54fe430 100644
   }
   //
   ITC.WritePos = nwp;
-@@ -267,29 +212,14 @@ static INLINE void MTIF_ResetLineTarget(bool PAL, bool ilaceon, bool field)
+@@ -267,29 +216,14 @@ static INLINE void MTIF_ResetLineTarget(bool PAL, bool ilaceon, bool field)
  static INLINE void MTIF_EnterVBlank(bool PAL, const bool skip)
  {
   WWQ(COMMAND_ENTER_VBLANK, PAL | (skip << 7));
@@ -2051,7 +3901,7 @@ index dd27e2f..54fe430 100644
  
  static INLINE void MTIF_FetchSpriteData(signed line_y)
 diff --git a/mednafen/snes_faust/ppu_render_common.inc b/mednafen/snes_faust/ppu_render_common.inc
-index dcd06d4..cefac77 100644
+index dcd06d4..b99b1d6 100644
 --- a/mednafen/snes_faust/ppu_render_common.inc
 +++ b/mednafen/snes_faust/ppu_render_common.inc
 @@ -20,249 +20,6 @@
@@ -2323,25 +4173,32 @@ index dcd06d4..cefac77 100644
  template<bool rgb565, typename T>
  static NO_INLINE MDFN_HOT void RenderLine(void)
  {
-@@ -1587,8 +1347,10 @@ static NO_INLINE MDFN_HOT void RenderLine(void)
+@@ -1587,8 +1347,14 @@ static NO_INLINE MDFN_HOT void RenderLine(void)
    LineTarget = 239;
  
   const int32 out_line = (LineTarget << es->InterlaceOn) + (es->InterlaceOn & es->InterlaceField);
 - T* const out_target = es->surface->pix<T>() + out_line * es->surface->pitchinpix;
   const uint32 w = ((BGMode & 0x7) == 0x5 || (BGMode & 0x7) == 0x6 || (ScreenMode & 0x08)) ? 512 : 256;
 + static T wide[512];
++ #ifdef FAUST_WIDE
++ T* const shown = (T*)WideDots;
++ #else
 + T* const shown = es->surface->pix<T>() + out_line * es->surface->pitchinpix;
++ #endif
 + T* const out_target = MDFN_UNLIKELY(w == 512) ? wide : shown;
  
   es->LineWidths[out_line] = w;
   //
-@@ -1611,11 +1373,17 @@ static NO_INLINE MDFN_HOT void RenderLine(void)
+@@ -1611,11 +1377,20 @@ static NO_INLINE MDFN_HOT void RenderLine(void)
      MosaicYOffset = 0;
    }
  
 +  if(LinesTake())
 +  {
 +   LinesDraw((uint16*)shown);
++   #ifdef FAUST_WIDE
++   Widen((uint16*)es->surface->pixels, out_line);
++   #endif
 +   return;
 +  }
 +
@@ -2354,7 +4211,7 @@ index dcd06d4..cefac77 100644
    DoWindow(4, &PPU.objbuf[8]);
  
    DrawBGAndMixToMS();
-@@ -1633,31 +1401,9 @@ static NO_INLINE MDFN_HOT void RenderLine(void)
+@@ -1633,31 +1408,12 @@ static NO_INLINE MDFN_HOT void RenderLine(void)
    }
   }
  
@@ -2386,16 +4243,22 @@ index dcd06d4..cefac77 100644
 + // 512 dots shown as 256: each pair's mean
 + if(MDFN_UNLIKELY(w == 512))
 +  for(unsigned i = 0; i < 256; i++) shown[i] = ((wide[i * 2] & 0xF7DE) >> 1) + ((wide[i * 2 + 1] & 0xF7DE) >> 1) + (wide[i * 2] & wide[i * 2 + 1] & 0x0821);
++ #ifdef FAUST_WIDE
++ Widen((uint16*)es->surface->pixels, out_line);
++ #endif
  }
  
  template<typename T>
-@@ -1667,27 +1413,11 @@ static MDFN_HOT void T_RenderZero(uint32 bound)
+@@ -1667,27 +1423,15 @@ static MDFN_HOT void T_RenderZero(uint32 bound)
   {
    const int32 out_line = (LineTarget << es->InterlaceOn) + (es->InterlaceOn & es->InterlaceField);
  
 -  if(MDFN_LIKELY(out_line >= es->DisplayRect.y && out_line < (es->DisplayRect.y + es->DisplayRect.h)))
 +  if(MDFN_LIKELY(out_line < 240))
    {
++   #ifdef FAUST_WIDE
++   memset((uint16*)es->surface->pixels + out_line * FAUST_WIDE, 0, FAUST_WIDE * 2);
++   #else
     T* const out_target = es->surface->pix<T>() + out_line * es->surface->pitchinpix;
  
 -   if(MDFN_UNLIKELY(DoHFilter))
@@ -2416,10 +4279,11 @@ index dcd06d4..cefac77 100644
 -    out_target[1] = 0;
 -   }
 +   memset(out_target, 0, 256 * sizeof(T));
++   #endif
    }
  
    LineTarget++;
-@@ -1704,17 +1434,6 @@ static INLINE void RenderZero(uint32 bound)
+@@ -1704,17 +1448,6 @@ static INLINE void RenderZero(uint32 bound)
  
  static INLINE void RenderCommon_ResetLineTarget(const bool pal, const bool ilaceon, const bool field)
  {
@@ -2437,7 +4301,7 @@ index dcd06d4..cefac77 100644
   es->LineWidths[0] = 0;
  
   LineTarget = 0;
-@@ -1796,45 +1515,15 @@ static INLINE void RenderCommon_StartFrame(EmulateSpecStruct* espec, const unsig
+@@ -1796,45 +1529,15 @@ static INLINE void RenderCommon_StartFrame(EmulateSpecStruct* espec, const unsig
  
   #define HFILTH(n) { DoHFilter = (f.opp == 2) ? ((f.Gprec == 6) ? T_DoHFilter<true, uint16, n> : T_DoHFilter<false, uint16, n> ) : T_DoHFilter<false, uint32, n>; }
  
@@ -2486,7 +4350,7 @@ index dcd06d4..cefac77 100644
  }
  
  static INLINE void RenderCommon_Init(void)
-@@ -1855,22 +1544,6 @@ static INLINE void RenderCommon_Init(void)
+@@ -1855,22 +1558,6 @@ static INLINE void RenderCommon_Init(void)
   {
    PPU.SpriteTileTab[i] = (i & 0x1) | ((i & 0x2) << 3) | ((i & 0x4) << 6) | ((i & 0x8) << 9);
   }
@@ -2510,10 +4374,10 @@ index dcd06d4..cefac77 100644
   static const uint8 inctab_init[4] = { 1, 32, 128, 128 };
   static const uint32 ttab_init[4][3] =
 diff --git a/mednafen/snes_faust/snes.cpp b/mednafen/snes_faust/snes.cpp
-index 10db70e..24a5991 100644
+index 10db70e..f0a0498 100644
 --- a/mednafen/snes_faust/snes.cpp
 +++ b/mednafen/snes_faust/snes.cpp
-@@ -22,39 +22,12 @@
+@@ -22,42 +22,17 @@
  #include "snes.h"
  #include "input.h"
  #include "cart.h"
@@ -2553,20 +4417,25 @@ index 10db70e..24a5991 100644
  static void InitEvents(void) MDFN_COLD;
  
  
-@@ -71,10 +44,10 @@ static void SetHandlers(uint32 A1, uint32 A2, readfunc read_handler, writefunc w
++static unsigned MapGet(uint32 A);
++
+ template<bool b_bus>
+ static void SetHandlers(uint32 A1, uint32 A2, readfunc read_handler, writefunc write_handler)
+ {
+@@ -71,10 +46,10 @@ static void SetHandlers(uint32 A1, uint32 A2, readfunc read_handler, writefunc w
   else
   {
    if(!read_handler)
 -   read_handler = CPUM.ReadFuncs[CPUM.RWIndex[A1]];
-+   read_handler = CPUM.ReadFuncs[CPUM.RW(A1)];
++   read_handler = CPUM.ReadFuncs[MapGet(A1)];
  
    if(!write_handler)
 -   write_handler = CPUM.WriteFuncs[CPUM.RWIndex[A1]];
-+   write_handler = CPUM.WriteFuncs[CPUM.RW(A1)];
++   write_handler = CPUM.WriteFuncs[MapGet(A1)];
   }
  
   while(index < 255 && CPUM.ReadFuncs[index] && CPUM.WriteFuncs[index] && (CPUM.ReadFuncs[index] != read_handler || CPUM.WriteFuncs[index] != write_handler))
-@@ -95,25 +68,62 @@ static void SetHandlers(uint32 A1, uint32 A2, readfunc read_handler, writefunc w
+@@ -95,25 +70,105 @@ static void SetHandlers(uint32 A1, uint32 A2, readfunc read_handler, writefunc w
    {
     if(bank <= 0x3F || (bank >= 0x80 && bank <= 0xBF))
     {
@@ -2587,56 +4456,98 @@ index 10db70e..24a5991 100644
 -  for(uint32 addr = A1; addr <= A2; addr++)
 +  CPUM.MapSet(A1, A2, index);
 + }
-+
-+ CPUM.PageIndex[65536] = CPUM.PageIndex[0];
 +}
 +
-+// While the map is made each page of registers has a row of its own; MapDone
-+// leaves one of each kind, and a page written after it gets one again.
-+static bool MapMade;
-+enum { ROWS_MAX = 0x700 };
++// What was mapped, in its order: `from` to `to` of banks `first` to `last`.
++// MapDone makes the banks' rows of it, one for those that are alike.
++static struct Mapped { uint16 from, to; uint8 first, last, index; } Map[768];
++static unsigned Maps;
++
 +void CPU_Misc::MapSet(uint32 A1, uint32 A2, uint8 index)
 +{
-+ for(uint32 page = A1 >> 8; page <= A2 >> 8; page++)
++ static uint16 newest[256];     // each bank's last of them, and one more
++ if(!Maps) memset(newest, 0, sizeof(newest));
++ for(unsigned bank = A1 >> 16; bank <= A2 >> 16; bank++)
 + {
-+  const unsigned lo = (page == A1 >> 8) ? A1 & 0xFF : 0, hi = (page == A2 >> 8) ? A2 & 0xFF : 0xFF;
-+  if(lo == 0 && hi == 0xFF) { PageIndex[page] = index; continue; }
-+  if(PageIndex[page] < 256 || MapMade)
++  const uint16 from = (bank == A1 >> 16) ? A1 : 0, to = (bank == A2 >> 16) ? A2 : 0xFFFF;
++  // The bank before's too, unless this one has had another since.
++  unsigned i = newest[bank];
++  while(i < Maps && !(Map[i].from == from && Map[i].to == to && Map[i].index == index && Map[i].last + 1u == bank)) i++;
++  if(i < Maps) Map[i].last = bank;
++  else
    {
 -   CPUM.RWIndex[addr] = index;
-+   uint8 row[256];
-+   for(unsigned i = 0; i < 256; i++) row[i] = RW((page << 8) | i);
-+   if(RowCount == ROWS_MAX) abort();
-+   memcpy(Rows + (RowCount << 8), row, 256);
-+   PageIndex[page] = 256 + RowCount++;
++   if(Maps == sizeof(Map) / sizeof(Map[0])) abort();
++   Map[Maps++] = { from, to, (uint8)bank, (uint8)bank, index };
    }
-+  memset(Rows + ((PageIndex[page] - 256) << 8) + lo, index, hi - lo + 1);
++  newest[bank] = i + 1;
   }
--
-- CPUM.RWIndex[256 * 65536] = CPUM.RWIndex[0];
 +}
++
++static unsigned MapGet(uint32 A)
++{
++ for(unsigned i = Maps; i--; )
++  if((A >> 16) >= Map[i].first && (A >> 16) <= Map[i].last && (uint16)A >= Map[i].from && (uint16)A <= Map[i].to) return Map[i].index;
++ return 0;
++}
++
++// The first of `n` rows that is like `row`, which is the last of them where
++// none is.
++static unsigned Alike(const void* rows, unsigned n, const void* row, unsigned size, unsigned most)
++{
++ unsigned r = 0;
++ while(r < n && memcmp((const uint8*)rows + r * size, row, size)) r++;
++ if(r == most) abort();
++ if(r == n) memcpy((uint8*)rows + r * size, row, size);
++ return r;
++}
+ 
+- CPUM.RWIndex[256 * 65536] = CPUM.RWIndex[0];
 +static MDFN_COLD void MapDone(void)
 +{
-+ unsigned n = 0;
-+ for(unsigned page = 0; page < 65536; page++)
++ unsigned banks = 0, rows = 0;
++ for(unsigned bank = 0; bank < 256; bank++)
 + {
-+  if(CPUM.PageIndex[page] < 256) continue;
-+  uint8 *row = CPUM.Rows + ((CPUM.PageIndex[page] - 256) << 8);
-+  unsigned k = 0;
-+  while(k < n && memcmp(CPUM.Rows + ((ROWS_MAX + k) << 8), row, 256)) k++;
-+  if(k == n) { if(n == 64) abort(); memcpy(CPUM.Rows + ((ROWS_MAX + n++) << 8), row, 256); }
-+  CPUM.PageIndex[page] = 256 + k;
++  bool same = bank != 0;
++  for(unsigned i = 0; same && i < Maps; i++)
++   same = (bank >= Map[i].first && bank <= Map[i].last) == (bank - 1 >= Map[i].first && bank - 1 <= Map[i].last);
++  if(same) { CPUM.BankRow[bank] = CPUM.BankRow[bank - 1]; continue; }
++  static uint8 own[CPU_Misc::ROWS][256];    // the pages of registers
++  uint16 pages[256] = { 0 };
++  unsigned owns = 0;
++  for(unsigned i = 0; i < Maps; i++)
++  {
++   const auto& m = Map[i];
++   if(bank < m.first || bank > m.last) continue;
++   for(unsigned page = m.from >> 8; page <= m.to >> 8; page++)
++   {
++    const unsigned lo = (page == m.from >> 8) ? m.from & 0xFF : 0, hi = (page == m.to >> 8) ? m.to & 0xFF : 0xFF;
++    if(lo == 0 && hi == 0xFF) { pages[page] = m.index; continue; }
++    if(pages[page] < 256)
++    {
++     if(owns == sizeof(own) / sizeof(own[0])) abort();
++     memset(own[owns], pages[page], 256);
++     pages[page] = 256 + owns++;
++    }
++    memset(own[pages[page] - 256] + lo, m.index, hi - lo + 1);
++   }
++  }
++  for(unsigned page = 0; page < 256; page++)
++  {
++   if(pages[page] < 256) continue;
++   const unsigned r = Alike(CPUM.Rows, rows, own[pages[page] - 256], 256, CPU_Misc::ROWS);
++   if(r == rows) rows++;
++   pages[page] = 256 + r;
++  }
++  const unsigned r = Alike(CPUM.PageIndex, banks, pages, sizeof(pages), CPU_Misc::BANK_ROWS);
++  if(r == banks) banks++;
++  CPUM.BankRow[bank] = r;
 + }
-+ uint8 *rows = (uint8 *)malloc((n + 16) << 8);
-+ memcpy(rows, CPUM.Rows + (ROWS_MAX << 8), n << 8);
-+ free(CPUM.Rows);
-+ CPUM.Rows = rows;
-+ CPUM.RowCount = n;
-+ CPUM.PageIndex[65536] = CPUM.PageIndex[0];
++ CPUM.BankRow[256] = CPUM.BankRow[0];
  }
  
  void Set_A_Handlers(uint32 A1, uint32 A2, readfunc read_handler, writefunc write_handler)
-@@ -204,6 +214,38 @@ static DEFWRITE(WRAMWrite)
+@@ -204,6 +259,39 @@ static DEFWRITE(WRAMWrite)
  #endif
  }
  
@@ -2645,20 +4556,20 @@ index 10db70e..24a5991 100644
 + for(uint32 block = 0; block < BLOCKS; block++)
 + {
 +  const uint32 A = block * 8192;
-+  const unsigned index = PageIndex[A >> 8];
++  const uint16* const pages = &PageIndex[BankRow[A >> 16]][(A >> 8) & 0xFF];
++  const unsigned index = pages[0];
 +  const uint8* at = NULL;
 +
-+  Plain[block] = 0;
-+  PlainWrites[block] = false;
++  Plain[block].Read = Plain[block].Write = 0;
 +  for(unsigned p = 1; p < 32; p++)
-+   if(PageIndex[(A >> 8) + p] != index) goto next;
++   if(pages[p] != index) goto next;
 +  if(index >= 256) goto next;
 +
 +  if(ReadFuncs[index] == WRAMRead<0x1FFFF>) at = &WRAM[A & 0x1FFFF];
 +  else if(ReadFuncs[index] == WRAMRead<0x1FFF>) at = WRAM;
-+  PlainWrites[block] = at != NULL;
-+  if(!at) at = CART_Plain(ReadFuncs[index], A);
-+  if(at) Plain[block] = (uintptr_t)at - A;
++  if(at) Plain[block].Write = (uintptr_t)at - A;
++  else at = CART_Plain(ReadFuncs[index], A);
++  if(at) Plain[block].Read = (uintptr_t)at - A;
 +  next:;
 + }
 + SetMemSelect(MemSelectCycles);
@@ -2669,13 +4580,14 @@ index 10db70e..24a5991 100644
 +{
 + MemSelectCycles = cycles;
 + for(uint32 block = 0; block < BLOCKS; block++)
-+  PlainCycles[block] = (block >= BLOCKS / 2 && !PlainWrites[block]) ? cycles : MEMCYC_SLOW;
++  Plain[block].Cycles = (block >= BLOCKS / 2 && !Plain[block].Write) ? cycles : MEMCYC_SLOW;
++ CodeEnd = NULL;
 +}
 +
  static uint8 Multiplicand;
  static uint16 MultProduct;	// Also division remainder.
  
-@@ -227,7 +269,7 @@ static void ICRegsReset(bool powering_up)
+@@ -227,7 +315,7 @@ static void ICRegsReset(bool powering_up)
  
   WMAddress = 0;
  
@@ -2684,7 +4596,7 @@ index 10db70e..24a5991 100644
  }
  
  static DEFWRITE(ICRegsWrite)
-@@ -263,7 +305,8 @@ static DEFWRITE(ICRegsWrite)
+@@ -263,7 +351,8 @@ static DEFWRITE(ICRegsWrite)
  		}
  		break;
  
@@ -2694,7 +4606,7 @@ index 10db70e..24a5991 100644
  		break;
   }
  }
-@@ -373,36 +416,6 @@ static DEFREAD(Read_2180)
+@@ -373,36 +462,6 @@ static DEFREAD(Read_2180)
   return ret;
  }
  
@@ -2731,7 +4643,7 @@ index 10db70e..24a5991 100644
  //
  //
  //
-@@ -426,7 +439,6 @@ static MDFN_COLD void Reset(bool powering_up)
+@@ -426,7 +485,6 @@ static MDFN_COLD void Reset(bool powering_up)
   APU_Reset(powering_up);
   PPU_Reset(powering_up);
   CART_Reset(powering_up);
@@ -2739,7 +4651,7 @@ index 10db70e..24a5991 100644
   INPUT_Reset(powering_up);
  
   //
-@@ -440,32 +452,6 @@ static MDFN_COLD void Reset(bool powering_up)
+@@ -440,32 +498,6 @@ static MDFN_COLD void Reset(bool powering_up)
  //
  //
  
@@ -2772,7 +4684,7 @@ index 10db70e..24a5991 100644
  enum
  {
   REGION_AUTO = 0,
-@@ -477,15 +463,8 @@ enum
+@@ -477,15 +509,8 @@ enum
   REGION_PAL_LIE_NTSC
  };
  
@@ -2789,7 +4701,7 @@ index 10db70e..24a5991 100644
   DBG_Init();
  
   CPU_Init(&CPUM);
-@@ -496,12 +475,11 @@ static MDFN_COLD void LoadReal(GameFile* gf)
+@@ -496,12 +521,7 @@ static MDFN_COLD void LoadReal(GameFile* gf)
   memset(CPUM.ReadFuncsA, 0, sizeof(CPUM.ReadFuncsA));
   memset(CPUM.WriteFuncsA, 0, sizeof(CPUM.WriteFuncsA));
  
@@ -2799,15 +4711,11 @@ index 10db70e..24a5991 100644
 - CPUM.ReadFuncsA[0xFF] = Read_CheatHook<true>;
 - CPUM.WriteFuncsA[0xFF] = Write_CheatHook<true>;
 -
-+ CPUM.Rows = (uint8 *)calloc(ROWS_MAX + 64, 256);
-+ if(!CPUM.Rows) return false;
-+ memset(CPUM.PageIndex, 0, sizeof(CPUM.PageIndex));
-+ CPUM.RowCount = 0;
-+ MapMade = false;
++ Maps = 0;
   //
   // Map in open bus.
   //
-@@ -559,11 +537,10 @@ static MDFN_COLD void LoadReal(GameFile* gf)
+@@ -559,11 +579,10 @@ static MDFN_COLD void LoadReal(GameFile* gf)
   DMA_Init();
   //
   //
@@ -2823,7 +4731,7 @@ index 10db70e..24a5991 100644
   bool IsPAL, IsPALPPUBit;
  
   CART_LoadNV();
-@@ -608,119 +585,29 @@ static MDFN_COLD void LoadReal(GameFile* gf)
+@@ -608,119 +627,28 @@ static MDFN_COLD void LoadReal(GameFile* gf)
   //
   INPUT_Init();
   {
@@ -2852,7 +4760,6 @@ index 10db70e..24a5991 100644
 - MSU1_Init(gf, &MDFNGameInfo->IdealSoundRate, MDFN_GetSettingUI("snes_faust.affinity.msu1.audio"), MDFN_GetSettingUI("snes_faust.affinity.msu1.data"));
 + APU_Init(IsPAL, (double)MDFNGameInfo->MasterClock / MDFN_MASTERCLOCK_FIXED(1));
 + MapDone();
-+ MapMade = true;
 + CPUM.MapPlain();
   //
   //
@@ -2952,7 +4859,7 @@ index 10db70e..24a5991 100644
  }
  
  event_list_entry events[SNES_EVENT__COUNT];
-@@ -744,7 +631,7 @@ static MDFN_COLD void InitEvents(void)
+@@ -744,7 +672,7 @@ static MDFN_COLD void InitEvents(void)
   events[SNES_EVENT_PPU_LINEIRQ].event_handler = PPU_GetLineIRQEventHandler();
   events[SNES_EVENT_DMA_DUMMY].event_handler = DMA_Update;
   events[SNES_EVENT_CART].event_handler = CART_GetEventHandler();
@@ -2961,7 +4868,7 @@ index 10db70e..24a5991 100644
  }
  
  static void RebaseTS(const uint32 timestamp)
-@@ -756,7 +643,6 @@ static void RebaseTS(const uint32 timestamp)
+@@ -756,7 +684,6 @@ static void RebaseTS(const uint32 timestamp)
   }
  
   CART_AdjustTS(-timestamp);
@@ -2969,7 +4876,15 @@ index 10db70e..24a5991 100644
  
   CPUM.next_event_ts = events[SNES_EVENT__SYNFIRST].next->event_time;
  }
-@@ -855,13 +741,6 @@ void CPU_Misc::EventHandler(void)
+@@ -828,6 +755,7 @@ void ForceEventUpdates(const uint32 timestamp)
+ 
+ void CPU_Misc::EventHandler(void)
+ {
++ PART(PART_EVENTS);
+ #ifdef SNES_DBG_ENABLE
+  assert(!CPUM.InDMABusAccess);
+ #endif
+@@ -855,13 +783,6 @@ void CPU_Misc::EventHandler(void)
  
  static void NO_INLINE EmulateReal(EmulateSpecStruct* espec)
  {
@@ -2983,7 +4898,7 @@ index 10db70e..24a5991 100644
  
   {
    const bool skip_save = espec->skip;
-@@ -877,94 +756,11 @@ static void NO_INLINE EmulateReal(EmulateSpecStruct* espec)
+@@ -877,94 +798,11 @@ static void NO_INLINE EmulateReal(EmulateSpecStruct* espec)
   espec->MasterCycles = CPUM.timestamp;
  
   espec->SoundBufSize = APU_EndFrame(espec->SoundBuf);
@@ -3078,7 +4993,7 @@ index 10db70e..24a5991 100644
  static void StateAction(StateMem *sm, const unsigned load, const bool data_only)
  {
   bool MemSelect = (CPUM.MemSelectCycles == MEMCYC_FAST);
-@@ -991,11 +787,15 @@ static void StateAction(StateMem *sm, const unsigned load, const bool data_only)
+@@ -991,11 +829,15 @@ static void StateAction(StateMem *sm, const unsigned load, const bool data_only)
   //
   //
   CPU_StateAction(sm, load, data_only, "CPU", "CPUCORE");
@@ -3095,7 +5010,7 @@ index 10db70e..24a5991 100644
   INPUT_StateAction(sm, load, data_only);
  
   if(load)
-@@ -1054,182 +854,5 @@ void PokeWRAM(uint32 addr, uint8 val)
+@@ -1054,182 +896,5 @@ void PokeWRAM(uint32 addr, uint8 val)
   WRAM[addr & 0x1FFFF] = val;
  }
  
@@ -3279,8 +5194,20 @@ index 10db70e..24a5991 100644
 -};
 -
 +#include "entry.h"
+diff --git a/mednafen/snes_faust/snes.h b/mednafen/snes_faust/snes.h
+index 4776917..b83c873 100644
+--- a/mednafen/snes_faust/snes.h
++++ b/mednafen/snes_faust/snes.h
+@@ -46,6 +46,7 @@ using namespace Mednafen;
+ #endif
+ 
+ #include "cpu.h"
++#include "parts.h"
+ #include "debug.h"
+ 
+ namespace MDFN_IEN_SNES_FAUST
 diff --git a/mednafen/snes_faust/spc700.inc b/mednafen/snes_faust/spc700.inc
-index f30853b..5422bdd 100644
+index f30853b..c0ca95e 100644
 --- a/mednafen/snes_faust/spc700.inc
 +++ b/mednafen/snes_faust/spc700.inc
 @@ -37,6 +37,9 @@ class SPC700 final
@@ -3293,7 +5220,59 @@ index f30853b..5422bdd 100644
   //
   // GetRegister() and SetRegister() may not be called while in/under Run()
   //
-@@ -91,6 +94,16 @@ class SPC700 final
+@@ -54,12 +57,12 @@ class SPC700 final
+  {
+   switch(which)
+   {
+-   case GSREG_PC: return PC;
++   case GSREG_PC: return PC();
+    case GSREG_A: return A;
+    case GSREG_X: return X;
+    case GSREG_Y: return Y;
+ 
+-   case GSREG_PSW: return PSW;
++   case GSREG_PSW: return GetPSW();
+    case GSREG_SP: return SP;
+   }
+ 
+@@ -70,19 +73,33 @@ class SPC700 final
+  {
+   switch(which)
+   {
+-   case GSREG_PC: PC = value; break;
++   case GSREG_PC: SetPC(value); break;
+    case GSREG_A: A = value; break;
+    case GSREG_X: X = value; break;
+    case GSREG_Y: Y = value; break;
+ 
+-   case GSREG_PSW: PSW = value; break;
++   case GSREG_PSW: SetPSW(value); break;
+    case GSREG_SP: SP = value; break;
+   }
+  }
+ 
++ // The memory's pages have changed (MarkPages).
++ void Remap(void) { size = 0; Direct(); }
++
+  private:
+ 
+- uint16 PC;
++ friend class Turn;
++
++ const uint8* at;       // the next byte of the code, and what an address is less
++ uintptr_t less;
++ const uint8* from;     // the code round it that is read where it lies: another
++ uint32 size;           // instruction is found by Seat()
++
++ const uint8* dp;       // the direct page, and how much of it is memory alone
++ uint32 dplain;
++
++ // N is Negative's bit 7, Z that Zero is 0; PSW has the others but C.
++ uint32 Zero, Negative, Carry;
+  uint8 PSW;
+  uint8 A, X, Y;
+  uint8 SP;
+@@ -91,6 +108,14 @@ class SPC700 final
   int32 opcode_saver;
   int32 cycle_counter;
  
@@ -3304,13 +5283,112 @@ index f30853b..5422bdd 100644
 + uint8 round_SP;
 + uint32 round_regs, round_at, round_doings;
 + int32 round_len;
-+ void Again(void);
-+ void SkipRounds(void);
 +
   enum { N_FLAG = 0x80 };
   enum { V_FLAG = 0x40 };
   enum { P_FLAG = 0x20 };
-@@ -283,9 +296,13 @@ class SPC700 final
+@@ -100,12 +125,63 @@ class SPC700 final
+  enum { Z_FLAG = 0x02 };
+  enum { C_FLAG = 0x01 };
+ 
++ INLINE uint16 PC(void) const { return (uintptr_t)at - less; }
++ void SetPC(uint16 pc);
++ void Direct(void);
++ INLINE uint8 GetPSW(void) const { return PSW | (Negative & N_FLAG) | (Zero ? 0 : Z_FLAG) | Carry; }
++ void SetPSW(uint8 v);
++
++ int32 Again(int32 left, uint16 to);
++ int32 SkipRounds(int32 left);
++ const uint8* Seat(const uint8* now, int32 left);
++ void RunReal(void);
++};
++
++// An instruction under way: what it has left of the cycles and where in the
++// code it is, which it hands on in registers.
++class Turn final
++{
++ public:
++
++ struct Out { int32 left; const uint8* at; };
++ INLINE Turn(SPC700* of, int32 left, const uint8* from) : s(of), A(of->A), X(of->X), Y(of->Y), SP(of->SP), PSW(of->PSW), Halted(of->Halted),
++  Zero(of->Zero), Negative(of->Negative), Carry(of->Carry), opcode_saver(of->opcode_saver), cycle_counter(left), at(from) { }
++
++ private:
++
++ friend class SPC700;
++ SPC700* const s;
++ uint8 &A, &X, &Y, &SP, &PSW, &Halted;
++ uint32 &Zero, &Negative, &Carry;
++ int32 &opcode_saver;
++ int32 cycle_counter;
++ const uint8* at;
++
++ enum { N_FLAG = 0x80, V_FLAG = 0x40, P_FLAG = 0x20, B_FLAG = 0x10, H_FLAG = 0x08, I_FLAG = 0x04, Z_FLAG = 0x02, C_FLAG = 0x01 };
++
++ template<uint8 opcode> void Do(void);
++ public:
++ template<uint8 opcode> static INLINE Out One(SPC700* s, int32 left, const uint8* at)
++ {
++  Turn t(s, left, at);
++  t.Do<opcode>();
++  return { t.cycle_counter, t.at };
++ }
++ private:
++
++ INLINE uint16 PC(void) const { return (uintptr_t)at - s->less; }
++ INLINE void Go(uint16 pc) { at = (const uint8*)(s->less + pc); }
++ // A branch's, taken.
++ INLINE void By(int8 r)
++ {
++  at += r;
++  if(r < 0) cycle_counter = s->Again(cycle_counter, PC());
++ }
+  uint8 ReadMem(uint16);
+  void WriteMem(uint16, uint8);
+  uint8 ReadAtPC(void);
+  void IO(void);
+ 
+- void RunReal(void);
+ 
+ 
+  //
+@@ -133,7 +209,7 @@ class SPC700 final
+  //
+  //
+  //
+- typedef void (SPC700::*gen_op)(uint8* dest, const uint8 src);
++ typedef void (Turn::*gen_op)(uint8* dest, const uint8 src);
+ 
+  void Op_ADC(uint8* dest, const uint8 src);
+  void Op_AND(uint8* dest, const uint8 src);
+@@ -178,7 +254,7 @@ class SPC700 final
+  //
+  //
+  //
+- typedef void (SPC700::*gen_sarg_op)(uint8* arg);
++ typedef void (Turn::*gen_sarg_op)(uint8* arg);
+ 
+  void Op_ASL(uint8* arg);
+  void Op_LSR(uint8* arg);
+@@ -202,7 +278,7 @@ class SPC700 final
+  //
+  //
+  //
+- typedef void (SPC700::*mb_op)(bool bv);
++ typedef void (Turn::*mb_op)(bool bv);
+ 
+  void Op_AND1(bool bv);
+  void Op_EOR1(bool bv);
+@@ -218,7 +294,7 @@ class SPC700 final
+  //
+  //
+  //
+- typedef void (SPC700::*word_op)(uint16* dest, const uint16 src);
++ typedef void (Turn::*word_op)(uint16* dest, const uint16 src);
+ 
+  void Op_ADDW(uint16* dest, const uint16 src);
+  void Op_CMPW(uint16* dest, const uint16 src);
+@@ -283,106 +359,197 @@ class SPC700 final
  #endif
  };
  
@@ -3327,17 +5405,20 @@ index f30853b..5422bdd 100644
  
  //static uint8 bazoom;
  
-@@ -293,34 +310,66 @@ INLINE uint8 SPC700::ReadMem(uint16 addr)
+-INLINE uint8 SPC700::ReadMem(uint16 addr)
++INLINE uint8 Turn::ReadMem(uint16 addr)
  {
   cycle_counter--;
  
 - return SPC700_ReadMap[addr >> 8][(uint8)addr](addr);
-+ if(MDFN_UNLIKELY(Twice[addr >> 8] || (addr & 0xFFF0) == 0x00F0))
++ const unsigned slow = Twice[addr >> 8];
++ if(MDFN_UNLIKELY(slow) && (slow != 2 || addr >= 0xF0))
 +  return SPC_ReadIO(addr, Given - cycle_counter);
 + return APURAM[addr];
  }
  
- INLINE void SPC700::WriteMem(uint16 addr, uint8 value)
+-INLINE void SPC700::WriteMem(uint16 addr, uint8 value)
++INLINE void Turn::WriteMem(uint16 addr, uint8 value)
  {
  
   cycle_counter--;
@@ -3346,13 +5427,14 @@ index f30853b..5422bdd 100644
  }
  
 -INLINE uint8 SPC700::ReadAtPC(void)
-+NO_INLINE void SPC700::SkipRounds(void)
++// What is left of the cycles after the rounds there is time for.
++NO_INLINE int32 SPC700::SkipRounds(const int32 left)
  {
-+ uint32 most = cycle_counter - 1;
++ uint32 most = left - 1;
  
 - cycle_counter--;
 + if((int32)most < round_len)
-+  return;
++  return left;
  
 -#ifdef MDFN_SNES_FAUST_SKETCHYSPC700OPT
 - SPC700_IOHandler();
@@ -3362,42 +5444,98 @@ index f30853b..5422bdd 100644
 -#endif
 + if(Polled)
 + {
-+  const uint32 empty = TimersEmptyFor(Given - cycle_counter, Polled);
++  const uint32 empty = TimersEmptyFor(Given - left, Polled);
 +
 +  if(empty < most)
 +   most = empty;
 + }
 +
-+ cycle_counter -= most / (uint32)round_len * round_len;
-+}
-+
-+INLINE void SPC700::Again(void)
++ return left - most / (uint32)round_len * round_len;
+ }
+ 
+-INLINE void SPC700::IO(void)
++NO_INLINE int32 SPC700::Again(const int32 left, const uint16 to)
 +{
-+ const uint32 regs = A | (X << 8) | (Y << 16) | ((uint32)PSW << 24), at = Given - cycle_counter;
++ const uint32 regs = A | (X << 8) | (Y << 16) | ((uint32)GetPSW() << 24), now = Given - left;
 +
-+ if(round_PC == PC && round_regs == regs && round_SP == SP && round_doings == Doings)
++ if(round_PC == to && round_regs == regs && round_SP == SP && round_doings == Doings)
 + {
-+  round_len = at - round_at;
-+  round_at = at;
-+  SkipRounds();
-+  return;
++  round_len = now - round_at;
++  round_at = now;
++  return SkipRounds(left);
 + }
-+ round_PC = PC;
++ round_PC = to;
 + round_SP = SP;
 + round_regs = regs;
 + round_doings = Doings;
-+ round_at = at;
++ round_at = now;
 + round_len = 0;
 + Polled = 0;
++ return left;
 +}
 +
-+INLINE uint8 SPC700::ReadAtPC(void)
++// The code is read where it lies but in a page a read looks at twice: there an
++// instruction is read into Whole when its turn comes.
++static uint8 SpcWhole[4];
++
++NO_INLINE const uint8* SPC700::Seat(const uint8* const now, const int32 left)
++{
++ const uint16 pc = (uintptr_t)now - less;
++ unsigned first = pc >> 8, last = first;
++
++ if(!(Twice[first] & 1) && (first || pc < 0xEE))
++ {
++  if(first)
++  {
++   while(first > 1 && last - first < 8 && !Twice[first - 1]) first--;
++   while(last < 255 && last - first < 16 && !Twice[last + 1]) last++;
++  }
++  from = &APURAM[first << 8];
++  size = first ? ((last - first + 1) << 8) - 2 : 0xEE;
++  less = (uintptr_t)APURAM;
++  if(pc - (first << 8) < size)
++   return &APURAM[pc];
++ }
++ for(unsigned i = 0; i < 3; i++)
++ {
++  const uint16 A = pc + i;
++  SpcWhole[i] = (Twice[A >> 8] || (A & 0xFFF0) == 0x00F0) ? SPC_ReadIO(A, Given - left + 1 + i) : APURAM[A];
++ }
++ size = 0;
++ less = (uintptr_t)SpcWhole - pc;
++ return SpcWhole;
++}
++
++void SPC700::SetPC(uint16 pc)
++{
++ less = (uintptr_t)APURAM;
++ at = &APURAM[pc];
++ size = 0;
++}
++
++void SPC700::Direct(void)
++{
++ dp = &APURAM[(PSW & P_FLAG) << 3];
++ dplain = (PSW & P_FLAG) ? (Twice[1] ? 0 : 0x100) : (Twice[0] == 2 ? 0xF0 : 0);
++}
++
++void SPC700::SetPSW(uint8 v)
++{
++ PSW = v & ~(N_FLAG | Z_FLAG | C_FLAG);
++ Negative = v;
++ Zero = ~v & Z_FLAG;
++ Carry = v & C_FLAG;
++ Direct();
++}
++
++INLINE uint8 Turn::ReadAtPC(void)
 +{
 +
-+ return ReadMem(PC);
- }
- 
- INLINE void SPC700::IO(void)
++ cycle_counter--;
++ return *at++;
++}
++
++INLINE void Turn::IO(void)
  {
  
   cycle_counter--;
@@ -3405,72 +5543,1918 @@ index f30853b..5422bdd 100644
  }
  
  //
-@@ -1072,6 +1121,8 @@ INLINE void SPC700::Instr_DirIdx_Rel_CBNE(void)
+ //
+ //
+ 
+-INLINE uint8 SPC700::ReadDP(uint8 addr)
++INLINE uint8 Turn::ReadDP(uint8 addr)
+ {
+- return ReadMem(((PSW & P_FLAG) << 3) | addr);
++ cycle_counter--;
++ if(MDFN_LIKELY(addr < s->dplain))
++  return s->dp[addr];
++ return SPC_ReadIO(s->dp - APURAM + addr, Given - cycle_counter);
+ }
+ 
+-INLINE void SPC700::WriteDP(uint8 addr, uint8 val)
++INLINE void Turn::WriteDP(uint8 addr, uint8 val)
+ {
+- WriteMem(((PSW & P_FLAG) << 3) | addr, val);
++ WriteMem(s->dp - APURAM + addr, val);
+ }
+ 
+-INLINE void SPC700::Push(uint8 val)
++INLINE void Turn::Push(uint8 val)
+ {
+  WriteMem((0x01 << 8) | SP, val);
+  SP--;
+ }
+ 
+-INLINE uint8 SPC700::Pop(void)
++INLINE uint8 Turn::Pop(void)
+ {
+  SP++;
+  return ReadMem((0x01 << 8) | SP);
+ }
+ 
+-INLINE void SPC700::SetZN(uint8 val)
++INLINE void Turn::SetZN(uint8 val)
+ {
+- PSW &= ~(Z_FLAG | N_FLAG);
+- PSW |= val & N_FLAG;
+- PSW |= ((val - 1) >> 8) & Z_FLAG;
++ Zero = Negative = val;
+ }
+ 
+-INLINE void SPC700::SetZN16(uint16 val)
++INLINE void Turn::SetZN16(uint16 val)
+ {
+- PSW &= ~(Z_FLAG | N_FLAG);
+- PSW |= (val >> 8) & N_FLAG;
+- PSW |= ((val - 1) >> 16) & Z_FLAG;
++ Zero = val;
++ Negative = val >> 8;
+ }
+ 
+ //
+ //
+ //
+ 
+-INLINE uint8 SPC700::GetEAD_Dir(void)
++INLINE uint8 Turn::GetEAD_Dir(void)
+ {
+  uint8 d;
+ 
+  d = ReadAtPC();
+- PC++;
+ 
+  return d;
+ }
+ 
+-INLINE uint8 SPC700::GetEAD_DirIdx(const uint8 index)
++INLINE uint8 Turn::GetEAD_DirIdx(const uint8 index)
+ {
+  uint8 d;
+ 
+  d = ReadAtPC();
+- PC++;
+ 
+  d += index;
+  IO();
+@@ -390,7 +557,7 @@ INLINE uint8 SPC700::GetEAD_DirIdx(const uint8 index)
+  return d;
+ }
+ 
+-INLINE uint16 SPC700::GetEA_IndirIdx(void)
++INLINE uint16 Turn::GetEA_IndirIdx(void)
+ {
+  uint8 ead = GetEAD_Dir();
+  uint16 ea;
+@@ -405,7 +572,7 @@ INLINE uint16 SPC700::GetEA_IndirIdx(void)
+  return ea;
+ }
+ 
+-INLINE uint16 SPC700::GetEA_IdxIndir(void)
++INLINE uint16 Turn::GetEA_IdxIndir(void)
+ {
+  uint8 ead = GetEAD_Dir();
+  uint16 ea;
+@@ -421,20 +588,18 @@ INLINE uint16 SPC700::GetEA_IdxIndir(void)
+ }
+ 
+ 
+-INLINE uint16 SPC700::GetEA_Abs(void)
++INLINE uint16 Turn::GetEA_Abs(void)
+ {
+  uint16 ea;
+ 
+  ea = ReadAtPC();
+- PC++;
+ 
+  ea |= ReadAtPC() << 8;
+- PC++;
+ 
+  return ea;
+ }
+ 
+-INLINE uint16 SPC700::GetEA_AbsIdx(uint8 index)
++INLINE uint16 Turn::GetEA_AbsIdx(uint8 index)
+ {
+  uint16 ea = GetEA_Abs();
+ 
+@@ -447,12 +612,12 @@ INLINE uint16 SPC700::GetEA_AbsIdx(uint8 index)
+ //
+ //
+ //
+-INLINE void SPC700::Op_ADC(uint8* dest, const uint8 src)
++INLINE void Turn::Op_ADC(uint8* dest, const uint8 src)
+ {
+- unsigned tmp = *dest + src + (PSW & C_FLAG);
++ unsigned tmp = *dest + src + Carry;
+ 
+- PSW &= ~(C_FLAG | V_FLAG | H_FLAG);
+- PSW |= (tmp >> 8) & C_FLAG;
++ PSW &= ~(V_FLAG | H_FLAG);
++ Carry = (tmp >> 8) & C_FLAG;
+  PSW |= ((~(*dest ^ src) & (*dest ^ tmp)) >> 1) & V_FLAG;
+  PSW |= (((*dest ^ src) ^ tmp) >> 1) & H_FLAG;
+ 
+@@ -460,31 +625,30 @@ INLINE void SPC700::Op_ADC(uint8* dest, const uint8 src)
+  SetZN(*dest);
+ }
+ 
+-INLINE void SPC700::Op_AND(uint8* dest, const uint8 src)
++INLINE void Turn::Op_AND(uint8* dest, const uint8 src)
+ {
+  *dest &= src;
+ 
+  SetZN(*dest);
+ }
+ 
+-INLINE void SPC700::Op_CMP(uint8* dest, const uint8 src)
++INLINE void Turn::Op_CMP(uint8* dest, const uint8 src)
+ {
+  unsigned tmp = *dest - src;
+ 
+- PSW &= ~C_FLAG;
+- PSW |= (~tmp >> 8) & C_FLAG;
++ Carry = (~tmp >> 8) & C_FLAG;
+ 
+  SetZN((uint8)tmp);
+ }
+ 
+-INLINE void SPC700::Op_EOR(uint8* dest, const uint8 src)
++INLINE void Turn::Op_EOR(uint8* dest, const uint8 src)
+ {
+  *dest ^= src;
+ 
+  SetZN(*dest);
+ }
+ 
+-INLINE void SPC700::Op_MOV(uint8* dest, const uint8 src)
++INLINE void Turn::Op_MOV(uint8* dest, const uint8 src)
+ {
+  *dest = src;
+ 
+@@ -492,19 +656,19 @@ INLINE void SPC700::Op_MOV(uint8* dest, const uint8 src)
+   SetZN(*dest);
+ }
+ 
+-INLINE void SPC700::Op_OR(uint8* dest, const uint8 src)
++INLINE void Turn::Op_OR(uint8* dest, const uint8 src)
+ {
+  *dest |= src;
+ 
+  SetZN(*dest);
+ }
+ 
+-INLINE void SPC700::Op_SBC(uint8* dest, const uint8 src)
++INLINE void Turn::Op_SBC(uint8* dest, const uint8 src)
+ {
+- unsigned tmp = *dest - src - (~PSW & C_FLAG);
++ unsigned tmp = *dest - src - (Carry ^ 1);
+ 
+- PSW &= ~(C_FLAG | V_FLAG | H_FLAG);
+- PSW |= (~tmp >> 8) & C_FLAG;
++ PSW &= ~(V_FLAG | H_FLAG);
++ Carry = (~tmp >> 8) & C_FLAG;
+  PSW |= (((*dest ^ src) & (*dest ^ tmp)) >> 1) & V_FLAG;
+  PSW |= (~((*dest ^ src) ^ tmp) >> 1) & H_FLAG;
+ 
+@@ -514,7 +678,7 @@ INLINE void SPC700::Op_SBC(uint8* dest, const uint8 src)
+ 
+ //
+ //
+-INLINE void SPC700::Instr_Indir_Indir(gen_op op)
++INLINE void Turn::Instr_Indir_Indir(gen_op op)
+ {
+  IO();
+ 
+@@ -523,13 +687,13 @@ INLINE void SPC700::Instr_Indir_Indir(gen_op op)
+ 
+  (this->*op)(&tmp, src);
+ 
+- if(op == &SPC700::Op_CMP)
++ if(op == &Turn::Op_CMP)
+   IO();
+  else
+   WriteDP(X, tmp);
+ }
+ 
+-INLINE void SPC700::Instr_A_IndirPI(gen_op op)
++INLINE void Turn::Instr_A_IndirPI(gen_op op)
+ {
+  IO();
+ 
+@@ -540,7 +704,7 @@ INLINE void SPC700::Instr_A_IndirPI(gen_op op)
+  X++;
+ }
+ 
+-INLINE void SPC700::Instr_IndirPI_A(gen_op op)
++INLINE void Turn::Instr_IndirPI_A(gen_op op)
+ {
+  // No RMW.
+  uint8 tmp;
+@@ -553,7 +717,7 @@ INLINE void SPC700::Instr_IndirPI_A(gen_op op)
+  X++;
+ }
+ 
+-INLINE void SPC700::Instr_A_Indir(gen_op op)
++INLINE void Turn::Instr_A_Indir(gen_op op)
+ {
+  IO();
+ 
+@@ -561,7 +725,7 @@ INLINE void SPC700::Instr_A_Indir(gen_op op)
+  (this->*op)(&A, src);
+ }
+ 
+-INLINE void SPC700::Instr_Indir_A(gen_op op)
++INLINE void Turn::Instr_Indir_A(gen_op op)
+ {
+  IO();
+ 
+@@ -572,7 +736,7 @@ INLINE void SPC700::Instr_Indir_A(gen_op op)
+ //
+ //
+ 
+-INLINE void SPC700::Instr_IndirIdx_A(gen_op op)
++INLINE void Turn::Instr_IndirIdx_A(gen_op op)
+ {
+  const uint16 ea = GetEA_IndirIdx();
+  uint8 tmp;
+@@ -582,7 +746,7 @@ INLINE void SPC700::Instr_IndirIdx_A(gen_op op)
+  WriteMem(ea, tmp);
+ }
+ 
+-INLINE void SPC700::Instr_IdxIndir_A(gen_op op)
++INLINE void Turn::Instr_IdxIndir_A(gen_op op)
+ {
+  const uint16 ea = GetEA_IdxIndir();
+  uint8 tmp;
+@@ -592,7 +756,7 @@ INLINE void SPC700::Instr_IdxIndir_A(gen_op op)
+  WriteMem(ea, tmp);
+ }
+ 
+-INLINE void SPC700::Instr_A_IndirIdx(gen_op op)
++INLINE void Turn::Instr_A_IndirIdx(gen_op op)
+ {
+  const uint16 ea = GetEA_IndirIdx();
+  const uint8 src = ReadMem(ea);
+@@ -600,7 +764,7 @@ INLINE void SPC700::Instr_A_IndirIdx(gen_op op)
+  (this->*op)(&A, src);
+ }
+ 
+-INLINE void SPC700::Instr_A_IdxIndir(gen_op op)
++INLINE void Turn::Instr_A_IdxIndir(gen_op op)
+ {
+  const uint16 ea = GetEA_IdxIndir();
+  const uint8 src = ReadMem(ea);
+@@ -608,7 +772,7 @@ INLINE void SPC700::Instr_A_IdxIndir(gen_op op)
+  (this->*op)(&A, src);
+ }
+ 
+-INLINE void SPC700::Instr_Reg_Abs(uint8* dest, gen_op op)
++INLINE void Turn::Instr_Reg_Abs(uint8* dest, gen_op op)
+ {
+  const uint16 ea = GetEA_Abs();
+  const uint8 src = ReadMem(ea);
+@@ -616,7 +780,7 @@ INLINE void SPC700::Instr_Reg_Abs(uint8* dest, gen_op op)
+  (this->*op)(dest, src);
+ }
+ 
+-INLINE void SPC700::Instr_Reg_AbsIdx(uint8* dest, const uint8 index, gen_op op)
++INLINE void Turn::Instr_Reg_AbsIdx(uint8* dest, const uint8 index, gen_op op)
+ {
+  const uint16 ea = GetEA_AbsIdx(index);
+  const uint8 src = ReadMem(ea);
+@@ -624,21 +788,20 @@ INLINE void SPC700::Instr_Reg_AbsIdx(uint8* dest, const uint8 index, gen_op op)
+  (this->*op)(dest, src);
+ }
+ 
+-INLINE void SPC700::Instr_Reg_Imm(uint8* dest, gen_op op)
++INLINE void Turn::Instr_Reg_Imm(uint8* dest, gen_op op)
+ {
+  const uint8 src = ReadAtPC();
+- PC++;
+ 
+  (this->*op)(dest, src);
+ }
+ 
+-INLINE void SPC700::Instr_Reg_Reg(uint8* dest, const uint8 src, gen_op op)
++INLINE void Turn::Instr_Reg_Reg(uint8* dest, const uint8 src, gen_op op)
+ {
+  IO();
+  (this->*op)(dest, src);
+ }
+ 
+-INLINE void SPC700::Instr_Reg_Dir(uint8* dest, gen_op op)
++INLINE void Turn::Instr_Reg_Dir(uint8* dest, gen_op op)
+ {
+  const uint8 ead = GetEAD_Dir();
+  const uint8 src = ReadDP(ead);
+@@ -646,7 +809,7 @@ INLINE void SPC700::Instr_Reg_Dir(uint8* dest, gen_op op)
+  (this->*op)(dest, src);
+ }
+ 
+-INLINE void SPC700::Instr_Reg_DirIdx(uint8* dest, const uint8 index, gen_op op)
++INLINE void Turn::Instr_Reg_DirIdx(uint8* dest, const uint8 index, gen_op op)
+ {
+  const uint8 ead = GetEAD_DirIdx(index);
+  const uint8 src = ReadDP(ead);
+@@ -664,12 +827,12 @@ INLINE void SPC700::Instr_Reg_DirIdx(uint8* dest, const uint8 index, gen_op op)
+ 					\
+  ead = GetEAD_Dir();			\
+ 					\
+- if(op != &SPC700::Op_MOV)		\
++ if(op != &Turn::Op_MOV)		\
+   tmp = ReadDP(ead);			\
+ 					\
+  (this->*op)(&tmp, src);		\
+ 					\
+- if(op == &SPC700::Op_MOV)		\
++ if(op == &Turn::Op_MOV)		\
+  {					\
+   if(MDFN_UNLIKELY(cycle_counter < 1))			\
+   {							\
+@@ -679,18 +842,19 @@ INLINE void SPC700::Instr_Reg_DirIdx(uint8* dest, const uint8 index, gen_op op)
+     /*printf("UTA: YAS %02x %02x\n", ead, tmp);*/	\
+     opcode_saver = (ead << 8) | (tmp << 0);		\
+     Halted = 2;						\
++    s->size = 0;					\
+     return;						\
+    }							\
+   }							\
+  }				\
+ 				\
+- if(op == &SPC700::Op_CMP)	\
++ if(op == &Turn::Op_CMP)	\
+   IO();				\
+  else				\
+   WriteDP(ead, tmp);		\
+ }
+ 
+-INLINE void SPC700::Instr_DirIdx_Reg(const uint8 index, const uint8 src, gen_op op)
++INLINE void Turn::Instr_DirIdx_Reg(const uint8 index, const uint8 src, gen_op op)
+ {
+  const uint8 ead = GetEAD_DirIdx(index);
+  uint8 tmp;
+@@ -700,10 +864,9 @@ INLINE void SPC700::Instr_DirIdx_Reg(const uint8 index, const uint8 src, gen_op
+  WriteDP(ead, tmp);
+ }
+ 
+-INLINE void SPC700::Instr_Dir_Imm(gen_op op)
++INLINE void Turn::Instr_Dir_Imm(gen_op op)
+ {
+  const uint8 src = ReadAtPC();
+- PC++;
+ 
+  const uint8 ead = GetEAD_Dir();
+  uint8 tmp;
+@@ -711,13 +874,13 @@ INLINE void SPC700::Instr_Dir_Imm(gen_op op)
+  tmp = ReadDP(ead);
+  (this->*op)(&tmp, src);
+ 
+- if(op == &SPC700::Op_CMP)
++ if(op == &Turn::Op_CMP)
+   IO();
+  else
+   WriteDP(ead, tmp);
+ }
+ 
+-INLINE void SPC700::Instr_Dir_Reg(const uint8 src, gen_op op)
++INLINE void Turn::Instr_Dir_Reg(const uint8 src, gen_op op)
+ {
+  uint8 ead = GetEAD_Dir();
+  uint8 tmp;
+@@ -727,7 +890,7 @@ INLINE void SPC700::Instr_Dir_Reg(const uint8 src, gen_op op)
+  WriteDP(ead, tmp);
+ }
+ 
+-INLINE void SPC700::Instr_AbsIdx_A(const uint8 index, gen_op op)
++INLINE void Turn::Instr_AbsIdx_A(const uint8 index, gen_op op)
+ {
+  uint16 ea = GetEA_AbsIdx(index);
+  uint8 tmp;
+@@ -737,7 +900,7 @@ INLINE void SPC700::Instr_AbsIdx_A(const uint8 index, gen_op op)
+  WriteMem(ea, tmp);
+ }
+ 
+-INLINE void SPC700::Instr_Abs_Reg(const uint8 src, gen_op op)
++INLINE void Turn::Instr_Abs_Reg(const uint8 src, gen_op op)
+ {
+  uint16 ea = GetEA_Abs();
+  uint8 tmp;
+@@ -749,58 +912,54 @@ INLINE void SPC700::Instr_Abs_Reg(const uint8 src, gen_op op)
+ //
+ //
+ //
+-INLINE void SPC700::Op_ASL(uint8* arg)
++INLINE void Turn::Op_ASL(uint8* arg)
+ {
+- PSW &= ~C_FLAG;
+- PSW |= *arg >> 7;
++ Carry = *arg >> 7;
+ 
+  *arg <<= 1;
+ 
+  SetZN(*arg);
+ }
+ 
+-INLINE void SPC700::Op_LSR(uint8* arg)
++INLINE void Turn::Op_LSR(uint8* arg)
+ {
+- PSW &= ~C_FLAG;
+- PSW |= *arg & C_FLAG;
++ Carry = *arg & C_FLAG;
+ 
+  *arg >>= 1;
+ 
+  SetZN(*arg);
+ }
+ 
+-INLINE void SPC700::Op_ROL(uint8* arg)
++INLINE void Turn::Op_ROL(uint8* arg)
+ {
+- uint8 tmp = (*arg << 1) | (PSW & C_FLAG);
++ uint8 tmp = (*arg << 1) | Carry;
+ 
+- PSW &= ~C_FLAG;
+- PSW |= *arg >> 7;
++ Carry = *arg >> 7;
+ 
+  *arg = tmp;
+ 
+  SetZN(*arg);
+ }
+ 
+-INLINE void SPC700::Op_ROR(uint8* arg)
++INLINE void Turn::Op_ROR(uint8* arg)
+ {
+- uint8 tmp = (*arg >> 1) | (PSW << 7);
++ uint8 tmp = (*arg >> 1) | (Carry << 7);
+ 
+- PSW &= ~C_FLAG;
+- PSW |= *arg & C_FLAG;
++ Carry = *arg & C_FLAG;
+ 
+  *arg = tmp;
+ 
+  SetZN(*arg);
+ }
+ 
+-INLINE void SPC700::Op_DEC(uint8* arg)
++INLINE void Turn::Op_DEC(uint8* arg)
+ {
+  *arg -= 1;
+ 
+  SetZN(*arg);
+ }
+ 
+-INLINE void SPC700::Op_INC(uint8* arg)
++INLINE void Turn::Op_INC(uint8* arg)
+ {
+  *arg += 1;
+ 
+@@ -809,24 +968,24 @@ INLINE void SPC700::Op_INC(uint8* arg)
+ 
+ 
+ template<unsigned wb>
+-INLINE void SPC700::Op_CLR1(uint8* arg)
++INLINE void Turn::Op_CLR1(uint8* arg)
+ {
+  *arg &= ~(1U << wb);
+ }
+ 
+ template<unsigned wb>
+-INLINE void SPC700::Op_SET1(uint8* arg)
++INLINE void Turn::Op_SET1(uint8* arg)
+ {
+  *arg |= 1U << wb;
+ }
+ 
+-INLINE void SPC700::Op_TCLR1(uint8* arg)
++INLINE void Turn::Op_TCLR1(uint8* arg)
+ {
+  SetZN(A - *arg);
+  *arg &= ~A;
+ }
+ 
+-INLINE void SPC700::Op_TSET1(uint8* arg)
++INLINE void Turn::Op_TSET1(uint8* arg)
+ {
+  SetZN(A - *arg);
+  *arg |= A;
+@@ -834,13 +993,13 @@ INLINE void SPC700::Op_TSET1(uint8* arg)
+ 
+ 
+ 
+-INLINE void SPC700::Instr_Reg(uint8* arg, gen_sarg_op op)
++INLINE void Turn::Instr_Reg(uint8* arg, gen_sarg_op op)
+ {
+  (this->*op)(arg);
+  IO();
+ }
+ 
+-INLINE void SPC700::Instr_Dir(gen_sarg_op op)
++INLINE void Turn::Instr_Dir(gen_sarg_op op)
+ {
+  uint8 ead = GetEAD_Dir();
+  uint8 tmp;
+@@ -850,7 +1009,7 @@ INLINE void SPC700::Instr_Dir(gen_sarg_op op)
+  WriteDP(ead, tmp);
+ }
+ 
+-INLINE void SPC700::Instr_DirIdx(gen_sarg_op op)
++INLINE void Turn::Instr_DirIdx(gen_sarg_op op)
+ {
+  uint8 ead = GetEAD_DirIdx(X);
+  uint8 tmp;
+@@ -861,7 +1020,7 @@ INLINE void SPC700::Instr_DirIdx(gen_sarg_op op)
+ }
+ 
+ template<bool dummy_read>
+-INLINE void SPC700::Instr_Abs(gen_sarg_op op)
++INLINE void Turn::Instr_Abs(gen_sarg_op op)
+ {
+  uint16 ea = GetEA_Abs();
+  uint8 tmp;
+@@ -878,36 +1037,33 @@ INLINE void SPC700::Instr_Abs(gen_sarg_op op)
+ //
+ //
+ 
+-INLINE void SPC700::Op_AND1(bool bv)
++INLINE void Turn::Op_AND1(bool bv)
+ {
+- PSW &= 0xFE | bv;
++ Carry &= bv;
+ }
+ 
+-INLINE void SPC700::Op_EOR1(bool bv)
++INLINE void Turn::Op_EOR1(bool bv)
+ {
+- PSW ^= bv;
++ Carry ^= bv;
+ }
+ 
+-INLINE void SPC700::Op_MOV1(bool bv)
++INLINE void Turn::Op_MOV1(bool bv)
+ {
+- PSW &= ~C_FLAG;
+- PSW |= bv;
++ Carry = bv;
+ }
+ 
+-INLINE void SPC700::Op_OR1(bool bv)
++INLINE void Turn::Op_OR1(bool bv)
+ {
+- PSW |= bv;
++ Carry |= bv;
+ }
+ 
+-INLINE uint16 SPC700::GetEA_MB(unsigned* wb)
++INLINE uint16 Turn::GetEA_MB(unsigned* wb)
+ {
+  uint16 ea;
+ 
+  ea = ReadAtPC();
+- PC++;
+ 
+  ea |= ReadAtPC() << 8;
+- PC++;
+ 
+  *wb = ea >> 13;
+  ea &= 0x1FFF;
+@@ -916,7 +1072,7 @@ INLINE uint16 SPC700::GetEA_MB(unsigned* wb)
+ }
+ 
+ template<bool bwn, bool dummy_io>
+-INLINE void SPC700::Instr_C_MB(mb_op op)
++INLINE void Turn::Instr_C_MB(mb_op op)
+ {
+  unsigned wb;
+  const uint16 ea = GetEA_MB(&wb);
+@@ -931,21 +1087,21 @@ INLINE void SPC700::Instr_C_MB(mb_op op)
+   IO();
+ }
+ 
+-INLINE void SPC700::Instr_MB_C_MOV1(void)
++INLINE void Turn::Instr_MB_C_MOV1(void)
+ {
+  unsigned wb;
+  const uint16 ea = GetEA_MB(&wb);
+  uint8 data = ReadMem(ea);
+ 
+  data &= ~(1U << wb);
+- data |= (PSW & C_FLAG) << wb;
++ data |= Carry << wb;
+ 
+  IO();
+ 
+  WriteMem(ea, data);
+ }
+ 
+-INLINE void SPC700::Instr_MB_NOT1(void)
++INLINE void Turn::Instr_MB_NOT1(void)
+ {
+  unsigned wb;
+  const uint16 ea = GetEA_MB(&wb);
+@@ -959,12 +1115,12 @@ INLINE void SPC700::Instr_MB_NOT1(void)
+ //
+ //
+ 
+-INLINE void SPC700::Op_ADDW(uint16* dest, const uint16 src)
++INLINE void Turn::Op_ADDW(uint16* dest, const uint16 src)
+ {
+  uint32 tmp = *dest + src;
+ 
+- PSW &= ~(C_FLAG | V_FLAG | H_FLAG);
+- PSW |= (tmp >> 16) & C_FLAG;
++ PSW &= ~(V_FLAG | H_FLAG);
++ Carry = (tmp >> 16) & C_FLAG;
+  PSW |= ((~(*dest ^ src) & (*dest ^ tmp)) >> 9) & V_FLAG;
+  PSW |= (((*dest ^ src) ^ tmp) >> 9) & H_FLAG;
+ 
+@@ -972,28 +1128,27 @@ INLINE void SPC700::Op_ADDW(uint16* dest, const uint16 src)
+  SetZN16(*dest);
+ }
+ 
+-INLINE void SPC700::Op_CMPW(uint16* dest, const uint16 src)
++INLINE void Turn::Op_CMPW(uint16* dest, const uint16 src)
+ {
+  uint32 tmp = *dest - src;
+ 
+- PSW &= ~C_FLAG;
+- PSW |= (~tmp >> 16) & C_FLAG;
++ Carry = (~tmp >> 16) & C_FLAG;
+ 
+  SetZN16(tmp);
+ }
+ 
+-INLINE void SPC700::Op_MOVW(uint16* dest, const uint16 src)
++INLINE void Turn::Op_MOVW(uint16* dest, const uint16 src)
+ {
+  *dest = src;
+  SetZN16(*dest);
+ }
+ 
+-INLINE void SPC700::Op_SUBW(uint16* dest, const uint16 src)
++INLINE void Turn::Op_SUBW(uint16* dest, const uint16 src)
+ {
+  uint32 tmp = *dest - src;
+ 
+- PSW &= ~(C_FLAG | V_FLAG | H_FLAG);
+- PSW |= (~tmp >> 16) & C_FLAG;
++ PSW &= ~(V_FLAG | H_FLAG);
++ Carry = (~tmp >> 16) & C_FLAG;
+  PSW |= (((*dest ^ src) & (*dest ^ tmp)) >> 9) & V_FLAG;
+  PSW |= (~((*dest ^ src) ^ tmp) >> 9) & H_FLAG;
+ 
+@@ -1001,7 +1156,7 @@ INLINE void SPC700::Op_SUBW(uint16* dest, const uint16 src)
+  SetZN16(*dest);
+ }
+ 
+-INLINE void SPC700::Instr_YA_Dir(word_op op)
++INLINE void Turn::Instr_YA_Dir(word_op op)
+ {
+  uint8 ead = GetEAD_Dir();
+  uint16 src;
+@@ -1010,7 +1165,7 @@ INLINE void SPC700::Instr_YA_Dir(word_op op)
+  src = ReadDP(ead);
+  ead++;
+ 
+- if(op != &SPC700::Op_CMPW)
++ if(op != &Turn::Op_CMPW)
    IO();
  
-   PC += r;
-+  if(r < 0)
-+   Again();
+  src |= ReadDP(ead) << 8;
+@@ -1018,14 +1173,14 @@ INLINE void SPC700::Instr_YA_Dir(word_op op)
+  ya = (Y << 8) | A;
+  (this->*op)(&ya, src);
+ 
+- if(op != &SPC700::Op_CMPW)
++ if(op != &Turn::Op_CMPW)
+  {
+   A = ya;
+   Y = ya >> 8;
   }
  }
  
-@@ -1092,6 +1143,8 @@ INLINE void SPC700::Instr_Dir_Rel_CBNE(void)
+-INLINE void SPC700::Instr_Dir_YA_MOVW(void)
++INLINE void Turn::Instr_Dir_YA_MOVW(void)
+ {
+  uint8 ead = GetEAD_Dir();
+ 
+@@ -1036,7 +1191,7 @@ INLINE void SPC700::Instr_Dir_YA_MOVW(void)
+ }
+ 
+ template<int delta>
+-INLINE void SPC700::Instr_DECWINCW(void)
++INLINE void Turn::Instr_DECWINCW(void)
+ {
+  uint8 ead = GetEAD_Dir();
+  uint16 tmp;
+@@ -1055,14 +1210,13 @@ INLINE void SPC700::Instr_DECWINCW(void)
+ //
+ //
+ 
+-INLINE void SPC700::Instr_DirIdx_Rel_CBNE(void)
++INLINE void Turn::Instr_DirIdx_Rel_CBNE(void)
+ {
+  uint8 ead = GetEAD_DirIdx(X);
+  uint8 tmp = ReadDP(ead);
+  int8 r;
+ 
+  r = ReadAtPC();
+- PC++;
+ 
+  IO();
+ 
+@@ -1071,18 +1225,17 @@ INLINE void SPC700::Instr_DirIdx_Rel_CBNE(void)
+   IO();
    IO();
  
-   PC += r;
-+  if(r < 0)
-+   Again();
+-  PC += r;
++  By(r);
   }
  }
  
-@@ -1113,6 +1166,8 @@ INLINE void SPC700::Instr_Y_Rel_DBNZ(void)
+-INLINE void SPC700::Instr_Dir_Rel_CBNE(void)
++INLINE void Turn::Instr_Dir_Rel_CBNE(void)
+ {
+  uint8 ead = GetEAD_Dir();
+  uint8 tmp = ReadDP(ead);
+  int8 r;
+ 
+  r = ReadAtPC();
+- PC++;
+ 
+  IO();
+ 
+@@ -1091,16 +1244,15 @@ INLINE void SPC700::Instr_Dir_Rel_CBNE(void)
+   IO();
    IO();
  
-   PC += r;
-+  if(r < 0)
-+   Again();
+-  PC += r;
++  By(r);
   }
  }
  
-@@ -1135,6 +1190,8 @@ INLINE void SPC700::Instr_Dir_Rel_DBNZ(void)
+-INLINE void SPC700::Instr_Y_Rel_DBNZ(void)
++INLINE void Turn::Instr_Y_Rel_DBNZ(void)
+ {
+  int8 r;
+ 
+  r = ReadAtPC();
+- PC++;
+ 
+  IO();
+  IO();
+@@ -1112,11 +1264,11 @@ INLINE void SPC700::Instr_Y_Rel_DBNZ(void)
+   IO();
    IO();
  
-   PC += r;
-+  if(r < 0)
-+   Again();
+-  PC += r;
++  By(r);
   }
  }
  
-@@ -1153,7 +1210,9 @@ INLINE void SPC700::Instr_Bxx(bool cond)
+-INLINE void SPC700::Instr_Dir_Rel_DBNZ(void)
++INLINE void Turn::Instr_Dir_Rel_DBNZ(void)
+ {
+  const uint8 ead = GetEAD_Dir();
+  uint8 tmp;
+@@ -1127,50 +1279,46 @@ INLINE void SPC700::Instr_Dir_Rel_DBNZ(void)
+  WriteDP(ead, tmp);
+ 
+  r = ReadAtPC();
+- PC++;
+ 
+  if(tmp)
+  {
+   IO();
+   IO();
+ 
+-  PC += r;
++  By(r);
+  }
+ }
+ 
+ //
+ //
+ //
+-INLINE void SPC700::Instr_Bxx(bool cond)
++INLINE void Turn::Instr_Bxx(bool cond)
+ {
+  int8 r;
+ 
+  r = ReadAtPC();
+- PC++;
+ 
+  if(cond)
+  {
    IO();
    IO();
  
 -  PC += r; 
-+  PC += r;
-+  if(r < 0)
-+   Again();
++  By(r);
   }
  }
  
-@@ -1180,6 +1239,8 @@ INLINE void SPC700::Instr_BBx(void)
+ template<unsigned wb, bool tv>
+-INLINE void SPC700::Instr_BBx(void)
++INLINE void Turn::Instr_BBx(void)
+ {
+  int8 r;
+  uint8 d;
+  uint8 tmp;
+ 
+  d = ReadAtPC();
+- PC++;
+ 
+  tmp = ReadDP(d);
+ 
+  r = ReadAtPC();
+- PC++;
+ 
+  IO();
+ 
+@@ -1179,134 +1327,132 @@ INLINE void SPC700::Instr_BBx(void)
+   IO();
    IO();
  
-   PC += r;
-+  if(r < 0)
-+   Again();
+-  PC += r;
++  By(r);
   }
  }
  
-@@ -1872,6 +1933,8 @@ INLINE void SPC700::Run(int32 cycles)
+ 
+-INLINE void SPC700::Instr_BRK(void)
++INLINE void Turn::Instr_BRK(void)
  {
-  SPC700 l = *this;
-  l.cycle_counter += cycles;
-+ if(l.round_len && l.round_doings == Doings)
-+  l.SkipRounds();
-  l.RunReal();
-  *this = l;
+- Push(PC >> 8);
+- Push(PC >> 0);
+- Push(PSW);
++ Push(PC() >> 8);
++ Push(PC() >> 0);
++ Push(s->GetPSW());
+ 
+- PC = ReadMem(0xFFDE);
+- PC |= ReadMem(0xFFDF) << 8;
++ uint16 to = ReadMem(0xFFDE);
++ to |= ReadMem(0xFFDF) << 8;
++ Go(to);
+  PSW = (PSW | B_FLAG) & ~I_FLAG;
+ 
+  IO();
+  IO();
  }
-@@ -1889,6 +1952,7 @@ void SPC700::Reset(bool powering_up)
+ 
+-INLINE void SPC700::Instr_JMP(void)
++INLINE void Turn::Instr_JMP(void)
+ {
+  uint16 new_PC;
+ 
+  new_PC = ReadAtPC();
+- PC++;
+ 
+  new_PC |= ReadAtPC() << 8;
+- PC++;
+ 
+- PC = new_PC;
++ Go(new_PC);
+ }
+ 
+-INLINE void SPC700::Instr_JMPII(void)
++INLINE void Turn::Instr_JMPII(void)
+ {
+  uint16 addr;
+ 
+  addr = ReadAtPC();
+- PC++;
+ 
+  addr |= ReadAtPC() << 8;
+- PC++;
+ 
+  IO();
+  addr += X;
+ 
+- PC = ReadMem(addr);
++ uint16 to = ReadMem(addr);
+  addr++;
+- PC |= ReadMem(addr) << 8;
++ to |= ReadMem(addr) << 8;
++ Go(to);
+ }
+ 
+-INLINE void SPC700::Instr_CALL(void)
++INLINE void Turn::Instr_CALL(void)
+ {
+  uint16 new_PC;
+ 
+  new_PC = ReadAtPC();
+- PC++;
+ 
+  new_PC |= ReadAtPC() << 8;
+- PC++;
+ 
+  IO();
+ 
+- Push(PC >> 8);
+- Push(PC >> 0);
++ Push(PC() >> 8);
++ Push(PC() >> 0);
+ 
+  IO();
+  IO();
+- PC = new_PC;
++ Go(new_PC);
+ }
+ 
+-INLINE void SPC700::Instr_PCALL(void)
++INLINE void Turn::Instr_PCALL(void)
+ {
+  uint16 new_PC = 0xFF00;
+ 
+  new_PC |= ReadAtPC();
+- PC++;
+ 
+  IO();
+  IO();
+ 
+- Push(PC >> 8);
+- Push(PC >> 0);
++ Push(PC() >> 8);
++ Push(PC() >> 0);
+ 
+- PC = new_PC;
++ Go(new_PC);
+ }
+ 
+ template<unsigned which>
+-INLINE void SPC700::Instr_TCALL(void)
++INLINE void Turn::Instr_TCALL(void)
+ {
+  unsigned vec = 0xFFDE - (which * 2);
+ 
+- Push(PC >> 8);
+- Push(PC >> 0);
++ Push(PC() >> 8);
++ Push(PC() >> 0);
+ 
+  IO();
+ 
+- PC = ReadMem(vec);
+- PC |= ReadMem(vec + 1) << 8;
++ uint16 to = ReadMem(vec);
++ to |= ReadMem(vec + 1) << 8;
++ Go(to);
+ 
+  IO();
+  IO();
+ }
+ 
+-INLINE void SPC700::Instr_RET(void)
++INLINE void Turn::Instr_RET(void)
+ {
+- PC = Pop();
+- PC |= Pop() << 8;
++ uint16 to = Pop();
++ to |= Pop() << 8;
++ Go(to);
+  IO();
+  IO();
+ }
+ 
+-INLINE void SPC700::Instr_RETI(void)
++INLINE void Turn::Instr_RETI(void)
+ {
+- PSW = Pop();
+- PC = Pop();
+- PC |= Pop() << 8;
++ s->SetPSW(Pop());
++ uint16 to = Pop();
++ to |= Pop() << 8;
++ Go(to);
+  IO();
+  IO();
+ }
+ 
+-INLINE void SPC700::Instr_Pop(uint8* reg)
++INLINE void Turn::Instr_Pop(uint8* reg)
+ {
+  IO();
+  *reg = Pop();
+  IO();
+ }
+ 
+-INLINE void SPC700::Instr_Push(const uint8* reg)
++INLINE void Turn::Instr_Push(const uint8* reg)
+ {
+  IO();
+  Push(*reg);
+@@ -1316,7 +1462,7 @@ INLINE void SPC700::Instr_Push(const uint8* reg)
+ //
+ //
+ //
+-INLINE void SPC700::Instr_XCN(void)
++INLINE void Turn::Instr_XCN(void)
+ {
+  A = (A >> 4) | (A << 4);
+  SetZN(A);
+@@ -1327,12 +1473,12 @@ INLINE void SPC700::Instr_XCN(void)
+  IO();
+ }
+ 
+-INLINE void SPC700::Instr_DAA(void)
++INLINE void Turn::Instr_DAA(void)
+ {
+- if(A > 0x99 || (PSW & C_FLAG))
++ if(A > 0x99 || Carry)
+  {
+   A += 0x60;
+-  PSW |= C_FLAG;
++  Carry = 1;
+  }
+ 
+  if((A & 0x0F) > 0x09 || (PSW & H_FLAG))
+@@ -1344,12 +1490,12 @@ INLINE void SPC700::Instr_DAA(void)
+  IO();
+ }
+ 
+-INLINE void SPC700::Instr_DAS(void)
++INLINE void Turn::Instr_DAS(void)
+ {
+- if(A > 0x99 || !(PSW & C_FLAG))
++ if(A > 0x99 || !Carry)
+  {
+   A -= 0x60;
+-  PSW &= ~C_FLAG;
++  Carry = 0;
+  }
+ 
+  if((A & 0x0F) > 0x09 || !(PSW & H_FLAG))
+@@ -1361,7 +1507,7 @@ INLINE void SPC700::Instr_DAS(void)
+  IO();
+ }
+ 
+-INLINE void SPC700::Instr_DIV(void)
++INLINE void Turn::Instr_DIV(void)
+ {
+  // A = YA / X, Y = YA % X
+  unsigned divisor_adj = X << 24;
+@@ -1392,7 +1538,7 @@ INLINE void SPC700::Instr_DIV(void)
+   IO();
+ }
+ 
+-INLINE void SPC700::Instr_MUL(void)
++INLINE void Turn::Instr_MUL(void)
+ {
+  uint16 result = Y * A;
+ 
+@@ -1405,53 +1551,59 @@ INLINE void SPC700::Instr_MUL(void)
+   IO();
+ }
+ 
+-INLINE void SPC700::Instr_NOP(void)
++INLINE void Turn::Instr_NOP(void)
+ {
+  IO();
+ }
+ 
+-INLINE void SPC700::Instr_SLEEP(void)
++INLINE void Turn::Instr_SLEEP(void)
+ {
+  Halted = true;
++ s->size = 0;
+ }
+ 
+-INLINE void SPC700::Instr_STOP(void)
++INLINE void Turn::Instr_STOP(void)
+ {
+  Halted = true;
++ s->size = 0;
+ }
+ 
+ //
+ //
+ //
+ template<unsigned mask>
+-INLINE void SPC700::Instr_CLRx(void)
++INLINE void Turn::Instr_CLRx(void)
+ {
+  IO();
+- PSW &= ~mask;
++ if(mask == C_FLAG) Carry = 0;
++ else PSW &= ~mask;
++ if(mask == P_FLAG) s->Direct();
+ }
+ 
+ template<unsigned mask>
+-INLINE void SPC700::Instr_SETx(void)
++INLINE void Turn::Instr_SETx(void)
+ {
+  IO();
+- PSW |= mask;
++ if(mask == C_FLAG) Carry = 1;
++ else PSW |= mask;
++ if(mask == P_FLAG) s->Direct();
+ }
+ 
+-INLINE void SPC700::Instr_NOTC(void)
++INLINE void Turn::Instr_NOTC(void)
+ {
+  IO();
+- PSW ^= C_FLAG;
++ Carry ^= 1;
+  IO();
+ }
+ 
+-INLINE void SPC700::Instr_EI(void)
++INLINE void Turn::Instr_EI(void)
+ {
+  IO();
+  PSW |= I_FLAG;
+  IO();
+ }
+ 
+-INLINE void SPC700::Instr_DI(void)
++INLINE void Turn::Instr_DI(void)
+ {
+  IO();
+  PSW &= ~I_FLAG;
+@@ -1480,7 +1632,7 @@ static const uint8 CycleCheckTable[256] =
+ };
+ #endif
+ 
+-static const uint8 CycleHackyTable_Init[256] =
++static const uint8 CycleHackyTable[256] =
+ {
+  0x01, 0x01, 0x03, 0x04, 0x02, 0x03, 0x02, 0x05,  0x01, 0x05, 0x04, 0x03, 0x04, 0x01, 0x05, 0x01, 
+  0x01, 0x01, 0x03, 0x04, 0x03, 0x04, 0x04, 0x05,  0x04, 0x04, 0x05, 0x04, 0x01, 0x01, 0x03, 0x01, 
+@@ -1500,46 +1652,329 @@ static const uint8 CycleHackyTable_Init[256] =
+  0x01, 0x01, 0x03, 0x04, 0x02, 0x03, 0x02, 0x05,  0x01, 0x03, 0x04, 0x02, 0x03, 0x01, 0x01, 0x01, 
+  0x01, 0x01, 0x03, 0x04, 0x03, 0x04, 0x04, 0x05,  0x02, 0x03, 0x02, 0x03, 0x01, 0x01, 0x01, 0x01,
+ };
+-static uint8 CycleHackyTable[256];
++
++template<uint8 opcode>
++INLINE void Turn::Do(void)
++{
++ switch(opcode)
++ {
++  case 0x00: Instr_NOP(); break;
++
++  case 0x20: Instr_CLRx<P_FLAG>(); break;	// CLRP
++  case 0x60: Instr_CLRx<C_FLAG>(); break;	// CLRC
++  case 0xE0: Instr_CLRx<V_FLAG | H_FLAG>(); break; // CLRV
++
++  case 0x40: Instr_SETx<P_FLAG>(); break;	// SETP
++  case 0x80: Instr_SETx<C_FLAG>(); break;	// SETC
++
++  case 0xED: Instr_NOTC(); break;
++
++  case 0xA0: Instr_EI(); break;
++  case 0xC0: Instr_DI(); break;
++
++  case 0x2F: Instr_Bxx(     true      ); break;	// BRA
++  case 0x10: Instr_Bxx(!(Negative & N_FLAG)); break;	// BPL
++  case 0x30: Instr_Bxx( (Negative & N_FLAG)); break;	// BMI
++  case 0x50: Instr_Bxx(!(PSW & V_FLAG)); break;	// BVC
++  case 0x70: Instr_Bxx( (PSW & V_FLAG)); break;	// BVS
++  case 0x90: Instr_Bxx(!Carry); break;	// BCC
++  case 0xB0: Instr_Bxx( Carry); break;	// BCS
++  case 0xD0: Instr_Bxx( Zero); break;	// BNE
++  case 0xF0: Instr_Bxx(!Zero); break;	// BEQ
++
++  // BBS
++  case 0x03: Instr_BBx<0, true>(); break;
++  case 0x23: Instr_BBx<1, true>(); break;
++  case 0x43: Instr_BBx<2, true>(); break;
++  case 0x63: Instr_BBx<3, true>(); break;
++  case 0x83: Instr_BBx<4, true>(); break;
++  case 0xA3: Instr_BBx<5, true>(); break;
++  case 0xC3: Instr_BBx<6, true>(); break;
++  case 0xE3: Instr_BBx<7, true>(); break;
++
++  // BBC
++  case 0x13: Instr_BBx<0, false>(); break;
++  case 0x33: Instr_BBx<1, false>(); break;
++  case 0x53: Instr_BBx<2, false>(); break;
++  case 0x73: Instr_BBx<3, false>(); break;
++  case 0x93: Instr_BBx<4, false>(); break;
++  case 0xB3: Instr_BBx<5, false>(); break;
++  case 0xD3: Instr_BBx<6, false>(); break;
++  case 0xF3: Instr_BBx<7, false>(); break;
++
++  case 0xDE: Instr_DirIdx_Rel_CBNE(); break;
++  case 0x2E: Instr_Dir_Rel_CBNE(); break;
++
++  case 0xFE: Instr_Y_Rel_DBNZ(); break;
++  case 0x6E: Instr_Dir_Rel_DBNZ(); break;
++
++  case 0x01: Instr_TCALL<0x0>(); break;
++  case 0x11: Instr_TCALL<0x1>(); break;
++  case 0x21: Instr_TCALL<0x2>(); break;
++  case 0x31: Instr_TCALL<0x3>(); break;
++  case 0x41: Instr_TCALL<0x4>(); break;
++  case 0x51: Instr_TCALL<0x5>(); break;
++  case 0x61: Instr_TCALL<0x6>(); break;
++  case 0x71: Instr_TCALL<0x7>(); break;
++  case 0x81: Instr_TCALL<0x8>(); break;
++  case 0x91: Instr_TCALL<0x9>(); break;
++  case 0xA1: Instr_TCALL<0xA>(); break;
++  case 0xB1: Instr_TCALL<0xB>(); break;
++  case 0xC1: Instr_TCALL<0xC>(); break;
++  case 0xD1: Instr_TCALL<0xD>(); break;
++  case 0xE1: Instr_TCALL<0xE>(); break;
++  case 0xF1: Instr_TCALL<0xF>(); break;
++
++  case 0x3F: Instr_CALL(); break;
++  case 0x4F: Instr_PCALL(); break;
++
++  case 0x6F: Instr_RET(); break;
++  case 0x7F: Instr_RETI(); break;
++
++  case 0x0F: Instr_BRK(); break;
++
++  case 0x1F: Instr_JMPII(); break;
++  case 0x5F: Instr_JMP(); break;
++
++
++#define MATH_BLOCK(base, op)	\
++  case (base + 0x19): Instr_Indir_Indir(&Turn::Op_##op); 	break;	\
++  case (base + 0x08): Instr_Reg_Imm    (&A, &Turn::Op_##op); break;	\
++  case (base + 0x06): Instr_A_Indir	(&Turn::Op_##op); 	break;	\
++  case (base + 0x17): Instr_A_IndirIdx	(&Turn::Op_##op); 	break;	\
++  case (base + 0x07): Instr_A_IdxIndir (&Turn::Op_##op); 	break;	\
++  case (base + 0x04): Instr_Reg_Dir	(&A, &Turn::Op_##op); 	break;	\
++  case (base + 0x14): Instr_Reg_DirIdx	(&A, X, &Turn::Op_##op); 	break;	\
++  case (base + 0x05): Instr_Reg_Abs	(&A, &Turn::Op_##op); 	break;	\
++  case (base + 0x15): Instr_Reg_AbsIdx	(&A, X, &Turn::Op_##op); 	break;	\
++  case (base + 0x16): Instr_Reg_AbsIdx	(&A, Y, &Turn::Op_##op); 	break;	\
++  case (base + 0x09): Instr_Dir_Dir	(&Turn::Op_##op); 	break;	\
++  case (base + 0x18): Instr_Dir_Imm	(&Turn::Op_##op); 	break;
++
++  MATH_BLOCK(0x00, OR)
++  MATH_BLOCK(0x20, AND)
++  MATH_BLOCK(0x40, EOR)
++  MATH_BLOCK(0x60, CMP)
++  MATH_BLOCK(0x80, ADC)
++  MATH_BLOCK(0xA0, SBC)
++
++  // CMP (extra)
++  case 0xC8: Instr_Reg_Imm(&X, &Turn::Op_CMP); break;
++  case 0x3E: Instr_Reg_Dir(&X, &Turn::Op_CMP); break;
++  case 0x1E: Instr_Reg_Abs(&X, &Turn::Op_CMP); break;
++
++  case 0xAD: Instr_Reg_Imm(&Y, &Turn::Op_CMP); break;
++  case 0x7E: Instr_Reg_Dir(&Y, &Turn::Op_CMP); break;
++  case 0x5E: Instr_Reg_Abs(&Y, &Turn::Op_CMP); break;
++
++
++  //
++  // MOV
++  //
++  case 0xAF: Instr_IndirPI_A(&Turn::Op_MOV); break;
++  case 0xC6: Instr_Indir_A  (&Turn::Op_MOV);   break;
++
++  case 0xD7: Instr_IndirIdx_A(&Turn::Op_MOV); break;
++  case 0xC7: Instr_IdxIndir_A(&Turn::Op_MOV); break;
++
++  case 0xE8: Instr_Reg_Imm  (&A, &Turn::Op_MOV); break;
++  case 0xE6: Instr_A_Indir  (&Turn::Op_MOV);     break;
++  case 0xBF: Instr_A_IndirPI(&Turn::Op_MOV);     break;
++
++  case 0xF7: Instr_A_IndirIdx (&Turn::Op_MOV); break;
++  case 0xE7: Instr_A_IdxIndir (&Turn::Op_MOV); break;
++
++  case 0x7D: Instr_Reg_Reg(&A, X, &Turn::Op_MOV); break;
++  case 0xDD: Instr_Reg_Reg(&A, Y, &Turn::Op_MOV); break;
++
++  case 0xE4: Instr_Reg_Dir   (&A, &Turn::Op_MOV); 	break;
++  case 0xF4: Instr_Reg_DirIdx(&A, X, &Turn::Op_MOV); break;
++
++  case 0xE5: Instr_Reg_Abs   (&A, &Turn::Op_MOV);	break;
++  case 0xF5: Instr_Reg_AbsIdx(&A, X, &Turn::Op_MOV); break;
++  case 0xF6: Instr_Reg_AbsIdx(&A, Y, &Turn::Op_MOV); break;
++
++  case 0xBD: Instr_Reg_Reg(&SP, X, &Turn::Op_MOV); break;
++
++  case 0xCD: Instr_Reg_Imm   (&X, &Turn::Op_MOV); break;
++  case 0x5D: Instr_Reg_Reg   (&X, A, &Turn::Op_MOV); break;
++  case 0x9D: Instr_Reg_Reg   (&X, SP, &Turn::Op_MOV); break;
++  case 0xF8: Instr_Reg_Dir   (&X, &Turn::Op_MOV); break;
++  case 0xF9: Instr_Reg_DirIdx(&X, Y, &Turn::Op_MOV); break;
++  case 0xE9: Instr_Reg_Abs   (&X, &Turn::Op_MOV); break;
++
++  case 0x8D: Instr_Reg_Imm   (&Y, &Turn::Op_MOV); break;
++  case 0xFD: Instr_Reg_Reg   (&Y, A, &Turn::Op_MOV); break;
++  case 0xEB: Instr_Reg_Dir   (&Y, &Turn::Op_MOV); break;
++  case 0xFB: Instr_Reg_DirIdx(&Y, X, &Turn::Op_MOV); break;
++  case 0xEC: Instr_Reg_Abs   (&Y, &Turn::Op_MOV); break;
++
++  case 0xFA: Instr_Dir_Dir(&Turn::Op_MOV); break;
++
++  case 0xD4: Instr_DirIdx_Reg(X, A, &Turn::Op_MOV); break;
++  case 0xDB: Instr_DirIdx_Reg(X, Y, &Turn::Op_MOV); break;
++  case 0xD9: Instr_DirIdx_Reg(Y, X, &Turn::Op_MOV); break;
++
++  case 0x8F: Instr_Dir_Imm(&Turn::Op_MOV); break;
++  case 0xC4: Instr_Dir_Reg(A, &Turn::Op_MOV); break;
++  case 0xD8: Instr_Dir_Reg(X, &Turn::Op_MOV); break;
++  case 0xCB: Instr_Dir_Reg(Y, &Turn::Op_MOV); break;
++
++  case 0xD5: Instr_AbsIdx_A(X, &Turn::Op_MOV); break;
++  case 0xD6: Instr_AbsIdx_A(Y, &Turn::Op_MOV); break;
++
++  case 0xC5: Instr_Abs_Reg(A, &Turn::Op_MOV); break;
++  case 0xC9: Instr_Abs_Reg(X, &Turn::Op_MOV); break;
++  case 0xCC: Instr_Abs_Reg(Y, &Turn::Op_MOV); break;
++  //
++  //
++  //
++  case 0x7A: Instr_YA_Dir(&Turn::Op_ADDW); break;
++  case 0x5A: Instr_YA_Dir(&Turn::Op_CMPW); break;
++  case 0xBA: Instr_YA_Dir(&Turn::Op_MOVW); break;
++  case 0xDA: Instr_Dir_YA_MOVW(); break;
++  case 0x9A: Instr_YA_Dir(&Turn::Op_SUBW); break;
++
++  case 0x1A: Instr_DECWINCW<-1>(); break;	// DECW
++  case 0x3A: Instr_DECWINCW< 1>(); break;	// INCW
++  //
++  //
++  //
++
++  case 0xAE: Instr_Pop(&A); break;
++  case 0x8E: { uint8 v; Instr_Pop(&v); s->SetPSW(v); } break;
++  case 0xCE: Instr_Pop(&X); break;
++  case 0xEE: Instr_Pop(&Y); break;
++
++  case 0x2D: Instr_Push(&A); break;
++  case 0x0D: { const uint8 v = s->GetPSW(); Instr_Push(&v); } break;
++  case 0x4D: Instr_Push(&X); break;
++  case 0x6D: Instr_Push(&Y); break;
++
++  //
++  //
++  //
++  case 0x0A: Instr_C_MB<false, true>(&Turn::Op_OR1); break;
++  case 0x2A: Instr_C_MB<true,  true> (&Turn::Op_OR1); break;
++  case 0x4A: Instr_C_MB<false>(&Turn::Op_AND1); break;
++  case 0x6A: Instr_C_MB<true> (&Turn::Op_AND1); break;
++  case 0x8A: Instr_C_MB<false, true>(&Turn::Op_EOR1); break;
++  case 0xAA: Instr_C_MB<false>(&Turn::Op_MOV1); break;
++
++  case 0xCA: Instr_MB_C_MOV1(); break;
++  case 0xEA: Instr_MB_NOT1(); break;
++
++  // ASL
++  case 0x1C: Instr_Reg   (&A, &Turn::Op_ASL); break;
++  case 0x0B: Instr_Dir   (&Turn::Op_ASL); break;
++  case 0x1B: Instr_DirIdx(&Turn::Op_ASL); break;
++  case 0x0C: Instr_Abs   (&Turn::Op_ASL); break;
++
++  // ROL
++  case 0x3C: Instr_Reg   (&A, &Turn::Op_ROL); break;
++  case 0x2B: Instr_Dir   (&Turn::Op_ROL); break;
++  case 0x3B: Instr_DirIdx(&Turn::Op_ROL); break;
++  case 0x2C: Instr_Abs	  (&Turn::Op_ROL); break;
++
++  // LSR
++  case 0x5C: Instr_Reg   (&A, &Turn::Op_LSR); break;
++  case 0x4B: Instr_Dir   (&Turn::Op_LSR); break;
++  case 0x5B: Instr_DirIdx(&Turn::Op_LSR); break;
++  case 0x4C: Instr_Abs	  (&Turn::Op_LSR); break;
++
++  // ROR
++  case 0x7C: Instr_Reg   (&A, &Turn::Op_ROR); break;
++  case 0x6B: Instr_Dir   (&Turn::Op_ROR); break;
++  case 0x7B: Instr_DirIdx(&Turn::Op_ROR); break;
++  case 0x6C: Instr_Abs	  (&Turn::Op_ROR); break;
++
++  // DEC
++  case 0x9C: Instr_Reg   (&A, &Turn::Op_DEC); break;
++  case 0x1D: Instr_Reg   (&X, &Turn::Op_DEC); break;
++  case 0xDC: Instr_Reg   (&Y, &Turn::Op_DEC); break;
++  case 0x8B: Instr_Dir   (&Turn::Op_DEC); break;
++  case 0x9B: Instr_DirIdx(&Turn::Op_DEC); break;
++  case 0x8C: Instr_Abs	  (&Turn::Op_DEC); break;
++
++  // INC
++  case 0xBC: Instr_Reg   (&A, &Turn::Op_INC); break;
++  case 0x3D: Instr_Reg   (&X, &Turn::Op_INC); break;
++  case 0xFC: Instr_Reg   (&Y, &Turn::Op_INC); break;
++  case 0xAB: Instr_Dir   (&Turn::Op_INC); break;
++  case 0xBB: Instr_DirIdx(&Turn::Op_INC); break;
++  case 0xAC: Instr_Abs	  (&Turn::Op_INC); break;
++
++  // CLR1
++  case 0x12: Instr_Dir(&Turn::Op_CLR1<0>); break;
++  case 0x32: Instr_Dir(&Turn::Op_CLR1<1>); break;
++  case 0x52: Instr_Dir(&Turn::Op_CLR1<2>); break;
++  case 0x72: Instr_Dir(&Turn::Op_CLR1<3>); break;
++  case 0x92: Instr_Dir(&Turn::Op_CLR1<4>); break;
++  case 0xB2: Instr_Dir(&Turn::Op_CLR1<5>); break;
++  case 0xD2: Instr_Dir(&Turn::Op_CLR1<6>); break;
++  case 0xF2: Instr_Dir(&Turn::Op_CLR1<7>); break;
++
++  // SET1
++  case 0x02: Instr_Dir(&Turn::Op_SET1<0>); break;
++  case 0x22: Instr_Dir(&Turn::Op_SET1<1>); break;
++  case 0x42: Instr_Dir(&Turn::Op_SET1<2>); break;
++  case 0x62: Instr_Dir(&Turn::Op_SET1<3>); break;
++  case 0x82: Instr_Dir(&Turn::Op_SET1<4>); break;
++  case 0xA2: Instr_Dir(&Turn::Op_SET1<5>); break;
++  case 0xC2: Instr_Dir(&Turn::Op_SET1<6>); break;
++  case 0xE2: Instr_Dir(&Turn::Op_SET1<7>); break;
++
++  case 0x4E: Instr_Abs<true>(&Turn::Op_TCLR1); break;
++  case 0x0E: Instr_Abs<true>(&Turn::Op_TSET1); break;
++
++  //
++  //
++  //
++  case 0x9F: Instr_XCN(); break;
++
++  case 0xDF: Instr_DAA(); break;
++  case 0xBE: Instr_DAS(); break;
++
++  case 0x9E: Instr_DIV(); break;
++  case 0xCF: Instr_MUL(); break;
++
++  case 0xEF: Instr_SLEEP(); break;
++  case 0xFF: Instr_STOP(); break;
++ }
++}
++
++template<uint8 opcode>
++static MDFN_HOT Turn::Out SpcDo(SPC700* s, int32 left, const uint8* at)
++{
++ return Turn::One<opcode>(s, left, at);
++}
++
++typedef Turn::Out (*SpcFunc)(SPC700* s, int32 left, const uint8* at);
++#define OP4(o) SpcDo<(o)>, SpcDo<(o) + 1>, SpcDo<(o) + 2>, SpcDo<(o) + 3>
++#define OP16(o) OP4(o), OP4((o) + 4), OP4((o) + 8), OP4((o) + 12)
++#define OP64(o) OP16(o), OP16((o) + 16), OP16((o) + 32), OP16((o) + 48)
++static const SpcFunc SpcTable[256] = { OP64(0), OP64(64), OP64(128), OP64(192) };
++#undef OP64
++#undef OP16
++#undef OP4
+ 
+ INLINE void SPC700::RunReal(void)
+ {
+- uint8 opcode;
++ int32 left = cycle_counter;
++ const uint8* code = at;
++ uint32 opcode;
+ 
+- if(MDFN_UNLIKELY(Halted))
++ if(MDFN_UNLIKELY(Halted) && (Halted & 0x2))
+  {
+-  if(Halted & 0x2)
+-  {
+-   if(cycle_counter < 1)
+-    return;
+-
+-   //printf("UTA: CONT %02x %02x\n", (uint8)(opcode_saver >> 8), (uint8)(opcode_saver >> 0));
+-   WriteMem((uint8)(opcode_saver >> 8), (uint8)(opcode_saver >> 0));
+-   //
+-   Halted = false;
+-   opcode_saver = -1;
+-  }
+-  else
+-  {
+-   HaltedBalted:
+-
+-   while(cycle_counter > 0)
+-   {
+-#ifdef MDFN_SNES_FAUST_SPC700_IPL_HLE
+-    if(PC >= 0xFFC0)
+-    {
+-     IPL_HLE();
+-     if(!Halted)
+-      goto HLEExit;
+-    }
+-    else
+-     IO();
+-#else
+-    IO();
+-#endif
+-   }
++  if(left < 1)
+    return;
+-  }
++
++  Turn t(this, left, code);
++  t.WriteMem((uint8)(opcode_saver >> 8), (uint8)(opcode_saver >> 0));
++  left = t.cycle_counter;
++  //
++  Halted = false;
++  opcode_saver = -1;
+  }
+ 
+  if(MDFN_UNLIKELY(opcode_saver >= 0))
+@@ -1547,352 +1982,76 @@ INLINE void SPC700::RunReal(void)
+   opcode = opcode_saver;
+   opcode_saver = -1;
+   goto SkipOpcode;
+- } 
++ }
+ 
+-#ifdef MDFN_SNES_FAUST_SPC700_IPL_HLE
+- HLEExit:;
+-#endif
+  for(;;)
+  {
++  // Also the way out of what has halted it, or moved the pages.
++  if(MDFN_UNLIKELY((uintptr_t)(code - from) >= size))
++  {
++   if(MDFN_UNLIKELY(Halted))
++   {
++    if(Halted & 0x2)
++     break;
++    Turn t(this, left, code);
++    while(t.cycle_counter > 0 && Halted)
++    {
++     if(t.PC() >= 0xFFC0)
++      t.IPL_HLE();
++     else
++      t.IO();
++    }
++    left = t.cycle_counter;
++    code = t.at;
++    if(Halted)
++     break;
++   }
++   code = Seat(code, left);
++  }
+ 
+-  opcode = ReadAtPC();
+-#ifdef MDFN_SNES_FAUST_SKETCHYSPC700OPT
+-  if(MDFN_UNLIKELY(PC >= 0xFFC0) && (Control & 0x80))
+-   opcode = *(IPL + PC - 0xFFC0);
+-#endif
+-  PC++;
++  opcode = *code++;
++  left--;
+ 
+   SkipOpcode:;
+-  if(MDFN_UNLIKELY(cycle_counter < CycleHackyTable[opcode]))
++  if(MDFN_UNLIKELY(left < CycleHackyTable[opcode]))
+   {
+    opcode_saver = opcode;
+    break;
+   }
+-
+-  switch(opcode)
+-  {
+-   case 0x00: Instr_NOP(); break;
+-
+-   case 0x20: Instr_CLRx<P_FLAG>(); break;	// CLRP
+-   case 0x60: Instr_CLRx<C_FLAG>(); break;	// CLRC
+-   case 0xE0: Instr_CLRx<V_FLAG | H_FLAG>(); break; // CLRV
+-
+-   case 0x40: Instr_SETx<P_FLAG>(); break;	// SETP
+-   case 0x80: Instr_SETx<C_FLAG>(); break;	// SETC
+-
+-   case 0xED: Instr_NOTC(); break;
+-
+-   case 0xA0: Instr_EI(); break;
+-   case 0xC0: Instr_DI(); break;
+-
+-   case 0x2F: Instr_Bxx(     true      ); break;	// BRA
+-   case 0x10: Instr_Bxx(!(PSW & N_FLAG)); break;	// BPL
+-   case 0x30: Instr_Bxx( (PSW & N_FLAG)); break;	// BMI
+-   case 0x50: Instr_Bxx(!(PSW & V_FLAG)); break;	// BVC
+-   case 0x70: Instr_Bxx( (PSW & V_FLAG)); break;	// BVS
+-   case 0x90: Instr_Bxx(!(PSW & C_FLAG)); break;	// BCC
+-   case 0xB0: Instr_Bxx( (PSW & C_FLAG)); break;	// BCS
+-   case 0xD0: Instr_Bxx(!(PSW & Z_FLAG)); break;	// BNE
+-   case 0xF0: Instr_Bxx( (PSW & Z_FLAG)); break;	// BEQ
+-
+-   // BBS
+-   case 0x03: Instr_BBx<0, true>(); break;
+-   case 0x23: Instr_BBx<1, true>(); break;
+-   case 0x43: Instr_BBx<2, true>(); break;
+-   case 0x63: Instr_BBx<3, true>(); break;
+-   case 0x83: Instr_BBx<4, true>(); break;
+-   case 0xA3: Instr_BBx<5, true>(); break;
+-   case 0xC3: Instr_BBx<6, true>(); break;
+-   case 0xE3: Instr_BBx<7, true>(); break;
+-
+-   // BBC
+-   case 0x13: Instr_BBx<0, false>(); break;
+-   case 0x33: Instr_BBx<1, false>(); break;
+-   case 0x53: Instr_BBx<2, false>(); break;
+-   case 0x73: Instr_BBx<3, false>(); break;
+-   case 0x93: Instr_BBx<4, false>(); break;
+-   case 0xB3: Instr_BBx<5, false>(); break;
+-   case 0xD3: Instr_BBx<6, false>(); break;
+-   case 0xF3: Instr_BBx<7, false>(); break;
+-
+-   case 0xDE: Instr_DirIdx_Rel_CBNE(); break;
+-   case 0x2E: Instr_Dir_Rel_CBNE(); break;
+-
+-   case 0xFE: Instr_Y_Rel_DBNZ(); break;
+-   case 0x6E: Instr_Dir_Rel_DBNZ(); break;
+-
+-   case 0x01: Instr_TCALL<0x0>(); break;
+-   case 0x11: Instr_TCALL<0x1>(); break;
+-   case 0x21: Instr_TCALL<0x2>(); break;
+-   case 0x31: Instr_TCALL<0x3>(); break;
+-   case 0x41: Instr_TCALL<0x4>(); break;
+-   case 0x51: Instr_TCALL<0x5>(); break;
+-   case 0x61: Instr_TCALL<0x6>(); break;
+-   case 0x71: Instr_TCALL<0x7>(); break;
+-   case 0x81: Instr_TCALL<0x8>(); break;
+-   case 0x91: Instr_TCALL<0x9>(); break;
+-   case 0xA1: Instr_TCALL<0xA>(); break;
+-   case 0xB1: Instr_TCALL<0xB>(); break;
+-   case 0xC1: Instr_TCALL<0xC>(); break;
+-   case 0xD1: Instr_TCALL<0xD>(); break;
+-   case 0xE1: Instr_TCALL<0xE>(); break;
+-   case 0xF1: Instr_TCALL<0xF>(); break;
+-
+-   case 0x3F: Instr_CALL(); break;
+-   case 0x4F: Instr_PCALL(); break;
+-
+-   case 0x6F: Instr_RET(); break;
+-   case 0x7F: Instr_RETI(); break;
+-
+-   case 0x0F: Instr_BRK(); break;
+-
+-   case 0x1F: Instr_JMPII(); break;
+-   case 0x5F: Instr_JMP(); break;
+-
+-
+-#define MATH_BLOCK(base, op)	\
+-   case (base + 0x19): Instr_Indir_Indir(&SPC700::Op_##op); 	break;	\
+-   case (base + 0x08): Instr_Reg_Imm    (&A, &SPC700::Op_##op); break;	\
+-   case (base + 0x06): Instr_A_Indir	(&SPC700::Op_##op); 	break;	\
+-   case (base + 0x17): Instr_A_IndirIdx	(&SPC700::Op_##op); 	break;	\
+-   case (base + 0x07): Instr_A_IdxIndir (&SPC700::Op_##op); 	break;	\
+-   case (base + 0x04): Instr_Reg_Dir	(&A, &SPC700::Op_##op); 	break;	\
+-   case (base + 0x14): Instr_Reg_DirIdx	(&A, X, &SPC700::Op_##op); 	break;	\
+-   case (base + 0x05): Instr_Reg_Abs	(&A, &SPC700::Op_##op); 	break;	\
+-   case (base + 0x15): Instr_Reg_AbsIdx	(&A, X, &SPC700::Op_##op); 	break;	\
+-   case (base + 0x16): Instr_Reg_AbsIdx	(&A, Y, &SPC700::Op_##op); 	break;	\
+-   case (base + 0x09): Instr_Dir_Dir	(&SPC700::Op_##op); 	break;	\
+-   case (base + 0x18): Instr_Dir_Imm	(&SPC700::Op_##op); 	break;
+-
+-   MATH_BLOCK(0x00, OR)
+-   MATH_BLOCK(0x20, AND)
+-   MATH_BLOCK(0x40, EOR)
+-   MATH_BLOCK(0x60, CMP)
+-   MATH_BLOCK(0x80, ADC)
+-   MATH_BLOCK(0xA0, SBC)
+-
+-   // CMP (extra)
+-   case 0xC8: Instr_Reg_Imm(&X, &SPC700::Op_CMP); break;
+-   case 0x3E: Instr_Reg_Dir(&X, &SPC700::Op_CMP); break;
+-   case 0x1E: Instr_Reg_Abs(&X, &SPC700::Op_CMP); break;
+-
+-   case 0xAD: Instr_Reg_Imm(&Y, &SPC700::Op_CMP); break;
+-   case 0x7E: Instr_Reg_Dir(&Y, &SPC700::Op_CMP); break;
+-   case 0x5E: Instr_Reg_Abs(&Y, &SPC700::Op_CMP); break;
+-
+-
+-   //
+-   // MOV
+-   //
+-   case 0xAF: Instr_IndirPI_A(&SPC700::Op_MOV); break;
+-   case 0xC6: Instr_Indir_A  (&SPC700::Op_MOV);   break;
+-
+-   case 0xD7: Instr_IndirIdx_A(&SPC700::Op_MOV); break;
+-   case 0xC7: Instr_IdxIndir_A(&SPC700::Op_MOV); break;
+-
+-   case 0xE8: Instr_Reg_Imm  (&A, &SPC700::Op_MOV); break;
+-   case 0xE6: Instr_A_Indir  (&SPC700::Op_MOV);     break;
+-   case 0xBF: Instr_A_IndirPI(&SPC700::Op_MOV);     break;
+-
+-   case 0xF7: Instr_A_IndirIdx (&SPC700::Op_MOV); break;
+-   case 0xE7: Instr_A_IdxIndir (&SPC700::Op_MOV); break;
+-
+-   case 0x7D: Instr_Reg_Reg(&A, X, &SPC700::Op_MOV); break;
+-   case 0xDD: Instr_Reg_Reg(&A, Y, &SPC700::Op_MOV); break;
+-
+-   case 0xE4: Instr_Reg_Dir   (&A, &SPC700::Op_MOV); 	break;
+-   case 0xF4: Instr_Reg_DirIdx(&A, X, &SPC700::Op_MOV); break;
+-
+-   case 0xE5: Instr_Reg_Abs   (&A, &SPC700::Op_MOV);	break;
+-   case 0xF5: Instr_Reg_AbsIdx(&A, X, &SPC700::Op_MOV); break;
+-   case 0xF6: Instr_Reg_AbsIdx(&A, Y, &SPC700::Op_MOV); break;
+-
+-   case 0xBD: Instr_Reg_Reg(&SP, X, &SPC700::Op_MOV); break;
+-
+-   case 0xCD: Instr_Reg_Imm   (&X, &SPC700::Op_MOV); break;
+-   case 0x5D: Instr_Reg_Reg   (&X, A, &SPC700::Op_MOV); break;
+-   case 0x9D: Instr_Reg_Reg   (&X, SP, &SPC700::Op_MOV); break;
+-   case 0xF8: Instr_Reg_Dir   (&X, &SPC700::Op_MOV); break;
+-   case 0xF9: Instr_Reg_DirIdx(&X, Y, &SPC700::Op_MOV); break;
+-   case 0xE9: Instr_Reg_Abs   (&X, &SPC700::Op_MOV); break;
+-
+-   case 0x8D: Instr_Reg_Imm   (&Y, &SPC700::Op_MOV); break;
+-   case 0xFD: Instr_Reg_Reg   (&Y, A, &SPC700::Op_MOV); break;
+-   case 0xEB: Instr_Reg_Dir   (&Y, &SPC700::Op_MOV); break;
+-   case 0xFB: Instr_Reg_DirIdx(&Y, X, &SPC700::Op_MOV); break;
+-   case 0xEC: Instr_Reg_Abs   (&Y, &SPC700::Op_MOV); break;
+-
+-   case 0xFA: Instr_Dir_Dir(&SPC700::Op_MOV); break;
+-
+-   case 0xD4: Instr_DirIdx_Reg(X, A, &SPC700::Op_MOV); break;
+-   case 0xDB: Instr_DirIdx_Reg(X, Y, &SPC700::Op_MOV); break;
+-   case 0xD9: Instr_DirIdx_Reg(Y, X, &SPC700::Op_MOV); break;
+-
+-   case 0x8F: Instr_Dir_Imm(&SPC700::Op_MOV); break;
+-   case 0xC4: Instr_Dir_Reg(A, &SPC700::Op_MOV); break;
+-   case 0xD8: Instr_Dir_Reg(X, &SPC700::Op_MOV); break;
+-   case 0xCB: Instr_Dir_Reg(Y, &SPC700::Op_MOV); break;
+-
+-   case 0xD5: Instr_AbsIdx_A(X, &SPC700::Op_MOV); break;
+-   case 0xD6: Instr_AbsIdx_A(Y, &SPC700::Op_MOV); break;
+-
+-   case 0xC5: Instr_Abs_Reg(A, &SPC700::Op_MOV); break;
+-   case 0xC9: Instr_Abs_Reg(X, &SPC700::Op_MOV); break;
+-   case 0xCC: Instr_Abs_Reg(Y, &SPC700::Op_MOV); break;
+-   //
+-   //
+-   //
+-   case 0x7A: Instr_YA_Dir(&SPC700::Op_ADDW); break;
+-   case 0x5A: Instr_YA_Dir(&SPC700::Op_CMPW); break;
+-   case 0xBA: Instr_YA_Dir(&SPC700::Op_MOVW); break;
+-   case 0xDA: Instr_Dir_YA_MOVW(); break;
+-   case 0x9A: Instr_YA_Dir(&SPC700::Op_SUBW); break;
+-
+-   case 0x1A: Instr_DECWINCW<-1>(); break;	// DECW
+-   case 0x3A: Instr_DECWINCW< 1>(); break;	// INCW
+-   //
+-   //
+-   //
+-
+-   case 0xAE: Instr_Pop(&A); break;
+-   case 0x8E: Instr_Pop(&PSW); break;
+-   case 0xCE: Instr_Pop(&X); break;
+-   case 0xEE: Instr_Pop(&Y); break;
+-
+-   case 0x2D: Instr_Push(&A); break;
+-   case 0x0D: Instr_Push(&PSW); break;
+-   case 0x4D: Instr_Push(&X); break;
+-   case 0x6D: Instr_Push(&Y); break;
+-
+-   //
+-   //
+-   //
+-   case 0x0A: Instr_C_MB<false, true>(&SPC700::Op_OR1); break;
+-   case 0x2A: Instr_C_MB<true,  true> (&SPC700::Op_OR1); break;
+-   case 0x4A: Instr_C_MB<false>(&SPC700::Op_AND1); break;
+-   case 0x6A: Instr_C_MB<true> (&SPC700::Op_AND1); break;
+-   case 0x8A: Instr_C_MB<false, true>(&SPC700::Op_EOR1); break;
+-   case 0xAA: Instr_C_MB<false>(&SPC700::Op_MOV1); break;
+-
+-   case 0xCA: Instr_MB_C_MOV1(); break;
+-   case 0xEA: Instr_MB_NOT1(); break;
+-
+-   // ASL
+-   case 0x1C: Instr_Reg   (&A, &SPC700::Op_ASL); break;
+-   case 0x0B: Instr_Dir   (&SPC700::Op_ASL); break;
+-   case 0x1B: Instr_DirIdx(&SPC700::Op_ASL); break;
+-   case 0x0C: Instr_Abs   (&SPC700::Op_ASL); break;
+-
+-   // ROL
+-   case 0x3C: Instr_Reg   (&A, &SPC700::Op_ROL); break;
+-   case 0x2B: Instr_Dir   (&SPC700::Op_ROL); break;
+-   case 0x3B: Instr_DirIdx(&SPC700::Op_ROL); break;
+-   case 0x2C: Instr_Abs	  (&SPC700::Op_ROL); break;
+-
+-   // LSR
+-   case 0x5C: Instr_Reg   (&A, &SPC700::Op_LSR); break;
+-   case 0x4B: Instr_Dir   (&SPC700::Op_LSR); break;
+-   case 0x5B: Instr_DirIdx(&SPC700::Op_LSR); break;
+-   case 0x4C: Instr_Abs	  (&SPC700::Op_LSR); break;
+-
+-   // ROR
+-   case 0x7C: Instr_Reg   (&A, &SPC700::Op_ROR); break;
+-   case 0x6B: Instr_Dir   (&SPC700::Op_ROR); break;
+-   case 0x7B: Instr_DirIdx(&SPC700::Op_ROR); break;
+-   case 0x6C: Instr_Abs	  (&SPC700::Op_ROR); break;
+-
+-   // DEC
+-   case 0x9C: Instr_Reg   (&A, &SPC700::Op_DEC); break;
+-   case 0x1D: Instr_Reg   (&X, &SPC700::Op_DEC); break;
+-   case 0xDC: Instr_Reg   (&Y, &SPC700::Op_DEC); break;
+-   case 0x8B: Instr_Dir   (&SPC700::Op_DEC); break;
+-   case 0x9B: Instr_DirIdx(&SPC700::Op_DEC); break;
+-   case 0x8C: Instr_Abs	  (&SPC700::Op_DEC); break;
+-
+-   // INC
+-   case 0xBC: Instr_Reg   (&A, &SPC700::Op_INC); break;
+-   case 0x3D: Instr_Reg   (&X, &SPC700::Op_INC); break;
+-   case 0xFC: Instr_Reg   (&Y, &SPC700::Op_INC); break;
+-   case 0xAB: Instr_Dir   (&SPC700::Op_INC); break;
+-   case 0xBB: Instr_DirIdx(&SPC700::Op_INC); break;
+-   case 0xAC: Instr_Abs	  (&SPC700::Op_INC); break;
+-
+-   // CLR1
+-   case 0x12: Instr_Dir(&SPC700::Op_CLR1<0>); break;
+-   case 0x32: Instr_Dir(&SPC700::Op_CLR1<1>); break;
+-   case 0x52: Instr_Dir(&SPC700::Op_CLR1<2>); break;
+-   case 0x72: Instr_Dir(&SPC700::Op_CLR1<3>); break;
+-   case 0x92: Instr_Dir(&SPC700::Op_CLR1<4>); break;
+-   case 0xB2: Instr_Dir(&SPC700::Op_CLR1<5>); break;
+-   case 0xD2: Instr_Dir(&SPC700::Op_CLR1<6>); break;
+-   case 0xF2: Instr_Dir(&SPC700::Op_CLR1<7>); break;
+-
+-   // SET1
+-   case 0x02: Instr_Dir(&SPC700::Op_SET1<0>); break;
+-   case 0x22: Instr_Dir(&SPC700::Op_SET1<1>); break;
+-   case 0x42: Instr_Dir(&SPC700::Op_SET1<2>); break;
+-   case 0x62: Instr_Dir(&SPC700::Op_SET1<3>); break;
+-   case 0x82: Instr_Dir(&SPC700::Op_SET1<4>); break;
+-   case 0xA2: Instr_Dir(&SPC700::Op_SET1<5>); break;
+-   case 0xC2: Instr_Dir(&SPC700::Op_SET1<6>); break;
+-   case 0xE2: Instr_Dir(&SPC700::Op_SET1<7>); break;
+-
+-   case 0x4E: Instr_Abs<true>(&SPC700::Op_TCLR1); break;
+-   case 0x0E: Instr_Abs<true>(&SPC700::Op_TSET1); break;
+-
+-   //
+-   //
+-   //
+-   case 0x9F: Instr_XCN(); break;
+-
+-   case 0xDF: Instr_DAA(); break;
+-   case 0xBE: Instr_DAS(); break;
+-
+-   case 0x9E: Instr_DIV(); break;
+-   case 0xCF: Instr_MUL(); break;
+-
+-   case 0xEF: Instr_SLEEP(); goto HaltedBalted;
+-   case 0xFF: Instr_STOP(); goto HaltedBalted;
+-  }
+-
+-#if 0
+-  {
+-   int elapsed = counter_before - cycle_counter;
+-
+-   assert(
+-	   (elapsed == (CycleCheckTable[opcode] & 0x7F)) ||
+-	   ((CycleCheckTable[opcode] & 0x80) && (elapsed == (2 + (CycleCheckTable[opcode] & 0x7F))))
+-	 );
+-  }
+-#endif
++  const Turn::Out out = SpcTable[opcode](this, left, code);
++  left = out.left;
++  code = out.at;
+  }
++ cycle_counter = left;
++ at = code;
+ }
+ 
+ INLINE void SPC700::Run(int32 cycles)
+ {
+- SPC700 l = *this;
+- l.cycle_counter += cycles;
+- l.RunReal();
+- *this = l;
++ cycle_counter += cycles;
++ if(round_len && round_doings == Doings)
++  cycle_counter = SkipRounds(cycle_counter);
++ RunReal();
+ }
+ 
+ 
+ void SPC700::Reset(bool powering_up)
+ {
+- memcpy(CycleHackyTable, CycleHackyTable_Init, sizeof(CycleHackyTable)); // Don't put it in the constructor, or else the compiler might try to be too smort.
+- //
+- PC = 0xFFC0;	// FIXME FIXME FIXME, read the vector properly!
++ SetPC(0xFFC0);	// FIXME FIXME FIXME, read the vector properly!
+  A = X = Y = 0;
+- PSW = I_FLAG;
++ SetPSW(I_FLAG);
+  SP = 0xFF;
+ 
   Halted = false;
   opcode_saver = -1;
   cycle_counter = 0;
@@ -3478,10 +7462,18 @@ index f30853b..5422bdd 100644
  }
  
  void SPC700::StateAction(StateMem* sm, const unsigned load, const bool data_only)
-@@ -1913,6 +1977,8 @@ void SPC700::StateAction(StateMem* sm, const unsigned load, const bool data_only
+ {
++ uint16 PC = this->PC();
++ uint8 PSW = GetPSW();
+  SFORMAT StateRegs[] =
+  {
+   SFVAR(PC),
+@@ -1913,6 +2072,10 @@ void SPC700::StateAction(StateMem* sm, const unsigned load, const bool data_only
  
   if(load)
   {
++  SetPC(PC);
++  SetPSW(PSW);
 +  round_len = 0;
 +  Doings++;
    if(cycle_counter < -1000 || cycle_counter > 1000)	// Sanity check.

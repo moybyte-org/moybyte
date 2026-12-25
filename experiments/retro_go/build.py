@@ -447,12 +447,18 @@ def snes_sources(chip):
         os.path.join(PORT, f) for f in port_files("snes", chip)]
 
 
+# An ESP32-S3's: an l32r reaches 256 KB back and the code is more; the game on
+# a thread of its own, its pictures the console's whole frames, and a log of
+# half the room (port/faust/).
+SNES_S3 = ["-mtext-section-literals", "-DFAUST_AHEAD", "-DFAUST_WIDE=320", "-DFAUST_LOG=32768"]
+
+
 def snes_flags(chip):
     inc = [os.path.join(PORT, "faust"), os.path.join(PORT, "faust", "mednafen"), PORT, os.path.dirname(FAUST), FAUST]
     return ["-I" + d for d in inc] + [
         "-DLSB_FIRST", "-DNDEBUG", "-DMDFN_DISABLE_PICPIE_ERRWARN", "-DFAUST_SMALL", "-fsigned-char", "-fwrapv",
         "-ffp-contract=off", "-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics", "-w"] + BENCH + STATE + (
-        [P4_ISA, P4_OPT] if chip == "esp32p4" else [])
+        [P4_ISA, P4_OPT] if chip == "esp32p4" else SNES_S3 if chip == "esp32s3" else [])
 
 
 def build_snes(chip, out):
@@ -590,8 +596,11 @@ def main():
     ap.add_argument("--room", action="store_true",
                     help="a chip's module that logs the blocks its start takes (port/moy_rg_room.c)")
     ap.add_argument("--inline", action="store_true", help="ps1: the GPU drawn by the emulator, no thread")
-    ap.add_argument("--bench", metavar="FRAMES", type=int,
-                    help="the Super Nintendo module plays a script this far, then logs what a frame takes")
+    ap.add_argument("--bench", action="store_true",
+                    help="the Super Nintendo module plays a script of buttons (port/faust/snes.c), then logs what "
+                    "a frame takes")
+    ap.add_argument("--play", action="store_true",
+                    help="the Super Nintendo module as it plays, by that script, its log line with its parts' time")
     args = ap.parse_args()
     # Retro-Go and PCSX name the day they were compiled on (__DATE__): this
     # one, so that a build gives the same bytes on any.
@@ -604,8 +613,10 @@ def main():
             ap.error("no module %r" % name)
     if args.state:
         STATE.append("-DMOY_RG_STATE")
-    if args.bench is not None:
-        BENCH.extend(["-DSNES_BENCH", "-DBENCH_WARM=%d" % args.bench])
+    if args.bench:
+        BENCH.extend(["-DSNES_BENCH", "-DSNES_PROF"])
+    if args.play:
+        BENCH.append("-DSNES_SCRIPT")
     if args.room:
         STATE.append("-DMOY_RG_ROOM")
     if args.stats:
@@ -649,8 +660,6 @@ def main():
                 sys.exit("no Supafaust: run fetch.sh first")
             if args.chip == "wasm":
                 r = build_snes_wasm(os.path.join(CART, "snes.wasm"))
-            elif args.chip == "esp32s3":
-                continue                # an S3 is too slow for it (README.md)
             else:
                 r = build_snes(args.chip, os.path.join(CART, "snes.%s.elf" % args.chip))
         elif name == "gba":

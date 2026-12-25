@@ -15,38 +15,9 @@
 #ifndef FAUST_DRAWER_H
 #define FAUST_DRAWER_H
 
+#include "bell.h"
 #ifndef __wasm__
-#include <pthread.h>
-
-// One side's sleep and the other's wake: a mutex held empty, whose unlock is
-// the wake (the SDK has no condition variable, and its mutex any thread may
-// give). A sleep said is woken once and always slept, so a mutex is never
-// unlocked twice; what was missed is found by the look after it was said.
-struct Bell
-{
- pthread_mutex_t m;
- std::atomic_uint_least32_t said;
- uint32 rung;
- bool open;                     // said, and not slept
- INLINE void Ring(void)
- {
-  if(said.load(std::memory_order_seq_cst) == rung) return;
-  rung++;
-  pthread_mutex_unlock(&m);
- }
- template<typename F> INLINE void Sleep(F more)
- {
-  if(!open)
-  {
-   open = true;
-   said.store(said.load(std::memory_order_relaxed) + 1, std::memory_order_seq_cst);
-  }
-  if(more()) return;
-  pthread_mutex_lock(&m);
-  open = false;
- }
-};
-static Bell Work = { PTHREAD_MUTEX_INITIALIZER }, Room = { PTHREAD_MUTEX_INITIALIZER };
+static bell_t Work, Room;
 #endif
 
 static bool Beside;                             // there is a drawer
@@ -65,8 +36,9 @@ static void* DrawerThread(void*)
  for(;;)
  {
   while(!LogEmpty()) Drain();
-  Room.Ring();
-  Work.Sleep([]{ return !LogEmpty(); });
+  bell_ring(&Room);
+  bell_say(&Work);
+  if(LogEmpty()) bell_sleep(&Work);
  }
  return NULL;
 }
@@ -77,8 +49,8 @@ bool MTIF_Beside(void)
 #ifndef __wasm__
  pthread_t t;
  if(Beside) return true;
- pthread_mutex_lock(&Work.m);
- pthread_mutex_lock(&Room.m);
+ bell_init(&Work);
+ bell_init(&Room);
  if(pthread_create(&t, NULL, DrawerThread, NULL)) return false;
  pthread_detach(t);
  Beside = true;
@@ -91,8 +63,9 @@ void MTIF_Go(void)
 {
  ITC.TMP_WritePos.store(ITC.WritePos, std::memory_order_seq_cst);
 #ifndef __wasm__
- if(Beside) { Work.Ring(); return; }
+ if(Beside) { bell_ring(&Work); return; }
 #endif
+ PART(PART_DRAW);
  Drain();
 }
 
@@ -101,7 +74,11 @@ void MTIF_Settle(void)
 {
  MTIF_Go();
 #ifndef __wasm__
- while(Beside && !LogEmpty()) Room.Sleep(LogEmpty);
+ while(Beside && !LogEmpty())
+ {
+  bell_say(&Room);
+  if(!LogEmpty()) bell_sleep(&Room);
+ }
 #endif
  ITC.ReadPos = ITC.TMP_ReadPos.load(std::memory_order_acquire);
 }
