@@ -353,6 +353,18 @@ static const uint16_t *g_own;
 static int g_sized = 1;
 #endif
 
+#ifdef GBA_AHEAD
+static int g_ahead;                     // ahead.h's
+
+// The canvas's frame, taken once it is needed: 0 where there is no room.
+static int screen_room(void) {
+    if (g_screen == NULL) {
+        g_screen = calloc(W * H, sizeof *g_screen);
+    }
+    return g_screen != NULL;
+}
+#endif
+
 static void video(const void *data, unsigned w, unsigned h, size_t pitch) {
     if (data == NULL || w != GW || h != GH) {
         return;                         // a frame the core skipped: the last stays
@@ -360,14 +372,19 @@ static void video(const void *data, unsigned w, unsigned h, size_t pitch) {
 #ifndef __wasm__
     lines_settle();                     // THE LINES: the picture is whole
 #endif
+    g_shown++;
+#ifdef GBA_AHEAD
+    if (g_ahead) {
+        return;                         // g_finished says which of its own it is
+    }
+#endif
     g_frame = data;
     g_pitch = pitch;
-    g_shown++;
 }
 
 static void scale(void) {
 #ifdef GBA_AHEAD
-    if (g_screen == NULL && (g_screen = calloc(W * H, sizeof *g_screen)) == NULL) {
+    if (!screen_room()) {
         return;
     }
 #endif
@@ -703,10 +720,7 @@ void draw(void) {
     // draws over one the console scales.
     int said = moy_rg_save_said();
 #ifdef GBA_AHEAD
-    if (said && g_screen == NULL) {
-        scale();
-        said = g_screen != NULL;
-    }
+    said = said && screen_room();
     static uint32_t seen;
     if (g_ahead && !said && seen == g_newest) {
         return;                         // the picture on the glass stays: a present waits for the console
