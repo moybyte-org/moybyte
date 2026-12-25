@@ -664,28 +664,6 @@ class Hints:
             return steps + self._rule_steps(page, rule[0], rule[1])
         return steps
 
-    def spot(self):
-        """The strip of the showing hint's page its step is on, for Junior
-        to bring into view; None where the step is "+ rule" or the solid
-        switch, or the hint is on no page."""
-        page = self.page()
-        if page is None:
-            return None
-        kind, n, _s = self.current()
-        if kind == STILL:
-            return self._strip_of(page, "held:lr")
-        if kind == FIRST:
-            return len(R.strips(self.j.program(), page)) - 1
-        c = self.challenge(n)
-        if c.get("solid") and not self.j.kinds().solid(page):
-            return None
-        if c.get("number"):
-            return self._tile_of(page, c["number"])[0]
-        rule = c.get("rule") or c.get("add")
-        if isinstance(rule, list) and len(rule) == 2:
-            return self._strip_of(page, rule[0])
-        return None
-
     def _strip_of(self, page, when):
         """The last strip of `page` on trigger `when`, or None."""
         i = None
@@ -716,12 +694,13 @@ class Hints:
             if self.j.page is not None and i < len(R.strips(prog, self.j.page)) else None
         return min(10, (n or 0) + 2)
 
-    def pointed(self):
+    def pointed(self, targets=None):
         """The rect the hand points at: the furthest step of the path the
         last draw placed a target for, so it follows the child pick by pick;
-        and whether it is a picker's tile (it wears a ring)."""
+        and whether it is a picker's tile (it wears a ring). Of `targets`
+        ((rect, target), ...) where given."""
         steps = self.path()
-        targets = self.j._targets
+        targets = self.j._targets if targets is None else targets
         for k in range(len(steps) - 1, -1, -1):
             for r, t in targets:
                 try:

@@ -413,6 +413,11 @@ ring on the step.
   triggers. Its bin removes the tile it was opened from, or from a +, the
   rule (Undo brings it back). The picker is where tiles come from, so Rules
   has no tray.
+- **More than fits slides** (`Junior._slide`). A rule longer than its strip
+  slides past its trigger, between ‹ and › (a tap moves two tiles), with a
+  thin mark under it of how much shows; so do the level's counters and a
+  long row of whose rules. More rules than fit slide up and down. A finger
+  slides either, and the keys bring the stop they are on into view.
 - **The number picker** (`junior_rules-number`) hangs under the edited
   strip, so the strip and its trigger stay in view. It shows the number big
   and ten cells of dots in two rows of five, each 64 px.

@@ -813,6 +813,131 @@ def test_a_tab_opened_by_its_key_puts_the_keys_on_its_page(junior):
     assert _walk(ws, drv, *["left"] * 30) == ("tab", "map"), "past the level's edge, its tab"
 
 
+LONG = ["walk", "jump", "sfx", "wait", "jump", "sfx", "wait", "jump", "sfx"]
+
+
+@pytest.fixture
+def long_rule(junior):
+    """Moy's first rule with nine actions: four past the strip's edge."""
+    ws, drv = junior
+    j = _j(ws)
+    for act in LONG[1:]:
+        assert act in R.actions(j.program(), "moy", "moy", "held:lr")
+        j.edit(R.add_action, "moy", 0, act)
+    _frames(ws, drv, 2)
+    assert _acts(ws, "moy", 0) == LONG
+    return ws, drv
+
+
+def _in_strip(ws):
+    """The whole of the first strip's stops that show, as drawn."""
+    from runtime import junior
+    return [t for (_x, _y, w, _h), t in _j(ws)._targets
+            if t[0] in ("tile", "add") and t[1] == 0 and w == junior.TILE * _j(ws).u]
+
+
+def test_the_keys_reach_change_and_delete_every_action_of_a_long_rule(long_rule):
+    ws, drv = long_rule
+    j = _j(ws)
+    assert ("tile", 0, 8) not in _in_strip(ws)
+    assert _walk(ws, drv, "down", "right", "down") == ("tile", 0, -1)
+    for k in range(len(LONG)):
+        assert _walk(ws, drv, "right") == ("tile", 0, k)
+        assert ("tile", 0, k) in _in_strip(ws), "in view, whole"
+    _shot(ws, "rules-long")
+    assert _walk(ws, drv, "left") == ("tile", 0, 7) == j._rows[j.focus[0]][j.focus[1]][1]
+    # changed: the last jump's number
+    assert _walk(ws, drv, "a")[0] == "num" and j.pick["tile"] == 7
+    was = R.number_of(j.strips()[0].acts[7])
+    assert _walk(ws, drv, "right", "a") == ("tile", 0, 7)
+    assert R.number_of(j.strips()[0].acts[7]) != was
+    # deleted, by the picker's bin
+    _walk(ws, drv, "a")
+    assert _walk(ws, drv, "down", *["right"] * 6) == ("bin",)
+    assert _walk(ws, drv, "a") == ("tile", 0, 7)
+    assert _acts(ws, "moy", 0) == LONG[:7] + LONG[8:]
+    # and one more: the + is where the keys are left, so A again adds the next
+    assert _walk(ws, drv, "right", "a")[0] == "pick" and j.pick["kind"] == "add"
+    assert _walk(ws, drv, "a") == ("add", 0, -1) and ("add", 0, -1) in _in_strip(ws)
+    assert len(_acts(ws, "moy", 0)) == 9
+    assert _walk(ws, drv, *["left"] * 9) == ("tile", 0, 0) and ("tile", 0, 0) in _in_strip(ws)
+
+
+def _swipe(ws, drv, x0, y0, x1, y1):
+    ox, oy = ws.editor_desk._origin()
+    drv.touch(ox + x0, oy + y0)
+    drv.frame(DT)
+    for k in range(1, 9):
+        drv.touch_drag(ox + x0 + (x1 - x0) * k // 8, oy + y0 + (y1 - y0) * k // 8)
+        drv.frame(DT)
+    drv.touch_up()
+    _frames(ws, drv, 2)
+
+
+def test_a_finger_slides_a_long_rule_and_a_tap_on_its_arrow_does(long_rule):
+    ws, drv = long_rule
+    j = _j(ws)
+    (x, y, w, h), = [r for r, t in j._targets if t == ("tile", 0, 3)]
+    _swipe(ws, drv, x + w // 2, y + h // 2, x + w // 2 - 260, y + h // 2 + 8)
+    assert j.pick is None, "a swipe opens no picker"
+    assert ("tile", 0, 0) not in _in_strip(ws) and ("tile", 0, 6) in _in_strip(ws)
+    for _ in range(3):
+        if any(t[:1] == ("pan",) and t[2] == 1 for _r, t in j._targets):
+            _tap(ws, drv, lambda t: t[0] == "pan" and t[2] == 1)
+    assert _in_strip(ws)[-1] == ("add", 0, -1)
+    _tap(ws, drv, lambda t: t == ("tile", 0, 8))
+    assert j.pick["kind"] == "snd" and j.pick["tile"] == 8
+    _shot(ws, "rules-long-picker")
+    _tap(ws, drv, lambda t: t == ("bin",))
+    assert _acts(ws, "moy", 0) == LONG[:-1]
+    _tap(ws, drv, lambda t: t[0] == "pan" and t[2] == -1)
+    _tap(ws, drv, lambda t: t[0] == "pan" and t[2] == -1)
+    assert ("tile", 0, 0) in _in_strip(ws)
+    # another strip did not move, and one that fits has no arrows
+    assert {t[1] for _r, t in j._targets if t[0] == "pan"} == {("moy", 0)}
+
+
+def test_more_rules_than_fit_are_reached_by_the_keys_and_by_a_finger(junior):
+    ws, drv = junior
+    j = _j(ws)
+    for key in ("press:a", "press:b", "held:up", "held:down", "press:left", "press:right"):
+        j.edit(R.add_rule, "moy", key, [R.make_action(j.program(), "jump")])
+    _frames(ws, drv, 2)
+    n = len(j.strips())
+
+    def shown():
+        return [t[1] for _r, t in j._targets if t[0] == "tile" and t[2] == -1]
+    assert n == 8 and shown() == [0, 1, 2, 3, 4]
+    assert _walk(ws, drv, "down", "right", "down") == ("tile", 0, -1)
+    for i in range(1, n):
+        assert _walk(ws, drv, "down") == ("tile", i, -1) and i in shown()
+    assert _walk(ws, drv, "down") == ("rule", -1, -1)
+    assert _walk(ws, drv, *["up"] * n) == ("tile", 0, -1) and shown()[0] == 0
+    (x, y, w, h), = [r for r, t in j._targets if t == ("tile", 3, -1)]
+    _swipe(ws, drv, x + w // 2, y + h // 2, x + w // 2, y - 280)
+    _shot(ws, "rules-many")
+    assert shown() == [3, 4, 5, 6, 7] and j.pick is None
+
+
+def test_a_row_of_counters_slides_to_the_one_the_keys_are_on(junior):
+    ws, drv = junior
+    j = _j(ws)
+    _tap(ws, drv, lambda t: t == ("page", R.LEVEL))
+    for pic in j.counter_pictures()[:4]:
+        j.edit(R.add_counter, pic)
+    _frames(ws, drv, 2)
+    names = [b["p"]["var"] for b in R.counters(j.program())]
+    assert len(names) >= 5
+    assert _walk(ws, drv, "down", "right", "down") == ("counter", names[0])
+    for name in names:
+        assert _walk(ws, drv) == ("counter", name)
+        assert any(t == ("counter", name) for _r, t in j._targets)
+        assert _walk(ws, drv, "right") == ("chow", name)
+        _walk(ws, drv, "right")
+    assert _walk(ws, drv) == ("cnew",) and any(t == ("cnew",) for _r, t in j._targets)
+    _shot(ws, "counters-long")
+
+
 def test_words_and_grow_to_the_rule_last_touched_and_back_to_junior(junior):
     from runtime import moy_carts
     ws, drv = junior
@@ -1908,7 +2033,8 @@ def test_the_arrows_reach_every_stop_of_every_page(tmp_path, size):
         _frames(ws, drv, 2)
         want = {t for row in j._rows for _r, t in row}
         assert _reached(j) == want, (tab, pic, want - _reached(j))
-        touch = {t for _r, t in j._targets if t[0] not in ("moy", "hint", "hintx", "goal", "card", "free")}
+        touch = {t for _r, t in j._targets if t[0] not in ("moy", "hint", "hintx", "goal", "card", "free",
+                                                         "pan")}
         assert touch <= want, (tab, pic, touch - want)
 
 
