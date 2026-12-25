@@ -131,7 +131,7 @@ def _bar():
 
 def _bar_tall():
     """Over a tall one, whose tabs stand along its foot (`_tabs_foot`)."""
-    with ui.split("row", sizes=(40, 40, 40, 50, 38, "1*"), gap=4, pad=3):
+    with ui.split("row", sizes=(38, 38, 38, 58, 38, "1*"), gap=4, pad=3):
         ui.button("leave", icon="own:home", alone=True)
         _pic("undo")
         _pic("redo")
@@ -165,13 +165,17 @@ def _picker():
         ui.button("rule_bin", icon="own:bin", alone=True, shown="has_bin && tall")
 
 
-def _more():
-    with ui.grid(cols=3, rows=2, gap=8, pad=8):
+def _more(rows=2):
+    with ui.grid(cols=3, rows=rows, gap=8, pad=8):
         ui.button("sheet_play", icon="own:play", alone=True)
         ui.button("sheet_redo", icon="own:redo", alone=True)
         _pic("aa", marked="words")
         _pic("grow")
         ui.button("sheet_leave", icon="own:home", alone=True)
+
+
+def _sheet():
+    ui.switch("tall", {False: _more, True: lambda: _more(4)})
 
 
 def _grow():
@@ -195,7 +199,7 @@ def build():
     with ui.page("Junior"):
         with ui.split("col", sizes="{frame}", gap=0, pad=0):
             ui.switch("tall", {False: _bar, True: _bar_tall})
-            ui.switch("view", {"rules": _rules, "pick": _picker, "more": _more, "grow": _grow,
+            ui.switch("view", {"rules": _rules, "pick": _picker, "more": _sheet, "grow": _grow,
                                "paint": _soon, "map": _soon, "music": _soon})
             ui.canvas("say", _draw_say, reads=["say"], pointer="say_press", shown="says")
             ui.canvas("keys", _draw_keys, reads=["hints"], shown="keyed")
@@ -371,19 +375,19 @@ class Small(PageHost, Layer):
                       "selection" if k == j.tab else "surface_alt")
         self._put("undo", (can_u, hand == ("undo", False)), handed(pic("undo", can_u), ("undo", False)))
         self._put("redo", can_r, pic("redo", can_r))
-        self._put("home", 0, pic("home"))
-        self._put("grow", 0, lambda cv, w, h: j._sprout(cv, (0, 0, w, h), max(2, min(w, h) // 10)))
+        self._put("home", 0, lambda cv, w, h: self._art(cv, "leave", w, h, th["ink"]))
+        self._put("grow", 0, lambda cv, w, h: j._sprout(cv, (0, 0, w, h), 6))
         self._put("play", 0, self._draw_play)
         self._put("more", 0, self._draw_dots)
         self._put("aa", j.words, lambda cv, w, h: _big_text(
-            cv, "Aa", w // 2 - 24, h // 2 - 12, 3, th["selection_ink"] if j.words else th["ink"]),
+            cv, "Aa", w // 2 - 32, h // 2 - 16, 4, th["selection_ink"] if j.words else th["ink"]),
             "selection" if j.words else "surface_alt")
         self._put("moy", (j._hinted(), j.hints.mark), self._draw_moy)
 
     def _draw_play(self, cv, w, h):
         th = self.junior.th
         cv.rrect(0, 0, w, h, 6, th.get("play", th["value"]))
-        d = min(w, h) // 3
+        d = min(24, h // 3)
         x = w // 2 - d // 2
         cv.tri(x, h // 2 - d, x, h // 2 + d, x + d + d // 2, h // 2, 0)
 
@@ -395,9 +399,9 @@ class Small(PageHost, Layer):
         j = self.junior
         th = j.th
         S = min(24, h)
-        lit = j._hinted()
-        _icons.moy(cv, (2, (h - S) // 2, S, S), self.ws.icon_spec())
-        j._ask(cv, (w - 14, (h - 14) // 2, 12, 14), th["value"] if lit else th["ink_dim"], 2)
+        x = max(0, (w - S - 19) // 2)
+        _icons.moy(cv, (x, (h - S) // 2, S, S), self.ws.icon_spec())
+        j._ask(cv, (x + S + 4, (h - 21) // 2, 15, 21), th["value"] if j._hinted() else th["ink"], 3)
 
     def _draw_bin(self, cv, w, h):
         """The open picker's bin; a trigger's shows the rule it takes."""
@@ -429,8 +433,8 @@ class Small(PageHost, Layer):
         ids = ["r%d" % i for i in range(len(j.strips()))] + ["new"]
         if pg == R.LEVEL:
             ids.insert(0, "count")
-        who = "1* " + ("66 " if thing else "") + ("" if self.tall else "46")
-        return [("who", mv), ("who_w", who), ("strip_h", self.T + 8 + GAP + (12 if j.words else 0) + (4 if self.tall else 0)), ("solid", thing), ("solid_on", thing and k.solid(pg)),
+        who = "1* " + ("66 " if thing else "") + ("" if self.tall else "54")
+        return [("who", mv), ("who_w", who), ("strip_h", self.T + 8 + (14 if j.words else 0) + (8 if self.tall else 0)), ("solid", thing), ("solid_on", thing and k.solid(pg)),
                 ("strips", [(("id", i), ("ver", mv)) for i in ids])]
 
     def _moved(self, j):
@@ -494,9 +498,16 @@ class Small(PageHost, Layer):
             out.append((t, x, tw))
             x0 = x = x + tw + (28 if words else 20)
             row = row[1:]
-        total = sum([tw + g for _t, tw in row]) - g if row else 0
-        most = max(0, total - (end - x0))
-        pan = self._pan[rid] = max(0, min(most, self._pan.get(rid, 0)))
+        starts = [0]                    # where a slid row may rest: on whole tiles
+        for _t, tw in row:
+            starts.append(starts[-1] + tw + g)
+        over = starts[-1] - g - (end - x0)
+        most = min([v for v in starts if v >= over]) if over > 0 else 0
+        pan = max(0, min(most, self._pan.get(rid, 0)))
+        p = self._press
+        if p is None or p[0] != rid:
+            pan = min(starts, key=lambda v: abs(v - pan))
+        self._pan[rid] = pan
         x -= pan
         for t, tw in row:
             out.append((t, x, tw))
@@ -513,7 +524,7 @@ class Small(PageHost, Layer):
         who = rid == "who"
         top = y + ((h - self.T) // 2 if who else 0)
         if not who:
-            hh = h - GAP
+            hh = h - 2
             if rid == "new":
                 j._dashed(cv, (x + GAP, y, w - 2 * GAP, hh), th["border"], 1)
             else:
@@ -543,8 +554,8 @@ class Small(PageHost, Layer):
         if most:
             v = w - x0 - 2 * GAP                    # how much of it shows, and where
             tot = most + v
-            cv.rect(x + x0, y + h - GAP - 3, v, 2, th["border"])
-            cv.rect(x + x0 + v * self._pan[rid] // tot, y + h - GAP - 3, v * v // tot, 2, th["value"])
+            cv.rect(x + x0, y + h - 4, v, 2, th["border"])
+            cv.rect(x + x0 + v * self._pan[rid] // tot, y + h - 4, v * v // tot, 2, th["value"])
         if ring is not None:
             _ui.focus(cv, th, ring, "cell", ring=True)
 
@@ -596,6 +607,14 @@ class Small(PageHost, Layer):
         for k in (1, 2, 3):
             cv.rect(x + 9 - k, y - k, 1, 2 * k + 1, ink)
 
+    def _art(self, cv, name, w, h, ink):
+        """Junior's picture `name`, in the middle of a (w, h), at 48 px where it holds that."""
+        j = self.junior
+        th = j.th
+        d = 48 if min(w, h) >= 48 else 24
+        j.pics.roles(th, th["border"], th["surface"], ink)
+        j.pics.draw(j, cv, name, (w - d) // 2, (h - d) // 2, d)
+
     def _point(self, cv, r):
         """The hint's hand on what stands in `r`, at its right foot."""
         j = self.junior
@@ -640,7 +659,11 @@ class Small(PageHost, Layer):
         at = min(self._at.get(rid, 0), len(row) - 1)
         if most and (at > 0 or rid[0] != "r"):
             _t, x, w = row[at]
-            self._pan[rid] += min(0, x - x0) + max(0, x + w + 2 * GAP - self._width(rid))
+            off = x + w + 2 * GAP - self._width(rid)
+            if x < x0:
+                self._pan[rid] += x - x0
+            elif off > 0:                   # on by whole tiles until it shows
+                self._pan[rid] += min([v[1] - x0 for v in row if v[1] - x0 >= off])
 
     def _width(self, rid):
         r = self.rect_of("who") if rid == "who" else None
@@ -669,6 +692,7 @@ class Small(PageHost, Layer):
                 self.ws.mark_dirty()
             return
         self._press = None
+        self.ws.mark_dirty()
         if p[4] or ev.kind != "up":
             return
         for n, (t, x, w) in enumerate(self._laid(self.junior, p[0], self._width(p[0]))[0]):
@@ -727,7 +751,7 @@ class Small(PageHost, Layer):
         return [("g%d" % k, k < n) for k in range(GROUPS)] + [("tiles", [(("id", "p%d" % k), ("word", j.word_of(t) if j.words and not num else ""),
                             ("pic", ui.image.own("t%d" % k))) for k, t in enumerate(ts)]),
                 ("group", self.group), ("num", num), ("head", cells != ""), ("head_w", cells or "1*"),
-                ("fit", ("" if cells == "" else "46 " if self.tall else "38 ") + "1* 42"),
+                ("fit", ("" if cells == "" else "58 " if self.tall else "38 ") + "1* 42"),
                 ("has_bin", j.bin_of() > 0), ("big", self._ver),
                 ("cols", 6 if num else 4 if not self.tall or p["kind"] == "snd" else 3),
                 ("card_h", (72 if self.tall else 66) if num else 52 if p["kind"] == "snd"
@@ -744,12 +768,15 @@ class Small(PageHost, Layer):
         return ("pick", st.when if p["tile"] < 0 else R.action_of(j.program(), st.acts[p["tile"]]))
 
     def _group_face(self, j, t, on):
-        """A group's picture, its first tile's, framed while it is the open one."""
+        """A group's picture, its first tile's, its tint the whole button's
+        (the tile drawn past its edges), a ring in it while it is open."""
         fn = self._face(j, t, None)
 
         def draw(cv, w, h):
-            g = 3 if on else 0
-            fn(cv, w - 2 * g, h - 2 * g, g)
+            m = 12 if h < 36 else 10            # the tile's picture never larger than h
+            fn(cv, w + 2 * m, h + 2 * m, -m)
+            if on:
+                cv.rrect(0, 0, w, h, 4, None, j.th["value"], 3)
         return draw
 
     def _face(self, j, t, cur):
@@ -776,13 +803,23 @@ class Small(PageHost, Layer):
                 cv.rrect(0, 0, w, h, 8, th["selection"] if on else th["surface_alt"],
                          th["value"] if on else th["border"], 1)
                 if k == "num":
-                    j._dots(cv, t[1], 0, h // 2 - 2, w, th["selection_ink"] if on else j.tint(R.MOVE)[1], 1)
+                    self._count(cv, t[1], w, h, th["selection_ink"] if on else th["ink"])
                 else:
                     z = min(w, h) // 12
                     j._tile_sprite(cv, t[1], (w - 8 * z) // 2, (h - 8 * z) // 2, z)
             if hand:
                 self._point(cv, (0, 0, w, h))
         return draw
+
+    @staticmethod
+    def _count(cv, n, w, h, ink):
+        """`n` as dots, five a row, none an empty ring."""
+        if n == 0:
+            cv.circb(w // 2, h // 2, 5, ink)
+        for k in range(n):
+            r, c = divmod(k, 5)
+            cols = min(5, n)
+            cv.circ(w // 2 + c * 7 - (cols - 1) * 7 // 2, h // 2 + r * 8 - (4 if n > 5 else 0), 2, ink)
 
     def draw_say(self, cv, x, y, w, h):
         """Moy's banner over the page's foot: Moy, and what its bubble shows."""

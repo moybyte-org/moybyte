@@ -709,6 +709,15 @@ def pic_undo(P, redo=False):
     arrow(P, "right" if redo else "left", mx(11), 16.5, 22, "I", w=7)
 
 
+def pic_leave(P):
+    """The way out: a house, its door."""
+    P.layer()
+    P.poly([(24, 3), (46, 24), (2, 24)], "I")
+    P.rect(8, 24, 40, 44, "I")
+    P.rect(34, 6, 39, 16, "I")
+    P.rect(19, 28, 29, 44, None)
+
+
 def pic_eye(P):
     P.layer()
     P.line(30, 30, 43, 43, 3.5, 4)
@@ -820,6 +829,7 @@ PLAIN = {
     "dice": pic_dice,
     "trash": pic_trash, "rules": pic_rules, "paint": pic_paint, "level": pic_level,
     "undo": pic_undo, "redo": lambda P: pic_undo(P, True), "eye": pic_eye,
+    "leave": pic_leave,
 }
 
 
