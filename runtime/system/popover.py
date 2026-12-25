@@ -250,7 +250,7 @@ class WifiPanel:
         self.page.keys(i)
         if self._radio() != radio:
             return "global"
-        if self._state() != before or i.any_pressed() or i.last_key:
+        if self._state() != before or i.any_pressed() or getattr(i, "key_event", 0):
             return "local"            # the page resolves the keys as it draws
         return None
 
@@ -493,7 +493,7 @@ class _Rows:
     def handle_input(self, i):
         e = self._engine()
         e.keys(i, damage=False)
-        return "local" if i.any_pressed() or i.last_key else None
+        return "local" if i.any_pressed() or getattr(i, "key_event", 0) else None
 
     def click(self, px, py, rect):
         for sc in self.secs:

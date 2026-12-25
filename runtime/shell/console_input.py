@@ -173,7 +173,7 @@ class InputRouter:
                     self._start_down = 0        # Start, then Select: the pause menu
                     ws.system_key()
                     return
-                if i.last_key or i.any_pressed():
+                if getattr(i, "key_event", 0) or i.any_pressed():
                     self._start_down = 0        # a chord: the key does nothing
                 elif _ticks_diff(_ticks_ms(), self._start_down) >= START_HOLD_MS:
                     self._start_down = 0
@@ -222,10 +222,11 @@ class InputRouter:
             return
         if self._press_ev and self._caret_jump(self._press_ev):
             return
-        if (pressed or i.last_key or getattr(i, "wheel_y", 0) or getattr(i, "wheel_x", 0)
+        key = i.last_key or self._press_ev  # F6 and Ctrl+Backspace type no byte: their edge
+        if (pressed or key or getattr(i, "wheel_y", 0) or getattr(i, "wheel_x", 0)
                 or getattr(i, "pointer_buttons", 0)):
             if not kc and not ws.wm.popover_takes_keys():
-                if pressed or i.last_key or getattr(i, "wheel_y", 0) \
+                if pressed or key or getattr(i, "wheel_y", 0) \
                         or getattr(i, "wheel_x", 0):
                     ws.frame_state.dirty = True
                 else:
@@ -242,7 +243,7 @@ class InputRouter:
         # tabs re-arm from handle_pointer -- paint/map/scene/music are drawn at
         # rather than typed at, and a debounce they could not arm would fire
         # mid-stroke.
-        if (i.last_key or pressed) and _edits_commit(ws):
+        if (key or pressed) and _edits_commit(ws):
             ws.history.edit_ms = _ticks_ms()
         # Ctrl+Z and Ctrl+Y are the bar's UNDO and REDO on every Editor tab:
         # its own steps, then the journal's (`history_router`).

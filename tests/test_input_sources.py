@@ -309,7 +309,7 @@ def test_the_idle_check_reads_the_union_after_the_merge():
     body = _input_stage()
     merge = body.index("moy_input_begin_frame(t, now);")
     assert body.index("moy_input_masks(t, MOY_INPUT_UNION") > merge
-    assert body.index("moy_input_last_key(t)") > merge
+    assert body.index("moy_input_key_event(t)") > merge     # F6 and PgDn too, which type no byte
 
 
 def test_the_boards_idle_check_still_sees_a_held_button_after_the_merge():

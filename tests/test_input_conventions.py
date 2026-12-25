@@ -907,6 +907,54 @@ def test_ctrl_left_and_right_step_a_notes_caret_a_word(tmp_path, path):
     assert (ed.row, ed.col) == (0, 8) and not ed.has_selection()
 
 
+def _still(ws, kb):
+    """The desk at rest: no banner's frames, none a page owes."""
+    from ws_helpers import no_unlock_banner, quiesce
+    no_unlock_banner(ws)
+    quiesce(ws)
+    kb.frame(6)
+    assert not ws.animating(0)
+    return ws.frame_state.frames_drawn
+
+
+def test_a_key_that_types_nothing_reaches_a_still_note(tmp_path, path):
+    """A page that draws on a change draws for a key event with no byte too
+    (`PlayerFace._keys_active`), with nothing on the screen moving; a
+    modifier held alone and a key let go draw nothing."""
+    ws, kb, ed = _note(tmp_path, path, "one two three")
+    for code, mods, col, text in ((mi.KEY_RIGHT, mi.CTRL, 3, "one two three"),
+                                  (0x7F, mi.CTRL, 3, "one three"),
+                                  (0x08, mi.CTRL, 0, " three"),
+                                  (mi.KEY_RIGHT, 0, 1, " three"),
+                                  (mi.KEY_LEFT, 0, 0, " three")):
+        _still(ws, kb)
+        kb.tap(code, mods)
+        assert (ed.col, ed.lines[0]) == (col, text)
+    seen = []
+    keys = ws.run.player.tree.engine.keys
+    ws.run.player.tree.engine.keys = lambda i, *a: (seen.append(i.key_event & 0xFFFF), keys(i, *a))[1]
+    _still(ws, kb)
+    kb.tap(mi.KEY_F1 + 5)
+    assert mi.KEY_F1 + 5 in seen
+    drawn = _still(ws, kb)
+    kb.mods(mi.CTRL)
+    kb.frame(8)
+    assert ws.frame_state.frames_drawn == drawn, "Ctrl held alone draws"
+    kb.mods(0)
+    kb.frame(4)
+    assert ws.frame_state.frames_drawn == drawn
+
+
+def test_ctrl_backspace_alone_arms_the_code_tabs_autosave(tmp_path, path):
+    """An edit whose key types no byte is saved like one that types."""
+    from test_desk_keys import _code
+    ws, kb, ed = _code(tmp_path, path, "one two")
+    ed.row, ed.col = 0, 7
+    ws.history.edit_ms = None
+    kb.tap(0x08, mi.CTRL)
+    assert ed.lines[0] == "one " and ws.history.edit_ms
+
+
 def test_ctrl_backspace_and_ctrl_delete_delete_a_word_in_a_note(tmp_path, path):
     ws, kb, ed = _note(tmp_path, path, "one two three")
     ed.row, ed.col = 0, 7
