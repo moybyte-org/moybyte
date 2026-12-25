@@ -321,8 +321,7 @@ def test_radios_inside_a_stream_leave_the_free_space_whole(board, boots):
     s = board.pyval(AUD + "snd_open(512)", strict=True)
     assert s > 0, "no stream"
     try:
-        for _ in range(3):
-            assert board.pyval(AUD + "snd(%d, bytes(512))" % s, strict=True) > 0
+        on_glass.snd_plays(board, s)
         board.drain(0.6)                # the feeder swaps between blocks
         ble.on(board)
         wifi.on(board)
