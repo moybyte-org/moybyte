@@ -872,25 +872,29 @@ def ordinary_use_leaves_psram_whole(board):
     of what is free. Layers cut from the top of the free space
     (native/moy_pages/moy_pages_esp.c, THE TOP) stand apart from the small blocks that
     last; with the layers among those, eight apps left two free megabytes
-    outside the largest block."""
-    from on_glass import reboot
+    outside the largest block. What is outside is counted from the block's
+    exact size (on_glass.psram_whole); what a module can take is the heap's
+    own rounded figure."""
+    from on_glass import psram_whole, reboot
     st = perf.stage(board)
     reboot(board, glass.BOARD_DIR)
     glass.arm(board)
-    mem = "__import__('moy_elf').mem()[2:4]"
     try:
-        said = ["boot %d/%d" % board.pyval(mem, strict=True)]
+        said = ["boot %d/%d" % psram_whole(board)]
         for title in ROUND:
             st.open_close(title, secs=4.0)
             board.drain(2.0)
-            free, largest = board.pyval(mem, strict=True)
+            free, largest = psram_whole(board)
             said.append("%s %d/%d" % (title, free, largest))
+        gives = board.pyval("__import__('moy_elf').mem()[3]", strict=True)
     finally:
         # what an app keeps built (Paint's drawing) is no drift of the session's
         reboot(board, glass.BOARD_DIR)
         glass.arm(board)
     print("\nPSRAM free/largest: " + ", ".join(said))
-    assert largest >= BIG_MAP_KB * 1024 and free - largest < PIECES, ", ".join(said)
+    assert gives >= BIG_MAP_KB * 1024, "a module can take %d bytes (%s)" % (gives, ", ".join(said))
+    assert free - largest < PIECES, "%d bytes outside the largest block (%s)" % (
+        free - largest, ", ".join(said))
 
 
 # PSRAM taken down half a megabyte under its lowest since the boot, 64 KB at a
