@@ -70,6 +70,7 @@ BOOT_PREFIX = perf_pass.BOOT_ANIM + " "
 MEMORY_PREFIXES = ("code ", "lua heap ", "psram ", "ledger ", "gc grow ", perf_pass.END)
 CYCLE_PREFIX = "leak "           # tools/perf_drift.py's CYCLE leaks
 SUFFIXES = (" fps", " frame")
+CLIMB = " climb"                 # a cart's frame late in its run less its first (Stage.climb)
 
 
 def roster():
@@ -144,7 +145,7 @@ def select(directory, boards=None, baseline=None, until=None,
 
 
 def _is_desk(name):
-    return name.startswith(DESK_PREFIXES)
+    return name.startswith(DESK_PREFIXES) or name.endswith(CLIMB)
 
 
 def is_zero(rec):

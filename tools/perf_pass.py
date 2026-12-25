@@ -340,6 +340,43 @@ LONG_LIST = "Long List"     # the app of a thousand rows the long list's scroll 
 LONG_LIST_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                              "tests", "fixtures", "apps", "long_list.moy")
 
+# A Python cart's frame early and late in one run (`climb`): the loop's work
+# for each frame that drew, from one `ws.frame` to the next (a paced game does
+# not sleep), kept on the board over the two spans of CLIMB_SPANS (ms from the
+# arming). Nothing is asked of the console between: a word compiled there
+# moves the heap the frames run on.
+CLIMB_SPANS = ((1000, 4000), (19000, 22000))
+_CLIMB = (
+    "import time\n"
+    "from array import array\n"
+    "def _climb_on():\n"
+    "    us = time.ticks_us\n"
+    "    diff = time.ticks_diff\n"
+    "    fs = ws.frame_state\n"
+    "    rows = [array('H', bytes(1024)) for _ in range(2)]\n"
+    "    n = [0, 0]\n"
+    "    t0 = us()\n"
+    "    last = [t0, False]\n"
+    "    def f(dt, _f=ws.frame):\n"
+    "        t = us()\n"
+    "        if last[1]:\n"
+    "            ms = diff(t, t0) // 1000\n"
+    "            for k in (0, 1):\n"
+    "                if %r[k][0] <= ms < %r[k][1] and n[k] < 512:\n"
+    "                    rows[k][n[k]] = min(diff(t, last[0]), 65535)\n"
+    "                    n[k] += 1\n"
+    "        last[0] = t\n"
+    "        d = fs.frames_drawn\n"
+    "        r = _f(dt)\n"
+    "        last[1] = fs.frames_drawn != d\n"
+    "        return r\n"
+    "    ws._climb = (rows, n)\n"
+    "    ws.frame = f\n"
+    "def _climb_off():\n"
+    "    rows, n = ws._climb\n"
+    "    del ws.frame, ws._climb\n"
+    "    return [list(rows[k][:n[k]]) for k in (0, 1)]\n" % (CLIMB_SPANS, CLIMB_SPANS))
+
 # Loop frames per drawn frame past which a loop spins rather than paces.
 SPIN_RATIO = 4.0
 
@@ -1808,6 +1845,29 @@ class Stage:
             self.diag(False)
         self.metrics["desk idle loop"] = metric(
             statistics.median(ms) if ms else None, "ms", LOWER, ms)
+
+    def climb(self, title):
+        """`title`'s frame early and late in one run (CLIMB_SPANS): the
+        median of each span and what the late one costs more, as "`title`
+        climb". Its own check holds it (tests/glass/test_perf.py), not the
+        board's history."""
+        import p4_perf
+        b = self.b
+        b.leave_cart()
+        line = b.cmd("run %s" % title, wait_for="REMOTE run", timeout=20.0)
+        if line is None or "no cart match" in line:
+            raise RuntimeError("not on this board's shelf")
+        b.drain(1.0)
+        b.pyexec(_CLIMB, strict=True)
+        b.pyval("ws._g['_climb_on']()", timeout=20, strict=True)
+        b.drain(CLIMB_SPANS[1][1] / 1000.0 + 0.5)
+        early, late = b.pyval("ws._g['_climb_off']()", timeout=20, strict=True)
+        p4_perf._check_ran(b, title)
+        if min(len(early), len(late)) < 30:
+            raise RuntimeError("%d and %d frames drawn: not measured" % (len(early), len(late)))
+        spans = [statistics.median(v) / 1000.0 for v in (early, late)]
+        self.metrics["%s climb" % title] = metric(
+            spans[1] - spans[0], "ms", LOWER, spans, n=len(early) + len(late), gated=False)
 
     def drag(self):
         b = self.b
