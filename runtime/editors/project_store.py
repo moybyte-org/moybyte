@@ -164,6 +164,7 @@ class ProjectStore:
         self._made_base = None        # ...and its main.py, when that is what
                                       # an older compiler made of its blocks
         self.read_only = False        # a shipped app looked inside: no commit writes
+        self.junior = None            # the Editor Junior whose steps are this workspace's
 
     @property
     def sheet(self):

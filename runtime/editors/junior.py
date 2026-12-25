@@ -446,7 +446,13 @@ class Junior:
 
     def field(self):
         """The cart's Junior field (docs/junior_learning_2026-12.md §8.3):
-        its hero and its challenges, read once a cart."""
+        its hero and its challenges, read once a cart. Its steps are the
+        open workspace's, as each tab's history is: another opening starts
+        with none."""
+        project = self.ws.run.project
+        if project.junior is not self:
+            project.junior = self
+            self._let_go()
         path = self.ws.editor_app._path()
         if self._field[0] != path:
             import moy_carts
@@ -458,6 +464,16 @@ class Junior:
             self._opening = True
             self._give_blocks()
         return self._field[1]
+
+    def _let_go(self):
+        """Nothing kept of the workspace open before: no step, no picker, no
+        finger's hold, no slide."""
+        self._done = []
+        self._undone = []
+        self.pick = self.touched = self.flash = self.held = self.carry = None
+        self._press = self._akey = self._swipe = self._see = self._home = None
+        self._pans = {}
+        self._sliding = []
 
     def _give_blocks(self):
         """A game that has not the blocks behind Junior's tiles given them
@@ -634,6 +650,7 @@ class Junior:
         tab shown, the strip or the cell it changed lit for a moment, the
         level restarted. A Map step lands on the Map at its level; a Rules
         step (or, past what Junior did, the Blocks tab's history) on Rules."""
+        self.field()
         src, dst = (self._undone, self._done) if redo else (self._done, self._undone)
         if src and src[-1][0] in ("kinds", "sky"):
             entry = src.pop()

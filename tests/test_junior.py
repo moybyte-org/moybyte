@@ -3357,3 +3357,60 @@ def test_the_starters_moy_is_the_level_pictures_moy(slug):
             for row in p.g[:8]]
     rows = (ROOT / "system_carts" / (slug + ".moy") / "sprites.moygfx").read_text().split()
     assert [r[8:16] for r in rows[:8]] == want
+
+
+def _whole(ws):
+    """What a cart's folder holds, by file."""
+    top = Path(ws.cart["path"])
+    return {str(p.relative_to(top)): p.read_bytes() for p in sorted(top.rglob("*"))
+            if p.is_file() and not p.name.startswith(".")}
+
+
+def _edited(ws, drv):
+    """A step of each kind a page keeps: a cell, a solid switch, a stroke and a rule."""
+    j = _j(ws)
+    j.stamp_at((3, 10))
+    j.solid("coin")
+    j.did(j.mapview().put(0, 5, 10))
+    _frames(ws, drv)
+    assert len(j._done) >= 3 and j._done[-2][0] == "kinds"
+    j.pick = {"kind": "when", "strip": 0, "tile": -1}
+    return j
+
+
+@pytest.mark.parametrize("how", ["another", "again"])
+def test_undo_never_leaves_the_game_it_is_in(junior, how):
+    """Junior's steps are the open workspace's: opened on another game, or on
+    the same one again, Undo, Redo and an open picker have nothing of before."""
+    ws, drv = junior
+    first = ws.cart
+    j = _edited(ws, drv)
+    j.undo()                                    # and one to redo
+    j.pick = {"kind": "when", "strip": 0, "tile": -1}
+    if how == "another":
+        ws.home.new_kind("junior")
+    else:
+        ws.home.go_home()
+        _frames(ws, drv)
+        ws.open_in_editor(first)
+    _frames(ws, drv, 8)
+    assert _j(ws) is j and j.pick is None
+    assert (ws.cart["path"] == first["path"]) == (how == "again")
+    assert j._done == j._undone == []
+    was = _whole(ws)
+    level = lambda: (bytes(ws.run.project.flags), json.dumps(j.program()))
+    old = level()
+    if how == "another":
+        for redo in (False, True):
+            j.undo(redo)
+            _frames(ws, drv)
+        assert _whole(ws) == was and level() == old
+
+
+def test_undo_before_the_first_picture_of_another_game_steps_nothing_of_before(junior):
+    ws, drv = junior
+    j = _edited(ws, drv)
+    ws.home.new_kind("junior")
+    flags = bytes(ws.run.project.flags)
+    j.undo()
+    assert bytes(ws.run.project.flags) == flags and j._undone == []
