@@ -516,10 +516,15 @@ def _install(dev):
         dev_http.auto_run = False
 
 
+RUNS = []           # the consoles _start made, ended with their test
+
+
 @pytest.fixture
 def stand_ins():
     was = moybyte.WAKES.table
     yield _install
+    while RUNS:                     # a native game holds one of the speaker's streams
+        RUNS.pop().spine.exit()
     for pid in range(2, 400):
         if not (moy_mic.owner() or moy_leds.owner() or moy_lora.owner()):
             break
@@ -577,6 +582,7 @@ def _start(tmp_path, front, dev, text):
     host_app.moy_carts.ensure_dirs(str(root))
     title = _write(root, front, dev, text)
     ws = no_unlock_banner(host_app.build_workstation(str(root)))
+    RUNS.append(ws)
     app = app_perms.app_id({"id": "t.dev_" + front, "title": title})
     ws.consent.made(app)
     if front == "native":
