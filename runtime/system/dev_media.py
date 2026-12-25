@@ -3,33 +3,19 @@ section 3) over its C (native/moy_media/moy_media.h, the module moy_media).
 The service is the system's: one stream, which every app with the
 permission is a client of.
 
-  play(src, allow=None, label=None)
-                     play `src` in place of what plays: a file (an MP3, or
-                     an .m3u/.pls playlist) under `media`, an http:// URL (a
-                     stream, its ICY now-playing text read, or a playlist)
-                     under `media:url` and `http`. OSError: EPERM without
-                     them, EPROTONOSUPPORT for https where `tls()` is False
-                     (an https stream verifies the server's certificate as
-                     `http` does), ENOSPC where THE SHARES give no MEDIA row
-                     or it is full, ENOENT for a file that is not there.
-                     With `allow` (a function of a file's path, as `where`
-                     makes it), a file it refuses, the source or an entry
-                     its list names, is EPERM before anything plays.
-                     `label` is the caller's own name for what it plays
-                     (Music's "kind<TAB>name"), read back as now()'s
-  where(path) -> str the path the C plays `path` as (a URL as it is)
-  tls() -> bool      whether an https:// URL plays here
-  held(folder) -> ((name, size), ...)  the songs in `folder` that this
-                     console plays but does not keep (a board-served page:
-                     the board's music folder); () elsewhere
-  probe(path) -> (seconds, title, artist) | None  a song's length (0
-                     unknown) and its tag's title and artist, read by the C
-                     without playing it
-  pause() resume() stop()
-  next() prev()      the list's next or previous entry: False at its end
-  seek(seconds)      the file playing from that place: False for a stream,
-                     or before its length is known
-  volume(v=None)     the stream's level, 0..100 (the console's caps it)
+docs/api_reference.md has its calls. What it leaves to this file:
+
+  play(src, allow=None, label=None, then=())
+                     OSError: EPERM without the permission, EPROTONOSUPPORT
+                     for https where `tls()` is False (an https stream
+                     verifies the server's certificate as `http` does),
+                     ENOSPC where THE SHARES give no MEDIA row or it is full,
+                     ENOENT for a file that is not there. With `allow` (a
+                     function of a file's path, as `where` makes it), a file
+                     it refuses, the source or an entry its list names, is
+                     EPERM before anything plays
+  held(folder)       ((name, size), ...): a board-served page's songs in the
+                     board's music folder; () elsewhere
   now() -> dict | None  state ("opening", "playing", "ended", "failed",
                      "idle"), paused, src, title (the station's now-playing
                      text, else the entry's own, else its file's tag's),
@@ -49,12 +35,9 @@ permission is a client of.
                      `tries` while "opening": how many times a stream that
                      played and was lost has been asked for again, 0 for a
                      first connection
-  stamp() -> int | None  one small int that moves when what now() shows
-                     does (its place by the second): a poll that finds it
-                     still reads nothing else and allocates nothing
-  last() -> dict | None  how the last run ended: state ("idle" stopped,
-                     "ended", "failed"), err, pid, client
-  running() -> int   the run's pid, 0 for none
+  last() -> dict | None  state ("idle" stopped, "ended", "failed"), err, pid,
+                     client
+  listen(fn)         the console's own, below
 
 THE RUN is the service's, on demand (owner, 2026-11-09): a client's first
 play() starts it (moy_media_open: a pid of its own, "media", its lease, its

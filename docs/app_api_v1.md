@@ -7,16 +7,15 @@ permissions, the UI tree an app draws with, files, prefs, intents, services,
 messages, alarms, notifications, achievements and what each tier can call.
 
 What it is not: the GAME verbs (drawing, sprites, maps, sound, `btn`) are
-moy-spec's (SPEC.md, the console spec any moy host runs) and Moybyte's page
-of them is `docs/moy_cart_api.md`; an app calls them too. Where a truth is
+moy-spec's (SPEC.md, the console spec any moy host runs) and Moybyte's guide
+to them is `docs/moy_cart_api.md`; an app calls them too. Where a truth is
 generated or held by code, this guide points at it rather than copying it:
 
 | what | its authority |
 |---|---|
-| every call an app reaches, on every tier | the call table (§10), written from `native/os_calls.json` |
-| the UI tree's kinds, props, verbs and error codes | `native/moy_uitree/contract.json` (§3) |
+| every call an app reaches, on every tier, every UI kind and every permission | [`api_reference.md`](api_reference.md), its facts written from `native/os_calls.json` and the UI tree's contract |
+| what the UI tree's engine holds a page to | `native/moy_uitree/contract.json` (§3) |
 | the immediate `ui` verbs | `docs/history/ui_api_2026-10.md` (§3, "The immediate API") |
-| Python's `moybyte` verbs, each with its signature | `runtime/system/moybyte.py`'s header |
 | a Python app's globals per permission | `runtime/shell/system_api.py` |
 | how the OS runs processes, and why | `docs/os_2026-11/processes.md`, `tiers.md`, `between_apps.md` |
 | an app's own service: its `entries` and the calls that start it | §7, `runtime/system/scheduler.py` (AN APP'S OWN SERVICE) |
@@ -246,9 +245,8 @@ fingerprint of those tables on the line below the level, and
 `tests/test_api_level.py` fails a table that changes while the level stands; the
 fix it names is to bump `API_LEVEL` and re-pin with `tools/api_level.py`.
 
-Which names are stable is [`api_review_2026-12.md`](api_review_2026-12.md)'s,
-one mark a name; a new name gets its mark there in the change that adds it
-(`tests/test_api_review.py`).
+A name's level is beside it in [the reference](api_reference.md), whose
+generator gives a new one the console's.
 
 **The rule (owner, 2026-12-25).** There are no users yet, so a name nobody's
 cart uses is renamed or removed outright: no cart in `system_carts/`, in
@@ -258,43 +256,12 @@ works until that cart is published again. Every change bumps the level
 newer one, and a cart that says a name that is gone is told what to use
 instead, by the console as it stops and by `moy app check`
 (`moy_store_base.GONE`). Level 1 is the API as it was
-before the image verbs; level 2 adds them: `spr` and `sspr` drawing an Image
-given as their first argument, on the screen and on a layer
-(`cart_verbs.IMAGE_DRAWS`), and `moybyte.images`' `image_sspr`; level 3 adds
-the OS row `moy_present_lut`, a native module's palette frame presented from
-its own memory; level 4 adds the text editor's `look="ring"`; level 5 a
-prose text view's links (`text_view`'s `links=` and `on=`); level 6 the
-cart verb `add_actor`, an actor made in code; level 7 `sfx`'s offset and
-length (moy-spec's SPEC.md 8.2, its format level 3): a compiled cart's
-`sfx_part` import and the OS row `moy_game_sfx`; level 8 the UI tree's
-additions the Blocks editor first used: a table's `look="peek"`, a
-button's `look="menu"`, a `row_of` tab row's `icons=`, a field's
-`selected=`; level 9 the manifest's `read_only`; level 10 the reserved
-names (`cart_verbs.RESERVED_VERBS`), each of which joins its table at the
-level that binds it: level 21 binds them all; level 11 a UI tree handler's `takes="cells"`; level 12 the manifest's
-`modules`; level 13 a pad's other buttons (`x y l r select start`, moy-spec's
-SPEC.md 7.3, its format level 4) and the manifest's `"buttons"`; level 14 a
-slider's `look="seek"`; level 15 the OS row `moy_code_publish` (a P4 module's
-published code, `native/moy_elf/README.md`, Code a module makes); level 16 a
-module's `wasm` (`"browser"`: its wasm module runs in the browser alone);
-level 17 the OS row `moy_present_size` (a native module's frames of another
-size than its screen, scaled by the console into a rectangle of it:
-`native/moy_kernel/moy_screen_slot.h`, A SIZED FRAME); level 18 a game's
-own rows on the pause card: the row `moybyte.menuitem` and the event
-`moy_menu(index)` (`docs/moy_cart_api.md`, The pause card's rows); level 19
-what a match's two consoles compare: a module's `match`, its number
-(`runtime/system/cart_modules.py`), and the row `moybyte.match_digest`
-(`docs/moy_cart_api.md`, A match's world, compared); level 20 a module's
-`heap`, the memory its native build takes; level 21 the cart verb
-`menuitem` (moy-spec's SPEC.md §9, its format level 5) and the event world:
-the extension `moybyte.world`, the manifest's `world` and a world cart's
-names (`docs/moy_cart_api.md`, The event world); level 22 a game's
-UI tree pages (A game's pages, below); level 24 the world's `after` and
-`within(a, kind, r)`, `list_files` on every front (moy-spec's SPEC.md §9.1,
-its format level 6), Python's `moybyte.dev_open` and its kin on a `net` port
-(section 10), and what went: `net`, `on_net`, Python's `wifi` and
-`moybyte.menuitem` (a compiled cart's alone), and the native rows retired
-before it. A console
+before the image verbs. What came later and is no name of the reference's: a
+pad's other buttons, the manifest's `"buttons"` (level 13, moy-spec's SPEC.md
+7.3); the manifest's `read_only` (9), its `modules` (12) and their `wasm` (16),
+`match` (19) and `heap` (20); its `world` (21); and at level 24 what went:
+`net`, `on_net`, Python's `wifi`, `moybyte.menuitem` in a script, and the
+native rows retired before it. A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -346,7 +313,7 @@ an error (S02):
 | `ui.opt(0)` | a value that may be absent: it draws as nothing and is false in a condition |
 | `ui.record(field=initial, ...)` | a fixed set of typed fields, written whole (`s.r.set(field=...)` in Python) |
 | `ui.model(key="id", id="", name="")` | rows keyed by one field: a list, a table, cards |
-| `ui.row_of("items")` | one row of a model, by its key: a list's cursor, the row a page shows |
+| `ui.row_of("items")` | a row of `items`, held by its key: a list's cursor, the row a page shows |
 | `ui.doc("", "markdown")` | a text document the engine owns (Documents, below) |
 
 A handler reads `s.count` and writes `s.count = 3`. A model is written whole
@@ -382,9 +349,8 @@ handler)` is a handler no person sees, named by a node's `on=` or
 The commands a handler gives: `ui.push(page)` opens a page over this one,
 `ui.pop()` closes it, `ui.focus(key)` moves focus to a node,
 `ui.after(ms, name)` runs an action or hook later (`ui.cancel(name)` drops
-it), and `ui.post(name, value)` hands a hook a value from outside every
-handler (a service's message, a callback), which it runs before the next
-frame. The hook named `opened` runs as the app opens: where an app fills its
+it), and what no handler hears (a service's message, a callback) goes to a
+hook by `ui.post(name, value)`, which runs it before the next frame. The hook named `opened` runs as the app opens: where an app fills its
 models and reads its prefs.
 
 A work is a step the engine runs once a frame while its condition holds,
@@ -487,9 +453,8 @@ engine's store. The codes are in the table below.
 
 ### The kinds
 
-Each kind is `ui.<kind>(...)`; a container is a `with` block in Python and
-takes a function last in Lua. The tables spell each kind as Python calls
-it; Lua passes the props in a table after the head
+Each kind is `ui.<kind>(...)`, a container's body a `with` block, in Lua a
+function given last. Lua passes the props in a table after the head
 (`ui.toggle("loud", { label = "Loud" })`, §1). Every node takes `shown=`; a
 row's child takes `grow=`, a grid's `span=`. A kind marked "no Lua" is
 Python's alone: `slot`, `lent` and a `tools` row's `lend=` are the shell's,
@@ -512,77 +477,8 @@ the pane, Ctrl+Shift+Enter grows it into `grown=` (Back or the chord again
 puts it back), Ctrl+0 puts every divider back, Ctrl+Alt+arrows move the
 pane's right or bottom divider 8 desk units.
 
-**The page and its regions**
-
-| kind | is | key props |
-|---|---|---|
-| `page(title)` | a page: its title is the bar's | `status=` the hints band's lead words, `shown=` an action or hook run as it becomes the top page (the model, above) |
-| `group(caption)` | a captioned column of rows | `look="card"` on a card, `"rules"` a rule between rows; `gap=`; `close=` |
-| `row(key)` | children side by side | `wrap=`, `gap=`, `pad=`, `mid=`, `close=` what Back does while it shows |
-| `scroll(key)` | a region that scrolls its children | `follow=` opens at its foot and keeps a new row in view; `snap=` is retired (owner, 2026-12-07) and changes nothing, accepted so an app that passes it still runs |
-| `foot()` | the page's docked foot: buttons at its end, a label before them | `look="share"` its buttons share its width, `"band"` an edge-to-edge strip |
-| `split(dir, sizes)` | cells along `"row"` or `"col"`, sized in units or weights (`"1*"`): a tuple, `"{cond?a:b}"` of two, or `"{name}"` of a text state the app measured (`"24 98 1*"`); a size names each SHOWN cell in turn | `gap=`, `pad=` (ints at 1x, 8 each unless given), `align=`, `rule=` |
-| `grid(cols, rows)` | a fixed grid of cells | `gap=`, `pad=` (ints at 1x, 6 and 0 unless given), `w=`, `h=` |
-| `panel(key)` | a region of its own | |
-| `switch(name, cases)` | one of several bodies by an enum's or a bool's value (`"_"` the rest) | |
-| `panes(dir)`, `pane(key)` | panes a person resizes by their dividers; one grows | `size=`, `start=`, `min=`, `grow=`; a pane's `tabs=`, `title=` |
-| `slot(name)` | a hole another process's window docks in (no Lua) | `min=` |
-| `tools(key)`, `lent(key)` | buttons a shown tab lends, and where they draw (`lent` and `lend=` no Lua); `lend="bar"` lends them to the shell's bar, after its title | `lend=` |
-
-**Words and pictures** (no stop, but where noted)
-
-| kind | is | key props |
-|---|---|---|
-| `label(text)` | a line of text | `face=`, `tone=`, `icon=`, `wrap="word"` with `lines=`, `size="fit"`, `size="text"` (in a placed row, as wide as its text and its icon, in the ui face), `align=`, `scale=`, `w=` |
-| `info(label, value)` | a label and its value on one row | `icon=`, `tag=` a pill, `signal=` 0 to 4 bars, `tone=` |
-| `status(text)` | a status line, cut at its `" · "` fields | |
-| `rule()` | a divider | |
-| `note(lines)` | a card in the page's flow | `icon=` (`"warn"` in the danger tone) |
-| `empty(title)` | what a page with nothing on it says, centred down the room it has; controls built in it stand under it; its lines wrap at word breaks to the column it stands in (a page, a cell); where its disc would push them past its room (its view, a placed page's stack), its words stand without it | `icon=`, `lines=` |
-| `toast(text)` | a pill over the page's foot, or a banner | `icon=`, `sub=`, `burst=`, `look="flat"` `"badge"` `"secret"`, `key=` the name a host's `rect_of` asks by |
-| `bubble(text)` | a chat message, a stop | `side="in"`/`"out"`, `head=`, `status=`, `signal=`, `tone="failed"`, `lines=`, `on=`, `cut=` |
-| `text_view(name)` | read-only lines of a text state or a model | `wrap=`, `follow=`, `syntax=`, `face=`, `look="well"`, `gutter=`; with `face="ui"`, a paragraph's words between `"\x01"` and `"\x02"` are a link, each a stop named `"KEY.N"` (the last keeps Up and Down while the words run on past it, scrolling them), and `on=` runs with row N of the model `links=` names (level 5) |
-| `picture(image)` | one picture | `side=`, `icon=`, `tone=`, `look="tile"`, `on=` makes it a stop |
-| `progress(value)` | a bar of an int state | `max=` (required), `label=`, `look="count"` |
-| `month()` | a month's calendar | `year=`, `month=`, `today=`, `prev=`, `next=` |
-| `hints(model)` | keycap hints, one a row of the model | `keys=`, `label=`, `tail=`, `drop=`, `on=` |
-
-**Controls** (each a stop; a control bound to a state writes it two-way)
-
-| kind | is | key props |
-|---|---|---|
-| `button(action)` | a button | `kind=` (`normal`, `primary`, `danger`, `tonal`, `bar`), `label=`, `icon=`, `alone=` icon only, `arg=`, `marked=`, `look="hero"` or `"menu"`, `w=` |
-| `link(action)` | a row that fires its action | `label=`, `value=`, `icon=`, `tag=`, `signal=`, `swatch=`, `sub=`, `count=`, `mark=` |
-| `toggle(label, name)` | a bool | `on=`, `hint=`, `when=` with `off=` (below) |
-| `slider(label, name, lo, hi)` | an int from lo to hi | `look="steps"`/`"blocks"`/`"seek"`, `icon=`, `on=`, `when=` with `off=` (below) |
-| `field(label, name, max)` | a line of text | `hint=` shown empty, `commit=True` a draft written on Enter, `edit="open"` its edit open as focus comes onto it (§4), `keys="number"` the on-screen keyboard opens on its numbers (#239; what the field takes is as without it) and its text stands at its box's end, `selected=` a condition: while it holds and the field is not being edited its whole text is drawn selected (the app's word that the next key replaces it), `keys="name"` a name's characters alone (a-z 0-9 _ -, a capital typed as its small letter, a space as -, _ and - never first; any other key refused as typed), `secret=True` a `*` for each character but the one the on-screen keyboard typed last, plain for a second of the loop's clock (`MOY_UI_PEEK_MS`; a keyboard's key or a paste never shows), `grow=`, `on=`, `changed=`, `when=` with `off=` (below) |
-| `seg(label, name)` | one of an enum's values, or of a model's rows | `labels=`, `text=`, `icons=` (over a `row_of`, each row's icon before its word), `look=` (`seg`, `cycle`, `swatches`, `pictures`), `on=` |
-| `tabs(name, labels)` | a tab strip over an enum, or over a `row_of` a tab a row; a `switch` on the same name is its body | `icons=`, `offered=`, `hint=`, `text=` |
-| `stepper(value, prev, next)` | "‹ value ›", its chevrons two actions | `tone="dim"`, `grow=` |
-| `cells(name)` | a palette's colour cells over an int state | `count=`, `first=`, `cols=`, `side=`, `gap=`, `clear=`, `edge=`, `pick=` |
-
-**Lists of rows**
-
-| kind | is | key props |
-|---|---|---|
-| `rows(model)` | a model's rows, each drawing the body (Python `with`, Lua the function) | `cur=` the `row_of` focus writes, `changed=` run with the row where the user moves it from one row to another (focus arriving from elsewhere writes `cur=` alone), `current=` the row marked, `check=`, `empty=`, `by=` with cases, `filter=`, `group=` |
-| `cards(model)`, `card(action)` | rows as cards; `card` is the body | `cur=`, `current=`, `w=`, `h=`, `cols=`, `flow=`, `look=` (`carousel`, `shelf`, `icons`, `column`), `cols=` (icons); a card's `label=`, `sub=`, `image=`, `badge=`, `fill=` |
-| `table(model)`, `col(text)` | rows as a table, one `col` a column | `cols=` the header, `cur=`, `changed=` (as a rows' list's), `on=`, `empty=`; `row=` (a height, or an int state holding one) with one canvas child that draws each row and, with `pointer=`, takes the press on its row (`ev.row`); `look="peek"` on a placed page: its rows run flat to the view's edge, the row the edge cuts drawn cut with no fade, so the next one peeks in |
-
-**Over the page**
-
-| kind | is | key props |
-|---|---|---|
-| `dialog(title, buttons)` | a modal card; Back takes its first button | `shown=`, `kind=`, `labels=` its buttons' words, `look="keys"` no buttons on the T-Deck |
-| `popover(key)` | a card hung from a node | `anchor=`, `w=`, `close=` Back's action, `wash=` |
-| `menu(caption)`, `item(action)` | a menu and its items | an item's `icon=`, `label=`, `kind="danger"` |
-
-**Drawing and editing**
-
-| kind | is | key props |
-|---|---|---|
-| `canvas(key, draw)` | a rect the app draws itself (Canvases, below) | `h=`, `w=`, `reads=`, `pointer=`, `keys=`, `hint=`, `focus=`, `mark=`, `ground=` |
-| `text_editor(name)` | the console's text editor over a `ui.doc` | `find=`, `marks=`, `gutter=`, `focus=`, `look="ring"` |
+[The reference](api_reference.md#the-ui-tree) has every kind, what it is, its
+props and an example.
 
 ### Layout
 
@@ -1264,77 +1160,9 @@ The UI tree API freezes with the rest of the console API (`API_FROZEN`, §2):
 `tools/api_level.py` fingerprints its contract,
 `native/moy_uitree/contract.json`, and from the freeze on a kind, prop,
 word, verb, role, `takes=` value, retired name or error code that changes
-without a bump of the API level is red (`tests/test_api_level.py`). The list
-below is that contract's every name, generated from it by
-`tools/gen_uitree_schema.py` (`tests/test_uitree_schema.py` fails a stale
-one). A word prop is listed with its words; `tpl` is a template, `cond` a
-condition, `name` a declared name, `key` a node's key, `fn` a function of
-the app's. What a tier lacks of it is `tests/uitree_contract/known.json`'s.
-
-<!-- the freeze list: generated by tools/gen_uitree_schema.py from the contract; never edit it -->
-
-| kind | level | head | props |
-|---|---|---|---|
-| `page` | 1 | python tpl, lua name, c name | `title` tpl, `arg` name, `status` tpl, `shown` action or hook |
-| `group` | 1 | tpl | `close` action or hook, `look` `"card"` `"rules"`, `gap` int |
-| `panel` | 1 | key | none |
-| `row` | 1 | key, optional | `close` action or hook, `pad` int, `gap` int, `mid` bool, `wrap` bool |
-| `scroll` | 1 | key | `follow` bool, `snap` bool |
-| `foot` | 1 | none | `look` `"end"` `"share"` `"band"` |
-| `switch` | 1 | state | none |
-| `case` | 1 | lit, made by its parent | none |
-| `tools` | 2 | key | none |
-| `label` | 1 | tpl | `tone` tpl, `icon` tpl, `face` `"ui"` `"title"` `"mono"` `"caption"` `"result"`, `size` `"fit"` `"text"`, `wrap` `"cut"` `"word"` `"char"`, `lines` int, `align` `"start"` `"center"` `"end"`, `scale` int, `w` int |
-| `rule` | 1 | none | none |
-| `info` | 1 | tpl | `value` tpl, `icon` tpl, `signal` int, `tag` tpl, `tone` tpl |
-| `status` | 2 | tpl | none |
-| `note` | 1 | none | `icon` tpl, `lines` list of tpl |
-| `empty` | 1 | tpl | `icon` tpl, `lines` list of tpl |
-| `bubble` | 1 | tpl | `side` tpl, `head` tpl, `status` tpl, `signal` int, `tone` tpl, `max` int, `lines` int, `on` action, `cut` action |
-| `toast` | 2 | tpl | `icon` tpl, `sub` tpl, `burst` int, `look` `"flat"` `"badge"` `"secret"`, `key` key |
-| `stepper` | 2 | tpl | `value` tpl, `prev` action, `next` action, `tone` `"ink"` `"dim"`, `focus` cond |
-| `picture` | 2 | state | `side` int, `on` action, `look` `"tile"`, `icon` tpl, `tone` tpl |
-| `progress` | 2 | state | `max` int, `label` tpl, `look` `"count"` |
-| `text_view` | 2 | state | `wrap` `"cut"` `"word"`, `follow` bool, `gutter` bool, `syntax` `"plain"` `"sgr"` `"python"` `"lua"` `"json"` `"markdown"`, `face` `"ui"` `"title"` `"mono"` `"caption"` `"result"`, `look` `"well"`, `links` name, `on` action |
-| `month` | 2 | none | `year` int, `month` int, `today` int, `prev` action, `next` action |
-| `button` | 1 | action | `kind` `"normal"` `"primary"` `"danger"` `"tonal"` `"bar"`, `label` tpl, `icon` tpl, `arg` lit, `alone` bool, `span` int, `focus` cond, `marked` cond, `w` int, `tone` tpl, `look` `"hero"` `"menu"` |
-| `link` | 1 | action | `label` tpl, `value` tpl, `icon` tpl, `signal` int, `tag` tpl, `tone` tpl, `swatch` tpl, `sub` tpl, `count` tpl, `mark` tpl, `focus` cond, `acts` cond |
-| `toggle` | 1 | state | `on` action or hook, `focus` cond, `when` cond, `off` `"hide"` `"grey"`, `label` tpl, `hint` tpl |
-| `slider` | 1 | state | `on` action or hook, `focus` cond, `when` cond, `off` `"hide"` `"grey"`, `label` tpl, `lo` int, `hi` int, `look` `"bar"` `"steps"` `"blocks"` `"seek"`, `icon` tpl |
-| `field` | 1 | state | `on` action or hook, `focus` cond, `when` cond, `off` `"hide"` `"grey"`, `label` tpl, `max` int, `secret` bool, `hint` tpl, `grow` bool, `commit` bool, `edit` `"open"` `"stop"`, `keys` `"text"` `"number"` `"name"`, `changed` hook, `selected` cond |
-| `seg` | 2 | state | `label` tpl, `labels` table, `on` action or hook, `focus` cond, `look` `"seg"` `"cycle"` `"swatches"` `"pictures"`, `text` tpl, `icons` tpl |
-| `tabs` | 2 | state | `labels` table, `icons` table, `text` tpl, `on` action or hook, `focus` cond, `offered` conds, `hint` tpl |
-| `cells` | 2 | state | `clear` int, `count` int, `first` int, `cols` int, `side` int, `gap` int, `edge` bool, `on` action or hook, `pick` action or hook, `focus` cond |
-| `rows` | 1 | model | `cur` name, `current` name, `check` bool, `empty` tpl, `by` name, `filter` name, `changed` hook, `group` tpl, `dir` `"row"` `"col"`, `pick` bool |
-| `cards` | 2 | model | `cur` name, `current` name, `w` int, `h` int, `cols` int, `new` action, `changed` hook, `pad` int, `group` tpl, `flow` bool, `look` `"carousel"` `"shelf"` `"icons"`, `tone` tpl, `label` tpl, `pick` bool |
-| `card` | 2 | action | `label` tpl, `sub` tpl, `badge` tpl, `label_icon` tpl, `image` name, `icon` tpl, `tone` tpl, `acts` cond |
-| `table` | 2 | model | `cols` list, `cur` name, `on` action or hook, `changed` hook, `empty` tpl, `focus` cond, `hint` tpl, `row` int, `look` `"peek"` |
-| `col` | 2 | tpl | none |
-| `dialog` | 1 | tpl | `buttons` list of action, `kind` `"primary"` `"danger"`, `look` `"keys"`, `labels` list of tpl |
-| `popover` | 1 | key | `anchor` tpl, `w` int, `close` action or hook, `wash` `"page"` `"view"` `"none"`, `at` tpl |
-| `menu` | 2 | tpl, optional | none |
-| `item` | 2 | action | `icon` tpl, `label` tpl, `kind` `"danger"` |
-| `split` | 1 | none | `dir` `"row"` `"col"`, `sizes` list, `gap` int, `pad` int, `align` `"start"` `"center"` `"end"`, `rule` bool |
-| `grid` | 1 | none | `cols` int, `rows` int, `gap` int, `pad` int, `w` int, `h` int |
-| `panes` | 2 | key | `dir` `"row"` `"col"`, `size` name, `start` int or name, `min` list, `grow` bool, `gap` int, `focused` name, `grown` name |
-| `pane` | 2 | key | `title` tpl, `icon` tpl, `tabs` name, `labels` table, `size` name, `start` int or name, `grow` bool, `min` list or conds, `head` bool, `offered` conds |
-| `text_editor` | 2 | state | `find` name, `find_on` cond, `marks` name, `gutter` cond, `focus` cond, `look` `"ring"` |
-| `canvas` | 1 | key | `draw` fn, `reads` list, `pointer` action or hook, `keys` fn, `mark` lit, `hint` tpl, `focus` cond, `h` int, `ground` name, `w` int |
-| `hints` | 2 | model | `keys` tpl, `label` tpl, `tail` cond, `drop` cond, `on` action or hook |
-
-- **Every node but the page:** `shown` cond. **A child of a row or a grid:** `span`, `grow`.
-- **An action:** `hint` tpl, `when` cond, `off` `"hide"` `"grey"`, `takes` takes, `row` name, `chars` text, `keys` list, `icon` name, `push` name, `unit` name. **A hook:** `takes` takes, `unit` name.
-- **`takes=`:** `none`, `row`, `arg`, `char`, `pointer`, `cells`. **`off=`:** `hide`, `grey`.
-- **Roles an app's keys name:** `confirm`, `back`, `more`, `left`, `right`, `up`, `down`, `search`, `goto`, `complete`, `undo`, `redo`, `play`, `tools`, `menu`, `rename`, `new`, `duplicate`, `delete`.
-- **Verbs** (besides a kind's, its name): `app`, `state`, `enum`, `record`, `model`, `row_of`, `opt`, `labels`, `derive`, `action`, `hook`, `page`, `sys`, `push`, `pop`, `focus`, `after`, `cancel`, `post`, `doc`, `image`, `work`, `pictures`. **Queries:** `about`, `text_size`, `colors`, `fade`.
-- **App fields (`ui.app`):** `icon`, `size`, `min`, `back`, `glass`. **System values (`@NAME`):** `desk` bool, `handheld` bool, `wide` bool, `tall` bool, `touch` bool, `input` enum, `focus` text, `current` bool.
-- **The shell's own**, kept on the shell's pages: `tools lend=`, kind `lent`, `cards look="column"`, `card fill=`, kind `slot`, app field `slots`, refused in an app (N09); roles `home`, `full`, `system` (K01).
-- **A game's own**, on the pages of a game (A game's pages): `page world=`, `page back=`, `page rect=`, kind `items`, and the verb `skin`, refused in an app (N09).
-- **Error codes:** A01, A02, A03, A07, A08, A09, A10, B01, B02, B03, C01, C02, C03, D01, D02, D04, E00, E01, E02, E03, G01, H01, H03, I02, K01, K02, K03, K04, L03, N01, N02, N03, N04, N06, N07, N08, N09, O01, O02, O04, P01, P02, P03, P04, P05, Q01, R01, S01, S02, S03, S04, S05, S06, S07, S08, S09, S11, S12, S13, T01, T02, T03, T04, T05, T06, U02, U08, W01, W02, X01.
-- **Reserved codes**, never raised: A04, A05, A06, D03, D05, D06, F01, F02, F03, F04, F05, F06, F07, F08, I01, L01, L02, M01, M02, M03, M04, O03, S10, U01, U03, U04, U05, U06, U07, U10, V01, V02, Y01, Y02, Y03, Y04, Y05, Y06.
-- **Retired names**, each refused with its replacement (N04): verbs `at`, `cell`, `fmt`, `has_symbols`, `head`, `key`, `peek`, `per`, `rebuild`, `ref`, `scope`; kinds `cell`, `text`; props `below@scroll`, `disabled`, `does@action`, `fixed@split`, `ink`, `key@action`, `keyname@item`, `lit`, `mkind@item`, `paint@cards`, `tools@app`; takes `change`; system values `fs`, `h`, `symbols`, `w`.
-
-<!-- the freeze list ends -->
+without a bump of the API level is red (`tests/test_api_level.py`). The contract's
+every name is in [the reference](api_reference.md#the-ui-tree), and what a tier
+lacks of it in `tests/uitree_contract/known.json`.
 
 ## 4. Input
 
@@ -1400,10 +1228,8 @@ the popover, the strip closes).
 **Shortcuts are an action's `keys=`.** `ui.action("star", "Star", star,
 takes="row", row="cur", keys=("f",), ...)` fires on F wherever the
 keys do not type into a field, on the row the cursor holds, and the hints
-band names it. A key is a letter, `","` or `"."`, `"ctrl+LETTER"` or a role, `"role:NAME"`:
-`confirm`, `back`, `more`, `left`, `right`, `up`, `down`, `search`, `goto`,
-`complete`, `undo`, `redo`, `play`, `tools`, `menu`, `rename`, `new`, `duplicate`,
-`delete`, each the input's own keys for it (`menu`: the menu of the row or card a right
+band names it. A key is a letter, `","` or `"."`, `"ctrl+LETTER"` or a role, `"role:NAME"`
+([the names](api_reference.md#the-ui-tree)), each the input's own keys for it (`menu`: the menu of the row or card a right
 click or a long press lands on, which the host makes current first, or the focused one's on
 a gamepad's X and M on every keyboard; `more`: a gamepad's Y, and M where nothing focused
 has a menu; `rename` F2, `new` N and Ctrl+N, `duplicate` Ctrl+D, `delete` Del and `search`
@@ -1519,8 +1345,7 @@ Every tier hands a Lua run the same three words (the run's snapshot,
 
 ## 5. Storage, files and other apps
 
-**Prefs** (`prefs`): `prefs.get(key)`, `prefs.set(key, value)`,
-`prefs.clear(key)`, any value JSON carries, each a row of your app's own
+**Prefs** (`prefs`): any value JSON carries, each a row of your app's own
 prefs file in its private folder (`apps/<id>/`, never the console's
 settings: `docs/os_2026-11/between_apps.md` §2), saved as it is written; `None`
 (Lua `nil`) for a key never set. Your app and its service share them, and
@@ -1623,37 +1448,13 @@ clipboard where the browser lets a page write it
 
 ## 6. Permissions and consent
 
-What each permission hands an app, and the tiers that may hold it: the
-table is `native/os_calls.json`'s `"permissions"`, written here and into
-`runtime/shell/app_perms.py`'s `TABLE` (which the install prompt, the launch
-check and Settings read) by `tools/gen_os_table.py`. A permission's tiers are
-the tiers that serve what it hands an app; a cart with its own service (§7) is
-asked for what its own tier or its service's serves (`app_perms.tiers_of`):
-one consent covers both. Of the markers, `editor` names the app the console
-opens a text file from Files with (Notes).
-
-<!-- GENERATED by tools/gen_os_table.py from native/os_calls.json: the permissions. Do not edit. -->
-| permission | what the app holds | tiers |
-|---|---|---|
-| `graphics`, `input`, `audio` | nothing extra: the floor every cart has | python, lua, wasm, elf |
-| `files`, `files:<folder>` | `files` (§5), `open_editor` (§3), Lua's `io` and `os` in the folder | python, lua, wasm, elf |
-| `prefs` | `prefs` (§5) | python, lua, wasm, elf |
-| `appearance` | `set_theme(name)`, `themes()` | python, lua, wasm |
-| `launch` | `open_app(id)`: another app, by its registered id | python, lua, wasm, elf |
-| `clipboard` | `clipboard`, the console's clipboard, which the editor handle uses too (§5) | python, lua, wasm, elf |
-| `network` | a native module's sockets | elf |
-| `multiplayer` | a match with a nearby console (`docs/moy_cart_api.md`, Multiplayer) and a radio port, `dev_open("net", ...)` | python, lua, wasm, elf |
-| `pins` | `pin_write`, `pin_read` (`docs/moy_cart_api.md`, Pins); by handle on the compiled tiers (§10, Devices by handle) | python, lua, wasm, elf |
-| `console` | `print` writes to the text console's scrollback instead of drawing (a script's, the terminal's) | python, lua |
-| `notifications` | `moybyte.notify` posts (below) | python, lua, wasm, elf |
-| `front` | nothing by name: from the background, `open_app`, `open_with`, `share` and `pick` go straight through (§5) | python, lua, wasm, elf |
-| `autostart` | a service starts with the console (§7) | python, lua, wasm, elf |
-| `lease:<resource>` | `moybyte.lease(name)`: a board resource (a UART, a pin) as MicroPython's own object (`docs/os_2026-11/hardware.md` §1); by handle on the compiled tiers (§10) | python, lua, wasm, elf |
-| `full_access` | what a native (ELF) cart must ask for, and what admits an unsigned compiled module (§10) | wasm, elf |
-| `http`, `mic`, `lora`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds` | `moybyte.http` and the other device APIs (Python, `runtime/system/devices.py`); by handle on the compiled tiers too, `lora` with LoRaWAN (§10, Devices by handle) | python, lua, wasm, elf |
-| `alarms` | `moybyte.at` (§9) | python, lua, wasm, elf |
-| `editor`, `calc`, `terminal`, `getcarts`, `storybook`, `myart`, `artwork`, `music` | nothing: a marker, a shipped app's claim on its own cart (§13) | python |
-<!-- END GENERATED -->
+[The permissions](api_reference.md#the-permissions), each with what it hands an
+app and the tiers that may hold it, are `native/os_calls.json`'s, written into
+the reference and into `runtime/shell/app_perms.py`'s `TABLE` (which the
+install prompt, the launch check and Settings read) by
+`tools/gen_os_table.py`. A permission's tiers are the tiers that serve what it
+hands an app; a cart with its own service (§7) is asked for what its own tier
+or its service's serves (`app_perms.tiers_of`): one consent covers both.
 
 **Not asked for, not there.** An ungranted capability has no name: touching
 it is a `NameError` (Lua: `nil`), like a typo. A permission the user turned
@@ -1689,9 +1490,9 @@ where the console has a password (`passwd`) the yes takes it. An index can
 revoke a version: it is refused at install, and an installed copy will not
 launch until it is updated or removed (`runtime/carts/cart_index.py`).
 
-**Notifications** (`notifications`): `moybyte.notify(summary, body="",
-icon=None, actions=(), urgency=1, replaces_id=0)` answers the notification's
-id, or `None` without the permission.
+**Notifications** (`notifications`):
+[`moybyte.notify`](api_reference.md#the-console-and-other-apps) answers the
+notification's id, or `None` without the permission.
 
 ```python
 import moybyte
@@ -1809,14 +1610,10 @@ ends unasked restarts by the console's restart policy (`device/zero_svc.py`,
 RESTARTS; the board's shell `service policy` sets it), and the board runs
 its services in the setup access point too.
 
-From any process of the app, on every tier (the call table, §10):
-
-| call | answers |
-|---|---|
-| `moybyte.service_start()` | the service's pid where it runs (resumed where the rungs suspended it), else 0 with its start asked |
-| `moybyte.service_stop()` | 1 with its stop asked where it runs or its start was asked, else 0 |
-| `moybyte.service_running()` | its pid while it runs and is served, else 0 (0 while suspended) |
-
+`moybyte.service_start()`, `service_stop()` and `service_running()`
+([the reference](api_reference.md#the-console-and-other-apps)) are any process of the
+app's, on every tier. A start resumes a service the rungs suspended, and a
+suspended one is not running.
 A start or a stop is ASKED: the console runs it at its next tick, as the
 shell, never inside the caller's call, and the last one asked wins. A
 compiled program's stop of a Lua, ELF or WASI service is the kernel's: the
@@ -2050,112 +1847,9 @@ and `moy_progress`.
 | wasm | yes (`moybyte.app`) | yes, WASI | yes, WASI | its imports |
 | C (ELF) | — | yes | yes | U-mode and PMP on the P4s; nothing on the S3s |
 
-The calls a program reaches on more than one tier, each by its name there
-(`docs/os_2026-11/tiers.md` §1; the UI tree's rows and the immediate `ui`
-rows are §3's, every app's with no permission):
-
-<!-- GENERATED by tools/gen_os_table.py from native/os_calls.json. Do not edit. -->
-| call | permission | Python | Lua | wasm (`moybyte.app`; a WASI program's `moybyte.os`) | C (ELF) |
-|---|---|---|---|---|---|
-| `moy_term_size` | none |  |  |  | `moy_term_size` |
-| `moy_code_publish` | none |  |  |  | `moy_code_publish` |
-| `theme.token` | none | `ctx.theme.token` | `theme.token` | `theme_token` |  |
-| `theme.gen` | none | `ctx.theme.gen` | `theme.gen` | `theme_gen` |  |
-| `theme.light` | none | `ctx.theme.light` | `theme.light` | `theme_light` |  |
-| `theme.name` | none | `ctx.theme.name` | `theme.name` | `theme_name` |  |
-| `theme.variant` | none | `ctx.theme.variant` | `theme.variant` | `theme_variant` |  |
-| `theme.set` | `appearance` | `ctx.theme.set`, `set_theme` | `set_theme` | `theme_set` |  |
-| `theme.set_variant` | `appearance` | `ctx.theme.set_variant` |  | `theme_set_variant` |  |
-| `theme.edit_file` | `appearance` | `ctx.theme.edit_file` |  | `theme_edit_file` |  |
-| `files.readable` | `files` | `ctx.files.readable` |  | `files_readable`, `moybyte.os.files_readable` | `moy_files_readable` |
-| `files.ready` | `files` | `ctx.files.ready`, `files.ready` | `files.ready` | `files_ready`, `moybyte.os.files_ready` | `moy_files_ready` |
-| `files.list` | `files` | `ctx.files.list`, `files.list` | `files.list` | `files_list`, `moybyte.os.files_list` | `moy_files_list` |
-| `files.count` | `files` | `ctx.files.count` |  | `files_count`, `moybyte.os.files_count` | `moy_files_count` |
-| `files.load` | `files` | `ctx.files.load`, `files.load`, `files.load_text` | `files.load`, `files.load_text` | `files_load`, `moybyte.os.files_load` | `moy_files_load` |
-| `files.save` | `files` | `ctx.files.save`, `files.save`, `files.save_text` | `files.save`, `files.save_text` | `files_save`, `moybyte.os.files_save` | `moy_files_save` |
-| `files.delete` | `files` | `ctx.files.delete`, `files.delete` | `files.delete` | `files_delete`, `moybyte.os.files_delete` | `moy_files_delete` |
-| `files.duplicate` | `files` | `ctx.files.duplicate`, `files.duplicate` | `files.duplicate` | `files_duplicate`, `moybyte.os.files_duplicate` | `moy_files_duplicate` |
-| `files.rename` | `files` | `ctx.files.rename`, `files.rename` | `files.rename` | `files_rename`, `moybyte.os.files_rename` | `moy_files_rename` |
-| `files.new_name` | `files` | `ctx.files.new_name`, `files.new_name` | `files.new_name` | `files_new_name`, `moybyte.os.files_new_name` | `moy_files_new_name` |
-| `files.restore` | `files` | `ctx.files.restore`, `files.restore` | `files.restore` | `files_restore`, `moybyte.os.files_restore` | `moy_files_restore` |
-| `nav.open_app` | `launch`, `front` | `ctx.nav.open_app`, `open_app` | `open_app` | `nav_open_app`, `moybyte.os.nav_open_app` | `moy_nav_open_app` |
-| `prefs.get` | `prefs` | `ctx.prefs.get`, `prefs.get` | `prefs.get` | `prefs_get`, `moybyte.os.prefs_get` | `moy_prefs_get` |
-| `prefs.set` | `prefs` | `ctx.prefs.set`, `prefs.set` | `prefs.set` | `prefs_set`, `moybyte.os.prefs_set` | `moy_prefs_set` |
-| `prefs.clear` | `prefs` | `ctx.prefs.clear`, `prefs.clear` | `prefs.clear` | `prefs_clear`, `moybyte.os.prefs_clear` | `moy_prefs_clear` |
-| `clipboard.put_text` | `clipboard` | `ctx.clipboard.put_text`, `clipboard.put_text` | `clipboard.put_text` | `clipboard_put_text`, `moybyte.os.clipboard_put_text` | `moy_clipboard_put_text` |
-| `clipboard.text` | `clipboard` | `ctx.clipboard.text`, `clipboard.text` | `clipboard.text` | `clipboard_text`, `moybyte.os.clipboard_text` | `moy_clipboard_text` |
-| `clipboard.kind` | `clipboard` | `ctx.clipboard.kind`, `clipboard.kind` | `clipboard.kind` | `clipboard_kind`, `moybyte.os.clipboard_kind` | `moy_clipboard_kind` |
-| `clipboard.seq` | `clipboard` | `ctx.clipboard.seq`, `clipboard.seq` | `clipboard.seq` | `clipboard_seq`, `moybyte.os.clipboard_seq` | `moy_clipboard_seq` |
-| `moybyte.notify` | `notifications` | `moybyte.notify` | `moybyte.notify` | `moybyte_notify`, `moybyte.os.notify` | `moy_notify` |
-| `moybyte.open_with` | `front` | `moybyte.open_with` | `moybyte.open_with` | `moybyte_open_with`, `moybyte.os.open_with` | `moy_open_with` |
-| `moybyte.share` | `front` | `moybyte.share` | `moybyte.share` | `moybyte_share`, `moybyte.os.share` | `moy_share` |
-| `moybyte.send` | none | `moybyte.send` | `moybyte.send` | `moybyte_send`, `moybyte.os.send` | `moy_send` |
-| `moybyte.award` | none | `moybyte.award` | `moybyte.award` | `moybyte_award`, `moybyte.os.award` | `moy_award` |
-| `moybyte.progress` | none | `moybyte.progress` | `moybyte.progress` | `moybyte_progress`, `moybyte.os.progress` | `moy_progress` |
-| `moybyte.on` | none | `moybyte.on` | `moybyte.on` | `moybyte_on`, `moybyte.os.on` | `moy_on` |
-| `moybyte.every` | none | `moybyte.every` | `moybyte.every` | `moybyte_every`, `moybyte.os.every` | `moy_every` |
-| `moybyte.after` | none | `moybyte.after` | `moybyte.after` | `moybyte_after`, `moybyte.os.after` | `moy_after` |
-| `moybyte.cancel` | none | `moybyte.cancel` | `moybyte.cancel` | `moybyte_cancel`, `moybyte.os.cancel` | `moy_cancel` |
-| `moybyte.pick` | `front` | `moybyte.pick` | `moybyte.pick` | `moybyte_pick`, `moybyte.os.pick` | `moy_pick` |
-| `moybyte.log` | none | `moybyte.log` | `moybyte.log` | `moybyte_log`, `moybyte.os.log` | `moy_log` |
-| `moybyte.recv` | none |  |  | `moybyte_recv` |  |
-| `moybyte.item_read` | none |  |  | `moybyte_item_read`, `moybyte.os.item_read` | `moy_item_read` |
-| `moybyte.item_write` | none |  |  | `moybyte_item_write`, `moybyte.os.item_write` | `moy_item_write` |
-| `pins` | `pins` | `pin_write`, `pin_read` | `pin_write`, `pin_read` |  |  |
-| `console` | `console` | `print` | `print` |  |  |
-| `moybyte.at` | `alarms` | `moybyte.at` | `moybyte.at` | `moybyte_at`, `moybyte.os.at` | `moy_at` |
-| `moybyte.service_start` | none | `moybyte.service_start` | `moybyte.service_start` | `moybyte_service_start`, `moybyte.os.service_start` | `moy_service_start` |
-| `moybyte.service_stop` | none | `moybyte.service_stop` | `moybyte.service_stop` | `moybyte_service_stop`, `moybyte.os.service_stop` | `moy_service_stop` |
-| `moybyte.service_running` | none | `moybyte.service_running` | `moybyte.service_running` | `moybyte_service_running`, `moybyte.os.service_running` | `moy_service_running` |
-| `moybyte.random` | none | `moybyte.random` | `moybyte.random` | `moybyte_random`, `moybyte.os.random` | `moy_random` |
-| `moybyte.sha256` | none | `moybyte.sha256` | `moybyte.sha256` | `moybyte_sha256`, `moybyte.os.sha256` | `moy_sha256` |
-| `moybyte.hmac_sha256` | none | `moybyte.hmac_sha256` | `moybyte.hmac_sha256` | `moybyte_hmac_sha256`, `moybyte.os.hmac_sha256` | `moy_hmac_sha256` |
-| `moybyte.aes_gcm_seal` | none | `moybyte.aes_gcm_seal` | `moybyte.aes_gcm_seal` | `moybyte_aes_gcm_seal`, `moybyte.os.aes_gcm_seal` | `moy_aes_gcm_seal` |
-| `moybyte.aes_gcm_open` | none | `moybyte.aes_gcm_open` | `moybyte.aes_gcm_open` | `moybyte_aes_gcm_open`, `moybyte.os.aes_gcm_open` | `moy_aes_gcm_open` |
-| `moybyte.x25519` | none | `moybyte.x25519` | `moybyte.x25519` | `moybyte_x25519`, `moybyte.os.x25519` | `moy_x25519` |
-| `moybyte.dev_open` | `lease`, `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds`, `pins`, `multiplayer` | `moybyte.dev_open` | `moybyte.dev_open` | `moybyte_dev_open`, `moybyte.os.dev_open` | `moy_dev_open` |
-| `moybyte.dev_close` | `lease`, `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds`, `pins`, `multiplayer` | `moybyte.dev_close` | `moybyte.dev_close` | `moybyte_dev_close`, `moybyte.os.dev_close` | `moy_dev_close` |
-| `moybyte.dev_read` | `lease`, `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds`, `pins`, `multiplayer` | `moybyte.dev_read` | `moybyte.dev_read` | `moybyte_dev_read`, `moybyte.os.dev_read` | `moy_dev_read` |
-| `moybyte.dev_write` | `lease`, `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds`, `pins`, `multiplayer` | `moybyte.dev_write` | `moybyte.dev_write` | `moybyte_dev_write`, `moybyte.os.dev_write` | `moy_dev_write` |
-| `moybyte.dev_xfer` | `lease`, `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds`, `pins`, `multiplayer` | `moybyte.dev_xfer` | `moybyte.dev_xfer` | `moybyte_dev_xfer`, `moybyte.os.dev_xfer` | `moy_dev_xfer` |
-| `moybyte.dev_set` | `lease`, `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds`, `pins`, `multiplayer` | `moybyte.dev_set` | `moybyte.dev_set` | `moybyte_dev_set`, `moybyte.os.dev_set` | `moy_dev_set` |
-| `moybyte.dev_get` | `lease`, `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera`, `media`, `media:url`, `leds`, `pins`, `multiplayer` | `moybyte.dev_get` | `moybyte.dev_get` | `moybyte_dev_get`, `moybyte.os.dev_get` | `moy_dev_get` |
-| `moybyte.ed25519_public` | none | `moybyte.ed25519_public` | `moybyte.ed25519_public` | `moybyte_ed25519_public`, `moybyte.os.ed25519_public` | `moy_ed25519_public` |
-| `moybyte.ed25519_sign` | none | `moybyte.ed25519_sign` | `moybyte.ed25519_sign` | `moybyte_ed25519_sign`, `moybyte.os.ed25519_sign` | `moy_ed25519_sign` |
-| `moybyte.ed25519_verify` | none | `moybyte.ed25519_verify` | `moybyte.ed25519_verify` | `moybyte_ed25519_verify`, `moybyte.os.ed25519_verify` | `moy_ed25519_verify` |
-| `moybyte.status_show` | none |  | `moybyte.status_show` | `moybyte_status_show`, `moybyte.os.status_show` | `moy_status_show` |
-| `moybyte.status_state` | none |  | `moybyte.status_state` | `moybyte_status_state`, `moybyte.os.status_state` | `moy_status_state` |
-| `moybyte.status_panel` | none |  | `moybyte.status_panel` | `moybyte_status_panel`, `moybyte.os.status_panel` | `moy_status_panel` |
-| `moybyte.status_remove` | none |  | `moybyte.status_remove` | `moybyte_status_remove`, `moybyte.os.status_remove` | `moy_status_remove` |
-| `moy_screen` | none |  |  | `moybyte.os.screen` | `moy_screen` |
-| `moy_present` | none |  |  | `moybyte.os.present` | `moy_present` |
-| `moy_present_lut` | none |  |  |  | `moy_present_lut` |
-| `moy_present_size` | none |  |  |  | `moy_present_size` |
-| `moy_game_data` | none |  |  |  | `moy_game_data` |
-| `moy_game_sound` | none |  |  |  | `moy_game_sound` |
-| `moy_game_sfx` | none |  |  |  | `moy_game_sfx` |
-| `moy_game_snd` | none |  |  |  | `moy_game_snd` |
-| `moy_game_pmem` | none |  |  |  | `moy_game_pmem` |
-| `moy_game_read` | none |  |  |  | `moy_game_read` |
-| `moy_game_write` | none |  |  |  | `moy_game_write` |
-| `moy_game_erase` | none |  |  |  | `moy_game_erase` |
-| `moy_game_list` | none |  |  |  | `moy_game_list` |
-| `moybyte.aes_ctr` | none | `moybyte.aes_ctr` | `moybyte.aes_ctr` | `moybyte_aes_ctr`, `moybyte.os.aes_ctr` | `moy_aes_ctr` |
-| `moybyte.aes_ccm_seal` | none | `moybyte.aes_ccm_seal` | `moybyte.aes_ccm_seal` | `moybyte_aes_ccm_seal`, `moybyte.os.aes_ccm_seal` | `moy_aes_ccm_seal` |
-| `moybyte.aes_ccm_open` | none | `moybyte.aes_ccm_open` | `moybyte.aes_ccm_open` | `moybyte_aes_ccm_open`, `moybyte.os.aes_ccm_open` | `moy_aes_ccm_open` |
-| `moybyte.name` | none | `moybyte.name` | `moybyte.name` | `moybyte_name`, `moybyte.os.name` | `moy_name` |
-| `moybyte.key_make` | none | `moybyte.key_make` | `moybyte.key_make` |  |  |
-| `moybyte.key_public` | none | `moybyte.key_public` | `moybyte.key_public` |  |  |
-| `moybyte.key_shared` | none | `moybyte.key_shared` | `moybyte.key_shared` |  |  |
-| `moybyte.clock` | none | `moybyte.clock` | `moybyte.clock` | `moybyte_clock`, `moybyte.os.clock` | `moy_clock` |
-| `moybyte.lobby` | none | `moybyte.lobby` | `moybyte.lobby` | `moybyte_lobby`, `moybyte.os.lobby` | `moy_lobby` |
-| `moybyte.menuitem` | none |  |  | `moybyte_menuitem`, `moybyte.os.menuitem` | `moy_menuitem` |
-| `moybyte.match_digest` | none | `moybyte.match_digest` | `moybyte.match_digest` | `moybyte_match_digest`, `moybyte.os.match_digest` | `moy_match_digest` |
-<!-- END GENERATED -->
-
-Reading the table: the Python column names a shipped app's `ctx` role first
-and then a user app's global. The Lua column is a Lua app's and a Lua
-service's alike, each name under the permission a Python app's is under
+Every call, with the languages that have it, is in
+[the reference](api_reference.md#for-an-app). A Lua service holds the names a
+Lua app holds, each under the permission a Python app's is under
 (`tests/test_app_examples.py` drives `tests/fixtures/apps/pinger_lua.moy`).
 In a Lua app the console calls (`notify`, `open_with`, `share`, `send`,
 `award`, `progress`, `pick`, `status_panel`) are the moybyte module's own functions run as
@@ -2167,13 +1861,13 @@ and `INFO`: the one C table a Lua service holds too
 (`native/moycore/moycore_moybyte.h`). The theme's reads (`theme.token(role)`, `gen`, `light`,
 `name`, `variant`) are every Lua app's, as Python's `theme()` is; a Lua app
 hears `_minimise`, `_restore`, `moy_action(id, key)`, `moy_menu(index)` (a
-row of its own on the pause card, `moybyte.menuitem`) and `moy_open(item)`,
+row a compiled game put on the pause card) and `moy_open(item)`,
 the item a table whose `read()` answers its text and whose `write(text)`
 writes it back under an `"rw"` grant. Python holds the leases, the device
 APIs and a status item as objects (`moybyte.lease`, `moybyte.http` and the
 others, `moybyte.status`: `runtime/system/moybyte.py`), so their rows have
 no Python name: Lua and the compiled tiers hold the leases and devices by
-handle (the `dev_*` rows, below) and a status item as an icon in a state
+handle (Devices by handle, below) and a status item as an icon in a state
 with a panel the shell draws (`status_show` to `status_remove`, §10, a
 status item). The rows with only wasm and C names (`moybyte.recv`,
 `item_read`, `item_write`) are what a compiled app or a native module reads
@@ -2183,43 +1877,22 @@ item handed to it. Standard names come first on every tier: Python's
 `open`, `os`, `time`, `socket`, `requests`, `asyncio` and `logging`; POSIX
 in C; WASI preview1 in wasm; Lua's `io` and `os`.
 
-**Crypto** (`docs/os_2026-11/between_apps.md` §5): `moybyte.random(n)`,
-`sha256(data)`, `hmac_sha256(key, data)`, `aes_gcm_seal(key, plain)`,
-`aes_gcm_open(key, sealed)`, `aes_ctr(key, data)`, `aes_ccm_seal(key, data,
-tag)`, `aes_ccm_open(key, sealed, tag)`, `x25519(secret, peer)`,
-`ed25519_public(secret)`, `ed25519_sign(secret, msg)` and
-`ed25519_verify(pub, msg, sig)` are every
-program's, with no permission, one C body on every tier
-(`native/moy_net/moy_crypto.h`; Ed25519 is the vendored Monocypher's).
-Bytes in and bytes out (a Python `str` is its UTF-8). A seal is a fresh
-nonce, the ciphertext and the tag, 28 bytes longer than what it sealed, under
-a 16-, 24- or 32-byte key; an open that does not authenticate answers `None`
-in Python, `nil` in Lua, FORGED (10) negated to a compiled app and `EBADMSG`
-to a native or WASI program. `aes_ctr` and `aes_ccm_*` are for wire formats
-that fix their own nonce (Meshtastic's): `aes_ctr`'s `data` is the 16-byte
-initial counter block, then the bytes, and it answers the bytes XORed with
-the key stream (the same call decrypts); `aes_ccm_seal`'s `data` is the
-13-byte nonce, then the plaintext, and it answers the ciphertext and a
-`tag`-byte tag (4 to 16, even; no associated data); `aes_ccm_open` takes the
-nonce, the ciphertext and the tag and opens as a GCM open does. The nonce is
-the caller's to keep unique. `x25519` with no peer answers the secret's
-public key, with one the shared secret. Ed25519 is RFC 8032's: a 32-byte
-secret (the seed) gives a 32-byte public key and deterministic 64-byte
-signatures; `ed25519_verify` answers 1 or 0 (`True` or `False` in Python,
-`true` or `false` in Lua), 0 for any signature that does not check, a key or
-a signature that does not decode among them. A buffer too small is FULL
-(`ERANGE`), a length refused BAD (`EINVAL`; a `ValueError` in Python).
+**Crypto** (`docs/os_2026-11/between_apps.md` §5;
+[the calls](api_reference.md#crypto-and-keys)) is every program's, with no
+permission, one C body on every tier (`native/moy_net/moy_crypto.h`; Ed25519
+is the vendored Monocypher's). Bytes in and bytes out (a Python `str` is its
+UTF-8). An open that does not authenticate answers `None` in Python, `nil` in
+Lua, FORGED (10) negated to a compiled app and `EBADMSG` to a native or WASI
+program. `aes_ctr` and `aes_ccm_*` are for wire formats that fix their own
+nonce (Meshtastic's), which is the caller's to keep unique; a CCM has no
+associated data. Ed25519 is RFC 8032's, its signatures deterministic, and a
+key or a signature that does not decode does not verify. A buffer too small
+is FULL (`ERANGE`), a length refused BAD (`EINVAL`; a `ValueError` in Python).
 
-**An app's own key pairs** (`docs/os_2026-11/between_apps.md` §5):
-`moybyte.key_make(name)`, `key_public(name)` and `key_shared(name, peer)` are
-console calls a Python or a Lua program holds, with no permission. The console keeps an X25519
-pair for the calling app under `name` (1 to 32 of a-z, 0-9, `_` and `-`),
-whose secret never reaches the app: `key_make` answers the public key,
-making the pair the first time; `key_public` answers it, or `None` (`nil`)
-where none was made; `key_shared` answers the X25519 shared secret with the
-peer's public key `peer`, or `None` where the pair is missing or the peer
-is of small order. Keys and secrets cross as 64 hex digits. The pairs go
-when the app is removed.
+**An app's own key pairs** are console calls a Python or a Lua program holds:
+X25519 pairs the console keeps for the app, each under a name of 1 to 32 of
+a-z, 0-9, `_` and `-`. Keys and secrets cross as 64 hex digits, and the pairs
+go when the app is removed.
 
 **A compiled app (#224)** is `"runtime": "wasm"` with `"extensions":
 ["moybyte.app"]`. It reaches its roles through imports from module
@@ -2634,25 +2307,8 @@ no cart as their identity: they join the router, the app table and
 **The AppContext** (`runtime/shell/app_context.py`) carries only the roles
 a declaration's `needs` names (a shell surface's, its class's `NEEDS`):
 
-<!-- GENERATED by tools/gen_os_table.py from native/os_calls.json: the roles. Do not edit. -->
-| role | what it is | granted by | verbs |
-|---|---|---|---|
-| `ctx.damage` | whole-surface invalidation: repaint next frame, or ask for one more frame from inside `draw()`; the kernel's flags, folded by the frame gate where it folds the console's dirty flag | the shell | `all()`, `again()` |
-| `ctx.surface` | the grant's surface row, which the shell writes wherever it changes (on the desk, the window the app is in): the canvas the app draws on, its size, its scales, the window flag, the content rect the host's exitable strip leaves a running app (`content_rect()`, `(x, y, w, h)`, and `bar_h()`, its `y` -- what a user app's ungated `content_rect()` and `bar_h()` read), the pointer in the surface's coordinates (`x`, `y`, `down`, `click`, `visible`). | the shell | `canvas()`, `size()`, `font_scale()`, `chrome_scale()`, `windowed()`, `bar_h()`, `content_rect()`, `pointer()` |
-| `ctx.theme` | the live token table the look writes at every switch, under a generation: the token dict (rebuilt only when the generation moves), one token by its role id, the generation, the light flag, the theme's and variant's names (the reads every app is given, the floor); the verbs that change the look; and the Appearance page's (`docs/history/theming_2026-09.md` §9 phase 6 step 7): a change to the theme (landing in `custom`), what its rows show, CHROME SIZE, EDIT FILE, and NAME… (step 8: `custom` renamed into a theme of its own, and why a name will not do) | `appearance` | `colors()`, `token()`, `gen()`, `light()`, `name()`, `variant()`, `set()`, `set_variant()`, `change()`, `choices()`, `set_chrome_scale()`, `edit_file()`, `name_custom()`, `name_check()`, `set_pointer()` |
-| `ctx.files` | the USER-FILES store (#108), C rows over the layer in `native/moy_store/moy_ufiles.h`: named documents (`docs` is plain Markdown — `files/Documents/<name>.md`, the file's body IS the document), the trash (`delete()` puts an item there; with a true third argument, for a person who was asked, it removes one that can't go there), history sidecars, the image, cover and text codecs, provenance stamps; a grant made for a shared folder (a user app's) reaches the kinds in that folder alone | `files` | `readable()`, `ready()`, `begin()`, `end()`, `list()`, `count()`, `load()`, `save()`, `delete()`, `duplicate()`, `rename()`, `new_name()`, `trash_list()`, `restore()`, `move()`, `empty_trash()`, `history()`, `history_ops()`, `history_commit()`, `encode_image()`, `decode_image()`, `decode_cover()`, `encode_cover()`, `sig()`, `stamp()`, `encode_text()`, `decode_text()`, `provenance()` |
-| `ctx.carts` | the CART store: the live cart list, a new cart, a project's undo journal and its images | the shell | `readable()`, `ready()`, `begin()`, `end()`, `all()`, `can_journal()`, `slug()`, `create()`, `journal()`, `rescan()`, `hydrate()`, `images()`, `save_image()`, `encode_image()` |
-| `ctx.nav` | where the console goes next: another app, the Editor, a document, a run | `launch` | `open_app()`, `is_system_app()`, `projects()`, `edit()`, `open_image()`, `open_text()`, `edit_file()`, `play()`, `run_script()`, `cover()`, `cover_gen()` |
-| `ctx.prefs` | per-app settings, the rows of the grant's namespace's own prefs file (`apps/<id>/`), a write saved as it is made | `prefs` | `get()`, `set()`, `clear()` |
-| `ctx.notify` | the console's own badges and every game's, as Settings lists them: one of the console's awarded by its id, the badges by game (each found one's day, each goal's last value), and today's date on the bar's clock as the badges record it | the shell | `award()`, `groups()`, `today()` |
-| `ctx.wallpaper` | the desktop backdrop, the theme's (`docs/theme_and_shell_2026-11.md` D6): what is shown, the wallpaper carts, a wallpaper's title, a pick (a change to the theme, landing in `custom`; None is NONE, the theme's `desktop` fill), the live preview, My Art's thumbnail, and Paint's picture as Paint and Files copy a drawing into it (its two rows C, over the user-files layer), which a My Art pick copies into the theme | the shell | `current()`, `carts()`, `id_for()`, `title()`, `select()`, `preview()`, `thumbnail()`, `load_copy()`, `save_copy()` |
-| `ctx.artwork` | Paint's open picture, Paint's settings rows: which it is (`(kind, name)`, or None), and following it when its file is renamed under it | the shell | `current()`, `follow()` |
-| `ctx.clipboard` | the system cut/copy/paste buffer (#132): at most 4 KiB of text, kernel state, so it outlives a VM stop; a longer `put_text` answers False and keeps the old text | `clipboard` | `put_text()`, `text()`, `kind()`, `seq()` |
-| `ctx.install` | carts from outside (#124): the network Get Carts fetches through, its radio lease, one store op of an install (`op(fn)`, inside the bus gate), the engine's sizing, this console's chip and compiled-code format; in the browser, the keeper that makes an install durable in OPFS, the page's file picker, where carts come from on a page a board serves, and the console serving one where it answers `/official`, which installs and removes carts in its own store when asked (`board()`); the Wi-Fi page Get Carts opens when the radio has no network, and whether it is still open; the console's consent records, which the install prompt reads and writes (`runtime/shell/app_perms.py`); whether the console has a password and whether one typed is it, which the unreviewed warning's yes takes (`runtime/shell/pkg.py`'s `gated`) | the shell | `hold()`, `release()`, `fit()`, `memory()`, `chip()`, `runtimes()`, `touches()`, `home()`, `can_pick()`, `pick()`, `root()`, `writable()`, `op()`, `rescan()`, `free()`, `find()`, `net()`, `keep()`, `wifi()`, `wifi_open()`, `consent()`, `own()`, `board()`, `locked()`, `unlock()` |
-| `ctx.wifi` | the console's Wi-Fi station, which Settings' Wi-Fi panel scans, joins and forgets through (`station()`), and the radio lease the panel holds while it is open (`hold()`, `release()`, under the grant's app id); never a cart's | the shell | `hold()`, `release()`, `station()` |
-| `ctx.bt` | the Bluetooth HID service Settings' Bluetooth page drives, or None on a board with none: the touch-only boards' keyboard itself, the T-Deck's second one (`keyboard()`); never a cart's | the shell | `keyboard()` |
-| `ctx.usb` | the USB drive, which lends the card to a computer (`runtime/system/usb_drive.py`): the drive or None (`drive()`), turning it on and off, and its state as the computer moved it (`poll()`); never a cart's | the shell | `drive()`, `turn_on()`, `turn_off()`, `poll()` |
-<!-- END GENERATED -->
+[The roles](api_reference.md#the-roles-of-a-shipped-app), each with its verbs,
+are in the reference.
 
 Every context holds a grant, a row of `native/moy_app`'s grant table keyed by
 the app's id, and every role is that module's role object over it: a C row
@@ -2726,7 +2382,7 @@ deep, back)` and `lookup(word)` are what the Editor's Help and F1 call
 the desk the Editor docks the app's window beside its panes
 (`EditorDesk.open_book`, over `WindowedWM.dock`), a window docked so drawing
 no frame and no strip. Its pages are generated at build time
-(`tools/handbook_build.py`) from `docs/moy_cart_api.md` and `docs/handbook/`,
+(`tools/handbook_build.py`) from `docs/api_reference.md` and `docs/handbook/`,
 the console's pictures on Start here with them (`tools/handbook_pictures.py`).
 
 ## Non-goals

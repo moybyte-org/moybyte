@@ -281,38 +281,9 @@ VENDOR_FIELDS = ("type", "system", "order", "permissions", "required", "handles"
 # without a bump).
 API_LEVEL = 24
 # Frozen (owner, 2026-12-08): a table that moves without the level going up
-# is red. Level 1 is the API before the image verbs; level 2 adds them
-# (cart_verbs.IMAGE_DRAWS, moybyte.images' image_sspr); level 3 adds the OS
-# row moy_present_lut; level 4 the text editor's look="ring"; level 5 a prose
-# text view's links (links=, on=); level 6 the cart verb add_actor; level 7
-# sfx's offset and length (moy-spec format level 3, the OS row moy_game_sfx);
-# level 8 the UI tree's additions for the Blocks editor: a table's
-# look="peek", a button's look="menu", a row_of tab row's icons=, a field's
-# selected=; level 9 the manifest's read_only; level 10 the reserved names
-# (cart_verbs.RESERVED_VERBS); level 11
-# a UI tree handler's takes="cells"; level 12 the manifest's "modules" (a
-# cart's module for the file types it opens, runtime/system/cart_modules.py);
-# level 13 a pad's other buttons (moy-spec format level 4: x y l r select
-# start, and the manifest's "buttons"); level 14 a slider's look="seek";
-# level 15 the OS row moy_code_publish (a native module's published code,
-# native/moy_elf/README.md); level 16 a module's "wasm" (cart_modules.py:
-# "browser", its wasm module the browser's alone); level 17 the OS row
-# moy_present_size (a native module's frame of another size than its screen,
-# native/moy_kernel/moy_screen_slot.h); level 18 a game's own rows on the
-# pause card (the OS row moybyte.menuitem and the event moy_menu,
-# runtime/shell/shell_cards.py's PauseMenu); level 19 what a match's two
-# consoles compare: a module's "match" (cart_modules.py: its number) and the
-# OS row moybyte.match_digest (the world of a game's match in a word); level
-# 20 a module's "heap" (cart_modules.py: the memory its native build takes);
-# level 21 the cart verb menuitem (moy-spec format level 5) and the 2D event
-# world: the extension moybyte.world, the manifest's "world" and a
-# world cart's names (cart_verbs.WORLD_VERBS); level 22 a game's UI tree pages
-# (ui.skin, ui.items, a page's world=, back= and rect=, in Python and Lua);
-# level 24 the world's after and within(a, kind, r), list_files on every front
-# (moy-spec format level 6), Python's moybyte.dev_* on a net port, and the
-# names that went (GONE).
+# is red. docs/api_reference.md says the level each name came at.
 API_FROZEN = True
-# API fingerprint: level 24 sha256 574bff945b94e0ac27d5ce2674465ed69b2c0d996b222a6891f4d48a4e7c0420
+# API fingerprint: level 24 sha256 d41f899444b3019a9d9b167b0b701695ea7508385fe0684e31fbcef6bf73d184
 API_LOWEST = 1
 
 # Names the console had and what to use instead: what a cart that still says

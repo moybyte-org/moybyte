@@ -94,7 +94,7 @@ def _app_c_params(r):
 
 def gen_app_wasm_h(src):
     o = [HEAD,
-         "// A compiled app's moybyte.app imports (docs/app_api_v1.md section 10), for\n"
+         "// A compiled app's moybyte.app imports (docs/api_reference.md), for\n"
          "// a C app built for wasm (tools/wasm_cart.py puts this folder on its include\n"
          "// path): each row of the role table a compiled app imports, under its\n"
          "// import name. A text or bytes is a pointer and its length, never\n"
@@ -141,7 +141,7 @@ STUB_HEAD = header("native/os_calls.json", "")
 def gen_lua_stub(src):
     o = ["---@meta", "-- " + STUB_HEAD,
          "-- The names a Lua app reaches beyond moy-spec's verbs (moy-api.lua), for",
-         "-- the Lua language server: docs/app_api_v1.md section 10 has each call.", ""]
+         "-- the Lua language server: docs/api_reference.md has each call.", ""]
     tables = []
     for n, r, perms in _stub_rows(src, "lua"):
         tbl = n.rpartition(".")[0]
@@ -160,8 +160,7 @@ def gen_py_stubs(src):
     moybyte module's names beyond moy-spec's verbs, for an editor."""
     head = ["# " + STUB_HEAD,
             "# The names a Python app reaches beyond moy-spec's verbs, for an editor:",
-            "# docs/app_api_v1.md section 10 has each call, runtime/system/moybyte.py",
-            "# its signature.", "from typing import Any", ""]
+            "# docs/api_reference.md has each call.", "from typing import Any", ""]
     glob, mod, objs = [], [], {}
     for n, r, perms in _stub_rows(src, "py"):
         doc = '    """%s"""' % _stub_doc(n, r, perms)

@@ -248,12 +248,12 @@ def test_the_capability_gate_refuses_carts_and_the_network(tmp_path):
     refusing -- an ungranted capability has no NAME at all. The console turns
     that into a sentence."""
     ws = _ws(tmp_path)
-    for name, verb, said in (("net.py", "wifi.scan()", "wifi"),
-                             ("mk.py", "carts.create('x')", "carts")):
+    for name, verb, said in (("net.py", "wifi.scan()", "wifi is gone: moybyte.http"),
+                             ("mk.py", "carts.create('x')", "a script can't use carts")):
         con = _run(ws, name, verb + "\n")
         text = con.text()
         assert "NameError" in text
-        assert "a script can't use " + said in text.replace("\n", "")
+        assert said in text.replace("\n", "")
         assert ws.run.player.cart_error is None, "the console IS the error surface"
     # ...and the three it DOES get are real
     con = _run(ws, "ok.py",

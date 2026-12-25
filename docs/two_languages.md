@@ -190,7 +190,7 @@ you want *down* and `trunc` when you want *toward zero*.
 ## The console verbs are identical
 
 Same names, same arguments, same order. A few examples — the full table is
-`docs/moy_cart_api.md`.
+`docs/api_reference.md`.
 
 | what | both languages |
 |---|---|

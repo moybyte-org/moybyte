@@ -7,23 +7,7 @@ taken at its first verb and let go at its end.
 A device is its bus address. Every verb answers at once; what changes
 arrives as an event, to `on(fn)`: fn(event, addr, value).
 
-  open()               the API held before its first verb
-  source()             the ring source its events ride (a reader's)
-  devices() -> [(addr, cls, kind, vid, pid, name)]
-                       what is plugged in: cls HID, CDC, MIDI or OTHER; a
-                       HID boot keyboard's or mouse's kind KEYBOARD or MOUSE
-  report(addr, into) -> n
-                       a HID device's latest report (EV_REPORT as each
-                       comes, value: its length)
-  serial(addr, baud=115200)
-                       a CDC-ACM device's line, 8N1, DTR and RTS up
-  write(addr, data)    to a serial or MIDI device (EV_SENT, value 0 or
-                       -errno)
-  read(addr, into) -> n
-                       its bytes, oldest first (EV_DATA, value: how many wait)
-  on(fn)               EV_ATTACH (value: the class), EV_DETACH, EV_REPORT,
-                       EV_DATA, EV_SENT
-  close()
+docs/api_reference.md has its calls.
 
 The host has a USB host only under its stand-in (runtime/host/usb_sim.py)."""
 

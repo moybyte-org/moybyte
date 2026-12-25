@@ -33,8 +33,9 @@ source, native/os_calls.json (docs/os_2026-11/tiers.md section 1):
     runtime/system/scheduler.py     _CALLS
     runtime/run/lua_ext.py          the Lua run's role names and console calls
   runtime/system/face_errors.py     the Python faces' answer codes, exceptions and err texts
-  docs/app_api_v1.md                the permission table, the call table and
-                                    the role table (three regions)
+  docs/api_reference.md             where each name is held and its permission,
+                                    beside the row's words, and five regions
+                                    (tools/gen_os/reference.py)
   the binding faces, from each native/<dir>/face.json (tools/gen_os/face.py)
     native/<dir>/modmoy_<m>_face.h  a module's generated MicroPython rows, which
                                     its hand file's globals table expands
@@ -62,7 +63,8 @@ source, native/os_calls.json (docs/os_2026-11/tiers.md section 1):
 
 The generator is the package tools/gen_os/: table.py (the source, its views
 and its rules), cproto.py (a row's C prototype, parsed), and one emitter per
-tier (elf.py, wasi.py, app.py, lua.py, py.py, docs.py, sdk.py), and face.py,
+tier (elf.py, wasi.py, app.py, lua.py, py.py, sdk.py, and docs.py and
+reference.py for the reference), and face.py,
 the binding faces from their own sources (roles.py their role objects'
 rows). This file is its entry point and outputs() its one list.
 
@@ -82,7 +84,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gen_os import TableError  # noqa: E402,F401
 from gen_os.table import *  # noqa: E402,F401,F403
-from gen_os.table import (APP_CONTEXT, APP_DOC, APP_H, APP_PERMS, APP_WASM_SDK_H, CHECK_C,  # noqa: E402
+from gen_os.table import (APP_CONTEXT, APP_H, APP_PERMS, APP_WASM_SDK_H, CHECK_C,  # noqa: E402
                           KERNEL_C, KERNEL_H, LUA_EXT, LUA_H, LUA_STUB, PLUGIN_TABLE, PY_STUBS, ROOT,
                           ROWS_H, SCHEDULER, SDK_H, SHELL_SERVERS, STUBS_C, UITREE_H,
                           WASI_OS_H, WASM_H, WILD_H, ERR_H, EVQ_CODES_H, FACE_ERRORS, check, elf, load)
@@ -93,14 +95,14 @@ from gen_os.errors import check_errors, gen_err_h, gen_evq_codes_h, gen_face_err
 from gen_os.app import gen_app_h, gen_uitree_h, gen_wasm_h  # noqa: E402
 from gen_os.lua import gen_lua_h, lua_names, lua_own, lua_run_calls  # noqa: E402,F401
 from gen_os.py import gen_app_context, gen_app_perms, gen_calls, gen_door_args, gen_lua_ext  # noqa: E402
-from gen_os.docs import gen_doc  # noqa: E402
+from gen_os.reference import PAGE, gen_reference  # noqa: E402
 from gen_os import face, over, style, ui  # noqa: E402
 from gen_os.sdk import gen_app_wasm_h, gen_lua_stub, gen_plugin_table, gen_py_stubs  # noqa: E402
 
 
 # The files a GENERATED region is spliced into; every other output is the
 # generator's whole, and opens with gen_os.header's line.
-SPLICED = (APP_CONTEXT, APP_PERMS, SHELL_SERVERS, SCHEDULER, LUA_EXT, APP_DOC)
+SPLICED = (APP_CONTEXT, APP_PERMS, SHELL_SERVERS, SCHEDULER, LUA_EXT, PAGE)
 
 
 def whole(outs):
@@ -133,7 +135,7 @@ def outputs(src=None):
             (FACE_ERRORS, gen_face_errors(src)),
             (APP_CONTEXT, gen_app_context(src)), (APP_PERMS, gen_app_perms(src)),
             (SHELL_SERVERS, gen_door_args(src)), (SCHEDULER, gen_calls(src)),
-            (LUA_EXT, gen_lua_ext(src)), (APP_DOC, gen_doc(src)),
+            (LUA_EXT, gen_lua_ext(src)), (PAGE, gen_reference(src)),
             (PLUGIN_TABLE, gen_plugin_table(src)), (APP_WASM_SDK_H, gen_app_wasm_h(src)),
             (LUA_STUB, gen_lua_stub(src))] + list(zip(PY_STUBS, gen_py_stubs(src)))
     outs += face.outputs() + over.outputs() + style.outputs()

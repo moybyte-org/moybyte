@@ -97,8 +97,8 @@ standing only where it lists the reason.
   is heard as the message `moy_open` and read and written by its handle with
   `moy_item_read` and `moy_item_write`, the leases and devices by handle,
   `moy_dev_open` to `moy_dev_get`, and a status item in the bar,
-  `moy_status_show` to `moy_status_remove`:
-  `docs/app_api_v1.md`'s call table), all from
+  `moy_status_show` to `moy_status_remove`; `docs/api_reference.md` has
+  each), all from
   `native/os_calls.json`. The POSIX rows are declared by the toolchain's own
   headers (`unistd.h`, `fcntl.h`, `pthread.h`, ...).
 - `include/moybyte/atomics.h`: what two threads may share on an ESP32-S3: an
@@ -158,7 +158,7 @@ descriptor reads end of file (its stop); `tests/fixtures/elf/elf_svc.moy`
 is the example. A WASI program built by wasi-sdk includes the same header:
 under `__wasm__` it declares the rows a WASI program imports (`moy_send`,
 `moy_on`, `moy_notify`, `moy_log` and its levels, the wakes, `moy_prefs_*`,
-`moy_clipboard_*` and `moy_open_with`; `docs/app_api_v1.md` §10) as its
+`moy_clipboard_*` and `moy_open_with`; `docs/api_reference.md`) as its
 `moybyte.os` imports (`tests/fixtures/wasm/wasi_svc.moy`, built by
 `tools/wasm_cart.py`, which puts `include/` on its include path).
 

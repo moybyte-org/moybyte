@@ -3,36 +3,7 @@ sections 1 and 4) over its driver (native/moy_net/moy_lora.h, the module
 moy_lora). Needs the `lora` permission; one process holds the radio at a
 time, taken at its first verb and let go at its end.
 
-Raw packets (the mesh case):
-
-  config(freq=868100000, sf=9, bw=125000, cr=5, power=14, sync=0x12,
-         preamble=8)        the radio's raw settings
-  listen(on=True)           receive between transmissions
-  send(data)                a packet out (OSError EBUSY while one is going)
-  recv(into, meta=None) -> n | None
-                            the next waiting packet into `into`: with an
-                            array('i', 3) `meta`, its RSSI (dBm), SNR (dB x 4)
-                            and port (0: raw) go there and n is returned,
-                            allocating nothing; without one,
-                            (n, rssi, snr_db) or None
-
-LoRaWAN, over the OS-side MAC (OTAA, class A, EU868):
-
-  join(dev_eui, join_eui, app_key, dr=5)
-                            each the bytes a network console prints (8, 8
-                            and 16); answers at once, its outcome an event
-  uplink(port, data, confirmed=False, dr=5)
-                            OSError ENOTCONN before a join
-  downlink(into) -> (n, port) | None
-                            the next downlink a receive window caught
-  joined() -> (dev_addr, fcnt_up) | None
-  busy()                    whether a transmission, a join or an uplink's
-                            receive windows run (listening is not busy)
-
-  on(fn)                    wake `fn(event, n, rssi, snr_db)` for each of the
-                            radio's events: EV_RX, EV_TX_DONE, EV_JOINED,
-                            EV_JOIN_FAILED, EV_DOWN, EV_UP_DONE (n 1: acked)
-  close()
+docs/api_reference.md has its calls.
 
 The receive windows are timed by the driver in C. On a board the driver's own
 task steps it; the host's stand-in is stepped by its test

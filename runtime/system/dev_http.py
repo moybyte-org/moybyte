@@ -2,37 +2,7 @@
 section 1) over its driver (native/moy_net/moy_fetch.h, the module moy_http).
 Needs the `http` permission.
 
-  get(url, cap=16384, on_done=None) -> Request
-                     a GET served off the VM's thread, its body kept up to
-                     `cap` bytes (at most CAP_MAX); `on_done(req)` is woken
-                     when it finishes. `https` verifies the server's
-                     certificate (a failure: OSError EKEYREJECTED); a
-                     console that cannot verify one (`tls()` False: the
-                     host) refuses it, a redirect to it too (OSError
-                     EPROTONOSUPPORT)
-  stream(url, window=65536, start=0) -> Stream
-                     a GET whose body of any length comes through a window
-                     of `window` bytes (at most CAP_MAX), taken as it comes:
-                     the worker waits while the window is full. With
-                     `start`, the body from that byte on (a Range): a
-                     server that honours it answers 206, one that does not
-                     200 and the whole body
-  tls() -> bool      whether this console's https verifies
-  take() / dial() / settle()
-                     the radio lease and the link asked for ahead of a
-                     `get`, a round trip a frame, and the lease let go
-                     where none followed
-  Request.state()    None while it runs, else (status, length); OSError
-                     with its errno when it got no response
-  Request.body()     the body as bytes (None while it runs)
-  Request.readinto(buf, off=0) -> n
-  Request.close()
-  Stream.state()     None until its head is in, then (status, None); OSError
-                     with its errno when it got no response or broke off
-  Stream.available() the bytes in its window now
-  Stream.ended()     its body has all come
-  Stream.readinto(buf) -> n   the window's oldest bytes taken (0: none now)
-  Stream.close()
+docs/api_reference.md has its calls.
 
 The radio is a lease (`Spine.wifi_hold`): a request holds the "http"
 tag under its process's pid from its `get` until it finishes, is closed, or

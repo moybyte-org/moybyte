@@ -2,12 +2,12 @@
 
 The examples the Handbook's verb pages (its Look up shelf) lead with
 (tools/handbook_build.py). Each verb's signature and its first paragraph
-come from its row in `docs/moy_cart_api.md`, the source of every verb page;
+come from its row in `docs/api_reference.md`, the source of every verb page;
 a `##` here adds that verb's example, drawn as its picture on a 160 by 120
 stage, a line in plain words under it, a `Try:` nudge, notes for one
 language (`Python:` or `Lua:`), and an `Arg:` line for each argument: its
 name and what it is, which the page lists and the Code tab's status line
-shows while that argument is typed. A name the API doc has no row for fails the
+shows while that argument is typed. A name the reference has no row for fails the
 build. A verb with no example here has a page anyway. The sample sprites
 the pictures draw with are the Handbook's own: 1 a frog, 2 a coin, 3 a
 brick, 5 a ghost, 6 a heart, 7 a sparkle.

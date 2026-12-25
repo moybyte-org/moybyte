@@ -30,8 +30,8 @@ The classic actor verbs and `draw_scene` stay unchanged (owner, 2026-12-20).
 A mark was given on three questions: who uses the name (the seed carts,
 moybyte-org/carts, the SDK, the documents), whether Python, Lua and a compiled
 cart agree on its name, arguments and answer, and whether somebody new would
-guess it. `tests/test_api_review.py` holds this page to the tables: a new name
-fails until it has a mark here.
+guess it. This is the review as it was made; `docs/api_reference.md` is the
+list that is kept.
 
 Whether the fronts agree is run, not read: `tests/test_verb_fronts.py` (the
 game verbs: answers, pixels and sound), `tests/test_every_row.py` (the OS

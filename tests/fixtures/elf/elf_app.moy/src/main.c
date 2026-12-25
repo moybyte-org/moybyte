@@ -1,4 +1,4 @@
-// app: a native command's app calls (docs/app_api_v1.md's call table), each
+// app: a native command's app calls (docs/api_reference.md), each
 // printed with its answer, or with its errno where it fails; a timer's id
 // printed as 1 where it is one. `app pick` picks instead: a document it
 // hears as `moy_open` on its event descriptor, read, written and read
