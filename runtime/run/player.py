@@ -137,7 +137,8 @@ SUPPORTED_EXTENSIONS = (
     WORLD_EXT,            # the 2D event world (runtime/run/world2d.py)
 )
 APP_EXT = "moybyte.app"
-# A run's own rows on the pause card (`menuitem`, `moybyte.menuitem`): how
+# A run's own rows on the pause card (`menuitem`, a compiled cart's
+# `moybyte.menuitem`): how
 # many, and the characters of a label the card shows.
 MENU_ROWS = 5
 MENU_LABEL = 24
@@ -2938,7 +2939,7 @@ class Player(PlayerDiag):
         _cart_text(_was)
         return True
 
-    # -- the run's own rows on the pause card (`menuitem`, `moybyte.menuitem`) --
+    # -- the run's own rows on the pause card (`menuitem`) --
 
     def menu_item(self, index, label, fn=None):
         """Row `index` (1 to MENU_ROWS) of the run's own rows on the pause
@@ -2958,7 +2959,7 @@ class Player(PlayerDiag):
 
     def menu_rows(self):
         """The run's own rows in their order, [(index, label)]: a Lua cart's
-        `menuitem` rows are its state's, over `moybyte.menuitem`'s."""
+        are its state's."""
         m = {i: row[0] for i, row in (self.menu or {}).items()}
         of = getattr(self.lua, "menu_rows", None)
         for i, label in of() if of is not None else ():
@@ -2989,18 +2990,13 @@ class Player(PlayerDiag):
             _moybyte.WAKES.post(self.pid, "moy_menu", (index,))
 
     def _hear_rows(self):
-        """The rows chosen since the last tick: a `menuitem` row's function,
-        a `moybyte.menuitem` row's the cart's `moy_menu(index)`. One the cart
+        """The functions of the rows chosen since the last tick. One the cart
         took away since is none."""
         due, self._menu_due = self._menu_due, []
         for index in due:
             row = self.menu.get(index) if self.menu else None
-            if row is None:
-                continue
-            if row[1] is not None:
+            if row is not None and row[1] is not None:
                 row[1]()
-            elif self.ns.get("moy_menu") is not None:
-                self.ns["moy_menu"](index)
 
     # -- crash chrome (the Player's own UX) -----------------------------------
 

@@ -850,7 +850,7 @@ class ConsoleCalls:
         return int(bool(self._as(g, _moybyte.lobby)))
 
     def menuitem(self, g, index, label=None):
-        return int(bool(self._as(g, _moybyte.menuitem, index, label)))
+        return int(bool(self._as(g, _moybyte._menuitem, index, label)))
 
     def match_digest(self, g, ticks, digest):
         return int(bool(self._as(g, _moybyte.match_digest, ticks, digest)))

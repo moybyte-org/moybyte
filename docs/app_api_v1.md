@@ -2148,7 +2148,7 @@ rows are §3's, every app's with no permission):
 | `moybyte.key_shared` | none | `moybyte.key_shared` | `moybyte.key_shared` |  |  |
 | `moybyte.clock` | none | `moybyte.clock` | `moybyte.clock` | `moybyte_clock`, `moybyte.os.clock` | `moy_clock` |
 | `moybyte.lobby` | none | `moybyte.lobby` | `moybyte.lobby` | `moybyte_lobby`, `moybyte.os.lobby` | `moy_lobby` |
-| `moybyte.menuitem` | none | `moybyte.menuitem` | `moybyte.menuitem` | `moybyte_menuitem`, `moybyte.os.menuitem` | `moy_menuitem` |
+| `moybyte.menuitem` | none |  |  | `moybyte_menuitem`, `moybyte.os.menuitem` | `moy_menuitem` |
 | `moybyte.match_digest` | none | `moybyte.match_digest` | `moybyte.match_digest` | `moybyte_match_digest`, `moybyte.os.match_digest` | `moy_match_digest` |
 <!-- END GENERATED -->
 

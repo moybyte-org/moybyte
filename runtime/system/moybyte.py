@@ -989,8 +989,8 @@ def lobby():
     return 1 if (fn is not None and fn()) else 0
 
 
-def menuitem(index, label=None):
-    """Row `index` (1 to 5) of the calling run's own rows on the pause card,
+def _menuitem(index, label=None):
+    """A compiled cart's `moybyte.menuitem`: row `index` (1 to 5) of the calling run's own rows on the pause card,
     after Resume: `label` its words, None or empty the row taken away.
     Chosen, the run is given back and hears `moy_menu(index)` before its next
     tick. 1 where the console holds the row, 0 for an index it has none for

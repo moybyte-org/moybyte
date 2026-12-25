@@ -2134,14 +2134,8 @@ static int menu_serve(char *err, size_t n)
         int row = RUN.menu[i];
         RUN.menu[i] = 0;
         if (row == 0) continue;
-        if (moy_lua_menu_label(RUN.L, row) != NULL) {
-            if (moy_lua_menu(RUN.L, row, err, n) != 0) return -1;
-            continue;
-        }
-        char arg[8];
-        int len = snprintf(arg, sizeof arg, "[%d]", row);
-        if (moycore_mb_global(RUN.L, "moy_menu", arg, (size_t)len, err, n) != 0
-                && strstr(err, "moy.quit") == NULL) {
+        if (moy_lua_menu_label(RUN.L, row) != NULL
+                && moy_lua_menu(RUN.L, row, err, n) != 0) {
             return -1;
         }
     }

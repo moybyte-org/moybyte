@@ -1305,9 +1305,7 @@ A compiled cart cannot hand over a function, so its rows are
 `moybyte.menuitem(index, label)` (API level 18), chosen as the event
 `moy_menu(index)`: a native module's `void moy_menu(int32_t index)`
 (`sdk/include/moybyte/cart.h`, with `moybyte_menuitem`), a wasm module's the
-message `moy_menu` it reads itself (`moybyte_on`, `moybyte_recv`). A Python
-or Lua cart holds that call too, with a function named `moy_menu`; a cart uses
-one or the other. The row is the Python console's, so a compiled cart that
+message `moy_menu` it reads itself (`moybyte_on`, `moybyte_recv`). The row is the Python console's, so a compiled cart that
 imports it keeps the VM (`native/moy_play/moy_play_rule.c`, WHY_IMPORT), as a
 native module's run does; a run the kernel stopped the VM for has no pause
 card. Retro's games put up Choose another game

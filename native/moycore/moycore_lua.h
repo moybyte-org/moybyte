@@ -202,8 +202,7 @@ int moycore_lua_layout(int32_t w, int32_t h, int32_t fs, char *err, size_t n);
 // One frame: _update, then _draw unless `draw` is 0. 0, or -1 with `err`.
 int moycore_lua_tick(float dt, int draw, char *err, size_t n);
 // Row `index` of run `r`'s own, chosen on the pause card: its next tick starts
-// with the function its `menuitem` gave the row (moy_lua_menu), or for a row of
-// `moybyte.menuitem`'s with the cart's `moy_menu(index)`.
+// with the function its `menuitem` gave the row (moy_lua_menu).
 void moycore_lua_menu(moycore_run *r, int index);
 // The frame's halves are the console's: moycore_run_split.
 // The VM closed and the pool given back. Safe with no VM.

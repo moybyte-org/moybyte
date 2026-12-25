@@ -283,7 +283,7 @@
     {"name": "moybyte.key_shared", "server": "call", "perm": null, "py": ["moybyte.key_shared"], "lua": ["moybyte.key_shared"], "in": ["name:str", "peer:str", "shared:out"], "ret": "len", "how": "hop", "example": ["probe", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]},
     {"name": "moybyte.clock", "server": "c", "perm": null, "py": ["moybyte.clock"], "lua": ["moybyte.clock"], "in": ["local:int"], "ret": "int", "how": "here", "door": true, "wasm": true, "wasi": true, "elf": 125, "example": [0]},
     {"name": "moybyte.lobby", "server": "call", "perm": null, "py": ["moybyte.lobby"], "lua": ["moybyte.lobby"], "in": [], "ret": "int", "how": "hop", "door": true, "wasm": true, "wasi": true, "elf": 135, "example": []},
-    {"name": "moybyte.menuitem", "server": "call", "perm": null, "py": ["moybyte.menuitem"], "lua": ["moybyte.menuitem"], "in": ["index:int", "label:str?"], "ret": "int", "how": "hop", "door": true, "wasm": true, "wasi": true, "elf": 141, "example": [0, null]},
+    {"name": "moybyte.menuitem", "server": "call", "perm": null, "in": ["index:int", "label:str?"], "ret": "int", "how": "hop", "door": true, "wasm": true, "wasi": true, "elf": 141, "example": [0, null]},
     {"name": "moybyte.match_digest", "server": "call", "perm": null, "py": ["moybyte.match_digest"], "lua": ["moybyte.match_digest"], "in": ["ticks:int", "digest:int"], "ret": "int", "how": "hop", "door": true, "wasm": true, "wasi": true, "elf": 142, "example": [0, 0]},
     {"name": "install.own", "server": "shell"},
     {"name": "install.board", "server": "shell"},

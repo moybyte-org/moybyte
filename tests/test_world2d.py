@@ -390,7 +390,7 @@ def test_a_lua_world_makes_no_call_into_python(tmp_path, monkeypatch):
     monkeypatch.setattr(lua_binding.HostLuaRun, "_dispatch", lambda self, *a: calls.append(1) or real(self, *a))
     _played(tmp_path / "world", "lua", 120, [])
     assert calls == []
-    _ws, drv = lua_ws(tmp_path / "other", 'function _draw() moybyte.menuitem(1, "Row") end')
+    _ws, drv = lua_ws(tmp_path / "other", 'function _draw() moybyte.progress("x", 1) end')
     drv.frame(1 / 30)
     assert calls                                # a verb that does cross is counted
 

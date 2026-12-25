@@ -198,7 +198,6 @@ _CALLS = {
     "moybyte.key_shared": _moybyte.key_shared,
     "moybyte.clock": _moybyte.clock,
     "moybyte.lobby": _moybyte.lobby,
-    "moybyte.menuitem": _moybyte.menuitem,
     "moybyte.match_digest": _moybyte.match_digest,
 }
 # END GENERATED
