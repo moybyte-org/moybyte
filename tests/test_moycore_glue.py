@@ -1401,7 +1401,7 @@ def test_one_player_costs_a_count_and_leaves_the_second_slot_alone(w):
     assert run.snap[C_CONSTS["SNAP_BTN_P1"]] == 0
 
 
-def test_player_two_fills_its_own_slots_through_the_router(w):
+def test_each_player_fills_its_own_slots_through_the_router(w):
     """Until 2026-08-22 nothing filled them, so libmoy's `players()` answered
     1 forever and the Lua twin of a 2P cart fielded one tank."""
     from runtime.lua_ext import MOY_BUTTONS, NO_START
@@ -1410,9 +1410,14 @@ def test_player_two_fills_its_own_slots_through_the_router(w):
     run = w.run(ws=FakeWs(inp=inp))
     run._refresh()
     assert run.snap[C_CONSTS["SNAP_PLAYERS"]] == 2
-    assert inp.players.mask_calls == [(NO_START, 1)]
-    assert run.snap[C_CONSTS["SNAP_BTN_P1"]] == 0b101
-    assert run.snap[C_CONSTS["SNAP_BTNP_P1"]] == 0b100
+    assert inp.players.mask_calls == [(NO_START, 0), (NO_START, 1)]
+    for slot in ("SNAP_BTN_P0", "SNAP_BTN_P1"):
+        assert run.snap[C_CONSTS[slot]] == 0b101
+    for slot in ("SNAP_BTNP_P0", "SNAP_BTNP_P1"):
+        assert run.snap[C_CONSTS[slot]] == 0b100
+    inp.players.n = 1                       # the second pad gone: it holds nothing
+    run._refresh()
+    assert run.snap[C_CONSTS["SNAP_BTN_P1"]] == run.snap[C_CONSTS["SNAP_BTNP_P1"]] == 0
 
 
 def test_an_input_with_no_player_router_reports_one_player(w):

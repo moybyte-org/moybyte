@@ -782,11 +782,10 @@ static void refresh_keys(int32_t *s, int32_t ev, int32_t mods) {
 }
 
 // The snapshot the tick reads (moycore_run.h's slots), from the run's input
-// table: the union of every source as player one (libmoy's seven buttons are
-// the table's first seven bits), player two's own when more than one slot is
-// in play, the last typed key and an app's keys, the pointer the console
-// published and the cart's clock, how its ui frame draws and the rect an
-// app's ui frame lies in.
+// table: the union of every source (libmoy's seven buttons are the table's
+// first seven bits), each player's own, the last typed key and an app's keys,
+// the pointer the console published and the cart's clock, how its ui frame
+// draws and the rect an app's ui frame lies in.
 static void refresh(run_t *r, int32_t *s) {
     s[SNAP_FACE] = r->face;
     s[SNAP_ROOM_X] = r->room[0];
@@ -797,8 +796,8 @@ static void refresh(run_t *r, int32_t *s) {
     if (m != NULL && m->s.live) {
         // A match: the session's two global players, as its last advance
         // applied them -- the same truth on both consoles.
-        s[SNAP_BTN] = m->s.held[0];
-        s[SNAP_BTNP] = m->s.pressed[0];
+        s[SNAP_BTN] = s[SNAP_BTN_P0] = m->s.held[0];
+        s[SNAP_BTNP] = s[SNAP_BTNP_P0] = m->s.pressed[0];
         s[SNAP_BTN_P1] = m->s.held[1];
         s[SNAP_BTNP_P1] = m->s.pressed[1];
         s[SNAP_PLAYERS] = 2;
@@ -815,7 +814,7 @@ static void refresh(run_t *r, int32_t *s) {
         return;
     }
     s[SNAP_MATCH] = 0;
-    uint32_t held = 0, pressed = 0;
+    uint32_t held = 0, pressed = 0, h0 = 0, p0 = 0, h1 = 0, p1 = 0;
     uint8_t slots[MOY_INPUT_SOURCES];
     uint8_t n = 1;
     s[SNAP_KEY] = 0;
@@ -823,11 +822,9 @@ static void refresh(run_t *r, int32_t *s) {
     if (r->in != NULL && !r->muted) {
         moy_input_masks(r->in, MOY_INPUT_UNION, &held, &pressed);
         n = moy_input_players(r->in, slots);
+        moy_input_masks(r->in, 0, &h0, &p0);
         if (n > 1) {
-            uint32_t h1 = 0, p1 = 0;
             moy_input_masks(r->in, 1, &h1, &p1);
-            s[SNAP_BTN_P1] = (int32_t)moy_play_cart_mask(h1, r->info.buttons);
-            s[SNAP_BTNP_P1] = (int32_t)moy_play_cart_mask(p1, r->info.buttons);
         }
         s[SNAP_KEY] = moy_input_last_key(r->in);
         ev = moy_input_key_event(r->in);
@@ -840,6 +837,10 @@ static void refresh(run_t *r, int32_t *s) {
     s[SNAP_WHEEL_Y] = wy;
     s[SNAP_BTN] = (int32_t)moy_play_cart_mask(held, r->info.buttons);
     s[SNAP_BTNP] = (int32_t)moy_play_cart_mask(pressed, r->info.buttons);
+    s[SNAP_BTN_P0] = (int32_t)moy_play_cart_mask(h0, r->info.buttons);
+    s[SNAP_BTNP_P0] = (int32_t)moy_play_cart_mask(p0, r->info.buttons);
+    s[SNAP_BTN_P1] = (int32_t)moy_play_cart_mask(h1, r->info.buttons);
+    s[SNAP_BTNP_P1] = (int32_t)moy_play_cart_mask(p1, r->info.buttons);
     s[SNAP_PLAYERS] = n < 1 ? 1 : n;
     s[SNAP_TOUCH_X] = r->muted ? 0 : r->ptr[0];
     s[SNAP_TOUCH_Y] = r->muted ? 0 : r->ptr[1];

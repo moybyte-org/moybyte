@@ -663,7 +663,7 @@ void moycore_world_begin(moycore_world_t *t, float dt) {
 int moycore_world_go(moycore_world_t *t) {
     const int32_t *snap = moycore_run_cur->snap;
     if (snap != NULL) {
-        moy_world_press(t->w, 0, (uint32_t)snap[SNAP_BTNP] & t->presses);
+        moy_world_press(t->w, 0, (uint32_t)snap[SNAP_BTNP_P0] & t->presses);
         moy_world_press(t->w, 1, (uint32_t)snap[SNAP_BTNP_P1] & t->presses);
     }
     return moy_world_step(t->w) < 0 ? -1 : 0;

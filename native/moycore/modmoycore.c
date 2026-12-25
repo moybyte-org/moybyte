@@ -1865,6 +1865,8 @@ static const mp_rom_map_elem_t moycore_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_SNAP_KEY_PRESS), MP_ROM_INT(SNAP_KEY_PRESS) },
     { MP_ROM_QSTR(MP_QSTR_SNAP_MODS),   MP_ROM_INT(SNAP_MODS) },
     { MP_ROM_QSTR(MP_QSTR_SNAP_MATCH),  MP_ROM_INT(SNAP_MATCH) },
+    { MP_ROM_QSTR(MP_QSTR_SNAP_BTN_P0), MP_ROM_INT(SNAP_BTN_P0) },
+    { MP_ROM_QSTR(MP_QSTR_SNAP_BTNP_P0), MP_ROM_INT(SNAP_BTNP_P0) },
     // ...and the audio queue's.
     { MP_ROM_QSTR(MP_QSTR_AQ_SLOTS),    MP_ROM_INT(AQ_SLOTS) },
     { MP_ROM_QSTR(MP_QSTR_AQ_MAX),      MP_ROM_INT(AQ_MAX) },

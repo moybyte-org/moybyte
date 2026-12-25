@@ -215,7 +215,8 @@ SNAP_SLOTS = ("SNAP_BTN_P1", "SNAP_BTNP_P1", "SNAP_PLAYERS",
               "SNAP_TOUCH_X", "SNAP_TOUCH_Y", "SNAP_TOUCH_DOWN",
               "SNAP_TOUCH_MS", "SNAP_TIME_MS", "SNAP_FACE",
               "SNAP_ROOM_X", "SNAP_ROOM_Y", "SNAP_ROOM_W", "SNAP_ROOM_H",
-              "SNAP_SLOT", "SNAP_KEY_EVENT", "SNAP_KEY_PRESS", "SNAP_MODS")
+              "SNAP_SLOT", "SNAP_KEY_EVENT", "SNAP_KEY_PRESS", "SNAP_MODS",
+              "SNAP_BTN_P0", "SNAP_BTNP_P0", "SNAP_BTN", "SNAP_BTNP")
 
 AQ_OPS = ("AQ_SFX", "AQ_MUSIC", "AQ_BEEP", "AQ_MUSIC_STOP", "AQ_SOUND_STOP",
           "AQ_VOLUME")
@@ -245,10 +246,11 @@ def audio_ops(mod):
 
 def snap_shared(s, inp, start, idx, pointer_state, out, since_ms, face=0,
                 room=None, slots=None, order=NO_START):
-    """PLAYER TWO, THE POINTER, THE SLOTS, THE CLOCK, THE FACE and THE ROOM,
+    """EACH PLAYER, THE POINTER, THE SLOTS, THE CLOCK, THE FACE and THE ROOM,
     into the snapshot the tick will read.
 
-    PLAYER TWO (#65). These slots exist in the C ABI and nothing filled them, so
+    EACH PLAYER (#65): player 0's own buttons and player 1's, beside the
+    union of every controller the caller has written. These slots exist in the C ABI and nothing filled them, so
     libmoy's `players()` answered 1 forever and a Lua cart could not have a
     second player at all -- the Python twin of the same cart fielded two tanks
     and the Lua one fielded one. The count is read through the router because a
@@ -294,13 +296,19 @@ def snap_shared(s, inp, start, idx, pointer_state, out, since_ms, face=0,
     run.
     """
     n = 1
+    h0 = s[idx[19]]             # the union: all there is, alone
+    p0 = s[idx[20]]
+    h1 = p1 = 0
     pr = getattr(inp, "players", None)
     if pr is not None:
         n = pr.count()
         if n > 1:
+            h0, p0 = pr.button_masks(order, 0)
             h1, p1 = pr.button_masks(order, 1)
-            s[idx[0]] = h1
-            s[idx[1]] = p1
+    s[idx[17]] = h0
+    s[idx[18]] = p0
+    s[idx[0]] = h1
+    s[idx[1]] = p1
     s[idx[2]] = n
     try:
         x, y, st, ms = pointer_state(inp, out)

@@ -1649,8 +1649,26 @@ static void wrap_verb(lua_State *L, const char *name, lua_CFunction fn, lua_CFun
     lua_setglobal(L, name);
 }
 
+// btn(name) and btnp(name), with no player: any controller's, as a Python
+// cart's (docs/moy_cart_api.md, Input); libmoy's own default is player 0.
+static lua_CFunction g_btn_c, g_btnp_c;
+
+static int any_player(lua_State *L, lua_CFunction btn)
+{
+    if (lua_isnoneornil(L, 2)) {
+        lua_settop(L, 1);
+        lua_pushinteger(L, -1);
+    }
+    return btn(L);
+}
+
+static int l_btn_any(lua_State *L) { return any_player(L, g_btn_c); }
+static int l_btnp_any(lua_State *L) { return any_player(L, g_btnp_c); }
+
 static void media_open(lua_State *L)
 {
+    wrap_verb(L, "btn", l_btn_any, &g_btn_c);
+    wrap_verb(L, "btnp", l_btnp_any, &g_btnp_c);
     lua_pushcfunction(L, l_image_handle);
     lua_setglobal(L, "__image_handle");
     lua_pushcfunction(L, l_layer_new);
