@@ -23,9 +23,10 @@ where no on-screen keyboard came up:
                the setup, Next; else Next
   kids desk    left off: Skip
   make         on a desk (`desktop`): Not now, and the desk with nothing
-               over it; its Projects, Moy's Jump's card, Change, which
-               opens the kid's own copy in Editor Junior. Elsewhere: Make
-               a game, the kid's own copy in the full Editor
+               over it; its Make, Moy's Jump's card, Change, which
+               opens the kid's own copy in Editor Junior. Elsewhere: Play
+               Moy's Jump, left again, and its card changed: the kid's own
+               copy in the full Editor
   first make   Junior: Level 2's rule, A pressed -> jump, in four taps,
                and its Play. The full Editor: Moy's page, his walk's 2 made
                a 4, Play. Either is saved in the copy, the built-in is as
@@ -468,6 +469,20 @@ def _desk(w):
     w.tap(w.until("ws._g['_jverb']('change')", "its Change"), "Change")
 
 
+def _handheld(w):
+    """Moy's Jump played from the setup, its built-in, then left, and its
+    card changed. The leaving and the Change are the shell's own calls: a
+    handheld's hold a key or a button here, which the host walk presses."""
+    w.sub("play", "Play Moy's Jump")
+    w.until("ws.screen == 'desktop' and ws.run.player.ns.get('level') == 0",
+            "Level 1 full screen", timeout=30)
+    assert w.val("ws.cart['path'] == ws.home.starter()['path']"), "the built-in, no copy made"
+    w.b.leave_cart()
+    w.until("ws.screen == 'launcher' and ws.launcher.selected()['title'] == \"Moy's Jump\"",
+            "the home on its card")
+    w.b.pyexec("ws.home.change_selected()", strict=True)
+
+
 def _faster(w):
     """Moy's page in the full Editor, his walk's 2 made a 4, and Play."""
     w.until("ws.block_ui._host.box('obj')", "the Blocks page")
@@ -539,7 +554,7 @@ def test_the_first_ten_minutes_from_the_setup_to_a_first_make(board):
         if glass.has("desktop"):
             _desk(w)
         else:
-            w.sub("make", "Make a game")
+            _handheld(w)
         w.until("(ws.cart or {}).get('title') == %r and ws.editor_app is not None" % COPY,
                 "the copy",
                 timeout=30)
