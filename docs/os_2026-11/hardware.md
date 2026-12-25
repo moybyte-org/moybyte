@@ -657,20 +657,14 @@ Music shows as "Blocks browsers".
 
 ## 4. Verbs (sketch)
 
-Device APIs (every tier; `None` where the board cannot answer):
+The device objects are in the reference
+([`api_reference.md`](../api_reference.md#device-objects-pythons)). Sketched and not
+built (`None` where the board cannot answer):
 
 ```
-moybyte.events(into, max) -> n         records since this reader's cursor, in order; §2
 moybyte.battery() -> (percent, charging) | None
 moybyte.brightness(level=None) -> level   needs "brightness"
-moybyte.mic.read(buf) -> n             PCM16 mono at the board's rate; needs "mic"
 moybyte.gps() -> (lat, lon, alt, t_us) | None
-moybyte.http.get(url, cap, on_done) -> Request: state() / body() / readinto(buf) / close()
-moybyte.http.stream(url, window, start=0) -> Stream: state() / available() / ended() / readinto(buf) / close()   a body of any length through a window, from byte `start` on
-moybyte.lora.config(...) / listen() / send(bytes) / recv(into) -> (n, rssi, snr) | None   raw packets (§1)
-moybyte.lora.join(dev_eui, join_eui, app_key) / uplink(port, bytes) / downlink(into) -> (n, port) | None / busy()
-moybyte.ble.scan() / connect(addr) / find(uuid) / read(h) / write(h, bytes) / subscribe(h) / advertise(name, data)
-moybyte.media.play(src) / pause() / resume() / stop() / next() / prev() / seek(s) / volume(v) / now() -> dict / probe(path)   §3
 ```
 
 Leases (Python gets them as `machine` objects, §1:

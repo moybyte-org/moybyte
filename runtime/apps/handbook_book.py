@@ -2,7 +2,7 @@
 shows them).
 
 The pages are `handbook_data`, which a board build generates and freezes
-(tools/handbook_build.py, from docs/moy_cart_api.md and docs/handbook/);
+(tools/handbook_build.py, from docs/api_reference.md and docs/handbook/);
 where none is frozen -- the host, the tests -- the host's
 runtime/host/handbook_source.py builds them from the checkout in memory.
 Each page's body is inflated when it is read, and only then.

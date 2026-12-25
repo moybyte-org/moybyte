@@ -94,7 +94,7 @@ def test_every_picture_is_named_once_has_alt_text_and_fits_the_budget():
 
 
 def test_nothing_under_docs_releases_reaches_a_board_image_or_the_console_pack():
-    """The stagers take docs/handbook/ and docs/moy_cart_api.md alone."""
+    """The stagers take docs/handbook/ and docs/api_reference.md alone."""
     for rel in ("tools/esp32_build_lib.sh", "firmware/web_runner/build.sh",
                 "tools/gen_web_blob.py", "tools/web_pack.py", "tools/handbook_build.py"):
         with open(os.path.join(ROOT, rel), encoding="utf-8") as f:

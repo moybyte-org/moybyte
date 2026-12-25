@@ -179,7 +179,8 @@ A board with no native module for a compiled cart falls back to the
 interpreter rather than refusing it, and ESP 88 is a compiled cart besides
 Doom and Jet Teapot.
 
-- [`docs/moy_cart_api.md`](docs/moy_cart_api.md) — the verb table.
+- [`docs/api_reference.md`](docs/api_reference.md) — every name a cart or an app
+  can use; [`docs/moy_cart_api.md`](docs/moy_cart_api.md) is the guide to a game's.
 - `system_carts/` — the built-in carts, from a blocks game to Brick Siege,
   and the test fixtures (`"fixture": true` in a manifest). Every console is
   seeded with them but the fixtures and those marked `"seed": false`, which

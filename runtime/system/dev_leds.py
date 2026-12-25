@@ -4,15 +4,7 @@ module moy_leds): a board's RGB LEDs -- the CoreS3's Faces Bottom3 bar. Needs
 the `leds` permission; one process holds them at a time. A colour is
 0xRRGGBB.
 
-  count() -> n          the LEDs this console has (0: none, and no face)
-  set(i, rgb)           LED i's colour, shown at once
-  fill(rgb)             every LED's
-  brightness(level)     0..255 over every colour, 255 at the first take
-  show(rgb_list)        a frame: a colour an LED from the first, the rest dark
-  open() / close()      take them now (OSError EBUSY while another process
-                        holds them) / let them go, dark; every verb above
-                        takes them first
-  holder()              the pid holding them, 0 for none
+docs/api_reference.md has its calls.
 
 The holder's end (exit, crash, kill, a run's end) lets them go, dark, through
 `moybyte.ENDS`. The host has LEDs only under its stand-in (`moy_leds.sim`)."""

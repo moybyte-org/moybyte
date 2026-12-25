@@ -832,7 +832,7 @@ int moy_game_sfx(int n, int chan, int offset, int length);
 int moy_code_publish(void *code, size_t n);
 int moy_present_size(int w, int h, int x, int y, int rw, int rh);
 
-// The app's calls (docs/app_api_v1.md, the call table): each the console's
+// The app's calls (docs/api_reference.md): each the console's
 // row of the same name, under the process's permissions. A text is
 // NUL-terminated; an answer is written into the buffer given with its
 // capacity. Each answers its number (a length, for an answer written),

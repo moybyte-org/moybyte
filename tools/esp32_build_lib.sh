@@ -1159,7 +1159,7 @@ moybyte_stage_uitree_lua() {
 }
 
 # The Handbook's pages (runtime/apps/handbook_app.py), generated from
-# docs/moy_cart_api.md and docs/handbook/ into MODULES_DIR/handbook_data.py
+# docs/api_reference.md and docs/handbook/ into MODULES_DIR/handbook_data.py
 # (tools/handbook_build.py), each page deflated on its own. An image that
 # stages the Handbook's reader (handbook_book.py) carries them; any other
 # carries none. Called after `board_config.py stage`.

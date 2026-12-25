@@ -5,14 +5,7 @@ section 1) over its driver, the module `moy_camera`. No console has a camera
 (runtime/host/camera_sim.py). Needs the `camera` permission; one process
 holds it, taken at its first verb and let go at its end.
 
-  open()            the camera held before its first verb
-  size() -> (w, h)
-  capture(into=None) -> n | bytes
-                    the latest frame, w * h RGB565 pixels big-endian (the
-                    glass's byte order): into `into`, its length, or a new
-                    bytes; an empty bytes (or 0) before the first frame
-  holder() -> pid   the process holding the camera, or 0
-  close()"""
+docs/api_reference.md has its calls."""
 
 try:
     import moy_camera as _N

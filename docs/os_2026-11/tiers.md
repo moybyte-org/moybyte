@@ -111,7 +111,7 @@ costs are #227's.
   `runtime/system/face_errors.py` for the Python faces), what each tier
   makes of the event queue's codes (`native/moy_kernel/moy_evq_codes.h`); the
   Python console's `ROLES`, `TABLE`, `DOOR_ARGS` and console calls; and
-  `docs/app_api_v1.md`'s role and call tables. `tests/test_os_table.py`
+  the facts of `docs/api_reference.md`. `tests/test_os_table.py`
   fails on a stale copy, and `tests/test_every_row.py` calls every row with
   an example on every tier that projects it and compares the answers. moy-spec's game verbs are not in it (they are the
   `moy` module's and libmoy's); spec verbs, if ever exported here, would sit

@@ -38,7 +38,7 @@ CARTS = [(pid, i, st) for pid, i, st in CODE if st.get("cart")]
 # -- the pages ------------------------------------------------------------------
 
 def test_every_verb_of_the_api_doc_has_a_page_and_the_parts_their_pages():
-    api = (ROOT / "docs" / "moy_cart_api.md").read_text()
+    api = (ROOT / "docs" / "api_reference.md").read_text()
     names = [v["name"] for v in handbook_source.verbs(api)]
     assert BOOK.pages("verbs") == ["v." + n for n in names]
     for name in ("cls", "spr", "btn", "sfx", "pmem", "_update"):

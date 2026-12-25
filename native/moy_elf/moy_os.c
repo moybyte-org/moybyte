@@ -640,7 +640,7 @@ int moy_os_on_session(thr_t *t, void (*fn)(void *arg), void *arg) {
 
 // -- the rows the role door serves -------------------------------------------------
 //
-// An app call (docs/app_api_v1.md's call table) is the role table's row for the
+// An app call (docs/api_reference.md) is the role table's row for the
 // process's app run, its fields packed as the door takes them
 // (native/moy_app/moy_app.h's moy_app_role): run on the VM's task -- a
 // command's through the task that serves its session, a service's as a hop

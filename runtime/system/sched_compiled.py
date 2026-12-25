@@ -33,7 +33,7 @@ def compiled_run(ws, p, cart):
     """Compiled process `p`'s app run (native/moy_app/moy_app_run.h): a run
     grant of its own, owned by its pid, over the roles its granted
     permissions name, held on its row (`p.ctx`) until its end, so its app
-    calls (docs/app_api_v1.md's call table) are its app's, a command's
+    calls (docs/api_reference.md) are its app's, a command's
     (runtime/shell/sh_door.py) and a service's alike; the run's bytes for
     its runtime, or None on a console with no app ABI."""
     factory = getattr(ws, "app_context", None)

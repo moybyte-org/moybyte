@@ -13,7 +13,7 @@ What a candidate is, and where it comes from:
   the caret is in, then the file's globals (functions, classes, variables,
   imports), then any other word of the file;
 - the cart API's verbs, their signatures and their first line of words read
-  from the verb table (`docs/moy_cart_api.md`, through the Handbook's pages,
+  from the verb table (`docs/api_reference.md`, through the Handbook's pages,
   `handbook_book`), so Python and Lua show the same text for a verb;
 - the language's keywords and builtins;
 - after a dot (Lua's colon too), the members of what is before it: a

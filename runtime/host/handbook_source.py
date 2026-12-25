@@ -3,7 +3,7 @@
 #   expand_cheats            a page's cheat-sheet tokens expanded
 #   profile_for_board        the board profile a page's on= conditions read
 #   plain                    markdown as the Handbook's plain text
-#   verbs                    the verb tables of docs/moy_cart_api.md
+#   verbs                    the verb tables of docs/api_reference.md
 #   names                    every verb name the tables hold
 #   pages                    a markdown source as the Handbook's pages
 #   verb_pages               a page per verb, with its example and notes
@@ -18,7 +18,7 @@ JSON on its own, so a page read inflates that page alone.
 
 The pages:
 
-  * the verb reference from `docs/moy_cart_api.md`: a page per verb of its
+  * the verb reference from `docs/api_reference.md`: a page per verb of its
     `| call | does |` tables (and the lifecycle hooks'), its signatures and
     its paragraph as the doc writes them, with the example, the picture
     and the Python and Lua notes `docs/handbook/verbs.md` gives it;
@@ -91,7 +91,7 @@ import zlib
 
 # The checkout this file sits in (runtime/host/).
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-API = os.path.join("docs", "moy_cart_api.md")
+API = os.path.join("docs", "api_reference.md")
 BOOK = os.path.join("docs", "handbook")
 PICTURES = os.path.join(BOOK, "pictures")
 CART = os.path.join("system_carts", "moybyte.handbook.moy")
@@ -103,7 +103,7 @@ SHORTCUTS_PART = "start"
 # the inflater's window is RAM on a board.
 WBITS = 10
 
-# The API doc's sections whose verbs a cart calls by name (the rest -- the
+# The reference's sections whose verbs a cart calls by name (the rest -- the
 # moybyte module, a compiled cart's imports -- are the app guide's).
 SECTIONS = ("The shape of a cart", "Drawing", "Sprites, sheets & tilemaps",
             "Scroll layers", "Scenes", "Input", "Multiplayer", "Pins",

@@ -14,7 +14,8 @@
 #   __getattr__              the device APIs (http, ble, camera, ...) by name
 """moybyte: what a Python app asks the OS for that has no standard name
 (docs/os_2026-11/processes.md sections 1 and 3). The clock is the standard
-one, `time.ticks_us()`.
+one, `time.ticks_us()`. docs/api_reference.md has every call, with what it
+answers, its permission and an example; here is what it leaves to this file.
 
   events(into)       the input records waiting for this process: into
                      `into`, an array('i') of EV_FIELDS ints a record (EV_T,
@@ -27,109 +28,18 @@ one, `time.ticks_us()`.
                      "gpio5"), None once that source has ended; its EV_PROV
                      says how good the stamp is (PROV_ISR, PROV_FIFO,
                      PROV_POLL)
-  on(source, fn)     wake `fn()` when `source` has records: "keys", "touch",
-                     "pad" or "input" (all three); inside `fn`, events() reads
-                     that source's records. Any other name is a MESSAGE: wake
-                     `fn(sender, *args)` for each message of that name on
-                     this process's event queue, `sender` the app id the OS
-                     stamped on it ("system" for the OS's own: "net" and
-                     "ble", the radios, below)
-  send(app, name, *args)
-                     message `name` with `args` (JSON values) to every
-                     process of app `app` that listens on it, the caller
-                     apart: always within the caller's own app, from another
-                     app only where the receiver's manifest lists `name`
-                     under `receives`, always from the system. How many took
-                     it (native/moy_kernel/moy_evq.h, THE RULE), or FULL
-                     where none did and a receiver holds MOY_EVQ_SENDER of
-                     the caller's messages unread (BACKPRESSURE): nothing
-                     queued, the caller's to send again later
-  award(id)          unlock badge `id` of this app's manifest's
-                     `achievements`: `send("moybyte.achievements", "award",
-                     id)` (docs/app_api_v1.md section 9), sent once a
-                     process: a badge it found already sends nothing
-  progress(id, value)
-                     badge `id`'s goal stands at `value`, the game's own
-                     count: the badge is found once it reaches the goal.
-                     `send("moybyte.achievements", "progress", id, value)`,
-                     COALESCED: the newest value of each badge, sent once
-                     an ACH_EVERY_MS at most, at once where it reaches the
-                     badge's goal, and at the process's end; nothing for an
-                     unchanged value or a found badge. A value is a whole
-                     count: a fraction counts down to the whole below it.
-                     Either may be called every frame; each answers what
-                     its badge's last send answered (1 for a found badge).
-                     The queue is the kernel's (native/moy_kernel/
-                     moy_notes.h), every tier's: a send nobody took (the
-                     achievements process not there) goes again in its turn
-  service_start()    start this app's own service (its manifest's
-                     `"entries": {"service": file}`, docs/app_api_v1.md
-                     section 7), from any process of the app: its pid where
-                     it runs (resumed where the rungs suspended it), else
-                     0 with its start asked, which the console runs at its
-                     next tick, never inside this call
-  service_stop()     its stop asked, run at the next tick: 1 where it runs
-                     or its start was asked, else 0
-  service_running()  its pid while it runs and is served, else 0 (0
-                     while the rungs hold it suspended)
-                     Each answers ABSENT (-8) where the app declares no
-                     service; the last start or stop asked wins
-  name()             the console's name, the one it answers to on the
-                     network (`<name>.local`): the name Settings gives it,
-                     else its board's own ("moybyte-" and its MAC's last
-                     four hex digits; a Zero's "moybyte-zero-" and its
-                     access point MAC's, as its setup network is named)
-
-THE APP'S KEYS (runtime/system/app_keys.py): X25519 key pairs the console
-keeps for the calling app, each under a name of its own (1 to 32 of a-z, 0-9,
-'_' and '-'), whose secret half never reaches the app. Keys cross as hex text
-(64 digits for 32 bytes), as a console call carries text. A name that is not
-one, or a peer that is not 64 hex digits, raises ValueError; a process of no
-app (the shell) is answered None.
-
-  key_make(name)     the public key of the pair under `name`, made now where
-                     there is none; a pair is made once and kept until the
-                     app is removed
-  key_public(name)   the public key under `name`, None where none was made
-  key_shared(name, peer)
-                     RFC 7748's X25519 of the secret under `name` and the
-                     peer's public key `peer`: the shared secret, for the app
-                     to derive its keys from (Meshtastic's is its SHA-256).
-                     None where no pair is under `name` or the peer's key is
-                     of small order
-
-  every(ms, fn)      wake `fn()` every `ms`, no earlier
-  after(ms, fn)      wake `fn()` once, no earlier than `ms` from now
-  at(t, fn)          an alarm: wake `fn()` once, no earlier than `t`, Unix
-                     seconds on the wall clock (runtime/system/wallclock.py's
-                     `now`, from 1970 on every tier), and light the screen
-                     from the idle ladder's sleep. Under the `alarms`
-                     permission (OSError(EPERM) without it; the shell is not
-                     gated). It keeps its wall time when the clock steps
-                     (NTP's answer, the first one too)
-  cancel(wid)        a wake undone
-  lease(name, **cfg) a resource the board leases, held by this process until
-                     it ends: "gpio<n>" a machine.Pin, "uart<n>" a
-                     machine.UART, "spi<n>" a machine.SPI, each
-                     MicroPython's own API; refused (OSError) where the board
-                     offers no such row, another process holds it, or this
-                     one lacks `lease:<row>` (runtime/system/leases.py)
-  pins()             what the board leases and who holds what
-  http, mic, lora, ble, usb, midi, camera, media
-                     the device APIs (runtime/system/devices.py): each the
-                     API's face where this console has its class, else None;
-                     a verb without the API's permission raises
-                     OSError(EPERM)
-  dev_open(name, cfg=None)
-                     a handle on a port of the radio link, the one device a
-                     Python program opens by handle, as Lua and compiled
-                     programs open them all (runtime/system/dev_handles.py):
-                     dev_open("net", "port=7") under the `multiplayer`
-                     permission, a refusal an OSError. On it dev_write(h,
-                     data) sends one message, dev_read(h, cap=4096) answers
-                     the records heard (b"" for none), and dev_get(h, what),
-                     dev_set(h, cfg), dev_xfer(h, data, cap=4096) and
-                     dev_close(h) are the rows' own
+  award(id), progress(id, value)
+                     messages to the achievements process, coalesced by the
+                     kernel's queue (native/moy_kernel/moy_notes.h), every
+                     tier's: each badge's newest value, sent once an
+                     ACH_EVERY_MS at most. Each answers what its badge's
+                     last send answered (1 for a found badge)
+  key_*(name)        X25519 pairs kept for the calling app
+                     (runtime/system/app_keys.py); a process of no app (the
+                     shell) is answered None
+  http, mic, lora, ble, usb, midi, camera, media, leds
+                     the device APIs (runtime/system/devices.py)
+  dev_*              the handles' rows (runtime/system/dev_handles.py)
   snd_open(frames=0) the processes' render-ahead audio ring (hardware.md
                      section 2), this process's until snd_close or its end,
                      mixed beside every compiled run's own: `frames` deep at
@@ -148,10 +58,6 @@ app (the shell) is answered None.
                      starved, room, open, depth) counters while it is open,
                      else every stream's summed (`open` the streams playing),
                      None before any open
-  notify(summary, body="", icon=None, actions=(), urgency=1, replaces_id=0)
-                     post a notification (processes.md section 7) under the
-                     `notifications` permission: its id, or None where the
-                     process does not hold it (runtime/system/notifications.py)
   status(icon, section, order=0)
                      a status item in the bar for this process, its section
                      drawn in the item's menu (the desk) or the control
@@ -159,76 +65,14 @@ app (the shell) is answered None.
                      changed() and remove(), None where the bar is full
                      (runtime/system/status_items.py). The process's end
                      takes it out
-  open_with(item, choose=False)
-                     open `item` (a URL, a user file by its path,
-                     "Documents/todo.md", or a grant this process was
-                     handed) in the app that handles its MIME type: the one
-                     match, else the last one chosen, else the "open with"
-                     menu, which `choose` asks always; False where no app
-                     handles it (runtime/system/intents.py). From the
-                     background without the `front` permission it, `share`
-                     and `pick` become a notification that does it when
-                     opened (runtime/system/front.py)
-  share(data, mime)  hand `data` (str or bytes) of type `mime` to the app
-                     that handles it, routed as open_with routes
-  pick(mime, mode="r")
-                     the console's file picker over the user's files of
-                     type `mime`: the one picked reaches this process's
-                     `moy_open(h)` as a grant of `mode` ("r" or "rw") for
-                     its run, None where the picker was cancelled; False
-                     where no file has the type
-  log(level, text)   a record of the OS log (native/moy_kernel/moy_log.h) as
-                     this process, at syslog severity `level` (0 emerg to 7
-                     debug; ERR, WARNING and INFO name three)
-  clock_synced()     whether the wall clock holds real time: NTP has answered
-                     on a board since power-on (runtime/system/wallclock.py);
-                     until then `time.time()` counts from power-on
-  clock(local=False) the wall clock in Unix seconds, one epoch on every tier
-                     (`time.time()` and a Lua service's `os.time()` count
-                     from 2000 on a board; until NTP answers it counts from
-                     power-on); with `local`, the time of day in the
-                     console's zone as seconds from 1970-01-01 there, None
-                     while the clock does not hold real time
+  open_with, share, pick
+                     routed by runtime/system/intents.py; from the background
+                     without the `front` permission each is a notification
+                     that does it when opened (runtime/system/front.py)
 
-THE CRYPTO (native/moy_net/moy_crypto.h, the one C body every tier calls;
-docs/app_api_v1.md section 10). Pure computation over what it is handed: no
-permission, nothing kept. Bytes in (a str is its UTF-8), bytes out; a length
-it refuses (a key, a secret, a count) raises ValueError.
-
-  random(n)          n bytes of the console's random source, n at most 4096
-  sha256(data)       the SHA-256 digest, 32 bytes
-  hmac_sha256(key, data)
-                     HMAC-SHA256 under a key of any length, 32 bytes
-  aes_gcm_seal(key, plain)
-                     AES-GCM under a 16-, 24- or 32-byte key: a fresh random
-                     12-byte nonce, the ciphertext and the 16-byte tag, 28
-                     bytes longer than `plain`
-  aes_gcm_open(key, sealed)
-                     what aes_gcm_seal made, back; None where it does not
-                     open (the wrong key, or a byte changed)
-  aes_ctr(key, data) AES-CTR under a 16-, 24- or 32-byte key: `data` is the
-                     16-byte initial counter block, then the bytes; the
-                     bytes XORed with the key stream (the same call decrypts)
-  aes_ccm_seal(key, data, tag)
-                     AES-CCM under a 16-, 24- or 32-byte key, no associated
-                     data: `data` is the 13-byte nonce, then the plaintext;
-                     the ciphertext and the `tag`-byte tag (4, 6, ... 16)
-  aes_ccm_open(key, sealed, tag)
-                     the nonce, ciphertext and tag back to the plaintext;
-                     None where it does not open
-  x25519(secret, peer=None)
-                     RFC 7748's X25519 of a 32-byte secret and the peer's
-                     32-byte public key: the shared secret; with no peer the
-                     secret's own public key. A peer key of small order raises
-                     ValueError, a build without the curve NotImplementedError
-  ed25519_public(secret)
-                     RFC 8032's Ed25519 public key of a 32-byte secret (the
-                     seed), 32 bytes
-  ed25519_sign(secret, msg)
-                     the secret's Ed25519 signature of `msg`, 64 bytes
-  ed25519_verify(pub, msg, sig)
-                     True where the 64-byte `sig` is the 32-byte public key
-                     `pub`'s signature of `msg`, else False
+THE CRYPTO is native/moy_net/moy_crypto.h, the one C body every tier calls: a
+length it refuses raises ValueError, a build without the curve
+NotImplementedError.
 
 on/every/after/at answer the wake's id. Every timer of every tier is a row
 of the kernel's table (native/moy_kernel/moy_evq.h, TIMERS: they go off with

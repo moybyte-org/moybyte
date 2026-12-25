@@ -5,24 +5,7 @@ peripheral, every message a MIDI record on the driver's ring. Needs the
 `midi` permission (and `lease:<row>` for a UART); one process holds it, and
 its end closes every port.
 
-  uart(row="uart1", baud=31250) -> port
-                        the board's UART row leased to the caller, its bytes
-                        read off the FIFO by the driver
-  usb(addr) -> port     a USB-MIDI device (its address, as moybyte.usb
-                        lists it)
-  ble(addr) -> port     a BLE-MIDI peripheral: connected, its MIDI I/O
-                        characteristic found and subscribed (moybyte.ble's
-                        host, which must be up) by the driver's own machine
-                        on the BLE driver's events (moy_midi_ble); messages
-                        flow once it is
-  send(port, data)      MIDI bytes, whole messages (no system exclusive)
-  on(fn)                fn(port, status, data1, data2) for each message
-  ports() -> [(port, transport, unit)]   transport UART, USB or BLE
-  state(port)           "ready" once messages flow (a UART's and a USB
-                        device's at once), a BLE port's "connecting",
-                        "finding", "failed" or "gone" before or after
-  source()              the ring source its messages ride (a reader's)
-  close(port=None)      one port, or all of them and the API
+docs/api_reference.md has its calls.
 
 A compiled program's ports are the kernel's handles (native/moy_kernel/
 moy_dev.h's midi row, native/moy_input/moy_midi_dev.c), which share the

@@ -1,6 +1,6 @@
 {
  "doc": "docs/app_api_v1.md §3",
- "about": "The UI API's contract as data: every error code, node kind and prop, takes= value, role, retired name, app field and system value, which docs/app_api_v1.md §3 describes (its freeze list tools/gen_uitree_schema.py writes from this table). Both reference layers are tested against it (tests/test_uitree_contract.py). Every entry is built; a layer's gaps are known.json's.",
+ "about": "The UI API's contract as data: every error code, node kind and prop, takes= value, role, retired name, app field and system value, which docs/app_api_v1.md §3 describes (docs/api_reference.md lists them, each one's props written from this table). Both reference layers are tested against it (tests/test_uitree_contract.py). Every entry is built; a layer's gaps are known.json's.",
  "types": {
   "tpl": "a template",
   "cond": "a condition",

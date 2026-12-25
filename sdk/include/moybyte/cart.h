@@ -167,6 +167,9 @@ typedef struct {
     char tag[16];
 } moy_actor_t;
 
+// docs/api_reference.md, "A compiled cart's own calls", has what each of the
+// imports below does; here is what crosses.
+
 // moybyte.scenes
 // Scene `name`'s actors (name_n 0: the active scene) into `out`, as many as
 // `cap` bytes hold: the scene's actor count, or -1 for no such scene.
@@ -188,13 +191,9 @@ int32_t scene_flags(const char *name, uint32_t name_n, int32_t i, char *dst,
 int32_t image(const char *name, uint32_t name_n) MOYBYTE_IMAGES(image);
 // Its width << 16 | its height, 0 for no such handle.
 int32_t image_size(int32_t h) MOYBYTE_IMAGES(image_size);
-// It placed at x, y on the draw target (the screen, or the layer `target`
-// chose), under the target's camera, clip, pal and palt.
 void image_spr(int32_t h, int32_t x, int32_t y) MOYBYTE_IMAGES(image_spr);
-// Its sw x sh region at sx, sy stretched to dw x dh at dx, dy, as sspr
-// stretches the sheet (a whole-number dw/sw and dh/sh is the fast case):
-// colorkey transparent (-1 none), flip as spr's, a sample past the image
-// drawing nothing.
+// As sspr stretches the sheet: a whole-number dw/sw and dh/sh is the fast
+// case, a sample past the image draws nothing.
 void image_sspr(int32_t h, int32_t sx, int32_t sy, int32_t sw, int32_t sh,
                 int32_t dx, int32_t dy, int32_t dw, int32_t dh, int32_t colorkey,
                 int32_t flip) MOYBYTE_IMAGES(image_sspr);
@@ -211,22 +210,16 @@ int32_t game_prefs_set(const char *key, uint32_t key_n, const char *json,
 // `key` gone: 0, or -8 for a key never set.
 int32_t game_prefs_clear(const char *key, uint32_t key_n) MOYBYTE_PREFS(clear);
 
-// The game's own rows on the console's pause card (moybyte.menuitem,
-// docs/moy_cart_api.md): row `index` (1 to 5), after Resume, its words
-// `label`, or with no label the row taken away. 1 where the console holds
-// the row, 0 for an index it has none for. A wasm module imports it from
-// moybyte.app, which its manifest's "extensions" then list.
+// The game's own rows on the pause card (docs/moy_cart_api.md, The pause
+// card's rows): 1 where the console holds the row, 0 for an index it has none
+// for. A wasm module imports it from moybyte.app.
 int32_t moybyte_menuitem(int32_t index, const char *label,
                          uint32_t label_n) MOYBYTE_APP_ROW(moybyte_menuitem);
 
-// A match's two consoles compare their worlds: `digest`, a word of the
-// game's own over everything its next ticks depend on, after `ticks` of the
-// match's updates, each update a tick. They look at the one of every
-// MOYBYTE_MATCH_CHECK ticks where `ticks % MOYBYTE_MATCH_CHECK ==
-// MOYBYTE_MATCH_AT`, so a game need make no other, and where the two differ
-// both screens say "Out of sync". It may be said up to two updates later: the
-// call waits for the console, so a game with threads makes it from the one
-// that runs update(). 1 where a match took it.
+// A match's world in a word (docs/moy_cart_api.md, A match's world, compared),
+// looked at where `ticks % MOYBYTE_MATCH_CHECK == MOYBYTE_MATCH_AT`. The call
+// waits for the console, so a game with threads makes it from the one that
+// runs update().
 #define MOYBYTE_MATCH_CHECK 32
 #define MOYBYTE_MATCH_AT 28
 int32_t moybyte_match_digest(int32_t ticks, int32_t digest) MOYBYTE_APP_ROW(moybyte_match_digest);

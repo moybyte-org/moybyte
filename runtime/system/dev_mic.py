@@ -3,15 +3,7 @@ sections 1 and 4) over its driver (native/moy_audio/moy_mic.h, the module
 moy_mic). Needs the `mic` permission; one process holds the microphone at a
 time.
 
-  read(buf) -> n     PCM16 mono samples at rate() into `buf` (an array('h')
-                     or a bytearray), oldest first, the microphone taken for
-                     the caller at its first read; allocates nothing
-  open() -> rate     take it now (OSError EBUSY while another process holds
-                     it); a second open by its holder is nothing
-  close()            let it go
-  rate()             the samples a second
-  drops()            samples lost because the holder read too late
-  holder()           the pid holding it, 0 for none
+docs/api_reference.md has its calls.
 
 While a process holds it the console shows the recording indicator, kernel
 chrome over everything (`devices.MIC`, the shell's `rec` overlay; the
