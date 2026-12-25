@@ -4,7 +4,7 @@
   "id": "local.scribble",
   "runtime": "wasm",
   "main": "main.wasm",
-  "memory": 6,
+  "memory": 8,
   "canvas": "320x240",
   "fps": "free",
   "moybyte": {

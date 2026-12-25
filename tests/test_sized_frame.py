@@ -59,8 +59,10 @@ def _picture(px):
     return v
 
 
-def test_the_player_reads_a_sized_frame_scaled_into_its_rows(tmp_path):
-    ws = _ws(tmp_path)
+@pytest.mark.parametrize("sized", (1, 3))
+def test_the_player_reads_a_sized_frame_scaled_into_its_rows(tmp_path, sized):
+    """3: 512x240, more pixels than the screen has."""
+    ws = _ws(tmp_path, sized)
     try:
         kind, px = _frame(ws, "Scribble")
         assert kind == "ElfGame"

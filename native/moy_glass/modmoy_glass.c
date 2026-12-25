@@ -1163,6 +1163,7 @@ typedef struct {
 void moy_play_front_ops(const moy_front_ops_t *ops);
 #endif
 #pragma weak moy_play_front_ops
+#pragma weak moy_play_front_back
 #if __has_include("moy_ppa.h")
 #include "moy_ppa.h"
 #else
@@ -1214,6 +1215,11 @@ static struct {
                                         // buffers), and where the picture is
     uint16_t bezel;                     // the letterbox, as the glass holds it
 } G;
+// A game's SIZED frame past the room of `frames`: the bytes it takes. The
+// front gives the run back (moy_play_front_back) once a size, the console
+// binds again with that room (front_want) or without it, and until then, or
+// where there is none to be had, the slot's own copy of the frame is shown.
+static size_t s_want, s_refused;
 MP_REGISTER_ROOT_POINTER(mp_obj_t moy_glass_front_frames);
 MP_REGISTER_ROOT_POINTER(mp_obj_t moy_glass_front_scr);
 MP_REGISTER_ROOT_POINTER(mp_obj_t moy_glass_front_comp);
@@ -1435,6 +1441,20 @@ static void front_dsi_frame_fence(void *ctx) {
     }
 }
 
+#define FRONT_FRAMES_SLACK 640u         // the span's slack and moy_fold's LUT bytes
+// Whether `frames` holds the copy of a sized frame of `n` bytes; where it does
+// not, the room is asked for (s_want).
+static bool front_holds(size_t n) {
+    n += FRONT_FRAMES_SLACK;
+    if (n <= G.fr_len) {
+        return true;
+    }
+    if (n > s_refused && moy_play_front_back != NULL && moy_play_front_back()) {
+        s_want = n;
+    }
+    return false;
+}
+
 // A game's SIZED frame (moy_play.h's frame_sized), by the copy-first route
 // alone: the PPA scales the frame's own pixels into its rectangle of the
 // game's box on the glass, each way by the largest step of a sixteenth that
@@ -1449,7 +1469,7 @@ static bool front_dsi_frame_sized(void *ctx, const uint8_t *px, const int *g,
                                   const uint8_t **kept) {
     glass_dsi_obj_t *c = ctx;
     if (G.fr == NULL || moy_ppa_k_copy_scale == NULL || moy_ppa_k_copied == NULL
-            || c->d.nfbs < 3) {
+            || c->d.nfbs < 3 || !front_holds((size_t)g[0] * (size_t)g[1] * 2u)) {
         return false;
     }
     moy_sized_t p;
@@ -1620,6 +1640,9 @@ static bool front_rot_frame_sized(void *ctx, const uint8_t *px, const int *g,
         return false;
     }
     size_t n = (size_t)g[0] * (size_t)g[1] * 2u;
+    if (!front_holds(n)) {
+        return false;
+    }
     moy_ppa_k_sync();                   // nothing reads the last copy now
     long off = moy_ppa_k_snap(G.fr, G.fr_len, px, n);
     if (off < 0) {
@@ -1653,13 +1676,23 @@ static void front_rot_frame_fence(void *ctx) {
     }
 }
 
+// front_want(new) -> the bytes a run's sized frame wants of `frames`, 0 for
+// none; asked, it is wanted no more, and a bind that gives less is not asked
+// for it again. `new`: a run begins, and what the last one wanted is gone.
+static mp_obj_t glass_front_want(mp_obj_t begins) {
+    size_t n = s_want;
+    s_want = 0;
+    s_refused = mp_obj_is_true(begins) ? 0 : n > s_refused ? n : s_refused;
+    return mp_obj_new_int_from_uint(mp_obj_is_true(begins) ? 0 : n);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(glass_front_want_obj, glass_front_want);
+
 // `frames` (the third argument) taken: a 64-aligned buffer with room for
 // the gw x gh frame's 64-aligned span at `bpp` bytes a pixel, the least a
 // frame this compositor shows has, and a palette frame's colours. False:
 // none given, or one too small, and the compositor shows only its canvas. A
 // fold's is a palette frame's, 1: a direct-colour frame is held to its own
 // size as it is armed (moy_fold_arm_frame), and one past it is drawn.
-#define FRONT_FRAMES_SLACK 640u         // the span's slack and moy_fold's LUT bytes
 static bool front_frames(size_t n_args, const mp_obj_t *a, size_t bpp) {
     if (n_args < 3 || a[2] == mp_const_none) {
         return false;
@@ -1918,6 +1951,7 @@ static const mp_rom_map_elem_t glass_globals_table[] = {
     #if MOY_GLASS_PRESENT
     { MP_ROM_QSTR(MP_QSTR_front), MP_ROM_PTR(&glass_front_obj) },
     { MP_ROM_QSTR(MP_QSTR_front_stats), MP_ROM_PTR(&glass_front_stats_obj) },
+    { MP_ROM_QSTR(MP_QSTR_front_want), MP_ROM_PTR(&glass_front_want_obj) },
     { MP_ROM_QSTR(MP_QSTR_game_composite), MP_ROM_PTR(&glass_game_composite_obj) },
     { MP_ROM_QSTR(MP_QSTR_game_crisp), MP_ROM_PTR(&glass_game_crisp_obj) },
     #endif

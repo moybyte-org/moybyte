@@ -209,7 +209,7 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `entries` | the cart's entry points beside `main`: `{"service": file}`, its own service's program | §7 |
 | `service_kib` | the RAM its own service needs to run, in KB: where a board runs the service (a Zero), the start checks it against the board's budget | §7 |
 | `achievements` | the badges a game declares | §9 |
-| `native` | the chips a C cart carries a module for (`["esp32s3", "esp32p4"]`); one that uses an ESP32-P4's vector unit asks `cfg("vectors")` first, 1 where the console keeps its registers for a module's threads (`native/moy_elf/moy_umode.h`, THE VECTOR UNIT) | §10 |
+| `native` | the chips a C cart carries a module for (`["esp32s3", "esp32p4"]`); one that uses an ESP32-P4's vector unit asks `cfg("vectors")` first, 1 where the console keeps its registers for a module's threads (`native/moy_elf/moy_umode.h`, THE VECTOR UNIT), and one whose picture is larger than its screen asks `cfg("wide_frames")`, 1 where the console scales such a frame (`moy_present_size`) onto the glass by itself | §10 |
 | `modules` | a compiled cart's module for each file type it opens, run in place of its main when it is opened with such a file (`{"gbc": {"types": [...], "native": [...], "memory": 64}}`, `runtime/system/cart_modules.py`), which it reads as its own `open.<ext>` and whose name is its `cfg("opened")`; the run ends at that main, run again, where the main itself opened the file; `"wasm": "browser"` keeps its wasm module to the browser, so a board whose chip `native` leaves out refuses it before it loads; `"match": "<8 hex digits>"` is the module's number, equal for all its builds, and two consoles play a match only where theirs agree (`docs/netplay_v1.md` §2); `"heap": [KB, KB]` is what its native build takes beside its file once it runs, in all and its largest block (a third number: the most of the opened file it holds; a fourth, where it plays with less of it, the least, its run then told how much there is room for as `cfg("opened_kib")`; a fifth, what more it plays better with, which its run reads as `cfg("room_kib")` where the console holds it, else 0), and a console with less free refuses the start with both amounts; `"heaps": {"esp32s3": [KB, KB]}` is a chip's own, in place of `heap` there | §5 |
 | `wasi` | `true`: an app that is a WASI command the Player runs, drawing its screen whole (`moy_present`) | `runtime/run/wasi_run.py` |
 | `audio_ring` | a compiled cart's audio ring depth in frames | `docs/os_2026-11/hardware.md` §2 |
@@ -260,7 +260,7 @@ before the image verbs. What came later and is no name of the reference's: a
 pad's other buttons, the manifest's `"buttons"` (level 13, moy-spec's SPEC.md
 7.3); the manifest's `read_only` (9), its `modules` (12) and their `wasm` (16),
 `match` (19), `heap` (20) and `heaps` (23); its `world` (21); and at level 24
-what went: `net`, `on_net`, Python's `wifi`, `moybyte.menuitem` in a script, and
+`cfg("wide_frames")` and what went: `net`, `on_net`, Python's `wifi`, `moybyte.menuitem` in a script, and
 the native rows retired before it. A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
