@@ -29,14 +29,14 @@ W, H, TOP, ROWS = 320, 240, 13, 213
 SCRIBBLE = os.path.join(ROOT, "tests", "fixtures", "wasm", "scribble.moy")
 
 
-def _ws(tmp_path):
+def _ws(tmp_path, sized=1):
     root = str(tmp_path / "carts")
     host_app.moy_carts.ensure_dirs(root)
     built = _built(SCRIBBLE, os.path.join(root, "scribble.moy"))
     path = os.path.join(built, "manifest.json")
     with open(path) as f:
         man = json.load(f)
-    man["moybyte"]["config"]["sized"] = 1
+    man["moybyte"]["config"]["sized"] = sized
     with open(path, "w") as f:
         json.dump(man, f)
     ws = no_unlock_banner(host_app.build_workstation(root))
@@ -65,6 +65,19 @@ def test_the_player_reads_a_sized_frame_scaled_into_its_rows(tmp_path):
         kind, px = _frame(ws, "Scribble")
         assert kind == "ElfGame"
         _picture(px)
+    finally:
+        ws.spine.exit()
+
+
+def test_a_drawn_frame_shows_after_a_sized_one(tmp_path):
+    """The SDK tells the console that the frame is the screen's size again: a
+    module whose game ended says why over its last picture."""
+    ws = _ws(tmp_path, 2)
+    try:
+        kind, px = _frame(ws, "Scribble", 8)
+        assert kind == "ElfGame"
+        px = bytes(px)
+        assert px[:2] != b"\0\0" and px == px[:2] * (W * H)
     finally:
         ws.spine.exit()
 

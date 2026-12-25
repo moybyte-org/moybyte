@@ -738,9 +738,6 @@ void moy_blit565(const uint16_t *frame) {
     if (frame == NULL || !g_has_wire) {
         return;
     }
-    if (g_size[0] != 0 && moy_present_size(0, 0, 0, 0, 0, 0) == 0) {
-        memset(g_size, 0, sizeof g_size);
-    }
     g_direct_on = 0;
     g_shown = SHOWN_NONE;
     g_owed_idx = NULL;
@@ -786,6 +783,11 @@ static void present(void *px) {
         g_owed = NULL;
         g_owed_words = 0u;
         return;
+    }
+    // Every other frame is the screen's size, which the console hears first:
+    // it refuses one of a size it was not told.
+    if (g_shown == SHOWN_NONE && g_size[0] != 0 && moy_present_size(0, 0, 0, 0, 0, 0) == 0) {
+        memset(g_size, 0, sizeof g_size);
     }
     if (g_owed != NULL) {
         moy_present(g_owed, 2u * n);
