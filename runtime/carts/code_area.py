@@ -344,15 +344,16 @@ def installed(cart, sig=None):
     return None
 
 
-def install(cart):
+def install(cart, sig=None):
     """`cart`'s code written into the area -- the one writer -- and its
     offset; None where there is no area or no room for it. An extent of
     the same cart at another signature is dropped once the new one is down;
     a full area drops the oldest extents no running cart pins until it fits
-    or nothing is left to drop."""
+    or nothing is left to drop. `sig`: the signature, where the caller has
+    just taken it (it reads every code file whole)."""
     if _code is None or not wants(cart) or _code.area() is None:
         return None
-    key, sig = key_of(cart), signature(cart)
+    key, sig = key_of(cart), signature(cart) if sig is None else sig
     if key is None or sig is None:
         return None
     at = installed(cart, sig)
@@ -479,13 +480,14 @@ def abandon():
         Running.starting.release()
 
 
-def run(cart, ns):
+def run(cart, ns, sig=None):
     """`cart`'s main.mpy run with `ns` as its namespace. Installs the code
-    first when the area has room for it and it is not there yet. Its Running.
+    first when the area has room for it and it is not there yet (`sig`:
+    `install`'s). Its Running.
     Raises ImportError where this console cannot run an `.mpy` (a host)."""
     if _code is None:
         raise ImportError("this console runs no compiled Python cart")
-    at = install(cart)
+    at = install(cart, sig)
     got = run_at(at, ns, _source_lib(cart)) if at is not None else None
     if got is not None:
         return got

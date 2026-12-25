@@ -396,6 +396,7 @@ class Player(PlayerDiag):
                                       # window resize / font-scale change re-runs it and a
                                       # steady frame costs one tuple compare
         self._app_id = None           # the crash guard's key for this run (#160), or None
+        self._code_sig = None         # its compiled code's signature, taken for the guard (`_gate_spec`)
         # The run's permissions (runtime/shell/app_perms.py): the manifest's
         # granted ones and its absent ones.
         self.granted = ()
@@ -1403,7 +1404,7 @@ class Player(PlayerDiag):
         t5 = _ticks_ms()
         if mpy:
             try:
-                self.code = _code_area.run(cart, ns)
+                self.code = _code_area.run(cart, ns, self._code_sig)
             except ValueError as exc:
                 # A copy the loader refuses as another VM's, before
                 # any of it ran: main's source runs in its place.
@@ -1613,6 +1614,7 @@ class Player(PlayerDiag):
         extensions, the canvas size, a user app's manifest and crash guard --
         binding the run's canvas on the way. Returns the refusal text, or None
         when the cart may start."""
+        self._code_sig = None
         # Required-extension gate (moy SPEC.md 10): a cart listing an extension
         # this build doesn't implement is refused cleanly -- the normal error
         # panel -- instead of crashing partway into a frame on a missing verb.
@@ -1673,7 +1675,9 @@ class Player(PlayerDiag):
             self._app_id = ws.spine.app_cart_id(cart)
             self._app_drawn = False
             self._boundary = 0 if draws_in_look(cart) else 1
-            if not ws.app_guard.arm(self._app_id, _cart_proof(cart)):
+            if _code_area.runs(cart):
+                self._code_sig = _code_area.signature(cart)
+            if not ws.app_guard.arm(self._app_id, _cart_proof(cart, self._code_sig)):
                 self._write_behind()
                 self._app_id = None
                 return ("app turned off after %d crashes - EDIT it"
