@@ -107,7 +107,7 @@ def uitree_table(text=None):
         "kinds": kinds,
         "common_props": c["common_props"], "child_props": sorted(c["child_props"]),
         "action_props": c["action_props"], "hook_props": c["hook_props"],
-        "verbs": c["verbs"], "queries": sorted(c["queries"]), "takes": c["takes"], "roles": c["roles"],
+        "verbs": c["verbs"], "queries": sorted(q for q in c["queries"] if q != "about"), "takes": c["takes"], "roles": c["roles"],
         "offs": c["offs"], "app_fields": c["app_fields"], "system_values": c["system_values"],
         "codes": sorted(c["codes"]), "reserved_codes": sorted(c["reserved_codes"]),
         "retired": {sec: sorted(names) for sec, names in c["retired"].items()},
