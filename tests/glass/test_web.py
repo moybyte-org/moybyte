@@ -28,12 +28,12 @@ and the raw REPL (tests/zero_glass.py), and over the network through its
 pages, which headless Chrome boots (firmware/web_runner/browsershot.mjs).
 
   SETUP OVER THE CABLE. The board's networks are saved and cleared, so it
-  hosts its setup access point; a real Improv join to a bench network
-  follows, answered with the board's URL once it serves; then the saved
-  networks go back. The bench network comes from MOYBYTE_BENCH_WIFI, a file
-  in wifi.json's shape ({"networks": [{"ssid", "password"}]}), its first
-  network or the one MOYBYTE_BENCH_SSID names; without it the test skips. No
-  password prints: a URL prints without its fragment (the claim).
+  hosts its setup access point; a real Improv join follows, answered with
+  the board's URL once it serves; then the saved networks go back. The network is the one the board is on, by its own saved
+  password, or one of MOYBYTE_BENCH_WIFI's, a file in wifi.json's shape
+  ({"networks": [{"ssid", "password"}]}): its first, or the one
+  MOYBYTE_BENCH_SSID names. No password and no network's name prints
+  (tests/glass_secrets.py), and a URL prints without its fragment (the claim).
 
   THE BROWSER CONSOLE. Both Zeros' consoles are online (`[web] console`),
   the root the loader, which boots the pack its image names from this machine's serve.py (run here on the port the image
@@ -787,42 +787,60 @@ def _needs_password(z):
 # -- setup over the cable ---------------------------------------------------------
 
 
-@needs("headless")
-@pytest.mark.skipif(not os.environ.get("MOYBYTE_BENCH_WIFI"),
-                    reason="MOYBYTE_BENCH_WIFI not set (a wifi.json of the bench network)")
-def test_improv_over_the_cable_joins_a_board_with_no_network(zero):
-    """Its networks saved and cleared, the board hosts its setup access point;
-    an Improv join over the cable puts it on the bench network and answers
-    with its URL once it serves; its own networks then go back, and it serves
-    on the network it served on."""
+def _home_network(zero):
+    """(ssid, password) to join: the bench network MOYBYTE_BENCH_WIFI names,
+    else the one the board is on, from its own saved networks; None where it
+    is on none it saved."""
     net = bench_network()
-    assert net, "MOYBYTE_BENCH_WIFI names no network %s" % (
-        os.environ.get("MOYBYTE_BENCH_SSID") or "")
+    if net is not None:
+        return net
+    with zero.quiet() as r:
+        said = r.run("import zero_host\nprint(repr(zero_host.make_wifi('t').link()[1]))")
+    on = ast.literal_eval(said.strip().splitlines()[-1])
+    saved = networks(zero.before_files.get(STORE + "/wifi.json"))
+    return (on, saved[on]) if on in saved else None
+
+
+@needs("headless")
+def test_improv_over_the_cable_joins_a_board_with_no_network(zero):
+    """Its saved networks put aside, the board hosts its setup access point;
+    an Improv join over the cable puts it on `_home_network` and answers
+    with its URL once it serves; its own networks then go back, and it serves
+    on the network it served on. They wait on the board, in a file beside
+    their own, so a run cut short loses none."""
+    net = _home_network(zero)
+    if net is None:
+        zero.errors["zero improv join"] = why = (
+            "no network to join: the board is on none it saved, and "
+            "MOYBYTE_BENCH_WIFI (a wifi.json) is not set")
+        pytest.skip(why)
     ssid, password = net
-    saved = zero.before_files.get(STORE + "/wifi.json")
+    wifi, aside = STORE + "/wifi.json", STORE + "/wifi.aside"
+    had = zero.before_files.get(wifi) is not None
     try:
         with zero.repl(then=SETUP) as r:
-            r.remove(STORE + "/wifi.json")
+            if had:
+                r.run("import os\nos.rename(%r, %r)" % (wifi, aside))
             r.run("import moy_net\nmoy_net.wifi_disconnect()")
         imp = Z.Improv(zero.b.ser)
         st, _urls = imp.state()
         assert st == 0x02, "the board in setup answers READY, not %r" % st
         st, urls, secs, err = imp.join(ssid, password)
-        zero.take("zero improv join", secs * 1000.0)
-        print("%s: Improv joined %r in %.1f s: %s" % (zero.name, ssid, secs,
-                                                     [Z.bare(u) for u in urls]))
+        print("%s: Improv joined in %.1f s: %s" % (zero.name, secs, [Z.bare(u) for u in urls]))
         assert err is None, "the join failed with Improv error %d" % err
         assert st == 0x04, "the board answers PROVISIONED, not %r" % st
+        zero.take("zero improv join", secs * 1000.0)
         assert urls and urls[0].startswith("http://") and "#id=" in urls[0], \
             [Z.bare(u) for u in urls]
         assert any(u.startswith("http://") and ".local/" in u for u in urls[1:]), \
             [Z.bare(u) for u in urls]
     finally:
         with zero.repl() as r:
-            if saved is None:
-                r.remove(STORE + "/wifi.json")
-            else:
-                r.write(STORE + "/wifi.json", saved)
+            if not had:
+                r.remove(wifi)
+            elif r.run("import os\nprint('wifi.aside' in os.listdir(%r))" % STORE).strip() == "True":
+                r.remove(wifi)
+                r.run("import os\nos.rename(%r, %r)" % (aside, wifi))
             r.run("import moy_net\nmoy_net.wifi_disconnect()")
     assert zero.url == zero.served_at, "back on its network at %s, not %s" % (
         zero.url, zero.served_at)
