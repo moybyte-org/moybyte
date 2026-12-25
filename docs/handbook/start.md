@@ -70,8 +70,8 @@ Lots of games? Open the *Moy* menu on the home and pick *Search*. Type part of a
 <!-- picture=desk -->
 Your console has a big screen, so Moybyte is a desk: apps open in windows, and lots can be open at once. The icons down the side open them.
 
-### Play and Projects
-The first icon, *Play*, fills the screen with your games. The arrow in its bar brings you back to the desk. *Projects* opens the games you make, each in [the Editor](#editor).
+### Play and Make
+The first icon, *Play*, fills the screen with your games. The arrow in its bar brings you back to the desk. *Make* opens the games you make, each in [the Editor](#editor).
 
 ### Windows
 Drag a window by its top to move it. The buttons on its top row make it small, make it fill the screen, or close it.

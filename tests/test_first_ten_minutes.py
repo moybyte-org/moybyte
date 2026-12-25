@@ -658,12 +658,12 @@ def _through_the_desk(j):
     assert not any(ws.carts.is_own(c) for c in ws.carts.all), "Not now makes nothing"
     # On the desk: the column the desk chose, Projects among it.
     icons = [lab for _k, _b, _lr, lab, _c in ws.wm._backdrop_layer._icon_rects()]
-    assert "Projects" in icons, icons
+    assert "Make" in icons, icons
     assert ("Terminal" not in icons) == kids, icons
     j.frame(2)
 
     j.step("open projects")
-    j.tap(*j.desk_icon("Projects"))
+    j.tap(*j.desk_icon("Make"))
     j.until(lambda: "projects" in ws.wm.windows and ws.projects_grid.tab == "make",
             "Projects on Make")
     j.frame(2)

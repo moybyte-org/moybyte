@@ -459,7 +459,7 @@ def _desk(w):
     w.sub("next", "Not now")
     w.until("'settings' not in ws.wm.windows and ws.wm.desk_open()"
             " and ws.settings_layer.page != 'setup'", "the desk, nothing over it")
-    w.tap(w.until("ws._g['_jicon']('Projects')", "the desk's Projects"), "the desk's Projects")
+    w.tap(w.until("ws._g['_jicon']('Make')", "the desk's Make"), "the desk's Make")
     w.until("ws.projects_grid.tab == 'make' and ws._g['_jcard'](\"Moy's Jump\")",
             "Projects on Make")
     w.tap(w.val("ws._g['_jcard'](\"Moy's Jump\")"), "Moy's Jump's card")

@@ -130,7 +130,7 @@ def test_the_desks_icons_and_the_homes_tabs_are_the_pages_words():
     words = " ".join(st["p"] for p in ("home", "desk") for st in BOOK.body(p)["s"])
     for _k, label in home_grid.HOME_TABS:
         assert label in words
-    assert "Play" in words and "Projects" in words
+    assert "Play" in words and "Make" in words
 
 
 def test_a_verb_page_leads_with_its_example_and_says_what_the_doc_says():

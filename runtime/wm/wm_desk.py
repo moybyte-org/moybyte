@@ -526,11 +526,11 @@ class _BackdropLayer(Layer):
 
     # -- desk icons (#105: desktop mode's launch surface) ---------------------
     #
-    # A static v1 column: PLAY (console mode, over the home), PROJECTS (the
-    # home in a window, on Make), then the home's Apps tab: every registered
+    # A static v1 column: PLAY (console mode, over the home), MAKE (the
+    # home in a window, on its Make tab), then the home's Apps tab: every registered
     # app (minus HIDDEN_APPS), then the installed app- and tool-typed carts no
     # app claims (Notes; a kid's installed app). The kids desk's is PLAY,
-    # PROJECTS (its Make) and its apps (`Home.shown_apps`). The column is a page of the
+    # MAKE and its apps (`Home.shown_apps`). The column is a page of the
     # engine's (`desk_ui.tiles`, `ui.cards(look="column")`), which lays it
     # out, draws it and takes its keys and taps; the icons render before the
     # drag backdrop capture, so the drag cache carries them for free.
@@ -548,7 +548,7 @@ class _BackdropLayer(Layer):
         its icon set slot where its id's last part names one (Notes'
         `notes`) and no registered app has that id, else its whole id."""
         ws = self.ws
-        out = [("play", "Play", None), ("projects", "Projects", None)]
+        out = [("play", "Play", None), ("projects", "Make", None)]
         carts = ws.home.runs_here(ws.carts.all)
         for app, cart in ws.home.shown_apps(carts):
             if not getattr(app, "DESK_TILE", True):

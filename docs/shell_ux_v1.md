@@ -136,7 +136,7 @@ with it: the 2026-10-31 paragraph below). The P4 device port of this tier rides 
 
 *(Status 2026-07-20 — TWO WORLDS, #105; two MODES since 2026-10-13,
 `docs/theme_and_shell_2026-11.md` §8.1: the windowed tier BOOTS onto the
-**desktop** — wallpaper + a static icon column (PLAY, PROJECTS — the home in
+**desktop** — wallpaper + a static icon column (PLAY, MAKE — the home in
 a window, on Make — then every app on the home's Apps tab, Notes and any
 installed app cart among them) + the one OS bar with taskbar chips — desktop mode's floor:
 everything opened there is a window, and the desk bar draws no X (nothing is

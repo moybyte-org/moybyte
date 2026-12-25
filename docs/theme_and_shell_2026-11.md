@@ -1591,7 +1591,7 @@ close); from console mode it goes back to the desk first, its windows as
 they were, the game's on top. A handheld never offers it, and the card over
 a game already in a window has no such row: that window's maximise alone
 gives it the glass again. The desk has no game icons; the other way into a
-window is the Projects window's **Play**, a Make card's third button, which
+window is the Make window's **Play**, a Make card's third button, which
 runs the cart in a window from the start. The Editor's playtest stands
 docked in its Run slot and is the Editor's: closing the Editor ends it, as
 the pause card's Quit does, and it never stands on the desk alone (#354).
@@ -2116,7 +2116,7 @@ focused tab wears the bar's focus pill and the open one its current mark,
 so the two read apart; the hint strip names the bar's keys
 (`ui_draw.BAR_KEYS`). Where the zone holds every tab named (the desk) each
 is a chip; where it does not (the T-Deck), the open tab is named and the
-rest are icons. The desk's Projects window lends its band the same row; a
+rest are icons. The desk's Make window lends its band the same row; a
 window's bar takes no keys, so there up past the top goes on to the desk's
 bar, as from any window. A trackball roll steps on its stronger axis,
 and mid-roll the other axis takes `InputRouter.BALL_TURN` pulses, so a roll
@@ -2352,7 +2352,8 @@ open tab. On the desk's full-screen row the window's title shows whole or
 not at all (its icon alone), and where the row needs the title's slot the
 zone starts after that icon (`WindowedWM._row_start`).
 
-**The home in a window.** The desk's PROJECTS opens the same component in a
+**The home in a window.** The desk's PROJECTS, named **Make** on its icon
+and its window's title as the tab it opens on is, opens the same component in a
 desktop-mode window (`HomeWindowLayer`, kind `projects`): on its Make tab
 on every open, over its own card model (`ws.projects_grid`), so the
 fullscreen home's tab and card are untouched. It draws the console home's
@@ -2368,11 +2369,11 @@ one drops the details' facts, then their metadata
 wallpaper, so an idle window draws nothing, and its drag rides
 the band frame (`_band_frame`) and the WM's content-gesture path. Every pick opens what it opens as a window above it: a Make project
 the Editor, a Games cart the player, an Apps entry its app; the Editor's
-window X closes back to it. A full-screen Projects hands its screen to
+window X closes back to it. A full-screen Make hands its screen to
 the Editor it opens instead (owner, 2026-12-06): its window closes and the
 Editor takes its place among the screens, full screen, with a back chevron
 on its first page; that back (the chevron, Esc, B, Backspace outside
-text) and the Editor's X close the Editor and bring Projects back, full
+text) and the Editor's X close the Editor and bring Make back, full
 screen in its place, on the card it opened (`WindowedWM.hand_screen`), as
 a handheld's Make tab comes back from its Editor. SEARCH is the fullscreen home's verb alone.
 While search is open the handheld's hint strip reads "Search: " and the
@@ -2611,7 +2612,7 @@ ends in a Kids desk row that turns it on. It is every board's.
   pictures, the spec's "Photos"; the Handbook opens there on Start here, owner
   2026-12-12), and no unclaimed app carts; Games and Mine are as they
   are. **Make is where Editor Junior is** (the desk's metrics,
-  `Home.junior_here`): there the desk's column keeps Projects and the home its
+  `Home.junior_here`): there the desk's column keeps Make and the home its
   Make tab, which lists games, and an app, a tool or a wallpaper only where
   the kid made it. A board without Junior shows no Make tab and no empty Mine's
   "+ New" (`Home.makes`; the owner's 2026-12-01 decision that kids play on a
