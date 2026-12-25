@@ -44,7 +44,7 @@ def _update(dt):
             world.face(h, near)
     for c in world.each("coin"):
         c.worth += 0.25
-        for h in world.within(c, 12, "hero"):
+        for h in world.within(c, "hero", 12):
             move_actor(c, 1, -0.5)
         if c.worth > 12:
             remove_actor(c)
@@ -84,7 +84,7 @@ def out(self):
 
 @on("coin", "start")
 def born(self):
-    world.later(self, 0.25, "hop")
+    world.after(self, 0.25, "hop")
 
 @on("coin", "timer", "hop")
 def hop(self):

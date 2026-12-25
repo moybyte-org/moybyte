@@ -248,7 +248,7 @@ def test_a_start_comes_the_tick_after_the_spawn_and_a_timer_when_it_is_due():
     g.on("a", "timer", "t")
     g.on(g.stage, "timer", "tick")
     a = mw.spawn("a", 1, 1)
-    mw.later(a, 0.5, "t")
+    mw.after(a, 0.5, "t")
     mw.every(g.stage, 0.2, "tick")
     got = [(i, e[0]) for i in range(1, 22) for e in g.run()]
     assert got == [(1, "start"), (6, "timer tick"), (12, "timer tick"), (15, "timer t"), (18, "timer tick")]
@@ -321,7 +321,7 @@ def test_a_loop_takes_removals_and_leaves_out_what_it_spawns():
                 mw.remove(b)
                 break
     assert seen == [0.0, 20.0, 40.0]
-    assert [a.x for a in mw.within(mw.spawn("b", 0, 0), 25, "a")] == [0.0, 20.0]
+    assert [a.x for a in mw.within(mw.spawn("b", 0, 0), "a", 25)] == [0.0, 20.0]
     assert mw.nearest(mw.spawn("b", 33, 0), "a", 100).x == 40.0
 
 
@@ -359,7 +359,7 @@ def test_reset_drops_the_actors_the_timers_and_the_rest_of_the_tick():
     g.on(g.stage, "timer", "t")
     for _ in range(3):
         mw.spawn("a", 0, 0)
-    mw.later(g.stage, 0.1, "t")
+    mw.after(g.stage, 0.1, "t")
     assert g.run() == [] and len(heard) == 1
     assert [a.x for a in mw.each("a")] == [7.0]
     assert g.run(8) == [] and len(heard) == 9   # each start begins again

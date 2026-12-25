@@ -51,7 +51,7 @@ function _update(dt)
   end
   for c in world.each("coin") do
     c.worth = c.worth + 0.25
-    for h in world.within(c, 12, "hero") do
+    for h in world.within(c, "hero", 12) do
       move_actor(c, 1, -0.5)
     end
     if c.worth > 12 then
@@ -101,7 +101,7 @@ on("crate", "leave", function(self)
 end)
 
 on("coin", "start", function(self)
-  world.later(self, 0.25, "hop")
+  world.after(self, 0.25, "hop")
 end)
 
 on("coin", "timer", "hop", function(self)

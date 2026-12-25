@@ -527,7 +527,7 @@ static mp_obj_t mw_each(mp_obj_t kind) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mw_each_obj, mw_each);
 
-static mp_obj_t mw_within(mp_obj_t a, mp_obj_t r, mp_obj_t kind) {
+static mp_obj_t mw_within(mp_obj_t a, mp_obj_t kind, mp_obj_t r) {
     moy_world_t *w = now()->w;
     moy_walk_t k;
     if (moy_world_walk_within(w, &k, arg_actor(a), units(r), mp_obj_str_get_str(kind)) != 0) {
@@ -561,10 +561,10 @@ static mp_obj_t timer(mp_obj_t a, mp_obj_t secs, mp_obj_t name, bool every) {
     return mp_const_none;
 }
 
-static mp_obj_t mw_later(mp_obj_t a, mp_obj_t secs, mp_obj_t name) {
+static mp_obj_t mw_after(mp_obj_t a, mp_obj_t secs, mp_obj_t name) {
     return timer(a, secs, name, false);
 }
-static MP_DEFINE_CONST_FUN_OBJ_3(mw_later_obj, mw_later);
+static MP_DEFINE_CONST_FUN_OBJ_3(mw_after_obj, mw_after);
 
 static mp_obj_t mw_every(mp_obj_t a, mp_obj_t secs, mp_obj_t name) {
     return timer(a, secs, name, true);
@@ -800,7 +800,7 @@ static const mp_rom_map_elem_t globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_each), MP_ROM_PTR(&mw_each_obj) },
     { MP_ROM_QSTR(MP_QSTR_within), MP_ROM_PTR(&mw_within_obj) },
     { MP_ROM_QSTR(MP_QSTR_on), MP_ROM_PTR(&mw_on_obj) },
-    { MP_ROM_QSTR(MP_QSTR_later), MP_ROM_PTR(&mw_later_obj) },
+    { MP_ROM_QSTR(MP_QSTR_after), MP_ROM_PTR(&mw_after_obj) },
     { MP_ROM_QSTR(MP_QSTR_every), MP_ROM_PTR(&mw_every_obj) },
     { MP_ROM_QSTR(MP_QSTR_pause), MP_ROM_PTR(&mw_pause_obj) },
     { MP_ROM_QSTR(MP_QSTR_step), MP_ROM_PTR(&mw_step_obj) },

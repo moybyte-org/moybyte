@@ -327,7 +327,7 @@ def hurt(hunter):
     if hunter.lives > 0:
         hunter.down = True
         hunter.safe = SAFE_TIME
-        world.later(hunter, 0.7, "up")
+        world.after(hunter, 0.7, "up")
     elif players_left() == 0:
         # the game is over when everybody is out
         stage.mode = "over"

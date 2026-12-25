@@ -26,7 +26,7 @@ def _update(dt):
     for lift in world.each("lift"):
         if lift.x < 0 or lift.x > W - 16:
             lift.vx = -lift.vx
-    for shot in world.within(hero, 30, "shot"):
+    for shot in world.within(hero, "shot", 30):
         shot.vy += 2
     if hero.y > H:
         hero.x = 100

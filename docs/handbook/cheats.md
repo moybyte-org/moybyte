@@ -102,7 +102,7 @@ The word after the kind in `@on`:
 - `"bump"`: a wall stopped it, and which side
 - `"leave"`: it went off the edge (its kind says `leave="event"`)
 - `"press"`: a button
-- `"timer"`: a `world.later` or `world.every` is up
+- `"timer"`: a `world.after` or `world.every` is up
 - `"start"`: it is new
 - `"receive"`: somebody called `send`
 
@@ -114,11 +114,11 @@ The word after the kind in `@on`:
 
 ### Ask and tell
 - `world.each("coin")`: a loop over them all. `world.count("coin")`: how many
-- `world.nearest(a, "coin")`, `world.within(a, 40, "coin")`: who is close
+- `world.nearest(a, "coin")`, `world.within(a, "coin", 40)`: who is close
 - `touching(a, "bat")`: the one it touches, or `None`
 - `world.on_floor(a)`, `world.solid(x, y)`, `world.top(x, y)`, `world.cast(x, y, dx, dy)`: what is solid
 - `world.turn(a, 90)`, `world.forward(a, 8)`, `world.face(a, b)`: steer
-- `world.later(a, 2, "wake")`, `world.every(a, 1, "tick")`: timers
+- `world.after(a, 2, "wake")`, `world.every(a, 1, "tick")`: timers
 - `remove_actor(a)`, `move_actor(a, dx, dy)`, `send("go")`
 - `load_scene("level2")`: the things you placed in the *Scene* tab
 - `world.pause()`, `world.step()`, `world.reset()`: stop, one tick, start clean

@@ -53,7 +53,7 @@ def run(seed, ticks):
 
     @on("coin", "start")
     def born(self):
-        mw.later(self, 0.25, "hop")
+        mw.after(self, 0.25, "hop")
 
     @on("coin", "timer", "hop")
     def hop(self):
@@ -95,7 +95,7 @@ def run(seed, ticks):
                 mw.forward(h, 1.5)
         for c in mw.each("coin"):
             c.worth += 0.25
-            for h in mw.within(c, 12, "hero"):
+            for h in mw.within(c, "hero", 12):
                 mw.move(c, 1, -0.5)
             if c.worth > 40:
                 mw.remove(c)

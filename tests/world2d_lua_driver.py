@@ -22,7 +22,7 @@ function _update()
   s.vx = 300
   for shot in world.each("shot") do
     shot.worth = shot.worth + 0.5
-    for h in world.within(shot, 9, "hero") do seen = seen + 1 end
+    for h in world.within(shot, "hero", 9) do seen = seen + 1 end
     if shot.worth > 99 then break end
   end
   if world.nearest(hero, "shot", 50) then hero.hp = hero.hp + 1 end

@@ -28,7 +28,7 @@
 //   world_face(a, to), world_on_floor(a) -> i32
 //   world_count(kind, kind_n) -> i32
 //   world_each(kind, kind_n, out, cap) -> i32     the actors of a kind, or those
-//   world_within(a, r, kind, kind_n, out, cap)    within r pixels of a, in slot
+//   world_within(a, kind, kind_n, r, out, cap)    within r pixels of a, in slot
 //                                       -> i32    order at `out`, as many as fit;
 //                                                 how many there are
 //   world_touching(a, kind, kind_n) -> i32        the one a touches, or 0
@@ -39,7 +39,7 @@
 //                                                 same; the actor `skip` and the
 //                                                 kind `but` do not count
 //   world_top(x, y) -> f32                        the top edge of it, NaN for none
-//   world_later(a, secs, name, name_n)            a timer of a, or of MW_STAGE
+//   world_after(a, secs, name, name_n)            a timer of a, or of MW_STAGE
 //   world_every(a, secs, name, name_n)
 //   world_send(name, name_n), world_pause(on), world_step()
 //   world_draw(), world_boxes(on), world_log(on)
@@ -416,7 +416,7 @@ static int32_t mw_each(void *e, const uint8_t *kind, uint32_t kn, uint8_t *out, 
     return moy_world_walk(o.t->w, &k, mw_name(&b, kind, kn)) != 0 ? mw_refuse(&o) : mw_walk(&o, &k, out, cap);
 }
 
-static int32_t mw_within(void *e, int32_t a, float r, const uint8_t *kind, uint32_t kn, uint8_t *out, uint32_t cap)
+static int32_t mw_within(void *e, int32_t a, const uint8_t *kind, uint32_t kn, float r, uint8_t *out, uint32_t cap)
 {
     mw_t o;
     mw_name_t b;
@@ -511,7 +511,7 @@ static void mw_timer(void *e, int32_t a, float secs, const uint8_t *name, uint32
         mw_refuse(&o);
 }
 
-static void mw_later(void *e, int32_t a, float secs, const uint8_t *name, uint32_t n)
+static void mw_after(void *e, int32_t a, float secs, const uint8_t *name, uint32_t n)
 {
     mw_timer(e, a, secs, name, n, false);
 }
@@ -570,6 +570,7 @@ static int32_t mw_digest(void *e)
 
 // In strcmp order, as the others' tables are.
 static const NativeSymbol MX_WORLD[] = {
+    { "world_after", (void *)mw_after, "(if*~)", NULL },
     { "world_boxes", (void *)mw_boxes, "(i)", NULL },
     { "world_cast", (void *)mw_cast, "(ffff)i", NULL },
     { "world_count", (void *)mw_count, "(*~)i", NULL },
@@ -582,7 +583,6 @@ static const NativeSymbol MX_WORLD[] = {
     { "world_get", (void *)mw_get, "(ii)f", NULL },
     { "world_get_text", (void *)mw_get_text, "(ii*~)i", NULL },
     { "world_kind", (void *)mw_kind, "(*~*~)", NULL },
-    { "world_later", (void *)mw_later, "(if*~)", NULL },
     { "world_load_scene", (void *)mw_load_scene, "(*~*~)i", NULL },
     { "world_log", (void *)mw_log, "(i)", NULL },
     { "world_move", (void *)mw_move, "(iff)", NULL },
@@ -603,7 +603,7 @@ static const NativeSymbol MX_WORLD[] = {
     { "world_top", (void *)mw_top, "(ff)f", NULL },
     { "world_touching", (void *)mw_touching, "(i*~)i", NULL },
     { "world_turn", (void *)mw_turn, "(if)", NULL },
-    { "world_within", (void *)mw_within, "(if*~*~)i", NULL },
+    { "world_within", (void *)mw_within, "(i*~f*~)i", NULL },
 };
 
 // -- the tick -------------------------------------------------------------------

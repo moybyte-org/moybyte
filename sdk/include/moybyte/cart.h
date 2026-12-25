@@ -289,7 +289,7 @@ int32_t world_on_floor(world_actor_t a) MOYBYTE_WORLD(world_on_floor);
 // bytes hold; how many there are.
 int32_t world_count(const char *kind, uint32_t kind_n) MOYBYTE_WORLD(world_count);
 int32_t world_each(const char *kind, uint32_t kind_n, world_actor_t *out, uint32_t cap) MOYBYTE_WORLD(world_each);
-int32_t world_within(world_actor_t a, float r, const char *kind, uint32_t kind_n, world_actor_t *out,
+int32_t world_within(world_actor_t a, const char *kind, uint32_t kind_n, float r, world_actor_t *out,
                      uint32_t cap) MOYBYTE_WORLD(world_within);
 world_actor_t world_touching(world_actor_t a, const char *kind, uint32_t kind_n) MOYBYTE_WORLD(world_touching);
 int32_t world_overlap(world_actor_t a, world_actor_t b) MOYBYTE_WORLD(world_overlap);
@@ -304,7 +304,7 @@ world_actor_t world_solid(float x, float y, world_actor_t skip, const char *but,
 float world_top(float x, float y) MOYBYTE_WORLD(world_top);
 
 // A timer of `a` or of WORLD_STAGE, once or again and again.
-void world_later(world_actor_t a, float secs, const char *name, uint32_t name_n) MOYBYTE_WORLD(world_later);
+void world_after(world_actor_t a, float secs, const char *name, uint32_t name_n) MOYBYTE_WORLD(world_after);
 void world_every(world_actor_t a, float secs, const char *name, uint32_t name_n) MOYBYTE_WORLD(world_every);
 void world_send(const char *message, uint32_t message_n) MOYBYTE_WORLD(world_send);
 void world_pause(int32_t on) MOYBYTE_WORLD(world_pause);

@@ -127,7 +127,7 @@ void init(void) {
     world_on(7, S(""), S("press"), S("a"));
     world_on(8, S(""), S("timer"), S("tick"));
     world_on(9, S(""), S("receive"), S("bye"));
-    world_later(WORLD_STAGE, 0.05f, S("tick"));
+    world_after(WORLD_STAGE, 0.05f, S("tick"));
     world_log(1);
 }
 void update(float dt) {}

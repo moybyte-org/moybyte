@@ -450,7 +450,7 @@ static int l_each(lua_State *L) {
 static int l_within(lua_State *L) {
     moycore_world_t *t = self_of(L);
     moy_walk_t k;
-    return moy_world_walk_within(t->w, &k, arg_actor(L, 1), units(L, 2), text(L, 3)) != 0 ? refuse(L, t)
+    return moy_world_walk_within(t->w, &k, arg_actor(L, 1), units(L, 3), text(L, 2)) != 0 ? refuse(L, t)
                                                                                          : loop(L, t, &k);
 }
 
@@ -497,7 +497,7 @@ static int l_send(lua_State *L) {
     return moy_world_send(t->w, text(L, 1)) != 0 ? refuse(L, t) : 0;
 }
 
-static int l_later(lua_State *L) { return timer(L, false); }
+static int l_after(lua_State *L) { return timer(L, false); }
 static int l_every(lua_State *L) { return timer(L, true); }
 
 static int l_pause(lua_State *L) {
@@ -786,7 +786,7 @@ static const luaL_Reg WORLD[] = {
     { "kind", l_kind }, { "count", l_count }, { "nearest", l_nearest }, { "cast", l_cast },
     { "solid", l_solid }, { "top", l_top },
     { "on_floor", l_on_floor }, { "turn", l_turn }, { "forward", l_forward }, { "face", l_face },
-    { "later", l_later }, { "every", l_every }, { "pause", l_pause }, { "step", l_step },
+    { "after", l_after }, { "every", l_every }, { "pause", l_pause }, { "step", l_step },
     { "reset", l_reset }, { "log", l_log }, { "boxes", l_boxes }, { NULL, NULL },
 };
 static const luaL_Reg BARE[] = {

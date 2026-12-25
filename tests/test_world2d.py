@@ -95,7 +95,7 @@ def test_only_a_world_cart_gets_the_world_s_names(tmp_path):
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
     world = _names(ws)
     assert set(WORLD_VERBS) <= world and not set(WORLD_DROPS) & world
-    assert set(k for k in vars(ws.run.player.ns["world"])) == set(WORLD_TABLE)
+    assert set(vars(ws.run.player.ns["world"])) == set(WORLD_TABLE) | {"later"}   # after's old name
     ws = build_ws_with_cart(tmp_path / "plain", "def _draw():\n    cls(0)\n", type="game")
     plain = _names(ws)
     assert not set(WORLD_VERBS) & plain and set(WORLD_DROPS) <= plain
@@ -367,7 +367,7 @@ def test_a_lua_handler_s_error_and_log_have_its_line(tmp_path, capfd):
     ws, drv = lua_ws(tmp_path, '''world.kind("a", {})
 world.log(true)
 on("a", "start", function(self)
-  world.later(self, 0.05, "t")
+  world.after(self, 0.05, "t")
 end)
 on("a", "timer", "t", function(self)
   self.mana = 1

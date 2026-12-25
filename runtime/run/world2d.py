@@ -117,8 +117,9 @@ class WorldRun:
         (cart_verbs.WORLD_DROPS) out of it."""
         t = _Names()
         for k in ("kind", "each", "count", "nearest", "within", "cast", "solid", "top", "on_floor", "turn",
-                  "forward", "face", "later", "every", "pause", "step", "reset"):
+                  "forward", "face", "after", "every", "pause", "step", "reset"):
             setattr(t, k, getattr(_mw, k))
+        t.later = t.after       # v0.26's Harpoon Pop calls it so
         t.log = self.log
         t.boxes = self.boxes
         ns["world"] = t

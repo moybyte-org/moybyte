@@ -78,7 +78,7 @@ void init(void) {
 // where it is by then: the next hero after slot `last`.
 static world_actor_t near_after(world_actor_t c, int32_t last) {
     world_actor_t in[8];
-    int32_t n = world_within(c, 12, S("hero"), in, sizeof in);
+    int32_t n = world_within(c, S("hero"), 12, in, sizeof in);
     for (int32_t i = 0; i < n && i < 8; i++)
         if (world_slot(in[i]) > last) return in[i];
     return 0;
@@ -167,7 +167,7 @@ void world_event(int32_t id, world_actor_t self, int32_t with) {
         world_set(self, WORLD_Y, 8.5f);
         break;
     case COIN_START:
-        world_later(self, 0.25f, S("hop"));
+        world_after(self, 0.25f, S("hop"));
         break;
     case COIN_HOP:
         world_set(self, WORLD_VY, -60);

@@ -400,7 +400,7 @@ def each(kind):  # noqa: A002
     return _walked(o, k)
 
 
-def within(a, r, kind):  # noqa: A002
+def within(a, kind, r):  # noqa: A002
     o = _now()
     k = _Walk()
     if _lib().moy_world_walk_within(o.w, k, _handle(a), _units(r), _text(kind)) != 0:
@@ -430,7 +430,7 @@ def _timer(a, secs, name, every):
         _refuse(o)
 
 
-def later(a, secs, name):
+def after(a, secs, name):
     _timer(a, secs, name, False)
 
 
