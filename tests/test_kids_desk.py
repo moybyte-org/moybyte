@@ -288,7 +288,7 @@ def test_settings_rows_on_the_kids_desk_are_a_fingers(tmp_path, board):
     assert host.box("appearance")[3] == before
 
 
-def test_setup_offers_the_kids_desk_and_drops_make_where_the_desk_plays(tmp_path):
+def test_setup_offers_the_kids_desk_and_ends_on_moys_jump_played(tmp_path):
     ws, drv = _ws(tmp_path, "tdeck", setup=True)
     for _ in range(5):
         drv.frame(DT)
@@ -304,9 +304,13 @@ def test_setup_offers_the_kids_desk_and_drops_make_where_the_desk_plays(tmp_path
         eng.run(run)
         ui.commit(eng)
     kids(True)
-    assert ws.kids_desk and sl.setup.order[-1] == "kids" and setup_ui.s.where == "Step 6 of 6"
-    kids(False)
-    assert not ws.kids_desk and sl.setup.order[-1] == "make"
+    assert ws.kids_desk and sl.setup.order == order
+    eng.run(setup_ui.play)
+    ui.commit(eng)
+    for _ in range(5):
+        drv.frame(DT)
+    assert ws.screen == "desktop" and ws.cart["path"] == ws.home.starter()["path"]
+    assert not any(ws.carts.is_own(c) for c in ws.carts.all), "played, no copy made"
 
 
 def test_setup_on_the_desk_keeps_make_with_the_kids_desk(tmp_path):

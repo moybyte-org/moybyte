@@ -18,19 +18,19 @@ at a time:
   back on this step.
 - Kids desk: the kids desk's switch (`SettingsToggles.set_kids_desk`),
   applied at once, Settings' Grown-up desk its way back.
-- Make (where Moy's Jump is on the shelf, and not on a kids desk without
-  Editor Junior, which plays and does not make: `Home.makes`): the
-  hand-over, Moy's Jump's cover as the home shows it, and Make a game: the
-  kid's own copy of Moy's Jump (`Home.own_starter`) opened to
-  change (`Workstation.open_in_editor`: Editor Junior where the glass holds
-  it, the Editor else).
+- Make (where Moy's Jump is on the shelf): the hand-over, Moy's Jump's
+  cover as the home shows it, and, where the glass holds Editor Junior
+  (`Home.junior_here`), Make a game: the kid's own copy of it
+  (`Home.own_starter`) opened there. A handheld plays it (Play Moy's Jump),
+  and its line says a browser is where it is finished
+  (docs/design/boot_and_setup_2026-12.md §3.4).
 
 Each step is set as the home's details pane sets a card: its title in the
 title face, one dim line of why under it, and what it asks on a card of
 Settings' rows. Its foot is the step's count and one button, Next, which
 reads Skip while the step holds nothing new (no network joined, no name
 typed, no password set); Hello's is Start with Skip setup beside it, and
-Make's is Make a game with Not now. Back goes a step back, and on Hello
+Make's is Make a game, or Play Moy's Jump, with Not now. Back goes a step back, and on Hello
 leaves the setup. Every way out keeps what was given. A console
 asks it once: the `setup` row a new store's boot writes ("due",
 `moy_docs.mark_setup`) goes when the setup opens, so a setup that never
@@ -74,6 +74,7 @@ s = ui.state(
     named=False,
     pw_set=False,
     kids=False,
+    junior=False,               # the glass holds Editor Junior: Make makes, else it plays
     moy=ui.IMAGE,
     jump_pic=ui.IMAGE,
 )
@@ -94,7 +95,7 @@ def _steps(sl):
         if sl.row_index("password") is not None:
             out.append("password")
     out.append("kids")
-    if ws.home.starter() is not None and ws.home.makes():
+    if ws.home.starter() is not None:
         out.append("make")
     return out
 
@@ -114,7 +115,7 @@ def _go(step):
         s.named = False
         ui.focus("name")
     elif step == "make":
-        ui.focus("make")            # Enter, A or the trackball's click makes it
+        ui.focus("make" if s.junior else "play")    # Enter, A or the trackball's click makes it
     else:
         ui.focus("next")            # Enter, A or the trackball's click goes on
 
@@ -183,6 +184,7 @@ def opened():
     sl = _sl()
     s.name_hint = _ssh.default_name()
     s.kids = sl.ws.kids_desk
+    s.junior = sl.ws.home.junior_here()
     cart = sl.ws.home.starter()
     if cart is not None:
         s.jump_pic = ui.image.cart(cart["path"])
@@ -274,13 +276,18 @@ def make():
     sl.setup_done(None if own is None else lambda: ws.open_in_editor(own))
 
 
-def kids_set():
-    """The kids desk's switch: applied at once, and the steps after it
-    those the desk it chose takes (a kids desk without Junior has no Make)."""
+def play():
+    """Moy's Jump itself played, picked on the home it ends on."""
     sl = _sl()
-    sl.ws.toggles.set_kids_desk(s.kids)
-    sl.setup.order = _steps(sl)
-    _go("kids")
+    ws = sl.ws
+    cart = ws.home.starter()
+    ws.home.select_cart(cart)
+    sl.setup_done(lambda: ws.open(cart))
+
+
+def kids_set():
+    """The kids desk's switch, applied at once."""
+    _sl().ws.toggles.set_kids_desk(s.kids)
 
 
 ui.hook("opened", opened)
@@ -294,6 +301,7 @@ ui.action("use_theme", "Use", use_theme, takes="row")
 ui.action("wifi_open", "Choose a network", wifi_open)
 ui.action("password_open", "Choose a password", password_open)
 ui.action("make", "Make a game", make)
+ui.action("play", "Play Moy's Jump", play)
 
 
 def _foot(label, kind="normal", skip=False):
@@ -365,13 +373,16 @@ def kids():
 def make_step():
     with ui.group("", gap="{@desk?8:6}"):
         ui.picture(image="jump_pic", side="{@desk?120:64}")
-        ui.label("Make a game", face="title")
+        ui.label("{junior?Make a game:Moy's Jump}", face="title")
         ui.label("Moy's Jump is not finished. Change it, then play it.", tone="dim", face="ui",
-                 wrap="word")
+                 wrap="word", shown="junior")
+        ui.label("This game is not finished. Play it here. Finish it in a browser on a computer.",
+                 tone="dim", face="ui", wrap="word", shown="!junior")
     with ui.foot():
         ui.label("{where}", tone="dim")
         ui.button("next", label="Not now")
-        ui.button("make", kind="primary")
+        ui.button("make", kind="primary", shown="junior")
+        ui.button("play", kind="primary", shown="!junior")
 
 
 def setup_page():

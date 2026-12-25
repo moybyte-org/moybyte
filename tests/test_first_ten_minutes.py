@@ -28,7 +28,7 @@ fixed by one rule ("A pressed -> jump") in three picks; Play, the gap
 jumped and Level 3 reached, the rule saved in the copy and the built-in
 as it shipped. The T-Deck's 320x240 handheld tier walks the same setup by
 its trackball and keyboard, and the CoreS3's by its gamepad alone, each to
-the copy in the full Editor, where Moy is made faster by touch (his
+Moy's Jump played as it ships; quit, its card's Change opens the copy in the full Editor, where Moy is made faster by touch (his
 walk's 2 made a 4) and played. Every step's taps,
 keys and frames and its smallest control as drawn (in mm of glass; the
 desk's title-strip buttons hit wider than they draw, `_strip_button_hit`)
@@ -149,7 +149,9 @@ TAPS = {
         "name the console": (0, 12),      # the name, Enter
         "skip the password": (0, 1),      # Enter on Skip
         "keep the full desk": (0, 1),     # Enter on Skip
-        "make a game": (0, 1),            # Enter on Make a game
+        "play moy's jump": (0, 2),        # Enter on Play Moy's Jump; Right held
+        "quit": (0, 5),                   # Mic, down to Quit, Enter
+        "change moy's jump": (0, 1),      # C on its card
         "make Moy faster": (4, 0),        # the moy tab, its walk twice, the 4
         "play it": (1, 0),                # the Editor's Play
     },
@@ -161,7 +163,9 @@ TAPS = {
         "name the console": (0, 1),       # Start, the keyboard's Enter
         "skip the password": (0, 1),      # A on Skip
         "keep the full desk": (0, 1),     # A on Skip
-        "make a game": (0, 1),            # A on Make a game
+        "play moy's jump": (0, 2),        # A on Play Moy's Jump; right held
+        "quit": (0, 5),                   # Start, down to Quit, A
+        "change moy's jump": (1, 1),      # X, the menu's Change
         "make Moy faster": (4, 0),
         "play it": (1, 0),
     },
@@ -410,6 +414,14 @@ class Journey:
         self.drv.hold(name, True, source="pad")
         self.frame()
         self.drv.hold(name, False, source="pad")
+        self.frame()
+        self._step[2] += 1
+
+    def super(self):
+        """The T-Deck's Mic key tapped."""
+        self.drv.set_mods(mi.SUPER)
+        self.frame()
+        self.drv.set_mods(0)
         self.frame()
         self._step[2] += 1
 
@@ -762,9 +774,10 @@ def _handheld(j):
     bar, by the stops focus walks: the T-Deck Plus's trackball and keyboard
     (`tdeck`), or the CoreS3's gamepad alone (`pad`), which skips the Wi-Fi
     and keeps the default name (its on-screen keyboard's Enter), the steps
-    a pad can skip with one press. Its hand-over is the kid's copy of Moy's Jump in the full
-    Editor (Junior is the big screens', docs/junior_learning_2026-12.md
-    Q11), and the first make there is `_moy_faster`'s."""
+    a pad can skip with one press. Its hand-over plays Moy's Jump, to the
+    gap that ends the unfinished game; Change on its card then opens the
+    kid's copy in the full Editor (Junior is the big screens',
+    docs/junior_learning_2026-12.md Q11), where `_moy_faster` is."""
     ws = j.ws
     sl = ws.settings_layer
     sub = sl._sub
@@ -830,10 +843,44 @@ def _handheld(j):
     j.until(lambda: setup_ui.s.step == "make", "the Make step")
     assert not ws.kids_desk
 
-    j.step("make a game")
-    j.walk(sub.focused, "make", up, "Make a game")
-    j.seen(*j.setup("make", "Make a game"))
+    j.step("play moy's jump")
+    j.walk(sub.focused, "play", up, "Play Moy's Jump")
+    j.seen(*j.setup("play", "Play Moy's Jump"))
     press()
+    j.until(lambda: ws.screen == "desktop" and ws.run.player.ns.get("level") == 0,
+            "Level 1 full screen")
+    assert ws.cart["path"] == ws.home.starter()["path"], "the built-in, no copy made"
+    ns = ws.run.player.ns
+    if pad:
+        j.drv.hold("right", True, source="pad")
+    else:
+        j.drv.key_down(mi.KEY_RIGHT)
+    j._step[2] += 1
+    j.until(lambda: ns["level"] == 1, "Level 2, the gap", limit=300)
+    if pad:
+        j.drv.hold("right", False, source="pad")
+    else:
+        j.drv.key_up(mi.KEY_RIGHT)
+
+    j.step("quit")
+    if pad:
+        j.pad("start")
+    else:
+        j.super()
+    j.until(lambda: ws.pause.open, "the pause menu")
+    for _ in range(3):
+        j.pad("down") if pad else j.key(mi.KEY_DOWN)
+    press()
+    j.until(lambda: ws.screen == "launcher", "the home")
+    assert ws.launcher.selected()["title"] == "Moy's Jump", "its card, where it was left"
+
+    j.step("change moy's jump")
+    if pad:
+        j.pad("x")
+        j.until(lambda: ws.menu_ui._host.box("Change") is not None, "the card's menu")
+        j.tap(*j.menu_row("Change"))
+    else:
+        j.key(ord("c"))
     j.until(lambda: ws.screen == "menu" and ws.cart.get("title") == JUMP_COPY, "the Editor")
     _own_jump(ws)
     assert not ws.editor_app.junior, "a handheld makes in the full Editor"

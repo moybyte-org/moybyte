@@ -257,8 +257,8 @@ Moy's Jump's score is its one counter, drawn as it always was.
   starter ships with no jump at all: the jump is the first thing a child
   adds, at Level 2. The six levels after Level 1 each lack one idea; those
   six are the challenges and earn the stars.
-- **On a board without Junior** (the handhelds, whose first make is the full
-  Editor) the cart plays the same. A handheld's copy is "supposed to be
+- **On a board without Junior** (the handhelds) the cart plays the same, and
+  the setup ends on playing it (`setup_ui.play`). A handheld's copy is "supposed to be
   edited in the browser" (owner, 2026-12-01, Q11): the browser console's
   Junior finishes it, with the hints and stars. The full Editor's Blocks tab
   can fix its levels too, with no hints and no stars.
@@ -758,7 +758,9 @@ child is stuck.
   over the gap. This H3 replaces #129's.
 - **H4** (Play) takes Moy over the gap. Then the first-run record is done,
   and Junior's level hints carry the ladder from Level 3.
-- **On a handheld** #129's first make is the full Editor, where H3 adds the
+- **On a handheld** the setup ends on the built-in played
+  (`docs/design/boot_and_setup_2026-12.md` §3.4). Its Change opens the
+  child's copy in the full Editor, where H3 adds the
   jump's block (`if btnp("a"): jump(3, "a")`) in the Blocks tab, and the browser
   console's Junior carries the rest of the ladder (Q11, Q12).
 
