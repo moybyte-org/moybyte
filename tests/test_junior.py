@@ -2806,6 +2806,123 @@ def test_every_page_lays_out_in_a_window_of_any_size(junior, size, tab, touch):
         assert "mrule" in kinds
 
 
+@pytest.fixture
+def crowded(junior):
+    """The least window, and a game with more triggers than it shows: a
+    counter each for eighteen of the sheet's pictures."""
+    ws, drv = junior
+    win = ws.wm.windows["menu"]
+    if win.saved is not None:
+        ws.wm.toggle_max(win)
+    ws.wm.resize_window(win, 1, 1)
+    j = _j(ws)
+    _frames(ws, drv)
+    j.tap(("page", R.LEVEL))
+    for k in range(18):
+        j.pick = {"kind": "cpic", "strip": -2, "tile": -1}
+        j.tap(("cpicked", j.counter_pictures()[0]))
+        j.pick = None
+    j.tap(("page", "moy"))
+    _frames(ws, drv)
+    return ws, drv
+
+
+def _cards_seen(ws):
+    j = _j(ws)
+    return [(r, t) for r, t in j._targets if t[0] == "pick"]
+
+
+def test_a_picker_with_more_tiles_than_fit_keeps_in_the_page_and_scrolls(crowded):
+    ws, drv = crowded
+    j = _j(ws)
+    j.tap(("rule", -1, -1))
+    _frames(ws, drv)
+    legal = [("pick", k) for k in j.legal()]
+    lay = ws.editor_desk._drew_in
+    seen = _cards_seen(ws)
+    for (x, y, w, h), t in seen:
+        assert lay.cy <= y and y + h <= lay.cy + lay.ch, (t, y, h)
+    assert [t for _r, t in seen] == legal[:len(seen)] and len(seen) < len(legal)
+    assert seen[-1][0][3] < seen[0][0][3], "half of the next row says there is more"
+    _shot(ws, "cards-scroll")
+    # a drag up brings the last ones, and picks nothing
+    ox, oy = ws.editor_desk._origin()
+    x, y, w, h = seen[-1][0]
+    drv.touch(ox + x + 5, oy + y + 5)
+    drv.frame(DT)
+    for k in range(1, 12):
+        drv.touch_drag(ox + x + 5, oy + y + 5 - 40 * k)
+        drv.frame(DT)
+    drv.touch_up()
+    _frames(ws, drv, 2)
+    assert j.pick is not None and _cards_seen(ws)[-1][1] == legal[-1]
+    # a held card says its word where the card stands now
+    r = [r for r, t in _cards_seen(ws) if t == legal[-1]][0]
+    drv.touch(ox + r[0] + 9, oy + r[1] + 9)
+    drv.frame(DT)
+    j._press = (j._press[0], j._press[1], j._press[2] - 5000)
+    drv.frame(DT)
+    assert j.held == (r, j.word_of(legal[-1]))
+    drv.touch_up()
+    _frames(ws, drv, 2)
+    n = len(j.strips())
+    _tap(ws, drv, lambda t: t == legal[-1])
+    assert j.pick is None and len(j.strips()) == n + 1
+
+
+def test_the_keys_scroll_the_cards_to_the_one_they_are_on(crowded):
+    ws, drv = crowded
+    j = _j(ws)
+    drv.press("down")
+    _frames(ws, drv, 2)
+    j._focus_on(("rule", -1, -1))
+    assert _walk(ws, drv, "a")[0] == "pick"
+    legal = [("pick", k) for k in j.legal()]
+    for _ in range(9):
+        at = _walk(ws, drv, "down")
+        r, c = j.focus
+        assert (j._rows[r][c][0], at) in _cards_seen(ws), "the focused card is whole"
+        assert j._rows[r][c][0][3] == 64
+    assert legal.index(at) >= len(legal) - 7
+    for _ in range(9):
+        at = _walk(ws, drv, "up")
+    assert legal.index(at) < 7
+
+
+def test_the_wheel_scrolls_the_cards_a_row_a_notch(crowded):
+    ws, drv = crowded
+    j = _j(ws)
+    j.tap(("rule", -1, -1))
+    _frames(ws, drv)
+    drv.wheel(0, 1)
+    _frames(ws, drv, 2)
+    assert j.cards_view.offset == 74 and j.pick is not None
+    drv.wheel(0, -1)
+    _frames(ws, drv, 2)
+    assert j.cards_view.offset == 0
+
+
+def test_the_hints_card_is_in_view_as_the_picker_opens_and_the_hand_keeps_to_its_edge(
+        crowded, monkeypatch):
+    ws, drv = crowded
+    j = _j(ws)
+    j.tap(("rule", -1, -1))
+    last = ("pick", j.legal()[-1])
+    j.pick = None
+    _frames(ws, drv, 2)
+    monkeypatch.setattr(j.hints, "path", lambda: [lambda t: t == last])
+    j.tap(("rule", -1, -1))
+    _frames(ws, drv, 2)
+    rect, ring = j.hints.pointed()
+    assert ring and rect[3] == 64
+    j.cards_view.offset = 0
+    _frames(ws, drv, 2)
+    rect, _ring = j.hints.pointed()
+    x, y, w, h = j.cards_view.view
+    assert rect[1] == y + h and rect[3] == 0
+    assert j._at(rect[0] + 5, rect[1])[0] != last, "the edge is no card"
+
+
 @pytest.mark.parametrize("size", [None, (860, 500), (1, 1)])
 def test_moys_hand_points_on_every_tab_with_the_game_beside_it_or_not(junior, monkeypatch, size):
     ws, drv = junior

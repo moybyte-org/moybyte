@@ -1180,16 +1180,7 @@ class Small(PageHost, Layer):
             th = j.th
             r = (g, g, w, h)
             k = t[0]
-            if k == "pick":
-                if R.action_info(t[1]) is not None:
-                    j._act(cv, th, t[1], None, r, 1, words=False)
-                else:
-                    j._when(cv, th, t[1], r, 1, words=False)
-                if t == cur:
-                    cv.rrect(0, 0, w, h, 12, None, th["value"], 3)
-            elif k == "ready":
-                j.musicview().ready_face(cv, th, t[1], r, j.pick["cur"], 1)
-            elif k == "level":
+            if k == "level":
                 self._level_face(cv, j, t[1], w, h, t == cur)
             elif k == "dropl":
                 cv.rrect(0, 0, w, h, 8, th["surface_alt"], th["danger"], 2)
@@ -1201,17 +1192,8 @@ class Small(PageHost, Layer):
                     j.kinds().tab_look(cv, th, t[1], r)
                 else:
                     j.kinds().look(cv, th, t[1], r, f)
-            elif k == "clip":
-                j.musicview().clip_face(cv, th, t[1], r, j.pick["cur"], 1)
             else:
-                on = t == cur
-                cv.rrect(0, 0, w, h, 8, j.plate(on)[0],
-                         j.plate(on)[1], 1)
-                if k == "num":
-                    j._dots(cv, t[1], 0, h // 2 - (2 if t[1] <= 5 else 0), w, j.plate(on)[2], 1)
-                else:
-                    z = min(w, h) // 12
-                    j._tile_sprite(cv, t[1], (w - 8 * z) // 2, (h - 8 * z) // 2, z)
+                j.card(cv, th, t, r, 1, t == cur)
             if hand:
                 self._point(cv, (0, 0, w, h))
         return draw

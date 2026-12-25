@@ -417,6 +417,9 @@ Play); Junior's sheet opens from `···` only.
   hints**.
 - Only **the rule tiles and strips, the paint picture, the map grid, the beat
   strip, and Moy's hand** are Junior's own drawing.
+- **The big page's rail stays drawn by Junior** (2026-12-25): the keys walk
+  the rail, the page and the game by where things stand, so a rail of its own
+  elements would pass them between two systems and still draw every button.
 
 **Needs small-screen work:**
 - **`runtime/editors/junior_hints.py`:** must target tiles inside full-screen

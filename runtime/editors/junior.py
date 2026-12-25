@@ -223,6 +223,8 @@ class Junior:
         self._targets = []          # (rect, target) the last draw placed, top last
         self._rows = []             # the focus stops, a row a list of (rect, target)
         self.strips_view = _ui.ScrollRegion()   # the page's strips, a strip a step
+        self.cards_view = _ui.ScrollRegion()    # the open picker's cards
+        self._carded = None         # the picker its last cards were
         self._run_owed = False      # the frame's playtest asked to start again
         self.level = 0              # the level the frame plays and the Map shows
         self._seen = None           # the run's `level` when last read (`_follow`)
@@ -1112,17 +1114,17 @@ class Junior:
 
     def _swiped(self, px, py, down):
         """Whether the press slides Rules: across, the long row it began on;
-        up and down, the strips where they are more than fit."""
+        up and down, the strips, or an open picker's cards, where they are
+        more than fit."""
         s = self._swipe
         if s is None:
             fx, fy = self._from
             dx, dy = abs(px - fx), abs(py - fy)
-            if not down or self.tab != "rules" or self.pick is not None \
-                    or max(dx, dy) < DRAG * self.u:
+            if not down or self.tab != "rules" or max(dx, dy) < DRAG * self.u:
                 return False
-            sv = self.strips_view
-            for sv in (self._sliding if dx >= dy else
-                       (sv,) if sv.content > sv.view[3] else ()):
+            sv = self.strips_view if self.pick is None else self.cards_view
+            for sv in (self._sliding if dx >= dy and self.pick is None else
+                       (sv,) if dy > dx and sv.content > sv.view[3] else ()):
                 x, y, w, h = sv.view
                 if x <= fx < x + w and y <= fy < y + h:
                     break
@@ -1324,6 +1326,14 @@ class Junior:
             self._akey = None
             self.tap(ak[0])
             self.ws.mark_dirty()
+            return True
+        wy = getattr(i, "wheel_y", 0) or 0
+        if wy and self.tab == "rules":              # a row a notch
+            sv, row = (self.strips_view, STRIP_H + STRIP_GAP) if self.pick is None else \
+                (self.cards_view, CELL + CELL_GAP)
+            if sv.content > sv.view[3]:
+                sv.scroll_by(wy * row * self.u)
+                self.ws.mark_dirty()
             return True
         if self.page_keys(i, self.tap):
             return True
@@ -2153,6 +2163,32 @@ class Junior:
         if t is not None:
             self._tile_sprite(cv, t, x, y, s)
 
+    def card(self, cv, th, t, r, u, on=False):
+        """A picker's card in `r`, lit where it is what is there now (`on`):
+        a rule's tile, a number, a counter's picture or a sound."""
+        k = t[0]
+        x, y, w, h = r
+        if k == "pick":
+            if R.action_info(t[1]) is not None:
+                self._act(cv, th, t[1], None, r, u, words=False)
+            else:
+                self._when(cv, th, t[1], r, u, words=False)
+            if on:
+                cv.rrect(x, y, w, h, 12 * u, None, th["value"], 3 * u)
+        elif k == "ready":
+            self.musicview().ready_face(cv, th, t[1], r, self.pick["cur"], u)
+        elif k == "clip":
+            self.musicview().clip_face(cv, th, t[1], r, self.pick["cur"], u)
+        else:
+            fill, edge, ink = self.plate(on)
+            cv.rrect(x, y, w, h, 12 * u, fill, edge, 2 * u)
+            if k == "num":
+                self._dots(cv, t[1], x, y + h // 2 - (2 * u if t[1] <= 5 else 0), w,
+                           ink if on else self.tint(R.MOVE)[1], u)
+            else:
+                z = min(w, h) // 12
+                self._tile_sprite(cv, t[1], x + (w - 8 * z) // 2, y + (h - 8 * z) // 2, z)
+
     def bin_tile(self, cv, th, r, u, row):
         """A picker's bin, a focus stop of `row`: a cell for the tile it was
         opened from, or two cells for the whole rule, a little rule beside
@@ -2743,8 +2779,8 @@ class Junior:
         picker under a number tile."""
         self._wh = h
         p = self.pick
-        rows = self._rows
-        del rows[1:]                    # the picker's stops replace the page's
+        del self._rows[1:]              # the picker's stops replace the page's
+        self.cards_view.content = 0     # its cards', where it has them
         if p["kind"] == "move":
             self._move_panel(cv, th, x, y, w, u)
             return
@@ -2755,65 +2791,72 @@ class Junior:
         if p["kind"] in ("num", "cnum"):
             self._numbers(cv, th, x, y, w, h, nx, u)
             return
-        if p["kind"] == "cpic":
-            self._pictures(cv, th, x, y, w, nx, u)
-            return
         if p["kind"] == "snd":
             px, py, _pw, _ph = self._panel(cv, th, x, y, w, 296 * u, nx, u)
             self.musicview().sounds(cv, th, px, py, u, p["cur"])
             return
-        trig = self.picks_trigger()
-        keys = self.legal()
+        C = CELL * u
+        G = CELL_GAP * u
+        per = max(2, min(PER_ROW, (w - 24 * u + G) // (C + G)))
+        if p["kind"] == "cpic":
+            ts = [("cpicked", t) for t in self.counter_pictures()]
+            h = min(h, 3 * (C + G) + C // 2 + 24 * u)
+        else:
+            ts = [("pick", key) for key in self.legal()]
         bins = self.bin_of()
-        n = len(keys) + bins
-        C = CELL * u
-        G = CELL_GAP * u
-        per = max(2, min(PER_ROW, (w - 24 * u + G) // (C + G)))
-        nrows = (n + per - 1) // per
-        ph = nrows * (C + G) - G + 24 * u
-        px, py, pw, _ph = self._panel(cv, th, x, y, w, ph, nx, u)
-        row = []
-        for k, key in enumerate(keys):
-            col, rr = k % per, k // per
-            r = (px + 12 * u + col * (C + G), py + 12 * u + rr * (C + G), C, C)
-            if trig:
-                self._when(cv, th, key, r, u, words=False)
-            else:
-                self._act(cv, th, key, None, r, u, words=False)
-            self._target(r, ("pick", key), row)
-            if col == per - 1:
-                rows.append(row)
-                row = []
-        if bins:
-            r = (px + 12 * u + (per - bins) * (C + G), py + 12 * u + (nrows - 1) * (C + G),
-                 bins * (C + G) - G, C)
-            self.bin_tile(cv, th, r, u, row)
-        if row:
-            rows.append(row)
-
-    def _pictures(self, cv, th, x, y, w, nx, u):
-        """A new counter's pictures (`counter_pictures`), three rows at
-        most, each its sheet tile big."""
-        C = CELL * u
-        G = CELL_GAP * u
-        per = max(2, min(PER_ROW, (w - 24 * u + G) // (C + G)))
-        pics = self.counter_pictures()[:3 * per]
-        nrows = max(1, (len(pics) + per - 1) // per)
-        ph = nrows * (C + G) - G + 24 * u
+        ph = max(1, -(-(len(ts) + bins) // per)) * (C + G) - G + 24 * u
+        high = -(-len(ts) // per) * (C + G) - G
+        if ph > h:                      # they scroll, half of the next row showing, over the bin
+            foot = 24 * u + (C + G if bins else 0)
+            high = (h - foot - C // 2) // (C + G) * (C + G) + C // 2
+            ph = high + foot
         px, py, _pw, _ph = self._panel(cv, th, x, y, w, ph, nx, u)
-        rows = self._rows
-        row = []
-        for k, t in enumerate(pics):
-            col, rr = k % per, k // per
-            r = (px + 12 * u + col * (C + G), py + 12 * u + rr * (C + G), C, C)
-            cv.rrect(r[0], r[1], C, C, 12 * u, th["surface_alt"], th["border"], 2 * u)
-            self._tile_sprite(cv, t, r[0] + (C - 40 * u) // 2, r[1] + (C - 40 * u) // 2, 5 * u)
-            self._target(r, ("cpicked", t), row)
-            if col == per - 1:
-                rows.append(row)
+        px += 12 * u
+        row = self._cards(cv, th, ts, None, (px, py + 12 * u, w - 20 * u, high), per, C, G, u)
+        if bins:
+            if len(row) + bins > per:
                 row = []
-        if row:
-            rows.append(row)
+                self._rows.append(row)
+            self.bin_tile(cv, th, (px + (per - bins) * (C + G), py + ph - 12 * u - C,
+                                   bins * (C + G) - G, C), u, row)
+
+    def _cards(self, cv, th, ts, cur, view, per, C, G, u):
+        """A picker's cards, targets `ts` of which `cur` is lit, `per` to a
+        row, `C` a side and `G` apart, in `view`: more than it holds scroll,
+        to the card the keys are on and, as the picker opens, to the hint's
+        or what is there now. Each row is a row of focus stops; the last."""
+        x, y, w, h = view
+        sv = self.cards_view
+        sv.set(view, -(-len(ts) // per) * (C + G) - G)
+        hinted = self.hints.pointed([(t, t) for t in ts])
+        hinted = None if hinted is None else hinted[0]
+        see = self._see
+        if self.pick is not self._carded:
+            self._carded = self.pick
+            sv.offset = 0
+            see = self._current() if hinted is None else hinted
+        if see in ts:
+            sv.scroll_to_show(ts.index(see) // per * (C + G), C)
+        more = sv.content > h
+        if more:
+            cv.clip(x - 4 * u, y, w, h)
+        row = []
+        for k, t in enumerate(ts):
+            if k % per == 0:
+                row = []
+                self._rows.append(row)
+            r = (x + k % per * (C + G), y + k // per * (C + G) - sv.offset, C, C)
+            row.append((r, t))
+            top, foot = max(r[1], y), min(r[1] + C, y + h)
+            if foot > top:
+                self.card(cv, th, t, r, u, t == cur)
+                self._target((r[0], top, C, foot - top), t)
+            elif t == hinted:           # out of view: the hand at the edge it is past
+                self._target((r[0], y if r[1] < y else y + h, C, 0), t)
+        if more:
+            cv.clip()
+            sv.draw_bar(cv, th)
+        return row
 
     def _carried(self, cv, th, u):
         """The stamp a drag carries, under the finger, and the drawers' tabs
@@ -2912,25 +2955,12 @@ class Junior:
                   k, th["selection_ink"])
         gx = nb[0] + nb[2] + 12 * u
         _f, edge, _i = self.tint(R.MOVE)
-        rows = self._rows
-        row = []
-        for v in range(p["lo"], p["hi"] + 1):
-            i = v - p["lo"]
-            rr, col = divmod(i, 5)
-            r = (gx + col * (C + G), py + 16 * u + rr * (C + G), C, C)
-            on = v == p["cur"]
-            cv.rrect(r[0], r[1], r[2], r[3], 12 * u, self.plate(on)[0],
-                     self.plate(on)[1], 2 * u)
-            self._dots(cv, v, r[0], r[1] + C // 2 - (2 * u if v <= 5 else 0), C,
-                       th["selection_ink"] if on else edge, u)
-            self._target(r, ("num", v), row)
-            if col == 4 and v < p["hi"]:
-                rows.append(row)
-                row = []
+        ts = [("num", v) for v in range(p["lo"], p["hi"] + 1)]
+        row = self._cards(cv, th, ts, ("num", p["cur"]), (gx, py + 16 * u, 5 * (C + G), ph - 32 * u),
+                          5, C, G, u)
         tall = self.bin_of()                        # "reaches n": its rule's
         self.bin_tile(cv, th, (gx + 5 * (C + G), py + 16 * u + (nrows - tall) * (C + G), C,
                                tall * (C + G) - G), u, row)
-        rows.append(row)
 
     def _sprout(self, cv, r, s):
         x, y = r[0] + (r[2] - 8 * s) // 2, r[1] + (r[3] - 8 * s) // 2
