@@ -242,7 +242,8 @@ Moy's Jump's score is its one counter, drawn as it always was.
   cart, owner 2026-12-01): the game a child plays first and the game they
   finish. It is seeded where it is today, on every board, because it is
   #129's first play everywhere (owner, 2026-12-01, Q11). Its manifest opens
-  it in Junior; Games lists it to play, and Make lists it first among the
+  it in Junior; no Delete takes it (`CartManager.deletable`: Get Carts alone
+  removes it and brings it back); Games lists it to play, and Make lists it first among the
   Junior starters. Picking it in Make makes the child's own copy (#129's R6),
   and the built-in stays as it shipped.
 - **Its description,** which a grown-up reads on its card in Games and in

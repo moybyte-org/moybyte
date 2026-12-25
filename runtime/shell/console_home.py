@@ -28,6 +28,7 @@ from chrome import NAMES
 import scheduler as _scheduler
 import cron as _cron
 import moy_carts as _moy_carts
+from cart_manager import STARTER
 from moy_store_base import needs_why as _needs_why
 from player_fit import touches as _touches
 import layout_base as _lb
@@ -73,8 +74,6 @@ def _with_cron(rec, json):
 # pictures (the spec's "Photos"), and the Handbook (owner, 2026-12-12), which
 # opens there on Start here (`ConsoleSpine.open_app`).
 KIDS_APPS = ("artwork", "jukebox", "myart", "handbook")
-# The setup's first make, a copy of Moy's Jump (docs/junior_learning_2026-12.md).
-STARTER = "moybyte.moys_jump.moy"
 # The shipped apps (their folders) Apps offers Look inside on, as it offers
 # Change on the user's own: Calc, the pilot of shipped apps a user makes
 # their own (#452).
