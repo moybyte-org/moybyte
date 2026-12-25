@@ -19,7 +19,7 @@ Decided on 2026-12-25 and done at API level 24, so in no table below:
 | `list` in Lua and a compiled cart | `list_files`, Python's name for it |
 | `world.later(s, fn)` | `world.after(s, fn)`, as `moybyte.after` and `ui.after` |
 | `world.within(a, r, kind)` | `world.within(a, kind, r)`, as `world.nearest` |
-| `net` `on_net` | gone: `players()` with `moybyte.lobby()`, and a port, `moybyte.dev_open("net")` |
+| `net` `on_net` | gone: `players()` with `moybyte.lobby()`, and a port, `moybyte.dev_open("net", "port=7")` |
 | `wifi`, Python's | gone: `moybyte.http` |
 | `moybyte.menuitem` in Python and Lua | gone: `menuitem`. A compiled cart keeps it, its rows chosen by number |
 | what Python's `pmem(slot, value)` answered | nothing, as in Lua and a compiled cart |
@@ -127,7 +127,7 @@ The `moybyte` module:
 | `moybyte.sha256` `moybyte.hmac_sha256` `moybyte.aes_gcm_seal` `moybyte.aes_gcm_open` `moybyte.aes_ctr` `moybyte.aes_ccm_seal` `moybyte.aes_ccm_open` `moybyte.x25519` `moybyte.ed25519_public` `moybyte.ed25519_sign` `moybyte.ed25519_verify` | keep | |
 | `moybyte.key_make` `moybyte.key_public` `moybyte.key_shared` | keep | Python's and Lua's; a published app holds its keys by them. A compiled app has `moybyte.x25519` |
 | `moybyte.http` `moybyte.mic` `moybyte.lora` `moybyte.ble` `moybyte.usb` `moybyte.midi` `moybyte.camera` `moybyte.leds` `moybyte.media` `moybyte.lease` | keep | Python's objects over the devices |
-| `moybyte.dev_open` `moybyte.dev_close` `moybyte.dev_read` `moybyte.dev_write` `moybyte.dev_xfer` `moybyte.dev_set` `moybyte.dev_get` | keep | the same devices by handle, for Lua and compiled code |
+| `moybyte.dev_open` `moybyte.dev_close` `moybyte.dev_read` `moybyte.dev_write` `moybyte.dev_xfer` `moybyte.dev_set` `moybyte.dev_get` | keep | the same devices by handle, for Lua and compiled code; Python opens a `net` port |
 | `moybyte.status_show` `moybyte.status_state` `moybyte.status_panel` `moybyte.status_remove` | keep | no Python name, and no published app uses them |
 
 The permissions:

@@ -309,9 +309,10 @@ API_LEVEL = 24
 # world cart's names (cart_verbs.WORLD_VERBS); level 22 a game's UI tree pages
 # (ui.skin, ui.items, a page's world=, back= and rect=, in Python and Lua);
 # level 24 the world's after and within(a, kind, r), list_files on every front
-# (moy-spec format level 6), and the names that went (cart_verbs.GONE).
+# (moy-spec format level 6), Python's moybyte.dev_* on a net port, and the
+# names that went (cart_verbs.GONE).
 API_FROZEN = True
-# API fingerprint: level 24 sha256 434bd1b7cfb033f7bd73cbbf9e5fcb53b15c7558ac337ff23f568ea5b57ca17a
+# API fingerprint: level 24 sha256 574bff945b94e0ac27d5ce2674465ed69b2c0d996b222a6891f4d48a4e7c0420
 API_LOWEST = 1
 
 

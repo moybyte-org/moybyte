@@ -70,8 +70,8 @@ CART_VERBS = (
 
 # Names the console had and what to use instead: what a cart that still says
 # one is told, on the console (gone_text) and by `moy app check`.
-_FRIEND = ("players() and moybyte.lobby() play with a friend, and in Lua "
-           "moybyte.dev_open(\"net\") sends messages")
+_FRIEND = ("players() and moybyte.lobby() play with a friend, and "
+           "moybyte.dev_open(\"net\", \"port=7\") sends messages")
 GONE = {
     "net": _FRIEND, "on_net": _FRIEND, "wifi": "moybyte.http reaches the internet",
     "list": "a cart's files are list_files()",

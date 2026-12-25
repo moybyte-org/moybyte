@@ -100,6 +100,27 @@ def aes_gcm_open(*args: Any, **kwargs: Any) -> Any:
 def x25519(*args: Any, **kwargs: Any) -> Any:
     """moybyte.x25519(secret: bytes, peer: bytes): the row moybyte.x25519"""
 
+def dev_open(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.dev_open(name: str, cfg: str?): the row moybyte.dev_open; needs lease or http or lora or mic or ble or usb or midi or camera or media or media:url or leds or pins or multiplayer"""
+
+def dev_close(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.dev_close(h: int): the row moybyte.dev_close; needs lease or http or lora or mic or ble or usb or midi or camera or media or media:url or leds or pins or multiplayer"""
+
+def dev_read(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.dev_read(h: int): the row moybyte.dev_read; needs lease or http or lora or mic or ble or usb or midi or camera or media or media:url or leds or pins or multiplayer"""
+
+def dev_write(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.dev_write(h: int, data: bytes): the row moybyte.dev_write; needs lease or http or lora or mic or ble or usb or midi or camera or media or media:url or leds or pins or multiplayer"""
+
+def dev_xfer(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.dev_xfer(h: int, data: bytes): the row moybyte.dev_xfer; needs lease or http or lora or mic or ble or usb or midi or camera or media or media:url or leds or pins or multiplayer"""
+
+def dev_set(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.dev_set(h: int, cfg: str): the row moybyte.dev_set; needs lease or http or lora or mic or ble or usb or midi or camera or media or media:url or leds or pins or multiplayer"""
+
+def dev_get(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.dev_get(h: int, what: str): the row moybyte.dev_get; needs lease or http or lora or mic or ble or usb or midi or camera or media or media:url or leds or pins or multiplayer"""
+
 def ed25519_public(*args: Any, **kwargs: Any) -> Any:
     """moybyte.ed25519_public(secret: bytes): the row moybyte.ed25519_public"""
 

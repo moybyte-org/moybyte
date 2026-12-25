@@ -60,8 +60,9 @@ ROW_FIELDS = {"name", "kind", "server", "perm", "grant", "in", "ret", "how", "do
               "u", "example", "lua_ret", "lua_in", "lua_enum", "out_shape", "object", "py_sig"}
 ELF_FIELDS = {"hdr", "c", "va", "glibc", "fail", "noreturn", "u"}
 # The Python faces a row's Lua names stand beside where Python holds its
-# service as objects, not the row's verbs (a row's py_face): the device faces
-# (moybyte.lease, moybyte.lora, ...) and the status item (moybyte.status).
+# service as objects (a row's py_face): the device faces (moybyte.lease,
+# moybyte.lora, ...; its own names for the row are the `net` port's alone)
+# and the status item (moybyte.status).
 PY_FACES = ("devices", "status")
 PERM_FIELDS = {"perm", "grants", "prompt", "needs", "py", "doc", "tiers", "spec"}
 # A row's argument rule (u): one token a kernel parameter. A row the door
@@ -190,9 +191,9 @@ def py_twin(r):
     task, and, for a door row, the console call where the kernel has none
     (the door's). A Lua program, whose calls are the VM's already, holds the
     console call itself. A Lua tier's own form of the row (lua_own) is no
-    twin."""
+    twin, nor is Python's (py_face)."""
     return (r.get("server") == "c" and r.get("how") == "here" and not r.get("lua_own")
-            and bool(r.get("py")) and role_of(r) == "moybyte")
+            and bool(r.get("py")) and not r.get("py_face") and role_of(r) == "moybyte")
 
 
 def wasi_rows(src):

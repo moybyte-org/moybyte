@@ -13,7 +13,7 @@
 #   _Net                     net: the radio link's messages on a port
 """Leases and device APIs by handle: what a compiled program (a wasm app, a
 WASI program, an ELF module) and a Lua program hold where a Python program
-holds an object
+holds an object, but for `net`, which every program opens by handle
 (docs/os_2026-11/hardware.md section 4). The rows are native/os_calls.json's
 `moybyte.dev_*`. The kernel's handle table serves every lease -- gpio<n>,
 pins, uart<n>, spi<n>, i2c, pwm<n> and adc<n> -- and the device APIs lora,
@@ -30,6 +30,9 @@ APIs are served here, by the door's Python half as the calling process
   xfer(h, bytes, into) -> n a write, then a read, as one transfer
   set(h, cfg) -> 0          configured again
   get(h, what) -> int       one number
+
+Python's `moybyte.dev_*` are the same words over `net` alone (`python`), a
+refusal raised as OSError.
 
 `cfg` is words `key=value`, a value a number (0x.. too) or a name; an
 address, a UUID, a name and bytes (in hex) stay text. What each handle
@@ -312,58 +315,100 @@ def _mine(pid, h):
     return hd
 
 
-def _run(fn):
+def _run(fn, *args):
     try:
-        return fn()
+        return fn(*args)
     except Exception as exc:  # noqa: BLE001 -- every refusal is a code
         return _code(exc)
 
 
+def _open(pid, name, cfg):
+    c = words(cfg)
+    dev = _DEVICES.get(name)
+    if dev is None:
+        raise OSError(EINVAL, "no device %s" % name)
+    _need(pid, name)
+    if name in _ONE and any(type(x) is dev for x in HANDLES.get(pid, {}).values()):
+        raise OSError(EBUSY, "%s is open" % name)
+    hd = dev(pid, c) if dev is _Net else dev(c)
+    h = _NEXT[0]
+    _NEXT[0] += 1
+    HANDLES.setdefault(pid, {})[h] = hd
+    return h
+
+
+def _close(pid, h):
+    hd = _mine(pid, h)
+    del HANDLES[pid][h]
+    hd.close(pid)
+    return 0
+
+
+def _read(pid, h, cap):
+    return _mine(pid, h).read(cap)
+
+
+def _write(pid, h, data):
+    return _mine(pid, h).write(bytes(data))
+
+
+def _xfer(pid, h, data, cap):
+    return _mine(pid, h).xfer(bytes(data), cap)
+
+
+def _set(pid, h, cfg):
+    _mine(pid, h).set(words(cfg))
+    return 0
+
+
+def _get(pid, h, what):
+    return int(_mine(pid, h).get(what))
+
+
 def open(pid, name, cfg=None):  # noqa: A001 -- the row's verb
     """Handle `h` > 0 on `name` for process `pid`, or a code."""
-    def go():
-        c = words(cfg)
-        dev = _DEVICES.get(name)
-        if dev is None:
-            raise OSError(EINVAL, "no device %s" % name)
-        _need(pid, name)
-        if name in _ONE and any(type(x) is dev for x in HANDLES.get(pid, {}).values()):
-            raise OSError(EBUSY, "%s is open" % name)
-        hd = dev(pid, c) if dev is _Net else dev(c)
-        h = _NEXT[0]
-        _NEXT[0] += 1
-        HANDLES.setdefault(pid, {})[h] = hd
-        return h
-    return _run(go)
+    return _run(_open, pid, name, cfg)
 
 
 def close(pid, h):
-    def go():
-        hd = _mine(pid, h)
-        del HANDLES[pid][h]
-        hd.close(pid)
-        return 0
-    return _run(go)
+    return _run(_close, pid, h)
 
 
 def read(pid, h, cap):
-    return _run(lambda: _mine(pid, h).read(cap))
+    return _run(_read, pid, h, cap)
 
 
 def write(pid, h, data):
-    return _run(lambda: _mine(pid, h).write(bytes(data)))
+    return _run(_write, pid, h, data)
 
 
 def xfer(pid, h, data, cap):
-    return _run(lambda: _mine(pid, h).xfer(bytes(data), cap))
+    return _run(_xfer, pid, h, data, cap)
 
 
 def set(pid, h, cfg):  # noqa: A001 -- the row's verb
-    return _run(lambda: _mine(pid, h).set(words(cfg)))
+    return _run(_set, pid, h, cfg)
 
 
 def get(pid, h, what):
-    return _run(lambda: int(_mine(pid, h).get(what)))
+    return _run(_get, pid, h, what)
+
+
+_VERBS = {"open": _open, "close": _close, "read": _read, "write": _write, "xfer": _xfer,
+          "set": _set, "get": _get}
+
+
+def python(verb, h, *args):
+    """`moybyte.dev_<verb>` from the calling Python process: the row's value,
+    a refusal its OSError. `net` alone opens by handle there: every other
+    device and every lease is an object Python holds."""
+    if verb == "open" and h != "net":
+        raise OSError(EINVAL, 'only "net" opens by handle in Python: a device is '
+                              "moybyte.<name>, a lease moybyte.lease(name)")
+    r = _VERBS[verb](_moybyte._pid(), h, *args)
+    if verb == "read" and r == FULL:
+        raise OSError(ENOSPC, "no room for the next record")
+    return r
 
 
 def sweep(pid):

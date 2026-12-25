@@ -352,6 +352,8 @@ def _cart(tmp_path, files, api=None):
     ({"main.lua": "function _init() sfx(1, 0, 4, 2) end\n"}, 1),
     ({"main.py": "def _init():\n    list_files()\n    world.every(stage, 1, 'x')\n"}, 1),
     ({"main.lua": "function _init() list_files('saves/') end\n"}, 24),
+    ({"main.py": "import moybyte\nh = moybyte.dev_open('net', 'port=7')\n"}, 24),
+    ({"main.lua": "h = moybyte.dev_open('net', 'port=7')\n"}, 1),
     ({"main.py": "def _init():\n    world.after(stage, 1, 'x')\n"}, 24),
     ({"main.lua": "for a in world.within(b, 'coin', 9) do end\n"}, 24),
     ({"src/main.c": "int n = moy_list_files(p, 6, 0, b, 64);\n"}, 24),
