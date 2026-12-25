@@ -3297,8 +3297,8 @@ static void flow_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k,
 static void place_at(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row,
                      const int32_t r[4]);
 
-// A split's cell `g`: a switch whose shown case is one node is that node, laid out as if it stood there.
-static int cell_node(uit_t *e, int g)
+// A split's cell `g`: a switch whose shown case is one node, shown, is that node, laid out as if it stood there.
+static int cell_node(uit_t *e, int g, int model, int row)
 {
     while (NODE(g)->kind == UIT_SWITCH) {
         int cs = uit_case_of(e, g), one = -1, n = 0;
@@ -3306,7 +3306,7 @@ static int cell_node(uit_t *e, int g)
             KIDS(cs, k)
             one = k, n++;
         }
-        if (n != 1)
+        if (n != 1 || !uit_shown(e, one, model, row))
             return g;
         g = one;
     }
@@ -3335,7 +3335,7 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
     int kids[SPLIT_CELLS], nk = 0;
     KIDS(k, g)
     if (nk < SPLIT_CELLS && uit_shown(e, g, model, row))
-        kids[nk++] = cell_node(e, g);
+        kids[nk++] = cell_node(e, g, model, row);
     int32_t over = 0;
     if (across)
         fit_spans(e, c, s, kids, nk, model, row, spans, nz, r[3]);
@@ -3409,7 +3409,9 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
             continue;
         }
         char sid[UIT_ID_MAX + 1];
-        snprintf(sid, sizeof sid, "split %s %d", uit_str(e, N->key), i);
+        // each case of a switch in its cell keeps a place of its own
+        snprintf(sid, sizeof sid, NODE(g)->parent == k ? "split %s %d" : "split %s %d.%d", uit_str(e, N->key),
+                 i, g - k);
         if (NODE(g)->lit == 1) {        // look="card": its card's plate behind the cell
             moy_ui_api_at(c, cell[0], cell[1], cell[2], cell[3]);
             moy_ui_api_card_at(c, s);
