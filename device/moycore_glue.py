@@ -1024,6 +1024,9 @@ class CartFrame:
     # A frame's bytes a pixel at most: 1 for a run whose every frame is blit's
     # indices, so its scratch is half a direct-colour one's (WasmRun).
     bpp = 2
+    # The bytes a frame of the game's own size asked the front for
+    # (desktop_spine._front_binder): None until the run's first bind.
+    wide = None
 
     def __init__(self, w, h):
         self.w = w
@@ -1154,13 +1157,18 @@ class CartFrame:
         is all that holds the game from here on, and hand the scratch back."""
         if self._scratch is None:
             return
+        self.still(comp)
+        self._write()
+        self._free()
+
+    @staticmethod
+    def still(comp):
+        """Nothing reads the scratch any more."""
         for name in ("fold_fence", "snap_fence", "frame_fence",
                      "disarm_scale_fold"):
             fn = getattr(comp, name, None)
             if fn is not None:
                 fn()
-        self._write()
-        self._free()
 
     def drop(self):
         """The run never started: the scratch nothing has read goes."""

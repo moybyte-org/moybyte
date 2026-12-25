@@ -119,7 +119,7 @@ def test_the_api_is_frozen_at_level_24_with_the_image_verbs():
     the OS row moybyte.match_digest; level 20 a module's "heap"; level 21
     menuitem (format level 5) and the 2D event world; level 22 a
     game's UI tree pages; level 23 a module's "heaps"; level 24 the world's after and within, list_files on
-    every front (format level 6) and the names that went."""
+    every front (format level 6), cfg("wide_frames") and the names that went."""
     assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (24, True)
     assert "read_only" in moy_store_base.VENDOR_FIELDS
     assert "modules" in moy_store_base.VENDOR_FIELDS

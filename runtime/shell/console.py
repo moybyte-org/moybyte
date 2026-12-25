@@ -910,6 +910,10 @@ class Workstation:
         # the compositor a VM-free game's run is the loop's foreground on. None
         # on the host and the browser, which keep the console's frame.
         self.front_bind = None
+        # Whether a frame of the run's own size, larger than that compositor's
+        # copy, gave the run back (desktop_spine._front_binder); None where no
+        # front scales such a frame.
+        self.front_wider = None
         # The pads that come and go on a board (device/wire_input.PadWatch),
         # read once a frame; None on the host and the browser, whose pads
         # join through the page's events.

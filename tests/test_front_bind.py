@@ -20,6 +20,7 @@ launcher an earlier play left there.
 import ctypes
 import os
 import shutil
+from types import SimpleNamespace
 
 import pytest
 
@@ -260,6 +261,68 @@ def test_the_glass_a_bind_keeps_is_this_plays(tmp_path, mp, shape):
     assert pl.front and mp.front_live(), "the second play did not take the front"
     for _comp, _g, _f, bands in glass.binds[n:]:
         assert bands == want, "a bind kept the glass an earlier frame left"
+
+
+@pytest.mark.parametrize("room", (True, False))
+def test_a_frame_past_the_scratch_gets_its_room_at_the_next_bind(room):
+    """A game's own frame larger than the run's copy gives the run back with
+    the bytes it takes (moy_glass.front_want): the next bind hands the front
+    a copy that large, or, where there is none to be had, the one it had. A
+    run that shows none never asks for more, and the next run starts small."""
+    import desktop_spine
+    asked, binds, want = [], [], [0]
+
+    def front_want(begins):
+        n, want[0] = want[0], 0
+        return 0 if begins else n
+
+    def scratch(cf, w, h, n=0):
+        asked.append(n)
+        return None if n and not room else bytearray(max(n, 1000))
+
+    glass = SimpleNamespace(front=lambda comp, g, fr: binds.append(len(fr)) or True,
+                            front_want=front_want)
+    game = SimpleNamespace(_buf=b"", w=320, h=240)
+    ws = SimpleNamespace(run=None, tpad=SimpleNamespace(shows=lambda: False),
+                         wm=SimpleNamespace(play_viewport=lambda fold: (0, 0, 2), mode="console"),
+                         theme_colors={}, perf=SimpleNamespace(perf_push=lambda *a, **k: None))
+    comp = SimpleNamespace(_fbs=(1, 2, 3))
+    sc = SimpleNamespace(frame_scratch=scratch, bezel_wire=lambda: 0)
+
+    def run():
+        ws.run = SimpleNamespace(canvas=game, cart_frame=SimpleNamespace(
+            wide=None, still=lambda comp: None))
+
+    bind = desktop_spine._front_binder(ws, comp, game, sc, glass, None)
+    want[0] = 5000                      # what an earlier run left
+    run()
+    assert bind() and binds == [1000] and not ws.front_wider()
+    want[0] = 5000
+    assert ws.front_wider() and not ws.front_wider()
+    assert bind() and binds[1:] == [5000 if room else 1000]
+    assert bind() and binds[2:] == [5000 if room else 1000]     # after a pause: kept
+    assert asked == ([0, 5000, 5000] if room else [0, 5000, 0, 0])
+    run()
+    assert bind() and binds[3:] == [1000]
+    comp._fbs = (1, 2)
+    desktop_spine._front_binder(ws, comp, game, sc, glass, None)
+    assert ws.front_wider is None, "a board with two buffers scales none itself"
+
+
+@pytest.mark.parametrize("shape", ("320x240", "p4"))
+def test_a_front_given_back_for_room_is_asked_for_it_and_taken_again(tmp_path, mp, shape):
+    """With the touch pad beside the game (the P4) and with none."""
+    ws, drv, _glass = _console(shape, tmp_path, mp)
+    open_cart(ws, "Bullet Storm")
+    assert _until_front(ws, drv).front and mp.front_live()
+    assert ws.tpad.shows() == (shape == "p4")
+    asked = []
+    ws.front_wider = lambda: asked.append(1) or True
+    assert mp.front_back()
+    assert mp.front_frame(33, 33333) == -1
+    drv.frame(DT)
+    assert asked == [1], "the room was never asked for"
+    assert _until_front(ws, drv, 12).front and mp.front_live()
 
 
 def test_what_a_run_in_front_asks_for_takes_its_frame_from_the_kernel(tmp_path, mp):
