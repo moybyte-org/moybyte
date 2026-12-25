@@ -494,10 +494,11 @@ def _verbs():
         input.cart_quit = True
 
     def pmem_fn(index, value=None):
-        # TIC-80 pmem(i[, v]): read pmem(i) -> int, write pmem(i, v) -> persists.
-        if pmem is None:
-            return 0
-        return pmem.cell(index, value)
+        # pmem(i) -> int; pmem(i, v) persists v and answers nothing.
+        if value is None:
+            return 0 if pmem is None else pmem.cell(index)
+        if pmem is not None:
+            pmem.cell(index, value)
 
     # The cart's files (moy-spec SPEC.md 9.1): `files` is the run's
     # moycore.CartFiles (native/moycore/moycore_files.h); with none, a host

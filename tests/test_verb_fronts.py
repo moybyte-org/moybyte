@@ -798,8 +798,6 @@ def test_a_step_is_the_same_on_every_front(played, at):
             continue
         if verb == "load_scene":        # the compiled import answers the count alone
             assert len(said["python"]) == said.pop("wasm", len(said["python"])), call
-        if verb == "pmem" and len(call) == 3:
-            said.pop("python")          # it answers the value too, which no document says
         if len({json.dumps(v) for v in said.values()}) != 1:
             wrong.append((call, said))
     assert not wrong, "\n".join(map(str, wrong))
