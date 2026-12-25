@@ -7,7 +7,8 @@ at a time:
   Appearance draws its cards (`appearance_app.theme_card`), and Day or
   Night where the theme has both. A card puts its theme on at once.
 - Wi-Fi (where the console has a radio): the connection, and Choose a
-  network, which opens Settings' own Wi-Fi page over this one; a join
+  network, which opens Settings' own Wi-Fi page over this one, titled with
+  the step (`SetupPage.title`); a join
   there brings the setup back on this step.
 - Name (where something can type): the console's name, Settings' Name, its
   default the hint; Enter keeps it and goes on.
@@ -102,7 +103,8 @@ def _go(step):
     sl = _sl()
     order = sl.setup.order
     s.step = step
-    s.where = "Step %d of %d" % (order.index(step) + 1, len(order))
+    sl.setup.at = order.index(step)
+    s.where = "Step %d of %d" % (sl.setup.at + 1, len(order))
     if step == "look":
         _fill_look(sl)
     elif step == "password":
@@ -386,6 +388,7 @@ class SetupPage:
     def __init__(self, sl, host, damage):
         self.sl = sl
         self.order = ["hello"]
+        self.at = 0                     # the step shown, in `order`
         self.pics = {}
         self.engine = uitree_app.hosted_page(setup_page, host, damage, env=sl)
         self.got = {}                   # what `poll` offered the page last
@@ -402,6 +405,11 @@ class SetupPage:
         over, the page lets everything go, its store and its theme cards'
         pictures (`Engine.forget`), and an open again builds it afresh."""
         self.engine.forget()
+
+    def title(self):
+        """The title of a page the setup opened (Wi-Fi, the password): the
+        step it is, whose foot that page covers."""
+        return "Set up \xb7 %d of %d" % (self.at + 1, len(self.order))
 
     def back(self):
         """Settings' back on this page: a step back, False on the first."""

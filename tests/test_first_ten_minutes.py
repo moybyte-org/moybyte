@@ -506,6 +506,7 @@ def _first_ten_minutes(j):
     j.step("join wi-fi")
     j.tap(*j.setup("wifi_open", "Choose a network"))
     j.until(lambda: sl.page == "wifi", "Settings' Wi-Fi page")
+    assert sl.back_title == "Set up \xb7 3 of 7", "the setup's step, on the page it opened"
     j.until(lambda: list(sl.wifi.engine.s._v["nets"]), "the networks")
     j.frame(2)
     j.tap(*j.network(WIFI))
