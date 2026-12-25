@@ -368,3 +368,8 @@ CONFIG_MDNS_TASK_STACK_SIZE=3072
 CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH=y
 CONFIG_RINGBUF_PLACE_FUNCTIONS_INTO_FLASH=y
 CONFIG_LIBC_LOCKS_PLACE_IN_IRAM=n
+
+# Who makes each block of internal SRAM, for the memory checks
+# (native/moy_kernel/moy_kmem_who.c): two hooks that return at once until a
+# test asks.
+CONFIG_HEAP_USE_HOOKS=y

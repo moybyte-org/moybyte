@@ -228,6 +228,28 @@ free run does not shrink, and what the later rounds make again and keep stays
 within a pinned, reasoned list that only shrinks. A failure names each new
 survivor by type and the path that holds it.
 
+**G7, what a driver makes: THE SPLITTERS** (`native/moy_kernel/moy_kmem.h`).
+The ledger and G1 to G6 see our own blocks. ESP-IDF's and FreeRTOS's -- a
+semaphore, a timer, a task, a driver's tables -- are internal SRAM no
+`moy_kalloc` makes, and one made after the boot and kept lands wherever the
+heap has room at that moment: under a run's or a radio's memory it halves the
+largest free block until the next boot, with next to nothing lost.
+
+- **Static, `tests/test_mem_ratchet.py`'s `MAKERS`**: each file that calls a
+  maker of such a block says when it is made (at the boot, or a test's word) or
+  names the call that gives it back, which must be in the file. A lasting
+  semaphore takes static memory (`xSemaphoreCreateMutexStatic`), a lasting
+  timer is made at the boot. It reads our own C, not what ESP-IDF makes inside
+  a call, nor whether a line's word is true.
+- **On glass, `tests/glass/test_split.py`**: each thing that starts late is
+  started with the main heap squeezed, let go, stopped and started again, and
+  the largest free block may end short by no more than the row still holds.
+  The rows share one boot. The session's own boot is read first, once every
+  other check has run: a block made since the boot between two large free
+  pieces fails, unless its call is pinned there with its reason. A failure
+  names each block by size, time, task and call, read from the heap's own hooks
+  (`moy_kmem_who.c`), so a driver's block is named as ours is.
+
 ## 7. The Python gc heap
 
 A diagnosis track, not a mechanism. The lifetimes are the same, but nothing

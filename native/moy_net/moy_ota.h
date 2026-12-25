@@ -277,6 +277,7 @@ int moy_conn_alive(void *conn);
 // while one is armed moves it. A no-op where the image has no timer task (the
 // host, the browser), whose pool is reaped as it is next used.
 void moy_net_reap_after(uint32_t ms);
+int moy_net_reap_ready(void);      // its timer made, 1 (a board's)
 
 // -- the updater ----------------------------------------------------------------------
 

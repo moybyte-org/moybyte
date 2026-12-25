@@ -894,8 +894,9 @@ int moy_conn_alive(void *conn) {
     return select(c->fd + 1, &r, NULL, NULL, &tv) == 0;
 }
 
-// The pool's reaper: one timer, made at its first arming, whose callback runs
-// on the esp_timer task. Armed under the pool's lock, so one task makes it.
+// The pool's reaper: one timer, whose callback runs on the esp_timer task.
+// Made at the boot (moy_wifi_reserve), where its block splits no free run, or
+// at its first arming, under the pool's lock.
 #include "esp_timer.h"
 static esp_timer_handle_t s_reap;
 
@@ -904,13 +905,19 @@ static void reap(void *arg) {
     moy_httpc_pool_reap();
 }
 
-void moy_net_reap_after(uint32_t ms) {
+int moy_net_reap_ready(void) {
     if (s_reap == NULL) {
         const esp_timer_create_args_t a = {.callback = reap, .name = "moy_httpc"};
         if (esp_timer_create(&a, &s_reap) != ESP_OK) {
             s_reap = NULL;
-            return;
         }
+    }
+    return s_reap != NULL;
+}
+
+void moy_net_reap_after(uint32_t ms) {
+    if (!moy_net_reap_ready()) {
+        return;
     }
     esp_timer_stop(s_reap);
     esp_timer_start_once(s_reap, (uint64_t)ms * 1000u);

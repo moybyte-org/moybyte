@@ -483,3 +483,8 @@ CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=y
 # here. What a hub's devices do at a full-speed upstream is moy_usb.h's THE
 # BUS.
 CONFIG_USB_HOST_HUBS_SUPPORTED=y
+
+# Who makes each block of internal SRAM, for the memory checks
+# (native/moy_kernel/moy_kmem_who.c): two hooks that return at once until a
+# test asks.
+CONFIG_HEAP_USE_HOOKS=y

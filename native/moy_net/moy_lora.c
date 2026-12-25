@@ -103,8 +103,9 @@ static int radio_lock(void) {
         }
     }
     #ifdef LORA_BOARD
-    if (R->mx == NULL && (R->mx = xSemaphoreCreateMutex()) == NULL) {
-        return -1;
+    if (R->mx == NULL) {
+        static StaticSemaphore_t mx;    // no heap block made in mid session
+        R->mx = xSemaphoreCreateMutexStatic(&mx);
     }
     xSemaphoreTake(R->mx, portMAX_DELAY);
     #endif
