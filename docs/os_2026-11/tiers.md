@@ -82,9 +82,9 @@ costs are #227's.
   (`native/moy_elf/UPSTREAM.md`). A module resolves **no** symbol by name:
   its calls into the OS are the table's slots by ordinal
   (`native/moy_elf/README.md`, the module ABI).
-- **The table** (sketch below): rows appended, never changed or removed; a retired
-  row keeps its slot and answers through a **typed** stub (one `ENOSYS` stub
-  is unsound with the P4's hard-float returns). A module records the table
+- **The table** (sketch below): rows appended, never changed; a row no
+  published module calls may go, its slot staying (`gone` in the source) and
+  answering `ENOSYS`. A module records the table
   version and its highest row; a module built for a newer table is refused as
   "console needs an update". Every struct that crosses the table carries a
   version (`moy_event_t`, a lease's cfg).
@@ -226,7 +226,7 @@ lane on either core: `native/moy_elf/moy_os.h`'s `moy_os_caps_t`).
 typedef struct {
     uint32_t version;     // bumped on every append; never on anything else
     uint32_t rows;
-    void    *fn[];        // row i is the same prototype forever; retired -> a typed stub
+    void    *fn[];        // row i is the same prototype forever; a gone one answers ENOSYS
 } moy_os_table_t;
 ```
 

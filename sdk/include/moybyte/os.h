@@ -810,7 +810,7 @@ static inline int32_t moy_match_digest(int32_t ticks, int32_t digest) {
 typedef struct {
     uint32_t version;     // bumped on every append; never on anything else
     uint32_t rows;
-    void *fn[];           // row i is the same prototype forever; retired -> a typed stub
+    void *fn[];           // row i is the same prototype forever; a gone one answers ENOSYS
 } moy_os_table_t;
 
 int moy_log(int level, const char *text);

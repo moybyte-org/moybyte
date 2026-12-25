@@ -327,8 +327,8 @@ ELF = {
     142: ('moy_match_digest', ()),
 }
 
-# the ordinals of the retired rows, which no module built now calls
-RETIRED = (38, 39, 40, 119, 120, 126)
+# the ordinals whose rows are gone
+GONE = (38, 39, 40, 119, 120, 126)
 
 # the names a Python app reaches
 PY = {

@@ -4,8 +4,7 @@
 // name that calls the table's row by its ordinal. Built once per row
 // (-DMOY_OS_ONLY=<row>) into libmoyos.a, so a module links only the rows it
 // calls, and each records its ordinal in the non-loaded section .moy.rows,
-// which the loader reads to refuse a module that needs a newer console. A
-// retired row has none: a module built now cannot call it.
+// which the loader reads to refuse a module that needs a newer console.
 
 #define _DEFAULT_SOURCE 1
 #define _GNU_SOURCE 1
@@ -423,12 +422,6 @@ int moy_term_size(int *cols, int *rows)
     return ((moy_os_fn_moy_term_size *)__moy_os->fn[37])(cols, rows);
 }
 #endif
-
-// 38 moy_timer_every: retired 2026-11-08
-
-// 39 moy_timer_cancel: retired 2026-11-08
-
-// 40 moy_events: retired 2026-11-08
 
 #if MOY_OS_ROW(41)
 #include <sys/mman.h>
@@ -1217,10 +1210,6 @@ int moy_present(const void *px, size_t n)
 }
 #endif
 
-// 119 moy_ui_pull: retired 2026-11-24
-
-// 120 moy_ui_font_pull: retired 2026-11-24
-
 #if MOY_OS_ROW(121)
 #include "moybyte/os.h"
 typedef int32_t moy_os_fn_moy_aes_ctr(const void *key, size_t key_len, const void *data, size_t data_len, void *text, size_t text_cap);
@@ -1270,8 +1259,6 @@ int32_t moy_clock(int32_t local)
     return ((moy_os_fn_moy_clock *)__moy_os->fn[125])(local);
 }
 #endif
-
-// 126 moy_ui_tell: retired 2026-11-24
 
 #if MOY_OS_ROW(127)
 #include "moybyte/os.h"

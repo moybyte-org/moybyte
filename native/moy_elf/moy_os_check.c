@@ -576,18 +576,6 @@ static int u_check_118(const moy_u_space_t *u, const void *px, size_t n) {
     return U_BUF(px, u_n((size_t)n, 1), MOY_U_R);
 }
 
-// 119 moy_ui_pull
-_Static_assert(U_REGS(uint32_t) + U_REGS(void *) + U_REGS(size_t) <= 7, "moy_ui_pull's registers");
-static int u_check_119(const moy_u_space_t *u, uint32_t have, void *buf, size_t cap) {
-    return U_BUF(buf, u_n((size_t)cap, 1), MOY_U_W);
-}
-
-// 120 moy_ui_font_pull
-_Static_assert(U_REGS(uint32_t) + U_REGS(uint32_t) + U_REGS(void *) + U_REGS(size_t) <= 7, "moy_ui_font_pull's registers");
-static int u_check_120(const moy_u_space_t *u, uint32_t gen, uint32_t font, void *buf, size_t cap) {
-    return U_BUF0(buf, u_n((size_t)cap, 1), MOY_U_W);
-}
-
 // 121 moy_aes_ctr
 _Static_assert(U_REGS(const void *) + U_REGS(size_t) + U_REGS(const void *) + U_REGS(size_t) + U_REGS(void *) + U_REGS(size_t) <= 7, "moy_aes_ctr's registers");
 static int u_check_121(const moy_u_space_t *u, const void *key, size_t key_len, const void *data, size_t data_len, void *text, size_t text_cap) {
@@ -769,8 +757,6 @@ int moy_os_check(const moy_u_space_t *u, uint32_t row, const uint32_t *a) {
     case 115: fn = (u_check_fn *)(void *)u_check_115; break;
     case 117: fn = (u_check_fn *)(void *)u_check_117; break;
     case 118: fn = (u_check_fn *)(void *)u_check_118; break;
-    case 119: fn = (u_check_fn *)(void *)u_check_119; break;
-    case 120: fn = (u_check_fn *)(void *)u_check_120; break;
     case 121: fn = (u_check_fn *)(void *)u_check_121; break;
     case 122: fn = (u_check_fn *)(void *)u_check_122; break;
     case 123: fn = (u_check_fn *)(void *)u_check_123; break;

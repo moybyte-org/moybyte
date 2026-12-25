@@ -13,7 +13,7 @@ from .wasi import wasi_import
 TABLE_T = """typedef struct {
     uint32_t version;     // bumped on every append; never on anything else
     uint32_t rows;
-    void *fn[];           // row i is the same prototype forever; retired -> a typed stub
+    void *fn[];           // row i is the same prototype forever; a gone one answers ENOSYS
 } moy_os_table_t;"""
 
 
@@ -30,8 +30,8 @@ def gen_kernel_h(table):
     rows = table["rows"]
     o = [HEAD,
          "// The OS function table's ordinals (docs/os_2026-11/tiers.md section 1): row i\n"
-         "// is the same prototype forever, appended never changed, a retired one\n"
-         "// answering through a typed stub. A module records the rows it calls\n"
+         "// is the same prototype forever, appended never changed; one that is gone\n"
+         "// keeps its slot, which answers ENOSYS. A module records the rows it calls\n"
          "// (sdk/src/moyos_stubs.c); one that calls a row past MOY_OS_ROWS is refused.\n",
          "#ifndef MOY_OS_TABLE_H", "#define MOY_OS_TABLE_H", "",
          "#include <stdint.h>", "",
@@ -40,6 +40,8 @@ def gen_kernel_h(table):
          TABLE_T, "",
          "enum {"]
     for i, r in enumerate(rows):
+        if r.get("gone"):
+            continue
         o.append("    MOY_OS_ROW_%s = %d," % (ident(r["name"]), i))
     o += ["};", "",
           "extern const moy_os_table_t moy_os_table;",
@@ -83,7 +85,7 @@ def gen_rows_h(table):
           "int32_t moy_os_call(uint32_t row, int how, const moy_os_arg_t *a, int n, void *out,",
           "                    size_t cap);", ""]
     for r in rows:
-        if r.get("retired"):
+        if r.get("gone"):
             continue
         attr = " __attribute__((noreturn))" if r.get("noreturn") else ""
         o.append("%s%s;" % (kernel_proto(r), attr))
@@ -134,29 +136,16 @@ def gen_kernel_c(table):
     o = [HEAD, '#include "moy_platform.h"', "", "#include <errno.h>", "#include <stddef.h>", "",
          '#include "moy_os_table.h"', '#include "moy_os_rows.h"', ""]
     for r in rows:
-        if r["door"] is not None and not r.get("retired"):
+        if r["door"] is not None:
             o += _call_body(r)
-    for r in rows:
-        if not r.get("retired"):
-            continue
-        params_ = kernel_params(r)
-        o.append("// Retired %s." % r["retired"])
-        o.append("static %s {" % kernel_proto(r, "moy_os_retired_"))
-        for p in params_:
-            o.append("    (void)%s;" % param_name(p))
-        if r.get("noreturn"):
-            o.append("    moy_os__exit(127);")
-        else:
-            o.append("    moy_os_errno_set(ENOSYS);")
-            if r["fail"] is not None:
-                o.append("    return %s;" % r["fail"])
-        o.append("}")
-        o.append("")
+    o += ["// A slot whose row is gone: no published module calls it.",
+          "static int moy_os_gone(void) {",
+          "    moy_os_errno_set(ENOSYS);",
+          "    return -1;", "}", ""]
     o.append("const moy_os_table_t moy_os_table = {")
     o.append("    MOY_OS_VERSION, MOY_OS_ROWS, {")
     for r in rows:
-        fn = ("moy_os_retired_" if r.get("retired") else "moy_os_") + r["name"]
-        o.append("        (void *)%s," % fn)
+        o.append("        (void *)moy_os_%s," % r["name"])
     o += ["    },", "};", "",
           "const char *const moy_os_row_names[MOY_OS_ROWS] = {"]
     for r in rows:
@@ -231,7 +220,7 @@ def gen_sdk_h(table):
           "// The table the OS hands a module at its load (sdk/src/moyos_crt.c).",
           TABLE_T, ""]
     for r in rows:
-        if r["kind"] == "moybyte" and r["door"] is None and not r.get("retired"):
+        if r["kind"] == "moybyte" and r["door"] is None and not r.get("gone"):
             o.append("%s;" % r["c"])
     o += ["",
           "// The app's calls (docs/app_api_v1.md, the call table): each the console's",
@@ -256,8 +245,7 @@ def gen_stubs_c(table):
          "// name that calls the table's row by its ordinal. Built once per row\n"
          "// (-DMOY_OS_ONLY=<row>) into libmoyos.a, so a module links only the rows it\n"
          "// calls, and each records its ordinal in the non-loaded section .moy.rows,\n"
-         "// which the loader reads to refuse a module that needs a newer console. A\n"
-         "// retired row has none: a module built now cannot call it.\n",
+         "// which the loader reads to refuse a module that needs a newer console.\n",
          "#define _DEFAULT_SOURCE 1", "#define _GNU_SOURCE 1",
          "#undef _FORTIFY_SOURCE", "",
          "#include <stdarg.h>", "#include <stdint.h>", "#include <stddef.h>",
@@ -272,9 +260,7 @@ def gen_stubs_c(table):
          "#define MOY_OS_USED(n) __asm__(\".pushsection .moy.rows,\\\"\\\",@progbits\\n"
          ".4byte \" MOY_OS_STR(n) \"\\n.popsection\")", ""]
     for i, r in enumerate(rows):
-        if r.get("retired"):
-            o.append("// %d %s: retired %s" % (i, r["name"], r["retired"].split(":")[0]))
-            o.append("")
+        if r.get("gone"):
             continue
         ret, name, ps, variadic = parse(r["c"])
         kparams = kernel_params(r)
@@ -378,6 +364,8 @@ def gen_check_c(table):
          "                       uint32_t, uint32_t, uint32_t);", ""]
     checked = []
     for i, r in enumerate(rows):
+        if r.get("gone"):
+            continue
         params = kernel_params(r)
         u = r.get("u", ["-"] * len(params))
         by_name = {param_name(p): p for p in params}
@@ -461,7 +449,7 @@ def gen_wild_h(table):
          "} wild_row_t;", "",
          "static const wild_row_t WILD_ROWS[] = {"]
     for i, r in enumerate(table["rows"]):
-        if r.get("retired"):
+        if r.get("gone"):
             continue
         params = kernel_params(r)
         u = r.get("u", ["-"] * len(params))

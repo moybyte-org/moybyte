@@ -489,7 +489,7 @@ static int32_t w_os_lobby(wasm_exec_env_t e) {
 static int32_t w_os_menuitem(wasm_exec_env_t e, int32_t index, const char *label,
                              uint32_t label_n) {
     const os_arg_t a[2] = { OS_I(index), OS_O(label, label_n) };
-    return os_call(e, "moybyte.menuitem", a, 2);
+    return os_role(e, MOY_T_MOYBYTE_MENUITEM, OS_HOP, a, 2, NULL, 0);
 }
 
 static int32_t w_os_match_digest(wasm_exec_env_t e, int32_t ticks, int32_t digest) {

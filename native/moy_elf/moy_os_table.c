@@ -457,49 +457,8 @@ int32_t moy_os_moy_match_digest(int32_t ticks, int32_t digest) {
     return moy_os_call(176u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.match_digest
 }
 
-// Retired 2026-11-08: one service model (docs/os_2026-11/processes.md section 1): a service's timer is the deadline it passes to poll, its events the messages it reads from its event descriptor.
-static int moy_os_retired_moy_timer_every(uint32_t period_us) {
-    (void)period_us;
-    moy_os_errno_set(ENOSYS);
-    return -1;
-}
-
-// Retired 2026-11-08: one service model (docs/os_2026-11/processes.md section 1): a service's timer is the deadline it passes to poll, its events the messages it reads from its event descriptor.
-static int moy_os_retired_moy_timer_cancel(int timer) {
-    (void)timer;
-    moy_os_errno_set(ENOSYS);
-    return -1;
-}
-
-// Retired 2026-11-08: one service model (docs/os_2026-11/processes.md section 1): a service's timer is the deadline it passes to poll, its events the messages it reads from its event descriptor.
-static int moy_os_retired_moy_events(uint32_t kinds) {
-    (void)kinds;
-    moy_os_errno_set(ENOSYS);
-    return -1;
-}
-
-// Retired 2026-11-24: the immediate ui surface is gone (docs/app_api_v1.md, No immediate verbs): no program links a toolkit of its own to pull a theme or a font into, or to tell its answers from.
-static uint32_t moy_os_retired_moy_ui_pull(uint32_t have, void *buf, size_t cap) {
-    (void)have;
-    (void)buf;
-    (void)cap;
-    moy_os_errno_set(ENOSYS);
-    return 0;
-}
-
-// Retired 2026-11-24: the immediate ui surface is gone (docs/app_api_v1.md, No immediate verbs): no program links a toolkit of its own to pull a theme or a font into, or to tell its answers from.
-static uint32_t moy_os_retired_moy_ui_font_pull(uint32_t gen, uint32_t font, void *buf, size_t cap) {
-    (void)gen;
-    (void)font;
-    (void)buf;
-    (void)cap;
-    moy_os_errno_set(ENOSYS);
-    return 0;
-}
-
-// Retired 2026-11-24: the immediate ui surface is gone (docs/app_api_v1.md, No immediate verbs): no program links a toolkit of its own to pull a theme or a font into, or to tell its answers from.
-static int moy_os_retired_moy_ui_tell(uint32_t answers) {
-    (void)answers;
+// A slot whose row is gone: no published module calls it.
+static int moy_os_gone(void) {
     moy_os_errno_set(ENOSYS);
     return -1;
 }
@@ -544,9 +503,9 @@ const moy_os_table_t moy_os_table = {
         (void *)moy_os_pthread_mutex_unlock,
         (void *)moy_os_moy_log,
         (void *)moy_os_moy_term_size,
-        (void *)moy_os_retired_moy_timer_every,
-        (void *)moy_os_retired_moy_timer_cancel,
-        (void *)moy_os_retired_moy_events,
+        (void *)moy_os_gone,
+        (void *)moy_os_gone,
+        (void *)moy_os_gone,
         (void *)moy_os_mmap,
         (void *)moy_os_munmap,
         (void *)moy_os_socket,
@@ -625,14 +584,14 @@ const moy_os_table_t moy_os_table = {
         (void *)moy_os_moy_status_remove,
         (void *)moy_os_moy_screen,
         (void *)moy_os_moy_present,
-        (void *)moy_os_retired_moy_ui_pull,
-        (void *)moy_os_retired_moy_ui_font_pull,
+        (void *)moy_os_gone,
+        (void *)moy_os_gone,
         (void *)moy_os_moy_aes_ctr,
         (void *)moy_os_moy_aes_ccm_seal,
         (void *)moy_os_moy_aes_ccm_open,
         (void *)moy_os_moy_name,
         (void *)moy_os_moy_clock,
-        (void *)moy_os_retired_moy_ui_tell,
+        (void *)moy_os_gone,
         (void *)moy_os_moy_game_data,
         (void *)moy_os_moy_game_sound,
         (void *)moy_os_moy_game_snd,
@@ -691,9 +650,9 @@ const char *const moy_os_row_names[MOY_OS_ROWS] = {
     "pthread_mutex_unlock",
     "moy_log",
     "moy_term_size",
-    "moy_timer_every",
-    "moy_timer_cancel",
-    "moy_events",
+    "gone",
+    "gone",
+    "gone",
     "mmap",
     "munmap",
     "socket",
@@ -772,14 +731,14 @@ const char *const moy_os_row_names[MOY_OS_ROWS] = {
     "moy_status_remove",
     "moy_screen",
     "moy_present",
-    "moy_ui_pull",
-    "moy_ui_font_pull",
+    "gone",
+    "gone",
     "moy_aes_ctr",
     "moy_aes_ccm_seal",
     "moy_aes_ccm_open",
     "moy_name",
     "moy_clock",
-    "moy_ui_tell",
+    "gone",
     "moy_game_data",
     "moy_game_sound",
     "moy_game_snd",

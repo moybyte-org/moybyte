@@ -9,8 +9,8 @@ decisions the code rests on.
 
 | file | what it is |
 |---|---|
-| `../os_calls.json` | the ONE SOURCE of Moybyte's calls: a row with an `elf` ordinal is a row of this table, appended, never changed or removed |
-| `moy_os_table.h`, `moy_os_rows.h`, `moy_os_table.c` | generated from it (`tools/gen_os_table.py`): the row enum, the kernel's prototypes, the table, its retired rows' typed stubs, and the body of each app call (below) |
+| `../os_calls.json` | the ONE SOURCE of Moybyte's calls: a row with an `elf` ordinal is a row of this table, appended, never changed |
+| `moy_os_table.h`, `moy_os_rows.h`, `moy_os_table.c` | generated from it (`tools/gen_os_table.py`): the row enum, the kernel's prototypes, the table, and the body of each app call (below) |
 | `moy_os.h`, `moy_os.c` | the process model: its platform, records, threads and handles, and the rows not below |
 | `moy_os_files.c`, `moy_os_net.c`, `moy_os_proc.c` | the file and stream rows, the socket rows, and a process from its start to its reaping (THE WATCHDOG) |
 | `moy_os_int.h` | what those four files share, and nothing else includes |
@@ -55,16 +55,14 @@ model's `moy_send` and `moy_on`, which a WASI program imports too, and a
 game's screen, `moy_screen` and `moy_present`, 117 and 118,
 `moy_present_lut`, 137, and `moy_present_size`, 140) with
 their C prototypes as written there, and the app calls, whose prototypes
-the generator writes from the row's neutral types. The service timers and
-input readers (`moy_timer_every`, `moy_timer_cancel`, `moy_events`, 38 to
-40) are retired: their slots answer ENOSYS, and the SDK no longer offers
-them. `tools/gen_os_table.py`
-checks the source: a row keeps its slot and its
-prototype forever, a retired row answers through a stub typed like it (its
-`fail` value, `ENOSYS`), and the version is the row count, so it moves on an
+the generator writes from the row's neutral types. `tools/gen_os_table.py`
+checks the source: a row keeps its slot and its prototype, a row no published
+module calls may go (`gone`, the ordinals whose slots answer ENOSYS: a
+service's timers and input readers and the immediate ui's pulls, 38 to 40,
+119, 120 and 126), and the version is the slot count, so it moves on an
 append and on nothing else. `tests/test_os_table.py` pins the generated files
 to the source and the source to `tests/fixtures/os_table_frozen.txt`: a row
-removed, renamed, reordered or retyped fails it.
+renamed, reordered or retyped fails it.
 
 A row's body is a C function the shell and WASI already serve: files and
 streams through the spawned program's session calls (`native/moy_sh/moy_sh.h`)

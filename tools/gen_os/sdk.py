@@ -44,13 +44,12 @@ def plugin_names(src):
     elf_rows = {}
     for r in src["rows"]:
         o = r.get("elf")
-        if isinstance(o, int) and not r.get("retired"):
+        if isinstance(o, int):
             elf_rows[o] = (parse(r["c"])[1] if "c" in r else c_name(r), _plugin_perms(r, src))
     return {"wasm_app": {ident(r["name"]): _plugin_perms(r, src) for r in wasm_rows(src)},
             "wasm_os": {wasi_name(r): _plugin_perms(r, src) for r in wasi_rows(src)},
             "elf": elf_rows,
-            "retired": tuple(sorted(r["elf"] for r in src["rows"]
-                                    if isinstance(r.get("elf"), int) and r.get("retired"))),
+            "gone": tuple(src["gone"]),
             "py": _named(src, "py"), "lua": _named(src, "lua")}
 
 
@@ -73,8 +72,7 @@ def gen_plugin_table(src):
     o += _py_dict("WASM_OS", t["wasm_os"], 'a WASI program\'s "moybyte.os" imports')
     o += _py_dict("ELF", t["elf"], "a native module's rows by ordinal (its .moy.rows): "
                   "(its C name, permissions)")
-    o += ["# the ordinals of the retired rows, which no module built now calls",
-          "RETIRED = %r" % (t["retired"],), ""]
+    o += ["# the ordinals whose rows are gone", "GONE = %r" % (t["gone"],), ""]
     o += _py_dict("PY", t["py"], "the names a Python app reaches")
     o += _py_dict("LUA", t["lua"], "the names a Lua app reaches")
     return "\n".join(o)

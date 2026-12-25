@@ -137,7 +137,7 @@ standing only where it lists the reason.
   calls (`tests/test_elf_player.py`).
 - `src/moyos_crt.c`: the module's entry, `_moy_entry`, and its
   `.moy.table` note.
-- `src/moyos_stubs.c` (generated): one stub a row but a retired one, each compiled on its own
+- `src/moyos_stubs.c` (generated): one stub a row, each compiled on its own
   (`-DMOY_OS_ONLY=<row>`) so the link takes only the rows a program calls.
 - `libc/`: the SDK's C library (below), compiled into `libmoyos.a` with the
   stubs.

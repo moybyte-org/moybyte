@@ -56,9 +56,9 @@ TIERS = ("python", "lua", "wasm", "elf")
 SPEC_TIERS = ("python", "lua", "wasm")
 
 ROW_FIELDS = {"name", "kind", "server", "perm", "grant", "in", "ret", "how", "door", "wasm", "wasi", "elf",
-              "lua", "lua_own", "py", "py_face", "hdr", "c", "va", "glibc", "fail", "noreturn", "retired",
+              "lua", "lua_own", "py", "py_face", "hdr", "c", "va", "glibc", "fail", "noreturn",
               "u", "example", "lua_ret", "lua_in", "lua_enum", "out_shape", "object", "py_sig"}
-ELF_FIELDS = {"hdr", "c", "va", "glibc", "fail", "noreturn", "retired", "u"}
+ELF_FIELDS = {"hdr", "c", "va", "glibc", "fail", "noreturn", "u"}
 # The Python faces a row's Lua names stand beside where Python holds its
 # service as objects, not the row's verbs (a row's py_face): the device faces
 # (moybyte.lease, moybyte.lora, ...) and the status item (moybyte.status).
@@ -388,9 +388,10 @@ def _door_u(r):
 def elf(src):
     """The OS function table: {version, rows} by ordinal, every row with its
     C prototype (a moybyte row a door row serves gets its own, from its
-    neutral types) and `door`, its index in the role table, or None."""
+    neutral types) and `door`, its index in the role table, or None. A slot
+    whose row is gone (`gone`) is a row with that name and no prototype."""
     index = {r["name"]: i for i, r in enumerate(door_rows(src))}
-    rows = {}
+    rows = {o: {"name": "gone", "gone": True, "kind": "moybyte", "door": None} for o in src["gone"]}
     for r in src["rows"]:
         o = r.get("elf")
         if not isinstance(o, int):
@@ -418,6 +419,8 @@ def _check_elf_table(table):
     rows = table["rows"]
     seen = set()
     for i, r in enumerate(rows):
+        if r.get("gone"):
+            continue
         if r["kind"] not in KINDS:
             raise TableError("row %d's kind: %r" % (i, r["kind"]))
         if r["kind"] == "posix" and not r.get("hdr"):

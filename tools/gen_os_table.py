@@ -5,7 +5,7 @@ source, native/os_calls.json (docs/os_2026-11/tiers.md section 1):
   the ELF tier (the OS function table, by ordinal)
     native/moy_elf/moy_os_table.h   the rows' ordinals, the version, the table type
     native/moy_elf/moy_os_rows.h    the kernel's prototype of each row (moy_os_<name>)
-    native/moy_elf/moy_os_table.c   the table, a retired row's typed stub, and the
+    native/moy_elf/moy_os_table.c   the table, a gone row's stub, and the
                                     body of each row the role door serves
     sdk/include/moybyte/os.h        a program's header: the moybyte rows, the event
                                     descriptor and its record (from

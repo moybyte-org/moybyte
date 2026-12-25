@@ -8,7 +8,7 @@ docs/os_2026-11/tiers.md section 1) and everything made from it:
 - the ELF rows are append-only: the OS function table is the frozen copy
   (tests/fixtures/os_table_frozen.txt) line for line, so a row changed, moved
   or removed fails here and a new one is written into both;
-- the table's own rules (gen_os_table.check) hold, and a retired row answers
+- the table's own rules (gen_os_table.check) hold, and a gone row answers
   through a typed stub;
 - the SDK's copies of the kernel's numbers (the log levels, the event record)
   are the kernel's;
@@ -68,7 +68,7 @@ def test_the_http_prompt_says_it_reaches_the_local_network():
 def test_the_rows_are_the_frozen_copy_line_for_line():
     frozen = [ln for ln in open(FROZEN).read().splitlines() if ln and not ln.startswith("#")]
     rows = _table()["rows"]
-    have = ["%d %s | %s" % (i, r["name"], r["c"]) for i, r in enumerate(rows)]
+    have = ["%d gone" % i if r.get("gone") else "%d %s | %s" % (i, r["name"], r["c"]) for i, r in enumerate(rows)]
     assert have[:len(frozen)] == frozen, "a shipped row changed: rows are appended, never edited"
     assert have == frozen, "a new row is a new last line of %s too" % FROZEN
 
@@ -113,29 +113,18 @@ def test_a_row_s_floor_grant_drops_its_role_s_permission():
         gen_os_table.check(bad)             # under a role no permission grants
 
 
-def test_a_retired_row_answers_through_a_typed_stub():
-    t = _table()
-    t["rows"][2]["retired"] = "2027-01-01: an example"
-    t["rows"][12]["retired"] = "2027-01-01: an example"
-    c = gen_os_table.gen_kernel_c(t)
-    assert "static ssize_t moy_os_retired_read(int fd, void *buf, size_t n) {" in c
-    assert "static DIR *moy_os_retired_opendir(const char *path) {" in c
-    assert "(void *)moy_os_retired_read," in c and "(void *)moy_os_read," not in c
-    assert "    return NULL;" in c and "moy_os_errno_set(ENOSYS);" in c
-
-
-def test_the_retired_rows_keep_their_slots_and_answer_enosys():
-    """A service's timers and input readers went with the one service model
-    (2026-11-08): their ordinals stay, each a typed stub, and neither the SDK's
-    header nor its archive offers them to a module built now."""
-    rows = _table()["rows"]
+def test_a_gone_row_keeps_its_slot_and_answers_enosys():
+    """A row no published module calls goes from every face; its slot stays,
+    so the rows after it keep their ordinals."""
+    src = gen_os_table.load()
     c = open(gen_os_table.KERNEL_C).read()
-    sdk = open(gen_os_table.SDK_H).read()
-    stubs = open(gen_os_table.STUBS_C).read()
-    for i, name in ((38, "moy_timer_every"), (39, "moy_timer_cancel"), (40, "moy_events")):
-        assert rows[i]["name"] == name and rows[i]["retired"].startswith("2026-11-08")
-        assert "(void *)moy_os_retired_%s," % name in c
-        assert name + "(" not in sdk and "int %s(" % name not in stubs
+    slots = re.findall(r"^        \(void \*\)moy_os_(\w+),$", c, re.M)
+    assert len(slots) == src["version"]
+    assert [i for i, n in enumerate(slots) if n == "gone"] == src["gone"] == [38, 39, 40, 119, 120, 126]
+    assert "moy_os_errno_set(ENOSYS);" in c
+    bad = dict(src, gone=src["gone"][1:])
+    with pytest.raises(gen_os_table.TableError):
+        gen_os_table.check(bad)             # a slot with neither a row nor a word that it is gone
 
 
 def test_the_sdk_s_log_levels_and_event_record_are_the_kernel_s():

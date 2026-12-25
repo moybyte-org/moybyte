@@ -428,8 +428,8 @@ def _elf_program(prog, cart, stem, src_dir):
                         prog.linked[name] = perms
                     else:
                         prog.used[name] = perms
-                elif o in os_table.RETIRED:
-                    prog.errors.append("%s calls row %d, retired: rebuild it"
+                elif o in os_table.GONE:
+                    prog.errors.append("%s calls row %d, which is gone: rebuild it"
                                        % (os.path.basename(m), o))
                 else:
                     prog.errors.append("%s calls row %d, past table %d: it needs a newer "

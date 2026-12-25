@@ -66,8 +66,7 @@ def test_the_os_calls_carry_no_ui_rows_and_no_ui_role():
     assert "ui" not in [r["role"] for r in calls["roles"]]
     assert not [r["name"] for r in calls["rows"] if r["name"].startswith("ui.")]
     for name in ("moy_ui_pull", "moy_ui_font_pull", "moy_ui_tell"):
-        row = next(r for r in calls["rows"] if r["name"] == name)
-        assert row.get("retired") and not row.get("wasi"), row
+        assert name not in [r["name"] for r in calls["rows"]]
     from runtime import app_imports
     assert "ui" not in app_imports.PUBLIC
 

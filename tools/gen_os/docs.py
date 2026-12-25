@@ -60,8 +60,6 @@ def gen_doc(src):
     for r in src["rows"]:
         if r.get("kind") == "posix" or role_of(r) in DIRECT_ROLES:
             continue
-        if r.get("retired"):
-            continue
         cname = cnames.get(r["name"]) or (parse(r["c"])[1] if "c" in r else None)
         imported = ([ident(r["name"])] if r.get("wasm") else []) + (
             ["%s.%s" % (WASI_OS, wasi_name(r))] if r.get("wasi") else [])

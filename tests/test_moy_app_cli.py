@@ -177,9 +177,9 @@ def test_a_native_module_s_rows_are_its_uses(tmp_path):
     # open is the C library's (stdio links it): noted, never warned
     assert 'main links open through the C library: "files" where it reaches them' in notes
     with open(os.path.join(cart, "main.host.elf"), "wb") as f:
-        f.write(_module(tmp_path, [os_table.RETIRED[0], 4000]))
+        f.write(_module(tmp_path, [os_table.GONE[0], 4000]))
     errors = cli.check_cart(cart)[0]
-    assert any("retired" in e for e in errors)
+    assert any("gone" in e for e in errors)
     assert any("needs a newer console" in e for e in errors)
 
 
