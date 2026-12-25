@@ -49,6 +49,10 @@ CONFIG_PM_ENABLE=
 CONFIG_ETH_USE_SPI_ETHERNET=
 CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=
 
+# No WPA3 half for an access point: the setup's is open
+# (native/moy_net/moy_wifi.c), and a station joins a WPA3 network without it.
+CONFIG_ESP_WIFI_SOFTAP_SAE_SUPPORT=n
+
 # NTP asks the moment the station has an address (the XIAO's reason).
 CONFIG_LWIP_SNTP_STARTUP_DELAY=n
 
