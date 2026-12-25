@@ -1,5 +1,5 @@
 """Editor Junior on a handheld (runtime/editors/junior_small.py): the frame
-and the Rules page at 320x240 and 320x480, by touch, by a pad's buttons and
+and the Rules page at 320x240, 320x480 and 480x320, by touch, by a pad's buttons and
 by the T-Deck's keys, each through the driver's real input."""
 
 import pytest
@@ -8,11 +8,12 @@ from runtime import host_app
 from runtime import junior_rules as R
 
 DT = 1 / 30.0
-WIDE, TALL = (320, 240), (320, 480)
+WIDE, TALL, BROAD = (320, 240), (320, 480), (480, 320)
 
 
 def _open(tmp_path, size):
     ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=None if size == WIDE else size,
+                                    panel_diagonal_in=3.5 if size == BROAD else None,
                                     first_variant="dark", pad=True)
     drv = host_app.ConsoleDriver(ws)
     ws.open_in_editor([c for c in ws.carts.all if c.get("title") == "Moy's Jump"][0])
@@ -25,7 +26,7 @@ def _run(drv, n=3):
         drv.frame(DT)
 
 
-@pytest.fixture(params=[WIDE, TALL], ids=["wide", "tall"])
+@pytest.fixture(params=[WIDE, TALL, BROAD], ids=["wide", "tall", "broad"])
 def small(tmp_path, request):
     ws, drv = _open(tmp_path, request.param)
     ws.junior_layer.junior.play_level(1)        # level 2: Moy cannot jump
@@ -162,7 +163,7 @@ def test_a_drag_along_a_strip_slides_it_and_a_drag_down_scrolls_the_list(small):
     ws, drv = small
     L = ws.junior_layer
     j = L.junior
-    for _ in range(10):
+    for _ in range(14):
         L.take(("add", 0, -1))
         L.take(("pick", "jump"))
     L.shut(L._says)
@@ -867,7 +868,7 @@ def test_a_finger_plays_and_goes_back_by_the_pads_buttons(small):
     tp = ws.tpad
     gc, (ox, oy, k) = ws.run.canvas, ws.wm.viewport()
     assert tp.shows() and tp.way is way
-    assert k == (1 if ws.sys_canvas.w > ws.sys_canvas.h else 2)
+    assert k == (1 if ws.sys_canvas.h == 240 else 2)
     w, h = ws.sys_canvas.w, ws.sys_canvas.h
     rects = [(ox, oy, gc.w * k, gc.h * k), tp._back, tp._moy, tp.a, tp.b,
              (tp.cx - tp.ring, tp.cy - tp.ring, 2 * tp.ring, 2 * tp.ring)]
@@ -1139,3 +1140,268 @@ def test_a_keys_step_to_another_strip_is_drawn(wide):
         for _k in range(12):
             drv.frame(DT)
         assert seen[-1] == (L._focus(), dict(L._at)), key
+
+
+# -- Aa ---------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("kind", ["touch", "tdeck", "pad", "keys"])
+def test_every_page_and_sheet_says_its_words(small, kind):
+    ws, drv = small
+    L = ws.junior_layer
+    j = L.junior
+    ws.use_inputs([("x", kind)])
+    ws.input_used("x")
+    L.words()
+    var = R.counters(j.program())[0]["p"]["var"]
+    seen = {}
+    for page, sheets in (
+            ("rules", [("rule", -1, -1), ("tile", 0, -1), ("add", 0, -1), ("tile", 0, 0),
+                       ("cnew",), ("counter", var)]),
+            ("paint", [("pics",)]), ("map", [("pics",), ("levels",)]), ("music", [])):
+        L.take(("tab", page))
+        _run(drv)
+        for t in sheets:
+            L.take(t)
+            for g in range(max(1, L._n)):
+                L.group_to(g)
+                _run(drv)
+                seen.update(zip(L._targets, [L._word(q) if q[0] not in ("num", "cpicked") else "-" for q in L._targets]))
+            j.pick = None
+            _run(drv)
+    j.pick = {"kind": "move", "key": "coin", "strip": -1, "tile": -1}
+    ws.mark_dirty()
+    _run(drv)
+    assert all(type(w) is str and w for w in seen.values()), seen
+    assert seen[("level", 0)] == "level 1"
+    assert seen[("pick", "press:a")] == {"touch": "A", "tdeck": "L", "pad": "A", "keys": "Z"}[kind] + " pressed"
+
+
+def test_words_cut_no_stamp_and_leave_the_song_its_room(small):
+    ws, drv = small
+    L = ws.junior_layer
+    rects = {}
+    for words in (False, True):
+        for page in ("paint", "map"):
+            L.take(("tab", page))
+            _run(drv)
+            box = _box(L, "tray")
+            if box is not None:
+                rects.setdefault(page, []).append((box[3], L._laid(L.junior, "tray", box[2])[0]))
+        L.take(("tab", "music"))
+        L.junior.hints.card = True
+        _run(drv)
+        w, h = _box(L, "beats")[2:]
+        assert L._beat_rects(w, h)[2] >= 24, "a beat's chord has its height"
+        L.words()
+    assert rects and all(a == b for a, b in rects.values())
+
+
+def test_a_star_just_won_is_on_its_levels_card(small):
+    ws, drv = small
+    L = ws.junior_layer
+    j = L.junior
+    n = [k for k in range(4) if j.hints.earns(k) and k not in j.hints.stars()][0]
+    faces = []
+    for _k in range(2):
+        L.take(("levels",))
+        _run(drv, 6)
+        faces.append(L._sigs["t%d" % L._targets.index(("level", n))])
+        L.back()
+        _run(drv)
+        j.hints.star(n)
+    assert faces[0] != faces[1]
+
+
+# -- out of Junior, and back ------------------------------------------------------------
+
+def _zone(ws, drv, name):
+    """A tap on the bar's `name`."""
+    bl = ws.bar_layer
+    bar = bl.cell("menu", "zone")[0]
+    zone = bl.lent_zone("menu", bar)
+    r = [r for t, _g, r in ws.editor_app.zone_cells(zone) if t == name][0]
+    _tap(ws, drv, bar[1][0] + r[0] + r[2] // 2, bar[1][1] + r[1] + r[3] // 2)
+
+
+@pytest.mark.parametrize("how", ["grow", "music"])
+@pytest.mark.parametrize("by", ["bar", "config"])
+def test_the_full_editor_has_a_way_back_to_junior(small, how, by):
+    from runtime import moy_carts
+    ws, drv = small
+    app, L, path = ws.editor_app, ws.junior_layer, ws.cart["path"]
+    if how == "grow":
+        L.grow()
+    else:
+        L.take(("tab_full", "music"))
+    _run(drv)
+    assert not app.junior and app.tab == ("blocks" if how == "grow" else "music")
+    if by == "bar":
+        _zone(ws, drv, "to_junior")
+    else:
+        _zone(ws, drv, "cards")                 # Config, on a game with no cards of its own
+        x, y, w, h = ws.cards_layer.page._ui.box("to_junior")
+        _tap(ws, drv, x + w // 2, y + h // 2)
+    assert app.junior and ws.content_layer() is L and moy_carts.editor_of(path) == "junior"
+
+
+def test_a_grown_game_opens_with_its_way_back_after_a_restart(small, tmp_path):
+    ws, drv = small
+    path, size = ws.cart["path"], (ws.sys_canvas.w, ws.sys_canvas.h)
+    ws.junior_layer.grow()
+    ws.home.go_home()
+    _run(drv)
+    ws, drv = _open(tmp_path, size)
+    assert not ws.editor_app.junior and ws.cart["path"] == path
+    _zone(ws, drv, "to_junior")
+    assert ws.editor_app.junior and ws.cart["path"] == path
+
+
+def test_a_block_junior_has_no_tile_for_is_shown_where_the_way_back_is_asked(wide):
+    ws, drv = wide
+    ws.junior_layer.grow()
+    ws.home.go_home()
+    path = [c for c in ws.carts.all if c.get("title") == "Moy's Jump"][0]["path"]
+    ws.open_in_editor([c for c in ws.carts.all if c["path"] == path][0])
+    _run(drv)
+    app = ws.editor_app
+    app.set_tab("blocks")
+    be = ws.block_ui.blocks_ed
+    loop = {"t": "repeat", "p": {"times": 3}, "c": []}
+    be._record()
+    R.strips(be.program, "coin")[0].where.append(loop)
+    be.reflow()
+    app._full.discard(path)
+    _run(drv)
+    _zone(ws, drv, "to_junior")
+    assert not app.junior and be.selected_block() is loop
+    assert ws.notice_up[0] == "Back to Junior is off" and "no tile in Junior" in ws.notice_up[1]
+
+
+def test_a_game_never_in_junior_has_no_way_back_on_the_bar(wide):
+    ws, drv = wide
+    ws.open_in_editor([c for c in ws.carts.all if c.get("title") == "Star Catcher"][0])
+    _run(drv)
+    assert not ws.editor_app.junior
+    with pytest.raises(IndexError):
+        _zone(ws, drv, "to_junior")
+
+
+@pytest.mark.parametrize("how", ["home", "grow", "play", "tab", "full"])
+@pytest.mark.parametrize("what", ["song", "take"])
+def test_junior_goes_quiet_whichever_way_it_is_left(small, monkeypatch, how, what):
+    import audio_session
+    import clip_record
+    monkeypatch.setattr(clip_record, "can_record", lambda: True)
+    ws, drv = small
+    L = ws.junior_layer
+    m = L.junior.musicview()
+    L.take(("tab", "music"))
+    _run(drv)
+    if what == "song":
+        L.take(("hear",))
+        _run(drv)
+        a = m._aud
+        assert a.is_active() and audio_session.native().focused() == a.h
+        h = a.h
+    else:
+        m.rec_open()
+        assert m.recorder is not None
+    {"home": L.leave, "grow": L.grow, "play": lambda: L.take(("play",)),
+     "tab": lambda: L.take(("tab", "map")), "full": lambda: L.take(("tab_full", "music"))}[how]()
+    _run(drv, 10)
+    assert m._aud is None and not m.heard and m.recorder is None
+    if what == "song":
+        assert audio_session.native().focused() != h or how == "play"
+
+
+@pytest.mark.parametrize("was, at", [(0, 2), (2, 0), (2, 1)])
+def test_fix_in_junior_opens_the_level_the_run_was_at(small, was, at):
+    ws, drv = small
+    j = ws.junior_layer.junior
+    j.play_level(was)
+    path = ws.cart["path"]
+    ws.home.go_home()
+    _run(drv)
+    ws.open([c for c in ws.carts.all if c["path"] == path][0])
+    _run(drv, 4)
+    ws.ns["level"] = at
+    ws.home.fix_in_junior()
+    _run(drv, 4)
+    j = ws.junior_layer.junior
+    assert ws.editor_app.junior and j.level == at
+
+
+def test_fix_in_junior_from_juniors_own_play_hints_as_from_any_other(small):
+    ws, drv = small
+    j = ws.junior_layer.junior
+    told = []
+    j.hints.stuck = lambda: told.append(j.level)
+    _play(ws, drv)
+    ws.ns["level"] = 2
+    _run(drv)
+    ws.home.fix_in_junior()
+    _run(drv, 4)
+    assert ws.junior_layer.junior is j and j.level == 2 and told == [2]
+
+
+# -- saved, and opened again ------------------------------------------------------------
+
+def _files(path):
+    from pathlib import Path
+    top = Path(path)
+    return {str(p.relative_to(top)): p.read_bytes() for p in sorted(top.rglob("*"))
+            if p.is_file() and not p.name.startswith(".")}
+
+
+def _edits(ws, drv):
+    """An edit on each page."""
+    L = ws.junior_layer
+    j = L.junior
+    L.take(("tab", "rules"))
+    j.pick = {"kind": "add", "strip": 0, "tile": -1}
+    L.take(("pick", "jump"))
+    L.take(("tab", "map"))
+    j.did(j.mapview().put(0, 3, 3))
+    L.take(("tab", "paint"))
+    _run(drv)
+    x, y, w, h = _box(L, "grid")
+    _tap(ws, drv, x + w // 2 - 3, y + h // 2 - 3)
+    L.take(("tab", "music"))
+    _run(drv)
+    L.take(("drum", 1))
+    _run(drv)
+
+
+def _state(ws):
+    p, j = ws.run.project, ws.junior_layer.junior
+    return (_rules(ws, "moy"), bytes(p.tilemap.cells), bytes(p.sheet.pix), bytes(p.flags),
+            repr(j.musicview().song()), [p.scenes.raw(n) for n in p.scenes.names])
+
+
+def test_what_each_page_changed_is_there_after_a_restart(small, tmp_path):
+    ws, drv = small
+    path, size = ws.cart["path"], (ws.sys_canvas.w, ws.sys_canvas.h)
+    was = _state(ws)
+    _edits(ws, drv)
+    now = _state(ws)
+    assert [k for k in range(6) if was[k] == now[k]] in ([3], [3, 5], [3, 1]), "each page changed something"
+    ws.home.go_home()
+    _run(drv)
+    ws, drv = _open(tmp_path, size)
+    ws.open_in_editor([c for c in ws.carts.all if c["path"] == path][0])
+    _run(drv, 4)
+    assert _state(ws) == now
+
+
+def test_a_game_opened_over_another_starts_with_no_step_of_it(small):
+    ws, drv = small
+    _edits(ws, drv)
+    assert ws.junior_layer.junior.can_undo()
+    ws.home.new_kind("junior")
+    _run(drv, 6)
+    j = ws.junior_layer.junior
+    assert j._done == j._undone == [] and j.pick is None
+    was = _files(ws.cart["path"])
+    j.undo()
+    _run(drv)
+    assert _files(ws.cart["path"]) == was

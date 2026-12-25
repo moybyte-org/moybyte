@@ -20,7 +20,7 @@ from runtime import junior_rules as R
 from runtime import moy_input as mi
 
 DT = 1 / 30
-WIDE, TALL = (320, 240), (320, 480)
+WIDE, TALL, BROAD = (320, 240), (320, 480), (480, 320)
 SHOTS = os.environ.get("MOYBYTE_JOURNEY_SHOTS")
 
 
@@ -339,13 +339,14 @@ class TDeck(Buttons):
         self.frames()
 
 
-HANDS = [(Touch, WIDE), (Touch, TALL), (PadHand, WIDE), (PadHand, TALL), (TDeck, WIDE)]
+HANDS = [(Touch, WIDE), (Touch, TALL), (Touch, BROAD), (PadHand, WIDE), (PadHand, TALL), (TDeck, WIDE)]
 
 
 @pytest.fixture(params=HANDS, ids=["%s-%d" % (h.__name__.lower(), s[1]) for h, s in HANDS])
 def child(request, tmp_path):
     hand, size = request.param
     ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=None if size == WIDE else size,
+                                    panel_diagonal_in=3.5 if size == BROAD else None,
                                     first_variant="dark", pad=True)
     drv = host_app.ConsoleDriver(ws)
     got = hand(ws, drv)
