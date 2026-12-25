@@ -2391,7 +2391,9 @@ class EditorDesk(Layer):
 
     def back(self):
         """The console's back over the desk Editor (`InputPolicy.step`):
-        a grown pane goes back."""
+        Junior's own step, else a grown pane goes back."""
+        if self.key == P.JUNIOR:
+            return self.junior_view().back()
         return self.escape()
 
     def dismiss(self):

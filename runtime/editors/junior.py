@@ -189,6 +189,11 @@ def trigger_word(key):
     return key
 
 
+def _held(i):
+    """Whether the pick is down: A, or a keyboard's Enter (`run`)."""
+    return i.held("a") or i.held("run")
+
+
 class Junior:
     """The Junior workspace of the desk Editor `desk` (`EditorDesk`)."""
 
@@ -1137,6 +1142,21 @@ class Junior:
 
     # -- the keys ------------------------------------------------------------------
 
+    def back(self):
+        """B, and Esc as the console's back (`EditorDesk.back`): the open
+        picker closes; on Paint the keys go between the picture and its
+        tools. True where it did either."""
+        pv = self._paint
+        if self.pick is not None:
+            self.pick = None
+        elif self.keys and self.tab == "paint" and self._rows:
+            if pv is None or not pv.drawing:
+                self._focus_on(self.paintview().tool_target() if self._on_grid() else ("grid",))
+        else:
+            return False
+        self.ws.mark_dirty()
+        return True
+
     def handle_input(self, i):
         """The arrows move the focus (`_step`), on a page's grid its cell
         (held, it runs on), A or Enter picks, B or Esc goes back, the more
@@ -1144,7 +1164,7 @@ class Junior:
         pv = self._paint
         if pv is not None and pv.drawing:
             # A down on the picture: a stroke, over the pixels the arrows cross
-            if i.held("a"):
+            if _held(i):
                 self._grid_keys(i)
             else:
                 self._pen_up()
@@ -1152,7 +1172,7 @@ class Junior:
         ak = self._akey
         if ak is not None:
             # A on a stamp: let go it is a tap; held, the drawers to move it to
-            if i.held("a"):
+            if _held(i):
                 if _ticks_diff(_ticks_ms(), ak[1]) >= HOLD_MS:
                     self._akey = None
                     self.pick = {"kind": "move", "key": ak[0][1], "strip": -1, "tile": -1,
@@ -1181,7 +1201,7 @@ class Junior:
                         ("down", (1, 0))):
             if i.pressed(name):
                 moved = d
-        pick = i.pressed("a")
+        pick = i.pressed("a") or i.pressed("run")
         back = i.pressed("b") or i.pressed("stop")
         if moved is None and not pick and not back:
             return False
@@ -1197,10 +1217,7 @@ class Junior:
             return True                 # the first press shows where the focus is
         rows = self._rows
         if back:
-            if self.pick is not None:
-                self.pick = None
-            elif self.tab == "paint" and rows:
-                self._focus_on(self.paintview().tool_target() if self._on_grid() else ("grid",))
+            self.back()
             return True
         if not rows:
             return True

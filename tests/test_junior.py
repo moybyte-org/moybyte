@@ -1102,6 +1102,38 @@ def test_esc_over_play_goes_straight_back_to_junior(junior):
     assert not ws.pause.open and ws.wm.input_holder() == "menu"
 
 
+def test_a_keyboards_enter_picks_and_its_esc_goes_back(junior):
+    """Enter is a keyboard's `run` and Esc the console's back, on a board as
+    here: neither is the A or B a pad sends."""
+    ws, drv = junior
+    j = _j(ws)
+
+    def enter():
+        drv.key_down(13)
+        _frames(ws, drv, 1)
+        drv.key_up(13)
+        _frames(ws, drv, 2)
+    enter()                                         # the first press shows the ring
+    j._focus_on(("add", 0, -1))
+    enter()
+    assert j.pick is not None and j.pick["kind"] == "add"
+    drv.escape()
+    _frames(ws, drv, 2)
+    assert j.pick is None and j._rows[j.focus[0]][j.focus[1]][1] == ("add", 0, -1)
+    j.tab = "paint"
+    _frames(ws, drv, 2)
+    j._focus_on(("grid",))
+    drv.escape()
+    _frames(ws, drv, 2)
+    assert j._rows[j.focus[0]][j.focus[1]][1][0] == "ptool"
+    drv.escape()
+    _frames(ws, drv, 2)
+    assert j._on_grid()
+    n = len(j._done)
+    enter()
+    assert len(j._done) == n + 1 and not j.paintview().drawing, "Enter paints one pixel"
+
+
 def test_play_says_nothing_under_touch_alone(junior):
     ws, drv = junior
     from runtime import ui_draw
