@@ -77,6 +77,7 @@
 #include "riscv/rvruntime-frames.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+extern void u_resume(void) __attribute__((weak));
 #define MOY_PROF_FRAMES 2
 #define MOY_PROF_SELF 0   // mepc IS the interruptee, [1] its ra
 #endif
@@ -133,6 +134,14 @@ static bool moy_prof_on_alarm(gptimer_handle_t timer,
     TaskHandle_t tcb = xTaskGetCurrentTaskHandle();
     const RvExcFrame *f = tcb != NULL ? *(RvExcFrame *const *)tcb : NULL;
     slot->pc[1] = f != NULL ? (uint32_t)f->ra : 0;
+    // A game in U-mode (native/moy_elf/moy_umode.S): its interrupts enter as
+    // if u_resume were running, over the frame that has the game's own pc and
+    // ra, its first two words.
+    if (u_resume != NULL && slot->pc[0] == (uint32_t)&u_resume && f != NULL) {
+        const uint32_t *u = (const uint32_t *)f->sp;
+        slot->pc[0] = u[0];
+        slot->pc[1] = u[1];
+    }
 #endif
 
     slot->phase = s_phase;
