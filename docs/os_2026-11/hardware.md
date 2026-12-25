@@ -215,8 +215,9 @@ handle, the media service -- and a VM stop keeps the rows; the station's address
 table's ring source `radio`, beside BLE's host (`between_apps.md` §4). The
 faces' events are NET, LORA, BLE, USB and
 MIDI records on each driver's ring source, which a face's `on(fn)` or `on_done` wakes its process
-on. A compiled program and a Lua program hold `http`, `lora`, `mic`, `ble`, `usb`, `midi`, `camera`, `media` and `leds` by handle
-through the same rows as its leases (above): an `http` handle a GET whose
+on. A Lua program has the same objects and C the same calls (`docs/app_api_v1.md` §10,
+Devices by name), over handles
+of the same rows as its leases (above): an `http` handle a GET whose
 body it reads in chunks (`cfg` `url=... cap=N`, or `window=N` for a body of
 any length), a `lora` handle the radio's raw packets and LoRaWAN's join,
 uplinks and downlinks, a `mic` handle PCM16 samples, a `ble` handle the
@@ -242,8 +243,7 @@ is its run grant's, `moy_app_grant_folder`).
   a P4 the speaker's I2S0 opened full duplex, the ES7210's four inputs in
   TDM and the two slots' mean (`moy_mic.c` says why). Its DMA ring is
   internal SRAM, held only while a process records.
-  `moybyte.mic.holder()` names the process recording. While one holds it
-  the **recording indicator** stands at the glass's top right, a dot in the
+  While a process holds it, the **recording indicator** stands at the glass's top right, a dot in the
   theme's `danger` (native/moy_ui's `moy_ui_rec`): the shell's `rec`
   overlay, drawn over everything but the cursor and turned off by nothing
   (`devices.MIC`, read by the WM's overlay signature), and the kernel's
@@ -658,7 +658,7 @@ Music shows as "Blocks browsers".
 ## 4. Verbs (sketch)
 
 The device objects are in the reference
-([`api_reference.md`](../api_reference.md#device-objects-pythons)). Sketched and not
+([`api_reference.md`](../api_reference.md#device-objects)). Sketched and not
 built (`None` where the board cannot answer):
 
 ```

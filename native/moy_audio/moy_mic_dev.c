@@ -59,5 +59,5 @@ static int32_t mic_get(uint32_t slot, uint32_t pid, const char *what, size_t n,
 }
 
 const moy_dev_ops_t moy_dev_mic = {
-    .open = mic_open, .close = mic_close, .read = mic_read, .get = mic_get,
+    .open = mic_open, .close = mic_close, .read = mic_read, .get = mic_get, .present = moy_mic_present,
 };

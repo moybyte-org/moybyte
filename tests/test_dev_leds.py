@@ -54,7 +54,7 @@ def test_the_holder_lights_the_bar_and_the_board_gets_grb():
     pid = L.spawn("t.leds")
     assert moybyte.leds.count() == BAR
     _as(pid, lambda: moybyte.leds.fill(0x102030))
-    assert N.owner() == pid and moybyte.leds.holder() == pid
+    assert N.owner() == pid
     assert _shown() == [(0x20, 0x10, 0x30)] * BAR
     _as(pid, lambda: moybyte.leds.set(2, 0xFF0000))
     assert _shown()[2] == (0, 0xFF, 0)

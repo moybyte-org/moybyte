@@ -182,6 +182,11 @@ bool moy_evq_hears(uint32_t pid, const char *name);
 // process `to`, under the rule. OK, STALE (either has no queue; pid 0 and 1
 // need none to send), DEAF, DENIED, FULL (BACKPRESSURE), NOMEM.
 int moy_evq_post(uint32_t to, uint32_t from, const char *name, const char *args, size_t n);
+// A device's word that process `to` has something to read by its handle
+// (moy_dev.h): the system's message `name`, no arguments, posted where `to`
+// listens on it and none waits in its queue yet, so a flood of records is one
+// message until the process takes it, and none to a process that never asked.
+void moy_evq_tell(uint32_t to, const char *name);
 // Message `name` from process `from` to every process of app `app` that
 // listens on it, the sender apart, under the rule: OK and how many took it in
 // *took (0 or more; may be NULL), STALE where the sender has no queue, FULL

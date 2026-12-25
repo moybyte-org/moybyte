@@ -60,10 +60,6 @@ def show(colours):
     _D.check(_N.write(_p(), buf))
 
 
-def holder():
-    return _N.owner() if _N is not None else 0
-
-
 def present():
     return count() > 0
 

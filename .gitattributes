@@ -23,6 +23,7 @@ native/moy_ui/modmoy_ui_face.h linguist-generated=true
 native/moy_wasm/moy_wasi_os_rows.h linguist-generated=true
 sdk/include/moybyte/os.h linguist-generated=true
 sdk/include/moybyte/app.h linguist-generated=true
+sdk/include/moybyte/devices.h linguist-generated=true
 sdk/src/moyos_stubs.c linguist-generated=true
 sdk/moybyte_sdk/os_table.py linguist-generated=true
 sdk/moybyte_sdk/stubs/* linguist-generated=true

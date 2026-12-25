@@ -42,8 +42,8 @@ static int32_t http_open(uint32_t slot, uint32_t pid, uint32_t perms, const char
         return MOY_DEV_ENOMEM;
     }
     char url[MOY_FETCH_URL_MAX];
-    bool has_url = false, has_cap = false, has_window = false;
-    int64_t cap = CAP_DEFAULT, window = 0;
+    bool has_url = false, has_cap = false, has_window = false, has_start = false;
+    int64_t cap = CAP_DEFAULT, window = 0, start = 0;
     words_t it = { cfg, cfg + cn };
     word_t w;
     int got;
@@ -62,6 +62,9 @@ static int32_t http_open(uint32_t slot, uint32_t pid, uint32_t perms, const char
         } else if (moy_dev_is(w.k, w.kn, "window")) {
             ok = moy_dev_in_range(&w, 1, MOY_FETCH_CAP_MAX, &window);
             has_window = true;
+        } else if (moy_dev_is(w.k, w.kn, "start")) {
+            ok = moy_dev_in_range(&w, 0, UINT32_MAX, &start);
+            has_start = true;
         } else {
             ok = false;
         }
@@ -69,7 +72,7 @@ static int32_t http_open(uint32_t slot, uint32_t pid, uint32_t perms, const char
             return MOY_DEV_EBAD;
         }
     }
-    if (got < 0 || !has_url || (has_cap && has_window)) {
+    if (got < 0 || !has_url || (has_cap && has_window) || (has_start && !has_window)) {
         return MOY_DEV_EBAD;            // a url, and a body kept or windowed
     }
     http_t *r = &s_http[slot];
@@ -79,7 +82,8 @@ static int32_t http_open(uint32_t slot, uint32_t pid, uint32_t perms, const char
     if (rc != MOY_LEASE_OK) {
         return rc == MOY_LEASE_FULL ? MOY_DEV_EFULL : MOY_DEV_ENOMEM;
     }
-    rc = moy_dev_errno(has_window ? moy_fetch_stream(pid, url, (uint32_t)window, &r->req)
+    rc = moy_dev_errno(has_window ? moy_fetch_stream_from(pid, url, (uint32_t)window,
+                                                         (uint32_t)start, &r->req)
                                   : moy_fetch_open(pid, url, (uint32_t)cap, &r->req));
     if (rc < 0) {
         settle(pid);
@@ -128,6 +132,24 @@ static int32_t http_read(uint32_t slot, uint32_t pid, uint8_t *out, size_t cap) 
     return k;
 }
 
+// at=<n>: the byte of a kept body the next read starts at.
+static int32_t http_set(uint32_t slot, uint32_t pid, const char *cfg, size_t cn) {
+    (void)pid;
+    http_t *r = &s_http[slot];
+    words_t it = { cfg, cfg + cn };
+    word_t w;
+    int64_t at;
+    if (r->stream || moy_dev_word(&it, &w) != 1 || !moy_dev_is(w.k, w.kn, "at")
+        || !moy_dev_in_range(&w, 0, MOY_FETCH_CAP_MAX, &at)) {
+        return MOY_DEV_EBAD;
+    }
+    if (moy_dev_word(&it, &w) != 0) {
+        return MOY_DEV_EBAD;
+    }
+    r->at = (uint32_t)at;
+    return 0;
+}
+
 static int32_t http_get(uint32_t slot, uint32_t pid, const char *what, size_t n,
                        int32_t *v) {
     (void)pid;
@@ -144,6 +166,9 @@ static int32_t http_get(uint32_t slot, uint32_t pid, const char *what, size_t n,
     if (moy_dev_is(what, n, "length")) {
         return moy_dev_value(v, a > 0 && !r->stream ? (int32_t)len : 0);
     }
+    if (moy_dev_is(what, n, "available")) {
+        return moy_dev_value(v, a > 0 && r->stream ? (int32_t)len : 0);
+    }
     if (moy_dev_is(what, n, "ended")) {
         int st = moy_fetch_state(r->req, &status, &len, &err);
         return moy_dev_value(v, r->stream && st == MOY_FETCH_DONE);
@@ -152,5 +177,5 @@ static int32_t http_get(uint32_t slot, uint32_t pid, const char *what, size_t n,
 }
 
 const moy_dev_ops_t moy_dev_http = {
-    .open = http_open, .close = http_close, .read = http_read, .get = http_get,
+    .open = http_open, .close = http_close, .read = http_read, .set = http_set, .get = http_get,
 };

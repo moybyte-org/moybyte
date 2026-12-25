@@ -153,6 +153,7 @@ def call_facts(src):
             cname[e["src"]["name"]] = e["name"]
     wasi = {r["name"] for r in wasi_rows(src)}
     out, whose = {}, {}
+    objects = {"moybyte." + d["name"] for d in src["devices"]}
     for r in src["rows"]:
         if r.get("kind") == "posix" or role_of(r) in DIRECT_ROLES or r["name"] in (
                 "pins", "console", "moybyte.menuitem"):        # game verbs, and a report's
@@ -160,6 +161,8 @@ def call_facts(src):
         c = cname.get(r["name"]) or (parse(r["c"])[1] if "c" in r and r.get("elf") is not None else None)
         held = {"Python": r.get("py"), "Lua": r.get("lua"), "wasm": r.get("wasm"),
                 "WASI": r["name"] in wasi, "native": c is not None}
+        if r["name"] in objects:
+            held = dict.fromkeys(TIERS, True)
         if not any(held.values()):
             continue
         names = list(dict.fromkeys(list(r.get("py") or ()) + list(r.get("lua") or ()))) or [
@@ -169,6 +172,9 @@ def call_facts(src):
             for t in TIERS:
                 got = held[t]
                 if not got or (isinstance(got, list) and n not in got):
+                    continue
+                if n in objects:            # C holds a function a call (devices.h)
+                    tiers.append(t)
                     continue
                 want = {"wasm": ident(n), "WASI": "moy_" + ident(n.replace("moybyte.", "")),
                         "native": "moy_" + ident(n.replace("moybyte.", ""))}.get(t)

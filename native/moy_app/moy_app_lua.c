@@ -31,6 +31,7 @@
 
 #include "moy_app.h"
 #include "moy_app_lua.h"
+#include "moy_app_lua_dev.h"
 #include "moy_crypto.h"
 #include "moy_app_lua_rows.h"
 #include "moy_json.h"
@@ -736,6 +737,35 @@ static int l_row(lua_State *L) {
     return answer(L, d, r, ans, nargs);
 }
 
+// -- the device objects' door (moy_app_lua_dev.c) ---------------------------------------
+
+int32_t moy_app_lua_dev(lua_State *L, int row, int32_t h, const void *d, size_t n,
+                        const void *cfg, size_t cn, int32_t cap, const uint8_t **ans) {
+    int top = lua_gettop(L);
+    buf_t b;
+    buf_init(L, &b, n + cn + 12u);
+    if (h > 0) {
+        field_int(&b, h);
+    }
+    if (d != NULL) {
+        buf_field(&b, d, n);
+    }
+    if (cfg != NULL) {
+        buf_field(&b, cfg, cn);
+    }
+    if (cap > 0) {
+        field_int(&b, cap);
+    }
+    int32_t r = row_call_cap(L, row, 1, &b, cap > 0 ? (size_t)cap : 16u, 0, ans);
+    lua_replace(L, top + 1);
+    return r;
+}
+
+int moy_app_lua_refuse(lua_State *L, int32_t r) {
+    static const lrow_t NAMED = { .ret = LR_VALUE_NAME };
+    return answer(L, &NAMED, r, NULL, 0);
+}
+
 // -- crypto (native/moy_net/moy_crypto.h) -------------------------------------------
 
 // The crypto rows keep no state and need no grant, so each calls the C body
@@ -1423,6 +1453,7 @@ typedef struct {
     const moy_app_run_t *run;
     int live;
     uint32_t held;              // the roles the grant holds
+    uint32_t devs;              // its device permissions
     char kind[16];
 } open_t;
 
@@ -1432,6 +1463,7 @@ static void open_read(void *p) {
     const moy_grant_t *gr;
     if (o->live && moy_app_grant_get(o->run->a, o->run->g, &gr) == MOY_APP_OK) {
         o->held = gr->roles | MOY_ROLE_FLOOR;
+        o->devs = gr->devs;
     }
     if (o->live && moy_app_grant_get(o->run->a, o->run->g, &gr) == MOY_APP_OK
         && gr->kind >= 0) {
@@ -1476,7 +1508,7 @@ static void push_name(lua_State *L, const lname_t *nm) {
 
 int moy_app_lua_open_hop(lua_State *L, const struct moy_app_run *run,
                          moy_app_lua_hop_fn hop) {
-    open_t o = { run, 0, 0u, { 0 } };
+    open_t o = { run, 0, 0u, 0u, { 0 } };
     moy_app_lua_open_crypto(L);
     if (run == NULL || on_vm(L, hop, open_read, &o) != 0 || !o.live) {
         return 0;
@@ -1559,6 +1591,7 @@ int moy_app_lua_open_hop(lua_State *L, const struct moy_app_run *run,
         }
         lua_pop(L, 1);
     }
+    moy_app_lua_dev_open(L, o.devs);
     return 1;
 }
 

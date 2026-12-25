@@ -23,6 +23,7 @@ source, native/os_calls.json (docs/os_2026-11/tiers.md section 1):
     native/moy_app/moy_app_wasm_rows.h  the moybyte.app imports: each native
     native/moy_uitree/moy_uitree_wasm_rows.h  the uitree imports, served by native/moy_uitree
     native/moy_app/moy_app_lua_rows.h   the names a Lua run and a Lua service hold
+    native/moy_app/moy_app_lua_dev_rows.h   its device objects' calls (gen_os/devices.py)
     native/moy_app/moy_app_err.h    the answer codes and what each face makes of one
                                     (the errors)
   native/moy_kernel/moy_evq_codes.h what each tier makes of the event queue's codes
@@ -59,6 +60,7 @@ source, native/os_calls.json (docs/os_2026-11/tiers.md section 1):
     sdk/moybyte_sdk/os_table.py         what each tier's module or script reaches, with
                                     the permissions each answers under
     sdk/include/moybyte/app.h       a C wasm app's moybyte.app imports
+    sdk/include/moybyte/devices.h   a C program's devices by name (gen_os/devices.py)
     sdk/moybyte_sdk/stubs/              the names a Lua and a Python app reach, for editors
 
 The generator is the package tools/gen_os/: table.py (the source, its views
@@ -84,8 +86,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gen_os import TableError  # noqa: E402,F401
 from gen_os.table import *  # noqa: E402,F401,F403
-from gen_os.table import (APP_CONTEXT, APP_H, APP_PERMS, APP_WASM_SDK_H, CHECK_C,  # noqa: E402
-                          KERNEL_C, KERNEL_H, LUA_EXT, LUA_H, LUA_STUB, PLUGIN_TABLE, PY_STUBS, ROOT,
+from gen_os.table import (APP_CONTEXT, APP_H, APP_PERMS, APP_WASM_SDK_H, CHECK_C, DEVICES_H,  # noqa: E402
+                          KERNEL_C, KERNEL_H, LUA_DEV_H, LUA_EXT, LUA_H, LUA_STUB, PLUGIN_TABLE, PY_STUBS, ROOT,
                           ROWS_H, SCHEDULER, SDK_H, SHELL_SERVERS, STUBS_C, UITREE_H,
                           WASI_OS_H, WASM_H, WILD_H, ERR_H, EVQ_CODES_H, FACE_ERRORS, check, elf, load)
 from gen_os.elf import (evq_block, gen_check_c, gen_kernel_c, gen_kernel_h, gen_rows_h,  # noqa: E402,F401
@@ -93,6 +95,7 @@ from gen_os.elf import (evq_block, gen_check_c, gen_kernel_c, gen_kernel_h, gen_
 from gen_os.wasi import gen_wasi_h  # noqa: E402
 from gen_os.errors import check_errors, gen_err_h, gen_evq_codes_h, gen_face_errors  # noqa: E402
 from gen_os.app import gen_app_h, gen_uitree_h, gen_wasm_h  # noqa: E402
+from gen_os.devices import gen_devices_h, gen_lua_dev_h  # noqa: E402
 from gen_os.lua import gen_lua_h, lua_names, lua_own, lua_run_calls  # noqa: E402,F401
 from gen_os.py import gen_app_context, gen_app_perms, gen_calls, gen_door_args, gen_lua_ext  # noqa: E402
 from gen_os.reference import PAGE, gen_reference  # noqa: E402
@@ -130,7 +133,8 @@ def outputs(src=None):
             (WILD_H, gen_wild_h(table)),
             (APP_H, gen_app_h(src)), (WASM_H, gen_wasm_h(src)),
             (UITREE_H, gen_uitree_h(src)),
-            (LUA_H, gen_lua_h(src)), (WASI_OS_H, gen_wasi_h(src)),
+            (LUA_H, gen_lua_h(src)), (LUA_DEV_H, gen_lua_dev_h(src)),
+            (DEVICES_H, gen_devices_h(src)), (WASI_OS_H, gen_wasi_h(src)),
             (ERR_H, gen_err_h(src)), (EVQ_CODES_H, gen_evq_codes_h(src)),
             (FACE_ERRORS, gen_face_errors(src)),
             (APP_CONTEXT, gen_app_context(src)), (APP_PERMS, gen_app_perms(src)),

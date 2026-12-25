@@ -54,32 +54,24 @@ def service_stop(*args: Any, **kwargs: Any) -> Any:
 def service_running(*args: Any, **kwargs: Any) -> Any:
     """moybyte.service_running(): the row moybyte.service_running"""
 
-def http(*args: Any, **kwargs: Any) -> Any:
-    """moybyte.http(): the row moybyte.http; needs http"""
+http: Any   # the device, None where the board has none; needs http
 
-def mic(*args: Any, **kwargs: Any) -> Any:
-    """moybyte.mic(): the row moybyte.mic; needs mic"""
+mic: Any   # the device, None where the board has none; needs mic
 
-def lora(*args: Any, **kwargs: Any) -> Any:
-    """moybyte.lora(): the row moybyte.lora; needs lora"""
+lora: Any   # the device, None where the board has none; needs lora
 
-def ble(*args: Any, **kwargs: Any) -> Any:
-    """moybyte.ble(): the row moybyte.ble; needs ble"""
+ble: Any   # the device, None where the board has none; needs ble
 
-def usb(*args: Any, **kwargs: Any) -> Any:
-    """moybyte.usb(): the row moybyte.usb; needs usb"""
+usb: Any   # the device, None where the board has none; needs usb
 
-def midi(*args: Any, **kwargs: Any) -> Any:
-    """moybyte.midi(): the row moybyte.midi; needs midi"""
+midi: Any   # the device, None where the board has none; needs midi
 
 def camera(*args: Any, **kwargs: Any) -> Any:
     """moybyte.camera(): the row moybyte.camera; needs camera"""
 
-def leds(*args: Any, **kwargs: Any) -> Any:
-    """moybyte.leds(): the row moybyte.leds; needs leds"""
+leds: Any   # the device, None where the board has none; needs leds
 
-def media(*args: Any, **kwargs: Any) -> Any:
-    """moybyte.media(): the row moybyte.media; needs media or media:url"""
+media: Any   # the device, None where the board has none; needs media or media:url
 
 def random(*args: Any, **kwargs: Any) -> Any:
     """moybyte.random(n: int): the row moybyte.random"""

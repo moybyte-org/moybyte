@@ -84,7 +84,14 @@ static void slot_free(slot_t *s) {
     s->state = MOY_FETCH_FREE;
 }
 
+// The holder told its records wait (moy_evq.h): weak, for an image without it.
+#include "moy_evq.h"
+#pragma weak moy_evq_tell
+
 static void post(uint32_t h, uint8_t state, int status) {
+    if (moy_evq_tell != NULL) {
+        moy_evq_tell(s_slot[(h & 0xffu) - 1u].owner, "http");
+    }
     #ifdef FETCH_EVENTS
     moy_input_t *t = moy_input_kernel();
     if (t != NULL && s_src != 0) {
@@ -383,8 +390,11 @@ static int open_slot(uint32_t owner, const char *url, uint32_t cap, int stream, 
     if (!moy_fetch_present()) {
         return -MOY_FETCH_EINVAL;
     }
-    size_t ul = strlen(url);
-    if (cap == 0 || cap > MOY_FETCH_CAP_MAX || ul >= MOY_FETCH_URL_MAX
+    size_t ul = 0;
+    while ((unsigned char)url[ul] > ' ') {
+        ul++;                       // a space would end the request line's path
+    }
+    if (url[ul] != '\0' || cap == 0 || cap > MOY_FETCH_CAP_MAX || ul >= MOY_FETCH_URL_MAX
         || moy_url_parse(url, &tls, host, sizeof(host), &port, &path) != 0) {
         return -MOY_FETCH_EINVAL;
     }

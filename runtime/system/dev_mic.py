@@ -50,16 +50,16 @@ def close():
     _held()
 
 
+def _mine():
+    return _N.owner() == _D.pid()
+
+
 def rate():
-    return _N.rate() or None
+    return _N.rate() if _mine() else None
 
 
 def drops():
-    return _N.drops()
-
-
-def holder():
-    return _N.owner()
+    return _N.drops() if _mine() else 0
 
 
 def present():

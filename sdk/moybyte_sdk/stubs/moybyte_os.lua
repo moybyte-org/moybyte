@@ -154,3 +154,119 @@ function moybyte.clock(...) end
 function moybyte.lobby(...) end
 --- moybyte.match_digest(ticks: int, digest: int): the row moybyte.match_digest
 function moybyte.match_digest(...) end
+--- moybyte.mic: the device, nil where the board has none; needs mic
+moybyte.mic = {}
+function moybyte.mic.open(...) end
+function moybyte.mic.close(...) end
+function moybyte.mic.read(into) end
+function moybyte.mic.rate(...) end
+function moybyte.mic.drops(...) end
+--- moybyte.lora: the device, nil where the board has none; needs lora
+moybyte.lora = {}
+moybyte.lora.EV_RX = 1
+moybyte.lora.EV_TX_DONE = 2
+moybyte.lora.EV_JOINED = 3
+moybyte.lora.EV_JOIN_FAILED = 4
+moybyte.lora.EV_DOWN = 5
+moybyte.lora.EV_UP_DONE = 6
+function moybyte.lora.config(freq, sf, bw, cr, power, sync, preamble) end
+function moybyte.lora.listen(on) end
+function moybyte.lora.send(data) end
+function moybyte.lora.recv(into) end
+function moybyte.lora.join(dev_eui, join_eui, app_key, dr) end
+function moybyte.lora.uplink(port, data, confirmed, dr) end
+function moybyte.lora.downlink(into) end
+function moybyte.lora.joined(...) end
+function moybyte.lora.busy(...) end
+function moybyte.lora.on(...) end
+function moybyte.lora.close(...) end
+--- moybyte.ble: the device, nil where the board has none; needs ble
+moybyte.ble = {}
+moybyte.ble.EV_ADV = 1
+moybyte.ble.EV_SCAN_DONE = 2
+moybyte.ble.EV_CONNECTED = 3
+moybyte.ble.EV_DISCONNECTED = 4
+moybyte.ble.EV_FOUND = 5
+moybyte.ble.EV_READ = 6
+moybyte.ble.EV_WRITTEN = 7
+moybyte.ble.EV_NOTIFY = 8
+moybyte.ble.EV_ADVERTISING = 9
+function moybyte.ble.open(...) end
+function moybyte.ble.close(...) end
+function moybyte.ble.scan(ms) end
+function moybyte.ble.devices(...) end
+function moybyte.ble.connect(addr) end
+function moybyte.ble.disconnect(...) end
+function moybyte.ble.connected(...) end
+function moybyte.ble.find(uuid) end
+function moybyte.ble.read(handle) end
+function moybyte.ble.value(...) end
+function moybyte.ble.write(handle, data, response) end
+function moybyte.ble.subscribe(handle, on) end
+function moybyte.ble.notified(...) end
+function moybyte.ble.advertise(name, data, interval_ms) end
+function moybyte.ble.stop_advertising(...) end
+function moybyte.ble.on(...) end
+--- moybyte.usb: the device, nil where the board has none; needs usb
+moybyte.usb = {}
+moybyte.usb.EV_ATTACH = 1
+moybyte.usb.EV_DETACH = 2
+moybyte.usb.EV_REPORT = 3
+moybyte.usb.EV_DATA = 4
+moybyte.usb.EV_SENT = 5
+moybyte.usb.OTHER = 0
+moybyte.usb.HID = 1
+moybyte.usb.CDC = 2
+moybyte.usb.MIDI = 3
+moybyte.usb.KEYBOARD = 1
+moybyte.usb.MOUSE = 2
+function moybyte.usb.open(...) end
+function moybyte.usb.close(...) end
+function moybyte.usb.devices(...) end
+function moybyte.usb.report(...) end
+function moybyte.usb.serial(addr, baud) end
+function moybyte.usb.write(addr, data) end
+function moybyte.usb.read(...) end
+function moybyte.usb.on(...) end
+--- moybyte.midi: the device, nil where the board has none; needs midi
+moybyte.midi = {}
+moybyte.midi.UART = 1
+moybyte.midi.USB = 2
+moybyte.midi.BLE = 3
+function moybyte.midi.uart(row, baud) end
+function moybyte.midi.usb(addr) end
+function moybyte.midi.ble(addr) end
+function moybyte.midi.send(...) end
+function moybyte.midi.on(...) end
+function moybyte.midi.ports(...) end
+function moybyte.midi.state(...) end
+function moybyte.midi.close(...) end
+--- moybyte.leds: the device, nil where the board has none; needs leds
+moybyte.leds = {}
+function moybyte.leds.open(...) end
+function moybyte.leds.close(...) end
+function moybyte.leds.count(...) end
+function moybyte.leds.set(i, rgb) end
+function moybyte.leds.fill(rgb) end
+function moybyte.leds.show(colours) end
+function moybyte.leds.brightness(level) end
+--- moybyte.http: the device, nil where the board has none; needs http
+moybyte.http = {}
+function moybyte.http.get(url, cap) end
+function moybyte.http.stream(url, window, start) end
+function moybyte.http.tls(...) end
+--- moybyte.media: the device, nil where the board has none; needs media or media:url
+moybyte.media = {}
+function moybyte.media.play(src) end
+function moybyte.media.pause(...) end
+function moybyte.media.resume(...) end
+function moybyte.media.stop(...) end
+function moybyte.media.next(...) end
+function moybyte.media.prev(...) end
+function moybyte.media.seek(seconds) end
+function moybyte.media.volume(v) end
+function moybyte.media.now(...) end
+function moybyte.media.last(...) end
+function moybyte.media.stamp(...) end
+function moybyte.media.probe(...) end
+function moybyte.media.tls(...) end

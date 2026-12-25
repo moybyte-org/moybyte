@@ -12,6 +12,7 @@
 #ifdef MOY_LORA_STACK  // THE IMAGE (moy_lora.h)
 
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "moy_lorawan.h"
@@ -130,22 +131,8 @@ static void radio_unlock(void) {
 static void post(uint8_t ev, uint16_t a, int16_t rssi, int8_t snr) {
     uint32_t to = R->owner;
     if (moy_evq_hears != NULL && to != 0 && moy_evq_hears(to, "lora")) {
-        char args[16];
-        int n = 0;
-        uint32_t v = a;
-        char d[6];
-        int k = 0;
-        do {
-            d[k++] = (char)('0' + v % 10u);
-            v /= 10u;
-        } while (v != 0u);
-        args[n++] = '[';
-        args[n++] = (char)('0' + ev);
-        args[n++] = ',';
-        while (k > 0) {
-            args[n++] = d[--k];
-        }
-        args[n++] = ']';
+        char args[32];
+        int n = snprintf(args, sizeof args, "[%u,%u,%d,%d]", (unsigned)ev, (unsigned)a, rssi, snr);
         moy_evq_post(to, 0u, "lora", args, (size_t)n);
     }
     #ifdef LORA_EVENTS

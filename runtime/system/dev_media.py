@@ -188,9 +188,14 @@ def where(path):
 
 
 def _abs(path):
-    """A path the C resolves: a relative one is the VM's working folder's."""
+    """A path the C resolves: a relative one is the calling cart's folder's,
+    as a program's by handle is (moy_media_dev.c), the VM's working folder's
+    where no cart calls."""
     if path[:1] == "/" or _is_url(path):
         return path
+    here = _D.folder(_D.cart_of(_D.pid())) if _D.cart_of is not None else None
+    if here:
+        return here.rstrip("/") + "/" + path
     import os
     here = os.getcwd()
     return (here if here.endswith("/") else here + "/") + path

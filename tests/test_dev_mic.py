@@ -48,13 +48,13 @@ def test_the_holder_reads_what_the_microphone_heard():
     pid = L.spawn("t.mic")
     buf = array("h", [0] * 64)
     assert _as(pid, lambda: moybyte.mic.read(buf)) == 0       # the first read takes it
-    assert N.owner() == pid and moybyte.mic.holder() == pid
+    assert N.owner() == pid
     sent = mic_sim.tone(440, 100)
     assert _as(pid, lambda: moybyte.mic.read(buf)) == 64
     assert list(buf) == sent[:64]
     assert _as(pid, lambda: moybyte.mic.read(buf)) == 36
     assert list(buf[:36]) == sent[64:]
-    assert moybyte.mic.rate() == 22050
+    assert _as(pid, moybyte.mic.rate) == 22050
 
 
 def test_nothing_is_kept_while_no_one_holds_it():
@@ -82,7 +82,7 @@ def test_a_slow_reader_loses_the_oldest_samples_and_they_are_counted():
     mic_sim.push(range(N.RING + 10))
     buf = array("h", [0] * 4)
     assert _as(pid, lambda: moybyte.mic.read(buf)) == 4 and list(buf) == [10, 11, 12, 13]
-    assert moybyte.mic.drops() == 10
+    assert _as(pid, moybyte.mic.drops) == 10
 
 
 def test_close_lets_it_go_and_a_kept_reader_reads_nothing():

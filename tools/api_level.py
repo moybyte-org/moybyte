@@ -40,7 +40,7 @@ PLAYER_FIT = _module_file("player_fit")
 
 # What os_calls.json says about a row that no app can see: its prose, its
 # probes, its install-prompt words and how the console serves it.
-OS_CALLS_PRIVATE = ("about", "doc", "example", "prompt", "server", "how", "lua_own", "door")
+OS_CALLS_PRIVATE = ("about", "doc", "example", "prompt", "server", "how", "lua_own", "door", "fn")
 
 _LEVEL = re.compile(r"^API_LEVEL = (\d+)$", re.M)
 _FROZEN = re.compile(r"^API_FROZEN = (True|False)$", re.M)
@@ -267,11 +267,13 @@ _LUA_SPR = re.compile(r"(?<![.:\w])spr\s*\(\s*(\w+)")
 _MENUITEM = re.compile(r"(?<![.:\w])menuitem\s*\(")
 _OWN_MENUITEM = re.compile(r"\b(?:function|def)\s+menuitem\b")
 # Level 24's names: the world's after and within (whose arguments moved), and
-# list_files, which Python always had, in a Lua or a compiled cart, and
+# list_files, which Python always had, in a Lua or a compiled cart; the device
+# objects, a Lua cart's; and
 # moybyte.dev_open, which Lua always had, in a Python one.
 LEVEL_24_IMPORTS = (("moy", "list_files"), ("moybyte.world", "world_after"), ("moybyte.world", "world_within"))
 _LEVEL_24 = re.compile(r"\bworld\s*\.\s*(after|within)\s*\(")
-_LEVEL_24_LUA = re.compile(r"(?<![.:\w])(list_files)\s*\(")
+_LEVEL_24_LUA = re.compile(r"(?<![.:\w])(list_files)\s*\(|"
+                           r"\bmoybyte\s*\.\s*(mic|lora|ble|usb|midi|leds|http|media)\b")
 _LEVEL_24_PY = re.compile(r"\bmoybyte\s*\.\s*(dev_open)\s*\(")
 _LEVEL_24_NATIVE = re.compile(r"\b(moy_list_files|world_after|world_within)\b")
 _SOURCE = (".py", ".lua")

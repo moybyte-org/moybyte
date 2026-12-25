@@ -111,6 +111,14 @@ static bool relayed(int k) {
     return KINDS[k].relay != NULL && o != NULL && (o->present == NULL || o->present());
 }
 
+uint32_t moy_dev_here(const char *name) {
+    int k = moy_dev_kind(name, strlen(name));
+    const moy_dev_ops_t *o = KINDS[k].ops;
+    bool has = o != NULL ? o->present == NULL || o->present()
+               : k != 0 && moy_dev_web_has != NULL && moy_dev_web_has(name);
+    return has ? KINDS[k].perm : 0u;
+}
+
 size_t moy_dev_relayed(char *out, size_t cap) {
     size_t n = 0;
     for (int k = 1; k < (int)NKINDS && cap > 0; k++) {

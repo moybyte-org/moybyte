@@ -40,8 +40,19 @@ def _flip(b):
     return bytes(out)
 
 
+def _hex(parts, n):
+    """The `n` hex bytes of `parts`, OSError EINVAL for anything else."""
+    try:
+        b = bytes([int(x, 16) for x in parts])
+    except ValueError:
+        b = b""
+    if len(b) != n:
+        raise _D.error(_D.EINVAL)
+    return b
+
+
 def addr_bytes(s):
-    return _flip(bytes(int(x, 16) for x in s.split(":")))
+    return _flip(_hex(s.split(":"), 6))
 
 
 def addr_str(b):
@@ -52,7 +63,7 @@ def uuid_bytes(u):
     if isinstance(u, int):
         return bytes([u & 0xFF, (u >> 8) & 0xFF])
     s = u.replace("-", "")
-    return _flip(bytes(int(s[i:i + 2], 16) for i in range(0, 32, 2)))
+    return _flip(_hex([s[i:i + 2] for i in range(0, max(len(s), 32), 2)], 16))
 
 
 def open():  # noqa: A001 -- the verb's name
@@ -77,8 +88,9 @@ def connect(addr):
     for i in range(_N.seen_count()):
         s = _N.seen(i)
         if s is not None and addr_str(s[0]) == addr:
-            return _D.check(_N.connect(p, s[0], s[1]))
-    return _D.check(_N.connect(p, addr_bytes(addr), 0))
+            _D.check(_N.connect(p, s[0], s[1]))
+            return
+    _D.check(_N.connect(p, addr_bytes(addr), 0))
 
 
 def disconnect():

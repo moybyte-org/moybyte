@@ -21,6 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 import api_level  # noqa: E402
+import gen_os_table  # noqa: E402
 from gen_os.reference import PAGE, cells, row_names  # noqa: E402
 
 LANG = re.compile(r"[A-Za-z]+")
@@ -136,7 +137,9 @@ def test_a_lua_cart_holds_every_name_the_page_gives_lua(tmp_path, typ):
         names = [n for n in held("Lua", "game") if not n.startswith("pin_")]     # a permission's
         perms = ()
     else:
-        names = held("Lua", "call", "own")
+        # the device objects are their devices', test_device_objects.py's
+        devices = {"moybyte." + d["name"] for d in gen_os_table.load()["devices"]}
+        names = [n for n in held("Lua", "call", "own") if n not in devices]
         perms = PERMS
     assert len(names) > 40
     _cart(tmp_path, "Ask", "lua", LUA_ASK % ", ".join('"%s"' % n for n in names), typ, perms)
@@ -173,7 +176,8 @@ def test_python_holds_every_name_the_page_gives_it_and_no_more():
 
 # What a device's face has for the console alone.
 FACE_OWN = {"present", "sweep"}
-MEDIA_OWN = {"attach", "frame", "listen"}
+CONSOLE_OWN = {"http": {"take", "dial", "settle"},
+               "media": {"attach", "frame", "listen", "where", "held", "running"}}
 
 
 def test_the_device_objects_list_every_call_of_their_faces():
@@ -191,7 +195,7 @@ def test_the_device_objects_list_every_call_of_their_faces():
         with open(os.path.join(folder, "dev_%s.py" % name), encoding="utf-8") as f:
             fns = {n.name: n.args for n in ast.parse(f.read()).body
                    if isinstance(n, ast.FunctionDef) and not n.name.startswith("_")}
-        assert set(said) == set(fns) - FACE_OWN - (MEDIA_OWN if name == "media" else set()), name
+        assert set(said) == set(fns) - FACE_OWN - CONSOLE_OWN.get(name, set()), name
         for fn, code in said.items():
             want = len([a for a in fns[fn].args if a.arg != "pid"])
             got = len(ast.parse(code.replace("...", "0"), mode="eval").body.args) + len(

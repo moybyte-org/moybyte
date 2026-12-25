@@ -466,6 +466,20 @@ int moy_evq_post(uint32_t to, uint32_t from, const char *name, const char *args,
     return rc;
 }
 
+void moy_evq_tell(uint32_t to, const char *name) {
+    MOY_SYNC_LOCK(&s_lock);
+    int i = slot_of(to);
+    bool want = i >= 0 && listens(s_q[i], name);
+    for (uint32_t k = 0; want && k < s_q[i]->count; k++) {
+        const ev_t *e = s_q[i]->ev[k];
+        want = e->h.from != 0u || strcmp(e->h.name, name) != 0;
+    }
+    MOY_SYNC_UNLOCK(&s_lock);
+    if (want) {
+        moy_evq_post(to, 0u, name, "[]", 2u);
+    }
+}
+
 // Message `name` to every listening queue of app `to_app` (NULL: every
 // one), one copy each: how many took it; *full counts the queues that were.
 static int fan(uint32_t from, const char *app, const char *to_app, const char *name,

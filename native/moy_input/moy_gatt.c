@@ -58,12 +58,19 @@ static const moy_gatt_ops_t *ops(void) {
 #include "moy_midi.h"
 #pragma weak moy_midi_gatt
 
+// The holder told its records wait (moy_evq.h): weak, for an image without it.
+#include "moy_evq.h"
+#pragma weak moy_evq_tell
+
 // An event posted for the holder's reader, then handed to the MIDI port's
 // machine (outside the driver's lock).
 static void post(uint8_t ev, uint16_t a, int32_t b) {
     moy_input_t *t = moy_input_kernel();
     if (t != NULL && G != NULL && G->src != 0) {
         moy_input_post(t, G->src, MOY_EV_BLE, a, ev, (uint32_t)b);
+        if (moy_evq_tell != NULL && G->owner != 0) {
+            moy_evq_tell(G->owner, "ble");
+        }
     }
     if (moy_midi_gatt != NULL && (ev == MOY_GATT_EV_CONNECTED || ev == MOY_GATT_EV_FOUND
                                   || ev == MOY_GATT_EV_NOTIFY

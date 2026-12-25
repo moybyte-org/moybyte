@@ -53,7 +53,7 @@ def test_a_frame_captured_into_a_buffer_and_as_bytes():
     assert _as(pid, lambda: cam.capture(buf)) == 16 and bytes(buf) == frame
     assert _as(pid, cam.capture) == frame
     assert _errno(lambda: _as(pid, lambda: cam.capture(bytearray(8)))) == errno.EINVAL
-    assert cam.holder() == pid
+    assert N.owner() == pid
 
 
 def test_one_holder_and_its_end():
@@ -61,7 +61,7 @@ def test_one_holder_and_its_end():
     _as(a, moybyte.camera.size)
     assert _errno(lambda: _as(b, moybyte.camera.size)) == errno.EBUSY
     moybyte.end(a)
-    assert moybyte.camera.holder() == 0
+    assert N.owner() == 0
     _as(b, moybyte.camera.size)
 
 

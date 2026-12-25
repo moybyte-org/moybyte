@@ -307,6 +307,14 @@ static int32_t midi_get(uint32_t slot, uint32_t pid, const char *what, size_t n,
         return moy_dev_value(v, st == MOY_MIDI_BLE_READY ? 1 : st == MOY_MIDI_BLE_CONNECTING
                || st == MOY_MIDI_BLE_FINDING ? 0 : 2);
     }
+    if (moy_dev_is(what, n, "step")) {
+        int st = m->transport == MOY_MIDI_BLE ? moy_midi_ble_state(pid, m->port)
+                 : MOY_MIDI_BLE_READY;
+        return st < 0 ? moy_dev_errno(st) : moy_dev_value(v, st);
+    }
+    if (moy_dev_is(what, n, "unit")) {
+        return moy_dev_value(v, m->unit);
+    }
     return MOY_DEV_EBAD;
 }
 

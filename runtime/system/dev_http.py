@@ -34,6 +34,7 @@ class Request:
         self.h = h
         self.owner = owner
         self.wake = None
+        self.at = 0             # read()'s next byte
 
     def _st(self):
         st = _N.state(self.h)
@@ -64,6 +65,18 @@ class Request:
 
     def readinto(self, buf, off=0):
         return _D.check(_N.read(self.h, off, buf))
+
+    def read(self, cap=4096):
+        """The body's next bytes, empty where none wait."""
+        if self.state() is None:
+            return b""
+        buf = bytearray(cap)
+        n = self._next(buf)
+        self.at += n
+        return bytes(buf[:n])
+
+    def _next(self, buf):
+        return self.readinto(buf, self.at)
 
     def close(self):
         _end(self)

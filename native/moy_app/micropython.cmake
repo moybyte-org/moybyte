@@ -15,6 +15,7 @@ add_library(usermod_moy_app INTERFACE)
 target_sources(usermod_moy_app INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/moy_app.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_app_lua.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_app_lua_dev.c
     ${CMAKE_CURRENT_LIST_DIR}/modmoy_app.c
     ${CMAKE_CURRENT_LIST_DIR}/../moy_store/moy_ufiles.c
     ${CMAKE_CURRENT_LIST_DIR}/../moy_store/modmoy_ufiles.c)
@@ -32,6 +33,7 @@ set_source_files_properties(
     ${CMAKE_CURRENT_LIST_DIR}/moy_app.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_app_wasm.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_app_lua.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_app_lua_dev.c
     ${CMAKE_CURRENT_LIST_DIR}/modmoy_app.c
     DIRECTORY ${CMAKE_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}
     PROPERTIES COMPILE_OPTIONS -Os)

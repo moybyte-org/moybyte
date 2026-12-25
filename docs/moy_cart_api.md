@@ -990,9 +990,8 @@ and `docs/app_api_v1.md` is their guide (§5 to §9).
 **The LED bar** ([`moybyte.leds`](api_reference.md#moybyteleds)) is a device of the
 console's, not a game verb: a board's RGB LEDs, such as the ten on the
 CoreS3's Faces Bottom3.
-`runtime/system/dev_leds.py` is the face. A Lua or compiled program holds
-them by handle, `dev_open("leds")` (`docs/app_api_v1.md` §10;
-`native/moy_kernel/moy_dev.h` has its keys). Pin Light (`system_carts/moybyte.pin_light.moy`) lights the bar.
+`runtime/system/dev_leds.py` is Python's face. Lua's calls are the same, and
+C's are `moy_leds_fill` and its kin (`moybyte/devices.h`). Pin Light (`system_carts/moybyte.pin_light.moy`) lights the bar.
 
 **A radio port** (`dev_open("net", "port=N")`, the `multiplayer`
 permission) is a socket between programs on consoles in range, the way Moy

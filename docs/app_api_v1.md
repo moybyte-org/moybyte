@@ -1467,7 +1467,7 @@ permission none of the cart's tiers serves (its own, and its service's) is the
 cart's mistake: the install and the launch refuse it, naming it, and `moy app
 check` reports it as an error. `network` is the one an author meets: it is a
 native module's sockets, and the way every tier reaches the internet is `http`
-(`moybyte.http`, by handle on the compiled tiers). Only a
+(`moybyte.http`, `moy_http_get` in C). Only a
 `required` one refuses the launch, naming what is missing, at install and
 again at launch; an app requiring a device the console lacks shows no run
 tile (the home's Games, Mine and Apps, the desk), while Files and Make still
@@ -1941,10 +1941,20 @@ permissions do not grant is refused at load. A game that declares none
 holds no grant. Its scenes, paint images and mouse are Moybyte's other
 extensions (`docs/moy_cart_api.md`, "A compiled cart's Moybyte verbs").
 
-**Devices by handle.** A compiled program (a compiled app or game, a WASI program,
-a native module) and a Lua program (an app, a game or a service) hold a lease or a
-device API by a handle where a Python program holds an object; Python opens
-one device by handle, the `net` port (`native/moy_kernel/moy_dev.h` is the
+**Devices by name.** The microphone, the LoRa radio, Bluetooth LE, USB, MIDI,
+the lights, the web and the music player are one set of calls in every
+language (2026-12-25): `moybyte.mic.read` in Python and in Lua,
+`moy_mic_read` in C from `moybyte/devices.h`. `docs/api_reference.md`, Device
+objects, lists them, and `native/os_calls.json`'s `devices` is where they are
+written down. Lua's and C's run over the handles below and no second driver,
+so a device has one holder whichever way it was taken. Lua's objects are made
+as a program first names one: a program that names none pays nothing for
+them.
+
+**Devices by handle.** Under those calls is the general door, and the only
+one to the pins, a UART, SPI, I²C, PWM and an ADC outside Python, which
+leases them as objects and opens the `net` port alone by handle
+(`native/moy_kernel/moy_dev.h` is the
 authority on the leases' names, keys and answers,
 `runtime/system/dev_handles.py` on the device APIs'). `dev_open(name, cfg)` answers the handle:
 `name` a lease row (`"gpio<n>"`, `"uart<n>"`, `"spi<n>"`, `"pwm<n>"`,
@@ -1969,7 +1979,10 @@ fn)`, a compiled program's `moy_on`) is posted the system's message
 `"lora"` with the event (1 a packet heard, 2 one sent, then LoRaWAN's
 joined, join failed, downlink and uplink done) and a length for each, so a
 service sleeps until a packet comes; the packet is still read through the
-handle.
+handle. `"ble"`, `"usb"`, `"midi"` and `"http"` say the same with no
+argument, when there is something to read or a request has ended: one such
+message waits at a time, and none is posted to a program that does not
+listen. Lua's `on(fn)` and `on_done` listen for you.
 
 Lua holds the rows as `moybyte.dev_open(name[, cfg])`,
 `dev_close(h)`, `dev_read(h[, cap])`, `dev_write(h, bytes)`,
