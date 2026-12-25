@@ -712,6 +712,7 @@ SYSTEM_KEYS = {
     "chrome_scale": (LOCAL, None),
     "pointer_large": (LOCAL, None),
     "kids_desk": (LOCAL, None),
+    "pause_hint": (LOCAL, None),    # this console has its pause key to name (`Notices.tell_pause`)
     "starter_copy": (LOCAL, None),  # the folder of the kid's own Moy's Jump (`Home.own_starter`)
     "own_copies": (LOCAL, None),    # shipped folder -> the user's own copy's (`Home.own_copy`)
     "crisp_pixels": (LOCAL, None),

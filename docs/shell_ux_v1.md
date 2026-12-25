@@ -618,6 +618,11 @@ included (a text game, a windowed one; `InputRouter._esc_hold`), while a
 tap of Esc stays the game's but where it plays fullscreen (owner,
 2026-12-07: a game can always be left).
 
+The first full-screen game a new console plays by keys or a gamepad, with no
+pause button on the glass, says which key that is, once after its setup: "Esc
+pauses the game", Mic on the T-Deck, Start on a gamepad (`Notices.tell_pause`,
+the row `pause_hint`).
+
 ---
 
 ## 10. Settings — a privileged system cart

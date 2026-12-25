@@ -671,6 +671,7 @@ class Workstation:
         self.binding = CanvasBinding(self)
         self.perf = PerfMeters(self)
         self.toggles = SettingsToggles(self)
+        self.pause_hint = False         # the pause key is still to be named (`Notices.tell_pause`)
         self.kids_desk = False          # the kids desk's preset (`toggles.set_kids_desk`)
         self.saves = Saves(self)
         self.notices = Notices(self)
@@ -3689,6 +3690,8 @@ class Workstation:
         kernel drew a frame of its own since this console last painted, which
         reads as dirty for as many frames as the backend retains, so no buffer
         keeps the kernel's picture."""
+        if self.pause_hint:
+            self.notices.tell_pause()
         if self.toast_until or self.notices.badges:
             self.notices.badge_step()
         k = _glass.kernel_epoch()

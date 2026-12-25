@@ -76,7 +76,7 @@ def _jsum(p):
 _jjump = ws.home.starter()
 _jb = {
     'name': ws.system.get('name'), 'setup': ws.system.get('setup'),
-    'starter_copy': ws.system.get('starter_copy'),
+    'starter_copy': ws.system.get('starter_copy'), 'pause_hint': ws.pause_hint,
     'theme': (ws.look.theme_name, ws.look.theme_variant),
     'pw': _jssh.is_set(ws), 'wifi': _jdocs.load_wifi(ws.carts_root),
     'jump': None if _jjump is None else _jsum(_jjump['path'] + '/blocks.json'),
@@ -273,6 +273,8 @@ _AFTER = (
     "ws.system.get('starter_copy') == ws._g['_jb']['starter_copy'] or"
     " (ws.system.delete('starter_copy') if ws._g['_jb']['starter_copy'] is None"
     " else ws.system.set('starter_copy', ws._g['_jb']['starter_copy']))",
+    "ws._g['_jb']['pause_hint'] or (setattr(ws, 'pause_hint', False),"
+    " ws.system.delete('pause_hint'))",       # the setup's end made it due
     "ws._g['_jdocs'].load_wifi(ws.carts_root) == ws._g['_jb']['wifi']"
     " or ws._g['_jdocs'].save_wifi(ws._g['_jb']['wifi'], ws.carts_root)",
     "[ws.wm.close_window_kind(k) for k in list(getattr(ws.wm, 'window_kinds', lambda: [])())"

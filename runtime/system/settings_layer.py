@@ -1334,6 +1334,7 @@ class SettingsLayer(Layer):
         hand-over's open), so nothing it opens is under Settings' exit."""
         self.setup_alone = False
         self._drop("setup")
+        self.ws.notices.owe_pause_hint()
 
         def done():
             self.leave()

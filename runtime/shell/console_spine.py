@@ -232,6 +232,7 @@ class Spine:
         # registry entry, not a line here.
         for key, _label, default, setter, _gate, _dev in SETTINGS_TOGGLES:
             getattr(ws.toggles, setter)(ws.system.get(key, default), persist=False)
+        ws.pause_hint = bool(ws.system.get("pause_hint"))
         # The kids desk's preset, and the home it lays out.
         ws.kids_desk = bool(ws.system.get("kids_desk"))
         if ws.kids_desk:

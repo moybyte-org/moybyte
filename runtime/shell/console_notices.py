@@ -49,6 +49,12 @@ def notice_icon(kind):
     return NOTICE_ICONS.get(kind, "warn")
 
 
+# How a full-screen game is paused, said once by a console played with keys
+# (`Notices.tell_pause`), by the input in use.
+PAUSE_HINT = {"keys": "Esc pauses the game", "tdeck": "Mic pauses the game",
+              "pad": "Start pauses the game"}
+PAUSE_HINT_MS = 5000
+
 STOP_POLL_MS = 50               # how often Stop & play looks for the music's end
 STOP_QUIET_MS = 3000            # and how long it waits for it
 
@@ -237,6 +243,29 @@ class Notices:
         # The kernel's copy, which a run it drives draws over its frames.
         _ch._moy_play().chrome_notice(ws.notice_up[0], ws.notice_up[1], notice_icon(kind),
                                       int(ms))
+
+    def tell_pause(self):
+        """Name the key that pauses, over the first full-screen game a new
+        console plays with no pause button on the glass (`TouchPad`: keys or
+        a gamepad in use, no mouse): once, due from the end of its setup
+        (`owe_pause_hint`). Not over the game of Editor Junior's Play, whose Esc goes back to
+        Junior, nor one whose Start is its own."""
+        ws = self.ws
+        if not ws.plays_fullscreen() or ws.pause.open or ws.tpad.on or ws.game_takes_start():
+            return
+        hint = PAUSE_HINT.get(_ui_draw.input_kind())
+        ed = ws.built("editor_app")
+        if hint is None or (ed is not None and ed.junior_runs()):
+            return
+        ws.pause_hint = False
+        ws.system.delete("pause_hint")
+        self.notice(hint, "", "back", PAUSE_HINT_MS)
+
+    def owe_pause_hint(self):
+        """The setup is over: the next full-screen game names its pause key
+        (`tell_pause`), over a restart too (the row `pause_hint`)."""
+        self.ws.pause_hint = True
+        self.ws.system.set("pause_hint", True)
 
     def withdraw(self, title):
         """The notice titled `title` taken down before its time, where it is
