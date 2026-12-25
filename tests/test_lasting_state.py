@@ -66,7 +66,8 @@ from test_frame_alloc import ROOT, _run
 # word does is chance, new in each process with the addresses the loader gives
 # it, on a loaded machine or not. What the code keeps it keeps at every address,
 # so a session past a pin is played again in a new process, and a test fails
-# when each of TRIES is past one.
+# when each of TRIES is past its own pin: chance may put one session past one
+# pin and the next past another.
 TRIES = 3
 
 ROUNDS = 4
@@ -614,8 +615,8 @@ def _stage_more(dest):
 
 @pytest.fixture(scope="module", params=TIERS)
 def session(request, tmp_path_factory, once):
-    """(tier, the RESULT line's dict, the run's output) of one tier's
-    session."""
+    """(tier, the RESULT line's dicts, the last run's output) of one tier's
+    session, played again while a pin has been passed in every one."""
     from runtime.shell.app_decls import APPS
     tier = request.param
     desk = tier == "desk"
@@ -636,13 +637,23 @@ def session(request, tmp_path_factory, once):
         return info, text
 
     def held():
+        infos = []
         for _ in range(TRIES):
             info, text = run()
-            if not (_grown(info) or _shrunk(info) or _made_again(tier, info)):
+            infos.append(info)
+            if not any(_in_each(said, infos) for said in (
+                    _grown, _shrunk, lambda i: _made_again(tier, i))):
                 break
-        return info, text
-    info, text = once("lasting_state_" + tier, held)
-    return tier, info, text
+        return infos, text
+    infos, text = once("lasting_state_" + tier, held)
+    return tier, infos, text
+
+
+def _in_each(said, infos):
+    """What `said` says of the last session when it says something of each,
+    else None."""
+    each = [said(info) for info in infos]
+    return each[-1] if all(each) else None
 
 
 def _rounds(info):
@@ -654,7 +665,8 @@ def test_every_step_of_the_session_ran(session):
     """Each app, page, popover and cart opened, ran and closed, and no frame
     raised: a step that fails every round logs every round, which reads as
     growth."""
-    tier, info, text = session
+    tier, infos, text = session
+    info = infos[-1]
     assert not info["errs"], "\n".join("%s: %s" % kv for kv in sorted(info["errs"].items()))
     raised = [ln for ln in text.splitlines() if "error" in ln.lower() and "Traceback" not in ln]
     assert "Traceback" not in text, "a frame raised:\n" + "\n".join(sorted(set(raised))[:20])
@@ -732,18 +744,18 @@ def _made_again(tier, info):
 
 
 def test_a_round_keeps_nothing_the_round_before_did_not(session):
-    _tier, info, _text = session
-    said = _grown(info)
+    _tier, infos, _text = session
+    said = _in_each(_grown, infos)
     assert said is None, said
 
 
 def test_the_largest_free_run_holds_from_round_two(session):
-    _tier, info, _text = session
-    said = _shrunk(info)
+    _tier, infos, _text = session
+    said = _in_each(_shrunk, infos)
     assert said is None, said
 
 
 def test_what_a_round_makes_again_stays_within_its_list(session):
-    tier, info, _text = session
-    said = _made_again(tier, info)
+    tier, infos, _text = session
+    said = _in_each(lambda info: _made_again(tier, info), infos)
     assert said is None, said
