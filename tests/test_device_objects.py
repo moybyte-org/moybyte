@@ -667,6 +667,36 @@ def test_one_program_reads_the_same_in_every_language(dev, front, tmp_path, stan
     assert not wrong, "\n" + "\n".join(wrong)
 
 
+@pytest.mark.parametrize("lang", ("py", "lua", "c"))
+def test_the_glass_suites_program_runs_here(lang, tmp_path, stand_ins):
+    """tests/glass/test_devices.py's small program, on the stand-ins of every
+    device at once."""
+    from glass import test_devices as G
+    from tools import wasm_cart
+    from ws_helpers import make_drv, no_unlock_banner, open_cart, quiesce
+    for dev in G.DEVICES:
+        stand_ins(dev)
+    root = tmp_path / "carts"
+    host_app.moy_carts.ensure_dirs(str(root))
+    src = G.program(lang, list(G.DEVICES), str(tmp_path / "src.moy" if lang == "c" else root / "d.moy"))
+    if lang == "c":
+        wasm_cart.build(src, str(root / "d.moy"), [], signed=False)
+    ws = no_unlock_banner(host_app.build_workstation(str(root)))
+    ws.consent.made(app_perms.app_id({"id": "local.devices_" + lang, "title": "Devices " + lang}))
+    quiesce(ws)
+    since = L.next()
+    open_cart(ws, "Devices " + lang)
+    drv = make_drv(ws)
+    for _ in range(60):
+        mic_sim.push(b"\0" * 128)
+        ws.mark_dirty()
+        drv.frame(1.0 / 30)
+        _pumped()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    from runtime import os_log
+    assert G.said([r[4] for r in os_log.records(since, 128)]) == G.wanted(G.DEVICES)
+
+
 # -- on(fn) ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("front", ("python", "lua"))
