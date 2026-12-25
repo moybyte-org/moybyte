@@ -82,14 +82,17 @@ void moycore_run_split(uint32_t *update_us, uint32_t *draw_us) {
 
 #define CUR moycore_run_cur
 
+// Player `p`'s controller; below 0, any of them (moycore_lua.c's btn(name)).
 static int h_btn(void *u, moy_button b, int p) {
     (void)u;
-    return CUR && CUR->snap ? (CUR->snap[p > 0 ? SNAP_BTN_P1 : SNAP_BTN] >> (int)b) & 1 : 0;
+    return CUR && CUR->snap
+        ? (CUR->snap[p > 0 ? SNAP_BTN_P1 : p < 0 ? SNAP_BTN : SNAP_BTN_P0] >> (int)b) & 1 : 0;
 }
 
 static int h_btnp(void *u, moy_button b, int p) {
     (void)u;
-    return CUR && CUR->snap ? (CUR->snap[p > 0 ? SNAP_BTNP_P1 : SNAP_BTNP] >> (int)b) & 1 : 0;
+    return CUR && CUR->snap
+        ? (CUR->snap[p > 0 ? SNAP_BTNP_P1 : p < 0 ? SNAP_BTNP : SNAP_BTNP_P0] >> (int)b) & 1 : 0;
 }
 
 static int h_players(void *u) {
@@ -185,7 +188,7 @@ static int h_key(void *u, int code) {
     if (!CUR || !CUR->snap) {
         return 0;
     }
-    return code < 0 ? CUR->snap[SNAP_KEY] : CUR->snap[SNAP_KEY_DOWN] == code;
+    return code < 0 ? CUR->snap[SNAP_KEY] : CUR->snap[SNAP_KEY] == code;
 }
 
 static int h_keyp(void *u, int code) {
@@ -193,7 +196,7 @@ static int h_keyp(void *u, int code) {
     if (!CUR || !CUR->snap) {
         return 0;
     }
-    return code < 0 ? CUR->snap[SNAP_KEY] : CUR->snap[SNAP_KEY] == code;
+    return code < 0 ? CUR->snap[SNAP_KEYP] : CUR->snap[SNAP_KEYP] == code;
 }
 
 static void h_textmode(void *u, int on) {

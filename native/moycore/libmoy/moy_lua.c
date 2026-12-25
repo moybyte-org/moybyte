@@ -387,8 +387,9 @@ static int l_pmem(lua_State *L)
     moy_console *con = con_of(L);
     int slot = argi(L, 1, 0);
     if (slot < 0 || slot >= 256) {          /* SPEC.md 9: 256 slots */
-        if (lua_gettop(L) < 2) lua_pushinteger(L, 0);
-        return lua_gettop(L) < 2 ? 1 : 0;
+        if (lua_gettop(L) >= 2) return 0;
+        lua_pushinteger(L, 0);              /* no such slot reads 0 */
+        return 1;
     }
     if (lua_gettop(L) >= 2) {
         if (con->host.pmem_set)

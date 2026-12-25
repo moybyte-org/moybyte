@@ -19,6 +19,10 @@ tables below, its call and its words as they stand here, by
 `tools/handbook_build.py` at build time; `docs/handbook/verbs.md` adds each
 verb's example and its Python and Lua notes.
 
+**What is stable** is marked name by name in
+[`api_review_2026-12.md`](api_review_2026-12.md): keep, rename, drop or
+preview.
+
 **moy-spec is the game console spec** (owner, 2026-10-21): Moybyte's app
 features (a story document, a wallpaper's sizes, an app's permissions) go in
 Moybyte-side fields, such as the manifest's `moybyte` object, never in
@@ -170,7 +174,8 @@ The few Lua-specific notes:
   scales or cuts a region from it (see Sprites below). `spr(img, ...)` with
   more than `x, y` is an error. Drawing an Image with `spr` or `sspr` is
   console API level 2: a cart that does names `"moybyte": {"api": 2}`
-  (`docs/app_api_v1.md`, "The API level").
+  (`docs/app_api_v1.md`, "The API level"). A picture made from text,
+  `image(rows, mapping)`, and the `Image` class are Python's alone.
 - Anything the document calls a **list** is a 1-based Lua **sequence**: walk it
   with `for _, a in ipairs(scene()) do … end` and size it with `#`. Anything it
   calls a **row** (a scene actor) is a Lua **table** with the same field names —
@@ -403,7 +408,7 @@ re-drawing the background every frame.
 | call | does |
 |---|---|
 | `background(x)` | **declare the backdrop once** — a color (`background(col("dark_blue"))`) or a painted Image (`background(image("bg"))`) — and the engine repaints it at the start of every frame automatically. Your `_draw` then only draws the moving things: no `cls`, no backdrop blit, nothing to overdraw. `background()` with no args clears it |
-| `make_layer(w, h)` | create an off-screen layer of any size (a scroller's is wider than the screen). Draw into it once with the **same verbs** (`cls`/`map`/`spr`/`rect`/…) via the layer's methods |
+| `make_layer(w=W, h=H)` | create an off-screen layer of any size (a scroller's is wider than the screen), or `None` where there is no memory for one. Draw into it once with the **same verbs** (`cls`/`map`/`spr`/`rect`/…) via the layer's methods |
 | `draw_layer(layer, cam_x=0, cam_y=0)` | blit the screen-sized window of `layer` whose top-left is `(cam_x, cam_y)`. Each axis of the camera is clamped into `[0, max(0, layer − screen)]`, so the window never leaves the layer: on an axis where the layer is smaller than the screen the camera is 0, and the screen past the layer's edge keeps what it held. Like `cls` it ignores the screen's `camera`/`clip`/`pal`. Draw actors on top afterwards |
 
 ## Scenes (placed actors, `#85`)

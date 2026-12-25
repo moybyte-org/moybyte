@@ -1518,25 +1518,25 @@ int32_t moycore_scene_flags(const char *name, size_t n, int32_t i, uint8_t *dst,
 }
 
 // __layer_new(w, h) -> the layer's handle, its pixels parked for the
-// prelude's __layer_canvas, which make_layer calls next.
+// prelude's __layer_canvas, which make_layer calls next; nil where the console
+// declines it (SPEC.md 6): a size that is none, or no memory for it.
 static int l_layer_new(lua_State *L)
 {
     lua_Integer w = luaL_checkinteger(L, 1), h = luaL_checkinteger(L, 2);
     moy_pixel *pix;
     uint32_t buf;
-    if (w <= 0 || h <= 0 || w > 4096 || h > 4096)
-        return luaL_error(L, "make_layer: bad size %dx%d", (int)w, (int)h);
+    if (w <= 0 || h <= 0 || w > 4096 || h > 4096) return 0;
     if (g_nlay == g_caplay) {
         int cap = g_caplay ? g_caplay * 2 : 8;
         mc_layer_t *t = (mc_layer_t *)media_alloc((size_t)cap * sizeof(*t));
-        if (!t) return luaL_error(L, "make_layer: out of memory");
+        if (!t) return 0;
         if (g_lay) memcpy(t, g_lay, (size_t)g_nlay * sizeof(*t));
         media_free(g_lay);
         g_lay = t;
         g_caplay = cap;
     }
     pix = (moy_pixel *)px_alloc((size_t)w * (size_t)h * sizeof(moy_pixel), MOY_ROLE_LAYER, &buf);
-    if (!pix) return luaL_error(L, "make_layer: out of memory for %dx%d", (int)w, (int)h);
+    if (!pix) return 0;
     g_lay[g_nlay].pix = pix;
     g_lay[g_nlay].buf = buf;
     g_lay[g_nlay].w = (int)w;
@@ -1649,8 +1649,53 @@ static void wrap_verb(lua_State *L, const char *name, lua_CFunction fn, lua_CFun
     lua_setglobal(L, name);
 }
 
+// The prelude's background (docs/moy_cart_api.md): __backdrop(fn) draws the
+// screen with fn() before each _draw, in place of libmoy's colour;
+// __backdrop(nil) leaves it with neither.
+static const char BACKDROP[] = "moycore.backdrop";
+
+static int l_backdrop(lua_State *L)
+{
+    lua_settop(L, 1);
+    RUN.c.con.has_bg = 0;
+    RUN.backdrop = lua_isfunction(L, 1);
+    lua_setfield(L, LUA_REGISTRYINDEX, BACKDROP);
+    return 0;
+}
+
+static int draw_backdrop(char *err, size_t n)
+{
+    lua_State *L = RUN.L;
+    lua_getfield(L, LUA_REGISTRYINDEX, BACKDROP);
+    if (lua_pcall(L, 0, 0, 0) == LUA_OK) return 0;
+    snprintf(err, n, "%s", lua_tostring(L, -1));
+    lua_pop(L, 1);
+    return -1;
+}
+
+// btn(name) and btnp(name), with no player: any controller's, as a Python
+// cart's (docs/moy_cart_api.md, Input); libmoy's own default is player 0.
+static lua_CFunction g_btn_c, g_btnp_c;
+
+static int any_player(lua_State *L, lua_CFunction btn)
+{
+    if (lua_isnoneornil(L, 2)) {
+        lua_settop(L, 1);
+        lua_pushinteger(L, -1);
+    }
+    return btn(L);
+}
+
+static int l_btn_any(lua_State *L) { return any_player(L, g_btn_c); }
+static int l_btnp_any(lua_State *L) { return any_player(L, g_btnp_c); }
+
 static void media_open(lua_State *L)
 {
+    wrap_verb(L, "btn", l_btn_any, &g_btn_c);
+    wrap_verb(L, "btnp", l_btnp_any, &g_btnp_c);
+    RUN.backdrop = 0;
+    lua_pushcfunction(L, l_backdrop);
+    lua_setglobal(L, "__backdrop");
     lua_pushcfunction(L, l_image_handle);
     lua_setglobal(L, "__image_handle");
     lua_pushcfunction(L, l_layer_new);
@@ -2128,7 +2173,7 @@ int moycore_lua_tick(float dt, int draw, char *err, size_t n)
     }
     uint32_t t1 = moycore_run_now_us();
     HOOK(frame_mid, pm);
-    if (draw && moy_lua_draw(RUN.L, err, n) != 0) {
+    if (draw && ((RUN.backdrop && draw_backdrop(err, n) != 0) || moy_lua_draw(RUN.L, err, n) != 0)) {
         return -1;
     }
     moycore_run_set_split(t1 - t0, draw ? moycore_run_now_us() - t1 : 0);

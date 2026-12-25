@@ -14,7 +14,7 @@
     "native/moy_wasm_web/libmoy/embed.c": "4128d0dae5245595cb43c0dfd89dd617e0fe0bac5a2335902c5dd8e609321633",
     "native/moycore/libmoy/LICENSE": "b405680e72b1cea95fea5072fd140185d793e860867f3d9f66d4af244dcd0d5a",
     "native/moycore/libmoy/moy_cartpath.h": "d986866b483614dc045a622fe6b58d7b3cd9f5e908bc9177d7a7343bf6fb0799",
-    "native/moycore/libmoy/moy_lua.c": "9341f6e3faf5787da9ab8b2b0be58359adf6c4168630ae92dbe2e3574d3f7cca",
+    "native/moycore/libmoy/moy_lua.c": "a9b1642384bbd99a931831d1781e8a10d1affbcef7865347e67b7c137134330d",
     "native/moycore/libmoy/moy_p8.c": "45c8ec6205c4c75f148d43ee8a7b3c5f928735971c1605344b578694c5d476ec",
     "native/moycore/libmoy/moy_wasm.c": "2f6eb9ee6d8a705634003e100e7ab607af46ddf6657abd73145eda262020ad66",
     "native/moycore/libmoy/moy_wasm.h": "5ae16696e9049850736a25aebadedb118c3f0ef9bdcb22e5c0bec2ed7a0e2550",
@@ -22,8 +22,8 @@
     "tools/wat.py": "cc7332d29d4642fede58d2521f343c836c3e4457f4b309b9f1f8553d24817796"
   },
   "upstream": {
-    "commit": "b0d37fb25f5de8afdfa1ead58c4d143057a077cd",
-    "date": "2026-12-24",
+    "commit": "bcb0bc2a540ea24a2a5208160a801db13cd7d9d1",
+    "date": "2026-12-25",
     "dirty": false,
     "repo": "moybyte-org/moy-spec"
   }

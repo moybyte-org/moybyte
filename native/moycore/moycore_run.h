@@ -23,8 +23,8 @@
 
 // The snapshot's slots, int32 each.
 enum {
-    SNAP_BTN = 0,        // held bitmask, player 0 (moy_button bit positions)
-    SNAP_BTNP,           // pressed-this-tick bitmask, player 0
+    SNAP_BTN = 0,        // held bitmask, any controller (moy_button bit positions)
+    SNAP_BTNP,           // pressed-this-tick bitmask, any controller
     SNAP_BTN_P1,         // ...and player 1, for the two-player forms
     SNAP_BTNP_P1,
     SNAP_PLAYERS,        // always >= 1
@@ -33,8 +33,8 @@ enum {
     SNAP_TOUCH_Y,
     SNAP_TOUCH_DOWN,     // flags: 1 live, 2 held, 4 the press edge; 0 no pointer
     SNAP_TOUCH_MS,       // how long the current press has lasted
-    SNAP_KEY,            // last typed code, or 0
-    SNAP_KEY_DOWN,       // the code currently held, or 0
+    SNAP_KEY,            // the code held now, or 0: key()
+    SNAP_KEYP,           // the code pressed since the last tick, or 0: keyp()
     SNAP_TEXTMODE,       // written BY the cart (textmode)
     SNAP_QUIT,           // written BY the cart (quit)
     SNAP_FACE,           // how the run's ui frame draws (moy_ui_run.h's FACE_*)
@@ -52,6 +52,8 @@ enum {
     SNAP_WHEEL_X,        // the frame's wheel notches, every source's (moy_input_wheel):
     SNAP_WHEEL_Y,        // an app's ui frame scrolls the page under the pointer by them
     SNAP_MATCH,          // the ticks of a match simulated, this one among them; 0 outside one
+    SNAP_BTN_P0,         // player 0's own held and pressed: btn(name, 0) beside another player
+    SNAP_BTNP_P0,
     SNAP_LEN,
 };
 

@@ -380,6 +380,7 @@ typedef struct {
     uint32_t pid;                   // its process (moy_log.h's), 0 unknown
     uint32_t proc;                  // its process row (moy_proc.h), 0 none: a VM run's
     bool muted;                     // held aside: its snapshot reads no input
+    int32_t keyp;                   // a typed key's press, waiting for a tick to read it
     uint32_t gen;                   // its launch's number: the oldest is ended for a new one
     bool armed;                     // the crash record names this run
     bool reseed;                    // a lockstep frame starts: seed libmoy first
@@ -657,6 +658,7 @@ int moy_play_launch(const char *cart, const char *main, const char *caller, uint
     snprintf(R.path, sizeof(R.path), "%s", cart);
     R.start_ms = moycore_run_now_ms();
     R.ptr[0] = R.ptr[1] = R.ptr[2] = 0;
+    R.keyp = 0;
     memset(R.slots, 0, sizeof(R.slots));
     R.view = 0;
     R.prog = 0;
@@ -727,6 +729,15 @@ int moy_play_open(uint32_t run) {
     return MOY_PLAY_OK;
 }
 
+// The frame's typed-key press, kept until a tick reads it: a paced run has
+// frames with none.
+static void take_press(run_t *r) {
+    int32_t k = r->in != NULL ? moy_input_key_press(r->in) : 0;
+    if (k != 0) {
+        r->keyp = k;
+    }
+}
+
 int moy_play_input(uint32_t run, const moy_play_in_t *in) {
     run_t *r = live(run);
     if (r == NULL) {
@@ -735,6 +746,7 @@ int moy_play_input(uint32_t run, const moy_play_in_t *in) {
     moy_input_cart_pointer(r->ptr, in->x, in->y, in->touch);
     r->face = in->face;
     memcpy(r->room, in->room, sizeof(r->room));
+    take_press(r);
     return MOY_PLAY_OK;
 }
 
@@ -770,11 +782,10 @@ static void refresh_keys(int32_t *s, int32_t ev, int32_t mods) {
 }
 
 // The snapshot the tick reads (moycore_run.h's slots), from the run's input
-// table: the union of every source as player one (libmoy's seven buttons are
-// the table's first seven bits), player two's own when more than one slot is
-// in play, the last typed key and an app's keys, the pointer the console
-// published and the cart's clock, how its ui frame draws and the rect an
-// app's ui frame lies in.
+// table: the union of every source (libmoy's seven buttons are the table's
+// first seven bits), each player's own, the last typed key and an app's keys,
+// the pointer the console published and the cart's clock, how its ui frame
+// draws and the rect an app's ui frame lies in.
 static void refresh(run_t *r, int32_t *s) {
     s[SNAP_FACE] = r->face;
     s[SNAP_ROOM_X] = r->room[0];
@@ -785,12 +796,12 @@ static void refresh(run_t *r, int32_t *s) {
     if (m != NULL && m->s.live) {
         // A match: the session's two global players, as its last advance
         // applied them -- the same truth on both consoles.
-        s[SNAP_BTN] = m->s.held[0];
-        s[SNAP_BTNP] = m->s.pressed[0];
+        s[SNAP_BTN] = s[SNAP_BTN_P0] = m->s.held[0];
+        s[SNAP_BTNP] = s[SNAP_BTNP_P0] = m->s.pressed[0];
         s[SNAP_BTN_P1] = m->s.held[1];
         s[SNAP_BTNP_P1] = m->s.pressed[1];
         s[SNAP_PLAYERS] = 2;
-        s[SNAP_KEY] = 0;
+        s[SNAP_KEY] = s[SNAP_KEYP] = 0;
         refresh_keys(s, 0, 0);
         s[SNAP_WHEEL_X] = s[SNAP_WHEEL_Y] = 0;
         s[SNAP_TOUCH_X] = s[SNAP_TOUCH_Y] = s[SNAP_TOUCH_DOWN] = s[SNAP_TOUCH_MS] = 0;
@@ -803,7 +814,7 @@ static void refresh(run_t *r, int32_t *s) {
         return;
     }
     s[SNAP_MATCH] = 0;
-    uint32_t held = 0, pressed = 0;
+    uint32_t held = 0, pressed = 0, h0 = 0, p0 = 0, h1 = 0, p1 = 0;
     uint8_t slots[MOY_INPUT_SOURCES];
     uint8_t n = 1;
     s[SNAP_KEY] = 0;
@@ -811,22 +822,25 @@ static void refresh(run_t *r, int32_t *s) {
     if (r->in != NULL && !r->muted) {
         moy_input_masks(r->in, MOY_INPUT_UNION, &held, &pressed);
         n = moy_input_players(r->in, slots);
+        moy_input_masks(r->in, 0, &h0, &p0);
         if (n > 1) {
-            uint32_t h1 = 0, p1 = 0;
             moy_input_masks(r->in, 1, &h1, &p1);
-            s[SNAP_BTN_P1] = (int32_t)moy_play_cart_mask(h1, r->info.buttons);
-            s[SNAP_BTNP_P1] = (int32_t)moy_play_cart_mask(p1, r->info.buttons);
         }
         s[SNAP_KEY] = moy_input_last_key(r->in);
         ev = moy_input_key_event(r->in);
         mods = moy_input_mods(r->in);
         moy_input_wheel(r->in, &wx, &wy);
     }
+    s[SNAP_KEYP] = r->muted ? 0 : r->keyp;
     refresh_keys(s, ev, mods);
     s[SNAP_WHEEL_X] = wx;
     s[SNAP_WHEEL_Y] = wy;
     s[SNAP_BTN] = (int32_t)moy_play_cart_mask(held, r->info.buttons);
     s[SNAP_BTNP] = (int32_t)moy_play_cart_mask(pressed, r->info.buttons);
+    s[SNAP_BTN_P0] = (int32_t)moy_play_cart_mask(h0, r->info.buttons);
+    s[SNAP_BTNP_P0] = (int32_t)moy_play_cart_mask(p0, r->info.buttons);
+    s[SNAP_BTN_P1] = (int32_t)moy_play_cart_mask(h1, r->info.buttons);
+    s[SNAP_BTNP_P1] = (int32_t)moy_play_cart_mask(p1, r->info.buttons);
     s[SNAP_PLAYERS] = n < 1 ? 1 : n;
     s[SNAP_TOUCH_X] = r->muted ? 0 : r->ptr[0];
     s[SNAP_TOUCH_Y] = r->muted ? 0 : r->ptr[1];
@@ -1008,6 +1022,7 @@ int moy_play_frame(uint32_t run, uint8_t ticks, float dt, bool render, uint32_t 
         // the bits the kernel's front frame hands the other console.
         dt = 1.0f / (float)moy_lockstep_hz_at(lm, lm->s.frame - 1);
     }
+    take_press(r);
     for (uint8_t i = 0; i < ticks; i++) {
         if ((r->flags & MOY_PLAY_PACED) && r->in != NULL) {
             moy_input_tick_edges(r->in);
@@ -1016,6 +1031,7 @@ int moy_play_frame(uint32_t run, uint8_t ticks, float dt, bool render, uint32_t 
             refresh(r, snap);
         }
         r->ptr[2] &= ~4;                // one tick reads one press edge
+        r->keyp = 0;
         moy_input_slots_tick(r->slots);
         if (r->reseed) {
             moy_match_t *mm = moy_match_kernel();
@@ -1085,7 +1101,8 @@ int moy_play_hold(uint32_t run, uint32_t ms) {
         return MOY_PLAY_STALE;
     }
     r->start_ms += ms;
-    r->ptr[2] = 0;                      // a tap from before the pause is not the game's
+    r->ptr[2] = 0;                      // a tap from before the pause is not the game's,
+    r->keyp = 0;                        // nor a key's press
     return MOY_PLAY_OK;
 }
 

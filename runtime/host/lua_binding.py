@@ -299,16 +299,17 @@ def _lib():
     return _LIB[0] or None
 
 
-SNAP_LEN = 37
+SNAP_LEN = 39
 SNAP_BTN, SNAP_BTNP, SNAP_BTN_P1, SNAP_BTNP_P1 = 0, 1, 2, 3
 SNAP_PLAYERS, SNAP_TIME_MS = 4, 5
 SNAP_TOUCH_X, SNAP_TOUCH_Y, SNAP_TOUCH_DOWN, SNAP_TOUCH_MS = 6, 7, 8, 9
-SNAP_KEY, SNAP_KEY_DOWN, SNAP_TEXTMODE, SNAP_QUIT = 10, 11, 12, 13
+SNAP_KEY, SNAP_KEYP, SNAP_TEXTMODE, SNAP_QUIT = 10, 11, 12, 13
 SNAP_FACE = 14
 SNAP_ROOM_X, SNAP_ROOM_Y, SNAP_ROOM_W, SNAP_ROOM_H = 15, 16, 17, 18
 SNAP_SLOT = 19          # touch(1)..touch(4): x, y, flags each
 SNAP_KEY_EVENT, SNAP_KEY_PRESS, SNAP_MODS = 31, 32, 33   # an app's keys (moycore_run.h)
 SNAP_MATCH = 36         # the ticks of a match simulated, 0 outside one
+SNAP_BTN_P0, SNAP_BTNP_P0 = 37, 38       # player 0's own, where SNAP_BTN is any controller's
 AQ_SLOTS = 5
 AQ_MAX = 32
 AQ_SFX, AQ_MUSIC, AQ_BEEP, AQ_MUSIC_STOP, AQ_SOUND_STOP, AQ_VOLUME = range(6)
