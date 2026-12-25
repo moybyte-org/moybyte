@@ -21,9 +21,8 @@
 // hears of no end but its own quit, before which moy_rg_save_end writes, and
 // none of a page that closes, so it looks six times as often: a change is
 // written a quarter of a second after it came to rest at most, sooner than a
-// person who saw the game save opens the menu. A last write that fails is a
-// notification of the console's (the manifest's `notifications`), which
-// stands over whatever is on the screen once the game is gone.
+// person who saw the game save opens the menu. A write that fails is said on
+// the picture while there is one, and by the library after (moy_rg.h, UNKEPT).
 //
 // THE WRITER. A native module's write is a thread's of its own, of a copy the
 // look took: the emulator goes on, and the console's frame too, whose task
@@ -42,8 +41,6 @@
 #include "moy_rg.h"
 
 #ifndef __wasm__
-#include "moybyte/os.h"
-#define tell(line, more) moy_notify(line, more)
 #include <pthread.h>
 #include <unistd.h>
 static pthread_mutex_t g_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -51,8 +48,6 @@ static pthread_mutex_t g_mutex = PTHREAD_MUTEX_INITIALIZER;
 #define UNLOCK() pthread_mutex_unlock(&g_mutex)
 static pthread_t g_writer;
 #else
-#include "moybyte/app.h"
-#define tell(line, more) moybyte_notify(line, strlen(line), more, strlen(more))
 #define LOCK() (void)0
 #define UNLOCK() (void)0
 #endif
@@ -87,6 +82,7 @@ static struct {
     uint32_t job, job_seen;             // the bytes of `whole` on their way to the file, and their look
     int frames, quiet, waited, retry, failed;
     int notice;
+    int unkept;                         // whether UNKEPT is there
     int32_t why;
     const char *what;                   // what a notice says the save is not
 } g;
@@ -187,6 +183,10 @@ static uint32_t look_at(void) {
 // A write's answer: the file holds the memory as `seen` saw it, or a failure
 // to say and try again.
 static void wrote(int32_t r, uint32_t seen) {
+    if ((r != 0) != g.unkept
+        && (r != 0 ? moy_write(UNKEPT, UNKEPT_N, "", 0) : moy_erase(UNKEPT, UNKEPT_N)) == 0) {
+        g.unkept = r != 0;
+    }
     if (r == 0) {
         g.kept = seen;
         g.failed = g.notice = 0;
@@ -258,21 +258,6 @@ static void look(int from) {
     UNLOCK();
 }
 
-static int words(char *text, size_t n) {
-    return snprintf(text, n, "Save not %s: storage %s", g.what, g.why == -2 ? "is full" : "failed");
-}
-
-// The game goes: what it saved last and the file does not hold is said.
-static void last_word(void) {
-    char text[48];
-    if (g.job != 0) {
-        tell("Save may not be kept: storage is slow", "The game has closed before it was written.");
-    } else if (g.s.mem != NULL && g.failed > 0 && g.seen != g.kept) {
-        words(text, sizeof text);
-        tell(text, "The game has closed, and what it saved last is lost.");
-    }
-}
-
 #ifndef __wasm__
 static void *writer(void *arg) {
     (void)arg;
@@ -312,7 +297,6 @@ static void ending(void) {
         usleep(1000);
     }
     look(ENDING);
-    last_word();
 }
 #endif
 
@@ -321,7 +305,6 @@ static void ending(void) {
 void moy_rg_save_end(void) {
 #ifdef __wasm__
     look(ENDING);
-    last_word();
 #endif
 }
 
@@ -365,6 +348,7 @@ int32_t moy_rg_save_open(const char *rom, const moy_rg_save_t *s) {
     g.whole = whole;
     g.size = s->cap;
     g.seen = g.kept = look_at();
+    g.unkept = UNKEPT_IS_THERE();
     UNLOCK();
 #ifndef __wasm__
     static int asked;
@@ -403,7 +387,8 @@ void moy_rg_save_draw(void) {
     }
     g.notice--;
     char text[48];
-    int n = words(text, sizeof text);
+    int n = snprintf(text, sizeof text, "Save not %s: storage %s", g.what,
+                     g.why == -2 ? "is full" : "failed");
     moy_rect(0, 226, 320, 14, 0);
     moy_print(text, n, 4, 230, 8);
 }

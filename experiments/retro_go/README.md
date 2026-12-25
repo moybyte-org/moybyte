@@ -103,9 +103,12 @@ thread that made it, below every frame's priority
 neither the emulator nor the console's frame waits for the bytes (a write to
 a board's internal flash is made in the frame); that thread looks while a
 paused game's emulator stands, and what is unwritten is written as the console closes the game. Where that
-last write fails the console says so once the game is gone, in a
-notification ("Save not kept: storage failed"; the manifest's
-`notifications`, and a console whose native games may post as they end). A save the storage
+last write fails there is no picture left to say it on, so it leaves an empty
+file, `saves/unkept`, and the library says "Last save not kept" the next time
+it opens. That needs no permission (a console runs a native game without
+Python only where its cart asks for none that it does not know:
+`tests/test_retro_front.py`), and says nothing of storage that takes no file
+at all, a card pulled out. A save the storage
 fails to read whole is said ("Save not read") and nothing of that run goes
 over it. A wasm module hears of no end but its own quit, Choose another
 game, which writes first (a compiled cart exports `_init`,

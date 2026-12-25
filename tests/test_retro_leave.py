@@ -14,6 +14,7 @@ old is in the file whatever comes next.
 import json
 import os
 import subprocess
+import time
 
 import pytest
 
@@ -74,7 +75,7 @@ class _Console:
         man = {"format": "moy-3", "title": TITLE, "id": "local.keeper", "runtime": "wasm",
                "main": "main.wasm", "memory": 4, "canvas": "320x240", "input": ["buttons"],
                "writable": ["saves/"], "extensions": ["moybyte.app"],
-               "moybyte": {"type": "game", "native": native, "permissions": ["notifications"], "handles": [ROM],
+               "moybyte": {"type": "game", "native": native, "handles": [ROM],
                            "modules": {"main": {"types": [ROM], "native": native}}}}
         (cart / "manifest.json").write_text(json.dumps(man))
         (cart / "main.wasm").write_bytes(b"\0asm\1\0\0\0")
@@ -83,7 +84,7 @@ class _Console:
         self.ws = ws = no_unlock_banner(host_app.build_workstation(str(root), **kw))
         if ("elf" if native else "wasm") not in ws.runtimes:
             pytest.skip("no host tier for the module")
-        ws.consent.opt(app_perms.app_id(man), "full_access", True, ["notifications"])
+        ws.consent.opt(app_perms.app_id(man), "full_access", True)
         quiesce(ws)
         for i in range(2):
             ws.carts_store.save_file("roms", "rom%d.gb" % i, bytes([i]) * 64, ws.carts_root)
@@ -126,7 +127,7 @@ class _Console:
 
     def saved(self):
         """The one save on the medium as its count, None with no file."""
-        files = sorted(os.listdir(str(self.kept))) if self.kept.is_dir() else []
+        files = sorted(f for f in os.listdir(str(self.kept)) if f.endswith(".sav")) if self.kept.is_dir() else []
         if not files:
             return None
         assert len(files) == 1 and files[0].endswith(".sav"), files
@@ -201,31 +202,27 @@ def test_a_row_that_leaves_for_the_library_keeps_the_save(hand, row):
 
 
 def _refused(c):
-    """Nothing can be written in the cart's own folder."""
-    from notifications import NOTES
-    NOTES.reset()
-    c.kept.mkdir(parents=True, exist_ok=True)
-    os.chmod(str(c.kept), 0o555)
-    if os.access(str(c.kept), os.W_OK):
-        pytest.skip("a user no folder refuses")
+    """The save's file cannot be written: a folder stands where it is staged
+    (moy_files.h's "~part"), and the rest of the cart's own folder can be."""
+    c.key("a")
+    for _ in range(300):                # the writer's thread goes by the wall's clock
+        c.frames(1)
+        if c.saved() == 1:
+            break
+        time.sleep(0.01)
+    name, = os.listdir(str(c.kept))
+    (c.kept / (name + "~part") / "x").mkdir(parents=True)
 
 
-def _told(c):
-    """What the console said of it, once the game was gone."""
-    from notifications import NOTES
-    c.frames()
-    os.chmod(str(c.kept), 0o755)
-    got = [n.summary for n in NOTES.list]
-    NOTES.reset()
-    return got
-
-
-NOT_KEPT = ["Save not kept: storage failed"]
+def _said(c):
+    """Whether the library says it, the game gone."""
+    if not c.on_library():
+        c.library()
+    return c.ws.run.canvas.pix(1, 0) == 1
 
 
 @pytest.mark.parametrize("way", ["Quit", "Choose another game", "another cart"])
-def test_a_save_that_fails_as_the_game_is_left_is_said(hand, way):
-    """The game has no screen left to say it on, so the console does."""
+def test_a_save_that_fails_as_the_game_is_left_is_said_by_the_library(hand, way):
     hand.library()
     hand.pick()
     _refused(hand)
@@ -234,11 +231,12 @@ def test_a_save_that_fails_as_the_game_is_left_is_said(hand, way):
         open_cart(hand.ws, OTHER)
     else:
         hand.card(way)
-    assert _told(hand) == NOT_KEPT and hand.saved() is None
+    hand.frames()
+    assert _said(hand)
 
 
 @pytest.mark.parametrize("way", ["its window's X", "closed while held"])
-def test_a_save_that_fails_as_the_desk_closes_the_game_is_said(desk, way):
+def test_a_save_that_fails_as_the_desk_closes_the_game_is_said_by_the_library(desk, way):
     ws = desk.ws
     desk.library()
     ws.wm.play_in_window()
@@ -251,18 +249,17 @@ def test_a_save_that_fails_as_the_desk_closes_the_game_is_said(desk, way):
     else:
         open_cart(ws, OTHER)
         ws.procs.close(ws.procs.list[0])
-    assert _told(desk) == NOT_KEPT and desk.saved() is None
+    desk.frames()
+    assert _said(desk)
 
 
 def test_a_save_that_was_kept_says_nothing(hand):
-    from notifications import NOTES
-    NOTES.reset()
     hand.library()
     hand.pick()
     hand.key("a")
     hand.card("Quit")
     hand.frames()
-    assert hand.saved() == 1 and not NOTES.list
+    assert hand.saved() == 1 and not _said(hand)
 
 
 def test_the_windows_x_keeps_the_save(desk):

@@ -16,6 +16,11 @@ int32_t moy_cfg(const char *key, int32_t key_len, char *dst, int32_t n) {
     return -1;
 }
 
+int32_t moy_erase(const char *path, int32_t n) {
+    (void)path, (void)n;
+    return -1;
+}
+
 int32_t moy_write(const char *name, int32_t name_len, const void *data, int32_t n) {
     (void)name, (void)name_len, (void)data, (void)n;
     abort();
@@ -23,11 +28,6 @@ int32_t moy_write(const char *name, int32_t name_len, const void *data, int32_t 
 
 void moy_rect(int32_t x, int32_t y, int32_t w, int32_t h, int32_t c) {
     (void)x, (void)y, (void)w, (void)h, (void)c;
-    abort();
-}
-
-int32_t moy_notify(const char *summary, const char *body) {
-    (void)summary, (void)body;
     abort();
 }
 

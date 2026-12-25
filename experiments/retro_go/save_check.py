@@ -81,7 +81,7 @@ def session(args):
     with open(os.path.join(dst, "manifest.json")) as f:
         man = json.load(f)
     ws = no_unlock_banner(host_app.build_workstation(root))
-    ws.consent.opt(app_perms.app_id(man), "full_access", True, man["moybyte"]["permissions"])
+    ws.consent.opt(app_perms.app_id(man), "full_access", True)
     quiesce(ws)
     open_cart(ws, man["title"])
     drv = make_drv(ws)
@@ -201,8 +201,7 @@ def leave(args, ws, drv, frame, title):
     print("LEFT " + (seen[0] if seen else ""))
     for _ in range(10):
         frame([])
-    from notifications import NOTES
-    print("TOLD " + "; ".join(n.summary for n in NOTES.list))
+    print("TOLD %d" % (ws.run.canvas.pix(318, 226) == 8))      # library.c's `said`
     if args.png:
         from run_host import png
         png(ws.sys_canvas, args.png)
@@ -262,7 +261,7 @@ class Console:
         left = [line for line in r.stdout.splitlines() if line.startswith("LEFT ")]
         self.left = bytes.fromhex(left[-1].split()[1]) if left else None
         told = [line for line in r.stdout.splitlines() if line.startswith("TOLD ")]
-        self.told = told[-1][5:] if told else None
+        self.told = int(told[-1][5:]) if told else None
         said = [line for line in r.stdout.splitlines() if line.startswith("SAID ")]
         return int(said[-1].split()[1])
 
@@ -317,7 +316,7 @@ def check(system, wasm, keep):
             con.run(170, way, ["150:%s:4" % a])
             count += 2
             expect("left by %s" % way, con.left[at], counted(count))
-            expect("...with nothing to tell", con.told, "")
+            expect("...with nothing to tell", con.told, 0)
             count += 1                      # it counts as it boots
             expect("...and opened again", only()[0], counted(count))
 
@@ -344,12 +343,17 @@ def check(system, wasm, keep):
         expect("torn: the half is gone", sorted(files), sorted(set(files) - {first + "~part"}))
         expect("torn", files[first][at], counted(count + 3))
 
+        # The save's file alone cannot be written: a folder is where it is staged.
+        part = os.path.join(con.saves, first + "~part")
+        os.makedirs(os.path.join(part, "x"))
+        for way in LEAVES[1:2] if wasm else LEAVES:     # a wasm module hears of no other end
+            con.run(40, way)
+            expect("lost by %s: the library says so" % way, con.told, 1)
+        shutil.rmtree(part)
+
         os.chmod(con.saves, 0o555)
         said = con.run(500, "kill", pause=True)
         expect("refused: said on after the pause card", said > 250, True)
-        for way in LEAVES[1:2] if wasm else LEAVES:     # a wasm module hears of no other end
-            con.run(40, way)
-            expect("refused: told after %s" % way, con.told, "Save not kept: storage failed")
         said = con.run(900, "kill", allow=200)
         expect("refused: said", said > 0, True)
         expect("refused: kept once storage takes it", con.files()[first][at], counted(count + 4))

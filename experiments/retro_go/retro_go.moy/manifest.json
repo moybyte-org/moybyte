@@ -26,8 +26,7 @@
     ],
     "permissions": [
       "files:roms",
-      "multiplayer",
-      "notifications"
+      "multiplayer"
     ],
     "handles": [
       "application/x-gameboy-rom",
@@ -55,7 +54,7 @@
           "esp32p4"
         ],
         "memory": 32,
-        "match": "4f48d678",
+        "match": "9ac2dcdf",
         "heap": [
           1950,
           712,
@@ -73,7 +72,7 @@
           "esp32p4"
         ],
         "memory": 40,
-        "match": "9f16bee2",
+        "match": "23b5ac13",
         "heap": [
           1550,
           530,
@@ -91,7 +90,7 @@
           "esp32p4"
         ],
         "memory": 32,
-        "match": "6aeda723",
+        "match": "1a983fb1",
         "heap": [
           2450,
           780,
@@ -108,7 +107,7 @@
           "esp32p4"
         ],
         "memory": 40,
-        "match": "2cec5b76",
+        "match": "070c4200",
         "heap": [
           1650,
           520,
@@ -126,7 +125,7 @@
         ],
         "memory": 160,
         "wasm": "browser",
-        "match": "2d53b900",
+        "match": "357bd4e0",
         "heap": [
           9100,
           4160,
@@ -150,7 +149,7 @@
         ],
         "memory": 128,
         "wasm": "browser",
-        "match": "0e0aee60",
+        "match": "7df61042",
         "heap": [
           2100,
           4160,
@@ -169,7 +168,7 @@
         ],
         "memory": 128,
         "wasm": "browser",
-        "match": "3f2514e9",
+        "match": "9deee1ed",
         "heap": [
           14000,
           2176,
@@ -189,7 +188,7 @@
         ],
         "memory": 192,
         "wasm": "browser",
-        "match": "54e32af1",
+        "match": "5cf56bc0",
         "heap": [
           1500,
           1300,

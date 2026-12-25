@@ -23,6 +23,12 @@ void moy_rg_main(void);         // the core's entry (main_<core>.c), the emulato
 // which its module takes at its first update by opening the console's
 // Multiplayer screen (library.c, moy_sdl.c).
 #define LOBBY_CELL 0
+// There while a game's newest save is not in its file, for the library to say:
+// the last write is made as the console closes the game, with no screen left.
+// It is empty, which a full storage has room for.
+#define UNKEPT "saves/unkept"
+#define UNKEPT_N ((int32_t)sizeof UNKEPT - 1)
+#define UNKEPT_IS_THERE() (moy_list(UNKEPT, UNKEPT_N, 0, (char[16]){0}, 16) >= 0)   // a read says 0 of none
 int moy_rg_match(void);
 // As each update starts (moy_rg_match.c): the game's own row on the pause
 // card, and in a match the emulator's state, told the console.
