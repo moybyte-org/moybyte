@@ -49,6 +49,10 @@ CONFIG_PM_ENABLE=
 CONFIG_ETH_USE_SPI_ETHERNET=
 CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=
 
+# No WPA3 half for an access point: the setup's is open
+# (native/moy_net/moy_wifi.c), and a station joins a WPA3 network without it.
+CONFIG_ESP_WIFI_SOFTAP_SAE_SUPPORT=n
+
 # NTP asks the moment the station has an address (the XIAO's reason).
 CONFIG_LWIP_SNTP_STARTUP_DELAY=n
 
@@ -91,6 +95,13 @@ CONFIG_MBEDTLS_ECP_DP_SECP192K1_ENABLED=n
 CONFIG_MBEDTLS_ECP_DP_SECP224K1_ENABLED=n
 CONFIG_MBEDTLS_ECP_DP_SECP256K1_ENABLED=n
 CONFIG_MBEDTLS_SSL_RENEGOTIATION=n
+CONFIG_MBEDTLS_ECP_DP_SECP521R1_ENABLED=n
+# What nothing here speaks goes too: a key exchange over a certificate's own
+# ECDH key, GCM over a cipher other than AES, and PEM written.
+CONFIG_MBEDTLS_KEY_EXCHANGE_ECDH_ECDSA=n
+CONFIG_MBEDTLS_KEY_EXCHANGE_ECDH_RSA=n
+CONFIG_MBEDTLS_GCM_SUPPORT_NON_AES_CIPHER=n
+CONFIG_MBEDTLS_PEM_WRITE_C=n
 
 # --- Curve25519 --------------------------------------------------------------
 # An app's moybyte.x25519 and the console's key_make/key_shared
@@ -161,6 +172,11 @@ CONFIG_LWIP_TCP_MSL=5000
 # dozen static bytes; its connection is made per use.
 CONFIG_LWIP_MAX_SOCKETS=16
 
+# IPV4 ALONE: nothing in this image gives the station or the setup access
+# point an IPv6 address (no link-local is made and lwIP's autoconfiguration
+# is off), so its IPv6 half is code and tables no packet reaches.
+CONFIG_LWIP_IPV6=n
+
 # SYSTEM TASK STACKS: esp_timer's, FreeRTOS's timer service's, the idle
 # task's and mDNS's, each sized to its high-water mark under #276's session
 # with at least three quarters of a KB over it, and more than twice it (#276
@@ -170,6 +186,13 @@ CONFIG_ESP_TIMER_TASK_STACK_SIZE=2560
 CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH=1536
 CONFIG_FREERTOS_IDLE_TASK_STACKSIZE=1024
 CONFIG_MDNS_TASK_STACK_SIZE=3072
+
+# A FUNCTION'S ENTRY AND EXIT ARE CALLS: every function saves and restores its
+# registers through libgcc's shared routines (-msave-restore), which costs a
+# jump each way and not a byte of heap: ESP-IDF keeps the routines in IRAM
+# (newlib's system_libs.lf), so code that runs with the flash cache off calls
+# them too. This chip is RISC-V; the XIAO's compiler has no such option.
+CONFIG_COMPILER_SAVE_RESTORE_LIBCALLS=y
 
 # --- Left out (the XIAO's reasons) -------------------------------------------
 CONFIG_LWIP_PPP_SUPPORT=n

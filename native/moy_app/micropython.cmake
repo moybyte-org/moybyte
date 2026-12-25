@@ -6,17 +6,23 @@
 # and writes pictures with the port's `deflate` compressor. A Lua app's role
 # names (moy_app_lua.c) build against native/moy_lua's headers, and to nothing
 # in an image without them. The crypto rows' body is native/moy_net's
-# (moy_crypto.h), which every image that takes this module takes.
+# (moy_crypto.h), which every image that takes this module takes. The wasm
+# import adapter (moy_app_wasm.c) is an engine's: an image that denies
+# native/moy_wasm carries none, nor the module's names for it (MOY_APP_NO_WASM).
 # THIS FILE AND micropython.mk ARE TWINS.
 
 add_library(usermod_moy_app INTERFACE)
 target_sources(usermod_moy_app INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/moy_app.c
-    ${CMAKE_CURRENT_LIST_DIR}/moy_app_wasm.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_app_lua.c
     ${CMAKE_CURRENT_LIST_DIR}/modmoy_app.c
     ${CMAKE_CURRENT_LIST_DIR}/../moy_store/moy_ufiles.c
     ${CMAKE_CURRENT_LIST_DIR}/../moy_store/modmoy_ufiles.c)
+if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/../moy_wasm)
+    target_sources(usermod_moy_app INTERFACE ${CMAKE_CURRENT_LIST_DIR}/moy_app_wasm.c)
+else()
+    target_compile_definitions(usermod_moy_app INTERFACE MOY_APP_NO_WASM=1)
+endif()
 # -Os after the build's own level (the consoles build -O2) for the app ABI's
 # own files: a grant, a policy check or a role row is a call an app makes
 # now and then, never a frame's drawing. A usermod source is compiled where
