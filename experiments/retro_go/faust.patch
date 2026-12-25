@@ -1357,10 +1357,10 @@ index e2733ce..f812b9f 100644
  
   MDFN_HIDE extern CartInfo Cart;
 diff --git a/mednafen/snes_faust/cart.cpp b/mednafen/snes_faust/cart.cpp
-index 863b941..fa603c3 100644
+index 863b941..11c53a2 100644
 --- a/mednafen/snes_faust/cart.cpp
 +++ b/mednafen/snes_faust/cart.cpp
-@@ -29,8 +29,6 @@
+@@ -29,20 +29,30 @@
  #include "cart/sa1.h"
  #include "cart/superfx.h"
  
@@ -1369,7 +1369,23 @@ index 863b941..fa603c3 100644
  
  namespace MDFN_IEN_SNES_FAUST
  {
-@@ -42,7 +40,7 @@ static DEFREAD(CartRead_LoROM)
+ 
+ CartInfo Cart;
+ 
++// The cartridge's byte at `where`, which the console sees at A. In pages, a
++// block whose page is not held is read here once, and has its pointer again.
++#ifdef FAUST_PAGED
++static NO_INLINE uint8 Shown(uint32 A, uint32 where)
++{
++ if(const uintptr_t at = CPUM.Hold(A / CPU_Misc::BLOCK)) return *(const uint8*)(at + A);
++ return *Cart.At(where);
++}
++#else
++static INLINE uint8 Shown(uint32, uint32 where) { return *Cart.At(where); }
++#endif
++
+ template<signed cyc, unsigned rom_offset = 0>
+ static DEFREAD(CartRead_LoROM)
  {
   if(MDFN_UNLIKELY(DBG_InHLRead))
   {
@@ -1378,16 +1394,16 @@ index 863b941..fa603c3 100644
   }
  
   if(cyc >= 0)
-@@ -50,7 +48,7 @@ static DEFREAD(CartRead_LoROM)
+@@ -50,7 +60,7 @@ static DEFREAD(CartRead_LoROM)
   else
    CPUM.timestamp += CPUM.MemSelectCycles;
  
 - return (Cart.ROM + rom_offset)[(A & 0x7FFF) | ((A >> 1) & 0x3F8000)];
-+ return *Cart.At((((A & 0x7FFF) | ((A >> 1) & 0x3F8000)) + rom_offset));
++ return Shown(A, (((A & 0x7FFF) | ((A >> 1) & 0x3F8000)) + rom_offset));
  }
  
  template<signed cyc, unsigned rom_offset = 0>
-@@ -58,7 +56,7 @@ static DEFREAD(CartRead_HiROM)
+@@ -58,7 +68,7 @@ static DEFREAD(CartRead_HiROM)
  {
   if(MDFN_UNLIKELY(DBG_InHLRead))
   {
@@ -1396,12 +1412,12 @@ index 863b941..fa603c3 100644
   }
  
   if(cyc >= 0)
-@@ -66,7 +64,22 @@ static DEFREAD(CartRead_HiROM)
+@@ -66,7 +76,22 @@ static DEFREAD(CartRead_HiROM)
   else
    CPUM.timestamp += CPUM.MemSelectCycles;
  
 - return (Cart.ROM + rom_offset)[A & 0x3FFFFF];
-+ return *Cart.At(((A & 0x3FFFFF) + rom_offset));
++ return Shown(A, ((A & 0x3FFFFF) + rom_offset));
 +}
 +
 +uint32 CART_Plain(readfunc f, uint32 A)
@@ -1420,7 +1436,7 @@ index 863b941..fa603c3 100644
  }
  
  template<signed cyc>
-@@ -127,35 +140,47 @@ static MDFN_COLD uint32 DummyEventHandler(uint32 timestamp)
+@@ -127,35 +152,47 @@ static MDFN_COLD uint32 DummyEventHandler(uint32 timestamp)
   return SNES_EVENT_MAXTS;
  }
  
@@ -1488,7 +1504,7 @@ index 863b941..fa603c3 100644
   }
   //
   //
-@@ -178,7 +203,7 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+@@ -178,7 +215,7 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
    SPECIAL_CHIP_ST011
   };
   const bool maybe_exrom = (size >= 4 * 1024 * 1024 + 32768);
@@ -1497,7 +1513,7 @@ index 863b941..fa603c3 100644
   unsigned ram_size = 0;
   unsigned special_chip = SPECIAL_CHIP_NONE;
   unsigned rom_layout = ROM_LAYOUT_INVALID;
-@@ -193,7 +218,7 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+@@ -193,7 +230,7 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
  
   for(unsigned s = 0; s < 4 && header_found <= 0; s++)
   {
@@ -1506,7 +1522,7 @@ index 863b941..fa603c3 100644
  
    if(rv[s] >= 0x8000)
    {
-@@ -373,9 +398,9 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+@@ -373,9 +410,9 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
      // For "Light Fantasy" and "Ys III"
      if(header_developer == 0xC6 || header_developer == 0x53)
      {
@@ -1518,7 +1534,7 @@ index 863b941..fa603c3 100644
        bool isd = false;
  
        isd |= ((p[0] == 0xA9 && p[1] == 0x00) || p[1] == 0xA9) && p[2] == 0x00 && (p[3] == 0x9F || p[3] == 0x8F) && p[4] == 0x00 && p[5] == 0x80 && p[6] == 0x70;
-@@ -412,7 +437,8 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+@@ -412,7 +449,8 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
  
   if(ram_size)
   {
@@ -1528,7 +1544,7 @@ index 863b941..fa603c3 100644
    memset(Cart.RAM, 0x00, ram_size);
   }
  
-@@ -425,6 +451,8 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+@@ -425,6 +463,8 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
   //
   //
   //
@@ -1537,7 +1553,7 @@ index 863b941..fa603c3 100644
   if(special_chip != SPECIAL_CHIP_SUPERFX && special_chip != SPECIAL_CHIP_SDD1)
   {
    for(unsigned bank = 0x00; bank < 0x100; bank++)
-@@ -554,9 +582,9 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+@@ -554,9 +594,9 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
    case SPECIAL_CHIP_NONE:
  	break;
  
@@ -1550,7 +1566,7 @@ index 863b941..fa603c3 100644
  
    case SPECIAL_CHIP_DSP1:
  	CART_DSP1_Init(master_clock);
-@@ -573,10 +601,6 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
+@@ -573,10 +613,6 @@ bool CART_Init(Stream* fp, uint8 id[16], const int32 cx4_ocmultiplier, const int
    case SPECIAL_CHIP_CX4:
  	CART_CX4_Init(master_clock, cx4_ocmultiplier);
  	break;
@@ -1561,7 +1577,7 @@ index 863b941..fa603c3 100644
   }
   //
   //
-@@ -603,7 +627,7 @@ void CART_Kill(void)
+@@ -603,7 +639,7 @@ void CART_Kill(void)
  
   if(Cart.RAM)
   {
@@ -1806,10 +1822,10 @@ index 214763f..1144a11 100644
  
  template<signed cyc, unsigned w>
 diff --git a/mednafen/snes_faust/cpu.cpp b/mednafen/snes_faust/cpu.cpp
-index 2c8a5c9..45e86be 100644
+index 2c8a5c9..8485367 100644
 --- a/mednafen/snes_faust/cpu.cpp
 +++ b/mednafen/snes_faust/cpu.cpp
-@@ -62,55 +62,208 @@ void DBG_CPUHook(uint32 PCPBR, uint8 P);
+@@ -62,55 +62,203 @@ void DBG_CPUHook(uint32 PCPBR, uint8 P);
  
  #include "Core65816.h"
  
@@ -1838,59 +1854,44 @@ index 2c8a5c9..45e86be 100644
 - T ret;
 + return sizeof(T) == 2 ? cpum->CPU_Read16(addr) : cpum->CPU_Read(addr);
 +}
- 
-- ret = cpum->CPU_Read(addr);
++
 +INLINE uint16 Core65816::VecRead(uint32 addr)
 +{
 + return MemRead<uint16>(addr);
 +}
  
-- if(sizeof(T) == 2)
+- ret = cpum->CPU_Read(addr);
 +// Memory with a handler, and two bytes that are not in one block.
 +NO_INLINE uint8 CPU_Misc::ReadOther(uint32 A)
 +{
-+ if(const uintptr_t at = Hold(A / BLOCK))
-  {
--  addr++;
--  ret |= cpum->CPU_Read(addr) << 8;
-+  timestamp += Plain[A / BLOCK].Cycles;
-+  return mdr = *(const uint8*)(at + A);
-  }
 + Doings++;
 + const uint8 ret = ReadFuncs[RW(A)](A);
-+
+ 
+- if(sizeof(T) == 2)
 + mdr = ret;
- 
-  return ret;
- }
- 
--INLINE uint16 Core65816::VecRead(uint32 addr)
++
++ return ret;
++}
++
 +NO_INLINE uint32 CPU_Misc::ReadOther16(uint32 A)
- {
-- uint16 ret;
++{
 + const uint32 low = CPU_Read(A);
- 
-- ret = MemRead<uint16>(addr);
++
 + return low | CPU_Read(A + 1) << 8;
 +}
- 
-- return ret;
++
 +NO_INLINE void CPU_Misc::WriteOther(uint32 A, uint8 V)
 +{
 + Doings++;
 + WriteFuncs[RW(A)](A, V);
- }
- 
--INLINE uint8 Core65816::OpRead(uint32 addr)
++}
++
 +NO_INLINE void CPU_Misc::WriteOther16(uint32 A, uint32 V)
- {
-- uint8 ret = MemRead<uint8>(addr);
++{
 + CPU_Write(A, V);
 + CPU_Write(A + 1, V >> 8);
 +}
- 
-- //if(popread)
-- // SNES_DBG("  %02x\n", ret);
++
 +// ---- The code ----
 +//
 +// An instruction is read where it lies in its 8 KiB block. One over a block's
@@ -1921,24 +1922,26 @@ index 2c8a5c9..45e86be 100644
 +{
 + CPU_Misc* const c = cpum;
 + const CPU_Misc::PlainBlock* const b = &c->Plain[pcpbr / CPU_Misc::BLOCK];
- 
-- return ret;
++
 + PBRSL16 = pcpbr & 0xFF0000;
 + if(MDFN_LIKELY(b->Read) || c->Hold(pcpbr / CPU_Misc::BLOCK))
-+ {
+  {
+-  addr++;
+-  ret |= cpum->CPU_Read(addr) << 8;
 +  c->CodeLess = b->Read;
 +  c->CodeAt = (const uint8*)(b->Read + pcpbr);
 +  c->CodeBlock = c->CodeAt - pcpbr % CPU_Misc::BLOCK;
 +  c->CodeEnd = c->CodeBlock + CPU_Misc::BLOCK - 4;
 +  c->CodeCycles = b->Cycles;
 +  return;
-+ }
+  }
 + c->CodeAt = Whole;
 + c->CodeLess = (uintptr_t)Whole - pcpbr;
 + c->CodeBlock = c->CodeEnd = NULL;
 + c->CodeCycles = 0;
 +}
-+
+ 
+- return ret;
 +INLINE void Core65816::Go(uint16 pc)
 +{
 + CPU_Misc* const c = cpum;
@@ -1948,10 +1951,12 @@ index 2c8a5c9..45e86be 100644
 +  c->CodeAt = at;
 + else
 +  Point(PBRSL16 | pc);
-+}
-+
+ }
+ 
+-INLINE uint16 Core65816::VecRead(uint32 addr)
 +NO_INLINE void Core65816::Seat(void)
-+{
+ {
+- uint16 ret;
 + CPU_Misc* const c = cpum;
 + const uint32 pcpbr = PCPBR();
 +
@@ -1968,12 +1973,14 @@ index 2c8a5c9..45e86be 100644
 + c->CodeBlock = c->CodeEnd = NULL;
 + c->CodeCycles = 0;
 +}
-+
+ 
+- ret = MemRead<uint16>(addr);
 +// After a branch back.
 +INLINE void Core65816::Again(void)
 +{
 + CPU_Misc* const c = cpum;
-+
+ 
+- return ret;
 + if(MDFN_LIKELY(c->RoundPC != PCPBR() || c->RoundDoings != c->Doings))
 + {
 +  if(c->RoundPC == PCPBR() && c->Doings - c->RoundDoings <= 2)
@@ -1985,13 +1992,15 @@ index 2c8a5c9..45e86be 100644
 +  return;
 + }
 + Round();
-+}
-+
+ }
+ 
+-INLINE uint8 Core65816::OpRead(uint32 addr)
 +// A waiting loop that counts its rounds: INC dp, LDA dp, a branch back. One
 +// that took what a round takes had nothing else in it, and the next are that
 +// many more in the count.
 +NO_INLINE void Core65816::Counted(void)
-+{
+ {
+- uint8 ret = MemRead<uint8>(addr);
 + CPU_Misc* const c = cpum;
 + const uint8* const code = c->CodeAt;
 + const uint32 was = c->RoundAt;
@@ -2016,12 +2025,15 @@ index 2c8a5c9..45e86be 100644
 + c->timestamp += rounds * length;
 + c->RoundAt = c->timestamp;
 +}
-+
+ 
+- //if(popread)
+- // SNES_DBG("  %02x\n", ret);
 +NO_INLINE void Core65816::Round(void)
 +{
 + CPU_Misc* const c = cpum;
 + const uint32 regs[4] = { C | ((uint32)X << 16), Y | ((uint32)S << 16), DBRSL16 | GetP(), D };
-+
+ 
+- return ret;
 + if(!c->RoundSeen || memcmp(regs, c->RoundRegs, sizeof(regs)))
 + {
 +  memcpy(c->RoundRegs, regs, sizeof(regs));
@@ -2041,7 +2053,7 @@ index 2c8a5c9..45e86be 100644
  
  }
 diff --git a/mednafen/snes_faust/cpu.h b/mednafen/snes_faust/cpu.h
-index dca56b3..2be3267 100644
+index dca56b3..0d0d66c 100644
 --- a/mednafen/snes_faust/cpu.h
 +++ b/mednafen/snes_faust/cpu.h
 @@ -32,11 +32,33 @@ typedef void (MDFN_FASTCALL *writefunc)(uint32 A, uint8 V);
@@ -2150,7 +2162,7 @@ index dca56b3..2be3267 100644
 -  uint8 ret = ReadFuncsA[RWIndex[A]](A);
 +  const PlainBlock* const b = &Plain[A / BLOCK];
 +
-+  if(MDFN_LIKELY(b->Read) || Hold(A / BLOCK))
++  if(MDFN_LIKELY(b->Read))
 +  {
 +   timestamp += b->Cycles;
 +   return mdr = *(const uint8*)(b->Read + A);

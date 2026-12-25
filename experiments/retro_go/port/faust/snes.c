@@ -127,18 +127,20 @@ static int starts(void) {
     return 0;
 }
 
+#if defined FAUST_PAGED || defined SNES_BENCH
+static int64_t now_us(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
+}
+#endif
+
 #ifdef FAUST_PAGED
 // A cartridge up to WHOLE is held whole, in blocks of 64 KB, so no long one
 // need be free; of a larger one as much as the console says there is room for
 // (moy_rg_opened_kib), LEAST and up, and the rest is read as the game comes to
 // it (pages.h).
 enum { BLOCK = 65536, WHOLE = 2 << 20, LEAST = 1 << 20 };
-
-static int64_t now_us(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
-}
 
 static uint32_t g_longest;              // the longest read since the last line of the log, in us
 

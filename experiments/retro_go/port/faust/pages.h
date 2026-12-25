@@ -9,9 +9,10 @@
 // The core reads plain memory through a pointer for each block of 8 KB of the
 // console's addresses (cpu.h's Plain), and runs code from one kept beside it
 // (CodeAt). So a block of the cartridge's has its page's pointer only while the
-// page is held; one without takes the way of memory with a handler, which
-// fetches the page, and the read is then made as if it had always been there:
-// the same cycles, the same bus, no Doings.
+// page is held; one without takes the way of memory with a handler, the
+// cartridge's own, which fetches the page and gives the pointer back. The read
+// is the same but for the Doings it counts, which let no wait be passed over
+// that once; the pass is exact, so the machine is the same.
 //
 // Letting a page go takes back the pointer of every block that shows it (a
 // page's blocks are a chain from First, linked in Plain[].Link). Two things
@@ -34,18 +35,20 @@ struct Pages
  uint16 First[MOST];                    // a page's first block, and 1
  uint8 Seen[MOST];                      // by slot
  unsigned Hand;
+ uint32 LastPage;
+ uint8* Last;
  uint32 Misses;
 
  INLINE uint8* Slot(unsigned s) const { return Slots[s / (PIECE / SIZE)] + s % (PIECE / SIZE) * SIZE; }
 
- // Byte `at` of the cartridge, its page held.
+ // Byte `at` of the cartridge, its page held. A chip beside the console's
+ // processor reads one page a byte at a time, so the last is kept until the
+ // hand comes to its slot.
  INLINE uint8* At(uint32 at)
  {
-  unsigned s = SlotOf[at / SIZE];
-  if(MDFN_UNLIKELY(s == NONE)) s = Fetch(at / SIZE);
-  Seen[s] = 1;
-  return Slot(s) + at % SIZE;
+  return MDFN_LIKELY(at / SIZE == LastPage) ? Last + at % SIZE : Find(at);
  }
+ uint8* Find(uint32 at);
 
  void Start(void) MDFN_COLD;            // the first pages, as many as the pool has
  unsigned Fetch(unsigned page);         // a slot with the page, which had none

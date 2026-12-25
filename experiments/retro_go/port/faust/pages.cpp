@@ -42,6 +42,7 @@ void Pages::Start(void)
  memset(PageIn, 0xFF, sizeof(PageIn));
  memset(Seen, 0, sizeof(Seen));
  Hand = Misses = 0;
+ LastPage = ~0u;
  // Four pages lie together in a piece, and a card reads them as fast as one.
  for(unsigned s = 0; s < Count; )
  {
@@ -58,6 +59,7 @@ unsigned Pages::Free(void)
  {
   const unsigned s = Hand;
   if(++Hand == Count) Hand = 0;
+  if(PageIn[s] == LastPage) LastPage = ~0u;
   if(Slot(s) == CPUM.CodeBlock) continue;
   if(!Seen[s]) return s;
   Seen[s] = 0;
@@ -76,6 +78,16 @@ NO_INLINE unsigned Pages::Fetch(unsigned page)
  PageIn[s] = page;
  SlotOf[page] = s;
  return s;
+}
+
+NO_INLINE uint8* Pages::Find(uint32 at)
+{
+ unsigned s = SlotOf[at / SIZE];
+ if(MDFN_UNLIKELY(s == NONE)) s = Fetch(at / SIZE);
+ Seen[s] = 1;
+ LastPage = at / SIZE;
+ Last = Slot(s);
+ return Last + at % SIZE;
 }
 
 NO_INLINE uintptr_t CPU_Misc::Hold(uint32 block)
