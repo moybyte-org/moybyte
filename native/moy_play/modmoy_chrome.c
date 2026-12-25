@@ -10,7 +10,7 @@
 //   chrome_newer_text(missing): the panels' words (#143)
 //   chrome_strip_band(cw, bar_h,
 //   light), chrome_strip_cell(kind, rect, cs, dy, s|None, across)
-//   chrome_notice(title, sub, icon, ms),
+//   chrome_notice(title, sub, icon, ms[, key]),
 //   chrome_toast_arm(head, name, icon, secret, ms),
 //   chrome_note(head, name, icon, ms): the banners a run the kernel
 //   drives shows over its frames, each for `ms` from now on the kernel's
@@ -147,12 +147,11 @@ static uint32_t ms_of(mp_obj_t o) {
 }
 
 static mp_obj_t ch_notice(size_t n, const mp_obj_t *a) {
-    (void)n;
-    moy_chrome_notice(s_of(a[0]), s_of(a[1]), s_of(a[2]),
-                      ms_of(a[3]));
+    moy_chrome_notice(s_of(a[0]), s_of(a[1]), s_of(a[2]), ms_of(a[3]),
+                      n > 4 && mp_obj_is_true(a[4]));
     return mp_const_none;
 }
-MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_chrome_notice_obj, 4, 4, ch_notice);
+MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_chrome_notice_obj, 4, 5, ch_notice);
 
 static mp_obj_t ch_toast_arm(size_t n, const mp_obj_t *a) {
     (void)n;

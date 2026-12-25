@@ -40,9 +40,12 @@ _VR_HINTS = 16
 
 # A notice's kind and its tile's icon: "ok" a check, "busy" work going on
 # (the Music app's opening one), "back" the way back (Junior's Play's hint),
-# "junior" and "moy" the way back to Editor Junior and Moy's hint there
-# (runtime/editors/junior_way.py), any other a warning.
-NOTICE_ICONS = {"ok": "check", "busy": "pulse", "back": "back", "junior": "blocks", "moy": "bubble"}
+# any other a warning. A KEY_ kind's title is a key, drawn as its cap beside
+# what it does: goes back, pauses, or has Moy's hint
+# (runtime/editors/junior_way.py).
+KEY_KINDS = {"key_back": "back", "key_pause": "pause", "key_moy": "moy"}
+NOTICE_ICONS = {"ok": "check", "busy": "pulse", "back": "back"}
+NOTICE_ICONS.update(KEY_KINDS)
 
 
 def notice_icon(kind):
@@ -243,7 +246,7 @@ class Notices:
         ws.frame_state.dirty = True
         # The kernel's copy, which a run it drives draws over its frames.
         _ch._moy_play().chrome_notice(ws.notice_up[0], ws.notice_up[1], notice_icon(kind),
-                                      int(ms))
+                                      int(ms), kind in KEY_KINDS)
 
     def tell_pause(self):
         """Name the key that pauses, over the first full-screen game a new
@@ -265,7 +268,7 @@ class Notices:
     def pause_found(self):
         """The pause card opens: a notice naming its key goes from over it."""
         up = self.ws.notice_up
-        if up is not None and (up[0] in PAUSE_HINT.values() or up[2] in ("junior", "moy")):
+        if up is not None and (up[0] in PAUSE_HINT.values() or up[2] in KEY_KINDS):
             self.withdraw(up[0])
 
     def owe_pause_hint(self):
@@ -446,6 +449,9 @@ class Notices:
         lay = ws.layout
         title, sub, kind = notice
         top = lay.cy + (12 if _desk_class() else 6 * lay.fs)
+        if kind in KEY_KINDS:
+            return _ui_draw.key_banner(cv, ws.theme_colors, cv.w // 2, top, title,
+                                       notice_icon(kind), _desk_class())
         return self.paint_banner(NOTICE, self.room(NOTICE, 0, top, cv.w, cv.h - top), title, sub or "",
                                  notice_icon(kind))
 

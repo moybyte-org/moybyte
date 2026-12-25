@@ -1148,6 +1148,11 @@ int moy_ui_unlock(const moy_ui_sink_t *s, int cx, int y, moy_ui_span_t head, moy
 // *out is the card.
 int moy_ui_badge(const moy_ui_sink_t *s, int cx, int foot, moy_ui_span_t head, moy_ui_span_t name,
                  int slot, int glyph, int shine, int burst, int fs, int desk, moy_ui_box_t *out);
+// A key banner: the unlock banner's card with a picture on its tile and, in
+// place of its lines, the key that does it as a hint strip's cap (`key` one
+// legend, as moy_ui_hints spells it). *out is the card.
+int moy_ui_key_banner(const moy_ui_sink_t *s, int cx, int y, moy_ui_span_t key, int slot,
+                      int glyph, int fs, int desk, moy_ui_box_t *out);
 // The recording indicator (docs/os_2026-11/hardware.md section 1, the `mic`
 // API): a dot in `danger` ringed in `panel`, its top right corner at (right,
 // top). *out is its box.

@@ -32,7 +32,8 @@ CHORDS = ("chord0", "chord1", "chord2", "chord3")
 
 # The notice of the way back (`Way`): how long, and while Moy has a hint.
 TELL_MS, STAY_MS = 3000, 600000
-_KEY = {"keys": "Esc", "tdeck": "Mic", "pad": "Start"}
+_KEY = {"keys": ("Esc", "key_back"), "tdeck": ("Mic", "key_pause"), "pad": ("Start", "key_pause")}
+_KINDS = ("key_back", "key_pause", "key_moy")
 
 
 def tint(th, kind):
@@ -135,16 +136,22 @@ class Way:
         j = self.app._junior()
         return j is not None and j.hints.current() is not None
 
-    def _notice(self, icon, ms):
+    def _notice(self, ms, kind=None):
+        """The key the input in use goes back with, as a cap beside what it
+        does, or beside Moy (`kind`); touch has the pad's button."""
         key = _KEY.get(_ui.input_kind())
         if key is not None:
-            self.ws.notices.notice(key, "", icon, ms)
+            self.ws.notices.notice(key[0], "", kind or key[1], ms)
+
+    def _key(self):
+        """The key the notice names now, of the input in use; None of touch."""
+        return _KEY.get(_ui.input_kind(), (None,))[0]
 
     def tell(self):
         """Play began: the key back named for a while, by an input with keys."""
         self._on = False
         if not self.ws.tpad.on:
-            self._notice("junior", TELL_MS)
+            self._notice(TELL_MS)
 
     def tick(self):
         """A tick of the game: Moy's hint, come or gone, on the pad's button
@@ -156,14 +163,14 @@ class Way:
             ws.tpad.redraw()
         up = ws.notice_up
         if not on or ws.tpad.on:
-            if up is not None and up[2] == "moy":
+            if up is not None and up[2] == "key_moy":
                 self.quiet()
-        elif up is None or up[2] == "junior":
-            self._notice("moy", STAY_MS)
+        elif up is None or up[2] in _KINDS and (up[2] != "key_moy" or up[0] != self._key()):
+            self._notice(STAY_MS, "key_moy")
 
     def quiet(self):
         up = self.ws.notice_up
-        if up is not None and up[2] in ("junior", "moy"):
+        if up is not None and up[2] in _KINDS:
             self.ws.notices.withdraw(up[0])
 
     # -- the touch pad's two buttons --------------------------------------------------

@@ -4134,6 +4134,35 @@ int moy_ui_hints_at(const moy_ui_sink_t *s, moy_ui_box_t b, const uint8_t *items
     return hints_in(s, b, items, len, fs, desk, draw, spans, cap, &end);
 }
 
+int moy_ui_key_banner(const moy_ui_sink_t *s, int cx, int y, moy_ui_span_t key, int slot,
+                      int glyph, int fs, int desk, moy_ui_box_t *out) {
+    pd_t d;
+    open_pd(s, &d, fs, desk);
+    uint8_t item[24];                   // a hint's pair: the key, and an empty word
+    size_t kn = key.n < sizeof(item) - 2 ? key.n : sizeof(item) - 2;
+    if (kn > 0) {
+        memcpy(item, key.p, kn);
+    }
+    item[kn] = item[kn + 1] = 0;
+    int n = (d.desk ? 44 : 32) * d.fs, pad = (d.desk ? 10 : 6) * d.fs;
+    int lead = MOY_UI_HINT_LEAD(desk) * d.fs, end = 0;
+    moy_ui_box_t b = {0, 0, (int16_t)d.t.dw, (int16_t)(n + 2 * pad)};
+    hints_in(s, b, item, kn + 2, fs, desk, 0, NULL, 0, &end);
+    b.w = (int16_t)(pad + n + end + pad);
+    b.x = (int16_t)(cx - b.w / 2);
+    b.y = (int16_t)(y < 0 ? 0 : y);
+    if (out != NULL) {
+        *out = b;
+    }
+    moy_ui_modal(s, b, (moy_ui_span_t){NULL, 0}, fs, desk, 0);
+    moy_ui_box_t t = {(int16_t)(b.x + pad), (int16_t)(b.y + pad), (int16_t)n, (int16_t)n};
+    moy_ui_tile(s, t, -1, -1, MOY_UI_TONE_INK, d.desk ? 8 : 6, fs, desk);
+    icon_d(&d, slot, glyph, t, tok(&d, MOY_UI_T_INK, MOY_UI_T_INK));
+    moy_ui_box_t k = {(int16_t)(t.x + n + pad - lead), b.y, (int16_t)(end + lead), b.h};
+    hints_in(s, k, item, kn + 2, fs, desk, 1, NULL, 0, &end);
+    return MOY_UI_OK;
+}
+
 static int hints_in(const moy_ui_sink_t *s, moy_ui_box_t b, const uint8_t *items, size_t len,
                     int fs, int desk, int draw, int16_t *spans, int cap, int *end) {
     pd_t d;

@@ -184,6 +184,7 @@ _DRAW_SIGS = (
     ("moy_ui_scrim_io", [c.POINTER(_Sink), _Box, c.c_void_p, c.c_void_p, c.c_size_t], _I),
     ("moy_ui_tile", [c.POINTER(_Sink), _Box, _I, _I, _I, _I, _I, _I], _I),
     ("moy_ui_rec", [c.POINTER(_Sink), _I, _I, _I, _I, c.POINTER(_Box)], _I),
+    ("moy_ui_key_banner", [c.POINTER(_Sink), _I, _I, _Span, _I, _I, _I, _I, c.POINTER(_Box)], _I),
     ("moy_ui_month_h", [_I, _I, _I], _I),
     ("moy_ui_modal_band", [_I, _I], _I),
     ("moy_ui_modal_drop", [_I], _I),

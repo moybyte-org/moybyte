@@ -902,20 +902,33 @@ def test_a_key_gives_the_game_its_glass_and_a_touch_the_pad(wide):
 def test_the_key_back_is_told_and_stays_with_moys_hint(small):
     ws, drv = small
     _play(ws, drv)
-    assert ws.notice_up == ("Esc", "", "junior")
+    assert ws.notice_up == ("Esc", "", "key_back")
     j = ws.junior_layer.junior
     j.hints._show("level", 2)
     _run(drv)
-    assert ws.notice_up == ("Esc", "", "moy")
+    assert ws.notice_up == ("Esc", "", "key_moy")
     ws.system_key()
     _run(drv)
     assert ws.pause.open and ws.notice_up is None, "not over the card"
     ws.system_key()
     _run(drv)
-    assert ws.notice_up == ("Esc", "", "moy")
+    assert ws.notice_up == ("Esc", "", "key_moy")
     drv.press("stop")
     _run(drv, 4)
     assert ws.screen == "menu" and ws.notice_up is None
+
+
+def test_the_notice_names_the_input_in_use(wide):
+    ws, drv = wide
+    ws.use_inputs([("k", "tdeck"), ("g", "pad")])
+    ws.input_used("k")
+    _play(ws, drv)
+    assert ws.notice_up == ("Mic", "", "key_pause")
+    ws.junior_layer.junior.hints._show("level", 2)
+    _run(drv)
+    ws.input_used("g")
+    _run(drv)
+    assert ws.notice_up == ("Start", "", "key_moy")
 
 
 def test_select_and_start_play_and_come_back(tmp_path):
