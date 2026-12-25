@@ -150,6 +150,7 @@ import glass
 from glass import needs, check
 import web_e2e
 import zero_glass as Z
+from glass_secrets import SecretBytes, bench_network, hide, networks
 from on_glass import ROOT, _home_desk, web_console_add_on_fits_the_image
 
 RUNNER = ROOT / "firmware" / "web_runner"
@@ -196,6 +197,7 @@ class Zero:
         self.online = cfg.get("web", {}).get("console") == "online"
         self.pack = ROOT / os.path.dirname(cfg["flash"]["image"]) / "moybyte_web.pack"
         self.env_password = os.environ.get("MOYBYTE_%s_PASSWORD" % name.upper())
+        hide(self.env_password)
         self.b = P4Board(self.port, board_dir=str(board_dir))
         self.url = self.local = None
         self.password = None
@@ -377,6 +379,10 @@ def _snapshot(r):
     tree = r.tree(STORE)
     files = {p: r.read(p) for p, size in tree.items()
              if size >= 0 and not p.startswith(CARTS + "/")}
+    wifi = STORE + "/wifi.json"
+    if files.get(wifi) is not None:
+        files[wifi] = SecretBytes(files[wifi])
+        networks(files[wifi])           # its values are in no report
     return tree, files
 
 
@@ -780,19 +786,6 @@ def _needs_password(z):
 # -- setup over the cable ---------------------------------------------------------
 
 
-def _bench_network():
-    path = os.environ.get("MOYBYTE_BENCH_WIFI")
-    if not path:
-        return None
-    with open(path) as f:
-        nets = json.load(f).get("networks", [])
-    want = os.environ.get("MOYBYTE_BENCH_SSID")
-    for n in nets:
-        if not want or n.get("ssid") == want:
-            return n["ssid"], n.get("password") or ""
-    return None
-
-
 @needs("headless")
 @pytest.mark.skipif(not os.environ.get("MOYBYTE_BENCH_WIFI"),
                     reason="MOYBYTE_BENCH_WIFI not set (a wifi.json of the bench network)")
@@ -801,7 +794,7 @@ def test_improv_over_the_cable_joins_a_board_with_no_network(zero):
     an Improv join over the cable puts it on the bench network and answers
     with its URL once it serves; its own networks then go back, and it serves
     on the network it served on."""
-    net = _bench_network()
+    net = bench_network()
     assert net, "MOYBYTE_BENCH_WIFI names no network %s" % (
         os.environ.get("MOYBYTE_BENCH_SSID") or "")
     ssid, password = net
@@ -1864,13 +1857,13 @@ def test_the_page_manages_the_boards_wifi(zero, mirror, tmp_path):
     ones, read over the cable and never printed."""
     from test_web_zero_wifi_e2e import _say
     _needs_password(zero)
-    doc = json.loads((zero.before_files.get(STORE + "/wifi.json") or b"{}").decode())
-    saved = {n["ssid"]: n.get("password") or "" for n in doc.get("networks", []) if n.get("ssid")}
+    saved = networks(zero.before_files.get(STORE + "/wifi.json"))
     assert saved, "%s has no saved network" % zero.name
     secrets = list(saved.values()) + [WRONG_PASSWORD]
     look = _tagged(_wifi_browse(zero, zero.url, [_say("LOOK")], tmp_path / "look", secrets),
                    "LOOK")
     on = look["w"][1]
+    hide(*look["p"]["nets"], what="<network>")
     assert look["w"][0] and on in saved, "the page's station says %s" % (look["w"],)
     heard = _heard(zero)
     print("%s on %s; saved networks heard: %s" % (
@@ -1916,7 +1909,7 @@ def _forget_and_save(zero, tmp_path, look, on, saved, secrets):
         if z in saved:
             with zero.quiet() as r:
                 r.run("import zero_host\nzero_host.make_wifi('t').request({'action': 'add', "
-                      "'ssid': %r, 'password': %r})" % (z, saved[z]))
+                      "'ssid': %r, 'password': %r})" % (z, str(saved[z])))
     elif "FORGET withheld" in out:
         withheld = "the scan moved under the panel and Forget no longer named %s" % z
     else:

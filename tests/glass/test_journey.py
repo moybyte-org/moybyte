@@ -41,13 +41,13 @@ already held is set aside for the walk, its Junior stars with it, and put
 back after it. Nothing is
 formatted and the look is never changed."""
 
-import json
 import os
 import secrets
 import time
 
 import glass
 from glass import needs, chaos
+from glass_secrets import bench_network
 
 NAME = "Journey Moy"
 # The password the walk chooses where none is set: MOYBYTE_JOURNEY_PASSWORD,
@@ -371,19 +371,6 @@ class Walk:
         self.b.drain(0.5)
 
 
-def _bench():
-    path = os.environ.get("MOYBYTE_BENCH_WIFI")
-    if not path:
-        return None
-    with open(path) as f:
-        nets = json.load(f).get("networks", [])
-    want = os.environ.get("MOYBYTE_BENCH_SSID")
-    for n in nets:
-        if not want or n.get("ssid") == want:
-            return n["ssid"], n.get("password") or ""
-    return None
-
-
 def _wifi(w):
     """Choose a network: one the board knows, else the bench's, joined."""
     w.sub("wifi_open", "Choose a network")
@@ -394,7 +381,7 @@ def _wifi(w):
     got = w.val("ws._g['_jnet'](%r)" % (list(known),)) if known else None
     typed = None
     if got is None:
-        bench = _bench()
+        bench = bench_network()
         if bench is not None:
             got = w.val("ws._g['_jnet'](%r)" % ([bench[0]],))
             typed = bench[1]
