@@ -168,6 +168,22 @@ void moy_boot_play_wait(void);
 int moy_kernel_volume_kept(void);
 // Keep `level` (written only when it changes); whether it was written.
 bool moy_kernel_volume_keep(int level);
+
+// THE LIGHT. The panel's level as Settings' Brightness last set it
+// (moy_loop.light_top), kept as the volume is, so a start lights the glass at
+// it from the first picture. The recovery floor alone lights at full.
+#define MOY_LIGHT_LEAST 31      // Brightness 0's: the lowest, still lit
+#define MOY_LIGHT_DEFAULT 159   // Brightness's own default (settings_model.LEVELS)
+// `kept`, or the default for one no Brightness makes (none kept, too dark).
+int moy_boot_light(int kept);
+// The level a start lights at. Keep `level` (written only when it changes);
+// whether it was written.
+int moy_kernel_light(void);
+bool moy_kernel_light_keep(int level);
+// What the panel's light read as this start first lit it, and reads now: its
+// driver's step or duty; -1 on a board with no panel.
+int moy_kernel_lit_at(void);
+int moy_kernel_light_now(void);
 // Whether the next START boot plays the animation (Settings' Boot animation,
 // moy_kernel.boot_anim): on until the console keeps it off.
 bool moy_kernel_boot_anim_kept(void);

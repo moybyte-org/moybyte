@@ -546,7 +546,7 @@ static void play_task(void *arg) {
     }
     // First light: the first frame on the glass, then the light.
     frame(P.buf[0], 0, &P.keep[0]);
-    MOY_KERNEL_PANEL(backlight)(255);
+    MOY_KERNEL_PANEL(backlight)(moy_kernel_light());
     P.t0_us = moy_now_us();
     P.st.lit_ms = (uint32_t)(P.t0_us / 1000);
     P.st.frames = 1;
