@@ -495,8 +495,13 @@ static void ble_keep(lua_State *L, uint32_t ev, int32_t a, int32_t b, const uint
     }
 }
 
-// usb's: what is plugged in, each device's last report, and the bytes it sent
-// that read() has not taken, by address.
+// usb's: what is plugged in, each device's last report, and the newest bytes
+// it sent that read() has not taken, by address.
+typedef struct {
+    uint32_t at, n;
+    uint8_t b[4096];
+} usb_rx_t;
+
 static void usb_keep(lua_State *L, uint32_t ev, int32_t a, int32_t b, const uint8_t *p, size_t n) {
     static const char *const BY[] = { "devs", "reports", "data" };
     (void)b;
@@ -523,13 +528,20 @@ static void usb_keep(lua_State *L, uint32_t ev, int32_t a, int32_t b, const uint
         lua_rawseti(L, data - 1, a);
     } else if (ev == 4) {
         lua_rawgeti(L, data, a);
-        lua_pushlstring(L, (const char *)p, n);
-        if (lua_isnil(L, -2)) {
-            lua_remove(L, -2);
-        } else {
-            lua_concat(L, 2);
+        usb_rx_t *d = lua_touserdata(L, -1);
+        if (d == NULL) {
+            d = lua_newuserdatauv(L, sizeof *d, 0);
+            d->at = d->n = 0;
+            lua_rawseti(L, data, a);
         }
-        lua_rawseti(L, data, a);
+        for (size_t i = 0; i < n; i++) {
+            d->b[(d->at + d->n) % sizeof d->b] = p[i];
+            if (d->n < sizeof d->b) {
+                d->n++;
+            } else {
+                d->at++;                    // the oldest goes
+            }
+        }
     }
     lua_settop(L, data - 3);
 }
@@ -671,19 +683,19 @@ static int l_usb_read(lua_State *L) {
         return moy_app_lua_refuse(L, r);
     }
     kept(L, "data");
-    int t = lua_gettop(L);
-    lua_rawgeti(L, t, a);
-    size_t n;
-    const char *s = luaL_optlstring(L, -1, "", &n);
-    if (n > (size_t)cap) {
-        lua_pushlstring(L, s + cap, n - (size_t)cap);
-        n = (size_t)cap;
-    } else {
-        lua_pushnil(L);
+    lua_rawgeti(L, -1, a);
+    usb_rx_t *d = lua_touserdata(L, -1);
+    size_t n = d == NULL ? 0u : cap < (lua_Integer)d->n ? (size_t)cap : d->n;
+    luaL_Buffer b;
+    char *o = luaL_buffinitsize(L, &b, n);
+    for (size_t i = 0; i < n; i++) {
+        o[i] = (char)d->b[(d->at + i) % sizeof d->b];
     }
-    lua_pushlstring(L, s, n);
-    lua_insert(L, -2);
-    lua_rawseti(L, t, a);
+    if (n > 0) {
+        d->at += (uint32_t)n;
+        d->n -= (uint32_t)n;
+    }
+    luaL_pushresultsize(&b, n);
     return 1;
 }
 

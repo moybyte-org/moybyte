@@ -572,6 +572,10 @@ what it would, as `docs/app_api_v1.md` §10 lays its records out.
 | `on(fn)` | calls `fn(event, addr, value)`: `EV_ATTACH`, `EV_DETACH`, `EV_REPORT`, `EV_DATA`, `EV_SENT` |
 | `source()` | Python's: the source its records carry |
 
+A serial or MIDI device's bytes wait for `read`, the newest 1,024 of each device,
+and in a Lua program the newest 4,096 it has been told of; the oldest past that
+are lost.
+
 ### `moybyte.midi`
 
 | call | does |

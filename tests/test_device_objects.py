@@ -787,6 +787,31 @@ def test_a_flood_is_one_message_and_none_to_a_program_that_never_asked(dev, stan
         moybyte.end(pid)
 
 
+def test_a_lua_program_that_reads_slowly_keeps_a_serial_devices_newest_bytes(tmp_path, stand_ins):
+    """4,096 of them, whatever came: the oldest go."""
+    stand_ins("usb")
+    text = """
+function _init()
+  moybyte.usb.on(function(e, a, n) if e == moybyte.usb.EV_DATA then HEARD = (HEARD or 0) + 1 end end)
+end
+function _update() end
+function _draw()
+  if not READ and (HEARD or 0) >= 12 then
+    READ = moybyte.usb.read(6, 1000) .. "|" .. moybyte.usb.read(6, 9999) .. "|" .. moybyte.usb.read(6)
+  end
+end
+"""
+    ws, p, drv, _since = _start(tmp_path, "lua", "usb", text)
+    moybyte.bind(moy_input.kernel())
+    sent = b"".join(b"%07d," % i for i in range(1200))
+
+    def part(i):
+        return lambda: usb_sim.send(6, sent[800 * i:800 * i + 800])
+    _run(ws, p, drv, [_mouse] + [part(i) for i in range(12)])
+    kept = sent[-4096:].decode()
+    assert p.lua.get_global("READ") == kept[:1000] + "|" + kept[1000:] + "|"
+
+
 def test_an_http_request_tells_its_program_it_is_done(tmp_path, stand_ins, web):
     """get's on_done(req), Lua's by the message "http", one asking for another, its
     wake given up with the last request that waits."""
