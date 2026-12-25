@@ -78,16 +78,8 @@ class Intents:
                 if c.get("type") in ("app", "game") and c.get("handles")
                 and not c.get("broken")]
 
-    def _intent_app(self, cart):
-        """The registered app whose identity `cart` is, else None."""
-        ws = self.ws
-        for app in ws.app_layers:
-            if app.is_app(cart):
-                return app
-        return None
-
     def _intent_icon(self, cart):
-        app = self._intent_app(cart)
+        app = self.ws.spine.app_of(cart)
         if app is not None:
             return _iconsets.ALIASES.get(app.id, app.id)
         return "notes" if _system_api.is_text_app(cart) else "app"
@@ -205,7 +197,7 @@ class Intents:
         launched and handed the grant by its `moy_open(h)`. The receiving
         pid, the shell's for a door, or None where nothing opened."""
         ws = self.ws
-        app = self._intent_app(cart)
+        app = self.ws.spine.app_of(cart)
         door = "paint" if app is not None and app.id == "artwork" else (
             "text" if _system_api.is_text_app(cart) else None)
         if door is not None:

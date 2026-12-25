@@ -300,6 +300,30 @@ def test_a_closed_app_goes_back_to_its_slot_and_its_modules_with_it(tmp_path):
     assert out.stdout.strip().splitlines()[-1] == "OK"
 
 
+def test_the_home_asks_an_app_only_about_a_cart_under_its_title(tmp_path):
+    """A tab of the home sorts the whole shelf by whose cart is whose
+    (`Spine.app_of`): a cart under no declared title asks no app, and one
+    under an app's title asks that app alone."""
+    from runtime.app_slot import AppSlot
+    ws = build_ws(tmp_path, sys_size=(320, 240))
+    apps = [c for c in ws.carts.all if ws.spine.app_of(c) is not None]
+    assert len(apps) == len(ws.app_layers)
+    assert ws.spine.app_of({"title": ["Files"]}) is None    # a stranger's manifest says anything
+    shelf = list(ws.carts.all) + [
+        {"title": "Game %d" % i, "type": "game", "path": "/carts/g%d.moy" % i} for i in range(100)]
+    asked = []
+    was = AppSlot.is_app
+    AppSlot.is_app = lambda self, cart: asked.append(cart) or was(self, cart)
+    try:
+        for tab in ("games", "mine", "apps", "make"):
+            del asked[:]
+            ws.home.launcher_items(shelf, tab)
+            assert not [c for c in asked if c["title"].startswith("Game ")], tab
+            assert len(asked) <= 2 * len(ws.app_layers), tab
+    finally:
+        AppSlot.is_app = was
+
+
 def test_a_module_another_holds_is_held_and_a_packages_own_binding_is_not(tmp_path):
     """`_held` finds a module under any name a module outside the dropped ones
     binds it to; a package holding its own submodule holds nothing."""

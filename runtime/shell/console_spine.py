@@ -82,6 +82,10 @@ class Spine:
     def __init__(self, ws):
         self.ws = ws
         self._slots = {}            # app id -> (its AppSlot, the modules its build imported)
+        # {the title a declaration claims a cart by: its app id} (`app_of`);
+        # None once an app of no declaration claims carts its own way
+        # (`register_app`).
+        self._titles = dict((d["title"], d["id"]) for d in APPS)
         self._opened = set()        # the built apps `open_app` has opened since their build
         self.release_owed = False   # a kind left the route: a built app may be shown by nothing
         self.depth = 0              # the back-stack's depth at the route's last move
@@ -640,6 +644,7 @@ class Spine:
         ws.apps.register(app.id, getattr(app, "TITLE", app.id.upper()), min_size)
         if cart:
             ws.app_layers.append(app)
+            self._titles = None
         ws._apps_by_id[app.id] = app
         ws._content_layers[app.id] = app
         hook = getattr(ws.wm, "on_app_registered", None)
@@ -746,13 +751,25 @@ class Spine:
         is the achievements process's -- the registry-side predicate
         (services use it to keep the console's own carts out of project
         lists and App permissions)."""
+        return _is_ach_proc(cart) or self.app_of(cart) is not None
+
+    def app_of(self, cart):
+        """The registered app whose identity `cart` is, else None. The title
+        names the one app to ask, and most carts' names none: the home sorts
+        the whole shelf by this on each tab switch and each key of a search."""
         ws = self.ws
-        if _is_ach_proc(cart):
-            return True
-        for app in getattr(ws, "app_layers", ()):
-            if app.is_app(cart):
-                return True
-        return False
+        if self._titles is None:
+            for app in ws.app_layers:
+                if app.is_app(cart):
+                    return app
+            return None
+        name = cart.get("title") if cart else None
+        name = self._titles.get(name) if isinstance(name, str) else None    # (a manifest's: anything)
+        if name is None:
+            return None
+        apps = getattr(ws, "_apps_by_id", None)     # (None: the console is still being made)
+        app = apps.get(name) if apps else None
+        return app if app is not None and app.is_app(cart) else None
 
     def wifi_hold(self, tag, pid=None):
         """Take the radio for `tag`: the WiFi is OFF unless

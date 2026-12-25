@@ -3080,10 +3080,10 @@ class Workstation:
         # SYSTEM APPS (docs/app_api_v1.md): a cartridge identity backed by a
         # responsive system process. Deliberately NOT the Player: the Player is
         # the fixed 320x240 contract, while an app reflows to a P4/web window.
-        for _app in self.app_layers:
-            if _app.is_app(selected):
-                self.spine.open_app(_app, selected)
-                return
+        _app = self.spine.app_of(selected)
+        if _app is not None:
+            self.spine.open_app(_app, selected)
+            return
         if (selected or {}).get("runtime") == "web":
             # The browser console add-on (runtime/carts/web_addon.py): opening
             # it is turning it on, and its screen is the console's own.
