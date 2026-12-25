@@ -990,6 +990,111 @@ def test_the_first_ten_minutes_through_the_desk(tmp_path, capfd, hand):
     assert {s[0]: (s[1], s[2]) for s in j.log} == TAPS[hand + " desk"], j.table()
 
 
+def _in_window(j, target, fx, fy):
+    """The point (fx, fy) of Junior's `target`, in fractions of it."""
+    (x, y, w, h), _w = j.tile(target)
+    return x + int(w * fx), y + int(h * fy)
+
+
+def _stage(ws):
+    """The box of what stands on the game's own frame: every pixel that is
+    not its sky's, the top left one's; None where it is all sky."""
+    cv = ws.run.canvas
+    px = memoryview(bytes(cv._buf)).cast("H")
+    at = [divmod(i, cv.w) for i in range(cv.w * cv.h) if px[i] != px[0]]
+    return (min(x for _y, x in at), min(y for y, _x in at),
+            max(x for _y, x in at), max(y for y, _x in at)) if at else None
+
+
+@pytest.mark.parametrize("hand", ["touch", "keyboard"])
+def test_a_new_game_on_the_kids_desk_takes_moys_three_steps(tmp_path, capfd, hand):
+    """New game, an empty one: someone drawn, put on the level and made to
+    move, each where Moy's hand points and nowhere else, then played: the
+    stage shows them, and Right moves them."""
+    j = Journey(tmp_path, hand)
+    ws = j.ws
+    ws.toggles.set_kids_desk(True)
+    ws.settings_layer.setup_done()
+    j.step("make")
+    j.until(lambda: ws.screen == "desk", "the desk")
+    j.tap(*j.desk_icon("Make"))
+    j.until(lambda: ws.projects_grid is not None, "Make's window")
+    j.frame(3)
+    j.tap(*j.verb("new"))
+    j.until(lambda: ws.editor_app is not None and ws.editor_app.junior and ws.editor_app.playing(),
+            "an empty game in Junior")
+    jr = ws.editor_desk.junior_view()
+    ox, oy = ws.editor_desk._origin()
+
+    def pointed(what):
+        j.until(lambda: jr.hints.pointed() is not None, what)
+        (x, y, w, h), _ring = jr.hints.pointed()
+        return (ox + x, oy + y, w, h), what
+
+    def says(n):
+        assert jr.hints.current() == ("first", n, 2), jr.hints.current()
+
+    def draw_line(target, a, b):
+        x0, y0 = _in_window(j, target, *a)
+        x1, y1 = _in_window(j, target, *b)
+        j.drv.touch(x0, y0)
+        j.frame()
+        for k in range(1, 9):
+            j.drv.touch_drag(x0 + (x1 - x0) * k // 8, y0 + (y1 - y0) * k // 8)
+            j.frame()
+        j.drv.touch_up()
+        j.frame()
+
+    j.step("draw someone")
+    says(0)
+    j.until(lambda: ws.run.player.ns.get("started") == 1, "the empty game running")
+    assert (ws.run.canvas.w, ws.run.canvas.h) == (160, 120) and _stage(ws) is None, "plain sky"
+    j.tap(*pointed("the Paint tab"))
+    j.until(lambda: jr.tab == "paint", "Paint")
+    says(0)
+    pointed("the picture")
+    draw_line(("grid",), (0.2, 0.2), (0.8, 0.8))
+    says(0)                                         # a line is not someone yet
+    draw_line(("grid",), (0.8, 0.2), (0.2, 0.8))
+
+    j.step("put them on the level")
+    j.until(lambda: jr.hints.current() == ("first", 1, 2), "the second step")
+    j.tap(*pointed("the Map tab"))
+    j.until(lambda: jr.tab == "map", "the Map")
+    j.tap(*pointed("the level"))
+
+    j.step("make them move")
+    j.until(lambda: jr.hints.current() == ("first", 2, 2), "the third step")
+    for what in ("the Rules tab", "their page", "+ rule", "Right held", "its +", "move right"):
+        j.tap(*pointed(what))
+    j.until(lambda: jr.hints.current() is None and jr.hints.pointed() is None, "Moy is done")
+    assert [s.when for s in jr.strips()] == ["held:right"]
+
+    j.step("play it")
+    j.tap(*j.tile(("play",)))
+    j.until(lambda: not ws.editor_app.playing() and ws.run.player.ns.get("started") == 1,
+            "the game full screen")
+    j.frame(4)
+    was = _stage(ws)
+    assert was and 3 <= was[2] - was[0] < 8 and 3 <= was[3] - was[1] < 8, "not on the stage: %r" % (was,)
+    if hand == "touch":
+        tp = ws.tpad
+        j.drv.touch(tp.cx, tp.cy)
+        j.frame()
+        j.drv.touch_drag(tp.cx + tp.ring, tp.cy)
+        j.frame(20)
+        j.drv.touch_up()
+    else:
+        j.drv.key_down(mi.KEY_RIGHT)
+        j.frame(20)
+        j.drv.key_up(mi.KEY_RIGHT)
+    now = _stage(ws)
+    assert now[0] > was[0] + 8 and now[1] == was[1], "Right moved them: %r, then %r" % (was, now)
+    j.end()
+    out = capfd.readouterr()
+    assert "Traceback" not in out.out + out.err, out.out + out.err
+
+
 @pytest.mark.parametrize("mode", ["drop", "refuse"])
 @pytest.mark.parametrize("hand", ["tdeck", "touch"])
 def test_the_first_ten_minutes_under_the_chaos_lever(tmp_path, capfd, hand, mode):

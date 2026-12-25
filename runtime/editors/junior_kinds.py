@@ -90,15 +90,20 @@ class Kinds:
         return fl is not None and 0 <= t < len(fl) and fl[t] & SOLID
 
     def blank(self, t):
+        return self.painted(t) == 0
+
+    def painted(self, t):
+        """How many pixels of sheet tile `t` are painted; 0 for no tile."""
         sh = self._project().sheet
-        if sh is None:
-            return True
+        if sh is None or t is None:
+            return 0
         ox, oy = sh.tile_origin(t)
+        n = 0
         for ly in range(8):
             for lx in range(8):
                 if sh.pget(ox + lx, oy + ly):
-                    return False
-        return True
+                    n += 1
+        return n
 
     def _levels(self):
         m = self.j.mapview()

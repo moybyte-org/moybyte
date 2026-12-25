@@ -2478,7 +2478,7 @@ round them (design review R5-10, F6-04).
 hangs a menu from the card, as a long press hangs the card's own verbs
 (`Home.new_cart_and_edit`, `NEW_ROWS`): a Junior game where Editor Junior is
 (`Home.junior_here`), a Python game, a Lua game. The row makes that game
-(`moy_catalogue.new`: Junior's empty program, `moy_carts.NEW_TEMPLATE`, or
+(`moy_catalogue.new`: Junior's empty game, `moy_carts.NEW_TEMPLATE`, or
 the same game in Lua, `NEW_LUA_SRC`) and opens it in the Editor. The level
 lives in the cart (`"editor": "junior"`), so the picker only picks the start.
 The kids desk asks nothing (below).
@@ -2623,9 +2623,11 @@ ends in a Kids desk row that turns it on. It is every board's.
 - **New makes start in Junior** (owner, 2026-12-04). The "+ New" card, worded
   "New game" there (`Home.new_card`), offers no picker (§8.10): it makes a
   new, empty game and opens it in
-  Junior (`Home.new_cart_and_edit`, `moy_catalogue.new`): the blocks' empty program
-  and the manifest's `"editor": "junior"`, no pictures, levels or challenges.
-  Moy guiding the kid to the game they want to make is #359's.
+  Junior (`Home.new_cart_and_edit`, `moy_catalogue.new`): one level of plain
+  sky, the blocks that show what the kid puts there (`blocks.level_program`)
+  and the manifest's `"editor": "junior"`, no pictures, things, rules or
+  challenges. Moy says the three first steps
+  (`docs/junior_learning_2026-12.md` §4.7); Moy guiding the kid to the game they want to make is #359's.
 - **No larger text; larger touch targets** (owner, 2026-12-04): the preset
   scales nothing. A larger Text size switches the 1024x600 desks to the
   handheld layout (no windows, no Junior), and Chrome size 2 grows the desk's

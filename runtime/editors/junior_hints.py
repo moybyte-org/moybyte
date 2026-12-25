@@ -68,18 +68,26 @@ BADGE = "game_maker"
 MADE_S = 4.0                    # Moy jumps with the stars this long, drawn
 
 def forget(system, path):
-    """The stars of the cart at `path` gone from the settings row: its
-    removal takes them (`pkg.removed`), or a cart made later at that path
+    """The stars and the first steps of the cart at `path` gone from their
+    settings rows: its removal takes them (`pkg.removed`), or a cart made later at that path
     would open on levels it never beat."""
-    rows = system.get(STARS, None)
-    if isinstance(rows, dict) and path in rows:
-        rows = dict(rows)
-        del rows[path]
-        system.set(STARS, rows)
+    for row in (STARS, GONE):
+        rows = system.get(row, None)
+        if isinstance(rows, dict) and path in rows:
+            rows = dict(rows)
+            del rows[path]
+            system.set(row, rows)
 
 
-IDLE, STILL, RUNAWAY_K, NOHERO, FALLING, LEVEL = (
-    "idle", "still", "runaway", "nohero", "falling", "level")
+IDLE, STILL, RUNAWAY_K, NOHERO, FALLING, LEVEL, FIRST = (
+    "idle", "still", "runaway", "nohero", "falling", "level", "first")
+
+# The first steps of a game with no challenges (docs/junior_learning_2026-12.md
+# §4.7): the tab each is taken on, and Moy's words.
+STEPS = (("paint", "Draw someone to play"), ("map", "Put them on the level"),
+         ("rules", "Make them move"))
+GONE = "junior_steps"           # the settings row: {cart path: how many are gone}
+DRAWN = 10                      # painted pixels that are someone, the pencil still at it
 
 
 class Hints:
@@ -92,6 +100,7 @@ class Hints:
 
     def reset(self):
         """A cart (or a session) begins: nothing seen, nothing shown."""
+        self.step = None            # the first step showing (`STEPS`), or None
         self._level = None          # the run's level when last read
         self._actor = None          # the hero's actor when last read
         self._won = False           # the run's `won` when last read
@@ -257,7 +266,10 @@ class Hints:
         hint raised where the child is stuck."""
         ws = self.ws
         j = self.j
-        if not self.challenges() or not ws.editor_app.junior_runs():
+        if not self.challenges():
+            self.step = self._first()
+            return
+        if not ws.editor_app.junior_runs():
             return
         dt = min(dt, 0.1)
         self.clock += dt
@@ -453,11 +465,96 @@ class Hints:
         return self.page()
 
     def dismiss(self):
-        """The bubble's x: this level's hints hidden for the session."""
+        """The bubble's x: this level's hints hidden for the session, a
+        first step gone for good."""
+        if self.kind is None and self.step is not None:
+            self._gone(self.step + 1)
+            self.step = self._first()
+            return
         if self._level is not None:
             self.hidden.add(self._level)
         self._go()
         self.mark = True
+
+    # -- the first steps (§4.7) ----------------------------------------------------------
+
+    def someone(self):
+        """The kind of thing the steps are about: one on a level, else one
+        with a picture; None where the game has neither."""
+        k = self.j.kinds()
+        drawn = None
+        for tag in k.tags():
+            if k.placed(tag):
+                return tag
+            if drawn is None and not k.blank(k.picture(tag)):
+                drawn = tag
+        return drawn
+
+    def _first(self):
+        """The step showing: the first that is neither done nor tapped away
+        and that the game is ready for, or None. A step seen done is gone,
+        kept by the cart's path, and never comes back."""
+        rows = self.ws.system.get(GONE, None)
+        gone = rows.get(self._path(), 0) if isinstance(rows, dict) else 0
+        if gone >= len(STEPS):
+            return None
+        tag = self.someone()
+        was = gone
+        while gone < len(STEPS) and self._did(gone, tag):
+            gone += 1
+        if gone != was:
+            self._gone(gone)
+        if gone == len(STEPS) or (gone and tag is None) \
+                or (gone == 2 and not self.j.kinds().placed(tag)):
+            return None
+        return gone
+
+    def _did(self, n, tag):
+        if tag is None:
+            return False
+        k = self.j.kinds()
+        if n == 0:
+            return self.j.tab != "paint" or k.painted(k.picture(tag)) >= DRAWN
+        if n == 1:
+            return k.placed(tag)
+        prog = self.j.program()
+        for s in R.strips(prog, tag):
+            for a in s.acts or ():
+                if (R.action_of(prog, a) or "").startswith("move:"):
+                    return True
+        return False
+
+    def _gone(self, n):
+        rows = self.ws.system.get(GONE, None)
+        rows = dict(rows) if isinstance(rows, dict) else {}
+        rows[self._path()] = n
+        self.ws.system.set(GONE, rows)
+        self.ws.mark_dirty()
+
+    def step_tab(self):
+        """The tab the showing first step is taken on, or None."""
+        return STEPS[self.step][0] if self.kind is None and self.step is not None else None
+
+    def _first_path(self, n):
+        """The hand's steps for the drawing and the placing: the tab, then
+        what is tapped there."""
+        tab = STEPS[n][0]
+        if self.j.tab != tab:
+            return [lambda t: t == ("tab", tab)]
+        k = self.j.kinds()
+        if n == 0:
+            pic = self.j.paintview().pic
+            if type(pic) is not str:
+                return [lambda t: t == ("drawer", "things"), lambda t: t[0] == "pic"
+                        and type(t[1]) is str]
+            return [lambda t: t == ("grid",)] if k.blank(k.picture(pic)) else []
+        m = self.j.mapview()
+        if m.count() == 0:
+            return [lambda t: t == ("level", -1)]
+        if type(m.stamp) is str and not k.blank(k.picture(m.stamp)):
+            return [lambda t: t == ("grid",)]
+        tag = self.someone()
+        return [lambda t: t == ("drawer", "things"), lambda t: t == ("stamp", tag)]
 
     # -- what shows ---------------------------------------------------------------------
 
@@ -490,9 +587,10 @@ class Hints:
         return None
 
     def current(self):
-        """(kind, its challenge's level or None, stage), or None."""
+        """(kind, its challenge's level or None, stage), or None; a first
+        step's (FIRST, its number, 2)."""
         if self.kind is None:
-            return None
+            return None if self.step is None else (FIRST, self.step, 2)
         if self.kind == LEVEL:
             n = self.level()
             if n is None:
@@ -510,6 +608,8 @@ class Hints:
             return None
         if cur[0] == STILL:
             return self.j.hero()
+        if cur[0] == FIRST:
+            return self.someone() if self.step == 2 else None
         if cur[0] == LEVEL:
             return self.challenge(cur[1]).get("page")
         return None
@@ -534,6 +634,8 @@ class Hints:
             return []
         if kind == RUNAWAY_K:
             return [lambda t: t == ("undo", False)]
+        if kind == FIRST and n < 2:
+            return self._first_path(n)
         page = self.page()
         if page is None:
             return []
@@ -542,6 +644,12 @@ class Hints:
             return steps
         if kind == STILL:
             return steps + self._rule_steps(page, "held:lr", "walk")
+        if kind == FIRST:
+            ss = R.strips(self.j.program(), page)
+            way = R.way_of(ss[-1].when) if ss else None
+            act = "move:" + (way if way in R.MOVES else "right")
+            return steps + ([lambda t: t == ("add", len(ss) - 1, -1), lambda t: t == ("pick", act)]
+                            if ss else self._rule_steps(page, "held:right", act))
         c = self.challenge(n)
         if c.get("solid") and not self.j.kinds().solid(page):
             return steps + [lambda t: t == ("solid", page)]
@@ -566,6 +674,8 @@ class Hints:
         kind, n, _s = self.current()
         if kind == STILL:
             return self._strip_of(page, "held:lr")
+        if kind == FIRST:
+            return len(R.strips(self.j.program(), page)) - 1
         c = self.challenge(n)
         if c.get("solid") and not self.j.kinds().solid(page):
             return None
