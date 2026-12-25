@@ -185,7 +185,7 @@ static int h_key(void *u, int code) {
     if (!CUR || !CUR->snap) {
         return 0;
     }
-    return code < 0 ? CUR->snap[SNAP_KEY] : CUR->snap[SNAP_KEY_DOWN] == code;
+    return code < 0 ? CUR->snap[SNAP_KEY] : CUR->snap[SNAP_KEY] == code;
 }
 
 static int h_keyp(void *u, int code) {
@@ -193,7 +193,7 @@ static int h_keyp(void *u, int code) {
     if (!CUR || !CUR->snap) {
         return 0;
     }
-    return code < 0 ? CUR->snap[SNAP_KEY] : CUR->snap[SNAP_KEY] == code;
+    return code < 0 ? CUR->snap[SNAP_KEYP] : CUR->snap[SNAP_KEYP] == code;
 }
 
 static void h_textmode(void *u, int on) {

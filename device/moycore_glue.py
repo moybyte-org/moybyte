@@ -372,6 +372,7 @@ def _bind_slots():
         c._I_QUIT = _moycore.SNAP_QUIT
         c._I_TEXT = _moycore.SNAP_TEXTMODE
         c._I_KEY = _moycore.SNAP_KEY
+        c._I_KEYP = _moycore.SNAP_KEYP
         c._aq_ops = audio_ops(_moycore)
         c._I_SNAP = snap_slots(_moycore)
 
@@ -396,7 +397,7 @@ class MoycoreRun:
     # The snapshot's slot numbers and the audio queue's op codes, bound on
     # the class once (`_bind_slots`): every one was a module attribute lookup
     # per frame in _refresh, and none moves between runs.
-    _I_BTN = _I_BTNP = _I_QUIT = _I_TEXT = _I_KEY = 0
+    _I_BTN = _I_BTNP = _I_QUIT = _I_TEXT = _I_KEY = _I_KEYP = 0
     _I_SNAP = None     # the slots lua_ext's shared bodies take
     _aq_ops = None     # the op codes drain_audio tests
     _mask_inp = None   # the input _mask_ok answers for
@@ -630,6 +631,7 @@ class MoycoreRun:
                     run_face(self.ws),
                     run_room(self.ws.run), getattr(self.ws.run, "slots", None), order)
         s[self._I_KEY] = int(getattr(inp, "last_key", 0) or 0)
+        s[self._I_KEYP] = int(getattr(inp, "cart_keyp", 0) or 0)
 
     def _sync_view(self):
         self._view = sync_view(self.ws, _moycore.view(), self._view)

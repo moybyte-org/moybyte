@@ -33,8 +33,8 @@ enum {
     SNAP_TOUCH_Y,
     SNAP_TOUCH_DOWN,     // flags: 1 live, 2 held, 4 the press edge; 0 no pointer
     SNAP_TOUCH_MS,       // how long the current press has lasted
-    SNAP_KEY,            // last typed code, or 0
-    SNAP_KEY_DOWN,       // the code currently held, or 0
+    SNAP_KEY,            // the code held now, or 0: key()
+    SNAP_KEYP,           // the code pressed since the last tick, or 0: keyp()
     SNAP_TEXTMODE,       // written BY the cart (textmode)
     SNAP_QUIT,           // written BY the cart (quit)
     SNAP_FACE,           // how the run's ui frame draws (moy_ui_run.h's FACE_*)

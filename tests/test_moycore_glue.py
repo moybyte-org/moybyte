@@ -1525,6 +1525,10 @@ def test_the_last_typed_key_crosses_as_an_int_and_none_reads_zero(w):
     run = w.run(ws=FakeWs(inp=inp))
     run._refresh()
     assert run.snap[C_CONSTS["SNAP_KEY"]] == 0x41
+    assert run.snap[C_CONSTS["SNAP_KEYP"]] == 0, "held, not pressed: the Player's edge is keyp()'s"
+    inp.cart_keyp = 0x41
+    run._refresh()
+    assert run.snap[C_CONSTS["SNAP_KEYP"]] == 0x41
     inp.last_key = None
     run._refresh()
     assert run.snap[C_CONSTS["SNAP_KEY"]] == 0
