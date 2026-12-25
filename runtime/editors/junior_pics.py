@@ -21,6 +21,7 @@ the hints' own table), so the face cannot name another key than the hints.
 import json
 
 import fontset as _fontset
+import moy_mem
 import ui_draw as _ui
 import touch_pad as _touch_pad
 
@@ -43,9 +44,10 @@ class _Sheet:
 
 
 class Pictures:
-    """The pictures, loaded at the first draw (the file's body inflated
-    once, the sheet kept in RAM: 46 KB); `inks` the roles' colour indices,
-    which the caller sets before each draw (`roles`)."""
+    """The pictures, loaded at the first draw: the file's cells inflated
+    once into a `moy_mem.buf` (one block of tens of KB, for which a
+    handheld's gc heap has no run); `inks` the roles' colour indices, which
+    the caller sets before each draw (`roles`)."""
 
     def __init__(self):
         self._sheet = None
@@ -65,9 +67,8 @@ class Pictures:
             return False
         a = src.index(b"\n")
         tile, cols, rows = [int(v) for v in src[6:a].split()]
-        body = _fontset.inflate(memoryview(src)[a + 1:])
-        b = body.index(b"\n")
-        meta = json.loads(body[:b].decode())
+        body = _fontset.inflating(memoryview(src)[a + 1:])
+        meta = json.loads(body.readline().decode())
         w = cols * tile
         self.tile = tile
         self._legends = meta["legends"]
@@ -88,7 +89,9 @@ class Pictures:
                 faces[_INPUTS.index(inp)] = out
             else:
                 self._plain[name] = out
-        self._sheet = _Sheet(memoryview(body)[b + 1:], w, rows * tile)
+        pix = moy_mem.buf(w * rows * tile)
+        _fontset.read_into(body, pix)
+        self._sheet = _Sheet(pix, w, rows * tile)
         return self._sheet
 
     def has(self, name):
