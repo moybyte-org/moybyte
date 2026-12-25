@@ -9423,7 +9423,7 @@ Guition S3 (one-slot table, installer at 0x20000):
 | connection dropped at 3,000,000 B | `resumed at 3000000` (206), `installed network 5999552 B in 57478 ms` |
 | hard reset at 40 % written (network) | rebooted into the installer with the request kept, `installed network ... in 46948 ms` |
 | corrupt download (one byte flipped by the server) | `failed network: the slot does not read back as the image`, slot invalid, boot stays the installer's; 30 s later with good bytes `installed network ... in 56950 ms` |
-| wrong saved password | `join Jovicic: the saved network did not take its password (reason 15)`, three tries 30 s apart, then the untouched slot booted back |
+| wrong saved password | `join home network: the saved network did not take its password (reason 15)`, three tries 30 s apart, then the untouched slot booted back |
 | no saved network | `network: no saved network` on the screen line |
 | image that crashes before confirming (a test app, installed from the card, network image withheld) | bootloader ABORTED it → installer `boot slot state=5 retry` (one more boot) → crashed again → installer kept asking the network every 30 s; once the server had the image again `installed network ... in 56169 ms`, OS v7 up |
 | on-glass suite (`board.py pass guition_s3 --no-flash --no-perf`) | 122 passed, 69 skipped, 0 failed |
