@@ -515,6 +515,9 @@ def test_no_way_from_a_handhelds_kids_home_leads_to_the_editor(tmp_path):
     refused()
     assert nav.edit_file(None, quest, "main.py") is False
     refused()
+    theme = ws.look.theme_name
+    assert ws.look.edit_file() is False and ws.look.theme_name == theme
+    refused()
 
     ws.home.launch_named("Coin Quest")
     for _ in range(4):
@@ -523,3 +526,19 @@ def test_no_way_from_a_handhelds_kids_home_leads_to_the_editor(tmp_path):
     ws.cart_error = "boom"
     ws.pause.show()
     assert ws.pause.rows == (ws.pause.RESTART, ws.pause.HOME, ws.pause.DETAILS)
+
+
+@pytest.mark.parametrize("board, there", [("tdeck", False), ("guition_s3", False), ("p4", True)])
+def test_the_kids_desks_appearance_edits_a_theme_only_where_it_makes(tmp_path, board, there):
+    ws, drv = _ws(tmp_path, board)
+
+    def row():
+        ws.spine.open_app(ws.app("appearance"))
+        for _ in range(4):
+            drv.frame(DT)
+        return ws.app("appearance").engine.s.can_edit
+    assert row(), "the grown-up desk's"
+    ws.spine.exit()
+    ws.toggles.set_kids_desk(True)
+    drv.frame(DT)
+    assert row() is there
