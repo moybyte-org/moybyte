@@ -206,39 +206,48 @@ def empty_program():
     }
 
 
-def level_program(w, h):
-    """An empty Editor Junior game's program, for a `w` x `h` canvas: nothing
-    in it, and the blocks that show what a child puts there. The level Junior
-    plays is the setting `level`; its screen of the map is where Junior's Map
-    keeps it (`junior_map.JuniorMap.origin`), as many to a row as a map holds."""
+LEVEL_HERO = "hero"             # the kind of thing a new Junior game's child plays
+MAP_CELLS = 128                 # a map's most cells a side (SPEC.md 3.3)
+
+
+def level_program(w, h, hero=LEVEL_HERO):
+    """An empty Editor Junior game's program, for a `w` x `h` canvas: no
+    thing, no rule, and what stands behind Junior's tiles as it does in Moy's
+    Jump, whose blocks these are (`level_body.py`): `hero` walks, jumps and
+    falls as its rules say, a level starts again or goes on to the next, one
+    wider than a screen follows the hero. The level Junior plays is the
+    setting `level`; its cells of the map are where Junior's Map keeps them
+    (`junior_map.JuniorMap.origin`)."""
+    import json
+    import level_body
+    row = MAP_CELLS // (w // 8)             # one-screen levels to a row of the map
+    homes = max(1, row // 3)                # and levels up to three screens wide
+    last = -(-8 // row)                     # the row of screens the wide ones begin on
+    size = {"$hero": hero, "$w": w, "$h": h, "$mid": (w - 8) // 2, "$row": row,
+            "$row_h": h // row, "$homes": homes, "$home_w": 3 * w, "$home_h": h // homes,
+            "$homes_y": last * h}
+
+    def fill(b):
+        for k, v in (enumerate(b) if isinstance(b, list) else b.items()):
+            if isinstance(v, (list, dict)):
+                fill(v)
+            elif isinstance(v, str) and v[:1] == "$":
+                b[k] = size[v]
+        return b
+
     def b(t, *body, **p):
         return make_block(t, p, body)
-    level = b("var", var="level")
-    row = 128 // (w // 8)
-    col = b("op_mod", a=level, b=row)
-    line = b("op_round", a=b("op_sub", a=b("op_div", a=level, b=row), b=0.4))
     return {
-        "vars": ["level", "started", "level_x", "level_y"],
+        "vars": list(level_body.VARS),
+        # each proc of these a bare call: hidden on Junior's pages, as the
+        # drawing is, so that no rule stands there yet
         "scripts": [
             b("on_start"),
-            b("on_update", b(CALL, name="open_level")),
-            b("on_draw",
-              b("see_through", color="black"),
-              b("cls", color="blue"),
-              b("draw_image", name="backdrop", x=0, y=0),
-              b("set_var", var="level_x", value=b("op_mul", a=col, b=w)),
-              b("set_var", var="level_y", value=b("op_mul", a=line, b=h)),
-              b("camera", x=b("var", var="level_x"), y=b("var", var="level_y")),
-              b("draw_map"),
-              b("draw_scene"),
-              b("camera", x=0, y=0)),
+            b("on_update", b(CALL, name="body")),
+            b("on_draw", b("see_through", color="black"), b("cls", color="blue"),
+              b(CALL, name="draw_level"), b(CALL, name="draw_won")),
         ],
-        # a block of its own, so that no rule stands on Junior's page yet
-        "procs": [b(PROC_DEF, b(
-            "if", b("set_var", var="started", value=1),
-            b("set_var", var="level", value=b("setting", key="level")),
-            b("load_scene", name=b("op_join", a="level", b=b("op_add", a=level, b=1))),
-            cond=b("op_eq", a=b("var", var="started"), b=0)), name="open_level")],
+        "procs": fill(json.loads(level_body.PROCS)),
     }
 
 

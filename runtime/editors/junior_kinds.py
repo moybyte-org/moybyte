@@ -349,12 +349,16 @@ class Kinds:
         return True
 
     def tag_for(self, tile):
-        """The kind a picture moved to Things becomes: a kind whose object
-        keeps it and has no thing placed, else a new one."""
+        """The kind picture `tile` becomes as a thing: a kind whose object
+        keeps it and has no thing placed, else the hero while it has no
+        picture, else a new one."""
         for o in self.j.program().get("objects") or ():
             tag = o.get("tag")
             if o.get("tile") == tile and isinstance(tag, str) and not self.placed(tag):
                 return tag
+        hero = self.j.hero()
+        if hero is not None and self.tile_of(hero) is None:
+            return hero
         return thing_tag(tile)
 
     def move(self, key, to):
@@ -493,10 +497,17 @@ class Kinds:
             self.fresh.add(t)
             if kind != THINGS:
                 return t
-            tag = thing_tag(t)
-            self.made[tag] = t
+            tag = self.tag_for(t)
+            self.keep(tag, t)
             return tag
         return None
+
+    def keep(self, tag, tile):
+        """Kind `tag`, none of which stands on a level, wears picture `tile`:
+        its program object says so, but for a kind named for its picture."""
+        self.made[tag] = tile
+        if tag != thing_tag(tile):
+            self.j.note(_wear, tag, tile)
 
     # -- the looks -------------------------------------------------------------------
 
@@ -717,3 +728,9 @@ def _keep_tile(prog, tag, tile):
         if o.get("tag") == tag:
             o["tile"] = tile
             return
+
+
+def _wear(prog, tag, tile):
+    """Kind `tag`'s object, made where it has none, wears picture `tile`."""
+    R._scripts(prog, tag, make=True)
+    _keep_tile(prog, tag, tile)

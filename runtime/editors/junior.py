@@ -448,21 +448,39 @@ class Junior:
         return self._field[1]
 
     def _give_blocks(self):
-        """An empty game whose program draws nothing (`blocks.empty_program`)
-        given the blocks a new one has (`blocks.level_program`), and a level
-        where it has none, so what the child makes shows."""
+        """A game that has not the blocks behind Junior's tiles given them
+        (`R.give_blocks`): an empty one, or one made while a new game had only
+        those that draw a level; its hero the thing it is played with
+        (`_player`), and a level where it has none."""
         prog = self.program()
-        if self.hints.challenges() or any(s.get("c") for s in prog["scripts"]) \
-                or any(prog.get(k) for k in ("vars", "lists", "objects", "procs")):
+        if self._field[1] or not R.lacks_blocks(prog):
             return
+        import moy_carts
         w, h = self.mapview().size()
+        hero = self._player() or moy_carts.JUNIOR_HERO
         be = self._be()
-        be.program = R.B.level_program(w * 8, h * 8)
+        be.program = R.give_blocks(prog, w * 8, h * 8, hero)
         be.dirty = True
         be.reflow()
+        field = moy_carts.junior_field(hero)
+        self.ws.with_sd(lambda: moy_carts.set_junior(self.ws.cart, field))
+        self._field = (self._field[0], field)
         if self.mapview().count() == 0:
             self.mapview().add_level()
         self.changed()
+
+    def _player(self):
+        """The thing a game that names no hero is played with: the one a key
+        moves, else the first on a level, else the first there is."""
+        k = self.kinds()
+        tags = k.tags()
+        for tag in tags:
+            if any(R.way_of(s.when) for s in R.strips(self.program(), tag)):
+                return tag
+        for tag in tags:
+            if k.placed(tag):
+                return tag
+        return tags[0] if tags else None
 
     def _open_level(self):
         """A cart's first frame: a run its opening began elsewhere starts
@@ -524,6 +542,15 @@ class Junior:
         return R.strips(self.program(), self._page())
 
     # -- editing -----------------------------------------------------------------
+
+    def note(self, fn, *args):
+        """What the program keeps for Junior beside its rules, `fn(prog,
+        ...)`: no undo step, and saved with the next edit."""
+        be = self._be()
+        if be is not None:
+            fn(be.program, *args)
+            be.dirty = True
+            be.reflow()
 
     def edit_quietly(self, fn, *args):
         """An edit of the program as a Blocks undo step, unsaved and with no

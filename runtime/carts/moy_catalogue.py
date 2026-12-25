@@ -310,15 +310,17 @@ def new(root=CARTS_DIR, ns=USER_NS, kind="python"):
     """A new game of `kind` (NEW_KINDS): "python" the template's
     (moy_carts.NEW_TEMPLATE), "lua" the same game in Lua (NEW_LUA_SRC), and
     "junior" one that opens in Editor Junior: one level of plain sky the
-    size the starters' are, the blocks that draw a level
-    (`blocks.level_program`) and the manifest's `"editor": "junior"`,
-    nothing else -- no pictures, no things, no rules, no Junior field, so
-    Junior offers no challenge. Made here, not in moy_carts, which a Zero
+    size and at the rate the starters' are, the blocks behind Junior's tiles
+    (`blocks.level_program`) and the manifest's `"editor": "junior"` with the
+    field that names its hero and its widest level (`junior_field`), nothing
+    else -- no pictures, no things, no rules, and no challenge. Made here, not in moy_carts, which a Zero
     keeps resident."""
     if kind == "junior":
         w, h = JUNIOR_CANVAS
         made = moy_carts.create("New Game", root, src="", type="game", ns=ns, canvas=(w, h),
-                                scenes={"level1": "[]"}, vendor_kept={"editor": "junior"})
+                                fps=moy_carts.JUNIOR_FPS, scenes={"level1": "[]"},
+                                vendor_kept={"editor": "junior",
+                                             "junior": moy_carts.junior_field()})
         moy_carts.save_blocks(made, moy_carts._import_blocks().level_program(w, h))
     elif kind == "lua":
         t = moy_carts.NEW_TEMPLATE

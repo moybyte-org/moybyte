@@ -489,6 +489,25 @@ def junior_of(cart_dir):
     return got if isinstance(got, dict) else {}
 
 
+JUNIOR_FPS = 60                 # what the blocks behind Junior's tiles count in
+JUNIOR_HERO = "hero"            # a new Junior game's hero, the first thing its child draws
+
+
+def junior_field(hero=JUNIOR_HERO):
+    """A Junior game's field with no challenge: its hero, and levels up to
+    three screens wide (what `blocks.level_program`'s blocks read)."""
+    return {"hero": hero, "screens": 3}
+
+
+def set_junior(cart, field):
+    """`cart`'s Junior field now `field`, and its rate Junior's."""
+    path = cart["path"] + "/manifest.json"
+    man = json.loads(_read_recover(path))
+    man[VENDOR_KEY] = dict(vendor(man), junior=field)
+    cart["fps"] = man["fps"] = JUNIOR_FPS
+    _write_atomic(path, json.dumps(man))
+
+
 def world_of(cart_dir):
     """The manifest's `moybyte.world` (docs/moy_cart_api.md, "The event
     world"), else None."""

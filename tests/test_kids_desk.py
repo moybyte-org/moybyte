@@ -130,9 +130,9 @@ def test_a_new_make_on_the_kids_desk_is_an_empty_game_in_junior(tmp_path):
     assert ws.editor_app.junior_for(), "it opens in Editor Junior"
     tree = moy_carts.load_blocks(ws.cart)
     assert tree.pop("made") and tree == blocks.level_program(160, 120)
-    assert moy_carts.junior_of(ws.cart["path"]) == {}, "no challenges"
+    assert moy_carts.junior_of(ws.cart["path"]) == {"hero": "hero", "screens": 3}, "no challenges"
     j = ws.editor_desk.junior_view()
-    assert j.hero() is None and j.mapview().count() == 1 and j.mapview().scene(0).rows == []
+    assert j.mapview().count() == 1 and j.mapview().scene(0).rows == []
     assert j.tags() == [] and all(j.shown_pages()) and j.strips() == [], "no things, no rules"
     ws.toggles.set_kids_desk(False)
     ws.home.set_home_tab("make")
@@ -209,6 +209,64 @@ def test_an_empty_junior_game_made_before_gets_the_blocks_that_show_it(tmp_path)
     assert tree.pop("made") and tree == blocks.level_program(320, 240)
     assert ws.editor_desk.junior_view().mapview().count() == 1
     assert ws.run.player.cart_error is None and "level_x" in ws.run.player.ns
+
+
+def _small_game(ws, hero="t32"):
+    """A Junior game made while a new one had only the blocks that draw a
+    level (before 2026-12-25), a child's thing, rules, sky and counter in it."""
+    def b(t, *body, **p):
+        return blocks.make_block(t, p, body)
+    level = b("var", var="level")
+    prog = {
+        "vars": ["level", "started", "level_x", "level_y", "counter"],
+        "scripts": [
+            b("on_start"),
+            b("on_update", b("call", name="open_level")),
+            b("on_draw", b("see_through", color="black"), b("cls", color="pink"),
+              b("draw_image", name="backdrop", x=0, y=0),
+              b("set_var", var="level_x", value=b("op_mul", a=level, b=160)),
+              b("camera", x=b("var", var="level_x"), y=0), b("draw_map"), b("draw_scene"),
+              b("camera", x=0, y=0),
+              b("counter", var="counter", pic=32, show="number", x=2, y=2, start=0))],
+        "procs": [b("proc_def", b("if", b("set_var", var="started", value=1),
+                                  cond=b("op_eq", a=b("var", var="started"), b=0)),
+                    name="open_level")],
+        "objects": [{"tag": hero, "scripts": [b("on_start"), b(
+            "on_update", b("if", b("actor_move", dir="right", n=2), cond=b("btn", dir="right")))]}],
+    }
+    old = moy_carts.create("Old Game", ws.carts_root, src="", type="game", canvas=(160, 120),
+                           scenes={"level1": '[{"tag": "%s", "tile": 32, "x": 8, "y": 64, "flip": 0}]'
+                                   % hero}, vendor_kept={"editor": "junior"})
+    assert moy_carts.save_blocks(old, prog)[0] == moy_carts.SAVE_OK
+    ws.carts.rescan()
+    ws.open_in_editor(next(c for c in ws.carts.all if c.get("title") == "Old Game"))
+
+
+def test_a_junior_game_with_only_a_level_gets_the_blocks_behind_the_tiles(tmp_path):
+    """What the child made stays: the thing and its rule, the sky and the
+    counter. The thing a key moves is the hero."""
+    from runtime import junior_rules as R
+    ws, drv = _ws(tmp_path, "p4")
+    _small_game(ws)
+    for _ in range(6):
+        drv.frame(DT)
+    j = ws.editor_desk.junior_view()
+    prog = j.program()
+    assert j.hero() == "t32" and moy_carts.junior_of(ws.cart["path"]) == {"hero": "t32", "screens": 3}
+    assert ws.cart["fps"] == 60
+    assert [R.action_of(prog, a) for s in R.strips(prog, "t32") for a in s.acts] == ["move:right"]
+    assert {"walk", "jump", "fall", "again", "next", "plus:counter"} <= set(R.actions(prog, "t32", "t32"))
+    assert j.kinds().sky() == "pink" and R.unreadable(prog) is None
+    draw = next(s for s in prog["scripts"] if s["t"] == "on_draw")["c"]
+    assert [b["t"] for b in draw] == ["see_through", "cls", "call", "call", "counter"]
+    a = next(iter(ws.run.player.world.each("t32")))
+    was = a.x
+    ws.wm.move_focus("desktop")
+    for _ in range(12):
+        drv.hold("right", True)
+        drv.frame(DT)
+    assert a.x > was and ws.run.player.cart_error is None
+    assert j._give_blocks() is None and j.program() is prog, "once"
 
 
 def test_a_new_make_on_the_full_desk_is_a_fresh_game(tmp_path):

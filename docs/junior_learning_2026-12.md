@@ -768,19 +768,28 @@ child is stuck.
 A game with no challenges opens on Moy's three steps, each a picture, a few
 words (with Aa off too) and the hand on the control: **Draw someone to
 play** (Paint, which opens on a new thing), **Put them on the level** (Map)
-and **Make them move** (the thing's page, "+ rule", a direction held, that
-move). A step goes when it is done, or with its bubble's ×, and never comes
+and **Make them move** (the hero's page, "+ rule", ← → held, walk). A step goes when it is done, or with its bubble's ×, and never comes
 back in that game (the settings row `junior_steps`); a later one waits until
 someone is drawn, and is on the level (`Hints._first`). A tap on the bubble
 opens the step's tab. What to make is not asked: that is #359's.
 
+**Every tile is there from the start** (2026-12-25). The first thing a child
+draws is the hero, and its page offers walk, jump and fall; every page offers
+next level and the level again; levels are up to three screens wide. Nothing
+moves by itself: there is no rule until the child picks one, so with no fall
+there is no pull either. The hero stops at the last level's right edge, where
+Moy's Jump is won, and next level past the last level says YOU WIN.
+
 A new game's program is ordinary blocks (`blocks.level_program`), which the
-full Editor shows and changes: the block `open_level`, which starts the
-level Junior plays, and the drawing of the sky, the backdrop picture, the
-map and the things. An empty game whose program draws nothing gets them, and
-a level, as Junior opens it (`Junior._give_blocks`). A level added holds what
-the cart has of a starter's: ground where its tiles are drawn, the hero, the
-flag.
+full Editor shows and changes: the blocks behind the tiles, the ones Moy's
+Jump has. Moy's Jump is their one source: `tools/gen_level_body.py` takes
+them from it, less what is the starter's own (its doors, its coin, Moy's
+pictures), into `runtime/editors/level_body.py`, and a test holds the two
+together. A game without them, an empty one or one made when a new game had
+only a level's drawing, gets them as Junior opens it
+(`Junior._give_blocks`), its things, rules, sky and counters kept and the
+thing its keys move the hero. A level added holds what the cart has of a
+starter's: ground where its tiles are drawn, the hero, the flag.
 
 ---
 

@@ -1065,10 +1065,10 @@ def test_a_new_game_on_the_kids_desk_takes_moys_three_steps(tmp_path, capfd, han
 
     j.step("make them move")
     j.until(lambda: jr.hints.current() == ("first", 2, 2), "the third step")
-    for what in ("the Rules tab", "their page", "+ rule", "Right held", "its +", "move right"):
+    for what in ("the Rules tab", "their page", "+ rule", "left right held", "its +", "walk"):
         j.tap(*pointed(what))
     j.until(lambda: jr.hints.current() is None and jr.hints.pointed() is None, "Moy is done")
-    assert [s.when for s in jr.strips()] == ["held:right"]
+    assert [s.when for s in jr.strips()] == ["held:lr"]
 
     j.step("play it")
     j.tap(*j.tile(("play",)))

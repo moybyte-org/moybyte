@@ -305,9 +305,12 @@ class JuniorMap:
         i = se.actor_at(x, y)
         if what == K.ERASE:
             if i is not None:
+                tag, tile = se.rows[i].get("tag"), se.rows[i].get("tile", 0)
                 se.sel = i
                 se.delete_sel()
                 self._wrote(n)
+                if tag and not self.j.kinds().placed(tag):
+                    self.j.kinds().keep(tag, tile)      # the last of its kind: its picture stays
                 return ("actor", n, cx, cy)
             return self._tile(n, mx, my, cx, cy, -1)
         if i is not None and se.rows[i].get("tag") == what:
@@ -406,12 +409,12 @@ class JuniorMap:
                     tm.mset(x0 + cx, cy, t)
                 self._solid(t)
         hero = self.j.hero()
-        start = self.actor_tile(hero) if hero else None
+        start = self.actor_tile(hero) if hero else None     # a hero not drawn yet stands nowhere
         flag = self.actor_tile("flag")
         rows = [] if flag is None else [{"tag": "flag", "tile": flag, "x": (x0 + w - 2) * 8,
                                          "y": (y0 + h - 3) * 8, "flip": 0}]
-        if hero:
-            rows.append({"tag": hero, "tile": 1 if start is None else start,
+        if start is not None:
+            rows.append({"tag": hero, "tile": start,
                          "x": (x0 + 1) * 8, "y": (y0 + h - 3) * 8, "flip": 0})
         import json
         text = json.dumps(rows)

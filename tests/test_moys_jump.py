@@ -696,10 +696,13 @@ def test_the_backdrop_picture_draws_over_the_sky_and_under_the_map(game):
     still. The starter ships none, so it draws nothing until a child paints
     one."""
     from runtime.moyimg import encode_moyimg
-    draw = _hat(_program()["scripts"], "on_draw")["c"]
+    prog = _program()
+    draw = _hat(prog["scripts"], "on_draw")["c"]
     kinds = [b["t"] for b in draw]
-    assert kinds.index("cls") < kinds.index("draw_image") < kinds.index("camera") \
-        < kinds.index("draw_map")
+    assert kinds.index("cls") < kinds.index("call") and draw[kinds.index("call")]["p"]["name"] == "draw_level"
+    draw = next(d for d in prog["procs"] if d["p"]["name"] == "draw_level")["c"]
+    kinds = [b["t"] for b in draw]
+    assert kinds.index("draw_image") < kinds.index("camera") < kinds.index("draw_map")
     assert draw[kinds.index("draw_image")]["p"]["name"] == "backdrop"
     assert not (CART / "images").exists()
     ws = game

@@ -222,10 +222,10 @@ def test_a_whole_small_game_is_made_by_a_pad_alone_and_by_keys_alone(child, capf
     # it walks, and a rule of four actions
     child.go(("tab", "rules"))
     hand.tap("a")
-    child.pick(("page", hero), ("rule", -1, -1), ("pick", "held:right"))
+    child.pick(("page", hero), ("rule", -1, -1), ("pick", "held:lr"))
     assert child.at() == ("add", 0, -1), "the ring is where the next action goes"
     hand.tap("a")
-    child.pick(("pick", "move:right"))
+    child.pick(("pick", "walk"))
     child.pick(("rule", -1, -1))
     hand.tap("b")
     assert j.pick is None and child.at() == ("rule", -1, -1), "and closes a picker"
@@ -283,7 +283,7 @@ def test_a_whole_small_game_is_made_by_a_pad_alone_and_by_keys_alone(child, capf
     path = ws.cart["path"]
     j.commit()
     prog = json.load(open(os.path.join(path, "blocks.json")))
-    assert [s.when for s in R.strips(prog, hero)][:2] == ["held:right", "press:a"]
+    assert [s.when for s in R.strips(prog, hero)][:2] == ["held:lr", "press:a"]
     assert R.tags_of(prog, json.load(open(os.path.join(path, "scenes", "level1.moyscene"))))
     bad = [r for r in os_log.records(since, 128) if r[2] <= 3]
     assert not bad and ws.run.player.cart_error is None, bad

@@ -52,28 +52,14 @@ def _update(dt):
         update_critter(critter)
 
 def _draw():
-    global cam_x
     palt(col("black"), True)
     cls(col("blue"))
-    for moy in world.each("moy"):
-        cam_x = moy.x - 76
-    cam_x = round(max(min(cam_x, level_x + level_w - 160),
-                      level_x))
-    _image("backdrop", round((level_x - cam_x) / 2), 0)
-    if level_w > 160:
-        _image("backdrop",
-               round((level_x - cam_x) / 2) + 160, 0)
-    camera(cam_x, level_y)
-    map()
-    draw_scene()
-    camera(0, 0)
+    draw_level()
     _counter(score, 5, 2, 2, "number")
     spr(10, 142, 2)
     print(level + 1, 153, 4, col("dark_blue"))
     print(level + 1, 152, 3, col("white"))
-    if won == 1:
-        print("YOU WIN!", 65, 41, col("dark_blue"))
-        print("YOU WIN!", 64, 40, col("yellow"))
+    draw_won()
     for coin in world.each("coin"):
         draw_coin(coin)
     for flag in world.each("flag"):
@@ -131,11 +117,9 @@ def sound(n):
     sfx(n)
 
 def restart():
-    global air, want_jump, gate_open, level_x, level_y
-    global level_w, face_x, face_y, push
-    for spikes in world.each("spikes"):
-        if abs(spikes.x - x) < 9 and abs(spikes.y - y) < 9:
-            gate_open = 1
+    global air, want_jump, level_x, level_y, level_w, face_x
+    global face_y, push
+    see_spikes()
     level_w = cfg("screens" + str(level + 1), 0)
     if level_w > 0:
         level_x = level % 2 * 480
@@ -153,17 +137,26 @@ def restart():
                                        moy.y + 4)):
                 break
             moy.y -= 8
+    clear_doors()
+    air = 0
+    want_jump = 0
+    push = 0
+    face_x = 1
+    face_y = 0
+
+def see_spikes():
+    global gate_open
+    for spikes in world.each("spikes"):
+        if abs(spikes.x - x) < 9 and abs(spikes.y - y) < 9:
+            gate_open = 1
+
+def clear_doors():
     if door_open == 1:
         for door in world.each("door"):
             remove_actor(door)
     if gate_open == 1:
         for gate in world.each("gate"):
             remove_actor(gate)
-    air = 0
-    want_jump = 0
-    push = 0
-    face_x = 1
-    face_y = 0
 
 def next_level():
     global level, won
@@ -202,9 +195,10 @@ def body():
     find_coin()
     keep_pushing()
     start_jump()
+    turn_hero()
     show_moy()
     stop_at_edges()
-    move_moy()
+    move_hero()
     keep_in_level()
     vx = 0
     vy = 0
@@ -245,13 +239,16 @@ def leap():
         _jump(moy, jump_height * 8 + 4)
         air = 8
 
-def show_moy():
+def turn_hero():
     for moy in world.each("moy"):
         moy.rot = "left-right"
         if vx < 0:
             moy.turn = 270
         if vx > 0:
             moy.turn = 90
+
+def show_moy():
+    for moy in world.each("moy"):
         if air > 2:
             moy.tile = 4
         elif vx != 0 or vy != 0:
@@ -270,7 +267,7 @@ def stop_at_edges():
             vy = max(vy, 0)
             moy.vy = max(moy.vy, 0)
 
-def move_moy():
+def move_hero():
     for moy in world.each("moy"):
         moy.vx = vx
         if vy != 0 or gravity == 0:
@@ -281,10 +278,36 @@ def keep_in_level():
     for moy in world.each("moy"):
         if moy.x > level_x + level_w - 8:
             moy.x = level_x + level_w - 8
-            next_level()
+            win_at_the_end()
+            if len(scene("level" + str(level + 2))) > 0:
+                next_level()
         if moy.y > level_y + 120:
             sfx(2)
             restart()
+
+def win_at_the_end():
+    if len(scene("level" + str(level + 2))) == 0:
+        next_level()
+
+def draw_level():
+    global cam_x
+    for moy in world.each("moy"):
+        cam_x = moy.x - 76
+    cam_x = round(max(min(cam_x, level_x + level_w - 160),
+                      level_x))
+    _image("backdrop", round((level_x - cam_x) / 2), 0)
+    if level_w > 160:
+        _image("backdrop",
+               round((level_x - cam_x) / 2) + 160, 0)
+    camera(cam_x, level_y)
+    map()
+    draw_scene()
+    camera(0, 0)
+
+def draw_won():
+    if won == 1:
+        print("YOU WIN!", 65, 41, col("dark_blue"))
+        print("YOU WIN!", 64, 40, col("yellow"))
 
 def aim(way):
     global way_x, way_y, face_x, face_y

@@ -479,9 +479,13 @@ class Hints:
     # -- the first steps (§4.7) ----------------------------------------------------------
 
     def someone(self):
-        """The kind of thing the steps are about: one on a level, else one
-        with a picture; None where the game has neither."""
+        """The kind of thing the steps are about: the hero once it has a
+        picture, else one on a level, else one with a picture; None where the
+        game has none."""
         k = self.j.kinds()
+        hero = self.j.hero()
+        if hero is not None and not k.blank(k.picture(hero)):
+            return hero
         drawn = None
         for tag in k.tags():
             if k.placed(tag):
@@ -520,7 +524,8 @@ class Hints:
         prog = self.j.program()
         for s in R.strips(prog, tag):
             for a in s.acts or ():
-                if (R.action_of(prog, a) or "").startswith("move:"):
+                got = R.action_of(prog, a) or ""
+                if got == "walk" or got.startswith("move:"):
                     return True
         return False
 
@@ -645,6 +650,8 @@ class Hints:
         if kind == STILL:
             return steps + self._rule_steps(page, "held:lr", "walk")
         if kind == FIRST:
+            if page == self.j.hero():
+                return steps + self._rule_steps(page, "held:lr", "walk")
             ss = R.strips(self.j.program(), page)
             way = R.way_of(ss[-1].when) if ss else None
             act = "move:" + (way if way in R.MOVES else "right")
