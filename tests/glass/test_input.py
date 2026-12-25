@@ -43,10 +43,12 @@ def test_the_touch_controller_answers(board):
     assert list(got) == [True, 0] + list(size), got
 
 
-# 1024 samples a quarter second into a recording, past its start: (how many
-# values they take, the least, the most).
-MIC_HEARD = ("(lambda M, T, a, o: (M.open(o), T.sleep_ms(250), M.read(o, a), M.close(o),"
-             " (len(set(a)), min(a), max(a)))[-1])(__import__('moy_mic'), __import__('time'),"
+# 1024 samples a quarter second into a recording, the ring's older ones thrown
+# away (an ES7210 sends zeros as it powers up): (how many values they take, the
+# least, the most).
+MIC_HEARD = ("(lambda M, T, a, o: (M.open(o), T.sleep_ms(250), [M.read(o, a) for _ in range(16)],"
+             " T.sleep_ms(150), M.read(o, a), M.close(o), (len(set(a)), min(a), max(a)))[-1])"
+             "(__import__('moy_mic'), __import__('time'),"
              " __import__('array').array('h', bytes(2048)), 1 << 20)")
 
 
