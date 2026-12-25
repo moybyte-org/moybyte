@@ -26,6 +26,7 @@ it is.
 
 import sys
 
+import moy_mem as _mem
 import uitree as S
 
 VARIANT = ""
@@ -126,8 +127,10 @@ def pack(blob):
 
 def unpack(packed):
     """A packed blob (`pack`) whole again: one buffer of the length its
-    header names, filled as it inflates. A bare blob, the length its header
-    names already, is itself."""
+    header names, filled as it inflates, a `moy_mem.buf` the load gives back
+    (`_load`): the Handbook's page is 54 KB, which the gc heap had no run for,
+    so its open waited for a collection and grew the heap. A bare blob, the
+    length its header names already, is itself."""
     n = _u32(packed, 20)
     if len(packed) == n:
         return packed
@@ -141,7 +144,7 @@ def unpack(packed):
         import io
         src = io.BytesIO(packed)
         src.seek(32)
-        out = bytearray(n)
+        out = _mem.buf(n)
         out[:32] = packed[:32]
         mv = memoryview(out)
         got, z = 32, deflate.DeflateIO(src, deflate.RAW, WBITS)
@@ -307,7 +310,10 @@ def _load(eng, x, blob, packed, f, tb):
         if fn is None:
             raise Refused("canvas %d: no draw %r in %s" % (node, name, mod.__name__))
         draws[node] = fn
-    r = x.load(unpack(blob) if packed else blob, eng._page_id(), VARIANT)
+    whole = unpack(blob) if packed else blob
+    r = x.load(whole, eng._page_id(), VARIANT)
+    if type(whole) is _mem.Buf:
+        _mem.free(whole)            # the store holds its own copy
     if r < 0:
         raise Refused(x.error())
     eng._slot, eng._aidx = slot, aidx

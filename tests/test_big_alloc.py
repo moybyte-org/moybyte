@@ -13,7 +13,8 @@ or grown on the gc heap (`gc.big`, tools/patch_gc_big.py). Each of the
 shell's paths runs once to warm it, then again with the count armed at
 `moy_mem.GC_BIG`: home frames, a modal opened and closed, a game's frames,
 its pause card opened and closed, the Editor opened on a cart and walked
-through its tabs, a save of its sprites and map, and Paint opened.
+through its tabs, a save of its sprites and map, Paint opened, a compiled
+page inflated and a picture drawn from its indices.
 
 WHAT IT PINS. No path makes one but the kinds `_allowed` names, each with
 its reason. A failure names the path and what it made, by type and size.
@@ -121,10 +122,30 @@ def bigs(loop):
         _steps(loop, 10)
     _counted(loop, out, "paint", paint)
 
+    # the Handbook's page and its pictures, which no staged card holds
+    from moy_image import Image
+    import uitree_aot
+    n = 54287
+    whole = bytes(20) + n.to_bytes(4, "little") + bytes(n - 24)
+    packed = uitree_aot.pack(whole)
+    whole = None
+
+    def page():
+        got = uitree_aot.unpack(packed)
+        assert len(got) == n
+        moy_mem.free(got)
+    _counted(loop, out, "page", page)
+
+    def picture():
+        pix = moy_mem.buf(160 * 120)
+        ws.sys_canvas.image(Image(160, 120, pix), 0, 0, 160, 120, 0, 0)
+        moy_mem.free(pix)
+    _counted(loop, out, "picture", picture)
+
     print("RESULT " + json.dumps(out))
 '''
 
-PATHS = ("home", "modal", "play", "pause", "editor", "save", "paint")
+PATHS = ("home", "modal", "play", "pause", "editor", "save", "paint", "page", "picture")
 
 
 def _stage(dest):

@@ -322,14 +322,23 @@ class Book:
         return (got[0], got[1]) if got is not None else None
 
     def picture(self, name):
-        """Picture `name` as an Image of MOY64 indices, inflated now; None
+        """Picture `name` as an Image of MOY64 indices, inflated now into
+        a `moy_mem.buf` (19 KB, for which an open's gc heap has no run); None
         where the book has none of that name."""
         got = self._pics.get(name)
         if got is None:
             return None
+        import moy_mem
         from moy_image import Image
         w, h, blob = got
-        return Image(w, h, _inflate(blob, self._wbits).read(w * h))
+        pix = moy_mem.buf(w * h)
+        src, mv, at = _inflate(blob, self._wbits), memoryview(pix), 0
+        while at < len(pix):
+            n = src.readinto(mv[at:])
+            if not n:
+                break
+            at += n
+        return Image(w, h, pix)
 
 
 def _clean(text):
