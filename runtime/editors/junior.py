@@ -135,6 +135,9 @@ _MARK = {"then": "arrow_right", "plus": "plus", "level": "map"}
 _GLYPH = {"arrow_left": "arr_l", "arrow_right": "arr_r", "arrow_up": "arr_u",
           "arrow_down": "arr_d", "pencil": "edit", "bucket": "fill"}
 
+# How far over a tile's foot its dots stand, under a picture of so many 24s.
+_FOOT = (0, 5, 9, 11)
+
 # The hint strip after a key or pad press, along Junior's foot.
 _PAD_HINTS = ("confirm", "Pick", "back", "Back", "change", "Tile", "scroll", "Rule")
 _PAD_HINTS_MOY = _PAD_HINTS + ("more", "Hint")     # where Moy has a hint to give
@@ -1968,12 +1971,13 @@ class Junior:
         kind, _c, arg = key.partition(":")
         name = kind if kind in ("bump", "touch") else key
         self.pics.roles(th, e, f, th["ink"])
+        d = self._side(r, u)
         if kind == "reach":
-            self._count_pic(cv, th, arg, "=", r, e, 5 * u if n is not None else 0, u)
+            self._count_pic(cv, th, arg, "=", r, e, 5 * d // 48 if n is not None else 0, u)
             if n is not None:
-                self._dots(cv, n, r[0], r[1] + r[3] - 9 * u, r[2], e, u)
-        elif not self.pics.draw(self, cv, name, r[0] + (r[2] - 48 * u) // 2,
-                              r[1] + (r[3] - 48 * u) // 2, 48 * u, self._me(), arg):
+                self._dots(cv, n, r[0], r[1] + r[3] - _FOOT[d // 24 // u] * u, r[2], e, u)
+        elif not self.pics.draw(self, cv, name, r[0] + (r[2] - d) // 2,
+                              r[1] + (r[3] - d) // 2, d, self._me(), arg):
             # a trigger no page offers (an older program's press of left
             # or right): its arrow, else its word
             if arg in _ARROW:
@@ -1984,27 +1988,33 @@ class Junior:
             w = trigger_word(key)
             self._word(cv, th, r, w + " " + str(n) if n is not None else w, u)
 
+    @staticmethod
+    def _side(r, u):
+        """A tile's picture's side: the most 24s `r` holds beside its dots."""
+        return max(1, (min(r[2], r[3]) - 10 * u) // (24 * u)) * 24 * u
+
     def _count_pic(self, cv, th, var, sign, r, ink, lift, u):
         """Counter `var`'s picture centred in tile `r` (raised by `lift`),
         a plain score's where it has no counter, with a badge in `ink` at
         its corner: "+", "-" or "=" (§5)."""
         b = R.counter_of(self.program(), var)
         x, y, w, h = r
+        d = self._side(r, u)
+        k = max(1, d // 48)                 # the badge's line
+        S = d * 2 // 3 if b is not None else max(24 * u, d * 5 // 6)
+        px, py = x + (w - S) // 2 - d // 12, y + (h - S) // 2 - lift
         if b is not None:
-            S = 32 * u
-            px, py = x + (w - S) // 2 - 4 * u, y + (h - S) // 2 - lift
-            self._tile_sprite(cv, b["p"].get("pic", 0), px, py, 4 * u)
+            self._tile_sprite(cv, b["p"].get("pic", 0), px, py, d // 12)
         else:
-            S = 40 * u
-            px, py = x + (w - S) // 2 - 4 * u, y + (h - S) // 2 - lift
             self.pics.draw(self, cv, "score", px, py, S, self._me())
-        bx, by, rad = px + S + 2 * u, py + S - 4 * u, 8 * u
-        cv.circ(bx, by, rad, ink)
-        cv.rect(bx - 5 * u, by - u - (2 * u if sign == "=" else 0), 10 * u, 2 * u, 7)
+        a = 5 * d // 48
+        bx, by = px + S + d // 24, py + S - d // 12
+        cv.circ(bx, by, d // 6, ink)
+        cv.rect(bx - a, by - k - (2 * k if sign == "=" else 0), 2 * a, 2 * k, 7)
         if sign == "=":
-            cv.rect(bx - 5 * u, by + u, 10 * u, 2 * u, 7)
+            cv.rect(bx - a, by + k, 2 * a, 2 * k, 7)
         elif sign == "+":
-            cv.rect(bx - u, by - 5 * u, 2 * u, 10 * u, 7)
+            cv.rect(bx - k, by - a, 2 * k, 2 * a, 7)
 
     def _me(self):
         """The thing whose page is open, which a picture's figure shows."""
@@ -2019,49 +2029,51 @@ class Junior:
         f, _e = self.tint(kind)
         x, y, w, h = r
         n = R.number_of(b) if b is not None else None
-        lift = 5 * u if n is not None else 0
+        d = self._side(r, u)
+        lift = 5 * d // 48 if n is not None else 0
         self.pics.roles(th, e, f, th["ink"])
         var = R.counter_var(a)
         if var is not None:                # a counter with its + or - badge
             self._count_pic(cv, th, var, "-" if a.startswith(R.MINUS) else "+", r, e,
                             lift, u)
-        elif self.pics.draw(self, cv, a, x + (w - 48 * u) // 2, y + (h - 48 * u) // 2 - lift,
-                          48 * u, self._me()):
+        elif self.pics.draw(self, cv, a, x + (w - d) // 2, y + (h - d) // 2 - lift, d, self._me()):
             pass                           # its picture in colour
         elif a.startswith("move:"):        # a thick arrow pointing its way
-            self.pic(cv, _ARROW[a[5:]], (x, y, w, h - 10 * u), e)
+            self.pic(cv, _ARROW[a[5:]], (x, y, w, h - 10 * u if d > 24 * u else h), e)
         else:
-            s = 2 * u
-            _pictures.draw(cv, a, x + (w - 16 * s) // 2, y + 6 * u, e, s)
+            s = d // 24
+            _pictures.draw(cv, a, x + (w - 16 * s) // 2, y + 3 * s, e, s)
         if n is not None:
-            self._dots(cv, n, x, y + h - 9 * u, w, e, u)
+            self._dots(cv, n, x, y + h - _FOOT[d // 24 // u] * u, w, e, u)
         if words:
             self._word(cv, th, r, self._action_word(a, b) if b is not None else R.action_info(a)[2],
                        u)
 
     def _dots(self, cv, n, x, y, w, ink, u):
         """`n` as light pips ringed dark, five a row (0 an empty ring in
-        `ink`, a numeral past ten or under nothing)."""
+        `ink`, a numeral past ten or under nothing), smaller where `w` does
+        not hold five."""
+        d = 9 * u if w >= 46 * u else 6 * u
+        rad = d * 4 // 9
         if n == 0:
-            cv.circb(x + w // 2, y, 4 * u, ink)
+            cv.circb(x + w // 2, y, rad, ink)
             return
         if not (isinstance(n, int) and 1 <= n <= 10):
             _ui.label(cv, (x, y - 6 * u, w, 14 * u), str(n), ink, 1)
             return
-        d = 9 * u
         tw = min(n, 5) * d - 2 * u
         for k in range(n):
             row, col = divmod(k, 5)
-            cx = x + (w - tw) // 2 + col * d + 3 * u
-            cy = y + row * 8 * u - (4 * u if n > 5 else 0)
-            cv.circ(cx, cy, 4 * u, 0)
-            cv.circ(cx, cy, 3 * u, 7)
+            cx = x + (w - tw) // 2 + col * d + rad - u
+            cy = y + row * (d - u) - (rad if n > 5 else 0)
+            cv.circ(cx, cy, rad, 0)
+            cv.circ(cx, cy, rad - u, 7)
 
     def _grey(self, cv, th, b, r, u):
         """A tile for what Junior cannot show: grey, its block's picture."""
         self._tile(cv, th, R.NONE, r, u)
         t = b.get("t") if isinstance(b, dict) else None
-        s = 3 * u
+        s = max(1, min(r[2], r[3]) // (20 * u)) * u
         if not _pictures.draw(cv, t, r[0] + (r[2] - 16 * s) // 2, r[1] + (r[3] - 16 * s) // 2,
                               th["ink_dim"], s):
             _ui.label(cv, r, "?", th["ink_dim"], 1)
@@ -2096,7 +2108,7 @@ class Junior:
         """Picture `name` centred in `r` at its one size: Junior's in colour
         (`_PIC`, its ink-drawn cells in `ink`), else its one-ink mark in
         `ink` (iconsets.JUNIOR), else the theme's icon of that name."""
-        d = _icons.JUNIOR_PX
+        d = _icons.JUNIOR_PX if min(r[2], r[3]) >= _icons.JUNIOR_PX else 24
         x, y = r[0] + (r[2] - d) // 2, r[1] + (r[3] - d) // 2
         got = _PIC.get(name)
         if got is not None:
@@ -2104,7 +2116,7 @@ class Junior:
             self.pics.roles(th, th["border"], th["surface"], ink)
             if self.pics.draw(self, cv, got, x, y, d):
                 return
-        if not _icons.junior(cv, name, x, y, ink):
+        if d == 24 or not _icons.junior(cv, name, x, y, ink):
             self.small(cv, name, r, ink)
 
     def small(self, cv, kind, r, ink, scale=2):
@@ -2604,14 +2616,40 @@ class Junior:
                 return r[0] + (TILE * self.u) // 2
         return 0
 
+    def picks_trigger(self):
+        """Whether the open picker's tiles are triggers."""
+        p = self.pick
+        return p["kind"] == "rule" or (p["kind"] == "tile" and p["tile"] < 0)
+
+    def legal(self):
+        """The open tile picker's legal tiles: the triggers in a trigger's
+        slot or "+ rule", else the actions after the strip's trigger."""
+        p = self.pick
+        prog = self.program()
+        pg = self._page()
+        if not self.picks_trigger():
+            return R.actions(prog, pg, self.hero(), self.strips()[p["strip"]].when)
+        keys = R.triggers(prog, pg, self.tags())
+        if p["kind"] == "tile" and self.strips()[p["strip"]].when == "start" and "start" not in keys:
+            keys = keys + ["start"]
+        return keys
+
+    def bin_of(self):
+        """The open picker's bin: 1 a tile's, 2 a trigger's, for its whole
+        rule, 0 none (one opened from a +)."""
+        p = self.pick
+        if p["kind"] in ("snd", "cnum"):
+            return 1
+        if p["kind"] not in ("tile", "num"):
+            return 0
+        return 2 if p["tile"] < 0 else 1
+
     def _picker(self, cv, th, x, y, w, h, u):
         """The open picker: the legal tiles (actions after a trigger, the
         triggers in a trigger's slot or "+ rule") and the bin; or the number
         picker under a number tile."""
         self._wh = h
         p = self.pick
-        prog = self.program()
-        pg = self._page()
         rows = self._rows
         del rows[1:]                    # the picker's stops replace the page's
         if p["kind"] == "move":
@@ -2631,17 +2669,9 @@ class Junior:
             px, py, _pw, _ph = self._panel(cv, th, x, y, w, 296 * u, nx, u)
             self.musicview().sounds(cv, th, px, py, u, p["cur"])
             return
-        trig = p["kind"] == "rule" or (p["kind"] == "tile" and p["tile"] < 0)
-        if trig:
-            keys = R.triggers(prog, pg, self.tags())
-        else:
-            keys = R.actions(prog, pg, self.hero(), self.strips()[p["strip"]].when)
-        if trig and p["kind"] == "tile":
-            cur = self.strips()[p["strip"]].when
-            if cur == "start" and "start" not in keys:
-                keys = keys + ["start"]
-        # its bin: a tile's, or a trigger's, two cells wide, for its rule
-        bins = 0 if p["kind"] != "tile" else 2 if trig else 1
+        trig = self.picks_trigger()
+        keys = self.legal()
+        bins = self.bin_of()
         n = len(keys) + bins
         C = CELL * u
         G = CELL_GAP * u
@@ -2804,7 +2834,7 @@ class Junior:
             if col == 4 and v < p["hi"]:
                 rows.append(row)
                 row = []
-        tall = 2 if p["kind"] == "num" and p["tile"] < 0 else 1     # "reaches n": its rule's
+        tall = self.bin_of()                        # "reaches n": its rule's
         self.bin_tile(cv, th, (gx + 5 * (C + G), py + 16 * u + (nrows - tall) * (C + G), C,
                                tall * (C + G) - G), u, row)
         rows.append(row)

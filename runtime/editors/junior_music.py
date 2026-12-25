@@ -573,23 +573,11 @@ class JuniorMusic(_ClipHost):
             return
         C = CELL * u
         G = CELL_GAP * u
-        f, e = j.tint(R.SOUND)
-        me = self.editor()
-        bank = me.bank if me is not None else None
         rows = j._rows
         row = []
-        for k, (key, pic, mark, speed, steps) in enumerate(READY):
+        for k in range(len(READY)):
             r = (px + 12 * u + (k % 4) * (C + G), py + 12 * u + (k // 4) * (C + G), C, C)
-            s = bank.sfx[cur] if bank is not None and 0 <= cur < len(bank.sfx) else None
-            on = s is not None and s.clip is None and s.speed == speed \
-                and s.steps == [SFX._norm(x) for x in steps]
-            cv.rrect(r[0], r[1], C, C, 12 * u, th["selection"] if on else f,
-                     th["value"] if on else e, 2 * u)
-            j.picture(cv, pic, (r[0], r[1], C - (16 * u if mark else 0), C - 8 * u), 6 * u)
-            if mark:
-                _ui.glyph(cv, mark, (r[0] + C - 28 * u, r[1] + 6 * u, 24 * u, 24 * u), e, 1)
-            for b, hh in enumerate((6, 12, 8)):
-                cv.rect(r[0] + (10 + b * 6) * u, r[1] + C - (10 + hh) * u, 4 * u, hh * u, e)
+            self.ready_face(cv, th, k, r, cur, u)
             j._target(r, ("ready", k), row)
             if k % 4 == 3:
                 if k == 3:
@@ -602,15 +590,7 @@ class JuniorMusic(_ClipHost):
             r = (px + 12 * u + k * (C + G), y, C, C)
             if k < len(clips):
                 i = clips[k]
-                on = i == cur
-                cv.rrect(r[0], r[1], C, C, 12 * u, th["selection"] if on else f,
-                         th["value"] if on else e, 2 * u)
-                j.icon(cv, "mic", (r[0], r[1] + 4 * u, C, C // 2), e, 2 * u)
-                pcm = bank.sfx[i].pcm
-                if pcm:
-                    clip_record.draw_bars(cv, r[0] + 10 * u, r[1] + C // 2 + 4 * u, C - 20 * u,
-                                          C // 2 - 12 * u, clip_record.waveform(pcm, 9), 9, e,
-                                          e, 3 * u)
+                self.clip_face(cv, th, i, r, cur, u)
                 j._target(r, ("clip", i), row)
             else:
                 j._dashed(cv, r, th["border"], u)
@@ -620,6 +600,38 @@ class JuniorMusic(_ClipHost):
         r = (px + 12 * u + 4 * (C + G), y, C, C)
         j.bin_tile(cv, th, r, u, row)
         rows.append(row)
+
+    def ready_face(self, cv, th, k, r, cur, u):
+        """Ready sound `k`'s tile in `r`, lit where the cart's sound `cur` is it."""
+        _key, pic, mark, speed, steps = READY[k]
+        j = self.j
+        x, y, w, h = r
+        f, e = j.tint(R.SOUND)
+        me = self.editor()
+        bank = me.bank if me is not None else None
+        s = bank.sfx[cur] if bank is not None and 0 <= cur < len(bank.sfx) else None
+        on = s is not None and s.clip is None and s.speed == speed \
+            and s.steps == [SFX._norm(n) for n in steps]
+        cv.rrect(x, y, w, h, 12 * u, th["selection"] if on else f, th["value"] if on else e, 2 * u)
+        k = min(w, h) // 13                 # px a pixel of its picture
+        j.picture(cv, pic, (x, y, w - (16 * u if mark else 0), h - 8 * u), k)
+        if mark:
+            _ui.glyph(cv, mark, (x + w - 28 * u, y + 6 * u, 24 * u, 24 * u), e, 1)
+        for b, hh in enumerate((6, 12, 8)):
+            cv.rect(x + (10 + b * 6) * u, y + h - (10 + hh) * u, 4 * u, hh * u, e)
+
+    def clip_face(self, cv, th, i, r, cur, u):
+        """The cart's recording `i`'s tile in `r`: its waveform, lit where it is `cur`."""
+        j = self.j
+        x, y, w, h = r
+        f, e = j.tint(R.SOUND)
+        on = i == cur
+        cv.rrect(x, y, w, h, 12 * u, th["selection"] if on else f, th["value"] if on else e, 2 * u)
+        j.icon(cv, "mic", (x, y + 4 * u, w, h // 2), e, 2 * u)
+        pcm = self.editor().bank.sfx[i].pcm
+        if pcm:
+            clip_record.draw_bars(cv, x + 10 * u, y + h // 2 + 4 * u, w - 20 * u, h // 2 - 12 * u,
+                                  clip_record.waveform(pcm, 9), 9, e, e, 3 * u)
 
     def _mic_tile(self, cv, th, r, u, row):
         ok = clip_record.can_record()
