@@ -147,6 +147,7 @@ import zlib
 import pytest
 
 import glass
+import glass_leftovers
 from glass import needs, check
 import web_e2e
 import zero_glass as Z
@@ -433,6 +434,43 @@ def _bench_over(z, r, dst):
         r.write(RECORD, json.dumps(rec).encode())
 
 
+# The store's paths as a suite found them, on the board from the suite's
+# start to its give-back: a suite that was killed leaves it, and the next one
+# tells from it what is that suite's (`_take_leftovers`).
+FOUND = STORE + "/.on_glass_found"
+
+
+def _take_leftovers(r):
+    """Before the store is recorded: the fixtures a suite that never closed
+    left on it (glass_leftovers.sort_out), taken off with their apps' keys."""
+    had = r.read(FOUND)
+    since = json.loads(had) if had else None
+    tree = r.tree(STORE)
+    known = glass_leftovers.fixtures()
+    found = {}
+    for p in tree:
+        head, _, folder = p.rpartition("/")
+        if head == CARTS and (folder in known or folder in glass_leftovers.BENCH):
+            found[folder] = glass_leftovers.digest(r.read(p + "/manifest.json") or b"")
+    got = r.read(RECORD)
+    recorded = (json.loads(got).get("carts") or {}) if got else {}
+    off, stay = glass_leftovers.sort_out(
+        found, recorded, known=known,
+        since=None if since is None else [p.rsplit("/", 1)[1] for p in since])
+    for folder in off:
+        r.remove(CARTS + "/" + folder)
+    keys = STORE + "/system/keys/"
+    for p in tree:
+        if since is not None and p.startswith(keys) and "/" not in p[len(keys):] \
+                and p not in since and p[len(keys):] + ".moy" in known:
+            r.remove(p)
+    if had:
+        r.remove(FOUND)
+    said = glass_leftovers.say(off, stay)
+    if said:
+        print("%s: %s" % (glass.BOARD, said))
+
+
 def _give_back(z, r):
     """Put back the cart folders a bench copy holds (`_bench_over`), remove
     what is new and the code area's extents of a cart no longer there
@@ -446,7 +484,8 @@ def _give_back(z, r):
     z.benched.clear()
     now = r.tree(STORE)
     newer = tuple(f + "/" for f in _updated(z, r, now))
-    for p in sorted((p for p in now if p not in z.before_tree), key=len):
+    for p in sorted((p for p in now if p not in z.before_tree),
+                    key=lambda p: (p == FOUND, len(p))):
         if p.startswith(newer) or any(
                 p.startswith(q + "/") for q in now if q not in z.before_tree and q != p):
             continue
@@ -480,7 +519,9 @@ def zero(tmp_path_factory):
             z.take("zero internal largest idle", big / 1024.0)
             Z.take_owned(z, Z.owned(r.run(Z.OWNED)), "idle")
             r.clean()
+            _take_leftovers(r)
             z.before_tree, z.before_files = _snapshot(r)
+            r.write(FOUND, json.dumps(sorted(z.before_tree)).encode())
             z.before_carts = _manifests(r, z.before_tree)
             had = z.before_files.get(STORE + "/system/password")
             if had and had.startswith(b"$moy2$") and z.env_password:

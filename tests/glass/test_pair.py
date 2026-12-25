@@ -37,6 +37,7 @@ MOYBYTE_GLASS_PEER_PORT), driven through tools/board.py.
 """
 
 import ast
+import contextlib
 import json
 import os
 import shutil
@@ -52,7 +53,7 @@ from glass import check, needs, peer_needs
 from glass.test_web import (CARTS, MATCH_CARTS, MATCH_HOLD_S, MESH_CART, MESH_ID, MESH_SVC, Z,
                             _bench_over, _browse, _dm, _folder_of, _needs_password,
                             _svc_look, _tagged, _until, card_up, mirror, sign_in, zero)
-from on_glass import ROOT
+from on_glass import PUSHED, ROOT
 
 # Moy Mesh's setup, the prefs both nodes must share to hear each other
 # (mesh.lua's setup: the region, the modem preset, the slot, the hop limit and
@@ -135,6 +136,30 @@ def _partner_shelf(expr):
     return _partner_py(expr)
 
 
+@contextlib.contextmanager
+def _on_partner(carts):
+    """The host's cart folders `carts` on the peer for the block, then the
+    peer at its desk and each taken off, whatever failed before that. Each is
+    marked (on_glass.PUSHED), so the peer's next session takes off what a
+    killed suite left."""
+    pushed, failed = [], []
+    try:
+        for cart in carts:
+            pushed.append(cart.name)
+            _partner("push", str(cart))
+            _partner_py("ws._g['_gated'](lambda: (lambda f: (f.write('1'), f.close()))("
+                        "open(str(ws.carts_root).rstrip('/') + %r, 'w'))) and 1"
+                        % ("/%s/%s" % (cart.name, PUSHED)))
+        yield
+    finally:
+        for args in [("desk",)] + [("remove", f) for f in pushed]:
+            try:
+                _partner(*args)
+            except (AssertionError, subprocess.TimeoutExpired) as exc:
+                failed.append(str(exc))
+        assert not failed, "the %s was not given back: %s" % (glass.PEER, failed)
+
+
 def _version(manifest):
     """The `version` of a manifest's bytes, None where there are none."""
     try:
@@ -152,34 +177,30 @@ def match_carts(zero):
     page goes past; the Zero's own copy is written back at the end (a new
     folder goes by the module's give-back)."""
     _needs_password(zero)
-    pushed, kept = [], {}
-    with zero.repl() as r:
-        for title in MATCH_CARTS:
-            src = _folder_of(title)
-            dst = CARTS + "/" + src.name
-            if dst in zero.before_tree:
-                if _version(r.read(dst + "/manifest.json")) == _version(
-                        (src / "manifest.json").read_bytes()):
-                    continue
-                kept[dst] = {p: r.read(p) for p, size in r.tree(dst).items() if size >= 0}
-                r.remove(dst)
-            r.put_folder(str(src), dst)
-    mine = dict((title, _version((_folder_of(title) / "manifest.json").read_bytes()))
-                for title in MATCH_CARTS)
-    shelf = dict(_partner_shelf("[(c.get('title'), c.get('version')) for c in ws.carts.all]"))
-    for title in MATCH_CARTS:
-        assert shelf.get(title, mine[title]) == mine[title], (
-            "the %s holds %s at version %s, this tree %s" % (
-                glass.PEER, title, shelf.get(title), mine[title]))
-        if title not in shelf:
-            _partner("push", str(_folder_of(title)))
-            pushed.append(_folder_of(title).name)
+    kept = {}
     try:
-        yield
+        with zero.repl() as r:
+            for title in MATCH_CARTS:
+                src = _folder_of(title)
+                dst = CARTS + "/" + src.name
+                if dst in zero.before_tree:
+                    if _version(r.read(dst + "/manifest.json")) == _version(
+                            (src / "manifest.json").read_bytes()):
+                        continue
+                    kept[dst] = {p: r.read(p) for p, size in r.tree(dst).items() if size >= 0}
+                    r.remove(dst)
+                r.put_folder(str(src), dst)
+        mine = dict((title, _version((_folder_of(title) / "manifest.json").read_bytes()))
+                    for title in MATCH_CARTS)
+        shelf = dict(_partner_shelf(
+            "[(c.get('title'), c.get('version')) for c in ws.carts.all]"))
+        for title in MATCH_CARTS:
+            assert shelf.get(title, mine[title]) == mine[title], (
+                "the %s holds %s at version %s, this tree %s" % (
+                    glass.PEER, title, shelf.get(title), mine[title]))
+        with _on_partner([_folder_of(t) for t in MATCH_CARTS if t not in shelf]):
+            yield
     finally:
-        _partner("desk")
-        for folder in pushed:
-            _partner("remove", folder)
         if kept:
             with zero.repl() as r:
                 for dst, files in kept.items():
@@ -382,15 +403,8 @@ def party_cart(zero):
         with zero.repl() as r:
             r.put_folder(str(PARTY), dst)
     shelf = _partner_shelf("[c.get('title') for c in ws.carts.all]")
-    pushed = PARTY_TITLE not in shelf
-    if pushed:
-        _partner("push", str(PARTY))
-    try:
+    with _on_partner([PARTY] if PARTY_TITLE not in shelf else []):
         yield
-    finally:
-        _partner("desk")
-        if pushed:
-            _partner("remove", PARTY.name)
 
 
 @needs("headless")
@@ -660,15 +674,8 @@ def test_moy_mesh_on_the_page_and_on_a_tdeck_talk_over_lora(zero, mirror, tmp_pa
     messages, so nothing is shown on the channel to the mesh's other nodes."""
     _needs_password(zero)
     shelf = _partner_shelf("[c.get('title') for c in ws.carts.all]")
-    pushed = "Moy Mesh" not in shelf
-    if pushed:
-        _partner("push", str(MESH_CART))
-    try:
+    with _on_partner([MESH_CART] if "Moy Mesh" not in shelf else []):
         _talk_over_lora(zero, tmp_path)
-    finally:
-        _partner("desk")
-        if pushed:
-            _partner("remove", MESH_CART.name)
 
 
 def _talk_over_lora(zero, tmp_path):

@@ -42,7 +42,8 @@ class _FakeBoard:
     def __init__(self, port, board_dir=None, attach_only=True,
                  expect_board="tdeck", state_reply="STATE {}",
                  reset_is_damage=False, store=("celeste.moy", "doom.moy"),
-                 marked=(), at_rest=None, py=None, consent=None):
+                 marked=(), at_rest=None, py=None, consent=None,
+                 recorded=(), manifests=None):
         self.at_rest = {} if at_rest is None else at_rest
         # the consent records: the store's row, and the console's in RAM
         self.row = {"moybyte.notes": {"perms": ["prefs"], "off": []}} if consent is None \
@@ -54,6 +55,7 @@ class _FakeBoard:
         self.store = list(store)
         self.marked = set(marked)
         self.deleted = []
+        self.recorded, self.manifests = list(recorded), dict(manifests or {})
         self.port = port
         self.board_dir = board_dir
         self.attach_only = attach_only
@@ -115,6 +117,9 @@ class _FakeBoard:
             return []
         if "ws.system.get('web')" in expr:   # at_the_start's browser console check
             return False
+        if "load_record" in expr:            # on_glass._fixtures_left
+            asked = ast.literal_eval(re.search(r"for f in (\[.*?\])\]", expr).group(1))
+            return self.recorded, [self.manifests.get(f) for f in asked]
         if expr.startswith("ws._g['_folders']"):
             return sorted([f, f in self.marked] for f in self.store)
         arg = ast.literal_eval(re.search(r"\]\((.*)\)$", expr).group(1))
