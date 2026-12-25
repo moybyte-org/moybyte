@@ -2980,6 +2980,25 @@ def test_the_gc_mark_bounds_patch_lands_beside_the_growth_step(tmp_path):
     assert (a / "py" / "gc.c").read_text() == (b / "py" / "gc.c").read_text()
 
 
+def test_the_skip_used_patch_applies_once_and_refuses_another_version(tmp_path):
+    """Every hunk lands on a tree of its stock lines; a second run writes
+    nothing; a tree of an older text is refused with the reset named."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import patch_gc_skip_used as patch
+    (tmp_path / "py").mkdir()
+    for rel in ("py/gc.c", "py/mpstate.h"):
+        (tmp_path / rel).write_text("".join(h[2] for h in patch.HUNKS if h[0] == rel), encoding="utf-8")
+    cmd = [sys.executable, str(ROOT / "tools" / "patch_gc_skip_used.py"), str(tmp_path)]
+    assert subprocess.run(cmd).returncode == 0
+    gc_c = tmp_path / "py" / "gc.c"
+    src = gc_c.read_text(encoding="utf-8")
+    assert src.count("moybyte_gc_used_cut(area, ") == 2          # both places a block is freed by name
+    assert subprocess.run(cmd).returncode == 0 and gc_c.read_text(encoding="utf-8") == src
+    gc_c.write_text(re.sub(r"\[[0-9a-f]{12}\]", "[000000000000]", src), encoding="utf-8")
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    assert r.returncode != 0 and "reset the tree" in r.stderr
+
+
 # The stock lines tools/patch_gc_stack_psram.py anchors on, one hunk a file:
 # the MP state's two stack arrays, gc_init's first area, the port config's
 # last include and the end of the port's gc_collect.

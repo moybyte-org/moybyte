@@ -177,11 +177,10 @@ def test_a_stock_canvas_still_lends_its_layer_the_shared_table():
     assert cv.new_layer(4, 4)._wire is dc._PAL565_WIRE_BUF
 
 
-def test_a_palette_swap_invalidates_pal_keyed_bakes():
-    """Sprite variants are cached on (scale, flip, _palgen), and an identity pal
-    map ids as 0. Without the epoch a cart that ships a palette but never calls
-    pal() would key both tables as 0 and reuse the other one's baked pixels."""
+def test_a_palette_swap_changes_what_palgen_says():
+    """What is kept from a palette state is told apart by _palgen, 0 under the
+    stock table: a cart that ships a palette and never calls pal() has another."""
     cv = _canvas()
     first = cv._palgen
     cv.palette = [(255, 0, 0)] * 64
-    assert cv._palgen != first, "pal-state id collided across a palette swap"
+    assert cv._palgen != first, "_palgen is the same across a palette swap"

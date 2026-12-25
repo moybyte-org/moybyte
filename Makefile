@@ -350,6 +350,9 @@ host-mpy-cross:
 # Each area keeps where its runs of free blocks start, as every board's does
 # (tools/patch_gc_run_hints.py): part of the header a growth pays for.
 	@$(PYTHON) tools/patch_gc_run_hints.py $(UNIX_MP_SRC)
+# An allocation steps over used blocks as every board's does
+# (tools/patch_gc_skip_used.py).
+	@$(PYTHON) tools/patch_gc_skip_used.py $(UNIX_MP_SRC)
 	@$(MAKE) --no-print-directory -C $(UNIX_MP_SRC)/mpy-cross -j$(UNIX_MP_JOBS)
 
 .PHONY: unix-micropython
