@@ -1530,7 +1530,7 @@ Python game's device faces answer under its run's; a compiled game imports them 
 
 **A cart's own files** need no permission either: any cart, app or game,
 reads its own folder and writes the paths its manifest declares `writable`
-(`read`, `write`, `erase`, `list`; moy-spec SPEC.md §9.1,
+(`read`, `write`, `erase`, `list_files`; moy-spec SPEC.md §9.1,
 `docs/moy_cart_api.md`, Files). They are the cart's private files, never the
 user's folders below.
 

@@ -58,8 +58,7 @@ CART_VERBS = (
     "time", "pmem", "cfg", "rnd", "srand", "flr", "quit",
     # The cart's own rows on the pause card (SPEC.md 9)
     "menuitem",
-    # The cart's files (SPEC.md 9.1); Python's listing is `list_files`, its
-    # own `list` kept
+    # The cart's files (SPEC.md 9.1)
     "read", "write", "erase", "list_files",
     # Capability-gated: network (#38), multiplayer (#65)
     "wifi", "net", "on_net",

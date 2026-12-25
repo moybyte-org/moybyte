@@ -761,9 +761,9 @@ static int32_t w_erase(env_t e, const uint8_t *path, uint32_t plen)
     return w->erase(w->files_user, p) == 0 ? 0 : -1;
 }
 
-/* list(prefix, index, dst): a byte prefix, not a folder -- "saves/slot"
+/* list_files(prefix, index, dst): a byte prefix, not a folder -- "saves/slot"
  * lists every slot -- and "" the whole of the cart's files. */
-static int32_t w_list(env_t e, const uint8_t *prefix, uint32_t plen, int32_t index,
+static int32_t w_list_files(env_t e, const uint8_t *prefix, uint32_t plen, int32_t index,
                       uint8_t *dst, uint32_t len)
 {
     moy_wasm *w = bound(e);
@@ -1102,7 +1102,8 @@ static const NativeSymbol NATIVES[] = {
     {"par", FN(w_par), "(iiii)", NULL},
     {"write", FN(w_write), "(*~*~)i", NULL},
     {"erase", FN(w_erase), "(*~)i", NULL},
-    {"list", FN(w_list), "(*~i*~)i", NULL},
+    {"list_files", FN(w_list_files), "(*~i*~)i", NULL},
+    {"list", FN(w_list_files), "(*~i*~)i", NULL},   /* its name before format level 6 */
 };
 
 const NativeSymbol *moy_wasm_natives(uint32_t *count)

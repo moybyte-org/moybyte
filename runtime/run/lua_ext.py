@@ -485,7 +485,7 @@ LIBMOY_VERBS = frozenset((
     "view", "background",
     "menuitem",                            # SPEC.md 9: its rows are the state's
     # 9.1, the cart's files (native/moycore/moycore_files.h)
-    "read", "write", "erase", "list",
+    "read", "write", "erase", "list_files",
 ))
 
 # Names moybyte owns that still must NOT be registered, each for its own reason.
@@ -520,8 +520,6 @@ NOT_REGISTRABLE = frozenset((
     "open_editor",                         # an editor handle: prelude + handles
     "on_net",                              # takes a function: prelude + handles
     "_minimise", "_restore", "moy_action", "moy_open",   # the state's own (LUA_EVENTS)
-    "moy_menu",                            # ...its tick calls it (moycore_lua_menu)
-    "list_files",                          # Python's name for libmoy's `list`
 ))
 
 # The superset names a Lua run answers in C (native/moycore/moycore_superset.h),

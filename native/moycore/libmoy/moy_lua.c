@@ -345,23 +345,25 @@ static int btn_index(lua_State *L, int idx)
     return -1;
 }
 
-static int l_btn(lua_State *L)
+/* A button on the player argument 2 names, or with none on any controller. */
+static int on_player(lua_State *L, int (*read)(void *user, moy_button b, int player))
 {
     moy_console *con = con_of(L);
-    int b = btn_index(L, 1);
-    lua_pushboolean(L, b >= 0 && con->host.btn &&
-                       con->host.btn(con->host.user, (moy_button)b, argi(L, 2, 0)));
+    int b = btn_index(L, 1), on = 0;
+    if (b >= 0 && read && !lua_isnoneornil(L, 2)) {
+        on = read(con->host.user, (moy_button)b, argi(L, 2, 0));
+    } else if (b >= 0 && read) {
+        int n = con->host.players ? con->host.players(con->host.user) : 1;
+        for (int p = 0; !on && (p == 0 || p < n); p++)
+            on = read(con->host.user, (moy_button)b, p);
+    }
+    lua_pushboolean(L, on);
     return 1;
 }
 
-static int l_btnp(lua_State *L)
-{
-    moy_console *con = con_of(L);
-    int b = btn_index(L, 1);
-    lua_pushboolean(L, b >= 0 && con->host.btnp &&
-                       con->host.btnp(con->host.user, (moy_button)b, argi(L, 2, 0)));
-    return 1;
-}
+static int l_btn(lua_State *L)  { return on_player(L, con_of(L)->host.btn); }
+
+static int l_btnp(lua_State *L) { return on_player(L, con_of(L)->host.btnp); }
 
 static int l_players(lua_State *L)
 {
@@ -507,9 +509,9 @@ static int l_erase(lua_State *L)
     return 1;
 }
 
-/* list(prefix): every path of the cart's files that begins with the bytes
+/* list_files(prefix): every path of the cart's files that begins with the bytes
  * of prefix, shipped and written, each once, in bytewise order. */
-static int l_list(lua_State *L)
+static int l_list_files(lua_State *L)
 {
     moy_host *h = &con_of(L)->host;
     size_t plen;
@@ -866,7 +868,7 @@ static const luaL_Reg VERBS[] = {
     {"sget", l_sget}, {"sset", l_sset}, {"fget", l_fget}, {"fset", l_fset},
     {"btn", l_btn}, {"btnp", l_btnp}, {"players", l_players},
     {"time", l_time}, {"pmem", l_pmem}, {"cfg", l_cfg},
-    {"read", l_read}, {"write", l_write}, {"erase", l_erase}, {"list", l_list},
+    {"read", l_read}, {"write", l_write}, {"erase", l_erase}, {"list_files", l_list_files},
     {"rnd", l_rnd}, {"srand", l_srand}, {"flr", l_flr}, {"quit", l_quit},
     {"menuitem", l_menuitem},
     {"sfx", l_sfx}, {"music", l_music}, {"beep", l_beep},

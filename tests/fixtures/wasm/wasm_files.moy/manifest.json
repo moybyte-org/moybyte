@@ -1,5 +1,5 @@
 {
-  "format": "moy-1",
+  "format": "moy-6",
   "title": "Files Wasm",
   "runtime": "wasm",
   "main": "main.wasm",

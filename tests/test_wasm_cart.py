@@ -1619,21 +1619,21 @@ def test_a_load_refused_for_an_import_type_opens_the_update_notice(tmp_path, mon
     assert err in p.notice_detail
 
 
-def test_a_console_without_write_erase_and_list_refuses_a_cart_that_keeps_files(
+def test_a_console_without_write_erase_and_list_files_refuses_a_cart_that_keeps_files(
         tmp_path, monkeypatch):
-    """A console whose table predates write, erase and list (moy-spec SPEC.md
+    """A console whose table predates write, erase and list_files (moy-spec SPEC.md
     16.12) refuses Files Wasm, which imports all three, naming them in the
     order the module imports them; the console that has them plays it."""
     _binding_or_skip()
     from runtime import wasm_binding
     table = wasm_binding.table()
-    assert {"cls", "read", "write", "erase", "list"} <= set(table)
-    older = {n: t for n, t in table.items() if n not in ("write", "erase", "list")}
+    assert {"cls", "read", "write", "erase", "list_files", "list"} <= set(table)
+    older = {n: t for n, t in table.items() if n not in ("write", "erase", "list_files")}
     real = wasm_binding.missing
     monkeypatch.setattr(wasm_binding, "missing", lambda head, table=None: real(head, older))
     ws = host_app.build_workstation(_store(tmp_path, _files))
     open_cart(ws, "Files Wasm")
-    assert ws.run.player.notice == ("It uses write, erase, list. Update in Settings, "
+    assert ws.run.player.notice == ("It uses write, erase, list_files. Update in Settings, "
                                 "then try again."), \
         ws.run.player.cart_error
     ws.spine.exit_to_caller()

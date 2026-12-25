@@ -163,11 +163,11 @@ STEPS = [
               ("pmem", 256), ("pmem", -1)]),
     ("cfg", [("cfg", "speed", 1), ("cfg", "name", "x"), ("cfg", "gone", 4), ("cfg", "neg", 0)]),
     ("flr", [("flr", 2.5), ("flr", -2.5), ("flr", -3), ("flr", 0), ("flr", 7.0)]),
-    ("list", [("list", "bin/"), ("list", "zz")]),
+    ("list_files", [("list_files", "bin/"), ("list_files", "zz")]),
     ("read", [("read", "bin/a.txt"), ("read", "bin/a.txt", 2), ("read", "bin/a.txt", 1, 3), ("read", "nope"),
               ("read", "../a"), ("read", "bin/a.txt", 99)]),
     ("write", [("write", "saves/x", "abc"), ("read", "saves/x"), ("write", "bin/a.txt", "no"),
-               ("write", "saves/" + "b" * 59, "no"), ("list", "saves/")]),
+               ("write", "saves/" + "b" * 59, "no"), ("list_files", "saves/")]),
     ("erase", [("erase", "saves/x"), ("erase", "saves/x"), ("erase", "bin/a.txt"), ("read", "saves/x")]),
     # -- Moybyte's own ----------------------------------------------------------------
     ("scene", [("scene",), ("scene", "two"), ("scene", "gone")]),
@@ -373,7 +373,6 @@ def python_source():
         if step not in NO_CLS:
             out.append("    cls(0)")
         for k, call in rows:
-            call = tuple("list_files" if c == "list" else c for c in call)
             text, name = _call_text(call, _py, ".")
             if name:
                 out.append("    %s = %s\n    rec(%d, %s)" % (name, text, k, name))
@@ -540,12 +539,12 @@ def _wasm_call(m, k, call):
         return [store % m.raw("write", args[0], *m.text(args[1]))], "int"
     if verb == "erase":
         return [store % m.raw("erase", args[0])], "int"
-    if verb == "list":
+    if verb == "list_files":
         # one path a call: the first few, each at its own 64 bytes
         body = []
         for i in range(3):
             body.append("(i32.store (i32.const %d) %s)"
-                        % (out + 80 * i, m.raw("list", args[0], i, out + 80 * i + 4, 72)))
+                        % (out + 80 * i, m.raw("list_files", args[0], i, out + 80 * i + 4, 72)))
         return body, "list"
     if verb == "cfg":
         return [store % m.raw("cfg", args[0], out, OUT_BYTES)], ("cfg", args[1])
@@ -823,7 +822,7 @@ def test_every_verb_is_here():
     on_layer = set()
     for at, (_step, rows) in enumerate(_numbered()[0]):
         for _k, call in rows:
-            verb = {"list": "list_files"}.get(_verb(call), _verb(call))
+            verb = _verb(call)
             if call[0] == "on":
                 on_layer.add(verb)
             for f in _fronts(at):

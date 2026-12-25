@@ -103,6 +103,7 @@
 #define moy_par moy_cart_par
 #define moy_write moy_cart_write
 #define moy_erase moy_cart_erase
+#define moy_list_files moy_cart_list_files
 #define moy_list moy_cart_list
 #endif
 

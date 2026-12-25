@@ -61,7 +61,7 @@ extern "C" {
 
 /* SPEC.md 7.1 flip bits. */
 /* The cart's files (SPEC.md 9.1, 16.6, 16.12): the longest name `read` and
- * `list` accept, the longest path `write` and `erase` accept, in bytes, the
+ * `list_files` accept, the longest path `write` and `erase` accept, in bytes, the
  * most one `write` keeps, and write's answers past 0, which a host's `write`
  * returns as they are. */
 #define MOY_FILE_NAME_MAX      255

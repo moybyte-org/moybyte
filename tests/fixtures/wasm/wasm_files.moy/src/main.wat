@@ -22,7 +22,7 @@
   (import "moy" "read" (func $read (param i32 i32 i32 i32 i32) (result i32)))
   (import "moy" "write" (func $write (param i32 i32 i32 i32) (result i32)))
   (import "moy" "erase" (func $erase (param i32 i32) (result i32)))
-  (import "moy" "list" (func $list (param i32 i32 i32 i32 i32) (result i32)))
+  (import "moy" "list_files" (func $list (param i32 i32 i32 i32 i32) (result i32)))
   (import "moy" "pmem" (func $pmem (param i32 i32 i32) (result i32)))
   (import "moy" "cls" (func $cls (param i32)))
   (import "moy" "print" (func $print (param i32 i32 i32 i32 i32)))

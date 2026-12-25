@@ -588,10 +588,7 @@ print(str(W) + ' BY ' + str(H), 44, 56, 7)
 How wide (W) and how tall (H) the screen is. W // 2 is the middle across.
 Python: these are the numbers of the screen the cart draws on: 320 by 240 for a game.
 
-## list
-<!-- also=list_files -->
-Python: the verb is list_files, because list is Python's own.
-Lua: the verb is list.
+## list_files
 Arg: prefix -- only paths that start with this
 
 ## _layout

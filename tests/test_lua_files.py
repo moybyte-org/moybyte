@@ -39,9 +39,9 @@ function _init()
     assert(write("saves/tmp", "t") == 0)
     assert(erase("saves/tmp") == 0 and erase("saves/tmp") == -1)
     assert(erase("readme.txt") == -1)
-    same(list("saves/"), {"saves/Case", "saves/bin", "saves/case", "saves/slot1"})
+    same(list_files("saves/"), {"saves/Case", "saves/bin", "saves/case", "saves/slot1"})
     local seen = {}
-    for _, p in ipairs(list()) do seen[p] = true end
+    for _, p in ipairs(list_files()) do seen[p] = true end
     assert(seen["main.lua"] and seen["readme.txt"] and seen["saves/slot1"])
     assert(write("saves/run", "1") == 0)
     pmem(0, 1)
@@ -52,7 +52,7 @@ function _init()
     assert(read("options.cfg") == "volume=9")
     assert(erase("options.cfg") == 0 and read("options.cfg") == "volume=5",
            "the shipped file answers again")
-    same(list("saves/"), {"saves/Case", "saves/bin", "saves/case", "saves/run",
+    same(list_files("saves/"), {"saves/Case", "saves/bin", "saves/case", "saves/run",
                           "saves/slot1"})
     pmem(0, 2)
   end
@@ -142,8 +142,8 @@ def run(path, src):
     moycore.close()
 
 run(PATH, 'R = write("saves/a", "one") .. write("x", "y") .. read("readme.txt", 4, 2)')
-run(PATH, 'R = read("saves/a") .. table.concat(list("saves/"), ",") .. erase("saves/a")'
-          ' .. #list("saves/")')
+run(PATH, 'R = read("saves/a") .. table.concat(list_files("saves/"), ",") .. erase("saves/a")'
+          ' .. #list_files("saves/")')
 '''
 
 

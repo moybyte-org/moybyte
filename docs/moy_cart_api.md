@@ -119,7 +119,7 @@ the world moves its actors after `_update` and then calls them, before
 
 A cart can be **Lua instead of Python**: set `"runtime": "lua"` and
 `"main": "main.lua"` in `manifest.json`. **Every call in this document is valid
-verbatim in both languages** (but `list_files`, below) — `spr(1, x, y)`, `btn("left")`, `cfg("speed", 2)`,
+verbatim in both languages** — `spr(1, x, y)`, `btn("left")`, `cfg("speed", 2)`,
 `pmem`, `quit()`, `textmode()` — because the Lua globals *are* the same console
 API (the device bridges them natively; hot sprites append to the same batch the
 Python path uses). Same lifecycle too: define `_init` / `_update(dt)` / `_draw`
@@ -1233,7 +1233,7 @@ and the four verbs reach the cart's own folder and what it wrote.
 | `read(name, offset=0, n=None)` | the bytes of the cart's file `name` from `offset`, at most `n`: the written copy of a writable path first, else the file the cart shipped. Python answers `bytes`, Lua a string; `b""`/`""` for anything absent |
 | `write(path, data)` | replace the whole file at a declared `path` (at most 64 bytes) with `data` (bytes or text, at most 1 MiB), kept when it returns: `0`, `-1` not declared, `-2` no room or too big, `-3` the storage failed |
 | `erase(path)` | remove the written copy, so `read` answers the shipped file again: `0`, or `-1` when there was none |
-| `list(prefix="")` | every path of the cart's files, shipped and written, that begins with `prefix`, in bytewise order. **In Python it is `list_files`**: `list` is Python's own, which carts call |
+| `list_files(prefix="")` | every path of the cart's files, shipped and written, that begins with `prefix`, in bytewise order |
 
 The written files live in the cart's private folder (`apps/<id>/` beside the
 carts store, `runtime/carts/cart_files.py`), outside its own: an update keeps

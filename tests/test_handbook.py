@@ -138,7 +138,7 @@ def test_a_verb_page_leads_with_its_example_and_says_what_the_doc_says():
     assert st["h"] == "circ(cx, cy, r, c)"
     assert st["c"].startswith("cls(1)") and st["pic"] == 1
     assert st["p"].startswith("filled circle\n\n")         # the doc's words, then the example's
-    assert BOOK.verb("mset") == "v.mget" and BOOK.verb("list_files") == "v.list"
+    assert BOOK.verb("mset") == "v.mget" and BOOK.verb("list_files") == "v.list_files"
     assert BOOK.verb("prefs") == "v.prefs.get" and BOOK.verb("x") is None
 
 

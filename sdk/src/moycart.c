@@ -840,13 +840,19 @@ int32_t moy_erase(const char *path, int32_t path_len) {
     return moy_game_erase(path, (size_t)path_len);
 }
 
-int32_t moy_list(const char *prefix, int32_t prefix_len, int32_t index, char *dst,
-                 int32_t dst_len) {
+int32_t moy_list_files(const char *prefix, int32_t prefix_len, int32_t index, char *dst,
+                       int32_t dst_len) {
     if (prefix_len < 0 || index < 0 || dst_len < 0) {
         return -1;
     }
     return moy_game_list(prefix, (size_t)prefix_len, (uint32_t)index, dst_len > 0 ? dst : NULL,
                          (size_t)dst_len);
+}
+
+// Its name before moy-spec's format level 6.
+int32_t moy_list(const char *prefix, int32_t prefix_len, int32_t index, char *dst,
+                 int32_t dst_len) {
+    return moy_list_files(prefix, prefix_len, index, dst, dst_len);
 }
 
 // The hooks, each 0 where the cart defines none.

@@ -71,7 +71,7 @@ static void round_trip(void) {
     files_got[0] = moy_write("notes/a.txt", 11, "hello", 5);
     files_got[1] = moy_read("notes/a.txt", 11, 1, got, sizeof got);
     files_got[2] = files_got[1] > 0 ? got[0] : 0;
-    files_got[3] = moy_list("notes/", 6, 0, name, sizeof name);
+    files_got[3] = moy_list_files("notes/", 6, 0, name, sizeof name);
     files_got[4] = moy_erase("notes/a.txt", 11);
     files_got[5] = moy_read("map.moymap", 10, 0, 0, 0) > 0;
 }

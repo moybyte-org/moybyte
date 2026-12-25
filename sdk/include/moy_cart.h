@@ -62,7 +62,7 @@ MOY_IMPORT(print) void moy_print(const char *s, int32_t len, int32_t x, int32_t 
 /* camera() is moy_camera(0, 0, 0); the previous offset is written at out as
  * two int32 unless out is 0. */
 MOY_IMPORT(camera) void moy_camera(int32_t x, int32_t y, int32_t *out);
-MOY_IMPORT(clip) void moy_clip(int32_t x, int32_t y, int32_t w, int32_t h); /* clip() is (0, 0, W, H) */
+MOY_IMPORT(clip) void moy_clip(int32_t x, int32_t y, int32_t w, int32_t h); /* clip() is the target's whole size */
 /* p 1 is the screen palette; c0 < 0 is pal() and resets both palettes. */
 MOY_IMPORT(pal) void moy_pal(int32_t c0, int32_t c1, int32_t p);
 MOY_IMPORT(palt) void moy_palt(int32_t c, int32_t on);         /* c < 0 is palt(): reset */
@@ -183,6 +183,9 @@ MOY_IMPORT(erase) int32_t moy_erase(const char *path, int32_t path_len);
 /* The index-th path, from 0 in bytewise order, of the cart's files beginning
  * with prefix -- shipped and written, each once -- into dst, at most dst_len
  * bytes; its whole length, or -1 past the last. */
+MOY_IMPORT(list_files) int32_t moy_list_files(const char *prefix, int32_t prefix_len, int32_t index,
+                                              char *dst, int32_t dst_len);
+/* moy_list_files under its name before format level 6. */
 MOY_IMPORT(list) int32_t moy_list(const char *prefix, int32_t prefix_len, int32_t index,
                                   char *dst, int32_t dst_len);
 

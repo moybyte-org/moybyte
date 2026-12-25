@@ -501,9 +501,7 @@ def _verbs():
 
     # The cart's files (moy-spec SPEC.md 9.1): `files` is the run's
     # moycore.CartFiles (native/moycore/moycore_files.h); with none, a host
-    # with no store's answers. The
-    # listing is `list_files` here: `list` is Python's own, which carts call
-    # (PY_RENAMED in tests/test_cart_api_unified.py).
+    # with no store's answers.
     def read(name, offset=0, n=None):
         return files.read(name, offset, -1 if n is None else n) if files is not None else b""
 

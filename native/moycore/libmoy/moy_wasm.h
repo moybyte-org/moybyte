@@ -91,8 +91,8 @@ extern "C" {
 #define MOY_WASM_LAYERS 8
 #endif
 
-/* The longest file name `read` and `list` and key `cfg` accept, in bytes. A
- * longer one reads as absent. The cart's files' limits and answers are the
+/* The longest file name `read` and `list_files` and key `cfg` accept, in
+ * bytes. A longer one reads as absent. The cart's files' limits and answers are the
  * Lua binding's too (moy.h's MOY_FILE_PATH_MAX and the rest). */
 #define MOY_WASM_NAME_MAX     MOY_FILE_NAME_MAX
 #define MOY_WASM_PATH_MAX     MOY_FILE_PATH_MAX
