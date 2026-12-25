@@ -1648,6 +1648,7 @@ class BlockEditorUI:
             return True
         except Exception as exc:  # noqa: BLE001
             self.blk_status = "CAN'T SAVE"
+            ws.run.project.save_failed = True
             print("Moybyte save blocks failed:", self._err_text(exc))
             return False
 

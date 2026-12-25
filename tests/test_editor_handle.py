@@ -317,6 +317,25 @@ def test_a_soft_save_refuses_a_document_the_mode_cannot_parse(tmp_path):
     assert moy_carts.load_file("music", "cfg", ws.carts_root) == '{"a": '
 
 
+def test_an_idle_save_the_store_refused_waits_out_its_window(tmp_path, monkeypatch):
+    from ws_helpers import hold_ticks
+    now = [1000000]
+    hold_ticks(monkeypatch, now)
+    ws = build_ws(tmp_path)
+    ed = _handle(ws, "cfg", kind="docs")
+    ed.key(ord("a"))
+    tries = []
+    with monkeypatch.context() as m:
+        m.setattr(ed._files, "save", lambda *a: (tries.append(now[0]), (None, "no space"))[1])
+        for _ in range(100):
+            now[0] += 100
+            ed.tick()
+    assert len(tries) == 10000 // editor_handle.AUTOSAVE_MS
+    now[0] += editor_handle.AUTOSAVE_MS
+    ed.tick()
+    assert not ed.dirty() and moy_carts.load_file("docs", "cfg", ws.carts_root) == "a"
+
+
 def test_a_valid_document_clears_the_badge(tmp_path):
     ws = build_ws(tmp_path)
     ed = _handle(ws, "cfg", kind="music", mode=text_modes.JSON)

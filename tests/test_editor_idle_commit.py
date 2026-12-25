@@ -8,9 +8,12 @@ still working, and that the hard exit paths (test_autosave_exit) keep theirs.
 
 Driven through the same shared console the device runs."""
 
+import pytest
+
 from runtime.history_router import DRAW_TABS
 from runtime.ticks import _ticks_ms
 from ws_helpers import build_ws as _ws
+from ws_helpers import hold_ticks
 
 
 def _editable(ws):
@@ -410,3 +413,144 @@ def test_the_ota_reboot_commits_an_open_editor_first(tmp_path):
     assert ws.updater.reset_called is True
     sheet = SpriteSheet.from_hex(moy_carts.load(path)["sprites"])
     assert sheet.tget(0, 0, 0) == 13
+
+
+# -- a commit the store refuses ----------------------------------------------
+
+def _edit_code(ws):
+    ws.text.set_menu_view("code")
+    ws.editor.set_text("def _draw():\n    cls(9)\n")
+    ws.editor.dirty = True
+    return lambda cart: "cls(9)" in cart["src"]
+
+
+def _edit_sprites(ws):
+    _paint_a_pixel(ws)
+    ws.sheet.dirty = True
+    want = ws.sheet.to_hex()
+    return lambda cart: cart["sprites"] == want
+
+
+def _edit_flags(ws):
+    ws.text.open_paint()
+    ws.run.project.flags[3] = 5
+    ws.run.project.flags_dirty = True
+    return lambda cart: bytes.fromhex(cart["flags"])[3] == 5
+
+
+def _edit_map(ws):
+    ws.text.open_map()
+    ws.run.project.tilemap.mset(0, 0, 4)
+    want = ws.run.project.tilemap.to_hex()
+    return lambda cart: cart["map"] == want
+
+
+def _edit_config(ws):
+    ws.text.set_menu_view("cards")
+    ws.run.project.config["fps"] = 12
+    return lambda cart: cart["cfg"]["fps"] == 12
+
+
+REFUSED = {"code": (_edit_code, "save_code"), "sprites": (_edit_sprites, "save_sprites"),
+           "flags": (_edit_flags, "save_flags"), "map": (_edit_map, "save_map"),
+           "config": (_edit_config, "save_config")}
+
+
+@pytest.mark.parametrize("what", REFUSED)
+def test_a_commit_the_store_refused_is_tried_again_and_not_every_frame(tmp_path, monkeypatch, what):
+    """Each try waits twice as long as the one before, a minute at the most,
+    the error it left goes with the one that lands, and a key after one that
+    failed has the tab's own wait."""
+    from runtime import moy_carts
+    now = [1000000]
+    hold_ticks(monkeypatch, now)
+    ws = _ws(tmp_path)
+    path = _editable(ws)
+    edit, verb = REFUSED[what]
+    saved = edit(ws)
+    h = ws.history
+    real, tries = getattr(ws.carts_store, verb), []
+
+    def refused(*a, **k):
+        tries.append(now[0])
+        raise OSError(28, "no space")
+
+    monkeypatch.setattr(ws.carts_store, verb, refused)
+    h.edit_ms = now[0]
+    for _ in range(160):                    # three minutes
+        now[0] += 1000
+        h.idle_tick()
+    quiet = _quiet_ms(ws) // 1000
+    gaps = [(b - a) // 1000 for a, b in zip(tries, tries[1:])]
+    assert gaps[:3] == [2 * quiet, 4 * quiet, 8 * quiet][:len(gaps[:3])] and len(gaps) >= 3, gaps
+    assert max(gaps) <= 60
+    assert "Can't save" in ws.cart_error
+    h.edit_ms = now[0] + 1                  # a key: the tab's own wait
+    now[0] += 1 + quiet * 1000
+    n = len(tries)
+    h.idle_tick()
+    assert len(tries) == n + 1
+    monkeypatch.setattr(ws.carts_store, verb, real)
+    now[0] += 61000
+    h.idle_tick()
+    assert saved(moy_carts.load(path))
+    assert ws.cart_error is None and h.edit_ms is None
+    n = len(tries)
+    now[0] += 61000
+    h.idle_tick()
+    assert len(tries) == n
+
+
+def test_a_check_with_no_memory_left_is_made_again(tmp_path, monkeypatch):
+    from runtime import moy_carts
+    now = [1000000]
+    hold_ticks(monkeypatch, now)
+    ws = _ws(tmp_path)
+    path = _editable(ws)
+    saved = _edit_code(ws)
+
+    def full(cart, src):
+        raise MemoryError
+
+    with monkeypatch.context() as m:
+        m.setattr(ws.carts_store, "runtime_compile_check", full)
+        _go_idle(ws)
+    assert not saved(moy_carts.load(path)) and ws.editor.dirty
+    now[0] += 1000
+    ws.history.idle_tick()
+    assert ws.editor.dirty, "the next frame tries nothing"
+    now[0] += 2 * _quiet_ms(ws)
+    ws.history.idle_tick()
+    assert saved(moy_carts.load(path)) and ws.history.edit_ms is None
+
+
+def test_source_that_does_not_parse_waits_for_a_key(tmp_path, monkeypatch):
+    ws = _ws(tmp_path)
+    _editable(ws)
+    ws.text.set_menu_view("code")
+    ws.editor.set_text("def _draw(:\n")
+    ws.editor.dirty = True
+    _go_idle(ws)
+    assert ws.history.edit_ms is None and ws.cart_error is None
+
+
+def test_a_theme_the_store_refused_is_written_later(tmp_path, monkeypatch):
+    now = [1000000]
+    hold_ticks(monkeypatch, now)
+    ws = _ws(tmp_path)
+    assert ws.look.edit_file()
+    ws.input.begin_frame()
+    ws.frame(1 / 30)
+    doc = ws.editor_app.theme
+    doc.ed.set_text(doc.ed.text() + "\n")
+    doc.ed.dirty = True
+    with monkeypatch.context() as m:
+        m.setattr(ws.look, "file_write", lambda *a: "no space")
+        _go_idle(ws)
+    assert not doc.clean()
+    now[0] += 1000
+    ws.history.idle_tick()
+    assert not doc.clean(), "the next frame tries nothing"
+    now[0] += 2 * _quiet_ms(ws)
+    ws.history.idle_tick()
+    assert doc.clean() and ws.history.edit_ms is None

@@ -148,6 +148,8 @@ class ProjectStore:
         self._scenes = None           # Scenes (#85), the placed-actor scenes: `scenes`
         self._world_later = False     # the three built at the first read of one
         self.flags_dirty = False      # a toggle not yet saved (with the sheet)
+        self.config_owed = False      # the cart's config is not on its storage yet
+        self.save_failed = False      # a commit its storage refused (`HistoryRouter.idle_tick`)
         self.images = None            # {name: .moyimg text} for the open cart (#63);
                                       # make_api decodes each lazily via image(name)
         self._pmem = None             # Pmem (persistent cart store): `pmem`
@@ -720,8 +722,12 @@ class ProjectStore:
             try:
                 ws.with_sd(lambda: ws.carts_store.save_config(self.cart))
             except Exception as exc:  # noqa: BLE001
-                print("Moybyte save failed:", exc)
+                txt = _err_text(exc)
+                self.save_failed = self.config_owed = True
+                ws.cart_error = "Can't save the settings: " + txt
+                print("Moybyte save failed:", txt)
                 return
+            self.config_owed = False
             # #111: drain the CONFIG History's op batch into the journal line
             # (fine-grained cross-boundary undo), then re-baseline (clear) -- the
             # same clean-boundary contract commit_sprites documents (in-RAM undo
@@ -866,6 +872,7 @@ class ProjectStore:
             return True
         except Exception as exc:  # noqa: BLE001
             txt = _err_text(exc)
+            self.save_failed = True
             ws.cart_error = "Can't save: " + txt
             print("Moybyte save code failed:", txt)
             return False
@@ -890,7 +897,8 @@ class ProjectStore:
             if clean is not None:
                 clean.dirty = False
             ops = hist.flush() if hist is not None else None
-            self._journal(rel, payload, ops=ops)
+            if rel is not None:
+                self._journal(rel, payload, ops=ops)
             if hist is not None:
                 hist.clear()
             if award:
@@ -898,6 +906,7 @@ class ProjectStore:
             return True
         except Exception as exc:  # noqa: BLE001
             txt = _err_text(exc)
+            self.save_failed = True
             ws.cart_error = "Can't save " + what + ": " + txt
             print("Moybyte save " + what + " failed:", txt)
             return False
@@ -916,8 +925,7 @@ class ProjectStore:
         if self.flags_dirty and self.flags is not None:
             # A sprite's flags (the Sprite pane's toggles) ride the sheet's
             # commit: they are the sprites' own data.
-            self.flags_dirty = False
-            self.commit_flags()
+            self.flags_dirty = not self.commit_flags()
 
     def commit_flags(self):
         """Persist the tile flags (SPEC.md 3.5) to the cart's flags file:
@@ -926,8 +934,9 @@ class ProjectStore:
         cart = self.cart
         flags = self.flags
         if self.read_only or flags is None or not (cart and cart.get("path")):
-            return
-        ws.with_sd(lambda: ws.carts_store.save_flags(cart, flags))
+            return True
+        return self._commit_asset("sprites' flags", None, None,
+                                  lambda: ws.carts_store.save_flags(cart, flags), None)
 
     def commit_map(self):
         """Persist the cart's tilemap to map.moymap (#32). The running cart
