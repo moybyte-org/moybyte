@@ -77,6 +77,7 @@ class JuniorMap:
         self.j = j
         self.ws = j.ws
         self.stamp = BRICK          # a tile, a kind's tag, or K.ERASE
+        self.last = BRICK           # the stamp the eraser took the place of
         self.drawer = K.GROUND      # the open drawer
         self.first = 0              # the open drawer's first stamp shown
         self.show_me = False        # the kinds laid over the page

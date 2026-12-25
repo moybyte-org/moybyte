@@ -461,7 +461,6 @@ class Small(PageHost, Layer):
         self._says = self._said = None      # Moy's banner, and as last drawn
         self._asked = False         # Moy asked for by a key, till the next one
         self._saying = None         # the one a finger went down on
-        self._stamp = K.ERASE       # the stamp the eraser took the place of
         self._beat = [0, 0]         # the keys' beat: (its chord's row or its drum's, which)
         self.near = False           # the Map's cells larger
         self._akey = None           # (target, when): A down on the tray's stamp
@@ -546,9 +545,7 @@ class Small(PageHost, Layer):
         self._ss = None
         j.look(ws.sys_canvas, th)
         self._look = (ws.look.look_gen, _ui.hint_kind(), j.words)
-        can_u, can_r = ws.history.can_both()
-        can_u = can_u or any(e[0] != "rules" for e in j._done)
-        can_r = can_r or any(e[0] != "rules" for e in j._undone)
+        can_u, can_r = j.can_undo(), j.can_undo(True)
         p = j.pick
         view = "more" if self.sheet_ == "more" else "ask" if self.sheet_ or p is not None and p["kind"] == "delete" \
             else "pick" if p is not None else j.tab
@@ -1358,8 +1355,6 @@ class Small(PageHost, Layer):
         m = j.mapview()
         th = j.th
         erase = m.stamp == K.ERASE
-        if not erase:
-            self._stamp = m.stamp
         for key, name, lit in (("eye", "show", m.show_me), ("stamp -1", "eraser", erase)):
             self._put(key, lit, self._art_of(name, j.plate(lit)[2]),
                       j.plate(lit)[0])
@@ -1798,22 +1793,8 @@ class Small(PageHost, Layer):
         ch = getattr(i, "typed", 0) | 0x20
         if i.any_pressed() or ch != 0x20:
             self._asked = i.pressed("y") or ch == 0x6D
-        if i.pressed("y") or ch == 0x6D:            # M: Moy
-            j.keys = True
-            self.take(("moy",))
-        elif j.tab == "music" and j.pick is None and (i.pressed("x") or ch == 0x68):       # H: Hear
-            self.take(("hear",))
-        elif j.tab == "map" and j.pick is None and i.pressed("x"):
-            m = j.mapview()
-            self.take(("stamp", self._stamp if m.stamp == K.ERASE else K.ERASE))
-        elif j.tab == "paint" and j.pick is None and i.pressed("x"):
-            j.paintview().next_tool()
-            self.ws.mark_dirty()
-        elif ch == 0x7A:                            # Z
-            if s.can_undo:
-                self.take(("undo", False))
-        elif ch == 0x70:                            # P
-            self.take(("play",))
+        if j.page_keys(i, self.take):
+            pass
         elif i.pressed("b") or i.pressed("stop"):
             j.keys = True
             self.back()

@@ -135,10 +135,11 @@ _FOOT = (0, 6, 9, 11)
 
 # The hint strip after a key or pad press, along Junior's foot.
 _PAD_HINTS = ("confirm", "Pick", "back", "Back", "change", "Tile", "scroll", "Rule")
-_PAD_HINTS_MOY = _PAD_HINTS + ("more", "Hint")     # where Moy has a hint to give
-# Paint's: on the picture, and on the tools, colours and drawers round it.
-_PAINT_HINTS = ("confirm", "Paint", "back", "Tools", "more", "Pictures")
-_TOOL_HINTS = ("confirm", "Pick", "back", "Picture", "more", "Pictures")
+_MOY_HINT = ("more", "Hint")        # where Moy has a hint to give
+# Paint's and the Map's: on the grid, and on what stands round it.
+_GRID_HINTS = {"paint": (("confirm", "Paint", "back", "Tools"),
+                         ("confirm", "Pick", "back", "Picture")),
+               "map": (("confirm", "Stamp", "back", "Stamps"), ("confirm", "Pick", "back", "Map"))}
 HINT_H = 24
 # The pill's line under keys: the key that gives the game the keys.
 _PLAY_KEYS = ("confirm", "the game to play it")
@@ -214,7 +215,6 @@ class Junior:
         self._home = None           # the target an open picker gives the focus back to
         self._picking = False       # a picker was open when last drawn
         self._entered = False       # another tab opened: the keys start on its page
-        self._seek_pic = False      # Paint's Y: the next draw puts the focus on its stamp
         self.flash = None           # (page, strip, until): what Undo brought back
         self.restarted = 0          # when an edit last restarted the level
         self._press = None          # (target, its rect, when) of a press not yet released
@@ -833,7 +833,10 @@ class Junior:
                 self.play_level(got[1] - 1)
             return
         if kind == "stamp":
-            self.mapview().stamp = t[1]
+            m = self.mapview()
+            if m.stamp != K.ERASE:
+                m.last = m.stamp
+            m.stamp = t[1]
             return
         if kind == "grid":
             if self.tab == "map":
@@ -1234,23 +1237,72 @@ class Junior:
 
     def back(self):
         """B, and Esc as the console's back (`EditorDesk.back`): the open
-        picker closes; on Paint the keys go between the picture and its
-        tools. True where it did either."""
-        pv = self._paint
+        picker closes; else the keys go between Paint's picture and its
+        tools, the Map's grid and its stamps, and on the others up, to whose
+        rules and then the page's tab, and never out of Junior. False where
+        the keys are not in use."""
         if self.pick is not None:
             self.pick = None
-        elif self.keys and self.tab == "paint" and self._rows:
-            if pv is None or not pv.drawing:
-                self._focus_on(self.paintview().tool_target() if self._on_grid() else ("grid",))
+        elif not self.keys or not self._rows:
+            return False
+        else:
+            r, c = self._at_focus()
+            on = self._rows[r][c][1]
+            home = ("tab", self.tab)
+            if self.tab == "paint":
+                if not self.paintview().drawing:
+                    self._focus_on(self.paintview().tool_target() if on == ("grid",)
+                                   else ("grid",))
+            elif self.tab == "map":
+                m = self.mapview()
+                if on != ("grid",):
+                    self._focus_on(("grid",))
+                elif not self._focus_on(("stamp", m.stamp)):
+                    self._focus_on(("drawer", m.drawer))
+            elif on != home:
+                self._focus_on(("page", self._page())
+                               if self.tab == "rules" and on[0] not in ("page", "tab") else home)
+        self.ws.mark_dirty()
+        return True
+
+    def page_keys(self, i, take):
+        """The keys that mean one thing on every page of both Juniors
+        (docs/design/junior_small_2026-12.md section 5), each a target handed
+        to `take`: M and a pad's Y are Moy, Z undoes, P plays, H and X hear
+        the song, X the Map's eraser and Paint's next tool. Whether one was
+        pressed."""
+        ch = getattr(i, "typed", 0) | 0x20
+        x = i.pressed("x")
+        on = self.tab if self.pick is None else None
+        if i.pressed("y") or ch == 0x6D:
+            self.keys = True
+            take(("moy",))
+        elif on == "music" and (x or ch == 0x68):
+            take(("hear",))
+        elif on == "map" and x:
+            m = self.mapview()
+            take(("stamp", m.last if m.stamp == K.ERASE else K.ERASE))
+        elif on == "paint" and x:
+            self.paintview().next_tool()
+        elif ch == 0x7A:
+            if self.can_undo():
+                take(("undo", False))
+        elif ch == 0x70:
+            take(("play",))
         else:
             return False
         self.ws.mark_dirty()
         return True
 
+    def can_undo(self, redo=False):
+        """Whether Undo (`redo`: Redo) has a step."""
+        return self.ws.history.can_both()[redo] \
+            or any(e[0] != "rules" for e in (self._undone if redo else self._done))
+
     def handle_input(self, i):
         """The arrows move the focus (`_step`), on a page's grid its cell
-        (held, it runs on), A or Enter picks, B or Esc goes back, the more
-        key (M, a pad's Y) follows Moy's hint (`follow_hint`)."""
+        (held, it runs on), A or Enter picks, B or Esc goes back; the rest
+        are `page_keys`."""
         pv = self._paint
         if pv is not None and pv.drawing:
             # A down on the picture: a stroke, over the pixels the arrows cross
@@ -1273,16 +1325,7 @@ class Junior:
             self.tap(ak[0])
             self.ws.mark_dirty()
             return True
-        if i.pressed("y") or getattr(i, "typed", 0) in (0x6D, 0x4D):
-            if self._painting():
-                self._pictures_asked()
-                return True
-            if self._hinted():
-                self._hint_asked()
-                return True
-        if self._painting() and i.pressed("x"):
-            self.paintview().next_tool()
-            self.ws.mark_dirty()
+        if self.page_keys(i, self.tap):
             return True
         if self.keys and self._grid_keys(i):
             return True
@@ -1342,20 +1385,6 @@ class Junior:
             return False
         r, c = self._at_focus()
         return self._rows[r][c][1] == ("grid",)
-
-    def _painting(self):
-        """Whether the keys are on the Paint page, not on the rail beside it."""
-        return self.keys and self.pick is None and self.tab == "paint" and self.focus[0] > 0
-
-    def _pictures_asked(self):
-        """Paint's Y: the focus on the painted picture's stamp, its drawer open."""
-        pv = self.paintview()
-        if not any(t == ("pic", pv.pic) for _r, t in self._targets):
-            k = self.kinds()
-            pv.drawer = k.kind_of(pv.pic)
-            pv.first = k.drawer(pv.drawer, True).index(pv.pic)
-        self._seek_pic = True
-        self.ws.mark_dirty()
 
     def _pen_up(self):
         """The keys' stroke on the picture let go, one step of Undo."""
@@ -1445,11 +1474,8 @@ class Junior:
         picking = self.pick is not None
         was, self._picking = self._picking, picking
         entered, self._entered = self._entered, False
-        seek, self._seek_pic = self._seek_pic, False
         if not self.keys:
             return
-        if seek:
-            self._focus_on(("pic", self.paintview().pic))
         if picking and not was:
             self.focus = (1, 0)
             if not self._to_spot():
@@ -1528,10 +1554,9 @@ class Junior:
                      self.plate(on)[1], 2 * u)
             self.pic(cv, glyph, r, self.plate(on)[2])
             self._target(r, ("tab", key), rail)
-        can_u, can_r = self.ws.history.can_both()
-        can_u = can_u or any(e[0] != "rules" for e in self._done)
-        can_r = can_r or any(e[0] != "rules" for e in self._undone)
-        for n, (glyph, live, redo) in enumerate((("undo", can_u, False), ("redo", can_r, True))):
+        for n, glyph in enumerate(("undo", "redo")):
+            redo = n == 1
+            live = self.can_undo(redo)
             r = (x0 + 12 * u, y0 + H - (HIST_PITCH * (2 - n) + 4) * u, tab, HIST_H * u)
             cv.rrect(r[0], r[1], r[2], r[3], 14 * u, th["surface_alt"], th["border"], 2 * u)
             self.pic(cv, glyph, r, th["ink"] if live else th["ink_dim"])
@@ -1595,9 +1620,11 @@ class Junior:
 
     def _key_hints(self):
         """The hint strip's items for where the focus is."""
-        if self._painting():
-            return _PAINT_HINTS if self._on_grid() else _TOOL_HINTS
-        return _PAD_HINTS_MOY if self._hinted() else _PAD_HINTS
+        if self.keys and self.pick is None and self.focus[0] > 0 and self.tab in _GRID_HINTS:
+            got = _GRID_HINTS[self.tab][not self._on_grid()]
+        else:
+            got = _PAD_HINTS
+        return got + _MOY_HINT if self._hinted() else got
 
     def _target(self, r, t, row=None):
         self._targets.append((r, t))

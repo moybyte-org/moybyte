@@ -2173,7 +2173,7 @@ def _stroke(ws, drv, *names):
 
 def test_the_keys_alone_paint_a_sprite_and_take_its_colours_away(jpaint):
     """README "Paint by keys": the arrows move the pixel, A paints it and held draws a line, B is the tools
-    and back, Y the pictures, X the next tool."""
+    and back, X the next tool."""
     ws, drv = jpaint
     j = _j(ws)
     pv = j.paintview()
@@ -2209,9 +2209,12 @@ def test_the_keys_alone_paint_a_sprite_and_take_its_colours_away(jpaint):
     assert _walk(ws, drv, *["right"] * 6)[0] == "swatch"
     assert _walk(ws, drv, "right", "a")[0] == "swatch" and pv.tool == "pen"
     assert _walk(ws, drv, "left", "left") == ("grid",)
-    drv.type_char(ord("m"))
-    _frames(ws, drv, 2)
-    assert _walk(ws, drv) == ("pic", pv.pic)
+    # and past its foot the drawers, then their pictures
+    for _ in range(8):
+        if j._on_grid():
+            _walk(ws, drv, "down")
+    assert _walk(ws, drv)[0] == "drawer" and _walk(ws, drv, "down")[0] == "pic"
+    j._focus_on(("pic", pv.pic))
     assert _walk(ws, drv, "right", "a")[0] == "pic" and pv.pic == "coin"
     assert _walk(ws, drv, "b") == ("grid",)
 
@@ -3070,6 +3073,73 @@ def test_the_more_key_follows_the_hint_and_the_focus_lands_on_the_step(junior, k
     assert (j.tab, j.page) == ("rules", "moy") and j.keys
     assert j._rows[j.focus[0]][j.focus[1]][1] == _pointed(j) == ("rule", -1, -1)
     _shot(ws, "hint-keys")
+
+
+def test_b_goes_up_or_across_on_every_page_and_never_leaves(junior):
+    ws, drv = junior
+    j = _j(ws)
+    _restart(ws, drv, 3)
+    drv.press("down")
+    _frames(ws, drv, 2)
+
+    def on():
+        return j._rows[j.focus[0]][j.focus[1]][1]
+
+    def back():
+        drv.press("b")
+        _frames(ws, drv, 2)
+        return on()
+    j._focus_on(("add", 0, -1))
+    assert back() == ("page", "moy")
+    assert [back(), back()] == [("tab", "rules")] * 2
+    assert ws.wm.input_kind() == "menu", "the Editor's window still has the keys"
+    j.tap(("tab", "map"))
+    _frames(ws, drv, 2)
+    j._focus_on(("grid",))
+    assert back() == ("stamp", j.mapview().stamp)
+    assert back() == ("grid",)
+    j.tap(("tab", "music"))
+    _frames(ws, drv, 2)
+    j._focus_on(("hear",))
+    assert back() == ("tab", "music")
+
+
+def test_the_letters_do_on_the_big_page_what_they_do_on_the_small(junior):
+    """`Junior.page_keys`: X the Map's eraser and back, Z undoes a picture's
+    pixel, H hears the song, P plays."""
+    ws, drv = junior
+    j = _j(ws)
+
+    class _Pad:
+        def __init__(self, name="", typed=0):
+            self.typed = typed
+            self.pressed = lambda n: n == name
+            self.held = lambda n: False
+    j.tap(("tab", "map"))
+    _frames(ws, drv, 2)
+    was = j.mapview().stamp
+    j.handle_input(_Pad("x"))
+    assert j.mapview().stamp == K.ERASE
+    j.handle_input(_Pad("x"))
+    assert j.mapview().stamp == was
+    j.tap(("tab", "paint"))
+    _frames(ws, drv, 2)
+    tool = j.paintview().tool
+    j.handle_input(_Pad("x"))
+    assert j.paintview().tool != tool
+    j.paintview().tool = "pen"
+    n = len(j._done)
+    j.paintview().pen_down()
+    j._pen_up()
+    assert len(j._done) == n + 1
+    j.handle_input(_Pad(typed=ord("z")))
+    assert len(j._done) == n
+    j.tap(("tab", "music"))
+    _frames(ws, drv, 2)
+    j.handle_input(_Pad(typed=ord("h")))
+    assert j.musicview().heard
+    j.handle_input(_Pad(typed=ord("h")))
+    assert not j.musicview().heard
 
 
 def test_the_bubbles_x_hides_the_levels_hints_and_a_tap_on_moy_brings_them_back(junior):
