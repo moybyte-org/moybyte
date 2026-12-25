@@ -430,7 +430,6 @@ class EditorApp:
         """Grow: the manifest's `editor` field "grown", the cart open in the
         full Editor where Junior was (`Junior.grown_at`): on Blocks at the
         rule last touched, or from Music on the Music tab with the song."""
-        ws = self.ws
         path = self._path()
         if path is None or not self.junior:
             return
