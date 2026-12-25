@@ -386,6 +386,14 @@ DONE = _thread.allocate_lock()
 DONE.acquire()
 
 
+def _no_idle_collect():
+    """The console's own collection of a stale heap off (`Workstation.
+    heap_tidy`): in a window that counts bytes it gives back 32 KB at once,
+    which hides what the frames before it made."""
+    import console
+    console.HEAP_STALE = 1 << 30
+
+
 def _frames(loop, ms, held, least=0):
     """What each loop frame allocates, over `ms` and at least `least` frames."""
     import fake_machine
@@ -401,6 +409,7 @@ def _frames(loop, ms, held, least=0):
 
 
 def measure(loop):
+    _no_idle_collect()
     import fake_machine
     ws = loop.ws
     for _ in range(30):
@@ -2096,7 +2105,7 @@ def test_an_idle_settings_page_runs_no_handler_and_allocates_nothing(result):
     assert info["settings_idle_calls"] == 0
     # the once-a-second read runs on the wall clock, so a loaded machine's
     # 60 frames can hold several: a frame allocates only where one ran
-    assert all(not b or r for b, r in zip(idle, reads)), (idle, reads)
+    assert all(b <= 0 or r for b, r in zip(idle, reads)), (idle, reads)
     assert sum(reads) < len(idle) // 2, reads
 
 
@@ -2675,6 +2684,7 @@ def _top(ws):
 
 
 def game_pages(loop):
+    _no_idle_collect()
     ws = loop.ws
     for _ in range(30):
         loop.step()
@@ -2794,6 +2804,7 @@ def _pointing(loop, n):
 
 
 def world_play(loop):
+    _no_idle_collect()
     ws = loop.ws
     for _ in range(30):
         loop.step()
