@@ -3,6 +3,9 @@ a switch each under its group's caption, a line saying what it does, and
 what turning it on needs where it needs something. A `uitree` build that
 Settings hosts (`ServicesPage`).
 
+Each row says whether its service runs now, with the memory it holds where
+that is counted; the page reads its rows again as one starts or ends.
+
 Turning SSH on with no console password keeps its switch on and opens
 the Console password page; the rows are read again when the page shows
 after it (`SettingsLayer.pw_gen`, which every save and removal moves). On
@@ -17,12 +20,14 @@ import uitree_app
 import console_services as _svc
 import scheduler as _sched
 import ssh_service as _ssh
+from ticks import _ticks_ms, _ticks_diff
 
 TITLE = "Services"
 EMPTY = "Nothing on this console runs in the background."
 
 s = ui.state(free="", svcs=ui.model(key="id", id="", group="", title="", line="", need="",
-                                    ram="", on=False))
+                                    ram="", on=False, fixed=False))
+LOOK_MS = 1000                  # which services run is read again this often
 
 
 def opened():
@@ -52,9 +57,10 @@ def build():
         ui.empty(TITLE, icon="check", lines=[EMPTY], shown="!svcs")
         ui.label("{free}", wrap="word", shown="free")
         with ui.rows("svcs", group="{.group}"):
-            ui.toggle("{.title}", ".on", on="turn", hint="{.on?Turn off:Turn on}")
-            ui.label("{.line}", wrap="word")
+            ui.toggle("{.title}", ".on", on="turn", hint="{.on?Turn off:Turn on}", shown="!.fixed")
+            ui.label("{.title}", shown=".fixed")
             ui.label("{.ram}", wrap="word", shown=".ram")
+            ui.label("{.line}", wrap="word")
             ui.label("{.need}", wrap="word", shown=".need")
 
 
@@ -66,10 +72,15 @@ class ServicesPage:
         self.sl = sl
         self.ws = sl.ws
         self.seen = -1
+        self.live = self.at = 0
         self.page = uitree_app.hosted_page(build, host, damage, env=sl)
 
     def _gen(self):
-        return self.sl.pw_gen, _sched.BOARD_GEN
+        now = _ticks_ms()
+        if self.seen == -1 or _ticks_diff(now, self.at) >= LOOK_MS:
+            self.at = now
+            self.live = _svc.live(self.ws)
+        return self.sl.pw_gen, _sched.BOARD_GEN, self.live
 
     def open(self):
         self.seen = self._gen()
