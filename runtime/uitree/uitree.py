@@ -1586,7 +1586,7 @@ SCHEMA = {
                  tone="text", swatch="text", sub="text", count="text", mark="text", acts="cond"),
     "button": dict(_C, kind="lit", label="text", icon="text", alone="lit", span="lit", arg="lit",
                    focus="cond", grow="lit", marked="cond", w="int", tone="text", look="lit"),
-    "toggle": dict(_C, label="text", on="action0", focus="cond", hint="text", when="cond", off="lit"),
+    "toggle": dict(_C, label="text", icon="text", on="action0", focus="cond", hint="text", when="cond", off="lit"),
     "slider": dict(_C, label="text", lo="int", hi="int", on="action0", focus="cond", look="lit",
                    icon="text", when="cond", off="lit"),
     "field": dict(_C, label="text", max="lit", on="action0", secret="lit", focus="cond",

@@ -1630,6 +1630,7 @@ static mp_obj_t ui_button(size_t n_args, const mp_obj_t *a) {
     k.app = i16(a[9]);
     k.icon = -1;
     k.trail = 0;
+    k.pic = NULL;
     check(moy_ui_button(&s, box_of(a[2]), mp_obj_get_int(a[3]), mp_obj_get_int(a[4]),
                         mp_obj_get_int(a[5]), &k, mp_obj_get_int(a[8])));
     return mp_const_none;
@@ -1657,6 +1658,7 @@ static mp_obj_t ui_chip(size_t n_args, const mp_obj_t *a) {
     k.app = -1;
     k.icon = -1;
     k.trail = 0;
+    k.pic = NULL;
     check(moy_ui_chip(&s, box_of(a[2]), mp_obj_get_int(a[3]), mp_obj_get_int(a[4]),
                       mp_obj_get_int(a[5]), &k, mp_obj_get_int(a[10])));
     return mp_const_none;

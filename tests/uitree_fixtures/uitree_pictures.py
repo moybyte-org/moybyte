@@ -4,7 +4,7 @@ word an own picture (`own:face:K`) the app draws on a clear ground
 of its tile."""
 import uitree as ui
 
-s = ui.state(face=ui.enum("x", "y", "z", init="x"), log="")
+s = ui.state(face=ui.enum("x", "y", "z", init="x"), log="", on=False)
 ui.labels("FACES", {"x": "own:face:x", "y": "own:face:y", "z": "own:face:z"})
 
 CANVAS = [None]         # the canvas the pictures' layers are made on (the test's glass)
@@ -29,6 +29,8 @@ def took():
 
 ui.hook("opened", opened)
 ui.hook("took", took)
+ui.action("alone", "Alone", lambda: None)
+ui.action("word", "Go", lambda: None)
 
 
 def build():
@@ -36,6 +38,15 @@ def build():
         ui.seg("Face", "face", labels="FACES", look="pictures", on="took")
 
 
-def layer(engine):
+def controls():
+    """Own pictures as the icons of a toggle and of two buttons, one a picture alone."""
+    with ui.page("Pictures"):
+        with ui.split("row", sizes=(40, 100, "1*"), gap=4):
+            ui.button("alone", icon="own:face:x", alone=True)
+            ui.button("word", icon="own:face:y")
+            ui.toggle("Sound", "on", icon="own:face:z")
+
+
+def layer(engine, page=None):
     import uitree_app
-    return uitree_app.app_layer("pictures_fx", "Pictures fixture", build, engine=engine)
+    return uitree_app.app_layer("pictures_fx", "Pictures fixture", page or build, engine=engine)

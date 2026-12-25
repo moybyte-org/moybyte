@@ -664,6 +664,22 @@ static void seek_ends(moy_ui_span_t label, moy_ui_span_t *a, moy_ui_span_t *z) {
     }
 }
 
+static int iconed(const moy_ui_vrow_t *r) {
+    return r->pic != NULL || r->icon_slot >= 0 || r->icon_glyph >= 0;
+}
+
+// The side of a row's icon: 16 units; a picture's 24, less in a row `h` (0 any) that
+// does not hold it 2 clear of its edges.
+static int icon_side(const pd_t *d, const moy_ui_vrow_t *r, int h) {
+    int side = (r->pic != NULL ? 24 : 16) * d->fs, room = h - 4 * d->fs;
+    return r->pic != NULL && h > 0 && room < side ? room : side;
+}
+
+// The room a row's icon takes before its label, 0 with none.
+static int icon_run(const pd_t *d, const moy_ui_vrow_t *r, int h, int gap) {
+    return iconed(r) ? icon_side(d, r, h) + gap : 0;
+}
+
 static void geo(const pd_t *d, moy_ui_box_t b, const moy_ui_vrow_t *r, int kind, vgeo_t *g) {
     g->right = b.x + b.w - pad_of(d, r);
     g->gap = pm(d, MOY_UI_M_VALUE_ROW_SEG, 1);
@@ -677,7 +693,7 @@ static void geo(const pd_t *d, moy_ui_box_t b, const moy_ui_vrow_t *r, int kind,
         // a label the dots would cut takes the row's right pad, where that makes it whole
         pf_t fl = font_of(d, MOY_UI_FONT_UI);
         int gap = pm(d, MOY_UI_M_VALUE_ROW_GAP, 1);
-        int lx = b.x + pad_of(d, r) + (r->icon_slot >= 0 || r->icon_glyph >= 0 ? 16 * d->fs + gap : 0);
+        int lx = b.x + pad_of(d, r) + icon_run(d, r, b.h, gap);
         int ap = r->cur >= 0 && r->cur < r->n ? 2 * g->apart : 0;
         int dots = g->dot + (r->n - 1) * g->step + ap;
         int need = lx + tw(&fl, r->label.p, r->label.n, tscale(d->s)) + gap + g->ring + dots;
@@ -700,7 +716,7 @@ static void geo(const pd_t *d, moy_ui_box_t b, const moy_ui_vrow_t *r, int kind,
         // the track gives way, to 24 units of the scale at least
         pf_t fl = font_of(d, MOY_UI_FONT_UI), fv = font_of(d, MOY_UI_FONT_CAPTION);
         int gap = pm(d, MOY_UI_M_VALUE_ROW_GAP, 1), sc = tscale(d->s), vw = 0, kw = 0;
-        int lx = b.x + pad_of(d, r) + (r->icon_slot >= 0 || r->icon_glyph >= 0 ? 16 * d->fs + gap : 0);
+        int lx = b.x + pad_of(d, r) + icon_run(d, r, b.h, gap);
         if (kind == MOY_UI_V_PROGRESS) {
             vw = tw(&fv, (const uint8_t *)"100%", 4, sc) + gap;
         } else if (!r->steps) {
@@ -719,10 +735,10 @@ static void geo(const pd_t *d, moy_ui_box_t b, const moy_ui_vrow_t *r, int kind,
         // a meter's blocks: with no label or icon, 2 units in from the row's start to 6 from its
         // end; else from past the label to the value column's edge
         int x0 = b.x + 2 * d->fs, x1 = b.x + b.w - 6 * d->fs;
-        if (r->label.n || r->icon_slot >= 0 || r->icon_glyph >= 0) {
+        if (r->label.n || iconed(r)) {
             pf_t fl = font_of(d, MOY_UI_FONT_UI);
             int gap = pm(d, MOY_UI_M_VALUE_ROW_GAP, 1);
-            x0 = b.x + pad_of(d, r) + (r->icon_slot >= 0 || r->icon_glyph >= 0 ? 16 * d->fs + gap : 0) +
+            x0 = b.x + pad_of(d, r) + icon_run(d, r, b.h, gap) +
                  tw(&fl, r->label.p, r->label.n, tscale(d->s)) + gap;
             x1 = g->right;
         }
@@ -775,6 +791,9 @@ static int opt_pic(const moy_ui_vrow_t *r, int i) {
 // The room option i's icon takes before its word: the icon and a gap, 0 with none.
 static int opt_icon_w(const pd_t *d, const moy_ui_vrow_t *r, int i) {
     int g;
+    if (opt_pic(r, i) && option(r->value, i).n == 0) {
+        return 24 * d->fs;                  // a picture alone, the gap about it the option's own
+    }
     return opt_icon(r, i, &g) >= 0 || g >= 0 || opt_pic(r, i) ? 18 * d->fs : 0;
 }
 
@@ -862,7 +881,7 @@ int moy_ui_pics_two(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_ui_vrow_t 
     open_pd(s, &d, r->fs, r->desk);
     pf_t fl = font_of(&d, MOY_UI_FONT_UI);
     int gap = pm(&d, MOY_UI_M_VALUE_ROW_GAP, 1);
-    int tx = b.x + pad_of(&d, r) + (r->icon_slot >= 0 || r->icon_glyph >= 0 ? 16 * d.fs + gap : 0);
+    int tx = b.x + pad_of(&d, r) + icon_run(&d, r, b.h, gap);
     return tx + tw(&fl, r->label.p, r->label.n, tscale(s)) + gap
            > moy_ui_pics_tile(b, r->desk, r->fs, r->n, 0).x;
 }
@@ -877,7 +896,8 @@ moy_ui_box_t moy_ui_vrow_icon(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_
     if (o.w == 0 || !opt_icon_w(&d, r, i)) {
         return (moy_ui_box_t){0, 0, 0, 0};
     }
-    int side = 16 * d.fs;
+    int side = option(r->value, i).n == 0 && opt_pic(r, i) ? 24 * d.fs : 16 * d.fs;
+    side = side < b.h ? side : b.h;
     return (moy_ui_box_t){(int16_t)(o.x + g.gap / 2), (int16_t)(b.y + (b.h - side) / 2), (int16_t)side,
                           (int16_t)side};
 }
@@ -1157,8 +1177,7 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
                 // glimpse of what it opens or its column in a list, shows
                 // whole or not at all: beside its whole label, or, within
                 // a third of the row, with the label cut for it
-                int iconed = r->icon_slot >= 0 || r->icon_glyph >= 0;
-                int lx = r->label.n || iconed ? b.x + pad + (iconed ? 16 * d.fs + gap : 0) : b.x;
+                int lx = r->label.n || iconed(r) ? b.x + pad + icon_run(&d, r, b.h, gap) : b.x;
                 int sig = 0;
                 if (r->signal > 0 && kind != MOY_UI_V_CYCLE) {
                     int sh;
@@ -1442,7 +1461,11 @@ int moy_ui_vrow(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags,
             break;
     }
     int tx = b.x + pad;
-    if (r->icon_slot >= 0 || r->icon_glyph >= 0) {
+    if (r->pic != NULL) {
+        int side = icon_side(&d, r, b.h);
+        *r->pic = (moy_ui_box_t){(int16_t)tx, (int16_t)(b.y + moy_ui_fdiv(b.h - side, 2)), (int16_t)side, (int16_t)side};
+        tx += icon_run(&d, r, b.h, gap);
+    } else if (iconed(r)) {
         int side = 16 * d.fs;
         moy_ui_box_t ib = {(int16_t)tx, (int16_t)(b.y + moy_ui_fdiv(b.h - side, 2)),
                            (int16_t)side, (int16_t)side};
@@ -1470,7 +1493,7 @@ int moy_ui_vrow_label_w(const moy_ui_sink_t *s, moy_ui_box_t b, const moy_ui_vro
     pd_t d;
     open_pd(s, &d, r->fs, r->desk);
     int gap = pm(&d, MOY_UI_M_VALUE_ROW_GAP, 1);
-    int icon = r->icon_slot >= 0 || r->icon_glyph >= 0 ? 16 * d.fs + gap : 0;
+    int icon = icon_run(&d, r, b.h, gap);
     return b.w - 2 * pad_of(&d, r) - gap - icon;
 }
 
@@ -1481,9 +1504,7 @@ int moy_ui_vrow_w(const moy_ui_sink_t *s, int kind, const moy_ui_vrow_t *r) {
     pf_t fl = font_of(&d, MOY_UI_FONT_UI);
     int gap = pm(&d, MOY_UI_M_VALUE_ROW_GAP, 1);
     int w = 2 * pad_of(&d, r) + gap;
-    if (r->icon_slot >= 0 || r->icon_glyph >= 0) {
-        w += 16 * d.fs + gap;
-    }
+    w += icon_run(&d, r, 0, gap);
     if (kind == MOY_UI_V_SEG) {
         // its options as seg_box sets them from the right, its label's room
         vgeo_t g;

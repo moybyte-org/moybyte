@@ -1851,6 +1851,7 @@ int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
         bt.app = (int16_t)(c->app - 1);
         bt.icon = -1;
         bt.trail = 0;
+        bt.pic = NULL;
         clip_t bk_;
         EACH_PIECE(c, bk_, s, bb) {
             moy_ui_button(s, bb, moy_ui_button_kind(kn, strlen(kn)),

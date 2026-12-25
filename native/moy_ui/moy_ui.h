@@ -671,6 +671,9 @@ typedef struct {
                                     // glyph where the set has none), or -1: the caller's
     int16_t trail;                  // button: 1, its icon after its label (a menu button's
                                     // chevron), else 0: before it
+    moy_ui_box_t *pic;              // button, with F_ICON: its icon is a picture the caller
+                                    // draws, in the box this gets (beside a label an
+                                    // icon's, alone the button's inside); else NULL
 } moy_ui_button_t;
 // A button: the field, its rings, the icon or glyph, the label (centred by
 // the style; in the `key` or `op` role's face where the kind's font leaf
@@ -995,6 +998,8 @@ typedef struct {
     int16_t fs, desk, card;         // desk: the ground (MOY_UI_DESK | WINDOW | PANEL);
                                     // card: on a group's card
     int16_t icon_slot, icon_glyph;  // the icon before the label (-1 none)
+    moy_ui_box_t *pic;              // that icon is a picture the caller draws, in the square
+                                    // this gets, 24 units at most; else NULL
     int16_t steps;                  // slider: 1 a segment per step, no number, 2 those
                                     // segments across the row (a meter), 3 a seek bar
                                     // (the track across the row, no number, the

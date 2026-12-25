@@ -504,6 +504,7 @@ void moy_ui_api_reset_in(moy_ui_ctx_t *c, moy_ui_inst_t *I) {
     c->page_keep = -1;
     c->page_stop = NO_PAGE;
     c->icon_slot = c->icon_glyph = c->row_slot = c->row_glyph = -1;
+    c->icon_pic = c->row_pic = 0;
     c->dlg.pick = -1;
 }
 
@@ -1442,6 +1443,7 @@ static void pass_clear(moy_ui_ctx_t *c) {
     c->lost = c->keep_lost = 0;
     c->grp_open = c->grp_n = c->grp_any = 0;
     c->icon_slot = c->icon_glyph = c->row_slot = c->row_glyph = -1;
+    c->icon_pic = c->row_pic = 0;
     c->n_nest = 0;
     c->grid_open = 0;
     c->fin_on = 0;
@@ -2324,6 +2326,8 @@ moy_ui_box_t mua_place_row(moy_ui_ctx_t *c, int h, int *stacked, int row) {
     c->row_slot = c->icon_slot;
     c->row_glyph = c->icon_glyph;
     c->icon_slot = c->icon_glyph = -1;
+    c->row_pic = c->icon_pic;
+    c->icon_pic = 0;
     c->at_last = c->has_at;
     if (c->has_at) {
         c->has_at = 0;
@@ -2864,8 +2868,12 @@ void mua_group_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
         moy_ui_box_t fb = c->foot.b, last = c->grp_last;
         if (c->foot.on && fb.y >= last.y && fb.y + fb.h <= last.y + last.h) {
             // a button the group's last row: the foot's rounded corners cut
-            // its edge and its ring, so it is drawn again over them, there alone
+            // its edge and its ring, so it is drawn again over them, there alone (its picture, its
+            // caller's, stands clear of them)
             int reach = ring_reach(c), r = moy_ui_group_r(c->fs), bottom = last.y + last.h;
+            if (c->foot.bt.pic != NULL && fb.y + fb.h - c->pic_b.y - c->pic_b.h < r) {
+                r = fb.y + fb.h - c->pic_b.y - c->pic_b.h;
+            }
             moy_ui_box_t in = {(int16_t)(fb.x - reach), (int16_t)(bottom - r), (int16_t)(fb.w + 2 * reach),
                                (int16_t)(r + reach)};
             EACH_ROW(c, k, s, in, 1, in) {
@@ -4209,6 +4217,22 @@ static int ring_reach(const moy_ui_ctx_t *c) {
     return moy_ui_mark_reach(MOY_UI_ITEM_CELL) * c->fs;
 }
 
+// The stop `b` just made shows a picture of its caller's for its icon: its gen noted (it draws
+// again where that moved), and where on it the picture may draw. Answers the box it gets.
+static moy_ui_box_t *icon_pic(moy_ui_ctx_t *c, moy_ui_box_t b, int stacked, int stop, const moy_ui_over_t *o) {
+    c->pic_b = (moy_ui_box_t){0, 0, 0, 0};
+    if (!c->row_pic) {
+        return NULL;
+    }
+    rc_t q = mua_rc_of(b);
+    if (stop && mua_pic_note(c, o, 1) && (!stacked || mua_rc_cut(&q, mua_rc_of(c->page)))) {
+        mua_pic_redraw(c, mua_box_of(q));
+    }
+    c->pic_clip = mua_pic_clip(c, b);
+    c->pic_tbl = 0;
+    return &c->pic_b;
+}
+
 int moy_ui_api_button(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t label, int kind,
                       const moy_ui_over_t *o) {
     if (said) {
@@ -4281,6 +4305,7 @@ int moy_ui_api_button(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
     }
     int disabled = o->disabled == 1;
     int st = disabled ? 0 : mua_stop(c, mua_id_of(c, o, label), b, 0, mua_name_of(o, label));
+    moy_ui_box_t *pic = icon_pic(c, b, stacked, !disabled && st >= 0, o);
     if (st < 0) {
         st = 0;
     }
@@ -4304,7 +4329,8 @@ int moy_ui_api_button(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
         bt.icon = -1;
         bt.trail = (int16_t)((o->flags2 & MOY_UI_O2_TRAIL) != 0);
         int fl = mua_mark_flags(st, o) | (disabled ? MOY_UI_F_DISABLED : 0);
-        if (c->row_slot >= 0 || c->row_glyph >= 0) {
+        bt.pic = bar ? NULL : pic;
+        if (c->row_slot >= 0 || c->row_glyph >= 0 || bt.pic != NULL) {
             fl |= MOY_UI_F_ICON;
             bt.icon = c->row_slot;
             bt.glyph = c->row_glyph;
@@ -4353,6 +4379,7 @@ int moy_ui_api_toggle(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
     int stacked;
     moy_ui_box_t b = mua_place(c, mua_vrow_h(c), &stacked);
     int st = mua_vrow_stop(c, mua_id_of(c, o, label), b, 0, o, label);
+    moy_ui_box_t *pic = icon_pic(c, b, stacked, o->disabled != 1, o);
     on = on ? 1 : 0;
     if (st & MOY_UI_ST_ACTIVATED) {
         on = !on;
@@ -4360,6 +4387,7 @@ int moy_ui_api_toggle(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
     moy_ui_vrow_t r;
     mua_vrow_init(c, &r, label);
     r.cur = (int16_t)on;
+    r.pic = pic;
     mua_vrow_draw(c, s, b, stacked, MOY_UI_V_TOGGLE, st, o, &r);
     return on;
 }
@@ -5220,6 +5248,16 @@ int moy_ui_api_value2(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
         mua_clip_out(&k);
     }
     return (st & MOY_UI_ST_ACTIVATED) != 0;
+}
+
+void moy_ui_api_icon_pic(moy_ui_ctx_t *c) {
+    c->icon_slot = c->icon_glyph = -1;
+    c->icon_pic = 1;
+}
+
+int moy_ui_api_icon_box(const moy_ui_ctx_t *c, int32_t out[4]) {
+    out[0] = c->pic_b.x, out[1] = c->pic_b.y, out[2] = c->pic_b.w, out[3] = c->pic_b.h;
+    return c->pic_b.w > 0 && c->pic_b.h > 0;
 }
 
 int moy_ui_api_icon(moy_ui_ctx_t *c, moy_ui_span_t name) {

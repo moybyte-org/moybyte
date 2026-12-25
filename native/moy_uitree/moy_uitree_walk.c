@@ -325,12 +325,34 @@ static void over_for(uit_t *e, int k, int model, int row, moy_ui_ctx_t *c, moy_u
         moy_ui_api_icon(c, span_of("down", 4));
     } else if (N->t_icon >= 0) {
         uint32_t n, at = uit_tmpl_render(e, N->t_icon, model, row, &n);
-        if (n)
+        if (n && (N->kind == UIT_TOGGLE || N->kind == UIT_BUTTON) && memchr(e->scratch.p + at, ':', n)) {
+            // an image's text (`own:KEY`): the front end's picture, moving with its gen
+            int32_t held = e->pic_fn ? e->pic_fn(e->pic_ud, k, e->scratch.p + at, n, NULL) : 0;
+            if (held > 0 || !e->pic_fn)
+                moy_ui_over_put(o, MOY_UI_OV_GEN, &held);
+            moy_ui_api_icon_pic(c);
+        } else if (n) {
             moy_ui_api_icon(c, sspan(e, at, n));
+        }
     } else if (N->act >= 0 && uit_str(e, e->acts[N->act].icon)[0]) {
         const char *ic = uit_str(e, e->acts[N->act].icon);      // the action's, where the node names none
         moy_ui_api_icon(c, span_of(ic, strlen(ic)));
     }
+}
+
+// The picture node `k`'s icon= names (`own:KEY`, `store:KIND/NAME`), in the box its control kept it.
+static void icon_pic(uit_t *e, int k, int model, int row, const moy_ui_ctx_t *c)
+{
+    const uit_node_t *N = NODE(k);
+    int32_t room = e->rect[3] > e->band_h ? e->rect[3] - e->band_h : 0;
+    int32_t r[12] = {0, 0, 0, 0, e->rect[0], e->rect[1], e->rect[2], room, 0, 0, 0, 0};
+    uint32_t n = 0, mark = e->scratch.n, at = N->t_icon >= 0 ? uit_tmpl_render(e, N->t_icon, model, row, &n) : 0;
+    if (n && e->pic_fn && memchr(e->scratch.p + at, ':', n) && moy_ui_api_icon_box(c, r)) {
+        moy_ui_api_card_clip(c, r + 4);
+        if (r[6] > 0 && r[7] > 0)
+            e->pic_fn(e->pic_ud, k, e->scratch.p + at, n, r);
+    }
+    e->scratch.n = mark;
 }
 
 // -- events -----------------------------------------------------------------------
@@ -5201,6 +5223,7 @@ static UIT_OWN_FRAME void draw_leaf(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink
             moy_ui_api_at(c, big[0], big[1], big[2], button_h(e, k, big[3]));
         }
         a2 = moy_ui_api_button(c, s, sspan(e, a1, n1), button_kind(e, k, model, row), &o);
+        icon_pic(e, k, model, row, c);
         if (big[2])
             moy_ui_api_space(c, button_h(e, k, big[3]) + big[4] - big[3]);
         if (n1 != n2)
@@ -5215,6 +5238,7 @@ static UIT_OWN_FRAME void draw_leaf(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink
         a1 = text(e, k, 0, model, row, &n1);
         over_for(e, k, model, row, c, &o, id);
         int got = moy_ui_api_toggle(c, s, sspan(e, a1, n1), cur, &o) != 0;
+        icon_pic(e, k, model, row, c);
         if (got != cur && field) {
             row_wrote(e, k, model, row, got ? "1" : "0", cur ? "True" : "False", got ? "True" : "False");
         } else if (got != cur) {

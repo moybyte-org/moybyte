@@ -783,6 +783,9 @@ typedef struct {
     // ui.icon's: the next row's icon, then the row's being drawn (an icon
     // set's slot and the glyph table's glyph, -1 none).
     int16_t icon_slot, icon_glyph, row_slot, row_glyph;
+    // moy_ui_api_icon_pic's: the next row's icon is a picture, then the row's being drawn, and its box
+    uint8_t icon_pic, row_pic;
+    moy_ui_box_t pic_b;
     // ui.menu's danger rows for the next menu: bit i, its row i (moy_ui_api_menu_danger)
     uint32_t menu_danger;
     // ui.scroll's and ui.dialog's open pages, innermost last.
@@ -1243,6 +1246,11 @@ int moy_ui_api_hint_row(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const uint8_t *
 // set's slot of that name (moy_ui_icon_slot), else the glyph table's.
 // Answers whether either names it.
 int moy_ui_api_icon(moy_ui_ctx_t *c, moy_ui_span_t name);
+// The next button's (but a bar's) or toggle's icon is a picture its caller draws, once
+// the control has, in the box moy_ui_api_icon_box then answers (0: it shows none of it),
+// clipped by moy_ui_api_card_clip. `gen=` of its override moves with the picture.
+void moy_ui_api_icon_pic(moy_ui_ctx_t *c);
+int moy_ui_api_icon_box(const moy_ui_ctx_t *c, int32_t out[4]);
 // A row showing `v` of `hi` done as a bar and its percent at the right; no stop.
 void moy_ui_api_progress(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t label, int32_t v,
                          int32_t hi, const moy_ui_over_t *o);

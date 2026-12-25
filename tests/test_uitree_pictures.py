@@ -15,14 +15,14 @@ sys.path[:0] = [HERE, os.path.join(HERE, "uitree_fixtures")]
 import uitree_parity as P  # noqa: E402
 
 
-def _live(tmp_path):
+def _live(tmp_path, page=None):
     import uitree_c
     import uitree_pictures as F
     from runtime import host_app
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     ws.pointer.visible = False
     F.CANVAS[0] = ws.sys_canvas
-    app = P.host(ws, F.layer(uitree_c.CEngine), cart=True)
+    app = P.host(ws, F.layer(uitree_c.CEngine, page and getattr(F, page)), cart=True)
     drv = host_app.ConsoleDriver(ws)
     _settle(ws, drv)
     return ws, drv, app.engine
@@ -106,3 +106,29 @@ def test_the_lua_front_builds_it_and_its_keys_step_it(tmp_path):
         frame()
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
     assert bytes(drv.rgb888()) != before, "the selection plate moved to the next tile"
+
+
+def test_a_buttons_and_a_toggles_icon_is_an_own_picture(tmp_path):
+    """icon="own:KEY": alone the picture fills the button 3 units in from its edges, beside a
+    word it stands where the icon does, and a toggle's stands before its label, 24 units a side
+    where its row holds it."""
+    ws, drv, e = _live(tmp_path, "controls")
+    w = ws.glass_canvas.w
+    frame = drv.rgb888()
+    red = bytes(frame[(124 * w + 27) * 3:][:3])         # the square in the middle of the first
+    got = {}
+    for key in ("alone", "word", "on"):
+        x, y, bw, bh = e._ui.box(key)
+        at = [(i - x, j - y) for j in range(y, y + bh) for i in range(x, x + bw)
+              if frame[(j * w + i) * 3:(j * w + i) * 3 + 3] == red]
+        got[key] = (bw, bh, min(at)[0], max(at)[0] - min(at)[0] + 1, len(at))
+    # the square is half its picture each way, from a quarter in
+    bw, bh, left, wide, n = got["alone"]
+    pw, ph = bw - 6, bh - 6
+    assert (left, wide, n) == (3 + pw // 4, pw // 2, pw // 2 * (ph // 2))
+    assert got["word"][3:] == (8, 64)                       # an icon's 16
+    assert got["on"][3:] == (12, 144)                       # 24
+    for k in ("right", "right", "a"):
+        drv.press(k)
+        _settle(ws, drv, 2)
+    assert e.s.on is True

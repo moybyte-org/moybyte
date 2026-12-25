@@ -1457,7 +1457,7 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
     // beside an icon, a label that keeps no character is dropped: the icon stands alone
     int ell = 0;
     moy_ui_span_t lt = {k->label.p, 0};
-    if (!(flags & MOY_UI_F_ICON) || (icon < 0 && gl < 0)
+    if (!(flags & MOY_UI_F_ICON) || (icon < 0 && gl < 0 && k->pic == NULL)
         || moy_ui_cut_text(d.f.id, k->label.p, k->label.n, w - 2 * pad - iw, fs, &ell) > 0) {
         lt = t_cut(&d.f, k->label, w - 2 * pad - iw, fs, lb);
     }
@@ -1466,7 +1466,10 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
     if (!(flags & MOY_UI_F_ICON) && (flags & MOY_UI_F_GLYPH) && gl >= 0) {
         glyph(&d, gl, tx, y, metric(MOY_UI_K_BUTTON, MOY_UI_M_BUTTON_GLYPH) * fs, h, ink, d.tfs);
     }
-    if ((flags & MOY_UI_F_ICON) && (icon >= 0 || gl >= 0)) {
+    if ((flags & MOY_UI_F_ICON) && k->pic != NULL && !ln) {
+        int in = 3 * fs;
+        *k->pic = (moy_ui_box_t){(int16_t)(x + in), (int16_t)(y + in), (int16_t)(w - 2 * in), (int16_t)(h - 2 * in)};
+    } else if ((flags & MOY_UI_F_ICON) && (icon >= 0 || gl >= 0 || k->pic != NULL)) {
         int side = metric(MOY_UI_K_BUTTON, MOY_UI_M_BUTTON_ICON) * fs;
         if (!ln && !d.run && bs.font >= 0) {
             // an icon alone on a key whose kind names a face (a calculator's
@@ -1480,7 +1483,11 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
                  : k->trail ? tx + t_w(&d.f, lt.p, (size_t)ln, fs) + iw - side : tx;
         moy_ui_box_t ib = {(int16_t)ix, (int16_t)(y + moy_ui_fdiv(h - side, 2)), (int16_t)side,
                            (int16_t)side};
-        moy_ui_icon_in(s, icon, gl, ib, ink, fs);
+        if (k->pic != NULL) {
+            *k->pic = ib;
+        } else {
+            moy_ui_icon_in(s, icon, gl, ib, ink, fs);
+        }
     }
     if (ln) {
         int lw = t_w(&d.f, lt.p, (size_t)ln, fs);
@@ -1551,7 +1558,7 @@ int moy_ui_stepper(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t value, 
     for (int i = 0; i < 2; i++) {
         moy_ui_button_t bt = {none, (int16_t)glyph[i], (int16_t)fs,
                               {MOY_UI_FROM_STYLE, (int16_t)(mi >= 0 ? mi : MOY_UI_FROM_STYLE),
-                               MOY_UI_FROM_STYLE}, -1, (int16_t)slot[i], 0};
+                               MOY_UI_FROM_STYLE}, -1, (int16_t)slot[i], 0, NULL};
         moy_ui_box_t ab = {(int16_t)(i ? b.x + b.w - aw[1] : b.x), b.y, (int16_t)aw[i], b.h};
         moy_ui_bar_item(s, ab, MOY_UI_F_ICON | ((can >> i) & 1 ? 0 : MOY_UI_F_DISABLED), &bt);
     }

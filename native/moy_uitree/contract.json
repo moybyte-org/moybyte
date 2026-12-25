@@ -1647,6 +1647,10 @@
    "head": "state",
    "level": 1,
    "props": {
+    "icon": {
+     "type": "tpl",
+     "level": 2
+    },
     "on": {
      "type": "action|hook",
      "level": 1
