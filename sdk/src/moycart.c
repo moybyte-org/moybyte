@@ -1184,6 +1184,7 @@ int main(int argc, char **argv) {
     while (moy_game_frame(&g_f, moy_menu != NULL ? heard : NULL)) {
         g_ms += g_f.ms;
         g_target = &g_screen;
+        moy_reset_state(&g_screen);     // the camera, clip, pal, palt and fillp are a frame's
         // A match's frame starts the random stream from its seed, on every
         // console alike (THE SEATS).
         if (g_f.in[MOY_FRAME_SEED] != 0) {
