@@ -104,9 +104,49 @@ __attribute__((noinline)) void Wait(const u32 *r, Run *c) {
         c->same = 0;
     }
 }
+// DIVISION. The BIOS divides a bit a turn (port/gba_bios's divide.s), in two
+// loops that take a third of a game that divides much: one shifts the divisor
+// (r1) and its bit (r3) up while it is no more than the number (r0), one
+// subtracts it and shifts it down again. The turns that go round again and
+// that the cycles have room for are run here, the flags as the last of them
+// leaves them, and the loop's end is the interpreter's.
+const u32 DIVIDE = 0x194, UP_ENDS = DIVIDE + 12, DOWN_ENDS = DIVIDE + 36;
+const u32 DIVIDE_IS[] = {
+    0xe1510000, 0x91a01081, 0x91a03083, 0x9afffffb,     // cmp r1, r0; movls r1, r1, lsl #1; movls r3, r3, lsl #1; bls
+    // cmp r0, r1; subcs r0, r0, r1; orrcs r2, r2, r3; movs r3, r3, lsr #1; movcc r1, r1, lsr #1; bcc
+    0xe1500001, 0x20400001, 0x21822003, 0xe1b030a3, 0x31a010a1, 0x3afffff9,
+};
+u32 divides;                            // 1 where the BIOS is the one that has them, 2 where it is not
+
+INLINE_ u32 Sub(Run *c, u32 a, u32 b, u32 carry);
+__attribute__((noinline)) void Divide(u32 *r, Run *c, u32 at) {
+    if (divides == 0) divides = memcmp(bios_rom + DIVIDE, DIVIDE_IS, sizeof DIVIDE_IS) ? 2 : 1;
+    if (divides != 1) return;
+    const s32 turn = (at == UP_ENDS ? 4 : 6) * c->cost + ws_cyc_nseq[0][1];
+    s32 cycles = c->cycles;
+    if (at == UP_ENDS) {
+        for (; cycles > turn && r[1] <= r[0]; cycles -= turn) {
+            Sub(c, r[1], r[0], 1);
+            r[1] <<= 1, r[3] <<= 1;
+        }
+    } else {
+        for (; cycles > turn && !(r[3] & 1); cycles -= turn) {
+            Sub(c, r[0], r[1], 1);
+            if (r[0] >= r[1]) r[0] -= r[1], r[2] |= r[3];
+            r[3] >>= 1, r[1] >>= 1;
+            c->n = c->z = r[3], c->c = 0;
+        }
+    }
+    c->cycles = cycles;
+}
+
 enum { NEAR = 32 };                     // the instructions of a loop that may be one
-INLINE_ void Back(const u32 *r, Run *c, u32 pc, u32 to, u32 size) {
+INLINE_ void Back(u32 *r, Run *c, u32 pc, u32 to, u32 size) {
     if (to >= pc || pc - to >= NEAR * size) return;
+    if (size == 4 && UNLIKELY(pc == UP_ENDS || pc == DOWN_ENDS)) {
+        Divide(r, c, pc);
+        return;
+    }
     if (c->at == pc && !c->wrote) {
         Wait(r, c);
         return;
@@ -368,7 +408,7 @@ __attribute__((noinline)) u32 Return(u32 *r, Run *c) {
 
 enum { AND, EOR, SUB, RSB, ADD, ADC, SBC, RSC, TST, TEQ, CMP, CMN, ORR, MOV, BIC, MVN };
 
-template <unsigned what, unsigned how, bool S> u32 Alu(u32 *r, Run *c, u32 op, u32 pc) {
+template <unsigned what, unsigned how, bool S> INLINE_ u32 Alu(u32 *r, Run *c, u32 op, u32 pc) {
     const bool logic = what <= EOR || (what >= TST && what <= TEQ) || what >= ORR, test = what >= TST && what <= CMN;
     const u32 carry = c->c;             // before the shifter's
     const u32 b = Operand<how, S && logic>(r, c, op), a = what == MOV || what == MVN ? 0 : r[op >> 16 & 15];
@@ -395,7 +435,7 @@ template <unsigned what, unsigned how, bool S> u32 Alu(u32 *r, Run *c, u32 op, u
     return pc + 4;
 }
 
-template <bool plus, bool S> u32 Mul(u32 *r, Run *c, u32 op, u32 pc) {
+template <bool plus, bool S> INLINE_ u32 Mul(u32 *r, Run *c, u32 op, u32 pc) {
     r[REG_PC] = pc;
     u32 d = r[op & 15] * r[op >> 8 & 15];
     if (plus) d += r[op >> 12 & 15];
@@ -469,7 +509,7 @@ u32 Bx(u32 *r, Run *c, u32 op, u32) {
     return to;
 }
 
-template <bool link> u32 Branch(u32 *r, Run *c, u32 op, u32 pc) {
+template <bool link> INLINE_ u32 Branch(u32 *r, Run *c, u32 op, u32 pc) {
     if (link) r[REG_LR] = pc + 4;
     const u32 to = pc + (u32)((s32)(op << 8) >> 6) + 8;
     if (!link) Back(r, c, pc, to, 4);
@@ -493,7 +533,7 @@ u32 Stay(u32 *, Run *, u32, u32 pc) { return pc; }      // cpu.cc has no such in
 
 // A single transfer. `how`: IMM, or the offset register's shift.
 enum When { BEFORE, BEFORE_KEPT, AFTER };       // the offset's; KEPT is written back
-template <bool load, Kind k, When when, bool up, unsigned how> u32 One(u32 *r, Run *c, u32 op, u32 pc) {
+template <bool load, Kind k, When when, bool up, unsigned how> INLINE_ u32 One(u32 *r, Run *c, u32 op, u32 pc) {
     const u32 rn = op >> 16 & 15, rd = op >> 12 & 15;
     const u32 by = how == IMM ? (k == U32 || k == U8 ? op & 0xFFF : 0) : Operand<how, false>(r, c, op);
     u32 a = r[rn];
@@ -507,7 +547,7 @@ template <bool load, Kind k, When when, bool up, unsigned how> u32 One(u32 *r, R
     return r[REG_PC];
 }
 // The halfwords' and signed bytes': the offset a register or two nibbles.
-template <bool load, Kind k, When when, bool up, bool imm> u32 Half(u32 *r, Run *c, u32 op, u32 pc) {
+template <bool load, Kind k, When when, bool up, bool imm> INLINE_ u32 Half(u32 *r, Run *c, u32 op, u32 pc) {
     const u32 rn = op >> 16 & 15, rd = op >> 12 & 15;
     const u32 rm = op & 15;
     u32 by = imm ? (op >> 4 & 0xF0) | rm : r[rm];
@@ -669,7 +709,7 @@ void ArmForms() {
 
 // -- Thumb -------------------------------------------------------------------------
 
-template <unsigned how> u32 TShift(u32 *r, Run *c, u32 op, u32 pc) {    // by an immediate
+template <unsigned how> INLINE_ u32 TShift(u32 *r, Run *c, u32 op, u32 pc) {    // by an immediate
     const u32 by = op >> 6 & 31;
     u32 v = r[op >> 3 & 7];
     if (how == 0) {
@@ -685,12 +725,12 @@ template <unsigned how> u32 TShift(u32 *r, Run *c, u32 op, u32 pc) {    // by an
     r[op & 7] = v;
     return pc + 2;
 }
-template <bool minus, bool imm> u32 TAdd3(u32 *r, Run *c, u32 op, u32 pc) {
+template <bool minus, bool imm> INLINE_ u32 TAdd3(u32 *r, Run *c, u32 op, u32 pc) {
     const u32 a = r[op >> 3 & 7], b = imm ? op >> 6 & 7 : r[op >> 6 & 7];
     r[op & 7] = minus ? Sub(c, a, b, 1) : Add(c, a, b, 0);
     return pc + 2;
 }
-template <unsigned what> u32 TImm(u32 *r, Run *c, u32 op, u32 pc) {     // MOV CMP ADD SUB
+template <unsigned what> INLINE_ u32 TImm(u32 *r, Run *c, u32 op, u32 pc) {     // MOV CMP ADD SUB
     u32 *const d = &r[op >> 8 & 7];
     const u32 b = op & 0xFF;
     if (what == 0) {
@@ -700,7 +740,7 @@ template <unsigned what> u32 TImm(u32 *r, Run *c, u32 op, u32 pc) {     // MOV C
     else *d = what == 2 ? Add(c, *d, b, 0) : Sub(c, *d, b, 1);
     return pc + 2;
 }
-template <unsigned what> u32 TAlu(u32 *r, Run *c, u32 op, u32 pc) {
+template <unsigned what> INLINE_ u32 TAlu(u32 *r, Run *c, u32 op, u32 pc) {
     u32 *const to = &r[op & 7];
     const u32 a = *to, b = r[op >> 3 & 7];
     u32 d;
@@ -732,7 +772,7 @@ template <unsigned what> u32 TAlu(u32 *r, Run *c, u32 op, u32 pc) {
     *to = d;
     return pc + 2;
 }
-template <unsigned what> u32 THigh(u32 *r, Run *c, u32 op, u32 pc) {    // ADD CMP MOV BX over all sixteen
+template <unsigned what> INLINE_ u32 THigh(u32 *r, Run *c, u32 op, u32 pc) {    // ADD CMP MOV BX over all sixteen
     const u32 rd = (op >> 4 & 8) | (op & 7);
     r[REG_PC] = pc + 4;
     const u32 b = r[op >> 3 & 15];
@@ -759,29 +799,29 @@ template <bool load, Kind k> INLINE_ u32 TMove(u32 *r, Run *c, u32 a, u32 rd, u3
     else Store<k>(c, a, r[rd]);
     return pc + 2;
 }
-u32 TLoadPc(u32 *r, Run *c, u32 op, u32 pc) {
+INLINE_ u32 TLoadPc(u32 *r, Run *c, u32 op, u32 pc) {
     return TMove<true, U32>(r, c, (pc & ~2u) + 4 + (op & 0xFF) * 4, op >> 8 & 7, pc);
 }
-template <bool load, Kind k> u32 TReg(u32 *r, Run *c, u32 op, u32 pc) {
+template <bool load, Kind k> INLINE_ u32 TReg(u32 *r, Run *c, u32 op, u32 pc) {
     return TMove<load, k>(r, c, r[op >> 3 & 7] + r[op >> 6 & 7], op & 7, pc);
 }
-template <bool load, Kind k> u32 TOff(u32 *r, Run *c, u32 op, u32 pc) {
+template <bool load, Kind k> INLINE_ u32 TOff(u32 *r, Run *c, u32 op, u32 pc) {
     return TMove<load, k>(r, c, r[op >> 3 & 7] + (op >> 6 & 31) * Bytes(k), op & 7, pc);
 }
-template <bool load> u32 TSp(u32 *r, Run *c, u32 op, u32 pc) {
+template <bool load> INLINE_ u32 TSp(u32 *r, Run *c, u32 op, u32 pc) {
     return TMove<load, U32>(r, c, r[REG_SP] + (op & 0xFF) * 4, op >> 8 & 7, pc);
 }
-template <bool sp> u32 TAddress(u32 *r, Run *, u32 op, u32 pc) {
+template <bool sp> INLINE_ u32 TAddress(u32 *r, Run *, u32 op, u32 pc) {
     r[op >> 8 & 7] = (sp ? r[REG_SP] : (pc & ~2u) + 4) + (op & 0xFF) * 4;
     return pc + 2;
 }
-u32 TAddSp(u32 *r, Run *, u32 op, u32 pc) {
+INLINE_ u32 TAddSp(u32 *r, Run *, u32 op, u32 pc) {
     const u32 by = (op & 0x7F) * 4;
     r[REG_SP] += op & 0x80 ? -by : by;
     return pc + 2;
 }
 // PUSH, POP and the two over a low register; `more` is LR's or the PC's place.
-template <bool load, bool stack, bool more> u32 TBlock(u32 *r, Run *c, u32 op, u32 pc) {
+template <bool load, bool stack, bool more> INLINE_ u32 TBlock(u32 *r, Run *c, u32 op, u32 pc) {
     const u32 rn = stack ? REG_SP : op >> 8 & 7, list = op & 0xFF, n = (u32)__builtin_popcount(list) + more;
     const bool down = stack && !load;
     const u32 base = r[rn], end = down ? base - 4 * n : base + 4 * n;
@@ -836,7 +876,7 @@ INLINE_ bool Holds(const Run *c, u32 cond) {
         default: return false;
     }
 }
-template <unsigned cond> u32 TIf(u32 *r, Run *c, u32 op, u32 pc) {
+template <unsigned cond> INLINE_ u32 TIf(u32 *r, Run *c, u32 op, u32 pc) {
     if (Holds(c, cond)) {
         const u32 to = pc + (u32)((s32)(s8)op * 2) + 4;
         Back(r, c, pc, to, 2);
@@ -847,89 +887,251 @@ template <unsigned cond> u32 TIf(u32 *r, Run *c, u32 op, u32 pc) {
     c->cycles -= ws_cyc_nseq[pc >> 24 & 15][0];
     return pc;
 }
-u32 TBranch(u32 *r, Run *c, u32 op, u32 pc) {
+INLINE_ u32 TBranch(u32 *r, Run *c, u32 op, u32 pc) {
     const u32 to = pc + (u32)((s32)(op << 21) >> 20) + 4;
     Back(r, c, pc, to, 2);
     pc = to;
     c->cycles -= ws_cyc_nseq[pc >> 24 & 15][0];
     return pc;
 }
-u32 TLinkHigh(u32 *r, Run *, u32 op, u32 pc) {
+INLINE_ u32 TLinkHigh(u32 *r, Run *, u32 op, u32 pc) {
     r[REG_LR] = pc + 4 + (u32)((s32)(op << 21) >> 9);
     return pc + 2;
 }
-u32 TLinkLow(u32 *r, Run *c, u32 op, u32 pc) {
+INLINE_ u32 TLinkLow(u32 *r, Run *c, u32 op, u32 pc) {
     const u32 to = r[REG_LR] + (op & 0x7FF) * 2;
     r[REG_LR] = (pc + 2) | 1;
     c->cycles -= ws_cyc_nseq[to >> 24 & 15][0];
     return to;
 }
-u32 TSwi(u32 *r, Run *c, u32, u32 pc) {
+INLINE_ u32 TSwi(u32 *r, Run *c, u32, u32 pc) {
     Swi(r, c, 0, pc - 2);
     c->thumb = 0;
     Leave(c, TURN);
     return 8;
 }
 
-Form *thumb[1024];                      // by the bits 15-6
+// The forms: a name for the table below, and the function. A Q is one that
+// takes the registers alone, leads to the next instruction and costs no more
+// than its fetch.
+#define THUMB_FORMS(X, Q) \
+    X(T_NONE, Stay) Q(T_LSLI, TShift<0>) Q(T_LSRI, TShift<1>) Q(T_ASRI, TShift<2>) \
+    Q(T_ADDR, TAdd3<false, false>) Q(T_SUBR, TAdd3<true, false>) Q(T_ADD3, TAdd3<false, true>) \
+    Q(T_SUB3, TAdd3<true, true>) Q(T_MOVI, TImm<0>) Q(T_CMPI, TImm<1>) Q(T_ADDI, TImm<2>) Q(T_SUBI, TImm<3>) \
+    Q(T_AND, TAlu<0>) Q(T_EOR, TAlu<1>) Q(T_LSL, TAlu<2>) Q(T_LSR, TAlu<3>) Q(T_ASR, TAlu<4>) \
+    Q(T_ADC, TAlu<5>) Q(T_SBC, TAlu<6>) Q(T_ROR, TAlu<7>) Q(T_TST, TAlu<8>) Q(T_NEG, TAlu<9>) \
+    Q(T_CMP, TAlu<10>) Q(T_CMN, TAlu<11>) Q(T_ORR, TAlu<12>) Q(T_MUL, TAlu<13>) Q(T_BIC, TAlu<14>) \
+    Q(T_MVN, TAlu<15>) X(T_ADDH, THigh<0>) X(T_CMPH, THigh<1>) X(T_MOVH, THigh<2>) X(T_BX, THigh<3>) \
+    X(T_LDRPC, TLoadPc) X(T_STR, TReg<false, U32>) X(T_STRH, TReg<false, U16>) X(T_STRB, TReg<false, U8>) \
+    X(T_LDRSB, TReg<true, S8>) X(T_LDR, TReg<true, U32>) X(T_LDRH, TReg<true, U16>) \
+    X(T_LDRB, TReg<true, U8>) X(T_LDRSH, TReg<true, S16>) X(T_STRI, TOff<false, U32>) \
+    X(T_LDRI, TOff<true, U32>) X(T_STRBI, TOff<false, U8>) X(T_LDRBI, TOff<true, U8>) \
+    X(T_STRHI, TOff<false, U16>) X(T_LDRHI, TOff<true, U16>) X(T_STRSP, TSp<false>) X(T_LDRSP, TSp<true>) \
+    Q(T_ADR, TAddress<false>) Q(T_ADDRSP, TAddress<true>) Q(T_ADDSP, TAddSp) \
+    X(T_PUSH, TBlock<false, true, false>) X(T_PUSHLR, TBlock<false, true, true>) \
+    X(T_POP, TBlock<true, true, false>) X(T_POPPC, TBlock<true, true, true>) \
+    X(T_STM, TBlock<false, false, false>) X(T_LDM, TBlock<true, false, false>) X(T_BEQ, TIf<0>) \
+    X(T_BNE, TIf<1>) X(T_BCS, TIf<2>) X(T_BCC, TIf<3>) X(T_BMI, TIf<4>) X(T_BPL, TIf<5>) X(T_BVS, TIf<6>) \
+    X(T_BVC, TIf<7>) X(T_BHI, TIf<8>) X(T_BLS, TIf<9>) X(T_BGE, TIf<10>) X(T_BLT, TIf<11>) X(T_BGT, TIf<12>) \
+    X(T_BLE, TIf<13>) X(T_SWI, TSwi) X(T_B, TBranch) Q(T_BLH, TLinkHigh) X(T_BL, TLinkLow)
+enum {
+#define NAME(name, ...) name,
+    THUMB_FORMS(NAME, NAME)
+#undef NAME
+};
 
-void ThumbFill(u32 from, u32 to, Form *f) {     // of the bits 15-8, `to` with it
+u8 thumb[1024];                         // by the bits 15-6
+
+void ThumbFill(u32 from, u32 to, u8 f) {        // of the bits 15-8, `to` with it
     for (u32 i = from << 2; i <= (to << 2 | 3); i++) thumb[i] = f;
 }
 void ThumbForms() {
-    static Form *const ALU[16] = {TAlu<0>, TAlu<1>, TAlu<2>, TAlu<3>, TAlu<4>, TAlu<5>, TAlu<6>, TAlu<7>,
-                                  TAlu<8>, TAlu<9>, TAlu<10>, TAlu<11>, TAlu<12>, TAlu<13>, TAlu<14>, TAlu<15>};
-    static Form *const IF[14] = {TIf<0>, TIf<1>, TIf<2>, TIf<3>, TIf<4>, TIf<5>, TIf<6>, TIf<7>, TIf<8>, TIf<9>,
-                                 TIf<10>, TIf<11>, TIf<12>, TIf<13>};
-    ThumbFill(0x00, 0xFF, Stay);
-    ThumbFill(0x00, 0x07, TShift<0>), ThumbFill(0x08, 0x0F, TShift<1>), ThumbFill(0x10, 0x17, TShift<2>);
-    ThumbFill(0x18, 0x19, TAdd3<false, false>), ThumbFill(0x1A, 0x1B, TAdd3<true, false>);
-    ThumbFill(0x1C, 0x1D, TAdd3<false, true>), ThumbFill(0x1E, 0x1F, TAdd3<true, true>);
-    ThumbFill(0x20, 0x27, TImm<0>), ThumbFill(0x28, 0x2F, TImm<1>), ThumbFill(0x30, 0x37, TImm<2>), ThumbFill(0x38, 0x3F, TImm<3>);
-    for (u32 i = 0; i < 16; i++) thumb[0x40 << 2 | i] = ALU[i];
-    ThumbFill(0x44, 0x44, THigh<0>), ThumbFill(0x45, 0x45, THigh<1>), ThumbFill(0x46, 0x46, THigh<2>), ThumbFill(0x47, 0x47, THigh<3>);
-    ThumbFill(0x48, 0x4F, TLoadPc);
-    ThumbFill(0x50, 0x51, TReg<false, U32>), ThumbFill(0x52, 0x53, TReg<false, U16>), ThumbFill(0x54, 0x55, TReg<false, U8>);
-    ThumbFill(0x56, 0x57, TReg<true, S8>), ThumbFill(0x58, 0x59, TReg<true, U32>), ThumbFill(0x5A, 0x5B, TReg<true, U16>);
-    ThumbFill(0x5C, 0x5D, TReg<true, U8>), ThumbFill(0x5E, 0x5F, TReg<true, S16>);
-    ThumbFill(0x60, 0x67, TOff<false, U32>), ThumbFill(0x68, 0x6F, TOff<true, U32>), ThumbFill(0x70, 0x77, TOff<false, U8>);
-    ThumbFill(0x78, 0x7F, TOff<true, U8>), ThumbFill(0x80, 0x87, TOff<false, U16>), ThumbFill(0x88, 0x8F, TOff<true, U16>);
-    ThumbFill(0x90, 0x97, TSp<false>), ThumbFill(0x98, 0x9F, TSp<true>);
-    ThumbFill(0xA0, 0xA7, TAddress<false>), ThumbFill(0xA8, 0xAF, TAddress<true>), ThumbFill(0xB0, 0xB3, TAddSp);
-    ThumbFill(0xB4, 0xB4, TBlock<false, true, false>), ThumbFill(0xB5, 0xB5, TBlock<false, true, true>);
-    ThumbFill(0xBC, 0xBC, TBlock<true, true, false>), ThumbFill(0xBD, 0xBD, TBlock<true, true, true>);
-    ThumbFill(0xC0, 0xC7, TBlock<false, false, false>), ThumbFill(0xC8, 0xCF, TBlock<true, false, false>);
-    for (u32 i = 0; i < 14; i++) ThumbFill(0xD0 + i, 0xD0 + i, IF[i]);
-    ThumbFill(0xDF, 0xDF, TSwi), ThumbFill(0xE0, 0xE7, TBranch);
-    ThumbFill(0xF0, 0xF7, TLinkHigh), ThumbFill(0xF8, 0xFF, TLinkLow);
+    ThumbFill(0x00, 0x07, T_LSLI), ThumbFill(0x08, 0x0F, T_LSRI), ThumbFill(0x10, 0x17, T_ASRI);
+    ThumbFill(0x18, 0x19, T_ADDR), ThumbFill(0x1A, 0x1B, T_SUBR), ThumbFill(0x1C, 0x1D, T_ADD3), ThumbFill(0x1E, 0x1F, T_SUB3);
+    ThumbFill(0x20, 0x27, T_MOVI), ThumbFill(0x28, 0x2F, T_CMPI), ThumbFill(0x30, 0x37, T_ADDI), ThumbFill(0x38, 0x3F, T_SUBI);
+    for (u32 i = 0; i < 16; i++) thumb[0x40 << 2 | i] = (u8)(T_AND + i);
+    ThumbFill(0x44, 0x44, T_ADDH), ThumbFill(0x45, 0x45, T_CMPH), ThumbFill(0x46, 0x46, T_MOVH), ThumbFill(0x47, 0x47, T_BX);
+    ThumbFill(0x48, 0x4F, T_LDRPC);
+    ThumbFill(0x50, 0x51, T_STR), ThumbFill(0x52, 0x53, T_STRH), ThumbFill(0x54, 0x55, T_STRB), ThumbFill(0x56, 0x57, T_LDRSB);
+    ThumbFill(0x58, 0x59, T_LDR), ThumbFill(0x5A, 0x5B, T_LDRH), ThumbFill(0x5C, 0x5D, T_LDRB), ThumbFill(0x5E, 0x5F, T_LDRSH);
+    ThumbFill(0x60, 0x67, T_STRI), ThumbFill(0x68, 0x6F, T_LDRI), ThumbFill(0x70, 0x77, T_STRBI), ThumbFill(0x78, 0x7F, T_LDRBI);
+    ThumbFill(0x80, 0x87, T_STRHI), ThumbFill(0x88, 0x8F, T_LDRHI), ThumbFill(0x90, 0x97, T_STRSP), ThumbFill(0x98, 0x9F, T_LDRSP);
+    ThumbFill(0xA0, 0xA7, T_ADR), ThumbFill(0xA8, 0xAF, T_ADDRSP), ThumbFill(0xB0, 0xB3, T_ADDSP);
+    ThumbFill(0xB4, 0xB4, T_PUSH), ThumbFill(0xB5, 0xB5, T_PUSHLR), ThumbFill(0xBC, 0xBC, T_POP), ThumbFill(0xBD, 0xBD, T_POPPC);
+    ThumbFill(0xC0, 0xC7, T_STM), ThumbFill(0xC8, 0xCF, T_LDM);
+    for (u32 i = 0; i < 14; i++) ThumbFill(0xD0 + i, 0xD0 + i, (u8)(T_BEQ + i));
+    ThumbFill(0xDF, 0xDF, T_SWI), ThumbFill(0xE0, 0xE7, T_B), ThumbFill(0xF0, 0xF7, T_BLH), ThumbFill(0xF8, 0xFF, T_BL);
 }
 
 // -- the loops -----------------------------------------------------------------------
 
-// One of the two instruction sets, until the cycles end. `idle`: this game
-// has a loop that waits, whose address ends the cycles at once.
-template <bool T, bool idle> u32 Loop(u32 *r, Run *c, u32 pc) {
+// Each of the two instruction sets, until the cycles end: one function, in
+// which a form jumps to the next instruction's, with the cycles, the code and
+// its cost at hand. `idle`: this game has a loop that waits, whose address
+// ends the cycles at once.
+// Their tables of places, of whichever of the two a game runs.
+const void *arm_at[4096], *thumb_at[1024];
+u32 arm_of, thumb_of;                   // 1 and `idle`
+#define SPEND \
+    cycles -= cost; \
+    if (idle && pc == waits && cycles > 0) cycles = 0; \
+    if (UNLIKELY(cycles <= 0)) goto out;
+#define TURN_PAGE \
+    Point(c, pc); \
+    cost = c->cost; \
+    code = c->code;
+// after a form that went to another place, or may have
+#define AFTER_ANY \
+    if (UNLIKELY(pc >> GAMEPAK_PAGE_SHIFT != c->page)) { \
+        TURN_PAGE \
+    } \
+    cycles = c->cycles; \
+    SPEND
+// and after one that takes the registers alone and leads to the next
+#define AFTER_QUIET \
+    if (UNLIKELY((pc & (GAMEPAK_PAGE_SIZE - 1)) == 0)) { \
+        TURN_PAGE \
+    } \
+    SPEND
+
+// The ARM forms that have a place in the loop, the others being called: the
+// ALU's without a shift by a register, and what a game's inner loops are made
+// of besides, by the bits their table finds them by.
+#define ALU_SHIFTS(X, what, S) X(what, 0, S) X(what, 2, S) X(what, 4, S) X(what, 6, S) X(what, 8, S)
+#define ALU_TESTS(X) ALU_SHIFTS(X, 8, 1) ALU_SHIFTS(X, 9, 1) ALU_SHIFTS(X, 10, 1) ALU_SHIFTS(X, 11, 1)
+#define ALU_BOTH(X, what) ALU_SHIFTS(X, what, 0) ALU_SHIFTS(X, what, 1)
+#define ALU_SETS(X) ALU_BOTH(X, 0) ALU_BOTH(X, 1) ALU_BOTH(X, 2) ALU_BOTH(X, 3) ALU_BOTH(X, 4) ALU_BOTH(X, 5) \
+    ALU_BOTH(X, 6) ALU_BOTH(X, 7) ALU_BOTH(X, 12) ALU_BOTH(X, 13) ALU_BOTH(X, 14) ALU_BOTH(X, 15)
+#define ARM_MORE(X) \
+    X(A_B, Branch<false>) X(A_MUL, Mul<false, false>) X(A_MLA, Mul<true, false>) \
+    X(A_LDR, One<true, U32, BEFORE, true, IMM>) X(A_LDRD, One<true, U32, BEFORE, false, IMM>) \
+    X(A_LDRP, One<true, U32, AFTER, true, IMM>) X(A_LDRR, One<true, U32, BEFORE, true, 0>) \
+    X(A_STR, One<false, U32, BEFORE, true, IMM>) X(A_STRD, One<false, U32, BEFORE, false, IMM>) \
+    X(A_STRP, One<false, U32, AFTER, true, IMM>) X(A_LDRB, One<true, U8, BEFORE, true, IMM>) \
+    X(A_LDRBP, One<true, U8, AFTER, true, IMM>) X(A_LDRBR, One<true, U8, BEFORE, true, 0>) \
+    X(A_STRB, One<false, U8, BEFORE, true, IMM>) X(A_STRBP, One<false, U8, AFTER, true, IMM>) \
+    X(A_LDRH, Half<true, U16, BEFORE, true, true>) X(A_LDRHP, Half<true, U16, AFTER, true, true>) \
+    X(A_STRH, Half<false, U16, BEFORE, true, true>) X(A_STRHP, Half<false, U16, AFTER, true, true>) \
+    X(A_LDSB, Half<true, S8, BEFORE, true, true>) X(A_LDSBK, Half<true, S8, BEFORE_KEPT, true, true>) \
+    X(A_LDSBP, Half<true, S8, AFTER, true, true>) X(A_LDSH, Half<true, S16, BEFORE, true, true>) \
+    X(A_LDSHP, Half<true, S16, AFTER, true, true>)
+
+template <bool idle> __attribute__((optimize("no-gcse", "no-crossjumping"))) u32 ArmLoop(u32 *r, Run *c, u32 pc) {
+    const void **const at = arm_at;
+    if (UNLIKELY(arm_of != 1 + idle)) {
+        arm_of = 1 + idle;
+        for (u32 i = 0; i < 4096; i++) at[i] = &&at_other;
+#define PLACE_ALU(what, how, S) \
+        for (u32 i = 0; i < (how == IMM ? 16 : 2); i++) \
+            at[(how == IMM ? 0x200 : 0) | what << 5 | S << 4 | (how == IMM ? i : how | i << 3)] = &&at_##what##_##how##_##S;
+#define PLACE(name, ...) \
+        for (u32 i = 0; i < 4096; i++) if (arm[i] == (Form *)__VA_ARGS__) at[i] = &&at_##name;
+        ALU_TESTS(PLACE_ALU)
+        ALU_SETS(PLACE_ALU)
+        ARM_MORE(PLACE)
+#undef PLACE
+#undef PLACE_ALU
+    }
     const u32 waits = idle_loop_target_pc;
     Point(c, pc);
-    for (;;) {
-        if (T) {
-            pc &= ~1u;
-            const u32 op = *(const u16 *)(c->code + pc);
-            pc = thumb[op >> 6](r, c, op, pc);
-        } else {
-            pc &= ~3u;
-            const u32 op = *(const u32 *)(c->code + pc), cond = op >> 28;
-            r[REG_PC] = pc + 8;
-            if (UNLIKELY(cond != 14) && !Holds(c, cond)) pc += 4;
-            else pc = arm[(op >> 16 & 0xFF0) | (op >> 4 & 15)](r, c, op, pc);
-        }
-        if (UNLIKELY(pc >> GAMEPAK_PAGE_SHIFT != c->page)) Point(c, pc);
-        s32 left = c->cycles - c->cost;
-        if (idle && pc == waits && left > 0) left = 0;
-        c->cycles = left;
-        if (left <= 0) return pc;
-    }
+    s32 cycles = c->cycles, cost = c->cost;
+    const u8 *code = c->code;
+    u32 op;
+    pc &= ~3u;
+#define FORM (op >> 16 & 0xFF0) | (op >> 4 & 15)
+#define NEXT \
+    op = *(const u32 *)(code + pc); \
+    r[REG_PC] = pc + 8; \
+    if (UNLIKELY(op >> 28 != 14)) goto at_if; \
+    goto *at[FORM];
+    NEXT
+at_if:
+    if (Holds(c, op >> 28)) goto *at[FORM];
+    pc += 4;
+    AFTER_QUIET
+    NEXT
+at_other:
+    c->cycles = cycles;
+    pc = arm[FORM](r, c, op, pc);
+    AFTER_ANY
+    pc &= ~3u;
+    NEXT
+#define DO(name, ...) \
+    at_##name: \
+    c->cycles = cycles; \
+    pc = __VA_ARGS__(r, c, op, pc); \
+    AFTER_ANY \
+    pc &= ~3u; \
+    NEXT
+#define DO_TEST(what, how, S) \
+    at_##what##_##how##_##S: \
+    pc = Alu<what, how, S>(r, c, op, pc); \
+    AFTER_QUIET \
+    NEXT
+#define DO_ALU(what, how, S) \
+    at_##what##_##how##_##S: \
+    if (UNLIKELY((op >> 12 & 15) == 15)) goto at_other;         /* the PC */ \
+    pc = Alu<what, how, S>(r, c, op, pc); \
+    AFTER_QUIET \
+    NEXT
+    ALU_TESTS(DO_TEST)
+    ALU_SETS(DO_ALU)
+    ARM_MORE(DO)
+#undef DO_ALU
+#undef DO_TEST
+#undef DO
+#undef NEXT
+#undef FORM
+out:
+    c->cycles = cycles;
+    return pc;
 }
+
+template <bool idle> __attribute__((optimize("no-gcse", "no-crossjumping"))) u32 ThumbLoop(u32 *r, Run *c, u32 pc) {
+    static const void *const AT[] = {
+#define PLACE(name, ...) &&at_##name,
+        THUMB_FORMS(PLACE, PLACE)
+#undef PLACE
+    };
+    const void **const at = thumb_at;
+    if (UNLIKELY(thumb_of != 1 + idle)) {
+        thumb_of = 1 + idle;
+        for (u32 i = 0; i < 1024; i++) at[i] = AT[thumb[i]];
+    }
+    const u32 waits = idle_loop_target_pc;
+    Point(c, pc);
+    s32 cycles = c->cycles, cost = c->cost;
+    const u8 *code = c->code;
+    u32 op;
+    pc &= ~1u;
+#define NEXT \
+    op = *(const u16 *)(code + pc); \
+    goto *at[op >> 6];
+    NEXT
+#define DO(name, ...) \
+    at_##name: \
+    c->cycles = cycles; \
+    pc = __VA_ARGS__(r, c, op, pc); \
+    AFTER_ANY \
+    pc &= ~1u; \
+    NEXT
+#define DO_QUIET(name, ...) \
+    at_##name: \
+    pc = __VA_ARGS__(r, c, op, pc); \
+    AFTER_QUIET \
+    NEXT
+    THUMB_FORMS(DO, DO_QUIET)
+#undef DO_QUIET
+#undef DO
+#undef NEXT
+out:
+    c->cycles = cycles;
+    return pc;
+}
+#undef AFTER_QUIET
+#undef AFTER_ANY
+#undef TURN_PAGE
+#undef SPEND
 
 }  // namespace
 
@@ -957,8 +1159,8 @@ extern "C" void gba_cpu_run(u32 cycles) {
         c->thumb = r[REG_CPSR] & 0x20;
         const bool idle = idle_loop_target_pc != 0xFFFFFFFF;
         for (;;) {
-            const u32 pc = c->thumb ? (idle ? Loop<true, true> : Loop<true, false>)(r, c, r[REG_PC])
-                                    : (idle ? Loop<false, true> : Loop<false, false>)(r, c, r[REG_PC]);
+            const u32 pc = c->thumb ? (idle ? ThumbLoop<true> : ThumbLoop<false>)(r, c, r[REG_PC])
+                                    : (idle ? ArmLoop<true> : ArmLoop<false>)(r, c, r[REG_PC]);
             const u32 why = c->leave;
             r[REG_PC] = pc;
             c->leave = NO;

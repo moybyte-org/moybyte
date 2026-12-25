@@ -812,10 +812,22 @@ index 1582be5..73eb9ac 100644
  extern u32 gamepak_sticky_bit[1024/32];
  static inline void touch_gamepak_page(u32 physical_index)
 diff --git a/libretro/libretro.c b/libretro/libretro.c
-index 83aac1c..11d32ce 100644
+index 83aac1c..f8ec015 100644
 --- a/libretro/libretro.c
 +++ b/libretro/libretro.c
-@@ -1532,7 +1532,7 @@ bool retro_load_game(const struct retro_game_info* info)
+@@ -14,6 +14,11 @@
+ 
+ #include "../gba_memory.h"
+ #include "../gba_cc_lut.h"
++#ifdef GPSP_PORT_CPU
++/* Moybyte: port/gba.c never asks for the color correction, a 64 KB table. */
++static const u16 no_cc_lut[1];
++#define gba_cc_lut no_cc_lut
++#endif
+ 
+ #if defined(GPSP_BENCHMARK)
+ #include "gpsp_benchmark.h"
+@@ -1532,7 +1537,7 @@ bool retro_load_game(const struct retro_game_info* info)
  
     if (!bios_loaded) {
       /* Load the built-in BIOS */
@@ -824,7 +836,7 @@ index 83aac1c..11d32ce 100644
     }
  
     memset(gamepak_backup, 0xff, sizeof(gamepak_backup));
-@@ -1545,7 +1545,7 @@ bool retro_load_game(const struct retro_game_info* info)
+@@ -1545,7 +1550,7 @@ bool retro_load_game(const struct retro_game_info* info)
     if (selected_bios != builtin_bios && gamepak_header_nonstandard)
     {
        show_warning_message("Non-standard ROM header detected, using built-in BIOS", 2500);
@@ -833,7 +845,7 @@ index 83aac1c..11d32ce 100644
     }
  
     extern bool require_m1_hle_bios;
-@@ -1553,7 +1553,7 @@ bool retro_load_game(const struct retro_game_info* info)
+@@ -1553,7 +1558,7 @@ bool retro_load_game(const struct retro_game_info* info)
     if (selected_bios != builtin_bios && require_m1_hle_bios)
     {
        show_warning_message("Pokemon ROM Hack (M1) detected, forcing built-in BIOS", 2500);
