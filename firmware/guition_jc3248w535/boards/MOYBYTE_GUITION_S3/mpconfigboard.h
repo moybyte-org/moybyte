@@ -184,6 +184,8 @@
 #define MOY_NET_MDNS                        (1)
 // The live socket between the page this console serves and it (native/moy_net/moy_live.h).
 #define MOY_NET_LIVE                        (1)
+// Its page over https on demand (native/moy_net/moy_net.h, HTTPS ON DEMAND).
+#define MOY_NET_HTTPS                       (1)
 
 // The VM abort: the scheduler stops a background Python callback that never
 // returns while the shell goes on (native/moy_kernel/modmoy_guard.c).

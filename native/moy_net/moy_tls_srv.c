@@ -518,9 +518,13 @@ void moy_tls_at(const char *system) {
 }
 
 int moy_tls_low(void) {
+#if CONFIG_SPIRAM
+    return 0;
+#else
     return heap_caps_get_free_size(MOY_KMEM_SRAM_CAPS) < MOY_TLS_TERM_FREE
            || heap_caps_get_largest_free_block(MOY_KMEM_SRAM_CAPS)
                   < MOY_TLS_TERM_BLOCK;
+#endif
 }
 
 int moy_tls_open(uint16_t back) {

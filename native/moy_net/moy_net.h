@@ -553,7 +553,8 @@ int moy_tls_open(uint16_t back);
 // door's sessions and the page's burst through it took the C3's internal
 // heap from about 50 KB to under 3 KB (2026-11-26), so the page's Terminal
 // opens over https only above these, and says why it does not
-// (moy_tty_live.c; the page's http address has the Terminal as ever).
+// (moy_tty_live.c; the page's http address has the Terminal as ever). Never
+// on a board with PSRAM, which holds the sessions and the shell's stack.
 #define MOY_TLS_TERM_FREE (56u * 1024u)
 #define MOY_TLS_TERM_BLOCK (16u * 1024u)
 int moy_tls_low(void);

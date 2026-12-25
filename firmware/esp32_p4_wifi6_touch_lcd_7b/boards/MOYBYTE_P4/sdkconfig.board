@@ -358,3 +358,7 @@ CONFIG_USB_HOST_DWC_DMA_CAP_MEMORY_IN_PSRAM=y
 # (native/moy_kernel/moy_kmem_who.c): two hooks that return at once until a
 # test asks.
 CONFIG_HEAP_USE_HOOKS=y
+
+# A page behind the secure door holds three sockets a connection
+# (native/moy_net/moy_tls_srv.c), beside the web server's, SSH's and an app's.
+CONFIG_LWIP_MAX_SOCKETS=16

@@ -135,6 +135,8 @@
 // runs no game of its own.
 #define MOY_NET_LINK                        (1)
 #define MOY_NET_LIVE                        (1)
+// Its page over https on demand (native/moy_net/moy_net.h, HTTPS ON DEMAND).
+#define MOY_NET_HTTPS                       (1)
 
 // THE /gpio ALLOWLIST (native/moy_net/moy_gpio.c): the pins a browser's cart may
 // drive or read, by GPIO number: board.toml's `gpio` lease row, which the

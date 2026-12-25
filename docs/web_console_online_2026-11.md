@@ -666,7 +666,7 @@ Settings, and join My consoles when you type that address.
   the owner's iPhone, 2026-11-26, Safari and Chrome alike; a window it opens
   and Add to Home Screen inherit it), so the loader on `http://` is slow
   there whatever the pack. A board whose image takes the secure door
-  (`MOY_NET_HTTPS`; the C3 Zero) offers its page over https on demand: the
+  (`MOY_NET_HTTPS`; every board) offers its page over https on demand: the
   loader's card "Make it faster on iPhone?" (iOS, or `?fast`, which also
   forgets a remembered answer: About's Fast console on iPhone row) asks
   `POST /tls` and goes to `https://<host>/`, where a self-signed certificate costs one
