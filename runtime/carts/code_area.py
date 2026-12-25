@@ -439,6 +439,7 @@ class Running:
 
     def __init__(self, at, where, mount=None, lib=None):
         Running.starting = self
+        self.src = None         # the main it was compiled from: (length, crc32), a copy's trailer's
         self.at = at
         self.where = where
         self.mount = mount
@@ -498,6 +499,8 @@ def run(cart, ns, sig=None):
         run.lib = cart["path"] + "/" + LIB
         sys.path.insert(0, run.lib)
     try:
+        with open(cart["path"] + "/" + files[0], "rb") as f:
+            run.src = _named(f)
         _code.run(cart["path"] + "/" + files[0], ns)
     except BaseException:
         run.release()
@@ -522,6 +525,17 @@ def run_source(cart, main, gate):
         run.release()
         raise
     return run.ran()
+
+
+def _named(f):
+    """The main the `.mpy` open at `f` was compiled from, (length, crc32),
+    by its trailer; None for a compiled cart's, which has none. `f` is left
+    at its start."""
+    import struct
+    f.seek(-TRAILER, 2)
+    n, crc, _flags, magic = struct.unpack("<III4s", f.read(TRAILER))
+    f.seek(0)
+    return (n, crc) if magic == b"MOYS" else None
 
 
 def _source_lib(cart):
@@ -555,7 +569,9 @@ def run_at(at, ns, lib=None):
         elif lib is not None:
             run.lib = lib
             sys.path.insert(0, run.lib)
-        _code.run(fs.open(MAIN, "rb"), ns)
+        f = fs.open(MAIN, "rb")
+        run.src = _named(f)
+        _code.run(f, ns)
     except BaseException:
         run.release()
         raise

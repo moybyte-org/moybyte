@@ -399,6 +399,7 @@ class Player(PlayerDiag):
                                       # steady frame costs one tuple compare
         self._app_id = None           # the crash guard's key for this run (#160), or None
         self._code_sig = None         # its compiled code's signature, taken for the guard (`_gate_spec`)
+        self.main_text = None         # main's text while a run of it starts, None for its compiled copy's
         # The run's permissions (runtime/shell/app_perms.py): the manifest's
         # granted ones and its absent ones.
         self.granted = ()
@@ -1312,6 +1313,7 @@ class Player(PlayerDiag):
             src = _carts.source_text(cart)
         if not mpy and src is not None and self._saves_now(cart, src):
             mpy = self._save_copy(project, src, ns)
+        self.main_text = None if mpy else src
         if mpy:
             code, t_compile_native, _ckey, _csig = None, 0, None, None
         else:
@@ -1420,7 +1422,8 @@ class Player(PlayerDiag):
                 print("Moybyte code: %s's copy is another console's: its source runs"
                       % (cart.get("id") or cart.get("title")))
                 _code_area.drop_copy(cart)
-                code = compile(_carts.source_text(cart), "<cart>", "exec")
+                self.main_text = _carts.source_text(cart)
+                code = compile(self.main_text, "<cart>", "exec")
                 self.code = _code_area.run_source(
                     cart, lambda: exec(code, ns), ws.with_sd)
         else:
@@ -1449,6 +1452,7 @@ class Player(PlayerDiag):
         self._hook = None
         if self.ui is not None and _tree.wants(cart):
             self.tree = _tree.CartTree(self, ns)
+        self.main_text = None
         return t6
 
     def follow_buttons(self):
