@@ -597,6 +597,18 @@ def test_a_file_beams_from_the_console_to_the_page_and_back(zero, mirror, tmp_pa
         _partner("desk")
 
 
+# The titles of the notices the peer says, kept from here to `_HEARD_END`: a
+# notice closes by itself, before a slow machine has asked for it.
+_HEARD = """exec(%r, {'ws': ws})""" % """def _f(n, was):
+    ws._heard = []
+    def notice(title, *a, **k):
+        ws._heard.append(str(title))
+        return was(title, *a, **k)
+    n.notice = notice
+_f(ws.notices, ws.notices.notice)"""
+_HEARD_END = """exec('del ws.notices.notice\\ndel ws._heard', {'ws': ws})"""
+
+
 @needs("headless")
 @peer_needs("console")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
@@ -607,6 +619,7 @@ def test_a_cart_beams_from_the_page_to_the_console(zero, mirror, tmp_path):
     _needs_password(zero)
     _partner("desk")
     before = set(_partner_shelf("[c.get('path') for c in ws.carts.all]"))
+    _partner_py(_HEARD)
     stop = _PartnerReceives()
     try:
         sent, out = _page_sends(zero, [
@@ -618,9 +631,11 @@ def test_a_cart_beams_from_the_page_to_the_console(zero, mirror, tmp_path):
         landed = _until("the cart on the %s's shelf" % glass.PEER, lambda: [
             p for p in _partner_shelf("[c.get('path') for c in ws.carts.all]")
             if p not in before], 30)
-        assert _partner_py("ws.notice_up[0]").startswith("Got")
+        _until("the %s says it got the cart" % glass.PEER, lambda: _partner_py(
+            "[t for t in ws._heard if t.startswith('Got ')]"), 10)
     finally:
         stop.end()
+        _partner_py(_HEARD_END)
         _partner("py", "ws.link.beam_stop(ws)")
         for p in set(_partner_shelf("[c.get('path') for c in ws.carts.all]")) - before:
             _partner("remove", p.rsplit("/", 1)[-1])
