@@ -337,7 +337,7 @@ static mp_obj_t mod_image_put(mp_obj_t name_obj, mp_obj_t text_obj)
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_image_put_obj, mod_image_put);
 
 // scene_put(name, text) -- a scene's .moyscene text for the run's scene verbs
-// (moycore_scene.h): the scenes are parsed and drawn in C, so no scene row
+// (moycore_scene.h): the scenes are parsed in C, so no scene row
 // crosses into Python. Before the load, in the cart's scene order: a Lua
 // run's, or a compiled run's before wasm_open, for its moybyte.scenes imports.
 static mp_obj_t mod_scene_put(mp_obj_t name_obj, mp_obj_t text_obj)

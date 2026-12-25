@@ -57,7 +57,11 @@ void moy_dev_uart_give(uint32_t lease, uint8_t unit);
 // called for row `slot` of process `pid`, under the lease table's lock; open
 // answers 0 or a MOY_DEV_E* code, which leaves the row free again
 // (MOY_DEV_PASS among them: the console's Python serves that cfg). A NULL
-// verb is BAD.
+// verb is BAD. A get's number goes into `v` (moy_dev_value), its answer 0.
+static inline int32_t moy_dev_value(int32_t *v, int32_t n) {
+    *v = n;
+    return 0;
+}
 typedef struct {
     int32_t (*open)(uint32_t slot, uint32_t pid, uint32_t perms, const char *cfg, size_t cn);
     void (*close)(uint32_t slot, uint32_t pid);
@@ -66,7 +70,7 @@ typedef struct {
     int32_t (*xfer)(uint32_t slot, uint32_t pid, const uint8_t *data, size_t n, uint8_t *out,
                     size_t cap);
     int32_t (*set)(uint32_t slot, uint32_t pid, const char *cfg, size_t n);
-    int32_t (*get)(uint32_t slot, uint32_t pid, const char *what, size_t n);
+    int32_t (*get)(uint32_t slot, uint32_t pid, const char *what, size_t n, int32_t *v);
     // The device lease class (moy_lease.h) the row's handle took beside its
     // kind's own, 0 for none: kept through the VM's end as the kind's is.
     uint8_t (*holds)(uint32_t slot);
@@ -141,6 +145,6 @@ int32_t moy_dev_kind_write(uint32_t slot, const uint8_t *data, size_t n);
 int32_t moy_dev_kind_xfer(uint32_t slot, const uint8_t *data, size_t n, uint8_t *out,
                           size_t cap);
 int32_t moy_dev_kind_set(uint32_t slot, const char *cfg, size_t n);
-int32_t moy_dev_kind_get(uint32_t slot, const char *what, size_t n);
+int32_t moy_dev_kind_get(uint32_t slot, const char *what, size_t n, int32_t *v);
 
 #endif // MOY_DEV_KINDS_H

@@ -410,10 +410,26 @@ class _NoInput:
         return None
 
 
+class _Stage:
+    """What the event world reads of a Player (world2d.WorldRun), for a
+    step's picture: the layer it draws on, the sheet, the room and its
+    flags."""
+    pid = 0
+    play_scenes = None
+
+    def __init__(self, canvas, sheet, tilemap, flags):
+        self.run = self.project = self
+        self.canvas = canvas
+        self.sheet = sheet
+        self.play_map = tilemap
+        self.play_flags = flags
+
+
 def run(cv, code, frames=1, book=None):
     """`code` run on a fresh STAGE_W x STAGE_H layer of `cv` (a step's
-    picture), over an empty actor world and inside the cart-text boundary
-    (its `print` petme128's, as a cart's is): its top level, then `_init`,
+    picture) inside the cart-text boundary (its `print` petme128's, as a
+    cart's is), with an event world where it says what its things are
+    (`world.kind`), as a new game has one: its top level, then `_init`,
     then `frames` rounds of `_update(1/30)` and `_draw`. Answers the layer;
     raises what the code raises."""
     import cart_api
@@ -432,6 +448,11 @@ def run(cv, code, frames=1, book=None):
                             flags=flags, owner="handbook", scenes=Scenes())
     ns = dict(api)
     api["srand"](7)
+    world = None
+    if "world.kind(" in code:
+        from world2d import WorldRun
+        world = WorldRun(_Stage(lay, sheet, tmap, flags), {"world": {"actors": 64, "events": 64}})
+        world.namespace(ns)
     was = cart_text(True)               # a cart's print: petme128, whatever the shell's theme draws in
     try:
         exec(compile(code, "<handbook>", "exec"), ns)
@@ -440,6 +461,8 @@ def run(cv, code, frames=1, book=None):
             init()
         upd = ns.get("_update")
         draw = ns.get("_draw")
+        if world is not None:
+            draw, upd = world.start(ns), world.tick
         for _ in range(max(1, int(frames))):
             if upd is not None:
                 upd(1 / 30)
@@ -450,6 +473,8 @@ def run(cv, code, frames=1, book=None):
             lay.flush_batch()
     finally:
         cart_text(was)
+        if world is not None:
+            world.close()
     return lay
 
 

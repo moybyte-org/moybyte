@@ -293,7 +293,8 @@ static int32_t web_read(uint32_t slot, uint32_t pid, uint8_t *out, size_t cap) {
     return 0;
 }
 
-static int32_t web_get(uint32_t slot, uint32_t pid, const char *what, size_t n) {
+static int32_t web_get(uint32_t slot, uint32_t pid, const char *what, size_t n,
+                       int32_t *v) {
     (void)pid;
     row_t *r = &W.r[slot];
     if (r->state == FAILED) {
@@ -302,12 +303,12 @@ static int32_t web_get(uint32_t slot, uint32_t pid, const char *what, size_t n) 
     const kind_t *k = &W.k[r->kind];
     for (int i = 0; i < k->np; i++) {
         if (moy_dev_is(what, n, k->gp[i])) {
-            return r->pv[i];
+            return moy_dev_value(v, r->pv[i]);
         }
     }
     for (int i = 0; i < k->ns; i++) {
         if (moy_dev_is(what, n, k->gs[i])) {
-            return r->sv[i];
+            return moy_dev_value(v, r->sv[i]);
         }
     }
     return MOY_DEV_EBAD;

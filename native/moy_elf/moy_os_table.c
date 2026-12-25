@@ -325,14 +325,6 @@ int32_t moy_os_moy_dev_set(int32_t h, const char *cfg) {
     return moy_os_call(157u, MOY_OS_HERE, a, 2, NULL, 0u);   // moybyte.dev_set
 }
 
-int32_t moy_os_moy_dev_get(int32_t h, const char *what) {
-    const moy_os_arg_t a[2] = {
-        { NULL, 0u, h, MOY_OS_ARG_INT },
-        { what, 0u, 0, MOY_OS_ARG_STR },
-    };
-    return moy_os_call(158u, MOY_OS_HERE, a, 2, NULL, 0u);   // moybyte.dev_get
-}
-
 int32_t moy_os_moy_ed25519_public(const void *secret, size_t secret_len, void *pub, size_t pub_cap) {
     const moy_os_arg_t a[1] = {
         { secret, secret_len, 0, MOY_OS_ARG_BYTES },
@@ -457,6 +449,15 @@ int32_t moy_os_moy_match_digest(int32_t ticks, int32_t digest) {
     return moy_os_call(176u, MOY_OS_HOP, a, 2, NULL, 0u);   // moybyte.match_digest
 }
 
+int32_t moy_os_moy_dev_get(int32_t h, const char *what, void *value, size_t value_cap) {
+    const moy_os_arg_t a[3] = {
+        { NULL, 0u, h, MOY_OS_ARG_INT },
+        { what, 0u, 0, MOY_OS_ARG_STR },
+        { NULL, 0u, (int32_t)(value_cap < 0x7fffffffu ? value_cap : 0x7fffffffu), MOY_OS_ARG_INT },
+    };
+    return moy_os_call(158u, MOY_OS_HERE, a, 3, value, value_cap);   // moybyte.dev_get
+}
+
 // A slot whose row is gone: no published module calls it.
 static int moy_os_gone(void) {
     moy_os_errno_set(ENOSYS);
@@ -574,7 +575,7 @@ const moy_os_table_t moy_os_table = {
         (void *)moy_os_moy_dev_write,
         (void *)moy_os_moy_dev_xfer,
         (void *)moy_os_moy_dev_set,
-        (void *)moy_os_moy_dev_get,
+        (void *)moy_os_gone,
         (void *)moy_os_moy_ed25519_public,
         (void *)moy_os_moy_ed25519_sign,
         (void *)moy_os_moy_ed25519_verify,
@@ -608,6 +609,7 @@ const moy_os_table_t moy_os_table = {
         (void *)moy_os_moy_present_size,
         (void *)moy_os_moy_menuitem,
         (void *)moy_os_moy_match_digest,
+        (void *)moy_os_moy_dev_get,
     },
 };
 
@@ -721,7 +723,7 @@ const char *const moy_os_row_names[MOY_OS_ROWS] = {
     "moy_dev_write",
     "moy_dev_xfer",
     "moy_dev_set",
-    "moy_dev_get",
+    "gone",
     "moy_ed25519_public",
     "moy_ed25519_sign",
     "moy_ed25519_verify",
@@ -755,4 +757,5 @@ const char *const moy_os_row_names[MOY_OS_ROWS] = {
     "moy_present_size",
     "moy_menuitem",
     "moy_match_digest",
+    "moy_dev_get",
 };

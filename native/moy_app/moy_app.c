@@ -2157,12 +2157,21 @@ DOOR(moybyte_dev_set) {
                       : DEV_PASS, ans, cap);
 }
 
+// A handle's number as the 4 bytes of an int32, so one below 0 is no code.
+static int32_t dev_number(const moy_grant_t *gr, const fld_t *v, uint8_t *ans, size_t cap) {
+    int32_t n;
+    if (cap < sizeof n) {
+        return -MOY_APP_FULL;
+    }
+    int32_t r = moy_dev_get(gr->owner, v[0].i, (const char *)v[1].p, v[1].n, &n);
+    memcpy(ans, &n, sizeof n);
+    return r < 0 ? r : (int32_t)sizeof n;
+}
+
 DOOR(moybyte_dev_get) {
     const moy_grant_t *gr = dev_grant(a, g, row);
     return gr == NULL ? -MOY_APP_STALE
-           : dev_tail(g, f, dev_kernel(gr) ? moy_dev_get(gr->owner, v[0].i, (const char *)v[1].p,
-                                                         v[1].n)
-                      : DEV_PASS, ans, cap);
+           : dev_tail(g, f, dev_kernel(gr) ? dev_number(gr, v, ans, cap) : DEV_PASS, ans, cap);
 }
 
 // A compiled process's moybyte.service_running and service_stop: its app's

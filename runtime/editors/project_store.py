@@ -573,7 +573,8 @@ class ProjectStore:
         writing nothing over it (spec Section 8). Code today's compiler makes
         is the usual case. Code that is not today's compile is either what an
         older compiler made -- blocks.json's "made" digest matches it, or the
-        cart predates that record -- and becomes the cart's BASELINE: code
+        cart predates that record -- and is made again where it is from before
+        the event world (`_made_for_world`), else becomes the cart's BASELINE: code
         commits that only restyle it graduate nothing, and the next blocks
         save makes main.py again; or it was changed outside the Editor (the
         record does not match), and the cart graduates now, journaled as a
@@ -595,11 +596,30 @@ class ProjectStore:
             return
         made = prog.get("made")
         if made is None or made == _blocks_mod.made_digest(src):
-            self._made_base = src
+            if not self._made_for_world(cart, prog, src):
+                self._made_base = src
             return
         self._journal_code_toward(
             mainf, src, cart, lambda: False,
             lambda: _blocks_mod.compile_blocks(prog))
+
+    def _made_for_world(self, cart, prog, src):
+        """Whether main.py was made again: code from before the event world
+        moves its things with verbs no cart has, so it is not kept."""
+        ws = self.ws
+        if self.read_only or not cart.get("path") or not ws.can_manage or ws.carts_store is None:
+            return False
+        import blocks as _blocks_mod
+        if _blocks_mod.in_world(src):
+            return False
+        try:
+            if not _blocks_mod.in_world(_blocks_mod.compile_blocks(prog)):
+                return False
+            status, _msg = ws.with_sd(lambda: ws.carts_store.save_blocks(cart, prog))
+        except Exception as exc:  # noqa: BLE001 -- the code stays; its run says what it lacks
+            print("Moybyte blocks remake failed:", _err_text(exc))
+            return False
+        return status == ws.carts_store.SAVE_OK
 
     def blocks_saved(self):
         """main.py was made again from the blocks: the code the cart opened

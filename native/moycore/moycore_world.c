@@ -797,7 +797,6 @@ static const luaL_Reg ACTOR[] = {
     { "__index", l_index }, { "__newindex", l_newindex }, { "__tostring", l_tostring },
     { "__close", l_close }, { NULL, NULL },
 };
-static const char *const DROPS[] = { "actors", "move_actor_to", "add_actor" };
 
 static int l_open(lua_State *L) {
     moycore_world_t *t = lua_touserdata(L, 1);
@@ -811,7 +810,7 @@ static int l_open(lua_State *L) {
         }
         lua_rawseti(L, 1, i);
     }
-    lua_getglobal(L, "load_scene");             // the classic one: the run's rows, parsed
+    lua_getglobal(L, "load_scene");             // the prelude's: the run's rows, parsed
     lua_rawseti(L, 1, R_SCENE);
     lua_getglobal(L, "scene");
     lua_rawseti(L, 1, R_ROWS);
@@ -844,10 +843,6 @@ static int l_open(lua_State *L) {
     lua_pushglobaltable(L);
     lua_pushvalue(L, 1);
     luaL_setfuncs(L, BARE, 1);
-    for (size_t i = 0; i < sizeof DROPS / sizeof *DROPS; i++) {
-        lua_pushnil(L);
-        lua_setfield(L, 2, DROPS[i]);
-    }
     return 0;
 }
 

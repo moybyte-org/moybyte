@@ -283,7 +283,7 @@ print("OBJPIX", _p00 == _w3, _p12 == _w8, _p20 == _w8, _p90 == _w0, _w3 != _w8)
 moycore.close()
 
 # The placement API (#85/#109): the scene texts go to the run (scene_put),
-# which parses and draws them in C (moycore_scene.h) under the real prelude;
+# which parses them in C (moycore_scene.h) under the real prelude;
 # the shared Scenes keeps the order the glue hands them over in (#214).
 from widgets import Scenes
 
@@ -297,14 +297,6 @@ moycore.run_begin(fb, W, H, None, sheet, None, 0, 0, snap, aq, None, None, None,
 for _n in _scenes.names:
     moycore.scene_put(_n, _scenes.raw(_n))
 install_handles({}, moycore.register)
-print("PREC", moycore.exec(
-    "local draw = __draw_scene\n"
-    "__draw_scene = function(rows)\n"
-    "  local r = rows[1]\n"
-    "  DRAWN = #rows .. '|' .. r.tag .. '|' .. r.tile .. '|' .. r.x .. '|'"
-    " .. r.y .. '|' .. r.flip .. '|' .. tostring(r.flags.hidden)\n"
-    "  return draw(rows)\n"
-    "end\n", "record"))
 print("PPRE", run_prelude(moycore.exec))
 print("PLACE", moycore.load(((
     "function _init()\n"
@@ -317,17 +309,8 @@ print("PLACE", moycore.load(((
     "  HID = (s[2].flags.hidden == false) and 1 or 0\n"
     "  TWO = #scene('two')\n"
     "  MISS = #scene('nope')\n"
-    "  A, C = #actors(), #actors('coin')\n"
-    "  local p = actors('player')[1]\n"
-    "  T0 = touching(p, 'coin') and 1 or 0\n"
-    "  move_actor(p, -3.5, 4)\n"
-    "  PX, PY = p.x, p.y\n"
-    "  p.flags.hidden = true\n"
-    "  p.tag = 'hero'\n"
-    "  for _, c in ipairs(actors('coin')) do remove_actor(c) end\n"
-    "  LEFT = #actors()\n"
     "end\n"
-    "function _update(dt) draw_scene() end\n"
+    "function _update(dt) end\n"
     "function _draw() end\n", "@place"),)))
 moycore.tick(0.03125)
 print("PROWS", moycore.get_global("N"), moycore.get_global("TAG"),
@@ -336,10 +319,6 @@ print("PROWS", moycore.get_global("N"), moycore.get_global("TAG"),
 print("PFLAGS", moycore.get_global("SAY"), moycore.get_global("SIZE"),
       moycore.get_global("HID"))
 print("PNAMED", moycore.get_global("TWO"), moycore.get_global("MISS"))
-print("PWORLD", moycore.get_global("A"), moycore.get_global("C"),
-      moycore.get_global("T0"), moycore.get_global("PX"),
-      moycore.get_global("PY"), moycore.get_global("LEFT"))
-print("PDRAWN", moycore.get_global("DRAWN"))
 moycore.close()
 
 # time() must ADVANCE INSIDE a tick. Input is frozen for the frame on purpose;
@@ -802,13 +781,6 @@ def test_a_lua_cart_frame_runs_entirely_in_c():
         "a scene flag did not survive the crossing: %s" % out
     assert by["PNAMED"][1:] == ["1", "0"], \
         "scene(name) or the missing-scene empty list regressed: %s" % out
-    # move_actor truncates toward zero exactly as Python's int() does, and
-    # draw_scene draws the live world the cart changed, in C.
-    assert by["PREC"][1] == "None", out
-    assert by["PWORLD"][1:] == ["3", "2", "1", "96", "104", "1"], out
-    assert "PDRAWN 1|hero|1|96|104|0|true" in out, \
-        "draw_scene did not draw the live world the cart changed: %s" % out
-
     # time() reads the host's frame base AND advances within the tick. The
     # snapshot freezes INPUT for a frame deliberately; freezing the clock with
     # it made every in-frame measurement read zero, which is not a subtle

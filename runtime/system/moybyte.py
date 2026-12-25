@@ -784,9 +784,14 @@ def panel_of(pid, h, rows=None):
 
 def status_panel(item, rows=None):
     """The calling process's item `item` (a Lua program's status_show) given
-    its panel: `panel_of`'s answer."""
+    its panel: `panel_of`'s answer, a refusal raised."""
     pid = _pid()
-    return panel_of(pid, item, rows) if pid > SHELL else STALE
+    r = panel_of(pid, item, rows) if pid > SHELL else STALE
+    if r == ABSENT:
+        raise OSError(2, "no status item %s" % item)
+    if r < 0:
+        raise _C.exception(-r)
+    return r
 
 
 def _status_end(pid):

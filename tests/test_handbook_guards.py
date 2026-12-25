@@ -327,50 +327,42 @@ def _apply_try(pid, code):
     if pid == "room":
         return _swap_lines(code, "map(", "spr("), True
     if pid == "move":
-        twos = re.findall(r"(?<![\w.])2(?![\w.])", code)
-        assert len(twos) == 4, twos
-        return re.sub(r"(?<![\w.])2(?![\w.])", "4", code), False
+        assert code.count("60") == 4, code
+        return code.replace("60", "120"), False
     if pid == "sound":
         return _sub(code, ("range(5)", "range(20)")), True
     if pid == "play":
-        return _sub(code, ("walk(ghost, 1, 0)", "walk(ghost, 2, 0)"),
-                    ("walk(ghost, -1, 0)", "walk(ghost, -2, 0)"),
-                    ("walk(ghost, 0, 1)", "walk(ghost, 0, 2)"),
-                    ("walk(ghost, 0, -1)", "walk(ghost, 0, -2)"),
+        return _sub(code, ("ghost.vx = 30", "ghost.vx = 60"), ("ghost.vx = -30", "ghost.vx = -60"),
+                    ("ghost.vy = 30", "ghost.vy = 60"), ("ghost.vy = -30", "ghost.vy = -60"),
                     ("range(10)", "range(5)")), True
     if pid == "walls":
-        # "its walk() is this check": the first game's walk() steps back off
-        # the same four corners hits_wall() looks at
-        walk = _block(fg, "def walk(")
-        for corner in ("solid(a.x, a.y)", "solid(a.x + 7, a.y)", "solid(a.x, a.y + 7)",
-                       "solid(a.x + 7, a.y + 7)"):
-            assert corner in walk, corner
-        return fg, False
+        return _sub(code, ("vx=40", "vx=80"), ("ghost.vx = 40", "ghost.vx = 80"), ("else -40", "else -80")), True
     if pid == "jump":
-        return _sub(code, ("0.4", "0.1"), ("-5", "-8")), True
+        return _sub(code, ("12 ", "3 "), ("-160", "-240")), True
     if pid == "aabb":
         return _sub(code, ("hero.y, 8, 8", "hero.y, 6, 6")), False
     if pid == "damage":
         return _sub(code, ("hero.safe = 45", "hero.safe = 90")), False
     if pid == "particles":
-        # burst(), the spark lines of _update and _draw, and the call before
-        # remove_actor(coin), copied into the first game
-        upd = _block(code, "for s in actors('spark'):")
-        drw = _block(code.split("def _draw")[1], "for s in actors('spark'):")
-        c = _block(code, "def burst(") + "\n\n" + fg
+        # the kind, burst(), the spark lines of _update and _draw, and the
+        # call before remove_actor(coin), copied into the first game
+        upd = _block(code, "for s in world.each('spark'):")
+        drw = _block(code.split("def _draw")[1], "for s in world.each('spark'):")
+        kind = next(l for l in code.splitlines() if l.startswith("world.kind('spark'"))
+        c = kind + "\n\n\n" + _block(code, "def burst(") + "\n\n" + fg
         c = _sub(c, ("def _update(dt):\n", "def _update(dt):\n" + _indent(upd, 4)),
                  ("    draw_scene()\n", "    draw_scene()\n" + _indent(drw, 4)),
-                 ("            remove_actor(coin)\n",
-                  "            burst(coin.x, coin.y)\n            remove_actor(coin)\n"))
-        return c + "\n\nburst(80, 60)\n", False
+                 ("    remove_actor(coin)\n", "    burst(coin.x, coin.y)\n    remove_actor(coin)\n"),
+                 ("def _init():\n", "def _init():\n    burst(80, 60)\n"))
+        return c, False
     if pid == "music":
-        return _sub(fg, ("sfx(0)", "beep(730 - len(actors('coin')) * 40, 0.1)")), False
+        return _sub(fg, ("sfx(0)", "beep(730 - world.count('coin') * 40, 0.1)")), False
     if pid == "title":
         return _sub(code, ("        print('GAME OVER', 44, 56, 8)\n",
                            "        print('GAME OVER', 44, 56, 8)\n"
                            "        print('SCORE ' + str(score), 44, 72, 7)\n")), False
     if pid == "camera":
-        return _sub(code, ("move_actor(actors('hero')[0], 2, 0)", "move_actor(actors('hero')[0], 4, 0)"),
+        return _sub(code, ("vx=60", "vx=120"),
                     ("i % 6", "i % 3")), True
     if pid == "best":
         return _sub(code, ("    print('BEST  ' + str(best), 40, 64, 10)\n",
@@ -382,9 +374,10 @@ def _apply_try(pid, code):
                               for xy in ((80, 10), (150, 60), (80, 110), (10, 60))), True
     if pid == "v.circ":
         return code + "circ(80, 32, 18, 7)\ncirc(80, 14, 10, 7)\n", True
-    if pid == "v.add_actor":
-        return _sub(code, ("add_actor('hero', 1, 24, 56)\n",
-                           "add_actor('hero', 1, 24, 56)\nadd_actor('ghost', 5, 130, 56)\n")), True
+    if pid == "v.world.kind":
+        return _sub(code, ("tile=2, ", "tile=2, scale=3, ")), True
+    if pid == "v.spawn":
+        return _sub(code, ("range(5)", "range(3)")), True
     if pid == "v.beep":
         return _sub(code, ("beep(440, 0.2)", "beep(262, 0.2)\nbeep(330, 0.2)\nbeep(392, 0.2)")), False
     return None, False
@@ -405,8 +398,8 @@ TRIED_ON_CODE = {"hero", "room"}            # pages with a Paint or Map Try and 
 
 def _plays(tmp_path, code):
     """`code` as a whole cart on the host Player: ten frames, no error."""
-    from ws_helpers import build_ws_with_cart
-    ws = build_ws_with_cart(tmp_path, code, title="Try", type="game")
+    from ws_helpers import build_ws_with_cart, hb_world
+    ws = build_ws_with_cart(tmp_path, code, title="Try", type="game", **hb_world(code))
     for _ in range(10):
         ws.frame(1 / 30)
     assert ws.cart_error is None, ws.cart_error

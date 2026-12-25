@@ -3,7 +3,7 @@
 reaches on each tier, with the permissions each answers under (any one of
 them), from native/os_calls.json."""
 
-VERSION = 143
+VERSION = 144
 SPEC_NAMES = ('print',)
 
 # a wasm app's "moybyte.app" imports
@@ -294,7 +294,6 @@ ELF = {
     106: ('moy_dev_write', ('lease', 'http', 'lora', 'mic', 'ble', 'usb', 'midi', 'camera', 'media', 'media:url', 'leds', 'pins', 'multiplayer')),
     107: ('moy_dev_xfer', ('lease', 'http', 'lora', 'mic', 'ble', 'usb', 'midi', 'camera', 'media', 'media:url', 'leds', 'pins', 'multiplayer')),
     108: ('moy_dev_set', ('lease', 'http', 'lora', 'mic', 'ble', 'usb', 'midi', 'camera', 'media', 'media:url', 'leds', 'pins', 'multiplayer')),
-    109: ('moy_dev_get', ('lease', 'http', 'lora', 'mic', 'ble', 'usb', 'midi', 'camera', 'media', 'media:url', 'leds', 'pins', 'multiplayer')),
     110: ('moy_ed25519_public', ()),
     111: ('moy_ed25519_sign', ()),
     112: ('moy_ed25519_verify', ()),
@@ -325,10 +324,11 @@ ELF = {
     140: ('moy_present_size', ()),
     141: ('moy_menuitem', ()),
     142: ('moy_match_digest', ()),
+    143: ('moy_dev_get', ('lease', 'http', 'lora', 'mic', 'ble', 'usb', 'midi', 'camera', 'media', 'media:url', 'leds', 'pins', 'multiplayer')),
 }
 
 # the ordinals whose rows are gone
-GONE = (38, 39, 40, 119, 120, 126)
+GONE = (38, 39, 40, 109, 119, 120, 126)
 
 # the names a Python app reaches
 PY = {

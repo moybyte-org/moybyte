@@ -698,6 +698,8 @@ class Scheduler:
                     ans = _json.dumps(fn(*_json.loads(args)))
             except Exception as exc:  # noqa: BLE001 -- refused, the service told
                 _log(ERR, pid, "%s: %s: %s" % (name, type(exc).__name__, exc))
+                import dev_handles
+                ans = "!" + dev_handles.refusal(exc)       # no JSON: a refusal's code
             finally:
                 if _L is not None:
                     _L.current(was)

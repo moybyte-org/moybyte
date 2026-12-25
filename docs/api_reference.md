@@ -92,8 +92,7 @@ The functions the console calls, when a cart defines them.
 | `fset(n, v)` / `fset(n, b, on)` | write tile `n`'s flag byte / set or clear one bit of it | all | — | 1 | `fset(3, 0, True)` |
 | `sget(x, y)` / `sset(x, y, c)` | read / write one sheet **pixel** as a palette index. Sheet coords, not tile ones: tile `n`'s top-left is `((n % 16) * 8, (n // 16) * 8)`. `sset` masks the index to 0–15 and drops a write off the sheet; the edit is what the next `spr`/`sspr`/`map` draws | all | — | 1 | `sset(8, 0, sget(9, 0))` |
 | `image(name)` | load a paint-image asset (`images/<name>.moyimg`, or `name` in the cart's image pack) as a big `Image`; place with `spr(img, x, y)` or draw any part of it with `sspr(img, ...)`. Memoised. `None` if absent. A Lua or compiled cart may load more pictures than fit in memory at once: past a board's budget for decoded pixels (an eighth of its PSRAM) the pictures drawn least recently give theirs back and are decoded again at their next draw, so a cart that moves on from a level's pictures never runs out of room for the next level's; a frame's own pictures are never given back | all | — | 1 | `hero = image("hero")` |
-| `image(rows, mapping, transparent=".")` | build a small `Image` from ASCII art, e.g. `image(["..##..","..##.."], {"#": 8})` | all | — | 1 | `gem = image(["##", "##"], {"#": 8})` |
-| `Image(w, h, indices, transparent)` | a sprite bitmap object (also `Image.from_ascii(...)`) | Python | — | 1 | `dot = Image(2, 1, bytes((8, 7)), None)` |
+| `image(rows, mapping, transparent=".")` | build a small `Image` from ASCII art, e.g. `image(["..##..","..##.."], {"#": 8})`. A compiled cart has `image(name)` alone | all | — | 1 | `gem = image(["##", "##"], {"#": 8})` |
 | `sspr(sx, sy, sw, sh, dx, dy, dw=None, dh=None, colorkey=-1, flip=0)` | **stretch** a `sw×sh` region of the sheet into a `dw×dh` rect. Source coords are sheet **pixels**, not tile ids. Unlike `spr`'s integer `scale` this is an arbitrary stretch — the textured wall-slice verb, and how you scale a sprite by a non-integer amount. `dw`/`dh` default to `sw`/`sh`. | all | — | 1 | `sspr(8, 0, 8, 8, 100, 60, 32, 32, 0)` |
 | `sspr(img, sx, sy, sw, sh, dx, dy, dw, dh, colorkey, flip)` | the same stretch sampled from an `Image` (`image(name)`'s, or one you built) instead of the sheet, its arguments **positional**: the `sw×sh` region at `sx,sy` of the picture to `dw×dh` at `dx,dy` (`dw`/`dh` default to `sw`/`sh`), `colorkey` transparent (`-1` = none, and an `Image`'s own `transparent` index too), `flip` as `spr`'s. A whole-number enlargement (`dw` a multiple of `sw`, `dh` of `sh`) is the fast case: a full-screen picture costs about what a layer copy does, keyed or not, and nothing is baked or kept. A pixel past the picture draws nothing. The way to animate a character from an atlas picture, mirror it, or blow it up 3× | all | — | 2 | `sspr(image("hero"), 0, 0, 8, 8, 100, 60, 32, 32)` |
 | `tline(x0, y0, x1, y1, u, v, du, dv, colorkey=-1)` | a **textured** line: exactly `line()`'s pixels, but sampling the **tilemap** as a virtual texture. `u,v` is the start texture coord and `du,dv` the per-pixel step, all in **16.16 fixed point** — an integer, so a cart passes `int(f * 65536)`. Wraps modulo the map's pixel size; empty cells draw nothing. One call per scanline is a Mode 7 floor, one per column textures a raycaster. | all | — | 1 | `tline(0, 100, 319, 100, 0, 0, 4096, 0)` |
@@ -117,28 +116,13 @@ A layer has these verbs as its own methods, drawn into it: `camera`, `circ`, `ci
 |---|---|---|---|---|---|
 | `scene()` | the ACTIVE scene's actors — a list of read-only rows with `.tag` (the kind your code branches on), `.tile` (sheet index), `.x`/`.y` (world-space), `.flip`, `.flags` (a dict of extras). Missing/empty scene → `[]` (Lua: an empty table) | all | — | 1 | `for a in scene(): print(a.tag, a.x, a.y, 7)` |
 | `scene(name)` | a named scene's actors, WITHOUT switching the active one | all | — | 1 | `boss = scene("level2")` |
-| `load_scene(name)` | switch the active scene (e.g. `level2`) and return its actors; the actor world starts afresh from it, so loading the same scene again brings back what the run removed (a level's coins on a restart). Resets to the default on the next run. Unknown name → `[]`, the active scene and the world unchanged | all | — | 1 | `load_scene("level2")` |
-
-### The actor world
-
-<!-- names: game -->
-| call | does | in | needs | since | example |
-|---|---|---|---|---|---|
-| `actors()` | a snapshot list of every live actor (mutable `.tag`/`.tile`/`.x`/`.y`/`.flip`) | Python, Lua | — | 1 | `left = len(actors())` |
-| `actors(tag)` | just the live actors whose `.tag == tag`. It's a **snapshot**, so you can `remove_actor` while looping over it without skipping anyone | Python, Lua | — | 1 | `for a in actors("coin"): a.y += 1` |
-| `touching(a, b)` | `True` if actor `a` overlaps `b` (an 8×8-box AABB). `b` is another actor OR a tag string — a tag tests `a` against any *other* live actor of that tag | Python, Lua | — | 1 | `touching(hero, "coin")` |
-| `move_actor(a, dx, dy)` | nudge actor `a` by `(dx, dy)` world pixels | Python, Lua | — | 1 | `move_actor(hero, 2, 0)` |
-| `move_actor_to(a, x, y)` | place actor `a` at world `(x, y)` | Python, Lua | — | 1 | `move_actor_to(hero, 40, 80)` |
-| `remove_actor(a)` | take actor `a` out of the world (a collected coin, a dead enemy) | Python, Lua | — | 1 | `remove_actor(hero)` |
-| `add_actor(tag, tile, x, y)` | a new live actor of `tag` drawing sheet tile `tile` at world `(x, y)`, answered so you can keep it (`.flip` 0, no `.flags`). It joins the end of the list, so it draws after every other actor. A run holds at most 256 live actors; one more is an error | Python, Lua | — | 6 | `hero = add_actor("hero", 1, 40, 80)` |
-| `draw_scene()` | draw every remaining actor at its position with `spr` (list order = z-order, `.flip` respected) | Python, Lua | — | 1 | `draw_scene()` |
+| `load_scene(name)` | switch the active scene (e.g. `level2`) and return its actors. Resets to the default on the next run. Unknown name → `[]`, the active scene unchanged. In a game of the event world it spawns the rows instead (below) | all | — | 1 | `load_scene("level2")` |
 
 ### The event world (`moybyte.world`)
 
 For a game whose manifest requires the extension `moybyte.world`
-(`moy_cart_api.md`, The event world). There `actors`, `move_actor_to` and
-`add_actor` are no names, and `remove_actor`, `move_actor`, `touching`,
-`load_scene` and `draw_scene` are these.
+(`moy_cart_api.md`, The event world), and for no other: it is the one way the
+console keeps a game's actors, and a cart without it keeps its own.
 
 <!-- names: world -->
 | call | does | in | needs | since | example |
@@ -244,8 +228,8 @@ The events `on` hears, in the order a tick calls them:
 <!-- names: game -->
 | call | does | in | needs | since | example |
 |---|---|---|---|---|---|
-| `pin_write(n, v)` | pin `n` goes high (`v` = 1) or low (`v` = 0). `True`/`False` work too | Python, Lua | `pins` | 1 | `pin_write(6, 1)` |
-| `pin_read(n)` | the level of pin `n` — `0`, `1`; through the Zero the last level it reported, or `None` before the first answer | Python, Lua | `pins` | 1 | `level = pin_read(5)` |
+| `pin_write(n, v)` | pin `n` goes high (`v` = 1) or low (`v` = 0). `True`/`False` work too, and the answer is `True` where the console drives that pin | all | `pins` | 1; C 24 | `pin_write(6, 1)` |
+| `pin_read(n)` | the level of pin `n` — `0`, `1`; through the Zero the last level it reported, or `None` before the first answer (-1 in C) | all | `pins` | 1; C 24 | `level = pin_read(5)` |
 
 ## Audio
 
@@ -273,7 +257,7 @@ The events `on` hears, in the order a tick calls them:
 | `rnd(n=1.0)` | random float in `[0, n)` | all | — | 1 | `x = rnd(320)` |
 | `srand(seed=0)` | seed `rnd`: the same seed replays the same sequence on the same tier | all | — | 1 | `srand(7)` |
 | `flr(x)` | floor to int | all | — | 1 | `tile = flr(37 / 8)` |
-| `menuitem(index, label, fn)` | the cart's own row `index` (1 to 5) on the pause card; without a label or a function the row goes. | Python, Lua | — | 21 | `menuitem(1, "Skip this level", quit)` |
+| `menuitem(index, label, fn)` | the cart's own row `index` (1 to 5) on the pause card; without a label or a function the row goes. In C `moy_menuitem(index, label)`, chosen as the event `moy_menu(index)` | all | — | 21; C 18 | `menuitem(1, "Restart", lambda: None)` |
 | `W`, `H` | canvas size (320, 240) | Python, Lua | — | 1 | `middle = W // 2` |
 
 ### Files (SPEC.md §9.1)
@@ -373,7 +357,6 @@ What no compiled program has a row for:
 | `moybyte.progress(id, value)` | badge `id`'s goal stands at `value`: found once it reaches the goal | all | — | 1 | `moybyte.progress("high_tide", 3)` |
 | `moybyte.lobby()` | opens the console's multiplayer lobby for the running game: 1, or 0 where there is none | all | — | 1 | `moybyte.lobby()` |
 | `moybyte.match_digest(ticks, digest)` | a match's game says its world in a word, which the two consoles compare: 1 where a match took it | all | — | 19 | `moybyte.match_digest(28, 1234)` |
-| `moybyte.menuitem(index, label)` | a compiled game's row on the pause card, chosen as the event `moy_menu(index)`; a script's is `menuitem` | wasm, WASI, native | — | 18 | `moybyte_menuitem(1, "Skip", 4);` |
 
 ## The user's files, the clipboard and the theme
 
@@ -489,7 +472,7 @@ What no compiled program has a row for:
 | `moybyte.dev_write(h, data)` | sends: how many bytes | all | what it opens needs | 1; Python 24 | `moybyte.dev_write(h, b"ping")` |
 | `moybyte.dev_xfer(h, data, cap=4096)` | writes, then reads, as one transfer | all | what it opens needs | 1; Python 24 | `moybyte.dev_xfer(h, "\1", 2)` |
 | `moybyte.dev_set(h, cfg)` | configures it again | all | what it opens needs | 1; Python 24 | `moybyte.dev_set(h, "gather=0")` |
-| `moybyte.dev_get(h, what)` | one of its numbers | all | what it opens needs | 1; Python 24 | `moybyte.dev_get(h, "sent")` |
+| `moybyte.dev_get(h, what)` | one of its numbers, which may be below 0. In C it goes into `value`, an `int32_t` | all | what it opens needs | 1; Python 24 | `moybyte.dev_get(h, "sent")` |
 | `moybyte.lease(name, **cfg)` | a resource of the board as MicroPython's own object, held until the program ends: `"gpio6"` a `machine.Pin`, `"uart1"` a `machine.UART`, `"spi2"` a `machine.SPI` | Python | `lease` | 1 | `pin = moybyte.lease("gpio6", mode=1)` |
 
 What no compiled program has a row for:

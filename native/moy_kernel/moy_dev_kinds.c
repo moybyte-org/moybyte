@@ -200,9 +200,9 @@ int32_t moy_dev_kind_set(uint32_t slot, const char *cfg, size_t n) {
     return o->set != NULL ? o->set(slot, s_kind[slot].pid, cfg, n) : MOY_DEV_EBAD;
 }
 
-int32_t moy_dev_kind_get(uint32_t slot, const char *what, size_t n) {
+int32_t moy_dev_kind_get(uint32_t slot, const char *what, size_t n, int32_t *v) {
     const moy_dev_ops_t *o = ops_of(slot);
-    return o->get != NULL ? o->get(slot, s_kind[slot].pid, what, n) : MOY_DEV_EBAD;
+    return o->get != NULL ? o->get(slot, s_kind[slot].pid, what, n, v) : MOY_DEV_EBAD;
 }
 
 bool moy_dev_holds(uint32_t pid, uint8_t cls) {

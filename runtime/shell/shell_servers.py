@@ -897,8 +897,9 @@ class ConsoleCalls:
     def dev_set(self, g, h, cfg):
         return self._dev(g, "set", h, cfg)
 
-    def dev_get(self, g, h, what):
-        return self._dev(g, "get", h, what)
+    def dev_get(self, g, h, what, cap):
+        n = self._dev(g, "number", h, what)
+        return n if isinstance(n, int) or len(n) <= cap else _DOOR_FULL
 
     # The status items (runtime/system/status_items.py): a compiled
     # program's item is an icon in a state, a slot of the kernel's table its
@@ -965,7 +966,7 @@ DOOR_ARGS = {
     "moybyte.dev_write": "ib",
     "moybyte.dev_xfer": "ibi",
     "moybyte.dev_set": "is",
-    "moybyte.dev_get": "is",
+    "moybyte.dev_get": "isi",
     "moybyte.status_panel": "io",
     "moybyte.name": "i",
     "moybyte.clock": "i",

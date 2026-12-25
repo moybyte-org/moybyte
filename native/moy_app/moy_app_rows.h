@@ -454,7 +454,7 @@ enum {
     X(MOY_ROW_MOYBYTE_DEV_WRITE, moybyte_dev_write, "i*") \
     X(MOY_ROW_MOYBYTE_DEV_XFER, moybyte_dev_xfer, "i*i") \
     X(MOY_ROW_MOYBYTE_DEV_SET, moybyte_dev_set, "i*") \
-    X(MOY_ROW_MOYBYTE_DEV_GET, moybyte_dev_get, "i*") \
+    X(MOY_ROW_MOYBYTE_DEV_GET, moybyte_dev_get, "i*i") \
     X(MOY_ROW_MOYBYTE_ED25519_PUBLIC, moybyte_ed25519_public, "*") \
     X(MOY_ROW_MOYBYTE_ED25519_SIGN, moybyte_ed25519_sign, "**") \
     X(MOY_ROW_MOYBYTE_ED25519_VERIFY, moybyte_ed25519_verify, "***") \

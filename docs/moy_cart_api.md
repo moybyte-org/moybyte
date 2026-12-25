@@ -380,126 +380,23 @@ The calls are in the reference: [Scenes](api_reference.md#scenes).
 ```python
 def _init():
     for a in scene():                 # what was placed
-        if a.tag == "coin":
-            add_actor("shine", 7, a.x, a.y - 8)
+        if a.tag == "sign":
+            print(a.tile, a.x, a.y)
 ```
 
 ```lua
 function _init()
   for _, a in ipairs(scene()) do      -- what was placed
-    if a.tag == "coin" then
-      add_actor("shine", 7, a.x, a.y - 8)
+    if a.tag == "sign" then
+      print(a.tile, a.x, a.y)
     end
   end
 end
 ```
 
-Treat the rows as read-only — a game's *changing* state belongs in the actor
-world below (and `pmem` for what should survive), not written back into the scene.
-
-### The actor world (`#109`)
-
-`scene()` is the placement you authored (read-only, never changes). Its **live,
-playable projection** is the *actor world* — the same actors, but you can move,
-remove and add them and the changes stick from frame to frame. It's built for you
-from the active scene the first time you touch it (a cart with no scenes starts with
-an empty world), and starts fresh from the scene on every run and at every
-`load_scene`, which clears the actors code added too. The **Actors** blocks compile to
-[the event world](#the-event-world-moybyteworld)'s verbs, or, in a cart made
-before it and not saved in Blocks since, to these.
-
-The calls are in the reference: [The actor world](api_reference.md#the-actor-world).
-
-An actor also keeps any field you give it, like its own `.x`: `hero.vy = 0`,
-`hero.hearts = 3`, then `hero.vy += 0.4` every frame. That is where a thing's own
-numbers live — its speed, its hearts, its safe time — with no `global`. Reading a
-field never set is an error (Python's `AttributeError`; in Lua, "actor has no
-field"), so set it where you make the actor. `.flags` stays what a scene placed.
-`draw_scene` draws from `.tile`/`.x`/`.y`/`.flip`/`.flags` and ignores the rest.
-
-These verbs are marked keep for #414's freeze: published block carts call
-them, so they stay as they are. The event world (below) binds some of the
-same names to itself, only in a cart that requires it.
-
-A full coin collector, in code — the actors made in `_init`, so it plays with no
-scene at all, and the win read from what's left:
-
-```python
-def _init():
-    for i in range(5):
-        add_actor("coin", 2, 16 + i * 40, 60)
-    add_actor("player", 1, 16, 100)
-
-def _update(dt):
-    for player in actors("player"):
-        if btn("left"):  move_actor(player, -2, 0)
-        if btn("right"): move_actor(player, 2, 0)
-        if btn("up"):    move_actor(player, 0, -2)
-        if btn("down"):  move_actor(player, 0, 2)
-    for coin in actors("coin"):
-        if touching(coin, "player"):
-            remove_actor(coin)
-
-def _draw():
-    cls(col("dark_blue"))
-    draw_scene()
-    if not actors("coin"):
-        print("ALL COINS!", 4, 4, col("white"))
-```
-
-…and the same cart in Lua, call for call:
-
-```lua
-function _init()
-  for i = 0, 4 do
-    add_actor("coin", 2, 16 + i * 40, 60)
-  end
-  add_actor("player", 1, 16, 100)
-end
-
-function _update(dt)
-  for _, player in ipairs(actors("player")) do
-    if btn("left")  then move_actor(player, -2, 0) end
-    if btn("right") then move_actor(player, 2, 0) end
-    if btn("up")    then move_actor(player, 0, -2) end
-    if btn("down")  then move_actor(player, 0, 2) end
-  end
-  for _, coin in ipairs(actors("coin")) do
-    if touching(coin, "player") then
-      remove_actor(coin)
-    end
-  end
-end
-
-function _draw()
-  cls(col("dark_blue"))
-  draw_scene()
-  if #actors("coin") == 0 then
-    print("ALL COINS!", 4, 4, col("white"))
-  end
-end
-```
-
-Play again is the same two steps: take every actor out
-(`for a in actors(): remove_actor(a)`) and call `_init()`; a cart whose actors
-come from a scene calls `load_scene` with its name instead.
-
-The **Actors** block category gives you the no-loop version of the same thing:
-*add `coin` actor sprite 2 at x … y …* under *when program starts*, *for each
-`player` actor → move actor with the buttons*, *for each `coin` actor → if actor
-touching `player`? → remove actor*, then *clear* and *draw scene*. Inside a *for
-each … actor* block, "actor" always means the one it's currently looping over.
-(`system_carts/moybyte.coin_quest.moy` is the built-in demo.)
-
-A platformer adds the map: *draw the map* under *camera to x y*, so each level is
-a region of the one tilemap the camera looks at, and *map at x y has flag 0?* to
-find the solid tiles. *make black see-through* lets the sky show around sprites
-and tiles, and *play music* starts a song from the bank.
-A thing that is *pulled down* by a number (5 is the usual pull) falls, lands, is
-stopped by the ground and by solid things and rides the one it stands on; *set my
-speed x to*, *jump N pixels high* and *standing?* are the rest of a hero.
-`system_carts/moybyte.moys_jump.moy` is the built-in demo: its custom blocks
-(`walk`, `jump`, `fall`) say what the hero should do, and the world does it.
+Treat the rows as read-only: a game that draws by itself makes what changes of
+them, and one of the event world has `load_scene` spawn them. `pmem` is for
+what should survive a run.
 
 ### The event world (`moybyte.world`)
 
@@ -594,9 +491,27 @@ Each tick runs `_update`, then moves every actor, then calls the handlers in
 the order the reference lists them in. For one actor its kind's handlers come first, then its
 groups', then the stage's. An actor removed on the way hears nothing more.
 
-The classic world's `actors`, `move_actor_to` and `add_actor` are no names here:
-`world.each`, `a.x = ...` and `spawn` do their work. `scene(name)` still reads
-a scene's rows.
+Play again is `world.reset()` and `_init()`, or `load_scene()` where the actors
+come from a scene. `scene(name)` still reads a scene's rows.
+
+The world is the one way the console keeps a game's actors (owner, 2026-12-25;
+it replaced the verbs a cart without the extension had, `actors`, `add_actor`
+and `move_actor_to` among them). A cart that says one of those, or one of the
+world's own verbs without the extension, is told what to use.
+
+The **Actors** blocks compile to these calls. Inside a *for each ... actor*
+block, "actor" always means the one it's currently looping over
+(`system_carts/moybyte.coin_quest.moy` is the built-in demo). A Blocks project
+from before the world is made again as the Editor opens it.
+A platformer adds the map: *draw the map* under *camera to x y*, so each level is
+a region of the one tilemap the camera looks at, and *map at x y has flag 0?* to
+find the solid tiles. *make black see-through* lets the sky show around sprites
+and tiles, and *play music* starts a song from the bank.
+A thing that is *pulled down* by a number (5 is the usual pull) falls, lands, is
+stopped by the ground and by solid things and rides the one it stands on; *set my
+speed x to*, *jump N pixels high* and *standing?* are the rest of a hero.
+`system_carts/moybyte.moys_jump.moy` is the built-in demo: its custom blocks
+(`walk`, `jump`, `fall`) say what the hero should do, and the world does it.
 
 ---
 
@@ -832,8 +747,7 @@ that has pins.
 
 **And the names are only there when the console has pins.** On moybyte.com, on a
 T-Deck or a Guition S3, or in a browser tab you opened from a file, `pin_write` does
-not exist at all and using it is a `NameError` — the same rule as `wifi` and
-`net`. That is on purpose: a verb that pretends to work while nothing happens
+not exist at all and using it is a `NameError`. That is on purpose: a verb that pretends to work while nothing happens
 is the hardest possible bug for a kid to see.
 
 **On a P4 they are instant**: the pin is the console's own, and your cart
@@ -857,6 +771,10 @@ is down, about **30 times a second** over plain web requests). So:
 
 None of that is enough to notice for a light, a buzzer or a button. It is not
 fast enough to bit-bang a protocol, and it is not meant to be.
+
+In C they are `moy_pin_write(n, v)` and `moy_pin_read(n)`
+(`sdk/include/moybyte/cart.h`), over the handle `"pins"` (`docs/app_api_v1.md`
+§10): 1 or 0, and the level or -1. A wasm module declares `moybyte.app`.
 
 **Which pins?** Each board publishes its own list, and a pin that is not on it
 is **refused, never driven** — the board needs some of its pins to stay alive
@@ -1106,11 +1024,11 @@ own). In a match either player's card has the rows, and one chosen rides that
 console's next input frame, so both consoles' games hear it in the same tick
 (`docs/netplay_v1.md` §2).
 
-A compiled cart cannot hand over a function, so its rows are
-`moybyte.menuitem(index, label)` (API level 18), chosen as the event
-`moy_menu(index)`: a native module's `void moy_menu(int32_t index)`
-(`sdk/include/moybyte/cart.h`, with `moybyte_menuitem`), a wasm module's the
-message `moy_menu` it reads itself (`moybyte_on`, `moybyte_recv`). The row is the Python console's, so a compiled cart that
+C cannot hand over a function, so there the call is
+`moy_menuitem(index, label)` (`sdk/include/moybyte/cart.h`) and the choice the
+event `moy_menu(index)`: a native module's `void moy_menu(int32_t index)`, a
+wasm module's the message `moy_menu` it reads itself (`moybyte_on`,
+`moybyte_recv`). The row is the Python console's, so a compiled cart that
 imports it keeps the VM (`native/moy_play/moy_play_rule.c`, WHY_IMPORT), as a
 native module's run does; a run the kernel stopped the VM for has no pause
 card. Retro's games put up Choose another game
@@ -1145,7 +1063,7 @@ have a table; `cart.h` has each one's types. What is not as in a script:
 
 - `scene` writes the actors into an array of `moy_actor_t` and answers their
   count, -1 for no such scene; an empty name is the active one, the first at
-  each run. The live actor world is the cart's own arrays.
+  each run. Its live actors are its own arrays, or the event world's.
 - `image` answers a handle, 0 for none, drawn on the target `moy_target` chose.
 - A pref is its JSON text: `game_prefs_get` answers its length, -8 for a key
   never set, and `game_prefs_set` -7 for text that is no JSON value (an app's

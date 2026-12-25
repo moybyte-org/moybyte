@@ -78,7 +78,7 @@ _DEV_SIGS = (
     ("moy_dev_xfer", [_U, _Z, _C, _S, ctypes.c_void_p, _S], _Z),
     ("moy_dev_perm_bit", [_C, _S], _U),
     ("moy_dev_set", [_U, _Z, _C, _S], _Z),
-    ("moy_dev_get", [_U, _Z, _C, _S], _Z),
+    ("moy_dev_get", [_U, _Z, _C, _S, ctypes.POINTER(_Z)], _Z),
     ("moy_dev_sweep", [_U], _U),
     ("moy_dev_count", [], _U),
     ("moy_dev_reset", [], None),
@@ -122,7 +122,9 @@ def _kset(pid, h, cfg):
 
 def _kget(pid, h, what):
     b = what.encode()
-    return _K().moy_dev_get(pid, h, b, len(b))
+    v = _Z()
+    r = _K().moy_dev_get(pid, h, b, len(b), ctypes.byref(v))
+    return v.value if r == 0 else r
 
 
 def _kread(pid, h, cap):
@@ -615,7 +617,10 @@ def air():
 
 
 def _get(pid, h, what):
-    return _as(pid, lambda: H.get(pid, h, what))
+    def number():
+        r = H.number(pid, h, what)
+        return r if isinstance(r, int) else int.from_bytes(r, "little", signed=True)
+    return _as(pid, number)
 
 
 def _records(b):

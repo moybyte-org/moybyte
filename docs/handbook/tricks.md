@@ -10,38 +10,21 @@ Editor). The format and the marks are `docs/handbook/first_game.md`'s.
 
 Your hero walks through walls like a ghost. Let's make bricks solid.
 
-### Look before you step
-Before the hero moves, work out where it would land. Ask the map what tile is there with mget(), then ask fget() if that tile has flag 0, the "solid" flag. Only step if the way is clear.
+### Flag 0 is a wall
+Step to your brick in {tab:paint} and turn on flag 0. From then on the console stops every actor at it, on every side, however fast it comes. There is no code to write: your game says how fast the hero goes, and the wall says how far.
 
 ```python picture
-def solid(x, y):
-    # x // 8 turns dots into tiles; flag 0 means solid
-    return fget(mget(x // 8, y // 8), 0)
-
-
-def hits_wall(x, y):
-    # check all four corners of the hero
-    return (solid(x, y) or solid(x + 7, y) or
-            solid(x, y + 7) or solid(x + 7, y + 7))
+world.kind('hero', tile=1)
 
 
 def _init():
-    add_actor('hero', 1, 40, 80)
+    stage.hero = spawn('hero', 40, 80)
 
 
 def _update(dt):
-    hero = actors('hero')[0]
-    dx, dy = 0, 0
-    if btn('left'):
-        dx = -2
-    if btn('right'):
-        dx = 2
-    if btn('up'):
-        dy = -2
-    if btn('down'):
-        dy = 2
-    if not hits_wall(hero.x + dx, hero.y + dy):
-        move_actor(hero, dx, dy)
+    hero = stage.hero
+    hero.vx = 60 * (btn('right') - btn('left'))
+    hero.vy = 60 * (btn('down') - btn('up'))
 
 
 def _draw():
@@ -53,7 +36,29 @@ def _draw():
 <!-- moy=worried -->
 Moy: Your bricks need flag 0 turned on in the sprite grid, or the hero walks straight through them.
 
-Try: Your first game already looks before it steps: its walk() is this check. Paint a maze in your room. Can the ghost still catch you?
+### Know when it hits one
+When a wall stops an actor, it hears 'bump', and which side it was. This ghost turns round and walks back.
+
+```python picture frames=60
+world.kind('ghost', tile=5)
+
+
+def _init():
+    spawn('ghost', 120, 40, vx=40)
+
+
+@on('ghost', 'bump')
+def turn_round(ghost, side):
+    ghost.vx = 40 if side == 'left' else -40
+
+
+def _draw():
+    cls(1)
+    map(0, 0, 20, 15, 0, 0)
+    draw_scene()
+```
+
+Try: Change every 40 after vx to 80. A ghost in a hurry!
 
 ### In a real game
 *Moy's Jump* has flag 0 on its bricks too, so Moy can stand on them.
@@ -64,39 +69,35 @@ Try: Your first game already looks before it steps: its walk() is this check. Pa
 What goes up must come down. That's gravity, and it takes three lines.
 
 ### Speed that changes
-vy is how fast the hero is going up or down, a number the hero keeps like its own x and y. Every frame, gravity pulls vy down a little, and vy moves the hero. A jump just sets vy to go up fast. The floor stops the fall.
+vy is how fast the hero is going up or down, in dots a second. Every frame, gravity adds a little to vy, and the console moves the hero by it. A jump just sets vy to go up fast. The bricks stop the fall.
 
 ```python picture frames=6
-FLOOR = 96
+world.kind('hero', tile=1)
 
 
 def _init():
-    hero = add_actor('hero', 1, 40, FLOOR)
-    hero.vy = -5        # a hello jump as the game starts
+    # a hello jump as the game starts
+    stage.hero = spawn('hero', 40, 104, vy=-160)
 
 
 def _update(dt):
-    hero = actors('hero')[0]
-    if btnp('a') and hero.y == FLOOR:
-        hero.vy = -5    # jump!
-    hero.vy += 0.4      # gravity pulls
-    hero.y += hero.vy
-    if hero.y > FLOOR:  # the floor stops you
-        hero.y = FLOOR
-        hero.vy = 0
+    hero = stage.hero
+    hero.vy += 12           # gravity pulls
+    # a brick under its feet? then it can jump
+    if btnp('a') and world.solid(hero.x + 4, hero.y + 8):
+        hero.vy = -160      # jump!
 
 
 def _draw():
     cls(12)
-    for i in range(W // 8):
-        spr(3, i * 8, FLOOR + 8)
+    map(0, 0, 20, 15, 0, 0)
     draw_scene()
 ```
 
-Try: Change 0.4 to 0.1. Moon jump! Change -5 to -8 for a super jump.
+Try: Change 12 to 3. Moon jump! Change -160 to -240 for a super jump.
 
 <!-- moy=surprised -->
-Moy: hero.y == FLOOR means "standing on the floor". Without it, you could jump in mid-air, again and again, all the way to the sky.
+Moy: world.solid() asks what is solid at a spot, and hero.y + 8 is just under its feet. Without it, you could jump in mid-air, again and again, all the way to the sky.
 
 ### In a real game
 *Moy's Jump* has the falling half: Moy has a `gravity`, and the console pulls it down when it walks off a ledge.
@@ -104,7 +105,7 @@ Moy: hero.y == FLOOR means "standing on the floor". Without it, you could jump i
 ## Boxes that touch
 <!-- id=aabb card=do_aabb example_cart=moybyte.brick_siege -->
 
-Did the hero grab the coin? Did the ghost catch the hero? Every game asks "are these two touching?" all the time. touching() answers it for two actors as 8 by 8 boxes. When a box should be another size, check it yourself.
+Did the hero grab the coin? Did the ghost catch the hero? Every game asks "are these two touching?" all the time. The console answers it for two actors, with touching() or @on(..., 'touch', ...), as 8 by 8 boxes. When a box should be another size, give its kind a w and an h, or check it yourself.
 
 ### Two boxes overlap
 Think of everything as a box: x and y for its corner, w and h for its size. Two boxes touch unless one is all the way left, right, above or below the other.
@@ -116,18 +117,18 @@ def hit(ax, ay, aw, ah, bx, by, bw, bh):
             ay < by + bh and by < ay + ah)
 
 
+world.kind('coin', tile=2, body='area')
+world.kind('hero', tile=1)
+
+
 def _init():
-    add_actor('coin', 2, 72, 56)
-    add_actor('hero', 1, 30, 56)
-
-
-def _update(dt):
-    move_actor(actors('hero')[0], 1, 0)
+    stage.coin = spawn('coin', 72, 56)
+    stage.hero = spawn('hero', 30, 56, vx=30)
 
 
 def _draw():
-    hero = actors('hero')[0]
-    coin = actors('coin')[0]
+    hero = stage.hero
+    coin = stage.coin
     got = hit(hero.x, hero.y, 8, 8, coin.x, coin.y, 8, 8)
     cls(1)
     draw_scene()
@@ -148,18 +149,20 @@ Try: Make the hero's box 6 by 6 instead of 8 by 8. Near misses really miss, and 
 Three hearts. A ghost touches you... and all three vanish at once. Here's the fix.
 
 ### A moment to get away
-The ghost touches you every frame it's near, 30 times a second. So a hit takes one heart and starts a countdown. Until it reaches 0, nothing can hurt you. The hero keeps both numbers itself: hero.hearts and hero.safe.
+The ghost touches you every frame it's near, 30 times a second. So a hit takes one heart and starts a countdown. Until it reaches 0, nothing can hurt you. The hero keeps both numbers itself, hero.hearts and hero.safe, because its kind says it has them.
 
 ```python picture frames=12
+world.kind('hero', tile=1, hearts=3, safe=0)
+world.kind('ghost', tile=5)
+
+
 def _init():
-    hero = add_actor('hero', 1, 72, 56)
-    hero.hearts = 3
-    hero.safe = 0
-    add_actor('ghost', 5, 76, 56)
+    stage.hero = spawn('hero', 72, 56)
+    stage.ghost = spawn('ghost', 76, 56)
 
 
 def _update(dt):
-    hero = actors('hero')[0]
+    hero = stage.hero
     if hero.safe > 0:
         hero.safe -= 1
     if touching(hero, 'ghost') and hero.safe == 0:
@@ -169,8 +172,8 @@ def _update(dt):
 
 
 def _draw():
-    hero = actors('hero')[0]
-    ghost = actors('ghost')[0]
+    hero = stage.hero
+    ghost = stage.ghost
     cls(1)
     for i in range(hero.hearts):
         spr(6, 8 + i * 10, 8, 0)
@@ -195,16 +198,16 @@ Moy: Players read the blink without a word of explanation. That's why so many ga
 
 Grabbing a coin feels fine. Grabbing a coin that bursts into sparks feels great.
 
-### A list of sparks
-A spark is an actor with three numbers of its own: which way it flies (dx, dy) and how long it lives (life). Every frame, move each one a little and remove the ones whose time is up.
+### A burst of sparks
+A spark is an actor that lives for less than a second: life=0.8 in its kind takes it out by itself. Every one flies off its own way, with a vx and a vy picked at random.
 
 ```python picture frames=12
+world.kind('spark', w=2, h=2, body='area', life=0.8)
+
+
 def burst(x, y):
     for i in range(16):
-        s = add_actor('spark', 0, x, y)
-        s.dx = rnd(4) - 2
-        s.dy = rnd(4) - 3
-        s.life = 20 + flr(rnd(10))
+        spawn('spark', x, y, vx=rnd(120) - 60, vy=rnd(120) - 90)
 
 
 def _init():
@@ -212,22 +215,17 @@ def _init():
 
 
 def _update(dt):
-    for s in actors('spark'):
-        s.x += s.dx
-        s.y += s.dy
-        s.dy += 0.2             # sparks fall, too
-        s.life -= 1             # a little less life
-        if s.life == 0:
-            remove_actor(s)
+    for s in world.each('spark'):
+        s.vy += 6               # sparks fall, too
 
 
 def _draw():
     cls(1)
-    for s in actors('spark'):
-        rect(s.x, s.y, 2, 2, 10 if s.life > 10 else 9)
+    for s in world.each('spark'):
+        rect(s.x, s.y, 2, 2, 10 if s.vy < 0 else 9)
 ```
 
-Try: Copy burst() and the spark lines in _update and _draw into your first game. Then call burst(coin.x, coin.y) just before remove_actor(coin).
+Try: Copy the spark kind, burst() and the spark lines in _update and _draw into your first game. Then call burst(coin.x, coin.y) just before remove_actor(coin).
 
 <!-- moy=cheer -->
 Moy: More colours make better sparks. Try 14 and 12 as well as 10 and 9.
@@ -270,15 +268,16 @@ Moy: Set shake = 8 whenever something big happens. A little shake goes a long wa
 Don't jump straight to where you're going. Move a fifth of the way there every frame. It starts fast and slows down as it arrives.
 
 ```python picture frames=10
+world.kind('hero', tile=1)
 goal = 80
 
 
 def _init():
-    add_actor('hero', 1, 76, 10)
+    stage.hero = spawn('hero', 76, 10)
 
 
 def _update(dt):
-    hero = actors('hero')[0]
+    hero = stage.hero
     hero.y += (goal - hero.y) * 0.2
 
 
@@ -348,7 +347,7 @@ def _draw():
     print('COMBO ' + str(combo), 8, 8, 10)
 ```
 
-Try: In your first game, swap sfx(0) for beep(730 - len(actors('coin')) * 40, 0.1). Every coin sings a little higher.
+Try: In your first game, swap sfx(0) for beep(730 - world.count('coin') * 40, 0.1). Every coin sings a little higher.
 
 <!-- moy=wary -->
 Moy: The console plays only a few sounds at once. Keep your song small, so the dings always get through.
@@ -414,16 +413,15 @@ Your room is one screen big. A whole world can be much bigger.
 camera() slides everything you draw. Point it at the hero, minus half a screen, and the hero stays in the middle while the world scrolls by. Here the hero runs on its own, like in a runner game.
 
 ```python picture frames=60
+world.kind('hero', tile=1, body='area')     # no wall stops it
+
+
 def _init():
-    add_actor('hero', 1, 20, 96)
-
-
-def _update(dt):
-    move_actor(actors('hero')[0], 2, 0)
+    stage.hero = spawn('hero', 20, 96, vx=60)
 
 
 def _draw():
-    hero = actors('hero')[0]
+    hero = stage.hero
     camera(hero.x - W // 2, 0)  # follow the hero
     cls(12)
     for i in range(100):
@@ -438,7 +436,7 @@ def _draw():
 <!-- moy=think -->
 Moy: camera() with nothing in it, before the score, keeps the score still while the world moves.
 
-Try: Change the 2 in move_actor to 4. Then put a coin on every third brick instead of every sixth.
+Try: Change vx=60 to vx=120. Then put a coin on every third brick instead of every sixth.
 
 ### In a real game
 *Moy's Jump* follows Moy along its levels.

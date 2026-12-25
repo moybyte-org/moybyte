@@ -372,22 +372,6 @@ Arg: rows -- the picture as rows of text
 Arg: mapping -- each character's colour
 Arg: transparent -- the see-through character
 
-## add_actor
-```python
-cls(1)
-for i in range(4):
-    add_actor('coin', 2, 50 + i * 20, 56)
-add_actor('hero', 1, 24, 56)
-draw_scene()
-```
-Puts a new actor in the game: a sprite with a name tag that remembers where it is. draw_scene() draws every actor, and actors('coin') finds just the coins.
-
-Try: Add a ghost after the hero: add_actor('ghost', 5, 130, 56).
-Arg: tag -- its kind, a word
-Arg: tile -- the sheet tile it draws
-Arg: x -- its place, from the left
-Arg: y -- its place, from the top
-
 ## btn
 ```python
 x = 76
@@ -596,12 +580,6 @@ Arg: w -- the surface's width, in pixels
 Arg: h -- the surface's height, in pixels
 Arg: fs -- the font scale
 
-## Image
-Arg: w -- how wide, in pixels
-Arg: h -- how tall, in pixels
-Arg: indices -- every pixel's colour, row by row
-Arg: transparent -- the see-through colour
-
 ## tline
 Arg: x0 -- the start, from the left
 Arg: y0 -- the start, from the top
@@ -630,26 +608,6 @@ Arg: name -- the scene's name
 
 ## load_scene
 Arg: name -- the scene's name
-
-## actors
-Arg: tag -- only actors of this kind
-
-## touching
-Arg: a -- the actor to test
-Arg: b -- another actor, or a kind's tag
-
-## move_actor
-Arg: a -- the actor to move
-Arg: dx -- pixels to the right
-Arg: dy -- pixels down
-
-## move_actor_to
-Arg: a -- the actor to move
-Arg: x -- its new place, from the left
-Arg: y -- its new place, from the top
-
-## remove_actor
-Arg: a -- the actor to take out
 
 ## textmode
 Arg: on -- True to type text, False for game keys
@@ -686,3 +644,62 @@ Arg: data -- the bytes or text to keep
 
 ## erase
 Arg: path -- the file's path in the cart
+
+## world.kind
+```python
+world.kind('hero', tile=1, tw=1, scale=3)
+world.kind('coin', tile=2, body='area')
+spawn('hero', 40, 52)
+spawn('coin', 100, 60)
+cls(1)
+draw_scene()
+```
+Says what one kind of actor is: its picture, how it moves, and the numbers of its own that it keeps.
+
+Try: Give the coin scale=3 too.
+Arg: name -- the kind's name, a word
+
+## spawn
+```python
+world.kind('coin', tile=2, body='area')
+for i in range(5):
+    spawn('coin', 30 + i * 20, 56)
+cls(1)
+draw_scene()
+```
+Puts an actor of a kind in the game, and gives it to you to keep. The console moves it by its vx and vy.
+
+Try: Change the 5 to 3.
+Arg: kind -- a name world.kind was given
+Arg: x -- its place, from the left
+Arg: y -- its place, from the top
+
+## on
+Arg: who -- a kind, a group or stage
+Arg: event -- what happens: touch, bump, land, press, timer ...
+Arg: filter -- which one: the other kind, the button, the timer's name
+
+## stage
+
+## touching
+Arg: a -- the actor to test
+Arg: b -- another actor, a kind or a group
+
+## move_actor
+Arg: a -- the actor to move
+Arg: dx -- pixels to the right
+Arg: dy -- pixels down
+
+## remove_actor
+Arg: a -- the actor to take out
+
+## send
+Arg: message -- a word of your own
+
+## draw_scene
+
+## world.each
+Arg: kind -- a kind or a group
+
+## world.count
+Arg: kind -- a kind or a group

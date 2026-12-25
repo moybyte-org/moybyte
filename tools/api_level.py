@@ -150,12 +150,11 @@ WORLD_WASM = os.path.join(ROOT, "native", "moycore", "moycore_world_wasm.h")
 
 def world_table(text=None):
     """The 2D event world of a cart that requires the extension
-    `moybyte.world`: its names (cart_verbs.WORLD_VERBS, WORLD_TABLE,
-    WORLD_DROPS), the manifest field's keys (world2d.KEYS), an actor's
+    `moybyte.world`: its names (cart_verbs.WORLD_VERBS, WORLD_TABLE), the manifest field's keys (world2d.KEYS), an actor's
     fields, a kind's props and the events (native/moy_world/moy_world.c), and
     what a compiled cart imports (native/moycore/moycore_world_wasm.h), whose
     fields are numbers, their places in the C's list."""
-    from runtime.cart_verbs import WORLD_DROPS, WORLD_TABLE, WORLD_VERBS
+    from runtime.cart_verbs import WORLD_TABLE, WORLD_VERBS
     from runtime.player import WORLD_EXT
     from runtime.world2d import KEYS
     c = _read(WORLD) if text is None else text
@@ -168,7 +167,7 @@ def world_table(text=None):
             lists["compiled"] = {"imports": sorted(list(r) for r in _EXT_ROW.findall(_read(WORLD_WASM))),
                                  "fields": named}
     return dict(lists, extension=WORLD_EXT, verbs=sorted(WORLD_VERBS), table=sorted(WORLD_TABLE),
-                drops=sorted(WORLD_DROPS), settings=sorted(KEYS))
+                settings=sorted(KEYS))
 
 
 # The public tables, by name, in the fingerprint's order. A new app-facing
@@ -263,8 +262,6 @@ _LEVEL_7_NATIVE = re.compile(r"\bmoy_sfx_part\b")
 _MAKES_IMAGE = re.compile(r"\b(?:image|Image)\s*\(")
 _SSPR = re.compile(r"\bsspr\b")
 _LUA_SPR = re.compile(r"(?<![.:\w])spr\s*\(\s*(\w+)")
-# Level 6, add_actor: a cart that makes an actor in code.
-_ADDS_ACTOR = re.compile(r"(?<![.:\w])add_actor\s*\(")
 # Level 21, menuitem: a cart that calls the console's, and defines none of its
 # own (a PICO-8 port's shim).
 _MENUITEM = re.compile(r"(?<![.:\w])menuitem\s*\(")
@@ -343,8 +340,7 @@ def source_level(folder):
     """(the level the cart folder's files show it uses, why): 24 for the
     world's after or within, or list_files outside Python, 21 for a source
     that calls the console's menuitem, 7 for a
-    compiled cart's sfx_part (LEVEL_7_IMPORTS, moy_sfx_part in a native source), 6 for
-    a source that calls add_actor, 2 for a level-2 surface (LEVEL_2_IMPORTS,
+    compiled cart's sfx_part (LEVEL_7_IMPORTS, moy_sfx_part in a native source), 2 for a level-2 surface (LEVEL_2_IMPORTS,
     sspr beside an Image, a Lua screen spr of an Image), else the lowest."""
     wasm = os.path.join(folder, "main.wasm")
     if os.path.isfile(wasm):
@@ -381,9 +377,6 @@ def source_level(folder):
         for n, text in texts:
             if _MENUITEM.search(text):
                 return 21, "%s calls menuitem" % n
-    for n, text in texts:
-        if _ADDS_ACTOR.search(text):
-            return 6, "%s calls add_actor" % n
     if not any(_MAKES_IMAGE.search(t) for _n, t in texts):
         return 1, None
     for n, text in texts:

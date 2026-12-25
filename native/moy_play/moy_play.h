@@ -46,11 +46,7 @@
 //                                (moycore_run.c); a layer is a BUF row the run owns
 //   image, Image                 native: an IMAGE row over the cart's image,
 //                                decoded by the C port of moyimg
-//   scene, load_scene, actors, touching, move_actor, move_actor_to,
-//   remove_actor, add_actor,
-//   draw_scene                   native: the scene texts parsed in C, the live
-//                                world the prelude's Lua tables, at most 256
-//                                actors (a kinded table's cap, 2026-10-08)
+//   scene, load_scene            native: the scene texts parsed in C
 //   col, W, H                    native: globals set at open
 //   pin_write, pin_read          keep the VM: behind pins
 //   open_editor, the app roles,

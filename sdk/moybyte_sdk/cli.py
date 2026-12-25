@@ -63,7 +63,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from runtime.moy_store_base import (GONE, VENDOR_FIELDS, VENDOR_KEY, gone_text, is_cart_id,  # noqa: E402
-                                    slug)
+                                    slug, world_text, WORLD_NAMES)
 from runtime import app_perms, scheduler  # noqa: E402
 
 from tools import elf_cart  # noqa: E402
@@ -115,6 +115,7 @@ STUB_FILES = {
     "lua": (("moybyte_os.lua", os.path.join(STUBS, "moybyte_os.lua")),),
     "wasm": (("include/moybyte/app.h", os.path.join(SDK_INCLUDE, "moybyte", "app.h")),
              ("include/moybyte/cart.h", os.path.join(SDK_INCLUDE, "moybyte", "cart.h")),
+             ("include/moybyte/pins.h", os.path.join(SDK_INCLUDE, "moybyte", "pins.h")),
              ("include/moy_cart.h", os.path.join(SDK_INCLUDE, "moy_cart.h")),
              ("include/moybyte/os.h", os.path.join(SDK_INCLUDE, "moybyte", "os.h"))),
     "wasi": (("include/moybyte/os.h", os.path.join(SDK_INCLUDE, "moybyte", "os.h")),),
@@ -354,6 +355,8 @@ def _bound(text, tier):
             out.add(n.name)
         elif isinstance(n, ast.alias):
             out.add((n.asname or n.name).split(".")[0])
+        elif isinstance(n, ast.keyword) and n.arg:
+            out.add(n.arg)
     return out
 
 
@@ -416,12 +419,17 @@ def _wasm_program(prog, cart, stem, app, man):
         if app:
             prog.used = {"%s.%s" % (WASM_APP, n): p for n, p in os_table.WASM_APP.items()
                          if n in calls}
+            prog.used.update((n, ("pins",)) for n in CART_PINS if n in calls)
         else:
             prog.used = {"%s.%s" % (WASM_OS, n): p for n, p in os_table.WASM_OS.items()
                          if "moy_" + n in calls}
             prog.used.update((n, ("files",)) for n in WASI_FILE_CALLS if n in calls)
     else:
         prog.missing = True
+
+
+# moybyte/cart.h's functions over a handle of their own permission's.
+CART_PINS = ("moy_pin_write", "moy_pin_read")
 
 
 def libc_rows():
@@ -469,7 +477,7 @@ def _elf_program(prog, cart, stem, src_dir):
     prog.used = {n: p for n, p in by_name.items() if n in calls}
 
 
-def _script_program(prog, cart, files, tier):
+def _script_program(prog, cart, files, tier, world):
     prog.exact = False
     names, bound = set(), set()
     for n in files:
@@ -482,6 +490,9 @@ def _script_program(prog, cart, files, tier):
         bound |= _bound(text, tier)
     for n in sorted(set(_chains(names, GONE)) - bound):
         prog.errors.append("%s is gone: %s" % (n, GONE[n]))
+    if not world:
+        for n in sorted(set(_chains(names, dict.fromkeys(WORLD_NAMES))) - bound):
+            prog.errors.append(world_text(n))
     prog.used = _chains(names, os_table.PY if tier == "python" else os_table.LUA)
 
 
@@ -494,9 +505,10 @@ def programs(man, cart):
     ven = vendor(man)
     bg = ven.get("type") == "service"
     out = []
+    world = "moybyte.world" in (man.get("extensions") or ())
     main = Program("main", tier, bg)
     if tier in ("python", "lua"):
-        _script_program(main, cart, _scripts(man, ".py" if tier == "python" else ".lua"), tier)
+        _script_program(main, cart, _scripts(man, ".py" if tier == "python" else ".lua"), tier, world)
     elif tier in ("wasm", "wasi"):
         stem = (man.get("main") or "main.wasm").rsplit(".", 1)[0]
         _wasm_program(main, cart, stem, tier == "wasm", man)
@@ -510,7 +522,7 @@ def programs(man, cart):
         name = {"python": "python", "lua": "lua", "wasm": "wasi", "elf": "c"}[etier]
         svc = Program("service (%s)" % f, name, True)
         if etier in ("python", "lua"):
-            _script_program(svc, cart, [f], etier)
+            _script_program(svc, cart, [f], etier, False)
         elif etier == "wasm":
             _wasm_program(svc, cart, stem, False, man)
         else:

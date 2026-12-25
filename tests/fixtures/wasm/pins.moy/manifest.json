@@ -1,0 +1,16 @@
+{
+  "format": "moy-3",
+  "title": "Pins C",
+  "id": "local.pins",
+  "runtime": "wasm",
+  "main": "main.wasm",
+  "memory": 2,
+  "canvas": "320x240",
+  "input": ["buttons"],
+  "extensions": ["moybyte.app"],
+  "moybyte": {
+    "type": "game",
+    "native": [],
+    "permissions": ["pins"]
+  }
+}

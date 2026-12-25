@@ -6,12 +6,13 @@ import json
 import os
 import subprocess
 import sys
+import zlib
 
 import pytest
 
 from runtime import host_app
 
-from cart_verbs import WORLD_DROPS, WORLD_TABLE, WORLD_VERBS
+from cart_verbs import WORLD_TABLE, WORLD_VERBS
 from ws_helpers import build_ws_with_cart, make_drv, open_cart
 
 
@@ -91,15 +92,16 @@ def _names(ws):
 
 
 def test_only_a_world_cart_gets_the_world_s_names(tmp_path):
+    from runtime.moy_store_base import WORLD_NAMES
+    assert WORLD_NAMES == WORLD_VERBS
     ws, _drv = world_ws(tmp_path, "def _draw():\n    cls(0)\n")
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
     world = _names(ws)
-    assert set(WORLD_VERBS) <= world and not set(WORLD_DROPS) & world
+    assert set(WORLD_VERBS) <= world
     assert set(vars(ws.run.player.ns["world"])) == set(WORLD_TABLE) | {"later"}   # after's old name
     ws = build_ws_with_cart(tmp_path / "plain", "def _draw():\n    cls(0)\n", type="game")
     plain = _names(ws)
-    assert not set(WORLD_VERBS) & plain and set(WORLD_DROPS) <= plain
-    assert plain - set(WORLD_DROPS) == world - set(WORLD_VERBS)
+    assert not set(WORLD_VERBS) & plain and plain == world - set(WORLD_VERBS)
     assert ws.run.player.world is None
 
 
@@ -302,13 +304,11 @@ def test_a_lua_world_cart_has_the_names_a_python_one_has(tmp_path):
         for k in pairs(world) do t[#t + 1] = k end
         table.sort(t)
         NAMES = table.concat(t, " ")
-        GONE = tostring(actors) .. tostring(move_actor_to) .. tostring(add_actor)
         HAS = type(on) .. type(spawn) .. type(stage) .. type(send)
         for _, f in ipairs({touching, move_actor, remove_actor, load_scene, draw_scene}) do HAS = HAS .. type(f) end
     ''')
     assert ws.run.player.cart_error is None, ws.run.player.cart_error
     assert _global("NAMES").split() == sorted(WORLD_TABLE)
-    assert _global("GONE") == "nil" * 3
     assert _global("HAS") == "functionfunctiontable" + "function" * 6
 
 
@@ -547,37 +547,13 @@ def test_land_bump_untouch_and_receive_are_edges(tmp_path):
 
 
 # Twelve things a frame, together every whole degree in every style, size and
-# flip, some of them speaking: in classic verbs, in the world's and in Lua's.
+# flip, some of them speaking: in Python and in Lua.
 LOOKS_ART = '''
 def _art():
     for n in range(2):
         for y in range(8):
             for x in range(8):
                 sset(n * 8 + x, y, (x * 3 + y * 5 + n) % 60 if x + y > 2 else 0)
-'''
-LOOKS_CLASSIC = LOOKS_ART + '''
-def _init():
-    global t
-    t = 0
-    _art()
-    for i in range(12):
-        add_actor("a", i % 2, 20 + i % 4 * 70, 20 + i // 4 * 60)
-
-def _update(dt):
-    global t
-    for i, a in enumerate(actors("a")):
-        k = t * 12 + i
-        a.flip = k // 7 % 4
-        if t % 16:
-            a.flags["dir"] = (k + k // 360 * 97) % 360
-            a.flags["rot"] = ("all", "leftright", "none")[(k // 360 + i) % 3]
-        a.flags["size"] = 50 + k * 37 % 350
-        a.flags["say"] = "Hello, everyone"[:k % 16] if k % 5 == 0 else ""
-    t += 1
-
-def _draw():
-    cls(3)
-    draw_scene()
 '''
 LOOKS_WORLD = LOOKS_ART + '''
 world.kind("a")
@@ -648,16 +624,13 @@ def _shots(ws, frames):
     return out
 
 
-def test_size_rot_and_say_are_drawn_as_the_classic_actors_are(tmp_path):
-    want = _shots(build_ws_with_cart(tmp_path / "classic", LOOKS_CLASSIC, type="game"), 95)
-    assert len(set(want)) > 85
+def test_size_rot_and_say_are_drawn_the_same_from_either_language(tmp_path):
+    """The pictures are pinned: they were the ones the actor verbs before the
+    world drew, but for the edges of a few turns."""
     got = _shots(world_ws(tmp_path / "world", LOOKS_WORLD)[0], 95)
     lua = _shots(lua_ws(tmp_path / "lua", LOOKS_LUA)[0], 95)
-    assert lua == got
-    # A turned picture's edge may round the other way at a few degrees: the
-    # world turns by whole numbers, the classic by floats.
-    off = [sum(a != b for a, b in zip(memoryview(w).cast("H"), memoryview(g).cast("H"))) for w, g in zip(want, got)]
-    assert max(off) < 40 and sum(o == 0 for o in off) > 40, off
+    assert lua == got and len(set(got)) > 85
+    assert zlib.crc32(b"".join(got)) == 2386293175
 
 
 def test_a_removed_actor_reads_as_it_was_for_its_tick(tmp_path):

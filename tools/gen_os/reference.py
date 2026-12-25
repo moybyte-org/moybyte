@@ -30,6 +30,7 @@ from .table import DIRECT_ROLES, ROOT, elf, ident, perms_of, role_of, wasi_rows
 PAGE = os.path.join(ROOT, "docs", "api_reference.md")
 CONTRACT = os.path.join(ROOT, "native", "moy_uitree", "contract.json")
 WASM = os.path.join(ROOT, "native", "moycore", "libmoy", "moy_wasm.c")
+CART_H = os.path.join(ROOT, "sdk", "include", "moybyte", "cart.h")
 
 _MARK = re.compile(r"^<!-- names: (\w+) -->$")
 _NAME = re.compile(r"[A-Za-z_][\w.]*")
@@ -75,11 +76,13 @@ def game_facts():
         text = f.read()
     natives = text[text.index("static const NativeSymbol NATIVES[] = {"):]
     imports = set(re.findall(r'\{"(\w+)",\s*FN\(w_\w+\)', natives[:natives.index("};")]))
+    with open(CART_H, encoding="utf-8") as f:       # the C cart's own of moybyte's verbs
+        header = set(re.findall(r"^int32_t moy_(\w+)\(", f.read(), re.M))
     ext = _extensions()
     out = {}
     for v in _runtime("cart_verbs").CART_VERBS:
-        tiers = ["Python"] if v == "Image" else ["Python", "Lua"]
-        if v in imports:
+        tiers = ["Python", "Lua"]
+        if v in imports or v in header:
             tiers.append("compiled")
         for e, names in ext.items():
             if v in names:
@@ -106,8 +109,7 @@ WORLD_IMPORTS = {"remove_actor": "world_remove", "move_actor": "world_move", "dr
 def world_facts():
     cv = _runtime("cart_verbs")
     have = _extensions()["moybyte.world"]
-    names = list(cv.WORLD_VERBS) + ["world." + n for n in cv.WORLD_TABLE] + [
-        "touching", "move_actor", "remove_actor", "load_scene", "draw_scene"]
+    names = list(cv.WORLD_VERBS) + ["world." + n for n in cv.WORLD_TABLE] + ["load_scene"]
     names.remove("world")
     out = {}
     for n in names:
@@ -152,7 +154,8 @@ def call_facts(src):
     wasi = {r["name"] for r in wasi_rows(src)}
     out, whose = {}, {}
     for r in src["rows"]:
-        if r.get("kind") == "posix" or role_of(r) in DIRECT_ROLES or r["name"] in ("pins", "console"):
+        if r.get("kind") == "posix" or role_of(r) in DIRECT_ROLES or r["name"] in (
+                "pins", "console", "moybyte.menuitem"):        # game verbs, and a report's
             continue
         c = cname.get(r["name"]) or (parse(r["c"])[1] if "c" in r and r.get("elf") is not None else None)
         held = {"Python": r.get("py"), "Lua": r.get("lua"), "wasm": r.get("wasm"),

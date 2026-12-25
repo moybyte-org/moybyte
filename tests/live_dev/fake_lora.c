@@ -91,22 +91,22 @@ static int32_t f_set(uint32_t slot, uint32_t pid, const char *cfg, size_t n) {
     return 0;
 }
 
-static int32_t f_get(uint32_t slot, uint32_t pid, const char *what, size_t n) {
+static int32_t f_get(uint32_t slot, uint32_t pid, const char *what, size_t n, int32_t *v) {
     (void)slot; (void)pid;
     if (moy_dev_is(what, n, "rssi")) {
-        return -57;
+        return moy_dev_value(v, -57);
     }
     if (moy_dev_is(what, n, "snr")) {
-        return 26;
+        return moy_dev_value(v, 26);
     }
     if (moy_dev_is(what, n, "port") || moy_dev_is(what, n, "joined")) {
-        return 0;
+        return moy_dev_value(v, 0);
     }
     if (moy_dev_is(what, n, "fcnt")) {
-        return (int32_t)F.sent;
+        return moy_dev_value(v, (int32_t)F.sent);
     }
     if (moy_dev_is(what, n, "busy")) {
-        return F.busy;
+        return moy_dev_value(v, F.busy);
     }
     return MOY_DEV_EBAD;
 }

@@ -19,7 +19,7 @@ extern "C" {
 
 // The OS table this header was made from: a module built against it runs
 // on a console whose table has every row the module calls.
-#define MOY_OS_VERSION 143
+#define MOY_OS_VERSION 144
 
 // THE EVENT DESCRIPTOR (docs/os_2026-11/processes.md section 1, the service
 // model): the process's event queue, readable while a message is queued.
@@ -606,10 +606,10 @@ static inline int32_t moy_dev_set(int32_t h, const char *cfg) {
     return (int32_t)r;
 }
 
-int32_t __moy_os_dev_get(int32_t h, const char *what, size_t what_len)
+int32_t __moy_os_dev_get(int32_t h, const char *what, size_t what_len, void *value, size_t value_cap)
     __attribute__((import_module("moybyte.os"), import_name("dev_get")));
-static inline int32_t moy_dev_get(int32_t h, const char *what) {
-    int32_t r = __moy_os_dev_get(h, what, what ? __builtin_strlen(what) : 0);
+static inline int32_t moy_dev_get(int32_t h, const char *what, void *value, size_t value_cap) {
+    int32_t r = __moy_os_dev_get(h, what, what ? __builtin_strlen(what) : 0, value, value_cap);
     if (r < 0) {
         errno = (int)-r;
         return -1;
@@ -884,7 +884,6 @@ int32_t moy_dev_read(int32_t h, void *data, size_t data_cap);   // moybyte.dev_r
 int32_t moy_dev_write(int32_t h, const void *data, size_t data_len);   // moybyte.dev_write
 int32_t moy_dev_xfer(int32_t h, const void *data, size_t data_len, void *into, size_t into_cap);   // moybyte.dev_xfer
 int32_t moy_dev_set(int32_t h, const char *cfg);   // moybyte.dev_set
-int32_t moy_dev_get(int32_t h, const char *what);   // moybyte.dev_get
 int32_t moy_ed25519_public(const void *secret, size_t secret_len, void *pub, size_t pub_cap);   // moybyte.ed25519_public
 int32_t moy_ed25519_sign(const void *secret, size_t secret_len, const void *msg, size_t msg_len, void *sig, size_t sig_cap);   // moybyte.ed25519_sign
 int32_t moy_ed25519_verify(const void *pub, size_t pub_len, const void *msg, size_t msg_len, const void *sig, size_t sig_len);   // moybyte.ed25519_verify
@@ -901,6 +900,7 @@ int32_t moy_lobby(void);   // moybyte.lobby
 int32_t moy_files_restore(const char *kind, const char *name, void *restored, size_t restored_cap);   // files.restore
 int32_t moy_menuitem(int32_t index, const char *label);   // moybyte.menuitem
 int32_t moy_match_digest(int32_t ticks, int32_t digest);   // moybyte.match_digest
+int32_t moy_dev_get(int32_t h, const char *what, void *value, size_t value_cap);   // moybyte.dev_get
 
 #endif // __wasm__
 

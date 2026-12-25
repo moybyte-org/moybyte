@@ -191,29 +191,30 @@ static int32_t lora_read(uint32_t slot, uint32_t pid, uint8_t *out, size_t cap) 
     return moy_dev_errno(rc);
 }
 
-static int32_t lora_get(uint32_t slot, uint32_t pid, const char *what, size_t n) {
+static int32_t lora_get(uint32_t slot, uint32_t pid, const char *what, size_t n,
+                       int32_t *v) {
     const lora_t *l = &s_lora[slot];
     bool mine = moy_lora_owner() == pid;
     uint32_t addr = 0, fcnt = 0;
     bool joined = mine && moy_lora_joined(&addr, &fcnt);
     if (moy_dev_is(what, n, "rssi")) {
-        return l->rssi;
+        return moy_dev_value(v, l->rssi);
     }
     if (moy_dev_is(what, n, "snr")) {
-        return l->snr;
+        return moy_dev_value(v, l->snr);
     }
     if (moy_dev_is(what, n, "port")) {
-        return l->rx_port;
+        return moy_dev_value(v, l->rx_port);
     }
     if (moy_dev_is(what, n, "joined")) {
-        return joined;
+        return moy_dev_value(v, joined);
     }
     if (moy_dev_is(what, n, "fcnt")) {
-        return joined ? (int32_t)fcnt : 0;
+        return moy_dev_value(v, joined ? (int32_t)fcnt : 0);
     }
     if (moy_dev_is(what, n, "busy")) {
         uint8_t m = moy_lora_mode();
-        return mine && m != MOY_LORA_IDLE && m != MOY_LORA_LISTEN;
+        return moy_dev_value(v, mine && m != MOY_LORA_IDLE && m != MOY_LORA_LISTEN);
     }
     return MOY_DEV_EBAD;
 }

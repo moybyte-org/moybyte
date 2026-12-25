@@ -87,10 +87,11 @@ static int32_t leds_set(uint32_t slot, uint32_t pid, const char *cfg, size_t n) 
     return rc < 0 ? moy_dev_errno(rc) : 0;
 }
 
-static int32_t leds_get(uint32_t slot, uint32_t pid, const char *what, size_t n) {
+static int32_t leds_get(uint32_t slot, uint32_t pid, const char *what, size_t n,
+                       int32_t *v) {
     (void)slot, (void)pid;
     if (moy_dev_is(what, n, "count")) {
-        return (int32_t)moy_leds_count();
+        return moy_dev_value(v, (int32_t)moy_leds_count());
     }
     return MOY_DEV_EBAD;
 }

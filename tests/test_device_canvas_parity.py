@@ -1407,7 +1407,7 @@ def test_release_bakes_returns_the_loan_and_leaves_the_layers_alone():
 
 
 def test_a_cart_image_is_drawn_and_never_baked():
-    """A cart's pictures, the loaded ones and the ones it builds (`Image`), are
+    """A cart's pictures, the loaded ones and the ones it builds (`image(rows)`), are
     drawn from their indices on every call (moy_bitmap_sspr), placed, keyed,
     flipped or scaled: nothing is baked onto the image and nothing is lent."""
     from runtime import cart_api
@@ -1415,12 +1415,11 @@ def test_a_cart_image_is_drawn_and_never_baked():
 
     m, _host, dev = _both()
     ns = cart_api.make_api(dev, _CartInput(), {})
-    assert ns["Image"] is PlainImage
-    img = ns["Image"](320, 240, bytearray(range(64)) * 1200, -1)
+    img = PlainImage(320, 240, bytearray(range(64)) * 1200, -1)
     dev.spr(img, 0, 0)
     dev.spr(img, 0, 0, 2, 1)
     ns["sspr"](img, 10, 10, 64, 60, 0, 0, 128, 120, 3, 2)
-    tiny = ns["Image"].from_ascii(["..##..", ".####."], {"#": 8})
+    tiny = ns["image"](["..##..", ".####."], {"#": 8})
     dev.spr(tiny, 0, 0, 3)
     for im in (img, tiny):
         assert getattr(im, "_rgb_i", None) is None and getattr(im, "_bake", None) is None

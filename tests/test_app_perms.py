@@ -513,6 +513,7 @@ def test_a_cart_written_in_the_editor_runs_on_its_manifest_unasked(tmp_path):
     man_path = Path(new["path"]) / "manifest.json"
     man = json.loads(man_path.read_text())
     man.setdefault("moybyte", {}).update({"type": "app", "permissions": ["prefs"]})
+    del man["extensions"]
     man_path.write_text(json.dumps(man))
     (Path(new["path"]) / "main.py").write_text(APP_SRC)
     ws.carts.rescan()

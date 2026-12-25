@@ -29,7 +29,7 @@ APIs are served here, by the door's Python half as the calling process
   write(h, bytes) -> n      what was sent
   xfer(h, bytes, into) -> n a write, then a read, as one transfer
   set(h, cfg) -> 0          configured again
-  get(h, what) -> int       one number
+  get(h, what, into) -> 4   one number, an int32's bytes
 
 Python's `moybyte.dev_*` are the same words over `net` alone (`python`), a
 refusal raised as OSError.
@@ -96,6 +96,17 @@ def _code(exc):
         e = exc.args[0] if exc.args and isinstance(exc.args[0], int) else EIO
         return _CODE.get(e, IO)
     return BAD
+
+
+def refusal(exc):
+    """The code's name a Lua program is told a call's exception by."""
+    if isinstance(exc, MemoryError):
+        return "NOMEM"
+    n = -_code(exc)
+    for name in ("DENIED", "BUSY", "BAD", "ABSENT", "NOMEM", "FULL"):
+        if getattr(_C, name) == n:
+            return name
+    return "IO"
 
 
 def _face(name):
@@ -390,8 +401,13 @@ def set(pid, h, cfg):  # noqa: A001 -- the row's verb
     return _run(_set, pid, h, cfg)
 
 
-def get(pid, h, what):
-    return _run(_get, pid, h, what)
+def _number(pid, h, what):
+    return (_get(pid, h, what) & 0xFFFFFFFF).to_bytes(4, "little")
+
+
+def number(pid, h, what):
+    """`get`'s number as the 4 bytes a compiled program's row writes, or a code."""
+    return _run(_number, pid, h, what)
 
 
 _VERBS = {"open": _open, "close": _close, "read": _read, "write": _write, "xfer": _xfer,

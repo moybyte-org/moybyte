@@ -475,13 +475,12 @@ and in the browser a layer's pixels and a paint image are the run's own C
 (`moycore_lua.c`); the host still makes them through registered trampolines
 and the int-handle prelude in `runtime/run/lua_ext.py`. Scenes are C on both Lua
 hosts (`moycore_scene.h`): the cart's `.moyscene` texts go to the run before
-the load (`scene_put`), are parsed there into Lua row tables, and
-`draw_scene` draws the live rows, so no scene verb crosses. A paint image
+the load (`scene_put`), are parsed there into Lua row tables, so no scene verb crosses. A paint image
 keeps its text for the run, and its indices are a cache the run may drop
 and decode again (moycore_lua.c's THE INDICES ARE A CACHE).
 
-A cart that requires `moybyte.world` has the 2D event world over those scene
-verbs (`moycore_world.h`), opened after the preludes (`world2d`), stepped
+A cart that requires `moybyte.world` has the 2D event world over those rows
+(`moycore_world.h`), opened after the preludes (`world2d`), stepped
 inside `moycore_lua_tick` and in C whole, in a build that takes `moy_world`.
 
 A compiled cart reaches the same tables through

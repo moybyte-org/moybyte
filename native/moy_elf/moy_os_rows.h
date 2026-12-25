@@ -188,7 +188,6 @@ int32_t moy_os_moy_dev_read(int32_t h, void *data, size_t data_cap);
 int32_t moy_os_moy_dev_write(int32_t h, const void *data, size_t data_len);
 int32_t moy_os_moy_dev_xfer(int32_t h, const void *data, size_t data_len, void *into, size_t into_cap);
 int32_t moy_os_moy_dev_set(int32_t h, const char *cfg);
-int32_t moy_os_moy_dev_get(int32_t h, const char *what);
 int32_t moy_os_moy_ed25519_public(const void *secret, size_t secret_len, void *pub, size_t pub_cap);
 int32_t moy_os_moy_ed25519_sign(const void *secret, size_t secret_len, const void *msg, size_t msg_len, void *sig, size_t sig_cap);
 int32_t moy_os_moy_ed25519_verify(const void *pub, size_t pub_len, const void *msg, size_t msg_len, const void *sig, size_t sig_len);
@@ -219,5 +218,6 @@ int moy_os_moy_code_publish(void *code, size_t n);
 int moy_os_moy_present_size(int w, int h, int x, int y, int rw, int rh);
 int32_t moy_os_moy_menuitem(int32_t index, const char *label);
 int32_t moy_os_moy_match_digest(int32_t ticks, int32_t digest);
+int32_t moy_os_moy_dev_get(int32_t h, const char *what, void *value, size_t value_cap);
 
 #endif // MOY_OS_ROWS_H

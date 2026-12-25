@@ -283,28 +283,47 @@ API_LEVEL = 24
 # Frozen (owner, 2026-12-08): a table that moves without the level going up
 # is red. docs/api_reference.md says the level each name came at.
 API_FROZEN = True
-# API fingerprint: level 24 sha256 b765505865aaee3937c3384808b71cadf83a5a81aafa791a25445d2bc5a33652
+# API fingerprint: level 24 sha256 c11d68d2d71492684a3b3841e2408dc9a3e7b2a3ff9b710f23421dbf332dbd77
 API_LOWEST = 1
 
 # Names the console had and what to use instead: what a cart that still says
 # one is told, on the console (gone_text) and by `moy app check`.
 _FRIEND = ("players() and moybyte.lobby() play with a friend, and "
            "moybyte.dev_open(\"net\", \"port=7\") sends messages")
+_WORLD = ('%s, in the event world: "extensions": ["moybyte.world"] in the manifest. '
+          'A game of blocks has it once it opens in the Editor')
 GONE = {
     "net": _FRIEND, "on_net": _FRIEND, "wifi": "moybyte.http reaches the internet",
     "list": "a cart's files are list_files()",
     "moybyte.menuitem": "menuitem(index, label, fn)",
+    "Image": "image(rows, mapping) builds a picture, image(name) loads one",
+    "actors": _WORLD % "world.each(kind)", "add_actor": _WORLD % "spawn(kind, x, y)",
+    "move_actor_to": _WORLD % "a.x = ... and a.y = ...",
 }
+
+
+# The event world's own names (cart_verbs.WORLD_VERBS, which a board with no
+# cart runtime has not; tests/test_world2d.py holds the two to each other).
+WORLD_NAMES = ("on", "spawn", "send", "stage", "world",
+               "touching", "move_actor", "remove_actor", "draw_scene")
+
+
+def world_text(name):
+    """What a cart without the event world that names its verb `name` is told."""
+    return _WORLD % ("%s is a verb" % name)
 
 
 def gone_text(text):
     """An error's `text`, with what to use instead where it says that a cart
     reached for one of GONE's names (a Python NameError, a Lua global that
-    is nil) or an extension of that name."""
+    is nil), an extension of that name, or a verb of the event world."""
     for name, use in GONE.items():
         for said in ("name '%s'", "global '%s'", "moybyte.%s"):
             if (said % name) in text:
                 return "%s. %s is gone: %s" % (text, name, use)
+    for name in WORLD_NAMES:
+        if ("name '%s'" % name) in text or ("global '%s'" % name) in text:
+            return "%s. %s" % (text, world_text(name))
     return text
 
 

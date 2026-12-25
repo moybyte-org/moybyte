@@ -314,10 +314,11 @@ static int32_t w_moybyte_dev_set(void *e, int32_t h, const uint8_t *cfg, uint32_
     span_t f[2] = { NUM(q_h, h), { cfg, cfg_n } };
     return run(e, HERE, MOY_T_MOYBYTE_DEV_SET, f, 2, NULL, 0);
 }
-static int32_t w_moybyte_dev_get(void *e, int32_t h, const uint8_t *what, uint32_t what_n) {
-    uint8_t q_h[4];
-    span_t f[2] = { NUM(q_h, h), { what, what_n } };
-    return run(e, HERE, MOY_T_MOYBYTE_DEV_GET, f, 2, NULL, 0);
+static int32_t w_moybyte_dev_get(void *e, int32_t h, const uint8_t *what, uint32_t what_n,
+                                 uint8_t *value, uint32_t value_cap) {
+    uint8_t q_h[4], q_value[4];
+    span_t f[3] = { NUM(q_h, h), { what, what_n }, NUM(q_value, value_cap) };
+    return run(e, HERE, MOY_T_MOYBYTE_DEV_GET, f, 3, value, value_cap);
 }
 static int32_t w_moybyte_ed25519_public(void *e, const uint8_t *secret, uint32_t secret_n,
                                         uint8_t *pub, uint32_t pub_cap) {
@@ -430,7 +431,7 @@ static const moy_app_native_t NATIVES[MOY_APP_WASM_N] = {
     { "moybyte_cancel", FN(w_moybyte_cancel), "(i)i", NULL },
     { "moybyte_clock", FN(w_moybyte_clock), "(i)i", NULL },
     { "moybyte_dev_close", FN(w_moybyte_dev_close), "(i)i", NULL },
-    { "moybyte_dev_get", FN(w_moybyte_dev_get), "(i*~)i", NULL },
+    { "moybyte_dev_get", FN(w_moybyte_dev_get), "(i*~*~)i", NULL },
     { "moybyte_dev_open", FN(w_moybyte_dev_open), "(*~*~)i", NULL },
     { "moybyte_dev_read", FN(w_moybyte_dev_read), "(i*~)i", NULL },
     { "moybyte_dev_set", FN(w_moybyte_dev_set), "(i*~)i", NULL },

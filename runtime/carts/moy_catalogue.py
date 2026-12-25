@@ -261,39 +261,43 @@ def create(title, root=CARTS_DIR, **fields):
 NEW_LUA_SRC = (
     "-- My new game: steer the dot onto every star.\n"
     "\n"
+    "world.kind('star', {body='area'})\n"
+    "world.kind('dot')\n"
+    "\n"
     "function stars()\n"
     "  for i = 1, 5 do\n"
-    "    add_actor('star', 0, 16 + flr(rnd(W - 32)), 24 + flr(rnd(H - 40)))\n"
+    "    spawn('star', 16 + flr(rnd(W - 32)), 24 + flr(rnd(H - 40)))\n"
     "  end\n"
     "end\n"
     "\n"
     "function _init()\n"
     "  stars()\n"
-    "  add_actor('dot', 0, 4, H // 2)\n"
+    "  stage.dot = spawn('dot', 4, H // 2)\n"
     "end\n"
     "\n"
     "function _update(dt)\n"
-    "  local dot = actors('dot')[1]\n"
-    "  local speed = 120 * dt\n"
-    "  if btn('left') then move_actor(dot, -speed, 0) end\n"
-    "  if btn('right') then move_actor(dot, speed, 0) end\n"
-    "  if btn('up') then move_actor(dot, 0, -speed) end\n"
-    "  if btn('down') then move_actor(dot, 0, speed) end\n"
-    "  for _, star in ipairs(actors('star')) do\n"
-    "    if touching(star, dot) then remove_actor(star) end\n"
-    "  end\n"
-    "  if #actors('star') == 0 then stars() end\n"
+    "  local dot = stage.dot\n"
+    "  dot.vx = 0\n"
+    "  dot.vy = 0\n"
+    "  if btn('left') then dot.vx = -120 end\n"
+    "  if btn('right') then dot.vx = 120 end\n"
+    "  if btn('up') then dot.vy = -120 end\n"
+    "  if btn('down') then dot.vy = 120 end\n"
     "end\n"
+    "\n"
+    "on('star', 'touch', 'dot', function(star, dot)\n"
+    "  remove_actor(star)\n"
+    "  if world.count('star') == 0 then stars() end\n"
+    "end)\n"
     "\n"
     "function _draw()\n"
     "  cls(col(cfg('bg', 'dark_blue')))\n"
-    "  for _, star in ipairs(actors('star')) do\n"
+    "  for star in world.each('star') do\n"
     "    circ(star.x + 4, star.y + 4, 4, col('white'))\n"
     "  end\n"
-    "  for _, dot in ipairs(actors('dot')) do\n"
-    "    circ(dot.x + 4, dot.y + 4, cfg('size', 8), col(cfg('color', 'yellow')))\n"
-    "  end\n"
-    "  print('STARS LEFT ' .. #actors('star'), 8, 8, col('white'))\n"
+    "  local dot = stage.dot\n"
+    "  circ(dot.x + 4, dot.y + 4, cfg('size', 8), col(cfg('color', 'yellow')))\n"
+    "  print('STARS LEFT ' .. world.count('star'), 8, 8, col('white'))\n"
     "end\n"
 )
 
@@ -320,7 +324,8 @@ def new(root=CARTS_DIR, ns=USER_NS, kind="python"):
         t = moy_carts.NEW_TEMPLATE
         made = moy_carts.create("New Cart", root, src=NEW_LUA_SRC,
                                 cfg=dict(t["cfg"]), edit=t["edit"], type=t["type"],
-                                runtime="lua", main="main.lua", ns=ns)
+                                runtime="lua", main="main.lua", ns=ns,
+                                extensions=t["extensions"], fps=t["fps"])
     elif kind == "python":
         made = moy_carts.new_from_template(root, ns=ns)
     else:

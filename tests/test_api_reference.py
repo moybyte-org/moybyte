@@ -261,10 +261,9 @@ def test_a_game_s_examples_run(tmp_path):
     from runtime.moyimg import encode_moyimg
     todo = [c for _n, c in _scripts("hook", "game")
             if not c.startswith("pin_") and "pin_read" not in c and "prefs" not in c and "def moy" not in c]
-    assert len(todo) > 60
-    src = RUN + ("def _draw():\n    if WRONG or time() < 0:\n        return\n    hero = add_actor('hero', 1, 8, 8)\n"
-                 "    for code in TODO:\n        _try(code, {'hero': hero if hero in actors() else "
-                 "add_actor('hero', 1, 8, 8)})\nTODO = %r\n" % (todo,))
+    assert len(todo) > 55
+    src = RUN + ("def _draw():\n    if WRONG or time() < 0:\n        return\n"
+                 "    for code in TODO:\n        _try(code, {})\nTODO = %r\n" % (todo,))
     _cart(tmp_path, "Examples", "python", src, "game", (),
           files=(("levels/1.txt", "one"), ("images/hero.moyimg", encode_moyimg(8, 8, bytes(64)))))
     assert _wrong(_play(tmp_path, "Examples", 1)) == []
@@ -300,7 +299,7 @@ def test_an_app_s_examples_run(tmp_path):
     todo = [c for _n, c in _scripts("call", "own")
             if not re.match(r"(\w+ = )?moybyte\.(mic|lora|ble|usb|midi|camera|leds|media|http|lease)\b", c)
             and "theme." not in c.split("(")[0] and "status_" not in c and "dev_xfer" not in c]
-    assert len(todo) > 60
+    assert len(todo) > 55
     src = ("import moybyte\nfrom array import array\nTODO = %r\n" % (todo,) + RUN +
            "def _init():\n    h = None\n    for code in TODO:\n        _try(code, {'h': H})\n    "
            "WRONG[:] = [w for w in WRONG if w[1] != 'OSError']\n"

@@ -128,24 +128,25 @@ static int32_t http_read(uint32_t slot, uint32_t pid, uint8_t *out, size_t cap) 
     return k;
 }
 
-static int32_t http_get(uint32_t slot, uint32_t pid, const char *what, size_t n) {
+static int32_t http_get(uint32_t slot, uint32_t pid, const char *what, size_t n,
+                       int32_t *v) {
     (void)pid;
     const http_t *r = &s_http[slot];
     int status = 0, err = 0;
     uint32_t len = 0;
     int a = answer(r, &status, &len, &err);
     if (moy_dev_is(what, n, "status")) {
-        return a < 0 ? MOY_DEV_EIO : a == 0 ? 0 : status;
+        return a < 0 ? MOY_DEV_EIO : moy_dev_value(v, a == 0 ? 0 : status);
     }
     if (moy_dev_is(what, n, "errno")) {
-        return a < 0 ? err : 0;
+        return moy_dev_value(v, a < 0 ? err : 0);
     }
     if (moy_dev_is(what, n, "length")) {
-        return a > 0 && !r->stream ? (int32_t)len : 0;
+        return moy_dev_value(v, a > 0 && !r->stream ? (int32_t)len : 0);
     }
     if (moy_dev_is(what, n, "ended")) {
         int st = moy_fetch_state(r->req, &status, &len, &err);
-        return r->stream && st == MOY_FETCH_DONE;
+        return moy_dev_value(v, r->stream && st == MOY_FETCH_DONE);
     }
     return MOY_DEV_EBAD;
 }

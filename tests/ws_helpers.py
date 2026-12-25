@@ -387,8 +387,15 @@ def no_unlock_banner(ws):
     return ws
 
 
+def hb_world(src):
+    """What a new game has that a cart of source `src` needs: the event
+    world's extension and a rate where it names its kinds (`create`'s
+    fields)."""
+    return dict(extensions=["moybyte.world"], fps=30) if "world.kind(" in src else {}
+
+
 def build_ws_with_cart(tmp_path, src, title="Cart", type="app", edit=None,
-                       editor=False):
+                       editor=False, **fields):
     """A workstation over a store holding ONE hand-authored cart, opened.
 
     `editor=True` lands in the Editor (`open_in_editor`) instead of RUNNING the
@@ -399,7 +406,7 @@ def build_ws_with_cart(tmp_path, src, title="Cart", type="app", edit=None,
     carts_dir = str(tmp_path / "carts")
     host_app.moy_carts.ensure_dirs(carts_dir)
     host_app.moy_carts.create(title, carts_dir, src=src, type=type,
-                              edit=edit or [])
+                              edit=edit or [], **fields)
     ws = host_app.build_workstation(carts_dir)
     assert select_on_home(ws, title) is not None, \
         "created cart not on the launcher: " + title

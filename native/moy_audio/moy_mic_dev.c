@@ -46,13 +46,14 @@ static int32_t mic_read(uint32_t slot, uint32_t pid, uint8_t *out, size_t cap) {
     return (int32_t)(2u * got);
 }
 
-static int32_t mic_get(uint32_t slot, uint32_t pid, const char *what, size_t n) {
+static int32_t mic_get(uint32_t slot, uint32_t pid, const char *what, size_t n,
+                       int32_t *v) {
     (void)slot, (void)pid;
     if (moy_dev_is(what, n, "rate")) {
-        return (int32_t)moy_mic_rate();
+        return moy_dev_value(v, (int32_t)moy_mic_rate());
     }
     if (moy_dev_is(what, n, "drops")) {
-        return (int32_t)moy_mic_drops();
+        return moy_dev_value(v, (int32_t)moy_mic_drops());
     }
     return MOY_DEV_EBAD;
 }

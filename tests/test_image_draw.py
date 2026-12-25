@@ -105,7 +105,8 @@ def test_an_images_own_key_and_a_list_of_indices():
     rows = [list(PIX[r * PW:(r + 1) * PW]) for r in range(PH)]
     rows[3][4] = -1
     flat = [p for r in rows for p in r]
-    img = ns["Image"](PW, PH, flat, 9)
+    from runtime.moy_image import Image
+    img = Image(PW, PH, flat, 9)
     ns["spr"](img, 5, 5, -1, 2, 1)
     ns["sspr"](img, 1, 1, 8, 8, 40, 30, 16, 16, KEY, 2)
     masked = bytes(255 if p < 0 else p for p in flat)

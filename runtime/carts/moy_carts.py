@@ -1117,52 +1117,60 @@ def save_shared_sheet(hex_text, root=CARTS_DIR):
 # five stars, five more each time they are gone. The home's Make "+ New" card
 # creates one of these and opens it in the Editor (spec shell_ux_v1.md) --
 # `type=="game"` so a kid's brand-new creation is a real game project with
-# "Make it mine" cards, not a wallpaper. Its state is actors it makes with
-# add_actor, so no function writes a module-level name and none says `global`
-# (owner, 2026-12-16). The dot starts left of where any star is put, so no
-# star is taken before the first press. A new project has no sheet, so it
-# draws them itself.
+# "Make it mine" cards, not a wallpaper. It is a game of the event world
+# (docs/moy_cart_api.md), its state actors and `stage`, so no function writes
+# a module-level name and none says `global` (owner, 2026-12-16). The dot
+# starts left of where any star is put, so no star is taken before the first
+# press. A new project has no sheet, so it draws them itself.
 NEW_TEMPLATE = {
     "type": "game",
+    "extensions": ["moybyte.world"],
+    "fps": 30,
     "src": (
         "# My new game: steer the dot onto every star.\n"
+        "\n"
+        "world.kind('star', body='area')\n"
+        "world.kind('dot')\n"
         "\n"
         "\n"
         "def stars():\n"
         "    for i in range(5):\n"
-        "        add_actor('star', 0, 16 + flr(rnd(W - 32)), 24 + flr(rnd(H - 40)))\n"
+        "        spawn('star', 16 + flr(rnd(W - 32)), 24 + flr(rnd(H - 40)))\n"
         "\n"
         "\n"
         "def _init():\n"
         "    stars()\n"
-        "    add_actor('dot', 0, 4, H // 2)\n"
+        "    stage.dot = spawn('dot', 4, H // 2)\n"
         "\n"
         "\n"
         "def _update(dt):\n"
-        "    dot = actors('dot')[0]\n"
-        "    speed = 120 * dt\n"
+        "    dot = stage.dot\n"
+        "    dot.vx = 0\n"
+        "    dot.vy = 0\n"
         "    if btn('left'):\n"
-        "        move_actor(dot, -speed, 0)\n"
+        "        dot.vx = -120\n"
         "    if btn('right'):\n"
-        "        move_actor(dot, speed, 0)\n"
+        "        dot.vx = 120\n"
         "    if btn('up'):\n"
-        "        move_actor(dot, 0, -speed)\n"
+        "        dot.vy = -120\n"
         "    if btn('down'):\n"
-        "        move_actor(dot, 0, speed)\n"
-        "    for star in actors('star'):\n"
-        "        if touching(star, dot):\n"
-        "            remove_actor(star)\n"
-        "    if not actors('star'):\n"
+        "        dot.vy = 120\n"
+        "\n"
+        "\n"
+        "@on('star', 'touch', 'dot')\n"
+        "def take(star, dot):\n"
+        "    remove_actor(star)\n"
+        "    if world.count('star') == 0:\n"
         "        stars()\n"
         "\n"
         "\n"
         "def _draw():\n"
         "    cls(col(cfg('bg', 'dark_blue')))\n"
-        "    for star in actors('star'):\n"
+        "    for star in world.each('star'):\n"
         "        circ(star.x + 4, star.y + 4, 4, col('white'))\n"
-        "    for dot in actors('dot'):\n"
-        "        circ(dot.x + 4, dot.y + 4, cfg('size', 8), col(cfg('color', 'yellow')))\n"
-        "    print('STARS LEFT ' + str(len(actors('star'))), 8, 8, col('white'))\n"
+        "    dot = stage.dot\n"
+        "    circ(dot.x + 4, dot.y + 4, cfg('size', 8), col(cfg('color', 'yellow')))\n"
+        "    print('STARS LEFT ' + str(world.count('star')), 8, 8, col('white'))\n"
     ),
     "cfg": {"bg": "dark_blue", "color": "yellow", "size": 8},
     "edit": [
@@ -1220,6 +1228,10 @@ def create(title, root=CARTS_DIR, src=None, cfg=None, edit=None, type="app",
     `listing` is a cart dict whose description/genre/tags (SPEC.md 3.7) the
     manifest keeps, the PICO-8 tag included; `vendor_kept` the Moybyte fields
     a copy keeps (`COPY_KEEPS`), written into its "moybyte" object."""
+    if src is None:                   # the template's game, with what it needs
+        src = NEW_TEMPLATE["src"]
+        extensions = extensions or NEW_TEMPLATE["extensions"]
+        fps = fps or NEW_TEMPLATE["fps"]
     d = _unique_dir(root, slug(title), ns)
     _mkdir(d)
     return _whole_or_none(d, lambda: _create_in(
@@ -1263,7 +1275,7 @@ def _create_in(d, title, src, cfg, edit, type, runtime, main, scenes,
         ven["assets"] = {"scenes": list(scene_order or sorted(scenes.keys()))}
     manifest[VENDOR_KEY] = ven
     _write(d + "/manifest.json", json.dumps(manifest))
-    _write(d + "/" + main, src if src is not None else NEW_TEMPLATE["src"])
+    _write(d + "/" + main, src)
     _write(d + "/config.json", json.dumps(cfg or {}))
     if scenes:
         _mkdir(d + "/" + SCENES_DIR)
@@ -1273,7 +1285,7 @@ def _create_in(d, title, src, cfg, edit, type, runtime, main, scenes,
 
 
 def new_from_template(root=CARTS_DIR, title="New Cart", ns=USER_NS):
-    return create(title, root, src=NEW_TEMPLATE["src"], cfg=dict(NEW_TEMPLATE["cfg"]),
+    return create(title, root, cfg=dict(NEW_TEMPLATE["cfg"]),
                   edit=NEW_TEMPLATE["edit"], type=NEW_TEMPLATE["type"], ns=ns)
 
 
