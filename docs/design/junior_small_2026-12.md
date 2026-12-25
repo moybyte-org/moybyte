@@ -9,7 +9,9 @@ Jump and make small games in Junior directly on the handheld, using a gamepad,
 touch screen, or the T-Deck's keyboard and trackball. Complex code games stay
 in the full Editor; Junior does not open them. (This supersedes the earlier
 handheld-edits-in-browser handover in `docs/junior_learning_2026-12.md` §1 Q11
-and `docs/design/boot_and_setup_2026-12.md` §3.4.)
+and `docs/design/boot_and_setup_2026-12.md` §3.4.) The design below was
+approved the same day with the five decisions and icon-size revision recorded
+in §8.
 
 **Standing authorities:** `docs/junior_learning_2026-12.md` (the learning
 model, Moy's Jump, Moy's hints, Rules, Map, Paint),
@@ -17,9 +19,10 @@ model, Moy's Jump, Moy's hints, Rules, Map, Paint),
 gamepad rule §1.6), and `runtime/editors/junior.py` (today's desk
 implementation).
 
-**Mockups** (rendered on the host workstation with real fonts, Moy Night theme
-roles, `junior.moyjr` colour pictures, and `system_carts/moybyte.moys_jump.moy`
-art): `docs/design/junior_small/320x240_contact_2x.png` and
+**Mockups** (rendered on the host workstation with real fonts, Moy Day and Moy
+Night theme roles, `junior.moyjr` colour pictures, and
+`system_carts/moybyte.moys_jump.moy` art):
+`docs/design/junior_small/320x240_contact_2x.png` and
 `docs/design/junior_small/320x480_contact_2x.png`.
 
 ![320x240 landscape contact sheet (2x)](junior_small/320x240_contact_2x.png)
@@ -43,14 +46,17 @@ Rules kept across every screen:
   gamepad (`d-pad`, `A`, `B`, `Start`; `X`/`Y`/`L`/`R`/`Select` are shortcuts
   only, per `docs/theme_and_shell_2026-11.md` §1.6), and by T-Deck keys +
   trackball alone.
-- **No reading required:** pictures first; words appear only when **Aa** is on
-  (or on long-press), and fit without clipping.
+- **No reading required:** with **Aa** off, every control a child acts on is a
+  picture alone — no `"Edit"`, `"Lv"`, `"Gnd"`, `"Ground/Sky/Things"`, or
+  sentence hints. Words appear only when **Aa** is on (or on long-press), and
+  fit without clipping. Bottom key hints are for keys/pads only and keep one
+  short word, as the rest of the console does.
 - **One thing on screen at a time:** the live stage does not share the work
   screen. Work → Play → Back returns to the exact tab, page, and focus.
 - **Same visual language and cart data:** identical tile tints, `junior.moyjr`
-  24×24 colour icons, and cart files (`blocks.json`, `sprites.moyspr`,
-  `map.moymap`, `scenes/`, `music.moyaud`, `config.json`, `backdrop.moyimg`).
-  A game started on a T-Deck opens unchanged on a P4 and vice versa.
+  colour icons, and cart files (`blocks.json`, `sprites.moyspr`, `map.moymap`,
+  `scenes/`, `music.moyaud`, `config.json`, `backdrop.moyimg`). A game started
+  on a T-Deck opens unchanged on a P4 and vice versa.
 - **Nothing is lost:** Undo is always one tap or press away; leaving saves.
 
 ### 1.2 Lessons from Small-Screen Editors
@@ -68,180 +74,194 @@ Rules kept across every screen:
 
 ## 2. The Frame
 
-Junior runs fullscreen (taking over the handheld's 24 px shell bar, as a
-running game does) so its tabs and Play button can stay finger-sized without
-losing 64 px to stacked bars.
+Junior runs fullscreen (replacing the handheld's 24 px shell bar, as a running
+game does; §8 D1) so its tabs and Play button stay finger-sized without losing
+62 px to stacked bars.
 
-### 2.1 320×240 Landscape: Top Bar vs Left Rail
+### 2.1 320×240 Landscape
 
-| Choice A — 38 px Top Bar **(Recommended)** | Choice B — 44 px Left Rail (Alternative) |
+| Moy Day (Light — default boot theme) | Moy Night (Dark) |
 |---|---|
-| ![Top bar](junior_small/320x240_01_rules.png) | ![Left rail](junior_small/320x240_01b_frame_rail.png) |
+| ![320x240 Rules light](junior_small/320x240_01_rules_light.png) | ![320x240 Rules dark](junior_small/320x240_01_rules.png) |
 
-**Recommendation: Choice A (38 px top bar).**
-- **Layout (`y = 0..38`):** `[Rules 40]` `[Paint 40]` `[Map 40]` `[Music 40]` `|`
-  `[Undo 36]` `[▶ Play 58]` `[··· 36]`. Every item is 36–58 px wide × 32 px
-  tall (4 px spacing, 316 px total).
+- **38 px top bar (`y = 0..38`):** `[Rules 40]` `[Paint 40]` `[Map 40]`
+  `[Music 40]` `|` `[Undo 36]` `[▶ Play 58]` `[··· 36]`. Every item is
+  36–58 px wide × 32 px tall (316 px total).
 - **`···` (More / System menu, also opened by `Start`):** a 4-row picture
   sheet holding **Redo**, **Aa** (words on/off), **Grow** (open in full
   Editor), and **Leave** (saves and returns to Home/Make).
 - **Bottom hint strip (`y = 220..240`, 20 px):** shown only when keys or a
   gamepad were used last; hidden on touch, giving touch users the full 202 px
   height (`y = 38..240`).
-- **Why Choice A beats Choice B:** A 44 px left rail leaves only 268 px of work
-  width — too narrow for Map's 20-column level grid at 2× (320 px), Music's
-  8-beat strip, and multi-tile rules — and runs out of vertical room after 5
-  icons, shrinking Play to 31 px and leaving no room for More/Leave.
+- **Declined alternative (44 px left rail):** A left rail mimicking big Junior
+  cuts work width to 268 px — too narrow for Map's 20-column level grid at 2×
+  (320 px), Music's 8-beat strip, and multi-tile rules — and runs out of
+  vertical space after 5 icons, squeezing Play and leaving no room for
+  More/Leave.
 
 ### 2.2 320×480 Portrait (Guition S3)
+
+| Moy Day (Light — default boot theme) | Moy Night (Dark) |
+|---|---|
+| ![320x480 Rules light](junior_small/320x480_01_rules_light.png) | ![320x480 Rules dark](junior_small/320x480_01_rules.png) |
 
 - **Top Action Bar (`y = 0..44`, 44 px):** `[← Leave 40]` `[Undo 40]`
   `[Redo 40]` `[Aa 40]` `[··· Grow 38]` `[▶ Play 84]`.
 - **Bottom 4-Tab Bar (`y = 430..480`, 50 px):** `[Rules]` `[Paint]` `[Map]`
   `[Music]`, each 74×40 px — easy thumb targets in portrait grip.
-- **Work area (`y = 44..430`, 386 px tall):** enough vertical room to dock
-  Moy's 42 px hint/goal banner cleanly above the tab bar without hiding rules,
-  and to show an entire 20×15 level at 2× (320×240) on Map with zero scrolling.
+- **Work area (`y = 44..430`, 386 px tall):** docks Moy's 42 px hint/goal
+  banner cleanly above the tab bar without hiding rules, and shows an entire
+  20×15 level at 2× (320×240) on Map with zero scrolling.
 
 ---
 
 ## 3. Screens and Flows
 
-### 3.1 Rules
+### 3.1 Tile Art Scale (Larger Moy)
 
-**320×240 (`320x240_01_rules.png`) and 320×480 (`320x480_01_rules.png`):**
+In `native/moy_ui/icons/junior/junior_art.py`, every picture is authored on a
+48×48 canvas and baked to 24×24 (`junior.moyjr`), with `me` at scale 3 (24×24
+on 48×48). Drawn at 1× (24 px) inside a 50–66 px picker button, Moy shrank to
+8×8 px and looked lost in the button (§8 D6).
+
+- **In pickers:** draw `junior.moyjr` at **2× (48×48 px)** on 320×240 (4 cols
+  × 2 rows of `73×62 px` buttons, dots cleanly below at `y+55`) and at
+  **3× (72×72 px)** on 320×480 (3 cols × 3 rows of `94×86 px` buttons, dots
+  cleanly below at `y+79`). Dots never overlap the art.
+- **In rule strips and category tabs** (where 48 px does not fit inside a
+  34×34 or 42×42 tile): redraw the **8 single-actor Moy pictures** at 24×24
+  with Moy at 2× (16×16 px) filling the tile: `pic_walk`, `pic_jump`,
+  `pic_fall`, `pic_gone`, `pic_hide`, `pic_show`, `pic_home`, and `pic_again`.
+  (`pic_bump` and `pic_touching` carry two sprites side by side and stay as
+  tight 1× pairs.)
+
+### 3.2 Rules
+
 - **Thing row:** horizontal pills for each thing in the level plus the Level
   page (`[Moy] [Coin] [Flag] [Cloud] [Map]`). On non-hero pages, the **Solid
-  switch** sits at the right end of this row (`320x240_02_rules_long_scroll.png`).
-  On the hero's page, when Moy has a hint, a gold-ringed `[Moy ?]` badge sits
-  at the right end; tapping it (or pressing `M` / `Y`) opens Moy's hint banner.
+  switch** sits at the right end (`320x240_02_rules_long_scroll.png`). On the
+  hero's page, a gold-ringed `[Moy ?]` badge sits at the right end; tapping it
+  (or pressing `M` / `Y`) opens Moy's hint banner.
 - **Rule strips:** one card per rule (`44 px` tall on 320×240 with `34×34`
   tiles; `54 px` tall on 320×480 with `42×42` tiles), ending in a dashed `+`
   slot. A dashed `+ [when] →` bar sits under the last rule.
+- **Long rules (5+ tiles):** single-row **horizontal pan** per strip with a
+  right-edge `→` indicator and 2 px scroll thumb
+  (`320x240_02_rules_long_scroll.png`). Moving focus left/right keeps the
+  focused tile in view; touch swipes horizontally. *(Declined alternative:
+  2-line wrapping doubles a strip to 88 px, eating half the 320×240 work area
+  and pushing other rules and `+ rule` off screen.)*
 - **Aa words mode (`320x240_05_rules_words.png`):** strip height expands to
   `56 px` so short labels (`L/R`, `walk`, `L`, `jump`) sit cleanly under each
   tile with zero overlap.
 
-**Long rules (5+ tiles): Horizontal Pan vs Wrapping**
+**Full-sheet Tile Picker (Light & Dark, 2× on 320×240 / 3× on 320×480):**
 
-| Choice 1 — Horizontal Pan **(Recommended)** | Choice 2 — 2-Line Wrap (Alternative) |
+| 320×240 Picker (Light — 2× art, 4×2) | 320×480 Picker (Light — 3× art, 3×3) |
 |---|---|
-| ![Pan](junior_small/320x240_02_rules_long_scroll.png) | ![Wrap](junior_small/320x240_02b_rules_long_wrap.png) |
+| ![320x240 Picker light](junior_small/320x240_03_picker_light.png) | ![320x480 Picker light](junior_small/320x480_02_picker_light.png) |
 
-**Recommendation: Choice 1 (horizontal pan per strip).**
-- A single 320 px strip holds `when →` plus 5 tiles (`~288 px`) before panning.
-- Longer rules (such as `wait`/`again` timelines) pan smoothly inside the strip
-  with a right-edge `→` indicator and a 2 px scroll thumb underneath. Moving
-  focus left/right keeps the focused tile in view; touch swipes horizontally.
-- **Why Choice 1 beats Choice 2:** Wrapping doubles a strip's height to 88 px,
-  consuming half the 320×240 work area and pushing other rules and `+ rule`
-  off screen. Panning keeps 2–3 rules plus `+ rule` visible together and
-  preserves the left-to-right sentence flow.
+Real counts from `runtime/editors/junior_rules.py` and `junior_kinds.py`
+(up to 21 triggers and 11 hero / 16 thing actions) and how each group pages
+with **8 tiles/page** on 320×240 and **9 tiles/page** on 320×480:
 
-**Full-sheet Tile Picker (`320x240_03_rules_picker.png`, `320x480_02_rules_picker.png`):**
-- Replaces big Junior's floating popover with a full-work-area sheet.
-- **Triggers** group into 3 picture tabs: **Keys/Pad**, **Bumps**, **World**
-  (`always`, `start`, `dice`, `reaches`).
-- **Actions** group into 5 colour-coded picture tabs matching big Junior's
-  tints: **Move**, **Sound**, **Look**, **World**, **Time**. `Q`/`E` (T-Deck)
-  or `L`/`R` (pad) switch groups; d-pad `Up` also reaches the group tabs on a
-  minimum pad.
-- Each group fits in 1–2 rows of **50×50 px** (320×240) or **66×66 px**
-  (320×480) tiles — zero scrolling, touch-safe even on CoreS3's 2.0″ glass.
+| Picker | Category tab | Tiles in group | 320×240 (4×2, 8/page) | 320×480 (3×3, 9/page) |
+|---|---|---|---|---|
+| **Triggers** | **Keys/Pad** | 9 (`held:lr`, 4 dirs held, `press:a/b/up/down`) | 2 pages (`8 + 1`, `◀ 1/2 ▶`) | 1 page (all 9) |
+| **Triggers** | **Bumps** | 1 (`ground`) + 1 per other thing (up to ~7) | 1 page (pages if >8) | 1 page (pages if >9) |
+| **Triggers** | **World** | 3 (`always`, `start`, `dice`) + 1 per counter | 1 page | 1 page |
+| **Actions** | **Move** | 3 on hero (`walk`, `jump`, `fall`); 5 on thing (`move:r/l/u/d`, `home`) | 1 page | 1 page |
+| **Actions** | **Sound** | 2 (`sfx`, `music`) | 1 page | 1 page |
+| **Actions** | **Look** | 3 (`gone`, `hide`, `show`) | 1 page | 1 page |
+| **Actions** | **World** | 2 (`again`, `next`) + 2 per counter (`±`) | 1 page (pages if >8) | 1 page |
+| **Actions** | **Time** | 2 (`wait`, `repeat`) | 1 page | 1 page |
+
 - **Deleting a tile or rule:** when editing an existing action tile, the red
   **Trash** button sits at top-right (320×240) or bottom (320×480) of the
   picker; when editing a trigger tile, Trash deletes the whole rule strip. `X`
   or `Backspace`/`Del` also deletes the focused tile directly (Undo restores).
 
 **Full-sheet Number Picker (`320x240_04_rules_number.png`, `320x480_03_rules_number.png`):**
-- Shows the tile's picture, the giant numeral (`5`), a 2×5 grid of dot buttons
-  (`1..10`, or `0..10` with `0` beside `1` for gravity/counters), and the red
-  Trash button. Every dot cell is `42×70 px` on 320×240 and `55×68 px` on
-  320×480.
+- Shows the tile's 2× (48 px) picture, the giant numeral (`5`), a 2×5 grid of
+  dot buttons (`1..10`, or `0..10` for gravity/counters), and the red Trash
+  button.
 
-### 3.2 Paint
+### 3.3 Paint (`320x240_06_paint.png`, `320x480_04_paint.png`)
 
-- **320×240 (`320x240_06_paint.png`):**
-  - Left: **160×160 px** 8×8 sprite canvas (`20 px/cell`) with crisp grid,
-    dashed vertical mirror guide, and gold focus cell cursor.
-  - Right (`138 px` wide): 4 tools (`Pen`, `Fill`, `Erase`, `Mirror`), 4×3 grid
-    of the 12 `SWATCHES`, and a bottom row with the live picture switcher
-    (`[Moy ▾]`, opens the full-sheet 3-drawer picker) plus dashed `[+]` for a
-    new picture.
-- **320×480 (`320x480_04_paint.png`):**
-  - Top row: `Pen`, `Fill`, `Erase` (`50×40 px`) and `Mirror` switch.
-  - Center: **208×208 px** 8×8 canvas (`26 px/cell`).
-  - Below: 2×6 colour swatches (`46×24 px`) and the inline 3-drawer picture
-    tray (`[Drawer ▾]` + stamps + `[+]`).
+- **320×240:** 160×160 px 8×8 canvas (`20 px/cell`) on the left with mirror
+  guide and focus cursor; on the right, 4 tools (`Pen`, `Fill`, `Erase`,
+  `Mirror`), 4×3 grid of 12 `SWATCHES`, picture-only switcher (`[Moy 2× ▾]`,
+  no word with `Aa` off) opening the 3-drawer sheet, and dashed `[+]`.
+- **320×480:** tools + mirror switch across the top, 208×208 px 8×8 canvas
+  (`26 px/cell`), 2×6 colour swatches, and inline 3-drawer picture tray.
 - **Backdrop picture (160×120):** selecting the Backdrop drawer's landscape
   stamp opens it at 1× (`160×120`) on 320×240 or 2× (`320×240`) on 320×480
-  with the 3 pencil sizes, bucket, and eraser (no mirror), matching
+  with 3 pencil sizes, bucket, and eraser (no mirror), matching
   `docs/junior_learning_2026-12.md` §6.2.
 
-### 3.3 Map
+### 3.4 Map (`320x240_07_map.png`, `320x480_05_map.png`)
 
-- **320×240 (`320x240_07_map.png`):**
-  - Top sub-bar (`26 px`): `[Lv 2 ▾]` (opens the full-sheet Level Picker with
-    thumbnails, stars, and `+ new level`), wide-level control (`[■ □ +]`,
-    1–3 screens), `[👁]` Show me toggle, and `[2x]` zoom toggle (`2x` = 16 px
-    cells showing all 20 columns × 7 rows; `3x` = 24 px cells for CoreS3
-    fingers, panning both axes).
-  - Grid (`y = 68..180`): integer-scaled 2× cells (`16 px`) show the full width
-    of a 1-screen level immediately; dragging with a finger or moving the d-pad
-    cursor past an edge pans smoothly across rows and across wide screens.
-  - Bottom tray (`36 px`): `[Drawer ▾]` (Ground / Backdrop / Things), stamps,
-    `[+]` new stamp, and `[Eraser]`. Holding a stamp (or holding `A` on it)
-    opens the 3-drawer move picker, matching big Junior.
-- **320×480 (`320x480_05_map.png`):**
-  - Top sub-bar (`34 px`): `[Level 2 ▾]`, wide control, and `[👁]` Show me.
-  - Grid (`y = 88..328`): **exact 320×240 (2×)** — the entire 20×15 level fits
-    with zero scrolling! Wide levels (2–3 screens) pan horizontally.
-  - Bottom tray (`96 px`): all 3 drawer tabs (`Ground`, `Sky`, `Things`),
-    `Eraser`, and a row of `48×48 px` stamps + `[+]`.
+- **Zero words with `Aa` off:** level picker is `[map icon + numeral + ▾]`,
+  wide-level control is screen dots + `+`, Show me is the eye icon, zoom is a
+  zoom-in icon (`2x` = 16 px cells / `3x` = 24 px cells), and drawer tabs are
+  the three drawer pictures alone (brick with firm edge, cloud, coin with rule
+  dot).
+- **320×240:** 2× (`16 px`) cells show all 20 columns × 7 rows; dragging or
+  moving the d-pad cursor pans across rows and across wide screens (1–3
+  screens). Holding a stamp (or holding `A` on it) opens the 3-drawer move
+  picker.
+- **320×480:** **exact 320×240 (2×)** — the entire 20×15 level fits with zero
+  scrolling, above the 3-drawer picture tray and `48×48 px` stamps.
 
-### 3.4 Music
+### 3.5 Music (`320x240_08_music.png`, `320x480_06_music.png`)
 
-- **320×240 (`320x240_08_music.png`) and 320×480 (`320x480_06_music.png`):**
-  - Every control of big Junior's Music tab fits on one screen with **no
-    reading required**:
-    1. 4 colour-coded chord buttons (`C`, `F`, `G`, `Am`) + green `Hear/Pause`.
-    2. 8-beat chord strip with live playhead triangle + 8 drum dots below.
-    3. 3 picture instrument buttons (piano keys, gamepad, flute) + drum picture
-       toggle + `level starts → music on` toggle (shown as a full rule strip on
-       320×480).
+- Every control of big Junior's Music tab fits on one screen with **no reading
+  required**: 4 colour-coded chords (`C`, `F`, `G`, `Am`) + green `Hear/Pause`,
+  8-beat chord strip + 8 drum dots, 3 picture instruments (piano, gamepad,
+  flute), drum picture toggle, and `level starts → music on` toggle (plus a
+  picture-only chord→beat Moy banner on 320×480).
 - **Sounds picker** (from a sound tile in Rules): full-sheet 4×2 grid of the 8
-  ready sounds (`junior_music.READY`) + Record button + up to 4 clips (where
-  the board has a mic, e.g. CoreS3 and T-Deck; hidden on boards without one).
+  ready sounds (`junior_music.READY`) + Record + up to 4 clips where the board
+  has a mic.
 
-### 3.5 Play, Back, and Seeing Changes
+### 3.6 Play, Back, and Seeing Changes
 
 - **Entering Play:** tap green `▶ Play`, press `Select + Start` (CoreS3), `P`
-  (T-Deck), or `Start → Play` (minimum pad). Junior commits pending edits and
-  starts the game on the open level.
-- **During Play:**
-  - **320×240 with gamepad or T-Deck keys (`320x240_09_play_pad.png`):** full
-    320×240 (2×) game. A brief top-right pill (`Start: Edit` or `Esc: Edit`)
-    fades after 3 seconds.
+  (T-Deck), or `Start → Play` (minimum pad).
+- **During Play (zero words with `Aa` off):**
+  - **320×240 gamepad / T-Deck (`320x240_09_play_pad.png`):** full 320×240 (2×)
+    game with a brief top-right picture chip (`←` + active tab icon) that fades
+    after 3 s.
   - **320×240 touch-only (`320x240_10_play_touch.png`):** 160×120 (1×) game
-    centered at top, `← Edit` top-left, `[Moy ?]` top-right, and the touch pad
-    (stick left, B/A right) in the lower half. Pressing any physical key or pad
-    button hides the touch pad and expands the game to 2× fullscreen.
-  - **320×480 portrait (`320x480_07_play.png`):** full 320×240 (2×) game in the
-    top half; `← Back to Edit` and a **live Moy `?` bubble** in the middle
-    band; touch pad in the bottom half. Tapping Moy's bubble jumps straight to
-    the hinted thing's Rules page.
-- **Returning to the same place:** `Esc` (T-Deck), `Start → Back to Edit` /
-  `Select + Start` (pad), or `← Edit` (touch) restores the exact tab, thing
-  page, scroll position, and focus.
-- **How the child sees a change did something without a live side-by-side stage:**
-  1. After any edit, the green `▶ Play` button pulses with a gold ring until
-     tested (and on H4, Moy's hand points directly at `▶ Play`).
-  2. Immediate local feedback: picking a sound plays it; Music's `Hear` plays
-     live; Paint updates the live thumbnail; Map updates the level canvas.
-  3. Returning after a stall or after touching an unfixed thing (silent coin,
-     closed door, still cloud) opens Moy's 42 px hint banner at the bottom
-     (`320x240_11_new_steps.png`, `320x480_01_rules.png`), with a pointing hand
-     on the next step.
+    centered at top, picture-only `[← tab]` top-left, `[Moy ?]` top-right, and
+    touch pad below (§8 D3). Any key/pad press hides the pad and expands to 2×
+    fullscreen.
+  - **320×480 portrait (`320x480_07_play.png`):** full 320×240 (2×) game on
+    top; picture-only `[← tab]` and live Moy `?` bubble in the middle; touch
+    pad below. Tapping Moy's bubble jumps straight to the hinted Rules page.
+- **Returning:** `Esc` (T-Deck), `Start → Back` / `Select + Start` (pad), or
+  `[← tab]` (touch) restores the exact tab, thing page, scroll offset, and
+  focus.
+- **Seeing that a change did something:** any edit pulses `▶ Play` with a gold
+  ring; sounds, Music's `Hear`, Paint's thumbnail, and Map update immediately;
+  returning after a stall or unfixed touch opens Moy's 42 px hint banner.
+
+### 3.7 The Three First Steps (`+ New`), `Aa` Off vs `Aa` On
+
+A new game with no challenges guides the child through three steps (Paint →
+Map → Rules). With **Aa off**, Moy's banner uses pictures only; with **Aa on**,
+it shows the three short lines ("Draw someone to play", "Put them on the
+level", "Make them move").
+
+| Step | 320×240 (`Aa` OFF — pictures) | 320×240 (`Aa` ON — words) |
+|---|---|---|
+| **1. Paint** | ![Step 1 off](junior_small/320x240_11_step1_off.png) | ![Step 1 aa](junior_small/320x240_14_step1_aa.png) |
+| **2. Map** | ![Step 2 off](junior_small/320x240_12_step2_off.png) | ![Step 2 aa](junior_small/320x240_15_step2_aa.png) |
+| **3. Rules** | ![Step 3 off](junior_small/320x240_13_step3_off.png) | ![Step 3 aa](junior_small/320x240_16_step3_aa.png) |
+
+The same three steps on **320×480 portrait** (both `Aa` off and `Aa` on) are in
+`docs/design/junior_small/320x480_08_step1_off.png` through
+`320x480_13_step3_aa.png` (and on `320x480_contact_2x.png`).
 
 ---
 
@@ -249,41 +269,27 @@ losing 64 px to stacked bars.
 
 ### 4.1 Setup's Last Step → Finished Level 2 of Moy's Jump
 
-1. **Setup Step 7** (`docs/design/boot_and_setup_2026-12.md` §3.4): button
-   reads **Play Moy's Jump** (with no browser-only caveat). Child taps/presses
-   `A`.
-2. **First Play (Level 1):** full-screen game. Ground shows `← →` (or `A D` on
-   T-Deck). Child walks right across Level 1 into Level 2.
-3. **Level 2's gap:** ground shows the `A` button beside the wrench sign. Child
-   presses `A` — nothing happens — and falls into the gap.
-4. **Pause / Make:** child presses `Start` (pad), `Esc` (T-Deck), or `← Edit`
-   (touch) and picks **Fix it in Junior** (copies Moy's Jump to Mine and opens
+1. **Setup Step 7:** primary button launches **Moy's Jump**.
+2. **Level 1:** full-screen walk right into Level 2.
+3. **Level 2's gap:** ground shows the `A` button beside the wrench sign;
+   pressing `A` does nothing and Moy falls.
+4. **Pause → Fix in Junior (§8 D2):** child opens Pause (`Start` / `Esc` /
+   `[← tab]`) and picks **Fix in Junior** (copies Moy's Jump to Mine and opens
    Junior on Level 2, Moy's Rules page, with H3 active).
-5. **Adding the jump (H3, 3 picks):**
-   - Hand points at `+ [when] →` (`320x240_01_rules.png`). Child taps/presses `A`.
-   - Trigger picker opens on **Keys/Pad** with hand on `A pressed` (`L` on
-     T-Deck). Child picks it.
-   - Strip opens with hand on `+`; Action picker opens on **Move** with hand on
-     `jump` (`320x240_03_rules_picker.png`). Child picks it.
-6. **Testing (H4):** hand moves to green `▶ Play` in the top bar. Child presses
-   Play, presses `A` at the gap, jumps across, and reaches the open right edge.
-   **Level 2 is beaten**, its star is earned, and Level 3 begins.
+5. **Adding the jump (H3, 3 picks):** hand on `+ [when] →` → pick `A pressed`
+   (`L` on T-Deck) → hand on `+` → pick `jump` in the 2×/3× Move picker.
+6. **Testing (H4):** hand points at green `▶ Play`. Child plays, jumps the gap,
+   beats Level 2, earns the star, and enters Level 3.
 
 ### 4.2 New Game from `+ New` → A Hero That Moves
 
-1. **Home → Make → `+ New`:** Junior opens on **Paint** with a blank 8×8
-   thing and Moy's Step 1 banner: **"Draw someone to play"**
-   (`320x240_11_new_steps.png`).
-2. **Draw:** child paints 10+ pixels (touch strokes or d-pad + `A`). Step 1
-   clears; Step 2 banner (**"Put them on the level"**) points at the **Map**
-   tab.
-3. **Place:** child switches to **Map** (tap Map or `R`/`E`), where the new
-   hero stamp is already selected, and taps/presses `A` on the ground to place
-   it. Step 2 clears; Step 3 banner (**"Make them move"**) points at **Rules**.
-4. **Rule:** child switches to **Rules** (hero's page open), picks `+ rule` →
-   `← → held` → `+` → `walk`. Step 3 clears; `▶ Play` pulses.
-5. **Play:** child taps `▶ Play` and walks their own character across the
-   level.
+1. **Home → Make → `+ New`:** opens **Paint** with Step 1 banner (picture-only
+   with `Aa` off; `"Draw someone to play"` with `Aa` on).
+2. **Draw 10+ pixels:** Step 1 clears; Step 2 banner points at **Map**.
+3. **Place on ground:** Step 2 clears; Step 3 banner points at **Rules**.
+4. **Add rule:** `+ rule` → `← → held` → `+` → `walk`. Step 3 clears; `▶ Play`
+   pulses.
+5. **Play:** child walks their own character across the level.
 
 ---
 
@@ -296,11 +302,11 @@ Every action is reachable with the **minimum gamepad** (`d-pad`, `A`, `B`,
 |---|---|---|---|---|
 | **Top / Bottom Frame** | Tap tab, Undo, Play, `···` | `Up` enters bar; `←/→` moves; `A` activates; `Start` opens `···` menu (Redo, Aa, Grow, Play, Leave) | `L/R` (or `Sel+←/→`) switch tabs; `Sel+Start` = Play; `Sel+B` (`Y`) = Moy hint | `Q/E` switch tabs; `Ctrl+Z` Undo; `P` Play; `Esc` / Trackball click on `···` |
 | **Rules (list)** | Tap thing, solid switch, tile, `+`, `+ rule`; swipe long strip | `d-pad` moves across thing row, strips, tiles, `+ rule`; `A` opens picker/toggles; `B` lifts to thing row / bar | `X` (`Sel+A`) deletes focused tile; `Y` (`Sel+B`) follows Moy's hint | `W/A/S/D` or Trackball moves focus; `↵` / ball click picks; `Backspace` back/delete; `M` Moy's hint |
-| **Tile / Number Picker** | Tap category tab, tile/dots, Trash; tap outside closes | `d-pad` moves across grid & category tabs; `A` picks; `B` closes without change | `L/R` switches category group | Trackball / `W/A/S/D` moves; `↵` picks; `Q/E` category; `Esc`/`Backspace` closes |
+| **Tile / Number Picker** | Tap category tab, page `◀/▶`, tile/dots, Trash; tap outside closes | `d-pad` moves across grid, page arrows & category tabs; `A` picks; `B` closes | `L/R` switches category group | Trackball / `W/A/S/D` moves; `↵` picks; `Q/E` category; `Esc`/`Backspace` closes |
 | **Paint** | Drag on 8×8 grid; tap tool, mirror, swatch, `[Pic ▾]`, `+` | `d-pad` moves cell cursor; `A` paints/toggles pixel; `B` toggles focus between canvas and tools/swatches | `Y` opens picture drawer; `X` cycles tool | Trackball / `W/A/S/D` moves cursor; `↵` paints; `Backspace` toggles tools; `M` picture drawer |
-| **Map** | Tap/drag to stamp; 2-finger or edge drag pans; tap `Lv`, `👁`, `2x`, tray; hold stamp to move drawer | `d-pad` moves cell cursor (auto-pans); `A` stamps (hold `A` on tray stamp to move drawer); `B` toggles focus between grid and sub-bar/tray | `Y` opens Level Picker; `X` toggles Eraser | Trackball / `W/A/S/D` moves cursor; `↵` stamps; `Backspace` toggles tray; `M` Level Picker |
+| **Map** | Tap/drag to stamp; 2-finger or edge drag pans; tap `[map 2 ▾]`, `👁`, zoom, tray; hold stamp to move drawer | `d-pad` moves cell cursor (auto-pans); `A` stamps (hold `A` on tray stamp to move drawer); `B` toggles focus between grid and sub-bar/tray | `Y` opens Level Picker; `X` toggles Eraser | Trackball / `W/A/S/D` moves cursor; `↵` stamps; `Backspace` toggles tray; `M` Level Picker |
 | **Music** | Tap chord, beat, drum dot, instrument, toggles, Hear | `d-pad` moves across chords, beats, drums, instruments; `A` places/toggles; `B` lifts to bar | `Y` toggles Hear/Pause | Trackball / `W/A/S/D` moves; `↵` places/toggles; `M` Hear/Pause |
-| **Play** | Touch pad (`stick`, `A`, `B`), `← Edit`, `[Moy ?]` | Game controls (`d-pad`, `A`, `B`); `Start` opens Pause card with **Back to Edit** as first row | `Sel+Start` returns directly to Edit | Game keys (`W/A/S/D`, `L`/`K`); `Esc` returns directly to Edit |
+| **Play** | Touch pad (`stick`, `A`, `B`), `[← tab]`, `[Moy ?]` | Game controls (`d-pad`, `A`, `B`); `Start` opens Pause card with **Back** / **Fix in Junior** | `Sel+Start` returns directly to Edit | Game keys (`W/A/S/D`, `L`/`K`); `Esc` returns directly to Edit |
 
 ---
 
@@ -308,12 +314,13 @@ Every action is reachable with the **minimum gamepad** (`d-pad`, `A`, `B`,
 
 | Area | Big Junior (1024×600+) | Small Junior (320×240 & 320×480) | Why |
 |---|---|---|---|
-| **Live stage** | Always docked beside work (`320×240` column) | Full-screen Play mode, one press away (`▶ Play` ↔ `Edit`) | One screen at a time; a shrunk stage beside work leaves neither playable nor editable. |
+| **Live stage** | Always docked beside work (`320×240` column) | Full-screen Play mode, one press away (`▶ Play` ↔ `[← tab]`) | One screen at a time; a shrunk stage beside work leaves neither playable nor editable. |
 | **Frame chrome** | Left 88 px rail + window title bar (`Aa`, `Grow`) | 38 px top bar (320×240) or 44 px top + 50 px bottom bars (320×480); `Redo`/`Aa`/`Grow`/`Leave` in `···` on 320×240 | Preserves full 320 px width for Rules, Map, and Music while keeping targets ≥36 px. |
-| **Pickers** | Floating popover anchored to tile | Full-work-area sheet with colour category tabs | Floating popovers clip at 320 px; full sheets give 50–66 px touch targets with zero scrolling. |
+| **Pickers** | Floating popover anchored to tile | Full-work-area sheet with colour category tabs, 2× (48 px) / 3× (72 px) art, paged when >8 or >9 | Floating popovers clip at 320 px; full sheets let Moy fill the tile at 2×/3× with dots cleanly underneath. |
+| **Strip Moy art** | 48×48 (`junior.moyjr` at 2×) | 8 single-actor Moy pictures redrawn tighter at 24×24 with Moy at 2× (16×16) | Prevents Moy shrinking to 8×8 inside 34–42 px strip tiles and category tabs. |
 | **Long rules** | Wide 528+ px strip fits ~7 tiles | Single-row horizontal pan with `→` indicator & scroll thumb | Keeps 2–3 rules + `+ rule` visible on 320×240 instead of losing half the screen to wrapping. |
-| **Map grid** | 24 px cells + thumbnail row at top | Integer 2× (`16 px`) grid (+ `3x` zoom toggle on 320×240); Level Picker opens as a sheet from `[Lv 2 ▾]` | 20×16 = 320 px fits a full screen's width cleanly; thumbnails move to a sheet to save vertical space. |
-| **Moy & hints** | Permanent corner mascot + bubble | Compact `[Moy ?]` badge (320×240) or 42 px bottom banner (both sizes, and live in 320×480 Play) | Zero permanent clutter on 320×240 while keeping Moy one tap/press away. |
+| **Map grid** | 24 px cells + thumbnail row at top | Integer 2× (`16 px`) grid (+ `3x` zoom toggle on 320×240); Level Picker opens as a sheet from `[map 2 ▾]` | 20×16 = 320 px fits a full screen's width cleanly; thumbnails move to a sheet to save vertical space. |
+| **Moy & hints** | Permanent corner mascot + bubble | Compact `[Moy ?]` badge (320×240) or 42 px bottom banner (picture-only with `Aa` off; live in 320×480 Play) | Zero permanent clutter on 320×240 while keeping Moy one tap/press away. |
 
 ---
 
@@ -326,62 +333,36 @@ Every action is reachable with the **minimum gamepad** (`d-pad`, `A`, `B`,
   `overlay` (only its tray draw needs a compact/sheet variant).
 - `runtime/editors/junior_hints.py` — stuck detection, stars, goal-level logic,
   first-3-steps state, `path()` targets (works identically while Play runs
-  full screen, per §4.1).
-- `runtime/editors/junior_pics.py` and `junior.moyjr` — already stores crisp
-  24×24 colour icons (drawn at 1× = 24 px on small screens instead of 2× =
-  48 px on P4!) with automatic per-input button faces (`tdeck`, `pad`, `touch`).
+  full screen).
+- `runtime/editors/junior_pics.py` and `junior.moyjr` — already draws at
+  integer multiples of 24 px (`24`, `48`, `72`) with automatic per-input button
+  faces (`tdeck`, `pad`, `touch`). Add the 8 tighter 24×24 larger-Moy variants
+  in `native/moy_ui/icons/junior/junior_art.py` for 1× strip/tab draws.
 - `runtime/editors/junior_music.py` — `read_song`, `write_song`, `READY`
   sounds, `chord_steps`, clip recording.
 
 **Needs small-screen layout and plumbing:**
-- **Board staging (`board.toml`):** handheld boards (`tdeck`, `cores3`,
-  `guition_s3`) currently deny `junior*.py` and omit `junior.moyjr` (~46 KB
-  RAM when inflated). Enabling them requires checking flash/RAM headroom on
-  each S3 board.
+- **Board staging (`board.toml`):** stage `junior*.py` and `junior.moyjr`
+  (~46 KB RAM when inflated) on `tdeck`, `cores3`, and `guition_s3` (§8 D4).
 - **Layout branch in `runtime/editors/junior.py`, `junior_paint.py`,
-  `junior_map.py`, `junior_music.py`:** add a compact layout mode (triggered
-  when `w < minimum()[0]`, split into landscape `320×240` and portrait
-  `320×480`), full-sheet pickers, horizontal strip panning, and fullscreen
-  `Play ↔ Edit` handoff in `runtime/editors/editor_app.py`.
-- **Touch-only Play on 320×240:** `runtime/shell/touch_pad.py` currently hides
-  itself when a 320×240 game fills the glass; Junior's touch-only Play needs
-  the 1× centered viewport (`160×120`) + bottom touch pad mode.
+  `junior_map.py`, `junior_music.py`:** compact layout mode (`w < minimum()[0]`,
+  landscape `320×240` and portrait `320×480`), full-sheet 2×/3× pickers with
+  paging, horizontal strip panning, picture-only `Aa`-off controls, and
+  fullscreen `Play ↔ Edit` handoff in `runtime/editors/editor_app.py`.
+- **Touch-only Play on 320×240:** add the 1× centered (`160×120`) + bottom
+  touch pad viewport mode in `runtime/shell/touch_pad.py` (§8 D3).
 
 ---
 
-## 8. Questions for the Owner
+## 8. Decided (owner, 2026-12-25)
 
-1. **Fullscreen chrome on 320×240:** May Junior replace the 24 px handheld shell
-   bar with its own 38 px picture top bar (still reaching the system menu and
-   control center via `Start` / `···`), or must the 24 px shell bar stay
-   visible above Junior?
-   *Recommendation:* Replace the shell bar while inside Junior. Keeping both
-   eats 62 px (26% of 240 px) and forces either tiny sub-30 px tabs or losing a
-   visible rule row.
-2. **Entry from Play on Moy's Jump Level 2:** When a child quits Moy's Jump
-   from the Pause card on a handheld, should the Pause card offer a direct
-   **Fix in Junior** button (copying the built-in if needed) in addition to the
-   Home → Make path?
-   *Recommendation:* Yes — one step from hitting the gap to fixing it, with no
-   detour through the Home carousel.
-3. **Touch-only Play on 320×240 (CoreS3 without gamepad, or T-Deck touch):**
-   When touch is the active input on 320×240, should Play shrink the 160×120
-   game to 1× at top so touch controls and `← Edit` fit below it
-   (`320x240_10_play_touch.png`), expanding to 2× fullscreen on any key/pad
-   press?
-   *Recommendation:* Yes — it satisfies the "every step works by touch alone"
-   rule without drawing controls over the game (`docs/junior_learning_2026-12.md`
-   §3.13).
-4. **S3 image budget for `junior.moyjr` and `junior*.py`:** Staging Junior onto
-   `tdeck`, `cores3`, and `guition_s3` adds the Junior Python modules and the
-   `junior.moyjr` asset (46 KB inflated in RAM when Junior is open). Should all
-   three S3 boards stage Junior in the same milestone, or start with `tdeck` +
-   `cores3` first and add `guition_s3` portrait second?
-   *Recommendation:* Stage all three together, since `junior_rules.py`,
-   `junior_kinds.py`, `junior_hints.py`, and `junior_pics.py` are shared and
-   only the frame/layout geometry differs between 320×240 and 320×480.
-5. **Grow on handhelds:** Should `Grow` (in the `···` menu) remain available on
-   handhelds to switch a Junior cart into the handheld full Editor's Blocks/Code
-   tabs, with **Back to Junior** returning?
-   *Recommendation:* Yes — it preserves the exact same learning ladder and
-   round-trip contract as big Junior (`docs/junior_learning_2026-12.md` §7).
+All five recommendations and the tile-icon scale remark are settled:
+
+| # | Decision |
+|---|---|
+| **D1** | **Fullscreen 38 px top bar on 320×240:** Junior replaces the 24 px handheld shell bar while open (still reaching the system menu and control center via `Start` / `···`), keeping tabs and Play finger-sized without losing 62 px to stacked bars. |
+| **D2** | **Direct entry from Play on Moy's Jump Level 2:** The Pause card offers **Fix in Junior** directly (copying the built-in to Mine if needed), beside the Home → Make path. |
+| **D3** | **Touch-only Play on 320×240:** When touch is the active input on 320×240, Play runs the 160×120 game at 1× centered at top with touch controls and `[← tab]` below (`320x240_10_play_touch.png`), expanding to 2× fullscreen on any physical key or gamepad press. |
+| **D4** | **Stage all three S3 boards together:** `tdeck`, `cores3`, and `guition_s3` all stage `junior*.py` and `junior.moyjr` in the same milestone. |
+| **D5** | **Grow stays available on handhelds:** `Grow` (in `···`) opens a Junior cart in the handheld full Editor's Blocks/Code tabs, with **Back to Junior** returning while Junior can still read every block. |
+| **D6** | **Larger Moy on action tiles** (owner remark: *"the icons depicting actions with Moy look a bit small in relation to the button"*): Pickers draw `junior.moyjr` at **2× (48 px)** on 320×240 (`73×62 px` buttons, 4×2, paged if >8) and **3× (72 px)** on 320×480 (`94×86 px` buttons, 3×3, paged if >9) with dots cleanly below the art; the 8 single-actor Moy pictures (`pic_walk`, `pic_jump`, `pic_fall`, `pic_gone`, `pic_hide`, `pic_show`, `pic_home`, `pic_again`) get tighter 24×24 redraws with Moy at 2× (16×16) for rule strips and category tabs. |
