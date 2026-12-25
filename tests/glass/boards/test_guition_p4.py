@@ -44,7 +44,7 @@ def test_a_quiet_game_frame_rotates_one_rect(board):
     for _ in range(3):
         board.cmd("py ws.spine.exit()", wait_for="PY")
         board.drain(0.5)
-    line = board.cmd("run star", wait_for="REMOTE run")
+    line = board.cmd("run Star Catcher", wait_for="REMOTE run")
     assert line is not None and "no cart match" not in line, line
     board.drain(2.5)
     st = board.state()

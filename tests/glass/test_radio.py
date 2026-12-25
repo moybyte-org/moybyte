@@ -188,7 +188,7 @@ def wasm_load_unload_under_flush_and_wifi(board, paths, loops=200):
     return the same cycle count (a stale instruction cache would not)."""
     board.cmd("py ws.spine.wifi_hold('dev')", wait_for="PY", timeout=20)
     try:
-        board.cmd("run star", wait_for="REMOTE run")
+        board.cmd("run Star Catcher", wait_for="REMOTE run")
         assert cart_up(board).get("cart"), "the animating cart did not start"
         seen = {}
 

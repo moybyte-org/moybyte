@@ -187,3 +187,21 @@ def test_a_glass_marker_sits_on_a_test():
                     stray.append("%s:%d %s on %s" % (path.relative_to(ROOT), node.lineno,
                                                      name, node.name))
     assert not stray, stray
+
+
+def test_a_check_names_the_cart_it_runs_in_full():
+    """`run` takes a part of a title too, the first on the shelf that has it:
+    "star" ran Catch the Stars for Star Catcher on a board that held both. A
+    name in the suite that is a part of an official cart's is one's whole."""
+    titles = {json.loads(p.read_text(encoding="utf-8"))["title"].lower()
+              for p in (ROOT / "system_carts").glob("*/manifest.json")}
+    said = {}
+    for p in [ROOT / "tests" / "on_glass.py", *(ROOT / "tests" / "glass").rglob("*.py")]:
+        text = p.read_text(encoding="utf-8")
+        seeds = re.search(r"^VM_FREE_SEEDS = (\(\(.*?\)\))$", text, re.M | re.S)
+        names = re.findall(r'"run ([^"%]+)"', text) + re.findall(r'spec="([^"]+)"', text)
+        for name in names + [s for s, _t in ast.literal_eval(seeds.group(1))] if seeds else names:
+            said[name.lower()] = p.name
+    assert "star catcher" in said and "bench lua" in said
+    parts = {n: f for n, f in said.items() if n not in titles and any(n in t for t in titles)}
+    assert not parts, parts
