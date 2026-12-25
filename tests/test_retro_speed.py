@@ -77,9 +77,9 @@ def test_the_cart_pushed_is_its_own_with_what_the_chip_runs(tmp_path, monkeypatc
                                    "sms.esp32s3.elf"])
     man = rs.manifest("esp32s3")
     assert man["id"] != "local.retro" and man["title"] != retro_bench.TITLE
-    assert sorted(man["moybyte"]["modules"]) == ["gbc", "nes", "pce", "sms"]
+    assert sorted(man["moybyte"]["modules"]) == ["gbc", "nes", "pce", "sms", "snes"]
     dst = tmp_path / "out"
-    assert rs.cart("esp32s3", "stats", man, str(dst)) == ["pce"]
+    assert rs.cart("esp32s3", "stats", man, str(dst)) == ["pce", "snes"]
     assert sorted(os.listdir(dst)) == sorted(
         ["LICENSES.txt", "SOURCE.txt", "main.wasm", "manifest.json", "main.esp32s3.elf",
          "gbc.esp32s3.elf", "nes.esp32s3.elf", "sms.esp32s3.elf"])
