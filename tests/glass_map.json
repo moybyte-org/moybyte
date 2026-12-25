@@ -989,6 +989,17 @@
   {"test": "tests/glass/test_compiled.py::test_psrams_low_mark_reads_a_shortage", "board": "elecrow_p4", "target": "glass:tests/glass/test_compiled.py::test_psrams_low_mark_reads_a_shortage"},
   {"test": "tests/glass/test_compiled.py::test_psrams_low_mark_reads_a_shortage", "board": "tdeck", "target": "glass:tests/glass/test_compiled.py::test_psrams_low_mark_reads_a_shortage"},
   {"test": "tests/glass/test_compiled.py::test_psrams_low_mark_reads_a_shortage", "board": "guition_s3", "target": "glass:tests/glass/test_compiled.py::test_psrams_low_mark_reads_a_shortage"},
-  {"test": "tests/glass/test_compiled.py::test_psrams_low_mark_reads_a_shortage", "board": "cores3", "target": "glass:tests/glass/test_compiled.py::test_psrams_low_mark_reads_a_shortage"}
+  {"test": "tests/glass/test_compiled.py::test_psrams_low_mark_reads_a_shortage", "board": "cores3", "target": "glass:tests/glass/test_compiled.py::test_psrams_low_mark_reads_a_shortage"},
+  {"test": "tests/glass/boards/test_cores3.py::test_a_boot_resets_the_ft6336u", "board": "cores3", "target": "glass:tests/glass/boards/test_cores3.py::test_a_boot_resets_the_ft6336u"},
+  {"test": "tests/glass/test_compiled.py::test_the_speakers_start_leaves_the_free_space_whole", "board": "p4", "target": "glass:tests/glass/test_compiled.py::test_the_speakers_start_leaves_the_free_space_whole"},
+  {"test": "tests/glass/test_compiled.py::test_the_speakers_start_leaves_the_free_space_whole", "board": "guition_p4", "target": "glass:tests/glass/test_compiled.py::test_the_speakers_start_leaves_the_free_space_whole"},
+  {"test": "tests/glass/test_compiled.py::test_the_speakers_start_leaves_the_free_space_whole", "board": "elecrow_p4", "target": "glass:tests/glass/test_compiled.py::test_the_speakers_start_leaves_the_free_space_whole"},
+  {"test": "tests/glass/test_compiled.py::test_the_speakers_start_leaves_the_free_space_whole", "board": "tdeck", "target": "glass:tests/glass/test_compiled.py::test_the_speakers_start_leaves_the_free_space_whole"},
+  {"test": "tests/glass/test_compiled.py::test_the_speakers_start_leaves_the_free_space_whole", "board": "cores3", "target": "glass:tests/glass/test_compiled.py::test_the_speakers_start_leaves_the_free_space_whole"},
+  {"test": "tests/glass/test_sram.py::test_both_radios_start_after_the_speaker", "board": "p4", "target": "glass:tests/glass/test_sram.py::test_both_radios_start_after_the_speaker"},
+  {"test": "tests/glass/test_sram.py::test_both_radios_start_after_the_speaker", "board": "guition_p4", "target": "glass:tests/glass/test_sram.py::test_both_radios_start_after_the_speaker"},
+  {"test": "tests/glass/test_sram.py::test_both_radios_start_after_the_speaker", "board": "elecrow_p4", "target": "glass:tests/glass/test_sram.py::test_both_radios_start_after_the_speaker"},
+  {"test": "tests/glass/test_sram.py::test_both_radios_start_after_the_speaker", "board": "tdeck", "target": "glass:tests/glass/test_sram.py::test_both_radios_start_after_the_speaker"},
+  {"test": "tests/glass/test_sram.py::test_both_radios_start_after_the_speaker", "board": "cores3", "target": "glass:tests/glass/test_sram.py::test_both_radios_start_after_the_speaker"}
  ]
 }
