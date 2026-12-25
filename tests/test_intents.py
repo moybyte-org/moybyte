@@ -7,6 +7,8 @@ pad and touch."""
 
 import json
 import os
+import sys
+import types
 
 import pytest
 
@@ -466,7 +468,7 @@ def test_files_open_with_says_so_where_no_app_opens_it(tmp_path):
     assert not ws.confirm.open and app.status == "No app opens it"
 
 
-def test_a_rom_runs_the_module_its_type_names(tmp_path):
+def test_a_rom_runs_the_module_its_type_names(tmp_path, monkeypatch):
     """A compiled cart's `modules` (runtime/system/cart_modules.py): a file
     of a type one opens runs that module as the cart's main, on the chips it
     names, the file its `opened`; a type none opens runs nothing."""
@@ -501,6 +503,12 @@ def test_a_rom_runs_the_module_its_type_names(tmp_path):
         2100 * 1024, 2048 * 1024, 8192 * 1024, 8192 * 1024, 0)
     assert cart_modules.run_of(c, "application/x-pc-engine-rom", "/f/x.pce")["heap"] is None
     assert cart_modules.run_of(c, "text/plain", "/f/a.txt") is None
+    # A chip's own figure, on that chip alone.
+    (cart / "manifest.json").write_text(json.dumps({"moybyte": {"modules": {"gba": {
+        "types": ["application/x-gba-rom"], "heap": [9000, 4000], "heaps": {"esp32s3": [2600, 1500]}}}}}))
+    for chip, kb in (("esp32s3", 2600), ("esp32p4", 9000)):
+        monkeypatch.setitem(sys.modules, "moy_elf", types.SimpleNamespace(CHIP=chip))
+        assert cart_modules.run_of(c, "application/x-gba-rom", "/f/x.gba")["heap"][0] == kb * 1024
     assert cart_modules.run_of({"path": str(tmp_path / "none.moy")}, "application/x-nes-rom",
                                "/f/x.nes") is None
 

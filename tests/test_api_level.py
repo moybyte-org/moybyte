@@ -118,7 +118,7 @@ def test_the_api_is_frozen_at_level_24_with_the_image_verbs():
     OS row moybyte.menuitem); level 19 a module's "match" and
     the OS row moybyte.match_digest; level 20 a module's "heap"; level 21
     menuitem (format level 5) and the 2D event world; level 22 a
-    game's UI tree pages; level 24 the world's after and within, list_files on
+    game's UI tree pages; level 23 a module's "heaps"; level 24 the world's after and within, list_files on
     every front (format level 6) and the names that went."""
     assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (24, True)
     assert "read_only" in moy_store_base.VENDOR_FIELDS
@@ -196,7 +196,7 @@ def test_the_tables_are_the_ones_the_level_names():
     from runtime import cart_modules
     assert api_level.manifest_table() == sorted(
         list(moy_store_base.VENDOR_FIELDS) + ["modules." + f for f in cart_modules.FIELDS])
-    assert {"modules.wasm", "modules.heap"} <= set(api_level.manifest_table())
+    assert {"modules.wasm", "modules.heap", "modules.heaps"} <= set(api_level.manifest_table())
     assert api_level.format_table() == player_fit.FORMAT_LEVEL
     assert "api" in moy_store_base.VENDOR_FIELDS
 

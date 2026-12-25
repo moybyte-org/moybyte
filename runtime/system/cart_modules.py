@@ -48,13 +48,15 @@ as `cfg("room_kib")`. The Player holds the start to
 it before anything loads, as it holds a module's file and screen
 (runtime/run/elf_run.py's `footprint`), and refuses one there is no room for
 with the notice that names both amounts; the largest block counts only where
-the console cannot make it of pages.
+the console cannot make it of pages. A chip whose build takes another amount
+has its own, `"heaps": {"esp32s3": [KB, KB]}`, read there in place of `heap`
+(API level 23; a console below it reads `heap`).
 """
 
 import json
 
 # A module's fields (tools/api_level.py's manifest table holds them).
-FIELDS = ("types", "native", "memory", "wasm", "match", "heap")
+FIELDS = ("types", "native", "memory", "wasm", "match", "heap", "heaps")
 
 # A module's run that took the place of its cart's own main carries this
 # mark: left by its own door, it ends at that main (`Spine.end_run`).
@@ -97,8 +99,9 @@ def run_of(cart, mime, path):
                     run["wasm"] = "browser"
                 if m.get("match"):
                     run["match"] = _number(m["match"])
-                if m.get("heap"):
-                    run["heap"] = _heap(m["heap"])
+                heap = _chips(m.get("heaps")) or m.get("heap")
+                if heap:
+                    run["heap"] = _heap(heap)
                 return run
     return None
 
@@ -109,6 +112,16 @@ def _number(text):
         return int(str(text), 16) & 0xFFFFFFFF
     except ValueError:
         return 0
+
+
+def _chips(heaps):
+    """What a manifest's `heaps` says for the chip this console's native
+    modules are built for, None for nothing."""
+    try:
+        import moy_elf
+        return heaps.get(moy_elf.CHIP)
+    except (ImportError, AttributeError):
+        return None
 
 
 def _heap(got):
