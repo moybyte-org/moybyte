@@ -105,6 +105,7 @@ ALLOWED = {
     ("moy_net/moy_lora.c", "mutex"): "the radio's lock is taken with a timeout",
     ("moy_net/moy_seal.c", "mutex"): "made in PSRAM: its control block spends no internal SRAM",
     ("moy_sh/moy_sh_board.c", "mutex"): "a runner's hand-off: binary semaphores and a condition",
+    ("moy_store/moy_kvfs.c", "mutex"): "a binary semaphore: the timer task's done signal",
     ("moy_usb/moy_usb_host.c", "mutex"): "a binary semaphore: the host task's done signal",
     ("moy_usbdisk/moy_usbdisk.c", "mutex"): "a binary semaphore: the task's done signal",
     ("moy_wasm/modmoy_wasm.c", "mutex"): "binary semaphores: a session's hand-offs",

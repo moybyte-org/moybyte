@@ -228,8 +228,7 @@ int32_t moycore_files_write_begin(moycore_files_t *s, const char *path, size_t n
 int32_t moycore_files_write_bytes(const char *part, const uint8_t *data, uint32_t len) {
     moy_vol_t v;
     const char *rest;
-    // A module's thread has its stack in PSRAM, which no flash write may run
-    // on (moy_kvfs.c, A WRITE NEEDS AN INTERNAL STACK).
+    // A module's write to the internal flash is the VM's, as its opens are.
     if (moy_vol_at(part, &v, &rest) == 0 && v.kind == MOY_VOL_KIND_LFS2) {
         return MOYCORE_FILES_NEEDS_VM;
     }

@@ -3931,8 +3931,7 @@ function syncPump() {
 
 // A BOARD TOO BUSY FOR A BATCH. A 503 that is not the goodbye is a board
 // that answered with no room for this batch now: a Zero's one heap, which
-// holds a request on the live socket whole (moy_live.c, THE REQUESTS), or a
-// game that kept its VM from the write (moy_webhost.c, sync_post). The batch
+// holds a request on the live socket whole (moy_live.c, THE REQUESTS). The batch
 // goes again on the next sweep, the batches after it smaller
 // (web_boot.sync_busy) down to one op each. A board still too busy for one
 // after SYNC_BUSY_TRIES answers in a row has the batch dropped, as a full

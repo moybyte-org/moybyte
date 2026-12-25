@@ -4618,18 +4618,9 @@ def _zdrop(p):
 """
 
 
-@needs("console", "http")
-def test_sync_push_writes_the_store_and_the_shelf_follows(board):
-    """What a page saves is in this console's store: a batch posted to its own
-    web address, sealed as a page's is, answers that every op landed, and the
-    console reads each file back; a cart is on the live home at once. The
-    browser that paired is in system/webkeys and signs in again once the
-    console has read that file anew, as a restart does. On this console's own
-    store and, where that is a card, on its internal flash too, whose writes
-    the server's task hands to the VM's (moy_vol.h, THE WRITER'S TASK). Every
-    op is taken back the same way."""
-    import seal_client
-    base = _served(board)
+def _asks(base):
+    """A page's requests to the console at `base`, over HTTP: `seal_client`'s
+    `send`."""
     at = urllib.parse.urlsplit(base)
 
     def send(method, target, body):
@@ -4646,6 +4637,37 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
         finally:
             c.close()
 
+    return send
+
+
+def _token(board):
+    """The QR's token, minted now: base64url in the link, hex to a browser."""
+    link = board.pyval("ws.webhost.paired_url()", timeout=60, strict=True)
+    t = urllib.parse.parse_qs(link.split("#", 1)[1])["t"][0]
+    return base64.urlsafe_b64decode(t + "=" * (-len(t) % 4)).hex()
+
+
+def _bench_gone(board):
+    """WEB_BENCH taken back: the console on its own store and browsers."""
+    board.pyval(
+        "(lambda g=ws._g: (g['_zback'](), '_zkept' in g and g['_zkept'][1] and "
+        "g['_zkeys'](*g['_zkept']), g['_zdrop'](%r), [g.pop(k, None) for k in "
+        "('_zw', '_zkeys', '_zkeep', '_zkept', '_zroots', '_zback', '_zwas', '_zmake', '_zdrop', "
+        "'_zos')]) and None)()" % FLASH_STORE, timeout=60, strict=True)
+
+
+@needs("console", "http")
+def test_sync_push_writes_the_store_and_the_shelf_follows(board):
+    """What a page saves is in this console's store: a batch posted to its own
+    web address, sealed as a page's is, answers that every op landed, and the
+    console reads each file back; a cart is on the live home at once. The
+    browser that paired is in system/webkeys and signs in again once the
+    console has read that file anew, as a restart does. On this console's own
+    store and, where that is a card, on its internal flash too, whose writes
+    the server's task makes itself (moy_kvfs.c, A WRITE NEEDS AN INTERNAL STACK). Every
+    op is taken back the same way."""
+    import seal_client
+    send = _asks(_served(board))
     try:
         seal_client.Browser(send).hello()
     except OSError as exc:
@@ -4661,12 +4683,6 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
 
     def read(path):
         return on("g['_zw'](%r)" % path)
-
-    def token():
-        """The QR's, minted now: base64url in the link, hex to a browser."""
-        link = on("ws.webhost.paired_url()")
-        t = urllib.parse.parse_qs(link.split("#", 1)[1])["t"][0]
-        return base64.urlsafe_b64decode(t + "=" * (-len(t) % 4)).hex()
 
     main = "def _draw():\n    cls(11)\n"
     note = "Documents/zbench_web.md"
@@ -4709,17 +4725,84 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
         board.pyexec(WEB_BENCH, strict=True)
         on("g['_zkeep']()")         # a full table lets its oldest browser go for the bench's
         own = on("(ws.webhost.carts_root, ws.webhost.files_root, ws.webhost.auth)")
-        round_trip(*own, token(), home=True)
+        round_trip(*own, _token(board), home=True)
         if own[0].startswith("/sd"):
             on("g['_zmake'](%r)" % FLASH_STORE)
             on("g['_zroots'](%r)" % FLASH_STORE)
             round_trip(*(FLASH_STORE + d for d in ("/carts", "/files", "/system")),
-                       token(), home=False)
+                       _token(board), home=False)
     finally:
-        on("(g['_zback'](), '_zkept' in g and g['_zkept'][1] and g['_zkeys'](*g['_zkept']), "
-           "g['_zdrop'](%r), [g.pop(k, None) for k in "
-           "('_zw', '_zkeys', '_zkeep', '_zkept', '_zroots', '_zback', '_zwas', '_zmake', '_zdrop', '_zos')]) and None"
-           % FLASH_STORE)
+        _bench_gone(board)
+        _web_off(board)
+
+
+# A save's shapes: many small files in one batch (BATCH_BUDGET's 32 KB), and one
+# big file in the parts a page sends it in, two a batch.
+SAVE_FRAME_MS = 250                 # no frame of the glass beside a save is longer
+SAVES = (
+    ("32 KB in 8 files", [[{"p": "zsave.moy/f%d.lua" % i, "t": "-- save\n" * 512}
+                           for i in range(8)]]),
+    ("a 128 KB file", [[{"p": "zsave.moy/big.lua", "part": i + j, "t": "-- save\n" * 2048}
+                        for j in range(2)] for i in range(0, 8, 2)]
+     + [[{"p": "zsave.moy/big.lua", "pub": 1}]]),
+)
+
+
+@needs("console", "http")
+def test_a_page_s_save_leaves_the_console_its_frames(board):
+    """While a page saves into the console's internal flash, a game on its
+    glass draws on: the longest frame of a save beside the longest with none
+    (the kernel's LOOP and HITCH lines, PERF DIAG on)."""
+    import seal_client
+    send = _asks(_served(board))
+    was, page, longest = board.state()["diag"], None, {}
+
+    def worst(secs, work=None):
+        """The longest frame (ms) of the next `secs`, `work` on a thread
+        beside them, and to its end."""
+        t = threading.Thread(target=work or (lambda: None), daemon=True)
+        board.drain(0.1)
+        n0, end = len(board.lines), time.monotonic() + secs
+        t.start()
+        while (t.is_alive() or time.monotonic() < end) and time.monotonic() < end + 120:
+            board.drain(0.2)
+        assert not t.is_alive(), "the save did not end"
+        said = "\n".join(board.lines[n0:])
+        got = [int(v) for v in re.findall(r"LOOP n=.* max=(\d+)", said)]
+        got += [int(v) for v in re.findall(r"HITCH ms=(\d+)", said)]
+        assert got, "no LOOP line under PERF DIAG"
+        return max(got)
+
+    try:
+        board.pyexec(WEB_BENCH, strict=True)
+        board.pyval("(ws._g['_zkeep'](), ws._g['_zmake'](%r), ws._g['_zroots'](%r)) and None"
+                    % (FLASH_STORE, FLASH_STORE), timeout=60, strict=True)
+        page = seal_client.Browser(send, name="zbench")
+        page.pair_token(_token(board))
+        board.cmd("run coin quest", wait_for="REMOTE run")
+        board.cmd("diag 1", wait_for="REMOTE diag")
+        board.drain(6)                      # the launch's own frames
+        longest["no save"] = worst(12)
+        for name, batches in SAVES:
+            took = []
+
+            def save(batches=batches, took=took):
+                t0 = time.monotonic()
+                for ops in batches:
+                    got = page.json("POST", "/sync", {"v": 1, "root": "carts", "ops": ops})
+                    took.append(got == (200, {"ok": len(ops), "err": []}) or got)
+                took.append(time.monotonic() - t0)
+
+            longest[name] = worst(12, save)
+            assert took[:-1] == [True] * len(batches), took
+            print("%s saved in %.1f s" % (name, took[-1]))
+        print("the longest frame, ms: %s" % longest)
+        assert max(longest.values()) <= SAVE_FRAME_MS, longest
+    finally:
+        if not was:
+            board.cmd("diag 0", wait_for="REMOTE diag")
+        board.leave_cart()
+        _bench_gone(board)
         _web_off(board)
 
 
