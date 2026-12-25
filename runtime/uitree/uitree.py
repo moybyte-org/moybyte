@@ -1774,18 +1774,6 @@ def _direct_src(kind, k, v, pt, where):
                       "name an action, never a function", where=where)
 
 
-def _branches(v):
-    """The literal values a choice template can take."""
-    if "{" not in v:
-        return [v]
-    body = v.strip()[1:-1]
-    q = body.find("?")
-    if not (v.strip().startswith("{") and v.strip().endswith("}")) or q < 0:
-        raise UIError("T03", "%r: a choice is a literal or {cond?a:b}" % v, fix='"row", or "{wide?row:col}"')
-    a, _, b = body[q + 1:].partition(":")
-    return [a, b]
-
-
 def _state_name(name, want, site, where):
     st = _st()
     if not isinstance(name, str) or name not in st._t:
@@ -1928,24 +1916,6 @@ def card(action, **p):
     return _stop("card", action, p, _caller())
 
 
-def _row_field(kind, name, want, where):
-    """A two-way control bound to `.field` of its row: only inside a list,
-    a field of the right type. The engine writes that field of that row."""
-    rowt = _b().ctx.rowt
-    f = name[1:]
-    if rowt is None:
-        raise UIError("T05", "%s %s: a row's field outside a list" % (kind, name), where=where,
-                      fix="put it inside rows, or bind a state name")
-    if f not in rowt.fields:
-        raise UIError("T02", "%s %s: rows have no field %r" % (kind, name, f), where=where,
-                      expected=", ".join(rowt.fields), fix='.FIELD, one of ' + ', '.join(rowt.fields))
-    if rowt.fields[f] is not want:
-        raise UIError("T03", "%s %s is %s; a %s binds %s" % (kind, name, rowt.fields[f], kind, want), where=where, fix='bind a %s field of the row' % want)
-    if f == rowt.key:
-        raise UIError("T03", "%s %s: the key of a row is never written" % (kind, name), where=where, fix='bind a field that is not the key %r' % rowt.key)
-    return f
-
-
 def _off_pair(kind, name, p, where):
     """A two-way control's when= and off= come together, as an action's do:
     O01 for a when= that says no off=, O02 for an off= with no when=."""
@@ -1956,7 +1926,7 @@ def toggle(label, name, **p):
     where = _caller()
     _off_pair("toggle", name, p, where)
     if isinstance(name, str) and name.startswith("."):
-        f = _row_field("toggle", name, BOOL, where)
+        f = name[1:]           # a field of its row, the engine's to check
         on = p.pop("on", None)
         n = _node("toggle", f, dict(p, label=label), where)
         n.l["field"] = f
@@ -1979,7 +1949,7 @@ def slider(label, name, lo, hi, look="bar", **p):
     _off_pair("slider", name, p, where)
     p = dict(p, look=look) if look != "bar" else p
     if isinstance(name, str) and name.startswith("."):
-        f = _row_field("slider", name, INT, where)
+        f = name[1:]           # a field of its row, the engine's to check
         on = p.pop("on", None)
         n = _node("slider", f, dict(p, label=label, lo=lo, hi=hi), where)
         n.l["field"] = f
@@ -2041,7 +2011,7 @@ def seg(label, name, labels=None, text=None, look="seg", icons=None, **p):
         raise UIError("N01", "ui.seg(%r) icons= names a row_of's rows' icons in the seg look" % (name,),
                       where=where, fix='a row_of seg with text="{.FIELD}", icons="{.ICON}"')
     if isinstance(name, str) and name.startswith("."):
-        f = _row_field("seg", name, INT, where)
+        f = name[1:]           # a field of its row, the engine's to check
         if labels is not None or text is None:
             raise UIError("N01", "ui.seg(%r) bound to a row's field words its items with text=" % name,
                           where=where, fix='text="{.FIELD}", a text field of the row, one item a line')
@@ -2383,9 +2353,6 @@ def switch(name, cases, **p):
 
 # -- EXT-4. the Editor's vocabulary --------------------------------------------
 
-ANCHORS = {"text_editor": ("caret", "word"), "tabs": None, "pane": ("head",), "rows": ("cur",), "cards": ("cur",)}
-
-
 def tabs(name, labels=None, text=None, **p):
     """A tab strip bound two-way to an enum: one tab per value, labelled by a
     label table that must cover every value. The body is a ui.switch on the
@@ -2557,39 +2524,6 @@ def status(text, **p):
     return _node("status", None, dict(p, text=text), _caller())
 
 
-def _anchors(root):
-    """Every popover's anchor names a node of the tree: 'key' or 'key.part',
-    or one of two by a condition ({@desk?a:b})."""
-    keys = {}
-
-    def walk(n):
-        keys.setdefault(n.key, n)
-        for k in n.kids:
-            walk(k)
-    walk(root)
-
-    def check(n):
-        anc = n.src.get("anchor") if n.kind == "popover" else None
-        for a in (_branches(anc) if anc is not None else ()):
-            key, _, part = a.partition(".")
-            tgt = keys.get(key)
-            if tgt is None:
-                raise UIError("N06", "popover %r anchor=%r names no node" % (n.key, a), where=n.where,
-                              fix=("did you mean %s?" % _near(key, keys)) or
-                              "an anchor is a node's key: a state name, an action, a pane's key")
-            parts = ANCHORS.get(tgt.kind, ())
-            if part and parts is not None and part not in parts:
-                raise UIError("N06", "popover %r anchor=%r: a %s has no part %r" % (
-                    n.key, a, tgt.kind, part), where=n.where,
-                    expected=", ".join(parts) or "(none)", fix='anchor="KEY.PART" with a part the node has')
-            if part and parts is None and part not in tgt.l.get("values", ()):
-                raise UIError("N06", "popover %r anchor=%r: no tab %r" % (n.key, a, part), where=n.where,
-                              expected=", ".join(tgt.l.get("values", ())), fix='anchor="KEY.TAB" with one of the tabs')
-        for k in n.kids:
-            check(k)
-    check(root)
-
-
 def push(build, row=None):
     """From a handler: page function `build` opens over this one. A page
     whose `arg=` names a row_of is handed `row` (a row, or its key): the
@@ -2750,7 +2684,6 @@ class Builder:
                           where=(getattr(self.pages[-1], "__code__", None) and (
                               _base(self.pages[-1].__code__.co_filename),
                               self.pages[-1].__code__.co_firstlineno)) or ("?", 0))
-        _anchors(self.root)
         self.builds += 1
         _NOW.app = self
         try:

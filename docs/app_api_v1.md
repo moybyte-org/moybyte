@@ -430,8 +430,9 @@ N02; an item outside a menu or a list's row, a card outside a cards, N03;
 the one growing child of `ui.panes`, N07) and the state a site names (S01,
 T03: a `bind=`, a `switch`, a list's `cur=`, `current=` and `filter=`, a
 pane's `size=` and `start=`, the panes' `focused=` and `grown=`, a text
-editor's `find=` and `marks=`) the engine checks as the page lowers, at the
-node's line. The run rules are the engine's too (`uit_check_run`): the app's
+editor's `find=` and `marks=`), a popover's `anchor=` (N06) and a control
+bound to its row's `.field` (T02, T03, T05) the engine checks as the page
+lowers, at the node's line. The run rules are the engine's too (`uit_check_run`): the app's
 store keeps what runs (a handler, a build, a canvas's draw, a compiled
 app's too) and answers each write, read and command as it happens (S06,
 S09, B01, B02, R01, A10; a picture's `put` and `drop` outside a handler is
@@ -946,7 +947,7 @@ Python and once in Lua.
 | N02 | two siblings with one key | a key of its own: `ui.row("find_strip")` |
 | N03 | a node or declaration where it may not stand (a `tools` in a `group`, a node after the page's `scroll` outside the `foot`, a label table declared on a unit) | move it: the message names where it may stand |
 | N04 | a retired name, with its replacement | the replacement |
-| N06 | an anchor naming no node, a part the node lacks, or a tab its enum lacks | `anchor="msgs.cur"` |
+| N06 | an anchor naming no node (beside a list it may be a row's key, so none is refused there), a part the node lacks, or a tab its enum lacks | `anchor="msgs.cur"` |
 | N07 | `split`: no weight, or a bare `0`; `panes`: not exactly one child grows | `sizes=[112, "1*"]` |
 | N08 | `focus(KEY)` names no node, or more than one, in the handler's unit | a key the unit's nodes have |
 | N09 | an app names a kind, prop, word or app field the contract marks the shell's (`slot`, `lent`, `tools lend=`, `card fill=`, `cards look="column"`, `ui.app slots=`) | an app's own: `cards look="icons"` |

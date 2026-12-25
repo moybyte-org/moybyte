@@ -530,6 +530,7 @@ static const char *const FIXES[][2] = {
     {"N08", "a key one shown node has: key the two apart, or show one at a time"},
     {"N02", "a key of its own for each sibling: a node's identity is its action or state name, one per parent; arg= tells two buttons apart"},
     {"N03", "move it where it may stand: an item in a menu or a list's row, one card in a cards' body, a table's columns in it, after the page's scroll its foot and its overlays"},
+    {"N06", "an anchor is a node's key (a state's name, an action, a pane's key), or KEY.PART: a list's cur, a text editor's caret or word, a pane's head, a tabs' tab"},
     {"N07", "exactly one child of ui.panes grows; the others hold size= and start="},
     {"L03", "lend to two sites, or show one of the two rows at a time"},
 };
@@ -1372,6 +1373,31 @@ static int field_type(const uit_t *e, int m, const char *name)
     return 0;
 }
 
+// A two-way control bound to field `name` of its list's row, the row's cell its value: a
+// toggle's a bool, a slider's an int, a seg's an int (the index of its item, its items the
+// lines its text= renders over the row).
+static int row_field(uit_t *e, int node, const char *name)
+{
+    uit_node_t *N = &e->nodes[node];
+    const char *kn = uit_kind_names[N->kind];
+    int m = uit_model_of(e, node), f = uit_field_find(e, m, name, strlen(name));
+    int want = N->kind == UIT_TOGGLE ? UIT_BOOL : UIT_INT;
+    if (m < 0)
+        return uit_check_fail(e, "T05", UIT_MSG("%s .%s: a row's field outside a list", "%s .%s"), kn, name);
+    if (f < 0)
+        return uit_check_fail(e, "T02", UIT_MSG("%s .%s: rows have no such field", "%s .%s"), kn, name);
+    int t = field_type(e, m, name);
+    if (t != want)
+        return uit_check_fail(e, "T03", UIT_MSG("%s .%s is a %s, not a %s", "%s .%s %s %s"), kn, name,
+                              uit_type_name(t), uit_type_name(want));
+    if (f == e->slots[m].key)
+        return uit_check_fail(e, "T03", UIT_MSG("%s .%s: the key of a row is never written", "%s .%s"), kn, name);
+    N->slot = (int16_t)m;
+    N->cur = (int16_t)f;
+    N->lit |= NL_FIELD;
+    return 0;
+}
+
 // A prop of a panes or a pane (moy_uitree_int.h's PN_* words): 0, a refusal, or 1 where `name`
 // is none of theirs.
 static int pane_prop(uit_t *e, int node, const char *name, const char *src, const char *repr)
@@ -2013,40 +2039,8 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
         N->lit = (uint8_t)(i < 0 ? 0 : i);
         return add_prop(e, node, name, src, repr, PK_LIT, i);
     }
-    if (!strcmp(name, "field") && kind == UIT_TOGGLE) {
-        // a toggle bound to a bool field of its list's row: the row's cell is its value
-        int m = uit_model_of(e, node);
-        int f = uit_field_find(e, m, src, strlen(src));
-        if (f < 0 || e->slots[m].mf->ftype[f] != UIT_BOOL)
-            return uit_fail(e, UIT_E_NAME, UIT_MSG("toggle .%s: no bool field of its rows", "toggle .%s"), src);
-        N->slot = (int16_t)m;
-        N->cur = (int16_t)f;
-        N->lit |= NL_FIELD;
-        return 0;
-    }
-    if (!strcmp(name, "field") && kind == UIT_SLIDER) {
-        // a slider bound to an int field of its list's row: the row's cell is its value
-        int m = uit_model_of(e, node);
-        int f = uit_field_find(e, m, src, strlen(src));
-        if (f < 0 || e->slots[m].mf->ftype[f] != UIT_INT)
-            return uit_fail(e, UIT_E_NAME, UIT_MSG("slider .%s: no int field of its rows", "slider .%s"), src);
-        N->slot = (int16_t)m;
-        N->cur = (int16_t)f;
-        N->lit |= NL_FIELD;
-        return 0;
-    }
-    if (!strcmp(name, "field") && kind == UIT_SEG) {
-        // a seg bound to an int field of its list's row: the row's cell is the index of its
-        // item, its items the lines its text= renders over the row
-        int m = uit_model_of(e, node);
-        int f = uit_field_find(e, m, src, strlen(src));
-        if (f < 0 || e->slots[m].mf->ftype[f] != UIT_INT)
-            return uit_fail(e, UIT_E_NAME, UIT_MSG("seg .%s: no int field of its rows", "seg .%s"), src);
-        N->slot = (int16_t)m;
-        N->cur = (int16_t)f;
-        N->lit |= NL_FIELD;
-        return 0;
-    }
+    if (!strcmp(name, "field") && (kind == UIT_TOGGLE || kind == UIT_SLIDER || kind == UIT_SEG))
+        return row_field(e, node, src);
     if (!strcmp(name, "bind")) {
         int s = uit_slot_find(e, src, strlen(src));
         int t = s < 0 ? 0 : e->slots[s].type;
@@ -2575,6 +2569,74 @@ static int is_row_tall(int kind)
     }
 }
 
+// Whether node `k` has the part `part` a popover hangs from (its frame's: uit_anchor, anchor_rect)
+static int has_part(const uit_t *e, int k, const char *part, size_t n)
+{
+    static const struct {
+        uint8_t kind;
+        const char *part;
+    } PARTS[] = {{UIT_TEXT_EDITOR, "caret"}, {UIT_TEXT_EDITOR, "word"}, {UIT_PANE, "head"}};
+    const uit_node_t *N = &e->nodes[k];
+    if (UIT_IS_LIST(N->kind))
+        return n == 3 && !memcmp(part, "cur", 3);
+    for (size_t i = 0; i < sizeof PARTS / sizeof PARTS[0]; i++)
+        if (PARTS[i].kind == N->kind && strlen(PARTS[i].part) == n && !memcmp(PARTS[i].part, part, n))
+            return 1;
+    if (N->kind == UIT_TABS && N->slot >= 0 && e->slots[N->slot].type == UIT_ENUM) {
+        const char *v = uit_str(e, e->slots[N->slot].vals);
+        for (int i = 0; i < e->slots[N->slot].nvals; i++, v += strlen(v) + 1)
+            if (strlen(v) == n && !memcmp(v, part, n))
+                return 1;
+    }
+    return 0;
+}
+
+// Popover `p`'s anchor= names a node of the page, or a part it has (N06): the literal it is or
+// each branch of its choice. Any other template, and on a page with a list a name no node has,
+// is a row's key, which is data.
+static int anchor_ok(uit_t *e, int p)
+{
+    const char *src = NULL;
+    for (int q = e->nodes[p].props; q != (int)UIT_NONE; q = e->props[q].next)
+        if (!strcmp(uit_str(e, e->props[q].name), "anchor"))
+            src = uit_str(e, e->props[q].src);
+    if (!src)
+        return 0;
+    const char *at = src, *q = strchr(src, '?'), *end = src + strlen(src);
+    if (strchr(src, '{')) {
+        if (src[0] != '{' || end[-1] != '}' || !q)
+            return 0;
+        at = q + 1, end--;
+    }
+    while (at < end) {
+        const char *z = at == src ? end : memchr(at, ':', (size_t)(end - at));
+        z = z ? z : end;
+        const char *dot = memchr(at, '.', (size_t)(z - at));
+        size_t kn = (size_t)((dot ? dot : z) - at);
+        int node = -1, ok = 0, lists = 0;
+        for (int k = 0; k < e->nnodes && !ok; k++) {
+            const char *key = uit_str(e, e->nodes[k].key);
+            lists |= UIT_IS_LIST(e->nodes[k].kind);
+            if (strlen(key) != kn || memcmp(key, at, kn))
+                continue;
+            node = node < 0 ? k : node;
+            ok = !dot || has_part(e, k, dot + 1, (size_t)(z - dot - 1));
+        }
+        if (!ok && (node >= 0 || !lists)) {
+            const char *pn = uit_str(e, e->nodes[p].key);
+            e->err_node = (int16_t)p;
+            if (node >= 0)
+                return uit_check_fail(e, "N06", UIT_MSG("popover %s anchor=%.*s: a %s has no part %.*s", "%s %.*s %s %.*s"),
+                                      pn, (int)(z - at), at, uit_kind_names[e->nodes[node].kind], (int)(z - dot - 1),
+                                      dot + 1);
+            return uit_check_fail(e, "N06", UIT_MSG("popover %s anchor=%.*s names no node", "%s %.*s"), pn,
+                                  (int)(z - at), at);
+        }
+        at = z + 1;
+    }
+    return 0;
+}
+
 int uit_build_end(uit_t *e)
 {
     intern_drop(e);
@@ -2640,6 +2702,11 @@ int uit_build_end(uit_t *e)
             if (!grow || always > 1 || (always && grow > 1))
                 return uit_check_fail(e, "N07", UIT_MSG("ui.panes %s has %d children that grow", "%s %d"),
                                       uit_str(e, N->key), grow);
+        }
+        if (N->kind == UIT_POPOVER) {
+            int r = anchor_ok(e, k);
+            if (r < 0)
+                return r;
         }
         e->err_node = -1;
         if (N->kind == UIT_SPLIT)       // a popover's split lays out pictures, labels, progress, groups of them

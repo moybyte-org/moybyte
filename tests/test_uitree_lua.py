@@ -1106,6 +1106,8 @@ CASES = {
     "N02": (APP + GO + 'ui.page("p", function()\n  ui.button("go")\n  ui.button("go")\nend)\n', 5, None),
     "N03": (APP + GO + 'ui.page("p", function()\n  ui.group("g", function()\n    ui.item("go")\n  end)\nend)\n', 5, None),
     "N04": (APP + 'ui.at(0, 0, 10, 10)' + PAGE, 2, None),
+    "N06": (APP + 'local s = ui.state { a = false }\nui.page("p", function()\n  ui.label("x")\n'
+            '  ui.popover("more", { shown = "a", anchor = "nope" }, function() ui.label("y") end)\nend)\n', 5, None),
     "N07": (APP + 'ui.page("p", function()\n  ui.panes("row", function()\n'
             '    ui.pane("a", { grow = true }, function() ui.label("a") end)\n'
             '    ui.pane("b", { grow = true }, function() ui.label("b") end)\n  end)\nend)\n', 3, None),
@@ -1179,7 +1181,7 @@ CASES = {
 # "verb missing: L2 doc").
 NOT_RAISABLE = {"X01", "S12"}
 # what only a frame raises, cased on the console above
-RUN_CASES = {"N08", "N06", "R01"}       # and U08, which the back end raises (uitree_engine.lua)
+RUN_CASES = {"N08", "R01"}       # and U08, which the back end raises (uitree_engine.lua)
 
 
 def test_every_code_the_layer_raises_has_a_case():

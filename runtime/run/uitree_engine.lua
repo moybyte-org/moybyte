@@ -64,11 +64,8 @@ local DOC_HELD = {}             -- each document state's document as the store h
 local DUES = {}                 -- a work's name -> its due= in the store (uit_expr)
 local EXPRS = {}                -- a page's templated title -> its uit_expr, which the layer's trace names the page by
 local LOWERED = nil             -- the page whose tree the store holds
-local KEYS = {}                 -- the keys of the lowered page's nodes: a row's node its model's name, a
-                                -- field "field", any other true
 local DRAWS = {}                -- a canvas's node -> its draw
 local CANVAS_KEYS = {}          -- a canvas's key -> { its keys=, the model of the list it stands in or nil, its handler label }
-local ROWS = false              -- the lowered page lists rows (whose keys are data)
 local POINTERS = {}             -- each canvas of the lowered page a pointer is routed to: { node, key, its pointer= action, in a popover or a dialog }
 local UNITS, UNIT_NAMES = {}, {}  -- the lowered page's switch cases that are units: their nodes, and their units' names
 local RUNNING = 0               -- what runs (uit_run's UIT_RUN_*), the store's once it is made
@@ -80,7 +77,7 @@ local PANE_KIDS = {}            -- a pane's or panes' node -> the panes and pane
 local PANE_CUR = nil            -- the key of the pane the keys reach
 local FOCUS_SEEN = nil          -- the focus the workspace last followed
 local FRAMED = nil              -- the outermost panes the last frame showed
-local ENDS = {}                 -- a panes' or a dialog's node -> its place: a refusal at the build's end names it
+local ENDS = {}                 -- a panes', a dialog's or a popover's node -> its place: a refusal at the build's end names it
 local FRAMES = 0                -- the frames run
 local HELD = nil                -- the canvas a press started on, held until its release
 
@@ -405,9 +402,8 @@ local function lower_node(n, parent, path, model, modal)
   local kind = KINDS[n.kind]
   if not kind then fail("E00", n.at, "the C engine does not draw ui." .. n.kind .. " yet", nil, nil, FIX) end
   local key = c_key(n)
-  KEYS[key] = model or n.kind == "field" and "field" or true
   local me = check(X:node(kind, key, parent), "ui." .. n.kind .. " " .. q(key), n.at)
-  if n.kind == "panes" or n.kind == "dialog" then ENDS[me] = n.at end
+  if n.kind == "panes" or n.kind == "dialog" or n.kind == "popover" then ENDS[me] = n.at end
   local function prop(k, v)
     if v == nil then return end
     if type(v) == "table" and JOINED[k] then
@@ -432,7 +428,6 @@ local function lower_node(n, parent, path, model, modal)
     check(X:prop(me, "bind", n.a[2], nil), "ui." .. n.kind .. " " .. q(n.a[2]), n.at)
   elseif shape.model then
     check(X:prop(me, "bind", n.a[1], nil), "ui." .. n.kind .. " " .. q(n.a[1]), n.at)
-    ROWS = true
   end
   if shape.first then for _, kv in ipairs(shape.first(n)) do prop(kv[1], kv[2]) end end
   local takes = { key = true }
@@ -480,9 +475,6 @@ local function lower_node(n, parent, path, model, modal)
   if n.kind == "dialog" then
     for _, b in ipairs(n.o.buttons) do check(X:node_action(me, AIDX[b]), "ui.dialog's button " .. q(b), n.at) end
   end
-  if n.kind == "popover" and type(n.o.anchor) == "string" and not n.o.anchor:find("{", 1, true) then
-    n.anchor_key = n.o.anchor
-  end
   local kids = n.body and n.body.kids or n.kids
   model = shape.model and n.a[1] or model
   modal = modal or n.kind == "popover" or n.kind == "dialog"
@@ -509,15 +501,6 @@ local function lower_node(n, parent, path, model, modal)
   end
 end
 
--- a popover's anchor names a node of the page (N06): the rows' keys are data, so a page with rows is not held to it
-local function anchors(n)
-  if n.anchor_key and not KEYS[n.anchor_key] and not ROWS then
-    fail("N06", n.at, "the popover " .. q(n.a[1]) .. "'s anchor " .. q(n.anchor_key) .. " names no node on the page",
-         "a node's key", q(n.anchor_key), "anchor = the key of a node the page draws")
-  end
-  for _, k in ipairs(n.kids) do anchors(k) end
-end
-
 local function holds_placed(n)
   if PLACED[n.kind] then return true end
   for _, k in ipairs(n.kids) do if holds_placed(k) then return true end end
@@ -528,7 +511,7 @@ local function holds_placed(n)
 end
 
 local function lower(p)
-  KEYS, ROWS, DRAWS, POINTERS, HELD, DRAWN = {}, false, {}, {}, nil, {}
+  DRAWS, POINTERS, HELD, DRAWN = {}, {}, nil, {}
   CANVAS_KEYS, UNITS, UNIT_NAMES, PANE_KEY, PANE_ROOTS, FOCUS_SEEN = {}, {}, {}, {}, {}, nil
   PANES, PANE_KIDS, FRAMED, ENDS = {}, {}, nil, {}
   X:set_placed(holds_placed(p.root))
@@ -536,7 +519,6 @@ local function lower(p)
   lower_node(p.root, -1, p.def.name)
   local r = X:build_end()
   if r < 0 then check(r, "the page " .. q(p.def.name), ENDS[X:error_node()] or p.def.at) end
-  anchors(p.root)
 end
 
 -- -- the frame -----------------------------------------------------------------------

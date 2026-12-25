@@ -781,8 +781,8 @@ class CEngine(Engine):
                 fail(me, "node %s" % n.key, n.where)
             if n.unit is not None:
                 units.append((me, n.unit))
-            if nk == "tools" and l and l.get("lend") or nk == "panes" or nk == "dialog":
-                lend_at[me] = n.where       # a lent row (L03), a panes or a dialog (the build's end)
+            if nk == "tools" and l and l.get("lend") or nk == "panes" or nk == "dialog" or nk == "popover":
+                lend_at[me] = n.where       # a lent row (L03); a panes, a dialog or a popover (the build's end)
             if field:
                 r = cprop(me, "field", field, None)
                 if r >= 0 and "on" in l:

@@ -51,6 +51,8 @@ PY = {
     "N02": (H + NOTHING + "s = ui.state(n=0)\nui.action(\"go\", \"Go\", nothing)\n" + PAGE
             + "        ui.link(\"go\")\n        ui.link(\"go\")\n", 9),
     "N04": (H + NOTHING + "s = ui.state(n=0)\nui.hook(\"moved\", nothing, takes=\"change\")\n", 5),
+    "N06": (H + "s = ui.state(a=False)\n" + PAGE + "        ui.label(\"x\")\n"
+            "        with ui.popover(\"more\", shown=\"a\", anchor=\"nope\"):\n            ui.label(\"y\")\n", 6),
     "O01": (H + NOTHING + "s = ui.state(a=False)\nui.action(\"go\", \"Go\", nothing, when=\"a\")\n", 5),
     "O02": (H + NOTHING + "s = ui.state(a=False)\nui.action(\"go\", \"Go\", nothing, off=\"grey\")\n", 5),
     "S01": (H + "s = ui.state(n=0)\nx = s.nope\n", 3),
@@ -101,8 +103,6 @@ NO_PAIR = {
     "R01": "raised by a canvas's draw, which no checker run draws; cased in tests/test_uitree_c_reads.py",
     "P05": "raised by a handler's ui.pop() on the first page, which no checker run fires; cased in "
            "tests/test_uitree_codes.py (Python) and tests/test_uitree_lua.py (Lua)",
-    "N06": "Lua raises it in a frame, for a popover's anchor no drawn node has (cased on the console in "
-           "tests/test_uitree_lua.py); Python's anchor is checked at its own stage: no checker run reaches both",
     "U08": "raised at a frame where a key reaches two shown units' actions, which no checker run "
            "draws; cased in tests/test_uitree_c_text_editor.py (Python) and tests/test_uitree_lua.py (Lua)",
     "N08": "raised at a frame after a handler's ui.focus, which no checker run fires; cased in "
@@ -237,6 +237,44 @@ def test_a_sites_state_of_another_type_is_the_engines_on_both_layers(site, tmp_p
     d = L._cart(str(tmp_path), "site", L.APP + ML + lua)
     errors = lua_checker.check(d)
     assert any(e.startswith("error[%s] main.lua:3:" % code) for e in errors), (site, errors)
+
+
+A = ("s = ui.state(a=False, e=ui.enum(\"one\", \"two\", init=\"one\"), at=ui.row_of(\"m\"),\n"
+     "             m=ui.model(key=\"id\", id=\"\", n=0, on=False), b=False)\n"
+     "ui.labels(\"L\", {\"one\": \"One\", \"two\": \"Two\"})\n")
+
+
+@pytest.mark.parametrize("anchor, ok", [
+    ("b", True), ("e", True), ("e.two", True), ("m.cur", True), ("{@desk?m.cur:b}", True), ("x{at.id}", True), ("row1", True),
+    ("e.three", False), ("b.cur", False), ("m.row", False), ("{@desk?b:e.nope}", False)])
+def test_an_anchor_names_a_node_or_a_part_it_has(anchor, ok, tmp_path):
+    """The engine's as the page is built (moy_uitree.c's anchor_ok), at the popover's line: a
+    choice's branches are each held to it, and a row's key, a template of one or a name no node has
+    beside a list, is data (beside none it is N06: `PY`)."""
+    import uitree_check
+    path = tmp_path / "m_anchor.py"
+    path.write_text(H + A + PAGE + "        ui.tabs(\"e\", labels=\"L\")\n        ui.toggle(\"B\", \"b\")\n"
+                    "        with ui.rows(\"m\", cur=\"at\"):\n            ui.label(\"{.id}\")\n"
+                    "        with ui.popover(\"more\", shown=\"a\", anchor=\"%s\"):\n            ui.label(\"y\")\n" % anchor)
+    got = [(e.code, e.where[1]) for e in uitree_check.check(str(path)).errors]
+    assert got == ([] if ok else [("N06", 11)])
+
+
+@pytest.mark.parametrize("control, code", [
+    ("ui.toggle(\"T\", \".on\")", None), ("ui.slider(\"S\", \".n\", 0, 9)", None),
+    ("ui.toggle(\"T\", \".n\")", "T03"), ("ui.slider(\"S\", \".on\", 0, 9)", "T03"),
+    ("ui.seg(\"G\", \".on\", text=\"{.id}\")", "T03"), ("ui.toggle(\"T\", \".id\")", "T03"),
+    ("ui.toggle(\"T\", \".nope\")", "T02")])
+def test_a_control_on_a_rows_field_is_held_to_its_type(control, code, tmp_path):
+    """The engine's as the page is built (moy_uitree.c's row_field)."""
+    import uitree_check
+    path = tmp_path / "m_field.py"
+    path.write_text(H + A + PAGE + "        with ui.rows(\"m\"):\n            %s\n" % control)
+    got = [(e.code, e.where[1]) for e in uitree_check.check(str(path)).errors]
+    assert got == ([(code, 8)] if code else [])
+    path.write_text(H + A + PAGE + "        %s\n" % control)
+    got = [(e.code, e.where[1]) for e in uitree_check.check(str(path)).errors]
+    assert got == [("T05", 7)], "outside a list"
 
 
 def test_a_placed_sites_state_of_another_type_is_the_engines(tmp_path):

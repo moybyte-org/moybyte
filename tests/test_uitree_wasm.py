@@ -17,6 +17,8 @@ import ctypes as c
 import os
 import re
 
+import pytest
+
 import face_ctypes
 from runtime.host import moy_log
 
@@ -40,8 +42,8 @@ _SIGS = (
     ("moy_uitree_wasm_pictures_drop", [_P, _B, _U], _I),
     ("moy_uitree_wasm_pictures_changed", [_P, _B, _U], _I),
 )
-NUM, TEXT, MODEL = 3, 4, 7
-PAGE, GROUP, LABEL = 1, 2, 3
+BOOL, NUM, TEXT, MODEL = 1, 3, 4, 7
+PAGE, GROUP, LABEL, TOGGLE, POPOVER = 1, 2, 3, 7, 30
 E_KIND, E_ARG, E_CHECK = -3, -5, -6
 
 
@@ -354,6 +356,21 @@ def test_build_refuses_an_app_the_engine_refused_in_init(tmp_path):
     wasm_cart.build(os.path.join(fx, "uitree_more_wasm.moy"), str(tmp_path / "good.moy"))
     with pytest.raises(ValueError, match=r"T02 .*no state nothing"):
         wasm_cart.build(os.path.join(fx, "uitree_bad_wasm.moy"), str(tmp_path / "bad.moy"))
+
+
+@pytest.mark.parametrize("anchor, ok", [("n", True), ("nope", False), ("n.cur", False)])
+def test_a_popovers_anchor_is_held_to_the_page(anchor, ok):
+    r = Rows()
+    try:
+        r.state("n", BOOL, b"")
+        r.build("1 page")
+        page = r.node(PAGE, "page", -1)
+        assert r.prop(r.node(TOGGLE, "n", page), "bind", "n") >= 0
+        assert r.prop(r.node(POPOVER, "more", page), "anchor", anchor) >= 0
+        got = r.build_end()
+        assert got >= 0 if ok else got == E_CHECK and "N06" in r.read("error", cap=400)[1], got
+    finally:
+        r.close()
 
 
 def test_a_carousel_is_a_cards_look_the_rows_take_and_another_look_is_refused():

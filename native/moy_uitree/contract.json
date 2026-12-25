@@ -439,7 +439,7 @@
    "stage": [
     "tree"
    ],
-   "meaning": "an anchor naming no node, a part the node lacks, or a tab its enum lacks",
+   "meaning": "an anchor naming no node (beside a list it may be a row's key, so none is refused there), a part the node lacks, or a tab its enum lacks",
    "fix": {
     "python": "`anchor=\"msgs.cur\"`",
     "lua": "as Python",
