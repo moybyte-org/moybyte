@@ -577,10 +577,12 @@ class ProjectStore:
         cart predates that record -- and is made again where it is from before
         the event world (`_made_for_world`), else becomes the cart's BASELINE: code
         commits that only restyle it graduate nothing, and the next blocks
-        save makes main.py again; or it was changed outside the Editor (the
-        record does not match), and the cart graduates now, journaled as a
-        code commit is, so an Undo past it gives the blocks back. A graduated
-        cart is left as it is. Checked once per cart the workspace opens."""
+        save makes main.py again; or it is the code a blocks save was
+        replacing as the power went ("was"), and main.py is made again now;
+        or it was changed outside the Editor (no record matches), and the
+        cart graduates now, journaled as a code commit is, so an Undo past it
+        gives the blocks back. A graduated cart is left as it is. Checked
+        once per cart the workspace opens."""
         cart = self.cart
         if cart is None or cart is self._made_for:
             return
@@ -596,31 +598,40 @@ class ProjectStore:
         if _blocks_mod.source_roundtrips(prog, src):
             return
         made = prog.get("made")
-        if made is None or made == _blocks_mod.made_digest(src):
-            if not self._made_for_world(cart, prog, src):
+        now = _blocks_mod.made_digest(src)
+        if made is None or now in (made, prog.get("was")):
+            again = self._made_for_world if made is None or now == made else self._make_again
+            if not again(cart, prog):
                 self._made_base = src
             return
         self._journal_code_toward(
             mainf, src, cart, lambda: False,
             lambda: _blocks_mod.compile_blocks(prog))
 
-    def _made_for_world(self, cart, prog, src):
+    def _made_for_world(self, cart, prog):
         """Whether main.py was made again: code from before the event world
         moves its things with verbs no cart has, so it is not kept."""
-        ws = self.ws
-        if self.read_only or not cart.get("path") or not ws.can_manage or ws.carts_store is None:
-            return False
         import blocks as _blocks_mod
-        if _blocks_mod.in_world(src):
+        if _blocks_mod.in_world(cart["src"]):
             return False
         try:
             if not _blocks_mod.in_world(_blocks_mod.compile_blocks(prog)):
                 return False
-            status, _msg = ws.with_sd(lambda: ws.carts_store.save_blocks(cart, prog))
         except Exception as exc:  # noqa: BLE001 -- the code stays; its run says what it lacks
             print("Moybyte blocks remake failed:", _err_text(exc))
             return False
-        return status == ws.carts_store.SAVE_OK
+        return self._make_again(cart, prog)
+
+    def _make_again(self, cart, prog):
+        """Whether main.py was made again from the blocks `prog`."""
+        ws = self.ws
+        if self.read_only or not cart.get("path") or not ws.can_manage or ws.carts_store is None:
+            return False
+        try:
+            return ws.with_sd(lambda: ws.carts_store.save_blocks(cart, prog))[0] == ws.carts_store.SAVE_OK
+        except Exception as exc:  # noqa: BLE001 -- the code stays
+            print("Moybyte blocks remake failed:", _err_text(exc))
+            return False
 
     def blocks_saved(self):
         """main.py was made again from the blocks: the code the cart opened
