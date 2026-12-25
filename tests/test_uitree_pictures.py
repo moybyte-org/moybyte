@@ -132,3 +132,29 @@ def test_a_buttons_and_a_toggles_icon_is_an_own_picture(tmp_path):
         drv.press(k)
         _settle(ws, drv, 2)
     assert e.s.on is True
+
+
+def test_cols_lays_that_many_cards_to_a_row_of_the_room(tmp_path):
+    """cards cols=4: each a quarter of the room less the gaps, a card's whole box its picture
+    where none has a word; the arrows walk them."""
+    ws, drv, e = _live(tmp_path, "four")
+    boxes = [e._ui.box("%d/tile" % i) for i in range(10)]
+    assert len({b[1] for b in boxes[:4]}) == 1 and boxes[4][1] > boxes[0][1]
+    assert boxes[4][0] == boxes[0][0] and boxes[3][0] + boxes[3][2] <= 320
+    assert boxes[3][0] + boxes[3][2] >= 320 - 16
+    assert boxes[4][1] - boxes[0][1] < 40 + 16              # no band for a label
+
+
+def test_tabs_of_a_picture_alone_are_as_wide_as_their_pictures(tmp_path):
+    """tabs icons="{.pic}" with no word: each shows its picture (as tall as the row holds, 24
+    units at most), evenly apart, and right takes the next."""
+    ws, drv, e = _live(tmp_path, "tabs")
+    w, frame = ws.glass_canvas.w, drv.rgb888()
+    x, y, bw, bh = e._ui.box("tab")
+    red = bytes(frame[(38 * w + 24) * 3:][:3])
+    line = [i for i in range(x, x + bw) if frame[((y + bh // 2) * w + i) * 3:][:3] == red]
+    starts = [i for i in line if i - 1 not in line]
+    assert len(starts) >= 8 and len({b - a for a, b in zip(starts, starts[1:])}) == 1
+    drv.press("right")
+    _settle(ws, drv, 2)
+    assert e.s.tab == "0"

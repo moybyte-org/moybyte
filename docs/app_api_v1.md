@@ -626,10 +626,17 @@ and its pages are placed; a Lua app's page that holds `panes`, a `pane`,
   worded by the row template `text=`, and with `icons=` (a row template too)
   each row's icon before its word: an icon's name, or an image's text
   (`own:KEY`) the engine draws in the icon's box, empty none (the Editor's
-  Blocks objects, each with its sprite).
+  Blocks objects, each with its sprite); a picture with no word (`text=""`)
+  stands alone, 24 across.
+- A button's and a toggle's `icon=` takes an image's text too
+  (`icon="own:hero"`): in the icon's box beside a word, 24 across before a
+  toggle's label, and with `alone=True` the picture is the button's whole
+  face, 3 in from its edges. A bar's buttons take icons only.
 - `cells(name, ..., clear=N)` shows colour N as clear, transparency's grey
   checker under a white stroke corner to corner (the sprite editor's
-  colour 0).
+  colour 0). `colors="11 3 12"` names the cells' colours, in their order, in
+  place of `first=` and `count=`, and `h=` makes a cell that tall, `side=`
+  across.
 - `hints(MODEL, keys=, label=, tail=, drop=, on=)`: one keycap hint a row,
   no stop; the rows `tail=` holds stand at the row's end, the rest from its
   start in order, and where they run into the end the rows `drop=` holds go
@@ -642,7 +649,8 @@ and its pages are placed; a Lua app's page that holds `panes`, a `pane`,
   would not (one dialog whose verb reads Keep or Replace).
 - A card's `badge=` marks its picture and its `label_icon=` stands an icon
   before its label. `cards(..., pad=)` sets the gap its columns are counted
-  at, `current=` marks the card whose key a state holds, and `flow=True`
+  at, `cols=` lays that many to a row, each as wide as the room leaves (and
+  where no card has a word, its picture alone), `current=` marks the card whose key a state holds, and `flow=True`
   lays the cards in the page's flow (in a group, between its caption and
   its rows), where they scroll with the page, not in a region of their own
   that takes the rest of it.

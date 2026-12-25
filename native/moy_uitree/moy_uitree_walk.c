@@ -1842,6 +1842,24 @@ static void draw_card(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
         fire(e, N->act, k, model, row, NULL);
 }
 
+// Cards of cols=: that many to a row of `room`, `margin` at either side, `gap` between them,
+// each as wide as that leaves (`w`). Whether they show no words: the band under each picture
+// that their label and sub line stand in is left out.
+static int cols_cards(uit_t *e, int k, int32_t room, int32_t margin, int32_t gap, int cols, int32_t *w)
+{
+    *w = (room - 2 * margin - (cols - 1) * gap) / cols;
+    *w = *w > 1 ? *w : 1;
+    KIDS(k, g)
+    for (int r = 0; NODE(g)->kind == UIT_CARD && r < e->slots[NODE(k)->slot].nrows; r++) {
+        uint32_t n1, n2, mark = e->scratch.n;
+        text(e, g, 0, NODE(k)->slot, r, &n1), text(e, g, 1, NODE(k)->slot, r, &n2);
+        e->scratch.n = mark;
+        if (n1 || n2)
+            return 0;
+    }
+    return 1;
+}
+
 // A cards list (`_r_cards`): its own scrolled region, a grid of its cards, a caption and a grid
 // of its own where its group= changes.
 static UIT_OWN_FRAME void draw_cards(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k)
@@ -1850,9 +1868,16 @@ static UIT_OWN_FRAME void draw_cards(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
     const char *key = uit_str(e, N->key);
     int m = N->slot, desk = (e->flags & UIT_F_DESK) != 0, subs = 0, flow = (N->lit & CD_FLOW) != 0;
     int32_t w = size_of(e, int_of(e, N->t_value, -1, -1, 0)), h = size_of(e, int_of(e, N->t_aux, -1, -1, 0));
+    int32_t pad = prop_int(e, k, "pad", -1, -1), room[5];
+    int across = prop_int(e, k, "cols", -1, -1);
     if (flow) {
         // in the page's flow: its grid on the page's next rows (in a group, between its caption
         // and its rows), its cards stops of the page, scrolling with it
+        if (across > 0) {
+            moy_ui_api_measure(c, s, MOY_UI_MEASURE_PROGRESS, span_of("", 0), NULL, room);
+            int bare = cols_cards(e, k, room[2], 0, (pad > 0 ? pad : 8) * space_unit(e), across, &w);
+            moy_ui_api_grid_spread(c, across, bare ? -1 : 0, 0, 0, 2);
+        }
         moy_ui_api_grid(c, s, span_of(key, strlen(key)), w, h, NULL);
         uit_after_removal(e, k);
         for (int r = 0; r < e->slots[m].nrows; r++) {
@@ -1875,11 +1900,15 @@ static UIT_OWN_FRAME void draw_cards(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
     if (NODE(g)->t_value >= 0)
         subs = 1;
     int margin = desk ? 16 : 8, foot = desk ? (subs ? 52 : 30) : 26 + (subs ? 6 : 0), cols = 0;
-    int32_t pad = prop_int(e, k, "pad", -1, -1);
-    if (pad > 0) {
+    if (across > 0) {
+        cols = across;
+        moy_ui_api_measure(c, s, MOY_UI_MEASURE_PROGRESS, span_of("", 0), NULL, room);
+        if (cols_cards(e, k, room[2], margin * e->fs, (pad > 0 ? pad : 8) * space_unit(e), cols, &w))
+            foot = -1;
+    } else if (pad > 0) {
         // pad=: the gap between its cards at 1x, a margin of 16 (or the gap, where that is
         // more) at either side; as many columns as its room holds at that gap, spread across it
-        int32_t gp = pad * space_unit(e), mp = (pad > 16 ? pad : 16) * space_unit(e), room[5];
+        int32_t gp = pad * space_unit(e), mp = (pad > 16 ? pad : 16) * space_unit(e);
         margin = (int)(mp / e->fs);     // the spread's margin is in the font scale's steps
         moy_ui_api_measure(c, s, MOY_UI_MEASURE_PROGRESS, span_of("", 0), NULL, room);
         cols = (int)((room[2] - 2 * mp + gp) / (w + gp > 0 ? w + gp : 1));
