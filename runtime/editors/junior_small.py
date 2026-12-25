@@ -218,10 +218,10 @@ def _sheet():
 
 def _ask():
     """A question in pictures, and its two answers."""
-    with ui.split("col", sizes=("1*", 48), gap=8, pad=8):
+    with ui.split("col", sizes=("1*", 60), gap=8, pad=8):
         ui.canvas("asks", lambda cv, x, y, w, h: _env().draw_ask(cv, x, y, w, h), reads=["big"])
         with ui.split("row", sizes=(1, 1), gap=8, pad=0):
-            ui.button("ask_no", icon="close", alone=True)
+            _pic("ask_no")
             _pic("ask_yes")
 
 
@@ -317,7 +317,7 @@ def _eraser():
 
 
 def _map_wide():
-    with ui.split("col", sizes="{top_h} 1* 44", gap=2, pad=0):
+    with ui.split("col", sizes="{top_h} 1* 42", gap=1, pad=0):
         _map_top()
         _grid()
         with ui.split("row", sizes=("1*", 46), gap=2, pad=0):
@@ -459,6 +459,7 @@ class Small(PageHost, Layer):
         self._pan = {}              # strip id -> how far it is slid
         self._press = None          # (strip id, x, y, the pan then, sliding) of a finger on one
         self._says = self._said = None      # Moy's banner, and as last drawn
+        self._asked = False         # Moy asked for by a key, till the next one
         self._saying = None         # the one a finger went down on
         self._stamp = K.ERASE       # the stamp the eraser took the place of
         self._beat = [0, 0]         # the keys' beat: (its chord's row or its drum's, which)
@@ -559,7 +560,7 @@ class Small(PageHost, Layer):
         says = j.says() if self.sheet_ is None and p is None else None
         self._says = says if says != self._shut else None
         up = self._says is not None and j.tab != "map"
-        keyed = j.keys and not (up and view == "music" and not self.tall)    # no room for both
+        keyed = j.keys and (self.tall or not (up if view == "music" else view == "map" and self._map_says(j)))
         frame = "%s 1*%s%s%s" % ("44" if self.tall else "38", " %d" % (SAY_H + (WORD_H if j.words else 0)) if up else "",
                                  " %d" % KEYS_H if keyed else "", " 50" if self.tall else "")
         self._ver += self._says != self._said or self._says is not None and says[0] in ("free", "card", "asked")
@@ -581,7 +582,8 @@ class Small(PageHost, Layer):
             vals += self._sheet_vals(j, p) if p["kind"] in ("pics", "move", "levels") else self._pick_vals(j, p)
         elif view == "ask":
             self._put("ask_yes", p is None, self._art_of("trash", th["danger"]) if p is not None else
-                      lambda cv, w, h: j.small(cv, "check", (0, 0, w, h), th["ink"]))
+                      self._sign_of("check", th["ink"]))
+            self._put("ask_no", 0, self._sign_of("close", th["ink"]))
             vals.append(("big", self._ver))
         self.push(vals)
         if self._due_focus is not None:
@@ -1133,7 +1135,7 @@ class Small(PageHost, Layer):
         self._ver += 1
         wide = m.most() > 1
         for d, name in ((-1, "minus"), (1, "plus")):
-            self._put("wide %d" % d, 0, self._art_of(name, j.th["ink"]))
+            self._put("wide %d" % d, 0, self._sign_of(name, j.th["ink"]))
         self._new_pic(j, n < MAX_LEVELS, self._hand == ("level", -1))
         return self._cards(j, ts, ("level", j.level), 0, "40 1* 40 60" if wide else "1* 60", 3,
                            72 if self.tall else 62) \
@@ -1168,6 +1170,10 @@ class Small(PageHost, Layer):
             if hand:
                 self._point(cv, (0, 0, w, h))
         self._put("new", (live, hand), draw)
+
+    @staticmethod
+    def _sign_of(name, ink):
+        return lambda cv, w, h: _sign(cv, name, w, h, ink)
 
     def _art_of(self, name, ink):
         return lambda cv, w, h: self.junior.pic(cv, name, (0, 0, w, h), ink)
@@ -1408,10 +1414,17 @@ class Small(PageHost, Layer):
         self._drawer_pics(j, "drawer", m.drawer)
         self._ver += 1
         self._column(j)
-        return [("grid", self._ver), ("tray", self._ver), ("on_top", self._says is not None),
-                ("top_h", SAY_H + (WORD_H if j.words else 0) if self._says is not None else 40),
+        up = self._map_says(j)
+        return [("grid", self._ver), ("tray", self._ver), ("on_top", up),
+                ("top_h", SAY_H + (WORD_H if j.words else 0) if up else 38),
                 ("group", K.DRAWERS.index(m.drawer)), ("do_eye", m.show_me), ("do_erase", erase),
                 ("zoomed", self.near)]
+
+    def _map_says(self, j):
+        """Whether Moy's banner stands over the level. A wide screen holds
+        it or the keys' line, not both: it waits behind Moy's button while
+        the keys are on, until Moy is asked."""
+        return self._says is not None and (self.tall or not j.keys or self._asked)
 
     def zoom(self):
         """A cell half as large again, or as it was, about the page's middle."""
@@ -1626,8 +1639,7 @@ class Small(PageHost, Layer):
                 cv.circ(w // 2, h // 2, d // 3, white)
         self._put("rgo", on, go)
         for key, icon in (("rhear", "pause" if hearing else "run"), ("rkeep", "check"), ("ragain", "retry")):
-            self._put(key, (icon, live), lambda cv, w, h, icon=icon: j.icon(
-                cv, icon, (0, 0, w, h), th["ink"] if live else th["ink_dim"], 2))
+            self._put(key, (icon, live), self._sign_of(icon, th["ink"] if live else th["ink_dim"]))
         self._ver += 1
         return [("big", self._ver)]
 
@@ -1821,6 +1833,8 @@ class Small(PageHost, Layer):
                 self.take(t)
             return True
         ch = getattr(i, "typed", 0) | 0x20
+        if i.any_pressed() or ch != 0x20:
+            self._asked = i.pressed("y") or ch == 0x6D
         if i.pressed("y") or ch == 0x6D:            # M: Moy
             j.keys = True
             self.take(("moy",))
@@ -1876,6 +1890,35 @@ class Small(PageHost, Layer):
         if self._akey is not None and self._press is not None:
             self._held_on()
         return True
+
+
+def _sign(cv, name, w, h, ink):
+    """A plain sign in the middle of a (w, h), as large as its height allows:
+    "close", "check", "minus", "plus", "run", "pause" or "retry"."""
+    d = min(w, h) // 3                  # half its side
+    x, y, t = w // 2, h // 2, max(2, d // 5)
+    if name == "close":
+        for k in range(-t, t + 1):
+            cv.line(x - d + abs(k), y - d + k + abs(k), x + d - abs(k), y + d + k - abs(k), ink)
+            cv.line(x - d + abs(k), y + d + k - abs(k), x + d - abs(k), y - d + k + abs(k), ink)
+    elif name == "check":
+        for k in range(-t, t + 1):
+            cv.line(x - d, y + k, x - d // 3, y + d * 2 // 3 + k, ink)
+            cv.line(x - d // 3, y + d * 2 // 3 + k, x + d, y - d * 2 // 3 + k, ink)
+    elif name in ("minus", "plus"):
+        cv.rect(x - d, y - t, 2 * d, 2 * t, ink)
+        if name == "plus":
+            cv.rect(x - t, y - d, 2 * t, 2 * d, ink)
+    elif name == "run":
+        cv.tri(x - d * 2 // 3, y - d, x - d * 2 // 3, y + d, x + d, y, ink)
+    elif name == "pause":
+        cv.rect(x - d * 3 // 4, y - d, d // 2, 2 * d, ink)
+        cv.rect(x + d // 4, y - d, d // 2, 2 * d, ink)
+    else:                               # round again
+        for k in range(2 * t):
+            cv.circb(x, y, d - k, ink)
+            cv.circb(x, y, d - k - 1, ink)
+        cv.tri(x + d // 4, y - d - 2 * t, x + d // 4, y - d + 4 * t, x + d // 4 + 4 * t, y - d + t, ink)
 
 
 def _in(r, x, y):

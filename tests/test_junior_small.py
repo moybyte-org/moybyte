@@ -814,3 +814,21 @@ def test_the_bars_buttons_and_the_groups_are_as_tall_as_the_design_has_them(wide
     _run(drv)
     ids = [k for k in L.page.stop_kinds() if k.startswith("group")]
     assert ids and all(_box(L, k)[3] >= 36 for k in ids)
+
+
+def test_the_level_keeps_six_rows_and_moys_hint_waits_while_the_keys_are_on_it(wide):
+    ws, drv = wide
+    L = ws.junior_layer
+    L.take(("tab", "map"))
+    _run(drv)
+    m = L.junior.mapview()
+    assert L._says is not None and L.rect_of("say_top") is not None and m._geo[3] >= 6
+    L.run("focus_to", "grid")
+    _keys(drv, "right")
+    assert L._says is not None and L.rect_of("say_top") is None, "it waits behind Moy's button"
+    assert _box(L, "moy") is not None and m._geo[3] >= 6
+    drv.hold("y", True, "pad")
+    _run(drv)
+    drv.hold("y", False, "pad")
+    _run(drv)
+    assert L.junior.tab == "rules" and L.rect_of("say") is not None, "Moy points where his hint is"
