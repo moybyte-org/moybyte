@@ -636,7 +636,8 @@ and its pages are placed; a Lua app's page that holds `panes`, a `pane`,
 - `cells(name, ..., clear=N)` shows colour N as clear, transparency's grey
   checker under a white stroke corner to corner (the sprite editor's
   colour 0). `colors="11 3 12"` names the cells' colours, in their order, in
-  place of `first=` and `count=`, and `h=` makes a cell that tall, `side=`
+  place of `first=` and `count=` (a literal: 0 to 63, each once; anything
+  else, or the two together, is N01), and `h=` makes a cell that tall, `side=`
   across.
 - `hints(MODEL, keys=, label=, tail=, drop=, on=)`: one keycap hint a row,
   no stop; the rows `tail=` holds stand at the row's end, the rest from its
@@ -650,7 +651,7 @@ and its pages are placed; a Lua app's page that holds `panes`, a `pane`,
   would not (one dialog whose verb reads Keep or Replace).
 - A card's `badge=` marks its picture and its `label_icon=` stands an icon
   before its label. `cards(..., pad=)` sets the gap its columns are counted
-  at, `cols=` lays that many to a row, each as wide as the room leaves (and
+  at, `cols=` (cards with no `look=`) lays that many to a row, each as wide as the room leaves (and
   where no card has a word, its picture alone), `current=` marks the card whose key a state holds, and `flow=True`
   lays the cards in the page's flow (in a group, between its caption and
   its rows), where they scroll with the page, not in a region of their own
@@ -692,7 +693,7 @@ it).
 - `look="icons"`: tiles in the columns its room holds, in rows that scroll
   down, each named under it on the desk and, on the handheld, the current
   card named with its `sub=`'s items in a caption band along the foot.
-  `cols=` N lays N tiles as big as the room holds them: in N columns, or
+  `most=` N lays N tiles as big as the room holds them: in N columns, or
   fewer where that grows them by an eighth or more (a tall room), the tiles
   that big (a cover's clean multiple where that keeps three quarters of
   it), the whole rows the room holds centred down it; never smaller than

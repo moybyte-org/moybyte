@@ -1643,7 +1643,7 @@ static const int16_t ICONS_DK[5] = {64, 32, 44, 24, 20};
 #define CELLS_FADE 12               // the handheld shelf's last rows dissolve over this many
 #define CELLS_TITLE_MAX 120         // the most bytes of a card's title drawn
 
-void moy_ui_api_cells_geom(int look, int fs, int desk, int u, int want, const int32_t b[4],
+void moy_ui_api_cells_geom(int look, int fs, int desk, int u, int most, const int32_t b[4],
                            int32_t out[MOY_UI_CELLS_G]) {
     moy_font_info_t uf;
     moy_ui_font(0, MOY_UI_FONT_UI, &uf);
@@ -1700,11 +1700,11 @@ void moy_ui_api_cells_geom(int look, int fs, int desk, int u, int want, const in
             margin = CELLS_MARGIN * fs;
         }
         int lead = desk ? tdy - side : 0;     // (the desk's title under its tile)
-        int fit = 0;                        // (cols=: the columns that lay `want` tiles biggest)
-        if (want > 0) {
+        int fit = 0;                        // (most=: the columns that lay `most` tiles biggest)
+        if (most > 0) {
             int best = 0;
-            for (int n = want; n >= 1; n--) {
-                int r = (want + n - 1) / n, across = (bw - 2 * margin) / n - gap,
+            for (int n = most; n >= 1; n--) {
+                int r = (most + n - 1) / n, across = (bw - 2 * margin) / n - gap,
                     down = (bh - cap - top) / r - room, s = across < down ? across : down;
                 if (s > best + best / 8) {  // (fewer columns only for an eighth more)
                     best = s;

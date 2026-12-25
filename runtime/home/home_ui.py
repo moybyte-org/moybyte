@@ -136,7 +136,7 @@ def tiles():
     and what a tab with none says."""
     with ui.page(""):
         _empty()
-        with ui.cards("cards", look="icons", cur="sel", tone="{tone}", cols=KIDS_COLS):
+        with ui.cards("cards", look="icons", cur="sel", tone="{tone}", most=KIDS_COLS):
             ui.card("open", label="{.name}", sub="{.sub}", image=".pic")
 
 

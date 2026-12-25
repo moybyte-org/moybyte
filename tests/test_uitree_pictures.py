@@ -12,6 +12,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "uitree_fixtures")]
 
+import pytest  # noqa: E402
 import uitree_parity as P  # noqa: E402
 
 
@@ -143,6 +144,29 @@ def test_cols_lays_that_many_cards_to_a_row_of_the_room(tmp_path):
     assert boxes[4][0] == boxes[0][0] and boxes[3][0] + boxes[3][2] <= 320
     assert boxes[3][0] + boxes[3][2] >= 320 - 16
     assert boxes[4][1] - boxes[0][1] < 40 + 16              # no band for a label
+
+
+@pytest.mark.parametrize("given", ('look="icons", cols=4', 'look="shelf", cols=4', 'look="carousel", cols=4',
+                                   'look="shelf", most=4', "most=4"))
+def test_a_count_of_cards_a_look_has_no_use_for_is_refused(tmp_path, given):
+    """cols= is that many to a row, of cards with no look=; most= the tiles look="icons" lays big."""
+    import uitree as ui
+    app = tmp_path / "app.py"
+    app.write_text('''
+import uitree as ui
+s = ui.state(m=ui.model("id", id="", word=""))
+ui.action("tile", "Tile", lambda row: None, takes="row")
+def build():
+    with ui.page("Cards"):
+        with ui.cards("m", %s):
+            ui.card("tile", label="{.word}")
+''' % given)
+    import uitree_app
+    import uitree_c
+    import uitree_conf as C
+    cls = uitree_app.app_layer("count_c", "Count", C._module(str(app)).build, engine=uitree_c.CEngine)
+    with pytest.raises(ui.UIError, match="N01"):
+        P.frames("tdeck_320x240_fs1_dark", P.Surface(lambda ws: P.host(ws, cls)), [])
 
 
 def test_tabs_of_a_picture_alone_are_as_wide_as_their_pictures(tmp_path):

@@ -10,6 +10,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "uitree_fixtures")]
 
+import pytest  # noqa: E402
+import uitree as ui  # noqa: E402
 import uitree_parity as P  # noqa: E402
 
 TDECK = "tdeck_320x240_fs1_dark"
@@ -175,10 +177,16 @@ def test_a_named_list_of_colours_in_cells_taller_or_flatter_than_wide(tmp_path):
     assert sum(line in buf[y * 640:(y + 1) * 640] for y in range(240)) == 26
 
 
-def test_colours_that_name_none_or_one_twice(tmp_path):
-    """colors= without a number in it leaves the cells first= and count= name;
-    a colour named twice is one cell, and the arrows pass it."""
-    app = APP.replace("first=0, count=64,", 'colors="x", first=8, count=8,')
-    assert [f.state[0] for f in run(tmp_path / "x", ["k:right"], app=app)] == [12, 13]
-    app = APP.replace("first=0, count=64,", 'colors="12 3 12 7",')
-    assert [f.state[0] for f in run(tmp_path / "twice", ["k:right"] * 3, app=app)] == [12, 3, 7, 7]
+@pytest.mark.parametrize("colors", ("", "x", "8, 9, 10", "8 red 10", "8 9 300", "8 64", "8 -1 9", "#fff", " 8", "8 ",
+                                    "8 9 8", "{c}"))
+def test_colours_that_are_no_list_of_colours_are_refused(tmp_path, colors):
+    app = APP.replace("first=0, count=64,", "colors=%r," % colors)
+    with pytest.raises(ui.UIError, match="N01"):
+        run(tmp_path, [], app=app)
+
+
+@pytest.mark.parametrize("beside", ("first=8", "count=8"))
+def test_colours_beside_a_run_of_them_are_refused(tmp_path, beside):
+    app = APP.replace("first=0, count=64,", 'colors="8 9", %s,' % beside)
+    with pytest.raises(ui.UIError, match="N01"):
+        run(tmp_path, [], app=app)

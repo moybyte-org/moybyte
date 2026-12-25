@@ -1858,7 +1858,7 @@
      "level": 2
     },
     "colors": {
-     "type": "tpl",
+     "type": "lit",
      "level": 2
     },
     "h": {
@@ -1970,6 +1970,10 @@
      "level": 2
     },
     "cols": {
+     "type": "int",
+     "level": 2
+    },
+    "most": {
      "type": "int",
      "level": 2
     },

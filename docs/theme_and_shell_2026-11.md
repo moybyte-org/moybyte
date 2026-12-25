@@ -2635,7 +2635,7 @@ ends in a Kids desk row that turns it on. It is every board's.
   bar and shrinks the home's cards. Instead the home has an arrangement of
   its own, whatever the layout or Home style says (`KidsHome`, "kids",
   `Home.set_home_arrangement`; Settings hides Home style): the icons as big
-  as the home holds four across (`home_ui.tiles`, `ui.cards` `cols=`: four on
+  as the home holds four across (`home_ui.tiles`, `ui.cards` `most=`: four on
   a 1024x600 desk, three on the T-Deck, two on the Guition P4's tall glass), so the kids desk's apps
   are big tiles on the Apps tab and every tab's cards are a finger's.
 - **Settings keeps its harmless rows** (owner, 2026-12-04: "it still needs non

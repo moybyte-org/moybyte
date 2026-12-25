@@ -2177,7 +2177,7 @@ static UIT_OWN_FRAME void draw_cells(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         column_geom(e, k, cd, band, e->fs, desk, g);
     } else {
         moy_ui_api_cells_geom(look, e->fs, desk, desk ? moy_ui_render_scale() : 1,
-                              prop_int(e, k, "cols", -1, -1), band, g);
+                              prop_int(e, k, "most", -1, -1), band, g);
     }
     int across = (int)g[MOY_UI_CELLS_ACROSS];
     int per = (int)(across ? g[MOY_UI_CELLS_ROWS] : g[MOY_UI_CELLS_COLS]);
@@ -2460,7 +2460,7 @@ int uit_cells_geom(uit_t *e, const int32_t b[4], int fs, int desk, int32_t out[1
             return 1;
         }
         moy_ui_api_cells_geom((NODE(k)->lit & CD_SHELF) ? MOY_UI_LOOK_SHELF : MOY_UI_LOOK_ICONS, fs, desk,
-                              desk ? moy_ui_render_scale() : 1, prop_int(e, k, "cols", -1, -1), b, out);
+                              desk ? moy_ui_render_scale() : 1, prop_int(e, k, "most", -1, -1), b, out);
         return 1;
     }
     return 0;
@@ -3088,7 +3088,7 @@ static void fit_heights(uit_t *e, const int *kids, int nk, int model, int row, i
 static int32_t h_row(const uit_t *e);
 
 // A palette's cells as its props have them: the colours from first=, count= of them, or colors='s
-// (numbers with spaces between, each once, into `list`), in rows of cols=, each side= across (a handheld's at
+// (into `list`), in rows of cols=, each side= across (a handheld's at
 // its scale) and h= tall, a square with none, less gap=; clear= the colour shown as clear, -1 none.
 static void cells_of(uit_t *e, int k, int model, int row, moy_ui_cells_t *q, uint8_t list[64])
 {
@@ -3100,23 +3100,13 @@ static void cells_of(uit_t *e, int k, int model, int row, moy_ui_cells_t *q, uin
     q->cols = prop_int(e, k, "cols", model, row), q->gap = prop_int(e, k, "gap", model, row) * space_unit(e);
     q->side = prop_int(e, k, "side", model, row) * sc, q->h = prop_int(e, k, "h", model, row) * sc;
     q->edge = (NODE(k)->lit & NL_EDGE) != 0;
-    at = prop_text(e, k, "colors", model, row, &n);
-    if (n) {
-        const char *p = e->scratch.p + at;
-        int got = 0;
-        uint64_t seen = 0;              // a colour is one cell: its state names it by the colour
-        while (got < 64) {
-            char *z;
-            long v = strtol(p, &z, 10);
-            if (z == p)
-                break;
-            if (!(seen >> (v & 63) & 1))
-                list[got++] = (uint8_t)(v & 63);
-            seen |= 1ull << (v & 63);
-            p = z;
-        }
-        if (got)                        // no number in it: the colours from first=
-            q->count = got, q->list = list;
+    for (int p = NODE(k)->props; p != (int)UIT_NONE; p = e->props[p].next) {
+        if (strcmp(uit_str(e, e->props[p].name), "colors"))
+            continue;
+        const char *v = uit_str(e, e->props[p].src);    // uit_prop took it: numbers, each once
+        q->list = list;
+        for (char *z; *v; v = z)
+            list[q->count++] = (uint8_t)strtol(v, &z, 10);
     }
     e->scratch.n = mark;
     q->count = q->count ? q->count : 64, q->cols = q->cols ? q->cols : 8;

@@ -1655,19 +1655,19 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
                                    !strcmp(name, "mark"))) ||
              (kind == UIT_MONTH && (!strcmp(name, "year") || !strcmp(name, "month") || !strcmp(name, "today"))) ||
              (kind == UIT_CARD && (!strcmp(name, "badge") || !strcmp(name, "label_icon") || !strcmp(name, "fill"))) || (kind == UIT_CARDS && (!strcmp(name, "pad") || !strcmp(name, "tone") || !strcmp(name, "label") ||
-                                    !strcmp(name, "cols"))) ||
+                                    !strcmp(name, "cols") || !strcmp(name, "most"))) ||
              (kind == UIT_CELLS && (!strcmp(name, "first") || !strcmp(name, "count") || !strcmp(name, "cols") ||
                                     !strcmp(name, "side") || !strcmp(name, "h") || !strcmp(name, "gap") ||
-                                    !strcmp(name, "clear") || !strcmp(name, "colors")))) {
+                                    !strcmp(name, "clear")))) {
         // templates the draw finds among its props by name (uit_tmpl_prop); signal=, a month's
-        // year=, month= and today= and a cards list's pad= and cols= ints; a carousel's tone= its
+        // year=, month= and today= and a cards list's pad=, cols= and most= ints; a carousel's tone= its
         // caption's ink, and label= its desk shelf's caption
         int t = uit_tmpl_compile(e, src, model);
         if (t < 0)
             return t;
         int ty = e->tmpls[t].type, want_int = !strcmp(name, "signal") || kind == UIT_MONTH ||
-                                           (kind == UIT_CARDS && (name[0] == 'p' || name[0] == 'c')) ||
-                                           (kind == UIT_CELLS && strcmp(name, "colors"));
+                                           (kind == UIT_CARDS && (name[0] == 'p' || name[0] == 'c' || name[0] == 'm')) ||
+                                           kind == UIT_CELLS;
         if (want_int ? ty != UIT_INT && !e->tmpls[t].lit : ty == UIT_BOOL || ty == UIT_MODEL)
             return uit_check_fail(e, "T03", UIT_MSG("%s %s=%s is a %s, not %s", "%s %s %s %s %s"), uit_kind_names[kind],
                                   name, src, uit_type_name(ty), want_int ? "an int" : "a text");
@@ -2180,6 +2180,25 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
     }
     if (kind == UIT_PAGE && (!strcmp(name, "world") || !strcmp(name, "back") || !strcmp(name, "rect")))
         return add_prop(e, node, name, src, repr, PK_LIT, 0);       // a game's page (uit_page_game)
+    if (kind == UIT_CELLS && !strcmp(name, "colors")) {
+        // the cells' colours, a literal: numbers of MOY64, spaces between, each once (its state
+        // names a cell by its colour)
+        const char *p = src;
+        uint64_t seen = 0;
+        while (*p) {
+            char *z = (char *)p;
+            long v = *p >= '0' && *p <= '9' ? strtol(p, &z, 10) : -1;
+            if (v < 0 || v > 63 || (*z && *z != ' ') || (seen >> v & 1))
+                break;
+            seen |= 1ull << v;
+            for (p = z; *p == ' ';)
+                p++;
+        }
+        if (*p || !seen || p[-1] == ' ')
+            return uit_check_fail(e, "N01", UIT_MSG("ui.cells colors=%s: colours 0 to 63 with spaces between, each once",
+                                                    "ui.cells colors=%s"), src);
+        return add_prop(e, node, name, src, repr, PK_LIT, 0);
+    }
     if (kind == UIT_CELLS && !strcmp(name, "edge")) {
         if (!strcmp(src, "True"))
             N->lit |= NL_EDGE;
@@ -2720,6 +2739,17 @@ int uit_build_end(uit_t *e)
             e->err_node = (int16_t)k;
             return uit_check_fail(e, "N01", UIT_MSG("ui.items(%s) is cols=%d by rows=%d, not 1 to 64 cells", "%s %d %d"),
                                   uit_str(e, N->key), (int)N->btn, (int)N->nbtn);
+        }
+        if (N->kind == UIT_CELLS && given(e, k, "colors") && (given(e, k, "first") || given(e, k, "count"))) {
+            e->err_node = (int16_t)k;
+            return uit_check_fail(e, "N01", UIT_MSG("ui.cells(%s) has colors= beside first= or count=", "%s"),
+                                  uit_str(e, N->key));
+        }
+        if (N->kind == UIT_CARDS && ((given(e, k, "cols") && given(e, k, "look")) ||
+                                     (given(e, k, "most") && !(N->lit & CD_ICONS)))) {
+            e->err_node = (int16_t)k;
+            return uit_check_fail(e, "N01", UIT_MSG("ui.cards(%s): cols= is for cards with no look=, most= for "
+                                                    "look=\"icons\"", "%s"), uit_str(e, N->key));
         }
         if (N->kind == UIT_DIALOG) {    // labels=: one a button, or none
             int nl = 0;

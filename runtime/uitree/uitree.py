@@ -1576,7 +1576,7 @@ SCHEMA = {
                    max="lit", lines="lit", on="action1", cut="action1"),
     "month": dict(_C, year="int", month="int", today="int", prev="action0", next="action0"),
     "toast": dict(_C, text="text", icon="text", sub="text", burst="int", look="lit", key="lit"),
-    "cells": dict(_C, first="int", count="int", cols="int", side="int", gap="int", clear="int", h="int", colors="text", edge="lit",
+    "cells": dict(_C, first="int", count="int", cols="int", side="int", gap="int", clear="int", h="int", colors="lit", edge="lit",
                   on="action0", pick="action0", focus="cond"),
     "stepper": dict(_C, value="text", prev="action0", next="action0", tone="lit", grow="lit", focus="cond"),
     "hints": dict(_C, keys="text", label="text", tail="cond", drop="cond", on="action1"),
@@ -1599,7 +1599,7 @@ SCHEMA = {
     "table": dict(_C, cur="lit", cols="lit", changed="action1", on="action1", empty="text", hint="text", focus="cond",
                   row="int", look="lit"),
     "col": dict(_C, text="text"),
-    "cards": dict(_C, cur="lit", current="lit", w="int", h="int", cols="int", new="action0",
+    "cards": dict(_C, cur="lit", current="lit", w="int", h="int", cols="int", most="int", new="action0",
                   changed="action1", group="lit", pad="int", flow="lit", look="lit", tone="text",
                   label="text", pick="lit"),
     "card": dict(_C, label="text", sub="text", badge="text", label_icon="text", image="image",
@@ -2189,7 +2189,7 @@ def cards(model_name, **p):
     its tile's colour. `cols=` N lays N cards to a row, each as wide as the
     room leaves with `pad=` between them, `h=` tall (three quarters of its
     width with none), and where none has a word the pictures alone;
-    look="icons" lays N tiles as big as the room holds them."""
+    look="icons" with `most=` N lays N tiles as big as the room holds them."""
     if "paint" in p:
         raise UIError("N04", "cards paint= is retired (G9)", where=_caller(),
                       fix="give the rows an image field (image pic) and the card image=.pic")
@@ -2218,8 +2218,8 @@ def toast(text, **p):
 
 def cells(name, **p):
     """A palette's colours as cells, a stop bound to int state `name`, the
-    current colour: `count` of them from `first`, or the ones `colors=`
-    names (MOY64 indices, spaces between: "11 3 12"), `cols` to a row, each
+    current colour: `count` of them from `first`, or in their place the ones
+    `colors=` names (MOY64 indices, each once: "11 3 12"), `cols` to a row, each
     `side` across and `h` tall (a square with none; desk units) less `gap`,
     `edge=True` a border
     round them; in a split's cell, as tall as it holds their rows at most,
