@@ -337,17 +337,21 @@ The approved layout (2026-11-30) is drawn in the theme:
 Junior is touch-first, but it honours a keyboard and a gamepad. Focus rings
 and a hint strip appear after a key or pad press and go at the next touch
 (`junior_rules-keys`). The strip stands along Junior's foot, under the work
-area and the game's column, which give it their room. The focus order:
-1. the rail, top to bottom (the tabs, Undo, Redo);
-2. the page's rows, top to bottom (Rules: whose rules, then each strip tile
-   by tile with its + last, then "+ rule"; Paint: the tools and the mirror,
-   the sprite, the swatches; Map: the level pages, the page; Music: the
-   chords and Hear, the beats, the drums, the instruments);
-3. the tray (Paint's things, Map's stamps);
-4. the game, then Play.
+area and the game's column, which give it their room. The focus moves as
+Junior is drawn (`Junior._step`):
+- the rail (the tabs, Undo, Redo) is a column: ↑ ↓ in it, → out of it onto
+  the page beside it;
+- the page is rows: Rules' whose rules, each strip tile by tile with its +
+  last, then "+ rule"; Paint's tools and mirror, the sprite, the swatches;
+  Map's level pages, the page; Music's chords and Hear, beats, drums and
+  instruments; then the tray. ← → move within a row and ↑ ↓ between rows, to
+  the stop nearest across;
+- past a row's end, ← is the rail and → the game's column, the game over
+  its Play, ↑ ↓ in it.
 
-← → move within a row, ↑ ↓ between rows, ↵ (the pad's A) picks and Esc (B)
-goes back. Where Moy has a hint to give, the strip names it on the more
+↵ (the pad's A) picks and Esc (B) goes back. A picker opens with the focus on
+what is there now, keeps it, and gives it back to its tile, or to the strip's
++ after a new action, so ↵ again adds the next. Where Moy has a hint to give, the strip names it on the more
 key (M, the pad's Y), which follows it as a tap on Moy does and puts the
 ring on the step.
 
@@ -601,8 +605,8 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   eraser on a tile is a `MapEditor` stroke, a thing's stamp a `SceneEditor`
   placement on the level's scene (Moy's stamp moves the level's one start).
   The page is a 24 px grid a drag pans; under the keys a ring is the cell
-  ↵ stamps on, which the arrows move (past the level's top or foot the
-  focus goes on). A new level is no undo step: it can widen the map, which
+  ↵ stamps on, which the arrows move, held ones running to the level's edge
+  (a fresh press there moves the focus on). A new level is no undo step: it can widen the map, which
   moves every cell an earlier step names, so the map's steps go. Wider
   and narrower beside the page set the level's width, the cart's setting
   `screens<n>` (an undo step of Junior's, `JuniorMap.widen`); the first

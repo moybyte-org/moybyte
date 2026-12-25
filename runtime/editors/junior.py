@@ -199,6 +199,9 @@ class Junior:
         self.pick = None            # an open picker: dict(kind, strip, tile, ...)
         self.keys = False           # a key or pad press came last: rings and hints
         self.focus = (0, 0)         # (row, stop) of the focus stops
+        self._home = None           # the target an open picker gives the focus back to
+        self._picking = False       # a picker was open when last drawn
+        self._entered = False       # another tab opened: the keys start on its page
         self.flash = None           # (page, strip, until): what Undo brought back
         self.restarted = 0          # when an edit last restarted the level
         self._press = None          # (target, its rect, when) of a press not yet released
@@ -667,6 +670,7 @@ class Junior:
             self.pick = None
             if self._music is not None and t[1] != "music" and self._music.heard:
                 self._music.quiet()         # Hear's song ends with its page
+            self._entered = self.tab != t[1]
             self.tab = t[1]
             if t[1] == "paint" and not self.tags():
                 self.new_picture(K.THINGS)      # a game with no one in it: draw someone
@@ -854,7 +858,8 @@ class Junior:
         return self.hints.current() is not None or self.hints.challenge(self.level) is not None
 
     def _picked(self, key):
-        """A tile picked in the open picker."""
+        """A tile picked in the open picker; the keys go on at the strip's +
+        after a new rule or action, else at the tile."""
         p = self.pick
         self.pick = None
         if p is None:
@@ -873,6 +878,7 @@ class Junior:
             j = len(self.strips()[i].acts) - 1
         if i is not None:
             self.touched = (pg, i, j if kind != "rule" else -1)
+            self._home = ("add", i, -1) if kind in ("rule", "add") else ("tile", i, j)
 
     def sound_picked(self, n):
         """The Sounds picker's sound `n` (an index of the cart's bank) taken
@@ -903,10 +909,13 @@ class Junior:
         if p["kind"] == "cnum":
             self.edit(R.remove_counter, p["var"])
             return
-        if p["tile"] >= 0 and p["kind"] in ("tile", "num", "snd"):
-            self.edit(R.remove_action, pg, p["strip"], p["tile"])
+        i, j = p["strip"], p["tile"]
+        if j >= 0 and p["kind"] in ("tile", "num", "snd"):
+            self.edit(R.remove_action, pg, i, j)
+            self._home = ("tile", i, j) if j < len(self.strips()[i].acts) else ("add", i, -1)
         else:
-            self.edit(R.remove_rule, pg, p["strip"])
+            self.edit(R.remove_rule, pg, i)
+            self._home = ("tile", i - 1, -1) if i else ("rule", -1, -1)
 
     def _show(self, i):
         """Strip `i` brought into the page's view."""
@@ -1049,9 +1058,9 @@ class Junior:
     # -- the keys ------------------------------------------------------------------
 
     def handle_input(self, i):
-        """The arrows move the focus (left and right in a row, up and down
-        between rows), A or Enter picks, B or Esc goes back, the more key (M,
-        a pad's Y) follows Moy's hint (`follow_hint`)."""
+        """The arrows move the focus (`_step`), on a page's grid its cell
+        (held, it runs on), A or Enter picks, B or Esc goes back, the more
+        key (M, a pad's Y) follows Moy's hint (`follow_hint`)."""
         ak = self._akey
         if ak is not None:
             # A on a stamp: let go it is a tap; held, the drawers to move it to
@@ -1068,6 +1077,8 @@ class Junior:
             return True
         if (i.pressed("y") or getattr(i, "typed", 0) in (0x6D, 0x4D)) and self._hinted():
             self._hint_asked()
+            return True
+        if self.keys and self._grid_keys(i):
             return True
         moved = None
         for name, d in (("left", (0, -1)), ("right", (0, 1)), ("up", (-1, 0)),
@@ -1092,28 +1103,142 @@ class Junior:
             return True
         if not rows:
             return True
-        r, c = self.focus
-        r = min(r, len(rows) - 1)
-        if moved is not None and self.tab == "map" and self.pick is None \
-                and rows[r][min(c, len(rows[r]) - 1)][1] == ("grid",) \
-                and self.mapview().nudge(moved):
-            return True
         if moved is not None:
-            dr, dc = moved
-            if dr:
-                r = max(0, min(len(rows) - 1, r + dr))
-                c = min(c, len(rows[r]) - 1)
-            else:
-                c = max(0, min(len(rows[r]) - 1, c + dc))
-            self.focus = (r, c)
+            self._step(moved[0], moved[1])
             return True
-        c = min(c, len(rows[r]) - 1)
+        r, c = self._at_focus()
         rect, t = rows[r][c]
-        if self.pick is None and t[0] in _CARRIED and t[1] not in K.STAYS:
-            self._akey = (t, _ticks_ms(), rect)
-            return True
+        if self.pick is None:
+            self._home = t              # where a picker it opens gives the focus back
+            if t[0] in _CARRIED and t[1] not in K.STAYS:
+                self._akey = (t, _ticks_ms(), rect)
+                return True
         self.tap(t)
         return True
+
+    # -- the focus -------------------------------------------------------------------
+
+    def _at_focus(self):
+        """The focus, kept on a stop the last draw placed: (row, stop)."""
+        rows = self._rows
+        r = min(self.focus[0], len(rows) - 1)
+        return r, max(0, min(self.focus[1], len(rows[r]) - 1))
+
+    def _on_grid(self):
+        """Whether the focus is on the open page's grid (the Map's)."""
+        if self.pick is not None or self.tab != "map" or not self._rows:
+            return False
+        r, c = self._at_focus()
+        return self._rows[r][c][1] == ("grid",)
+
+    def _grid_keys(self, i):
+        """The arrows on the page's grid: its cell moves, and a held one runs
+        on to the grid's edge. A fresh press past the edge is the focus's."""
+        if not self._on_grid():
+            return False
+        dx = i.steps("right") - i.steps("left")
+        dy = i.steps("down") - i.steps("up")
+        if not (dx or dy):
+            return False
+        if not self._grid().nudge(dy, dx) and (
+                i.pressed("left") or i.pressed("right") or i.pressed("up") or i.pressed("down")):
+            return False
+        self.ws.mark_dirty()
+        return True
+
+    def _step(self, dr, dc):
+        """The focus one stop `dr` down or `dc` right, as the page is drawn:
+        the rail and the game over its Play are columns, up and down in them,
+        left of the page and right of it; the page's rows go up and down, to
+        the stop nearest across, and past a row's end is the column there.
+        An open picker keeps the focus."""
+        rows = self._rows
+        r, c = self._at_focus()
+        last = len(rows) - 1
+        game = last > 0 and self.pick is None and rows[last][0][1][0] in ("game", "play")
+        top = last - 1 if game else last            # the page's last row
+        if self.pick is None and (r == 0 or r > top):
+            if dr:
+                c = max(0, min(len(rows[r]) - 1, c + dr))
+            elif (dc > 0) == (r == 0):
+                r, c = self._beside(1, top, -1 if r else 0)
+        elif dr:
+            if 1 <= r + dr <= top:
+                x = self._focus_rect()
+                x = x[0] + x[2] // 2
+                r += dr
+                c = min(range(len(rows[r])),
+                        key=lambda k: abs(rows[r][k][0][0] + rows[r][k][0][2] // 2 - x))
+        elif 0 <= c + dc < len(rows[r]):
+            c += dc
+        elif self.pick is None:
+            if dc < 0:
+                r, c = 0, self._level_with(rows[0])
+            elif game:
+                r, c = last, self._level_with(rows[last])
+        self.focus = (r, c)
+
+    def _off_by(self, rect):
+        """How far `rect` is above or below the middle of the focus's."""
+        _x, y, _w, h = self._focus_rect()
+        y += h // 2
+        return max(rect[1] - y, y - rect[1] - rect[3], 0)
+
+    def _level_with(self, col):
+        """The stop of column `col` level with the focus."""
+        return min(range(len(col)), key=lambda k: self._off_by(col[k][0]))
+
+    def _beside(self, a, b, end):
+        """(row, stop) of the page's rows `a` to `b` level with the focus,
+        at their first (`end` 0) or last (-1) stop."""
+        rows = self._rows
+        r = min(range(a, b + 1), key=lambda k: self._off_by(rows[k][end][0]))
+        return r, end % len(rows[r])
+
+    def _focus_rect(self):
+        """The focused stop's rect, on a page's grid its cell's."""
+        r, c = self._at_focus()
+        return self._grid().cursor_rect() if self._on_grid() else self._rows[r][c][0]
+
+    def _refocus(self):
+        """After a draw that changed what the keys walk: into a picker as it
+        opens, on what it was opened for (or where Moy's hand points), and
+        back on its tile as it closes; on a page as its tab opens, but where
+        the keys are on the rail."""
+        picking = self.pick is not None
+        was, self._picking = self._picking, picking
+        entered, self._entered = self._entered, False
+        if not self.keys:
+            return
+        if picking and not was:
+            self.focus = (1, 0)
+            if not self._to_spot():
+                self._focus_on(self._current())
+        elif was and not picking:
+            self._focus_on(self._home)
+        elif entered and self.focus[0]:
+            self.focus = (1, 0)
+            self._focus_on(("grid",))
+
+    def _focus_on(self, t):
+        """The focus on target `t`, where a stop has it. Whether one did."""
+        for r, row in enumerate(self._rows):
+            for c, (_rect, got) in enumerate(row):
+                if got == t:
+                    self.focus = (r, c)
+                    return True
+        return False
+
+    def _current(self):
+        """The open picker's target for what is there now."""
+        p = self.pick
+        kind, i, j = p["kind"], p["strip"], p["tile"]
+        if kind in ("num", "cnum"):
+            return ("num", p["cur"])
+        if kind != "tile":
+            return None
+        s = self.strips()[i]
+        return ("pick", s.when if j < 0 else R.action_of(self.program(), s.acts[j]))
 
     # -- drawing -------------------------------------------------------------------
 
@@ -1210,6 +1335,7 @@ class Junior:
             self._picker(cv, th, wx, wy, ww, wh, u)
         if self.carry is not None:
             self._carried(cv, th, u)
+        self._refocus()
         if self._seek:
             self._seek = False
             self._to_spot()
@@ -1226,29 +1352,20 @@ class Junior:
             row.append((r, t))
 
     def _to_spot(self):
-        """The focus on the stop the hint's hand points at."""
+        """The focus on the stop the hint's hand points at. Whether it has
+        one."""
         got = self.hints.pointed()
-        if got is None:
-            return
-        for r, row in enumerate(self._rows):
-            for c, (rect, _t) in enumerate(row):
-                if rect == got[0]:
-                    self.focus = (r, c)
-                    return
+        if got is not None:
+            for r, row in enumerate(self._rows):
+                for c, (rect, _t) in enumerate(row):
+                    if rect == got[0]:
+                        self.focus = (r, c)
+                        return True
+        return False
 
     def _ring(self, cv, th, u):
-        rows = self._rows
-        if not rows:
-            return
-        r, c = self.focus
-        r = min(r, len(rows) - 1)
-        if not rows[r]:
-            return
-        c = min(c, len(rows[r]) - 1)
-        self.focus = (r, c)
-        (x, y, w, h), t = rows[r][c]
-        if t == ("grid",) and self.tab == "map" and self.pick is None:
-            x, y, w, h = self.mapview().cursor_rect()
+        self.focus = self._at_focus()
+        x, y, w, h = self._focus_rect()
         g = 3 * u
         cv.rrect(x - g, y - g, w + 2 * g, h + 2 * g, min(14 * u, h // 4), None, th["accent"], 2 * u)
 

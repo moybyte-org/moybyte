@@ -762,30 +762,55 @@ def test_the_game_takes_the_keys_on_a_tap_and_gives_them_back(junior):
     assert ws.wm.input_holder() == "menu"
 
 
-def test_keys_show_the_ring_and_walk_the_readmes_focus_order(junior):
+def _walk(ws, drv, *names):
+    """The keys pressed one by one; the target the focus rests on."""
+    j = _j(ws)
+    for name in names:
+        drv.press(name)
+        _frames(ws, drv, 2)
+    r, c = j.focus
+    return j._rows[r][c][1]
+
+
+def test_keys_show_the_ring_and_walk_the_page_as_it_is_drawn(junior):
+    """README "Keys and the pad": the rail and the game's column go up and
+    down, left and right of the page's rows; a picker keeps the focus, opens
+    on what is there and gives it back to its tile."""
     ws, drv = junior
     j = _j(ws)
     _jump(ws, drv)
-    drv.press("down")
-    _frames(ws, drv, 2)
-    assert j.keys and j.focus == (0, 0)
-    rows = j._rows
-    assert [t for _r, t in rows[0]][:4] == [("tab", k) for k, _g, _w in __import__(
-        "runtime.junior", fromlist=["TABS"]).TABS]
-    assert [t for _r, t in rows[2]][0] == ("tile", 0, -1) and rows[-1][-1][1] == ("play",)
-    for name in ("down", "down", "down", "right"):
-        drv.press(name)
-        _frames(ws, drv, 2)
-    assert j.focus == (3, 1)
+    assert _walk(ws, drv, "down") == ("tab", "rules") and j.keys, "the first press shows it"
+    assert _walk(ws, drv, "down") == ("tab", "paint")
+    assert _walk(ws, drv, "up", "up", "left") == ("tab", "rules")
+    assert _walk(ws, drv, "right") == ("page", "moy")
+    assert _walk(ws, drv, "up") == ("page", "moy"), "no way onto the rail but left"
+    assert _walk(ws, drv, "down") == ("tile", 0, -1)
+    assert _walk(ws, drv, "down", "right") == ("tile", 1, 0)
     _shot(ws, "rules-keys")
-    drv.press("a")
-    _frames(ws, drv, 2)
-    assert j.pick["kind"] == "num"
-    drv.press("b")
-    _frames(ws, drv, 2)
-    assert j.pick is None
+    assert _walk(ws, drv, "a") == ("num", 3) and j.pick["kind"] == "num"
+    assert _walk(ws, drv, "left", "left", "left", "left") == ("num", 1), "kept in the picker"
+    assert _walk(ws, drv, "b") == ("tile", 1, 0) and j.pick is None
+    # past the row's end the game's column, and back
+    assert _walk(ws, drv, "right", "right") == ("game",)
+    assert _walk(ws, drv, "down", "down") == ("play",)
+    assert _walk(ws, drv, "up") == ("game",)
+    assert _walk(ws, drv, "left")[0] in ("tile", "add", "page")
+    # down the page to its foot, and out by the left
+    assert _walk(ws, drv, *["down"] * 6) == ("rule", -1, -1)
+    assert _walk(ws, drv, "left")[0] in ("tab", "undo")
     _tap(ws, drv, lambda t: t == ("page", "moy"))
     assert not j.keys
+
+
+def test_a_tab_opened_by_its_key_puts_the_keys_on_its_page(junior):
+    ws, drv = junior
+    j = _j(ws)
+    assert _walk(ws, drv, "down", "right") == ("page", "moy")
+    for name in ("paint", "map"):
+        j.step_tab(1)
+        _frames(ws, drv, 2)
+        assert (j.tab, _walk(ws, drv)) == (name, ("grid",))
+    assert _walk(ws, drv, *["left"] * 30) == ("tab", "map"), "past the level's edge, its tab"
 
 
 def test_words_and_grow_to_the_rule_last_touched_and_back_to_junior(junior):
@@ -1355,9 +1380,11 @@ def test_keys_stamp_on_the_page_at_their_cell(jmap):
     _frames(ws, drv, 2)
     assert ("coin", ((cx + 2) * 8, (cy - 1) * 8)) in [
         (a["tag"], (a["x"], a["y"])) for a in _scene_file(ws, 1)]
-    for _ in range(cy - 1):                         # up to the level's top row
-        drv.press("up")
-        _frames(ws, drv, 2)
+    drv.hold("up", True)                            # held, it runs to the level's top row
+    for _ in range(60):
+        drv.frame(DT)
+    drv.hold("up", False)
+    _frames(ws, drv, 2)
     assert m.cursor[1] == 0 and j.focus[0] == 2
     drv.press("up")                                 # and past it: the level pages
     _frames(ws, drv, 2)

@@ -539,19 +539,16 @@ class JuniorMap:
             self.cursor = (self.cam[0] + cols // 2, self.cam[1] + rows // 2)
         return self.cursor
 
-    def nudge(self, d):
-        """An arrow on the page: the keys' cell moved by `d` (rows, columns)
-        and shown. False where it would leave the level up or down, so the
-        focus moves on (to the level pages, to the stamps), and right where
-        wider and narrower stand there."""
+    def nudge(self, dy, dx):
+        """The keys' cell moved by `dy` rows and `dx` columns and shown;
+        False where it already stands at the level's edge."""
         cx, cy = self.cursor_cell()
         w, h = self._wh()
-        nx, ny = cx + d[1], cy + d[0]
-        if not 0 <= ny < h or (nx >= w and self.most() > 1):
+        got = (max(0, min(w - 1, cx + dx)), max(0, min(h - 1, cy + dy)))
+        if got == (cx, cy):
             return False
-        if 0 <= nx < w:
-            self.cursor = (nx, ny)
-            self.show(nx, ny)
+        self.cursor = got
+        self.show(*got)
         return True
 
     def cursor_rect(self):
