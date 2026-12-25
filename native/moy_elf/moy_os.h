@@ -239,11 +239,13 @@ moy_os_proc_t *moy_os_service(const moy_os_module_t *m, const moy_os_caps_t *cap
 // CHANNELS), opened here, on the console's task. A depth of
 // MOY_SCREEN_SLOT_MIXED is such a game's: each frame it presents is palette
 // indices, a palette frame or little-endian RGB565 (moy_screen_slot.h), and
-// the frame call says which.
+// the frame call says which. `snd` and `s` are its sound's sink and stream
+// (NULL, 0: none), there before its thread, whose init may already sound.
+typedef uint32_t (*moy_os_snd_fn)(int s, const uint8_t *pcm, uint32_t n);
 moy_os_proc_t *moy_os_game(const moy_os_module_t *m, const moy_os_caps_t *caps, uint32_t pid,
                            const char *id, int w, int h, int depth, const moy_app_run_t *run,
                            const void *data, size_t n, const char *dir, const char *writable,
-                           size_t wn, char *err, size_t errlen);
+                           size_t wn, moy_os_snd_fn snd, int s, char *err, size_t errlen);
 
 // A GAME'S CHANNELS: what a game built from a compiled cart's source hands the
 // console where its wasm twin's binding would (sdk/src/moycart.c), each row
@@ -258,7 +260,7 @@ moy_os_proc_t *moy_os_game(const moy_os_module_t *m, const moy_os_caps_t *caps, 
 //   moy_os_game_sound drains them into `out`, MOY_OS_SOUND_ROW int32 a verb
 //   (moycore_run.h's AQ row: the op and four words): how many. moy_game_snd(pcm, n)
 //   queues n frames of the cart's stream (SPEC.md 16.9's snd) into the sink
-//   and stream moy_os_game_snd gave the game (the game's own render-ahead
+//   and stream the game was started with, or moy_os_game_snd gave it since (the game's own render-ahead
 //   stream into the speaker, moy_audio_snd.h): how many fitted, with n 0 the room; -1 (ENODEV) with
 //   no sink, where the module drains its stream by the clock as libmoy's
 //   binding does.
@@ -285,7 +287,6 @@ moy_os_proc_t *moy_os_game(const moy_os_module_t *m, const moy_os_caps_t *caps, 
 #define MOY_OS_SOUND_MAX 32             // moycore_run.h's AQ_MAX
 #define MOY_OS_SOUND_ROW 5              // moycore_run.h's AQ_SLOTS
 int moy_os_game_sound(uint32_t pid, int32_t *out, int max);
-typedef uint32_t (*moy_os_snd_fn)(int s, const uint8_t *pcm, uint32_t n);
 int moy_os_game_snd(uint32_t pid, moy_os_snd_fn sink, int s);
 int moy_os_game_pmem(uint32_t pid, int32_t out[256]);
 // On the console's task, once a frame: its screen slot's frame call

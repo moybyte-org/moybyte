@@ -559,7 +559,7 @@ moy_os_proc_t *moy_os_service(const moy_os_module_t *m, const moy_os_caps_t *cap
 moy_os_proc_t *moy_os_game(const moy_os_module_t *m, const moy_os_caps_t *caps, uint32_t pid,
                            const char *id, int w, int h, int depth, const moy_app_run_t *run,
                            const void *data, size_t n, const char *dir, const char *writable,
-                           size_t wn, char *err, size_t errlen) {
+                           size_t wn, moy_os_snd_fn snd, int s, char *err, size_t errlen) {
     if (w <= 0 || h <= 0 || depth < 1 || depth > MOY_SCREEN_SLOT_MIXED) {
         snprintf(err, errlen, "no screen for it");
         if (m->unload != NULL) {
@@ -614,6 +614,8 @@ moy_os_proc_t *moy_os_game(const moy_os_module_t *m, const moy_os_caps_t *caps, 
         return NULL;
     }
     memset(ch, 0, sizeof *ch);
+    ch->snd = snd;                  // before its thread, whose start may sound
+    ch->snd_s = s;
     if (dir != NULL && *dir && moycore_files_open != NULL) {
         ch->files = moycore_files_open(dir, writable, writable != NULL ? wn : 0u);
     }
