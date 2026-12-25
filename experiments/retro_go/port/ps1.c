@@ -41,8 +41,8 @@ void ps1_waited(int64_t since);
 #define STATS_FRAMES 3600
 #endif
 
-static uint16_t g_screens[2][W * H];
-static uint16_t *g_screen = g_screens[0];   // the picture draw() shows
+static uint16_t g_first[W * H];
+static uint16_t *g_screen = g_first;    // the picture draw() shows
 static char g_disc[160] = "rom.cue";
 static int g_ready;
 static uint32_t g_pad;
@@ -316,16 +316,14 @@ static void stretch(uint16_t *screen) {
 // draws them (gpulib's gpu_async.c), on a chip's other core, while the
 // emulator runs on: a frame's picture is a command in that queue too (the
 // core's pl_vout_async), so the thread converts it out of video memory in
-// its place among the drawing, with the core's own conversion, and
-// stretches it here. The emulator waits for the thread only where the core
+// its place among the drawing, into a screen and in one pass (picture). The emulator waits for the thread only where the core
 // does: a read of video memory, a full queue, a third picture asked for
 // with two still to draw.
 //
-// The thread stretches into the screen draw() does not show, and an update
-// takes the newest whole picture for the one it does, so a picture is shown
-// when it is drawn, an update or two after its frame was emulated. Where
-// the core's buffer lies is learnt from the first picture it hands over the
-// emulator's way (video), which stretches what the thread converted before.
+// The thread writes a screen of its own of three and trades it, whole, for
+// the one that waits; an update trades that for the one draw() shows, so a
+// picture is shown when it is drawn, an update or two after its frame was
+// emulated, and neither waits for the other's.
 //
 // The core's waits are condition variables, which the SDK has none of: each
 // is a mutex held empty that the one signal for the one waiter gives (its
@@ -338,6 +336,7 @@ static void stretch(uint16_t *screen) {
 #include "../frontend/pcsxr-threads.h"
 #include "../plugins/gpulib/gpu.h"
 #include "../plugins/gpulib/gpu_async.h"
+#include "../frontend/cspace.h"
 
 static int g_threaded;                  // the pictures come from the thread
 
@@ -446,47 +445,125 @@ void scond_signal(struct scond *c) {
     }
 }
 
-// The core's buffer and the screen not shown are the thread's, but under
-// this lock the emulator's for a moment (video, renderer_take).
-static pthread_mutex_t g_fresh_lock = PTHREAD_MUTEX_INITIALIZER;
-static int g_fresh;                     // the screen not shown holds a newer picture
-static const uint8_t *g_vout;           // the core's buffer, once known
+static uint16_t g_more[2][W * H];
+static uint16_t *g_work = g_more[0];    // the thread's
+static uint16_t *g_next = g_more[1];    // the newest whole picture, where g_fresh says so
+static pthread_mutex_t g_fresh_lock = PTHREAD_MUTEX_INITIALIZER;    // g_next, g_fresh
+static int g_fresh;
+static const uint8_t *g_vout;           // the core's buffer, once video() was given it
 static void (*g_set_mode)(int w, int h, int raw_w, int raw_h, int bpp);
+static void (*g_core_flip)(const void *vram, int vram_offset, int bgr24, int x, int y, int w, int h, int dims_changed);
+static const struct pl_vout_frame *g_asked;     // the picture the thread is at
 
-static void fresh(void) {
-    g_frame = g_vout;
-    stretch(g_screens[g_screen == g_screens[0]]);
-    g_fresh = 1;
+typedef uint32_t __attribute__((may_alias)) pair_t;     // two pixels
+
+// A 15-bit picture out of video memory into `screen`: the pixels the core's
+// conversion and stretch() give, each read and written once, and a row the
+// screen does not show never read. 0, and nothing written: a picture that
+// goes on past video memory's right edge, or is of another kind.
+static int picture(uint16_t *screen, const struct pl_vout_frame *f, const uint8_t *vram, int offset, int bgr24,
+                   int x, int y, int w, int h) {
+    static uint16_t at[W];              // a column's halfword in the picture's row
+    static int of[3], from, to;         // the width, x and w `at` is of; the columns it has
+    const int row = VRAM_STRIDE * 2, fw = f->out_w, fh = f->out_h;
+    if (vram == NULL || bgr24 || f->downscale || fw < 1 || fh < 1 || x < 0 || y < 0 || w < 1 || x + w > fw
+            || offset % row + w * 2 > 2048) {
+        return 0;
+    }
+    int step = row;
+    if (h >= fh * 3 / 2) {              // the core's: an interlaced one's every other row
+        step = 2 * row;
+        h /= 2;
+    }
+    if (of[0] != fw || of[1] != x || of[2] != w) {
+        from = to = 0;
+        for (int c = 0; c < W; c++) {
+            int s = c * fw / W - x;
+            from += s < 0;
+            to += s < w;
+            at[c] = (uint16_t)(s < 0 ? 0 : s);
+        }
+        of[0] = fw, of[1] = x, of[2] = w;
+    }
+    int last = -1;
+    for (int line = 0; line < H; line++) {
+        uint16_t *dst = screen + (size_t)line * W;
+        int from_row = line * fh / H;
+        if (from_row == last) {
+            memcpy(dst, dst - W, W * sizeof *dst);
+            continue;
+        }
+        last = from_row;
+        from_row -= y;
+        if (from_row < 0 || from_row >= h) {
+            memset(dst, 0, W * sizeof *dst);
+            continue;
+        }
+        const uint16_t *src = (const uint16_t *)(vram + (offset + from_row * step) % (512 * row));
+        memset(dst, 0, (size_t)from * sizeof *dst);
+        memset(dst + to, 0, (size_t)(W - to) * sizeof *dst);
+        if (fw == W) {
+            bgr555_to_rgb565(dst + from, src, to - from);
+            continue;
+        }
+        int c = from;
+        for (; c < to && (c & 1); c++) {
+            bgr555_to_rgb565(dst + c, src + at[c], 1);
+        }
+        for (; c + 1 < to; c += 2) {
+            uint32_t p = src[at[c]] | (uint32_t)src[at[c + 1]] << 16;
+            *(pair_t *)(dst + c) = (p & 0x001f001fu) << 11 | (p & 0x03e003e0u) << 1 | (p >> 10 & 0x001f001fu);
+        }
+        if (c < to) {
+            bgr555_to_rgb565(dst + c, src + at[c], 1);
+        }
+    }
+    return 1;
 }
 
-// The thread at a frame's place in its queue: the core's conversion into
-// its own buffer and the stretch.
-static int flip(const struct pl_vout_frame *f) {
-    pthread_mutex_lock(&g_fresh_lock);
-    pl_rearmed_cbs.pl_vout_flip(f->vram, f->vram_offset, f->bgr24, f->x, f->y, f->w, f->h, f->dims_changed);
-    g_fw = (unsigned)f->out_w;
-    g_fh = (unsigned)f->out_h;
-    g_pitch = (size_t)f->out_w * sizeof(uint16_t);
-    if (g_vout != NULL && g_fw != 0 && g_fh != 0) {
-        fresh();
+// The core's pl_vout_flip for the picture asked for: into g_work by
+// picture(), or by the core's conversion into its own buffer, whose edges it
+// blackens only as a picture's place changes, and the stretch.
+static void vout_flip(const void *vram, int offset, int bgr24, int x, int y, int w, int h, int dims_changed) {
+    static int stale;                   // the core's buffer missed a picture
+    if (g_asked == NULL) {
+        g_core_flip(vram, offset, bgr24, x, y, w, h, dims_changed);
+        return;
     }
+    if (picture(g_work, g_asked, vram, offset, bgr24, x, y, w, h)) {
+        stale = 1;
+        return;
+    }
+    g_core_flip(vram, offset, bgr24, x, y, w, h, dims_changed || stale);
+    stale = 0;
+    g_frame = __atomic_load_n(&g_vout, __ATOMIC_ACQUIRE);
+    g_fw = (unsigned)g_asked->out_w;
+    g_fh = (unsigned)g_asked->out_h;
+    g_pitch = (size_t)g_fw * sizeof(uint16_t);
+    if (g_frame != NULL && g_fw != 0 && g_fh != 0) {
+        stretch(g_work);
+    }
+}
+
+// The thread at a frame's place in its queue.
+static int flip(const struct pl_vout_frame *f) {
+    g_asked = f;
+    pl_rearmed_cbs.pl_vout_flip(f->vram, f->vram_offset, f->bgr24, f->x, f->y, f->w, f->h, f->dims_changed);
+    g_asked = NULL;
+    pthread_mutex_lock(&g_fresh_lock);
+    uint16_t *whole = g_work;
+    g_work = g_next;
+    g_next = whole;
+    g_fresh = 1;
     pthread_mutex_unlock(&g_fresh_lock);
     return 0;
 }
 
 static int video_threaded(const void *data) {
-    if (!g_threaded) {
-        return 0;
+    if (g_threaded) {
+        __atomic_store_n(&g_vout, data, __ATOMIC_RELEASE);
     }
-    if (g_vout == NULL) {
-        pthread_mutex_lock(&g_fresh_lock);
-        g_vout = data;
-        if (g_fw != 0 && g_fh != 0) {
-            fresh();
-        }
-        pthread_mutex_unlock(&g_fresh_lock);
-    }
-    return 1;
+    return g_threaded;
 }
 
 static const struct pl_vout_async FLIPS = {flip, NULL, NULL};
@@ -501,6 +578,8 @@ static void set_mode(int w, int h, int raw_w, int raw_h, int bpp) {
 static void renderer_start(void) {
     g_set_mode = pl_rearmed_cbs.pl_vout_set_mode;
     pl_rearmed_cbs.pl_vout_set_mode = set_mode;
+    g_core_flip = pl_rearmed_cbs.pl_vout_flip;
+    pl_rearmed_cbs.pl_vout_flip = vout_flip;
     pl_rearmed_cbs.pl_vout_async = &FLIPS;
 }
 
@@ -509,7 +588,9 @@ static void renderer_take(void) {
     pthread_mutex_lock(&g_fresh_lock);
     if (g_fresh) {
         g_fresh = 0;
-        g_screen = g_screens[g_screen == g_screens[0]];
+        uint16_t *shown = g_screen;
+        g_screen = g_next;
+        g_next = shown;
         g_shown++;
     }
     pthread_mutex_unlock(&g_fresh_lock);
