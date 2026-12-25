@@ -118,7 +118,7 @@ The generic ESP-IDF speed-guide knobs are mostly already set:
 | flash mode | DIO (a board fact — the images we flash are dio) + 120MHz ✅ | QIO ✅ |
 | compiler | `-O2` (PERF) ✅ | `-O2` ✅ |
 | PSRAM | OCT 120MHz ✅ (the owner's bump) | HEX 200MHz ✅ |
-| caches | I 32KB + D 64KB — **max** ✅ | L2 256KB ✅ (#159; 512KB does not boot) |
+| caches | I 32KB + D 64KB — **max** ✅ | L2 256KB ✅ (#159; 512KB: `docs/perf/levers.md`) |
 
 This is *why* the T-Deck's PSRAM bump only "helped a bit" — it was one of the
 last generic knobs. The P4's two "obvious" remaining knobs (`-O3` on the
@@ -540,7 +540,7 @@ happened on glass, in three steps:
 |---|---|---|
 | **triple framebuffer** (`efcf5d1`) | 2026-07-27 | SHIPPED — the DMA fence leaves the drag path, drags 30→42.8fps |
 | **double game canvas** (copy-on-swap, so the deferred composite's fence could go fence-free; `26e1f9f` records the verdict at the defer site) | 2026-07-27 | BUILT, MEASURED, **REVERTED** — windowed Battle City 56→41fps. The fence it retires is ~FREE at this composite size (the DMA finishes inside the input poll), while the swap pays a ~150KB retention memcpy (4–5ms) EVERY quiet frame plus `_drain_pending` collision stalls once the fence-free show backlogs. 56–59 restored on revert |
-| **L2 cache 128→256KB** (#159, `1665425`) | 2026-07-27 | closed the chapter outright: Brick Siege busy 15.5→8.0ms, the whole cart roster at the 60 cap. 512KB does not boot (internal/DMA pool 0x101) |
+| **L2 cache 128→256KB** (#159, `1665425`) | 2026-07-27 | closed the chapter outright: Brick Siege busy 15.5→8.0ms, the whole cart roster at the 60 cap. 512KB aborts at boot in that image (internal/DMA pool 0x101) |
 
 So the target the lever existed to reach was reached by a cache config line.
 Re-open it only with NEW arithmetic — a materially bigger composite would be
