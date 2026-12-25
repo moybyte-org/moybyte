@@ -125,6 +125,12 @@ miss; a method cache keyed by (type, name) is what would remove it.
 - **64-byte dcache lines** (2026-07-03, back to 32 in `1e06abb93`): horizontal
   garbage bands (CPU and GDMA coherency granularity against the PSRAM panel
   flush) and slower interpreter heap access.
+- **128-byte L2 cache lines on a P4** (A/B'd on the Waveshare 2026-11-18, the
+  owner kept 64; the table is on #249): the desk, the window drag and Brick
+  Siege, Star Catcher among the carts got slower, and only Jet Teapot gained
+  more than a millisecond. ESP-Hosted 2.12 also fails every SDIO send at 128,
+  so the radio needs 2.13 first, and the Guition P4's 1600-byte rows are not
+  whole 128-byte lines, so its rotated compositor would need rework.
 - **The GDMA async layer copy against a flush that reads PSRAM** (disabled
   `1e06abb93`, re-enabled under the SRAM-bounce flush `2b07f0ea3`, both
   2026-07-03): it starves the panel's own PSRAM read. It is safe only while the
