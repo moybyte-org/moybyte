@@ -741,10 +741,18 @@ local function announce(to, want_response, ci, request_id, hops)
 end
 
 -- This node's NodeInfo to node `frm` once in QUIET_TICKS (`book` the record
--- of when it was last sent).
+-- of when it was last sent), and to at most NODES_MAX nodes in them: a node's
+-- number is whatever its packet says, so the book has a bound of its own.
 local function announce_to(book, frm, want_response, ci, request_id, hops)
-    local last = book[frm]
-    if last and S.tick - last < QUIET_TICKS then
+    local count = 0
+    for k, last in pairs(book) do
+        if S.tick - last >= QUIET_TICKS then
+            book[k] = nil
+        else
+            count = count + 1
+        end
+    end
+    if book[frm] or count >= NODES_MAX then
         return
     end
     book[frm] = S.tick
@@ -783,12 +791,22 @@ end
 -- The console's notification of a message heard on thread `key`, from node
 -- `id`: one per thread, each new message replacing its last, its action
 -- the thread's key, which the window's moy_action opens. None without the
--- notifications permission (moybyte.notify is nil then).
+-- notifications permission (moybyte.notify is nil then). `noted` holds the
+-- notification of each thread the log has, so KEEP bounds it.
 local noted = {}
 
 local function notify(key, id, payload, where)
     if moybyte.notify == nil then
         return
+    end
+    local threads = {}
+    for _, r in ipairs(S.log) do
+        threads[thread(r)] = true
+    end
+    for k in pairs(noted) do
+        if not threads[k] then
+            noted[k] = nil
+        end
     end
     local n = S.nodes[id] or {}
     local who = n.long or n.short or id

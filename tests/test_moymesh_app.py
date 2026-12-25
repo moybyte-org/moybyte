@@ -1056,6 +1056,72 @@ def test_a_heard_text_is_kept_clipped_and_with_no_control_character(mesh):
     assert len(rec["text"].encode()) == 199     # a 2-byte character is not cut
 
 
+# What the service calls of the console, for a state of its own: a radio that
+# sends at once, keys and ciphers that change nothing.
+CONSOLE = """
+local P, ON, now = {}, {}, 1700000000
+prefs = { get = function(k) return P[k] end, set = function(k, v) P[k] = v end }
+local after, rx, notes = nil, nil, 0
+moybyte = {
+  WARNING = 2, log = function() end, name = function() return "x" end,
+  on = function(n, f) ON[n] = f end, every = function(_, f) TICK = f end,
+  after = function(_, f) after = f end, send = function() end, clock = function() return now end,
+  random = function(n) return string.rep("r", n) end,
+  key_make = function() return string.rep("6b", 32) end,
+  key_public = function() return string.rep("6b", 32) end,
+  key_shared = function() return nil end,
+  aes_ctr = function(_, d) return d:sub(17) end, aes_ccm_open = function() return nil end,
+  notify = function() notes = notes + 1 return notes end,
+  dev_open = function() return 1 end, dev_close = function() end, dev_set = function() return true end,
+  dev_get = function() return -80 end, dev_write = function() SENT = SENT + 1 return true end,
+  dev_read = function() local p = rx rx = nil return p end,
+}
+SENT = 0
+function STEP(ticks)
+  for _ = 1, ticks do
+    now = now + 5
+    TICK()
+    if after then local f = after after = nil f() end
+    ON.lora(nil, 2)
+  end
+end
+function HEAR(first, n, ticks)
+  local c = channel_keys(setup())[1]
+  for i = first, first + n - 1 do
+    rx = header(0xFFFFFFFF, 0x10000000 + i, i, 0x63, c.hash, 0, 0) .. data_encode(1, "hello there", {})
+    ON.lora(nil, 1)
+    STEP(ticks)
+  end
+end
+"""
+
+
+def test_the_service_holds_no_more_for_a_thousand_nodes_than_for_forty():
+    """A packet's sender is whatever number it says: what the service keeps of
+    each has a ceiling, in memory and in the NodeInfo it answers with."""
+    codec = _Codec()
+    try:
+        def lua(src):
+            assert codec.run.exec(src) is None, src
+
+        def held():
+            return codec.run._d.hl_heap_bytes(codec.run._r)     # after a full collect
+        lua(CONSOLE)
+        lua("moy_start() STEP(2) HEAR(0, 100, 1)")
+        full = held()
+        lua("HEAR(100, 1000, 1)")
+        assert held() < full + 4096
+        lua("STEP(130) SENT = 0 HEAR(5000, 60, 0)")
+        assert codec("SENT") == 40                              # NODES_MAX in QUIET_TICKS
+        lua("STEP(130) SENT = 0 HEAR(6000, 10, 0)")
+        assert codec("SENT") == 10                              # and again once they are over
+        before = held()
+        lua("STEP(3000)")
+        assert held() < before + 4096                           # its tick keeps nothing
+    finally:
+        codec.close()
+
+
 def test_the_manifest_asks_for_the_radio_and_names_its_service():
     with open(os.path.join(CART, "manifest.json")) as f:
         man = json.load(f)
