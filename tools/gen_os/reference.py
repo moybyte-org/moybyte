@@ -109,8 +109,7 @@ WORLD_IMPORTS = {"remove_actor": "world_remove", "move_actor": "world_move", "dr
 def world_facts():
     cv = _runtime("cart_verbs")
     have = _extensions()["moybyte.world"]
-    names = list(cv.WORLD_VERBS) + ["world." + n for n in cv.WORLD_TABLE] + [
-        "touching", "move_actor", "remove_actor", "load_scene", "draw_scene"]
+    names = list(cv.WORLD_VERBS) + ["world." + n for n in cv.WORLD_TABLE] + ["load_scene"]
     names.remove("world")
     out = {}
     for n in names:

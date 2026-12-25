@@ -189,8 +189,7 @@ def test_device_spr_is_sheet_indexed_and_accepts_image():
     api = _device_make_api()(StubCanvas(), StubInput(), {}, sheet)
     api["spr"](3, 100, 60)                  # 1x1 sheet tile -> auto-batch via spr_tile (#63)
     assert tiles[-1] == (3, 100, 60, -1, 1, 0)
-    # Image now lives in device_canvas (make_api exposes it in the cart ns).
-    api["spr"](api["Image"].from_ascii(["#"], {"#": 7}), 8, 9, scale=4)  # Image -> immediate spr
+    api["spr"](api["image"](["#"], {"#": 7}), 8, 9, scale=4)  # Image -> immediate spr
     assert calls[-1] == (1, 1, 8, 9, 4, 0)
     # Multi-tile span (#30): spr(n, x, y, w=2, h=2) blits a 16x16 image from the
     # sheet immediately (the device path, so host == device for larger sprites).

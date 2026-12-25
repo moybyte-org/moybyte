@@ -144,9 +144,9 @@ MOY_EXPORT("_init") void init(void);
 MOY_EXPORT("_update") void update(float dt);
 MOY_EXPORT("_draw") void draw(void);
 MOY_EXPORT("_par") void par_item(int32_t i, int32_t arg);
-// A row of the game's own on the console's pause card (moybyte/app.h's
-// moybyte_menuitem), chosen: the run is given back and hears the row's index
-// before its next update. The native module's adapter calls it for the
+// A row of the game's own on the console's pause card (moy_menuitem, below),
+// chosen: the run is given back and hears the row's index before
+// its next update. The native module's adapter calls it for the
 // console's message `moy_menu`; a wasm module reads that message itself
 // (moybyte_on, moybyte_recv).
 MOY_EXPORT("moy_menu") void moy_menu(int32_t index);

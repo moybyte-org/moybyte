@@ -519,3 +519,25 @@ def test_check_says_when_a_game_misses_the_kernels_front(tmp_path, tier):
     _manifest(cart, add)
     front = _front(cli.check_cart(cart)[1])
     assert front and all("(permission)" in w for w in front), front
+
+
+@pytest.mark.parametrize("tier", ["python", "lua"])
+def test_the_event_world_s_verbs_want_its_extension(tmp_path, tier):
+    cart = _new(tmp_path, "old_" + tier, tier=tier, typ="game")
+    with open(os.path.join(cart, "main.py" if tier == "python" else "main.lua"), "a") as f:
+        f.write("\nadd_actor('a', 1, 2, 3)\ntouching(1, 2)\ndraw_scene()\n")
+
+    def said():
+        return sorted(e for e in cli.check_cart(cart)[0] if "in the event world" in e)
+    want = said()
+    assert [e.split(" is ")[0].split()[-1] for e in want] == ["add_actor", "draw_scene", "touching"], want
+    assert "spawn(kind, x, y)" in want[0] and all("moybyte.world" in e for e in want)
+    _manifest(cart, lambda m: m.update(extensions=["moybyte.world"]))
+    assert [e.split(" is ")[0].split()[-1] for e in said()] == ["add_actor"]
+
+
+@pytest.mark.parametrize("said", ["NameError: name 'spawn' isn't defined",
+                                  "cart:3: attempt to call a nil value (global 'draw_scene')"])
+def test_a_run_that_wants_the_world_is_told_so(said):
+    from runtime.moy_store_base import gone_text
+    assert "moybyte.world" in gone_text(said)

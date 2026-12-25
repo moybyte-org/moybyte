@@ -220,7 +220,6 @@ def _verbs():
     images = files = run = None
     owner = "cart"
     tile_flags = None
-    _world = None
     _spr_entry = None
     _prouter = _held = _pressed = None
     proto = None           # the namespace every launch copies (`bind`)
@@ -232,7 +231,6 @@ def _verbs():
                            # Invalidated when the sheet's gen counter changes (a paint
                            # edit), so a live sprite edit shows fresh art.
     _cache_gen = [None]
-    _rot_cache = {}        # (tile, degrees) -> a rotated sprite (draw_scene)
     # The names a launch re-points in the namespace: the canvas's verbs (its
     # bound methods, made again only when the canvas changed) and the audio
     # session's.
@@ -645,83 +643,21 @@ def _verbs():
         # The connected player count (>=1) so a cart can offer a 2P/co-op mode.
         return _prouter.count() if _prouter is not None else 1
 
-    def _rot_sprite(_tile, _deg):
-        # A cached rotated copy of a sheet sprite (1-degree buckets, #85/#93
-        # all-around rotation). rotate_indices fills the exposed corners with
-        # -1, which spr always skips, so rotation keeps clean transparent edges.
-        if sheet is None:
-            return None
-        _key = (_tile, int(_deg) % 360)
-        _im = _rot_cache.get(_key)
-        if _im is None:
-            _base = sheet.tile_image(_tile, -1)
-            if _base is None:
-                return None
-            # widgets is not leaf-weight, and only a rotation needs it.
-            from widgets import rotate_indices
-            _rp, _rw, _rh = rotate_indices(
-                _base.pix, _base.w, _base.h, _deg, _base.transparent)
-            _t = _base.transparent if _base.transparent is not None else -1
-            _im = Image(_rw, _rh, _rp, _t)
-            _rot_cache[_key] = _im
-        return _im
-
-    def draw_scene():
-        # #85/#93 Looks + rotation (Scratch rotation styles): hide / size /
-        # direction (all-around=rotate, left-right=flip, none) / say. An actor
-        # with no `dir` draws as placed (the common case, unchanged).
-        for _a in _world.actors():
-            _f = _a.flags
-            if _f.get("hidden"):
-                continue
-            _sc = _f.get("size", 100) // 100
-            if _sc < 1:
-                _sc = 1
-            _dir = _f.get("dir")
-            if _dir is None:
-                _spr_entry(_a.tile, _a.x, _a.y, -1, _sc, _a.flip)
-            else:
-                _style = _f.get("rot", "all")
-                if _style == "none":
-                    _spr_entry(_a.tile, _a.x, _a.y, -1, _sc, _a.flip)
-                elif _style == "leftright":
-                    _spr_entry(_a.tile, _a.x, _a.y, -1, _sc,
-                               1 if (_dir % 360) > 180 else 0)
-                else:                             # "all" around: rotate to heading
-                    _im = _rot_sprite(_a.tile, _dir - 90)
-                    if _im is None:
-                        _spr_entry(_a.tile, _a.x, _a.y, -1, _sc, _a.flip)
-                    else:
-                        _cx = _a.x + 4 * _sc      # centre the (larger) rotated
-                        _cy = _a.y + 4 * _sc      # sprite on the 8x8 actor's centre
-                        canvas.spr(_im, _cx - (_im.w * _sc) // 2,
-                                   _cy - (_im.h * _sc) // 2, _sc)
-            _sy = _f.get("say")
-            if _sy:
-                _t = str(_sy)[:10]
-                _bw = len(_t) * 8 + 4
-                _by = _a.y - 11 if _a.y >= 11 else _a.y + 9
-                canvas.rect(_a.x, _by, _bw, 10, 7)      # white bubble
-                canvas.rectb(_a.x, _by, _bw, 10, 0)     # black outline
-                canvas.print(_t, _a.x + 2, _by + 1, 0)  # black text
-
     def bind(canvas_, input_=None, config_=None, sheet_=None, audio_=None,
              tilemap_=None, pmem_=None, images_=None, scenes=None,
              gpio=None, flags=None, owner_="cart", run_=None,
              files_=None):
         nonlocal canvas, input, config, sheet, audio, tilemap, pmem, images
-        nonlocal files, run, owner, tile_flags, _world, _spr_entry
+        nonlocal files, run, owner, tile_flags, _spr_entry
         nonlocal _prouter, _held, _pressed, proto
         _img_cache.clear()
         tile_cache.clear()
-        _rot_cache.clear()
         _cache_gen[0] = None
         _bg[0] = None
         for i in range(5):
             _touch_last[i] = None
         config, sheet, audio, tilemap, pmem = config_, sheet_, audio_, tilemap_, pmem_
         images, files, owner = images_, files_, owner_
-        _world = None
         if canvas_ is None:
             # The run's end (`release_api`): nothing of its world stays reachable
             # from here, and its canvas only where the run keeps it.
@@ -838,22 +774,9 @@ def _verbs():
         if scenes is not None:
             ns["scene"] = scenes.scene
             ns["load_scene"] = scenes.load_scene
-            # Actor-aware helpers (#109 / #85 Section 8): the live mutable actor world +
-            # its verbs, the cart-API mirror of the actor blocks. The world + logic are
-            # shared (widgets.SceneWorld); only draw_scene is here because it draws --
-            # through the native spr entry when the canvas has one. The world resets
-            # per run via scenes.reset() (Player.start).
-            _world = scenes.world()
-            # The scene texts themselves, for a Lua run that parses and draws
-            # them in C (lua_ext.put_scenes; not a verb, like _moy_cfg).
+            # The scene texts themselves, for a Lua run that parses them in C
+            # (lua_ext.put_scenes; not a verb, like _moy_cfg).
             ns["_moy_scenes"] = scenes
-            ns["actors"] = _world.actors
-            ns["touching"] = _world.touching
-            ns["move_actor"] = _world.move
-            ns["move_actor_to"] = _world.move_to
-            ns["remove_actor"] = _world.remove
-            ns["add_actor"] = _world.add
-            ns["draw_scene"] = draw_scene
         return ns
 
     return bind

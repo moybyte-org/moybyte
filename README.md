@@ -135,27 +135,26 @@ py -3 -m venv .venv
 
 A cart is a folder (`manifest.json` + `main.py` + `config.json`, plus optional
 sprites, tilemap and sounds). There are no imports; the verbs are globals. The
-things in a game are actors the cart makes with `add_actor(tag, tile, x, y)`,
-and an actor keeps any field you give it, so a cart needs no `global`:
+things in a game are actors: `world.kind` says what a kind of them is, `spawn`
+makes one, the console moves it by its `vx` and `vy`, and `stage` keeps the
+game's own, so a cart needs no `global`:
 
 ```python
 # a tiny cart: move a ball with the D-pad
-def _init():
-    ball = add_actor("ball", 0, W // 2, H // 2)
-    ball.speed = 120             # pixels a second, kept on the actor
+world.kind("ball")
 
-def _update(dt):                 # dt in seconds
-    ball = actors("ball")[0]
-    step = ball.speed * dt
-    if btn("left"):  move_actor(ball, -step, 0)
-    if btn("right"): move_actor(ball, step, 0)
-    if btn("up"):    move_actor(ball, 0, -step)
-    if btn("down"):  move_actor(ball, 0, step)
+def _init():
+    stage.ball = spawn("ball", W // 2, H // 2)
+
+def _update(dt):
+    ball = stage.ball            # 120 pixels a second
+    ball.vx = 120 * (btn("right") - btn("left"))
+    ball.vy = 120 * (btn("down") - btn("up"))
 
 def _draw():
     cls(col("dark_blue"))
-    ball = actors("ball")[0]
-    circ(int(ball.x), int(ball.y), 6, col("yellow"))
+    ball = stage.ball
+    circ(ball.x, ball.y, 6, col("yellow"))
     print("MOVE ME", 8, 8, col("white"))
 ```
 
@@ -165,7 +164,8 @@ and this `manifest.json`, then run
 once whether to open a Python cart, which can reach the whole console.
 
 ```json
-{"format": "moy-1", "id": "me.ball", "title": "Ball", "runtime": "python", "main": "main.py"}
+{"format": "moy-1", "id": "me.ball", "title": "Ball", "runtime": "python", "main": "main.py",
+ "fps": 30, "extensions": ["moybyte.world"], "moybyte": {"type": "game"}}
 ```
 
 `docs/handbook/first_game.md` builds a whole game this way, step by step.

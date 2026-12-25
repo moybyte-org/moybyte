@@ -527,7 +527,7 @@ class MoycoreRun:
                 raise RuntimeError(err)
             world = ns.get("_moy_world")
             if world is not None:
-                # The 2D event world's verbs over the prelude's actor world
+                # The 2D event world's verbs, over the prelude's scene rows
                 # (native/moycore/moycore_world.h).
                 err = _moycore.world2d(world)
                 if err:

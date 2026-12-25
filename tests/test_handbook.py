@@ -14,7 +14,7 @@ import pytest
 from runtime import host_app, host_canvas
 from runtime import handbook_book as hb
 from runtime import handbook_source
-from ws_helpers import build_ws_with_cart, no_unlock_banner
+from ws_helpers import build_ws_with_cart, hb_world, no_unlock_banner
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -39,9 +39,11 @@ CARTS = [(pid, i, st) for pid, i, st in CODE if st.get("cart")]
 
 def test_every_verb_of_the_api_doc_has_a_page_and_the_parts_their_pages():
     api = (ROOT / "docs" / "api_reference.md").read_text()
-    names = [v["name"] for v in handbook_source.verbs(api)]
+    said = {p["title"] for p in handbook_source.pages(
+        (ROOT / "docs" / "handbook" / "verbs.md").read_text(), "verbs")}
+    names = [v["name"] for v in handbook_source.verbs(api) if not v["world"] or v["name"] in said]
     assert BOOK.pages("verbs") == ["v." + n for n in names]
-    for name in ("cls", "spr", "btn", "sfx", "pmem", "_update"):
+    for name in ("cls", "spr", "btn", "sfx", "pmem", "_update", "world.kind", "spawn"):
         assert name in names
     assert [BOOK.title(p) for p in BOOK.pages("first")] == [
         "Draw a hero", "Build a room", "Make it move", "Coins and a sound", "Win the game"]
@@ -164,8 +166,8 @@ def test_the_frozen_module_is_the_book():
 def test_the_first_game_keeps_its_state_in_actors_and_never_says_global():
     """The starter's pattern (moy_carts.NEW_TEMPLATE, owner 2026-12-16): the
     game's things are actors its _init makes, so no chapter's code writes a
-    module-level name. Once the hero walks, every chapter's game makes it
-    with add_actor and draws through draw_scene, not a spr call per thing."""
+    module-level name. Once the hero walks, every chapter's game spawns it
+    and draws through draw_scene, not a spr call per thing."""
     import ast
     for pid in BOOK.pages("first"):
         for st in BOOK.body(pid)["s"]:
@@ -174,10 +176,11 @@ def test_the_first_game_keeps_its_state_in_actors_and_never_says_global():
                 continue
             tree = ast.parse(code)
             assert not [n for n in ast.walk(tree) if isinstance(n, (ast.Global, ast.ClassDef))], pid
-            top = [n for n in tree.body if not isinstance(n, ast.FunctionDef)]
+            top = [n for n in tree.body if not isinstance(n, ast.FunctionDef)
+                   and not (isinstance(n, ast.Expr) and ast.unparse(n).startswith("world.kind("))]
             assert not top, (pid, "a name at the top of the code")
             if pid in ("move", "sound", "play"):
-                assert "add_actor(" in code and "draw_scene()" in code, pid
+                assert "spawn(" in code and "draw_scene()" in code, pid
                 assert "spr(" not in code, pid
 
 
@@ -225,7 +228,7 @@ def test_a_stage_prints_in_the_carts_font_whatever_font_the_shell_installed(tmp_
     cv = host_canvas.make_canvas(320, 240)
     st = [st for st in BOOK.body("sound")["s"] if st.get("c")][-1]
     assert "print(" in st["c"]
-    build_ws_with_cart(tmp_path, st["c"], title="Shell", type="game")
+    build_ws_with_cart(tmp_path, st["c"], title="Shell", type="game", **hb_world(st["c"]))
     px = host_canvas.indices_of(hb.run(cv, st["c"], st["f"], BOOK))    # strict: a stray colour raises
     assert len(set(px)) > 2
 
@@ -240,7 +243,7 @@ def test_a_picture_is_the_same_every_time():
 
 @pytest.mark.parametrize("pid,i,st", CARTS, ids=["%s.%d" % (p, i) for p, i, _s in CARTS])
 def test_every_chapters_game_plays_as_a_cart(tmp_path, pid, i, st):
-    ws = build_ws_with_cart(tmp_path, st["c"], title="Chapter", type="game")
+    ws = build_ws_with_cart(tmp_path, st["c"], title="Chapter", type="game", **hb_world(st["c"]))
     for _ in range(10):
         ws.frame(DT)
     assert ws.cart_error is None, ws.cart_error

@@ -1,15 +1,13 @@
 """Block projects made before the event world was (docs/moy_cart_api.md, "The
 event world"). `tests/fixtures/blocks_classic/` holds main.py files as the
-compiler of then made them, over the classic actor verbs: those of two seed
+compiler of then made them, over actor verbs no cart has now: those of two seed
 carts, and of `fish`, a program of the blocks for things (its blocks and scenes
 are the .json beside).
 
-Such a cart runs untouched, and its program saved again in Blocks compiles to
-the world with the same play: the same variables, the same things in the same
-places and the same picture, frame for frame."""
+Run off the shelf such a cart says what to do; opened in the Editor its code is
+made again and it plays."""
 
 import json
-import random
 import shutil
 from pathlib import Path
 
@@ -69,76 +67,65 @@ def opened(path):
     return ws
 
 
-def picture(ws):
-    cv = ws.run.canvas
-    return bytes(cv._buf[:cv.w * 2 * min(cv.h, 180)])       # above the console's toast
+def made_with(path):
+    man = json.loads((Path(path) / "manifest.json").read_text())
+    return WORLD in man.get("extensions", ()), (Path(path) / "main.py").read_text()
 
 
-def look(ws, names):
-    if ws.run.player.world is None:
-        rows = ws.ns["actors"]()
-    else:
-        tags = {r.tag for r in ws.ns["scene"]()} | {"bubble"}
-        rows = [a for t in tags for a in things(ws, t)]
-    return ({n: ws.ns[n] for n in names},
-            sorted((a.tag, a.tile, round(a.x, 1), round(a.y, 1)) for a in rows), picture(ws))
-
-
-KEYS = ((), ("right",), ("right", "a"), ("left",), ("up",), ("a",), (), ("right", "b"), ("down",))
-
-
-def played(path, frames=600):
-    """What the project at `path` shows each frame of a play of keys and taps."""
-    ws = opened(path)
-    r = random.Random(7)
-    ws.ns["rnd"] = lambda n=1.0: r.random() * n
-    names = ws.cart["blocks"].get("vars", [])
-    frame = stepper(ws, ws.cart["fps"] or 30)
-    keys = random.Random(3)
-    held, out = (), []
-    for i in range(frames):
-        if i % 25 == 0:
-            held = keys.choice(KEYS)
-        tap = None
-        if i % 40 == 39:
-            tap = keys.randrange(0, ws.run.canvas.w), keys.randrange(0, ws.run.canvas.h)
-        frame(1, held, tap)
-        out.append(look(ws, names))
-    return out
-
-
-@pytest.mark.parametrize("name", SEEDS + ("fish",))
-def test_an_old_project_plays_the_same_made_again_for_the_world(tmp_path, name):
-    path = project(tmp_path, name)
-    was = played(path)
-    cart = store.load(path)
-    assert WORLD not in cart["extensions"]
-    assert store.save_blocks(cart, cart["blocks"]) == (store.SAVE_OK, "")
-    assert WORLD in store.load(path)["extensions"]
-    now = played(path)
-    for i, (a, b) in enumerate(zip(was, now)):
-        assert a[0] == b[0], i
-        assert a[1] == b[1], i
-        assert a[2] == b[2], i
-    assert len({repr(a[:2]) for a in was}) > 20, "nothing happened in the play"
-
-
-def test_the_manifest_follows_the_code_over_blocks_saves_undo_and_redo(tmp_path):
-    """An old project opened in the Editor: nothing changes until its blocks are
-    saved, which makes it a cart of the world; an undo to code of before takes
-    the extension away again, and a redo gives it back. The game runs at each."""
-    path = project(tmp_path, "coin_quest")
+def edited(path):
+    """The project at `path`, opened in the Editor."""
     ws = host_app.build_workstation(str(Path(path).parent))
     cart = next(c for c in ws.carts.all if c.get("path") == path)
     ws.launcher.items = [cart]
     ws.launcher.sel = 0
     ws.open_in_editor()
+    return ws
+
+
+@pytest.mark.parametrize("name", SEEDS + ("fish",))
+def test_an_old_project_says_what_to_do_and_plays_once_the_editor_opened_it(tmp_path, name):
+    path = project(tmp_path, name)
+    ws = host_app.build_workstation(str(Path(path).parent))
+    open_cart(ws, "Old")
+    ws.frame(1 / 30)
+    assert "is gone: " in ws.cart_error and "opens in the Editor" in ws.cart_error, ws.cart_error
+    assert made_with(path) == (False, (OLD / (name + ".py")).read_text())
+
+    ws = edited(path)
+    world, src = made_with(path)
+    assert world and src == ws.cart["src"] and blocks.in_world(src) and not ws.cart.get("graduated")
+    assert src == blocks.compile_blocks(ws.cart["blocks"])
+    ws = opened(path)
+    rows = ws.ns["scene"]()
+    assert rows and {a.tag for a in rows} <= {a.tag for r in rows for a in things(ws, r.tag)}
+    before = bytes(ws.run.canvas._buf)
+    stepper(ws, 30)(30, ("right",), (160, 120))
+    assert ws.cart_error is None, ws.cart_error
+    assert bytes(ws.run.canvas._buf) != before
+
+
+def test_a_changed_old_project_is_left_as_it_is(tmp_path):
+    """Code changed by hand since the blocks made it is its owner's."""
+    path = project(tmp_path, "coin_quest")
+    was = (Path(path) / "main.py").read_text() + "mine = 1\n"
+    (Path(path) / "main.py").write_text(was)
+    ws = edited(path)
+    assert made_with(path) == (False, was) and ws.cart.get("graduated")
+
+
+def test_the_manifest_follows_the_code_over_blocks_saves_undo_and_redo(tmp_path):
+    """Blocks with no things, then with some: the save makes it a cart of the
+    world, an undo to the code of before takes the extension away again, and
+    a redo gives it back. The game runs at each."""
+    carts = str(tmp_path / "carts")
+    store.ensure_dirs(carts)
+    path = store.create("Old", carts, src="", type="game")["path"]
+    assert store.save_blocks(store.load(path), blocks.empty_program()) == (store.SAVE_OK, "")
+    ws = edited(path)
 
     def is_world():
-        man = json.loads((Path(path) / "manifest.json").read_text())
         in_ram = WORLD in ws.cart["extensions"]
-        assert in_ram == (WORLD in man.get("extensions", ()))
-        assert in_ram == blocks.in_world(ws.cart["src"])
+        assert in_ram == made_with(path)[0] == blocks.in_world(ws.cart["src"])
         assert not ws.cart.get("graduated")
         ws.start()
         ws.frame(1 / 30)
@@ -156,16 +143,14 @@ def test_the_manifest_follows_the_code_over_blocks_saves_undo_and_redo(tmp_path)
     assert not is_world()
     ws.text.open_blocks()
     ws.frame(1 / 30)                    # the tab left behind commits here
+    ws.block_ui.blocks_ed.program["scripts"].append(
+        blocks.make_block("on_draw", children=[blocks.make_block("draw_scene")]))
     assert ws.block_ui.save_blocks() is True, ws.block_ui.blk_status
     assert is_world()
     restyle("# mine again\n")
     assert is_world()
     assert ws.history.undo() is True and not is_world()
     assert ws.history.redo() is True and is_world()
-    # and off the shelf, whose entry was read before
-    ws.home.go_home()
-    open_cart(ws, "Old")
-    assert ws.cart_error is None and ws.run.player.world is not None
 
 
 def test_a_program_with_nothing_in_it_is_no_cart_of_the_world(tmp_path):
@@ -206,29 +191,12 @@ CROWD = {"vars": ["n"], "scripts": [
                           children=[blocks.make_block("remove_actor")])])]},
         {"tag": "hero", "scripts": [blocks.make_block("on_update", children=[
             blocks.make_block("move_actor_by", {"dx": 1, "dy": 0})])]}]}
-OLD_CROWD = """n = 0
-
-def _update(dt):
-    global n
-    for coin in actors("coin"):
-        n += 1
-        if touching(coin, "hero"):
-            remove_actor(coin)
-    for hero in actors("hero"):
-        move_actor(hero, 1, 0)
-
-def _draw():
-    cls(col("black"))
-    draw_scene()
-"""
-
-
 def crowded(tmp_path, rows):
     carts = str(tmp_path / "carts")
     store.ensure_dirs(carts)
-    path = store.create("Old", carts, src=OLD_CROWD, type="game", format="moy-1", fps=30,
+    path = store.create("Old", carts, src="", type="game", format="moy-1", fps=30,
                         scenes={"main": json.dumps(crowd(rows))})["path"]
-    (Path(path) / "blocks.json").write_text(json.dumps(dict(CROWD, made=blocks.made_digest(OLD_CROWD))))
+    (Path(path) / "blocks.json").write_text(json.dumps(CROWD))
     return path
 
 
@@ -237,16 +205,16 @@ def holds(path):
     return man["moybyte"].get("world", {}).get("actors")
 
 
-def test_an_old_project_with_300_things_plays_the_same(tmp_path):
-    """The classic verbs drew a scene of any size, a world holds 256 things
-    unless its manifest says more: a save says so where a scene needs it."""
+def test_a_project_with_300_things_plays(tmp_path):
+    """A world holds 256 things unless its manifest says more: a save says so
+    where a scene needs it."""
     path = crowded(tmp_path, 300)
-    was = played(path, 60)
     cart = store.load(path)
     assert store.save_blocks(cart, cart["blocks"]) == (store.SAVE_OK, "")
     assert holds(path) == 300
-    now = played(path, 60)
-    assert was == now and was[-1][0]["n"] > 10000
+    ws = opened(path)
+    stepper(ws, 30)(60)
+    assert ws.cart_error is None and ws.ns["n"] > 10000
 
 
 def test_a_save_says_how_many_things_the_world_holds(tmp_path):

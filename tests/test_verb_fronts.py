@@ -44,7 +44,7 @@ class V(object):
         self.name = name
 
 
-L, IMG, A = V("L"), V("IMG"), V("A")
+L, IMG = V("L"), V("IMG")
 SCRIPTS = ("python", "lua")         # a step of these fronts alone
 
 
@@ -188,24 +188,14 @@ STEPS = [
     ("a painted background stands", [("rect", 100, 0, 20, 20, 7)], SCRIPTS),
     ("no background", [("background",)], SCRIPTS),
     ("no background stands", [("rect", 0, 30, 20, 20, 7)], SCRIPTS),
-    ("actors", [("actors",), let(A, "add_actor", "bug", 2, 50.7, -3.5), ("actors", "bug"), ("actors", "hero"),
-                ("move_actor", A, 1.5, -2), ("actors", "bug"), ("touching", A, "hero"), ("touching", A, "none"),
-                ("move_actor_to", A, 12, 22), ("touching", A, "hero"), ("draw_scene",), ("scene",),
-                ("remove_actor", A), ("remove_actor", A), ("actors",)], SCRIPTS),
-    ("load_scene starts the actors again", [("remove_actor", A), ("load_scene", "two"), ("actors",),
-                                            ("draw_scene",), ("load_scene", "one"), ("actors",)], SCRIPTS),
 ]
 
 # What a front has not, and why. No step runs a verb on a front it names.
 _NO_FN = "a function crosses no wasm import"
-_CLASSIC = "a compiled cart's live actors are its own arrays"
 ABSENT = {
     "col": {"wasm": "a compiled cart writes the index"},
     "W": {"wasm": "the canvas is the manifest's (SPEC.md 16.3)"},
     "H": {"wasm": "the canvas is the manifest's (SPEC.md 16.3)"},
-    "actors": {"wasm": _CLASSIC}, "touching": {"wasm": _CLASSIC}, "move_actor": {"wasm": _CLASSIC},
-    "move_actor_to": {"wasm": _CLASSIC}, "remove_actor": {"wasm": _CLASSIC},
-    "add_actor": {"wasm": _CLASSIC}, "draw_scene": {"wasm": _CLASSIC},
 }
 
 # A verb with no step: a run of its own, a permission or a second console, and

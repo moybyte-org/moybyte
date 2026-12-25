@@ -107,7 +107,7 @@ def test_the_api_is_frozen_at_level_24_with_the_image_verbs():
     """Level 1 is the API before the image verbs; level 2 adds them, and
     the game table holds them, so neither moves without a bump; level 3
     adds the OS row moy_present_lut; level 4 the text editor's look="ring";
-    level 5 a prose text view's links (links=, on=); level 6 add_actor;
+    level 5 a prose text view's links (links=, on=); level 6 add_actor, gone since level 24;
     level 7 sfx's offset and length (format level 3, the OS row
     moy_game_sfx); level 8 the UI tree's additions for the Blocks editor;
     level 9 the manifest's read_only; level 10 the reserved names; level 11 takes="cells"; level 12 the manifest's modules;
@@ -125,7 +125,7 @@ def test_the_api_is_frozen_at_level_24_with_the_image_verbs():
     assert "modules" in moy_store_base.VENDOR_FIELDS
     assert api_level.format_table() == 6
     game = api_level.game_table()
-    assert {"add_actor", "menuitem"} <= set(game["verbs"])
+    assert "menuitem" in game["verbs"]
     assert game["image_draws"] == ["spr", "sspr"]
     assert ["image_sspr", "(iiiiiiiiiii)"] in game["extensions"]["moybyte.images"]
     before = dict(game, image_draws=[], extensions=dict(game["extensions"], **{
@@ -217,12 +217,12 @@ def test_a_reserved_name_is_pinned_and_nothing_else_takes_it():
 def test_the_world_is_a_table_of_its_own():
     """A world cart's names are in no table a plain cart sees, and one more
     moves the fingerprint."""
-    from runtime.cart_verbs import CART_VERBS, WORLD_DROPS
+    from runtime.cart_verbs import CART_VERBS
     from runtime.player import SUPPORTED_EXTENSIONS
     w = api_level.world_table()
     assert w["extension"] in SUPPORTED_EXTENSIONS
     assert "world" in moy_store_base.VENDOR_FIELDS
-    assert not (set(w["verbs"]) - {"world"}) & set(CART_VERBS) and set(WORLD_DROPS) < set(CART_VERBS)
+    assert not (set(w["verbs"]) - {"world"}) & set(CART_VERBS)
     assert {"x", "vx", "live"} < set(w["fields"]) and {"body", "leave"} < set(w["props"])
     assert w["events"] == ["bump", "land", "leave", "press", "receive", "start", "timer", "touch", "untouch"]
     assert api_level.fingerprint(_tables_with("world", dict(w, table=w["table"] + ["warp"]))) \
@@ -338,11 +338,8 @@ def _cart(tmp_path, files, api=None):
     ({"src/main.c": "void draw(void) { image_sspr(h, 0, 0, 8, 8, 0, 0, 8, 8, -1, 0); }\n"}, 2),
     ({"src/main.c": "void draw(void) { image_spr(h, 0, 0); }\n"}, 1),
     ({"main.wasm": _wasm_importing(("moybyte.images", "image_sspr"))}, 2),
-    ({"main.py": "def _init():\n    add_actor('hero', 1, 8, 8)\n"}, 6),
-    ({"main.lua": "function _init() add_actor('hero', 1, 8, 8) end\n"}, 6),
     ({"main.py": "def _init():\n    menuitem(1, 'Reset', _init)\n"}, 21),
     ({"p8.lua": "function menuitem(i, l, f) end\n", "main.lua": "menuitem(1, 'x')\n"}, 1),
-    ({"main.lua": "local w = {}\nfunction w.add_actor(t) end\nw.add_actor(1)\n"}, 1),
     ({"main.wasm": _wasm_importing(("moybyte.images", "image_spr")),
       "src/main.c": "image_sspr\n"}, 1),
     ({"main.wasm": _wasm_importing(("moy", "sfx_part"))}, 7),

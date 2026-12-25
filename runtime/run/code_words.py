@@ -6,7 +6,7 @@ text view shows is coloured wherever it is drawn, before the Editor or the
 mode table (text_modes.py) loads; the Code tab reads its classes from here."""
 
 import ui_draw as _ui_draw
-from cart_verbs import CART_VERBS as _CART_VERBS
+from cart_verbs import CART_VERBS as _CART_VERBS, WORLD_VERBS as _WORLD_VERBS
 
 _HL_TEXT = 6        # light_grey -- identifiers, operators, punctuation (default)
 _HL_KEYWORD = 12    # blue
@@ -28,7 +28,7 @@ _HL_LUA_KEYWORDS = (
 )
 # Cart-API verbs + the common builtins a kid actually types.
 #
-# The verb half is DERIVED (runtime/run/cart_verbs.CART_VERBS, pinned against
+# The verb half is DERIVED (runtime/run/cart_verbs' two lists, CART_VERBS pinned against
 # make_api's real namespace by a test) rather than retyped. It used to be a
 # hand-kept copy under a comment reading "keep roughly in sync with make_api";
 # it had drifted to 37 names against make_api's 62, and still highlighted
@@ -41,7 +41,7 @@ _HL_LANG_BUILTINS = (
     "abs", "min", "max", "sin", "cos", "range", "len", "int", "str", "float",
     "round", "sqrt", "bool",
 )
-_HL_BUILTINS = tuple(_CART_VERBS) + _HL_LANG_BUILTINS
+_HL_BUILTINS = _CART_VERBS + _WORLD_VERBS + _HL_LANG_BUILTINS
 # The classes in the text view's tone order (moy_ui_text.h's MOY_UI_TT_*), and
 # each language's words in it: the builtins, then the keywords over them.
 _HL_CLASSES = (_HL_TEXT, _HL_KEYWORD, _HL_STRING, _HL_NUMBER, _HL_COMMENT, _HL_BUILTIN)

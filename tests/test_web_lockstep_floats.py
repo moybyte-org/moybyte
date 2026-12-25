@@ -34,7 +34,7 @@ getcontext().prec = 200
 
 ROOT = unix_mp.ROOT
 DIST = ROOT / "firmware" / "web_runner" / "dist"
-CARTS = ("brick_siege", "harpoon_pop")     # the second as it was in the classic verbs
+CARTS = ("brick_siege", "harpoon_pop")     # the second as it was before the event world
 FRAMES = 900                      # thirty seconds of a match at its 30 Hz
 SINGLE = 'print("single", 16777217.0 == 16777216.0)\n'
 

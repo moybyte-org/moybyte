@@ -29,7 +29,7 @@ same shape as runtime/run/lua_ext.py, and it is staged to the boards by the same
 shared denylist).
 
 This is the CART's vocabulary, not the console's -- the capability-gated names
-are included (the pins, the #85 scene/actor verbs), because a
+are included (the pins, the #85 scene verbs), because a
 name that MIGHT be injected must still be highlighted and must still be
 reserved. A name here that a given run does not inject costs nothing in either
 consumer.
@@ -62,10 +62,8 @@ CART_VERBS = (
     "read", "write", "erase", "list_files",
     # Capability-gated: physical pins (#9), on a host that has them
     "pin_write", "pin_read",
-    # Capability-gated: scenes + the actor world (#85 / #109)
-    "scene", "load_scene", "draw_scene",
-    "actors", "touching", "move_actor", "move_actor_to", "remove_actor",
-    "add_actor",
+    # Capability-gated: scenes (#85)
+    "scene", "load_scene",
 )
 
 # The verbs that also draw an Image, given as their first argument
@@ -82,12 +80,10 @@ RESERVED_VERBS = ()
 
 # A cart that requires the extension `moybyte.world` (docs/moy_cart_api.md,
 # "The event world") gets these beside the verbs above, on the Python and the
-# Lua tier alike: four bare names and one table. No other cart sees them.
-# `touching`, `move_actor`, `remove_actor`, `load_scene` and `draw_scene` are
-# then the world's, and WORLD_DROPS, whose work the world has its own way of
-# doing, are no names at all.
-WORLD_VERBS = ("on", "spawn", "send", "stage", "world")
+# Lua tier alike, and `load_scene` is then the world's. No other cart has them
+# (moy_store_base.gone_text says so to one that names them).
+WORLD_VERBS = ("on", "spawn", "send", "stage", "world",
+               "touching", "move_actor", "remove_actor", "draw_scene")
 WORLD_TABLE = ("kind", "each", "count", "nearest", "within", "cast", "solid", "top", "on_floor",
                "turn", "forward", "face", "after", "every", "pause", "step",
                "reset", "log", "boxes")
-WORLD_DROPS = ("actors", "move_actor_to", "add_actor")

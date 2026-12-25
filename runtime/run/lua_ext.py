@@ -498,11 +498,10 @@ LIBMOY_VERBS = frozenset((
 # wrappers of libmoy's pair.
 #
 # The placement verbs (#214) are the prelude's Lua over the run's C
-# (moycore_scene.h): scene()/load_scene()/actors() answer a LIST of row
-# tables, and draw_scene draws them. A trampoline registered over any of them
-# would replace the prelude's. In a cart that requires `moybyte.world` the
-# event world's C verbs replace some of them after the prelude
-# (moycore_world.h).
+# (moycore_scene.h): scene()/load_scene() answer a LIST of row tables. A
+# trampoline registered over either would replace the prelude's. In a cart
+# that requires `moybyte.world` the event world's load_scene replaces the
+# prelude's after it (moycore_world.h).
 #
 # libmoy installs make_layer/draw_layer as CORE since moy-spec b9dbba1
 # (2026-08-19): they stopped being SPEC.md 10 extensions because a verb that
@@ -513,9 +512,7 @@ LIBMOY_VERBS = frozenset((
 # not an oversight: a moybyte cart never sees the degrading form.
 NOT_REGISTRABLE = frozenset((
     "make_layer", "draw_layer", "image",   # object-valued: prelude + handles
-    "scene", "load_scene", "actors",       # rows of actors: prelude + C
-    "touching", "move_actor", "move_actor_to", "remove_actor", "draw_scene",
-    "add_actor",
+    "scene", "load_scene",                 # rows of actors: prelude + C
     "open_editor",                         # an editor handle: prelude + handles
     "_minimise", "_restore", "moy_action", "moy_open",   # the state's own (LUA_EVENTS)
 ))
@@ -641,26 +638,19 @@ do
 end
 
 do
-  -- The placement API (#85/#109) for Lua carts, #214. A scene row is a plain
+  -- The placement API (#85) for Lua carts, #214. A scene row is a plain
   -- table -- a.tag / a.tile / a.x / a.y / a.flip / a.flags, the same names the
   -- Python rows carry. The scene texts are the run's, parsed in C
-  -- (native/moycore/moycore_scene.h's __scene_rows), and the live world is
-  -- these tables: actors()/touching()/move_actor()/remove_actor()/add_actor()
-  -- are Lua over it and draw_scene() is C over it, so no row crosses into
+  -- (native/moycore/moycore_scene.h's __scene_rows), so no row crosses into
   -- Python.
   --
-  -- The rules are widgets.Scenes' and SceneWorld's: scene(name) answers a
-  -- named scene's rows without switching the active one, each scene parsed
-  -- once a run and its rows shared (a fresh sequence each call); the world is
-  -- copies of the ACTIVE scene's rows, made at its first use and again after
-  -- each load_scene. A run holds at
-  -- most 256 live actors (docs/history/kernel_cartpath_2026-10.md §9 decision 5).
-  local scene_names, scene_rows, draw_rows = __scene_names, __scene_rows, __draw_scene
-  __scene_names, __scene_rows, __draw_scene = nil, nil, nil
-  local floor, tremove, type, pairs = math.floor, table.remove, type, pairs
+  -- The rules are widgets.Scenes': scene(name) answers a named scene's rows
+  -- without switching the active one, each scene parsed once a run and its
+  -- rows shared (a fresh sequence each call).
+  local scene_names, scene_rows = __scene_names, __scene_rows
+  __scene_names, __scene_rows = nil, nil
   local setmetatable, tostring, error = setmetatable, tostring, error
-  -- A row takes any field a cart gives it (hero.vy = 0), as a Python Actor
-  -- does; reading one never set is an error, as Python's AttributeError is.
+  -- Reading a field a row has not is an error, as Python's AttributeError is.
   -- __index runs only for an absent key, so a row's own fields cost nothing.
   local ROW = { __index = function(_, k)
     error("actor has no field '" .. tostring(k) .. "'", 2)
@@ -681,15 +671,9 @@ do
     return got
   end
 
-  local function snapshot(src, tag)
-    local out, n = {}, 0
-    for i = 1, #src do
-      local r = src[i]
-      if tag == nil or r.tag == tag then
-        n = n + 1
-        out[n] = r
-      end
-    end
+  local function snapshot(src)
+    local out = {}
+    for i = 1, #src do out[i] = src[i] end
     return out
   end
 
@@ -700,97 +684,14 @@ do
     return snapshot(rows(n))
   end
 
-  local live = nil
-
   function load_scene(name)
     if name ~= nil and known[name] then
       active = name
-      live = nil
       return snapshot(rows(name))
     end
     return {}
   end
 
-  local function world()
-    if live == nil then
-      local src = active ~= nil and rows(active) or {}
-      if #src > 256 then
-        error("actors: the scene holds " .. #src .. " actors, past a run's 256", 3)
-      end
-      live = {}
-      for i = 1, #src do
-        local r = src[i]
-        local fl = {}
-        if type(r.flags) == "table" then
-          for k, v in pairs(r.flags) do fl[k] = v end
-        end
-        live[i] = setmetatable({ tag = r.tag, tile = r.tile, x = r.x, y = r.y,
-                                 flip = r.flip, flags = fl }, ROW)
-      end
-    end
-    return live
-  end
-
-  function actors(tag)
-    return snapshot(world(), tag)
-  end
-
-  local function overlap(a, b)
-    return a.x < b.x + 8 and b.x < a.x + 8 and a.y < b.y + 8 and b.y < a.y + 8
-  end
-
-  function touching(a, b)
-    if a == nil then return false end
-    if type(b) == "table" then return overlap(a, b) end
-    local w = world()
-    for i = 1, #w do
-      local o = w[i]
-      if o ~= a and o.tag == b and overlap(a, o) then return true end
-    end
-    return false
-  end
-
-  -- int() truncates toward zero, as SceneWorld's move does.
-  local function itrunc(v)
-    if v >= 0 then return floor(v) end
-    return -floor(-v)
-  end
-
-  function move_actor(a, dx, dy)
-    if a == nil then return end
-    a.x, a.y = itrunc(a.x + dx), itrunc(a.y + dy)
-  end
-
-  function move_actor_to(a, x, y)
-    if a == nil then return end
-    a.x, a.y = itrunc(x), itrunc(y)
-  end
-
-  function remove_actor(a)
-    if a == nil then return end
-    local w = world()
-    for i = 1, #w do
-      if w[i] == a then
-        tremove(w, i)
-        return
-      end
-    end
-  end
-
-  function add_actor(tag, tile, x, y)
-    local w = world()
-    if #w >= 256 then
-      error("add_actor: a run holds at most 256 live actors", 2)
-    end
-    local a = setmetatable({ tag = tostring(tag), tile = itrunc(tile),
-                             x = itrunc(x), y = itrunc(y), flip = 0, flags = {} }, ROW)
-    w[#w + 1] = a
-    return a
-  end
-
-  function draw_scene()
-    draw_rows(world())
-  end
 end
 """
 

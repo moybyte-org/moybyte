@@ -108,12 +108,13 @@ WBITS = 10
 SECTIONS = ("The shape of a cart", "Drawing", "Sprites, sheets & tilemaps",
             "Scroll layers", "Scenes", "Input", "Multiplayer", "Pins",
             "Audio", "State & utility")
-# Nor the verbs only a cart that requires the event world has: a page each
-# would offer them to every game, so The Event World (docs/handbook/cheats.md)
-# names them all.
-SKIP_SUBS = ("Moybyte-side verbs", "The event world (`moybyte.world`)")
+SKIP_SUBS = ("Moybyte-side verbs",)
+# The event world's verbs, a page each for those docs/handbook/verbs.md names;
+# The Event World (docs/handbook/cheats.md) has them all.
+WORLD_SUB = "The event world (`moybyte.world`)"
 GROUP = {"The shape of a cart": "Lifecycle", "Sprites, sheets & tilemaps": "Sprites and maps",
-         "State & utility": "State and utility", "Files": "Files"}
+         "State & utility": "State and utility", "Files": "Files",
+         "The event world": "Actors"}
 
 _CODE = re.compile(r"`([^`]+)`")
 # A link in a page's words, [words](#id), and the marks the prose view draws
@@ -324,10 +325,12 @@ def verbs(text):
             words = plain(cells[1]).capitalize() + ". " + plain(cells[2]).capitalize() + "."
         name = names[0]
         v = by.get(name)
+        if v is not None and sub == WORLD_SUB:
+            continue                # load_scene: its page is Scenes'
         if v is None:
             grp = GROUP.get(sub.split(" (")[0] if sub else "", None) or GROUP.get(sec, sec)
             v = by[name] = {"name": name, "group": grp, "sigs": [],
-                            "words": [], "also": []}
+                            "words": [], "also": [], "world": sub == WORLD_SUB}
             out.append(v)
         v["sigs"].extend(c for c in codes if _NAME.match(c.strip()))
         v["words"].append(words)
@@ -649,11 +652,15 @@ def verb_pages(api_text, ex_text, profile=None):
     # Group map for default "See also" chips when verbs.md does not list explicit ones.
     by_group = {}
     for v in vs:
+        if v["world"] and v["name"] not in ex:
+            continue
         by_group.setdefault(v["group"], []).append("v." + v["name"])
     out = []
     for v in vs:
         step = {"h": "\n".join(v["sigs"]), "p": " ".join(v["words"])}
         e = ex.get(v["name"])
+        if e is None and v["world"]:
+            continue
         also = list(v["also"])
         if e is not None:
             also.extend(a for a in e.get("also", "").split(",") if a and a not in also)

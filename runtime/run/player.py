@@ -61,7 +61,6 @@ from players import (BYE_STOPPED as _BYE_STOPPED, mask_of as _netplay_mask,
                      world_text as _world_text)
 from cart_api import cart_buttons as _cart_buttons
 from cart_api import release_api, make_run_api
-from cart_verbs import WORLD_DROPS
 import os_log as _os_log
 import devices as _devices
 import moybyte as _moybyte
@@ -127,7 +126,7 @@ WORLD_EXT = "moybyte.world"  # a cart that has the 2D event world
 SUPPORTED_EXTENSIONS = (
     "layers",             # CORE now (SPEC.md 6): make_layer/draw_layer/background
     "viewport",           # CORE now (SPEC.md 6): view(w, h)
-    "moybyte.scenes",     # #85/#109: scene/load_scene + the actor world
+    "moybyte.scenes",     # #85: scene/load_scene
     "moybyte.images",     # #63: image(name) / Image paint-image assets
     "moybyte.app",        # #224: a compiled app's role imports (native/moy_app/moy_app_wasm.h)
     "moybyte.uitree",     # the UI tree API, Lua (runtime/run/uitree.lua)
@@ -1871,7 +1870,7 @@ class Player(PlayerDiag):
                 if WORLD_EXT in (cart.get("extensions") or ()):
                     import world2d
                     self.world = w = world2d.WorldRun(self, cart)
-                    w.namespace(ns, WORLD_DROPS)
+                    w.namespace(ns)
                     _moybyte._ENTER[self.pid] = w.entry()
             elif rt in ("lua", "wasm") and WORLD_EXT in (cart.get("extensions") or ()):
                 import world2d

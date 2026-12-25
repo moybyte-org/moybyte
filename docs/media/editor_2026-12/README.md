@@ -563,7 +563,7 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   whose actors (its Moy, the start; its flag, the goal; its coins and
   spikes) stand in the map's nth canvas-sized screen, as many to a row of
   screens as the 128-cell map holds (`JuniorMap.origin`). The starter restarts a
-  level by going to its scene again (`load_scene` starts the actor world
+  level by going to its scene again (`load_scene` starts the world
   afresh, so the coins come back) and goes on while the next level's scene
   has actors, so a level added on the Map is reachable.
 - **The level the frame plays** is Junior's: the run starts on it through
@@ -589,7 +589,7 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   ring; a solid thing's stamp wears Ground's firm edge.
 - **Moy's hints and the stars** (`runtime/editors/junior_hints.py`) read
   the run Junior hosts, never the cart: the program's `level`, the hero's
-  actor in the run's world (`SceneWorld.first`) and the game's held keys.
+  actor in the run's world (`WorldRun.each`) and the game's held keys.
   The challenges are the Junior field's; the bubble beside the corner Moy
   draws a hint's pictures, whose page first, and the hand points at the
   next of Junior's own targets on its path, a step on a page only while

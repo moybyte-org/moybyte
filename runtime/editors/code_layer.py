@@ -299,8 +299,8 @@ class CodeLayer(Layer):
         first list: the names it took rank higher here."""
         if self._complete is None:
             import code_complete
-            from cart_verbs import CART_VERBS
-            self._complete = code_complete.Engine(CART_VERBS)
+            from cart_verbs import CART_VERBS, WORLD_VERBS
+            self._complete = code_complete.Engine(CART_VERBS + WORLD_VERBS)
         return self._complete
 
     WARM_MS = 25                  # how often the wake warms the engine

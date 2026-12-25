@@ -30,16 +30,16 @@ def _step(ws, n, keys=()):
 
 
 def test_the_readme_cart_plays_and_its_ball_moves(tmp_path):
-    from ws_helpers import build_ws_with_cart
+    from ws_helpers import build_ws_with_cart, hb_world
     src = _readme_block("python")
     assert "global" not in src
-    ws = build_ws_with_cart(tmp_path, src, title="Ball", type="game")
+    ws = build_ws_with_cart(tmp_path, src, title="Ball", type="game", **hb_world(src))
     _step(ws, 3)
-    ball = ws.ns["actors"]("ball")[0]
+    ball = ws.ns["stage"].ball
     x0, y0 = ball.x, ball.y
     _step(ws, 15, keys=("right",))
     _step(ws, 15, keys=("up",))
-    ball = ws.ns["actors"]("ball")[0]
+    ball = ws.ns["stage"].ball
     assert ball.x > x0 and ball.y < y0, (x0, y0, ball.x, ball.y)
 
 

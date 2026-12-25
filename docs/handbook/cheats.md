@@ -55,7 +55,7 @@ See [Make it move](#move) for a side-by-side Blocks and Python example.
 <!-- id=cheat.world example_cart=moybyte.star_catcher -->
 
 ### For a game with a world
-A game can hand its things to the console, which moves them and says what happened. The game asks for that in its manifest.json, with `"extensions": ["moybyte.world"]` and an `"fps"` of 30 or 60. A game made in the *Blocks* tab has it already when it has things in it. In a game that does not ask, none of the names on this page work.
+A game hands its things to the console, which moves them and says what happened. A new game does, and so does one with things in its *Blocks* tab. Any other game asks for it in its manifest.json, with `"extensions": ["moybyte.world"]` and an `"fps"` of 30 or 60. In a game that does not ask, none of the names on this page work.
 
 ### The loop
 Your game goes round and round, 30 or 60 times a second:

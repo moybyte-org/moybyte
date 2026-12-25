@@ -116,28 +116,13 @@ A layer has these verbs as its own methods, drawn into it: `camera`, `circ`, `ci
 |---|---|---|---|---|---|
 | `scene()` | the ACTIVE scene's actors — a list of read-only rows with `.tag` (the kind your code branches on), `.tile` (sheet index), `.x`/`.y` (world-space), `.flip`, `.flags` (a dict of extras). Missing/empty scene → `[]` (Lua: an empty table) | all | — | 1 | `for a in scene(): print(a.tag, a.x, a.y, 7)` |
 | `scene(name)` | a named scene's actors, WITHOUT switching the active one | all | — | 1 | `boss = scene("level2")` |
-| `load_scene(name)` | switch the active scene (e.g. `level2`) and return its actors; the actor world starts afresh from it, so loading the same scene again brings back what the run removed (a level's coins on a restart). Resets to the default on the next run. Unknown name → `[]`, the active scene and the world unchanged | all | — | 1 | `load_scene("level2")` |
-
-### The actor world
-
-<!-- names: game -->
-| call | does | in | needs | since | example |
-|---|---|---|---|---|---|
-| `actors()` | a snapshot list of every live actor (mutable `.tag`/`.tile`/`.x`/`.y`/`.flip`) | Python, Lua | — | 1 | `left = len(actors())` |
-| `actors(tag)` | just the live actors whose `.tag == tag`. It's a **snapshot**, so you can `remove_actor` while looping over it without skipping anyone | Python, Lua | — | 1 | `for a in actors("coin"): a.y += 1` |
-| `touching(a, b)` | `True` if actor `a` overlaps `b` (an 8×8-box AABB). `b` is another actor OR a tag string — a tag tests `a` against any *other* live actor of that tag | Python, Lua | — | 1 | `touching(hero, "coin")` |
-| `move_actor(a, dx, dy)` | nudge actor `a` by `(dx, dy)` world pixels | Python, Lua | — | 1 | `move_actor(hero, 2, 0)` |
-| `move_actor_to(a, x, y)` | place actor `a` at world `(x, y)` | Python, Lua | — | 1 | `move_actor_to(hero, 40, 80)` |
-| `remove_actor(a)` | take actor `a` out of the world (a collected coin, a dead enemy) | Python, Lua | — | 1 | `remove_actor(hero)` |
-| `add_actor(tag, tile, x, y)` | a new live actor of `tag` drawing sheet tile `tile` at world `(x, y)`, answered so you can keep it (`.flip` 0, no `.flags`). It joins the end of the list, so it draws after every other actor. A run holds at most 256 live actors; one more is an error | Python, Lua | — | 6 | `hero = add_actor("hero", 1, 40, 80)` |
-| `draw_scene()` | draw every remaining actor at its position with `spr` (list order = z-order, `.flip` respected) | Python, Lua | — | 1 | `draw_scene()` |
+| `load_scene(name)` | switch the active scene (e.g. `level2`) and return its actors. Resets to the default on the next run. Unknown name → `[]`, the active scene unchanged. In a game of the event world it spawns the rows instead (below) | all | — | 1 | `load_scene("level2")` |
 
 ### The event world (`moybyte.world`)
 
 For a game whose manifest requires the extension `moybyte.world`
-(`moy_cart_api.md`, The event world). There `actors`, `move_actor_to` and
-`add_actor` are no names, and `remove_actor`, `move_actor`, `touching`,
-`load_scene` and `draw_scene` are these.
+(`moy_cart_api.md`, The event world), and for no other: it is the one way the
+console keeps a game's actors, and a cart without it keeps its own.
 
 <!-- names: world -->
 | call | does | in | needs | since | example |

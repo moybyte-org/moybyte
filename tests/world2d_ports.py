@@ -1,7 +1,7 @@
 """The event world's carts as whole folders, for the checks on the host
 (tests/test_world2d.py, tests/test_world_games.py) and on a board
 (tests/glass/test_world2d.py): the seed games of the world, each beside the
-game it was in the classic verbs, Star Catcher's twin in Lua, and the parity
+game it was with its own lists of things, Star Catcher's twin in Lua, and the parity
 cart in either language."""
 
 import json
@@ -10,9 +10,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures"
-# a seed game of the world: its classic main.py, and that one's manifest's rate
+# a seed game of the world: its main.py before it, and that one's manifest's rate
 CLASSICS = {
-    "coin_quest": (FIXTURES / "blocks_classic" / "coin_quest.py", 30),
     "star_catcher": (FIXTURES / "world2d" / "classic" / "star_catcher.py", "free"),
     "harpoon_pop": (FIXTURES / "world2d" / "classic" / "harpoon_pop.py", "free"),
 }
@@ -36,7 +35,7 @@ def _seed(name, dest, title):
 
 
 def classic(name, dest):
-    """Seed game `name` as it was in the classic verbs, "Classic ..." under
+    """Seed game `name` as it was before the world, "Classic ..." under
     `dest`; answers its folder."""
     main, fps = CLASSICS[name]
     out, man = _seed(name, dest, "Classic " + seed_title(name))

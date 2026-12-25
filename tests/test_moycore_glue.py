@@ -607,7 +607,6 @@ def make_ns(**extra):
         "cls": lambda *a: None,
         "rnd": lambda *a: None,
         "scene": lambda *a: log.append(("scene",) + a),
-        "draw_scene": lambda *a: log.append(("draw_scene",) + a),
         "text": lambda *a: log.append(("text",) + a),
         "make_layer": lambda w, h: FakeLayer(w, h, log),
         "draw_layer": lambda lay, cx, cy: log.append(("draw_layer", lay, cx, cy)),
@@ -948,7 +947,7 @@ def test_a_moybyte_verb_nobody_remembered_is_registered_anyway(w):
     # ...and the placement verbs are not among them: they are the prelude's
     # Lua over the run's C (#214, moycore_scene.h).
     assert "scene" not in w.core.registered
-    assert "draw_scene" not in w.core.registered
+    assert "load_scene" not in w.core.registered
 
 
 def test_libmoys_own_verbs_are_never_shadowed_by_a_trampoline(w):
@@ -1068,7 +1067,7 @@ def test_every_handle_the_prelude_consumes_is_registered(w):
 
 
 def test_the_scene_texts_go_to_the_run_in_order_before_the_prelude(w):
-    """The run parses and draws the scenes in C (moycore_scene.h), so the
+    """The run parses the scenes in C (moycore_scene.h), so the
     texts -- the live Scenes object's, unsaved Editor placement included --
     go over once, in the cart's order (the first is the default active one),
     and the placement verbs are never trampolines."""
@@ -1082,8 +1081,7 @@ def test_the_scene_texts_go_to_the_run_in_order_before_the_prelude(w):
                     ("scene_put", "one", '[{"tag": "live"}]')]
     verbs = w.core.verbs()
     assert verbs.index("scene_put") < verbs.index("exec")
-    for name in ("scene", "load_scene", "actors", "touching", "move_actor",
-                 "move_actor_to", "remove_actor", "draw_scene"):
+    for name in ("scene", "load_scene"):
         assert name not in w.core.registered, name
 
 

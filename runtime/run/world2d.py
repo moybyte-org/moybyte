@@ -112,9 +112,8 @@ class WorldRun:
 
     # -- the cart's names
 
-    def namespace(self, ns, drops):
-        """The world's names into the cart's namespace `ns`, those of `drops`
-        (cart_verbs.WORLD_DROPS) out of it."""
+    def namespace(self, ns):
+        """The world's names into the cart's namespace `ns`."""
         t = _Names()
         for k in ("kind", "each", "count", "nearest", "within", "cast", "solid", "top", "on_floor", "turn",
                   "forward", "face", "after", "every", "pause", "step", "reset"):
@@ -132,8 +131,6 @@ class WorldRun:
         ns["remove_actor"] = _mw.remove
         ns["load_scene"] = self.load_scene
         ns["draw_scene"] = self.draw_scene
-        for k in drops:
-            ns.pop(k, None)
         self._btnp = ns["btnp"]
         self._players = ns["players"]
         self._level()

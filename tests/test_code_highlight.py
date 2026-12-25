@@ -8,7 +8,7 @@ test_safe_edit drives it (host_app + a hand-authored cart).
 from runtime import host_app  # noqa: F401  -- registers the `editors_*` aliases console.py needs
 from runtime.code_layer import _HL_TEXT, _HL_KEYWORD, _HL_STRING, _HL_NUMBER, _HL_COMMENT, _HL_BUILTIN
 from text_twin import _highlight    # the C's oracle (tests/test_text_view.py)
-from ws_helpers import build_ws_with_cart
+from ws_helpers import build_ws_with_cart, hb_world
 
 
 # -- the tokenizer ----------------------------------------------------------
@@ -223,20 +223,19 @@ def test_the_starter_cart_plays_clean_and_keeps_its_state_in_actors(tmp_path):
     from runtime import moy_carts
     src = moy_carts.NEW_TEMPLATE["src"]
     assert "global" not in src
-    ws = _make_ws_with_cart(tmp_path, src)
+    ws = build_ws_with_cart(tmp_path, src, type="game", **hb_world(src))
     for _ in range(5):
         ws.frame(1 / 30)
     assert ws.cart_error is None
     ns = ws.run.player.ns
-    actors = ns["actors"]
-    assert [a.tag for a in actors()] == ["star"] * 5 + ["dot"]
-    dot = actors("dot")[0]
+    world, dot = ns["world"], ns["stage"].dot
+    assert world.count("star") == 5 and world.count("dot") == 1
     at = iter([v for x in range(0, ns["W"] - 32, 7) for y in range(0, ns["H"] - 40, 7)
                for v in (x, y)])
     ns["rnd"] = lambda n: next(at)
     for _ in range(200):                # five spots a call, over the whole canvas
         ns["stars"]()
-        for star in actors("star"):
+        for star in world.each("star"):
             assert not ns["touching"](star, dot), (star.x, star.y)
             ns["remove_actor"](star)
 

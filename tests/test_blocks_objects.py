@@ -12,7 +12,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 from runtime import blocks as B                      # noqa: E402
-from runtime import widgets                          # noqa: E402
 from runtime.editors_block import BlockEditor        # noqa: E402
 from blocks_helpers import blocks_run                # noqa: E402
 from ws_helpers import things                        # noqa: E402
@@ -164,103 +163,6 @@ def test_motion_depth_compiles_and_runs(tmp_path):
     frame()
     ball = things(ws, "ball")[0]
     assert ball.x == 105 and ball.y == 100           # dir 90 (right) -> +5 x
-
-
-# -- looks (a cart without the world: the classic draw_scene) --------------------------------
-
-def _rec_api(scene_rows):
-    from runtime import host_app, host_canvas, input as inp
-    from runtime.moy_image import Image
-    host_canvas.install()
-    from device_canvas import DeviceCanvas
-    calls = []
-
-    class Rec(DeviceCanvas):
-        # A real canvas with the draw verbs recorded: draw_scene's dispatch is
-        # what is under test, not its pixels. Built over a HostCompositor so it
-        # is the same class the console runs, one layer of overrides thick.
-        def __init__(self, w, h):
-            DeviceCanvas.__init__(self, host_canvas.HostCompositor(w, h))
-
-        def spr_tile(self, sheet, n, x, y, ck, scale, flip):
-            calls.append(("spr", n, scale, flip))
-
-        def spr(self, img, x, y, scale=1, flip=0):
-            calls.append(("rotspr", getattr(img, "w", 0), getattr(img, "h", 0)))
-
-        def rect(self, *a):
-            calls.append(("rect",) + a)
-
-        def rectb(self, *a):
-            calls.append(("rectb",) + a)
-
-        def print(self, *a, **k):
-            calls.append(("print",) + a)
-
-    class Sheet:
-        TILE = 8
-        count = 16
-
-        def tile_image(self, n, transparent=-1):
-            return Image(8, 8, [n] * 64, transparent)
-
-        def tile_span_image(self, *a):
-            return None
-
-    scenes = widgets.Scenes({"main": json.dumps(scene_rows)}, ["main"])
-    ns = host_app.make_api(Rec(320, 240), inp.InputState(), {}, sheet=Sheet(),
-                           audio=None, scenes=scenes)
-    return ns, scenes.world(), calls
-
-
-def test_looks_flags_honoured_by_draw_scene():
-    ns, world, calls = _rec_api([
-        {"tag": "a", "tile": 1, "x": 50, "y": 50},
-        {"tag": "b", "tile": 2, "x": 80, "y": 80},
-        {"tag": "c", "tile": 3, "x": 100, "y": 100}])
-    for act in world.actors():
-        if act.tag == "b":
-            act.flags["hidden"] = True
-        if act.tag == "c":
-            act.flags["size"] = 200
-        if act.tag == "a":
-            act.flags["say"] = "hi"
-    ns["draw_scene"]()
-    sprs = {c[1]: c for c in calls if c[0] == "spr"}   # tile -> ("spr", tile, scale, flip)
-    assert 2 not in sprs                             # hidden 'b' not drawn
-    assert sprs[3][2] == 2                            # 'c' size 200% -> scale 2
-    assert sprs[1][2] == 1                            # 'a' normal -> scale 1
-    assert any(c[0] == "print" and c[1] == "hi" for c in calls)   # say bubble
-
-
-def test_direction_all_around_rotates_the_sprite():
-    # Default rotation style is "all around": a directed sprite is drawn ROTATED
-    # (an Image blit via canvas.spr), not as a plain sheet tile.
-    ns, world, calls = _rec_api([
-        {"tag": "P", "tile": 1, "x": 40, "y": 40},
-        {"tag": "N", "tile": 2, "x": 60, "y": 60}])
-    for a in world.actors():
-        if a.tag == "P":
-            a.flags["dir"] = 180            # point down -> 90 deg rotation
-    ns["draw_scene"]()
-    assert any(c[0] == "rotspr" for c in calls)          # P drew rotated
-    assert any(c[0] == "spr" and c[1] == 2 for c in calls)   # N (no dir) plain tile
-
-
-def test_left_right_rotation_style_flips():
-    ns, world, calls = _rec_api([
-        {"tag": "L", "tile": 1, "x": 10, "y": 10},
-        {"tag": "R", "tile": 2, "x": 30, "y": 30}])
-    for a in world.actors():
-        a.flags["rot"] = "leftright"        # Scratch left-right style
-        if a.tag == "L":
-            a.flags["dir"] = -90            # point left -> mirror
-        if a.tag == "R":
-            a.flags["dir"] = 90             # point right
-    ns["draw_scene"]()
-    flip = {c[1]: c[3] for c in calls if c[0] == "spr"}
-    assert flip[1] == 1                     # pointing left -> mirrored
-    assert flip[2] == 0                     # pointing right -> not
 
 
 # -- events (key / broadcast / receive) ---------------------------------------

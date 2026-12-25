@@ -786,7 +786,7 @@ CATALOG = {
         "emit": "spawn({tag}, int({x}), int({y}), tile=int({tile}))",
     },
     # a scene by name (docs/moy_cart_api.md "Scenes"): load_scene starts the
-    # actor world afresh from it, so the same scene again restarts a level
+    # world afresh from it, so the same scene again restarts a level
     "load_scene": {
         "category": CAT_ACTORS, "shape": SHAPE_STATEMENT,
         "label": "go to scene {name}",
