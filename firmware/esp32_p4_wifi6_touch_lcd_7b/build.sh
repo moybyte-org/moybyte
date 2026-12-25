@@ -100,6 +100,7 @@ moybyte_patch_p4_usb_hcd_buffer_flash
 moybyte_patch_tick_wakes_other_core
 moybyte_patch_heap_alloc_top
 moybyte_patch_p4_lasting_dma
+moybyte_patch_i2s_ring
 moybyte_patch_intr_table
 moybyte_patch_timer_table
 

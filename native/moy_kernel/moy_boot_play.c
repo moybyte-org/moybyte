@@ -29,6 +29,7 @@ void moy_aud_bg(moy_aud_bg_fn fn);
 void moy_aud_bg_end(moy_aud_bg_fn fn);
 void moy_aud_volume(int level);
 int moy_aud_out_start(void);
+void moy_aud_out_reserve(void);
 int moy_aud_out_rate(void);
 int moy_aud_out_channels(void);
 int moy_aud_out_lead_ms(void);
@@ -39,6 +40,7 @@ uint32_t moy_aud_rendered(void);
 #pragma weak moy_aud_bg_end
 #pragma weak moy_aud_volume
 #pragma weak moy_aud_out_start
+#pragma weak moy_aud_out_reserve
 #pragma weak moy_aud_out_rate
 #pragma weak moy_aud_out_channels
 #pragma weak moy_aud_out_lead_ms
@@ -195,11 +197,14 @@ static void chime_mix(int16_t *out, int n, int console, int duck) {
     }
 }
 
-// The speaker started with the level kept for it, or not at all: whether the
-// chime will play.
+// The speaker started with the level kept for it, or its memory made and
+// nothing more (moy_aud_out.c, MADE AT THE BOOT): whether the chime will play.
 static bool chime_ready(void) {
     if (P.st.chime <= 0 || moy_aud_out_start == NULL || moy_aud_bg == NULL
         || moy_aud_volume == NULL) {
+        if (moy_aud_out_reserve != NULL) {
+            moy_aud_out_reserve();
+        }
         return false;
     }
     moy_aud_volume(P.st.chime);

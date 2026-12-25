@@ -3419,36 +3419,78 @@ def test_a_module_maps_what_is_free_in_pieces(board):
     elf_maps_out_of_pieces(board, glass.BOARD_DIR)
 
 
-# What a speaker's start may cut from the largest free block past what it
-# takes of the heap: the control blocks beside its ring.
-SPEAKER_CUT = 4 * 1024
-
-
+@pytest.mark.parametrize("under", ["run", "radios"])
 @needs("console", "speaker")
-def test_the_speakers_start_leaves_the_free_space_whole(board):
-    """The speaker starts at the first sound and stays, wherever the session
-    is: with 40 KB of the internal heap held, as a compiled run holds its
-    own, the largest free block is, once that is given back, short of the
-    boot's by no more than the start took. A P4's ring is in the DMA reserve
-    (patches/p4_lasting_dma_in_reserve.patch)."""
-    from on_glass import reboot
+def test_the_speaker_leaves_the_free_space_whole(board, under):
+    """The speaker's memory is made at the boot, and a compiled cart's stream
+    swaps its ring for a short one and back (native/moy_audio/moy_aud_out.c,
+    MADE AT THE BOOT and chan_swap). The first sound under 40 KB taken of
+    the internal heap, as a compiled run holds its own, or under both radios;
+    then a stream with the same coming inside it and staying past its end:
+    after each, what came given back, the largest free block is the boot's."""
+    from on_glass import _ble, reboot, rest_holders, station_up
+    if under == "radios" and not (glass.has("ble") and glass.has("net")):
+        pytest.skip("no radios of its own to bring up")
+    aud = "__import__('moy_audio')."
+    val = lambda expr, secs=20: board.pyval(expr, timeout=secs, strict=True)
     heap = ("(lambda r: (sum(x[1] for x in r), max(x[2] for x in r)))"
             "(__import__('esp32').idf_heap_info(0x808))")
+    hold = "__import__('moy_play').sram_hold(%d)"
+    ble = _ble(board)
+
+    def come():
+        if under == "run":
+            held = val(hold % 40960)
+            assert held >= 40960, held
+            return
+        assert val("%s.start()" % ble, 30) is True, "Bluetooth did not start"
+        board.pyexec("ws.spine.wifi_hold('dev')", timeout=20, strict=True)
+        board.drain(3.0)
+        assert station_up(board) is True, "Wi-Fi did not start"
+
+    def go():
+        if under == "run":
+            board.pyval(hold % 0, timeout=20)
+            board.drain(1.0)
+            return
+        board.pyexec("ws.spine.wifi_release('dev')", timeout=20)
+        if not was_ble:
+            board.pyval("%s.stop()" % ble, timeout=30)
+        board.drain(6.0)
+
     reboot(board, glass.BOARD_DIR)
     glass.arm(board)
-    if board.pyval("__import__('moy_audio').out()[0]", strict=True) == 1:
-        pytest.skip("the boot's own sound started the speaker")
-    free, big = board.pyval(heap, strict=True)
+    if under == "radios" and rest_holders(board):
+        pytest.skip("the SSH server holds the radio")
+    was_ble = under == "radios" and val("bool(getattr(%s, 'available', False))" % ble)
+    asleep = val(aud + "out()")[0] == 0     # a console at volume 0 heard no chime
+    free, big = val(heap)
     try:
-        held = board.pyval("__import__('moy_play').sram_hold(40960)", strict=True)
-        assert held >= 40960, held
-        assert board.pyval("__import__('moy_audio').start()[0]", timeout=20, strict=True) == 1
+        come()
+        assert val(aud + "start()")[0] == 1
     finally:
-        board.pyval("__import__('moy_play').sram_hold(0)", strict=True)
-    board.drain(1.0)
-    free1, big1 = board.pyval(heap, strict=True)
-    print("SPEAKER free %d to %d, largest %d to %d" % (free, free1, big, big1))
-    assert big - big1 <= free - free1 + SPEAKER_CUT, (free, free1, big, big1)
+        go()
+    free1, big1 = val(heap)
+    s = val(aud + "snd_open(512)")
+    assert s > 0, "no stream"
+    try:
+        for _ in range(3):
+            assert val(aud + "snd(%d, bytes(512))" % s) > 0
+        board.drain(0.6)                    # the feeder swaps between blocks
+        try:
+            come()
+            val(aud + "snd_close(%d)" % s)
+            board.drain(0.8)
+        finally:
+            go()
+    finally:
+        board.pyval(aud + "snd_close(%d)" % s, timeout=20)
+    assert val(aud + "out()")[0] == 1, "the long ring did not come back"
+    free2, big2 = val(heap)
+    print("SPEAKER %s, %s: free %d, first sound %d, stream %d; largest %d, %d, %d"
+          % (under, "asleep" if asleep else "up", free, free1, free2, big, big1, big2))
+    # ESP-IDF's figure is rounded down to its size class: 4 KB here.
+    assert big - min(big1, big2) <= 4096, (free, free1, free2, big, big1, big2)
 
 
 @needs("console", "elf", "esp32p4")

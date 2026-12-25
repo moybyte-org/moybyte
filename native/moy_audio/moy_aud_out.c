@@ -9,16 +9,25 @@
 // microseconds, not a block. Its CPU comes out of whatever else shares its
 // core: on the VM's core (1) that is the frame.
 //
-// LAZY: nothing here runs, and no internal SRAM is spent (the task's stack, the
-// DMA ring, the mutex), until the first session is focused. A board whose
+// LAZY: nothing here runs until the first session is focused. A board whose
 // output cannot start has no audio: the state says FAILED and why, and nothing
 // else feeds the speaker.
+//
+// MADE AT THE BOOT (an S3). What the speaker takes of internal SRAM stays for
+// the board's life: the DMA ring, the channel, the locks, the task's block.
+// Placed at a first sound under a compiled run or the radios, it landed in
+// the middle of what they held and split the free space until the next boot.
+// So the boot makes it (moy_aud_out_reserve), the free space one piece:
+// the channel disabled, its clock and the master clock
+// pin off, the task waiting, the codec and the amplifier untouched. The first
+// sound turns them on. A P4's ring is in ESP-IDF's DMA reserve, a heap of its
+// own (patches/p4_lasting_dma_in_reserve.patch), and made at the first sound.
 //
 // While a compiled cart streams, the task runs a SHALLOW pipeline: 128-frame
 // blocks into a ring of 4 x 128 (about 29 ms from mix to speaker) where the
 // synth's own is 256-frame blocks into 6 x 512 (about 150 ms): a cart's samples
 // arrive with the picture that caused them. The task swaps the channel itself,
-// between blocks. Frames here are the mix's; a STEREO output (the P4s') plays
+// between blocks, in the memory the ring has (chan_swap). Frames here are the mix's; a STEREO output (the P4s') plays
 // each as two at twice the rate, so its ring is twice as many frames of four
 // bytes where a mono one's are two: the same time, four times the bytes.
 //
@@ -109,8 +118,8 @@ static i2s_chan_handle_t s_tx;
 // receive clock (i2s_hal_set_rx_clock) and its delete stops that clock, so a
 // half deleted beside a playing speaker takes the codec's master clock with
 // it. The ring alone is the driver's own two calls below, which write no
-// clock and nothing of the speaker's. A swap remakes both halves under
-// s_rx_lock, which a read holds.
+// clock and nothing of the speaker's. s_rx_lock orders a read
+// against both.
 #if defined(MOY_API_MIC) && defined(MOY_HAS_MIC_DIN) && !defined(MOY_HAS_MIC_SCK)
 #define AUD_DUPLEX 1
 static i2s_chan_handle_t s_rx;
@@ -231,12 +240,33 @@ static void chan_whole(void) {
     s_rate = (int)((hz + 128u * n) / (256u * n));
 }
 
-// The channel on the board's pins with a ring of `desc` x `frames`, enabled:
-// 0, or -1 with nothing left open.
-static int chan_open(int desc, int frames) {
+// The transmit clock and the master clock pin with it, which the driver's
+// set-up leaves running: off between an S3's reserve and its first sound.
+static void chan_clock(bool on) {
+#if CONFIG_IDF_TARGET_ESP32S3
+    if (on) {
+        i2s_ll_tx_enable_clock(I2S_LL_GET_HW(s_i2s));
+    } else {
+        i2s_ll_tx_disable_clock(I2S_LL_GET_HW(s_i2s));
+    }
+#else
+    (void)on;
+#endif
+}
+
+static bool s_on;                       // the channel runs
+
+static bool chan_on(void) {
+    chan_clock(true);
+    return s_on = i2s_channel_enable(s_tx) == ESP_OK;
+}
+
+// The channel on the board's pins with the long ring, at rest: 0, or -1 with
+// nothing left open.
+static int chan_open(void) {
     i2s_chan_config_t cc = I2S_CHANNEL_DEFAULT_CONFIG(s_i2s, I2S_ROLE_MASTER);
-    cc.dma_desc_num = desc;
-    cc.dma_frame_num = frames;
+    cc.dma_desc_num = DMA_DESC;
+    cc.dma_frame_num = DMA_FRAMES;
     cc.auto_clear = true;       // silence, not stale DMA, on an under-run
     if (i2s_new_channel(&cc, &s_tx, NULL) != ESP_OK) {
         s_tx = NULL;
@@ -288,8 +318,7 @@ static int chan_open(int desc, int frames) {
 #endif
     }
     if (!ok
-        || i2s_channel_register_event_callback(s_tx, &cbs, NULL) != ESP_OK
-        || i2s_channel_enable(s_tx) != ESP_OK) {
+        || i2s_channel_register_event_callback(s_tx, &cbs, NULL) != ESP_OK) {
         i2s_del_channel(s_tx);
         s_tx = NULL;
 #ifdef AUD_DUPLEX
@@ -300,16 +329,13 @@ static int chan_open(int desc, int frames) {
     }
 #ifdef AUD_DUPLEX
     // The receive half on the same clocks, both slots: the ES7210's MIC1 and
-    // MIC2. A mic held across a swap sets it up again now.
+    // MIC2, set up at the first recording (rx_start).
     s_rx_cfg = sc;
     s_rx_cfg.slot_cfg = (i2s_std_slot_config_t)I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(
         I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
     s_rx_cfg.gpio_cfg.dout = I2S_GPIO_UNUSED;
     s_rx_cfg.gpio_cfg.din = (gpio_num_t)moy_board_pin("mic", "din");
     s_rx_ready = 0;
-    if (s_rx_on && rx_start() != 0) {
-        s_rx_on = 0;
-    }
 #endif
     return 0;
 }
@@ -358,30 +384,26 @@ static void rx_drop(void) {
 }
 #endif
 
+// The long ring for the short one a stream plays from, and back: the channel
+// stopped, its descriptors linked anew over the buffers it has
+// (patches/i2s_channel_ring.patch) and started from silence. Nothing is
+// allocated or freed. Made again by the driver, the ring came back wherever
+// the heap had room when the stream ended: radios that came up during it left
+// the free space split until the next boot. The receive half and the master
+// clock run on.
 static void chan_swap(void) {
     int want = s_shallow_want;
-#ifdef AUD_DUPLEX
-    xSemaphoreTake(s_rx_lock, portMAX_DELAY);
-#endif
     i2s_channel_disable(s_tx);
-#ifdef AUD_DUPLEX
-    rx_drop();                  // the speaker stopped first: MCLK may go with it
-#endif
-    i2s_del_channel(s_tx);
-    s_tx = NULL;
-    if (want && chan_open(STREAM_DESC, STREAM_BLOCK * OUT_UP) == 0) {
-        s_shallow = 1;
-    } else {
-        s_shallow = 0;
-        if (chan_open(DMA_DESC, DMA_FRAMES) != 0) {
-            s_running = 0;
-            s_state = MOY_AUD_OUT_FAILED;
-            s_why = "the I2S channel would not re-open";
-        }
+    bool ok = i2s_channel_ring(s_tx, want ? STREAM_DESC : DMA_DESC,
+                               (want ? STREAM_BLOCK * OUT_UP : DMA_FRAMES) * OUT_CH * sizeof(int16_t))
+              == ESP_OK;
+    s_shallow = want;
+    s_on = ok && i2s_channel_enable(s_tx) == ESP_OK;
+    if (!s_on) {
+        s_running = 0;
+        s_state = MOY_AUD_OUT_FAILED;
+        s_why = "the I2S ring would not change";
     }
-#ifdef AUD_DUPLEX
-    xSemaphoreGive(s_rx_lock);
-#endif
 }
 
 int moy_aud_out_rx_enable(int on) {
@@ -431,6 +453,9 @@ int moy_aud_out_rx_read(void *buf, size_t bytes, size_t *got, uint32_t timeout_m
 static void feeder(void *arg) {
     (void)arg;
     int16_t block[OUT_SAMPLES];     // on the task's stack: nothing static until a start
+    while (!s_running) {            // made at the boot, for a first sound
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    }
     uint32_t ovf_seen = s_ovf;
     while (s_running) {
         if (s_shallow_want != s_shallow) {
@@ -493,7 +518,10 @@ static void feeder(void *arg) {
 // a codec that does not answer is FAILED, asked once a boot.
 static int no_start(int state, const char *why) {
     if (s_tx != NULL) {
-        i2s_channel_disable(s_tx);
+        if (s_on) {
+            i2s_channel_disable(s_tx);
+            s_on = false;
+        }
         i2s_del_channel(s_tx);
         s_tx = NULL;
     }
@@ -504,6 +532,42 @@ static int no_start(int state, const char *why) {
     return s_state = state;
 }
 
+// What the speaker keeps, made: the locks, the channel disabled and the task
+// waiting. NULL, or what there was no memory for. A second call makes what
+// the first could not.
+static const char *made(void) {
+#ifdef AUD_DUPLEX
+    if (s_rx_lock == NULL && (s_rx_lock = xSemaphoreCreateMutex()) == NULL) {
+        return "no memory for the lock";
+    }
+#endif
+    if (s_mutex == NULL && (s_mutex = xSemaphoreCreateMutex()) == NULL) {
+        return "no memory for the lock";
+    }
+    if (s_tx == NULL) {
+        if (chan_open() != 0) {
+            return "no memory for the I2S channel";
+        }
+        chan_clock(false);
+    }
+    if (s_task == NULL
+        && !moy_task_spawn_as(MOY_TASK_AUDIO, NULL, 4096 + OUT_SAMPLES * 2, 0, 0, feeder, NULL,
+                              &s_task)) {
+        s_task = NULL;
+        return "no memory for the feeder task";
+    }
+    return NULL;
+}
+
+void moy_aud_out_reserve(void) {
+#if CONFIG_IDF_TARGET_ESP32S3
+    if (s_state == MOY_AUD_OUT_NONE && s_tx == NULL) {
+        speaker_cfg();
+        (void)made();
+    }
+#endif
+}
+
 int moy_aud_out_start(void) {
     if (s_state != MOY_AUD_OUT_NONE) {
         return s_state;
@@ -511,16 +575,12 @@ int moy_aud_out_start(void) {
     s_state = MOY_AUD_OUT_FAILED;       // until it runs: one task starts it
     speaker_cfg();
     moy_aud_set_rate(MIX_RATE);
-#ifdef AUD_DUPLEX
-    if (s_rx_lock == NULL && (s_rx_lock = xSemaphoreCreateMutex()) == NULL) {
-        return no_start(MOY_AUD_OUT_NONE, "no memory for the lock");
+    const char *none = made();
+    if (none == NULL && !chan_on()) {
+        none = "the I2S channel would not start";
     }
-#endif
-    if (s_mutex == NULL && (s_mutex = xSemaphoreCreateMutex()) == NULL) {
-        return no_start(MOY_AUD_OUT_NONE, "no memory for the lock");
-    }
-    if (chan_open(DMA_DESC, DMA_FRAMES) != 0) {
-        return no_start(MOY_AUD_OUT_NONE, "no memory for the I2S channel");
+    if (none != NULL) {
+        return no_start(MOY_AUD_OUT_NONE, none);
     }
     if (s_whole) {
         moy_aud_set_rate(s_rate / OUT_UP);  // the rate the whole divider gives
@@ -535,11 +595,7 @@ int moy_aud_out_start(void) {
         return no_start(MOY_AUD_OUT_FAILED, why);
     }
     s_running = 1;
-    if (!moy_task_spawn_as(MOY_TASK_AUDIO, NULL, 4096 + OUT_SAMPLES * 2, 0, 0, feeder, NULL, &s_task)) {
-        s_running = 0;
-        s_task = NULL;
-        return no_start(MOY_AUD_OUT_NONE, "no memory for the feeder task");
-    }
+    xTaskNotifyGive(s_task);
     // The amplifier last: a start that failed never powered it.
     int pa = moy_board_pin("speaker", "pa");
     if (pa >= 0) {
@@ -557,6 +613,10 @@ int moy_aud_out_state(const char **why) {
         *why = s_why;
     }
     return s_state;
+}
+
+int moy_aud_out_holds(void) {
+    return s_tx != NULL;
 }
 
 int moy_aud_out_lead_ms(void) {
@@ -624,6 +684,13 @@ int moy_aud_out_rx_read(void *buf, size_t bytes, size_t *got, uint32_t timeout_m
     (void)timeout_ms;
     *got = 0;
     return -1;
+}
+
+void moy_aud_out_reserve(void) {
+}
+
+int moy_aud_out_holds(void) {
+    return 0;
 }
 
 int moy_aud_out_start(void) {

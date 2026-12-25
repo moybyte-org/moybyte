@@ -2396,7 +2396,7 @@ static void sram_tell(void) {
 static int sram_refused(void) {
     uint32_t free_ = moy_sram_free();
 #if MOY_MEDIA_MIX
-    if (moy_aud_out_state(NULL) == MOY_AUD_OUT_RUNNING) {
+    if (moy_aud_out_holds()) {
         free_ = moy_sram_spent(MOY_SRAM_AUDIO, free_);  // the speaker holds its row
     }
 #endif

@@ -1,0 +1,127 @@
+--- a/components/esp_driver_i2s/include/driver/i2s_common.h
++++ b/components/esp_driver_i2s/include/driver/i2s_common.h
+@@ -187,6 +187,18 @@
+ esp_err_t i2s_channel_disable(i2s_chan_handle_t handle);
+ 
+ /**
++ * @brief Moybyte: a TX channel's ring made shorter or long again, in the memory it has
++ * @note  Only a channel that is initialized and not enabled. Nothing is allocated or freed.
++ *
++ * @param[in]   handle      I2S tx channel handler
++ * @param[in]   desc_num    Buffers in the ring, 2 to the number the channel was made with
++ * @param[in]   buf_size    Bytes of each, at most what it was made with and a multiple of
++ *                          a cache line where DMA memory is cached
++ * @return ESP_OK, ESP_ERR_INVALID_STATE or ESP_ERR_INVALID_ARG
++ */
++esp_err_t i2s_channel_ring(i2s_chan_handle_t handle, uint32_t desc_num, uint32_t buf_size);
++
++/**
+  * @brief I2S write data
+  * @note  Only allowed to be called when the channel state is RUNNING, (i.e., TX channel has been started and is not writing now)
+  *        but the RUNNING only stands for the software state, it doesn't mean there is no the signal transporting on line.
+--- a/components/esp_driver_i2s/i2s_common.c
++++ b/components/esp_driver_i2s/i2s_common.c
+@@ -621,7 +621,7 @@
+     handle->dma.buf_size = 0;
+ 
+     if (handle->dma.desc) {
+-        for (int i = 0; i < handle->dma.desc_num; i++) {
++        for (int i = 0; i < handle->dma.made_num; i++) {
+             if (handle->dma.desc[i]) {
+                 free(handle->dma.desc[i]);
+                 handle->dma.desc[i] = NULL;
+@@ -632,7 +632,7 @@
+     }
+ 
+     if (handle->dma.bufs) {
+-        for (int i = 0; i < handle->dma.desc_num; i++) {
++        for (int i = 0; i < handle->dma.made_num; i++) {
+             if (handle->dma.bufs[i]) {
+                 free(handle->dma.bufs[i]);
+                 handle->dma.bufs[i] = NULL;
+@@ -652,6 +652,8 @@
+     ESP_RETURN_ON_FALSE(bufsize <= I2S_DMA_BUFFER_MAX_SIZE, ESP_ERR_INVALID_ARG, TAG, "dma buffer can't be bigger than %d", I2S_DMA_BUFFER_MAX_SIZE);
+     uint32_t num = handle->dma.desc_num;
+     handle->dma.buf_size = bufsize;
++    handle->dma.made_num = num;
++    handle->dma.made_size = bufsize;
+ 
+     /* Descriptors must be in the internal RAM */
+     handle->dma.desc = (lldesc_t **)heap_caps_calloc(num, sizeof(lldesc_t *), I2S_MEM_ALLOC_CAPS);
+@@ -694,6 +696,38 @@
+     return ret;
+ }
+ 
++/* Moybyte: see driver/i2s_common.h */
++esp_err_t i2s_channel_ring(i2s_chan_handle_t handle, uint32_t desc_num, uint32_t buf_size)
++{
++    I2S_NULL_POINTER_CHECK(TAG, handle);
++    esp_err_t ret = ESP_OK;
++    xSemaphoreTake(handle->mutex, portMAX_DELAY);
++    ESP_GOTO_ON_FALSE(handle->state == I2S_CHAN_STATE_READY && handle->dir == I2S_DIR_TX,
++                      ESP_ERR_INVALID_STATE, out, TAG, "not a tx channel at rest");
++    ESP_GOTO_ON_FALSE(desc_num >= 2 && desc_num <= handle->dma.made_num && buf_size != 0
++                      && buf_size <= handle->dma.made_size, ESP_ERR_INVALID_ARG, out, TAG, "no such ring");
++    handle->dma.desc_num = desc_num;
++    handle->dma.buf_size = buf_size;
++    for (int i = 0; i < desc_num; i++) {
++        lldesc_t *d = handle->dma.desc[i];
++        d->length = buf_size;
++        d->size = buf_size;
++        STAILQ_NEXT(d, qe) = handle->dma.desc[(i + 1) % desc_num];
++        memset(handle->dma.bufs[i], 0, buf_size);
++#if SOC_CACHE_INTERNAL_MEM_VIA_L1CACHE
++        esp_cache_msync(handle->dma.bufs[i], buf_size, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
++        esp_cache_msync(d, sizeof(lldesc_t), ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
++#endif
++    }
++out:
++    xSemaphoreGive(handle->mutex);
++    return ret;
++}
++
++/* Moybyte: the message queue holds a buffer less than the ring in use, though
++ * it was made for a longer one. */
++#define I2S_QUEUE_SPARE(handle) ((handle)->dma.made_num - (handle)->dma.desc_num)
++
+ #if SOC_I2S_SUPPORTS_APLL
+ static uint32_t i2s_set_get_apll_freq(uint32_t mclk_freq_hz)
+ {
+@@ -807,7 +841,7 @@
+         esp_cache_msync(curr_buf, handle->dma.buf_size, ESP_CACHE_MSYNC_FLAG_DIR_C2M);
+     }
+ #endif
+-    if (xQueueIsQueueFullFromISR(handle->msg_queue)) {
++    if (uxQueueMessagesWaitingFromISR(handle->msg_queue) + 1 >= handle->dma.desc_num) {
+         xQueueReceiveFromISR(handle->msg_queue, &dummy, &need_yield1);
+         if (handle->callbacks.on_send_q_ovf) {
+             evt.data = NULL;
+@@ -897,7 +931,7 @@
+         if (handle->callbacks.on_sent) {
+             user_need_yield |= handle->callbacks.on_sent(handle, &evt, handle->user_data);
+         }
+-        if (xQueueIsQueueFullFromISR(handle->msg_queue)) {
++        if (uxQueueMessagesWaitingFromISR(handle->msg_queue) + 1 >= handle->dma.desc_num) {
+             xQueueReceiveFromISR(handle->msg_queue, &dummy, &need_yield1);
+             if (handle->callbacks.on_send_q_ovf) {
+                 evt.data = NULL;
+@@ -1497,7 +1531,7 @@
+          * 2. The current buffer is not set
+          * 3. The queue is almost full, i.e., the curr_ptr is nearly to be invalid
+          */
+-        if (handle->dma.rw_pos == handle->dma.buf_size || handle->dma.curr_ptr == NULL || uxQueueSpacesAvailable(handle->msg_queue) <= (handle->dma.desc_num > 2 ? 1 : 0)) {
++        if (handle->dma.rw_pos == handle->dma.buf_size || handle->dma.curr_ptr == NULL || uxQueueSpacesAvailable(handle->msg_queue) <= I2S_QUEUE_SPARE(handle) + (handle->dma.desc_num > 2 ? 1 : 0)) {
+             if (xQueueReceive(handle->msg_queue, &(handle->dma.curr_ptr), pdMS_TO_TICKS(timeout_ms)) == pdFALSE) {
+                 ret = ESP_ERR_TIMEOUT;
+                 break;
+--- a/components/esp_driver_i2s/i2s_private.h
++++ b/components/esp_driver_i2s/i2s_private.h
+@@ -118,6 +118,8 @@
+     uint32_t                desc_num;       /*!< I2S DMA buffer number, it is also the number of DMA descriptor */
+     uint32_t                frame_num;      /*!< I2S frame number in one DMA buffer. One frame means one-time sample data in all slots */
+     uint32_t                buf_size;       /*!< dma buffer size */
++    uint32_t                made_num;       /*!< Moybyte: the descriptors and buffers allocated, and each buffer's */
++    uint32_t                made_size;      /*!< bytes: desc_num and buf_size are the part in use (i2s_channel_ring) */
+     bool                    auto_clear_after_cb;     /*!< Set to auto clear DMA TX descriptor after callback, i2s will always send zero automatically if no data to send */
+     bool                    auto_clear_before_cb;    /*!< Set to auto clear DMA TX descriptor before callback, i2s will always send zero automatically if no data to send */
+     uint32_t                rw_pos;         /*!< reading/writing pointer position */
