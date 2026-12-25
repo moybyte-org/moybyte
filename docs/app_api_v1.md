@@ -1943,7 +1943,8 @@ extensions (`docs/moy_cart_api.md`, "A compiled cart's Moybyte verbs").
 A game that is native alone (`"native": [chips]` and no wasm main) has no
 extension to declare: its run always holds that grant, its module calls the
 same rows by their C names (`moy_award`, `moy_lobby`, `moybyte/os.h`), and
-one its permissions do not grant answers -1 with `EACCES`. It names
+one its permissions do not grant answers -1 with `EACCES`; its sound, its
+pmem and its files are the `moy_game_*` rows' (`sdk/README.md`). It names
 `"api": 24` or above, the first level whose consoles hand it the grant.
 
 **Devices by name.** The microphone, the LoRa radio, Bluetooth LE, USB, MIDI,

@@ -396,6 +396,154 @@ def test_a_command_has_no_screen_to_present_to(tmp_path):
     assert got == [0], got
 
 
+def rows_named(rows, *names):
+    """Whether each of `names` is among the ordinals `rows`."""
+    at = {r["name"]: i for i, r in enumerate(_table()["rows"])}
+    return all(at[n] in rows for n in names)
+
+
+def _console(carts, src):
+    """A console over the folder `carts`, the native cart `src` on its shelf."""
+    from runtime.host_app import build_workstation
+    from runtime.moy_input import InputTable
+    if src is not None:
+        shutil.copytree(src, str(carts / os.path.basename(src)))
+    ws = build_workstation(str(carts))
+    if "elf" not in ws.runtimes:
+        pytest.skip("no host native tier")
+    ws.input = InputTable()
+    return ws
+
+
+@pytest.fixture(scope="module")
+def kept(tmp_path_factory):
+    from tools import elf_cart
+    dst = str(tmp_path_factory.mktemp("elfkept") / "elf_kept.moy")
+    elf_cart.build(os.path.join(ROOT, "tests", "fixtures", "elf", "elf_kept.moy"), dst, ["host"],
+                   signed=False)
+    return dst
+
+
+def _kept(ws, press=0):
+    """Kept Native opened and A pressed `press` times: its first three pixels."""
+    import time
+    open_cart(ws, "Kept Native")
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    _frames(ws, 3)
+    for _ in range(press):
+        _frames(ws, 3, press="a")
+        till = time.monotonic() + 5
+        want = ws.run.canvas.pix(0, 0)
+        while ws.run.canvas.pix(1, 0) != want and time.monotonic() < till:
+            _frames(ws)
+    return [ws.run.canvas.pix(x, 0) for x in range(3)]
+
+
+def test_a_game_that_is_native_alone_sounds_and_keeps_its_cells_and_files(tmp_path, kept, monkeypatch):
+    """A game with no wasm module has the channels a compiled cart's has: it
+    beeps, its stream plays, and its pmem and the file it wrote are there on
+    a console started again."""
+    from runtime import audio_binding
+    carts = tmp_path / "carts"
+    carts.mkdir()
+    ws = _console(carts, kept)
+    from runtime import elf_run
+    heard = []
+    was = elf_run.drain_audio
+    monkeypatch.setattr(elf_run, "drain_audio", lambda au, ops, rows: was(
+        au, ops, [heard.append(tuple(r)) or r for r in rows]))
+    assert _kept(ws, press=2) == [2, 2, 0]
+    assert [h[:3] for h in heard] == [(2, 440, 50)] * 2
+    a = audio_binding.get()
+    if a is not None:
+        assert a.snd_counts(ws.run.player.lua._snd[1])[0] > 0, "its stream queued nothing"
+    ws.spine.exit()
+    ws = _console(carts, None)
+    assert _kept(ws) == [2, 2, 0], "what the last run kept is gone"
+    ws.spine.exit()
+
+
+def test_another_cart_opening_over_a_native_game_leaves_each_its_own_cells(tmp_path, kept):
+    """The cells of a game another opens over are saved to its own cart, and
+    the other's are as they were."""
+    from ws_helpers import saved_pmem
+    carts = tmp_path / "carts"
+    carts.mkdir()
+    ws = _console(carts, kept)
+    open_cart(ws, "Star Catcher")
+    path = ws.cart["path"]
+    ws.run.project.pmem.cell(7, 77)
+    ws.run.project.pmem.flush()
+    ws.spine.exit()
+    assert _kept(ws, press=1)[0] == 1
+    open_cart(ws, "Star Catcher")       # with no exit between
+    _frames(ws, 3)
+    assert ws.cart["path"] == path
+    assert saved_pmem(path)[7] == 77
+    assert saved_pmem(carts / "elf_kept.moy")[7] == 1
+    ws.spine.exit()
+
+
+COLOURS_C = r"""
+#include "moybyte/game.h"
+int main(void) {
+    int w, h;
+    static uint16_t px[640 * 480];
+    if (moy_screen(&w, &h) != 0 || moy_present_size(w, h, 0, 0, w, h) != 0) return 2;
+    for (int i = 0; i < w * h; i++) px[i] = 0x07E0;
+    moy_frame_t f;
+    while (moy_game_frame(&f, NULL)) moy_present(px, (size_t)w * (size_t)h * 2);
+    return 0;
+}
+"""
+
+
+def test_a_game_that_is_native_alone_shows_a_frame_of_colours(tmp_path):
+    from tools import elf_cart
+    src, carts = tmp_path / "green.moy", tmp_path / "carts"
+    (src / "src").mkdir(parents=True)
+    carts.mkdir()
+    (src / "src" / "green.c").write_text(COLOURS_C)
+    (src / "manifest.json").write_text(json.dumps({
+        "title": "Green Native", "id": "elf.green",
+        "moybyte": {"type": "game", "permissions": ["full_access"]}}))
+    elf_cart.build(str(src), str(carts / "green.moy"), ["host"], signed=False)
+    ws = _console(carts, None)
+    open_cart(ws, "Green Native")
+    _frames(ws, 4)
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    cv = ws.run.canvas
+    assert bytes(cv._buf[:2 * cv.w]) == b"\x07\xe0" * cv.w, "its green is not on the canvas"   # the wire's order
+    ws.spine.exit()
+
+
+def test_a_native_game_opens_the_channels_its_module_calls_and_no_other(ws, kept, monkeypatch):
+    """One rule for every native game (elf_run.channels), over the rows the
+    module lists, whose ordinals are the table's: a game that calls none is
+    handed no data, stream or files."""
+    from runtime import elf_binding, elf_run
+    rows = {r["name"]: i for i, r in enumerate(_table()["rows"])}
+    want = {elf_run.CH_DATA: ["moy_game_data"], elf_run.CH_SOUND: ["moy_game_sound", "moy_game_sfx"],
+            elf_run.CH_SND: ["moy_game_snd"], elf_run.CH_PMEM: ["moy_game_pmem"],
+            elf_run.CH_FILES: ["moy_game_read", "moy_game_write", "moy_game_erase", "moy_game_list"],
+            elf_run.CH_COLOURS: ["moy_present_lut", "moy_present_size"]}
+    assert {ch: sorted(calls) for ch, calls in elf_run.CH_ROWS} == {
+        ch: sorted(rows[n] for n in names) for ch, names in want.items()}
+    cart = {"native": ["host"]}
+    path = os.path.join(kept, "main.host.elf")
+    every = (elf_run.CH_DATA | elf_run.CH_SOUND | elf_run.CH_SND | elf_run.CH_PMEM | elf_run.CH_FILES)
+    assert elf_run.channels(cart, path) == every
+    assert elf_run.channels(dict(cart, runtime="wasm"), path) == every | elf_run.CH_COLOURS
+    given = []
+    was = elf_binding.game
+    monkeypatch.setattr(ws.runtimes["elf"].engine, "game",
+                        lambda *a: (given.append(a), was(*a))[1])
+    p = _start(ws)
+    depth, data, folder, writable, snd = given[0][7:]
+    assert (depth, data, folder, writable, snd) == (1, None, None, None, 0)
+    assert p.lua._sound is None and p.lua._pmem is None
+
+
 @pytest.mark.parametrize("chip", ["esp32s3", "esp32p4"])
 def test_the_game_links_libmoy_for_each_chip_under_the_loader_s_rules(tmp_path, chip, check):
     """The fixture game links for a board's chip with libmoy's raster in it:
@@ -410,6 +558,9 @@ def test_the_game_links_libmoy_for_each_chip_under_the_loader_s_rules(tmp_path, 
     mod = os.path.join(dst, elf_cart.module_name(chip))
     why, _info = check(open(mod, "rb").read(), MACHINE[chip], len(_table()["rows"]))
     assert why is None, why
+    from runtime import elf_run
+    assert rows_named(elf_run.elf_rows(mod), "moy_present")
+    assert elf_run.channels({"native": [chip]}, mod) == 0
     readelf = _readelf(chip)
     syms = subprocess.run([readelf, "--dyn-syms", "-W", mod], capture_output=True,
                           text=True, check=True).stdout
@@ -474,9 +625,18 @@ class Canvas:
         pass
 
 
+class Face:
+    def ui_face(self):
+        return 0
+
+    def ui_room(self):
+        return None
+
+
 class Player:
     pid = 7
     netplay = None
+    face = Face()
 
 
 class Run:

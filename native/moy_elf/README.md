@@ -459,7 +459,12 @@ permissions its manifest asks and the user granted
 (`docs/app_api_v1.md` §10, "A compiled game"). Its main returning 0 quits;
 any other end is a stop whose card names the signal and, on a P4, the fault
 record (`elf_run.stop_text`), with Restart and Home and no See why, as a
-compiled cart's. The Player checks its footprint (the module, the screen twice, its
+compiled cart's. Its data, its audio verbs, its stream, its pmem and its files
+(`moy_os.h`, A GAME'S CHANNELS) are open to it where its module calls their
+rows, which its `.moy.rows` lists (`elf_run.channels`), with a wasm module
+beside it or not, and one that calls none of them takes no memory for them;
+its screen takes frames of colours where it calls `moy_present_lut` or
+`moy_present_size`. The Player checks its footprint (the module, the screen twice, its
 stack) against free PSRAM first and gives the fit notice.
 
 A compiled cart's C builds to a module a chip too (`sdk/README.md`, "A

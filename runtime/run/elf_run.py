@@ -2,7 +2,10 @@
 #   is_cart                           a compiled cart whose C builds for both targets
 #   scene_rows                        a scene's actor records and flags texts, as moybyte.scenes answers
 #   game_data                         what a compiled cart's native module reads at its start
+#   _sections                         a module's section headers, read with nothing of its code
 #   elf_defines                       whether a module defines a dynamic symbol
+#   elf_rows                          the OS table rows a module calls
+#   channels                          which of a game's channels a run opens
 #   read_buttons                      the frame's held and pressed button masks
 #   key_ring                          the typed keys a run has not yet been sent
 #   fill_words                        an app's input words for this frame
@@ -55,10 +58,11 @@ A native cart carries one module a chip, `main.<chip>.elf` beside its
 manifest (tools/elf_cart.py), and its manifest's `"moybyte": {"native":
 [chips]}` names them; a cart with none for this console does not run here.
 A compiled cart (`"runtime": "wasm"`) naming chips carries both modules
-(sdk/README.md, "A compiled cart"), and where the console runs its native
-one (app_perms.tier_of) its game is handed `game_data` at its start and
-hears the pointer and the key typed in its frame words. Its frames are a
-compiled cart's: its indices in the console's palette, a palette frame
+(sdk/README.md, "A compiled cart"), and `app_perms.tier_of` says which the
+console runs. A game is handed `game_data` at its start and has a stream,
+its pmem and its files where its module calls their rows (`channels`), and
+hears the pointer and the key typed in its frame words. A compiled cart's
+frames, and those of a module that presents colours, are of any kind: its indices in the console's palette, a palette frame
 (its indices and their colours) or RGB565, the colours little-endian
 (native/moy_kernel/moy_screen_slot.h). Where the system canvas shows a
 compiled cart's frames from the cart's memory (`presents_frames`), a game's
@@ -247,6 +251,29 @@ def game_data(ws, cart, ns):
     return out
 
 
+def _sections(f):
+    """The open module `f`'s section headers, each (name, type, offset, size,
+    link, entry size), its name an offset into the names' section, and that
+    section's index; ([], 0) for no ELF."""
+    import struct
+    ident = f.read(64)
+    if ident[:4] != b"\x7fELF" or ident[5] != 1:
+        return [], 0
+    wide = ident[4] == 2
+    shoff, = struct.unpack_from("<Q" if wide else "<I", ident, 40 if wide else 32)
+    each, n, names = struct.unpack_from("<HHH", ident, 58 if wide else 46)
+    f.seek(shoff)
+    b = f.read(each * n)
+    out = []
+    for o in range(0, each * n, each):
+        if wide:
+            nm, t, _fl, _ad, off, size, link, _in, _al, es = struct.unpack_from("<IIQQQQIIQQ", b, o)
+        else:
+            nm, t, _fl, _ad, off, size, link, _in, _al, es = struct.unpack_from("<10I", b, o)
+        out.append((nm, t, off, size, link, es))
+    return out, names
+
+
 def elf_defines(path, name):
     """True when the module at `path` (an ELF shared object, signed or not:
     a signature trails the module) defines dynamic symbol `name` -- what a
@@ -256,42 +283,17 @@ def elf_defines(path, name):
     import struct
     want = name.encode()
     with open(path, "rb") as f:
-        ident = f.read(64)
-        if ident[:4] != b"\x7fELF" or ident[5] != 1:
-            return False
-        wide = ident[4] == 2
-        if wide:
-            shoff, = struct.unpack_from("<Q", ident, 40)
-            shentsize, shnum = struct.unpack_from("<HH", ident, 58)
-        else:
-            shoff, = struct.unpack_from("<I", ident, 32)
-            shentsize, shnum = struct.unpack_from("<HH", ident, 46)
-        f.seek(shoff)
-        shdrs = f.read(shentsize * shnum)
-
-        def sect(i):
-            o = i * shentsize
-            if wide:
-                t, = struct.unpack_from("<I", shdrs, o + 4)
-                off, size = struct.unpack_from("<QQ", shdrs, o + 24)
-                link, = struct.unpack_from("<I", shdrs, o + 40)
-                es, = struct.unpack_from("<Q", shdrs, o + 56)
-            else:
-                t, = struct.unpack_from("<I", shdrs, o + 4)
-                off, size, link = struct.unpack_from("<III", shdrs, o + 16)
-                es, = struct.unpack_from("<I", shdrs, o + 36)
-            return t, off, size, link, es
-
-        for i in range(shnum):
-            t, off, size, link, es = sect(i)
-            if t != 11 or link >= shnum:             # SHT_DYNSYM
+        sects, _names = _sections(f)
+        for _nm, t, off, size, link, es in sects:
+            if t != 11 or link >= len(sects):        # SHT_DYNSYM
                 continue
-            _t, soff, ssize, _l, _e = sect(link)
+            soff, ssize = sects[link][2:4]
             f.seek(soff)
             strs = f.read(ssize)
             f.seek(off)
             syms = f.read(size)
-            es = es or (24 if wide else 16)
+            wide = es == 24                          # Elf64_Sym, else Elf32_Sym
+            es = es or 16
             for k in range(es, size - es + 1, es):
                 nm, = struct.unpack_from("<I", syms, k)
                 shndx, = struct.unpack_from("<H", syms, k + (6 if wide else 14))
@@ -299,6 +301,49 @@ def elf_defines(path, name):
                     return True
             return False
     return False
+
+
+def elf_rows(path):
+    """The OS table's rows the module at `path` calls, which its section
+    .moy.rows lists (native/moy_elf/moy_elf.h), an ordinal each."""
+    import struct
+    with open(path, "rb") as f:
+        sects, names = _sections(f)
+        if names >= len(sects):
+            return ()
+        off, size = sects[names][2:4]
+        f.seek(off)
+        strs = f.read(size)
+        for nm, _t, off, size, _link, _es in sects:
+            if strs[nm:nm + 10] == b".moy.rows\0":
+                f.seek(off)
+                return struct.unpack("<%dI" % (size // 4), f.read(size // 4 * 4))
+    return ()
+
+
+# A run's channels (moy_os.h, A GAME'S CHANNELS), and the rows that reach each
+# (native/os_calls.json's ordinals).
+CH_DATA, CH_SOUND, CH_SND, CH_PMEM, CH_FILES, CH_COLOURS = 1, 2, 4, 8, 16, 32
+CH_ROWS = ((CH_DATA, (127,)), (CH_SOUND, (128, 138)), (CH_SND, (129,)), (CH_PMEM, (130,)),
+           (CH_FILES, (131, 132, 133, 134)), (CH_COLOURS, (137, 140)))
+
+
+def channels(cart, path):
+    """The channels the run of native `cart` opens, a CH_* bit each: those
+    its module at `path` calls a row of, whatever its manifest is, so a game
+    has what it uses and pays for nothing it does not. A compiled cart's
+    screen takes a frame of colours (CH_COLOURS) whichever it calls: its
+    moy_present alone hands one over."""
+    try:
+        rows = elf_rows(path)
+    except (OSError, ValueError):       # its load says why
+        rows = ()
+    out = CH_COLOURS if is_cart(cart) else 0
+    for ch, calls in CH_ROWS:
+        for r in calls:
+            if r in rows:
+                out |= ch
+    return out
 
 
 def read_buttons(inp, masks, out, order):
@@ -712,8 +757,8 @@ class ElfGame(RunInput):
     """A native game's run in the Player (A GAME in this module's head)."""
 
     own_screen = True                   # it draws its screen whole: no run face, no field, no back
-    _dual = _snd = _direct = False      # a compiled cart's module: its channels
-    _sound = _pmem = None
+    _snd = _direct = False
+    _sound = _pmem = None               # its queue of audio verbs and its cells, where it calls for them
 
     def __init__(self, rt, ws, cart, run, lay=None, ns=None):
         self._e = rt.engine
@@ -729,16 +774,15 @@ class ElfGame(RunInput):
             if self._own else player.pid
         self._w, self._h = canvas.w, canvas.h
         self._app = cart.get("type") == "app"
-        dual = is_cart(cart)
-        # A game's frames carry its seats; an app's and a compiled cart's
-        # its input words too (`_fill`).
+        ch = channels(cart, path)
+        depth = 2 if self._app and not is_cart(cart) else MIXED if ch & CH_COLOURS else 1
+        # Its frames carry its input words and its seats.
         self._words = array("i", bytes(4 * WORDS))
-        self._fill = self._app or dual
         # A responsive app's surface rides its frame words (IN_LAYOUT_*).
         self._lay = list(lay) if lay is not None and self._app else None
         self._ptr = [0, 0, 0, 0]
         self._keys = key_ring()
-        data = game_data(ws, cart, ns if ns is not None else {}) if dual else None
+        data = game_data(ws, cart, ns if ns is not None else {}) if ch & CH_DATA else None
         # Its frames from its screen to the glass, where the system canvas
         # shows a compiled cart's that way (a wallpaper's are the desk's):
         # the frame's scratch is made before the game starts, as a wasm
@@ -746,21 +790,19 @@ class ElfGame(RunInput):
         # cut while the scratch's high hold has PSRAM's largest block.
         self.frame = None
         sc = getattr(ws, "sys_canvas", None)
-        if dual and not self._own and getattr(sc, "presents_frames", False):
+        if depth == MIXED and not self._own and getattr(sc, "presents_frames", False):
             self.frame = _slot_frame(self._e, canvas, ws)
             if self.frame is not None:
                 sc.frame_scratch(self.frame, self._w, self._h)
-        if dual:
-            # Its files are the store a wasm run's are (moycore_files.h).
-            writable = run_writable(cart)
+        # Its files are the store a wasm run's are (moycore_files.h).
+        files = ch & CH_FILES
+        writable = run_writable(cart) if files else None
+        if ch & CH_SND:
             self._snd = self._snd_open(cart)
-            why = self._e.game(path, self.pid, cart.get("id") or "", rt._flags(cart, False),
-                               self._w, self._h, run, MIXED, data, cart.get("path"),
-                               "\0".join(writable).encode() if writable else None,
-                               self._snd[1] if self._snd else 0)
-        else:
-            why = self._e.game(path, self.pid, cart.get("id") or "", rt._flags(cart, False),
-                               self._w, self._h, run, 2 if self._app else 1, data)
+        why = self._e.game(path, self.pid, cart.get("id") or "", rt._flags(cart, False),
+                           self._w, self._h, run, depth, data, cart.get("path") if files else None,
+                           "\0".join(writable).encode() if writable else None,
+                           self._snd[1] if self._snd else 0)
         data = None
         if why is not None:
             self._snd_close()
@@ -769,12 +811,11 @@ class ElfGame(RunInput):
                 self.frame = None
             self._release()
             raise RuntimeError(why)
-        self._dual = dual
         self._direct = False
-        self._sound = array("i", bytes(4 * SOUND_ROW * SOUND_MAX)) if dual else None
-        self._pmem = array("i", bytes(4 * 256)) if dual else None
+        self._sound = array("i", bytes(4 * SOUND_ROW * SOUND_MAX)) if ch & CH_SOUND else None
+        self._pmem = array("i", bytes(4 * 256)) if ch & CH_PMEM else None
         # Its cart's own Pmem: at a close another cart may be the project.
-        self._cells = getattr(ws.run.project, "pmem", None) if dual else None
+        self._cells = getattr(ws.run.project, "pmem", None) if ch & CH_PMEM else None
         self._px = self._e.screen(self.pid)
         self._kept = (self._px, self._w, self._h, 1)
         self._kept565 = (self._px, self._w, self._h, 2)
@@ -828,14 +869,7 @@ class ElfGame(RunInput):
         n = 1 if self._muted else 2 if np is not None else 1 if pr is None else pr.count()
         if n < 2:
             words[IN_PLAYERS] = 1
-            if self._fill:
-                return RunInput._input(self)
-            read_buttons(self._ws.input, self._mask_of if not self._muted else None, out,
-                         getattr(self._ws.run, "buttons", None) or NO_START)
-            if self._muted:
-                out[0] = out[1] = 0
-            self._pressed |= out[1]
-            return out
+            return RunInput._input(self)
         if n > PLAYERS_MAX:
             n = PLAYERS_MAX
         order = getattr(self._ws.run, "buttons", None) or NO_START
@@ -865,8 +899,7 @@ class ElfGame(RunInput):
             else:
                 words[k] = words[k + 1] = 0
             k += 2
-        if self._fill:
-            fill_words(self._ws, words, self._ptr, self._keys, self._lay, False)
+        fill_words(self._ws, words, self._ptr, self._keys, self._lay, False)
         return out
 
     def lockstep_ready(self):
@@ -1064,9 +1097,8 @@ class ElfGame(RunInput):
         try:
             au = ws.run.audio
             _moy_play.bind(run, ws.input, int(getattr(au, "h", 0) or 0), tick)
-            words = self._words if self._fill else None
-            if words is not None:
-                fill_words(ws, words, self._ptr, key_ring(), None, True)
+            words = self._words
+            fill_words(ws, words, self._ptr, key_ring(), None, True)
             # its pmem saved in front where the console persists it (Pmem.path)
             pm = getattr(getattr(ws.run.project, "pmem", None), "path", None) \
                 if self._pmem is not None else None
@@ -1107,10 +1139,10 @@ class ElfGame(RunInput):
     def _closing(self):
         """What the game handed over last, while its record holds it: its
         audio verbs and its pmem; its stream let go."""
-        if self._dual:
+        if self._sound is not None:
             self._drain_sound()
-            self.flush_pmem(True)
-            self._snd_close()
+        self.flush_pmem(True)
+        self._snd_close()
 
     def _release(self):
         if self._own:
