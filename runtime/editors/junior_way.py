@@ -16,19 +16,13 @@ import iconsets as _icons
 import junior_rules as R
 import ui_draw as _ui
 
-# A tile kind's (fill, edge) on Moy Night and on Moy Day, MOY64 indices
-# (README "What did not survive contact with the theme").
-_TINT_NIGHT = {R.WHEN: (57, 10), R.MOVE: (60, 12), R.SOUND: (63, 14), R.LOOK: (61, 13),
-               R.WORLD: (58, 11), R.TIME: (56, 9)}
-_TINT_DAY = {R.WHEN: (18, 37), R.MOVE: (21, 42), R.SOUND: (25, 45), R.LOOK: (23, 43),
-             R.WORLD: (20, 3), R.TIME: (17, 36)}
-# The song's chords' inks, likewise.
-_CHORD_NIGHT = (9, 12, 11, 14)
-_CHORD_DAY = (37, 42, 3, 45)
-# What else `tint` answers for: Play (its sign black on a small screen), a
-# plate and a chosen one, a pip, a star won, the recorder.
-PLAY, SIGN, PLATE, CHOSEN, PIP, STAR, REC = "play", "sign", "plate", "chosen", "pip", "star", "rec"
-CHORDS = ("chord0", "chord1", "chord2", "chord3")
+# What `tint` answers for beside the tile kinds: Play; the plate behind a
+# picture chosen, and one at rest; a switch lit and one off (its track, its
+# knob the ink); a star won; the recorder.
+PLAY, CHOSEN, PLATE, LIT, OFF, STAR, REC = "play", "plate", "rest", "lit", "off", "star", "rec"
+# The song's chords wear the tile kinds, a chord not in use its softer fill.
+CHORDS = (R.WHEN, R.MOVE, R.WORLD, R.SOUND)
+SOFT = tuple(["soft." + k for k in CHORDS])
 
 # The notice of the way back (`Way`): how long, and while Moy has a hint.
 TELL_MS, STAY_MS = 3000, 600000
@@ -36,27 +30,23 @@ _KEY = {"keys": ("Esc", "key_back"), "tdeck": ("Mic", "key_pause"), "pad": ("Sta
 _KINDS = ("key_back", "key_pause", "key_moy")
 
 
-def tint(th, kind):
-    """(fill, edge, ink) of `kind` in theme `th`: a tile's, PLAY, a chord's;
-    a tile of no kind wears the theme's own."""
-    dark = not _ui.is_light(th)
-    t = (_TINT_NIGHT if dark else _TINT_DAY).get(kind)
-    if t is not None:
-        return t[0], t[1], th["ink"]
-    if kind == CHOSEN:
-        return th["selection"], th["value"], th["selection_ink"]
-    if kind in CHORDS:
-        c = (_CHORD_NIGHT if dark else _CHORD_DAY)[CHORDS.index(kind)]
-        return c, c, th["panel"]
-    if kind in (PLAY, SIGN):
-        c = th.get("play", th["value"])
-        return c, c, th["panel"] if kind == PLAY else 0
-    if kind == PIP:
-        return 7, 0, 7
+def tint(ws, kind):
+    """(fill, edge, ink) of `kind`: the theme's own for a tile, Play and a
+    plate chosen (its look's `junior`, runtime/shell/chrome.py's
+    `junior_colors`); a tile of no kind wears a button's."""
+    live, th = ws.look.live, ws.theme_colors
+    got = live.junior.get(kind)
+    if got is not None:
+        return got
+    if kind == LIT:
+        return live.junior[PLAY][:2] + live.fixed[3:]
+    if kind == OFF:
+        return th["border"], th["border"], th["surface"]
     if kind == STAR:
-        return 10, 10, 10
+        c = live.junior[R.WHEN][1]
+        return c, c, c
     if kind == REC:
-        return th["danger"], th["danger"], 7
+        return th["danger"], th["danger"], live.fixed[3]
     return th["surface_alt"], th["border"], th["ink"]
 
 
@@ -102,7 +92,7 @@ def draw_pause(cv, x, y, w, ph, gap, ws, pics, card, at):
     th = ws.theme_colors
     d = 24
     for k in range(4):
-        fill, edge, ink = tint(th, CHOSEN if k == at else PLATE)
+        fill, edge, ink = tint(ws, CHOSEN if k == at else PLATE)
         cv.rrect(x, y, w, ph, 8, fill, edge, 2)
         px, py = x + (w - d) // 2, y + (ph - d) // 2
         if k == 0:
@@ -119,7 +109,7 @@ def draw_pause(cv, x, y, w, ph, gap, ws, pics, card, at):
         elif k == 3:
             _picture(pics, cv, th, "leave", px, py, d, ink)
         else:
-            c = tint(th, PLAY)[0] if k != at else ink
+            c = tint(ws, PLAY)[0] if k != at else ink
             sign(cv, "run" if k == 1 else "retry", w, ph, c, x, y)
         y += ph + gap
 
@@ -192,7 +182,7 @@ class Way:
         for r, lit, edge in ((back, held == 1, th["value"]), (moy, held == 2, th["value"] if on else th["border"])):
             x, y, w, h = r
             cv.rect(x, y, w, h, bg)
-            cv.rrect(x, y, w, h, 8, th["accent"] if lit else th["surface_alt"], edge, 2)
+            cv.rrect(x, y, w, h, 8, tint(self.ws, CHOSEN if lit else PLATE)[0], edge, 2)
         x, y, w, h = back
         x += (w - 50) // 2
         self.ws.draw_icon("back", (x, y, 24, h), th["ink"], cv)

@@ -493,7 +493,10 @@ frozen 2026-10-11, `surfaces` and `frame` defined 2026-10-12, `fonts` and
   home's and the desk's lists of shapes (docs/history/look_2026-10.md step 7,
   `native/moy_gfx/moy_backdrop.h`: at most 16 a surface, coordinates clamped,
   a malformed list read as no backdrop); `icons.swap` is accepted and read by
-  step 16. A field nothing sets takes the model's default, which for
+  step 16. `junior` holds Editor Junior's colours, a `[fill, edge, ink]` for
+  each of `when`, `move`, `sound`, `look`, `world`, `time`, `play` and `plate`
+  (`docs/design/junior_colour_2026-12.md`); one it does not give whole is
+  derived from the theme's own. A field nothing sets takes the model's default, which for
   most colours is silent: the renderer derives it.
 - **`metrics`**: `radius` (0-3), `press_dx` and `press_dy` (-3 to 3), each
   clamped to its range (§3.2); the default seed sets every one to 0.

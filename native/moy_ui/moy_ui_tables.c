@@ -854,6 +854,14 @@ const char *const moy_theme_seed_src[MOY_THEME_SEEDS] = {
     "      \"field\": { \"border\": \"#60648b\" },\012"
     "      \"bar\": { \"fill\": \"#0b0d1e\", \"alpha\": 0.85, \"sys\": [\"#23274b\", \"#b6a8f7\", \"#23274b\"],\012"
     "               \"chip_cur\": \"#0b0d1e\" },\012"
+    "      \"junior\": { \"when\": [\"#332a1c\", \"#f2c15a\", \"#eef0fb\"],\012"
+    "                  \"move\": [\"#192b47\", \"#6eb8ff\", \"#eef0fb\"],\012"
+    "                  \"sound\": [\"#3a1f34\", \"#f085b8\", \"#eef0fb\"],\012"
+    "                  \"look\": [\"#2a224a\", \"#b6a8f7\", \"#eef0fb\"],\012"
+    "                  \"world\": [\"#15302c\", \"#58d6a8\", \"#eef0fb\"],\012"
+    "                  \"time\": [\"#38231c\", \"#f29663\", \"#eef0fb\"],\012"
+    "                  \"play\": [\"#2aa86e\", \"#58d6a8\", \"#0b1a14\"],\012"
+    "                  \"plate\": [\"#2b2a58\", \"#b6a8f7\", \"#eef0fb\"] },\012"
     "      \"tile_fill\": \"#23274b\", \"disabled\": \"#686c92\", \"danger_ink\": \"#ff8f8f\",\012"
     "      \"buttons\": { \"normal\": { \"fill\": \"#23274b\" }, \"tonal\": { \"fill\": \"#2e3360\" },\012"
     "                   \"danger\": { \"ink\": \"#ff8f8f\" } },\012"
@@ -874,6 +882,14 @@ const char *const moy_theme_seed_src[MOY_THEME_SEEDS] = {
     "      \"bar\": { \"fill\": \"#ffffff\", \"alpha\": 0.92, \"line\": [1, \"#e2e5ec\"],\012"
     "               \"sys\": [\"#f4f5f8\", \"#4c3fd6\", \"#f4f5f8\"], \"chip_cur\": \"#f4f5f8\" },\012"
     "      \"hhbar\": { \"sys\": [\"#ffffff\", \"#4c3fd6\", \"#ffffff\"] },\012"
+    "      \"junior\": { \"when\": [\"#fde9b6\", \"#b87a08\", \"#15161d\"],\012"
+    "                  \"move\": [\"#cfe7ff\", \"#1f6fd6\", \"#15161d\"],\012"
+    "                  \"sound\": [\"#fad0e3\", \"#c43576\", \"#15161d\"],\012"
+    "                  \"look\": [\"#e2daff\", \"#5c42d6\", \"#15161d\"],\012"
+    "                  \"world\": [\"#c4eedd\", \"#137a56\", \"#15161d\"],\012"
+    "                  \"time\": [\"#fbd6bd\", \"#c45318\", \"#15161d\"],\012"
+    "                  \"play\": [\"#18804c\", \"#11633a\", \"#ffffff\"],\012"
+    "                  \"plate\": [\"#e6e4fb\", \"#4c3fd6\", \"#15161d\"] },\012"
     "      \"tile_fill\": \"#ffffff\", \"disabled\": \"#9a9eb0\", \"danger_ink\": \"#b3261e\",\012"
     "      \"buttons\": { \"normal\": { \"fill\": \"#f4f5f8\" }, \"tonal\": { \"fill\": \"#e3e6ed\" },\012"
     "                   \"danger\": { \"ink\": \"#b3261e\" } },\012"
@@ -960,6 +976,14 @@ const char *const moy_theme_seed_src[MOY_THEME_SEEDS] = {
     "               \"storybook\": \"#7be0b4\", \"files\": \"#7cc8ff\", \"calc\": \"#ff9a62\",\012"
     "               \"getcarts\": \"#9be36b\", \"game\": \"#ff6b4a\", \"notes\": \"#7be0b4\",\012"
     "               \"trash\": \"#e8dcc6\" },\012"
+    "    \"junior\": { \"when\": [\"#ffe37a\", \"#1a1530\", \"#1a1530\"],\012"
+    "                \"move\": [\"#9ed6ff\", \"#1a1530\", \"#1a1530\"],\012"
+    "                \"sound\": [\"#ffb5a3\", \"#1a1530\", \"#1a1530\"],\012"
+    "                \"look\": [\"#c7b5ff\", \"#1a1530\", \"#1a1530\"],\012"
+    "                \"world\": [\"#9ce8c7\", \"#1a1530\", \"#1a1530\"],\012"
+    "                \"time\": [\"#ffcca6\", \"#1a1530\", \"#1a1530\"],\012"
+    "                \"play\": [\"#7be0b4\", \"#1a1530\", \"#1a1530\"],\012"
+    "                \"plate\": [\"#ede5ff\", \"#6a2cff\", \"#1a1530\"] },\012"
     "    \"tile_outline\": [2, \"#1a1530\"], \"tile_ink\": \"#1a1530\", \"tile_grad\": false,\012"
     "    \"disabled\": \"#9c95a4\", \"danger_ink\": \"#b3261e\",\012"
     "    \"buttons\": { \"normal\": { \"fill\": \"#f4ecdc\", \"border\": [0, \"#1a1530\"] },\012"
@@ -1045,6 +1069,14 @@ const char *const moy_theme_seed_src[MOY_THEME_SEEDS] = {
     "      \"tile_outline\": [2, \"#ffffff\"],\012"
     "      \"card\": { \"frame\": [2, \"#ffffff\"] },\012"
     "      \"win\": { \"frame\": [2, \"#ffffff\"], \"frame_back\": [2, \"#ffffff\"] },\012"
+    "      \"junior\": { \"when\": [\"#261e00\", \"#ffe600\", \"#ffffff\"],\012"
+    "                  \"move\": [\"#001d38\", \"#38b6ff\", \"#ffffff\"],\012"
+    "                  \"sound\": [\"#330820\", \"#ff7ac6\", \"#ffffff\"],\012"
+    "                  \"look\": [\"#1e1238\", \"#d9a6ff\", \"#ffffff\"],\012"
+    "                  \"world\": [\"#00291c\", \"#4dffb8\", \"#ffffff\"],\012"
+    "                  \"time\": [\"#331700\", \"#ff9d47\", \"#ffffff\"],\012"
+    "                  \"play\": [\"#00b86b\", \"#ffffff\", \"#000000\"],\012"
+    "                  \"plate\": [\"#1f1c00\", \"#ffe600\", \"#ffffff\"] },\012"
     "      \"bar\": { \"fill\": \"#000000\", \"line\": [2, \"#ffffff\"], \"chip_cur\": \"#ffffff\",\012"
     "               \"sys_line\": [2, \"#ffffff\"] },\012"
     "      \"buttons\": {\012"
@@ -1063,6 +1095,14 @@ const char *const moy_theme_seed_src[MOY_THEME_SEEDS] = {
     "      \"tile_outline\": [2, \"#000000\"],\012"
     "      \"card\": { \"frame\": [2, \"#000000\"] },\012"
     "      \"win\": { \"frame\": [2, \"#000000\"], \"frame_back\": [2, \"#000000\"] },\012"
+    "      \"junior\": { \"when\": [\"#fff2b3\", \"#000000\", \"#000000\"],\012"
+    "                  \"move\": [\"#cce8ff\", \"#000000\", \"#000000\"],\012"
+    "                  \"sound\": [\"#ffd1e8\", \"#000000\", \"#000000\"],\012"
+    "                  \"look\": [\"#e5d4ff\", \"#000000\", \"#000000\"],\012"
+    "                  \"world\": [\"#c4f5e0\", \"#000000\", \"#000000\"],\012"
+    "                  \"time\": [\"#ffcfa8\", \"#000000\", \"#000000\"],\012"
+    "                  \"play\": [\"#13804c\", \"#000000\", \"#ffffff\"],\012"
+    "                  \"plate\": [\"#fff2b3\", \"#000000\", \"#000000\"] },\012"
     "      \"bar\": { \"fill\": \"#ffffff\", \"line\": [2, \"#000000\"], \"chip_cur\": \"#000000\",\012"
     "               \"sys_line\": [2, \"#000000\"] },\012"
     "      \"buttons\": {\012"
@@ -1085,7 +1125,7 @@ const int moy_theme_n_parts = MOY_THEME_PARTS;
 const int moy_theme_n_states = MOY_THEME_STATES;
 const int moy_theme_n_font_roles = MOY_THEME_FONT_ROLES;
 const int moy_theme_n_homes = MOY_THEME_HOMES;
-const uint16_t moy_theme_seed_len[MOY_THEME_SEEDS] = {6094, 4820, 5096};
+const uint16_t moy_theme_seed_len[MOY_THEME_SEEDS] = {7080, 5297, 6082};
 
 // themes/tiny5.fnt
 static const uint8_t font_0[682] = {
@@ -1454,6 +1494,30 @@ const moy_theme_leaf_t moy_theme_leaves[MOY_THEME_LEAVES] = {
     {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // hhbar.sys.fill
     {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // hhbar.sys.body
     {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // hhbar.sys.eye
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.when.fill
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.when.edge
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.when.ink
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.move.fill
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.move.edge
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.move.ink
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.sound.fill
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.sound.edge
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.sound.ink
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.look.fill
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.look.edge
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.look.ink
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.world.fill
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.world.edge
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.world.ink
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.time.fill
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.time.edge
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.time.ink
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.play.fill
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.play.edge
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.play.ink
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.plate.fill
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.plate.edge
+    {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // junior.plate.ink
     {MOY_THEME_LK_ENUM, 103, 2, 0},  // tabs.style
     {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // tabs.pill
     {MOY_THEME_LK_COLOUR, 0, 0, INT32_MIN},  // tabs.pill_ink
@@ -1724,6 +1788,30 @@ const char *const moy_theme_leaf_names[MOY_THEME_LEAVES] = {
     "hhbar.sys.fill",
     "hhbar.sys.body",
     "hhbar.sys.eye",
+    "junior.when.fill",
+    "junior.when.edge",
+    "junior.when.ink",
+    "junior.move.fill",
+    "junior.move.edge",
+    "junior.move.ink",
+    "junior.sound.fill",
+    "junior.sound.edge",
+    "junior.sound.ink",
+    "junior.look.fill",
+    "junior.look.edge",
+    "junior.look.ink",
+    "junior.world.fill",
+    "junior.world.edge",
+    "junior.world.ink",
+    "junior.time.fill",
+    "junior.time.edge",
+    "junior.time.ink",
+    "junior.play.fill",
+    "junior.play.edge",
+    "junior.play.ink",
+    "junior.plate.fill",
+    "junior.plate.edge",
+    "junior.plate.ink",
     "tabs.style",
     "tabs.pill",
     "tabs.pill_ink",
@@ -1967,117 +2055,126 @@ const moy_theme_field_t moy_theme_fields[MOY_THEME_LOOK_FIELDS] = {
     {"hhbar.ink", MOY_THEME_FT_COLOUR, 1, 151},
     {"hhbar.dim", MOY_THEME_FT_COLOUR, 1, 152},
     {"hhbar.sys", MOY_THEME_FT_TRIO, 3, 153},
-    {"tabs.style", MOY_THEME_FT_ENUM, 1, 156},
-    {"tabs.pill", MOY_THEME_FT_COLOUR, 1, 157},
-    {"tabs.pill_ink", MOY_THEME_FT_COLOUR, 1, 158},
-    {"launcher", MOY_THEME_FT_ENUM, 1, 159},
-    {"dock.fill", MOY_THEME_FT_COLOUR, 1, 160},
-    {"dock.alpha", MOY_THEME_FT_NUM, 1, 161},
-    {"dock.frost", MOY_THEME_FT_BOOL, 1, 162},
-    {"dock.ring", MOY_THEME_FT_RING, 2, 163},
-    {"dock.r", MOY_THEME_FT_INT, 1, 165},
-    {"tile_r", MOY_THEME_FT_INT, 1, 166},
-    {"tile_fill", MOY_THEME_FT_PAINT, 1, 167},
-    {"tile_outline", MOY_THEME_FT_LINE, 2, 168},
-    {"tile_ink", MOY_THEME_FT_COLOUR, 1, 170},
-    {"tile_grad", MOY_THEME_FT_BOOL, 1, 171},
-    {"label.ink", MOY_THEME_FT_COLOUR, 1, 172},
-    {"label.shadow", MOY_THEME_FT_TSHADOW, 4, 173},
-    {"sidebar", MOY_THEME_FT_PAINT, 1, 177},
-    {"places_panel.fill", MOY_THEME_FT_PAINT, 1, 178},
-    {"places_panel.head", MOY_THEME_FT_PAINT, 1, 179},
-    {"places_panel.head_ink", MOY_THEME_FT_COLOUR, 1, 180},
-    {"list_bg", MOY_THEME_FT_COLOUR, 1, 181},
-    {"zebra", MOY_THEME_FT_COLOUR, 1, 182},
-    {"colhead.fill", MOY_THEME_FT_COLOUR, 1, 183},
-    {"colhead.line", MOY_THEME_FT_COLOUR, 1, 184},
-    {"buttons.normal.fill", MOY_THEME_FT_PAINT, 1, 185},
-    {"buttons.normal.ink", MOY_THEME_FT_COLOUR, 1, 186},
-    {"buttons.normal.border", MOY_THEME_FT_LINE, 2, 187},
-    {"buttons.normal.shape", MOY_THEME_FT_ENUM, 1, 189},
-    {"buttons.normal.r", MOY_THEME_FT_INT, 1, 190},
-    {"buttons.normal.font", MOY_THEME_FT_ENUM, 1, 191},
-    {"buttons.normal.bevel", MOY_THEME_FT_BOOL, 1, 192},
-    {"buttons.normal.check", MOY_THEME_FT_BOOL, 1, 193},
-    {"buttons.primary.fill", MOY_THEME_FT_PAINT, 1, 194},
-    {"buttons.primary.ink", MOY_THEME_FT_COLOUR, 1, 195},
-    {"buttons.primary.border", MOY_THEME_FT_LINE, 2, 196},
-    {"buttons.primary.shape", MOY_THEME_FT_ENUM, 1, 198},
-    {"buttons.primary.r", MOY_THEME_FT_INT, 1, 199},
-    {"buttons.primary.font", MOY_THEME_FT_ENUM, 1, 200},
-    {"buttons.primary.bevel", MOY_THEME_FT_BOOL, 1, 201},
-    {"buttons.primary.check", MOY_THEME_FT_BOOL, 1, 202},
-    {"buttons.tonal.fill", MOY_THEME_FT_PAINT, 1, 203},
-    {"buttons.tonal.ink", MOY_THEME_FT_COLOUR, 1, 204},
-    {"buttons.tonal.border", MOY_THEME_FT_LINE, 2, 205},
-    {"buttons.tonal.shape", MOY_THEME_FT_ENUM, 1, 207},
-    {"buttons.tonal.r", MOY_THEME_FT_INT, 1, 208},
-    {"buttons.tonal.font", MOY_THEME_FT_ENUM, 1, 209},
-    {"buttons.tonal.bevel", MOY_THEME_FT_BOOL, 1, 210},
-    {"buttons.tonal.check", MOY_THEME_FT_BOOL, 1, 211},
-    {"buttons.danger.fill", MOY_THEME_FT_PAINT, 1, 212},
-    {"buttons.danger.ink", MOY_THEME_FT_COLOUR, 1, 213},
-    {"buttons.danger.border", MOY_THEME_FT_LINE, 2, 214},
-    {"buttons.danger.shape", MOY_THEME_FT_ENUM, 1, 216},
-    {"buttons.danger.r", MOY_THEME_FT_INT, 1, 217},
-    {"buttons.danger.font", MOY_THEME_FT_ENUM, 1, 218},
-    {"buttons.danger.bevel", MOY_THEME_FT_BOOL, 1, 219},
-    {"buttons.danger.check", MOY_THEME_FT_BOOL, 1, 220},
-    {"buttons.toggle.fill", MOY_THEME_FT_PAINT, 1, 221},
-    {"buttons.toggle.ink", MOY_THEME_FT_COLOUR, 1, 222},
-    {"buttons.toggle.border", MOY_THEME_FT_LINE, 2, 223},
-    {"buttons.toggle.shape", MOY_THEME_FT_ENUM, 1, 225},
-    {"buttons.toggle.r", MOY_THEME_FT_INT, 1, 226},
-    {"buttons.toggle.font", MOY_THEME_FT_ENUM, 1, 227},
-    {"buttons.toggle.bevel", MOY_THEME_FT_BOOL, 1, 228},
-    {"buttons.toggle.check", MOY_THEME_FT_BOOL, 1, 229},
-    {"lcd_border", MOY_THEME_FT_LINE, 2, 230},
-    {"lcd_bevel", MOY_THEME_FT_ENUM, 1, 232},
-    {"lcd_dim", MOY_THEME_FT_COLOUR, 1, 233},
-    {"keycap.fill", MOY_THEME_FT_PAINT, 1, 234},
-    {"keycap.alpha", MOY_THEME_FT_NUM, 1, 235},
-    {"keycap.border", MOY_THEME_FT_LINE, 2, 236},
-    {"keycap.grad", MOY_THEME_FT_PAINT, 1, 238},
-    {"keycap.ink", MOY_THEME_FT_COLOUR, 1, 239},
-    {"keycap.r", MOY_THEME_FT_INT, 1, 240},
-    {"keycap.bevel", MOY_THEME_FT_BOOL, 1, 241},
-    {"field.border", MOY_THEME_FT_COLOUR, 1, 242},
-    {"accents", MOY_THEME_FT_BOOL, 1, 243},
-    {"scrim", MOY_THEME_FT_RING, 2, 244},
-    {"icons.kind", MOY_THEME_FT_ENUM, 1, 246},
-    {"icons.set", MOY_THEME_FT_TEXT, 1, 247},
-    {"icons.swap", MOY_THEME_FT_TEXT, 1, 248},
-    {"icons.pixel_slots", MOY_THEME_FT_SLOTS, 5, 249},
-    {"pointer", MOY_THEME_FT_TEXT, 1, 254},
-    {"fam", MOY_THEME_FT_TEXT, 1, 255},
-    {"w_med", MOY_THEME_FT_INT, 1, 256},
-    {"w_semi", MOY_THEME_FT_INT, 1, 257},
-    {"w_bold", MOY_THEME_FT_INT, 1, 258},
-    {"sizes.hh.title", MOY_THEME_FT_INT, 1, 259},
-    {"sizes.hh.key", MOY_THEME_FT_INT, 1, 260},
-    {"sizes.hh.op", MOY_THEME_FT_INT, 1, 261},
-    {"sizes.hh.result", MOY_THEME_FT_INT, 1, 262},
-    {"sizes.dk.title", MOY_THEME_FT_INT, 1, 263},
-    {"sizes.dk.key", MOY_THEME_FT_INT, 1, 264},
-    {"sizes.dk.op", MOY_THEME_FT_INT, 1, 265},
-    {"sizes.dk.result", MOY_THEME_FT_INT, 1, 266},
+    {"junior.when", MOY_THEME_FT_TRIO, 3, 156},
+    {"junior.move", MOY_THEME_FT_TRIO, 3, 159},
+    {"junior.sound", MOY_THEME_FT_TRIO, 3, 162},
+    {"junior.look", MOY_THEME_FT_TRIO, 3, 165},
+    {"junior.world", MOY_THEME_FT_TRIO, 3, 168},
+    {"junior.time", MOY_THEME_FT_TRIO, 3, 171},
+    {"junior.play", MOY_THEME_FT_TRIO, 3, 174},
+    {"junior.plate", MOY_THEME_FT_TRIO, 3, 177},
+    {"tabs.style", MOY_THEME_FT_ENUM, 1, 180},
+    {"tabs.pill", MOY_THEME_FT_COLOUR, 1, 181},
+    {"tabs.pill_ink", MOY_THEME_FT_COLOUR, 1, 182},
+    {"launcher", MOY_THEME_FT_ENUM, 1, 183},
+    {"dock.fill", MOY_THEME_FT_COLOUR, 1, 184},
+    {"dock.alpha", MOY_THEME_FT_NUM, 1, 185},
+    {"dock.frost", MOY_THEME_FT_BOOL, 1, 186},
+    {"dock.ring", MOY_THEME_FT_RING, 2, 187},
+    {"dock.r", MOY_THEME_FT_INT, 1, 189},
+    {"tile_r", MOY_THEME_FT_INT, 1, 190},
+    {"tile_fill", MOY_THEME_FT_PAINT, 1, 191},
+    {"tile_outline", MOY_THEME_FT_LINE, 2, 192},
+    {"tile_ink", MOY_THEME_FT_COLOUR, 1, 194},
+    {"tile_grad", MOY_THEME_FT_BOOL, 1, 195},
+    {"label.ink", MOY_THEME_FT_COLOUR, 1, 196},
+    {"label.shadow", MOY_THEME_FT_TSHADOW, 4, 197},
+    {"sidebar", MOY_THEME_FT_PAINT, 1, 201},
+    {"places_panel.fill", MOY_THEME_FT_PAINT, 1, 202},
+    {"places_panel.head", MOY_THEME_FT_PAINT, 1, 203},
+    {"places_panel.head_ink", MOY_THEME_FT_COLOUR, 1, 204},
+    {"list_bg", MOY_THEME_FT_COLOUR, 1, 205},
+    {"zebra", MOY_THEME_FT_COLOUR, 1, 206},
+    {"colhead.fill", MOY_THEME_FT_COLOUR, 1, 207},
+    {"colhead.line", MOY_THEME_FT_COLOUR, 1, 208},
+    {"buttons.normal.fill", MOY_THEME_FT_PAINT, 1, 209},
+    {"buttons.normal.ink", MOY_THEME_FT_COLOUR, 1, 210},
+    {"buttons.normal.border", MOY_THEME_FT_LINE, 2, 211},
+    {"buttons.normal.shape", MOY_THEME_FT_ENUM, 1, 213},
+    {"buttons.normal.r", MOY_THEME_FT_INT, 1, 214},
+    {"buttons.normal.font", MOY_THEME_FT_ENUM, 1, 215},
+    {"buttons.normal.bevel", MOY_THEME_FT_BOOL, 1, 216},
+    {"buttons.normal.check", MOY_THEME_FT_BOOL, 1, 217},
+    {"buttons.primary.fill", MOY_THEME_FT_PAINT, 1, 218},
+    {"buttons.primary.ink", MOY_THEME_FT_COLOUR, 1, 219},
+    {"buttons.primary.border", MOY_THEME_FT_LINE, 2, 220},
+    {"buttons.primary.shape", MOY_THEME_FT_ENUM, 1, 222},
+    {"buttons.primary.r", MOY_THEME_FT_INT, 1, 223},
+    {"buttons.primary.font", MOY_THEME_FT_ENUM, 1, 224},
+    {"buttons.primary.bevel", MOY_THEME_FT_BOOL, 1, 225},
+    {"buttons.primary.check", MOY_THEME_FT_BOOL, 1, 226},
+    {"buttons.tonal.fill", MOY_THEME_FT_PAINT, 1, 227},
+    {"buttons.tonal.ink", MOY_THEME_FT_COLOUR, 1, 228},
+    {"buttons.tonal.border", MOY_THEME_FT_LINE, 2, 229},
+    {"buttons.tonal.shape", MOY_THEME_FT_ENUM, 1, 231},
+    {"buttons.tonal.r", MOY_THEME_FT_INT, 1, 232},
+    {"buttons.tonal.font", MOY_THEME_FT_ENUM, 1, 233},
+    {"buttons.tonal.bevel", MOY_THEME_FT_BOOL, 1, 234},
+    {"buttons.tonal.check", MOY_THEME_FT_BOOL, 1, 235},
+    {"buttons.danger.fill", MOY_THEME_FT_PAINT, 1, 236},
+    {"buttons.danger.ink", MOY_THEME_FT_COLOUR, 1, 237},
+    {"buttons.danger.border", MOY_THEME_FT_LINE, 2, 238},
+    {"buttons.danger.shape", MOY_THEME_FT_ENUM, 1, 240},
+    {"buttons.danger.r", MOY_THEME_FT_INT, 1, 241},
+    {"buttons.danger.font", MOY_THEME_FT_ENUM, 1, 242},
+    {"buttons.danger.bevel", MOY_THEME_FT_BOOL, 1, 243},
+    {"buttons.danger.check", MOY_THEME_FT_BOOL, 1, 244},
+    {"buttons.toggle.fill", MOY_THEME_FT_PAINT, 1, 245},
+    {"buttons.toggle.ink", MOY_THEME_FT_COLOUR, 1, 246},
+    {"buttons.toggle.border", MOY_THEME_FT_LINE, 2, 247},
+    {"buttons.toggle.shape", MOY_THEME_FT_ENUM, 1, 249},
+    {"buttons.toggle.r", MOY_THEME_FT_INT, 1, 250},
+    {"buttons.toggle.font", MOY_THEME_FT_ENUM, 1, 251},
+    {"buttons.toggle.bevel", MOY_THEME_FT_BOOL, 1, 252},
+    {"buttons.toggle.check", MOY_THEME_FT_BOOL, 1, 253},
+    {"lcd_border", MOY_THEME_FT_LINE, 2, 254},
+    {"lcd_bevel", MOY_THEME_FT_ENUM, 1, 256},
+    {"lcd_dim", MOY_THEME_FT_COLOUR, 1, 257},
+    {"keycap.fill", MOY_THEME_FT_PAINT, 1, 258},
+    {"keycap.alpha", MOY_THEME_FT_NUM, 1, 259},
+    {"keycap.border", MOY_THEME_FT_LINE, 2, 260},
+    {"keycap.grad", MOY_THEME_FT_PAINT, 1, 262},
+    {"keycap.ink", MOY_THEME_FT_COLOUR, 1, 263},
+    {"keycap.r", MOY_THEME_FT_INT, 1, 264},
+    {"keycap.bevel", MOY_THEME_FT_BOOL, 1, 265},
+    {"field.border", MOY_THEME_FT_COLOUR, 1, 266},
+    {"accents", MOY_THEME_FT_BOOL, 1, 267},
+    {"scrim", MOY_THEME_FT_RING, 2, 268},
+    {"icons.kind", MOY_THEME_FT_ENUM, 1, 270},
+    {"icons.set", MOY_THEME_FT_TEXT, 1, 271},
+    {"icons.swap", MOY_THEME_FT_TEXT, 1, 272},
+    {"icons.pixel_slots", MOY_THEME_FT_SLOTS, 5, 273},
+    {"pointer", MOY_THEME_FT_TEXT, 1, 278},
+    {"fam", MOY_THEME_FT_TEXT, 1, 279},
+    {"w_med", MOY_THEME_FT_INT, 1, 280},
+    {"w_semi", MOY_THEME_FT_INT, 1, 281},
+    {"w_bold", MOY_THEME_FT_INT, 1, 282},
+    {"sizes.hh.title", MOY_THEME_FT_INT, 1, 283},
+    {"sizes.hh.key", MOY_THEME_FT_INT, 1, 284},
+    {"sizes.hh.op", MOY_THEME_FT_INT, 1, 285},
+    {"sizes.hh.result", MOY_THEME_FT_INT, 1, 286},
+    {"sizes.dk.title", MOY_THEME_FT_INT, 1, 287},
+    {"sizes.dk.key", MOY_THEME_FT_INT, 1, 288},
+    {"sizes.dk.op", MOY_THEME_FT_INT, 1, 289},
+    {"sizes.dk.result", MOY_THEME_FT_INT, 1, 290},
 };
 
 const uint16_t moy_theme_field_order[MOY_THEME_LOOK_FIELDS] = {
-    200, 105, 113, 112, 111, 117, 115, 101, 104, 107, 102, 114, 106, 103, 109, 110,
-    108, 116, 179, 175, 180, 173, 178, 174, 177, 176, 155, 151, 156, 149, 154, 150,
-    153, 152, 163, 159, 164, 157, 162, 158, 161, 160, 187, 183, 188, 181, 186, 182,
-    185, 184, 171, 167, 172, 165, 170, 166, 169, 168, 73, 71, 147, 148, 100, 79,
-    99, 130, 129, 131, 133, 132, 77, 207, 199, 69, 123, 120, 119, 122, 121, 118,
-    124, 78, 202, 205, 203, 204, 72, 193, 198, 194, 192, 195, 196, 197, 139, 140,
-    128, 190, 189, 191, 145, 67, 63, 66, 64, 68, 62, 65, 50, 46, 49, 47,
-    51, 52, 54, 53, 45, 48, 60, 56, 59, 57, 61, 55, 58, 43, 39, 42,
-    40, 44, 38, 41, 29, 25, 28, 26, 30, 24, 27, 36, 32, 35, 33, 37,
-    31, 34, 22, 18, 21, 19, 23, 17, 20, 8, 4, 7, 5, 9, 3, 6,
-    15, 11, 14, 12, 16, 10, 13, 81, 80, 82, 142, 143, 144, 206, 2, 1,
-    0, 201, 75, 76, 141, 216, 217, 218, 215, 212, 213, 214, 211, 126, 127, 125,
-    135, 138, 137, 136, 134, 210, 208, 209, 85, 96, 89, 92, 93, 94, 95, 90,
-    91, 84, 83, 98, 86, 87, 97, 88, 74, 70, 146,
+    208, 105, 113, 112, 111, 117, 115, 101, 104, 107, 102, 114, 106, 103, 109, 110,
+    108, 116, 187, 183, 188, 181, 186, 182, 185, 184, 163, 159, 164, 157, 162, 158,
+    161, 160, 171, 167, 172, 165, 170, 166, 169, 168, 195, 191, 196, 189, 194, 190,
+    193, 192, 179, 175, 180, 173, 178, 174, 177, 176, 73, 71, 155, 156, 100, 79,
+    99, 138, 137, 139, 141, 140, 77, 215, 207, 69, 123, 120, 119, 122, 121, 118,
+    124, 78, 210, 213, 211, 212, 128, 126, 132, 131, 127, 130, 125, 129, 72, 201,
+    206, 202, 200, 203, 204, 205, 147, 148, 136, 198, 197, 199, 153, 67, 63, 66,
+    64, 68, 62, 65, 50, 46, 49, 47, 51, 52, 54, 53, 45, 48, 60, 56,
+    59, 57, 61, 55, 58, 43, 39, 42, 40, 44, 38, 41, 29, 25, 28, 26,
+    30, 24, 27, 36, 32, 35, 33, 37, 31, 34, 22, 18, 21, 19, 23, 17,
+    20, 8, 4, 7, 5, 9, 3, 6, 15, 11, 14, 12, 16, 10, 13, 81,
+    80, 82, 150, 151, 152, 214, 2, 1, 0, 209, 75, 76, 149, 224, 225, 226,
+    223, 220, 221, 222, 219, 134, 135, 133, 143, 146, 145, 144, 142, 218, 216, 217,
+    85, 96, 89, 92, 93, 94, 95, 90, 91, 84, 83, 98, 86, 87, 97, 88,
+    74, 70, 154,
 };
 
 const moy_theme_field_t moy_theme_btn_fields[8] = {
@@ -2114,6 +2211,7 @@ const char *const moy_theme_look_groups[MOY_THEME_LOOK_GROUPS] = {
     "win",
     "bar",
     "hhbar",
+    "junior",
     "tabs",
     "dock",
     "label",

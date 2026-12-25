@@ -623,7 +623,7 @@ def test_a_card_is_drawn_again_once_what_it_shows_moved(small):
     _run(drv)
     puts = []
     put = L._put
-    L._put = lambda key, sig, *a: (puts.append((key, sig)), put(key, sig, *a))[1]
+    L._put = lambda key, sig, *a, **kw: (puts.append((key, sig)), put(key, sig, *a, **kw))[1]
     try:
         L.take(("add", 0, -1))
         _run(drv)

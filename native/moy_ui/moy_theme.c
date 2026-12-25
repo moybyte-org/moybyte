@@ -4530,6 +4530,14 @@ static int custom_(const uint8_t *src, size_t n, int accent, int tint,
             looks[v].v[lr] = rows[v][MOY_UI_T_ACCENT];
         }
     }
+    // Editor Junior's selected plate wears the accent: a pick leaves it
+    // silent, so it derives from the colours picked (runtime/shell/chrome.py).
+    int jp = look_leaf("junior.plate.fill");
+    for (int v = 0; v < 2 && jp >= 0 && (accent >= 0 || tint >= 0); v++) {
+        for (int k = 0; k < 3; k++) {
+            looks[v].v[jp + k] = MOY_THEME_NONE;
+        }
+    }
     moy_sb_t w = moy_sb_fixed(out, cap);
     put_custom(&w, flat, (const int32_t(*)[MOY_THEME_ROLES])rows, keep, looks, src, n);
     if (w.n > MOY_THEME_BYTES) {

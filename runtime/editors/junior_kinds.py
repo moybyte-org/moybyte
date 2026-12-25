@@ -775,8 +775,9 @@ class Kinds:
             key = keys[i]
             k = (sx, sy, S, S)
             on = key == page.picked()
-            f = th["selection"] if on else bg
-            cv.rrect(k[0], k[1], S, S, 12 * u, f, th["value"] if on else th["border"], 2 * u)
+            f, edge, _i = j.plate(on)
+            f = f if on else bg
+            cv.rrect(k[0], k[1], S, S, 12 * u, f, edge, 2 * u)
             self.look(cv, th, key, k, f)
             j._word(cv, th, k, self.word(key), u)
             j._target(k, (target, key), row)

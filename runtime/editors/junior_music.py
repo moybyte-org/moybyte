@@ -48,6 +48,7 @@ from editors_music import MusicEditor
 from music_editor_ui import _ClipHost
 from audio import SFX, MusicTrack, AudioBank
 import junior_rules as R
+import junior_way
 from ticks import _ticks_ms, _ticks_diff
 
 BEATS, STEPS, VOICES = 8, 4, 3
@@ -635,9 +636,7 @@ class JuniorMusic(_ClipHost):
         _key, pic, mark, _speed, _steps = READY[k]
         j = self.j
         x, y, w, h = r
-        f, e, _i = j.tint(R.SOUND)
-        on = self.ready_of(cur) == k
-        cv.rrect(x, y, w, h, 12 * u, th["selection"] if on else f, th["value"] if on else e, 2 * u)
+        e = j._tile(cv, th, R.SOUND, r, u, self.ready_of(cur) == k)
         k = min(w, h) // 13                 # px a pixel of its picture
         j.picture(cv, pic, (x, y, w - (16 * u if mark else 0), h - 8 * u), k)
         if mark:
@@ -649,9 +648,7 @@ class JuniorMusic(_ClipHost):
         """The cart's recording `i`'s tile in `r`: its waveform, lit where it is `cur`."""
         j = self.j
         x, y, w, h = r
-        f, e, _i = j.tint(R.SOUND)
-        on = i == cur
-        cv.rrect(x, y, w, h, 12 * u, th["selection"] if on else f, th["value"] if on else e, 2 * u)
+        e = j._tile(cv, th, R.SOUND, r, u, i == cur)
         j.icon(cv, "mic", (x, y + 4 * u, w, h // 2), e, 2 * u)
         pcm = self.editor().bank.sfx[i].pcm
         if pcm:
@@ -718,8 +715,9 @@ class JuniorMusic(_ClipHost):
 
     # -- drawing ------------------------------------------------------------------
 
-    def ink(self, c):
-        return self.j.tint("chord%d" % c)[0]
+    def chord_tint(self, c, on=True):
+        """`tint` of chord `c`: its kind's, softer where it is not in use."""
+        return self.j.tint((junior_way.CHORDS if on else junior_way.SOFT)[c])
 
     def draw(self, cv, th, x, y, w, h, u):
         """The chords and Hear, the beats over the drums, the instruments and
@@ -739,29 +737,24 @@ class JuniorMusic(_ClipHost):
         row = []
         for i, (name, _root, _t) in enumerate(CHORDS):
             r = (x + i * 106 * u, y, 96 * u, ch)
-            ink = self.ink(i)
             on = i == self.chord
-            cv.rrect(r[0], r[1], r[2], r[3], 16 * u, j.plate(on)[0],
-                     ink, (3 if on else 2) * u)
+            fill, edge, ink = self.chord_tint(i, on)
+            cv.rrect(r[0], r[1], r[2], r[3], 16 * u, fill, edge, (4 if on else 2) * u)
             j.pic(cv, "music", (r[0], r[1] + 8 * u, 64 * u, r[3] - 8 * u), ink)
-            _ui.label(cv, (r[0] + 54 * u, r[1] + 8 * u, 36 * u, 20 * u), name,
-                      j.plate(on)[2], 1)
+            _ui.label(cv, (r[0] + 54 * u, r[1] + 8 * u, 36 * u, 20 * u), name, ink, 1)
             if on:
-                j.icon(cv, "volume", (r[0] + 56 * u, r[1] + ch - 34 * u, 28 * u, 28 * u),
-                       th["selection_ink"], u)
+                j.icon(cv, "volume", (r[0] + 56 * u, r[1] + ch - 34 * u, 28 * u, 28 * u), ink, u)
             j._word(cv, th, r, self.word(("chord", i)), u)
             j._target(r, ("chord", i), row)
         hear = bool(self.heard)
-        play = j.tint("play")[0]
+        fill, edge, ink = j.tint(junior_way.PLAY if hear else junior_way.PLATE)
         r = (x + (4 * 106 + 4) * u, y, w - (4 * 106 + 4) * u, ch)
-        cv.rrect(r[0], r[1], r[2], r[3], 16 * u, play if hear else th["surface_alt"],
-                 play if hear else th["border"], 2 * u)
+        cv.rrect(r[0], r[1], r[2], r[3], 16 * u, fill, edge, 2 * u)
         if hear:
             for k in (-1, 1):
-                cv.rect(r[0] + r[2] // 2 + (k * 12 - 6) * u, r[1] + (ch - 44 * u) // 2, 12 * u, 44 * u,
-                        th["panel"])
+                cv.rect(r[0] + r[2] // 2 + (k * 12 - 6) * u, r[1] + (ch - 44 * u) // 2, 12 * u, 44 * u, ink)
         else:
-            j.pic(cv, "run", r, th["ink"])
+            j.pic(cv, "run", r, ink)
         j._word(cv, th, r, "hear", u)
         j._target(r, ("hear",), row)
         j._rows.append(row)
@@ -808,7 +801,7 @@ class JuniorMusic(_ClipHost):
         lit = f is not None and _ticks_diff(_ticks_ms(), f[0]) < 900
         if f is not None and not lit:
             self.flash = None
-        mf, me_, _i = j.tint(R.MOVE)
+        pad, dot, _i = j.plate(True)
         big = 12 * u if bh >= 60 * u else 6 * u
         out = []
         for b in range(BEATS):
@@ -817,9 +810,9 @@ class JuniorMusic(_ClipHost):
             if c < 0:
                 j._dashed(cv, r, th["border"], u)
             else:
-                cv.rrect(r[0], r[1], r[2], r[3], big, self.ink(c))
-                _ui.label(cv, (r[0], r[1] + (bh - 28 * u) // 2, r[2], 28 * u), CHORDS[c][0],
-                          j.tint("chord%d" % c)[2], 1)
+                fill, edge, ink = self.chord_tint(c)
+                cv.rrect(r[0], r[1], r[2], r[3], big, fill, edge, 2 * u)
+                _ui.label(cv, (r[0], r[1] + (bh - 28 * u) // 2, r[2], 28 * u), CHORDS[c][0], ink, 1)
             if b == head or lit:
                 k = gap // 2
                 cv.rrect(r[0] - k, r[1] - k, r[2] + 2 * k, r[3] + 2 * k, big + 2 * u, None,
@@ -830,11 +823,11 @@ class JuniorMusic(_ClipHost):
                 cv.tri(hx - k, hy - k - 2 * u, hx + k, hy - k - 2 * u, hx, hy, th["ink"])
             dr = song["drums"][b]
             d = (r[0] + inset, y + bh + dy, r[2] - 2 * inset, dh)
-            cv.rrect(d[0], d[1], d[2], d[3], big - 2 * u, mf if dr else th["surface_alt"],
-                     me_ if dr else th["border"], 2 * u)
+            cv.rrect(d[0], d[1], d[2], d[3], big - 2 * u, pad if dr else th["surface_alt"],
+                     dot if dr else th["border"], 2 * u)
             if dr:
                 cv.circ(d[0] + d[2] // 2, d[1] + dh // 2, dh * (11 if dr == 1 else 5) // 38,
-                        me_ if song["on"] else th["ink_dim"])
+                        dot if song["on"] else th["ink_dim"])
             out.append((r, d))
         return out
 
@@ -857,8 +850,9 @@ class JuniorMusic(_ClipHost):
             j._act(cv, th, "music", b, a, u)
 
     @staticmethod
-    def small_instrument(cv, key, w, h, ink):
-        """Instrument `key`'s picture in the middle of a (w, h), 34 px wide."""
+    def small_instrument(cv, key, w, h, ink, ground):
+        """Instrument `key`'s picture in the middle of a (w, h), 34 px wide,
+        in `ink` on `ground`."""
         x, y = (w - 34) // 2, h // 2
         if key == "piano":
             cv.rect(x, y - 11, 34, 22, 0)
@@ -867,21 +861,22 @@ class JuniorMusic(_ClipHost):
             for k in (0, 1, 2):
                 cv.rect(x + 6 + k * 8, y - 10, 4, 11, 0)
         elif key == "game":
-            cv.rrect(x, y - 9, 34, 19, 6, ink, 0, 1)
-            cv.rect(x + 5, y - 1, 9, 3, 0)
-            cv.rect(x + 8, y - 4, 3, 9, 0)
-            cv.circ(x + 23, y + 2, 2, 0)
-            cv.circ(x + 28, y - 3, 2, 0)
+            cv.rrect(x, y - 9, 34, 19, 6, ink)
+            cv.rect(x + 5, y - 1, 9, 3, ground)
+            cv.rect(x + 8, y - 4, 3, 9, ground)
+            cv.circ(x + 23, y + 2, 2, ground)
+            cv.circ(x + 28, y - 3, 2, ground)
         else:
-            cv.rrect(x, y - 3, 34, 7, 3, ink, 0, 1)
+            cv.rrect(x, y - 3, 34, 7, 3, ink)
             for k in range(4):
-                cv.rect(x + 9 + k * 6, y - 1, 2, 2, 0)
+                cv.rect(x + 9 + k * 6, y - 1, 2, 2, ground)
 
     def _instrument(self, cv, th, key, r, ink, u):
         x, y, w, h = r
         y += (h - INST_H * u) // 2
         g = th["surface_alt"]
         if key == "piano":
+            cv.rect(x + 18 * u, y + 20 * u, 72 * u, 52 * u, 0)
             for k in range(5):
                 cv.rect(x + (20 + k * 14) * u, y + 22 * u, 12 * u, 48 * u, 7)
             for k in (0, 1, 3):

@@ -806,11 +806,11 @@ class JuniorMap:
         c = max(u, min(THUMB_CELL * u, (w - 12 * u) // lw))
         self.draw_small(cv, n, x + (w - lw * c) // 2, y + 6 * u, c)
         self.j._dots(cv, n + 1, x, y + h - 12 * u, w,
-                     th["selection_ink"] if on else th["ink_dim"], u)
+                     self.j.plate(on)[2] if on else th["ink_dim"], u)
         hn = self.j.hints
         if hn.earns(n):             # its star: lit once beaten, empty till then
             sr = (x + w - 26 * u, y + h - 26 * u, 22 * u, 22 * u)
-            self.j.small(cv, "star", sr, self.j.tint("star")[2] if n in hn.stars() else th["ink_dim"])
+            self.j.star(cv, sr, n in hn.stars())
 
     def draw_small(self, cv, n, px, py, c):
         """Level `n` from (px, py), a cell `c` px of its tile's main colour,

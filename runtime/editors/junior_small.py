@@ -509,17 +509,20 @@ class Small(PageHost, Layer):
                 pg.idle_step()
             self.ws.request_frame()
 
-    def _put(self, key, sig, fn, ground=None):
-        """Picture `key`, drawn by `fn(cv, w, h)` on the ink `ground`
-        (none: a plate's), put again where `sig`, what it shows, moved."""
-        ground = self.junior.plate(False)[0] if ground is None else ground
-        sig = (self._look, sig, ground)
+    def _put(self, key, sig, fn, on=False, ground=None):
+        """Picture `key`, drawn by `fn(cv, w, h)` on a button's plate,
+        chosen where `on`, or on the ink `ground`, put again where `sig`,
+        what it shows, moved."""
+        sig = (self._look, sig, on)
         if self._sigs.get(key) != sig:
             self._sigs[key] = sig
 
             def draw(w, h):
                 lay = self.ws.sys_canvas.new_layer(w, h)
-                lay.rect(0, 0, w, h, ground)
+                fill, edge, _i = self.junior.plate(on)
+                lay.rect(0, 0, w, h, fill if ground is None else ground)
+                if on:
+                    lay.rrect(0, 0, w, h, 6, fill, edge, 2)
                 fn(lay, w, h)
                 return lay
             self._owed.append((key, draw))
@@ -618,10 +621,8 @@ class Small(PageHost, Layer):
         """The bar's and the sheet's pictures."""
         hand = self._hand
 
-        def pic(name, live=True, plate=False):
+        def pic(name, live=True):
             def draw(cv, w, h):
-                if plate:
-                    cv.rrect(1, 1, w - 2, h - 2, 5, th["surface"])
                 j.pic(cv, name, (0, 0, w, h), th["ink"] if live else th["ink_dim"])
             return draw
 
@@ -634,8 +635,7 @@ class Small(PageHost, Layer):
 
         for k in TABS:
             self._put("tab_" + k, hand == ("tab", k),
-                      handed(pic(J._PIC_OF[k], plate=k == j.tab), ("tab", k)),
-                      j.plate(k == j.tab)[0])
+                      handed(pic(J._PIC_OF[k]), ("tab", k)), k == j.tab)
         self._put("undo", (can_u, hand == ("undo", False)), handed(pic("undo", can_u), ("undo", False)))
         self._put("redo", can_r, pic("redo", can_r))
         self._put("home", 0, lambda cv, w, h: self._art(cv, "leave", w, h, th["ink"]))
@@ -643,13 +643,12 @@ class Small(PageHost, Layer):
         self._put("play", hand == ("play",), handed(self._draw_play, ("play",)))
         self._put("more", 0, self._draw_dots)
         self._put("aa", j.words, lambda cv, w, h: _big_text(
-            cv, "Aa", w // 2 - 32, h // 2 - 16, 4, j.plate(j.words)[2]),
-            j.plate(j.words)[0])
+            cv, "Aa", w // 2 - 32, h // 2 - 16, 4, j.plate(j.words)[2]), j.words)
         self._put("moy", (j._hinted(), j.hints.mark), self._draw_moy)
 
     def _draw_play(self, cv, w, h):
-        fill, _e, ink = self.junior.tint(W.SIGN)
-        cv.rrect(0, 0, w, h, 6, fill)
+        fill, edge, ink = self.junior.tint(W.PLAY)
+        cv.rrect(0, 0, w, h, 6, fill, edge, 2)
         d = min(24, h // 3)
         x = w // 2 - d // 2
         cv.tri(x, h // 2 - d, x, h // 2 + d, x + d + d // 2, h // 2, ink)
@@ -697,7 +696,7 @@ class Small(PageHost, Layer):
                 if self._hand == ("solid", pg):
                     self._point(cv, (0, 0, w, h))
 
-            self._put("solid", (pg, on, self._hand == ("solid", pg)), solid, j.th["surface"])
+            self._put("solid", (pg, on, self._hand == ("solid", pg)), solid, ground=j.th["surface"])
         ids = ["r%d" % i for i in range(len(self._strips()))] + ["new"]
         if pg == R.LEVEL:
             ids.insert(0, "count")
@@ -1028,8 +1027,7 @@ class Small(PageHost, Layer):
         if n:
             for k, g in enumerate(groups):
                 t = ts[of.index(g)]
-                self._put("group%d" % k, (t, k == self.group, j._page(), j.edits), self._group_face(j, t, k == self.group),
-                          j.plate(k == self.group)[0])
+                self._put("group%d" % k, (t, k == self.group, j._page(), j.edits), self._group_face(j, t, k == self.group), k == self.group)
             ts = [t for t, g in zip(ts, of) if g == groups[self.group]]
         self._targets = ts
         if opened:
@@ -1037,7 +1035,7 @@ class Small(PageHost, Layer):
         num = p["kind"] in ("num", "cnum")
         big = p["kind"] == "snd"
         if j.bin_of():
-            self._put("bin", (j.bin_of(), j.edits, p["strip"]), self._draw_bin, j.th.get("danger_bg"))
+            self._put("bin", (j.bin_of(), j.edits, p["strip"]), self._draw_bin)
         if big:
             self._put("rec", 0, self._rec_face)
         cells = ("1* " if num or big else "1* " * n) + ("" if self.tall or not j.bin_of() else "126" if j.bin_of() == 2 else "46")
@@ -1051,7 +1049,7 @@ class Small(PageHost, Layer):
         `cols` to a row and `h` tall, under a row of `cells`, `n` groups in it."""
         for k, t in enumerate(ts):
             self._put("t%d" % k, (t, cur, t == self._hand, j._page(), j.edits),
-                      self._face(j, t, cur), j.th["surface"])
+                      self._face(j, t, cur), ground=j.th["surface"])
         words = j.words and ts and ts[0][0] not in ("num", "cpicked")
         return [("g%d" % k, k < n) for k in range(GROUPS)] + [
             ("tiles", [(("id", "p%d" % k), ("word", (j.word_of(t) or "") if words else ""),
@@ -1265,24 +1263,24 @@ class Small(PageHost, Layer):
         if p is None or "hi" not in p:
             return
         t = ("counter", p["var"]) if p["kind"] == "cnum" else ("tile", p["strip"], p["tile"])
-        self._tile(cv, j, t, (x + 2, y + 1, self.T, self.T), None if p["kind"] == "cnum" else self._strips()[p["strip"]])
-        cv.rrect(x + self.T + 8, y + 1, 56, self.T, 8, j.tint(W.CHOSEN)[0])
+        d = min(self.T, h - 2)
+        self._tile(cv, j, t, (x + 2, y + 1, self.T, d), None if p["kind"] == "cnum" else self._strips()[p["strip"]])
+        fill, edge, ink = j.plate(True)
+        cv.rrect(x + self.T + 8, y + 1, 56, d, 8, fill, edge, 1)
         text = str(p["cur"])
-        _big_text(cv, text, x + self.T + 36 - 12 * len(text), y + 7, 3, j.tint(W.CHOSEN)[2])
+        _big_text(cv, text, x + self.T + 36 - 12 * len(text), y + 1 + (d - 24) // 2, 3, ink)
 
     def _level_face(self, cv, j, n, w, h, on):
         """Level `n`'s card: its page small, its number and its star."""
-        th = j.th
         m = j.mapview()
-        cv.rrect(0, 0, w, h, 8, j.plate(on)[0],
-                 j.plate(on)[1], 1)
+        fill, edge, ink = j.plate(on)
+        cv.rrect(0, 0, w, h, 8, fill, edge, 1)
         lw, lh = m.cols(n), m.size()[1]
         c = max(1, min((w - 8) // lw, (h - 22) // lh))
         m.draw_small(cv, n, (w - lw * c) // 2, 4, c)
-        ink = j.plate(on)[2]
         _big_text(cv, str(n + 1), 6, h - 16, 2, ink)
         if j.hints.earns(n):
-            j.small(cv, "star", (w - 20, h - 18, 16, 16), j.tint(W.STAR)[2] if n in j.hints.stars() else th["ink_dim"])
+            j.star(cv, (w - 20, h - 18, 16, 16), n in j.hints.stars())
 
     def draw_ask(self, cv, x, y, w, h):
         """The question: Grow's, Junior's sprout, then the grown-ups' code;
@@ -1316,13 +1314,11 @@ class Small(PageHost, Layer):
         for key, name in (("ptool pen", "pencil"), ("ptool fill", "bucket"), ("ptool erase", "eraser"),
                           ("mirror", "mirror")):
             lit = on[key.split(" ")[-1]]
-            self._put(key, lit, self._art_of(name, j.plate(lit)[2]),
-                      j.plate(lit)[0])
+            self._put(key, lit, self._art_of(name, j.plate(lit)[2]), lit)
         for z in SIZES:
             lit = on["pen%d" % z]
             self._put("ptool pen %d" % z, lit, lambda cv, w, h, z=z, lit=lit: cv.circ(
-                w // 2, h // 2, 1 + z, j.plate(lit)[2]),
-                j.plate(lit)[0])
+                w // 2, h // 2, 1 + z, j.plate(lit)[2]), lit)
         self._ver += 1
 
         def pics(cv, w, h):
@@ -1342,10 +1338,8 @@ class Small(PageHost, Layer):
         th = j.th
         erase = m.stamp == K.ERASE
         for key, name, lit in (("eye", "show", m.show_me), ("stamp -1", "eraser", erase)):
-            self._put(key, lit, self._art_of(name, j.plate(lit)[2]),
-                      j.plate(lit)[0])
-        self._put("zoom", self.near, self._art_of("search", j.plate(self.near)[2]),
-                  j.plate(self.near)[0])
+            self._put(key, lit, self._art_of(name, j.plate(lit)[2]), lit)
+        self._put("zoom", self.near, self._art_of("search", j.plate(self.near)[2]), self.near)
 
         def levels(cv, w, h):
             j.mark(cv, "level", (0, 0, 28, h), th["ink"])
@@ -1482,21 +1476,22 @@ class Small(PageHost, Layer):
 
         def face(key, lit, fn):
             on[key.replace(" ", "")] = lit
-            self._put(key, lit, fn, j.plate(lit)[0])
+            self._put(key, lit, fn, lit)
         for c in range(len(Mu.CHORDS)):
             def chord(cv, w, h, c=c, lit=c == m.chord):
-                cv.rrect(1, 1, w - 2, h - 2, 6, None, m.ink(c), 3)
-                _ui.label(cv, (0, 0, w, h), Mu.CHORDS[c][0], j.plate(lit)[2], 1)
+                fill, edge, ink = m.chord_tint(c, lit)
+                cv.rrect(1, 1, w - 2, h - 2, 6, fill, edge, 3 if lit else 2)
+                _ui.label(cv, (0, 0, w, h), Mu.CHORDS[c][0], ink, 1)
             face("chord %d" % c, c == m.chord, chord)
         for i, (name, wave) in enumerate(Mu.INSTRUMENTS):
             def inst(cv, w, h, name=name, lit=wave == song["wave"]):
-                m.small_instrument(cv, name, w, h, j.plate(lit)[2])
+                m.small_instrument(cv, name, w, h, j.plate(lit)[2], j.plate(lit)[0])
             face("inst %d" % i, wave == song["wave"], inst)
 
         def hear(cv, w, h):
             live = bool(m.heard)
-            fill, _e, ink = j.tint(W.SIGN if live else W.PLATE)
-            cv.rrect(0, 0, w, h, 6, fill)
+            fill, edge, ink = j.tint(W.PLAY if live else W.PLATE)
+            cv.rrect(0, 0, w, h, 6, fill, edge if live else None, 2)
             if live:
                 for k in (-9, 3):
                     cv.rect(w // 2 + k, h // 2 - 10, 6, 20, ink)
@@ -1508,8 +1503,9 @@ class Small(PageHost, Layer):
             def draw(cv, w, h):
                 x = max(0, (w - 68) // 2)
                 pic(cv, (x, 0, 26, h))
-                cv.rrect(x + 30, h // 2 - 11, 38, 22, 11, j.tint(W.PLAY)[0] if lit else th["border"])
-                cv.circ(x + (57 if lit else 41), h // 2, 8, j.tint(W.PIP)[0])
+                track, _e, knob = j.tint(W.LIT if lit else W.OFF)
+                cv.rrect(x + 30, h // 2 - 11, 38, 22, 11, track)
+                cv.circ(x + (57 if lit else 41), h // 2, 8, knob)
             return draw
         self._put("drums", song["on"], switched(lambda cv, r: j.picture(cv, "drum", r, 3), song["on"]))
         self._put("mrule", on["mrule"], switched(lambda cv, r: j.pic(cv, "music", r, th["ink"]), on["mrule"]))

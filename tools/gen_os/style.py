@@ -739,7 +739,9 @@ def _look_fields(lk, roles=()):
         if t == "ring":
             return [(path + ".c", "colour", 0, 0, colour(a[0] if a else None)),
                     (path + ".alpha", "num", 0, 100, hund(a[1]) if len(a) > 1 else None)]
-        return [(path + "." + k, "colour", 0, 0, None) for k in ("fill", "body", "eye")]
+        # a trio, its leaves named by the field where it names them
+        return [(path + "." + k, "colour", 0, 0, None)
+                for k in (a[0] if a else ("fill", "body", "eye"))]
 
     for spec in lk["fields"]:
         path, t = spec[0], spec[1]
