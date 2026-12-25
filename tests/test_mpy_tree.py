@@ -137,6 +137,7 @@ def test_a_tree_at_the_tag_is_left_alone_and_silent(tmp_path, upstream, url):
     no network, no touched file."""
     tree = tmp_path / "mpy"
     shallow_clone(url, tree, "v1")
+    assert pin(tree, "v1").returncode == 0     # as a build does, before its patchers
     patch(tree)
     before = (tree / "py" / "main.c").stat().st_mtime_ns
     r = pin(tree, "v1")                        # upstream unreachable
@@ -144,6 +145,35 @@ def test_a_tree_at_the_tag_is_left_alone_and_silent(tmp_path, upstream, url):
     assert r.stdout == "" and r.stderr == ""
     assert (tree / "py" / "main.c").read_text() == "patched\n"
     assert (tree / "py" / "main.c").stat().st_mtime_ns == before
+
+
+def test_other_patchers_than_the_trees_reset_it_to_stock(tmp_path, upstream, url):
+    """A patcher leaves a file that carries its marker, so a tree an older one
+    patched kept the older patch, and its image shipped it. A tree is stock
+    again where tools/patch_*.py are not the ones it was built with, or where
+    nothing says which they were."""
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    script = tools / "mpy_tree.sh"
+    script.write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
+    (tools / "patch_x.py").write_text("one\n")
+    tree = tmp_path / "mpy"
+    shallow_clone(url, tree, "v1")
+
+    def again():
+        r = subprocess.run(["bash", str(script), str(tree), "v1"],
+                           env=_env(MOYBYTE_MPY_URL=NOWHERE), capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        return (tree / "py" / "main.c").read_text()
+
+    patch(tree)
+    assert again() == "stock one\n"            # patched before the stamp was kept
+    patch(tree)
+    assert again() == "patched\n"
+    (tools / "patch_x.py").write_text("two\n")
+    assert again() == "stock one\n"
+    patch(tree)
+    assert again() == "patched\n"
 
 
 def test_a_bumped_tag_resets_the_tree_to_stock(tmp_path, upstream, url):

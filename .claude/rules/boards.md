@@ -111,8 +111,9 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
 - **`MPY_TAG` is a property of the tree, checked every build.** Each `build.sh`
   (and `make unix-micropython`) runs `tools/mpy_tree.sh`: a tree at another
   commit than the tag's is reset to stock at the tag (patches gone, the
-  patchers re-apply them) and a tag it cannot get fails the build. Same tag: a
-  silent no-op, patches and objects kept.
+  patchers re-apply them), so is one other patchers (`tools/patch_*.py`) than
+  this tree's last patched, and a tag it cannot get fails the build. Same tag
+  and patchers: a silent no-op, patches and objects kept.
 - **The tag and the ESP-IDF release are named once, in
   `tools/upstream_pins.env`.** The build lib, the web runner's `build.sh`, the
   Makefile and CI read it, and `tests/test_upstream_pins.py` fails a build
