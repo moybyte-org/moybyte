@@ -359,6 +359,19 @@ moybyte_patch_intr_table() {
   fi
 }
 
+# ESP-IDF's timers in a table, the heap behind it (every two-core board,
+# patches/esp_timers_in_a_table.patch), for the reason above: the WiFi
+# library makes its power-save timer at the station's first traffic and keeps
+# it, and the HTTP pool's reaper is made at the first request
+# (native/moy_net/moy_net_port.c). Reads IDF_DIR, REPO_ROOT.
+moybyte_patch_timer_table() {
+  local f="${IDF_DIR}/components/esp_timer/src/esp_timer.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte: the timers stand in a table" "${f}"; then
+    echo "== applying the timer table patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/esp_timers_in_a_table.patch" || exit 1
+  fi
+}
+
 # Every ESP-IDF patch a board takes, onto IDF_DIR: what the board image's tree
 # is made with (tools/ci_image/Dockerfile). The tree is one for every board, on
 # a machine too (the boards reuse the P4's checkout), so each board builds
@@ -380,6 +393,7 @@ moybyte_idf_patches() {
   moybyte_patch_heap_alloc_top
   moybyte_patch_p4_lasting_dma
   moybyte_patch_intr_table
+  moybyte_patch_timer_table
   moybyte_patch_p4_clk_switch
   moybyte_patch_p4_restart_system
   moybyte_patch_p4_fpu_first_use
