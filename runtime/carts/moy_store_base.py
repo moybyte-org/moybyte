@@ -310,10 +310,31 @@ API_LEVEL = 24
 # (ui.skin, ui.items, a page's world=, back= and rect=, in Python and Lua);
 # level 24 the world's after and within(a, kind, r), list_files on every front
 # (moy-spec format level 6), Python's moybyte.dev_* on a net port, and the
-# names that went (cart_verbs.GONE).
+# names that went (GONE).
 API_FROZEN = True
 # API fingerprint: level 24 sha256 574bff945b94e0ac27d5ce2674465ed69b2c0d996b222a6891f4d48a4e7c0420
 API_LOWEST = 1
+
+# Names the console had and what to use instead: what a cart that still says
+# one is told, on the console (gone_text) and by `moy app check`.
+_FRIEND = ("players() and moybyte.lobby() play with a friend, and "
+           "moybyte.dev_open(\"net\", \"port=7\") sends messages")
+GONE = {
+    "net": _FRIEND, "on_net": _FRIEND, "wifi": "moybyte.http reaches the internet",
+    "list": "a cart's files are list_files()",
+    "moybyte.menuitem": "menuitem(index, label, fn)",
+}
+
+
+def gone_text(text):
+    """An error's `text`, with what to use instead where it says that a cart
+    reached for one of GONE's names (a Python NameError, a Lua global that
+    is nil) or an extension of that name."""
+    for name, use in GONE.items():
+        for said in ("name '%s'", "global '%s'", "moybyte.%s"):
+            if (said % name) in text:
+                return "%s. %s is gone: %s" % (text, name, use)
+    return text
 
 
 def vendor(man):

@@ -74,7 +74,7 @@ def _err_text(exc):
         return name
     msg = name + ": " + msg
     if " name '" in msg or "global '" in msg:      # a verb the cart does not have
-        from cart_verbs import gone_text
+        from moy_store_base import gone_text
         msg = gone_text(msg)
     return msg
 

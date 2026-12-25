@@ -68,28 +68,6 @@ CART_VERBS = (
     "add_actor",
 )
 
-# Names the console had and what to use instead: what a cart that still says
-# one is told, on the console (gone_text) and by `moy app check`.
-_FRIEND = ("players() and moybyte.lobby() play with a friend, and "
-           "moybyte.dev_open(\"net\", \"port=7\") sends messages")
-GONE = {
-    "net": _FRIEND, "on_net": _FRIEND, "wifi": "moybyte.http reaches the internet",
-    "list": "a cart's files are list_files()",
-    "moybyte.menuitem": "menuitem(index, label, fn)",
-}
-
-
-def gone_text(text):
-    """An error's `text`, with what to use instead where it says that a cart
-    reached for one of GONE's names (a Python NameError, a Lua global that
-    is nil) or an extension of that name."""
-    for name, use in GONE.items():
-        for said in ("name '%s'", "global '%s'", "moybyte.%s"):
-            if (said % name) in text:
-                return "%s. %s is gone: %s" % (text, name, use)
-    return text
-
-
 # The verbs that also draw an Image, given as their first argument
 # (`spr(img, x, y)`, `sspr(img, sx, sy, sw, sh, dx, dy, dw, dh, colorkey,
 # flip)`), on the screen and on a layer: console API level 2

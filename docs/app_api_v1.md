@@ -257,7 +257,7 @@ works until that cart is published again. Every change bumps the level
 (`API_FROZEN` beside it), so an older console refuses a cart that needs a
 newer one, and a cart that says a name that is gone is told what to use
 instead, by the console as it stops and by `moy app check`
-(`cart_verbs.GONE`). Level 1 is the API as it was
+(`moy_store_base.GONE`). Level 1 is the API as it was
 before the image verbs; level 2 adds them: `spr` and `sspr` drawing an Image
 given as their first argument, on the screen and on a layer
 (`cart_verbs.IMAGE_DRAWS`), and `moybyte.images`' `image_sspr`; level 3 adds

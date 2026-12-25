@@ -62,9 +62,9 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from runtime.moy_store_base import VENDOR_KEY, VENDOR_FIELDS, is_cart_id, slug  # noqa: E402
+from runtime.moy_store_base import (GONE, VENDOR_FIELDS, VENDOR_KEY, gone_text, is_cart_id,  # noqa: E402
+                                    slug)
 from runtime import app_perms, scheduler  # noqa: E402
-from runtime.cart_verbs import GONE, gone_text  # noqa: E402
 
 from tools import elf_cart  # noqa: E402
 

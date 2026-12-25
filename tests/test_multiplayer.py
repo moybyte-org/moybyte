@@ -173,7 +173,7 @@ def test_a_cart_that_says_a_name_that_went_is_told_what_to_use(tmp_path, name, l
 
 
 def test_an_extension_that_went_is_told_what_to_use():
-    from runtime.cart_verbs import gone_text
+    from runtime.moy_store_base import gone_text
     assert USE["net"] in gone_text("needs extension: moybyte.net")
     for said in ("needs extension: moybyte.world9", "NameError: name 'netto' isn't defined",
                  "NameError: name 'x' isn't defined"):

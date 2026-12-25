@@ -1615,7 +1615,7 @@ class Player(PlayerDiag):
         missing = [e for e in ((cart.get("extensions") or ()) if cart else ())
                    if e not in SUPPORTED_EXTENSIONS]
         if missing:
-            from cart_verbs import gone_text
+            from moy_store_base import gone_text
             return gone_text("needs extension: " + ", ".join(missing))
         if cart and WORLD_EXT in (cart.get("extensions") or ()):
             import world2d
