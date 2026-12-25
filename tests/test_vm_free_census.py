@@ -118,7 +118,8 @@ def test_each_clause_keeps_the_vm_by_name(tmp_path):
     for perm in ("network", "console", "pins", "files", "files:pictures", "prefs", "telepathy",
                  "lease:uart1"):
         assert verdict("p_%s.moy" % perm.replace(":", "_"),
-                       permissions=["graphics", perm]) == ("lua", False, "permission"), perm
+                       permissions=["graphics", perm]) \
+            == ("lua", False, "permission " + perm), perm
     assert verdict("d.moy", permissions=["graphics", "input", "audio", "multiplayer"]) \
         == ("lua", True, "free")
     assert verdict("e.moy", permissions="graphics") == ("lua", False, "permission")
@@ -215,7 +216,8 @@ def test_a_compiled_game_holding_full_access_or_a_folder_runs_with_no_vm(tmp_pat
         == ("wasm", True, "free")
     lua = {"format": "moy-1", "title": "T", "runtime": "lua", "main": "main.lua",
            "moybyte": {"type": "game", "permissions": ["files:roms"]}}
-    assert moy_play.census(_cart(tmp_path, "l.moy", lua)) == ("lua", False, "permission")
+    assert moy_play.census(_cart(tmp_path, "l.moy", lua)) \
+        == ("lua", False, "permission files:roms")
 
 
 def test_a_native_run_is_judged_as_the_launch_judges_it(tmp_path):
@@ -228,6 +230,38 @@ def test_a_native_run_is_judged_as_the_launch_judges_it(tmp_path):
     d = _cart(tmp_path, "n.moy", man, main="main.wasm")
     assert moy_play.census(d, tier="elf") == ("elf", False, "native")
     assert moy_play.census(d, tier="wasm") == ("wasm", True, "free")
-    man["moybyte"]["permissions"] = ["network"]
+    man["moybyte"]["permissions"] = ["full_access", "launch"]
     d = _cart(tmp_path, "m.moy", man, main="main.wasm")
-    assert moy_play.census(d, tier="elf") == ("elf", False, "permission")
+    assert moy_play.census(d, tier="elf") == ("elf", False, "permission launch")
+
+
+# The permissions that take a native game off the kernel's front, and why.
+OFF_FRONT = {
+    "launch": "the app it opens opens in the console's own frame",
+    "front": "it lets a launch through from the background: the same frame",
+    "appearance": "a theme is the console's; no native row",
+    "console": "a script's print; no native row",
+    "autostart": "a service's; a game is none",
+}
+
+
+def test_a_native_game_holds_every_permission_its_own_thread_serves(tmp_path):
+    """Rule 3's native clause against the call table: a permission passes
+    when no row it opens to a native module is the Python console's, and one
+    that opens none is a device API's, a socket's, or named in OFF_FRONT. A
+    permission added to native/os_calls.json lands in one or the other."""
+    with open(os.path.join(ROOT, "native", "os_calls.json")) as f:
+        table = json.load(f)
+    python = set()
+    for r in table["rows"]:
+        if r.get("elf") is not None and r.get("perm") and r.get("server") not in (None, "c"):
+            python.update([r["perm"]] if isinstance(r["perm"], str) else r["perm"])
+    assert python == {"front"}
+    for p in table["permissions"]:
+        perm = "lease:uart1" if p["perm"] == "lease" else p["perm"]
+        man = {"format": "moy-1", "title": "T", "runtime": "elf", "main": "main.elf",
+               "moybyte": {"type": "game", "native": ["esp32p4"], "permissions": [perm]}}
+        d = _cart(tmp_path, "g_%s.moy" % perm.replace(":", "_"), man, main="main.elf")
+        off = perm in OFF_FRONT or p["grants"] == "marker"
+        assert moy_play.census(d, tier="elf") \
+            == ("elf", False, "permission " + perm if off else "native"), perm

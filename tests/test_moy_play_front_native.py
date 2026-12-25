@@ -250,3 +250,37 @@ def test_a_native_game_asking_full_access_or_a_folder_still_takes_the_front(tmp_
         ws.consent.opt(app_perms.app_id(man), p, True)
     _start(ws, buf, presents, frames)
     assert _shown(frames) is not None, "the frame op showed nothing"
+
+
+def test_a_notification_shows_over_a_native_game_the_kernel_drives(tmp_path, front_of):
+    """`notifications` keeps no native game off the front, and what it posts
+    is on the glass while it plays: the frame's tail takes the post
+    (scheduler.woken), with no console frame, and the kernel's banner is up."""
+    import app_perms
+    from runtime.scheduler import SCHED
+    from runtime.notifications import NOTES, _E
+    ws, buf, presents, frames = front_of(tmp_path, 0)
+    p = os.path.join(str(tmp_path / "carts"), "dual_n.moy", "manifest.json")
+    with open(p) as f:
+        man = json.load(f)
+    man["extensions"].append("moybyte.app")     # its grant: the moybyte.* rows
+    man["moybyte"]["permissions"] = ["notifications"]
+    with open(p, "w") as f:
+        json.dump(man, f)
+    ws.carts.rescan()
+    ws.consent.opt(app_perms.app_id(man), "notifications", True)
+    try:
+        _start(ws, buf, presents, frames)
+        _shown(frames, 2)
+        assert mp.front_live()
+        plain = bytes(buf)
+        pid = ws.run.player.lua.pid
+        assert _E.notes_post(pid, "Badge", "Won it") > 0
+        SCHED.woken()                       # the tail's, the VM up
+        assert _E.notes_waiting() == 0
+        assert NOTES.up() is not None and NOTES.up().summary == "Badge"
+        assert mp.front_frame(3000, 33333) >= 0 and mp.front_live()
+        assert bytes(buf) != plain, "no banner over the game"
+    finally:
+        NOTES.reset()
+        ws.spine.exit()

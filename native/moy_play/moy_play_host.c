@@ -70,9 +70,10 @@ static int one(void *ctx, const moy_cat_entry_t *e) {
         return 0;
     }
     uint8_t why = 0;
-    bool free_ = moy_play_vm_free_as(c->path, e, c->flags, &why);
-    snprintf(c->out, c->n, "%s %s %s", (c->flags & MOY_PLAY_ELF) ? "elf" : "wasm",
-             free_ ? "free" : "vm", moy_play_why_name(why));
+    char name[64];
+    bool free_ = moy_play_vm_free_as(c->path, e, c->flags, &why, name, sizeof(name));
+    snprintf(c->out, c->n, "%s %s %s%s%s", (c->flags & MOY_PLAY_ELF) ? "elf" : "wasm",
+             free_ ? "free" : "vm", moy_play_why_name(why), name[0] ? " " : "", name);
     return 0;
 }
 

@@ -67,7 +67,8 @@ def judge(want, run, books, ended, front):
     bad = []
     got = (None, None, None) if run is None else (run.get("runtime"),
                                                   run.get("vm_free"), run.get("why"))
-    if tuple(got) != tuple(want):
+    # the census names what the clause met ("permission launch"); `state` the clause
+    if tuple(got) != (want[0], want[1], want[2].split(" ")[0]):
         bad.append("verdict %r, the host's %r" % (got, tuple(want)))
     if want[1]:
         if books is None:
