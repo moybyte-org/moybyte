@@ -214,6 +214,7 @@ int main(int argc, char **argv) {
         CHECK(moy_aud_out_start() == MOY_AUD_OUT_FAILED && g_tx == NULL && g_rx == NULL);
         g_codec = NULL;
         CHECK(moy_aud_out_start() == MOY_AUD_OUT_FAILED && !strcmp(s_why, argv[1]));
+        CHECK(s_task != NULL && !moy_aud_out_plays());      // its task waits: no stream opens on it
         printf("PASS\n");
         return 0;
     }
@@ -229,11 +230,11 @@ int main(int argc, char **argv) {
 #else
     CHECK(g_tx == NULL && !moy_aud_out_holds());
 #endif
-    CHECK(moy_aud_out_state(NULL) == MOY_AUD_OUT_NONE);
+    CHECK(moy_aud_out_state(NULL) == MOY_AUD_OUT_NONE && !moy_aud_out_plays());
     CHECK(g_codecs == 0 && g_amp == 0 && g_woken == 0);
 
     // The speaker alone holds no receive ring.
-    CHECK(moy_aud_out_start() == MOY_AUD_OUT_RUNNING);
+    CHECK(moy_aud_out_start() == MOY_AUD_OUT_RUNNING && moy_aud_out_plays());
     CHECK((made_at == NULL || g_tx == made_at) && g_tx->on);
 #if CONFIG_IDF_TARGET_ESP32S3
     CHECK(g_tx_clk);

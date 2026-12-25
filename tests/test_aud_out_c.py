@@ -49,3 +49,44 @@ def test_a_recording_takes_its_ring_and_gives_it_back_under_a_playing_speaker(ex
 
 def test_a_codec_that_does_not_answer_is_asked_once(exe):
     _passes(exe, "no codec")
+
+
+OUT = """
+#include "moy_aud.h"
+#include "moy_audio_snd.h"
+static int starts, dead;
+int moy_aud_out_start(void) { starts++; return dead ? MOY_AUD_OUT_FAILED : MOY_AUD_OUT_RUNNING; }
+int moy_aud_out_plays(void) { return starts && !dead; }
+void moy_aud_out_shallow(int on) { (void)on; }
+int moy_aud_out_rate(void) { return 22050; }
+int moy_aud_out_channels(void) { return 1; }
+void moy_aud_lock(void) {}
+int moy_aud_trylock(void) { return 1; }
+void moy_aud_unlock(void) {}
+uint64_t moy_aud_now_us(void) { return 0; }
+int main(int argc, char **argv) {
+    (void)argv;
+    dead = argc > 1;
+    int s = moy_audio_snd_open(0);
+    return starts == 1 && (dead ? s == 0 : s > 0) ? 0 : 1;
+}
+"""
+
+
+def test_a_stream_starts_the_speaker_and_opens_on_none_that_failed(tmp_path):
+    """A compiled cart's stream may be a boot's first sound."""
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if cc is None:
+        pytest.skip("no C compiler")
+    from runtime import audio_binding
+    sources = audio_binding._sources()
+    del sources["moy_aud_out.c"]
+    sources["main.c"] = OUT
+    for name, text in sources.items():
+        (tmp_path / name).write_text(text)
+    exe = tmp_path / "snd"
+    subprocess.run([cc, "-std=gnu99", "-I", str(tmp_path),
+                    *(str(tmp_path / n) for n in sorted(sources) if n.endswith(".c")),
+                    "-lm", "-o", str(exe)], check=True)
+    assert subprocess.run([str(exe)]).returncode == 0
+    assert subprocess.run([str(exe), "dead"]).returncode == 0

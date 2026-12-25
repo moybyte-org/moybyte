@@ -424,14 +424,12 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_snd_counts_obj, 0, 1, mod_snd_cou
 // it (a depth outside SND_MIN..SND_MAX, or every stream open), -1 the RINGS
 // row or PSRAM refused its ring: a render-ahead stream of its own
 // (moy_audio_snd.h), `depth` frames at 22,050 Hz mono, 0 for the default,
-// mixed beside every other open one. The output is started first, as a
-// focused session would.
+// mixed beside every other open one.
 static mp_obj_t mod_snd_open(size_t n_args, const mp_obj_t *args) {
     mp_int_t depth = n_args > 0 ? mp_obj_get_int(args[0]) : 0;
     if (depth < 0) {
         return MP_OBJ_NEW_SMALL_INT(0);
     }
-    moy_aud_out_start();
     return MP_OBJ_NEW_SMALL_INT(moy_audio_snd_open((uint32_t)depth));
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_snd_open_obj, 0, 1, mod_snd_open);

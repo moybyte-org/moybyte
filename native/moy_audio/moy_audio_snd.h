@@ -31,8 +31,8 @@
 #define MOY_AUDIO_SND_STREAMS 6
 
 // Open an empty stream `depth` frames deep (0: MOY_AUDIO_SND_DEPTH), its
-// counters at zero: its id, 1..MOY_AUDIO_SND_STREAMS, when the feeder is
-// running and will play it; 0 when nothing would, the depth is outside
+// counters at zero, the output started for it: its id,
+// 1..MOY_AUDIO_SND_STREAMS, when the feeder is running and will play it; 0 when nothing would, the depth is outside
 // MIN..MAX or every stream is open; -1 when its ring does not fit THE SHARES'
 // RINGS cap (native/moy_play/moy_play.h) or PSRAM. One ring of the default
 // depth is reserved, and the first open of that depth or shallower takes it

@@ -76,7 +76,8 @@ int moy_aud_clips(uint32_t s);
 // bank, whose slot it takes.
 int moy_aud_clip(uint32_t s, const char *name, const int16_t *pcm, size_t frames);
 // Make `s` the audible session; 0 focuses none. The first focus of a live
-// session starts the board's output (moy_aud_out_start), never earlier.
+// session, or the first stream (moy_audio_snd.h), starts the board's output
+// (moy_aud_out_start), never earlier.
 int moy_aud_focus(uint32_t s);
 uint32_t moy_aud_focused(void);
 // Voices silenced, bank and state freed; a focused session leaves the mix.
@@ -255,7 +256,7 @@ void moy_aud_lock(void);
 int moy_aud_trylock(void);      // 1: taken without waiting
 void moy_aud_unlock(void);
 uint64_t moy_aud_now_us(void);
-int moy_aud_out_plays(void);
+int moy_aud_out_plays(void);    // the feeder runs, its speaker set up
 void moy_aud_out_shallow(int on);
 // The microphone's receive half where it shares the speaker's I2S (a P4's
 // ES7210, moy_mic.h): enabled while the mic is held, its DMA ring held no
