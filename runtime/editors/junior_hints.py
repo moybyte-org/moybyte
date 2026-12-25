@@ -52,7 +52,6 @@ sends the console's Game Maker badge (§8.4) and is "you made a game" (§4.5,
 until a level is made after the ladder (`free`).
 """
 
-import ui_draw as _ui
 import junior_rules as R
 
 STALL_S = 10.0                  # play with no new furthest point: a hint's next tier
