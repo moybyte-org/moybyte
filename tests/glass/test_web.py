@@ -1207,6 +1207,9 @@ PIN_LIGHT = "moybyte.pin_light.moy"
 PINS_STATE = ("window.__moyState().then(function (s) { return 'PINS ' + JSON.stringify("
               "{gpio: s.gpio, live: s.live && {opens: s.live.opens, drops: s.live.drops}}); })")
 PIN_PRESSES = 24
+# A press's answer is read on a frame, 16.7 ms apart at best: past this it
+# missed the next one.
+PIN_NEXT_FRAME_MS = 20
 
 
 @needs("headless")
@@ -1218,7 +1221,9 @@ def test_a_pin_write_reaches_the_pin_and_comes_back(zero, mirror, tmp_path):
     page's queue (firmware/web_runner/gpio_link.py) times each write to the
     board's report of that level. Two arms: the live socket's pins
     (native/moy_net/moy_live.c, THE PINS) and /gpio's 33 ms batches
-    (`?pins=0`), the write-to-read-back round trips of each taken."""
+    (`?pins=0`), the write-to-read-back round trips of each taken. The
+    socket's answers miss the next frame less often than the batches' (their
+    medians can tie at the one frame both have to wait)."""
     _needs_password(zero)
     roster = board_config.roster_only(str(zero.dir)) + board_config.roster_install(str(zero.dir))
     if PIN_LIGHT[:-4] not in roster:
@@ -1243,7 +1248,9 @@ def test_a_pin_write_reaches_the_pin_and_comes_back(zero, mirror, tmp_path):
         print("%s pins over %s: write to read-back over %d presses: min %d, median %.1f, "
               "p90 %.1f, max %d ms; live %s" % (zero.name, arm, len(rt), min(rt), med, p90,
                                                 max(rt), got["live"]))
-    assert Z.rtt(arms["socket"])[0] < Z.rtt(arms["http"])[0], arms
+    late = {arm: sum(t > PIN_NEXT_FRAME_MS for t in rt) / len(rt) for arm, rt in arms.items()}
+    print("%s pins past the next frame: %s" % (zero.name, late))
+    assert late["socket"] < late["http"], (late, arms)
 
 
 MESH_CART = ROOT / "tests" / "fixtures" / "apps" / "moymesh.moy"
