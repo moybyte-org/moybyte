@@ -1,8 +1,7 @@
 """Editor Junior's pictures in colour: the tiles' triggers and actions, the
 rail's tabs, the furniture of a rule's row (native/moy_ui/icons/junior/
 junior_art.py, baked by tools/make_icons.py into `junior.moyjr`, whose
-format its docstring gives). The desk's tier carries the file; the
-handhelds deny Junior's modules.
+format its docstring gives).
 
 A picture's cells are MOY64 indices or theme ROLES, and a role resolves to a
 colour index as it draws (`DeviceCanvas.blit_indices_scale`'s inks): the
@@ -52,6 +51,7 @@ class Pictures:
     def __init__(self):
         self._sheet = None
         self._plain = {}
+        self._small = {}            # those with a drawing of their own at 24 px
         self._faces = {}
         self._legends = {}
         self._keys = [None] * len(_INPUTS)    # per input: {button: legend rect}
@@ -87,6 +87,8 @@ class Pictures:
                 if faces is None:
                     faces = self._faces[key] = [None] * len(_INPUTS)
                 faces[_INPUTS.index(inp)] = out
+            elif name[-1] == "@":
+                self._small[name[:-1]] = out
             else:
                 self._plain[name] = out
         pix = moy_mem.buf(w * rows * tile)
@@ -137,7 +139,7 @@ class Pictures:
         sheet = self._load()
         if not sheet:
             return False
-        steps = self._plain.get(name)
+        steps = (self._small.get(name) if px < 48 else None) or self._plain.get(name)
         i = _ui._C.input()
         if steps is None:
             faces = self._faces.get(name)

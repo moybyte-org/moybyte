@@ -723,6 +723,94 @@ def pic_eye(P):
     P.outline(0)
 
 
+# -- a small tile's: drawn at 24 px, Moy at 16 px of it (a small screen's strips) ------
+
+def small_walk(P):
+    P.layer()
+    P.rect(0, 40, 48, 43, "E")
+    for yy, x in ((12, 0), (20, 4), (28, 0)):
+        P.rect(x, yy, 12, yy + 2, "I")
+    me(P, 14, 8, 4)
+
+
+def small_jump(P):
+    P.layer()
+    P.rect(0, 44, 48, 47, "E")
+    for x, y in ((2, 38), (2, 28), (4, 18), (8, 10)):
+        P.rect(x, y, x + 4, y + 4, "I")
+    P.rect(22, 34, 24, 40, "I")
+    P.rect(38, 34, 40, 40, "I")
+    me(P, 16, 0, 4)
+
+
+def small_fall(P):
+    P.layer()
+    P.rect(0, 44, 48, 47, "E")
+    arrow(P, "down", 41, 22, 14, "E")
+    P.outline(0, diag=False)
+    me(P, 0, 8, 4)
+
+
+def small_gone(P):
+    me(P, 0, 6, 4)
+    P.layer()
+    for cx, cy, r in ((37, 28, 9), (28, 38, 6), (42, 14, 6)):
+        P.disc(cx, cy, r, 6)
+    P.disc(36, 26, 3, 7)
+    P.outline(5)
+
+
+def small_hide(P):
+    me(P, 0, 12, 4)
+    P.layer()
+    P.rect(24, 2, 48, 6, 4)
+    P.poly([(28, 6), (46, 6), (46, 46), (24, 46), (30, 26)], 2)
+    P.line(38, 8, 37, 44, 1, 14)
+    P.outline(0, diag=False)
+
+
+def small_show(P):
+    me(P, 8, 8, 4)
+    P.layer()
+    for cx, cy in ((5, 7), (43, 5), (43, 41), (5, 43)):
+        P.rect(cx - 1, cy - 5, cx + 1, cy + 5, 10)
+        P.rect(cx - 5, cy - 1, cx + 5, cy + 1, 10)
+
+
+def small_home(P):
+    P.layer()
+    for k in range(0, 24, 8):
+        P.rect(22 + k, 44, 26 + k, 46, "I")
+        P.rect(44, 22 + k, 46, 26 + k, "I")
+    arrow(P, "down", 40, 10, 16, 9)
+    P.outline(0)
+    me(P, 0, 6, 4)
+
+
+def small_again(P):
+    P.layer()
+    P.ring(24, 24, 19, 23.5, 11, 320, 250)
+    P.poly([(30, 0), (42, 6), (30, 14)], 11)
+    P.outline(0)
+    me(P, 8, 10, 4)
+
+
+def small_hand(P):
+    """Moy's hand, pointing up and left, in the caller's ink."""
+    P.layer()
+    P.rect(12, 4, 18, 26, "I")
+    P.rect(18, 16, 24, 26, "I")
+    P.rect(24, 18, 30, 28, "I")
+    P.rrect(10, 22, 34, 42, 6, "I")
+    P.poly([(4, 22), (8, 20), (14, 28), (14, 36)], "I")
+    P.outline(0)
+
+
+# A picture of these names drawn at 24 px is this one: "<name>@".
+SMALL = {"walk": small_walk, "jump": small_jump, "fall": small_fall, "gone": small_gone,
+         "hide": small_hide, "show": small_show, "home": small_home, "again": small_again,
+         "hand": small_hand}
+
 PLAIN = {
     "always": pic_always, "start": pic_start, "bump": pic_bump, "touch": pic_touching,
     "walk": pic_walk, "jump": pic_jump, "fall": pic_fall, "sfx": pic_sfx, "music": pic_music,
@@ -737,9 +825,10 @@ PLAIN = {
 
 def pictures():
     """{name: steps}: every plain picture by its name, and each button
-    trigger's per input as `<trigger>/<input>`."""
+    trigger's per input as `<trigger>/<input>`; a small tile's own
+    `<name>@`."""
     out = {}
-    for name, fn in PLAIN.items():
+    for name, fn in list(PLAIN.items()) + [(n + "@", f) for n, f in SMALL.items()]:
         P = Px()
         fn(P)
         out[name] = P.done()
