@@ -33,6 +33,7 @@
 //       touch INT and 3 the amplifier's INT as inputs, 7 the SY7088 boost
 #define AW_P0 0x02
 #define AW_P1 0x03
+#define AW_P0_TOUCH_RST 0x01
 #define AW_P0_BUS_OUT 0x02
 #define AW_P0_AMP 0x04
 #define AW_P0_USB_OTG 0x20
@@ -87,7 +88,7 @@ esp_err_t moy_lcd_board_up(void) {
     // Bottom3's LED bar) have no supply on USB power.
     // USB_OTG_EN off: the port is the board's input at every start, whatever
     // the expander kept through the reset (moy_board_usb_vbus).
-    e |= bits(AW_ADDR, &s_aw, AW_P0, 0x01 | AW_P0_BUS_OUT | AW_P0_AMP, AW_P0_USB_OTG);
+    e |= bits(AW_ADDR, &s_aw, AW_P0, AW_P0_TOUCH_RST | AW_P0_BUS_OUT | AW_P0_AMP, AW_P0_USB_OTG);
     e |= bits(AW_ADDR, &s_aw, AW_P1, 0x01 | AW_P1_LCD_RST | AW_P1_BOOST, 0);
     e |= AW(0x04, 0x18);
     e |= AW(0x05, 0x0C);
@@ -111,10 +112,14 @@ esp_err_t moy_lcd_board_up(void) {
     // reserved code; set before TS stops reading as a cold cell.
     e |= bits(AXP_ADDR, &s_axp, 0x64, 0x03, 0x04);
     e |= bits(AXP_ADDR, &s_axp, 0x50, 0x10, 0);    // TS: an input, not the charger's
-    // The panel's reset, through the expander.
+    // The panel's and the touch chip's resets, through the expander: neither
+    // chip loses power over a reboot, and an FT6336U that stopped answering
+    // answers again only after one.
     e |= bits(AW_ADDR, &s_aw, AW_P1, 0, AW_P1_LCD_RST);
+    e |= bits(AW_ADDR, &s_aw, AW_P0, 0, AW_P0_TOUCH_RST);
     vTaskDelay(pdMS_TO_TICKS(10));
     e |= bits(AW_ADDR, &s_aw, AW_P1, AW_P1_LCD_RST, 0);
+    e |= bits(AW_ADDR, &s_aw, AW_P0, AW_P0_TOUCH_RST, 0);
     vTaskDelay(pdMS_TO_TICKS(120));
     // The bar is powered from the boost just switched on and can come up lit:
     // dark on either of its pins, before the speaker's I2S takes G13.
