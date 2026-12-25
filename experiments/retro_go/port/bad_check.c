@@ -165,6 +165,11 @@ int32_t moybyte_match_digest(int32_t ticks, int32_t digest) {
     return 0;
 }
 
+int32_t moy_notify(const char *summary, const char *body) {
+    (void)summary, (void)body;
+    return 0;
+}
+
 int32_t moy_lobby(void) {
     return 0;
 }

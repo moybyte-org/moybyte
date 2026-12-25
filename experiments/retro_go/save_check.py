@@ -30,7 +30,8 @@ What a system must show, in order:
   refused     storage that takes no write is said on the screen, for as
               long as ever once a pause card that opened over it closes,
               and the save is kept once it takes one again (the folder is
-              made read-only, and writable again 200 frames in)
+              made read-only, and writable again 200 frames in);
+              a game left while it takes none ends in a notification
 and the Game Boy besides, on save_roms.py's MBC3:
   clock       the cartridge's clock is kept after its RAM and goes on from
               there, by the console's clock too in a native module
@@ -80,7 +81,7 @@ def session(args):
     with open(os.path.join(dst, "manifest.json")) as f:
         man = json.load(f)
     ws = no_unlock_banner(host_app.build_workstation(root))
-    ws.consent.opt(app_perms.app_id(man), "full_access", True)
+    ws.consent.opt(app_perms.app_id(man), "full_access", True, man["moybyte"]["permissions"])
     quiesce(ws)
     open_cart(ws, man["title"])
     drv = make_drv(ws)
@@ -197,9 +198,14 @@ def leave(args, ws, drv, frame, title):
     else:
         sys.exit("%s did not end at the library" % args.end)
     ws.open = opens
-    print("LEFT " + seen[0])
+    print("LEFT " + (seen[0] if seen else ""))
     for _ in range(10):
         frame([])
+    from notifications import NOTES
+    print("TOLD " + "; ".join(n.summary for n in NOTES.list))
+    if args.png:
+        from run_host import png
+        png(ws.sys_canvas, args.png)
     for n in range(300):
         if (ws.cart or {}).get("opened"):
             break
@@ -255,6 +261,8 @@ class Console:
             sys.exit("the run failed:\n%s\n%s" % (r.stdout[-2000:], r.stderr[-4000:]))
         left = [line for line in r.stdout.splitlines() if line.startswith("LEFT ")]
         self.left = bytes.fromhex(left[-1].split()[1]) if left else None
+        told = [line for line in r.stdout.splitlines() if line.startswith("TOLD ")]
+        self.told = told[-1][5:] if told else None
         said = [line for line in r.stdout.splitlines() if line.startswith("SAID ")]
         return int(said[-1].split()[1])
 
@@ -309,6 +317,7 @@ def check(system, wasm, keep):
             con.run(170, way, ["150:%s:4" % a])
             count += 2
             expect("left by %s" % way, con.left[at], counted(count))
+            expect("...with nothing to tell", con.told, "")
             count += 1                      # it counts as it boots
             expect("...and opened again", only()[0], counted(count))
 
@@ -338,6 +347,9 @@ def check(system, wasm, keep):
         os.chmod(con.saves, 0o555)
         said = con.run(500, "kill", pause=True)
         expect("refused: said on after the pause card", said > 250, True)
+        for way in LEAVES[1:2] if wasm else LEAVES:     # a wasm module hears of no other end
+            con.run(40, way)
+            expect("refused: told after %s" % way, con.told, "Save not kept: storage failed")
         said = con.run(900, "kill", allow=200)
         expect("refused: said", said > 0, True)
         expect("refused: kept once storage takes it", con.files()[first][at], counted(count + 4))

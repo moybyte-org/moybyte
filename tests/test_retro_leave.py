@@ -74,7 +74,7 @@ class _Console:
         man = {"format": "moy-3", "title": TITLE, "id": "local.keeper", "runtime": "wasm",
                "main": "main.wasm", "memory": 4, "canvas": "320x240", "input": ["buttons"],
                "writable": ["saves/"], "extensions": ["moybyte.app"],
-               "moybyte": {"type": "game", "native": native, "permissions": [], "handles": [ROM],
+               "moybyte": {"type": "game", "native": native, "permissions": ["notifications"], "handles": [ROM],
                            "modules": {"main": {"types": [ROM], "native": native}}}}
         (cart / "manifest.json").write_text(json.dumps(man))
         (cart / "main.wasm").write_bytes(b"\0asm\1\0\0\0")
@@ -83,7 +83,7 @@ class _Console:
         self.ws = ws = no_unlock_banner(host_app.build_workstation(str(root), **kw))
         if ("elf" if native else "wasm") not in ws.runtimes:
             pytest.skip("no host tier for the module")
-        ws.consent.opt(app_perms.app_id(man), "full_access", True)
+        ws.consent.opt(app_perms.app_id(man), "full_access", True, ["notifications"])
         quiesce(ws)
         for i in range(2):
             ws.carts_store.save_file("roms", "rom%d.gb" % i, bytes([i]) * 64, ws.carts_root)
@@ -198,6 +198,71 @@ def test_a_row_that_leaves_for_the_library_keeps_the_save(hand, row):
             hand.frames(1)
         assert seen and seen[0] == (TITLE, count), "the library opened on %r" % seen
         _again(hand, count)
+
+
+def _refused(c):
+    """Nothing can be written in the cart's own folder."""
+    from notifications import NOTES
+    NOTES.reset()
+    c.kept.mkdir(parents=True, exist_ok=True)
+    os.chmod(str(c.kept), 0o555)
+    if os.access(str(c.kept), os.W_OK):
+        pytest.skip("a user no folder refuses")
+
+
+def _told(c):
+    """What the console said of it, once the game was gone."""
+    from notifications import NOTES
+    c.frames()
+    os.chmod(str(c.kept), 0o755)
+    got = [n.summary for n in NOTES.list]
+    NOTES.reset()
+    return got
+
+
+NOT_KEPT = ["Save not kept: storage failed"]
+
+
+@pytest.mark.parametrize("way", ["Quit", "Choose another game", "another cart"])
+def test_a_save_that_fails_as_the_game_is_left_is_said(hand, way):
+    """The game has no screen left to say it on, so the console does."""
+    hand.library()
+    hand.pick()
+    _refused(hand)
+    hand.key("a")
+    if way == "another cart":
+        open_cart(hand.ws, OTHER)
+    else:
+        hand.card(way)
+    assert _told(hand) == NOT_KEPT and hand.saved() is None
+
+
+@pytest.mark.parametrize("way", ["its window's X", "closed while held"])
+def test_a_save_that_fails_as_the_desk_closes_the_game_is_said(desk, way):
+    ws = desk.ws
+    desk.library()
+    ws.wm.play_in_window()
+    desk.frames()
+    desk.pick()
+    _refused(desk)
+    desk.key("a")
+    if way == "its window's X":
+        ws.wm.close_window_kind("desktop")
+    else:
+        open_cart(ws, OTHER)
+        ws.procs.close(ws.procs.list[0])
+    assert _told(desk) == NOT_KEPT and desk.saved() is None
+
+
+def test_a_save_that_was_kept_says_nothing(hand):
+    from notifications import NOTES
+    NOTES.reset()
+    hand.library()
+    hand.pick()
+    hand.key("a")
+    hand.card("Quit")
+    hand.frames()
+    assert hand.saved() == 1 and not NOTES.list
 
 
 def test_the_windows_x_keeps_the_save(desk):

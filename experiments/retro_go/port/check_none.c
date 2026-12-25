@@ -26,6 +26,11 @@ void moy_rect(int32_t x, int32_t y, int32_t w, int32_t h, int32_t c) {
     abort();
 }
 
+int32_t moy_notify(const char *summary, const char *body) {
+    (void)summary, (void)body;
+    abort();
+}
+
 void moy_quit(void) {
     abort();
 }
