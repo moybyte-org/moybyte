@@ -1581,6 +1581,19 @@ class Stage:
         self.metrics.update(got)
         self.conditions["sram_tasks"] = tasks
 
+    def session_sram(self):
+        """{name: metric} internal SRAM's free, largest and parts once the
+        speaker is up, where the board has one: the drift's start. The first
+        sound starts it, any tap is one, and it stays for the board's life
+        (native/moy_audio/moy_aud_out.c, LAZY), so what a session ends short
+        of this reading by, something else kept."""
+        b = self.b
+        b.pyval("__import__('moy_audio').start()[0]", timeout=20.0)     # None: no speaker
+        got = heap_metrics(b.cmd("heapcaps", wait_for="HEAPCAPS", timeout=20.0))
+        out = {k: got[k] for k in ("heap sram free", "heap sram largest")}
+        out.update(sram_metrics(b.cmd("sram", wait_for="SRAM", timeout=20.0))[0])
+        return out
+
     def room(self):
         """The ROOM line: each heap's room (ROOM_SPEC), None where a heap
         or the word is absent."""

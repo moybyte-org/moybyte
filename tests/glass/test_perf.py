@@ -104,15 +104,18 @@ def test_perf_start_probe(board):
     history band. An idle desk draws nothing and collects nothing. Its
     internal SRAM free and largest block are the desk's as it booted, so
     what any part of the image keeps internal at idle, the compiled
-    engine's statics included, is held to the board's history here."""
+    engine's statics included, is held to the board's history here. The
+    drift's are read last, the speaker up (perf_pass.Stage.session_sram)."""
     st = perf.stage(board)
     taken = perf.Taken(st)
     st.begin()
     try:
         perf.probe(st, taken, perf.past_band)
+        speaker_up = st.session_sram()
     finally:
         st.end()
     perf.RUN.start = {k: dict(v) for k, v in st.metrics.items()}
+    perf.RUN.start.update(speaker_up)
     keep_sites("start", st)
     worse = perf.gate(st, taken)
     assert not st.errors.get("sram"), st.errors["sram"]
