@@ -60,6 +60,9 @@ moybyte_patch_fatfs_close
 # (tools/patch_fatfs_names.py).
 moybyte_patch_fatfs_names
 moybyte_patch_import_cache
+# The firmware's qstr pools are sorted by hash and searched by it: every board
+# takes it, and tools/patch_qstr_hash_order.py carries the measurement.
+moybyte_patch_qstr_hash_order
 moybyte_patch_map_load
 # A world's actor is a value (tools/patch_actor_value.py): every console takes it.
 moybyte_patch_actor_value

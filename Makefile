@@ -320,6 +320,9 @@ host-mpy-cross:
 # The console boards' map growth (tools/patch_map_load.py): a lookup's probe
 # length is part of what a frame costs, so the model grows its maps as they do.
 	@$(PYTHON) tools/patch_map_load.py $(UNIX_MP_SRC)
+# The qstr pools are sorted by hash and searched by it, as on every board
+# (tools/patch_qstr_hash_order.py).
+	@$(PYTHON) tools/patch_qstr_hash_order.py $(UNIX_MP_SRC)
 # An immediate object past True is a world's actor, as on every console board
 # (tools/patch_actor_value.py).
 	@$(PYTHON) tools/patch_actor_value.py $(UNIX_MP_SRC)

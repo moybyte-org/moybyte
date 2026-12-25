@@ -188,6 +188,9 @@ moybyte_patch_fatfs_names
 # A found extensible built-in enters sys.modules: every board takes it,
 # and tools/patch_import_cache.py carries the measurement.
 moybyte_patch_import_cache
+# The firmware's qstr pools are sorted by hash and searched by it: every board
+# takes it, and tools/patch_qstr_hash_order.py carries the measurement.
+moybyte_patch_qstr_hash_order
 # A hash map grows at three quarters full: every console board takes it, and
 # tools/patch_map_load.py carries the measurement.
 moybyte_patch_map_load

@@ -306,7 +306,10 @@ a cart uses into its globals at load would remove the 2.4% miss (≈0.4 ms on
 the T-Deck) and change what `globals()` shows a kid; a per-qstr pool index
 would remove `find_qstr`'s walk (≈0.3 ms). The `qstr_find_strn` 1–1.6%
 beside them is runtime string building (`str(score)` each frame) checking
-whether the result is already interned — the cart's code, priced.
+whether the result is already interned; in a frame it is little, and opening
+an app, which builds strings all the way, spent a tenth of its time there
+until the ROM pools were sorted by hash (`tools/patch_qstr_hash_order.py`,
+2026-12-25).
 
 ### Shipped 2026-11-18 — a hash map grows at three quarters full (#77)
 
