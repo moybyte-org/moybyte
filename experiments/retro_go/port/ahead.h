@@ -4,9 +4,12 @@
 // together take more than a frame. An update says how many frames are due and
 // goes on to show the newest picture; the thread runs them, so neither the
 // console's frame nor its wait for the glass stops a game. A frame has a
-// picture once the console has the last one, and every second at the most. The
-// drawing of one takes the other core and the memory from both, and an update
-// shows one: a second drawn before it would slow the game and never be seen.
+// picture once the console has the last one, and every second at the most: an
+// update shows one, so a second drawn before it would never be seen. The
+// drawing and the show of one take the other core and the memory from both, and
+// a game's speed and sound come first: every fourth at the most while the thread
+// is late, which is to owe a frame of an update before the last (one brings as
+// many as the console's own frame took, so how many are owed says nothing).
 //
 // A match's update waits for its frames: each is of that tick's buttons.
 //
@@ -22,8 +25,9 @@
 #include "bell.h"
 #include "moy_wait.h"
 
-enum { AHEAD_EVERY = 2, AHEAD_LEAD = 1, AHEAD_OWED = 6 };
+enum { AHEAD_EVERY = 2, AHEAD_LATE = 4, AHEAD_LEAD = 1, AHEAD_OWED = 6 };
 static uint32_t g_due, g_ran;           // the update's count, and the thread's
+static uint32_t g_before;               // the update's as it was before the last
 static bell_t g_go, g_done;
 static int g_ahead;                     // the thread runs
 
@@ -34,7 +38,8 @@ static void *ahead_thread(void *arg) {
     for (;;) {
         while (__atomic_load_n(&g_due, __ATOMIC_SEQ_CST) != g_ran) {
             static uint32_t since;
-            const int shown = ++since >= AHEAD_EVERY && may_ask();
+            const int late = (int32_t)(__atomic_load_n(&g_before, __ATOMIC_SEQ_CST) - g_ran) > 0;
+            const int shown = ++since >= (late ? AHEAD_LATE : AHEAD_EVERY) && may_ask();
             if (shown) since = 0;
             play(shown);
             __atomic_store_n(&g_ran, g_ran + 1, __ATOMIC_SEQ_CST);
@@ -80,6 +85,7 @@ static int ahead_due(float dt, int rate) {
 // An update's part: how many frames it asked for.
 static int ahead_run(float dt, int rate) {
     const int match = moy_rg_match(), n = match ? moy_rg_frames(dt, rate) : ahead_due(dt, rate);
+    __atomic_store_n(&g_before, g_due, __ATOMIC_SEQ_CST);
     __atomic_store_n(&g_due, g_due + (uint32_t)n, __ATOMIC_SEQ_CST);
     bell_ring(&g_go);
     if (match) ahead_settle();
