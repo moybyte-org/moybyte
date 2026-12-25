@@ -260,9 +260,10 @@ FORMAT = _format()              # UIT_FORMAT, read from the header the library i
 
 
 def mem():
-    """(bytes live, the most live since peak_reset(), blocks live): every
-    engine's together, as the MicroPython module's `mem()`."""
-    out = (c.c_uint32 * 3)()
+    """(bytes live, the most live since peak_reset(), blocks live, the most
+    the PSRAM ledger's UI kind held, bytes in internal SRAM): every engine's
+    together, as the MicroPython module's `mem()`."""
+    out = (c.c_uint32 * 5)()
     lib().uit_mem(out)
     return tuple(out)
 

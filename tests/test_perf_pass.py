@@ -977,6 +977,10 @@ def test_the_owners_line_is_the_lua_heap_and_the_registry():
     assert kinds["psram procs"]["value"] == 2.0 and kinds["psram glass"]["value"] == 1024.0
     assert kinds["psram media"]["value"] is None
     assert not pp.gated(kinds["psram glass"])
+    assert kinds["psram ui high"]["value"] is None, "an image with no engine, or from before the mark"
+    ui = pp.owners_metrics("OWNERS lua_sram=0 psram_ui=1024 ui_high=3072 ui_sram=512")
+    assert [ui[k]["value"] for k in ("psram ui", "psram ui high", "psram ui spilled")] == [1.0, 3.0, 0.5]
+    assert not pp.gated(ui["psram ui high"])
 
 
 def test_the_psram_kinds_are_the_ledgers_but_its_buffers():

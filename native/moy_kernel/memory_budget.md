@@ -127,7 +127,7 @@ outside any ledger: section 3.)
 
 A **row** is an owner: the heap, a run, a service, the media service, a
 lane, the glass's kernel buffers, a cache. It holds its kind (HEAP, PROCS,
-MEDIA, RINGS, ELF, LANES, GLASS, BUFS, KERNEL, CACHE), its class, its bytes,
+MEDIA, RINGS, ELF, LANES, GLASS, BUFS, KERNEL, CACHE, UI), its class, its bytes,
 what it is charged beyond its blocks (a pthread stack, a declared figure),
 and for a run its reservation. Each kind has a standing row, made with the
 ledger (`moy_mem_kind_row`); a run or a service makes its own and ends it
@@ -142,8 +142,12 @@ O(1); it is sized at boot for PSRAM's size over `MOY_MEM_ROW_MIN`, plus
 `sram` census's sites) and takes under that size, so it cannot fill while
 PSRAM has room, and its high-water mark is a stat. A take is booked whatever
 its size, and a `moy_kalloc` PSRAM block of `MOY_MEM_ROW_MIN` or more is the
-KERNEL row's. Smaller `moy_kalloc` blocks, and ESP-IDF's and lwIP's own,
-belong to no row: the reserve keeps room for them.
+KERNEL row's, but for the UI engine's, which it moves to the UI row
+(`native/moy_uitree/moy_uitree.c`, the engine's memory), charging it with its
+smaller ones (which may lie in the kernel's small-block pool, itself one
+KERNEL block). The UI kind has no cap: it is counted, and `moy_uitree.mem()[3]`
+is the most it held since the boot. Every other smaller `moy_kalloc` block, and
+ESP-IDF's and lwIP's own, belong to no row: the reserve keeps room for them.
 
 ### 4.2 The C face
 

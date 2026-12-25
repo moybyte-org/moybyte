@@ -58,8 +58,10 @@ and a P4's suite runs under the diag):
                     the app services' Lua states' (moycore.svc_budget), the
                     buffers the ledger's BUFS rows hold and the PSRAM each
                     other kind of the ledger's rows holds (PSRAM_KINDS,
-                    information at the idle desk), each None where the
-                    build lacks the meter
+                    information at the idle desk), with the most its UI
+                    kind held since the boot (`psram ui high`, recorded at
+                    the session's end too), each None where the build lacks
+                    the meter
     the region      the kernel's small-block pool (moy_kernel.kpool()): its
                     size, the bytes in use at its high water and the blocks
                     it could not take since the boot, None where the board
@@ -1174,7 +1176,7 @@ OWNERS_SPEC = (("lua heap sram", "lua_sram"), ("lua heap psram", "lua_psram"),
 # The PSRAM ledger's kinds of row (native/moy_kernel/moy_mem.c, KIND_NAMES) the
 # OWNERS line carries as `psram_<kind>`, but `bufs`, which is its `buffers`.
 PSRAM_KINDS = ("procs", "media", "rings", "elf", "lanes", "heap", "glass", "kernel",
-               "cache")
+               "cache", "ui")
 
 
 def owners_metrics(line):
@@ -1190,6 +1192,11 @@ def owners_metrics(line):
         v = got.get("psram_" + kind)
         out["psram " + kind] = metric(None if v is None else v / 1024.0, "KiB", LOWER,
                                       n=1, gated=False)
+    # the most the ledger's UI kind held since the boot, and the UI engine's
+    # bytes in internal SRAM, outside that kind (moy_uitree.mem)
+    for name, key in (("psram ui high", "ui_high"), ("psram ui spilled", "ui_sram")):
+        v = got.get(key)
+        out[name] = metric(None if v is None else v / 1024.0, "KiB", LOWER, n=1, gated=False)
     return out
 
 

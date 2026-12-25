@@ -1618,15 +1618,17 @@ static MP_DEFINE_CONST_OBJ_TYPE(
     locals_dict, &eng_locals
     );
 
-// mem() -> (bytes live, the most live since peak_reset(), blocks live): every
+// mem() -> (bytes live, the most live since peak_reset(), blocks live, the most the
+// PSRAM ledger's UI kind held since the boot, bytes in internal SRAM): every
 // engine's together (uit_mem).
 static mp_obj_t uit_mod_mem(void)
 {
-    uint32_t m[3];
+    uint32_t m[5];
     uit_mem(m);
-    mp_obj_t t[3] = {mp_obj_new_int_from_uint(m[0]), mp_obj_new_int_from_uint(m[1]),
-                     mp_obj_new_int_from_uint(m[2])};
-    return mp_obj_new_tuple(3, t);
+    mp_obj_t t[5];
+    for (int i = 0; i < 5; i++)
+        t[i] = mp_obj_new_int_from_uint(m[i]);
+    return mp_obj_new_tuple(5, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(uit_mod_mem_obj, uit_mod_mem);
 

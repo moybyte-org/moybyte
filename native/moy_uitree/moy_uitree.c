@@ -8,18 +8,32 @@
 #include "moy_uitree_int.h"
 #include "moy_uitree_doc.h"
 #include "moy_kmem.h"
+#include "moy_mem.h"
+#ifdef MOY_ON_BOARD
+#include "esp_memory_utils.h"
+#endif
 
 // -- the engine's memory ---------------------------------------------------------
 // A block carries the size it was asked for in front of it, which is what
-// uit_mem counts. A node's text or a short list lives as long as its page:
-// PSRAM, internal SRAM only when PSRAM has none. Its lifetime is the engine's
-// that uit_use named: the binding names an engine at each of its calls and
-// again after each callback into Python, a document and a compiled run none.
+// uit_mem counts, and how the PSRAM ledger holds it (moy_mem.h's UI kind): a
+// block the ledger books is moved from the KERNEL row to the UI one, a
+// smaller one is charged to it, and one in internal SRAM, which is no
+// PSRAM's, is counted apart. A node's text or a short list lives as long as
+// its page: PSRAM, internal SRAM only when PSRAM has none. Its lifetime is
+// the engine's that uit_use named: the binding names an engine at each of
+// its calls and again after each callback into Python, a document and a
+// compiled run none.
 
-#define UIT_HEAD 8u
+typedef struct {
+    uint32_t n, how;
+} uit_head_t;
+
+enum { IN_SRAM, CHARGED, BOOKED };
+
+#define UIT_HEAD ((uint32_t)sizeof(uit_head_t))
 #define UIT_PLACE (MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
 
-static uint32_t mem_live, mem_peak, mem_blocks;
+static uint32_t mem_live, mem_peak, mem_blocks, mem_row, mem_high, mem_sram;
 static moy_life_t mem_life = MOY_LIFE_KEPT;
 
 void uit_use(const uit_t *e)
@@ -27,27 +41,49 @@ void uit_use(const uit_t *e)
     mem_life = e != NULL && e->lasting ? MOY_LIFE_BOARD : MOY_LIFE_KEPT;
 }
 
-static void *mem_took(char *b, size_t n)
+// The block at `b`, `n` bytes behind its head, counted; `booked` where the ledger had it in
+// the UI row before it moved, which it keeps.
+static void *mem_took(uit_head_t *b, size_t n, int booked)
 {
-    memcpy(b, &n, sizeof n);
+    uint32_t all = (uint32_t)n + UIT_HEAD, row = moy_mem_kind_row(MOY_MEM_UI);
+    b->n = (uint32_t)n;
+#ifdef MOY_ON_BOARD
+    if (esp_ptr_internal(b))
+        b->how = IN_SRAM;
+    else
+#endif
+    if ((booked || all >= MOY_MEM_ROW_MIN) && moy_mem_move(b, row) == MOY_MEM_OK)
+        b->how = BOOKED;
+    else
+        b->how = CHARGED, moy_mem_charge(row, all);
+    if (b->how == IN_SRAM)
+        mem_sram += all;
+    else if ((mem_row += all) > mem_high)
+        mem_high = mem_row;
     mem_live += (uint32_t)n;
     mem_blocks++;
     if (mem_live > mem_peak)
         mem_peak = mem_live;
-    return b + UIT_HEAD;
+    return b + 1;
 }
 
-static size_t mem_size(void *p)
+// A block of head `h` no longer counted (the ledger takes a booked one off as it is freed)
+static void mem_gone(uit_head_t h)
 {
-    size_t n;
-    memcpy(&n, (char *)p - UIT_HEAD, sizeof n);
-    return n;
+    if (h.how == IN_SRAM)
+        mem_sram -= h.n + UIT_HEAD;
+    else
+        mem_row -= h.n + UIT_HEAD;
+    if (h.how == CHARGED)
+        moy_mem_uncharge(moy_mem_kind_row(MOY_MEM_UI), h.n + UIT_HEAD);
+    mem_live -= h.n;
+    mem_blocks--;
 }
 
 static void *mem_alloc(size_t n, moy_life_t life)
 {
-    char *b = moy_kalloc(n + UIT_HEAD, life, UIT_PLACE);
-    return b ? mem_took(b, n) : NULL;
+    uit_head_t *b = moy_kalloc(n + UIT_HEAD, life, UIT_PLACE);
+    return b ? mem_took(b, n, 0) : NULL;
 }
 
 void *uit_malloc(size_t n)
@@ -57,13 +93,12 @@ void *uit_malloc(size_t n)
 
 static void *mem_realloc(void *p, size_t n, moy_life_t life)
 {
-    size_t was = mem_size(p);
-    char *b = moy_krealloc((char *)p - UIT_HEAD, n + UIT_HEAD, life, UIT_PLACE);
+    uit_head_t *b = (uit_head_t *)p - 1, was = *b;
+    b = moy_krealloc(b, n + UIT_HEAD, life, UIT_PLACE);
     if (!b)
         return NULL;
-    mem_live -= (uint32_t)was;
-    mem_blocks--;
-    return mem_took(b, n);
+    mem_gone(was);
+    return mem_took(b, n, was.how == BOOKED);
 }
 
 void *uit_realloc(void *p, size_t n)
@@ -75,16 +110,18 @@ void uit_mfree(void *p)
 {
     if (!p)
         return;
-    mem_live -= (uint32_t)mem_size(p);
-    mem_blocks--;
-    moy_kfree((char *)p - UIT_HEAD);
+    uit_head_t *b = (uit_head_t *)p - 1;
+    mem_gone(*b);
+    moy_kfree(b);
 }
 
-void uit_mem(uint32_t out[3])
+void uit_mem(uint32_t out[5])
 {
     out[0] = mem_live;
     out[1] = mem_peak;
     out[2] = mem_blocks;
+    out[3] = mem_high;
+    out[4] = mem_sram;
 }
 
 void uit_mem_peak_reset(void)

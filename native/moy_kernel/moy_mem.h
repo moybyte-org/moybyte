@@ -106,7 +106,7 @@
 enum {
     MOY_MEM_PROCS = 0, MOY_MEM_MEDIA = 1, MOY_MEM_RINGS = 2, MOY_MEM_ELF = 3,
     MOY_MEM_LANES = 4, MOY_MEM_HEAP = 5, MOY_MEM_GLASS = 6, MOY_MEM_BUFS = 7,
-    MOY_MEM_KERNEL = 8, MOY_MEM_CACHE = 9, MOY_MEM_KINDS = 10,
+    MOY_MEM_KERNEL = 8, MOY_MEM_CACHE = 9, MOY_MEM_UI = 10, MOY_MEM_KINDS = 11,
 };
 
 // The classes: a REQUIRED row is memory something cannot run without, a

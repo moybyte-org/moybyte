@@ -743,7 +743,7 @@ def code_line(code=None):
     return "CODE " + " ".join("%s=%s" % (k, _num(got.get(k))) for k in CODE_KEYS)
 
 
-def owners_line(moycore=None, moy_mem=None, covers=None):
+def owners_line(moycore=None, moy_mem=None, covers=None, uitree=None):
     """The `OWNERS` line: what the heaps hold by tagged owner, in bytes.
 
         OWNERS lua_sram=S lua_psram=P lua_svc=V buffers=B covers=C psram_procs=R ...
@@ -755,7 +755,10 @@ def owners_line(moycore=None, moy_mem=None, covers=None):
     rows hold (`moy_mem.buf`), and of those the bytes the shelf's cover cache holds (`covers`,
     `CoverCache.held`: a regenerable cache); then the bytes each other kind
     of the ledger's rows holds (`psram_<kind>`, moy_mem.kind_name), none
-    where there is no ledger. A figure this build cannot read is `-`."""
+    where there is no ledger; then the most its UI kind held since the boot
+    and what the UI engine holds in internal SRAM, outside that kind
+    (`ui_high`, `ui_sram`, moy_uitree.mem), none where there is no engine.
+    A figure this build cannot read is `-`."""
     lua_s = lua_p = svc = buffers = cov = None
     stats = getattr(moycore, "alloc_stats", None)
     if stats is not None:
@@ -772,6 +775,9 @@ def owners_line(moycore=None, moy_mem=None, covers=None):
             cov = held()
     kinds = "".join(" psram_%s=%d" % (moy_mem.kind_name(k), moy_mem.held(k))
                     for k in range(getattr(moy_mem, "KINDS", 0)) if k != moy_mem.BUFS)
+    mem = getattr(uitree, "mem", None)
+    if mem is not None:
+        kinds += " ui_high=%d ui_sram=%d" % mem()[3:]
     return "OWNERS lua_sram=%s lua_psram=%s lua_svc=%s buffers=%s covers=%s%s" % (
         _num(lua_s), _num(lua_p), _num(svc), _num(buffers), _num(cov), kinds)
 
@@ -2446,7 +2452,7 @@ class DevChannel:
             return
         if cmd == "owners":
             print(owners_line(_import("moycore"), _import("moy_mem"),
-                              getattr(ws, "covers", None)))
+                              getattr(ws, "covers", None), _import("moy_uitree")))
             return
         if cmd == "ledger":
             import gc

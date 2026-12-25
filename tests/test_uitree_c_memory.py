@@ -186,3 +186,26 @@ def test_a_declared_action_holds_on_itself_only_what_its_class_does_not():
             same = [k for k, v in a.__dict__.items() if k in S.Action.__dict__ and S.Action.__dict__[k] == v]
             assert not same, (d.module, a.name, same)
     assert n > 100, n
+
+
+def test_the_ledgers_ui_kind_holds_what_the_engines_hold():
+    """Every engine block with its head is the UI kind's while it lives, made,
+    grown or given back, and the mark is the most it held. Differences: the
+    engines other tests left stood when the ledger was last made anew."""
+    import gc
+    from runtime import moy_mem as mm
+    import moy_uitree
+
+    def now():
+        live, _peak, blocks, high, sram = moy_uitree.mem()
+        assert sram == 0 and high >= live + 8 * blocks
+        return live + 8 * blocks, mm.held(mm.UI)
+    gc.collect()
+    (was, booked), kernel = now(), mm.held(mm.KERNEL)
+    e = moy_uitree.Engine(0)
+    d = moy_uitree.Doc("a line\n" * 4000)
+    grown, held = now()
+    assert held - booked == grown - was > 4000 * 7 and mm.held(mm.KERNEL) == kernel
+    del d, e
+    gc.collect()
+    assert now() == (was, booked) and moy_uitree.mem()[3] >= grown

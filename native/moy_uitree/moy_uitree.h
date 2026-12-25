@@ -734,8 +734,10 @@ int uit_save(uit_t *e, char *buf, size_t cap, const char *variant, uint32_t sour
 // copied; the caller may let it go.
 int uit_load(uit_t *e, const char *blob, size_t n, const char *page_id, const char *variant);
 // Every engine's blocks together: [0] bytes live, [1] the most live since the
-// last uit_mem_peak_reset, [2] blocks live. A block's count is what was asked.
-void uit_mem(uint32_t out[3]);
+// last uit_mem_peak_reset, [2] blocks live, a block's count what was asked; and with each
+// block's head, [3] the most the PSRAM ledger's UI kind held since the boot, [4] bytes in
+// internal SRAM now, which that kind leaves out.
+void uit_mem(uint32_t out[5]);
 void uit_mem_peak_reset(void);
 
 #endif

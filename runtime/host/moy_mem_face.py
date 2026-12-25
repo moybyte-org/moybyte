@@ -9,8 +9,8 @@ import face_ctypes as _f
 __all__ = (
     "stats", "epoch", "cache_fits", "room", "drop", "chaos", "held", "why", "kind_name",
     "PROCS", "MEDIA", "RINGS", "ELF", "LANES", "HEAP", "GLASS", "BUFS", "KERNEL", "CACHE",
-    "KINDS", "ROW_MIN", "GC_BIG", "OK", "FIT", "NOMEM", "STALE", "FULL", "HELD", "BAD", "POOL",
-    "STAMP", "SNAPSHOT", "RETAINED", "HELD_PAGE", "BACKDROP", "STRIP", "BAKE", "COVER",
+    "UI", "KINDS", "ROW_MIN", "GC_BIG", "OK", "FIT", "NOMEM", "STALE", "FULL", "HELD", "BAD",
+    "POOL", "STAMP", "SNAPSHOT", "RETAINED", "HELD_PAGE", "BACKDROP", "STRIP", "BAKE", "COVER",
     "ORDERS", "CHAOS_OFF", "CHAOS_DROP", "CHAOS_REFUSE",
 )
 
@@ -24,7 +24,8 @@ GLASS = 6
 BUFS = 7
 KERNEL = 8
 CACHE = 9
-KINDS = 10
+UI = 10
+KINDS = 11
 ROW_MIN = 4096
 GC_BIG = 8192
 OK = 0

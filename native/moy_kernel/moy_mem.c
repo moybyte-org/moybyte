@@ -95,6 +95,7 @@ static const char *const ORDER_NAMES[MOY_MEM_ORDERS] = {
 
 static const char *const KIND_NAMES[MOY_MEM_KINDS] = {
     "procs", "media", "rings", "elf", "lanes", "heap", "glass", "bufs", "kernel", "cache",
+    "ui",
 };
 
 // The rows live beside the block table, off internal SRAM where the board

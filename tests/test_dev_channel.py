@@ -1872,6 +1872,11 @@ def test_the_owners_line_counts_the_lua_pool_and_the_buffers():
         "OWNERS lua_sram=1000 lua_psram=10000 lua_svc=4096 buffers=12345 covers=- " \
         "psram_procs=99 psram_glass=99"
 
+    class Uitree:
+        def mem(self):
+            return (1, 2, 3, 4096, 512)
+    assert owners_line(None, None, None, Uitree()).endswith("covers=- ui_high=4096 ui_sram=512")
+
 
 def test_code_and_owners_are_dev_channel_words(capsys):
     ws, ch = make()

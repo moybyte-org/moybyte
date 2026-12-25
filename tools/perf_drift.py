@@ -241,7 +241,8 @@ CYCLE_PREFIX = "leak "
 #     (perf_pass.PSRAM_KINDS): a closed run holds none, a service's own heap
 #     what its work holds; the ledger's caches are made from headroom and
 #     given back to the take that needs it (native/moy_kernel/memory_budget.md
-#     section 2), information only;
+#     section 2), information only, as is what the UI engine holds (`psram
+#     ui`), a page's trees and texts kept for the surface that shows them;
 #   the code area: an open runs the extent it installed once, so used, held,
 #     free and each kind move by no sector at all.
 CYCLE = {
@@ -259,7 +260,7 @@ CYCLE = {
     "psram buffers": (perf_pass.LOWER, 4.0),
 }
 for _kind in perf_pass.PSRAM_KINDS:
-    CYCLE["psram " + _kind] = (perf_pass.LOWER, {"heap": 768.0, "cache": None}.get(_kind, 4.0))
+    CYCLE["psram " + _kind] = (perf_pass.LOWER, {"heap": 768.0, "cache": None, "ui": None}.get(_kind, 4.0))
 for _part in perf_pass.SRAM_PARTS:
     CYCLE["sram " + _part] = (perf_pass.LOWER, 4.0)
 for _key in ("used", "held", "python", "lua", "aot", "elf"):

@@ -308,7 +308,7 @@ def end_probe(board):
     perf.RUN.metrics.update({SESSION + name: dict(st.metrics[name]) for name in LEDGER + FELT
                              if name in st.metrics})
     perf.RUN.metrics.update(perf_pass.end_metrics(
-        st.metrics, perf_pass.ROOM_END + (perf_pass.ROOM_DROPPED,) + KMEM_END))
+        st.metrics, perf_pass.ROOM_END + (perf_pass.ROOM_DROPPED,) + KMEM_END + UI_END))
     # less what the suite's checks made the ledger count on purpose (perf.forcing)
     perf.subtract_forced(perf.RUN.metrics, board, SESSION)
     return st.metrics
@@ -358,6 +358,8 @@ FELT = ("modal open frame", "modal close frame", "window drag fps", "window drag
 # (native/moy_kernel/memory_lifetimes_2026-12.md, THE GUARDS): what the session made it
 # take and miss.
 KMEM_END = ("kpool high", "kpool misses")
+# The most the UI engine held of PSRAM since the boot (moy_uitree.mem()[3]), at the end too
+UI_END = ("psram ui high",)
 
 RATES = ("desk idle fps", "desk idle loop", "%s fps" % perf.PROBE_CART,
          "%s frame" % perf.PROBE_CART)
