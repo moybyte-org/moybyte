@@ -42,6 +42,25 @@ import sys
 # holds many consoles at once (the host's tests), whose apps share them.
 DROP_MODULES = sys.implementation.name == "micropython"
 
+
+def _held(name, drop):
+    """Whether a module outside `drop` holds module `name`. A package's own
+    binding of its submodule (the host's `runtime.files_app`) holds nothing.
+    `in` walks a module's values in C, so the bytecode loop runs only over a
+    module that does hold it: the console's modules hold thousands of names,
+    and this runs in the frame that goes home."""
+    made = sys.modules.get(name)
+    if made is None:
+        return False
+    for n, m in sys.modules.items():
+        if n in drop or m is None or made not in m.__dict__.values():
+            continue
+        for a, v in m.__dict__.items():
+            if v is made and made.__name__ != n + "." + a:
+                return True
+    return False
+
+
 # The radio's holders: a process's tags, each held under its pid, and the
 # owner of the console's own (moy_lease.SHELL, the shell's pid).
 PROC_TAGS = ("cart", "http", "media", "native", "net")
@@ -566,18 +585,18 @@ class Spine:
         if not mods or not DROP_MODULES:
             return
         # A module some module outside them holds stays (a second import
-        # would make a second copy of it); a package's own binding of its
-        # submodule (the host's `runtime.files_app`) holds nothing.
+        # would make a second copy of it), and what that one holds with it.
         drop = set(mods)
-        for n, m in sys.modules.items():
-            if n in drop or m is None:
-                continue
-            for a, v in m.__dict__.items():
-                if type(v) is type(sys):
-                    nm = v.__name__
-                    if nm in drop and nm != n + "." + a:
-                        drop.discard(nm)
-                        drop.discard(nm.rpartition(".")[2])
+        kept = True
+        while kept:
+            kept = False
+            for n in mods:
+                if n in drop and _held(n, drop):
+                    nm = sys.modules[n].__name__
+                    drop.discard(n)
+                    drop.discard(nm)
+                    drop.discard(nm.rpartition(".")[2])
+                    kept = True
         import uitree as _ui
         for n in drop:
             m = sys.modules.pop(n, None)

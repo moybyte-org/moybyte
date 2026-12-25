@@ -298,3 +298,25 @@ def test_a_closed_app_goes_back_to_its_slot_and_its_modules_with_it(tmp_path):
                          text=True, timeout=300)
     assert out.returncode == 0, out.stderr[-3000:]
     assert out.stdout.strip().splitlines()[-1] == "OK"
+
+
+def test_a_module_another_holds_is_held_and_a_packages_own_binding_is_not(tmp_path):
+    """`_held` finds a module under any name a module outside the dropped ones
+    binds it to; a package holding its own submodule holds nothing."""
+    import types
+    from runtime.console_spine import _held
+    mods = dict((n, types.ModuleType(n)) for n in ("zz_app", "zz_model", "zz_user", "zz", "zz.sub"))
+    mods["zz_app"].M = mods["zz_model"]
+    mods["zz_user"].alias = mods["zz_app"]
+    mods["zz"].sub = mods["zz.sub"]
+    sys.modules.update(mods)
+    try:
+        assert _held("zz_app", {"zz_app", "zz_model"})
+        assert not _held("zz_app", {"zz_app", "zz_model", "zz_user"})
+        assert not _held("zz_model", {"zz_app", "zz_model"})
+        assert _held("zz_model", {"zz_model"})
+        assert not _held("zz.sub", {"zz.sub"})
+        assert not _held("zz_gone", set())
+    finally:
+        for n in mods:
+            del sys.modules[n]
