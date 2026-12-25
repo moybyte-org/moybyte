@@ -344,6 +344,10 @@ codec = "es8311"
 i2s = 0
 rate = 44100
 
+# The microphones' ADC (native/moy_audio/moy_mic.c), on the bus.
+[profile.mic]
+adc = "es7210"
+
 # The GT911 at 0x5D (native/moy_input/moy_input_task.c), self-configured for
 # the 1024x600 panel (INT and RST not wired), its status cleared before the
 # point is read; the panel is mounted 180 degrees. Palm rejection (moy_touch.h's

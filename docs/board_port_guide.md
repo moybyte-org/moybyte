@@ -367,6 +367,9 @@ i2s = 0
 rate = 22050
 mclk_whole = true
 
+[profile.mic]          # native/moy_audio/moy_mic.c: a mic row with an ADC
+adc = "es7210"         # or es8311, the speaker codec's own; a PDM mic has none
+
 [profile.touch]        # leave this table out on a board with no touch
 kind = "ft6x36"
 swap = false

@@ -82,6 +82,22 @@ const char *moy_es8311_init(int rate) {
     return NULL;
 }
 
+// The amplifier on MIC1P/MIC1N at 3 dB a step, the ramp, the ADC's digital
+// gain none and its volume 0 dB, as esp_codec_dev's start; muted, the volume
+// at its least and the input off.
+bool moy_es8311_mic(int gain_db) {
+    uint8_t dev;
+    if (moy_bus_add(MOY_ES8311_ADDR, 50, &dev) != MOY_BUS_OK) {
+        return false;
+    }
+    if (gain_db <= 0) {
+        return wr(dev, 0x17, 0x00) == MOY_BUS_OK && wr(dev, 0x14, 0x00) == MOY_BUS_OK;
+    }
+    return wr(dev, 0x14, (uint8_t)(0x10 | (gain_db / 3))) == MOY_BUS_OK
+           && wr(dev, 0x15, 0x40) == MOY_BUS_OK && wr(dev, 0x16, 0x20) == MOY_BUS_OK
+           && wr(dev, 0x1B, 0x0A) == MOY_BUS_OK && wr(dev, 0x17, 0xBF) == MOY_BUS_OK;
+}
+
 void moy_es8311_check(uint16_t *chip_id, int *mismatches) {
     *chip_id = s_id;
     *mismatches = s_mismatch;

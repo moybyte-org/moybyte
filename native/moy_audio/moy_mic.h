@@ -5,7 +5,8 @@
 // memory the holder reads, the oldest samples dropped (and counted) when it
 // falls behind.
 //
-// The producer is the board's: an I2S receive channel and the ES7210 ADC on the
+// The producer is the board's: an I2S receive channel and the ADC its
+// [profile.mic] names (the ES7210, or the ES8311 speaker codec's own) on the
 // kernel's I2C bus (moy_bus.h) where its `[hardware]` mic row names one
 // (MOY_API_MIC and MOY_HAS_MIC_* compile it, board_config.hw_defines; its
 // pins are the board's profile, native/moy_kernel/moy_board.h). A board naming

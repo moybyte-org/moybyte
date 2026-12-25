@@ -81,6 +81,26 @@ def test_the_profile_refuses_what_it_cannot_carry(tmp_path):
             board_config.profile(d)
 
 
+def test_a_microphone_names_the_adc_its_board_has(tmp_path):
+    """A mic row with an ADC names it, never the ES7210 on a board whose touch
+    controller has that address (it answered, and the microphone read zeros),
+    nor the speaker codec's where the speaker has another."""
+    toml = {b.name: (b / "board.toml").read_text() for b in BOARDS}
+    p4, cores3 = toml["guition_jc8012p4a1c"], toml["m5stack_cores3_se"]
+    bad = [
+        (p4.replace('adc = "es8311"', 'adc = "es7210"'), "the ES7210's address"),
+        (p4.replace('[profile.mic]\nadc = "es8311"\n', ""), "needs adc"),
+        (cores3.replace('adc = "es7210"', 'adc = "es8311"'), "the speaker's codec"),
+        (toml["esp32c3_zero"] + '\n[profile.mic]\nadc = "es7210"\n', "no `mic` row"),
+    ]
+    for i, (text, why) in enumerate(bad):
+        d = tmp_path / str(i)
+        d.mkdir()
+        (d / "board.toml").write_text(text)
+        with pytest.raises(ValueError, match=why):
+            board_config.profile(d)
+
+
 @pytest.mark.skipif(shutil.which("cc") is None, reason="no host C compiler")
 def test_every_board_profile_compiles(tmp_path):
     """The generated moy_board.gen.h is C the reader compiles, for every
@@ -123,6 +143,11 @@ def test_the_part_numbers_are_the_cs():
     c_codecs = {m.group(1).lower(): int(m.group(2))
                 for m in re.finditer(r"MOY_BOARD_CODEC_(\w+) = (\d+),", board_h)}
     assert board_config.CODECS == c_codecs
+    c_adcs = {m.group(1).lower(): int(m.group(2))
+              for m in re.finditer(r"MOY_BOARD_ADC_(\w+) = (\d+),", board_h)}
+    assert board_config.MIC_ADCS == c_adcs
+    mic_h = (ROOT / "native" / "moy_audio" / "moy_mic.h").read_text()
+    assert "#define MOY_MIC_ES7210_ADDR 0x%02x" % board_config.ES7210_ADDR in mic_h
     bands = re.search(r"#define MOY_BOARD_EDGE_BANDS (\d+)", board_h).group(1)
     assert board_config.EDGE_BANDS == int(bands)
 

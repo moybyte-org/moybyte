@@ -397,6 +397,10 @@ i2s = 0
 rate = 22050
 mclk_whole = true
 
+# The microphones' ADC (native/moy_audio/moy_mic.c), on the bus.
+[profile.mic]
+adc = "es7210"
+
 # The FT6336U (native/moy_input/moy_input_task.c), which reports in the
 # panel's own landscape coordinates. Its INT reaches the S3 only through the
 # AW9523's INTN, so its reads are not gated.

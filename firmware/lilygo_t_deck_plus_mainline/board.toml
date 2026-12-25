@@ -490,6 +490,10 @@ pclk_hz = 80000000
 i2s = 0
 rate = 22050
 
+# The microphone's ADC (native/moy_audio/moy_mic.c), on the bus.
+[profile.mic]
+adc = "es7210"
+
 # The GT911 (native/moy_input/moy_input_task.c): y then x, its INT line (the
 # `i2c0` row's touch_int) gating the reads (#74); its Y runs opposite the
 # screen.

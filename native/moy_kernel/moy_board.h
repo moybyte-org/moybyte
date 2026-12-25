@@ -36,6 +36,12 @@ enum {
     MOY_BOARD_CODEC_AW88298 = 2,
 };
 
+// The microphone's ADC, set up over the kernel's bus.
+enum {
+    MOY_BOARD_ADC_ES7210 = 1,
+    MOY_BOARD_ADC_ES8311 = 2,       // the speaker codec's own
+};
+
 #define MOY_BOARD_EDGE_BANDS 4      // moy_touch.h's MOY_TOUCH_EDGE_BANDS
 
 // One named pin of a row: board.toml's `pins = {name = gpio}`.
@@ -65,6 +71,10 @@ typedef struct {
     struct {
         uint32_t pclk_hz;           // 0: no SPI panel
     } panel;
+    // [profile.mic]: moy_mic's ADC, its pins the mic row's.
+    struct {
+        uint8_t adc;                // MOY_BOARD_ADC_*, MOY_BOARD_NONE: none, or a PDM microphone
+    } mic;
     // [profile.speaker]: moy_aud_out's I2S output, its pins the speaker row's.
     struct {
         uint8_t codec;              // MOY_BOARD_CODEC_*, MOY_BOARD_NONE for a bare amplifier
