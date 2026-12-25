@@ -37,6 +37,7 @@
 //   {"wheel":[x,y,dx,dy]} {"middle":[x0,y0,x1,y1,steps]} {"js":"..."} {"note":"..."}
 //   {"viewport":{"width","height","dpr","mobile"}}  the page's viewport moved
 //                                           (a resize, a rotation, a screen's dpr)
+//   {"js":"...","timeout":ms}              how long its answer may take (300 s)
 //   {"js":"...","gesture":true}            the js run as a user's gesture (what
 //                                           requestFullscreen and the like need)
 //   {"file":"path|$ENVVAR","as":"__name"}   local bytes -> window.__name
@@ -274,6 +275,16 @@ const evaluate = async (expr, gesture = false) => {
     return r.result.value;
 };
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+// `evaluate` in at most `ms`: an expression whose promise the page never
+// settles (a worker that threw on the ask answers nothing) is an error here.
+async function evaluateIn(expr, ms, gesture = false) {
+    let t;
+    const late = new Promise((ok, err) => {
+        t = setTimeout(() => err(new Error("the page did not answer in " + ms + " ms")), ms);
+    });
+    try { return await Promise.race([evaluate(expr, gesture), late]); } finally { clearTimeout(t); }
+}
+const JS_MS = 300000;                   // a js step's answer, unless its "timeout" says
 
 // PHONE/TABLET shape: {"device":{"width":390,"height":844,"dpr":3,"mobile":true}}.
 // The small tiers are where the on-screen controls live, and their layout (plus
@@ -359,7 +370,7 @@ async function waitForExpr(expr, timeoutMs) {
     const deadline = Date.now() + timeoutMs;
     let last;
     while (Date.now() < deadline) {
-        try { last = await evaluate(expr); } catch (e) { last = undefined; }
+        try { last = await evaluateIn(expr, Math.max(1, deadline - Date.now())); } catch (e) { last = undefined; }
         if (last) return last;
         await sleep(100);
     }
@@ -610,7 +621,7 @@ async function runSteps(steps, env = {}) {
                     + ` "loaded ${b64.length}b64"`);
                 console.log("   file ->", p);
             }
-            if (step.js) console.log("   js ->", JSON.stringify(await evaluate(step.js, !!step.gesture)));
+            if (step.js) console.log("   js ->", JSON.stringify(await evaluateIn(step.js, step.timeout || JS_MS, !!step.gesture)));
             if (step.shot) await shot(step.shot, step.canvas);
             if (step.page) await pageShot(step.page);
         } catch (e) {
