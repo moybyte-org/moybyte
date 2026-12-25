@@ -329,6 +329,21 @@ moybyte_patch_heap_alloc_top() {
   fi
 }
 
+# The ESP32-P4's DMA memory that lasts, in ESP-IDF's DMA reserve
+# (patches/p4_lasting_dma_in_reserve.patch, over the heap's above): the
+# speaker's ring, made again around a compiled cart's stream
+# (native/moy_audio/moy_aud_out.c, chan_swap), and the USB host's frame list,
+# made again after the drive's turn at the port. In the main heap either could
+# stand in the middle of the free space for good. The S3s' ring is a quarter
+# of the size and their radios need the reserve. Reads IDF_DIR, REPO_ROOT.
+moybyte_patch_p4_lasting_dma() {
+  local f="${IDF_DIR}/components/esp_driver_i2s/i2s_common.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte: a ring from ESP-IDF's DMA reserve" "${f}"; then
+    echo "== applying the P4 lasting DMA memory patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_lasting_dma_in_reserve.patch" || exit 1
+  fi
+}
+
 # Every ESP-IDF patch a board takes, onto IDF_DIR: what the board image's tree
 # is made with (tools/ci_image/Dockerfile). The tree is one for every board, on
 # a machine too (the boards reuse the P4's checkout), so each board builds
@@ -348,6 +363,7 @@ moybyte_idf_patches() {
   moybyte_patch_p4_coredump_dram
   moybyte_patch_p4_heap_low_sram
   moybyte_patch_heap_alloc_top
+  moybyte_patch_p4_lasting_dma
   moybyte_patch_p4_clk_switch
   moybyte_patch_p4_restart_system
   moybyte_patch_p4_fpu_first_use

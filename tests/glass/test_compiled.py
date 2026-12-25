@@ -3419,6 +3419,38 @@ def test_a_module_maps_what_is_free_in_pieces(board):
     elf_maps_out_of_pieces(board, glass.BOARD_DIR)
 
 
+# What a speaker's start may cut from the largest free block past what it
+# takes of the heap: the control blocks beside its ring.
+SPEAKER_CUT = 4 * 1024
+
+
+@needs("console", "speaker")
+def test_the_speakers_start_leaves_the_free_space_whole(board):
+    """The speaker starts at the first sound and stays, wherever the session
+    is: with 40 KB of the internal heap held, as a compiled run holds its
+    own, the largest free block is, once that is given back, short of the
+    boot's by no more than the start took. A P4's ring is in the DMA reserve
+    (patches/p4_lasting_dma_in_reserve.patch)."""
+    from on_glass import reboot
+    heap = ("(lambda r: (sum(x[1] for x in r), max(x[2] for x in r)))"
+            "(__import__('esp32').idf_heap_info(0x808))")
+    reboot(board, glass.BOARD_DIR)
+    glass.arm(board)
+    if board.pyval("__import__('moy_audio').out()[0]", strict=True) == 1:
+        pytest.skip("the boot's own sound started the speaker")
+    free, big = board.pyval(heap, strict=True)
+    try:
+        held = board.pyval("__import__('moy_play').sram_hold(40960)", strict=True)
+        assert held >= 40960, held
+        assert board.pyval("__import__('moy_audio').start()[0]", timeout=20, strict=True) == 1
+    finally:
+        board.pyval("__import__('moy_play').sram_hold(0)", strict=True)
+    board.drain(1.0)
+    free1, big1 = board.pyval(heap, strict=True)
+    print("SPEAKER free %d to %d, largest %d to %d" % (free, free1, big, big1))
+    assert big - big1 <= free - free1 + SPEAKER_CUT, (free, free1, big, big1)
+
+
 @needs("console", "elf", "esp32p4")
 def test_ordinary_use_leaves_psram_whole(board):
     ordinary_use_leaves_psram_whole(board)

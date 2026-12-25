@@ -88,6 +88,7 @@ moybyte_patch_p4_usb_hcd_buffer_flash
 # (the lib says why).
 moybyte_patch_tick_wakes_other_core
 moybyte_patch_heap_alloc_top
+moybyte_patch_p4_lasting_dma
 
 # The USB host's reset recovery behind a hub (the lib says why).
 moybyte_patch_usb_ext_port_recovery

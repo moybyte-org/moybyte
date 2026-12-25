@@ -1,0 +1,56 @@
+--- a/components/esp_driver_i2s/i2s_common.c
++++ b/components/esp_driver_i2s/i2s_common.c
+@@ -64,6 +64,7 @@
+ #include "esp_attr.h"
+ #if SOC_CACHE_INTERNAL_MEM_VIA_L1CACHE
+ #include "esp_cache.h"
++#include "esp_private/esp_cache_private.h"  /* Moybyte: esp_cache_get_alignment */
+ #endif
+ 
+ #include "esp_rom_gpio.h"
+@@ -82,6 +83,20 @@
+ __attribute__((always_inline))
+ inline void *i2s_dma_calloc(i2s_chan_handle_t handle, size_t num, size_t size)
+ {
++#if CONFIG_IDF_TARGET_ESP32P4 && defined(HEAP_CAPS_HAS_ALIGNED_ALLOC_TOP)
++    /* Moybyte: a ring from ESP-IDF's DMA reserve while that has room
++     * (heap_caps_aligned_alloc_top asks the heap registered last first, and
++     * the reserve is). A speaker keeps its ring for good, and makes it again
++     * around a cart's stream: in the main heap, one made while a run held the
++     * memory under it stood in the middle of the free space after the run. */
++    size_t align = 4;
++    esp_cache_get_alignment(I2S_DMA_ALLOC_CAPS, &align);
++    size_t bytes = (num * size + align - 1) & ~(align - 1);
++    void *ring = heap_caps_aligned_alloc_top(align, bytes, I2S_DMA_ALLOC_CAPS);
++    if (ring != NULL) {
++        return memset(ring, 0, bytes);
++    }
++#endif
+     return heap_caps_aligned_calloc(4, num, size, I2S_DMA_ALLOC_CAPS);
+ }
+ 
+--- a/components/usb/hcd_dwc.c
++++ b/components/usb/hcd_dwc.c
+@@ -1004,7 +1004,21 @@
+ {
+     port_t *port = calloc(1, sizeof(port_t));
+     usb_dwc_hal_context_t *hal = malloc(sizeof(usb_dwc_hal_context_t));
+-    void *frame_list = heap_caps_aligned_calloc(USB_DWC_FRAME_LIST_MEM_ALIGN, FRAME_LIST_LEN, sizeof(uint32_t), MALLOC_CAP_DMA | MALLOC_CAP_CACHE_ALIGNED | MALLOC_CAP_INTERNAL);
++    void *frame_list = NULL;
++#if CONFIG_IDF_TARGET_ESP32P4 && defined(HEAP_CAPS_HAS_ALIGNED_ALLOC_TOP)
++    /* Moybyte: in ESP-IDF's DMA reserve while that has room, as the I2S ring
++     * is (i2s_common.c): the list is there for as long as the host runs, and
++     * a host started under a run stood in the middle of the main heap. The
++     * alignment is past a cache line's, the size a whole number of them. */
++    frame_list = heap_caps_aligned_alloc_top(USB_DWC_FRAME_LIST_MEM_ALIGN, FRAME_LIST_LEN * sizeof(uint32_t),
++                                             MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
++    if (frame_list != NULL) {
++        memset(frame_list, 0, FRAME_LIST_LEN * sizeof(uint32_t));
++    }
++#endif
++    if (frame_list == NULL) {
++        frame_list = heap_caps_aligned_calloc(USB_DWC_FRAME_LIST_MEM_ALIGN, FRAME_LIST_LEN, sizeof(uint32_t), MALLOC_CAP_DMA | MALLOC_CAP_CACHE_ALIGNED | MALLOC_CAP_INTERNAL);
++    }
+     SemaphoreHandle_t port_mux = xSemaphoreCreateMutex();
+     if (port == NULL || hal == NULL || frame_list == NULL || port_mux == NULL) {
+         free(port);

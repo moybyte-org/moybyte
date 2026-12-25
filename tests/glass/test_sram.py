@@ -250,6 +250,42 @@ def _plays(board, path, secs):
         board.drain(2.0)
 
 
+@needs("console", "net", "ble", "media", "speaker")
+def test_both_radios_start_after_the_speaker(board):
+    """The speaker first, then Bluetooth and Wi-Fi: both come up, no
+    request for internal memory is refused, and a song beside them plays with no
+    gap."""
+    from on_glass import _ble
+    ble, dip = _ble(board), "__import__('moy_kernel').sram_dip"
+    song = str(board.pyval("str(ws.carts_root)", strict=True)).rsplit("/", 1)[0] + "/_glass_song.mp3"
+    was_ble = board.pyval("bool(getattr(%s, 'available', False))" % ble, strict=True)
+    _song(board, song)
+    refused = board.pyval(dip + "()[3]", strict=True)
+    try:
+        assert board.pyval("__import__('moy_audio').start()[0]", timeout=20, strict=True) == 1
+        _plays(board, song, 3.0)
+        speaker = board.pyval(DMA_FREE, timeout=10, strict=True)
+        assert board.pyval(dip + "(True)", strict=True) is True
+        assert board.pyval("%s.start()" % ble, timeout=30) is True, "Bluetooth did not start"
+        board.drain(3.0)
+        board.pyexec("ws.spine.wifi_hold('dev')", timeout=20, strict=True)
+        board.drain(3.0)
+        assert station_up(board) is True, "Wi-Fi did not start"
+        gaps, real = _plays(board, song, PLAY_S)
+        both = board.pyval(DMA_FREE, timeout=10, strict=True)
+        least, block = board.pyval(dip + "()", strict=True)[:2]
+    finally:
+        board.pyval(dip + "(False)", timeout=10)
+        board.pyexec("ws.spine.wifi_release('dev')", timeout=20)
+        if not was_ble:
+            board.pyval("%s.stop()" % ble, timeout=30)
+        board.pyexec("__import__('os').remove(%r)" % song)
+    print("AFTER speaker %d both radios %d; least %d block %d; gaps %d, %.3f of real time"
+          % (speaker, both, least, block, gaps, real))
+    assert gaps == 0 and real > 0.98, (gaps, real)
+    assert board.pyval(dip + "()[3]", strict=True) == refused, "internal memory was refused"
+
+
 @needs("console", "net", "ble", "media", "speaker", "lua", "esp32s3")
 def test_music_and_a_service_start_beside_both_radios(board):
     """Bluetooth, then Wi-Fi, then music, then an app's service: each starts
