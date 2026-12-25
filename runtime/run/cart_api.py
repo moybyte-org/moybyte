@@ -567,17 +567,18 @@ def _verbs():
     # Declared background (#63 fast-by-default -- the "software PPU layer 0"):
     # the cart names its backdrop ONCE (a color or a painted Image); the engine
     # restores it at the START of every frame via the Player's
-    # ns["_moy_restore_bg"] hook. An Image bakes into a hidden full-screen layer
-    # once; the per-frame restore is one draw_layer window copy -- the
+    # ns["_moy_restore_bg"] hook. An Image bakes into one hidden full-screen layer,
+    # the run's own; the per-frame restore is one draw_layer window copy -- the
     # full-screen shape the async GDMA restore predicts, so on-device the
     # backdrop costs ~0 visible ms.
-    _bg = [None]
+    _bg = [None, None]      # what the frame starts from; the layer an Image bakes into
 
     def background(x=None):
         if x is None:
             _bg[0] = None
         elif isinstance(x, Image):
-            lay = _new_layer(canvas.w, canvas.h)
+            lay = _bg[1] = _bg[1] or _new_layer(canvas.w, canvas.h)
+            lay.cls(0)
             lay.spr(x, 0, 0)               # bake once (paint images take the fast path)
             _bg[0] = ("l", lay)
         else:

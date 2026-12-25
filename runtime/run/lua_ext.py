@@ -618,16 +618,18 @@ do
   end
   -- The two verbs of libmoy's whose Moybyte forms take less or more than the
   -- spec's (docs/moy_cart_api.md): background() clears the backdrop and
-  -- background(image) paints one, textmode() is textmode(true).
+  -- background(image) paints one, on the one layer a run keeps for it, textmode() is textmode(true).
   local backdrop, colour, typing = __backdrop, background, textmode
+  local back
   __backdrop = nil
   function background(x)
     backdrop(nil)
     if type(x) == "table" then
-      local l = make_layer()
-      if l == nil then error("background: no memory for the picture", 2) end
-      l:spr(x, 0, 0)
-      backdrop(function() draw_layer(l, 0, 0) end)
+      back = back or make_layer()
+      if back == nil then error("background: no memory for the picture", 2) end
+      back:cls(0)
+      back:spr(x, 0, 0)
+      backdrop(function() draw_layer(back, 0, 0) end)
     elseif x ~= nil then
       colour(x)
     end
