@@ -242,7 +242,8 @@ Moy's Jump's score is its one counter, drawn as it always was.
   cart, owner 2026-12-01): the game a child plays first and the game they
   finish. It is seeded where it is today, on every board, because it is
   #129's first play everywhere (owner, 2026-12-01, Q11). Its manifest opens
-  it in Junior; Games lists it to play, and Make lists it first among the
+  it in Junior; no Delete takes it (`CartManager.deletable`: Get Carts alone
+  removes it and brings it back); Games lists it to play, and Make lists it first among the
   Junior starters. Picking it in Make makes the child's own copy (#129's R6),
   and the built-in stays as it shipped.
 - **Its description,** which a grown-up reads on its card in Games and in
@@ -256,8 +257,8 @@ Moy's Jump's score is its one counter, drawn as it always was.
   starter ships with no jump at all: the jump is the first thing a child
   adds, at Level 2. The six levels after Level 1 each lack one idea; those
   six are the challenges and earn the stars.
-- **On a board without Junior** (the handhelds, whose first make is the full
-  Editor) the cart plays the same. A handheld's copy is "supposed to be
+- **On a board without Junior** (the handhelds) the cart plays the same, and
+  the setup ends on playing it (`setup_ui.play`). A handheld's copy is "supposed to be
   edited in the browser" (owner, 2026-12-01, Q11): the browser console's
   Junior finishes it, with the hints and stars. The full Editor's Blocks tab
   can fix its levels too, with no hints and no stars.
@@ -757,9 +758,30 @@ child is stuck.
   over the gap. This H3 replaces #129's.
 - **H4** (Play) takes Moy over the gap. Then the first-run record is done,
   and Junior's level hints carry the ladder from Level 3.
-- **On a handheld** #129's first make is the full Editor, where H3 adds the
+- **On a handheld** the setup ends on the built-in played
+  (`docs/design/boot_and_setup_2026-12.md` §3.4). Its Change opens the
+  child's copy in the full Editor, where H3 adds the
   jump's block (`if btnp("a"): jump(3, "a")`) in the Blocks tab, and the browser
   console's Junior carries the rest of the ladder (Q11, Q12).
+
+### 4.7 An empty game's first steps
+
+A game with no challenges opens on Moy's three steps, each a picture, a few
+words (with Aa off too) and the hand on the control: **Draw someone to
+play** (Paint, which opens on a new thing), **Put them on the level** (Map)
+and **Make them move** (the thing's page, "+ rule", a direction held, that
+move). A step goes when it is done, or with its bubble's ×, and never comes
+back in that game (the settings row `junior_steps`); a later one waits until
+someone is drawn, and is on the level (`Hints._first`). A tap on the bubble
+opens the step's tab. What to make is not asked: that is #359's.
+
+A new game's program is ordinary blocks (`blocks.level_program`), which the
+full Editor shows and changes: the block `open_level`, which starts the
+level Junior plays, and the drawing of the sky, the backdrop picture, the
+map and the things. An empty game whose program draws nothing gets them, and
+a level, as Junior opens it (`Junior._give_blocks`). A level added holds what
+the cart has of a starter's: ground where its tiles are drawn, the hero, the
+flag.
 
 ---
 

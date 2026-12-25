@@ -77,6 +77,8 @@ from moy_store_base import builtin_name
 import ui_draw as _ui_draw
 import ui_cover as _ui_cover
 RUN_ONLY = ("palette",)
+# The setup's first make, a copy of Moy's Jump (docs/junior_learning_2026-12.md).
+STARTER = "moybyte.moys_jump.moy"
 _RESLIM_DROPS = PAYLOADS + RUN_ONLY
 _SLIM_DROPS = _RESLIM_DROPS + ("icon_rows",)
 
@@ -447,14 +449,15 @@ class CartManager:
         """Whether `cart` is a cart a Delete takes: the kid's or an installed
         one, or an optional built-in where this console's own release index
         can bring it back (`ws.cart_own`); a core cart never
-        (moy_seed.CORE)."""
+        (moy_seed.CORE), nor Moy's Jump, the first game played and changed
+        (`STARTER`), which Get Carts alone removes."""
         path = cart.get("path") if cart else None
         if not path:
             return False
         name = builtin_name(path)
         if name is None:
             return True
-        return moy_carts.removable(name) and bool(getattr(self.ws, "cart_own", None))
+        return name != STARTER and moy_carts.removable(name) and bool(getattr(self.ws, "cart_own", None))
 
     def put_back(self, titles):
         """The seed carts titled `titles` that a removal took off this store,

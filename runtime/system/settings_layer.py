@@ -416,7 +416,10 @@ class SettingsLayer(Layer):
 
     def page_title(self):
         """The open page's title, which the bar and a desk window show: a
-        licence's name over its text, else the page's."""
+        licence's name over its text, the setup's step on a page the setup
+        opened, else the page's."""
+        if self.page != "setup" and self.showing("setup"):
+            return self.setup.title()
         if self.page == "licences":
             return self.licences.title()
         if self.page == "log":

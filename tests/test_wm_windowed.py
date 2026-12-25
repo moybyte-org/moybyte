@@ -3932,7 +3932,7 @@ def test_the_desk_column_is_tiles_with_their_labels_over_the_backdrop(tmp_path):
     ws = _moy_desk(tmp_path)
     rects = ws.wm._backdrop_layer._icon_rects()
     labels = [r[3] for r in rects]
-    assert labels[:2] == ["Play", "Projects"]
+    assert labels[:2] == ["Play", "Make"]
     assert {"Paint", "Storybook", "Files", "Calc", "Get carts", "Notes"} <= set(labels)
     dx, dy, _dw, _dh = ws.wm.desk_rect()
     cv = ws.sys_canvas

@@ -150,6 +150,7 @@ def minimum():
             (TAB_TOP + 4 * (TAB_MIN + 12) + 2 * HIST_PITCH) * UNIT)
 
 
+_PIC_OF = {key: glyph for key, glyph, _w in TABS}
 # A game button's hint action (native/moy_ui/moy_ui_parts.c): the key the
 # input in use presses it with.
 _GAME_KEY = {"a": "game_a", "b": "game_b"}
@@ -427,7 +428,25 @@ class Junior:
             self.hints.opened()
             self.level = self.hints.first_open(self.mapview().count())
             self._opening = True
+            self._give_blocks()
         return self._field[1]
+
+    def _give_blocks(self):
+        """An empty game whose program draws nothing (`blocks.empty_program`)
+        given the blocks a new one has (`blocks.level_program`), and a level
+        where it has none, so what the child makes shows."""
+        prog = self.program()
+        if self.hints.challenges() or any(s.get("c") for s in prog["scripts"]) \
+                or any(prog.get(k) for k in ("vars", "lists", "objects", "procs")):
+            return
+        w, h = self.mapview().size()
+        be = self._be()
+        be.program = R.B.level_program(w * 8, h * 8)
+        be.dirty = True
+        be.reflow()
+        if self.mapview().count() == 0:
+            self.mapview().add_level()
+        self.changed()
 
     def _open_level(self):
         """A cart's first frame: a run its opening began elsewhere starts
@@ -649,6 +668,8 @@ class Junior:
             if self._music is not None and t[1] != "music" and self._music.heard:
                 self._music.quiet()         # Hear's song ends with its page
             self.tab = t[1]
+            if t[1] == "paint" and not self.tags():
+                self.new_picture(K.THINGS)      # a game with no one in it: draw someone
             return
         if kind == "tab_full":
             app.leave_junior(tab=t[1])
@@ -819,6 +840,9 @@ class Junior:
         draw brings the step's strip into view and puts the focus on the
         spot the hand points at (`_seek`)."""
         page = self.hints.follow()
+        tab = self.hints.step_tab()
+        if tab is not None and tab != self.tab:
+            self.tap(("tab", tab))
         if page is not None and not self.hints.there():
             self.tap(("tab", "rules"))
             self.tap(("page", page))
@@ -1802,7 +1826,8 @@ class Junior:
         pictures only (with Aa, a line of words under them), whose page
         first, its x; a tap on it follows it (`follow_hint`)."""
         kind, n, stage = cur
-        bx, by, bw, bh = self._bubble(cv, th, mx, my, 232 * u, u, th["value"])
+        words = self.words or kind == Hn.FIRST
+        bx, by, bw, bh = self._bubble(cv, th, mx, my, 232 * u, u, th["value"], words)
         T = 44 * u
         r = [bx + 8 * u, by + 10 * u, T, T]
         word = None
@@ -1873,7 +1898,15 @@ class Junior:
             r[0] += T + 8 * u
             self.kinds().tab_look(cv, th, K.GROUND, tuple(r))
             word = "Moy falls through: show me, the Ground drawer"
-        if self.words and word:
+        elif kind == Hn.FIRST:
+            tab, word = Hn.STEPS[n]
+            self.pic(cv, _PIC_OF[tab], tuple(r), th["ink"])
+            tag = self.hints.someone()
+            if tag is not None:
+                r[0] += T + 4 * u
+                self.mark(cv, "then", (r[0], r[1], 24 * u, T), th["ink_dim"])
+                self._whose(cv, tag, [r[0] + 28 * u, r[1], T, T], u)
+        if words and word:
             wr = (bx + 8 * u, by + 58 * u, bw - 40 * u, 18 * u)
             if type(word) is tuple:
                 self.keys_word(cv, th, wr, word)
@@ -1948,11 +1981,13 @@ class Junior:
             self.hints.goal_level()).get("page")))
         self.ws.request_frame()
 
-    def _bubble(self, cv, th, mx, my, bw, u, edge):
+    def _bubble(self, cv, th, mx, my, bw, u, edge, words=False):
         """A bubble `bw` wide beside Moy at (`mx`, `my`), its tail at Moy,
-        its line of words' room with Aa on: (x, y, w, h)."""
-        bh = (64 + (18 if self.words else 0)) * u
-        bx, by = mx - bw - 12 * u, my - 30 * u - (18 * u if self.words else 0)
+        its line of words' room with Aa on or where it always has `words`:
+        (x, y, w, h)."""
+        words = words or self.words
+        bh = (64 + (18 if words else 0)) * u
+        bx, by = mx - bw - 12 * u, my - 30 * u
         cv.rrect(bx, by, bw, bh, 14 * u, th["surface_alt"], edge, 2 * u)
         cv.tri(bx + bw - u, by + 26 * u, bx + bw - u, by + 42 * u, bx + bw + 10 * u,
                by + 40 * u, edge)

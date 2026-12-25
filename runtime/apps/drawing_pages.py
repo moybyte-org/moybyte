@@ -99,7 +99,7 @@ def game_page():
         with ui.scroll("games_view"):
             with ui.group("", look="card"):
                 with ui.rows("games", cur="game", changed="game_moved",
-                             empty="No games yet: make one in Projects"):
+                             empty="No games yet. Open Make to start one."):
                     ui.canvas("game", draw_game, h="{@desk?28:20}", keys=game_keys,
                               pointer="game_at", hint="Add", mark=False, ground="surface")
 

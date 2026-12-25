@@ -32,7 +32,7 @@ Goal: your own hero, big, in the middle of the screen.
 Open *Make* on the home and pick *New*.
 <!-- /on -->
 <!-- on=desk -->
-Open *Projects* and pick *New*.
+Open *Make* and pick *New*.
 <!-- /on -->
 Your new game opens in the Editor, and it already plays a tiny game. Press *Play* and steer the dot onto the stars. When you're done, press {key:pause} and pick *Quit*.
 

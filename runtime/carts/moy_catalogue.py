@@ -299,20 +299,23 @@ NEW_LUA_SRC = (
 
 # What Make's New offers (`Home.new_cart_and_edit`), each a kind `new` makes.
 NEW_KINDS = ("junior", "python", "lua")
+JUNIOR_CANVAS = (160, 120)      # a Junior game's level fits it whole, as Moy's Jump's do
 
 
 def new(root=CARTS_DIR, ns=USER_NS, kind="python"):
     """A new game of `kind` (NEW_KINDS): "python" the template's
     (moy_carts.NEW_TEMPLATE), "lua" the same game in Lua (NEW_LUA_SRC), and
-    "junior" one that opens in Editor Junior: the blocks' empty program
-    (blocks.json, and main.py compiled from it) and the manifest's
-    `"editor": "junior"`, nothing else -- no pictures, no levels, no Junior
-    field, so Junior offers no challenge. Made here, not in moy_carts, which
-    a Zero keeps resident."""
+    "junior" one that opens in Editor Junior: one level of plain sky the
+    size the starters' are, the blocks that draw a level
+    (`blocks.level_program`) and the manifest's `"editor": "junior"`,
+    nothing else -- no pictures, no things, no rules, no Junior field, so
+    Junior offers no challenge. Made here, not in moy_carts, which a Zero
+    keeps resident."""
     if kind == "junior":
-        made = moy_carts.create("New Game", root, src="", type="game", ns=ns,
-                                vendor_kept={"editor": "junior"})
-        moy_carts.save_blocks(made, moy_carts._import_blocks().empty_program())
+        w, h = JUNIOR_CANVAS
+        made = moy_carts.create("New Game", root, src="", type="game", ns=ns, canvas=(w, h),
+                                scenes={"level1": "[]"}, vendor_kept={"editor": "junior"})
+        moy_carts.save_blocks(made, moy_carts._import_blocks().level_program(w, h))
     elif kind == "lua":
         t = moy_carts.NEW_TEMPLATE
         made = moy_carts.create("New Cart", root, src=NEW_LUA_SRC,

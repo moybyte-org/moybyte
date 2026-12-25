@@ -622,6 +622,8 @@ def test_the_shelf_deletes_an_optional_built_in_only_where_its_release_brings_it
     assert m.deletable(mine) and not m.deletable(quest) and not m.deletable(files)
     m.ws.cart_own = OWN
     assert m.deletable(quest) and not m.deletable(files)
+    jump = {"path": "/sd/moybyte/carts/" + cart_manager.STARTER}
+    assert not m.deletable(jump), "the first game stays: only Get Carts removes it"
 
 
 # -- the Zero: the update's step brings the official carts it holds ---------------

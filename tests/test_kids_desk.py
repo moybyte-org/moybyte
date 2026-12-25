@@ -102,9 +102,24 @@ def test_the_kids_desk_opens_the_handbook_on_start_here(tmp_path, board):
     assert H.s.part == "learn" and H.s.pid == H.book().pages("start")[0] and H.s.title == "Hello!"
 
 
+def test_make_on_the_kids_desk_lists_games_and_what_the_kid_made(tmp_path):
+    """Not Calc, Notes or Wallpaper; the kid's own copy of one stays."""
+    ws, _drv = _ws(tmp_path, "p4")
+    rest = {"Calc", "Notes", "Wallpaper"}
+    assert rest <= set(_titles(ws, "make"))
+    ws.home.open_projects()
+    ws.toggles.set_kids_desk(True)
+    got = _titles(ws, "make")
+    assert got[0] == "Moy's Jump" and "Brick Siege" in got and not rest & set(got)
+    assert not rest & {c.get("title") for c in ws.projects_grid.items}, "the open Projects follows"
+    ws.carts.dup(next(c for c in ws.carts.all if c.get("title") == "Calc"))
+    assert "Calc copy" in _titles(ws, "make")
+
+
 def test_a_new_make_on_the_kids_desk_is_an_empty_game_in_junior(tmp_path):
     """Owner, 2026-12-04: "+ New" makes a new, empty project that opens in an
-    empty Junior, its card worded for what it makes."""
+    empty Junior, its card worded for what it makes: one level of plain sky,
+    and the blocks that show what the kid puts there."""
     ws, _drv = _ws(tmp_path, "p4")
     ws.toggles.set_kids_desk(True)
     ws.home.set_home_tab("make")
@@ -114,13 +129,86 @@ def test_a_new_make_on_the_kids_desk_is_an_empty_game_in_junior(tmp_path):
     assert ws.cart["title"] == "New Game" and ws.carts.is_own(ws.cart)
     assert ws.editor_app.junior_for(), "it opens in Editor Junior"
     tree = moy_carts.load_blocks(ws.cart)
-    assert tree.pop("made") and tree == blocks.empty_program()
+    assert tree.pop("made") and tree == blocks.level_program(160, 120)
     assert moy_carts.junior_of(ws.cart["path"]) == {}, "no challenges"
     j = ws.editor_desk.junior_view()
-    assert j.hero() is None and j.mapview().count() == 0
+    assert j.hero() is None and j.mapview().count() == 1 and j.mapview().scene(0).rows == []
+    assert j.tags() == [] and all(j.shown_pages()) and j.strips() == [], "no things, no rules"
     ws.toggles.set_kids_desk(False)
     ws.home.set_home_tab("make")
     assert ws.launcher.items[0]["title"] == "New"
+
+
+def _open_game(tmp_path):
+    """A new empty game open in Junior: (console, driver, its Junior)."""
+    ws, drv = _ws(tmp_path, "p4")
+    ws.toggles.set_kids_desk(True)
+    ws.home.new_cart_and_edit()
+    for _ in range(6):
+        drv.frame(DT)
+    return ws, drv, ws.editor_desk.junior_view()
+
+
+def test_moys_first_step_goes_when_tapped_away_and_never_comes_back(tmp_path):
+    ws, drv, j = _open_game(tmp_path)
+    path = ws.cart["path"]
+    assert j.hints.current() == ("first", 0, 2)
+    j.tap(("hintx",))
+    drv.frame(DT)
+    assert j.hints.current() is None, "nobody is drawn to put on the level"
+    ws.home.go_home()
+    ws.open_in_editor(next(c for c in ws.carts.all if c["path"] == path))
+    for _ in range(6):
+        drv.frame(DT)
+    assert ws.editor_desk.junior_view().hints.current() is None
+    from runtime import junior_hints
+    junior_hints.forget(ws.system, path)
+    ws.mark_dirty()
+    drv.frame(DT)
+    assert ws.editor_desk.junior_view().hints.current() == ("first", 0, 2)
+
+
+def test_the_first_steps_stay_out_of_a_game_with_challenges(tmp_path):
+    ws, drv, j = _open_game(tmp_path)
+    assert j.hints.current() == ("first", 0, 2)
+    ws.open_in_editor(next(c for c in ws.carts.all if c.get("title") == "Moy's Jump"))
+    for _ in range(6):
+        drv.frame(DT)
+    j = ws.editor_desk.junior_view()
+    assert j.hints.challenges() and j.hints.step is None
+
+
+def test_every_level_of_a_new_game_plays_its_own_screen(tmp_path):
+    """A level is added with what the kid has made, so with nothing; the
+    frame shows its screen of the map, past the first row of six too."""
+    ws, drv, j = _open_game(tmp_path)
+    m = j.mapview()
+    for n in range(1, 8):
+        assert m.add_level() == n
+        assert m.scene(n).rows == [] and m.tiles(n) == set(), "no blank ground, no blank flag"
+    for n in (0, 5, 6, 7):
+        j.play_level(n)
+        for _ in range(4):
+            drv.frame(DT)
+        ns = ws.run.player.ns
+        ox, oy = m.origin(n)
+        assert (ns["level"], ns["level_x"], ns["level_y"]) == (n, ox * 8, oy * 8)
+        assert ws.run.player.cart_error is None
+
+
+def test_an_empty_junior_game_made_before_gets_the_blocks_that_show_it(tmp_path):
+    ws, drv = _ws(tmp_path, "p4")
+    old = moy_carts.create("Old Game", ws.carts_root, src="", type="game",
+                           vendor_kept={"editor": "junior"})
+    moy_carts.save_blocks(old, blocks.empty_program())
+    ws.carts.rescan()
+    ws.open_in_editor(next(c for c in ws.carts.all if c.get("title") == "Old Game"))
+    for _ in range(6):
+        drv.frame(DT)
+    tree = moy_carts.load_blocks(ws.cart)
+    assert tree.pop("made") and tree == blocks.level_program(320, 240)
+    assert ws.editor_desk.junior_view().mapview().count() == 1
+    assert ws.run.player.cart_error is None and "level_x" in ws.run.player.ns
 
 
 def test_a_new_make_on_the_full_desk_is_a_fresh_game(tmp_path):
@@ -274,7 +362,7 @@ def test_settings_rows_on_the_kids_desk_are_a_fingers(tmp_path, board):
     assert host.box("appearance")[3] == before
 
 
-def test_setup_offers_the_kids_desk_and_drops_make_where_the_desk_plays(tmp_path):
+def test_setup_offers_the_kids_desk_and_ends_on_moys_jump_played(tmp_path):
     ws, drv = _ws(tmp_path, "tdeck", setup=True)
     for _ in range(5):
         drv.frame(DT)
@@ -290,9 +378,13 @@ def test_setup_offers_the_kids_desk_and_drops_make_where_the_desk_plays(tmp_path
         eng.run(run)
         ui.commit(eng)
     kids(True)
-    assert ws.kids_desk and sl.setup.order[-1] == "kids" and setup_ui.s.where == "Step 6 of 6"
-    kids(False)
-    assert not ws.kids_desk and sl.setup.order[-1] == "make"
+    assert ws.kids_desk and sl.setup.order == order
+    eng.run(setup_ui.play)
+    ui.commit(eng)
+    for _ in range(5):
+        drv.frame(DT)
+    assert ws.screen == "desktop" and ws.cart["path"] == ws.home.starter()["path"]
+    assert not any(ws.carts.is_own(c) for c in ws.carts.all), "played, no copy made"
 
 
 def test_setup_on_the_desk_keeps_make_with_the_kids_desk(tmp_path):

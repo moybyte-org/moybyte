@@ -65,7 +65,9 @@ class JuniorPaint:
     def __init__(self, j):
         self.j = j
         self.ws = j.ws
-        self.pic = j.hero() or "flag"   # the picture painted: a tile, or a kind's tag
+        tags = j.kinds().tags()
+        # the picture painted: a tile, or a kind's tag
+        self.pic = j.hero() or ("flag" if "flag" in tags or not tags else tags[0])
         self.drawer = K.THINGS      # the open drawer
         self.first = 0              # the open drawer's first stamp shown
         self.tool = "pen"

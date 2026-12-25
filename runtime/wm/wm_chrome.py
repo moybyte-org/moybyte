@@ -41,7 +41,7 @@ RZ_CURSOR = {RZ_L: "ew", RZ_R: "ew", RZ_T: "ns", RZ_B: "ns",
 
 # Shell-process title strips (registered apps contribute TITLE through the app
 # registry instead; the player shows the live cart title).
-_TITLES = {"menu": "Editor", "projects": "Projects",
+_TITLES = {"menu": "Editor", "projects": "Make",
            "settings": "Settings", "update": "Update", "tasks": "Tasks",
            "webconsole": "Browser console"}
 # The Editor's title in its theme mode (runtime/editors/theme_editor.py).

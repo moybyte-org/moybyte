@@ -379,8 +379,9 @@ class JuniorMap:
 
     def add_level(self):
         """A new last level: its region of the map (grown where it must be)
-        with the ground across its foot, and its scene with Moy at the start
-        and the flag at the end. Its index, or None at MAX_LEVELS. Not an
+        and its scene, with what the cart has of a starter's level: the
+        ground across its foot where its tiles are drawn, the hero at the
+        start and the flag at the end. Its index, or None at MAX_LEVELS. Not an
         undo step: a map grown wider moves every cell an undo step names, so
         the map's steps go."""
         n = self.count()
@@ -399,16 +400,16 @@ class JuniorMap:
             if full is not None and full.tilemap is tm:
                 full.clear_history()
             self.j.dropped("tile")
-        for cx in range(w):
-            tm.mset(x0 + cx, y0 + h - 2, GRASS)
-            tm.mset(x0 + cx, y0 + h - 1, EARTH)
-        for t in (GRASS, EARTH):
-            self._solid(t)
+        for t, cy in ((GRASS, y0 + h - 2), (EARTH, y0 + h - 1)):
+            if not self.j.kinds().blank(t):
+                for cx in range(w):
+                    tm.mset(x0 + cx, cy, t)
+                self._solid(t)
         hero = self.j.hero()
         start = self.actor_tile(hero) if hero else None
         flag = self.actor_tile("flag")
-        rows = [{"tag": "flag", "tile": 10 if flag is None else flag,
-                 "x": (x0 + w - 2) * 8, "y": (y0 + h - 3) * 8, "flip": 0}]
+        rows = [] if flag is None else [{"tag": "flag", "tile": flag, "x": (x0 + w - 2) * 8,
+                                         "y": (y0 + h - 3) * 8, "flip": 0}]
         if hero:
             rows.append({"tag": hero, "tile": 1 if start is None else start,
                          "x": (x0 + 1) * 8, "y": (y0 + h - 3) * 8, "flip": 0})
@@ -750,16 +751,17 @@ class JuniorMap:
             self.j.small(cv, "star", sr, 10 if n in hn.stars() else th["ink_dim"])
 
     def _new_page(self, cv, th, r, u, sh, sky):
-        """The dashed page a new level comes from: what it comes with, ground
-        with Moy at its start and the flag at its end, under a +."""
+        """The dashed page a new level comes from: what it comes with
+        (`add_level`), under a +."""
         x, y, w, h = r
         free = self.j.hints.free()
         self.j._dashed(cv, r, th["value"] if free and self.j.pulse() else th["border"], u)
         self.j.small(cv, "plus", (x, y + 6 * u, w, 28 * u), th["ink_dim"])
-        gy = y + h - 26 * u
-        cv.rect(x + 10 * u, gy, w - 20 * u, 6 * u, sh.tile_color(GRASS) if sh else sky)
         if sh is None:
             return
+        gy = y + h - 26 * u
+        if not self.j.kinds().blank(GRASS):
+            cv.rect(x + 10 * u, gy, w - 20 * u, 6 * u, sh.tile_color(GRASS))
         for tag, ax in ((self.j.hero(), x + 14 * u), ("flag", x + w - 34 * u)):
             t = self.actor_tile(tag) if tag else None
             if t is not None:

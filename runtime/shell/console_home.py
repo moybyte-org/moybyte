@@ -28,6 +28,7 @@ from chrome import NAMES
 import scheduler as _scheduler
 import cron as _cron
 import moy_carts as _moy_carts
+from cart_manager import STARTER
 from moy_store_base import needs_why as _needs_why
 from player_fit import touches as _touches
 import layout_base as _lb
@@ -73,8 +74,6 @@ def _with_cron(rec, json):
 # pictures (the spec's "Photos"), and the Handbook (owner, 2026-12-12), which
 # opens there on Start here (`ConsoleSpine.open_app`).
 KIDS_APPS = ("artwork", "jukebox", "myart", "handbook")
-# The setup's first make, a copy of Moy's Jump (docs/junior_learning_2026-12.md).
-STARTER = "moybyte.moys_jump.moy"
 # The shipped apps (their folders) Apps offers Look inside on, as it offers
 # Change on the user's own: Calc, the pilot of shipped apps a user makes
 # their own (#452).
@@ -888,7 +887,8 @@ class Home:
     def _make_items(self, carts):
         """The Make tab's entries: the "+ New" card first (create a game + open
         it), Moy's Jump, the first make (`STARTER`), next to it, then every
-        editable cart (wallpapers + built-ins included).
+        editable cart (wallpapers + built-ins included). The kids desk's
+        lists games, and of the rest what the kid made.
 
         SYSTEM-APP carts are the one exclusion, and it is TEMPORARY (owner call
         2026-07-31). Files/Paint/Calc/Appearance are not really
@@ -908,6 +908,9 @@ class Home:
         is the console's own as well (docs/os_2026-11/processes.md §8)."""
         ws = self.ws
         carts = [c for c in carts if c.get("type") != "theme" and not ws.spine.is_system_app(c)]
+        if ws.kids_desk:
+            carts = [c for c in carts if c.get("type") not in ("app", "tool", "wallpaper")
+                     or ws.carts.is_own(c)]
         first = [c for c in carts if _folder(c) == STARTER]
         return [self.new_card()] + first + [c for c in carts if c not in first]
 
