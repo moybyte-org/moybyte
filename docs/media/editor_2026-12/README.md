@@ -34,11 +34,11 @@ parts the UI tree's engine draws with, over the glass after the frame settles.
 
 ## Owner decisions (2026-12-01)
 
-- **Kids play on a console and make in the browser.** "Kids are supposed to
-  just play on a player style console, they use browser to make." The kids
-  desk on the T-Deck and the CoreS3 shows Play, not Make. Making happens in
-  the browser console, where Junior runs at its full 1024×600 size. Junior's
-  hosts are the P4s and the browser console.
+- **Junior's hosts are the P4s and the browser console**, at its full
+  1024×600 size. (A handheld's kids desk makes and changes games too, and
+  Junior is to come to it: owner, 2026-12-25,
+  `docs/junior_learning_2026-12.md` Q11, in place of this day's "kids play on
+  a console and make in the browser".)
 - **A child's recorded voice may travel inside a cart.** "Local share is in
   person", so sharing a cart with a recording in it needs no consent step.
 - **Recording is in now** ("Id still like recording added now"). Junior's

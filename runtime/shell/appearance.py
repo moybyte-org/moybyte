@@ -757,9 +757,8 @@ class Appearance:
         package's own); `chrome`, the chrome scale, and `chromes`, the
         panel's choices; `pointer`, the Pointer row's family ("" for the
         theme's own), `own_pointer` the theme's, `pointer_large`, and
-        `has_pointer`, the console has a pointer to draw; `can_edit`, the
-        console opens the Editor (`Home.makes`). The page reads it when
-        `look_gen` moves."""
+        `has_pointer`, the console has a pointer to draw. The page reads it
+        when `look_gen` moves."""
         name = self.theme_name
         lk = (self.custom_look() or {}) if name == CUSTOM else {}
         c = self._cust if name == CUSTOM else None
@@ -781,8 +780,7 @@ class Appearance:
                 "chromes": tuple(self.ws.chrome_scales), "pointer": self.pointer_pick,
                 "own_pointer": _pointers.theme_family(self.live.look),
                 "pointer_large": self.pointer_large,
-                "has_pointer": getattr(self.ws, "pointer", None) is not None,
-                "can_edit": self.ws.home.makes()}
+                "has_pointer": getattr(self.ws, "pointer", None) is not None}
 
     def _frame_style(self, c, lk):
         """The `style` of the active theme's `frame`: custom's own where a
@@ -945,11 +943,8 @@ class Appearance:
         firmware); on `custom` its unwritten change is written first, so the
         file opened is the look shown. The mode's saves come back through
         `file_check`, `file_write` and `file_saved`. False when there is no
-        store, `custom` cannot be made, or the home offers no making
-        (`Home.refuses_editor`)."""
+        store or `custom` cannot be made."""
         ws = self.ws
-        if ws.home.refuses_editor():
-            return False
         made = None
         if self.theme_name != CUSTOM:
             made = self.theme_name

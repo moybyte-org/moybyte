@@ -2611,25 +2611,17 @@ ends in a Kids desk row that turns it on. It is every board's.
   My Art and the Handbook (`console_home.KIDS_APPS`; My Art is the console's
   pictures, the spec's "Photos"; the Handbook opens there on Start here, owner
   2026-12-12), and no unclaimed app carts; Games and Mine are as they
-  are. **Make is where Editor Junior is** (the desk's metrics,
-  `Home.junior_here`): there the desk's column keeps Make and the home its
+  are. **Make is on every board**: the desk's column keeps it and the home its
   Make tab, which lists games, and an app, a tool or a wallpaper only where
-  the kid made it. No built-in can be deleted there (`CartManager.deletable`):
+  the kid made it. No built-in can be deleted on the kids desk (`CartManager.deletable`):
   Get Carts, which brings one back, is hidden. What the kid made can be,
-  after the dialog asks. A board without Junior shows no Make tab and no empty Mine's
-  "+ New" (`Home.makes`; the owner's 2026-12-01 decision that kids play on a
-  console and make in the browser, `docs/media/editor_2026-12/README.md`),
-  offers no Change on any game (a Junior game's card says "Finish in a PC
-  browser", `Home.finishes_elsewhere`), no See why on a game that stopped,
-  no Edit theme… in Appearance, and opens the Editor by no other way (`Home.refuses_editor`: a broken
-  cart's card and a Handbook example say "Make games in a PC browser"),
-  and its setup ends on Moy's Jump to play (`setup_ui.play`). Its empty Mine says one line,
-  "Games you make show up here" (owner, 2026-12-04; `home_grid._EMPTY`,
-  `home_ui.tiles`'s `ui.empty`).
+  after the dialog asks. Change, See why and Edit theme… are the grown-up
+  home's own (owner, 2026-12-25: `docs/junior_learning_2026-12.md` Q11).
 - **New makes start in Junior** (owner, 2026-12-04). The "+ New" card, worded
   "New game" there (`Home.new_card`), offers no picker (§8.10): it makes a
   new, empty game and opens it in
-  Junior (`Home.new_cart_and_edit`, `moy_catalogue.new`): one level of plain
+  Junior, or on a handheld in the full Editor's Blocks tab, which Junior does
+  not fit (`Home.new_cart_and_edit`, `moy_catalogue.new`): one level of plain
   sky, the blocks that show what the kid puts there (`blocks.level_program`)
   and the manifest's `"editor": "junior"`, no pictures, things, rules or
   challenges. Moy says the three first steps

@@ -127,7 +127,6 @@ s = ui.state(
     has_pointer=False,          # the console has a pointer: POINTER and its size show
     custom=False,               # the theme in use is custom: NAME shows
     edit_word="",               # the door's value
-    can_edit=False,             # the console opens the Editor: the door shows
     wtab=ui.enum("pictures", "carts", init="pictures"),
     pics=ui.model(key="id", id="", title="", pic=ui.IMAGE),
     carts=ui.model(key="id", id="", title="", pic=ui.IMAGE),
@@ -273,7 +272,7 @@ def build():
             ui.seg("Pointer size", "psize", text="{.word}", on="pointer_set",
                    shown="has_pointer")
             ui.link("name_ask", "Keep as a theme", shown="custom")
-            ui.link("edit", "{edit_word}", shown="can_edit")
+            ui.link("edit", "{edit_word}")
         with ui.dialog("Name your theme", ["cancel", "keep"], labels=["Cancel", "{armed?Replace:Keep}"],
                        shown="naming"):
             ui.field("Name", "name", NAME_MAX, on="keep", changed="name_typed", edit="open",
@@ -374,7 +373,6 @@ def fill(lay):
            POINTER_SIZES[1 if ch["pointer_large"] else 0])
     _set(lay, "custom", name == "custom")
     _set(lay, "edit_word", "" if name == "custom" else "Makes a copy")
-    _set(lay, "can_edit", ch["can_edit"])
     _set(lay, "pics", pics)
     _set(lay, "carts", carts)
     _set(lay, "no_carts", not carts)

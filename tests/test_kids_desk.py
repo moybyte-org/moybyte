@@ -47,18 +47,15 @@ def _titles(ws, tab):
 @pytest.mark.parametrize("board", ["p4", "tdeck"])
 def test_the_kids_desk_shows_its_apps_and_the_grown_up_desk_gives_back_the_rest(tmp_path, board):
     ws, _drv = _ws(tmp_path, board)
-    apps, tabs, games = _titles(ws, "apps"), ws.home.home_tabs(), _titles(ws, "games")
+    apps, games = _titles(ws, "apps"), _titles(ws, "games")
     assert len(apps) > len(KIDS) and "My Art" not in apps
     ws.toggles.set_kids_desk(True)
     assert ws.kids_desk and ws.system.get("kids_desk")
     assert _titles(ws, "apps") == KIDS
     assert _titles(ws, "games") == games, "Play keeps every game"
-    # Make where Editor Junior is: the desk's; the T-Deck's kids desk plays
-    want = tabs if board == "p4" else tabs[:-1]
-    assert ws.home.home_tabs() == want
     ws.toggles.set_kids_desk(False)
     assert not ws.kids_desk and ws.system.get("kids_desk") is None
-    assert _titles(ws, "apps") == apps and ws.home.home_tabs() == tabs
+    assert _titles(ws, "apps") == apps
 
 
 def test_the_desk_column_holds_play_projects_and_the_kids_apps(tmp_path):
@@ -220,45 +217,6 @@ def test_a_new_make_on_the_full_desk_is_a_fresh_game(tmp_path):
     assert new_rows(ws) == ["Junior game", "Python game", "Lua game"]
     pick_new(ws)
     assert ws.cart["title"] == "New Cart"
-
-
-def test_the_tdeck_kids_desk_offers_no_make(tmp_path):
-    """No Make tab, no empty Mine's "+ New", and a home on Make moves to
-    Games as the desk turns on."""
-    ws, _drv = _ws(tmp_path, "tdeck")
-    ws.home.set_home_tab("make")
-    ws.toggles.set_kids_desk(True)
-    assert ws.launcher.tab == "games"
-    ws.home.set_home_tab("make")
-    assert ws.launcher.tab == "games"
-    ws.home.step_home_tab(1)
-    ws.home.step_home_tab(1)
-    ws.home.step_home_tab(1)
-    assert ws.launcher.tab == "apps"
-    mine = ws.home.launcher_items(ws.carts.all, "mine")
-    assert all(c.get("path") for c in mine), "an empty Mine holds no + New"
-
-
-class _Put:
-    """What a home's band page is put (`Launcher.band_put`)."""
-
-
-@pytest.mark.parametrize("board", ["tdeck", "p4"])
-def test_an_empty_mine_without_make_says_where_games_come_from(tmp_path, board):
-    """Owner, 2026-12-04: an empty My Games on a board without Make shows
-    one line, "Games you make show up here"; where Make is, its "+ New"."""
-    ws, drv = _ws(tmp_path, board)
-    ws.toggles.set_kids_desk(True)
-    ws.home.set_home_tab("mine")
-    put = _Put()
-    ws.launcher.band_put(put)
-    if board == "tdeck":
-        assert put.cards == [] and put.empty == "Games you make show up here"
-    else:
-        assert [c["name"] for c in put.cards] == ["New game"] and put.empty == ""
-    ws.home.set_home_tab("games")
-    ws.launcher.band_put(put)
-    assert put.cards and put.empty == ""
 
 
 @pytest.mark.parametrize("board", ["guition_p4", "p4"])
@@ -429,116 +387,115 @@ def test_the_kids_desk_deletes_what_the_kid_made_and_no_built_in(tmp_path):
     assert ws.confirm.open and any(c["path"] == mine["path"] for c in ws.carts.all), "it asks"
 
 
-@pytest.mark.parametrize("board", ["tdeck", "guition_s3"])
-def test_a_handhelds_kids_home_plays_every_game_and_changes_none(tmp_path, board):
-    ws, drv = _ws(tmp_path, board)
+BOARDS = ["tdeck", "guition_s3", "p4"]
+
+
+@pytest.mark.parametrize("board", BOARDS)
+def test_the_kids_home_changes_every_game_the_grown_up_home_does(tmp_path, board):
+    ws, _drv = _ws(tmp_path, board)
     jump = ws.home.starter()
     own = ws.carts.dup(jump)
     quest = next(c for c in ws.carts.all if c["path"].endswith("/moybyte.coin_quest.moy"))
     layer = ws.launcher_layer
 
-    def at(cart):
-        ws.home.select_cart(cart)
-        grid = ws.launcher
-        return layer.zone_verbs(), layer.card_verbs(), " ".join(grid._meta(grid.selected()))
-
-    assert "change" in at(jump)[0] and "browser" not in at(jump)[2], "the grown-up home changes it"
+    def offered():
+        got = []
+        for c in (jump, own, quest):
+            ws.home.select_cart(c)
+            grid = ws.launcher
+            got.append((layer.zone_verbs(), layer.card_verbs(), grid._meta(grid.selected())))
+        return got
+    grown_up = offered()
     ws.toggles.set_kids_desk(True)
-    for c in (jump, own, quest):
-        zone, card, words = at(c)
-        assert zone[0] == "play" and not {"change", "inside", "copy", "new"} & set(zone + tuple(card))
-        assert (words == "Finish in a PC browser") == (c is not quest), "a Junior game's line alone"
+    kids = offered()
+    assert kids == grown_up and all("change" in zone for zone, _card, _words in kids)
+
+
+@pytest.mark.parametrize("board", BOARDS)
+def test_the_kids_home_has_make_and_an_empty_mines_new(tmp_path, board):
+    ws, _drv = _ws(tmp_path, board)
+    ws.home.set_home_tab("make")
+    ws.toggles.set_kids_desk(True)
+    assert ws.launcher.tab == "make" and ws.launcher.items[0]["type"] == "new"
+    ws.home.set_home_tab("mine")
+    assert [c["title"] for c in ws.launcher.items] == ["New game"]
+
+
+@pytest.mark.parametrize("board", ["tdeck", "guition_s3"])
+def test_a_kids_handhelds_change_and_new_open_the_full_editor(tmp_path, board):
+    """A Junior game too, on its blocks."""
+    ws, drv = _ws(tmp_path, board)
+    ws.toggles.set_kids_desk(True)
+
+    def on_blocks():
+        for _ in range(6):
+            drv.frame(DT)
+        ed = ws.editor_app
+        return ws.screen == "menu" and ed.tab == "blocks" and not ed.junior and ws.cart_error is None
+    ws.home.select_cart(ws.home.starter())
+    ws.home.change_selected()
+    assert on_blocks() and ws.carts.is_own(ws.cart), "the kid's own copy of Moy's Jump"
+    ws.home.go_home()
+    ws.home.new_cart_and_edit()
+    assert on_blocks() and ws.cart["title"] == "New Game"
+
+
+def test_every_other_way_to_the_editor_is_open_on_a_kids_handheld(tmp_path):
+    """The C key, the Handbook's example, a broken cart's card, a
+    stopped game's See why and Edit theme."""
+    ws, drv = _ws(tmp_path, "tdeck")
+    ws.toggles.set_kids_desk(True)
+    quest = next(c for c in ws.carts.all if c["path"].endswith("/moybyte.coin_quest.moy"))
+
+    def app(name, go):
+        def way():
+            app = ws.app(name)
+            ws.spine.open_app(app)
+            for _ in range(3):
+                drv.frame(DT)
+            app.engine.run(go)
+        return way
+
+    def example():
+        import handbook_app
+        handbook_app._example_id[0] = "moybyte.coin_quest"
+        handbook_app.open_example()
+
+    def key():
+        ws.home.select_cart(quest)
+        drv.frame(DT)
         drv.key_down(ord("c"))
         drv.frame(DT)
         drv.key_up(ord("c"))
-        for _ in range(4):
+    for way, where in ((key, "menu"), (app("handbook", example), "menu"),
+                       (lambda: ws.open(dict(quest, broken="bad json")), "menu"),
+                       (ws.look.edit_file, "menu")):
+        ws.home.go_home()
+        way()
+        for _ in range(6):
             drv.frame(DT)
-        assert ws.screen == "launcher", "C opens no Editor on it"
-    ws.toggles.set_kids_desk(False)
-    assert "change" in at(jump)[0] and "change" in at(quest)[0]
-
-
-def test_the_p4s_kids_desk_still_changes_a_junior_game(tmp_path):
-    ws, _drv = _ws(tmp_path, "p4")
-    ws.toggles.set_kids_desk(True)
-    ws.home.select_cart(ws.home.starter())
-    assert "change" in ws.launcher_layer.zone_verbs()
-
-
-def test_the_kids_desk_takes_make_off_a_handhelds_bar_at_once(tmp_path):
-    ws, drv = _ws(tmp_path, "tdeck")
-    ws.bar_layer.clock_text = lambda: "10:30"
-
-    def bar():
-        drv.frame(DT)
-        return bytes(ws.sys_canvas._buf)[:ws.sys_canvas.w * 2 * ws.layout.cy]
-    before = bar()
-    ws.toggles.set_kids_desk(True)
-    now = bar()
-    assert "make" not in ws.home.home_tabs() and now != before
-    ws.home.set_home_tab("mine")
-    bar()
-    ws.home.set_home_tab("games")
-    assert bar() == now, "what a turn of the tabs draws"
-
-
-def test_no_way_from_a_handhelds_kids_home_leads_to_the_editor(tmp_path):
-    """No New by its key, a broken cart's card and an app's door (the
-    Handbook's Open the example) refused with a notice, and a stopped game
-    with no See why."""
-    from runtime import console_home, shell_servers
-    ws, drv = _ws(tmp_path, "tdeck")
-    ws.toggles.set_kids_desk(True)
-    drv.frame(DT)
-    for tab in ws.home.home_tabs():
-        ws.home.set_home_tab(tab)
-        for ch in "ncm":
-            drv.key_down(ord(ch))
-            drv.frame(DT)
-            drv.key_up(ord(ch))
-            for _ in range(3):
-                drv.frame(DT)
-            assert not any("Change" in str(r) or "New" in str(r) for r in ws.sysmenu.items)
-            ws.close_popover()
-        assert ws.screen == "launcher"
-
-    def refused():
-        assert ws.screen == "launcher" and ws.notice_up[0] == console_home.NO_MAKING
-        ws.notices.withdraw(console_home.NO_MAKING)
-    quest = next(c for c in ws.carts.all if c["path"].endswith("/moybyte.coin_quest.moy"))
-    ws.open(dict(quest, broken=True))
-    refused()
-    ws.open_in_editor(quest)
-    refused()
-    nav = shell_servers.NavServer(ws)
-    assert nav.edit(None, quest) is False
-    refused()
-    assert nav.edit_file(None, quest, "main.py") is False
-    refused()
-    theme = ws.look.theme_name
-    assert ws.look.edit_file() is False and ws.look.theme_name == theme
-    refused()
-
+        assert ws.screen == where, way
+    ws.home.go_home()
     ws.home.launch_named("Coin Quest")
     for _ in range(4):
         drv.frame(DT)
     ws.run.player.ns["_update"] = None
     ws.cart_error = "boom"
     ws.pause.show()
-    assert ws.pause.rows == (ws.pause.RESTART, ws.pause.HOME, ws.pause.DETAILS)
+    assert ws.pause.SEE_WHY in ws.pause.rows
 
 
-@pytest.mark.parametrize("board, there", [("tdeck", False), ("guition_s3", False), ("p4", True)])
-def test_the_kids_desks_appearance_edits_a_theme_only_where_it_makes(tmp_path, board, there):
-    ws, drv = _ws(tmp_path, board)
+@pytest.mark.parametrize("tab", ["games", "mine", "apps", "make"])
+def test_the_kids_desk_turned_on_draws_a_handhelds_bar_at_once(tmp_path, tab):
+    ws, drv = _ws(tmp_path, "tdeck")
+    ws.bar_layer.clock_text = lambda: "10:30"
+    ws.home.set_home_tab(tab)
 
-    def row():
-        ws.spine.open_app(ws.app("appearance"))
-        for _ in range(4):
-            drv.frame(DT)
-        return ws.app("appearance").engine.s.can_edit
-    assert row(), "the grown-up desk's"
-    ws.spine.exit()
+    def bar():
+        drv.frame(DT)
+        return bytes(ws.sys_canvas._buf)[:ws.sys_canvas.w * 2 * ws.layout.cy]
+    bar()
     ws.toggles.set_kids_desk(True)
-    drv.frame(DT)
-    assert row() is there
+    now = bar()
+    ws.bar_layer.invalidate()
+    assert bar() == now

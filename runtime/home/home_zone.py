@@ -52,8 +52,7 @@ class HomeZone:
         user's own app or LOOK INSIDE on a shipped one `Home.inside_app` names;
         Make NEW, CHANGE, COPY, DEL. CHANGE is LOOK INSIDE ("inside") on a
         shipped cart flagged read-only (`Workstation.looks_inside`,
-        `_change_verbs`), and not offered where the home offers no making
-        (`Home.makes`). CHANGE, COPY and DEL need a real cart and a store that
+        `_change_verbs`). CHANGE, COPY and DEL need a real cart and a store that
         manages projects, and DEL one a Delete takes (`CartManager.deletable`,
         the open-cart menu's own test: a core built-in is copied, never
         deleted); the "+ New"
@@ -65,8 +64,7 @@ class HomeZone:
         sel = grid.selected()
         real = sel is not None and sel.get("path") \
             and sel.get("type") not in PSEUDO_TILE_TYPES
-        change = (bool(real) and bool(getattr(ws, "can_manage", True))
-                  and ws.home.makes())
+        change = bool(real) and bool(getattr(ws, "can_manage", True))
         v = None
         if change:
             carts = ws.carts
@@ -121,13 +119,12 @@ class HomeZone:
         return z
 
     def head_sync(self):
-        """The open tab and whether Make is offered, offered to the row's state (before each of its
+        """The open tab, offered to the row's state (before each of its
         passes: a strip drawn, a tap, the bar's keys), no handler run."""
         got = self._head_got
         if got is None:
             got = self._head_got = {}
         got["tab"] = self.grid.tab
-        got["has_make"] = self.ws.home.makes()
         self._zone.engine.offer(got)
 
     def zone_open_tab(self, tab):

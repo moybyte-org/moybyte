@@ -310,7 +310,7 @@ class NavServer:
         there is nothing to edit. Leaving the Editor comes back to the app
         that opened it (`Spine._go_home_or_back`)."""
         ws = self.__ws
-        if cart is None or ws.home.refuses_editor():
+        if cart is None:
             return False
 
         def then():
@@ -341,7 +341,7 @@ class NavServer:
         """Open one of `cart`'s OWN files in the editor, through that
         project's Editor, so the return re-reads the folder."""
         ws = self.__ws
-        if cart is None or ws.home.refuses_editor():
+        if cart is None:
             return False
 
         def then():

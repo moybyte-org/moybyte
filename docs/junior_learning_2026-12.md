@@ -56,8 +56,8 @@ the questions for the owner, each with its decision.
 - **Touch controls beside the game** wherever touch is the input (Q9, §3.13).
 - **Level 1 is "just go right"** (Q10): a whole level with no jump, and the
   jump is the first thing a child adds (§3.3, §3.4).
-- **The unfinished built-in is on every board** (Q11), and a handheld is
-  "supposed to be edited in the browser".
+- **The unfinished built-in is on every board** (Q11), and a child changes it
+  on a handheld too (owner, 2026-12-25).
 - Q4, Q5, Q6 and Q8 as the design recommended them.
 
 **Inherited:** the first-run design's hint style (a picture bubble with no
@@ -258,10 +258,10 @@ Moy's Jump's score is its one counter, drawn as it always was.
   adds, at Level 2. The six levels after Level 1 each lack one idea; those
   six are the challenges and earn the stars.
 - **On a board without Junior** (the handhelds) the cart plays the same, and
-  the setup ends on playing it (`setup_ui.play`). A handheld's copy is "supposed to be
-  edited in the browser" (owner, 2026-12-01, Q11): the browser console's
-  Junior finishes it, with the hints and stars. The full Editor's Blocks tab
-  can fix its levels too, with no hints and no stars.
+  the setup ends on playing it (`setup_ui.play`). Its Change opens the child's
+  copy there in the full Editor (Q11), whose Blocks tab
+  can fix its levels, with no hints and no stars; a console with Junior, or
+  the browser console, has both.
 - The game is 160×120 and its seven levels are one screen each (20×15
   cells), so the camera stands still on them. A child can make a level up
   to three screens wide on the Map (§6.1); there the camera follows Moy,
@@ -761,8 +761,7 @@ child is stuck.
 - **On a handheld** the setup ends on the built-in played
   (`docs/design/boot_and_setup_2026-12.md` §3.4). Its Change opens the
   child's copy in the full Editor, where H3 adds the
-  jump's block (`if btnp("a"): jump(3, "a")`) in the Blocks tab, and the browser
-  console's Junior carries the rest of the ladder (Q11, Q12).
+  jump's block (`if btnp("a"): jump(3, "a")`) in the Blocks tab (Q11, Q12).
 
 ### 4.7 An empty game's first steps
 
@@ -1202,14 +1201,19 @@ question has a recommendation, and the design above assumes it.
   built-in stops at Level 2's gap with the wrench sign, and #129's H3 adds
   the jump rule rather than changing a number (§3, §4.6).
 - **Q11. An unfinished game on every board.** *Decided (owner, 2026-12-01),
-  as recommended:* the unfinished built-in is on every board, and the
-  handheld is "supposed to be edited in the browser" (§3.1, §3.12).
+  as recommended:* the unfinished built-in is on every board (§3.1, §3.12).
+  *Decided (owner, 2026-12-25), in place of 2026-12-01's "supposed to be
+  edited in the browser":* children change games freely on a handheld, and
+  Editor Junior comes to it: "it makes sense to allow kids to edit Moy's
+  Jump or make small games using the Junior editor without a PC, especially
+  if they use a controller and/or touchscreen". Until Junior fits a
+  handheld's glass, Change and New open the full Editor there.
 - **Q12. #129's H3 on a handheld.** The handheld's first make is the full
   Editor (#129), which no longer has a jump's number to change.
   *Decided (the coordinator, 2026-12-01), as recommended:* "a handheld's
   first make adds the jump block in Blocks; kids on handhelds play and make
   in the browser". H3 there adds the jump's block in the Blocks tab, guided
-  by #129's hand as on the other boards, and the browser console's Junior
-  carries the rest of the ladder (§4.6). The other way sends the first make
-  on a handheld to the browser, which a child alone with a handheld cannot
-  reach.
+  by #129's hand as on the other boards (§4.6). The other way sends the first
+  make on a handheld to the browser, which a child alone with a handheld
+  cannot reach. The owner's 2026-12-25 answer to Q11 replaces "in the
+  browser": the make on a handheld is the handheld's.

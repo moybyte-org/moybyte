@@ -347,7 +347,6 @@ class Launcher:
         self.favorite_for = None      # optional cart -> bool (ws.carts.is_favorite)
         self.broken_for = None        # optional cart -> bool (ws.spine.cart_broken)
         self.broken_ids = None        # optional () -> what broken_for answers from
-        self.finish_for = None        # optional cart -> whether it is finished in a browser
         self.needs_for = None         # optional cart -> why this console cannot play it, or None
         self.own_for = None           # optional cart -> bool (ws.carts.is_own)
         self.plays_for = None         # optional cart -> its play record (ws.carts.plays)
@@ -1357,12 +1356,9 @@ class Launcher:
         this console cannot play it, why (`needs_for`: Get Carts' words for
         a cart whose `needs` it cannot meet), else, where its play record
         has a day and `played`, when it was last played (the desk's details
-        pane says that in its facts). A game this console plays and does
-        not make (`finish_for`) says where it is finished instead."""
+        pane says that in its facts)."""
         if it.get("type") in PSEUDO_TILE_TYPES:
             return ("A new game",)
-        if self.finish_for is not None and self.finish_for(it):
-            return FINISH
         kind = _cl.genre_word(it.get("genre")) or _KIND_NAME.get(it.get("type"), "App")
         path = it.get("path")
         if self.own_for is not None and self.own_for(it):
@@ -1394,10 +1390,8 @@ def _cover_div_for(side):
 # The home's tabs (docs/theme_and_shell_2026-11.md §8.10), in tab-row order, and
 # the noun the bar's title counts each in.
 # What a tab with no card says (the kids desk's home, `home_ui.tiles`): Mine
-# where it holds no "+ New", a home that offers no Make (owner, 2026-12-04).
+# where it holds no "+ New", on a store that takes no writes.
 _EMPTY = {"mine": "Games you make show up here"}
-# A Junior game's words on such a home (`Home.finishes_elsewhere`).
-FINISH = ("Finish in a PC browser",)
 
 HOME_TABS = (("games", "Games"), ("mine", "Mine"), ("apps", "Apps"),
              ("make", "Make"))

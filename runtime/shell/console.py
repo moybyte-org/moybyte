@@ -3302,8 +3302,6 @@ class Workstation:
         launch is: the Editor starts it. `read_only`: the project writes
         nothing and an edit is taken back (`ProjectStore.read_only`); None,
         every door's default, is `looks_inside`'s answer."""
-        if self.home.refuses_editor():
-            return
         if cart is None:
             cart = self.launcher.selected()
         if read_only is None:

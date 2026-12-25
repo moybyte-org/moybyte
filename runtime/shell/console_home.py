@@ -78,7 +78,6 @@ KIDS_APPS = ("artwork", "jukebox", "myart", "handbook")
 # Change on the user's own: Calc, the pilot of shipped apps a user makes
 # their own (#452).
 INSIDE_APPS = ("moybyte.calc.moy",)
-NO_MAKING = "Make games in a PC browser"    # `Home.refuses_editor`'s notice
 HOME_TAB_IDS = tuple(t for t, _l in HOME_TABS)
 
 
@@ -91,7 +90,6 @@ class Home:
 
     def __init__(self, ws):
         self.ws = ws
-        self._juniors = None            # (roster gen, {path: a Junior game}), `finishes_elsewhere`'s
 
     def launch_selected(self, grid=None):
         """The home's tap on `grid`'s selected card (the home's, ws.launcher,
@@ -212,7 +210,7 @@ class Home:
         try:
             rec = json.loads(text)
             tab = rec.get("tab")
-            if tab in self.home_tabs():
+            if tab in HOME_TAB_IDS:
                 self.set_home_tab(tab)
             q = rec.get("search") or ""
             if q:
@@ -355,11 +353,12 @@ class Home:
         """The "+ New" card: what to make, as one picker hung from the card
         (`NEW_ROWS`: a Junior game where Editor Junior is, a Python game, a
         Lua game; owner, 2026-11-30), each row `new_kind`. The kids desk
-        asks nothing: its new game is a Junior one (owner, 2026-12-04)."""
+        asks nothing: its new game is a Junior one (owner, 2026-12-04), which
+        a handheld opens in the full Editor's Blocks tab."""
         ws = self.ws
         grid = grid or ws.launcher
         if ws.kids_desk:
-            self.new_kind("junior" if self.junior_here() else "python", grid)
+            self.new_kind("junior", grid)
             return
         rows = [("header", "NEW", None, "", "New")]
         for kind, label, icon, text in NEW_ROWS:
@@ -488,45 +487,6 @@ class Home:
         """Whether the Editor opens a cart in Editor Junior here: on the
         desk's metrics (`EditorApp._junior_takes`)."""
         return _lb.metric_class() == _lb.DESK
-
-    def makes(self):
-        """Whether the home offers making (the Make tab, an empty Mine's
-        "+ New"): everywhere but the kids desk without Editor Junior, where a
-        kid plays and makes in the browser (owner, 2026-12-01: "Kids are
-        supposed to just play on a player style console, they use browser
-        to make")."""
-        return not self.ws.kids_desk or self.junior_here()
-
-    def refuses_editor(self):
-        """The Editor's door where the home offers no making (`makes`): True,
-        said in a notice. Every way to it asks (`Workstation.open_in_editor`,
-        an app's `nav.edit`): a broken cart's card, a Handbook example."""
-        if self.makes():
-            return False
-        self.ws.notices.notice(NO_MAKING, "", "warn")
-        return True
-
-    def finishes_elsewhere(self, cart):
-        """Whether `cart` is a game of Editor Junior's on a home that offers
-        no making (`makes`): its card says where it is finished
-        (`home_grid.FINISH`)."""
-        if self.makes():
-            return False
-        ws = self.ws
-        got = self._juniors
-        if got is None or got[0] != ws.carts.gen:
-            got = self._juniors = (ws.carts.gen, {})
-        path = cart.get("path")
-        if path not in got[1]:
-            got[1][path] = self._is_junior(path)
-        return got[1][path]
-
-    def _is_junior(self, path):
-        return bool(path) and self.ws.with_sd(lambda: _moy_carts.editor_of(path)) == "junior"
-
-    def home_tabs(self):
-        """The home's tab ids in order: Make only where it `makes`."""
-        return HOME_TAB_IDS if self.makes() else HOME_TAB_IDS[:-1]
 
     def shown_apps(self, carts):
         """[(app, cart)]: the registered apps the home's Apps tab and the
@@ -675,7 +635,7 @@ class Home:
                     out.append(c)
             elif not own(c) and c.get("type") not in ("app", "tool"):
                 out.append(c)
-        if tab == "mine" and not out and manage and self.makes():
+        if tab == "mine" and not out and manage:
             out.append(self.new_card())
         return out
 
@@ -751,7 +711,6 @@ class Home:
         g.own_for = ws.carts.is_own
         # Why this console cannot play a card's cart, its words' last.
         g.needs_for = self.cannot_play
-        g.finish_for = self.finishes_elsewhere
         g.plays_for = ws.carts.plays
         g.today_for = ws.notices.today_ymd
         g.theme = getattr(ws, "theme_colors", None)
@@ -789,7 +748,7 @@ class Home:
         the card it last had."""
         ws = self.ws
         lw = grid or ws.launcher
-        if tab not in self.home_tabs():
+        if tab not in HOME_TAB_IDS:
             tab = HOME_TAB_IDS[0]
         if tab == lw.tab:
             return
@@ -809,25 +768,21 @@ class Home:
 
     def preset_moved(self):
         """The kids desk turned on or off (or found on at boot): the home in
-        its arrangement (`set_home_arrangement`), off a tab it no longer
-        offers, and every card list read again (the Apps tab's apps, an
-        empty Mine's "+ New")."""
+        its arrangement (`set_home_arrangement`), and every card list read
+        again (the Apps tab's apps, Make's)."""
         ws = self.ws
         self.set_home_arrangement(ws.look.home)
         lw = ws.launcher
-        if lw.tab not in self.home_tabs():
-            self.set_home_tab(HOME_TAB_IDS[0])
         lw.set_items(self.launcher_view_items())
         if ws.projects_grid is not None:
             ws.projects_grid.set_items(self.launcher_view_items(ws.projects_grid))
-        ws.bar_layer.invalidate()       # its tab row, Make in it or not
         ws.mark_dirty()
 
     def step_home_tab(self, d, grid=None):
         """The tab `d` steps from the active one, clamped (the keys' tab row)."""
         ws = self.ws
         grid = grid or ws.launcher
-        ids = self.home_tabs()
+        ids = HOME_TAB_IDS
         i = ids.index(grid.tab) + d if grid.tab in ids else 0
         self.set_home_tab(ids[max(0, min(len(ids) - 1, i))], grid)
 
