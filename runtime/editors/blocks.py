@@ -2535,10 +2535,15 @@ def made_digest(src):
     (normalize_for_roundtrip). save_blocks keeps the one of the code it
     made as blocks.json's "made", so the Editor that opens the cart tells
     code an older compiler made from code changed outside the Editor."""
+    return text_digest(normalize_for_roundtrip(src))
+
+
+def text_digest(src):
+    """A short digest of `src` to the letter: save_blocks keeps the one of
+    the code it replaces as blocks.json's "was"."""
     import hashlib
     from binascii import hexlify
-    h = hashlib.sha256(normalize_for_roundtrip(src).encode())
-    return hexlify(h.digest()[:8]).decode()
+    return hexlify(hashlib.sha256(src.encode()).digest()[:8]).decode()
 
 
 def source_roundtrips(program, src):
