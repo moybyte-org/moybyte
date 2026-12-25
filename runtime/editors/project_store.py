@@ -598,10 +598,12 @@ class ProjectStore:
         if _blocks_mod.source_roundtrips(prog, src):
             return
         made = prog.get("made")
-        now = _blocks_mod.made_digest(src)
-        if made is None or now in (made, prog.get("was")):
-            again = self._made_for_world if made is None or now == made else self._make_again
-            if not again(cart, prog):
+        if made is None or made == _blocks_mod.made_digest(src):
+            if not self._made_for_world(cart, prog):
+                self._made_base = src
+            return
+        if prog.get("was") == _blocks_mod.text_digest(src):
+            if not self._make_again(cart, prog):
                 self._made_base = src
             return
         self._journal_code_toward(

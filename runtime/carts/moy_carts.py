@@ -968,7 +968,7 @@ def save_blocks(cart, program):
     # files (ProjectStore.open_made_code finishes the save).
     rec = dict(program)
     rec["made"] = blocks.made_digest(src)
-    rec["was"] = blocks.made_digest(cart.get("src") or "")
+    rec["was"] = blocks.text_digest(cart.get("src") or "")
     text = json.dumps(rec)
     _write_atomic(cart["path"] + "/blocks.json", text)
     # A DEEP COPY, never the live tree (#93): the block editor keeps mutating

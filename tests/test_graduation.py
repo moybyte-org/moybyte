@@ -413,7 +413,7 @@ def test_the_power_gone_between_the_blocks_and_their_code_keeps_the_blocks(tmp_p
     cart = moy_carts.create("Old Cart", root, type="game")
     assert moy_carts.save_blocks(cart, _old_prog())[0] == moy_carts.SAVE_OK
     more = _old_prog()
-    more["vars"] = list(more.get("vars") or []) + ["lives"]
+    more["vars"] = more["vars"] + ["lives"]
     write = moy_carts._write_atomic
 
     def cut(path, *a):
@@ -434,6 +434,26 @@ def test_the_power_gone_between_the_blocks_and_their_code_keeps_the_blocks(tmp_p
     assert main.read_text() == blocks.compile_blocks(more)
     rec = json.loads((Path(cart["path"]) / "blocks.json").read_text())
     assert rec["vars"] == more["vars"]
+
+
+@pytest.mark.parametrize("edit", ["# my note\n", "print(1)\n"])
+def test_code_changed_by_hand_from_the_code_a_save_replaced_graduates(tmp_path, edit):
+    """Only the replaced code to the letter is an unfinished save."""
+    root = str(tmp_path / "carts")
+    moy_carts.ensure_dirs(root)
+    cart = moy_carts.create("Old Cart", root, type="game")
+    assert moy_carts.save_blocks(cart, _old_prog())[0] == moy_carts.SAVE_OK
+    mine = cart["src"] + edit
+    more = _old_prog()
+    more["vars"] = more["vars"] + ["lives"]
+    assert moy_carts.save_blocks(cart, more)[0] == moy_carts.SAVE_OK
+    main = Path(cart["path"]) / "main.py"
+    main.write_text(mine)
+    ws = host_app.build_workstation(root)
+    ws.launcher.items = shelf(root)
+    _select(ws, "Old Cart")
+    ws.open_in_editor()
+    assert moy_carts.load(cart["path"])["graduated"] and main.read_text() == mine
 
 
 def test_old_compiler_code_opens_untouched_and_stays_blocks(tmp_path):
