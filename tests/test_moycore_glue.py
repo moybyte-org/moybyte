@@ -1056,7 +1056,7 @@ def test_every_handle_the_prelude_consumes_is_registered(w):
     fields = {"__id", "__img", "__c", "__e", "__index", "__moybyte_event", "__net_msg"}
     natives = {"__layer_canvas", "__layer_verb", "__layer_blit",
                "__layer_new", "__image_handle",
-               "__scene_names", "__scene_rows", "__draw_scene"}
+               "__scene_names", "__scene_rows", "__draw_scene", "__backdrop"}
     wanted = set(re.findall(r"__\w+", "".join(prelude_handles()))) - fields - natives
     gated = {n for n in wanted
              if n.startswith("__ed_") or n in ("__themes", "__files_badge", "__net_send")}

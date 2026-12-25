@@ -1649,6 +1649,30 @@ static void wrap_verb(lua_State *L, const char *name, lua_CFunction fn, lua_CFun
     lua_setglobal(L, name);
 }
 
+// The prelude's background (docs/moy_cart_api.md): __backdrop(fn) draws the
+// screen with fn() before each _draw, in place of libmoy's colour;
+// __backdrop(nil) leaves it with neither.
+static const char BACKDROP[] = "moycore.backdrop";
+
+static int l_backdrop(lua_State *L)
+{
+    lua_settop(L, 1);
+    RUN.c.con.has_bg = 0;
+    RUN.backdrop = lua_isfunction(L, 1);
+    lua_setfield(L, LUA_REGISTRYINDEX, BACKDROP);
+    return 0;
+}
+
+static int draw_backdrop(char *err, size_t n)
+{
+    lua_State *L = RUN.L;
+    lua_getfield(L, LUA_REGISTRYINDEX, BACKDROP);
+    if (lua_pcall(L, 0, 0, 0) == LUA_OK) return 0;
+    snprintf(err, n, "%s", lua_tostring(L, -1));
+    lua_pop(L, 1);
+    return -1;
+}
+
 // btn(name) and btnp(name), with no player: any controller's, as a Python
 // cart's (docs/moy_cart_api.md, Input); libmoy's own default is player 0.
 static lua_CFunction g_btn_c, g_btnp_c;
@@ -1669,6 +1693,9 @@ static void media_open(lua_State *L)
 {
     wrap_verb(L, "btn", l_btn_any, &g_btn_c);
     wrap_verb(L, "btnp", l_btnp_any, &g_btnp_c);
+    RUN.backdrop = 0;
+    lua_pushcfunction(L, l_backdrop);
+    lua_setglobal(L, "__backdrop");
     lua_pushcfunction(L, l_image_handle);
     lua_setglobal(L, "__image_handle");
     lua_pushcfunction(L, l_layer_new);
@@ -2146,7 +2173,7 @@ int moycore_lua_tick(float dt, int draw, char *err, size_t n)
     }
     uint32_t t1 = moycore_run_now_us();
     HOOK(frame_mid, pm);
-    if (draw && moy_lua_draw(RUN.L, err, n) != 0) {
+    if (draw && ((RUN.backdrop && draw_backdrop(err, n) != 0) || moy_lua_draw(RUN.L, err, n) != 0)) {
         return -1;
     }
     moycore_run_set_split(t1 - t0, draw ? moycore_run_now_us() - t1 : 0);

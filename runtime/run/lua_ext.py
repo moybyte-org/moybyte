@@ -623,6 +623,25 @@ do
     cache[name] = t
     return t
   end
+  -- The two verbs of libmoy's whose Moybyte forms take less or more than the
+  -- spec's (docs/moy_cart_api.md): background() clears the backdrop and
+  -- background(image) paints one, textmode() is textmode(true).
+  local backdrop, colour, typing = __backdrop, background, textmode
+  __backdrop = nil
+  function background(x)
+    backdrop(nil)
+    if type(x) == "table" then
+      local l = make_layer()
+      if l == nil then error("background: no memory for the picture", 2) end
+      l:spr(x, 0, 0)
+      backdrop(function() draw_layer(l, 0, 0) end)
+    elseif x ~= nil then
+      colour(x)
+    end
+  end
+  function textmode(on)
+    typing(on == nil or on)
+  end
 end
 
 do

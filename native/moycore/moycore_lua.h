@@ -73,6 +73,7 @@ typedef struct moycore_run {
     uint8_t     mb_open;
     uint8_t     menu[2];         // rows of its own chosen on the pause card, one of a
                                  // match's players' each: its next tick's (moycore_lua_menu)
+    uint8_t     backdrop;        // background(image): its drawing, before each _draw
     int32_t     tree[2];         // its pages' digest and the match's ticks it is of, 0 none
     struct moycore_world *world; // a world cart's 2D event world (moycore_world.h), or NULL
     uint8_t     stepped;         // this tick's step of it is done, or held by a page (moycore_lua_step)
