@@ -95,6 +95,7 @@ from ticks import _ticks_ms, _ticks_diff
 # window in `idle_tick`. Code/blocks/config are typed or tapped a field at a time,
 # so a short gap there really is the end of an edit.
 DRAW_TABS = ("paint", "map", "scene", "music")
+RETRY_MAX_MS = 60000                # the longest wait between two tries of a refused commit
 
 
 class HistoryRouter:
@@ -140,6 +141,12 @@ class HistoryRouter:
         # leave it replaced. Five seconds is a pause that means "done", not
         # "thinking"; every hard exit path still commits immediately.
         self.draw_debounce_ms = 5000
+        # A commit the store refused is tried again after the window, twice as
+        # long each time (`_window`): what it is asked for, how often it failed
+        # and the error it left up.
+        self._again_ms = None
+        self._fails = 0
+        self._said = None
         # True while a finger is on the glass -- stored by Workstation.
         # handle_pointer every pointer frame (one attribute store, doc 3e, the
         # same contract as `edit_ms`). A commit under a held finger is a freeze
@@ -577,7 +584,8 @@ class HistoryRouter:
         try:
             ok, _msg = ws.carts_store.runtime_compile_check(ws.cart, src)
         except MemoryError:
-            ok = False                    # the heap's: the next idle window asks again
+            ws.run.project.save_failed = True     # the heap's: the next window asks again
+            return
         if not ok:
             return                        # don't autosave/journal un-parseable source
         # quiet=True keeps the autosave invisible (spec Section 7): it suppresses
@@ -622,7 +630,7 @@ class HistoryRouter:
         view = self.ws.menu_view
         quiet = (self.draw_debounce_ms if view in DRAW_TABS
                  else self.edit_debounce_ms)
-        if _ticks_diff(_ticks_ms(), self.edit_ms) < quiet:
+        if _ticks_diff(_ticks_ms(), self.edit_ms) < self._window(quiet):
             return                        # not idle long enough -- still editing
         if self.pointer_down:
             return                        # mid-stroke: stay armed, commit on release
@@ -630,9 +638,28 @@ class HistoryRouter:
         if ro or self.ws.wm.input_kind() != "menu":
             return                        # nothing to commit, or no Editor holds the keys
         doc = self._theme()
+        out = doc if doc is not None else self.ws.run.project
+        out.save_failed = False
         if doc is not None:
             doc.save(soft=True)  # a theme's: the look's gate refuses
         elif view == "code":
             self._autosave_code()         # the compile gate is code's alone
         else:
             self._autosave_tab()
+        ws = self.ws
+        if out.save_failed:
+            self._fails += 1
+            self._said = ws.cart_error
+            self.edit_ms = self._again_ms = _ticks_ms()
+        elif self._fails:
+            self._fails = 0
+            if self._said is not None and ws.cart_error == self._said:
+                ws.cart_error = None
+
+    def _window(self, quiet):
+        """The wait before a commit: the tab's own, and for one the store
+        refused twice as long for each time, a minute at the most. A key after
+        it is a wait of the tab's again."""
+        if not self._fails or self.edit_ms != self._again_ms:
+            return quiet
+        return min(quiet << min(self._fails, 5), RETRY_MAX_MS)

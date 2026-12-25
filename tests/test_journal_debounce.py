@@ -8,9 +8,20 @@ invisible").
 from pathlib import Path
 from tests import journal_files as jf
 
-from ws_helpers import build_ws_with_cart
+import pytest
+
+from ws_helpers import build_ws_with_cart, hold_ticks
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch):
+    """The console's clock, held: the window is time, and a machine that stalls
+    for longer than it inside a frame has the edit committed in that frame."""
+    now = [100000]
+    hold_ticks(monkeypatch, now)
+    return now
 
 
 def _make_ws_with_cart(tmp_path, src, title="Debounced"):
@@ -45,6 +56,44 @@ def test_keystroke_in_code_editor_arms_the_debounce(tmp_path):
     assert ws.editor.dirty                          # and actually edited the buffer
     # One frame is NOT enough time to fire (elapsed << 1.5s): still unsaved.
     assert ws.editor.dirty
+
+
+def test_a_frame_longer_than_the_window_commits_the_edit_it_typed(tmp_path, clock):
+    """A stall between a key and the tick of its own frame ends the window
+    there: what parses is saved, what does not stays in the editor, dirty,
+    and the next key arms the window again."""
+    from runtime import host_app, moy_carts
+    ws = _make_ws_with_cart(tmp_path, "def _draw():\n    cls(1)\n")
+    path = Path(ws.cart["path"])
+    drv = host_app.ConsoleDriver(ws)
+    _open_code(ws)
+    drv.frame(1 / 30)
+    frame = ws.frame
+
+    def late(dt):
+        clock[0] += 5000                            # the input is routed before this
+        return frame(dt)
+
+    def typed(ch):
+        ws.frame = late
+        drv.type_char(ord(ch))
+        drv.frame(1 / 30)
+        ws.frame = frame
+        assert ws.history.edit_ms is None
+
+    typed("x")
+    assert ws.editor.dirty and "xdef" in ws.editor.text()
+    assert "xdef" not in (path / "main.py").read_text()
+    drv.key_down(0x08, 0)
+    drv.key_up(0x08, 0)
+    drv.frame(1 / 30)
+    assert ws.history.edit_ms is not None
+    clock[0] += 5000
+    drv.frame(1 / 30)
+    assert not ws.editor.dirty
+    typed("\n")
+    assert not ws.editor.dirty
+    assert (path / "main.py").read_text() == ws.editor.text()
 
 
 def test_debounce_does_not_fire_mid_typing(tmp_path):

@@ -1217,6 +1217,7 @@ class EditorApp:
         if tab == "paint":
             sh = ws.sheet
             return (sh is not None and not getattr(sh, "dirty", True)
+                    and not (proj is not None and proj.flags_dirty)
                     and _quiet(proj._paint_history() if proj is not None else None))
         if tab == "map":
             tm = getattr(ws.run.project, "tilemap", None)
@@ -1242,7 +1243,8 @@ class EditorApp:
             # commit would write) and no field tweak is pending in the history.
             if proj is None or not proj.cart:
                 return False
-            return (dict(proj.config) == dict(proj.cart.get("cfg") or {})
+            return (not proj.config_owed
+                    and dict(proj.config) == dict(proj.cart.get("cfg") or {})
                     and _quiet(proj.config_hist))
         return False                 # unknown tab: commit as before
 
