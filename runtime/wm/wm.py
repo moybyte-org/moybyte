@@ -150,6 +150,7 @@ class FullscreenStackWM:
         self._vp_gc = None
         self._vp_sc = None
         self._vp_dims = [0, 0, 0, 0]
+        self._vp_half = False
         self._vp_val = None
 
     # -- the process back-stack (Stage 6b) -----------------------------------
@@ -617,14 +618,18 @@ class FullscreenStackWM:
         1) when the two canvases are the same object (degradation). A glass
         taller than wide (the Guition S3 held upright) plays in its top: the
         game takes a 4:3 room as wide as the glass, and the touch pad the
-        glass under it (touch_pad.py)."""
+        glass under it (touch_pad.py). A game made in Editor Junior and played
+        by touch on a glass it would fill gives half its size up for the pad
+        (`TouchPad.halves`)."""
         gc = self.ws.run.canvas
         sc = self.ws.sys_canvas
         if sc is gc:
             return _VIEWPORT_IDENTITY
         view = self._view_src_for(gc, sc)
         d = self._vp_dims
+        half = self.ws.tpad.halves()
         if (view is self._vp_view and gc is self._vp_gc and sc is self._vp_sc
+                and half == self._vp_half
                 and d[0] == gc.w and d[1] == gc.h
                 and d[2] == sc.w and d[3] == sc.h):
             return self._vp_val
@@ -635,6 +640,11 @@ class FullscreenStackWM:
             scale = 1
         ox = (sc.w - gw * scale) // 2
         oy = (rh - gh * scale) // 2
+        self._vp_half = half
+        if half and scale > 1 and sc.w > sc.h and not self.ws.tpad.holds_beside(ox):
+            scale //= 2                 # a game made in Junior, by touch: the pad needs the glass
+            ox = (sc.w - gw * scale) // 2
+            oy = 4
         self._vp_view = view
         self._vp_gc = gc
         self._vp_sc = sc

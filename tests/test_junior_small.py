@@ -832,3 +832,151 @@ def test_the_level_keeps_six_rows_and_moys_hint_waits_while_the_keys_are_on_it(w
     drv.hold("y", False, "pad")
     _run(drv)
     assert L.junior.tab == "rules" and L.rect_of("say") is not None, "Moy points where his hint is"
+
+
+# -- Play and back ------------------------------------------------------------------------
+
+def _play(ws, drv, touch=False):
+    """Junior's Play from Level 2, by touch alone or by keys."""
+    L = ws.junior_layer
+    if touch:
+        ws.use_inputs([("touch", "touch"), ("ble", "keys")])
+        ws.tpad.keys_seen = False
+        ws.input_used("touch")
+    L.take(("play",))
+    _run(drv, 6)
+    assert ws.screen == "desktop" and ws.ns["level"] == 1
+    return ws.editor_app.way()
+
+
+def _apart(rects):
+    for i, a in enumerate(rects):
+        for b in rects[i + 1:]:
+            assert (a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0]
+                    or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1]), (a, b)
+
+
+def test_a_finger_plays_and_goes_back_by_the_pads_buttons(small):
+    ws, drv = small
+    way = _play(ws, drv, touch=True)
+    tp = ws.tpad
+    gc, (ox, oy, k) = ws.run.canvas, ws.wm.viewport()
+    assert tp.shows() and tp.way is way
+    assert k == (1 if ws.sys_canvas.w > ws.sys_canvas.h else 2)
+    w, h = ws.sys_canvas.w, ws.sys_canvas.h
+    rects = [(ox, oy, gc.w * k, gc.h * k), tp._back, tp._moy, tp.a, tp.b,
+             (tp.cx - tp.ring, tp.cy - tp.ring, 2 * tp.ring, 2 * tp.ring)]
+    _apart(rects)
+    for x, y, rw, rh in rects:
+        assert x >= 0 and y >= 0 and x + rw <= w and y + rh <= h
+    assert min(tp._back[2:]) >= 34 and min(tp._moy[2:]) >= 34
+    _tap(ws, drv, tp._back[0] + 20, tp._back[1] + 10)
+    assert ws.screen == "menu" and ws.editor_app.junior and ws.junior_layer.junior.level == 1
+
+
+def test_moy_on_the_pad_goes_back_on_what_he_means(small):
+    ws, drv = small
+    _play(ws, drv, touch=True)
+    j = ws.junior_layer.junior
+    j.hints._show("level", 2)
+    _run(drv)
+    _tap(ws, drv, ws.tpad._moy[0] + 20, ws.tpad._moy[1] + 10)
+    assert ws.screen == "menu" and j.hints.current() == ("level", 1, 2) and j.tab == "rules"
+
+
+def test_a_key_gives_the_game_its_glass_and_a_touch_the_pad(wide):
+    ws, drv = wide
+    ws.junior_layer.junior.play_level(1)
+    _play(ws, drv, touch=True)
+    assert ws.wm.viewport() == (80, 4, 1)
+    drv.hold("left", True, source="ble")
+    _run(drv)
+    drv.hold("left", False, source="ble")
+    _run(drv)
+    assert ws.wm.viewport() == (0, 0, 2) and not ws.tpad.shows()
+    ws.input_used("touch")
+    _run(drv)
+    assert ws.wm.viewport() == (80, 4, 1) and ws.tpad.shows()
+
+
+def test_the_key_back_is_told_and_stays_with_moys_hint(small):
+    ws, drv = small
+    _play(ws, drv)
+    assert ws.notice_up == ("Esc", "", "junior")
+    j = ws.junior_layer.junior
+    j.hints._show("level", 2)
+    _run(drv)
+    assert ws.notice_up == ("Esc", "", "moy")
+    ws.system_key()
+    _run(drv)
+    assert ws.pause.open and ws.notice_up is None, "not over the card"
+    ws.system_key()
+    _run(drv)
+    assert ws.notice_up == ("Esc", "", "moy")
+    drv.press("stop")
+    _run(drv, 4)
+    assert ws.screen == "menu" and ws.notice_up is None
+
+
+def test_select_and_start_play_and_come_back(tmp_path):
+    ws, drv = _open(tmp_path, WIDE)
+    for want in ("desktop", "menu", "desktop"):
+        drv.hold("select", True, "pad")
+        _run(drv)
+        drv.hold("start", True, "pad")
+        _run(drv)
+        drv.hold("start", False, "pad")
+        drv.hold("select", False, "pad")
+        _run(drv, 4)
+        assert ws.screen == want and not ws.pause.open and not ws.sysmenu.open
+
+
+def test_the_pause_cards_first_press_fixes_moys_jump_in_junior(tmp_path):
+    ws, drv = _open(tmp_path, WIDE)
+    ws.home.go_home()
+    _run(drv)
+    jump = ws.home.starter()
+    ws.open(jump)
+    _run(drv, 4)
+    ws.ns["level"] = 1
+    ws.system_key()
+    _run(drv, 4)
+    assert ws.pause.rows == ("Fix in Junior", "Resume", "Restart", "Quit")
+    x, y, w, h = ws.pause._page.rect_of("pics")
+    assert y >= ws.layout.cy and y + h <= ws.sys_canvas.h
+    drv.hold("a", True, "pad")
+    _run(drv)
+    drv.hold("a", False, "pad")
+    _run(drv, 8)
+    j = ws.junior_layer.junior
+    assert ws.screen == "menu" and ws.editor_app.junior and ws.cart["path"] != jump["path"]
+    assert j.level == 1 and j.hints.current() == ("level", 1, 2) and j.tab == "rules"
+
+
+def test_the_pause_cards_home_goes_home_and_its_restart_starts_again(small):
+    ws, drv = small
+    _play(ws, drv)
+    ws.system_key()
+    _run(drv, 4)
+    _keys(drv, "down", "down", "a")
+    assert ws.screen == "desktop" and not ws.pause.open and ws.editor_app.way() is not None
+    ws.system_key()
+    _run(drv, 4)
+    x, y, w, h = ws.pause._page.rect_of("pics")
+    _tap(ws, drv, x + w // 2, y + h - 10)
+    _run(drv, 4)
+    assert ws.screen == "launcher"
+
+
+def test_another_game_keeps_its_glass_and_its_card(tmp_path):
+    ws, drv = _open(tmp_path, WIDE)
+    ws.home.go_home()
+    _run(drv)
+    ws.use_inputs([("touch", "touch"), ("ble", "keys")])
+    ws.input_used("touch")
+    ws.open([c for c in ws.carts.all if c.get("title") == "Star Catcher"][0])
+    _run(drv, 4)
+    assert not ws.tpad.halves()
+    ws.system_key()
+    _run(drv)
+    assert ws.pause.pics is None and "Fix in Junior" not in ws.pause.rows

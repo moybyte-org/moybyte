@@ -202,6 +202,7 @@ class EditorApp:
         # and the open cart's manifest `editor` field as (path, field), read
         # as the cart opens and kept as Grow and Back to Junior write it.
         self.junior = False
+        self._way = None            # its small screen's Play (`way`)
         self._full = set()
         self._editor = (None, None)
         self._junior_full = None    # the game window Junior's Play put full screen
@@ -513,6 +514,9 @@ class EditorApp:
         win = getattr(wm, "windows", {}).get("desktop")
         if win is None or not hasattr(wm, "dock"):
             self.leave()
+            way = self.way()
+            if way is not None:
+                way.tell()
             return
         wm.dock("desktop", None)
         if win.saved is None:
@@ -525,6 +529,28 @@ class EditorApp:
         if hint is not None:
             ws.notices.notice(hint, "", "back", JUNIOR_BACK_HINT_MS)
         ws.mark_dirty()
+
+    def way(self):
+        """The way back to Junior from its Play on a small screen
+        (junior_way.Way), None but while that game is up."""
+        ws = self.ws
+        if not (self.junior and ws.built_editor_desk is None and ws.wm.top_is_player()
+                and self.project is ws.run.project):
+            return None
+        if self._way is None:
+            from junior_way import Way
+            self._way = Way(self)
+        return self._way
+
+    def junior_select_start(self):
+        """Select+Start on a small screen: Junior's Play, and back from it.
+        True where it was either."""
+        if self.junior_full_back():
+            return True
+        if not self.junior or self.ws.built_editor_desk is not None or not self.ws.wm.top_is("menu"):
+            return False
+        self.ws.defer(self.junior_play)
+        return True
 
     def junior_runs(self):
         """Whether Junior's game runs: the playtest in its frame, or its
@@ -547,13 +573,23 @@ class EditorApp:
             self.ws.run.player.watch = None
         elif self.junior_runs():
             j.watched(dt)
+            way = self.way()
+            if way is not None:
+                way.tick()
 
     def junior_full_back(self):
         """Esc over the game Junior's Play put full screen: the game back in
         Junior's frame and the keys the Editor's, with no pause card (owner,
         2026-12-01: "Esc should quit immediately"). Every other full-screen
         game keeps the console's exit model: Esc and the console's key
-        pause it. True where so."""
+        pause it. A small screen's Play ends, Junior under it. True where so."""
+        way = self.way()
+        if way is not None:
+            way.quiet()
+            self.ws.pause.dismiss()
+            self.ws.reset_canvas_state()
+            self.ws.spine.exit_to_caller()
+            return True
         wm = self.ws.wm
         win = getattr(wm, "windows", {}).get("desktop")
         if win is None or win is not self._junior_full:

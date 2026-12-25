@@ -309,6 +309,29 @@ class Home:
         copy (`STARTER`, docs/junior_learning_2026-12.md §3.12)."""
         return _folder(cart) == STARTER
 
+    def in_junior(self, cart):
+        """Whether `cart` opens in Editor Junior (its manifest's `editor`,
+        its blocks still blocks), as it runs: one read of its manifest a
+        call where it has blocks, none else."""
+        return (cart is not None and bool(cart.get("blocks")) and not cart.get("graduated")
+                and self.ws.with_sd(lambda: _moy_carts.editor_of(cart["path"])) == "junior")
+
+    def fix_in_junior(self):
+        """The pause card's Fix in Junior: the run ends and its game opens in
+        Junior on the level it was at -- back to the Junior that ran it, else
+        as Change opens it (`edit`: Moy's Jump as the user's own copy)."""
+        ws = self.ws
+        ed = ws.built("editor_app")
+        if ed is not None and ed.junior_full_back():
+            return
+        cart, n = ws.run.project.cart, (ws.run.player.ns or {}).get("level")
+        ws.reset_canvas_state()
+        ws.spine.exit_to_caller()
+        self.edit(cart)
+        ed = ws.built("editor_app")
+        if ed is not None and ed.junior:
+            ed.junior_host().junior_view().stuck(n)
+
     def make_own(self, cart):
         """Make my own: the user's own copy of the shipped `cart`
         (`own_copy`), opened in the Editor to change; nothing where none

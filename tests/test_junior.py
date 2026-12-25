@@ -3350,3 +3350,26 @@ def test_the_starters_moy_is_the_level_pictures_moy(slug):
             for row in p.g[:8]]
     rows = (ROOT / "system_carts" / (slug + ".moy") / "sprites.moygfx").read_text().split()
     assert [r[8:16] for r in rows[:8]] == want
+
+
+def test_a_desks_pause_card_fixes_the_game_in_junior_but_over_its_own_frame(junior):
+    ws, drv = junior
+    ws.wm.move_focus("desktop")                 # the game in Junior's frame has the keys
+    _frames(ws, drv)
+    ws.system_key()
+    _frames(ws, drv)
+    assert ws.pause.open and "Fix in Junior" not in ws.pause.rows
+    ws.system_key()
+    ws.home.go_home()
+    ws.wm.enter_console()
+    _frames(ws, drv)
+    ws.open(ws.home.starter())
+    _frames(ws, drv, 6)
+    ws.run.player.ns["level"] = 1
+    ws.system_key()
+    _frames(ws, drv)
+    assert ws.pause.rows[:2] == ("Fix in Junior", "Resume") and ws.pause.pics is None
+    ws.pause.choose(0)
+    _frames(ws, drv, 6)
+    j = _j(ws)
+    assert ws.editor_app.junior and j.level == 1 and j.hints.current() == ("level", 1, 2)

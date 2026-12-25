@@ -40,8 +40,9 @@ _VR_HINTS = 16
 
 # A notice's kind and its tile's icon: "ok" a check, "busy" work going on
 # (the Music app's opening one), "back" the way back (Junior's Play's hint),
-# any other a warning.
-NOTICE_ICONS = {"ok": "check", "busy": "pulse", "back": "back"}
+# "junior" and "moy" the way back to Editor Junior and Moy's hint there
+# (runtime/editors/junior_way.py), any other a warning.
+NOTICE_ICONS = {"ok": "check", "busy": "pulse", "back": "back", "junior": "blocks", "moy": "moy"}
 
 
 def notice_icon(kind):
@@ -262,9 +263,9 @@ class Notices:
         self.notice(hint, "", "back", PAUSE_HINT_MS)
 
     def pause_found(self):
-        """The pause card opens: the notice naming its key goes from over it."""
+        """The pause card opens: a notice naming its key goes from over it."""
         up = self.ws.notice_up
-        if up is not None and up[0] in PAUSE_HINT.values():
+        if up is not None and (up[0] in PAUSE_HINT.values() or up[2] in ("junior", "moy")):
             self.withdraw(up[0])
 
     def owe_pause_hint(self):

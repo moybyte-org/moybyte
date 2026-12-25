@@ -56,6 +56,8 @@ import ui_draw as _ui
 import iconsets as _icons
 import block_pictures as _pictures
 import junior_rules as R
+import junior_way
+from junior_way import CHOSEN, PIP, PLATE, PLAY, STAR
 import junior_kinds as K
 import junior_hints as Hn
 import junior_pics as _pics
@@ -113,20 +115,6 @@ _WORDY = ("solid", "counter", "chow", "cnew", "cpicked", "tile", "pick", "ptool"
 # The stamps a drag carries onto a drawer's tab (`Kinds.move`).
 _CARRIED = ("stamp", "pic")
 DRAG = 12                       # a stamp's press moving this far carries it
-
-# A tile kind's (fill, edge) on Moy Night and on Moy Day, MOY64 indices
-# (README "What did not survive contact with the theme").
-_TINT_NIGHT = {R.WHEN: (57, 10), R.MOVE: (60, 12), R.SOUND: (63, 14), R.LOOK: (61, 13),
-               R.WORLD: (58, 11), R.TIME: (56, 9)}
-_TINT_DAY = {R.WHEN: (18, 37), R.MOVE: (21, 42), R.SOUND: (25, 45), R.LOOK: (23, 43),
-             R.WORLD: (20, 3), R.TIME: (17, 36)}
-# The song's chords' inks, likewise.
-_CHORD_NIGHT = (9, 12, 11, 14)
-_CHORD_DAY = (37, 42, 3, 45)
-# What else `Junior.tint` answers for: Play (its sign black on a small
-# screen), a plate and a chosen one, a pip, a star won, the recorder.
-PLAY, SIGN, PLATE, CHOSEN, PIP, STAR, REC = "play", "sign", "plate", "chosen", "pip", "star", "rec"
-CHORDS = ("chord0", "chord1", "chord2", "chord3")
 
 # The pictures in colour (junior_pics.py) that stand for a name the rail,
 # the hints and the pages draw by (`pic`): the rest are iconsets.JUNIOR's.
@@ -368,6 +356,7 @@ class Junior:
         begins on its first level with no star (`Hints.first_open`)."""
         self._seen = None
         self.field()
+        self.hints.rerun()
         return self.level
 
     def watched(self, dt):
@@ -388,6 +377,14 @@ class Junior:
             self.level = v
             self.ws.mark_dirty()
         self._seen = v
+
+    def stuck(self, n):
+        """Opened from the pause card of a run on level `n`: that level, and
+        Moy's hint on what it lacks."""
+        self.field()
+        if type(n) is int and self.level < n < self.mapview().count():
+            self.play_level(n)
+        self.hints.stuck()
 
     def commit(self):
         """What the Map, Paint and Music pages edited, written
@@ -1475,7 +1472,6 @@ class Junior:
         """A frame begins, on `cv` in theme `th`: the open cart's field read,
         its level and its first step found, and the page's sound carried on."""
         self.th, self.cv, self.u = th, cv, UNIT
-        self.dark = not _ui.is_light(th)
         self.field()
         self._open_level()
         self.hints.steps()
@@ -1686,28 +1682,8 @@ class Junior:
     # -- the rules ---------------------------------------------------------------------
 
     def tint(self, kind):
-        """(fill, edge, ink) of `kind`: a tile's, PLAY, a chord's... Every
-        colour Junior gives a thing for what it is, on both sizes; a tile of
-        no kind wears the theme's own."""
-        th = self.th
-        t = (_TINT_NIGHT if self.dark else _TINT_DAY).get(kind)
-        if t is not None:
-            return t[0], t[1], th["ink"]
-        if kind == CHOSEN:
-            return th["selection"], th["value"], th["selection_ink"]
-        if kind in CHORDS:
-            c = (_CHORD_NIGHT if self.dark else _CHORD_DAY)[CHORDS.index(kind)]
-            return c, c, th["panel"]
-        if kind in (PLAY, SIGN):
-            c = th.get("play", th["value"])
-            return c, c, th["panel"] if kind == PLAY else 0
-        if kind == PIP:
-            return 7, 0, 7
-        if kind == STAR:
-            return 10, 10, 10
-        if kind == REC:
-            return th["danger"], th["danger"], 7
-        return th["surface_alt"], th["border"], th["ink"]
+        """(fill, edge, ink) of `kind` in the live theme (junior_way.tint)."""
+        return junior_way.tint(self.th, kind)
 
     def plate(self, on):
         """`tint` of a button's plate, chosen or not."""

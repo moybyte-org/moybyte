@@ -21,6 +21,7 @@ import junior_music as Mu
 from junior_map import MAX_LEVELS
 from junior_paint import SIZES, SWATCHES
 import junior_rules as R
+import junior_way as W
 import ui_draw as _ui
 import uitree as ui
 import uitree_app
@@ -648,7 +649,7 @@ class Small(PageHost, Layer):
         self._put("moy", (j._hinted(), j.hints.mark), self._draw_moy)
 
     def _draw_play(self, cv, w, h):
-        fill, _e, ink = self.junior.tint(J.SIGN)
+        fill, _e, ink = self.junior.tint(W.SIGN)
         cv.rrect(0, 0, w, h, 6, fill)
         d = min(24, h // 3)
         x = w // 2 - d // 2
@@ -1173,7 +1174,7 @@ class Small(PageHost, Layer):
 
     @staticmethod
     def _sign_of(name, ink):
-        return lambda cv, w, h: _sign(cv, name, w, h, ink)
+        return lambda cv, w, h: W.sign(cv, name, w, h, ink)
 
     def _art_of(self, name, ink):
         return lambda cv, w, h: self.junior.pic(cv, name, (0, 0, w, h), ink)
@@ -1320,9 +1321,9 @@ class Small(PageHost, Layer):
             return
         t = ("counter", p["var"]) if p["kind"] == "cnum" else ("tile", p["strip"], p["tile"])
         self._tile(cv, j, t, (x + 2, y + 1, self.T, self.T), None if p["kind"] == "cnum" else self._strips()[p["strip"]])
-        cv.rrect(x + self.T + 8, y + 1, 56, self.T, 8, j.tint(J.CHOSEN)[0])
+        cv.rrect(x + self.T + 8, y + 1, 56, self.T, 8, j.tint(W.CHOSEN)[0])
         text = str(p["cur"])
-        _big_text(cv, text, x + self.T + 36 - 12 * len(text), y + 7, 3, j.tint(J.CHOSEN)[2])
+        _big_text(cv, text, x + self.T + 36 - 12 * len(text), y + 7, 3, j.tint(W.CHOSEN)[2])
 
     def _level_face(self, cv, j, n, w, h, on):
         """Level `n`'s card: its page small, its number and its star."""
@@ -1336,7 +1337,7 @@ class Small(PageHost, Layer):
         ink = j.plate(on)[2]
         _big_text(cv, str(n + 1), 6, h - 16, 2, ink)
         if j.hints.earns(n):
-            j.small(cv, "star", (w - 20, h - 18, 16, 16), j.tint(J.STAR)[2] if n in j.hints.stars() else th["ink_dim"])
+            j.small(cv, "star", (w - 20, h - 18, 16, 16), j.tint(W.STAR)[2] if n in j.hints.stars() else th["ink_dim"])
 
     def draw_ask(self, cv, x, y, w, h):
         """The question: Grow's, Junior's sprout, then the grown-ups' code;
@@ -1551,7 +1552,7 @@ class Small(PageHost, Layer):
 
         def hear(cv, w, h):
             live = bool(m.heard)
-            fill, _e, ink = j.tint(J.SIGN if live else J.PLATE)
+            fill, _e, ink = j.tint(W.SIGN if live else W.PLATE)
             cv.rrect(0, 0, w, h, 6, fill)
             if live:
                 for k in (-9, 3):
@@ -1564,8 +1565,8 @@ class Small(PageHost, Layer):
             def draw(cv, w, h):
                 x = max(0, (w - 68) // 2)
                 pic(cv, (x, 0, 26, h))
-                cv.rrect(x + 30, h // 2 - 11, 38, 22, 11, j.tint(J.PLAY)[0] if lit else th["border"])
-                cv.circ(x + (57 if lit else 41), h // 2, 8, j.tint(J.PIP)[0])
+                cv.rrect(x + 30, h // 2 - 11, 38, 22, 11, j.tint(W.PLAY)[0] if lit else th["border"])
+                cv.circ(x + (57 if lit else 41), h // 2, 8, j.tint(W.PIP)[0])
             return draw
         self._put("drums", song["on"], switched(lambda cv, r: j.picture(cv, "drum", r, 3), song["on"]))
         self._put("mrule", on["mrule"], switched(lambda cv, r: j.pic(cv, "music", r, th["ink"]), on["mrule"]))
@@ -1620,7 +1621,7 @@ class Small(PageHost, Layer):
         """Record, on the Sounds picker."""
         th = self.junior.th
         ok = clip_record.can_record()
-        cv.circ(w // 2, h // 2, min(w, h) // 2 - 3, self.junior.tint(J.REC)[0] if ok else th["border"])
+        cv.circ(w // 2, h // 2, min(w, h) // 2 - 3, self.junior.tint(W.REC)[0] if ok else th["border"])
         self.junior.icon(cv, "mic", (0, 0, w, h), th["panel"] if ok else th["ink_dim"], 1)
 
     def _rec_vals(self, j):
@@ -1631,7 +1632,7 @@ class Small(PageHost, Layer):
 
         def go(cv, w, h):
             d = min(w, h) // 2 - 4
-            red, _e, white = j.tint(J.REC)
+            red, _e, white = j.tint(W.REC)
             cv.circ(w // 2, h // 2, d, red)
             if on:
                 cv.rrect(w // 2 - d // 3, h // 2 - d // 3, d * 2 // 3, d * 2 // 3, 4, white)
@@ -1650,11 +1651,11 @@ class Small(PageHost, Layer):
         m = j.musicview()
         _on, _have, at, _hearing = m.rec_vals()
         r = m.recorder
-        clip_record.draw_bars(cv, x, y + 8, w, h - 40, r.levels if r else (), clip_record.BARS, j.tint(J.REC)[0],
+        clip_record.draw_bars(cv, x, y + 8, w, h - 40, r.levels if r else (), clip_record.BARS, j.tint(W.REC)[0],
                               th["border"], 3)
         cv.rrect(x, y + h - 24, w, 10, 5, th["surface_alt"])
         if at:
-            cv.rrect(x, y + h - 24, max(10, w * at // 100), 10, 5, j.tint(J.REC)[0])
+            cv.rrect(x, y + h - 24, max(10, w * at // 100), 10, 5, j.tint(W.REC)[0])
         if m.rec_error:
             _ui.label(cv, (x, y, w, 20), m.rec_error, th["danger"], 1)
 
@@ -1890,35 +1891,6 @@ class Small(PageHost, Layer):
         if self._akey is not None and self._press is not None:
             self._held_on()
         return True
-
-
-def _sign(cv, name, w, h, ink):
-    """A plain sign in the middle of a (w, h), as large as its height allows:
-    "close", "check", "minus", "plus", "run", "pause" or "retry"."""
-    d = min(w, h) // 3                  # half its side
-    x, y, t = w // 2, h // 2, max(2, d // 5)
-    if name == "close":
-        for k in range(-t, t + 1):
-            cv.line(x - d + abs(k), y - d + k + abs(k), x + d - abs(k), y + d + k - abs(k), ink)
-            cv.line(x - d + abs(k), y + d + k - abs(k), x + d - abs(k), y - d + k + abs(k), ink)
-    elif name == "check":
-        for k in range(-t, t + 1):
-            cv.line(x - d, y + k, x - d // 3, y + d * 2 // 3 + k, ink)
-            cv.line(x - d // 3, y + d * 2 // 3 + k, x + d, y - d * 2 // 3 + k, ink)
-    elif name in ("minus", "plus"):
-        cv.rect(x - d, y - t, 2 * d, 2 * t, ink)
-        if name == "plus":
-            cv.rect(x - t, y - d, 2 * t, 2 * d, ink)
-    elif name == "run":
-        cv.tri(x - d * 2 // 3, y - d, x - d * 2 // 3, y + d, x + d, y, ink)
-    elif name == "pause":
-        cv.rect(x - d * 3 // 4, y - d, d // 2, 2 * d, ink)
-        cv.rect(x + d // 4, y - d, d // 2, 2 * d, ink)
-    else:                               # round again
-        for k in range(2 * t):
-            cv.circb(x, y, d - k, ink)
-            cv.circb(x, y, d - k - 1, ink)
-        cv.tri(x + d // 4, y - d - 2 * t, x + d // 4, y - d + 4 * t, x + d // 4 + 4 * t, y - d + t, ink)
 
 
 def _in(r, x, y):

@@ -546,7 +546,8 @@ only a jump reaches them, so the level needs Level 2's jump (§4.3).
   control among them that opens the pause card.
 - **Beside the game, never over it.** They stand in the margins the game
   leaves; where a screen leaves none, the game is drawn smaller between
-  them. In Junior's frame Moy's hint bubble keeps its corner (§4.4).
+  them (`TouchPad.halves`: a game Junior opens, on the T-Deck's and the
+  CoreS3's 320×240). In Junior's frame Moy's hint bubble keeps its corner (§4.4).
 - **Touch is the input** on a host with a touch screen until a key or pad
   press is seen; that press hides the controls, and a touch on the screen
   brings them back.

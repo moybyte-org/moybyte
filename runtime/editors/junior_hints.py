@@ -102,6 +102,7 @@ class Hints:
         """A cart (or a session) begins: nothing seen, nothing shown."""
         self.step = None            # the first step showing (`STEPS`), or None
         self._level = None          # the run's level when last read
+        self._fresh = True          # the run has not ticked yet
         self._actor = None          # the hero's actor when last read
         self._won = False           # the run's `won` when last read
         self.far = {}               # level -> the hero's furthest x in it
@@ -281,6 +282,9 @@ class Hints:
         level = ns.get("level") if ns is not None else None
         if type(level) is not int:
             return
+        if self._fresh:                 # not ticked yet: its level is not the one it starts on
+            self._fresh = False
+            return
         playing = ws.wm.input_holder() == "desktop" and not ws.pause.open
         if playing:
             self.idle = 0.0
@@ -424,6 +428,13 @@ class Hints:
         self.card = False           # a hint takes the card's bubble
         self.ws.mark_dirty()
 
+    def stuck(self):
+        """The child asked for the fix itself (the pause card): the hint of
+        a level that lacks one, its hand with it."""
+        if self.goal_level() is not None:
+            self.card = False
+            self._show(LEVEL, 2)
+
     def _go(self):
         if self.kind is not None:
             self.mark = True
@@ -437,6 +448,7 @@ class Hints:
         """Junior started the run again (an edit, Undo, a level's page): no
         restart and no level moving on of the game's own."""
         self._level = None
+        self._fresh = True
         self._actor = None
         self._won = False
 
