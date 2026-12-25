@@ -1,6 +1,6 @@
 # Map (grep -n a name to jump there):
 #   Hints             Moy's hints and the stars: what Junior reads of the run it hosts
-#   Hints.watch       one frame of the run: progress, restarts, the level moving on
+#   Hints.watch       one tick of the run: progress, restarts, the level moving on
 #   Hints.current     the hint showing now: (kind, level or None, stage)
 #   Hints.goal_level  the level whose goal card Moy shows and whose page's tab wears the ring
 #   Hints._contacts   Moy touching a thing that does not work yet: Moy asks about it
@@ -60,7 +60,7 @@ STALL_RESTARTS = (3, 2)         # restarts or touches with no progress: hint 1, 
 ASK_S = 1.0                     # Moy asks about a touched thing that does not work yet
 IDLE_S = 30.0                   # no play and no edit on a starter
 STILL_S = 3.0                   # left or right held with the hero still
-RUNAWAY = (3, 2.0)              # restarts within that many seconds of Junior's frames
+RUNAWAY = (3, 2.0)              # restarts within that many seconds of play
 FALLS = 3                       # restarts with the hero never standing
 STOOD = 8                       # frames at one height that count as standing
 STARS = "junior_stars"          # the settings row: {cart path: [levels]}
@@ -120,7 +120,7 @@ class Hints:
         self.still = 0.0
         self._last_x = None
         self.recent = []            # when the last restarts were (`clock`)
-        self.clock = 0.0            # seconds of Junior's frames
+        self.clock = 0.0            # seconds the run has ticked
         self.falls = 0
         self._stood = 0             # frames the hero has kept one height
         self._ever = False          # it stood in this attempt
@@ -261,15 +261,18 @@ class Hints:
                 return a
         return None
 
+    def steps(self):
+        """The first step showing, read as Junior draws: what moves it is an
+        edit."""
+        if not self.challenges():
+            self.step = self._first()
+
     def watch(self, dt):
-        """One drawn frame of Junior: the run read, the timers moved, a
-        hint raised where the child is stuck."""
+        """A tick of the run: it read, the timers moved, a hint raised
+        where the child is stuck."""
         ws = self.ws
         j = self.j
         if not self.challenges():
-            self.step = self._first()
-            return
-        if not ws.editor_app.junior_runs():
             return
         dt = min(dt, 0.1)
         self.clock += dt
@@ -423,6 +426,7 @@ class Hints:
     def _go(self):
         if self.kind is not None:
             self.mark = True
+            self.ws.mark_dirty()
         self.kind = None
         self.stage = 0
 

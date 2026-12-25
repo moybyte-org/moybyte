@@ -343,20 +343,23 @@ class Junior:
         self.field()
         return self.level
 
+    def watched(self, dt):
+        """A tick of the run (`EditorApp._junior_watch`): its level followed,
+        the hints' look at it."""
+        self._follow()
+        self.hints.watch(dt)
+
     def _follow(self):
         """The game's level, where it moved on by itself (its flag), taken as
-        Junior's: the program's `level` read from the run while it plays,
-        a change of it since the last read."""
-        ws = self.ws
-        if not ws.editor_app.playing():
-            return
-        ns = ws.ns
+        Junior's: the program's `level`, a change of it since the last read."""
+        ns = self.ws.ns
         v = ns.get("level") if ns is not None else None
         if type(v) is not int:
             return
         if self._seen is not None and v != self._seen and v >= 0 \
                 and (self._map is None or v < self._map.count()):
             self.level = v
+            self.ws.mark_dirty()
         self._seen = v
 
     def commit(self):
@@ -1439,8 +1442,7 @@ class Junior:
         self.th, self.cv, self.u = th, cv, u
         self.field()
         self._open_level()
-        self._follow()
-        self.hints.watch(dt)
+        self.hints.steps()
         self.dark = not _ui.is_light(th)
         m = self._music
         if m is not None:

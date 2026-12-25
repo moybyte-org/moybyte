@@ -170,7 +170,7 @@ def test_a_second_level_is_reached_at_the_edge_and_by_next_level_and_the_last_is
     g.j.play_level(0)
     g.play()
     g.frames(120, "right")
-    assert g.var("level") == 1
+    assert g.var("level") == 1 and g.j.level == 1
     g.j.play_level(1)
     x, y = g.m.scene(1).rows[0]["x"] // 8 - 20, g.m.scene(1).rows[0]["y"] // 8
     g.stamp(flag, [(x + 4, y)])

@@ -3044,7 +3044,42 @@ def test_play_full_screen_counts_and_a_level_beaten_there_earns_its_star(junior)
     assert j.hints.stars() == {1}
     drv.escape()
     _frames(ws, drv, 2)
-    assert ws.run.player.watch is None and j.level == 2
+    assert ws.editor_app.playing() and j.level == 2
+
+
+def test_the_docked_game_is_watched_while_junior_draws_nothing(junior):
+    """Junior's page draws only as something on it changes, so what reads the
+    run is a tick's: with nothing marking the page dirty, the hint comes and
+    the level the game goes on to is Junior's."""
+    ws, drv = junior
+    j = _j(ws)
+    j.play_level(1)
+    _frames(ws, drv, 3)
+    ws.wm.move_focus("desktop")
+    clock = j.hints.clock
+    for _ in range(30):
+        drv.frame(DT)
+    assert j.hints.clock > clock + 0.9
+    ws.ns["next_level"]()
+    drv.frame(DT)
+    drv.frame(DT)
+    assert j.level == 2
+
+
+def test_play_on_a_desk_with_no_windows_is_watched_too(tmp_path):
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
+                                    panel_diagonal_in=7.0, font_scale=1)
+    assert not hasattr(ws.wm, "dock")
+    drv = host_app.ConsoleDriver(ws)
+    ws.open_in_editor(next(c for c in ws.carts.all if c.get("title") == "Moy's Jump"))
+    _frames(ws, drv, 4)
+    j = _j(ws)
+    ws.editor_app.junior_play()
+    _frames(ws, drv, 4)
+    assert ws.wm.top_kind() == "desktop" and ws.editor_app.junior_runs()
+    clock = j.hints.clock
+    _frames(ws, drv, 30)
+    assert j.hints.clock > clock + 0.9
 
 
 def test_every_tile_has_its_picture_and_a_button_wears_the_input_in_use(junior):

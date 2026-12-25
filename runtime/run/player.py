@@ -466,8 +466,8 @@ class Player(PlayerDiag):
         self.editors = []
         self.focus_editor = None     # the handle holding the keyboard, if any
         # A host's reader of this run, called with each tick's dt before the
-        # cart's: Junior's hints while its Play holds the game full screen,
-        # where Junior's own frame is not drawn (EditorApp.junior_play).
+        # cart's: Junior's, for its hints and the level the game is on
+        # (EditorApp._junior_watch).
         self.watch = None
         self._tick_fn = self._tick_cart     # bound once: a tick allocates none
         # Its two parts: the app-cart face and the pacing half with the
