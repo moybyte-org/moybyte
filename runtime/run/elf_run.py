@@ -773,6 +773,8 @@ class ElfGame(RunInput):
         self._direct = False
         self._sound = array("i", bytes(4 * SOUND_ROW * SOUND_MAX)) if dual else None
         self._pmem = array("i", bytes(4 * 256)) if dual else None
+        # Its cart's own Pmem: at a close another cart may be the project.
+        self._cells = getattr(ws.run.project, "pmem", None) if dual else None
         self._px = self._e.screen(self.pid)
         self._kept = (self._px, self._w, self._h, 1)
         self._kept565 = (self._px, self._w, self._h, 2)
@@ -970,15 +972,16 @@ class ElfGame(RunInput):
         img = self._pmem
         if img is None or not self._live:
             return False
-        pmem = getattr(self._ws.run.project, "pmem", None)
-        cell = getattr(pmem, "cell", None) if pmem is not None else None
-        if cell is None:
+        pmem = self._cells
+        if pmem is None:
             return False
         got = self._e.game_pmem(self.pid, img)
         if got < 0 or (got != 1 and not whole):
             return False        # no image of its own (it only read), or none new
         for i in range(256):
-            cell(i, int(img[i]))
+            pmem.cell(i, int(img[i]))
+        if whole:
+            pmem.flush()
         return True
 
     def _end(self):

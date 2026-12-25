@@ -223,7 +223,9 @@ def test_another_cart_opened_over_the_game_keeps_the_save(hand):
     open_cart(hand.ws, OTHER)
     assert hand.saved() == 1
     hand.frames()
+    assert [hand.ws.run.project.pmem.cell(i) for i in range(8)] == [0] * 8      # its own cart's
     _again(hand, 1)
+    assert hand.ws.run.project.pmem.cell(7) == 1
 
 
 def test_another_rom_opened_over_a_minimised_game_keeps_the_save(hand):
