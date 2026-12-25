@@ -1111,9 +1111,10 @@ class Player(PlayerDiag):
         h0 = _hs()
         cart = self._begin_run(ws, project, t0)
         self.front = self._front_want = False   # the last run's, which has ended
+        project.play_sheet = None
         if cart.get("blocks") and project.sheet is not None:
-            import junior_sign
-            junior_sign.draw(ws, cart, project.sheet)   # a Junior game's button, by the input
+            import junior_sign      # a Junior game's button, by the input
+            project.play_sheet = junior_sign.run_sheet(ws, cart, project.sheet)
         self.run.cart_buttons = cart.get("buttons") or 0
         self.follow_buttons()
         ws.say_start_select()
@@ -1823,7 +1824,7 @@ class Player(PlayerDiag):
                 config["opened"] = opened.rsplit("/", 1)[-1]
         rt = cart.get("runtime", "python")
         if rt == "python":
-            ns = ws.make_api(self.run.canvas, ws.input, config, project.sheet,
+            ns = ws.make_api(self.run.canvas, ws.input, config, project.play_sheet,
                              self.run.audio, project.play_map, project.pmem, project.images,
                              project.play_scenes,   # #85: scene()/load_scene(), the run's own
                              gpio=gpio,         # #9: capability-gated physical pins

@@ -158,6 +158,8 @@ class ProjectStore:
         self._play_from = None        # (map, its gen, scenes, their gen) copied
         self.play_flags = None        # the run's own tile flags (`play_world`)
         self._flags_seen = None       # the Editor's flags as the run last took them
+        self._play_sheet = None       # the run's own sheet: `play_sheet`
+        self._play_sheet_at = None    # ...and the Editor's `gen` it was copied at
         self._run_own = False         # the run's world is its own, not the Editor's copy
         self._run_reads = False       # ...which it reads from the folder in C
         self._made_for = None         # the cart `open_made_code` last checked
@@ -181,6 +183,17 @@ class ProjectStore:
     def sheet(self, value):
         self._sheet = value
         self._sheet_later = False
+
+    @property
+    def play_sheet(self):
+        """The sheet the run draws from: the Editor's, shared, but where a
+        run has one of its own (junior_sign.py)."""
+        return self.sheet if self._play_sheet is None else self._play_sheet
+
+    @play_sheet.setter
+    def play_sheet(self, value):
+        self._play_sheet = None if value is self._sheet else value
+        self._play_sheet_at = None if value is None else self._sheet.gen
 
     def defer_sheet(self):
         """The open cart's sheet built at its first read, not now: a run in C
@@ -428,7 +441,10 @@ class ProjectStore:
         (`own_world`), and with `build` (a Python run) its own is built here
         from the folder, the Editor's left unbuilt. A Play after the Editor
         changed its map or scenes answers True, a restart, which then takes
-        the Editor's."""
+        the Editor's. So does one after an edit to a sheet the run has a
+        copy of (`play_sheet`)."""
+        if not fresh and self._play_sheet is not None and self._play_sheet_at != self._sheet.gen:
+            return True
         if fresh:
             self._run_own = bool(own and self._world_later)
             self._run_reads = not build

@@ -1002,8 +1002,8 @@ def test_another_game_keeps_its_glass_and_its_card(tmp_path):
 
 # -- the button on the ground (runtime/editors/junior_sign.py) ---------------------------
 
-def _tile14(ws):
-    sh = ws.run.project.sheet
+def _tile14(ws, sheet="play_sheet"):
+    sh = getattr(ws.run.project, sheet)
     return bytes(sh.tget(14, k % 8, k // 8) for k in range(64))
 
 
@@ -1015,6 +1015,9 @@ def test_the_ground_button_wears_the_inputs_own_name(wide, kind, letter):
     ws.input_used("x")
     _play(ws, drv)
     assert _tile14(ws) == junior_sign.face(letter)
+    # the run's own picture of it: the game's stays, and owes no save
+    assert _tile14(ws, "sheet") == junior_sign.face("A")
+    assert not ws.run.project.sheet.dirty
 
 
 def test_a_ground_button_the_child_painted_stays_as_painted(wide):
@@ -1022,10 +1025,36 @@ def test_a_ground_button_the_child_painted_stays_as_painted(wide):
     ws.use_inputs([("x", "tdeck")])
     ws.input_used("x")
     ws.run.project.sheet.tset(14, 0, 0, 3)
-    was = _tile14(ws)
+    was = _tile14(ws, "sheet")
     _play(ws, drv)
-    assert _tile14(ws) == was
+    assert _tile14(ws) == _tile14(ws, "sheet") == was
 
+
+def test_the_buttons_letter_is_never_saved_and_a_stroke_reaches_the_next_play(wide, tmp_path):
+    """The letter is the run's; what the child paints beside it is saved
+    without it, and a Play from the full Editor's Paint shows the stroke."""
+    import junior_sign
+    from runtime import moy_carts
+    from runtime.editors_sheet import SpriteSheet
+    ws, drv = wide
+    path = ws.cart["path"]
+    ws.use_inputs([("x", "tdeck")])
+    ws.input_used("x")
+    _play(ws, drv)
+    assert _tile14(ws) == junior_sign.face("L")
+    ws.editor_app.junior_full_back()
+    _run(drv)
+    ws.run.project.sheet.tset(3, 1, 1, 9)
+    ws.editor_app.leave_junior(tab="paint")
+    _run(drv)
+    ws.text.leave_menu()
+    _run(drv)
+    assert ws.run.project.play_sheet.tget(3, 1, 1) == 9 and _tile14(ws) == junior_sign.face("L")
+    ws.home.go_home()
+    _run(drv)
+    saved = SpriteSheet.from_hex(moy_carts.load_sprites(path))
+    assert saved.tget(3, 1, 1) == 9
+    assert bytes(saved.tget(14, k % 8, k // 8) for k in range(64)) == junior_sign.face("A")
 
 @pytest.mark.parametrize("sheet", ["levels", "pics"])
 def test_a_sheet_scrolled_puts_nothing_new(small, sheet):

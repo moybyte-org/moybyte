@@ -122,6 +122,12 @@ class SpriteSheet:
         return (self.TILE == 8 and self.cols == SHEET_COLS
                 and self.rows == SHEET_ROWS and len(self.pix) >= SHEET_W * SHEET_H)
 
+    def copy(self):
+        """A sheet of its own with these pixels."""
+        pix = _mem.buf(self.w * self.h)
+        pix[:] = self.pix
+        return SpriteSheet(self.cols, self.rows, pix, spec=False)
+
     @property
     def count(self):
         return self.cols * self.rows

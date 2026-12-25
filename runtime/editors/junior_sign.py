@@ -4,9 +4,9 @@ use does, the T-Deck's L, a keyboard's Z, a pad's and the touch pad's A. A
 desk's stays A.
 
 The manifest's Junior field names the sheet's tile (`button`). As a run
-starts the tile takes that input's face, in the sheet the run, the Map and
-Paint share. Only a face drawn here is ever changed: a tile the child has
-painted stays theirs.
+starts the tile takes that input's face in a sheet of the run's own, so
+nothing of it is ever saved in the game. Only a face drawn here is changed:
+a tile the child has painted stays theirs.
 """
 
 import layout_base as _lb
@@ -32,21 +32,23 @@ def face(letter):
     return bytes(out)
 
 
-def draw(ws, cart, sheet):
-    """`cart`'s button drawn in `sheet` for the input in use; nothing where
-    its manifest names none or the child painted it."""
+def run_sheet(ws, cart, sheet):
+    """The sheet a run of `cart` draws from: a copy of `sheet`, its button
+    drawn for the input in use, or `sheet` itself where it stands so
+    already, the manifest names none or the child painted it."""
     if _lb.metric_class() == _lb.DESK:
-        return
+        return sheet
     t = ws.with_sd(lambda: junior_of(cart["path"])).get("button") if cart.get("path") else None
     if type(t) is not int or not 0 <= t < sheet.count:
-        return
+        return sheet
     now = bytes([sheet.tget(t, k % 8, k // 8) for k in range(64)])
     if now not in [face(k) for k in _LETTERS]:
-        return
+        return sheet
     key = _ui.game_key("a").upper()
     want = face(key if key in _LETTERS else "A")
-    if now != want:
-        dirty = sheet.dirty                 # the console's own drawing owes no save
-        for k in range(64):
-            sheet.tset(t, k % 8, k // 8, want[k])
-        sheet.dirty = dirty
+    if now == want:
+        return sheet
+    own = sheet.copy()
+    for k in range(64):
+        own.tset(t, k % 8, k // 8, want[k])
+    return own

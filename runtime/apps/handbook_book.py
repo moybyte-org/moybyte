@@ -406,7 +406,7 @@ class _Stage:
     def __init__(self, canvas, sheet, tilemap, flags):
         self.run = self.project = self
         self.canvas = canvas
-        self.sheet = sheet
+        self.sheet = self.play_sheet = sheet
         self.play_map = tilemap
         self.play_flags = flags
 

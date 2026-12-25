@@ -225,7 +225,7 @@ class WorldRun:
 
     def draw_scene(self):
         cv = self.pl.run.canvas
-        sheet = self.pl.run.project.sheet
+        sheet = self.pl.run.project.play_sheet
         q = _ROWS
         if sheet is not None:
             scale = _mw.rows(q, True)
