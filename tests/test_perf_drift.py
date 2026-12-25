@@ -68,11 +68,12 @@ def test_the_entry_passes_and_one_past_the_margin_fails():
         over, tighten = pd.judge(board, at_entry(board))
         assert over == [] and tighten == [], board
     d = at_entry("guition_s3")
-    d["heap sram free"] = -16.15 - 4.0          # the margin: still allowed
+    bound = pd.ALLOWANCE["guition_s3"]["heap sram free"] - 4.0
+    d["heap sram free"] = bound                 # the margin: still allowed
     assert pd.judge("guition_s3", d) == ([], [])
     d["heap sram free"] = -63.0                 # the 2026-12-03 step
     over, _ = pd.judge("guition_s3", d)
-    assert [(n, b, i) for n, _v, b, i in over] == [("heap sram free", -20.15, "#389")]
+    assert [(n, b, i) for n, _v, b, i in over] == [("heap sram free", bound, "#389")]
 
 
 def test_held_more_is_worse_for_a_part_and_the_gc_heap():
@@ -85,11 +86,11 @@ def test_held_more_is_worse_for_a_part_and_the_gc_heap():
 
 def test_a_board_that_gets_better_is_told_to_tighten():
     d = at_entry("p4")
-    d["heap sram free"] = -60.0
+    better = d["heap sram free"] = pd.ALLOWANCE["p4"]["heap sram free"] + 5.0
     d[pd.PSRAM] = pd.ALLOWANCE["p4"][pd.PSRAM] + 10.0     # inside the margin: no word
     over, tighten = pd.judge("p4", d)
     assert over == []
-    assert tighten == [("heap sram free", -60.0, pd.ALLOWANCE["p4"]["heap sram free"])]
+    assert tighten == [("heap sram free", better, pd.ALLOWANCE["p4"]["heap sram free"])]
     assert "heap sram free" in pd.tighten_text("p4", tighten)
 
 

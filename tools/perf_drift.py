@@ -77,52 +77,33 @@ ALLOWANCE = {
               "sram radio": 3.33, "sram usb": 0.0, "sram audio": 4.84,
               "sram display": 0.0, "sram vm": 0.0, "sram kernel": 0.34,
               "sram system": 0.0, "sram unnamed": 18.99},
-    # 9a0df269, 95946ac9, 185f793e, 4c7ab151. Internal SRAM from the start read
-    # with the speaker up on (2026-12-25): a session keeps nothing in it.
+    # Internal SRAM from the start read with the speaker up on (2026-12-25): a
+    # session keeps nothing in it. PSRAM from 4771a81c on (the Waveshare P4
+    # from 142915a6): the session's reading less 31 KiB, so that with the margin
+    # the 49 KiB the cover cache swings its end by fits (f07a0551, 679795b2).
     "cores3": {"before": "aad966de",
                "heap sram free": -0.81, "heap sram largest": 0.0,
-               PSRAM: -731.9, "heap gc held": 512.06,
+               PSRAM: -94.0, "heap gc held": 512.06,
                "sram radio": 0.0, "sram usb": 0.0, "sram audio": 0.0,
                "sram display": 0.0, "sram vm": 0.0, "sram kernel": 0.0,
                "sram system": 0.0, "sram unnamed": 0.68},
-    # 9a0df269 to f223ab96, all but a159c90d's descendants; from a159c90d's
-    # range on the same ~46 KiB lands internal at the session's end. PSRAM and
-    # the largest block from dca295cd on (owner, 2026-12-06): the journey's
-    # password starts the SSH server, which keeps its globals parked
-    # (native/moy_ssh/README.md, Memory) -- 45 KiB PSRAM, the largest block
-    # 60 -> 31 KiB, once; the cover cache swings the end 49 KiB (f07a0551, 679795b2).
     # The gc heap from #386's first-use modules on: the boot's live heap fits
     # the first 1 MiB area, so the session's first app grows the one 512 KiB
     # area the boot grew before, as on the T-Deck and the CoreS3.
     "guition_s3": {"before": "a159c90d",
-                   "heap sram free": -16.15, "heap sram largest": -33.0,
-                   PSRAM: -756.77, "heap gc held": 512.0,
-                   "sram radio": 3.35, "sram display": 0.0, "sram vm": 0.0,
-                   "sram kernel": 0.68, "sram system": 0.0, "sram unnamed": 12.18},
-    # 9a0df269 to 0732ac1c. The largest block from 960824bf on: the NimBLE
-    # pools in PSRAM raised the boot's largest block 160 -> 184 KiB, and the
-    # session's end stayed where it was (50-76 KiB, 64 at d6a3868f). PSRAM
-    # from 1f851a08e on: the mic's state and a theme's slot, sheet and looks
-    # go back when they are done.
-    # The free from 845716cb5 on (#256, owner OK 2026-12-19): SSH is off until
-    # turned on, so the radio's first start falls inside the session, 5 KiB
-    # its first hold and release keep (a second keeps none).
+                   "heap sram free": 0.0, "heap sram largest": -4.0,
+                   PSRAM: -101.0, "heap gc held": 512.06,
+                   "sram radio": 0.0, "sram display": 0.0, "sram vm": 0.0,
+                   "sram kernel": 0.0, "sram system": 0.0, "sram unnamed": 0.3},
     "p4": {"before": None,
-           "heap sram free": -75.28, "heap sram largest": -130.0,
-           PSRAM: -240.0, "heap gc held": 0.01,
-           "sram radio": 8.67, "sram usb": 0.0, "sram audio": 6.2,
-           "sram vm": -0.13, "sram kernel": 0.68, "sram system": 0.0,
-           "sram unnamed": 60.2},
-    # 9a0df269 to 1256099c; PSRAM from a4e45005 on (owner, 2026-12-06): the
-    # SSH server's first start, 46 KiB kept parked, as guition_s3 (f07a0551, 679795b2).
-    # Internal SRAM as cores3's. PSRAM from 1f851a08e on: a radio start that
-    # fails keeps no ring (#257's C6 has no ESP-NOW), a run's end gives back
-    # the rotated compositor's copy
-    # of its game, and the mic and a theme give back what they took; the
-    # cover cache swings the end as on guition_s3.
+           "heap sram free": -1.07, "heap sram largest": 0.0,
+           PSRAM: -93.0, "heap gc held": 0.19,
+           "sram radio": 0.0, "sram usb": 0.0, "sram audio": 0.0,
+           "sram vm": 0.0, "sram kernel": 0.0, "sram system": 0.0,
+           "sram unnamed": 1.08},
     "guition_p4": {"before": None,
                    "heap sram free": -0.71, "heap sram largest": 0.0,
-                   PSRAM: -258.0, "heap gc held": 0.01,
+                   PSRAM: -70.0, "heap gc held": 0.01,
                    "sram radio": 0.0, "sram usb": 0.0, "sram audio": 0.0,
                    "sram display": 0.0, "sram vm": 0.0, "sram kernel": 0.0,
                    "sram system": 0.0, "sram unnamed": 0.92},

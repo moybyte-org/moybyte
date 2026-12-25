@@ -16,10 +16,9 @@ its list and skips. A site whose growth another rule holds is no residue
 PINS = {
     "tdeck": {"moy_kernel_vm_down", "moy_net_alloc", "px_alloc",
               "raw_alloc", "ring_new", "spine_alloc"},
-    "cores3": {"mem_buf", "moy_kernel_vm_down", "moy_net_alloc", "px_alloc",
-               "ring_new", "spine_alloc"},
+    "cores3": {"mem_buf", "moy_kernel_vm_down", "moy_net_alloc", "ring_new"},
     "guition_s3": {"mem_buf", "moy_kernel_vm_down", "moy_net_alloc",
-                   "px_alloc", "raw_alloc", "ring_new", "spine_alloc"},
+                   "raw_alloc", "ring_new"},
     "elecrow_p4": {"ensure", "grow", "mem_buf", "mem_cache", "moy_buf_cache", "moy_buf_new",
                    "moy_font_load", "ring_new", "uit_malloc"},
 }
