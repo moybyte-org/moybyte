@@ -400,3 +400,27 @@ def test_setup_on_the_desk_keeps_make_with_the_kids_desk(tmp_path):
     eng.run(run)
     ui.commit(eng)
     assert ws.kids_desk and sl.setup.order[-2:] == ["kids", "make"]
+
+
+def test_the_kids_desk_deletes_what_the_kid_made_and_no_built_in(tmp_path):
+    """Get Carts, which brings a built-in back, is hidden on the kids desk:
+    Make offers Delete on the kid's own alone, and it asks first."""
+    ws, drv = _ws(tmp_path, "p4")
+    ws.cart_own = "cart-index.json"             # a console whose Get Carts can bring one back
+    quest = next(c for c in ws.carts.all if c["path"].endswith("/moybyte.coin_quest.moy"))
+    mine = ws.carts.dup(quest)
+    assert ws.carts.deletable(quest) and ws.carts.deletable(mine)
+    ws.toggles.set_kids_desk(True)
+    built_in = [c["title"] for c in ws.carts.all if not ws.carts.is_own(c) and ws.carts.deletable(c)]
+    assert built_in == []
+    ws.home.set_home_tab("make")
+    grid, layer = ws.launcher, ws.launcher_layer
+    verbs = {}
+    for i, it in enumerate(grid.items):
+        grid.sel = i
+        verbs[it.get("path")] = layer.zone_verbs()
+    assert "delete" not in verbs[quest["path"]] and "delete" in verbs[mine["path"]]
+    ws.home.select_cart(mine)
+    layer._do_verb("delete")
+    drv.frame(DT)
+    assert ws.confirm.open and any(c["path"] == mine["path"] for c in ws.carts.all), "it asks"

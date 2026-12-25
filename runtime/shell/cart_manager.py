@@ -450,14 +450,16 @@ class CartManager:
         one, or an optional built-in where this console's own release index
         can bring it back (`ws.cart_own`); a core cart never
         (moy_seed.CORE), nor Moy's Jump, the first game played and changed
-        (`STARTER`), which Get Carts alone removes."""
+        (`STARTER`), which Get Carts alone removes. No built-in on the kids
+        desk, which hides Get Carts, the way back."""
         path = cart.get("path") if cart else None
         if not path:
             return False
         name = builtin_name(path)
         if name is None:
             return True
-        return name != STARTER and moy_carts.removable(name) and bool(getattr(self.ws, "cart_own", None))
+        return (name != STARTER and not self.ws.kids_desk and moy_carts.removable(name)
+                and bool(getattr(self.ws, "cart_own", None)))
 
     def put_back(self, titles):
         """The seed carts titled `titles` that a removal took off this store,

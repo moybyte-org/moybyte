@@ -613,6 +613,7 @@ def test_the_shelf_deletes_an_optional_built_in_only_where_its_release_brings_it
 
     class WS:
         cart_own = None
+        kids_desk = False
 
     m = cart_manager.CartManager.__new__(cart_manager.CartManager)
     m.ws = WS()
