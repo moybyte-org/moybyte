@@ -69,18 +69,16 @@ for _part in perf_pass.SRAM_PARTS:
 # Each console's worst drift on 2026-12-03, before its step (its `before`), KiB.
 # A metric the board lacks (an SRAM part it has no driver for) is absent.
 ALLOWANCE = {
-    # 1dac9a8a, 95946ac9, 185f793e, 4c7ab151; aad966de's range held ~46 KiB
-    # more internal SRAM at the session's end on the T-Deck and the CoreS3.
-    "tdeck": {"before": "aad966de",
-              "heap sram free": -27.48, "heap sram largest": -55.0,
-              PSRAM: -829.79, "heap gc held": 512.2,
-              "sram radio": 3.33, "sram usb": 0.0, "sram audio": 4.84,
-              "sram display": 0.0, "sram vm": 0.0, "sram kernel": 0.34,
-              "sram system": 0.0, "sram unnamed": 18.99},
     # Internal SRAM from the start read with the speaker up on (2026-12-25): a
-    # session keeps nothing in it. PSRAM from 4771a81c on (the Waveshare P4
-    # from 142915a6): the session's reading less 31 KiB, so that with the margin
+    # session keeps nothing in it. PSRAM from 4771a81c on (the T-Deck and the
+    # Waveshare P4 from 142915a6): the session's reading less 31 KiB, so that with the margin
     # the 49 KiB the cover cache swings its end by fits (f07a0551, 679795b2).
+    "tdeck": {"before": "aad966de",
+              "heap sram free": -0.47, "heap sram largest": -4.0,
+              PSRAM: -15.0, "heap gc held": 512.13,
+              "sram radio": 0.0, "sram usb": 0.0, "sram audio": 0.0,
+              "sram display": 0.0, "sram vm": 0.0, "sram kernel": 0.0,
+              "sram system": 0.0, "sram unnamed": 0.81},
     "cores3": {"before": "aad966de",
                "heap sram free": -0.81, "heap sram largest": 0.0,
                PSRAM: -94.0, "heap gc held": 512.06,

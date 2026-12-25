@@ -14,8 +14,7 @@ its list and skips. A site whose growth another rule holds is no residue
 
 # From the full pass of 856e0c4b3 (2026-12-20, #456).
 PINS = {
-    "tdeck": {"moy_kernel_vm_down", "moy_net_alloc", "px_alloc",
-              "raw_alloc", "ring_new", "spine_alloc"},
+    "tdeck": {"moy_kernel_vm_down", "moy_net_alloc", "raw_alloc", "ring_new"},
     "cores3": {"mem_buf", "moy_kernel_vm_down", "moy_net_alloc", "ring_new"},
     "guition_s3": {"mem_buf", "moy_kernel_vm_down", "moy_net_alloc",
                    "raw_alloc", "ring_new"},
