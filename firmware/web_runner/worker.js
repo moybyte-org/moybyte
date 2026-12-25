@@ -236,7 +236,7 @@ const GPIO_MS = 33;
 // SCREEN is waiting -- `updateWants` is false on an idle console, so a page
 // nobody is updating from never touches the wire.
 let updatePoll = null, updateWants = null, updateAck = null, updateOff = null;
-// A Zero's WI-FI (wifi_link.py over the board's sealed /wifi), the same shape
+// A board's WI-FI (wifi_link.py over the board's sealed /wifi), the same shape
 // again: asked once a second while a scan, a move or the open panel waits on
 // it, and seldom otherwise. THE MOVE: a join takes the board off the network
 // this page reaches it over, so from its answer until the board's two windows
@@ -2373,7 +2373,7 @@ async function probeLive() {
     }
 }
 
-// Does the serving board manage its Wi-Fi from here (a Zero's /wifi)? One
+// Does the serving board manage its Wi-Fi from here (its /wifi)? One
 // GET before the console exists, which then has that board's station or none.
 async function probeWifi() {
     try {

@@ -13,6 +13,7 @@ none of this (tests/test_staging_closure.py)."""
 import console_copy
 import moy_net
 import moy_sync
+from page_wifi import PageWifi
 from ticks import _ticks_ms, _ticks_diff
 from moy_webhost import WebHost, update_status
 
@@ -171,7 +172,7 @@ def make_webhost(ws, carts_root, autoconnect=None, with_sd=None, port=None):
                    on_paired=lambda: ws.web.on_paired(),
                    on_password=lambda: _ssh_start(ws),
                    update=ConsoleUpdate(ws), system=ConsoleSystem(ws),
-                   official=console_official(ws), task=True)
+                   official=console_official(ws), wifi=console_wifi(ws), task=True)
 
 
 class OwnCopy(console_copy.ConsoleCopy):
@@ -278,6 +279,45 @@ def console_official(ws):
             held=open_guard.held_here)
     except Exception as exc:             # noqa: BLE001 -- the web console serves regardless
         print("official carts unavailable:", exc)
+        return None
+
+
+class ConsoleWifi(PageWifi):
+    """`/wifi` on a console with a screen: its page scans, saves, forgets and
+    moves the console as a Zero's does (page_wifi.py), over the networks its
+    own Wi-Fi panel keeps. The radio is up for as long as the page is served
+    (the "web" hold). A match on the console holds the network it is on."""
+
+    def __init__(self, ws, **kw):
+        import ssh_service
+        PageWifi.__init__(self, None, ssh_service.name(ws),
+                          stranded=lambda: dial_saved(ws.wifi), **kw)
+        self.ws = ws
+
+    def saved(self):
+        return _saved(self.ws.wifi)
+
+    def _write(self, nets):
+        w = self.ws.wifi
+        w._store.save_wifi(nets, w._root)
+
+    def request(self, doc):
+        lk = getattr(self.ws, "link", None)
+        if doc.get("action") == "join" and lk is not None and getattr(lk, "active", False):
+            return False, "a match is on: the console keeps its network"
+        return PageWifi.request(self, doc)
+
+
+def console_wifi(ws):
+    """The webhost's `wifi`: None on a console with no station or store."""
+    w = getattr(ws, "wifi", None)
+    if getattr(w, "_store", None) is None or getattr(w, "_root", None) is None \
+            or not hasattr(moy_net, "wifi_status"):
+        return None
+    try:
+        return ConsoleWifi(ws)
+    except Exception as exc:             # noqa: BLE001 -- the web console serves regardless
+        print("the page's wifi unavailable:", exc)
         return None
 
 

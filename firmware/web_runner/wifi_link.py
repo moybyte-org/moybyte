@@ -1,5 +1,5 @@
-"""The browser's half of a Zero's Wi-Fi: `ws.wifi` on a page a Zero serves,
-over the board's sealed `/wifi` (device/zero_wifi.py has the document and
+"""The browser's half of a board's Wi-Fi: `ws.wifi` on a page a board serves,
+over the board's sealed `/wifi` (device/page_wifi.py has the document and
 the switch).
 
 The console's Wi-Fi panel, the bar's glyph and the Settings row read this
@@ -34,7 +34,7 @@ MOVE_MARGIN_MS = 6000       # past the board's two windows: the move worked
 
 
 class BoardWifi:
-    """`ws.wifi` over the serving Zero's /wifi. `doc` is the probe's answer."""
+    """`ws.wifi` over the serving board's /wifi. `doc` is the probe's answer."""
 
     def __init__(self, doc, log=print):
         self._log = log

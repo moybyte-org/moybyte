@@ -187,15 +187,15 @@ class Asks(IO):
 def board(tmp_path, monkeypatch):
     import json
 
-    import zero_wifi
-    from test_zero_wifi import HOME, RPT, Clock, Radio
+    import page_wifi
+    from test_page_wifi import HOME, RPT, Clock, Radio
     clock = Clock()
-    monkeypatch.setattr(zero_wifi, "ticks_ms", clock)
+    monkeypatch.setattr(page_wifi, "ticks_ms", clock)
     store = tmp_path / "wifi.json"
     store.write_text(json.dumps({"networks": [{"ssid": HOME, "password": "homepw"},
                                               {"ssid": "Work", "password": "workpw"}]}))
     radio = Radio(clock, {HOME: ("homepw", -50), RPT: ("rptpw", -70)}, on=HOME)
-    w = zero_wifi.ZeroWifi(str(store), "pocket-zero", radio=radio, join_ms=4000,
+    w = page_wifi.PageWifi(str(store), "pocket-zero", radio=radio, join_ms=4000,
                            back_ms=4000, leave_ms=500)
     ws = zero_shell.Console(str(tmp_path / "carts"), "Pocket Zero", type("Web", (), {"wifi": w}))
     io = Asks()
@@ -237,7 +237,7 @@ def test_wifi_shows_the_boards_station_its_scan_and_its_saved_networks(board):
 
 
 def test_wifi_forget_keeps_the_network_in_use(board):
-    """Forgetting never leaves the network (ZeroWifi's forget), but the one in
+    """Forgetting never leaves the network (PageWifi's forget), but the one in
     use is refused: the board's next boot would not find it."""
     door, io, w, radio, clock = board
     assert wifi(door, w, clock, "forget", "Home") == 1

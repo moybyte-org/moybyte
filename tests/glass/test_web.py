@@ -1843,7 +1843,7 @@ def _wifi_put_back(zero, on, secs=90):
     """`zero` back as the Wi-Fi check found it, whatever a move left: its
     wifi.json as it was before the module (the saved networks and their
     order, the first the one it prefers) and its station on `on`, joined
-    through the board's own backend (zero_wifi.ZeroWifi's `join`, stepped
+    through the board's own backend (page_wifi.PageWifi's `join`, stepped
     here with the host's loop stopped). A check after this one then starts
     on the network the bench serves it on, not a repeater a failed move left
     it on. Prints no password."""
@@ -1946,7 +1946,7 @@ def _manage_and_move(zero, tmp_path, look, on, saved, secrets, heard):
 
     # The moves: to the strongest other saved network, where it and the one
     # the board is on are both heard at MOVE_RSSI or better. It is unsaved
-    # first through the same backend (ZeroWifi's forget), so the panel asks
+    # first through the same backend (PageWifi's forget), so the panel asks
     # its password.
     others = sorted((s for s in saved if s != on and s in look["p"]["nets"]
                      and heard.get(s, -999) >= MOVE_RSSI), key=lambda s: -heard[s])

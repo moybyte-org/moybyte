@@ -577,10 +577,11 @@ nor those docs will warn you about:
   the unsynced-work warning, because board mode keeps no local store. First
   reason wins, so an update nobody needs warning about cannot later be
   re-reported as a loss.
-- **A page a Zero serves manages that board's Wi-Fi** (2026-11-25): its
+- **A page a board serves manages that board's Wi-Fi** (2026-11-25): its
   `ws.wifi` is the board's (`wifi_link.BoardWifi` over the sealed `/wifi`,
-  `device/zero_wifi.py`), probed before boot, so the bar, the Settings row and
-  the one Wi-Fi panel are the board's; anywhere else the page has none (#324).
+  `device/page_wifi.py`), probed before boot, so the bar, the Settings row and
+  the one Wi-Fi panel are the board's, a console's with a screen over the
+  store its own panel keeps (`console_webhost.ConsoleWifi`); anywhere else the page has none (#324).
   What bites: a join MOVES the board off the network the page reaches it
   over, so Settings asks first (`switch_says`), and from the board's answer
   the worker holds the sync's give-up through the board's two windows

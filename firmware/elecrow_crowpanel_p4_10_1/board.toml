@@ -725,9 +725,10 @@ the companion C6's updater, which a board without the radio does not stage."""
 
 
 [[modules.device.group]]
-files = ["moy_webhost.py", "console_webhost.py"]
+files = ["moy_webhost.py", "console_webhost.py", "page_wifi.py"]
 why = """
 STAGE 6. The web console's Settings contract over the kernel's webhost
 (native/moy_net/moy_webhost.c: the listener, the baked bundle, the store's
 pulls and the sync apply, polled with no Python), and the routes the console
-answers (console_webhost.py): PLAY ON DEVICE and the firmware hand-off."""
+answers (console_webhost.py): PLAY ON DEVICE, the firmware hand-off and the
+Wi-Fi the console is on (page_wifi.py)."""

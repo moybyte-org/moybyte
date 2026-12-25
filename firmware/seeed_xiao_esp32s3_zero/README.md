@@ -412,7 +412,7 @@ then on the name is the mDNS label and the password is how a browser pairs.
 Once it serves, the page is where its networks are managed: the console's
 own Wi-Fi panel, the bar's glyph and the Settings row are this board's
 (`firmware/web_runner/wifi_link.py` over its sealed `/wifi`,
-`device/zero_wifi.py`; both Zeros). The page lists the saved networks by
+`device/page_wifi.py`; both Zeros). The page lists the saved networks by
 name only (a password never leaves the board), scans by asking and polling,
 and saves or forgets one without leaving the network it is on. Choosing
 another network MOVES the board, and the page reaches it over the one it
@@ -499,7 +499,7 @@ answer is its URL.
   while the board serves, so the server rides them
   (`runtime/system/ssh_service.py`).
 - **`wifi` is the page's Wi-Fi panel over SSH**: the door serves it over
-  the panel's backend (`device/zero_wifi.py`): the station, a scan and the
+  the panel's backend (`device/page_wifi.py`): the station, a scan and the
   saved networks; `join` moves the board as the panel does, its way back
   included, and asks first (`-y` says yes), since the session ends with the
   move; `forget` refuses the network in use, which the next boot would not

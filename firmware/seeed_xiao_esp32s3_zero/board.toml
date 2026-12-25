@@ -195,7 +195,7 @@ freeze it whole because they all construct an InputState. This board never
 does -- its inputs arrive as HTTP requests."""
 
 [[modules.device.group]]
-files = ["zero_host.py", "zero_setup.py", "zero_shell.py", "zero_improv.py", "zero_wifi.py", "zero_button.py"]
+files = ["zero_host.py", "zero_setup.py", "zero_shell.py", "zero_improv.py", "page_wifi.py", "zero_button.py"]
 why = """
 The Zero's own six: the store host main.py serves, its first-boot setup
 access point, its first setup over the cable (Improv), its terminal, the

@@ -23,9 +23,9 @@ console behind it:
     GET  /official  where a list, install or removal of the carts of    [sealed]
     POST /official  its shelves stands, and asking for one (every board:
                     `web_addon.OfficialCarts`, `console_official`)       [sealed]
-    GET  /wifi      a Zero's network, its saved networks by name and a  [sealed]
+    GET  /wifi      the board's network, its saved networks by name and a  [sealed]
     POST /wifi      scan; saving, forgetting or moving to one
-                    (`zero_wifi.ZeroWifi`, a host built with `wifi`)
+                    (`page_wifi.PageWifi`, a host built with `wifi`)
     GET  /console.json  the console's portable Settings and its badges  [sealed]
     POST /sync      a batch for the system root, merged into them       [sealed]
 
@@ -735,7 +735,7 @@ class WebHost:
         return http_response(200 if ok else 409, o.answer(ok, msg))
 
     def _wifi(self, body):
-        """A Zero's Wi-Fi (zero_wifi.ZeroWifi); `body` is None on the GET.
+        """The board's Wi-Fi (page_wifi.PageWifi); `body` is None on the GET.
         A POST only asks, and is answered with the document; the scan and a
         switch are the poll's slices."""
         w = self.wifi
