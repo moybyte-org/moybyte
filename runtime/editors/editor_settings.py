@@ -25,6 +25,7 @@ s = ui.state(
     missing="", broken="", broken_title="", broken_do="", fixable=False, title="", nfiles="",
     file_rows=ui.model(key="name", name="", label="", word="", icon=""),
     files_msg="",
+    from_junior=False,          # a cart Junior was left for, on a handheld
     asking=ui.enum("none", "meta", "newf", init="none"),
     f_title="", f_author="", f_name="", new_sub="", ask_msg="",
 )
@@ -145,6 +146,11 @@ ui.hook("set_k", set_k, takes="row")
 ui.hook("typed", typed)
 ui.hook("open_name", open_name, takes="arg")
 ui.hook("say", say, takes="arg")
+def to_junior():
+    uitree_app.env().ws.editor_app.to_junior()
+
+
+ui.action("to_junior", "Back to Junior", to_junior)
 ui.action("files", "Files", files)
 ui.action("open_file", "Open", open_file, takes="row")
 ui.action("cart_info", "Cart info", cart_info)
@@ -181,6 +187,7 @@ def cards_page():
                 "cycle": lambda: ui.seg("{.label}", ".k", text="{.names}", look="cycle", on="set_k"),
                 "pics": lambda: ui.seg("{.label}", ".k", text="{.pics}", look="pictures", on="set_k")})
         with ui.group("This project", shown="!broken"):
+            ui.link("to_junior", "", shown="from_junior")
             ui.link("cart_info", "{title}")
             ui.link("files", "{nfiles}")
         _meta()

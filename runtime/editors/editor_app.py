@@ -467,8 +467,8 @@ class EditorApp:
         "grown") in any session Junior can take it."""
         path = self._path()
         return (path is not None and not self.junior and self.theme is None
-                and (path in self._full or (self._junior_takes()
-                                            and self._editor_field(path) == "grown")))
+                and (path in self._full or self._editor_field(path) == "grown")
+                and self._junior_takes())
 
     def junior_band(self):
         """The full Editor's band on a cart Junior was left for (this
@@ -484,6 +484,25 @@ class EditorApp:
         import junior_rules
         bad = junior_rules.unreadable(be.program)
         return (bad is None, bad)
+
+    @staticmethod
+    def junior_off(bad):
+        """Why Back to Junior is off: `bad`, the block it has no tile for."""
+        import blocks_catalog
+        t = bad.get("t") if isinstance(bad, dict) else None
+        word = blocks_catalog.block_label({}, bad).split("{")[0].strip() if t else "a block"
+        return "\"%s\" has no tile in Junior." % word
+
+    def to_junior(self):
+        """The handheld's Back to Junior, on the bar and the Config tab:
+        Junior, or the block it has no tile for shown on the Blocks tab."""
+        band = self.junior_band()
+        if band is None or self.back_to_junior():
+            return
+        self.set_tab("blocks")
+        self.select_block(band[1])
+        self.ws.notices.notice("Back to Junior is off", self.junior_off(band[1]), "blocks")
+        self.ws.mark_dirty()
 
     def back_to_junior(self):
         """Back to Junior: the manifest asks for it again and Junior opens,
@@ -1020,11 +1039,14 @@ class EditorApp:
         if tab == "grow":
             self.grow_junior()
             return True
+        if tab == "to_junior":
+            self.to_junior()
+            return True
         if tab == "help":
             return self.help()
         self.zone_opened = tab in _OPENS
         if tab == "cards":
-            ws.text.open_menu()
+            ws.text.set_menu_view("cards")
         elif tab == "code" and self.tab == "code" and ws.menu_view == "code":
             ws.code_layer.open_scripts()   # the tab tapped again: the cart's scripts
         elif tab == "code":
@@ -1163,6 +1185,7 @@ class EditorApp:
         got["restart_owed"] = self.restart_owed
         desk = self._desk()
         got["desk"] = desk is not None
+        got["from_junior"] = desk is None and self.junior_band_shown()
         if desk is not None:
             junior = self.junior and desk.junior is not None
             got["junior"] = self.junior

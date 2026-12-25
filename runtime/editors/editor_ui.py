@@ -2,7 +2,8 @@
 (`tools lend="bar"`, replayed into the bar's zone by
 `uitree_editor.BarZone`), one lender shown at a time. On a handheld: the
 cart's tabs, undo, redo and Play, Restart and Stop in Play's place while a
-playtest runs (its Help, the Handbook on the tab's page, is the system
+playtest runs, and before the tabs the way back to Editor Junior on a cart
+it was left for (its Help, the Handbook on the tab's page, is the system
 menu's HANDBOOK row: the bar has no room for it); in theme mode, Done, the
 theme's name, undo and redo. On the desk: the cart's workspaces in their
 place, Help, Restart marked while an edit waits for it; in theme mode, undo and redo (the desk's Done is its
@@ -43,6 +44,7 @@ s = ui.state(
     has_blocks=True, has_code=True, has_paint=True, has_map=True, has_scene=True,
     has_music=True,
     can_undo=False, can_redo=False, playing=False,
+    from_junior=False,          # a cart Junior was left for: the way back to it
     desk=False, space=ui.enum(*KEYS, init="settings"),
     junior=False, words_on=False,
     has_space_settings=True, has_space_blocks=True, has_space_code=True, has_space_art=True,
@@ -100,6 +102,10 @@ def help_():
     _host[0].open_zone_tab("help")
 
 
+def to_junior():
+    _host[0].open_zone_tab("to_junior")
+
+
 def theme_done():
     h = _host[0]
     h.ws.defer(h.close_theme)
@@ -114,6 +120,7 @@ ui.action("restart", "Restart", restart)
 ui.action("stop", "Stop", stop)
 ui.action("help", "Help", help_, hint="")
 ui.action("theme_done", "Done", theme_done)
+ui.action("to_junior", "Back to Junior", to_junior)
 
 
 def words():
@@ -132,6 +139,7 @@ ui.action("grow", "Grow", grow)
 def head():
     with ui.page("Editor"):
         with ui.tools("head", lend="bar", shown="!theme && !desk"):
+            ui.button("to_junior", icon="back", alone=True, shown="from_junior")
             ui.tabs("tab", "TABS", icons="TAB_ICONS", on="open_tab",
                     offered={"blocks": "has_blocks", "code": "has_code", "paint": "has_paint",
                              "map": "has_map", "scene": "has_scene", "music": "has_music"})
