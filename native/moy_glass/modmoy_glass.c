@@ -1161,6 +1161,7 @@ typedef struct {
 #include "moy_play.h"
 #else
 void moy_play_front_ops(const moy_front_ops_t *ops);
+bool moy_play_front_back(void);
 #endif
 #pragma weak moy_play_front_ops
 #pragma weak moy_play_front_back
