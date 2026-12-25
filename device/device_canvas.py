@@ -1335,7 +1335,11 @@ class DeviceCanvas:
     def _col(self, c):
         # Resolve a draw index to RGB565 through the pal remap, so cls/pix/line/rect/
         # circ/circb/rectb all honour pal() for free; 64.. is the shell's block.
-        c &= _CMASK[0]
+        # A cart's fraction truncates, as the C gates and the Lua tier take it.
+        try:
+            c &= _CMASK[0]
+        except TypeError:
+            c = int(c) & _CMASK[0]
         if c < 64:
             return self._wire[self._pal_map[c]]
         return _BLOCK[c - 64]
