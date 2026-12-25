@@ -1073,3 +1073,40 @@ def test_a_scrolls_frames_ask_nothing_and_the_frame_after_asks(wide):
     L.take(("level", 1))
     _run(drv)
     assert L.junior.level == 1 and L.junior.pick is None
+
+
+def test_a_keys_glide_asks_once_and_back_during_it_is_heard(wide):
+    ws, drv = wide
+    L, _m = _map(ws, drv)
+    L.take(("levels",))
+    _run(drv, 20)
+    _keys(drv, "down")
+    _run(drv, 20)
+    n, sync = [], L._sync
+    L._sync = lambda: (n.append(1), sync())
+    drv.press("down")
+    moved = 0
+    for _k in range(20):
+        drv.frame(DT)
+        moved += L._host.moved and L.page._ui.box("p7/take") is not None
+    assert moved > 6 and len(n) <= 3, "a glide's frames ask nothing: %d of %d" % (len(n), moved)
+    drv.press("up")
+    drv.frame(DT)
+    drv.frame(DT)
+    drv.press("b")
+    drv.frame(DT)
+    drv.frame(DT)
+    assert L.junior.pick is None and L._shown[6] == ("view", "map"), "back is shown at once"
+
+
+def test_a_keys_step_to_another_strip_is_drawn(wide):
+    """The mark is on the strip the keys came to with no other frame."""
+    ws, drv = wide
+    L = ws.junior_layer
+    seen, draw = [], L.draw_strip
+    L.draw_strip = lambda cv, x, y, w, h, rid, ver: (seen.append((L._focus(), dict(L._at))), draw(cv, x, y, w, h, rid, ver))
+    for key in ("down", "down", "right", "down", "up"):
+        drv.press(key)
+        for _k in range(12):
+            drv.frame(DT)
+        assert seen[-1] == (L._focus(), dict(L._at)), key

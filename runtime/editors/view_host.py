@@ -198,9 +198,10 @@ class PageHost:
         coords (None before it drew)."""
         return None if self.page is None else self.page.rect_of(key)
 
-    def _scrolled(self):
-        """Whether the frame begun only moves the last one, so the page is
-        not asked what it shows: the frame after the scroll asks."""
+    def _behind(self):
+        """Whether the page stands elsewhere than at its last _sync. With
+        OWN_GROUND a frame that only scrolls runs no _sync, the one after
+        it does, and a page left behind is owed a frame."""
         return False
 
     def push(self, vals):
@@ -226,7 +227,7 @@ class PageHost:
         # a desk's pane the keys are not in shows no focus
         away = d is not None and d.tab_of(d.focused()[0]) != self.tab
         self._host.begin(cv, th, r, lay.desk, False, away)
-        late = self._scrolled()
+        late = self.OWN_GROUND and self._host.moved and not self._behind()
         if not late:
             self._sync()
         due = self._due
@@ -235,7 +236,7 @@ class PageHost:
             self.run(due)
         pg.paint(dt, cv, th, r, lay.desk)
         self._host.end()
-        if late or not self._host.still():
+        if late or self._behind() or not self._host.still():
             ws.request_frame()
 
     def at_top(self):

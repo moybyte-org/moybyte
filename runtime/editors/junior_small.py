@@ -471,6 +471,7 @@ class Small(PageHost, Layer):
         self._owed = []             # the pictures the next sync puts
         self._puts = 0              # and how many ever were
         self._hand = None           # the target the hint's hand is on
+        self._synced = None         # where the page stood at the last _sync
         self._ver = 0
         self._tried = 0             # the edits the last Play had
         self._due_focus = None      # the stop the page just made starts on
@@ -545,14 +546,17 @@ class Small(PageHost, Layer):
             elif getattr(s, k) != v:
                 setattr(s, k, v)
 
-    def _scrolled(self):
-        """A finger's drag or its fling; the keys' steps move marks the
-        page's canvases draw."""
-        return self._host.moved and not self.junior.keys
+    def _behind(self):
+        return self._synced != self._stands()
+
+    def _stands(self):
+        j = self.junior
+        return j.pick, self.sheet_, j.tab, j.level, j.edits, j.keys and self.page.focus_key
 
     def _sync(self):
         ws = self.ws
         j = self.junior_view()
+        self._synced = self._stands()
         th = ws.theme_colors
         j._targets = []
         self._ss = None
