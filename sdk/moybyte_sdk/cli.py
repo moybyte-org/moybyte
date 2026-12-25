@@ -734,9 +734,8 @@ def check_cart(cart):
 # What keeps a game off the kernel's front, by the rule's clause
 # (native/moy_play/moy_play.h, THE NATIVE GAME IN FRONT and the rule above it).
 FRONT_WHY = {
-    "permission": 'a permission outside graphics, input, audio, multiplayer, and, for a '
-                  'native or compiled game, full_access and "files:<folder>"',
-    "import": "it imports a row the Python console serves",
+    "permission": 'it asks for the permission "%s", which the console serves in that frame',
+    "import": "it takes %s, which the Python console serves",
     "type": 'its "type" is not "game"',
     "runtime": "its runtime has no VM-free run",
 }
@@ -766,9 +765,11 @@ def front_warnings(man, cart):
             return out
         if v is None or v[1] or v[2] == "native":
             continue
+        why, _, name = v[2].partition(" ")
+        text = FRONT_WHY.get(why, why)
         out.append("the %s module plays through the console's Python frame, not the "
                    "kernel's front, which costs it frame time on a board: %s (%s)"
-                   % (tier or v[0], FRONT_WHY.get(v[2], v[2]), v[2]))
+                   % (tier or v[0], text % name if "%s" in text else text, why))
     return out
 
 

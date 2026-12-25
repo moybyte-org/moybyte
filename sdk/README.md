@@ -229,12 +229,14 @@ cart in C (`"runtime": "wasm"`, a game or a wallpaper) includes one header,
   console's Python frame, which costs it frame time on a board. The rule is
   `moy_play.h`'s, and what keeps a game out is what it declares: a
   `"type"` other than `"game"`; a permission outside `graphics`, `input`,
-  `audio`, `multiplayer`, `full_access` and `"files:<folder>"`; an
-  extension the Python console serves (`moybyte.scenes`, `moybyte.images`,
+  `audio`, `multiplayer`, `full_access` and `"files:<folder>"` (a native
+  module's game may ask for any but `launch`, `front`, `appearance`,
+  `console` and `autostart`); an extension the Python console serves (`moybyte.scenes`, `moybyte.images`,
   `moybyte.prefs`, `moybyte.world`); or, for a game declaring `moybyte.app`, a row it
   imports that the Python console serves. `check` runs the console's own
   rule over each module the cart runs and warns where one misses the front,
-  naming the clause.
+  naming the clause and the permission or import; a console says the same
+  in its log as the game starts.
 - An official compiled cart carries its source alone: the release builds it
   (`tools/web_pack.py`'s `built_seed`, the same source and pinned toolchains
   building the same bytes). `system_carts/moybyte.sakura_c.moy` is one.

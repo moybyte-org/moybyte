@@ -10,6 +10,15 @@
 
 static const char *const NATIVE_PERMS[] = { "graphics", "input", "audio", "multiplayer" };
 
+// What a native game may hold besides (rule 3 has why, and what is left out):
+// every row each one opens answers in C on the game's own thread, and what is
+// left for the VM runs at the frame's tail (moy_evq.h, THE VM'S WAKE).
+// tests/test_vm_free_census.py holds the list to native/os_calls.json.
+static const char *const ELF_PERMS[] = {
+    "files", "prefs", "clipboard", "notifications", "alarms", "network", "http",
+    "pins", "mic", "lora", "ble", "usb", "midi", "camera", "media", "media:url", "leds",
+};
+
 static const char *const WHY[MOY_PLAY_WHY_COUNT] = {
     "free", "broken", "runtime", "absent", "type", "permission", "import", "native",
 };
@@ -57,17 +66,16 @@ static bool str_is(moy_cat_json_t f, const char *s) {
     return is_str(f) && moy_json_str_is(f.v, f.e, s, strlen(s));
 }
 
-static bool native_perm(const char *v, const char *e) {
-    if (*v != '"') {
-        return false;
-    }
-    for (size_t i = 0; i < sizeof(NATIVE_PERMS) / sizeof(NATIVE_PERMS[0]); i++) {
-        if (moy_json_str_is(v, e, NATIVE_PERMS[i], strlen(NATIVE_PERMS[i]))) {
+static bool perm_in(const char *v, const char *e, const char *const *set, size_t n) {
+    for (size_t i = 0; *v == '"' && i < n; i++) {
+        if (moy_json_str_is(v, e, set[i], strlen(set[i]))) {
             return true;
         }
     }
     return false;
 }
+
+#define PERM_IN(v, e, set) perm_in(v, e, set, sizeof(set) / sizeof(set[0]))
 
 // A permission a compiled or native game holds with no VM: `full_access`,
 // which every native cart asks for (the SDK's check refuses one without it)
@@ -93,7 +101,7 @@ static bool role_perm(const char *v, const char *e) {
     return moy_app_role_of(p, colon != NULL ? (size_t)(colon - p) : n) >= 0;
 }
 
-// A device lease a compiled app may hold VM-free: the kernel's device table
+// A device lease a native game or a compiled app may hold: the kernel's device table
 // (native/moy_kernel/moy_dev.h) serves every lease kind on the program's own
 // task and takes it without MOY_LEASE_VM. What keeps the VM for a lease is
 // one a VM process holds at the launch (moy_play_stop.c's verdict), never the
@@ -207,6 +215,9 @@ static bool has_chips(moy_cat_json_t f) {
 
 static uint8_t verdict(const char *path, const moy_cat_entry_t *e, uint32_t flags, char *imp,
                        size_t cap) {
+    if (cap) {
+        imp[0] = 0;
+    }
     if (e->broken != NULL) {
         return MOY_PLAY_WHY_BROKEN;
     }
@@ -249,8 +260,9 @@ static uint8_t verdict(const char *path, const moy_cat_entry_t *e, uint32_t flag
         return MOY_PLAY_WHY_TYPE;
     }
     // 3: the native set, or none at all; for a native or compiled game also
-    // `full_access` and a folder grant; for a compiled app also the permissions of roles and device
-    // leases, whose rows it imports decide.
+    // `full_access` and a folder grant; for a native game also ELF_PERMS and a
+    // device lease; for a compiled app also the permissions of roles and
+    // device leases, whose rows it imports decide.
     if (e->permissions.v != NULL) {
         if (*e->permissions.v != '[') {
             return MOY_PLAY_WHY_PERM;
@@ -259,8 +271,12 @@ static uint8_t verdict(const char *path, const moy_cat_entry_t *e, uint32_t flag
         const char *k, *ke, *v, *ve;
         moy_json_iter(&it, e->permissions.v, e->permissions.e);
         while (moy_json_next(&it, &k, &ke, &v, &ve)) {
-            if (!native_perm(v, ve) && !((elf || wasm) && module_perm(v, ve))
+            if (!PERM_IN(v, ve, NATIVE_PERMS) && !((elf || wasm) && module_perm(v, ve))
+                && !(elf && (PERM_IN(v, ve, ELF_PERMS) || lease_perm(v, ve)))
                 && !(app && (role_perm(v, ve) || lease_perm(v, ve)))) {
+                if (*v == '"' && moy_json_strlen(v, ve) < cap) {
+                    imp[moy_json_str(v, ve, imp)] = 0;
+                }
                 return MOY_PLAY_WHY_PERM;
             }
         }
@@ -291,8 +307,8 @@ bool moy_play_vm_free(const moy_cat_entry_t *e, uint8_t *why) {
 }
 
 bool moy_play_vm_free_as(const char *path, const moy_cat_entry_t *e, uint32_t flags,
-                         uint8_t *why) {
-    uint8_t w = verdict(path, e, flags, NULL, 0);
+                         uint8_t *why, char *name, size_t cap) {
+    uint8_t w = verdict(path, e, flags, name, cap);
     if (why != NULL) {
         *why = w;
     }
@@ -323,10 +339,8 @@ int moy_play_census_line_at(const char *path, const moy_cat_entry_t *e, char *ou
         snprintf(rt, sizeof(rt), "?");
     }
     uint8_t why = 0;
-    char imp[64];
-    bool free_ = moy_play_vm_free_at(path, e, &why, imp, sizeof(imp));
-    if (why == MOY_PLAY_WHY_IMPORT && imp[0]) {
-        return snprintf(out, n, "%s vm import %s", rt, imp);
-    }
-    return snprintf(out, n, "%s %s %s", rt, free_ ? "free" : "vm", moy_play_why_name(why));
+    char name[64];
+    bool free_ = moy_play_vm_free_at(path, e, &why, name, sizeof(name));
+    return snprintf(out, n, "%s %s %s%s%s", rt, free_ ? "free" : "vm", moy_play_why_name(why),
+                    name[0] ? " " : "", name);
 }

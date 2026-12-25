@@ -2232,9 +2232,14 @@ class Player(PlayerDiag):
             # after (a native or WASI app's frame words carry it instead).
             lay = self._layout_args() if self._app_id is not None else None
             ns["_moy_layout"] = lay
-            if runtime == "wasm" and APP_EXT in ((ws.cart or {}).get("extensions") or ()):
+            if (runtime in ("wasm", "elf")
+                    and APP_EXT in ((ws.cart or {}).get("extensions") or ())):
                 # A compiled app hears its window events as messages.
                 _moybyte._compiled_events(ns, self.pid)
+            elif runtime == "elf" and self.pid:
+                # A native run's queue carries its permissions, which its
+                # `moy_notify` and `moy_at` are checked against.
+                _moybyte.own_queue(self.pid)
             elif runtime == "lua" and self.pid:
                 # A Lua run's `moybyte` wakes are the kernel's under its
                 # process, which its run serves as each of its frames starts
