@@ -46,8 +46,8 @@ runs (2026-11-26) and two drove one T-Deck at once (2026-11-28). A refusal
 is someone else's session: wait for it, or work on another board.
 
 **A new partition table formats the store**, Wi-Fi included. Provision the
-bench network from `MOYBYTE_BENCH_WIFI` (a `wifi.json`, kept outside the tree;
-the Zero suite's Improv test joins with it), never by reading a password out
+home network from `MOYBYTE_BENCH_WIFI` (a `wifi.json`, kept outside the tree),
+never by reading a password out
 of this machine's network manager or printing one.
 
 ## The loop
@@ -183,8 +183,10 @@ console in the same pass the PAIR STAGE follows every suite:
 first of `board_pass.PAIR_CONSOLES` in the pass, the T-Deck where it is
 there), one Zero at a time, a row each (`xiao_zero+tdeck`): a match against
 it from the page, a file beamed each way and a cart from the page, and Moy
-Mesh's direct messages over LoRa (the XIAO, with a T-Deck); export `MOYBYTE_BENCH_WIFI` (a wifi.json of the bench network) for
-the Improv join, which the suite otherwise skips. The
+Mesh's direct messages over LoRa (the XIAO, with a T-Deck). The Improv
+join uses the network the Zero is on, by the password the Zero holds;
+`MOYBYTE_BENCH_WIFI` names another, for a board that knows none. No password
+and no network's name is printed (`tests/glass_secrets.py`). The
 `board-pass` agent (`.claude/agents/board-pass.md`) runs it and reports the
 table and the perf blocks.
 
