@@ -28,6 +28,7 @@ void ps1_script_run(void);
 int32_t ps1_script_btn(int32_t b, int32_t player);
 int64_t ps1_now(void);
 void ps1_waited(int64_t since);
+void ps1_script_took(void);
 #undef moy_btn
 #define moy_btn ps1_script_btn
 #define retro_run ps1_script_run
@@ -82,6 +83,17 @@ static void unmap(void *ptr, size_t size, enum psxMapTag tag) {
     free(((void **)ptr)[-1]);
 }
 
+#ifndef __wasm__
+// What the console could give beyond what the manifest states this module takes
+// (runtime/system/cart_modules.py's `heap`), in bytes; 0 where it does not say.
+static size_t beyond(void) {
+    char s[12];
+    int32_t n = moy_cfg("room_kib", 8, s, sizeof s - 1);
+    s[n > 0 && n < (int32_t)sizeof s ? n : 0] = 0;
+    return (size_t)atoi(s) * 1024u;
+}
+#endif
+
 // -- the recompiler's code: one code mapping (moy_umode.h, THE CODE) ----------
 #ifdef RV32REC
 #include <strings.h>
@@ -92,15 +104,6 @@ static void unmap(void *ptr, size_t size, enum psxMapTag tag) {
 
 static void *g_code_map;
 static size_t g_code_len;
-
-// What the console could give beyond what the manifest states this module takes
-// (runtime/system/cart_modules.py's `heap`), in bytes; 0 where it does not say.
-static size_t beyond(void) {
-    char s[12];
-    int32_t n = moy_cfg("room_kib", 8, s, sizeof s - 1);
-    s[n > 0 && n < (int32_t)sizeof s ? n : 0] = 0;
-    return (size_t)atoi(s) * 1024u;
-}
 
 // Whether the console keeps the vector unit for this module's threads
 // (runtime/run/elf_run.py): the recompiler then makes the GTE's RTPS and RTPT
@@ -316,14 +319,16 @@ static void stretch(uint16_t *screen) {
 // draws them (gpulib's gpu_async.c), on a chip's other core, while the
 // emulator runs on: a frame's picture is a command in that queue too (the
 // core's pl_vout_async), so the thread converts it out of video memory in
-// its place among the drawing, into a screen and in one pass (picture). The emulator waits for the thread only where the core
-// does: a read of video memory, a full queue, a third picture asked for
-// with two still to draw.
+// its place among the drawing, in one pass (picture). The emulator waits for
+// the thread only where the core does: a read of video memory, a full queue,
+// a third picture asked for with two still to draw.
 //
-// The thread writes a screen of its own of three and trades it, whole, for
-// the one that waits; an update trades that for the one draw() shows, so a
-// picture is shown when it is drawn, an update or two after its frame was
-// emulated, and neither waits for the other's.
+// The thread writes one of two pictures and gives it whole; an update takes
+// the newest for the one draw() shows, so a picture is shown when it is
+// drawn, an update or two after its frame was emulated. A picture given to
+// the console is its to read until the present returns, before the next
+// update: the thread writes the other, over one no update took if need be,
+// and neither waits for the other.
 //
 // The core's waits are condition variables, which the SDK has none of: each
 // is a mutex held empty that the one signal for the one waiter gives (its
@@ -445,11 +450,29 @@ void scond_signal(struct scond *c) {
     }
 }
 
-static uint16_t g_more[2][W * H];
-static uint16_t *g_work = g_more[0];    // the thread's
-static uint16_t *g_next = g_more[1];    // the newest whole picture, where g_fresh says so
-static pthread_mutex_t g_fresh_lock = PTHREAD_MUTEX_INITIALIZER;    // g_next, g_fresh
-static int g_fresh;
+// THE GAME'S OWN SIZE. Where the console scales a frame larger than the
+// screen onto the glass by itself (`wide_frames`, runtime/run/elf_run.py), a
+// picture keeps the size the game gave it, up to WIDE_W x WIDE_H, and is
+// scaled once; its memory, room the console has beyond what the manifest
+// states, is taken as the first of its size comes. The screen's own size is
+// made of it only under a save's notice, or where the console turns out to
+// take none.
+#define WIDE_W 640
+#define WIDE_H 256
+
+static uint16_t g_second[W * H];
+static struct shot {
+    uint16_t *px, *screen;              // the picture's words, and W x H of its own
+    int w, h;
+    void *own;                          // px's block where it is larger than the screen
+    size_t room;                        // ...and its words
+} g_shot[2] = {{g_first, g_first, W, H, NULL, W * H}, {g_second, g_second, W, H, NULL, W * H}};
+static struct shot *g_work = g_shot;    // the thread's, and g_busy says whether it writes it
+static pthread_mutex_t g_fresh_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct shot *g_busy, *g_fresh, *g_lent;  // under it: written, whole and not taken, the console's
+static struct shot *g_show = g_shot;    // the last one taken
+static int g_wide;
+static int g_stands;                    // the glass has g_show, with nothing drawn over it
 static const uint8_t *g_vout;           // the core's buffer, once video() was given it
 static void (*g_set_mode)(int w, int h, int raw_w, int raw_h, int bpp);
 static void (*g_core_flip)(const void *vram, int vram_offset, int bgr24, int x, int y, int w, int h, int dims_changed);
@@ -457,12 +480,32 @@ static const struct pl_vout_frame *g_asked;     // the picture the thread is at
 
 typedef uint32_t __attribute__((may_alias)) pair_t;     // two pixels
 
-// A 15-bit picture out of video memory into `screen`: the pixels the core's
-// conversion and stretch() give, each read and written once, and a row the
-// screen does not show never read. 0, and nothing written: a picture that
-// goes on past video memory's right edge, or is of another kind.
-static int picture(uint16_t *screen, const struct pl_vout_frame *f, const uint8_t *vram, int offset, int bgr24,
-                   int x, int y, int w, int h) {
+// Whether `s` holds `n` words, taken now where it does not. With no memory
+// for them every picture from here on is the screen's size.
+static int shot_room(struct shot *s, size_t n) {
+    if (n <= s->room) {
+        return 1;
+    }
+    free(s->own);
+    s->px = s->screen;
+    s->room = W * H;
+    s->own = calloc(n + 32u, sizeof *s->px);
+    if (s->own == NULL) {
+        __atomic_store_n(&g_wide, 0, __ATOMIC_RELAXED);
+        return 0;
+    }
+    s->px = (uint16_t *)(((uintptr_t)s->own + 63u) & ~(uintptr_t)63u);      // the console copies whole lines
+    s->room = n;
+    return 1;
+}
+
+// A 15-bit picture out of video memory into g_work, at its own size or the
+// screen's: the pixels the core's conversion and stretch() give, each read
+// and written once, and a row the screen does not show never read. 0, and
+// nothing written: a picture that goes on past video memory's right edge, or
+// is of another kind.
+static int picture(const struct pl_vout_frame *f, const uint8_t *vram, int offset, int bgr24, int x, int y, int w,
+                   int h) {
     static uint16_t at[W];              // a column's halfword in the picture's row
     static int of[3], from, to;         // the width, x and w `at` is of; the columns it has
     const int row = VRAM_STRIDE * 2, fw = f->out_w, fh = f->out_h;
@@ -475,7 +518,13 @@ static int picture(uint16_t *screen, const struct pl_vout_frame *f, const uint8_
         step = 2 * row;
         h /= 2;
     }
-    if (of[0] != fw || of[1] != x || of[2] != w) {
+    int tw = W, th = H;
+    if (__atomic_load_n(&g_wide, __ATOMIC_RELAXED) && fw <= WIDE_W && fh <= WIDE_H
+            && shot_room(g_work, (size_t)fw * (size_t)fh)) {
+        tw = fw, th = fh;
+        from = x, to = x + w;
+        of[0] = 0;
+    } else if (of[0] != fw || of[1] != x || of[2] != w) {
         from = to = 0;
         for (int c = 0; c < W; c++) {
             int s = c * fw / W - x;
@@ -485,10 +534,11 @@ static int picture(uint16_t *screen, const struct pl_vout_frame *f, const uint8_
         }
         of[0] = fw, of[1] = x, of[2] = w;
     }
+    uint16_t *const screen = g_work->px;
     int last = -1;
-    for (int line = 0; line < H; line++) {
-        uint16_t *dst = screen + (size_t)line * W;
-        int from_row = line * fh / H;
+    for (int line = 0; line < th; line++) {
+        uint16_t *dst = screen + (size_t)line * (size_t)tw;
+        int from_row = line * fh / th;
         if (from_row == last) {
             memcpy(dst, dst - W, W * sizeof *dst);
             continue;
@@ -496,13 +546,13 @@ static int picture(uint16_t *screen, const struct pl_vout_frame *f, const uint8_
         last = from_row;
         from_row -= y;
         if (from_row < 0 || from_row >= h) {
-            memset(dst, 0, W * sizeof *dst);
+            memset(dst, 0, (size_t)tw * sizeof *dst);
             continue;
         }
         const uint16_t *src = (const uint16_t *)(vram + (offset + from_row * step) % (512 * row));
         memset(dst, 0, (size_t)from * sizeof *dst);
-        memset(dst + to, 0, (size_t)(W - to) * sizeof *dst);
-        if (fw == W) {
+        memset(dst + to, 0, (size_t)(tw - to) * sizeof *dst);
+        if (fw == tw) {
             bgr555_to_rgb565(dst + from, src, to - from);
             continue;
         }
@@ -518,6 +568,8 @@ static int picture(uint16_t *screen, const struct pl_vout_frame *f, const uint8_
             bgr555_to_rgb565(dst + c, src + at[c], 1);
         }
     }
+    g_work->w = tw;
+    g_work->h = th;
     return 1;
 }
 
@@ -530,7 +582,7 @@ static void vout_flip(const void *vram, int offset, int bgr24, int x, int y, int
         g_core_flip(vram, offset, bgr24, x, y, w, h, dims_changed);
         return;
     }
-    if (picture(g_work, g_asked, vram, offset, bgr24, x, y, w, h)) {
+    if (picture(g_asked, vram, offset, bgr24, x, y, w, h)) {
         stale = 1;
         return;
     }
@@ -541,20 +593,28 @@ static void vout_flip(const void *vram, int offset, int bgr24, int x, int y, int
     g_fh = (unsigned)g_asked->out_h;
     g_pitch = (size_t)g_fw * sizeof(uint16_t);
     if (g_frame != NULL && g_fw != 0 && g_fh != 0) {
-        stretch(g_work);
+        stretch(g_work->px);
+        g_work->w = W;
+        g_work->h = H;
     }
 }
 
 // The thread at a frame's place in its queue.
 static int flip(const struct pl_vout_frame *f) {
+    pthread_mutex_lock(&g_fresh_lock);
+    const struct shot *keep = g_lent != NULL ? g_lent : g_fresh != NULL ? g_fresh : g_show;
+    g_work = g_shot + (keep == g_shot);
+    if (g_fresh == g_work) {
+        g_fresh = NULL;
+    }
+    g_busy = g_work;
+    pthread_mutex_unlock(&g_fresh_lock);
     g_asked = f;
     pl_rearmed_cbs.pl_vout_flip(f->vram, f->vram_offset, f->bgr24, f->x, f->y, f->w, f->h, f->dims_changed);
     g_asked = NULL;
     pthread_mutex_lock(&g_fresh_lock);
-    uint16_t *whole = g_work;
-    g_work = g_next;
-    g_next = whole;
-    g_fresh = 1;
+    g_busy = NULL;
+    g_fresh = g_work;
     pthread_mutex_unlock(&g_fresh_lock);
     return 0;
 }
@@ -576,6 +636,13 @@ static void set_mode(int w, int h, int raw_w, int raw_h, int bpp) {
 }
 
 static void renderer_start(void) {
+    char s[2];
+    g_wide = moy_cfg("wide_frames", 11, s, sizeof s) == 1 && s[0] == '1'
+             && beyond() >= 2u * WIDE_W * WIDE_H * sizeof(uint16_t)
+#ifdef RV32REC                          // which may take its share of the same room
+                                + (RV32REC_CODE_KB - RV32REC_CODE_LEAST_KB) * 1024u
+#endif
+        ;
     g_set_mode = pl_rearmed_cbs.pl_vout_set_mode;
     pl_rearmed_cbs.pl_vout_set_mode = set_mode;
     g_core_flip = pl_rearmed_cbs.pl_vout_flip;
@@ -583,17 +650,70 @@ static void renderer_start(void) {
     pl_rearmed_cbs.pl_vout_async = &FLIPS;
 }
 
+// An update starts: the last present has returned, so the console reads none
+// of the pictures. One with a notice over it stays, to be drawn again.
+static void renderer_let_go(void) {
+    pthread_mutex_lock(&g_fresh_lock);
+    if (g_stands) {
+        g_lent = NULL;
+    }
+    pthread_mutex_unlock(&g_fresh_lock);
+}
+
 // The newest whole picture becomes the one draw() shows.
 static void renderer_take(void) {
     pthread_mutex_lock(&g_fresh_lock);
-    if (g_fresh) {
-        g_fresh = 0;
-        uint16_t *shown = g_screen;
-        g_screen = g_next;
-        g_next = shown;
+    if (g_fresh != NULL) {
+        g_show = g_lent = g_fresh;
+        g_fresh = NULL;
+        g_stands = 0;
         g_shown++;
+#ifdef PS1_SCRIPT
+        ps1_script_took();
+#endif
     }
     pthread_mutex_unlock(&g_fresh_lock);
+}
+
+// The picture to show is the console's: the one it has already, which stays
+// where a draw gives none (moycart.c's present), or given to it at its own
+// size. 0 where it is the screen's size, or is to be, and g_screen has it.
+static int renderer_show(void) {
+    if (!g_threaded) {
+        return 0;
+    }
+    int said = moy_rg_save_said();
+    if (g_stands && !said) {
+        return 1;
+    }
+    pthread_mutex_lock(&g_fresh_lock);
+    if (g_lent == NULL && g_busy != g_show) {
+        g_lent = g_show;                // a notice over a picture let go and not yet written over
+    }
+    int ours = g_lent != NULL;
+    pthread_mutex_unlock(&g_fresh_lock);
+    if (!ours) {
+        return 1;                       // the next picture has it
+    }
+    g_stands = !said;
+    g_screen = g_show->px;
+    if (g_show->w == W && g_show->h == H) {
+        return 0;
+    }
+    if (!said) {
+        if (moy_cart_blit565_sized(g_show->px, g_show->w, g_show->h, 0, 0, W, H)) {
+            return 1;
+        }
+        __atomic_store_n(&g_wide, 0, __ATOMIC_RELAXED);
+    }
+    g_screen = g_show->screen;
+    for (int y = 0; y < H; y++) {
+        const uint16_t *src = g_show->px + (size_t)(y * g_show->h / H) * (size_t)g_show->w;
+        for (int x = 0; x < W; x++) {
+            g_screen[y * W + x] = src[x * g_show->w / W];
+        }
+    }
+    return 0;
 }
 #else
 static int video_threaded(const void *data) {
@@ -872,6 +992,9 @@ void update(float dt) {
     n = 1;                              // a frame an update, every one drawn
 #endif
     g_due = n;
+#ifndef __wasm__
+    renderer_let_go();
+#endif
     core_call(frames);
 #ifndef __wasm__
     if (g_threaded) {
@@ -905,6 +1028,11 @@ void draw(void) {
         moy_print("This disc did not load.", 23, 4, 4, 8);
         return;
     }
+#ifndef __wasm__
+    if (renderer_show()) {
+        return;
+    }
+#endif
     moy_blit565(g_screen);
     moy_rg_save_draw();
 }

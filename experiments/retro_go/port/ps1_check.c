@@ -3,8 +3,8 @@
 // updates of one frame each and prints a hash of the picture each one shows
 // and, last, of the sound.
 //
-//     ps1_check DISC UPDATES [inline|settle] [lag=US] [batch=N] [shot=N] [sound=FILE]
-//         [flips=FILE] [FROM-TO:BUTTON ...]
+//     ps1_check DISC UPDATES [inline|settle] [lag=US] [batch=N] [wide=1|2] [shot=N]
+//         [sound=FILE] [flips=FILE] [FROM-TO:BUTTON ...]
 //
 // It prints the picture each update shows, by its hash, and a last line: the
 // pictures the core handed over, their count and one hash of them all in
@@ -15,7 +15,9 @@
 // every frame, so an update shows its own frame's picture, as the emulator's
 // own drawing does. `lag=N` holds each of the thread's turns up by 0 to N
 // microseconds, so it trails the emulator as a busy core makes it. `batch=N`
-// runs N frames an update. `shot=N`
+// runs N frames an update. `wide=1` is a console that takes a picture of the
+// game's own size (moy_cart_blit565_sized), its scaling here the nearest one
+// ps1.c does for one that does not; `wide=2` says so and takes none. `shot=N`
 // writes what every Nth update shows as shot<update>.ppm, for whoever
 // scripts a game's presses. `flips=FILE`, in a build with ps1_script.c, writes
 // the run's presses and the pictures it kept as the list a console's check
@@ -53,7 +55,8 @@ static int g_presses;
 static uint64_t g_sound = FNV;
 static FILE *g_pcm;                     // sound=FILE: every frame of it
 static const uint16_t *g_picture;
-static int g_inline, g_settle;
+static int g_inline, g_settle, g_wide_say;
+static unsigned g_sized;                // the pictures taken at their own size
 static unsigned g_lag, g_seed = 12345, g_shot;
 
 void moy_cls(int32_t c) {
@@ -88,8 +91,28 @@ int32_t moybyte_menuitem(int32_t index, const char *label, uint32_t label_n) {
 int32_t moybyte_match_digest(int32_t ticks, int32_t digest) { (void)ticks; (void)digest; return 0; }
 
 int32_t moy_cfg(const char *key, int32_t key_len, char *dst, int32_t n) {
-    (void)key, (void)key_len, (void)dst, (void)n;
+    static const char *const SAYS[][2] = {{"wide_frames", "1"}, {"room_kib", "65536"}};
+    for (int i = 0; g_wide_say != 0 && i < 2; i++) {
+        int32_t len = (int32_t)strlen(SAYS[i][1]);
+        if (key_len == (int32_t)strlen(SAYS[i][0]) && memcmp(key, SAYS[i][0], (size_t)key_len) == 0 && n >= len) {
+            memcpy(dst, SAYS[i][1], (size_t)len);
+            return len;
+        }
+    }
     return 0;
+}
+
+int moy_cart_blit565_sized(const uint16_t *frame, int w, int h, int x, int y, int rw, int rh) {
+    static uint16_t screen[W * H];
+    if (g_wide_say != 1 || x != 0 || y != 0 || rw != W || rh != H) {
+        return 0;
+    }
+    for (int i = 0; i < W * H; i++) {
+        screen[i] = frame[(i / W * h / H) * w + i % W * w / W];
+    }
+    g_picture = screen;
+    g_sized++;
+    return 1;
 }
 
 int32_t moy_write(const char *name, int32_t name_len, const void *data, int32_t n) {
@@ -409,7 +432,8 @@ int main(int argc, char **argv) {
             g_inline = 1;
         } else if (strcmp(argv[i], "settle") == 0) {
             g_settle = 1;
-        } else if (sscanf(argv[i], "lag=%u", &g_lag) == 1 || sscanf(argv[i], "shot=%u", &g_shot) == 1 ||
+        } else if (sscanf(argv[i], "lag=%u", &g_lag) == 1 || sscanf(argv[i], "wide=%d", &g_wide_say) == 1 ||
+                   sscanf(argv[i], "shot=%u", &g_shot) == 1 ||
                    sscanf(argv[i], "batch=%u", &batch) == 1) {
         } else if (sscanf(argv[i], "%d-%d:%15s", &from, &to, name) == 3 && g_presses < 64) {
             for (int b = 0; b < 13; b++) {
@@ -429,24 +453,30 @@ int main(int argc, char **argv) {
     init();
     g_flip = pl_rearmed_cbs.pl_vout_flip;
     pl_rearmed_cbs.pl_vout_flip = flip;
+    int given = 0;                      // an update that gives no picture shows the last one
+    uint64_t hash = FNV;
     for (g_update = 0; g_update < updates; g_update++) {
         g_picture = NULL;
         update(((float)batch + 0.001f) / 60.0f);
         draw();
         if (g_picture != NULL) {
-            uint64_t hash = FNV;
+            given = 1;
+            hash = FNV;
             for (int i = 0; i < W * H; i++) {
                 hash = (hash ^ g_picture[i]) * FNV_PRIME;
             }
-            printf("%d %016llx\n", g_update, (unsigned long long)hash);
             if (g_shot != 0 && g_update % (int)g_shot == 0) {
                 shot();
             }
+        }
+        if (given) {
+            printf("%d %016llx\n", g_update, (unsigned long long)hash);
         }
     }
 #ifndef __riscv
     gpu_async_sync(&gpu);               // the pictures a thread behind still owes
 #endif
+    fprintf(stderr, "\nsized %u\n", g_sized);
     printf("handed %u %016llx sound %016llx\n", g_handed_n, (unsigned long long)g_handed,
            (unsigned long long)g_sound);
     fflush(stdout);
