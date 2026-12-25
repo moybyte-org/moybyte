@@ -692,3 +692,112 @@ def test_a_resting_finger_and_a_banner_that_pulses_draw_no_frame_of_their_own(sm
         assert n[0] <= 3, n[0]
     finally:
         del L.draw
+
+
+# -- Music ------------------------------------------------------------------------------
+
+def _music(ws, drv):
+    L = ws.junior_layer
+    L.take(("tab", "music"))
+    _run(drv)
+    while L._says is not None:
+        L.shut(L._says)
+        _run(drv)
+    return L, L.junior.musicview()
+
+
+def _beat(ws, drv, row, b):
+    """A tap on beat `b`'s chord (`row` 0) or drum (1)."""
+    L = ws.junior_layer
+    x, y, w, h = L.rect_of("beats")
+    x0, pitch, bh, gap, dh, top = L._beat_rects(w, h)
+    _tap(ws, drv, x + x0 + b * pitch + pitch // 2, y + (top + bh + gap + dh // 2 if row else top + bh // 2))
+
+
+def test_a_song_is_made_by_touch(small):
+    ws, drv = small
+    L, m = _music(ws, drv)
+    was = m.song()
+    _button(ws, drv, "do/chord 3")
+    _beat(ws, drv, 0, 0)
+    _beat(ws, drv, 1, 7)
+    song = m.song()
+    assert song["chords"][0] == 3 and song["drums"][7] == (was["drums"][7] + 1) % 3
+    _button(ws, drv, "do/inst 2")
+    _button(ws, drv, "do/drums")
+    song = m.song()
+    assert song["wave"] == 1 and not song["on"]
+    _button(ws, drv, "undo")
+    assert m.song()["on"]
+
+
+def test_hear_plays_and_draws_a_frame_a_beat(small):
+    ws, drv = small
+    L, m = _music(ws, drv)
+    _button(ws, drv, "do/hear")
+    assert m.heard
+    n = [0]
+    draw = L.draw
+    L.draw = lambda dt: (n.__setitem__(0, n[0] + 1), draw(dt))[1]
+    try:
+        _run(drv, 20)
+    finally:
+        del L.draw
+    assert n[0] <= 4, n[0]
+    _button(ws, drv, "do/hear")
+    assert not m.heard
+
+
+def test_the_music_starts_with_the_level_and_no_longer(small):
+    ws, drv = small
+    L, m = _music(ws, drv)
+    had = m._rule() is not None
+    _button(ws, drv, "do/mrule")
+    assert (m._rule() is not None) != had
+    _button(ws, drv, "do/mrule")
+    assert (m._rule() is not None) == had
+
+
+def test_the_keys_walk_the_song_and_h_hears_it(wide):
+    ws, drv = wide
+    L, m = _music(ws, drv)
+    L.run("focus_to", "beats")
+    _run(drv)
+    L.junior.keys = True
+    _keys(drv, "right", "right", "right", "a")
+    b = L._beat[1]
+    assert L._beat[0] == 0 and b >= 2 and m.song()["chords"][b] == m.chord
+    was = m.song()["drums"][b]
+    _keys(drv, "down", "a")
+    assert m.song()["drums"][b] == (was + 1) % 3
+    _keys(drv, "down")
+    assert L.page._focus_key() != "beats"
+    drv.type_char(ord("h"))
+    _run(drv)
+    assert m.heard
+    drv.type_char(ord("h"))
+    _run(drv)
+    assert not m.heard
+    _keys(drv, "b")
+    assert L.page._focus_key() == "tab_music"
+
+
+def test_the_sounds_picker_opens_on_its_sound_and_records(small, monkeypatch):
+    ws, drv = small
+    import clip_record
+    monkeypatch.setattr(clip_record, "can_record", lambda: True)
+    L = ws.junior_layer
+    j = L.junior
+    L.take(("add", 0, -1))
+    L.take(("pick", "sfx"))
+    k = [R.action_of(j.program(), b) for b in j.strips()[0].acts].index("sfx")
+    L.take(("tile", 0, k))
+    L.take(("ready", 3))
+    L.take(("tile", 0, k))
+    _run(drv)
+    assert j.pick["kind"] == "snd" and L._current(j, j.pick) == ("ready", 3)
+    _button(ws, drv, "do/rec")
+    assert j.musicview().recorder is not None and _box(L, "do/rgo") is not None
+    L.back()
+    _run(drv)
+    assert j.musicview().recorder is None and j.pick["kind"] == "snd", "back to the sounds"

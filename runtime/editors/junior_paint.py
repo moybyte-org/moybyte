@@ -422,9 +422,9 @@ class JuniorPaint:
         for i, (key, glyph, word) in enumerate(TOOLS):
             r = (x + i * TOOL_PITCH * u, y, T, T)
             on = key == self.tool
-            cv.rrect(r[0], r[1], T, T, 14 * u, th["selection"] if on else th["surface_alt"],
-                     th["value"] if on else th["border"], 2 * u)
-            j.pic(cv, glyph, r, th["selection_ink"] if on else th["ink"])
+            cv.rrect(r[0], r[1], T, T, 14 * u, j.plate(on)[0],
+                     j.plate(on)[1], 2 * u)
+            j.pic(cv, glyph, r, j.plate(on)[2])
             j._word(cv, th, r, word, u)
             j._target(r, ("ptool", key), row)
         # the mirror: its picture and a switch that shows on or off
@@ -528,9 +528,9 @@ class JuniorPaint:
         for i, (key, z) in enumerate(BTOOLS):
             r = (x + i * TOOL_PITCH * u, y, T, T)
             on = key == self.tool and (z == 0 or z == self.size)
-            ink = th["selection_ink"] if on else th["ink"]
-            cv.rrect(r[0], r[1], T, T, 14 * u, th["selection"] if on else th["surface_alt"],
-                     th["value"] if on else th["border"], 2 * u)
+            ink = j.plate(on)[2]
+            cv.rrect(r[0], r[1], T, T, 14 * u, j.plate(on)[0],
+                     j.plate(on)[1], 2 * u)
             if z:
                 # the pencil up and left, a dot of its width down and right
                 j.pic(cv, "pencil", (r[0] + 4 * u, r[1] + 4 * u, T - 24 * u, T - 24 * u), ink)

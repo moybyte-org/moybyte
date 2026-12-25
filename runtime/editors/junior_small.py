@@ -16,6 +16,7 @@ shows moves (`_put`)."""
 import iconsets as _icons
 import junior as J
 import junior_kinds as K
+import clip_record
 import junior_music as Mu
 from junior_map import MAX_LEVELS
 from junior_paint import SIZES, SWATCHES
@@ -36,7 +37,7 @@ PIC_MS = 12                             # a frame's time for the pictures it owe
 TABS = ("rules", "paint", "map", "music")
 
 s = ui.state(
-    view=ui.enum("rules", "pick", "more", "ask", "paint", "map", "music", init="rules"),
+    view=ui.enum("rules", "pick", "more", "ask", "rec", "paint", "map", "music", init="rules"),
     tab=ui.enum(*TABS, init="rules"),
     tall=False, can_undo=False, can_redo=False,
     who=0,                              # moves with what the pages' row draws
@@ -45,16 +46,18 @@ s = ui.state(
     tiles=ui.model(key="id", id="", word="", pic=ui.IMAGE),
     cols=4, card_h=62,
     group=0,                            # a picker's group, open
-    has_bin=False, foot_bin=False, num=False, has_new=False, head=False,   # its bin; it sets a number; a row over its cards
+    has_bin=False, foot_bin=False, num=False, has_new=False, has_rec=False, head=False,   # its bin; it sets a number; a row over its cards
     big=0,
     grid=0, tray=0, picture=False,      # Paint: moves with its picture, its stamps; the backdrop's
+    song=0, foreign=False,      # Music: moves with the song; it is the full editor's
     swatch=0, on_top=False, zoomed=False, wide=False,   # Map: Moy's banner over it; its zoom; its width's keys
     words=False, strip_h=48,
     say=0, says=False, hints=0, keyed=False,    # Moy's banner; the keys' strip
     frame="38 1*", fit="38 1*", top_h=38,        # the frame's rows; a picker's
     head_w="1*", who_w="1*",            # those rows' cells
     **{k: False for k in ["g%d" % k for k in range(GROUPS)]         # the picker has a group of that number
-       + ["do_" + t for t in ("pen", "fill", "erase", "mirror", "eye")] + ["do_pen%d" % z for z in SIZES]})
+       + ["do_" + t for t in ("pen", "fill", "erase", "mirror", "eye", "drums", "mrule")]
+       + ["do_chord%d" % c for c in range(len(Mu.CHORDS))] + ["do_inst%d" % i for i in range(len(Mu.INSTRUMENTS))] + ["do_pen%d" % z for z in SIZES]})
 
 
 def _env():
@@ -97,6 +100,7 @@ ui.action("aa", "Words", lambda: _env().words())
 ui.hook("strip_press", lambda ev: _env().strip_press(ev), takes="pointer")
 ui.hook("swatch_to", lambda: _env().take(("swatch", s.swatch)))
 ui.hook("grid_press", lambda ev: _env().grid_press(ev), takes="pointer")
+ui.hook("beat_press", lambda ev: _env().beat_press(ev), takes="pointer")
 ui.hook("tray_press", lambda ev: _env().strip_press(ev, "tray"), takes="pointer")
 ui.hook("say_press", lambda ev: _env().say_press(ev), takes="pointer")
 ui.hook("who_press", lambda ev: _env().strip_press(ev, "who"), takes="pointer")
@@ -118,6 +122,10 @@ def _draw_grid(cv, x, y, w, h):
 
 def _draw_tray(cv, x, y, w, h):
     _env().draw_strip(cv, x, y, w, h, "tray", s.tray)
+
+
+def _draw_beats(cv, x, y, w, h):
+    _env().draw_beats(cv, x, y, w, h)
 
 
 def _draw_say(cv, x, y, w, h):
@@ -187,6 +195,7 @@ def _picker():
             _do("wide 1", shown="wide")
             for k in range(GROUPS):
                 _pic("group%d" % k, marked="group=%d" % k, shown="g%d" % k)
+            _do("rec", shown="has_rec")
             _pic("new", shown="has_new")
             _pic("bin", shown="has_bin")
         with ui.cards("tiles", cols="{cols}", h="{card_h}", pad=6):
@@ -332,6 +341,75 @@ def _map():
     ui.switch("tall", {False: _map_wide, True: _map_tall})
 
 
+def _toggles():
+    _do("drums", marked="do_drums")
+    _do("mrule", marked="do_mrule")
+
+
+def _chords():
+    for c in range(len(Mu.CHORDS)):
+        _do("chord %d" % c, marked="do_chord%d" % c)
+    _do("hear")
+
+
+def _instruments():
+    for i in range(len(Mu.INSTRUMENTS)):
+        _do("inst %d" % i, marked="do_inst%d" % i)
+
+
+def _beats():
+    ui.canvas("beats", _draw_beats, reads=["song"], mark=False, keys=lambda i: _env().beat_keys(i),
+              pointer="beat_press")
+
+
+def _music_wide():
+    with ui.split("col", sizes=(38, "1*", 42), gap=2, pad=1):
+        with ui.split("row", sizes="1* 1* 1* 1* 64 54", gap=4, pad=0):
+            _chords()
+            _pic("moy")
+        _beats()
+        with ui.split("row", sizes="46 46 46 1* 1*", gap=4, pad=0):
+            _instruments()
+            _toggles()
+
+
+def _music_tall():
+    with ui.split("col", sizes=(54, 122, 52, 54, "1*"), gap=6, pad=4):
+        with ui.split("row", sizes="1* 1* 1* 1* 88", gap=6, pad=0):
+            _chords()
+        _beats()
+        with ui.split("row", sizes=(1, 1, 1), gap=6, pad=0):
+            _instruments()
+        with ui.split("row", sizes=(1, 1), gap=6, pad=0):
+            _toggles()
+        ui.label("")
+
+
+def _full_song():
+    """A song the full Music editor made: the way to it."""
+    with ui.split("col", sizes=("1*", 96, 40, "1*"), gap=4, pad=8):
+        ui.label("")
+        _do("tab_full music")
+        ui.label("This song is the full Music editor's", align="center")
+        ui.label("")
+
+
+def _music():
+    ui.switch("foreign", {True: _full_song, False: lambda: ui.switch("tall", {False: _music_wide, True: _music_tall})})
+
+
+def _recorder():
+    """The Sounds picker's recorder: record or stop, the take as it comes in,
+    then hear it, keep it or take it again."""
+    with ui.split("col", sizes=("1*", 52), gap=6, pad=6):
+        with ui.split("{tall?col:row}", sizes=("2*", "3*"), gap=8, pad=0):
+            _do("rgo")
+            ui.canvas("take", lambda cv, x, y, w, h: _env().draw_take(cv, x, y, w, h), reads=["big"])
+        with ui.split("row", sizes=(1, 1, 1), gap=8, pad=0):
+            for k in ("rhear", "rkeep", "ragain"):
+                _do(k)
+
+
 def _paint():
     ui.switch("tall", {False: lambda: ui.switch("picture", {False: _paint_wide, True: _picture_wide}),
                        True: lambda: ui.switch("picture", {False: _paint_tall, True: _picture_tall})})
@@ -351,7 +429,7 @@ def build():
         with ui.split("col", sizes="{frame}", gap=0, pad=0):
             ui.switch("tall", {False: _bar, True: _bar_tall})
             ui.switch("view", {"rules": _rules, "pick": _picker, "more": _sheet, "ask": _ask,
-                               "paint": _paint, "map": _map, "music": _soon})
+                               "paint": _paint, "map": _map, "music": _music, "rec": _recorder})
             ui.canvas("say", _draw_say, reads=["say"], pointer="say_press", shown="says")
             ui.canvas("keys", _draw_keys, reads=["hints"], shown="keyed")
             _tabs_foot()
@@ -383,6 +461,7 @@ class Small(PageHost, Layer):
         self._says = self._said = None      # Moy's banner, and as last drawn
         self._saying = None         # the one a finger went down on
         self._stamp = K.ERASE       # the stamp the eraser took the place of
+        self._beat = [0, 0]         # the keys' beat: (its chord's row or its drum's, which)
         self.near = False           # the Map's cells larger
         self._akey = None           # (target, when): A down on the tray's stamp
         self._shut = None           # the banner a tap closed, as `Junior.says` has it
@@ -430,17 +509,17 @@ class Small(PageHost, Layer):
                 pg.idle_step()
             self.ws.request_frame()
 
-    def _put(self, key, sig, fn, ground="surface_alt"):
-        """Picture `key`, drawn by `fn(cv, w, h)` on the theme's `ground`,
-        put again where `sig`, what it shows, moved."""
+    def _put(self, key, sig, fn, ground=None):
+        """Picture `key`, drawn by `fn(cv, w, h)` on the ink `ground`
+        (none: a plate's), put again where `sig`, what it shows, moved."""
+        ground = self.junior.plate(False)[0] if ground is None else ground
         sig = (self._look, sig, ground)
         if self._sigs.get(key) != sig:
             self._sigs[key] = sig
-            ink = self.junior.th[ground]
 
             def draw(w, h):
                 lay = self.ws.sys_canvas.new_layer(w, h)
-                lay.rect(0, 0, w, h, ink)
+                lay.rect(0, 0, w, h, ground)
                 fn(lay, w, h)
                 return lay
             self._owed.append((key, draw))
@@ -473,16 +552,19 @@ class Small(PageHost, Layer):
         p = j.pick
         view = "more" if self.sheet_ == "more" else "ask" if self.sheet_ or p is not None and p["kind"] == "delete" \
             else "pick" if p is not None else j.tab
+        if view == "pick" and p["kind"] == "snd" and j.musicview().recorder is not None:
+            view = "rec"
         self._hand = self._hinted()
         self._buttons(j, th, can_u, can_r)
         says = j.says() if self.sheet_ is None and p is None else None
         self._says = says if says != self._shut else None
         up = self._says is not None and j.tab != "map"
+        keyed = j.keys and not (up and view == "music" and not self.tall)    # no room for both
         frame = "%s 1*%s%s%s" % ("44" if self.tall else "38", " %d" % (SAY_H + (WORD_H if j.words else 0)) if up else "",
-                                 " %d" % KEYS_H if j.keys else "", " 50" if self.tall else "")
+                                 " %d" % KEYS_H if keyed else "", " 50" if self.tall else "")
         self._ver += self._says != self._said or self._says is not None and says[0] in ("free", "card", "asked")
         self._said = self._says
-        vals = [self._puts, ("frame", frame), ("says", up), ("say", self._ver), ("keyed", j.keys), ("hints", self._look[0]),
+        vals = [self._puts, ("frame", frame), ("says", up), ("say", self._ver), ("keyed", keyed), ("hints", self._look[0]),
                 ("view", view), ("tab", j.tab), ("tall", self.tall), ("can_undo", can_u), ("can_redo", can_r),
                 ("words", j.words)]
         if view == "rules":
@@ -491,6 +573,10 @@ class Small(PageHost, Layer):
             vals += self._paint_vals(j)
         elif view == "map":
             vals += self._map_vals(j)
+        elif view == "music":
+            vals += self._music_vals(j)
+        elif view == "rec":
+            vals += self._rec_vals(j)
         elif view == "pick":
             vals += self._sheet_vals(j, p) if p["kind"] in ("pics", "move", "levels") else self._pick_vals(j, p)
         elif view == "ask":
@@ -547,7 +633,7 @@ class Small(PageHost, Layer):
         for k in TABS:
             self._put("tab_" + k, hand == ("tab", k),
                       handed(pic(J._PIC_OF[k], plate=k == j.tab), ("tab", k)),
-                      "selection" if k == j.tab else "surface_alt")
+                      j.plate(k == j.tab)[0])
         self._put("undo", (can_u, hand == ("undo", False)), handed(pic("undo", can_u), ("undo", False)))
         self._put("redo", can_r, pic("redo", can_r))
         self._put("home", 0, lambda cv, w, h: self._art(cv, "leave", w, h, th["ink"]))
@@ -555,16 +641,16 @@ class Small(PageHost, Layer):
         self._put("play", 0, self._draw_play)
         self._put("more", 0, self._draw_dots)
         self._put("aa", j.words, lambda cv, w, h: _big_text(
-            cv, "Aa", w // 2 - 32, h // 2 - 16, 4, th["selection_ink"] if j.words else th["ink"]),
-            "selection" if j.words else "surface_alt")
+            cv, "Aa", w // 2 - 32, h // 2 - 16, 4, j.plate(j.words)[2]),
+            j.plate(j.words)[0])
         self._put("moy", (j._hinted(), j.hints.mark), self._draw_moy)
 
     def _draw_play(self, cv, w, h):
-        th = self.junior.th
-        cv.rrect(0, 0, w, h, 6, th.get("play", th["value"]))
+        fill, _e, ink = self.junior.tint(J.SIGN)
+        cv.rrect(0, 0, w, h, 6, fill)
         d = min(24, h // 3)
         x = w // 2 - d // 2
-        cv.tri(x, h // 2 - d, x, h // 2 + d, x + d + d // 2, h // 2, 0)
+        cv.tri(x, h // 2 - d, x, h // 2 + d, x + d + d // 2, h // 2, ink)
 
     def _draw_dots(self, cv, w, h):
         for k in (-7, 0, 7):
@@ -604,7 +690,7 @@ class Small(PageHost, Layer):
         thing = pg != R.LEVEL and pg != j.hero() and k.tile_of(pg) is not None
         if thing:
             on = k.solid(pg)
-            self._put("solid", (pg, on, self._hand == ("solid", pg)), lambda cv, w, h: self._solid_pic(cv, w, h, pg, on), "surface")
+            self._put("solid", (pg, on, self._hand == ("solid", pg)), lambda cv, w, h: self._solid_pic(cv, w, h, pg, on), j.th["surface"])
         ids = ["r%d" % i for i in range(len(self._strips()))] + ["new"]
         if pg == R.LEVEL:
             ids.insert(0, "count")
@@ -756,7 +842,7 @@ class Small(PageHost, Layer):
         if k in ("pic", "stamp", "pics"):
             v = j._drawers()
             on = k != "pics" and t[1] == self._pictured(v)
-            f = th["selection"] if on else th["surface_alt"]
+            f = j.plate(on)[0]
             cv.rrect(x, y, w, h, 8, f, th["value"] if on else th["border"], 1)
             if k == "pics":
                 j.kinds().tab_look(cv, th, v.drawer, (x, y, w - 10, h))
@@ -766,8 +852,8 @@ class Small(PageHost, Layer):
                 j.kinds().look(cv, th, t[1], r, f)
         elif k == "page":
             on = t[1] == j._page()
-            cv.rrect(x, y, w, h, 8, th["selection"] if on else th["surface_alt"],
-                     th["value"] if on else th["border"], 2 if on else 1)
+            cv.rrect(x, y, w, h, 8, j.plate(on)[0],
+                     j.plate(on)[1], 2 if on else 1)
             if on:
                 cv.rrect(x + 4, y + 4, w - 8, h - 8, 5, th["surface"])
             if t[1] == R.LEVEL:
@@ -780,7 +866,7 @@ class Small(PageHost, Layer):
             j._dashed(cv, r, th["border"], 1)
             j.mark(cv, "plus", r, th["ink_dim"])
         elif k == "rule":
-            f, e = j.tint(R.WHEN)
+            f, e, _i = j.tint(R.WHEN)
             j.small(cv, "plus", (x + 8, y, 20, h), th["ink_dim"], 1)
             cv.rrect(x + 34, y + h // 2 - 9, 18, 18, 4, f, e, 1)
             self._arrow(cv, x + 58, y + h // 2, th["ink_dim"])
@@ -967,7 +1053,7 @@ class Small(PageHost, Layer):
             for k, g in enumerate(groups):
                 t = ts[of.index(g)]
                 self._put("group%d" % k, (t, k == self.group, j._page(), j.edits), self._group_face(j, t, k == self.group),
-                          "selection" if k == self.group else "surface_alt")
+                          j.plate(k == self.group)[0])
             ts = [t for t, g in zip(ts, of) if g == groups[self.group]]
         self._targets = ts
         if opened:
@@ -975,11 +1061,13 @@ class Small(PageHost, Layer):
         num = p["kind"] in ("num", "cnum")
         big = p["kind"] == "snd"
         if j.bin_of():
-            self._put("bin", (j.bin_of(), j.edits, p["strip"]), self._draw_bin, "danger_bg" if "danger_bg" in j.th else "surface_alt")
-        cells = ("1* " if num else "1* " * n) + ("" if self.tall or not j.bin_of() else "126" if j.bin_of() == 2 else "46")
+            self._put("bin", (j.bin_of(), j.edits, p["strip"]), self._draw_bin, j.th.get("danger_bg"))
+        if big:
+            self._put("rec", 0, self._rec_face)
+        cells = ("1* " if num or big else "1* " * n) + ("" if self.tall or not j.bin_of() else "126" if j.bin_of() == 2 else "46")
         return self._cards(j, ts, cur, n, cells, 6 if num else 4 if big or not self.tall else 3,
                            (72 if self.tall else 66) if num else 52 if big else 86 if self.tall else 62) \
-            + [("num", num), ("wide", False), ("has_new", False), ("has_bin", j.bin_of() > 0 and not self.tall),
+            + [("num", num), ("has_rec", big), ("wide", False), ("has_new", False), ("has_bin", j.bin_of() > 0 and not self.tall),
                ("foot_bin", j.bin_of() > 0 and self.tall)]
 
     def _cards(self, j, ts, cur, n, cells, cols, h):
@@ -987,7 +1075,7 @@ class Small(PageHost, Layer):
         `cols` to a row and `h` tall, under a row of `cells`, `n` groups in it."""
         for k, t in enumerate(ts):
             self._put("t%d" % k, (t, cur, t == self._hand, j._page(), j.edits),
-                      self._face(j, t, cur), "surface")
+                      self._face(j, t, cur), j.th["surface"])
         words = j.words and ts and ts[0][0] not in ("num", "cpicked")
         return [("g%d" % k, k < n) for k in range(GROUPS)] + [
             ("tiles", [(("id", "p%d" % k), ("word", (j.word_of(t) or "") if words else ""),
@@ -1006,7 +1094,7 @@ class Small(PageHost, Layer):
             was = k.kind_of(p["key"])
             self._targets = [("moveto", d) for d in K.DRAWERS]
             return self._cards(j, self._targets, ("moveto", was), 0, "1*", 3, 86) \
-                + [("num", True), ("wide", False), ("has_new", False), ("has_bin", False), ("foot_bin", False)]
+                + [("num", True), ("has_rec", False), ("wide", False), ("has_new", False), ("has_bin", False), ("foot_bin", False)]
         if p["kind"] == "levels":
             return self._levels_vals(j, p)
         if p is not self._pick:
@@ -1029,7 +1117,7 @@ class Small(PageHost, Layer):
         self._new_pic(j)
         return self._cards(j, ts, (ts[0][0], self._pictured(v)) if ts else None, 3,
                            "1* 1* 1* 46" + (" 46" if paint else ""), 4, 66) \
-            + [("num", False), ("wide", False), ("has_new", True), ("has_bin", paint), ("foot_bin", False)]
+            + [("num", False), ("has_rec", False), ("wide", False), ("has_new", True), ("has_bin", paint), ("foot_bin", False)]
 
     def _levels_vals(self, j, p):
         """The levels, the bin after the last, under the open one's width and
@@ -1049,7 +1137,7 @@ class Small(PageHost, Layer):
         self._new_pic(j, n < MAX_LEVELS, self._hand == ("level", -1))
         return self._cards(j, ts, ("level", j.level), 0, "40 1* 40 60" if wide else "1* 60", 3,
                            72 if self.tall else 62) \
-            + [("num", True), ("wide", wide), ("has_new", True), ("has_bin", False), ("foot_bin", False)]
+            + [("num", True), ("has_rec", False), ("wide", wide), ("has_new", True), ("has_bin", False), ("foot_bin", False)]
 
     @staticmethod
     def _pictured(v):
@@ -1087,7 +1175,10 @@ class Small(PageHost, Layer):
     def _current(self, j, p):
         """The open picker's tile as it stands, a target, or None."""
         if "cur" in p:
-            return ("num", p["cur"]) if p["kind"] in ("num", "cnum") else ("clip", p["cur"])
+            if p["kind"] in ("num", "cnum"):
+                return ("num", p["cur"])
+            k = j.musicview().ready_of(p["cur"])
+            return ("clip", p["cur"]) if k is None else ("ready", k)
         if p["kind"] != "tile":
             return None
         st = self._strips()[p["strip"]]
@@ -1128,7 +1219,7 @@ class Small(PageHost, Layer):
                 cv.rrect(0, 0, w, h, 8, th["surface_alt"], th["danger"], 2)
                 j.pic(cv, "trash", r, th["danger"])
             elif k in ("pic", "stamp", "moveto"):
-                f = th["selection"] if t == cur else th["surface_alt"]
+                f = j.plate(t == cur)[0]
                 cv.rrect(0, 0, w, h, 8, f, th["value"] if t == cur else th["border"], 1)
                 if k == "moveto":
                     j.kinds().tab_look(cv, th, t[1], r)
@@ -1138,10 +1229,10 @@ class Small(PageHost, Layer):
                 j.musicview().clip_face(cv, th, t[1], r, j.pick["cur"], 1)
             else:
                 on = t == cur
-                cv.rrect(0, 0, w, h, 8, th["selection"] if on else th["surface_alt"],
-                         th["value"] if on else th["border"], 1)
+                cv.rrect(0, 0, w, h, 8, j.plate(on)[0],
+                         j.plate(on)[1], 1)
                 if k == "num":
-                    self._count(cv, t[1], w, h, th["selection_ink"] if on else th["ink"])
+                    self._count(cv, t[1], w, h, j.plate(on)[2])
                 else:
                     z = min(w, h) // 12
                     j._tile_sprite(cv, t[1], (w - 8 * z) // 2, (h - 8 * z) // 2, z)
@@ -1188,6 +1279,9 @@ class Small(PageHost, Layer):
     def draw_keys(self, cv, x, y, w, h):
         """The keys' strip, as the big Junior's (`_key_hints`)."""
         j = self.junior
+        if j.tab == "music" and j.pick is None and self.sheet_ is None:
+            _ui.hints(cv, j.th, (x, y, w, h), ("confirm", "Place", "back", "Tabs", "more", "Moy"), True, answer=False)
+            return
         if j.tab in ("paint", "map") and j.pick is None and self.sheet_ is None:
             paint = j.tab == "paint"
             on = self._on_grid()
@@ -1220,23 +1314,23 @@ class Small(PageHost, Layer):
             return
         t = ("counter", p["var"]) if p["kind"] == "cnum" else ("tile", p["strip"], p["tile"])
         self._tile(cv, j, t, (x + 2, y + 1, self.T, self.T), None if p["kind"] == "cnum" else self._strips()[p["strip"]])
-        cv.rrect(x + self.T + 8, y + 1, 56, self.T, 8, th["selection"])
+        cv.rrect(x + self.T + 8, y + 1, 56, self.T, 8, j.tint(J.CHOSEN)[0])
         text = str(p["cur"])
-        _big_text(cv, text, x + self.T + 36 - 12 * len(text), y + 7, 3, th["selection_ink"])
+        _big_text(cv, text, x + self.T + 36 - 12 * len(text), y + 7, 3, j.tint(J.CHOSEN)[2])
 
     def _level_face(self, cv, j, n, w, h, on):
         """Level `n`'s card: its page small, its number and its star."""
         th = j.th
         m = j.mapview()
-        cv.rrect(0, 0, w, h, 8, th["selection"] if on else th["surface_alt"],
-                 th["value"] if on else th["border"], 1)
+        cv.rrect(0, 0, w, h, 8, j.plate(on)[0],
+                 j.plate(on)[1], 1)
         lw, lh = m.cols(n), m.size()[1]
         c = max(1, min((w - 8) // lw, (h - 22) // lh))
         m.draw_small(cv, n, (w - lw * c) // 2, 4, c)
-        ink = th["selection_ink"] if on else th["ink"]
+        ink = j.plate(on)[2]
         _big_text(cv, str(n + 1), 6, h - 16, 2, ink)
         if j.hints.earns(n):
-            j.small(cv, "star", (w - 20, h - 18, 16, 16), 10 if n in j.hints.stars() else th["ink_dim"])
+            j.small(cv, "star", (w - 20, h - 18, 16, 16), j.tint(J.STAR)[2] if n in j.hints.stars() else th["ink_dim"])
 
     def draw_ask(self, cv, x, y, w, h):
         """The question: Grow's, Junior's sprout, then the grown-ups' code;
@@ -1270,13 +1364,13 @@ class Small(PageHost, Layer):
         for key, name in (("ptool pen", "pencil"), ("ptool fill", "bucket"), ("ptool erase", "eraser"),
                           ("mirror", "mirror")):
             lit = on[key.split(" ")[-1]]
-            self._put(key, lit, self._art_of(name, th["selection_ink"] if lit else th["ink"]),
-                      "selection" if lit else "surface_alt")
+            self._put(key, lit, self._art_of(name, j.plate(lit)[2]),
+                      j.plate(lit)[0])
         for z in SIZES:
             lit = on["pen%d" % z]
             self._put("ptool pen %d" % z, lit, lambda cv, w, h, z=z, lit=lit: cv.circ(
-                w // 2, h // 2, 1 + z, th["selection_ink"] if lit else th["ink"]),
-                "selection" if lit else "surface_alt")
+                w // 2, h // 2, 1 + z, j.plate(lit)[2]),
+                j.plate(lit)[0])
         self._ver += 1
 
         def pics(cv, w, h):
@@ -1298,10 +1392,10 @@ class Small(PageHost, Layer):
         if not erase:
             self._stamp = m.stamp
         for key, name, lit in (("eye", "show", m.show_me), ("stamp -1", "eraser", erase)):
-            self._put(key, lit, self._art_of(name, th["selection_ink"] if lit else th["ink"]),
-                      "selection" if lit else "surface_alt")
-        self._put("zoom", self.near, self._art_of("search", th["selection_ink"] if self.near else th["ink"]),
-                  "selection" if self.near else "surface_alt")
+            self._put(key, lit, self._art_of(name, j.plate(lit)[2]),
+                      j.plate(lit)[0])
+        self._put("zoom", self.near, self._art_of("search", j.plate(self.near)[2]),
+                  j.plate(self.near)[0])
 
         def levels(cv, w, h):
             j.mark(cv, "level", (0, 0, 28, h), th["ink"])
@@ -1417,6 +1511,141 @@ class Small(PageHost, Layer):
         self.ws.mark_dirty()
         return True
 
+    # -- Music ---------------------------------------------------------------------------
+
+    def _music_vals(self, j):
+        m = j.musicview()
+        th = j.th
+        song = m.song()
+        self._ver += 1
+        if song is None:
+            self._put("tab_full music", 0, self._art_of("music", th["ink"]))
+            return [("foreign", True)]
+        on = {"drums": song["on"], "mrule": m._rule() is not None}
+
+        def face(key, lit, fn):
+            on[key.replace(" ", "")] = lit
+            self._put(key, lit, fn, j.plate(lit)[0])
+        for c in range(len(Mu.CHORDS)):
+            def chord(cv, w, h, c=c, lit=c == m.chord):
+                cv.rrect(1, 1, w - 2, h - 2, 6, None, m.ink(c), 3)
+                _ui.label(cv, (0, 0, w, h), Mu.CHORDS[c][0], j.plate(lit)[2], 1)
+            face("chord %d" % c, c == m.chord, chord)
+        for i, (name, wave) in enumerate(Mu.INSTRUMENTS):
+            def inst(cv, w, h, name=name, lit=wave == song["wave"]):
+                m.small_instrument(cv, name, w, h, j.plate(lit)[2])
+            face("inst %d" % i, wave == song["wave"], inst)
+
+        def hear(cv, w, h):
+            live = bool(m.heard)
+            fill, _e, ink = j.tint(J.SIGN if live else J.PLATE)
+            cv.rrect(0, 0, w, h, 6, fill)
+            if live:
+                for k in (-9, 3):
+                    cv.rect(w // 2 + k, h // 2 - 10, 6, 20, ink)
+            else:
+                cv.tri(w // 2 - 6, h // 2 - 10, w // 2 - 6, h // 2 + 10, w // 2 + 10, h // 2, ink)
+        self._put("hear", bool(m.heard), hear)
+
+        def switched(pic, lit):
+            def draw(cv, w, h):
+                x = max(0, (w - 68) // 2)
+                pic(cv, (x, 0, 26, h))
+                cv.rrect(x + 30, h // 2 - 11, 38, 22, 11, j.tint(J.PLAY)[0] if lit else th["border"])
+                cv.circ(x + (57 if lit else 41), h // 2, 8, j.tint(J.PIP)[0])
+            return draw
+        self._put("drums", song["on"], switched(lambda cv, r: j.picture(cv, "drum", r, 3), song["on"]))
+        self._put("mrule", on["mrule"], switched(lambda cv, r: j.pic(cv, "music", r, th["ink"]), on["mrule"]))
+        return [("foreign", False), ("song", self._ver)] + [("do_" + k, v) for k, v in on.items()]
+
+    def _beat_rects(self, w, h):
+        """(x, pitch, a beat's height, the gap, a drum's height, their top) of the beats in (w, h)."""
+        pitch = (w - 8) // Mu.BEATS
+        dh = max(30, min(44, h * 2 // 5 - 4))
+        top = 10
+        return (w - pitch * Mu.BEATS + 3) // 2, pitch, h - top - dh - 6, 4, dh, top
+
+    def draw_beats(self, cv, x, y, w, h):
+        j = self.junior
+        m = j.musicview()
+        song = m.song()
+        if song is None:
+            return
+        x0, pitch, bh, gap, dh, top = self._beat_rects(w, h)
+        got = m.draw_beats(cv, j.th, song, x + x0, y + top, pitch, 3, bh, 0, gap, dh, 1)
+        if j.keys and self.page._focus_key() == "beats":
+            r = got[self._beat[1]][self._beat[0]]
+            _ui.focus(cv, j.th, r, "cell", ring=True)
+
+    def beat_press(self, ev):
+        """A tap on a beat or its drum."""
+        if ev.kind != "up":
+            return
+        r = self.rect_of("beats")
+        x0, pitch, bh, _gap, _dh, top = self._beat_rects(r[2], r[3])
+        b = (ev.x - x0) // pitch
+        if 0 <= b < Mu.BEATS and 0 <= ev.y < r[3]:
+            self._beat = [int(ev.y >= top + bh), b]
+            self.take(("drum" if self._beat[0] else "beat", b))
+
+    def beat_keys(self, i):
+        """The arrows walk the beats and their drums and go on past them, A
+        puts the chord or steps the drum."""
+        at = self._beat
+        if i.pressed("a") or i.pressed("run"):
+            self.take(("drum" if at[0] else "beat", at[1]))
+            return True
+        to = [at[0] + i.pressed("down") - i.pressed("up"), at[1] + i.steps("right") - i.steps("left")]
+        to[1] = max(0, min(Mu.BEATS - 1, to[1]))
+        if to == at or not 0 <= to[0] < 2:
+            return False
+        self._beat = to
+        self.ws.mark_dirty()
+        return True
+
+    def _rec_face(self, cv, w, h):
+        """Record, on the Sounds picker."""
+        th = self.junior.th
+        ok = clip_record.can_record()
+        cv.circ(w // 2, h // 2, min(w, h) // 2 - 3, self.junior.tint(J.REC)[0] if ok else th["border"])
+        self.junior.icon(cv, "mic", (0, 0, w, h), th["panel"] if ok else th["ink_dim"], 1)
+
+    def _rec_vals(self, j):
+        m = j.musicview()
+        th = j.th
+        on, have, _at, hearing = m.rec_vals()
+        live = have and not on
+
+        def go(cv, w, h):
+            d = min(w, h) // 2 - 4
+            red, _e, white = j.tint(J.REC)
+            cv.circ(w // 2, h // 2, d, red)
+            if on:
+                cv.rrect(w // 2 - d // 3, h // 2 - d // 3, d * 2 // 3, d * 2 // 3, 4, white)
+            else:
+                cv.circ(w // 2, h // 2, d // 3, white)
+        self._put("rgo", on, go)
+        for key, icon in (("rhear", "pause" if hearing else "run"), ("rkeep", "check"), ("ragain", "retry")):
+            self._put(key, (icon, live), lambda cv, w, h, icon=icon: j.icon(
+                cv, icon, (0, 0, w, h), th["ink"] if live else th["ink_dim"], 2))
+        self._ver += 1
+        return [("big", self._ver)]
+
+    def draw_take(self, cv, x, y, w, h):
+        """The take as it comes in, the time it used, and what went wrong."""
+        j = self.junior
+        th = j.th
+        m = j.musicview()
+        _on, _have, at, _hearing = m.rec_vals()
+        r = m.recorder
+        clip_record.draw_bars(cv, x, y + 8, w, h - 40, r.levels if r else (), clip_record.BARS, j.tint(J.REC)[0],
+                              th["border"], 3)
+        cv.rrect(x, y + h - 24, w, 10, 5, th["surface_alt"])
+        if at:
+            cv.rrect(x, y + h - 24, max(10, w * at // 100), 10, 5, j.tint(J.REC)[0])
+        if m.rec_error:
+            _ui.label(cv, (x, y, w, 20), m.rec_error, th["danger"], 1)
+
     # -- what the page asks for ----------------------------------------------------------
 
     def take(self, t):
@@ -1457,6 +1686,9 @@ class Small(PageHost, Layer):
             return
         if j.tab != "rules":
             stamp = t is not None and t[0] in ("pic", "stamp", "drawer", "pics", "new")
+            if j.tab == "music":
+                self._due_focus = "beats"
+                return
             self._due_focus = "levels" if t == ("levels",) or t == ("level", -1) and j.tab == "map" else \
                 "grid" if not stamp else "tray" if j.tab == "map" or self.tall else "pics"
             row = [q[0] for q in self._row_of(j, "tray")]
@@ -1536,6 +1768,8 @@ class Small(PageHost, Layer):
         j = self.junior
         if self.sheet_ is not None:
             self.sheet(None)
+        elif j.pick is not None and j.musicview().recorder is not None:
+            j.musicview().rec_close()
         elif j.pick is not None:
             j.pick = None
             self._go(j._home)
@@ -1590,6 +1824,8 @@ class Small(PageHost, Layer):
         if i.pressed("y") or ch == 0x6D:            # M: Moy
             j.keys = True
             self.take(("moy",))
+        elif j.tab == "music" and j.pick is None and (i.pressed("x") or ch == 0x68):       # H: Hear
+            self.take(("hear",))
         elif j.tab == "map" and j.pick is None and i.pressed("x"):
             m = j.mapview()
             self.take(("stamp", self._stamp if m.stamp == K.ERASE else K.ERASE))

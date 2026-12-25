@@ -690,9 +690,9 @@ class JuniorMap:
         # "show me": the eye over its switch, at the page's top right
         r = (x + w - ew, y, ew, THUMB_H * u)
         on = self.show_me
-        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["selection"] if on else th["surface_alt"],
-                 th["value"] if on else th["border"], 2 * u)
-        ink = th["selection_ink"] if on else th["ink"]
+        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, j.plate(on)[0],
+                 j.plate(on)[1], 2 * u)
+        ink = j.plate(on)[2]
         j.pic(cv, "show", (r[0], r[1] + 2 * u, ew, 54 * u), ink)
         j.switch(cv, th, r[0] + (ew - 52 * u) // 2, r[1] + 60 * u, on, u)
         j._word(cv, th, r, self.word(("eye",)), u)
@@ -718,9 +718,9 @@ class JuniorMap:
                                            S + gap)
         r = (strip[0] + strip[2] - S, strip[1], S, S)
         on = self.stamp == K.ERASE
-        cv.rrect(r[0], r[1], S, S, 12 * u, th["selection"] if on else th["surface_alt"],
-                 th["value"] if on else th["border"], 2 * u)
-        self.face(cv, th, K.ERASE, r, th["selection_ink"] if on else th["ink"], u)
+        cv.rrect(r[0], r[1], S, S, 12 * u, j.plate(on)[0],
+                 j.plate(on)[1], 2 * u)
+        self.face(cv, th, K.ERASE, r, j.plate(on)[2], u)
         j._word(cv, th, r, "erase", u)
         j._target(r, ("stamp", K.ERASE), tray)
         j._rows.append(tabs)
@@ -799,8 +799,8 @@ class JuniorMap:
     def _page_thumb(self, cv, th, n, r, u, on):
         """Level `n`'s page: its region and its actors small, its dots under."""
         x, y, w, h = r
-        cv.rrect(x, y, w, h, 12 * u, th["selection"] if on else th["surface_alt"],
-                 th["value"] if on else th["border"], 2 * u)
+        cv.rrect(x, y, w, h, 12 * u, self.j.plate(on)[0],
+                 self.j.plate(on)[1], 2 * u)
         lw = self.cols(n)
         c = max(u, min(THUMB_CELL * u, (w - 12 * u) // lw))
         self.draw_small(cv, n, x + (w - lw * c) // 2, y + 6 * u, c)
@@ -809,7 +809,7 @@ class JuniorMap:
         hn = self.j.hints
         if hn.earns(n):             # its star: lit once beaten, empty till then
             sr = (x + w - 26 * u, y + h - 26 * u, 22 * u, 22 * u)
-            self.j.small(cv, "star", sr, 10 if n in hn.stars() else th["ink_dim"])
+            self.j.small(cv, "star", sr, self.j.tint("star")[2] if n in hn.stars() else th["ink_dim"])
 
     def draw_small(self, cv, n, px, py, c):
         """Level `n` from (px, py), a cell `c` px of its tile's main colour,

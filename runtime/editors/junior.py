@@ -120,6 +120,13 @@ _TINT_NIGHT = {R.WHEN: (57, 10), R.MOVE: (60, 12), R.SOUND: (63, 14), R.LOOK: (6
                R.WORLD: (58, 11), R.TIME: (56, 9)}
 _TINT_DAY = {R.WHEN: (18, 37), R.MOVE: (21, 42), R.SOUND: (25, 45), R.LOOK: (23, 43),
              R.WORLD: (20, 3), R.TIME: (17, 36)}
+# The song's chords' inks, likewise.
+_CHORD_NIGHT = (9, 12, 11, 14)
+_CHORD_DAY = (37, 42, 3, 45)
+# What else `Junior.tint` answers for: Play (its sign black on a small
+# screen), a plate and a chosen one, a pip, a star won, the recorder.
+PLAY, SIGN, PLATE, CHOSEN, PIP, STAR, REC = "play", "sign", "plate", "chosen", "pip", "star", "rec"
+CHORDS = ("chord0", "chord1", "chord2", "chord3")
 
 # The pictures in colour (junior_pics.py) that stand for a name the rail,
 # the hints and the pages draw by (`pic`): the rest are iconsets.JUNIOR's.
@@ -1465,13 +1472,18 @@ class Junior:
     # -- drawing -------------------------------------------------------------------
 
     def look(self, cv, th):
-        """A frame begins, on `cv` in theme `th`: the open cart's field read
-        and its level and its first step found."""
+        """A frame begins, on `cv` in theme `th`: the open cart's field read,
+        its level and its first step found, and the page's sound carried on."""
         self.th, self.cv, self.u = th, cv, UNIT
         self.dark = not _ui.is_light(th)
         self.field()
         self._open_level()
         self.hints.steps()
+        m = self._music
+        if m is not None:
+            if m.recorder is not None and (self.pick is None or self.pick["kind"] != "snd"):
+                m.rec_close()
+            m.tick()
 
     def draw(self, cv, th, lay, dt):
         """The frame in the content rect at Junior's one unit: the ground,
@@ -1491,11 +1503,6 @@ class Junior:
         x0, y0 = lay.cx, lay.cy
         W, H = lay.cw, lay.ch
         self.look(cv, th)
-        m = self._music
-        if m is not None:
-            if m.recorder is not None and (self.pick is None or self.pick["kind"] != "snd"):
-                m.rec_close()
-            m.tick()
         cv.rect(x0, y0, W, H, th["panel"])
         # the rail: its tabs as big as the height holds, Undo and Redo at its foot
         pitch = max(TAB_MIN + 12, min(TAB_PITCH, (H // u - TAB_TOP - 2 * HIST_PITCH) // 4))
@@ -1507,9 +1514,9 @@ class Junior:
         for n, (key, glyph, _w) in enumerate(TABS):
             r = (x0 + 12 * u, y0 + (TAB_TOP + n * pitch) * u, tab, tab)
             on = key == self.tab
-            cv.rrect(r[0], r[1], r[2], r[3], 14 * u, th["selection"] if on else th["surface_alt"],
-                     th["value"] if on else th["border"], 2 * u)
-            self.pic(cv, glyph, r, th["selection_ink"] if on else th["ink"])
+            cv.rrect(r[0], r[1], r[2], r[3], 14 * u, self.plate(on)[0],
+                     self.plate(on)[1], 2 * u)
+            self.pic(cv, glyph, r, self.plate(on)[2])
             self._target(r, ("tab", key), rail)
         can_u, can_r = self.ws.history.can_both()
         can_u = can_u or any(e[0] != "rules" for e in self._done)
@@ -1615,7 +1622,7 @@ class Junior:
         under them (`_moy`)."""
         ws = self.ws
         keys = ws.wm.input_holder() == "desktop"
-        play = th.get("play", th["value"])
+        play = self.tint(PLAY)[0]
         cv.rrect(gx - 4 * u, gy - 4 * u, (GAME_W + 8) * u, (GAME_H + 8) * u, 12 * u,
                  th["surface_alt"], play if keys else th["border"], (3 if keys else 2) * u)
         # the Run slot centres the game at the largest whole scale inside its
@@ -1672,18 +1679,39 @@ class Junior:
         """Play, the game full screen from this level: the play ink, the
         play sign in the full-screen corners."""
         self._play_r = r
-        cv.rrect(r[0], r[1], r[2], r[3], 18 * u, th.get("play", th["value"]))
-        self.pic(cv, "play_full", r, th["panel"])
+        cv.rrect(r[0], r[1], r[2], r[3], 18 * u, self.tint(PLAY)[0])
+        self.pic(cv, "play_full", r, self.tint(PLAY)[2])
         self._target(r, ("play",))
 
     # -- the rules ---------------------------------------------------------------------
 
     def tint(self, kind):
-        """(fill, edge) of a tile of `kind`; a grey tile the theme's own."""
+        """(fill, edge, ink) of `kind`: a tile's, PLAY, a chord's... Every
+        colour Junior gives a thing for what it is, on both sizes; a tile of
+        no kind wears the theme's own."""
+        th = self.th
         t = (_TINT_NIGHT if self.dark else _TINT_DAY).get(kind)
-        if t is None:
-            return (self.th["surface_alt"], self.th["border"])
-        return t
+        if t is not None:
+            return t[0], t[1], th["ink"]
+        if kind == CHOSEN:
+            return th["selection"], th["value"], th["selection_ink"]
+        if kind in CHORDS:
+            c = (_CHORD_NIGHT if self.dark else _CHORD_DAY)[CHORDS.index(kind)]
+            return c, c, th["panel"]
+        if kind in (PLAY, SIGN):
+            c = th.get("play", th["value"])
+            return c, c, th["panel"] if kind == PLAY else 0
+        if kind == PIP:
+            return 7, 0, 7
+        if kind == STAR:
+            return 10, 10, 10
+        if kind == REC:
+            return th["danger"], th["danger"], 7
+        return th["surface_alt"], th["border"], th["ink"]
+
+    def plate(self, on):
+        """`tint` of a button's plate, chosen or not."""
+        return self.tint(CHOSEN if on else PLATE)
 
     def _rules(self, cv, th, x, y, w, h, u):
         """Whose rules (a tab a thing, then the level), then a strip a rule
@@ -1717,9 +1745,9 @@ class Junior:
                 g = 4 * u
                 cv.rrect(r[0] - g, r[1] - g, r[2] + 2 * g, r[3] + 2 * g, 15 * u, None,
                          th["value"], 3 * u)
-            cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["selection"] if on else th["surface_alt"],
-                     th["value"] if on else th["border"], 2 * u)
-            ink = th["selection_ink"] if on else th["ink"]
+            cv.rrect(r[0], r[1], r[2], r[3], 12 * u, self.plate(on)[0],
+                     self.plate(on)[1], 2 * u)
+            ink = self.plate(on)[2]
             if tag is None:
                 self.mark(cv, "level", (tx + 8 * u, y + 8 * u, 28 * u, 28 * u), ink)
             else:
@@ -1734,7 +1762,7 @@ class Junior:
                     _ui.label(cv, (tx + 78 * u, y, tw - 86 * u, WHO_H * u), word, ink)
                 else:
                     self.mark(cv, "then", (tx + 78 * u, y + 10 * u, 24 * u, 24 * u), ink)
-                    f, e = self.tint(R.WHEN)
+                    f, e, _i = self.tint(R.WHEN)
                     cv.rrect(tx + 110 * u, y + 12 * u, 20 * u, 20 * u, 5 * u, f, e, u)
             self._shown(r, vx, vw, ("page", key), who)
             tx += tw + 10 * u
@@ -1777,7 +1805,7 @@ class Junior:
         r = (x, sy, w, 40 * u)
         self._dashed(cv, r, th["border"], u)
         self.small(cv, "plus", (x + 12 * u, sy, 24 * u, 40 * u), th["ink_dim"])
-        f, e = self.tint(R.WHEN)
+        f, e, _i = self.tint(R.WHEN)
         cv.rrect(x + 44 * u, sy + 10 * u, 20 * u, 20 * u, 5 * u, f, e, u)
         self.mark(cv, "then", (x + 70 * u, sy, 24 * u, 40 * u), th["ink_dim"])
         if self.words:
@@ -1792,8 +1820,8 @@ class Junior:
         on = self.kinds().solid(tag)
         h = SOLID_H * u
         r = (x, y, (SOLID_W + 64) * u, h)
-        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["selection"] if on else th["surface_alt"],
-                 th["value"] if on else th["border"], 2 * u)
+        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, self.plate(on)[0],
+                 self.plate(on)[1], 2 * u)
         hero = self.hero()
         if hero:
             self._sprite(cv, hero, x + 22 * u, y + 4 * u, 3 * u)
@@ -1832,11 +1860,11 @@ class Junior:
             var = c["var"]
             on = p is not None and p.get("var") == var
             r = (tx, y, H, H)
-            cv.rrect(r[0], r[1], H, H, 12 * u, th["selection"] if on else th["surface_alt"],
-                     th["value"] if on else th["border"], 2 * u)
+            cv.rrect(r[0], r[1], H, H, 12 * u, self.plate(on)[0],
+                     self.plate(on)[1], 2 * u)
             self._tile_sprite(cv, c.get("pic", 0), tx + (H - 32 * u) // 2, y + 6 * u, 4 * u)
             self._dots(cv, c.get("start", 0), tx, y + H - 12 * u, H,
-                       th["selection_ink"] if on else th["ink"], u)
+                       self.plate(on)[2], u)
             self._word(cv, th, r, var, u)
             self._shown(r, vx, vw, ("counter", var), row)
             hr = (tx + H + 4 * u, y, HOW_W * u, H)
@@ -1948,7 +1976,7 @@ class Junior:
         cv.clip()
 
     def _tile(self, cv, th, kind, r, u, on=False):
-        f, e = self.tint(kind)
+        f, e, _i = self.tint(kind)
         cv.rrect(r[0], r[1], r[2], r[3], 12 * u, f, th["value"] if on else e, (3 if on else 2) * u)
         return e
 
@@ -1977,7 +2005,7 @@ class Junior:
         other where they meet; a counter's "reaches" its picture with an
         equals sign, its number `n` in dots."""
         e = self._tile(cv, th, R.WHEN, r, u)
-        f, _e = self.tint(R.WHEN)
+        f, _e, _i = self.tint(R.WHEN)
         kind, _c, arg = key.partition(":")
         name = kind if kind in ("bump", "touch") else key
         self.pics.roles(th, e, f, th["ink"])
@@ -2020,11 +2048,12 @@ class Junior:
         a = 5 * d // 48
         bx, by = px + S + d // 24, py + S - d // 12
         cv.circ(bx, by, d // 6, ink)
-        cv.rect(bx - a, by - k - (2 * k if sign == "=" else 0), 2 * a, 2 * k, 7)
+        white = self.tint(PIP)[0]
+        cv.rect(bx - a, by - k - (2 * k if sign == "=" else 0), 2 * a, 2 * k, white)
         if sign == "=":
-            cv.rect(bx - a, by + k, 2 * a, 2 * k, 7)
+            cv.rect(bx - a, by + k, 2 * a, 2 * k, white)
         elif sign == "+":
-            cv.rect(bx - k, by - a, 2 * k, 2 * a, 7)
+            cv.rect(bx - k, by - a, 2 * k, 2 * a, white)
 
     def _me(self):
         """The thing whose page is open, which a picture's figure shows."""
@@ -2036,7 +2065,7 @@ class Junior:
         thing as its figure), a number as its count of pips."""
         kind = R.action_info(a)[0]
         e = self._tile(cv, th, kind, r, u)
-        f, _e = self.tint(kind)
+        f, _e, _i = self.tint(kind)
         x, y, w, h = r
         n = R.number_of(b) if b is not None else None
         d = self._side(r, u)
@@ -2072,12 +2101,13 @@ class Junior:
             _ui.label(cv, (x, y - 6 * u, w, 14 * u), str(n), ink, 1)
             return
         tw = min(n, 5) * d - 2 * u
+        fill, ring, _i = self.tint(PIP)
         for k in range(n):
             row, col = divmod(k, 5)
             cx = x + (w - tw) // 2 + col * d + rad - u
             cy = y + row * (d - u) - (rad if n > 5 else 0)
-            cv.circ(cx, cy, rad, 0)
-            cv.circ(cx, cy, rad - u, 7)
+            cv.circ(cx, cy, rad, ring)
+            cv.circ(cx, cy, rad - u, fill)
 
     def _grey(self, cv, th, b, r, u):
         """A tile for what Junior cannot show: grey, its block's picture."""
@@ -2108,7 +2138,7 @@ class Junior:
             cv.rrect(x + 6 * u, cy - s // 2 - 6 * u, C - 8 * u, s + 12 * u, 6 * u, th["panel"],
                      th["border"], u)
             for at, kind in ((x + 10 * u, R.WHEN), (x + C - 6 * u - s, R.MOVE)):
-                f, e = self.tint(kind)
+                f, e, _i = self.tint(kind)
                 cv.rrect(at, cy - s // 2, s, s, 4 * u, f, e, u)
             mx = x + C // 2 + 2 * u
             cv.tri(mx - 4 * u, cy - 5 * u, mx - 4 * u, cy + 5 * u, mx + 4 * u, cy, th["ink"])
@@ -2157,8 +2187,8 @@ class Junior:
 
     def switch(self, cv, th, x, y, on, u):
         """A switch at (x, y) that shows on (the play ink, its knob right) or off."""
-        cv.rrect(x, y, 52 * u, 28 * u, 14 * u, th.get("play", th["value"]) if on else th["border"])
-        cv.circ(x + (38 if on else 14) * u, y + 14 * u, 10 * u, 7)
+        cv.rrect(x, y, 52 * u, 28 * u, 14 * u, self.tint(PLAY)[0] if on else th["border"])
+        cv.circ(x + (38 if on else 14) * u, y + 14 * u, 10 * u, self.tint(PIP)[0])
 
     def picture(self, cv, name, r, s):
         """Picture `name` centred in `r`, `s` px a pixel: a thing's sprite
@@ -2228,7 +2258,7 @@ class Junior:
         elif self.tab == "music":
             self.pic(cv, "music", r, th["ink"])
         else:
-            f, e = self.tint(R.WHEN)
+            f, e, _i = self.tint(R.WHEN)
             t = (r[0] + 7 * u, r[1] + 7 * u, 34 * u, 34 * u)
             cv.rrect(t[0], t[1], t[2], t[3], 8 * u, f, e, 2 * u)
             self.small(cv, "plus", t, e)
@@ -2459,7 +2489,7 @@ class Junior:
             if not hn.earns(c):
                 continue
             r = (sx + (k % per) * S, sy + (k // per) * S, S - 4 * u, S - 4 * u)
-            self.small(cv, "star", r, 10 if c in have else th["ink_dim"])
+            self.small(cv, "star", r, self.tint(STAR)[2] if c in have else th["ink_dim"])
             k += 1
         if self.words:
             _ui.label(cv, (bx + 8 * u, top + T + 4 * u, bw - 16 * u, 18 * u),
@@ -2475,8 +2505,8 @@ class Junior:
                                               th["value"] if lit else th["border"])
         self._target((bx, by, bw, bh), ("free",))
         r = (bx + 8 * u, top - 2 * u, 72 * u, T + 4 * u)
-        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th.get("play", th["value"]))
-        self.pic(cv, "play_full", r, th["panel"])
+        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, self.tint(PLAY)[0])
+        self.pic(cv, "play_full", r, self.tint(PLAY)[2])
         self._target(r, ("play",))
         r = (bx + 90 * u, top - 2 * u, 72 * u, T + 4 * u)
         self._dashed(cv, r, th["value"] if lit else th["border"], u)
@@ -2852,7 +2882,7 @@ class Junior:
         _big_text(cv, text, nb[0] + (nb[2] - 8 * k * len(text)) // 2, nb[1] + (nb[3] - 8 * k) // 2,
                   k, th["selection_ink"])
         gx = nb[0] + nb[2] + 12 * u
-        _f, edge = self.tint(R.MOVE)
+        _f, edge, _i = self.tint(R.MOVE)
         rows = self._rows
         row = []
         for v in range(p["lo"], p["hi"] + 1):
@@ -2860,8 +2890,8 @@ class Junior:
             rr, col = divmod(i, 5)
             r = (gx + col * (C + G), py + 16 * u + rr * (C + G), C, C)
             on = v == p["cur"]
-            cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["selection"] if on else th["surface_alt"],
-                     th["value"] if on else th["border"], 2 * u)
+            cv.rrect(r[0], r[1], r[2], r[3], 12 * u, self.plate(on)[0],
+                     self.plate(on)[1], 2 * u)
             self._dots(cv, v, r[0], r[1] + C // 2 - (2 * u if v <= 5 else 0), C,
                        th["selection_ink"] if on else edge, u)
             self._target(r, ("num", v), row)
