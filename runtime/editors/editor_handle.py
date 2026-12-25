@@ -52,6 +52,7 @@ the record of the rows it drew, so a frame draws the rows that changed.
 
 from editors_code import CodeEditor, TextMouse
 from moy_input import PB_MIDDLE as _PB_MIDDLE, SHIFT as _SHIFT
+import open_guard
 from op_history import History, TextEditCodec
 import text_modes as _modes
 import ui_draw as _ui_draw
@@ -191,6 +192,7 @@ class EditorHandle:
         self._host = host            # the shell, for the keyboard-focus flip
         self.kind = kind
         self._name = str(name)
+        self.held_as = None          # its hold (open_guard.hold), the Player's to set
         self._mode = mode or _modes.mode_for_kind(kind, name)
         self._m = _modes.MODES[self._mode]
         try:
@@ -583,6 +585,9 @@ class EditorHandle:
         if self.dirty():
             self.save()
         self._held = False
+        if self.held_as is not None:
+            open_guard.drop(self.held_as)
+            self.held_as = None
 
     def follow(self):
         """What a tap on the caret's place does, for a page that draws the

@@ -40,6 +40,7 @@ the pictures it uses. A story whose document does not read (another format,
 an old story cart's deck) is not listed: it reads as absent.
 """
 
+import open_guard
 import ui_font as _ui_font
 import uitree as ui
 import uitree_app
@@ -614,8 +615,7 @@ def open_card(row):
     entry = lay.entry(row.id)
     if entry is None:
         return
-    lay._open_story(entry, "deck" if lay.desk else "view")
-    if lay.ed is not None:
+    if lay._open_story(entry, "deck" if lay.desk else "view") and lay.ed is not None:
         lay.ed.opened()
 
 
@@ -628,16 +628,15 @@ def present():
         return
     entry = lay.entry(s.cur)
     if entry is not None:
-        lay._open_story(entry, "view" if not lay.desk else "deck")
-        lay._start(0)
+        if lay._open_story(entry, "view" if not lay.desk else "deck"):
+            lay._start(0)
 
 
 def open_story():
     lay = _lay()
     entry = lay.entry(s.cur)
     if entry is not None:
-        lay._open_story(entry, "deck")
-        if lay.ed is not None:
+        if lay._open_story(entry, "deck") and lay.ed is not None:
             lay.ed.opened()
 
 
@@ -1396,6 +1395,7 @@ class StorybookAppLayer(uitree_app.app_layer("storybook", "Storybook", build)):
         """Leaving, by any route: the open story is written, the pictures and
         frames given back."""
         self.commit()
+        open_guard.drop(KIND)
         self._stop_writing()
         self.glass = False
         self.show = None
@@ -1500,8 +1500,14 @@ class StorybookAppLayer(uitree_app.app_layer("storybook", "Storybook", build)):
         return load
 
     def _open_story(self, entry, page):
+        """Story `entry` on `page`; False, said why, while the page this
+        console serves (or the console, in its page) has it open."""
         if self.story is not None and self.story.name != entry["name"]:
             self.commit()
+        why = open_guard.hold(KIND, KIND, entry["name"])
+        if why is not None:
+            self._say(why, "warn")
+            return False
         if self.story is None or self.story.name != entry["name"]:
             self.story = D.Story(entry["name"], D.copy(entry["doc"]))
             budget = DESK_BUDGET if self.desk else HAND_BUDGET
@@ -1515,11 +1521,14 @@ class StorybookAppLayer(uitree_app.app_layer("storybook", "Storybook", build)):
         self.cur = 0
         self.page = page
         self.owe()
+        return True
 
     def _to_stories(self):
         self.commit()
         name = self.story.name if self.story is not None else None
         self._stop_writing()
+        self.story = None               # the list reads them again: another side may change it
+        open_guard.drop(KIND)
         self.forget_slides()
         self.page = "stories"
         self._scan()
@@ -1552,8 +1561,7 @@ class StorybookAppLayer(uitree_app.app_layer("storybook", "Storybook", build)):
             self._say("This story can't be saved here", "warn")
             return
         self.stories.insert(0, entry)
-        self._open_story(entry, "slide")
-        if self.ed is not None:
+        if self._open_story(entry, "slide") and self.ed is not None:
             self.ed.opened(new=True)
 
     def _duplicate_story(self, entry):
@@ -1576,6 +1584,7 @@ class StorybookAppLayer(uitree_app.app_layer("storybook", "Storybook", build)):
             return
         if self.story is not None and self.story.name == entry["name"]:
             self.story = None
+            open_guard.drop(KIND)
         i = self.stories.index(entry)
         self.stories.pop(i)
         if self.stories:

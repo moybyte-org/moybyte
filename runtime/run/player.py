@@ -61,6 +61,7 @@ from players import (BYE_STOPPED as _BYE_STOPPED, mask_of as _netplay_mask,
                      world_text as _world_text)
 from cart_api import cart_buttons as _cart_buttons
 from cart_api import release_api, make_run_api
+import open_guard
 import os_log as _os_log
 import devices as _devices
 import moybyte as _moybyte
@@ -510,19 +511,27 @@ class Player(PlayerDiag):
 
         Handed to `make_system_api` as its `editor` factory, so a cart reaches
         it only through the `open_editor` its manifest earned. A document
-        past what the heap can hold open is refused with a notice, and the
-        cart gets None, as for no document.
+        past what the heap can hold open, or one the page this console serves
+        (or the console, in its page) has open, is refused with a notice, and
+        the cart gets None, as for no document.
 
         The handle's module (editor_handle.py, a leaf over the Files role and
         the cart's canvas) is imported by the first cart that opens one."""
         from editor_handle import EditorHandle, TooLarge
+        who = open_guard.new_who()
+        why = open_guard.hold(who, kind, name)
+        if why is not None:
+            self.ws.notices.notice(why, open_guard.DOC_READ_ONLY, "warn")
+            return None
         try:
             ed = EditorHandle(files, kind, name, mode, canvas, self._theme_colors,
                               clip=clip, host=self.ws, frame=self.face)
         except TooLarge as big:
+            open_guard.drop(who)
             title, line = big.words()
             self.ws.notices.notice(title, line, "warn")
             return None
+        ed.held_as = who
         self.editors.append(ed)
         return ed
 

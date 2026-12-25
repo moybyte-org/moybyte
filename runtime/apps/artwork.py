@@ -33,6 +33,7 @@ The Player hands the service only to the shipped Paint cart, by its identity
 and cannot reach the store through this object.
 """
 
+import open_guard
 from moy_store_base import builtin_name, COVER_FILE
 from file_widgets import Bitmap
 from app_context import NO_STORE
@@ -56,6 +57,7 @@ except ImportError:  # pragma: no cover - a board without the layer
 
 # A cart's cover is this square, always (SPEC.md 3.6).
 COVER_SIDE = 128
+PAINT = "paint"                 # Paint's hold on its picture (open_guard.py)
 
 # MOY64's base sixteen by the names Paint says them in ("12 · Blue").
 _NAMES = ("Black", "Dark blue", "Dark purple", "Dark green", "Brown", "Dark grey",
@@ -238,6 +240,11 @@ class ArtworkService:
         self._read_only = False
         self._why = ""
 
+    @staticmethod
+    def let_go():
+        """Paint closed: the page a console serves may change the picture."""
+        open_guard.drop(PAINT)
+
     def peek(self):
         """The open picture as its file: (w, h, blob) of a gallery drawing,
         read but not decoded -- what a handheld views a desk's drawing from
@@ -293,6 +300,10 @@ class ArtworkService:
             return None
         if name is not None:
             self._set_doc_name(name, kind)
+            why = open_guard.hold(PAINT, kind, name)
+            if why is not None:
+                self._read_only = True
+                self._why = why
         if self._cover_doc():
             got = files.decode_cover(blob)
             if got is None:
@@ -378,6 +389,7 @@ class ArtworkService:
         self._set_doc_name(name, self.DRAWINGS)
         self._read_only = False
         self._why = ""
+        open_guard.hold(PAINT, self.DRAWINGS, name)
         return name
 
     # -- the wallpaper copy (#108 copy-on-set) --------------------------------

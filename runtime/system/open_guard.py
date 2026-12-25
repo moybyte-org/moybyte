@@ -2,8 +2,9 @@
 
 A console serves its browser console in the background while its own glass
 stays live (owner, 2026-11-10, #256), so the board and the page it serves
-can both be editing. What each side holds open (the Editor's cart, as a
-root-qualified store path: "carts/<folder>") is the other side's to read,
+can both be editing. What each side holds open (the Editor's cart, a note,
+a drawing, a story, each as a root-qualified store path: "carts/<folder>",
+"files/Documents/<name>") is the other side's to read,
 never to write. The table is the kernel webhost's (native/moy_net/
 moy_webhost.c, THE TWO WRITERS): the board's holds are the VM's
 (`moy_net.web_open`), refused while the page holds the same; the page's are
@@ -15,6 +16,9 @@ This one module runs on both sides: on a board (or the host's simulator)
 it reaches the C; in the page the worker carries both lists.
 
   held_elsewhere(ws, cart)  why the cart is the other side's to edit, or None
+  hold(who, kind, name)     `who` has that document open: None, or why it may
+                            only be read (the other side has it)
+  drop(who)                 ...and has let it go
   held_here(folder)         whether this side holds the cart folder open
   tick(ws)                  this side's holds brought to what is open now
   page_holds(ws)            the page's holds, as the worker's POST /open body
@@ -22,6 +26,8 @@ it reaches the C; in the page the worker carries both lists.
 """
 
 import json as _json
+
+from moy_store_base import FILE_KIND_DIRS, SHARED_FOLDERS
 
 try:
     import moy_net as _N
@@ -32,9 +38,12 @@ except ImportError:                  # the host's simulator: the C over ctypes
         _N = None
 
 CARTS = "carts/"
+FILES = "files/"
+PROJECT = "project:"             # a cart's own file (moy_carts.PROJECT_KIND)
 ON_BOARD = "Open on the console"
 ON_PAGE = "Open in a browser"
 READ_ONLY = "It can be played here, and edited once it is closed there."
+DOC_READ_ONLY = "Close it there first to change it here."
 
 _web_open = getattr(_N, "web_open", None)
 _web_opens = getattr(_N, "web_opens", None)
@@ -42,6 +51,7 @@ _web_opens = getattr(_N, "web_opens", None)
 # this side's holds as the C last took them (a board), or as the page holds
 # them; and, in the page, the board's as its last answer said
 _held = {"mine": (), "board": (), "cart": None}
+_docs = {}                      # who -> the document it has open, its path
 
 
 def path_of(cart):
@@ -79,10 +89,56 @@ def held_elsewhere(ws, cart):
     return None
 
 
+def doc_path(kind, name):
+    """The root-qualified store path of the document `name` of files kind
+    `kind`, or None for a kind that names no folder."""
+    if kind.startswith(PROJECT):
+        return CARTS + kind[len(PROJECT):] + "/" + name
+    folder = FILE_KIND_DIRS.get(kind)
+    if folder is None and kind.startswith("files:"):
+        for f in SHARED_FOLDERS:
+            if f.lower() == kind[6:]:
+                folder = f
+    return FILES + folder + "/" + name if folder else None
+
+
+def new_who():
+    """A key of its own for one more holder."""
+    _held["whos"] = n = _held.get("whos", 0) + 1
+    return n
+
+
+def hold(who, kind, name):
+    """`who` (a key of its own: an app, an editor handle) has document
+    `name` of `kind` open to change it: None, its hold the other side's to
+    see from the next `tick`, or why it may only be read."""
+    p = doc_path(kind, name) if name else None
+    if p is not None and p not in _held["mine"]:
+        for h in _theirs():
+            if _overlaps(h, p):
+                drop(who)
+                return ON_PAGE if _web_opens is not None else ON_BOARD
+    if _docs.get(who) != p:
+        drop(who)
+        if p is not None:
+            _docs[who] = p
+            _held["cart"] = False       # `tick` brings the holds up to date
+    return None
+
+
+def drop(who):
+    if _docs.pop(who, None) is not None:
+        _held["cart"] = False
+
+
 def held_here(folder):
     """Whether this side holds the cart folder `folder` open: what a page's
     install or removal of it waits for (web_addon.OfficialCarts)."""
-    return (CARTS + folder) in _held["mine"]
+    p = CARTS + folder
+    for m in _held["mine"]:
+        if _overlaps(m, p):
+            return True
+    return False
 
 
 def refuse(ws, cart):
@@ -125,6 +181,9 @@ def tick(ws):
     _held["cart"] = cart
     p = path_of(cart)
     now = (p,) if p is not None else ()
+    for d in _docs.values():
+        if d not in now:
+            now += (d,)
     if now == _held["mine"]:
         return
     want = len(now)
@@ -138,7 +197,7 @@ def tick(ws):
                 took.append(p)
         now = tuple(took)
         if len(now) < want:
-            _held["cart"] = None          # the page has it: asked again next frame
+            _held["cart"] = False         # the page has it: asked again next frame
     _held["mine"] = now
 
 

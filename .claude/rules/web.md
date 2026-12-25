@@ -667,7 +667,10 @@ nor those docs will warn you about:
   cart (`moy_net.web_open`), and a page's write into it is refused "open on
   the board"; the page says what it holds (sealed `POST /open`, the
   worker's `holdsSay`, kept `MOY_WEB_OPEN_MS`), and the glass's Editor
-  doors refuse those with a notice. The side that opened first keeps it.
+  doors refuse those with a notice. A note, a drawing and a story are held
+  the same way (`open_guard.hold`, by the app that opens it): the other
+  side's Notes and Storybook refuse it with a notice, and its Paint shows it
+  only to look at. The side that opened first keeps it.
   The switch is the kernel's (`native/moy_net/moy_webconsole.c`)
   and **a start never waits**: it returns JOINING, the frame's poll binds once
   the WiFi driver's link has an address (the kernel dials the network it kept),

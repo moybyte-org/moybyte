@@ -853,6 +853,7 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
         if self._doc is None:
             return
         self._save()
+        self._art.let_go()
         self._return_bakes()
 
     commit = close

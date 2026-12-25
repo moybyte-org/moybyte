@@ -23,10 +23,12 @@ from seal_client import split                                   # noqa: E402
 def _fresh():
     nb._bake({})
     open_guard._held.update(mine=(), board=(), cart=None)
+    open_guard._docs.clear()
     yield
     for p in open_guard._held["mine"]:
         nb.web_open(p, False)
     open_guard._held.update(mine=(), board=(), cart=None)
+    open_guard._docs.clear()
     nb._skew_clock(20000)                    # the page's opens go quiet
     nb.web_stop()
     nb.web_events()
@@ -132,3 +134,57 @@ def test_the_page_keeps_the_boards_holds_and_says_its_own(tmp_path, monkeypatch)
     assert json.loads(open_guard.page_holds(ws)) == {"open": [mine]}
     open_guard.board_said(json.dumps({"board": [path], "refused": [mine]}))
     assert open_guard._held["mine"] == ()
+
+
+# -- documents ----------------------------------------------------------------------
+
+def test_a_note_open_on_one_side_is_refused_on_the_other(tmp_path):
+    """Notes' editor (`Player._open_cart_editor`): what the glass has open is
+    the page's to read, and one the page has open does not open here."""
+    ws, h = _ws(tmp_path)
+    files = ws.app_context("probe", ("files",)).files
+    files.save("docs", "mine.md", b"one")
+    files.save("docs", "theirs.md", b"two")
+    pl = ws.run.player
+    ed = pl._open_cart_editor(files, "docs", "mine.md", None, ws.run.canvas)
+    assert ed is not None
+    open_guard.tick(ws)
+    said = _page_opens(h, "files/Documents/mine.md", "files/Documents/theirs.md")
+    assert said["board"] == ["files/Documents/mine.md"] == said["refused"]
+    assert pl._open_cart_editor(files, "docs", "theirs.md", None, ws.run.canvas) is None
+    assert ws.notice_up[0] == open_guard.ON_PAGE
+    save = json.dumps({"v": 2, "root": "files", "ops": [
+        {"p": "Documents/mine.md", "t": "from the page"}]}).encode()
+    status, _h, body = split(h.handle_http("POST", "/sync", save))
+    assert status == 200 and json.loads(body)["err"] == [[0, "open on the board"]]
+    ed.close()
+    open_guard.tick(ws)
+    assert _page_opens(h)["board"] == []
+    status, _h, body = split(h.handle_http("POST", "/sync", save))
+    assert status == 200 and json.loads(body)["err"] == []
+    assert pl._open_cart_editor(files, "docs", "theirs.md", None, ws.run.canvas) is not None
+
+
+def test_a_drawing_the_page_has_open_is_only_to_look_at(tmp_path):
+    ws, h = _ws(tmp_path)
+    art = ws.artwork
+    assert art.new_doc(8, 8)
+    assert art.save(bytearray(64), 8, 8)
+    name = "files/Pictures/" + art.doc_name()
+    open_guard.tick(ws)
+    assert _page_opens(h)["board"] == [name]
+    art.let_go()
+    open_guard.tick(ws)
+    assert _page_opens(h, name)["refused"] == []
+    assert art.load() is not None and not art.editable()
+    assert art.why_read_only() == open_guard.ON_PAGE and not art.save(bytearray(64), 8, 8)
+    assert _page_opens(h)["board"] == []
+    assert art.load() is not None and art.editable()
+
+
+def test_each_kind_of_document_has_one_name_on_both_sides():
+    P = open_guard.doc_path
+    assert P("stories", "Moon") == "files/Documents/Stories/Moon"
+    assert P("files:documents", "a/b.txt") == "files/Documents/a/b.txt"
+    assert P("project:hop.moy", "cover.png") == "carts/hop.moy/cover.png"
+    assert P("nowhere", "x") is None
