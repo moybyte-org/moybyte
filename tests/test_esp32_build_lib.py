@@ -1313,9 +1313,9 @@ def test_a_native_icache_site_that_changed_shape_FAILS_and_writes_nothing(tmp_pa
 # -- the VM's thread state in a __thread variable ---------------------------------
 
 def test_the_thread_state_patch_is_idempotent_and_refuses_a_changed_pair(tmp_path):
-    """mp_thread_get_state reads the __thread variable and set_state writes it
-    and still the TLS slot; a warm tree is left as it is, and a stock pair that
-    changed shape stops the build with nothing written."""
+    """MP_STATE_THREAD reads the __thread variable in place and set_state writes
+    it and still the TLS slot; a warm tree is left as it is, and a stock pair
+    that changed shape stops the build with nothing written."""
     sys.path.insert(0, str(ROOT / "tools"))
     try:
         import patch_thread_state_tls as pts
@@ -1328,6 +1328,9 @@ def test_the_thread_state_patch_is_idempotent_and_refuses_a_changed_pair(tmp_pat
         f = d / "mpthreadport.c"
         f.write_text("#include \"py/mpthread.h\"\n\n" + body + "\nint x;\n",
                      encoding="utf-8")
+        (root / "py").mkdir(exist_ok=True)
+        for name, stock, _patched in pts.HUNKS[1:]:
+            (root / name).write_text(stock, encoding="utf-8")
         return f, sh("moybyte_patch_thread_state_tls", MPY_DIR=str(root),
                      REPO_ROOT=str(ROOT), BUILD_PYTHON=sys.executable)
 
@@ -1337,6 +1340,10 @@ def test_the_thread_state_patch_is_idempotent_and_refuses_a_changed_pair(tmp_pat
     assert pts.MARKER in once and pts.STOCK not in once
     assert "    return moy_thread_state;\n" in once
     assert "vTaskSetThreadLocalStoragePointer(NULL, 1, state);" in once
+    assert "#define MOY_THREAD_STATE (moy_thread_state)" in \
+        (tmp_path / "ports" / "esp32" / "mpthreadport.h").read_text(encoding="utf-8")
+    assert "#define MP_STATE_THREAD(x) (MOY_THREAD_STATE->x)" in \
+        (tmp_path / "py" / "mpstate.h").read_text(encoding="utf-8")
     r = sh("moybyte_patch_thread_state_tls", MPY_DIR=str(tmp_path),
            REPO_ROOT=str(ROOT), BUILD_PYTHON=sys.executable)
     assert r.returncode == 0 and f.read_text(encoding="utf-8") == once

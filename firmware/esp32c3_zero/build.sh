@@ -89,8 +89,8 @@ moybyte_patch_gc_split_reserve
 # session's work had left this one heap, splitting its free run.
 moybyte_patch_lwip_pcb_pool
 
-# DECLINED moybyte_patch_thread_state_tls -- measured on the P4s for an Editor
-#    frame; this board has no frame (the XIAO's reason).
+# DECLINED moybyte_patch_thread_state_tls -- measured for a console's frame;
+#    this board has none (the XIAO's reason).
 # DECLINED moybyte_patch_repr_c -- a cart interpreter's float tax; no cart runs
 #    here (the XIAO's reason).
 # DECLINED moybyte_patch_map_cache_for_repr_c -- REPR_C's consequence, and this

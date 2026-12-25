@@ -428,9 +428,10 @@ in hand: the samples at the `FromISR` exit came from
 `xTaskGetCurrentTaskHandle`, which masks interrupts to read the core's
 current task, called by `pvTaskGetThreadLocalStoragePointer` for the VM's
 `mp_thread_get_state` -- every `MP_STATE_THREAD` access (each call's globals
-swap, `mp_load_global`, the stack check, nlr, `gc_alloc`). Both P4s keep the
-state pointer in a `__thread` variable now (`tools/patch_thread_state_tls.py`;
-its measurement is #66's). What exits critical sections after it is
+swap, `mp_load_global`, the stack check, nlr, `gc_alloc`). Every console
+keeps the state pointer in a `__thread` variable and reads it in place, with
+no call (`tools/patch_thread_state_tls.py`; the P4s' measurement is #66's, the
+S3's a Guition S3's press to picture, 2026-12-25, on #77). What exits critical sections after it is
 `esp_cache_msync` around the PPA and GDMA ops, and IDF's queues.
 
 A false reading, recorded so it is not re-investigated: the Guition S3's
@@ -521,8 +522,8 @@ never crashes, verified on glass at every threshold.
   (§6, 2026-09-23). The GIL round-robin divisor was DECLINED (§6, 2026-09-23).
   The caller, found 2026-10-27 with `moy_prof`'s `ra` slot, was
   `xTaskGetCurrentTaskHandle` under the VM's `mp_thread_get_state`; the fix is
-  `tools/patch_thread_state_tls.py` on both P4s (§6 above), and the S3 ladders
-  decline the patch in writing. The numbers are #66's.
+  `tools/patch_thread_state_tls.py` on every console (§6 above); the Zeros,
+  which draw no frame, decline it in writing.
 
 ### Open — API-preserving (do these first)
 

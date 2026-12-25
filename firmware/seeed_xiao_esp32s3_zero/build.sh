@@ -109,9 +109,8 @@ moybyte_patch_usj_rx_init
 moybyte_patch_usj_improv
 
 # DECLINED moybyte_patch_thread_state_tls -- the VM's thread state as a
-# `__thread` variable. Measured on the P4s (RISC-V), where the TLS slot's
-# lookup was ~5% of an Editor frame; on this Xtensa board it is unmeasured,
-# and a board takes it when a profile here shows the same path.
+#    `__thread` variable: measured where a person waits for a frame, and this
+#    board draws none.
 #
 # DECLINED moybyte_patch_repr_c -- unboxed 30-bit floats (#66). The lever is a
 #    CART INTERPRETER tax: REPR_A boxes every float RESULT in 16 bytes of heap,

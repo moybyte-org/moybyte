@@ -105,10 +105,10 @@ moybyte_patch_qstr_hash_order
 moybyte_patch_map_load
 # A world's actor is a value (tools/patch_actor_value.py): every console takes it.
 moybyte_patch_actor_value
-# DECLINED moybyte_patch_thread_state_tls -- the VM's thread state as a
-# `__thread` variable. Measured on the P4s (RISC-V), where the TLS slot's
-# lookup was ~5% of an Editor frame; on this Xtensa board it is unmeasured,
-# and a board takes it when a profile here shows the same path.
+# The VM's thread state is a `__thread` variable, not a FreeRTOS TLS slot
+# whose lookup masks interrupts: tools/patch_thread_state_tls.py carries the
+# measurement.
+moybyte_patch_thread_state_tls
 # The gc heap's areas are the PSRAM ledger's (native/moy_kernel/memory_budget.md
 # section 4.2): pages where they can be, the reserve kept for the C side.
 moybyte_patch_gc_ledger
