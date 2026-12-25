@@ -27,6 +27,8 @@
 //   moy_elf.stop(pid) -> status, or -1 for no such service
 //   moy_elf.info(pid) -> (threads, handles, wakes, events, mapped, cpu_us, to_rx, to_rw, cross) or None
 //   moy_elf.stats() -> (started, swept, killed, leaked)
+//   moy_elf.unsaved() -> whether a game that ended since the last call left a
+//                       file its storage refused
 //   moy_elf.mem() -> (internal free, internal largest, psram free, psram largest)
 //   moy_elf.load() -> (read_us, check_us, reloc_us, internal free before, after,
 //       where, held): the last load's cost, which the calling task waits out,
@@ -1189,6 +1191,11 @@ static mp_obj_t mod_game_stop(mp_obj_t pid) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_game_stop_obj, mod_game_stop);
 
+static mp_obj_t mod_unsaved(void) {
+    return mp_obj_new_bool(moy_os_unsaved());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_unsaved_obj, mod_unsaved);
+
 static mp_obj_t mod_reap(void) {
     uint32_t pids[MOY_OS_PROCS];
     int32_t codes[MOY_OS_PROCS];
@@ -1365,6 +1372,7 @@ static const mp_rom_map_elem_t moy_elf_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_screen), MP_ROM_PTR(&mod_screen_obj) },
     { MP_ROM_QSTR(MP_QSTR_wire), MP_ROM_PTR(&mod_wire_obj) },
     { MP_ROM_QSTR(MP_QSTR_lut), MP_ROM_PTR(&mod_lut_obj) },
+    { MP_ROM_QSTR(MP_QSTR_unsaved), MP_ROM_PTR(&mod_unsaved_obj) },
     { MP_ROM_QSTR(MP_QSTR_game_stop), MP_ROM_PTR(&mod_game_stop_obj) },
     { MP_ROM_QSTR(MP_QSTR_game_sound), MP_ROM_PTR(&mod_game_sound_obj) },
     { MP_ROM_QSTR(MP_QSTR_game_snd), MP_ROM_PTR(&mod_game_snd_obj) },

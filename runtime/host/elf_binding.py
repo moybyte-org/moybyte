@@ -75,6 +75,7 @@ def _lib():
         d.moy_os_info.restype = _I
         d.moy_os_stats.argtypes = [ctypes.POINTER(Stats)]
         d.moy_os_stats.restype = None
+        d.moy_os_unsaved.restype = ctypes.c_bool
         d.moy_os_set_net.argtypes = [_NET_FN, _P]
         d.moy_os_set_net.restype = None
         d.hl_elf_game.argtypes = [_C, _U32, _C, _U32, _I, _I, _I, _C, _C, ctypes.c_size_t,
@@ -234,6 +235,10 @@ def stats():
     out = Stats()
     _lib().moy_os_stats(ctypes.byref(out))
     return {f: getattr(out, f) for f, _t in Stats._fields_}
+
+
+def unsaved():
+    return _lib().moy_os_unsaved()
 
 
 ENDED = -4              # moy_os.h's MOY_OS_ENDED

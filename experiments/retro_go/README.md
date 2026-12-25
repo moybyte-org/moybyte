@@ -107,8 +107,9 @@ last write fails there is no picture left to say it on, so it leaves an empty
 file, `saves/unkept`, and the library says "Last save not kept" the next time
 it opens. That needs no permission (a console runs a native game without
 Python only where its cart asks for none that it does not know:
-`tests/test_retro_front.py`), and says nothing of storage that takes no file
-at all, a card pulled out. A save the storage
+`tests/test_retro_front.py`). Storage that takes no file at all, a card pulled
+out, is the console's to say, in a notification as the game closes
+(`moy_os_unsaved`). A save the storage
 fails to read whole is said ("Save not read") and nothing of that run goes
 over it. A wasm module hears of no end but its own quit, Choose another
 game, which writes first (a compiled cart exports `_init`,

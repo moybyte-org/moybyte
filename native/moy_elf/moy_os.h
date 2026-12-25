@@ -413,6 +413,9 @@ typedef struct {
     uint32_t leaked;            // processes left running (a host thread that would not end)
 } moy_os_stats_t;
 void moy_os_stats(moy_os_stats_t *out);
+// Whether a game that ended since the last call left a file its storage
+// refused, its last write being one (a card pulled out): told once.
+bool moy_os_unsaved(void);
 
 // The least free stack, in bytes, of any live thread's kernel stack (its
 // FreeRTOS task's high-water mark), or UINT32_MAX with none: a board's.

@@ -25,10 +25,19 @@ void moy_os_default_caps(moy_os_caps_t *caps) {
 
 // A game's channels let go: its files closed (on the console's task, where
 // every game's record is freed).
+static bool g_unsaved;
+
+bool moy_os_unsaved(void) {
+    bool was = g_unsaved;
+    g_unsaved = false;
+    return was;
+}
+
 static void ch_free(game_ch_t *ch) {
     if (ch == NULL) {
         return;
     }
+    g_unsaved |= ch->refused;
     if (ch->files != NULL && moycore_files_close != NULL) {
         moycore_files_close(ch->files);
     }

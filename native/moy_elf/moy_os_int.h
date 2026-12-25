@@ -179,6 +179,7 @@ typedef struct {
     moy_os_snd_fn snd;          // the stream's sink, NULL for none
     int snd_s;                  // the stream the sink writes (moy_audio_snd.h)
     struct moycore_files *files;
+    bool refused;               // its last write: the storage took none of it
 } game_ch_t;
 
 // native/moycore/moycore_files.h's, where the image links moycore.

@@ -728,6 +728,7 @@ class ElfGame(RunInput):
         self._own = player is None
         self.pid = _moy_play.begin(cart.get("id") or "cart", _moy_play.AT_OWN) \
             if self._own else player.pid
+        self._title = cart.get("title") or "The game"
         self._w, self._h = canvas.w, canvas.h
         # Its event queue is the console's to open, as a WASI app's is: with
         # its app id, what it receives and its permissions (Scheduler._open).
@@ -990,11 +991,23 @@ class ElfGame(RunInput):
             pmem.flush()
         return True
 
+    def _stop(self):
+        """The game's code stopped: its exit code. A game writes what it has
+        left as it stops, with no screen to say that the storage refused it,
+        so the shell says it (a full one takes the game's own note, and Retro's
+        list says that)."""
+        code = self._e.game_stop(self.pid)
+        if self._e.unsaved():
+            from notifications import NOTES, SHELL
+            NOTES.post(SHELL, "Last save not kept",
+                       "%s closed and its storage took no file. Is the card in?" % self._title)
+        return code
+
     def _end(self):
         self._closing()
         self._live = False
         self._px = self._kept = self._kept565 = None
-        code = self._e.game_stop(self.pid)
+        code = self._stop()
         self._release()
         if code == 0:
             if not self._own:
@@ -1100,7 +1113,7 @@ class ElfGame(RunInput):
             self._closing()
             self._live = False
             self._px = self._kept = self._kept565 = None
-            self._e.game_stop(self.pid)
+            self._stop()
             self._release()
 
     def close(self):

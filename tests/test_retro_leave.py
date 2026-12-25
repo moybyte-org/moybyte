@@ -262,6 +262,32 @@ def test_a_save_that_was_kept_says_nothing(hand):
     assert hand.saved() == 1 and not _said(hand)
 
 
+@pytest.mark.parametrize("way", ["Quit", "Choose another game", "another cart"])
+@pytest.mark.parametrize("dead", [True, False])
+def test_a_storage_that_takes_no_file_is_said_by_the_console(hand, way, dead):
+    """A card pulled out takes no note of the game's either. A refused save
+    that left one is the library's to say, and the console says nothing."""
+    from notifications import NOTES
+    NOTES.reset()
+    hand.library()
+    hand.pick()
+    _refused(hand)
+    if dead:
+        os.chmod(str(hand.kept), 0o555)
+        if os.access(str(hand.kept), os.W_OK):
+            pytest.skip("a user no folder refuses")
+    hand.key("a")
+    if way == "another cart":
+        open_cart(hand.ws, OTHER)
+    else:
+        hand.card(way)
+    hand.frames()
+    os.chmod(str(hand.kept), 0o755)
+    assert [n.summary for n in NOTES.list] == ["Last save not kept"] * dead
+    assert _said(hand) is not dead
+    NOTES.reset()
+
+
 def test_the_windows_x_keeps_the_save(desk):
     ws = desk.ws
     desk.library()

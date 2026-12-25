@@ -1583,6 +1583,9 @@ static int game_file(int op, const char *name, size_t n, uint32_t arg, void *buf
             if (op == GF_WRITE ? game_write(t->p, &c) : vm_hop(t->p, gfile_body, &c)) {
                 r = c.r;
             }
+            if (op == GF_WRITE) {
+                ch->refused = r == -2 || r == -3;   // moy_files.h's answers
+            }
             if (copy != stack) {
                 moy_os_free(copy);
             }
