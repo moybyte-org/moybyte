@@ -32,7 +32,8 @@ incoming one out of the buffer its first frame drew, both through the
 engine's copies (`copy_last_into`, `copy_into`, `blit_strip_rect`). The
 slide's frames draw nothing else and count as painted frames; the frame after
 the last draws every buffer whole again (`glass_void` on the window
-manager). Where the layers find no room it cuts.
+manager). A press ends the slide (`Workstation.frame`): the screen it is
+for draws, and hears it, in that frame. Where the layers find no room it cuts.
 """
 
 import moy_mem as _mem
