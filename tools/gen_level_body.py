@@ -15,9 +15,11 @@ import json
 import sys
 from pathlib import Path
 
+from board_config import runtime_file
+
 ROOT = Path(__file__).resolve().parent.parent
 CART = ROOT / "system_carts" / "moybyte.moys_jump.moy" / "blocks.json"
-OUT = ROOT / "runtime" / "editors" / "level_body.py"
+OUT = runtime_file("level_body.py")
 
 # The starter's own: its doors, its spikes, its coin, Moy's pictures, the win
 # at the last level's edge, and the sound its doors listen for.
