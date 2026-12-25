@@ -495,6 +495,9 @@ moybyte_toolchain_guard() {
   # entries are kept in (moybyte_ccache): objects compiled under another base
   # keep that naming, which ninja cannot see.
   [ -z "${MOYBYTE_IN_IMAGE:-}" ] || key="${key} ccache-base=tree ccache-namespace=${MOYBYTE_IMAGE_CCACHE_NAMESPACE}"
+  # And our patches to the ESP-IDF tree: a board image made for other patches
+  # holds other sources, older or newer, and ninja goes by their times.
+  key="${key} idf-patches=$({ cat "${REPO_ROOT:-}"/patches/*.patch "${REPO_ROOT:-}/tools/esp32_idf_patches.sh" 2>/dev/null || true; } | sha256sum | cut -c1-12)"
   if [ -f "${stamp}" ] && [ "$(cat "${stamp}")" != "${key}" ]; then
     echo "== the toolchain moved (${key}): its configured build trees start again"
     while IFS= read -r d; do
