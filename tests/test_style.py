@@ -257,7 +257,9 @@ _UNASKED_PARTS = ("row_chrome", "row_cta", "row_list", "row_menu")
 # No surface keeps a hand-built triple: the last three, the Config tab's own
 # card drawer (its bad-card frame and its two choice-cell palettes), retired
 # with the drawer.
-_FROZEN_HATCH = {}
+_FROZEN_HATCH = {
+    "junior_small.py": (1, "Paint's swatches: the MOY64 colours a picture is painted in, the same in every theme"),
+}
 
 
 def _is_catalog_call(node):

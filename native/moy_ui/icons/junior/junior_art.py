@@ -815,10 +815,19 @@ def small_hand(P):
     P.outline(0)
 
 
+def small_eye(P):
+    """An open eye."""
+    P.layer()
+    P.poly([(2, 24), (12, 12), (24, 8), (36, 12), (46, 24), (36, 36), (24, 40), (12, 36)], "I")
+    P.poly([(8, 24), (15, 16), (24, 13), (33, 16), (40, 24), (33, 32), (24, 35), (15, 32)], 7)
+    P.disc(24, 24, 9, 12)
+    P.disc(24, 24, 4, 0)
+
+
 # A picture of these names drawn at 24 px is this one: "<name>@".
 SMALL = {"walk": small_walk, "jump": small_jump, "fall": small_fall, "gone": small_gone,
          "hide": small_hide, "show": small_show, "home": small_home, "again": small_again,
-         "hand": small_hand}
+         "hand": small_hand, "eye": small_eye}
 
 PLAIN = {
     "always": pic_always, "start": pic_start, "bump": pic_bump, "touch": pic_touching,

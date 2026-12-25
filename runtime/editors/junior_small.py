@@ -17,6 +17,7 @@ import iconsets as _icons
 import junior as J
 import junior_kinds as K
 import junior_music as Mu
+from junior_map import MAX_LEVELS
 from junior_paint import SIZES, SWATCHES
 import junior_rules as R
 import ui_draw as _ui
@@ -47,13 +48,13 @@ s = ui.state(
     has_bin=False, foot_bin=False, num=False, has_new=False, head=False,   # its bin; it sets a number; a row over its cards
     big=0,
     grid=0, tray=0, picture=False,      # Paint: moves with its picture, its stamps; the backdrop's
-    swatch=0,
+    swatch=0, on_top=False, zoomed=False, wide=False,   # Map: Moy's banner over it; its zoom; its width's keys
     words=False, strip_h=48,
     say=0, says=False, hints=0, keyed=False,    # Moy's banner; the keys' strip
-    frame="38 1*", fit="38 1*",         # the frame's rows; a picker's
+    frame="38 1*", fit="38 1*", top_h=38,        # the frame's rows; a picker's
     head_w="1*", who_w="1*",            # those rows' cells
     **{k: False for k in ["g%d" % k for k in range(GROUPS)]         # the picker has a group of that number
-       + ["do_" + t for t in ("pen", "fill", "erase", "mirror")] + ["do_pen%d" % z for z in SIZES]})
+       + ["do_" + t for t in ("pen", "fill", "erase", "mirror", "eye")] + ["do_pen%d" % z for z in SIZES]})
 
 
 def _env():
@@ -88,6 +89,8 @@ ui.action("ask_no", "Back", lambda: _env().answer(False))
 ui.action("ask_yes", "Yes", lambda: _env().answer(True))
 ui.action("do", "Do", lambda arg: _env().do(arg), takes="arg")
 ui.action("pics", "Pictures", _tap("pics"))
+ui.action("levels", "Levels", _tap("levels"))
+ui.action("zoom", "Zoom", lambda: _env().zoom())
 ui.action("new", "New", lambda: _env().new())
 ui.hook("solid_flip", lambda: _env().solid())
 ui.action("aa", "Words", lambda: _env().words())
@@ -179,7 +182,9 @@ def _rules():
 def _picker():
     with ui.split("col", sizes="{fit}", gap=2, pad=2):
         with ui.split("row", sizes="{head_w}", gap=4, pad=2, shown="head"):
+            _do("wide -1", shown="wide")
             ui.canvas("big", _draw_big, reads=["big"], shown="num")
+            _do("wide 1", shown="wide")
             for k in range(GROUPS):
                 _pic("group%d" % k, marked="group=%d" % k, shown="g%d" % k)
             _pic("new", shown="has_new")
@@ -288,6 +293,45 @@ def _picture_tall():
         _swatches(6, 46)
 
 
+def _map_top():
+    with ui.split("row", sizes="{tall?86 1* 58:86 1* 50 50 58}", gap=4, pad=2, shown="!on_top"):
+        _pic("levels")
+        ui.label("")
+        _do("eye", marked="do_eye")
+        _pic("zoom", marked="zoomed", shown="!tall")
+        _pic("moy", shown="!tall")
+    ui.canvas("say_top", _draw_say, reads=["say"], pointer="say_press", shown="on_top")
+
+
+def _eraser():
+    _do("stamp -1", marked="do_erase")
+
+
+def _map_wide():
+    with ui.split("col", sizes="{top_h} 1* 44", gap=2, pad=0):
+        _map_top()
+        _grid()
+        with ui.split("row", sizes=("1*", 46), gap=2, pad=0):
+            _tray()
+            _eraser()
+
+
+def _map_tall():
+    with ui.split("col", sizes="{top_h} 1* 42 50", gap=2, pad=0):
+        _map_top()
+        _grid()
+        with ui.split("row", sizes=(1, 1, 1, 1), gap=4, pad=2):
+            for k in range(len(K.DRAWERS)):
+                ui.button("do", arg="drawer " + K.DRAWERS[k], icon="own:drawer%d" % k, alone=True,
+                          marked="group=%d" % k)
+            _eraser()
+        _tray()
+
+
+def _map():
+    ui.switch("tall", {False: _map_wide, True: _map_tall})
+
+
 def _paint():
     ui.switch("tall", {False: lambda: ui.switch("picture", {False: _paint_wide, True: _picture_wide}),
                        True: lambda: ui.switch("picture", {False: _paint_tall, True: _picture_tall})})
@@ -307,7 +351,7 @@ def build():
         with ui.split("col", sizes="{frame}", gap=0, pad=0):
             ui.switch("tall", {False: _bar, True: _bar_tall})
             ui.switch("view", {"rules": _rules, "pick": _picker, "more": _sheet, "ask": _ask,
-                               "paint": _paint, "map": _soon, "music": _soon})
+                               "paint": _paint, "map": _map, "music": _soon})
             ui.canvas("say", _draw_say, reads=["say"], pointer="say_press", shown="says")
             ui.canvas("keys", _draw_keys, reads=["hints"], shown="keyed")
             _tabs_foot()
@@ -337,6 +381,9 @@ class Small(PageHost, Layer):
         self._pan = {}              # strip id -> how far it is slid
         self._press = None          # (strip id, x, y, the pan then, sliding) of a finger on one
         self._says = self._said = None      # Moy's banner, and as last drawn
+        self._stamp = K.ERASE       # the stamp the eraser took the place of
+        self.near = False           # the Map's cells larger
+        self._akey = None           # (target, when): A down on the tray's stamp
         self._shut = None           # the banner a tap closed, as `Junior.says` has it
         self._sigs = {}             # picture key -> what it was drawn of
         self._owed = []             # the pictures the next sync puts
@@ -426,10 +473,10 @@ class Small(PageHost, Layer):
         self._buttons(j, th, can_u, can_r)
         says = j.says() if self.sheet_ is None and p is None else None
         self._says = says if says != self._shut else None
-        up = self._says is not None
+        up = self._says is not None and j.tab != "map"
         frame = "%s 1*%s%s%s" % ("44" if self.tall else "38", " %d" % (SAY_H + (WORD_H if j.words else 0)) if up else "",
                                  " %d" % KEYS_H if j.keys else "", " 50" if self.tall else "")
-        self._ver += self._says != self._said or up and says[0] in ("free", "card", "asked")
+        self._ver += self._says != self._said or self._says is not None and says[0] in ("free", "card", "asked")
         self._said = self._says
         vals = [self._puts, ("frame", frame), ("says", up), ("say", self._ver), ("keyed", j.keys), ("hints", self._look[0]),
                 ("view", view), ("tab", j.tab), ("tall", self.tall), ("can_undo", can_u), ("can_redo", can_r),
@@ -438,8 +485,10 @@ class Small(PageHost, Layer):
             vals += self._rules_vals(j)
         elif view == "paint":
             vals += self._paint_vals(j)
+        elif view == "map":
+            vals += self._map_vals(j)
         elif view == "pick":
-            vals += self._sheet_vals(j, p) if p["kind"] in ("pics", "move") else self._pick_vals(j, p)
+            vals += self._sheet_vals(j, p) if p["kind"] in ("pics", "move", "levels") else self._pick_vals(j, p)
         elif view == "ask":
             self._put("ask_yes", p is None, self._art_of("trash", th["danger"]) if p is not None else
                       lambda cv, w, h: j.small(cv, "check", (0, 0, w, h), th["ink"]))
@@ -454,10 +503,16 @@ class Small(PageHost, Layer):
         among what the page shows."""
         j = self.junior
         ts = [("tab", k) for k in TABS if k != j.tab] + [("undo", False)]
-        if j.pick is not None:
-            ts += self._choices(j, j.pick)[0]
-        elif j.tab == "paint":
-            ts += [("grid",), ("drawer", "things")] + [("pic", k) for k in j.kinds().drawer(K.THINGS)]
+        p = j.pick
+        if p is not None and p["kind"] in ("pics", "move", "levels", "delete"):
+            ts += self._targets + [("drawer", "things")]
+        elif p is not None:
+            ts += self._choices(j, p)[0]
+        elif j.tab in ("paint", "map"):
+            v = j._drawers()
+            ts += [("grid",), ("drawer", "things"), ("level", -1)]
+            if j.tab == "map" or self.tall:
+                ts += self._stamps(j, v)
         elif j.tab == "rules":
             pg = j._page()
             ts += [("page", k) for k, _t in j.shown_pages()] + [("solid", pg)]
@@ -595,7 +650,8 @@ class Small(PageHost, Layer):
             return out + [(("cnew",), self.T)]
         if rid == "tray":
             v = j._drawers()
-            row = [(("pics",), self.T + 12)] + [(t, self.T) for t in self._stamps(j, v)]
+            row = [] if self.tall and v.TAB == "map" else [(("pics",), self.T + 12)]
+            row += [(t, self.T) for t in self._stamps(j, v)]
             return row + [(("new", v.drawer), self.T)] if j.kinds().room() else row
         i = int(rid[1:])
         ss = j.strips()
@@ -606,7 +662,7 @@ class Small(PageHost, Layer):
         where its sliding part starts and how far it can slide. A rule's
         trigger stands and its actions slide past it."""
         row = self._row_of(j, rid)
-        rule = rid[0] == "r" or rid == "tray"     # its first tile stands
+        rule = rid[0] == "r" or rid == "tray" and row and row[0][0] == ("pics",)     # its first tile stands
         words = self.junior.words and rid != "who"
         g = 28 if words else GAP
         x = 0 if rid == "who" else 16 if words else 2 * GAP
@@ -655,7 +711,7 @@ class Small(PageHost, Layer):
         if rid[0] == "r":
             st = j.strips()[int(rid[1:])]
             self._arrow(cv, x + row[0][1] + self.T + (9 if j.words else 5), top + self.T // 2, th["ink_dim"])
-        pin = st is not None or rid == "tray"
+        pin = st is not None or row[0][0] == ("pics",)
         ring = None
         clip = (cv._clip_x0 - cv._ox, cv._clip_y0 - cv._oy,
                 cv._clip_x1 - cv._clip_x0, cv._clip_y1 - cv._clip_y0)
@@ -781,15 +837,34 @@ class Small(PageHost, Layer):
             self.ws.mark_dirty()
             return True
         if i.pressed("a") or i.pressed("run"):
-            self.take(row[at][0])
+            t = row[at][0]
+            if self._moves(t):
+                self._akey = (t, _ticks_ms())
+            else:
+                self.take(t)
             return True
         return False
+
+    @staticmethod
+    def _moves(t):
+        """Whether target `t` is a stamp a hold moves to another drawer."""
+        return t[0] in ("pic", "stamp") and t[1] not in K.STAYS
+
+    def _held_on(self):
+        """A stamp held (`_akey`): long enough, the drawers it can move to."""
+        t, at = self._akey
+        self.ws.request_frame()
+        if _ticks_diff(_ticks_ms(), at) >= J.HOLD_MS:
+            self._akey = self._press = None
+            self.junior._home = t
+            self.junior.pick = {"kind": "move", "key": t[1], "strip": -1, "tile": -1}
+            self.ws.mark_dirty()
 
     def _seen(self, j, rid):
         """Strip `rid` slid to show the tile the keys are on."""
         row, x0, most = self._laid(j, rid, self._width(rid))
         at = min(self._at.get(rid, 0), len(row) - 1)
-        if most and (at > 0 or rid[0] not in "rt"):
+        if most and (at > 0 or row[0][1] >= x0):
             _t, x, w = row[at]
             off = x + w + 2 * GAP - self._width(rid)
             if x < x0:
@@ -807,6 +882,9 @@ class Small(PageHost, Layer):
         rid = rid or ev.row.id
         if ev.kind == "down":
             self._press = [rid, ev.x, ev.y, self._pan.get(rid, 0), False]
+            t = self._under(rid, ev.x)
+            if t is not None and self._moves(t[1]):
+                self._akey = (t[1], _ticks_ms())
             return
         p = self._press
         if p is None:
@@ -819,18 +897,24 @@ class Small(PageHost, Layer):
                     self.page.give_press()
                     return
                 p[4] = True
+                self._akey = None
             if p[4]:
                 self._pan[p[0]] = p[3] - dx
                 self.ws.mark_dirty()
             return
-        self._press = None
+        t = self._under(p[0], ev.x)
+        self._press = self._akey = None
         self.ws.mark_dirty()
-        if p[4] or ev.kind != "up":
-            return
-        for n, (t, x, w) in enumerate(self._laid(self.junior, p[0], self._width(p[0]))[0]):
-            if x - GAP // 2 <= ev.x < x + w + GAP // 2:
-                self._at[p[0]] = n
-                self.take(t)
+        if t is not None and not p[4] and ev.kind == "up":
+            self._at[p[0]] = t[0]
+            self.take(t[1])
+
+    def _under(self, rid, px):
+        """(its number, the target) of strip `rid`'s tile at `px` in it, or None."""
+        for n, (t, x, w) in enumerate(self._laid(self.junior, rid, self._width(rid))[0]):
+            if x - GAP // 2 <= px < x + w + GAP // 2:
+                return n, t
+        return None
 
     # -- the picker --------------------------------------------------------------------
 
@@ -880,14 +964,14 @@ class Small(PageHost, Layer):
         cells = ("1* " if num else "1* " * n) + ("" if self.tall or not j.bin_of() else "126" if j.bin_of() == 2 else "46")
         return self._cards(j, ts, cur, n, cells, 6 if num else 4 if big or not self.tall else 3,
                            (72 if self.tall else 66) if num else 52 if big else 86 if self.tall else 62) \
-            + [("num", num), ("has_new", False), ("has_bin", j.bin_of() > 0 and not self.tall),
+            + [("num", num), ("wide", False), ("has_new", False), ("has_bin", j.bin_of() > 0 and not self.tall),
                ("foot_bin", j.bin_of() > 0 and self.tall)]
 
     def _cards(self, j, ts, cur, n, cells, cols, h):
         """A sheet's states: its cards, targets `ts` of which `cur` is lit,
         `cols` to a row and `h` tall, under a row of `cells`, `n` groups in it."""
         for k, t in enumerate(ts):
-            self._put("t%d" % k, (t, t == cur, t == self._hand, j.edits if t[0] in ("pic", "stamp") else 0),
+            self._put("t%d" % k, (t, t == cur, t == self._hand, j.edits if t[0] in ("pic", "stamp", "level") else 0),
                       self._face(j, t, cur), "surface")
         words = j.words and ts and ts[0][0] not in ("num", "cpicked")
         return [("g%d" % k, k < n) for k in range(GROUPS)] + [
@@ -899,14 +983,17 @@ class Small(PageHost, Layer):
 
     def _sheet_vals(self, j, p):
         """The pictures of a drawer, each tab a group, + new and, on Paint,
-        the bin beside them; or a stamp and the drawers it can move to."""
+        the bin beside them; or a stamp's drawers, its own lit; or the levels."""
         k = j.kinds()
         v = j._drawers()
         if p["kind"] == "move":
             self._ver += 1
             was = k.kind_of(p["key"])
-            return self._cards(j, [("moveto", d) for d in K.DRAWERS if d != was], None, 0, "1*", 2, 86) \
-                + [("num", True), ("has_new", False), ("has_bin", False), ("foot_bin", False)]
+            self._targets = [("moveto", d) for d in K.DRAWERS]
+            return self._cards(j, self._targets, ("moveto", was), 0, "1*", 3, 86) \
+                + [("num", True), ("wide", False), ("has_new", False), ("has_bin", False), ("foot_bin", False)]
+        if p["kind"] == "levels":
+            return self._levels_vals(j, p)
         if p is not self._pick:
             self._pick = p
             cur = self._pictured(v)
@@ -927,7 +1014,27 @@ class Small(PageHost, Layer):
         self._new_pic(j)
         return self._cards(j, ts, (ts[0][0], self._pictured(v)) if ts else None, 3,
                            "1* 1* 1* 46" + (" 46" if paint else ""), 4, 66) \
-            + [("num", False), ("has_new", True), ("has_bin", paint), ("foot_bin", False)]
+            + [("num", False), ("wide", False), ("has_new", True), ("has_bin", paint), ("foot_bin", False)]
+
+    def _levels_vals(self, j, p):
+        """The levels, the bin after the last, under the open one's width and
+        the + of a new one."""
+        m = j.mapview()
+        n = m.count()
+        ts = [("level", k) for k in range(n)] + ([("dropl",)] if m.can_drop(n - 1) else [])
+        if p is not self._pick:
+            self._pick = p
+            self._due_focus = "p%d/take" % max(0, j.level)
+        self._targets = ts
+        self._n = 0
+        self._ver += 1
+        wide = m.most() > 1
+        for d, name in ((-1, "minus"), (1, "plus")):
+            self._put("wide %d" % d, 0, self._art_of(name, j.th["ink"]))
+        self._new_pic(j, n < MAX_LEVELS, self._hand == ("level", -1))
+        return self._cards(j, ts, ("level", j.level), 0, "40 1* 40 60" if wide else "1* 60", 3,
+                           72 if self.tall else 62) \
+            + [("num", True), ("wide", wide), ("has_new", True), ("has_bin", False), ("foot_bin", False)]
 
     @staticmethod
     def _pictured(v):
@@ -949,13 +1056,15 @@ class Small(PageHost, Layer):
                     cv.rrect(0, 0, w, h, 4, None, j.th["value"], 3)
             self._put("%s%d" % (name, n), (d == on, gen), draw)
 
-    def _new_pic(self, j):
-        live = j.kinds().room()
+    def _new_pic(self, j, live=None, hand=False):
+        live = j.kinds().room() if live is None else live
 
         def draw(cv, w, h):
             j._dashed(cv, (0, 0, w, h), j.th["border"], 1)
             j.mark(cv, "plus", (0, 0, w, h), j.th["ink"] if live else j.th["border"])
-        self._put("new", live, draw)
+            if hand:
+                self._point(cv, (0, 0, w, h))
+        self._put("new", (live, hand), draw)
 
     def _art_of(self, name, ink):
         return lambda cv, w, h: self.junior.pic(cv, name, (0, 0, w, h), ink)
@@ -999,6 +1108,11 @@ class Small(PageHost, Layer):
                     cv.rrect(0, 0, w, h, 12, None, th["value"], 3)
             elif k == "ready":
                 j.musicview().ready_face(cv, th, t[1], r, j.pick["cur"], 1)
+            elif k == "level":
+                self._level_face(cv, j, t[1], w, h, t == cur)
+            elif k == "dropl":
+                cv.rrect(0, 0, w, h, 8, th["surface_alt"], th["danger"], 2)
+                j.pic(cv, "trash", r, th["danger"])
             elif k in ("pic", "stamp", "moveto"):
                 f = th["selection"] if t == cur else th["surface_alt"]
                 cv.rrect(0, 0, w, h, 8, f, th["value"] if t == cur else th["border"], 1)
@@ -1058,10 +1172,12 @@ class Small(PageHost, Layer):
     def draw_keys(self, cv, x, y, w, h):
         """The keys' strip, as the big Junior's (`_key_hints`)."""
         j = self.junior
-        if j.tab == "paint" and j.pick is None and self.sheet_ is None:
+        if j.tab in ("paint", "map") and j.pick is None and self.sheet_ is None:
+            paint = j.tab == "paint"
             on = self._on_grid()
-            _ui.hints(cv, j.th, (x, y, w, h), ("confirm", "Paint" if on else "Pick", "back",
-                                               "Tools" if on else "Picture", "more", "Moy"), True, answer=False)
+            do = ("Paint" if paint else "Stamp") if on else "Pick"
+            to = ("Tools" if paint else "Tray") if on else "Picture" if paint else "Level"
+            _ui.hints(cv, j.th, (x, y, w, h), ("confirm", do, "back", to, "more", "Moy"), True, answer=False)
             return
         items = ("confirm", "Pick", "back", "Close" if self.sheet_ or j.pick is not None else "Back", "more", "Moy")
         _ui.hints(cv, j.th, (x, y, w, h), items, True, answer=False)
@@ -1071,6 +1187,13 @@ class Small(PageHost, Layer):
         j = self.junior
         p = j.pick
         th = j.th
+        if p is not None and p["kind"] == "levels":
+            m = j.mapview()
+            most = m.most()
+            for k in range(most) if most > 1 else ():      # its screens, as many lit as it is wide
+                cv.rrect(x + w // 2 - most * 11 + k * 22, y + h // 2 - 6, 18, 12, 3,
+                         th["value"] if k < m.screens(j.level) else th["surface_alt"], th["border"], 1)
+            return
         if p is not None and p["kind"] == "move":
             r = (x + w // 2 - 50, y, h, h)
             cv.rrect(r[0], r[1], h, h, 8, th["surface_alt"], th["border"], 1)
@@ -1084,6 +1207,20 @@ class Small(PageHost, Layer):
         cv.rrect(x + self.T + 8, y + 1, 56, self.T, 8, th["selection"])
         text = str(p["cur"])
         _big_text(cv, text, x + self.T + 36 - 12 * len(text), y + 7, 3, th["selection_ink"])
+
+    def _level_face(self, cv, j, n, w, h, on):
+        """Level `n`'s card: its page small, its number and its star."""
+        th = j.th
+        m = j.mapview()
+        cv.rrect(0, 0, w, h, 8, th["selection"] if on else th["surface_alt"],
+                 th["value"] if on else th["border"], 1)
+        lw, lh = m.cols(n), m.size()[1]
+        c = max(1, min((w - 8) // lw, (h - 22) // lh))
+        m.draw_small(cv, n, (w - lw * c) // 2, 4, c)
+        ink = th["selection_ink"] if on else th["ink"]
+        _big_text(cv, str(n + 1), 6, h - 16, 2, ink)
+        if j.hints.earns(n):
+            j.small(cv, "star", (w - 20, h - 18, 16, 16), 10 if n in j.hints.stars() else th["ink_dim"])
 
     def draw_ask(self, cv, x, y, w, h):
         """The question: Grow's, Junior's sprout, then the grown-ups' code;
@@ -1136,11 +1273,70 @@ class Small(PageHost, Layer):
         return [("picture", back), ("swatch", 0 if pv.tool == "erase" else pe.color), ("grid", self._ver),
                 ("tray", self._ver)] + [("do_" + k, v) for k, v in on.items()]
 
+    # -- the Map -------------------------------------------------------------------------
+
+    def _map_vals(self, j):
+        m = j.mapview()
+        th = j.th
+        erase = m.stamp == K.ERASE
+        if not erase:
+            self._stamp = m.stamp
+        for key, name, lit in (("eye", "show", m.show_me), ("stamp -1", "eraser", erase)):
+            self._put(key, lit, self._art_of(name, th["selection_ink"] if lit else th["ink"]),
+                      "selection" if lit else "surface_alt")
+        self._put("zoom", self.near, self._art_of("search", th["selection_ink"] if self.near else th["ink"]),
+                  "selection" if self.near else "surface_alt")
+
+        def levels(cv, w, h):
+            j.mark(cv, "level", (0, 0, 28, h), th["ink"])
+            _big_text(cv, str(j.level + 1), 34, h // 2 - 8, 2, th["ink"])
+            for k in range(4):
+                cv.rect(w - 12 + k, h // 2 - 2 + k, 8 - 2 * k, 1, th["ink"])
+            if self._hand == ("level", -1):
+                self._point(cv, (0, 0, w, h))
+        self._put("levels", (j.level, self._hand == ("level", -1)), levels)
+        self._drawer_pics(j, "drawer", m.drawer)
+        self._ver += 1
+        self._column(j)
+        return [("grid", self._ver), ("tray", self._ver), ("on_top", self._says is not None),
+                ("top_h", SAY_H + (WORD_H if j.words else 0) if self._says is not None else 40),
+                ("group", K.DRAWERS.index(m.drawer)), ("do_eye", m.show_me), ("do_erase", erase),
+                ("zoomed", self.near)]
+
+    def zoom(self):
+        """A cell half as large again, or as it was, about the page's middle."""
+        m = self.junior.mapview()
+        self.near = not self.near
+        if m._geo is not None:
+            cols, rows = m._geo[2:4]
+            n = (cols * 2 // 3, rows * 2 // 3) if self.near else (cols * 3 // 2, rows * 3 // 2)
+            m.cam = (max(0, m.cam[0] + (cols - n[0]) // 2), max(0, m.cam[1] + rows - n[1]))
+        self.ws.mark_dirty()
+
+    def _draw_map(self, cv, j, x, y, w, h):
+        th = j.th
+        m = j.mapview()
+        cell = 24 if self.near and not self.tall else 16
+        cols = min(m.cols(j.level) if j.level < m.count() else m.size()[0], w // cell)
+        r = m.draw_level(cv, th, x + (w - cols * cell) // 2, y, w, h, cell, 1)
+        p = m._press
+        if self._on_grid():
+            _ui.cursor(cv, m.cursor_rect())
+        elif p is not None and not m.panned:    # the cell a lift stamps
+            at = m.cell_at(p[0], p[1])
+            if at is not None:
+                _ui.cursor(cv, (r[0] + (at[0] - m.cam[0]) * cell, r[1] + (at[1] - m.cam[1]) * cell, cell, cell))
+        if self._hand == ("grid",):
+            self._point(cv, (r[0] + r[2] // 2, r[1] + r[3] - 5 * cell, 24, 24))
+
     def draw_grid(self, cv, x, y, w, h):
-        """The open page's grid in its canvas: on Paint the picture, as large
-        as whole pixels let it be, the keys' pixel on it."""
+        """The open page's grid in its canvas: the Map's level, or on Paint
+        the picture, as large as whole pixels let it be; the keys' cell on it."""
         j = self.junior
         th = j.th
+        if j.tab == "map":
+            self._draw_map(cv, j, x, y, w, h)
+            return
         pv = j.paintview()
         W, H = pv._dims()
         z = max(1, min((w - 2) // W, (h - 2) // H))
@@ -1182,11 +1378,14 @@ class Small(PageHost, Layer):
 
     def grid_keys(self, i):
         """The arrows on the grid move its cell, a held one runs on; past
-        its edge they go on over the page. A begins a stroke (`handle_input`
-        carries it on)."""
+        its edge they go on over the page. A stamps the Map's, and begins
+        Paint's stroke (`handle_input` carries it on)."""
         j = self.junior
         if i.pressed("a") or i.pressed("run"):
-            j.paintview().pen_down()
+            if j.tab == "map":
+                j.stamp_at(j.mapview().cursor_cell())
+            else:
+                j.paintview().pen_down()
             self.ws.mark_dirty()
             return True
         return self._nudged(j, i)
@@ -1213,14 +1412,14 @@ class Small(PageHost, Layer):
             j._home = t
         if t[0] == "moy":
             self._shut = None
-        if t[0] == "pics":
-            j.pick = {"kind": "pics", "strip": -1, "tile": -1}
+        if t[0] in ("pics", "levels"):
+            j.pick = {"kind": t[0], "strip": -1, "tile": -1}
         elif t[0] == "bin" and was is not None and was["kind"] == "pics":
             j.pick = None
             j.tap(("pbin",))
         else:
             j.tap(t)
-            if t[0] in ("pic", "stamp"):
+            if t[0] in ("pic", "stamp") and t[1] != K.SKY or t[0] in ("level", "dropl"):
                 j.pick = None
         if t[0] == "moy":
             self._sync()
@@ -1240,7 +1439,13 @@ class Small(PageHost, Layer):
             self._due_focus = "tab_" + t[1] if t[0] == "tab" else "undo"
             return
         if j.tab != "rules":
-            self._due_focus = "grid" if t == ("grid",) or j.tab != "paint" or self.tall else "pics"
+            stamp = t is not None and t[0] in ("pic", "stamp", "drawer", "pics", "new")
+            self._due_focus = "levels" if t == ("levels",) or t == ("level", -1) and j.tab == "map" else \
+                "grid" if not stamp else "tray" if j.tab == "map" or self.tall else "pics"
+            row = [q[0] for q in self._row_of(j, "tray")]
+            self._at["tray"] = row.index(t) if t in row else 0
+            if self._due_focus == "tray":
+                self._seen(j, "tray")
             return
         rid = "who" if t is None else "count" if t[0] in ("counter", "chow", "cnew") else \
             "new" if t[0] == "rule" else "r%d" % t[1] if t[0] in ("tile", "add") else "who"
@@ -1254,11 +1459,15 @@ class Small(PageHost, Layer):
 
     def do(self, arg):
         """A button's target, its words by spaces (`_do`)."""
-        self.take(tuple([int(v) if v.isdigit() else v for v in arg.split(" ")]))
+        self.take(tuple([int(v) if v.lstrip("-").isdigit() else v for v in arg.split(" ")]))
 
     def new(self):
-        """+ new: a picture of the open drawer's kind."""
-        self.take(("new", self.junior._drawers().drawer))
+        """+ new: a level, or a picture of the open drawer's kind."""
+        p = self.junior.pick
+        if p is not None and p["kind"] == "levels":
+            self.take(("level", -1))
+        else:
+            self.take(("new", self.junior._drawers().drawer))
 
     def answer(self, yes):
         """The question answered."""
@@ -1311,6 +1520,14 @@ class Small(PageHost, Layer):
         elif j.pick is not None:
             j.pick = None
             self._go(j._home)
+        elif j.tab == "map":                # the level and its stamps
+            on = self._on_grid()
+            if on:
+                m = j.mapview()
+                row = [q[0] for q in self._row_of(j, "tray")]
+                self._at["tray"] = row.index(("stamp", m.stamp)) if ("stamp", m.stamp) in row else 0
+                self._seen(j, "tray")
+            self.run("focus_to", "tray" if on else "grid")
         elif j.tab == "paint":              # the picture and its tools
             pv = j.paintview()
             self.run("focus_to", "grid" if not self._on_grid() else "do/" + " ".join(
@@ -1342,10 +1559,21 @@ class Small(PageHost, Layer):
             else:
                 j._pen_up()
             return True
+        if self._akey is not None and self._press is None:
+            # A on a stamp: let go it is a tap; held, the drawers it can move to
+            if i.held("a") or i.held("run"):
+                self._held_on()
+            else:
+                t, self._akey = self._akey[0], None
+                self.take(t)
+            return True
         ch = getattr(i, "typed", 0) | 0x20
         if i.pressed("y") or ch == 0x6D:            # M: Moy
             j.keys = True
             self.take(("moy",))
+        elif j.tab == "map" and j.pick is None and i.pressed("x"):
+            m = j.mapview()
+            self.take(("stamp", self._stamp if m.stamp == K.ERASE else K.ERASE))
         elif j.tab == "paint" and j.pick is None and i.pressed("x"):
             j.paintview().next_tool()
             self.ws.mark_dirty()
@@ -1372,6 +1600,8 @@ class Small(PageHost, Layer):
             j.keys = False
             j.hints.card = False
         PageHost.handle_pointer(self, px, py, click)
+        if self._akey is not None and self._press is not None:
+            self._held_on()
         return True
 
 

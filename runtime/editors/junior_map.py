@@ -685,7 +685,7 @@ class JuniorMap:
                     self._new_page(cv, th, r, u, sh, sky)
                     j._target(r, ("level", -1), pages)
             else:
-                self._page_thumb(cv, th, k, r, u, sh, k == level, sky)
+                self._page_thumb(cv, th, k, r, u, k == level)
                 j._target(r, ("level", k), pages)
         # "show me": the eye over its switch, at the page's top right
         r = (x + w - ew, y, ew, THUMB_H * u)
@@ -702,22 +702,11 @@ class JuniorMap:
         S = STAMP * u
         ty = y + h - (K.TAB_H + STAMP + 2 * TRAY_PAD + (16 if j.words else 0)) * u
         gy = y + (THUMB_H + 14) * u
-        cell = CELL * u
-        lw, lh = self.size()
-        if 0 <= level < n:
-            lw = self.cols(level)
         most = self.most()
         side = (WIDE_W + 8) * u if most > 1 else 0
-        cols = min(lw, (w - side) // cell)
-        rows = min(lh, max(1, (ty - 12 * u - gy) // cell))
-        self._geo = (x, gy, cols, rows, cell)
-        if self._cam_for != level:      # a level opens on its ground
-            self._cam_for = level
-            self.cam = (0, lh - rows)
-        self.cam = self._clamp(*self.cam)
-        if 0 <= level < n:
-            self._page(cv, th, level, x, gy, cols, rows, cell, u, sh, sky)
-        page = (x, gy, cols * cell, rows * cell)
+        cell = CELL * u
+        page = self.draw_level(cv, th, x, gy, w - side, ty - 12 * u - gy, cell, u)
+        cols = page[2] // cell
         j._target(page, ("grid",))
         row = [(page, ("grid",))]
         if side and 0 <= level < n:
@@ -736,6 +725,26 @@ class JuniorMap:
         j._target(r, ("stamp", K.ERASE), tray)
         j._rows.append(tabs)
         j._rows.append(tray)
+
+    def draw_level(self, cv, th, x, y, w, h, cell, u):
+        """The open level's page, a cell `cell` px, as much of it from (x, y)
+        as (w, h) holds: the rect it takes."""
+        level = self.j.level
+        n = self.count()
+        lw, lh = self.size()
+        if 0 <= level < n:
+            lw = self.cols(level)
+        cols = min(lw, w // cell)
+        rows = min(lh, max(1, h // cell))
+        self._geo = (x, y, cols, rows, cell)
+        if self._cam_for != level:      # a level opens on its ground
+            self._cam_for = level
+            self.cam = (0, lh - rows)
+        self.cam = self._clamp(*self.cam)
+        if 0 <= level < n:
+            self._page(cv, th, level, x, y, cols, rows, cell, u, self._project().sheet,
+                       self.j.kinds().sky_ink())
+        return (x, y, cols * cell, rows * cell)
 
     def word(self, t):
         """The word of target `t` of this page's own."""
@@ -787,16 +796,28 @@ class JuniorMap:
             return
         self.j.kinds().look(cv, th, key, r, th["surface_alt"])
 
-    def _page_thumb(self, cv, th, n, r, u, sh, on, sky):
+    def _page_thumb(self, cv, th, n, r, u, on):
         """Level `n`'s page: its region and its actors small, its dots under."""
         x, y, w, h = r
         cv.rrect(x, y, w, h, 12 * u, th["selection"] if on else th["surface_alt"],
                  th["value"] if on else th["border"], 2 * u)
+        lw = self.cols(n)
+        c = max(u, min(THUMB_CELL * u, (w - 12 * u) // lw))
+        self.draw_small(cv, n, x + (w - lw * c) // 2, y + 6 * u, c)
+        self.j._dots(cv, n + 1, x, y + h - 12 * u, w,
+                     th["selection_ink"] if on else th["ink_dim"], u)
+        hn = self.j.hints
+        if hn.earns(n):             # its star: lit once beaten, empty till then
+            sr = (x + w - 26 * u, y + h - 26 * u, 22 * u, 22 * u)
+            self.j.small(cv, "star", sr, 10 if n in hn.stars() else th["ink_dim"])
+
+    def draw_small(self, cv, n, px, py, c):
+        """Level `n` from (px, py), a cell `c` px of its tile's main colour,
+        its things on it."""
+        sh = self._project().sheet
         lw, lh = self.cols(n), self.size()[1]
         lx0, ly0 = self.origin(n)
-        c = max(u, min(THUMB_CELL * u, (w - 12 * u) // lw))
-        px, py = x + (w - lw * c) // 2, y + 6 * u
-        cv.rect(px, py, lw * c, lh * c, sky)
+        cv.rect(px, py, lw * c, lh * c, self.j.kinds().sky_ink())
         tm = self._project().tilemap
         if tm is not None and sh is not None:
             for cy in range(lh):
@@ -814,12 +835,6 @@ class JuniorMap:
                 ax, ay = a["x"] // 8 - lx0, a["y"] // 8 - ly0
                 if 0 <= ax < lw and 0 <= ay < lh:
                     cv.rect(px + ax * c, py + ay * c, c, c, sh.tile_color(a.get("tile", 0)))
-        self.j._dots(cv, n + 1, x, y + h - 12 * u, w,
-                     th["selection_ink"] if on else th["ink_dim"], u)
-        hn = self.j.hints
-        if hn.earns(n):             # its star: lit once beaten, empty till then
-            sr = (x + w - 26 * u, y + h - 26 * u, 22 * u, 22 * u)
-            self.j.small(cv, "star", sr, 10 if n in hn.stars() else th["ink_dim"])
 
     def _new_page(self, cv, th, r, u, sh, sky):
         """The dashed page a new level comes from: what it comes with

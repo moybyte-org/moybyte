@@ -287,7 +287,7 @@ def test_a_picture_is_painted_by_touch_and_undone(small):
     _button(ws, drv, "do/mirror")
     drv.touch(*_spot(pv, 0, 0))
     drv.frame(DT)
-    drv.touch(*_spot(pv, 2, 0))
+    drv.touch_drag(*_spot(pv, 2, 0))
     drv.frame(DT)
     drv.touch_up()
     _run(drv)
@@ -378,3 +378,143 @@ def test_the_keys_paint_a_stroke_and_change_tools(wide):
     _run(drv)
     drv.hold("x", False, "pad")
     assert pv.tool != tool
+
+
+# -- the Map ----------------------------------------------------------------------------
+
+def _map(ws, drv):
+    L = ws.junior_layer
+    L.take(("tab", "map"))
+    _run(drv)
+    while L._says is not None:
+        L.shut()
+        _run(drv)
+    return L, L.junior.mapview()
+
+
+def _cell(m, cx, cy):
+    x, y, _cols, _rows, c = m._geo
+    return x + (cx - m.cam[0]) * c + c // 2, y + (cy - m.cam[1]) * c + c // 2
+
+
+def test_a_tap_stamps_a_drag_pans_and_the_eraser_clears(small):
+    ws, drv = small
+    L, m = _map(ws, drv)
+    tm = ws.run.project.tilemap
+    lx, ly = m.origin(1)
+    cy = m.cam[1] + 2
+    _tap(ws, drv, *_cell(m, 6, cy))
+    assert tm.mget(lx + 6, ly + cy) == m.stamp
+    x, y = _cell(m, 12, cy)
+    cam = m.cam
+    drv.touch(x, y)
+    drv.frame(DT)
+    drv.touch_drag(x, y + 40)
+    drv.frame(DT)
+    drv.touch_up()
+    _run(drv)
+    assert m.cam[1] < cam[1] or L.tall, "the whole height shows on a tall screen"
+    assert tm.mget(lx + 12, ly + cy) != m.stamp
+    _button(ws, drv, "do/stamp -1")
+    _tap(ws, drv, *_cell(m, 6, cy))
+    assert tm.mget(lx + 6, ly + cy) != 18
+    _button(ws, drv, "undo")
+    assert tm.mget(lx + 6, ly + cy) == 18
+
+
+def test_the_drawers_and_the_tray_pick_a_stamp_and_a_hold_moves_it(small):
+    ws, drv = small
+    L, m = _map(ws, drv)
+    if L.tall:
+        _button(ws, drv, "do/drawer things")
+    else:
+        _tile(ws, drv, "tray", 0)
+        _button(ws, drv, "group2")
+        L.back()
+        _run(drv)
+    assert m.drawer == "things" and L.junior.pick is None
+    row = [t for t, _x, _w in L._laid(L.junior, "tray", L._width("tray"))[0]]
+    n = row.index(("stamp", "coin"))
+    _tile(ws, drv, "tray", n)
+    assert m.stamp == "coin"
+    x, y, w, h = _box(L, "tray")
+    _t, tx, tw = L._laid(L.junior, "tray", w)[0][n]
+    drv.touch(x + tx + tw // 2, y + h // 2)
+    drv.frame(DT)
+    L._akey = (L._akey[0], L._akey[1] - 1000)
+    _run(drv, 2)
+    drv.touch_up()
+    _run(drv)
+    assert L.junior.pick["kind"] == "move" and L.junior.pick["key"] == "coin"
+    _card(ws, drv, ("moveto", "backdrop"))
+    assert L.junior.pick is None and "coin" not in L.junior.kinds().drawer("things")
+    _button(ws, drv, "undo")
+    assert "coin" in L.junior.kinds().drawer("things")
+
+
+def test_the_level_sheet_opens_widens_adds_and_takes_a_level(small):
+    ws, drv = small
+    L, m = _map(ws, drv)
+    _button(ws, drv, "levels")
+    _button(ws, drv, "do/wide 1")
+    assert m.screens(1) == 2 and L.junior.pick["kind"] == "levels", "the sheet stays"
+    _button(ws, drv, "do/wide -1")
+    assert m.screens(1) == 1
+    _card(ws, drv, ("level", 2))
+    assert L.junior.level == 2 and L.junior.pick is None
+    n = m.count()
+    _button(ws, drv, "levels")
+    _button(ws, drv, "new")
+    assert m.count() == n + 1 and L.junior.level == n and L.junior.pick is None
+    L.take(("levels",))
+    _run(drv, 6)
+    _card(ws, drv, ("dropl",))
+    assert m.count() == n
+    _button(ws, drv, "undo")
+    assert m.count() == n + 1
+
+
+def test_the_keys_stamp_go_to_the_tray_and_up_to_the_bar(wide):
+    ws, drv = wide
+    ws.junior_layer.junior.play_level(1)
+    L, m = _map(ws, drv)
+    tm = ws.run.project.tilemap
+    L.run("focus_to", "grid")
+    _keys(drv, "right")
+    cx, cy = m.cursor_cell()
+    drv.press("a")
+    _run(drv)
+    lx, ly = m.origin(1)
+    assert tm.mget(lx + cx, ly + cy) == m.stamp
+    _keys(drv, "b")
+    assert L._focus() == "tray" and L._row_of(L.junior, "tray")[L._at["tray"]][0] == ("stamp", m.stamp)
+    drv.hold("a", True)
+    _run(drv, 2)
+    L._akey = (L._akey[0], L._akey[1] - 1000)
+    _run(drv, 2)
+    drv.hold("a", False)
+    _run(drv)
+    assert L.junior.pick["kind"] == "move"
+    _keys(drv, "b", "b")
+    assert L.junior.pick is None and L.page._focus_key() == "grid"
+    for _ in range(m.size()[1]):
+        _keys(drv, "up")
+        if L.page._focus_key() != "grid":
+            break
+    assert L.page._focus_key() in ("levels", "do/eye", "zoom", "moy")
+    _keys(drv, "up")
+    assert L.page._focus_key().startswith(("tab_", "undo", "play", "more"))
+    drv.hold("x", True, "pad")
+    _run(drv)
+    drv.hold("x", False, "pad")
+    assert m.stamp == -1
+
+
+def test_the_zoom_shows_larger_cells_about_the_same_place(wide):
+    ws, drv = wide
+    L, m = _map(ws, drv)
+    c = m._geo[4]
+    _button(ws, drv, "zoom")
+    assert m._geo[4] == c * 3 // 2
+    _button(ws, drv, "zoom")
+    assert m._geo[4] == c
