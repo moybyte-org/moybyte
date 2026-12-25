@@ -39,7 +39,13 @@ size_t gpsp_backup_size(void);          // gpSP's gba_memory.c: the backup chip'
 #define STATS_FRAMES 3600
 #endif
 
+#ifdef GBA_AHEAD
+// Taken where it is first drawn into: a console that scales the picture has a
+// use for it under a save's notice alone, and an ESP32-S3 has little room.
+static uint16_t *g_screen;
+#else
 static uint16_t g_screen[W * H];
+#endif
 static char g_rom[64] = "rom.gba";
 static int g_ready;                     // a game loaded
 static const char *g_why = "This ROM did not load.";    // or what else there is to say
@@ -360,6 +366,11 @@ static void video(const void *data, unsigned w, unsigned h, size_t pitch) {
 }
 
 static void scale(void) {
+#ifdef GBA_AHEAD
+    if (g_screen == NULL && (g_screen = calloc(W * H, sizeof *g_screen)) == NULL) {
+        return;
+    }
+#endif
     const uint16_t *last = NULL;
     for (int y = 0; y < SH; y++) {
         const uint16_t *src = (const uint16_t *)((const uint8_t *)g_frame + (size_t)(y * GH / SH) * g_pitch);
@@ -499,6 +510,10 @@ uint32_t moy_rg_state(void) {
                       retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM));
 }
 
+#ifdef GBA_AHEAD
+static void ahead_start(void);
+#endif
+
 static void start(void) {
     // The file the console opened the cart with, `open.<ext>`
     // (runtime/system/cart_modules.py); `rom.gba` where none (run_host.py).
@@ -547,12 +562,100 @@ static void start(void) {
 #ifndef __wasm__
     lines_start();
 #endif
+#ifdef GBA_AHEAD
+    ahead_start();
+#endif
 }
 
 void init(void) {
     if (!moy_rg_start(start)) {
         g_ready = 0;
     }
+}
+
+// A frame of the game, its picture drawn or not, and its save.
+static void frame(int shown) {
+    if (g_behind != NULL) {
+        g_behind(true, 50, !shown);
+    }
+    retro_run();
+    moy_rg_save_size((uint32_t)gpsp_backup_size());
+    moy_rg_save_frame();
+}
+
+#ifdef GBA_AHEAD
+// THE EMULATOR'S THREAD (ahead.h). The console scales the picture it was
+// given while the next is drawn, so there are three in turn.
+enum { PICS = 3 };
+static uint16_t g_pics[PICS][GW * GH];
+static uint32_t g_asked;                // the thread's: the pictures it began
+static uint32_t g_finished;             // and those the core drew
+static uint32_t g_newest;               // the update's: of them, the one it shows
+uint16_t *gpsp_screen_set_buffer(uint16_t *pixels);     // gpSP's video.cc
+
+// A frame's samples. The stream takes 60 frames for a second and the game's
+// are a little shorter, so it is told so many more. A stream found empty takes
+// two frames' silence first, since the console's frames and the game's come
+// unevenly; one that holds more than four is given a two hundredth less.
+static void sound(void) {
+    static const int16_t quiet[2 * SND_RATE / 60];
+    static int32_t depth;
+    int32_t room = moy_snd(g_snd, 0);
+    if (depth == 0) {
+        depth = room;
+    }
+    if (room == depth) {
+        moy_snd(quiet, 2 * SND_RATE / 60);
+    }
+    moy_snd(g_snd, (int32_t)g_snd_n);
+    g_snd_n = 0;
+    g_snd_rate = depth - room > 4 * SND_RATE / 60 ? 33083 : 32918;     // 32768 x 60 / 59.73
+}
+
+static void play(int shown) {
+    if (shown) {
+        gpsp_screen_set_buffer(g_pics[g_asked++ % PICS]);
+    }
+    uint32_t drawn = g_shown;
+    frame(shown);
+    if (g_shown != drawn) {
+        __atomic_store_n(&g_finished, g_asked, __ATOMIC_SEQ_CST);
+    } else if (shown) {
+        g_asked--;
+    }
+    sound();
+}
+
+// Neither the picture the console has nor one it may still take is drawn over.
+static int may_ask(void) {
+    return g_asked - __atomic_load_n(&g_newest, __ATOMIC_SEQ_CST) < PICS - 1;
+}
+#include "ahead.h"
+#endif
+
+// The frames an update is worth.
+static int run(float dt) {
+#ifdef GBA_AHEAD
+    if (g_ahead) {
+        int n = ahead_run(dt, 60);
+        uint32_t finished = __atomic_load_n(&g_finished, __ATOMIC_SEQ_CST);
+        if (finished != 0) {
+            g_own = g_pics[(finished - 1) % PICS];
+        }
+        __atomic_store_n(&g_newest, finished, __ATOMIC_SEQ_CST);
+        g_frame = NULL;
+        return n;
+    }
+#endif
+    int n = moy_rg_frames(dt, 60);
+    for (int i = 0; i < n; i++) {
+        frame(i + 1 == n);
+    }
+    if (g_snd_n > 0) {
+        moy_snd(g_snd, (int32_t)g_snd_n);
+        g_snd_n = 0;
+    }
+    return n;
 }
 
 void update(float dt) {
@@ -562,15 +665,7 @@ void update(float dt) {
     }
     read_pad();
     moy_rg_stand();
-    int n = moy_rg_frames(dt, 60);
-    for (int i = 0; i < n; i++) {
-        if (g_behind != NULL) {
-            g_behind(true, 50, i + 1 < n);
-        }
-        retro_run();
-        moy_rg_save_size((uint32_t)gpsp_backup_size());
-        moy_rg_save_frame();
-    }
+    int n = run(dt);
 #ifndef __wasm__
     if (g_frame != NULL && g_sized && g_pitch == GW * sizeof *g_frame) {
         g_own = g_frame;
@@ -584,14 +679,13 @@ void update(float dt) {
     g_emulated += (uint32_t)n;
     g_secs += dt;
     if (g_emulated >= STATS_FRAMES) {
-        fprintf(stderr, "gba: %u frames, %u drawn in %u ms\n", (unsigned)g_emulated, (unsigned)g_shown,
+        static uint32_t told;
+        uint32_t shown = g_shown;       // the emulator's thread counts it
+        fprintf(stderr, "gba: %u frames, %u drawn in %u ms\n", (unsigned)g_emulated, (unsigned)(shown - told),
                 (unsigned)(g_secs * 1000.0f));
-        g_emulated = g_shown = 0;
+        told = shown;
+        g_emulated = 0;
         g_secs = 0;
-    }
-    if (g_snd_n > 0) {
-        moy_snd(g_snd, (int32_t)g_snd_n);
-        g_snd_n = 0;
     }
 }
 
@@ -608,6 +702,17 @@ void draw(void) {
     // A save's notice is drawn over a frame of the canvas's size: nothing
     // draws over one the console scales.
     int said = moy_rg_save_said();
+#ifdef GBA_AHEAD
+    if (said && g_screen == NULL) {
+        scale();
+        said = g_screen != NULL;
+    }
+    static uint32_t seen;
+    if (g_ahead && !said && seen == g_newest) {
+        return;                         // the picture on the glass stays: a present waits for the console
+    }
+    seen = g_newest;
+#endif
     if (g_own != NULL && !said && moy_cart_blit565_sized(g_own, GW, GH, 0, TOP, W, SH)) {
         return;
     }
@@ -618,7 +723,12 @@ void draw(void) {
         g_frame = g_own;
         g_pitch = GW * sizeof *g_own;
         scale();
-        g_own = NULL;
+        g_own = g_frame = NULL;
+    }
+#endif
+#ifdef GBA_AHEAD
+    if (g_screen == NULL) {
+        return;
     }
 #endif
     moy_blit565(g_screen);

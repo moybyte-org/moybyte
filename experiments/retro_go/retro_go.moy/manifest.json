@@ -16,7 +16,7 @@
   "writable": [
     "saves/"
   ],
-  "description": "Plays your own game files from the Roms folder: Game Boy, Game Boy Color, NES, Super Nintendo, Master System, Game Gear and PC Engine, and on an ESP32-P4 also Mega Drive, Game Boy Advance and PlayStation (experimental). Comes with no games.",
+  "description": "Plays your own game files from the Roms folder: Game Boy, Game Boy Color, NES, Super Nintendo, Game Boy Advance, Master System, Game Gear and PC Engine, and on an ESP32-P4 also Mega Drive and PlayStation (experimental). Comes with no games.",
   "moybyte": {
     "type": "game",
     "native": [
@@ -120,17 +120,24 @@
         ],
         "native": [
           "host",
+          "esp32s3",
           "esp32p4"
         ],
         "memory": 160,
         "wasm": "browser",
-        "match": "509027eb",
+        "match": "6fc32531",
         "heap": [
           9100,
           4160,
           8192,
           1024
-        ]
+        ],
+        "heaps": {
+          "esp32s3": [
+            2700,
+            1500
+          ]
+        }
       },
       "gen": {
         "types": [
@@ -181,7 +188,7 @@
         ],
         "memory": 192,
         "wasm": "browser",
-        "match": "4f1940b0",
+        "match": "559d7dcc",
         "heap": [
           1500,
           1300,

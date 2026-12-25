@@ -260,8 +260,9 @@ def gba_flags(chip):
         out += ["-DROM_BUFFER_SIZE=4"]
     if chip == "esp32s3":
         # An l32r reaches 256 KB back, and the code is more. Of a cartridge
-        # 1 MB is held, by pages of 4 KB (gpsp.patch).
-        out += ["-mtext-section-literals", "-DROM_BUFFER_SIZE=1"]
+        # 1 MB is held, by pages of 4 KB (gpsp.patch), and the emulator has a
+        # thread of its own (port/ahead.h).
+        out += ["-mtext-section-literals", "-DROM_BUFFER_SIZE=1", "-DGBA_AHEAD"]
     if chip == "esp32p4":
         out += [P4_ISA, P4_OPT, "-DGPSP_RV32_JIT=1"] + ["-DGPSP_RV32_USE_%s=%d" % e for e in JIT_EXT.items()]
     else:

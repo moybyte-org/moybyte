@@ -18,7 +18,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../bell.h"
 #include "faust.h"
 #include "parts.h"
 #include "moy_rg.h"
@@ -72,7 +71,7 @@ _Noreturn void moy_rg_halt(int32_t code) {
 #endif
 
 #ifdef FAUST_AHEAD
-static void ahead(void);
+static void ahead_start(void);
 #endif
 
 #ifndef STATS_FRAMES
@@ -153,7 +152,7 @@ static void start(void) {
 #if !defined SNES_BENCH && !defined __wasm__        // wasm has one thread
     if (!faust_drawer()) fprintf(stderr, "snes: no drawer's thread\n");
 #ifdef FAUST_AHEAD
-    ahead();
+    ahead_start();
 #endif
 #endif
     g_ready = 1;
@@ -312,78 +311,17 @@ static void play(int shown) {
 }
 
 #ifdef FAUST_AHEAD
-// THE EMULATOR'S THREAD. An update says how many frames are due and goes on to
-// show the newest picture; the thread runs them, so neither the console's
-// frame nor its wait for the glass stops a game. Every second frame has a
-// picture: the drawing and the show of one take the other core and the memory
-// from both, and a game's speed and sound come first.
-//
-// A match's update waits for its frames: each is of that tick's buttons.
-enum { EVERY = 2 };
-static uint32_t g_due, g_ran;           // the update's count, and the thread's
-static bell_t g_go, g_done;
-static int g_ahead;
-
 // Neither the picture the console has nor one it may still take is drawn over.
 static int may_ask(void) {
     return faust_asked() - __atomic_load_n(&g_newest, __ATOMIC_SEQ_CST) < PICS - 1;
 }
-
-static uint32_t ran(void) { return __atomic_load_n(&g_ran, __ATOMIC_SEQ_CST); }
-
-static void *emulator(void *arg) {
-    (void)arg;
-    for (;;) {
-        while (__atomic_load_n(&g_due, __ATOMIC_SEQ_CST) != g_ran) {
-            static uint32_t since;
-            const int shown = ++since >= EVERY && may_ask();
-            if (shown) since = 0;
-            play(shown);
-            __atomic_store_n(&g_ran, g_ran + 1, __ATOMIC_SEQ_CST);
-        }
-        bell_ring(&g_done);
-        bell_say(&g_go);
-        if (__atomic_load_n(&g_due, __ATOMIC_SEQ_CST) == g_ran) bell_sleep(&g_go);
-    }
-    return NULL;
-}
-
-// Also as the module ends, before its save is looked at a last time.
-static void settle(void) {
-    while (ran() != g_due) {
-        bell_say(&g_done);
-        if (ran() != g_due) bell_sleep(&g_done);
-    }
-}
-
-static void ahead(void) {
-    pthread_t t;
-    bell_init(&g_go);
-    bell_init(&g_done);
-    if (pthread_create(&t, NULL, emulator, NULL) != 0) return;
-    pthread_detach(t);
-    g_ahead = 1;
-    atexit(settle);
-}
-
-// The frames `dt` is worth: no more are owed than MOY_RG_BATCH, and a console
-// too slow for that plays slower.
-static int due(float dt) {
-    static float owed;
-    owed += dt * (float)g_rate;
-    int n = (int)owed, room = MOY_RG_BATCH - (int)(g_due - ran());
-    owed -= (float)n;
-    return n < room ? n : room > 0 ? room : 0;
-}
+#include "../ahead.h"
 #endif
 
 static int run(float dt) {
 #ifdef FAUST_AHEAD
     if (g_ahead) {
-        const int match = moy_rg_match(), n = match ? moy_rg_frames(dt, g_rate) : due(dt);
-        __atomic_store_n(&g_due, g_due + (uint32_t)n, __ATOMIC_SEQ_CST);
-        bell_ring(&g_go);
-        if (match) settle();
+        const int n = ahead_run(dt, g_rate);
         newest();
         return n;
     }
