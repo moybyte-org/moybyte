@@ -888,7 +888,8 @@ class Home:
     def _make_items(self, carts):
         """The Make tab's entries: the "+ New" card first (create a game + open
         it), Moy's Jump, the first make (`STARTER`), next to it, then every
-        editable cart (wallpapers + built-ins included).
+        editable cart (wallpapers + built-ins included). The kids desk's
+        lists games, and of the rest what the kid made.
 
         SYSTEM-APP carts are the one exclusion, and it is TEMPORARY (owner call
         2026-07-31). Files/Paint/Calc/Appearance are not really
@@ -908,6 +909,9 @@ class Home:
         is the console's own as well (docs/os_2026-11/processes.md §8)."""
         ws = self.ws
         carts = [c for c in carts if c.get("type") != "theme" and not ws.spine.is_system_app(c)]
+        if ws.kids_desk:
+            carts = [c for c in carts if c.get("type") not in ("app", "tool", "wallpaper")
+                     or ws.carts.is_own(c)]
         first = [c for c in carts if _folder(c) == STARTER]
         return [self.new_card()] + first + [c for c in carts if c not in first]
 

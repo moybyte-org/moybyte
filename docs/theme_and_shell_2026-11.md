@@ -2612,7 +2612,8 @@ ends in a Kids desk row that turns it on. It is every board's.
   2026-12-12), and no unclaimed app carts; Games and Mine are as they
   are. **Make is where Editor Junior is** (the desk's metrics,
   `Home.junior_here`): there the desk's column keeps Projects and the home its
-  Make tab. A board without Junior shows no Make tab and no empty Mine's
+  Make tab, which lists games, and an app, a tool or a wallpaper only where
+  the kid made it. A board without Junior shows no Make tab and no empty Mine's
   "+ New" (`Home.makes`; the owner's 2026-12-01 decision that kids play on a
   console and make in the browser, `docs/media/editor_2026-12/README.md`),
   and its setup ends on the Kids desk step. Its empty Mine says one line,

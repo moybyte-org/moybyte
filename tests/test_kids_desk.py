@@ -102,6 +102,20 @@ def test_the_kids_desk_opens_the_handbook_on_start_here(tmp_path, board):
     assert H.s.part == "learn" and H.s.pid == H.book().pages("start")[0] and H.s.title == "Hello!"
 
 
+def test_make_on_the_kids_desk_lists_games_and_what_the_kid_made(tmp_path):
+    """Not Calc, Notes or Wallpaper; the kid's own copy of one stays."""
+    ws, _drv = _ws(tmp_path, "p4")
+    rest = {"Calc", "Notes", "Wallpaper"}
+    assert rest <= set(_titles(ws, "make"))
+    ws.home.open_projects()
+    ws.toggles.set_kids_desk(True)
+    got = _titles(ws, "make")
+    assert got[0] == "Moy's Jump" and "Brick Siege" in got and not rest & set(got)
+    assert not rest & {c.get("title") for c in ws.projects_grid.items}, "the open Projects follows"
+    ws.carts.dup(next(c for c in ws.carts.all if c.get("title") == "Calc"))
+    assert "Calc copy" in _titles(ws, "make")
+
+
 def test_a_new_make_on_the_kids_desk_is_an_empty_game_in_junior(tmp_path):
     """Owner, 2026-12-04: "+ New" makes a new, empty project that opens in an
     empty Junior, its card worded for what it makes."""
