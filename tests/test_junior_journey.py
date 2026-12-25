@@ -1,7 +1,8 @@
 """A whole small game made in Editor Junior on the P4's glass with nothing but
 a gamepad, and with nothing but a keyboard (docs/media/editor_2026-12/README.md,
 "Keys and the pad"): New game picked on the kids desk's home, someone drawn and
-put on the level, a rule with four actions, a song, Play and back.
+put on the level, a rule with four actions, a song, Play and back; and a game
+of two levels with a gap to jump and a coin that counts.
 
 Every press goes in where a device's does (the pad's as tests/test_pad_journeys.py
 presses them, the keys as the simulator types them) and nothing is called to act.
@@ -29,7 +30,7 @@ WAYS = {"right": (0, 1), "left": (0, -1), "down": (1, 0), "up": (-1, 0)}
 
 class PadHand(Pad):
     name = "pad"
-    NEXT, HINT = "r", "y"
+    NEXT, HINT, JUMP = "r", "y", "a"
 
     def down(self, *buttons):
         self.sim.pad_apply(self.drv, self.pads.events(True, set(buttons)))
@@ -40,9 +41,9 @@ class KeysHand:
     """A keyboard at a console that is driven with nothing else."""
 
     name = "keys"
-    NEXT, HINT = "e", "m"
+    NEXT, HINT, JUMP = "e", "m", "z"       # in a game A is Z, the key its tile shows
     CODES = {"right": mi.KEY_RIGHT, "left": mi.KEY_LEFT, "up": mi.KEY_UP, "down": mi.KEY_DOWN,
-             "a": 13, "e": ord("e"), "m": ord("m")}
+             "a": 13, "e": ord("e"), "m": ord("m"), "z": ord("z")}
 
     def __init__(self, ws):
         self.ws = ws
@@ -287,5 +288,100 @@ def test_a_whole_small_game_is_made_by_a_pad_alone_and_by_keys_alone(child, capf
     assert R.tags_of(prog, json.load(open(os.path.join(path, "scenes", "level1.moyscene"))))
     bad = [r for r in os_log.records(since, 128) if r[2] <= 3]
     assert not bad and ws.run.player.cart_error is None, bad
+    out = capfd.readouterr()
+    assert "Traceback" not in out.out + out.err, out.out + out.err
+
+
+def test_a_hero_jumps_a_gap_takes_a_coin_and_reaches_level_two(child, capfd):
+    """The game a child wants: drawn, built over two levels, ruled and
+    played, by the pad alone and by the keys alone."""
+    ws, hand = child.ws, child.hand
+    for _ in range(4):
+        if ws.launcher.tab == "make":
+            break
+        hand.tap(hand.NEXT)
+    hand.tap("a", n=20)
+    j = child.j
+
+    def paint(ink):
+        child.pick(("swatch", ink), ("ptool", "fill"))
+        child.cell(4, 4)
+        hand.tap("a")
+
+    def new(drawer, ink):
+        child.pick(("drawer", drawer), ("new", drawer))
+        paint(ink)
+        return j.paintview().pic
+
+    # a hero, the ground and a coin
+    hand.tap("down")
+    hand.tap(hand.HINT)
+    assert j.tab == "paint"
+    paint(8)
+    hero = j.paintview().pic
+    ground, coin = new("ground", 3), new("things", 10)
+    tile = j.paintview().sprite()
+    assert hero == j.hero() and isinstance(coin, str) and coin != hero
+    child.shot("two-paint")
+
+    # two levels: a floor with a gap, the coin past it; and a floor to land on
+    def floor(cells):
+        child.pick(("drawer", "ground"), ("stamp", ground))
+        for x in cells:
+            child.cell(x, 13)
+            hand.tap("a")
+
+    hand.tap(hand.NEXT)
+    assert j.tab == "map"
+    floor([x for x in range(20) if x not in (8, 9)])
+    child.pick(("drawer", "things"), ("stamp", hero))
+    child.cell(2, 12)
+    hand.tap("a")
+    child.pick(("stamp", coin))
+    child.cell(14, 12)
+    hand.tap("a")
+    child.shot("two-level-1")
+    child.pick(("level", -1))
+    assert j.mapview().count() == 2 and j.level == 1
+    floor(range(6))
+    assert [len(j.mapview().scene(n).rows) for n in (0, 1)] == [2, 1], "the hero starts there too"
+    child.shot("two-level-2")
+    child.pick(("level", 0))
+
+    # its rules, a counter of coins, and the coin's
+    child.pick(("tab", "rules"), ("page", hero))
+    for when, act in (("held:lr", "walk"), ("press:a", "jump"), ("always", "fall")):
+        child.pick(("rule", -1, -1), ("pick", when))
+        hand.tap("a")
+        child.pick(("pick", act))
+    child.pick(("page", R.LEVEL), ("cnew",), ("cpicked", tile))
+    var = R.counters(j.program())[-1]["p"]["var"]
+    child.pick(("page", coin), ("rule", -1, -1), ("pick", "bump:" + hero))
+    for act in ("plus:" + var, "gone"):
+        assert child.at() == ("add", 0, -1)
+        hand.tap("a")
+        child.pick(("pick", act))
+    child.shot("two-rules")
+
+    # played: over the gap, the coin counted, on to the second level
+    child.pick(("play",))
+    hand.frames(6)
+    ns = ws.run.player.ns
+    me = lambda: next(iter(ws.run.player.world.each(hero)))
+    assert ns["level"] == 0 and ns[var] == 0
+    seen = set()
+    for _ in range(400):
+        if ns["level"]:
+            break
+        jump = 52 <= me().x <= 60
+        hand.down("right", *([hand.JUMP] if jump else []))
+        seen.add((ns[var], me().y < 96))
+    hand.down()
+    assert (0, True) in seen, "the gap was jumped"
+    assert ns["level"] == 1 and ns[var] == 1 and ns["won"] == 0
+    hand.frames(20)
+    assert ns["level"] == 1 and me().y == 96, "it stands on the second level's floor"
+    child.shot("two-play")
+    assert ws.run.player.cart_error is None
     out = capfd.readouterr()
     assert "Traceback" not in out.out + out.err, out.out + out.err
