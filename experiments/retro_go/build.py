@@ -676,8 +676,6 @@ def main():
                 sys.exit("no gpSP: run fetch.sh first")
             if args.chip == "wasm":
                 r = build_gba_wasm(os.path.join(CART, "gba.wasm"))
-            elif args.chip == "esp32s3":
-                continue                # no GBA on an S3 (README.md)
             else:
                 r = build_gba(args.chip, os.path.join(CART, "gba.%s.elf" % args.chip))
         elif args.chip == "wasm":

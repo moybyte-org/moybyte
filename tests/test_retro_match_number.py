@@ -3,6 +3,7 @@ manifest, experiments/retro_go/match_number.py), which two consoles compare
 before a match: it is the one the tree makes, it moves with anything the
 module is made of, and no other module's moves with it."""
 
+import json
 import os
 import shutil
 import sys
@@ -109,3 +110,20 @@ def test_one_chips_own_flags_move_the_number_of_all(mn, monkeypatch, chip, stem)
     real = mn.flags
     assert _moved(mn, lambda: monkeypatch.setattr(
         mn, "flags", lambda s, c: real(s, c) + (["-DX"] if (s, c) == (stem, chip) else []))) == {stem}
+
+
+def test_the_build_makes_every_module_the_manifest_names(mn, monkeypatch):
+    """A chip's build skips no system the manifest says it runs."""
+    import build
+    made = []
+    for name in ("build_native", "build_gba", "build_gen", "build_ps1", "build_snes"):
+        monkeypatch.setattr(build, name, lambda *a: made.append(os.path.basename(a[-1])) or 0)
+    monkeypatch.setattr(build, "build_library", lambda out: 0)
+    monkeypatch.setattr(build.os.path, "isdir", lambda p: True)
+    monkeypatch.setattr(mn, "write", lambda names: None)
+    with open(os.path.join(RETRO, "retro_go.moy", "manifest.json"), encoding="utf-8") as f:
+        modules = json.load(f)["moybyte"]["modules"]
+    for chip in ("host", "esp32s3", "esp32p4"):
+        monkeypatch.setattr(sys, "argv", ["build.py", *modules, "--chip", chip])
+        build.main()
+    assert {"%s.%s.elf" % (m, c) for m, d in modules.items() for c in d["native"]} <= set(made)
