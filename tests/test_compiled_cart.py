@@ -296,6 +296,19 @@ def test_a_native_cart_and_a_wasm_cart_route_as_before(here):
     assert here.tier_of({"runtime": "lua"}) == "lua"
 
 
+def test_a_signed_cart_on_a_console_that_confines_it_is_not_called_unsigned(here, monkeypatch):
+    """The P4s' install prompt named unsigned code for Moybyte's own carts."""
+    monkeypatch.setattr(here, "_board", lambda: "p4")
+    here._HERE.update(chip="esp32p4", wasm=True)
+    assert here.FULL_ACCESS_LINES["p4"] in here.prompt(DUAL_CART)
+    monkeypatch.setattr(here, "signed_native", lambda cart: True)
+    lines = here.prompt(DUAL_CART)
+    assert here.SIGNED_CONFINED in lines and not any("nsigned" in ln for ln in lines)
+    assert here.line("full_access", DUAL_CART) == here.SIGNED_CONFINED     # Settings' row
+    here._HERE.update(chip="esp32s3")
+    assert here.SIGNED_CONFINED not in (here.prompt(DUAL_CART) or ())
+
+
 def test_full_access_is_asked_for_only_where_the_native_module_runs(here):
     here._HERE.update(chip="esp32p4", wasm=True)
     assert here.perms_of(DUAL_CART) == ["graphics", "full_access"]

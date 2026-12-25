@@ -44,7 +44,7 @@ def opened():
         if ctx.nav.is_system_app(cart):
             continue                  # the shell's own: no grant to narrow
         aid = _perms.app_id(cart)
-        lines = [(p, _perms.line(p)) for p in _perms.asked(_perms.perms_of(cart), _perms.tiers_of(cart))]
+        lines = [(p, _perms.line(p, cart)) for p in _perms.asked(_perms.perms_of(cart), _perms.tiers_of(cart))]
         asked = ""
         if _perms.native_switch(cart):
             signed = _perms.signed_native(cart)

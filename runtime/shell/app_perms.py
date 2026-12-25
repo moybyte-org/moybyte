@@ -239,14 +239,17 @@ def row(perm):
     return r
 
 
-def line(perm):
-    """`perm`'s line in the install prompt, or None where it has none."""
+def line(perm, cart=None):
+    """`perm`'s line in the install prompt and in Settings, for `cart` where
+    it is one's, or None where it has none."""
     r = row(perm)
     if r is None or r[PROMPT] is None:
         return None
     if r[PROMPT] == "full":
         return FULL % perm[6:]
     if perm == "full_access":
+        if _HERE["chip"] in CONFINING and is_dual(cart) and signed_native(cart):
+            return SIGNED_CONFINED
         return FULL_ACCESS_LINES.get(_board(), r[PROMPT])
     if "%s" in r[PROMPT]:
         if _moy_app.policy((perm,))[1] is None:
@@ -290,6 +293,8 @@ SIGNED_NOTE = "Faster, and signed by Moybyte. It has full access to the console.
 # The install prompt's line for a cart that runs its native module by the
 # signature: said where the prompt asks something, never the reason it asks.
 SIGNED = "Run native code signed by Moybyte, with full access to the console"
+# ...and `full_access`'s where the console confines such a module.
+SIGNED_CONFINED = "Run its own machine code, signed by Moybyte"
 
 
 def wire_tiers(runtimes):
@@ -745,7 +750,8 @@ def prompt(cart, rec=None, origin=None):
     the first line names the publisher (FROM), and a Python cart from an
     index that is not reviewed carries UNREVIEWED in place of TRUSTED. A
     cart that runs native code by Moybyte's signature says so (SIGNED), and
-    is not asked for that alone."""
+    is not asked for that alone; one confined here says whose it is
+    (SIGNED_CONFINED)."""
     perms = perms_of(cart, rec)
     tiers = tiers_of(cart, rec)
     want = asked(perms, tiers)
@@ -758,7 +764,7 @@ def prompt(cart, rec=None, origin=None):
     if not new and not (python and first) and not again:
         return None
     lines = [FROM % origin["publisher"]] if origin and origin.get("publisher") else []
-    lines.extend(line(p) for p in want)
+    lines.extend(line(p, cart) for p in want)
     if "full_access" not in want and _by_signature(cart, rec):
         lines.append(SIGNED)
     if want and (cart.get("type") == "service" or _has_service(cart)):
