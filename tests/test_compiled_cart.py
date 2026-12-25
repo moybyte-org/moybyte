@@ -159,6 +159,32 @@ def test_a_blit_shows_the_same_frame_on_both_targets(tmp_path, mode):
         ws.spine.exit()
 
 
+def test_a_native_cart_that_only_blits_holds_no_frame_to_draw_over(tmp_path):
+    """The SDK's two RGB565 frames, four bytes a pixel, are mapped at the first
+    verb over a blitted frame (sdk/src/moycart.c's direct_room): never where
+    each frame is a blit565 (6) or a palette blit (8) alone, from the first
+    where a verb draws over each (3), from the next where it does later (7)."""
+    from runtime import elf_binding
+    held = {}
+    for mode in (6, 8, 3, 7):
+        ws = _twins(tmp_path / str(mode), mode=mode)
+        try:
+            quiesce(ws)
+            open_cart(ws, "Dual N")
+            p = ws.run.player
+            assert p.cart_error is None, p.cart_error
+            drv = make_drv(ws)
+            for _ in range(4):
+                drv.frame(_DT)
+            assert type(p.lua).__name__ == "ElfGame"
+            held[mode] = elf_binding.info(p.lua.pid)["mapped"]
+            cv = ws.run.canvas
+        finally:
+            ws.spine.exit()
+    assert held[6] == held[8]
+    assert held[3] == held[7] == held[6] + 4 * cv.w * cv.h
+
+
 def _audio_run(ws, title, frames=6):
     from runtime import audio_binding
     a = audio_binding.get()

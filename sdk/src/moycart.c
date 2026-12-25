@@ -633,12 +633,10 @@ static size_t screen_n(void) {
     return (size_t)g_screen.w * (size_t)g_screen.h;
 }
 
-// The direct frame's buffers, mapped at the first: g_direct, then g_out. 0
-// where there is no room or no console colours to draw a frame with.
+// The direct frame's buffers, g_direct, then g_out, mapped at the first verb
+// drawn over a blitted frame: a cart that only blits needs neither, and they
+// are four bytes a pixel. 0 where there is no room.
 static int direct_room(void) {
-    if (!g_has_wire) {
-        return 0;
-    }
     if (g_direct == NULL) {
         size_t n = screen_n();
         void *a = mmap(NULL, 4u * n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -689,17 +687,23 @@ static void settle(void) {
         g_owed = NULL;                  // a sized frame: nothing to draw over
         g_owed_words = 0u;
         return;
-    } else if (g_owed != NULL) {
+    }
+    if (g_owed == NULL && g_owed_idx == NULL && g_shown != SHOWN_565 && g_shown != SHOWN_IDX) {
+        g_shown = SHOWN_NONE;           // a sized one: the screen instead of it
+        return;
+    }
+    if (!direct_room()) {
+        direct_off();                   // the screen's own pixels instead of it
+        return;
+    }
+    if (g_owed != NULL) {
         memcpy(g_direct, g_owed, 2u * n);
     } else if (g_owed_idx != NULL) {
         words_idx(g_direct, g_owed_idx, g_lut, n);
     } else if (g_shown == SHOWN_565) {
         memcpy(g_direct, g_shown_at, 2u * n);
-    } else if (g_shown == SHOWN_IDX) {
-        words_idx(g_direct, g_shown_at, g_lut, n);
     } else {
-        g_shown = SHOWN_NONE;           // a sized one: the screen instead of it
-        return;
+        words_idx(g_direct, g_shown_at, g_lut, n);
     }
     direct_begin();
 }
@@ -711,7 +715,7 @@ void moy_blit(const uint8_t *frame, const uint8_t *pal) {
     if (frame == NULL) {
         return;
     }
-    if (pal == NULL || !direct_room()) {
+    if (pal == NULL || !g_has_wire) {   // no console colours to draw a frame with
         direct_off();
         for (size_t i = 0; i < n; i++) {
             g_screen.pix[i] = (moy_pixel)(frame[i] & (MOY_PALETTE - 1));
@@ -731,7 +735,7 @@ void moy_blit(const uint8_t *frame, const uint8_t *pal) {
 // moy_wasm.c's w_blit565: little-endian RGB565 words, owed until the present
 // or a verb that draws over them.
 void moy_blit565(const uint16_t *frame) {
-    if (frame == NULL || !direct_room()) {
+    if (frame == NULL || !g_has_wire) {
         return;
     }
     if (g_size[0] != 0 && moy_present_size(0, 0, 0, 0, 0, 0) == 0) {
