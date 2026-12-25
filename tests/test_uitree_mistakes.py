@@ -191,6 +191,16 @@ NEAR = {
 }
 
 
+@pytest.mark.parametrize("kind", ('tabs("e"', 'seg("E", "e"'))
+def test_a_label_table_written_in_place_is_answered_with_its_fix(kind, tmp_path):
+    import uitree_check
+    path = tmp_path / "m_labels.py"
+    path.write_text(H + "s = ui.state(e=ui.enum(\"a\", \"b\", init=\"a\"))\n" + PAGE
+                    + "        ui.%s, labels={\"a\": \"A\", \"b\": \"B\"})\n" % kind)
+    (e,) = uitree_check.check(str(path)).errors
+    assert e.code == "T02" and e.where[1] == 5 and ONE_LINE.match(e.text()), e.text()
+
+
 @pytest.mark.parametrize("what", sorted(NEAR))
 def test_a_near_word_is_named_on_both_layers(what, tmp_path):
     import uitree_check

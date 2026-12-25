@@ -2416,7 +2416,7 @@ def tabs(name, labels=None, text=None, **p):
     if text is not None:
         raise UIError("N01", "ui.tabs(%r): text= words a row_of's rows; an enum's words are a label table"
                       % name, where=where, fix='labels="TABLE", declared with ui.labels')
-    tab = _d().labels.get(labels)
+    tab = _d().labels.get(labels) if isinstance(labels, str) else None
     _rule("cover", "ui.tabs", name, labels, tab and list(tab), t.values, where=where)
     extra = [v for v in p.get("offered") or () if v not in t.values]
     if extra:
