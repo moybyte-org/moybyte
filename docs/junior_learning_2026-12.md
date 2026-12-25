@@ -1045,7 +1045,10 @@ A Moybyte-side field beside `"editor": "junior"` (`junior` in
 `docs/app_api_v1.md`'s table), in Moy's Jump's manifest and so in every copy
 of it. It names the hero (the thing Junior's pages, Map and Paint treat as
 the body), the sheet tile of the first open's card (`card`, §4.5; without
-it the card shows the hero), the most screens a level can be (`screens`,
+it the card shows the hero), the sheet tile that is a button on the ground
+(`button`: on a handheld, as a run starts, it wears the A button's name on the input in use,
+the T-Deck's L or a keyboard's Z, while the child has not painted it,
+`runtime/editors/junior_sign.py`), the most screens a level can be (`screens`,
 §6.1; without it every level is one screen) and, for each level, its hint: the page, then the rule it
 suggests (`rule`: a trigger and an action, the Rules tab's own keys), an
 action to add to a strip of that trigger (`add`), or the action whose
@@ -1060,6 +1063,7 @@ no star. The action is the target.
   "junior": {
     "hero": "moy",
     "card": 15,
+    "button": 14,
     "screens": 3,
     "challenges": [
       {"page": "moy", "rule": ["held:lr", "walk"], "star": false},

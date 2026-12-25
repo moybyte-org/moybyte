@@ -36,6 +36,7 @@
     "junior": {
       "hero": "moy",
       "card": 15,
+      "button": 14,
       "screens": 3,
       "challenges": [
         {

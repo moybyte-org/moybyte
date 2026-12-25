@@ -1099,6 +1099,9 @@ class Player(PlayerDiag):
         h0 = _hs()
         cart = self._begin_run(ws, project, t0)
         self.front = self._front_want = False   # the last run's, which has ended
+        if cart.get("blocks") and project.sheet is not None:
+            import junior_sign
+            junior_sign.draw(ws, cart, project.sheet)   # a Junior game's button, by the input
         self.run.cart_buttons = cart.get("buttons") or 0
         self.follow_buttons()
         ws.say_start_select()

@@ -42,7 +42,7 @@ _VR_HINTS = 16
 # (the Music app's opening one), "back" the way back (Junior's Play's hint),
 # "junior" and "moy" the way back to Editor Junior and Moy's hint there
 # (runtime/editors/junior_way.py), any other a warning.
-NOTICE_ICONS = {"ok": "check", "busy": "pulse", "back": "back", "junior": "blocks", "moy": "moy"}
+NOTICE_ICONS = {"ok": "check", "busy": "pulse", "back": "back", "junior": "blocks", "moy": "bubble"}
 
 
 def notice_icon(kind):

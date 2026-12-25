@@ -980,3 +980,30 @@ def test_another_game_keeps_its_glass_and_its_card(tmp_path):
     ws.system_key()
     _run(drv)
     assert ws.pause.pics is None and "Fix in Junior" not in ws.pause.rows
+
+
+# -- the button on the ground (runtime/editors/junior_sign.py) ---------------------------
+
+def _tile14(ws):
+    sh = ws.run.project.sheet
+    return bytes(sh.tget(14, k % 8, k // 8) for k in range(64))
+
+
+@pytest.mark.parametrize("kind, letter", [("tdeck", "L"), ("keys", "Z"), ("pad", "A"), ("touch", "A")])
+def test_the_ground_button_wears_the_inputs_own_name(wide, kind, letter):
+    import junior_sign
+    ws, drv = wide
+    ws.use_inputs([("x", kind)])
+    ws.input_used("x")
+    _play(ws, drv)
+    assert _tile14(ws) == junior_sign.face(letter)
+
+
+def test_a_ground_button_the_child_painted_stays_as_painted(wide):
+    ws, drv = wide
+    ws.use_inputs([("x", "tdeck")])
+    ws.input_used("x")
+    ws.run.project.sheet.tset(14, 0, 0, 3)
+    was = _tile14(ws)
+    _play(ws, drv)
+    assert _tile14(ws) == was
