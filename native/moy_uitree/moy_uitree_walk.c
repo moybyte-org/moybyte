@@ -3088,7 +3088,7 @@ static void fit_heights(uit_t *e, const int *kids, int nk, int model, int row, i
 static int32_t h_row(const uit_t *e);
 
 // A palette's cells as its props have them: the colours from first=, count= of them, or colors='s
-// (numbers with spaces between, into `list`), in rows of cols=, each side= across (a handheld's at
+// (numbers with spaces between, each once, into `list`), in rows of cols=, each side= across (a handheld's at
 // its scale) and h= tall, a square with none, less gap=; clear= the colour shown as clear, -1 none.
 static void cells_of(uit_t *e, int k, int model, int row, moy_ui_cells_t *q, uint8_t list[64])
 {
@@ -3103,15 +3103,20 @@ static void cells_of(uit_t *e, int k, int model, int row, moy_ui_cells_t *q, uin
     at = prop_text(e, k, "colors", model, row, &n);
     if (n) {
         const char *p = e->scratch.p + at;
-        q->count = 0, q->list = list;
-        while (q->count < 64) {
+        int got = 0;
+        uint64_t seen = 0;              // a colour is one cell: its state names it by the colour
+        while (got < 64) {
             char *z;
             long v = strtol(p, &z, 10);
             if (z == p)
                 break;
-            list[q->count++] = (uint8_t)(v & 63);
+            if (!(seen >> (v & 63) & 1))
+                list[got++] = (uint8_t)(v & 63);
+            seen |= 1ull << (v & 63);
             p = z;
         }
+        if (got)                        // no number in it: the colours from first=
+            q->count = got, q->list = list;
     }
     e->scratch.n = mark;
     q->count = q->count ? q->count : 64, q->cols = q->cols ? q->cols : 8;

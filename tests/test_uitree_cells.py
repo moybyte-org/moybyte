@@ -173,3 +173,12 @@ def test_a_named_list_of_colours_in_cells_taller_or_flatter_than_wide(tmp_path):
     line = bytes((v >> 8, v & 255)) * 30
     buf = bytes(fs[0].buf)
     assert sum(line in buf[y * 640:(y + 1) * 640] for y in range(240)) == 26
+
+
+def test_colours_that_name_none_or_one_twice(tmp_path):
+    """colors= without a number in it leaves the cells first= and count= name;
+    a colour named twice is one cell, and the arrows pass it."""
+    app = APP.replace("first=0, count=64,", 'colors="x", first=8, count=8,')
+    assert [f.state[0] for f in run(tmp_path / "x", ["k:right"], app=app)] == [12, 13]
+    app = APP.replace("first=0, count=64,", 'colors="12 3 12 7",')
+    assert [f.state[0] for f in run(tmp_path / "twice", ["k:right"] * 3, app=app)] == [12, 3, 7, 7]
