@@ -617,6 +617,35 @@ def test_a_metric_whose_own_error_stands_is_lost():
     assert "Sakura Lua frame" not in pp.gate(run(9, None, spun), never, [])
 
 
+def test_a_metric_that_did_not_move_is_kept_by_its_name(tmp_path):
+    """The file holds what moved since the board's last record; reading it
+    gives every record whole, in the last one's order, and the gate holds a
+    count that has been 0 all along to 0."""
+    path = str(tmp_path / "tdeck.jsonl")
+
+    def run(i, drops, free, **more):
+        got = {"ledger drops": pp.metric(drops, "count", pp.LOWER, n=1),
+               "heap free": pp.metric(free, "KiB", pp.HIGHER, n=1),
+               "retro": pp.metric(None, "fps", pp.HIGHER, n=0)}
+        got.update(more)
+        return pp.record("tdeck", got, "c%07d" % i, date="2026-11-%02dT10:00:00" % (i + 1),
+                         protocol=pp.protocol(pp.PASS))
+    recs = [run(i, 0, 100.0 + i) for i in range(6)]
+    recs.append(run(6, 2, 105.0, new=pp.metric(1, "count", pp.LOWER)))
+    recs.append(run(7, 0, 105.0))
+    for r in recs:
+        pp.append(r, path)
+    with open(path) as f:
+        kept = [sorted(json.loads(ln)["metrics"]) for ln in f]
+    assert kept[1] == ["heap free"] and kept[6] == ["ledger drops", "new"] and kept[7] == ["ledger drops"]
+    back = pp.history("tdeck", path)
+    assert back == recs and [list(r["metrics"]) for r in back] == [list(r["metrics"]) for r in recs]
+    now = run(9, 3, 105.0)
+    assert pp.gate(now, back, [])["ledger drops"]["flag"] == pp.WORSE
+    text = pp.block(now, back[-1], pp.gate(now, back, []))
+    assert "ledger drops" in text and "retro" not in text and "2 more the same as in c0000007" in text
+
+
 def test_an_ungated_metric_reports_its_move_and_never_fails():
     """An information-only metric (pp.INFO) is shown beside its baseline,
     and neither a move past the band nor a reading of nothing fails it."""

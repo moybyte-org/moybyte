@@ -550,8 +550,16 @@ def history_path(board):
 
 
 def append(rec, path=None):
+    """`rec` at the end of its board's history. A metric that is the last
+    record's to the digit is in `same` by its name alone, and `history` puts
+    it back, so the file and its reader's eye hold what moved."""
     path = path or history_path(rec["board"])
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    before = history(rec["board"], path)
+    if before and "metrics" in rec:
+        last = before[-1].get("metrics") or {}
+        same = [n for n, m in rec["metrics"].items() if last.get(n) == m]
+        rec = dict(rec, same=same, metrics={n: m for n, m in rec["metrics"].items() if n not in same})
     with open(path, "a") as f:
         f.write(json.dumps(rec) + "\n")
     return path
@@ -580,6 +588,11 @@ def history(board, path=None, accepts=False):
                     continue
                 if not isinstance(rec.get("protocol"), dict):
                     rec["protocol"] = infer_protocol(rec, out[-1] if out else None)
+                last = (out[-1].get("metrics") or {}) if out else {}
+                if "same" in rec:
+                    own, same = rec["metrics"], set(rec.pop("same"))
+                    rec["metrics"] = {n: own.get(n, m) for n, m in last.items() if n in own or n in same}
+                    rec["metrics"].update(own)
                 out.append(rec)
     except OSError:
         pass
@@ -905,7 +918,8 @@ def block(rec, prev, verdicts=None):
     """The perf block a pass prints under its table for one board: each
     metric beside `prev` (the board's run before at another commit), or,
     given `verdicts` (`gate`), beside its baseline under the gate, flagged
-    by it. Under the rows, the internal SRAM parts that moved since `prev`."""
+    by it. A metric that is `prev`'s to the digit and flags nothing is only
+    counted. Under the rows, the internal SRAM parts that moved since `prev`."""
     name = protocol_name(rec.get("protocol"))
     head = "%s perf  (%s, image %s, %s, %s)" % (
         rec["board"], rec.get("date", "?"), rec.get("commit", "?"),
@@ -927,7 +941,8 @@ def block(rec, prev, verdicts=None):
         head += "  vs %s (%s)" % (prev.get("commit", "?"), prev.get("date", "?"))
     rows = [("metric", "unit", "value", "n", "base" if verdicts is not None else "prev",
              "change", "band", "")]
-    flagged = gone = 0
+    flagged = gone = still = 0
+    was = (prev or {}).get("metrics") or {}
     if verdicts is not None:
         table = [(k, rec["metrics"].get(k) or metric(None, v.get("unit", ""), None, n=0),
                   v["baseline"], v["change"], v["band"], v["flag"])
@@ -939,6 +954,9 @@ def block(rec, prev, verdicts=None):
             flagged += 1
         elif flag == LOST:
             gone += 1
+        elif was.get(mname) == m:
+            still += 1
+            continue
         rows.append((mname, m["unit"], _num(m.get("value"), m["unit"]),
                      str(m.get("n", "")), _num(pv, m["unit"]),
                      "-" if change is None else "%+.1f%%" % change,
@@ -952,6 +970,8 @@ def block(rec, prev, verdicts=None):
                                         else c.ljust(w)
                                         for i, (c, w) in enumerate(zip(r, widths)))
                       + "  " + r[-1]).rstrip())
+    if still:
+        lines.append("  %d more the same as in %s" % (still, prev.get("commit", "?")))
     for ename, why in sorted((rec.get("errors") or {}).items()):
         lines.append("  ! %s: %s" % (ename, why))
     moved = sram_moves(rec, prev)
