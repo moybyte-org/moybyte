@@ -686,24 +686,13 @@ class DeviceCanvas:
         self._pal_dirty = True
         self._pal_map = None
         self._palt = None
-        # Content-keyed pal-state ids (#63 fast-by-default): _palgen is no longer a
-        # monotonic counter but the STABLE id of the current (pal map, palt) CONTENT --
-        # identity is always 0, and returning to a previously-seen remap returns its
-        # old id. Every cache keyed on _palgen (per-sprite RGB bakes, the sheet atlas,
-        # the Fold-2 identity gate) therefore survives a pal()/spr()/pal() tint
-        # sandwich: the kid idiom that used to re-bake every sprite every frame
-        # (#72's Letter Blitz disease) now re-bakes once per distinct tint.
-        self._pal_state_ids = None    # state key -> id (lazy; identity = 0)
+        # _palgen tells one state of pal and palt from the next (`_pal_moved`):
+        # _pal_epoch while both are at their reset values, a number not used
+        # before after any other change. _pal_delta and _palt_delta count the
+        # entries that differ from the reset.
         self._pal_state_next = 1
-        # Alloc-free state keys for the COMMON tints: a running count of entries that
-        # differ from identity (pal) / opaque (palt), and the single differing index
-        # while exactly one does (-1 none, -2 unknown/multi). A one-entry remap -- the
-        # kid tint sandwich -- then keys as a smallint (no bytes build per pal() call);
-        # only multi-entry states pay the 128-byte content key.
         self._pal_delta = 0
         self._palt_delta = 0
-        self._pal_single = -1
-        self._palt_single = -1
         # Initialised BEFORE reset_state so its flush no-ops.
         self._batch_sheet = None
         # #67 stage-1 (moycore): the C-stamp fallback. moy_lua's run breaks
@@ -761,10 +750,8 @@ class DeviceCanvas:
         # (pal(c0, c1, 1), see there) and back to this when it resets.
         self._wire_base = _PAL565_WIRE_BUF
         self._palette = None           # None = the stock MOY64 table
-        # Folded into _pal_state_id so a palette swap invalidates every bake
-        # keyed on _palgen. Identity normally ids as 0; without this, a cart
-        # that ships a palette but never calls pal() would id as 0 under BOTH
-        # tables and reuse sprite variants baked in the other one.
+        # 0 on the stock table, and another number under each cart palette, so
+        # nothing kept by _palgen under one table is read under another.
         self._pal_epoch = 0
         self._inks = None              # blit_indices_scale's table under inks:
                                        # [table, its views, the pal gen it holds]
@@ -917,10 +904,8 @@ class DeviceCanvas:
                 self._pal_map[:] = _PAL_IDENTITY
                 self._palt[:] = _PALT_OPAQUE
             self._palgen = 0
-            self._pal_delta = 0           # #63: back to identity content (state id 0)
+            self._pal_delta = 0
             self._palt_delta = 0
-            self._pal_single = -1
-            self._palt_single = -1
             gp = self._gate_pal           # gate table mirrors _pal_map: identity now
             if gp is not None:
                 gp[:] = self._wire  # C memcpy, not the 64-iteration rebuild
@@ -961,51 +946,14 @@ class DeviceCanvas:
         self._clip_y1 = self._oy + min(self.h, y + h)
         self._sync_gate_state()
 
-    def _pal_state_id(self):
-        # The stable id of the CURRENT (pal map, palt) content: identity is 0, any
-        # other state gets a small int the first time it is seen and the SAME int
-        # every time after -- so pal-keyed caches hit when a cart returns to a tint
-        # it used before (the pal()/spr()/pal() sandwich). Computed only on a
-        # pal()/palt() CALL (never per draw); the common single-entry remap keys as
-        # a SMALLINT (alloc-free -- the tint sandwich runs dozens of pal calls per
-        # frame and must not feed the GC), only multi-entry states build the 128-byte
-        # content key. A runaway animated palette (>64 distinct states) drops the
-        # learned table and re-learns; ids keep rising so a stale bake can never
-        # alias a new state. (An int-keyed and a bytes-keyed id for the same content
-        # can coexist after a multi->single transition -- that costs one redundant
-        # bake, never a wrong pixel.)
-        pd = self._pal_delta
-        td = self._palt_delta
-        sp = self._spal
-        if sp is not None:
-            # A screen palette is more state the bakes depend on, so it joins
-            # the content key -- content, not an epoch bump, so a fade that
-            # returns to a table it used before reuses those bakes.
-            key = bytes(self._pal_map) + bytes(self._palt) + bytes(sp)
-            return self._pal_state_lookup(key)
-        if pd == 0 and td == 0:
-            return self._pal_epoch      # 0 on the stock palette (the common case)
-        if td == 0 and pd == 1 and self._pal_single >= 0:
-            c = self._pal_single
-            key = 0x10000 + (c << 6) + self._pal_map[c]
-        elif pd == 0 and td == 1 and self._palt_single >= 0:
-            key = 0x20000 + self._palt_single
-        else:
-            key = bytes(self._pal_map) + bytes(self._palt)
-        return self._pal_state_lookup(key)
-
-    def _pal_state_lookup(self, key):
-        ids = self._pal_state_ids
-        if ids is None:
-            ids = self._pal_state_ids = {}
-        i = ids.get(key)
-        if i is None:
-            if len(ids) > 64:
-                ids.clear()
-            i = self._pal_state_next
+    def _pal_moved(self):
+        # pal(), palt() or the table under them changed what a colour draws as.
+        if self._pal_delta or self._palt_delta or self._spal is not None:
+            self._palgen = self._pal_state_next
             self._pal_state_next += 1
-            ids[key] = i
-        return i
+        else:
+            self._palgen = self._pal_epoch
+        self._pal_dirty = True              # #75: the next reset_state must restore
 
     def pal(self, c0=None, c1=None, p=0):
         # p == 1 is the SCREEN palette (SPEC.md 6, 12.1): a second remap
@@ -1027,12 +975,6 @@ class DeviceCanvas:
             sp[c] = v
             word = self._wire_base[v]
             self._wire[c] = word
-            # A fresh id rather than a content one: nothing keeps a bake per
-            # palette state any more, so what the id guards is a 64-entry
-            # table, and a fade's 64 calls a frame must each cost a few
-            # stores, not a key built and looked up.
-            self._palgen = self._pal_state_next
-            self._pal_state_next += 1
             gp = self._gate_pal
             if gp is not None:            # the gate table is _wire[pal_map]
                 if self._pal_delta:
@@ -1042,7 +984,7 @@ class DeviceCanvas:
                             gp[i] = word
                 else:
                     gp[c] = word
-            self._pal_dirty = True
+            self._pal_moved()
             return
         # The gate's RGB565 table is maintained INCREMENTALLY here (one poke per
         # remap, one slice-copy per real reset) instead of the 64-iteration
@@ -1064,7 +1006,6 @@ class DeviceCanvas:
                 self._pal_delta = 0
                 if gp is not None:
                     gp[:] = self._wire
-            self._pal_single = -1
         else:
             c = int(c0) & 63
             v = int(c1) & 63
@@ -1078,14 +1019,9 @@ class DeviceCanvas:
                 if was != now:                # identity-membership flipped at c
                     if now:
                         self._pal_delta += 1
-                        self._pal_single = c if self._pal_delta == 1 else -2
                     else:
                         self._pal_delta -= 1
-                        self._pal_single = -2 if self._pal_delta else -1
-                # was == now (True): value changed at an already-remapped index --
-                # delta/single unchanged, the id below keys on the new value.
-        self._palgen = self._pal_state_id()   # content id: re-seen tints reuse bakes
-        self._pal_dirty = True              # #75: the next reset_state must restore
+        self._pal_moved()
 
     def _unfold_screen(self):
         # Back to the base table (stock or a cart palette). The gate table
@@ -1103,20 +1039,13 @@ class DeviceCanvas:
             if self._palt_delta:
                 pt[:] = _PALT_OPAQUE
                 self._palt_delta = 0
-            self._palt_single = -1
         else:
             i = int(c) & 63
             v = 1 if on else 0
             if pt[i] != v:
                 pt[i] = v
-                if v:
-                    self._palt_delta += 1
-                    self._palt_single = i if self._palt_delta == 1 else -2
-                else:
-                    self._palt_delta -= 1
-                    self._palt_single = -2 if self._palt_delta else -1
-        self._palgen = self._pal_state_id()   # content id: re-seen tints reuse bakes
-        self._pal_dirty = True              # #75: the next reset_state must restore
+                self._palt_delta += 1 if v else -1
+        self._pal_moved()
 
     # -- native draw gates (#155) -------------------------------------------
     #
@@ -1276,8 +1205,8 @@ class DeviceCanvas:
 
         KNOWN LIMIT, stated rather than papered over: bakes already attached to
         an Image (`_rgb_i`, the paint-image path) are not re-done here, because
-        the canvas does not own those images. Variants keyed on `_palgen` DO
-        invalidate, via the epoch. In practice a cart's palette is applied
+        the canvas does not own those images; what is kept by `_palgen` does
+        change with the table. In practice a cart's palette is applied
         before its own images bake and restored as it exits, so the gap is a
         system image drawn DURING a palette-swapped cart -- and the bar is
         hidden while a game owns the screen.
@@ -1311,13 +1240,9 @@ class DeviceCanvas:
         self._palette_swapped()
 
     def _palette_swapped(self):
-        # A new table means every pal-state id learned under the old one is a
-        # different colour now. Retire them and move the epoch forward so no id
-        # can alias across the swap.
-        self._pal_state_ids = None
         self._pal_epoch = self._pal_state_next
         self._pal_state_next += 1
-        self._palgen = self._pal_state_id()
+        self._pal_moved()
         if getattr(self, "_gate_pal", None) is not None:
             self._sync_gate_pal()              # the C gate's table mirrors it
 
