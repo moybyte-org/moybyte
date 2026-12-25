@@ -278,7 +278,7 @@ cart always carries its own 30 or 60.
 | `circb(cx, cy, r, c)` | circle **outline** |
 | `tri(x1, y1, x2, y2, x3, y3, c)` | **filled** triangle — moy core's, see below |
 | `trib(x1, y1, x2, y2, x3, y3, c)` | triangle **outline** — moy core's, see below |
-| `print(s, x, y, c, scale=1)` | text (8×8 petme128 font, pixel-identical host↔device). `scale` is accepted but **ignored** — game text is always 8px (the Settings text-size option scales the SYSTEM UI only, #39). Honours `camera`/`clip`/`pal` like every primitive (native on device, #62) |
+| `print(s, x, y, c)` | text (8×8 petme128 font, pixel-identical host↔device), always 8px (the Settings text-size option scales the SYSTEM UI only, #39). Honours `camera`/`clip`/`pal` like every primitive (native on device, #62) |
 | `camera(x=0, y=0)` | offset all subsequent draws by `-x,-y` (world → screen). No args resets |
 | `clip(x=None, y=None, w=None, h=None)` | clip drawing to a rect. No args resets to full screen |
 | `oval(x, y, w, h, c)` | **filled** ellipse inscribed in the `w×h` box at `x,y` |

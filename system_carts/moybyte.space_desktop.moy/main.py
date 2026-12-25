@@ -73,4 +73,4 @@ def _draw():
     rect(0, GROUND, W, H - GROUND, col("dark_green"))   # ground
     bob = 2 if (int(t * 4) % 2 == 0) else 0
     spr(pet, int(pet_x), GROUND - 32 - bob, 0, 4)  # 4x-scaled pet tile (frog/robot)
-    print("MY SPACE COMPUTER", SAFE_X + 8, SAFE_Y + 10, col("white"), 3)
+    print("MY SPACE COMPUTER", SAFE_X + 8, SAFE_Y + 10, col("white"))
