@@ -43,11 +43,20 @@ def test_the_touch_controller_answers(board):
     assert list(got) == [True, 0] + list(size), got
 
 
+# 1024 samples a quarter second into a recording, past its start: (how many
+# values they take, the least, the most).
+MIC_HEARD = ("(lambda M, T, a, o: (M.open(o), T.sleep_ms(250), M.read(o, a), M.close(o),"
+             " (len(set(a)), min(a), max(a)))[-1])(__import__('moy_mic'), __import__('time'),"
+             " __import__('array').array('h', bytes(2048)), 1 << 20)")
+
+
 @needs("console")
 @check("mic")
 def test_the_microphone_reads_samples(board):
     """The kernel's mic driver, read over its lease by the shell's `mic
-    read`: a quarter second of PCM16 at its rate."""
+    read`: a quarter second of PCM16 at its rate, and a room's: the noise of
+    a live microphone, never one value (the Guition P4 sent its ADC's set-up
+    to its touch controller, and read zeros at the right rate)."""
     st, out = _sh(board, "mic")
     assert st == 0 and out and out[0].startswith("rate "), (st, out)
     rate = int(out[0].split()[1])
@@ -55,6 +64,9 @@ def test_the_microphone_reads_samples(board):
     st, out = _sh(board, "mic read 250 | wc -c", timeout=20)
     assert st == 0, (st, out)
     assert int(out[-1].split()[0]) >= rate // 4 * 2 * 9 // 10, (rate, out)
+    seen, low, high = board.pyval(MIC_HEARD, timeout=30, strict=True)
+    print("MIC %d values, %d to %d" % (seen, low, high))
+    assert seen >= 8, "the microphone reads %d values, %d to %d" % (seen, low, high)
 
 
 # The reader task alone is 3.4 KB, and it and the least ring (4 x 256 mono

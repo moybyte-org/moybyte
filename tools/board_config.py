@@ -539,11 +539,14 @@ def profile_pins(board_dir):
 # set may be left out: 0, false or none, which the driver reads as its own.
 TOUCH_KINDS = {"gt911": 1, "gsl3680": 2, "axs15231": 3, "ft6x36": 4}  # moy_drivers.h MOY_TOUCH_*
 CODECS = {"es8311": 1, "aw88298": 2}                                  # moy_board.h MOY_BOARD_CODEC_*
+MIC_ADCS = {"es7210": 1, "es8311": 2}                                 # moy_board.h MOY_BOARD_ADC_*
+ES7210_ADDR = 0x40                                                    # moy_mic.h MOY_MIC_ES7210_ADDR
 EDGE_BANDS = 4                                                        # moy_board.h MOY_BOARD_EDGE_BANDS
 PROFILE = {
     "bus": ({"port": "uint", "hz": "uint"}, {"stretch_us": "uint"}),
     "card": ({"ldo_reg": "uint"}, {}),
     "panel": ({"pclk_hz": "uint"}, {}),
+    "mic": ({"adc": MIC_ADCS}, {}),
     "speaker": ({"i2s": "uint", "rate": "uint"},
                 {"codec": CODECS, "mclk_whole": "bool", "pa_active_low": "bool"}),
     "touch": ({"kind": TOUCH_KINDS, "swap": "bool", "flip_x": "bool", "flip_y": "bool"},
@@ -607,7 +610,30 @@ def profile(board_dir):
     if "bus" in out and cfg.get("hardware", {}).get("chip_gpio") == "esp32c3":
         raise ValueError("%s/board.toml [profile.bus]: the C3 has one I2C controller, "
                          "the device bus's" % board_dir)
+    _mic_adc(board_dir, cfg, out)
     return out
+
+
+def _mic_adc(board_dir, cfg, out):
+    """A microphone's ADC named, and one the board can have. A PDM microphone
+    (its row has a clk) has none. The ES7210's I2C address is the GSL3680
+    touch's too: a board with that touch once sent the ADC's registers to it,
+    which answered, and recorded zeros."""
+    rows = cfg.get("hardware", {}).get("resource", [])
+    pins = next((r.get("pins") or {} for r in rows if r.get("name") == "mic"), None)
+    where = "%s/board.toml [profile.mic]" % board_dir
+    adc = out.get("mic", {}).get("adc")
+    if pins is None or "clk" in pins or "din" not in pins:
+        if adc is not None:
+            raise ValueError("%s: the board has no `mic` row with an ADC" % where)
+        return
+    if adc is None:
+        raise ValueError("%s needs adc, one of %s" % (where, sorted(MIC_ADCS)))
+    if adc == MIC_ADCS["es7210"] and out.get("touch", {}).get("addr") == ES7210_ADDR:
+        raise ValueError("%s: the touch controller is at the ES7210's address, 0x%02x"
+                         % (where, ES7210_ADDR))
+    if adc == MIC_ADCS["es8311"] and out.get("speaker", {}).get("codec") != CODECS["es8311"]:
+        raise ValueError("%s: the es8311 is the speaker's codec, which this board's is not" % where)
 
 
 ORIENTATIONS = ("portrait", "landscape")

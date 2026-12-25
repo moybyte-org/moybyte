@@ -26,6 +26,7 @@
 #include "freertos/task.h"
 #include "moy_board.h"
 #include "moy_bus.h"
+#include "moy_codec_es8311.h"
 #if defined(MOY_HAS_MIC_SCK)
 #define MIC_OWN_CHANNEL 1       // the T-Deck's: its own pins, I2S1 as master
 #elif defined(MOY_MIC_PDM)
@@ -160,6 +161,27 @@ static int es7210_init(void) {
     }
     return 0;
 }
+
+// The board's ADC ([profile.mic]). Never a guess: the ES7210's address is
+// another part's on a board without one.
+static int adc_on(void) {
+    switch (moy_board()->mic.adc) {
+        case MOY_BOARD_ADC_ES7210:
+            return es7210_init();
+        case MOY_BOARD_ADC_ES8311:
+            return moy_es8311_mic(MOY_MIC_GAIN_DB) ? 0 : -1;
+        default:
+            return -1;
+    }
+}
+
+static void adc_off(void) {
+    if (moy_board()->mic.adc == MOY_BOARD_ADC_ES8311) {
+        (void)moy_es8311_mic(0);
+    } else if (s_dev != 0xff) {
+        reg(0x06, 0xff);                        // powered down
+    }
+}
 #endif
 
 #ifdef MIC_OWN_CHANNEL
@@ -272,7 +294,7 @@ static int start(void) {
     }
     #endif
     #ifndef MIC_PDM
-    if (es7210_init() != 0) {
+    if (adc_on() != 0) {
         return -MOY_MIC_EIO;
     }
     #endif
@@ -312,7 +334,7 @@ static void stop(void) {
     moy_aud_out_rx_enable(0);
     #endif
     #ifndef MIC_PDM
-    reg(0x06, 0xff);                            // the ADC powered down
+    adc_off();
     #endif
 }
 #endif

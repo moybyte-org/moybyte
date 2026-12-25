@@ -299,7 +299,7 @@ baud = 115200
 ldo_reg = 0x501151D8
 
 # The kernel's I2C bus (native/moy_kernel/moy_bus.h), on the `i2c0` row's
-# pins: the GSL3680 touch and the ES8311/ES7210 codecs.
+# pins: the GSL3680 touch and the ES8311 codec.
 [profile.bus]
 port = 0
 hz = 400000
@@ -312,6 +312,12 @@ hz = 400000
 codec = "es8311"
 i2s = 0
 rate = 44100
+
+# The microphone (native/moy_audio/moy_mic.c): one analog capsule on the ES8311's
+# own ADC (Guition's schematic, 7_CODEC.png), read on DIN beside the speaker.
+# The board has no ES7210.
+[profile.mic]
+adc = "es8311"
 
 # The GSL3680 at 0x40 (native/moy_input/moy_input_task.c), RST and INT on the
 # `i2c0` row (INT held low across a reset to pick the address), RAM-loaded with
@@ -362,7 +368,7 @@ check = ["touch", "own"]
 check_size = [1280, 800]
 class = "os"
 pins = {sda = 7, scl = 8, touch_rst = 22, touch_int = 21}
-why = "the GSL3680 touch, the ES8311 and the ES7210 share it; the kernel's I2C master is its only driver"
+why = "the GSL3680 touch and the ES8311 share it; the kernel's I2C master is its only driver"
 
 [[hardware.resource]]
 name = "speaker"
