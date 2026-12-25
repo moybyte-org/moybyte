@@ -97,8 +97,8 @@ bool moy_kernel_splash_keep(const uint16_t *pal);
 // background stream (moy_aud.h), its first frame -- the "da" -- reaching the
 // speaker at MOY_BOOT_ANIM_CHIME_MS (the output's ring depth ahead), at the
 // console's level as kept for the kernel (moy_kernel_volume_kept). No level
-// kept, or 0 (muted), is silence, and the speaker is not even started: the
-// kernel never raises a console's volume.
+// kept, or 0 (muted), is silence, and the speaker is not even started, only
+// its memory made (moy_aud_out.c): the kernel never raises a console's volume.
 //
 // THE CLOCK. While the chime plays, the animation's time is the speaker's:
 // the chime's first sample is heard at MOY_BOOT_ANIM_CHIME_MS, and when that

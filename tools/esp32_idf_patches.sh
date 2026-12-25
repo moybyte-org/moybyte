@@ -331,8 +331,8 @@ moybyte_patch_heap_alloc_top() {
 
 # The ESP32-P4's DMA memory that lasts, in ESP-IDF's DMA reserve
 # (patches/p4_lasting_dma_in_reserve.patch, over the heap's above): the
-# speaker's ring, made again around a compiled cart's stream
-# (native/moy_audio/moy_aud_out.c, chan_swap), and the USB host's frame list,
+# speaker's ring, made at the first sound (native/moy_audio/moy_aud_out.c), and
+# the USB host's frame list,
 # made again after the drive's turn at the port. In the main heap either could
 # stand in the middle of the free space for good. The S3s' ring is a quarter
 # of the size and their radios need the reserve. Reads IDF_DIR, REPO_ROOT.
@@ -341,6 +341,20 @@ moybyte_patch_p4_lasting_dma() {
   if [ -f "${f}" ] && ! grep -q "Moybyte: a ring from ESP-IDF's DMA reserve" "${f}"; then
     echo "== applying the P4 lasting DMA memory patch"
     patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_lasting_dma_in_reserve.patch" || exit 1
+  fi
+}
+
+# The speaker's ring made short and long again in place (every board with a
+# speaker, patches/i2s_channel_ring.patch, over the P4's above):
+# i2s_channel_ring, for the swap around a compiled cart's stream
+# (native/moy_audio/moy_aud_out.c, chan_swap). Made again by the driver, the
+# ring stood wherever the heap had room when the stream ended.
+# Reads IDF_DIR, REPO_ROOT.
+moybyte_patch_i2s_ring() {
+  local f="${IDF_DIR}/components/esp_driver_i2s/i2s_common.c"
+  if [ -f "${f}" ] && ! grep -q "i2s_channel_ring" "${f}"; then
+    echo "== applying the I2S ring patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/i2s_channel_ring.patch" || exit 1
   fi
 }
 
@@ -392,6 +406,7 @@ moybyte_idf_patches() {
   moybyte_patch_p4_heap_low_sram
   moybyte_patch_heap_alloc_top
   moybyte_patch_p4_lasting_dma
+  moybyte_patch_i2s_ring
   moybyte_patch_intr_table
   moybyte_patch_timer_table
   moybyte_patch_p4_clk_switch

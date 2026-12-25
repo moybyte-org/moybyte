@@ -158,6 +158,7 @@ moybyte_patch_sdspi_stack_bounce
 moybyte_patch_tick_wakes_other_core
 moybyte_patch_heap_alloc_top
 # DECLINED moybyte_patch_p4_lasting_dma -- an ESP32-P4 patch.
+# DECLINED moybyte_patch_i2s_ring -- no speaker.
 moybyte_patch_intr_table
 moybyte_patch_timer_table
 

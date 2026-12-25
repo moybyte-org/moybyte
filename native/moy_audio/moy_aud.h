@@ -226,6 +226,10 @@ enum {
     MOY_AUD_OUT_ABSENT = 3,     // this build has no output (host, browser)
 };
 int moy_aud_out_start(void);    // idempotent; the state it leaves
+// What the speaker keeps for good, made at the boot where that matters
+// (moy_aud_out.c, MADE AT THE BOOT), still silent and off.
+void moy_aud_out_reserve(void);
+int moy_aud_out_holds(void);    // whether that memory is taken, sounding or not
 // What the output plays: its rate (the mix's where it has none) and channels.
 int moy_aud_out_rate(void);
 int moy_aud_out_channels(void);

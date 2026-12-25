@@ -827,6 +827,22 @@ static void moy_kernel_first_light(void) {
     #endif
 }
 
+// The speaker's memory (native/moy_audio/moy_aud_out.c, MADE AT THE BOOT) on a
+// boot whose animation does not make it (moy_boot_play.c, chime_ready).
+void moy_aud_out_reserve(void);
+#pragma weak moy_aud_out_reserve
+
+static void moy_kernel_speaker(void) {
+    #if MOY_KERNEL_BOOT_PLAY
+    if (moy_boot_play_started()) {
+        return;
+    }
+    #endif
+    if (moy_aud_out_reserve != NULL) {
+        moy_aud_out_reserve();
+    }
+}
+
 #pragma weak moy_kvol_vm_mount
 // moy_alloc's registry: the buffers the swept VM's views named.
 #if __has_include("moy_alloc.h")
@@ -1556,6 +1572,8 @@ static void moy_vm_task(void *pvParameter) {
     }
     // MOY: the glass lit with the logo before any VM.
     moy_kernel_first_light();
+    // MOY: the speaker's memory, before the first VM's.
+    moy_kernel_speaker();
 
 soft_reset:
     // MOY: the stack check counts this task's own stack under `sp`, what the

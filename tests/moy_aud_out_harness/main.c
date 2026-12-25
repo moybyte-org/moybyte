@@ -23,7 +23,9 @@ struct h_chan {
 static struct h_chan *g_tx, *g_rx;
 static bool g_rx_clk, g_mclk_rx, g_share, g_no_mem, g_no_task;
 static const char *g_codec;
-static int g_inits, g_tx_hits;
+static int g_inits, g_tx_hits, g_codecs;
+static bool g_tx_clk;
+int g_amp, g_woken;
 i2s_dev_t h_i2s_dev;
 
 static moy_board_t g_board;
@@ -35,8 +37,8 @@ bool moy_task_spawn_as(int id, const char *name, uint32_t stack, int prio, int c
     *out = &g_board;
     return !g_no_task;
 }
-const char *moy_es8311_init(int hz) { (void)hz; return g_codec; }
-const char *moy_aw88298_init(int hz) { (void)hz; return g_codec; }
+const char *moy_es8311_init(int hz) { (void)hz; g_codecs++; return g_codec; }
+const char *moy_aw88298_init(int hz) { (void)hz; g_codecs++; return g_codec; }
 void moy_aud_render(int16_t *o, int n) { (void)o; (void)n; }
 void moy_aud_render_st(int16_t *o, int n) { (void)o; (void)n; }
 void moy_aud_set_rate(int hz) { (void)hz; }
@@ -139,6 +141,13 @@ esp_err_t i2s_channel_disable(i2s_chan_handle_t h) {
     return ESP_OK;
 }
 
+esp_err_t i2s_channel_ring(i2s_chan_handle_t h, uint32_t desc, uint32_t size) {
+    CHECK(h->tx && !h->on && desc <= (uint32_t)h->desc);
+    CHECK(size <= (uint32_t)(h->frames * h->slots * 2));
+    h->ring = (size_t)desc * size;
+    return ESP_OK;
+}
+
 esp_err_t i2s_channel_write(i2s_chan_handle_t h, const void *p, size_t n, size_t *w, uint32_t ms) {
     (void)h; (void)p; (void)ms;
     *w = n;
@@ -163,6 +172,16 @@ void i2s_ll_share_bck_ws(i2s_dev_t *hw, bool on) {
     (void)hw;
     CHECK(g_tx != NULL && !g_tx->on);
     g_share = on;
+}
+
+void i2s_ll_tx_enable_clock(i2s_dev_t *hw) {
+    (void)hw;
+    g_tx_clk = true;
+}
+void i2s_ll_tx_disable_clock(i2s_dev_t *hw) {
+    (void)hw;
+    CHECK(g_tx != NULL && !g_tx->on);
+    g_tx_clk = false;
 }
 
 // 46 ms of two slots, at the profile's rate.
@@ -199,9 +218,29 @@ int main(int argc, char **argv) {
         return 0;
     }
 
+    // Made at an S3's boot: the ring held, and nothing of it on.
+    g_amp = g_woken = g_codecs = 0;
+    moy_aud_out_reserve();
+    struct h_chan *made_at = g_tx;
+#if CONFIG_IDF_TARGET_ESP32S3
+    CHECK(g_tx != NULL && !g_tx->on && !g_tx_clk && g_tx->ring != 0 && moy_aud_out_holds());
+    moy_aud_out_reserve();
+    CHECK(g_tx == made_at);
+#else
+    CHECK(g_tx == NULL && !moy_aud_out_holds());
+#endif
+    CHECK(moy_aud_out_state(NULL) == MOY_AUD_OUT_NONE);
+    CHECK(g_codecs == 0 && g_amp == 0 && g_woken == 0);
+
     // The speaker alone holds no receive ring.
     CHECK(moy_aud_out_start() == MOY_AUD_OUT_RUNNING);
+    CHECK((made_at == NULL || g_tx == made_at) && g_tx->on);
+#if CONFIG_IDF_TARGET_ESP32S3
+    CHECK(g_tx_clk);
+#endif
+    CHECK(g_codecs == 1 && g_amp == 1 && g_woken == 1);
     size_t speaker = g_tx->ring;
+    struct h_chan *ran = g_tx;
     CHECK(speaker == (size_t)DMA_DESC * DMA_FRAMES * OUT_CH * 2u && g_rx->ring == 0);
 
     // Recordings: a ring while each lasts, the speaker never touched.
@@ -227,14 +266,16 @@ int main(int argc, char **argv) {
     moy_aud_out_shallow(1);
     chan_swap();
     CHECK(s_shallow && g_tx->on && g_rx->ring == RING);
+    CHECK(g_tx == ran && g_tx->ring < speaker);     // short, in the memory it has
     hears();
     CHECK(moy_aud_out_rx_enable(0) == 0 && g_rx->ring == 0 && g_tx->on);
 
-    // ...and between recordings: the new halves are set up as the first were.
+    // ...and between recordings: the receive half stands as it was set up.
     moy_aud_out_shallow(0);
     chan_swap();
-    CHECK(g_rx->ring == 0 && g_inits == 2);
-    CHECK(moy_aud_out_rx_enable(1) == 0 && g_inits == 3);
+    CHECK(g_rx->ring == 0 && g_inits == 1);
+    CHECK(g_tx == ran && g_tx->ring == speaker);
+    CHECK(moy_aud_out_rx_enable(1) == 0 && g_inits == 1);
     hears();
     CHECK(moy_aud_out_rx_enable(0) == 0 && g_rx->ring == 0 && g_tx->on);
     printf("PASS\n");
