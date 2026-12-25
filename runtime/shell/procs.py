@@ -46,7 +46,9 @@ The window states (processes.md §1, as built):
               true dt, its `draw` on every Nth of its draw frames, N 2 while
               the loop keeps the front's period and rising to THROTTLE_MAX
               while it does not; between draws its window presents the
-              canvas's last frame (`owed`);
+              canvas's last frame (`owed`). An app drawn on change that has
+              nothing to draw (`AppFace.still`) draws nothing, and the desk
+              rests round it (`shows`);
   minimised   a window hidden to its chip, covered by a full-screen window
               or parked by console mode, and every Proc on a handheld: a
               game is held (no `update`, no `draw`, its clock stopped as the
@@ -186,6 +188,12 @@ def _is_app(cart):
     return (cart or {}).get("type") == "app"
 
 
+def _ticks(pl):
+    if pl.update is None and pl.draw is None and not pl.front:
+        return False
+    return not pl.is_app() and (not pl.paused_at or pl.netplay is not None)
+
+
 def _hold(pl):
     """A minimised game held: its clock stopped as the pause menu stops it
     (`Pace.pause`), what held it marked so `_unhold` gives back only its
@@ -293,6 +301,28 @@ class Procs:
             if not p.app:
                 return True
         return self._front_live() and not self.ws.run.player.is_app()
+
+    def ticking(self):
+        """A game's clock runs: the front run's, or one's in the running set
+        whose window shows. An app waits for its person, and a paused or a
+        minimised game's clock is stopped (`_hold`), so neither feels a pause
+        of the loop; the speaker's task renders without the VM."""
+        if _ticks(self.ws.run.player):
+            return True
+        for i in range(len(self.list)):
+            if _ticks(self.list[i].player):
+                return True
+        return False
+
+    def shows(self):
+        """A running set's window has a frame to paint: a game's while it
+        shows, an app's drawn on change (`AppFace.on_change`) only until the
+        glass has what it last drew."""
+        for i in range(len(self.list)):
+            p = self.list[i]
+            if p.state != MINIMISED and (p.owed > 0 or not p.player.face.on_change):
+                return True
+        return False
 
     def _front_live(self):
         """The front run is a live game in a desk window, or on a
@@ -922,8 +952,10 @@ class Procs:
             if pl.cart_error is not None or not (shown or p.app):
                 return
         if shown:
-            draw = pl.frame_plan(dt)
-            if draw and pl.netplay is None:   # a match draws every tick it simulates
+            face = pl.face
+            draw = pl.frame_plan(dt) and not face.still()
+            # a match draws every tick it simulates, an app drawn on change what it owes
+            if draw and pl.netplay is None and not (face.on_change and face.animates()):
                 p.skip += 1
                 if p.skip >= self.n:
                     p.skip = 0

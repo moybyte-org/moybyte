@@ -3845,11 +3845,9 @@ class Workstation:
 
     def _heap_idle(self):
         """Whether the idle branch may collect: a console that counts, no
-        finger down, and no run whose ticks it would stop."""
-        pl = self.run.player
+        finger down, and no game whose ticks it would stop."""
         p = self.pointer
-        return (_SINCE is not None and pl.update is None and pl.draw is None
-                and not self.procs.list and not (p is not None and p.down))
+        return _SINCE is not None and not (p is not None and p.down) and not self.procs.ticking()
 
     def _pressed(self):
         """Whether something was pressed, typed or tapped since the last

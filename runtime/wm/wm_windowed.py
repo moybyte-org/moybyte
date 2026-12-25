@@ -2415,8 +2415,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         ws = self.ws
         if self.mode == "desktop" and ws.wallpaper.is_animating(dt):
             return True                 # a parked desk's wallpaper is not drawn
-        if ws.procs.list:
-            return True                 # a running set's game steps every frame
+        if ws.procs.shows():
+            return True                 # a running set's window has a frame to paint
         order = self.z_order
         for i in range(max(self.full_cover(), 0), len(order)):
             win = self.windows[order[i]]

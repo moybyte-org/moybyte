@@ -255,7 +255,8 @@ in section 2 reaches inside MicroPython's first fit.
    branch makes it once the screen has stood still and more than HEAP_STALE
    was given out (`gc.since`), or a run's end owes one
    (`Player.release_world(later=True)`), and the launch or the run's start
-   makes the one still due. Collecting more often under a frame is no lever: a
+   makes the one still due. It waits for a game whose clock runs, never for an
+   open app (`Procs.ticking`), so a desk with its apps open has it too. Collecting more often under a frame is no lever: a
    collect stalls the frame it falls in, and a `gc.threshold` step cost the
    P4's Python carts and window drag their rate (#456).
 3. `memory_budget.md` decision 8 moves big buffers off the gc heap; each lands

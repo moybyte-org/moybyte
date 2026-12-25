@@ -60,7 +60,53 @@ def tidy(loop):
 '''
 
 
+APPS = r'''
+def apps(loop):
+    import app_perms, console
+    ws = loop.ws
+    still = console.HEAP_QUIET + 40
+
+    def steps(k):
+        a = gc.pauses()[0]
+        for _ in range(k):
+            loop.step()
+        return gc.pauses()[0] - a
+
+    def junk():
+        for _ in range(console.HEAP_STALE // 1000 + 1):
+            bytearray(1000)
+    by = {}
+    for c in ws.carts.all:
+        by[c.get("title")] = c
+    app_perms.made_here(ws, by["Calc"])
+    app_perms.made_here(ws, by["Notes"])
+    out = {}
+    ws.open(by["Calc"])
+    steps(still)
+    junk()
+    out["app"] = [steps(still), len(ws.procs.list), ws.procs.ticking()]
+    ws.open(by["Notes"])
+    steps(still)
+    junk()
+    n = ws.frame_state.frames_drawn
+    out["two"] = [steps(still), len(ws.procs.list), ws.procs.ticking()]
+    out["rests"] = ws.frame_state.frames_drawn - n
+    p = ws.procs.list[0]
+    d = p.draws
+    p.player.face.owe()                 # the app behind has something to show
+    steps(still)
+    out["moved"] = [p.draws - d, ws.frame_state.frames_drawn - n, p.owed]
+    ws.open(by["Brick Siege Lua"], plan="solo")
+    steps(5)
+    out["game"] = ws.procs.ticking()
+    print("RESULT " + json.dumps(out))
+'''
+
+
 def _stage(dest):
+    for app in ("calc", "notes"):
+        shutil.copytree(ROOT / "system_carts" / ("moybyte.%s.moy" % app),
+                        dest / "carts" / ("moybyte.%s.moy" % app), dirs_exist_ok=True)
     shutil.copytree(ROOT / "system_carts" / "moybyte.brick_siege_lua.moy",
                     dest / "carts" / "moybyte.brick_siege_lua.moy")
 
@@ -91,3 +137,26 @@ def test_a_run_never_starts_around_the_last_ones_world(tidied):
 def test_a_stale_heap_is_collected_once_on_a_still_screen(tidied):
     info, text = tidied
     assert info["stale"] == 1, text
+
+
+@pytest.fixture(scope="module")
+def desk(tmp_path_factory, once):
+    return once("heap_tidy_desk", lambda: _run(
+        tmp_path_factory.mktemp("heap_tidy_desk"), entry="apps", more=APPS, stage=_stage, desk=True,
+        why="A desk's apps stay open; only the boards' model counts its collections."))
+
+
+def test_a_desk_with_apps_open_collects_and_one_with_a_game_does_not(desk):
+    info, text = desk
+    assert info["app"][0] == 1 and not info["app"][2], text
+    assert info["two"][0] == 1 and info["two"][1] >= 1 and not info["two"][2], text
+    assert info["game"], text
+
+
+def test_a_desk_rests_round_an_app_behind_that_has_nothing_to_draw(desk):
+    """The running set keeps the loop painting only for a window with a frame
+    to show (`Procs.shows`): an app behind another draws when it moves."""
+    info, text = desk
+    assert info["rests"] == 0, text
+    draws, frames, owed = info["moved"]
+    assert draws >= 1 and draws <= frames < 12 and owed == 0, text
