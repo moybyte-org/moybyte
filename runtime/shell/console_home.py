@@ -811,6 +811,7 @@ class Home:
         lw.set_items(self.launcher_view_items())
         if ws.projects_grid is not None:
             ws.projects_grid.set_items(self.launcher_view_items(ws.projects_grid))
+        ws.bar_layer.invalidate()       # its tab row, Make in it or not
         ws.mark_dirty()
 
     def step_home_tab(self, d, grid=None):

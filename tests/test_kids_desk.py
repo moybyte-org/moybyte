@@ -464,3 +464,20 @@ def test_the_p4s_kids_desk_still_changes_a_junior_game(tmp_path):
     ws.toggles.set_kids_desk(True)
     ws.home.select_cart(ws.home.starter())
     assert "change" in ws.launcher_layer.zone_verbs()
+
+
+def test_the_kids_desk_takes_make_off_a_handhelds_bar_at_once(tmp_path):
+    ws, drv = _ws(tmp_path, "tdeck")
+    ws.bar_layer.clock_text = lambda: "10:30"
+
+    def bar():
+        drv.frame(DT)
+        return bytes(ws.sys_canvas._buf)[:ws.sys_canvas.w * 2 * ws.layout.cy]
+    before = bar()
+    ws.toggles.set_kids_desk(True)
+    now = bar()
+    assert "make" not in ws.home.home_tabs() and now != before
+    ws.home.set_home_tab("mine")
+    bar()
+    ws.home.set_home_tab("games")
+    assert bar() == now, "what a turn of the tabs draws"
