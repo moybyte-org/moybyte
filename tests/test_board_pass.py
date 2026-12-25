@@ -462,6 +462,39 @@ def test_every_console_is_put_at_volume_0_before_its_flash_and_around_its_suite(
         assert sum("vol 0" in c for c in mine) == 3
 
 
+def test_a_console_s_screen_is_dimmed_for_its_suite_and_put_back(bench):
+    steps = FakeSteps()
+    run_pass(bench, steps, "tdeck")
+    cmds = [c for c, _e in steps.cmds]
+    dim = next(i for i, c in enumerate(cmds) if board_pass.DIM in c)
+    suite = next(i for i, c in enumerate(cmds) if "pytest" in c)
+    back = next(i for i, c in enumerate(cmds) if board_pass.UNDIM in c)
+    assert dim < suite < back
+
+    class Store(dict):
+        def set(self, key, value):
+            self[key] = value
+
+    class Layer:
+        now = 5
+
+        def level(self, key):
+            return self.now, 0, 7
+
+        def set_level(self, key, value):
+            self.now = value
+
+    class WS:
+        system, settings_layer = Store(), Layer()
+    for _ in range(2):              # a pass that died, and the next
+        eval(board_pass.DIM, {"ws": WS})
+        assert WS.settings_layer.now == 0
+    eval(board_pass.UNDIM, {"ws": WS})
+    assert WS.settings_layer.now == 5
+    eval(board_pass.UNDIM, {"ws": WS})
+    assert WS.settings_layer.now == 5
+
+
 def test_the_browser_console_is_built_once_before_any_image(bench):
     steps = FakeSteps()
     assert run_pass(bench, steps, "tdeck", "guition_s3") == 0
