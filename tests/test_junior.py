@@ -615,6 +615,9 @@ def test_the_level_page_s_counters_row_is_edited_in_place(junior):
     j.tap(("tile", i, -1))
     assert j.pick["kind"] == "num" and j.pick["cur"] == 0
     _frames(ws, drv, 2)
+    tall = _rect(ws, lambda t: t == ("bin",))
+    assert tall[3] > 2 * tall[2] - 4, "the whole rule's"
+    _shot(ws, "reaches-bin")
     j.tap(("num", 1))
     assert R.when_number(R.strips(j.program(), R.LEVEL)[i].stmt) == 1
     _frames(ws, drv, 2)
@@ -698,6 +701,15 @@ def test_a_trigger_slot_offers_triggers_and_its_bin_removes_the_rule(junior):
     _tap(ws, drv, lambda t: t == ("tile", 1, -1))
     offered = [t[1] for _r, t in j._targets if t[0] == "pick"]
     assert offered == R.triggers(ws.block_ui.blocks_ed.program, "moy", j.tags())
+    _shot(ws, "trigger-bin")
+    wide = _rect(ws, lambda t: t == ("bin",))
+    assert wide[2] > 2 * wide[3], "the whole rule's bin is two cells"
+    # an action's own is one cell, and a + has none: there is nothing to delete
+    _tap(ws, drv, lambda t: t == ("off",))
+    _tap(ws, drv, lambda t: t == ("add", 1, -1))
+    assert j.pick["kind"] == "add" and ("bin",) not in [t for _r, t in j._targets]
+    _tap(ws, drv, lambda t: t == ("off",))
+    _tap(ws, drv, lambda t: t == ("tile", 1, -1))
     _tap(ws, drv, lambda t: t == ("bin",))
     prog = ws.block_ui.blocks_ed.program
     assert [s.when for s in R.strips(prog, "moy")] == ["held:lr", "always"]

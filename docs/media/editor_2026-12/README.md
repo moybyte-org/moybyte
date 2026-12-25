@@ -410,8 +410,9 @@ ring on the step.
 - **The picker** (`junior_rules-picker`). Tapping a + opens a panel under
   that strip, its notch at the +. It offers only the tiles legal there: a
   strip's + offers actions, and a trigger's slot or "+ rule" offers
-  triggers. Its bin removes the tile it was opened from, or from a +, the
-  rule (Undo brings it back). The picker is where tiles come from, so Rules
+  triggers. Its bin removes the tile it was opened from. A trigger's removes
+  the rule, and is two cells with a little rule beside the bin; from a +
+  there is nothing to remove and no bin (Undo brings either back). The picker is where tiles come from, so Rules
   has no tray.
 - **More than fits slides** (`Junior._slide`). A rule longer than its strip
   slides past its trigger, between ‹ and › (a tap moves two tiles), with a
@@ -661,8 +662,9 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
   in the order they were made and lands on the tab (and the level, the
   thing) of each. Each page keeps its own editor core, so the full
   Editor's commits, which clear their tab's history, never cut Junior's.
-- **A number tile** opens the number picker, whose bin removes the tile;
-  any other tile opens the picker of what may replace it, with the bin. A
+- **A number tile** opens the number picker, whose bin removes the tile
+  ("reaches n", a trigger's, the rule); any other tile opens the picker of
+  what may replace it, with the bin. A
   speed or a jump picks from 1 to 10: the starter's procs name the range
   (`"picks"` on a `proc_def`), which the Blocks tab's picker takes too.
 - **Play** moves the frame's game into a window of its own, full screen,
@@ -741,7 +743,7 @@ A chord sounds as one soft chord, as a pocket chord synth plays it (owner,
 | `moy-dark_music_handheld-ask` | the once-only ask on the T-Deck |
 | `moy-dark_music_handheld-sound`, `moy-dark_music_handheld-loop` | a sound alone on the T-Deck, and its loop's row focused |
 | `*_junior_rules` | the blob's rules, the game with the keys, Play from level 1 |
-| `moy-dark_junior_rules-picker` | a strip's + open: the legal actions and the bin |
+| `moy-dark_junior_rules-picker` | a strip's + open: the legal actions |
 | `moy-dark_junior_rules-number` | the number picker under the jump strip |
 | `moy-dark_junior_rules-keys` | after a key press: the focus ring on the jump tile and the hint strip |
 | `moy-dark_junior_rules-words` | Aa on: the level's rules page with "level starts → music on" |

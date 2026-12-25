@@ -730,7 +730,7 @@ child is stuck.
     own, so a sixth star earned on an earlier level, the ladder skipped
     through, meets it when the last level is next played: Junior never
     writes into the run);
-  - Moy jumps in the corner for four seconds of Junior's frames, beside the
+  - Moy jumps in the corner for four seconds of play, beside the
     card with every star lit;
   - the cart's cover becomes a snapshot of the child's Level 1: its
     bottom-left 64-pixel square, where the hero starts on the ground, at

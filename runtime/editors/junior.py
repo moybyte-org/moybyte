@@ -977,8 +977,8 @@ class Junior:
             self.edit(R.set_number, self._page(), p["strip"], p["tile"], v)
 
     def _bin(self):
-        """The picker's bin: the tile it was opened from gone, or from a +
-        or a trigger, the rule."""
+        """The picker's bin: the tile it was opened from gone, or from a
+        trigger, the rule."""
         p = self.pick
         self.pick = None
         if p is None:
@@ -2073,9 +2073,23 @@ class Junior:
             self._tile_sprite(cv, t, x, y, s)
 
     def bin_tile(self, cv, th, r, u, row):
-        """A picker's bin, a focus stop of `row`."""
-        cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th["surface_alt"], th["danger"], 2 * u)
-        self.pic(cv, "trash", r, th["danger"])
+        """A picker's bin, a focus stop of `row`: a cell for the tile it was
+        opened from, or two cells for the whole rule, a little rule beside
+        (or over) the bin."""
+        x, y, w, h = r
+        cv.rrect(x, y, w, h, 12 * u, th["surface_alt"], th["danger"], 2 * u)
+        C = min(w, h)
+        self.pic(cv, "trash", (x + w - C, y + h - C, C, C), th["danger"])
+        if w != h:
+            s = C // 4
+            cy = y + C // 2
+            cv.rrect(x + 6 * u, cy - s // 2 - 6 * u, C - 8 * u, s + 12 * u, 6 * u, th["panel"],
+                     th["border"], u)
+            for at, kind in ((x + 10 * u, R.WHEN), (x + C - 6 * u - s, R.MOVE)):
+                f, e = self.tint(kind)
+                cv.rrect(at, cy - s // 2, s, s, 4 * u, f, e, u)
+            mx = x + C // 2 + 2 * u
+            cv.tri(mx - 4 * u, cy - 5 * u, mx - 4 * u, cy + 5 * u, mx + 4 * u, cy, th["ink"])
         self._target(r, ("bin",), row)
 
     def pic(self, cv, name, r, ink):
@@ -2626,7 +2640,9 @@ class Junior:
             cur = self.strips()[p["strip"]].when
             if cur == "start" and "start" not in keys:
                 keys = keys + ["start"]
-        n = len(keys) + (0 if p["kind"] == "rule" else 1)
+        # its bin: a tile's, or a trigger's, two cells wide, for its rule
+        bins = 0 if p["kind"] != "tile" else 2 if trig else 1
+        n = len(keys) + bins
         C = CELL * u
         G = CELL_GAP * u
         per = max(2, min(PER_ROW, (w - 24 * u + G) // (C + G)))
@@ -2645,8 +2661,9 @@ class Junior:
             if col == per - 1:
                 rows.append(row)
                 row = []
-        if p["kind"] != "rule":
-            r = (px + 12 * u + (per - 1) * (C + G), py + 12 * u + (nrows - 1) * (C + G), C, C)
+        if bins:
+            r = (px + 12 * u + (per - bins) * (C + G), py + 12 * u + (nrows - 1) * (C + G),
+                 bins * (C + G) - G, C)
             self.bin_tile(cv, th, r, u, row)
         if row:
             rows.append(row)
@@ -2787,8 +2804,9 @@ class Junior:
             if col == 4 and v < p["hi"]:
                 rows.append(row)
                 row = []
-        self.bin_tile(cv, th, (gx + 5 * (C + G), py + 16 * u + (nrows - 1) * (C + G), C, C), u,
-                      row)
+        tall = 2 if p["kind"] == "num" and p["tile"] < 0 else 1     # "reaches n": its rule's
+        self.bin_tile(cv, th, (gx + 5 * (C + G), py + 16 * u + (nrows - tall) * (C + G), C,
+                               tall * (C + G) - G), u, row)
         rows.append(row)
 
     def _sprout(self, cv, r, s):
