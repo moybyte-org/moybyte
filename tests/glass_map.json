@@ -981,6 +981,8 @@
   {"test": "tests/glass/test_carts.py::test_a_carts_own_interrupts_end_with_it", "board": "p4", "target": "glass:tests/glass/test_carts.py::test_a_carts_own_interrupts_end_with_it"},
   {"test": "tests/glass/test_carts.py::test_a_thread_and_the_console_print_at_once", "board": "tdeck", "target": "glass:tests/glass/test_carts.py::test_a_thread_and_the_console_print_at_once"},
   {"test": "tests/glass/test_carts.py::test_a_thread_and_the_console_print_at_once", "board": "p4", "target": "glass:tests/glass/test_carts.py::test_a_thread_and_the_console_print_at_once"},
+  {"test": "tests/glass/test_carts.py::test_runs_over_a_live_one_hold_one_code", "board": "tdeck", "target": "glass:tests/glass/test_carts.py::test_runs_over_a_live_one_hold_one_code"},
+  {"test": "tests/glass/test_carts.py::test_runs_over_a_live_one_hold_one_code", "board": "guition_s3", "target": "glass:tests/glass/test_carts.py::test_runs_over_a_live_one_hold_one_code"},
   {"test": "tests/glass/test_carts.py::test_a_pause_card_goes_with_its_run", "board": "guition_p4", "target": "glass:tests/glass/test_carts.py::test_a_pause_card_goes_with_its_run"},
   {"test": "tests/glass/test_carts.py::test_the_crash_record_names_a_python_cart", "board": "tdeck", "target": "glass:tests/glass/test_carts.py::test_the_crash_record_names_a_python_cart"},
   {"test": "tests/glass/test_carts.py::test_the_crash_record_names_a_python_cart", "board": "p4", "target": "glass:tests/glass/test_carts.py::test_the_crash_record_names_a_python_cart"},

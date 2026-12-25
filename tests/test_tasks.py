@@ -565,6 +565,7 @@ def test_a_compile_beside_the_running_set_keeps_the_exec_arena(tmp_path, monkeyp
     monkeypatch.setattr(player_mod, "NATIVE_CARTS", True)
     monkeypatch.setattr(player_mod, "_micropython", types.SimpleNamespace(native=lambda f: f))
     monkeypatch.setattr(player_mod, "_CODE_CACHE", {})
+    monkeypatch.setattr(player_mod, "_CODE_RUNS", set())
     ws, drv = _hand(tmp_path)
     open_cart(ws, "Star Catcher")
     drv.frame(_DT)
@@ -574,9 +575,11 @@ def test_a_compile_beside_the_running_set_keeps_the_exec_arena(tmp_path, monkeyp
     drv.frame(_DT)
     assert freed == [1], "the minimised game's code stays in the arena"
     ws.procs.close(ws.procs.list[0])
+    assert freed == [1], "the game in front runs its code from the arena yet"
+    drv.frame(_DT)
     ws.system_key()
     ws.pause.choose(ws.pause.rows.index("Quit"))
-    assert freed == [1, 1], "the front run's end with no set beside it gives the arena back"
+    assert freed == [1, 1], "the last run's end gives the arena back"
     open_cart(ws, "Brick Siege")
     assert freed == [1, 1, 1], "and a compile with no other world running frees it"
 

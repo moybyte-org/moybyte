@@ -272,9 +272,16 @@ import moy_carts as _carts
 # Compiled-code cache (#66 exec-arena fix, see Player.start): one entry per
 # cart, keyed by the source's (len, hash) -- so the native emitter runs once
 # per source VERSION while its machine code is in the arena. It lives exactly
-# as long as the arena's blobs: emptied with them where a front run ends with
-# no running set (Player._release_native_code) and at a compile miss.
+# as long as the arena's blobs: emptied with them (_reclaim_code).
 _CODE_CACHE = {}
+
+# The id of every Player whose Python runs (the Player itself would be kept,
+# its world with it), wherever its code lies: from before its code is read to
+# its end or the start that replaces it. The arena is one list for all of them
+# (a source's native compile, a compiled copy read into RAM, a module of
+# either), so it goes back only while none runs: the front, a game minimised
+# or in a window, a docked playtest.
+_CODE_RUNS = set()
 
 
 def _free_native_code():
@@ -289,6 +296,14 @@ def _free_native_code():
         return moy_gfx.native_code_free_all()
     except Exception:  # noqa: BLE001 -- host / bench builds: no reclaim
         return False
+
+
+def _reclaim_code():
+    """The arena, and the cache of code objects that run its blobs, given back
+    where no Python run is left to call them."""
+    if not _CODE_RUNS:
+        _CODE_CACHE.clear()
+        _free_native_code()
 
 
 # A `"fps": "free"` game's longest single tick, seconds: two 30Hz periods and a
@@ -956,6 +971,7 @@ class Player(PlayerDiag):
         release_api(self.run)
         if code is not None:
             code.release()
+        _CODE_RUNS.discard(id(self))
         # The match dies with the run: drop the session's player slots so the
         # console is back to one local player the moment the cart is gone.
         if self.netplay is not None:
@@ -1005,7 +1021,7 @@ class Player(PlayerDiag):
             if self._diag_enabled():
                 self._diag_frag()  # #66: the heap the NEXT cart inherits
             self._diag_sram()      # #211: the internal SRAM the run just had
-            self._release_native_code()
+            _reclaim_code()        # kept to the next compile, the desk went without it (#360)
         self._reset_stage_meters()  # #210: the shell does not inherit the run's
         self.pace.disarm()
 
@@ -1022,22 +1038,18 @@ class Player(PlayerDiag):
         self.paused_at = 0
         self.pace.audio_held = 0
 
-    def _release_native_code(self):
-        """The esp32 port's exec arena given back as the front run ends with
-        no running set (#360): its blobs are PSRAM on an ESP32-S3 that has it
-        (tools/patch_native_code_psram.py) and internal SRAM on a board
-        without, the dead run's machine code is all they hold, and kept to the
-        next compile miss they were held at the desk. The cache
-        goes with them (its code objects run those blobs), so playing the same
-        cart again compiles it again. With a running set beside the front, or
-        for a run that is not the front, other worlds' code is in the arena and
-        nothing is given back (the compile miss's rule)."""
-        procs = getattr(self.ws, "procs", None)
-        if (procs is not None and procs.list) or getattr(self.ws, "run", None) is not self.run:
-            return
-        if _CODE_CACHE:
-            _CODE_CACHE.clear()
-            _free_native_code()
+    def _replace_code(self):
+        """The run this start replaces (the Editor's Play over its open, the
+        pause card's Restart) lets go of its code and its hold on the code
+        area, its functions first, so nothing can call them."""
+        code, self.code = self.code, None
+        ns, self.ns = self.ns, None
+        self.update = self.draw = None
+        if ns:
+            ns.clear()
+        if code is not None:
+            code.release()
+        _CODE_RUNS.discard(id(self))
 
     def _maybe_diag_slow_logic(self, upd_us, render_us, audio_us):
         # Microseconds since 2026-08-14 (see the note at the call site); the gate
@@ -1318,6 +1330,9 @@ class Player(PlayerDiag):
                 # version -- a repeat PLAY re-execs the same code object (see above).
                 _CODE_CACHE[_ckey] = (_csig, code, self._native_ins, self._native_fail)
             t_compile = t_compile_native + _ticks_diff(_ticks_ms(), t4)
+            if mpy:
+                _reclaim_code()     # a copy with no place in the area is read into the arena
+            _CODE_RUNS.add(id(self))
             _was = _cart_text(self._boundary)
             a0 = _allocated()
             self._hook = None
@@ -1579,6 +1594,7 @@ class Player(PlayerDiag):
         self._flag_put = self._xor_play_flag   # a Python run's flags; a Lua run's below
         self._close_irqs(self.code)    # ...and its interrupts, before its world is let go
         self._close_lua()              # a re-run replaces the previous run's Lua state
+        self._replace_code()
         # #63 leak fix: the PREVIOUS cart is dead and moycore has let go of it
         # -- return everything on loan to it (its make_layer worlds, its run
         # canvas, its paint bakes) before this run binds and allocates its own.
@@ -1924,8 +1940,8 @@ class Player(PlayerDiag):
         # (cart, source version) while its blobs are in the arena: the cache key
         # is the source's (len, hash), and a start of unchanged source with the
         # arena still holding it (a run beside a running set) re-execs the SAME
-        # code object. A front run's end with no running set gives the arena
-        # and the cache back (_release_native_code), so the next PLAY compiles
+        # code object. The last run's end gives the arena
+        # and the cache back (_reclaim_code), so the next PLAY compiles
         # again. An EDIT recompiles (new hash -> one new blob-set).
         _ckey = project.cart.get("path") or id(project.cart)
         _csig = (len(src), hash(src))
@@ -1939,22 +1955,15 @@ class Player(PlayerDiag):
         elif NATIVE_CARTS:
             # Compile MISS (new cart or edited source): reclaim the exec arena
             # FIRST (#66 -- it is grow-only otherwise; the port patch exposes
-            # the free through moy_gfx). Safe here: the cache is being purged
-            # (its code objects' native blobs die with the arena) and no cart
-            # world is live (the previous run's release_world dropped it; the
-            # wallpaper compiles plain, never native). The arena then holds
-            # exactly ONE cart's current-version blobs at any time -- unlimited
-            # edit->PLAY cycles. On builds without the patch the call reports
-            # False and behavior is the pre-patch cache-only mitigation.
-            # While the running set holds another world (runtime/shell/procs.py)
-            # its code lives in the arena too, so nothing is reclaimed: the
-            # arena grows until the set is empty again, and an emitter that
-            # runs out falls back to bytecode as above.
-            procs = getattr(self.ws, "procs", None)
-            alone = procs is None or not procs.list
-            if alone:
-                _CODE_CACHE.clear()
-                _free_native_code()
+            # the free through moy_gfx), where no run is left to call it
+            # (_CODE_RUNS: this start let go of the run it replaces). The arena
+            # then holds exactly ONE cart's current-version blobs at any time
+            # -- unlimited edit->PLAY cycles. On builds without the patch the
+            # call reports False and behavior is the pre-patch cache-only
+            # mitigation. While another world runs (runtime/shell/procs.py)
+            # nothing is reclaimed: the arena grows until the last run ends,
+            # and an emitter that runs out falls back to bytecode as above.
+            _reclaim_code()
             nsrc, ins = _nativize(src)
             ns["micropython"] = _micropython   # the decorator's global, no import line
             try:
@@ -1966,8 +1975,7 @@ class Player(PlayerDiag):
                 # (a MemoryError names the bytes the emitter asked for).
                 self._native_fail = _err_text(exc)
                 code = None
-                if alone:
-                    _free_native_code()
+                _reclaim_code()
                 print("Moybyte native fallback: %s runs as bytecode: %s"
                       % (project.cart.get("title") or _ckey, self._native_fail))
         t_compile_native = _ticks_diff(_ticks_ms(), t3)
@@ -2005,20 +2013,15 @@ class Player(PlayerDiag):
         `_compile_python` compiles, and saved as the cart's compiled copy,
         which this run and every later one runs from the code area. False
         when nothing was saved, and the run compiles its source as before."""
-        procs = getattr(self.ws, "procs", None)
-        alone = procs is None or not procs.list
         self._native_ins = None
         self._native_fail = None
         ok = False
         if NATIVE_CARTS:
-            if alone:
-                _CODE_CACHE.clear()
-                _free_native_code()
+            _reclaim_code()
             text, ins = _nativize(src)
             ns["micropython"] = _micropython
             ok = _code_area.save_copy(project.cart, src, text)
-            if alone:
-                _free_native_code()     # the compile's own machine code, never run
+            _reclaim_code()         # the compile's own machine code, never run
             if ok:
                 self._native_ins = ins
         return ok or _code_area.save_copy(project.cart, src)

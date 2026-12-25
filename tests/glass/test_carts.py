@@ -549,6 +549,47 @@ def test_a_pause_card_goes_with_its_run(board):
     a_pause_card_goes_with_its_run(board)
 
 
+# More runs started over a live one than the code area has holds
+# (MOY_CODE_PINS), and what they may leave of PSRAM: under one load of the
+# cart's machine code (5.8 KB on an S3).
+OVER_RUNS = 18
+OVER_PSRAM_LEAK_MAX = 4096
+
+
+def runs_over_a_live_one_hold_one_code(board, title="Star Catcher"):
+    """The pause card's Restart, again and again: each run lets go of the
+    code of the one it replaces, so the last still runs from the code area
+    where the first did, and PSRAM is what it was."""
+    def restart():
+        board.pyexec("ws.pause.show()", strict=True)
+        board.pyexec("ws.pause.choose(ws.pause.rows.index('Restart'))", strict=True, timeout=30)
+        board.drain(0.5)
+        return board.pyval("getattr(ws.run.player.code, 'where', None)", strict=True)
+
+    def room():
+        _sram, psram, held = _free_heaps(board)
+        return psram + held + _cache_bytes(board)
+    line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=60)
+    assert line is not None and "no cart match" not in line, line
+    board.drain(2.0)
+    try:
+        first = restart()
+        restart()
+        before = room()
+        where = [restart() for _ in range(OVER_RUNS)]
+        left = before - room()
+        print("RESTARTS %d: code %s, PSRAM kept %d B" % (OVER_RUNS, where[-1], left))
+        assert where == [first] * OVER_RUNS, where
+        assert left <= OVER_PSRAM_LEAK_MAX, "%d B of PSRAM kept by %d restarts" % (left, OVER_RUNS)
+    finally:
+        board.leave_cart()
+
+
+@needs("console")
+def test_runs_over_a_live_one_hold_one_code(board):
+    runs_over_a_live_one_hold_one_code(board)
+
+
 @needs("console", "lua")
 def test_a_lua_cart_runs_and_exits(board):
     cart_runs_and_exits(board, "sakura lua", title="Sakura Lua", **_door())
