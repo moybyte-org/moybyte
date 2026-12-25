@@ -456,11 +456,10 @@ def build_all():
 def module_lines(tiers):
     """The icon files make_font.py's fonts_data carries: the mask files of
     the tiers `tiers` names (one tier, or a tuple of them), the pointers, the
-    pixel set, the blocks' pictures and, in the desk's tier, Junior's. A
-    file a raw deflate stream of window MODULE_WBITS holds in fewer bytes is
-    in `ICONS_Z` as that stream (runtime/toolkit/fontset.py inflates it where
-    it is read); the rest, Junior's already deflated pictures, are in
-    `ICONS` as they are."""
+    pixel set, the blocks' pictures and Junior's. A file a raw deflate stream
+    of window MODULE_WBITS holds in fewer bytes is in `ICONS_Z` as that stream
+    (runtime/toolkit/fontset.py inflates it where it is read); the rest,
+    Junior's already deflated pictures, are in `ICONS` as they are."""
     if isinstance(tiers, str):
         tiers = (tiers,)
     with open(os.path.join(ICONS, "set.json"), "rb") as f:
@@ -472,9 +471,7 @@ def module_lines(tiers):
     for d, group in ((ICONS, names), (POINTERS, ptrs)):
         for n in group:
             files.append((n + ".fnt", os.path.join(d, n + ".fnt")))
-    paths = [PIXEL, PICTURES]
-    if JUNIOR_TIER in tiers:
-        paths.append(os.path.join(ICONS, JUNIOR_PICS))
+    paths = [PIXEL, PICTURES, os.path.join(ICONS, JUNIOR_PICS)]
     files += [(os.path.basename(p), p) for p in paths]
     plain, packed = ["ICONS = {"], ["ICONS_Z = {"]
     for name, path in files:

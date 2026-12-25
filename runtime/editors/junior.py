@@ -136,7 +136,7 @@ _GLYPH = {"arrow_left": "arr_l", "arrow_right": "arr_r", "arrow_up": "arr_u",
           "arrow_down": "arr_d", "pencil": "edit", "bucket": "fill"}
 
 # How far over a tile's foot its dots stand, under a picture of so many 24s.
-_FOOT = (0, 5, 9, 11)
+_FOOT = (0, 6, 9, 11)
 
 # The hint strip after a key or pad press, along Junior's foot.
 _PAD_HINTS = ("confirm", "Pick", "back", "Back", "change", "Tile", "scroll", "Rule")
@@ -248,6 +248,8 @@ class Junior:
         # or a sky ("sky", tab)
         self._done = []
         self._undone = []
+        self.strip = None           # the banner Moy's bubble stands in on a small screen, a rect
+        self.edits = 0              # moves with every edit, Undo and Redo
 
     def _run(self):
         self._run_owed = False
@@ -403,6 +405,7 @@ class Junior:
         if entry is None:
             return
         self.hints.edited()
+        self.edits += 1
         self._done.append(entry)
         self._undone = []
         if restart:
@@ -617,6 +620,7 @@ class Junior:
         """The program moved (an edit, Undo, Redo): saved, and the frame
         runs the cart as edited from the level's start."""
         ws = self.ws
+        self.edits += 1
         self.restarted = _ticks_ms() or 1
         self.hints.rerun()
         app = ws.editor_app
@@ -1459,6 +1463,15 @@ class Junior:
 
     # -- drawing -------------------------------------------------------------------
 
+    def look(self, cv, th):
+        """A frame begins, on `cv` in theme `th`: the open cart's field read
+        and its level and its first step found."""
+        self.th, self.cv, self.u = th, cv, UNIT
+        self.dark = not _ui.is_light(th)
+        self.field()
+        self._open_level()
+        self.hints.steps()
+
     def draw(self, cv, th, lay, dt):
         """The frame in the content rect at Junior's one unit: the ground,
         the rail, the work area, the game's column (the game's frame, what
@@ -1476,11 +1489,7 @@ class Junior:
         u = UNIT
         x0, y0 = lay.cx, lay.cy
         W, H = lay.cw, lay.ch
-        self.th, self.cv, self.u = th, cv, u
-        self.field()
-        self._open_level()
-        self.hints.steps()
-        self.dark = not _ui.is_light(th)
+        self.look(cv, th)
         m = self._music
         if m is not None:
             if m.recorder is not None and (self.pick is None or self.pick["kind"] != "snd"):
@@ -2199,25 +2208,11 @@ class Junior:
         self._target((mx, my, 64 * u, 64 * u), ("moy",))
         if not full or bottom - MOY_ROOM * u < top:
             return
-        if hn.card or hn.made > 0:
-            self._card(cv, th, mx, my, u)
-            return
-        cur = self.hints.current()
-        if cur is None and hn.free():
-            self._free(cv, th, mx, my, u)
-            return
-        if cur is not None:
-            self._hint(cv, th, cur, mx, my, u)
-            return
-        if self.hints.mark:
+        b = self.says()
+        if hn.mark and (b is None or b[0] in ("asked", "goal")):
             self._ask(cv, (mx + 44 * u, my - 18 * u, 24 * u, 24 * u), th["value"], 2 * u)
-        k = hn.goal_level()
-        ask = hn.asked()
-        if k is not None and ask is not None:
-            self._asked(cv, th, ask, mx, my, u)
-            return
-        if k is not None:
-            self._goal(cv, th, k, mx, my, u)
+        if b is not None:
+            self.say(cv, th, b, mx, my, u)
             return
         bx, by = mx - 124 * u, my - 30 * u
         bw, bh = 112 * u, 64 * u
@@ -2238,15 +2233,34 @@ class Junior:
             self.small(cv, "plus", t, e)
         self.pic(cv, "hand", (bx + 58 * u, by + 12 * u, 48 * u, 48 * u), th["value"])
 
+    def says(self):
+        """What Moy's bubble shows, (kind, of what), or None at rest."""
+        hn = self.hints
+        if hn.card or hn.made > 0:
+            return ("card", hn.made > 0)
+        cur = hn.current()
+        if cur is not None:
+            return ("hint", cur)
+        if hn.free():
+            return ("free", None)
+        k = hn.goal_level()
+        if k is None:
+            return None
+        ask = hn.asked()
+        return ("goal", k) if ask is None else ("asked", ask)
+
+    def say(self, cv, th, b, mx, my, u):
+        """Bubble `b` (`says`) beside Moy at (mx, my)."""
+        getattr(self, "_" + b[0])(cv, th, b[1], mx, my, u)
+
     def _hint(self, cv, th, cur, mx, my, u):
         """Moy's hint in its bubble beside Moy, never over the game (§4.4):
         pictures only (with Aa, a line of words under them), whose page
         first, its x; a tap on it follows it (`follow_hint`)."""
         kind, n, stage = cur
-        words = self.words or kind == Hn.FIRST
-        bx, by, bw, bh = self._bubble(cv, th, mx, my, 232 * u, u, th["value"], words)
-        T = 44 * u
-        r = [bx + 8 * u, by + 10 * u, T, T]
+        words = self.words or kind == Hn.FIRST and self.strip is None
+        bx, by, bw, bh, T, top = self._bubble(cv, th, mx, my, 232 * u, u, th["value"], words)
+        r = [bx + 8 * u, top, T, T]
         word = None
         hero = self.hero()
         if kind == Hn.LEVEL:
@@ -2255,8 +2269,8 @@ class Junior:
             rule = c.get("rule") or c.get("add")
             act = c.get("number") or (rule[1] if rule else None)
             when = rule[0] if rule else None
-            if stage < 2 and self._mini(cv, th, (r[0], r[1] - 2 * u, 48 * u, 48 * u), u):
-                r[0] += 54 * u
+            if stage < 2 and self._mini(cv, th, (r[0], r[1] - 2 * u, T + 4 * u, T + 4 * u), u):
+                r[0] += T + 10 * u
             self._whose(cv, page, r, u)
             r[0] += T + 6 * u
             if stage < 2:
@@ -2319,12 +2333,19 @@ class Junior:
             tab, word = Hn.STEPS[n]
             self.pic(cv, _PIC_OF[tab], tuple(r), th["ink"])
             tag = self.hints.someone()
-            if tag is not None:
+            if self.strip is not None and tab == "rules":   # no words: the rule itself
+                for fn, key in ((self._when, "held:lr"), (self._act, "walk")):
+                    r[0] += T
+                    self.mark(cv, "then", (r[0], r[1], 24 * u, T), th["ink_dim"])
+                    r[0] += 24 * u
+                    f = (cv, th, key) + ((None,) if key == "walk" else ())
+                    fn(*(f + (tuple(r), u)), words=False)
+            elif tag is not None:
                 r[0] += T + 4 * u
                 self.mark(cv, "then", (r[0], r[1], 24 * u, T), th["ink_dim"])
                 self._whose(cv, tag, [r[0] + 28 * u, r[1], T, T], u)
         if words and word:
-            wr = (bx + 8 * u, by + 58 * u, bw - 40 * u, 18 * u)
+            wr = (bx + 8 * u, top + T + 4 * u, bw - 40 * u, 18 * u)
             if type(word) is tuple:
                 self.keys_word(cv, th, wr, word)
             else:
@@ -2345,9 +2366,8 @@ class Junior:
         c = hn.challenge(n)
         page = c.get("page")
         rule = c.get("rule") or c.get("add")
-        bx, by, bw, bh = self._bubble(cv, th, mx, my, 232 * u, u, th["value"])
-        T = 44 * u
-        x, y = bx + 8 * u, by + 10 * u
+        bx, by, bw, bh, T, y = self._bubble(cv, th, mx, my, 232 * u, u, th["value"])
+        x = bx + 8 * u
         self._whose(cv, page, (x, y, T, T), u)
         x += T + 4 * u
         if isinstance(rule, list) and len(rule) == 2:
@@ -2357,11 +2377,11 @@ class Junior:
         x += T + 4 * u
         self._ask(cv, (x, y, 28 * u, T), th["value"], 3 * u)
         x += 30 * u
-        self.mark(cv, "then", (x, y + 10 * u, 24 * u, 24 * u), th["ink_dim"])
+        self.mark(cv, "then", (x, y + (T - 24 * u) // 2, 24 * u, 24 * u), th["ink_dim"])
         x += 26 * u
         hero = self.hero()
         if hero:
-            self._sprite(cv, hero, x, y + 6 * u, 4 * u)
+            self._sprite(cv, hero, x, y + (T - 32 * u) // 2, 4 * u)
         x += 36 * u
         win = "end"
         prog = self.program()
@@ -2370,17 +2390,17 @@ class Junior:
         m = self.mapview()
         if flag is not None and self.level < m.count() and any(
                 a.get("tag") == "flag" for a in m.scene(self.level).rows):
-            self._tile_sprite(cv, flag, x, y + 6 * u, 4 * u)
+            self._tile_sprite(cv, flag, x, y + (T - 32 * u) // 2, 4 * u)
             win = "the flag"
         elif goal is not None and R.counter_of(prog, goal) is not None:
-            self._tile_sprite(cv, R.counter_of(prog, goal)["p"].get("pic", 0), x, y + 6 * u,
-                              4 * u)
+            self._tile_sprite(cv, R.counter_of(prog, goal)["p"].get("pic", 0), x,
+                              y + (T - 32 * u) // 2, 4 * u)
             win = "more " + goal
         else:
             self.small(cv, "arrow_right", (x, y, 32 * u, T), th["value"])
         if self.words:
             who = "Moy" if page == hero else page[:1].upper() + page[1:]
-            _ui.label(cv, (bx + 8 * u, by + 58 * u, bw - 16 * u, 18 * u),
+            _ui.label(cv, (bx + 8 * u, y + T + 4 * u, bw - 16 * u, 18 * u),
                       who + "'s page needs " + ("a bigger number" if c.get("number")
                                                 else "a rule") + " for " + win, th["ink"], 1)
         self._target((bx, by, bw, bh), ("goal", page))
@@ -2391,9 +2411,10 @@ class Junior:
         the goal card. The playtest is a window docked over the Run slot and
         Junior never writes into the run (L1), so the "?" is Moy's, not
         drawn over the thing."""
-        bx, by, bw, bh = self._bubble(cv, th, mx, my, 120 * u, u, th["value"])
-        self._sprite(cv, tag, bx + 10 * u, by + 12 * u, 5 * u)
-        self._ask(cv, (bx + 58 * u, by + 8 * u, 48 * u, 48 * u), th["value"], 5 * u)
+        bx, by, bw, bh, T, top = self._bubble(cv, th, mx, my, 120 * u, u, th["value"])
+        z = T // (8 * u) * u
+        self._sprite(cv, tag, bx + 10 * u, top + (T - 8 * z) // 2, z)
+        self._ask(cv, (bx + 58 * u, top - 2 * u, T + 4 * u, T + 4 * u), th["value"], z)
         self._target((bx, by, bw, bh), ("goal", self.hints.challenge(
             self.hints.goal_level()).get("page")))
         self.ws.request_frame()
@@ -2401,32 +2422,37 @@ class Junior:
     def _bubble(self, cv, th, mx, my, bw, u, edge, words=False):
         """A bubble `bw` wide beside Moy at (`mx`, `my`), its tail at Moy,
         its line of words' room with Aa on or where it always has `words`:
-        (x, y, w, h)."""
+        (x, y, w, h), the side of its pictures and their top. Where Junior
+        has a `strip` for it, that rect in its place."""
+        if self.strip is not None:
+            x, y, w, h = self.strip
+            return x, y, w, h, 34 * u, y + 4 * u
         words = words or self.words
         bh = (64 + (18 if words else 0)) * u
         bx, by = mx - bw - 12 * u, my - 30 * u
         cv.rrect(bx, by, bw, bh, 14 * u, th["surface_alt"], edge, 2 * u)
         cv.tri(bx + bw - u, by + 26 * u, bx + bw - u, by + 42 * u, bx + bw + 10 * u,
                by + 40 * u, edge)
-        return bx, by, bw, bh
+        return bx, by, bw, bh, 44 * u, by + 10 * u
 
-    def _card(self, cv, th, mx, my, u):
+    def _card(self, cv, th, made, mx, my, u):
         """The first open's card (docs/junior_learning_2026-12.md §4.5): the
         cart's own picture of what is to be made (the field's `card`, Moy's
         Jump's wrench sign) and an empty star for each challenge, until the
-        first tap anywhere; and "you made a game", the same card with every
+        first tap anywhere; and "you `made` a game", the same card with every
         star lit while Moy jumps."""
-        bx, by, bw, bh = self._bubble(cv, th, mx, my, 232 * u, u, th["value"])
+        bx, by, bw, bh, T, top = self._bubble(cv, th, mx, my, 232 * u, u, th["value"])
         hn = self.hints
         t = hn.card_tile()
         if t is not None:
-            self._tile_sprite(cv, t, bx + 10 * u, by + 12 * u, 5 * u)
+            z = T // (8 * u) * u
+            self._tile_sprite(cv, t, bx + 10 * u, top + (T - 8 * z) // 2, z)
         n = len([k for k in range(len(hn.challenges())) if hn.earns(k)])
         have = hn.stars()
         sx, S = bx + 60 * u, 26 * u
         per = max(1, min(n, (bw - 64 * u) // S))
         rows = (n + per - 1) // per
-        sy = by + (64 * u - rows * S) // 2
+        sy = top - 10 * u + (T + 20 * u - rows * S) // 2
         k = 0
         for c in range(len(hn.challenges())):
             if not hn.earns(c):
@@ -2435,35 +2461,35 @@ class Junior:
             self.small(cv, "star", r, 10 if c in have else th["ink_dim"])
             k += 1
         if self.words:
-            _ui.label(cv, (bx + 8 * u, by + 58 * u, bw - 16 * u, 18 * u),
-                      "You made a game!" if hn.made > 0 else
+            _ui.label(cv, (bx + 8 * u, top + T + 4 * u, bw - 16 * u, 18 * u),
+                      "You made a game!" if made else
                       "Help Moy finish the game: a star for each level", th["ink"], 1)
         self._target((bx, by, bw, bh), ("card",))
 
-    def _free(self, cv, th, mx, my, u):
+    def _free(self, cv, th, _of, mx, my, u):
         """After "you made a game" (§4.5): Play, and the free level's page
         pulsing; a tap on it opens the Map, where that page pulses too."""
         lit = self.pulse()
-        bx, by, bw, bh = self._bubble(cv, th, mx, my, 176 * u, u,
-                                      th["value"] if lit else th["border"])
+        bx, by, bw, bh, T, top = self._bubble(cv, th, mx, my, 176 * u, u,
+                                              th["value"] if lit else th["border"])
         self._target((bx, by, bw, bh), ("free",))
-        r = (bx + 8 * u, by + 8 * u, 72 * u, 48 * u)
+        r = (bx + 8 * u, top - 2 * u, 72 * u, T + 4 * u)
         cv.rrect(r[0], r[1], r[2], r[3], 12 * u, th.get("play", th["value"]))
         self.pic(cv, "play_full", r, th["panel"])
         self._target(r, ("play",))
-        r = (bx + 90 * u, by + 8 * u, 72 * u, 48 * u)
+        r = (bx + 90 * u, top - 2 * u, 72 * u, T + 4 * u)
         self._dashed(cv, r, th["value"] if lit else th["border"], u)
-        self.small(cv, "plus", (r[0], r[1] + 4 * u, r[2], 22 * u), th["ink"])
+        self.small(cv, "plus", (r[0], r[1] + 4 * u, r[2], T - 22 * u), th["ink"])
         sh = self.ws.sheet
         hero = self.hero()
         t = self.kinds().tile_of(hero) if hero else None
         if t is not None and sh is not None:
-            self._tile_sprite(cv, t, r[0] + 6 * u, r[1] + 28 * u, 2 * u)
+            self._tile_sprite(cv, t, r[0] + 6 * u, r[1] + T - 16 * u, 2 * u)
         t = self.kinds().tile_of("flag")
         if t is not None and sh is not None:
-            self._tile_sprite(cv, t, r[0] + r[2] - 22 * u, r[1] + 28 * u, 2 * u)
+            self._tile_sprite(cv, t, r[0] + r[2] - 22 * u, r[1] + T - 16 * u, 2 * u)
         if self.words:
-            _ui.label(cv, (bx + 8 * u, by + 58 * u, bw - 16 * u, 18 * u),
+            _ui.label(cv, (bx + 8 * u, top + T + 4 * u, bw - 16 * u, 18 * u),
                       "Play it, or make a new level", th["ink"], 1)
 
     def pulse(self):
@@ -2520,9 +2546,9 @@ class Junior:
         """Whose page a hint's step is on, at the bubble's `r`: the thing,
         or the level's mark."""
         if page == R.LEVEL:
-            self.mark(cv, "level", (r[0] + 8 * u, r[1] + 8 * u, 28 * u, 28 * u), self.th["ink"])
+            self.mark(cv, "level", tuple(r), self.th["ink"])
         else:
-            self._sprite(cv, page, r[0] + 6 * u, r[1] + 6 * u, 4 * u)
+            self._sprite(cv, page, r[0] + (r[2] - 32 * u) // 2, r[1] + (r[3] - 32 * u) // 2, 4 * u)
 
     def _ask(self, cv, r, ink, s):
         """Moy's "?", five pixels by seven at `s` px a pixel, centred in

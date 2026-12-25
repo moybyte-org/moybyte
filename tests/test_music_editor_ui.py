@@ -754,6 +754,7 @@ def test_a_note_put_with_a_sounds_alone(jump):
     note picked sounds so too; the music of the game held behind the Editor
     stays quiet under them."""
     ws, drv = jump
+    ws.editor_app.leave_junior()
     ws.text.open_music()
     assert _loudest(ws, drv, 3) == 0
     ws.music_ui.hear_note(60)               # as a tap on a note picks it

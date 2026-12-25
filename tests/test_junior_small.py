@@ -1,0 +1,254 @@
+"""Editor Junior on a handheld (runtime/editors/junior_small.py): the frame
+and the Rules page at 320x240 and 320x480, by touch, by a pad's buttons and
+by the T-Deck's keys, each through the driver's real input."""
+
+import pytest
+
+from runtime import host_app
+from runtime import junior_rules as R
+
+DT = 1 / 30.0
+WIDE, TALL = (320, 240), (320, 480)
+
+
+def _open(tmp_path, size):
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=None if size == WIDE else size,
+                                    first_variant="dark")
+    drv = host_app.ConsoleDriver(ws)
+    ws.open_in_editor([c for c in ws.carts.all if c.get("title") == "Moy's Jump"][0])
+    _run(drv, 4)
+    return ws, drv
+
+
+def _run(drv, n=3):
+    for _ in range(n):
+        drv.frame(DT)
+
+
+@pytest.fixture(params=[WIDE, TALL], ids=["wide", "tall"])
+def small(tmp_path, request):
+    ws, drv = _open(tmp_path, request.param)
+    ws.junior_layer.junior.play_level(1)        # level 2: Moy cannot jump
+    ws.mark_dirty()
+    _run(drv)
+    return ws, drv
+
+
+@pytest.fixture
+def wide(tmp_path):
+    return _open(tmp_path, WIDE)
+
+
+def _tap(ws, drv, x, y):
+    drv.touch(int(x), int(y))
+    drv.frame(DT)
+    drv.touch_up()
+    _run(drv)
+
+
+def _button(ws, drv, key):
+    """A tap in the middle of the element `key`."""
+    x, y, w, h = _box(ws.junior_layer, key)
+    _tap(ws, drv, x + w // 2, y + h // 2)
+
+
+def _tile(ws, drv, rid, n):
+    """A tap on strip `rid`'s tile `n`."""
+    L = ws.junior_layer
+    key = "who" if rid == "who" else rid + "/strip"
+    x, y, w, h = _box(L, key)
+    _t, tx, tw = L._laid(L.junior, rid, w)[0][n]
+    _tap(ws, drv, x + tx + tw // 2, y + h // 2 - 4)
+
+
+def _box(L, key):
+    return L.page._ui.box(key)
+
+
+def _card(ws, drv, want):
+    """A tap on the open picker's card of target `want`, its group first."""
+    L = ws.junior_layer
+    for k in range(max(1, L._n)):
+        if want in L._targets:
+            break
+        L.group_to(k)
+        _run(drv)
+    x, y, w, h = _box(L, "p%d/take" % L._targets.index(want))
+    _tap(ws, drv, x + w // 2, y + h // 2)
+
+
+def _keys(drv, *names):
+    for n in names:
+        drv.press(n)
+        _run(drv, 2)
+
+
+def _rules(ws, page):
+    j = ws.junior_layer.junior
+    return [(st.when, [R.action_of(j.program(), b) for b in st.acts or ()])
+            for st in R.strips(j.program(), page)]
+
+
+# -- opened -----------------------------------------------------------------------------
+
+def test_a_handheld_opens_a_junior_cart_in_junior_over_the_whole_screen(small):
+    ws, _drv = small
+    L = ws.junior_layer
+    assert ws.editor_app.junior and ws.content_layer() is L
+    assert ws.editor_app.junior_host() is L and L.junior.tab == "rules"
+
+
+def test_grow_asks_and_opens_the_full_editor(small):
+    ws, drv = small
+    ws.junior_layer.sheet("grow")
+    _run(drv)
+    assert ws.editor_app.junior
+    ws.junior_layer.back()                      # no: Junior still
+    _run(drv)
+    assert ws.junior_layer.sheet_ is None and ws.editor_app.junior
+    ws.junior_layer.sheet("grow")
+    ws.junior_layer.grow()
+    _run(drv)
+    assert not ws.editor_app.junior and ws.content_layer() is not ws.junior_layer
+    assert ws.block_ui._host.box("obj") is not None, "its Blocks on the glass"
+
+
+# -- Rules, by touch --------------------------------------------------------------------
+
+def test_a_rule_is_made_by_touch(small):
+    ws, drv = small
+    L = ws.junior_layer
+    was = _rules(ws, "moy")
+    L.shut()
+    _run(drv)
+    L._go(("rule", -1, -1))
+    _run(drv)
+    _tile(ws, drv, "new", 0)
+    assert L.junior.pick is not None
+    _card(ws, drv, ("pick", "press:a"))
+    i = [w for w, _a in _rules(ws, "moy")].index("press:a")
+    _tile(ws, drv, "r%d" % i, 1)
+    _card(ws, drv, ("pick", "jump"))
+    now = _rules(ws, "moy")
+    assert now.pop(i) == ("press:a", ["jump"]) and now == was
+
+
+def test_the_bar_changes_tabs_undoes_and_opens_the_sheet(small):
+    ws, drv = small
+    L = ws.junior_layer
+    for tab in ("paint", "map", "music", "rules"):
+        _button(ws, drv, "tab_" + tab)
+        assert L.junior.tab == tab
+    L.take(("add", 0, -1))
+    _run(drv)
+    _card(ws, drv, ("pick", "jump"))
+    n = len(_rules(ws, "moy")[0][1])
+    _button(ws, drv, "undo")
+    assert len(_rules(ws, "moy")[0][1]) == n - 1
+    _button(ws, drv, "more")
+    assert L.sheet_ == "more"
+    _button(ws, drv, "aa")
+    assert L.junior.words
+    _button(ws, drv, "sheet_redo")
+    assert len(_rules(ws, "moy")[0][1]) == n
+
+
+def test_a_drag_along_a_strip_slides_it_and_a_drag_down_scrolls_the_list(small):
+    ws, drv = small
+    L = ws.junior_layer
+    j = L.junior
+    for _ in range(10):
+        L.take(("add", 0, -1))
+        L.take(("pick", "jump"))
+    L.shut()
+    _run(drv, 6)
+    before = _rules(ws, "moy")
+    x, y, w, h = _box(L, "r0/strip")
+
+    def drag(dx, dy):
+        drv.touch(x + 200, y + 20)
+        drv.frame(DT)
+        for k in range(1, 9):
+            drv.touch_drag(x + 200 + dx * k // 8, y + 20 + dy * k // 8)
+            drv.frame(DT)
+        drv.touch_up()
+        _run(drv, 20)
+    L._pan["r0"] = 0
+    drag(-120, 0)
+    assert L._pan["r0"] >= 100
+    for _ in range(4):
+        L.take(("rule", -1, -1))
+        L.take(("pick", "always"))
+    _run(drv, 6)
+    L._go(("tile", 0, -1))
+    _run(drv, 6)
+    y = _box(L, "r0/strip")[1]
+    drag(0, -60)
+    after = _box(L, "r1/strip")
+    assert after[1] < y + h - 20
+    assert len(_rules(ws, "moy")) == len(before) + 4 and j.pick is None
+
+
+# -- by keys and by a pad ----------------------------------------------------------------
+
+def test_the_keys_walk_the_rows_make_a_rule_and_b_never_leaves(wide):
+    ws, drv = wide
+    L = ws.junior_layer
+    j = L.junior
+    j.play_level(1)
+    was = _rules(ws, "moy")
+    _keys(drv, "down")
+    for _ in range(6):
+        if L._focus() == "new":
+            break
+        _keys(drv, "down")
+    assert L._focus() == "new"
+    _keys(drv, "a")
+    assert j.pick is not None and L.page._focus_key() == "p0/take"
+    at = L._targets.index(("pick", "press:a"))
+    _keys(drv, *(["right"] * (at % 4) + ["down"] * (at // 4)))
+    _keys(drv, "a")
+    assert len(_rules(ws, "moy")) == len(was) + 1 and j.pick is None
+    rid = "r%d" % [w for w, _a in _rules(ws, "moy")].index("press:a")
+    assert L._focus() == rid and L._row_of(j, rid)[L._at[rid]][0][0] == "add"
+    _keys(drv, "a")
+    assert j.pick is not None
+    _keys(drv, "b")
+    assert j.pick is None and L._focus() == rid
+    for _ in range(5):
+        _keys(drv, "b")
+    assert ws.editor_app.junior and ws.content_layer() is L
+    assert L.page._focus_key() == "tab_rules"
+
+
+def test_y_is_moy_and_follows_the_hint_to_its_spot(wide):
+    ws, drv = wide
+    L = ws.junior_layer
+    L.junior.play_level(1)
+    _run(drv)
+    drv.type_char(ord("m"))
+    _run(drv)
+    assert L._hand == ("rule", -1, -1) and L._focus() == "new"
+    _keys(drv, "a")
+    assert L._hand == ("pick", "press:a")
+    assert L.page._focus_key() == "p%d/take" % L._targets.index(L._hand)
+
+
+def test_a_strip_scrolled_half_out_keeps_under_whose_rules(wide):
+    ws, drv = wide
+    L = ws.junior_layer
+    seen, was = [], L.draw_strip
+
+    def draw(cv, x, y, w, h, rid, ver):
+        if rid != "who":
+            seen.append((y, cv._clip_y0))
+        was(cv, x, y, w, h, rid, ver)
+    L.draw_strip = draw
+    for _ in range(3):
+        L.take(("rule", -1, -1))
+        L.take(("pick", "always"))
+        _run(drv)
+    L._go(("rule", -1, -1))
+    _run(drv)
+    top = _box(L, "who")[1] + _box(L, "who")[3]
+    assert any(y < top for y, _c in seen) and all(c >= top for _y, c in seen)

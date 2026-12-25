@@ -54,7 +54,6 @@ from runtime import os_log
 from runtime import setup_ui
 from runtime import ssh_service
 from runtime.console_osk import K_CHAR, K_ENTER, K_PAGE, K_SHIFT, K_SPACE
-from blocks_helpers import slot_spans
 from ws_helpers import ship_shelf
 
 DT = 1 / 30
@@ -152,8 +151,8 @@ TAPS = {
         "play moy's jump": (0, 2),        # Enter on Play Moy's Jump; Right held
         "quit": (0, 5),                   # Mic, down to Quit, Enter
         "change moy's jump": (0, 1),      # C on its card
-        "make Moy faster": (4, 0),        # the moy tab, its walk twice, the 4
-        "play it": (1, 0),                # the Editor's Play
+        "make Moy faster": (0, 6),        # down to its rule, right to walk, Enter; right to 4, Enter
+        "play it": (0, 1),                # P
     },
     "pad": {
         "boot": (0, 0),
@@ -166,8 +165,8 @@ TAPS = {
         "play moy's jump": (0, 2),        # A on Play Moy's Jump; right held
         "quit": (0, 5),                   # Start, down to Quit, A
         "change moy's jump": (1, 1),      # X, the menu's Change
-        "make Moy faster": (4, 0),
-        "play it": (1, 0),
+        "make Moy faster": (0, 6),
+        "play it": (0, 5),                # up to the bar, right to Play, A
     },
 }
 
@@ -356,49 +355,6 @@ class Journey:
             if t == target:
                 return (ox + x, oy + y, w, h), "Junior's %r" % (target,)
         raise AssertionError("Junior shows no %r: %r" % (target, [t for _r, t in d.junior_view()._targets]))
-
-    def object_tab(self, name):
-        """The full Editor's Blocks tab for object `name`: the tabs as the
-        page lays them out (`BlockEditorUI._objects`, the Stage first)."""
-        from runtime import ui_font
-        u = self.ws.block_ui
-        fs = u.block_layout.fs
-        x, y, _w, h = u._host.box("obj")
-        for tag in ["Stage"] + list(u._tags):
-            w = ui_font.print_size(tag, fs)[0] + 20 * fs
-            if tag == name:
-                return (x + w // 2 - 4, y, 8, h), "the %s tab" % name
-            x += w
-        raise AssertionError("the Blocks tab shows no %s: %r" % (name, u._tags))
-
-    def block_number(self, i):
-        """The first argument of row `i` of the Blocks outline, where the
-        row draws it (`BlockEditorUI._seg_layout`) on the row its table
-        lays out."""
-        u = self.ws.block_ui
-        be = u.blocks_ed
-        row = be.rows[i]
-        b = row.block
-        x0, x1 = slot_spans(u, b, u._row_x(row) + u._text_off(u._is_hat_block(b)))[0]
-        y = u._host.box("lines")[1]
-        rh = int(u.s.row_h)
-        return (x0, y + i * rh, x1 - x0, rh), "row %d's number" % i
-
-    def pick_cell(self, value):
-        """The number picker's cell for `value`."""
-        u = self.ws.block_ui
-        p = u.blk_pick
-        x, y = u._host.box("pick_pad")[:2]
-        cx, cy, cw, ch = u._pick_cell(p, value - p["lo"])
-        return (x + cx, y + cy, cw, ch), "the picker's %d" % value
-
-    def editor_play(self):
-        """The full Editor's Play on its bar."""
-        ws = self.ws
-        bar = ws.bar_layer.cell("menu", "zone")[0]
-        zone = ws.bar_layer.lent_zone("menu", bar)
-        r = ws.editor_app._head().box("play", None, zone)
-        return (r and (bar[1][0] + r[0], bar[1][1] + r[1], r[2], r[3])), "the Editor's Play"
 
     def key(self, code):
         """One key of a keyboard (the trackball's directions are the arrows,
@@ -776,8 +732,7 @@ def _handheld(j):
     and keeps the default name (its on-screen keyboard's Enter), the steps
     a pad can skip with one press. Its hand-over plays Moy's Jump, to the
     gap that ends the unfinished game; Change on its card then opens the
-    kid's copy in the full Editor (Junior is the big screens',
-    docs/junior_learning_2026-12.md Q11), where `_moy_faster` is."""
+    kid's copy in Editor Junior (`_moy_faster`)."""
     ws = j.ws
     sl = ws.settings_layer
     sub = sl._sub
@@ -883,53 +838,52 @@ def _handheld(j):
         j.key(ord("c"))
     j.until(lambda: ws.screen == "menu" and ws.cart.get("title") == JUMP_COPY, "the Editor")
     _own_jump(ws)
-    assert not ws.editor_app.junior, "a handheld makes in the full Editor"
+    assert ws.editor_app.junior
     _moy_faster(j)
     j.end()
 
 
-def _rows(ws):
-    u = ws.block_ui
-    return [u._blk_row_text(r.block, r.is_else) if r.kind == "block" else "+"
-            for r in u.blocks_ed.rows]
-
-
-def walk_speed(ws):
-    """Moy's walk on its page of the program the Editor holds."""
-    i = _walk_row(ws)
-    return None if i is None else ws.block_ui.blocks_ed.rows[i].block["p"]["args"][0]
-
-
-def _walk_row(ws):
-    for i, row in enumerate(ws.block_ui.blocks_ed.rows):
-        b = row.block if row.kind == "block" else None
-        if b and b.get("t") == "call" and b["p"].get("name") == "walk":
-            return i
-    return None
-
-
 def _moy_faster(j):
-    """The first make on a handheld (#129's "make the cat faster"): Moy's
-    page, its walk's 2 tapped and 4 picked, then Play, which keeps the
-    change in the kid's copy and plays it."""
+    """The first make on a handheld (#129's "make the cat faster"), by its
+    keys or its buttons alone: Moy's walk, its 2 made a 4, then Play, which
+    keeps the change in the kid's copy and plays it."""
+    from runtime import junior_rules
     ws = j.ws
-    u = ws.block_ui
+    L = ws.junior_layer
+    pad = j.hand == "pad"
+
+    def go(*names):
+        for n in names:
+            if pad:
+                j.pad(n)
+            else:
+                j.key({"up": mi.KEY_UP, "down": mi.KEY_DOWN, "left": mi.KEY_LEFT, "right": mi.KEY_RIGHT,
+                       "a": 0x0D}[n])
+            j.frame(2)
+
+    def walk():
+        st = junior_rules.strips(L.junior.program(), "moy")[0]
+        return st.acts[0]["p"]["args"][0]
+
     j.step("make Moy faster")
-    j.until(lambda: u._host.box("obj") is not None, "the Blocks page")
-    j.tap(*j.object_tab("moy"))
-    j.until(lambda: walk_speed(ws) is not None, "Moy's rules")
-    assert walk_speed(ws) == 2, _rows(ws)
-    i = _walk_row(ws)
-    j.tap(*j.block_number(i))                       # the row picked
-    j.tap(*j.block_number(i))                       # and its number opened
-    j.until(lambda: u.blk_pick is not None, "the number picker")
-    j.frame(4)                                      # the popover settles where it opens
-    j.tap(*j.pick_cell(4))
-    j.until(lambda: walk_speed(ws) == 4, "Moy walking at 4")
+    j.until(lambda: L.junior is not None and L.rect_of("who") is not None, "Junior's Rules")
+    assert walk() == 2
+    while L._focus() != "r0":
+        go("down")
+    go("right", "a")                                # past its trigger, on its walk
+    j.until(lambda: L.page._focus_key() == "p1/take", "the number picker, on its 2")
+    go("right", "right", "a")
+    j.until(lambda: walk() == 4, "Moy walking at 4")
 
     j.step("play it")
-    j.tap(*j.editor_play())
-    j.until(lambda: ws.screen != "menu" and ws.run.player.ns.get("level") == 0, "the game on Level 1")
+    if pad:
+        go("up", "up")
+        while L.page._focus_key() != "play":
+            go("right")
+        go("a")
+    else:
+        j.key(ord("p"))
+    j.until(lambda: ws.screen != "menu" and ws.run.player.ns.get("level") == 1, "the game on Level 2")
     j.frame(10)
     _built_in_as_shipped(ws)
     with open(os.path.join(ws.cart["path"], "blocks.json")) as f:

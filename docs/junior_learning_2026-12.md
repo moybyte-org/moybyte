@@ -257,11 +257,9 @@ Moy's Jump's score is its one counter, drawn as it always was.
   starter ships with no jump at all: the jump is the first thing a child
   adds, at Level 2. The six levels after Level 1 each lack one idea; those
   six are the challenges and earn the stars.
-- **On a board without Junior** (the handhelds) the cart plays the same, and
-  the setup ends on playing it (`setup_ui.play`). Its Change opens the child's
-  copy there in the full Editor (Q11), whose Blocks tab
-  can fix its levels, with no hints and no stars; a console with Junior, or
-  the browser console, has both.
+- **On a handheld** the cart plays the same, and the setup ends on playing it
+  (`setup_ui.play`), for Junior there shows a page or the game, never both.
+  Its Change opens the child's copy in Junior (Q11).
 - The game is 160×120 and its seven levels are one screen each (20×15
   cells), so the camera stands still on them. A child can make a level up
   to three screens wide on the Map (§6.1); there the camera follows Moy,
@@ -1217,8 +1215,8 @@ question has a recommendation, and the design above assumes it.
   edited in the browser":* children change games freely on a handheld, and
   Editor Junior comes to it: "it makes sense to allow kids to edit Moy's
   Jump or make small games using the Junior editor without a PC, especially
-  if they use a controller and/or touchscreen". Until Junior fits a
-  handheld's glass, Change and New open the full Editor there.
+  if they use a controller and/or touchscreen". Change and New open Junior
+  there (docs/design/junior_small_2026-12.md).
 - **Q12. #129's H3 on a handheld.** The handheld's first make is the full
   Editor (#129), which no longer has a jump's number to change.
   *Decided (the coordinator, 2026-12-01), as recommended:* "a handheld's

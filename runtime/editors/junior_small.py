@@ -1,0 +1,975 @@
+# Map (grep -n a name to jump there):
+#   the page        the state, the actions and the bodies of the frame, Rules, a picker, the sheet
+#   Strip           a row of Junior's tiles, sliding where they do not fit: whose rules, a rule, the counters
+#   Small           the surface: Junior (junior.py) shown over the page, its keys and its pictures
+"""Editor Junior on a handheld (docs/design/junior_small_2026-12.md): the
+whole screen, one page at a time, drawn by the shared elements (a `uitree`
+page over `view_host.PageHost`), its tiles and strips Junior's own drawing.
+
+`Small` holds the one `junior.Junior` a desk's workspace also holds: what
+is open, a tap on a target and its edit are Junior's (`Junior.tap`), and a
+target here is Junior's own, `("tile", 0, 1)` or `("pick", "walk")`. The
+page is handed what Junior holds as states (`_sync`); a card's and a
+button's picture is a tile Junior draws (`_face`), drawn again as what it
+shows moves (`_put`)."""
+
+import iconsets as _icons
+import junior as J
+import junior_kinds as K
+import junior_music as Mu
+import junior_rules as R
+import ui_draw as _ui
+import uitree as ui
+import uitree_app
+from block_editor_ui import _big_text
+from layers import Layer
+from ticks import _ticks_ms, _ticks_diff
+from view_host import PageHost
+
+TOP_ROW = "{tall?46 1* 42:38 1* 42}"     # whose rules or a picker's groups, what is under it, its bin
+GAP = 4
+SAY_H, WORD_H, KEYS_H = 42, 18, 20      # Moy's banner, its line of words (Aa), the keys' strip
+GROUPS = 5                              # the most groups a picker has
+PIC_MS = 12                             # a frame's time for the pictures it owes
+TABS = ("rules", "paint", "map", "music")
+
+s = ui.state(
+    view=ui.enum("rules", "pick", "more", "grow", "paint", "map", "music", init="rules"),
+    tab=ui.enum(*TABS, init="rules"),
+    tall=False, can_undo=False, can_redo=False,
+    who=0,                              # moves with what the pages' row draws
+    solid=False, solid_on=False,        # a thing's page has its solid switch; it is on
+    strips=ui.model(key="id", id="", ver=0),
+    tiles=ui.model(key="id", id="", word="", pic=ui.IMAGE),
+    cols=4, card_h=62,
+    group=0,                            # a picker's group, open
+    has_bin=False, num=False, head=False,   # its bin; it sets a number; a row over its cards
+    big=0,
+    words=False, strip_h=48,
+    say=0, says=False, hints=0, keyed=False,    # Moy's banner; the keys' strip
+    frame="38 1*", fit="38 1*",         # the frame's rows; a picker's
+    head_w="1*", who_w="1*",            # those rows' cells
+    **{"g%d" % k: False for k in range(GROUPS)})        # the picker has a group of that number
+
+
+def _env():
+    return uitree_app.env()
+
+
+def _tap(*t):
+    return lambda: _env().take(t)
+
+
+def _group(k):
+    return lambda: _env().group_to(k)
+
+
+ui.hook("sync", lambda vals: _env().synced(vals), takes="arg")
+ui.hook("home", lambda: _env().focus_first())
+ui.hook("focus_to", lambda k: ui.focus(k), takes="arg")
+for _k, _w in zip(TABS, ("Rules", "Paint", "Map", "Music")):
+    ui.action("tab_" + _k, _w, _tap("tab", _k))
+ui.action("undo", "Undo", _tap("undo", False), when="can_undo", off="grey")
+for _k in ("", "sheet_"):               # on the bar, and on the sheet, which has them on both sizes
+    ui.action(_k + "redo", "Redo", _tap("undo", True), when="can_redo", off="grey")
+    ui.action(_k + "play", "Play", _tap("play"))
+    ui.action(_k + "leave", "Leave", lambda: _env().leave())
+ui.action("more", "More", lambda: _env().sheet("more"))
+ui.action("moy", "Moy", _tap("moy"))
+ui.action("bin", "Delete", _tap("bin"))
+ui.action("rule_bin", "Delete", _tap("bin"))
+ui.action("take", "Pick", lambda row: _env().picked(row.id), takes="row")
+ui.action("grow", "Grow", lambda: _env().sheet("grow"))
+ui.action("grow_no", "Back", lambda: _env().sheet(None))
+ui.action("grow_yes", "Grow", lambda: _env().grow())
+ui.hook("solid_flip", lambda: _env().solid())
+ui.action("aa", "Words", lambda: _env().words())
+ui.hook("strip_press", lambda ev: _env().strip_press(ev), takes="pointer")
+ui.hook("say_press", lambda ev: _env().say_press(ev), takes="pointer")
+ui.hook("who_press", lambda ev: _env().strip_press(ev, "who"), takes="pointer")
+for _k in range(GROUPS):
+    ui.action("group%d" % _k, "Group", _group(_k))
+
+
+def _draw_who(cv, x, y, w, h):
+    _env().draw_strip(cv, x, y, w, h, "who", s.who)
+
+
+def _draw_strip(cv, x, y, w, h, row):
+    _env().draw_strip(cv, x, y, w, h, row.id, row.ver)
+
+
+def _draw_say(cv, x, y, w, h):
+    _env().draw_say(cv, x, y, w, h)
+
+
+def _draw_keys(cv, x, y, w, h):
+    _env().draw_keys(cv, x, y, w, h)
+
+
+def _draw_big(cv, x, y, w, h):
+    _env().draw_big(cv, x, y, w, h, s.big)
+
+
+def _pic(key, **p):
+    ui.button(key, icon="own:" + key, alone=True, **p)
+
+
+def _tab_buttons():
+    for k in TABS:
+        _pic("tab_" + k, marked="tab=" + k)
+
+
+def _bar():
+    """The bar over a wide screen: the four tabs, Undo, Play and the sheet."""
+    with ui.split("row", sizes=(38, 38, 38, 38, 36, "1*", 34), gap=3, pad=2):
+        _tab_buttons()
+        _pic("undo")
+        _pic("play")
+        _pic("more")
+
+
+def _bar_tall():
+    """Over a tall one, whose tabs stand along its foot (`_tabs_foot`)."""
+    with ui.split("row", sizes=(40, 40, 40, 50, 38, "1*"), gap=4, pad=3):
+        ui.button("leave", icon="own:home", alone=True)
+        _pic("undo")
+        _pic("redo")
+        _pic("moy")
+        _pic("more")
+        _pic("play")
+
+
+def _rules():
+    with ui.split("col", sizes=TOP_ROW, gap=2, pad=0):
+        with ui.split("row", sizes="{who_w}", gap=4, pad=2):
+            ui.canvas("who", _draw_who, reads=["who"], mark=False,
+                      keys=lambda i: _env().strip_keys(i, "who"), pointer="who_press")
+            ui.toggle("", "solid_on", icon="own:solid", on="solid_flip", shown="solid")
+            _pic("moy", shown="!tall")
+        with ui.group("", gap=0):
+            with ui.rows("strips"):
+                ui.canvas("strip", _draw_strip, h="{strip_h}", reads=["strips"], mark=False,
+                          keys=lambda i, row: _env().strip_keys(i, row.id), pointer="strip_press")
+
+
+def _picker():
+    with ui.split("col", sizes="{fit}", gap=2, pad=2):
+        with ui.split("row", sizes="{head_w}", gap=4, pad=2, shown="head"):
+            ui.canvas("big", _draw_big, reads=["big"], shown="num")
+            for k in range(GROUPS):
+                _pic("group%d" % k, marked="group=%d" % k, shown="g%d" % k)
+            _pic("bin", shown="has_bin && !tall")
+        with ui.cards("tiles", cols="{cols}", h="{card_h}", pad=6):
+            ui.card("take", label="{.word}", image=".pic")
+        ui.button("rule_bin", icon="own:bin", alone=True, shown="has_bin && tall")
+
+
+def _more():
+    with ui.grid(cols=3, rows=2, gap=8, pad=8):
+        ui.button("sheet_play", icon="own:play", alone=True)
+        ui.button("sheet_redo", icon="own:redo", alone=True)
+        _pic("aa", marked="words")
+        _pic("grow")
+        ui.button("sheet_leave", icon="own:home", alone=True)
+
+
+def _grow():
+    with ui.split("col", sizes=("1*", 48), gap=8, pad=8):
+        ui.canvas("grows", lambda cv, x, y, w, h: _env().draw_grow(cv, x, y, w, h), reads=["big"])
+        with ui.split("row", sizes=(1, 1), gap=8, pad=0):
+            ui.button("grow_no", icon="close", alone=True)
+            ui.button("grow_yes", icon="check", alone=True, kind="primary")
+
+
+def _soon():
+    ui.label("")
+
+
+def _tabs_foot():
+    with ui.split("row", sizes=(1, 1, 1, 1), gap=4, pad=3, shown="tall"):
+        _tab_buttons()
+
+
+def build():
+    with ui.page("Junior"):
+        with ui.split("col", sizes="{frame}", gap=0, pad=0):
+            ui.switch("tall", {False: _bar, True: _bar_tall})
+            ui.switch("view", {"rules": _rules, "pick": _picker, "more": _more, "grow": _grow,
+                               "paint": _soon, "map": _soon, "music": _soon})
+            ui.canvas("say", _draw_say, reads=["say"], pointer="say_press", shown="says")
+            ui.canvas("keys", _draw_keys, reads=["hints"], shown="keyed")
+            _tabs_foot()
+
+
+class Small(PageHost, Layer):
+    """Junior's surface on a handheld, the whole screen's: a content layer
+    (runtime/shell/layers.py), drawn with no bar over it."""
+
+    id = "junior"
+    desk = pane = False             # its own layout: the canvas, no bar, one unit
+    BAR = None
+    tall = False
+    cx = cy = 0
+
+    def __init__(self, ws, names):
+        PageHost.__init__(self, ws, names, "junior", build)
+        self.layout = self
+        self.junior = None
+        self.sheet_ = None          # the sheet over the page: "more", "grow" or None
+        self.group = 0              # the open picker's group
+        self._n = 0                 # and how many it has
+        self._pick = None           # the picker that group is of
+        self._targets = []          # what each card of the open picker takes
+        self._at = {}               # strip id -> the tile the keys are on
+        self._on = None             # the strip they are on
+        self._pan = {}              # strip id -> how far it is slid
+        self._press = None          # (strip id, x, y, the pan then, sliding) of a finger on one
+        self._says = self._said = None      # Moy's banner, and as last drawn
+        self._shut = None           # the banner a tap closed, as `Junior.says` has it
+        self._sigs = {}             # picture key -> what it was drawn of
+        self._owed = []             # the pictures the next sync puts
+        self._puts = 0              # and how many ever were
+        self._hand = None           # the target the hint's hand is on
+        self._ver = 0
+        self._due_focus = None      # the stop the page just made starts on
+        self._sig = None
+        self.relayout(ws.sys_canvas.w, ws.sys_canvas.h)
+
+    def relayout(self, w, h, fs=1, cs=1):
+        self.cw, self.ch = w, h
+        self.tall = h > w
+        self.T = 42 if self.tall else 36        # a rule's tile
+
+    # -- as the desk Editor's Junior (`EditorApp.junior_host`) -----------------------
+
+    def junior_view(self):
+        j = self.junior
+        if j is None:
+            j = self.junior = J.Junior(self.ws, None)
+        return j
+
+    def junior_shown(self, on):
+        self.sheet_ = None
+        if not on:
+            self.junior = None
+            self._pan = {}
+            self._at = {}
+
+    # -- the page's state --------------------------------------------------------------
+
+    def draw(self, dt):
+        """The page, then the pictures it asked for and has not got, as many
+        as PIC_MS holds: the next frame shows them."""
+        PageHost.draw(self, dt)
+        pg = self.page
+        if pg.idle_owed:
+            t = _ticks_ms()
+            while pg.idle_owed and _ticks_diff(_ticks_ms(), t) < PIC_MS:
+                pg.idle_step()
+            self.ws.request_frame()
+
+    def _put(self, key, sig, fn, ground="surface_alt"):
+        """Picture `key`, drawn by `fn(cv, w, h)` on the theme's `ground`,
+        put again where `sig`, what it shows, moved."""
+        sig = (self._look, sig, ground)
+        if self._sigs.get(key) != sig:
+            self._sigs[key] = sig
+            ink = self.junior.th[ground]
+
+            def draw(w, h):
+                lay = self.ws.sys_canvas.new_layer(w, h)
+                lay.rect(0, 0, w, h, ink)
+                fn(lay, w, h)
+                return lay
+            self._owed.append((key, draw))
+            self._puts += 1
+
+    def synced(self, vals):
+        """The page's `sync`: its states as `vals` after the count of
+        its pictures, the owed ones put."""
+        for key, fn in self._owed:
+            ui.pictures.put(key, render=fn)
+        self._owed = []
+        for k, v in vals[1:]:
+            if k in ("tiles", "strips"):
+                v = [dict(r) for r in v]
+                setattr(s, k, v)
+            elif getattr(s, k) != v:
+                setattr(s, k, v)
+
+    def _sync(self):
+        ws = self.ws
+        j = self.junior_view()
+        th = ws.theme_colors
+        j._targets = []
+        j.look(ws.sys_canvas, th)
+        self._look = (ws.look.look_gen, _ui.hint_kind(), j.words)
+        can_u, can_r = ws.history.can_both()
+        can_u = can_u or any(e[0] != "rules" for e in j._done)
+        can_r = can_r or any(e[0] != "rules" for e in j._undone)
+        p = j.pick
+        view = self.sheet_ or ("pick" if p is not None else j.tab)
+        self._hand = self._hinted()
+        self._buttons(j, th, can_u, can_r)
+        says = j.says() if self.sheet_ is None and p is None else None
+        self._says = says if says != self._shut else None
+        up = self._says is not None
+        frame = "%s 1*%s%s%s" % ("44" if self.tall else "38", " %d" % (SAY_H + (WORD_H if j.words else 0)) if up else "",
+                                 " %d" % KEYS_H if j.keys else "", " 50" if self.tall else "")
+        self._ver += self._says != self._said or up and says[0] in ("free", "card", "asked")
+        self._said = self._says
+        vals = [self._puts, ("frame", frame), ("says", up), ("say", self._ver), ("keyed", j.keys), ("hints", self._look[0]),
+                ("view", view), ("tab", j.tab), ("tall", self.tall), ("can_undo", can_u), ("can_redo", can_r),
+                ("words", j.words)]
+        if view == "rules":
+            vals += self._rules_vals(j)
+        elif view == "pick":
+            vals += self._pick_vals(j, p)
+        self.push(vals)
+        if self._due_focus is not None:
+            key, self._due_focus = self._due_focus, None
+            self.run("focus_to", key)
+
+    def _hinted(self):
+        """The target the hint's hand is on: the furthest step of its path
+        among what the page shows."""
+        j = self.junior
+        ts = [("tab", k) for k in TABS if k != j.tab] + [("undo", False)]
+        if j.pick is not None:
+            ts += self._choices(j, j.pick)[0]
+        elif j.tab == "rules":
+            pg = j._page()
+            ts += [("page", k) for k, _t in j.shown_pages()] + [("solid", pg)]
+            for i, st in enumerate(j.strips()):
+                ts += j._stops(j.program(), st, i)
+            ts.append(("rule", -1, -1))
+        got = j.hints.pointed([(t, t) for t in ts])
+        return got[0] if got is not None else None
+
+    def _buttons(self, j, th, can_u, can_r):
+        """The bar's and the sheet's pictures."""
+        hand = self._hand
+
+        def pic(name, live=True, plate=False):
+            def draw(cv, w, h):
+                if plate:
+                    cv.rrect(1, 1, w - 2, h - 2, 5, th["surface"])
+                j.pic(cv, name, (0, 0, w, h), th["ink"] if live else th["ink_dim"])
+            return draw
+
+        def handed(fn, t):
+            def draw(cv, w, h):
+                fn(cv, w, h)
+                if hand == t:
+                    self._point(cv, (0, 0, w, h))
+            return draw
+
+        for k in TABS:
+            self._put("tab_" + k, hand == ("tab", k),
+                      handed(pic(J._PIC_OF[k], plate=k == j.tab), ("tab", k)),
+                      "selection" if k == j.tab else "surface_alt")
+        self._put("undo", (can_u, hand == ("undo", False)), handed(pic("undo", can_u), ("undo", False)))
+        self._put("redo", can_r, pic("redo", can_r))
+        self._put("home", 0, pic("home"))
+        self._put("grow", 0, lambda cv, w, h: j._sprout(cv, (0, 0, w, h), max(2, min(w, h) // 10)))
+        self._put("play", 0, self._draw_play)
+        self._put("more", 0, self._draw_dots)
+        self._put("aa", j.words, lambda cv, w, h: _big_text(
+            cv, "Aa", w // 2 - 24, h // 2 - 12, 3, th["selection_ink"] if j.words else th["ink"]),
+            "selection" if j.words else "surface_alt")
+        self._put("moy", (j._hinted(), j.hints.mark), self._draw_moy)
+
+    def _draw_play(self, cv, w, h):
+        th = self.junior.th
+        cv.rrect(0, 0, w, h, 6, th.get("play", th["value"]))
+        d = min(w, h) // 3
+        x = w // 2 - d // 2
+        cv.tri(x, h // 2 - d, x, h // 2 + d, x + d + d // 2, h // 2, 0)
+
+    def _draw_dots(self, cv, w, h):
+        for k in (-7, 0, 7):
+            cv.circ(w // 2 + k, h // 2, 2, self.junior.th["ink"])
+
+    def _draw_moy(self, cv, w, h):
+        j = self.junior
+        th = j.th
+        S = min(24, h)
+        lit = j._hinted()
+        _icons.moy(cv, (2, (h - S) // 2, S, S), self.ws.icon_spec())
+        j._ask(cv, (w - 14, (h - 14) // 2, 12, 14), th["value"] if lit else th["ink_dim"], 2)
+
+    def _draw_bin(self, cv, w, h):
+        """The open picker's bin; a trigger's shows the rule it takes."""
+        j = self.junior
+        whole = j.bin_of() == 2
+        j.pic(cv, "trash", (w - 36 if whole else 0, 0, 36 if whole else w, h), j.th["danger"])
+        if whole:
+            i = j.pick["strip"]
+            st = j.strips()[i]
+            x, d = 2, min(h, 28)
+            for n, (t, _w) in enumerate(self._row_of(j, "r%d" % i)):
+                if t[0] == "add" or x + d > w - 40:
+                    break
+                self._tile(cv, j, t, (x, (h - d) // 2, d, d), st)
+                if n == 0:
+                    self._arrow(cv, x + d + 3, h // 2, j.th["ink_dim"])
+                x += d + (16 if n == 0 else 4)
+
+    # -- the strips: Junior's tiles in a row ------------------------------------------
+
+    def _rules_vals(self, j):
+        pg = j._page()
+        mv = self._moved(j)
+        k = j.kinds()
+        thing = pg != R.LEVEL and pg != j.hero() and k.tile_of(pg) is not None
+        if thing:
+            on = k.solid(pg)
+            self._put("solid", (pg, on, self._hand == ("solid", pg)), lambda cv, w, h: self._solid_pic(cv, w, h, pg, on), "surface")
+        ids = ["r%d" % i for i in range(len(j.strips()))] + ["new"]
+        if pg == R.LEVEL:
+            ids.insert(0, "count")
+        who = "1* " + ("66 " if thing else "") + ("" if self.tall else "46")
+        return [("who", mv), ("who_w", who), ("strip_h", self.T + 8 + GAP + (12 if j.words else 0) + (4 if self.tall else 0)), ("solid", thing), ("solid_on", thing and k.solid(pg)),
+                ("strips", [(("id", i), ("ver", mv)) for i in ids])]
+
+    def _moved(self, j):
+        """A number that moves with whatever the strips draw."""
+        self._column(j)
+        sig = (self._look, j._page(), j.edits, self._hand,
+               j.keys, tuple(self._pan.items()), tuple(self._at.items()), self._focus())
+        if sig != self._sig:
+            self._sig = sig
+            self._ver += 1
+        return self._ver
+
+    def _column(self, j):
+        """The keys come to another strip on its tile nearest across from the
+        one they left."""
+        rid, was = self._focus(), self._on
+        self._on = rid
+        if rid is None or was is None or rid == was:
+            return
+        old, new = [self._laid(j, k, self._width(k))[0] for k in (was, rid)]
+        if old and new:
+            _t, x, w = old[min(self._at.get(was, 0), len(old) - 1)]
+            x += w // 2
+            self._at[rid] = min(range(len(new)), key=lambda k: max(new[k][1] - x, x - new[k][1] - new[k][2], 0))
+
+    def _focus(self):
+        """The strip the keys are on, by id, or None."""
+        pg = self.page
+        key = pg._focus_key() if pg is not None and self.junior.keys else ""
+        return key.split("/")[0] if key == "who" or key.endswith("/strip") else None
+
+    def _row_of(self, j, rid):
+        """Strip `rid`'s stops: [(target, its width)]."""
+        if rid == "who":
+            return [(("page", k), self.T) for k, _t in j.shown_pages()]
+        if rid == "new":
+            return [(("rule", -1, -1), self.cw - 2 * GAP - 8)]
+        if rid == "count":
+            out = []
+            for c in R.counters(j.program()):
+                out += [(("counter", c["p"]["var"]), self.T), (("chow", c["p"]["var"]), 56)]
+            return out + [(("cnew",), self.T)]
+        i = int(rid[1:])
+        ss = j.strips()
+        return [(t, self.T) for t in j._stops(j.program(), ss[i], i)] if i < len(ss) else []
+
+    def _laid(self, j, rid, w):
+        """Strip `rid` laid out in `w`: its stops [(target, x, w)] as slid,
+        where its sliding part starts and how far it can slide. A rule's
+        trigger stands and its actions slide past it."""
+        row = self._row_of(j, rid)
+        rule = rid[0] == "r"
+        words = self.junior.words and rid != "who"
+        g = 28 if words else GAP
+        x = 0 if rid == "who" else 16 if words else 2 * GAP
+        out = []
+        x0 = x
+        end = w - (0 if rid == "who" else 2 * GAP)
+        if rule and row:
+            t, tw = row[0]
+            out.append((t, x, tw))
+            x0 = x = x + tw + (28 if words else 20)
+            row = row[1:]
+        total = sum([tw + g for _t, tw in row]) - g if row else 0
+        most = max(0, total - (end - x0))
+        pan = self._pan[rid] = max(0, min(most, self._pan.get(rid, 0)))
+        x -= pan
+        for t, tw in row:
+            out.append((t, x, tw))
+            x += tw + g
+        return out, x0, most
+
+    def draw_strip(self, cv, x, y, w, h, rid, _ver):
+        """Strip `rid` in its canvas's rect (a frame's own clip in force)."""
+        j = self.junior
+        th = j.th
+        row, x0, most = self._laid(j, rid, w)
+        if not row:
+            return
+        who = rid == "who"
+        top = y + ((h - self.T) // 2 if who else 0)
+        if not who:
+            hh = h - GAP
+            if rid == "new":
+                j._dashed(cv, (x + GAP, y, w - 2 * GAP, hh), th["border"], 1)
+            else:
+                cv.rrect(x + GAP, y, w - 2 * GAP, hh, 8, th["surface"], th["border"], 1)
+            top = y + (hh - self.T - (WORD_H if j.words else 0)) // 2
+        at = min(self._at.get(rid, 0), len(row) - 1) if self._focus() == rid else -1
+        st = None
+        if rid[0] == "r":
+            st = j.strips()[int(rid[1:])]
+            self._arrow(cv, x + row[0][1] + self.T + (9 if j.words else 5), top + self.T // 2, th["ink_dim"])
+        ring = None
+        clip = (cv._clip_x0 - cv._ox, cv._clip_y0 - cv._oy,
+                cv._clip_x1 - cv._clip_x0, cv._clip_y1 - cv._clip_y0)
+        for n, (t, tx, tw) in enumerate(row):
+            r = (x + tx, top, tw, self.T)
+            if tx + tw <= x0 and (n or st is None) or tx >= w:
+                continue
+            if most and (n or st is None):
+                cv.clip(max(clip[0], x + x0 - 2), clip[1], clip[2] - x0 + 2, clip[3])
+            self._tile(cv, j, t, r, st)
+            if t == self._hand:
+                self._point(cv, r if t[0] != "rule" else (r[0] + 60, r[1], 40, r[3]))
+            if n == at:
+                ring = r
+            if most:
+                cv.clip(*clip)
+        if most:
+            v = w - x0 - 2 * GAP                    # how much of it shows, and where
+            tot = most + v
+            cv.rect(x + x0, y + h - GAP - 3, v, 2, th["border"])
+            cv.rect(x + x0 + v * self._pan[rid] // tot, y + h - GAP - 3, v * v // tot, 2, th["value"])
+        if ring is not None:
+            _ui.focus(cv, th, ring, "cell", ring=True)
+
+    def _tile(self, cv, j, t, r, st):
+        """Target `t`'s tile in `r`, of strip `st`."""
+        th = j.th
+        k = t[0]
+        x, y, w, h = r
+        if k == "page":
+            on = t[1] == j._page()
+            cv.rrect(x, y, w, h, 8, th["selection"] if on else th["surface_alt"],
+                     th["value"] if on else th["border"], 2 if on else 1)
+            if on:
+                cv.rrect(x + 4, y + 4, w - 8, h - 8, 5, th["surface"])
+            if t[1] == R.LEVEL:
+                j.mark(cv, "level", r, th["ink"])
+            else:
+                j._sprite(cv, t[1], x + (w - 24) // 2, y + (h - 24) // 2, 3)
+                if not j.kinds().placed(t[1]):
+                    j._dashed(cv, (x + 3, y + 3, w - 6, h - 6), th["ink"], 1)
+        elif k in ("add", "cnew"):
+            j._dashed(cv, r, th["border"], 1)
+            j.mark(cv, "plus", r, th["ink_dim"])
+        elif k == "rule":
+            f, e = j.tint(R.WHEN)
+            j.small(cv, "plus", (x + 8, y, 20, h), th["ink_dim"], 1)
+            cv.rrect(x + 34, y + h // 2 - 9, 18, 18, 4, f, e, 1)
+            self._arrow(cv, x + 58, y + h // 2, th["ink_dim"])
+        elif k == "grey":
+            j._grey(cv, th, t[1], r, 1)
+        elif k == "counter":
+            b = R.counter_of(j.program(), t[1])["p"]
+            cv.rrect(x, y, w, h, 8, th["surface_alt"], th["border"], 1)
+            j._tile_sprite(cv, b.get("pic", 0), x + (w - 16) // 2, y + 6, 2)
+            j._dots(cv, b.get("start", 0), x, y + h - 6, w, th["ink"], 1)
+            j._word(cv, th, r, t[1], 1)
+        elif k == "chow":
+            j._how(cv, th, R.counter_of(j.program(), t[1])["p"], r, 1)
+        elif t[2] < 0:
+            j._when(cv, th, st.when, r, 1, n=R.when_number(st.stmt))
+        else:
+            b = st.acts[t[2]]
+            j._act(cv, th, R.action_of(j.program(), b), b, r, 1)
+
+    @staticmethod
+    def _arrow(cv, x, y, ink):
+        """The arrow between a rule's tiles, 10 across, its middle at y."""
+        cv.rect(x, y, 9, 1, ink)
+        for k in (1, 2, 3):
+            cv.rect(x + 9 - k, y - k, 1, 2 * k + 1, ink)
+
+    def _point(self, cv, r):
+        """The hint's hand on what stands in `r`, at its right foot."""
+        j = self.junior
+        th = j.th
+        j.pics.roles(th, th["border"], th["surface"], th["value"])
+        j.pics.draw(j, cv, "hand", r[0] + max(r[2] // 2 - 4, r[2] - 22), r[1] + max(r[3] // 2 - 4, r[3] - 26), 24)
+
+    def _solid_pic(self, cv, w, h, tag, on):
+        """A thing's solid: Moy standing on it on Ground's firm edge, lit while on."""
+        j = self.junior
+        hero = j.hero()
+        if hero:
+            j._sprite(cv, hero, (w - 8) // 2, 0, 1)
+        j._sprite(cv, tag, (w - 16) // 2, 8, 2)
+        if on:
+            cv.rect((w - 16) // 2, 8, 16, 1, K.EDGE)
+        if self._hand == ("solid", tag):
+            self._point(cv, (0, 0, w, h))
+
+    def strip_keys(self, i, rid):
+        """Left and right walk strip `rid`'s tiles, A takes one."""
+        j = self.junior
+        self._column(j)
+        row, x0, most = self._laid(j, rid, self._width(rid))
+        if not row:
+            return False
+        at = min(self._at.get(rid, 0), len(row) - 1)
+        d = i.pressed("right") - i.pressed("left")
+        if d:
+            self._at[rid] = max(0, min(len(row) - 1, at + d))
+            self._seen(j, rid)
+            self.ws.mark_dirty()
+            return True
+        if i.pressed("a") or i.pressed("run"):
+            self.take(row[at][0])
+            return True
+        return False
+
+    def _seen(self, j, rid):
+        """Strip `rid` slid to show the tile the keys are on."""
+        row, x0, most = self._laid(j, rid, self._width(rid))
+        at = min(self._at.get(rid, 0), len(row) - 1)
+        if most and (at > 0 or rid[0] != "r"):
+            _t, x, w = row[at]
+            self._pan[rid] += min(0, x - x0) + max(0, x + w + 2 * GAP - self._width(rid))
+
+    def _width(self, rid):
+        r = self.rect_of("who") if rid == "who" else None
+        return r[2] if r is not None else self.cw
+
+    def strip_press(self, ev, rid=None):
+        """A finger on a strip: a tap takes its tile, a drag along it slides
+        it, a drag down or up is the list's (`CEngine.give_press`)."""
+        rid = rid or ev.row.id
+        if ev.kind == "down":
+            self._press = [rid, ev.x, ev.y, self._pan.get(rid, 0), False]
+            return
+        p = self._press
+        if p is None:
+            return
+        dx, dy = ev.x - p[1], ev.y - p[2]
+        if ev.kind == "drag":
+            if not p[4] and max(abs(dx), abs(dy)) >= J.DRAG:
+                if abs(dy) > abs(dx) and rid != "who":
+                    self._press = None
+                    self.page.give_press()
+                    return
+                p[4] = True
+            if p[4]:
+                self._pan[p[0]] = p[3] - dx
+                self.ws.mark_dirty()
+            return
+        self._press = None
+        if p[4] or ev.kind != "up":
+            return
+        for n, (t, x, w) in enumerate(self._laid(self.junior, p[0], self._width(p[0]))[0]):
+            if x - GAP // 2 <= ev.x < x + w + GAP // 2:
+                self._at[p[0]] = n
+                self.take(t)
+
+    # -- the picker --------------------------------------------------------------------
+
+    def _choices(self, j, p):
+        """The open picker's targets, and each one's group (a key's kind), or
+        None for a picker of one page."""
+        kind = p["kind"]
+        if kind in ("num", "cnum"):
+            return [("num", v) for v in range(p["lo"], p["hi"] + 1)], None
+        if kind == "cpic":
+            return [("cpicked", t) for t in j.counter_pictures()], None
+        if kind == "snd":
+            m = j.musicview()
+            return [("ready", k) for k in range(len(Mu.READY))] + [("clip", i) for i in m.clips()], None
+        keys = j.legal()
+        of = _when_group if j.picks_trigger() else _act_group
+        return [("pick", k) for k in keys], [of(k) for k in keys]
+
+    def _pick_vals(self, j, p):
+        ts, of = self._choices(j, p)
+        cur = self._current(j, p)
+        groups = []
+        for g in of or ():
+            if g not in groups:
+                groups.append(g)
+        groups.sort()
+        opened = p is not self._pick
+        at = None
+        if opened:                          # a picker just opened: on the hinted tile, else its own
+            self._pick = p
+            at = self._hand if self._hand in ts else cur
+            self.group = groups.index(of[ts.index(at)]) if of and at in ts else 0
+        n = self._n = len(groups) if len(groups) > 1 else 0
+        if n:
+            for k, g in enumerate(groups):
+                t = ts[of.index(g)]
+                self._put("group%d" % k, (t, k == self.group), self._group_face(j, t, k == self.group),
+                          "selection" if k == self.group else "surface_alt")
+            ts = [t for t, g in zip(ts, of) if g == groups[self.group]]
+        self._targets = ts
+        if opened:
+            self._due_focus = "p%d/take" % (ts.index(at) if at in ts else 0)
+        num = p["kind"] in ("num", "cnum")
+        if j.bin_of():
+            self._put("bin", (j.bin_of(), j.edits, p["strip"]), self._draw_bin, "danger_bg" if "danger_bg" in j.th else "surface_alt")
+        for k, t in enumerate(ts):
+            self._put("t%d" % k, (t, t == cur, t == self._hand, self._ver if t[0] == "clip" else 0),
+                      self._face(j, t, cur), "surface")
+        cells = ("1* " if num else "1* " * n) + ("" if self.tall or not j.bin_of() else "126" if j.bin_of() == 2 else "46")
+        return [("g%d" % k, k < n) for k in range(GROUPS)] + [("tiles", [(("id", "p%d" % k), ("word", j.word_of(t) if j.words and not num else ""),
+                            ("pic", ui.image.own("t%d" % k))) for k, t in enumerate(ts)]),
+                ("group", self.group), ("num", num), ("head", cells != ""), ("head_w", cells or "1*"),
+                ("fit", ("" if cells == "" else "46 " if self.tall else "38 ") + "1* 42"),
+                ("has_bin", j.bin_of() > 0), ("big", self._ver),
+                ("cols", 6 if num else 4 if not self.tall or p["kind"] == "snd" else 3),
+                ("card_h", (72 if self.tall else 66) if num else 52 if p["kind"] == "snd"
+                 else 86 if self.tall else 62)]
+
+    @staticmethod
+    def _current(j, p):
+        """The open picker's tile as it stands, a target, or None."""
+        if "cur" in p:
+            return ("num", p["cur"]) if p["kind"] in ("num", "cnum") else ("clip", p["cur"])
+        if p["kind"] != "tile":
+            return None
+        st = j.strips()[p["strip"]]
+        return ("pick", st.when if p["tile"] < 0 else R.action_of(j.program(), st.acts[p["tile"]]))
+
+    def _group_face(self, j, t, on):
+        """A group's picture, its first tile's, framed while it is the open one."""
+        fn = self._face(j, t, None)
+
+        def draw(cv, w, h):
+            g = 3 if on else 0
+            fn(cv, w - 2 * g, h - 2 * g, g)
+        return draw
+
+    def _face(self, j, t, cur):
+        """The drawer of target `t`'s card, lit where it is `cur`."""
+        hand = t == self._hand
+
+        def draw(cv, w, h, g=0):
+            th = j.th
+            r = (g, g, w, h)
+            k = t[0]
+            if k == "pick":
+                if R.action_info(t[1]) is not None:
+                    j._act(cv, th, t[1], None, r, 1, words=False)
+                else:
+                    j._when(cv, th, t[1], r, 1, words=False)
+                if t == cur:
+                    cv.rrect(0, 0, w, h, 12, None, th["value"], 3)
+            elif k == "ready":
+                j.musicview().ready_face(cv, th, t[1], r, j.pick["cur"], 1)
+            elif k == "clip":
+                j.musicview().clip_face(cv, th, t[1], r, j.pick["cur"], 1)
+            else:
+                on = t == cur
+                cv.rrect(0, 0, w, h, 8, th["selection"] if on else th["surface_alt"],
+                         th["value"] if on else th["border"], 1)
+                if k == "num":
+                    j._dots(cv, t[1], 0, h // 2 - 2, w, th["selection_ink"] if on else j.tint(R.MOVE)[1], 1)
+                else:
+                    z = min(w, h) // 12
+                    j._tile_sprite(cv, t[1], (w - 8 * z) // 2, (h - 8 * z) // 2, z)
+            if hand:
+                self._point(cv, (0, 0, w, h))
+        return draw
+
+    def draw_say(self, cv, x, y, w, h):
+        """Moy's banner over the page's foot: Moy, and what its bubble shows."""
+        j = self.junior
+        if self._says is None:
+            return
+        cv.rrect(x + GAP, y, w - 2 * GAP, h - 2, 10, j.th["surface_alt"], j.th["value"], 2)
+        _icons.moy(cv, (x + 10, y + 9, 24, 24), self.ws.icon_spec())
+        j.strip = (x + 32, y, w - 40, h - 2)
+        j.say(cv, j.th, self._says, 0, 0, 1)
+        j.strip = None
+
+    def say_press(self, ev):
+        if ev.kind == "up":
+            self.shut()
+
+    def shut(self):
+        """The banner closed: a hint as the big bubble's x, any other until
+        Moy says another."""
+        self._shut = self._says
+        if self._says is not None and self._says[0] == "hint":
+            self.junior.hints.dismiss()
+        self.junior.hints.card = False
+        self.ws.mark_dirty()
+
+    def draw_keys(self, cv, x, y, w, h):
+        """The keys' strip, as the big Junior's (`_key_hints`)."""
+        j = self.junior
+        items = ("confirm", "Pick", "back", "Close" if self.sheet_ or j.pick is not None else "Back", "more", "Moy")
+        _ui.hints(cv, j.th, (x, y, w, h), items, True, answer=False)
+
+    def draw_big(self, cv, x, y, w, h, _ver):
+        """The number picker's head: the tile it sets and its number, big."""
+        j = self.junior
+        p = j.pick
+        th = j.th
+        if p is None or "hi" not in p:
+            return
+        t = ("counter", p["var"]) if p["kind"] == "cnum" else ("tile", p["strip"], p["tile"])
+        self._tile(cv, j, t, (x + 2, y + 1, self.T, self.T), None if p["kind"] == "cnum" else j.strips()[p["strip"]])
+        cv.rrect(x + self.T + 8, y + 1, 56, self.T, 8, th["selection"])
+        text = str(p["cur"])
+        _big_text(cv, text, x + self.T + 36 - 12 * len(text), y + 7, 3, th["selection_ink"])
+
+    def draw_grow(self, cv, x, y, w, h):
+        """Grow's question: Junior's sprout, then the grown-ups' code."""
+        j = self.junior
+        th = j.th
+        my = y + h // 2
+        j._sprout(cv, (x + w // 4 - 32, my - 32, 64, 64), 6)
+        j.mark(cv, "then", (x + w // 2 - 24, my - 24, 48, 48), th["ink_dim"])
+        j.small(cv, "code", (x + w * 3 // 4 - 32, my - 32, 64, 64), th["ink"], 3)
+
+    # -- what the page asks for ----------------------------------------------------------
+
+    def take(self, t):
+        """Target `t` taken, as a tap on Junior's own page takes it."""
+        j = self.junior
+        was = j.pick
+        self.sheet_ = None
+        if was is None:
+            j._home = t
+        if t[0] == "moy":
+            self._shut = None
+        j.tap(t)
+        if t[0] == "moy":
+            self._sync()
+            if self._hand is not None and j.pick is None:
+                self._go(self._hand)
+        elif was is not None and j.pick is None:
+            self._go(j._home)
+        self.ws.mark_dirty()
+
+    def _go(self, t):
+        """The keys, and the list with them, on target `t`'s stop: where a
+        picker was opened from, or where the hint's hand points."""
+        j = self.junior
+        self.ws.mark_dirty()
+        self._pick = None
+        if t is not None and t[0] in ("tab", "undo"):
+            self._due_focus = "tab_" + t[1] if t[0] == "tab" else "undo"
+            return
+        rid = "who" if t is None else "count" if t[0] in ("counter", "chow", "cnew") else \
+            "new" if t[0] == "rule" else "r%d" % t[1] if t[0] in ("tile", "add") else "who"
+        ts = [q[0] for q in self._row_of(j, rid)]
+        self._at[rid] = ts.index(t) if t in ts else 0
+        self._seen(j, rid)
+        self._due_focus = rid if rid == "who" else rid + "/strip"
+
+    def picked(self, pid):
+        self.take(self._targets[int(pid[1:])])
+
+    def group_to(self, k):
+        self.group = k
+        self.ws.mark_dirty()
+
+    def solid(self):
+        self.take(("solid", self.junior._page()))
+
+    def words(self):
+        self.junior.words = not self.junior.words
+        self.ws.mark_dirty()
+
+    def sheet(self, name):
+        self.junior.pick = None
+        self._due_focus = {"more": "sheet_play", "grow": "grow_no", None: "more"}[name]
+        self.sheet_ = name
+        self.ws.mark_dirty()
+
+    def grow(self):
+        self.sheet_ = None
+        self.ws.editor_app.grow_junior()
+
+    def leave(self):
+        self.sheet_ = None
+        self.ws.home.go_home()
+
+    def focus_first(self):
+        ui.focus("who")
+
+    # -- the keys ------------------------------------------------------------------------
+
+    def back(self):
+        """B: the sheet or the picker closes, else the keys go up, to whose
+        rules and then to the tabs. It never leaves Junior."""
+        j = self.junior
+        if self.sheet_ is not None:
+            self.sheet(None)
+        elif j.pick is not None:
+            j.pick = None
+            self._go(j._home)
+        else:
+            self.run("focus_to", "tab_" + j.tab if self._focus() in ("who", None) else "who")
+        self.ws.mark_dirty()
+        return True
+
+    def step_tab(self, d):
+        """Q and E, a pad's shoulders: the open picker's groups, else the tabs."""
+        j = self.junior
+        if j.pick is not None:
+            if self._n:
+                self.group_to((self.group + d) % self._n)
+            return True
+        self.sheet_ = None
+        return j.step_tab(d)
+
+    def at_top(self):
+        return False                        # no bar over it
+
+    def handle_input(self, i):
+        j = self.junior_view()
+        ch = getattr(i, "typed", 0) | 0x20
+        if i.pressed("y") or ch == 0x6D:            # M: Moy
+            j.keys = True
+            self.take(("moy",))
+        elif ch == 0x7A:                            # Z
+            if s.can_undo:
+                self.take(("undo", False))
+        elif ch == 0x70:                            # P
+            self.take(("play",))
+        elif i.pressed("b") or i.pressed("stop"):
+            j.keys = True
+            self.back()
+        else:
+            if i.any_pressed() and not j.keys:
+                j.keys = True
+                self.ws.mark_dirty()
+            self._page().keys(i)
+        return True
+
+    def handle_pointer(self, px, py, click):
+        if click:
+            j = self.junior_view()
+            j.keys = False
+            j.hints.card = False
+        PageHost.handle_pointer(self, px, py, click)
+        return True
+
+
+def _act_group(k):
+    return _KINDS.index(R.action_info(k)[0])
+
+
+_KINDS = (R.MOVE, R.SOUND, R.LOOK, R.WORLD, R.TIME)
+
+
+def _when_group(k):
+    """A trigger's group: the keys, the bumps, the world's."""
+    kind = k.split(":")[0]
+    return 0 if kind in ("held", "press") else 1 if kind in ("bump", "touch", "ground") else 2

@@ -140,6 +140,10 @@ def _build_cards_layer(ws):
     return _lazy_module("cards_layer").CardsLayer(ws, NAMES, _err_text)
 
 
+def _build_junior_layer(ws):
+    return _lazy_module("junior_small").Small(ws, NAMES)
+
+
 def _build_code_layer(ws):
     return _lazy_module("code_layer").CodeLayer(ws, NAMES)
 
@@ -618,9 +622,10 @@ class Workstation:
     # code error stay on ws) and the task manager (tasks_ui.py, registered as
     # an app when it is built).
     cards_layer = _first_use("cards_layer", _build_cards_layer)
+    junior_layer = _first_use("junior_layer", _build_junior_layer)     # Editor Junior on a handheld
     code_layer = _first_use("code_layer", _build_code_layer)
     tasks_layer = _first_use("tasks_layer", _build_tasks_layer)
-    _cards_layer = _code_layer = _tasks_layer = None
+    _cards_layer = _code_layer = _tasks_layer = _junior_layer = None
     TASKS = "tasks"                 # the task manager's kind (tasks_ui.TasksLayer.id)
     # The Settings app (#28/#39/#53, settings_layer.py): the aggregator screen,
     # owning NO config -- it reads ws state and dispatches every mutation to
@@ -1435,6 +1440,8 @@ class Workstation:
         desk = self.editor_desk
         if desk is not None and desk.active():
             return desk
+        if self.editor_app.junior and self.cart is not None:
+            return self.junior_layer
         return self.layer_of(self.menu_view) or self.cards_layer
 
     @property
@@ -1454,7 +1461,7 @@ class Workstation:
     # The Editor's parts `release_editor` lets go: built at their first use
     # again on the next visit.
     EDITOR_PARTS = ("block_ui", "map_ui", "scene_ui", "music_ui", "paint_layer",
-                    "cards_layer", "code_layer")
+                    "cards_layer", "code_layer", "junior_layer")
 
     def release_editor(self):
         """The Editor was left with its workspace (`Home.go_home`): its parts
@@ -1948,7 +1955,7 @@ class Workstation:
         # The step-3 responsive editors (#39): each converted layer owns its layout;
         # an editor surface not built yet takes the live one when it is.
         for _lyr in ("block_ui", "paint_layer", "map_ui", "scene_ui", "music_ui",
-                     "cards_layer"):
+                     "cards_layer", "junior_layer"):
             _obj = self.built(_lyr)
             if _obj is not None:
                 _obj.relayout(w, h, fs, cs)

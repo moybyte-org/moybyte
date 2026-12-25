@@ -351,10 +351,9 @@ class Home:
 
     def new_cart_and_edit(self, grid=None):
         """The "+ New" card: what to make, as one picker hung from the card
-        (`NEW_ROWS`: a Junior game where Editor Junior is, a Python game, a
-        Lua game; owner, 2026-11-30), each row `new_kind`. The kids desk
-        asks nothing: its new game is a Junior one (owner, 2026-12-04), which
-        a handheld opens in the full Editor's Blocks tab."""
+        (`NEW_ROWS`: a Junior game, a Python game, a Lua game; owner,
+        2026-11-30), each row `new_kind`. The kids desk asks nothing: its
+        new game is a Junior one (owner, 2026-12-04)."""
         ws = self.ws
         grid = grid or ws.launcher
         if ws.kids_desk:
@@ -362,8 +361,7 @@ class Home:
             return
         rows = [("header", "NEW", None, "", "New")]
         for kind, label, icon, text in NEW_ROWS:
-            if kind != "junior" or self.junior_here():
-                rows.append(("item", label, self._new_kind_act(kind, grid), icon, text))
+            rows.append(("item", label, self._new_kind_act(kind, grid), icon, text))
         layer = ws.projects_layer if grid is ws.projects_grid else ws.launcher_layer
         ws.menu_ui.open_for(layer, rows, layer.card_point())
 
@@ -483,9 +481,9 @@ class Home:
                 return c
         return None
 
-    def junior_here(self):
-        """Whether the Editor opens a cart in Editor Junior here: on the
-        desk's metrics (`EditorApp._junior_takes`)."""
+    def junior_beside(self):
+        """Whether Editor Junior shows the game beside its pages here: on the
+        desk's metrics. A handheld's has a page or the game."""
         return _lb.metric_class() == _lb.DESK
 
     def shown_apps(self, carts):

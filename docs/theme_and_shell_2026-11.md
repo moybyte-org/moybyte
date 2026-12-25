@@ -2476,8 +2476,8 @@ round them (design review R5-10, F6-04).
 
 **New is one picker** (owner, 2026-11-30). A tap on "+ New" (or its NEW)
 hangs a menu from the card, as a long press hangs the card's own verbs
-(`Home.new_cart_and_edit`, `NEW_ROWS`): a Junior game where Editor Junior is
-(`Home.junior_here`), a Python game, a Lua game. The row makes that game
+(`Home.new_cart_and_edit`, `NEW_ROWS`): a Junior game, a Python game, a Lua
+game. The row makes that game
 (`moy_catalogue.new`: Junior's empty game, `moy_carts.NEW_TEMPLATE`, or
 the same game in Lua, `NEW_LUA_SRC`) and opens it in the Editor. The level
 lives in the cart (`"editor": "junior"`), so the picker only picks the start.

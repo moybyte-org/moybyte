@@ -365,13 +365,6 @@ def _acts(ws, page, i):
     return [R.action_of(prog, a) for a in R.strips(prog, page)[i].acts]
 
 
-def test_a_handheld_opens_the_junior_cart_in_the_full_editor(tmp_path):
-    ws = host_app.build_workstation(str(tmp_path / "carts"))
-    cart = [c for c in ws.carts.all if c.get("title") == "Moy's Jump"][0]
-    ws.open_in_editor(cart)
-    assert not ws.editor_app.junior and not ws.editor_app.junior_for()
-
-
 def test_a_strips_plus_picks_an_action_saved_and_the_level_restarted(junior):
     ws, drv = junior
     j = _j(ws)
