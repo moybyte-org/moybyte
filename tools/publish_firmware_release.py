@@ -311,6 +311,14 @@ def refuse_dev(stamp, board):
                                  "built for its channel" % board)
 
 
+def refuse_bench(stamp, board):
+    """A PageError when `stamp` (read_stamp's) is a bench image's: it trusts
+    keys that lie on one machine (tools/bench_keys.py)."""
+    if stamp.get("bench"):
+        raise web_pack.PageError("%s: its image trusts the bench keys ($MOYBYTE_BENCH_KEYS at "
+                                 "build); it is never published" % board)
+
+
 def refuse_commit(stamp, board, commit):
     """A PageError unless `stamp` (read_stamp's) says its image was built
     from `commit` (a full sha) with no tracked file changed on top: build.sh
@@ -447,6 +455,7 @@ def stage_ota(tag, channel, artifacts, workdir, board="tdeck",
 
     stamp = read_stamp(artifacts, board)
     refuse_dev(stamp, board)
+    refuse_bench(stamp, board)
     baked = stamp.get("channel")
     if baked and baked != channel:
         # The image says one thing and the publisher another: trust the image

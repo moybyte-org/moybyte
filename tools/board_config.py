@@ -1301,27 +1301,20 @@ def code_floor_kib(board_dir):
 # The public half of the key a Lua extent's signature verifies under
 # (native/moy_store/moy_code.c, MOY_CODE_LUA_PUB): the release key's
 # (tools/lua_sign.py's PUBLIC_KEY), which every image the build stages is
-# built with, or 64 hex digits in this variable in its place (a test key).
-LUA_PUB_ENV = "MOYBYTE_CODE_LUA_PUB"
+# built with. A bench image trusts the bench keys beside it and the OTA keys
+# (tools/bench_keys.py).
+def _signing_tools():
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import bench_keys
+    import lua_sign
+    return lua_sign, bench_keys
 
 
-def lua_pub_define(env=os.environ):
-    """MOY_CODE_LUA_PUB's value (its 32 bytes, comma-separated): the key
-    $MOYBYTE_CODE_LUA_PUB names, else the release key's."""
-    got = env.get(LUA_PUB_ENV, "").strip()
-    if not got:
-        here = os.path.dirname(os.path.abspath(__file__))
-        if here not in sys.path:
-            sys.path.insert(0, here)
-        import lua_sign
-        got = lua_sign.PUBLIC_KEY
-    try:
-        key = bytes.fromhex(got)
-    except ValueError:
-        key = b""
-    if len(key) != 32:
-        raise ValueError("$%s must be an Ed25519 public key: 64 hex digits" % LUA_PUB_ENV)
-    return ",".join("0x%02x" % b for b in key)
+def lua_pub_define():
+    """MOY_CODE_LUA_PUB's value: the release key's 32 bytes, comma-separated."""
+    return ",".join("0x%02x" % b for b in bytes.fromhex(_signing_tools()[0].PUBLIC_KEY))
 
 
 def code_area(board_dir):
@@ -1515,9 +1508,8 @@ def stage_native(board_dir, root=ROOT, quiet=False):
         # A unit that probes for the VM's headers fails where they are
         # missing (native/moy_app/moy_app_lua.c).
         lines.append("target_compile_definitions(usermod INTERFACE MOY_HAS_LUA=1)")
-    pub = lua_pub_define()
-    if pub is not None:
-        lines.append('target_compile_definitions(usermod INTERFACE "MOY_CODE_LUA_PUB=%s")' % pub)
+    for define, v in [("MOY_CODE_LUA_PUB", lua_pub_define())] + _signing_tools()[1].defines():
+        lines.append('target_compile_definitions(usermod INTERFACE "%s=%s")' % (define, v))
     spec = lease_spec(board_dir)
     if spec is not None:
         lines.append('target_compile_definitions(usermod INTERFACE "MOY_LEASE_ROWS=\\"%s\\"")'

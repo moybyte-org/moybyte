@@ -673,8 +673,8 @@ module itself is only hashed; the AOT loader first reads a byte of a
 module that verified or that the consent admits unsigned
 (`tools/wasm_fuzz.py`'s `aot_*` targets fuzz both sides of that line).
 `tools/wasm_module.py` signs every module it builds with the OTA
-signing key (`$MOYBYTE_OTA_SIGNING_KEY`, else the file `make ota-keygen`
-writes) and its `verify` IS the board's call, through the host's binding
+signing key where one is named (`$MOYBYTE_OTA_SIGNING_KEY` or `--key`;
+there is no default) and its `verify` IS the board's call, through the host's binding
 (`runtime/host/net_binding.py`; `--consented` answers for a cart granted
 `full_access`); `--unsigned` builds a module with no signature, and so does
 `tools/wasm_cart.py --unsigned` for a whole cart.
@@ -993,8 +993,9 @@ console's task until the loop returns.
   consent -- the interpreter and its `slow.unsigned` notice without `full_access`,
   native and no notice with it, a tampered one still refused either way. The suites build the
   modules with the pinned compilers (`python3 tools/wasm_module.py
-  compilers`), sign them with the OTA signing key (a suite without it skips
-  the wasm checks, saying why), and push them into the board's store: the
+  compilers`), sign them where the run names the OTA signing key (without it
+  they are unsigned and ask for `full_access`, and only a check about a
+  signature or a place in the code area skips), and push them into the board's store: the
   phase-1 modules under `wasm_hello/`, which is not a `.moy` folder and never
   lists as a cart, and the fixture carts as `wasm_hello.moy`, `wasm_blit.moy`,
   `wasm_par.moy`, `wasm_huge.moy` and `wasm_readdir.moy`.

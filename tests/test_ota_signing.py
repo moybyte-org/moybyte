@@ -486,8 +486,8 @@ def test_the_default_url_carries_the_board(device):
 
 def test_one_key_reader_for_both_signing_tools(tmp_path, monkeypatch):
     """tools/key_source.py reads the OTA key and the Lua key alike: the PEM
-    as text or bytes, a path to it, the default file last, and a path that
-    does not read exits naming the path, the same from either tool."""
+    as text or bytes, a path to it, and a path that does not read exits
+    naming the path, the same from either tool."""
     import key_source
     import lua_sign
     pem = "-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----\n"
@@ -500,8 +500,7 @@ def test_one_key_reader_for_both_signing_tools(tmp_path, monkeypatch):
     assert ota_sign.read_key(str(path)) == pem.encode()
     monkeypatch.setenv(ota_sign.ENV_KEY, str(path))
     assert ota_sign.read_key() == pem.encode()
-    assert key_source.read(None, "MOYBYTE_NO_SUCH_KEY_VAR", str(path)) == pem.encode()
-    assert key_source.read(None, "MOYBYTE_NO_SUCH_KEY_VAR", str(tmp_path / "none")) is None
+    assert key_source.read(None, "MOYBYTE_NO_SUCH_KEY_VAR") is None
     gone = str(tmp_path / "gone.pem")
     for read in (ota_sign.read_key, lua_sign.signing_key):
         with pytest.raises(SystemExit) as exc:

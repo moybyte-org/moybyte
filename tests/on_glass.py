@@ -24,6 +24,7 @@ what a check reaches but does not own.
 
 import contextlib
 import hashlib
+import json
 import os
 import sys
 import time
@@ -70,6 +71,7 @@ def session(port, board_dir):
         else:
             b.reset()                  # verifies identity once the desk is up
         at_the_start(b)
+        signing_ready(b, board_dir)
         import push_cart
         b.store_id = push_cart.store_id(b)
         before = b.store_before = take_store(b)
@@ -137,6 +139,57 @@ def _first_frame(board):
     while time.monotonic() < end and not board.pyval(
             "ws.frame_state.frames_drawn", timeout=5.0):
         board.drain(0.5)
+
+
+BENCH_IMAGE = "getattr(__import__('_ota_build'), 'BENCH', False)"
+# A Lua cart's (path, version) by its title, and the bytes and signature of the
+# chunk in its folder (None: none there).
+LUA_SEED = "[(c['path'], c.get('version') or 0) for c in ws.carts.all if c['title'] == %r]"
+LUA_CHUNK = ("ws.with_sd(lambda: (lambda o, d, n: (o.stat(d + '/' + n)[6], (lambda f: "
+             "(f.seek(-64, 2), f.read(), f.close())[1])(open(d + '/' + n, 'rb'))) "
+             "if n in o.listdir(d) else None)(__import__('os'), %r, %r))")
+
+
+def signing_ready(b, board_dir):
+    """What this run signs with, against the board: with the bench keys named,
+    its image must trust them (built with them named too); and each Lua cart
+    of the image's seed on its store holds its chunk under a key this run's
+    image trusts, pushed where it does not. A seed at a version the store has
+    is never written again, so a store first seeded by an image with other
+    keys, or none, runs that cart from RAM until its next version."""
+    import tempfile
+    import push_cart as pc
+    from tools import bench_keys, board_config, lua_sign
+    import gen_device_carts as gen
+    if os.environ.get(bench_keys.ENV) and not b.pyval(BENCH_IMAGE, timeout=10, strict=True):
+        raise RuntimeError("$%s is named and this board's image was built without it: "
+                           "build and flash it with the keys named" % bench_keys.ENV)
+    key = lua_sign.signing_key()
+    if key is None or not board_config.code_area(board_dir):
+        return
+    trusted = {lua_sign.PUBLIC_KEY, lua_sign.public_hex(key)}
+    src = ROOT / "system_carts"
+    for folder, man in gen.read_manifests(str(src)):
+        base = src / (folder + ".moy")
+        if man.get("runtime") != "lua" or not gen.in_image(man):
+            continue
+        at = b.pyval(LUA_SEED % man["title"], timeout=20, strict=True)
+        if not at or int(at[0][1]) != int(man.get("version", 0)):
+            continue
+        for name, want in sorted(lua_sign.signed_chunks(str(base), key).items()):
+            had = b.pyval(LUA_CHUNK % (at[0][0], name), timeout=20, strict=True)
+            if had and had[0] == len(want) and lua_sign.holds(
+                    want[:-lua_sign.SIG_BYTES], had[1], trusted):
+                continue
+            with tempfile.TemporaryDirectory() as tmp:
+                local = os.path.join(tmp, name)
+                with open(local, "wb") as f:
+                    f.write(want)
+                pc.push_file_raw(b, local, at[0][0] + "/" + name,
+                                 pc.raw_link(b, board_config.load(board_dir)["serial"]))
+            b.pyval(RESCAN, timeout=60)
+            print("SIGNED: %s's %s was %s, and is this run's now"
+                  % (man["title"], name, "under another key" if had else "missing"))
 
 
 def at_the_start(board):
@@ -456,7 +509,6 @@ PAINTER_SCENES = (
 
 
 def _painter_src(text, metrics):
-    import json
     return json.dumps({"format": 2, "name": "painted", "metrics": metrics,
                        "surfaces": {"desk": {"rest": text}}}).encode()
 
@@ -1141,16 +1193,60 @@ def _wasm_chip(board_dir):
 _WASM_BUILT = {}
 
 
+NO_KEY = ("needs a module signed with a key its image trusts, and neither "
+          "$MOYBYTE_BENCH_KEYS nor $MOYBYTE_OTA_SIGNING_KEY names one "
+          "(.claude/rules/testing.md)")
+
+
+def key_named():
+    """Whether this run named the OTA signing key."""
+    from tools import wasm_module as wm
+    return wm.signing_key() is not None
+
+
 def wasm_signing_key():
-    """The OTA signing key a board's image trusts, or a skip: a module signed
-    with anything else is refused, so without it there is nothing to load."""
+    """The OTA signing key this run named, or a skip: for a check that is
+    about a signature, or about what only a signed module gets (its place in
+    the code area, and the speed a floor was pinned at). Every other check
+    builds with `wasm_build` and runs without one."""
     from tools import wasm_module as wm
     key = wm.signing_key()
     if key is None:
-        pytest.skip("no OTA signing key ($MOYBYTE_OTA_SIGNING_KEY or the file "
-                    "`make ota-keygen` writes): a board loads only modules "
-                    "signed with the key its image trusts")
+        pytest.skip(NO_KEY)
     return key
+
+
+def asks_full_access(folder):
+    """The cart folder's manifest asks for "full_access", the consent a
+    console runs an unsigned module under."""
+    path = os.path.join(folder, "manifest.json")
+    with open(path) as f:
+        man = json.load(f)
+    perms = man.setdefault("moybyte", {}).setdefault("permissions", [])
+    if "full_access" not in perms:
+        perms.append("full_access")
+    with open(path, "w") as f:
+        json.dump(man, f)
+
+
+def wasm_build(src, out, chips=()):
+    """A compiled cart built for a check that is about neither its signature
+    nor its place: signed where this run named the key, else unsigned, the
+    copy at `out` asking for the consent that admits it."""
+    from tools import wasm_cart
+    signed = key_named()
+    wasm_cart.build(str(src), str(out), chips=chips, signed=signed)
+    if chips and not signed:
+        asks_full_access(str(out))
+
+
+def native_opt(board, folder):
+    """Settings' switch for the native module of the dual cart pushed as
+    `folder`, on: what an unsigned one runs under where the console does not
+    confine it. The session gives the consent records back as it closes."""
+    assert board.pyval("len([ws.consent.opt(__import__('app_perms').app_id(c), 'full_access', True)"
+                       " for c in ws.carts.all if (c.get('path') or '').rstrip('/')"
+                       ".endswith('/' + %r)])" % folder, timeout=20, strict=True) == 1
 
 
 def wasm_tamper(path):
@@ -1175,11 +1271,13 @@ def wasm_modules(chip):
     compiled-code format version, other flags (the key saying so), another
     chip, no signature, and a signed module with one byte of its key changed
     -- plus an unsigned module keyed for another format, which the board
-    refuses by its key once the consent lets it past the signature."""
+    refuses by its key once the consent lets it past the signature. A run
+    that named no key has them unsigned, for `wasm_run`'s allow_unsigned, and
+    none of the two only a signature makes (otherchip, tampered)."""
     if chip not in _WASM_BUILT:
         import tempfile
         from tools import wasm_module as wm
-        key = wasm_signing_key()
+        key = wm.signing_key()
         out = tempfile.mkdtemp(prefix="moy_wasm_%s_" % chip)
         wasm = wm.hello_wasm()
         other = "esp32p4" if chip == "esp32s3" else "esp32s3"
@@ -1193,13 +1291,19 @@ def wasm_modules(chip):
                             ("unsigned_badformat", chip,
                              {"signed": False, "format": "0"}),
                             ("tampered", chip, {})):
+            if key is None and name in ("otherchip", "tampered"):
+                continue
             mods[name] = os.path.join(out, name + ".aot")
-            wm.build(wasm, c, mods[name], sign_with=key, **kw)
+            wm.build(wasm, c, mods[name], sign_with=key,
+                     **dict({"signed": key is not None}, **kw))
         mods["misaligned"] = os.path.join(out, "misaligned.aot")
-        wm.build(wm.misaligned_wasm(), chip, mods["misaligned"], sign_with=key)
+        wm.build(wm.misaligned_wasm(), chip, mods["misaligned"], sign_with=key,
+                 signed=key is not None)
         mods["conversions"] = os.path.join(out, "conversions.aot")
-        wm.build(wm.conversions_wasm(), chip, mods["conversions"], sign_with=key)
-        wasm_tamper(mods["tampered"])
+        wm.build(wm.conversions_wasm(), chip, mods["conversions"], sign_with=key,
+                 signed=key is not None)
+        if key is not None:
+            wasm_tamper(mods["tampered"])
         _WASM_BUILT[chip] = mods, hashlib.sha256(wasm).hexdigest()
     return _WASM_BUILT[chip]
 
@@ -1226,7 +1330,10 @@ def wasm_run(board, path, export, args=(), timeout=180.0, during=None, **kw):
     while the run's thread is live, before waiting for it. A run this leaves
     for any reason (a start reply that does not read `PY None`, a `during`
     or a poll that raised) is stopped and collected before the failure goes
-    on: a live run refuses the next test's start, and every one after it."""
+    on: a live run refuses the next test's start, and every one after it. The
+    module may be unsigned where this run named no key (`wasm_modules`),
+    unless `allow_unsigned` says."""
+    kw.setdefault("allow_unsigned", not key_named())
     extra = "".join(", %s=%r" % kv for kv in sorted(kw.items()))
     collected = False
     try:
@@ -1406,15 +1513,13 @@ def wasm_carts_push(board, board_dir):
     the store as `<name>.moy`, and rescan so the launcher lists them. Returns
     {name: title}."""
     import tempfile
-    from tools import wasm_cart
-    wasm_signing_key()
     chip = _wasm_chip(board_dir)
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
     tmp = tempfile.mkdtemp(prefix="moy_wasm_carts_")
     for name in WASM_CARTS:
         out = os.path.join(tmp, name + ".moy")
-        wasm_cart.build(str(ROOT / "tests" / "fixtures" / "wasm" / (name + ".moy")),
-                        out, chips=(chip,))
+        wasm_build(ROOT / "tests" / "fixtures" / "wasm" / (name + ".moy"),
+                   out, chips=(chip,))
         _push_folder(board, board_dir, out,
                      root.rstrip("/") + "/wasm_" + name + ".moy")
     board.pyval(RESCAN, timeout=60)
@@ -1437,10 +1542,7 @@ def wasm_app_push(board, board_dir):
     the same module with no permission (App Short Wasm), and App Shell Wasm,
     which imports a shell-served row, and App Tree Wasm, whose UI tree page
     the engine draws in the toolkit's widgets. Returns the carts root."""
-    import json
     import tempfile
-    from tools import wasm_cart
-    wasm_signing_key()
     chip = _wasm_chip(board_dir)
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     tmp = tempfile.mkdtemp(prefix="moy_wasm_app_")
@@ -1448,13 +1550,14 @@ def wasm_app_push(board, board_dir):
     for name, src in (("app_roles", "app_roles"), ("app_short", "app_roles"),
                       ("app_shell", "app_shell"), ("app_tree", "app_tree")):
         out = os.path.join(tmp, name + ".moy")
-        wasm_cart.build(str(fixtures / (src + ".moy")), out, chips=(chip,))
+        wasm_build(fixtures / (src + ".moy"), out, chips=(chip,))
         if name == "app_short":
             p = os.path.join(out, "manifest.json")
             with open(p) as f:
                 man = json.load(f)
             man["title"] = APP_SHORT[1]
-            man["moybyte"]["permissions"] = []
+            man["moybyte"]["permissions"] = [p for p in man["moybyte"]["permissions"]
+                                             if p == "full_access"]
             with open(p, "w") as f:
                 json.dump(man, f)
         _push_folder(board, board_dir, out, root + "/wasm_" + name + ".moy")
@@ -1550,11 +1653,12 @@ def jet_push(board, board_dir, **config):
     and rescan. Returns its title."""
     import tempfile
     from tools import jet_cart
-    wasm_signing_key()
     chip = _wasm_chip(board_dir)
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
     cart = jet_cart.build(tempfile.mkdtemp(prefix="moy_jet_"), chips=(chip,),
-                          config=config or None)
+                          config=config or None, signed=key_named())
+    if not key_named():
+        asks_full_access(cart)
     _push_folder(board, board_dir, cart, root.rstrip("/") + "/jet_teapot.moy")
     board.pyval(RESCAN, timeout=60)
     titles = board.pyval("[c['title'] for c in ws.carts.all]", timeout=20,
@@ -1711,7 +1815,6 @@ def doom_push(board, board_dir):
     import shutil
     import tempfile
     from tools import wasm_cart, wasm_module
-    key = wasm_signing_key()
     chip = _wasm_chip(board_dir)
     tmp = tempfile.mkdtemp(prefix="moy_doom_")
     local = os.path.join(tmp, "doom.moy")
@@ -1728,7 +1831,7 @@ def doom_push(board, board_dir):
         with open(module, "rb") as f:
             current = wasm_module.key_built(f.read(), wasm, chip)
     if not current:
-        wasm_module.build(wasm, chip, module, sign_with=key)
+        wasm_module.build(wasm, chip, module, sign_with=wasm_signing_key())
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
     dest = root.rstrip("/") + "/doom.moy"
     # A store without the room is the board's storage, not the cart's fault:
@@ -1791,14 +1894,11 @@ def stuck_carts_push(board, board_dir):
     """Both stuck fixtures into the store (the compiled one built for this
     board's chip), rescanned."""
     import tempfile
-    from tools import wasm_cart
-    wasm_signing_key()
     chip = _wasm_chip(board_dir)
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     tmp = tempfile.mkdtemp(prefix="moy_stuck_")
     out = os.path.join(tmp, "stuck.moy")
-    wasm_cart.build(str(ROOT / "tests" / "fixtures" / "wasm" / "stuck.moy"), out,
-                    chips=(chip,))
+    wasm_build(ROOT / "tests" / "fixtures" / "wasm" / "stuck.moy", out, chips=(chip,))
     _push_folder(board, board_dir, out, root + "/wasm_stuck.moy")
     _push_folder(board, board_dir, str(ROOT / "tests" / "fixtures" / "stuck_lua.moy"),
                  root + "/stuck_lua.moy")
@@ -1825,7 +1925,6 @@ CART_ERRORS = (
 def sram_grow_push(board, board_dir):
     """SRAM Grow into the store, and SRAM Grow Net beside it (the same cart
     with the multiplayer permission and its config's `net` set), rescanned."""
-    import json
     import shutil
     import tempfile
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
@@ -1874,18 +1973,15 @@ def a_cart_error_names_its_line(board, title, words, line):
 
 def lanes_carts_push(board, board_dir):
     """The four lanes carts into the store, rescanned."""
-    import json
     import shutil
     import tempfile
-    from tools import wasm_cart
-    wasm_signing_key()
     chip = _wasm_chip(board_dir)
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     tmp = tempfile.mkdtemp(prefix="moy_lanes_")
     for name in ("lanes", "lanes_runaway"):
         out = os.path.join(tmp, name + ".moy")
-        wasm_cart.build(str(ROOT / "tests" / "fixtures" / "wasm" / (name + ".moy")), out,
-                        chips=(chip,))
+        wasm_build(ROOT / "tests" / "fixtures" / "wasm" / (name + ".moy"), out,
+                   chips=(chip,))
         _push_folder(board, board_dir, out, root + "/wasm_%s.moy" % name)
         interp = os.path.join(tmp, name + "_interp.moy")
         shutil.copytree(out, interp, ignore=shutil.ignore_patterns("*.aot"))

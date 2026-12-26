@@ -105,8 +105,7 @@ chip changes.
   its service's first start without passing through the Python heap, with
   its image beside it (its functions whole), and run where it lies, where
   the text of Moy Mesh's scripts does not fit that heap. Every image is built with the release's Lua key
-  (`lua_sign.PUBLIC_KEY`, or `$MOYBYTE_CODE_LUA_PUB`:
-  `tools/board_config.py`'s `lua_pub_define`), and moybyte-org/carts'
+  (`lua_sign.PUBLIC_KEY`: `tools/board_config.py`'s `lua_pub_define`), and moybyte-org/carts'
   builds sign each script's chunk with it; a script with no chunk is read
   as its text.
 - **The browser console is not in its install** (owner, 2026-11-23): the

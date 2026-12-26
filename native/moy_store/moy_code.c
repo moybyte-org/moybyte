@@ -49,14 +49,19 @@ static uint32_t s_floor = MOY_CODE_FLOOR_KIB * 1024u;
 // key on the unix port (tests/test_code_area.py signs with its secret half).
 // An image with neither commits no Lua extent.
 #if defined(MOY_CODE_LUA_PUB)
-static const uint8_t s_lua_pub[32] = { MOY_CODE_LUA_PUB };
-#define LUA_KEY s_lua_pub
+static const uint8_t s_lua_pub[][32] = {
+    { MOY_CODE_LUA_PUB },
+    #ifdef MOY_CODE_LUA_BENCH_PUB
+    { MOY_CODE_LUA_BENCH_PUB },         // a bench image's own (tools/bench_keys.py)
+    #endif
+};
+#define LUA_KEYS s_lua_pub
 #elif defined(MOY_CODE_LUA_TEST_KEY)
-static const uint8_t s_lua_pub[32] = {
+static const uint8_t s_lua_pub[][32] = { {
     0xc4, 0x93, 0xa4, 0x85, 0xe0, 0x70, 0xca, 0x16, 0x17, 0x59, 0x38, 0x7c, 0x54, 0x02, 0xef, 0xbb,
     0xdf, 0xcd, 0xb8, 0x99, 0x5f, 0xfa, 0xe3, 0x28, 0xf6, 0x5e, 0xea, 0x2b, 0x3e, 0xea, 0x14, 0x39,
-};
-#define LUA_KEY s_lua_pub
+} };
+#define LUA_KEYS s_lua_pub
 #endif
 // The links' Ed25519 (native/moy_net/moy_crypto.h), where the image has them.
 #if __has_include("moy_crypto.h")
@@ -532,13 +537,18 @@ static int image_of(const area_t *a, uint32_t at, const uint32_t *after, int naf
 
 // Whether a written Lua payload's signature holds, read where it lies.
 static bool signed_ok(const area_t *a, uint32_t at, size_t n) {
-    #ifdef LUA_KEY
+    #ifdef LUA_KEYS
     if (moy_crypto_ed25519_verify == NULL || n <= MOY_CODE_SIG_N) {
         return false;
     }
     const uint8_t *p = at_map(a, at) + MOY_CODE_PAYLOAD;
-    return moy_crypto_ed25519_verify(LUA_KEY, sizeof(LUA_KEY), p, n - MOY_CODE_SIG_N,
-                                     p + n - MOY_CODE_SIG_N, MOY_CODE_SIG_N) == 1;
+    for (size_t i = 0; i < sizeof(LUA_KEYS) / sizeof(LUA_KEYS[0]); i++) {
+        if (moy_crypto_ed25519_verify(LUA_KEYS[i], sizeof(LUA_KEYS[i]), p, n - MOY_CODE_SIG_N,
+                                      p + n - MOY_CODE_SIG_N, MOY_CODE_SIG_N) == 1) {
+            return true;
+        }
+    }
+    return false;
     #else
     (void)a, (void)at, (void)n;
     return false;

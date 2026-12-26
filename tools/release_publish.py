@@ -26,8 +26,7 @@ In order, stopping at the first failure:
     5. the publish, signed by $MOYBYTE_OTA_SIGNING_KEY (tools/ota_sign.py)
 
 The official Lua carts' chunks are signed by the Lua signing key
-(tools/lua_sign.py: $MOYBYTE_LUA_SIGNING_KEY, else the file `make lua-keygen`
-wrote) in each image's seed and in the index; a run without it is refused.
+(tools/lua_sign.py: $MOYBYTE_LUA_SIGNING_KEY names it) in each image's seed and in the index; a run without it is refused.
 
 A build needs a worktree (the board pass refuses a main checkout worktrees
 hang off). The channel's stamp is a build fact: a beta's version is its build's epoch, its
@@ -35,6 +34,8 @@ commit's time (tools/esp32_build_lib.sh, moybyte_build_epoch).
 """
 
 import argparse
+import glob
+import json
 import os
 import shutil
 import subprocess
@@ -43,6 +44,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+import bench_keys  # noqa: E402
 import board_caps  # noqa: E402
 import board_config  # noqa: E402
 
@@ -54,6 +56,17 @@ def dist_dir(board_dir):
     """The folder a board's build writes its images to: its [flash] image's."""
     image = board_config.load(board_dir)["flash"]["image"]
     return os.path.join(ROOT, os.path.dirname(str(image)))
+
+
+def bench_images(root):
+    """The board folders of `root`'s dist/ whose image trusts the bench keys
+    (tools/bench_keys.py), by its ota_build.json's mark: never published."""
+    out = []
+    for path in sorted(glob.glob(os.path.join(root, "dist", "*", "ota_build.json"))):
+        with open(path, encoding="utf-8") as f:
+            if json.load(f).get("bench"):
+                out.append(os.path.basename(os.path.dirname(path)))
+    return out
 
 
 def collect(boards, out):
@@ -119,17 +132,22 @@ def main(argv=None):
             raise SystemExit("release_publish: %s -- nothing built or published" % why)
         args.commit = subprocess.run(["git", "-C", ROOT, "rev-parse", args.commit],
                                      capture_output=True, text=True).stdout.strip()
+    if os.environ.get(bench_keys.ENV):
+        raise SystemExit("release_publish: %s" % bench_keys.NAMED)
     import lua_sign
     if lua_sign.signing_key() is None and not args.dry_run:
-        raise SystemExit("release_publish: no Lua signing key ($%s or %s): the official "
-                         "Lua carts would ship unsigned -- nothing built or published"
-                         % (lua_sign.ENV_KEY, lua_sign.DEFAULT_KEY))
+        raise SystemExit("release_publish: %s: the official Lua carts would ship "
+                         "unsigned -- nothing built or published" % lua_sign.NO_KEY)
     py = sys.executable
     boards = board_caps.board_dirs()
     env = dict(os.environ, MOYBYTE_OTA_CHANNEL=args.channel, MOYBYTE_REQUIRE_WEB_BUNDLE="1")
     if not args.skip_build:
         run([py, os.path.join(ROOT, "tools", "board.py"), "pass", "--all", "--build-only"], env)
         run(["bash", C6_BUILD], env)
+    bench = bench_images(ROOT)
+    if bench:
+        raise SystemExit("release_publish: built with $%s, which no published image is: %s -- "
+                         "nothing published" % (bench_keys.ENV, ", ".join(bench)))
     for ota, board_dir in sorted(boards.items()):
         if os.path.isdir(dist_dir(board_dir)):
             run([py, os.path.join(ROOT, "tools", "store_image.py"), board_dir], env)

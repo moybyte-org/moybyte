@@ -626,13 +626,13 @@ def finish(out, chip, signed=True, sign_with=None):
 
 
 def sign(out, chip, sign_with=None):
-    """The unsigned module `out` signed in place, with `sign_with` or this
-    machine's key. Returns `out`."""
-    from tools import wasm_module
+    """The unsigned module `out` signed in place, with `sign_with` or the
+    key the environment names (wasm_module.signing_key). Returns `out`."""
+    from tools import ota_sign, wasm_module
     key = sign_with if sign_with is not None else wasm_module.signing_key()
     if key is None:
-        raise ToolError("no signing key (make ota-keygen, or $MOYBYTE_OTA_SIGNING_KEY); "
-                        "--unsigned builds without one")
+        raise ToolError(ota_sign.NO_KEY + ", or build --unsigned, a module a board "
+                        "runs only for a cart granted \"full_access\"")
     with open(out, "rb") as f:
         data = f.read()
     with open(out, "wb") as f:

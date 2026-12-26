@@ -65,11 +65,12 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
+import bench_keys  # noqa: E402
 import venv_guard  # noqa: E402
 import worktree  # noqa: E402
 
 KEY_ENV = "MOYBYTE_OTA_SIGNING_KEY"
-KEY_PATH = "~/.moybyte-ota-signing-key.pem"
+LUA_KEY_ENV = "MOYBYTE_LUA_SIGNING_KEY"
 SITE_TOOLS = ("cf", "node", "npx", "google-chrome", "make")
 
 
@@ -163,16 +164,27 @@ def check_dev_tree(dev):
         raise Refused("%s has local changes: moving it would drop them" % dev)
 
 
+def check_bench(tree):
+    """Refused where an image already built in `tree` trusts the bench keys."""
+    import release_publish
+    bad = release_publish.bench_images(tree)
+    if bad:
+        raise Refused("built with $%s, which no published image is: %s"
+                      % (bench_keys.ENV, ", ".join(bad)))
+
+
 def check_key(environ):
-    raw = environ.get(KEY_ENV, "")
-    export = "\n\n    export %s=%s\n" % (KEY_ENV, KEY_PATH)
-    if not raw:
-        raise Refused("$%s is not set: the manifests and the dev index are signed. "
-                      "Name the key (by convention %s) and run again:%s"
-                      % (KEY_ENV, KEY_PATH, export))
-    if "-----BEGIN" not in raw and not os.path.isfile(os.path.expanduser(raw)):
-        raise Refused("$%s names no file (%s); the key is by convention %s:%s"
-                      % (KEY_ENV, raw, KEY_PATH, export))
+    if environ.get(bench_keys.ENV):
+        raise Refused(bench_keys.NAMED)
+    for name, what in ((KEY_ENV, "the manifests and the dev index are"),
+                       (LUA_KEY_ENV, "the official Lua carts are")):
+        raw = environ.get(name, "")
+        if not raw:
+            raise Refused("$%s is not set: %s signed. Name the key in it (the release "
+                          "skill) and run again" % (name, what))
+        if "-----BEGIN" not in raw and not os.path.isfile(os.path.expanduser(raw)):
+            raise Refused("$%s names no file (%s): the release skill says how it is named"
+                          % (name, raw))
 
 
 def beta_commits(fetched):
@@ -240,6 +252,8 @@ def deploy(args):
     if not os.path.exists(venv_guard.python(tree)):
         raise Refused("%s has no .venv: make it with tools/worktree.py, which links "
                       "the main checkout's" % tree)
+    if args.skip_build:
+        check_bench(tree)
     if move_master:
         run(["git", "-C", master, "merge", "--ff-only", "-q", stable], master)
     print("== dev %s %s" % (sha[:9], git(tree, "log", "-1", "--format=%cs %s", sha)[:80]))

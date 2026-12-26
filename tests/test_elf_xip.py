@@ -13,7 +13,7 @@ import subprocess
 
 import pytest
 
-from tools import elf_cart, elf_xip, wasm_module
+from tools import elf_cart, elf_xip, ota_sign
 from unix_mp import require_unix_mp, runtime_tree
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -110,7 +110,7 @@ def test_the_start_fills_what_each_rewritten_instruction_reads(tmp_path):
     rewritten instruction, run against that block, yields the address its
     auipc's target has now (code at the module's bytes, rodata the same on a
     host, data in the block), and the data's pointers are moved alike."""
-    key = wasm_module.signing_key()
+    key = ota_sign.read_key()
     if key is None:
         pytest.skip("no OTA signing key: the unix port admits a module signed with it")
     exe = require_unix_mp(board_model=True, why="the code area's C")
@@ -201,7 +201,7 @@ def test_a_c_module_s_run_holds_its_extent_until_its_stop(tmp_path):
     eviction passes the extent over, and once the last one stops the extent
     is the cache eviction takes. An ELF extent was held until the reset, as
     Python's are, until 2026-12-11 (#320)."""
-    key = wasm_module.signing_key()
+    key = ota_sign.read_key()
     if key is None:
         pytest.skip("no OTA signing key: the unix port admits a module signed with it")
     exe = require_unix_mp(board_model=True, why="the code area's C")

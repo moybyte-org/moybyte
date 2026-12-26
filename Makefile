@@ -27,7 +27,7 @@ OTA_PORT ?= 8000
 # dir (the systemd host, tools/moybyte-ota.service) so the device pulls stable or beta.
 OTA_ROOT ?= $(HOME)/.moybyte-ota
 
-.PHONY: board-modules check-venv device-port firmware-build-guition-s3 firmware-build-guition-p4 firmware-flash-guition-p4 firmware-monitor-guition-p4 firmware-build-elecrow-p4 firmware-flash-elecrow-p4 firmware-monitor-elecrow-p4 firmware-build-zero firmware-build-c3-zero firmware-flash-c3-zero firmware-monitor-c3-zero firmware-build-cores3 firmware-flash-cores3 firmware-monitor-cores3 firmware-build-lilygo-micropython firmware-build-p4 firmware-build-tdeck-mainline firmware-flash-lilygo-micropython firmware-flash-lilygo-micropython-full firmware-flash-lilygo-micropython-full-erase firmware-flash-lilygo-micropython-no-reset firmware-flash-guition-s3 firmware-flash-p4 firmware-flash-tdeck-mainline firmware-flash-zero firmware-monitor-guition-s3 firmware-monitor-lilygo-micropython firmware-monitor-zero firmware-monitor-p4 firmware-monitor-tdeck-mainline firmware-run-lilygo-micropython ota-host ota-keygen lua-keygen ota-manifest ota-publish-stable ota-publish-unstable ota-serve ota-serve-install hooks preflight preflight-quick preflight-web publish-beta release setup readme-shots site site-firmware site-tiles sync-issues test vendor-jet vendor-jet-carts vendor-libmoy vendor-dash vendor-dropbear vendor-elf-loader vendor-mbedtls vendor-monocypher vendor-p8-import vendor-wamr vendor-advisories
+.PHONY: board-modules check-venv device-port firmware-build-guition-s3 firmware-build-guition-p4 firmware-flash-guition-p4 firmware-monitor-guition-p4 firmware-build-elecrow-p4 firmware-flash-elecrow-p4 firmware-monitor-elecrow-p4 firmware-build-zero firmware-build-c3-zero firmware-flash-c3-zero firmware-monitor-c3-zero firmware-build-cores3 firmware-flash-cores3 firmware-monitor-cores3 firmware-build-lilygo-micropython firmware-build-p4 firmware-build-tdeck-mainline firmware-flash-lilygo-micropython firmware-flash-lilygo-micropython-full firmware-flash-lilygo-micropython-full-erase firmware-flash-lilygo-micropython-no-reset firmware-flash-guition-s3 firmware-flash-p4 firmware-flash-tdeck-mainline firmware-flash-zero firmware-monitor-guition-s3 firmware-monitor-lilygo-micropython firmware-monitor-zero firmware-monitor-p4 firmware-monitor-tdeck-mainline firmware-run-lilygo-micropython ota-host ota-keygen lua-keygen bench-key ota-manifest ota-publish-stable ota-publish-unstable ota-serve ota-serve-install hooks preflight preflight-quick preflight-web publish-beta release setup readme-shots site site-firmware site-tiles sync-issues test vendor-jet vendor-jet-carts vendor-libmoy vendor-dash vendor-dropbear vendor-elf-loader vendor-mbedtls vendor-monocypher vendor-p8-import vendor-wamr vendor-advisories
 
 # A PLAIN venv on purpose. Two flags used to live here and both hid bugs on every
 # machine but the maintainer's:
@@ -89,7 +89,7 @@ check-venv:
 	@test -x $(PYTHON) || { echo "no venv at $(VENV)/ -- run: make setup"; exit 1; }
 
 VENV_TARGETS := test preflight preflight-quick preflight-web board-modules \
-                readme-shots site-tiles sync-issues release publish-beta ota-keygen lua-keygen \
+                readme-shots site-tiles sync-issues release publish-beta ota-keygen lua-keygen bench-key \
                 ota-manifest ota-serve ota-publish-unstable \
                 ota-publish-stable ota-host ota-serve-install firmware-flash-p4 \
                 firmware-monitor-p4 firmware-flash-guition-s3 firmware-monitor-guition-s3 \
@@ -619,7 +619,7 @@ ota-serve-install:
 	loginctl enable-linger $(USER) || true
 	@echo "OTA host: serving $(OTA_ROOT) on :$(OTA_PORT) (systemd --user moybyte-ota)"
 
-# Generate the OTA signing key, ONCE. Prints the `gh secret set` line that gives it
+# Generate the OTA signing key, ONCE, into the file OUT names. Prints the `gh secret set` line that gives it
 # to CI and the OTA_PUBLIC_KEYS constant to bake into the firmware. The private key
 # never belongs in the repo; back it up, because a lost key means every deployed
 # board needs a USB reflash before it will trust a replacement.
@@ -627,13 +627,20 @@ ota-keygen:
 	$(PYTHON) -m pip install -q -e '.[release]'
 	$(PYTHON) tools/ota_sign.py keygen $(if $(OUT),--out $(OUT))
 
-# Generate the Lua signing key, ONCE (tools/lua_sign.py): the key a Lua cart's
+# Generate the Lua signing key, ONCE, into the file OUT names (tools/lua_sign.py): the key a Lua cart's
 # signed chunks run from the code area under. It prints the public half to set
 # as tools/lua_sign.py's PUBLIC_KEY, which every image is built with. The private
 # key never belongs in the repo; keep it beside the OTA key.
 lua-keygen:
 	$(PYTHON) -m pip install -q -e '.[release]'
 	$(PYTHON) tools/lua_sign.py keygen $(if $(OUT),--out $(OUT))
+
+# Make this machine's bench keys, ONCE (tools/bench_keys.py): a worker's image trusts them
+# beside the release keys and its modules and Lua chunks are signed with them, where
+# MOYBYTE_BENCH_KEYS names their folder. No image built so is ever published.
+bench-key:
+	$(PYTHON) -m pip install -q -e '.[release]'
+	$(PYTHON) tools/bench_keys.py $(or $(OUT),$(HOME)/.moybyte-bench)
 
 # Cut a release: merge origin's dev into origin's master, bump moy_ota.FIRMWARE_VERSION, tag,
 # build every board's image and publish them to `firmware-latest` (tools/release.py explains the
