@@ -252,6 +252,17 @@ static uint32_t kv_window(void) {
 }
 #endif
 
+// A rename between folders that the power cut is finished here: until the
+// next write littlefs reads past it and past the name that follows it in the
+// folder. Best effort; nothing is written where nothing was cut.
+static int kv_mount(kvol_t *k) {
+    int rc = lfs2_mount(&k->lfs, &k->cfg);
+    if (rc == 0) {
+        lfs2_fs_mkconsistent(&k->lfs);
+    }
+    return rc;
+}
+
 // The kernel's instance, mounted at the first ask: the lfs2_t, or NULL.
 static kvol_t *kvol_new(void) {
     #if MOY_KVFS_FLASH
@@ -363,10 +374,10 @@ lfs2_t *moy_kvol_lfs(void) {
         if (s_kv == NULL) {
             return NULL;
         }
-        int rc = KL(lfs2_mount(&s_kv->lfs, &s_kv->cfg));
+        int rc = KL(kv_mount(s_kv));
         #if MOY_KVFS_FLASH
         if (rc < 0 && kv_blank(s_kv) && KL(kv_format(s_kv, kv_first(s_kv))) == 0) {
-            rc = KL(lfs2_mount(&s_kv->lfs, &s_kv->cfg));
+            rc = KL(kv_mount(s_kv));
         }
         #endif
         s_kv->err = rc < 0 ? -rc : 0;
@@ -414,7 +425,7 @@ static int ram_load(const uint8_t *img, size_t n, uint32_t count) {
         KL(kv_format(s_kv, count != 0u && count < MOY_KVFS_RAM_BLOCKS ? count : MOY_KVFS_RAM_BLOCKS));
     }
     moy_code_reset();
-    int rc = KL(lfs2_mount(&s_kv->lfs, &s_kv->cfg));
+    int rc = KL(kv_mount(s_kv));
     s_kv->err = rc < 0 ? -rc : 0;
     if (s_kv->err == 0 && img != NULL && count == 0u) {
         KL((moy_code_give(&s_kv->lfs), 0)); // a boot's mount (moy_code.h, THE GIVE-BACK)
