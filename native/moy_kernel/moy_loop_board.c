@@ -780,7 +780,7 @@ static void loop_task(void *arg) {
         vTaskDelay(pdMS_TO_TICKS(MOY_LOOP_TASK_PERIOD_MS));
     }
     s_task_up = false;
-    vTaskDelete(NULL);
+    moy_task_delete(MOY_TASK_LOOP, NULL);
 }
 
 void moy_loop_board_window(void) {

@@ -283,7 +283,7 @@ static void reader(void *arg) {
         moy_mic_push(mono, n);
     }
     M->task = NULL;
-    vTaskDelete(NULL);
+    moy_task_delete(MOY_TASK_MIC, NULL);
 }
 
 static int start(void) {
