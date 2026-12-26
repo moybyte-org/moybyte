@@ -271,7 +271,7 @@ static void moy_kernel_intake(void) {
     s_last_read = true;
     s_fresh = true;
     nvs_handle_t h;
-    if (nvs_open(MOY_KERNEL_NVS, NVS_READWRITE, &h) == ESP_OK) {
+    if (moy_nvs_open(MOY_KERNEL_NVS, NVS_READWRITE, &h) == ESP_OK) {
         if (nvs_set_blob(h, "crash", r, sizeof(*r)) == ESP_OK) {
             nvs_commit(h);
         }
@@ -287,7 +287,7 @@ const moy_crash_rec_t *moy_kernel_last_crash(void) {
         nvs_handle_t h;
         size_t n = sizeof(*r);
         bool ok = false;
-        if (r != NULL && nvs_open(MOY_KERNEL_NVS, NVS_READONLY, &h) == ESP_OK) {
+        if (r != NULL && moy_nvs_open(MOY_KERNEL_NVS, NVS_READONLY, &h) == ESP_OK) {
             ok = nvs_get_blob(h, "crash", r, &n) == ESP_OK && n == sizeof(*r)
                  && moy_crash_valid(r);
             nvs_close(h);
@@ -530,7 +530,7 @@ const uint16_t *moy_k_splash_pal(void) {
         s_splash_read = true;
         nvs_handle_t h;
         size_t n = sizeof(s_splash_pal);
-        if (nvs_open(MOY_KERNEL_NVS, NVS_READONLY, &h) == ESP_OK) {
+        if (moy_nvs_open(MOY_KERNEL_NVS, NVS_READONLY, &h) == ESP_OK) {
             s_splash_kept = nvs_get_blob(h, "splash", s_splash_pal, &n) == ESP_OK
                             && n == sizeof(s_splash_pal);
             nvs_close(h);
@@ -559,7 +559,7 @@ bool moy_kernel_splash_keep(const uint16_t *pal) {
     }
     nvs_handle_t h;
     bool ok = false;
-    if (nvs_open(MOY_KERNEL_NVS, NVS_READWRITE, &h) == ESP_OK) {
+    if (moy_nvs_open(MOY_KERNEL_NVS, NVS_READWRITE, &h) == ESP_OK) {
         ok = nvs_set_blob(h, "splash", pal, sizeof(s_splash_pal)) == ESP_OK
              && nvs_commit(h) == ESP_OK;
         nvs_close(h);
@@ -588,7 +588,7 @@ static int kept_u8(const char *key, int16_t *v, int most) {
         *v = -1;
         nvs_handle_t h;
         uint8_t b;
-        if (nvs_open(MOY_KERNEL_NVS, NVS_READONLY, &h) == ESP_OK) {
+        if (moy_nvs_open(MOY_KERNEL_NVS, NVS_READONLY, &h) == ESP_OK) {
             if (nvs_get_u8(h, key, &b) == ESP_OK && b <= most) {
                 *v = (int16_t)b;
             }
@@ -605,7 +605,7 @@ static bool keep_u8(const char *key, int16_t *v, int most, int b) {
     }
     nvs_handle_t h;
     bool ok = false;
-    if (nvs_open(MOY_KERNEL_NVS, NVS_READWRITE, &h) == ESP_OK) {
+    if (moy_nvs_open(MOY_KERNEL_NVS, NVS_READWRITE, &h) == ESP_OK) {
         ok = nvs_set_u8(h, key, (uint8_t)b) == ESP_OK && nvs_commit(h) == ESP_OK;
         nvs_close(h);
     }
@@ -752,6 +752,9 @@ __attribute__((weak)) void moy_audio_snd_close_all(void) {
 // an image without moy_net links.
 __attribute__((weak)) void moy_net_vm_stop(void) {
 }
+
+void moy_net_clock_load(void);
+#pragma weak moy_net_clock_load
 
 // The kernel's internal volume, where the image has it (native/moy_store).
 // The kernel's PLAIN web-console screen (docs/history/kernel_survival_2026-10.md §13
@@ -1623,6 +1626,11 @@ static void moy_vm_task(void *pvParameter) {
 
     // MOY: the core dump's size, before the boot animation takes core 0.
     moy_kernel_dump_read();
+    // MOY: and the certificates' floor (moy_net.h), which a handshake on a
+    // task that may not read it asks for later.
+    if (moy_net_clock_load != NULL) {
+        moy_net_clock_load();
+    }
 
     // MOY: the boot decision; the floor in place of a start.
     moy_boot_decision_t d = moy_kernel_decide();

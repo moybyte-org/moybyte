@@ -57,7 +57,7 @@
 #include "host/util/util.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
-#include "nvs.h"
+#include "moy_nvs.h"
 #include "services/gap/ble_svc_gap.h"
 #if defined(MOY_INPUT_BLE_HOSTED)
 #include "esp_hosted.h"
@@ -427,7 +427,7 @@ static void peer_keys(int i, char *pref, char *name) {
 static void op_save(void *ctx, const moy_hid_t *h) {
     (void)ctx;
     nvs_handle_t nv;
-    if (nvs_open("moy_ble", NVS_READWRITE, &nv) != ESP_OK) {
+    if (moy_nvs_open("moy_ble", NVS_READWRITE, &nv) != ESP_OK) {
         return;
     }
     nvs_set_u8(nv, "on", h->enabled);
@@ -450,7 +450,7 @@ static void op_save(void *ctx, const moy_hid_t *h) {
 
 static void load(moy_hid_t *h) {
     nvs_handle_t nv;
-    if (nvs_open("moy_ble", NVS_READONLY, &nv) != ESP_OK) {
+    if (moy_nvs_open("moy_ble", NVS_READONLY, &nv) != ESP_OK) {
         return;
     }
     uint8_t on = 1;
