@@ -20,6 +20,7 @@
 #include "moy_platform.h"
 #include "moy_join.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "py/mperrno.h"
@@ -2276,7 +2277,6 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_pmem_log_obj, 0, 1, mod_pmem_log)
 // task_join([slot]) -> (rounds whole, the first failure's round, its errno,
 // the gate's -1s): waits for it.
 #include <pthread.h>
-#include <stdio.h>
 #include <time.h>
 
 typedef struct {
