@@ -159,8 +159,9 @@ _pmem_tidy = _native.pmem_tidy
 
 
 # errno ENOSPC: what every store's filesystem (FAT on a card, littlefs on the
-# P4s' flash, the host's) raises for a write that does not fit.
-ENOSPC = 28
+# P4s' flash, the host's) raises for a write that does not fit; 51 where
+# Python's own `open` raises the browser's number.
+ENOSPC = (28, 51)
 
 
 def store_full(exc):
@@ -172,7 +173,7 @@ def store_full(exc):
     code = getattr(exc, "errno", None)
     if code is None and exc.args:
         code = exc.args[0]
-    return code == ENOSPC
+    return code in ENOSPC
 
 
 def _copy(src, dst):

@@ -490,6 +490,7 @@ def test_the_store_knows_a_full_store_from_every_other_failure():
     assert moy_carts.store_full(OSError(28, "No space left on device"))
     exc = OSError(28)                      # MicroPython's shape: args only
     assert moy_carts.store_full(exc)
+    assert moy_carts.store_full(OSError(51))        # the browser's
     assert not moy_carts.store_full(OSError(2, "ENOENT"))
     assert not moy_carts.store_full(ValueError(28))
 
