@@ -137,9 +137,11 @@ def test_a_cart_made_in_chrome_lands_on_disk(tmp_path):
         entries = [json.loads(l) for l in log.read_text().splitlines() if l.strip()]
         assert entries, log.read_text()
         for e in entries:
-            assert {"seq", "file", "snap"} <= set(e), e
-            assert (new / "journal" / e["snap"]).exists(), e
-        assert "main.py" in {e["file"] for e in entries}, entries
+            # what the file became (native/moy_store/moy_journal.h, THE ENTRIES)
+            assert {"seq", "file"} <= set(e), e
+            assert "snap" in e or "info" in e or "absent" in e, e
+            assert "snap" not in e or (new / "journal" / e["snap"]).exists(), e
+        assert "main.py" in {e["file"] for e in entries if "snap" in e}, entries
 
 
 def test_a_delete_in_the_pages_files_lands_in_the_boards_trash(tmp_path):
