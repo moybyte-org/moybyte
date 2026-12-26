@@ -504,7 +504,8 @@ def test_a_game_that_fills_the_glass_has_the_whole_pad_as_outlines(tmp_path):
     assert tp.pause[1] >= 2.5 * mm and tp.pause[1] + tp.pause[3] <= tp.b[1]
     assert not tp.owed(), "the console paints nothing of it"
     # the ring shows a while where it rests, then goes by itself
-    rest = [tp.cx - tp.ring, tp.cy - tp.ring, 2 * tp.ring, 2 * tp.ring]
+    rest = [0, 240 - 96, 96, 96]
+    assert tp.cx + tp.ring <= 96 and tp.cy - tp.ring >= 240 - 97, "clear of a title card's lines"
     assert _marked(ws, rest) and not tp.still()
     tp._hint -= T.HINT_MS + 1
     drv.frame(DT)
@@ -568,6 +569,33 @@ def test_a_game_made_in_junior_keeps_its_size_under_the_pad(tmp_path):
     drv.frame(DT)
     drv.frame(DT)
     assert ws.wm.halved and not ws.tpad.whole and ws.tpad.shows()
+
+
+@pytest.mark.parametrize("title", ["Moy's Jump", "Brick Siege", "Star Catcher"])
+@pytest.mark.parametrize("hint", [None, ("touch",), ("buttons", "touch")])
+def test_a_game_that_takes_touch_plays_there_as_it_does_without_the_pad_on_top(tmp_path, title,
+                                                                              hint):
+    """What a full glass showed before the pad went on top: one Junior opens
+    at half its size with the pad beside it, any other by its own fingers."""
+    got = []
+    for top in (False, True):
+        ws, drv = _whole(tmp_path / str(top), title=title, hint=hint, top=top)
+        tp = ws.tpad
+        x, y = 60, 100                      # in the left half, on the picture
+        drv.touch(x, y)
+        drv.frame(DT)
+        drv.touch_drag(x + 20, y)
+        drv.frame(DT)
+        held = [n for n in ("left", "right", "up", "down", "a", "b") if ws.input.held(n)]
+        ours = tp.grab
+        drv.touch_up()
+        drv.frame(DT)
+        got.append((ws.wm.viewport(), ws.wm.halved, tp.shows(), tp.full, held, ours,
+                    [list(r) for r in (tp.a, tp.b, tp.pause)] if tp.shows() else None,
+                    _glass(ws) == _flushed(ws)))
+    assert got[0] == got[1] and got[1][-1]
+    if title == "Moy's Jump" and hint is None:
+        assert got[1][1] and got[1][2], "a child's own game keeps its controls"
 
 
 def test_settings_offers_off_where_nothing_stands_beside_a_game(tmp_path):

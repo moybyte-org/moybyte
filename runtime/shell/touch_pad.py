@@ -628,8 +628,9 @@ class TouchPad:
         _put(self.zone, ax, ay, aw // 2, ah)
         self.ring = d // 2
         self.knob = self.ring * KNOB // 100
-        self.cx = ax + m + self.ring
-        self.cy = ay + ah - m - self.ring
+        # at rest it runs off the corner: whole, it lay over a title card's lines
+        self.cx = ax + self.ring * 3 // 5
+        self.cy = ay + ah - self.ring * 3 // 5
         self._pen(self.ws.sys_canvas)
 
     def _pen(self, cv):
