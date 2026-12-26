@@ -175,6 +175,17 @@ static void raw_handed(void *arg) {
     raw_run(s_raw);
     xSemaphoreGive(s_raw_done);
 }
+
+// The timer is a block of internal SRAM for good, so it is made with the
+// volume, at the boot, where it parts no free space.
+static void raw_ready(void) {
+    static StaticSemaphore_t done;
+    if (s_raw_timer == NULL) {
+        s_raw_done = xSemaphoreCreateBinaryStatic(&done);
+        const esp_timer_create_args_t a = {.callback = raw_handed, .name = "moy_flash"};
+        (void)esp_timer_create(&a, &s_raw_timer);
+    }
+}
 #endif
 
 #if CONFIG_SPIRAM
@@ -243,15 +254,7 @@ int moy_kvfs_raw(const void *part, uint32_t at, const void *buf, uint32_t n) {
         return r.err == ESP_OK ? 0 : -MP_EIO;
     }
     bool kept = gate && gap_take();
-    static StaticSemaphore_t done;
     moy_mutex_lock(&s_raw_one);
-    if (s_raw_done == NULL) {
-        s_raw_done = xSemaphoreCreateBinaryStatic(&done);
-    }
-    if (handed && s_raw_timer == NULL) {
-        const esp_timer_create_args_t a = {.callback = raw_handed, .name = "moy_flash"};
-        (void)esp_timer_create(&a, &s_raw_timer);
-    }
     uint32_t from = (uint32_t)moy_now_us();
     if (!handed) {
         raw_run(&r);
@@ -386,6 +389,9 @@ static kvol_t *kvol_new(void) {
         return NULL;
     }
     k->part = p;
+    #if CONFIG_SPIRAM
+    raw_ready();
+    #endif
     // Mapped for its reads (kv_read), as far as the cache reaches (THE
     // WINDOW); read by esp_partition_read past that, or where the MMU has no
     // room for it.
