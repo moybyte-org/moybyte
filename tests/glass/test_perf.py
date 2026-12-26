@@ -207,9 +207,8 @@ def test_perf_p8_bench(board):
 def test_perf_retro_bench(board):
     """The Retro bench (tools/retro_bench.py): one homebrew ROM a system,
     opened with Retro and measured on the native tier, within its history
-    band; a system this checkout lacks a module or a ROM for is ABSENT,
-    its metrics None and gating nothing, and with none present the test
-    skips. What the console holds at the idle
+    band; a system this checkout lacks a module or a ROM for is ABSENT and
+    has no metrics, and with none present the test skips. What the console holds at the idle
     desk after the bench, against before, is a condition of the record."""
     import retro_bench
     st = perf.stage(board)
@@ -432,10 +431,9 @@ def test_perf_drift_internal_sram(end_probe):
 @needs("console")
 def test_perf_drift_ledger(end_probe):
     """What the session cost the PSRAM ledger, read at its end: the takes
-    refused, the caches refused and dropped, the gives of blocks it never
-    booked and the gc's growth stall, each within its band of the board's
-    history, which gates them LOWER (native/moy_kernel/memory_budget.md section
-    7)."""
+    refused, the caches refused and dropped and the gives of blocks it never
+    booked, each within its band of the board's history, which gates them
+    LOWER (native/moy_kernel/memory_budget.md section 7)."""
     worse = perf.gate_keys([SESSION + name for name in LEDGER])
     assert not worse, perf.worse_text(worse)
 

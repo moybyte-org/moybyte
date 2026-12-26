@@ -99,7 +99,7 @@ def test_newlibs_notices_speak_for_what_a_module_takes_of_it(tmp_path, monkeypat
 def test_a_module_names_no_day_and_no_folder_of_its_build():
     """What a copy is held to its source by: the same bytes on any day and
     from any folder."""
-    assert len(licences.build.NAMES) == 2
+    assert len(licences.build.NAMES) == 3      # the repository, the port, fetch.sh's trees
     with open(os.path.join(RETRO, "build.py")) as f:
         text = f.read()
     assert 'os.environ["SOURCE_DATE_EPOCH"] = "315532800"' in text

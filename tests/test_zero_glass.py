@@ -248,3 +248,15 @@ def test_the_record_holds_every_metric_and_says_why_one_is_absent():
     assert "not taken" in rec["errors"]["zero improv join"]
     assert rec["commit"] == "c2d35a0c"
     assert perf_pass.protocol_key(rec["protocol"]) == (perf_pass.PASS, None)
+
+
+def test_a_board_with_no_code_area_owes_no_figure_of_one():
+    """The xiao's board.toml gives its store none, the C3's does."""
+    fw = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "firmware")
+    assert Z.not_owed(os.path.join(fw, "esp32c3_zero")) == ()
+    lacks = Z.not_owed(os.path.join(fw, "seeed_xiao_esp32s3_zero"))
+    assert lacks == ("zero code used idle", "zero code free idle", "zero code held idle")
+    zero = type("Zero", (), {"not_owed": lacks, "errors": {}, "take": lambda *a: None})()
+    Z.take_owned(zero, {"code": None, "lua": 1024}, "idle")
+    rec = Z.zero_record("xiao_zero", {}, zero.errors, {}, not_owed=lacks)
+    assert not [n for n in (*rec["metrics"], *rec["errors"]) if n.startswith("zero code")]

@@ -475,10 +475,11 @@ A mechanism promoted into one body needs a test, or it rots.
   `test_perf_drift_ledger`), less what a check makes on purpose
   (`perf.forcing` in `tests/glass/perf.py`: the posted-shortfall check's
   probes drop the desk's caches and their own, as many as the session left
-  PSRAM short of them; the record keeps them as its `forced`), and a growth-stall meter, `gc.grows()` (the
-  time `gc_try_add_heap` takes, which phase 2's drops and fences join) in
-  `tools/patch_gc_meters.py`; the block table's high-water mark and the
-  bytes the caches hold (`ledger caches`) beside them as information. A
+  PSRAM short of them; the record keeps them as its `forced`). Beside them as
+  information: the growth stall, `gc.grows()` (the time `gc_try_add_heap`
+  takes, which phase 2's drops and fences join, in all and the longest) in
+  `tools/patch_gc_meters.py`, the block table's high-water mark and the
+  bytes the caches hold (`ledger caches`). A
   modal's first frame (`modal open`) and a window drag are timed at the end
   of the drift session, each a `session ` metric `test_perf_drift_felt`
   gates against the board's history. The drift counts the caches as free

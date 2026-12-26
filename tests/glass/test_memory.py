@@ -88,7 +88,7 @@ def a_quiet_console_leaves_a_live_heap_alone(board):
         board.pyexec("ws._qg = None\n__import__('gc').collect()", strict=True)
 
 
-def a_ctrl_c_ends_a_front_run(board, spec="bullet", title="Bullet Storm", clear=0,
+def a_ctrl_c_ends_a_front_run(board, spec="bullet storm", title="Bullet Storm", clear=0,
                               front=True):
     """A Ctrl-C reaches the VM past a run in the kernel's front
     (docs/history/kernel_cartpath_2026-10.md §9 decision 4): the run ends with why

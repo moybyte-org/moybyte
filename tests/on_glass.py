@@ -145,7 +145,8 @@ def at_the_start(board):
 # (`push_cart.remove_folders`: pkg.removed, the record, the folder, the files
 # it wrote, its consent and keys). A session that never closed (killed, a
 # board that stopped answering) leaves its marks, and the next one removes
-# those folders when it opens, before it records the store. A push only marks
+# those folders when it opens, before it records the store, and an unmarked
+# fixture of ours beside them (`_fixtures_left`). A push only marks
 # a folder it made, so a folder that was there -- the owner's own carts, an
 # installed Doom a test pushes over -- survives a pass.
 
@@ -170,14 +171,32 @@ def take_store(board):
         now = pc.store_folders(board, PUSHED)
         if now is None:
             return None
-        left = pc.remove_folders(board, [f for f, m in now if m])
+        off = [f for f, m in now if m] + _fixtures_left(board, [f for f, m in now if not m])
+        left = pc.remove_folders(board, off)
         if left:
             warnings.warn("an earlier session's pushes are still on the store: %r"
                           % (left,))
-        return [f for f, m in now if not m]
+        return [f for f, _m in now if f not in off]
     except Exception as exc:  # noqa: BLE001
         warnings.warn("could not read the store: %r" % (exc,))
         return None
+
+
+def _fixtures_left(board, folders):
+    """The unmarked `folders` that are fixtures of ours an earlier push left
+    (glass_leftovers.sort_out), named in the session's output."""
+    import glass_leftovers as gl
+    known = gl.fixtures()
+    named = [f for f in folders if f in known or f in gl.BENCH]
+    if not named:
+        return []
+    recorded, shas = board.pyval(
+        "(ws._g['_gated'](lambda: sorted(__import__('cart_index').load_record("
+        "str(ws.carts_root)))), [ws._g['_sha'](str(ws.carts_root).rstrip('/') + '/' + f + "
+        "'/manifest.json') for f in %r])" % (named,), timeout=60, strict=True)
+    off, stay = gl.sort_out(dict(zip(named, shas)), recorded, known=known)
+    print("on_glass: " + (gl.say(off, stay) or "no fixture of ours was left on the store"))
+    return off
 
 
 def give_store_back(board, before):
@@ -1262,6 +1281,55 @@ def _push_folder(board, board_dir, local, dest):
                   dest, link)
     if fresh:
         mark_pushed(board, dest)
+
+
+# A device's holder, where it is a service (Moy Mesh has the LoRa radio while
+# it runs), stopped and started again as it was, its choice to start with the
+# console left alone.
+SERVICES_ASIDE = """def _f(mods):
+    import console_services as c, scheduler as s
+    who = [__import__(m).owner() for m in mods]
+    ws._aside = []
+    for n, cart in c._app_carts(ws):
+        p = s.SCHED.find(n)
+        if p is not None and p.pid in who:
+            ws._aside.append((n, cart))
+            ws.procs.stop_service(p.pid)
+_f(%r)"""
+SERVICES_BACK = """def _f():
+    import scheduler as s
+    for n, cart in ws._aside:
+        if s.SCHED.find(n) is None:
+            s.start_cart(ws, cart)
+    del ws._aside
+_f()"""
+
+
+def services_aside(board, *mods):
+    """Every service that holds the device of one of `mods` (moy_lora,
+    moy_mic, moy_usb) stopped, and its device seen free. What starts them
+    again, or None where no service held one."""
+    board.pyexec(SERVICES_ASIDE % (list(mods),), strict=True)
+    names = board.pyval("[n for n, _c in ws._aside]", strict=True)
+    if not names:
+        board.pyexec("del ws._aside", strict=True)
+        return None
+
+    def back():
+        board.pyexec(SERVICES_BACK, strict=True)
+        board.drain(3.0)
+        gone = board.pyval("[n for n in %r if __import__('scheduler').SCHED.find(n) is None]"
+                           % (names,), strict=True)
+        assert not gone, "not running again after the check: %s" % ", ".join(gone)
+    held, end = True, time.monotonic() + 8.0
+    while held and time.monotonic() < end:
+        board.drain(0.5)
+        held = board.pyval("[m for m in %r if __import__(m).owner()]" % (list(mods),), strict=True)
+    if held:
+        back()
+        raise AssertionError("still held with %s stopped: %s" % (", ".join(names), ", ".join(held)))
+    print("services aside for the check: %s" % ", ".join(names))
+    return back
 
 
 def push_fixture(board, title):

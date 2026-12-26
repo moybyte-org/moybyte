@@ -24,6 +24,7 @@ import board_session   # tools/, on the path on_glass puts it on
 import glass
 import on_glass
 from glass import perf
+from glass_secrets import pytest_runtest_makereport   # noqa: F401 -- no report holds a password
 
 ORDER = ("boot", "compiled", "carts", "conformance", "panel", "input",
          "services", "store", "web", "radio", "sram", "ota", "journey", "boards", "switching", "memory",

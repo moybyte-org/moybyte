@@ -7,6 +7,8 @@
                                                       that commit, change in %
     python3 tools/perf_ledger.py --check              fail when the file differs
                                                       from what its records give
+    python3 tools/perf_ledger.py --still              name the figures that stood
+                                                      still for ten records
 
 THE RECORDS are the ones each board's suite writes in `tools/board.py pass`
 (tests/glass/perf.py) and a pass run with `--record` appends to the board's history
@@ -86,6 +88,59 @@ def roster():
     else:
         names = []
     return names + ["%s uncapped" % perf_pass.COMPILED]
+
+
+# -- the figures that say nothing ------------------------------------------------
+
+STILL_N = 10                     # the records a figure has to stand still through
+# What is right to stand still, a prefix each and why.
+STILL_RIGHT = (
+    ("leak ", "a leak is 0"), ("end lua heap ", "no cart is left at the end"),
+    ("ledger ", "counts of what went wrong"), ("session ledger ", "counts of what went wrong"),
+    ("drift ", "the session gave back what it took"),
+    ("long list handler runs", "a scroll owes none, and the count is held to the opening's"),
+    ("desk idle fps", "an idle desk draws nothing"), ("desk idle gc ", "nor allocates"),
+    ("kpool ", "a pool's size, and its misses"), ("end kpool ", "a pool's misses"),
+    ("lua heap ", "no cart runs at the start"), ("psram ", "the parts nothing holds yet, and the fixed ones"),
+    ("sram ", "the parts fixed at the build"), ("heap ", "the boot's own blocks"),
+    ("code ", "the installed code and its area"), ("session gc grow stall", "a session that never grew"),
+    ("zero lua heap idle", "no service runs"), ("zero code ", "the installed code and its area"),
+)
+
+
+def still(directory, boards=None):
+    """{metric: {board: its one value}} of the figures that read nothing, or
+    one value, through the last STILL_N records of every board that has them,
+    but STILL_RIGHT's: the ones a pass may only seem to measure. A figure
+    that reads nothing at all is never right."""
+    seen = {}
+    for b in boards or boards_in(directory) or ():
+        recs = records(b, directory, protocol=perf_pass.PASS)[-STILL_N:]
+        if len(recs) < STILL_N:
+            continue
+        for name in recs[-1].get("metrics") or {}:
+            took = [r["metrics"][name].get("value") for r in recs if name in r["metrics"]]
+            if len(took) == STILL_N:
+                seen.setdefault(name, {})[b] = set(took)
+    out = {}
+    for name, by in seen.items():
+        if any(len(v) > 1 for v in by.values()):
+            continue
+        one = {b: next(iter(v)) for b, v in by.items()}
+        if set(one.values()) == {None} or not name.startswith(tuple(p for p, _why in STILL_RIGHT)):
+            out[name] = one
+    return out
+
+
+def still_text(got):
+    """One line, or None where every figure moves."""
+    if not got:
+        return None
+    return "perf: %d figure%s stood still for %d records on every board: %s" % (
+        len(got), "" if len(got) == 1 else "s", STILL_N, ", ".join(
+            "%s (%s)" % (n, "nothing" if set(by.values()) == {None}
+                         else "/".join(sorted({"%g" % v for v in by.values() if v is not None})))
+            for n, by in sorted(got.items())))
 
 
 # -- the selection -------------------------------------------------------------
@@ -434,7 +489,8 @@ def render(picked, until, baseline=None, protocol=perf_pass.PASS,
     memory_names = desk_metrics(picked, _is_memory)
     if memory_names or any(has_cycle(p[1]) for p in picked):
         out += ["", "## Memory (#320)", "",
-                "The code area at the idle desk (its size, the live extents' "
+                "The code area at the idle desk (`code room`, the area and the store's "
+                "files together, which an install leaves as it was; its size, the live extents' "
                 "sectors, the sectors no extent holds and their longest run, those run since the "
                 "reset, and the live ones by kind), the cart's Lua heap, internal "
                 "and PSRAM, the app services' Lua states and the buffer registry; the heaps "
@@ -584,6 +640,9 @@ def main(argv=None):
                     "board with records)")
     ap.add_argument("--check", action="store_true",
                     help="fail when the file differs from what its records give")
+    ap.add_argument("--still", action="store_true",
+                    help="name the figures that read nothing, or one value, "
+                    "in each board's last %d records" % STILL_N)
     ap.add_argument("--out", default=LEDGER, help=argparse.SUPPRESS)
     ap.add_argument("--dir", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
@@ -591,6 +650,10 @@ def main(argv=None):
     if a.check:
         return check(a.out, directory)
     boards = [b for b in (a.boards or "").split(",") if b] or None
+    if a.still:
+        got = still(directory, boards)
+        print(still_text(got) or "perf: every figure moves, or is right to stand still")
+        return 1 if got else 0
     protocol = perf_pass.PASS
     picked, until, others = build(directory, boards, a.baseline, a.until, protocol)
     if not picked:

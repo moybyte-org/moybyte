@@ -8,6 +8,8 @@
 #   glass_env           the suite's environment: its board, its pair stage's peer
 #   suite_perf          a suite and the perf record it writes
 #   chaos_stage         the suite's chaos checks under each mode of the ledger's lever
+#   retro_build         the emulator bench's modules, built once for the pass
+#   link_lack           what a console lacks of the link a Zero plays over
 #   pair_console        the console a Zero's pair stage plays against
 #   pair_stage          each Zero against that console, after every board's suite
 #   serve_mirror        this machine's browser console mirror, for the Zeros' suites
@@ -37,6 +39,10 @@ THE SUITE IS ONE (tests/glass): each board runs it with its id and port
 capabilities say which checks run there (tools/board_caps.py). Every board
 runs from the first minute, the Zeros included.
 
+THE RETRO BENCH'S modules (tools/retro_bench.py) are built once too, for the
+chips in the pass, from the sources its cache holds; a pass fetches none,
+and where there are none it says so in a line and the bench does not run.
+
 THE PAIR STAGE follows when a Zero and a console are both in the pass:
 once their own suites have ended, tests/glass/test_pair.py runs on the
 Zero with the console as its peer (MOYBYTE_GLASS_PEER,
@@ -45,6 +51,9 @@ and Moy Mesh over LoRa -- one Zero at a time, a row of its own
 (`xiao_zero+tdeck`). The console is the first of PAIR_CONSOLES whose suite
 ran (pair_console): the T-Deck where it is in the pass, as Moy Mesh needs
 its LoRa, and a check whose peer lacks what it needs skips by capability.
+A P4's radio is its C6, whose slave has ESP-NOW or not by the unit, so the
+stage asks it (link_lack) and passes over one without; where no console of
+the pass has it, the stage says so and runs nothing.
 
 THE CHAOS STAGE follows each suite on a board whose set has `caches`
 (tools/board_caps.py: every console): the suite's checks marked `chaos`
@@ -95,7 +104,9 @@ then prints the command that writes the committed ledger
 (`docs/perf/ledger.md`, tools/perf_ledger.py) from these records, and after a
 build the one that writes the image ledger (`docs/perf/image.md`,
 tools/image_ledger.py, from the record each build appends); it never writes
-either itself. The suites run at once, so a check that measures a cart takes
+either itself. A figure that has read nothing, or one value, on every board
+for ten records is named in a line (tools/perf_ledger.py, `still`).
+The suites run at once, so a check that measures a cart takes
 that cart's perf lock (tests/glass/perf.py): two consoles in the same
 two-player cart at once form a match and measure its shared tick.
 
@@ -162,6 +173,7 @@ import board                                                       # noqa: E402
 import gen_web_blob                                                # noqa: E402
 import perf_ledger                                                 # noqa: E402
 import perf_pass                                                   # noqa: E402
+import retro_bench                                                 # noqa: E402
 import timings                                                     # noqa: E402
 
 BOARD_PY = os.path.join(HERE, "board.py")
@@ -169,6 +181,7 @@ BOARD_PY = os.path.join(HERE, "board.py")
 # pass that builds images builds the bundle first.
 WEB_BUILD = os.path.join(ROOT, "firmware", "web_runner", "build.sh")
 WEB_RUNNER = os.path.join(ROOT, "firmware", "web_runner")
+RETRO_BENCH = os.path.join(HERE, "retro_bench.py")
 # What a build that lost the component cache's index.lock prints, CMake's
 # wrap between the two halves included; such a build runs again after a pause
 # drawn from RETRY_PAUSE_S.
@@ -184,9 +197,8 @@ HEADROOM_RE = re.compile(r"App image: \d+ bytes of a \d+-byte \S+ slot -- "
 # The one suite every board runs, and the pair stage's module in it.
 SUITE = "tests/glass"
 PAIR = "tests/glass/test_pair.py"
-# The consoles a Zero's pair stage plays against, the first whose suite ran:
-# the T-Deck first (the one with LoRa), the P4s whose C6 runs a vendor's
-# slave last. tests/test_board_pass.py holds every console with `play`
+# The consoles a Zero's pair stage plays against, in the order they are asked
+# (pair_console): the T-Deck first (the one with LoRa). tests/test_board_pass.py holds every console with `play`
 # (the netplay core) to this list.
 PAIR_CONSOLES = ("tdeck", "cores3", "guition_s3", "p4", "elecrow_p4", "guition_p4")
 # What a pass sets for the suite; a value the caller exported is not passed on.
@@ -670,28 +682,81 @@ def chaos_stage(row, a, ctx):
             r.passed, r.skipped, r.failed, r.failing = got
 
 
-def pair_console(rows):
-    """The console the pair stage takes: the first of PAIR_CONSOLES whose
-    suite ran in this pass, None where none did."""
+# The version of the ESP-NOW shim in a C6's slave, None with none.
+C6_SHIM = "__import__('moy_c6').shim_version()"
+
+
+def link_lack(name, ctx):
+    """Why console `name` cannot carry a Zero's link (ESP-NOW), or None where
+    it can. A radio of the chip's own always can; a C6 can where its slave
+    has the ESP-NOW shim, which the board at its desk is asked."""
+    if "c6" not in board_caps.caps(ctx["dirs"][name]):
+        return None
+    path = os.path.join(ctx["logdir"], "%s.link.log" % name)
+    ctx["run"]([sys.executable, BOARD_PY, name, "py", C6_SHIM, "--port",
+                ctx["ports"][name]], path)
+    with open(path) as f:
+        said = [ln.split(" -> ", 1)[1].strip() for ln in f if ln.startswith(C6_SHIM + " -> ")]
+    if said and said[-1].isdigit():
+        return None
+    return "its C6 has no ESP-NOW" if said and said[-1] == "None" else "its C6 did not answer"
+
+
+def pair_console(rows, ctx):
+    """(console, lacks): the console the pair stage takes, the first of
+    PAIR_CONSOLES whose suite ran in this pass and whose radio carries the
+    link, None where none does; and {console: why} of those passed over."""
+    lacks = {}
     for n in PAIR_CONSOLES:
         row = rows.get(n)
         if row is not None and row.passed is not None:
-            return n
-    return None
+            why = link_lack(n, ctx)
+            if why is None:
+                return n, lacks
+            lacks[n] = why
+    return None, lacks
+
+
+def retro_build(a, todo, dirs, run, logdir):
+    """The Retro bench's modules (tools/retro_bench.py) for the chips of the
+    pass's consoles with a native tier, once, before the boards' own runs.
+    Nothing is fetched here: without the sources a line says the bench does
+    not run. A Row where the build failed, else None."""
+    chips = sorted({board.board_file(dirs[n])["board"]["chip"] for n in todo
+                    if {"console", "elf"} <= board_caps.caps(dirs[n])})
+    if not chips or a.build_only or (a.k and not re.search("retro|perf", a.k)):
+        return None
+    if retro_bench.trees() is None:
+        print("retro bench: not measured, no emulator sources here "
+              "(python3 tools/retro_bench.py --fetch)", flush=True)
+        return None
+    row = Row("retro")
+    row.logs.append(os.path.join(logdir, "retro.build.log"))
+    cmd = [sys.executable, RETRO_BENCH, "--build"]
+    t = time.monotonic()
+    if run(cmd + [w for c in chips for w in ("--chip", c)], row.logs[0]) == 0:
+        return None
+    row.note = "retro build failed (retro.build.log)"
+    row.times["build"] = row.times["total"] = time.monotonic() - t
+    return row
 
 
 def pair_stage(a, ctx, rows, names):
     """tests/glass/test_pair.py on each Zero in the pass with pair_console's
     console as its peer, once both boards' own suites ran: one Zero at a
     time, a row each. Never raises."""
-    peer = pair_console(rows)
-    if peer is None or a.build_only:
+    zeros = [n for n in names if n in rows and rows[n].passed is not None
+             and not board.is_console(ctx["dirs"][n])]
+    if a.build_only or not zeros:
+        return []
+    peer, lacks = pair_console(rows, ctx)
+    if peer is None:
+        if lacks:
+            print("pair stage: not run for %s, no console of this pass carries the link: %s"
+                  % (", ".join(zeros), "; ".join("%s, %s" % kv for kv in lacks.items())))
         return []
     out = []
-    for n in names:
-        zero = rows.get(n)
-        if zero is None or board.is_console(ctx["dirs"][n]) or zero.passed is None:
-            continue
+    for n in zeros:
         row = Row("%s+%s" % (n, peer))
         out.append(row)
         path = os.path.join(ctx["logdir"], "%s.pair.log" % n)
@@ -922,6 +987,8 @@ def _run(a, names, dirs, run, sessions, t0):
                 rows[n].note = "web build failed (web.build.log)"
                 rows[n].logs.append(web_log)
             todo = []
+    retro = (retro_build(a, todo, dirs, run, logdir)
+             if todo and not (a.skip_build or a.no_flash) else None)
     zeros = [n for n in todo if not board.is_console(dirs[n])]
     with (serve_mirror(os.path.join(logdir, "mirror.log")) if zeros and not a.build_only
           else contextlib.nullcontext()):
@@ -930,7 +997,7 @@ def _run(a, names, dirs, run, sessions, t0):
                 for row in pool.map(lambda n: run_board(n, a, ctx), todo):
                     rows[row.name] = row
         ordered = ([r for n in names for r in [rows[n]] + rows[n].chaos]
-                   + pair_stage(a, ctx, rows, names))
+                   + pair_stage(a, ctx, rows, names) + ([retro] if retro else []))
     perf_gate(ordered)
     ok = all(r.ok for r in ordered)
     wall = time.monotonic() - t0
@@ -948,6 +1015,9 @@ def _run(a, names, dirs, run, sessions, t0):
         print("perf ledger: `%s` writes docs/perf/ledger.md from these "
               "records; commit it when you choose"
               % perf_ledger.regen_command())
+        still = perf_ledger.still_text(perf_ledger.still(perf_pass.history_dir()))
+        if still:
+            print(still)
     if any(r.headroom != "-" for r in ordered):
         print("image ledger: `python3 tools/image_ledger.py` writes "
               "docs/perf/image.md from these builds' records; commit it when "

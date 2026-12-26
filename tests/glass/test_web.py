@@ -28,12 +28,12 @@ and the raw REPL (tests/zero_glass.py), and over the network through its
 pages, which headless Chrome boots (firmware/web_runner/browsershot.mjs).
 
   SETUP OVER THE CABLE. The board's networks are saved and cleared, so it
-  hosts its setup access point; a real Improv join to a bench network
-  follows, answered with the board's URL once it serves; then the saved
-  networks go back. The bench network comes from MOYBYTE_BENCH_WIFI, a file
-  in wifi.json's shape ({"networks": [{"ssid", "password"}]}), its first
-  network or the one MOYBYTE_BENCH_SSID names; without it the test skips. No
-  password prints: a URL prints without its fragment (the claim).
+  hosts its setup access point; a real Improv join follows, answered with
+  the board's URL once it serves; then the saved networks go back. The network is the one the board is on, by its own saved
+  password, or one of MOYBYTE_BENCH_WIFI's, a file in wifi.json's shape
+  ({"networks": [{"ssid", "password"}]}): its first, or the one
+  MOYBYTE_BENCH_SSID names. No password and no network's name prints
+  (tests/glass_secrets.py), and a URL prints without its fragment (the claim).
 
   THE BROWSER CONSOLE. Both Zeros' consoles are online (`[web] console`),
   the root the loader, which boots the pack its image names from this machine's serve.py (run here on the port the image
@@ -147,9 +147,11 @@ import zlib
 import pytest
 
 import glass
+import glass_leftovers
 from glass import needs, check
 import web_e2e
 import zero_glass as Z
+from glass_secrets import SecretBytes, bench_network, hide, networks
 from on_glass import ROOT, _home_desk, web_console_add_on_fits_the_image
 
 RUNNER = ROOT / "firmware" / "web_runner"
@@ -196,6 +198,8 @@ class Zero:
         self.online = cfg.get("web", {}).get("console") == "online"
         self.pack = ROOT / os.path.dirname(cfg["flash"]["image"]) / "moybyte_web.pack"
         self.env_password = os.environ.get("MOYBYTE_%s_PASSWORD" % name.upper())
+        hide(self.env_password)
+        self.not_owed = Z.not_owed(board_dir)
         self.b = P4Board(self.port, board_dir=str(board_dir))
         self.url = self.local = None
         self.password = None
@@ -377,6 +381,10 @@ def _snapshot(r):
     tree = r.tree(STORE)
     files = {p: r.read(p) for p, size in tree.items()
              if size >= 0 and not p.startswith(CARTS + "/")}
+    wifi = STORE + "/wifi.json"
+    if files.get(wifi) is not None:
+        files[wifi] = SecretBytes(files[wifi])
+        networks(files[wifi])           # its values are in no report
     return tree, files
 
 
@@ -426,6 +434,43 @@ def _bench_over(z, r, dst):
         r.write(RECORD, json.dumps(rec).encode())
 
 
+# The store's paths as a suite found them, on the board from the suite's
+# start to its give-back: a suite that was killed leaves it, and the next one
+# tells from it what is that suite's (`_take_leftovers`).
+FOUND = STORE + "/.on_glass_found"
+
+
+def _take_leftovers(r):
+    """Before the store is recorded: the fixtures a suite that never closed
+    left on it (glass_leftovers.sort_out), taken off with their apps' keys."""
+    had = r.read(FOUND)
+    since = json.loads(had) if had else None
+    tree = r.tree(STORE)
+    known = glass_leftovers.fixtures()
+    found = {}
+    for p in tree:
+        head, _, folder = p.rpartition("/")
+        if head == CARTS and (folder in known or folder in glass_leftovers.BENCH):
+            found[folder] = glass_leftovers.digest(r.read(p + "/manifest.json") or b"")
+    got = r.read(RECORD)
+    recorded = (json.loads(got).get("carts") or {}) if got else {}
+    off, stay = glass_leftovers.sort_out(
+        found, recorded, known=known,
+        since=None if since is None else [p.rsplit("/", 1)[1] for p in since])
+    for folder in off:
+        r.remove(CARTS + "/" + folder)
+    keys = STORE + "/system/keys/"
+    for p in tree:
+        if since is not None and p.startswith(keys) and "/" not in p[len(keys):] \
+                and p not in since and p[len(keys):] + ".moy" in known:
+            r.remove(p)
+    if had:
+        r.remove(FOUND)
+    said = glass_leftovers.say(off, stay)
+    if said:
+        print("%s: %s" % (glass.BOARD, said))
+
+
 def _give_back(z, r):
     """Put back the cart folders a bench copy holds (`_bench_over`), remove
     what is new and the code area's extents of a cart no longer there
@@ -439,7 +484,8 @@ def _give_back(z, r):
     z.benched.clear()
     now = r.tree(STORE)
     newer = tuple(f + "/" for f in _updated(z, r, now))
-    for p in sorted((p for p in now if p not in z.before_tree), key=len):
+    for p in sorted((p for p in now if p not in z.before_tree),
+                    key=lambda p: (p == FOUND, len(p))):
         if p.startswith(newer) or any(
                 p.startswith(q + "/") for q in now if q not in z.before_tree and q != p):
             continue
@@ -473,7 +519,9 @@ def zero(tmp_path_factory):
             z.take("zero internal largest idle", big / 1024.0)
             Z.take_owned(z, Z.owned(r.run(Z.OWNED)), "idle")
             r.clean()
+            _take_leftovers(r)
             z.before_tree, z.before_files = _snapshot(r)
+            r.write(FOUND, json.dumps(sorted(z.before_tree)).encode())
             z.before_carts = _manifests(r, z.before_tree)
             had = z.before_files.get(STORE + "/system/password")
             if had and had.startswith(b"$moy2$") and z.env_password:
@@ -515,7 +563,7 @@ def _record(z):
     stamp = os.environ.get("MOYBYTE_PERF_IMAGE") or "?"
     image = {"stamp": stamp, "flashed": bool(os.environ.get("MOYBYTE_PERF_IMAGE"))}
     rec = Z.zero_record(z.name, z.taken, z.errors, image, secs=time.monotonic() - z.t0,
-                        leaks=z.leaks, conditions=z.conditions)
+                        leaks=z.leaks, conditions=z.conditions, not_owed=z.not_owed)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w") as f:
         json.dump(rec, f, indent=1)
@@ -780,55 +828,60 @@ def _needs_password(z):
 # -- setup over the cable ---------------------------------------------------------
 
 
-def _bench_network():
-    path = os.environ.get("MOYBYTE_BENCH_WIFI")
-    if not path:
-        return None
-    with open(path) as f:
-        nets = json.load(f).get("networks", [])
-    want = os.environ.get("MOYBYTE_BENCH_SSID")
-    for n in nets:
-        if not want or n.get("ssid") == want:
-            return n["ssid"], n.get("password") or ""
-    return None
+def _home_network(zero):
+    """(ssid, password) to join: the bench network MOYBYTE_BENCH_WIFI names,
+    else the one the board is on, from its own saved networks; None where it
+    is on none it saved."""
+    net = bench_network()
+    if net is not None:
+        return net
+    with zero.quiet() as r:
+        said = r.run("import zero_host\nprint(repr(zero_host.make_wifi('t').link()[1]))")
+    on = ast.literal_eval(said.strip().splitlines()[-1])
+    saved = networks(zero.before_files.get(STORE + "/wifi.json"))
+    return (on, saved[on]) if on in saved else None
 
 
 @needs("headless")
-@pytest.mark.skipif(not os.environ.get("MOYBYTE_BENCH_WIFI"),
-                    reason="MOYBYTE_BENCH_WIFI not set (a wifi.json of the bench network)")
 def test_improv_over_the_cable_joins_a_board_with_no_network(zero):
-    """Its networks saved and cleared, the board hosts its setup access point;
-    an Improv join over the cable puts it on the bench network and answers
+    """Its saved networks put aside, the board hosts its setup access point;
+    an Improv join over the cable puts it on `_home_network` and answers
     with its URL once it serves; its own networks then go back, and it serves
-    on the network it served on."""
-    net = _bench_network()
-    assert net, "MOYBYTE_BENCH_WIFI names no network %s" % (
-        os.environ.get("MOYBYTE_BENCH_SSID") or "")
+    on the network it served on. They wait on the board, in a file beside
+    their own, so a run cut short loses none."""
+    net = _home_network(zero)
+    if net is None:
+        zero.errors["zero improv join"] = why = (
+            "no network to join: the board is on none it saved, and "
+            "MOYBYTE_BENCH_WIFI (a wifi.json) is not set")
+        pytest.skip(why)
     ssid, password = net
-    saved = zero.before_files.get(STORE + "/wifi.json")
+    wifi, aside = STORE + "/wifi.json", STORE + "/wifi.aside"
+    had = zero.before_files.get(wifi) is not None
     try:
         with zero.repl(then=SETUP) as r:
-            r.remove(STORE + "/wifi.json")
+            if had:
+                r.run("import os\nos.rename(%r, %r)" % (wifi, aside))
             r.run("import moy_net\nmoy_net.wifi_disconnect()")
         imp = Z.Improv(zero.b.ser)
         st, _urls = imp.state()
         assert st == 0x02, "the board in setup answers READY, not %r" % st
         st, urls, secs, err = imp.join(ssid, password)
-        zero.take("zero improv join", secs * 1000.0)
-        print("%s: Improv joined %r in %.1f s: %s" % (zero.name, ssid, secs,
-                                                     [Z.bare(u) for u in urls]))
+        print("%s: Improv joined in %.1f s: %s" % (zero.name, secs, [Z.bare(u) for u in urls]))
         assert err is None, "the join failed with Improv error %d" % err
         assert st == 0x04, "the board answers PROVISIONED, not %r" % st
+        zero.take("zero improv join", secs * 1000.0)
         assert urls and urls[0].startswith("http://") and "#id=" in urls[0], \
             [Z.bare(u) for u in urls]
         assert any(u.startswith("http://") and ".local/" in u for u in urls[1:]), \
             [Z.bare(u) for u in urls]
     finally:
         with zero.repl() as r:
-            if saved is None:
-                r.remove(STORE + "/wifi.json")
-            else:
-                r.write(STORE + "/wifi.json", saved)
+            if not had:
+                r.remove(wifi)
+            elif r.run("import os\nprint('wifi.aside' in os.listdir(%r))" % STORE).strip() == "True":
+                r.remove(wifi)
+                r.run("import os\nos.rename(%r, %r)" % (aside, wifi))
             r.run("import moy_net\nmoy_net.wifi_disconnect()")
     assert zero.url == zero.served_at, "back on its network at %s, not %s" % (
         zero.url, zero.served_at)
@@ -1864,13 +1917,13 @@ def test_the_page_manages_the_boards_wifi(zero, mirror, tmp_path):
     ones, read over the cable and never printed."""
     from test_web_zero_wifi_e2e import _say
     _needs_password(zero)
-    doc = json.loads((zero.before_files.get(STORE + "/wifi.json") or b"{}").decode())
-    saved = {n["ssid"]: n.get("password") or "" for n in doc.get("networks", []) if n.get("ssid")}
+    saved = networks(zero.before_files.get(STORE + "/wifi.json"))
     assert saved, "%s has no saved network" % zero.name
     secrets = list(saved.values()) + [WRONG_PASSWORD]
     look = _tagged(_wifi_browse(zero, zero.url, [_say("LOOK")], tmp_path / "look", secrets),
                    "LOOK")
     on = look["w"][1]
+    hide(*look["p"]["nets"], what="<network>")
     assert look["w"][0] and on in saved, "the page's station says %s" % (look["w"],)
     heard = _heard(zero)
     print("%s on %s; saved networks heard: %s" % (
@@ -1916,7 +1969,7 @@ def _forget_and_save(zero, tmp_path, look, on, saved, secrets):
         if z in saved:
             with zero.quiet() as r:
                 r.run("import zero_host\nzero_host.make_wifi('t').request({'action': 'add', "
-                      "'ssid': %r, 'password': %r})" % (z, saved[z]))
+                      "'ssid': %r, 'password': %r})" % (z, str(saved[z])))
     elif "FORGET withheld" in out:
         withheld = "the scan moved under the panel and Forget no longer named %s" % z
     else:

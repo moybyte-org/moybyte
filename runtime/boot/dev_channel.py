@@ -722,16 +722,16 @@ def room_line(gc=None):
     return "ROOM psram=- sram=- gc=%s/-" % _num(free)
 
 
-CODE_KEYS = ("area", "used", "free", "largest", "held", "held_n", "n",
+CODE_KEYS = ("area", "store", "used", "free", "largest", "held", "held_n", "n",
              "python", "lua", "aot", "elf")
 
 
 def code_line(code=None):
     """The `CODE` line: the code area (native/moy_store/moy_code.h) in bytes.
 
-        CODE area=A used=U free=F largest=G held=H held_n=N n=N python=P lua=L aot=W elf=E
+        CODE area=A store=S used=U free=F largest=G held=H held_n=N n=N python=P lua=L aot=W elf=E
 
-    `moy_code.stats()`: the area's size, the live extents' sectors and their
+    `moy_code.stats()`: the area's size, what the store's files take beside it, the live extents' sectors and their
     count, the sectors neither holds and their longest run (the most one
     put places), the extents run since the reset (live or dropped) and their
     count, and the live sectors by kind. `CODE -` where
@@ -793,8 +793,7 @@ LEDGER_FIELDS = ("psram_free", "psram_largest", "table_cap", "table_used", "tabl
 def ledger_line(moy_mem=None, gc=None):
     """The `LEDGER` line: the PSRAM ledger's counts since boot
     (native/moy_kernel/moy_mem.h), each kind's bytes, and the gc's growth
-    stall (tools/patch_gc_meters.py, gc.grows(); the longest since the last
-    read, which this read resets).
+    stall (tools/patch_gc_meters.py, gc.grows()), in all and the longest.
 
         LEDGER psram_free=F ... stale=T procs=P ... cache=C grows=N added=A
                grow_us=U grow_max_us=M

@@ -520,9 +520,9 @@ def test_the_probe_takes_a_desk_reading_again_before_its_cart(tmp_path, monkeypa
 
 def test_the_ledger_line_gates_its_counts_lower_and_informs_its_table():
     """The LEDGER line (runtime/boot/dev_channel.py's ledger_line): the
-    ledger's refusals, cache refusals, drops, strays and stale entries and the gc's growth
-    stall each gate LOWER; the table's high-water mark is information; a
-    figure the build lacks is None, never 0."""
+    ledger's refusals, cache refusals, drops, strays and stale entries each
+    gate LOWER; the gc's growth stall and the table's high-water mark are
+    information; a figure the build lacks is None, never 0."""
     from runtime.dev_channel import ledger_line
 
     class Mem:
@@ -548,6 +548,7 @@ def test_the_ledger_line_gates_its_counts_lower_and_informs_its_table():
     assert got["ledger refused"]["value"] == 3 and got["ledger drops"]["value"] == 7
     assert got["ledger stale"]["value"] == 2
     assert got["gc grow stall"]["value"] == 12345 and got["gc grow stall longest"]["value"] == 3000
+    assert not pp.gated(got["gc grow stall"]) and not pp.gated(got["gc grow stall longest"])
     assert got["ledger caches"]["value"] == 3.0 and not pp.gated(got["ledger caches"])
     assert all(m["better"] == pp.LOWER for m in got.values())
     assert not pp.gated(got["ledger table high"]) and pp.gated(got["ledger drops"])
@@ -598,6 +599,51 @@ def test_a_metric_with_a_baseline_that_measured_nothing_is_lost():
     assert pp.verdict(recs, now, "Brick Siege fps")["flag"] == pp.LOST
     warm = pp.verdict(recs[:2], now, "Brick Siege fps")
     assert warm["flag"] == "warming", "nothing to lose without a baseline"
+
+
+def test_a_metric_whose_own_error_stands_is_lost():
+    """A cart's frame that a spinning loop leaves out of the record, on a
+    board that has measured it: its error is the metric's, not the cart's."""
+    def run(i, frame, errors=None):
+        got = {"Sakura Lua fps": pp.metric(30.0, "fps", pp.HIGHER)}
+        if frame:
+            got["Sakura Lua frame"] = pp.metric(frame, "ms", pp.LOWER)
+        return pp.record("cores3", got, "c%07d" % i, date="2026-11-%02dT10:00:00" % (i + 1),
+                         errors=errors, protocol=pp.protocol(pp.PASS))
+    recs = [run(i, 33.0) for i in range(6)]
+    spun = {"Sakura Lua frame": "the loop spins"}
+    assert pp.gate(run(9, None, spun), recs, [])["Sakura Lua frame"]["flag"] == pp.LOST
+    never = [run(i, None, spun) for i in range(6)]
+    assert "Sakura Lua frame" not in pp.gate(run(9, None, spun), never, [])
+
+
+def test_a_metric_that_did_not_move_is_kept_by_its_name(tmp_path):
+    """The file holds what moved since the board's last record; reading it
+    gives every record whole, in the last one's order, and the gate holds a
+    count that has been 0 all along to 0."""
+    path = str(tmp_path / "tdeck.jsonl")
+
+    def run(i, drops, free, **more):
+        got = {"ledger drops": pp.metric(drops, "count", pp.LOWER, n=1),
+               "heap free": pp.metric(free, "KiB", pp.HIGHER, n=1),
+               "retro": pp.metric(None, "fps", pp.HIGHER, n=0)}
+        got.update(more)
+        return pp.record("tdeck", got, "c%07d" % i, date="2026-11-%02dT10:00:00" % (i + 1),
+                         protocol=pp.protocol(pp.PASS))
+    recs = [run(i, 0, 100.0 + i) for i in range(6)]
+    recs.append(run(6, 2, 105.0, new=pp.metric(1, "count", pp.LOWER)))
+    recs.append(run(7, 0, 105.0))
+    for r in recs:
+        pp.append(r, path)
+    with open(path) as f:
+        kept = [sorted(json.loads(ln)["metrics"]) for ln in f]
+    assert kept[1] == ["heap free"] and kept[6] == ["ledger drops", "new"] and kept[7] == ["ledger drops"]
+    back = pp.history("tdeck", path)
+    assert back == recs and [list(r["metrics"]) for r in back] == [list(r["metrics"]) for r in recs]
+    now = run(9, 3, 105.0)
+    assert pp.gate(now, back, [])["ledger drops"]["flag"] == pp.WORSE
+    text = pp.block(now, back[-1], pp.gate(now, back, []))
+    assert "ledger drops" in text and "retro" not in text and "2 more the same as in c0000007" in text
 
 
 def test_an_ungated_metric_reports_its_move_and_never_fails():
@@ -932,14 +978,16 @@ def test_the_boot_animation_taken_again_is_a_boot_of_its_own(tmp_path, monkeypat
 
 def test_the_code_line_is_its_metrics_in_kib_and_none_without_an_area():
     import perf_pass as pp
-    got = pp.code_metrics("CODE area=1048576 used=40960 free=1003520 largest=983040 "
+    got = pp.code_metrics("CODE area=1048576 store=524288 used=40960 free=1003520 largest=983040 "
                           "held=8192 held_n=2 n=3 python=8192 lua=32768 aot=0 elf=0")
     assert got["code used"]["value"] == 40.0 and got["code lua"]["value"] == 32.0
     assert got["code largest"]["value"] == 960.0
     assert got["code free"]["better"] == pp.HIGHER
     assert got["code held"]["min_move"] == pp.CODE_MIN_MOVE
-    # What is installed is the board's: only the area's size is the image's.
-    assert [n for n, m in got.items() if pp.gated(m)] == ["code area"]
+    # What is installed is the board's: only the area and the store together
+    # are the image's.
+    assert [n for n, m in got.items() if pp.gated(m)] == ["code room"]
+    assert got["code room"]["value"] == 1536.0
     for line in ("CODE -", None):
         assert all(m["value"] is None for m in pp.code_metrics(line).values())
 
@@ -1457,6 +1505,13 @@ def test_forced_counts_of_a_boot_the_board_left_are_not_subtracted(monkeypatch):
     perf.subtract_forced(metrics, board, "session ")
     assert metrics["session ledger drops"]["value"] == 0
     assert perf.RUN.conditions["forced"] == {"refused": 0, "cache_refused": 0, "drops": 3}
+
+    board = _LedgerBoard()
+    perf = _session_drops(board, monkeypatch, 3)
+    metrics = {"session ledger drops": pp.metric(1, "count", pp.LOWER, n=1)}
+    perf.subtract_forced(metrics, board, "session ")
+    assert metrics["session ledger drops"]["value"] is None, "a count below zero"
+    assert "forced 3" in perf.RUN.errors["session ledger drops"]
     period = (1 << 30) / 1000.0
     assert perf.same_boot(1000.0, 1000.0 + period + 1.0)     # the uptime wrapped
     assert not perf.same_boot(1000.0, 1030.0)                 # a reset
