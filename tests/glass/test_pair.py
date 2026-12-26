@@ -636,7 +636,10 @@ def test_a_cart_beams_from_the_page_to_the_console(zero, mirror, tmp_path):
     the streamed hash and lands the cart on its shelf beside its own."""
     _needs_password(zero)
     _partner("desk")
+    import push_cart
+    store = _partner_py(push_cart.STORE_ID)
     before = set(_partner_shelf("[c.get('path') for c in ws.carts.all]"))
+    landed = []
     _partner_py(_HEARD)
     stop = _PartnerReceives()
     try:
@@ -655,8 +658,10 @@ def test_a_cart_beams_from_the_page_to_the_console(zero, mirror, tmp_path):
         stop.end()
         _partner_py(_HEARD_END)
         _partner("py", "ws.link.beam_stop(ws)")
-        for p in set(_partner_shelf("[c.get('path') for c in ws.carts.all]")) - before:
-            _partner("remove", p.rsplit("/", 1)[-1])
+        # the one cart seen landing, on the store the shelf was read from: a
+        # card that comes back brings its owner's carts, as new to `before`
+        if len(landed) == 1 and _partner_py(push_cart.STORE_ID) == store:
+            _partner("remove", landed[0].rsplit("/", 1)[-1])
         _partner("desk")
     assert len(landed) == 1
 

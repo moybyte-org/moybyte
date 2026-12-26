@@ -107,6 +107,8 @@ class _FakeBoard:
             return 1 if "append" in expr else False
         if expr == "__import__('gc').collect() or 1":   # ...and its collect first
             return 1
+        if expr == push_cart.CONSENT_UNREAD:
+            return 0
         if expr == push_cart.CONSENT_READ:
             text = None if self.row is None else json.dumps(self.row)
             return (text, json.loads(json.dumps(self.ram)),
@@ -768,3 +770,46 @@ def test_a_crash_the_board_kept_from_before_is_no_checks():
     assert left(old, run) is None           # a run's own end, the console up
     assert "Cache error in moy_audio, 9.0 s after boot 21 of build 41d299a3" in left(old, new)
     assert "456.6 s" in left(None, old)     # the suite's start says what it found
+
+
+class _Browsers:
+    """A console's paired browsers over the REPL: `keys` as it lists them
+    (None: it has not read its file), `dropped` what it was told to forget."""
+
+    def __init__(self, keys):
+        self.keys, self.dropped = keys, []
+
+    def pyval(self, expr, timeout=0, strict=False):
+        if "web_key_drop" in expr:
+            self.dropped.append(expr.split("'")[-2])
+            return 1
+        assert "web_keys" in expr
+        return self.keys
+
+
+def test_a_check_takes_off_the_browsers_it_paired_and_no_other():
+    """The list empty or unread as the check begins and full of its owner's
+    browsers as it ends: what goes is the ids the check's page kept."""
+    from glass import test_web
+    for before in ([], [("aa" * 8, 0, 0, "x")]):
+        board = _Browsers(before)
+        test_web._room_to_pair(board)
+        board.keys = [("%016x" % i, 0, 0, "owner's") for i in range(9)]
+        test_web._unpair(board, ["bb" * 8])
+        assert board.dropped == ["bb" * 8]
+    for keys in (None, [("%016x" % i, 0, 0, "owner's") for i in range(16)]):
+        with pytest.raises(pytest.skip.Exception):
+            test_web._room_to_pair(_Browsers(keys))
+
+
+def test_consent_records_a_console_could_not_read_are_never_given_back():
+    """Settings unread at the console's start show no records: nothing is
+    taken, so the give-back has no "none" to write over the owner's."""
+    class Board:
+        def pyval(self, expr, timeout=0, strict=False):
+            if expr == push_cart.CONSENT_UNREAD:
+                return 1
+            assert False, "asked further: " + expr
+    with pytest.warns(UserWarning):
+        assert push_cart.consent_take(Board()) is None
+    assert push_cart.consent_give_back(Board(), None) is None
