@@ -586,6 +586,7 @@ def a_service_that_faults_the_board_is_turned_off(board, tmp_path):
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     choice = "__import__('scheduler').SCHED.choice(%r)" % FAULTY
     row = "ws.system.get('autorun_guard')"
+    was = board.pyval("ws.system.get('service_run')", strict=True)
     try:
         _push_folder(board, board.board_dir, str(d), "%s/%s.moy" % (root, FAULTY))
         board.pyval(RESCAN, timeout=60)
@@ -612,9 +613,9 @@ def a_service_that_faults_the_board_is_turned_off(board, tmp_path):
         now = board.pyval("__import__('moy_crash').last()", strict=True)
         assert now["boot"] == rec["boot"]
     finally:
-        board.pyval("[ws.system.set('service_run', {k: v for k, v in "
-                    "(ws.system.get('service_run') or {}).items() if k != %r}), "
-                    "ws.prefs.write_now()] and 1" % FAULTY, timeout=30)
+        board.pyval("[ws.system.%s, ws.system.delete('autorun_guard'), ws.prefs.write_now()] and 1"
+                    % ("delete('service_run')" if was is None else "set('service_run', %r)" % was),
+                    timeout=30)
         board.pyexec(NO_CRASH, strict=True)
         glass.reboot(board)
 
