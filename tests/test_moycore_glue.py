@@ -382,6 +382,8 @@ class Clock:
 
 
 class FakeCanvas:
+    _bare = False                       # no run's frame open on a panel's own buffers
+
     def __init__(self, w=320, h=240, wire=None):
         self.w = w
         self.h = h

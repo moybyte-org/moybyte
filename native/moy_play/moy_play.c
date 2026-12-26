@@ -1404,6 +1404,9 @@ static void prog_settle(run_t *r) {
     int w = 0, h = 0;
     uint16_t *px = F.ops->canvas(F.ops->ctx, &w, &h);
     if (px != NULL) {
+        if (F.ops->cover != NULL) {
+            px = F.ops->cover(F.ops->ctx);
+        }
         moy_screen_slot_wire(r->prog, px, w, r->prog_wire, r->prog_in[IN_SWAP] != 0);
     }
 }
@@ -1689,7 +1692,11 @@ int moy_play_front_frame(uint32_t now, uint32_t dt_us) {
             return 0;
         }
     }
-    if (render) {
+    if (render && moy_chrome_overlay_up(now)) {
+        px = (uint16_t *)moycore_RUN.c.canvas.pix;  // a cover moved it
+        if (F.ops->over != NULL) {
+            px = F.ops->over(F.ops->ctx, moycore_RUN.c.con.has_bg || moycore_RUN.backdrop);
+        }
         moy_chrome_overlay_draw(px + (size_t)vsy * (size_t)w, w, vh,
                                 moycore_RUN.c.canvas.wire, now);
     }
@@ -1855,6 +1862,9 @@ static int front_prog(run_t *r, uint32_t now, uint32_t dt_us, uint32_t held,
         moy_screen_slot_shown(r->prog, NULL);   // the frame is the slot's own now
     }
     prog_settle(r);
+    if (F.ops->cover != NULL) {
+        px = F.ops->cover(F.ops->ctx);
+    }
     if (over) {
         moy_chrome_overlay_draw(px, w, h, r->prog_wire, now);
     }

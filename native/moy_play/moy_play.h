@@ -787,6 +787,13 @@ typedef struct {
     // The glass `frame_sized` scales for: the canvas's scale there in
     // sixteenths, which the slot's own copy follows (moy_screen_slot_glass).
     int sized_s16;
+    // A canvas that is the board's own buffers (moy_present.h, THE RUN'S
+    // GROUND): the pixels to draw into once everything is about to be painted
+    // over, and once the front is about to draw over the run's frame, whose
+    // next one starts with a cover where `sure`. NULL: the canvas is the
+    // run's alone, and `canvas` answered them.
+    uint16_t *(*cover)(void *ctx);
+    uint16_t *(*over)(void *ctx, bool sure);
 } moy_front_ops_t;
 #define MOY_PLAY_FREE_DT 0.1f           // a free-running cart's dt clamp
 void moy_play_front_ops(const moy_front_ops_t *ops);

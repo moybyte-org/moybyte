@@ -1165,6 +1165,8 @@ typedef struct {
     void (*frame_show)(void *ctx);
     bool (*frame_sized)(void *ctx, const uint8_t *px, const int *g, const uint8_t **kept);
     int sized_s16;
+    uint16_t *(*cover)(void *ctx);
+    uint16_t *(*over)(void *ctx, bool sure);
 } moy_front_ops_t;                      // moy_play.h's, field for field
 #endif
 
@@ -1247,10 +1249,22 @@ static uint16_t *view_px(mp_obj_t view, size_t *n) {
 #ifdef MOY_GLASS_BANDED_TYPE
 static uint16_t *front_banded_canvas(void *ctx, int *w, int *h) {
     glass_banded_obj_t *c = ctx;
-    size_t n;
     *w = (int)c->w;
     *h = (int)c->h;
-    return view_px(c->fbs[c->b.back], &n);
+    glass_banded_frame(c, 0, 0);
+    return c->px[c->b.back];
+}
+
+static uint16_t *front_banded_cover(void *ctx) {
+    glass_banded_obj_t *c = ctx;
+    moy_banded_cover(&c->b);
+    return c->px[c->b.back];
+}
+
+static uint16_t *front_banded_over(void *ctx, bool sure) {
+    glass_banded_obj_t *c = ctx;
+    moy_banded_over(&c->b, sure);
+    return c->px[c->b.back];
 }
 
 static void front_banded_present(void *ctx, bool drew) {
@@ -1336,6 +1350,7 @@ static bool front_banded_frame(void *ctx, const uint8_t *px, const uint16_t *lut
         return false;
     }
     moy_fold_keep(G.kept, (int)c->w, pad);
+    moy_banded_shell(&c->b);            // the frame is not in the buffer shown
     moy_banded_present(&c->b);
     G.shown++;
     G.kept_off = off;
@@ -1813,6 +1828,8 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         glass_banded_obj_t *c = MP_OBJ_TO_PTR(a[0]);
         G.ops.canvas = front_banded_canvas;
         G.ops.present = front_banded_present;
+        G.ops.cover = front_banded_cover;
+        G.ops.over = front_banded_over;
         G.ops.map = front_identity;
 #if MOY_GLASS_BANDED
         G.gw = (int)c->w;

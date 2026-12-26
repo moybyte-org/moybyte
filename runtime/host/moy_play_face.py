@@ -112,6 +112,8 @@ class moy_front_ops_t(_c.Structure):
         ("frame_show", _c.CFUNCTYPE(None, _c.c_void_p)),
         ("frame_sized", _c.CFUNCTYPE(_c.c_bool, _c.c_void_p, _c.POINTER(_c.c_uint8), _c.POINTER(_c.c_int), _c.POINTER(_c.c_void_p))),
         ("sized_s16", _c.c_int),
+        ("cover", _c.CFUNCTYPE(_c.c_void_p, _c.c_void_p)),
+        ("over", _c.CFUNCTYPE(_c.c_void_p, _c.c_void_p, _c.c_bool)),
     ]
 
 

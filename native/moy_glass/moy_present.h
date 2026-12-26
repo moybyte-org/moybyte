@@ -37,7 +37,43 @@ typedef struct {
     // Ship framebuffer `n` and wait it out; nonzero on failure.
     int (*show)(void *ctx, int n);
     void *ctx;
+    // Copy framebuffer `src` into `dst`, whole: started, and on its way until
+    // `copied`, which waits for it. A transport with no engine copies here.
+    // NULL: the run's frames alternate as the shell's do (THE RUN'S GROUND).
+    void (*copy)(void *ctx, int dst, int src);
+    void (*copied)(void *ctx);
+    // Whether framebuffers `a` and `b` differ, read at every fourth row
+    // starting at row `phase` (0..3), but the `skip_h` rows from `skip_y`: a
+    // run's drawing before its cover.
+    bool (*differ)(void *ctx, int a, int b, int phase, int skip_y, int skip_h);
 } moy_banded_ops_t;
+
+// THE RUN'S GROUND. A game that fills the panel draws straight into these
+// buffers, and what its last frame left is under its next one, as on a board
+// whose games have a canvas of their own: a cart may paint once and then add
+// to it. So a run's frame starts on `ground`, the buffer with its last picture
+// (moy_banded_frame), and moves to the other one at the first thing that
+// paints over all of it (moy_banded_cover: a cls, a layer, a rectangle or a
+// map over the whole canvas). Such a frame copies nothing and waits for
+// nothing. A frame with no cover draws on the picture itself, once, while the
+// panel may still be reading it; from then on each present copies the ground
+// ahead into the buffer the next frame draws into, for as long as frames go
+// uncovered and MOY_BANDED_BARE covered ones after them.
+//
+// What the console draws over a run (a banner, a menu, a chip) is not the
+// run's: moy_banded_over puts it on a copy and the ground stays clean. The
+// pointer alone is stamped on the ground, since the console keeps what lies
+// under it (runtime/toolkit/pointers.py's Under) and puts it back: `skip_y`
+// and `skip_h` are its rows.
+//
+// A cart that draws BEFORE it covers would show that drawing where the panel
+// has not read the ground yet. Only its picture says so (no draw verb counts
+// for this), so one covered frame in MOY_BANDED_PROBE draws on a copy, and a
+// difference found at its cover keeps the copies coming.
+#define MOY_BANDED_BARE 8
+#define MOY_BANDED_PROBE 256
+
+enum { MOY_BANDED_SHELL = 0, MOY_BANDED_OPEN, MOY_BANDED_COVERED };
 
 typedef struct {
     const moy_banded_ops_t *ops;
@@ -45,6 +81,15 @@ typedef struct {
     uint8_t back;               // the buffer this frame draws into
     uint8_t overlap;            // kick/drain, or show
     uint32_t presents;
+    int8_t front;               // the buffer last shipped, or -1
+    int8_t ground;              // a run's last picture with nothing over it, or -1
+    uint8_t turn;               // MOY_BANDED_*: whose frame this is, and whether it covered
+    bool ahead;                 // `back` has, or is taking, a copy of the ground
+    bool over;                  // the console draws on a copy of this frame
+    uint8_t bare;               // presents that still copy ahead
+    uint16_t covered;           // covered frames since the last probe
+    int16_t skip_y, skip_h;     // the ground's rows the pointer is stamped in
+    uint32_t copies;            // copies ahead and for an overlay, since init
 } moy_banded_t;
 
 void moy_banded_init(moy_banded_t *b, const moy_banded_ops_t *ops, int nfbs,
@@ -53,10 +98,26 @@ void moy_banded_init(moy_banded_t *b, const moy_banded_ops_t *ops, int nfbs,
 int moy_banded_present(moy_banded_t *b);
 // Leave no panel transfer in flight.
 bool moy_banded_fence(moy_banded_t *b);
+// A run's frame starts, and again changes nothing until it is presented:
+// `back` is its picture from here. One that is not presented goes on.
+// `skip_y`, `skip_h`: the rows the pointer is stamped in, 0 rows for none.
+void moy_banded_frame(moy_banded_t *b, int skip_y, int skip_h);
+// Everything is about to be painted over: `back` is where. Nothing outside a
+// run's frame, or after the first in one.
+void moy_banded_cover(moy_banded_t *b);
+// The console is about to draw over the run's frame. `sure`: the run's next
+// frame starts with a cover (its declared background), so nothing is kept.
+void moy_banded_over(moy_banded_t *b, bool sure);
+// The frame is not in `back` (a compiled cart's, shown from its memory), or
+// is the shell's: no picture is kept of it, and no copy is on its way.
+void moy_banded_shell(moy_banded_t *b);
+// Whether `back` holds nothing anybody will read: a predicted layer copy may
+// land in it before the frame starts.
+bool moy_banded_spare(const moy_banded_t *b);
 // The buffer the last presented frame drew into, for a copy out of it into
 // the one this frame draws into (`copy_last`): the drawn-into buffer itself
-// with one; -1 before a frame was presented. A feeder still reading it
-// reads alongside the copy.
+// with one, and in a run's frame its ground; -1 before a frame was presented.
+// A feeder still reading it reads alongside the copy.
 int moy_banded_last(const moy_banded_t *b);
 
 // DSI (Waveshare P4): moy_dsi SCANS a PSRAM framebuffer continuously, so a

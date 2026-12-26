@@ -1689,8 +1689,23 @@ static int any_player(lua_State *L, lua_CFunction btn)
 static int l_btn_any(lua_State *L) { return any_player(L, g_btn_c); }
 static int l_btnp_any(lua_State *L) { return any_player(L, g_btnp_c); }
 
+// A board whose games draw straight into its panel's buffers moves the run's
+// drawing at its first cover (moycore_layers.h's `cover`).
+uint16_t *moy_glass_k_cover(const uint16_t *px);
+#pragma weak moy_glass_k_cover
+
+static lua_CFunction g_cls_c;
+
+static int l_cls_cover(lua_State *L)
+{
+    moycore_layers_cover(&RUN.layers);
+    return g_cls_c(L);
+}
+
 static void media_open(lua_State *L)
 {
+    RUN.layers.cover = moy_glass_k_cover;
+    if (moy_glass_k_cover != NULL) wrap_verb(L, "cls", l_cls_cover, &g_cls_c);
     wrap_verb(L, "btn", l_btn_any, &g_btn_c);
     wrap_verb(L, "btnp", l_btnp_any, &g_btnp_c);
     RUN.backdrop = 0;
@@ -2167,6 +2182,7 @@ int moycore_lua_tick(float dt, int draw, char *err, size_t n)
     }
     uint32_t t1 = moycore_run_now_us();
     HOOK(frame_mid, pm);
+    if (draw && (RUN.backdrop || RUN.c.con.has_bg)) moycore_layers_cover(&RUN.layers);
     if (draw && ((RUN.backdrop && draw_backdrop(err, n) != 0) || moy_lua_draw(RUN.L, err, n) != 0)) {
         return -1;
     }

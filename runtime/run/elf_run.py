@@ -1081,6 +1081,8 @@ class ElfGame(RunInput):
         self.owe = False
         self._shown = False
         canvas = self._ws.run.canvas
+        if getattr(canvas, "_bare", False):
+            canvas.run_cover()
         if self._app:
             canvas.blit565(self._px, self._w, self._h, 0, 0)
         elif self._kind == 0:

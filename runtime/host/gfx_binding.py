@@ -161,6 +161,7 @@ _SIGS = (
     # would be slower", not "the host may diverge".
     ("mg_blit_quads", [_P, _Z, _I, _I, _P, _I, _P, _Z, _I, _I, _P, _P,
                        _I, _I, _I, _I, _I, _I, _I, _I], None),
+    ("mg_map_covers", [_P, _Z] + [_I] * 15, ctypes.c_bool),
     ("mg_blit_map", [_P, _Z, _I, _I, _I, _P, _Z, _I, _I, _I, _I, _I, _I,
                      _P, _Z, _I, _I, _P, _P, _I, _I, _I, _I, _I, _I], None),
     ("mg_line", [_P, _Z, _I, _I, _I, _I, _I, _I, _I, _I, _I, _I, _I, _I], None),
@@ -930,6 +931,11 @@ def tline(dst, dw, dh, cells, mw, mh, sheet, sheetw, sheeth,
                     int(cam_x), int(cam_y), int(cx0), int(cy0),
                     int(dw) if cx1 is None else int(cx1),
                     int(dh) if cy1 is None else int(cy1))
+
+
+def map_covers(cells, *v):
+    carr, _ = _rbuf(cells)
+    return _lib().mg_map_covers(ctypes.cast(carr, _P), len(cells), *[int(x) for x in v])
 
 
 def blit_map(dst, dw, dh, dsx, dsy, cells, mw, mh, mx, my, rw, rh,

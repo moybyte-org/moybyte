@@ -50,17 +50,17 @@ void glass_banded_light(mp_obj_t panel, bool on) {
 // backlight(on) -- which raise their own errors.
 static bool banded_wait(void *ctx) {
     return mp_obj_is_true(mp_call_function_0(
-        mp_load_attr(MP_OBJ_FROM_PTR(ctx), MP_QSTR_drain)));
+        mp_load_attr(((glass_banded_obj_t *)ctx)->panel, MP_QSTR_drain)));
 }
 
 static int banded_kick(void *ctx, int n) {
-    mp_call_function_1(mp_load_attr(MP_OBJ_FROM_PTR(ctx), MP_QSTR_kick),
+    mp_call_function_1(mp_load_attr(((glass_banded_obj_t *)ctx)->panel, MP_QSTR_kick),
                        MP_OBJ_NEW_SMALL_INT(n));
     return 0;
 }
 
 static int banded_ship(void *ctx, int n) {
-    mp_call_function_1(mp_load_attr(MP_OBJ_FROM_PTR(ctx), MP_QSTR_show),
+    mp_call_function_1(mp_load_attr(((glass_banded_obj_t *)ctx)->panel, MP_QSTR_show),
                        MP_OBJ_NEW_SMALL_INT(n));
     return 0;
 }
@@ -70,13 +70,76 @@ void glass_banded_light(mp_obj_t panel, bool on) {
 }
 #endif
 
+// -- a run's picture (moy_present.h, THE RUN'S GROUND) ---------------------------
+
+#pragma weak moy_gfx_k_copy
+#pragma weak moy_gfx_k_copy_wait
+bool moy_gfx_k_copy(uint16_t *dst, const uint16_t *src, size_t npix);
+bool moy_gfx_k_copy_wait(void);
+
+static void banded_copy(void *ctx, int dst, int src) {
+    glass_banded_obj_t *c = ctx;
+    size_t n = (size_t)c->w * (size_t)c->h;
+    c->copy_dst = (uint8_t)dst;
+    c->copy_src = (uint8_t)src;
+    c->flying = c->dma_copy && moy_gfx_k_copy != NULL && moy_gfx_k_copy(c->px[dst], c->px[src], n);
+    if (!c->flying) {
+        memcpy(c->px[dst], c->px[src], n * 2u);
+    }
+}
+
+static void banded_copied(void *ctx) {
+    glass_banded_obj_t *c = ctx;
+    if (c->flying) {
+        c->flying = false;
+        if (!moy_gfx_k_copy_wait()) {   // it never signalled: the same bytes
+            memcpy(c->px[c->copy_dst], c->px[c->copy_src],
+                   (size_t)c->w * (size_t)c->h * 2u);
+        }
+    }
+}
+
+static bool banded_differ(void *ctx, int a, int b, int phase, int skip_y, int skip_h) {
+    glass_banded_obj_t *c = ctx;
+    size_t w = (size_t)c->w;
+    for (size_t y = (size_t)phase; y < (size_t)c->h; y += 4u) {
+        if ((int)y >= skip_y && (int)y < skip_y + skip_h) {
+            continue;
+        }
+        if (memcmp(c->px[a] + y * w, c->px[b] + y * w, w * 2u) != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The compositor a run's frame was last begun on: a cover that comes from the
+// run's own C (a Lua or a compiled cart's cls) names only the pixels it draws
+// into.
+static glass_banded_obj_t *s_run;
+
+uint16_t *moy_glass_k_cover(const uint16_t *px) {
+    glass_banded_obj_t *c = s_run;
+    if (c == NULL || c->b.turn != MOY_BANDED_OPEN || c->px[c->b.back] != px) {
+        return NULL;
+    }
+    moy_banded_cover(&c->b);
+    return c->px[c->b.back];
+}
+
+void glass_banded_frame(glass_banded_obj_t *c, int skip_y, int skip_h) {
+    s_run = c;
+    moy_banded_frame(&c->b, skip_y, skip_h);
+}
+
 static mp_obj_t banded_make_new(const mp_obj_type_t *type, size_t n_args,
                                 size_t n_kw, const mp_obj_t *args) {
-    enum { ARG_panel, ARG_nfbs, ARG_async };
+    enum { ARG_panel, ARG_nfbs, ARG_async, ARG_dma };
     static const mp_arg_t allowed[] = {
         { MP_QSTR_panel, MP_ARG_REQUIRED | MP_ARG_OBJ, { .u_obj = MP_OBJ_NULL } },
         { MP_QSTR_nfbs, MP_ARG_INT, { .u_int = 2 } },
         { MP_QSTR_async_flush, MP_ARG_OBJ, { .u_obj = mp_const_true } },
+        { MP_QSTR_dma_copy, MP_ARG_BOOL, { .u_bool = false } },
     };
     mp_arg_val_t a[MP_ARRAY_SIZE(allowed)];
     mp_arg_parse_all_kw_array(n_args, n_kw, args, MP_ARRAY_SIZE(allowed), allowed, a);
@@ -97,10 +160,18 @@ static mp_obj_t banded_make_new(const mp_obj_type_t *type, size_t n_args,
         mp_raise_ValueError(MP_ERROR_TEXT("panel framebuffers"));
     }
     // The memoryviews made once: back_buffer() is asked every frame.
+    bool whole = true;
     mp_obj_t fb = mp_load_attr(panel, MP_QSTR_fb);
     for (mp_int_t i = 0; i < n; i++) {
         c->fbs[i] = mp_call_function_1(fb, MP_OBJ_NEW_SMALL_INT(i));
+        mp_buffer_info_t bi;
+        mp_get_buffer_raise(c->fbs[i], &bi, MP_BUFFER_RW);
+        c->px[i] = bi.buf;
+        whole = whole && bi.len >= (size_t)c->w * (size_t)c->h * 2u;
     }
+    c->dma_copy = a[ARG_dma].u_bool;
+    c->flying = false;
+    s_run = NULL;
     nlr_buf_t nlr;
     if (nlr_push(&nlr) == 0) {
         c->gfx = mp_import_name(MP_QSTR_moy_gfx, mp_const_none, MP_OBJ_NEW_SMALL_INT(0));
@@ -113,7 +184,10 @@ static mp_obj_t banded_make_new(const mp_obj_type_t *type, size_t n_args,
     c->ops.drain = banded_wait;
     c->ops.kick = banded_kick;
     c->ops.show = banded_ship;
-    c->ops.ctx = MP_OBJ_TO_PTR(panel);
+    c->ops.ctx = c;
+    c->ops.copy = whole ? banded_copy : NULL;
+    c->ops.copied = banded_copied;
+    c->ops.differ = banded_differ;
     moy_banded_init(&c->b, &c->ops, (int)n,
                     mp_obj_is_true(a[ARG_async].u_obj) && dest[0] != MP_OBJ_NULL);
     return MP_OBJ_FROM_PTR(c);
@@ -159,6 +233,44 @@ static mp_obj_t banded_back(mp_obj_t self_in) {
     return c->fbs[c->b.back];
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(banded_back_obj, banded_back);
+
+// The run's frame (moy_present.h, THE RUN'S GROUND), each answering the
+// buffer drawn into from there: run_frame(y, h) begins it, the pointer stamped
+// in those rows of the last picture (0, 0: nowhere), `run_ahead` then whether
+// the buffer is a copy of that picture; `run_bare`, whether the run's last
+// frames added to theirs; run_cover() is asked
+// before something paints over all of it, run_over(sure) before the console
+// draws over it, run_shell() for a frame that is not a run's. run_spare():
+// whether the buffer drawn into holds nothing anybody will read.
+// `keeps_ground` says whether a compositor has them.
+static mp_obj_t banded_run_frame(mp_obj_t self_in, mp_obj_t y, mp_obj_t h) {
+    glass_banded_frame(MP_OBJ_TO_PTR(self_in), mp_obj_get_int(y), mp_obj_get_int(h));
+    return banded_back(self_in);
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(banded_run_frame_obj, banded_run_frame);
+
+static mp_obj_t banded_run_cover(mp_obj_t self_in) {
+    moy_banded_cover(&((glass_banded_obj_t *)MP_OBJ_TO_PTR(self_in))->b);
+    return banded_back(self_in);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(banded_run_cover_obj, banded_run_cover);
+
+static mp_obj_t banded_run_over(mp_obj_t self_in, mp_obj_t sure) {
+    moy_banded_over(&((glass_banded_obj_t *)MP_OBJ_TO_PTR(self_in))->b, mp_obj_is_true(sure));
+    return banded_back(self_in);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(banded_run_over_obj, banded_run_over);
+
+static mp_obj_t banded_run_shell(mp_obj_t self_in) {
+    moy_banded_shell(&((glass_banded_obj_t *)MP_OBJ_TO_PTR(self_in))->b);
+    return banded_back(self_in);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(banded_run_shell_obj, banded_run_shell);
+
+static mp_obj_t banded_run_spare(mp_obj_t self_in) {
+    return mp_obj_new_bool(moy_banded_spare(&((glass_banded_obj_t *)MP_OBJ_TO_PTR(self_in))->b));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(banded_run_spare_obj, banded_run_spare);
 
 static mp_obj_t banded_gfx(mp_obj_t self_in) {
     return ((glass_banded_obj_t *)MP_OBJ_TO_PTR(self_in))->gfx;
@@ -307,6 +419,18 @@ static void banded_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
         case MP_QSTR__back:
             dest[0] = MP_OBJ_NEW_SMALL_INT(c->b.back);
             return;
+        case MP_QSTR_keeps_ground:
+            dest[0] = mp_obj_new_bool(c->b.nfbs > 1 && c->ops.copy != NULL);
+            return;
+        case MP_QSTR_run_ahead:
+            dest[0] = mp_obj_new_bool(c->b.ahead);
+            return;
+        case MP_QSTR_run_bare:          // whether the run adds to its last picture
+            dest[0] = mp_obj_new_bool(c->b.bare > 0);
+            return;
+        case MP_QSTR_ground_copies:     // copies of a run's picture since init
+            dest[0] = mp_obj_new_int_from_uint(c->b.copies);
+            return;
         case MP_QSTR_fold_supported:
             mp_load_method_maybe(c->panel, MP_QSTR_arm_fold_snap, probe);
             dest[0] = mp_obj_new_bool(probe[0] != MP_OBJ_NULL);
@@ -406,8 +530,8 @@ static mp_obj_t banded_shift_last(size_t n_args, const mp_obj_t *a) {
     (void)n_args;
     glass_banded_obj_t *c = MP_OBJ_TO_PTR(a[0]);
     int l = moy_banded_last(&c->b);
-    if (l < 0) {
-        return mp_const_false;
+    if (l < 0 || (l == c->b.back && c->b.turn != MOY_BANDED_SHELL)) {
+        return mp_const_false;          // a run's frame on its picture: nothing to shift from
     }
     bool fly = false;
     int b[6];
@@ -455,6 +579,11 @@ static const mp_rom_map_elem_t banded_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_copy_last), MP_ROM_PTR(&banded_copy_last_obj) },
     { MP_ROM_QSTR(MP_QSTR_shift_last), MP_ROM_PTR(&banded_shift_last_obj) },
     { MP_ROM_QSTR(MP_QSTR_copy_last_into), MP_ROM_PTR(&banded_copy_last_into_obj) },
+    { MP_ROM_QSTR(MP_QSTR_run_frame), MP_ROM_PTR(&banded_run_frame_obj) },
+    { MP_ROM_QSTR(MP_QSTR_run_cover), MP_ROM_PTR(&banded_run_cover_obj) },
+    { MP_ROM_QSTR(MP_QSTR_run_over), MP_ROM_PTR(&banded_run_over_obj) },
+    { MP_ROM_QSTR(MP_QSTR_run_shell), MP_ROM_PTR(&banded_run_shell_obj) },
+    { MP_ROM_QSTR(MP_QSTR_run_spare), MP_ROM_PTR(&banded_run_spare_obj) },
     { MP_ROM_QSTR(MP_QSTR_last_buffer), MP_ROM_PTR(&banded_last_buffer_obj) },
 };
 static MP_DEFINE_CONST_DICT(banded_locals, banded_locals_table);

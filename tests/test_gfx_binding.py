@@ -662,7 +662,7 @@ def test_the_optional_libmoy_verbs_are_implemented_here_anyway():
 
 # Every verb the canvas calls is in the op script.
 # Called by the canvas and drawing nothing: the word order the shapes blend in.
-_NO_PIXELS = frozenset({"wire", "path_width", "path_metrics"})
+_NO_PIXELS = frozenset({"wire", "path_width", "path_metrics", "map_covers"})
 
 
 def test_the_op_script_exercises_every_verb_the_canvas_depends_on():
@@ -679,6 +679,35 @@ def test_the_op_script_exercises_every_verb_the_canvas_depends_on():
     assert not uncovered, (
         "device_canvas depends on these and the host/device op script never "
         "runs them, so nothing compares the two compilations: %s" % uncovered)
+
+
+def test_a_map_covers_only_what_it_paints_whole_in_both_compilations(tmp_path):
+    """map_covers over a 16x8 surface: the region over all of it, unclipped,
+    and a tile in every cell in view."""
+    exe = _require_unix_mp()
+    full, hole = bytes([1] * 16), bytes([1] * 5 + [0] + [1] * 10)
+    whole = (0, 0, 16, 8, 16, 8)        # the clip, the surface
+    cases = [
+        (True, (full, 4, 4, 0, 0, 2, 1, 1, 0, 0) + whole),
+        (True, (full, 4, 4, 0, 0, 4, 4, 1, -5, -9) + whole),
+        (True, (full, 4, 4, 1, 1, 1, 1, 2, 0, 0) + whole),
+        (True, (hole, 4, 4, 0, 0, 4, 1, 1, 0, 0) + whole),      # its hole out of view
+        (False, (hole, 4, 4, 0, 0, 4, 4, 1, 0, -8) + whole),
+        (False, (full, 4, 4, 0, 0, 1, 1, 1, 0, 0) + whole),     # too small
+        (False, (full, 4, 4, 0, 0, 4, 4, 1, 1, 0) + whole),     # a column short
+        (False, (full, 4, 4, 0, 0, 4, 4, 1, -20, 0) + whole),
+        (False, (full, 4, 4, 3, 0, 4, 4, 1, 0, 0) + whole),     # past the map
+        (False, (full, 4, 4, 0, 0, 4, 4, 1, 0, 0, 0, 1, 16, 8, 16, 8)),     # clipped
+        (False, (full, 8, 4, 0, 0, 4, 4, 1, 0, 0) + whole),     # short of its cells
+    ]
+    script = tmp_path / "covers.py"
+    script.write_text("import moy_gfx\nfor a in %r:\n    print(int(moy_gfx.map_covers(*a)))\n"
+                      % ([a for _w, a in cases],))
+    out = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stdout + out.stderr
+    want = [w for w, _a in cases]
+    assert [x == "1" for x in out.stdout.split()] == want
+    assert [bool(g.map_covers(*a)) for _w, a in cases] == want
 
 
 def test_the_faces_measure_alike_in_both_compilations(tmp_path):

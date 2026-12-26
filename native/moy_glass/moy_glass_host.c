@@ -164,9 +164,99 @@ static int fake_ship(void *ctx, int n) {
     return 0;
 }
 
-static const moy_banded_ops_t fake_ops = { fake_wait, fake_kick, fake_ship, NULL };
-static const moy_banded_ops_t fake_ops_nokick = { fake_wait, NULL, fake_ship, NULL };
+// The buffers of a test that draws in them (moy_glass_host_banded_fbs). A
+// copy on its way leaves its destination unreadable until it is waited for,
+// as a board's DMA would.
+static uint16_t *host_fbs[MOY_PRESENT_MAX_FBS];
+static int host_fb_w, host_fb_h, host_copy_dst, host_copy_src;
+
+static void fake_copy(void *ctx, int dst, int src) {
+    (void)ctx;
+    host_note("copy%d ", dst);
+    host_copy_dst = dst;
+    host_copy_src = src;
+    if (host_fbs[dst] != NULL) {
+        memset(host_fbs[dst], 0xA5, (size_t)host_fb_w * (size_t)host_fb_h * 2u);
+    }
+}
+
+static void fake_copied(void *ctx) {
+    (void)ctx;
+    host_note("land ", 0);
+    if (host_copy_dst >= 0 && host_fbs[host_copy_dst] != NULL) {
+        memcpy(host_fbs[host_copy_dst], host_fbs[host_copy_src],
+               (size_t)host_fb_w * (size_t)host_fb_h * 2u);
+    }
+    host_copy_dst = -1;
+}
+
+static bool fake_differ(void *ctx, int a, int b, int phase, int skip_y, int skip_h) {
+    (void)ctx;
+    for (int y = phase; y < host_fb_h; y += 4) {
+        size_t at = (size_t)y * (size_t)host_fb_w;
+        if (y >= skip_y && y < skip_y + skip_h) {
+            continue;
+        }
+        if (memcmp(host_fbs[a] + at, host_fbs[b] + at, (size_t)host_fb_w * 2u) != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static const moy_banded_ops_t fake_ops = { fake_wait, fake_kick, fake_ship, NULL,
+                                           fake_copy, fake_copied, fake_differ };
+static const moy_banded_ops_t fake_ops_nokick = { fake_wait, NULL, fake_ship, NULL,
+                                                  fake_copy, fake_copied, fake_differ };
 static moy_banded_t host_banded;
+
+void moy_glass_host_banded_fbs(void *const *fbs, int n, int w, int h) {
+    for (int i = 0; i < MOY_PRESENT_MAX_FBS; i++) {
+        host_fbs[i] = i < n ? fbs[i] : NULL;
+    }
+    host_fb_w = n > 0 ? w : 0;
+    host_fb_h = n > 0 ? h : 0;
+    host_copy_dst = -1;
+}
+
+// The run's frame: 0 begins it (`y`, `h`: the pointer's rows), 1 covers, 2 is drawn over, 3 is drawn over by
+// a run that covers next, 4 is the shell's. The buffer drawn into from there.
+int moy_glass_host_banded_run(int what, int y, int h) {
+    switch (what) {
+        case 0: moy_banded_frame(&host_banded, y, h); break;
+        case 1: moy_banded_cover(&host_banded); break;
+        case 2: moy_banded_over(&host_banded, false); break;
+        case 3: moy_banded_over(&host_banded, true); break;
+        default: moy_banded_shell(&host_banded); break;
+    }
+    return host_banded.back;
+}
+
+int moy_glass_host_banded_spare(void) {
+    return moy_banded_spare(&host_banded);
+}
+
+int moy_glass_host_banded_ahead(void) {
+    return host_banded.ahead;
+}
+
+int moy_glass_host_banded_bare(void) {
+    return host_banded.bare;
+}
+
+int moy_glass_host_banded_copies(void) {
+    return (int)host_banded.copies;
+}
+
+// modmoy_glass_banded.c's, over those buffers.
+uint16_t *moy_glass_k_cover(const uint16_t *px) {
+    if (host_fb_w == 0 || host_banded.turn != MOY_BANDED_OPEN
+            || host_fbs[host_banded.back] != px) {
+        return NULL;
+    }
+    moy_banded_cover(&host_banded);
+    return host_fbs[host_banded.back];
+}
 
 void moy_glass_host_banded_init(int nfbs, int overlap, int has_kick) {
     host_log_n = 0;

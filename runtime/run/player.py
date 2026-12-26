@@ -904,6 +904,10 @@ class Player(PlayerDiag):
         # The dead run's `view(w, h)` must not outlive it: every fullscreen
         # surface shares viewport(), and a lingering view would crop chrome.
         self.run.view = None
+        self.run.backdrop = None
+        pic, self.run.picture = getattr(self.run, "picture", None), None
+        if pic is not None:
+            pic.release()
         self.run.buttons = None         # nor its button order: no game reads one
         # Nor its per-run cart canvas (SPEC.md 1/3.1) -- whoever ran us draws
         # on the boot raster, so the small canvas dies with the run. (Also the
@@ -1303,6 +1307,7 @@ class Player(PlayerDiag):
         t2 = _ticks_ms()
         ns = self._build_namespace(ws, project, cart, gpio, console, over)
         t_api = _ticks_diff(_ticks_ms(), t2)
+        self._blank()
         src = project.cart["src"]
         # The driving task's stack high-water mark before the runtime opens,
         # beside the Player's own readings after the open and the frames
@@ -1422,6 +1427,28 @@ class Player(PlayerDiag):
         self._print_run_diag("RUNSTART")
         return True
 
+
+    def _blank(self):
+        """A game starts on black, whatever its canvas last showed, in the
+        buffer its first frame starts on: what its start draws stays."""
+        cv = self.run.canvas
+        if self._tool or cv is None:
+            return
+        if getattr(cv, "keeps_ground", False):
+            cv.run_shell()
+        cv.cls(0)
+
+    def on_ground(self):
+        """Whether this frame is a game's own on the canvas it shares with
+        the shell (moy_present.h, THE RUN'S GROUND): a page of the toolkit's
+        and an app's keep both buffers themselves."""
+        return not (self._tool or self.ui is not None or self.cart_error is not None
+                    or self.detached)
+
+    def covers_next(self):
+        """Whether the game's next frame starts with its declared background."""
+        b = self.run.backdrop
+        return b is not None and b[0] is not None and self.game_ui is None
 
     def _start_code(self, cart, ns, code, mpy):
         """A Python run's start, the runaway watch's one tick of it: its code

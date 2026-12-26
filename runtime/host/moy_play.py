@@ -1115,7 +1115,7 @@ _FVIEW = _FRONT_CB["view"]
 _FRONT = []
 
 
-def front_ops(buf, w, h, presents=None, frames=None, glass=None, view=None):
+def front_ops(buf, w, h, presents=None, frames=None, glass=None, view=None, panel=None):
     """Stand a compositor in for the front: the run draws into `buf` (a
     ctypes array of w*h uint16), and each present appends whether the frame
     drew to `presents`. With `frames` (a list) the stand-in shows a compiled
@@ -1129,19 +1129,33 @@ def front_ops(buf, w, h, presents=None, frames=None, glass=None, view=None):
     rows), the declared view the bind was made for and the canvas rows the
     glass shows for it -- the stand-in composes that view as the banded
     fold does (moy_play.h's `view` op), a finger mapping into those rows.
+    With `panel` -- a compositor with a banded one's run verbs (run_frame,
+    run_cover, run_over, flush) over ctypes-able buffers -- the run draws
+    into the panel's own buffers, as on the T-Deck, and `buf` is not used.
     None withdraws."""
     d, _ = _play()
     d.moy_play_front_ops.argtypes = [ctypes.c_void_p]
-    if buf is None:
+    if buf is None and panel is None:
         d.moy_play_front_ops(None)
         del _FRONT[:]
         return True
 
+    def at(b):
+        return ctypes.addressof(ctypes.c_char.from_buffer(b))
+
     def canvas(ctx, pw, ph):
         pw[0], ph[0] = w, h
-        return ctypes.addressof(buf)
+        return ctypes.addressof(buf) if panel is None else at(panel.run_frame(0, 0))
+
+    def cover(ctx):
+        return at(panel.run_cover())
+
+    def over(ctx, sure):
+        return at(panel.run_over(sure))
 
     def present(ctx, drew):
+        if panel is not None and drew:
+            panel.flush()
         if presents is not None:
             presents.append(bool(drew))
         if glass is not None and drew:
@@ -1181,8 +1195,11 @@ def front_ops(buf, w, h, presents=None, frames=None, glass=None, view=None):
     cbs = (_FCANVAS(canvas), _FPRESENT(present), _FMAP(map_),
            _FFRAME(frame) if frames is not None else _FFRAME(),
            _FFENCE(fence) if frames is not None else _FFENCE(),
-           _FVIEW(view_) if view is not None else _FVIEW())
-    ops = _FrontOps(cbs[0], cbs[1], cbs[2], None, cbs[3], cbs[4], cbs[5])
+           _FVIEW(view_) if view is not None else _FVIEW(),
+           _FRONT_CB["cover"](cover) if panel is not None else _FRONT_CB["cover"](),
+           _FRONT_CB["over"](over) if panel is not None else _FRONT_CB["over"]())
+    ops = _FrontOps(cbs[0], cbs[1], cbs[2], None, cbs[3], cbs[4], cbs[5],
+                    cover=cbs[6], over=cbs[7])
     _FRONT[:] = [buf, cbs, ops, kept]
     d.moy_play_front_ops(ctypes.byref(ops))
     return True

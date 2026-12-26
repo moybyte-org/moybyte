@@ -1428,6 +1428,7 @@ class Workstation:
         self.osk_layer = L("osk", "system", draw=self.osk.draw, ptr=self.osk.handle_pointer)
         self.cursor_layer = L("cursor", "system", draw=lambda dt: self._draw_cursor())
         self._ptr_under = _pointers.Under()     # what lies under the pointer, per buffer
+        self._ptr_in = None         # the buffer of a game's picture the pointer is stamped in
         self._ptr_drawn = [[0, 0, 0, 0] for _ in range(3)]  # its last stamps' boxes
         self._ptr_i = 0
 
@@ -3537,6 +3538,44 @@ class Workstation:
             self._dsf_fn = getattr(comp, "disarm_scale_fold", None)
         return self._dsf_fn
 
+    def _run_ground(self, sc):
+        """The front game's frame starts on its last picture, the pointer
+        taken off a copy of it (one the game draws on in place loses it as
+        the next is drawn, `_draw_cursor`)."""
+        under = self._ptr_under
+        was, self._ptr_in = self._ptr_in, None
+        y, h = under.rows(was)
+        if sc.run_frame(y, h) and h:
+            under.copied(was, sc._buf)
+            under.put_back(sc)
+
+    def keep_picture(self):
+        """The front game leaves the glass it draws on for another screen:
+        its last picture, where its next frame adds to it."""
+        sc = self.sys_canvas
+        run = self.run
+        if (run.canvas is sc and getattr(sc, "keeps_ground", False)
+                and run.player.on_ground() and sc.run_adds()):
+            self._run_ground(sc)
+            self._ptr_under.put_back(sc)
+            run.picture = sc.run_keep()
+
+    def _over_run(self, player, at):
+        """The console is about to draw over the front game's own frame: from
+        here this canvas is a copy of it, unless the game's next frame paints
+        it all again. A compiled game's frame is written there first, and the
+        pointer comes off the picture where the game did not leave it (`at`,
+        the buffer its frame began in)."""
+        cf = self.run.cart_frame
+        if cf is not None:
+            cf.settle()
+        sc = self.sys_canvas
+        under = self._ptr_under
+        if sc._buf is at:
+            under.put_back(sc)
+        sc.run_over(cf is None and player.covers_next())
+        under.forget(sc)
+
     def _flush_batches(self):
         # Draw any sprites still pending in a canvas's auto-batch (Fold 1, #63) before
         # the frame is composited / flushed to the panel, so nothing queued by the last
@@ -3605,6 +3644,8 @@ class Workstation:
             view = cf.take()
             if view is not None:
                 if self.wm.present_frame(cf, view):
+                    if self._probe_ground:
+                        self.sys_canvas.run_shell()     # it is in no buffer
                     return None
                 cf.settle(self.run.canvas)
             cf.nrects = 0
@@ -4303,6 +4344,7 @@ class Workstation:
         if _sc is not self._probe_sc:
             self._probe_sc = _sc
             self._probe_view = getattr(_sc, "view", None)
+            self._probe_ground = getattr(_sc, "keeps_ground", False)
         # FULLSCREEN GAME-DOMAIN PLACEMENT on a COMMAND-ONLY game canvas (#175).
         # There the cart's frame has no pixels for _composite_game to scale up,
         # so its draw span must be BRACKETED instead -- otherwise every
@@ -4379,6 +4421,22 @@ class Workstation:
         _ui_draw.paint_frame(fs.frames_drawn, _alone, self,
                              not _alone and _ring and self.show_fps
                              and self.wm.content_alone(_SIG_FPS))
+        # A game on the glass's own canvas draws on its last picture, and what
+        # the console draws over it goes on a copy (moy_present.h, THE RUN'S
+        # GROUND): `_own` while the game is all the frame holds.
+        # The pointer is stamped on that picture, and taken off its copy.
+        _own = False
+        _at = None
+        if self._probe_ground:
+            _own = (_sc is run.canvas and self.wm.top_is_player() and player.on_ground()
+                    and not self.play_sheet.open and not procs.front_minimised()
+                    and (not self.pause.open or self.pause.opens()))
+            if _own:
+                self._run_ground(_sc)
+                _at = _sc._buf
+            else:
+                self._ptr_in = None
+                _sc.run_shell()
         # A hidden cursor's last stamp in this buffer goes back before
         # anything paints: what the layers paint over its box then stays, as
         # a pixel the content repainted in the cursor's own colour would not
@@ -4389,6 +4447,12 @@ class Workstation:
         for layer in _stack:
             if _modal is not None and layer.id in _modal:
                 _ui_draw.marks(True)
+            if _own and layer.id != "desktop":
+                if layer is not self.cursor_layer:
+                    self._over_run(player, _at)
+                    _own = False
+                elif _sc._buf is not _at:
+                    self._ptr_under.forget(_sc)     # the game painted it whole
             if _prev_domain == "game" and layer.domain == "system":
                 if _game_open:                      # close the placement span
                     _view()
@@ -4425,6 +4489,8 @@ class Workstation:
             _prev_domain = layer.domain
         if _game_open:                              # game was the TOP layer
             _view()
+        if _own and self.deferred and self.toast_owed():
+            self._over_run(player, _at)
         if self.deferred and self.toast_owed():
             # #184: the acknowledgment frame -- a transition queued this
             # iteration paints its LOADING toast on top of everything; the
@@ -4601,6 +4667,7 @@ class Workstation:
                 under.keep(cv, b[0], b[1], b[2], b[3])
                 _pointers.draw(cv, fam, shape, p.x, p.y, px, self.look.pointer_fill)
                 under.drawn(cv)
+                self._ptr_in = cv._buf
                 d[0], d[1] = b[0], b[1]
                 d[2], d[3] = b[2], b[3]
 

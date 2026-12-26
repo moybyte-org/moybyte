@@ -254,6 +254,24 @@ static mp_obj_t moy_gfx_blit_map(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_blit_map_obj, 23, 23, moy_gfx_blit_map);
 
+// map_covers(cells, map_w, map_h, mx, my, rw, rh, scale, sx, sy, cx0, cy0, cx1,
+// cy1, w, h) -> whether that blit_map, with no transparent colour, paints
+// every pixel of a w x h surface (mg_map_covers).
+static mp_obj_t moy_gfx_map_covers(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    mp_buffer_info_t cb;
+    mp_get_buffer_raise(a[0], &cb, MP_BUFFER_READ);
+    int v[15];
+    for (int i = 0; i < 15; i++) {
+        v[i] = mp_obj_get_int(a[i + 1]);
+    }
+    return mp_obj_new_bool(mg_map_covers(cb.buf, cb.len, v[0], v[1], v[2], v[3], v[4], v[5],
+                                         v[6], v[7], v[8], v[9], v[10], v[11], v[12], v[13],
+                                         v[14]));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_gfx_map_covers_obj, 16, 16, moy_gfx_map_covers);
+
+
 // blit_batch(dst, dw, dh, items, sheet, sheetw, sheeth, lut, palt, key, scale,
 //            cam_x, cam_y, cx0, cy0, cx1, cy1) -- draw N sprite tiles in ONE C call
 // (issue #43): the sprite analogue of blit_map (#32). `items` is a list/tuple of
@@ -632,6 +650,13 @@ size_t moy_gfx_k_layer_size(void) {
 
 void moy_gfx_k_layer_forget(void *st) {
     mg_lr_forget((mg_lrestore_t *)st, &LR_ENGINE);
+}
+
+// The same engine for the banded compositor's copies of a run's picture
+// (native/moy_glass/moy_present.h, THE RUN'S GROUND): `npix` pixels on their
+// way, false when the engine does not take them.
+bool moy_gfx_k_copy(uint16_t *dst, const uint16_t *src, size_t npix) {
+    return lr_start(dst, src, npix);
 }
 
 // The kernel's teardown (native/moy_glass): no async copy still writes a
@@ -2520,6 +2545,7 @@ static const mp_rom_map_elem_t moy_gfx_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_blit565),    MP_ROM_PTR(&moy_gfx_blit565_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit565_scale), MP_ROM_PTR(&moy_gfx_blit565_scale_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit565_resize), MP_ROM_PTR(&moy_gfx_blit565_resize_obj) },
+    { MP_ROM_QSTR(MP_QSTR_map_covers), MP_ROM_PTR(&moy_gfx_map_covers_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit_map),   MP_ROM_PTR(&moy_gfx_blit_map_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit_batch), MP_ROM_PTR(&moy_gfx_blit_batch_obj) },
     { MP_ROM_QSTR(MP_QSTR_make_spr_gate), MP_ROM_PTR(&moy_gfx_make_spr_gate_obj) },

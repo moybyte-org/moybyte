@@ -1098,7 +1098,10 @@ re-derives one has found a bug the shared copy already fixed:
 - **The panel compositor**: the kernel's `moy_glass.BandedCompositor` for a
   panel the board pushes (`native/moy_glass/`), `DsiCompositor` and
   `RotatedCompositor` for a P4's DSI panel. A board constructs one over its
-  native panel module. A lever the board lacks is the attribute's absence on
+  native panel module. On a 320×240 panel the games draw into its buffers, and
+  it keeps a game's last picture under the next frame: `dma_copy=True` puts
+  that copy on the GDMA engine, for a board whose panel DMA reads internal
+  SRAM alone and has shown it on glass. A lever the board lacks is the attribute's absence on
   that module, never a zero.
 - **The flush engine**, `native/moy_flush`: the feeder, the bounce slots,
   the handoff and the meters, behind three transport hooks a panel module

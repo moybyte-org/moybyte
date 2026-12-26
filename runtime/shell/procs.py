@@ -165,6 +165,8 @@ class Run:
         # The cart's `view(w, h)`: (w, h), or None for the full canvas
         # (`Workstation.game_view` turns it into the source rect).
         self.view = None
+        self.picture = None             # its last picture while it is off the glass it drew on
+        self.backdrop = None            # the api's declared background, [what, its layer]
         self.buttons = None         # the run's button order, cart_api.cart_buttons: `Player.follow_buttons` sets it
         self.cart_buttons = 0       # the cart's "buttons", the catalogue's mask
         self.cart_start_ms = None   # the Player's start stamp, the cart's time() counts from; None before one
@@ -685,6 +687,7 @@ class Procs:
         pl = ws.run.player
         if hand:
             ws.pause.dismiss()              # held as a minimised run, not by its card
+            ws.keep_picture()
         minimised = hand or getattr(pl, "win_state", None) == MINIMISED
         if hand:
             pl.window_event("_minimise")
@@ -814,6 +817,9 @@ class Procs:
         _P.promote(pl.pid if pl.pid is not None else 0)
         self._unmute(pl)
         pl.win_state = RUNNING
+        pic, ws.run.picture = ws.run.picture, None
+        if pic is not None:
+            ws.sys_canvas.run_put(pic)
         if held:
             _unhold(pl)
             pl.window_event("_restore")

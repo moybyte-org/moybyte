@@ -289,6 +289,13 @@ void mg_blit_map(uint16_t *dst, size_t cap, int dw, int dsx, int dsy,
                  const uint8_t *sheet, size_t sheet_len, int sheetw, int sheeth,
                  const uint16_t *lut, const uint8_t *palt, int ck, int scale,
                  int cx0, int cy0, int cx1, int cy1);
+/* Whether mg_blit_map with no transparent colour paints every pixel of the
+ * dw x dh surface: the region over all of it, unclipped, every cell in view
+ * inside the map and holding a tile. */
+bool mg_map_covers(const uint8_t *cells, size_t cells_len, int mw, int mh,
+                   int mx, int my, int rw, int rh, int scale, int dsx, int dsy,
+                   int cx0, int cy0, int cx1, int cy1, int dw, int dh);
+
 /* blit_batch's walk: n (tile, x, y, flip) int16 quads, one canvas for all. */
 void mg_blit_quads(uint16_t *dst, size_t cap, int dw, int dh,
                    const int16_t *quads, int n,

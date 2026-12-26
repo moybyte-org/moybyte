@@ -223,6 +223,10 @@ owes a paint into the other buffer. This is the ping-pong-flicker rule the P4
 learned on glass; the shipped streak counters (`_stamp_streak`,
 `_chrome_streak`, `_chip_streak`, `_desk_streak`, `_bezel_paints` and their
 sig twins) ARE hand-rolled per-buffer last-seens, and §7 retires them by name.
+A **game** drawing straight into those buffers (the 320×240 boards) is not asked
+to know this: the compositor keeps its last picture under its next frame, and
+puts what the shell draws over it on a copy (`native/moy_glass/moy_present.h`,
+THE RUN'S GROUND). The shell's own frames there are per buffer, as above.
 `end_frame()` exists because the P4's async-PPA stamp-defer has a hard
 ordering constraint (an async PPA op must be the frame's LAST write, with dst
 cache-writeback before submit — #58): that rule needs a verb to hang on, or

@@ -867,6 +867,10 @@ class PauseMenu:
                 return (x, y + cy, w, h - cy)
         return (x, y, w, h)
 
+    def opens(self):
+        """Whether the card's next draw is its first, over the game's frame."""
+        return self._capture
+
     def _ground(self):
         """The paused game's window content on the windowed desk, else the
         glass."""

@@ -351,6 +351,7 @@ class Under:
     def __init__(self):
         self._slots = []            # [buf, x, y, w, h, saved, drawn]
         self.box = [0, 0, 0, 0]     # `box`'s answer, written in place
+        self._rows = [0, 0]         # ...and `rows`'s
 
     def _slot(self, buf):
         for s in self._slots:
@@ -372,6 +373,31 @@ class Under:
         if s[3]:
             gfx.restore_under(s[0], cv._stride, s[1], s[2], s[3], s[4], s[5], s[6])
             s[3] = 0
+
+    def forget(self, cv):
+        """The canvas's buffer was painted whole: no stamp is in it."""
+        for s in self._slots:
+            if s[0] is cv._buf:
+                s[3] = 0
+
+    def rows(self, buf):
+        """[y, h] of the stamp in `buf`, 0 rows for none, written in place."""
+        r = self._rows
+        r[0] = r[1] = 0
+        for s in self._slots:
+            if s[0] is buf and s[3]:
+                r[0], r[1] = s[2], s[4]
+        return r
+
+    def copied(self, src, dst):
+        """`dst` is a copy of `src`, its stamp in it: `src`'s, which nothing
+        reads again, is `dst`'s from here."""
+        for s in self._slots:
+            if s[0] is src:
+                s[0] = dst
+            elif s[0] is dst:
+                s[0] = src
+                s[3] = 0
 
     def keep(self, cv, x, y, w, h):
         """Take what lies under (x, y, w, h) of the canvas's buffer, clipped

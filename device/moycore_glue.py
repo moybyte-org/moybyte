@@ -726,7 +726,8 @@ class MoycoreRun:
         # A tier that swaps framebuffers per frame (the P4's ping-pong, the
         # T-Deck's bounce) must re-point the canvas, exactly as
         # DeviceCanvas.sync_back does for the Python lanes.
-        buf = self.ws.run.canvas._buf
+        cv = self.ws.run.canvas
+        buf = cv._buf
         if buf is not self._last_buf():
             _moycore.retarget(buf)
             self._buf = buf
@@ -734,6 +735,9 @@ class MoycoreRun:
         if td is None:
             td = MoycoreRun._tick_draw = bool(getattr(_moycore, "TICK_DRAW", 0))
         err = _moycore.tick(dt, self.draw_next) if td else _moycore.tick(dt)
+        if cv._bare:                     # its cls may have moved the target
+            cv.run_drawn()
+            self._buf = cv._buf
         # A LUA cart ends itself the same way a Python one does. libmoy's quit()
         # is a host callback that sets SNAP_QUIT (h_quit), and nothing read it:
         # the flag was written on every tier and translated on none, so `quit()`
@@ -798,7 +802,8 @@ class MoycoreRun:
         composites from."""
         ws = self.ws
         inp = ws.input
-        buf = ws.run.canvas._buf
+        cv = ws.run.canvas
+        buf = cv._buf
         _moycore.use(self._h)
         if buf is not self._buf:
             _moycore.retarget(buf)
@@ -814,6 +819,9 @@ class MoycoreRun:
                                run_face(ws),
                                run_room(ws.run),
                                rows or (), getattr(inp, "game_contacts_n", 0) if rows else 0)
+        if cv._bare:                     # its cls may have moved the target
+            cv.run_drawn()
+            self._buf = cv._buf
         if bits:
             if bits & _moy_play.QUIT:
                 inp.cart_quit = True

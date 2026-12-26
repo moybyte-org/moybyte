@@ -221,6 +221,26 @@ void mg_blit_map(uint16_t *dst, size_t cap, int dw, int dsx, int dsy,
     moy_map_draw(&c, &m, &s, mx, my, rw, rh, dsx, dsy, ck, scale);
 }
 
+bool mg_map_covers(const uint8_t *cells, size_t cells_len, int mw, int mh,
+                   int mx, int my, int rw, int rh, int scale, int dsx, int dsy,
+                   int cx0, int cy0, int cx1, int cy1, int dw, int dh)
+{
+    if (scale < 1) scale = 1;
+    int px = 8 * scale;
+    if (dw <= 0 || dh <= 0 || rw <= 0 || rh <= 0 || !mg_map_ok(mw, mh, cells_len)) return false;
+    if (cx0 > 0 || cy0 > 0 || cx1 < dw || cy1 < dh || dsx > 0 || dsy > 0) return false;
+    /* the cells the surface's first and last pixel lie in */
+    int c0 = -dsx / px, r0 = -dsy / px;
+    int c1 = (dw - 1 - dsx) / px, r1 = (dh - 1 - dsy) / px;
+    if (c1 >= rw || r1 >= rh || mx + c0 < 0 || my + r0 < 0 || mx + c1 >= mw || my + r1 >= mh)
+        return false;
+    for (int r = my + r0; r <= my + r1; r++)
+        if (memchr(cells + (size_t)r * (size_t)mw + (size_t)(mx + c0), 0,
+                   (size_t)(c1 - c0 + 1)) != NULL)
+            return false;
+    return true;
+}
+
 void mg_blit_quads(uint16_t *dst, size_t cap, int dw, int dh,
                    const int16_t *quads, int n,
                    const uint8_t *sheet, size_t sheet_len, int sheetw, int sheeth,

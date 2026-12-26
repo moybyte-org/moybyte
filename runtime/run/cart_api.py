@@ -574,6 +574,7 @@ def _verbs():
     _bg = [None, None]      # what the frame starts from; the layer an Image bakes into
 
     def background(x=None):
+        run.backdrop = _bg
         if x is None:
             _bg[0] = None
         elif isinstance(x, Image):

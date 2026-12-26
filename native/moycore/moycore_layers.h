@@ -56,6 +56,11 @@ typedef void (*moycore_layer_blit_fn)(void *state, moy_canvas *dst,
  * GOES FIRST, moycore_layers_forget). */
 typedef void (*moycore_layer_forget_fn)(void *state);
 
+/* The screen is about to be painted over, whole: `pix` its pixels now, the
+ * answer where to paint, or NULL for where they are (native/moy_glass's
+ * moy_present.h, THE RUN'S GROUND). A layer's pixels answer NULL. */
+typedef uint16_t *(*moycore_cover_fn)(const uint16_t *pix);
+
 typedef struct {
     moy_console *con;            /* whose canvas a layer method swaps */
     moy_pixel   *pix;            /* parked by the bind, taken by the canvas */
@@ -63,7 +68,20 @@ typedef struct {
     moycore_layer_blit_fn blit;  /* the host's, or NULL */
     moycore_layer_forget_fn forget;  /* the host's, set with blit */
     void        *blit_state;
+    moycore_cover_fn cover;      /* the board's, or NULL */
 } moycore_layers;
+
+static inline void moycore_layers_cover(moycore_layers *ls)
+{
+#ifdef MOY_PIXEL_RGB565
+    if (ls->cover) {
+        uint16_t *p = ls->cover((const uint16_t *)ls->con->canvas->pix);
+        if (p) ls->con->canvas->pix = (moy_pixel *)p;
+    }
+#else
+    (void)ls;
+#endif
+}
 
 /* THE PREDICTION GOES FIRST: the host's restore state names a layer of this
  * run as its predicted copy's source, and the screen canvas kicks that copy
@@ -169,6 +187,8 @@ static inline int moycore_layers_blit(lua_State *L)
     if (!(cx == cx) || !(cy == cy) || cx > (lua_Number)1e9f || cx < (lua_Number)-1e9f
         || cy > (lua_Number)1e9f || cy < (lua_Number)-1e9f)
         return luaL_error(L, "draw_layer: the camera is not a number");
+    if (src->w >= ls->con->canvas->w && src->h >= ls->con->canvas->h)
+        moycore_layers_cover(ls);
     if (ls->blit)
         ls->blit(ls->blit_state, ls->con->canvas, src, (int)cx, (int)cy, edited);
     else

@@ -602,12 +602,18 @@ class DeviceCanvas:
     # `[canvas] slide_ms`, through p4_desktop.run_desktop); None where the board
     # names none, and the switch cuts.
     SLIDE_MS = None
+    # The compositor keeps a run's last picture under its next frame
+    # (native/moy_glass/moy_present.h, THE RUN'S GROUND). `_bare`: a run's
+    # frame is open on this canvas and nothing has covered it yet.
+    keeps_ground = False
+    _bare = False
     # The clears this canvas took (`cls`): an editor handle's rows read it
     # beside the gate counters, since a clear is no gated verb.
     clears = 0
 
     def __init__(self, compositor, layer_copy_async=False):
         self._comp = compositor
+        self.keeps_ground = bool(getattr(compositor, "keeps_ground", False))
         self.layer_copy_async = layer_copy_async
         self.w, self.h = compositor.size()
         # The lines the panel's narrow window starts on, one in this many
@@ -864,8 +870,75 @@ class DeviceCanvas:
             # direct attribute store, so there is no setter to hook).
             self._gate_state[_ST_PROF] = 1 if self._prof else 0
         if self._lrs_layer is not None or self._lrs_run is not None:
-            if not self._gfx.layer_kick(self._lrs, self._buf):
+            if self.keeps_ground and not self._comp.run_spare():
+                self._gfx.layer_drain(self._lrs)   # a run's picture is there: no copy over it
+            elif not self._gfx.layer_kick(self._lrs, self._buf):
                 self._lrs_layer = None     # no copy in flight names it: unpinned
+
+    # -- a run's frame on the panel's own buffers (moy_present.h, THE RUN'S GROUND)
+
+    def _target(self, buf):
+        if buf is not self._buf:
+            self._buf = buf
+            self._crow.point(buf)
+
+    def run_frame(self, y=0, h=0):
+        """A run's frame starts here: this canvas holds its last picture, the
+        pointer stamped in its rows (y, h). Whether it is a copy of that
+        picture."""
+        self._target(self._comp.run_frame(y, h))
+        self._bare = True
+        # A rect of the canvas's size comes back from the gate to `_fill`,
+        # which knows whether it covers.
+        self._gate_state[_ST_DMA_MIN] = self.w * self.h
+        return self._comp.run_ahead
+
+    def run_shell(self):
+        """This frame is not a run's."""
+        self._bare = False
+        self._target(self._comp.run_shell())
+
+    def run_cover(self):
+        """Everything is about to be painted over (the callers test `_bare`)."""
+        self._bare = False
+        self._gate_state[_ST_DMA_MIN] = 0
+        self._target(self._comp.run_cover())
+
+    def run_drawn(self):
+        """The run's own C may have covered: this canvas draws where it did."""
+        self._bare = False
+        self._gate_state[_ST_DMA_MIN] = 0
+        self._target(self._comp.back_buffer())
+
+    def run_adds(self):
+        """Whether the run's last frames added to their picture."""
+        return self._comp.run_bare
+
+    def run_keep(self):
+        """The run's picture, its frame just begun, as a buffer `run_put`
+        takes back, or None where there is no memory for it."""
+        self.run_drawn()
+        n = self.w * self.h * 2
+        try:
+            b = _glass_mod.buf(n, _glass_mod.ROLE_SCRATCH, 0)
+        except MemoryError:
+            return None
+        self._gfx.copy_block(b.view, self.w, self._buf, self.w, 0, 0, 0, 0, self.w, self.h)
+        return b
+
+    def run_put(self, b):
+        """The run is back: its picture under its next frame."""
+        self.run_shell()
+        self._gfx.copy_block(self._buf, self.w, b.view, self.w, 0, 0, 0, 0, self.w, self.h)
+        b.release()
+
+    def run_over(self, sure):
+        """The console draws over the run's frame from here; `sure`: the
+        run's next one starts with a cover."""
+        if self._batch_arr[0] > 4:
+            self.flush_batch()
+        self.run_drawn()
+        self._target(self._comp.run_over(sure))
 
     @property
     def _t_layer_us(self):
@@ -1308,6 +1381,8 @@ class DeviceCanvas:
         if x1 <= x0 or y1 <= y0:
             return
         if (x1 - x0) * (y1 - y0) >= _DMA_FILL_MIN:
+            if self._bare and (x1 - x0) * (y1 - y0) == self.w * self.h:
+                self.run_cover()
             # A big block goes to the DMA fill where the backend has one (cls's
             # #155 hook): it skips the write-allocate read a CPU fill pays.
             pf = self._ppa_fill
@@ -1325,6 +1400,8 @@ class DeviceCanvas:
         self.clears += 1
         if self._batch_arr[0] > 4:
             self.flush_batch()             # #63: a non-spr primitive breaks the batch
+        if self._bare:
+            self.run_cover()
         self._gfx.layer_drain(self._lrs)   # #54 St.2: a predicted restore in flight
                                           # for a frame that ISN'T drawing the layer
                                           # (screen switch) -- drain, don't race
@@ -2211,6 +2288,11 @@ class DeviceCanvas:
             mx = my = 0
         dsx = int(sx) - self._cam_x
         dsy = int(sy) - self._cam_y
+        if (self._bare and colorkey < 0 and self._palt_delta == 0
+                and self._gfx.map_covers(cells, mw, mh, mx, my, w, h, scale, dsx, dsy,
+                                         self._clip_x0, self._clip_y0, self._clip_x1,
+                                         self._clip_y1, self.w, self.h)):
+            self.run_cover()
         _t0 = _ticks_us()              # #66 DRAW2: the whole map path
         self._gfx.blit_map(self._buf, self._stride, self._bh, dsx, dsy,
                            cells, mw, mh, mx, my, w, h,
@@ -2838,6 +2920,8 @@ class DeviceCanvas:
         _dirty = _dirty is not None and _dirty[0] > 4    # layer edited THIS frame
         if _dirty:
             layer.flush_batch()
+        if self._bare and layer.w >= self.w and layer.h >= self.h:
+            self.run_cover()
         # The restore (native/moy_gfx/moy_gfx_kernels.h, mg_lr_blit): the clamp,
         # the predicted copy taken when nothing moved -- same layer, same cam_y,
         # not edited this frame -- and the synchronous copy otherwise, which

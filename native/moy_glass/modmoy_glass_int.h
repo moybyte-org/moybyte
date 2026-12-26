@@ -85,8 +85,13 @@ typedef struct {
     mp_obj_t panel;
     mp_obj_t gfx;
     mp_obj_t fbs[MOY_PRESENT_MAX_FBS];
+    uint16_t *px[MOY_PRESENT_MAX_FBS];  // their pixels, which never move
     mp_int_t w, h;
+    bool dma_copy;                      // its copies of a picture ride the GDMA
+    bool flying;                        // ...and one is on its way
+    uint8_t copy_dst, copy_src;
 } glass_banded_obj_t;
+void glass_banded_frame(glass_banded_obj_t *c, int skip_y, int skip_h);
 #endif
 
 // The pointer's plane over a compositor (modmoy_glass_cursor.c).

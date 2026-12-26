@@ -93,7 +93,10 @@ def run_desktop(fps_cap=60):
     # `async_flush=False` is the serialized fallback -- every present ships and
     # waits -- the one-flag test for a torn, glitched or hung panel, in one
     # reflash.
-    comp = moy_glass.BandedCompositor(moy_lcd, nfbs=2)
+    # `dma_copy`: a game's last picture copied under its next frame
+    # (moy_present.h, THE RUN'S GROUND) rides the GDMA engine, as the layer
+    # copy below does and for the same reason.
+    comp = moy_glass.BandedCompositor(moy_lcd, nfbs=2, dma_copy=True)
     set_backlight = comp.set_backlight
     # One surface is the game raster AND the glass here, and the shell draws
     # on it: it is a SystemCanvas, the class every other tier's shell surface

@@ -1442,6 +1442,100 @@ def push_tiny_dash(board, board_dir, work, folder):
     return title
 
 
+# A trail of TRAIL_N dots over a ground painted once, in the languages a game
+# comes in, and one that paints its ground every frame.
+TRAIL_N = 40
+TRAIL_PY = ("n = 0\ndef _init():\n    cls(1)\ndef _draw():\n    global n\n%s    if n < 40:\n"
+            "        n += 1\n        rect(n * 7, 120, 4, 4, 8)\n")
+TRAIL_LUA = ("local n = 0\nfunction _init()\n  cls(1)\nend\nfunction _draw()\n  if n < 40 then\n"
+             "    n = n + 1\n    rect(n * 7, 120, 4, 4, 8)\n  end\nend\n")
+# The dots in each buffer the game's picture stands in: the panel's own where
+# the game draws on it, a copy on its way landed first, else the game's canvas.
+TRAIL_READ = """def _f():
+    cv = ws.run.canvas
+    own = cv is ws.sys_canvas
+    if own:
+        ws.comp.sync()
+    out = []
+    for b in (ws.comp._fbs if own else [cv._buf]):
+        at = lambda x: b[(121 * 320 + x) * 2] | b[(121 * 320 + x) * 2 + 1] << 8
+        ground = at(5)
+        out.append(sum(at(n * 7 + 1) != ground and at(n * 7 + 5) == ground
+                       for n in range(1, %d)))
+    ws._trail = out
+_f()""" % (TRAIL_N + 1)
+
+
+def _trail_blocks():            # its dots go on past the glass's edge
+    from runtime.editors import blocks as B
+    b = B.make_block
+    n = b("var", {"var": "n"})
+    q = B.empty_program()
+    q["vars"] = ["n"]
+    q["scripts"] = [
+        b("on_start", {}, [b("cls", {"color": "dark_blue"}), b("set_var", {"var": "n", "value": 0})]),
+        b("on_draw", {}, [b("change_var", {"var": "n", "value": 7}),
+                          b("rect", {"x": n, "y": 120, "w": 4, "h": 4, "color": "red"})])]
+    return B.compile_blocks(q)
+
+
+def a_picture_painted_once_stays(board, tmp_path, lang):
+    """A game that paints its ground once and then only adds to it keeps
+    every dot, on the glass and under its next frame (moy_present.h, THE RUN'S
+    GROUND)."""
+    import push_cart
+    from runtime import host_app
+    folder = "trail_%s.moy" % lang
+    src = {"python": TRAIL_PY % "", "lua": TRAIL_LUA}.get(lang) or _trail_blocks()
+    _trail_push(board, tmp_path, host_app, folder, "Trail " + lang, src, lang == "lua")
+    try:
+        _trail_run(board, "trail " + lang)
+        board.pyexec(TRAIL_READ, strict=True)
+        got = board.pyval("ws._trail", strict=True)
+        board.pyexec("del ws._trail")
+        assert not board.state().get("cart_error")
+        print("\nTRAIL %-7s dots %s of %d" % (lang, got, TRAIL_N))
+        assert got == [TRAIL_N] * len(got), got
+    finally:
+        board.leave_cart()
+        push_cart.drop_folders(board, [folder])
+
+
+def a_painted_ground_costs_no_copy(board, tmp_path, seconds=3.0):
+    """A game that paints its ground every frame copies nothing, but for one
+    frame in MOY_BANDED_PROBE."""
+    import push_cart
+    from runtime import host_app
+    if not board.pyval("getattr(ws.comp, 'keeps_ground', False) and ws.run.canvas is ws.sys_canvas"):
+        pytest.skip("its games have a canvas of their own")
+    _trail_push(board, tmp_path, host_app, "trail_cls.moy", "Trail cls",
+                TRAIL_PY % "    cls(1)\n", False)
+    try:
+        _trail_run(board, "trail cls")
+        c0, n0 = board.pyval("(ws.comp.ground_copies, __import__('moy_loop').drawn())", strict=True)
+        board.drain(seconds)
+        c1, n1 = board.pyval("(ws.comp.ground_copies, __import__('moy_loop').drawn())", strict=True)
+        print("\nTRAIL cls     %d copies in %d frames" % (c1 - c0, n1 - n0))
+        assert n1 - n0 > 20 * seconds and c1 - c0 <= 1 + (n1 - n0) // 256
+    finally:
+        board.leave_cart()
+        push_cart.drop_folders(board, ["trail_cls.moy"])
+
+
+def _trail_push(board, tmp_path, host_app, folder, title, src, lua):
+    kw = {"runtime": "lua", "main": "main.lua"} if lua else {}
+    cart = host_app.moy_carts.create(title, str(tmp_path), src=src, type="game", **kw)
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, glass.BOARD_DIR, cart["path"], root + "/" + folder)
+    board.pyval("len(ws.carts.synced() or ())", timeout=60)
+
+
+def _trail_run(board, title):
+    line = board.cmd("run %s" % title, wait_for="REMOTE run", timeout=60)
+    assert line is not None and "no cart match" not in line, line
+    board.drain(6.0)                    # the dots, and past a first play's banner
+
+
 # A device's holder, where it is a service (Moy Mesh has the LoRa radio while
 # it runs), stopped and started again as it was, its choice to start with the
 # console left alone.
