@@ -38,6 +38,7 @@
 #include <stdint.h>
 
 #include "moy_input.h"
+#include "moy_ring.h"
 
 // The controls (touch_pad.py's G_*): the pills after pause, in SPEC.md
 // 7.3's order (touch_pad.py's PILLS).
@@ -70,7 +71,7 @@ enum {
 // alone), the gap; the stick's zone, centre, ring and knob radii; A's, B's
 // and pause's squares (x, y, side); the pills standing (bit i pill i), their
 // one height, whether the stick goes on top of the game (touch_pad.py's ON
-// TOP: a press on it is the console's), the game's rect in the zone where a
+// TOP), the game's rect in the zone where a
 // press on the picture is the game's (empty where the stick takes it), and
 // each pill's x, y and width.
 enum {
@@ -156,11 +157,19 @@ int moy_tpad_stick(int32_t x, int32_t y, int32_t ox, int32_t oy, uint8_t *out, s
 // (a knob drawn over a ground its own colour). 0, or -1 where the rect is
 // not inside the buffer or the face is of a pill that does not stand.
 int moy_tpad_face(int face, int op, uint8_t *buf, size_t n, int stride, int dx, int dy);
-// The stick on top of a game (touch_pad.py's ON TOP) into an RGB565 buffer
-// that is the glass: the ring around (x, y) and the knob (kx, ky) from it,
-// each `w` pixels of `light` between two of `dark`. 0, or -1 for no pad.
-int moy_tpad_over(uint8_t *buf, size_t n, int stride, int x, int y, int kx, int ky, int w,
-                  int light, int dark);
+// THE STICK ON TOP of a game (touch_pad.py's ON TOP; moy_ring.h). What it is
+// drawn with: the light line's width, and the light and the dark in the
+// glass's own byte order.
+void moy_tpad_pen(int w, int light, int dark);
+// The console's composite about to begin shows the game with the stick held
+// on it (`on`): the ring around (x, y), the knob (kx, ky) from it; or without.
+void moy_tpad_lay(int on, int x, int y, int kx, int ky);
+// The held stick over the game now, the front's while it is armed, else the
+// console's: false for none. The compositors ask as they show a frame.
+bool moy_tpad_ring(moy_ring_t *o);
+// ...drawn into an RGB565 buffer that is the glass, `stride` pixels a row:
+// for a canvas no compositor draws it on. 1, or 0 for none.
+int moy_tpad_over(uint8_t *buf, size_t n, int stride);
 // The holds handed over (`kept`, MOY_TPAD_KEPT int32 words). `arm` 1: the
 // front takes the pad's fingers, holding what `kept` says, and draws it --
 // 1, or 0 where it cannot (no full pad laid out, a face missing), and then

@@ -163,6 +163,83 @@ def test_a_carried_copy_between_scan_buffers_is_scrubbed_in_its_rects(lib, plane
     assert list(back2) == list(front)
 
 
+
+# -- the touch pad's stick on top of a game (moy_cursor.h, THE STICK) --------------------
+
+LIGHT, DARK = 0x7BDE, 0x4321
+
+
+@pytest.fixture
+def stick(plane):
+    plane.ring_on = True
+    plane.ring.x, plane.ring.y, plane.ring.kx, plane.ring.ky = 18, 14, 5, 0
+    plane.ring.r, plane.ring.k, plane.ring.w = 10, 5, 1
+    plane.ring.light, plane.ring.dark = LIGHT, DARK
+    return plane
+
+
+def test_the_stick_is_two_outlines_under_the_pointer_and_goes_back_whole(lib, stick):
+    fb = ground()
+    before = list(fb)
+    lib.moy_cursor_stamp(C.byref(stick), 0, fb, 0, 28, 14, True)
+    assert [fb[14 * LW + x] for x in (8, 9, 10)] == [DARK, LIGHT, DARK]     # the ring's left
+    assert fb[14 * LW + 11] == before[14 * LW + 11], "open between the outlines"
+    assert [fb[14 * LW + x] for x in (18, 19, 20)] == [DARK, LIGHT, DARK]   # the knob over it
+    assert fb[13 * LW + 27] == OPAQUE, "the pointer over both"
+    lib.moy_cursor_put_back(C.byref(stick), 0, fb, 0)
+    assert list(fb) == before
+
+
+@pytest.mark.parametrize("at", [(18, 14, 5, 0), (3, 2, -5, 0), (38, 28, 0, 5), (18, 14, 0, 0)])
+@pytest.mark.parametrize("angle", [0, 90, 270])
+def test_the_stick_moves_and_is_cut_at_the_edge(lib, stick, at, angle):
+    fb = ground() if angle == 0 else ground(LH, LW)
+    before = list(fb)
+    lib.moy_cursor_stamp(C.byref(stick), 0, fb, angle, 0, 0, False)
+    stick.ring.x, stick.ring.y, stick.ring.kx, stick.ring.ky = at
+    lib.moy_cursor_stamp(C.byref(stick), 0, fb, angle, 0, 0, False)
+    drawn = [i for i in range(LW * LH) if fb[i] != before[i]]
+    assert drawn and {fb[i] for i in drawn} == {LIGHT, DARK}
+    stick.ring_on = False
+    lib.moy_cursor_stamp(C.byref(stick), 0, fb, angle, 0, 0, False)
+    assert list(fb) == before
+
+
+def test_a_game_composited_over_the_stick_stays(lib, stick):
+    fb = ground()
+    lib.moy_cursor_stamp(C.byref(stick), 0, fb, 0, 0, 0, False)
+    for y in range(LH):
+        for x in range(12, LW):
+            fb[y * LW + x] = 0x0F0F
+    lib.moy_cursor_put_back(C.byref(stick), 0, fb, 0)
+    clean = ground()
+    for y in range(LH):
+        for x in range(LW):
+            assert fb[y * LW + x] == (0x0F0F if x >= 12 else clean[y * LW + x])
+
+
+def test_a_copy_out_of_a_buffer_with_the_stick_is_scrubbed(lib, stick):
+    src = ground()
+    clean = list(src)
+    lib.moy_cursor_stamp(C.byref(stick), 0, src, 0, 20, 12, True)
+    dst = (C.c_uint16 * (LW * LH))()
+    b = (C.c_int * 6)(2, 3, 15, 5, 20, 20)
+    for y in range(20):
+        for x in range(20):
+            dst[(3 + y) * LW + 2 + x] = src[(5 + y) * LW + 15 + x]
+    lib.moy_cursor_scrub(C.byref(stick), 0, dst, LW, LH, b)
+    for y in range(LH):
+        for x in range(LW):
+            inside = 3 <= y < 23 and 2 <= x < 22
+            assert dst[y * LW + x] == (clean[(y + 2) * LW + x + 13] if inside else 0)
+    front = ground(LH, LW)
+    clean = list(front)
+    lib.moy_cursor_stamp(C.byref(stick), 1, front, 90, 20, 12, True)
+    back = (C.c_uint16 * (LW * LH))(*front)
+    lib.moy_cursor_scrub_carried(C.byref(stick), 1, back, 90, None, 0)
+    assert list(back) == clean
+
+
 BINDING = r'''
 import moy_glass, moy_input
 W, H = 40, 24
@@ -204,6 +281,24 @@ print('scrub', px(nxt, x, y) == 0x8408, all(px(nxt, i, y) == 0x8408 for i in ran
 layer = bytearray(W * H * 2)
 assert comp.copy_last_into(layer, W, 0, 0, W, H)
 print('into', px(layer, x, y) == 0x8408)
+from array import array
+geo = array('h', [0] * moy_input.TPAD_GEO)            # moy_tpad.h's words
+for i, v in ((0, 1), (1, 1), (7, 14), (8, 12), (9, 9), (10, 4), (22, 1)):
+    geo[i] = v                                        # fits, full, centre, ring, knob, on top
+moy_input.tpad_geo(geo)
+moy_input.tpad_pen(1, 0x7bde, 0x4321)
+def play(on):                                         # a console frame: the game, then the show
+    comp.present_pending()
+    fb = comp.framebuffer()
+    clean = bytes(fb) == b'\x08\x84' * (W * H)
+    fb[:] = b'\x08\x84' * (W * H)
+    moy_input.tpad_lay(on, 14, 12, 3, 0)
+    comp.flush()
+    return clean, [px(d.shown, i, 12) for i in (5, 6, 7, 9, 13, 14, 15)]
+D, L, G = 0x4321, 0x7bde, 0x8408
+got = [play(0), play(1), play(1), play(1), play(1), play(0), play(0), play(0), play(0)]
+print('stick', [g[1] for g in got[1:5]] == [[D, L, D, G, D, L, D]] * 4,
+      all(v == G for g in got[5:] for v in g[1]), all(g[0] for g in got[1:]))
 st = comp.cursor_state()
 print('state', st[0], st[1], (st[2], st[3]) == (x, y))
 assert comp.cursor_on(None) is False
@@ -217,7 +312,9 @@ def test_the_dsi_binding_stamps_at_its_show_and_scrubs_its_copies(tmp_path):
     """The boards' C binding (native/moy_glass/modmoy_glass_dsi.c, compiled
     into the desktop MicroPython) over a scan-buffer double: the show takes
     the pointer at its place, and a copy out of the shown buffer, into the
-    next frame's or into a layer, carries none of it. The plane's block is
+    next frame's or into a layer, carries none of it. The touch pad's stick on
+    top of a game is in the frames shown and in no buffer the console gets
+    back. The plane's block is
     off the VM's heap, so the compositor's finaliser gives it back, or every
     soft reset strands one (`kstop`, tests/glass/test_memory.py)."""
     import subprocess
@@ -229,7 +326,8 @@ def test_the_dsi_binding_stamps_at_its_show_and_scrubs_its_copies(tmp_path):
     proc = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=120)
     assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
     assert proc.stdout.split() == ["show", "True", "True", "True", "scrub", "True", "True",
-                                   "into", "True", "state", "True", "True", "True",
+                                   "into", "True", "stick", "True", "True", "True",
+                                   "state", "True", "True", "True",
                                    "del", "False", "False"], proc.stdout
 
 

@@ -933,6 +933,7 @@ class FullscreenStackWM:
         vp = self.viewport()
         ox, oy, scale = vp
         sc.bezel = bezel(self.ws)
+        self.ws.tpad.lay()
         took = pf(cf, view, gc, ox, oy, scale,
                   self._vp_view if vp is self._vp_val else self._view_src())
         if took:
@@ -1041,10 +1042,12 @@ class FullscreenStackWM:
         bg = self._bg_fn
         if bg is not None:
             sc.bezel = bezel(self.ws)
+            held = self.ws.tpad.lay()
             folded = bg(gc, ox, oy, scale,
                         src=self._vp_view if vp is self._vp_val else self._view_src())
             self._pad(sc, gc, ox, oy, scale, folded is True)
-            self.ws.tpad.over(sc)
+            if held and folded is not True:     # a fold draws it into its bands
+                self.ws.tpad.over(sc)
             return
         sc.cls(bezel(self.ws))                      # letterbox fill
         self._pad(sc, gc, ox, oy, scale, False)

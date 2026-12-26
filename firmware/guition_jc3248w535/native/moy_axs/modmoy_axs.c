@@ -1016,13 +1016,12 @@ static void moy_axs_frame_end(bool ok) {
 // GAME WINDOW above; the decision is moy_fold_window's, moy_fold.h). Runs
 // with the feeder IDLE (every caller drains first), which is what keeps the
 // fold/bezel history race-free.
-// The game's physical rect, 8-aligned outward, into `r`: the window a steady
-// folded flush ships. False where the straight-through gather cannot ship it
+// Whether `r`, the physical rect a steady folded flush would ship (the
+// game's, aligned outward to the step, or past it for a held stick), can be.
+// False where the straight-through gather cannot ship it
 // (moy_fold_band_game fills the game's rect alone, so the rect must be
 // exactly that), and the flush ships the whole panel.
-static bool moy_axs_game_window(int r[4]) {
-    const moy_fold_rot_t geom = { MOY_AXS_PANEL_W, MOY_AXS_PANEL_H, s_rot, 0, 0, 0 };
-    moy_fold_window_rect(&geom, MOY_AXS_WINDOW_STEP, r);
+static bool moy_axs_game_window(const int r[4]) {
     if (s_rot != MOY_FOLD_STRAIGHT || r[2] == MOY_AXS_PANEL_W) {
         return true;
     }
@@ -1411,7 +1410,9 @@ static mp_obj_t moy_axs_fold_test(mp_obj_t back_in) {
         if (pass == 0) {
             moy_axs_set_full_window();
         } else {
+            const moy_fold_rot_t geom = { MOY_AXS_PANEL_W, MOY_AXS_PANEL_H, s_rot, 0, 0, 0 };
             int r[4];
+            moy_fold_window_rect(&geom, MOY_AXS_WINDOW_STEP, r);
             if (!moy_axs_game_window(r)) {
                 break;
             }

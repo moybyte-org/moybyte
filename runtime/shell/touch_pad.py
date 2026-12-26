@@ -52,9 +52,11 @@ ON TOP. Settings' Touch controls (`Workstation.pad_top`) says where the stick
 goes beside a full-screen game on a glass held sideways (`tops`). Beside: in
 the band, as large as the band holds. On top: at its full size. At rest the
 knob alone stands in the band, so nothing covers the game; under a thumb the
-ring comes to it and lies over the game as outlines (`over`), drawn after
-each composite and gone with the next one. A, B, pause and the pills stand
-in the band either way. Where a thumb may take it is the game's `input` hint
+ring comes to it and lies over the game as outlines (native/moy_glass/moy_ring.h).
+The compositor draws them, as it shows a frame: the console says before each
+composite where they are (`lay`), the kernel's front knows, and no canvas
+holds them but one that is the glass (`over`). A, B, pause and the pills
+stand in the band either way. Where a thumb may take it is the game's `input` hint
 to say (`fingers`): one that lists buttons and no touch has it anywhere in
 the glass's left half. In any other, and under a page of the game's own,
 whose rows take a tap, a press on the picture is the game's: the stick takes
@@ -137,7 +139,7 @@ the layout and the hit rects are kept and rewritten in place on a change.
 from array import array
 
 from moy_input import (C_EDGE, C_PRIMARY, CONTACTS, TPAD_GEO, TPAD_KEPT, tpad_at, tpad_face,
-                       tpad_geo, tpad_hand, tpad_over, tpad_stick)
+                       tpad_geo, tpad_hand, tpad_lay, tpad_over, tpad_pen, tpad_stick)
 import moy_play as _moy_play
 import ui_draw as _ui
 import layout_base as _lb
@@ -251,6 +253,7 @@ class TouchPad:
         self._owe = 0               # buttons lifted before a merge saw them down
         self._key = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, False, False, False]   # the place `place` laid out for
         self.top = False            # the stick lies over the game under a thumb (`tops`)
+        self.laid = False           # ...in this frame's composite (`lay`)
         self.full = True            # the stick, A and B show (`buttons`), else pause alone
         self._placed = -9           # frames_drawn when last placed
         self._asked = -9            # frames_drawn when a surface last drew a game (`place`)
@@ -372,7 +375,7 @@ class TouchPad:
         """Whether the kernel's front can take its fingers and draw it: the
         stick, A and B beside a full-screen game, drawn at the glass's
         scale."""
-        return (self.full and self._key[0] == BESIDE and not (self.top and self._thumbed())
+        return (self.full and self._key[0] == BESIDE
                 and getattr(self.ws, "render_scale", 1) == 1)
 
     def _thumbed(self):
@@ -1051,7 +1054,9 @@ class TouchPad:
         self._oy = st[6]
         self.bx = st[7]
         self.by = st[8]
-        self._changed()
+        # on top only a desk's canvas holds it, where no plane carries it (`over`)
+        if not self.top or (self.ws._plane is None and self.ws.wm.has_desk):
+            self._changed()
         self.mag = st[3]
         if st[4] >= 0:
             self.angle = st[4]
@@ -1166,20 +1171,28 @@ class TouchPad:
         cv.rect(x + s // 2 - bw - bw // 2, y + (s - bh) // 2, bw, bh, ink)
         cv.rect(x + s // 2 + bw // 2, y + (s - bh) // 2, bw, bh, ink)
 
-    def lies_over(self):
-        """Whether a frame ends with the stick on top of the game (`over`)."""
-        return self.top and self.shows() and self._thumbed()
+    def lay(self):
+        """The game is about to be composited: the compositor draws the stick
+        a thumb holds on top of it. True where the console draws it itself,
+        after the composite (`over`): no compositor's plane carries it."""
+        on = (self.top and self._thumbed() and self.shows()
+              and not self._covered(self.bx, self.by))
+        if on:
+            tpad_lay(1, self.bx, self.by, self.kx, self.ky)
+            self.laid = True
+        elif self.laid:
+            self.unlay()
+        return on and self.ws._plane is None
+
+    def unlay(self):
+        """A frame begins: only one that composites the game lays the stick."""
+        self.laid = False
+        tpad_lay(0, 0, 0, 0, 0)
 
     def over(self, cv):
-        """The stick under a thumb, on top of the game just composited: the
-        ring and the knob as outlines, light between two dark lines, so they
-        show over any picture. The next composite, or the band's paint, takes
-        them away."""
-        if not self.lies_over():
-            return
-        w = max(2, int(LINE_MM * self.per_mm() + 0.5))
-        tpad_over(cv._buf, cv._stride, self.bx, self.by, self.kx, self.ky, w, cv._col(_LIGHT),
-                  cv._col(_DARK))
+        """The stick `lay` said, into a canvas that is the glass. The next
+        composite, or the band's paint, takes it away."""
+        tpad_over(cv._buf, cv._stride)
 
     def _pills(self, cv, ox, oy, lit, bg, fill, edge, ink, hot, w):
         """The standing pills, each its word in the theme's face, the ones
@@ -1252,7 +1265,12 @@ class TouchPad:
         dy = -oy - cv._cam_y
         cx = self.cx - ox
         cy = self.cy - oy
-        self._ground(cv, cx, cy, bg, fill, edge, w)
+        if self.top:                    # the knob's place alone: the ring is the compositor's
+            k = self.knob
+            cv.rect(cx - k, cy - k, 2 * k + 1, 2 * k + 1, bg)
+            tpad_pen(max(2, int(LINE_MM * self.per_mm() + 0.5)), cv._col(_LIGHT), cv._col(_DARK))
+        else:
+            self._ground(cv, cx, cy, bg, fill, edge, w)
         tpad_face(F_GROUND, 2, buf, st, dx, dy)
         for lit in (0, 1):
             # the knob over a ground none of its pixels is: black, or white

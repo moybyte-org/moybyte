@@ -424,6 +424,7 @@ static mp_obj_t rot_set_angle(mp_obj_t self_in, mp_obj_t angle_in) {
         // the turn brings writes over
         for (int i = 0; i < MOY_CURSOR_SLOTS; i++) {
             c->plane.c->slot[i].w = 0;
+            c->plane.c->slot[i].nring = c->plane.c->slot[i].nknob = 0;
             c->plane.c->slot[i].fresh = false;
         }
         c->plane.carry_to = -1;

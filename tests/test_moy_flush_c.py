@@ -61,13 +61,14 @@ def _cc():
 # body under both boards, and its band synthesis has an ORACLE off a board (the
 # composite it replaced), which tests/test_flush_fold.py is what exploits.
 ENGINE_SOURCES = ("moy_flush.c", "moy_fold.c")
+RING = ROOT / "native" / "moy_glass" / "moy_ring.h"      # the stick the fold draws
 
 
 def _inputs():
     """Everything the binary depends on, for the cache key."""
     files = sorted(HARNESS.rglob("*.c")) + sorted(HARNESS.rglob("*.h"))
     files += [ENGINE / name for name in ENGINE_SOURCES]
-    files += [ENGINE / "moy_flush.h", ENGINE / "moy_fold.h"]
+    files += [ENGINE / "moy_flush.h", ENGINE / "moy_fold.h", RING]
     return files
 
 
@@ -105,10 +106,10 @@ def build(shared=False):
         tmp = str(exe) + ".tmp%d" % os.getpid()
         cmd = ([cc] + CFLAGS + (["-shared", "-fPIC"] if shared else [])
                + ["-I", str(HARNESS / "stubs"), "-I", str(HARNESS),
-                  "-I", str(ENGINE)]
+                  "-I", str(ENGINE), "-I", str(RING.parent)]
                + [str(HARNESS / name) for name in sources]
                + [str(ENGINE / name) for name in ENGINE_SOURCES]
-               + ["-o", tmp])
+               + ["-o", tmp, "-lm"])
         proc = subprocess.run(cmd, capture_output=True, text=True)
     except OSError as exc:               # $CC points at nothing runnable
         return None, "cannot run %s (%s)" % (cc, exc)

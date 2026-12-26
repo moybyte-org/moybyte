@@ -42,6 +42,12 @@
 // addressed through the angle (`moy_rot_rect`'s mapping). Its console paints
 // and copies landscape buffers the plane never touches.
 //
+// THE STICK. The touch pad's stick held on top of a game (moy_ring.h) is
+// stamped by the same rules, under the pointer: where the console or the
+// kernel's front says it is as a buffer is shown (`ring_on`, `ring`), its
+// outlines alone kept and put back. So a game's composite stays the one write
+// of its rect, in the background where it was, and no frame path knows of it.
+//
 // Pure C over RGB565 pictures in the panel's own byte order: the host builds
 // it into the glass library, and tests/test_cursor_plane.py drives it.
 
@@ -52,9 +58,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "moy_ring.h"
+
 #define MOY_CURSOR_SIDE 64          // the sprite's largest side; a larger one is cut
 #define MOY_CURSOR_PX (MOY_CURSOR_SIDE * MOY_CURSOR_SIDE)
 #define MOY_CURSOR_SLOTS 4          // the buffers one compositor stamps into
+#define MOY_CURSOR_RING_PX 8192     // a stick's outlines at most, pixels; a larger one is cut
 #define MOY_CURSOR_FOLLOW_MS 12     // FOLLOW's rest after a stamp: under a refresh at 60-70 Hz
 
 typedef struct {
@@ -65,6 +74,9 @@ typedef struct {
     uint32_t gen;                   // the sprite it drew
     uint16_t saved[MOY_CURSOR_PX];  // what lay under the box
     uint16_t drawn[MOY_CURSOR_PX];  // the box as stamped
+    moy_ring_t ring;                // the stick stamped, and what lay under its
+    uint16_t nring, nknob;          // ring's and its knob's pixels, in the order
+    uint16_t under[MOY_CURSOR_RING_PX];     // they are drawn; 0 and 0: none
 } moy_cursor_slot_t;
 
 typedef struct {
@@ -74,6 +86,8 @@ typedef struct {
     uint32_t gen;                   // moves with each new sprite
     bool on;                        // the console shows a pointer
     bool swap;                      // the pictures' RGB565 is byte-swapped
+    bool ring_on;                   // the next stamp shows the stick, here
+    moy_ring_t ring;
     // The CPU cache around the plane's own reads and writes of a buffer's
     // pixels lo..hi-1: written back and dropped, so a read sees what a DMA
     // wrote and a DMA sees what the plane wrote. NULL: no cache (the host).
@@ -96,7 +110,7 @@ void moy_cursor_sprite(moy_cursor_t *c, const uint16_t *over0, const uint16_t *o
                        int stride, int w, int h, int hx, int hy, bool swap);
 
 // Buffer `fb` (slot `n`) as it is to be scanned: its old stamp put back,
-// then, where `show`, the pointer at (x, y). `angle` 0 for a buffer that is
+// then the stick, where `ring_on`, and, where `show`, the pointer at (x, y). `angle` 0 for a buffer that is
 // the desk, else 90 or 270 for a portrait buffer of a landscape desk.
 void moy_cursor_stamp(moy_cursor_t *c, int n, uint16_t *fb, int angle, int x, int y, bool show);
 

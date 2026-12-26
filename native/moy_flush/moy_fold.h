@@ -116,6 +116,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "moy_ring.h"
+
 // The per-band axis map `moy_fold_band_rot` builds on its stack. Both boards
 // run 32-row bands; a board that raises that past this asserts at compile time
 // next to its own BAND_ROWS rather than overflowing here.
@@ -176,6 +178,8 @@ typedef struct {
     bool around_changed;        // ...and it changed since the panel showed it
     int scale;                  // integer upscale, >= 1
     uint16_t bezel;             // the glass outside the game, wire order (moy_fold_bezel)
+    bool ringed;                // THE STICK over it, as it was held at the arm
+    moy_ring_t ring;
     uint32_t frames;            // flushes folded since boot (the liveness meter)
     // THE SNAPSHOT. `copying` is the DMA in flight: `src` is being written and
     // the live canvas read, and both readers above wait on it.
@@ -259,6 +263,12 @@ bool moy_fold_arm_frame(const uint8_t *frame, size_t frame_len, int fmt,
 // False with no live arm.
 bool moy_fold_keep(const uint16_t *around, int fb_w, bool changed);
 
+// THE STICK. A stick the touch pad holds on top of the game (moy_ring.h,
+// moy_tpad_ring) is latched by each arm and drawn over its rows as each band
+// is resolved, so no frame holds it and the next one is rid of it. Where it
+// reaches past the game, a turned panel's window grows by it and by the last
+// flush's (moy_fold_window), and a straight one ships whole.
+
 // VM side. THE BEZEL: the colour every pixel outside the game takes (`wire`,
 // in the panel's byte order) -- the theme's desktop the WM names (wm.bezel),
 // as on every other tier. It holds across arms and resets until the next
@@ -339,11 +349,13 @@ typedef struct {
     bool valid;                 // the glass holds the bezels of this geometry
     int rot, ox, oy, vw, vh, scale;
     uint16_t bezel;             // ...in this colour
+    int stick[4];               // the stick's box in the last flush (x, y, w, h; w 0: none)
 } moy_fold_glass_t;
 
 // VM side, with the feeder idle, after moy_fold_consume (`folded`, its answer).
 // `geom`'s panel and rotation are read, its window is not. True: ship `win`,
-// the physical rect (x, y, w, h) the game's rect lands on, rounded outward to
+// the physical rect (x, y, w, h) the game's rect lands on (and the stick's box,
+// this flush's and the last's, THE STICK), rounded outward to
 // `align` (a power of two; the panel's draw rounding) and clamped to the
 // panel. False: ship the whole panel (`win` untouched).
 bool moy_fold_window(moy_fold_glass_t *glass, bool folded,

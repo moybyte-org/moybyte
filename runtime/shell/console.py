@@ -3964,6 +3964,8 @@ class Workstation:
     def frame(self, dt):
         if self._plane is not None:
             self._plane_frame()
+        if self.tpad.laid:
+            self.tpad.unlay()
         # A slide between two screens owns the glass until it ends
         # (`screens.Slide`); the frame after it draws whole. A press ends it:
         # a page's keys act as it is drawn and a game's as it ticks.

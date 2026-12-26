@@ -906,12 +906,18 @@ def test_the_front_lets_go_and_pause_is_the_consoles(tmp_path):
         mp.front_ops(None, 0, 0)
 
 
+def _rings(gc):
+    """The held stick as a canvas that is the glass takes it, or None."""
+    buf = bytearray(len(gc._buf))
+    return bytes(buf) if mi.tpad_over(buf, gc._stride) else None
+
+
 def test_the_front_keeps_a_finger_on_the_picture_with_the_stick_on_top(tmp_path):
     """A game that takes touch, its stick on top (tests/test_pad_on_top.py):
     a press on the picture is the game's in front and stays so over the
-    border; one that lands in the border is the console's, which draws a
-    held stick."""
-    ws, inp, _gc, mp = _front_beside_pad(tmp_path, top=True, src=BOTH_LUA)
+    border; one that lands in the border is the stick's there too, wherever
+    the thumb goes."""
+    ws, inp, gc, mp = _front_beside_pad(tmp_path, top=True, src=BOTH_LUA)
     tp = ws.tpad
     ox, oy, s = ws.wm.viewport()
     assert tp.top and tp.zone[2] > ox
@@ -933,7 +939,25 @@ def test_the_front_keeps_a_finger_on_the_picture_with_the_stick_on_top(tmp_path)
         inp.begin_frame()
         assert not any(inp.held(d) for d in ("left", "right", "up", "down"))
         assert step(ox + 20, down=False) == 1
-        assert step(ox - 1, edge=True) == -1, "a press on the stick is the console's"
+        # and the border's is the stick's, in front too, over the picture
+        x, y = at("x"), at("y")
+        assert step(ox - 1, edge=True) == 1
+        for i in range(1, 6):
+            assert step(ox - 1 + i * tp.ring) == 1
+        inp.begin_frame()
+        assert inp.held("right") and at("x") > x and at("y") == y
+        # where it is, for the compositor to draw: the front's word, then the console's
+        def ring():
+            return _rings(gc)
+
+        assert ring() and not tp.laid
+        front = ring()
+        tp.from_front()
+        assert ring() is None, "the front's went with its hold"
+        tp._placed = ws.frame_state.frames_drawn
+        assert tp.lay() and ring() == front
+        tp.unlay()
+        assert ring() is None
     finally:
         if mp.front_live():
             mp.front_end(mp.END_MENU)

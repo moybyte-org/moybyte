@@ -78,7 +78,6 @@ def test_the_stick_is_full_size_over_the_game_and_leaves_no_trail(tmp_path, size
         drv.frame(DT)
         assert _off(ws, rest, _glass(ws), (x - tp.knob, y - tp.ring - 9, x + tp.ring, y)), "the ring shows"
     assert tp.dirs & T.D_RIGHT and ws.input.held("right")
-    assert not tp.still(), "the console draws a held stick"
     held = _off(ws, rest, _glass(ws), game)
     assert 0 < len(held) < (game[2] - game[0]) * (game[3] - game[1]) // 20, "outlines alone"
     drv.touch_up()

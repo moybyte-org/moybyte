@@ -1548,6 +1548,70 @@ static void sc_fold_game_bands_match_the_composite(void) {
     CHECK(win[0] == 32 && win[1] == 0 && win[2] == 256 && win[3] == 240);
 }
 
+// THE STICK: what moy_tpad.c answers on a board.
+static moy_ring_t s_stick;
+static bool s_stick_on;
+
+bool moy_tpad_ring(moy_ring_t *o) {
+    *o = s_stick;
+    return s_stick_on;
+}
+
+static void stick_at(int x, int y, int kx, int ky) {
+    s_stick = (moy_ring_t){(int16_t)x, (int16_t)y, (int16_t)kx, (int16_t)ky, 40, 16, 3,
+                           0x7BDE, 0x1234};
+    s_stick_on = true;
+}
+
+static uint16_t f_plain[FOLD_LW * FOLD_LH];
+
+// The composite with the stick is the one without it and two outlines: each
+// pixel that differs lies on a circle's band, and the four ends of each are drawn.
+static void stick_composite(int fb_w, int fb_h) {
+    const moy_ring_t g = s_stick;
+    moy_fold.ringed = false;
+    moy_fold_composite((uint8_t *)f_plain, fb_w, fb_h);
+    moy_fold.ringed = true;
+    moy_fold_composite((uint8_t *)f_ref, fb_w, fb_h);
+    for (int y = 0; y < fb_h; y++) {
+        for (int x = 0; x < fb_w; x++) {
+            uint16_t v = f_ref[(size_t)y * (size_t)fb_w + (size_t)x];
+            int dx = x - g.x, dy = y - g.y, ex = dx - g.kx, ey = dy - g.ky;
+            int d = dx * dx + dy * dy, e = ex * ex + ey * ey;
+            int in = g.r - g.w - 3, kn = g.k - g.w - 3;
+            bool ring = d > in * in && d <= g.r * g.r + g.r;
+            bool knob = e > kn * kn && e <= g.k * g.k + g.k;
+            bool end = (dx == 0 && (dy == g.r || dy == -g.r)) || (dy == 0 && (dx == g.r || dx == -g.r));
+            if (v != f_plain[(size_t)y * (size_t)fb_w + (size_t)x] && !ring && !knob) {
+                h_fail("the stick drew (%d,%d), off its outlines", x, y);
+            }
+            if (end && !knob && v != g.dark) {
+                h_fail("the ring's end (%d,%d) is %04x", x, y, v);
+            }
+        }
+    }
+}
+
+// Every gather draws the stick the composite has, wherever it reaches: inside
+// the game, over its edge, cut by the glass's.
+static void sc_fold_stick_in_every_gather(void) {
+    static const int at[][4] = {{160, 120, 20, -9}, {100, 90, -24, 0}, {36, 200, 0, 24},
+                                {10, 10, 0, 0}, {318, 238, 24, 0}};
+    for (int i = 0; i < 5; i++) {
+        stick_at(at[i][0], at[i][1], at[i][2], at[i][3]);
+        fold_arm_or_fail(128, 120, 32, 0, 2, FOLD_W, FOLD_H);
+        stick_composite(FOLD_W, FOLD_H);
+        fold_check_linear(128, 120, 32, 0, 2, 32);
+        fold_check_linear(128, 120, 32, 0, 2, 1);
+        fold_check_game(128, 120, 32, 0, 2, 36);
+        fold_check_game(64, 64, 95, 55, 2, 32);
+        fold_check_rot(320, 240, 80, 40, 1, 0, 0, 0, FOLD_PW, FOLD_PH);
+        fold_check_rot(320, 240, 80, 40, 1, 1, 0, 0, FOLD_PW, FOLD_PH);
+        fold_check_rot(128, 128, 112, 32, 2, 1, 32, 128, 256, 256);
+    }
+    s_stick_on = false;
+}
+
 static void sc_fold_rot_bands_match_the_composite(void) {
     // The Guition's stock viewport, scale 1 (320x240 in a 480x320 frame).
     fold_check_rot(320, 240, 80, 40, 1, 0, 0, 0, FOLD_PW, FOLD_PH);
@@ -1609,6 +1673,81 @@ static void fold_kept_rot(int vw, int vh, int ox, int oy, int scale, int rot,
     moy_fold_composite((uint8_t *)f_ref, FOLD_LW, FOLD_LH);
     fold_kept_expect("kept composite", f_ref, FOLD_LW * FOLD_LH);
     fold_gather_rot_and_expect("kept", rot, win_x, win_y, win_w, win_h);
+}
+
+static uint16_t f_panel[FOLD_LW * FOLD_LH];
+
+// One play frame onto a panel that keeps its pixels: the window's bands
+// alone are written, and the panel then shows the whole composite.
+static bool stick_flush(moy_fold_glass_t *glass, int rot, bool changed, const char *what) {
+    const bool straight = rot == MOY_FOLD_STRAIGHT;
+    const int pw = straight ? FOLD_LW : FOLD_PW, ph = straight ? FOLD_LH : FOLD_PH;
+    moy_fold_rot_t geom = { pw, ph, rot, 0, 0, 0 };
+    fold_arm_or_fail(320, 240, 80, 40, 1, FOLD_LW, FOLD_LH);
+    CHECK(moy_fold_keep(f_keep, FOLD_LW, changed));
+    moy_fold_composite((uint8_t *)f_ref, FOLD_LW, FOLD_LH);
+    int win[4];
+    bool windowed = moy_fold_window(glass, moy_fold_consume(), &geom, 8, win);
+    if (!windowed) {
+        win[0] = win[1] = 0;
+        win[2] = pw;
+        win[3] = ph;
+    }
+    geom.win_x = win[0];
+    geom.win_y = win[1];
+    geom.win_w = win[2];
+    for (int y = 0; y < win[3]; y += 32) {
+        int rows = y + 32 <= win[3] ? 32 : win[3] - y;
+        if (!straight) {
+            moy_fold_band_rot((uint8_t *)f_slot, &geom, win[1] + y, rows);
+        } else if (windowed) {
+            moy_fold_band_game((uint8_t *)f_slot, win[1] + y, rows);
+        } else {
+            moy_fold_band((uint8_t *)f_slot, pw, y, rows);
+        }
+        for (int r = 0; r < rows; r++) {
+            memcpy(f_panel + (size_t)(win[1] + y + r) * (size_t)pw + win[0],
+                   f_slot + (size_t)r * (size_t)win[2], (size_t)win[2] * 2u);
+        }
+    }
+    moy_fold_end();
+    const uint16_t *want = f_ref;
+    if (!straight) {
+        ref_rotate(f_rot, f_ref, pw, ph, rot);
+        want = f_rot;
+    }
+    for (int i = 0; i < pw * ph; i++) {
+        if (f_panel[i] != want[i]) {
+            h_fail("%s, rot%d: the panel's (%d,%d) is %04x, the frame has %04x", what, rot,
+                   i % pw, i / pw, f_panel[i], want[i]);
+        }
+    }
+    return windowed;
+}
+
+// A stick held past the game's edge ships in the window, and so does its last
+// place the flush after: nothing of it stays on the panel.
+static void sc_fold_stick_leaves_no_trail(void) {
+    for (int i = 0; i < FOLD_LW * FOLD_LH; i++) {
+        f_keep[i] = (uint16_t)(i * 31 + 7);
+    }
+    for (int rot = 0; rot <= MOY_FOLD_STRAIGHT; rot++) {
+        const bool turned = rot != MOY_FOLD_STRAIGHT;
+        moy_fold_glass_t glass = { 0 };
+        memset(f_panel, 0x5C, sizeof f_panel);
+        s_stick_on = false;
+        CHECK(!stick_flush(&glass, rot, true, "the first frame"));
+        CHECK(stick_flush(&glass, rot, false, "at rest"));
+        stick_at(200, 160, 0, 0);
+        CHECK(stick_flush(&glass, rot, false, "inside the game"));
+        stick_at(72, 160, 24, 0);
+        CHECK_EQ(stick_flush(&glass, rot, false, "over the edge"), turned);
+        stick_at(60, 290, 0, 24);
+        CHECK_EQ(stick_flush(&glass, rot, false, "moved, cut by the glass"), turned);
+        s_stick_on = false;
+        CHECK_EQ(stick_flush(&glass, rot, false, "let go"), turned);
+        CHECK(stick_flush(&glass, rot, false, "after"));
+    }
 }
 
 // THE GAME WINDOW (moy_fold_window): the rect a flush ships on a panel larger
@@ -2671,6 +2810,8 @@ static const scenario_t SCENARIOS[] = {
       sc_fold_window_ships_the_game_once_the_glass_holds_it },
     { "fold_rot_bands_match_the_composite",
       sc_fold_rot_bands_match_the_composite },
+    { "fold_stick_in_every_gather", sc_fold_stick_in_every_gather },
+    { "fold_stick_leaves_no_trail", sc_fold_stick_leaves_no_trail },
     { "fold_game_bands_match_the_composite",
       sc_fold_game_bands_match_the_composite },
     { "fold_fence_waits_for_the_feed", sc_fold_fence_waits_for_the_feed },

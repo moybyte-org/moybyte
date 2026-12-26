@@ -19,6 +19,13 @@ void moy_input_watch_motion(void (*moved)(void));
 bool moy_input_pointer_at(mp_obj_t o, int32_t *x, int32_t *y, bool *shown);
 bool moy_input_pointer_ahead(mp_obj_t o, int32_t *x, int32_t *y, bool *shown);
 #endif
+// The touch pad's stick on top of a game (native/moy_input's moy_tpad.h).
+#if __has_include("moy_tpad.h")
+#include "moy_tpad.h"
+#else
+bool moy_tpad_ring(moy_ring_t *o);
+#endif
+#pragma weak moy_tpad_ring
 #pragma weak moy_input_watch_motion
 #pragma weak moy_input_pointer_at
 #pragma weak moy_input_pointer_ahead
@@ -124,13 +131,15 @@ void glass_plane_show(glass_plane_t *p, int n, mp_obj_t fb, int angle) {
     int x = 0, y = 0;
     bool show = false;
     where(p, &x, &y, &show);
+    p->c->ring_on = moy_tpad_ring != NULL && moy_tpad_ring(&p->c->ring);
     moy_cursor_stamp(p->c, n, px, angle, x, y, show);
     p->stamps++;
     glass_plane_unlock();
 }
 
 void glass_plane_claim(glass_plane_t *p, int n, mp_obj_t fb, int angle) {
-    if (p->c != NULL && n >= 0 && n < MOY_CURSOR_SLOTS && p->c->slot[n].w > 0) {
+    if (p->c != NULL && n >= 0 && n < MOY_CURSOR_SLOTS
+            && (p->c->slot[n].w > 0 || p->c->slot[n].nring > 0)) {
         glass_plane_lock();
         uint16_t *px = px_of(fb, NULL);
         slot_buf(p, n, px);

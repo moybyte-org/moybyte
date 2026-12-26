@@ -521,8 +521,9 @@ class WindowPaint:
         ox, oy, scale = FullscreenStackWM.viewport(self)
         src = self._view_src()
         self._play_bezel(sc, ox, oy, scale, src)
+        held = ws.tpad.lay()
         took = pf(cf, view, ws.run.canvas, ox, oy, scale, src)
-        if took:
+        if took and held:
             ws.tpad.over(sc)
         return took
 
@@ -580,8 +581,10 @@ class WindowPaint:
         ox, oy, scale = FullscreenStackWM.viewport(self)
         src = self._view_src()
         self._play_bezel(sc, ox, oy, scale, src)
+        held = ws.tpad.lay()
         self._blit_game(sc, gc, ox, oy, scale, src=src)
-        ws.tpad.over(sc)
+        if held:
+            ws.tpad.over(sc)
 
     def play_viewport(self, trim=False):
         """The game rect, (ox, oy, scale), a run the kernel drives in front
@@ -1853,12 +1856,12 @@ class WindowPaint:
         # chrome AFTER it, so it must stay synchronous -- defer=not full, unless
         # the caller says otherwise. A compiled cart's frame is shown from
         # where it is when the root canvas can (_window_frame), the FPS chip
-        # over it a rect its painter declared. The stick under a thumb is
-        # drawn over the composite, which is then done first.
+        # over it a rect its painter declared. A stick the console draws over
+        # the composite itself (`TouchPad.lay`) has it done first.
         src = self._view_src()
         if defer is None:
             defer = not full
-        held = tp.lies_over()
+        held = tp.lay()
         defer = defer and not held
         if (ws.run.app_window_canvas and running and ws.run.cart_frame is None
                 and self._player_rows(win, gc, ox, oy, scale)):

@@ -17,6 +17,10 @@
 
 moy_fold_t moy_fold;
 
+// The touch pad's held stick (native/moy_input's moy_tpad.h).
+bool moy_tpad_ring(moy_ring_t *o);
+#pragma weak moy_tpad_ring
+
 // ---------------------------------------------------------------------------
 // The snapshot engine
 // ---------------------------------------------------------------------------
@@ -145,6 +149,7 @@ static void moy_fold_latch(const uint8_t *src, int vw, int vh, int sx,
     moy_fold.around = NULL;
     moy_fold.around_w = 0;
     moy_fold.around_changed = false;
+    moy_fold.ringed = moy_tpad_ring != NULL && moy_tpad_ring(&moy_fold.ring);
     moy_fold.armed = true;
 }
 
@@ -505,6 +510,24 @@ static void moy_fold_expand(uint16_t *d, const moy_fold_t *f, int gy, int sc) {
     }
 }
 
+// The stick over `rows` rows of the logical frame from `y`, `d` holding `w`
+// pixels a row of them from column `x`.
+static void moy_fold_stick(uint16_t *d, int x, int w, int y, int rows) {
+    const moy_fold_t *f = &moy_fold;
+    for (int part = 0; f->ringed && part < MOY_RING_PARTS; part++) {
+        for (int r = 0; r < rows; r++) {
+            moy_ring_run_t o[MOY_RING_RUNS];
+            int n = moy_ring_row(&f->ring, part, y + r, o);
+            for (int i = 0; i < n; i++) {
+                int x0 = o[i].x0 < x ? x : o[i].x0, x1 = o[i].x1 > x + w ? x + w : o[i].x1;
+                for (int k = x0; k < x1; k++) {
+                    d[(size_t)r * (size_t)w + (size_t)(k - x)] = o[i].c;
+                }
+            }
+        }
+    }
+}
+
 // The composite the fold skips, and the reference every band below must
 // reassemble into: `moy_gfx.fill(fb, bezel)` + `moy_gfx.blit565_scale(...)`, which
 // is nearest-neighbour replication with no clipping to do (the arm refused any
@@ -533,6 +556,7 @@ void moy_fold_composite(uint8_t *fb, int fb_w, int fb_h) {
                    (size_t)f->vw * (size_t)sc * 2u);
         }
     }
+    moy_fold_stick(dst, 0, fb_w, 0, fb_h);
 }
 
 void moy_fold_band(uint8_t *slot, int dst_w, int y, int rows) {
@@ -585,6 +609,7 @@ void moy_fold_band(uint8_t *slot, int dst_w, int y, int rows) {
         last_gy = gy;
         last_row = dst;
     }
+    moy_fold_stick((uint16_t *)slot, 0, dst_w, y, rows);
 }
 
 void moy_fold_band_game(uint8_t *slot, int y, int rows) {
@@ -605,6 +630,7 @@ void moy_fold_band_game(uint8_t *slot, int y, int rows) {
         last_gy = gy;
         last_row = dst;
     }
+    moy_fold_stick((uint16_t *)slot, f->ox, rw, y, rows);
 }
 
 // Whether a patch covers view row `gy`, and view pixel (gx, gy) with patches
@@ -702,25 +728,39 @@ void moy_fold_band_rot(uint8_t *slot, const moy_fold_rot_t *geom, int py0,
             MOY_FOLD_ROT_WALK((uint16_t)((row[2 * gx] << 8) | row[2 * gx + 1]))
         }
     }
+    // the stick, a logical row (one panel column) at a time
+    for (int part = 0; f->ringed && part < MOY_RING_PARTS; part++) {
+        for (int px = geom->win_x; px < geom->win_x + stride; px++) {
+            moy_ring_run_t o[MOY_RING_RUNS];
+            int n = moy_ring_row(&f->ring, part, (geom->rot == 0) ? px : geom->panel_w - 1 - px, o);
+            for (int i = 0; i < n; i++) {
+                for (int lx = o[i].x0; lx < o[i].x1; lx++) {
+                    int r = (lx - lx0) * lxs;
+                    if (r >= 0 && r < rows) {
+                        dst[(size_t)r * (size_t)stride + (size_t)(px - geom->win_x)] = o[i].c;
+                    }
+                }
+            }
+        }
+    }
 }
 
 #undef MOY_FOLD_ROT_WALK
 
-void moy_fold_window_rect(const moy_fold_rot_t *geom, int align, int win[4]) {
-    const moy_fold_t *f = &moy_fold;
-    // The LOGICAL rect the fold paints (the game at its scale), turned onto
-    // the panel as moy_fold_turn maps it.
-    const int lw = f->vw * f->scale, lh = f->vh * f->scale;
+// Logical rect `l` (x, y, w, h) turned onto the panel as moy_fold_turn maps it.
+static void moy_fold_turn_rect(const moy_fold_rot_t *geom, int align, const int l[4],
+                               int win[4]) {
+    const int lw = l[2], lh = l[3];
     int px0, py0;
     if (geom->rot == MOY_FOLD_STRAIGHT) {
-        px0 = f->ox;
-        py0 = f->oy;
+        px0 = l[0];
+        py0 = l[1];
     } else if (geom->rot == 0) {
-        px0 = f->oy;
-        py0 = geom->panel_h - f->ox - lw;
+        px0 = l[1];
+        py0 = geom->panel_h - l[0] - lw;
     } else {
-        px0 = geom->panel_w - f->oy - lh;
-        py0 = f->ox;
+        px0 = geom->panel_w - l[1] - lh;
+        py0 = l[0];
     }
     const int m = align - 1;
     const bool straight = geom->rot == MOY_FOLD_STRAIGHT;
@@ -738,6 +778,42 @@ void moy_fold_window_rect(const moy_fold_rot_t *geom, int align, int win[4]) {
     win[1] = py0;
     win[2] = px1 - px0;
     win[3] = py1 - py0;
+}
+
+void moy_fold_window_rect(const moy_fold_rot_t *geom, int align, int win[4]) {
+    const moy_fold_t *f = &moy_fold;
+    // The LOGICAL rect the fold paints: the game at its scale.
+    const int game[4] = {f->ox, f->oy, f->vw * f->scale, f->vh * f->scale};
+    moy_fold_turn_rect(geom, align, game, win);
+}
+
+// Rect `l` grown to hold `b` (w 0: nothing). True where it grew.
+static bool moy_fold_hold(int l[4], const int b[4]) {
+    if (b[2] <= 0 || (b[0] >= l[0] && b[1] >= l[1] && b[0] + b[2] <= l[0] + l[2]
+                      && b[1] + b[3] <= l[1] + l[3])) {
+        return false;
+    }
+    int x1 = b[0] + b[2] > l[0] + l[2] ? b[0] + b[2] : l[0] + l[2];
+    int y1 = b[1] + b[3] > l[1] + l[3] ? b[1] + b[3] : l[1] + l[3];
+    l[0] = b[0] < l[0] ? b[0] : l[0];
+    l[1] = b[1] < l[1] ? b[1] : l[1];
+    l[2] = x1 - l[0];
+    l[3] = y1 - l[1];
+    return true;
+}
+
+// The stick's box on a `w` x `h` logical frame, or w 0.
+static void moy_fold_stick_box(int w, int h, int b[4]) {
+    if (!moy_fold.ringed) {
+        b[0] = b[1] = b[2] = b[3] = 0;
+        return;
+    }
+    moy_ring_box(&moy_fold.ring, b);
+    int x1 = b[0] + b[2] > w ? w : b[0] + b[2], y1 = b[1] + b[3] > h ? h : b[1] + b[3];
+    b[0] = b[0] < 0 ? 0 : b[0];
+    b[1] = b[1] < 0 ? 0 : b[1];
+    b[2] = x1 > b[0] ? x1 - b[0] : 0;
+    b[3] = y1 > b[1] ? y1 - b[1] : 0;
 }
 
 bool moy_fold_window(moy_fold_glass_t *glass, bool folded,
@@ -763,9 +839,22 @@ bool moy_fold_window(moy_fold_glass_t *glass, bool folded,
         glass->bezel = f->bezel;
         glass->valid = true;            // this whole-panel flush lays them
     }
-    if (windowed) {
-        moy_fold_window_rect(geom, align, win);
+    const bool straight = geom->rot == MOY_FOLD_STRAIGHT;
+    int now[4] = {0, 0, 0, 0}, l[4] = {f->ox, f->oy, f->vw * f->scale, f->vh * f->scale};
+    if (folded) {
+        moy_fold_stick_box(straight ? geom->panel_w : geom->panel_h,
+                           straight ? geom->panel_h : geom->panel_w, now);
     }
+    if (windowed) {
+        bool past = moy_fold_hold(l, now);
+        past = moy_fold_hold(l, glass->stick) || past;
+        if (past && straight) {
+            windowed = false;           // its bands draw the game's rect alone
+        } else {
+            moy_fold_turn_rect(geom, align, l, win);
+        }
+    }
+    memcpy(glass->stick, now, sizeof(now));
     return windowed;
 }
 
