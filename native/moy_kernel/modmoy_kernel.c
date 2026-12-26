@@ -341,8 +341,10 @@ static mp_obj_t mod_test(mp_obj_t kind) {
         moy_kernel_test_restart(MOY_TEST_VM_START);
     } else if (strcmp(k, "heap") == 0) {
         moy_kernel_test_restart(MOY_TEST_HEAP);
+    } else if (strcmp(k, "wake") == 0) {
+        moy_kernel_test_restart(MOY_TEST_WAKE);
     }
-    mp_raise_ValueError(MP_ERROR_TEXT("test: 'vm_start' or 'heap'"));
+    mp_raise_ValueError(MP_ERROR_TEXT("test: 'vm_start', 'heap' or 'wake'"));
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_test_obj, mod_test);
 
