@@ -850,10 +850,11 @@ class HistoryRouter:
         the commit lands after the release instead of inside the stroke."""
         p = self.ws.run.project
         p.saver_look()
-        if p.code_owed() and not self.pointer_down:
+        if p.code_owed() and not self.pointer_down and not p.saver_busy():
             t = _ticks_ms()
             if (_ticks_diff(t, p.owed_ms) >= CODE_REST_MS
-                    and (self.edit_ms is None or _ticks_diff(t, self.edit_ms) >= CODE_REST_MS)):
+                    and (self.edit_ms is None or _ticks_diff(t, self.edit_ms) >= CODE_REST_MS)
+                    and not self.ws.heap_spent()):
                 p.make_code(CODE_FRAME_MS)
         if p.world_owed and not p.saver_busy():
             p.follow_world()

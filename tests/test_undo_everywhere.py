@@ -678,7 +678,8 @@ def test_a_level_and_a_picture_are_undone_with_no_file_written(tmp_path, monkeyp
                  lambda: j.did(j.mapview().drop_level()),
                  lambda: p.commit_image("backdrop", json.dumps({"format": "moyimg", "w": 1, "h": 1}))):
         edit()
-        drv.frame(DT)
+        for _ in range(4):
+            drv.frame(DT)           # its save comes with the first still one
         was.append(shown())
     assert len(set(map(repr, was[:3]))) == 3
     ws.history.settle()

@@ -245,7 +245,7 @@ class Junior:
         self.cards_view = _ui.ScrollRegion()    # the open picker's cards
         self._carded = None         # the picker its last cards were
         self._run_owed = False      # the frame's playtest asked to start again
-        self._save_owed = False     # an edit is saved at the frame's end
+        self._save_owed = False     # an edit is not saved yet (`changed`)
         self.level = 0              # the level the frame plays and the Map shows
         self._seen = None           # the run's `level` when last read (`_follow`)
         self._map = None            # the Map page (junior_map.JuniorMap), at first use
@@ -667,8 +667,9 @@ class Junior:
     def changed(self):
         """The program moved (an edit, Undo, Redo): saved, and the frame
         runs the cart as edited from the level's start. With no playtest (a
-        handheld) the save is this frame's end's: a press of a tree page is
-        too deep in the VM's stack to compile blocks in."""
+        handheld) the save is the first still pass's: a press of a tree page
+        is too deep in the VM's stack for it, and the edit is on the glass
+        first."""
         ws = self.ws
         self.edits += 1
         self.restarted = _ticks_ms() or 1
@@ -678,10 +679,12 @@ class Junior:
             app.reload()
         elif not self._save_owed:
             self._save_owed = True
-            ws.defer(self._save, toast=False)
+            ws.when_still(self._save)
         ws.mark_dirty()
 
     def _save(self):
+        if not self._save_owed:
+            return                      # Undo's, or the way out's, made it
         self._save_owed = False
         app = self.ws.editor_app
         if app._junior() is self:       # left in the same frame, that saved

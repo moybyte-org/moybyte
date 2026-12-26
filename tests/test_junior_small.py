@@ -2,6 +2,7 @@
 and the Rules page at 320x240, 320x480 and 480x320, by touch, by a pad's buttons and
 by the T-Deck's keys, each through the driver's real input."""
 
+import moy_store
 import pytest
 
 from runtime import host_app
@@ -625,6 +626,57 @@ def test_an_edit_draws_the_strip_it_changed_and_no_other(small):
         edit()
         _run(drv, 6)
         assert {"r0", "r1"} <= set(drawn)
+
+
+def test_an_edit_waits_for_no_save_before_it(small):
+    ws, drv = small
+    j = ws.junior_layer.junior
+    p = ws.run.project
+    waits, real = [], p.saver_wait
+    p.saver_wait = lambda *a, **k: (waits.append(a) if p.saver_busy() else None, real(*a, **k))
+    moy_store._save_hold(1)
+    try:
+        j.edit(R.add_rule, j._page(), "press:b")
+        _run(drv, 6)
+        assert p.saver_busy()
+        for edit in (lambda: j.did(j.mapview().put(0, 3, 3)), lambda: ws.junior_layer.take(("drum", 1)),
+                     lambda: j.edit(R.add_rule, j._page(), "press:a")):
+            edit()
+            _run(drv, 6)
+            assert not j._save_owed
+        assert not waits
+    finally:
+        moy_store._save_hold(0)
+
+
+def test_an_edit_is_on_the_glass_before_it_is_saved_and_saved_before_the_next_press(small):
+    ws, drv = small
+    L = ws.junior_layer
+    j = L.junior
+    L.take(("tab", "map"))
+    _run(drv, 6)
+    saves, real = [], ws.editor_app.save_current
+    ws.editor_app.save_current = lambda *a, **k: (saves.append(ws.frame_state.frames_drawn), real(*a, **k))[1]
+    drawn = ws.frame_state.frames_drawn
+    j.did(j.mapview().put(0, 3, 3))
+    drv.frame(DT)
+    assert not saves and j._save_owed and j.can_undo() and ws.frame_state.frames_drawn == drawn + 1
+    _run(drv, 3)
+    assert len(saves) == 1 and not j._save_owed
+    x, y, w, h = _box(L, "grid")
+    states = [_state(ws)]
+    for k in (3, 4):                            # two taps as fast as a finger's
+        drv.touch(x + w * k // 8, y + h // 3)
+        drv.frame(DT)
+        drv.touch_up()
+        drv.frame(DT)
+        states.append(_state(ws))
+    _run(drv, 6)
+    assert states[0] != states[1] != states[2] and _state(ws) == states[2]
+    for was in states[1::-1]:
+        j.undo()
+        _run(drv, 3)
+        assert _state(ws) == was
 
 
 def test_a_strip_scrolled_away_takes_no_tap_over_the_bar(small):

@@ -47,6 +47,8 @@ import gc as _collector
 _SINCE = getattr(_collector, "since", None)     # bytes given out since the last collection
 #                                                 (tools/patch_gc_meters.py); None: no count
 HEAP_STALE = 32 * 1024          # `heap_tidy` collects past this
+HEAP_SPENT = 128 * 1024         # `heap_spent` past this
+STILL_FRAMES = 3                # `when_still` waits so many drawn frames for a still pass
 HEAP_QUIET = 12                 # the idle branch asks once in so many quiet frames
 
 # THE EDITOR SURFACES ARE IMPORTED AT THEIR FIRST USE (docs/history/kernel_cartpath_2026-10.md
@@ -2716,6 +2718,22 @@ class Workstation:
         self.deferred.append((fn, bool(toast), bool(paints)))
         self.frame_state.dirty = True             # the acknowledgment frame must paint
 
+    def when_still(self, fn):
+        """`fn` run in a pass of its own, the first with nothing to draw;
+        behind a drawn frame where STILL_FRAMES came first; and before the
+        next press is read, whatever came."""
+        self.still_work.append([fn, 0])
+
+    def _still_step(self):
+        """The first of `when_still`'s, or the collection it would meet."""
+        if not self.heap_spent():
+            self.still_work.pop(0)[0]()
+
+    def _still_now(self):
+        q = self.still_work
+        while q:
+            q.pop(0)[0]()
+
     def toast_owed(self):
         """Does a queued transition want the LOADING pill? A loop, because a
         generator expression is three heap objects and frame() asks on every
@@ -3921,6 +3939,15 @@ class Workstation:
                 self.heap_owed = False
             _collector.collect()
 
+    def heap_spent(self):
+        """The heap collected where it has given out more than HEAP_SPENT since
+        it last was, and under no playing game: True, and the pass is spent,
+        so that no work that allocates much meets a collection in the middle."""
+        if _SINCE is None or _SINCE() <= HEAP_SPENT or self.procs.ticking():
+            return False
+        _collector.collect()
+        return True
+
     def _heap_idle(self):
         """Whether the idle branch may collect: a console that counts, no
         finger down, and no game whose ticks it would stop."""
@@ -3946,6 +3973,8 @@ class Workstation:
                 sl.end()
             elif sl.frame():
                 return
+        if self.still_work and (self._pressed() or self.pointer is not None and self.pointer.down):
+            self._still_now()
         # DEEP meters (the per-op canvas timers, the batch counters, the DRAWBRK
         # EMA tail) run ONLY under perf_capture -- the measurement-session mode,
         # which follows Settings -> PERF DIAG on device. perf_hud alone keeps
@@ -4133,6 +4162,9 @@ class Workstation:
             # off-screen); an app's idle step asks for the frame that shows
             # what it made, through its own damage.
             self._quiet_frames += 1
+            if self.still_work:
+                self._still_step()
+                return
             try:
                 # The focused window's buffer, which direct render left
                 # behind the glass, refilled from the last frame's buffer:
@@ -4446,6 +4478,11 @@ class Workstation:
             # Last thing in the frame so the stall sits outside every timing
             # bracket (the DEFER diag line names its cost instead).
             self.run_deferred()
+        if self.still_work:
+            w = self.still_work[0]
+            w[1] += 1
+            if w[1] >= STILL_FRAMES:
+                self._still_now()
         # What the draw moved (a field focused, a popover gone) sets the
         # keyboard's mode before the next key is read in it.
         self.input_policy.sync()

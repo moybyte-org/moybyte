@@ -112,6 +112,7 @@ class PerfMeters:
         # (arming the entry after the flush), then runs it at the next frame's
         # top -- so the pressed state is ON GLASS during the load stall.
         ws.deferred = []
+        ws.still_work = []          # [[fn, frames drawn since]] (`when_still`)
         ws._bg_ms = 0.0   # #172: backdrop restore, a SUB-slice of _cart_ms
         # (The clock-text cache moved to self.bar_layer with the rest of the bar #66.)
 

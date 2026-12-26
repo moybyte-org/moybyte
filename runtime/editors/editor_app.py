@@ -1416,12 +1416,13 @@ class EditorApp:
         else:
             defer(self.flush_pending, toast=False, paints=False)
 
-    def flush_pending(self):
+    def flush_pending(self, wait=True):
         """Pay every commit `commit_later` owes, oldest first. Idempotent and
         cheap when nothing is owed, which is every frame but the one after a
         tab switch. Named for the DEFER diag line, which prints it by name.
-        What an undo took back in RAM is written with them."""
-        self.ws.history.settle()
+        What an undo took back in RAM is written before them, by the time this
+        begins or, not to `wait`, by the saver."""
+        self.ws.history.settle(wait)
         wrote = False
         while self._pending:
             if self.save_tab(self._pending.pop(0)):
@@ -1484,7 +1485,7 @@ class EditorApp:
         the blocks make, the saver idle (ProjectStore.finish_code). A save the
         kid goes on editing after (an idle commit, Junior's) leaves both to the
         frames that follow."""
-        self.flush_pending()
+        self.flush_pending(finish)
         if self.theme is not None:
             self.theme.commit()
             return
@@ -1513,8 +1514,9 @@ class EditorApp:
             return False             # a shipped app looked inside writes nothing
         if self._tab_is_clean(tab):
             return False             # nothing changed -> nothing to persist
-        if not ws.history.settle():
-            return False             # the store refused what it goes on from
+        # the saver writes what it goes on from before these tabs' saves
+        if not ws.history.settle(wait=tab in ("code", "cards")):
+            return False             # the store refused it
         if tab == "code":
             # force: this verb IS the hard-exit path (#154). A kid who goes home or
             # switches tab mid-line keeps the line even though it does not parse
