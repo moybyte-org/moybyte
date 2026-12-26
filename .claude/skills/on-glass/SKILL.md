@@ -64,6 +64,14 @@ only on. Never pass either to get past a refusal. The console's address, this
 PC's key and the pinned host key live in `~/.config/moybyte`, and no address
 goes into a file, a commit or a report.
 
+**A new OS there: `--net update`** (`tools/board_update.py`). `update try IMAGE
+MANIFEST` takes a pair that is signed already (you never sign, nor ask for a
+key), installs it on trial, and the old version comes back by itself after ten
+minutes; `update keep` runs seven checks and keeps it when all pass; `update
+status` says where it stands. `--skip CHECK` needs the owner's word, as
+`--asked` does. An image that changes the partition table or the store's format
+goes on by the cable.
+
 ## The loop
 
 ```bash

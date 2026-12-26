@@ -8,6 +8,7 @@
 #   r_snd                             stdin through the audio ring
 #   r_python                          a REPL or code in the shell's VM
 #   r_dev                             the dev channel for a computer over SSH (remote_dev.py)
+#   r_update                          an OS image tried from afar (device/moy_ota_trial.py)
 #   r_cron                            the crontab (cron.py)
 #   r_at                              the at jobs (cron.py)
 """The C shell's role commands (docs/os_2026-11/system.md section 1): the
@@ -90,6 +91,12 @@ the http worker's own wait), never `online()`.
                              (runtime/shell/remote_dev.py): for a computer
                              let in on Settings' Computers page while its
                              Developer access is on
+  update [status]            the OS version on trial, or how the last one ended
+  update try                 the image sent as /sd/update/try.bin with its signed
+                             manifest try.json: checked, and installed at the
+                             next `reboot`, on trial (device/moy_ota_trial.py)
+  update keep                the version on trial stays; else ten minutes after
+                             its start the one before it is put back
   cron [list]                each crontab line (/etc/crontab) and its next
                              run, local, or `-` while the clock is not set
   cron reload                read the crontab again (an edit by hand) and arm it
@@ -276,6 +283,27 @@ def _cron():
 def r_dev(d, a):
     import remote_dev
     return remote_dev.dev(d, a)
+
+
+def r_update(d, a):
+    trial = getattr(getattr(d.ws, "updater", None), "trial", None)
+    if trial is None:
+        d.err("update", _WHY[19])
+        return 1
+    if not a or a == ["status"]:
+        d.out(trial.status())
+        return 0
+    if a == ["keep"]:
+        no = trial.keep()
+    elif a == ["try"]:
+        no = yield from trial.stage()
+    else:
+        return _usage(d, "update", "[status] | try | keep")
+    if no:
+        d.err("update", no)
+        return 1
+    d.out("kept\n" if a == ["keep"] else "ready: `reboot` installs it, on trial\n")
+    return 0
 
 
 def r_cron(d, a):

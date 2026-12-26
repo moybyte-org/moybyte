@@ -64,6 +64,8 @@ target_sources(usermod_moy_kernel INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/modmoy_loop.c
     ${CMAKE_CURRENT_LIST_DIR}/modmoy_guard.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_loop_board.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_trial.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_trial_board.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_lease.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_dev.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_dev_kinds.c

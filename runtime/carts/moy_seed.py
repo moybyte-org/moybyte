@@ -626,6 +626,24 @@ def site_door(root=CARTS_DIR):
     return wrote
 
 
+def _on_trial():
+    """Whether this image is on trial (native/moy_kernel/moy_trial.h): the store
+    must stay one the image before it reads, so it goes back now, and where it
+    cannot, runs on with the store as it is."""
+    try:
+        import moy_kernel
+        if moy_kernel.trial()[0] != 2:
+            return False
+    except (ImportError, AttributeError):
+        return False
+    print("store: this version would change its format, and it is on trial")
+    try:
+        moy_kernel.trial_end(2)
+    except OSError as exc:
+        print("store: format kept (%r)" % exc)
+    return True
+
+
 def sweep_store(root=CARTS_DIR, seed=None, export=_export, board=None):
     """The one-shot pass a store OPENING runs, behind one door. Returns the
     number of retired folders removed. `seed` is the roster the store is
@@ -641,6 +659,8 @@ def sweep_store(root=CARTS_DIR, seed=None, export=_export, board=None):
     if ver is not None and ver[0] > STORE_FORMAT:
         return 0
     if ver is not None and ver[0] < STORE_FORMAT:
+        if _on_trial():
+            return 0
         try:
             ver = step_store(root, ver, export)
         except OSError as exc:

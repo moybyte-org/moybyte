@@ -4,6 +4,7 @@
 #   StoreFull        the board's store has no room for the cart
 #   check_room       refuse a cart the store cannot hold
 #   Link             what a session knows about the board's recv
+#   NetLink          a Link over the network (`--net`)
 #   RateRefused      the board did not answer at the payload rate
 #   push_file_raw    one file over the raw receive
 #   compiled_module  a compiled cart's module for the board's chip

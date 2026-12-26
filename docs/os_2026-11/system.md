@@ -378,6 +378,26 @@ something needs its owner's yes by day. The console's own part is its
 greeting, which says how long nobody has touched it, whether music, a sounding
 cart or a match goes on without a touch, and what its clock reads.
 
+**An OS version tried from afar** (`device/moy_ota_trial.py`,
+`tools/board_update.py`; owner, 2026-12-26). `tools/board.py BOARD --net
+update try IMAGE MANIFEST` sends a signed pair, as a release's or signed by
+its owner; nothing on the way signs or takes an unsigned one. The console
+installs it through its installer and runs it on trial: ten minutes from its
+start, counted in C with no VM (`native/moy_kernel/moy_trial.h`), then the
+version before it is put back from the card, unless `update keep` came.
+`keep` on the PC runs its checks itself and prints each (the version, its
+starts, the desk, the shelf, the log, a picture, three quiet minutes); one is
+left out only by `--skip NAME`. `update status` says the starts and the
+minutes used. A power cut starts the ten minutes again, nine times at most
+(the installer's count, in NVS). A card that no longer reads keeps the running
+version, unconfirmed. Settings' Updates and the update screen say a trial
+runs; no other screen does. `try` refuses, and changes nothing, where the card
+has no signed copy of the version that runs, where the partition table
+differs, or where the manifest brings an installer or radio firmware the
+console does not have. A version on trial makes no store format step
+(`moy_seed.sweep_store`): one that owes one goes back at once, and is
+installed by cable.
+
 **The web terminal** is the Terminal of the browser console, in both web
 modes, one face and one look (`docs/os_2026-11/web_terminal_spike.md`, the
 spike the owner approved on 2026-11-06):

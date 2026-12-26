@@ -110,6 +110,7 @@ class UpdateUI:
         self._upd_phase = None
         self._upd_msg = ""            # update screen: error / status text
         self._upd_bin = None          # update screen: (path, size) of the found/downloaded image
+        self._upd_left = None         # update screen: the trial's minutes as last drawn
         self._upd_at = 0              # update screen: timestamp the install finished
         self._online_manifest = None  # the fetched update manifest dict
         self._addon = None            # the browser console add-on's fetch while it runs
@@ -144,7 +145,7 @@ class UpdateUI:
             self._upd_phase = "error"
             self._upd_msg = "no updater"
             return
-        if self._boot_verdict_phase():
+        if self._boot_verdict_phase() or self._trial_phase():
             return
         found = u.find_bin()                    # SD op (between frames)
         if not found:
@@ -171,7 +172,7 @@ class UpdateUI:
             self._upd_phase = "error"
             self._upd_msg = "no updater"
             return
-        if self._boot_verdict_phase():
+        if self._boot_verdict_phase() or self._trial_phase():
             return
         self.ws.spine.wifi_hold("update")            # the radio lease: every way out lets go
         self._live = True
@@ -193,10 +194,28 @@ class UpdateUI:
             self._upd_phase = "error"
             self._upd_msg = "no c6 updater"
             return
+        if self._trial_phase():
+            return
         self.ws.spine.wifi_hold("update")            # the same lease: the manifest rides the link
         self._live = True
         self._check_armed = False              # CHECKING... paints first
         self._upd_phase = "c6_checking"
+
+    def _trial_phase(self):
+        """While a version a computer sent is on trial (device/moy_ota_trial.py)
+        there is nothing to update: the screen says so. True when it took it."""
+        trial = getattr(self.ws.updater, "trial", None)
+        if trial is None or not trial.live:
+            return False
+        self._upd_phase = "trial"
+        return True
+
+    def moved(self):
+        """The console's animation gate: a minute of the trial gone."""
+        if self._upd_phase != "trial":
+            return False
+        trial = self.ws.updater.trial
+        return (trial.left() if trial.live else None) != self._upd_left
 
     def _boot_verdict_phase(self):
         """If the last install left a verdict, show THAT before anything else.
@@ -782,6 +801,21 @@ class UpdateUI:
             say("new firmware:")
             say((self._upd_msg or "?")[:26])
             leave = "Back"
+        elif phase == "trial":
+            trial = u.trial
+            self._upd_left = left = trial.left() if trial.live else None
+            if left is None:
+                say("NEW VERSION KEPT")
+                say("running %s" % vlabel)
+            elif left == 0:
+                say("NEW VERSION, NOT CONFIRMED")
+                say("The old one cannot")
+                say("be put back.")
+            else:
+                say("NEW VERSION ON TRIAL")
+                say("Back to the old one")
+                say("in %d minute%s." % (left, "" if left == 1 else "s"))
+            leave = "Back"
         elif phase == "rolledback":
             # The old firmware is exactly the one the kid had, and nothing
             # was lost: the tone is reassurance, not alarm.
@@ -862,9 +896,9 @@ s = ui.state(cap="", head=ui.model(key="n", n="", text=""), bar=False, frac=0,
 # The phases that wait on the person with nothing in flight: reaching one lets
 # the radio go (`UpdateUI._rest`).
 _RESTS = ("error", "uptodate", "nopublish", "cable", "c6_uptodate")
-# B leaves these; A leaves the last eight too (but where it opens the install page)
+# B leaves these; A leaves the last nine too (but where it opens the install page)
 _LEAVE_ANY = ("error", "uptodate", "updated", "rolledback", "nopublish", "handed", "c6_uptodate",
-              "cable")
+              "cable", "trial")
 _LEAVES = ("confirm", "confirm_online", "c6_confirm", "install", "downloading", "checking",
            "c6_checking", "c6_downloading", "c6_flashing") + _LEAVE_ANY
 

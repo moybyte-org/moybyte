@@ -276,6 +276,7 @@ class OtaUpdater(SlotHealth):
         self._inst_failed = False  # the installer's write failed: the update stops there
         self._relinked = False    # this check or download dialled again once already
         self._again = None        # the download's start, run again once the link is back
+        self.trial = None         # moy_ota_trial.Trial, on a board with an installer
 
     @property
     def pending(self):

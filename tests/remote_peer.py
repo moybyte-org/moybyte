@@ -9,6 +9,7 @@ waiting as the board's face hands it over.
   PEER_DOING   what goes on there with no hand on it, `-` for nothing
   PEER_ROOT    its carts folder
   PEER_LOG     a file each command it was given goes to, a line each
+  PEER_TRIAL   a JSON file: the trial `update` answers from and `keep` ends
   PEER_FAIL    what ssh says instead of connecting (exit 255)
 """
 
@@ -90,6 +91,32 @@ def dev():
         return e.value
 
 
+def update(word):
+    import json
+    path = os.environ["PEER_TRIAL"]
+    with open(path) as f:
+        t = json.load(f)
+    if word == "log":
+        print(t["log"])
+        return 0
+    if word == "reboot":
+        t["trial"] = t["after"]
+        sys.stderr.write("Connection to 192.168.7.9 closed by remote host.\n")
+    elif word == "update keep":
+        t["trial"] = "kept"
+    elif word == "update try":
+        t["elf"] = t["new"]
+        print("ready")
+    else:
+        t["s"] += t.get("pace", 0)
+        t["starts"] += t.get("falls", 0)
+        print("It is %(trial)s.\nUPDATE trial=%(trial)s why=0 starts=%(starts)d spent=0/9 s=%(s)d/600 "
+              "held=0 elf=%(elf)s copy=%(copy)s free=%(free)d label=v9" % t)
+    with open(path, "w") as f:
+        json.dump(t, f)
+    return 255 if word == "reboot" else 0
+
+
 def main():
     word = sys.argv[-1]
     if os.environ.get("PEER_LOG"):
@@ -100,6 +127,8 @@ def main():
         return 255
     if word == "dev":
         return dev()
+    if word.split()[0] in ("update", "reboot", "log") and os.environ.get("PEER_TRIAL"):
+        return update(word)
     print("ran", word)
     return 3 if word == "false" else 0
 

@@ -40,6 +40,7 @@
 #endif
 #include "moy_kmem.h"
 #include "moy_tasks.h"
+#include "moy_trial.h"
 
 #include "moy_devch.h"
 #include "moy_evq.h"
@@ -344,8 +345,12 @@ static void b_tail(uint32_t now, bool drew) {
 void moy_installer_forget(void);
 #pragma weak moy_installer_forget
 
-// The OTA confirm: the image proved itself (painted, and kept looping).
+// The OTA confirm: the image proved itself (painted, and kept looping). One on
+// trial is confirmed by `update keep` alone (moy_trial.h).
 static void b_healthy(void) {
+    if (moy_trial_on()) {
+        return;
+    }
     if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
         const esp_partition_t *p = esp_ota_get_running_partition();
         printf("Moybyte OTA: marked app valid (slot %s)\n", p ? p->label : "?");

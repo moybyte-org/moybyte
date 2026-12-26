@@ -7,7 +7,7 @@ recovery floor (`moy_recovery.h`, its serial words and screen in
 `moy_recovery_floor.c`) and first light with the boot animation and its chime
 (`moy_boot.h`; a browser page plays the animation from its own port,
 `firmware/web_runner/boot_anim.js`), the task watchdog the
-frame feeds (`moy_wd.c`), the idle
+frame feeds (`moy_wd.c`), an OS image's trial (`moy_trial.h`), the idle
 ladder (`moy_idle.h`), the PERF line (`moy_perf.h`), the dev channel
 (`moy_devch.h`), the OS log (`moy_log.h`, the ring every writer shares and
 the dev channel's `log` word reads), the scheduler's callback guard

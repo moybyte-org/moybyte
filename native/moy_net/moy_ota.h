@@ -399,6 +399,8 @@ int moy_table_read(uint32_t at, void *p, size_t n);
 #define MOY_INSTALLER_HOSTED(speaks) (((speaks) >> 8) & 0xff)
 #define MOY_INSTALLER_NVS "moy_inst"
 #define MOY_INSTALLER_WANT "want"
+#define MOY_INSTALLER_GIVEN "given"         // the installer's: what the image's more boots cost
+#define MOY_INSTALLER_RESTORED "restored"   // the installer's: the previous image it wrote back last
 #define MOY_INSTALLER_CARD_BIN "update/new.bin"
 #define MOY_INSTALLER_CARD_JSON "update/new.json"
 #define MOY_INSTALLER_SPEAKS_MAX 32  // esp_app_desc_t's version

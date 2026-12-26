@@ -719,7 +719,7 @@ files = ["device_wifi.py"]
 why = "The WLAN service the console's Settings WIFI panel and the OTA check ride."
 
 [[modules.device.group]]
-files = ["moy_ota.py", "moy_ota_health.py", "moy_ota_card.py", "moy_ota_c6.py"]
+files = ["moy_ota.py", "moy_ota_health.py", "moy_ota_card.py", "moy_ota_trial.py", "moy_ota_c6.py"]
 why = """
 The OTA updater (#53). Board-agnostic: its update directory is a constructor
 argument (run_desktop passes a path on the internal VFS: a card can be pulled

@@ -186,6 +186,21 @@ not start"), since it would only fail again. Three tries a boot that do not
 reach it, then it waits too. Otherwise it waits,
 saying what it needs (a card or a cable) and polling the card.
 
+**An image on trial** (`native/moy_kernel/moy_trial.h`,
+`device/moy_ota_trial.py`; owner, 2026-12-26) leans on this ladder and adds
+nothing to the installer. `update try` over SSH stages the card's pair and
+writes a record beside the installer's keys (`moy_inst`/`trial`); the image
+that boots does not confirm itself, and ten minutes after its start marks
+itself `INVALID`, unless `update keep` came first, so the ladder writes
+`update/old.bin` back. An image that crashes, hangs or loses its power spends
+the ladder's count instead. The restore renames nothing, so the OS that is
+back makes `update/old.*` `update/cur.*` again itself; and the OS on trial
+finishes a renaming the power cut stopped. The one thing a cut can cost is in
+that renaming: `pair_move` drops a target before it knows its source is there,
+so an image that never starts, installed again over half-renamed pairs, loses
+the previous image, and the channel's is fetched. `tests/test_ota_trial.py`
+runs this C with the trial's and cuts the power after every write.
+
 ## 2. The network install
 
 The OS fetches and judges the board's manifest, then, at "Restart to

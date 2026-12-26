@@ -3868,7 +3868,8 @@ class Workstation:
         # of the flow stalled at "downloading" forever because the gate closed).
         if kind == "update" and self.update_ui._upd_phase in (
                 "install", "done", "checking", "downloading",
-                "c6_checking", "c6_downloading", "c6_flashing", "c6_done"):
+                "c6_checking", "c6_downloading", "c6_flashing", "c6_done") or (
+                kind == "update" and self.update_ui.moved()):
             return True
         # The unlock banner redraws while it is up: a plain int read (#209
         # landing B) the unlock wrote at its event, so this gate never calls

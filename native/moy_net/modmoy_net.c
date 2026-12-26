@@ -1292,6 +1292,14 @@ static mp_obj_t mod_ota_judge(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_ota_judge_obj, 3, 4, mod_ota_judge);
 
+// ota_layout() -> the running partition table's id, as a manifest's `layout`
+// names one; None where the board cannot read its table.
+static mp_obj_t mod_ota_layout(void) {
+    char out[MOY_OTA_LAYOUT_HEX + 1];
+    return moy_ota_layout(out) == 0 ? ota_text(out) : mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_ota_layout_obj, mod_ota_layout);
+
 // ota_judge_c6(text, require_sig, keys=None) -> None, or why it is refused.
 static mp_obj_t mod_ota_judge_c6(size_t n_args, const mp_obj_t *args) {
     size_t n;
@@ -1547,6 +1555,7 @@ static const mp_rom_map_elem_t moy_net_globals_table[] = {
     {MP_ROM_QSTR(MP_QSTR_ota_verify_digest), MP_ROM_PTR(&mod_ota_verify_digest_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_signed_tail), MP_ROM_PTR(&mod_ota_signed_tail_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_judge), MP_ROM_PTR(&mod_ota_judge_obj)},
+    {MP_ROM_QSTR(MP_QSTR_ota_layout), MP_ROM_PTR(&mod_ota_layout_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_canonical), MP_ROM_PTR(&mod_ota_canonical_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_canonical_c6), MP_ROM_PTR(&mod_ota_canonical_c6_obj)},
     {MP_ROM_QSTR(MP_QSTR_ota_canonical_installer), MP_ROM_PTR(&mod_ota_canonical_installer_obj)},

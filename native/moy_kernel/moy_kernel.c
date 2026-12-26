@@ -54,6 +54,7 @@
 #include "moy_conline.h"
 #include "moy_board.h"
 #include "moy_screen.h"
+#include "moy_trial.h"
 
 RTC_NOINIT_ATTR moy_kstate_t moy_k_kst;
 RTC_NOINIT_ATTR moy_crash_rec_t moy_k_krec;
@@ -2100,6 +2101,9 @@ void app_main(void) {
         }
         return;
     }
+
+    // MOY: an image on trial knows it, and its clock runs, before the VM does.
+    moy_trial_begin();
 
     // Create and transfer control to the MicroPython task.
     xTaskCreatePinnedToCore(moy_vm_task, "mp_task", MICROPY_TASK_STACK_SIZE / sizeof(StackType_t), NULL, MP_TASK_PRIORITY, &mp_main_task_handle, MP_TASK_COREID);

@@ -41,7 +41,7 @@ CAPS = ("wifi", "brightness", "bluetooth", "layout_theme", "crash", "usb_drive",
 SCREENS = ("portrait", "landscape")
 
 s = ui.state(
-    wifi_word="", bt_word="", theme_title="", tz_place="", crash_word="", web_word="", web_why="",
+    wifi_word="", bt_word="", theme_title="", tz_place="", crash_word="", web_word="", web_why="", trial="",
     web_on=False, web_live=False, has_browser=False,
     usb_pad_word="", usb_pad_said=False,
     offline_word="", offline_why="",
@@ -172,7 +172,10 @@ def rows_read(sl, page):
     for name, k in _HAS:
         got[name] = k in keys
     got["kids"] = ws.who.kids
-    got["has_updates"] = got["has_update"] or got["has_ota_channel"] or got["has_update_c6"]
+    trial = getattr(ws.updater, "trial", None)
+    got["trial"] = (trial.words() or "") if trial is not None else ""
+    got["has_updates"] = bool(got["has_update"] or got["has_ota_channel"] or got["has_update_c6"]
+                              or got["trial"])
     got["has_browser"] = got["has_webhost"] or got["has_offline"]
     _words(sl, kept, got)
     for name, _label, _verb in TOGGLES:
@@ -501,6 +504,7 @@ def rows_page():
                 ui.seg(label, key, labels="idle", look="cycle", on=key + "_set",
                        shown="has_idle_dim" if key == IDLE[0][0] and IDLE_ROWS[0][1] == DIM else None)
         with ui.group("Updates", shown="has_updates && !kids"):
+            ui.label("{trial}", wrap="word", lines=3, shown="trial")
             ui.link("update", shown="has_update")
             ui.seg("Channel", "ota_channel", labels="channels", on="channel_set", shown="has_ota_channel")
             ui.link("update_online", shown="has_ota_channel")

@@ -22,7 +22,8 @@ THE RULES are this PC's, not the console's (`permit`):
 
 `Line` is the serial-like object `P4Board` drives, over `ssh HOST dev`
 (runtime/shell/remote_dev.py), so a verb's code and its output are the
-cable's. `shell` runs one shell line instead (`sh`, `log`, `reboot`).
+cable's. `shell` runs one shell line instead (`sh`, `log`, `reboot`, and
+`update`, tools/board_update.py).
 """
 
 import json
@@ -33,8 +34,9 @@ import subprocess
 import threading
 import time
 
-READ = ("state", "log", "shot", "mem", "sram", "psram", "pmem")
-CHANGE = ("run", "leave", "desk", "push", "remove", "py", "tap", "swipe", "open", "sh", "reboot")
+READ = ("state", "log", "shot", "mem", "sram", "psram", "pmem", "update status")
+CHANGE = ("run", "leave", "desk", "push", "remove", "py", "tap", "swipe", "open", "sh", "reboot",
+          "update try", "update keep")
 BUSY_S = 5 * 60
 HOURS = ("07:00", "22:00")      # a change in between needs --asked
 SSH = ["ssh"]
@@ -42,6 +44,8 @@ KEY, HOSTS, CONSOLES = "console_key", "console_hosts", "consoles.json"
 HELLO = re.compile(r"REMOTE dev quiet=(-?\d+) time=(\S+) doing=(\S+)")
 DOING = {"match": "a game with another console is on", "music": "music is playing",
          "sound": "something with sound is on"}
+# ssh's words for a session that was up and ended there: a restart's
+ENDED = re.compile(r"closed by remote host|^Timeout, server|client_loop: .*(?:Broken pipe|reset by peer)")
 HELLO_S = 30.0
 PREFIX = "net:"
 
@@ -162,7 +166,9 @@ def said(board, err):
     if "Host key verification failed" in err or "IDENTIFICATION HAS CHANGED" in err:
         return ("%s answers with another host key than the paired one: pair it again by its cable "
                 "if its card or store was replaced" % board)
-    return err or "%s closed the connection" % board
+    if not err or ENDED.search(err) and "kex_exchange" not in err:
+        return "%s closed the connection" % board
+    return err
 
 
 class Line:

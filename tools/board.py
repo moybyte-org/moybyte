@@ -50,6 +50,9 @@
     tools/board.py guition_p4 --net VERB        that console over the network: the verbs
                                                 tools/board_net.py names, under its rules
                                                 (--asked, --in-use)
+    tools/board.py guition_p4 --net update try IMAGE MANIFEST
+                                                a signed image tried there; it goes back
+                                                by itself unless `update keep` keeps it
     tools/board.py tdeck log [-n 200] [-f]      the OS log, to its end or as it comes
     tools/board.py guition_p4 c6 URL            flash the C6 radio's slave image
                                                 over ESP-Hosted, reboot onto it
@@ -1745,6 +1748,13 @@ def parser(dirs):
     p.add_argument("-f", "--follow", action="store_true", help="and what it says from now on")
     p = verb("pair", help="by the cable: ask the console to let this PC in over the network")
     p.add_argument("--host", help="its address there, where `NAME.local` does not resolve")
+    p = verb("update", help="(--net) a signed image tried there, then kept or gone back by itself")
+    p.add_argument("what", choices=("status", "try", "keep"))
+    p.add_argument("files", nargs="*", metavar="IMAGE MANIFEST", help="(try) the signed pair")
+    p.add_argument("--was", nargs=2, metavar=("IMAGE", "MANIFEST"),
+                   help="(try) the signed pair of the version that runs, for a card without it")
+    p.add_argument("--skip", action="append", default=[], metavar="CHECK",
+                   help="(keep) leave this one check out, by its name")
     p = verb("soak", help="the soak: booted, then ROUNDS of every runtime, the "
                           "Editor, a beam and Wi-Fi, every heap's room held to "
                           "its after-boot reading (tests/glass/test_soak.py)")
@@ -1786,7 +1796,8 @@ def main(argv=None):
             raise BoardError("which verb? `tools/board.py %s -h` lists them"
                              % a.board)
         if a.net:
-            board_net.permit(a.board, a.verb, asked=a.asked, in_use=a.in_use)
+            verb = a.verb if a.verb != "update" else "update " + a.what
+            board_net.permit(a.board, verb, asked=a.asked, in_use=a.in_use)
             a.port, a.force = board_net.PREFIX + a.board, True
         if a.verb == "port":
             port = stable(a.port or resolve(a.board, dirs)[0])
@@ -1813,6 +1824,14 @@ def run_verb(a, dirs):
     """One verb on `a.board`, inside the board's session."""
     if a.net and a.verb in ("sh", "log", "reboot"):
         return net_verb(a)
+    if a.verb == "update":
+        if not a.net:
+            raise BoardError("`update` is for a console over the network, --net: by the cable, `flash`")
+        import board_update
+        try:
+            return board_update.main(a, lambda: attach(a.board, dirs, a.port, a.force))
+        except board_update.UpdateError as exc:
+            raise BoardError(str(exc)) from None
     if a.verb == "push":
         port = a.port or resolve(a.board, dirs)[0]
         if not a.force:

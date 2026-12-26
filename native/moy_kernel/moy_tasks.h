@@ -188,6 +188,7 @@
     X(TLS, "moy_tls", MOY_TLS_STACK, 1, 0, 1) \
     X(WEB, "moy_web", MOY_WEB_STACK, 1, 0, 1) \
     X(ELF, "moy_elf", MOY_TASK_GIVEN, MOY_TASK_GIVEN, MOY_TASK_GIVEN, 1) \
+    X(TRIAL, "moy_trial", 6144, 5, 0, 0) \
     X(SAVE, "moy_save", 8192, ESP_TASK_PRIO_MIN + 1, 0, 1) \
     X(BOOT, "moy_boot", MOY_BOOT_PLAY_STACK, ESP_TASK_PRIO_MIN + 1, 0, MOY_BOOT_PLAY_PSRAM) \
     X(NIMBLE, "nimble_host", MOY_NIMBLE_HOST_STACK, configMAX_PRIORITIES - 4, MOY_NIMBLE_HOST_CORE, 0) \

@@ -143,6 +143,7 @@ _SIGS = (
     ("moy_ota_canonical_installer", [_P, _Z, ctypes.c_void_p, _Z], _Z),
     ("moy_ota_judge", [_P, _Z, _P, _I, ctypes.c_void_p, _I,
                        ctypes.c_void_p, _Z], _I),
+    ("moy_ota_layout", [ctypes.c_void_p], _I),
     ("moy_ota_judge_c6", [_P, _Z, _I, ctypes.c_void_p, _I, ctypes.c_void_p, _Z],
      _I),
     ("moy_ota_judge_installer", [_P, _Z, _I, ctypes.c_void_p, _I, ctypes.c_void_p, _Z],
@@ -725,6 +726,12 @@ def ota_judge(text, board, require_sig, keys=None):
     if rc is None:
         return "no usable key"
     return None if rc == 0 else why.value.decode("utf-8")
+
+
+def ota_layout():
+    """The table's id (`moy_table_host`), None with none written."""
+    out = ctypes.create_string_buffer(65)
+    return out.value.decode() if _lib().moy_ota_layout(out) == 0 else None
 
 
 def ota_judge_c6(text, require_sig, keys=None):
