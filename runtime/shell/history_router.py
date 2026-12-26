@@ -463,7 +463,10 @@ class HistoryRouter:
         return None
 
     def _journal_both(self, hist=None):
-        """Is there a step behind (or ahead of) where this tab's files stand,
+        return self.journal_both(self.active_tab_files(), hist)
+
+    def journal_both(self, files, hist=None):
+        """Is there a step behind (or ahead of) where `files` stand,
         (undo, redo) of one read, kept while the cart, its files, the step and
         the journals hold. A document undone in RAM and not saved yet stands
         at the step of its History's place (`History.undone`), or past it with
@@ -477,7 +480,6 @@ class HistoryRouter:
         h = ws.cart.get("h")
         if not h:
             return (False, False)
-        files = self.active_tab_files()
         at = hist.undone() if hist is not None else None
         if at is None:
             at = self.stands(h, files)
