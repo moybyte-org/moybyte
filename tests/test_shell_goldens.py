@@ -114,6 +114,8 @@ keeps the matrix a clean product instead of a pile of special cases.
   guition_p4_1280x800_windowed  the Guition P4's desk as shipped: the second
                            desk glass, on the same desk metrics as the P4.
                            One axis (the glass) from the as-shipped P4 row.
+  guition_p4_800x1280_upright, p4_600x1024_upright  the two desk glasses held
+                           upright (board.toml [panel] orientations).
   p4_1024x600_render2_moy_day  the Moy Day row with `render.scale: 2`
                            (docs/history/look_2026-10.md step 9): the desk drawn on a
                            512x300 surface at the desk's metrics halved and
@@ -584,6 +586,12 @@ CONFIGS = {
     "guition_p4_1280x800_windowed": dict(
         sys_size=(1280, 800), font_scale=1, windowed=True, variant="dark",
         diagonal_in=10.1),
+    "guition_p4_800x1280_upright": dict(
+        sys_size=(800, 1280), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=10.1),
+    "p4_600x1024_upright": dict(
+        sys_size=(600, 1024), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0),
     # The touch pad beside a game (runtime/shell/touch_pad.py) on a console
     # played by touch: the P4's full-screen play, its stick held, a desk
     # game window and Junior's row; the Guition's bands at its tap floor

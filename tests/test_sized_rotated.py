@@ -83,9 +83,9 @@ class Front:
             self.turn(dst, dw, dx, dy, src, sw, sx, sy, w, h, a, w, h, lambda x: x, lambda y: y)
             return 0
 
-        def sized(_c, nb, fb, pw, ph, px, py, sw, sh, kx, ky, a):
+        def sized(_c, nb, fb, pw, ph, px, py, src, sw, sh, kx, ky, a):
             self.ops += 1
-            self.turn(fb, pw, px, py, 6, sw, 0, 0, sw, sh, a, sw * kx // 16, sh * ky // 16,
+            self.turn(fb, pw, px, py, src, sw, 0, 0, sw, sh, a, sw * kx // 16, sh * ky // 16,
                       lambda x: x * 16 // kx, lambda y: y * 16 // ky)
             return 0
 
@@ -210,3 +210,43 @@ def test_every_scan_buffer_holds_the_picture_in_a_black_box(angle):
         if ops:
             assert ops[-3:] == [1, 1, 1], ops    # its place stands: the picture alone
     assert scanned == {0, 1, 2}
+
+
+@pytest.mark.parametrize("angle", [90, 270])
+@pytest.mark.parametrize("direct", [True, False])
+def test_a_game_a_fraction_big_is_on_the_glass_at_its_place(angle, direct):
+    """A game canvas on a glass too narrow for it twice (WM.viewport's
+    sixteenths): `direct`, copied then scaled and turned in two PPA ops; under
+    CRISP PIXELS composited into the paint buffer and turned from there."""
+    f = Front(angle)
+    s16, gx, gy = 30, 14, 20
+    w, h = CW * s16 // 16, CH * s16 // 16
+    f.at = Sized(gx, gy, w, h, s16, s16)
+    f.bufs[5] = (ctypes.c_uint16 * (CW * CH))()        # the copy (MOY_ROT_SCRATCH)
+    f.o.paint = f.cb["paint"]
+    for n in range(8):
+        px = _pixels((CW, CH), n)
+        f.bufs[6] = (ctypes.c_uint16 * len(px))(*px)
+        f.lib.moy_rot_place(ctypes.byref(f.r), CW, CH, gx, gy, s16, direct)
+        g = f.r.game
+        assert (g.sx, g.sy, bool(g.direct)) == (s16, s16, direct)
+        g.frame, g.npatch = False, 0
+        f.r.has_game = True
+        f.ops = 0
+        f.n += 1
+        f.lib.moy_rot_flush(ctypes.byref(f.r))
+        f.lib.moy_rot_present_pending(ctypes.byref(f.r))
+        want = [[WALL] * PH for _ in range(PW)]
+        for y in range(h):
+            for x in range(w):
+                want[gy + y][gx + x] = px[y * 16 // s16 * CW + x * 16 // s16]
+        assert f.glass() == want, n
+    assert f.ops == (2 if direct else 1)
+
+
+def test_a_fraction_goes_straight_only_from_rows_of_whole_lines():
+    f = Front(90)
+    f.lib.moy_rot_place(ctypes.byref(f.r), 30, 24, 0, 0, 30, True)
+    assert not f.r.game.direct
+    f.lib.moy_rot_place(ctypes.byref(f.r), 30, 24, 0, 0, 32, True)
+    assert f.r.game.direct and f.r.game.scale == 2 and f.r.game.sx == 0

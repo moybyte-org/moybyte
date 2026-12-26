@@ -305,7 +305,7 @@ exactly there).
 Games: fullscreen in console mode; windowed via the PPA upscale composite
 (PPA is upscale-only — §8).
 
-**The rotated P4 (Guition 10.1″, 2026-09-08) adds nothing to the contract
+**A rotated P4 desk (the Guition 10.1″'s landscape one, 2026-09-08) adds nothing to the contract
 and one verb to the backend.** Its paint target is ONE persistent landscape
 buffer, presented by rotating it onto portrait scan buffers, so the
 placement-changed cell above is *the same* backdrop restore followed by a

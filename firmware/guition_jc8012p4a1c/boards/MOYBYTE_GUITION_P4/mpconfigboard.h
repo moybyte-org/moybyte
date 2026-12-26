@@ -124,13 +124,15 @@
 
 // The kernel's recovery floor (native/moy_kernel): moy_dsi's entry points, and
 // the landscape 1280x800 floor turned onto the 800x1280 portrait framebuffer by
-// guition_p4_display.ROTATION (270, counter-clockwise). Its input is the GSL3680
+// MOY_KERNEL_PANEL_ROT (counter-clockwise). Its input is the GSL3680
 // touch below, its firmware uploaded by the floor's bring-up; where it does not
 // come up, serial drives the floor and with no input for 30 s it starts SAFE.
 #define MOY_KERNEL_PANEL(fn)                moy_dsi_k##fn
 #define MOY_KERNEL_PANEL_W                  (1280)
 #define MOY_KERNEL_PANEL_H                  (800)
 #define MOY_KERNEL_PANEL_ROT                (270)
+// Upright (moy_kernel_screen_rot) it is the glass's own scan.
+#define MOY_KERNEL_PANEL_ROT_TURNED         (0)
 #define MOY_KERNEL_PANEL_SWAP               (0)
 // The boot animation (native/moy_kernel/moy_boot.h): moy_dsi's kblit, klend,
 // kback, kfbn and kshow, played in the DSI's own scan buffers, each landscape

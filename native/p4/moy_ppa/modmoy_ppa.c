@@ -17,6 +17,7 @@
 // mirrors moy_gfx.blit565_scale so run_ppa_smoke can A/B them on glass.
 
 #include "moy_ppa.h"
+#include "moy_ppa_lines.h"
 #include "moy_present.h"
 #include "moy_tasks.h"
 
@@ -299,7 +300,7 @@ static void srm_block(size_t n_args, const mp_obj_t *args, size_t i,
 // The scale itself, shared by the binding and the kernel's C callers.
 static esp_err_t srm_do(void *dbuf, size_t dlen, mp_int_t dw, mp_int_t dh, mp_int_t dx,
                         mp_int_t dy, const void *sbuf, mp_int_t sw, mp_int_t sh,
-                        mp_int_t scale, const mp_int_t blk[4], ppa_trans_mode_t mode) {
+                        mp_int_t s16, const mp_int_t blk[4], ppa_trans_mode_t mode) {
     // The out picture is the ROWS the scaled block lands on, not the whole
     // framebuffer -- the same scoping rotate()/rotate_scale() do. The driver's
     // own invalidate is ALREADY row-scoped (ppa_srm.c syncs an "out_buffer
@@ -310,21 +311,22 @@ static esp_err_t srm_do(void *dbuf, size_t dlen, mp_int_t dw, mp_int_t dh, mp_in
     // CPU lines -- nothing invalidates them -- and moy_dsi.show() msyncs the
     // whole framebuffer before the scan-out switch, so they still reach memory.
     // The driver rejects an out buffer whose ADDRESS or SIZE is not cache-line
-    // aligned; a row span inherits that only from a row stride that is a whole
-    // number of lines (an RGB565 width that is a multiple of 32px), so a
-    // picture that does not qualify keeps the whole buffer.
-    mp_int_t ow = blk[2] * scale, oh = blk[3] * scale;
+    // aligned, so the span is widened to whole lines (moy_ppa_lines.h), and a
+    // picture that does not start on one keeps the whole buffer.
+    mp_int_t ow = blk[2] * s16 / 16, oh = blk[3] * s16 / 16;
     uint8_t *out = (uint8_t *)dbuf;
     size_t out_len = dlen;
     mp_int_t out_h = dh, out_y = dy;
     if (dw > 0 && dh > 0 && dx >= 0 && dy >= 0
             && dx + ow <= dw && dy + oh <= dh
             && (mp_int_t)dlen >= dw * dh * 2
-            && ((uintptr_t)dbuf & MOY_CACHE_MASK) == 0 && (((size_t)dw * 2u) & MOY_CACHE_MASK) == 0) {
-        out = (uint8_t *)dbuf + (size_t)dy * (size_t)dw * 2u;
-        out_len = (size_t)oh * (size_t)dw * 2u;
-        out_h = oh;
-        out_y = 0;
+            && (((uintptr_t)dbuf | (size_t)(dw * dh * 2)) & MOY_CACHE_MASK) == 0) {
+        int32_t r0 = (int32_t)dy, r1 = (int32_t)(dy + oh);
+        moy_line_span(moy_line_rows((int32_t)dw, MOY_CACHE_LINE), (int32_t)dh, &r0, &r1);
+        out = (uint8_t *)dbuf + (size_t)r0 * (size_t)dw * 2u;
+        out_len = (size_t)(r1 - r0) * (size_t)dw * 2u;
+        out_h = r1 - r0;
+        out_y = dy - r0;
     }
 
     ppa_srm_oper_config_t op = {
@@ -348,8 +350,8 @@ static esp_err_t srm_do(void *dbuf, size_t dlen, mp_int_t dw, mp_int_t dh, mp_in
             .srm_cm = PPA_SRM_COLOR_MODE_RGB565,
         },
         .rotation_angle = PPA_SRM_ROTATION_ANGLE_0,
-        .scale_x = (float)scale,
-        .scale_y = (float)scale,
+        .scale_x = (float)s16 / 16.0f,
+        .scale_y = (float)s16 / 16.0f,
         .mirror_x = false,
         .mirror_y = false,
         // Both source and destination are canonical little-endian RGB565 (the
@@ -382,17 +384,18 @@ static esp_err_t srm_do(void *dbuf, size_t dlen, mp_int_t dw, mp_int_t dh, mp_in
 }
 
 // The kernel's scale (a run in the loop's foreground, native/moy_play): the
-// whole `src` picture, `scale` times, into `dst` at (dx, dy), blocking and
+// whole `src` picture, scaled by `s16` sixteenths (the engine's step), into
+// `dst` at (dx, dy), blocking and
 // bilinear (the PPA's scaler). 0, or the driver's error; MOY_PPA_K_OFF before
 // init.
 int moy_ppa_k_scale(uint16_t *dst, int dw, int dh, int dx, int dy, const uint16_t *src,
-                    int sw, int sh, int scale) {
+                    int sw, int sh, int s16) {
     if (s_srm == NULL) {
         return MOY_PPA_K_OFF;
     }
     mp_int_t blk[4] = {0, 0, sw, sh};
     return (int)srm_do(dst, (size_t)dw * (size_t)dh * 2u, dw, dh, dx, dy, src, sw, sh,
-                       scale < 1 ? 1 : scale, blk, PPA_TRANS_MODE_BLOCKING);
+                       s16 < 1 ? 16 : s16, blk, PPA_TRANS_MODE_BLOCKING);
 }
 
 static mp_obj_t srm_blit(size_t n_args, const mp_obj_t *args, ppa_trans_mode_t mode) {
@@ -408,9 +411,11 @@ static mp_obj_t srm_blit(size_t n_args, const mp_obj_t *args, ppa_trans_mode_t m
     mp_get_buffer_raise(args[5], &src, MP_BUFFER_READ);
     mp_int_t sw = mp_obj_get_int(args[6]);
     mp_int_t sh = mp_obj_get_int(args[7]);
-    mp_int_t scale = mp_obj_get_int(args[8]);
-    if (scale < 1) {
-        scale = 1;
+    // a whole scale, or a fraction of whole sixteenths (a float)
+    mp_int_t s16 = mp_obj_is_float(args[8]) ? (mp_int_t)(mp_obj_get_float(args[8]) * 16)
+                                            : mp_obj_get_int(args[8]) * 16;
+    if (s16 < 1) {
+        s16 = 16;
     }
     mp_int_t blk[4];
     srm_block(n_args, args, 9, sw, sh, blk);
@@ -418,7 +423,7 @@ static mp_obj_t srm_blit(size_t n_args, const mp_obj_t *args, ppa_trans_mode_t m
         mp_raise_ValueError(MP_ERROR_TEXT("source picture"));
     }
 
-    esp_err_t err = srm_do(dst.buf, dst.len, dw, dh, dx, dy, src.buf, sw, sh, scale, blk,
+    esp_err_t err = srm_do(dst.buf, dst.len, dw, dh, dx, dy, src.buf, sw, sh, s16, blk,
                            mode);
     if (err != ESP_OK) {
         mp_raise_msg_varg(&mp_type_OSError,
@@ -481,10 +486,13 @@ static mp_obj_t moy_ppa_rotate(size_t n_args, const mp_obj_t *args) {
     // The out picture is the ROWS the block lands on, not the whole dst: the
     // driver writes back and invalidates the whole out picture per submit,
     // and so does the msync below, so a 2MB scan buffer cost ~2MB of cache
-    // walking per op whatever the block. A row span of an RGB565 picture
-    // whose width is a multiple of 32px starts cache-line aligned.
-    uint8_t *rows = (uint8_t *)dst.buf + (size_t)dy * (size_t)dw * 2;
-    size_t rows_len = (size_t)oh * (size_t)dw * 2;
+    // walking per op whatever the block, widened to whole cache lines
+    // (moy_ppa_lines.h).
+    int32_t r0 = (int32_t)dy, r1 = (int32_t)(dy + oh);
+    moy_line_span(moy_line_rows((int32_t)dw, MOY_CACHE_LINE), (int32_t)dh, &r0, &r1);
+    uint8_t *rows = (uint8_t *)dst.buf + (size_t)r0 * (size_t)dw * 2;
+    size_t rows_len = (size_t)(r1 - r0) * (size_t)dw * 2;
+    wb |= r1 - r0 != oh;                        // rows this op does not write
     ppa_srm_oper_config_t op = {
         .in = {
             .buffer = src.buf,
@@ -500,9 +508,9 @@ static mp_obj_t moy_ppa_rotate(size_t n_args, const mp_obj_t *args) {
             .buffer = rows,
             .buffer_size = (uint32_t)rows_len,
             .pic_w = (uint32_t)dw,
-            .pic_h = (uint32_t)oh,
+            .pic_h = (uint32_t)(r1 - r0),
             .block_offset_x = (uint32_t)dx,
-            .block_offset_y = 0,
+            .block_offset_y = (uint32_t)(dy - r0),
             .srm_cm = PPA_SRM_COLOR_MODE_RGB565,
         },
         .rotation_angle = rot,
@@ -592,7 +600,7 @@ typedef struct {
     uint8_t *dst;
     int32_t dw, dh, dx, dy;
     const uint8_t *src;
-    int32_t sw, sx, sy, w, h;
+    int32_t sw, sh, sx, sy, w, h;
     int32_t angle;
     int32_t band_rows;
     int32_t nbands;
@@ -890,6 +898,7 @@ static void rb_worker(void *arg) {
         }
         size_t sstride = (size_t)job.sw * 2u;
         ppa_srm_rotation_angle_t rot = rb_angle(job.angle);
+        int32_t lines = moy_line_rows(job.sw, MOY_CACHE_LINE);
         for (int32_t i = 0, y0 = 0; job.kind == RB_BANDS && y0 < job.h;
              i++, y0 += job.band_rows) {
             int32_t bh = job.h - y0 < job.band_rows ? job.h - y0 : job.band_rows;
@@ -913,8 +922,11 @@ static void rb_worker(void *arg) {
                 s_rb_t_flag++;
                 s_rb_stalls++;
             }
-            const uint8_t *from = job.src + (size_t)(job.sy + y0) * sstride;
-            size_t n = (size_t)bh * sstride;
+            // The rows as whole lines, the band's block inside them.
+            int32_t r0 = job.sy + y0, r1 = r0 + bh;
+            moy_line_span(lines, job.sh, &r0, &r1);
+            const uint8_t *from = job.src + (size_t)r0 * sstride;
+            size_t n = (size_t)(r1 - r0) * sstride;
             bool copied = false;
             if (s_mcp != NULL
                     && esp_async_memcpy(s_mcp, band, (void *)from, n,
@@ -928,8 +940,7 @@ static void rb_worker(void *arg) {
             }
             if (!copied) {
                 // This core's cache may hold the rows from an earlier job.
-                // Whole lines: rotate_bounce takes only a line-aligned source
-                // whose rows are whole lines, and M2C takes no other range.
+                // M2C takes whole lines alone, which these are.
                 if (esp_cache_msync((void *)from, n, ESP_CACHE_MSYNC_FLAG_DIR_M2C) != ESP_OK) {
                     s_rb_stalls++;
                 }
@@ -954,11 +965,11 @@ static void rb_worker(void *arg) {
                 .in = {
                     .buffer = band,
                     .pic_w = (uint32_t)job.sw,
-                    .pic_h = (uint32_t)bh,
+                    .pic_h = (uint32_t)(r1 - r0),
                     .block_w = (uint32_t)job.w,
                     .block_h = (uint32_t)bh,
                     .block_offset_x = (uint32_t)job.sx,
-                    .block_offset_y = 0,
+                    .block_offset_y = (uint32_t)(job.sy + y0 - r0),
                     .srm_cm = PPA_SRM_COLOR_MODE_RGB565,
                 },
                 .out = {
@@ -1022,12 +1033,13 @@ static mp_obj_t moy_ppa_rotate_bounce(size_t n_args, const mp_obj_t *args) {
     if (dx + ow > dw || dy + oh > dh || (mp_int_t)dst.len < dw * dh * 2) {
         mp_raise_ValueError(MP_ERROR_TEXT("rotate dst block"));
     }
-    // A band is whole source rows, DMA-aligned: the row must fit a band and
-    // start on a cache line.
+    // A band is whole source rows in whole lines: the picture must be those
+    // itself, and a span of them fit a band.
     // -1: this picture never bounces (the caller stops asking); 0: not this
     // time (the queue is full), rotate() it and ask again next frame.
-    mp_int_t band_rows = (mp_int_t)RB_BAND_BYTES / (sw * 2);
-    if (band_rows < 1 || ((uintptr_t)src.buf & MOY_CACHE_MASK) != 0 || ((sw * 2) & MOY_CACHE_MASK) != 0
+    mp_int_t band_rows = moy_line_band((int32_t)sw, (int32_t)sy, (int32_t)h, RB_BAND_BYTES,
+                                       MOY_CACHE_LINE);
+    if (band_rows < 1 || (((uintptr_t)src.buf | (size_t)(sw * sh * 2)) & MOY_CACHE_MASK) != 0
             || !rb_setup()) {
         return MP_OBJ_NEW_SMALL_INT(-1);
     }
@@ -1050,7 +1062,7 @@ static mp_obj_t moy_ppa_rotate_bounce(size_t n_args, const mp_obj_t *args) {
     rb_job_t job = {
         .dst = (uint8_t *)dst.buf, .dw = (int32_t)dw, .dh = (int32_t)dh,
         .dx = (int32_t)dx, .dy = (int32_t)dy,
-        .src = (const uint8_t *)src.buf, .sw = (int32_t)sw,
+        .src = (const uint8_t *)src.buf, .sw = (int32_t)sw, .sh = (int32_t)sh,
         .sx = (int32_t)sx, .sy = (int32_t)sy, .w = (int32_t)w, .h = (int32_t)h,
         .angle = (int32_t)angle, .band_rows = (int32_t)band_rows,
         .nbands = (int32_t)nbands,
@@ -1965,13 +1977,13 @@ static MP_DEFINE_CONST_FUN_OBJ_0(moy_ppa_shift_in_stats_obj, moy_ppa_shift_in_st
 // scaled from its memory, queued (moy_ppa_k_sync fences it); 0, the driver's
 // error, or MOY_PPA_K_OFF before init.
 int moy_ppa_k_scale_nb(uint16_t *dst, int dw, int dh, int dx, int dy, const void *src,
-                       int sw, int sh, int scale) {
+                       int sw, int sh, int s16) {
     if (s_srm == NULL) {
         return MOY_PPA_K_OFF;
     }
     mp_int_t blk[4] = {0, 0, sw, sh};
     return (int)srm_do(dst, (size_t)dw * (size_t)dh * 2u, dw, dh, dx, dy, src, sw, sh,
-                       scale < 1 ? 1 : scale, blk, PPA_TRANS_MODE_NON_BLOCKING);
+                       s16 < 1 ? 16 : s16, blk, PPA_TRANS_MODE_NON_BLOCKING);
 }
 
 // ...and its snapshot into `scr`: snap()'s copy, the frame's offset in
@@ -2183,10 +2195,10 @@ int moy_ppa_k_crisp(uint16_t *dst_px, int dw, int dh, int dx, int dy, const uint
     if (dx < 0 || dy < 0 || dx + out_w > dw || dy + out_h > dh) {
         return -1;
     }
-    // Each ship's out picture starts at a ROW of dst: that address and the
-    // strip size must be cache-line aligned or the driver rejects the op.
-    // (dw*2 == 2048 on the DSI framebuffer, so rows inherit its alignment.)
-    if (((uintptr_t)dst_px & MOY_CACHE_MASK) != 0 || (((size_t)dw * 2u) & MOY_CACHE_MASK) != 0) {
+    // Each ship's out picture is a span of dst's rows, and the driver takes
+    // whole cache lines alone (moy_ppa_lines.h).
+    int32_t lines = moy_line_rows(dw, MOY_CACHE_LINE);
+    if ((((uintptr_t)dst_px | ((size_t)dw * (size_t)dh * 2u)) & MOY_CACHE_MASK) != 0) {
         return -1;
     }
     int band_rows = (int)(CRISP_BAND_BYTES / 2 / (size_t)out_w);
@@ -2218,8 +2230,10 @@ int moy_ppa_k_crisp(uint16_t *dst_px, int dw, int dh, int dx, int dy, const uint
                          src_px + (size_t)(y / scale) * (size_t)sw,
                          (size_t)(bh / scale) * (size_t)sw,
                          sw, bh / scale, scale);
-        uint16_t *strip = dst_px + (size_t)(dy + y) * (size_t)dw;
-        size_t strip_len = (size_t)dw * (size_t)bh * 2u;
+        int32_t r0 = dy + y, r1 = r0 + bh;
+        moy_line_span(lines, dh, &r0, &r1);
+        uint16_t *strip = dst_px + (size_t)r0 * (size_t)dw;
+        size_t strip_len = (size_t)dw * (size_t)(r1 - r0) * 2u;
         ppa_srm_oper_config_t op = {
             .in = {
                 .buffer = band,
@@ -2235,9 +2249,9 @@ int moy_ppa_k_crisp(uint16_t *dst_px, int dw, int dh, int dx, int dy, const uint
                 .buffer = strip,
                 .buffer_size = (uint32_t)strip_len,
                 .pic_w = (uint32_t)dw,
-                .pic_h = (uint32_t)bh,
+                .pic_h = (uint32_t)(r1 - r0),
                 .block_offset_x = (uint32_t)dx,
-                .block_offset_y = 0,
+                .block_offset_y = (uint32_t)(dy + y - r0),
                 .srm_cm = PPA_SRM_COLOR_MODE_RGB565,
             },
             .rotation_angle = PPA_SRM_ROTATION_ANGLE_0,

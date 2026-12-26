@@ -85,7 +85,7 @@ class moy_rot_ops_t(_c.Structure):
         ("rotate_scale", _c.CFUNCTYPE(_c.c_int, _c.c_void_p, _c.c_bool, _c.c_bool, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.POINTER(_c.c_int16))),
         ("bounce", _c.CFUNCTYPE(_c.c_int, _c.c_void_p, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_bool)),
         ("copy_scale", _c.CFUNCTYPE(_c.c_int, _c.c_void_p, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int)),
-        ("rotate_sized", _c.CFUNCTYPE(_c.c_int, _c.c_void_p, _c.c_bool, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int)),
+        ("rotate_sized", _c.CFUNCTYPE(_c.c_int, _c.c_void_p, _c.c_bool, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int)),
         ("paint", _c.CFUNCTYPE(None, _c.c_void_p)),
         ("quiet", _c.CFUNCTYPE(_c.c_bool, _c.c_void_p)),
         ("scratch", _c.CFUNCTYPE(None, _c.c_void_p, _c.c_size_t)),

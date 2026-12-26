@@ -317,7 +317,6 @@ def test_board_values_carry_what_board_toml_says(tmp_path):
         assert got == {
             "BOARD": cfg["board"].get("ota"),
             "PANEL_DIAGONAL_IN": panel.get("diagonal_in"),
-            "ROTATION": panel.get("rotation"),
             "LAYER_SHIFT_COST": canvas.get("layer_shift_cost"),
             "SLIDE_MS": canvas.get("slide_ms"),
             "BATTERY_ADC": bat.get("pins", {}).get("adc"),
@@ -1431,10 +1430,14 @@ def test_a_screen_that_turns_is_declared_in_board_toml_alone(tmp_path):
     """[panel] orientations (Settings' Screen): the board's own first, as its
     glass is, then the one it turns to; the image's profile carries it as
     `turns` (native/moy_kernel/moy_board.h), and a board that names none
-    turns not at all. Today the Guition S3 alone."""
+    turns not at all."""
     turns = {d.parent.name for d in ALL_DECLS if board_config.orientations(d.parent)}
-    assert turns == {GUITION.name}
-    assert board_config.orientations(GUITION) == ("portrait", "landscape")
+    assert turns == {GUITION.name, "guition_jc8012p4a1c", "esp32_p4_wifi6_touch_lcd_7b",
+                     "elecrow_crowpanel_p4_10_1"}
+    for d in ALL_DECLS:
+        if d.parent.name in turns:
+            want = ("portrait", "landscape") if d.parent == GUITION else ("landscape", "portrait")
+            assert board_config.orientations(d.parent) == want, d.parent.name
     for d in ALL_DECLS:
         if (d.parent / "boards").is_dir():
             assert (".turns = true," in board_config.profile_header(d.parent)) == (

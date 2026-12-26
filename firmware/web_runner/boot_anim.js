@@ -423,7 +423,7 @@ function scene(w, h, pal, tMs) {
         c1b = mix(bg, dim, 24); c2b = mix(bg, accent, 20); shadowCol = mix(bg, accent, 64);
         whiteSurf = mix(bg, ink, 52);
     }
-    const desk = w >= 800;
+    const desk = w >= 800 || (w >= 600 && h >= 800);
     const spScale = Math.max(3, Math.trunc(Math.min(w, h) / 56)), spN = 16 * spScale;
     const spFw = desk ? 40 : (w > 320 ? 26 : 22), spCap = Math.trunc((spFw * 7 + 5) / 10);
     const spGap = Math.trunc(spN / 4), spTop = Math.trunc((h - (spN + spGap + spCap)) / 2);
@@ -913,7 +913,7 @@ function rrect(fb, w, h, x, y, rw, rh, r, t, c) {
 
 // moy_scr.c's splash: its layout (with no bar under it), and its picture.
 function layout(w, h) {
-    const desk = w >= 800, scale = Math.max(3, Math.trunc(Math.min(w, h) / 56)), n = 16 * scale;
+    const desk = w >= 800 || (w >= 600 && h >= 800), scale = Math.max(3, Math.trunc(Math.min(w, h) / 56)), n = 16 * scale;
     const fw = desk ? 40 : (w > 320 ? 26 : 22), cap = Math.trunc((fw * 7 + 5) / 10);
     const top = Math.trunc((h - (n + Math.trunc(n / 4) + cap)) / 2);
     return { desk, scale, n, fw, top, y: top + n + Math.trunc(n / 4) + cap };

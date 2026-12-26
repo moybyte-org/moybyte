@@ -149,7 +149,7 @@ class FullscreenStackWM:
         self._vp_view = None
         self._vp_gc = None
         self._vp_sc = None
-        self._vp_dims = [0, 0, 0, 0]
+        self._vp_dims = [0, 0, 0, 0, None]
         self._vp_val = None
 
     # -- the process back-stack (Stage 6b) -----------------------------------
@@ -613,28 +613,41 @@ class FullscreenStackWM:
 
     def viewport(self):
         """The composited game viewport as (ox, oy, scale) -- the top-left of the
-        320x240 game canvas inside the system canvas, and its integer scale. (0, 0,
-        1) when the two canvases are the same object (degradation). A glass
-        taller than wide (the Guition S3 held upright) plays in its top: the
-        game takes a 4:3 room as wide as the glass, and the touch pad the
-        glass under it (touch_pad.py)."""
+        320x240 game canvas inside the system canvas, and its scale: whole, but on a
+        canvas that takes sixteenths (`SCALE_16THS`) where no 2 fits. (0, 0, 1) when the two canvases are the same object (degradation). A glass
+        taller than wide plays in its top while the touch pad stands in the
+        glass under it (touch_pad.py): the game takes a 4:3 room as wide as
+        the glass. With no pad it stands a little over the glass's middle."""
         gc = self.ws.run.canvas
         sc = self.ws.sys_canvas
         if sc is gc:
             return _VIEWPORT_IDENTITY
         view = self._view_src_for(gc, sc)
         d = self._vp_dims
+        pad = self.ws.tpad.on
         if (view is self._vp_view and gc is self._vp_gc and sc is self._vp_sc
                 and d[0] == gc.w and d[1] == gc.h
-                and d[2] == sc.w and d[3] == sc.h):
+                and d[2] == sc.w and d[3] == sc.h and d[4] == pad):
             return self._vp_val
         gw, gh = (view[2], view[3]) if view else (gc.w, gc.h)
         rh = sc.h if sc.h <= sc.w else sc.w * 3 // 4
         scale = min(sc.w // gw, rh // gh)
         if scale < 1:
             scale = 1
-        ox = (sc.w - gw * scale) // 2
-        oy = (rh - gh * scale) // 2
+        w = gw * scale
+        h = gh * scale
+        if scale < 2 and getattr(sc, "SCALE_16THS", False):
+            # a glass too narrow for the game twice, whose scaler takes
+            # fractions: the largest sixteenth that fits (a float)
+            n = min(sc.w * 16 // gw, rh * 16 // gh)
+            if n > 16 * scale:
+                scale = n / 16
+                w = gw * n // 16
+                h = gh * n // 16
+        ox = (sc.w - w) // 2
+        oy = (rh - h) // 2
+        if rh < sc.h and not pad:
+            oy = (sc.h - h) * 2 // 5
         self._vp_view = view
         self._vp_gc = gc
         self._vp_sc = sc
@@ -642,6 +655,7 @@ class FullscreenStackWM:
         d[1] = gc.h
         d[2] = sc.w
         d[3] = sc.h
+        d[4] = pad
         self._vp_val = (ox, oy, scale)
         return self._vp_val
 
@@ -690,7 +704,7 @@ class FullscreenStackWM:
         sc = ws.sys_canvas
         ox, oy, scale = vp
         return tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, sc.h, ox, oy,
-                        gc.w * scale, gc.h * scale)
+                        int(gc.w * scale), int(gc.h * scale))
 
     def game_xy(self, px, py, out=None):
         """Map a SYSTEM-canvas point (where the pointer lives) into GAME-canvas
@@ -713,9 +727,9 @@ class FullscreenStackWM:
         else:
             sx = sy = 0
         if out is None:
-            return (sx + (px - ox) // scale, sy + (py - oy) // scale)
-        out[0] = sx + (px - ox) // scale
-        out[1] = sy + (py - oy) // scale
+            return (sx + int((px - ox) // scale), sy + int((py - oy) // scale))
+        out[0] = sx + int((px - ox) // scale)
+        out[1] = sy + int((py - oy) // scale)
         return out
 
     def game_has(self, px, py):
@@ -918,7 +932,7 @@ class FullscreenStackWM:
             self._bands_laid = -1
             tp.under_painted()
             if tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, sc.h, ox, oy,
-                        gw * scale, gh * scale):
+                        int(gw * scale), int(gh * scale)):
                 tp.paint(sc)
             return
         # The fold keeps this buffer's bands: laid in the last retained_n
@@ -933,7 +947,7 @@ class FullscreenStackWM:
             self._bands_laid += 1
             sc.cls(bezel(ws))
         if (tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, sc.h, ox, oy,
-                     gw * scale, gh * scale) and tp.owed()):
+                     int(gw * scale), int(gh * scale)) and tp.owed()):
             tp.paint(sc)
             changed = True
         if changed:

@@ -113,6 +113,8 @@
 #define MOY_KERNEL_PANEL_W                  (1024)
 #define MOY_KERNEL_PANEL_H                  (600)
 #define MOY_KERNEL_PANEL_ROT                (0)
+// Upright (moy_kernel_screen_rot) the 600x1024 screen is turned onto it.
+#define MOY_KERNEL_PANEL_ROT_TURNED         (90)
 #define MOY_KERNEL_PANEL_SWAP               (0)
 // The boot animation (native/moy_kernel/moy_boot.h): moy_dsi's kblit, klend,
 // kback, kfbn and kshow, played in the DSI's own scan buffers a frame a

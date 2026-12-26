@@ -45,10 +45,11 @@ a script of button presses (`--script`, `--demo`) recorded to a GIF (`--gif`).
 
   # the desk (#73, the P4's arrangement): apps open as draggable windows, a
   # playtest runs in a window beside the editor. It stands where the canvas over
-  # the font scale is at least 1024x600 (the Text size Settings stored
+  # the font scale is at least 1024x600 either way up (the Text size Settings stored
   # counts); under it the same console shows the handheld's full-screen pages.
   # The glass declared is the P4's at its pixel density (`--diagonal` sets one).
   python tools/simulate_desktop.py --size 1024x600 --windowed
+  python tools/simulate_desktop.py --size 800x1280 --diagonal 10.1 --windowed
   python tools/simulate_desktop.py --size 1920x1080 --scale 1 --windowed
 """
 

@@ -2247,10 +2247,11 @@ static UIT_OWN_FRAME void draw_cells(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
 }
 
 // A cards list of the carousel look on the desk class (the desk home's shelf): from where the
-// page's stack stands to its foot, one row of cards `w=` a side (moy_ui_api_desk_shelf_geom),
+// page's stack stands to its foot, one row of cards `w=` a side, or rows of them where the
+// band is two deep (moy_ui_api_desk_shelf_geom),
 // its motion the desk's (moy_ui_api_cells_grid under MOY_UI_LOOK_DESK: the current card moves
 // at once and the shelf glides to show it); in each rect of the floor the frame draws, cut at
-// the shelf's margin, its caption (`label=` and the count of its cards, apart by a dot), every
+// the shelf's margin (rows of them under its caption), its caption (`label=` and the count of its cards, apart by a dot), every
 // card's shadow, then the cards, the current one last and, at rest, under the theme's focus
 // mark where the cards hold the keys and focus draws, else its current mark: the card the app
 // describes beside the shelf. Each card's picture is the front end's (its tile, its clip, 4 the current
@@ -2280,13 +2281,18 @@ static void draw_desk_shelf(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, i
             cur = r;
     }
     id_put(e, k, m, n ? cur : -1, key);
-    // its cards' keys, one a row of the table: made again only where its model moved
+    // its cards' keys, `per` a row of the table (the last row's cards to come empty): made
+    // again only where its model or its rows moved
     uit_buf_t *B = &e->cells;
-    uint32_t ckey = (uint32_t)e->gen * 65537u + (uint32_t)e->slots[m].ver * 257u + (uint32_t)n + 0x5bd1e995u;
+    int across = (int)g[MOY_UI_CELLS_ACROSS], per = across ? 1 : (int)g[MOY_UI_CELLS_COLS];
+    per = per < 1 ? 1 : per > 16 ? 16 : per;
+    int cells = (n + per - 1) / per * per;
+    uint32_t ckey = (uint32_t)e->gen * 65537u + (uint32_t)e->slots[m].ver * 257u + (uint32_t)n
+                    + (uint32_t)per * 0x5bd1e995u;
     if (e->cells_node != k + 1 || e->cells_key != ckey) {
         B->n = 0;
-        for (int r = 0; r < n; r++) {
-            const char *v = row_key(e, m, r);
+        for (int r = 0; r < cells; r++) {
+            const char *v = r < n ? row_key(e, m, r) : "";
             uit_buf_put(B, v, strlen(v));
         }
         e->cells_node = (int16_t)(k + 1);
@@ -2318,11 +2324,14 @@ static void draw_desk_shelf(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, i
         lo = lo < 0 || i < lo ? i : lo;
         hi = i > hi ? i : hi;
     }
+    lo = lo < 0 ? lo : lo * per;            // the table's rows, as cards
+    hi = hi < 0 ? hi : hi * per + per - 1;
     // the current card at rest wears the focus mark where the cards hold the keys and focus
     // draws (not under touch, nor while a window or a dialog over the page holds the marks),
     // else its current mark
     int at_rest = focused && moy_ui_sink_marks(s) ? 1 : 2;
-    int32_t left = g[MOY_UI_CELLS_X0] + g[MOY_UI_CELLS_SIDE] - g[MOY_UI_CELLS_PX];
+    int32_t left = across ? g[MOY_UI_CELLS_X0] + g[MOY_UI_CELLS_SIDE] - g[MOY_UI_CELLS_PX] : band[0];
+    int32_t top = across ? band[1] : g[MOY_UI_CELLS_Y0] - moy_ui_mark_reach(MOY_UI_ITEM_CARD) - 1;
     uint32_t ln, lmark = e->scratch.n, la = prop_text(e, k, "label", -1, -1, &ln);
     for (int f = 0; f < nf; f++) {
         // the floor rect, cut at the shelf's margin: a card scrolled across it is cut there
@@ -2334,6 +2343,13 @@ static void draw_desk_shelf(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, i
         if (V[2] <= 0)
             continue;
         moy_ui_api_desk_caption(c, s, g, band, V, sspan(e, la, ln), n);
+        if (V[1] < top) {
+            // ...and rows of them scrolled up under the caption, at its foot
+            V[3] = V[1] + V[3] - top > 0 ? V[1] + V[3] - top : 0;
+            V[1] = top;
+            if (V[3] <= 0)
+                continue;
+        }
         for (int pass = 0; pass < 3 && lo >= 0; pass++) {
             // the shadows, the cards, then the current card over its neighbours
             for (int r = lo; r <= hi && r < n; r++) {

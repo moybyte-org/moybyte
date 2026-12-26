@@ -16,20 +16,24 @@ define, `moy_ppa`, `moy_c6`), the DSI compositor became shared
 canvas `device/p4_canvas.py`, and the
 P4 silicon patch moved to `patches/p4_*.patch` behind a shared build-lib
 function. This directory owns what this glass decides: the panel define, the
-backlight, the touch driver + its firmware, and the rotated (landscape) desk.
+backlight, the touch driver + its firmware, and the desk either way up.
 `docs/board_port_guide.md` is the walk a port takes; `docs/board_ports_2026-08.md`
 records this port's Phase C promotions.
 
 **Support level: beta, permanently (owner, 2026-11-01).** The glass scans
-portrait and the console runs landscape, so every frame pays a rotation, and
-everything runs a little slower here than on the Waveshare P4. That makes it
+portrait, so a landscape console pays a rotation every frame, and
+everything runs a little slower that way than on the Waveshare P4. That makes it
 a poor general console, but a good board for a single fullscreen app, such
 as a Home Assistant panel.
 
 ## What this glass decided (read before touching the board)
 
-- **The console runs LANDSCAPE, 1280×800, on glass that scans PORTRAIT** (owner
-  call 2026-09-06: "we want it landscape"). The P4's DSI scans the PSRAM
+- **Settings' Screen holds it LANDSCAPE, 1280×800, or upright, 800×1280**
+  (board.toml's `[panel] orientations`), at the next start; landscape is the
+  default (owner, 2026-09-06). The glass scans PORTRAIT, so upright the
+  console draws straight into the scan buffers (`moy_glass.DsiCompositor`, the
+  Waveshare's) and pays no rotation.
+  Landscape it does: the P4's DSI scans the PSRAM
   framebuffer continuously — there is no per-frame flush to fold a rotation
   into — so the rotation is the compositor's: the kernel's
   `moy_glass.RotatedCompositor` (`native/moy_glass/moy_present_rot.c`) paints a persistent 1280×800 landscape buffer and
@@ -129,10 +133,12 @@ as a Home Assistant panel.
   whole next frame. Full and damage frames stay blocking — their source is
   the paint buffer the WM writes next. `RETAINED_FRAMES` on the root is 1
   (the paint buffer persists), which the WM floors to its conservative 2.
-  **Which way is up is ONE knob**: `guition_p4_display.ROTATION` (90 or 270,
-  the PPA's counter-clockwise), live for a session as `py comp.set_angle(90)`
-  over the dev channel — the panel is driven UNMIRRORED
-  (`MOY_DSI_MIRROR_XY=0`) so that knob is the only one. **270 is up on the
+  **Which way is up is ONE knob**: `MOY_KERNEL_PANEL_ROT` in
+  `mpconfigboard.h` (the default 270, or 90, the PPA's counter-clockwise),
+  live for a session as `py comp.set_angle(90)` over the dev channel — the
+  panel is driven UNMIRRORED (`MOY_DSI_MIRROR_XY=0`) so that knob is the only
+  one, and upright is `MOY_KERNEL_PANEL_ROT_TURNED`, 0 here
+  (`native/moy_kernel/moy_screen.h`). **270 is up on the
   desk** (owner, 2026-09-06: the first build's 90 came up flipped).
 - **The GSL3680 is RAM-LOADED**: it has no flash, so the kernel's driver
   (`native/moy_input/moy_touchdev.c`) streams the vendor firmware
@@ -160,8 +166,8 @@ as a Home Assistant panel.
   (`gsl_config_data_id`) sets, is the touch body's own EDGES stage
   (`native/moy_input/moy_touch.h`).
 - **Touch reaches every edge (2026-12-05).** The controller reports
-  LANDSCAPE, aligned with the desk as mounted (ROTATION 270), no swap and no
-  flips, in its sensor's space: 26 × 14 electrodes of 64 counts, 1664 × 896.
+  LANDSCAPE, aligned with the landscape desk as mounted (270), no swap and no
+  flips (upright the touch body turns the mapped point), in its sensor's space: 26 × 14 electrodes of 64 counts, 1664 × 896.
   A finger's centroid cannot reach the sensor's edge, so a finger against
   the bezel reads ~17 counts in at the top, ~20 at the left, ~22 at the
   right and ~13 at the bottom, and a linear map leaves the glass's outer
@@ -181,7 +187,7 @@ as a Home Assistant panel.
   packets, the vendor's decoder never masked it (Linux's does), and every
   such packet threw the pointer to the bottom edge.** The driver masks both
   axes to 12 bits; `tests/test_gsl3680.py` pins the flagged packet. Turning
-  the desk the other way up (ROTATION 90) means both flips go True.
+  the landscape desk the other way up (90) means both flips go True.
 - **Backlight is GPIO23, ACTIVE-HIGH** (the Waveshare's is GPIO32 active-low —
   the one fact the two boards' display modules differ on), the
   `MOY_DSI_BL_*` defines in `mpconfigboard.cmake` that `moy_dsi.backlight`
@@ -253,7 +259,7 @@ plus the P4 extras `bt`/`union`/`cache`.
   256KB, DSI ISR in IRAM, hosted mempool in PSRAM, the WIFI_RMT set, rollback;
   16MB flash + this board's partition CSV), `partitions-moybyte-guition-p4.csv`.
 - `modules/` (tracked): `boot.py`/`main.py`/`moybyte_shell.py` (the Guition
-  S3's MODE-string shell), `guition_p4_smoke.py`, `moy_runtime.py` (`ROTATION` and the compositor it builds; `run_desktop` — this
+  S3's MODE-string shell), `guition_p4_smoke.py`, `moy_runtime.py` (`run_desktop` — this
   glass's arguments to `device/p4_desktop.py`, the P4 tier's body over the
   shared boot spine `device/desktop_spine.py`). Everything else in `modules/` is
   staged at build and gitignored.
@@ -425,7 +431,7 @@ out of this repo: they are in the vendor repo above under
 ## Open items (what a human with a finger and a desk decides)
 
 1. ~~Touch calibration~~ — done on glass, 2026-09-06 (above).
-2. ~~Orientation~~ — landscape, 270 up, owner-verified on the desk.
+2. ~~Orientation~~ — landscape 270 up, owner-verified on the desk.
 3. **The C6 has no ESP-NOW shim** (the section above): the radio link
    (`runtime/run/players.py`'s `EspNowLink`) fails into an inactive link by
    design, and the publisher does not stage a `c6` block in this board's

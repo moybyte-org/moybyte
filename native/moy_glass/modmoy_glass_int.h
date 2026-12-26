@@ -174,8 +174,9 @@ bool glass_shift(mp_obj_t ppa, mp_obj_t dst, mp_obj_t src, mp_int_t W, mp_int_t 
 bool glass_copy_into(mp_obj_t ppa, mp_obj_t src, mp_int_t W, mp_int_t H,
                      size_t n_args, const mp_obj_t *a, int *b);
 // ...and the game composite (moy_present_game.c) over two pictures.
+int glass_s16(mp_obj_t scale);
 int glass_game(mp_obj_t dst, int dw, int dh, int dx, int dy, mp_obj_t src, int sw, int sh,
-               int scale, bool defer, bool frame);
+               int s16, bool defer, bool frame);
 
 // modmoy_glass_banded.c
 void glass_banded_light(mp_obj_t panel, bool on);

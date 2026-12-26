@@ -1053,9 +1053,12 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         """(w, h) a window of slot `key` opens at: its default size, clamped
         so the whole window, grip included, fits the desk beside the OS bar
         (a default can exceed a small desktop, e.g. the fs-scaled Settings
-        minimum at font 2x on 600px)."""
+        minimum at font 2x on 600px). A desk held upright gives a window too
+        wide for it the height that keeps its area."""
         w, h = self._win_size(key, self.root_canvas, fs)
         _dx, _dy, dw, dh = self.desk_rect()
+        if w > dw - 4 * fs and dh > dw and (key != "desktop" or self.ws.run.app_window_canvas):
+            h = h * w // (dw - 4 * fs)
         return min(w, dw - 4 * fs), min(h, dh - 8 * fs)
 
     def _make_or_refuse(self, kind, depth, warm=True):

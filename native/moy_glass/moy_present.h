@@ -241,12 +241,12 @@ typedef struct {
     // is not to be had. NULL: none.
     int (*copy_scale)(void *ctx, int fb, int pw, int ph, int px, int py, int sw, int sh,
                       int scale, int angle);
-    // A sized frame (THE SIZED FRAME, below) from MOY_ROT_GAME (sw x sh) into
-    // scan buffer `fb` at (px, py), scaled by sx and sy sixteenths and turned
-    // by `angle`. As rotate_scale: queued when nb, -1 for a refused queue.
+    // A sized frame (THE SIZED FRAME, below), or a game canvas a fraction of
+    // sixteenths big, from `src` (sw x sh) into scan buffer `fb` at (px, py),
+    // scaled by sx and sy sixteenths and turned by `angle`. As rotate_scale: queued when nb, -1 for a refused queue.
     // NULL: none.
-    int (*rotate_sized)(void *ctx, bool nb, int fb, int pw, int ph, int px, int py, int sw,
-                        int sh, int sx, int sy, int angle);
+    int (*rotate_sized)(void *ctx, bool nb, int fb, int pw, int ph, int px, int py, int src,
+                        int sw, int sh, int sx, int sy, int angle);
     void (*paint)(void *ctx);           // composite the game into the paint buffer
     bool (*quiet)(void *ctx);           // nothing but the game drew this frame
     void (*scratch)(void *ctx, size_t n);   // MOY_ROT_SCRATCH holds n bytes
@@ -264,7 +264,7 @@ typedef struct {
 
 typedef struct {
     int sw, sh, ox, oy, scale;
-    int sx, sy;                 // a sized frame's scales, sixteenths; 0: `scale`
+    int sx, sy;                 // a sized frame's or a fraction's scales, sixteenths; 0: `scale`
     bool direct, frame;
     int16_t bx, by, bw, bh;     // a compiled cart's view block of the snapshot
     int rows;                   // ...its patch picture's rows
@@ -319,7 +319,11 @@ void moy_rot_paint_game(moy_rot_t *r);
 // window's) lands in the paint buffer, under this one, and its rect is noted
 // beside it. The compositor holds one marked game, and one marked again in
 // its own place is replaced.
-void moy_rot_next_game(moy_rot_t *r, int sw, int sh, int ox, int oy, int scale);
+void moy_rot_next_game(moy_rot_t *r, int sw, int sh, int ox, int oy, int s16);
+// The marked game's size, place and scale in sixteenths; `direct`: a quiet
+// frame may scale it straight to the glass (a fraction only where the engine
+// has rotate_sized and the game's rows are whole cache lines).
+void moy_rot_place(moy_rot_t *r, int sw, int sh, int ox, int oy, int s16, bool direct);
 // A rect the frame wrote beside the game, inside the paint buffer (the
 // touch pad the kernel's front draws, native/moy_input/moy_tpad.h): clear
 // of the game they ride a quiet game frame, rotated from the paint buffer;
@@ -339,8 +343,8 @@ void moy_rot_fence(moy_rot_t *r);
 // queued into that buffer has landed. -1 before a frame was flushed.
 int moy_rot_last(moy_rot_t *r);
 
-// THE GAME COMPOSITE (moy_present_game.c): a game canvas, `scale` times,
-// into a P4 compositor's picture -- the console's canvas, the rotated
+// THE GAME COMPOSITE (moy_present_game.c): a game canvas, scaled by `s16`
+// sixteenths, into a P4 compositor's picture -- the console's canvas, the rotated
 // compositor's paint route and the kernel's front all take it. CRISP
 // PIXELS (moy_game_crisp) picks the PPA's banded nearest, else the PPA's
 // bilinear scale, and the CPU kernel's nearest where the PPA does not take
@@ -356,9 +360,9 @@ enum {
 void moy_game_crisp(bool on);
 // Whether the PPA's bilinear scale would take this composite: what a quiet
 // frame of the rotated compositor scales straight from the game canvas.
-bool moy_game_direct(int dw, int dh, int dx, int dy, int sw, int sh, int scale);
+bool moy_game_direct(int dw, int dh, int dx, int dy, int sw, int sh, int s16);
 int moy_game_composite(uint16_t *dst, size_t dcap, int dw, int dh, int dx, int dy,
-                       const uint16_t *src, size_t scap, int sw, int sh, int scale,
+                       const uint16_t *src, size_t scap, int sw, int sh, int s16,
                        bool defer, bool frame);
 
 // THE SIZED FRAME (moy_present_game.c): a game's frame of another size than

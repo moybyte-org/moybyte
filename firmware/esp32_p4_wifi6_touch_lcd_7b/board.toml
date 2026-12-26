@@ -39,6 +39,14 @@ module lists differ by exactly those files, and by nothing else."""
 # declined on 2026-09-06 for the opposite arithmetic; its board.toml records
 # why.
 diagonal_in = 7.0
+# The console's screen: the glass's own 1024x600, drawn in its scan buffers, or
+# a quarter turn to 600x1024, painted in buffers of its own and turned onto the
+# glass by the compositor (mpconfigboard.h's MOY_KERNEL_PANEL_ROT_TURNED).
+# Settings' Screen keeps the choice in the kernel's NVS for the next start
+# (moy_kernel_turned, native/moy_kernel/moy_screen.h); the kernel's screens, the
+# touch map and the console's layout follow it. The installer draws the
+# board's own.
+orientations = ["landscape", "portrait"]
 
 [canvas]
 # What the glass canvas is given (device/device_canvas.py's DeviceCanvas).
@@ -396,6 +404,7 @@ why = "the ES8311 codec and its amp, which the console's mix plays through"
 name = "panel"
 check = "panel"
 check_canvas = [1024, 600]
+check_rotated_turned = 90
 class = "os"
 pins = {lcd_rst = 33}
 why = "the EK79007's reset; its DSI lanes are dedicated pads"

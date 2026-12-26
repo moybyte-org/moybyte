@@ -34,6 +34,7 @@ The names, and where each comes from:
     code_area                     `[store] code_floor_kib`: a new store keeps a code
                                   area (native/moy_store/code_area.md)
     attach_only, resettable       `[serial] attach_only`
+    turns                         `[panel] orientations`: Settings turns the screen
     vm_stop, timed_lanes          a lever the board's mpconfigboard.h defines
                                   (DEFINES): the kernel's VM stop for a run
                                   (native/moy_play/moy_play_stop.c), a wasm
@@ -69,8 +70,10 @@ CHIPS = ("esp32s3", "esp32p4", "esp32c3")
 # `@glass.check(name)`, which runs on every board with a row naming it.
 CHECKS = {
     "panel": "the system canvas is the declared glass (check_canvas: [w, h]; "
-             "check_rotated: landscape on portrait glass; check_viewport_turned: "
-             "the game's place on a screen Settings turned)",
+             "check_rotated: the angle its picture is turned onto the "
+             "glass, check_rotated_turned: a screen Settings turned's; "
+             "check_viewport, check_viewport_turned: the game's place over the "
+             "touch pad)",
     "card": "the cart store is the card when one is mounted",
     "touch": "the pointer's controller answers, at the declared size "
              "(check_size: [w, h])",
@@ -168,6 +171,8 @@ def caps(board_dir):
         out.add("roster_cut")
     if board_config.code_area(board_dir):
         out.add("code_area")
+    if board_config.orientations(board_dir):
+        out.add("turns")
     out.add("attach_only" if cfg.get("serial", {}).get("attach_only") else "resettable")
     out.update(cap for cap, name in DEFINES.items()
                if _define(board_dir, name) not in (None, "0"))

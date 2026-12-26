@@ -37,7 +37,7 @@ class WindowOverlays:
         gc = self.ws.run.canvas
         view = None if self.ws.run.app_window_canvas else self._view_src()
         gw, gh = (view[2], view[3]) if view else (gc.w, gc.h)
-        return (ox, oy, gw * scale, gh * scale)
+        return (ox, oy, int(gw * scale), int(gh * scale))
 
     def _scrim_game(self, win):
         """Wash the game's fresh frame where the system menu's scrim lies:

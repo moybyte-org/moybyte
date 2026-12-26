@@ -1,5 +1,8 @@
-// The rotated DSI compositor (moy_present.h): the Guition P4's landscape desk
-// over its portrait panel, and its frame state machine.
+// The rotated DSI compositor (moy_present.h): a desk held across the way its
+// panel scans -- the Guition P4's landscape desk over portrait glass, and the
+// 1024x600 P4s' upright one over landscape glass -- and its frame state
+// machine. It is told with the Guition's sizes; the others' are read from the
+// panel (`moy_kernel_screen_rot`).
 //
 // A LANDSCAPE console on a PORTRAIT DSI panel (the Guition JC8012P4A1C, owner
 // call 2026-09-06: "we want it landscape").
@@ -209,10 +212,22 @@ static moy_rect_t game_rect(const moy_rot_game_t *g) {
                          (int16_t)((g->frame ? g->bh : g->sh) * g->scale) };
 }
 
-void moy_rot_next_game(moy_rot_t *r, int sw, int sh, int ox, int oy, int scale) {
+void moy_rot_place(moy_rot_t *r, int sw, int sh, int ox, int oy, int s16, bool direct) {
+    moy_rot_game_t *g = &r->game;
+    g->sw = sw;
+    g->sh = sh;
+    g->ox = ox;
+    g->oy = oy;
+    g->scale = s16 / 16;
+    g->sx = g->sy = s16 % 16 != 0 ? s16 : 0;
+    g->direct = direct && (g->sx == 0 || (r->ops->rotate_sized != NULL
+                                          && sw % MOY_ROT_ALIGN_PX == 0));
+}
+
+void moy_rot_next_game(moy_rot_t *r, int sw, int sh, int ox, int oy, int s16) {
     const moy_rot_game_t *m = &r->game;
     if (!r->has_game || (m->sw == sw && m->sh == sh && m->ox == ox && m->oy == oy
-                         && m->scale == scale)) {
+                         && (m->sx != 0 ? m->sx : m->scale * 16) == s16)) {
         r->game_painted = false;
         return;
     }
@@ -466,6 +481,19 @@ static int rotate_block(moy_rot_t *r, int fb, int paint, int x, int y, int w, in
     return 1;
 }
 
+// The picture `src` by the marked game's sixteenths (sx, sy), turned.
+static void rot_sized(moy_rot_t *r, bool nb, int fb, int px, int py, int src) {
+    const moy_rot_ops_t *o = r->ops;
+    const moy_rot_game_t *g = &r->game;
+    if (o->rotate_sized(o->ctx, nb, fb, r->pw, r->ph, px, py, src, g->sw, g->sh, g->sx, g->sy,
+                        r->angle) < 0) {
+        o->ppa_sync(o->ctx);
+        r->refused++;
+        o->rotate_sized(o->ctx, false, fb, r->pw, r->ph, px, py, src, g->sw, g->sh, g->sx,
+                        g->sy, r->angle);
+    }
+}
+
 // A compiled cart's frame straight to scan buffer `fb` at portrait (px, py):
 // its view block scaled and rotated from the snapshot, then its patches.
 static int frame_ops(moy_rot_t *r, bool nb, int fb, int px, int py) {
@@ -473,13 +501,7 @@ static int frame_ops(moy_rot_t *r, bool nb, int fb, int px, int py) {
     const moy_rot_game_t *g = &r->game;
     o->snap_wait(o->ctx);
     if (g->sx != 0) {
-        if (o->rotate_sized(o->ctx, nb, fb, r->pw, r->ph, px, py, g->sw, g->sh, g->sx, g->sy,
-                            r->angle) < 0) {
-            o->ppa_sync(o->ctx);
-            r->refused++;
-            o->rotate_sized(o->ctx, false, fb, r->pw, r->ph, px, py, g->sw, g->sh, g->sx,
-                            g->sy, r->angle);
-        }
+        rot_sized(r, nb, fb, px, py, MOY_ROT_GAME);
         return 1;
     }
     int16_t blk[4] = { g->bx, g->by, g->bw, g->bh };
@@ -654,6 +676,16 @@ void moy_rot_flush(moy_rot_t *r) {
             if (g->frame) {
                 tail = frame_ops(r, nb, fb, px, py);
                 ops += tail;
+            } else if (g->sx != 0) {
+                // Its rows are whole lines (moy_rot_place): copied as they are.
+                if (nb) {
+                    o->scratch(o->ctx, (size_t)g->sw * (size_t)g->sh * 2u);
+                    rot(r, true, false, MOY_ROT_SCRATCH, g->sw, g->sh, 0, 0, MOY_ROT_GAME,
+                        g->sw, g->sh, 0, 0, g->sw, g->sh, 0);
+                    ops++;
+                }
+                rot_sized(r, nb, fb, px, py, nb ? MOY_ROT_SCRATCH : MOY_ROT_GAME);
+                ops++;
             } else if (nb) {
                 // The copy is the engine's OUTPUT, whose rows must start and
                 // end on a cache line: the scratch is the game's width rounded

@@ -62,7 +62,7 @@ static void web_paint(moy_scr_t *s, const void *ctx) {
     const wctx_t *w = ctx;
     const moy_rview_t *v = w->v;
     const uint16_t *pal = w->pal;
-    int desk = s->w >= 800, touch = w->g->touch && !desk;
+    int desk = moy_scr_desk(s->w, s->h), touch = w->g->touch && !desk;
     moy_scr_fill(s, 0, 0, s->w, s->h, pal[MOY_SPLASH_BG]);
     int n = desk ? 48 : 28, scale = desk ? 3 : 1;
     int y = s->h / 2 - (desk ? 150 : 92);
