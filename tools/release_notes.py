@@ -25,6 +25,12 @@ first few with one are the section's top row), made by tools/release_shots.py
 and kept small: the site serves them at their own pixels, and nothing under
 docs/releases/ reaches a board image or the browser console's pack.
 
+THE DRAFT, docs/releases/next.md, holds the next release's notes as its work
+lands: a notes file named `next` with no date, where a `  try on:` line under
+a bullet names the boards to try it on, and the section `## Known limits` has
+a bullet for each thing unfinished or known wrong. `make release-notes
+NAME=x` makes docs/releases/x.md of it (from_draft) and leaves an empty one.
+
 Stdlib only: the site's build imports it.
 """
 
@@ -37,6 +43,9 @@ NOTES_DIR = os.path.join(ROOT, "docs", "releases")
 # The first release with notes. One before it has none, and nothing asks for
 # them: dev's own tree states such a name (make release names master's alone).
 FIRST = "0.18"
+DRAFT = "next"
+LIMITS = "## Known limits"
+EMPTY_DRAFT = "# Moybyte %s\n\nlead:\n\n%s\n" % (DRAFT, LIMITS)
 NAME_SHAPE = re.compile(r"^\d+\.\d+(\.\d+)?$")
 NAME_RE = re.compile(r'^FIRMWARE_NAME\s*=\s*"([^"]*)"', re.MULTILINE)
 _HEAD = re.compile(r"^# Moybyte (\S+)$")
@@ -132,6 +141,24 @@ def read(name, notes_dir=NOTES_DIR):
         raise NotesError("release %s has no notes: write docs/releases/%s.md "
                          "(the shape is tools/release_notes.py's)" % (name, name))
     return parse(text, name)
+
+
+def from_draft(text, name, date):
+    """The draft's `text` as release `name`'s notes: its `try on:` lines left
+    out, its known limits one last bullet. NotesError where that is no notes
+    file."""
+    text, _, limits = text.partition(LIMITS)
+    head, *lines = text.rstrip().split("\n")
+    if head != "# Moybyte " + DRAFT:
+        raise NotesError("%s.md: the first line must be '# Moybyte %s'" % (DRAFT, DRAFT))
+    out = ["# Moybyte " + name, "", "date: " + date]
+    out += [ln for ln in lines[1:] if not ln.startswith("  try on:")]
+    limits = [ln[2:].strip() for ln in limits.split("\n") if ln.strip()]
+    if limits:
+        out.append("- **Known limits.** " + " ".join(limits))
+    out = "\n".join(out) + "\n"
+    parse(out, name)
+    return out
 
 
 def inline(text):

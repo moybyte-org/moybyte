@@ -27,7 +27,7 @@ OTA_PORT ?= 8000
 # dir (the systemd host, tools/moybyte-ota.service) so the device pulls stable or beta.
 OTA_ROOT ?= $(HOME)/.moybyte-ota
 
-.PHONY: board-modules check-venv device-port firmware-build-guition-s3 firmware-build-guition-p4 firmware-flash-guition-p4 firmware-monitor-guition-p4 firmware-build-elecrow-p4 firmware-flash-elecrow-p4 firmware-monitor-elecrow-p4 firmware-build-zero firmware-build-c3-zero firmware-flash-c3-zero firmware-monitor-c3-zero firmware-build-cores3 firmware-flash-cores3 firmware-monitor-cores3 firmware-build-lilygo-micropython firmware-build-p4 firmware-build-tdeck-mainline firmware-flash-lilygo-micropython firmware-flash-lilygo-micropython-full firmware-flash-lilygo-micropython-full-erase firmware-flash-lilygo-micropython-no-reset firmware-flash-guition-s3 firmware-flash-p4 firmware-flash-tdeck-mainline firmware-flash-zero firmware-monitor-guition-s3 firmware-monitor-lilygo-micropython firmware-monitor-zero firmware-monitor-p4 firmware-monitor-tdeck-mainline firmware-run-lilygo-micropython ota-host ota-keygen lua-keygen bench-key ota-manifest ota-publish-stable ota-publish-unstable ota-serve ota-serve-install hooks preflight preflight-quick preflight-web publish-beta release setup readme-shots site site-firmware site-tiles sync-issues test vendor-jet vendor-jet-carts vendor-libmoy vendor-dash vendor-dropbear vendor-elf-loader vendor-mbedtls vendor-monocypher vendor-p8-import vendor-wamr vendor-advisories
+.PHONY: board-modules check-venv device-port firmware-build-guition-s3 firmware-build-guition-p4 firmware-flash-guition-p4 firmware-monitor-guition-p4 firmware-build-elecrow-p4 firmware-flash-elecrow-p4 firmware-monitor-elecrow-p4 firmware-build-zero firmware-build-c3-zero firmware-flash-c3-zero firmware-monitor-c3-zero firmware-build-cores3 firmware-flash-cores3 firmware-monitor-cores3 firmware-build-lilygo-micropython firmware-build-p4 firmware-build-tdeck-mainline firmware-flash-lilygo-micropython firmware-flash-lilygo-micropython-full firmware-flash-lilygo-micropython-full-erase firmware-flash-lilygo-micropython-no-reset firmware-flash-guition-s3 firmware-flash-p4 firmware-flash-tdeck-mainline firmware-flash-zero firmware-monitor-guition-s3 firmware-monitor-lilygo-micropython firmware-monitor-zero firmware-monitor-p4 firmware-monitor-tdeck-mainline firmware-run-lilygo-micropython ota-host ota-keygen lua-keygen bench-key ota-manifest ota-publish-stable ota-publish-unstable ota-serve ota-serve-install hooks preflight preflight-quick preflight-web publish-beta release release-notes setup readme-shots site site-firmware site-tiles sync-issues test vendor-jet vendor-jet-carts vendor-libmoy vendor-dash vendor-dropbear vendor-elf-loader vendor-mbedtls vendor-monocypher vendor-p8-import vendor-wamr vendor-advisories
 
 # A PLAIN venv on purpose. Two flags used to live here and both hid bugs on every
 # machine but the maintainer's:
@@ -89,7 +89,7 @@ check-venv:
 	@test -x $(PYTHON) || { echo "no venv at $(VENV)/ -- run: make setup"; exit 1; }
 
 VENV_TARGETS := test preflight preflight-quick preflight-web board-modules \
-                readme-shots site-tiles sync-issues release publish-beta ota-keygen lua-keygen bench-key \
+                readme-shots site-tiles sync-issues release release-notes publish-beta ota-keygen lua-keygen bench-key \
                 ota-manifest ota-serve ota-publish-unstable \
                 ota-publish-stable ota-host ota-serve-install firmware-flash-p4 \
                 firmware-monitor-p4 firmware-flash-guition-s3 firmware-monitor-guition-s3 \
@@ -653,6 +653,11 @@ bench-key:
 #   make release NAME=0.7 NO_PUBLISH=1  # cut and tag only
 release:
 	$(PYTHON) tools/release.py $(if $(NAME),--name "$(NAME)") $(if $(NOTES),--notes "$(NOTES)") $(if $(PUSH),--push) $(if $(NO_PUBLISH),--no-publish)
+
+# The next release's notes, made of the draft docs/releases/next.md (tools/release_notes.py):
+#   make release-notes NAME=0.7      # then read them, and commit both files on dev
+release-notes:
+	$(PYTHON) tools/release.py --take-notes --name "$(NAME)"
 
 # The beta: every board's image built from this tree (a worktree at dev) and published
 # to `firmware-beta`, the first step of tools/deploy_dev.py. COMMIT=SHA refuses unless

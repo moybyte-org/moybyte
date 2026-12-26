@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import preflight_stamp  # noqa: E402
 import release  # noqa: E402
+import release_notes  # noqa: E402
 import venv_guard  # noqa: E402
 
 
@@ -286,6 +287,29 @@ def test_a_release_whose_notes_dev_lacks_is_refused_before_the_merge(rel):
         release.cut("0.11", "why", push=True, skip_tests=False)
     assert git(rel["wt"], "rev-parse", "HEAD") == head
     assert rel["published"] == []
+
+
+def test_the_draft_becomes_the_releases_notes_and_starts_again(tmp_path):
+    draft = tmp_path / "next.md"
+    draft.write_text("# Moybyte next\n\nlead: In brief.\n\n- **One.** What it means,\n"
+                     "  on two lines.\n  try on: T-Deck\n- **Two.** More.\n\n"
+                     "## Known limits\n\n- This is slow.\n- That is\n  missing.\n")
+    assert release.take_draft("0.11", str(tmp_path)) == 0
+    notes = release_notes.read("0.11", str(tmp_path))
+    assert notes["lead"] == "In brief." and [i["text"] for i in notes["items"]] == [
+        "**One.** What it means, on two lines.", "**Two.** More.",
+        "**Known limits.** This is slow. That is missing."]
+    assert draft.read_text() == release_notes.EMPTY_DRAFT
+    with pytest.raises(release.Stop, match="there already"):
+        release.take_draft("0.11", str(tmp_path))
+    with pytest.raises(release.Stop, match="makes no notes"):       # an empty draft
+        release.take_draft("0.12", str(tmp_path))
+
+
+def test_the_draft_in_this_tree_can_become_notes():
+    text = open(release_notes.path_of(release_notes.DRAFT)).read()
+    if text != release_notes.EMPTY_DRAFT:
+        release_notes.from_draft(text, "9.9", "2026-01-01")
 
 
 def test_an_unreachable_gitlab_warns_and_the_release_stands(rel, capsys):

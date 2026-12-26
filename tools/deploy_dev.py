@@ -71,6 +71,11 @@ import worktree  # noqa: E402
 
 KEY_ENV = "MOYBYTE_OTA_SIGNING_KEY"
 LUA_KEY_ENV = "MOYBYTE_LUA_SIGNING_KEY"
+QUESTION = """
+Before you go on, answer in your report to the owner:
+  What did you add to docs/releases/next.md for this beta?
+  Which boxes did you tick, in which issues?
+  Which measurements and decisions of the day did you log, and where?"""
 SITE_TOOLS = ("cf", "node", "npx", "google-chrome", "make")
 
 
@@ -300,6 +305,7 @@ def deploy(args):
         return 0
     run(cmd, master)
     print("== /dev/ and firmware-beta are %s" % sha[:9])
+    print(QUESTION)
     return 0
 
 

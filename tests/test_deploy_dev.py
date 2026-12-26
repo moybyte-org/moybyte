@@ -235,6 +235,7 @@ def test_a_dry_run_without_from_moves_the_stable_checkout_then_builds(
     assert _git(repo["master"], "rev-parse", "HEAD") == tip
     firsts = [c[1] if c[0] == "make" else c[3] if c[0] == "git" else c[0] for c in ran]
     assert firsts.index("merge") < firsts.index("publish-beta")
+    assert deploy_dev.QUESTION not in capsys.readouterr().out    # nothing went out
 
 
 def test_the_flasher_images_must_name_the_commit(tmp_path):

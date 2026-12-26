@@ -109,9 +109,16 @@ make release NAME=0.7 NO_PUBLISH=1    # cut and tag only; tools/release_publish.
 ```
 
 **A release has its notes before it is cut**: `docs/releases/<NAME>.md`,
-a dated list of what a family or a maker notices, written on dev (the shape,
-and the pictures `tools/release_shots.py` takes, are in
-`tools/release_notes.py`'s header). `make release` refuses a NAME whose notes
+a dated list of what a family or a maker notices (the shape, and the pictures
+`tools/release_shots.py` takes, are in `tools/release_notes.py`'s header).
+**They are written as the work lands**, in the draft `docs/releases/next.md`:
+who lands a change a user notices adds it there, in a user's words, with the
+boards to try it on, and what is unfinished under its known limits. A deploy
+of `/dev/` ends with a question, what was added to the draft, which boxes were
+ticked in which issues, and which measurements and decisions were logged where;
+**the report to the owner answers it**. The owner reads the draft before a
+release; `make release-notes NAME=x` on dev then makes the release's file of it
+and empties it. `make release` refuses a NAME whose notes
 dev lacks, and the stable site's build refuses a FIRMWARE_NAME without them:
 the site's "What's new" and its `whats-new/` page are rendered from them.
 

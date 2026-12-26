@@ -8,6 +8,7 @@ and the stable OTA channel both read the release this publishes. The merge IS
 the release event, so the version bump belongs to it and not to the commit
 that happened to be last on dev.
 
+    make release-notes NAME=0.7   # first, on dev: the draft becomes the release's notes
     make release NAME=0.7         # merge dev -> master, name it, bump, commit, tag, publish
     make release NAME=0.7 NOTES="..."   # ... and say why beside the constant (else the notes' lead)
     make release NAME=0.7 PUSH=1        # ... and push (master + the tag)
@@ -60,6 +61,7 @@ catches.
 """
 
 import argparse
+import datetime
 import os
 import re
 import subprocess
@@ -321,12 +323,32 @@ def notes_lead(rev, name):
     p = subprocess.run(("git", "show", "%s:%s" % (rev, rel)), cwd=ROOT, text=True,
                        capture_output=True)
     if p.returncode:
-        raise Stop("%s has no %s: write the release's notes on dev first "
-                   "(their shape is tools/release_notes.py's)" % (rev, rel))
+        raise Stop("%s has no %s: `make release-notes NAME=%s` on dev makes it of "
+                   "the draft (tools/release_notes.py)" % (rev, rel, name))
     try:
         return release_notes.parse(p.stdout, name)["lead"]
     except release_notes.NotesError as e:
         raise Stop("%s's %s" % (rev, e))
+
+
+def take_draft(name, notes_dir=release_notes.NOTES_DIR):
+    """docs/releases/next.md made release `name`'s notes, and an empty draft
+    left: two files to read and commit on dev."""
+    if not NAME_SHAPE.match(name or ""):
+        raise Stop("NAME must be MAJOR.MINOR or MAJOR.MINOR.PATCH (got %r)" % name)
+    draft, notes = (release_notes.path_of(n, notes_dir) for n in (release_notes.DRAFT, name))
+    if os.path.exists(notes):
+        raise Stop("%s is there already: move what the draft adds into it" % notes)
+    try:
+        with open(draft, encoding="utf-8") as f:
+            text = release_notes.from_draft(f.read(), name, datetime.date.today().isoformat())
+    except (OSError, release_notes.NotesError) as e:
+        raise Stop("the draft makes no notes: %s" % e)
+    for path, body in ((notes, text), (draft, release_notes.EMPTY_DRAFT)):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(body)
+    print("%s is made of the draft, which is empty now: read it, then commit both on dev" % notes)
+    return 0
 
 
 def cut(name, notes, push, skip_tests, skip_publish=False):
@@ -422,6 +444,8 @@ def main(argv=None):
     ap.add_argument("--notes", default=os.environ.get("NOTES") or None,
                     help="one line recorded beside FIRMWARE_VERSION and in the "
                          "commit -- what changed for a device owner")
+    ap.add_argument("--take-notes", action="store_true",
+                    help="make docs/releases/<NAME>.md of the draft, and nothing else")
     ap.add_argument("--push", action="store_true",
                     default=bool(os.environ.get("PUSH")),
                     help="push master + the tag when it all worked: to %s, "
@@ -433,6 +457,12 @@ def main(argv=None):
                     default=bool(os.environ.get("NO_PUBLISH")),
                     help="cut and tag, and build and publish nothing")
     args = ap.parse_args(argv)
+    if args.take_notes:
+        try:
+            return take_draft(args.name)
+        except Stop as exc:
+            print("release-notes stopped: %s" % exc, file=sys.stderr)
+            return 1
     try:
         venv_guard.ensure(ROOT, os.path.abspath(__file__),
                           sys.argv[1:] if argv is None else argv)
