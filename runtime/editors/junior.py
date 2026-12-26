@@ -2364,6 +2364,9 @@ class Junior:
 
     def says(self):
         """What Moy's bubble shows, (kind, of what), or None at rest."""
+        unsaved = self.ws.run.project.unsaved
+        if unsaved:                     # said again with each edit it holds for
+            return ("unsaved", (unsaved, self.edits))
         hn = self.hints
         if hn.card or hn.made > 0:
             return ("card", hn.made > 0)
@@ -2381,6 +2384,16 @@ class Junior:
     def say(self, cv, th, b, mx, my, u):
         """Bubble `b` (`says`) beside Moy at (mx, my)."""
         getattr(self, "_" + b[0])(cv, th, b[1], mx, my, u)
+
+    def _unsaved(self, cv, th, of, mx, my, u):
+        """The store refused the last change: that and why, in words whether
+        Aa is on or not, until it is written."""
+        bx, by, bw, bh, T, top = self._bubble(cv, th, mx, my, 280 * u, u, th["danger"])
+        self.small(cv, "warn", (bx + 6 * u, top, T, T), th["danger"])
+        x = bx + T + 12 * u
+        for k, (line, ink) in enumerate((("Your change isn't saved", "ink"),
+                                         (self.ws.run.project.why(of[0]), "ink_dim"))):
+            _ui.label(cv, (x, top + (T // 2 - 16 * u) + k * 18 * u, bx + bw - 4 * u - x, 16 * u), line, th[ink])
 
     def _hint(self, cv, th, cur, mx, my, u):
         """Moy's hint in its bubble beside Moy, never over the game (§4.4):

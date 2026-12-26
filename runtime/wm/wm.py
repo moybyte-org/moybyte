@@ -149,7 +149,7 @@ class FullscreenStackWM:
         self._vp_view = None
         self._vp_gc = None
         self._vp_sc = None
-        self._vp_dims = [0, 0, 0, 0, None]
+        self._vp_dims = [0, 0, 0, 0, None, 0]
         self._vp_half = False
         self.halved = False                # whether `viewport` gave half the game's size up
         self._vp_val = None
@@ -620,9 +620,11 @@ class FullscreenStackWM:
         when the two canvases are the same object (degradation). A glass
         taller than wide plays in its top while the touch pad stands in the
         glass under it (touch_pad.py): the game takes a 4:3 room as wide as
-        the glass. With no pad it stands a little over the glass's middle. A
-        game made in Editor Junior and played by touch on a glass it would
-        fill gives half its size up for the pad (`TouchPad.halves`)."""
+        the glass. With no pad it stands a little over the glass's middle.
+        Where 1x fits above the on-screen keyboard, the keyboard's rows are
+        none of the game's room. A game made in Editor Junior and played by
+        touch on a glass it would fill gives half its size up for the pad
+        (`TouchPad.halves`)."""
         gc = self.ws.run.canvas
         sc = self.ws.sys_canvas
         if sc is gc:
@@ -631,21 +633,26 @@ class FullscreenStackWM:
         d = self._vp_dims
         pad = self.ws.tpad.on
         half = self.ws.tpad.halves()
+        osk = self.ws.osk
+        foot = osk.rect[1] if osk.shown else sc.h
         if (view is self._vp_view and gc is self._vp_gc and sc is self._vp_sc
                 and half == self._vp_half
                 and d[0] == gc.w and d[1] == gc.h
-                and d[2] == sc.w and d[3] == sc.h and d[4] == pad):
+                and d[2] == sc.w and d[3] == sc.h and d[4] == pad and d[5] == foot):
             return self._vp_val
         gw, gh = (view[2], view[3]) if view else (gc.w, gc.h)
-        rh = sc.h if sc.h <= sc.w else sc.w * 3 // 4
+        end = foot if foot >= gh else sc.h
+        room = sc.h if sc.h <= sc.w else sc.w * 3 // 4
+        rh = min(end, room)
         scale = min(sc.w // gw, rh // gh)
         if scale < 1:
             scale = 1
         w = gw * scale
         h = gh * scale
-        if scale < 2 and getattr(sc, "SCALE_16THS", False):
+        if scale < 2 and rh == room and getattr(sc, "SCALE_16THS", False):
             # a glass too narrow for the game twice, whose scaler takes
-            # fractions: the largest sixteenth that fits (a float)
+            # fractions: the largest sixteenth that fits (a float); over the
+            # keyboard, whole
             n = min(sc.w * 16 // gw, rh * 16 // gh)
             if n > 16 * scale:
                 scale = n / 16
@@ -653,8 +660,8 @@ class FullscreenStackWM:
                 h = gh * n // 16
         ox = (sc.w - w) // 2
         oy = (rh - h) // 2
-        if rh < sc.h and not pad:
-            oy = (sc.h - h) * 2 // 5
+        if sc.h > sc.w and not pad:
+            oy = min((sc.h - h) * 2 // 5, end - h)
         self._vp_half = half
         self.halved = (half and scale >= 2 and sc.w > sc.h
                        and not self.ws.tpad.holds_beside(ox))
@@ -670,6 +677,7 @@ class FullscreenStackWM:
         d[2] = sc.w
         d[3] = sc.h
         d[4] = pad
+        d[5] = foot
         self._vp_val = (ox, oy, scale)
         return self._vp_val
 

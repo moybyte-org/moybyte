@@ -137,3 +137,18 @@ def test_the_shelf_s_records_are_never_begun_anew_over_ones_that_will_not_read(r
         assert moy_seed.unremoved([{"title": "Sakura Lua"}], root) == []
     assert moy_seed.load_removed(root) == before
     assert moy_carts.addon_removed(root) is False
+
+
+def test_the_browser_s_error_numbers_become_the_store_s():
+    """emscripten numbers its errors its own way (ENOENT is 44): each the
+    store names is translated where it comes in (`px_err`), or a browser
+    takes every file never written for one that will not read, and saves
+    nothing."""
+    import re
+    root = Path(__file__).resolve().parents[1] / "native" / "moy_store"
+    named = set(re.findall(r"^#define MOY_(E[A-Z]+) \d+$", (root / "moy_vol.h").read_text(), re.M))
+    text = (root / "moy_vol.c").read_text()
+    body = text[text.index("static int px_err(void) {"):]
+    body = body[:body.index("\n}\n")]
+    assert "ENOENT" in named
+    assert set(re.findall(r"case (E[A-Z]+): return MOY_\1;", body)) == named

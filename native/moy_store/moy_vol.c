@@ -444,8 +444,28 @@ static int lfs_err(int r) {
 // -- POSIX ----------------------------------------------------------------------
 
 #if MOY_VOL_POSIX
+// The system's errno as the store's: they are the same numbers on Linux and in
+// ESP-IDF, and others in the browser (its ENOENT is 44, its ENOSPC 51).
 static int px_err(void) {
-    return errno ? errno : MOY_EIO;
+    switch (errno) {
+        case 0: return MOY_EIO;
+        case ENOENT: return MOY_ENOENT;
+        case EIO: return MOY_EIO;
+        case EBADF: return MOY_EBADF;
+        case ENOMEM: return MOY_ENOMEM;
+        case EACCES: return MOY_EACCES;
+        case EBUSY: return MOY_EBUSY;
+        case EEXIST: return MOY_EEXIST;
+        case EXDEV: return MOY_EXDEV;
+        case ENODEV: return MOY_ENODEV;
+        case EISDIR: return MOY_EISDIR;
+        case EINVAL: return MOY_EINVAL;
+        case EMFILE: return MOY_EMFILE;
+        case EFBIG: return MOY_EFBIG;
+        case ENOSPC: return MOY_ENOSPC;
+        case EROFS: return MOY_EROFS;
+        default: return errno;
+    }
 }
 #endif
 

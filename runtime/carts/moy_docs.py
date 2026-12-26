@@ -20,7 +20,7 @@ from moy_fs import (_exists, _mkdir, _read, _read_bak, _read_strict, _remove, _w
                     _save_busy, _save_failed, _save_file, _save_wait, _write_atomic, _write_atomic_steps)
 
 
-ENOENT = 2
+ENOENT = (2, 44)         # 44 where Python's own `open` raises the browser's number
 
 
 def missing(exc):
@@ -28,7 +28,7 @@ def missing(exc):
     other (a card's error, no memory for the open) says nothing of the file,
     and a caller that takes it for an empty one saves its change over all of
     it: whoever reads a store to write it back lets such an error out."""
-    return bool(exc.args) and exc.args[0] == ENOENT
+    return bool(exc.args) and exc.args[0] in ENOENT
 
 
 def _load_store_json(path, pick, strict=False):
