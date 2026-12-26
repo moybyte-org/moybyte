@@ -1401,7 +1401,7 @@ def _calls(code, name):
 
 
 def _helpers_for(code):
-    """The helpers' texts `code` calls, each once, in `_HELPERS`' order, with
+    """`yield from` it: the helpers' texts `code` calls, each once, in `_HELPERS`' order, with
     the helpers they call: what a cart's code needs and nothing more. A
     scan of the made text for each name's call, so no tree walk."""
     want = set()
@@ -1409,6 +1409,7 @@ def _helpers_for(code):
         for nm in names:
             if _calls(code, nm):
                 want.add(names[0])
+        yield
     more = True
     while more:
         more = False
@@ -2062,7 +2063,7 @@ def _things_in(objects, trees):
 
 
 def _kinds(tags, used, code):
-    """The lines that say what the program's things are: a kind a tag, with
+    """`yield from` it: the lines that say what the program's things are: a kind a tag, with
     what the program's helpers keep on one (`_KEEPS`)."""
     if not tags:
         return []
@@ -2078,6 +2079,7 @@ def _kinds(tags, used, code):
             for field, first in _KEEPS[name]:
                 if field + "=" + first not in props:
                     props.append(field + "=" + first)
+        yield
     out = ["", "# The kinds of thing it has"]
     if len(tags) == 1 or not props:
         for tag in tags:
@@ -2442,10 +2444,9 @@ def compile_steps(program):
     for line in life_out + event_out + obj_out + proc_out + thread_out:
         code += _fold(line)
         yield
-    helpers = _helpers_for("\n".join(code))
-    yield
-    kinds = _kinds(tags, used, "\n".join(helpers + code)) if in_world else []
-
+    helpers = yield from _helpers_for("\n".join(code))
+    kinds = (yield from _kinds(tags, used, "\n".join(helpers + code))) if in_world else []
+    starts = _counter_starts(use_trees) if known_vars else {}
     yield
     out = list(_HEADER)
     # `move N steps` needs trig; import it once at the top (portable-subset allowed).
@@ -2456,7 +2457,6 @@ def compile_steps(program):
     # start), lists start empty, a thread of the program's own at None.
     if known_vars or known_lists or thread_vars:
         out.append("")
-        starts = _counter_starts(use_trees)
         for v in known_vars:
             out.append(v + " = " + _render_number(starts.get(v, 0)))
         for lst in known_lists:
