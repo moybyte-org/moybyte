@@ -122,8 +122,8 @@ def test_micropython_native_sd_shares_display_spi_host():
     assert "sdspi_host_init_device" in mod
     attach = mod[mod.index("#elif defined(MOY_HAS_SPI2_SD_CS)"):mod.index("#elif defined(MOY_HAS_SPI3_CS)")]
     assert "SD_SPI_ATTACH" in attach
-    spi_up = mod[mod.index("static int spi_up("):mod.index("err = sdspi_host_init();")]
-    assert spi_up.index("#if !defined(SD_SPI_ATTACH)") < spi_up.index("spi_bus_initialize")
+    attach = mod[mod.index("static int spi_attach("):mod.index("err = sdspi_host_init();")]
+    assert attach.index("#if !defined(SD_SPI_ATTACH)") < attach.index("spi_bus_initialize")
     assert "sdmmc_read_sectors" in mod and "sdmmc_write_sectors" in mod
     assert "target_link_libraries(usermod INTERFACE usermod_moy_sd)" in cmake
 
