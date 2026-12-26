@@ -122,6 +122,20 @@ def test_a_dev_line_is_one_more_console_upcall_on_the_frame_it_lands(loop):
     assert L.upcalls()[0] == (4, 0, 0, 0, 0, 0)
 
 
+def test_a_person_s_input_is_told_from_the_dev_channel_s(loop):
+    assert L.touched() == -1
+    L.trace_feed(b"state\n")            # a line over the cable is nobody's hand
+    frame(1000)
+    L.tap(10, 10)
+    for i in range(6):                  # nor is the tap it plays, in the input like a finger's
+        frame(1050 + 50 * i, active=i < 3)
+    assert L.touched() == -1
+    frame(2000, active=True)
+    assert L.touched() == 0
+    frame(5000)
+    assert L.touched() == 3000
+
+
 def test_an_upcall_with_no_vm_is_refused_and_counted(loop):
     frame(1000)
     t0 = L.upcalls()[1]

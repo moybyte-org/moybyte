@@ -304,6 +304,11 @@ bool moy_loop_perf_due(void);
 
 moy_idle_t *moy_loop_idle(void);
 
+// Milliseconds since a person last used the console (a touch, a key, a pad),
+// -1 while nobody has since the start. The dev channel's lines and the
+// gestures they play are nobody's hand.
+int32_t moy_loop_touched(void);
+
 // -- counts and meters ---------------------------------------------------------
 
 // Upcalls by class: this frame's (the last finished frame's) and the total.

@@ -105,6 +105,8 @@ static struct {
     uint32_t up_frame[MOY_UPC_CLASSES], up_last[MOY_UPC_CLASSES], up_total[MOY_UPC_CLASSES];
     uint32_t svc_total[MOY_SVC_BITS];
     moy_idle_t idle;
+    uint32_t touched_at, played_at;     // a person's last input, a gesture's last sample (ms)
+    bool touched, played;
     heavy_t *heavy;
     struct {
         moy_loop_job_fn fn;
@@ -432,6 +434,7 @@ void moy_loop_init(const moy_loop_ops_t *ops, int fps_cap) {
     L.started_at = L.last;
     L.health_loops = 0;
     L.health_armed = false;
+    L.touched = L.played = false;
     L.capture = false;
     L.lit = false;
     L.light_top = MOY_IDLE_LIGHT_FULL;
@@ -567,6 +570,27 @@ int moy_loop_light_top(int top) {
 
 moy_idle_t *moy_loop_idle(void) {
     return &L.idle;
+}
+
+int32_t moy_loop_touched(void) {
+    if (!L.touched) {
+        return -1;
+    }
+    uint32_t ms = now_ms() - L.touched_at;
+    return ms > INT32_MAX ? INT32_MAX : (int32_t)ms;
+}
+
+// A gesture's samples are in the input table like a finger's, its last one a
+// frame after it ended.
+#define PLAYED_MS 250u
+static void note_hand(uint32_t now, bool active) {
+    if (moy_devch_gesture()) {
+        L.played = true;
+        L.played_at = now;
+    } else if (active && !(L.played && now - L.played_at < PLAYED_MS)) {
+        L.touched = true;
+        L.touched_at = now;
+    }
 }
 
 void moy_loop_count(int cls) {
@@ -860,6 +884,7 @@ int moy_loop_step(void) {
     bool click = false, active = false;
     if (ops->inputs != NULL) {
         ops->inputs(now, &click, &active);
+        note_hand(now, active);
         mark(MOY_ST_INPUTS);
     }
     bool quit = false;
