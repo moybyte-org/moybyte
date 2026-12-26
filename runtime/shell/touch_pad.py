@@ -590,7 +590,10 @@ class TouchPad:
             return
         # beside: the stick a little under the middle, where a thumb rests
         self.cy = min(max(ly + lh * 3 // 5, ly + m + self.ring), ly + lh - m - self.ring)
-        cx = rx + rw // 2
+        # under a game on a wide glass the pair stands at the right hand's edge, as the stick
+        # at the left's, not in the middle of the room between them
+        pair = min(rw, bd * 9 // 4 + 2 * m) if under else rw
+        cx = rx + rw - pair + pair // 2
         cy = min(max(ry + rh * 3 // 5, ry + m + pd + 2 * m + bd), ry + rh - m - bd)
         _put(self.pause, cx - pd // 2, ry + m, pd, pd)
         off = bd * 5 // 8
