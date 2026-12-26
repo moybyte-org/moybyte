@@ -32,6 +32,15 @@
 // at `arm` (moy_crash.arm(role, id)) and cleared at the heal and the release,
 // which is how a record names what was running.
 //
+// WHAT THE BOOT STARTS BY ITSELF (a service, the wallpaper) would run again at
+// the next boot, and the ledger lets go of it after three frames. So a record
+// names it to the end of its life (moy_crash_name: the process whose task or
+// callback the crash was in, else the backdrop where the console itself was
+// drawing), and says whether it was `alone`: nobody had opened anything since
+// the boot. A crash that was alone is the boot's own doing: it counts below,
+// and runtime/shell/crash_guard.py's Autorun leaves what it names out of the
+// boot after the second. Nothing is written or timed while all is well.
+//
 // THE BOOT STATE (moy_kstate_t) sits beside it in RTC memory: the boot
 // sequence, the VM starts since the console last proved itself (`unproven`),
 // the one-shot choice the recovery screen made for the next boot, a dev test
@@ -70,9 +79,10 @@ enum {
 
 // What a record's id names: the strike ledger's two roles
 // (runtime/shell/crash_guard.py's KEY, WALLPAPER_KEY), and a game the kernel's
-// Player armed at its launch (native/moy_play/moy_play.h). A game
+// Player armed at its launch (native/moy_play/moy_play.h), and a process
+// beside the front run (a service, a command). A game
 // is named and earns no strikes: no ledger counts it.
-enum { MOY_ROLE_NONE = 0, MOY_ROLE_APP, MOY_ROLE_WALLPAPER, MOY_ROLE_GAME };
+enum { MOY_ROLE_NONE = 0, MOY_ROLE_APP, MOY_ROLE_WALLPAPER, MOY_ROLE_GAME, MOY_ROLE_SERVICE };
 
 #define MOY_CRASH_ID_LEN    24
 #define MOY_CRASH_TASK_LEN  16
@@ -91,7 +101,8 @@ typedef struct {
     uint32_t addr;                   // EXCVADDR (Xtensa), MTVAL (RISC-V)
     uint32_t bt[4];                  // the next frames' PCs; RISC-V: RA, then 0
     uint8_t kind;                    // MOY_CRASH_*
-    uint8_t core;
+    uint8_t core : 4;
+    uint8_t alone : 4;               // nobody had opened anything since the boot
     uint8_t role;                    // MOY_ROLE_* of `id`
     uint8_t reset;                   // esp_reset_reason(), set at intake
     uint32_t pid;                    // the process `id` ran as (moy_log.h's), 0 unknown
@@ -122,9 +133,10 @@ enum {
 enum { MOY_TEST_NONE = 0, MOY_TEST_VM_START, MOY_TEST_HEAP };
 
 // THE CRASH COUNT: a boot whose intake takes a record of the console's own
-// (a crash no app, wallpaper or game was open in: role NONE, a record the
-// panic wrapper or the VM service wrote) counts one; a clean boot starts the
-// count over; an app's, a wallpaper's or a run's (the GAME role: any cart that
+// (a crash no app, wallpaper or game was open in: role NONE or SERVICE, a
+// record the panic wrapper or the VM service wrote) or one that was `alone`
+// counts one; a clean boot starts the
+// count over; any other, an app's, a wallpaper's or a run's (the GAME role: any cart that
 // started or ticked last, moy_play.h) leaves it, the strike ledger's to count
 // or nobody's. At `crash_limit` crashes in a row (MOY_CRASH_LIMIT
 // unless the console set another, 0 never) the next boot opens the recovery
@@ -150,6 +162,8 @@ typedef struct {
     uint32_t open_game_pid;          // the open game's process, 0 unknown
     uint8_t crashes;                 // the console's crashes in a row (THE CRASH COUNT)
     uint8_t crash_limit;             // the count that opens the recovery console, 0 never
+    uint8_t opened;                  // somebody opened a cart or an app this boot
+    char backdrop[MOY_CRASH_ID_LEN]; // the wallpaper cart the desk runs, "" for none
 } moy_kstate_t;
 
 typedef struct {
@@ -175,8 +189,16 @@ void moy_kstate_open(moy_kstate_t *st);
 moy_boot_decision_t moy_boot_decide(moy_kstate_t *st);
 
 // This boot's intake into the crash count: `rec` the record it took, NULL
-// for a clean boot.
-void moy_kstate_intake(moy_kstate_t *st, const moy_crash_rec_t *rec);
+// for a clean boot, `build` this image's. A record another image made (an
+// update's first boot that crashed and was rolled back) is not `alone`: what
+// it names is not to blame for that image.
+void moy_kstate_intake(moy_kstate_t *st, moy_crash_rec_t *rec, uint32_t build);
+
+// What the crash of `r` was in, past the OPEN id it has: process `pid`
+// (0: none, the console itself), named `name`, a SERVICE; else, on the VM's task
+// (`vm`) and alone, the backdrop. An app the ledger holds OPEN stays named.
+void moy_crash_name(moy_crash_rec_t *r, const moy_kstate_t *st, int vm, uint32_t pid,
+                    const char *name);
 
 // The console painted its first frame: the boot-loop count starts over.
 void moy_boot_proven(moy_kstate_t *st);

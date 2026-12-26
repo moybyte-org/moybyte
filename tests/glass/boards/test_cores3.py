@@ -11,6 +11,7 @@ import time
 import pytest
 
 import glass
+from glass.test_services import a_service_that_faults_the_board_is_turned_off
 
 
 C3 = "__import__('moy_cores3')"
@@ -157,3 +158,8 @@ def test_the_led_bar_takes_a_frame_and_goes_dark(board):
     assert board.pyval(C3 + ".BAR_LEDS", strict=True) == 10
     board.pyval(C3 + ".leds(bytes(30)) or 1", strict=True)
     board.pyval(C3 + ".leds(b'') or 1", strict=True)
+
+
+@pytest.mark.crashes_the_console
+def test_a_service_that_faults_the_board_is_turned_off(board, tmp_path):
+    a_service_that_faults_the_board_is_turned_off(board, tmp_path)

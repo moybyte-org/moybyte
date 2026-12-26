@@ -250,6 +250,12 @@ void moy_evq_kick(uint32_t pid);
 // `pid`'s waiter forgotten, so no wake reaches it: its task is about to be
 // deleted while the queue lives on (the queue's owner closes it later).
 void moy_evq_unwait(uint32_t pid);
+// The calling task is `pid`'s own, before its first wait: a crash in its start
+// names it.
+void moy_evq_mine(uint32_t pid);
+// The process whose own task `task` is, 0 for none. No lock: the panic
+// handler's question, every task stopped.
+uint32_t moy_evq_pid_of(const void *task);
 
 // The VM's end (a stop, a soft reset): every MOY_EVQ_VM queue closed, the
 // VM's processes having ended with it; a queue of a process on a task of its

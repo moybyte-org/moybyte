@@ -334,7 +334,7 @@ import moy_app as _moy_app
 # ui_refactor_2026-08 Phase 8): three failed runs and an app cart, or the
 # wallpaper, stops being run -- see runtime/shell/crash_guard.py for why an
 # in-process except cannot do this job.
-from crash_guard import CrashGuard, WALLPAPER_KEY
+from crash_guard import Autorun, CrashGuard, WALLPAPER_KEY
 import app_perms as _app_perms
 import moy_carts as _carts
 
@@ -1189,6 +1189,7 @@ class Workstation:
                                           saving=self.prefs.save_steps,
                                           changed=lambda aid: _app_perms.regrant(self, aid))
         self.wallpaper_guard = CrashGuard(self.system, key=WALLPAPER_KEY)
+        self.autorun = Autorun(self.system)
         # Desktop wallpaper (#28): a chosen wallpaper-type cart compiled into its
         # own namespace and run (its _draw, optionally _update) as the BACKDROP each
         # home/settings frame -- the Picotron "wallpaper is a cart" model. The

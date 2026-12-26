@@ -260,7 +260,7 @@ def _no_heap_stats():
 
 from scheduler import allocated as _allocated, ALLOC_WRAP as _ALLOC_WRAP
 import code_area as _code_area          # a compiled Python cart's code (#320)
-from crash_guard import cart_proof as _cart_proof
+from crash_guard import cart_proof as _cart_proof, opened as _opened
 _GC_COUNTS = hasattr(gc, "since")        # (`Workstation.heap_tidy`'s count)
 from binascii import crc32 as _crc32
 try:
@@ -1100,6 +1100,7 @@ class Player(PlayerDiag):
         `playtest`, the author's own Play in the Editor, which runs it with the
         notice said over its first frames."""
         ws = self.ws
+        _opened()
         if ws.heap_owed:
             ws.heap_tidy()      # the last run's world, still on the heap (`release_world`)
         self._run_seq += 1

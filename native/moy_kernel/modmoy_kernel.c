@@ -70,6 +70,9 @@
 //   moy_crash.arm(role, id)        the ledger's OPEN id (None clears), into RTC
 //   moy_crash.last()               the last record this board made, or None
 //   moy_crash.take()               this boot's fresh record, once, or None
+//   moy_crash.fresh()              the same, and it stays to take
+//   moy_crash.opened()             somebody opened a cart or an app this boot
+//   moy_crash.backdrop(id)         the wallpaper cart the desk runs (None: none)
 //   moy_crash.armed()             (role, id, pid) a crash now would name, or None
 //   moy_crash.crash_limit([n])     (limit, crashes): the console's crashes in a
 //                                  row that open the recovery console, set first
@@ -814,7 +817,7 @@ static mp_obj_t rec_dict(const moy_crash_rec_t *r) {
     if (r == NULL) {
         return mp_const_none;
     }
-    mp_obj_t d = mp_obj_new_dict(15);
+    mp_obj_t d = mp_obj_new_dict(16);
     put(d, MP_QSTR_kind, str_of(moy_crash_kind_name(r->kind)));
     put(d, MP_QSTR_task, str_of(r->task));
     put(d, MP_QSTR_id, r->id[0] ? str_of(r->id) : mp_const_none);
@@ -831,6 +834,7 @@ static mp_obj_t rec_dict(const moy_crash_rec_t *r) {
     }
     put(d, MP_QSTR_bt, mp_obj_new_list(4, bt));
     put(d, MP_QSTR_core, MP_OBJ_NEW_SMALL_INT(r->core));
+    put(d, MP_QSTR_alone, mp_obj_new_bool(r->alone));
     put(d, MP_QSTR_boot, mp_obj_new_int_from_uint(r->boot));
     put(d, MP_QSTR_uptime_ms, mp_obj_new_int_from_uint(r->uptime_ms));
     put(d, MP_QSTR_build, mp_obj_new_int_from_uint(r->build));
@@ -870,6 +874,23 @@ static mp_obj_t mod_take(void) {
     return rec_dict(moy_kernel_take_crash());
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_take_obj, mod_take);
+
+static mp_obj_t mod_fresh(void) {
+    return rec_dict(moy_kernel_fresh_crash());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_fresh_obj, mod_fresh);
+
+static mp_obj_t mod_opened(void) {
+    moy_kernel_opened();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_opened_obj, mod_opened);
+
+static mp_obj_t mod_backdrop(mp_obj_t id) {
+    moy_kernel_backdrop(id == mp_const_none ? NULL : mp_obj_str_get_str(id));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_backdrop_obj, mod_backdrop);
 
 // dump() -> the size of the core dump a panic wrote to flash, or None;
 // clear_dump() -> True once it is erased.
@@ -911,6 +932,9 @@ static const mp_rom_map_elem_t moy_crash_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_armed), MP_ROM_PTR(&mod_armed_obj) },
     { MP_ROM_QSTR(MP_QSTR_last), MP_ROM_PTR(&mod_last_obj) },
     { MP_ROM_QSTR(MP_QSTR_take), MP_ROM_PTR(&mod_take_obj) },
+    { MP_ROM_QSTR(MP_QSTR_fresh), MP_ROM_PTR(&mod_fresh_obj) },
+    { MP_ROM_QSTR(MP_QSTR_opened), MP_ROM_PTR(&mod_opened_obj) },
+    { MP_ROM_QSTR(MP_QSTR_backdrop), MP_ROM_PTR(&mod_backdrop_obj) },
     { MP_ROM_QSTR(MP_QSTR_panic), MP_ROM_PTR(&mod_panic_obj) },
     { MP_ROM_QSTR(MP_QSTR_crash_limit), MP_ROM_PTR(&mod_limit_obj) },
     { MP_ROM_QSTR(MP_QSTR_dump), MP_ROM_PTR(&mod_dump_obj) },

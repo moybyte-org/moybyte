@@ -1008,6 +1008,7 @@ static uint32_t run(svc_t *s) {
 #ifdef SVC_TASKS
 static void svc_task(void *arg) {
     svc_t *s = arg;
+    moy_evq_mine(s->pid);
     for (;;) {
         uint32_t next = moy_evq_timers_run();   // the kernel's timers, its own among them
         uint32_t wait = run(s);
