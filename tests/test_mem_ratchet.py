@@ -476,6 +476,27 @@ MAKERS = {
 }
 
 
+def test_a_terminal_task_has_lwip_s_semaphore_before_its_first_socket():
+    """lwIP makes a semaphore for a task at its first socket call and keeps it
+    for the task's life: every task moy_tty_spawn starts, which lasts, asks for
+    its own first (moy_tty_socks, moy_tty.h)."""
+    got = []
+    for rel, path in _native_files(".c"):
+        if not rel.startswith(("moy_tty/", "moy_ssh/")):
+            continue
+        with open(path) as f:
+            text = f.read()
+        for fn in re.findall(r"= moy_tty_spawn\((\w+),", text):
+            names = [fn] if re.search(r"static void %s\(void \*\w+\) \{" % fn, text) \
+                else re.findall(r"wake\([^;]*?, (\w+_task),", text)
+            assert names, (rel, fn)
+            for name in names:
+                body = re.search(r"static void %s\(void \*\w+\) \{(.*?)\n\}" % name, text, re.S).group(1)
+                assert "moy_tty_socks();" in body.split("for (;;)")[0], (rel, name)
+                got.append(name)
+    assert sorted(got) == ["bridge_task", "cli_task", "face_task", "server_task"], got
+
+
 def test_a_driver_s_block_says_when_it_is_made_or_what_gives_it_back():
     """MAKERS, both ways: a maker with no line there fails, and a line whose
     call that gives the block back is gone from its file."""
