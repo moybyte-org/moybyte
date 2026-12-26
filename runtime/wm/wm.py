@@ -151,6 +151,7 @@ class FullscreenStackWM:
         self._vp_sc = None
         self._vp_dims = [0, 0, 0, 0, None]
         self._vp_half = False
+        self.halved = False                # whether `viewport` gave half the game's size up
         self._vp_val = None
 
     # -- the process back-stack (Stage 6b) -----------------------------------
@@ -655,7 +656,9 @@ class FullscreenStackWM:
         if rh < sc.h and not pad:
             oy = (sc.h - h) * 2 // 5
         self._vp_half = half
-        if half and scale >= 2 and sc.w > sc.h and not self.ws.tpad.holds_beside(ox):
+        self.halved = (half and scale >= 2 and sc.w > sc.h
+                       and not self.ws.tpad.holds_beside(ox))
+        if self.halved:
             scale //= 2                 # a game made in Junior, by touch: the pad needs the glass
             ox = (sc.w - gw * scale) // 2
             oy = 4

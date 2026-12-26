@@ -494,7 +494,7 @@ class TouchPad:
             lx, ly, lw, lh = ax, gy + gh, min(aw // 2, int(STICK_MM * pm) + 2 * m), ay + ah - gy - gh
             rx, ry, rw, rh = lx + lw, ly, aw - lw, lh
             under = True
-            beside = self.holds_beside(gx - ax)     # a game at half its size
+            beside = self.ws.wm.halved and self.holds_beside(gx - ax)
         else:
             lx, ly, lw, lh = ax, ay, gx - ax, ah
             rx, ry = gx + gw, ay
