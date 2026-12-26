@@ -472,9 +472,15 @@ static int pair_in_slot(const char *stem) {
     if (card_find(stem, text, sizeof(text), &n, &len, &no) != 1) {
         return -1;
     }
-    return moy_install_judge(text, n, BOARD, moy_ota_key(0), moy_ota_keys(), &w, why,
-                             sizeof(why)) == 0
-           && slot_sha(w.size, sha) == 0 && memcmp(sha, w.sha, sizeof(sha)) == 0;
+    if (moy_install_judge(text, n, BOARD, moy_ota_key(0), moy_ota_keys(), &w, why,
+                          sizeof(why)) != 0) {
+        return 0;
+    }
+    uint32_t t0 = ms();
+    int is = slot_sha(w.size, sha) == 0 && memcmp(sha, w.sha, sizeof(sha)) == 0;
+    inst_log("the card's %s is%s the slot's image (%lu ms)", stem, is ? "" : " not",
+             (unsigned long)(ms() - t0));
+    return is;
 }
 
 // The previous image written back, and the power cut before it was named `cur`
@@ -485,7 +491,6 @@ static void names_right(void) {
     if (is < 0) {
         is = pair_in_slot("old");
         if (is == 1) {
-            inst_log("the card's old is the image that runs");
             card_consume(true);
         }
     }
@@ -561,7 +566,6 @@ static void cur_failed(void) {
     if (is < 0) {
         is = pair_in_slot("cur");
         if (is == 1) {
-            inst_log("the card's cur is the image that failed");
             card_disown();
         }
     }
