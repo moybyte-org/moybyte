@@ -13,15 +13,16 @@
 // output cannot start has no audio: the state says FAILED and why, and nothing
 // else feeds the speaker.
 //
-// MADE AT THE BOOT (an S3). What the speaker takes of internal SRAM stays for
-// the board's life: the DMA ring, the channel, the locks, the task's block.
+// MADE AT THE BOOT. What the speaker takes of internal SRAM stays for
+// the board's life: the channel, the locks, the task's block, and an S3's DMA
+// ring (a P4's is in ESP-IDF's DMA reserve, a heap of its own:
+// patches/p4_lasting_dma_in_reserve.patch).
 // Placed at a first sound under a compiled run or the radios, it landed in
 // the middle of what they held and split the free space until the next boot.
 // So the boot makes it (moy_aud_out_reserve), the free space one piece:
-// the channel disabled, its clock and the master clock
+// the channel disabled, an S3's clock and the master clock
 // pin off, the task waiting, the codec and the amplifier untouched. The first
-// sound turns them on. A P4's ring is in ESP-IDF's DMA reserve, a heap of its
-// own (patches/p4_lasting_dma_in_reserve.patch), and made at the first sound.
+// sound turns them on.
 //
 // While a compiled cart streams, the task runs a SHALLOW pipeline: 128-frame
 // blocks into a ring of 4 x 128 (about 29 ms from mix to speaker) where the
@@ -560,12 +561,10 @@ static const char *made(void) {
 }
 
 void moy_aud_out_reserve(void) {
-#if CONFIG_IDF_TARGET_ESP32S3
     if (s_state == MOY_AUD_OUT_NONE && s_tx == NULL) {
         speaker_cfg();
         (void)made();
     }
-#endif
 }
 
 int moy_aud_out_start(void) {

@@ -153,8 +153,8 @@
 #endif
 // The speaker's feeder (native/moy_audio/moy_aud_out.c) has its stack in
 // PSRAM, its mix block with it: the driver copies the block into
-// its own DMA ring, the task touches no flash, and it lives from the first
-// sound to the reboot, beside both radios on the chip's own internal heap
+// its own DMA ring, the task touches no flash, and it lives from the
+// boot to the reboot, beside both radios on the chip's own internal heap
 // (THE SRAM BUDGET, native/moy_play/moy_play.h).
 // The input task (native/moy_input/moy_input_task.c) has its stack in PSRAM on
 // the S3s: its passes read the touch and keyboard buses and touch no flash,

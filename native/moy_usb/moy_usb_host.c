@@ -110,12 +110,18 @@ typedef struct {
 
 static host_t *H;
 
-// What the host keeps in internal SRAM between a stop and a start: made again
-// under a running cart's heap, a task's control block stands in the middle of
-// the free space once the cart goes.
-static StaticTask_t s_lib_tcb, s_cli_tcb;
-static StaticSemaphore_t s_done_mem;
-static SemaphoreHandle_t s_done;        // the daemon uninstalled the library
+// The host's own blocks of internal SRAM. A P4's host runs from the boot and
+// stops only for the drive, so they are kept across a stop: made again under a
+// running cart's heap, a control block stands in the middle of the free space
+// once the cart goes. An S3's runs while Settings' USB gamepad is on, and
+// gives them back.
+typedef struct {
+    StaticTask_t lib, cli;
+    StaticSemaphore_t done;             // the daemon uninstalled the library
+} blocks_t;
+
+static blocks_t *B;
+static SemaphoreHandle_t s_done;
 static const char *TAG = "moy_usb";
 
 // The board's switch of the port's 5 V (moy_usb.h's moy_usb_vbus): 1 driven,
@@ -610,6 +616,13 @@ int moy_usb_host_up(void) {
     return H != NULL;
 }
 
+static void blocks_end(void) {
+    if (MOY_USB_PHY_SERIAL) {
+        moy_kfree(B);
+        B = NULL;
+    }
+}
+
 // The stop's end: the daemon has uninstalled the library (`done`), so the
 // state goes and the port's 5 V and PHY with it. 0 while the daemon has not
 // got there within `wait`: the state stays, its stop still under way.
@@ -621,6 +634,7 @@ static int stop_done(TickType_t wait) {
     moy_task_end_static(H->lib);
     moy_kfree(H);
     H = NULL;
+    blocks_end();
     if (s_vbus >= 0) {
         moy_board_usb_vbus(0);
         s_vbus = 0;
@@ -641,12 +655,15 @@ static int op_start(void) {
         return -MOY_USB_EBUSY;
     }
     host_t *h = moy_kalloc(sizeof(*h), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
-    if (h == NULL) {
+    if (B == NULL) {
+        B = moy_kalloc(sizeof(*B), MOY_LIFE_KEPT, MOY_KMEM_INTERNAL | MOY_KMEM_ZERO);
+    }
+    if (h == NULL || B == NULL) {
+        moy_kfree(h);
+        blocks_end();
         return -MOY_USB_ENODEV;
     }
-    if (s_done == NULL) {
-        s_done = xSemaphoreCreateBinaryStatic(&s_done_mem);
-    }
+    s_done = xSemaphoreCreateBinaryStatic(&B->done);
     // On an S3 the PHY is USB-Serial/JTAG's until this takes it (moy_usb_phy.h);
     // a P4's host library makes its own on the port's UTMI PHY.
     usb_host_config_t hc = {.skip_phy_setup = MOY_USB_PHY_SERIAL, .intr_flags = ESP_INTR_FLAG_LEVEL1};
@@ -656,11 +673,12 @@ static int op_start(void) {
             moy_usb_phy_free();
         }
         moy_kfree(h);
+        blocks_end();
         return -MOY_USB_ENODEV;
     }
     H = h;
     s_vbus = moy_board_usb_vbus(1);
-    H->lib = moy_task_spawn_static(MOY_TASK_USBLIB, daemon_task, NULL, H->lib_stack, &s_lib_tcb);
+    H->lib = moy_task_spawn_static(MOY_TASK_USBLIB, daemon_task, NULL, H->lib_stack, &B->lib);
     usb_host_client_config_t cc = {
         .is_synchronous = false,
         .max_num_event_msg = 8,
@@ -669,7 +687,7 @@ static int op_start(void) {
     if (usb_host_client_register(&cc, &H->client) != ESP_OK) {
         return -MOY_USB_ENODEV;
     }
-    H->cli = moy_task_spawn_static(MOY_TASK_USBCLI, client_task, NULL, H->cli_stack, &s_cli_tcb);
+    H->cli = moy_task_spawn_static(MOY_TASK_USBCLI, client_task, NULL, H->cli_stack, &B->cli);
     return 0;
 }
 

@@ -386,7 +386,7 @@ def test_the_c_library_s_allocations_only_go_down():
 # moment and parts its free space until the next (moy_kmem.h, THE SPLITTERS;
 # tests/glass/test_split.py finds them on glass). A maker that takes its
 # memory from the caller (xSemaphoreCreateMutexStatic) makes none. A task is
-# the task table's (moy_tasks.h) and a moy_kalloc states its own life.
+# the task table's (TASKS below) and a moy_kalloc states its own life.
 MAKER = re.compile(
     r"\b(xSemaphoreCreate(?!\w*Static)\w*|xQueueCreate(?!\w*Static)\w*"
     r"|xEventGroupCreate(?!Static)\w*|xTaskCreate(?!Static)\w*|pthread_mutex_init"
@@ -520,3 +520,95 @@ def test_a_driver_s_block_says_when_it_is_made_or_what_gives_it_back():
         for call, (_n, when) in rows.items():
             if re.fullmatch(r"\w+", when):
                 assert re.search(r"\b%s\s*\(" % when, code), (rel, call, when)
+
+
+# When each task of the table (moy_tasks.h) is made, by the file that spawns it.
+# Its control block is internal SRAM wherever its stack lies, so one that lasts
+# is made at the boot -- by the function named, whatever the chip -- or over a
+# block of its owner's (moy_task_spawn_static). Any other ends, and says when:
+# until then its control block may stand in the middle of the free space.
+STATIC = "over its owner's block"
+LATE = "made at its first use and kept"     # may part the free space: its reason, and none new
+TASKS = {
+    "AUDIO": ("moy_audio/moy_aud_out.c", BOOT, "moy_aud_out_reserve"),
+    "BOOT": ("moy_kernel/moy_boot_play.c", "the boot animation's, over with it"),
+    "BOUNCE": ("p4/moy_ppa/modmoy_ppa.c", BOOT, "moy_ppa_init"),
+    "CURSOR": ("moy_glass/modmoy_glass_cursor.c", BOOT, "glass_plane_on"),  # the first frame past the logo
+    "ELF": ("moy_elf/moy_os.c", "a native program's, over with its run"),
+    "FETCH": ("moy_net/moy_fetch.c", "ends MOY_FETCH_IDLE_MS after the last request"),
+    "INPUT": ("moy_input/moy_input_task.c", BOOT, "task_up"),
+    "LIVE": ("moy_net/moy_live.c", "a page's live socket's, over with it"),
+    "LOOP": ("moy_kernel/moy_loop_board.c", "stands in for a stopped VM, over with the next one"),
+    "LORA": ("moy_net/moy_lora.c", "the radio's owner's, over at its close"),
+    "MEDIA": ("moy_media/moy_media.c", STATIC),
+    "MIC": ("moy_audio/moy_mic.c", "a recording's, over with it"),
+    "MIDI": ("moy_input/moy_midi.c", "a port's reader, over at its close"),
+    "NIMBLE": ("moy_input/moy_ble_task.c", STATIC),
+    "PAKE": ("moy_net/moy_webauth.c", "ends JOB_IDLE_MS after a sign-in"),
+    "RADIO": ("moy_net/moy_link.c", "the ESP-NOW link's, over at its stop"),
+    "SAVE": ("moy_store/moy_save.c", "ends SAVE_IDLE_MS after the last save"),
+    "SH": ("moy_sh/moy_sh_board.c", "a shell run's, over with it"),
+    "SVC": ("moycore/moycore_svc.c", "a service's, over when it is turned off"),
+    "TLS": ("moy_net/moy_tls_srv.c", "the secure door's, over when the console serves no page"),
+    # The face's, the web terminal's bridge's and the SSH server's and client's:
+    # parked between sessions, on a console that opened one.
+    "TTY": ("moy_tty/moy_tty_sys.c", LATE),
+    "USBCLI": ("moy_usb/moy_usb_host.c", STATIC),
+    "USBDISK": ("moy_usbdisk/moy_usbdisk.c", "the USB drive's, over at its eject"),
+    "USBLIB": ("moy_usb/moy_usb_host.c", STATIC),
+    "WEB": ("moy_net/moy_webhost.c", "the web console's, over when it is turned off"),
+}
+SPAWN = re.compile(r"\bmoy_task_spawn(_as|_static)?\s*\(\s*MOY_TASK_(\w+)")
+
+
+def _body(code, fn):
+    """The body of the function `fn` a file defines, or None."""
+    m = re.search(r"^[A-Za-z_][^;{}#=]*\b%s\s*\([^;{}]*\)\s*\{" % fn, code, re.M)
+    return code[m.end():code.index("\n}", m.end())] if m else None
+
+
+def _reaches(code, fn, spawn):
+    """Whether `fn` spawns in its file, itself or by what it calls there, on
+    lines no #if of a body leaves out of some board's image."""
+    seen, todo = set(), [fn]
+    while todo:
+        name = todo.pop()
+        body = None if name in seen else _body(code, name)
+        seen.add(name)
+        depth, kept = 0, []
+        for line in (body or "").split("\n"):
+            word = line.strip()
+            depth += word.startswith("#if")
+            if not depth:
+                kept.append(line)
+            depth -= word.startswith("#endif")
+        body = "\n".join(kept)
+        if spawn in body:
+            return True
+        todo += re.findall(r"\b(\w+)\s*\(", body)
+    return False
+
+
+def test_a_task_that_lasts_is_made_at_the_boot_or_over_its_owner_s_block():
+    """TASKS, both ways: every spawn in native/ has its row, and a row still
+    says what its file does."""
+    got = {}
+    for rel, path in _native_files(".c"):
+        if rel != "moy_kernel/moy_tasks.c" and not NOT_IMAGE.search("/" + rel):
+            for m in SPAWN.finditer(_code(path)):
+                got.setdefault(m.group(2), set()).add((rel, m.group(1) == "_static"))
+    want = {task: {(row[0], row[1] == STATIC)} for task, row in TASKS.items()}
+    assert got == want, (
+        "tasks spawned (not as TASKS says: %s; in TASKS alone: %s). A task kept until the "
+        "restart is made at the boot or by moy_task_spawn_static; one that ends says when."
+        % ({t: v for t, v in got.items() if want.get(t) != v},
+           {t: v for t, v in want.items() if got.get(t) != v}))
+    for task, row in TASKS.items():
+        code = _code(os.path.join(ROOT, "native", row[0]))
+        if row[1] == BOOT:
+            assert _reaches(code, row[2], "MOY_TASK_" + task), (
+                "%s does not make %s on every board" % (row[2], task))
+        elif row[1] not in (STATIC, LATE):
+            assert re.search(r"\bmoy_task_delete\(\s*MOY_TASK_%s\b" % task, code), (
+                "nothing ends " + task)
+    assert [t for t, row in TASKS.items() if row[1] == LATE] == ["TTY"]
