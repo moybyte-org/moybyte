@@ -349,9 +349,33 @@ it; the Guition P4's slots grew for it (its board.toml's `[image]`), and so
 did the Zero's (2026-11-07), whose faces are this and the web terminal: its
 station and name are up while it serves its webhost, so it holds no lease,
 and its password is the one its setup form sets.
+A connection from an address no private network holds is closed before the
+key exchange (`moy_ssh.h`, FROM WHERE): a network that a router or a VPN joins
+to the console's signs in as before, a router's port forward from the internet
+does not, unless `system/ssh` says `from_outside = yes`.
 The serial terminal needs no sign-in, being the owner's cable. Out, the
 shell's `ssh USER@HOST` opens a session on another machine, on a board with
 PSRAM (`native/moy_ssh/README.md`, The client).
+
+**A computer let in by its key** is on Settings' Computers page
+(`settings_ui.py`, over `ssh_service.py`'s THE COMPUTERS): each key of
+`system/authorized_keys` by its name, its fingerprint and the day it was last
+used, each with Remove. A computer asks by a line in `authorized_keys.new`
+and a person at the console adds it. The page's **Developer access**, off on
+every console until a person turns it on there and carried by no sync, lets
+such a computer, never a password's session, run `dev`
+(`runtime/shell/remote_dev.py`): the serial dev channel's words over the
+session, for `tools/board.py BOARD --net VERB` with a console that hangs on a
+wall. It adds a face, not a right: a signed-in session already runs Python in
+the console's VM. While a computer is signed in, however it signed in, the
+bar's status item is lit, and a screen with no bar wears its icon in the
+corner (`net_item.py`, THE REMOTE MARK).
+
+What the PC may do and when is the PC's rule, not the console's
+(`tools/board_net.py`; owner, 2026-12-26): a verb crosses only if it is named
+there, none while somebody has just used the console, and one that changes
+something needs its owner's yes by day. The console's own part is its
+greeting, which says how long nobody has touched it and what its clock reads.
 
 **The web terminal** is the Terminal of the browser console, in both web
 modes, one face and one look (`docs/os_2026-11/web_terminal_spike.md`, the

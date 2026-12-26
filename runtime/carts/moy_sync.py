@@ -736,6 +736,7 @@ SYSTEM_KEYS = {
     "ota_channel": _GUARD,
     "ntp_server": _GUARD,
     "ssh": _GUARD,
+    "ssh_dev": _GUARD,       # Developer access: a person at this console turns it on
     "service_run": _GUARD,
     "service_need": _GUARD,
     "setup": _GUARD,

@@ -111,6 +111,7 @@ class Notices:
         self._front_live = None         # moy_play.front_live (`_init_notes`)
         self._pages = [None] * _PAGES   # the banners' and the overlays' pages (`_page`)
         self._was = [0, 0, 0, 0]        # the toolkit's target, given back after a paint
+        self._remote_box = [0, 0, 0, 0]     # the remote mark's
         self._rects = [None] * _PAGES   # each page's room, kept while it stands
         self._cards = [None] * _PAGES   # ...and its toast's rect, kept while its words do
         self.badges = []                # the badges found and not shown yet (`badge_step`)
@@ -790,6 +791,25 @@ class Notices:
         ws = self.ws
         cv = ws.sys_canvas
         _ui_draw.rec(cv, ws.theme_colors, cv.w - 2, 2, _desk_class())
+
+    def bar_up(self):
+        """Whether a bar stands on the glass, whose status items show."""
+        ws = self.ws
+        return ws.router.bar_where() is not None or ws.running_cart_shows_bar()
+
+    def _draw_remote(self):
+        """The remote mark while a computer is signed in over SSH and no bar
+        shows the console's own item for it (net_item.py): that item's icon
+        on a tile at the glass's top right, left of the recording mark."""
+        ws = self.ws
+        cv = ws.sys_canvas
+        desk = _desk_class()
+        w = max(14 * ws.layout.fs, min(cv.w, cv.h) // 28)
+        box = self._remote_box
+        box[0] = cv.w - 2 - w - (w if _devices.MIC[0] else 0)
+        box[1] = 2
+        box[2] = box[3] = w
+        _ui_draw.tile(cv, ws.theme_colors, box, "terminal", r=4, desk=desk)
 
     def _note_pointer(self, px, py, click):
         """A tap on the banner opens its notification; a press on it dragged

@@ -37,7 +37,7 @@ STEP_WORDS = tuple(str(t) for t in IDLE_STEPS)
 
 # the rows a console adds or lacks, by the row key `_settings_rows()` names them with
 CAPS = ("wifi", "brightness", "bluetooth", "layout_theme", "crash", "usb_drive", "webhost", "update", "ota_channel",
-        "update_c6", "idle_dim", "idle_blank", "offline", "password", "screen")
+        "update_c6", "idle_dim", "idle_blank", "offline", "password", "screen", "computers")
 SCREENS = ("portrait", "landscape")
 
 s = ui.state(
@@ -45,7 +45,7 @@ s = ui.state(
     web_on=False, web_live=False, has_browser=False,
     usb_pad_word="", usb_pad_said=False,
     offline_word="", offline_why="",
-    paired_words="", ach_words="", pw_word="", svc_word="",
+    paired_words="", ach_words="", pw_word="", svc_word="", pc_word="",
     sizes=ui.model(key="v", v="", word=""),
     font_scale=ui.row_of("sizes"),
     has_sizes=False,
@@ -143,6 +143,7 @@ def _words(sl, kept, got):
     got["paired_words"] = sl._paired_words
     got["pw_word"] = sl._pw_word
     got["svc_word"] = sl._svc_word
+    got["pc_word"] = sl._pc_word
 
 
 def _page_gen(ws):
@@ -374,6 +375,7 @@ for _key, _label, _does in (
         ("usb_drive", "USB DRIVE", _act("usb_drive")), ("webhost", "Pair a browser", web_pair),
         ("paired", "PAIRED BROWSERS", _page("paired")), ("update", "UPDATE FW", _act("update")),
         ("password", "Console password", _page("password")), ("services", "Services", _page("services")),
+        ("computers", "Computers", _page("computers")),
         ("update_online", "UPDATE ONLINE", _act("update_online")),
         ("update_c6", "UPGRADE C6 RADIO", _act("update_c6")), ("crash", "LAST CRASH", _page("crash")),
         ("permissions", "App permissions", _page("permissions")),
@@ -514,6 +516,7 @@ def rows_page():
         with ui.group("Access", shown="!kids"):
             ui.link("password", "{pw_word}", shown="has_password")
             ui.link("services", "{svc_word}")
+            ui.link("computers", "{pc_word}", shown="has_computers")
         with ui.group("Developer", shown="!kids"):
             for name, label, _verb in TOGGLES:
                 if name not in PLAY and name not in GENERAL:

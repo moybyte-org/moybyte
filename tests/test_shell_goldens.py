@@ -2051,6 +2051,11 @@ class _NetServer:
     def in_session(self):
         return self.session
 
+    signed_in = in_session
+
+    def who(self):
+        return ""
+
 
 def _net_plan(ws, cfg):
     """The browser console turned on through its funnel (its webhost the

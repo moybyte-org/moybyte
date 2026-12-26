@@ -37,7 +37,7 @@ from widgets import _Blit, _ticks_ms, _ticks_diff
 from moy_spine import BackStack, STAYED
 from shell_layout import WIDGETS as _LAYOUT_WIDGETS
 from notifications import NOTES as _NOTES
-from devices import MIC as _MIC
+from devices import MIC as _MIC, REMOTE as _REMOTE
 import touch_pad as _tpad
 
 
@@ -65,8 +65,9 @@ _VIEWPORT_IDENTITY = (0, 0, 1)   # the degradation viewport: one canvas IS the g
 
 # The overlays (`overlay_sig`'s bits) that paint over the glass around a
 # full-screen game: the system menu and a popover, ABOUT, the pause card, the
-# delete confirm, the recording mark, the Multiplayer screen, the keyboard.
-_COVERS = 64 | 128 | 512 | 1024 | 4096 | 8192 | 16384
+# delete confirm, the recording mark, the Multiplayer screen, the keyboard, the
+# remote mark.
+_COVERS = 64 | 128 | 512 | 1024 | 4096 | 8192 | 16384 | 32768
 
 
 class FullscreenStackWM:
@@ -474,6 +475,8 @@ class FullscreenStackWM:
             sig |= 128
         if _MIC[0]:
             sig |= 4096                 # the recording indicator, while the mic is held
+        if _REMOTE[0] and not ws.notices.bar_up():
+            sig |= 32768                # the remote mark, where no bar shows its item
         if ws.osk.shown:
             sig |= 16384                # the on-screen keyboard
         # The banners up for a span of the clock: the unlock's is a flat
@@ -512,7 +515,7 @@ class FullscreenStackWM:
         self._rebuild(self.ws.content_layer(), sig)
 
     def _overlay_layers(self, sig):
-        """The sig-bit -> overlay-layer ladder BOTH tiers share (bits 32..4096,
+        """The sig-bit -> overlay-layer ladder BOTH tiers share (bits 32..32768,
         cursor appended last so it sits above everything). One copy: a new
         overlay layer (like #53's notice banner) registers here ONCE and
         reaches the windowed WM's stack too -- the two _rebuild bodies used to
@@ -540,6 +543,8 @@ class FullscreenStackWM:
             overlays.append(ws.note_layer)
         if sig & 4096:
             overlays.append(ws.rec_layer)
+        if sig & 32768:
+            overlays.append(ws.remote_layer)
         if sig & 16384:
             overlays.append(ws.osk_layer)
         overlays.append(ws.cursor_layer)

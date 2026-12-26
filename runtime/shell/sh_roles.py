@@ -7,6 +7,7 @@
 #   r_wifi                            the station: status, scan, saved networks, join, forget
 #   r_snd                             stdin through the audio ring
 #   r_python                          a REPL or code in the shell's VM
+#   r_dev                             the dev channel for a computer over SSH (remote_dev.py)
 #   r_cron                            the crontab (cron.py)
 #   r_at                              the at jobs (cron.py)
 """The C shell's role commands (docs/os_2026-11/system.md section 1): the
@@ -85,6 +86,10 @@ the http worker's own wait), never `online()`.
                              key's fingerprint and how many browsers are paired
   passwd -l                  the paired browsers: id, paired, last seen, name
   passwd -r ID|all           forget one (its open sessions end) or every one
+  dev                        the dev channel's words over SSH, a line each
+                             (runtime/shell/remote_dev.py): for a computer
+                             let in on Settings' Computers page while its
+                             Developer access is on
   cron [list]                each crontab line (/etc/crontab) and its next
                              run, local, or `-` while the clock is not set
   cron reload                read the crontab again (an edit by hand) and arm it
@@ -266,6 +271,11 @@ def r_notify(d, a):
 def _cron():
     import cron
     return cron
+
+
+def r_dev(d, a):
+    import remote_dev
+    return remote_dev.dev(d, a)
 
 
 def r_cron(d, a):

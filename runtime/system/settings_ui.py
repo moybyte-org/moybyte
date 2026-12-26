@@ -9,6 +9,9 @@ in its sub page's frame (`SettingsPages`):
   sessions), and with two or more Remove all forgets every one. Under them
   the SSH host key's fingerprint, for checking a first SSH connection
   reached this console.
+- Computers: the computers SSH lets in by their key, those that asked to be,
+  and Developer access (ssh_service.py's THE COMPUTERS): Add and Remove
+  are taps here, so only somebody at the console lets one in.
 - Bluetooth: the input switch and the central's state; the paired devices,
   choosing one showing its group (its state, Connect while it has no link,
   and Forget this device, which forgets that one alone); the ones a scan
@@ -40,6 +43,9 @@ s = ui.state(
     browsers=ui.model(key="kid", kid="", name="", seen=""),
     many=False,
     fp="",
+    askers=ui.model(key="fp", fp="", name=""),
+    computers=ui.model(key="fp", fp="", name="", seen=""),
+    dev_on=False,
     bt_on=False,
     bt_name="",
     bt_state="",
@@ -144,6 +150,69 @@ def paired_page():
         with ui.group("SSH host key"):
             ui.label(NO_HOST_KEY, shown="!fp")
             ui.label("{fp}", wrap="char", shown="fp")
+
+
+# -- Computers --------------------------------------------------------------------
+
+NO_COMPUTER = "None. A computer on this console's cable can ask to be added."
+ASKED = "Add only a computer you know. It can then sign in over SSH and use everything on this console."
+DEV_LINE = ("A computer added here can also see the screen, tap it and open carts over the network. "
+            "A mark shows while one is signed in.")
+
+
+def read_computers():
+    ws = uitree_app.env()
+    used = _ssh.used(ws)
+    s.askers = [{"fp": fp, "name": name} for fp, name in _ssh.waiting(ws)]
+    s.computers = [{"fp": fp, "name": name, "seen": "Used " + used[fp] if fp in used else "Not used yet"}
+                   for fp, name in _ssh.keys(ws)]
+    s.dev_on = _ssh.dev_on(ws)
+
+
+def admit(row):
+    _ssh.admit(uitree_app.env(), row.fp)
+    read_computers()
+
+
+def refuse_all():
+    ws = uitree_app.env()
+    for fp, _name in _ssh.waiting(ws):
+        _ssh.refuse(ws, fp)
+    read_computers()
+
+
+def remove_computer(row):
+    _ssh.forget(uitree_app.env(), row.fp)
+    read_computers()
+
+
+def dev_set():
+    _ssh.set_dev(uitree_app.env(), s.dev_on)
+
+
+ui.hook("computers_opened", read_computers)
+ui.hook("dev_set", dev_set)
+ui.action("admit", "Add", admit, takes="row")
+ui.action("refuse_all", "Add none", refuse_all)
+ui.action("remove_computer", "Remove", remove_computer, takes="row")
+
+
+def computers_page():
+    with ui.page(""):
+        with ui.group("Asking to be added", shown="askers"):
+            ui.label(ASKED, wrap="word")
+            with ui.rows("askers"):
+                ui.link("admit", "Add", label="{.name}")
+                ui.label("{.fp}", tone="dim", face="caption", wrap="char")
+            ui.button("refuse_all")
+        with ui.group("Computers"):
+            ui.label(NO_COMPUTER, wrap="word", shown="!computers")
+            with ui.rows("computers"):
+                ui.link("remove_computer", "Remove", label="{.name}")
+                ui.label("{.seen}. {.fp}", tone="dim", face="caption", wrap="char")
+        with ui.group("Developer access"):
+            ui.toggle("Developer access", "dev_on", on="dev_set", hint="{dev_on?Turn off:Turn on}")
+            ui.label(DEV_LINE, wrap="word")
 
 
 # -- Bluetooth -------------------------------------------------------------------
@@ -357,6 +426,7 @@ class SettingsPages:
 
     # name -> (its build, its opening hook, its frame's poll)
     PAGES = {"tz": (tz_page, "tz_opened", None), "paired": (paired_page, "paired_opened", None),
+             "computers": (computers_page, "computers_opened", None),
              "bt": (bt_page, None, bt_poll), "crash": (crash_page, "crash_opened", None),
              "usb": (usb_page, None, usb_poll)}
 

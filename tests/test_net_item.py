@@ -54,6 +54,11 @@ class _Ssh:
     def in_session(self):
         return self.session
 
+    signed_in = in_session
+
+    def who(self):
+        return ""
+
 
 @pytest.fixture
 def ws(tmp_path, monkeypatch):

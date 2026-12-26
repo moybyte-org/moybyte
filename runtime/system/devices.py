@@ -55,6 +55,9 @@ RELAYED = ()
 # shell's recording indicator (runtime/wm/wm.py's overlay signature) reads it
 # every frame without a call.
 MIC = [0]
+# 1 while a computer is signed in over SSH, and a moment after: net_item keeps
+# it, and the shell's remote mark (runtime/wm/wm.py) reads it as it reads MIC.
+REMOTE = [0]
 # The pid whose stream the media service plays, 0 for none: dev_media keeps it.
 MEDIA = [0]
 

@@ -1421,6 +1421,7 @@ class Workstation:
         self.note_layer = L("note", "system", draw=lambda dt: self.notices._draw_note(),
                              ptr=self.notices._note_pointer)
         self.rec_layer = L("rec", "system", draw=lambda dt: self.notices._draw_rec())
+        self.remote_layer = L("remote", "system", draw=lambda dt: self.notices._draw_remote())
         self.sysmenu_layer = _SysMenuLayer(self)
         self.pause_layer = _PauseLayer(self)
         self.confirm_layer = _ConfirmLayer(self)
