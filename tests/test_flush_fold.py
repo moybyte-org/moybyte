@@ -159,10 +159,11 @@ def test_the_arm_is_consumed_with_the_feeder_idle():
             head = src.index("int moy_%s_%s(int n) {"
                              % ("axs" if "axs" in path.name else "lcd", verb))
             body = src[head:src.index("\n}\n", head)]
+            # moy_lcd's kick waits for a card op on its bus (kick_off_bus)
+            kick = "moy_flush_kick(" if "axs" in path.name else "kick_off_bus("
             assert "moy_flush_drain()" in body, (path.name, verb)
-            assert body.index("moy_flush_drain()") \
-                < body.index("moy_flush_kick("), (path.name, verb)
-            assert body.index("moy_flush_kick(") \
+            assert body.index("moy_flush_drain()") < body.index(kick), (path.name, verb)
+            assert body.index(kick) \
                 > body.index("_decide_window()" if "axs" in path.name
                              else "moy_fold_consume()"), (path.name, verb)
 

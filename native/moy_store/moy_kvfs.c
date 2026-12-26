@@ -119,7 +119,7 @@ static int kv_read(const struct lfs2_config *c, lfs2_block_t b, lfs2_off_t off, 
 // with bands half-queued. The task that kicks frames waits out the frame in
 // flight first (moy_flush_kdrain), which leaves the feeder idle on its
 // semaphore for the write's whole span: the next frame is kicked only after
-// it. Another task has a frame kicked beside it, so it takes the feeder's
+// it. Any other task has a frame kicked beside it, so it takes the feeder's
 // band-gap gate too, for one program or erase (moy_flush.h). It waits out the
 // frame in flight before each: the feeder stands aside while the gate is
 // wanted, and a file's writes want it hundreds of times on end. moy_flush
@@ -133,6 +133,8 @@ bool moy_flush_gate_open(void);
 void moy_flush_gate_take(void);
 void moy_flush_gate_give(void);
 #endif
+bool moy_link_match(void);
+#pragma weak moy_link_match
 #pragma weak moy_flush_kdrain
 #pragma weak moy_flush_gate_open
 #pragma weak moy_flush_gate_take
@@ -168,33 +170,91 @@ static void raw_handed(void *arg, uint32_t unused) {
 }
 #endif
 
+#if CONFIG_SPIRAM
+// What a task beside the game rests after its ops: as long as they took, and
+// twice that while a match is played over the link (moy_link.h), for both
+// cores stand still in one. In whole ticks, so short programs add up first,
+// and never with the feeder's gate kept (`now` false).
+static void raw_rest(uint32_t us, bool now) {
+    static volatile uint32_t owed;
+    uint32_t all = __atomic_add_fetch(&owed, moy_link_match != NULL && moy_link_match() ? 2u * us : us,
+                                      __ATOMIC_RELAXED);
+    if (now && all >= 10000u) {
+        __atomic_sub_fetch(&owed, all, __ATOMIC_RELAXED);
+        vTaskDelay(moy_ticks_by((all < 200000u ? all : 200000u) / 1000u));
+    }
+}
+#endif
+
+#if CONFIG_SPIRAM
+// A FILE'S WRITES SHARE THE FEEDER'S GAP. Each wait for the gate is a wait for
+// the bands in flight, longer than a short program. A task under the store's
+// lock keeps the gate for the ops that follow, for GAP_US from its take, and
+// gives it back when it lets the lock go (moy_store_unlock), whatever came of
+// them. The gate is taken before s_raw_one, by everybody: its keeper takes
+// that one again for each op.
+#define GAP_US 8000u
+static bool s_gap;                  // kept, by the store's lock's holder
+static uint32_t s_gap_at;
+
+void moy_kvfs_raw_gap_end(void) {
+    if (s_gap) {
+        s_gap = false;
+        moy_flush_gate_give();
+    }
+}
+
+static bool gap_take(void) {
+    bool keep = moy_store_lock_depth() > 0;
+    if (!keep || !s_gap) {
+        moy_flush_gate_take();
+        if (keep) {
+            s_gap = true;
+            s_gap_at = (uint32_t)moy_now_us();
+        }
+    }
+    return keep;
+}
+#endif
+
 int moy_kvfs_raw(const void *part, uint32_t at, const void *buf, uint32_t n) {
     raw_t r = { part, at, n, buf, ESP_FAIL };
-    if (moy_flush_kdrain != NULL) {
+    // The game's own task waits its frame out; any other takes the feeder's
+    // gate, between two bands of whatever frame is going out.
+    bool gate = !moy_store_on_vm() && moy_flush_gate_open != NULL && moy_flush_gate_open();
+    if (!gate && moy_flush_kdrain != NULL) {
         moy_flush_kdrain();
     }
 #if CONFIG_SPIRAM
-    if (!esp_ptr_external_ram((const void *)esp_cpu_get_sp())) {
+    bool handed = esp_ptr_external_ram((const void *)esp_cpu_get_sp());
+    if (!handed && !gate) {
         raw_run(&r);
         return r.err == ESP_OK ? 0 : -MP_EIO;
     }
+    bool kept = gate && gap_take();
     static StaticSemaphore_t done;
     moy_mutex_lock(&s_raw_one);
     if (s_raw_done == NULL) {
         s_raw_done = xSemaphoreCreateBinaryStatic(&done);
     }
-    bool gate = moy_flush_gate_open != NULL && moy_flush_gate_open();
-    if (gate) {
-        moy_flush_gate_take();
-    }
-    if (xTimerPendFunctionCall(raw_handed, &r, 0, portMAX_DELAY) == pdPASS) {
+    uint32_t from = (uint32_t)moy_now_us();
+    if (!handed) {
+        raw_run(&r);
+    } else if (xTimerPendFunctionCall(raw_handed, &r, 0, portMAX_DELAY) == pdPASS) {
         xSemaphoreTake(s_raw_done, portMAX_DELAY);
     }
-    if (gate) {
-        moy_flush_gate_give();
-    }
+    uint32_t now = (uint32_t)moy_now_us();
     moy_mutex_unlock(&s_raw_one);
+    if (gate) {
+        if (!kept) {
+            moy_flush_gate_give();
+        } else if (now - s_gap_at >= GAP_US) {
+            moy_kvfs_raw_gap_end();
+        }
+        raw_rest(now - from, !kept || !s_gap);
+    }
 #else
+    (void)gate;                         // no board without PSRAM has a feeder
     raw_run(&r);
 #endif
     return r.err == ESP_OK ? 0 : -MP_EIO;

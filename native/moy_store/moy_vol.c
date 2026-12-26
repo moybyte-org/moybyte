@@ -115,6 +115,7 @@ static void give(void) {
 }
 
 #pragma weak moy_store_on_vm
+#pragma weak moy_kvfs_raw_gap_end
 
 // The VM's task goes first: while it waits, another task does not take the
 // lock it let go, so the VM waits for one op at most, never for a task that
@@ -167,6 +168,9 @@ void moy_store_unlock(void) {
     }
     if (--s_depth > 0) {
         return;
+    }
+    if (moy_kvfs_raw_gap_end != NULL) {
+        moy_kvfs_raw_gap_end();         // the feeder's gate goes with the lock
     }
     uint32_t h = now_us() - s_held_at;
     s_stats.holds++;

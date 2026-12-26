@@ -40,6 +40,15 @@
 // moy_mutex_init and, before the block is freed, moy_mutex_destroy. It is not
 // moy_sync.h's critical section, which is
 // held around a few loads and stores and never across a wait.
+//
+// THE TURN. moy_turn_t is a lock held for a long piece of work that takes
+// other locks on the way (a server's whole pass). FreeRTOS lends a mutex's
+// holder its waiter's priority and takes it back only when the holder has no
+// mutex left, so under an outer mutex one short wait of the Wi-Fi task for
+// lwIP's lock keeps the holder above the screen's feeder until that outer one
+// is let go. A turn is a binary semaphore: it lends nothing and counts as no
+// mutex. Its holder may take it again. The feeder's band-gap gate
+// (moy_flush.h) is a binary semaphore for the same reason.
 
 #ifndef MOY_PLATFORM_H
 #define MOY_PLATFORM_H
@@ -137,6 +146,33 @@ typedef struct {
 #define MOY_MUTEX_INIT {.h = NULL}
 #define MOY_RMUTEX_INIT {.h = NULL, .recursive = true}
 
+typedef struct {
+    SemaphoreHandle_t h;
+    TaskHandle_t owner;
+    uint32_t depth;
+    StaticSemaphore_t buf;
+} moy_turn_t;
+static inline void moy_turn_init(moy_turn_t *t) {
+    t->owner = NULL;
+    t->depth = 0;
+    t->h = xSemaphoreCreateBinaryStatic(&t->buf);
+    xSemaphoreGive(t->h);
+}
+static inline void moy_turn_take(moy_turn_t *t) {
+    TaskHandle_t me = xTaskGetCurrentTaskHandle();
+    if (__atomic_load_n(&t->owner, __ATOMIC_ACQUIRE) != me) {
+        xSemaphoreTake(t->h, portMAX_DELAY);
+        __atomic_store_n(&t->owner, me, __ATOMIC_RELEASE);
+    }
+    t->depth++;
+}
+static inline void moy_turn_give(moy_turn_t *t) {
+    if (--t->depth == 0) {
+        __atomic_store_n(&t->owner, NULL, __ATOMIC_RELEASE);
+        xSemaphoreGive(t->h);
+    }
+}
+
 void moy_mutex_init(moy_mutex_t *m, bool recursive);
 void moy_mutex_lock(moy_mutex_t *m);
 bool moy_mutex_trylock(moy_mutex_t *m);
@@ -225,6 +261,14 @@ static inline void moy_mutex_unlock(moy_mutex_t *m) {
 static inline void moy_mutex_destroy(moy_mutex_t *m) {
     (void)m;
 }
+#endif
+
+#if !defined(MOY_ON_BOARD)
+// No priorities to lend off a board.
+typedef moy_mutex_t moy_turn_t;
+#define moy_turn_init(t) moy_mutex_init(t, true)
+#define moy_turn_take(t) moy_mutex_lock(t)
+#define moy_turn_give(t) moy_mutex_unlock(t)
 #endif
 
 #endif // MOY_PLATFORM_H

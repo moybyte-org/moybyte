@@ -424,9 +424,9 @@ SemaphoreHandle_t xSemaphoreCreateMutex(void) {
     return s;
 }
 
-SemaphoreHandle_t xSemaphoreCreateMutexStatic(StaticSemaphore_t *at) {
+SemaphoreHandle_t xSemaphoreCreateBinaryStatic(StaticSemaphore_t *at) {
     (void)at;
-    return xSemaphoreCreateMutex();
+    return xSemaphoreCreateBinary();
 }
 
 BaseType_t xSemaphoreTake(SemaphoreHandle_t sem, TickType_t ticks) {

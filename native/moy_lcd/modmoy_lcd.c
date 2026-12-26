@@ -354,6 +354,27 @@ static int s_bl = -1;               // the light's pin (the backlight row), the 
 // out a frame already in flight. The lock is held across the kick alone,
 // never across a drain that lets the GIL go.
 static volatile int s_sd_guard;
+static moy_mutex_t s_bus_mu = MOY_MUTEX_INIT;   // the count's turn against a kick
+
+// No frame while a task holds the card (BUS). A card op counts itself in
+// s_sd_guard under the store's lock and s_bus_mu, then drains: a kick that
+// finds the count at 0 under s_bus_mu is a frame that drain waits out, and
+// one that does not waits for the op at the store's lock. An op on the
+// internal flash holds that lock too, for a whole file, and never this bus:
+// a frame does not wait for it.
+static void kick_off_bus(const uint8_t *src, int rows) {
+    moy_mutex_lock(&s_bus_mu);
+    if (s_sd_guard == 0) {
+        moy_flush_kick(src, rows);
+        moy_mutex_unlock(&s_bus_mu);
+        return;
+    }
+    moy_mutex_unlock(&s_bus_mu);
+    moy_store_lock();
+    moy_flush_kick(src, rows);
+    moy_store_unlock();
+}
+
 static void moy_lcd_sd_gate(int on);
 // THE GAME WINDOW (at moy_lcd_decide_window, below).
 static int s_win_x, s_win_y, s_win_w = MOY_LCD_W, s_win_h = MOY_LCD_H;
@@ -639,9 +660,7 @@ int moy_lcd_kblit(const uint16_t *src, bool wait) {
     moy_flush_kdrain();
     esp_err_t e = moy_flush_take_err();
     int rows = moy_lcd_decide_window(moy_fold_consume());
-    moy_store_lock();               // no frame while a task holds the card (BUS)
-    moy_flush_kick((const uint8_t *)src, rows);
-    moy_store_unlock();
+    kick_off_bus((const uint8_t *)src, rows);
     if (!wait) {
         return e;
     }
@@ -1068,9 +1087,7 @@ int moy_lcd_kkick(int n) {
     // The fold's one-shot latch, consumed with the feeder IDLE (the drain above
     // is what makes that true) so a band can never read a half-set arm.
     int rows = moy_lcd_decide_window(moy_fold_consume());
-    moy_store_lock();               // no frame while a task holds the card (BUS)
-    moy_flush_kick(s_fbs[n], rows);
-    moy_store_unlock();
+    kick_off_bus(s_fbs[n], rows);
     if (s_sd_guard) {
         moy_flush_drain();          // SD session live: no overlap (see the guard)
     }
@@ -1088,9 +1105,7 @@ int moy_lcd_kship(int n) {
     moy_flush_drain();
     (void)moy_flush_take_err();     // show reports its OWN frame's errors
     int rows = moy_lcd_decide_window(moy_fold_consume());
-    moy_store_lock();               // no frame while a task holds the card (BUS)
-    moy_flush_kick(s_fbs[n], rows);
-    moy_store_unlock();
+    kick_off_bus(s_fbs[n], rows);
     bool ok = moy_flush_drain();
     esp_err_t e = moy_flush_take_err();
     return e != ESP_OK ? e : (ok ? ESP_OK : ESP_ERR_TIMEOUT);
@@ -1119,9 +1134,11 @@ static portMUX_TYPE s_guard_mux = portMUX_INITIALIZER_UNLOCKED;   // two tasks c
 
 static void sd_gate(int on, bool gil) {
     if (on) {
+        moy_mutex_lock(&s_bus_mu);
         portENTER_CRITICAL(&s_guard_mux);
         s_sd_guard++;
         portEXIT_CRITICAL(&s_guard_mux);
+        moy_mutex_unlock(&s_bus_mu);
         if (s_panel != NULL) {
             if (gil) {
                 moy_flush_drain();

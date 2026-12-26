@@ -106,7 +106,8 @@ bool moy_flush_gate_open(void) {
         return false;
     }
     static StaticSemaphore_t mx;        // a heap block here would be made in mid session
-    g->mx = xSemaphoreCreateMutexStatic(&mx);
+    g->mx = xSemaphoreCreateBinaryStatic(&mx);  // no mutex: moy_platform.h, THE TURN
+    xSemaphoreGive(g->mx);
     MOY_FLUSH_HANDOFF_BARRIER();
     s_gate = g;
     // A frame the feeder began before the gate existed runs without it: wait
