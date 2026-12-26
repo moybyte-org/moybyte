@@ -477,6 +477,7 @@ class Small(PageHost, Layer):
         self._sigs = {}             # picture key -> what it was drawn of
         self._owed = []             # the pictures the next sync puts
         self._puts = 0              # and how many ever were
+        self._drawn = {}            # picture key -> the size it was last drawn at
         self._hand = None           # the target the hint's hand is on
         self._synced = None         # where the page stood at the last _sync
         self._ahead = False         # that _sync was the coming frame's (`ahead`)
@@ -497,6 +498,7 @@ class Small(PageHost, Layer):
 
     def relayout(self, w, h, fs=1, cs=1):
         self.cw, self.ch = w, h
+        self._drawn = {}
         self.tall = h > w
         self.T = 42 if self.tall else 36        # a rule's tile
 
@@ -523,15 +525,21 @@ class Small(PageHost, Layer):
     # -- the page's state --------------------------------------------------------------
 
     def draw(self, dt):
-        """The page, then the pictures it asked for and has not got, as many
-        as PIC_MS holds: the next frame shows them."""
+        """The page, then the pictures it asked for and has not got: the next
+        frame shows them."""
         PageHost.draw(self, dt)
-        pg = self.page
-        if pg.idle_owed:
-            t = _ticks_ms()
-            while pg.idle_owed and _ticks_diff(_ticks_ms(), t) < PIC_MS:
-                pg.idle_step()
+        if self._pictures():
             self.ws.request_frame()
+
+    def _pictures(self):
+        """The pictures owed drawn, as many as PIC_MS holds: whether any was."""
+        pg = self.page
+        if not pg.idle_owed:
+            return False
+        t = _ticks_ms()
+        while pg.idle_owed and _ticks_diff(_ticks_ms(), t) < PIC_MS:
+            pg.idle_step()
+        return True
 
     def _put(self, key, sig, fn, on=False, ground=None):
         """Picture `key`, drawn by `fn(cv, w, h)` on a button's plate,
@@ -542,6 +550,7 @@ class Small(PageHost, Layer):
             self._sigs[key] = sig
 
             def draw(w, h):
+                self._drawn[key] = w, h
                 lay = self.ws.sys_canvas.new_layer(w, h)
                 fill, edge, _i = self.junior.plate(on)
                 # a line of its own where the theme's buttons have none (Blocks)
@@ -559,6 +568,8 @@ class Small(PageHost, Layer):
         its pictures, the owed ones put."""
         for key, fn in self._owed:
             ui.pictures.put(key, render=fn)
+            if key in self._drawn:          # on the page: before the page is painted
+                self.page.pics.peek("own:" + key, *self._drawn[key])
         self._owed = []
         for k, v in vals[1:]:
             if k in ("tiles", "strips"):
@@ -645,6 +656,7 @@ class Small(PageHost, Layer):
             self._put("ask_no", 0, self._sign_of("close", th["ink"]))
             vals.append(("big", self._ver))
         self.push(vals)
+        self._pictures()
         if self._due_focus is not None:
             key, self._due_focus = self._due_focus, None
             self.run("focus_to", key)

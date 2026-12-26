@@ -683,6 +683,31 @@ def test_an_edit_is_on_the_glass_before_it_is_saved_and_saved_before_the_next_pr
         assert _state(ws) == was
 
 
+def test_an_edits_picture_is_whole_when_it_comes(small):
+    """The pass that draws an edit's strips leaves the screen as it was, and
+    the next one's picture is all of the edit."""
+    ws, drv = small
+    L = ws.junior_layer
+    j = L.junior
+    screen = lambda: bytes(ws.sys_canvas.to_rgb888())
+    ws.pointer.visible = False
+    # the first of them lights Undo in the bar
+    for tab, edit in (("map", lambda: j.did(j.mapview().put(1, 3, 3))),
+                      ("rules", lambda: j.edit(R.add_rule, j._page(), "press:b")),
+                      ("rules", lambda: j.edit(R.remove_rule, j._page(), 0)),
+                      ("rules", lambda: j.edit(R.add_action, j._page(), 0, "jump"))):
+        L.take(("tab", tab))
+        _run(drv, 12)
+        was = screen()
+        edit()
+        drv.frame(DT)
+        assert screen() == was
+        drv.frame(DT)
+        got = screen()
+        _run(drv, 6)
+        assert got == screen() != was, "nothing of the edit came later"
+
+
 def test_a_strip_scrolled_away_takes_no_tap_over_the_bar(small):
     ws, drv = small
     L, j = _long(ws, drv)
