@@ -1164,7 +1164,7 @@ typedef struct {
     bool (*view)(void *ctx, int w, int h, int *sy, int *vh);
     void (*frame_show)(void *ctx);
     bool (*frame_sized)(void *ctx, const uint8_t *px, const int *g, const uint8_t **kept);
-    int sized_scale;
+    int sized_s16;
 } moy_front_ops_t;                      // moy_play.h's, field for field
 #endif
 

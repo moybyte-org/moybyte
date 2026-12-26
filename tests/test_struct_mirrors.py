@@ -9,6 +9,7 @@ type, named as C names it."""
 
 import importlib
 import os
+import re
 import subprocess
 
 import pytest
@@ -127,3 +128,16 @@ def test_the_mirrors_are_named_by_a_face():
                 if re.search(r"class \w+\((?:\w+\.)?(?:Structure|Union)\)", line):
                     hand.append("%s:%d" % (f, i))
     assert not hand, "hand-written ctypes structures (name them in a face.json's structs): %s" % hand
+
+
+def _front_ops(path):
+    """The fields of `path`'s moy_front_ops_t, comments out, in order."""
+    with open(os.path.join(ROOT, path)) as f:
+        src = re.sub(r"//[^\n]*|/\*.*?\*/", "", f.read(), flags=re.S)
+    body = re.search(r"typedef struct(?: \w+)? \{((?:(?!typedef struct).)*?)\} moy_front_ops_t;", src, re.S).group(1)
+    return [" ".join(d.split()) for d in body.split(";") if d.strip()]
+
+
+def test_the_glass_s_stand_in_for_the_front_s_ops_is_the_kernel_s():
+    """A board without native/moy_play compiles modmoy_glass.c's own copy."""
+    assert _front_ops("native/moy_glass/modmoy_glass.c") == _front_ops("native/moy_play/moy_play.h")

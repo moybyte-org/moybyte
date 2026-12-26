@@ -91,7 +91,7 @@
  Implementation of the HUB driver that only supports the Root Hub with a single port. Therefore, we currently don't
 --- a/components/usb/private_include/moy_usb_keep_lib.h
 +++ b/components/usb/private_include/moy_usb_keep_lib.h
-@@ -0,0 +1,74 @@
+@@ -0,0 +1,78 @@
 +/* Moybyte: the host library's blocks kept across a stop.
 + *
 + * The library frees all it holds at an uninstall and makes it again at the
@@ -104,6 +104,9 @@
 + */
 +#pragma once
 +
++/* One ESP-IDF tree builds every board's image, and only a P4's has the keeper. */
++#include "sdkconfig.h"
++#if CONFIG_IDF_TARGET_ESP32P4
 +#include <stdint.h>
 +#include <stdlib.h>
 +#include "esp_heap_caps.h"
@@ -166,6 +169,7 @@
 +#define xQueueCreate(n, item) moy_usb_keep_queue((n), (item))
 +#define vSemaphoreDelete(s) moy_usb_keep_queue_end(s)
 +#define vQueueDelete(q) moy_usb_keep_queue_end(q)
++#endif
 --- a/components/usb/usbh.c
 +++ b/components/usb/usbh.c
 @@ -19,6 +19,8 @@
