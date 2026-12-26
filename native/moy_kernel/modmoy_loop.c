@@ -44,6 +44,13 @@
 
 #include "moy_devch.h"
 #include "moy_loop.h"
+// The kernel's keeping, weak: the desktop builds link none.
+#if __has_include("moy_boot.h")
+#include "moy_boot.h"
+#else
+bool moy_kernel_light_keep(int level);
+#endif
+#pragma weak moy_kernel_light_keep
 
 MP_REGISTER_ROOT_POINTER(mp_obj_t moy_loop_up[5]);
 // The driver tier hands an upcall's exception back to its harness: kept here
@@ -447,6 +454,9 @@ static MP_DEFINE_CONST_FUN_OBJ_1(loop_lit_obj, loop_lit);
 // the board's light cannot dim; light_top(n) sets it (moy_loop_light_top).
 static mp_obj_t loop_light_top(size_t n_args, const mp_obj_t *a) {
     int v = moy_loop_light_top(n_args > 0 ? mp_obj_get_int(a[0]) : 0);
+    if (n_args > 0 && v > 0 && moy_kernel_light_keep != NULL) {
+        moy_kernel_light_keep(v);       // the next start's first picture's (moy_boot.h)
+    }
     return v < 0 ? mp_const_none : MP_OBJ_NEW_SMALL_INT(v);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(loop_light_top_obj, 0, 1, loop_light_top);

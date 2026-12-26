@@ -6,6 +6,10 @@
 
 #if MOY_KERNEL_SCR
 
+int moy_boot_light(int kept) {
+    return kept >= MOY_LIGHT_LEAST && kept <= 255 ? kept : MOY_LIGHT_DEFAULT;
+}
+
 int moy_boot_logo_render(uint16_t *fb, const moy_rgeom_t *g, const uint16_t *pal) {
     moy_scr_t s;
     memset(&s, 0, sizeof(s));

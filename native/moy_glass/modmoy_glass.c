@@ -721,11 +721,14 @@ static MP_DEFINE_CONST_FUN_OBJ_0(glass_block_view_obj, glass_block_view);
 // -- the panel's backlight -------------------------------------------------------
 //
 // backlight(x=True): the panel entry the recovery floor lights with
-// (MOY_KERNEL_PANEL), on every console -- True, False or a level (moy_light.h).
+// (MOY_KERNEL_PANEL), on every console -- True (Settings' Brightness as the
+// kernel keeps it, moy_boot.h's THE LIGHT), False or a level (moy_light.h).
 
 #ifdef MOY_KERNEL_PANEL
+#include "moy_boot.h"
 static mp_obj_t glass_backlight(size_t n_args, const mp_obj_t *a) {
-    MOY_KERNEL_PANEL(backlight)(n_args < 1 ? MOY_LIGHT_FULL : moy_light_arg(a[0]));
+    MOY_KERNEL_PANEL(backlight)(n_args < 1 || a[0] == mp_const_true ? moy_kernel_light()
+                                : moy_light_arg(a[0]));
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(glass_backlight_obj, 0, 1, glass_backlight);

@@ -324,7 +324,8 @@ static bool w_bl(int argc, char **argv, const char *line) {
     moy_idle_t *d = moy_loop_idle();
     if (on) {
         moy_idle_wake(d);
-        ops->backlight(MOY_IDLE_LIGHT_FULL);
+        int top = moy_loop_light_top(0);
+        ops->backlight(top > 0 ? top : MOY_IDLE_LIGHT_FULL);
     } else {
         moy_idle_blank(d);
         ops->backlight(MOY_IDLE_LIGHT_OFF);

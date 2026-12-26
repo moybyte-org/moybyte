@@ -552,6 +552,17 @@ def test_the_web_screen_keeps_a_port_and_draws_on_the_kept_ground(lib):
 
 # ---- the first light ----------------------------------------------------------
 
+def test_first_light_is_at_the_kept_brightness_and_never_dark(lib):
+    """moy_boot.h's THE LIGHT: every level Settings' Brightness makes comes
+    back as it is, its lowest too; nothing kept, or a value no Brightness
+    makes, is Brightness's own default."""
+    from runtime.settings_model import LEVELS
+    lo, hi, default = LEVELS["brightness"]
+    tops = [255 * (v - lo + 1) // (hi - lo + 1) for v in range(lo, hi + 1)]
+    assert [lib.moy_boot_light(t) for t in tops] == tops and tops[0] > 0
+    for bad in (-1, 0, 1, tops[0] - 1, 256):
+        assert lib.moy_boot_light(bad) == tops[default - lo], bad
+
 @pytest.mark.parametrize("board", sorted(CONSOLES))
 def test_the_kernels_logo_is_the_boot_screens_picture(lib, board):
     """The kernel lights the glass with the logo before any VM (moy_boot.c),

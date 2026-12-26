@@ -10,6 +10,7 @@
 //   moy_kernel.watchdog([reset])   (armed, timeout_ms, max_gap_ms, frames)
 //   moy_kernel.kstop(n)            DEV: n soft resets of the VM, heaps printed
 //   moy_kernel.lit()               ms after the app's start the kernel lit the logo, or None
+//   moy_kernel.light()             (what the panel's light read as it was first lit, and reads now)
 //   moy_kernel.app()               ms after a power-on app_main began (RTC clock), or None
 //   moy_kernel.start()             'boot', or 'return' after a VM stop
 //   moy_kernel.stop()              the loop ends at this frame and the VM stops
@@ -125,6 +126,13 @@ static mp_obj_t mod_lit(void) {
     return ms ? mp_obj_new_int_from_uint(ms) : mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_lit_obj, mod_lit);
+
+static mp_obj_t mod_light(void) {
+    mp_obj_t t[2] = { MP_OBJ_NEW_SMALL_INT(moy_kernel_lit_at()),
+                      MP_OBJ_NEW_SMALL_INT(moy_kernel_light_now()) };
+    return mp_obj_new_tuple(2, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_light_obj, mod_light);
 
 static mp_obj_t mod_app(void) {
     uint32_t ms = moy_kernel_app_ms();
@@ -750,6 +758,7 @@ static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_boot_ok), MP_ROM_PTR(&mod_boot_ok_obj) },
     { MP_ROM_QSTR(MP_QSTR_kstop), MP_ROM_PTR(&mod_kstop_obj) },
     { MP_ROM_QSTR(MP_QSTR_lit), MP_ROM_PTR(&mod_lit_obj) },
+    { MP_ROM_QSTR(MP_QSTR_light), MP_ROM_PTR(&mod_light_obj) },
     { MP_ROM_QSTR(MP_QSTR_app), MP_ROM_PTR(&mod_app_obj) },
     { MP_ROM_QSTR(MP_QSTR_splash), MP_ROM_PTR(&mod_splash_obj) },
     { MP_ROM_QSTR(MP_QSTR_start), MP_ROM_PTR(&mod_start_obj) },

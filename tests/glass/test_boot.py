@@ -139,6 +139,27 @@ def the_kernel_lit_the_logo(board):
     return ms
 
 
+def the_first_picture_is_lit_at_the_kept_brightness(board):
+    """The kernel keeps Settings' Brightness for the next start
+    (native/moy_kernel/moy_boot.h, THE LIGHT): after a restart the panel's
+    light read, as it was first lit and before any VM, what the console had
+    set it to. Its own level goes back after."""
+    def set_level(v):
+        board.pyexec("ws.settings_layer.set_level('brightness', %d)" % v, strict=True)
+        board.drain(0.5)
+        return board.pyval("__import__('moy_kernel').light()", strict=True)[1]
+    had = board.pyval("ws.settings_layer.level('brightness')[0]", strict=True)
+    try:
+        other, want = set_level(3), set_level(1)
+        assert 0 < want < other, (want, other)
+        glass.reboot(board)
+        first, _now = board.pyval("__import__('moy_kernel').light()", strict=True)
+        print("\nfirst lit at %s, the console's %s" % (first, want))
+        assert first == want
+    finally:
+        set_level(had)
+
+
 def board_words_are_the_kernels(board):
     """`heapcaps`, `mem` and `hush` are the kernel's words (moy_loop_board.c):
     with every console word but `py` answering `REMOTE console <line>` for the
@@ -203,6 +224,11 @@ def the_frame_is_the_kernels(board):
 @needs("console")
 def test_the_kernel_lit_the_logo_before_any_vm(board):
     the_kernel_lit_the_logo(board)
+
+
+@needs("console", "brightness")
+def test_a_start_lights_the_first_picture_at_the_kept_brightness(board):
+    the_first_picture_is_lit_at_the_kept_brightness(board)
 
 
 @needs("console")
