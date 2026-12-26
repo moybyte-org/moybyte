@@ -690,8 +690,12 @@ def _read_json(path):
     try:
         with open(path) as f:
             return json.load(f)
-    except (OSError, ValueError):
+    except ValueError:
         return None
+    except OSError as exc:
+        if exc.args and exc.args[0] == 2:   # ENOENT; another error is no empty file
+            return None
+        raise
 
 
 def _write_json(path, doc):

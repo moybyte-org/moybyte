@@ -56,6 +56,7 @@
 #endif
 
 // The errno values the store returns itself.
+#define MOY_ENOENT 2
 #define MOY_EIO 5
 #define MOY_EBADF 9
 #define MOY_ENOMEM 12

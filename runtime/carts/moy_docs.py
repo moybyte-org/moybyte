@@ -20,8 +20,21 @@ from moy_fs import (_exists, _mkdir, _read, _read_bak, _read_recover, _remove, _
                     _save_busy, _save_failed, _save_file, _save_wait, _write_atomic, _write_atomic_steps)
 
 
-def _load_store_json(path, pick):
-    """A system JSON store's value, or None when nothing usable is on disk.
+ENOENT = 2
+
+
+def missing(exc):
+    """True for the one read error that says nothing was ever saved. Any
+    other (a card's error, no memory for the open) says nothing of the file,
+    and a caller that takes it for an empty one saves its change over all of
+    it: whoever reads a store to write it back lets such an error out."""
+    return bool(exc.args) and exc.args[0] == ENOENT
+
+
+def _load_store_json(path, pick, strict=False):
+    """A system JSON store's value, or None when nothing usable is on disk;
+    with `strict`, for a caller that will write it back, a file that is there
+    and will not read raises its OSError (`missing`).
 
     `pick(parsed)` pulls the value out of the parsed document and returns None for
     "this isn't one", so MISSING, unparseable and wrong-shape all fall through to
@@ -40,15 +53,19 @@ def _load_store_json(path, pick):
         except (ValueError, TypeError, AttributeError):
             return None
 
+    failed = None
     try:
         got = _pick(_read(path))
-    except OSError:
+    except OSError as exc:
         got = None
+        failed = None if missing(exc) else exc
     if got is not None:
         return got
     text = _read_bak(path)
     got = _pick(text)
     if got is None:
+        if strict and failed is not None:
+            raise failed
         return None
     try:
         _write(path, text)            # heal: republish the last known-good copy
@@ -89,12 +106,13 @@ def _wifi_networks(data):
     return out
 
 
-def load_wifi(root=CARTS_DIR):
+def load_wifi(root=CARTS_DIR, strict=False):
     """Read the known-networks list: [{"ssid": str, "password": str}, ...].
     Returns [] only when nothing usable has ever been saved: a corrupt store must
     never crash the boot autoconnect, and must not be reported as an empty one
-    either -- see _load_store_json."""
-    return _load_store_json(wifi_store_path(root), _wifi_networks) or []
+    either -- see _load_store_json. `strict` for a caller that saves the list
+    back changed."""
+    return _load_store_json(wifi_store_path(root), _wifi_networks, strict) or []
 
 
 def save_wifi(networks, root=CARTS_DIR):
@@ -119,7 +137,7 @@ def remember_wifi(ssid, password, root=CARTS_DIR):
     second is what the panel's known-network reconnect and every boot autoconnect
     do, and each rewrite is another _write_atomic crash window."""
     ssid = str(ssid)
-    nets = load_wifi(root)
+    nets = load_wifi(root, True)
     if not ssid:
         return nets
     password = str(password or "")
@@ -137,7 +155,7 @@ def forget_wifi(ssid, root=CARTS_DIR):
     there writes NOTHING -- a full atomic rewrite, and its crash window, for a
     no-op."""
     ssid = str(ssid)
-    nets = load_wifi(root)
+    nets = load_wifi(root, True)
     kept = [n for n in nets if n["ssid"] != ssid]
     if len(kept) != len(nets):
         save_wifi(kept, root)

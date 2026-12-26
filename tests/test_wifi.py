@@ -4,6 +4,7 @@ reaches the internet through `moybyte.http`. Setting a network up is Settings'
 WIFI panel, the one wifi implementation (docs/theme_and_shell_2026-11.md §8.6).
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -1194,3 +1195,29 @@ def test_a_settings_dead_end_keeps_its_cause_whole_and_says_the_retry(tmp_path):
     w.verdict = False
     sl._wifi_tick()
     assert sl.wifi_msg == "Couldn't connect. Pick it to try again."
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file")
+def test_the_saved_networks_outlive_a_read_that_fails(tmp_path):
+    """A read that fails (a card's error, no memory for the open), of the
+    list and of its backup, is no empty list: a join or a forget meanwhile
+    raises instead of saving its one change over every network."""
+    from runtime import moy_carts
+
+    carts = _two_saved(tmp_path)
+    store = moy_carts.wifi_store_path(carts)
+    before = open(store).read()
+    kept = [p for p in Path(store).parent.iterdir() if "wifi.json" in p.name]
+    for p in kept:
+        p.chmod(0)
+    try:
+        assert moy_carts.load_wifi(carts) == [], "the boot's join goes on without"
+        with pytest.raises(OSError):
+            moy_carts.remember_wifi("Guest", "guestpw", carts)
+        with pytest.raises(OSError):
+            moy_carts.forget_wifi("Home", carts)
+    finally:
+        for p in kept:
+            p.chmod(0o600)
+    assert open(store).read() == before
+    assert len(moy_carts.remember_wifi("Guest", "guestpw", carts)) == 3
