@@ -110,9 +110,13 @@ def test_an_image_for_another_chip_is_not_written(desk, tmp_path):
     assert fl.main(["p4x_eye", "flash"]) == 1 and writes(ran) == []
 
 
-def test_the_pages_give_every_step_by_its_command():
+def test_the_shared_page_gives_every_step_and_each_board_s_page_leads_there():
+    pages = ROOT / "experiments"
+    shared = (pages / "first_light" / "README.md").read_text()
+    for step in fl.STEPS:
+        assert "experiments/first_light/first_light.py $BOARD %s\n" % step in shared, step
+    assert "experiments/first_light/build.sh $BOARD\n" in shared
     for name in fl.BOARDS:
-        page = (ROOT / "experiments" / name / "README.md").read_text()
-        for step in fl.STEPS:
-            assert "experiments/first_light/first_light.py %s %s\n" % (name, step) in page, (name, step)
-        assert "experiments/first_light/build.sh %s\n" % name in page
+        page = (pages / name / "README.md").read_text()
+        assert "`BOARD=%s`" % name in page and "../first_light/README.md#the-steps" in page, name
+        assert "`%s`" % name in shared, name
