@@ -5,6 +5,7 @@
 #define INSTALLER_H
 
 #include "moy_kmem.h"
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -23,8 +24,12 @@ int card_find(const char *stem, char *manifest, size_t cap, size_t *mn, uint32_t
 uint32_t card_tag(void);
 int card_read(uint32_t off, uint8_t *buf, size_t n);
 // The staged pair installed: update/cur.* (the image before) become update/old.*,
-// update/new.* become update/cur.*.
-void card_consume(void);
+// update/new.* become update/cur.*. `previous`: update/old.* was, and becomes
+// update/cur.* (moy_install.h, THE CARD'S PAIRS).
+void card_consume(bool previous);
+// update/cur.* is an image that failed: its manifest goes, and with it the
+// name (moy_install_consume).
+void card_disown(void);
 // The card let go: the next card_find brings it up again (a card swapped
 // meanwhile included).
 void card_down(void);

@@ -176,6 +176,44 @@ int moy_install_restore(int settled, uint32_t old_tag, uint32_t restored) {
     return settled == MOY_SETTLE_WAIT && old_tag != 0u && old_tag != restored;
 }
 
+static void move(const moy_inst_card_t *o, const char *from, const char *to) {
+    if (!o->has(o->ctx, from)) {
+        return;
+    }
+    if (o->has(o->ctx, to)) {
+        o->drop(o->ctx, to);
+    }
+    if (o->rename(o->ctx, from, to) != 0) {
+        o->drop(o->ctx, from);
+    }
+}
+
+void moy_install_consume(const moy_inst_card_t *o) {
+    if (!o->has(o->ctx, "new.json")) {
+        return;                         // moved already: its last name goes last
+    }
+    if (o->has(o->ctx, "cur.json")) {
+        move(o, "cur.bin", "old.bin");
+        move(o, "cur.json", "old.json");
+    }
+    move(o, "new.bin", "cur.bin");
+    move(o, "new.json", "cur.json");
+}
+
+void moy_install_restored(const moy_inst_card_t *o) {
+    static const char *const cur[] = {"cur.json", "cur.bin"}, *const old[] = {"old.json", "old.bin"};
+    for (int i = 0; i < 2; i++) {
+        if (o->has(o->ctx, cur[i]) && o->drop(o->ctx, cur[i]) != 0) {
+            return;
+        }
+    }
+    for (int i = 0; i < 2; i++) {
+        if (o->rename(o->ctx, old[i], cur[i]) != 0) {
+            return;
+        }
+    }
+}
+
 static int str_of(const char *v, const char *ve, char *out, size_t cap) {
     if (moy_json_kind(v, ve) != MOY_JSON_STR || moy_json_strlen(v, ve) >= cap
         || moy_json_strlen(v, ve) == 0) {

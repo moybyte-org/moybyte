@@ -18,6 +18,7 @@
 
 #include "installer.h"
 #include "moy_boot.h"
+#include "moy_install.h"
 #include "moy_sd.h"
 
 #define SECTOR 512
@@ -219,27 +220,43 @@ int card_read(uint32_t off, uint8_t *buf, size_t n) {
     return 0;
 }
 
-// One pair renamed over another: `to`'s files gone first.
-static void pair_move(const char *from, const char *to) {
-    static const char *const ext[] = {".bin", ".json"};
-    for (int i = 0; i < 2; i++) {
-        char a[40], b[40], na[16], nb[16];
-        snprintf(na, sizeof(na), "%s%s", from, ext[i]);
-        snprintf(nb, sizeof(nb), "%s%s", to, ext[i]);
-        path(a, sizeof(a), na);
-        path(b, sizeof(b), nb);
-        f_unlink(b);
-        if (f_rename(a, b) != FR_OK) {
-            f_unlink(a);
-        }
-    }
+// The update folder, as moy_install_consume asks for it.
+static int c_has(void *ctx, const char *name) {
+    (void)ctx;
+    char p[40];
+    FILINFO i;
+    path(p, sizeof(p), name);
+    return f_stat(p, &i) == FR_OK;
 }
 
-void card_consume(void) {
+static int c_drop(void *ctx, const char *name) {
+    (void)ctx;
+    char p[40];
+    path(p, sizeof(p), name);
+    return f_unlink(p) == FR_OK ? 0 : -1;
+}
+
+static int c_rename(void *ctx, const char *from, const char *to) {
+    (void)ctx;
+    char a[40], b[40];
+    path(a, sizeof(a), from);
+    path(b, sizeof(b), to);
+    return f_rename(a, b) == FR_OK ? 0 : -1;
+}
+
+void card_consume(bool previous) {
+    static const moy_inst_card_t ops = {.has = c_has, .drop = c_drop, .rename = c_rename};
     if (s_open) {
         f_close(&s_bin);
         s_open = false;
     }
-    pair_move("cur", "old");
-    pair_move("new", "cur");
+    if (previous) {
+        moy_install_restored(&ops);
+    } else {
+        moy_install_consume(&ops);
+    }
+}
+
+void card_disown(void) {
+    c_drop(NULL, "cur.json");
 }

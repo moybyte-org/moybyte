@@ -7,9 +7,10 @@ each a `.bin` and its signed `.json` in `update/`:
     cur    the one that runs
     old    the one before it: what the installer writes back when cur fails
 
-An install renames cur to old and new to cur. When the installer writes `old`
-back it renames nothing, so the image that failed is still called `cur`, and
-the next update would keep it as the one to go back to. The boot that finds
+An install renames cur to old and new to cur, and an installer that wrote `old`
+back names it cur. One built before that renames nothing there, so the image
+that failed is still called `cur`, and the next update would keep it as the one
+to go back to. The boot that finds
 the update went back (moy_ota_health.py, boot_check) therefore finds the
 running image's copy by what it holds and names it `cur` (`tidy`).
 
