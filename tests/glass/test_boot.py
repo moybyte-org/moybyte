@@ -195,15 +195,15 @@ def a_card_that_keeps_the_bus_ends_the_animation(board):
     seconds (`moy_kernel.test('turn')`) ends the animation, whose task gives
     the glass over, and the desk comes with every cart."""
     kept = board.pyval("__import__('moy_kernel').boot_anim()", strict=True)
-    carts = board.pyval("len(ws.carts.synced() or ())", strict=True)
+    carts = board.pyval("len(ws.carts.all)", strict=True)
     try:
         board.pyexec("__import__('moy_kernel').boot_anim(True)", strict=True)
         glass.reboot(board, "__import__('moy_kernel').test('turn')")
         board.drain(1.0)
         anim = board.state(keys=("start",))["start"]["anim"]
         assert anim is not None and anim["done"], anim
-        assert 2000 <= anim["played_ms"] < 3800, anim       # its whole length is 3800
-        assert board.pyval("len(ws.carts.synced() or ())", strict=True) == carts
+        assert anim["played_ms"] < 3000, anim       # its whole length is 3800
+        assert board.pyval("len(ws.carts.all)", strict=True) == carts
     finally:
         board.pyexec("__import__('moy_kernel').boot_anim(%r)" % bool(kept), strict=True)
 
