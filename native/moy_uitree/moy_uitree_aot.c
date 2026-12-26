@@ -22,8 +22,9 @@ typedef struct {
 #define NFLD(t) ((int)(sizeof(t) / sizeof((t)[0])))
 
 // A slot's declaration. The rest of a slot (ver, i, f, doc, s, sn, scap, nrows,
-// cells, at, cells_n, sync, sync_set, in_gen, absent, opt) is the visit's or build_end's,
-// opt the lowering's checks' alone (a compiled page was checked as it lowered);
+// cells, at, cells_n, sync, sync_set, in_gen, absent, opt, unseen) is the visit's or build_end's,
+// opt the lowering's checks' alone (a compiled page was checked as it lowered),
+// unseen the load's, from the secret fields among its nodes;
 // mf is its own record (`f_fields`), after a byte saying whether it is there.
 static const uit_fld_t f_slot[] = {
     FLD(uit_slot_t, name), FLD(uit_slot_t, type), FLD(uit_slot_t, nf), FLD(uit_slot_t, key),
@@ -409,6 +410,11 @@ int uit_load(uit_t *e, const char *blob, size_t n, const char *page_id, const ch
         e->pool.n = 0;
         uit_buf_put(&e->pool, "", 0);
         return uit_fail(e, UIT_E_BLOB, UIT_MSG("a compiled page whose sections do not read", "blob sections"));
+    }
+    for (int i = 0; i < e->nnodes; i++) {
+        const uit_node_t *N = &e->nodes[i];
+        if (N->kind == UIT_FIELD && (N->lit & NL_SECRET) && N->slot >= 0 && N->slot < e->nslots)
+            e->slots[N->slot].unseen = 1;
     }
     return uit_build_end(e);
 }

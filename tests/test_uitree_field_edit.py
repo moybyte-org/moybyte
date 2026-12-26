@@ -137,3 +137,49 @@ def test_a_name_field_refuses_what_a_name_cannot_hold_as_it_is_typed(tmp_path, r
     ws, drv = _open(tmp_path, "Open App", LUA_NAME if runtime == "lua" else PY_NAME, runtime)
     _type(drv, "-_My Th!eme?")
     assert _name(ws) == "my-theme"
+
+
+LUA_SECRET = """
+ui.app("Open App", { icon = "calc" })
+S = ui.state { name = "" }
+ui.action("save", "Save", function() S.name = S.name .. "zz9"; S.name = "" end)
+ui.page("search", function()
+  ui.field("name", { label = "Key", max = 40, edit = "open", secret = true, on = "save" })
+end, { title = "Search" })
+"""
+
+PY_SECRET = """
+s = ui.state(name="")
+ui.app("Open App", icon="calc")
+
+
+def _save():
+    s.name = s.name + "zz9"
+    s.name = ""
+
+
+ui.action("save", "Save", _save)
+
+
+def build():
+    with ui.page("Search"):
+        ui.field("Key", "name", max=40, edit="open", secret=True, on="save")
+"""
+
+
+@pytest.mark.parametrize("runtime", ["lua", "python"])
+def test_what_a_secret_field_holds_is_in_no_trace(tmp_path, runtime):
+    """Not as it is typed, not as a handler writes the state, not in a dump."""
+    from runtime.host import moy_log
+    seq = moy_log.next()
+    ws, drv = _open(tmp_path, "Open App", LUA_SECRET if runtime == "lua" else PY_SECRET, runtime)
+    _type(drv, "qx7")
+    assert "qx7" not in _dump(ws) and "***" in _dump(ws)
+    drv.type_char(13)
+    for _ in range(3):
+        drv.frame(DT)
+    said = "\n".join(str(r[4]) for r in moy_log.read(seq, 100000))
+    if runtime == "python":
+        said += "\n".join(ws.run.player.tree.engine.trace)
+    assert "(in save)" in said and "******" in said
+    assert "qx7" not in said and "zz9" not in said and "'q'" not in said

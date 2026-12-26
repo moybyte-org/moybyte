@@ -159,6 +159,19 @@ def test_a_blob_of_another_format_or_layout_is_refused_by_name(compiled):
     assert r == -7 and "another page" in why, why
 
 
+def test_a_loaded_page_s_secret_field_is_starred(compiled):
+    eng, blob = _engine("password_ui.build", compiled)
+    x = uitree_c._New()
+    try:
+        assert x.load(blob, eng._page_id(), uitree_aot.VARIANT) == 0, x.error()
+        for slot in range(len(eng.s._t)):
+            x.set_text(slot, "abcd")
+        fields = [ln for ln in x.dump().splitlines() if " field " in ln]
+        assert len(fields) == 2 and all("'****'" in ln and "abcd" not in ln for ln in fields), fields
+    finally:
+        x.free()
+
+
 def test_a_refused_blob_builds_the_page_on_the_device(compiled, monkeypatch, capsys):
     import moy_uitree
     other = bytearray(compiled.pages["settings_rows.rows_page"])

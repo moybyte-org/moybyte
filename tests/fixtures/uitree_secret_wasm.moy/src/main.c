@@ -1,5 +1,5 @@
 // A compiled app whose page holds a secret field (tests/test_uitree_wasm.py):
-// what is typed into it is drawn and traced as `*`s, as a Python or Lua
+// what is typed into it is drawn and traced as `*`s, a handler's own write too, as a Python or Lua
 // app's (ut_p_secret, the contract's `secret` prop).
 #include "moybyte/uitree.h"
 
@@ -7,15 +7,19 @@
 
 static int32_t s_pw;
 
+static void save(int32_t row) { ut_set_text(s_pw, ""); }
+
 static void page(void) {
     ut_page("login", "Login") {
         ut_field("pw", "Password");
         ut_p_secret(1);
+        ut_button("save", NULL);
     }
 }
 
 EXPORT(_init) void _init(void) {
     s_pw = ut_text("pw", "");
+    ut_action("save", "Save", save);
     ut_open(page);
 }
 
