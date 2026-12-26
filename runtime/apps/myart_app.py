@@ -31,7 +31,7 @@ from layout_base import bar_rows, content_of, ground_round
 from artwork import picture_size
 from picture_copies import GAME_W, GAME_H
 from picture_copies import PictureCopies
-from drawing_pages import GamePage, shown, dot, dots
+from drawing_pages import GamePage, shown, dot
 from ticks import _ticks_ms, _ticks_diff
 import intents as _intents
 
@@ -232,8 +232,8 @@ def build():
             with ui.menu("{menu_title}"):
                 ui.item("open_it", label="Open in Paint\tEnter", icon="paint")
                 ui.item("wallpaper", label="Use as wallpaper\tW")
-                ui.item("game", label="Put in a game" + dots() + "\tG")
-                ui.item("rename_ask", label="Rename" + dots() + "\tR")
+                ui.item("game", label="Put in a game…\tG")
+                ui.item("rename_ask", label="Rename…\tR")
                 ui.item("dup", label="Duplicate\tCtrl D")
             with ui.menu(""):
                 ui.item("trash", label="Move to Trash\tDel", kind="danger")
