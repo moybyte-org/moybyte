@@ -263,11 +263,17 @@ bool moy_fold_arm_frame(const uint8_t *frame, size_t frame_len, int fmt,
 // False with no live arm.
 bool moy_fold_keep(const uint16_t *around, int fb_w, bool changed);
 
-// THE STICK. A stick the touch pad holds on top of the game (moy_ring.h,
-// moy_tpad_ring) is latched by each arm and drawn over its rows as each band
-// is resolved, so no frame holds it and the next one is rid of it. Where it
-// reaches past the game, a turned panel's window grows by it and by the last
-// flush's (moy_fold_window), and a straight one ships whole.
+// THE STICK. The touch pad's outlines on top of the game (moy_ring.h,
+// moy_tpad_ring) are latched by each arm and drawn over its rows as each band
+// is resolved, so no frame holds them and the next one is rid of them. Where
+// they reach past the game, a turned panel's window grows by them and by the
+// last flush's (moy_fold_window), and a straight one ships whole.
+//
+// A flush the fold does not take (a game that draws in the panel's own
+// frame, on a glass it fills) latches them as its window is decided, and its
+// queue_band draws them over each band it copied: `rows` rows from `y`,
+// `dst_w` pixels each.
+void moy_fold_over(uint8_t *slot, int dst_w, int y, int rows);
 
 // VM side. THE BEZEL: the colour every pixel outside the game takes (`wire`,
 // in the panel's byte order) -- the theme's desktop the WM names (wm.bezel),

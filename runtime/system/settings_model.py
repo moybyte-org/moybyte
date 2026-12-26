@@ -65,9 +65,8 @@ def _gate_crisp_scale(ws):
 
 
 def _gate_pad_top(ws):
-    """TOUCH CONTROLS where a finger plays and the glass leaves a game a
-    border for them; a glass a game fills has no beside."""
-    return ws.tpad.available() and ws.sys_canvas is not ws.run.canvas
+    """TOUCH CONTROLS where a finger plays."""
+    return ws.tpad.available()
 
 
 def _gate_usb_pad(ws):

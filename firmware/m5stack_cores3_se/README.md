@@ -34,6 +34,7 @@ operations, the light), [M5Unified](https://github.com/m5stack/M5Unified)
 | microSD | SPI2, CS 4; its MISO is the panel's D/C pad, turned to the card's input for a card session (`native/moy_lcd`, M5GFX's `Panel_M5StackCoreS3::cs_control`) | M5Unified, M5GFX |
 | internal I2C | SDA 12, SCL 11, 400 kHz: AXP2101 0x34, AW9523 0x58, FT6336U 0x38, AW88298 0x36, ES7210 0x40, BM8563 0x51, the Gamepad3 0x08 | M5Unified, M5Faces |
 | touch | FT6336U at 0x38, read every pass (its INT reaches GPIO 21 only through the AW9523) | M5Unified |
+| touch controls | outlines over the game, which fills the glass (`pad_top`, `runtime/shell/touch_pad.py`'s ON TOP), while touch plays and no pad has been pressed | Settings' Touch controls turns them off |
 | speaker | AW88298 over I2S: BCK 34, WS 33, DOUT 13, MCLK 0; AW9523 P0 bit 2 its enable | M5Unified `Speaker_Class` |
 | microphone | ES7210 over the speaker's I2S, DIN 14 | M5Unified `Mic_Class` |
 | clock | BM8563 at 0x51, UTC, its VL bit the "lost" flag | M5Unified `RTC8563_Class` |

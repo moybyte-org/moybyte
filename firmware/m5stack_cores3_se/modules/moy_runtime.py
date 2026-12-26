@@ -76,6 +76,6 @@ def run_desktop(fps_cap=60):
                       keyboard=None, ble_keyboard=pads.ble_keyboard,
                       load_carts=store.load, with_sd=store.session,
                       before_slim=_before_slim,
-                      input_kinds=INPUT_KINDS, fps_cap=fps_cap)
+                      input_kinds=INPUT_KINDS, fps_cap=fps_cap, pad_top=True)
     d.ws.battery = PmicBattery(moy_cores3.pmic)
     return d.run(kick_at_tail=True)

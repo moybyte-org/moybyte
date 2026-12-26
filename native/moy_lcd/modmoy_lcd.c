@@ -935,6 +935,7 @@ static esp_err_t moy_lcd_queue_band(uint8_t *slot, const uint8_t *src, int k,
         moy_fold_band(slot, MOY_LCD_W, y, rows);
     } else {
         memcpy(slot, src + (size_t)y * MOY_LCD_ROW_BYTES, nbytes);
+        moy_fold_over(slot, MOY_LCD_W, y, rows);
     }
     return esp_lcd_panel_io_tx_color(s_io, (k == 0) ? CMD_RAMWR : -1,
                                      slot, nbytes);

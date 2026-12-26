@@ -22,6 +22,9 @@ static const uint8_t DIRS[4][2] = {
     { MOY_TPAD_UP, BTN_UP }, { MOY_TPAD_DOWN, BTN_DOWN },
 };
 
+// The outlines on top (moy_ring.h's parts): the stick's, and A's, B's and pause's.
+#define STICK ((1 << MOY_RING_RING) | (1 << MOY_RING_KNOB))
+#define MARKS ((1 << MOY_RING_A) | (1 << MOY_RING_B) | (1 << MOY_RING_PAUSE))
 #define FACES_BASE ((1u << MOY_TPAD_F_PILL) - 1u)
 #define NOT_OWED 255u
 #define RINGS 3                         // the buffers a compositor keeps, at most
@@ -36,8 +39,9 @@ static struct {
     moy_tpad_hold_t h;                  // the front's holds (touch_pad.py's grab, _sec, ...)
     uint8_t paints[MOY_TPAD_CONTROLS];  // presents since the control changed
     int16_t at[RINGS][2];               // the ring's centre in the last presents that drew it
-    uint16_t pen[3];                    // the stick on top: its line, light and dark
-    bool laid;                          // ...held in the console's frame, and where
+    uint16_t pen[4];                    // the outlines on top: their line, light, dark and hot
+    int16_t laid;                       // ...in the console's frame: which, which held,
+    int16_t lit;                        // and where the stick's are
     int16_t lay[4];
 } P;
 
@@ -64,8 +68,11 @@ static const int16_t *pill_at(int i) {
     return &P.g[MOY_TPAD_G_PILL + 3 * i];
 }
 
-// The faces a full pad needs: the stick's, A's, B's and each standing pill's two.
+// The faces a full pad beside a game needs: the stick's, A's, B's and each standing pill's two.
 static uint32_t faces_wanted(void) {
+    if (P.g[MOY_TPAD_G_OVER]) {
+        return 0;                       // the compositor's outlines alone
+    }
     uint32_t m = FACES_BASE;
     for (int i = 0; i < MOY_TPAD_PILLS; i++) {
         if (pill_on(i)) {
@@ -162,8 +169,8 @@ int moy_tpad_geo(const uint8_t *geo, size_t n) {
     P.faced = 0;
     P.armed = false;
     hold_clear();
-    if (!P.g[MOY_TPAD_G_FITS] || !P.g[MOY_TPAD_G_FULL]) {
-        // No faces to draw (pause alone, or no pad): their block goes, made
+    if (!P.g[MOY_TPAD_G_FITS] || !P.g[MOY_TPAD_G_FULL] || P.g[MOY_TPAD_G_OVER]) {
+        // No faces to draw (pause alone, outlines alone, or no pad): their block goes, made
         // again at the next geometry that shows the stick, A and B.
         moy_kfree(P.block);
         P.block = NULL;
@@ -299,14 +306,16 @@ static uint16_t *in_buf(int f, uint8_t *buf, size_t n, int stride, int dx, int d
     return (uint16_t *)(void *)buf + (size_t)y * (size_t)stride + (size_t)x;
 }
 
-void moy_tpad_pen(int w, int light, int dark) {
+void moy_tpad_pen(int w, int light, int dark, int hot) {
     P.pen[0] = (uint16_t)w;
     P.pen[1] = (uint16_t)light;
     P.pen[2] = (uint16_t)dark;
+    P.pen[3] = (uint16_t)hot;
 }
 
-void moy_tpad_lay(int on, int x, int y, int kx, int ky) {
-    P.laid = on != 0;
+void moy_tpad_lay(int parts, int lit, int x, int y, int kx, int ky) {
+    P.laid = (int16_t)parts;
+    P.lit = (int16_t)lit;
     P.lay[0] = (int16_t)x;
     P.lay[1] = (int16_t)y;
     P.lay[2] = (int16_t)kx;
@@ -318,21 +327,36 @@ bool moy_tpad_ring(moy_ring_t *o) {
     if (!g[MOY_TPAD_G_TOP] || !g[MOY_TPAD_G_FITS] || !g[MOY_TPAD_G_FULL]) {
         return false;
     }
-    int16_t at[4];
+    int16_t at[4] = {0, 0, 0, 0};
+    int parts = P.laid, hot = P.lit;
     if (P.armed) {
-        if (!lit(MOY_TPAD_STICK)) {
-            return false;
+        parts = g[MOY_TPAD_G_OVER] ? MARKS : 0;
+        hot = (lit(MOY_TPAD_A) ? 1 << MOY_RING_A : 0) | (lit(MOY_TPAD_B) ? 1 << MOY_RING_B : 0);
+        if (lit(MOY_TPAD_STICK)) {
+            parts |= STICK;
+            ring_at(P.h.ox, P.h.oy, at);
+            at[2] = (int16_t)P.h.kx;
+            at[3] = (int16_t)P.h.ky;
         }
-        ring_at(P.h.ox, P.h.oy, at);
-        at[2] = (int16_t)P.h.kx;
-        at[3] = (int16_t)P.h.ky;
-    } else if (P.laid) {
-        memcpy(at, P.lay, sizeof(at));
     } else {
+        memcpy(at, P.lay, sizeof(at));
+    }
+    if (parts == 0) {
         return false;
     }
-    *o = (moy_ring_t){at[0], at[1], at[2], at[3], g[MOY_TPAD_G_RING], g[MOY_TPAD_G_KNOB],
-                      (int16_t)P.pen[0], P.pen[1], P.pen[2]};
+    int r = g[MOY_TPAD_G_AS] / 2, ps = g[MOY_TPAD_G_PS], pw = ps * 2 / 7, ph = ps / 3;
+    *o = (moy_ring_t){
+        .parts = (uint8_t)parts, .lit = (uint8_t)hot,
+        .x = at[0], .y = at[1], .kx = at[2], .ky = at[3],
+        .r = g[MOY_TPAD_G_RING], .k = g[MOY_TPAD_G_KNOB], .w = (int16_t)P.pen[0],
+        .ax = (int16_t)(g[MOY_TPAD_G_AX] + r), .ay = (int16_t)(g[MOY_TPAD_G_AY] + r),
+        .bx = (int16_t)(g[MOY_TPAD_G_BX] + r), .by = (int16_t)(g[MOY_TPAD_G_BY] + r),
+        .br = (int16_t)(r - 1),
+        .px = (int16_t)(g[MOY_TPAD_G_PX] + ps - pw - pw / 4),   // at its square's right
+        .py = (int16_t)(g[MOY_TPAD_G_PY] + (ps - ph) / 2),
+        .pw = (int16_t)pw, .ph = (int16_t)ph,
+        .light = P.pen[1], .dark = P.pen[2], .hot = P.pen[3],
+    };
     return true;
 }
 
@@ -342,8 +366,8 @@ int moy_tpad_over(uint8_t *buf, size_t n, int stride) {
         return 0;
     }
     int rows = (int)(n / 2u / (size_t)stride), b[4];
-    moy_ring_box(&g, b);
     for (int part = 0; part < MOY_RING_PARTS; part++) {
+        moy_ring_part(&g, part, b);
         for (int y = b[1] < 0 ? 0 : b[1]; y < b[1] + b[3] && y < rows; y++) {
             uint16_t *row = (uint16_t *)(void *)buf + (size_t)y * (size_t)stride;
             moy_ring_run_t o[MOY_RING_RUNS];
@@ -670,7 +694,7 @@ static bool paint_one(uint16_t *fb, int stride, int rows, int c, int16_t *o) {
 }
 
 int moy_tpad_paint(uint16_t *fb, int stride, int rows, int nbufs, int16_t *out) {
-    if (!P.armed || fb == NULL) {
+    if (!P.armed || fb == NULL || P.g[MOY_TPAD_G_OVER]) {
         return 0;
     }
     int n = 0;

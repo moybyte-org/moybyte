@@ -172,6 +172,7 @@ LIGHT, DARK = 0x7BDE, 0x4321
 @pytest.fixture
 def stick(plane):
     plane.ring_on = True
+    plane.ring.parts = 3                        # the ring and the knob
     plane.ring.x, plane.ring.y, plane.ring.kx, plane.ring.ky = 18, 14, 5, 0
     plane.ring.r, plane.ring.k, plane.ring.w = 10, 5, 1
     plane.ring.light, plane.ring.dark = LIGHT, DARK
@@ -202,6 +203,24 @@ def test_the_stick_moves_and_is_cut_at_the_edge(lib, stick, at, angle):
     assert drawn and {fb[i] for i in drawn} == {LIGHT, DARK}
     stick.ring_on = False
     lib.moy_cursor_stamp(C.byref(stick), 0, fb, angle, 0, 0, False)
+    assert list(fb) == before
+
+
+def test_a_whole_pad_s_outlines_go_back_and_a_held_one_is_hot(lib, stick):
+    fb = ground()
+    before = list(fb)
+    r = stick.ring
+    r.parts, r.lit, r.hot = 31, 4, 0x5555
+    r.ax, r.ay, r.bx, r.by, r.br = 26, 16, 26, 42, 13       # B but for its top off the glass
+    r.px, r.py, r.pw, r.ph = 2, 2, 9, 6
+    lib.moy_cursor_stamp(C.byref(stick), 0, fb, 0, 20, 12, True)
+    assert fb[16 * LW + 14] == 0x5555, "A is held"
+    assert [fb[4 * LW + x] for x in (2, 3, 4)] == [DARK, LIGHT, DARK]       # pause's left bar
+    assert fb[4 * LW + 6] == before[4 * LW + 6], "open between the bars"
+    for i in range(3):                          # it moves, and leaves nothing
+        r.kx = i - 2
+        lib.moy_cursor_stamp(C.byref(stick), 0, fb, 0, 20, 12, True)
+    lib.moy_cursor_put_back(C.byref(stick), 0, fb, 0)
     assert list(fb) == before
 
 
@@ -286,19 +305,19 @@ geo = array('h', [0] * moy_input.TPAD_GEO)            # moy_tpad.h's words
 for i, v in ((0, 1), (1, 1), (7, 14), (8, 12), (9, 9), (10, 4), (22, 1)):
     geo[i] = v                                        # fits, full, centre, ring, knob, on top
 moy_input.tpad_geo(geo)
-moy_input.tpad_pen(1, 0x7bde, 0x4321)
+moy_input.tpad_pen(1, 0x7bde, 0x4321, 0)
 def play(on):                                         # a console frame: the game, then the show
     comp.present_pending()
     fb = comp.framebuffer()
     clean = bytes(fb) == b'\x08\x84' * (W * H)
     fb[:] = b'\x08\x84' * (W * H)
-    moy_input.tpad_lay(on, 14, 12, 3, 0)
+    moy_input.tpad_lay(3 * on, 0, 14, 12, 3, 0)
     comp.flush()
     return clean, [px(d.shown, i, 12) for i in (5, 6, 7, 9, 13, 14, 15)]
 D, L, G = 0x4321, 0x7bde, 0x8408
 got = [play(0), play(1), play(1), play(1), play(1), play(0), play(0), play(0), play(0)]
 print('stick', [g[1] for g in got[1:5]] == [[D, L, D, G, D, L, D]] * 4,
-      all(v == G for g in got[5:] for v in g[1]), all(g[0] for g in got[1:]))
+      all(v == G for g in got[5:] for v in g[1]), all(g[0] for g in got[3:]))     # three buffers
 st = comp.cursor_state()
 print('state', st[0], st[1], (st[2], st[3]) == (x, y))
 assert comp.cursor_on(None) is False

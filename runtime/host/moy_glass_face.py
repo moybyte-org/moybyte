@@ -193,6 +193,8 @@ class moy_rot_t(_c.Structure):
 
 class moy_ring_t(_c.Structure):
     _fields_ = [
+        ("parts", _c.c_uint8),
+        ("lit", _c.c_uint8),
         ("x", _c.c_int16),
         ("y", _c.c_int16),
         ("kx", _c.c_int16),
@@ -200,8 +202,18 @@ class moy_ring_t(_c.Structure):
         ("r", _c.c_int16),
         ("k", _c.c_int16),
         ("w", _c.c_int16),
+        ("ax", _c.c_int16),
+        ("ay", _c.c_int16),
+        ("bx", _c.c_int16),
+        ("by", _c.c_int16),
+        ("br", _c.c_int16),
+        ("px", _c.c_int16),
+        ("py", _c.c_int16),
+        ("pw", _c.c_int16),
+        ("ph", _c.c_int16),
         ("light", _c.c_uint16),
         ("dark", _c.c_uint16),
+        ("hot", _c.c_uint16),
     ]
 
 
@@ -220,8 +232,8 @@ class moy_cursor_slot_t(_c.Structure):
         ("drawn", _c.c_uint16 * 4096),
         ("ring", moy_ring_t),
         ("nring", _c.c_uint16),
-        ("nknob", _c.c_uint16),
-        ("under", _c.c_uint16 * 8192),
+        ("end", _c.c_uint16 * 5),
+        ("under", _c.c_uint16 * 12288),
     ]
 
 

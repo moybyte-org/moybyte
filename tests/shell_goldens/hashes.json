@@ -42,9 +42,9 @@
     "web_console": "cf5695ffd23c5304c8270b9b556c44e061fefd23f73e202249f89ba40e4cbdd9"
   },
   "cores3_320x240_fs1_osk": {
-    "osk_name": "ee47ffb5227c0f4bff5895c646c0415340ee3da6e1655c98dc58197f9e64fb80",
+    "osk_name": "8f0a42cfe998ecc45f52933bcb10922a5d2106b1bfe5b36b558404e518060834",
     "osk_notes_new": "b0058a155483538c93634f223326e38a8508b335dfe69348b0e3d0b2fe36b5d5",
-    "osk_numbers": "d0ce0947808a1e690a0bebfbcfab76394a623abda1b1c02ce8bdf6a6b6135e5b",
+    "osk_numbers": "c9848de2bfdffdee6faec526ab747f50ae76129d69fd2c0ba756c0169ca9713e",
     "osk_wifi": "b92c156002132c785582c3abd7be8c8d403d0ce0afbe6d15ebc792dd7edb81fe",
     "osk_wifi_shown": "4bf49be9827330daed5e7780d97b017aa4f30e0c18049085b5fc79384f82cd02"
   },
@@ -1449,7 +1449,7 @@
     "pad_paint": "759d9d10ab854a33a29fb4f26c15c78ee9c18b081158ccf791809b238700cb17",
     "pad_paint_more": "77b52cd343d9a48e2d93b7c9c3b15cfaed71f6f5891936f418189f27e28e693d",
     "pad_play_sheet": "dc9f08af8e7a376406875ed9c7964fb9a216f840a1df5bd2e4d988d3728f18e9",
-    "pad_settings": "1314afffc64f706dce094e47fd2095731a7a04e7e28ac1721b8e6d64ecbca59c",
+    "pad_settings": "1c50edd8db60b92cd730a8e26c8ba90dc17544d08383bcd9c2bc92f8baea4b02",
     "pad_sysmenu": "e331f42a369bf44ed22c64cca3afd4ad7f1703a07276cb39b360887c7b98345d"
   },
   "tdeck_320x240_fs1_pages": {

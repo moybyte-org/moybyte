@@ -510,8 +510,8 @@ static void moy_fold_expand(uint16_t *d, const moy_fold_t *f, int gy, int sc) {
     }
 }
 
-// The stick over `rows` rows of the logical frame from `y`, `d` holding `w`
-// pixels a row of them from column `x`.
+// The pad's outlines over `rows` rows of the logical frame from `y`, `d`
+// holding `w` pixels a row of them from column `x`.
 static void moy_fold_stick(uint16_t *d, int x, int w, int y, int rows) {
     const moy_fold_t *f = &moy_fold;
     for (int part = 0; f->ringed && part < MOY_RING_PARTS; part++) {
@@ -816,11 +816,17 @@ static void moy_fold_stick_box(int w, int h, int b[4]) {
     b[3] = y1 > b[1] ? y1 - b[1] : 0;
 }
 
+void moy_fold_over(uint8_t *slot, int dst_w, int y, int rows) {
+    moy_fold_stick((uint16_t *)slot, 0, dst_w, y, rows);
+}
+
 bool moy_fold_window(moy_fold_glass_t *glass, bool folded,
                      const moy_fold_rot_t *geom, int align, int win[4]) {
     const moy_fold_t *f = &moy_fold;
     bool windowed = false;
     if (!folded) {
+        // a whole frame, whose bands take the outlines all the same (moy_fold_over)
+        moy_fold.ringed = moy_tpad_ring != NULL && moy_tpad_ring(&moy_fold.ring);
         glass->valid = false;
     } else if (f->around != NULL) {
         windowed = !f->around_changed;

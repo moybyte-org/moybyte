@@ -461,3 +461,124 @@ def test_a_page_of_the_game_s_own_takes_a_tap(tmp_path):
     thumb.drv.touch_up()
     thumb.step(4)
     assert st.mode == "play" and tp._control_at(*row) == T.G_STICK
+
+
+# -- a game that fills the glass (the CoreS3's) ------------------------------------------
+
+def _whole(tmp_path, title="Brick Siege", hint=("buttons",), top=True):
+    """320x240, a CoreS3's glass: the game draws on the canvas the panel is sent."""
+    ws, drv = _up(tmp_path, None, 2.0, False, title=title, top=top, hint=hint)
+    assert ws.sys_canvas.w == 320 and ws.sys_canvas.h == 240
+    return ws, drv
+
+
+def _flushed(ws):
+    """The glass as the flush sends it (moy_fold_over over each band), and as
+    the canvas holds it."""
+    held = bytearray(_glass(ws))
+    mi.tpad_over(held, ws.sys_canvas._stride)
+    return bytes(held)
+
+
+def _marked(ws, r):
+    """Whether the flush draws in square `r` what the canvas does not hold."""
+    return bool(_off(ws, _glass(ws), _flushed(ws), (r[0], r[1], min(320, r[0] + r[2]), r[1] + r[3])))
+
+
+def test_a_game_that_fills_the_glass_has_the_whole_pad_as_outlines(tmp_path):
+    ws, drv = _whole(tmp_path)
+    tp = ws.tpad
+    ws.input_used("ble")                # a key: the pad goes
+    drv.frame(DT)
+    drv.frame(DT)
+    assert not tp.shows() and _glass(ws) == _flushed(ws)
+    ws.input_used("touch")
+    drv.frame(DT)
+    drv.frame(DT)
+    assert tp.shows() and tp.whole and tp.top
+    mm = tp.per_mm()
+    for r in (tp.a, tp.b, tp.pause):
+        assert 0 <= r[0] and r[0] + r[2] <= 320 and 0 <= r[1] and r[1] + r[3] <= 240, r
+        assert _marked(ws, r), r
+    assert 15 <= (tp.a[1] + tp.a[3] - tp.b[1]) / mm <= 16, "A and B, a thumb's reach together"
+    assert tp.pause[1] >= 2.5 * mm and tp.pause[1] + tp.pause[3] <= tp.b[1]
+    assert not tp.owed(), "the console paints nothing of it"
+    # the ring shows a while where it rests, then goes by itself
+    rest = [tp.cx - tp.ring, tp.cy - tp.ring, 2 * tp.ring, 2 * tp.ring]
+    assert _marked(ws, rest) and not tp.still()
+    tp._hint -= T.HINT_MS + 1
+    drv.frame(DT)
+    assert not _marked(ws, rest) and _marked(ws, tp.a)
+    drv.frame(DT)
+    assert tp.still(), "the kernel's front may have the frame"
+    # a thumb anywhere in the left half, the other on A
+    drv.touch(70, 60)
+    drv.frame(DT)
+    drv.touch_drag(110, 60)
+    ws.input.source("finger2").contacts([(300, 210, mi.contact_id(), mi.C_EDGE)])
+    drv.frame(DT)
+    drv.frame(DT)
+    assert ws.input.held("right") and ws.input.held("a")
+    assert _marked(ws, [tp.bx - tp.ring, tp.by - tp.ring, 2 * tp.ring, 2 * tp.ring])
+    drv.touch_up()
+    ws.input.source("finger2").contacts([])
+    for _ in range(3):
+        drv.frame(DT)
+    assert not ws.input.held("a") and not _marked(ws, [10, 20, 140, 100])
+    # pause
+    drv.touch(tp.pause[0] + 30, tp.pause[1] + 30)
+    drv.frame(DT)
+    drv.touch_up()
+    drv.frame(DT)
+    drv.frame(DT)
+    assert ws.pause.open and _glass(ws) == _flushed(ws), "nothing over the card"
+
+
+def test_what_a_finger_plays_gets_no_pad_over_it(tmp_path):
+    """A glass a game fills leaves no border: a game that takes touch, or
+    says nothing, keeps it, and so does one asked for no pad on top."""
+    for i, (hint, top) in enumerate(((("buttons", "touch"), True), (None, True), (("buttons",), False))):
+        ws, drv = _whole(tmp_path / str(i), hint=hint, top=top)
+        assert not ws.tpad.shows() and _glass(ws) == _flushed(ws), (hint, top)
+
+
+def test_a_page_of_the_game_s_has_the_glass_and_the_ring_shows_after_it(tmp_path):
+    ws, drv = _whole(tmp_path, title="Harpoon Pop")
+    tp = ws.tpad
+    tp._hint = None
+    drv.press("a")
+    ws.input_used("touch")
+    for _ in range(3):
+        drv.frame(DT)
+    assert ws.run.player.game_ui.holds() and not tp.shows() and _glass(ws) == _flushed(ws)
+    drv.press("a")
+    for _ in range(3):
+        drv.frame(DT)
+    ws.input_used("touch")
+    for _ in range(3):
+        drv.frame(DT)
+    assert not ws.run.player.game_ui.holds() and tp.shows() and tp._hint is not None
+
+
+def test_a_game_made_in_junior_keeps_its_size_under_the_pad(tmp_path):
+    """It gives half away only for a pad that needs the room."""
+    ws, drv = _whole(tmp_path, title="Moy's Jump")
+    assert ws.tpad.whole and not ws.wm.halved
+    ws.toggles.set_pad_top(False)
+    drv.frame(DT)
+    drv.frame(DT)
+    assert ws.wm.halved and not ws.tpad.whole and ws.tpad.shows()
+
+
+def test_settings_offers_off_where_nothing_stands_beside_a_game(tmp_path):
+    from runtime import settings_rows as R
+    for i, (size, diag, fills) in enumerate(((None, 2.0, True), ((480, 320), 3.5, False))):
+        ws, drv = _up(tmp_path / str(i), size, diag, False)
+        ws.spine.exit_to_caller()
+        ws.open_settings()
+        drv.frame(DT)
+        assert R.s.has_pad_top and R.s.pad_fills is fills
+        assert (R.s.pad_over, R.s.pad_side) == ("top", "top")
+        ws.toggles.set_pad_top(False)
+        drv.frame(DT)
+        assert (R.s.pad_over, R.s.pad_side) == ("off", "beside")

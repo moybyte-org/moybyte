@@ -92,7 +92,7 @@ PROV_FIFO = 1
 PROV_POLL = 2
 EV_DEPTH = 32
 EV_ISR_DEPTH_MAX = 64
-TPAD_GEO = 45
+TPAD_GEO = 46
 TPAD_KEPT = 38
 TOUCH_PAGE_BYTES = 256
 TOUCH_PAGE_ROW = 5
@@ -399,8 +399,8 @@ _SIGS = (
     ("moy_tpad_geo", [_c.c_void_p, _c.c_size_t], _c.c_int),
     ("moy_tpad_at", [_c.c_int32, _c.c_int32], _c.c_int),
     ("moy_tpad_stick", [_c.c_int32, _c.c_int32, _c.c_int32, _c.c_int32, _c.c_void_p, _c.c_size_t], _c.c_int),
-    ("moy_tpad_pen", [_c.c_int, _c.c_int, _c.c_int], None),
-    ("moy_tpad_lay", [_c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int], None),
+    ("moy_tpad_pen", [_c.c_int, _c.c_int, _c.c_int, _c.c_int], None),
+    ("moy_tpad_lay", [_c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int, _c.c_int], None),
     ("moy_tpad_over", [_c.c_void_p, _c.c_size_t, _c.c_int], _c.c_int),
     ("moy_tpad_face", [_c.c_int, _c.c_int, _c.c_void_p, _c.c_size_t, _c.c_int, _c.c_int, _c.c_int], _c.c_int),
     ("moy_tpad_hand", [_c.c_int, _c.c_void_p, _c.c_size_t], _c.c_int),
@@ -450,14 +450,14 @@ def tpad_stick(x, y, ox, oy, out):
     return _lib().moy_tpad_stick(int(x), int(y), int(ox), int(oy), out_b, len(out_b))
 
 
-def tpad_pen(w, light, dark):
-    """What the stick on top of a game is drawn with (moy_ring.h): the light line's width, and light and dark in the glass's byte order."""
-    _lib().moy_tpad_pen(int(w), int(light), int(dark))
+def tpad_pen(w, light, dark, hot):
+    """What the outlines on top of a game are drawn with (moy_ring.h): the light line's width, and the light, the dark and a held one's light in the glass's byte order."""
+    _lib().moy_tpad_pen(int(w), int(light), int(dark), int(hot))
 
 
-def tpad_lay(on, x, y, kx, ky):
-    """The composite about to begin shows the stick held on top of the game, the ring around x, y and the knob kx, ky from it (on), or none."""
-    _lib().moy_tpad_lay(int(on), int(x), int(y), int(kx), int(ky))
+def tpad_lay(parts, lit, x, y, kx, ky):
+    """The composite about to begin shows the outlines `parts` on top of the game (a bit each, moy_ring.h), those in `lit` held, the ring around x, y and the knob kx, ky from it; 0: none."""
+    _lib().moy_tpad_lay(int(parts), int(lit), int(x), int(y), int(kx), int(ky))
 
 
 def tpad_over(buf, stride):

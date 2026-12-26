@@ -72,8 +72,10 @@ enum {
 // and pause's squares (x, y, side); the pills standing (bit i pill i), their
 // one height, whether the stick goes on top of the game (touch_pad.py's ON
 // TOP), the game's rect in the zone where a
-// press on the picture is the game's (empty where the stick takes it), and
-// each pill's x, y and width.
+// press on the picture is the game's (empty where the stick takes it),
+// whether A, B and pause too are outlines over the game, which fills the
+// glass (then no face is wanted and nothing is painted), and each pill's x, y
+// and width.
 enum {
     MOY_TPAD_G_FITS, MOY_TPAD_G_FULL, MOY_TPAD_G_GAP,
     MOY_TPAD_G_ZX, MOY_TPAD_G_ZY, MOY_TPAD_G_ZW, MOY_TPAD_G_ZH,
@@ -84,6 +86,7 @@ enum {
     MOY_TPAD_G_PILLS, MOY_TPAD_G_PILL_H,
     MOY_TPAD_G_TOP,                     // the stick lies over the game under a thumb
     MOY_TPAD_G_GX, MOY_TPAD_G_GY, MOY_TPAD_G_GW, MOY_TPAD_G_GH,
+    MOY_TPAD_G_OVER,                    // the whole pad lies over the game
     MOY_TPAD_G_PILL,                    // x, y, w a pill
     MOY_TPAD_GEO = MOY_TPAD_G_PILL + 3 * MOY_TPAD_PILLS
 };
@@ -157,14 +160,15 @@ int moy_tpad_stick(int32_t x, int32_t y, int32_t ox, int32_t oy, uint8_t *out, s
 // (a knob drawn over a ground its own colour). 0, or -1 where the rect is
 // not inside the buffer or the face is of a pill that does not stand.
 int moy_tpad_face(int face, int op, uint8_t *buf, size_t n, int stride, int dx, int dy);
-// THE STICK ON TOP of a game (touch_pad.py's ON TOP; moy_ring.h). What it is
-// drawn with: the light line's width, and the light and the dark in the
-// glass's own byte order.
-void moy_tpad_pen(int w, int light, int dark);
-// The console's composite about to begin shows the game with the stick held
-// on it (`on`): the ring around (x, y), the knob (kx, ky) from it; or without.
-void moy_tpad_lay(int on, int x, int y, int kx, int ky);
-// The held stick over the game now, the front's while it is armed, else the
+// ON TOP of a game (touch_pad.py's ON TOP; moy_ring.h). What the outlines
+// are drawn with: the light line's width, and the light, the dark and the
+// light of one a finger holds, in the glass's own byte order.
+void moy_tpad_pen(int w, int light, int dark, int hot);
+// The console's composite about to begin shows the game with the outlines
+// `parts` on it and those in `lit` held (a bit each, moy_ring.h's parts): the
+// ring around (x, y), the knob (kx, ky) from it. 0: none.
+void moy_tpad_lay(int parts, int lit, int x, int y, int kx, int ky);
+// The outlines over the game now, the front's while it is armed, else the
 // console's: false for none. The compositors ask as they show a frame.
 bool moy_tpad_ring(moy_ring_t *o);
 // ...drawn into an RGB565 buffer that is the glass, `stride` pixels a row:

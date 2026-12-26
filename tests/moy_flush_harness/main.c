@@ -1558,9 +1558,32 @@ bool moy_tpad_ring(moy_ring_t *o) {
 }
 
 static void stick_at(int x, int y, int kx, int ky) {
-    s_stick = (moy_ring_t){(int16_t)x, (int16_t)y, (int16_t)kx, (int16_t)ky, 40, 16, 3,
-                           0x7BDE, 0x1234};
+    s_stick = (moy_ring_t){
+        .parts = 1 << MOY_RING_RING | 1 << MOY_RING_KNOB,
+        .x = (int16_t)x, .y = (int16_t)y, .kx = (int16_t)kx, .ky = (int16_t)ky,
+        .r = 40, .k = 16, .w = 3, .light = 0x7BDE, .dark = 0x1234, .hot = 0x4321,
+    };
     s_stick_on = true;
+}
+
+// ...and A, B and pause with it, where a game fills a `w` x `h` glass; A held.
+static void marks_on(int w, int h) {
+    s_stick.parts = (1 << MOY_RING_PARTS) - 1;
+    s_stick.lit = 1 << MOY_RING_A;
+    s_stick.br = 28;
+    s_stick.ax = s_stick.bx = (int16_t)(w - 36);
+    s_stick.ay = (int16_t)(h - 36);
+    s_stick.by = (int16_t)(h - 100);
+    s_stick.px = (int16_t)(w - 20);
+    s_stick.py = 40;
+    s_stick.pw = 16;
+    s_stick.ph = 18;
+}
+
+static bool in_mark(int part, int x, int y) {
+    int b[4];
+    moy_ring_part(&s_stick, part, b);
+    return x >= b[0] && y >= b[1] && x < b[0] + b[2] && y < b[1] + b[3];
 }
 
 static uint16_t f_plain[FOLD_LW * FOLD_LH];
@@ -1582,23 +1605,31 @@ static void stick_composite(int fb_w, int fb_h) {
             bool ring = d > in * in && d <= g.r * g.r + g.r;
             bool knob = e > kn * kn && e <= g.k * g.k + g.k;
             bool end = (dx == 0 && (dy == g.r || dy == -g.r)) || (dy == 0 && (dx == g.r || dx == -g.r));
-            if (v != f_plain[(size_t)y * (size_t)fb_w + (size_t)x] && !ring && !knob) {
+            bool mark = in_mark(MOY_RING_A, x, y) || in_mark(MOY_RING_B, x, y)
+                        || in_mark(MOY_RING_PAUSE, x, y);
+            if (mark && x == g.ax && y == g.ay - g.br + 2 && v != g.hot) {
+                h_fail("a held A's line is %04x", v);
+            }
+            if (v != f_plain[(size_t)y * (size_t)fb_w + (size_t)x] && !ring && !knob && !mark) {
                 h_fail("the stick drew (%d,%d), off its outlines", x, y);
             }
-            if (end && !knob && v != g.dark) {
+            if (end && !knob && !mark && v != g.dark) {
                 h_fail("the ring's end (%d,%d) is %04x", x, y, v);
             }
         }
     }
 }
 
-// Every gather draws the stick the composite has, wherever it reaches: inside
+// Every gather draws the outlines the composite has, wherever it reaches: inside
 // the game, over its edge, cut by the glass's.
 static void sc_fold_stick_in_every_gather(void) {
     static const int at[][4] = {{160, 120, 20, -9}, {100, 90, -24, 0}, {36, 200, 0, 24},
                                 {10, 10, 0, 0}, {318, 238, 24, 0}};
-    for (int i = 0; i < 5; i++) {
-        stick_at(at[i][0], at[i][1], at[i][2], at[i][3]);
+    for (int i = 0; i < 10; i++) {
+        stick_at(at[i % 5][0], at[i % 5][1], at[i % 5][2], at[i % 5][3]);
+        if (i >= 5) {
+            marks_on(FOLD_W, FOLD_H);
+        }
         fold_arm_or_fail(128, 120, 32, 0, 2, FOLD_W, FOLD_H);
         stick_composite(FOLD_W, FOLD_H);
         fold_check_linear(128, 120, 32, 0, 2, 32);
@@ -1673,6 +1704,36 @@ static void fold_kept_rot(int vw, int vh, int ox, int oy, int scale, int rot,
     moy_fold_composite((uint8_t *)f_ref, FOLD_LW, FOLD_LH);
     fold_kept_expect("kept composite", f_ref, FOLD_LW * FOLD_LH);
     fold_gather_rot_and_expect("kept", rot, win_x, win_y, win_w, win_h);
+}
+
+// A flush the fold does not take: its window decided, each band the frame's
+// rows as they are with the outlines over them, and the frame itself clean.
+static void sc_fold_marks_over_a_whole_frame(void) {
+    moy_fold_glass_t glass = { 0 };
+    const moy_fold_rot_t geom = { FOLD_W, FOLD_H, MOY_FOLD_STRAIGHT, 0, 0, 0 };
+    int win[4];
+    fold_arm_or_fail(320, 240, 0, 0, 1, FOLD_W, FOLD_H);
+    stick_at(70, 170, 10, 0);
+    marks_on(FOLD_W, FOLD_H);
+    moy_fold_composite((uint8_t *)f_plain, FOLD_W, FOLD_H);     // armed before the thumb: none
+    CHECK(!moy_fold_window(&glass, moy_fold_consume() && false, &geom, 1, win));
+    moy_fold_composite((uint8_t *)f_ref, FOLD_W, FOLD_H);
+    CHECK(memcmp(f_plain, f_ref, sizeof(uint16_t) * FOLD_W * FOLD_H) != 0);
+    for (int y = 0; y < FOLD_H; y += 32) {
+        int rows = y + 32 <= FOLD_H ? 32 : FOLD_H - y;
+        size_t n = (size_t)rows * FOLD_W * 2u;
+        memcpy(f_slot, f_plain + (size_t)y * FOLD_W, n);
+        moy_fold_over((uint8_t *)f_slot, FOLD_W, y, rows);
+        if (memcmp(f_slot, f_ref + (size_t)y * FOLD_W, n) != 0) {
+            h_fail("the band at %d is not the frame with the outlines", y);
+        }
+    }
+    s_stick_on = false;
+    CHECK(!moy_fold_window(&glass, false, &geom, 1, win));
+    memcpy(f_slot, f_plain, FOLD_W * 64u);
+    moy_fold_over((uint8_t *)f_slot, FOLD_W, 0, 32);
+    CHECK(memcmp(f_slot, f_plain, FOLD_W * 64u) == 0);
+    moy_fold_end();
 }
 
 static uint16_t f_panel[FOLD_LW * FOLD_LH];
@@ -2811,6 +2872,7 @@ static const scenario_t SCENARIOS[] = {
     { "fold_rot_bands_match_the_composite",
       sc_fold_rot_bands_match_the_composite },
     { "fold_stick_in_every_gather", sc_fold_stick_in_every_gather },
+    { "fold_marks_over_a_whole_frame", sc_fold_marks_over_a_whole_frame },
     { "fold_stick_leaves_no_trail", sc_fold_stick_leaves_no_trail },
     { "fold_game_bands_match_the_composite",
       sc_fold_game_bands_match_the_composite },

@@ -42,10 +42,10 @@
 // addressed through the angle (`moy_rot_rect`'s mapping). Its console paints
 // and copies landscape buffers the plane never touches.
 //
-// THE STICK. The touch pad's stick held on top of a game (moy_ring.h) is
+// THE STICK. The touch pad's outlines on top of a game (moy_ring.h) are
 // stamped by the same rules, under the pointer: where the console or the
-// kernel's front says it is as a buffer is shown (`ring_on`, `ring`), its
-// outlines alone kept and put back. So a game's composite stays the one write
+// kernel's front says they are as a buffer is shown (`ring_on`, `ring`), their
+// pixels alone kept and put back. So a game's composite stays the one write
 // of its rect, in the background where it was, and no frame path knows of it.
 //
 // Pure C over RGB565 pictures in the panel's own byte order: the host builds
@@ -63,7 +63,7 @@
 #define MOY_CURSOR_SIDE 64          // the sprite's largest side; a larger one is cut
 #define MOY_CURSOR_PX (MOY_CURSOR_SIDE * MOY_CURSOR_SIDE)
 #define MOY_CURSOR_SLOTS 4          // the buffers one compositor stamps into
-#define MOY_CURSOR_RING_PX 8192     // a stick's outlines at most, pixels; a larger one is cut
+#define MOY_CURSOR_RING_PX 12288    // the pad's outlines at most, pixels; past them they are cut
 #define MOY_CURSOR_FOLLOW_MS 12     // FOLLOW's rest after a stamp: under a refresh at 60-70 Hz
 
 typedef struct {
@@ -74,9 +74,9 @@ typedef struct {
     uint32_t gen;                   // the sprite it drew
     uint16_t saved[MOY_CURSOR_PX];  // what lay under the box
     uint16_t drawn[MOY_CURSOR_PX];  // the box as stamped
-    moy_ring_t ring;                // the stick stamped, and what lay under its
-    uint16_t nring, nknob;          // ring's and its knob's pixels, in the order
-    uint16_t under[MOY_CURSOR_RING_PX];     // they are drawn; 0 and 0: none
+    moy_ring_t ring;                // the pad's outlines stamped, and what lay under
+    uint16_t nring, end[MOY_RING_PARTS];    // them in the order they are drawn: how
+    uint16_t under[MOY_CURSOR_RING_PX];     // many pixels, and where each part's end
 } moy_cursor_slot_t;
 
 typedef struct {

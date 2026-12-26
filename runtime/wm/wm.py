@@ -724,7 +724,8 @@ class FullscreenStackWM:
         if self._view_src() is not None and not (trim and self.view_rows()):
             return None
         vp = FullscreenStackWM.viewport(self)
-        if self._pad_takes(vp) and not (self.ws.tpad.still() and self._bezel_held()):
+        if self._pad_takes(vp) and not (self.ws.tpad.still()
+                                        and (self.ws.tpad.whole or self._bezel_held())):
             return None
         return vp
 
@@ -929,6 +930,7 @@ class FullscreenStackWM:
         if pf is None:
             return False
         if sc is gc:
+            self._pad_over(sc)
             return pf(cf, view, gc, 0, 0, 1, None)
         vp = self.viewport()
         ox, oy, scale = vp
@@ -939,6 +941,13 @@ class FullscreenStackWM:
         if took:
             self._pad(sc, gc, ox, oy, scale, True)
         return took
+
+    def _pad_over(self, sc):
+        """The touch pad over a game that draws on the glass's own canvas:
+        outlines its flush draws (touch_pad.py's ON TOP)."""
+        tp = self.ws.tpad
+        if tp.on and tp.place(_tpad.BESIDE, bezel(self.ws), 0, 0, sc.w, sc.h, 0, 0, sc.w, sc.h):
+            tp.lay()
 
     def _pad(self, sc, gc, ox, oy, scale, folded):
         """The touch pad in the bands beside the full-screen game
@@ -1027,6 +1036,7 @@ class FullscreenStackWM:
         if self._fb_fn is not None:
             self._fb_fn()
         if sc is gc:
+            self._pad_over(sc)
             return
         vp = self.viewport()
         ox, oy, scale = vp

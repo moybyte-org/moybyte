@@ -55,25 +55,27 @@ static mp_obj_t face_moy_input_tpad_stick(size_t n_args, const mp_obj_t *argv) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(face_moy_input_tpad_stick_obj, 5, 5, face_moy_input_tpad_stick);
 
-static mp_obj_t face_moy_input_tpad_pen(mp_obj_t a0, mp_obj_t a1, mp_obj_t a2) {
-    int w = (int)mp_obj_get_int(a0);
-    int light = (int)mp_obj_get_int(a1);
-    int dark = (int)mp_obj_get_int(a2);
-    moy_tpad_pen(w, light, dark);
+static mp_obj_t face_moy_input_tpad_pen(size_t n_args, const mp_obj_t *argv) {
+    int w = (int)mp_obj_get_int(argv[0]);
+    int light = (int)mp_obj_get_int(argv[1]);
+    int dark = (int)mp_obj_get_int(argv[2]);
+    int hot = (int)mp_obj_get_int(argv[3]);
+    moy_tpad_pen(w, light, dark, hot);
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_3(face_moy_input_tpad_pen_obj, face_moy_input_tpad_pen);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(face_moy_input_tpad_pen_obj, 4, 4, face_moy_input_tpad_pen);
 
 static mp_obj_t face_moy_input_tpad_lay(size_t n_args, const mp_obj_t *argv) {
-    int on = (int)mp_obj_get_int(argv[0]);
-    int x = (int)mp_obj_get_int(argv[1]);
-    int y = (int)mp_obj_get_int(argv[2]);
-    int kx = (int)mp_obj_get_int(argv[3]);
-    int ky = (int)mp_obj_get_int(argv[4]);
-    moy_tpad_lay(on, x, y, kx, ky);
+    int parts = (int)mp_obj_get_int(argv[0]);
+    int lit = (int)mp_obj_get_int(argv[1]);
+    int x = (int)mp_obj_get_int(argv[2]);
+    int y = (int)mp_obj_get_int(argv[3]);
+    int kx = (int)mp_obj_get_int(argv[4]);
+    int ky = (int)mp_obj_get_int(argv[5]);
+    moy_tpad_lay(parts, lit, x, y, kx, ky);
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(face_moy_input_tpad_lay_obj, 5, 5, face_moy_input_tpad_lay);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(face_moy_input_tpad_lay_obj, 6, 6, face_moy_input_tpad_lay);
 
 static mp_obj_t face_moy_input_tpad_over(mp_obj_t a0, mp_obj_t a1) {
     mp_buffer_info_t buf_b;

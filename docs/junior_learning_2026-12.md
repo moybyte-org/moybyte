@@ -544,7 +544,8 @@ only a jump reaches them, so the level needs Level 2's jump (§4.3).
   console on a touch screen), the game has touch controls at its sides: a
   d-pad's arrows on one side, the action on the other, and a small back
   control among them that opens the pause card.
-- **Beside the game, never over it.** They stand in the margins the game
+- **Beside the game, never over it,** but where Settings' Touch controls says
+  On top (`runtime/shell/touch_pad.py`, ON TOP). They stand in the margins the game
   leaves; where a screen leaves none, the game is drawn smaller between
   them (`TouchPad.halves`: a game Junior opens, on the T-Deck's and the
   CoreS3's 320×240). In Junior's frame Moy's hint bubble keeps its corner (§4.4).

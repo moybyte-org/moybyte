@@ -33,8 +33,8 @@ in a row under its frame, the keys' pill's place (`Junior._game`). The stick
 stands at the left, A, B and pause at the right: beside the game, or under
 it where the room there is the larger (a glass held upright, whose game
 plays in its top: `FullscreenStackWM.viewport`). Where the room cannot hold
-them at a finger's size (`chrome.MIN_TAP_MM`), nothing shows: the T-Deck's
-and the CoreS3's games fill their glass.
+them at a finger's size (`chrome.MIN_TAP_MM`), nothing shows, but on top (ON
+TOP): the T-Deck's and the CoreS3's games fill their glass.
 
 BESIDE THE KERNEL'S FRONT. On a P4 the kernel's front takes a full-screen
 play beside the pad once the pad stands still in every buffer (`still`,
@@ -62,6 +62,14 @@ the glass's left half. In any other, and under a page of the game's own,
 whose rows take a tap, a press on the picture is the game's: the stick takes
 one that lands in the border, and may then slide over the picture, as the
 game's finger may over the border.
+
+ON TOP OF A GAME THAT FILLS THE GLASS (`over`; the CoreS3's) the whole pad is
+outlines: A over B's foot in the corner under the right thumb, 15 to 16 mm
+the two on that glass, pause a little under the top right corner, where games
+write no score, and the stick anywhere in the left half, its ring at rest for
+HINT_MS as a game starts or a page of it closes, and gone after. The console
+paints nothing: the flush draws them. No border is left for a finger of the
+game's own, so a game that takes touch has no pad there, nor has a page.
 
 HOW LARGE. Its least sizes are a finger's, in millimetres of the glass; where
 the room beside or under the game gives each hand more than those take, every
@@ -110,7 +118,7 @@ console the frame, which it keeps while that pill is held (`still`).
 
 A GAME MADE IN JUNIOR, ON A SMALL GLASS. A game Editor Junior opens, played
 by touch on a glass it would fill (the T-Deck's and the CoreS3's 320x240),
-gives half its size up and plays at the top middle, the pad under it and
+gives half its size up, unless the pad goes on top of it, and plays at the top middle, the pad under it and
 pause beside it (`halves`, `holds_beside`; docs/media/junior_small_2026-12.md
 §8 D3); a key or a gamepad's press gives it the glass again. Junior's own
 Play there has, in pause's place, two buttons (`way`,
@@ -143,6 +151,7 @@ from moy_input import (C_EDGE, C_PRIMARY, CONTACTS, TPAD_GEO, TPAD_KEPT, tpad_at
 import moy_play as _moy_play
 import ui_draw as _ui
 import layout_base as _lb
+from ticks import _ticks_diff, _ticks_ms
 from chrome import MIN_TAP_MM
 
 # What a finger holds (moy_tpad.h's controls).
@@ -198,6 +207,9 @@ GROW = 1.8
 KNOB = 42
 _DARK, _LIGHT = 0, 7            # the outlines over a game (MOY64 black and cream)
 LINE_MM = 0.5                   # ...and the light one's width
+HINT_MS = 2000                  # how long the ring shows at rest over a game that fills the glass
+# The outlines (moy_ring.h's parts, a bit each).
+_STICK, _A, _B, _PAUSE = 3, 4, 8, 16
 # Px per mm where the console knows no diagonal: a 7" 1024x600's.
 _PER_MM = 6.7
 # What B and A print, as bytes: a str is encoded at each print.
@@ -253,7 +265,9 @@ class TouchPad:
         self._owe = 0               # buttons lifted before a merge saw them down
         self._key = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, False, False, False]   # the place `place` laid out for
         self.top = False            # the stick lies over the game under a thumb (`tops`)
-        self.laid = False           # ...in this frame's composite (`lay`)
+        self.whole = False          # ...and A, B and pause with it: the game fills the glass
+        self._hint = None           # the ms since the ring shows at rest over it (HINT_MS)
+        self.laid = False           # the outlines, in this frame's composite (`lay`)
         self.full = True            # the stick, A and B show (`buttons`), else pause alone
         self._placed = -9           # frames_drawn when last placed
         self._asked = -9            # frames_drawn when a surface last drew a game (`place`)
@@ -358,6 +372,8 @@ class TouchPad:
         (native/moy_play's front)."""
         if not self.shows() or self._on:
             return False
+        if self._hint is not None:
+            return False                # its end is the console's
         g = self.grab
         sec = self._sec
         if (g == G_PAUSE or g == G_START or sec[G_PAUSE] or sec[G_START] or self._owe
@@ -451,8 +467,11 @@ class TouchPad:
         whose `input` hint names its inputs without "touch", but while a page
         of it holds the game (`player_tree.GameTree`), whose rows take one."""
         pages = getattr(self.ws.run.player, "game_ui", None)
-        if pages is not None and pages.holds():
-            return True
+        return pages is not None and pages.holds() or self._touches()
+
+    def _touches(self):
+        """Whether the game up may take touch: its `input` hint says so, or
+        there is none."""
         cart = self.ws.cart
         hint = cart.get("input") if cart else None
         return not hint or "touch" in hint
@@ -460,9 +479,14 @@ class TouchPad:
     def halves(self):
         """Whether the game up gives half its size up for the pad on a glass
         it would fill: one Editor Junior opens, played by touch (its manifest
-        is read once a game)."""
+        is read once a game), but where the pad goes on top of it and Junior's
+        own buttons need no room."""
         if not self.on or not self.buttons():
             return False
+        if self.ws.pad_top and not self._touches():
+            ed = self.ws.built("editor_app")
+            if ed is None or ed.way() is None:
+                return False
         cart = self.ws.cart
         path = cart.get("path") if cart else None
         if path != self._half_of:
@@ -495,12 +519,15 @@ class TouchPad:
         self.way = ed.way() if ed is not None else None
         way = self.way is not None
         # the whole glass's play, not a window's: `over` draws on the glass
-        top = (full and where == BESIDE and not way and aw > ah and gx > ax and ay == 0
+        top = (full and where == BESIDE and not way and aw > ah and ay == 0
                and aw == self.ws.sys_canvas.w and not self.ws.wm.halved and self.tops())
         theirs = top and self.fingers()
+        over = top and not theirs and gx - ax < int((MIN_TAP_MM + 2 * GAP_MM) * self.per_mm())
+        top = over or top and gx > ax
         if (k[0] != where or k[1] != ax or k[2] != ay or k[3] != aw or k[4] != ah
                 or k[5] != gx or k[6] != gy or k[7] != gw or k[8] != gh or k[9] != bg
-                or k[10] != full or k[11] != listed or k[12] != way or k[13] != top):
+                or k[10] != full or k[11] != listed or k[12] != way or k[13] != top
+                or self.whole != over):
             k[0] = where
             k[1] = ax
             k[2] = ay
@@ -516,6 +543,8 @@ class TouchPad:
             k[12] = way
             k[13] = self.top = top
             k[14] = theirs
+            self.whole = over
+            self._hint = _ticks_ms() if over else None
             self.full = full
             self.bg = bg
             self.let_go()
@@ -569,7 +598,7 @@ class TouchPad:
         for v in (self.fits, self.full, self._gap, z[0], z[1], z[2], z[3], self.cx, self.cy,
                   self.ring, self.knob, a[0], a[1], a[2], b[0], b[1], b[2], p[0], p[1], p[2],
                   self.pills, self._pill[0][3], self.top, gx if theirs else 0,
-                  gy if theirs else 0, gw if theirs else 0, gh if theirs else 0):
+                  gy if theirs else 0, gw if theirs else 0, gh if theirs else 0, self.whole):
             g[i] = v
             i += 1
         for r in self._pill:
@@ -579,7 +608,38 @@ class TouchPad:
             i += 3
         tpad_geo(g)
 
+    def _lay_over(self, ax, ay, aw, ah):
+        """Over a game that fills (ax, ay, aw, ah)."""
+        pm = self.per_mm()
+        m = max(2, int(pm))
+        self._gap = max(2, int(GAP_MM * pm))        # around A and B, a press is theirs
+        tap = int(MIN_TAP_MM * pm + 0.999)
+        pd = max(tap, int(PAUSE_MM * pm))
+        bd = min(int(BTN_MM * pm), (ah - m) // 4)
+        d = min(int(STICK_MM * pm), ah // 2)
+        self.pills = 0
+        self.fits = bd >= tap and d + 2 * m <= aw // 2 and 2 * (bd + m) + pd <= ah
+        if not self.fits:
+            return
+        x = ax + aw - m - bd
+        _put(self.a, x, ay + ah - m - bd, bd, bd)
+        _put(self.b, x, ay + ah - 2 * (m + bd), bd, bd)
+        _put(self.pause, ax + aw - pd, ay + min(int(3 * pm), self.b[1] - ay - pd), pd, pd)
+        _put(self.zone, ax, ay, aw // 2, ah)
+        self.ring = d // 2
+        self.knob = self.ring * KNOB // 100
+        self.cx = ax + m + self.ring
+        self.cy = ay + ah - m - self.ring
+        self._pen(self.ws.sys_canvas)
+
+    def _pen(self, cv):
+        tpad_pen(max(2, int(LINE_MM * self.per_mm() + 0.5)), cv._col(_LIGHT), cv._col(_DARK),
+                 cv._col(self.ws.theme_colors["accent"]))
+
     def _lay(self, where, ax, ay, aw, ah, gx, gy, gw, gh):
+        if self.whole:
+            self._lay_over(ax, ay, aw, ah)
+            return
         pm = self.per_mm()
         tall = self._tall(self.full, self._key[11], self._key[12])
         if where == ROW:
@@ -1113,11 +1173,13 @@ class TouchPad:
 
     def owed(self):
         """Whether this frame's buffer lacks its pixels."""
-        return self.fits and self._paints < self._buffers()
+        return self.fits and not self.whole and self._paints < self._buffers()
 
     def paint(self, cv, ox=0, oy=0):
         """Its controls on `cv`, whose corner stands at (ox, oy) on the
         glass, as they stand, each over its place's colour."""
+        if self.whole:
+            return                      # the compositor's (`lay`)
         self._paints += 1
         th = self.ws.theme_colors
         bg = self.bg
@@ -1172,25 +1234,48 @@ class TouchPad:
         cv.rect(x + s // 2 + bw // 2, y + (s - bh) // 2, bw, bh, ink)
 
     def lay(self):
-        """The game is about to be composited: the compositor draws the stick
-        a thumb holds on top of it. True where the console draws it itself,
-        after the composite (`over`): no compositor's plane carries it."""
-        on = (self.top and self._thumbed() and self.shows()
-              and not self._covered(self.bx, self.by))
-        if on:
-            tpad_lay(1, self.bx, self.by, self.kx, self.ky)
+        """The game is about to be composited: the compositor draws the pad's
+        outlines on top of it, the stick a thumb holds and, where the game
+        fills the glass, A, B and pause. True where the console draws them
+        itself, after the composite (`over`): no compositor's plane carries
+        them."""
+        parts = 0
+        if self.top and self.shows() and not self._covered(self.bx, self.by):
+            if self._thumbed() or self._hints():
+                parts = _STICK
+            if self.whole:
+                parts |= _A | _B | _PAUSE
+        if parts:
+            g = self.grab
+            sec = self._sec
+            tpad_lay(parts, (_A if g == G_A or sec[G_A] else 0) | (_B if g == G_B or sec[G_B] else 0)
+                     | (_PAUSE if g == G_PAUSE or sec[G_PAUSE] else 0),
+                     self.bx, self.by, self.kx, self.ky)
             self.laid = True
         elif self.laid:
             self.unlay()
-        return on and self.ws._plane is None
+        return parts != 0 and self.ws._plane is None
+
+    def _hints(self):
+        """Whether the ring still shows at rest (HINT_MS); its end is a
+        frame of its own, for a game that stands still."""
+        at = self._hint
+        if at is None:
+            return False
+        if _ticks_diff(_ticks_ms(), at) < HINT_MS:
+            self.ws.request_frame()
+            return True
+        self._hint = None
+        self._changed()
+        return False
 
     def unlay(self):
-        """A frame begins: only one that composites the game lays the stick."""
+        """A frame begins: only one that composites the game lays them."""
         self.laid = False
-        tpad_lay(0, 0, 0, 0, 0)
+        tpad_lay(0, 0, 0, 0, 0, 0)
 
     def over(self, cv):
-        """The stick `lay` said, into a canvas that is the glass. The next
+        """What `lay` said, into a canvas that is the glass. The next
         composite, or the band's paint, takes it away."""
         tpad_over(cv._buf, cv._stride)
 
@@ -1268,7 +1353,7 @@ class TouchPad:
         if self.top:                    # the knob's place alone: the ring is the compositor's
             k = self.knob
             cv.rect(cx - k, cy - k, 2 * k + 1, 2 * k + 1, bg)
-            tpad_pen(max(2, int(LINE_MM * self.per_mm() + 0.5)), cv._col(_LIGHT), cv._col(_DARK))
+            self._pen(cv)
         else:
             self._ground(cv, cx, cy, bg, fill, edge, w)
         tpad_face(F_GROUND, 2, buf, st, dx, dy)

@@ -19,7 +19,7 @@ void moy_cursor_init(moy_cursor_t *c, int lw, int lh) {
         c->slot[i].gen = 0;
         c->slot[i].fresh = false;
         c->slot[i].shown = false;
-        c->slot[i].nring = c->slot[i].nknob = 0;
+        c->slot[i].nring = 0;
     }
     c->ring_on = false;
 }
@@ -107,8 +107,8 @@ static void sync_box(const moy_cursor_t *c, uint16_t *fb, int angle, int x, int 
     }
 }
 
-// The pixels (`X`, `Y`) of circle `PART` of the stick `G` on the desk, the
-// colour of each `COL`, in the one order every walk of a stick takes.
+// The pixels (`X`, `Y`) of part `PART` of the pad's outlines `G` on the desk,
+// the colour of each `COL`, in the one order every walk of them takes.
 #define RING_PIXELS(C, G, PART, X, Y, COL)                                                    \
     for (int Y = ring_top(C, G, PART), y1_ = ring_end(C, G, PART), m_ = 0; Y < y1_; Y++)      \
         for (moy_ring_run_t o_[MOY_RING_RUNS], *r_ = (m_ = moy_ring_row(G, PART, Y, o_), o_); \
@@ -116,23 +116,30 @@ static void sync_box(const moy_cursor_t *c, uint16_t *fb, int angle, int x, int 
             for (int X = r_->x0 < 0 ? 0 : r_->x0, COL = r_->c; X < r_->x1 && X < (C)->lw; X++)
 
 static int ring_top(const moy_cursor_t *c, const moy_ring_t *g, int part) {
-    int y = part == MOY_RING_KNOB ? g->y + g->ky - g->k : g->y - g->r;
+    int b[4];
     (void)c;
-    return y < 0 ? 0 : y;
+    moy_ring_part(g, part, b);
+    return b[1] < 0 ? 0 : b[1];
 }
 
 static int ring_end(const moy_cursor_t *c, const moy_ring_t *g, int part) {
-    int y = part == MOY_RING_KNOB ? g->y + g->ky + g->k + 1 : g->y + g->r + 1;
-    return y > c->lh ? c->lh : y;
+    int b[4];
+    moy_ring_part(g, part, b);
+    return b[1] + b[3] > c->lh ? c->lh : b[1] + b[3];
 }
 
-// The stick's box, cut to the desk, through the CPU cache.
+// The outlines' boxes, cut to the desk, through the CPU cache; the knob's is in the ring's.
 static void ring_sync(const moy_cursor_t *c, uint16_t *fb, int angle, const moy_ring_t *g) {
-    int b[4];
-    moy_ring_box(g, b);
-    int x0 = b[0] < 0 ? 0 : b[0], y0 = b[1] < 0 ? 0 : b[1];
-    int x1 = b[0] + b[2] > c->lw ? c->lw : b[0] + b[2], y1 = b[1] + b[3] > c->lh ? c->lh : b[1] + b[3];
-    sync_box(c, fb, angle, x0, y0, x1 - x0, y1 - y0);
+    for (int part = 0; part < MOY_RING_PARTS; part++) {
+        int b[4];
+        moy_ring_part(g, part, b);
+        int x0 = b[0] < 0 ? 0 : b[0], y0 = b[1] < 0 ? 0 : b[1];
+        int x1 = b[0] + b[2] > c->lw ? c->lw : b[0] + b[2];
+        int y1 = b[1] + b[3] > c->lh ? c->lh : b[1] + b[3];
+        if (part != MOY_RING_KNOB && x1 > x0 && y1 > y0) {
+            sync_box(c, fb, angle, x0, y0, x1 - x0, y1 - y0);
+        }
+    }
 }
 
 static void ring_stamp(moy_cursor_t *c, moy_cursor_slot_t *s, uint16_t *fb, int angle) {
@@ -148,21 +155,23 @@ static void ring_stamp(moy_cursor_t *c, moy_cursor_slot_t *s, uint16_t *fb, int 
                 *p = (uint16_t)v;
             }
         }
-        if (part == MOY_RING_RING) {
-            s->nring = (uint16_t)k;
-        }
+        s->end[part] = (uint16_t)k;
     }
-    s->nknob = (uint16_t)(k - s->nring);
+    s->nring = (uint16_t)k;
     ring_sync(c, fb, angle, g);
 }
 
-// The knob goes back before the ring it was drawn over.
+// Part `part`'s pixels in `under`.
+static unsigned ring_from(const moy_cursor_slot_t *s, int part) {
+    return part > 0 ? s->end[part - 1] : 0;
+}
+
+// The last drawn goes back first: the knob, then the ring it was drawn over.
 static void ring_put_back(moy_cursor_t *c, moy_cursor_slot_t *s, uint16_t *fb, int angle) {
     const moy_ring_t *g = &s->ring;
     ring_sync(c, fb, angle, g);
     for (int part = MOY_RING_PARTS - 1; part >= 0; part--) {
-        unsigned k = part == MOY_RING_KNOB ? s->nring : 0;
-        unsigned end = part == MOY_RING_KNOB ? k + s->nknob : s->nring;
+        unsigned k = ring_from(s, part), end = s->end[part];
         RING_PIXELS(c, g, part, x, y, v) {
             if (k < end) {
                 uint16_t *p = fb + at(c, angle, x, y);
@@ -174,11 +183,11 @@ static void ring_put_back(moy_cursor_t *c, moy_cursor_slot_t *s, uint16_t *fb, i
         }
     }
     ring_sync(c, fb, angle, g);
-    s->nring = s->nknob = 0;
+    s->nring = 0;
 }
 
 static bool ringed(const moy_cursor_slot_t *s) {
-    return s->nring + s->nknob > 0;
+    return s->nring > 0;
 }
 
 static void pointer_put_back(moy_cursor_t *c, moy_cursor_slot_t *s, uint16_t *fb, int angle);
@@ -348,8 +357,7 @@ static void ring_scrub(const moy_cursor_t *c, const moy_cursor_slot_t *s, uint16
         c->sync(dst, lo, hi);
     }
     for (int part = MOY_RING_PARTS - 1; part >= 0; part--) {
-        unsigned k = part == MOY_RING_KNOB ? s->nring : 0;
-        unsigned end = part == MOY_RING_KNOB ? k + s->nknob : s->nring;
+        unsigned k = ring_from(s, part), end = s->end[part];
         RING_PIXELS(c, g, part, x, y, v) {
             if (k >= end) {
                 continue;
@@ -419,8 +427,7 @@ void moy_cursor_scrub_carried(const moy_cursor_t *c, int n, uint16_t *fb, int an
     const moy_ring_t *g = &s->ring;
     ring_sync(c, fb, angle, g);
     for (int part = MOY_RING_PARTS - 1; part >= 0; part--) {
-        unsigned k = part == MOY_RING_KNOB ? s->nring : 0;
-        unsigned end = part == MOY_RING_KNOB ? k + s->nknob : s->nring;
+        unsigned k = ring_from(s, part), end = s->end[part];
         RING_PIXELS(c, g, part, x, y, v) {
             if (k >= end) {
                 continue;
