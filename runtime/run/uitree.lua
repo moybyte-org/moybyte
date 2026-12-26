@@ -32,7 +32,7 @@ local DERIVES, KEYMAP = {}, {}   -- DERIVES: the derives in the order they are d
 local BACK = {}
 local KEYS_ON = {}          -- a key -> { name, unit } of each action that answers it
 local WORKS = {}            -- the works in the order they are declared (ui.work)
-local SYS = { desk = false, handheld = true, tall = false, wide = false, focus = "" }
+local SYS = { focus = "" }
 local APP = nil
 local stack, queue, timers, posted = {}, {}, {}, {}
 local building, parent, in_handler, ROWCTX = nil, nil, nil, nil
@@ -2176,7 +2176,11 @@ T.sys = setmetatable({}, {
   __index = function(_, k)
     gate(OP_ASK, "sys", where())
     if SYS_T[k] == nil then fail("T02", where(), "ui.sys has no " .. q(k), "one of " .. table.concat(sorted_keys(SYS_T), ", "), q(k)) end
-    return SYS[k]
+    if k == "focus" then return SYS.focus end
+    local desk, w, h = false, 0, 0
+    if BACK.place then desk, w, h = BACK.place() end    -- as the page's @desk and @wide answer
+    if k == "desk" then return desk elseif k == "handheld" then return not desk end
+    return (w * 3 > h * 4) == (k == "wide")
   end,
   __newindex = function(_, k) fail("S03", where(), "a write into ui.sys." .. tostring(k), "a read", "a write") end,
 })

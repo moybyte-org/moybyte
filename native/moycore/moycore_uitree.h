@@ -24,6 +24,7 @@
  *   e:frame(flags)              -> uit_run_frame over the run's canvas
  *   e:page(btnp, from)          -> uit_run_page over the run's canvas and sheet, a game's page
  *   e:pausing()                 -> whether the page lowered last pauses the game
+ *   e:place()                   -> on a desk, and its room's width and height
  *   e:keep() e:over()           uit_run_keep, uit_run_over with the run's canvas
  *   e:skin(...) e:seats() e:tell(ticks, front) e:step(run)     a game's look, a match's presses and digest, its world's step
  *   e:backed()                  -> whether the host took the way back the frame
@@ -1007,6 +1008,16 @@ static int l_uit_backed(lua_State *L)
     return 1;
 }
 
+static int l_uit_place(lua_State *L)
+{
+    int32_t size[2];
+    (void)moycore_uit(L);
+    lua_pushboolean(L, uit_run_place(size));
+    lua_pushinteger(L, size[0]);
+    lua_pushinteger(L, size[1]);
+    return 3;
+}
+
 static int l_uit_keys_taken(lua_State *L)
 {
     (void)moycore_uit(L);
@@ -1296,7 +1307,7 @@ static void moycore_uitree_open(lua_State *L)
         {"frame", l_uit_frame}, {"page", l_uit_page}, {"pausing", l_uit_pausing}, {"keep", l_uit_keep},
         {"over", l_uit_over}, {"skin", l_uit_skin}, {"seats", l_uit_seats}, {"tell", l_uit_tell}, {"step", l_uit_step},
 #endif
-        {"set_app", l_uit_set_app}, {"backed", l_uit_backed}, {"keys_taken", l_uit_keys_taken}, {"moved", l_uit_moved}, {"on_draw", l_uit_on_draw}, {"next", l_uit_next}, {"trace_next", l_uit_trace_next},
+        {"set_app", l_uit_set_app}, {"backed", l_uit_backed}, {"place", l_uit_place}, {"keys_taken", l_uit_keys_taken}, {"moved", l_uit_moved}, {"on_draw", l_uit_on_draw}, {"next", l_uit_next}, {"trace_next", l_uit_trace_next},
         {"can", l_uit_can}, {"live", l_uit_live}, {"set_placed", l_uit_set_placed},
         {"panes_set", l_uit_panes_set}, {"pane_ask", l_uit_pane_ask}, {"panes", l_uit_panes}, {"letter", l_uit_letter}, {"dialog", l_uit_dialog},
         {"unfocused", l_uit_unfocused}, {"editing", l_uit_editing}, {"back_dialog", l_uit_back_dialog},

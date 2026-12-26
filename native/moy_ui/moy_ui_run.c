@@ -541,6 +541,14 @@ void moy_ui_run_show_focus(void) {
     }
 }
 
+int moy_ui_run_place(int32_t size[2]) {
+    uint32_t tick = 0, serial = 0;
+    const int32_t *snap = moycore_ui_snap(&tick, &serial);
+    size[0] = snap != NULL ? snap[MOYCORE_UI_SNAP_ROOM_W] : 0;
+    size[1] = snap != NULL ? snap[MOYCORE_UI_SNAP_ROOM_H] : 0;
+    return snap != NULL && (snap[MOYCORE_UI_SNAP_FACE] & MOYCORE_UI_FACE_DESK) != 0;
+}
+
 // A drawing over the run's frame: the RUN sink over `target` and the run's context.
 int moy_ui_run_with(void *target, moy_ui_run_fn fn, void *ud) {
     run_t r;

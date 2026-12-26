@@ -493,6 +493,8 @@ void uit_run_over(const uit_t *e, void *target);
 // (UIT_F_BACK: a page under the top one, a dialog, a popover, a pane grown,
 // the back role): 1 once, then 0. The front steps back before its next frame.
 int uit_run_backed(void);
+// Where the run's frame lies (moy_ui_run_place): 1 on a desk, its room's size.
+int uit_run_place(int32_t size[2]);
 // The front's canvas took this tick's keys (its keys= while it holds focus):
 // the run's next frame sees none of them (moy_ui_run_keys_taken).
 void uit_run_keys_taken(void);

@@ -181,4 +181,8 @@ typedef int (*moy_ui_run_fn)(void *ud, moy_ui_ctx_t *c, const moy_ui_sink_t *s, 
                              int32_t face);
 int moy_ui_run_with(void *target, moy_ui_run_fn fn, void *ud);
 
+// Where the run's frame lies: 1 on a desk, else 0, and its content rect's
+// size into `size`. 0, 0 and 0 where no run is open.
+int moy_ui_run_place(int32_t size[2]);
+
 #endif // MOY_UI_RUN_H
