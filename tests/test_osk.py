@@ -6,10 +6,12 @@ once puts it away for the session."""
 
 import pytest
 
+import test_shell_goldens as goldens
 from runtime import layout_base, ui_draw
 from runtime.console_osk import (ABC, K_BACK, K_CARET, K_CHAR, K_ENTER, K_HIDE, K_PAGE,
                                  K_SHIFT, K_SHOW, NUM, SYM)
-from ws_helpers import build_desktop_ws, build_ws, hold_ticks, make_drv, open_cart, quiesce
+from ws_helpers import (build_desktop_ws, build_ws, hold_ticks, make_drv, open_cart, quiesce,
+                        select_on_home)
 
 DT = 1 / 30
 TOUCH = (("touch", "touch"), ("ble", "keys"))
@@ -838,3 +840,80 @@ def test_a_tap_low_in_the_code_brings_the_keyboard_back_under_a_caret_in_view(tm
     _tap(ws, drv, K_CHAR, "x")
     _frames(ws, drv, 3)
     assert ed.top <= row < ed.top + short, "typing shows the caret's line again"
+
+
+def _blitz_on(tmp_path, size, diag, console):
+    """Letter Blitz, which types from its first frame, on a desk of `size`:
+    opened on the desk, full screen in its window, or from the home."""
+    ws = goldens._build(dict(goldens.CONFIGS["guition_p4_1280x800_windowed"], sys_size=size,
+                             diagonal_in=diag), str(tmp_path / "carts"))
+    drv = make_drv(ws)
+    ws.use_inputs(list(TOUCH))
+    ws.home.open_desk()
+    if console:
+        ws.wm.enter_console()
+    assert select_on_home(ws, "Letter Blitz") is not None
+    ws.open()
+    for _ in range(8):
+        drv.frame(DT)
+    assert ws.wm.mode == ("console" if console else "desktop")
+    return ws, drv
+
+
+def _game_rect(ws):
+    ox, oy, s = ws.wm.viewport()
+    gc = ws.run.canvas
+    return ox, oy, int(gc.w * s), int(gc.h * s)
+
+
+def _keys_px(ws):
+    sc, top = ws.sys_canvas, ws.osk.rect[1]
+    return bytes(memoryview(sc._buf).cast("B")[top * sc.w * 2:sc.w * sc.h * 2])
+
+
+@pytest.mark.parametrize("console", [False, True])
+@pytest.mark.parametrize("size, diag, scale", [
+    ((1024, 600), 7.0, 1), ((1280, 800), 10.1, 2), ((600, 1024), 7.0, 1), ((800, 1280), 10.1, 2)])
+def test_a_game_that_types_stands_above_the_keyboard(tmp_path, size, diag, scale, console):
+    """Whole, on every desk either way up, opened on the desk or from the
+    home: its frames leave the keys as they are, a tap lands where it is
+    drawn, and it has its room back once the keyboard goes."""
+    ws, drv = _blitz_on(tmp_path, size, diag, console)
+    assert ws.osk.shown
+    x, y, w, h = _game_rect(ws)
+    assert w == 320 * scale and 0 <= x and 0 <= y
+    assert x + w <= size[0] and y + h <= ws.osk.rect[1]
+    ws.mark_dirty()
+    drv.frame(DT)
+    keys = _keys_px(ws)
+    for _ in range(6):
+        drv.frame(DT)
+    assert _keys_px(ws) == keys, "the game's frames paint over the keys"
+    assert ws.wm.game_xy(x + w - 1, y + h - 1) == (ws.run.canvas.w - 1, ws.run.canvas.h - 1)
+    _tap(ws, drv, K_HIDE)
+    _frames(ws, drv, 4)
+    assert not ws.osk.shown
+    assert _game_rect(ws)[2] == min(size[0] // 320, size[1] // 240) * 320
+
+
+def test_the_keyboard_s_room_gives_a_whole_scale_on_a_canvas_with_sixteenths(tmp_path):
+    """The P4s'. An upright glass the keyboard takes nothing of the game's
+    room from keeps its fraction."""
+    got = []
+    for size in ((1024, 600), (600, 1024)):
+        ws, _drv = _blitz_on(tmp_path / str(size[0]), size, 7.0, False)
+        ws.sys_canvas.SCALE_16THS = True
+        ws.wm._vp_gc = None
+        assert ws.osk.shown and ws.tpad.on
+        got.append(ws.wm.viewport())
+    assert got == [(352, 38, 1), (0, 0, 1.875)]
+
+
+@pytest.mark.parametrize("size, diag", [((600, 1024), 7.0), ((800, 1280), 10.1)])
+def test_an_upright_game_with_no_touch_pad_ends_above_the_keyboard(tmp_path, size, diag):
+    """It stands lower on the glass there, near the middle."""
+    ws, _drv = _blitz_on(tmp_path, size, diag, True)
+    ws.tpad.on = False
+    assert ws.osk.shown
+    x, y, w, h = _game_rect(ws)
+    assert y > 0 and y + h <= ws.osk.rect[1]
