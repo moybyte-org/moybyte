@@ -95,14 +95,20 @@ def reboot(board, board_dir, by=None):
     for. Then what `at_the_start` holds, and that the console is on the
     session's store: a card that missed the start leaves it on its internal
     one, which no check after it means. `by` is an expression on the console
-    that restarts it, in place of the reset."""
+    that restarts it in place of the reset, one of `moy_kernel.test`'s; the
+    start's lines are looked for from there on, so none of a fast start's is
+    read past."""
     if by is not None:
-        board.cmd("py " + by, wait_for="armed, restarting", timeout=10.0, retry=False)
+        n0 = len(board.lines)
+        board._write_line("py " + by)
+        said, n0 = _line_since(board, n0, "KERNEL test ", 10.0)
+        assert said is not None, "`%s` restarted nothing" % by
     if not board.attach_only:
         if by is None:
             board.reset()
         else:
-            assert board.wait_line("desktop running", 60.0), "no desk after `%s`" % by
+            assert _said_since(board, n0, "desktop running", 60.0), "no desk after `%s`" % by
+            _first_frame(board)
     else:
         import board as tool              # tools/board.py
         name = board.expect_board or Path(board_dir).name
@@ -114,12 +120,7 @@ def reboot(board, board_dir, by=None):
         tool.wait_for_desk(name, dirs, port, quiet=True, reset=True)
         board.reopen(tool.stable(port) if os.path.exists(port)
                      else tool.stable(tool.resolve(name, dirs)[0]))
-        # The desk answers `state` before its first frame: the console
-        # draws once the boot animation hands the glass back.
-        end = time.monotonic() + 30.0
-        while time.monotonic() < end and not board.pyval(
-                "ws.frame_state.frames_drawn", timeout=5.0):
-            board.drain(0.5)
+        _first_frame(board)
     at_the_start(board)
     if hasattr(board, "store_id"):
         import push_cart
@@ -127,6 +128,15 @@ def reboot(board, board_dir, by=None):
         assert now == board.store_id, (
             "the console started on another store (%r, the session's is %r): did the card "
             "miss the start?" % (now, board.store_id))
+
+
+def _first_frame(board):
+    """The desk answers before its first frame, which the console draws once
+    the boot animation hands the glass back."""
+    end = time.monotonic() + 30.0
+    while time.monotonic() < end and not board.pyval(
+            "ws.frame_state.frames_drawn", timeout=5.0):
+        board.drain(0.5)
 
 
 def at_the_start(board):
