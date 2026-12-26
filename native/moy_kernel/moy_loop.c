@@ -95,6 +95,7 @@ static struct {
     int light_top;              // the full rung's light, 1..255 (Brightness)
     uint32_t frames, drawn, started_at;
     uint32_t front_drawn;           // frames a kernel run in front drew
+    uint32_t drew_at;               // when the last frame of either was drawn (ms)
     uint32_t services, once;
     uint32_t last_elapsed, last_sleep;
     int end;                    // an upcall asked the loop to end (MOY_LOOP_*)
@@ -607,6 +608,10 @@ uint32_t moy_loop_drawn(void) {
     return L.drawn;
 }
 
+bool moy_loop_glass_still(void) {
+    return L.drawn > 0 && L.last - L.drew_at > 200u;
+}
+
 // -- upcalls ------------------------------------------------------------------------
 
 static int up(int which, uint32_t arg, const char *line, int cls) {
@@ -933,6 +938,9 @@ int moy_loop_step(void) {
         return take_end();
     }
     bool drew = L.drawn != before;
+    if (drew) {
+        L.drew_at = now;
+    }
     mark(MOY_ST_FRAME);
     // The first composed frame lights the panel (#45), behind the fence, and
     // never over a panel the ladder darkened (the board renders while dark).
