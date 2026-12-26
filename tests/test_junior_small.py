@@ -609,6 +609,24 @@ def _long(ws, drv):
     return L, j
 
 
+def test_an_edit_draws_the_strip_it_changed_and_no_other(small):
+    ws, drv = small
+    L = ws.junior_layer
+    j = L.junior
+    _run(drv, 6)
+    drawn, real = [], L._draw_row
+    L._draw_row = lambda cv, x, y, w, h, rid: (drawn.append(rid), real(cv, x, y, w, h, rid))[1]
+    n = len(j.strips())
+    j.edit(R.add_action, j._page(), 0, "sfx")
+    _run(drv, 6)
+    assert n > 1 and "r0" in drawn and set(drawn) <= {"r0", "who", "new"}
+    for edit in (lambda: j.edit(R.add_counter, "gems"), lambda: j.undo()):      # one that others may show
+        del drawn[:]
+        edit()
+        _run(drv, 6)
+        assert {"r0", "r1"} <= set(drawn)
+
+
 def test_a_strip_scrolled_away_takes_no_tap_over_the_bar(small):
     ws, drv = small
     L, j = _long(ws, drv)

@@ -629,6 +629,10 @@ def set_number(prog, key, i, j, v):
         p["value"] = -v if _num(n) and n < 0 else v
 
 
+
+# The edits that change what one strip shows, and no other's.
+OF_ONE_STRIP = (add_rule, remove_rule, set_trigger, add_action, set_action, remove_action, set_number)
+
 # -- counters (docs/junior_learning_2026-12.md §2.4) -------------------------------
 # A counter is a variable the game keeps and shows as a picture: a `counter`
 # block of the program's drawing code (its on_draw), which Junior writes

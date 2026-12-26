@@ -16,6 +16,8 @@ page is handed what Junior holds as states (`_sync`); a card's and a
 button's picture is a tile Junior draws (`_face`), drawn again as what it
 shows moves (`_put`)."""
 
+import json
+
 import iconsets as _icons
 import junior as J
 import junior_kinds as K
@@ -488,6 +490,7 @@ class Small(PageHost, Layer):
         self._sizes = {}            # `_size_key` -> the size
         self._rowed = [80, 44, False]       # the first strip's top, their height, the row over them has a switch
         self._ss = None             # the page's strips as last read (`_strips`)
+        self._sp = None             # ...and Junior's pages (`_pages`)
         self._out = None            # where a press on no stop went down: outside the sheet
         self.relayout(ws.sys_canvas.w, ws.sys_canvas.h)
 
@@ -576,7 +579,7 @@ class Small(PageHost, Layer):
         self._synced = self._stands()
         th = ws.theme_colors
         j._targets = []
-        self._ss = None
+        self._ss = self._sp = None
         j.look(ws.sys_canvas, th)
         self._look = (ws.look.look_gen, _ui.hint_kind(), j.words)
         can_u, can_r = j.can_undo(), j.can_undo(True)
@@ -644,7 +647,7 @@ class Small(PageHost, Layer):
                 ts += self._stamps(j, v)
         elif j.tab == "rules":
             pg = j._page()
-            ts += [("page", k) for k, _t in j.shown_pages()] + [("solid", pg)]
+            ts += [("page", k) for k, _t in self._pages()] + [("solid", pg)]
             for i, st in enumerate(self._strips()):
                 ts += j._stops(j.program(), st, i)
             ts.append(("rule", -1, -1))
@@ -762,6 +765,12 @@ class Small(PageHost, Layer):
             self._ss = self.junior.strips()
         return self._ss
 
+    def _pages(self):
+        """`Junior.shown_pages`, read as often."""
+        if self._sp is None:
+            self._sp = self.junior.shown_pages()
+        return self._sp
+
     def _focus(self):
         """The strip the keys are on, by id, or None."""
         pg = self.page
@@ -771,7 +780,7 @@ class Small(PageHost, Layer):
     def _row_of(self, j, rid):
         """Strip `rid`'s stops: [(target, its width)]."""
         if rid == "who":
-            return [(("page", k), self.T) for k, _t in j.shown_pages()]
+            return [(("page", k), self.T) for k, _t in self._pages()]
         if rid == "new":
             return [(("rule", -1, -1), 0)]                      # the strip's own width
         if rid == "count":
@@ -863,7 +872,12 @@ class Small(PageHost, Layer):
         """What strip `rid`'s picture is of."""
         sv = j._pans.get(self._key(j, rid))
         v = j._drawers() if rid == "tray" else None
-        return (self._look, j._page(), j.edits, self._hand, sv and sv.offset,
+        of = json.dumps(self._strips()[int(rid[1:])].stmt) if rid[0] == "r" else \
+            self._pages() if rid == "who" else rid == "tray" and j.edits
+        hand = self._hand
+        if hand is not None and not any([t == hand for t, _w in self._row_of(j, rid)]):
+            hand = None
+        return (self._look, j._page(), j.looks, of, hand, sv and sv.offset,
                 self._at.get(rid, 0) if self._focus() == rid else -1,
                 v and (v.TAB, v.drawer, self._pictured(v), j.tab == "paint" and v.drawing))
 
@@ -1748,7 +1762,7 @@ class Small(PageHost, Layer):
             j.tap(("pbin",))
         elif t[0] != "moy" or self._hinted() != ("play",):     # his hand on Play: no hint starts over
             j.tap(t)
-            self._ss = None
+            self._ss = self._sp = None
             if t[0] in ("pic", "stamp") and t[1] != K.SKY or t[0] in ("level", "dropl"):
                 j.pick = None
         if t[0] == "moy":

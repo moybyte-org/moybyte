@@ -263,6 +263,7 @@ class Junior:
         self._note = None           # what the edit not saved yet leaves Undo to land on (`did`)
         self.strip = None           # the banner Moy's bubble stands in on a small screen, a rect
         self.edits = 0              # moves with every edit, Undo and Redo
+        self.looks = 0              # ...but one of one strip's own (R.OF_ONE_STRIP)
 
     def _run(self):
         self._run_owed = False
@@ -433,6 +434,7 @@ class Junior:
             return
         self.hints.edited()
         self.edits += 1
+        self.looks += 1
         self._note = note
         if restart:
             self.changed()
@@ -627,6 +629,8 @@ class Junior:
         be = self._be()
         if be is None:
             return None
+        if fn not in R.OF_ONE_STRIP:
+            self.looks += 1
         got = fn(be.program, *args)
         be.dirty = True
         be.reflow()
@@ -699,6 +703,7 @@ class Junior:
         self.pick = None
         self._landed(got["note"] or _place_of(got["files"]), redo, old)
         self.edits += 1
+        self.looks += 1
         self.restarted = _ticks_ms() or 1
         self.hints.rerun()
         ws.editor_app.reload()          # a playtest runs on; a handheld has none
