@@ -24,6 +24,8 @@ SCROLL_MS = 40
 STACK_SPARE = 1536
 # An Undo from its tap to the end of the picture that shows it.
 UNDO_MS = 250
+# The longest pass of the console from an edit of Moy's Jump until its code is made.
+EDIT_MS = 50
 
 _ON_THE_CONSOLE = """
 import gc, time, esp32
@@ -414,6 +416,72 @@ def test_undo_outlives_the_visit_and_answers_at_once(board):
     finally:
         board.pyexec("ws._jr_room = ws._jr_frame = ws._jr_watch = ws._jr_seen = ws._jr_deep = None", timeout=10)
         board.pyexec("ws._jr_ms = ws._jr_ms2 = None", timeout=10)
+        board.pyexec("ws.home.go_home()", timeout=20)
+        _desk_back(board)
+
+
+_PASSES = """
+import time
+def _jr_pass():
+    # every pass of the console from here on, ms, into ws._jr_ms
+    out, real = [], ws.frame
+    def frame(dt):
+        t = time.ticks_us()
+        real(dt)
+        out.append(time.ticks_diff(time.ticks_us(), t) / 1000)
+    ws.frame, ws._jr_ms = frame, out
+ws._jr_pass = _jr_pass
+def _jr_jump():
+    # the open game's rules become Moy's Jump's, the longest there are
+    import moy_catalogue as mc
+    be = ws.block_ui.blocks_ed
+    p = mc.load(ws.home.starter()['h'])['blocks']
+    be._record()
+    be.program = {k: v for k, v in p.items() if k not in ('made', 'owed')}
+    be.dirty = True
+    be.reflow()
+    ws.junior_layer.junior.changed()
+ws._jr_jump = _jr_jump
+def _jr_edit(key):
+    # a rule added as the picker adds it, what a press pays of it
+    t = time.ticks_us()
+    ws.junior_layer.junior.edit(__import__('junior_rules').add_rule, '', key)
+    ws._jr_ms.append(time.ticks_diff(time.ticks_us(), t) / 1000)
+ws._jr_edit = _jr_edit
+"""
+
+
+@needs("console", "esp32s3")
+def test_an_edit_holds_no_frame(board):
+    """An edit of a game as long as Moy's Jump: its blocks written and its code
+    made as the kid goes on, and no pass of the console long."""
+    p = "ws.run.project"
+    done = "not %s.code_owed() and not %s.saver_busy()" % (p, p)
+    board.pyexec(_PASSES, strict=True)
+    try:
+        board.pyexec("ws.home.new_kind('junior')", timeout=30, strict=True)
+        _until(board, "ws.screen == 'menu' and ws.editor_app.junior and ws.junior_layer.junior is not None",
+               "opened a new game")
+        _drawn(board)
+        board.pyexec("ws._jr_jump()", timeout=20, strict=True)
+        board.drain(1.0)
+        _until(board, done, "made the code", 60)
+        board.pyexec("ws._jr_pass()", strict=True)
+        worst = []
+        for key in ("press:b", "press:x", "press:y"):
+            board.pyexec("del ws._jr_ms[:]", strict=True)
+            t = time.monotonic()
+            board.pyexec("ws._jr_edit(%r)" % key, timeout=20, strict=True)
+            board.drain(1.0)
+            _until(board, done, "made the code", 60)
+            ms = sorted(board.pyval("ws._jr_ms", strict=True))[::-1]
+            print("JUNIOR an edit: longest passes %r ms of %d, the code after %.1f s"
+                  % (ms[:6], len(ms), time.monotonic() - t))
+            worst.append(ms[0])
+        assert max(worst) <= EDIT_MS, worst
+    finally:
+        board.pyexec("del ws.frame", timeout=10)
+        board.pyexec("ws._jr_pass = ws._jr_jump = ws._jr_edit = ws._jr_ms = None", timeout=10)
         board.pyexec("ws.home.go_home()", timeout=20)
         _desk_back(board)
 

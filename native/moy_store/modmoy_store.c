@@ -1914,6 +1914,181 @@ static mp_obj_t mod_save_file(mp_obj_t path, mp_obj_t data) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_save_file_obj, mod_save_file);
 
+// save_step(cart, group, files, how, ts, step, at, set, note, exact): one save of
+// a cart's files, moy_save.h's moy_save_step; `files` are (name, text | None to
+// remove it, whether it has an entry). save_steps() -> [(group, the step before
+// it, its first entry, errno)] of the ones done since the last call.
+static mp_obj_t mod_save_step(size_t n_args, const mp_obj_t *a) {
+    const char *cart = path_arg(a[0]);
+    uint32_t group = (uint32_t)mp_obj_get_int(a[1]);
+    size_t n;
+    mp_obj_t *items;
+    mp_obj_get_array(a[2], &n, &items);
+    if (n > MOY_JSAVE_FILES) {
+        mp_raise_ValueError(NULL);
+    }
+    moy_jfile_t f[MOY_JSAVE_FILES];
+    for (size_t i = 0; i < n; i++) {
+        mp_obj_t *t;
+        mp_obj_get_array_fixed_n(items[i], 3, &t);
+        f[i].file = mp_obj_str_get_str(t[0]);
+        f[i].n = 0;
+        f[i].data = t[1] == mp_const_none ? NULL : mp_obj_str_get_data(t[1], &f[i].n);
+        f[i].step = mp_obj_is_true(t[2]);
+    }
+    int how = mp_obj_get_int(a[3]), rc = 0;
+    moy_jstep_t st = step_args(a + 4);
+    GUARD_BEGIN
+    table_sync(0);
+    rc = moy_save_step(cart, group, f, n, how, &st, 0);
+    GUARD_END
+    if (rc) {
+        MP_THREAD_GIL_EXIT();
+        moy_save_wait(cart);
+        MP_THREAD_GIL_ENTER();
+        GUARD_BEGIN
+        rc = moy_save_step(cart, group, f, n, how, &st, 1);
+        GUARD_END
+    }
+    if (rc) {
+        raise_rc(rc);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_save_step_obj, 10, 10, mod_save_step);
+
+static mp_obj_t mod_save_steps(void) {
+    moy_save_done_t d[MOY_SAVE_DONE];
+    size_t n = moy_save_steps(d, MOY_SAVE_DONE);
+    mp_obj_t out = mp_obj_new_list(0, NULL);
+    for (size_t i = 0; i < n; i++) {
+        mp_obj_t t[4] = { mp_obj_new_int_from_uint(d[i].group),
+                          mp_obj_new_int_from_uint(d[i].opened),
+                          mp_obj_new_int_from_uint(d[i].seq), MP_OBJ_NEW_SMALL_INT(d[i].rc) };
+        mp_obj_list_append(out, mp_obj_new_tuple(4, t));
+    }
+    return out;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_save_steps_obj, mod_save_steps);
+
+// A program tree (dicts with str keys, lists, scalars) as an edit needs it,
+// within a frame: tree_text(tree) is json.dumps of it, and tree_clone(tree) a
+// copy that shares no dict or list with it.
+static void tree_room(vstr_t *v, size_t n) {
+    if (v->len + n > v->alloc) {
+        vstr_hint_size(v, n > v->alloc ? n : v->alloc);     // doubled: json.dumps grows by 16
+    }
+}
+
+static void tree_add(vstr_t *v, const char *s, size_t n) {
+    tree_room(v, n);
+    vstr_add_strn(v, s, n);
+}
+
+static void tree_str(vstr_t *v, mp_obj_t o) {
+    size_t n;
+    const char *s = mp_obj_str_get_data(o, &n), *e = s + n;
+    tree_add(v, "\"", 1);
+    while (s < e) {
+        const char *r = s;
+        while (r < e && (unsigned char)*r >= 32 && *r != '"' && *r != '\\') {
+            r++;
+        }
+        tree_add(v, s, (size_t)(r - s));
+        if (r < e) {
+            char u[8];
+            unsigned char ch = (unsigned char)*r++;
+            int k = ch == '"' || ch == '\\' ? snprintf(u, sizeof u, "\\%c", ch)
+                    : ch == '\n' ? snprintf(u, sizeof u, "\\n")
+                    : ch == '\r' ? snprintf(u, sizeof u, "\\r")
+                    : ch == '\t' ? snprintf(u, sizeof u, "\\t")
+                    : snprintf(u, sizeof u, "\\u%04x", ch);
+            tree_add(v, u, (size_t)k);
+        }
+        s = r;
+    }
+    tree_add(v, "\"", 1);
+}
+
+static void tree_put(vstr_t *v, mp_obj_t o) {
+    MP_STACK_CHECK();
+    if (mp_obj_is_str(o)) {
+        tree_str(v, o);
+    } else if (mp_obj_is_type(o, &mp_type_list)) {
+        size_t n;
+        mp_obj_t *items;
+        mp_obj_list_get(o, &n, &items);
+        tree_add(v, "[", 1);
+        for (size_t i = 0; i < n; i++) {
+            if (i) {
+                tree_add(v, ", ", 2);
+            }
+            tree_put(v, items[i]);
+        }
+        tree_add(v, "]", 1);
+    } else if (mp_obj_is_type(o, &mp_type_dict)) {
+        const mp_map_t *m = mp_obj_dict_get_map(o);
+        int first = 1;
+        tree_add(v, "{", 1);
+        for (size_t i = 0; i < m->alloc; i++) {
+            if (mp_map_slot_is_filled(m, i)) {
+                if (!first) {
+                    tree_add(v, ", ", 2);
+                }
+                first = 0;
+                tree_str(v, m->table[i].key);
+                tree_add(v, ": ", 2);
+                tree_put(v, m->table[i].value);
+            }
+        }
+        tree_add(v, "}", 1);
+    } else {
+        mp_print_t pr = { v, (mp_print_strn_t)tree_add };
+        tree_room(v, 24);
+        mp_obj_print_helper(&pr, o, PRINT_JSON);
+    }
+}
+
+static mp_obj_t mod_tree_text(mp_obj_t tree) {
+    vstr_t v;
+    vstr_init(&v, 1024);
+    tree_put(&v, tree);
+    return mp_obj_new_str_from_utf8_vstr(&v);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_tree_text_obj, mod_tree_text);
+
+static mp_obj_t mod_tree_clone(mp_obj_t o) {
+    MP_STACK_CHECK();
+    if (mp_obj_is_type(o, &mp_type_list)) {
+        size_t n;
+        mp_obj_t *items;
+        mp_obj_list_get(o, &n, &items);
+        mp_obj_t l = mp_obj_new_list(n, NULL);
+        mp_obj_t *to;
+        size_t k;
+        mp_obj_list_get(l, &k, &to);
+        for (size_t i = 0; i < n; i++) {
+            to[i] = mp_const_none;      // the collector may look before it is whole
+        }
+        for (size_t i = 0; i < n; i++) {
+            to[i] = mod_tree_clone(items[i]);
+        }
+        return l;
+    }
+    if (mp_obj_is_type(o, &mp_type_dict)) {
+        const mp_map_t *m = mp_obj_dict_get_map(o);
+        mp_obj_t d = mp_obj_new_dict(m->used);
+        for (size_t i = 0; i < m->alloc; i++) {
+            if (mp_map_slot_is_filled(m, i)) {
+                mp_obj_dict_store(d, m->table[i].key, mod_tree_clone(m->table[i].value));
+            }
+        }
+        return d;
+    }
+    return o;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_tree_clone_obj, mod_tree_clone);
+
 static mp_obj_t mod_save_busy(mp_obj_t path) {
     return mp_obj_new_bool(moy_save_busy(path_arg(path)));
 }
@@ -2224,6 +2399,10 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_pmem_cell), MP_ROM_PTR(&mod_pmem_cell_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_wait), MP_ROM_PTR(&mod_save_wait_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_file), MP_ROM_PTR(&mod_save_file_obj) },
+    { MP_ROM_QSTR(MP_QSTR_save_step), MP_ROM_PTR(&mod_save_step_obj) },
+    { MP_ROM_QSTR(MP_QSTR_save_steps), MP_ROM_PTR(&mod_save_steps_obj) },
+    { MP_ROM_QSTR(MP_QSTR_tree_text), MP_ROM_PTR(&mod_tree_text_obj) },
+    { MP_ROM_QSTR(MP_QSTR_tree_clone), MP_ROM_PTR(&mod_tree_clone_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_failed), MP_ROM_PTR(&mod_save_failed_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_busy), MP_ROM_PTR(&mod_save_busy_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_tidy), MP_ROM_PTR(&mod_pmem_tidy_obj) },

@@ -58,6 +58,11 @@ _SIGS = (
     ("moy_save_pmem", [_P, c.POINTER(c.c_int32)], c.c_int),
     ("moy_save_file", [_P, _P, _S], c.c_int),
     ("moy_save_failed", [_P], c.c_int),
+    ("moy_save_step", [_P, c.c_uint32, c.c_void_p, _S, c.c_int, c.c_void_p, c.c_int], c.c_int),
+    ("moy_save_steps", [c.c_void_p, _S], _S),
+    ("moy_save_busy", [_P], c.c_int),
+    ("moy_save_wait", [_P], None),
+    ("moy_save_hold", [c.c_int], None),
     ("moy_pmem_get", [c.POINTER(c.c_int32), c.c_int64], c.c_int32),
     ("moy_pmem_set", [c.POINTER(c.c_int32), c.c_int64, c.c_int64], c.c_int),
     ("moy_pmem_tidy", [], c.c_int),
@@ -445,11 +450,54 @@ def binding():
                 buf[i] = ((int(v) + 0x80000000) & 0xFFFFFFFF) - 0x80000000
         _ok(_lib().moy_save_pmem(_path(path), buf))
 
+    class _JFile(c.Structure):
+        _fields_ = [("file", _P), ("data", _P), ("n", _S), ("step", c.c_int)]
+
+    class _Done(c.Structure):
+        _fields_ = [("group", c.c_uint32), ("opened", c.c_uint32), ("seq", c.c_uint32),
+                    ("rc", c.c_int)]
+
+    def save_step(cart, group, files, how, ts, step, at, set_, note, exact):
+        """A save of a cart's files with its undo entries, written at once but
+        while `_save_hold` holds it (native/moy_store/moy_save.h)."""
+        arr = (_JFile * len(files))()
+        texts = [None if t is None else _data(t) for _, t, _s in files]
+        for i, (name, _t, step_) in enumerate(files):
+            arr[i] = _JFile(name.encode(), texts[i], len(texts[i] or b""), 1 if step_ else 0)
+        st = _step(ts, step, at, set_, note, exact)
+        lib = _lib()
+        for now in (0, 1):
+            if lib.moy_save_step(_path(cart), group, arr, len(files), how, c.byref(st),
+                                 now) == 0:
+                return
+            lib.moy_save_wait(_path(cart))
+
+    def tree_text(tree):
+        import json
+        return json.dumps(tree)
+
+    def tree_clone(node):
+        if isinstance(node, dict):
+            return {k: tree_clone(v) for k, v in node.items()}
+        if isinstance(node, list):
+            return [tree_clone(v) for v in node]
+        return node
+
+    def save_steps():
+        out = (_Done * 9)()             # MOY_SAVE_DONE
+        n = _lib().moy_save_steps(out, 9)
+        return [(d.group, d.opened, d.seq, d.rc) for d in out[:n]]
+
+    def _save_hold(on):
+        """Saves queued until let go, or waited for, as a board's saver has
+        them. A test's."""
+        _lib().moy_save_hold(1 if on else 0)
+
     def save_wait(path=None):
-        """Nothing is ever in flight here: pmem_save wrote it."""
+        _lib().moy_save_wait(None if path is None else _path(path))
 
     def save_busy(path):
-        return False
+        return bool(_lib().moy_save_busy(_path(path)))
 
     def save_failed(path):
         return bool(_lib().moy_save_failed(_path(path)))

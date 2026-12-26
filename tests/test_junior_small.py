@@ -272,7 +272,7 @@ def test_an_edit_is_saved_at_its_frames_end_and_play_runs_it(small):
         take(t)
         deep[0] -= 1
     L.take = taken
-    ws.block_ui.save_blocks = lambda: (saved.append(deep[0]), save())[1]
+    ws.block_ui.save_blocks = lambda **k: (saved.append(deep[0]), save(**k))[1]
     L.take(("rule", -1, -1))
     L.take(("pick", "start"))
     L.take(("play",))
@@ -1504,6 +1504,7 @@ def _cut_rules(ws, drv, j):
     lambda ws, drv, j: j.musicview().tap(("drum", 1))], ids=["rules", "level", "solid", "music"])
 def test_the_power_gone_between_a_saves_files_leaves_a_game_junior_opens(tmp_path, edit):
     import moy_carts
+    import moy_journal
 
     class Cut(BaseException):
         pass
@@ -1517,8 +1518,16 @@ def test_the_power_gone_between_a_saves_files_leaves_a_game_junior_opens(tmp_pat
                 raise Cut
             done.append(path)
             return write(path, *a)
+
+        def step(*a):
+            if len(done) == k:
+                raise Cut
+            done.append(a[2])
+            return save_step(*a)
+        save_step = moy_journal._native.save_step
         with pytest.MonkeyPatch.context() as m:
             m.setattr(moy_carts, "_write_atomic", until)
+            m.setattr(moy_journal._native, "save_step", step)
             try:
                 edit(ws, drv, ws.junior_layer.junior)
                 _run(drv)

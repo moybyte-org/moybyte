@@ -40,6 +40,18 @@
 // last write of `path` failed, and forgets it: a write-behind marks its rows
 // dirty again.
 //
+// moy_save_step hands over a save of a cart's files with its undo entries
+// (moy_journal.h's moy_journal_save, whose arguments it copies): queued behind
+// the ones before it, never replaced, and written by the same task, which
+// lets the store go between file ops. Jobs of one `group` are one undo step.
+// MOY_ENODEV where the saver does not write the cart, MOY_ENOMEM or MOY_EBUSY
+// (MOY_SAVE_STEPS wait already): the caller waits for the cart's jobs, then
+// calls again with `now`, which writes it on the caller's task and answers 0.
+// What became of each, whoever wrote it, waits for moy_save_steps, oldest
+// first, for a caller that asks after each save it hands over (one of no
+// files has no answer): `rc` of its files, the step they stood at before it (`opened`, asked
+// for with MOY_JSAVE_BASE) and its first new entry (`seq`).
+//
 // moy_save_wait blocks until no save of `path` (NULL: of any path) is queued
 // or being written: what an exit, a pause or a crash does before it reads the
 // file. Never call it while holding the store's lock: the saver needs it.
@@ -50,7 +62,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "moy_journal.h"
+
 #define MOY_SAVE_SLOTS 4
+#define MOY_SAVE_STEPS 8
+#define MOY_SAVE_DONE (MOY_SAVE_STEPS + 1)     // a full queue's answers and one written now
 #define MOY_SAVE_PATH 224
 
 typedef struct {
@@ -67,8 +83,17 @@ typedef struct {
 // MOY_SAVE_PATH bytes or more).
 int moy_save_pmem(const char *path, const int32_t *cells);
 int moy_save_file(const char *path, const char *data, size_t n);
+typedef struct {
+    uint32_t group, opened, seq;
+    int rc;
+} moy_save_done_t;
+int moy_save_step(const char *cart, uint32_t group, const moy_jfile_t *files, size_t n,
+                  int how, const moy_jstep_t *st, int now);
+size_t moy_save_steps(moy_save_done_t *out, size_t cap);
+// Where no task saves: jobs queued until let go (a test's), or waited for.
+void moy_save_hold(int on);
 int moy_save_failed(const char *path);
-// Whether a save of `path` (NULL: any) is queued or being written.
+// Whether a save of `path` (a cart: of any file of its steps; NULL: any) is queued or being written.
 int moy_save_busy(const char *path);
 void moy_save_wait(const char *path);
 void moy_save_stats(moy_save_stats_t *out, int reset);

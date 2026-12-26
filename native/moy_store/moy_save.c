@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "moy_fs.h"
+#include "moy_journal.h"
 #include "moy_pmem.h"
 #include "moy_save.h"
 #include "moy_vol.h"
@@ -51,6 +52,25 @@ typedef struct {
 } file_t;
 static file_t *s_file;      // the file's slot, kept with s_slots
 
+// THE STEPS (moy_save_step): each job one block, its strings behind it, in the
+// order they came; what became of the last ones waits in `s_done` for
+// moy_save_steps. The saver holds the job it writes at the list's head until
+// it is written.
+typedef struct job {
+    struct job *next;
+    size_t size;
+    const char *cart;
+    uint32_t group;
+    int how;
+    size_t n;
+    moy_jstep_t st;
+    moy_jfile_t f[MOY_JSAVE_FILES];
+} job_t;
+static job_t *s_jobs;
+static moy_save_done_t s_done[MOY_SAVE_DONE];
+static uint32_t s_ndone, s_njobs;
+static uint32_t s_group, s_step;        // the step the group's last job left open
+
 static void stat_save(uint32_t at, int rc, int now) {
     uint32_t us = (uint32_t)moy_now_us() - at;
     if (rc != 0) {
@@ -86,6 +106,123 @@ static int put(const char *path, const int32_t *cells) {
     int rc = moy_pmem_write(path, cells);
     moy_vol_gate_leave(gate);
     return rc;
+}
+
+static void step_run(const job_t *k, moy_save_done_t *out) {
+    moy_jstep_t st = k->st;
+    if (st.step == 0 && k->group == s_group) {
+        st.step = s_step;
+    }
+    memset(out, 0, sizeof *out);
+    out->group = k->group;
+    int gate = moy_vol_gate_enter(k->cart);
+    out->rc = gate < 0 ? MOY_ENODEV
+              : moy_journal_save(k->cart, k->f, k->n, k->how, &st, &out->opened);
+    moy_vol_gate_leave(gate);
+    out->seq = st.seq;
+    s_group = k->group;
+    s_step = st.step;
+}
+
+// Under s_mu: the newest are kept. One that wrote no file has no answer.
+static void step_done(const job_t *k, const moy_save_done_t *d) {
+    if (k->n == 0) {
+        return;
+    }
+    if (s_ndone == MOY_SAVE_DONE) {
+        memmove(s_done, s_done + 1, sizeof s_done - sizeof s_done[0]);
+        s_ndone--;
+    }
+    s_done[s_ndone++] = *d;
+}
+
+static char *put_str(char **at, const char *s, size_t n) {
+    char *p = *at;
+    memcpy(p, s, n);
+    p[n] = 0;
+    *at = p + n + 1u;
+    return p;
+}
+
+// `k` in one block of moy_store_keep.
+static job_t *job_copy(const job_t *k) {
+    size_t size = sizeof *k + strlen(k->cart) + 1u + k->st.note_n + 1u
+                  + k->st.nset * sizeof(char *);
+    for (size_t i = 0; i < k->st.nset; i++) {
+        size += strlen(k->st.set[i]) + 1u;
+    }
+    for (size_t i = 0; i < k->n; i++) {
+        size += strlen(k->f[i].file) + 1u + k->f[i].n + 1u;
+    }
+    job_t *j = moy_store_keep(size);
+    if (j == NULL) {
+        return NULL;
+    }
+    *j = *k;
+    j->next = NULL;
+    j->size = size;
+    const char **set = (const char **)(j + 1);
+    char *at = (char *)(set + k->st.nset);
+    j->cart = put_str(&at, k->cart, strlen(k->cart));
+    if (k->st.note != NULL) {
+        j->st.note = put_str(&at, k->st.note, k->st.note_n);
+    }
+    for (size_t i = 0; i < k->st.nset; i++) {
+        set[i] = put_str(&at, k->st.set[i], strlen(k->st.set[i]));
+    }
+    j->st.set = k->st.set != NULL ? set : NULL;
+    for (size_t i = 0; i < k->n; i++) {
+        j->f[i].file = put_str(&at, k->f[i].file, strlen(k->f[i].file));
+        if (k->f[i].data != NULL) {
+            j->f[i].data = put_str(&at, k->f[i].data, k->f[i].n);
+        }
+    }
+    return j;
+}
+
+// Every job written, oldest first, on the calling task: the saver's, or a
+// waiter's where no task saves.
+static void write_steps(void) {
+    for (;;) {
+        moy_mutex_lock(&s_mu);
+        job_t *j = s_jobs;
+        moy_mutex_unlock(&s_mu);
+        if (j == NULL) {
+            return;
+        }
+        uint32_t at = (uint32_t)moy_now_us();
+        moy_save_done_t d;
+        step_run(j, &d);
+        moy_mutex_lock(&s_mu);
+        stat_save(at, d.rc, 0);
+        step_done(j, &d);
+        s_jobs = j->next;
+        s_njobs--;
+        moy_mutex_unlock(&s_mu);
+        moy_store_free(j, j->size);
+    }
+}
+
+// Under s_mu.
+static void job_put(job_t *j) {
+    job_t **p = &s_jobs;
+    while (*p != NULL) {
+        p = &(*p)->next;
+    }
+    *p = j;
+    s_njobs++;
+}
+
+// Whether a job is of `path`, its cart or a file in it (NULL: any). Under s_mu.
+static int job_of(const char *path) {
+    for (const job_t *j = s_jobs; j != NULL; j = j->next) {
+        size_t n = strlen(j->cart);
+        if (path == NULL
+            || (strncmp(path, j->cart, n) == 0 && (path[n] == 0 || path[n] == '/'))) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 // On the caller's task. A path the saver refuses has no record queued, and
@@ -147,7 +284,7 @@ static bool idle_end(void) {
             idle = false;
         }
     }
-    if (s_file->queued || s_file->writing) {
+    if (s_file->queued || s_file->writing || s_jobs != NULL) {
         idle = false;
     }
     if (idle) {
@@ -216,6 +353,7 @@ static void saver(void *arg) {
             moy_mutex_unlock(&s_mu);
         }
         write_file();
+        write_steps();
     }
 }
 
@@ -321,7 +459,47 @@ static int queue_text(const char *path, const char *data, size_t n) {
     return rc;
 }
 
+static int queue_job(const job_t *k) {
+    if (!saveable(k->cart)) {
+        return MOY_ENODEV;
+    }
+    job_t *j = job_copy(k);
+    if (j == NULL) {
+        return MOY_ENOMEM;
+    }
+    moy_mutex_lock(&s_mu);
+    int rc = s_njobs < MOY_SAVE_STEPS && start() ? 0 : MOY_EBUSY;
+    if (rc == 0) {
+        job_put(j);
+    }
+    moy_mutex_unlock(&s_mu);
+    if (rc != 0) {
+        moy_store_free(j, j->size);
+        return rc;
+    }
+    xTaskNotifyGive(s_task);
+    return 0;
+}
+
 #else
+
+static int s_hold;                      // moy_save_hold
+
+static int queue_job(const job_t *k) {
+    job_t *j = s_hold && s_njobs < MOY_SAVE_STEPS ? job_copy(k) : NULL;
+    if (j == NULL) {
+        return MOY_ENODEV;
+    }
+    job_put(j);
+    return 0;
+}
+
+void moy_save_hold(int on) {
+    s_hold = on;
+    if (!on) {
+        write_steps();
+    }
+}
 
 static int queue(const char *path, const int32_t *cells) {
     (void)path;
@@ -360,6 +538,36 @@ int moy_save_file(const char *path, const char *data, size_t n) {
     return rc;
 }
 
+int moy_save_step(const char *cart, uint32_t group, const moy_jfile_t *files, size_t n,
+                  int how, const moy_jstep_t *st, int now) {
+    job_t k = { .cart = cart, .group = group, .how = how, .n = n, .st = *st };
+    if (n > MOY_JSAVE_FILES) {
+        return MOY_EINVAL;
+    }
+    memcpy(k.f, files, n * sizeof *files);
+    if (!now) {
+        return queue_job(&k);
+    }
+    uint32_t at = (uint32_t)moy_now_us();
+    moy_save_done_t d;
+    step_run(&k, &d);
+    moy_mutex_lock(&s_mu);
+    stat_save(at, d.rc, 1);
+    step_done(&k, &d);
+    moy_mutex_unlock(&s_mu);
+    return 0;
+}
+
+size_t moy_save_steps(moy_save_done_t *out, size_t cap) {
+    moy_mutex_lock(&s_mu);
+    size_t n = s_ndone < cap ? s_ndone : cap;
+    memcpy(out, s_done, n * sizeof *out);
+    memmove(s_done, s_done + n, (s_ndone - n) * sizeof *out);
+    s_ndone -= (uint32_t)n;
+    moy_mutex_unlock(&s_mu);
+    return n;
+}
+
 int moy_save_failed(const char *path) {
     moy_mutex_lock(&s_mu);
     int failed = s_file != NULL && s_file->failed && strcmp(s_file->path, path) == 0;
@@ -378,6 +586,7 @@ int moy_save_busy(const char *path) {
     moy_mutex_lock(&s_mu);
     busy = s_file != NULL && s_file->path[0] != 0 && (s_file->queued || s_file->writing)
            && (path == NULL || strcmp(s_file->path, path) == 0);
+    busy = busy || job_of(path);
     for (int i = 0; s_slots != NULL && i < MOY_SAVE_SLOTS && !busy; i++) {
         slot_t *s = &s_slots[i];
         busy = s->path[0] != 0 && (s->queued || s->writing)
@@ -394,6 +603,7 @@ void moy_save_wait(const char *path) {
     }
     #else
     (void)path;
+    write_steps();
     #endif
 }
 
@@ -405,7 +615,7 @@ void moy_save_stats(moy_save_stats_t *out, int reset) {
         busy += s_slots[i].path[0] != 0 && (s_slots[i].queued || s_slots[i].writing);
     }
     busy += s_file != NULL && s_file->path[0] != 0 && (s_file->queued || s_file->writing);
-    out->busy = busy;
+    out->busy = busy + s_njobs;
     if (reset) {
         memset(&s_stats, 0, sizeof s_stats);
     }

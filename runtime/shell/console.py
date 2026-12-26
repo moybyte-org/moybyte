@@ -2602,6 +2602,7 @@ class Workstation:
         if self.covers.diet:
             self.covers.diet_release()     # RAM-tight tier: the shelf's caches are
                                            # dead weight (and GC-pause fuel) mid-play
+        self.run.project.finish_code()      # what its blocks make is what runs
         return self.run.player.start(self.run.project, plan=plan, chooser=chooser,
                                      playtest=playtest)
 

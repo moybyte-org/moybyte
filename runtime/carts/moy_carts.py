@@ -8,7 +8,7 @@
 #   -- the catalogue           PAYLOADS, entry, load, catalogue, scan
 #   -- manifest metadata       save_manifest_meta, add_source, compile_check
 #   -- a cart's SCRIPTS        cart_sources, source_text, set_source, save_code
-#   -- block source            save_blocks, make_blocks, write_blocks
+#   -- block source            save_blocks, make_blocks, owed_code
 #   -- persistent cart memory  load_pmem, save_pmem, save_pmem_later
 #   -- shared sprite sheet     load_shared_sheet, save_shared_sheet
 #   -- cart management         create, new_from_template, duplicate
@@ -936,19 +936,36 @@ def _import_blocks():
 # other saves) so the block source and the runnable code can never drift.
 
 def save_blocks(cart, program):
-    """Persist a cart's block program to blocks.json AND compile it to main.py,
-    so the block source and the runnable code stay in lockstep (compile-on-save).
+    """`program` as `cart`'s blocks.json and the code it makes as its main.py.
 
-    Returns (status, message): SAVE_OK once both files are written, or
-    SAVE_BAD_SYNTAX with a message if the compiled source won't parse or the
-    program is malformed (a BlockError) -- in which case NEITHER file is touched,
-    so a corrupt edit can never truncate the cart or strand a broken main.py.
-    Writes blocks.json first then main.py; both are atomic. A MemoryError is
-    raised, as compile_check raises it."""
+    Returns (status, message): SAVE_OK once both are written, or
+    SAVE_BAD_SYNTAX with a message where the code would not parse or the
+    program is malformed (a BlockError), and then neither file is touched. A
+    MemoryError is raised, as compile_check raises it."""
     src, msg = make_blocks(cart, program)
     if src is None:
         return SAVE_BAD_SYNTAX, msg
-    write_blocks(cart, program, src)
+    blocks = _import_blocks()
+    path = cart["path"] + "/blocks.json"
+    prog = program_of(program)
+    if program is not cart.get("blocks") or not program.get("owed"):
+        prog["owed"] = 1
+        _write_atomic(path, json.dumps(prog))
+        del prog["owed"]
+    _write_atomic(cart["path"] + "/main.py", src)
+    drop_copy(cart)
+    prog["made"] = blocks.made_digest(src)
+    text = json.dumps(prog)
+    _write_atomic(path, text)
+    # A DEEP COPY, never the live tree (#93): the block editor keeps mutating
+    # `program` in place after this save, and its undo/redo REBINDS its own
+    # program to restored snapshots -- an aliased cart["blocks"] would drift to a
+    # state matching neither the disk file nor the editor (and the graduation
+    # compare reads cart["blocks"]). The json round-trip reuses the text already
+    # serialized for the file, so the snapshot is exactly what was written.
+    cart["blocks"] = json.loads(text)
+    follow_blocks(cart, src)
+    cart["src"] = src
     return SAVE_OK, ""
 
 
@@ -971,31 +988,24 @@ def make_blocks(cart, program):
     return src, ""
 
 
-def write_blocks(cart, program, src):
-    """`program` and the code `src` it makes (`make_blocks`) in `cart`'s files:
-    the text of its blocks.json."""
-    blocks = _import_blocks()
-    # "made" is the digest of the code this save makes (blocks.made_digest):
-    # main.py that no longer matches it was changed outside the Editor -- or
-    # is "was", the code this save replaces: the power went between the two
-    # files (ProjectStore.open_made_code finishes the save).
-    rec = dict(program)
-    rec["made"] = blocks.made_digest(src)
-    rec["was"] = blocks.text_digest(cart.get("src") or "")
-    text = json.dumps(rec)
-    _write_atomic(cart["path"] + "/blocks.json", text)
-    # A DEEP COPY, never the live tree (#93): the block editor keeps mutating
-    # `program` in place after this save, and its undo/redo REBINDS its own
-    # program to restored snapshots -- an aliased cart["blocks"] would drift to a
-    # state matching neither the disk file nor the editor (and the graduation
-    # compare reads cart["blocks"]). The json round-trip reuses the text already
-    # serialized for the file, so the snapshot is exactly what was written.
-    cart["blocks"] = json.loads(text)
-    follow_blocks(cart, src)
-    _write_atomic(cart["path"] + "/main.py", src)
-    drop_copy(cart)
-    cart["src"] = src
-    return text
+# THE CODE FOLLOWS. The Editor writes blocks.json at an edit, "owed" in it, and
+# main.py once it has compiled it, a few statements a frame
+# (ProjectStore.make_code); then blocks.json again, with "made". Where the power
+# went between, the blocks are the truth: opening the cart makes the code
+# (moy_catalogue.load). An undo brings the program back "owed" too. "made" is
+# the digest of the code the blocks made (blocks.made_digest): main.py that no
+# longer matches it was changed outside the Editor (ProjectStore.open_made_code).
+
+def owed_code(cart):
+    """Whether `cart`'s main.py is not yet what its blocks make."""
+    prog = cart.get("blocks")
+    return (isinstance(prog, dict) and bool(prog.get("owed")) and not cart.get("graduated")
+            and is_python(cart))
+
+
+def program_of(prog):
+    """`prog` without what blocks.json says of main.py."""
+    return {k: v for k, v in prog.items() if k not in ("made", "owed")}
 
 
 WORLD_EXT = "moybyte.world"

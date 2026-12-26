@@ -783,6 +783,9 @@ class EditorApp:
                 ws.editor = self.theme.ed
             return
         if view == "code":
+            if ws.run.project.code_owed():
+                ws.run.project.finish_code()
+                ws.editor = None
             if ws.editor is None and ws.cart is not None:
                 # WHICH script (SPEC.md 4, #89): `ws.code_file` is the Code tab's
                 # file and defaults to main, so a one-file cart reads exactly as
@@ -1458,7 +1461,7 @@ class EditorApp:
         finally:
             p.save_failed = p.save_failed or failed and p.config_owed
 
-    def save_current(self):
+    def save_current(self, finish=True):
         """Hard-commit the ACTIVE tab (#111: the autosave-only model's persist verb --
         SAVE was a tap dispatching here; now every exit path calls this directly:
         PLAY (leave), a workspace swap (console.py's _open_workspace, reached from
@@ -1472,7 +1475,12 @@ class EditorApp:
         FORCED here: half-typed Python is written rather than lost (#154). Config
         persists via commit_config (no re-run -- PLAY
         runs, handled separately in leave() so a crash can't overwrite good config).
-        In the theme mode it is the ThemeDoc's commit."""
+        In the theme mode it is the ThemeDoc's commit.
+
+        With `finish` the cart's files are whole when it returns: main.py what
+        the blocks make, the saver idle (ProjectStore.finish_code). A save the
+        kid goes on editing after (an idle commit, Junior's) leaves both to the
+        frames that follow."""
         self.flush_pending()
         if self.theme is not None:
             self.theme.commit()
@@ -1482,8 +1490,10 @@ class EditorApp:
             with j.step():
                 j.commit()              # its other pages' files
                 self.save_tab(self.tab)
-            return
-        self.save_tab(self.tab)
+        else:
+            self.save_tab(self.tab)
+        if finish and self.project is not None:
+            self.project.finish_code()
 
     def save_tab(self, tab):
         """Route ONE tab's commit to that tab's own persist verb, skipping a tab
@@ -1515,8 +1525,8 @@ class EditorApp:
             ws.saves.save_sounds()
         elif tab == "blocks":
             with self.project.step():
-                ws.block_ui.save_blocks()
                 ws.block_ui.commit_workspace_scene()   # the scene pane beside it (#93/#85)
+                ws.block_ui.save_blocks(finish=False)
         elif tab == "cards":
             ws.saves.save_config()
         return True

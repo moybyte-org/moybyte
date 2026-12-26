@@ -80,6 +80,7 @@ def _idle(ws):
     from runtime import ticks
     ws.history.edit_ms = ticks._ticks_ms() - 9000
     ws.history.idle_tick()
+    ws.run.project.finish_code()
     _frames(ws)
 
 
@@ -93,7 +94,7 @@ def _holds(ws):
         out[k] = (out[k] or "").strip()
     out["scenes"] = {n: SceneEditor(t).serialize() for n, t in (c.get("scenes") or {}).items()}
     out["scene_names"] = list(c.get("scene_names") or ())
-    out["blocks"] = {k: v for k, v in (c.get("blocks") or {}).items() if k not in ("made", "was")}
+    out["blocks"] = {k: v for k, v in (c.get("blocks") or {}).items() if k not in ("made", "owed")}
     out["files"] = {}
     for f in p.rglob("*"):
         r = str(f.relative_to(p))
@@ -516,7 +517,7 @@ def _doc(ws, tab):
         return p.sheet.to_hex()
     if tab == "blocks":
         prog = ws.block_ui.blocks_ed.program
-        return json.dumps({k: v for k, v in prog.items() if k not in ("made", "was")},
+        return json.dumps({k: v for k, v in prog.items() if k not in ("made", "owed")},
                           sort_keys=True)
     if tab == "scene":
         return ws.scene_ui.sceneedit.serialize()

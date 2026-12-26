@@ -5,6 +5,8 @@
 #   journal_base      what a save's files held before it
 #   journal_append    record what a save made of a file
 #   journal_sound     a recording saved or taken away, with its entry
+#   save_step         a save of several files with its entries, off the frame
+#   save_steps        what became of the last ones
 #   journal_undo      take the newest step back
 #   journal_redo      take the next step again
 #   journal_go        the files as a step left them
@@ -191,6 +193,25 @@ def journal_sound(cart_dir, file, pcm, step=0, at=None, files=None, note=None,
 
 def _moved(text):
     return None if text is None else json.loads(text)
+
+
+def save_step(cart_dir, group, files, base=False, mark=False, done=False, step=0, at=None,
+              walk=None, note=None, exact=False):
+    """One save of the cart's files, written with its undo entries by the
+    store's saver, or now where no task saves (native/moy_store/moy_save.h).
+    `files`: (name, its text or None to remove it, whether the journal keeps
+    it). `base` and `mark` as `journal_base`, `done` as `journal_done`; `step`,
+    `at`, `note` and `exact` as `journal_append`, `walk` its `files`; saves of
+    one `group` are one step. What became of it is `save_steps`'."""
+    _native.save_step(cart_dir, group, files, (1 if base else 0) | (2 if mark else 0)
+                      | (4 if done else 0), _journal_ts(), step, at, _files(walk),
+                      None if note is None else json.dumps(note), exact)
+
+
+def save_steps():
+    """[(group, the step its files stood at before it, its first entry's seq or 0,
+    0 or an errno value)] of the `save_step`s done since the last call."""
+    return _native.save_steps()
 
 
 def journal_undo(cart_dir, files=None, at=None):

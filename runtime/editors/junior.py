@@ -680,7 +680,7 @@ class Junior:
         self._save_owed = False
         app = self.ws.editor_app
         if app._junior() is self:       # left in the same frame, that saved
-            app.save_current()
+            app.save_current(finish=False)
 
     def undo(self, redo=False):
         """The step of the cart's journal behind (`redo`: ahead of) where it

@@ -1712,7 +1712,7 @@ def object_has_content(obj):
 
 
 def prune_empty_objects(program):
-    """Return a shallow copy of `program` with all-empty object entries dropped (a
+    """`program`, or a shallow copy of it with all-empty object entries dropped (a
     scene object the kid selected but never gave a block). Keeps blocks.json clean and
     stops an empty entry from forcing a draw_scene() into the output. Leaves the input
     untouched (the live editor keeps the entry so the kid can still add to it)."""
@@ -1720,6 +1720,8 @@ def prune_empty_objects(program):
     if not objs:
         return program
     kept = [o for o in objs if object_has_content(o)]
+    if len(kept) == len(objs):
+        return program
     out = dict(program)
     if kept:
         out["objects"] = kept
@@ -2552,20 +2554,28 @@ def normalize_for_roundtrip(src):
     return "\n".join(out)
 
 
+def parts(src):
+    """Generated code cut between its top-level pieces, each whole Python: what
+    a check of it can take one by one."""
+    out, at, n = [], 0, len(src)
+    while at < n:
+        cut = src.find("\n\n", at)
+        while cut >= 0 and (cut + 2 >= n or src[cut + 2] in " \n"):
+            cut = src.find("\n\n", cut + 1)
+        end = n if cut < 0 else cut + 1
+        out.append(src[at:end])
+        at = end
+    return out
+
+
 def made_digest(src):
     """A short digest of `src` as the graduation compare sees it
     (normalize_for_roundtrip). save_blocks keeps the one of the code it
     made as blocks.json's "made", so the Editor that opens the cart tells
     code an older compiler made from code changed outside the Editor."""
-    return text_digest(normalize_for_roundtrip(src))
-
-
-def text_digest(src):
-    """A short digest of `src` to the letter: save_blocks keeps the one of
-    the code it replaces as blocks.json's "was"."""
     import hashlib
     from binascii import hexlify
-    return hexlify(hashlib.sha256(src.encode()).digest()[:8]).decode()
+    return hexlify(hashlib.sha256(normalize_for_roundtrip(src).encode()).digest()[:8]).decode()
 
 
 def source_roundtrips(program, src):

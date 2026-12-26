@@ -835,6 +835,20 @@ typedef struct {
     int64_t back;               // ...and the mark's `to`
 } move_t;
 
+// A program brought back: main.py is made of it again ("owed").
+static int put_blocks(jr_t *j, const move_t *m) {
+    const char *s = moy_json_ws(m->b.p, m->b.p + m->b.n);
+    const char *e = moy_json_value(s, m->b.p + m->b.n, 1u);
+    size_t k = e != NULL && *s == '{' ? moy_json_canon_set(s, e, "owed", "1", NULL, 0)
+               : MOY_JSON_DEEP;
+    char *t = k == MOY_JSON_DEEP ? NULL : moy_arena_alloc(&j->a, k + 1u);
+    if (t == NULL) {
+        return moy_fs_publish(m->live, m->b.p, m->b.n);
+    }
+    moy_json_canon_set(s, e, "owed", "1", t, k);
+    return moy_fs_publish(m->live, t, k);
+}
+
 static int put_move(jr_t *j, move_t *m) {
     if (m->to->kind == K_HELD || (m->from != NULL && m->from->kind == K_HELD)) {
         int rc = leave(j, m->from, m->to->file, m->to->file_n, m->live);
@@ -861,6 +875,9 @@ static int put_move(jr_t *j, move_t *m) {
             }
             return 0;
         default:
+            if (same_name(m->to->file, m->to->file_n, BLOCKS, sizeof BLOCKS - 1u)) {
+                return put_blocks(j, m);
+            }
             return moy_fs_publish(m->live, m->b.p, m->b.n);
     }
 }
@@ -1313,22 +1330,6 @@ typedef struct {
     int base;                   // found in the cart, not saved by the Editor
 } state_t;
 
-// blocks.json without "was", which says what code the save replaced and
-// nothing of the program (moy_carts.save_blocks).
-static char *program_of(jr_t *j, const char *t, size_t n) {
-    const char *s = moy_json_ws(t, t + n), *e = moy_json_value(s, t + n, 1u);
-    if (e == NULL || *s != '{') {
-        return NULL;
-    }
-    size_t k = moy_json_canon_set(s, e, "was", NULL, NULL, 0);
-    char *out = k == MOY_JSON_DEEP ? NULL : moy_arena_alloc(&j->a, k + 1u);
-    if (out != NULL) {
-        moy_json_canon_set(s, e, "was", NULL, out, k);
-        out[k] = 0;
-    }
-    return out;
-}
-
 static uint64_t mix(uint64_t h, const char *s, const char *e) {
     for (; s < e; s++) {
         h = (h ^ (uint8_t)*s) * 0x100000001b3ull;
@@ -1337,15 +1338,31 @@ static uint64_t mix(uint64_t h, const char *s, const char *e) {
     return h * 0x9e3779b97f4a7c15ull;
 }
 
-// The value `t` (moy_json_canon's text) as a number that does not depend on the
-// order of its objects' members: a board's dict keeps none. 0: nested too deep.
+// What blocks.json says of main.py and nothing of the program
+// (runtime/carts/moy_carts.py, "THE CODE FOLLOWS").
+static int of_code(const char *k, const char *ke) {
+    static const char *const keys[] = { "made", "owed" };
+    for (size_t i = 0; i < 2u; i++) {
+        if (moy_json_str_is(k, ke, keys[i], strlen(keys[i]))) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// The program blocks.json's text `t` holds as a number that does not depend on
+// the order of its objects' members: a board's dict keeps none. 0: no program,
+// or one nested too deep.
 static uint64_t digest(const char *t, size_t n) {
     struct {
         moy_json_iter_t it;
         uint64_t sum, key;
     } st[MOY_JSON_DEPTH];
     uint32_t d = 0;
-    const char *v = t, *e = t + n, *k, *ke;
+    const char *v = moy_json_ws(t, t + n), *e = moy_json_value(v, t + n, 1u), *k, *ke;
+    if (e == NULL || *v != '{') {
+        return 0;
+    }
     for (;;) {
         uint64_t h;
         if (*v == '{' || *v == '[') {
@@ -1368,7 +1385,11 @@ static uint64_t digest(const char *t, size_t n) {
                 *sum = st[d - 1u].it.obj ? *sum + h * (st[d - 1u].key | 1u)
                        : (*sum ^ h) * 0x9e3779b97f4a7c15ull + 1u;
             }
-            if (moy_json_next(&st[d - 1u].it, &k, &ke, &v, &e)) {
+            int more;
+            do {
+                more = moy_json_next(&st[d - 1u].it, &k, &ke, &v, &e);
+            } while (more && d == 1u && of_code(k, ke));
+            if (more) {
                 st[d - 1u].key = st[d - 1u].it.obj ? mix(0x84222325cbf29ce4ull, k, ke) : 0;
                 break;
             }
@@ -1403,9 +1424,8 @@ static int same_state(jr_t *j, const jent_t *e, const state_t *s) {
     if (read_snap(j, e, &b) == 0) {
         same = b.n == s->n && memcmp(b.p, s->data, s->n) == 0;
         if (!same && blocks) {
-            const char *x = program_of(j, b.p, b.n), *y = program_of(j, s->data, s->n);
-            uint64_t h = x != NULL && y != NULL ? digest(x, strlen(x)) : 0;
-            same = h != 0 && h == digest(y, strlen(y));
+            uint64_t h = digest(b.p, b.n);
+            same = h != 0 && h == digest(s->data, s->n);
         }
         moy_buf_free(&b);
     }
@@ -1688,6 +1708,20 @@ static int state_now(jr_t *j, const char *file, int sound, moy_buf_t *b, state_t
     return state_of(j, file, got == 0 ? (b->p != NULL ? b->p : "") : NULL, b->n, s);
 }
 
+// main.py as the blocks made it is no step of its own but the program's: the
+// step blocks.json stands at, 0 where that is no newer than main.py's.
+static uint32_t code_step(jr_t *j, const char *file) {
+    const jent_t *prev, *next, *b, *m;
+    const cur_t *bc = cursor_of(j, BLOCKS, sizeof BLOCKS - 1u);
+    const cur_t *mc = cursor_of(j, file, strlen(file));
+    if (strcmp(file, "main.py") != 0 || bc == NULL || mc == NULL) {
+        return 0;
+    }
+    b = at_cursor(j, bc, &prev, &next);
+    m = at_cursor(j, mc, &prev, &next);
+    return b != NULL && m != NULL && b->step > m->step ? (uint32_t)b->step : 0;
+}
+
 int moy_journal_base(const char *cart, const char *const *files, size_t nfiles,
                      size_t sounds, int mark, int64_t ts, uint32_t *step) {
     jr_t j;
@@ -1700,6 +1734,7 @@ int moy_journal_base(const char *cart, const char *const *files, size_t nfiles,
         rc = state_now(&j, files[i], i >= nfiles - sounds, &b, &s);
         if (rc == 0) {
             s.base = 1;
+            st.step = code_step(&j, files[i]);
             rc = commit(&j, files[i], &s, &st);
         } else if (rc == MOY_FS_NONE) {
             rc = 0;                     // nothing said of it
@@ -1728,6 +1763,53 @@ int moy_journal_done(const char *cart) {
         rc = unmark(&j);
     }
     moy_arena_free(&j.a);
+    return rc;
+}
+
+int moy_journal_save(const char *cart, const moy_jfile_t *f, size_t n, int how,
+                     moy_jstep_t *st, uint32_t *opened) {
+    int rc = 0;
+    *opened = 0;
+    st->seq = 0;
+    if (how & (MOY_JSAVE_BASE | MOY_JSAVE_MARK)) {
+        const char *names[MOY_JSAVE_FILES];
+        size_t k = 0;
+        for (size_t i = 0; i < n && k < MOY_JSAVE_FILES; i++) {
+            if (f[i].step) {
+                names[k++] = f[i].file;
+            }
+        }
+        moy_journal_base(cart, names, k, 0, (how & MOY_JSAVE_MARK) != 0, st->ts, opened);
+        moy_store_yield();
+    }
+    moy_arena_t a = { 0 };
+    for (size_t i = 0; i < n && rc == 0; i++) {
+        const char *p = moy_arena_join(&a, cart, f[i].file);
+        if (p == NULL) {
+            rc = MOY_ENOMEM;
+        } else if (f[i].data == NULL) {
+            moy_fs_forget_bak(p);
+            rc = moy_fs_exists(p) ? moy_fs_remove(p) : 0;
+        } else {
+            rc = moy_fs_publish_bak(p, f[i].data, f[i].n);
+            moy_store_yield();          // the publish as moy_fs.h cuts it in two
+            rc = rc == 0 ? moy_fs_publish_mark(p, f[i].data, f[i].n) : rc;
+        }
+        moy_store_yield();
+    }
+    moy_arena_free(&a);
+    uint32_t first = 0;
+    for (size_t i = 0; i < n && rc == 0; i++) {
+        if (f[i].step) {                // the undo's part never fails the save
+            moy_journal_append(cart, f[i].file, f[i].data, f[i].n, -1, st);
+            first = first != 0 ? first : st->seq;
+            moy_store_yield();
+        }
+    }
+    st->seq = first;
+    if (rc == 0 && (how & MOY_JSAVE_DONE)) {
+        moy_journal_done(cart);
+    }
     return rc;
 }
 

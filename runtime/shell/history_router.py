@@ -131,6 +131,8 @@ def _art_of(files, main):
 
 
 CODE_UNDO_MAX = 64              # the code tab's undo steps in RAM
+CODE_REST_MS = 700              # no edit for this long: the blocks' main.py is made...
+CODE_FRAME_MS = 12              # ...this much of it a frame (ProjectStore.make_code)
 RETRY_MAX_MS = 60000                # the longest wait between two tries of a refused commit
 
 
@@ -480,6 +482,8 @@ class HistoryRouter:
         h = ws.cart.get("h")
         if not h:
             return (False, False)
+        if ws.run.project.saver_busy():
+            return (True, False)        # a step on its way: the last one
         at = hist.undone() if hist is not None else None
         if at is None:
             at = self.stands(h, files)
@@ -517,7 +521,7 @@ class HistoryRouter:
         if n:                       # the newest edits, undone, are Redo's from here on
             for _ in range(n):
                 hist.redo()
-            app.save_current()
+            app.save_current(finish=False)
             for _ in range(n):
                 hist.undo()
         at = None
@@ -525,7 +529,7 @@ class HistoryRouter:
             at = hist.at()
         elif app is not None:       # edits of its own: the walk goes from their save
             if self.stands(h, files) is None or not app._tab_is_clean(app.tab):
-                app.save_current()
+                app.save_current(finish=False)
         go = at is not None and not redo and hist.between()  # the state saved behind its place
         moved = self.take_step(files, redo, at, go)
         if moved is None:
@@ -549,6 +553,7 @@ class HistoryRouter:
         them. A step its files' texts tell whole is written by `settle`, the
         files standing at it till then (`stands`); any other is written now."""
         h = self.ws.cart["h"]
+        self.ws.run.project.saver_wait()
         if at is None:
             at = self.stands(h, files)
         try:
@@ -589,6 +594,7 @@ class HistoryRouter:
         s = self._stand
         if s is None:
             return True
+        self.ws.run.project.saver_wait()
         self._stand = None
         try:
             moved = self.store.call(lambda: moy_catalogue.journal_go(s[0], s[1], s[2]))
@@ -644,6 +650,7 @@ class HistoryRouter:
             for f, text in texts.items():
                 if f == "blocks.json":
                     fresh["blocks"] = json.loads(text)
+                    fresh["blocks"]["owed"] = 1     # main.py is made of it again
                 elif f == "config.json":
                     fresh["cfg"] = json.loads(text)
                 elif f == "sounds.json":
@@ -656,13 +663,13 @@ class HistoryRouter:
                     fresh[k] = texts[_ART[k]]
             if "scenes" in art:
                 fresh.pop("scenes", None)
-            if "text" in art:
+            if "text" in art and not moy_carts.owed_code(fresh):
                 self._follow_blocks(fresh)
         elif files is None or "text" in art:
             old = fresh
             try:
                 # an asset a lean load leaves out is read from its file by its builder
-                fresh = self.store.call(lambda: moy_catalogue.load(h, files is not None))
+                fresh = self.store.call(lambda: moy_catalogue.load(h, files is not None, code=False))
             except Exception as exc:  # noqa: BLE001
                 print("Moybyte reload after undo failed:", _err_text(exc))
                 return
@@ -671,7 +678,8 @@ class HistoryRouter:
             for k in _ART:
                 if k in old and k not in art:
                     fresh[k] = old[k]
-            self._follow_blocks(fresh)
+            if not moy_carts.owed_code(fresh):
+                self._follow_blocks(fresh)
             ws.cart = fresh
             ws.carts.renamed(fresh)
             p.images = fresh.get("images") or {}
@@ -788,7 +796,7 @@ class HistoryRouter:
         app = ws.built("editor_app")
         if app is None or app.tab != ws.menu_view:
             return
-        app.save_current()
+        app.save_current(finish=False)
 
     def idle_tick(self):
         """Fire the idle autosave-commit once the ACTIVE EDITOR TAB has sat quiet for
@@ -807,6 +815,13 @@ class HistoryRouter:
         strokes is not the end of the work (see the constants), and a finger still
         on the glass is not a pause at all -- under one the tick stays ARMED, so
         the commit lands after the release instead of inside the stroke."""
+        p = self.ws.run.project
+        p.saver_look()
+        if p.code_owed() and not self.pointer_down:
+            t = _ticks_ms()
+            if (_ticks_diff(t, p.owed_ms) >= CODE_REST_MS
+                    and (self.edit_ms is None or _ticks_diff(t, self.edit_ms) >= CODE_REST_MS)):
+                p.make_code(CODE_FRAME_MS)
         if self.edit_ms is None:
             return
         app = self.ws.built("editor_app")
@@ -842,6 +857,11 @@ class HistoryRouter:
             self._fails = 0
             if self._said is not None and ws.cart_error == self._said:
                 ws.cart_error = None
+
+    def retry(self):
+        """The saver could not make a save: the tab's next quiet moment tries
+        it again."""
+        self.edit_ms = _ticks_ms()
 
     def _window(self, quiet):
         """The wait before a commit: the tab's own, and for one the store

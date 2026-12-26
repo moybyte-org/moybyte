@@ -294,6 +294,7 @@ class History(object):
         self._left = False              # edits were made over an undone step
         self.walked = False             # undone or redone since it was last saved
         self._rev = None                # the codec's `rev` as that left it
+        self._out = []                  # places being saved (`saving`), oldest first
         self._undo = []                 # applied ops, oldest .. newest (the undo stack)
         self._redo = []                 # undone ops (newest first pop) -> redo
         self._pending = []              # ops recorded since the last flush()
@@ -356,6 +357,9 @@ class History(object):
         while self._marks and self._marks[-1][0] > self._pos:
             self._marks.pop()
             self._left = True
+        for t in self._out:
+            if t[0] > self._pos:
+                t[1] = False
         self._pos += 1
 
     def saved(self, step):
@@ -366,6 +370,30 @@ class History(object):
             m.pop()
         m.append((self._pos, step))
         self._left = self.walked = False
+
+    def saving(self):
+        """The document as it stands is being saved by the store's saver: the
+        token `took` takes once it says the step."""
+        t = [self._pos, True, self.strayed()]
+        self._out.append(t)
+        self._left = self.walked = False
+        return t
+
+    def took(self, t, step):
+        """What `saving` answered `t` for is the journal's new `step`, or with
+        0 the step it stood at already. None: the save failed, and the
+        document is saved over that step still."""
+        self._out.remove(t)
+        m = self._marks
+        if step is None:
+            self.walked = self.walked or t[2]
+        elif t[1]:                      # no edit has left that place behind
+            if step == 0 and m and m[-1][0] < t[0]:
+                step = m[-1][1]
+            if step:
+                while m and m[-1][0] >= t[0]:
+                    m.pop()
+                m.append((t[0], step))
 
     def at(self):
         """The newest step saved at or before where the document stands, or
@@ -396,7 +424,12 @@ class History(object):
         """The step to save the document over: `at`, where an undo or a redo
         brought it there or edits went on from there; None where it goes on
         from the last one saved."""
-        return self.at() if self._left or self.walked else None
+        return self.at() if self.strayed() else None
+
+    def strayed(self):
+        """Whether it was undone or redone since it was last saved, edited on
+        from there or not."""
+        return self._left or self.walked
 
     def edited(self):
         """Whether it holds edits made since it was last saved."""

@@ -492,7 +492,7 @@ static void run_cat(const uint8_t *data, size_t size) {
 #define DEST "/carts/a.moy/.journal/0001.snap"
 #define DEST_HERE "/carts/a.moy/0001.snap"
 
-#define NCASES 27
+#define NCASES 28
 #define UF_CASE(c) ((c) >= 12 && (c) <= 15)
 #define PM_CASE(c) ((c) >= 16 && (c) <= 21)
 #define JR_CASE(c) ((c) >= 22)
@@ -773,7 +773,7 @@ static void pm_before(void) {
 }
 
 // The state before the sequence: the folders, and v1 published at A and B.
-// -- the journal's steps: cases 22 to 26 -------------------------------------------
+// -- the journal's steps: cases 22 to 27 -------------------------------------------
 //
 // A cart whose main.py and map.moymap hold v1 and whose scene is not there (a
 // level Junior adds), or whose main.py and recording hold v1: a save writes v2
@@ -793,6 +793,16 @@ static void jr_path(char *p, const char *f) {
 }
 
 static int jr_save(const char *v, size_t n, int64_t ts) {
+    if (scase == 27) {                  // the store's saver's: one call for all
+        moy_jfile_t f[3];
+        moy_jstep_t s = { .ts = ts, .at = -1 };
+        uint32_t opened;
+        for (size_t i = 0; i < 3u; i++) {
+            f[i] = (moy_jfile_t){ .file = JR_FILES[i], .data = v, .n = n, .step = 1 };
+        }
+        return moy_journal_save(JCART, f, 3, MOY_JSAVE_BASE | MOY_JSAVE_MARK | MOY_JSAVE_DONE,
+                                &s, &opened);
+    }
     const char *const *fs = JREC ? JR_SOUND : JR_FILES;
     size_t nf = JREC ? 2u : 3u;
     moy_jstep_t st = { .ts = ts, .at = -1 };

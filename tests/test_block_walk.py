@@ -217,7 +217,7 @@ def test_the_compiler_root_set_takes_the_validated_collections():
 
 def test_only_blocks_py_knows_the_container_keys():
     """A re-grown hand-rolled walk is what this whole file exists to stop, so no
-    other module may recurse the schema's container keys. (`_clone_tree` is not a
+    other module may recurse the schema's container keys. (`tree_clone` is not a
     hit and must not become one: it copies any dict/list and names neither key,
     which is why a new container needs no edit there.)"""
     from pathlib import Path

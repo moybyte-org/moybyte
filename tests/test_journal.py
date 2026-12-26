@@ -710,8 +710,8 @@ def test_a_program_with_its_keys_in_another_order_is_the_same(tmp_path):
     """A board's dict keeps no order, so one program is written in several."""
     from runtime import moy_journal as j
     _, path = _cart(tmp_path)
-    a = {"b": [{"t": "x", "p": {"n": 1, "m": [1, 2]}}, {"t": "y"}], "v": 3, "was": "q"}
-    c = {"v": 3, "b": [{"p": {"m": [1, 2], "n": 1}, "t": "x"}, {"t": "y"}], "was": "r"}
+    a = {"b": [{"t": "x", "p": {"n": 1, "m": [1, 2]}}, {"t": "y"}], "v": 3, "made": "q"}
+    c = {"v": 3, "b": [{"p": {"m": [1, 2], "n": 1}, "t": "x"}, {"t": "y"}], "made": "r", "owed": 1}
     d = {"v": 3, "b": [{"p": {"m": [2, 1], "n": 1}, "t": "x"}, {"t": "y"}]}
     e = {"v": 3, "b": [{"t": "y"}, {"p": {"m": [1, 2], "n": 1}, "t": "x"}]}
     assert j.journal_append(path, "blocks.json", json.dumps(a))

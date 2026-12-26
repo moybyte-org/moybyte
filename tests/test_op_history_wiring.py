@@ -347,8 +347,8 @@ def test_graduated_blocks_tab_has_no_history(tmp_path):
 
 
 def blocks_snapshot(be):
-    from runtime.editors_block import _clone_tree
-    return _clone_tree(be.program)
+    from runtime.editors_block import tree_clone
+    return tree_clone(be.program)
 # -- config: a field adjust is one undo step (#111 phase 4)
 #
 # NOTE: the CART INFO modal's title/author edits (#94, Project.commit_manifest)

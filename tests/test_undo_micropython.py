@@ -55,7 +55,7 @@ SESSION = r'''
         import editors_block
         gc.collect()
         a = gc.mem_alloc()
-        tree = editors_block._clone_tree(ws.block_ui.blocks_ed.program)
+        tree = editors_block.tree_clone(ws.block_ui.blocks_ed.program)
         gc.collect()
         info["tree"] = gc.mem_alloc() - a
         tree = None

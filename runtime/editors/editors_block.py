@@ -6,30 +6,16 @@
 #   BlockEditor.set_slot     write a slot value
 #   -- music / sound editor  MusicEditor
 """BlockEditor (#29 Part 2) -- the structured-outline block program + cursor
-(+ BlockRow / _clone_tree); history via the shared editors_base discipline."""
+(+ BlockRow); history via the shared editors_base discipline."""
 
 import json
 
+from moy_store import tree_clone, tree_text
 from op_history import History, OpHistoryMixin
 
 
 _BLK_UNDO_MAX = 40
 _BLK_UNDO_BYTES = 256 * 1024    # a step is a whole program, 21 KB for the largest
-
-
-def _clone_tree(node):
-    """A deep copy of a block / program tree -- dicts, lists, and json-safe scalars
-    (int / float / str / bool / None). So a pasted/duplicated block or an undo
-    snapshot shares NO mutable state with the original (#93). MicroPython-safe (no
-    `copy`/`json` needed): the schema is exactly these three shapes."""
-    if isinstance(node, dict):
-        out = {}
-        for k in node:
-            out[k] = _clone_tree(node[k])
-        return out
-    if isinstance(node, list):
-        return [_clone_tree(v) for v in node]
-    return node
 
 
 class _BlockOps:
@@ -449,7 +435,7 @@ class BlockEditor(OpHistoryMixin):
         pre-state. Called at the top of every mutating op, after its guards, so a
         guarded no-op records nothing (#111 phase 4)."""
         self._seal_pending()
-        now = self.sealed if self.sealed_is else json.dumps(self.program)
+        now = self.sealed if self.sealed_is else tree_text(self.program)
         self._pending_pre = self.sealed if now == self.sealed else now
         self._pending_moved = False
         self.rev += 1
@@ -466,7 +452,7 @@ class BlockEditor(OpHistoryMixin):
         self._pending_pre = None
         if was is None:
             return
-        now = json.dumps(self.program)
+        now = tree_text(self.program)
         if now != was:
             cost = len(now) + (0 if was is self.sealed else len(was))
             self.sealed = now
@@ -479,7 +465,7 @@ class BlockEditor(OpHistoryMixin):
         if self._pending_pre is None:
             return False
         if not self._pending_moved:
-            self._pending_moved = json.dumps(self.program) != self._pending_pre
+            self._pending_moved = tree_text(self.program) != self._pending_pre
         return self._pending_moved
 
     # undo/redo are OpHistoryMixin's over self._hist (#111). The #88 bar
@@ -597,7 +583,7 @@ class BlockEditor(OpHistoryMixin):
         tid = r.block.get("t")
         if self._is_hat(tid) or self.blocks.is_def(tid) or tid == self.blocks.ELSE_MARKER:
             return False
-        self.clipboard = _clone_tree(r.block)
+        self.clipboard = tree_clone(r.block)
         return True
 
     def has_clipboard(self):
@@ -613,7 +599,7 @@ class BlockEditor(OpHistoryMixin):
         tid = r.block.get("t")
         if self._is_hat(tid) or self.blocks.is_def(tid) or tid == self.blocks.ELSE_MARKER:
             return None
-        clone = _clone_tree(r.block)
+        clone = tree_clone(r.block)
         self._record()
         r.parent.insert(r.index + 1, clone)
         self.dirty = True
@@ -635,7 +621,7 @@ class BlockEditor(OpHistoryMixin):
         tid = self.clipboard.get("t")
         if self._is_hat(tid) or self.blocks.is_def(tid) or tid == self.blocks.ELSE_MARKER:
             return None
-        clone = _clone_tree(self.clipboard)
+        clone = tree_clone(self.clipboard)
         self._record()
         t[2].insert(t[3], clone)
         self.dirty = True

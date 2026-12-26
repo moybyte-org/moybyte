@@ -51,7 +51,10 @@ from moy_carts import TILE_FLAGS
 from moy_store_base import SPRITES_NAME
 from editors_sheet import tile_flags as _tile_flags
 import moy_mem as _mem
+import moy_carts
 import moy_catalogue
+import moy_journal
+from moy_store import tree_clone, tree_text
 
 # How slow a code commit has to be before the perf_capture COMMIT line prints.
 # It is a NOISE FLOOR, not a measurement: a normal commit stays silent so the
@@ -60,6 +63,17 @@ import moy_catalogue
 # without a reflash -- which is the only way to read one that now lands under
 # the floor.
 COMMIT_LOG_MS = 500
+# The wait before main.py is tried again where the heap or the store had no room.
+CODE_AGAIN_MS = 5000
+# The saves the store's saver has not answered, of every project, oldest first:
+# (step, History, its token). It is one for all, and so is the numbering.
+_OUT = []
+_GROUP = [0]
+
+
+def _group():
+    _GROUP[0] += 1
+    return _GROUP[0]
 
 
 
@@ -115,6 +129,9 @@ class _Step:
         self.depth = 0
         self.seq = 0
         self.marked = False
+        self.group = 0          # the saver's name for it, once it has a part (`save`)...
+        self.code_of = None     # the program whose main.py this writes
+        self.saves = 0          # ...and how many of those are not written yet
         cart = self.cart = project.cart
         ws = project.ws
         ok = cart and ws.carts_store is not None and ws.can_manage and not project.read_only
@@ -144,7 +161,9 @@ class _Step:
             if self.failed:
                 self.failed = False
                 return False
-            if self.marked:
+            if self.marked and self.saves:
+                self._call(moy_catalogue.save_step, self.group, (), done=True)
+            elif self.marked:
                 self._call(moy_catalogue.journal_done)
             self.p._step = None
             if self.seq:
@@ -158,6 +177,7 @@ class _Step:
         Answers the step the document stands at in `hist`, the tab's History,
         to give `append` (`History.undone`)."""
         p = self.p
+        p.saver_wait()
         if hist is not None and p.ws.editor_app.junior:
             hist.clear()        # Junior's edits are none of its own
         known = p._based
@@ -177,6 +197,52 @@ class _Step:
         at = hist.undone() if hist is not None else None
         self.exact = at is not None and hist.exact()
         return at
+
+    def save(self, files, hist):
+        """`files`, (name, its text), written with their entries by the store's
+        saver: this returns before they are, and `ProjectStore.saver_look`
+        hears of it. `hist` as `base` takes it."""
+        p = self.p
+        if hist is not None and p.ws.editor_app.junior:
+            hist.clear()        # Junior's edits are none of its own
+        if hist is not None and hist.strayed():
+            p.saver_wait()      # the step it stands at may still be the saver's to say
+        known = p._based
+        if known is None or known[0] != self.h:
+            known = p._based = (self.h, set())
+        at = hist.undone() if hist is not None else None
+        kw = {"at": at, "exact": at is not None and hist.exact(), "walk": self.walk,
+              "note": self.note, "step": self.seq,
+              "mark": self.depth > 1 or self.marked or len(files) > 1,
+              "base": (hist is not None and not hist.knows()
+                       or any(n not in known[1] for n, _ in files))}
+        if not self.group:
+            self.group = _group()
+        self.p.ws.with_sd(lambda: moy_catalogue.save_step(
+            self.h, self.group, [(n, t, True) for n, t in files], **kw))
+        known[1].update([n for n, _ in files])
+        self.marked = kw["mark"]
+        self.saves += 1
+        _OUT.append((self, hist, hist.saving() if hist is not None else None))
+        p.saver_look()
+
+    def saved(self, hist, token, opened, seq, rc):
+        """What became of a `save`, or of main.py (`code_of`)."""
+        self.saves -= 1
+        if self.code_of is not None:
+            if rc:
+                self.p._code_refused(self.code_of, rc)
+            return
+        if seq and not self.seq:
+            self.seq = seq
+        if hist is not None:
+            if opened:
+                hist.opened(opened)
+            hist.took(token, None if rc else self.seq)
+        if rc:
+            self.p._save_refused(rc)
+        if seq:
+            self.p.ws.bar_layer.invalidate()    # an UNDO step is there to take (#88)
 
     def _took(self, seq):
         hist = self.hist
@@ -290,6 +356,10 @@ class ProjectStore:
         self.meta_owed = False        # ...nor its title or author
         self._step = None             # the undo step being written (`step`)
         self._based = None            # (cart handle, the files its journal follows)
+        self._making = None           # main.py on its way: (the program, compile's steps)
+        self.owed_ms = 0              # when the blocks it is owed to were saved
+        self._made_bad = None         # the program none could be made of...
+        self.code_bad = None          # ...and why
         self.save_failed = False      # a commit its storage refused (`HistoryRouter.idle_tick`)
         self.images = None            # {name: .moyimg text} for the open cart (#63);
                                       # make_api decodes each lazily via image(name)
@@ -721,6 +791,130 @@ class ProjectStore:
             s.note = note
         return s
 
+    # -- the saver, and main.py after its blocks ------------------------------------
+
+    def saver_look(self):
+        """What the store's saver has written since the last look
+        (moy_journal.save_steps). A save it could not make is owed again."""
+        if not _OUT:
+            return
+        for group, opened, seq, rc in moy_journal.save_steps():
+            for k in range(len(_OUT)):
+                step, hist, token = _OUT[k]
+                if step.group == group:
+                    del _OUT[k]
+                    step.saved(hist, token, opened, seq, rc)
+                    break
+
+    def saver_wait(self):
+        """Until the saver owes this project nothing."""
+        for step, _hist, _token in list(_OUT):
+            if step.p is self:
+                moy_catalogue.save_wait(step.h)
+        self.saver_look()
+
+    def saver_busy(self):
+        for t in _OUT:
+            if t[0].p is self:
+                return True
+        return False
+
+    def _code_refused(self, prog, rc):
+        """main.py as `prog` makes it could not be written: owed still."""
+        prog["owed"] = 1
+        self.owed_ms = _ticks_ms() + CODE_AGAIN_MS
+        self.code_bad = _err_text(OSError(rc))
+        print("Moybyte main.py save failed:", rc)
+
+    def _save_refused(self, rc):
+        ws = self.ws
+        self.save_failed = True
+        ws.cart_error = "Can't save the blocks: " + _err_text(OSError(rc))
+        print("Moybyte save blocks failed:", rc)
+        be = getattr(ws.built("block_ui"), "blocks_ed", None)
+        if be is not None:
+            be.dirty = True
+        if ws.history.edit_ms is None:
+            ws.history.retry()
+
+    def code_owed(self):
+        """Whether main.py is not yet what the blocks make, and can be."""
+        cart = self.cart
+        return (cart is not None and moy_carts.owed_code(cart)
+                and cart["blocks"] is not self._made_bad)
+
+    def make_code(self, ms=None):
+        """main.py made of the blocks and written after them: `ms` of it, or
+        with None the rest, tried once. True once nothing is owed."""
+        if not self.code_owed():
+            return True
+        prog = self.cart["blocks"]
+        if self._making is None or self._making[0] is not prog:
+            self._making = (prog, self._make_steps(prog))
+        t0 = _ticks_ms()
+        steps = self._making[1]
+        try:
+            while True:
+                next(steps)
+                if ms is not None and _ticks_diff(_ticks_ms(), t0) >= ms:
+                    return False
+        except StopIteration:
+            self._making = None
+        except Exception as exc:  # noqa: BLE001 -- BlockError, the store, a short heap
+            self._making = None
+            self.code_bad = _err_text(exc)
+            print("Moybyte blocks make no code:", self.code_bad)
+            ui = self.ws.built("block_ui")
+            if ui is not None:
+                ui.blk_status = "NOT IN THE GAME: " + self.code_bad
+            if isinstance(exc, (OSError, MemoryError)):
+                self.owed_ms = _ticks_ms() + CODE_AGAIN_MS
+            else:
+                self._made_bad = prog
+        return not self.code_owed()
+
+    def finish_code(self):
+        """The cart's files whole: main.py what the blocks make, and nothing
+        on its way. Before a run, the Code tab, and leaving."""
+        self.make_code()
+        self.saver_wait()
+
+    def _make_steps(self, prog):
+        import blocks as _blocks_mod
+        ws, cart, store = self.ws, self.cart, self.ws.carts_store
+        src = yield from _blocks_mod.compile_steps(prog)
+        yield
+        for part in _blocks_mod.parts(src):
+            ok, msg = store.compile_check(part)
+            if not ok:
+                raise ValueError(msg)
+            yield
+        if _blocks_mod.in_world(src) and cart.get("type", "game") != "game":
+            raise ValueError("things are for a game")
+        made = _blocks_mod.made_digest(src)
+        yield
+        out = store.program_of(prog)
+        out["made"] = made
+        text = tree_text(out)
+        yield
+        ws.with_sd(lambda: store.follow_blocks(cart, src))
+        yield
+        if not ws.history.settle():
+            raise OSError("the undone step is not written yet")
+        cart["src"], cart["mpy"] = src, None
+        prog["made"] = made
+        prog.pop("owed")
+        self._made_base = None
+        self.code_bad = None
+        s = _Step(self)
+        s.group, s.saves, s.code_of = _group(), 1, prog
+        if self._based is not None:
+            self._based[1].discard("main.py")       # changed with no entry of its own
+        ws.with_sd(lambda: moy_catalogue.save_step(cart["h"], s.group, (
+            ("main.py", src, False), ("main.mpy", None, False), ("blocks.json", text, False))))
+        _OUT.append((s, None, None))
+        self.saver_look()
+
     def open_made_code(self):
         """What the Editor makes of a Blocks cart's main.py as it opens it,
         writing nothing over it (spec Section 8). Code today's compiler makes
@@ -729,9 +923,8 @@ class ProjectStore:
         cart predates that record -- and is made again where it is from before
         the event world (`_made_for_world`), else becomes the cart's BASELINE: code
         commits that only restyle it graduate nothing, and the next blocks
-        save makes main.py again; or it is the code a blocks save was
-        replacing as the power went ("was"), and main.py is made again now;
-        or it was changed outside the Editor (no record matches), and the
+        save makes main.py again; or it was changed outside the Editor (no
+        record matches), and the
         cart graduates now, journaled as a code commit is, so an Undo past it
         gives the blocks back. A graduated cart is left as it is. Checked
         once per cart the workspace opens."""
@@ -744,7 +937,7 @@ class ProjectStore:
         src = cart.get("src")
         mainf = cart.get("main", "main.py")
         if (cart.get("graduated") or prog is None or src is None
-                or mainf != "main.py"):
+                or mainf != "main.py" or prog.get("owed")):
             return
         import blocks as _blocks_mod
         if _blocks_mod.source_roundtrips(prog, src):
@@ -752,10 +945,6 @@ class ProjectStore:
         made = prog.get("made")
         if made is None or made == _blocks_mod.made_digest(src):
             if not self._made_for_world(cart, prog):
-                self._made_base = src
-            return
-        if prog.get("was") == _blocks_mod.text_digest(src):
-            if not self._make_again(cart, prog):
                 self._made_base = src
             return
         try:
@@ -1127,23 +1316,19 @@ class ProjectStore:
             "picture", [(store.IMAGES_DIR + "/" + name + store.IMAGE_EXT, text)],
             lambda: store.save_image(self.cart, name, text), None)
 
-    def commit_blocks(self, program):
-        """Persist a block program and the code it makes, one step of both
-        (moy_carts.save_blocks): (its status, its message)."""
-        ws = self.ws
+    def commit_blocks(self, program, text=None):
+        """Persist a block program (its JSON `text` where the caller has it),
+        a step of Undo (moy_carts.py, THE CODE FOLLOWS): written by the
+        store's saver, and main.py owed from here on (`make_code`)."""
         cart = self.cart
-        walk = self.code_walk(cart.get("main", "main.py"))
-        with self.step(walk) as st:
-            store = ws.carts_store
-            src, msg = store.make_blocks(cart, program)
-            if src is None:
-                return store.SAVE_BAD_SYNTAX, msg
-            at = st.base(walk, self._blocks_history())
-            text = ws.with_sd(lambda: store.write_blocks(cart, program, src))
-            st.append("blocks.json", text, at)
-            st.append(walk[-1], src, at, grad=0)
-            self.blocks_saved()
-        return store.SAVE_OK, ""
+        text = (text or tree_text(program))[:-1] + ', "owed": 1}'
+        with self.step(self.code_walk(cart.get("main", "main.py"))) as st:
+            st.save([("blocks.json", text)], self._blocks_history())
+        prog = tree_clone(program)
+        prog["owed"] = 1
+        cart["blocks"] = prog
+        self.code_bad = None
+        self.owed_ms = _ticks_ms()
 
     def commit_sounds(self, me=None):
         """Persist the cart's AudioBank to sounds.json (#50). The MusicEditor
