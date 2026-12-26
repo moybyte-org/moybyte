@@ -194,6 +194,7 @@ class moy_ui_button_t(_c.Structure):
         ("app", _c.c_int16),
         ("icon", _c.c_int16),
         ("trail", _c.c_int16),
+        ("pic", _c.POINTER(moy_ui_box_t)),
     ]
 
 
@@ -312,7 +313,7 @@ class moy_theme_mapent_t(_c.Structure):
 
 class moy_theme_look_t(_c.Structure):
     _fields_ = [
-        ("v", _c.c_int32 * 267),
+        ("v", _c.c_int32 * 291),
         ("n_paints", _c.c_uint8),
         ("n_tiles", _c.c_uint8),
         ("n_appbtn", _c.c_uint8),

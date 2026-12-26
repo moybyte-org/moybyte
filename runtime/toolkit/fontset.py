@@ -143,14 +143,31 @@ def _icon_dir():
     return _ICON_DIR
 
 
-def inflate(b, wbits=15):
+def inflating(b, wbits=15):
+    """Raw deflate stream `b` as a stream of what it inflates to, for a
+    reader that has a place for it (`read_into`)."""
+    import io
     try:
         import deflate
-        import io
-        return deflate.DeflateIO(io.BytesIO(b), deflate.RAW, wbits).read()
-    except ImportError:
+    except ImportError:                 # CPython: zlib's raw mode, the same bytes
         import zlib
-        return zlib.decompress(bytes(b), -wbits)
+        return io.BytesIO(zlib.decompress(bytes(b), -wbits))
+    return deflate.DeflateIO(io.BytesIO(b), deflate.RAW, wbits)
+
+
+def inflate(b, wbits=15):
+    return inflating(b, wbits).read()
+
+
+def read_into(src, buf):
+    """`buf` filled from stream `src`: how many bytes it gave."""
+    mv, at = memoryview(buf), 0
+    while at < len(mv):
+        n = src.readinto(mv[at:])
+        if not n:
+            break
+        at += n
+    return at
 
 
 def icon_file(name):

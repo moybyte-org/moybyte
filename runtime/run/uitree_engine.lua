@@ -69,7 +69,6 @@ local CANVAS_KEYS = {}          -- a canvas's key -> { its keys=, the model of t
 local POINTERS = {}             -- each canvas of the lowered page a pointer is routed to: { node, key, its pointer= action, in a popover or a dialog }
 local UNITS, UNIT_NAMES = {}, {}  -- the lowered page's switch cases that are units: their nodes, and their units' names
 local RUNNING = 0               -- what runs (uit_run's UIT_RUN_*), the store's once it is made
-local DRAWN = {}                -- a canvas's node -> { x, y, w, h, the frame that drew it there }
 local PANE_KEY = {}             -- a pane's node -> its key
 local PANE_ROOTS = {}           -- the outermost panes: { node, focused=, grown= }
 local PANES = {}                -- a pane's or panes' node -> { key, size=, start=, grow=, its panes or nil }
@@ -511,7 +510,7 @@ local function holds_placed(n)
 end
 
 local function lower(p)
-  DRAWS, POINTERS, HELD, DRAWN = {}, {}, nil, {}
+  DRAWS, POINTERS, HELD = {}, {}, nil
   CANVAS_KEYS, UNITS, UNIT_NAMES, PANE_KEY, PANE_ROOTS, FOCUS_SEEN = {}, {}, {}, {}, {}, nil
   PANES, PANE_KIDS, FRAMED, ENDS = {}, {}, nil, {}
   X:set_placed(holds_placed(p.root))
@@ -560,8 +559,6 @@ local function made()
   X:on_draw(function(node, x, y, w, h, m, ri)
     local f = DRAWS[node]
     if f then
-      local r = DRAWN[node]
-      if r then r[1], r[2], r[3], r[4], r[5] = x, y, w, h, FRAMES else DRAWN[node] = { x, y, w, h, FRAMES } end
       local ok, err
       local ran = X:run(3, node)            -- a canvas's draw runs: the run rules' R01 and S06
       if m >= 0 and ri >= 0 then             -- a canvas in a rows' body: handed its row
@@ -671,8 +668,8 @@ local function list_point(model, key, tx, ty)
   if vx and not (tx >= vx and tx < vx + vw and ty >= vy and ty < vy + vh) then return nil end
   local m = V[model]
   for _, row in ipairs(m.rows) do
-    local x, y, w, h = X:rect(tostring(row[m.key]) .. "/" .. key)
-    if x and tx >= x and tx < x + w and ty >= y and ty < y + h then
+    local x, y = X:hit(tostring(row[m.key]) .. "/" .. key, tx, ty)
+    if x then
       return x, y, frozen(row, "row " .. q(row[m.key]) .. " of " .. q(m.name), m.ty)
     end
   end
@@ -705,10 +702,7 @@ local function pointers()
     if p[5] then
       x, y, row = list_point(p[5], p[2], tx, ty)
     else
-      local r = DRAWN[p[1]]
-      if r and r[5] == FRAMES and tx >= r[1] and tx < r[1] + r[3] and ty >= r[2] and ty < r[2] + r[4] then
-        x, y = r[1], r[2]
-      end
+      x, y = X:hit(p[2], tx, ty)
     end
     if x and (p[4] or not up) then
       local key, name = p[2], p[3]

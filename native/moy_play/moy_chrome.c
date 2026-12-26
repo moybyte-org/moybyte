@@ -372,7 +372,7 @@ void moy_chrome_raster(const moy_chrome_list_t *l, uint16_t *px, int w, int h,
 static struct {
     char title[48], sub[48], notice_icon[16];
     uint32_t until;
-    bool up;
+    bool up, key;
     char head[48], name[48], icon[16];
     bool secret;
     uint32_t toast_at, toast_until;
@@ -388,7 +388,9 @@ uint32_t moy_chrome_ms(void) {
     return (uint32_t)moy_now_ms();
 }
 
-void moy_chrome_notice(const char *title, const char *sub, const char *icon, uint32_t ms) {
+void moy_chrome_notice(const char *title, const char *sub, const char *icon, uint32_t ms,
+                       bool key) {
+    K.key = key;
     snprintf(K.title, sizeof(K.title), "%s", title ? title : "");
     snprintf(K.sub, sizeof(K.sub), "%s", sub ? sub : "");
     snprintf(K.notice_icon, sizeof(K.notice_icon), "%s", icon ? icon : "");
@@ -481,9 +483,13 @@ bool moy_chrome_overlay_draw(uint16_t *px, int w, int h, const uint16_t *pal, ui
     int was = moy_ui_cart_text(0);
     if (K.up) {
         size_t n = strlen(K.notice_icon);
-        moy_ui_unlock(&s, w / 2, 6, span(K.title), span(K.sub),
-                      moy_ui_icon_slot((const uint8_t *)K.notice_icon, n),
-                      moy_ui_icon_glyph((const uint8_t *)K.notice_icon, n), 0, 1, 0, NULL);
+        int slot = moy_ui_icon_slot((const uint8_t *)K.notice_icon, n);
+        int glyph = moy_ui_icon_glyph((const uint8_t *)K.notice_icon, n);
+        if (K.key) {
+            moy_ui_key_banner(&s, w / 2, 6, span(K.title), slot, glyph, 1, 0, NULL);
+        } else {
+            moy_ui_unlock(&s, w / 2, 6, span(K.title), span(K.sub), slot, glyph, 0, 1, 0, NULL);
+        }
     }
     if (K.toast_up) {
         size_t n = strlen(K.icon);

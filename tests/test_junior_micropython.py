@@ -58,6 +58,9 @@ class Keys:
     def steps(self, name):
         return int(name == self.name)
 
+    def any_pressed(self):
+        return True
+
 
 def main():
     info = {"errors": [], "verbs": []}
@@ -274,16 +277,18 @@ time.sleep_ms(50)
 '''
 
 
-def test_junior_s_verbs_run_on_the_boards_micropython(tmp_path):
+def _ran(tmp_path, driver, desk):
+    """What `driver` reported, with no error."""
     exe = require_unix_mp(
         "moycore", "moy_gfx", "moy_audio", board_model=True,
         why="Junior's verbs on the boards' MicroPython: the host suite runs them on "
             "CPython, which takes idioms a board refuses.")
-    FA._stage(tmp_path, exe, desk=True)
-    shutil.copytree(CART, tmp_path / "carts" / CART.name)
+    FA._stage(tmp_path, exe, desk=desk)
+    if not (tmp_path / "carts" / CART.name).exists():
+        shutil.copytree(CART, tmp_path / "carts" / CART.name)
     script = tmp_path / "driver.py"
     shutil.copy(ROOT / "native" / "moy_ui" / "icons" / "junior" / "junior.moyjr", tmp_path)
-    script.write_text(DRIVER.replace("@ROOT@", repr(str(tmp_path))))
+    script.write_text(driver.replace("@ROOT@", repr(str(tmp_path))))
     out = subprocess.run([exe, "-X", "heapsize=64M", str(script)],
                          stdin=subprocess.PIPE, capture_output=True, text=True, timeout=600)
     text = out.stdout + out.stderr
@@ -293,6 +298,11 @@ def test_junior_s_verbs_run_on_the_boards_micropython(tmp_path):
             info = json.loads(line[7:])
     assert info is not None, "the driver reported nothing:\n" + text[-4000:]
     assert not info["errors"], (info["errors"][:3], text[-3000:])
+    return info
+
+
+def test_junior_s_verbs_run_on_the_boards_micropython(tmp_path):
+    info = _ran(tmp_path, DRIVER, desk=True)
     assert info["junior"], info
     assert info["pictures"] == ["walk", "press:a", "then", "level"], info
     assert info["moved"] and info["undone"] and info["redone"], info
@@ -309,3 +319,79 @@ def test_junior_s_verbs_run_on_the_boards_micropython(tmp_path):
     assert info["verbs"][-2:] == ["grow", "back"], info
     assert info["levels"] == list(range(len(info["levels"]))), info
     assert "level6" in info["verbs"], info
+
+
+# The handheld's Junior on the T-Deck's own console: DRIVER up to its boot, with no desk.
+SMALL = DRIVER.split("        steps(60)\n        ws.home.open_desk()")[0].replace(
+    "        moy_runtime.build_desktop = _windowed\n", "").replace(
+    "        from wm_windowed import WindowedWM\n", "") + r'''        steps(60)
+        ws.home.edit([c for c in ws.carts.all if c.get("title") == "Moy's Jump"][0])
+        steps(30)
+        app = ws.editor_app
+        L = ws.junior_layer
+        j = L.junior
+        info["junior"] = [bool(app.junior), ws.sys_canvas.w, ws.sys_canvas.h]
+        import junior_rules as R
+        p = ws.run.project
+
+        def files():
+            return (json.loads(json.dumps(j.program()["objects"])), bytes(p.tilemap.cells), bytes(p.sheet.pix))
+        was = files()
+        for words in (False, True):
+            if words:
+                verb("words", L.words)
+            var = R.counters(j.program())[0]["p"]["var"]
+            for page, sheets in (
+                    ("rules", [("rule", -1, -1), ("tile", 0, -1), ("add", 0, -1), ("tile", 0, 0),
+                               ("cnew",), ("counter", var), ("more",)]),
+                    ("paint", [("pics",), ("more",)]), ("map", [("pics",), ("levels",), ("more",)]),
+                    ("music", [("more",)])):
+                verb(page, lambda page=page: L.take(("tab", page)))
+                for t in sheets:
+                    verb("%s_%s" % (page, t[0]), lambda t=t: L.sheet("more") if t[0] == "more" else L.take(t), 20)
+                    for name in ("down", "right", "down"):
+                        verb("key_" + name, lambda name=name: L.handle_input(Keys(name)), 2)
+                    verb("back", L.back)
+        j.pick = None
+        info["looked"] = files() == was
+        verb("rules", lambda: L.take(("tab", "rules")))
+        j.pick = {"kind": "add", "strip": 0, "tile": -1}
+        verb("jump", lambda: L.take(("pick", "jump")))
+        verb("map", lambda: L.take(("tab", "map")))
+        verb("stamp", lambda: j.did(j.mapview().put(0, 3, 3)))
+        verb("music", lambda: L.take(("tab", "music")))
+        verb("drum", lambda: L.take(("drum", 1)))
+        verb("hear", lambda: L.take(("hear",)))
+        info["changed"] = [a != b for a, b in zip(was, files())]
+        for k in range(3):
+            verb("undo", lambda: L.take(("undo", False)))
+        info["undone"] = files() == was
+        verb("play", lambda: L.take(("play",)), 20)
+        info["ran"] = [bool(ws.run.player.ns), ws.run.player.ns.get("level")]
+        info["quiet"] = not j.musicview().heard
+        verb("fix", ws.home.fix_in_junior, 10)
+        info["fixed"] = bool(app.junior)
+        verb("grow", app.grow_junior)
+        info["grown"] = not app.junior
+        verb("to_junior", lambda: app.open_zone_tab("to_junior"), 10)
+        info["back"] = bool(app.junior)
+        path = ws.cart["path"]
+        verb("home", ws.home.go_home)
+        verb("again", lambda: ws.open_in_editor([c for c in ws.carts.all if c["path"] == path][0]), 20)
+        j, p = ws.junior_layer.junior, ws.run.project
+        info["kept"] = files() == was
+        print("RESULT " + json.dumps(info))
+    except BaseException as exc:             # noqa -- say it, then end the run
+        sys.print_exception(exc)
+    DONE.release()
+''' + DRIVER[DRIVER.index("\n\n_thread.stack_size"):]
+
+
+def test_the_handheld_s_junior_runs_on_the_boards_micropython(tmp_path):
+    """Every page and sheet with and without its words, by keys; a rule, a stamp and a beat, and
+    their Undo; Hear, Junior's Play and Fix in Junior; Grow and the way back; opened again."""
+    info = _ran(tmp_path, SMALL, desk=False)
+    assert info["junior"] == [True, 320, 240], info
+    assert info["looked"] and info["changed"] == [True, True, False] and info["undone"], info
+    assert info["ran"][0] and info["quiet"] and info["fixed"], info
+    assert info["grown"] and info["back"] and info["kept"], info

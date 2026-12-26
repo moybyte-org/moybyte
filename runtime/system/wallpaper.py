@@ -147,7 +147,7 @@ class _Project:
 
     def __init__(self, cart, sheet, tilemap, flags, pmem, config):
         self.cart = cart
-        self.sheet = sheet
+        self.sheet = self.play_sheet = sheet
         self.tilemap = self.play_map = tilemap
         self.flags = self.play_flags = flags
         self.pmem = pmem

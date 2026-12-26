@@ -181,6 +181,8 @@ class PauseMenu:
     # Options only here: the desk shows no bar over a paused game (`shows_bar`)
     DESK_ITEMS = ("Resume", WINDOW, "Restart", "Options", "Quit")
     DESK_ICONS = ("play", "maximize", "rotate", "settings", "close")
+    FIX = "Fix in Junior"           # over a game Editor Junior opens, first
+    PIC_GAP = 3                     # between its pictures on a small screen (`pics`)
     OWN_ICON = "game"               # a row of the game's own
     GAME_MENU = "Game menu"         # the row the game's own stand behind where they do not fit
     # The card's height but for its rows, at font scale 1, its head a row of
@@ -219,6 +221,7 @@ class PauseMenu:
         self._new_rows = None       # the row the next `put` hands the page the rows on
         self.rows = self.ITEMS      # the card's rows
         self.icons = self.ICONS
+        self.pics = None            # Junior's pictures, where the rows are four of them
         self._own = None            # the game's own among them, {label: index}
         self._chosen = None         # the row a handler chose, taken at the frame's tail
         self._fresh = False         # the next `put` is an open's
@@ -262,7 +265,41 @@ class PauseMenu:
         else:
             self.rows, self.icons = self.ITEMS, self.ICONS
         self._own_rows(ws.run.player.menu_rows())
+        self.pics = None
+        if np is None and self._fixes():
+            if _desk_class():
+                self.rows, self.icons = (self.FIX,) + self.rows, ("blocks",) + self.icons
+            else:                       # in pictures
+                import junior_pics
+                self.pics = junior_pics.Pictures()
+                card = ws.with_sd(lambda: _carts.junior_of(ws.cart["path"])).get("card")
+                self._card_tile = card if type(card) is int else None
+                self.rows = (self.FIX, "Resume", "Restart", "Quit")
+                self.icons = ("",) * 4
         self._open()
+
+    def _pic_h(self):
+        """A picture's row: a finger's on a glass on its side, more upright."""
+        cv = self.ws.sys_canvas
+        return 46 if cv.h > cv.w else 36
+
+    def draw_pics(self, cv, x, y, w):
+        import junior_way
+        junior_way.draw_pause(cv, x, y, w, self._pic_h(), self.PIC_GAP, self.ws, self.pics, self._card_tile, self._page.s._v["pic"])
+
+    def pic_at(self, y):
+        """The picture at `y` of the four, None in a gap."""
+        h = self._pic_h()
+        k = int(y) // (h + self.PIC_GAP)
+        return k if 0 <= k < 4 and y % (h + self.PIC_GAP) < h else None
+
+    def _fixes(self):
+        """Whether Fix in Junior stands on the card: over a game Junior opens,
+        but where its rules stand beside it (Junior's frame)."""
+        ws = self.ws
+        ed = ws.built("editor_app")
+        return (ws.home.in_junior(ws.cart)
+                and not (ed is not None and ed.junior and ws.game_pauses()))
 
     def _own_rows(self, own):
         """The game's own rows into the card, after Resume, in their order;
@@ -395,6 +432,7 @@ class PauseMenu:
             import pause_ui
             self._page = uitree_app.hosted_page(pause_ui.page, self._host, self, env=self)
             self._page.bare = True    # the held game is its ground
+        self._page.band = self.pics is None or self.stopped     # its pictures name no keys
         self._page.open(hook="put")
         ws.pause_touch()
 
@@ -403,6 +441,10 @@ class PauseMenu:
         the keys go to where its rows were replaced, else None."""
         ws = self.ws
         cart = ws.cart
+        s.pics = self.pics is not None and not self.stopped
+        if s.pics:
+            s.pic = 0
+            s.pics_h = 4 * self._pic_h() + 3 * self.PIC_GAP
         s.title = str((cart.get("title") if cart else "") or "Cart")
         s.card = "stop" if self.stopped else ("options" if self.page == 1 else "menu")
         focus = None
@@ -603,6 +645,8 @@ class PauseMenu:
 
     def focused(self):
         """The row the keys are on, None while the card is down."""
+        if self.open and self.pics is not None:
+            return self.rows[self._page.s._v["pic"]]
         return self._page.s._v["sel"] if self._page is not None and self.open else None
 
     def close(self):
@@ -628,6 +672,7 @@ class PauseMenu:
         it is down."""
         if not self.open and self._page is not None:
             self._page.forget()
+            self.pics = None
 
     def back(self):
         """Esc and B: a code back to the stop card, Options back to the
@@ -716,11 +761,17 @@ class PauseMenu:
     def choose(self, i):
         ws = self.ws
         row = self.rows[i]
+        pics = self.pics is not None
         if self.stopped:
             self.choose_row(row)
             return
         if row == "Resume":
             self.close()
+            return
+        if row == self.FIX:
+            self._shut()
+            ws.run.player.pace.resume()
+            ws.home.fix_in_junior()
             return
         if row == self.GAME_MENU and self._more and not self.page:
             self._game_menu(True)
@@ -769,6 +820,8 @@ class PauseMenu:
                 self.close()
             ws.reset_canvas_state()
             ws.spine.end_run()
+            if pics and ws.wm.top_is("menu"):
+                ws.home.go_home()       # its picture is the home
         ws.mark_dirty()
 
     def handle_input(self, i):
@@ -804,6 +857,9 @@ class PauseMenu:
         glass what the bar leaves of it, where the card would lie under
         the bar."""
         x, y, w, h = self._ground()
+        if self.pics is not None and self._bar_over():
+            cy = self.ws.layout.cy
+            return (x, y + cy, w, h - cy)
         if (_ui_draw.tap_floor() and not self.stopped and self.page != 1
                 and self._bar_over()):
             cy = self.ws.layout.cy
@@ -925,7 +981,7 @@ class PauseMenu:
 
     def box(self):
         """The card's box on the glass, None before it first draws."""
-        return self._host.box("Pause") if self._host is not None else None
+        return self._host.box("Pictures" if self.pics is not None else "Pause") if self._host is not None else None
 
     def card_rect(self):
         """The rect the card's last draw painted, its shadow's reach with

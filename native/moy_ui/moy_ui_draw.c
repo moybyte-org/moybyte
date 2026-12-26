@@ -674,59 +674,73 @@ int moy_ui_sink_glyph(const moy_ui_sink_t *s, int g, int x, int y, int w, int h,
     return MOY_UI_OK;
 }
 
-// A clear colour's cell at (x, y), `t` across: the grey checker in squares of `q`, its first
+// A clear colour's cell at (x, y), `t` by `u`: the grey checker in squares of `q`, its first
 // light, then the white stroke from its top right corner to its bottom left.
-static void clear_cell(draw_t *d, int x, int y, int t, int q) {
+static void clear_cell(draw_t *d, int x, int y, int t, int u, int q) {
     int dark = moy_theme_fixed(MOY_THEME_FIXED_DARK), white = moy_theme_fixed(MOY_THEME_FIXED_WHITE);
-    fill(d, x, y, t, t, moy_theme_fixed(MOY_THEME_FIXED_LIGHT));
-    for (int j = 0; j * q < t; j++) {
+    fill(d, x, y, t, u, moy_theme_fixed(MOY_THEME_FIXED_LIGHT));
+    for (int j = 0; j * q < u; j++) {
         for (int i = (j & 1) ? 0 : 1; i * q < t; i += 2) {
-            int w = t - i * q < q ? t - i * q : q, h = t - j * q < q ? t - j * q : q;
+            int w = t - i * q < q ? t - i * q : q, h = u - j * q < q ? u - j * q : q;
             fill(d, x + i * q, y + j * q, w, h, dark);
         }
     }
-    for (int k = 0; k < t; k++) {
-        fill(d, x + t - 1 - k, y + k, 1, 1, white);
+    for (int k = 0; k < u; k++) {
+        int a = t - 1 - (k + 1) * t / u + 1, b = t - k * t / u;
+        fill(d, x + a, y + k, b > a ? b - a : 1, 1, white);
     }
 }
 
-int moy_ui_cells_draw(const moy_ui_sink_t *s, int x, int y, int first, int count, int cols,
-                      int side, int gap, int cur, int ring, int edge, int clear) {
+int moy_ui_cells_colour(const moy_ui_cells_t *q, int i) {
+    return q->list != NULL ? q->list[i] : q->first + i;
+}
+
+int moy_ui_cells_index(const moy_ui_cells_t *q, int v) {
+    for (int i = 0; q->list != NULL && i < q->count; i++) {
+        if (q->list[i] == v) {
+            return i;
+        }
+    }
+    return q->list == NULL && v >= q->first && v < q->first + q->count ? v - q->first : -1;
+}
+
+int moy_ui_cells_draw(const moy_ui_sink_t *s, int x, int y, const moy_ui_cells_t *q, int cur, int ring) {
     draw_t d;
     open_draw(s, &d);
-    int t = side - gap;
-    if (cols < 1 || t < 1) {
+    int side = q->side, h = q->h > 0 ? q->h : side, cols = q->cols, gap = q->gap;
+    int t = side - gap, u = h - gap;
+    if (cols < 1 || t < 1 || u < 1) {
         return MOY_UI_OK;
     }
-    int rows = (count + cols - 1) / cols;
-    int fs = s->fs > 0 ? s->fs : 1, q = t / 4 > 3 * fs ? t / 4 : 3 * fs;
-    for (int i = 0; i < count; i++) {
-        int cx = x + (i % cols) * side, cy = y + (i / cols) * side;
-        if (first + i == clear) {
-            clear_cell(&d, cx, cy, t, q);
+    int rows = (q->count + cols - 1) / cols, least = t < u ? t : u;
+    int fs = s->fs > 0 ? s->fs : 1, sq = least / 4 > 3 * fs ? least / 4 : 3 * fs;
+    for (int i = 0; i < q->count; i++) {
+        int cx = x + (i % cols) * side, cy = y + (i / cols) * h, v = moy_ui_cells_colour(q, i);
+        if (v == q->clear) {
+            clear_cell(&d, cx, cy, t, u, sq);
         } else {
-            fill(&d, cx, cy, t, t, (first + i) & 63);
+            fill(&d, cx, cy, t, u, v & 63);
         }
     }
     int sf = moy_ui_token(d.look, MOY_UI_T_SURFACE);
-    if (edge) {
-        rectb(&d, x - gap / 2, y - gap / 2, cols * side, rows * side,
+    if (q->edge) {
+        rectb(&d, x - gap / 2, y - gap / 2, cols * side, rows * h,
               moy_ui_token(d.look, MOY_UI_T_BORDER));
     }
-    int i = cur - first;
-    if (i < 0 || i >= count) {
+    int i = moy_ui_cells_index(q, cur);
+    if (i < 0) {
         return MOY_UI_OK;
     }
-    int cx = x + (i % cols) * side, cy = y + (i / cols) * side;
+    int cx = x + (i % cols) * side, cy = y + (i / cols) * h;
     // the current mark: a line of ink, one of surface within, never a palette colour
-    rectb(&d, cx, cy, t, t, moy_ui_token(d.look, MOY_UI_T_INK));
-    rectb(&d, cx + 1, cy + 1, t - 2, t - 2, sf);
+    rectb(&d, cx, cy, t, u, moy_ui_token(d.look, MOY_UI_T_INK));
+    rectb(&d, cx + 1, cy + 1, t - 2, u - 2, sf);
     if (ring) {
         // the keys' cursor (ui_draw.cursor): a dark keyline, surface, the accent ring, surface
-        rectb(&d, cx - 1, cy - 1, t + 2, t + 2, 0);
-        rectb(&d, cx - 2, cy - 2, t + 4, t + 4, sf);
-        rings(&d, cx - 4, cy - 4, t + 8, t + 8, moy_ui_token(d.look, MOY_UI_T_ACCENT), 2);
-        rectb(&d, cx - 5, cy - 5, t + 10, t + 10, sf);
+        rectb(&d, cx - 1, cy - 1, t + 2, u + 2, 0);
+        rectb(&d, cx - 2, cy - 2, t + 4, u + 4, sf);
+        rings(&d, cx - 4, cy - 4, t + 8, u + 8, moy_ui_token(d.look, MOY_UI_T_ACCENT), 2);
+        rectb(&d, cx - 5, cy - 5, t + 10, u + 10, sf);
     }
     return MOY_UI_OK;
 }
@@ -1443,7 +1457,7 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
     // beside an icon, a label that keeps no character is dropped: the icon stands alone
     int ell = 0;
     moy_ui_span_t lt = {k->label.p, 0};
-    if (!(flags & MOY_UI_F_ICON) || (icon < 0 && gl < 0)
+    if (!(flags & MOY_UI_F_ICON) || (icon < 0 && gl < 0 && k->pic == NULL)
         || moy_ui_cut_text(d.f.id, k->label.p, k->label.n, w - 2 * pad - iw, fs, &ell) > 0) {
         lt = t_cut(&d.f, k->label, w - 2 * pad - iw, fs, lb);
     }
@@ -1452,7 +1466,10 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
     if (!(flags & MOY_UI_F_ICON) && (flags & MOY_UI_F_GLYPH) && gl >= 0) {
         glyph(&d, gl, tx, y, metric(MOY_UI_K_BUTTON, MOY_UI_M_BUTTON_GLYPH) * fs, h, ink, d.tfs);
     }
-    if ((flags & MOY_UI_F_ICON) && (icon >= 0 || gl >= 0)) {
+    if ((flags & MOY_UI_F_ICON) && k->pic != NULL && !ln) {
+        int in = 3 * fs;
+        *k->pic = (moy_ui_box_t){(int16_t)(x + in), (int16_t)(y + in), (int16_t)(w - 2 * in), (int16_t)(h - 2 * in)};
+    } else if ((flags & MOY_UI_F_ICON) && (icon >= 0 || gl >= 0 || k->pic != NULL)) {
         int side = metric(MOY_UI_K_BUTTON, MOY_UI_M_BUTTON_ICON) * fs;
         if (!ln && !d.run && bs.font >= 0) {
             // an icon alone on a key whose kind names a face (a calculator's
@@ -1466,7 +1483,11 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
                  : k->trail ? tx + t_w(&d.f, lt.p, (size_t)ln, fs) + iw - side : tx;
         moy_ui_box_t ib = {(int16_t)ix, (int16_t)(y + moy_ui_fdiv(h - side, 2)), (int16_t)side,
                            (int16_t)side};
-        moy_ui_icon_in(s, icon, gl, ib, ink, fs);
+        if (k->pic != NULL) {
+            *k->pic = ib;
+        } else {
+            moy_ui_icon_in(s, icon, gl, ib, ink, fs);
+        }
     }
     if (ln) {
         int lw = t_w(&d.f, lt.p, (size_t)ln, fs);
@@ -1537,7 +1558,7 @@ int moy_ui_stepper(const moy_ui_sink_t *s, moy_ui_box_t b, moy_ui_span_t value, 
     for (int i = 0; i < 2; i++) {
         moy_ui_button_t bt = {none, (int16_t)glyph[i], (int16_t)fs,
                               {MOY_UI_FROM_STYLE, (int16_t)(mi >= 0 ? mi : MOY_UI_FROM_STYLE),
-                               MOY_UI_FROM_STYLE}, -1, (int16_t)slot[i], 0};
+                               MOY_UI_FROM_STYLE}, -1, (int16_t)slot[i], 0, NULL};
         moy_ui_box_t ab = {(int16_t)(i ? b.x + b.w - aw[1] : b.x), b.y, (int16_t)aw[i], b.h};
         moy_ui_bar_item(s, ab, MOY_UI_F_ICON | ((can >> i) & 1 ? 0 : MOY_UI_F_DISABLED), &bt);
     }

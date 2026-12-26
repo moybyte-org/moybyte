@@ -266,6 +266,7 @@ class CEngine(Engine):
         self._pn_roots = None   # ...the outermost panes' nodes, found at the first frame
         self._pointers = []     # (key, its pointer= action, the model of the list it stands in or None,
                                 # whether it stands in a popover or a dialog) of each canvas a pointer is routed to
+        self._at = None         # where the finger that holds it last was
         self._held = None       # (key, action, rect, row): the canvas a press holds until its release
         self._pop_lists = {}    # a popover's key -> (model, cur) of the list the arrows walk in it
         self._loaded = False    # the store came from a compiled page whose build is not yet counted
@@ -1210,6 +1211,9 @@ class CEngine(Engine):
         held = self._held
         if held is not None:
             down = self.pointer_down()
+            if down and (px, py) == self._at:
+                return True             # the finger rests
+            self._at = (px, py)
             key, act, r, row = held
             ev = S.Ev("drag" if down else "up", px - r[0], py - r[1], "touch", row)
             self.q.append((act, (ev,), "pointer %s on canvas %r" % (ev.kind, key)))
@@ -1224,11 +1228,22 @@ class CEngine(Engine):
             self.q.append((act, (ev,), "pointer down on canvas %r" % key))
             if self.pointer_down():
                 self._held = hit
+                self._press_at = self._at = (px, py)
             else:
                 self.q.append((act, (S.Ev("up", ev.x, ev.y, "touch", row),), "pointer up on canvas %r" % key))
             self._damage.all()
             return True
         return Engine.point(self, px, py, click)
+
+    def give_press(self):
+        """The press a canvas holds given to the page from where it began:
+        the list the canvas stands in scrolls with it, and the canvas hears
+        no more of it. The shell's own surfaces call it; no app's verb."""
+        if self._held is None:
+            return
+        self._held = None
+        p = self._press_at
+        Engine.point(self, p[0], p[1], True)
 
     def _canvas_under(self, px, py):
         """(key, action, rect, row) of the canvas with pointer= the last
@@ -1374,19 +1389,17 @@ class CEngine(Engine):
         return True
 
     def _canvas_at(self, key, model, px, py):
-        """(rect, row) of canvas `key` the last frame drew under (px, py),
+        """(rect, row) of canvas `key` the last frame showed under (px, py),
         its row where it stands in a list of `model`, else (None, None)."""
         if model is None:
-            r = self._x.rect(key)
-            return (r, None) if r is not None and r[0] <= px < r[0] + r[2] and r[1] <= py < r[1] + r[3] \
-                else (None, None)
+            return self._x.hit(key, px, py), None
         v = self._x.rect(model)         # a table's view: a row it cuts takes no press past it
         if v is not None and not (v[0] <= px < v[0] + v[2] and v[1] <= py < v[1] + v[3]):
             return None, None
         kf = self.s._t[model].key
         for row in self.s._v[model]:
-            r = self._x.rect("%s/%s" % (getattr(row, kf), key))
-            if r is not None and r[0] <= px < r[0] + r[2] and r[1] <= py < r[1] + r[3]:
+            r = self._x.hit("%s/%s" % (getattr(row, kf), key), px, py)
+            if r is not None:
                 return r, row
         return None, None
 

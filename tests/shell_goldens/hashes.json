@@ -94,6 +94,21 @@
     "unlock_banner": "24f6e6375a08269dcbd8eba5830962fbb8cb7987b5d882c5c74668465cc72bb5",
     "web_console": "15ae6530e228bac4e2fb702b8e823eb25dd0ad6f62846ba619d85aca78e90e79"
   },
+  "guition_320x480_tapfloor_junior": {
+    "junior_s_grow": "e29880e1890ab23ada0767d2b97d2486c50499b1ebdbb68ff6cae9025518f2a4",
+    "junior_s_keys": "9b9bd0e2dda8c56a658434c8c01925037bb4595886b7249412c9e1327212671a",
+    "junior_s_level": "3b22bb164669600d7bf3375406aa5e3377afe1569b56f66d71f4084677d3f179",
+    "junior_s_levels": "ed8903b367e3efeadd29f5dd3919b95b45dd9044749dbfc4fc72838e50608bb2",
+    "junior_s_map": "2da4445313372908322c0a87d9ed260458a078d6168299bae69ea4ba5a063216",
+    "junior_s_music": "c2f37e730128c432bd1ee104c0ae6d030d74f2f6356bbb068dbdda8db377defe",
+    "junior_s_number": "788f48d969186187ddb0b60bddb7cede9e1c58544b343ae7bd84f2aa7d488989",
+    "junior_s_paint": "dd0ccb02bf2cc61a39d7c5124659ae96108e61aba74e32e64241d7be69837f86",
+    "junior_s_picker": "bdb76f6843dc840be09c5a4d67a1d0194b97b89921bfd97c7ded8038e1d7fb44",
+    "junior_s_pictures": "70a7c0444352d27c22b4cc65ec13891e5e3b04360b85ebc4cd2b4f107e3a0f4b",
+    "junior_s_rules": "82715b47255fae75431e2abcbbd4485d7d37119e5ea525f73217d45ee3e5e9dd",
+    "junior_s_sheet": "7281722c25e4e3ad3a02dc57bdd00e0c1c7799e273546af1806936cbeba2ebcc",
+    "junior_s_words": "63cb6d47e5a7ac5721825f341c64721741ae66d2208121993ae88523b619526c"
+  },
   "guition_320x480_tapfloor_osk": {
     "osk_name": "fb86b29677b314f36d0bb1714f8e7739d9208ed168793da4de46d91a82baee88",
     "osk_notes_new": "4a345f602200099b49f0741f12facfbf94f275efec695bf88c119ed7a55d61ff",
@@ -511,32 +526,32 @@
     "launcher_mine": "be95231b36ae8224c515f1d54a9e16d6f69c5449cc4f1e39720617b826ec6ad2"
   },
   "p4_1024x600_cs2_fs1_junior": {
-    "junior_bumps": "9e9628bcfa4e0c361ea1d969343941c199ef705361bc99c3a4ee91023a8a5d3e",
-    "junior_counters": "efbfaa7ded5bde2329e645c740f582501f0700c3e6ba9b9862fe52fb81c85b6c",
+    "junior_bumps": "4f4221af3028ef3294a150f12faa255b310bf81413f639e36a1149c89d28285e",
+    "junior_counters": "42ca1ccd18c702d693696001ea6f93ae9f72c682138bb141f9a266297421dc82",
     "junior_grown": "88217be45ebbda5791ad0f431018df121f81451485918f8f91d5e15fa4e15a71",
-    "junior_keys": "7305a80ca0c16d67168b643eeb44aa7a5d858be687821abaca14ba73c2a064f1",
-    "junior_map": "2d5f5ca15cb1202a105543719878ca07d5efe255919054c4d30ed5943033c3a5",
-    "junior_map_backdrop": "058751c3ccdcc2c06cc1ec6bbcc7ad6c45c8162af60f50d7e516727047c6a118",
-    "junior_map_keys": "5a6a57309c84bdd172a1e096b4ae072a9bbd4da9352d3b96f919ae412a37e6be",
-    "junior_map_show": "e1ad805fa2b6da5009f00c54c82307355e5c96b026a5d1bbdd015508f83f1612",
-    "junior_map_things": "96915e7783b513df82ec56522a76205fe3fa78e548c688eccd70c7088d37a68e",
-    "junior_map_undo": "8ab1bed647e031dcb9cc49c254a2aaed42757923e3d68bd5c864be27a3c7cfca",
-    "junior_music": "0cc30cfa3e752452ce48a14ba632727ee044da6b594b18d1fb0f725f569b6e3e",
-    "junior_number": "90395fd4af0698d777807b762d8252b64370ffed53581dfc1c144215c679001e",
-    "junior_paint": "89abe934a76c5f307d98b8d0a121fb58c388642c7fd04f20f8e888e133a0f723",
-    "junior_picker": "e84319c250e5be0caaf0552b4e6c8835f7aae6e9a9eb41551f9e2bca312b22a8",
-    "junior_rules": "8506229dcfa9a79bf8612dae02f4ab10193e9519c23661338c654bd6f5a07ec3",
-    "junior_sounds": "4c0a09b8b6230222e9cda77ee0b9b82cea0c8043b9241811831734f635344a1a",
-    "junior_words": "464a89801b89144760d2859d28a9e22c6cda1592dd4eaa9855aa1eac0784454c"
+    "junior_keys": "1ee8255a66ec77299b28d7c911acc0e8c4adef525c2eeee0e18c5e6af82a2537",
+    "junior_map": "26d400c2594fa929afdf32f2dde190293130456877a15525997981cbfca8b917",
+    "junior_map_backdrop": "1b380e20174011998e147108d63fba8c328ba0efbe4b7e7fc7ec813ed0eaaba0",
+    "junior_map_keys": "213af356df4292edc01dea73c9897c919f864d928e8922059c3a2edba74c1e4e",
+    "junior_map_show": "f476181bc9394918903080bad77797513cf3bac152978085003cc034d9b5efa7",
+    "junior_map_things": "15306af65f525b81a37bbd6f47ec8402037d05f75e842d3614b31e0b54ff4921",
+    "junior_map_undo": "4dee63df3e7a2f0aa00bddf22d7c2b7a193c0691ce6efc4be482ad9fdc5b4ec4",
+    "junior_music": "11a80b20c30841aad8c9840dd07c51b7b521898ea5d60e575cd99223feb276c2",
+    "junior_number": "778d838d7c976491a1c601bd0fd0d8f187fdbd4f037bef49d9b2453e6ebc7f79",
+    "junior_paint": "6342f6191e452fd1cd1d381036d5dc927854031667504681c2d38bc65db26977",
+    "junior_picker": "fe35d6294af163437c555817774d2a1627aaa9781c434ea7d4cde30ac9355c5a",
+    "junior_rules": "fc5aa86c2272ced8efb2bf0506e788d18075725e3ae73bfef084e929399e213d",
+    "junior_sounds": "770a536350715bfa90f3d280a9e6253c4b231eede8a221b2e0c1bc92413ae045",
+    "junior_words": "12b4036adcd0b18fdd65b9d61161210bab68dc8900de142591f86293cba504ac"
   },
   "p4_1024x600_cs2_fs1_junior_window": {
-    "junior_win_min_map": "5120c85351c54df394122a284da1a2d56d9107dae09de16f143923a9c0515bb9",
-    "junior_win_min_music": "34a8f71b6d3fa7a98bbed710c84875895aae379c93640ebc5d823cb2c5cb15ea",
-    "junior_win_min_paint": "c0b8eb62a0817333cca3f15fde6a13a6f3e25a7d119d4e65d61536190d4ea7a5",
-    "junior_win_min_picker": "6c260a0bf53f79c8ae1948c4c48381eadef0e5b7bccc69ddc805fc29dbd51b67",
-    "junior_win_min_rules": "75f1c24cb7ac477a6f375b078d8d041c680d8300e4b937854b415e00371a5f03",
-    "junior_win_narrow": "139f5280e14ac6e84c0335a92dee181dd5540aa6c3ef779ec80ffddc7a728d19",
-    "junior_win_wide": "d02eb1c2295e77b90e70c15e9d5bb3f0c02760a069d414756dece2e40a4d741b"
+    "junior_win_min_map": "40ea44670f5112a38ed24441c1a5206e5f65499151b3872b320cced52712d8e1",
+    "junior_win_min_music": "e9844176e5155e1ac17a5dcf7abb6d757bcef417801d58f2c10caed27df55721",
+    "junior_win_min_paint": "cd3ff522a9f30d259a3b6523fe79c28e6fa533f2b9bf99ad59202e46a8aeb699",
+    "junior_win_min_picker": "690a5c08ab70d52a6a7d80ded621b21202e386e767023b9bf101b345c667f869",
+    "junior_win_min_rules": "9e28d856c0c6cc2a34f8ebd84e0eb39e917ef5b9ec7f15071e67e96e9fe0dbd5",
+    "junior_win_narrow": "a9d1a9ed123e707a2f6adddaa939c58766fc6879c1dff2a2c33e25c320ba8775",
+    "junior_win_wide": "909c86b6dbcdea0296ccbcd5fe2dc5e6b838dd01ccd3ca6e3e3367bbd3c6b9fc"
   },
   "p4_1024x600_cs2_fs1_kids": {
     "desk": "7e9073d399cbf0b258d6c2f24c7e8f3e3a6bb45e0a2f228c8533ede2d53a4800",
@@ -733,7 +748,7 @@
   "p4_1024x600_cs2_fs1_touchpad": {
     "touchpad_console": "b158787ebf36797d6736cf4c972c343bd8c4146740f4114547fb3f4dcbd21352",
     "touchpad_console_stick": "bf87e3b53c1c64a0a49ee932f4aabea003586a507af9ca1053afef6fc4813b9f",
-    "touchpad_junior": "2d79279182e07450b2b6a245cb91cb5b259066807c0858cf83b81cdd6c03e3e0",
+    "touchpad_junior": "56567fa29fe2b8471da5b0306aba99e382ca68b89953aed19cf4b0efda3c7dd5",
     "touchpad_pause_only": "7870ee5283211fd7ebf6bbff390cbac28f2cbf631cfef6297a93c00d3a38f7bf",
     "touchpad_shelf_needs": "d03274665ee116c202380ad8955ff6a5095bd8e1139fadd39402a94bbc11feba",
     "touchpad_window": "1076dc24831fea12108623c6cf1edf03a23cc7068667653d5574e3190d97eac6"
@@ -1220,6 +1235,36 @@
     "launcher_apps": "203d9caa0841d3f7a028925e5d6da970a6996dbc20cfbeb7654bb354b96b8a32",
     "launcher_make": "96639d524efe718ce2676bddeae65ebca054d2a6e336e833313f6764955d3a85",
     "launcher_mine": "330f962cb15bdc5101f98972ba07e9d9f199d7e673548e77b4e3aa2dee0c86aa"
+  },
+  "tdeck_320x240_fs1_junior": {
+    "junior_s_grow": "1456de27ff23290a3b1fe371d5cd5a36f1efac018eccce8bffbd6cf1396a2057",
+    "junior_s_keys": "33161b8f0611e8497cc107cb8e92f51154063c3442f8e40d1282ca52ba7494a8",
+    "junior_s_level": "84a62a490ad3605b6c8c9a1d4352bcebf09a7a7439308bd90444bcf395dd01f1",
+    "junior_s_levels": "3e0f0b934388681d707ef6db827cb17824c0c297f309b99716ea2cc71ef0e65a",
+    "junior_s_map": "a89efdf1b6f80167852ed09cd21e13a9a89a55177b08cf50f4e6f6e01750a550",
+    "junior_s_music": "072c677c216343198f79690e75f1b1b0dd28e4e377d3644cedf900bb45483a24",
+    "junior_s_number": "b2e45d0117e2acf6dc3ba6430ccec84903b502161a3c21a94f699686d4e033b8",
+    "junior_s_paint": "3a56de40e447a42983f25c97618edc654b2f8161cfeff26fa6e679c7f8bb5b33",
+    "junior_s_picker": "a5cf25b004a8b5494b588bf49dffb825c9f4d71a9c955a7d740eba47e43d197e",
+    "junior_s_pictures": "35ad39c60319a1689ddea110b970fe0c93550f1f7126decd8e768a47b8de5206",
+    "junior_s_rules": "74a56f9a104a010d18a64b2ac2e4cea08320e3d1d540c22ec23f6c8a23c17954",
+    "junior_s_sheet": "5435a6d1521585f7210a628e0b496f3d64bc06464a9f42ec7eb095856f2c7357",
+    "junior_s_words": "ebf1de6e7435590a9f3e55a891ea63bb69436c9108f471317688e4622a2ccdae"
+  },
+  "tdeck_320x240_fs1_junior_light": {
+    "junior_s_grow": "c443b4d7a2e3488763fca796440c11f109a0ebde14f8b00e0ca3b4f412b5fcf5",
+    "junior_s_keys": "d1029831c25b4f0e7f5b2b4aa497a97fa5a91c0e2ff4474e8adcbb0326d12339",
+    "junior_s_level": "986738d0a2f4f14368d4dea19715593f9c6d32b665330e62f1ca67991b54da4d",
+    "junior_s_levels": "35bb561214ea39707fc4cc6eb456f930631c6c609e86727695b2e93ae43b3631",
+    "junior_s_map": "5c98752a8f27dcaab9a9fb8359e96431f77d6d5ccfeaeb13c5f62415b79e0b4f",
+    "junior_s_music": "c93bca3f700203601295172cb06f328c71be8e8cd7f30c610a4316b48ca49e5c",
+    "junior_s_number": "4efbc8cf4d507d5579e3021e9bff7fa15d9afc0dbca0bc0d03d2fad59904b43b",
+    "junior_s_paint": "6aab109e3b840ec7f4867034de7d553f7192e67202b48f20624bc2cac3bd13bc",
+    "junior_s_picker": "8a2d3062253e187e61aca985fac60d20a7b68f5fba1034f798e6b241c8c28085",
+    "junior_s_pictures": "3ec21137762629790cf67b90ada5d5d913920959326e5164cdf25c35611322e9",
+    "junior_s_rules": "93afafab92e861398312f0fecba1e52f435bff458f72bb57600f1d8d343086d2",
+    "junior_s_sheet": "e4da855c58abb64cd3d738933455483397396060bd76f7c4edf0956d2a230004",
+    "junior_s_words": "646ea1444c1a648065c4530b9e7566d61137be38ac3b2e9197e666e0aa4d5ede"
   },
   "tdeck_320x240_fs1_kids": {
     "launcher": "f529cbaad2bea1b2d634abb3b8dcb8ed82e8e4f44144e9c3e241b077efc01886",

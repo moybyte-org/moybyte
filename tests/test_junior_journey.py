@@ -218,6 +218,10 @@ def test_a_whole_small_game_is_made_by_a_pad_alone_and_by_keys_alone(child, capf
     child.cell(6, 9)
     hand.tap("a")
     assert len(j.kinds().actors()) == 1
+    hand.tap("b")
+    assert child.at() == ("stamp", hero), "B, or Esc, goes to the stamps"
+    hand.tap("b")
+    assert child.at() == ("grid",), "and back to the map"
     child.shot("place")
 
     # it walks, and a rule of four actions

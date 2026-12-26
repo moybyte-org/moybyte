@@ -192,6 +192,7 @@ void moy_kernel_heapwalk_at_stop(bool on, bool all);
 void moy_kernel_heapwalk_gaps(const char *tag);
 // Start THE TRACE (moy_kernel.c): 1 started, 0 refused, -1 not in this image.
 int moy_kernel_heapwalk_trace(void);
+int moy_kernel_heapwalk_made(const char *tag);     // the records held, or -1
 
 // THE START'S STAMPS (docs/history/kernel_cartpath_2026-10.md section 5.5): ms after
 // the app's start (esp_timer's clock; moy_kernel_app_ms is the boot before it)

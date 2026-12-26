@@ -1193,7 +1193,8 @@ static void moy_kernel_kstop_line(const char *when) {
 // every block made from then on while it is held (ESP-IDF's heap tracing,
 // HEAP_TRACE_LEAKS), and a walk prints each used block's record after it,
 // `HEAPWALK tag by ADDR CALLER...`, the return addresses of the calls that
-// made it (xtensa-esp32s3-elf-addr2line -pfiaC -e micropython.elf).
+// made it (xtensa-esp32s3-elf-addr2line -pfiaC -e micropython.elf); `heapwalk
+// made` prints every record held, a small block's too, which no walk lists.
 #define WALK_MAX 192
 #define WALK_USED 2048u
 #define WALK_FREE (128u * 1024u)
@@ -1242,6 +1243,14 @@ static bool trace_start(void) {
     return heap_trace_start(HEAP_TRACE_LEAKS) == ESP_OK;
 }
 
+static void trace_line(const char *tag, const heap_trace_record_t *r) {
+    printf("HEAPWALK %s by 0x%08x %u", tag, (unsigned)(uintptr_t)r->address, (unsigned)r->size);
+    for (int d = 0; d < CONFIG_HEAP_TRACING_STACK_DEPTH; d++) {
+        printf(" 0x%08x", (unsigned)(uintptr_t)r->alloced_by[d]);
+    }
+    printf("\n");
+}
+
 // The record of the block at [at, at + size), as trace_print's lines.
 static void trace_one(const char *tag, uintptr_t at, uint32_t size) {
     heap_trace_record_t r;
@@ -1251,12 +1260,7 @@ static void trace_one(const char *tag, uintptr_t at, uint32_t size) {
             || (uintptr_t)r.address < at || (uintptr_t)r.address >= at + size) {
             continue;
         }
-        printf("HEAPWALK %s by 0x%08x %u", tag, (unsigned)(uintptr_t)r.address,
-               (unsigned)r.size);
-        for (int d = 0; d < CONFIG_HEAP_TRACING_STACK_DEPTH; d++) {
-            printf(" 0x%08x", (unsigned)(uintptr_t)r.alloced_by[d]);
-        }
-        printf("\n");
+        trace_line(tag, &r);
         return;
     }
 }
@@ -1272,11 +1276,7 @@ static void trace_print(const char *tag, const walk_t *w) {
         uintptr_t at = (uintptr_t)r.address;
         for (uint32_t k = 0; k < w->n; k++) {
             if (w->b[k].used && at >= w->b[k].at && at < w->b[k].at + w->b[k].size) {
-                printf("HEAPWALK %s by 0x%08x %u", tag, (unsigned)at, (unsigned)r.size);
-                for (int d = 0; d < CONFIG_HEAP_TRACING_STACK_DEPTH; d++) {
-                    printf(" 0x%08x", (unsigned)(uintptr_t)r.alloced_by[d]);
-                }
-                printf("\n");
+                trace_line(tag, &r);
                 break;
             }
         }
@@ -1415,6 +1415,23 @@ void moy_kernel_heapwalk_gaps(const char *tag) {
     }
     fflush(stdout);
     moy_kfree(w);
+}
+
+int moy_kernel_heapwalk_made(const char *tag) {
+    #if CONFIG_HEAP_TRACING_STANDALONE
+    int n = (int)heap_trace_get_count();
+    for (int i = 0; i < n; i++) {
+        heap_trace_record_t r;
+        if (heap_trace_get((size_t)i, &r) == ESP_OK && r.address != NULL) {
+            trace_line(tag, &r);
+        }
+    }
+    fflush(stdout);
+    return n;
+    #else
+    (void)tag;
+    return -1;
+    #endif
 }
 
 int moy_kernel_heapwalk_trace(void) {

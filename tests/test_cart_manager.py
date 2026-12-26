@@ -352,14 +352,13 @@ def test_new_cart_and_edit_opens_the_cart_new_returned(tmp_path):
     assert ws.launcher.selected().get("path") == ws.cart["path"]
 
 
-def test_new_offers_python_and_lua_and_makes_the_one_picked(tmp_path):
-    """Make's New is one picker (owner, 2026-11-30): a Python game and a Lua
-    game here, where Editor Junior is not; the Lua one is the template's
-    game in main.lua."""
+def test_new_offers_its_three_kinds_and_makes_the_one_picked(tmp_path):
+    """Make's New is one picker (owner, 2026-11-30): a Junior game, a Python
+    game and a Lua game; the Lua one is the template's game in main.lua."""
     ws = build_ws(tmp_path)
     ws.home.set_home_tab("make")
     ws.home.new_cart_and_edit()
-    assert new_rows(ws) == ["Python game", "Lua game"]
+    assert new_rows(ws) == ["Junior game", "Python game", "Lua game"]
     pick_new(ws, "Lua game")
     assert ws.cart.get("runtime") == "lua" and ws.cart.get("type") == "game"
     with open(ws.cart["path"] + "/main.lua") as f:

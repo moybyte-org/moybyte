@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 18,
+  "version": 19,
   "title": "Moy's Jump",
   "id": "moybyte.moys_jump",
   "fps": 60,
@@ -36,6 +36,7 @@
     "junior": {
       "hero": "moy",
       "card": 15,
+      "button": 14,
       "screens": 3,
       "challenges": [
         {

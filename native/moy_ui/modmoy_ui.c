@@ -1630,6 +1630,7 @@ static mp_obj_t ui_button(size_t n_args, const mp_obj_t *a) {
     k.app = i16(a[9]);
     k.icon = -1;
     k.trail = 0;
+    k.pic = NULL;
     check(moy_ui_button(&s, box_of(a[2]), mp_obj_get_int(a[3]), mp_obj_get_int(a[4]),
                         mp_obj_get_int(a[5]), &k, mp_obj_get_int(a[8])));
     return mp_const_none;
@@ -1657,6 +1658,7 @@ static mp_obj_t ui_chip(size_t n_args, const mp_obj_t *a) {
     k.app = -1;
     k.icon = -1;
     k.trail = 0;
+    k.pic = NULL;
     check(moy_ui_chip(&s, box_of(a[2]), mp_obj_get_int(a[3]), mp_obj_get_int(a[4]),
                       mp_obj_get_int(a[5]), &k, mp_obj_get_int(a[10])));
     return mp_const_none;
@@ -1935,6 +1937,21 @@ static mp_obj_t ui_rec(size_t n_args, const mp_obj_t *a) {
     return ret_tuple(4, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_rec_obj, 6, 6, ui_rec);
+
+// key_banner(cv, look, cx, y, key, icon, fs, desk) -> (x, y, w, h)
+static mp_obj_t ui_key_banner(size_t n_args, const mp_obj_t *a) {
+    (void)n_args;
+    moy_ui_sink_t s;
+    sink_of(&s, a[0], a[1]);
+    moy_ui_span_t ic = span_of(a[5]);
+    moy_ui_box_t b;
+    check(moy_ui_key_banner(&s, num(a[2]), num(a[3]), span_of(a[4]), moy_ui_icon_slot(ic.p, ic.n),
+                            moy_ui_icon_glyph(ic.p, ic.n), num(a[6]), num(a[7]), &b));
+    mp_obj_t t[4] = {MP_OBJ_NEW_SMALL_INT(b.x), MP_OBJ_NEW_SMALL_INT(b.y),
+                     MP_OBJ_NEW_SMALL_INT(b.w), MP_OBJ_NEW_SMALL_INT(b.h)};
+    return ret_tuple(4, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_key_banner_obj, 8, 8, ui_key_banner);
 
 // month_h(weeks, fs, desk) -> a month's height (moy_ui_month_h)
 static mp_obj_t ui_month_h(mp_obj_t weeks, mp_obj_t fs, mp_obj_t desk) {
@@ -3103,6 +3120,7 @@ static const mp_rom_map_elem_t moy_ui_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_scrim_alpha), MP_ROM_PTR(&ui_scrim_alpha_obj) },
     { MP_ROM_QSTR(MP_QSTR_tile), MP_ROM_PTR(&ui_tile_obj) },
     { MP_ROM_QSTR(MP_QSTR_rec), MP_ROM_PTR(&ui_rec_obj) },
+    { MP_ROM_QSTR(MP_QSTR_key_banner), MP_ROM_PTR(&ui_key_banner_obj) },
     { MP_ROM_QSTR(MP_QSTR_modal), MP_ROM_PTR(&ui_modal_obj) },
     { MP_ROM_QSTR(MP_QSTR_month_h), MP_ROM_PTR(&ui_month_h_obj) },
     { MP_ROM_QSTR(MP_QSTR_modal_band), MP_ROM_PTR(&ui_modal_band_obj) },

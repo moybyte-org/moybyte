@@ -707,6 +707,56 @@ def test_a_canvas_pointer_hands_down_drag_and_up_in_its_own_coordinates(tmp_path
     assert any("down:touch drag:touch up:touch" in l for l in lines), lines
 
 
+def test_a_canvas_scrolled_out_of_its_cell_takes_no_press_there(tmp_path):
+    """A canvas its cell scrolls half out takes a press where it shows alone,
+    in its own coordinates: over its cell the bar's button takes it."""
+    from runtime import host_app
+    from runtime.host import moy_log
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    _cart(carts, "Cut", 'ui.app("Cut", { icon = "calc" })\n'
+          'local s = ui.state { got = "" }\n'
+          'ui.action("feel", "Feel", function(ev) s.got = ev.kind .. ev.y end, { takes = "pointer" })\n'
+          'ui.action("bar", "Bar", function() s.got = "bar" end)\n'
+          'ui.action("foot", "Foot", function() end)\n'
+          'ui.action("go", "Go", function() ui.focus("foot") end, { keys = { "g" } })\n'
+          'ui.page("p", function()\n'
+          '  ui.split({ dir = "col", sizes = { 40, "1*" }, gap = 0, pad = 0 }, function()\n'
+          '    ui.button("bar")\n'
+          '    ui.group("", function()\n'
+          '      ui.canvas("pad", { h = 400, pointer = "feel", draw = function(x, y, w, h) rect(x, y, w, h, 8) end })\n'
+          '      ui.button("foot")\n'
+          '    end)\n'
+          '  end)\n'
+          'end)\n')
+    ws, drv, frame, open_cart = _console(carts)
+    open_cart(ws, "Cut")
+    for _ in range(4):
+        frame()
+    drv.type_char(ord("g"))
+    for _ in range(4):
+        frame()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    w, h = ws.sys_canvas.w, ws.sys_canvas.h
+    rgb = bytes(drv.rgb888())
+    red = [y for y in range(h) if rgb[(y * w + w // 2) * 3] > 200 and rgb[(y * w + w // 2) * 3 + 2] < 120]
+
+    seq = moy_log.next()
+
+    def tap(y):
+        drv.touch(w // 2, y)
+        frame()
+        drv.touch_up()
+        frame()
+        frame()
+    tap(red[0] + 10)
+    tap(red[0] - 20)
+    lines = [r[4].split("[trace] ", 1)[1] for r in moy_log.read(seq, 4000) if "[trace] " in r[4]]
+    acts = [" ".join(l.split()[1:3]) for l in lines if l.split()[1:2] == ["action"]]
+    assert acts == ["action feel", "action feel", "action bar"], lines
+    assert any("down%d" % (400 - (red[-1] - red[0] + 1) + 10) in l for l in lines), lines
+
+
 def test_while_a_popover_is_open_only_a_canvas_in_it_takes_a_press(tmp_path):
     """A canvas under an open popover takes no press; one inside the
     popover takes its own (docs/app_api_v1.md's canvas), as uitree_c.py's

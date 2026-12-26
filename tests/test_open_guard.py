@@ -132,3 +132,30 @@ def test_the_page_keeps_the_boards_holds_and_says_its_own(tmp_path, monkeypatch)
     assert json.loads(open_guard.page_holds(ws)) == {"open": [mine]}
     open_guard.board_said(json.dumps({"board": [path], "refused": [mine]}))
     assert open_guard._held["mine"] == ()
+
+
+def test_small_junior_holds_its_game_through_its_own_play_and_fix_waits_for_the_page(tmp_path):
+    """Junior on a handheld is the Editor: its game is this side's while it is up and while its own
+    Play runs, free once home; the pause card's Fix in Junior, on a game the page holds, opens nothing."""
+    ws, h = _ws(tmp_path)
+    ws.home.edit(_cart(ws, "Moy's Jump"))        # the user's own copy
+    cart, path = ws.cart, open_guard.path_of(ws.cart)
+    _frame(ws)
+    assert ws.editor_app.junior
+    open_guard.tick(ws)
+    assert _page_opens(h, path)["refused"] == [path]
+    ws.junior_layer.take(("play",))
+    for _ in range(4):
+        _frame(ws)
+    open_guard.tick(ws)
+    assert _page_opens(h, path)["refused"] == [path]
+    ws.home.go_home()
+    open_guard.tick(ws)
+    assert _page_opens(h, path)["refused"] == []
+    ws.open(next(c for c in ws.carts.all if c["path"] == cart["path"]))
+    _frame(ws)
+    said = []
+    ws.notices.notice = lambda title, sub="", kind="ok", ms=6000: said.append(title)
+    ws.home.fix_in_junior()
+    _frame(ws)
+    assert said == [open_guard.ON_PAGE] and not ws.spine.editor_holds()

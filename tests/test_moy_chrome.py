@@ -176,3 +176,27 @@ def test_a_busy_notice_s_tile_shows_work_going_on(ws):
     ws.notices.withdraw("Importing c.p8")
     assert not moy_play.chrome_overlay_draw((ctypes.c_uint16 * (w * h))(), w, h, pal,
                                             moy_play.kernel_ms() + 1)
+
+
+def test_a_key_notice_draws_its_cap_on_the_shell_and_in_the_kernel(ws):
+    """A KEY_KINDS notice is a picture and a key's cap (moy_ui_key_banner),
+    the kernel's copy the shell's pixels."""
+    import console_notices
+    cv = ws.run.canvas
+    w, h = cv.w, cv.h
+    pal = [cv._wire[cv._pal_map[i]] for i in range(64)]
+    ui.chrome_inks(ws.theme_colors, NAMES)
+    moy_play.chrome_toast_arm("", "", "", False, 0)
+    moy_play.chrome_note("", "", "", 0)
+    seen = set()
+    for key, kind in (("Mic", "key_pause"), ("Start", "key_pause"), ("Mic", "key_moy"), ("Mic", "ok")):
+        ws.notices.notice(key, "", kind)
+        raw = (ctypes.c_uint16 * (w * h))()
+        assert moy_play.chrome_overlay_draw(raw, w, h, pal, moy_play.kernel_ms())
+        seen.add(bytes(raw))
+        if kind in console_notices.KEY_KINDS:
+            x, _y, bw, _h = ws.notices._draw_notice()
+            cols = [i % w for i, v in enumerate(raw) if v]
+            assert min(cols) <= x and max(cols) >= x + bw - 1, "the shell's card's width"
+    assert len(seen) == 4
+    ws.notices.withdraw("Mic")

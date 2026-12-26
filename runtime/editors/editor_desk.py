@@ -273,6 +273,9 @@ class EditorDesk(Layer):
         self._placed = None
         self._shown = None
 
+    def junior_hush(self):
+        self.junior.hush()
+
     def junior_shown(self, on):
         """Editor Junior entered (`on`) or left: its one workspace, else the
         Blocks workspace."""
@@ -333,11 +336,8 @@ class EditorDesk(Layer):
                      "Junior can read every line of this cart.", th["ink"])
             ui_draw.button(cv, th, back, "Back to Junior", "primary")
         else:
-            import blocks_catalog
-            t = bad.get("t") if isinstance(bad, dict) else None
-            word = blocks_catalog.block_label({}, bad).split("{")[0].strip() if t else "a block"
             _V.label(cv, (x + 16 * u, y, w - 370 * u, h),
-                     "Back to Junior is off: \"%s\" has no tile in Junior." % word, th["ink"])
+                     "Back to Junior is off: " + app.junior_off(bad), th["ink"])
             ui_draw.button(cv, th, back, "Back to Junior", disabled=True)
             show = (x + w - 340 * u, y + 8 * u, 132 * u, 28 * u)
             ui_draw.button(cv, th, show, "Show line", glyph="code", glyph_draw=ui_draw.glyph_draw)

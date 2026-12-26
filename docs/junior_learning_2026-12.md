@@ -257,11 +257,9 @@ Moy's Jump's score is its one counter, drawn as it always was.
   starter ships with no jump at all: the jump is the first thing a child
   adds, at Level 2. The six levels after Level 1 each lack one idea; those
   six are the challenges and earn the stars.
-- **On a board without Junior** (the handhelds) the cart plays the same, and
-  the setup ends on playing it (`setup_ui.play`). Its Change opens the child's
-  copy there in the full Editor (Q11), whose Blocks tab
-  can fix its levels, with no hints and no stars; a console with Junior, or
-  the browser console, has both.
+- **On a handheld** the cart plays the same, and the setup ends on playing it
+  (`setup_ui.play`), for Junior there shows a page or the game, never both.
+  Its Change opens the child's copy in Junior (Q11).
 - The game is 160×120 and its seven levels are one screen each (20×15
   cells), so the camera stands still on them. A child can make a level up
   to three screens wide on the Map (§6.1); there the camera follows Moy,
@@ -548,7 +546,8 @@ only a jump reaches them, so the level needs Level 2's jump (§4.3).
   control among them that opens the pause card.
 - **Beside the game, never over it.** They stand in the margins the game
   leaves; where a screen leaves none, the game is drawn smaller between
-  them. In Junior's frame Moy's hint bubble keeps its corner (§4.4).
+  them (`TouchPad.halves`: a game Junior opens, on the T-Deck's and the
+  CoreS3's 320×240). In Junior's frame Moy's hint bubble keeps its corner (§4.4).
 - **Touch is the input** on a host with a touch screen until a key or pad
   press is seen; that press hides the controls, and a touch on the screen
   brings them back.
@@ -708,7 +707,8 @@ child is stuck.
   view and the hand (under keys the focus ring) on the step. A child who
   cannot read is taken to the right thing's page, not told about it.
 - **A hint goes when** its level is beaten, or when the child edits the page
-  it points at. Moy then shows a small "?" and the hint comes back only if the
+  it points at, but where the edit begins the rule the hand asks for: a
+  picked trigger alone keeps it, and the hand goes on to the action. Moy then shows a small "?" and the hint comes back only if the
   child stalls again.
 - **The bubble's ×** hides that level's hints for the session. A tap on Moy
   brings them back.
@@ -1046,7 +1046,10 @@ A Moybyte-side field beside `"editor": "junior"` (`junior` in
 `docs/app_api_v1.md`'s table), in Moy's Jump's manifest and so in every copy
 of it. It names the hero (the thing Junior's pages, Map and Paint treat as
 the body), the sheet tile of the first open's card (`card`, §4.5; without
-it the card shows the hero), the most screens a level can be (`screens`,
+it the card shows the hero), the sheet tile that is a button on the ground
+(`button`: on a handheld, as a run starts, it wears the A button's name on the input in use,
+the T-Deck's L or a keyboard's Z, while the child has not painted it,
+`runtime/editors/junior_sign.py`), the most screens a level can be (`screens`,
 §6.1; without it every level is one screen) and, for each level, its hint: the page, then the rule it
 suggests (`rule`: a trigger and an action, the Rules tab's own keys), an
 action to add to a strip of that trigger (`add`), or the action whose
@@ -1061,6 +1064,7 @@ no star. The action is the target.
   "junior": {
     "hero": "moy",
     "card": 15,
+    "button": 14,
     "screens": 3,
     "challenges": [
       {"page": "moy", "rule": ["held:lr", "walk"], "star": false},
@@ -1217,8 +1221,8 @@ question has a recommendation, and the design above assumes it.
   edited in the browser":* children change games freely on a handheld, and
   Editor Junior comes to it: "it makes sense to allow kids to edit Moy's
   Jump or make small games using the Junior editor without a PC, especially
-  if they use a controller and/or touchscreen". Until Junior fits a
-  handheld's glass, Change and New open the full Editor there.
+  if they use a controller and/or touchscreen". Change and New open Junior
+  there (docs/media/junior_small_2026-12.md).
 - **Q12. #129's H3 on a handheld.** The handheld's first make is the full
   Editor (#129), which no longer has a jump's number to change.
   *Decided (the coordinator, 2026-12-01), as recommended:* "a handheld's

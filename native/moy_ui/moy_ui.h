@@ -287,13 +287,19 @@ typedef struct {
 int moy_ui_sink_row(moy_ui_sink_t *s, uint32_t canvas, int look);
 // A glyph through a sink (moy_ui_glyph_draw's raster, a fill per span).
 // A palette's cells (moy_ui_api_cells): `count` of the MOY64 colours from
-// `first`, `cols` to a row, each a `side` square less `gap`; the colour `cur`
-// wears the current mark (a line of ink, one of surface within), under `ring`
+// `first`, or the `count` that `list` names, `cols` to a row, each `side`
+// wide and `h` tall (0: a square) less `gap`; the colour `cur` wears the current mark (a line of ink, one of surface within), under `ring`
 // the keys' cursor round it too; `edge` a line of the border round them all;
 // the colour `clear` (-1 none) shows as clear: transparency's grey checker
 // under a white stroke corner to corner.
-int moy_ui_cells_draw(const moy_ui_sink_t *s, int x, int y, int first, int count, int cols,
-                      int side, int gap, int cur, int ring, int edge, int clear);
+typedef struct {
+    int first, count, cols, side, h, gap, edge, clear;
+    const uint8_t *list;
+} moy_ui_cells_t;
+int moy_ui_cells_draw(const moy_ui_sink_t *s, int x, int y, const moy_ui_cells_t *q, int cur, int ring);
+// Cell `i`'s colour, and the cell of colour `v` (-1 where it is none of them).
+int moy_ui_cells_colour(const moy_ui_cells_t *q, int i);
+int moy_ui_cells_index(const moy_ui_cells_t *q, int v);
 int moy_ui_sink_glyph(const moy_ui_sink_t *s, int g, int x, int y, int w, int h, int ci,
                       int scale);
 // The live theme's icon set for the parts the C draws (docs/history/look_2026-10.md
@@ -665,6 +671,9 @@ typedef struct {
                                     // glyph where the set has none), or -1: the caller's
     int16_t trail;                  // button: 1, its icon after its label (a menu button's
                                     // chevron), else 0: before it
+    moy_ui_box_t *pic;              // button, with F_ICON: its icon is a picture the caller
+                                    // draws, in the box this gets (beside a label an
+                                    // icon's, alone the button's inside); else NULL
 } moy_ui_button_t;
 // A button: the field, its rings, the icon or glyph, the label (centred by
 // the style; in the `key` or `op` role's face where the kind's font leaf
@@ -989,6 +998,8 @@ typedef struct {
     int16_t fs, desk, card;         // desk: the ground (MOY_UI_DESK | WINDOW | PANEL);
                                     // card: on a group's card
     int16_t icon_slot, icon_glyph;  // the icon before the label (-1 none)
+    moy_ui_box_t *pic;              // that icon is a picture the caller draws, in the square
+                                    // this gets, 24 units at most; else NULL
     int16_t steps;                  // slider: 1 a segment per step, no number, 2 those
                                     // segments across the row (a meter), 3 a seek bar
                                     // (the track across the row, no number, the
@@ -1137,6 +1148,11 @@ int moy_ui_unlock(const moy_ui_sink_t *s, int cx, int y, moy_ui_span_t head, moy
 // *out is the card.
 int moy_ui_badge(const moy_ui_sink_t *s, int cx, int foot, moy_ui_span_t head, moy_ui_span_t name,
                  int slot, int glyph, int shine, int burst, int fs, int desk, moy_ui_box_t *out);
+// A key banner: the unlock banner's card with a picture on its tile and, in
+// place of its lines, the key that does it as a hint strip's cap (`key` one
+// legend, as moy_ui_hints spells it). *out is the card.
+int moy_ui_key_banner(const moy_ui_sink_t *s, int cx, int y, moy_ui_span_t key, int slot,
+                      int glyph, int fs, int desk, moy_ui_box_t *out);
 // The recording indicator (docs/os_2026-11/hardware.md section 1, the `mic`
 // API): a dot in `danger` ringed in `panel`, its top right corner at (right,
 // top). *out is its box.

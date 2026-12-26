@@ -1,0 +1,310 @@
+"""Editor Junior on a handheld (runtime/editors/junior_small.py): every page
+opened, a game played and come back from, ten times round, and what that
+leaves of the heap, the internal SRAM and the PSRAM; what a page's frame
+takes; and the same beside both radios and a song."""
+
+import time
+
+from glass import needs
+from on_glass import _ble, _desk_back, station_up
+from glass.test_sram import MARGIN_KB, _song
+
+ROUNDS = 10
+# What a round may keep, a middle one to the last, of the Python heap: a page
+# made at its first visit and a picture's cache settle in the first rounds.
+KEPT_KB = 24
+# ... and of the PSRAM free: a native block a round leaves shows here alone.
+KEPT_PSRAM_KB = 8
+# A tap's first picture of what it opened.
+FIRST_MS = 250
+# A scroll's middle frame, on the slowest of them.
+SCROLL_MS = 40
+# The VM's stack a page's draw leaves: a card over it, a cart's name in a message and the
+# dev channel each stand a few calls deeper.
+STACK_SPARE = 1536
+
+_ON_THE_CONSOLE = """
+import gc, time, esp32
+def _jr_room():
+    gc.collect()
+    gc.collect()
+    s, p = esp32.idf_heap_info(0x804), esp32.idf_heap_info(0x400)
+    return (gc.mem_alloc(), gc.mem_free(), sum(x[1] for x in s), max(x[2] for x in s),
+            sum(x[1] for x in p), max(x[2] for x in p))
+def _jr_frame(n=8):
+    # the console's own next `n` draws of the page, each whole, timed into ws._jr_ms
+    L, out = ws.junior_layer, []
+    real = L.draw
+    def draw(dt):
+        t = time.ticks_us()
+        real(dt)
+        out.append(time.ticks_diff(time.ticks_us(), t) / 1000)
+        if len(out) < n:
+            L._synced = None
+            ws.request_frame()
+        else:
+            del L.draw
+            ws._jr_ms = out
+    ws._jr_ms = None
+    L._synced = None
+    L.draw = draw
+    ws.mark_dirty()
+def _jr_deep():
+    # the page's draws with ever more calls under them, till the VM's stack refuses one: the bytes
+    # to spare into ws._jr_ms
+    import micropython
+    L = ws.junior_layer
+    real, su = L.draw, micropython.stack_use
+    at = [0, su(), 0]
+    def under(n, dt):
+        if n:
+            return under(n - 1, dt)
+        at[2] = su()
+        real(dt)
+    def draw(dt):
+        if at[0] == 0:
+            under(0, dt)
+            at[1] = at[2]
+        else:
+            try:
+                under(at[0], dt)
+            except RuntimeError:
+                del L.draw
+                L._synced = None
+                ws._jr_ms = at[1:]
+                ws.request_frame()
+                return
+        at[0] += 1
+        L._synced = None
+        ws.request_frame()
+    ws._jr_ms = None
+    L.draw = draw
+    ws.mark_dirty()
+def _jr_watch():
+    # every draw of the page from now on, (start, end, a scroll's), and what was taken, ms
+    L = ws.junior_layer
+    draw, take = L.draw, L.take
+    ws._jr_ms = ([], [])
+    def drawn(dt):
+        t = time.ticks_ms()
+        draw(dt)
+        ws._jr_ms[0].append((t, time.ticks_ms(), bool(L._host.moved)))
+    def taken(t):
+        ws._jr_ms[1].append(time.ticks_ms())
+        return take(t)
+    L.draw, L.take = drawn, taken
+def _jr_seen():
+    L = ws.junior_layer
+    del L.draw, L.take
+    return ws._jr_ms
+ws._jr_room, ws._jr_frame, ws._jr_watch, ws._jr_seen, ws._jr_deep = _jr_room, _jr_frame, _jr_watch, _jr_seen, _jr_deep
+"""
+_PAGES = ("rules", "paint", "map", "music")
+
+
+def _until(board, expr, what, secs=20.0):
+    end = time.monotonic() + secs
+    while time.monotonic() < end:
+        if board.pyval(expr):
+            return
+        board.drain(0.15)
+    raise AssertionError("never %s: %s, %r" % (what, expr, board.state(keys=("stack", "error"))))
+
+
+def _take(board, target):
+    board.pyexec("ws.junior_layer.take(%r)" % (target,), strict=True)
+
+
+def _drawn(board):
+    """The page's pictures all made."""
+    _until(board, "not ws.junior_layer._page().idle_owed", "drew its pictures")
+
+
+def _open(board):
+    """Moy's Jump itself in Junior, no save of it let through."""
+    board.pyexec("ws.open_in_editor(ws.home.starter()); ws.run.project.read_only = True", timeout=30,
+                 strict=True)
+    _until(board, "ws.screen == 'menu' and ws.editor_app.junior"
+                  " and ws.junior_layer.junior is not None", "opened Junior")
+    _drawn(board)
+
+
+def _played(board):
+    """Play, and back as the pause card's first button goes."""
+    _take(board, ("play",))
+    _until(board, "ws.screen == 'desktop'", "played")
+    board.drain(1.0)
+    playing = board.pyval("ws._jr_room()", strict=True)
+    assert board.pyval("bool(ws.editor_app.junior_full_back())", strict=True)
+    _until(board, "ws.screen == 'menu' and ws.editor_app.junior", "came back")
+    return playing
+
+
+def _row(tag, r):
+    print("JUNIOR %-9s heap used %4d free %4d KB, SRAM free %3d largest %3d KB, PSRAM free %4d largest %4d KB"
+          % ((tag,) + tuple(v // 1024 for v in r)))
+
+
+def _round(board, room, say):
+    """Junior opened, each page and a picker, Play and back, home."""
+    def seen(tag):
+        if say:
+            _row(tag, room())
+            board.pyexec("ws._jr_frame()", strict=True)
+            _until(board, "ws._jr_ms is not None", "timed its frames")
+            ms = sorted(board.pyval("ws._jr_ms", strict=True))
+            print("JUNIOR %-9s frame %.1f ms, worst %.1f" % (tag, ms[len(ms) // 2], ms[-1]))
+    _open(board)
+    for page in _PAGES:
+        _take(board, ("tab", page))
+        _drawn(board)
+        seen(page)
+    _take(board, ("tab", "rules"))
+    _take(board, ("rule", -1, -1))
+    _drawn(board)
+    seen("picker")
+    board.pyexec("ws.junior_layer.back()", strict=True)
+    playing = _played(board)
+    if say:
+        _row("playing", playing)
+    board.pyexec("ws.home.go_home()", timeout=20, strict=True)
+    _until(board, "ws.screen == 'launcher'", "went home")
+    board.drain(0.5)
+
+
+@needs("console", "esp32s3")
+def test_junior_opens_plays_and_gives_its_memory_back(board):
+    board.pyexec(_ON_THE_CONSOLE, strict=True)
+    room = lambda: board.pyval("ws._jr_room()", timeout=20, strict=True)
+    home = room()
+    _row("home", home)
+    left = []
+    try:
+        for n in range(ROUNDS):
+            _round(board, room, n == 0)
+            left.append(room())
+            _row("left %d" % (n + 1), left[-1])
+        assert not board.state(keys=("error",)).get("error")
+    finally:
+        board.pyexec("ws._jr_room = ws._jr_frame = ws._jr_watch = ws._jr_seen = ws._jr_deep = ws._jr_ms = None", timeout=10)
+        board.pyexec("ws.home.go_home()", timeout=20)
+        _desk_back(board)
+    kept = (left[-1][0] - left[2][0]) // 1024
+    assert kept <= KEPT_KB, "Junior keeps %d KB over %d rounds" % (kept, ROUNDS - 3)
+    assert left[-1][2] >= left[2][2] - 2048, "internal SRAM not given back"
+    kept = (left[2][4] - left[-1][4]) // 1024
+    assert kept <= KEPT_PSRAM_KB, "Junior keeps %d KB of PSRAM over %d rounds" % (kept, ROUNDS - 3)
+
+
+def _middle(board, key):
+    x, y, w, h = board.pyval("ws.junior_layer.page._ui.box(%r)" % key, strict=True)
+    return x + w // 2, y + h // 2
+
+
+@needs("console", "esp32s3")
+def test_junior_answers_a_finger(board):
+    """A tap from what it takes to the page drawn, and a swipe's frames."""
+    board.pyexec(_ON_THE_CONSOLE, strict=True)
+    try:
+        _open(board)
+        for page in _PAGES[1:] + _PAGES[:1]:
+            at = _middle(board, "tab_" + page)
+            board.pyexec("ws._jr_watch()", strict=True)
+            board.tap(*at)
+            _drawn(board)
+            draws, took = board.pyval("ws._jr_seen()", strict=True)
+            after = [e - took[0] for s, e, _m in draws if s >= took[0]]
+            print("JUNIOR tap %-6s first picture %d ms, all of it %d ms" % (page, after[0], after[-1]))
+            assert after[0] <= FIRST_MS
+        if board.pyval("ws.junior_layer.tall", strict=True):
+            return                      # a tall glass shows every sheet whole
+        _take(board, ("tab", "map"))
+        _take(board, ("levels",))
+        _drawn(board)
+        board.pyexec("ws._jr_watch()", strict=True)
+        board.swipe(160, 200, 160, 80, frames=30)
+        board.drain(0.5)
+        draws = board.pyval("ws._jr_seen()", strict=True)[0]
+        # the frames that moved the cards: past the list's end nothing moves
+        gaps = sorted(b[0] - a[0] for a, b in zip(draws, draws[1:]) if a[2] and b[2])
+        cost = sorted(e - s for s, e, m in draws if m)
+        assert gaps, "the swipe moved nothing"
+        print("JUNIOR swipe: %d of %d frames move it, one every %d ms (worst %d), its draw %d ms (worst %d)"
+              % (len(cost), len(draws), gaps[len(gaps) // 2], gaps[-1], cost[len(cost) // 2], cost[-1]))
+        assert gaps[len(gaps) // 2] <= SCROLL_MS
+    finally:
+        board.pyexec("ws._jr_room = ws._jr_frame = ws._jr_watch = ws._jr_seen = ws._jr_deep = ws._jr_ms = None", timeout=10)
+        board.pyexec("ws.home.go_home()", timeout=20)
+        _desk_back(board)
+
+
+@needs("console", "esp32s3")
+def test_junior_draws_with_stack_to_spare(board):
+    """Each page, its words out and the keys' ring on it, and the sheets."""
+    board.pyexec(_ON_THE_CONSOLE, strict=True)
+    left = {}
+
+    def deep(name):
+        _drawn(board)
+        board.pyexec("ws._jr_deep()", strict=True)
+        _until(board, "ws._jr_ms is not None", "ran out of stack")
+        base, last = board.pyval("ws._jr_ms", strict=True)
+        left[name] = last - base
+        print("JUNIOR stack %-8s %5d bytes to spare" % (name, last - base))
+        _drawn(board)
+    try:
+        _open(board)
+        board.pyexec("ws.junior_layer.words(); ws.junior_layer.junior.keys = True", strict=True)
+        for page, sheet in (("rules", ("rule", -1, -1)), ("paint", ("pics",)), ("map", ("levels",)), ("music", None)):
+            _take(board, ("tab", page))
+            deep(page)
+            if sheet is not None:
+                _take(board, sheet)
+                deep(sheet[0])
+                board.pyexec("ws.junior_layer.back()", strict=True)
+        assert not board.state(keys=("error",)).get("error")
+    finally:
+        board.pyexec("ws._jr_room = ws._jr_frame = ws._jr_watch = ws._jr_seen = ws._jr_deep = ws._jr_ms = None", timeout=10)
+        board.pyexec("ws.home.go_home()", timeout=20)
+        _desk_back(board)
+    assert min(left.values()) >= STACK_SPARE, left
+
+
+@needs("console", "net", "ble", "media", "speaker", "esp32s3")
+def test_junior_opens_beside_both_radios_and_music(board):
+    """The most the console holds under it: Bluetooth, Wi-Fi and a song."""
+    ble, dip = _ble(board), "__import__('moy_kernel').sram_dip"
+    song = str(board.pyval("str(ws.carts_root)", strict=True)).rsplit("/", 1)[0] + "/_glass_song.mp3"
+    was_ble = board.pyval("bool(getattr(%s, 'available', False))" % ble, strict=True)
+    _song(board, song)
+    board.pyexec(_ON_THE_CONSOLE, strict=True)
+    room = lambda: board.pyval("ws._jr_room()", timeout=20, strict=True)
+    try:
+        if not was_ble:
+            assert board.pyval("%s.start()" % ble, timeout=30) is True, "Bluetooth did not start"
+        board.pyexec("ws.spine.wifi_hold('dev')", timeout=20, strict=True)
+        board.drain(4.0)
+        assert station_up(board) is True, "Wi-Fi did not start"
+        board.pyexec("__import__('dev_media').play(%r, then=[%r] * 9)" % (song, song), strict=True)
+        board.drain(2.0)
+        _row("beside", room())
+        refused = board.pyval(dip + "()[3]", strict=True)
+        assert board.pyval(dip + "(True)", strict=True) is True
+        _round(board, room, True)
+        least, block = board.pyval(dip + "()", strict=True)[:2]
+        print("JUNIOR beside both radios and music: least SRAM %d KB, block %d KB"
+              % (least // 1024, block // 1024))
+        _row("after", room())
+        assert board.pyval(dip + "()[3]", strict=True) == refused, "internal memory was refused"
+        assert least >= MARGIN_KB * 1024
+        assert not board.state(keys=("error",)).get("error")
+    finally:
+        board.pyval(dip + "(False)", timeout=10)
+        board.pyexec("__import__('dev_media').stop()", timeout=20)
+        board.pyexec("ws.spine.wifi_release('dev')", timeout=20)
+        if not was_ble:
+            board.pyval("%s.stop()" % ble, timeout=30)
+        board.pyexec("__import__('os').remove(%r)" % song, timeout=10)
+        board.pyexec("ws._jr_room = ws._jr_frame = ws._jr_watch = ws._jr_seen = ws._jr_deep = ws._jr_ms = None", timeout=10)
+        board.pyexec("ws.home.go_home()", timeout=20)
+        _desk_back(board)

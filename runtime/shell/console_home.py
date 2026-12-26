@@ -335,6 +335,30 @@ class Home:
         copy (`STARTER`, docs/junior_learning_2026-12.md §3.12)."""
         return _folder(cart) == STARTER
 
+    def in_junior(self, cart):
+        """Whether `cart` opens in Editor Junior (its manifest's `editor`,
+        its blocks still blocks), as it runs: one read of its manifest a
+        call where it has blocks, none else."""
+        return (cart is not None and bool(cart.get("blocks")) and not cart.get("graduated")
+                and self.ws.with_sd(lambda: _moy_carts.editor_of(cart["path"])) == "junior")
+
+    def fix_in_junior(self):
+        """The pause card's Fix in Junior: the run ends and its game opens in
+        Junior on the level it was at -- back to the Junior that ran it, else
+        as Change opens it (`edit`: Moy's Jump as the user's own copy)."""
+        ws = self.ws
+        ed = ws.built("editor_app")
+        cart, n = ws.run.project.cart, (ws.run.player.ns or {}).get("level")
+        if ed is not None and ed.junior_full_back():
+            ed.junior_host().junior_view().stuck(n)
+            return
+        ws.reset_canvas_state()
+        ws.spine.exit_to_caller()
+        self.edit(cart)
+        ed = ws.built("editor_app")
+        if ed is not None and ed.junior:
+            ed.junior_host().junior_view().stuck(n)
+
     def make_own(self, cart):
         """Make my own: the user's own copy of the shipped `cart`
         (`own_copy`), opened in the Editor to change; nothing where none
@@ -377,10 +401,9 @@ class Home:
 
     def new_cart_and_edit(self, grid=None):
         """The "+ New" card: what to make, as one picker hung from the card
-        (`NEW_ROWS`: a Junior game where Editor Junior is, a Python game, a
-        Lua game; owner, 2026-11-30), each row `new_kind`. The kids desk
-        asks nothing: its new game is a Junior one (owner, 2026-12-04), which
-        a handheld opens in the full Editor's Blocks tab."""
+        (`NEW_ROWS`: a Junior game, a Python game, a Lua game; owner,
+        2026-11-30), each row `new_kind`. The kids desk asks nothing: its
+        new game is a Junior one (owner, 2026-12-04)."""
         ws = self.ws
         grid = grid or ws.launcher
         if ws.who.new_kind:
@@ -388,8 +411,7 @@ class Home:
             return
         rows = [("header", "NEW", None, "", "New")]
         for kind, label, icon, text in NEW_ROWS:
-            if kind != "junior" or self.junior_here():
-                rows.append(("item", label, self._new_kind_act(kind, grid), icon, text))
+            rows.append(("item", label, self._new_kind_act(kind, grid), icon, text))
         layer = ws.projects_layer if grid is ws.projects_grid else ws.launcher_layer
         ws.menu_ui.open_for(layer, rows, layer.card_point())
 
@@ -506,9 +528,9 @@ class Home:
                 return c
         return None
 
-    def junior_here(self):
-        """Whether the Editor opens a cart in Editor Junior here: on the
-        desk's metrics (`EditorApp._junior_takes`)."""
+    def junior_beside(self):
+        """Whether Editor Junior shows the game beside its pages here: on the
+        desk's metrics. A handheld's has a page or the game."""
         return _lb.metric_class() == _lb.DESK
 
     def shown_apps(self, carts):

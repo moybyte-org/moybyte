@@ -506,22 +506,21 @@ def test_the_kids_home_has_make_and_an_empty_mines_new(tmp_path, board):
 
 
 @pytest.mark.parametrize("board", ["tdeck", "guition_s3"])
-def test_a_kids_handhelds_change_and_new_open_the_full_editor(tmp_path, board):
-    """A Junior game too, on its blocks."""
+def test_a_kids_handhelds_change_and_new_open_junior(tmp_path, board):
     ws, drv = _ws(tmp_path, board)
     ws.toggles.set_kids_desk(True)
 
-    def on_blocks():
+    def in_junior():
         for _ in range(6):
             drv.frame(DT)
         ed = ws.editor_app
-        return ws.screen == "menu" and ed.tab == "blocks" and not ed.junior and ws.cart_error is None
+        return ws.screen == "menu" and ed.junior and ws.cart_error is None
     ws.home.select_cart(ws.home.starter())
     ws.home.change_selected()
-    assert on_blocks() and ws.carts.is_own(ws.cart), "the kid's own copy of Moy's Jump"
+    assert in_junior() and ws.carts.is_own(ws.cart), "the kid's own copy of Moy's Jump"
     ws.home.go_home()
     ws.home.new_cart_and_edit()
-    assert on_blocks() and ws.cart["title"] == "New Game"
+    assert in_junior() and ws.cart["title"] == "New Game"
 
 
 def test_every_other_way_to_the_editor_is_open_on_a_kids_handheld(tmp_path):

@@ -360,8 +360,8 @@ to fit a card. Nothing is lost: the seed pack is there for the card. Making thei
 browser console online, as the C3's is (`docs/web_console_online_2026-11.md`),
 would give back the add-on's blocks; it is §12's question 3.
 
-Junior lives on the desk boards alone, whose stores (the cards, the Waveshare's
-internal store) hold it.
+Junior leaves the image on the desk boards alone, whose stores (the cards, the
+Waveshare's internal store) hold it.
 
 ## 7. Migration: one step through the door
 
@@ -479,9 +479,8 @@ from `sys.modules`.
 3. **The 10.1" P4s with no card (§6).** Make their browser console online
    like the C3's, so their internal store holds the carts, or keep "fit a
    card"?
-4. **Junior on the handhelds.** Junior opens on a desk only. As a cart it
-   could reach a handheld later with a layout of its own; is that wanted, or
-   does Junior stay a desk app?
+4. **Junior on the handhelds.** Answered (owner, 2026-12-25): wanted, with a
+   layout of its own (`docs/media/junior_small_2026-12.md`), in the image.
 5. **ROMFS (§4.1).** Answered (owner, 2026-12-04, #320): every tier runs its
    installed code in place; `native/moy_store/code_area.md` is the design.
 6. **The other apps (§4.5).** The five left, or only the big three

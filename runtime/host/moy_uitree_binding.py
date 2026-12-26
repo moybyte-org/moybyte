@@ -134,6 +134,7 @@ _SIGS = (
     ("uit_set_band_extra", [_P, _S, _Z], None),
     ("uit_place", [_P, _I, _I, _I, _I, _I, _I], _I),
     ("uit_rect", [_P, _S, _I32], _I),
+    ("uit_hit", [_P, _S, _I, _I, _I32], _I),
     ("uit_cond_of", [_P, _I, _S], _I),
     ("uit_anchor", [_P, _S, _I, _I, _I, _I], None),
     ("uit_set_doc", [_P, _I, _P], _I),
@@ -830,6 +831,11 @@ class Engine:
         """Where node `key` was placed last, (x, y, w, h), else None."""
         out = (c.c_int32 * 4)()
         return tuple(out) if self._L.uit_rect(self._e, b(key), out) else None
+
+    def hit(self, key, x, y):
+        """Node `key`'s (x, y, w, h) where the last frame showed it under (x, y), else None."""
+        out = (c.c_int32 * 4)()
+        return tuple(out) if self._L.uit_hit(self._e, b(key), x, y, out) else None
 
     def take_focused(self):
         return self._L.uit_take_focused(self._e)

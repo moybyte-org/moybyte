@@ -94,6 +94,21 @@
     "unlock_banner": [62, 11],
     "web_console": [294, 8]
   },
+  "guition_320x480_tapfloor_junior": {
+    "junior_s_grow": [40, 1],
+    "junior_s_keys": [25, 11],
+    "junior_s_level": [20, 6],
+    "junior_s_levels": [18, 0],
+    "junior_s_map": [58, 6],
+    "junior_s_music": [24, 14],
+    "junior_s_number": [38, 0],
+    "junior_s_paint": [36, 6],
+    "junior_s_picker": [17, 0],
+    "junior_s_pictures": [19, 0],
+    "junior_s_rules": [20, 6],
+    "junior_s_sheet": [16, 0],
+    "junior_s_words": [20, 7]
+  },
   "guition_320x480_tapfloor_osk": {
     "osk_name": [44, 14],
     "osk_notes_new": [10, 12],
@@ -1220,6 +1235,36 @@
     "launcher_apps": [0, 0],
     "launcher_make": [0, 0],
     "launcher_mine": [0, 0]
+  },
+  "tdeck_320x240_fs1_junior": {
+    "junior_s_grow": [37, 1],
+    "junior_s_keys": [27, 10],
+    "junior_s_level": [21, 6],
+    "junior_s_levels": [26, 0],
+    "junior_s_map": [44, 6],
+    "junior_s_music": [22, 14],
+    "junior_s_number": [35, 0],
+    "junior_s_paint": [34, 6],
+    "junior_s_picker": [25, 0],
+    "junior_s_pictures": [16, 0],
+    "junior_s_rules": [21, 6],
+    "junior_s_sheet": [13, 0],
+    "junior_s_words": [19, 7]
+  },
+  "tdeck_320x240_fs1_junior_light": {
+    "junior_s_grow": [37, 1],
+    "junior_s_keys": [30, 10],
+    "junior_s_level": [21, 6],
+    "junior_s_levels": [26, 0],
+    "junior_s_map": [44, 6],
+    "junior_s_music": [22, 14],
+    "junior_s_number": [35, 0],
+    "junior_s_paint": [34, 6],
+    "junior_s_picker": [25, 0],
+    "junior_s_pictures": [16, 0],
+    "junior_s_rules": [21, 6],
+    "junior_s_sheet": [13, 0],
+    "junior_s_words": [19, 7]
   },
   "tdeck_320x240_fs1_kids": {
     "launcher": [0, 0],

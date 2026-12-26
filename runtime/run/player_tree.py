@@ -847,7 +847,7 @@ class GameTree:
         th = self._theme(ws.theme_colors)
         eng._started = True         # its clock and timers are the ticks' (`clocked`)
         eng.frame_no += 1
-        _ui_draw.skin_set(self.pl.run.project.sheet, self._cells, self._key)  # this game's, while it paints
+        _ui_draw.skin_set(self.pl.run.project.play_sheet, self._cells, self._key)  # this game's, while it paints
         try:
             host.whole()            # its ground was put back whole: every node draws
             host.begin(cv, th, rect, False)

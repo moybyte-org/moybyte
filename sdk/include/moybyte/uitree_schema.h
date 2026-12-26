@@ -109,6 +109,7 @@ static inline int32_t ut_p_changed(const char *v) { return ut_prop_("changed", v
 static inline int32_t ut_p_check(int v) { return ut_prop_("check", v ? "True" : "False"); }
 static inline int32_t ut_p_clear(int32_t v) { return ut_prop_int_("clear", v); }
 static inline int32_t ut_p_close(const char *v) { return ut_prop_("close", v); }
+static inline int32_t ut_p_colors(const char *v) { return ut_prop_("colors", v); }
 static inline int32_t ut_p_cols(const char *v) { return ut_prop_("cols", v); }
 static inline int32_t ut_p_commit(int v) { return ut_prop_("commit", v ? "True" : "False"); }
 static inline int32_t ut_p_count(const char *v) { return ut_prop_("count", v); }
@@ -162,6 +163,7 @@ static inline int32_t ut_p_max(int32_t v) { return ut_prop_int_("max", v); }
 static inline int32_t ut_p_mid(int v) { return ut_prop_("mid", v ? "True" : "False"); }
 static inline int32_t ut_p_min(const char *v) { return ut_prop_("min", v); }
 static inline int32_t ut_p_month(int32_t v) { return ut_prop_int_("month", v); }
+static inline int32_t ut_p_most(int32_t v) { return ut_prop_int_("most", v); }
 static inline int32_t ut_p_move(const char *v) { return ut_prop_("move", v); }
 static inline int32_t ut_p_new(const char *v) { return ut_prop_("new", v); }
 static inline int32_t ut_p_next(const char *v) { return ut_prop_("next", v); }

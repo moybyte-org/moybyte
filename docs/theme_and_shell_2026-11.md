@@ -493,7 +493,10 @@ frozen 2026-10-11, `surfaces` and `frame` defined 2026-10-12, `fonts` and
   home's and the desk's lists of shapes (docs/history/look_2026-10.md step 7,
   `native/moy_gfx/moy_backdrop.h`: at most 16 a surface, coordinates clamped,
   a malformed list read as no backdrop); `icons.swap` is accepted and read by
-  step 16. A field nothing sets takes the model's default, which for
+  step 16. `junior` holds Editor Junior's colours, a `[fill, edge, ink]` for
+  each of `when`, `move`, `sound`, `look`, `world`, `time`, `play` and `plate`
+  (`docs/media/junior_colour_2026-12.md`); one it does not give whole is
+  derived from the theme's own. A field nothing sets takes the model's default, which for
   most colours is silent: the renderer derives it.
 - **`metrics`**: `radius` (0-3), `press_dx` and `press_dy` (-3 to 3), each
   clamped to its range (§3.2); the default seed sets every one to 0.
@@ -2476,8 +2479,8 @@ round them (design review R5-10, F6-04).
 
 **New is one picker** (owner, 2026-11-30). A tap on "+ New" (or its NEW)
 hangs a menu from the card, as a long press hangs the card's own verbs
-(`Home.new_cart_and_edit`, `NEW_ROWS`): a Junior game where Editor Junior is
-(`Home.junior_here`), a Python game, a Lua game. The row makes that game
+(`Home.new_cart_and_edit`, `NEW_ROWS`): a Junior game, a Python game, a Lua
+game. The row makes that game
 (`moy_catalogue.new`: Junior's empty game, `moy_carts.NEW_TEMPLATE`, or
 the same game in Lua, `NEW_LUA_SRC`) and opens it in the Editor. The level
 lives in the cart (`"editor": "junior"`), so the picker only picks the start.
@@ -2632,7 +2635,7 @@ ends in a Kids desk row that turns it on. It is every board's.
   bar and shrinks the home's cards. Instead the home has an arrangement of
   its own, whatever the layout or Home style says (`KidsHome`, "kids",
   `Home.set_home_arrangement`; Settings hides Home style): the icons as big
-  as the home holds four across (`home_ui.tiles`, `ui.cards` `cols=`: four on
+  as the home holds four across (`home_ui.tiles`, `ui.cards` `most=`: four on
   a 1024x600 desk, three on the T-Deck, two on the Guition P4's tall glass), so the kids desk's apps
   are big tiles on the Apps tab and every tab's cards are a finger's.
 - **Settings keeps its harmless rows** (owner, 2026-12-04: "it still needs non

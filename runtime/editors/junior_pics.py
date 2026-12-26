@@ -1,8 +1,7 @@
 """Editor Junior's pictures in colour: the tiles' triggers and actions, the
 rail's tabs, the furniture of a rule's row (native/moy_ui/icons/junior/
 junior_art.py, baked by tools/make_icons.py into `junior.moyjr`, whose
-format its docstring gives). The desk's tier carries the file; the
-handhelds deny Junior's modules.
+format its docstring gives).
 
 A picture's cells are MOY64 indices or theme ROLES, and a role resolves to a
 colour index as it draws (`DeviceCanvas.blit_indices_scale`'s inks): the
@@ -21,6 +20,7 @@ the hints' own table), so the face cannot name another key than the hints.
 import json
 
 import fontset as _fontset
+import moy_mem
 import ui_draw as _ui
 import touch_pad as _touch_pad
 
@@ -43,13 +43,15 @@ class _Sheet:
 
 
 class Pictures:
-    """The pictures, loaded at the first draw (the file's body inflated
-    once, the sheet kept in RAM: 46 KB); `inks` the roles' colour indices,
-    which the caller sets before each draw (`roles`)."""
+    """The pictures, loaded at the first draw: the file's cells inflated
+    once into a `moy_mem.buf` (one block of tens of KB, for which a
+    handheld's gc heap has no run); `inks` the roles' colour indices, which
+    the caller sets before each draw (`roles`)."""
 
     def __init__(self):
         self._sheet = None
         self._plain = {}
+        self._small = {}            # those with a drawing of their own at 24 px
         self._faces = {}
         self._legends = {}
         self._keys = [None] * len(_INPUTS)    # per input: {button: legend rect}
@@ -65,9 +67,8 @@ class Pictures:
             return False
         a = src.index(b"\n")
         tile, cols, rows = [int(v) for v in src[6:a].split()]
-        body = _fontset.inflate(memoryview(src)[a + 1:])
-        b = body.index(b"\n")
-        meta = json.loads(body[:b].decode())
+        body = _fontset.inflating(memoryview(src)[a + 1:])
+        meta = json.loads(body.readline().decode())
         w = cols * tile
         self.tile = tile
         self._legends = meta["legends"]
@@ -86,9 +87,13 @@ class Pictures:
                 if faces is None:
                     faces = self._faces[key] = [None] * len(_INPUTS)
                 faces[_INPUTS.index(inp)] = out
+            elif name[-1] == "@":
+                self._small[name[:-1]] = out
             else:
                 self._plain[name] = out
-        self._sheet = _Sheet(memoryview(body)[b + 1:], w, rows * tile)
+        pix = moy_mem.buf(w * rows * tile)
+        _fontset.read_into(body, pix)
+        self._sheet = _Sheet(pix, w, rows * tile)
         return self._sheet
 
     def has(self, name):
@@ -134,7 +139,7 @@ class Pictures:
         sheet = self._load()
         if not sheet:
             return False
-        steps = self._plain.get(name)
+        steps = (self._small.get(name) if px < 48 else None) or self._plain.get(name)
         i = _ui._C.input()
         if steps is None:
             faces = self._faces.get(name)

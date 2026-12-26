@@ -160,7 +160,10 @@ void moy_chrome_raster(const moy_chrome_list_t *l, uint16_t *px, int w, int h,
 #define MOY_CHROME_TOAST_MS 2600u
 #define MOY_CHROME_BURST_MS 420u      // achievements_ui.BURST_MS
 uint32_t moy_chrome_ms(void);
-void moy_chrome_notice(const char *title, const char *sub, const char *icon, uint32_t ms);
+// `key`: the title is a key's legend, drawn as its cap beside the icon
+// (moy_ui_key_banner), `sub` unused.
+void moy_chrome_notice(const char *title, const char *sub, const char *icon, uint32_t ms,
+                       bool key);
 void moy_chrome_toast_arm(const char *head, const char *name, const char *icon, bool secret,
                           uint32_t ms);
 // The notification banner (runtime/system/notifications.py): `head` (the

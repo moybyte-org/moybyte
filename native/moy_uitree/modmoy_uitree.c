@@ -500,6 +500,19 @@ static mp_obj_t eng_rect(mp_obj_t self, mp_obj_t key)
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(eng_rect_obj, eng_rect);
 
+// hit(key, x, y) -> its (x, y, w, h) where the last frame showed it under (x, y), else None
+static mp_obj_t eng_hit(size_t n, const mp_obj_t *a)
+{
+    (void)n;
+    int32_t r[4];
+    if (!uit_hit(eng(a[0]), CSTR(a[1]), mp_obj_get_int(a[2]), mp_obj_get_int(a[3]), r))
+        return mp_const_none;
+    mp_obj_t t[4] = {MP_OBJ_NEW_SMALL_INT(r[0]), MP_OBJ_NEW_SMALL_INT(r[1]), MP_OBJ_NEW_SMALL_INT(r[2]),
+                     MP_OBJ_NEW_SMALL_INT(r[3])};
+    return mp_obj_new_tuple(4, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(eng_hit_obj, 4, 4, eng_hit);
+
 // cond_of(node, name) -> 1, 0, or -1 where the node has no such condition
 static mp_obj_t eng_cond_of(mp_obj_t self, mp_obj_t node, mp_obj_t name)
 {
@@ -1584,6 +1597,7 @@ static const mp_rom_map_elem_t eng_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_absent), MP_ROM_PTR(&eng_absent_obj) },
     { MP_ROM_QSTR(MP_QSTR_pane_ask), MP_ROM_PTR(&eng_pane_ask_obj) },
     { MP_ROM_QSTR(MP_QSTR_rect), MP_ROM_PTR(&eng_rect_obj) },
+    { MP_ROM_QSTR(MP_QSTR_hit), MP_ROM_PTR(&eng_hit_obj) },
     { MP_ROM_QSTR(MP_QSTR_lent), MP_ROM_PTR(&eng_lent_obj) },
     { MP_ROM_QSTR(MP_QSTR_live), MP_ROM_PTR(&eng_live_obj) },
     { MP_ROM_QSTR(MP_QSTR_cond_of), MP_ROM_PTR(&eng_cond_of_obj) },

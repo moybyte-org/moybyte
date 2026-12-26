@@ -299,11 +299,12 @@ def test_a_folded_frame_keeps_the_bands_it_laid_in_every_buffer(tmp_path):
 
 
 def test_a_game_that_fills_its_glass_leaves_no_room_and_keeps_the_front(tmp_path):
-    """The T-Deck's and the CoreS3's 320x240: no bands, no pad."""
+    """The T-Deck's and the CoreS3's 320x240: no bands, no pad (a game Junior
+    opens gives half its size up: tests/test_junior_small.py)."""
     ws = build_ws(tmp_path)
     drv = make_drv(ws)
     ws.use_inputs([("kbd", "tdeck"), ("touch", "touch")])
-    open_cart(ws, "Moy's Jump")
+    open_cart(ws, "Star Catcher")
     _frames(ws, drv, 4)
     assert ws.tpad.on and not ws.tpad.shows()
     assert ws.wm.play_viewport() is not None

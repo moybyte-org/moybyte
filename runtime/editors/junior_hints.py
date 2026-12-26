@@ -52,7 +52,6 @@ sends the console's Game Maker badge (§8.4) and is "you made a game" (§4.5,
 until a level is made after the ladder (`free`).
 """
 
-import ui_draw as _ui
 import junior_rules as R
 
 STALL_S = 10.0                  # play with no new furthest point: a hint's next tier
@@ -102,6 +101,7 @@ class Hints:
         """A cart (or a session) begins: nothing seen, nothing shown."""
         self.step = None            # the first step showing (`STEPS`), or None
         self._level = None          # the run's level when last read
+        self._fresh = True          # the run has not ticked yet
         self._actor = None          # the hero's actor when last read
         self._won = False           # the run's `won` when last read
         self.far = {}               # level -> the hero's furthest x in it
@@ -152,6 +152,12 @@ class Hints:
     def earns(self, n):
         c = self.challenge(n)
         return c is not None and c.get("star", True) is not False
+
+    def _begun(self, c):
+        """Whether challenge `c`'s rule stands with its trigger alone."""
+        rule = c and (c.get("rule") or c.get("add"))
+        return bool(rule) and any(s.when == rule[0] and not s.acts for s in R.strips(
+            self.j.program(), c.get("page")))
 
     def _act(self, c):
         for k in ("rule", "add"):
@@ -280,6 +286,9 @@ class Hints:
         ns = ws.ns
         level = ns.get("level") if ns is not None else None
         if type(level) is not int:
+            return
+        if self._fresh:                 # not ticked yet: its level is not the one it starts on
+            self._fresh = False
             return
         playing = ws.wm.input_holder() == "desktop" and not ws.pause.open
         if playing:
@@ -424,6 +433,13 @@ class Hints:
         self.card = False           # a hint takes the card's bubble
         self.ws.mark_dirty()
 
+    def stuck(self):
+        """The child asked for the fix itself (the pause card): the hint of
+        a level that lacks one, its hand with it."""
+        if self.goal_level() is not None:
+            self.card = False
+            self._show(LEVEL, 2)
+
     def _go(self):
         if self.kind is not None:
             self.mark = True
@@ -437,13 +453,15 @@ class Hints:
         """Junior started the run again (an edit, Undo, a level's page): no
         restart and no level moving on of the game's own."""
         self._level = None
+        self._fresh = True
         self._actor = None
         self._won = False
 
     def edited(self, page=None):
         """An edit: the idle clock starts again, and a hint whose path goes
         through `page` goes, a "?" left (it comes back if the child stalls
-        again)."""
+        again), but where the edit began the rule the hand asks for: it goes
+        on to the action."""
         self.idle = 0.0
         if self.kind in (RUNAWAY_K, FALLING, NOHERO, IDLE):
             self._go()
@@ -451,6 +469,8 @@ class Hints:
         lvl = self.level()
         c = self.challenge(lvl) if lvl is not None else None
         if self.kind == LEVEL and (c is None or page is None or c.get("page") == page):
+            if self.stage == 2 and self._begun(c):
+                return
             self._go()
             self.stall = 0.0
             self.restarts = 0

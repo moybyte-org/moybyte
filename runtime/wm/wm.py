@@ -150,6 +150,7 @@ class FullscreenStackWM:
         self._vp_gc = None
         self._vp_sc = None
         self._vp_dims = [0, 0, 0, 0, None]
+        self._vp_half = False
         self._vp_val = None
 
     # -- the process back-stack (Stage 6b) -----------------------------------
@@ -614,10 +615,13 @@ class FullscreenStackWM:
     def viewport(self):
         """The composited game viewport as (ox, oy, scale) -- the top-left of the
         320x240 game canvas inside the system canvas, and its scale: whole, but on a
-        canvas that takes sixteenths (`SCALE_16THS`) where no 2 fits. (0, 0, 1) when the two canvases are the same object (degradation). A glass
+        canvas that takes sixteenths (`SCALE_16THS`) where no 2 fits. (0, 0, 1)
+        when the two canvases are the same object (degradation). A glass
         taller than wide plays in its top while the touch pad stands in the
         glass under it (touch_pad.py): the game takes a 4:3 room as wide as
-        the glass. With no pad it stands a little over the glass's middle."""
+        the glass. With no pad it stands a little over the glass's middle. A
+        game made in Editor Junior and played by touch on a glass it would
+        fill gives half its size up for the pad (`TouchPad.halves`)."""
         gc = self.ws.run.canvas
         sc = self.ws.sys_canvas
         if sc is gc:
@@ -625,7 +629,9 @@ class FullscreenStackWM:
         view = self._view_src_for(gc, sc)
         d = self._vp_dims
         pad = self.ws.tpad.on
+        half = self.ws.tpad.halves()
         if (view is self._vp_view and gc is self._vp_gc and sc is self._vp_sc
+                and half == self._vp_half
                 and d[0] == gc.w and d[1] == gc.h
                 and d[2] == sc.w and d[3] == sc.h and d[4] == pad):
             return self._vp_val
@@ -648,6 +654,11 @@ class FullscreenStackWM:
         oy = (rh - h) // 2
         if rh < sc.h and not pad:
             oy = (sc.h - h) * 2 // 5
+        self._vp_half = half
+        if half and scale >= 2 and sc.w > sc.h and not self.ws.tpad.holds_beside(ox):
+            scale //= 2                 # a game made in Junior, by touch: the pad needs the glass
+            ox = (sc.w - gw * scale) // 2
+            oy = 4
         self._vp_view = view
         self._vp_gc = gc
         self._vp_sc = sc
