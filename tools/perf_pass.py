@@ -165,7 +165,10 @@ booted and nothing run since (`tools/board.py BOARD reboot` first; the tool
 takes the board as it finds it), and `after-suite` the separate stage the
 pass ran after its suite until 2026-12-01, whose records stay in the history
 and compare with nothing new. `--carts` is part of it too: a cart
-measures after the carts before it. A record written before records carried a
+measures after the carts before it. So is a screen started the other way up
+than the board's own (`turned`, Settings' Screen): it has other buffers and
+another compositor, so it keeps a history of its own, which no ledger shows.
+A record written before records carried a
 protocol has it inferred on reading (`infer_protocol`) and marked so: the pass
 records only an image it flashed, so a record of an image the run did not
 flash is perf-baseline's (`fresh`), one it flashed is the pass's
@@ -603,11 +606,27 @@ def previous(records, rec):
 # -- the protocol --------------------------------------------------------------
 
 
-def protocol(start, carts=None):
+def protocol(start, carts=None, turned=False):
     """How the board got to its measurement: `start` FRESH or AFTER_SUITE,
     `carts` the titles run in place of the #66 roster, in their order (None:
-    the roster)."""
-    return {"start": start, "carts": None if carts is None else list(carts)}
+    the roster), `turned` a screen started the other way up than the board's
+    own (`is_turned`), named only where it was."""
+    p = {"start": start, "carts": None if carts is None else list(carts)}
+    if turned:
+        p["turned"] = True
+    return p
+
+
+def is_turned(b, board_dir):
+    """Whether this start holds the screen the other way up than the board's
+    own (board.toml [panel] orientations, Settings' Screen): another
+    compositor and other buffers, so a history of its own."""
+    from tools import board_config
+    ways = board_config.orientations(board_dir)
+    if ways is None:
+        return False
+    now = b.pyval("ws.toggles.screen()")
+    return now is not None and now[0] != ways[0]
 
 
 def protocol_key(p):
@@ -616,7 +635,8 @@ def protocol_key(p):
     if p.get("start") not in STARTS:
         return None
     carts = p.get("carts")
-    return p["start"], None if carts is None else tuple(carts)
+    key = p["start"], None if carts is None else tuple(carts)
+    return key + ("turned",) if p.get("turned") else key
 
 
 def same_protocol(a, b):
@@ -629,6 +649,8 @@ def protocol_name(p):
     name = p.get("start") if p.get("start") in STARTS else UNKNOWN
     if p.get("carts") is not None:
         name += " (carts: %s)" % ", ".join(p["carts"])
+    if p.get("turned"):
+        name += ", turned"
     if p.get("inferred"):
         name += ", inferred"
     return name
@@ -2477,6 +2499,7 @@ def _main(a):
             print("perf: %s is not at its console" % a.board, file=sys.stderr)
             return 2
         stage = Stage(b, a.board, d, log=lambda s: print("perf: " + s, flush=True))
+        turned = is_turned(b, d)
         stage.run(roster, compiled=not a.no_compiled)
     finally:
         b.close()
@@ -2486,7 +2509,7 @@ def _main(a):
                  secs=time.monotonic() - t0,
                  conditions=dict(stage.conditions, phases=stage.phases),
                  errors=stage.errors,
-                 protocol=protocol(FRESH, roster if a.carts else None))
+                 protocol=protocol(FRESH, roster if a.carts else None, turned))
     if a.out:
         os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
         with open(a.out, "w") as f:
