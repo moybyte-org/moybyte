@@ -311,6 +311,21 @@ def test_a_scroll_copies_the_strips_and_every_picture_goes_back(small):
     assert not L._kept and len(back) == len(held)
 
 
+def test_a_tap_on_rules_is_answered_before_its_strips_are_drawn(small):
+    """The page's first frame shows the tab; the next one its strips."""
+    ws, drv = small
+    L = ws.junior_layer
+    L.take(("tab", "paint"))
+    _run(drv)
+    rows, row = [], L._draw_row
+    L._draw_row = lambda *a: (rows.append(a[-1]), row(*a))
+    L.take(("tab", "rules"))
+    drv.frame(DT)
+    assert not [r for r in rows if r != "who"]
+    drv.frame(DT)
+    assert "new" in rows and "new" in L._kept
+
+
 # -- Paint ------------------------------------------------------------------------------
 
 def _paint(ws, drv):

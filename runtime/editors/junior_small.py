@@ -482,6 +482,7 @@ class Small(PageHost, Layer):
         self._due_focus = None      # the stop the page just made starts on
         self._big = None
         self._kept_of = None        # the tab whose strips are kept
+        self._tapped = False        # this frame is a tab's first: its strips are the next one's
         self._kept = {}             # strip id -> [its picture, what of, its number]
         self._ids = []              # the rows' strips, in order
         self._sizes = {}            # `_size_key` -> the size
@@ -585,6 +586,7 @@ class Small(PageHost, Layer):
         if view == "pick" and p["kind"] == "snd" and j.musicview().recorder is not None:
             view = "rec"
         self._hand = self._hinted()
+        self._tapped = j.tab != self._kept_of and self._kept_of is not None
         if j.tab != self._kept_of:
             self._kept_of = j.tab
             self._drop_all()
@@ -890,6 +892,9 @@ class Small(PageHost, Layer):
         for rid in list(self._kept):
             if rid not in near and rid != "who":
                 self._drop(rid)
+        if self._tapped:
+            near = ()
+            self.ws.request_frame()
         return [(("id", rid), ("ver", self._keep(rid) if rid in near else 0)) for rid in ids]
 
     def draw_strip(self, cv, x, y, w, h, rid, _ver):
