@@ -176,6 +176,15 @@ miss; a method cache keyed by (type, name) is what would remove it.
 - **The double game canvas on the P4** (`26e1f9f`, 2026-07-27): copy-on-swap
   to make the deferred composite fence-free; the fence was nearly free and the
   swap's retention copy was not (`docs/perf_native_gap_v1.md` §6).
+- **A canvas game scaled from a DMA copy on a flat P4** (tried on the Guition
+  P4 upright and dropped, 2026-12-26): a Python or Lua game's quiet frame
+  waits out what is left of its scale before the next tick, as the scale reads
+  the game canvas. Taken from a copy, as a compiled game's front takes it, the
+  wait goes, but nothing shows the frame when its scale lands: it is shown at
+  the next frame's composite. That locked every game to the panel's refresh,
+  so all but the slowest lost frames, and each picture reached the glass most
+  of a refresh later. The wait is the scaler's, not the cache's: a writeback
+  of the whole buffer with nothing dirty in it is nearly free.
 - **The batch verbs for Lua carts** (deleted 2026-08-14): a net loss once Lua's
   draws went direct to C (#66, 2026-08-14).
 - **Batching draws on the Python side** (#163, 2026-08-04): an interpreted
