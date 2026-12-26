@@ -87,6 +87,10 @@ int moy_ui_api_large(moy_ui_ctx_t *c, int on) {
     return was;
 }
 
+void moy_ui_api_still(moy_ui_ctx_t *c, int on) {
+    c->still = (uint8_t)(on != 0);
+}
+
 int mua_inside(moy_ui_box_t b, int x, int y) {
     return x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h;
 }
@@ -1552,7 +1556,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     c->elsewhere = (uint8_t)((flags & MOY_UI_ELSEWHERE) ? 1 : 0);
     c->tap = (uint8_t)((flags & MOY_UI_TAP) ? 1 : 0);
     c->tap_row = 0;
-    c->large = 0;
+    c->large = c->still = 0;
     if (c->elsewhere) {
         // the keys another surface's (the shell's bar): no stop holds focus, and the one that
         // held it takes it back when they come back while it still draws
@@ -3276,6 +3280,9 @@ static int mua_beyond(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t b, int flags) {
 }
 
 int mua_stop(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t b, int flags, moy_ui_span_t name) {
+    if (c->still) {
+        return -1;
+    }
     int bey = mua_beyond(c, id, b, flags);
     for (int i = 0; i < c->n_cur; i++) {
         if (c->cur[i].id == id && !(c->cur[i].flags & STOP_PAGE)) {

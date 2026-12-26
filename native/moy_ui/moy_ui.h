@@ -1010,6 +1010,8 @@ enum { MOY_UI_DESK = 1, MOY_UI_WINDOW = 2, MOY_UI_TAP = 8, MOY_UI_PANEL = 32, MO
 void moy_ui_night(const moy_ui_sink_t *s, moy_ui_box_t b);
 // A place with nothing in it now (ui.group's look="slot"): a card's outline in dashes.
 void moy_ui_slot(const moy_ui_sink_t *s, moy_ui_box_t b);
+// The place taken hold of (a still pane's): a line round it in the theme's accent.
+void moy_ui_held(const moy_ui_sink_t *s, moy_ui_box_t b);
 // The theme's `picture_dim` over a picture in box b at radius r, within `clip` (x, y, w, h).
 void moy_ui_picture_dim(const moy_ui_sink_t *s, moy_ui_box_t b, int r, const int32_t *clip);
 // moy_ui_api_begin's: the keys are another surface's this frame (a cart's

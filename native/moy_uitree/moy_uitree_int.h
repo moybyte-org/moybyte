@@ -229,7 +229,7 @@ typedef struct {
 //   pane: `slot` its tabs= enum, `cur` its labels= table; its min= triples in e->btns from
 //         `mark`, `nbtn` of them (the value's pool offset, PN_MIN_ANY "_" or PN_MIN_ONE a plain
 //         pair; then w, h in desk units)
-enum { PN_GROW = 1, PN_HEADLESS = 2, PN_COL = 4, PN_START = 8 };
+enum { PN_GROW = 1, PN_HEADLESS = 2, PN_COL = 4, PN_START = 8, PN_STILL = 16 };
 enum { PN_MIN_ANY = -1, PN_MIN_ONE = -2 };
 #define PN_KIDS 8               // a split's children at most
 #define PN_DEPTH 4              // panes in panes at most

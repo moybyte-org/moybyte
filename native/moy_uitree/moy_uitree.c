@@ -1472,6 +1472,9 @@ static int pane_prop(uit_t *e, int node, const char *name, const char *src, cons
     } else if (!strcmp(name, "grow") || !strcmp(name, "head")) {
         if (!strcmp(src, name[0] == 'g' ? "True" : "False"))
             N->lit |= name[0] == 'g' ? PN_GROW : PN_HEADLESS;
+    } else if (!strcmp(name, "still") && pane) {
+        if (!strcmp(src, "True"))
+            N->lit |= PN_STILL;
     } else if (!strcmp(name, "dir") && !pane) {
         if (strcmp(src, "row") && strcmp(src, "col"))
             return uit_check_fail(e, "T03", UIT_MSG("ui.panes dir=%s: one of row, col", "ui.panes dir=%s"), src);

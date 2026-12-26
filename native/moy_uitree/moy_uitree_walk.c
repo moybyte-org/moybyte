@@ -3518,7 +3518,7 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
             moy_ui_api_at(c, e->rect[0], e->rect[1], e->rect[2], e->rect[3]);
             continue;
         }
-        if (NODE(g)->kind == UIT_TEXT_EDITOR) {    // a text editor: its document's rows in its cell
+        if (NODE(g)->kind == UIT_TEXT_EDITOR || NODE(g)->kind == UIT_PANES) {  // its document's rows, its panes
             place_at(e, c, s, g, model, row, cell);
             moy_ui_api_at(c, e->rect[0], e->rect[1], e->rect[2], e->rect[3]);
             continue;
@@ -6350,6 +6350,8 @@ static int32_t fixed_h(uit_t *e, int k)
     case UIT_TABLE:                     // a table: what its stack leaves, its rows scrolled in it
     case UIT_TEXT_VIEW:                 // a text view: what its stack leaves, its lines scrolled in it
         return -1;
+    case UIT_SPLIT:                     // a split: what its stack leaves, shared among its cells
+        return -1;
     case UIT_GRID:                      // a grid: its h=, else what its stack leaves
         return N->t_aux >= 0 ? len_of(e, N->t_aux, -1, -1, 0) : -1;
     case UIT_STATUS:
@@ -7558,8 +7560,9 @@ static void place_at(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, i
         tabs_in(e, c, s, k, r);
         return;
     case UIT_TABLE:
+    case UIT_SPLIT:
     case UIT_GRID: {
-        // a table, a grid: laid out in its cell (a grid its w= and h= at the cell's top)
+        // a table, a split, a grid: laid out in its cell (a grid its w= and h= at the cell's top)
         int32_t was[4], cell[4] = {r[0], r[1], r[2], r[3]};
         if (N->kind == UIT_GRID && N->t_value >= 0) {
             int32_t gw = len_of(e, N->t_value, model, row, 0);
@@ -8054,7 +8057,15 @@ static void pane_at(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, in
     if (!e->placing && hh)
         pane_head(e, c, s, k, model, row, r, hh);
     int32_t body[4] = {r[0], r[1] + hh, r[2], r[3] - hh > 0 ? r[3] - hh : 0};
+    int still = !e->placing && (NODE(k)->lit & PN_STILL);
+    if (still)
+        moy_ui_api_still(c, 1);
     stack(e, c, s, k, model, row, body);
+    if (still) {
+        moy_ui_api_still(c, 0);
+        if (k == e->pane_cur && A->alone < 0)
+            moy_ui_held(s, (moy_ui_box_t){(int16_t)r[0], (int16_t)r[1], (int16_t)r[2], (int16_t)r[3]});
+    }
 }
 
 static void panes_at(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row,

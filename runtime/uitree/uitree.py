@@ -1633,7 +1633,7 @@ SCHEMA = {
     "panes": dict(_C, dir="choice", gap="lit", size="lit", start="lit", min="lit", grow="lit",
                   focused="lit", grown="lit"),
     "pane": dict(_C, title="text", icon="text", size="lit", start="lit", min="lit", grow="lit",
-                 tabs="lit", labels="lit", offered="conds", head="lit"),
+                 tabs="lit", labels="lit", offered="conds", head="lit", still="lit"),
     "text_editor": dict(_C, find="lit", find_on="cond", marks="lit", gutter="cond", focus="cond", look="lit"),
     "slot": dict(_C, min="lit"),
     "row": dict(_C, close="action0", gap="int", pad="int", mid="lit", grow="lit", wrap="lit"),
@@ -2451,7 +2451,8 @@ def pane(key, **p):
     whose ui.switch is its body, labels= that enum's table; its header
     shows them, offered= a condition a value (a value whose condition fails
     has no tab; a pane left with none is not shown). head=False: no header,
-    the body is the pane's whole rect."""
+    the body is the pane's whole rect. still=True: its body is a picture of
+    itself, no control in it a stop, so a press takes hold of the pane."""
     where = _caller()
     _sized("pane", key, p, where)
     if p.get("size") is None and not p.get("grow"):

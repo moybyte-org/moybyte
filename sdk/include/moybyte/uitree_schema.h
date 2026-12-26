@@ -199,6 +199,7 @@ static inline int32_t ut_p_snap(int v) { return ut_prop_("snap", v ? "True" : "F
 static inline int32_t ut_p_span(int32_t v) { return ut_prop_int_("span", v); }
 static inline int32_t ut_p_start(const char *v) { return ut_prop_("start", v); }
 static inline int32_t ut_p_status(const char *v) { return ut_prop_("status", v); }
+static inline int32_t ut_p_still(int v) { return ut_prop_("still", v ? "True" : "False"); }
 static inline int32_t ut_p_sub(const char *v) { return ut_prop_("sub", v); }
 static inline int32_t ut_p_swatch(const char *v) { return ut_prop_("swatch", v); }
 static inline int32_t ut_p_syntax(const char *v) { return ut_prop_("syntax", v); }

@@ -2342,6 +2342,10 @@
      "type": "bool",
      "level": 2
     },
+    "still": {
+     "type": "bool",
+     "level": 2
+    },
     "offered": {
      "type": "conds",
      "level": 2

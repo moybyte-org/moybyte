@@ -2282,6 +2282,14 @@ void moy_ui_slot(const moy_ui_sink_t *s, moy_ui_box_t b) {
     }
 }
 
+void moy_ui_held(const moy_ui_sink_t *s, moy_ui_box_t b) {
+    pd_t d;
+    open_pd(s, &d, s->fs, 0);
+    int r = moy_ui_group_r(s->fs), n = s->fs;
+    rrect(&d, b.x - 2 * n, b.y - 2 * n, b.w + 4 * n, b.h + 4 * n, r ? r + 2 * n : 0, 0, 0, 2 * n,
+          pal(&d, tok(&d, MOY_UI_T_ACCENT, MOY_UI_T_FOCUS)));
+}
+
 void moy_ui_night(const moy_ui_sink_t *s, moy_ui_box_t b) {
     pd_t d;
     open_pd(s, &d, s->fs, 0);
