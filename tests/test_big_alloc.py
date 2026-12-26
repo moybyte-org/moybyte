@@ -29,6 +29,7 @@ from test_frame_alloc import ROOT, _run
 
 DRIVER = r'''
 import moy_mem
+import time
 import uctypes
 
 
@@ -144,6 +145,29 @@ def bigs(loop):
         moy_mem.free(pix)
     _counted(loop, out, "picture", picture)
 
+    # An edit of a blocks game as long as Moy's Jump, its code made after it.
+    import junior_rules
+    ws.open_in_editor([c for c in ws.carts.all if c["title"] == "Moy's Jump"][0])
+    _steps(loop, 120)
+    p = ws.run.project
+
+    def edit(key):
+        ws.junior_layer.junior.edit(junior_rules.add_rule, "", key)
+        _steps(loop, 20)
+        t = time.ticks_ms()             # the code waits for a quiet moment, by the clock
+        while (p.code_owed() or p.saver_busy()) and time.ticks_diff(time.ticks_ms(), t) < 30000:
+            loop.step()
+
+    edit("press:b")
+    gc.collect()
+    was = len(ws.cart["src"])
+    gc.big(1025, True)
+    edit("press:x")
+    _n, log = gc.big(0)
+    out["edit"] = [was, len(ws.cart["src"]), p.code_owed(), [list(t) for t in log]]
+    ws.home.go_home()
+    _steps(loop, 20)
+
     # A page's drawing context goes with its page: Files has a new one each time.
     line = moy_mem.buf(ui_draw.UI_SIZE)
     whole = [n for at, n in moy_mem.bufs() if at == uctypes.addressof(line)][0]
@@ -178,7 +202,7 @@ PATHS = ("home", "modal", "play", "pause", "editor", "save", "paint", "page", "p
 
 
 def _stage(dest):
-    for name in ("moybyte.paint.moy", "moybyte.files.moy"):
+    for name in ("moybyte.paint.moy", "moybyte.files.moy", "moybyte.moys_jump.moy"):
         shutil.copytree(ROOT / "system_carts" / name, dest / "carts" / name)
 
 
@@ -210,3 +234,14 @@ def test_a_pages_context_is_given_back_with_its_page(counted):
     shown, during = counted["ctx_page"]
     assert (shown, during) == ("files", counted["ctx_before"] + 1)
     assert counted["ctx_after"] == counted["ctx_before"]
+
+
+def test_an_edits_code_is_made_in_pieces_of_1_kb(counted):
+    """What a long session's heap has no whole run for grows it by an area
+    (#389). The program itself is one text, and the manifest one read."""
+    was, now, owed, big = counted["edit"]
+    assert now > was > 9000 and not owed
+    manifest = (ROOT / "system_carts" / "moybyte.moys_jump.moy" / "manifest.json").stat().st_size
+    rest = [k for k in big if k[1] != now + 1 and abs(k[1] - manifest) > 64]
+    assert rest == [], "[type, bytes, times] over 1 KB in one piece: %s" % rest
+    assert [k[2] for k in big if k[1] == now + 1] == [1], big

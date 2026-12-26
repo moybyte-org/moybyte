@@ -1013,7 +1013,7 @@ class ProjectStore:
             yield
         if _blocks_mod.in_world(src) and cart.get("type", "game") != "game":
             raise ValueError("things are for a game")
-        made = _blocks_mod.digest_of("\n".join(n for n in norm if n))
+        made = _blocks_mod.digest_of(*[n for n in norm if n])
         yield
         out = store.program_of(prog)
         out["made"] = made

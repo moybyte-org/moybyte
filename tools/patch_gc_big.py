@@ -12,12 +12,14 @@ the gc heap, made or grown, is counted while the count is armed.
     gc.big(at) -> (count, [(type name, bytes, times), ...])
 
 answers what was counted since the last call, by type and size (the first
-32 kinds), and arms the count again at `at` bytes; 0 disarms it. Its users are
+32 kinds), and arms the count again at `at` bytes; 0 disarms it.
+gc.big(at, True) arms it for every request the gc heap is asked for, a list's
+or a dict's too, each under the type name "object". Its users are
 tests/test_big_alloc.py and whoever chases one of its failures.
 
 Applied by `make host-mpy-cross` (which `make unix-micropython` runs) to
 `py/objstr.c`, which every build compiles and which holds the count,
-`py/objarray.c` and `py/modgc.c`; no board takes it. All-or-nothing: every hunk
+`py/objarray.c`, `py/gc.c` and `py/modgc.c`; no board takes it. All-or-nothing: every hunk
 must match exactly once or nothing is written and the exit is non-zero. A
 tree carrying this version is left as it is; one carrying another version is
 refused, naming the reset (tools/patch_key.py).
@@ -38,9 +40,10 @@ _NOTE = """\
 // (tools/patch_gc_big.py).
 #define MOY_BIG_KINDS 32
 static size_t moy_big_at, moy_big_n;
+static bool moy_big_every;
 static struct { const mp_obj_type_t *type; size_t n, times; } moy_big_kind[MOY_BIG_KINDS];
 void moy_gc_big_note(const mp_obj_type_t *type, size_t n) {
-    if (moy_big_at == 0 || n < moy_big_at) {
+    if (moy_big_at == 0 || n < moy_big_at || (moy_big_every && type != &mp_type_object)) {
         return;
     }
     moy_big_n++;
@@ -55,7 +58,12 @@ void moy_gc_big_note(const mp_obj_type_t *type, size_t n) {
         }
     }
 }
-mp_obj_t moy_gc_big(size_t at) {
+void moy_gc_big_any(size_t n) {
+    if (moy_big_every) {
+        moy_gc_big_note(&mp_type_object, n);
+    }
+}
+mp_obj_t moy_gc_big(size_t at, bool every) {
     moy_big_at = 0;
     mp_obj_t kinds = mp_obj_new_list(0, NULL);
     for (size_t i = 0; i < MOY_BIG_KINDS && moy_big_kind[i].times != 0; i++) {
@@ -68,6 +76,7 @@ mp_obj_t moy_gc_big(size_t at) {
     mp_obj_t r = mp_obj_new_tuple(2, out);
     moy_big_n = 0;
     memset(moy_big_kind, 0, sizeof(moy_big_kind));
+    moy_big_every = every;
     moy_big_at = at;
     return r;
 }
@@ -121,13 +130,21 @@ HUNKS = [
      "    if (type != &mp_type_str) {\n"
      "        moy_gc_big_note(type, vstr->len); // MARKER\n"
      "    }\n"),
+    ("py/gc.c", "any proto",
+     "void *gc_alloc(size_t n_bytes, unsigned int alloc_flags) {\n",
+     "void moy_gc_big_any(size_t n); // MARKER\n"
+     "void *gc_alloc(size_t n_bytes, unsigned int alloc_flags) {\n"),
+    ("py/gc.c", "any",
+     "    DEBUG_printf(\"gc_alloc(\" UINT_FMT \" bytes -> \" UINT_FMT \" blocks)\\n\", n_bytes, n_blocks);\n",
+     "    DEBUG_printf(\"gc_alloc(\" UINT_FMT \" bytes -> \" UINT_FMT \" blocks)\\n\", n_bytes, n_blocks);\n"
+     "    moy_gc_big_any(n_bytes); // MARKER\n"),
     ("py/modgc.c", "verb",
      "static const mp_rom_map_elem_t mp_module_gc_globals_table[] = {\n",
-     "mp_obj_t moy_gc_big(size_t at); // MARKER\n"
-     "static mp_obj_t gc_big(mp_obj_t at) {\n"
-     "    return moy_gc_big(mp_obj_get_int(at));\n"
+     "mp_obj_t moy_gc_big(size_t at, bool every); // MARKER\n"
+     "static mp_obj_t gc_big(size_t n, const mp_obj_t *a) {\n"
+     "    return moy_gc_big(mp_obj_get_int(a[0]), n > 1 && mp_obj_is_true(a[1]));\n"
      "}\n"
-     "static MP_DEFINE_CONST_FUN_OBJ_1(gc_big_obj, gc_big);\n\n"
+     "static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(gc_big_obj, 1, 2, gc_big);\n\n"
      "static const mp_rom_map_elem_t mp_module_gc_globals_table[] = {\n"),
     ("py/modgc.c", "row",
      "    { MP_ROM_QSTR(MP_QSTR_collect), MP_ROM_PTR(&gc_collect_obj) },\n",
@@ -164,7 +181,7 @@ def main(argv=None):
     import argparse
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("mpy_dir", help="the MicroPython checkout to patch (py/objarray.c, "
-                    "py/objstr.c, py/modgc.c)")
+                    "py/objstr.c, py/gc.c, py/modgc.c)")
     a = ap.parse_args(argv)
     if apply(a.mpy_dir) == "patched":
         print("== patched py/objarray.c, objstr.c, modgc.c: gc.big() counts the big "
