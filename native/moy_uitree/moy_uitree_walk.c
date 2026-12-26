@@ -3317,6 +3317,21 @@ static int cell_node(uit_t *e, int g, int model, int row)
     return g;
 }
 
+// Split `k`'s own id, or with `i` its cell's: `own`, for a node of a switch standing in the cell,
+// keeps each case a place of its own. A split with no key is named by its place in its parent,
+// which one inside another split shares: that one's says its node too.
+static void split_id(const uit_t *e, char *out, size_t n, int k, int i, int own)
+{
+    int up = NODE(k)->parent;
+    while (up > 0 && NODE(up)->kind != UIT_SPLIT)
+        up = NODE(up)->parent;
+    int at = snprintf(out, n, "split %s", uit_str(e, NODE(k)->key));
+    if (up > 0 && at > 0 && (size_t)at < n)
+        at += snprintf(out + at, n - (size_t)at, ".%d", k);
+    if (i >= 0 && at > 0 && (size_t)at < n)
+        snprintf(out + at, n - (size_t)at, own ? " %d.%d" : " %d", i, own);
+}
+
 static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model,
                                      int row)
 {
@@ -3350,7 +3365,7 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
     int cut = 0;
     char rid[UIT_ID_MAX + 1];
     if (over > 0) {
-        snprintf(rid, sizeof rid, "split %s", uit_str(e, N->key));
+        split_id(e, rid, sizeof rid, k, -1, 0);
         moy_ui_api_at(c, r[0], r[1], r[2], r[3]);
         moy_ui_api_scroll(c, s, span_of(rid, strlen(rid)), NULL);
         cut = moy_ui_api_cut(c, 1);
@@ -3413,12 +3428,10 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
             continue;
         }
         char sid[UIT_ID_MAX + 1];
-        // each case of a switch in its cell keeps a place of its own
-        snprintf(sid, sizeof sid, NODE(g)->parent == k ? "split %s %d" : "split %s %d.%d", uit_str(e, N->key),
-                 i, g - k);
+        split_id(e, sid, sizeof sid, k, i, NODE(g)->parent == k ? 0 : g - k);
         uint8_t plate = e->on_plate;
         e->on_plate |= (uint8_t)uit_plated(e, g);
-        if (uit_plated(e, g)) {         // look="card": its card's plate behind the cell
+        if (NODE(g)->lit == 1) {        // look="card": its card's plate behind the cell
             moy_ui_api_at(c, cell[0], cell[1], cell[2], cell[3]);
             moy_ui_api_card_at(c, s);
         }
