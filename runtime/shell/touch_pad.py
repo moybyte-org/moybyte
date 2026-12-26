@@ -56,9 +56,10 @@ ring comes to it and lies over the game as outlines (`over`), drawn after
 each composite and gone with the next one. A, B, pause and the pills stand
 in the band either way. Where a thumb may take it is the game's `input` hint
 to say (`fingers`): one that lists buttons and no touch has it anywhere in
-the glass's left half; in any other a press on the picture is the game's, so
-the stick takes one that lands in the border, and may then slide over the
-picture, as the game's finger may over the border.
+the glass's left half. In any other, and under a page of the game's own,
+whose rows take a tap, a press on the picture is the game's: the stick takes
+one that lands in the border, and may then slide over the picture, as the
+game's finger may over the border.
 
 HOW LARGE. Its least sizes are a finger's, in millimetres of the glass; where
 the room beside or under the game gives each hand more than those take, every
@@ -444,7 +445,11 @@ class TouchPad:
 
     def fingers(self):
         """Whether a press on the picture is the game's: False for a cart
-        whose `input` hint names its inputs without "touch"."""
+        whose `input` hint names its inputs without "touch", but while a page
+        of it holds the game (`player_tree.GameTree`), whose rows take one."""
+        pages = getattr(self.ws.run.player, "game_ui", None)
+        if pages is not None and pages.holds():
+            return True
         cart = self.ws.cart
         hint = cart.get("input") if cart else None
         return not hint or "touch" in hint
@@ -492,8 +497,7 @@ class TouchPad:
         theirs = top and self.fingers()
         if (k[0] != where or k[1] != ax or k[2] != ay or k[3] != aw or k[4] != ah
                 or k[5] != gx or k[6] != gy or k[7] != gw or k[8] != gh or k[9] != bg
-                or k[10] != full or k[11] != listed or k[12] != way or k[13] != top
-                or k[14] != theirs):
+                or k[10] != full or k[11] != listed or k[12] != way or k[13] != top):
             k[0] = where
             k[1] = ax
             k[2] = ay
@@ -519,6 +523,10 @@ class TouchPad:
                 p[1] = self.cy
             self._paints = 0
             self._moved = self.ws.frame_state.frames_drawn
+        elif k[14] != theirs:       # a page of the game's came or went: the holds stand
+            k[14] = theirs
+            self._layout(where, ax, ay, aw, ah, gx, gy, gw, gh)
+            self._changed()
         self._placed = self.ws.frame_state.frames_drawn
         return self.fits
 

@@ -427,3 +427,30 @@ def test_bullet_storm_by_the_pad_alone(tmp_path, size, diag, s16, top):
     assert lua("over and 1 or 0") == 1
     thumb.a()
     assert lua("over and 1 or 0") == 0 and lua("ship.lives") == 3
+
+
+def test_a_page_of_the_game_s_own_takes_a_tap(tmp_path):
+    """Its rows are the finger's while it stands, on the left half too, and
+    the thumb that held the stick as it opened holds it still."""
+    ws, thumb = _by_thumbs(tmp_path, "Harpoon Pop", *HELD[1], True)
+    tp, page, st = ws.tpad, ws.run.player.game_ui, ws.ns["stage"]
+    ox, oy, s = ws.wm.viewport()
+    row = ox + int(80 * s), oy + int(137 * s)       # SINGLE PLAYER's left end
+    assert tp._control_at(*row) == T.G_STICK
+    thumb.stick(1, 0, up=False)
+    cid = mi.contact_id()
+    x, y, d = tp.a[:3]
+    other = ws.input.source("finger2")
+    other.contacts([(x + d // 2, y + d // 2, cid, mi.C_EDGE)])
+    thumb.step(2)
+    other.contacts([])
+    thumb.step(3)
+    assert page.pausing() and tp.grab == T.G_STICK and ws.input.held("right")
+    thumb.drv.touch_up()
+    thumb.step(3)
+    assert tp._control_at(*row) == T.G_NONE
+    thumb.drv.touch(*row)
+    thumb.step()
+    thumb.drv.touch_up()
+    thumb.step(4)
+    assert st.mode == "play" and tp._control_at(*row) == T.G_STICK
