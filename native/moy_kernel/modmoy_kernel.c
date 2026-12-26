@@ -3,7 +3,7 @@
 //   moy_kernel.boot_ok()           the console painted its first frame
 //   moy_kernel.boot_failed(text)   what the console's failed boot said
 //   moy_kernel.mode()              'start', 'safe' or 'repl'
-//   moy_kernel.test(kind)          DEV: 'vm_start' or 'heap' on the next boot; restarts
+//   moy_kernel.test(kind)          DEV: 'vm_start', 'heap' or 'wake' on the next boot; restarts
 //   moy_kernel.build()             this image: its ELF's SHA-256's first four bytes
 //   moy_kernel.feed()              a console's frame or a Zero's turn: feeds the task watchdog (#160)
 //   moy_kernel.rest()              the frame loop ended: nothing feeds it now
@@ -341,8 +341,10 @@ static mp_obj_t mod_test(mp_obj_t kind) {
         moy_kernel_test_restart(MOY_TEST_VM_START);
     } else if (strcmp(k, "heap") == 0) {
         moy_kernel_test_restart(MOY_TEST_HEAP);
+    } else if (strcmp(k, "wake") == 0) {
+        moy_kernel_test_restart(MOY_TEST_WAKE);
     }
-    mp_raise_ValueError(MP_ERROR_TEXT("test: 'vm_start' or 'heap'"));
+    mp_raise_ValueError(MP_ERROR_TEXT("test: 'vm_start', 'heap' or 'wake'"));
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_test_obj, mod_test);
 

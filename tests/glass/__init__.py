@@ -108,11 +108,12 @@ def arm(board):
             "the board did not throw the chaos lever: %r" % (line,))
 
 
-def reboot(board):
+def reboot(board, by=None):
     """The session's board booted again and armed: the one way a check boots
-    it (tests/test_on_glass_fixture.py holds the suite to it)."""
+    it (tests/test_on_glass_fixture.py holds the suite to it). `by`: the
+    expression on the console that restarts it, in place of a reset."""
     import on_glass
-    on_glass.reboot(board, BOARD_DIR)
+    on_glass.reboot(board, BOARD_DIR, by)
     arm(board)
 
 

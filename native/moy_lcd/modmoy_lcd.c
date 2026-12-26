@@ -940,8 +940,11 @@ static void moy_lcd_frame_end(bool ok) {
     moy_fold_end();
 }
 
-// The boot animation's band in flight: queued, the bus's turn kept for it.
-static bool s_kband_held;
+// The boot animation's band in flight: queued, the bus's turn kept for it by
+// this task, NULL none. It alone lands it: the turn is its mutex, and the
+// panel's device has one task at a time (IDF's bus lock loses the wake of a
+// second one, which then waits for ever).
+static TaskHandle_t s_kband_by;
 
 // THE BUS'S TURN. While the engine is lent, the animation's bands and the
 // card's transfers share the host: a band holds the turn from its window's
@@ -978,10 +981,10 @@ static void turn_band(void) {
 // Until the band in flight has gone (a command waits out every color
 // transfer before it), and the bus's turn let go.
 static esp_err_t moy_lcd_kband_land(void) {
-    if (!s_kband_held) {
+    if (s_kband_by != xTaskGetCurrentTaskHandle()) {
         return ESP_OK;
     }
-    s_kband_held = false;
+    s_kband_by = NULL;
     esp_err_t e = esp_lcd_panel_io_tx_param(s_io, CMD_NOP, NULL, 0);
     if (s_sd_guard) {
         MOY_LCD_DC_PAD(true);
@@ -1027,7 +1030,7 @@ int moy_lcd_kband(const uint16_t *px, int x, int y, int w, int rows) {
         e = esp_lcd_panel_io_tx_color(s_io, CMD_RAMWR, px, (size_t)rows * (size_t)w * 2u);
     }
     if (e == ESP_OK) {
-        s_kband_held = true;
+        s_kband_by = xTaskGetCurrentTaskHandle();
         return ESP_OK;
     }
     if (s_sd_guard) {

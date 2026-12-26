@@ -162,6 +162,33 @@ def the_first_picture_is_lit_at_the_kept_brightness(board):
         set_level(had)
 
 
+def an_early_wake_leaves_the_glass_to_the_animation(board, times=5):
+    """The VM's task waits for the animation's first picture, and more than
+    that picture wakes it: a host's byte on the console does. A start woken
+    before the picture (`moy_kernel.test('wake')`) still leaves the panel to
+    the animation's task alone, whose driver takes one task at a time: it
+    plays to its end and the desk comes. A restart that caught the card at
+    work has the next start cut its power and start again, a plain start that
+    plays none."""
+    if not board.pyval("hasattr(__import__('moy_kernel'), 'boot_anim')", strict=True):
+        pytest.skip("this board plays no boot animation")
+    kept, played = board.pyval("__import__('moy_kernel').boot_anim()", strict=True), 0
+    try:
+        board.pyexec("__import__('moy_kernel').boot_anim(True)", strict=True)
+        for i in range(times):
+            glass.reboot(board, "__import__('moy_kernel').test('wake')")
+            end = time.monotonic() + 10.0
+            anim = board.state(keys=("start",))["start"]["anim"]
+            while anim is not None and not anim["done"] and time.monotonic() < end:
+                board.drain(0.5)
+                anim = board.state(keys=("start",))["start"]["anim"]
+            assert anim is None or anim["done"], (i, anim)
+            played += anim is not None
+        assert played, "no start of %d played the animation" % times
+    finally:
+        board.pyexec("__import__('moy_kernel').boot_anim(%r)" % bool(kept), strict=True)
+
+
 def board_words_are_the_kernels(board):
     """`heapcaps`, `mem` and `hush` are the kernel's words (moy_loop_board.c):
     with every console word but `py` answering `REMOTE console <line>` for the
@@ -231,6 +258,11 @@ def test_the_kernel_lit_the_logo_before_any_vm(board):
 @needs("console", "brightness")
 def test_a_start_lights_the_first_picture_at_the_kept_brightness(board):
     the_first_picture_is_lit_at_the_kept_brightness(board)
+
+
+@needs("console")
+def test_an_early_wake_leaves_the_glass_to_the_animation(board):
+    an_early_wake_leaves_the_glass_to_the_animation(board)
 
 
 @needs("console")

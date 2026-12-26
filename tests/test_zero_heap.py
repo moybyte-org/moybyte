@@ -44,6 +44,11 @@ from tools import board_config                          # noqa: E402
 # What a C3's Python heap has free once its host is up, at the least
 # (tests/glass/test_web.py holds the board to it).
 C3_FREE = zero_glass.IDLE_PY_FREE
+# (what the twin's start keeps, what the C3 had free idle), of one tree: the
+# board's line is test_get_carts_installs_and_reinstalls_on_the_board's `idle:`.
+# The twin counts more than the board keeps (a compiled module's table of
+# constants, which an image has in flash), so it errs to the strict side.
+AT_ONCE = (57995, 24288)
 # What a session may leave behind. KEPT: the bytes the host holds over what
 # it held at its start (the last request's state: a folder's name, a verdict).
 # TORN: the free bytes outside the largest free run, which is where those
@@ -64,6 +69,7 @@ NEVER_AT_RUN = {
     "boot": "the image's entry",
     "main": "the image's entry",
     "zero_host": "the host itself",
+    "zero_setup": "the setup form: start's, on a board with no network, and dropped once it ends",
     "rsa_check": "the signature check of a host without the kernel's (a page)",
     "moy_backup": "a store format step: sweep_store's, inside start",
 }
@@ -205,7 +211,7 @@ class _Shelf(http.server.BaseHTTPRequestHandler):
 
 class Twin:
     def __init__(self, tmp_path, step=None, free=C3_FREE):
-        from unix_mp import require_unix_mp, runtime_tree
+        from unix_mp import require_unix_mp
         exe = require_unix_mp(board_model=True, why="a board's heap is the boards' model's")
         self.web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Shelf)
         base = "http://127.0.0.1:%d" % self.web.server_address[1]
@@ -223,8 +229,7 @@ class Twin:
         self.logpath = tmp_path / "twin.log"
         self.logf = open(self.logpath, "w")
         self.proc = subprocess.Popen(
-            [exe, "-X", "heapsize=1M", str(ROOT / "tests" / "zero_twin.py"), runtime_tree(),
-             str(ROOT / "device"), str(conf)],
+            [exe, "-X", "heapsize=1M", str(ROOT / "tests" / "zero_twin.py"), _rom(), str(conf)],
             cwd=str(tmp_path), stdin=subprocess.PIPE, stdout=self.logf,
             stderr=subprocess.STDOUT)
         self.wait("READY")
@@ -262,12 +267,50 @@ class Twin:
         run = int(re.search(r"max free sz: (\d+)", said).group(1)) * BLOCK
         return int(free), int(used), run, [m for m in mods if m != "-"]
 
+    def kept(self):
+        """The bytes the start keeps, less the names a board has in flash."""
+        text = self.log()
+        names = [int(n) for n in re.findall(r"n_total_bytes=(\d+)", text)]
+        return int(re.search(r"^KEPT (\d+)", text, re.M).group(1)) - (names[1] - names[0])
+
     def end(self):
         self.proc.kill()
         self.proc.wait()
         self.logf.close()
         self.web.shutdown()
         self.web.server_close()
+
+
+_ROM = []
+
+
+def _rom():
+    """The file of a ROM file system holding every module the C3's image
+    stages, compiled; made once per process."""
+    if not _ROM:
+        import atexit
+        import importlib.util
+        import shutil
+        import tempfile
+        from unix_mp import BOARD_MODEL
+        tree = Path(BOARD_MODEL).resolve().parents[3]
+        cross = tree / "mpy-cross" / "build" / "mpy-cross"
+        assert cross.exists(), "no mpy-cross: make unix-micropython"
+        spec = importlib.util.spec_from_file_location(
+            "romfs", tree / "tools" / "mpremote" / "mpremote" / "romfs.py")
+        romfs = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(romfs)
+        work = Path(tempfile.mkdtemp(prefix="moy_zero_rom_"))
+        atexit.register(shutil.rmtree, work, True)
+        w = romfs.VfsRomWriter()
+        staged = board_config.staged_modules(ROOT / "firmware" / "esp32c3_zero", ROOT)
+        for name, path in sorted(staged.items()):
+            out = work / (name[:-3] + ".mpy")
+            subprocess.run([str(cross), "-s", name, "-o", str(out), str(path)], check=True)
+            w.mkfile(out.name, out.read_bytes())
+        (work / "rom").write_bytes(w.finalise())
+        _ROM.append(work / "rom")
+    return str(_ROM[0])
 
 
 def _until(page, path, done):
@@ -345,9 +388,8 @@ def _session(tmp_path, rounds, **kw):
         page = seal_client.Browser(twin.send)
         page.pair_password(PASSWORD)
         out = [twin.heap("start")]
-        # The twin compiles what a board has frozen, in a heap far larger
-        # than a board's, so that its start ends as a board's does: with
-        # what is free in one run. A twin that starts torn is not the board.
+        # The twin starts in a heap far larger than a board's, so that its
+        # start ends as a board's does: with what is free in one run. A twin that starts torn is not the board.
         assert out[0][0] - out[0][2] <= 1024, "the twin's own start left %d free in a run of %d" % (
             out[0][0], out[0][2])
         for k in range(rounds):
@@ -381,6 +423,26 @@ def test_a_session_leaves_the_heap_as_the_start_left_it(tmp_path):
     rows = _session(tmp_path, ROUNDS)
     print("\n" + _table(rows))
     assert _verdict(rows) is None, _table(rows)
+
+
+def test_what_the_start_keeps_leaves_the_room_the_twin_plays_in(tmp_path):
+    """What a session is played in above is what the C3 has left only while
+    the host keeps no more than it did (the twin fills the rest of its heap
+    itself): a module, a function or a table more in any module the image
+    stages comes off it. The twin's start says what it keeps, and the
+    board's free heap is judged from the last pair of readings (AT_ONCE)."""
+    twin = Twin(tmp_path)
+    try:
+        kept = twin.kept()
+    finally:
+        twin.end()
+    was, board = AT_ONCE
+    free = board - (kept - was)
+    print("\nthe start keeps %d bytes (%+d): about %d free on a C3" % (kept, kept - was, free))
+    assert free >= C3_FREE, (
+        "the start keeps %d bytes more than when a C3 had %d free: about %d now, under the %d "
+        "an install is played in. Load a module where it is used, share a table's rows, or drop "
+        "what no Zero reaches; then read both again (AT_ONCE)" % (kept - was, board, free, C3_FREE))
 
 
 def test_the_start_cuts_the_landing_once_everything_it_keeps_is_made(tmp_path):
