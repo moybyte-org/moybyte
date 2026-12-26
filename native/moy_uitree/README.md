@@ -31,7 +31,10 @@ as `moybyte.app` imports, one store a run, and the app's header is
 A build reads no state and asks the engine nothing (B01-B03), so the store as
 a build's lowering leaves it is a function of the page's module alone: every
 size class, input kind, desk or handheld and font scale is a template or a
-condition the walk evaluates. `tools/uitree_compile.py` checks a module with
+condition the walk evaluates. The process's state is state too (the font
+prints draw in, `ui_font.print_symbols`): a build that reads it is compiled
+with a fresh process's answer (`tests/test_uitree_aot.py` compiles every page
+again in a running console). `tools/uitree_compile.py` checks a module with
 every check `uitree.Builder` makes, builds and lowers each page function on the host's
 engine, and saves the store as a blob; a board loads it into a new store
 (`uit_load`) with no build, no check and no lowering. The variant key is

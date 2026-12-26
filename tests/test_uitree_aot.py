@@ -300,6 +300,29 @@ def test_the_compiler_writes_the_same_bytes_every_run(tmp_path):
     assert b"settings_rows.rows_page" in outs[0]
 
 
+@pytest.mark.parametrize("glass", [
+    dict(font_scale=1, panel_diagonal_in=7.0),
+    dict(font_scale=2, panel_diagonal_in=2.8, sys_size=(640, 480), windowed=False)])
+def test_a_page_compiles_the_same_in_a_running_console(compiled, tmp_path, monkeypatch, glass):
+    """A build reads no state, the process's own included: with a console's
+    look, fonts, class and input in force, every page's blob is the one a
+    fresh process (the image's build) makes, so what a board loads is what
+    it would build."""
+    import ui_draw
+    from ws_helpers import build_desktop_ws
+    from runtime import host_app
+    ws = build_desktop_ws(tmp_path, **glass)
+    drv = host_app.ConsoleDriver(ws)
+    for _ in range(3):
+        drv.frame(1 / 30)
+    assert ui_draw.print_symbols(), "the console's look draws in no font of its own"
+    ui_draw.input_kind("pad")
+    monkeypatch.setattr(UC, "source_hash", lambda path: 0)      # the sources stand: held from the checksum on
+    here = UC.compile_modules(MODULES).pages
+    assert set(here) == set(compiled.pages)
+    assert [k for k in here if here[k][16:] != compiled.pages[k][16:]] == [], "pages that read the process's state"
+
+
 def test_a_blob_made_before_its_module_changed_is_stale(compiled, tmp_path):
     blob = compiled.pages["log_ui.log_page"]
     import log_ui
