@@ -807,7 +807,7 @@ read through the ADC into the console's `battery_level`. At the ETA6098's
 the gauge answers no level and `battery_charging` True."""
 
 [[modules.device.group]]
-files = ["moy_ota.py", "moy_ota_health.py", "moy_ota_c6.py"]
+files = ["moy_ota.py", "moy_ota_health.py", "moy_ota_card.py", "moy_ota_c6.py"]
 why = """
 The OTA updater (#53). Board-agnostic: its update directory is a constructor
 argument (run_desktop passes a path on the internal VFS: a card can be pulled

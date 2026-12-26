@@ -66,6 +66,7 @@ class SlotHealth:
         self._pending_seen = False   # boot_check found a marker -> the confirm clears it
         self._loops = 0           # serving polls survived (the Zero's confirm)
         self.boot_verdict = None  # ("ok"|"rolled_back", text) from the previous install
+        self.images = None        # moy_ota_card.CardImages, on a board with an installer
 
     def _running_label(self):
         import esp32
@@ -206,6 +207,8 @@ class SlotHealth:
             # old one where it was, so the version tells.
             if rec.get("version") == self.version() and rec.get("label") == self.version_label():
                 self.boot_verdict = ("rolled_back", "kept %s" % self.version_label())
+                if self.images is not None:
+                    self.images.tidy()      # the installer left the failed image `cur`
             else:
                 self.boot_verdict = ("ok", "%s -> %s" % (was, self.version_label()))
         elif rec.get("slot") == self.slot():

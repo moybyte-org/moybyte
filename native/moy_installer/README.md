@@ -167,7 +167,10 @@ any card install, after the network's request had its tries; the tag of the
 one written back is kept in NVS, `moy_inst`/`restored`, so an image that
 fails after its restore waits, never a loop between two bad images, and a
 staged install clears it; the screen says "Putting the previous version
-back"). Where none is written back and the installer speaks the network,
+back"). It renames nothing then: the image that failed is still
+`update/cur.*`, and the OS that is back names its own copy `cur` at its
+start (`device/moy_ota_card.py`), so the next update keeps the good one to
+go back to. Where none is written back and the installer speaks the network,
 it fetches its channel's manifest itself (`moy_install.h`, THE CHANNEL'S
 IMAGE; 2026-12-18): the url the store's `update/ota.json` names for the
 channel the installer was built for, as the OS reads it, else the release's
