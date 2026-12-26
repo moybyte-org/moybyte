@@ -416,7 +416,7 @@ def test_esc_over_an_editor_playtest_pauses_and_quit_returns_to_the_editor(tmp_p
     """Owner report 2026-10-31 (the browser's handheld): PLAY from the Star
     Catcher Editor had no keyboard way out. The page sent Esc as the
     console's key only for a cart that declares an `input` hint, and Star
-    Catcher declares none, so its Esc reached a driver that did nothing
+    Catcher declared none, so its Esc reached a driver that did nothing
     over a game. Esc over a fullscreen game is the console's key, whatever
     the cart declares: the pause menu, whose Quit returns to the Editor."""
     ws = build_ws(tmp_path)
@@ -426,7 +426,8 @@ def test_esc_over_an_editor_playtest_pauses_and_quit_returns_to_the_editor(tmp_p
     _frames(drv, 3)
     ws.editor_app.leave()               # the Editor's PLAY
     _frames(drv, 3)
-    assert ws.plays_fullscreen() and ws.cart.get("input") is None
+    ws.cart.pop("input", None)          # what a cart declares decides nothing here
+    assert ws.plays_fullscreen()
     drv.escape()                        # the simulator hands Esc to the console in play
     assert ws.pause.open and ws.run.player.pace.paused
     _frames(drv, 1)                     # the card's first frame: its rows are stops

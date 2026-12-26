@@ -1115,7 +1115,7 @@ class TouchPad:
         self.bx = st[7]
         self.by = st[8]
         # on top only a desk's canvas holds it, where no plane carries it (`over`)
-        if not self.top or (self.ws._plane is None and self.ws.wm.has_desk):
+        if not self.top or (not self.ws.has_plane() and self.ws.wm.has_desk):
             self._changed()
         self.mag = st[3]
         if st[4] >= 0:
@@ -1254,7 +1254,7 @@ class TouchPad:
             self.laid = True
         elif self.laid:
             self.unlay()
-        return parts != 0 and self.ws._plane is None
+        return parts != 0 and not self.ws.has_plane()
 
     def _hints(self):
         """Whether the ring still shows at rest (HINT_MS); its end is a

@@ -3686,6 +3686,11 @@ class Workstation:
         visible pointer, where no compositor plane carries it."""
         return self._plane is None and bool(getattr(self.pointer, "visible", False))
 
+    def has_plane(self):
+        """Whether a compositor plane lies over the desk the glass's canvas
+        covers, so the console repaints nothing for what the plane carries."""
+        return self._plane is not None
+
     def animating(self, dt, pages=True, docked=True):
         """True when SOMETHING on screen changes every frame on its own, so the UI
         must keep redrawing even without input (`pages` False: but a verbs

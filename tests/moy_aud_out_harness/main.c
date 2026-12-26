@@ -219,17 +219,16 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    // Made at an S3's boot: the ring held, and nothing of it on.
+    // Made at the boot: the ring held, and nothing of it on.
     g_amp = g_woken = g_codecs = 0;
     moy_aud_out_reserve();
     struct h_chan *made_at = g_tx;
+    CHECK(g_tx != NULL && !g_tx->on && g_tx->ring != 0 && moy_aud_out_holds());
 #if CONFIG_IDF_TARGET_ESP32S3
-    CHECK(g_tx != NULL && !g_tx->on && !g_tx_clk && g_tx->ring != 0 && moy_aud_out_holds());
+    CHECK(!g_tx_clk);
+#endif
     moy_aud_out_reserve();
     CHECK(g_tx == made_at);
-#else
-    CHECK(g_tx == NULL && !moy_aud_out_holds());
-#endif
     CHECK(moy_aud_out_state(NULL) == MOY_AUD_OUT_NONE && !moy_aud_out_plays());
     CHECK(g_codecs == 0 && g_amp == 0 && g_woken == 0);
 
