@@ -208,6 +208,14 @@ CONFIG_WIFI_RMT_TX_BA_WIN=32
 # issue before ever moving the line size.
 CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y
 
+# ESP-Hosted's six tasks (the SDIO read, write and receive, the RPC's two)
+# keep their stacks in PSRAM: 28 KB of internal SRAM this board has back, on
+# or off the air. A flash write never meets them: ESP-IDF stops the scheduler
+# and the other core while the cache is off, so they are parked, and none of
+# them writes flash itself (it would abort): what they receive is handed to
+# lwIP's, the event loop's or the BLE host's task, whose stacks are internal.
+CONFIG_ESP_HOSTED_DFLT_TASK_FROM_SPIRAM=y
+
 # The C6's start: hosted resets it at the console's first Bluetooth (or WiFi)
 # start, sleeps this long, then retries the SDIO card's init every 100 ms for
 # up to 1.5 s (sdio_drv.c's ensure_slave_bus_ready). Its default sleep, 1500
