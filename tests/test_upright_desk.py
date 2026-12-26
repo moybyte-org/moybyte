@@ -14,6 +14,7 @@ import test_shell_goldens as g
 from runtime import editor_panes as P
 from runtime import host_app, layout_base
 from runtime.host import glass_binding
+from runtime.wm import FullscreenStackWM
 from ws_helpers import open_cart
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -116,7 +117,6 @@ def test_an_upright_workspace_puts_the_game_under_the_work(tmp_path, size, diag,
 
 def _viewport(ws, pad):
     ws.tpad.on = pad
-    from runtime.wm import FullscreenStackWM
     return FullscreenStackWM.viewport(ws.wm)
 
 
@@ -125,6 +125,31 @@ def test_a_game_stands_over_the_touch_pad_and_near_the_middle_without_one(tmp_pa
     open_cart(ws, "Star Catcher")
     assert _viewport(ws, True) == (80, 60, 2)
     assert _viewport(ws, False) == (80, 320, 2)
+
+
+@pytest.mark.parametrize("size, diag", UPRIGHT)
+def test_a_game_full_screen_on_the_desk_stands_where_console_mode_puts_it(tmp_path, size, diag):
+    """Its touch pad under it, and moved with nothing left behind when a pad
+    connects."""
+    ws = _ws(tmp_path, size, diag)
+    drv = host_app.ConsoleDriver(ws)
+    ws.use_inputs([("touch", "touch")])
+    open_cart(ws, "Star Catcher")
+    seen = []
+    for inputs in ([("touch", "touch")], [("usb", "pad")]):
+        ws.use_inputs(inputs)
+        for _ in range(6):
+            drv.frame(1 / 30)
+        win = ws.wm.windows["desktop"]
+        assert win.full() and ws.wm.mode == "desktop"
+        ox, oy, s = ws.wm.viewport()
+        assert (ox, oy, s) == FullscreenStackWM.viewport(ws.wm)
+        gc, sc = ws.run.canvas, ws.sys_canvas
+        px = memoryview(sc._buf).cast("B").cast("H")
+        for y in (y for y in range(sc.h) if not oy - 1 <= y <= oy + int(gc.h * s) and not ws.tpad.on):
+            assert not any(px[y * sc.w:(y + 1) * sc.w]), y
+        seen.append((ws.tpad.on, oy))
+    assert seen[0][0] and not seen[1][0] and seen[1][1] > seen[0][1]
 
 
 def test_a_glass_too_narrow_for_a_game_twice_takes_the_largest_sixteenth(tmp_path):

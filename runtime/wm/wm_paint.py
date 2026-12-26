@@ -471,10 +471,13 @@ class WindowPaint:
         content rect -- the windowed viewport. A cart-declared view (`view(w,
         h)`) scales ITS region here exactly like the fullscreen composite, so
         celeste's 128x128 fills the window at 4x instead of the container's 2x.
-        A window-bound app cart's canvas lies at the content's top left, 1x."""
+        A window-bound app cart's canvas lies at the content's top left, 1x. A
+        game full screen stands where console mode puts it."""
         if self.ws.run.app_window_canvas:
             cx, cy, _cw, _ch = win.content_rect()
             return (cx, cy, 1)
+        if win.docked is None and win.full() and not win.row:
+            return FullscreenStackWM.viewport(self)
         gc = self.ws.run.canvas
         view = self._view_src()
         gw, gh = (view[2], view[3]) if view else (gc.w, gc.h)
@@ -616,7 +619,7 @@ class WindowPaint:
             ox, oy, scale = vp
             gc = self.ws.run.canvas
             if tp.place(_tpad.BESIDE, _SHADOW, cx, cy, cw, ch, ox, oy,
-                        gc.w * scale, gc.h * scale) and not tp.still():
+                        int(gc.w * scale), int(gc.h * scale)) and not tp.still():
                 return None
         return vp
 

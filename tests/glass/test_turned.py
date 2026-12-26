@@ -13,9 +13,9 @@ from test_carts import _door, cart_runs_and_exits
 
 
 def _turn(board, name):
-    if board.pyval("ws.toggles.screen()", strict=True) != name:
+    if board.pyval("ws.toggles.screen()[1]", strict=True) != name:
         board.pyval("ws.toggles.set_screen(%r)" % name)
-        assert board.pyval("ws.toggles.screen()", strict=True) == name
+        assert board.pyval("ws.toggles.screen()[1]", strict=True) == name
     glass.reboot(board)
 
 
