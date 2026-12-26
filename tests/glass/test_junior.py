@@ -6,7 +6,7 @@ takes; and the same beside both radios and a song."""
 import time
 
 from glass import needs
-from on_glass import _ble, _desk_back, station_up
+from on_glass import RESCAN, _ble, _desk_back, station_up
 from glass.test_sram import MARGIN_KB, _song
 
 ROUNDS = 10
@@ -24,6 +24,9 @@ SCROLL_MS = 40
 STACK_SPARE = 1536
 # The longest pass of the console from an edit of Moy's Jump until its code is made.
 EDIT_MS = 50
+# Where the carts are on the internal flash: one erase of it stops both cores
+# (native/moy_store/moy_kvfs.c), and the pass it falls in waits it out.
+EDIT_FLASH_MS = 100
 # An Undo from its tap to the end of the picture that shows it, and a whole
 # level's, whose files are written before it.
 UNDO_MS, UNDO_LEVEL_MS = 350, 1000
@@ -114,6 +117,30 @@ def _until(board, expr, what, secs=20.0):
             return
         board.drain(0.15)
     raise AssertionError("never %s: %s, %r" % (what, expr, board.state(keys=("stack", "error"))))
+
+
+def _carts(board):
+    """The folder of every cart the console lists."""
+    board.pyval(RESCAN, timeout=60)
+    return set(board.pyval("[c['path'] for c in ws.carts.all]", timeout=20, strict=True))
+
+
+def _new_game(board, had):
+    """A new Junior game, open in the Editor: its folder, none of `had`."""
+    board.pyexec("ws.home.new_kind('junior')", timeout=30, strict=True)
+    _until(board, "ws.screen == 'menu' and ws.editor_app.junior and ws.junior_layer.junior is not None",
+           "opened a new game")
+    path = board.pyval("ws.cart['path']", strict=True)
+    assert path not in had, path
+    return path
+
+
+def _game_gone(board, had, path):
+    """The game a test made goes, and it alone."""
+    if path is not None and path not in had:
+        board.pyexec("ws.with_sd(lambda: __import__('moy_carts').delete({'path': %r}))" % path,
+                     timeout=30, strict=True)
+    assert _carts(board) == had
 
 
 def _take(board, target):
@@ -387,11 +414,9 @@ def test_undo_outlives_the_visit_and_answers_at_once(board):
         ms = min(e for _s, e, _m in draws if e >= took[0]) - took[0]
         board.drain(6.0)                        # its files, at the quiet moment
         return ms, board.pyval(look, strict=True)
+    had, path = _carts(board), None
     try:
-        board.pyexec("ws.home.new_kind('junior')", timeout=30, strict=True)
-        _until(board, "ws.screen == 'menu' and ws.editor_app.junior and ws.junior_layer.junior is not None",
-               "opened a new game")
-        path = board.pyval("ws.cart['path']", strict=True)
+        path = _new_game(board, had)
         _drawn(board)
         board.pyexec(_SAVES, strict=True)
         was = [board.pyval(look, strict=True)]
@@ -421,6 +446,7 @@ def test_undo_outlives_the_visit_and_answers_at_once(board):
         board.pyexec("ws._jr_ms = ws._jr_ms2 = None", timeout=10)
         board.pyexec("ws.home.go_home()", timeout=20)
         _desk_back(board)
+        _game_gone(board, had, path)
 
 
 _PASSES = """
@@ -461,10 +487,9 @@ def test_an_edit_holds_no_frame(board):
     p = "ws.run.project"
     done = "not %s.code_owed() and not %s.saver_busy()" % (p, p)
     board.pyexec(_PASSES, strict=True)
+    had, path = _carts(board), None
     try:
-        board.pyexec("ws.home.new_kind('junior')", timeout=30, strict=True)
-        _until(board, "ws.screen == 'menu' and ws.editor_app.junior and ws.junior_layer.junior is not None",
-               "opened a new game")
+        path = _new_game(board, had)
         _drawn(board)
         board.pyexec("ws._jr_jump()", timeout=20, strict=True)
         board.drain(1.0)
@@ -481,12 +506,14 @@ def test_an_edit_holds_no_frame(board):
             print("JUNIOR an edit: longest passes %r ms of %d, the code after %.1f s"
                   % (ms[:6], len(ms), time.monotonic() - t))
             worst.append(ms[0])
-        assert max(worst) <= EDIT_MS, worst
+        card = str(board.pyval("str(ws.carts_root)", strict=True)).startswith("/sd")
+        assert max(worst) <= (EDIT_MS if card else EDIT_FLASH_MS), worst
     finally:
         board.pyexec("del ws.frame", timeout=10)
         board.pyexec("ws._jr_pass = ws._jr_jump = ws._jr_edit = ws._jr_ms = None", timeout=10)
         board.pyexec("ws.home.go_home()", timeout=20)
         _desk_back(board)
+        _game_gone(board, had, path)
 
 
 @needs("console", "net", "ble", "media", "speaker", "esp32s3")
