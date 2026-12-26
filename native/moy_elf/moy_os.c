@@ -205,6 +205,11 @@ static void thr_done(thr_t *t) {
     moy_os_sem_give(&t->done);
     moy_os_sem_give(&t->p->wake);
     moy_os_sem_give(&t->p->stopped);
+#ifdef MOY_OS_UMODE
+    if (t->p->computes == t) {
+        t->p->computes = NULL;
+    }
+#endif
     t->state = T_DONE;
     moy_os_unlock();
 }
@@ -2083,6 +2088,41 @@ void moy_os_u_row(moy_u_space_t *s, uint32_t *f) {
 }
 #endif
 
+#if defined(MOY_OS_UMODE) && defined(MOY_ON_BOARD)
+// THE LANE THAT COMPUTES (moy_umode.h). Interrupts off, so the claim and the
+// core it is made on hold to the pin.
+int moy_os_u_lane_to(moy_u_space_t *s, int at) {
+    thr_t *t = s->thr;
+    moy_os_proc_t *p = t->p;
+    bool lane = t != &p->thr[0] && p->caps.lane_core == -1
+                && xTaskGetCoreID(t->task) == tskNO_AFFINITY;
+    thr_t *none = NULL;
+    bool first = lane && __atomic_compare_exchange_n(&p->computes, &none, t, false,
+                                                     __ATOMIC_ACQ_REL, __ATOMIC_RELAXED);
+    return moy_u_lane_to(lane, first, p->caps.core, at);
+}
+
+// The calling task, which holds no coprocessor's state yet, pinned to `core`
+// as ESP-IDF pins one, and run there: it sleeps to the next tick, and only
+// that core takes it from the ready list then.
+void moy_os_u_move(int core) {
+    extern void vPortTaskPinToCore(StaticTask_t *task, int coreid);
+    vPortTaskPinToCore((StaticTask_t *)xTaskGetCurrentTaskHandle(), core);
+    vTaskDelay(1);
+}
+#endif
+
+// A live thread's core as moy_os_info_t's `cores` has it.
+static uint32_t core_of(const thr_t *t) {
+#ifdef MOY_ON_BOARD
+    BaseType_t core = xTaskGetCoreID(t->task);
+    return core == tskNO_AFFINITY ? MOY_OS_CORE_ANY : MOY_OS_CORE_0 + (uint32_t)core;
+#else
+    (void)t;
+    return MOY_OS_CORE_ANY;
+#endif
+}
+
 int moy_os_info(uint32_t pid, moy_os_info_t *out) {
     moy_os_proc_t *p = NULL;
     moy_os_lock();
@@ -2098,6 +2138,11 @@ int moy_os_info(uint32_t pid, moy_os_info_t *out) {
     memset(out, 0, sizeof *out);
     out->pid = p->pid;
     out->threads = (uint32_t)moy_os_live_threads(p);
+    for (uint32_t k = 0; k < MOY_OS_THREADS; k++) {
+        if (p->thr[k].state == T_LIVE && p->thr[k].task != 0) {
+            out->cores |= core_of(&p->thr[k]) << (2u * k);
+        }
+    }
     for (uint32_t i = 0; i < MOY_OS_HANDLES; i++) {
         out->handles += p->h[i].kind != H_FREE;
     }

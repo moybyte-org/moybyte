@@ -249,6 +249,9 @@ struct moy_os_proc {
     sem_t_ stopped;
     // what it holds
     thr_t thr[MOY_OS_THREADS];
+#ifdef MOY_OS_UMODE
+    thr_t *computes;            // the lane that has the other core (moy_umode.h, THE LANE THAT COMPUTES)
+#endif
     handle_t h[MOY_OS_HANDLES];
     map_t *maps;                // mmap's, newest first
     size_t mapped;

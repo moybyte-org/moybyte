@@ -117,6 +117,12 @@ toolkit's `ui` rows are deferred for this tier (`"elf": "deferred"`).
   above them while a game is live, so a lane that is busy takes what the VM
   leaves of its core and never a turn from it (`moy_os_proc.c`, THE VM OVER
   A GAME'S LANES).
+  ESP-IDF pins a thread with no core to the core it first computes in float
+  (or with the vector unit) on. On a P4 the first lane to is moved off the
+  core of the game's first thread before that (`moy_umode.h`, THE LANE THAT
+  COMPUTES). On an S3 it is pinned where it runs, so a lane that computes in
+  float beside its game chooses its core itself, as Retro's emulator does
+  (`experiments/retro_go/port/step_pthread.c`, THE TWO CORES).
   `pthread_create` is the one thread verb; the table has no task, timer or
   ISR primitive.
 - A service is `main` on its own task, a loop blocked in `poll` on its
@@ -400,7 +406,7 @@ THE CODE is the authority; what it rests on:
   `tests/test_moy_umode_code.py` walks every interleaving of two cores.
 - **What a turn costs** is a trap and, with a thread of the process on the
   other core, an IPC; `moy_u_proc_t`'s `turns` counts each way and the
-  turns that waited on the other core (`moy_elf.info(pid)`'s last three).
+  turns that waited on the other core (`moy_elf.info(pid)`'s three before the threads' cores).
   A command's threads all run on one core, a game's lanes on either: the
   glass check that both cores turn one mapping at once is a game's
   (`tests/fixtures/elf/elf_code_race.moy`).

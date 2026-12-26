@@ -1019,6 +1019,46 @@ def elf_code_race(board, board_dir, chip, signed):
     return tuple(got[1]) + tuple(got[0][2:])
 
 
+def elf_lane_cores(board, board_dir):
+    """The Lane Core game (native/moy_elf/moy_umode.h, THE LANE THAT
+    COMPUTES), unsigned: a lane made anew each round that first computes in
+    float on whichever of two busy cores it runs. The core each round's lane was
+    pinned to, as moy_elf.info read it."""
+    import shutil
+    import tempfile
+    import time as _t
+    from tools import elf_cart, wasm_cart
+    chip = _wasm_chip(board_dir)
+    if not elf_cart.available(chip):
+        pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
+    src = str(ROOT / "tests" / "fixtures" / "elf" / "elf_lane_core.moy")
+    tmp = tempfile.mkdtemp(prefix="moy_lane_")
+    out = os.path.join(tmp, "elf_lane_core.moy")
+    elf_cart.build(src, out, [chip], signed=False)
+    wasm_cart.build(src, os.path.join(tmp, "w.moy"), chips=())
+    shutil.copy(os.path.join(tmp, "w.moy", "main.wasm"), os.path.join(out, "main.wasm"))
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board_dir, out, root + "/elf_lane_core.moy")
+    board.pyval(RESCAN, timeout=60)
+    seen = []
+
+    def _watch(b):
+        was = None
+        end = _t.monotonic() + 60
+        while _t.monotonic() < end:
+            got = b.pyval("__import__('moy_elf').info(ws.run.player.pid)", timeout=30, strict=True)
+            home, spinner, lane = got[9][:3]
+            assert home == 0 and spinner in (-1, None), got
+            if lane in (0, 1) and was not in (0, 1):
+                seen.append(lane)
+            if seen and spinner is None:
+                return
+            was = lane
+            _t.sleep(0.05)
+    _runs_clean(board, "Lane Core", check=_watch)
+    return seen
+
+
 def elf_runs_in_place(board, board_dir):
     """A P4 runs a signed C module in place (native/moy_elf/README.md, In
     place on the P4s): a driver-like one and a threaded one written into the
@@ -3381,6 +3421,14 @@ def test_a_soft_reset_ends_a_native_game(board):
 @needs("console", "elf", "esp32p4")
 def test_elf_modules_run_isolated_in_u_mode(board):
     elf_umode_isolates(board, glass.BOARD_DIR)
+
+
+@needs("console", "elf", "esp32p4")
+def test_a_game_s_lane_computes_off_the_game_s_core(board):
+    """Without the move about every other round's lane is pinned to core 0."""
+    cores = elf_lane_cores(board, glass.BOARD_DIR)
+    print("\nLANE CORES %s" % cores)
+    assert len(cores) >= 12 and set(cores) == {1}, cores
 
 
 @needs("console", "elf", "esp32p4")

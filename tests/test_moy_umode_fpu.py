@@ -98,6 +98,29 @@ def test_a_hardware_loop_or_no_coprocessor_never_goes(lazy):
     assert lazy(*cases) == [0] * len(cases)
 
 
+def test_the_first_lane_to_compute_leaves_the_game_s_core(tmp_path):
+    """THE LANE THAT COMPUTES: ESP-IDF pins a thread where it first computes,
+    so the first lane to is taken off the core of the game's first thread;
+    one there already, a later one, and a thread that has a core stay."""
+    src = tmp_path / "lane.c"
+    src.write_text('#include <stdio.h>\n#include "moy_umode.h"\n'
+                   "int main(void) {\n"
+                   "    for (int i = 0; i < 32; i++) {\n"
+                   '        printf("%d\\n", moy_u_lane_to(i >> 4 & 1, i >> 3 & 1, (i >> 1 & 3) - 1, i & 1));\n'
+                   "    }\n    return 0;\n}\n")
+    exe = tmp_path / "lane"
+    subprocess.run([CC, "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(HEADER_DIR),
+                    "-o", str(exe), str(src)], check=True)
+    got = [int(x) for x in subprocess.run([str(exe)], capture_output=True, text=True,
+                                          check=True).stdout.split()]
+    moved = {}
+    for i, to in enumerate(got):
+        lane, first, home, at = i >> 4 & 1, i >> 3 & 1, (i >> 1 & 3) - 1, i & 1
+        if to >= 0:
+            moved[(lane, first, home, at)] = to
+    assert moved == {(1, 1, 0, 0): 1, (1, 1, 1, 1): 0}
+
+
 def test_a_module_has_the_vector_unit_on_a_p4_before_v3_alone(tmp_path):
     """A v3.x P4 reads a v1.x vector word as another instruction (native/p4/v3.md):
     the unit reads as on there, so the trap ends the process."""

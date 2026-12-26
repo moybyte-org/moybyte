@@ -1,0 +1,14 @@
+{
+  "format": "moy-3",
+  "title": "Lane Core",
+  "id": "elf.lane_core",
+  "runtime": "wasm",
+  "main": "main.wasm",
+  "memory": 4,
+  "canvas": "128x128",
+  "moybyte": {
+    "type": "game",
+    "native": [],
+    "permissions": ["full_access"]
+  }
+}
