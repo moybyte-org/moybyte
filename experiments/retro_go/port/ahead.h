@@ -3,15 +3,24 @@
 // THE EMULATOR'S THREAD, for a frontend on a chip whose console and game
 // together take more than a frame. An update says how many frames are due and
 // goes on to show the newest picture; the thread runs them, so neither the
-// console's frame nor its wait for the glass stops a game. Every second frame
-// has a picture: the drawing and the show of one take the other core and the
-// memory from both, and a game's speed and sound come first. So a frame that
-// is late has none either, up to every fourth.
+// console's frame nor its wait for the glass stops a game. A frame has a
+// picture once the console has the last one, and every second at the most: an
+// update shows one, so a second drawn before it would never be seen. The
+// drawing and the show of one take the other core and the memory from both, and
+// a game's speed and sound come first: every fourth at the most while the thread
+// is late, which is to owe a frame of an update before the last (one brings as
+// many as the console's own frame took, so how many are owed says nothing).
+//
+// An update may wait for the picture being made (ahead_picture): one that shows
+// nothing holds the console for the whole of its wait for a game, and the
+// picture that was ready a moment later is a console's frame late.
 //
 // A match's update waits for its frames: each is of that tick's buttons.
 //
 // The file that takes it has, before it: play(shown), which runs a frame, its
-// sound and its save, and may_ask(), whether there is a place for a picture.
+// sound and its save, and may_ask(), whether the console has every picture asked
+// for. So two places do: the console is done with the last one's before the
+// update that takes the next.
 #ifndef MOY_AHEAD_H
 #define MOY_AHEAD_H
 #include <pthread.h>
@@ -20,9 +29,11 @@
 #include "bell.h"
 #include "moy_wait.h"
 
-enum { AHEAD_EVERY = 2, AHEAD_LATE = 4, AHEAD_LEAD = 1 };
+enum { AHEAD_EVERY = 2, AHEAD_LATE = 4, AHEAD_LEAD = 1, AHEAD_OWED = 6 };
 static uint32_t g_due, g_ran;           // the update's count, and the thread's
-static bell_t g_go, g_done;
+static uint32_t g_before;               // the update's as it was before the last
+static bell_t g_go, g_done, g_begun;
+static uint32_t g_pics_begun;           // the thread's: the pictures it is to draw
 static int g_ahead;                     // the thread runs
 
 static uint32_t ran(void) { return __atomic_load_n(&g_ran, __ATOMIC_SEQ_CST); }
@@ -32,13 +43,18 @@ static void *ahead_thread(void *arg) {
     for (;;) {
         while (__atomic_load_n(&g_due, __ATOMIC_SEQ_CST) != g_ran) {
             static uint32_t since;
-            const int late = __atomic_load_n(&g_due, __ATOMIC_SEQ_CST) - g_ran > 1 + AHEAD_LEAD;
+            const int late = (int32_t)(__atomic_load_n(&g_before, __ATOMIC_SEQ_CST) - g_ran) > 0;
             const int shown = ++since >= (late ? AHEAD_LATE : AHEAD_EVERY) && may_ask();
-            if (shown) since = 0;
+            if (shown) {
+                since = 0;
+                __atomic_store_n(&g_pics_begun, g_pics_begun + 1, __ATOMIC_SEQ_CST);
+                bell_ring(&g_begun);
+            }
             play(shown);
             __atomic_store_n(&g_ran, g_ran + 1, __ATOMIC_SEQ_CST);
         }
         bell_ring(&g_done);
+        bell_ring(&g_begun);
         bell_say(&g_go);
         if (__atomic_load_n(&g_due, __ATOMIC_SEQ_CST) == g_ran) bell_sleep(&g_go);
     }
@@ -57,27 +73,47 @@ static void ahead_start(void) {
     pthread_t t;
     bell_init(&g_go);
     bell_init(&g_done);
+    bell_init(&g_begun);
     if (pthread_create(&t, NULL, ahead_thread, NULL) != 0) return;
     pthread_detach(t);
     g_ahead = 1;
     atexit(ahead_settle);
 }
 
-// The frames `dt` is worth: no more are owed than MOY_RG_BATCH, and a console
-// too slow for that plays slower. Updates come at the glass's pace, not the
-// game's, so the thread is a frame ahead of them and has one to run while the
-// next update is late.
+// The frames `dt` is worth: no more are owed than AHEAD_OWED, and a console
+// too slow for that plays slower. That is two of the console's own frames at
+// their longest, so one long one is caught up and not lost. Updates come at
+// the glass's pace, not the game's, so the thread is a frame ahead of them and
+// has one to run while the next update is late.
 static int ahead_due(float dt, int rate) {
     static float owed = AHEAD_LEAD;
     owed += dt * (float)rate;
-    int n = (int)owed, room = MOY_RG_BATCH - (int)(g_due - ran());
+    int n = (int)owed, room = AHEAD_OWED - (int)(g_due - ran());
     owed -= (float)n;
     return n < room ? n : room > 0 ? room : 0;
+}
+
+static int ahead_drawing(uint32_t taken) {
+    return __atomic_load_n(&g_pics_begun, __ATOMIC_SEQ_CST) != taken;
+}
+
+// Whether the picture after the `taken` the console had is being made, for the
+// update to wait for: it sleeps until the thread begins one or has run what it
+// was asked for, but while the thread is late asks only for one begun. None in
+// a match.
+static int ahead_picture(uint32_t taken) {
+    while (!moy_rg_match() && !ahead_drawing(taken)) {
+        if (ran() == g_due || (int32_t)(g_before - ran()) > 0) return ahead_drawing(taken);
+        bell_say(&g_begun);
+        if (!ahead_drawing(taken) && ran() != g_due) bell_sleep(&g_begun);
+    }
+    return !moy_rg_match();
 }
 
 // An update's part: how many frames it asked for.
 static int ahead_run(float dt, int rate) {
     const int match = moy_rg_match(), n = match ? moy_rg_frames(dt, rate) : ahead_due(dt, rate);
+    __atomic_store_n(&g_before, g_due, __ATOMIC_SEQ_CST);
     __atomic_store_n(&g_due, g_due + (uint32_t)n, __ATOMIC_SEQ_CST);
     bell_ring(&g_go);
     if (match) ahead_settle();

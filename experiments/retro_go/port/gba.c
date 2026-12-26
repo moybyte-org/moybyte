@@ -615,12 +615,13 @@ static void frame(int shown) {
 
 #ifdef GBA_AHEAD
 // THE EMULATOR'S THREAD (ahead.h). The console scales the picture it was
-// given while the next is drawn, so there are three in turn.
-enum { PICS = 3 };
+// given while the next is drawn.
+enum { PICS = 2 };
 static uint16_t g_pics[PICS][GW * GH];
 static uint32_t g_asked;                // the thread's: the pictures it began
 static uint32_t g_finished;             // and those the core drew
 static uint32_t g_newest;               // the update's: of them, the one it shows
+static uint32_t g_given;                // and how many updates took one: what reached the glass
 uint16_t *gpsp_screen_set_buffer(uint16_t *pixels);     // gpSP's video.cc
 
 // A frame's samples. The stream takes 60 frames for a second and the game's
@@ -656,9 +657,8 @@ static void play(int shown) {
     sound();
 }
 
-// Neither the picture the console has nor one it may still take is drawn over.
 static int may_ask(void) {
-    return g_asked - __atomic_load_n(&g_newest, __ATOMIC_SEQ_CST) < PICS - 1;
+    return g_asked == __atomic_load_n(&g_newest, __ATOMIC_SEQ_CST);
 }
 #include "ahead.h"
 #endif
@@ -672,6 +672,7 @@ static int run(float dt) {
         if (finished != 0) {
             g_own = g_pics[(finished - 1) % PICS];
         }
+        g_given += finished != g_newest;
         __atomic_store_n(&g_newest, finished, __ATOMIC_SEQ_CST);
         g_frame = NULL;
         return n;
@@ -710,7 +711,12 @@ void update(float dt) {
     g_secs += dt;
     if (g_emulated >= STATS_FRAMES) {
         static uint32_t told;
-        uint32_t shown = g_shown;       // the emulator's thread counts it
+        uint32_t shown = g_shown;
+#ifdef GBA_AHEAD
+        if (g_ahead) {
+            shown = g_given;
+        }
+#endif
         fprintf(stderr, "gba: %u frames, %u drawn in %u ms\n", (unsigned)g_emulated, (unsigned)(shown - told),
                 (unsigned)(g_secs * 1000.0f));
         told = shown;

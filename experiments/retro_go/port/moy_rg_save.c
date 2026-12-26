@@ -21,7 +21,8 @@
 // hears of no end but its own quit, before which moy_rg_save_end writes, and
 // none of a page that closes, so it looks six times as often: a change is
 // written a quarter of a second after it came to rest at most, sooner than a
-// person who saw the game save opens the menu.
+// person who saw the game save opens the menu. A write that fails is said on
+// the picture while there is one, and by the library after (moy_rg.h, UNKEPT).
 //
 // THE WRITER. A native module's write is a thread's of its own, of a copy the
 // look took: the emulator goes on, and the console's frame too, whose task
@@ -81,6 +82,7 @@ static struct {
     uint32_t job, job_seen;             // the bytes of `whole` on their way to the file, and their look
     int frames, quiet, waited, retry, failed;
     int notice;
+    int unkept;                         // whether UNKEPT is there
     int32_t why;
     const char *what;                   // what a notice says the save is not
 } g;
@@ -181,6 +183,10 @@ static uint32_t look_at(void) {
 // A write's answer: the file holds the memory as `seen` saw it, or a failure
 // to say and try again.
 static void wrote(int32_t r, uint32_t seen) {
+    if ((r != 0) != g.unkept
+        && (r != 0 ? moy_write(UNKEPT, UNKEPT_N, "", 0) : moy_erase(UNKEPT, UNKEPT_N)) == 0) {
+        g.unkept = r != 0;
+    }
     if (r == 0) {
         g.kept = seen;
         g.failed = g.notice = 0;
@@ -342,6 +348,7 @@ int32_t moy_rg_save_open(const char *rom, const moy_rg_save_t *s) {
     g.whole = whole;
     g.size = s->cap;
     g.seen = g.kept = look_at();
+    g.unkept = UNKEPT_IS_THERE();
     UNLOCK();
 #ifndef __wasm__
     static int asked;

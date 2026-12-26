@@ -12,6 +12,7 @@
 typedef struct {
     int32_t (*read)(const char *, int32_t, int32_t, void *, int32_t);
     int32_t (*write)(const char *, int32_t, const void *, int32_t);
+    int32_t (*erase)(const char *, int32_t);
     int32_t (*list)(const char *, int32_t, int32_t, char *, int32_t);
     int32_t (*cfg)(const char *, int32_t, char *, int32_t);
     void (*print)(const char *, int32_t);
@@ -32,6 +33,10 @@ int32_t moy_read(const char *name, int32_t n, int32_t offset, void *dst, int32_t
 
 int32_t moy_write(const char *path, int32_t n, const void *data, int32_t len) {
     return g_h.write(path, n, data, len);
+}
+
+int32_t moy_erase(const char *path, int32_t n) {
+    return g_h.erase(path, n);
 }
 
 int32_t moy_list(const char *prefix, int32_t n, int32_t index, char *dst, int32_t len) {

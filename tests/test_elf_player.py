@@ -604,6 +604,9 @@ class Engine:
         self.n += 1
         return 3 if self.n & 1 else 0
 
+    def unsaved(self):
+        return False
+
     def game_stop(self, pid):
         return 0
 

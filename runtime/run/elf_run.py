@@ -107,6 +107,7 @@ from moy_input import pointer_state, P_LIVE, P_HELD, P_CLICK
 from moy_store_base import run_writable
 from players import start_players
 import moy_play as _moy_play
+import moybyte as _moybyte
 from ticks import _ticks_us, _ticks_diff, whole_ms
 import moy_evq as _evq
 import moy_mem as _mem
@@ -772,7 +773,13 @@ class ElfGame(RunInput):
         self._own = player is None
         self.pid = _moy_play.begin(cart.get("id") or "cart", _moy_play.AT_OWN) \
             if self._own else player.pid
+        self._title = cart.get("title") or "The game"
         self._w, self._h = canvas.w, canvas.h
+        # Its event queue is the console's to open, as a WASI app's is: with
+        # its app id, what it receives and its permissions (Scheduler._open).
+        self._own_q = not _evq.has(self.pid) and _moybyte.WAKES.opener is not None
+        if self._own_q:
+            _moybyte.WAKES.opener(self.pid, False)
         self._app = cart.get("type") == "app"
         ch = channels(cart, path)
         depth = 2 if self._app and not is_cart(cart) else MIXED if ch & CH_COLOURS else 1
@@ -1017,11 +1024,23 @@ class ElfGame(RunInput):
             pmem.flush()
         return True
 
+    def _stop(self):
+        """The game's code stopped: its exit code. A game writes what it has
+        left as it stops, with no screen to say that the storage refused it,
+        so the shell says it (a full one takes the game's own note, and Retro's
+        list says that)."""
+        code = self._e.game_stop(self.pid)
+        if self._e.unsaved():
+            from notifications import NOTES, SHELL
+            NOTES.post(SHELL, "Last save not kept",
+                       "%s closed and its storage took no file. Is the card in?" % self._title)
+        return code
+
     def _end(self):
         self._closing()
         self._live = False
         self._px = self._kept = self._kept565 = None
-        code = self._e.game_stop(self.pid)
+        code = self._stop()
         self._release()
         if code == 0:
             if not self._own:
@@ -1119,13 +1138,18 @@ class ElfGame(RunInput):
             if t is not None:
                 t.note_tick(_ticks_diff(_ticks_us(), t0) / 1000000.0)
 
-    def close(self):
+    def halt(self):
+        """The game's code stopped, before its process ends: what it says as
+        it goes (moy_notify: a save not kept) is still its process's."""
         if self._live:
             self._closing()
             self._live = False
             self._px = self._kept = self._kept565 = None
-            self._e.game_stop(self.pid)
+            self._stop()
             self._release()
+
+    def close(self):
+        self.halt()
         f = self.frame
         if f is not None:
             self.frame = None
@@ -1145,6 +1169,9 @@ class ElfGame(RunInput):
         self._snd_close()
 
     def _release(self):
+        if self._own_q:
+            self._own_q = False
+            _evq.close(self.pid)
         if self._own:
             self._own = False
             _moy_play.close(self.pid)
