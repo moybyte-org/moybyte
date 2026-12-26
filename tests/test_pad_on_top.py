@@ -391,6 +391,14 @@ def test_harpoon_pop_by_the_pad_alone(tmp_path, monkeypatch, size, diag, s16, to
         x = hunter.x
         thumb.stick(way, 0, n=6)
         assert (hunter.x - x) * way > 0
+    x = hunter.x
+    bx, by, d = thumb.tp.b[:3]
+    thumb.drv.touch(bx + d // 2, by + d // 2)
+    thumb.step(6)
+    assert ws.input.held("b") and hunter.x == x and hunter.harpoon is None, "B does nothing"
+    assert st.mode == "play" and not page.pausing()
+    thumb.drv.touch_up()
+    thumb.step(2)
     thumb.a()
     assert hunter.harpoon is not None, "A shoots"
     hunter.lives = 1

@@ -253,7 +253,7 @@ def walk(hunter, dt):
     p = hunter.player
     step = WALK * dt
     dx = 0
-    if btn("left", p) or btn("b", p):
+    if btn("left", p):
         dx = -step
     elif btn("right", p):
         dx = step

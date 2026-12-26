@@ -336,7 +336,7 @@ def walk(hunter, dt):
     # Each hunter reads its own pad.
     p = hunter.player
     step = WALK * dt
-    if btn("left", p) or btn("b", p):
+    if btn("left", p):
         hunter.x -= step
     elif btn("right", p):
         hunter.x += step
