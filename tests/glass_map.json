@@ -53,6 +53,8 @@
   {"test": "tests/glass/test_junior.py::test_junior_draws_with_stack_to_spare", "board": "tdeck", "target": "glass:tests/glass/test_junior.py::test_junior_draws_with_stack_to_spare"},
   {"test": "tests/glass/test_junior.py::test_junior_draws_with_stack_to_spare", "board": "guition_s3", "target": "glass:tests/glass/test_junior.py::test_junior_draws_with_stack_to_spare"},
   {"test": "tests/glass/test_junior.py::test_a_game_made_by_keys_alone_plays_its_last_rule", "board": "tdeck", "target": "glass:tests/glass/test_junior.py::test_a_game_made_by_keys_alone_plays_its_last_rule"},
+  {"test": "tests/glass/test_junior.py::test_undo_outlives_the_visit_and_answers_at_once", "board": "tdeck", "target": "glass:tests/glass/test_junior.py::test_undo_outlives_the_visit_and_answers_at_once"},
+  {"test": "tests/glass/test_junior.py::test_undo_outlives_the_visit_and_answers_at_once", "board": "guition_s3", "target": "glass:tests/glass/test_junior.py::test_undo_outlives_the_visit_and_answers_at_once"},
   {"test": "tests/glass/test_junior.py::test_junior_opens_beside_both_radios_and_music", "board": "tdeck", "target": "glass:tests/glass/test_junior.py::test_junior_opens_beside_both_radios_and_music"},
   {"test": "tests/glass/test_compiled.py::test_a_big_s3_module_runs_in_place_from_the_code_area", "board": "tdeck", "target": "glass:tests/glass/test_compiled.py::test_a_big_s3_module_runs_in_place_from_the_code_area"},
   {"test": "tests/test_tdeck_on_glass.py::test_pkg_installs_a_cart_from_the_carts_repo", "board": "tdeck", "target": "glass:tests/glass/test_radio.py::test_pkg_installs_a_cart_from_the_carts_repo"},

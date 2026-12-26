@@ -22,6 +22,8 @@ SCROLL_MS = 40
 # The VM's stack a page's draw leaves: a card over it, a cart's name in a message and the
 # dev channel each stand a few calls deeper.
 STACK_SPARE = 1536
+# An Undo from its tap to the end of the picture that shows it.
+UNDO_MS = 250
 
 _ON_THE_CONSOLE = """
 import gc, time, esp32
@@ -337,6 +339,81 @@ def test_a_game_made_by_keys_alone_plays_its_last_rule(board):
         assert board.pyval(at, strict=True) > x
     finally:
         board.pyexec("ws.input.source('ble').set_button('right', False); ws._jr_key = None")
+        board.pyexec("ws.home.go_home()", timeout=20)
+        _desk_back(board)
+
+
+_SAVES = """
+def _jr_saves():
+    # what each save of Junior's takes from now on, ms, into ws._jr_ms2
+    import time
+    j = ws.junior_layer.junior
+    real, ws._jr_ms2 = j._save, []
+    def save():
+        t = time.ticks_ms()
+        real()
+        ws._jr_ms2.append(time.ticks_diff(time.ticks_ms(), t))
+    j._save = save
+_jr_saves()
+"""
+
+
+@needs("console", "esp32s3")
+def test_undo_outlives_the_visit_and_answers_at_once(board):
+    """A new game edited on every page and closed; opened again, Undo takes
+    all of it back, a step a tap, and Redo brings it again."""
+    look = ("__import__('binascii').crc32(repr((ws.junior_layer.junior.program()['objects'],"
+            " bytes(ws.run.project.sheet.pix), bytes(ws.run.project.tilemap.cells),"
+            " bytes(ws.run.project.flags), ws.junior_layer.junior.musicview().song())).encode())")
+    j = "ws.junior_layer.junior"
+    edits = (("a rule", j + ".edit(__import__('junior_rules').add_rule, '', 'press:b')"),
+             ("a stamp", j + ".did(%s.mapview().put(0, 3, 3))" % j),
+             ("a drum", "ws.junior_layer.take(('drum', 1))"),
+             ("a level", j + ".did(%s.mapview().add_level())" % j))
+    board.pyexec(_ON_THE_CONSOLE, strict=True)
+
+    def step(redo):
+        """A tap of the arrow: how long till its picture stood, and what the game is then."""
+        board.pyexec("ws._jr_watch()", strict=True)
+        _take(board, ("undo", redo))
+        board.drain(0.5)
+        draws, took = board.pyval("ws._jr_seen()", strict=True)
+        assert took and [e for _s, e, _m in draws if e >= took[0]]
+        ms = min(e for _s, e, _m in draws if e >= took[0]) - took[0]
+        board.drain(6.0)                        # its files, at the quiet moment
+        return ms, board.pyval(look, strict=True)
+    try:
+        board.pyexec("ws.home.new_kind('junior')", timeout=30, strict=True)
+        _until(board, "ws.screen == 'menu' and ws.editor_app.junior and ws.junior_layer.junior is not None",
+               "opened a new game")
+        path = board.pyval("ws.cart['path']", strict=True)
+        _drawn(board)
+        board.pyexec(_SAVES, strict=True)
+        was = [board.pyval(look, strict=True)]
+        for name, edit in edits:
+            board.pyexec(edit, timeout=20, strict=True)
+            board.drain(1.0)
+            was.append(board.pyval(look, strict=True))
+            assert was[-1] != was[-2], name
+            print("JUNIOR %s: saved in %r ms" % (name, board.pyval("ws._jr_ms2[-1:]", strict=True)))
+        board.pyexec("del ws.junior_layer.junior._save", strict=True)
+        board.pyexec("ws.home.go_home()", timeout=20, strict=True)
+        _desk_back(board)
+        board.pyexec("ws.open_in_editor([c for c in ws.carts.all if c['path'] == %r][0])" % path, timeout=30,
+                     strict=True)
+        _until(board, "ws.screen == 'menu' and ws.editor_app.junior", "opened it again")
+        _drawn(board)
+        slow = []
+        for redo, order in ((False, range(len(edits) - 1, -1, -1)), (True, range(1, len(edits) + 1))):
+            for k in order:
+                ms, now = step(redo)
+                print("JUNIOR %s %s: %d ms" % ("Redo of" if redo else "Undo of", edits[k - redo][0], ms))
+                assert now == was[k], edits[k - redo][0]
+                slow.append(ms)
+        assert max(slow) <= UNDO_MS, slow
+    finally:
+        board.pyexec("ws._jr_room = ws._jr_frame = ws._jr_watch = ws._jr_seen = ws._jr_deep = None", timeout=10)
+        board.pyexec("ws._jr_ms = ws._jr_ms2 = None", timeout=10)
         board.pyexec("ws.home.go_home()", timeout=20)
         _desk_back(board)
 
