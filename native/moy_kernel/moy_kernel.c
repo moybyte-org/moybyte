@@ -43,7 +43,10 @@
 // its first feed. CONFIG_ESP_TASK_WDT_PANIC is on and the timeout is the
 // board's (its sdkconfig.board), so a frame that never ends panics the board
 // through the same wrapper and the record says TWDT, what ran and why. The loop
-// leaves it with moy_kernel_rest, so the REPL is never watched.
+// leaves it with moy_kernel_rest, so the REPL is never watched. A console's
+// start is watched too, from before first light to its first frame
+// (moy_kernel_watch_start): one that hangs restarts with a record, and the
+// start after it is a plain one (moy_boot_plain).
 
 #include "moy_kernel_int.h"
 #include "moy_conline.h"
@@ -376,6 +379,7 @@ void moy_kernel_boot_ok(void) {
     moy_kmem_mark();
     moy_kernel_stamp(MOY_STAMP_FRAME);
     s_proven = true;
+    moy_kernel_watch_started();
     moy_boot_proven(&moy_k_kst);
 }
 
@@ -912,6 +916,7 @@ void moy_wasm_ready(void);
 #pragma weak moy_wasm_ready
 
 #pragma weak moy_kvol_vm_mount
+#pragma weak moy_lcd_card_gate
 // moy_alloc's registry: the buffers the swept VM's views named.
 #if __has_include("moy_alloc.h")
 #include "moy_alloc.h"
@@ -1665,11 +1670,24 @@ static void moy_vm_task(void *pvParameter) {
         printf("mp_task_heap allocation failed!\n");
         moy_kernel_recovery(MOY_WHY_HEAP);
     }
+    #ifdef MOY_KERNEL_PANEL
+    if (s_mode != MOY_BOOT_REPL) {
+        moy_kernel_watch_start();
+    }
+    #endif
     if (d.test == MOY_TEST_WAKE) {
         xTaskNotifyGive(xTaskGetCurrentTaskHandle());   // as a host's byte on the console does
     }
     // MOY: the glass lit with the logo before any VM.
     moy_kernel_first_light();
+    if (d.test == MOY_TEST_TURN && moy_lcd_card_gate != NULL) {
+        moy_lcd_card_gate(1);                           // as a card that takes its time does
+        vTaskDelay(pdMS_TO_TICKS(3000));
+        moy_lcd_card_gate(0);
+    }
+    while (d.test == MOY_TEST_HANG) {
+        vTaskDelay(1000);                               // to the start's watchdog
+    }
     // MOY: the speaker's memory, before the first VM's.
     moy_kernel_speaker();
     // MOY: and the compiled tier's.
@@ -1737,6 +1755,7 @@ soft_reset:
             moy_kernel_vm_failed();
         }
     }
+    moy_kernel_watch_started();         // no console: the REPL has no turn to feed
 
     for (;;) {
         if (pyexec_mode_kind == PYEXEC_MODE_RAW_REPL) {

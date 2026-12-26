@@ -30,6 +30,9 @@ static inline void moy_str_fmt(char *o, size_t n, const char *f, unsigned v) { s
 static inline int esp_task_wdt_status(void *t) { (void)t; return on[task] ? ESP_OK : 1; }
 static inline int esp_task_wdt_add(void *t) { (void)t; if (on[task]) return 1; on[task] = 1; return ESP_OK; }
 static inline int esp_task_wdt_delete(void *t) { (void)t; if (!on[task]) return 1; on[task] = 0; return ESP_OK; }
+typedef struct { uint32_t timeout_ms, idle_core_mask; _Bool trigger_panic; } esp_task_wdt_config_t;
+extern uint32_t limit;
+static inline int esp_task_wdt_reconfigure(const esp_task_wdt_config_t *c) { limit = c->trigger_panic ? c->timeout_ms : 0; return ESP_OK; }
 static inline int esp_task_wdt_reset(void) { fed[task]++; return ESP_OK; }
 """
 
@@ -37,6 +40,7 @@ MAIN = r"""
 #include "moy_kernel_int.h"
 #include <assert.h>
 int task, on[2], fed[2];
+uint32_t limit = 15000;
 void moy_kernel_feed(void);
 bool moy_kernel_watch_off(void);
 void moy_kernel_watch_on(void);
@@ -57,11 +61,51 @@ int main(void) {
 """
 
 
-def test_a_wait_with_no_turn_is_off_the_watchdog_and_back(tmp_path):
+def _run(tmp_path, main):
     (tmp_path / "moy_kernel_int.h").write_text(STUB)
-    (tmp_path / "main.c").write_text(MAIN)
+    (tmp_path / "main.c").write_text(main)
     shutil.copy(KERNEL / "moy_wd.c", tmp_path)
     exe = tmp_path / "wd"
     subprocess.run([native_build.cc(), "-I", str(tmp_path), "-o", str(exe),
                     str(tmp_path / "main.c"), str(tmp_path / "moy_wd.c")], check=True)
     subprocess.run([str(exe)], check=True)
+
+
+def test_a_wait_with_no_turn_is_off_the_watchdog_and_back(tmp_path):
+    _run(tmp_path, MAIN)
+
+
+START = r"""
+#include "moy_kernel_int.h"
+#include <assert.h>
+#include <string.h>
+int task, on[2], fed[2];
+uint32_t limit = 15000;
+extern char moy_k_twdt_what[];
+void moy_kernel_feed(void);
+void moy_kernel_rest(void);
+void moy_kernel_watch_start(void);
+void moy_kernel_watch_started(void);
+bool moy_kernel_watchdog(uint32_t *t, uint32_t *g, uint32_t *f, bool reset);
+int main(void) {
+    uint32_t t, g, f;
+    moy_kernel_watch_start();
+    assert(on[0] && limit == 60000 && strstr(moy_k_twdt_what, "60"));
+    assert(moy_kernel_watchdog(&t, &g, &f, false) && t == 60000);   // the store's ticks feed it
+    moy_kernel_feed();
+    assert(fed[0] == 1 && limit == 60000);
+    moy_kernel_watch_started();
+    assert(!on[0] && limit == 15000 && strstr(moy_k_twdt_what, "15"));
+    moy_kernel_feed();                          // the loop's first frame
+    assert(on[0] && limit == 15000);
+    moy_kernel_watch_started();                 // the start's end again: the frame's stays
+    assert(on[0]);
+    moy_kernel_rest();
+    assert(!on[0]);
+    return 0;
+}
+"""
+
+
+def test_the_start_is_watched_longer_than_a_frame(tmp_path):
+    _run(tmp_path, START)

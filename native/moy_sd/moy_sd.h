@@ -35,6 +35,11 @@
 // names no card.
 int moy_sd_card_up(uint32_t *sectors, const char **what);
 
+// A card on the panel's bus told to speak SPI, before the panel's first pixel:
+// at least `ms`, what the panel's reset waits anyway (moy_sd.c, THE CARD'S
+// FIRST WORD). Nothing where the card has a bus of its own.
+void moy_sd_spi_mode(int ms);
+
 // The card's sectors, 0 while it is not up.
 uint32_t moy_sd_card_sectors(void);
 

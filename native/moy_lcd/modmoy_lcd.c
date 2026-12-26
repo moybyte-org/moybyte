@@ -479,6 +479,11 @@ static void moy_lcd_free_all(void) {
 
 #define MOY_LCD_TRY(call, name) do { esp_err_t e_ = (call); if (e_ != ESP_OK) { *what = (name); return e_; } } while (0)
 
+#ifdef MOY_LCD_DC_IS_MISO
+static void moy_lcd_dc_pad(bool card);
+#endif
+void moy_sd_spi_mode(int ms);       // native/moy_sd, on every board with this panel's bus
+
 static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
     // Board rail + every OTHER chip select on this bus parked inactive-high
     // BEFORE the bus exists. TFT_CS is parked too and then handed to esp_lcd,
@@ -602,7 +607,13 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
     // and none after any other command, DISPON included: the glass stays
     // dark until first light has drawn a whole frame.
     MOY_LCD_TRY(esp_lcd_panel_reset(s_panel), "reset");
-    vTaskDelay(pdMS_TO_TICKS(100));
+    #ifdef MOY_LCD_DC_IS_MISO
+    moy_lcd_dc_pad(true);
+    #endif
+    moy_sd_spi_mode(100);           // the 100 ms, and the card off the panel's traffic
+    #ifdef MOY_LCD_DC_IS_MISO
+    moy_lcd_dc_pad(false);
+    #endif
     MOY_LCD_TRY(esp_lcd_panel_init(s_panel), "init");   // SLPOUT + MADCTL + COLMOD
 
     #ifndef MOY_LCD_PANEL_ILI9342
@@ -954,7 +965,21 @@ static TaskHandle_t s_kband_by;
 // transfers (the catalogue's scan) leaves the animation the bus between
 // them. A recursive mutex (a card transfer inside a gate the same task
 // holds), in PSRAM, made with the bus.
+//
+// A side that waits TURN_MS for it ends the animation, never the card's work:
+// no band is taken from then on (kband's timeout, which ends the play), and
+// the card goes once the band in flight has landed. One that never lands is
+// the start's watchdog's (moy_kernel_watch_start).
+#define TURN_MS 2000
 static uint32_t s_turn_card_wants;
+static volatile bool s_turn_over;
+
+static void turn_over(const char *who) {
+    if (!s_turn_over) {
+        s_turn_over = true;
+        printf("Moybyte LCD: the boot animation ends: %s waited %d ms for the bus\n", who, TURN_MS);
+    }
+}
 
 static void turn_card(int on) {
     if (s_turn == NULL) {
@@ -962,7 +987,10 @@ static void turn_card(int on) {
     }
     if (on) {
         __atomic_add_fetch(&s_turn_card_wants, 1u, __ATOMIC_RELEASE);
-        moy_mutex_lock(s_turn);
+        if (!moy_mutex_lock_ms(s_turn, TURN_MS)) {
+            turn_over("the card");
+            moy_mutex_lock(s_turn);
+        }
         __atomic_sub_fetch(&s_turn_card_wants, 1u, __ATOMIC_RELEASE);
     } else {
         moy_mutex_unlock(s_turn);
@@ -970,12 +998,21 @@ static void turn_card(int on) {
 }
 
 // The band's take: after a card transfer that waits, which a give does not
-// hand the turn to (the giver could take it again first).
-static void turn_band(void) {
-    while (__atomic_load_n(&s_turn_card_wants, __ATOMIC_ACQUIRE) != 0u) {
+// hand the turn to (the giver could take it again first). False once the
+// animation is over.
+static bool turn_band(void) {
+    int64_t until = moy_now_us() + TURN_MS * 1000;
+    while (!s_turn_over && __atomic_load_n(&s_turn_card_wants, __ATOMIC_ACQUIRE) != 0u) {
+        if (moy_now_us() >= until) {
+            turn_over("a band");
+        }
         esp_rom_delay_us(20);
     }
-    moy_mutex_lock(s_turn);
+    if (!s_turn_over && moy_mutex_lock_ms(s_turn, TURN_MS)) {
+        return true;
+    }
+    turn_over("a band");
+    return false;
 }
 
 // Until the band in flight has gone (a command waits out every color
@@ -1014,7 +1051,9 @@ int moy_lcd_kband(const uint16_t *px, int x, int y, int w, int rows) {
     if (landed != ESP_OK) {
         return landed;
     }
-    turn_band();
+    if (!turn_band()) {
+        return ESP_ERR_TIMEOUT;
+    }
     s_glass.valid = false;          // the band lands outside the fold's game
     MOY_LCD_DC_PAD(false);
     uint8_t p[4];

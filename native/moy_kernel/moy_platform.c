@@ -62,6 +62,11 @@ bool moy_mutex_trylock(moy_mutex_t *m) {
             : xSemaphoreTake(made(m), 0)) == pdTRUE;
 }
 
+bool moy_mutex_lock_ms(moy_mutex_t *m, uint32_t ms) {
+    return (m->recursive ? xSemaphoreTakeRecursive(made(m), moy_ticks_by(ms))
+            : xSemaphoreTake(made(m), moy_ticks_by(ms))) == pdTRUE;
+}
+
 void moy_mutex_unlock(moy_mutex_t *m) {
     if (m->recursive) {
         xSemaphoreGiveRecursive(m->h);

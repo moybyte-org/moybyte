@@ -314,7 +314,8 @@ static int spi_io(uint32_t start, uint8_t *buf, uint32_t count, int write) {
 // a panic in the middle of a transfer can leave it mid-transfer -- a
 // multi-block read still streaming, a write waiting for its next token or
 // still busy -- or stuck in its init: answering CMD0 and CMD8 and never leaving
-// idle on ACMD41 (card_init's 0x107) at every boot until its power goes. When
+// idle on ACMD41 (card_init's 0x107) at every boot until its power goes (what
+// is known to do it: THE CARD'S FIRST WORD). When
 // the stock card_init fails the bring-up first ends a transfer on the bus,
 // the SD Physical Layer spec's SPI-mode way and SdFat's: clocks with the card
 // deselected, then selected the Stop Tran token that ends a multi-block
@@ -388,22 +389,36 @@ static uint8_t raw_cmd(spi_device_handle_t h, uint8_t *buf, uint8_t idx, uint8_t
     return r1;
 }
 
-static bool spi_unstick(void *host) {
-    (void)host;
-    int cs = moy_board_pin(SD_SPI_ROW, SD_SPI_CS);
-    spi_device_interface_config_t cfg = {
+// The pass's own device on the card's bus and its buffer: NULL where either
+// cannot be had. raw_close gives both back.
+static uint8_t *raw_open(spi_device_handle_t *h) {
+    const spi_device_interface_config_t cfg = {
         .clock_speed_hz = UNSTICK_HZ,
         .mode = 0,
         .spics_io_num = -1,
         .queue_size = 1,
     };
-    spi_device_handle_t h;
-    if (spi_bus_add_device(SD_SPI_HOST, &cfg, &h) != ESP_OK) {
-        return false;
+    if (spi_bus_add_device(SD_SPI_HOST, &cfg, h) != ESP_OK) {
+        return NULL;
     }
     uint8_t *buf = moy_kalloc(UNSTICK_BUF, MOY_LIFE_BRIEF, MOY_KMEM_INTERNAL | MOY_KMEM_DMA);
     if (buf == NULL) {
-        spi_bus_remove_device(h);
+        spi_bus_remove_device(*h);
+    }
+    return buf;
+}
+
+static void raw_close(spi_device_handle_t h, uint8_t *buf) {
+    moy_kfree(buf);
+    spi_bus_remove_device(h);
+}
+
+static bool spi_unstick(void *host) {
+    (void)host;
+    int cs = moy_board_pin(SD_SPI_ROW, SD_SPI_CS);
+    spi_device_handle_t h;
+    uint8_t *buf = raw_open(&h);
+    if (buf == NULL) {
         return false;
     }
     s_heard = false;
@@ -430,9 +445,50 @@ static bool spi_unstick(void *host) {
     }
     gpio_set_level(cs, 1);
     clock_ff(h, buf, 2);
-    moy_kfree(buf);
-    spi_bus_remove_device(h);
+    raw_close(h, buf);
     return r1 == MOY_SD_R1_IDLE;
+}
+#endif
+
+// THE CARD'S FIRST WORD. A card comes out of its power-up in SD mode, where
+// its chip select means nothing and the bus's MOSI is its command line: on a
+// bus it shares, every pixel the panel is sent reaches it as commands. It
+// still initialises after that, and at the next restart, which keeps its
+// power, it never leaves idle again (THE STUCK CARD). GO_IDLE_STATE with its
+// CS low puts it in SPI mode, where a CS held high keeps it out of the panel's
+// traffic, so it is sent that before any: as soon as it answers, within the
+// panel's reset wait, which passes whether a card is there or not.
+#if defined(SD_SPI_ATTACH)
+void moy_sd_spi_mode(int ms) {
+    int64_t end = moy_now_us() + (int64_t)ms * 1000;
+    int cs = moy_board_pin(SD_SPI_ROW, SD_SPI_CS);
+    spi_device_handle_t h;
+    uint8_t *buf = raw_open(&h);
+    if (buf != NULL) {
+        uint8_t r1 = 0xff;
+        while (r1 != MOY_SD_R1_IDLE && moy_now_us() < end) {
+            clock_ff(h, buf, 10);
+            gpio_set_level(cs, 0);
+            r1 = raw_cmd(h, buf, 0, 0x95);
+            gpio_set_level(cs, 1);
+            clock_ff(h, buf, 1);
+            if (r1 != MOY_SD_R1_IDLE) {
+                vTaskDelay(1);
+            }
+        }
+        if (r1 != MOY_SD_R1_IDLE) {
+            printf("Moybyte SD: no card answered in %d ms (r1 %02x)\n", ms, r1);
+        }
+        raw_close(h, buf);
+    }
+    int64_t left = end - moy_now_us();
+    if (left > 0) {
+        vTaskDelay(moy_ticks((uint32_t)((left + 999) / 1000)));
+    }
+}
+#else
+void moy_sd_spi_mode(int ms) {
+    vTaskDelay(pdMS_TO_TICKS(ms));
 }
 #endif
 

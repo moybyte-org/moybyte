@@ -8,7 +8,30 @@
 // DRAM, because the panic wrapper reads it with the flash cache possibly off.
 DRAM_ATTR char moy_k_twdt_what[MOY_CRASH_WHAT_LEN] = "task watchdog";
 static bool s_wd_armed;
+static bool s_wd_start;             // the start's watch: START_S, no frame yet
 static uint32_t s_wd_last_us, s_wd_max_gap_ms, s_wd_frames;
+
+// The timeout of whoever is watched: the frame's by the board's sdkconfig, the
+// start's wider, since its store work has nothing but the store's own ticks
+// (moy_store_tick) to say it goes on.
+#define START_S 60
+
+static void timeout_s(uint32_t s) {
+    const esp_task_wdt_config_t cfg = {.timeout_ms = s * 1000u, .trigger_panic = true};
+    esp_task_wdt_reconfigure(&cfg);
+    moy_str_fmt(moy_k_twdt_what, sizeof(moy_k_twdt_what), MOY_S_RECOVERY_HUNG, (unsigned)s);
+}
+
+// The VM task watched from before first light until the start proves itself
+// (moy_kernel_boot_ok) or ends (moy_kernel_rest).
+void moy_kernel_watch_start(void) {
+    if (s_wd_armed || esp_task_wdt_add(NULL) != ESP_OK) {
+        return;
+    }
+    timeout_s(START_S);
+    s_wd_armed = s_wd_start = true;
+    s_wd_last_us = (uint32_t)moy_now_us();
+}
 
 // One call per console frame. The first subscribes the VM task (it runs on it)
 // and the record's reason; every call resets the watchdog and keeps the longest
@@ -45,6 +68,16 @@ void moy_kernel_rest(void) {
         esp_task_wdt_delete(NULL);
         s_wd_armed = false;
     }
+    if (s_wd_start) {
+        s_wd_start = false;
+        timeout_s(CONFIG_ESP_TASK_WDT_TIMEOUT_S);
+    }
+}
+
+void moy_kernel_watch_started(void) {
+    if (s_wd_start) {
+        moy_kernel_rest();
+    }
 }
 
 bool moy_kernel_watch_off(void) {
@@ -58,7 +91,7 @@ void moy_kernel_watch_on(void) {
 
 bool moy_kernel_watchdog(uint32_t *timeout_ms, uint32_t *max_gap_ms, uint32_t *frames, bool reset) {
     bool armed = s_wd_armed;
-    *timeout_ms = (uint32_t)CONFIG_ESP_TASK_WDT_TIMEOUT_S * 1000u;
+    *timeout_ms = (s_wd_start ? START_S : (uint32_t)CONFIG_ESP_TASK_WDT_TIMEOUT_S) * 1000u;
     *max_gap_ms = s_wd_max_gap_ms;
     *frames = s_wd_frames;
     if (reset) {

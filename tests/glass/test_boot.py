@@ -189,6 +189,25 @@ def an_early_wake_leaves_the_glass_to_the_animation(board, times=5):
         board.pyexec("__import__('moy_kernel').boot_anim(%r)" % bool(kept), strict=True)
 
 
+def a_card_that_keeps_the_bus_ends_the_animation(board):
+    """No side of the start waits for ever for the bus the panel and the card
+    share (native/moy_lcd, THE BUS'S TURN): a card that keeps it three
+    seconds (`moy_kernel.test('turn')`) ends the animation, whose task gives
+    the glass over, and the desk comes with every cart."""
+    kept = board.pyval("__import__('moy_kernel').boot_anim()", strict=True)
+    carts = board.pyval("len(ws.carts.all)", strict=True)
+    try:
+        board.pyexec("__import__('moy_kernel').boot_anim(True)", strict=True)
+        glass.reboot(board, "__import__('moy_kernel').test('turn')")
+        board.drain(1.0)
+        anim = board.state(keys=("start",))["start"]["anim"]
+        assert anim is not None and anim["done"], anim
+        assert anim["played_ms"] < 3000, anim       # its whole length is 3800
+        assert board.pyval("len(ws.carts.all)", strict=True) == carts
+    finally:
+        board.pyexec("__import__('moy_kernel').boot_anim(%r)" % bool(kept), strict=True)
+
+
 def board_words_are_the_kernels(board):
     """`heapcaps`, `mem` and `hush` are the kernel's words (moy_loop_board.c):
     with every console word but `py` answering `REMOTE console <line>` for the
@@ -263,6 +282,11 @@ def test_a_start_lights_the_first_picture_at_the_kept_brightness(board):
 @needs("console")
 def test_an_early_wake_leaves_the_glass_to_the_animation(board):
     an_early_wake_leaves_the_glass_to_the_animation(board)
+
+
+@needs("console", "lcd", "sd")
+def test_a_card_that_keeps_the_bus_ends_the_animation(board):
+    a_card_that_keeps_the_bus_ends_the_animation(board)
 
 
 @needs("console")
