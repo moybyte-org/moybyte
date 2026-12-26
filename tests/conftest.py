@@ -558,12 +558,30 @@ def _canvas_module_kept(nodeid):
         % (nodeid, "empty" if now is None else "another module"))
 
 
+def _ssh_left_off(nodeid):
+    """Fail the test that left SSH serving (`runtime.ssh_service`, one a
+    process as it is one a board), and end it: every later console on the
+    worker would hold its status item, and the boot of a test's second
+    console takes the first one's down, whose desk then paints whole."""
+    S = sys.modules.get("runtime.ssh_service")
+    if S is None or not (S._N is not None or S._state["serving"] or S._state["name"]):
+        return
+    was = dict(S._state)
+    S._N = None                     # a host has no server of its own
+    S._state["serving"] = False
+    S._state["name"] = None
+    raise AssertionError(
+        "%s left SSH's stand-in server in place (%r): monkeypatch ssh_service._N and "
+        "_state, or put them back where the test ends" % (nodeid, was))
+
+
 @pytest.hookimpl(specname="pytest_runtest_teardown", wrapper=True)
-def pytest_runtest_teardown_canvas_module(item, nextitem):
+def pytest_runtest_teardown_process_state(item, nextitem):
     """After the test's fixtures are torn down (a monkeypatched stand-in is
     back out by then)."""
     res = yield
     _canvas_module_kept(item.nodeid)
+    _ssh_left_off(item.nodeid)
     return res
 
 

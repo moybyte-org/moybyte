@@ -178,3 +178,14 @@ def test_a_quiet_frame_describes_nothing(ws, monkeypatch):
     monkeypatch.setattr(N.NET, "panel", lambda: pytest.fail("described again"))
     frames(ws, 5)
     assert ITEMS.gen == g
+
+
+def test_a_test_that_leaves_ssh_serving_fails_by_name_and_the_next_begins_without_it(ws):
+    """The suite's own guard (conftest's `_ssh_left_off`): SSH is one a
+    process, so a stand-in left serving is every later test's."""
+    import conftest
+    ssh_on(ws)
+    with pytest.raises(AssertionError, match="a_test left SSH's stand-in server"):
+        conftest._ssh_left_off("a_test")
+    assert not ssh_service.serving() and ssh_service._N is None
+    conftest._ssh_left_off("the_next")
