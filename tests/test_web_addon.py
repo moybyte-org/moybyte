@@ -731,6 +731,34 @@ def test_a_console_s_old_copy_goes_by_its_owner_s_word_alone(tmp_path, monkeypat
     assert copy.word() == "Install (2.1 MB)"
 
 
+def test_not_now_holds_until_the_console_names_another_page(tmp_path, monkeypatch, board):
+    """The answer is the console's, not a browser's: kept over a restart,
+    the copy left whole and Works offline free to take it; an image with
+    another page asks again."""
+    _pages, routes, root = _shelved(tmp_path, monkeypatch, 0, b"a")
+    held = os.listdir(root)
+
+    def started():
+        step = web_addon.AddonStep(Inst(root, MemNet(routes)), BASE + "carts-tdeck.json",
+                                   absent=True)
+        return _own_copy(tmp_path, monkeypatch, step, [{"ssid": "x"}])
+    ws, copy = started()
+    assert copy.state()["asks"]
+    shelf = web_addon.OfficialCarts(ws.addon.inst, lambda: None, offline=copy)
+    assert shelf.request("offline", doc={"later": True})[0]
+    for _ws, copy in ((ws, copy), started()):
+        st = copy.state()
+        assert not st["asks"] and not st["on"] and os.listdir(root) == held
+        assert copy.word().startswith("Keep ")
+    _names("ab" * 32, monkeypatch)
+    ws, copy = started()
+    assert copy.state()["asks"]
+    assert copy.later()[0] and not copy.state()["asks"]
+    assert copy.choose(False)[0]
+    _turned(ws)
+    assert os.listdir(root) == []
+
+
 def test_works_offline_on_a_console_installs_and_keeps_its_copy(tmp_path, monkeypatch, board):
     """The row of the console's own Settings: pressed, the add-on its image
     fits is fetched with nothing else the console serves turning the step;

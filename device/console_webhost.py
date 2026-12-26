@@ -182,7 +182,9 @@ class OwnCopy(console_copy.ConsoleCopy):
     older firmware's, which kept one in every store) says so ("asks"), and
     the page asks before it goes: nothing takes it but a `choose(False)`, and
     that refuses while the console knows no Wi-Fi network, whose page has
-    nowhere else to come from."""
+    nowhere else to come from. A "Not now" (`later`) holds for every browser
+    until an image names another page: the store keeps the page it was said of
+    (`system/console_later`)."""
 
     def __init__(self, ws):
         import web_addon
@@ -192,6 +194,7 @@ class OwnCopy(console_copy.ConsoleCopy):
                                           web_addon.CHOSEN_RESERVE,
                                           a.inst.op)
         self.ws = ws
+        self._later_file = _system_dir(ws) + "/console_later"
         self.said = None            # a refusal's reason, until the next press
         self._wake = None
         self._st = None
@@ -209,10 +212,32 @@ class OwnCopy(console_copy.ConsoleCopy):
     def state(self):
         st = console_copy.ConsoleCopy.state(self)
         st["asks"] = bool(not st["on"] and not st["busy"] and self.addon.copies()
-                          and _networks(self.ws))
+                          and _networks(self.ws) and self._later() != self._page())
         if st["on"] and not st["installed"] and not st["busy"] and not st["error"]:
             st["on"] = False        # chosen, its copy another image's: the press brings this one's
         return st
+
+    @staticmethod
+    def _page():
+        import cart_index
+        return cart_index.page_want() or "none"
+
+    def _later(self):
+        def read():
+            with open(self._later_file) as f:
+                return f.read().strip()
+        try:
+            return self.op(read)
+        except OSError:
+            return None
+
+    def later(self):
+        def keep():
+            with open(self._later_file, "w") as f:
+                f.write(self._page() + "\n")
+        self.op(keep)
+        self._st = None
+        return True, "The console keeps its copy."
 
     def choose(self, on):
         if self.addon.busy():

@@ -814,7 +814,8 @@ class OfficialCarts:
       offline  `{"on": bool}`: the browser console's own copy in the store
                or not, where the board's console is online and `offline`
                (zero_offline.Offline) makes it a choice; the GET's "offline"
-               says where that stands
+               says where that stands. `{"later": true}`: Not now to its
+               "asks", kept by the board
 
     `index` names one of the indexes the board browses; none is its own
     release's. A version an index revoked is refused (cart_index.REVOKED),
@@ -882,6 +883,8 @@ class OfficialCarts:
         if action == "agree":
             return self._agree(doc.get("password"))
         if action == "offline" and self.offline is not None:
+            if doc.get("later"):
+                return self.offline.later()
             return self.offline.choose(bool(doc.get("on")))
         if action not in ("check", "licence", "install", "remove"):
             return False, "action must be check, licence, install, agree, remove or cancel"

@@ -48,8 +48,10 @@ image's release index, so the C3, which has no updater, does not offer it.
 their carts', and "Works offline" is a row of the console's own Settings as
 well (`device/console_webhost.py`'s `OwnCopy`). A console whose older
 firmware kept a copy nobody chose keeps it until its owner answers: the page
-asks once, "Remove the console's copy?", and nothing else takes it, the
-confirm's tidy included. A copy its owner asks for may take the room a console
+asks, "Remove the console's copy?", and nothing else takes it, the
+confirm's tidy included. Not now is kept on the console
+(`system/console_later`, the page it was said of), so no browser asks again
+until an update names another page; Works offline stays the way to remove it. A copy its owner asks for may take the room a console
 keeps for its carts, all but the next saves' (`web_addon.CHOSEN_RESERVE`), so
 one with no card can have it; the line over the row says what is left. A console that knows no Wi-Fi network neither asks
 nor removes.
