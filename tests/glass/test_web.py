@@ -853,8 +853,8 @@ def _home_network(zero):
 def test_improv_over_the_cable_joins_a_board_with_no_network(zero):
     """Its saved networks put aside, the board hosts its setup access point;
     an Improv join over the cable puts it on `_home_network` and answers
-    with its URL once it serves; its own networks then go back, and it serves
-    on the network it served on. They wait on the board, in a file beside
+    with its URL once it serves, the form's module gone; its own networks then
+    go back, and it serves on the network it served on. They wait on the board, in a file beside
     their own, so a run cut short loses none."""
     net = _home_network(zero)
     if net is None:
@@ -882,6 +882,8 @@ def test_improv_over_the_cable_joins_a_board_with_no_network(zero):
             [Z.bare(u) for u in urls]
         assert any(u.startswith("http://") and ".local/" in u for u in urls[1:]), \
             [Z.bare(u) for u in urls]
+        assert zero.peek("'zero_setup' in __import__('sys').modules") is False, \
+            "the setup form's module stays on a board that serves"
     finally:
         with zero.repl() as r:
             if not had:
