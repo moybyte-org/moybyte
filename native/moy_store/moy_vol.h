@@ -170,6 +170,10 @@ int moy_store_lock_depth(void);         // the calling task's holds
 void moy_store_unlock_to(int depth);
 void moy_store_yield(void);
 void moy_store_rest(void);
+// Whether the VM's task waits for the lock, or stands (its own word, on or
+// off) till another task's writes are done: then that task owes it no rest.
+void moy_store_vm_stands(int on);
+int moy_store_vm_waits(void);
 uintptr_t moy_store_me(void);           // the calling task, never 0
 int moy_store_on_vm(void);
 typedef struct {
@@ -332,6 +336,7 @@ void moy_kvol_state(int *mounted, int *err, uint32_t *blocks, uint32_t *bsize);
 // WRITE NEEDS AN INTERNAL STACK): 0 or -errno.
 int moy_kvfs_raw(const void *part, uint32_t at, const void *buf, uint32_t n);
 void moy_kvfs_raw_gap_end(void);     // the feeder's gate a file's writes kept, given back
+bool moy_kvol_tasks(void);           // whether a task on a PSRAM stack may read and write the volume
 
 #ifdef MICROPY_INCLUDED_PY_OBJ_H
 // The littlefs a mounted internal volume object holds (moy_kvfs.c), or NULL.

@@ -121,6 +121,7 @@ static void give(void) {
 // lock it let go, so the VM waits for one op at most, never for a task that
 // takes the lock again and again (a mutex hands it to whoever asks next).
 static uint32_t s_vm_wants;
+static uint32_t s_vm_stands;            // moy_store_vm_stands
 // Every task blocked on the lock, the VM's among them, and the outermost takes
 // so far: what moy_store_yield lets go for and waits on.
 static uint32_t s_waiting;
@@ -179,6 +180,17 @@ void moy_store_unlock(void) {
     }
     __atomic_store_n(&s_owner, (uintptr_t)0, __ATOMIC_RELAXED);
     give();
+}
+
+void moy_store_vm_stands(int on) {
+    if (moy_store_on_vm != NULL && moy_store_on_vm()) {
+        __atomic_store_n(&s_vm_stands, on ? 1u : 0u, __ATOMIC_RELEASE);
+    }
+}
+
+int moy_store_vm_waits(void) {
+    return __atomic_load_n(&s_vm_wants, __ATOMIC_ACQUIRE) != 0u
+           || __atomic_load_n(&s_vm_stands, __ATOMIC_ACQUIRE) != 0u;
 }
 
 int moy_store_lock_depth(void) {

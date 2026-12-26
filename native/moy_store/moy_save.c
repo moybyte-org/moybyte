@@ -259,14 +259,17 @@ static int write_now(const char *path, const int32_t *cells) {
 
 static TaskHandle_t s_task;
 
-// Whether the saver writes `path`: a card, or POSIX,
-// as the saver's task resolves the path (the volume table: internal flash
-// and the VM's own mounts are not among them).
-static int saveable(const char *path) {
+// Whether the saver writes `path`, as its task resolves it (the volume table:
+// the VM's own mounts are not in it): a card, POSIX, and whole files (`file`)
+// on the internal flash where its tasks may write.
+static int saveable(const char *path, int file) {
     moy_vol_t v;
     const char *rest;
-    int rc = moy_vol_table_at(path, &v, &rest);
-    return rc == 0 && (v.kind == MOY_VOL_KIND_FAT || v.kind == MOY_VOL_KIND_POSIX);
+    if (moy_vol_table_at(path, &v, &rest) != 0) {
+        return 0;
+    }
+    return v.kind == MOY_VOL_KIND_FAT || v.kind == MOY_VOL_KIND_POSIX
+           || (file && v.kind == MOY_VOL_KIND_LFS2 && moy_kvol_tasks());
 }
 
 // The next queued record, copied into the spare slot's cells: its slot, or NULL.
@@ -398,7 +401,7 @@ static int start(void) {
 
 // 0: queued; else the caller writes it.
 static int queue(const char *path, const int32_t *cells) {
-    if (!saveable(path)) {
+    if (!saveable(path, 0)) {
         return MOY_ENODEV;
     }
     moy_mutex_lock(&s_mu);
@@ -466,7 +469,7 @@ static int queue_file(const char *path, const char *data, size_t n) {
 }
 
 static int queue_text(const char *path, const char *data, size_t n) {
-    if (n == 0 || !saveable(path)) {
+    if (n == 0 || !saveable(path, 1)) {
         return MOY_ENODEV;
     }
     moy_mutex_lock(&s_mu);
@@ -479,7 +482,7 @@ static int queue_text(const char *path, const char *data, size_t n) {
 }
 
 static int queue_job(const job_t *k) {
-    if (!saveable(k->cart)) {
+    if (!saveable(k->cart, 1)) {
         return MOY_ENODEV;
     }
     job_t *j = job_copy(k);
@@ -627,9 +630,11 @@ int moy_save_busy(const char *path) {
 
 void moy_save_wait(const char *path) {
     #if SAVE_TASK
+    moy_store_vm_stands(1);
     while (moy_save_busy(path)) {
         vTaskDelay(1);
     }
+    moy_store_vm_stands(0);
     #else
     (void)path;
     write_steps();

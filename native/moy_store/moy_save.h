@@ -13,20 +13,23 @@
 // only when it reaches the store at the same time. The task starts at the
 // first record queued and ends after two seconds with none.
 //
-// The saver writes only to a volume a task other than the VM's reaches, whose
-// writes leave the cache on: a card, or POSIX. On a card that shares the
-// panel's bus (the T-Deck's) the record's one write holds the gate once,
-// which delays one panel kick, never a frame by the write. Any other path is
-// written at once, on the caller's task (as is one when all four slots hold
-// other paths): internal flash, whose writes turn the cache off on both cores
-// whichever task makes them, so no task takes one off the frame, and whose
-// writer needs a stack in internal RAM, which the SAVE task's is not (the
-// T-Deck reset at its first save from that task, 2026-11-18). There a save
-// is one record appended to the pmem log (moy_plog.h) where the board's
-// table has one, else the file's slot. The callers make that write at a
-// frame boundary, at most every widgets.Pmem.SAVE_MS. Where there is no task (the browser, the unix port,
-// the CPython host, a board image without the kernel's task table) every save
-// is written at once.
+// The saver writes a record only to a volume whose writes leave the cache on:
+// a card, or POSIX. On a card that shares the panel's bus (the T-Deck's) the
+// record's one write holds the gate once, which delays one panel kick, never
+// a frame by the write. Any other path is written at once, on the caller's
+// task (as is one when all four slots hold other paths). On internal flash
+// that is one record appended to the pmem log (moy_plog.h) where the board's
+// table has one, else the file's slot: one short program, which stops both
+// cores whichever task makes it. The callers make that write at a frame
+// boundary, at most every widgets.Pmem.SAVE_MS.
+//
+// Whole files and steps (below) it writes to internal flash too, where the
+// board has PSRAM: hundreds of programs and an erase for each 4 KB, one at a
+// time through moy_kvfs_raw's door, with a rest after them as long as they
+// took. A frame then waits for one of them at most. A board with no PSRAM
+// (headless) writes them at once. Where there is no task (the browser, the
+// unix port, the CPython host, a board image without the kernel's task table)
+// every save is written at once.
 //
 // moy_save_file hands over a file's whole text, which the saver publishes
 // (moy_fs_publish: the crash-safe write) where it writes `path`, as it writes
