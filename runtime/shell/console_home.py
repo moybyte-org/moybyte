@@ -1,4 +1,6 @@
 # Map (grep -n a name to jump there):
+#   Everyone                 who the console is for, and all that changes with it (`ws.who`)
+#   Kids                     ...a kids desk's
 #   Home                     the home's verbs: launch, the desk, Projects, the tabs, search
 #   Home.launch_named        run a cart by name and answer its title
 #   Home.go_home             land on this mode's root

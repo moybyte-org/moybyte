@@ -1,7 +1,7 @@
 # Map (grep -n a name to jump there):
 #   ProjectStore                   the open cart's data, builders and commit verbs
 #   ProjectStore.__init__          the cart's fields, read_only among them (Look inside)
-#   ProjectStore._journal          append a durable undo-journal entry
+#   ProjectStore.step              what one save writes, journaled as one undo step
 #   ProjectStore.commit_config     persist the config cards
 #   ProjectStore.commit_manifest   persist edited metadata
 #   ProjectStore.commit_code       persist validated source

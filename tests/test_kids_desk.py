@@ -326,7 +326,7 @@ def test_the_kids_desk_home_is_its_big_tiles_filling_the_home(tmp_path, board):
     ws, drv = _ws(tmp_path, board)
     before = type(ws.launcher)
     ws.toggles.set_kids_desk(True)
-    if board == "p4":
+    if board != "tdeck":
         ws.home.open_library()          # the desk's full-screen home
     ws.home.set_home_tab("apps")
     for _ in range(3):

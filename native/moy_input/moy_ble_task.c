@@ -35,6 +35,7 @@
 #include "py/mpconfig.h"
 
 #include "moy_ble.h"
+#include "moy_platform.h"
 #include "moy_gatt.h"
 #include "moy_scan.h"
 
@@ -50,7 +51,6 @@
 #include <string.h>
 
 #include "esp_heap_caps.h"
-#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "host/ble_hs.h"
@@ -773,7 +773,7 @@ static bool room(void) {
               && !moy_sram_start(6u /* MOY_SRAM_BLE */, moy_sram_free(), "Bluetooth",
                                  "Close an app, or turn off Wi-Fi, and it starts by itself.",
                                  true, &told);
-    s_asked_ms = (uint32_t)(esp_timer_get_time() / 1000);
+    s_asked_ms = (uint32_t)moy_now_ms();
     return !s_waits;
 }
 #else
@@ -783,7 +783,7 @@ static bool room(void) {
 #endif
 
 void moy_ble_frame(moy_hid_t *h) {
-    if (s_waits && (uint32_t)(esp_timer_get_time() / 1000) - s_asked_ms >= START_AGAIN_MS) {
+    if (s_waits && (uint32_t)moy_now_ms() - s_asked_ms >= START_AGAIN_MS) {
         if (!h->enabled || s_up) {
             s_waits = false;
         } else if (room()) {
