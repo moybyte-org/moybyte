@@ -526,6 +526,10 @@ def test_the_cards_init_rests_with_the_bus_given_back():
         assert "host.%s = %s;" % (hook, name) in up
         step = _c_body(sd, "static esp_err_t %s(" % name)
         assert step.index("card_gate(1);") < step.index("sdspi_host_") < step.index("card_gate(0);")
+    # and so does a transfer longer than one command, between its commands
+    io = _c_body(sd, "static int spi_io(")
+    assert io.index("card_gate(0);") < io.index("esp_rom_delay_us(") < io.index("card_gate(1);") \
+        < io.index("sdmmc_read_sectors_dma(")
     unstick = _c_body(sd, "static bool spi_unstick(void *host) {")
     assert unstick.index("card_gate(1);") < unstick.index("unstick()") < unstick.index("card_gate(0);")
 
