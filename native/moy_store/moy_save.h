@@ -48,8 +48,9 @@
 // (MOY_SAVE_STEPS wait already): the caller waits for the cart's jobs, then
 // calls again with `now`, which writes it on the caller's task and answers 0.
 // What became of each, whoever wrote it, waits for moy_save_steps, oldest
-// first, for a caller that asks after each save it hands over (one of no
-// files has no answer): `rc` of its files, the step they stood at before it (`opened`, asked
+// first, for a caller that asks after each save it hands over (a DONE alone
+// has no answer; saves queued behind a walk, MOY_JSAVE_GO, that failed fail
+// with it until its answer is taken): `rc` of its files, the step they stood at before it (`opened`, asked
 // for with MOY_JSAVE_BASE) and its first new entry (`seq`).
 //
 // moy_save_wait blocks until no save of `path` (NULL: of any path) is queued

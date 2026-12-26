@@ -122,18 +122,18 @@ def test_the_drawing_tabs_wait_longer_than_the_typed_ones(tmp_path):
     assert DRAW_TABS == ("paint", "map", "scene", "music")
 
 
-def test_the_long_quiet_period_commits_once(tmp_path):
+def test_the_long_quiet_period_commits_once(tmp_path, monkeypatch):
     """Past the drawing window the commit lands, exactly once -- the debounce
     disarms with it, so a static editor screen does not re-write every frame."""
-    from runtime import moy_carts
+    from runtime import moy_carts, moy_catalogue
     from runtime.editors_sheet import SpriteSheet
     ws = _ws(tmp_path)
     path = _editable(ws)
     _paint_a_pixel(ws, color=14)
 
     writes = []
-    real = moy_carts.save_sprites
-    ws.carts_store.save_sprites = lambda *a: (writes.append(1), real(*a))[1]
+    real = moy_catalogue.save_step
+    monkeypatch.setattr(moy_catalogue, "save_step", lambda *a, **k: (writes.append(1), real(*a, **k))[1])
 
     ws.history.edit_ms = _ticks_ms() - ws.history.draw_debounce_ms - 1
     ws.history.idle_tick()
@@ -323,13 +323,13 @@ def test_a_broken_lua_chunk_commits_and_hard_commits(tmp_path):
 def test_a_clean_tab_writes_nothing_when_the_debounce_fires(tmp_path, monkeypatch):
     """The clean-tab guard is what keeps a stray debounce free: a tab nobody
     touched must not pay a store write for having been looked at."""
-    from runtime import moy_carts
+    from runtime import moy_catalogue
     ws = _ws(tmp_path)
     _editable(ws)
     ws.text.open_paint()
 
     writes = []
-    monkeypatch.setattr(moy_carts, "save_sprites",
+    monkeypatch.setattr(moy_catalogue, "save_step",
                         lambda *a, **k: writes.append(a))
     _go_idle(ws)
 
@@ -451,31 +451,39 @@ def _edit_config(ws):
     return lambda cart: cart["cfg"]["fps"] == 12
 
 
-REFUSED = {"code": (_edit_code, "save_code"), "sprites": (_edit_sprites, "save_sprites"),
-           "flags": (_edit_flags, "save_flags"), "map": (_edit_map, "save_map"),
-           "config": (_edit_config, "save_config")}
+REFUSED = {"code": _edit_code, "sprites": _edit_sprites, "flags": _edit_flags, "map": _edit_map,
+           "config": _edit_config}
 
 
+@pytest.mark.parametrize("how", ["raised", "answered"])
 @pytest.mark.parametrize("what", REFUSED)
-def test_a_commit_the_store_refused_is_tried_again_and_not_every_frame(tmp_path, monkeypatch, what):
+def test_a_commit_the_store_refused_is_tried_again_and_not_every_frame(tmp_path, monkeypatch, what, how):
     """Each try waits twice as long as the one before, a minute at the most,
     the error it left goes with the one that lands, and a key after one that
-    failed has the tab's own wait."""
-    from runtime import moy_carts
+    failed has the tab's own wait. The saver says so as it is asked, or in
+    its answer."""
+    from runtime import moy_carts, moy_catalogue, moy_journal
     now = [1000000]
     hold_ticks(monkeypatch, now)
     ws = _ws(tmp_path)
     path = _editable(ws)
-    edit, verb = REFUSED[what]
-    saved = edit(ws)
+    saved = REFUSED[what](ws)
     h = ws.history
-    real, tries = getattr(ws.carts_store, verb), []
+    tries, groups = [], []
 
     def refused(*a, **k):
         tries.append(now[0])
-        raise OSError(28, "no space")
+        if how == "raised" or what == "code":
+            raise OSError(28, "no space")
+        groups.append((a[1], 0, 0, 28))
 
-    monkeypatch.setattr(ws.carts_store, verb, refused)
+    def answers():
+        out = list(groups)
+        del groups[:]
+        return out
+    m = pytest.MonkeyPatch()
+    m.setattr(*((ws.carts_store, "save_code") if what == "code" else (moy_catalogue, "save_step")), refused)
+    m.setattr(moy_journal, "save_steps", answers)
     h.edit_ms = now[0]
     for _ in range(160):                    # three minutes
         now[0] += 1000
@@ -490,7 +498,7 @@ def test_a_commit_the_store_refused_is_tried_again_and_not_every_frame(tmp_path,
     n = len(tries)
     h.idle_tick()
     assert len(tries) == n + 1
-    monkeypatch.setattr(ws.carts_store, verb, real)
+    m.undo()
     now[0] += 61000
     h.idle_tick()
     assert saved(moy_carts.load(path))

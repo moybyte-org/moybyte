@@ -155,6 +155,8 @@ class HistoryRouter:
         # (fresh cart / reopen) starts a fresh, empty History.
         self._code_hist = None
         self._burst_ed = None               # the editor the open code burst began on
+        self._new = None                    # the newest step, till another (`stepped`)
+        self._going = False                 # ...is on its way to its files
         self._stand = None                  # (cart, its files, the step they stand at) not written
         self._jb = [None, None, -1, None, None]     # _journal_both's: cart, files, journal_gen,
                                                     # step, answer
@@ -491,6 +493,11 @@ class HistoryRouter:
         # asks it at every pass of its row, and each read parses the journal
         jb = self._jb
         g = moy_catalogue.journal_gen()
+        new = self._new
+        if at is None and new is not None and new[0] == h and new[1] == g:
+            for f in new[2]:
+                if files is None or f in files:
+                    return (True, False)
         if not (jb[0] == h and jb[1] == files and jb[2] == g and jb[3] == at):
             try:
                 got = self.store.call(lambda: moy_catalogue.journal_can_both(h, files, at))
@@ -504,6 +511,11 @@ class HistoryRouter:
         if hist is not None and hist.edited():
             r = False
         return (u, r)
+
+    def stepped(self, h, files):
+        """A save put a new step of `files` in the cart `h`'s journal: what
+        `journal_both` answers with no read till the journal moves again."""
+        self._new = (h, moy_catalogue.journal_gen(), files)
 
     def _journal_walk(self, redo):
         ws = self.ws
@@ -559,7 +571,7 @@ class HistoryRouter:
         try:
             moved = None if go else self.store.call(
                 lambda: moy_catalogue.journal_look(h, redo, files, at))
-            if moved is not None and self._in_ram(moved["files"]):
+            if moved is not None and self._in_ram(moved["texts"]):
                 self.reload_files(moved["files"], moved["texts"])
                 self._stand = (h, files, moved["at"])
                 self.edit_ms = _ticks_ms()
@@ -587,35 +599,47 @@ class HistoryRouter:
             s = self._stand
         return None if s is None or s[0] != h or s[1] != files else s[2]
 
-    def settle(self):
+    def settle(self, wait=True):
         """The files a walk took in RAM (`take_step`) written as it left them:
-        before any save, Play or leaving, and at the tab's quiet moment. False
-        when the store refused: they wait on, and no save may go before them."""
+        before any save, Play or leaving, and at the tab's quiet moment. Without
+        `wait` they are the saver's from here on, before every save that
+        follows. False when the store refused: they wait on, and no save may
+        go before them."""
+        p = self.ws.run.project
+        p.saver_look()
         s = self._stand
-        if s is None:
-            return True
-        self.ws.run.project.saver_wait()
-        self._stand = None
-        try:
-            moved = self.store.call(lambda: moy_catalogue.journal_go(s[0], s[1], s[2]))
-            if moved is not None and moved["marked"]:
-                self.store.call(lambda: moy_catalogue.journal_done(s[0]))
-        except Exception as exc:  # noqa: BLE001 -- tried again at the next quiet moment
-            print("Moybyte journal walk failed:", _err_text(exc))
-            if (self.ws.cart or {}).get("h") == s[0]:
-                self._stand = s
-                self.ws.run.project.save_failed = True
-                return False
-        return True
+        if s is not None and not self._going:
+            def said(rc):
+                self._going = False
+                if self._stand is not s:
+                    return
+                if not rc:
+                    self._stand = None
+                elif (self.ws.cart or {}).get("h") == s[0]:
+                    p.refused("Can't write the undone step", rc)
+                else:
+                    self._stand = None
+            self._going = True
+            try:
+                p.saver_go(s[0], s[1], s[2], said)
+            except Exception as exc:  # noqa: BLE001 -- no room for it: the next quiet moment
+                print("Moybyte journal walk failed:", _err_text(exc))
+                said(getattr(exc, "errno", 0) or 5)
+        if wait:
+            p.saver_wait()
+        return self._stand is None or self._going
 
-    def _in_ram(self, files):
-        """Whether `reload_files` can take all of `files` as texts."""
+    def _in_ram(self, texts):
+        """Whether `reload_files` can take all of `texts`, {file: its text or
+        None where it is not there}."""
         mainf = self.ws.cart.get("main", "main.py")
-        for f in files:
+        for f, text in texts.items():
+            if text is None and f in ("blocks.json", mainf):
+                return False
             if not (f in ("blocks.json", "config.json", "sounds.json", "map.moymap")
                     or f in self.ws.run.project.PAINT_FILES
                     or f == mainf and f.endswith(".py")
-                    or f.startswith("scenes/")):
+                    or f == "scenes" or f.startswith(("scenes/", "images/"))):
                 return False
         return True
 
@@ -652,18 +676,26 @@ class HistoryRouter:
                     fresh["blocks"] = json.loads(text)
                     fresh["blocks"]["owed"] = 1     # main.py is made of it again
                 elif f == "config.json":
-                    fresh["cfg"] = json.loads(text)
+                    fresh["cfg"] = json.loads(text) if text is not None else {}
                 elif f == "sounds.json":
-                    fresh["sounds"] = json.loads(text)
+                    fresh["sounds"] = json.loads(text) if text is not None else None
                 elif f == fresh.get("main", "main.py"):
                     fresh["src"] = text
                     fresh["mpy"] = None
+                elif f == "scenes":
+                    fresh["scene_names"] = json.loads(text)
+                elif f.startswith("images/"):
+                    name = f[7:f.rindex(".")]
+                    if text is None:
+                        p.images.pop(name, None)
+                    else:
+                        p.images[name] = text
             for k in ("sprites", "flags", "map"):
                 if k in art:
                     fresh[k] = texts[_ART[k]]
             if "scenes" in art:
                 fresh.pop("scenes", None)
-            if "text" in art and not moy_carts.owed_code(fresh):
+            if fresh.get("main", "main.py") in texts and not moy_carts.owed_code(fresh):
                 self._follow_blocks(fresh)
         elif files is None or "text" in art:
             old = fresh
@@ -699,8 +731,9 @@ class HistoryRouter:
         if "scenes" in art:
             p.scenes = ws.build_scenes()   # a scene undo must reach the live rows (#85)
             for f, text in (texts or {}).items():
-                if f.startswith("scenes/"):
+                if f.startswith("scenes/") and text is not None:
                     p.scenes.put(f[7:f.rindex(".")], text)
+            p.scenes.order(ws.cart.get("scene_names") or ())
         if "sounds" in art:
             ws.build_audio()
         if texts is not None:           # built from: a lean cart holds them no longer
@@ -822,6 +855,8 @@ class HistoryRouter:
             if (_ticks_diff(t, p.owed_ms) >= CODE_REST_MS
                     and (self.edit_ms is None or _ticks_diff(t, self.edit_ms) >= CODE_REST_MS)):
                 p.make_code(CODE_FRAME_MS)
+        if p.world_owed and not p.saver_busy():
+            p.follow_world()
         if self.edit_ms is None:
             return
         app = self.ws.built("editor_app")
@@ -836,7 +871,7 @@ class HistoryRouter:
         if self.pointer_down:
             return                        # mid-stroke: stay armed, commit on release
         self.edit_ms = None
-        self.settle()
+        self.settle(wait=False)
         if ro or self.ws.wm.input_kind() != "menu":
             return                        # nothing to commit, or no Editor holds the keys
         doc = self._theme()
@@ -848,20 +883,25 @@ class HistoryRouter:
             self._autosave_code()         # the compile gate is code's alone
         else:
             self._autosave_tab()
-        ws = self.ws
         if out.save_failed:
-            self._fails += 1
-            self._said = ws.cart_error
-            self.edit_ms = self._again_ms = _ticks_ms()
-        elif self._fails:
+            if self.edit_ms is None:        # the saver's answer has said so already
+                self.retry()
+        elif not p.saver_busy():
+            self.landed()
+
+    def landed(self):
+        """A save is on the store: the wait and the error of those that were not go."""
+        if self._fails:
             self._fails = 0
-            if self._said is not None and ws.cart_error == self._said:
-                ws.cart_error = None
+            if self._said is not None and self.ws.cart_error == self._said:
+                self.ws.cart_error = None
 
     def retry(self):
-        """The saver could not make a save: the tab's next quiet moment tries
-        it again."""
-        self.edit_ms = _ticks_ms()
+        """A save failed: the tab's next quiet moment tries it again, each
+        time after twice the wait (`_window`)."""
+        self._fails += 1
+        self._said = self.ws.cart_error
+        self.edit_ms = self._again_ms = _ticks_ms()
 
     def _window(self, quiet):
         """The wait before a commit: the tab's own, and for one the store

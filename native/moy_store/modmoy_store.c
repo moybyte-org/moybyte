@@ -1283,7 +1283,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_journal_walk_obj, 4, 4, mod_journ
 
 static void look_text(void *ctx, const char *file, const char *text, size_t n) {
     mp_obj_dict_store(*(mp_obj_t *)ctx, mp_obj_new_str(file, strlen(file)),
-                      mp_obj_new_str(text, n));
+                      text == NULL ? mp_const_none : mp_obj_new_str(text, n));
 }
 
 // journal_look(cart, redo, files | None, at | None): None, or what walk says of

@@ -65,8 +65,8 @@ from moy_store import tree_clone, tree_text
 COMMIT_LOG_MS = 500
 # The wait before main.py is tried again where the heap or the store had no room.
 CODE_AGAIN_MS = 5000
-# The saves the store's saver has not answered, of every project, oldest first:
-# (step, History, its token). It is one for all, and so is the numbering.
+# What the store's saver has not answered, of every project, oldest first. It is
+# one for all, and so is the numbering.
 _OUT = []
 _GROUP = [0]
 
@@ -74,6 +74,19 @@ _GROUP = [0]
 def _group():
     _GROUP[0] += 1
     return _GROUP[0]
+
+
+class _Out:
+    """One: `said(opened, seq, rc)` takes its answer; `manifest` where it
+    writes the cart's manifest, whole."""
+
+    def __init__(self, step, group, said, manifest=False):
+        self.p = step.p
+        self.h = step.h
+        self.group = group
+        self.said = said
+        self.manifest = manifest
+        self.walk = False
 
 
 
@@ -115,6 +128,19 @@ class _PmemSaver:
             print("Moybyte pmem save failed:", _err_text(exc))
 
 
+class _Part:
+    """What one editor saves in a step (`_Step.save`)."""
+
+    def __init__(self, what, files, hist, again, at):
+        self.what = what
+        self.files = files
+        self.hist = hist
+        self.again = again
+        self.at = at
+        self.exact = at is not None and hist.exact()
+        self.token = hist.saving() if hist is not None else None
+
+
 class _Step:
     """One save's undo entries, which a press takes back together
     (moy_journal.py, THE STEPS): `ProjectStore.step` makes it. Journaling is
@@ -130,8 +156,9 @@ class _Step:
         self.seq = 0
         self.marked = False
         self.group = 0          # the saver's name for it, once it has a part (`save`)...
-        self.code_of = None     # the program whose main.py this writes
-        self.saves = 0          # ...and how many of those are not written yet
+        self.parts = []         # ...the parts not handed over (`_hand`)...
+        self.saves = 0          # ...and how many of those that are it has not written yet
+        self.refused = False    # the store took one of them not
         cart = self.cart = project.cart
         ws = project.ws
         ok = cart and ws.carts_store is not None and ws.can_manage and not project.read_only
@@ -148,7 +175,7 @@ class _Step:
             return None
 
     def __enter__(self):
-        if self.depth == 0 and not self.p.ws.history.settle():
+        if self.depth == 0 and not self.p.ws.history.settle(wait=False):
             raise OSError("the undone step is not written yet")
         self.depth += 1
         return self
@@ -160,8 +187,12 @@ class _Step:
         if self.depth == 0:
             if self.failed:
                 self.failed = False
+                if isinstance(exc, Exception):
+                    self._hand()
                 return False
-            if self.marked and self.saves:
+            if self.parts:
+                self._hand(done=True)
+            elif self.marked and self.saves:
                 self._call(moy_catalogue.save_step, self.group, (), done=True)
             elif self.marked:
                 self._call(moy_catalogue.journal_done)
@@ -177,19 +208,18 @@ class _Step:
         Answers the step the document stands at in `hist`, the tab's History,
         to give `append` (`History.undone`)."""
         p = self.p
+        self._hand()
         p.saver_wait()
         if hist is not None and p.ws.editor_app.junior:
             hist.clear()        # Junior's edits are none of its own
-        known = p._based
-        if known is None or known[0] != self.h:
-            known = p._based = (self.h, set())
+        known = self._known()
         mark = self.depth > 1 or self.marked or len(files) + len(sounds) > 1
         opened = hist is not None and not hist.knows()
         names = list(files) + list(sounds)
-        if mark or opened or any(n not in known[1] for n in names):
+        if mark or opened or any(n not in known for n in names):
             step = self._call(moy_catalogue.journal_base, files, sounds, mark)
             if step is not None:
-                known[1].update(names)
+                known.update(names)
                 self.marked = self.marked or mark
                 if opened:
                     hist.opened(step)
@@ -198,50 +228,83 @@ class _Step:
         self.exact = at is not None and hist.exact()
         return at
 
-    def save(self, files, hist):
-        """`files`, (name, its text), written with their entries by the store's
-        saver: this returns before they are, and `ProjectStore.saver_look`
-        hears of it. `hist` as `base` takes it."""
+    def _known(self):
+        known = self.p._based
+        if known is None or known[0] != self.h:
+            known = self.p._based = (self.h, set())
+        return known[1]
+
+    def save(self, what, files, hist, again):
+        """`files`, rows of (name, its text or None to remove it, whether it
+        has an entry), written by the store's saver once the step is whole, and
+        `ProjectStore.saver_look` hears of it. `hist` as `base` takes it. One
+        the store refuses is said ("Can't save `what`"), and `again` called,
+        which owes it to its editor (`ProjectStore.owe`)."""
         p = self.p
         if hist is not None and p.ws.editor_app.junior:
             hist.clear()        # Junior's edits are none of its own
+            hist = None
         if hist is not None and hist.strayed():
             p.saver_wait()      # the step it stands at may still be the saver's to say
-        known = p._based
-        if known is None or known[0] != self.h:
-            known = p._based = (self.h, set())
+            if not hist.knows():                # undone before its first save
+                self.base([f[0] for f in files if f[2]], hist)
         at = hist.undone() if hist is not None else None
-        kw = {"at": at, "exact": at is not None and hist.exact(), "walk": self.walk,
-              "note": self.note, "step": self.seq,
-              "mark": self.depth > 1 or self.marked or len(files) > 1,
-              "base": (hist is not None and not hist.knows()
-                       or any(n not in known[1] for n, _ in files))}
+        part = _Part(what, files, hist, again, at)
+        for f in files:
+            p._refused.pop(f[0], None)
+        if at is not None:
+            self._hand()
+        self.parts.append(part)
+        if at is not None:
+            self._hand()
+
+    def _hand(self, done=False):
+        """The parts so far to the saver, one save of all their files; `done`:
+        the step's last."""
+        parts, self.parts = self.parts, []
+        if not parts:
+            return
+        rows = [f for q in parts for f in q.files]
+        names = [f[0] for f in rows if f[2]]
+        known = self._known()
+        mark = self.marked or not done or len(rows) > 1
         if not self.group:
             self.group = _group()
-        self.p.ws.with_sd(lambda: moy_catalogue.save_step(
-            self.h, self.group, [(n, t, True) for n, t in files], **kw))
-        known[1].update([n for n, _ in files])
-        self.marked = kw["mark"]
+        out = _Out(self, self.group, lambda *a: self._saved(parts, *a),
+                   any(f[0] == "manifest.json" for f in rows))
         self.saves += 1
-        _OUT.append((self, hist, hist.saving() if hist is not None else None))
-        p.saver_look()
-
-    def saved(self, hist, token, opened, seq, rc):
-        """What became of a `save`, or of main.py (`code_of`)."""
-        self.saves -= 1
-        if self.code_of is not None:
-            if rc:
-                self.p._code_refused(self.code_of, rc)
+        try:
+            self.p.ws.with_sd(lambda: moy_catalogue.save_step(
+                self.h, self.group, rows, at=parts[0].at, exact=parts[0].exact, walk=self.walk,
+                note=self.note, step=self.seq, mark=mark, done=done and mark,
+                base=(any(q.hist is not None and not q.hist.knows() for q in parts)
+                      or any(n not in known for n in names))))
+        except Exception as exc:  # noqa: BLE001 -- no room to hand it over: refused, as a full card's
+            self._saved(parts, 0, 0, getattr(exc, "errno", 0) or 12)
             return
+        known.update(names)
+        self.marked = mark and not done
+        _OUT.append(out)
+        self.p.saver_look()
+
+    def _saved(self, parts, opened, seq, rc):
+        """What became of `_hand`'s parts."""
+        self.saves -= 1
         if seq and not self.seq:
             self.seq = seq
-        if hist is not None:
-            if opened:
-                hist.opened(opened)
-            hist.took(token, None if rc else self.seq)
-        if rc:
-            self.p._save_refused(rc)
+        for q in parts:
+            if q.hist is not None:
+                if opened:
+                    q.hist.opened(opened)
+                q.hist.took(q.token, None if rc else self.seq)
+            if rc:
+                self.refused = True
+                self.p.refused("Can't save " + q.what, rc)
+                q.again()
+        if not rc:
+            self.p.ws.history.landed()
         if seq:
+            self.p.ws.history.stepped(self.h, [f[0] for q in parts for f in q.files if f[2]])
             self.p.ws.bar_layer.invalidate()    # an UNDO step is there to take (#88)
 
     def _took(self, seq):
@@ -356,8 +419,10 @@ class ProjectStore:
         self.meta_owed = False        # ...nor its title or author
         self._step = None             # the undo step being written (`step`)
         self._based = None            # (cart handle, the files its journal follows)
+        self._refused = {}            # {file: what saves it} the saver could not write (`owe`)
         self._making = None           # main.py on its way: (the program, compile's steps)
         self.owed_ms = 0              # when the blocks it is owed to were saved
+        self.world_owed = False       # a scene was saved since `follow_world`
         self._made_bad = None         # the program none could be made of...
         self.code_bad = None          # ...and why
         self.save_failed = False      # a commit its storage refused (`HistoryRouter.idle_tick`)
@@ -800,24 +865,58 @@ class ProjectStore:
             return
         for group, opened, seq, rc in moy_journal.save_steps():
             for k in range(len(_OUT)):
-                step, hist, token = _OUT[k]
-                if step.group == group:
-                    del _OUT[k]
-                    step.saved(hist, token, opened, seq, rc)
+                if _OUT[k].group == group:
+                    _OUT.pop(k).said(opened, seq, rc)
                     break
 
-    def saver_wait(self):
-        """Until the saver owes this project nothing."""
-        for step, _hist, _token in list(_OUT):
-            if step.p is self:
-                moy_catalogue.save_wait(step.h)
+    def saver_wait(self, manifest=False):
+        """Until the saver owes this project nothing, or with `manifest` no
+        write of the manifest. What the open step holds is handed over first."""
+        s = self._step
+        if s is not None and any(not manifest or f[0] == "manifest.json"
+                                 for q in s.parts for f in q.files):
+            s._hand()
+        for o in list(_OUT):
+            if o.p is self and (o.manifest or not manifest):
+                moy_catalogue.save_wait(o.h)
+                break
         self.saver_look()
 
     def saver_busy(self):
-        for t in _OUT:
-            if t[0].p is self:
+        """Whether a save of this project is on its way."""
+        for o in _OUT:
+            if o.p is self and not o.walk:
                 return True
         return False
+
+    def saver_go(self, h, files, at, said):
+        """The cart `h`'s `files` as the journal's step `at` left them, by the
+        saver: a walk already taken in RAM. `said(rc)` hears of it."""
+        o = _Out(_Step(self), _group(), lambda _o, _s, rc: said(rc))
+        o.h, o.walk = h, True
+        self.ws.with_sd(lambda: moy_catalogue.save_step(h, o.group, (), go=True, at=at, walk=files))
+        _OUT.append(o)
+        self.saver_look()
+
+    def refused(self, what, rc):
+        """The saver could not write: said, and tried again at the tab's next
+        quiet moment."""
+        self.save_failed = True
+        self.ws.cart_error = what + ": " + _err_text(OSError(rc))
+        print("Moybyte save failed:", what, rc)
+        self.ws.history.retry()
+
+    def owe(self, file, fn):
+        """An `again` for a commit no editor knows of: `fn` makes it once more
+        at the next save (`save_again`), unless `file` is saved by then."""
+        def again():
+            self._refused[file] = fn
+        return again
+
+    def save_again(self):
+        owed, self._refused = self._refused, {}
+        for fn in owed.values():
+            fn()
 
     def _code_refused(self, prog, rc):
         """main.py as `prog` makes it could not be written: owed still."""
@@ -825,17 +924,6 @@ class ProjectStore:
         self.owed_ms = _ticks_ms() + CODE_AGAIN_MS
         self.code_bad = _err_text(OSError(rc))
         print("Moybyte main.py save failed:", rc)
-
-    def _save_refused(self, rc):
-        ws = self.ws
-        self.save_failed = True
-        ws.cart_error = "Can't save the blocks: " + _err_text(OSError(rc))
-        print("Moybyte save blocks failed:", rc)
-        be = getattr(ws.built("block_ui"), "blocks_ed", None)
-        if be is not None:
-            be.dirty = True
-        if ws.history.edit_ms is None:
-            ws.history.retry()
 
     def code_owed(self):
         """Whether main.py is not yet what the blocks make, and can be."""
@@ -877,7 +965,16 @@ class ProjectStore:
         """The cart's files whole: main.py what the blocks make, and nothing
         on its way. Before a run, the Code tab, and leaving."""
         self.make_code()
+        self.follow_world()
         self.saver_wait()
+
+    def follow_world(self):
+        """The manifest's world as large as the scenes saved ask of it."""
+        if self.world_owed:
+            self.world_owed = False
+            cart, store = self.cart, self.ws.carts_store
+            self.saver_wait(manifest=True)
+            self.ws.with_sd(lambda: store.follow_blocks(cart, cart.get("src") or ""))
 
     def _make_steps(self, prog):
         import blocks as _blocks_mod
@@ -897,22 +994,22 @@ class ProjectStore:
         out["made"] = made
         text = tree_text(out)
         yield
+        self.saver_wait(manifest=True)
         ws.with_sd(lambda: store.follow_blocks(cart, src))
         yield
-        if not ws.history.settle():
+        if not ws.history.settle(wait=False):
             raise OSError("the undone step is not written yet")
         cart["src"], cart["mpy"] = src, None
         prog["made"] = made
         prog.pop("owed")
         self._made_base = None
         self.code_bad = None
-        s = _Step(self)
-        s.group, s.saves, s.code_of = _group(), 1, prog
         if self._based is not None:
             self._based[1].discard("main.py")       # changed with no entry of its own
-        ws.with_sd(lambda: moy_catalogue.save_step(cart["h"], s.group, (
+        o = _Out(_Step(self), _group(), lambda _o, _s, rc: self._code_refused(prog, rc) if rc else None)
+        ws.with_sd(lambda: moy_catalogue.save_step(cart["h"], o.group, (
             ("main.py", src, False), ("main.mpy", None, False), ("blocks.json", text, False))))
-        _OUT.append((s, None, None))
+        _OUT.append(o)
         self.saver_look()
 
     def open_made_code(self):
@@ -1039,21 +1136,20 @@ class ProjectStore:
         if not ws.can_manage:
             return True                        # writes deferred on device
         meta = self.meta_owed
-        rows = [("config.json", json.dumps(cart["cfg"]))]
+        rows = [("config.json", json.dumps(cart["cfg"]), True)]
         if meta:
-            rows.append(("manifest.json", ""))
+            self.saver_wait(manifest=True)
+            text = ws.with_sd(lambda: ws.carts_store.manifest_meta(
+                cart["path"], title=cart.get("title"), author=cart.get("author")))
+            if text is not None:
+                rows.append(("manifest.json", text, True))
 
-        def save():
-            ws.carts_store.save_config(cart)
-            if meta:
-                ws.carts_store.save_manifest_meta(
-                    cart["path"], title=cart.get("title"), author=cart.get("author"))
-        self.config_owed = True
-        if not self._commit_asset("the settings", rows, save, self._config_hist,
-                                  walk=self.CARDS_FILES):
-            return False
+        def again():
+            self.config_owed = True
+            self.meta_owed = meta
         self.config_owed = self.meta_owed = False
-        return True
+        return self._commit_asset("the settings", rows, self._config_hist, again,
+                                  walk=self.CARDS_FILES)
 
     def set_meta(self, fields):
         """The manifest's title or author, or both, in RAM, owed to its file."""
@@ -1173,64 +1269,65 @@ class ProjectStore:
             print("Moybyte save code failed:", txt)
             return False
 
-    def _commit_asset(self, what, rows, save, hist, clean=None, award=None, walk=None,
-                      sounds=None):
-        """ONE body for the asset commits: what the files held, the store write
-        under the SD wrapper, the editor marked clean, then the undo entries,
-        one step. `rows` are (file, what it becomes; None for removed);
-        `hist` the tab's in-RAM op History, whose place is the step's and
-        whose undos the save follows (moy_journal.py, `at`); `sounds` the
-        recordings (`_Sounds`), which the journal writes and moves itself. A
-        failed save must be VISIBLE on device (no serial in the run loop),
-        hence cart_error, _err_text-guarded so a weird exception's __str__
-        cannot itself escape. Returns True on a persisted commit."""
+    def _commit_asset(self, what, rows, hist, again, award=None, walk=None, sounds=None):
+        """ONE body for the asset commits, a step of Undo: `rows` (`_Step.save`)
+        to the store's saver. `hist` is the tab's in-RAM op History, whose
+        place is the step's and whose undos the save follows (moy_journal.py,
+        `at`); `again` as `_Step.save` takes it; `sounds` the recordings
+        (`_Sounds`), which the journal writes and moves itself, the rows
+        between them now. A failed save must be VISIBLE on device (no serial
+        in the run loop), hence cart_error. False where it is refused by the
+        time this returns."""
         ws = self.ws
         if self.read_only:
             return False
         try:
             with self.step(walk) as st:
-                files = [f for f, _ in rows]
-                at = st.base(files, hist, sounds.names if sounds is not None else ())
-                if sounds is not None:
+                if sounds is not None and sounds.names:
+                    at = st.base([f[0] for f in rows], hist, sounds.names)
                     sounds.write(st, at)
-                ws.with_sd(save)
-                for f, data in rows:
-                    st.append(f, data, at)
-                if sounds is not None:
+                    for f, text, _ in rows:
+                        ws.with_sd(lambda: ws.carts_store.write_text(self.cart, f, text))
+                        st.append(f, text, at)
                     sounds.retire(st, at)
-            if clean is not None:
-                clean.dirty = False
-            if award:
-                ws.ach.award(award)
-            return True
+                else:
+                    st.save(what, rows, hist, again)
         except Exception as exc:  # noqa: BLE001
             txt = _err_text(exc)
             self.save_failed = True
             ws.cart_error = "Can't save " + what + ": " + txt
             print("Moybyte save " + what + " failed:", txt)
+            again()
             return False
+        if award and not st.refused:
+            ws.ach.award(award)
+        return not st.refused
 
     def commit_sprites(self):
         """The Paint tab's document: the sheet, and the sprites' flags where
         one was toggled (they are the sprites' own data)."""
         ws = self.ws
         cart = self.cart
-        if not (self.sheet and cart and cart.get("path") and ws.can_manage):
+        sheet = self.sheet
+        if not (sheet and cart and cart.get("path") and ws.can_manage):
             return
-        hexs = self.sheet.to_hex()
-        rows = [("sprites.moygfx", hexs)]
-        flags = self.flags if self.flags_dirty else None
-        if flags is not None:
-            rows.append(("flags.moyflags", ws.carts_store.flags_to_hex(flags)))
+        cart["sprites"] = sheet.to_hex()
+        rows = [("sprites.moygfx", cart["sprites"], True)]
+        flags = self.flags_dirty and self.flags is not None
+        if flags:
+            rows.append(self._flags_row())
 
-        def save():
-            ws.carts_store.save_sprites(cart, hexs)
-            if flags is not None:
-                ws.carts_store.save_flags(cart, flags)
-        if self._commit_asset("sprites", rows, save, self._paint_history(),
-                              clean=self.sheet, award="first_paint",    # Little Artist
-                              walk=self.PAINT_FILES):
-            self.flags_dirty = False
+        def again():
+            sheet.dirty = True
+            self.flags_dirty = self.flags_dirty or flags
+        sheet.dirty = self.flags_dirty = False
+        self._commit_asset("sprites", rows, self._paint_history(), again,
+                           award="first_paint",             # Little Artist
+                           walk=self.PAINT_FILES)
+
+    def _flags_row(self):
+        text = self.cart["flags"] = self.ws.carts_store.flags_to_hex(self.flags)
+        return ("flags.moyflags", text, True)
 
     def put_flags(self, n, value):
         """Sprite `n`'s flags in RAM, owed to the sheet's commit."""
@@ -1242,79 +1339,100 @@ class ProjectStore:
     def commit_flags(self):
         """Persist the tile flags (SPEC.md 3.5) to the cart's flags file
         (Editor Junior's solid toggles)."""
-        ws = self.ws
         cart = self.cart
-        flags = self.flags
-        if self.read_only or flags is None or not (cart and cart.get("path")):
+        if self.read_only or self.flags is None or not (cart and cart.get("path")):
             return True
-        return self._commit_asset(
-            "sprites' flags", [("flags.moyflags", ws.carts_store.flags_to_hex(flags))],
-            lambda: ws.carts_store.save_flags(cart, flags), None)
+        return self._commit_asset("sprites' flags", [self._flags_row()], None,
+                                  self.owe("flags.moyflags", self.commit_flags))
 
     def commit_map(self):
         """Persist the cart's tilemap to map.moymap (#32). The running cart
         already holds this same TileMap, so a save only persists what it is
         already using."""
-        ws = self.ws
-        if not (self.tilemap and self.cart and self.cart.get("path") and ws.can_manage):
+        tm = self.tilemap
+        if not (tm and self.cart and self.cart.get("path") and self.ws.can_manage):
             return
-        hexs = self.tilemap.to_hex()
-        self._commit_asset("map", [("map.moymap", hexs)],
-                           lambda: ws.carts_store.save_map(self.cart, hexs),
-                           self._map_history(), clean=self.tilemap,
-                           award="first_map")         # Map Maker
+        self.cart["map"] = tm.to_hex()
 
-    def _scene_rows(self, name, text, hist=None):
-        """Scene `name` becoming `text`, with the manifest's list of scenes
-        where that changes (moy_journal.h, "scenes")."""
+        def again():
+            tm.dirty = True
+        tm.dirty = False
+        self._commit_asset("map", [("map.moymap", self.cart["map"], True)], self._map_history(),
+                           again, award="first_map")        # Map Maker
+
+    def _scene_file(self, name):
         store = self.ws.carts_store
-        rows = [(store.SCENES_DIR + "/" + name + store.SCENE_EXT, text)]
-        if ((text is None) == (name in (self.cart.get("scene_names") or ()))
-                or (hist is not None and hist.walked)):
-            rows.append((store.SCENES_DIR, ""))
-        return rows
+        return store.SCENES_DIR + "/" + name + store.SCENE_EXT
 
-    def commit_scene(self, name, text):
+    def _commit_scene_rows(self, name, text, hist, again):
+        """Scene `name` becoming `text`, with the manifest's list of scenes
+        where that changes (moy_journal.h, "scenes"): listed after its file is
+        there, and no longer before it goes."""
+        ws, store, cart = self.ws, self.ws.carts_store, self.cart
+        rows = [(self._scene_file(name), text, True)]
+        names = cart.get("scene_names")
+
+        def refused():
+            cart["scene_names"] = names
+            again()
+        if ((text is None) == (name in (cart.get("scene_names") or ()))
+                or (hist is not None and hist.walked)):
+            self.saver_wait(manifest=True)
+            man, cart["scene_names"] = ws.with_sd(
+                lambda: store.manifest_scene(cart, name, text is not None))
+            if man is not None:
+                rows.insert(0 if text is None else 1, ("manifest.json", man, False))
+            rows.append((store.SCENES_DIR, "", True))
+        scenes = cart.get("scenes")
+        if isinstance(scenes, dict):    # a lean load's cart has none: its folder's
+            if text is None:
+                scenes.pop(name, None)
+            else:
+                scenes[name] = text
+        return self._commit_asset("scene", rows, hist, refused)
+
+    def commit_scene(self, name, text, again=None):
         """Persist one scene to scenes/<name>.moyscene (#85). `text` is the
         compact .moyscene JSON blob (an ordered actor list); the placement
         editor calls this and the surface tests drive it directly. The journal
         `file` is the real relative path, so undo restores into the file the
-        loader reads from. Returns True on a persisted commit."""
+        loader reads from. `again` as `_Step.save` takes it."""
         ws = self.ws
-        if not (self.cart and self.cart.get("path") and ws.can_manage):
+        cart = self.cart
+        if not (cart and cart.get("path") and ws.can_manage) or self.read_only:
             return False
-        hist = self._scene_history()
-        walked = hist is not None and hist.walked
-        if not self._commit_asset(
-                "scene", self._scene_rows(name, text, hist),
-                lambda: ws.carts_store.save_scene(self.cart, name, text), hist):
+        if not self._commit_scene_rows(name, text, self._scene_history(), again or self.owe(
+                self._scene_file(name), lambda: self.commit_scene(name, text))):
             return False
-        if walked:                      # the undo may have taken the scene off the list
-            self.cart["scene_names"] = ws.with_sd(
-                lambda: ws.carts_store.manifest_scenes(self.cart["path"]))
+        self.world_owed = (cart.get("blocks") is not None
+                           and "moybyte.world" in (cart.get("extensions") or ()))
         return True
 
     def drop_scene(self, name):
         """Scene `name` gone from the cart's folder (a level Junior took
-        away). Returns True on a persisted commit."""
+        away). False where it is refused by the time this returns."""
         ws = self.ws
-        if not (self.cart and self.cart.get("path") and ws.can_manage):
+        if not (self.cart and self.cart.get("path") and ws.can_manage) or self.read_only:
             return False
-        return self._commit_asset(
-            "scene", self._scene_rows(name, None),
-            lambda: ws.carts_store.drop_scene(self.cart, name), None)
+        return self._commit_scene_rows(name, None, None, self.owe(
+            self._scene_file(name), lambda: self.drop_scene(name)))
 
     def commit_image(self, name, text):
         """Persist one paint image to images/<name>.moyimg, the run's
         `image(name)` reading it from `images` (Editor Junior's backdrop).
-        `text` is the .moyimg blob. Returns True on a persisted commit."""
+        `text` is the .moyimg blob."""
         ws = self.ws
-        if not (self.cart and self.cart.get("path") and ws.can_manage):
+        cart = self.cart
+        if not (cart and cart.get("path") and ws.can_manage) or self.read_only:
             return False
+        if self.images is None:
+            self.images = {}
+        self.images[name] = text
+        cart["images"] = self.images
         store = ws.carts_store
-        return self._commit_asset(
-            "picture", [(store.IMAGES_DIR + "/" + name + store.IMAGE_EXT, text)],
-            lambda: store.save_image(self.cart, name, text), None)
+        file = store.IMAGES_DIR + "/" + name + store.IMAGE_EXT
+        return self._commit_asset("picture", [(file, text, True)], None, self.owe(
+            file, lambda: self.commit_image(name, text)))
 
     def commit_blocks(self, program, text=None):
         """Persist a block program (its JSON `text` where the caller has it),
@@ -1322,13 +1440,19 @@ class ProjectStore:
         store's saver, and main.py owed from here on (`make_code`)."""
         cart = self.cart
         text = (text or tree_text(program))[:-1] + ', "owed": 1}'
+
+        def again():
+            be = getattr(self.ws.built("block_ui"), "blocks_ed", None)
+            if be is not None:
+                be.dirty = True
         with self.step(self.code_walk(cart.get("main", "main.py"))) as st:
-            st.save([("blocks.json", text)], self._blocks_history())
+            st.save("the blocks", [("blocks.json", text, True)], self._blocks_history(), again)
         prog = tree_clone(program)
         prog["owed"] = 1
         cart["blocks"] = prog
         self.code_bad = None
         self.owed_ms = _ticks_ms()
+        return not st.refused
 
     def commit_sounds(self, me=None):
         """Persist the cart's AudioBank to sounds.json (#50). The MusicEditor
@@ -1343,6 +1467,10 @@ class ProjectStore:
         bank = me.bank
         bank_dict = bank.to_dict()
         sounds = _Sounds(bank, self.sounds_data())
-        self._commit_asset("sounds", [("sounds.json", json.dumps(bank_dict))],
-                           lambda: ws.carts_store.save_sounds(self.cart, bank_dict),
-                           hist, clean=me, sounds=sounds)
+        self.cart["sounds"] = bank_dict
+
+        def again():
+            me.dirty = True
+        me.dirty = False
+        self._commit_asset("sounds", [("sounds.json", tree_text(bank_dict), True)], hist, again,
+                           sounds=sounds)

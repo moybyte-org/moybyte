@@ -1632,7 +1632,10 @@ class BlockEditorUI:
             be._seal_pending()              # the save's place is the edit's, whole
             be.dirty = False                # the saver's word, once it refuses it
             ws.cart_error = None
-            ws.run.project.commit_blocks(prog, be.sealed if be.sealed_is and prog is be.program else None)
+            if not ws.run.project.commit_blocks(
+                    prog, be.sealed if be.sealed_is and prog is be.program else None):
+                self.blk_status = "CAN'T SAVE"
+                return False
             if finish:
                 ws.run.project.finish_code()
                 if ws.run.project.code_bad is not None:

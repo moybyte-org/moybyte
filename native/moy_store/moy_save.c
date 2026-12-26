@@ -67,9 +67,19 @@ typedef struct job {
     moy_jfile_t f[MOY_JSAVE_FILES];
 } job_t;
 static job_t *s_jobs;
-static moy_save_done_t s_done[MOY_SAVE_DONE];
+static moy_save_done_t *s_done;         // MOY_SAVE_DONE, kept from the first job on
 static uint32_t s_ndone, s_njobs;
 static uint32_t s_group, s_step;        // the step the group's last job left open
+// The walk (MOY_JSAVE_GO) that failed, till moy_save_steps says so: a save after
+// it stands on what it did not write, and fails with it.
+static uint32_t s_stuck, s_stuck_cart;  // its group, the cart path's checksum
+static int s_stuck_rc;
+
+static uint32_t cart_sum(const char *cart) {
+    uint32_t chars, crc;
+    moy_fs_stamp(cart, strlen(cart), &chars, &crc);
+    return crc;
+}
 
 static void stat_save(uint32_t at, int rc, int now) {
     uint32_t us = (uint32_t)moy_now_us() - at;
@@ -115,22 +125,31 @@ static void step_run(const job_t *k, moy_save_done_t *out) {
     }
     memset(out, 0, sizeof *out);
     out->group = k->group;
+    if (s_stuck != 0 && s_stuck_cart == cart_sum(k->cart)) {
+        out->rc = s_stuck_rc;
+        return;
+    }
     int gate = moy_vol_gate_enter(k->cart);
     out->rc = gate < 0 ? MOY_ENODEV
               : moy_journal_save(k->cart, k->f, k->n, k->how, &st, &out->opened);
     moy_vol_gate_leave(gate);
     out->seq = st.seq;
+    if (out->rc != 0 && (k->how & MOY_JSAVE_GO)) {
+        s_stuck = k->group;
+        s_stuck_rc = out->rc;
+        s_stuck_cart = cart_sum(k->cart);
+    }
     s_group = k->group;
     s_step = st.step;
 }
 
-// Under s_mu: the newest are kept. One that wrote no file has no answer.
+// Under s_mu: the newest are kept. A DONE alone has no answer.
 static void step_done(const job_t *k, const moy_save_done_t *d) {
-    if (k->n == 0) {
+    if (k->n == 0 && !(k->how & MOY_JSAVE_GO)) {
         return;
     }
     if (s_ndone == MOY_SAVE_DONE) {
-        memmove(s_done, s_done + 1, sizeof s_done - sizeof s_done[0]);
+        memmove(s_done, s_done + 1, (MOY_SAVE_DONE - 1u) * sizeof *s_done);
         s_ndone--;
     }
     s_done[s_ndone++] = *d;
@@ -544,6 +563,9 @@ int moy_save_step(const char *cart, uint32_t group, const moy_jfile_t *files, si
     if (n > MOY_JSAVE_FILES) {
         return MOY_EINVAL;
     }
+    if (s_done == NULL && (s_done = moy_store_keep(MOY_SAVE_DONE * sizeof *s_done)) == NULL) {
+        return MOY_ENOMEM;
+    }
     memcpy(k.f, files, n * sizeof *files);
     if (!now) {
         return queue_job(&k);
@@ -561,8 +583,15 @@ int moy_save_step(const char *cart, uint32_t group, const moy_jfile_t *files, si
 size_t moy_save_steps(moy_save_done_t *out, size_t cap) {
     moy_mutex_lock(&s_mu);
     size_t n = s_ndone < cap ? s_ndone : cap;
-    memcpy(out, s_done, n * sizeof *out);
-    memmove(s_done, s_done + n, (s_ndone - n) * sizeof *out);
+    if (n != 0) {
+        memcpy(out, s_done, n * sizeof *out);
+    }
+    for (size_t i = 0; i < n; i++) {
+        s_stuck = out[i].group == s_stuck ? 0 : s_stuck;
+    }
+    if (s_ndone > n) {
+        memmove(s_done, s_done + n, (s_ndone - n) * sizeof *out);
+    }
     s_ndone -= (uint32_t)n;
     moy_mutex_unlock(&s_mu);
     return n;

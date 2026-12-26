@@ -703,7 +703,7 @@ def test_a_look_tells_the_step_and_writes_nothing(tmp_path):
     assert j.journal_go(path, both, two["at"]) and _reads(path, *both) == ["1", "1"]
     assert j.journal_redo(path) and _reads(path, *both) == ["2", "2"]
     assert j.journal_undo(path) and j.journal_undo(path)
-    assert j.journal_look(path, False, both) is None
+    assert j.journal_look(path, False, both)["texts"] == {"m.txt": None, "n.txt": None}
 
 
 def test_a_program_with_its_keys_in_another_order_is_the_same(tmp_path):

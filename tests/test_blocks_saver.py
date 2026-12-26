@@ -216,7 +216,8 @@ def test_two_carts_share_the_saver(tmp_path, hold):
     first = ws.run.project
     step = first.step(None)
     with step as st:
-        st.save([("blocks.json", json.dumps(dict(ws.cart["blocks"], owed=1)))], None)
+        st.save("the blocks", [("blocks.json", json.dumps(dict(ws.cart["blocks"], owed=1)), True)],
+                None, None)
     from runtime.project_store import ProjectStore
     other = ProjectStore(ws)
     assert first.saver_busy() and not other.saver_busy()
@@ -280,3 +281,31 @@ def test_leaving_junior_has_the_files_whole(tmp_path, tier):
     prog = json.loads((path / "blocks.json").read_text())
     assert "one_more" in prog["vars"] and "owed" not in prog
     assert (path / "main.py").read_text() == blocks.compile_blocks(moy_carts.program_of(prog))
+
+
+def test_a_walk_the_card_refused_holds_back_the_saves_behind_it(tmp_path, hold, monkeypatch):
+    """An undone step's files cannot be written: the edit queued after it is not
+    either, and the next try writes both, the step first."""
+    import os
+    ws = _open(tmp_path, "blocks", "blocks")
+    first = _prog(ws)
+    _saved(ws, "red")
+    ws.run.project.finish_code()
+    before = _disk(ws)
+    ws.history.active_history().clear()
+    assert ws.history.undo() and _prog(ws) == first
+    path = Path(ws.cart["path"]) / "blocks.json"
+    os.rename(path, path.with_name("away"))
+    path.mkdir()                            # no file can be written there
+    assert ws.history.settle(wait=False)
+    prog = _saved(ws, "blue")
+    hold(False)
+    ws.run.project.saver_look()
+    assert ws.run.project.save_failed and ws.block_ui.blocks_ed.dirty
+    path.rmdir()
+    os.rename(path.with_name("away"), path)
+    assert _disk(ws) == before
+    ws.editor_app.save_current()
+    assert moy_carts.program_of(_disk(ws)[0]) == prog
+    ws.history.active_history().clear()
+    assert ws.history.undo() and _prog(ws) == first

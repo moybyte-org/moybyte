@@ -195,16 +195,17 @@ def _moved(text):
     return None if text is None else json.loads(text)
 
 
-def save_step(cart_dir, group, files, base=False, mark=False, done=False, step=0, at=None,
-              walk=None, note=None, exact=False):
+def save_step(cart_dir, group, files, base=False, mark=False, done=False, go=False, step=0,
+              at=None, walk=None, note=None, exact=False):
     """One save of the cart's files, written with its undo entries by the
     store's saver, or now where no task saves (native/moy_store/moy_save.h).
     `files`: (name, its text or None to remove it, whether the journal keeps
     it). `base` and `mark` as `journal_base`, `done` as `journal_done`; `step`,
     `at`, `note` and `exact` as `journal_append`, `walk` its `files`; saves of
-    one `group` are one step. What became of it is `save_steps`'."""
+    one `group` are one step. `go`: the files `walk` as the step `at` left them
+    instead (`journal_go`). What became of it is `save_steps`'."""
     _native.save_step(cart_dir, group, files, (1 if base else 0) | (2 if mark else 0)
-                      | (4 if done else 0), _journal_ts(), step, at, _files(walk),
+                      | (4 if done else 0) | (8 if go else 0), _journal_ts(), step, at, _files(walk),
                       None if note is None else json.dumps(note), exact)
 
 

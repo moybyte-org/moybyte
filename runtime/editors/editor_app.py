@@ -1485,6 +1485,8 @@ class EditorApp:
         if self.theme is not None:
             self.theme.commit()
             return
+        if self.project is not None:
+            self.project.save_again()
         j = self._junior()
         if j is not None and not self.project.read_only:
             with j.step():

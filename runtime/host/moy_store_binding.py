@@ -805,7 +805,7 @@ def binding():
         texts = {}
 
         def text(_ctx, file, t, size):
-            texts[file.decode()] = c.string_at(t, size).decode("utf-8")
+            texts[file.decode()] = c.string_at(t, size).decode("utf-8") if t else None
         said = _moved(lib, lib.moy_journal_look(_path(cart), 1 if redo else 0, arr, n,
                                                  -1 if at is None else int(at),
                                                  _JTEXT(text), None, c.byref(buf)), buf)

@@ -364,22 +364,31 @@ def test_a_new_level_cut_before_its_map_is_taken_back_whole(tmp_path):
     the map: the cart loads as it was before the save."""
     ws = _open(tmp_path, "blocks", "scene")
     was = _holds(ws)
-    p, path = ws.run.project, _cart(ws)["path"]
-
-    def cut(*a, **k):
-        raise KeyboardInterrupt
+    p, h = ws.run.project, _cart(ws)["h"]
     p.tilemap.mset(1, 1, 7)
-    ws.carts_store = type("S", (), {"__getattr__": lambda s, k: cut if k == "save_map"
-                                    else getattr(moy_carts, k)})()
-    with pytest.raises(KeyboardInterrupt):
-        with p.step():
-            assert p.commit_scene("new", "[]")
-            p.commit_map()
-    assert "new" in json.loads((Path(path) / "manifest.json").read_text())["moybyte"]["assets"]["scenes"]
+    man, _ = moy_carts.manifest_scene(ws.cart, "new", True)
+    names = ("scenes/new.moyscene", "scenes", "map.moymap")
+    moy_catalogue.journal_base(h, names, (), True)
+    moy_catalogue.save_step(h, 1 << 20, (("scenes/new.moyscene", "[]", True), ("manifest.json", man, False),
+                                         ("scenes", "", True)), mark=False)
+    assert "new" in moy_carts.load(_cart(ws)["path"])["scene_names"]
     ws = _boot(tmp_path)
     ws.open_in_editor(_cart(ws))
     assert _holds(ws) == was
     assert not moy_catalogue.journal_can_both(_cart(ws)["h"])[0]
+
+
+def test_a_step_that_ends_before_it_is_whole_writes_nothing(tmp_path):
+    """Its files go to the saver as one save, once each editor has given its own."""
+    ws = _open(tmp_path, "blocks", "scene")
+    was, p = _holds(ws), ws.run.project
+    with pytest.raises(KeyboardInterrupt):
+        with p.step():
+            assert p.commit_scene("new", "[]")
+            raise KeyboardInterrupt
+    ws = _boot(tmp_path)
+    ws.open_in_editor(_cart(ws))
+    assert _holds(ws) == was
 
 
 def test_an_edit_over_an_undone_step_ends_redo_at_once(tmp_path):
@@ -626,9 +635,13 @@ def test_a_refused_write_of_an_undone_step_waits(tmp_path, monkeypatch):
     assert ws.history.undo()
     from runtime import moy_catalogue
     with monkeypatch.context() as m:
-        def refuse(*a):
-            raise OSError("card gone")
-        m.setattr(moy_catalogue, "journal_go", refuse)
+        real = moy_catalogue.save_step
+
+        def refuse(h, group, files, go=False, **k):
+            if go:
+                raise OSError("card gone")
+            real(h, group, files, **k)
+        m.setattr(moy_catalogue, "save_step", refuse)
         _block("green")(ws)
         _idle(ws)
         assert _holds(ws) == files[2] and ws.run.project.save_failed
@@ -639,3 +652,49 @@ def test_a_refused_write_of_an_undone_step_waits(tmp_path, monkeypatch):
     assert ws.history.undo()
     _idle(ws)
     assert _holds(ws) == files[1]
+
+
+def test_a_level_and_a_picture_are_undone_with_no_file_written(tmp_path, monkeypatch):
+    """Editor Junior's Undo of a new level, of one taken away and of the
+    backdrop is taken in RAM, each redone too, and its files follow."""
+    from tests.test_kids_desk import DT, _ws as _junior_ws
+    ws, drv = _junior_ws(tmp_path, "tdeck")
+    ws.home.new_kind("junior")
+    for _ in range(6):
+        drv.frame(DT)
+    j, p = ws.junior_layer.junior, ws.run.project
+    path = Path(ws.cart["path"])
+
+    def shown():
+        return (list(p.scenes.names), [p.scenes.raw(n) for n in p.scenes.names],
+                bytes(p.tilemap.cells), (p.images or {}).get("backdrop"), list(ws.cart["scene_names"]))
+
+    def on_disk():
+        cart = moy_carts.load(str(path))
+        return (cart["scene_names"], [cart["scenes"][n] for n in cart["scene_names"]],
+                (cart["images"] or {}).get("backdrop"))
+    was = [shown()]
+    for edit in (lambda: j.did(j.mapview().add_level()), lambda: j.did(j.mapview().add_level()),
+                 lambda: j.did(j.mapview().drop_level()),
+                 lambda: p.commit_image("backdrop", json.dumps({"format": "moyimg", "w": 1, "h": 1}))):
+        edit()
+        drv.frame(DT)
+        was.append(shown())
+    assert len(set(map(repr, was[:3]))) == 3
+    ws.history.settle()
+
+    def no(*a, **k):
+        raise AssertionError("written in the press")
+    with monkeypatch.context() as m:
+        for name in ("journal_undo", "journal_redo", "journal_go"):
+            m.setattr(moy_catalogue, name, no)
+        for k in range(len(was) - 2, -1, -1):
+            assert j.undo()
+            assert shown() == was[k], k
+        for k in range(1, len(was)):
+            assert j.undo(True)
+            assert shown() == was[k], k
+        assert j.undo() and j.undo()
+    ws.history.settle()
+    names, texts, _cells, pic, _ = was[2]
+    assert on_disk() == (names, texts, pic) and shown() == was[2]
