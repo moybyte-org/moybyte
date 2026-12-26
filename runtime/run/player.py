@@ -495,6 +495,8 @@ class Player(PlayerDiag):
         self._ui_close = face.close
         self._ui_still = face.still
         self._ui_unchanged = face.unchanged
+        self._ui_rests = face.at_rest
+        self._ui_rest = face.rest
         self._take_pad = face.take_pad
         self._resume_from_front = pace.resume_from_front
         self._front_again = pace.front_again
@@ -2448,6 +2450,9 @@ class Player(PlayerDiag):
         # compares -- there is no clock and no probe here.
         if self._app_layout is not None and self._layout_moved():
             self._app_layout(*self._app_wh)
+        elif render and self._ui_rests():
+            self._ui_unchanged()        # its canvas holds the page: the tick alone
+            render = False
         # A match's tick is decided before anything draws: a frame
         # that did not simulate draws nothing (frame_plan).
         np = self.netplay
@@ -2567,6 +2572,7 @@ class Player(PlayerDiag):
         # HEALING frame pays one small settings write, and charging that
         # to the cart's render slice would put a flash hitch in DRAWBRK
         # under the cart's name.
+        self._ui_rest(render)
         if render and self._app_id is not None:
             self._app_drawn = True
             ws.app_guard.frame()

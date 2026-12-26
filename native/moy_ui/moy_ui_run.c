@@ -175,6 +175,7 @@ static size_t s_paste_n;
 static int32_t s_rep, s_keyrep;            // moy_ui_run_steps', likewise
 static int s_taken;                        // moy_ui_run_keys_taken's, likewise
 static int32_t s_pad;                      // moy_ui_run_pad's, likewise
+static int s_moved;                        // moy_ui_run_moved's: the next frame takes it
 static int s_acts;                         // the frame begun last took input that acts after its pass
 static int s_own;                          // moy_ui_run_own's, likewise: 1 its pass is owed
 static int32_t s_own_in[3];
@@ -293,6 +294,7 @@ static moy_ui_ctx_t *run_ctx(const void *target) {
                 }
             }
         }
+        s_moved = 0;
         s_acts = moy_ui_api_begin(s_ctx, in, surf, flags, face_fs(run_face())) == 0;
         if (s_paste_n > 0) {
             moy_ui_api_paste(s_ctx, s_paste, s_paste_n);
@@ -365,6 +367,15 @@ static moy_ui_ctx_t *run_ctx_now(void) {
 int moy_ui_run_owes(void) {
     moy_ui_ctx_t *c = run_ctx_now();
     return c != NULL && (s_acts || moy_ui_api_owes(c));
+}
+
+void moy_ui_run_moved(void) {
+    s_moved = 1;
+}
+
+int moy_ui_run_due(void) {
+    moy_ui_ctx_t *c = run_ctx_now();
+    return c == NULL || s_moved || s_acts || moy_ui_api_owes(c) || moy_ui_api_moving(c);
 }
 
 const char *moy_ui_run_page_title(void) {

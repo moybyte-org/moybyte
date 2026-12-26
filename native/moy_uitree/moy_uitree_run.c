@@ -94,7 +94,10 @@ static int frame_on_run(void *ud, moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_u
 int uit_run_frame(uit_t *e, void *target, int flags)
 {
     run_frame_t a = {e, flags, -1};
-    return moy_ui_run_with(target, frame_on_run, &a);
+    int r = moy_ui_run_with(target, frame_on_run, &a);
+    if (r > 0 && (r & 1 << 16))
+        moy_ui_run_moved();         // its band named another node's keys
+    return r;
 }
 
 static struct uit_page *page_of(uit_t *e)
@@ -209,6 +212,11 @@ void uit_run_over(const uit_t *e, void *target)
     for (int y = y0; x1 > x0 && y < y1; y++)
         memcpy(t->pix + (size_t)y * t->w + x0, p->c.pix + (size_t)(y - p->y) * p->c.w + (x0 - p->x),
                (size_t)(x1 - x0) * sizeof *t->pix);
+}
+
+void uit_run_moved(void)
+{
+    moy_ui_run_moved();
 }
 
 void uit_run_keys_taken(void)

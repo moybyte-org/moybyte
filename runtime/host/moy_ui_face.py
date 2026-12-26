@@ -432,6 +432,7 @@ SIGS = (
     ("moy_ui_run_steps", [c.c_int32, c.c_int32], None),
     ("moy_ui_run_pad", [c.c_int32], None),
     ("moy_ui_run_typing", [], c.c_int),
+    ("moy_ui_run_due", [], c.c_int),
     ("moy_ui_run_typed", [c.c_void_p], c.c_int),
     ("moy_ui_run_reveal", [c.c_int], None),
     ("moy_ui_run_glass_key", [c.c_int], None),
@@ -886,6 +887,9 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
     def api_run_typing():
         return bool(lib.moy_ui_run_typing())
     m.api_run_typing = api_run_typing
+    def api_run_due():
+        return bool(lib.moy_ui_run_due())
+    m.api_run_due = api_run_due
     def api_run_typed():
         out_w = (c.c_int32 * 2)()
         if not lib.moy_ui_run_typed(out_w):

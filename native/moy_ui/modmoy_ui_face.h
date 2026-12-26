@@ -654,6 +654,11 @@ static mp_obj_t ui_api_run_typing(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(ui_api_run_typing_obj, ui_api_run_typing);
 
+static mp_obj_t ui_api_run_due(void) {
+    return mp_obj_new_bool(moy_ui_run_due());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(ui_api_run_due_obj, ui_api_run_due);
+
 static mp_obj_t ui_api_run_typed(void) {
     int32_t out[2];
     if (!moy_ui_run_typed(out)) {
@@ -1079,6 +1084,7 @@ static MP_DEFINE_CONST_FUN_OBJ_1(ui_api_lost_obj, ui_api_lost);
     { MP_ROM_QSTR(MP_QSTR_api_run_steps), MP_ROM_PTR(&ui_api_run_steps_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_pad), MP_ROM_PTR(&ui_api_run_pad_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_typing), MP_ROM_PTR(&ui_api_run_typing_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_api_run_due), MP_ROM_PTR(&ui_api_run_due_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_typed), MP_ROM_PTR(&ui_api_run_typed_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_reveal), MP_ROM_PTR(&ui_api_run_reveal_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_api_run_glass_key), MP_ROM_PTR(&ui_api_run_glass_key_obj) }, \

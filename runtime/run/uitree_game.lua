@@ -104,7 +104,7 @@ function drive._draw()
   if top() then BACK.over() end
 end
 
-_draw, _layout = nil, nil               -- the layer's, an app's
+_draw, _update, _layout = nil, nil, nil -- the layer's, an app's
 setmetatable(_G, {
   __index = drive,
   __newindex = function(t, k, v)

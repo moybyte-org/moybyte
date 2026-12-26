@@ -30,6 +30,9 @@ from ui_draw import (ui_owes as _ui_owes, ui_moving as _ui_moving, UI_IN_LEN as 
 # The words of `ui_face` (native/moy_ui/moy_ui_run.h's MOYCORE_UI_FACE_*).
 _FACE_WINDOW, _FACE_DESK, _FACE_LOOK, _FACE_TAP, _FACE_FS_SHIFT = 1, 2, 4, 8, 8
 
+_run_due = _ui_draw._C.api_run_due      # whether the Lua run's page has a frame to draw
+_UITREE_EXT = "moybyte.uitree"
+
 _UI_MASKS = [0, 0]                      # reused: the frame's button masks
 _P_LIVE = 1                             # moy_ui_api.h's MOY_UI_P_LIVE: a pointer over the page
 _P_DOWN = 2 | 4                         # moy_input.h's MOY_INPUT_P_HELD | MOY_INPUT_P_CLICK
@@ -55,6 +58,8 @@ class AppFace:
         self.pl = pl
         self.on_change = False       # an app on the verbs: drawn on change (animates())
         self._masks = None            # ws.input.button_masks, bound for an app's run
+        self.rests = False          # a Lua app on the UI tree, whose page says what it owes (`rest`)
+        self._title = ""            # ...and the page its last frame named
         self._owe = 0                 # drawn frames it still owes after the last change
         # An app on the verbs draws through its app host (`begin`):
         # whether its pass is drawing now, whether a clear broke its floor,
@@ -89,7 +94,7 @@ class AppFace:
         self._masks = None
         self._cls = None
         self._bg = None
-        self.on_change = False
+        self.on_change = self.rests = False
         self._pass = False
         self._drew = False
 
@@ -112,6 +117,8 @@ class AppFace:
         self.on_change = (pl._app_id is not None and not pl.script
                           and cart.get("animates") is not True
                           and "audio" not in (cart.get("permissions") or ()))
+        self.rests = (self.on_change and cart.get("runtime") == "lua"
+                      and _UITREE_EXT in (cart.get("extensions") or ()))
         self._owe = 2
         self._drew = False
         self._bg_on = False
@@ -268,12 +275,7 @@ class AppFace:
         fed = pl.focus_editor
         deaf = pl.deaf or pl.detached
         if render:
-            saw = self._saw
-            saw[0] = st[0]
-            saw[1] = st[1]
-            saw[2] = st[2]
-            saw[3] = 1 if deaf else 0
-            saw[4] = ws.look.look_gen
+            self._note_saw(st, deaf)
         if deaf:
             a[0] = a[1] = a[5] = a[6] = 0   # the keys are another window's
             a[_UI_IN_REP] = a[_UI_IN_KEYREP] = 0
@@ -364,11 +366,12 @@ class AppFace:
         nothing (`unchanged`)."""
         pl = self.pl
         ui = pl.ui
-        if (not self.on_change or not self._drew or ui is None or pl.lua is not None
-                or pl.netplay is not None):
+        if (not self.on_change or not self._drew or pl.netplay is not None
+                or (ui is None and not self.rests)):
             return False
+        cv = pl.run.canvas if ui is None else ui[2]
         ws = pl.ws
-        if (ws.frame_state.dirty or self._over[2] or not self.holds(ui[2])
+        if (ws.frame_state.dirty or self._over[2] or not self.holds(cv)
                 or self.animates()):
             return False
         deaf = pl.deaf or pl.detached
@@ -382,9 +385,46 @@ class AppFace:
                 or saw[3] != (1 if deaf else 0) or saw[4] != ws.look.look_gen):
             return False
         if ((st[0] != saw[0] or st[1] != saw[1])
-                and not _ui_draw._C.api_hover_same(ui[0], st[0], st[1], st[2] & _P_LIVE)):
+                and (ui is None or not _ui_draw._C.api_hover_same(ui[0], st[0], st[1], st[2] & _P_LIVE))):
             return False                # a hover that moved what it marks
         return not (pl._app_layout is not None and pl._layout_moved(False))
+
+    def _note_saw(self, st, deaf):
+        saw = self._saw
+        saw[0] = st[0]
+        saw[1] = st[1]
+        saw[2] = st[2]
+        saw[3] = 1 if deaf else 0
+        saw[4] = self.pl.ws.look.look_gen
+
+    def at_rest(self):
+        """`still`, for a Lua app on the UI tree (`rests`): its tick runs, its page is not drawn."""
+        return self.rests and self.still()
+
+    def rest(self, drew):
+        """After a tick of a Lua app on the UI tree (`rests`): what it owes. One that drew as a
+        Python app's frame does (`begin`); one that drew nothing asks for a frame where what it
+        ran moved the page."""
+        if not self.rests:
+            return
+        pl = self.pl
+        ws = pl.ws
+        due = _run_due()
+        st = _pointer_state(ws.input, _UI_POINTER)
+        if not drew:
+            if due or st[2] != self._saw[2]:    # (a pointer gone takes its mark along)
+                self.owe()
+            return
+        self._drew = True
+        self._note_saw(st, pl.deaf or pl.detached)
+        if due or self._input_active(ws.input):
+            self._owe = 2
+        elif self._owe:
+            self._owe -= 1
+        title = _ui_draw.page_title(_ui_draw.RUN_UI)
+        if title != self._title:
+            self._title = title         # the bar names the page a frame after it
+            self.owe()
 
     def unchanged(self):
         """This painted frame changed nothing of the run's canvas (`still`):
@@ -392,7 +432,7 @@ class AppFace:
         window's composite reads as nothing to copy but what the buffer it
         paints lags."""
         ch = self.change
-        cv = self.pl.ui[2]
+        cv = self.pl.run.canvas
         ch[0] = ch[1] = ch[2] = ch[3] = ch[4] = ch[5] = 0
         ch[6] = cv.w
         ch[7] = cv.h

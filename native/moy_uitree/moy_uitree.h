@@ -496,6 +496,8 @@ int uit_run_backed(void);
 // The front's canvas took this tick's keys (its keys= while it holds focus):
 // the run's next frame sees none of them (moy_ui_run_keys_taken).
 void uit_run_keys_taken(void);
+// What the page shows moved since its last frame drew: the run owes a frame.
+void uit_run_moved(void);
 // Whether the frame drawn last is what a frame now would draw, so a host
 // may leave its pixels and skip uit_frame: the same build, no state's
 // version and no draft moved, the same focus, no event, trace line or

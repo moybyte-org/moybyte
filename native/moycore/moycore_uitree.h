@@ -1014,6 +1014,13 @@ static int l_uit_keys_taken(lua_State *L)
     return 0;
 }
 
+static int l_uit_moved(lua_State *L)
+{
+    (void)moycore_uit(L);
+    uit_run_moved();
+    return 0;
+}
+
 static int l_uit_next(lua_State *L)
 {
     uit_t *e = moycore_uit(L);
@@ -1289,7 +1296,7 @@ static void moycore_uitree_open(lua_State *L)
         {"frame", l_uit_frame}, {"page", l_uit_page}, {"pausing", l_uit_pausing}, {"keep", l_uit_keep},
         {"over", l_uit_over}, {"skin", l_uit_skin}, {"seats", l_uit_seats}, {"tell", l_uit_tell}, {"step", l_uit_step},
 #endif
-        {"set_app", l_uit_set_app}, {"backed", l_uit_backed}, {"keys_taken", l_uit_keys_taken}, {"on_draw", l_uit_on_draw}, {"next", l_uit_next}, {"trace_next", l_uit_trace_next},
+        {"set_app", l_uit_set_app}, {"backed", l_uit_backed}, {"keys_taken", l_uit_keys_taken}, {"moved", l_uit_moved}, {"on_draw", l_uit_on_draw}, {"next", l_uit_next}, {"trace_next", l_uit_trace_next},
         {"can", l_uit_can}, {"live", l_uit_live}, {"set_placed", l_uit_set_placed},
         {"panes_set", l_uit_panes_set}, {"pane_ask", l_uit_pane_ask}, {"panes", l_uit_panes}, {"letter", l_uit_letter}, {"dialog", l_uit_dialog},
         {"unfocused", l_uit_unfocused}, {"editing", l_uit_editing}, {"back_dialog", l_uit_back_dialog},

@@ -90,6 +90,7 @@
       {"api": "run_steps", "c": "moy_ui_run_steps"},
       {"api": "run_pad", "c": "moy_ui_run_pad"},
       {"api": "run_typing", "c": "moy_ui_run_typing", "ret": "bool"},
+      {"api": "run_due", "c": "moy_ui_run_due", "ret": "bool"},
       {"api": "run_typed", "c": "moy_ui_run_typed", "out": {"out": 2}, "ret": "if"},
       {"api": "run_reveal", "c": "moy_ui_run_reveal", "flag": ["on"]},
       {"api": "run_glass_key", "c": "moy_ui_run_glass_key"},

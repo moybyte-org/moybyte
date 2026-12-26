@@ -4172,6 +4172,9 @@ class Workstation:
             # off-screen); an app's idle step asks for the frame that shows
             # what it made, through its own damage.
             self._quiet_frames += 1
+            if (player.face.rests and player.cart_error is None and not self.pause.open
+                    and self.wm.stack.has("desktop") and not procs.front_minimised()):
+                player.tick(dt, render=False)   # its messages and timers, whose change asks for a frame
             if self.still_work:
                 self._still_step()
                 return
