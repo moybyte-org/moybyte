@@ -2043,7 +2043,7 @@ end
 local function now_ms()
   if GAME_CLOCK then return GAME_CLOCK() end
   local t = type(time) == "function" and time() or nil
-  if type(t) == "number" then return math.floor(t * 1000) end
+  if type(t) == "number" then return math.floor(t) end
   return frame_no * 1000 // 30
 end
 
@@ -2096,7 +2096,7 @@ end
 -- the clock a work's step is timed on, in ms
 local function clock_ms()
   local t = type(time) == "function" and time() or nil
-  return type(t) == "number" and t * 1000 or 0
+  return type(t) == "number" and t or 0
 end
 
 -- each live work whose due= holds: one step, as a handler; one trace line when a run of
