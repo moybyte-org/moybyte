@@ -1,0 +1,6 @@
+# An ESP32-P4 of revision v3.x (native/p4/v3.md), after a board's own
+# sdkconfig.board, which names v1.x.
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=
+CONFIG_ESP32P4_REV_MIN_100=
+# v3.1 and later, ESP-IDF's default: v3.0 has faults v3.1 fixed (the errata).
+CONFIG_ESP32P4_REV_MIN_301=y

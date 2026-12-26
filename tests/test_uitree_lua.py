@@ -8,6 +8,7 @@
 - The checker (tools/uitree_lua_check.py): one failing case per error code a
   Lua app can raise, each reported at its file and line.
 """
+import time
 import json
 import os
 import shutil
@@ -485,6 +486,89 @@ def test_tabs_cards_and_a_rows_group_draw_and_a_filter_is_refused_on_the_c_engin
     assert err and "error[E00] main.lua:8:" in err and "filter" in err, err
 
 
+# A page under tabs, by what stands first under them, and where its red bar
+# (`BAR`, 20 tall) lies: first there by itself, else under one row of the page.
+BAR = 'ui.canvas("bar", { h = 20, draw = function(x, y, w, h) rect(x, y, w, h, 8) end })'
+UNDER_TABS = {
+    "nothing": "",
+    "label": 'ui.label("Words")',
+    "info": 'ui.info("Battery", { value = "80%" })',
+    "button": 'ui.button("go")',
+    "canvas": 'ui.canvas("top", { h = 20, draw = function(x, y, w, h) rect(x, y, w, h, 11) end })',
+    "rows": 'ui.rows("one", { cur = "cur" }, function() ui.link("pick", { label = "{.name}" }) end)',
+    "a case": 'ui.switch("tab", { a = function() ui.rows("one", { cur = "cur" }, function() '
+              'ui.link("pick", { label = "{.name}" }) end) end, b = function() ui.label("B") end })',
+}
+
+
+@pytest.mark.parametrize("size", ["320", "1024"])
+def test_what_stands_under_the_tabs_is_a_row_of_the_page(tmp_path, size):
+    """The first node under a page's tabs stands on its own row, right under
+    them, the next one under it: a list's first row over its second, alone or
+    in a switch's case. Only what has no height of its own takes the rest.
+
+    Where tabs hand the rest to whatever comes next, both checks at the end
+    fail: the bar by itself fills the page (`tall` has two heights), and the
+    bar after any other node lies on it, no lower than alone (`tops`)."""
+    from runtime import host_app
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    for i, first in enumerate(UNDER_TABS.values()):
+        _cart(carts, "Under %d" % i, """ui.app("Under", { icon = "calc" })
+local s = ui.state { tab = ui.enum("a", "b", { init = "a" }), cur = ui.row_of("one"),
+  one = ui.model { key = "id", id = "", name = "" } }
+ui.labels("TABS", { a = "A", b = "B" })
+ui.action("go", "Go", function() end)
+ui.action("pick", "Pick", function(row) end, { takes = "row" })
+ui.hook("opened", function() s.one:set({ { id = "r", name = "Row" } }) end)
+ui.page("p", function()
+  ui.tabs("tab", { labels = "TABS" })
+  %s
+  %s
+end)
+""" % (first, BAR))
+    ws, drv, frame, open_cart = _console(carts, size)
+    tops, tall = {}, set()
+    for i, name in enumerate(UNDER_TABS):
+        open_cart(ws, "Under %d" % i)
+        for _ in range(4):
+            frame()
+        assert ws.run.player.cart_error is None, (name, ws.run.player.cart_error)
+        w, h = ws.sys_canvas.w, ws.sys_canvas.h
+        rgb, x = bytes(drv.rgb888()), w // 2
+        red = [y for y in range(h) if rgb[(y * w + x) * 3:][:3] == b"\xff\x00\x4d"]
+        assert red and len(red) == red[-1] - red[0] + 1, (name, red)
+        tops[name] = red[0]
+        tall.add(len(red))
+        ws.spine.exit_to_caller()
+    alone = tops.pop("nothing")
+    assert len(tall) == 1 and alone < h // 3, (alone, tall)
+    assert all(16 <= top - alone <= 28 for top in tops.values()), (alone, tops)
+
+
+def test_a_lua_ui_app_opens_after_the_mark(tmp_path):
+    """An app of the tree on the boards' model: what its first run makes and
+    keeps (the run's ui context) is a listed late site (moy_kmem_late.h),
+    which stops the process otherwise."""
+    import test_frame_alloc
+    import uitree_lua_freeze as freeze
+
+    def stage(dest):
+        freeze.main(["freeze", str(dest / "stage")])
+        shutil.copytree(os.path.join(FIX, "counter.moy"), str(dest / "carts" / "counter.moy"))
+    got, _out = test_frame_alloc._run(tmp_path, "ui_app", """
+def ui_app(loop):
+    ws = loop.ws
+    for _ in range(40):
+        loop.step()
+    ws.open([c for c in ws.carts.all if c["path"].endswith("counter.moy")][0])
+    for _ in range(20):
+        loop.step()
+    print("RESULT " + json.dumps({"screen": ws.screen, "error": ws.cart_error}))
+""", stage=stage)
+    assert got == {"screen": "desktop", "error": None}
+
+
 def test_a_canvas_draws_with_the_carts_verbs_inside_the_frame(tmp_path):
     """A canvas's draw runs inside the C engine's frame at the canvas's rect
     and draws with the cart's own verbs; a draw that writes state stops the
@@ -621,6 +705,56 @@ def test_a_canvas_pointer_hands_down_drag_and_up_in_its_own_coordinates(tmp_path
     assert acts == ["action feel from pointer down on canvas 'pad'", "action feel from pointer drag on canvas 'pad'",
                     "action feel from pointer up on canvas 'pad'"], lines
     assert any("down:touch drag:touch up:touch" in l for l in lines), lines
+
+
+def test_a_canvas_scrolled_out_of_its_cell_takes_no_press_there(tmp_path):
+    """A canvas its cell scrolls half out takes a press where it shows alone,
+    in its own coordinates: over its cell the bar's button takes it."""
+    from runtime import host_app
+    from runtime.host import moy_log
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    _cart(carts, "Cut", 'ui.app("Cut", { icon = "calc" })\n'
+          'local s = ui.state { got = "" }\n'
+          'ui.action("feel", "Feel", function(ev) s.got = ev.kind .. ev.y end, { takes = "pointer" })\n'
+          'ui.action("bar", "Bar", function() s.got = "bar" end)\n'
+          'ui.action("foot", "Foot", function() end)\n'
+          'ui.action("go", "Go", function() ui.focus("foot") end, { keys = { "g" } })\n'
+          'ui.page("p", function()\n'
+          '  ui.split({ dir = "col", sizes = { 40, "1*" }, gap = 0, pad = 0 }, function()\n'
+          '    ui.button("bar")\n'
+          '    ui.group("", function()\n'
+          '      ui.canvas("pad", { h = 400, pointer = "feel", draw = function(x, y, w, h) rect(x, y, w, h, 8) end })\n'
+          '      ui.button("foot")\n'
+          '    end)\n'
+          '  end)\n'
+          'end)\n')
+    ws, drv, frame, open_cart = _console(carts)
+    open_cart(ws, "Cut")
+    for _ in range(4):
+        frame()
+    drv.type_char(ord("g"))
+    for _ in range(4):
+        frame()
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    w, h = ws.sys_canvas.w, ws.sys_canvas.h
+    rgb = bytes(drv.rgb888())
+    red = [y for y in range(h) if rgb[(y * w + w // 2) * 3] > 200 and rgb[(y * w + w // 2) * 3 + 2] < 120]
+
+    seq = moy_log.next()
+
+    def tap(y):
+        drv.touch(w // 2, y)
+        frame()
+        drv.touch_up()
+        frame()
+        frame()
+    tap(red[0] + 10)
+    tap(red[0] - 20)
+    lines = [r[4].split("[trace] ", 1)[1] for r in moy_log.read(seq, 4000) if "[trace] " in r[4]]
+    acts = [" ".join(l.split()[1:3]) for l in lines if l.split()[1:2] == ["action"]]
+    assert acts == ["action feel", "action feel", "action bar"], lines
+    assert any("down%d" % (400 - (red[-1] - red[0] + 1) + 10) in l for l in lines), lines
 
 
 def test_while_a_popover_is_open_only_a_canvas_in_it_takes_a_press(tmp_path):
@@ -800,6 +934,9 @@ def test_a_cancelled_timer_runs_nothing(tmp_path):
     seq0 = moy_log.next()
     open_cart(ws, "Timers")
     for _ in range(12):
+        frame()
+    time.sleep(0.1)                         # 100 ms of the clock is no minute
+    for _ in range(3):
         frame()
     assert ws.run.player.cart_error is None
     lines = [r[4] for r in moy_log.read(seq0, 4000) if "[trace]" in str(r[4])]

@@ -245,25 +245,51 @@ def _station_plays():
     return media is not None and bool(media.running())
 
 
+def _ble_room(ws):
+    """(the board's floor, Bluetooth's start) in KB where Bluetooth is set to
+    be on, for a paired peripheral or a start refused for memory, and is not
+    up: a run leaves its start's room, so a pad in the player's hand is not
+    refused for the game's own heap. None elsewhere, and on a board whose
+    Bluetooth takes no internal SRAM (THE SRAM BUDGET's BLE row)."""
+    try:
+        import moy_play
+        line = moy_play.sram()
+        need = line[1 + moy_play.SRAM_BLE] if line is not None else None
+    except (ImportError, AttributeError, IndexError):
+        return None
+    if need is None:
+        return None
+    for kb in (getattr(ws, "ble_keyboard", None), getattr(ws, "keyboard", None)):
+        if getattr(kb, "settings_capable", False):
+            on, _state, _name, paired, error = kb.settings_status()
+            if on and not kb.available and (paired is not None or error):
+                return line[0] // 1024, need // 1024
+            return None
+    return None
+
+
 def _radio_room(ws):
-    """Raise the Lua heap's SRAM floor to RADIO_FLOOR_KB for a run that may
-    start the radio or starts beside a playing station: the floor (KB) its
-    end puts back (`_put_floor`), or None where the run leaves the floor as
-    it is."""
+    """Raise the Lua heap's SRAM floor for a run a radio may start beside:
+    to RADIO_FLOOR_KB for one that may start the radio or starts beside a
+    playing station, and by Bluetooth's start where it waits (`_ble_room`).
+    The floor (KB) the run's end puts back (`_put_floor`), or None where the
+    run leaves the floor as it is."""
     has = getattr(ws, "cart_has_perm", None)
     report = getattr(_moycore, "sram_report", None)
     if has is None or report is None:
         return None
-    if not _station_plays():
-        if not has("multiplayer"):
-            return None
-        link = getattr(ws, "link", None)
-        if link is not None and link.active:
-            return None
-    rep = report()
-    if rep is None or rep[2] >= RADIO_FLOOR_KB * 1024:
+    link = getattr(ws, "link", None)
+    want = RADIO_FLOOR_KB if (_station_plays() or has("multiplayer") and not
+                              (link is not None and link.active)) else 0
+    ble = _ble_room(ws)
+    if ble is not None:
+        want = max(want, ble[0]) + ble[1]
+    if not want:
         return None
-    _moycore.set_sram_floor(RADIO_FLOOR_KB)
+    rep = report()
+    if rep is None or rep[2] >= want * 1024:
+        return None
+    _moycore.set_sram_floor(want)
     return rep[2] // 1024
 
 

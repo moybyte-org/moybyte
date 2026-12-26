@@ -25,14 +25,17 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-SRC = os.path.join(HERE, ".src")
+# Where fetch.sh put the sources: beside this file, or in the bench's cache
+# (tools/retro_bench.py --fetch), which a board pass builds from.
+TREES = os.environ.get("MOYBYTE_RETRO_TREES") or HERE
+SRC = os.path.join(TREES, ".src")
 RG = os.path.join(SRC, "components", "retro-go")
 CORE = os.path.join(SRC, "retro-core")
 PORT = os.path.join(HERE, "port")
 sys.path.insert(0, ROOT)
 # A file a module names (__FILE__) is named from here, so that a build gives
 # the same bytes in any folder.
-NAMES = ["-fmacro-prefix-map=%s/=" % ROOT, "-fmacro-prefix-map=%s/=" % HERE]
+NAMES = ["-fmacro-prefix-map=%s/=" % d for d in (ROOT, HERE, TREES)]
 
 # What each core compiles beside Retro-Go's system: its emulator's C and its
 # front end, and its include folders.
@@ -52,13 +55,13 @@ CART = os.path.join(HERE, "retro_go.moy")
 # The Master System module's Z80, MAME's (.mame/, fetch.sh) under
 # port/moy_z80.cpp, in the place of the one SMS Plus came with, whose terms
 # do not let it be given away with GPL code.
-MAME = os.path.join(HERE, ".mame")
+MAME = os.path.join(TREES, ".mame")
 PORT_OF = {"sms": (["moy_z80.cpp"], [os.path.join(PORT, "mame"), MAME])}
 
 # The GBA module: midworld/gpsp (.gpsp/, fetch.sh), libretro's gpSP, under
 # port/gba.c as its frontend; its RV32 JIT on the P4, its interpreter
 # elsewhere. The sources are its Makefile.common's.
-GPSP = os.path.join(HERE, ".gpsp")
+GPSP = os.path.join(TREES, ".gpsp")
 GPSP_CORE = ["main.c", "gba_memory.c", "gba_rom_scan.c", "savestate.c", "input.c", "sound.c",
              "cheats.c", "memmap.c", "serial.c", "gbp.c", "rfu.c", "serial_proto.c",
              "libretro/libretro.c", "gba_cc_lut.c", "video.cc", "cpu.cc"] + [
@@ -80,7 +83,7 @@ GPSP_JIT = ["cpu_threaded.c"] + ["riscv/" + f for f in (
 # ReARMed with its RV32 recompiler, under port/ps1.c as its frontend; the
 # sources are its components/pcsx/CMakeLists.txt's, without the P4's vector
 # (PIE) paths, which U-mode does not take.
-PCSX = os.path.join(HERE, ".pcsx", "components", "pcsx")
+PCSX = os.path.join(TREES, ".pcsx", "components", "pcsx")
 PCSX_CORE = ["core/libpcsxcore/" + f for f in (
     "cdriso.c", "cdrom.c", "cdrom-async.c", "cheat.c", "database.c", "decode_xa.c", "mdec.c",
     "misc.c", "plugins.c", "ppf.c", "psxbios.c", "psxcommon.c", "psxcounters.c", "psxdma.c",
@@ -107,7 +110,7 @@ PCSX_ASYNC = ["core/plugins/gpulib/gpu_async.c"]
 # it one author's, under port/gen.c as its frontend. The sources are its
 # CMakeLists.txt's and its two CPUs' (each of those a unity file), without
 # the Mega CD's boot ROM, which fetch.sh takes out.
-CLOWN = os.path.join(HERE, ".clownmdemu")
+CLOWN = os.path.join(TREES, ".clownmdemu")
 CLOWN_CORE = ["source/" + f for f in (
     "bus-common.c", "bus-sub-m68k.c", "cdc.c", "cdda.c",
     "controller.c", "controller-manager.c", "controller-multitap-ea.c",
@@ -117,7 +120,7 @@ CLOWN_Z80 = "libraries/clownz80/unity.c"        # its own, which only `--plain z
 # Its 68000 is Musashi (.musashi/, fetch.sh), MIT, under port/gen_m68k.c, in
 # the place of the core's own (clown68000), which needs setjmp: the SDK's C
 # library has none, and wasm has it only with exceptions.
-MUSASHI = os.path.join(HERE, ".musashi")
+MUSASHI = os.path.join(TREES, ".musashi")
 # Its Z80 is MAME's, as the Master System module's is, under
 # port/gen_z80.cpp: it has the instructions the core's own leaves out, and
 # is far quicker.
@@ -454,7 +457,7 @@ BENCH = []     # --bench: a Super Nintendo module plays a script and logs a fram
 
 # The Super Nintendo module: Supafaust (.faust/, fetch.sh), Mednafen's SNES
 # core, under port/faust/snes.c as its frontend, with no Retro-Go code in it.
-FAUST = os.path.join(HERE, ".faust", "mednafen")
+FAUST = os.path.join(TREES, ".faust", "mednafen")
 FAUST_CORE = ["apu.cpp", "cart.cpp", "cpu.cpp", "input.cpp", "ppu.cpp", "ppu_mt.cpp", "ppu_mtrender.cpp", "snes.cpp"] + [
     "cart/" + f for f in ("cx4.cpp", "dsp1.cpp", "dsp2.cpp", "sdd1.cpp")]
 

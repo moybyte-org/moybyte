@@ -32,10 +32,10 @@ to. The patch adds all three, as functions on the stock `gc` module:
     gc.grows() -> (tries, added, stall_us, longest_us)
         THE GROWTH STALL: every time an allocation no collection could place
         asks the heap to grow (`gc_try_add_heap`, a split heap's), whether it
-        added an area, and the time the ask took, from its call to its
-        answer: since boot, wrapping, and the longest since the previous call,
-        which resets it. Read by the dev channel's `mem` word, the board
-        pass's `mem grow stall` (native/moy_kernel/memory_budget.md section 7).
+        added an area, the time the ask took, from its call to its answer,
+        and the longest one, all since boot, the counts wrapping. A read
+        changes nothing. Read by the dev channel's `ledger` word, the board
+        pass's `gc grow stall` (native/moy_kernel/memory_budget.md section 7).
 
 A host without the patch has none of them, and its readers report absence.
 
@@ -80,7 +80,7 @@ int32_t moybyte_gc_out; // the blocks given out since the last collection, less 
         } \\
 } while (0)
 // [0] growths asked, [1] areas added, [2] their us, since boot, wrapping;
-// [3] the longest since gc.grows() last read it.
+// [3] the longest.
 uint32_t moybyte_gc_grow[4];
 static inline void moybyte_gc_grow_note(uint32_t t0, bool added) {
     uint32_t us = (uint32_t)mp_hal_ticks_us() - t0;
@@ -154,15 +154,13 @@ static mp_obj_t gc_areas(void) {
 }
 MP_DEFINE_CONST_FUN_OBJ_0(gc_areas_obj, gc_areas);
 
-// grows(): (tries, added, stall us, longest us). The longest is since the
-// previous call, which resets it.
+// grows(): (tries, added, stall us, longest us), since boot.
 extern uint32_t moybyte_gc_grow[4];
 static mp_obj_t gc_grows(void) {
     mp_obj_t t[4];
     for (int i = 0; i < 4; i++) {
         t[i] = mp_obj_new_int_from_uint(moybyte_gc_grow[i]);
     }
-    moybyte_gc_grow[3] = 0;
     return mp_obj_new_tuple(4, t);
 }
 MP_DEFINE_CONST_FUN_OBJ_0(gc_grows_obj, gc_grows);

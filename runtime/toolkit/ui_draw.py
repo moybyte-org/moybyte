@@ -1558,6 +1558,13 @@ def rec(cv, th, right, top, desk=False):
                   _DESK if desk else 0)
 
 
+def key_banner(cv, th, cx, y, key, icon, desk=False):
+    """A banner that names a key: `icon` on its tile and the key's cap
+    (moy_ui_key_banner), centred on `cx` with its top at `y`. Its box."""
+    return _C.key_banner(cv, _LOOK if th is _TH else _look(th), cx, y, key, icon, _fs(cv),
+                         _DESK if desk else 0)
+
+
 def modal(cv, th, rect, desk=False):
     """A system card over `rect`, flat (the popover's and the pause card's:
     a hard drop in a shade of the ground, the surface and its edge), for a

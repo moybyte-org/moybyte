@@ -579,11 +579,16 @@ class Scheduler:
     def woken(self):
         """THE VM'S WAKE (native/moy_kernel/moy_evq.h), at a board's frame
         tail: a message queued for a VM process served at once (`queued`),
-        and the poll run for the rest a service's task wanted."""
+        and the poll run for the rest a service's task wanted. A notification
+        is taken here too: over a run the kernel drives there is no console
+        frame to put its banner up."""
         got = _E.wanted(_E.WANT_MAIL | _E.WANT_POLL)
         if got & _E.WANT_MAIL:
             self.wakes.queued = 1
         if got & _E.WANT_POLL:
+            if _E.notes_waiting():
+                from notifications import NOTES
+                NOTES.drain()
             self.poll()
 
     def holding(self):

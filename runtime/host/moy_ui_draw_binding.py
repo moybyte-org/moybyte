@@ -379,6 +379,14 @@ def install(m, lib, tokens):
                               c.byref(out)))
         return (out.x, out.y, out.w, out.h)
 
+    def key_banner(cv, look, cx, y, key, icon, fs, desk):
+        out = _Box()
+        sl, gl = _icon(icon)
+        sp, _keep = span(key)
+        _check(lib.moy_ui_key_banner(c.byref(sink(cv, look)), int(cx), int(y), sp, sl, gl, int(fs),
+                                     int(desk), c.byref(out)))
+        return (out.x, out.y, out.w, out.h)
+
     def month_h(weeks, fs, desk):
         return int(lib.moy_ui_month_h(int(weeks), int(fs), int(desk)))
 
@@ -526,7 +534,7 @@ def install(m, lib, tokens):
     for f in (row, cell, label, bar_rect, scrollbar, fill_uncovered, fade,
               button, button_x, chip, tab_rects, tab, status, hints, game_btn, game_icon_btn,
               mini_btn, toolbar, paint, frame, frame_band, frame_geom, bar_part,
-              scrim, scrim_alpha, tile, rec, modal, modal_band, modal_drop, month_h, perf,
+              scrim, scrim_alpha, tile, rec, key_banner, modal, modal_band, modal_drop, month_h, perf,
               frame_under, frame_under_fill, frame_under_onto, cast, dialog, text_field, panel,
               focus, current,
               marks, mark_reach, inset, cut,

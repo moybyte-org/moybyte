@@ -19,8 +19,8 @@ at a time:
 - Kids desk: the kids desk's switch (`SettingsToggles.set_kids_desk`),
   applied at once, Settings' Grown-up desk its way back.
 - Make (where Moy's Jump is on the shelf): the hand-over, Moy's Jump's
-  cover as the home shows it, and, where the glass holds Editor Junior
-  (`Home.junior_here`), Make a game: the kid's own copy of it
+  cover as the home shows it, and, where Editor Junior shows the game beside
+  its pages (`Home.junior_beside`), Make a game: the kid's own copy of it
   (`Home.own_starter`) opened there. A handheld plays it (Play Moy's Jump),
   to change after (docs/design/boot_and_setup_2026-12.md §3.4).
 
@@ -73,7 +73,7 @@ s = ui.state(
     named=False,
     pw_set=False,
     kids=False,
-    junior=False,               # the glass holds Editor Junior: Make makes, else it plays
+    junior=False,               # Junior shows the game beside its pages: Make makes, else it plays
     moy=ui.IMAGE,
     jump_pic=ui.IMAGE,
 )
@@ -182,8 +182,8 @@ def _moy(sl):
 def opened():
     sl = _sl()
     s.name_hint = _ssh.default_name()
-    s.kids = sl.ws.kids_desk
-    s.junior = sl.ws.home.junior_here()
+    s.kids = sl.ws.who.kids
+    s.junior = sl.ws.home.junior_beside()
     cart = sl.ws.home.starter()
     if cart is not None:
         s.jump_pic = ui.image.cart(cart["path"])

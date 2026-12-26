@@ -74,9 +74,9 @@ and a P4's suite runs under the diag):
                     (native/moy_kernel/memory_lifetimes_2026-12.md, THE GUARDS)
     ledger          the LEDGER line (dev_channel.ledger_line): the PSRAM
                     ledger's refusals, cache refusals, drops and strays
-                    since the boot, the gc's growth stall and its longest
-                    (LEDGER_SPEC), each gated LOWER; None where the build
-                    lacks the meter
+                    since the boot, each gated LOWER, and the gc's growth
+                    stall and its longest as information (LEDGER_SPEC);
+                    None where the build lacks the meter
     the cycle       one cart per runtime (CYCLE_CARTS) opened and closed
                     CYCLES times after one that warms it, every memory (the
                     heaps with their low-waters, internal SRAM by part, the
@@ -154,7 +154,8 @@ flashed it), the tree that measured, how long the stage took, the conditions
 (WiFi holders), the protocol and each metric's value, unit, sample count and
 samples. It is
 appended to `~/.cache/moybyte-perf/<board>.jsonl` (MOYBYTE_PERF_DIR moves the
-directory), outside the repo because the numbers are this machine's boards',
+directory), a metric that is the last record's to the digit by its name alone
+(`same`, which `history` fills in), outside the repo because the numbers are this machine's boards',
 and written to `--out`, the pass's log dir.
 
 THE PROTOCOL. How the board got to its measurement, because a board measures
@@ -165,7 +166,10 @@ booted and nothing run since (`tools/board.py BOARD reboot` first; the tool
 takes the board as it finds it), and `after-suite` the separate stage the
 pass ran after its suite until 2026-12-01, whose records stay in the history
 and compare with nothing new. `--carts` is part of it too: a cart
-measures after the carts before it. A record written before records carried a
+measures after the carts before it. So is a screen started the other way up
+than the board's own (`turned`, Settings' Screen): it has other buffers and
+another compositor, so it keeps a history of its own, which no ledger shows.
+A record written before records carried a
 protocol has it inferred on reading (`infer_protocol`) and marked so: the pass
 records only an image it flashed, so a record of an image the run did not
 flash is perf-baseline's (`fresh`), one it flashed is the pass's
@@ -328,12 +332,9 @@ _TREE = (
     "        ws.wm.close_window_kind('settings')\n"
     "    elif ws.wm.top_kind() == 'settings':\n"
     "        ws.settings_layer.leave()\n"
-    "def _tp_calls(e):\n"
-    "    ws._tp_n = [0]\n"
-    "    def run(*a, _r=e.run, **k):\n"
-    "        ws._tp_n[0] += 1\n"
-    "        return _r(*a, **k)\n"
-    "    e.run = run\n")
+    "def _tp_runs():\n"
+    "    e = ws.run.player.tree.engine\n"
+    "    return sum(e.frame_calls) + e.calls\n")
 TREE_OPENS = 5              # Settings opened over the idle desk, the median of their first frames
 TREE_SWIPE = 20             # the frames a scroll's drag takes
 LONG_LIST = "Long List"     # the app of a thousand rows the long list's scroll measures, pushed for it
@@ -553,8 +554,16 @@ def history_path(board):
 
 
 def append(rec, path=None):
+    """`rec` at the end of its board's history. A metric that is the last
+    record's to the digit is in `same` by its name alone, and `history` puts
+    it back, so the file and its reader's eye hold what moved."""
     path = path or history_path(rec["board"])
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    before = history(rec["board"], path)
+    if before and "metrics" in rec:
+        last = before[-1].get("metrics") or {}
+        same = [n for n, m in rec["metrics"].items() if last.get(n) == m]
+        rec = dict(rec, same=same, metrics={n: m for n, m in rec["metrics"].items() if n not in same})
     with open(path, "a") as f:
         f.write(json.dumps(rec) + "\n")
     return path
@@ -583,6 +592,11 @@ def history(board, path=None, accepts=False):
                     continue
                 if not isinstance(rec.get("protocol"), dict):
                     rec["protocol"] = infer_protocol(rec, out[-1] if out else None)
+                last = (out[-1].get("metrics") or {}) if out else {}
+                if "same" in rec:
+                    own, same = rec["metrics"], set(rec.pop("same"))
+                    rec["metrics"] = {n: own.get(n, m) for n, m in last.items() if n in own or n in same}
+                    rec["metrics"].update(own)
                 out.append(rec)
     except OSError:
         pass
@@ -603,11 +617,27 @@ def previous(records, rec):
 # -- the protocol --------------------------------------------------------------
 
 
-def protocol(start, carts=None):
+def protocol(start, carts=None, turned=False):
     """How the board got to its measurement: `start` FRESH or AFTER_SUITE,
     `carts` the titles run in place of the #66 roster, in their order (None:
-    the roster)."""
-    return {"start": start, "carts": None if carts is None else list(carts)}
+    the roster), `turned` a screen started the other way up than the board's
+    own (`is_turned`), named only where it was."""
+    p = {"start": start, "carts": None if carts is None else list(carts)}
+    if turned:
+        p["turned"] = True
+    return p
+
+
+def is_turned(b, board_dir):
+    """Whether this start holds the screen the other way up than the board's
+    own (board.toml [panel] orientations, Settings' Screen): another
+    compositor and other buffers, so a history of its own."""
+    from tools import board_config
+    ways = board_config.orientations(board_dir)
+    if ways is None:
+        return False
+    now = b.pyval("ws.toggles.screen()")
+    return now is not None and now[0] != ways[0]
 
 
 def protocol_key(p):
@@ -616,7 +646,8 @@ def protocol_key(p):
     if p.get("start") not in STARTS:
         return None
     carts = p.get("carts")
-    return p["start"], None if carts is None else tuple(carts)
+    key = p["start"], None if carts is None else tuple(carts)
+    return key + ("turned",) if p.get("turned") else key
 
 
 def same_protocol(a, b):
@@ -629,6 +660,8 @@ def protocol_name(p):
     name = p.get("start") if p.get("start") in STARTS else UNKNOWN
     if p.get("carts") is not None:
         name += " (carts: %s)" % ", ".join(p["carts"])
+    if p.get("turned"):
+        name += ", turned"
     if p.get("inferred"):
         name += ", inferred"
     return name
@@ -830,7 +863,7 @@ def lost(records, rec, labels, accepts=()):
     for r in records:
         for name, m in (r.get("metrics") or {}).items():
             if name not in have and name not in seen and gated(m) and any(
-                    name.startswith(lb + " ") for lb in labels):
+                    name == lb or name.startswith(lb + " ") for lb in labels):
                 seen.append(name)
     return [n for n in seen if baseline(records, rec, n, accepts)[0] is not None]
 
@@ -908,7 +941,8 @@ def block(rec, prev, verdicts=None):
     """The perf block a pass prints under its table for one board: each
     metric beside `prev` (the board's run before at another commit), or,
     given `verdicts` (`gate`), beside its baseline under the gate, flagged
-    by it. Under the rows, the internal SRAM parts that moved since `prev`."""
+    by it. A metric that is `prev`'s to the digit and flags nothing is only
+    counted. Under the rows, the internal SRAM parts that moved since `prev`."""
     name = protocol_name(rec.get("protocol"))
     head = "%s perf  (%s, image %s, %s, %s)" % (
         rec["board"], rec.get("date", "?"), rec.get("commit", "?"),
@@ -930,7 +964,8 @@ def block(rec, prev, verdicts=None):
         head += "  vs %s (%s)" % (prev.get("commit", "?"), prev.get("date", "?"))
     rows = [("metric", "unit", "value", "n", "base" if verdicts is not None else "prev",
              "change", "band", "")]
-    flagged = gone = 0
+    flagged = gone = still = 0
+    was = (prev or {}).get("metrics") or {}
     if verdicts is not None:
         table = [(k, rec["metrics"].get(k) or metric(None, v.get("unit", ""), None, n=0),
                   v["baseline"], v["change"], v["band"], v["flag"])
@@ -942,6 +977,9 @@ def block(rec, prev, verdicts=None):
             flagged += 1
         elif flag == LOST:
             gone += 1
+        elif was.get(mname) == m:
+            still += 1
+            continue
         rows.append((mname, m["unit"], _num(m.get("value"), m["unit"]),
                      str(m.get("n", "")), _num(pv, m["unit"]),
                      "-" if change is None else "%+.1f%%" % change,
@@ -955,6 +993,8 @@ def block(rec, prev, verdicts=None):
                                         else c.ljust(w)
                                         for i, (c, w) in enumerate(zip(r, widths)))
                       + "  " + r[-1]).rstrip())
+    if still:
+        lines.append("  %d more the same as in %s" % (still, prev.get("commit", "?")))
     for ename, why in sorted((rec.get("errors") or {}).items()):
         lines.append("  ! %s: %s" % (ename, why))
     moved = sram_moves(rec, prev)
@@ -1056,7 +1096,7 @@ def heap_metrics(line):
 # size (its own size from MOYBYTE_GC_SOLO_MIN up, tools/patch_gc_solo.py), so
 # a Python allocation fails where PSRAM gives no such area, never on a short
 # run; a T-Deck's desk idles at 13 to 24 KiB. What a short run costs is the
-# collect and the growth (`session gc grow stall`), and what may cut the runs
+# collect and the growth (`session gc grow stall longest`), and what may cut the runs
 # for good is tests/test_lasting_state.py's.
 ROOM_PAGES_MOVE = 256.0
 ROOM_GC_MOVE = 64.0
@@ -1180,29 +1220,41 @@ def _fields(line, head):
 
 
 # The CODE line's figures (runtime/boot/dev_channel.py, code_line) the record
-# keeps: metric, field, better. The area's size is the image's, and gated.
+# keeps: metric, field, better. The store grows over the area as carts go in
+# and gives it back once they went (native/moy_store/code_area.md), so the
+# area's size is information, and what is gated is "code room", the area and
+# the store's files together: installing a cart moves bytes from one to the
+# other, and a store that kept what it no longer needs lowers the sum.
 # The rest says what is installed on the board (one Retro is a megabyte of
 # modules), so it is information; what a cart's open and close may leave in
 # the area is the cycle's to gate (tools/perf_drift.py, CYCLE).
-CODE_SPEC = (("code area", "area", HIGHER), ("code used", "used", LOWER),
+CODE_SPEC = (("code room", "room", HIGHER), ("code area", "area", HIGHER),
+             ("code used", "used", LOWER),
              ("code free", "free", HIGHER), ("code largest", "largest", HIGHER),
              ("code held", "held", LOWER),
              ("code python", "python", LOWER), ("code lua", "lua", LOWER),
              ("code aot", "aot", LOWER), ("code elf", "elf", LOWER))
 CODE_BAND = 50.0
 CODE_MIN_MOVE = 512.0
+# The store keeps two steps, or a step and room to move its largest file, past
+# what its files take: what the sum may swing by with nothing lost.
+ROOM_BAND = 15.0
+ROOM_MIN_MOVE = 768.0
 
 
 def code_metrics(line):
     """{name: metric} of a CODE line, KiB; each None where the board has no
     code area (`CODE -`, or no reply)."""
     got = _fields(line, "CODE") or {}
+    if got.get("area") is not None and got.get("store") is not None:
+        got["room"] = got["area"] + got["store"]
     out = {}
     for name, key, better in CODE_SPEC:
         v = got.get(key)
         m = metric(None if v is None else v / 1024.0, "KiB", better, n=1,
-                   gated=key == "area")
-        m["band"], m["min_move"] = CODE_BAND, CODE_MIN_MOVE
+                   gated=key == "room")
+        m["band"], m["min_move"] = ((ROOM_BAND, ROOM_MIN_MOVE) if key == "room"
+                                    else (CODE_BAND, CODE_MIN_MOVE))
         out[name] = m
     return out
 
@@ -1355,12 +1407,13 @@ def residue_verdict(found, pinned):
 # The LEDGER line's figures (dev_channel.ledger_line) the record keeps:
 # metric, field, unit, gated. The PSRAM ledger's refusals, cache refusals,
 # drops, strays and stale entries (a booked block freed past moy_kfree, its
-# address made again) are counts since the session's boot, and the gc's growth stall the
-# time its growths took (tools/patch_gc_meters.py), the longest since the
-# last read; each gates LOWER against the board's history
-# (native/moy_kernel/memory_budget.md section 7). The block table's high-water
-# mark is information, for sizing the table from data, and so are the bytes
-# the ledger's caches hold now and THE SPARE ones among them.
+# address made again) are counts since the session's boot, each gating LOWER
+# against the board's history (native/moy_kernel/memory_budget.md section 7).
+# Information: the block table's high-water mark, for sizing the table from
+# data; the bytes the ledger's caches hold now and THE SPARE ones among them;
+# and the gc's growth stall (tools/patch_gc_meters.py), whose total counts
+# how often the session made the heap grow, half a millisecond at a time.
+# The longest is what a frame can wait for: gate it once ten passes have it.
 LEDGER_SPEC = (("ledger refused", "refused", "count", True),
                ("ledger cache refusals", "cache_refused", "count", True),
                ("ledger drops", "drops", "count", True),
@@ -1370,8 +1423,8 @@ LEDGER_SPEC = (("ledger refused", "refused", "count", True),
                ("ledger caches", "cache_bytes", "KiB", False),
                ("ledger spare", "spare_bytes", "KiB", False),
                ("ledger spare pages", "spare_pages", "KiB", False),
-               ("gc grow stall", "grow_us", "us", True),
-               ("gc grow stall longest", "grow_max_us", "us", True))
+               ("gc grow stall", "grow_us", "us", False),
+               ("gc grow stall longest", "grow_max_us", "us", False))
 
 
 def ledger_metrics(line):
@@ -1933,8 +1986,9 @@ class Stage:
         dragged and coasting; `press to glass`, from the frame that takes a
         press on its Time zone row to the end of the frame that first shows
         that page; and Long List's thousand rows scrolled the same way,
-        `long list scroll frame` and `long list handler runs` (none is
-        owed: its frames are the engine's)."""
+        `long list scroll frame` and `long list handler runs`, the engine's
+        own count over the scroll (none is owed: its frames are the
+        engine's), which must have counted the app's opening."""
         b = self.b
         # the phase's functions live in the console's namespace for the rest
         # of the session: made after a collect, they land at the foot of the
@@ -2011,10 +2065,12 @@ class Stage:
             raise RuntimeError("%s is not on the board" % LONG_LIST)
         self._gx("ws.open([c for c in ws.carts.all if c.get('title') == %r][0])" % LONG_LIST, strict=True)
         b.drain(3.0)
-        self._gx("_tp_calls(ws.run.player.tree.engine)", strict=True)
+        opened = self._gv("_tp_runs()", strict=True)
+        if not opened:
+            raise RuntimeError("the engine counted no run of the app's `opened` hook: its count is not the handlers'")
         kind = "desktop" if self.windowed else None
         frames = self._tree_scroll(kind)
-        runs = self._gv("ws._tp_n[0]")
+        runs = self._gv("_tp_runs()", strict=True) - opened
         self.metrics["long list scroll frame"] = metric(
             statistics.median(frames) if frames else None, "ms", LOWER, frames)
         self.metrics["long list handler runs"] = metric(runs, "count", LOWER)
@@ -2075,14 +2131,16 @@ class Stage:
                 samples = self.perf_samples(r["title"], n=n, since=n0)
             finally:
                 self.diag(False)
-            self.metrics["%s frame" % label] = perf_metrics(samples, label)[
-                "%s frame" % label]
+            spun = bool(samples) and all(spins(s) for s in samples)
+            if not spun:
+                self.metrics["%s frame" % label] = perf_metrics(samples, label)[
+                    "%s frame" % label]
             if split:
                 # where the frame went: PERF's phase ms, each a median
                 self.conditions.setdefault("split", {})[label] = {
                     k: p4_perf._median(s.get(k) for s in samples)
                     for k in SPLIT}
-            if samples and all(spins(s) for s in samples):
+            if spun:
                 self.errors["%s frame" % label] = (
                     "the loop spins between drawn frames (%d loop frames a "
                     "second): no frame cost to read off LOOP"
@@ -2148,8 +2206,8 @@ class Stage:
     def retro_absent(self):
         """tools/retro_bench.py's BENCH entries this board's chip runs from
         this checkout; each one absent (no module for the chip, no ROM, no
-        native tier) has its metrics None, information only, and the
-        condition `retro_absent` naming why."""
+        native tier) has no metrics, and the condition `retro_absent` names
+        why."""
         import retro_bench
         from tools import board_config
         chip = board_config.load(self.board_dir)["board"]["chip"]
@@ -2159,11 +2217,8 @@ class Stage:
                 "no native tier on %s" % chip)
             if why is None:
                 run.append(e)
-                continue
-            for suffix, unit, better in ((" fps", "fps", HIGHER), (" frame", "ms", LOWER)):
-                self.metrics[retro_bench.label(e) + suffix] = metric(None, unit, better,
-                                                                     gated=False)
-            self.conditions.setdefault("retro_absent", {})[e["system"]] = why
+            else:
+                self.conditions.setdefault("retro_absent", {})[e["system"]] = why
         return run
 
     def warm_memory(self):
@@ -2477,6 +2532,7 @@ def _main(a):
             print("perf: %s is not at its console" % a.board, file=sys.stderr)
             return 2
         stage = Stage(b, a.board, d, log=lambda s: print("perf: " + s, flush=True))
+        turned = is_turned(b, d)
         stage.run(roster, compiled=not a.no_compiled)
     finally:
         b.close()
@@ -2486,7 +2542,7 @@ def _main(a):
                  secs=time.monotonic() - t0,
                  conditions=dict(stage.conditions, phases=stage.phases),
                  errors=stage.errors,
-                 protocol=protocol(FRESH, roster if a.carts else None))
+                 protocol=protocol(FRESH, roster if a.carts else None, turned))
     if a.out:
         os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
         with open(a.out, "w") as f:

@@ -172,6 +172,7 @@ int MOY_KERNEL_PANEL(init)(void);
 uint16_t *MOY_KERNEL_PANEL(fb)(void);
 int MOY_KERNEL_PANEL(present)(void);
 void MOY_KERNEL_PANEL(backlight)(int level);   // moy_light.h: 0 off, 255 full
+int MOY_KERNEL_PANEL(light)(void);  // what the light reads now, in its driver's unit
 #if MOY_KERNEL_BOOT_PLAY
 // ... and the boot animation's three (moy_boot.h's THE BOOT ANIMATION): ship
 // a whole frame of the kernel's own, waited out when `wait`; hold the glass

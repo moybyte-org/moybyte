@@ -218,7 +218,7 @@ absent (`runtime/carts/moy_store_base.py`, `VENDOR_KEY`):
 | `assets` | a cart's scenes, in order | `docs/moy_cart_api.md`, Scenes |
 | `glass`, `pictures` | a wallpaper drawn per glass, a picture wallpaper | `docs/theme_and_shell_2026-11.md` §3.9 |
 | `graduated` | written by the Editor when blocks become code; never by hand | `runtime/editors/blocks.py` |
-| `editor` | `"junior"`: the Editor opens the cart in Editor Junior on a desk; Grow writes `"grown"`, whose full Editor offers Back to Junior in any session, and Back to Junior writes `"junior"` again | `docs/media/editor_2026-12/README.md`, "Editor Junior" |
+| `editor` | `"junior"`: the Editor opens the cart in Editor Junior; Grow writes `"grown"`, whose full Editor offers Back to Junior in any session, and Back to Junior writes `"junior"` again; a cart that opens read-only opens in the full Editor | `docs/media/editor_2026-12/README.md`, "Editor Junior" |
 | `junior` | Editor Junior's field: the hero (the thing the player steers), the first open's card picture and the cart's challenges, a level each, which pick Moy's hints and earn the stars | `docs/junior_learning_2026-12.md` §8.3 |
 | `api` | the console API level the cart needs (an integer); none is the lowest | "The API level", below |
 | `read_only` | `true`: a shipped cart the Editor opens read-only, from every door (the home's Look inside, See why, a project file's return): an edit is taken back and offers Make my own, the user's own copy, which carries no flag (owner, 2026-12-20, #452). The shell's apps carry it, the games do not | `Workstation.looks_inside` |
@@ -528,7 +528,8 @@ page.
 out in a split, its own or one in a switch's shown case, has the band cut
 from its room). A split among a page's other rows, or in a group or a
 scroll, stands where they flow instead, as tall as its tallest cell (a
-column split its cells' sum), each cell a column.
+column split its cells' sum), each cell a column. A cell that is a switch
+whose shown case holds one node is laid out as that node.
 
 **Groups and splits.** `ui.group("", look="card")` lays its rows on a card
 (as a split's cell, the cell is the card), and `look="rules"` parts its rows
@@ -626,10 +627,18 @@ and its pages are placed; a Lua app's page that holds `panes`, a `pane`,
   worded by the row template `text=`, and with `icons=` (a row template too)
   each row's icon before its word: an icon's name, or an image's text
   (`own:KEY`) the engine draws in the icon's box, empty none (the Editor's
-  Blocks objects, each with its sprite).
+  Blocks objects, each with its sprite); a picture with no word (`text=""`)
+  stands alone, 24 across.
+- A button's and a toggle's `icon=` takes an image's text too
+  (`icon="own:hero"`): in the icon's box beside a word, 24 across before a
+  toggle's label, and with `alone=True` the picture is the button's whole
+  face, 3 in from its edges. A bar's buttons take icons only.
 - `cells(name, ..., clear=N)` shows colour N as clear, transparency's grey
   checker under a white stroke corner to corner (the sprite editor's
-  colour 0).
+  colour 0). `colors="11 3 12"` names the cells' colours, in their order, in
+  place of `first=` and `count=` (a literal: 0 to 63, each once; anything
+  else, or the two together, is N01), and `h=` makes a cell that tall, `side=`
+  across.
 - `hints(MODEL, keys=, label=, tail=, drop=, on=)`: one keycap hint a row,
   no stop; the rows `tail=` holds stand at the row's end, the rest from its
   start in order, and where they run into the end the rows `drop=` holds go
@@ -642,7 +651,8 @@ and its pages are placed; a Lua app's page that holds `panes`, a `pane`,
   would not (one dialog whose verb reads Keep or Replace).
 - A card's `badge=` marks its picture and its `label_icon=` stands an icon
   before its label. `cards(..., pad=)` sets the gap its columns are counted
-  at, `current=` marks the card whose key a state holds, and `flow=True`
+  at, `cols=` (cards with no `look=`) lays that many to a row, each as wide as the room leaves (and
+  where no card has a word, its picture alone), `current=` marks the card whose key a state holds, and `flow=True`
   lays the cards in the page's flow (in a group, between its caption and
   its rows), where they scroll with the page, not in a region of their own
   that takes the rest of it.
@@ -683,7 +693,7 @@ it).
 - `look="icons"`: tiles in the columns its room holds, in rows that scroll
   down, each named under it on the desk and, on the handheld, the current
   card named with its `sub=`'s items in a caption band along the foot.
-  `cols=` N lays N tiles as big as the room holds them: in N columns, or
+  `most=` N lays N tiles as big as the room holds them: in N columns, or
   fewer where that grows them by an eighth or more (a tall room), the tiles
   that big (a cover's clean multiple where that keeps three quarters of
   it), the whole rows the room holds centred down it; never smaller than
@@ -1940,6 +1950,12 @@ handles below answer it as they answer an app, and an import its
 permissions do not grant is refused at load. A game that declares none
 holds no grant. Its scenes, paint images and mouse are Moybyte's other
 extensions (`docs/moy_cart_api.md`, "A compiled cart's Moybyte verbs").
+A game that is native alone (`"native": [chips]` and no wasm main) has no
+extension to declare: its run always holds that grant, its module calls the
+same rows by their C names (`moy_award`, `moy_lobby`, `moybyte/os.h`), and
+one its permissions do not grant answers -1 with `EACCES`; its sound, its
+pmem and its files are the `moy_game_*` rows' (`sdk/README.md`). It names
+`"api": 24` or above, the first level whose consoles hand it the grant.
 
 **Devices by name.** The microphone, the LoRa radio, Bluetooth LE, USB, MIDI,
 the lights, the web and the music player are one set of calls in every

@@ -65,6 +65,7 @@ class Run:
         self.phases = {}
         self.conditions = {}
         self.start = None
+        self.turned = None        # the screen the other way up than the board's own (`stage`)
         self.drift = {}
         self.worse = []           # the metrics a check failed on (the gate's)
         self.forced = {}          # the ledger's counts a check made on purpose (`forcing`)
@@ -78,6 +79,8 @@ RUN = Run()
 
 def stage(board):
     """A perf_pass.Stage over the suite's board."""
+    if RUN.turned is None:
+        RUN.turned = perf_pass.is_turned(board, str(glass.BOARD_DIR))
     return perf_pass.Stage(board, glass.BOARD, str(glass.BOARD_DIR),
                            log=lambda s: print("perf: " + s))
 
@@ -185,7 +188,7 @@ def record(metrics=None, errors=None):
         image()["stamp"], image=image(), secs=time.monotonic() - RUN.t0,
         conditions=dict(RUN.conditions, phases=RUN.phases),
         errors=RUN.errors if errors is None else errors,
-        protocol=perf_pass.protocol(perf_pass.PASS))
+        protocol=perf_pass.protocol(perf_pass.PASS, turned=RUN.turned))
     rec["worse"] = sorted(set(RUN.worse))
     return rec
 
@@ -353,7 +356,9 @@ def subtract_forced(metrics, board, prefix):
     """The session's ledger counts in `metrics` (`prefix` + each
     LEDGER_SPEC name, counted since the board's boot) less what the
     `forcing` blocks of that same boot made the ledger count; the record's
-    `forced` keeps every block's."""
+    `forced` keeps every block's. A count under what they made was read of
+    another boot: it is no reading (None, which the gate fails as LOST), as
+    one below zero would hide as many real ones."""
     now = boot(board)
     made = {}
     for at, counts in RUN.forced_at:
@@ -363,7 +368,11 @@ def subtract_forced(metrics, board, prefix):
     for name, key, _u, _g in perf_pass.LEDGER_SPEC:
         m = metrics.get(prefix + name)
         if key in made and m is not None and m.get("value") is not None:
-            m["value"] -= made[key]
+            left = m["value"] - made[key]
+            m["value"] = left if left >= 0 else None
+            if left < 0:
+                RUN.errors[prefix + name] = "the checks forced %d, the ledger counted %d" % (
+                    made[key], left + made[key])
     RUN.conditions["forced"] = dict(RUN.forced)
     RUN.conditions["forced_this_boot"] = made
 

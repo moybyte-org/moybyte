@@ -578,12 +578,12 @@ static bool w_vmstop(int argc, char **argv, const char *line) {
     return true;
 }
 
-// heapwalk [int|gaps|who|split|trace|stop [all]|off]: DEV. PSRAM's large used and
+// heapwalk [int|gaps|who|split|trace|made|stop [all]|off]: DEV. PSRAM's large used and
 // free blocks by address, now; `int` internal SRAM's; `gaps` the used blocks
 // that part PSRAM's free space (moy_kernel_heapwalk_gaps); `who` starts recording who
 // makes each block of internal SRAM and `split` names the ones that part its
 // free space (moy_kmem.h, THE SPLITTERS); `trace` starts naming each new block's
-// maker (a debug image's); `stop` walks PSRAM again at each stop's down point
+// maker (a debug image's) and `made` prints every one held; `stop` walks PSRAM again at each stop's down point
 // and its run's end, `all` with every used block (moy_kernel_heapwalk).
 static bool w_heapwalk(int argc, char **argv, const char *line) {
     (void)line;
@@ -591,6 +591,10 @@ static bool w_heapwalk(int argc, char **argv, const char *line) {
         int t = moy_kernel_heapwalk_trace();
         moy_loop_say("REMOTE heapwalk trace %s",
                      t > 0 ? "on" : t == 0 ? "refused" : "not in this image");
+        return true;
+    }
+    if (argc > 1 && strcmp(argv[1], "made") == 0) {
+        moy_loop_say("REMOTE heapwalk made %d", moy_kernel_heapwalk_made("made"));
         return true;
     }
     if (argc > 1 && strcmp(argv[1], "gaps") == 0) {

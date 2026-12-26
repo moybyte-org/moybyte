@@ -980,17 +980,19 @@ static int project_save(const char *root, const char *kind, const char *name,
     if (rc == 0 && strcmp(name, COVER) == 0) {
         rc = moy_fs_write_bytes(p, data, n);
     } else if (rc == 0) {
+        // The journal is the project's undo; a failed entry loses one undo
+        // step and never the save.
+        char *d = project_dir(root, kind);
+        moy_jstep_t st = { .ts = s_clock >= 0 ? s_clock : (int64_t)time(NULL), .at = -1 };
+        if (d != NULL) {
+            moy_journal_base(d, &name, 1, 0, 0, st.ts, &st.seq);
+        }
         rc = moy_fs_publish(p, data, n);
-        if (rc == 0) {
-            // The journal is the project's undo; a failed append loses one
-            // undo step and never the save.
-            char *d = project_dir(root, kind);
-            uint32_t seq;
-            if (d != NULL) {
-                int64_t ts = s_clock >= 0 ? s_clock : (int64_t)time(NULL);
-                moy_journal_append(d, name, data, n, -1, NULL, 0, ts, &seq);
-                str_free(d);
-            }
+        if (rc == 0 && d != NULL) {
+            moy_journal_append(d, name, data, n, -1, &st);
+        }
+        if (d != NULL) {
+            str_free(d);
         }
     }
     str_free(p);

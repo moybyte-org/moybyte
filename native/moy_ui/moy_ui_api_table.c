@@ -520,7 +520,7 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
     int flags = xa ? STOP_KEEP_LR
                    : STOP_KEEP_UD | (row <= 0 ? STOP_AT_TOP : 0)
                          | (row >= count - 1 ? STOP_AT_END : 0) | (placed ? 0 : STOP_ROWS);
-    if (c->car.on == MOY_UI_LOOK_DESK) {
+    if (c->car.on == MOY_UI_LOOK_DESK && xa) {
         flags = STOP_KEEP_LR;           // the desk's shelf: left and right are its
     } else if (cl) {
         // every arrow is the grid's; up leaves it from its top row
@@ -572,15 +572,15 @@ void moy_ui_api_table(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
     } else if (car && cl) {
         kp->rows = content;
         offset = cells_motion(c, kp, st, focused, c->car.app_n, offset, &cur, &opened);
-        if (si >= 0 && c->cur[si].id == id) {
-            // up leaves it from the top row the card the keys are on now stands in
-            int per = (int)(xa ? c->car.g[MOY_UI_CELLS_ROWS] : c->car.g[MOY_UI_CELLS_COLS]);
-            int top = cur < 0 || (xa ? cur % (per > 0 ? per : 1) == 0 : cur < per);
-            c->cur[si].flags = (uint16_t)((c->cur[si].flags & ~STOP_AT_TOP) | (top ? STOP_AT_TOP : 0));
-        }
     } else if (car) {
         kp->rows = content;
         offset = car_motion(c, kp, st, focused, count, rh, ext, offset, &cur, &opened);
+    }
+    if (car && cl && !(c->car.on == MOY_UI_LOOK_DESK && xa) && si >= 0 && c->cur[si].id == id) {
+        // up leaves it from the top row the card the keys are on now stands in
+        int per = (int)(xa ? c->car.g[MOY_UI_CELLS_ROWS] : c->car.g[MOY_UI_CELLS_COLS]);
+        int top = cur < 0 || (xa ? cur % (per > 0 ? per : 1) == 0 : cur < per);
+        c->cur[si].flags = (uint16_t)((c->cur[si].flags & ~STOP_AT_TOP) | (top ? STOP_AT_TOP : 0));
     }
     if (si >= 0 && c->cur[si].id == id && (c->in[MOY_UI_IN_PTR] & MOY_UI_P_LIVE)) {
         // the live pointer on no row or card a press would take: the table's ground
@@ -1851,6 +1851,7 @@ int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
         bt.app = (int16_t)(c->app - 1);
         bt.icon = -1;
         bt.trail = 0;
+        bt.pic = NULL;
         clip_t bk_;
         EACH_PIECE(c, bk_, s, bb) {
             moy_ui_button(s, bb, moy_ui_button_kind(kn, strlen(kn)),
@@ -1868,10 +1869,15 @@ int32_t moy_ui_api_dialog(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t
 // page's keep `kp` at scroll `offset` in a view `ext` wide: the card it holds current moves at
 // once -- left and right (a held key's repeats, the wheel's notches) a card, a tap to the card
 // it lands on -- and the shelf glides to show it two cards in where the shelf has them; a drag
-// scrolls the shelf alone and a release flings it. The card the app moved its current to
+// scrolls the shelf alone and a release flings it. Cards in rows (ACROSS 0) step left and
+// right through them all, up and down a row, and scroll as little as shows the current card's
+// row. The card the app moved its current to
 // lands at once while the shelf rests. Answers the scroll; *cur the current card, *opened 1
 // where Enter, or a tap on the current card at rest, opened it.
-static int32_t desk_rest(const int32_t *g, int32_t most, int i) {
+static int32_t desk_rest(const int32_t *g, const int32_t *b, int32_t most, int n, int i, int32_t offset) {
+    if (!g[MOY_UI_CELLS_ACROSS]) {
+        return moy_ui_api_cells_reveal(g, b, n, i, offset);
+    }
     int32_t to = (int32_t)(i - 2) * g[MOY_UI_CELLS_PX];
     return to < 0 ? 0 : to > most ? most : to;
 }
@@ -1880,7 +1886,9 @@ static int32_t desk_motion(moy_ui_ctx_t *c, moy_ui_keep_t *kp, int st, int focus
                            int32_t offset, int32_t *cur, int *opened) {
     const int32_t *g = c->car.g, *b = c->car.band;
     moy_ui_scroll_t *sc = &kp->sc;
-    kp->car = (uint8_t)c->car.on;
+    int across = (int)g[MOY_UI_CELLS_ACROSS];
+    // (rows of them take the wheel's notches as a grid does)
+    kp->car = (uint8_t)(across ? c->car.on : MOY_UI_LOOK_ICONS);
     if (count <= 0) {
         kp->car_row = kp->car_set = 0;
         *cur = -1;
@@ -1894,10 +1902,10 @@ static int32_t desk_motion(moy_ui_ctx_t *c, moy_ui_keep_t *kp, int st, int focus
         sel = app;                      // a first frame, or the app moved its current card
         if (!(sc->flags & CAR_MOVING)) {
             moy_ui_scroll_stop(sc);
-            offset = desk_rest(g, most, sel);
+            offset = desk_rest(g, b, most, count, sel, offset);
         }
     }
-    int step = focused ? c->step_x : 0;
+    int step = focused ? c->step_x + (across ? 0 : c->step_y * (int)g[MOY_UI_CELLS_COLS]) : 0;
     if (step) {
         sel += step;
         sel = sel < 0 ? 0 : sel > count - 1 ? count - 1 : sel;
@@ -1922,7 +1930,7 @@ static int32_t desk_motion(moy_ui_ctx_t *c, moy_ui_keep_t *kp, int st, int focus
     if (to >= 0) {
         int32_t off = offset;
         moy_ui_scroll_stop(sc);
-        moy_ui_scroll_glide_to(sc, offset, desk_rest(g, most, to), 0, kp->rows, ext);
+        moy_ui_scroll_glide_to(sc, offset, desk_rest(g, b, most, count, to, offset), 0, kp->rows, ext);
         if (c->in[MOY_UI_IN_DT] <= 0) {
             moy_ui_scroll_land(sc, &off);
         } else {
@@ -1979,7 +1987,7 @@ void moy_ui_api_cells_grid(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_
     int32_t part[2] = {across ? g[MOY_UI_CELLS_PX] : 0, across ? 0 : g[MOY_UI_CELLS_PY]};
     int32_t zero = 0, ax = across;
     int32_t spill = g[MOY_UI_CELLS_LOOK] == MOY_UI_LOOK_DESK  // (a desk card's lift and shadow)
-                        ? g[MOY_UI_CELLS_PX]
+                        ? g[across ? MOY_UI_CELLS_PX : MOY_UI_CELLS_PY]
                         : g[MOY_UI_CELLS_GROW] + moy_ui_mark_reach(MOY_UI_ITEM_CARD) + 2;
     int32_t a[2] = {across ? g[MOY_UI_CELLS_Y0] - b[1] : g[MOY_UI_CELLS_X0] - b[0],
                     across ? g[MOY_UI_CELLS_PY] : g[MOY_UI_CELLS_PX]};

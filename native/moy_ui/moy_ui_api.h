@@ -783,6 +783,9 @@ typedef struct {
     // ui.icon's: the next row's icon, then the row's being drawn (an icon
     // set's slot and the glyph table's glyph, -1 none).
     int16_t icon_slot, icon_glyph, row_slot, row_glyph;
+    // moy_ui_api_icon_pic's: the next row's icon is a picture, then the row's being drawn, and its box
+    uint8_t icon_pic, row_pic;
+    moy_ui_box_t pic_b;
     // ui.menu's danger rows for the next menu: bit i, its row i (moy_ui_api_menu_danger)
     uint32_t menu_danger;
     // ui.scroll's and ui.dialog's open pages, innermost last.
@@ -1243,6 +1246,11 @@ int moy_ui_api_hint_row(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const uint8_t *
 // set's slot of that name (moy_ui_icon_slot), else the glyph table's.
 // Answers whether either names it.
 int moy_ui_api_icon(moy_ui_ctx_t *c, moy_ui_span_t name);
+// The next button's (but a bar's) or toggle's icon is a picture its caller draws, once
+// the control has, in the box moy_ui_api_icon_box then answers (0: it shows none of it),
+// clipped by moy_ui_api_card_clip. `gen=` of its override moves with the picture.
+void moy_ui_api_icon_pic(moy_ui_ctx_t *c);
+int moy_ui_api_icon_box(const moy_ui_ctx_t *c, int32_t out[4]);
 // A row showing `v` of `hi` done as a bar and its percent at the right; no stop.
 void moy_ui_api_progress(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t label, int32_t v,
                          int32_t hi, const moy_ui_over_t *o);
@@ -1473,8 +1481,8 @@ void moy_ui_api_carousel(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t 
 // columns that scroll across, spaced so the last column on the glass stands cut by a third or
 // more, each card's title under it. Icons: tiles in as many columns as the band holds, in
 // rows that scroll down; on the desk each named under it, on the handheld the card the keys
-// are on named in a caption band along the band's foot. `cols` above 0 (cards' cols=): the
-// icons in the columns, `cols` at most, that lay `cols` tiles biggest in the band (fewer only
+// are on named in a caption band along the band's foot. `most` above 0 (cards' most=): the
+// icons in the columns, `most` at most, that lay `most` tiles biggest in the band (fewer only
 // for an eighth more side: a tall band's), the tiles that big (a whole cover's clean multiple
 // where that keeps three quarters of it) and the band's whole rows centred down it; never
 // smaller than the class's own. out[MOY_UI_CELLS_*].
@@ -1484,7 +1492,7 @@ enum { MOY_UI_CELLS_SIDE, MOY_UI_CELLS_R, MOY_UI_CELLS_X0, MOY_UI_CELLS_Y0, MOY_
        MOY_UI_CELLS_ACROSS, MOY_UI_CELLS_DESK, MOY_UI_CELLS_LOOK };
 // (TITLE_DY 0: no title under a card; CAP_H the caption band's height, 0 none; VIEW_H the
 // band's height over the caption; ACROSS 1 where the cells scroll across.)
-void moy_ui_api_cells_geom(int look, int fs, int desk, int u, int cols, const int32_t b[4],
+void moy_ui_api_cells_geom(int look, int fs, int desk, int u, int most, const int32_t b[4],
                            int32_t out[MOY_UI_CELLS_G]);
 // The column look's geometry (ui.cards look "column", MOY_UI_LOOK_COLUMN) in band `b` at font
 // scale `fs` for `n` cards whose widest title is `title_w` pixels: tiles `side` across on rows
@@ -1557,14 +1565,17 @@ void moy_ui_api_cells_foot(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int32_
 // drops the pane's facts, then its metadata (FACTS, META 0), and halves the hero down to an
 // eighth of the cover. The shelf's caption stands 42 px under the details and what height is
 // left goes under the shelf; with no `keys` (touch: no hint strip) the shelf keeps at most
-// its margin under it. out[MOY_UI_DESK_*]: the hero's box, the pane's (x, y, w, h), the
+// its margin under it. A band taller than wide (an upright home) whose foot holds two rows of
+// them has the cards in rows instead, scrolling down to the foot: a whole cover each where
+// three stand abreast, else half of one, from margin to margin, the hero two covers across
+// where the pane beside it keeps 240 px, else one. out[MOY_UI_DESK_*]: the hero's box, the pane's (x, y, w, h), the
 // shelf's band (its caption, its cards, their lift and their shadows), a shelf card's side,
 // the shelf's top, its margin, the pane's type scales, the button height, the rows shown, the
-// focus mark's reach, the shelf's gap and BROWS.
+// focus mark's reach, the shelf's gap, BROWS and COLS, the cards a row (1: the one row across).
 enum { MOY_UI_DESK_HERO = 0, MOY_UI_DESK_PANE = 4, MOY_UI_DESK_BAND = 8, MOY_UI_DESK_SIDE = 12,
        MOY_UI_DESK_SHELF_Y, MOY_UI_DESK_PAD, MOY_UI_DESK_TS, MOY_UI_DESK_MS, MOY_UI_DESK_KS,
        MOY_UI_DESK_VS, MOY_UI_DESK_BH, MOY_UI_DESK_FACTS, MOY_UI_DESK_META, MOY_UI_DESK_RING,
-       MOY_UI_DESK_GAP, MOY_UI_DESK_BROWS, MOY_UI_DESK_G };
+       MOY_UI_DESK_GAP, MOY_UI_DESK_BROWS, MOY_UI_DESK_COLS, MOY_UI_DESK_G };
 // The desk pane's button sets (moy_ui_api_carousel_desk's `sets`): `n` sets, set k `count[k]`
 // buttons, each its label and its kind (an index of moy_ui_button_kinds).
 enum { MOY_UI_DESK_SETS = 4, MOY_UI_DESK_SET_MAX = 4 };
@@ -1578,7 +1589,8 @@ void moy_ui_api_carousel_desk(int fs, int u, int keys, const moy_ui_desk_sets_t 
                               int32_t out[MOY_UI_DESK_G]);
 // The desk carousel's shelf in its band `b` (moy_ui_api_carousel_desk's band), its cards
 // `side` px: one row of them its margin in, 20 px apart, under its caption (TITLE_DY the
-// caption's scale), as cells geometry (MOY_UI_LOOK_DESK) the cells' extent, tile and hit
+// caption's scale), or, in a band two rows deep, rows of them from margin to margin (ACROSS
+// 0), as cells geometry (MOY_UI_LOOK_DESK) the cells' extent, tile and hit
 // answer for.
 void moy_ui_api_desk_shelf_geom(int fs, int u, const int32_t b[4], int side, int32_t out[MOY_UI_CELLS_G]);
 // The shelf card that holds (x, y), a card scrolled across its margin cut there; -1 none.
@@ -2258,17 +2270,15 @@ int moy_ui_api_keep(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id, i
 // instance (NULL: the main one).
 uint32_t moy_ui_api_audit(moy_ui_inst_t *I, int on);
 
-// A palette's cells, a stop (§1): `count` of the MOY64 colours from `first`,
-// `cols` to a row, each a `side` square less `gap`, centred in the row the
+// A palette's cells, a stop (§1): the MOY64 colours, their columns and their
+// size as `q` has them (moy_ui_cells_t), centred in the row the
 // page places them in (in a box ui.at placed, as tall as it holds their rows,
-// at most `side`, the gap at most a quarter of it); `edge` draws the border round them. The colour `cur`
+// at most `q->h`, the gap at most a quarter of it). The colour `cur`
 // wears the current mark, and while focus is on them the keys' cursor; the
 // arrows move it a cell (up at the top row and down at the last go on to the
 // next stop). Enter, or a tap on a cell (which moves `cur` there), sets
-// `*picked`. The colour `clear` (-1 none) shows as clear (moy_ui_cells_draw).
-// Answers the new `cur`.
-int32_t moy_ui_api_cells(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id, int first,
-                         int count, int cols, int side, int gap, int32_t cur, int edge, int clear,
-                         const moy_ui_over_t *o, int *picked);
+// `*picked`. Answers the new `cur`.
+int32_t moy_ui_api_cells(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t id,
+                         const moy_ui_cells_t *q, int32_t cur, const moy_ui_over_t *o, int *picked);
 
 #endif // MOY_UI_API_H

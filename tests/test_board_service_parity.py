@@ -892,7 +892,7 @@ Lazy = collections.namedtuple("Lazy", "path func why")
 # both halves: the spine binds it, and the stage makes the call.
 Kernel = collections.namedtuple("Kernel", "kw c_call")
 
-_KBD = Kernel("ble", "moy_hid_frame(")
+_KBD = Kernel("ble", "moy_ble_frame(")
 
 # The call is the kernel loop's TAIL (native/moy_kernel/moy_loop_board.c's
 # b_tail), with no binding at all: the radio link's protocol is C

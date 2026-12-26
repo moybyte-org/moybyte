@@ -170,7 +170,7 @@ def test_the_bar_is_the_splashs_under_a_logo_that_stays(lib, tmp_path, glass):
         still = _c_frame(lib, w, h, pal, 3550)
         for pm in (0, 1, 250, 999, 1000):
             barred = _c_splash(lib, w, h, pal, pm)
-            desk = w >= 800
+            desk = w >= 800 or (w >= 600 and h >= 800)
             scale = max(3, min(w, h) // 56)
             n = 16 * scale
             cap = ((40 if desk else (26 if w > 320 else 22)) * 7 + 5) // 10

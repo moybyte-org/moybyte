@@ -2505,6 +2505,16 @@ def _p4_l2_lines():
     return lines
 
 
+def test_every_p4_board_keeps_the_radio_link_s_stacks_in_psram():
+    """ESP-Hosted's six stacks are 28 KB of internal SRAM on a board that
+    leaves them where they start."""
+    boards = list(_p4_l2_lines())
+    assert len(boards) == 3
+    for name in boards:
+        cfg, = ROOT.glob("firmware/%s/boards/*/sdkconfig.board" % name)
+        assert "\nCONFIG_ESP_HOSTED_DFLT_TASK_FROM_SPIRAM=y\n" in cfg.read_text(), name
+
+
 def test_the_canvas_cache_line_is_the_boards_l2_line():
     lines = _p4_l2_lines()
     assert {"esp32_p4_wifi6_touch_lcd_7b", "guition_jc8012p4a1c"} <= set(lines)

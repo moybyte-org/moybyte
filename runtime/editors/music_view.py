@@ -435,17 +435,24 @@ class MusicView:
                 _ui_draw.chip(cv, th, (right, by, 104 * u, bh), "One row", True)
             if sid < 0:
                 return
-            self._waves(cv, th, me, right, by, bh, u)
+            room = self._waves(cv, th, me, right, by, bh, u) - hx - 8 * u
             n = me.uses(sid)
             ci = lane_ink(th, me.lane)
             tag = "Shared: %d slots play it" % n if n > 1 else "Its own sound"
+            copy, cw = "Make a copy", 132 * u
             pw = tw(tag, fs) + 20 * u
+            if n > 1 and pw + 10 * u + cw > room:
+                # a pane too narrow for it whole says it shorter, its copy a glyph
+                short = "Shared by %d" % n
+                sw = tw(short, fs) + 20 * u
+                if sw + 14 * u + bh <= room:
+                    tag, pw = short, sw
+                    copy, cw = "", bh + 4 * u
             _pill(cv, th, hx, by + 2 * u, pw, bh - 4 * u, tag, ci if n > 1 else th["ink_dim"], u)
             if n > 1:
                 bx = hx + pw + 10 * u
-                _ui_draw.button(cv, th, (bx, by, 132 * u, bh), "Make a copy", glyph="dup",
-                                glyph_draw=self.gd)
-                self._hit("head", bx, by, 132 * u, bh, "copy")
+                _ui_draw.button(cv, th, (bx, by, cw, bh), copy, glyph="dup", glyph_draw=self.gd)
+                self._hit("head", bx, by, cw, bh, "copy")
             return
         sid = me.sfx_idx
         word = sound_word(me, sid)
@@ -528,10 +535,21 @@ class MusicView:
         cx = x if desk else x + 4 * u
         sel, sel_ink = th["selection"], th["selection_ink"]
         alt = th.get("surface_alt", th["panel"])
-        if me.in_song() and me.slot_sound() >= 0:
+        # on the desk what the row's cells leave of `w`, its captions and its pill first to go
+        # (the chord's cell may run 20 px on, over the pane's pad), but where they do not fit
+        # even so
+        cs = bh + 2 * u
+        room = w - 8 * cs - 2 * bh - 216 * u if desk else w
+        named = room < 0 or room >= 150 * u
+        pill = me.in_song() and me.slot_sound() >= 0
+        if pill:
             n = me.uses(me.sfx_idx)
             word = "%s ×%d" % (sound_word(me, me.sfx_idx), n)
             pw = tw(word, fs) + 20 * u
+            if desk and room >= 0:
+                named = room >= 162 * u + pw
+                pill = named or room >= 12 * u + pw
+        if pill:
             _pill(cv, th, cx, by, pw, bh, word, lane_ink(th, me.lane), u)
             cx += pw + 12 * u
         if not desk:
@@ -559,9 +577,9 @@ class MusicView:
             if not me.in_song():
                 self._no_channel(cv, th, me, cx, y, x + w - cx, h, u)
             return
-        lab(cv, (cx, y, 44 * u, h), "Wave", th["ink_dim"])
-        cx += 46 * u
-        cs = bh + 2 * u
+        if named:
+            lab(cv, (cx, y, 44 * u, h), "Wave", th["ink_dim"])
+            cx += 46 * u
         for k in range(8):
             on = k == wv
             cv.rrect(cx + k * cs, by, bh, bh, 6 * u, sel if on else alt,
@@ -569,19 +587,25 @@ class MusicView:
             wave_glyph(cv, k, cx + k * cs, by, bh, bh, sel_ink if on else th["ink"], u)
             self._hit("step", cx + k * cs, by, bh, bh, "wave", k)
         cx += 8 * cs + 12 * u
-        lab(cv, (cx, y, 30 * u, h), "Vol", th["ink_dim"])
+        if named:
+            lab(cv, (cx, y, 30 * u, h), "Vol", th["ink_dim"])
+        else:
+            cx -= 30 * u
         _ui_draw.button(cv, th, (cx + 30 * u, by, bh, bh), "", glyph="minus", glyph_draw=self.gd)
         self._hit("step", cx + 30 * u, by, bh, bh, "vol", -1)
         lab(cv, (cx + 30 * u + bh, y, 22 * u, h), str(v), th["ink"], _ui_draw.ALIGN_CENTER)
         _ui_draw.button(cv, th, (cx + 52 * u + bh, by, bh, bh), "", glyph="plus", glyph_draw=self.gd)
         self._hit("step", cx + 52 * u + bh, by, bh, bh, "vol", 1)
         cx += 64 * u + 2 * bh
-        lab(cv, (cx, y, 24 * u, h), "FX", th["ink_dim"])
-        cx += 26 * u
+        if named:
+            lab(cv, (cx, y, 24 * u, h), "FX", th["ink_dim"])
+            cx += 26 * u
         cx = self._menu_cell(cv, th, cx, by, 96 * u, bh, u, FX_WORDS[f], "fx_menu",
                              lambda x0: fx_glyph(cv, f, x0, by, bh, bh, th["ink"], u))
-        lab(cv, (cx + 12 * u, y, 46 * u, h), "Chord", th["ink_dim"])
-        cx += 60 * u
+        if named:
+            lab(cv, (cx + 12 * u, y, 46 * u, h), "Chord", th["ink_dim"])
+            cx += 48 * u
+        cx += 12 * u
         lo, hi = me.chord()
         self._menu_cell(cv, th, cx, by, 80 * u, bh, u, chord_word(lo, hi), "chord_menu", None)
 

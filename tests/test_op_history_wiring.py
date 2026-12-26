@@ -1,15 +1,13 @@
 """#111 phase 2 wiring: the Paint + Map editors run their in-RAM undo on the shared
 op-history core, the #88 bar UNDO/REDO icons (ws.history.undo()/ws.history.redo()) route to the
-ACTIVE tab's History before falling back to the durable journal walk, and a commit
-embeds the fine-grained op batch in its journal.jsonl line.
+ACTIVE tab's History before falling back to the durable journal walk.
 
 Driven through the SAME shared console the device runs (runtime.host_app +
-Workstation), so these assert host == device behavior. The boundary shipped is the
-CLEAN one: in-RAM op steps until exhausted, THEN whole-commit journal steps (a
-commit re-baselines the History, so the two never double-count a stroke)."""
+Workstation), so these assert host == device behavior. In-RAM op steps until
+exhausted, across the saves between them, THEN whole-commit journal steps from
+the state before the oldest (tests/test_undo_everywhere.py)."""
 
 from pathlib import Path
-from tests import journal_files as jf
 
 from blocks_helpers import go_to_insert
 from ws_helpers import build_ws_with_cart, select_on_home, step_card
@@ -20,12 +18,6 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def _make_ws_with_cart(tmp_path, src="def _draw():\n    cls(1)\n", title="Ops"):
     return build_ws_with_cart(tmp_path, src, title, editor=True)
-
-
-def _entries(cart_path, file=None):
-    from runtime import moy_carts
-    ents = jf.entries(cart_path + "/journal/journal.jsonl")
-    return [e for e in ents if file is None or e["file"] == file]
 
 
 def _stroke(pe, x, y, color):
@@ -77,45 +69,6 @@ def test_paint_dimmed_state_is_truthful(tmp_path):
     assert ws.history.can_undo() is False and ws.history.can_redo() is True
 
 
-# -- ops land in the journal + round-trip -----------------------------------
-
-def test_paint_commit_embeds_ops_in_journal(tmp_path):
-    from runtime import moy_journal
-    ws = _make_ws_with_cart(tmp_path)
-    path = ws.cart["path"]
-    ws.text.open_paint()
-    pe = ws.paint
-    pe.n = 0
-    _stroke(pe, 0, 0, 5)
-    _stroke(pe, 3, 4, 6)
-
-    ws.saves.save_sprites()                    # commit -> keyframe + the op batch
-
-    ents = _entries(path, "sprites.moygfx")
-    assert ents, "a sprite commit must journal"
-    ops = moy_journal.journal_entry_ops(ents[-1])
-    assert ops, "the commit line must carry the fine-grained op batch"
-    # Each op is the JSON-able paint form ["p", n, size, spans]; round-trips as a list.
-    for op in ops:
-        assert op[0] == "p"
-        assert isinstance(op[1], int) and isinstance(op[2], int)
-        assert isinstance(op[3], list) and len(op[3]) % 3 == 0
-    # And the batch drained: a re-commit with no new edit writes no ops key.
-    assert pe._hist.peek() == []
-
-
-def test_paint_commit_rebaselines_the_history(tmp_path):
-    # The clean boundary: a commit clears the in-RAM stack (in-RAM undo covers edits
-    # SINCE the last commit only), so the journal owns commit-to-commit.
-    ws = _make_ws_with_cart(tmp_path)
-    ws.text.open_paint()
-    pe = ws.paint
-    pe.n = 0
-    _stroke(pe, 0, 0, 5)
-    ws.saves.save_sprites()
-    assert pe.can_undo() is False        # re-baselined -- the stroke is now a commit
-
-
 def test_paint_repeated_undo_walks_into_the_previous_commit(tmp_path):
     # Two committed strokes + a third uncommitted: local undo reverts the live
     # stroke, then the SAME bar UNDO crosses into the journal and walks whole commits.
@@ -142,7 +95,7 @@ def test_paint_repeated_undo_walks_into_the_previous_commit(tmp_path):
     assert ws.sheet.pget(ox + 0, oy + 0) == 5      # ...back to V1
 
 
-# -- map: a paste is one undo step; ops land in the journal ------------------
+# -- map: a paste is one undo step ------------------
 
 def _open_map(ws):
     ws.text.open_map()
@@ -173,34 +126,6 @@ def test_map_paste_bar_undo_reverts_the_paste(tmp_path):
     assert tm.mget(5, 5) == 4
 
 
-def test_map_commit_embeds_ops_in_journal(tmp_path):
-    from runtime import moy_journal
-    ws = _make_ws_with_cart(tmp_path)
-    path = ws.cart["path"]
-    me = _open_map(ws)
-    tm = ws.run.project.tilemap
-    me.n = 3
-    me.begin_edit()
-    me.place(2, 2)
-    me.end_edit()
-
-    ws.saves.save_map()
-
-    ents = _entries(path, "map.moymap")
-    assert ents, "a map commit must journal"
-    ops = moy_journal.journal_entry_ops(ents[-1])
-    assert ops, "the map commit line must carry the op batch"
-    # A small gesture stays the cheap delta form: a list of [idx, prev, new] triples
-    # (op[0] != "snap" -- the whole-map snapshot form is only for a big flood/rect).
-    op = ops[-1]
-    assert isinstance(op, list) and op[0] != "snap"
-    assert len(op[-1]) == 3              # a (idx, prev, new) triple
-
-
-# ====================================================================# #111 phase 4: the CODE tab (a typing-burst codec) + the BLOCKS tab (structured
-# whole-program ops) join the same unified bar undo -- local in-RAM steps first,
-# then the durable journal, crossing the boundary transparently.
-# ====================================================================
 def _open_code(ws):
     ws.text.set_menu_view("code")
     assert ws.menu_view == "code"
@@ -248,28 +173,6 @@ def test_code_dimmed_state_is_truthful(tmp_path):
     # Only one burst existed and this cart has no earlier code commit, so undo is a
     # floor now; redo is armed.
     assert ws.history.can_undo() is False and ws.history.can_redo() is True
-
-
-def test_code_commit_embeds_ops_in_journal(tmp_path):
-    from runtime import moy_journal
-    ws = _make_ws_with_cart(tmp_path)
-    path = ws.cart["path"]
-    ed = _open_code(ws)
-
-    _type(ws, "# note\n")
-    ws.saves.save_code()                       # commit -> closes burst, drains the op batch
-
-    ents = _entries(path, "main.py")
-    assert ents, "a code commit must journal"
-    ops = moy_journal.journal_entry_ops(ents[-1])
-    assert ops, "the code commit line must carry the fine-grained op batch"
-    op = ops[-1]
-    assert op[0] == "edit"               # ("edit", pos, deleted, inserted)
-    assert isinstance(op[1], int)
-    assert "# note" in op[3]             # the inserted text rode the journal line
-    # And the batch drained + re-baselined: the in-RAM stack is clear after commit.
-    assert ws.history.code_op_history().peek() == []
-    assert ws.history.code_op_history().can_undo() is False   # in-RAM stack re-baselined
 
 
 def test_code_undo_walks_into_previous_commit(tmp_path):
@@ -392,26 +295,7 @@ def test_scene_dimmed_state_is_truthful(tmp_path):
     assert ws.history.can_undo() is False and ws.history.can_redo() is True
 
 
-def test_scene_commit_embeds_ops_in_journal(tmp_path):
-    from runtime import moy_journal
-    ws = _make_ws_with_cart(tmp_path)
-    path = ws.cart["path"]
-    se = _open_scene(ws)
-    se.place(16, 16)
-    se.place(32, 32)
-
-    ws.saves.save_scene()
-
-    ents = _entries(path, "scenes/main.moyscene")
-    assert ents, "a scene commit must journal"
-    ops = moy_journal.journal_entry_ops(ents[-1])
-    assert ops, "the scene commit line must carry the op batch"
-    for op in ops:
-        assert op["t"] == "place"
-    assert se._hist.peek() == []         # the batch drained
-
-
-# -- music: a step edit is one undo step; ops land in the journal (#111 phase 4) --
+# -- music: a step edit is one undo step (#111 phase 4) --
 
 def _open_music(ws):
     ws.text.open_music()
@@ -465,28 +349,7 @@ def test_graduated_blocks_tab_has_no_history(tmp_path):
 def blocks_snapshot(be):
     from runtime.editors_block import _clone_tree
     return _clone_tree(be.program)
-def test_music_commit_embeds_ops_in_journal(tmp_path):
-    from runtime import moy_journal
-    ws = _make_ws_with_cart(tmp_path)
-    path = ws.cart["path"]
-    me = _open_music(ws)
-    me.select_cursor(0)
-    me.set_pitch(60)
-    me.cycle_wave(1)
-
-    ws.saves.save_sounds()
-
-    ents = _entries(path, "sounds.json")
-    assert ents, "a sounds commit must journal"
-    ops = moy_journal.journal_entry_ops(ents[-1])
-    assert ops, "the sounds commit line must carry the op batch"
-    # Each op is the JSON-able [old_snap, new_snap] pair (_MusicOps).
-    for op in ops:
-        assert isinstance(op, list) and len(op) == 2
-    assert me._hist.peek() == []         # the batch drained
-
-
-# -- config: a field adjust is one undo step; ops land in the journal (#111 phase 4)
+# -- config: a field adjust is one undo step (#111 phase 4)
 #
 # NOTE: the CART INFO modal's title/author edits (#94, Project.commit_manifest)
 # deliberately stay OUT of this history -- they're manifest metadata (a small
@@ -535,23 +398,6 @@ def test_config_dimmed_state_is_truthful(tmp_path):
     assert ws.history.can_undo() is False and ws.history.can_redo() is True
 
 
-def test_config_commit_embeds_ops_in_journal(tmp_path):
-    from runtime import moy_journal
-    ws = _make_ws_with_config_cart(tmp_path)
-    path = ws.cart["path"]
-    step_card(ws, 2)
-
-    ws.saves.save_config()
-
-    ents = _entries(path, "config.json")
-    assert ents, "a config commit must journal"
-    ops = moy_journal.journal_entry_ops(ents[-1])
-    assert ops, "the config commit line must carry the op batch"
-    for op in ops:
-        assert op["k"] == "spd"
-    assert ws.run.project.config_hist.peek() == []   # the batch drained
-
-
 # -- the bar's cached strip must un-dim UNDO on the very next frame ----------
 
 def test_bar_cache_key_tracks_local_history(tmp_path):
@@ -592,7 +438,7 @@ def test_active_tab_files_maps_each_tab(tmp_path):
     ws = _make_ws_with_cart(tmp_path)
     ws.text.set_menu_view("code")
     assert ws.history.active_tab_files() == ("main.py",)
-    ws.text.set_menu_view("paint");  assert ws.history.active_tab_files() == ("sprites.moygfx",)
+    ws.text.set_menu_view("paint");  assert ws.history.active_tab_files() == ("sprites.moygfx", "flags.moyflags")
     ws.text.set_menu_view("map");    assert ws.history.active_tab_files() == ("map.moymap",)
     ws.text.set_menu_view("music");  assert ws.history.active_tab_files() == ("sounds.json",)
     ws.text.set_menu_view("blocks"); assert ws.history.active_tab_files() == ("blocks.json", "main.py")

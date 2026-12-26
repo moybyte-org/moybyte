@@ -19,9 +19,8 @@ Undo/redo runs on the shared #111 op-history core (runtime/editors/op_history.py
 editor keeps ONE `History` per open sheet/map over a small OpCodec, replacing the
 per-editor UndoStack rings. The codecs record JSON-able ops (flat ints + hex
 blobs -- MicroPython-safe, frozen on device) that INVERT in place carrying their
-own pre-image, so the SAME batch a stroke records in RAM is the batch a project
-commit embeds in its journal line (`History.flush()`), and the #88 bar UNDO/REDO
-icons walk it before falling back to the coarse whole-commit journal (#111)."""
+own pre-image, and the #88 bar UNDO/REDO icons walk them before falling back to
+the coarse whole-commit journal (#111)."""
 
 import moy_mem
 from op_history import History, OpHistoryMixin
@@ -195,7 +194,14 @@ class _PaintOps:
     def invert(self, doc, op):         # undo -> lay the PRE pixels
         self._write(doc, op, 1)
 
+    def rev(self, doc):
+        return doc.sheet.gen
+
     def _write(self, doc, op, which):
+        if op[0] == "f":                # a sprite's flags: ["f", n, before, after]
+            doc.n = int(op[1])
+            doc.put_flags(doc.n, op[which + 1])
+            return
         n, size, spans = int(op[1]), int(op[2]), op[3]
         doc.n = n
         doc.size = size
@@ -257,13 +263,18 @@ class PaintEditor(OpHistoryMixin):
         self.clip = None
         # In-editor undo/redo (#90/#111): ONE op-history over the paint OpCodec,
         # bounded to UNDO_DEPTH RAM steps (paint edits are far too frequent to
-        # journal to SD per pixel -- the durable journal fires on a commit,
-        # project.py, which also drains this History's op batch into its line). Each
+        # journal to SD per pixel -- the durable journal fires on a commit). Each
         # op is a sparse (n, size, changed-pixel) diff, so undo/redo target the
-        # right tiles even after the sprite/size was changed, and the batch survives
-        # the JSON round-trip through the journal unchanged.
+        # right tiles even after the sprite/size was changed.
         self._hist = History(self, _PaintOps(), max_undo=self.UNDO_DEPTH)
         self._stroke_pre = None   # pending pre-stroke snapshot (set on press, #90)
+        self.put_flags = None     # the project's, where the sheet is a cart's: `flag`
+
+    def flag(self, now, k):
+        """Bit `k` of the sprite's flags `now` flipped: one undo step."""
+        after = now ^ (1 << k)
+        self.put_flags(self.n, after)
+        self._hist.record(["f", self.n, now, after])
 
     @property
     def size(self):
@@ -687,6 +698,9 @@ class _MapOps:
 
     def invert(self, doc, op):         # undo -> reverse
         self._replay(doc, op, False)
+
+    def rev(self, doc):
+        return doc.tilemap.gen
 
     def _replay(self, doc, op, forward):
         tm = doc.tilemap

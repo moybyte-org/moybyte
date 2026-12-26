@@ -211,7 +211,8 @@ def test_the_board_identity_matches_the_ota_stamp():
 
     p4_sh = (P4 / "build.sh").read_text(encoding="utf-8")
     p4_id = board_config.load(P4)["board"]["ota"]
-    assert "moybyte_ota_identity %s " % p4_id in p4_sh
+    assert "moybyte_board_variant %s\n" % p4_id in p4_sh
+    assert 'moybyte_ota_identity "${BOARD_ID}" ' in p4_sh
 
     tdeck_sh = (TDECK / "build.sh").read_text(encoding="utf-8")
     tdeck_id = board_config.load(TDECK)["board"]["ota"]
@@ -317,7 +318,6 @@ def test_board_values_carry_what_board_toml_says(tmp_path):
         assert got == {
             "BOARD": cfg["board"].get("ota"),
             "PANEL_DIAGONAL_IN": panel.get("diagonal_in"),
-            "ROTATION": panel.get("rotation"),
             "LAYER_SHIFT_COST": canvas.get("layer_shift_cost"),
             "SLIDE_MS": canvas.get("slide_ms"),
             "BATTERY_ADC": bat.get("pins", {}).get("adc"),
@@ -473,6 +473,48 @@ def test_the_ssh_server_comes_with_its_face_and_the_face_with_its_shell(board):
         assert "moy_tty" in staged, board
     if "moy_tty" in staged:
         assert "moy_sh" in staged, board
+
+
+# -- THE VARIANT (tools/board_config.py): one board, two kinds of its chip -----
+
+
+def test_a_variant_is_the_board_with_another_id_and_its_own_images(monkeypatch):
+    """Nothing of the board moves but the id and the images' name, no other
+    board notices, and without the variable there is only the first kind."""
+    plain = board_config.load(P4)
+    monkeypatch.setenv("MOYBYTE_VARIANT", "v3")
+    v3 = board_config.load(P4)
+    assert (v3["board"]["ota"], v3["flash"]["image"]) == ("p4_v3", "dist/p4_v3/moybyte_p4_v3.bin")
+    assert board_config.headroom_floor(P4)[0] == "p4_v3"
+    v3["board"]["ota"], v3["flash"]["image"] = plain["board"]["ota"], plain["flash"]["image"]
+    assert v3 == plain
+    assert board_config.load(GUITION)["board"]["ota"] == "guition_s3"
+    monkeypatch.setenv("MOYBYTE_VARIANT", "nope")
+    assert board_config.load(P4) == plain and board_config.variant(P4) is None
+
+
+def test_every_variant_has_an_id_of_its_own_and_its_fragment():
+    ids = [board_config.load(t.parent)["board"].get("ota") for t in ALL_DECLS]
+    for toml in ALL_DECLS:
+        for name, v in board_config.load(toml.parent).get("variant", {}).items():
+            assert sorted(v) == sorted(board_config.VARIANT_KEYS), (toml, name)
+            assert ids.count(v["ota"]) == 0, "%s is a board's own id" % v["ota"]
+            ids.append(v["ota"])
+            assert (ROOT / v["sdkconfig"]).is_file(), v["sdkconfig"]
+            assert "moybyte_board_variant " in (toml.parent / "build.sh").read_text(), toml
+
+
+def test_the_two_p4_kinds_name_ranges_that_never_meet():
+    """What makes the bootloader, esptool and the site refuse the wrong
+    image: each image's header carries its revision range, and the fragments
+    choose it (ESP-IDF: below v3 up to v1.99, from v3 up to v3.99)."""
+    frag = (ROOT / "native" / "p4" / "sdkconfig.v3").read_text()
+    assert "\nCONFIG_ESP32P4_SELECTS_REV_LESS_V3=\n" in frag
+    assert "\nCONFIG_ESP32P4_REV_MIN_301=y\n" in frag
+    for toml in ALL_DECLS:
+        if board_config.load(toml.parent)["board"].get("chip") == "esp32p4":
+            own = next((toml.parent / "boards").glob("*/sdkconfig.board")).read_text()
+            assert "\nCONFIG_ESP32P4_SELECTS_REV_LESS_V3=y\n" in own, toml
 
 
 # The WebAssembly tier ships on every console board or on none
@@ -1431,10 +1473,14 @@ def test_a_screen_that_turns_is_declared_in_board_toml_alone(tmp_path):
     """[panel] orientations (Settings' Screen): the board's own first, as its
     glass is, then the one it turns to; the image's profile carries it as
     `turns` (native/moy_kernel/moy_board.h), and a board that names none
-    turns not at all. Today the Guition S3 alone."""
+    turns not at all."""
     turns = {d.parent.name for d in ALL_DECLS if board_config.orientations(d.parent)}
-    assert turns == {GUITION.name}
-    assert board_config.orientations(GUITION) == ("portrait", "landscape")
+    assert turns == {GUITION.name, "guition_jc8012p4a1c", "esp32_p4_wifi6_touch_lcd_7b",
+                     "elecrow_crowpanel_p4_10_1"}
+    for d in ALL_DECLS:
+        if d.parent.name in turns:
+            want = ("portrait", "landscape") if d.parent == GUITION else ("landscape", "portrait")
+            assert board_config.orientations(d.parent) == want, d.parent.name
     for d in ALL_DECLS:
         if (d.parent / "boards").is_dir():
             assert (".turns = true," in board_config.profile_header(d.parent)) == (

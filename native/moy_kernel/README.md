@@ -179,6 +179,9 @@ domain and over Lua numerals that a double's rounding reads wrong, and every con
   `native/moy_kernel/memory_budget.md`).** It reverses 2026-09-27's "no interim
   memory mechanism": the VM stop undoes such work only while a compiled game
   runs in front, and the shell and the Editor run with the VM up.
+- **Internal SRAM has a floor and a check at each start, no split between the
+  console and games (`native/moy_kernel/internal_memory_2026-12.md`).** Nothing
+  is taken back from a running game.
 - **Every kernel block states how long it lives (2026-12-20, #456,
   `native/moy_kernel/memory_lifetimes_2026-12.md`).** `moy_kalloc` takes a lifetime beside
   its placement; a block that lasts stays out of the general heap, and the

@@ -15,6 +15,7 @@
 
 import { ESPLoader, Transport } from "./vendor/esptool-js/bundle.js";
 import { playLines, restLines } from "./flash_reset.js";
+import { wrongRevision } from "./flash_image.js";
 
 const blob = document.getElementById("fw-manifest");
 const MANIFEST = blob ? JSON.parse(blob.textContent) : { boards: [] };
@@ -278,6 +279,10 @@ class Card {
       const found = loader.chip && loader.chip.CHIP_NAME;
       if (found && found !== b.chip)
         throw new Error("this is a " + found + ", and that image is for a " + b.chip);
+      if (found === "ESP32-P4") {
+        const bad = wrongRevision(data, await loader.chip.getChipRevision(loader));
+        if (bad) throw new Error(bad);
+      }
 
       this.status("Writing — do not unplug the board…");
       await loader.writeFlash({

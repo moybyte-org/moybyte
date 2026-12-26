@@ -649,6 +649,7 @@ void moy_hid_started(moy_hid_t *h, bool ok, const char *why) {
         return;
     }
     h->available = true;
+    set_error(h, NULL);
     if (h->enabled) {
         start_scan(h, false);
     } else {

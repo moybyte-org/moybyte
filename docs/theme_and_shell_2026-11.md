@@ -493,7 +493,10 @@ frozen 2026-10-11, `surfaces` and `frame` defined 2026-10-12, `fonts` and
   home's and the desk's lists of shapes (docs/history/look_2026-10.md step 7,
   `native/moy_gfx/moy_backdrop.h`: at most 16 a surface, coordinates clamped,
   a malformed list read as no backdrop); `icons.swap` is accepted and read by
-  step 16. A field nothing sets takes the model's default, which for
+  step 16. `junior` holds Editor Junior's colours, a `[fill, edge, ink]` for
+  each of `when`, `move`, `sound`, `look`, `world`, `time`, `play` and `plate`
+  (`docs/media/junior_colour_2026-12.md`); one it does not give whole is
+  derived from the theme's own. A field nothing sets takes the model's default, which for
   most colours is silent: the renderer derives it.
 - **`metrics`**: `radius` (0-3), `press_dx` and `press_dy` (-3 to 3), each
   clamped to its range (§3.2); the default seed sets every one to 0.
@@ -2187,8 +2190,8 @@ WMs), and the composer is `runtime/toolkit/shell_layout.py`'s `resolve`.
 |---|---|---|---|---|
 | T-Deck | 320×240, keyboard and trackball | console | `FullscreenStackWM` | all but `chips` |
 | Guition S3 | 320×480 portrait, or 480×320 landscape (Settings' Screen, at the next start), touch | console | `FullscreenStackWM` | all but `chips` |
-| Waveshare P4 | 1024×600, touch | desktop, console | `WindowedWM` | all; `chips` in desktop mode |
-| Guition P4 | 1280×800 landscape desk rotated onto 800×1280 portrait glass (`firmware/guition_jc8012p4a1c/README.md`), touch | desktop, console | `WindowedWM` | all; `chips` in desktop mode; side bars since their on-glass check (§8.11) |
+| Waveshare P4 | 1024×600, or 600×1024 upright (Settings' Screen, at the next start), touch | desktop, console | `WindowedWM` | all; `chips` in desktop mode |
+| Guition P4 | 1280×800 landscape desk rotated onto 800×1280 portrait glass, or the upright desk drawn straight onto it (Settings' Screen, at the next start) (`firmware/guition_jc8012p4a1c/README.md`), touch | desktop, console | `WindowedWM` | all; `chips` in desktop mode; side bars since their on-glass check (§8.11) |
 | browser | the arrangement picked at boot | handheld arrangement: console; desktop arrangement: desktop, console | as the arrangement | as the arrangement |
 | host | `tools/simulate_desktop.py`; `--windowed` | without the flag: console; with it: desktop, console | as the flag | as the flag |
 | Zero | no glass | — | none | — |
@@ -2201,7 +2204,7 @@ consistent where the hardware allows):
 | the T-Deck and the Guition S3 have no desktop mode | §8.1's last paragraph: one canvas that is the game raster; a 3.5" glass at the tap floor; the S3's PSRAM reserve |
 | `battery` is not laid out where the board's gauge reads no cell | the gauge reports `None` for the level and the charge (CLAUDE.md's rule) and the bars resolve without the widget (`Appearance._status_bars`), again when a cell comes or goes; a console with no gauge at all still draws the glyph |
 | the carousel's motion may degrade on a board | measured frame cost (§8.10), recorded in #66, never theme data |
-| the Guition P4 rotates a bar strip when its pixels moved, side bars included since their on-glass check | its scan-out is portrait and the desk landscape (`native/moy_glass/moy_present_rot.c`); narrow rotated blocks have wedged the PPA (§8.11) |
+| the Guition P4 rotates a bar strip when its pixels moved, side bars included since their on-glass check | its scan-out is portrait and that desk landscape (`native/moy_glass/moy_present_rot.c`); narrow rotated blocks have wedged the PPA (§8.11) |
 
 **The resolution rule, per element.** A widget outside the WM's catalogue
 for the current mode, without a value on this board, or not fitting its bar,
@@ -2476,8 +2479,8 @@ round them (design review R5-10, F6-04).
 
 **New is one picker** (owner, 2026-11-30). A tap on "+ New" (or its NEW)
 hangs a menu from the card, as a long press hangs the card's own verbs
-(`Home.new_cart_and_edit`, `NEW_ROWS`): a Junior game where Editor Junior is
-(`Home.junior_here`), a Python game, a Lua game. The row makes that game
+(`Home.new_cart_and_edit`, `NEW_ROWS`): a Junior game, a Python game, a Lua
+game. The row makes that game
 (`moy_catalogue.new`: Junior's empty game, `moy_carts.NEW_TEMPLATE`, or
 the same game in Lua, `NEW_LUA_SRC`) and opens it in the Editor. The level
 lives in the cart (`"editor": "junior"`), so the picker only picks the start.
@@ -2608,7 +2611,7 @@ smart enough to enter a menu and turn it off deserves the real os". Off, About
 ends in a Kids desk row that turns it on. It is every board's.
 
 - **Fewer apps.** The home's Apps tab and the desk's column show Paint, Music,
-  My Art and the Handbook (`console_home.KIDS_APPS`; My Art is the console's
+  My Art and the Handbook (`console_home.Kids`; My Art is the console's
   pictures, the spec's "Photos"; the Handbook opens there on Start here, owner
   2026-12-12), and no unclaimed app carts; Games and Mine are as they
   are. **Make is on every board**: the desk's column keeps it and the home its
@@ -2632,7 +2635,7 @@ ends in a Kids desk row that turns it on. It is every board's.
   bar and shrinks the home's cards. Instead the home has an arrangement of
   its own, whatever the layout or Home style says (`KidsHome`, "kids",
   `Home.set_home_arrangement`; Settings hides Home style): the icons as big
-  as the home holds four across (`home_ui.tiles`, `ui.cards` `cols=`: four on
+  as the home holds four across (`home_ui.tiles`, `ui.cards` `most=`: four on
   a 1024x600 desk, three on the T-Deck, two on the Guition P4's tall glass), so the kids desk's apps
   are big tiles on the Apps tab and every tab's cards are a finger's.
 - **Settings keeps its harmless rows** (owner, 2026-12-04: "it still needs non

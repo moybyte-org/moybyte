@@ -3,9 +3,6 @@ undo/redo primitive shared by every editor + Desk Lab app) and the journal
 persistence adapter's additive `ops` field. Same shared modules the device
 freezes -- MicroPython-safe (plain classes, json-able ops)."""
 
-import json
-import os
-from tests import journal_files as jf
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -247,54 +244,6 @@ def test_seed_of_empty_or_none_is_a_no_op():
     h.seed([])
     h.seed(None)
     assert not h.can_undo()
-
-
-# -- journal adapter: the additive `ops` field (#111) ---------------------------
-
-def _cart(tmp_path):
-    from runtime import moy_carts
-    root = str(tmp_path / "carts")
-    moy_carts.ensure_dirs(root)
-    c = moy_carts.create("Op Journal", root, src="v0\n", type="app")
-    return moy_carts, c["path"]
-
-
-def test_journal_ops_field_roundtrips(tmp_path):
-    from runtime import moy_journal
-    mc, path = _cart(tmp_path)
-    ops = [["set", 0, 0, 5], ["set", 1, 0, 7]]
-    seq = mc.journal_append(path, "main.py", "v1\n", ops=ops)
-    assert seq is not None
-    entries = jf.entries(
-        jf.paths(path)[1])
-    entry = [e for e in entries if e["seq"] == seq][0]
-    assert entry["ops"] == ops
-    assert moy_journal.journal_entry_ops(entry) == ops
-
-
-def test_journal_without_ops_writes_no_key(tmp_path):
-    from runtime import moy_journal
-    mc, path = _cart(tmp_path)
-    seq = mc.journal_append(path, "main.py", "v1\n")     # no ops -> additive absence
-    entries = jf.entries(
-        jf.paths(path)[1])
-    entry = [e for e in entries if e["seq"] == seq][0]
-    assert "ops" not in entry
-    assert moy_journal.journal_entry_ops(entry) == []     # accessor tolerates absence
-
-
-def test_old_journal_line_without_ops_loads_unchanged(tmp_path):
-    # A pre-#111 journal line (no `ops` key) must load + walk exactly as before.
-    from runtime import moy_journal
-    mc, path = _cart(tmp_path)
-    jdir, log, _cur, _snap = jf.paths(path)
-    legacy = {"seq": 1, "ts": 0, "file": "main.py", "snap": "s/0001-main.py", "len": 3}
-    os.makedirs(jdir)
-    with open(log, "w") as f:
-        f.write(json.dumps(legacy) + "\n")
-    entries = jf.entries(log)
-    assert entries[0]["seq"] == 1
-    assert moy_journal.journal_entry_ops(entries[0]) == []
 
 
 # -- text_diff_op: the #183 quadratic (device-only, invisible on CPython) --------

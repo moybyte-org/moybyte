@@ -60,6 +60,7 @@ class ThemeDoc:
         look = ws.look
         self.name = look.theme_name
         self.note = None
+        self.save_failed = False        # its storage refused it (`HistoryRouter.idle_tick`)
         if made is not None:
             how = "is built in" if made in _builtin_names() else "stays as it is"
             self.note = "%s %s: this is your copy, %s" % (
@@ -121,6 +122,7 @@ class ThemeDoc:
             return (False, self.badge)
         err = look.file_write(out)
         if err is not None:
+            self.save_failed = True
             return (False, str(err))
         self.ed.dirty = False
         self.saved = True

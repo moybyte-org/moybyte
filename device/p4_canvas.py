@@ -284,6 +284,10 @@ class P4SystemCanvas(SystemCanvas):
         if getattr(self._comp, "rotated", False):
             self._comp.disarm_scale_fold()
 
+    # `blit_game` takes a scale that is no whole number, of whole sixteenths
+    # (the PPA's step): `FullscreenStackWM.viewport` asks.
+    SCALE_16THS = True
+
     def blit_game(self, gc, ox, oy, scale, defer=None, src=None):
         # A cart-declared VIEW (`view(w, h)`, e.g. celeste's 128x128 p8 screen):
         # crop the source rect into a scratch layer via one dest-clipped blit565
@@ -359,7 +363,6 @@ class P4SystemCanvas(SystemCanvas):
         self.flush_batch()
         ox = int(ox)
         oy = int(oy)
-        scale = int(scale)
         comp = self._comp
         # A ROTATED compositor (a landscape desk on portrait glass) presents by
         # rotating the paint buffer, so the composite lands in the paint buffer
@@ -483,7 +486,6 @@ class P4SystemCanvas(SystemCanvas):
             vh = gh
         ox = int(ox)
         oy = int(oy)
-        scale = int(scale)
         if (ox < 0 or oy < 0 or ox + vw * scale > self.w
                 or oy + vh * scale > self.h):
             return False
@@ -500,8 +502,8 @@ class P4SystemCanvas(SystemCanvas):
         rotated = getattr(comp, "rotated", False)
         ppa.wait(0)                       # nothing reads the last copy now
         npatch = self._patch(cf, gc, sx, sy, vw, vh, ox, oy, scale, rotated)
-        if npatch < 0:
-            return False
+        if npatch < 0 or (scale != int(scale) and (npatch or vw != gw or vh != gh)):
+            return False                  # a fraction scales the whole picture alone
         try:
             if not rotated:
                 # The scale is kicked before the snapshot: the engine's

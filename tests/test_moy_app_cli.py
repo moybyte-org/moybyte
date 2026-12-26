@@ -536,7 +536,8 @@ def test_check_says_when_a_game_misses_the_kernels_front(tmp_path, tier):
         man.setdefault("moybyte", {}).setdefault("permissions", []).append("network")
     _manifest(cart, add)
     front = _front(cli.check_cart(cart)[1])
-    assert front and all("(permission)" in w for w in front), front
+    assert front and all('the permission "network"' in w and "(permission)" in w
+                         for w in front), front
 
 
 @pytest.mark.parametrize("tier", ["python", "lua"])

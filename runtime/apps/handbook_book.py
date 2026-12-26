@@ -18,6 +18,8 @@ from the console, MOY64 indices), drawn through the canvas's image path; a build
 
 import json
 
+import fontset
+
 try:
     import handbook_data as _data
 except ImportError:
@@ -312,8 +314,7 @@ class Book:
         """A page's body: {"t": title, "s": [step, ...]}, each step
         {"h", "p", "c", "pic", "f", "py", "lua"} as the sources give it."""
         _k, _g, _t, _tab, off, n = self._rows[pid]
-        return json.load(_inflate(self._blob[off:off + n], self._wbits))
-
+        return json.load(fontset.inflating(self._blob[off:off + n], self._wbits))
 
     def picture_size(self, name):
         """Picture `name`'s (w, h), or None where the book has none of that
@@ -332,12 +333,7 @@ class Book:
         from moy_image import Image
         w, h, blob = got
         pix = moy_mem.buf(w * h)
-        src, mv, at = _inflate(blob, self._wbits), memoryview(pix), 0
-        while at < len(pix):
-            n = src.readinto(mv[at:])
-            if not n:
-                break
-            at += n
+        fontset.read_into(fontset.inflating(blob, self._wbits), pix)
         return Image(w, h, pix)
 
 
@@ -353,16 +349,6 @@ def _fold(text):
     """Text as a search compares it: lower case, its hyphens gone ("Wi-Fi"
     is found by "wifi")."""
     return text.lower().replace("-", "")
-
-
-def _inflate(blob, wbits):
-    import io as _io
-    try:
-        import deflate
-    except ImportError:                  # CPython: zlib's raw mode, the same bytes
-        import zlib
-        return _io.BytesIO(zlib.decompress(blob, -wbits))
-    return deflate.DeflateIO(_io.BytesIO(blob), deflate.RAW, wbits)
 
 
 def word_at(line, col):
@@ -420,7 +406,7 @@ class _Stage:
     def __init__(self, canvas, sheet, tilemap, flags):
         self.run = self.project = self
         self.canvas = canvas
-        self.sheet = sheet
+        self.sheet = self.play_sheet = sheet
         self.play_map = tilemap
         self.play_flags = flags
 

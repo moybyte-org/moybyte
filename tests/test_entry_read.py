@@ -315,7 +315,7 @@ def test_an_index_whose_entries_name_their_folder_last_holds_no_other_entry(k):
             scan.feed(data[at:at + k])
             most = max(most, len(scan.cap))
         assert most == ci.INDEX_READ and scan.found == []
-        assert scan.missed == carts.index(c)
+        assert scan.missed == [carts.index(c)]
         net = BitsNet({URL: data}, k)
         whole = [w for w in ci.parse_index(data, URL) if w["folder"] == c["folder"]]
         assert _read(net, URL, c["folder"]) == _installs(whole)

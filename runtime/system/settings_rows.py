@@ -165,7 +165,7 @@ def rows_read(sl, page):
     keys = kept["keys"]
     for name, k in _HAS:
         got[name] = k in keys
-    got["kids"] = ws.kids_desk
+    got["kids"] = ws.who.kids
     got["has_updates"] = got["has_update"] or got["has_ota_channel"] or got["has_update_c6"]
     got["has_browser"] = got["has_webhost"] or got["has_offline"]
     _words(sl, kept, got)
@@ -211,7 +211,7 @@ def rows_read(sl, page):
     # Home style arranges the full-screen home: the desk's has none (its
     # Projects window draws the console home's design whatever the style),
     # nor the kids desk's (its own arrangement, `Home.set_home_arrangement`)
-    got["has_home_style"] = getattr(ws.wm, "mode", None) != "desktop" and not ws.kids_desk
+    got["has_home_style"] = getattr(ws.wm, "mode", None) != "desktop" and not ws.who.arrangement
     if got["has_screen"]:
         now, nxt = ws.toggles.screen()
         got["screen"] = nxt
@@ -592,7 +592,7 @@ class RowsPage:
     def draw(self, cv, th, rect, desk, dt, pressed=False):
         # The kids desk's rows are a finger's (owner, 2026-12-04: larger touch
         # targets), as a tap floor's are (moy_ui.h's MOY_UI_TAP_ROW)
-        self._host.finger = self._ws.kids_desk
+        self._host.finger = self._ws.who.kids
         if self.due or self._gens_moved() or not pressed and self._ticked():
             self.poll()
         self.fresh = False

@@ -128,7 +128,7 @@ def icons():
             ui.card("open", label="{.name}", sub="{.sub}", image=".pic")
 
 
-KIDS_COLS = 4        # the kids desk's tiles across: its four apps (console_home.KIDS_APPS)
+KIDS_COLS = 4        # the kids desk's tiles across: its four apps (console_home.Kids)
 
 
 def tiles():
@@ -136,7 +136,7 @@ def tiles():
     and what a tab with none says."""
     with ui.page(""):
         _empty()
-        with ui.cards("cards", look="icons", cur="sel", tone="{tone}", cols=KIDS_COLS):
+        with ui.cards("cards", look="icons", cur="sel", tone="{tone}", most=KIDS_COLS):
             ui.card("open", label="{.name}", sub="{.sub}", image=".pic")
 
 

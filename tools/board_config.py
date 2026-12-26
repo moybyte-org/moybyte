@@ -295,10 +295,42 @@ def loads(text):
 # ---------------------------------------------------------------------------
 
 
+# THE VARIANT. One board whose chip is sold in two kinds that no one image
+# runs on (an ESP32-P4 before and from v3) declares the second as
+# `[variant.<name>]`: `ota`, the id its images, its OTA index and its dist/
+# folder go by, and `sdkconfig`, the fragment (from the repo's root) that
+# follows the board's own. MOYBYTE_VARIANT=<name> names it to a build and to
+# every tool that reads the board; without it the board is the first kind.
+# Everything else is the one board's.
+VARIANT_KEYS = ("ota", "sdkconfig")
+
+
+def variant(board_dir, cfg=None):
+    """The [variant] table MOYBYTE_VARIANT names for this board, or None
+    where it names none or the board has none of that name."""
+    name = os.environ.get("MOYBYTE_VARIANT")
+    if not name:
+        return None
+    if cfg is None:
+        cfg = loads((Path(board_dir) / "board.toml").read_text(encoding="utf-8"))
+    v = cfg.get("variant", {}).get(name)
+    if v is not None and sorted(v) != sorted(VARIANT_KEYS):
+        raise ValueError("%s/board.toml: [variant.%s] has exactly %s"
+                         % (board_dir, name, ", ".join(VARIANT_KEYS)))
+    return v
+
+
 def load(board_dir):
-    """The parsed `board.toml` of `board_dir`."""
+    """The parsed `board.toml` of `board_dir`, as THE VARIANT has it."""
     path = Path(board_dir) / "board.toml"
-    return loads(path.read_text(encoding="utf-8"))
+    cfg = loads(path.read_text(encoding="utf-8"))
+    v = variant(board_dir, cfg)
+    if v is not None:
+        first, cfg["board"]["ota"] = cfg["board"]["ota"], v["ota"]
+        if "flash" in cfg:
+            cfg["flash"]["image"] = cfg["flash"]["image"].replace(
+                "dist/%s/moybyte_%s." % (first, first), "dist/%s/moybyte_%s." % (v["ota"], v["ota"]))
+    return cfg
 
 
 def headroom_floor(board_dir):
@@ -1348,8 +1380,6 @@ def board_values(board_dir):
 
       BOARD              [board] ota, the id on every serial line and link
       PANEL_DIAGONAL_IN  [panel] diagonal_in, the glass in inches (#203)
-      ROTATION           [panel] rotation, which way is up on glass the
-                         compositor rotates (degrees counter-clockwise)
       LAYER_SHIFT_COST   [canvas] layer_shift_cost (DeviceCanvas's)
       SLIDE_MS           [canvas] slide_ms (DeviceCanvas's)
       BATTERY_ADC        the `battery` resource's pins.adc, ratio and
@@ -1373,7 +1403,7 @@ def board_values(board_dir):
         if isinstance(v, bool) or not isinstance(v, int) or v <= 0:
             raise ValueError("%s [canvas] %s must be a whole number > 0" % (where, key))
     panel = cfg.get("panel", {})
-    diag, rot = panel.get("diagonal_in"), panel.get("rotation")
+    diag = panel.get("diagonal_in")
     named = {}
     for key in ("desk_glass", "touch_glass"):
         named[key] = panel.get(key)
@@ -1384,8 +1414,6 @@ def board_values(board_dir):
     if diag is not None and (isinstance(diag, bool) or not isinstance(diag, (int, float))
                              or diag <= 0):
         raise ValueError("%s [panel] diagonal_in must be inches > 0" % where)
-    if rot is not None and rot not in (90, 180, 270):
-        raise ValueError("%s [panel] rotation must be 90, 180 or 270" % where)
     bat = [r for r in cfg.get("hardware", {}).get("resource", [])
            if r.get("name") == "battery" and isinstance(r.get("pins"), dict)
            and r.get("api") in ("battery", ["battery"])]
@@ -1393,7 +1421,6 @@ def board_values(board_dir):
     return {
         "BOARD": cfg["board"].get("ota"),
         "PANEL_DIAGONAL_IN": None if diag is None else float(diag),
-        "ROTATION": rot,
         "LAYER_SHIFT_COST": canvas.get("layer_shift_cost"),
         "SLIDE_MS": canvas.get("slide_ms"),
         "BATTERY_ADC": bat.get("pins", {}).get("adc"),
@@ -1763,6 +1790,11 @@ def main(argv):
     if len(argv) >= 3 and argv[1] == "headroom-floor":
         ota, floor = headroom_floor(argv[2])
         print("%d %s" % (floor, ota))
+        return 0
+    if len(argv) >= 3 and argv[1] == "variant":         # its id and fragment, or nothing
+        kind = variant(argv[2])
+        if kind is not None:
+            print(kind["ota"], kind["sdkconfig"])
         return 0
     if len(argv) >= 4 and argv[1] == "sdkconfig-get":
         print(sdkconfig_get(argv[2], argv[3]))

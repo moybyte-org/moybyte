@@ -230,18 +230,20 @@ class CardsLayer(Layer):
             rows = () if why else self._rows()
             vals = (rows, "" if why else (ws.editor_app.missing_note() or ""), why,
                     "The manifest didn't read" if why else "", bool(why),
-                    str(cart.get("title") or ""), str(self._file_count()), self._pictures())
+                    str(cart.get("title") or ""), str(self._file_count()), self._pictures(),
+                    ws.editor_desk is None and ws.editor_app.junior_band_shown())
         except Exception as exc:  # noqa: BLE001 -- a card the checks missed must not take the frame
             ws.cart_error = self._err_text(exc)
             print("Moybyte cards error:", exc)
-            vals = ((), "", ws.cart_error, "This page didn't draw", False, "", "", ())
+            vals = ((), "", ws.cart_error, "This page didn't draw", False, "", "", (), False)
         if vals == self._shown:
             return
         self._shown = vals
-        rows, missing, broken, broken_title, fixable, title, nfiles, pics = vals
+        rows, missing, broken, broken_title, fixable, title, nfiles, pics, from_junior = vals
         got = self._got
         got["cards"], got["missing"], got["broken"], got["broken_title"] = rows, missing, broken, broken_title
         got["fixable"], got["title"], got["nfiles"] = fixable, title, nfiles
+        got["from_junior"] = from_junior
         got["broken_do"] = "" if not broken else (
             editor_settings.BROKEN_FIX if fixable else editor_settings.BROKEN_ELSEWHERE)
         if self.page.offer(got):

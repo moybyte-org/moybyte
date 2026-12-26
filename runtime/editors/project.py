@@ -14,7 +14,7 @@ verbs are `ProjectStore` (runtime/editors/project_store.py), the store's half, w
 crosses with the store (docs/history/native_kernel_2026-09.md, sprint 1b). What this
 file adds is the Editor's half: the per-tab op-history registry (`history_for`,
 `_HISTORY_TABS`), the CONFIG tab's History (over `op_history.ConfigCodec`) --
-the hooks the commits drain into their journal lines.
+whose places the commits mark with the journal's steps.
 
 The six live-data fields are exposed back on Workstation as forwarding
 properties, so every surface file + every test reaches them unmodified.
@@ -22,6 +22,9 @@ Canonical home is runtime/; every board stages it.
 """
 
 from project_store import ProjectStore
+
+
+CONFIG_UNDO_MAX = 64            # the Cards tab's undo steps in RAM
 
 
 class Project(ProjectStore):
@@ -42,7 +45,7 @@ class Project(ProjectStore):
         h = self._config_hist
         if h is None:
             from op_history import History, ConfigCodec
-            h = self._config_hist = History(self, ConfigCodec())
+            h = self._config_hist = History(self, ConfigCodec(), max_undo=CONFIG_UNDO_MAX)
         return h
 
     def reset_config_history(self):
@@ -62,6 +65,10 @@ class Project(ProjectStore):
         nothing."""
         if old != new:
             self.config_hist.record({"k": key, "o": old, "n": new})
+
+    def record_meta(self, old, new):
+        """`record_config` for the manifest's title and author, {field: value}."""
+        self.config_hist.record({"m": 1, "o": old, "n": new})
 
     def _paint_history(self):
         """The op-history of the OPEN cart-sprite PaintEditor (#111), or None. Guarded
@@ -85,8 +92,7 @@ class Project(ProjectStore):
         """The op-history of the OPEN code editor (#111 phase 4), or None -- created
         lazily on the UNDO ROUTER over the live CodeEditor and rebound when a fresh
         editor is built (ws.history.code_op_history). The code burst + this History
-        live there, with the routing that consumes them; Project just references it
-        (and commit_code drains it, mirroring commit_sprites/commit_map)."""
+        live there, with the routing that consumes them; Project just references it."""
         return self.ws.history.code_op_history()
 
     def _blocks_history(self):
@@ -94,8 +100,7 @@ class Project(ProjectStore):
         GRADUATED cart's Blocks tab is a FROZEN, read-only render (spec Section 8),
         so its History is deliberately ABSENT there -- the bar UNDO then falls
         straight to the durable journal walk, which un-graduates when it crosses the
-        graduating commit (moy_carts). In-session only: blocks saves don't journal
-        ops, so unlike paint/map this History never flushes into a commit."""
+        graduating commit (moy_carts)."""
         ui = getattr(self.ws, "block_ui", None)
         if ui is None or getattr(ui, "blk_graduated", False):
             return None

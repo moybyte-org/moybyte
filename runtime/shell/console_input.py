@@ -148,6 +148,9 @@ class InputRouter:
             desk = ws.built_editor_desk
             if desk is not None and i.held("select") and desk.select_start():
                 return                  # the desk Editor's Select+Start: Play
+            ed = ws.built("editor_app")
+            if ed is not None and i.held("select") and ed.junior_select_start():
+                return                  # Junior's, on a small screen: Play, and back
             if i.held("select") and ws.game_takes_start():
                 ws.system_key()         # Select, then Start: the pause menu
                 return

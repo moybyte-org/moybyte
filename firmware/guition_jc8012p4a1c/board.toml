@@ -11,7 +11,7 @@
 #
 #  Read `README.md` in this directory before touching the board: it holds
 #  what this glass decided (800x1280 is PORTRAIT-NATIVE and the console runs
-#  portrait on it, the GSL3680 is RAM-loaded, the backlight is active-high)
+#  landscape on it, or upright by Settings' Screen, the GSL3680 is RAM-loaded, the backlight is active-high)
 #  and what carried over from the Waveshare unchanged (the C6 wiring, the SD
 #  slot on LDO4, the VFS-shadowing rule).
 
@@ -21,7 +21,7 @@ chip    = "esp32p4"
 ota     = "guition_p4"      # the board id inside a signed OTA manifest (#53)
 tier    = "desktop"
 tier_why = """
-800x1280 (portrait-native glass, run portrait -- README), TWO canvases: a big
+800x1280 (portrait-native glass, run landscape or upright -- README), TWO canvases: a big
 system canvas plus a real 320x240 game canvas composited into a window
 (`blit_game`) on the PPA, exactly the Waveshare's arrangement one size up.
 That is what makes `wm_windowed.py` and its halves right here and
@@ -37,10 +37,15 @@ wrong on the S3 boards."""
 # `chrome.MIN_TAP_MM`, so the floor is 1 and every glyph stays at font
 # scale 1.
 diagonal_in = 10.1
-# Which way is up: 270 counter-clockwise (the PPA's convention) turns the
-# 1280x800 landscape desk onto the portrait-native glass; 90 turns it the
-# other way, live as `py comp.set_angle(90)`.
-rotation = 270
+# The console's screen: the 1280x800 landscape desk the compositor turns onto
+# the portrait-native glass (mpconfigboard.h's MOY_KERNEL_PANEL_ROT says which
+# way is up; the other way live is `py comp.set_angle(90)`), or upright at the
+# glass's own 800x1280, drawn in its scan buffers. Settings' Screen keeps the
+# choice in the kernel's NVS for the next start (moy_kernel_turned,
+# native/moy_kernel/moy_screen.h); the compositor, the kernel's screens, the
+# touch map and the console's layout all follow it. The installer in the
+# factory partition draws the landscape.
+orientations = ["landscape", "portrait"]
 
 [canvas]
 # What the glass canvas is given (device/device_canvas.py's DeviceCanvas).
@@ -328,12 +333,12 @@ adc = "es8311"
 # The GSL3680 at 0x40 (native/moy_input/moy_input_task.c), RST and INT on the
 # `i2c0` row (INT held low across a reset to pick the address), RAM-loaded with
 # this glass's firmware (the board's mpconfigboard.h names it). It reports
-# LANDSCAPE, aligned with the desk at ROTATION 270 (no swap, no flips), in its
+# LANDSCAPE, aligned with the landscape desk at 270 (no swap, no flips), in its
 # sensor's space: 26 x 14 electrodes of 64 counts, 1664 x 896 (the panel
 # configuration's, gsl_config_data_id in Guition's demo), whose edge bands
 # (moy_touch.h's THE EDGES) are stretched back out first; then the space the
 # owner's held targets measured (2026-12-05, eighteen of them) maps onto the
-# 1280x800 glass. At ROTATION 90 both flips go true.
+# 1280x800 glass. At 90 both flips go true.
 [profile.touch]
 kind = "gsl3680"
 addr = 0x40

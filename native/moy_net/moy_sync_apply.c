@@ -62,6 +62,7 @@ typedef struct {
     char a[PATH_CAP], b[PATH_CAP];  // scratch paths: never on the VM's stack
     int fresh;                      // the op landed the first file of a cart folder
     int room;                       // the volume holds the batch's writes (fits)
+    uint32_t step, step_cart;       // the batch's journal step, and the crc of its cart
 } op_t;
 
 static const char *const SHELF[] = {"manifest.json", "sheet.json", "cover.png"};
@@ -413,20 +414,37 @@ static void rmtree(op_t *o, size_t n, int depth) {
     moy_fs_remove(o->tree);
 }
 
-// The file just published, as the journal's commit of it.
-static void journal(op_t *o, const char *text, size_t n) {
-    const char *full = o->full;
-    const moy_sync_store_t *s = o->s;
-    if (!s->journal || o->root != MOY_SYNC_CARTS || is_binary(last_seg(o))) {
-        return;
+// The cart folder of an op whose file the journal keeps, in `o->b`, or NULL.
+static const char *journaled(op_t *o) {
+    if (!o->s->journal || o->root != MOY_SYNC_CARTS || is_binary(last_seg(o))
+        || !path_of(o, 1, "", o->b, PATH_CAP)) {
+        return NULL;
     }
-    char *cart = o->b;
-    if (!path_of(o, 1, "", cart, PATH_CAP)) {
+    return o->b;
+}
+
+// Before a file that is there is published or removed: what it holds, where
+// its journal does not stand at that. A file that arrives new gets none: it
+// may be one of a whole cart's, which an undo does not take apart.
+static void journal_base(op_t *o) {
+    const char *cart = moy_fs_exists(o->full) ? journaled(o) : NULL;
+    const char *file = o->rel + o->seg[1];
+    uint32_t step;
+    if (cart != NULL) {
+        moy_journal_base(cart, &file, 1, 0, 0, o->s->ts, &step);
+    }
+}
+
+// The file just published (`text`, NULL: read it) or removed (`gone`), as the
+// journal's commit of it: a batch's files of one cart are one step.
+static void journal(op_t *o, const char *text, size_t n, int gone) {
+    const char *cart = journaled(o);
+    if (cart == NULL) {
         return;
     }
     moy_buf_t b = {0};
-    if (text == NULL) {
-        if (moy_fs_read_file(full, (size_t)-1 / 2, &b) != 0
+    if (text == NULL && !gone) {
+        if (moy_fs_read_file(o->full, (size_t)-1 / 2, &b) != 0
             || !moy_utf8_valid(b.p, b.n)) {
             moy_buf_free(&b);
             return;
@@ -434,9 +452,11 @@ static void journal(op_t *o, const char *text, size_t n) {
         text = b.p;
         n = b.n;
     }
-    uint32_t seq;
-    const char *file = o->rel + o->seg[1];
-    moy_journal_append(cart, file, text, n, -1, NULL, 0, s->ts, &seq);
+    uint32_t key = moy_fs_crc32(0, cart, strlen(cart));
+    moy_jstep_t st = { .ts = o->s->ts, .at = -1, .step = key == o->step_cart ? o->step : 0 };
+    moy_journal_append(cart, o->rel + o->seg[1], text, n, -1, &st);
+    o->step = st.step;
+    o->step_cart = key;
     moy_buf_free(&b);
 }
 
@@ -624,13 +644,16 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
         moy_pmem_forget(full);          // the file written or deleted is the pmem now
     }
     if (truthy(op, op_end, "d")) {
+        journal_base(o);
         moy_fs_remove(full);
         moy_fs_forget_bak(full);        // a save's marker does not outlive its file
+        journal(o, NULL, 0, 1);
         prefs_landed(o, 1);
         *shelf = o->root == MOY_SYNC_CARTS && is_shelf(last);
         return 0;
     }
     if (truthy(op, op_end, "pub")) {
+        journal_base(o);
         int rc = publish_tmp(o);
         if (rc == MOY_ENODEV) {
             snprintf(out, 40, "OSError: no staged tmp");
@@ -648,7 +671,7 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
             }
             prefs_landed(o, 0);
         }
-        journal(o, NULL, 0);
+        journal(o, NULL, 0, 0);
         *shelf = shelf_dirty(o, new_item);
         o->fresh = new_item;
         return 0;
@@ -723,9 +746,10 @@ static int apply_one(op_t *o, const char *op, const char *op_end, int *shelf,
     } else {
         mkdirs(o);
         if (part < 0) {
+            journal_base(o);
             rc = moy_fs_publish(full, t, tn);
             if (rc == 0) {
-                journal(o, t, tn);
+                journal(o, t, tn, 0);
             }
         } else {
             rc = write_part(o, part, t, tn, 0);

@@ -19,6 +19,7 @@ except ImportError:
     _kernel = None
 
 import wallclock as _wc
+from console_home import Everyone, Kids
 
 
 class SettingsToggles:
@@ -209,13 +210,13 @@ class SettingsToggles:
         2026-12-04: no larger text). Its row is `kids_desk`, true while on."""
         ws = self.ws
         on = bool(on)
-        if on == ws.kids_desk:
+        if on == ws.who.kids:
             return
         if on:
             ws.system.set("kids_desk", True)
         else:
             ws.system.delete("kids_desk")
-        ws.kids_desk = on
+        ws.who = Kids if on else Everyone
         ws.home.preset_moved()
 
     def set_time_zone(self, tz, persist=True):

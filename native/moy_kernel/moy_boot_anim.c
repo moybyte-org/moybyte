@@ -717,7 +717,7 @@ static void build_frame(anim_frame_t *f, int w, int h, int swap,
     }
 
     // Exact splash layout metrics (matching moy_scr.c's splash_paint).
-    int desk = w >= 800;
+    int desk = moy_scr_desk(w, h);
     int sp_scale = (w < h ? w : h) / 56;
     if (sp_scale < 3) sp_scale = 3;
     int sp_n = 16 * sp_scale;

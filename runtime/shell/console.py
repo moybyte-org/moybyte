@@ -140,6 +140,10 @@ def _build_cards_layer(ws):
     return _lazy_module("cards_layer").CardsLayer(ws, NAMES, _err_text)
 
 
+def _build_junior_layer(ws):
+    return _lazy_module("junior_small").Small(ws, NAMES)
+
+
 def _build_code_layer(ws):
     return _lazy_module("code_layer").CodeLayer(ws, NAMES)
 
@@ -437,7 +441,7 @@ from chrome import (_ticks_ms, _ticks_us, _ticks_diff, _err_text, NAMES, THEME_V
 # the input policy (`input_policy`). The state they touch is created on the
 # class below; the frame loop reaches each service directly.
 from console_input import InputRouter
-from console_home import Home
+from console_home import Everyone, Home, place_of
 from console_text import Text
 from console_osk import Osk
 from touch_pad import TouchPad
@@ -619,9 +623,10 @@ class Workstation:
     # code error stay on ws) and the task manager (tasks_ui.py, registered as
     # an app when it is built).
     cards_layer = _first_use("cards_layer", _build_cards_layer)
+    junior_layer = _first_use("junior_layer", _build_junior_layer)     # Editor Junior on a handheld
     code_layer = _first_use("code_layer", _build_code_layer)
     tasks_layer = _first_use("tasks_layer", _build_tasks_layer)
-    _cards_layer = _code_layer = _tasks_layer = None
+    _cards_layer = _code_layer = _tasks_layer = _junior_layer = None
     TASKS = "tasks"                 # the task manager's kind (tasks_ui.TasksLayer.id)
     # The Settings app (#28/#39/#53, settings_layer.py): the aggregator screen,
     # owning NO config -- it reads ws state and dispatches every mutation to
@@ -673,7 +678,7 @@ class Workstation:
         self.perf = PerfMeters(self)
         self.toggles = SettingsToggles(self)
         self.pause_hint = False         # the pause key is still to be named (`Notices.tell_pause`)
-        self.kids_desk = False          # the kids desk's preset (`toggles.set_kids_desk`)
+        self.who = Everyone             # who it is for (`toggles.set_kids_desk`)
         self.saves = Saves(self)
         self.notices = Notices(self)
         self.osk = Osk(self)
@@ -1441,6 +1446,8 @@ class Workstation:
         desk = self.editor_desk
         if desk is not None and desk.active():
             return desk
+        if self.editor_app.junior and self.cart is not None:
+            return self.junior_layer
         return self.layer_of(self.menu_view) or self.cards_layer
 
     @property
@@ -1460,7 +1467,7 @@ class Workstation:
     # The Editor's parts `release_editor` lets go: built at their first use
     # again on the next visit.
     EDITOR_PARTS = ("block_ui", "map_ui", "scene_ui", "music_ui", "paint_layer",
-                    "cards_layer", "code_layer")
+                    "cards_layer", "code_layer", "junior_layer")
 
     def release_editor(self):
         """The Editor was left with its workspace (`Home.go_home`): its parts
@@ -1954,7 +1961,7 @@ class Workstation:
         # The step-3 responsive editors (#39): each converted layer owns its layout;
         # an editor surface not built yet takes the live one when it is.
         for _lyr in ("block_ui", "paint_layer", "map_ui", "scene_ui", "music_ui",
-                     "cards_layer"):
+                     "cards_layer", "junior_layer"):
             _obj = self.built(_lyr)
             if _obj is not None:
                 _obj.relayout(w, h, fs, cs)
@@ -2803,6 +2810,8 @@ class Workstation:
             _cp()
         self.run.project.read_only = self.looks_inside(self.cart)
         self.editor_app.open(self.run.project)
+        if self.editor_app.junior:
+            self.editor_app.leave_junior("code")    # the full Editor, its band the way back
         self.editor = None            # rebuild over the file that raised
         self.text.set_menu_view("code")
         self.frame_state.dirty = True
@@ -3319,7 +3328,7 @@ class Workstation:
         wm = self.wm
         back = None
         projects = wm.desk_open() and getattr(wm, "focus_key", None) == "projects"
-        if wm.has_desk and wm.mode == "console" and self.screen == "launcher":
+        if wm.has_desk and wm.mode == "console" and self.home.shown():
             sel = self.launcher.selected()
             back = (self.launcher.tab, sel.get("path") if sel else None)
             self.home.open_desk()
@@ -3369,10 +3378,7 @@ class Workstation:
         self.home.open_library()
         self.home.set_home_tab(tab)
         lw = self.launcher
-        for j in range(len(lw.items)):
-            if path and lw.items[j].get("path") == path:
-                lw.sel = j
-                break
+        lw.sel = place_of(lw.items, path, lw.sel)
 
     # The four builders moved VERBATIM onto Project (Stage 1, project.py); these stay
     # as one-line forwards so ws.build_sheet(cart)/... keep working (the wallpaper
@@ -3420,7 +3426,7 @@ class Workstation:
         cv = self.sys_canvas
         lay = self.layout
         desk = self.metric_class == _layout_base.DESK
-        cart = self.launcher.selected() if self.screen == "launcher" else None
+        cart = self.launcher.selected() if self.home.shown() else None
         title = str((cart or {}).get("title") or "").strip()
         label = ("Opening %s\u2026" % title) if title else "Opening\u2026"
         kind = _LOADING_ICON.get((cart or {}).get("type"), "play")
@@ -3430,7 +3436,7 @@ class Workstation:
             rect = (bx, by + (bh - h) // 2, bw, h)
         else:
             r = None
-            if self.screen == "launcher":
+            if self.home.shown():
                 grid = self.launcher_layer.grid
                 r = grid.tile_rect(getattr(grid, "sel", 0))
             cy = r[1] + r[3] // 2 if r is not None else lay.cy + lay.ch // 2

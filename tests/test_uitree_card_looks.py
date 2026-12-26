@@ -12,7 +12,7 @@ import pytest
 _LUA_CELLS = """
 ui.app("Lua Cells", { icon = "games" })
 local s = ui.state { games = ui.model { key = "name", name = "", sub = "" },
-                     pick = ui.row_of("games") }
+                     pick = ui.row_of("games"), n = 8 }
 ui.hook("opened", function()
   local rows = {}
   for i = 0, 11 do rows[#rows + 1] = { name = "game " .. i, sub = "Game\\tBuilt in" } end
@@ -20,14 +20,15 @@ ui.hook("opened", function()
 end)
 ui.action("play", "Play", function(row) moybyte.log(6, "played " .. row.name) end, { takes = "row" })
 ui.page("cells", function()
-  ui.cards("games", { look = "%s", cur = "pick" }, function()
+  ui.cards("games", { %s, cur = "pick" }, function()
     ui.card("play", { label = "{.name}", sub = "{.sub}" })
   end)
+  %s
 end, { title = "Lua Cells" })
 """
 
 
-def _lua_cells(tmp_path, look):
+def _lua_cells(tmp_path, look, more="", beside=""):
     """A workstation with a Lua app whose page is a `look` grid of twelve
     cards, open and drawn: its driver and a frame function answering the
     canvas's bytes."""
@@ -40,7 +41,7 @@ def _lua_cells(tmp_path, look):
         "format": "moy-1", "title": "Lua Cells", "runtime": "lua", "main": "main.lua",
         "extensions": ["moybyte.uitree"],
         "moybyte": {"type": "app", "permissions": []}}))
-    (cart / "main.lua").write_text(_LUA_CELLS % look)
+    (cart / "main.lua").write_text(_LUA_CELLS % (look and 'look = "%s"' % look + more or more, beside))
     ws = host_app.build_workstation(str(carts))
     ws.pointer.visible = False
     drv = host_app.ConsoleDriver(ws)
@@ -54,6 +55,24 @@ def _lua_cells(tmp_path, look):
     for _ in range(20):
         frame()
     return ws, drv, frame
+
+
+@pytest.mark.parametrize("look,more,beside,why", [
+    ("icons", ", cols = 4", "", "cols="), ("shelf", ", most = 4", "", "most="), ("", "most = 4", "", "most="),
+    ("icons", "", 'ui.cells("n", { colors = "8, 9" })', "colors="),
+    ("icons", "", 'ui.cells("n", { colors = "8 300" })', "colors="),
+    ("icons", "", 'ui.cells("n", { colors = "8 9", first = 8 })', "colors=")])
+def test_a_lua_app_hears_what_a_python_one_does_of_a_prop_that_means_nothing_here(tmp_path, look, more, beside, why):
+    """The engine refuses it, so both languages do (test_uitree_cells.py, test_uitree_pictures.py)."""
+    ws, _drv, _frame = _lua_cells(tmp_path, look, more, beside)
+    err = str(ws.run.player.cart_error or "")
+    assert "N01" in err and why in err, err
+
+
+@pytest.mark.parametrize("look,more", [("icons", ", most = 4"), ("", "cols = 4")])
+def test_a_lua_app_lays_cards_by_a_count(tmp_path, look, more):
+    ws, _drv, _frame = _lua_cells(tmp_path, look, more, 'ui.cells("n", { colors = "8 9" })' if not look else "")
+    assert not ws.run.player.cart_error
 
 
 def _played(seq):

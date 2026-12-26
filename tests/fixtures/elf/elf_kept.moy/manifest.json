@@ -1,0 +1,13 @@
+{
+  "title": "Kept Native",
+  "id": "elf.kept",
+  "writable": [
+    "saves/"
+  ],
+  "moybyte": {
+    "type": "game",
+    "permissions": [
+      "full_access"
+    ]
+  }
+}

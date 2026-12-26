@@ -35,7 +35,7 @@ presentation; CLAUDE.md lists the boards:
 
 The screen settles what a desktop board shows (`runtime/toolkit/layout_base.py`):
 its room is its glass pixels over the font scale. A room of at least 1024×600, the smallest glass the desk is designed for (the 2026-10 look's
-DESIGN.md, "The sizes"), gets windows; a smaller one gets the handheld's
+DESIGN.md, "The sizes"), or the same held upright (`desk_room`), gets windows; a smaller one gets the handheld's
 presentation, full-screen pages at that scale, as a 1024×600 glass does at
 font scale 2 (owner, 2026-11-24). Settings' Text size offers a scale only where
 the glass over the render scale and that font scale still holds the handheld's
@@ -432,8 +432,9 @@ when they can't:
   (`ProjectStore.open_made_code`). Code an older compiler made (blocks.json's
   `"made"` digest still matches it) is the baseline a code edit is measured
   against, so restyling it graduates nothing, and the next blocks edit makes the
-  code again. Code changed outside the Editor (an SSH edit, a sync, a push) no
-  longer matches that digest and graduates as the Editor opens it: the same
+  code again. Code a blocks save was replacing as the power went (its `"was"`
+  digest) is made again as the project opens. Code changed outside the Editor (an SSH edit, a sync, a push)
+  matches neither digest and graduates as the Editor opens it: the same
   journaled step a diverging code commit is, so Undo past it gives the blocks back.
 - **Code → blocks only holds while hand-edits stay within the block vocabulary.** Edit
   the code in ways blocks can still express, and the round trip survives.
@@ -535,6 +536,10 @@ One game leaves by Esc alone: the one Editor Junior's Play put full screen
 (owner, 2026-12-01: "Esc should quit immediately"). Esc there docks it back
 in Junior's frame with no pause card (`EditorApp.junior_full_back`), and Play
 says "Esc to go back" as it opens (`JUNIOR_BACK_HINT`, by the input in use).
+On a handheld that Play is the glass and Junior its caller
+(`docs/media/junior_small_2026-12.md` §3.6): Esc, Select with Start and the
+touch pad's button beside the game go back, and a notice names the console's
+key, which opens the pause card there.
 Every other game keeps the console's key and its pause menu.
 
 A game is heard whatever holds the keys, but for Editor Junior's live game:
@@ -571,6 +576,12 @@ the cart its next frame as if no time passed. The console's settings are the bar
 which shows over the paused game: its system menu's Settings and the control
 center's Volume (owner, 2026-11-30). The desk shows no bar over a paused game, so
 there the menu keeps Options, the console's Volume.
+Over a game Editor Junior opens (its manifest's `editor`), the menu's first row
+is **Fix in Junior**: the run ends and its game opens in Junior on the level it
+was at, Moy's hint on what that level lacks (Moy's Jump as the user's own copy,
+`Home.fix_in_junior`). A handheld draws that menu as four pictures, Fix, Resume,
+Restart and Home; a desk has the row with the others, but over the game in
+Junior's own frame.
 A game's own rows follow Resume (`menuitem`, `docs/moy_cart_api.md`);
 those the card would not hold whole on its glass stand behind **Game menu**,
 the card's second page, which B leaves for the first.

@@ -1,4 +1,6 @@
 # Map (grep -n a name to jump there):
+#   Everyone                 who the console is for, and all that changes with it (`ws.who`)
+#   Kids                     ...a kids desk's
 #   Home                     the home's verbs: launch, the desk, Projects, the tabs, search
 #   Home.launch_named        run a cart by name and answer its title
 #   Home.go_home             land on this mode's root
@@ -48,6 +50,15 @@ def _folder(cart):
     return str((cart or {}).get("path") or "").rstrip("/").rsplit("/", 1)[-1]
 
 
+def place_of(items, path, other=-1, cart=None):
+    """The place in `items` of the cart at `path` (or of `cart` itself, a card
+    with none), else `other`."""
+    for i in range(len(items)):
+        if (path and items[i].get("path") == path) or items[i] is cart:
+            return i
+    return other
+
+
 def _with_cron(rec, json):
     """Record `rec`'s text with what cron carries through the stop
     (cron.held), as many at jobs as fit RESUME_MAX, soonest first; one
@@ -69,11 +80,34 @@ def _with_cron(rec, json):
     return text
 
 
-# The kids desk (#354, owner 2026-11-30; `SettingsToggles.set_kids_desk`): the
-# apps it shows, in this order -- Paint, Music, My Art, the console's
-# pictures (the spec's "Photos"), and the Handbook (owner, 2026-12-12), which
-# opens there on Start here (`ConsoleSpine.open_app`).
-KIDS_APPS = ("artwork", "jukebox", "myart", "handbook")
+class Everyone:
+    """Who the console is for (`ws.who`), and all that changes with it: a
+    place that differs reads its value here, and none asks whose console it
+    is (tests/test_home_one_place.py)."""
+    kids = False                # the row's value, as Settings and the setup show it
+    arrangement = None          # the home's own arrangement; None: the layout's
+    apps = None                 # the registered apps shown, in this order; None: all
+    loose_apps = True           # ...and the app carts none of them claims (else Mine has the user's)
+    make_apart = ()             # the types Make lists only where the user made them
+    new_kind = None             # what the "+ New" card makes (`NEW_ROWS`' kinds); None: it asks
+    lesson = None               # the app that opens on Start here
+    deletes_built_ins = True    # an optional one, which Get Carts brings back
+
+
+class Kids(Everyone):
+    """The kids desk (#354, owner 2026-11-30; `SettingsToggles.set_kids_desk`).
+    Its apps are Paint, Music, My Art, the console's pictures (the spec's
+    "Photos"), and the Handbook (owner, 2026-12-12)."""
+    kids = True
+    arrangement = "kids"
+    apps = ("artwork", "jukebox", "myart", "handbook")
+    loose_apps = False
+    make_apart = ("app", "tool", "wallpaper")
+    new_kind = "junior"
+    lesson = "handbook"
+    deletes_built_ins = False
+
+
 # The shipped apps (their folders) Apps offers Look inside on, as it offers
 # Change on the user's own: Calc, the pilot of shipped apps a user makes
 # their own (#452).
@@ -216,13 +250,7 @@ class Home:
             if q:
                 self.set_search_query(q)
             items = ws.launcher.items or []
-            sel = int(rec.get("sel", 0))
-            path = rec.get("path")
-            if path:
-                for i in range(len(items)):
-                    if items[i].get("path") == path:
-                        sel = i
-                        break
+            sel = place_of(items, rec.get("path"), int(rec.get("sel", 0)))
             ws.launcher.sel = max(0, min(sel, len(items) - 1))
             ws.frame_state.dirty = True
             svc = rec.get("svc")
@@ -309,6 +337,30 @@ class Home:
         copy (`STARTER`, docs/junior_learning_2026-12.md §3.12)."""
         return _folder(cart) == STARTER
 
+    def in_junior(self, cart):
+        """Whether `cart` opens in Editor Junior (its manifest's `editor`,
+        its blocks still blocks), as it runs: one read of its manifest a
+        call where it has blocks, none else."""
+        return (cart is not None and bool(cart.get("blocks")) and not cart.get("graduated")
+                and self.ws.with_sd(lambda: _moy_carts.editor_of(cart["path"])) == "junior")
+
+    def fix_in_junior(self):
+        """The pause card's Fix in Junior: the run ends and its game opens in
+        Junior on the level it was at -- back to the Junior that ran it, else
+        as Change opens it (`edit`: Moy's Jump as the user's own copy)."""
+        ws = self.ws
+        ed = ws.built("editor_app")
+        cart, n = ws.run.project.cart, (ws.run.player.ns or {}).get("level")
+        if ed is not None and ed.junior_full_back():
+            ed.junior_host().junior_view().stuck(n)
+            return
+        ws.reset_canvas_state()
+        ws.spine.exit_to_caller()
+        self.edit(cart)
+        ed = ws.built("editor_app")
+        if ed is not None and ed.junior:
+            ed.junior_host().junior_view().stuck(n)
+
     def make_own(self, cart):
         """Make my own: the user's own copy of the shipped `cart`
         (`own_copy`), opened in the Editor to change; nothing where none
@@ -351,19 +403,17 @@ class Home:
 
     def new_cart_and_edit(self, grid=None):
         """The "+ New" card: what to make, as one picker hung from the card
-        (`NEW_ROWS`: a Junior game where Editor Junior is, a Python game, a
-        Lua game; owner, 2026-11-30), each row `new_kind`. The kids desk
-        asks nothing: its new game is a Junior one (owner, 2026-12-04), which
-        a handheld opens in the full Editor's Blocks tab."""
+        (`NEW_ROWS`: a Junior game, a Python game, a Lua game; owner,
+        2026-11-30), each row `new_kind`. The kids desk asks nothing: its
+        new game is a Junior one (owner, 2026-12-04)."""
         ws = self.ws
         grid = grid or ws.launcher
-        if ws.kids_desk:
-            self.new_kind("junior", grid)
+        if ws.who.new_kind:
+            self.new_kind(ws.who.new_kind, grid)
             return
         rows = [("header", "NEW", None, "", "New")]
         for kind, label, icon, text in NEW_ROWS:
-            if kind != "junior" or self.junior_here():
-                rows.append(("item", label, self._new_kind_act(kind, grid), icon, text))
+            rows.append(("item", label, self._new_kind_act(kind, grid), icon, text))
         layer = ws.projects_layer if grid is ws.projects_grid else ws.launcher_layer
         ws.menu_ui.open_for(layer, rows, layer.card_point())
 
@@ -383,16 +433,13 @@ class Home:
         if new is None:
             return
         grid = grid or ws.launcher
-        for i, it in enumerate(grid.items):
-            if it.get("path") == new.get("path"):
-                grid.sel = i
-                break
+        grid.sel = place_of(grid.items, new.get("path"), grid.sel)
         ws.open_in_editor(new)
 
     def new_card(self):
-        """The "+ New" card (`new_tile`): on the kids desk it says what it
-        makes, "New game"."""
-        return new_tile("New game" if self.ws.kids_desk else "New")
+        """The "+ New" card (`new_tile`): it names a game where it makes one
+        without asking."""
+        return new_tile("New game" if self.ws.who.new_kind else "New")
 
     def starter(self):
         """Moy's Jump on the shelf (`STARTER`), or None."""
@@ -483,21 +530,21 @@ class Home:
                 return c
         return None
 
-    def junior_here(self):
-        """Whether the Editor opens a cart in Editor Junior here: on the
-        desk's metrics (`EditorApp._junior_takes`)."""
+    def junior_beside(self):
+        """Whether Editor Junior shows the game beside its pages here: on the
+        desk's metrics. A handheld's has a page or the game."""
         return _lb.metric_class() == _lb.DESK
 
     def shown_apps(self, carts):
         """[(app, cart)]: the registered apps the home's Apps tab and the
         desk's column show, each with the cart of `carts` it rides on (an
-        app no cart carries is none: open_app could not open it). The kids
-        desk's are KIDS_APPS; else every app but the WM's HIDDEN_APPS."""
+        app no cart carries is none: open_app could not open it): `ws.who`'s,
+        else every app but the WM's HIDDEN_APPS."""
         ws = self.ws
         apps = getattr(ws, "app_layers", ())
-        if ws.kids_desk:
+        if ws.who.apps:
             by = dict((a.id, a) for a in apps)
-            apps = [by[k] for k in KIDS_APPS if k in by]
+            apps = [by[k] for k in ws.who.apps if k in by]
         else:
             hidden = getattr(ws.wm, "HIDDEN_APPS", ())
             apps = [a for a in apps if a.id not in hidden]
@@ -519,14 +566,23 @@ class Home:
         if wm.mode == "desktop":
             wm.show_desk()
             ws.frame_state.dirty = True
-        elif not wm.top_is("launcher"):
+        elif not self.shown():
             self.go_home()
         elif ws.bar_layer.show_x("home"):
             self.open_desk()
 
+    def shown(self):
+        """Whether the home is what shows: console mode's root, with nothing
+        opened over it. Never the desk, nor its Projects window."""
+        return self.ws.wm.top_is("launcher")
+
+    def land(self):
+        """The route at this mode's root, everything above it gone: the home
+        in console mode, the desk in desktop mode (`wm.root_kind`)."""
+        self.ws.wm.goto(self.ws.wm.root_kind())
+
     def go_home(self):
-        """Land on this mode's root (`wm.root_kind`): the home in console mode,
-        the desk in desktop mode, closing what stood above it. Every leaving
+        """Land on this mode's root (`land`). Every leaving
         surface is persisted first. In console mode a parked Editor that still
         holds the workspace is not torn down -- go_home touches no parked
         window (docs/theme_and_shell_2026-11.md §8.1)."""
@@ -560,7 +616,7 @@ class Home:
             if _editor_app is not None:
                 _editor_app._drop_theme()  # never carry the theme mode home
             ws.release_editor()
-        ws.wm.goto(ws.wm.root_kind())   # this mode's root, everything above it gone
+        self.land()
         if not keep:
             ws.run.project.cart = None
             # #66 fragmentation fix: ns = None alone kept the world alive through
@@ -622,16 +678,13 @@ class Home:
         carts = self.runs_here(carts)
         own = ws.carts.is_own
         if tab == "apps":
-            out = [c for _app, c in self.shown_apps(carts)]
-            if not ws.kids_desk:
-                out.extend(self.unclaimed_apps(carts))
-            return out
+            return [c for _app, c in self.shown_apps(carts)] + self.unclaimed_apps(carts)
         out = []
         for c in carts:
             if c.get("type") in ("wallpaper", "theme", "service") or ws.spine.is_system_app(c):
                 continue
             if tab == "mine":
-                if own(c) and (ws.kids_desk or c.get("type") not in ("app", "tool")):
+                if own(c) and (c.get("type") not in ("app", "tool") or not ws.who.loose_apps):
                     out.append(c)
             elif not own(c) and c.get("type") not in ("app", "tool"):
                 out.append(c)
@@ -651,9 +704,10 @@ class Home:
     def unclaimed_apps(self, carts):
         """The installed app- and tool-typed carts of `carts` that no
         registered app claims, the user's own (a copy of Calc, `own_copy`)
-        among them: the Apps tab's tail and the desk column's (`wm_desk`)."""
+        among them: the Apps tab's tail and the desk column's (`wm_desk`).
+        None where `ws.who` shows none."""
         ws = self.ws
-        return [c for c in carts if c.get("type") in ("app", "tool")
+        return [c for c in carts if ws.who.loose_apps and c.get("type") in ("app", "tool")
                 and not ws.spine.is_system_app(c)]
 
     def runnable_items(self):
@@ -726,11 +780,9 @@ class Home:
     def set_home_arrangement(self, arrangement):
         """Show the home as `arrangement` -- "carousel", "grid" or "icons",
         the layout's `home` key (look.apply_layout) -- on the same tab and
-        card; on the kids desk as its own, "kids" (`KidsHome`), whatever
-        the layout says."""
+        card; as `ws.who`'s own where it has one, whatever the layout says."""
         ws = self.ws
-        if ws.kids_desk:
-            arrangement = "kids"
+        arrangement = ws.who.arrangement or arrangement
         old = ws.launcher
         if type(old) is _HOME_CLASSES.get(arrangement, Carousel):
             return
@@ -756,13 +808,7 @@ class Home:
         lw.tab_sel[lw.tab] = sel.get("path") if sel else None
         lw.tab = tab
         lw.set_items(self.launcher_view_items(lw))
-        want = lw.tab_sel.get(tab)
-        i = 0
-        for k in range(len(lw.items)):
-            if want and lw.items[k].get("path") == want:
-                i = k
-                break
-        lw.sel = i
+        lw.sel = place_of(lw.items, lw.tab_sel.get(tab), 0)
         lw._scroll_to_sel()
         ws.frame_state.dirty = True
 
@@ -794,18 +840,16 @@ class Home:
         tabs = [ws.launcher.tab] + [t for t, _l in HOME_TABS
                                       if t != ws.launcher.tab and t != "make"]
         for tab in tabs:
-            items = self.launcher_items(ws.carts.all, tab)
-            for k in range(len(items)):
-                if items[k] is cart or (path and items[k].get("path") == path):
-                    if tab != ws.launcher.tab or ws.search_query:
-                        ws.search_query = ""
-                        self.set_home_tab(tab)
-                        ws.launcher.set_items(self.launcher_view_items())
-                    lw = ws.launcher
-                    for j in range(len(lw.items)):
-                        if lw.items[j] is cart or (path and lw.items[j].get("path") == path):
-                            lw.sel = j
-                            return True
+            if place_of(self.launcher_items(ws.carts.all, tab), path, cart=cart) < 0:
+                continue
+            if tab != ws.launcher.tab or ws.search_query:
+                ws.search_query = ""
+                self.set_home_tab(tab)
+                ws.launcher.set_items(self.launcher_view_items())
+            at = place_of(ws.launcher.items, path, cart=cart)
+            if at >= 0:
+                ws.launcher.sel = at
+                return True
         return False
 
     def home_title(self, grid=None):
@@ -893,10 +937,8 @@ class Home:
         line is right again once #181 lands. The achievements process's cart
         is the console's own as well (docs/os_2026-11/processes.md §8)."""
         ws = self.ws
-        carts = [c for c in carts if c.get("type") != "theme" and not ws.spine.is_system_app(c)]
-        if ws.kids_desk:
-            carts = [c for c in carts if c.get("type") not in ("app", "tool", "wallpaper")
-                     or ws.carts.is_own(c)]
+        carts = [c for c in carts if c.get("type") != "theme" and not ws.spine.is_system_app(c)
+                 and (c.get("type") not in ws.who.make_apart or ws.carts.is_own(c))]
         first = [c for c in carts if _folder(c) == STARTER]
         return [self.new_card()] + first + [c for c in carts if c not in first]
 

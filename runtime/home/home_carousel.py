@@ -35,9 +35,9 @@ _DRAG, _ON_ITS_OWN = 1, 6
 # The desk's geometry words (moy_ui_api.h's MOY_UI_DESK_*): a shelf card's side, the shelf's
 # top, its margin, the pane's first type scale (four, then the button height), the facts' row
 # shown (the metadata's after it), the focus mark's reach, the shelf's gap, the pane's rows of
-# buttons under their first
+# buttons under their first, the cards a row (1: the one row across)
 (_D_SIDE, _D_SHELF_Y, _D_PAD, _D_TS) = (12, 13, 14, 15)
-_D_FACTS, _D_RING, _D_GAP, _D_BROWS = 20, 22, 23, 24
+_D_FACTS, _D_RING, _D_GAP, _D_BROWS, _D_COLS = 20, 22, 23, 24, 25
 
 
 class Carousel(Launcher):
@@ -54,7 +54,8 @@ class Carousel(Launcher):
     On the desk the selected card is the hero beside its details, over a
     shelf of one-size cards: a key or a tap selects at once and the shelf
     glides to show it two cards in, a drag scrolls the shelf alone, and the
-    hero follows the selection (`statics_sel`).
+    hero follows the selection (`statics_sel`). A home taller than wide
+    lays the cards in rows down to its foot (`rows`), scrolling down.
 
     The cards lie on the home's wallpaper, so a moving frame cannot shift the
     band's pixels (the wallpaper would slide with them): it restores the
@@ -84,7 +85,7 @@ class Carousel(Launcher):
         self._scroll = 0
         self._quiet_for = None        # the geometry `quiet` was computed for
         self._quiet_q = ()
-        self._dg = array("i", [0] * 25)     # the desk's geometry words (`_geom_desk`)
+        self._dg = array("i", [0] * 26)     # the desk's geometry words (`_geom_desk`)
         self.keyed = False            # input that may move the selection waits on a pass
         self._down = False            # ...the pointer was down at its last sample
         self._pk = _band._Keyed(6)    # the paint key (`paint_key`), and what it is made of
@@ -147,7 +148,7 @@ class Carousel(Launcher):
         its margin, (the pane's title, metadata, fact caption and value
         scales, a button's height, the pane's height, the render scale),
         the pane's y, (facts, metadata) shown, the pixels of its buttons'
-        rows under their first)."""
+        rows under their first, the cards a row (1: one row across))."""
         hints = _hint_strip(lay, strip, True)
         q = self._cq
         q[0], q[1], q[2], q[3] = lay.cx, lay.cy, lay.cw, hints[1] - lay.cy
@@ -157,7 +158,7 @@ class Carousel(Launcher):
         desk = ((d[0], d[1], d[2], d[3]), d[4], d[6], shelf_y, d[_D_PAD],
                 (d[_D_TS], d[_D_TS + 1], d[_D_TS + 2], d[_D_TS + 3], d[_D_TS + 4], d[7],
                  _lb.render_scale()),
-                d[5], (d[_D_FACTS] != 0, d[_D_FACTS + 1] != 0), d[_D_BROWS])
+                d[5], (d[_D_FACTS] != 0, d[_D_FACTS + 1] != 0), d[_D_BROWS], d[_D_COLS])
         return (None, (d[8], d[9], d[10], d[11]), shelf, shelf + d[_D_GAP], d[_D_RING],
                 d[_D_GAP], 0, shelf_y + shelf // 2, (0, 0, 0, 0, 0, hints), desk)
 
@@ -172,6 +173,18 @@ class Carousel(Launcher):
         its details and the shelf, its tabs in the bar and its foot the
         hint strip."""
         return self._geom()[9] is not None
+
+    def rows(self):
+        """Whether the desk home's cards stand in rows under the hero (a
+        home taller than wide), not in one row across."""
+        dk = self._geom()[9]
+        return dk is not None and dk[9] > 1
+
+    def top_row(self):
+        """Whether up leaves the cards: one row's always, rows' from the
+        first."""
+        dk = self._geom()[9]
+        return dk is None or dk[9] < 2 or self._sel < dk[9]
 
     def foot(self):
         """(title y, title h, title scale, meta y, meta h, the hint strip's
@@ -309,6 +322,9 @@ class Carousel(Launcher):
         if g[9] is not None:
             # the shelf's last card ends its margin short of the band's edge
             n = len(self.items)
+            if g[9][9] > 1:
+                # (the caption's height over the first row, as much under the last)
+                return max(0, 2 * (g[9][3] - g[1][1]) + (n + g[9][9] - 1) // g[9][9] * g[3] - g[1][3])
             return max(0, (n - 1) * g[3] + g[2] + 2 * g[9][4] - g[1][2]) if n else 0
         return max(0, (len(self.items) - 1) * self.pitch())
 
@@ -536,7 +552,8 @@ class Carousel(Launcher):
     def band_keys(self, i):
         """The band host's keys (`Launcher.band_keys`); a step, a notch or
         Enter may move or open the selection (`keyed`)."""
-        if (i.steps("left") or i.steps("right") or i.pressed("a") or i.pressed("run")
+        if (i.steps("left") or i.steps("right") or (self.rows() and (i.steps("up") or i.steps("down")))
+                or i.pressed("a") or i.pressed("run")
                 or getattr(i, "wheel_x", 0) or getattr(i, "wheel_y", 0)):
             self.keyed = True
         return Launcher.band_keys(self, i)

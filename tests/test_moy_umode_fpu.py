@@ -96,3 +96,19 @@ def test_a_hardware_loop_or_no_coprocessor_never_goes(lazy):
     cases = [(HWLP, 0, FS_OFF), (HWLP, EXT_ILL_PIE, FS_OFF), (HWLP, 2, FS_OFF),
              (CSRR_MCYCLE, 0, FS_OFF), (0, 0, FS_OFF)]
     assert lazy(*cases) == [0] * len(cases)
+
+
+def test_a_module_has_the_vector_unit_on_a_p4_before_v3_alone(tmp_path):
+    """A v3.x P4 reads a v1.x vector word as another instruction (native/p4/v3.md):
+    the unit reads as on there, so the trap ends the process."""
+    src = tmp_path / "v.c"
+    src.write_text('#include <stdio.h>\n#include "moy_umode.h"\n'
+                   "int main(void) { return moy_u_lazy(%#xu, %du, %#xu, MOY_U_VECTORS ? 0u : 1u); }\n"
+                   % (VLD, EXT_ILL_PIE, FS_OFF))
+    for kind, enabled in (("-DCONFIG_ESP32P4_SELECTS_REV_LESS_V3=1", 1), ("-DV3", 0)):
+        exe = tmp_path / ("v%d" % enabled)
+        subprocess.run([CC, "-std=c11", "-Wall", "-Werror", kind, "-I", str(HEADER_DIR),
+                        "-o", str(exe), str(src)], check=True)
+        assert subprocess.run([str(exe)]).returncode == enabled
+    body = (HEADER_DIR / "moy_umode.c").read_text()
+    assert "uint32_t pie = !MOY_U_VECTORS || s->thr == NULL ? 1u" in body

@@ -516,8 +516,8 @@ IRAM_ATTR int moy_u_fault(uint32_t *f, uint32_t mcause, uint32_t mtval, uint32_t
     uint32_t code = mcause & 0xfffu;
     int core = esp_cpu_get_core_id();
     if (code == 2) {
-        // On the VM's task (BIND) the vector unit reads as on: refused.
-        uint32_t pie = s->thr == NULL ? 1u : RV_READ_CSR(MOY_U_CSR_PIE);
+        // On the VM's task (BIND), and on a v3.x P4, the unit reads as on: refused.
+        uint32_t pie = !MOY_U_VECTORS || s->thr == NULL ? 1u : RV_READ_CSR(MOY_U_CSR_PIE);
         if (moy_u_lazy(mtval, ill, RV_READ_CSR(mstatus), pie)) {
             return 1;
         }

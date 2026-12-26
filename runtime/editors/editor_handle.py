@@ -515,6 +515,7 @@ class EditorHandle:
             return (False, self._badge)
         _, err = self._files.save(self.kind, self._name, self._files.encode_text(body))
         if err is not None:
+            self._edit_ms = _ticks_ms()   # the same
             return (False, str(err))
         self.ed.dirty = False
         self._unsaved = False

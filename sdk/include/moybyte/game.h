@@ -21,6 +21,7 @@
 #define MOYBYTE_GAME_H
 
 #include <stdint.h>
+#include <string.h>
 #include <sys/mman.h>
 
 #include "moy.h"
@@ -41,6 +42,35 @@ static inline uint8_t *moy_game_screen(moy_canvas *c) {
     }
     moy_canvas_init(c, (uint8_t *)px, w, h);
     return (uint8_t *)px;
+}
+
+// The 256 cells moy_game_pmem kept, as this run found them: 0, or -1 with
+// the cells zeroed where the console handed none.
+static inline int moy_game_cells(int32_t cells[256]) {
+    uint8_t h[12];
+    uint32_t left, size;
+    size_t at = 12;             // past "MOYG", the data's size and its entries' count
+    memset(cells, 0, 256 * sizeof(int32_t));
+    if (moy_game_data(0, h, 12) != 12 || memcmp(h, "MOYG", 4) != 0) {
+        return -1;
+    }
+    memcpy(&left, h + 8, 4);
+    while (left-- > 0) {        // an entry: its kind, its name's length, the name, its size
+        if (moy_game_data(at, h, 2) != 2) {
+            return -1;
+        }
+        at += 2u + h[1];
+        if (moy_game_data(at, &size, 4) != 4) {
+            return -1;
+        }
+        at += 4;
+        if (h[0] == 5) {        // its pmem (runtime/run/elf_run.py's D_PMEM)
+            size = size < 1024u ? size : 1024u;
+            return moy_game_data(at, cells, size) == (int)size ? 0 : -1;
+        }
+        at += size;
+    }
+    return -1;
 }
 
 #endif // MOYBYTE_GAME_H

@@ -482,9 +482,10 @@ void moy_k_printf(const char *fmt, ...) {
 // 12 KB holds every printable byte at each screen's sizes on the widest
 // panel (tests/test_moy_kernel.py draws them through it).
 #define K_SCRATCH 12288
-#if MOY_KERNEL_PANEL_ROT != 0
+#if MOY_KERNEL_PANEL_ROT != 0 || MOY_KERNEL_PANEL_ROT_TURNED != 0
 #define K_BAND_ROWS 8
-#define K_BAND (MOY_KERNEL_PANEL_W * K_BAND_ROWS * 2)
+#define K_BAND_W (MOY_KERNEL_PANEL_W > MOY_KERNEL_PANEL_H ? MOY_KERNEL_PANEL_W : MOY_KERNEL_PANEL_H)
+#define K_BAND (K_BAND_W * K_BAND_ROWS * 2)
 #else
 #define K_BAND 0
 #endif
@@ -498,7 +499,7 @@ void moy_k_scr_reserve(void) {
 
 void moy_k_geom(moy_rgeom_t *g) {
     moy_rgeom_init(g, moy_kernel_screen_w(), moy_kernel_screen_h(),
-                   MOY_KERNEL_PANEL_ROT, MOY_KERNEL_PANEL_SWAP);
+                   moy_kernel_screen_rot(), MOY_KERNEL_PANEL_SWAP);
     #if !defined(MOY_INPUT_KBD_TDECK)
     if (moy_board()->touch.kind != MOY_BOARD_NONE) {
         g->touch = 1;                   // touch only: the web screen's handheld sizes
@@ -510,9 +511,11 @@ void moy_k_geom(moy_rgeom_t *g) {
     }
     g->scratch = s_scr_mem;
     g->scratch_n = K_SCRATCH;
-    #if MOY_KERNEL_PANEL_ROT != 0
-    g->band = (uint16_t *)(s_scr_mem + K_SCRATCH);
-    g->band_rows = K_BAND_ROWS;
+    #if K_BAND
+    if (g->rot != 0) {
+        g->band = (uint16_t *)(s_scr_mem + K_SCRATCH);
+        g->band_rows = K_BAND_ROWS;
+    }
     #endif
 }
 
@@ -575,18 +578,19 @@ bool moy_kernel_splash_keep(const uint16_t *pal) {
 // The console's settings the next boot reads before any VM (moy_boot.h),
 // kept beside the splash, a byte each: read once, written only when they
 // change. -2: not read yet; -1: none kept.
-static int8_t s_vol = -2;           // the chime's level
-static int8_t s_anim = -2;          // the boot animation, 0 off
-static int8_t s_card = -2;          // the card slot, 0 turned off
+static int16_t s_vol = -2;          // the chime's level
+static int16_t s_anim = -2;         // the boot animation, 0 off
+static int16_t s_card = -2;         // the card slot, 0 turned off
+static int16_t s_light = -2;        // the panel's light
 
-static int kept_u8(const char *key, int8_t *v, int most) {
+static int kept_u8(const char *key, int16_t *v, int most) {
     if (*v == -2) {
         *v = -1;
         nvs_handle_t h;
         uint8_t b;
         if (nvs_open(MOY_KERNEL_NVS, NVS_READONLY, &h) == ESP_OK) {
             if (nvs_get_u8(h, key, &b) == ESP_OK && b <= most) {
-                *v = (int8_t)b;
+                *v = (int16_t)b;
             }
             nvs_close(h);
         }
@@ -594,7 +598,7 @@ static int kept_u8(const char *key, int8_t *v, int most) {
     return *v;
 }
 
-static bool keep_u8(const char *key, int8_t *v, int most, int b) {
+static bool keep_u8(const char *key, int16_t *v, int most, int b) {
     b = b < 0 ? 0 : (b > most ? most : b);
     if (kept_u8(key, v, most) == b) {
         return false;
@@ -606,7 +610,7 @@ static bool keep_u8(const char *key, int8_t *v, int most, int b) {
         nvs_close(h);
     }
     if (ok) {
-        *v = (int8_t)b;
+        *v = (int16_t)b;
     }
     return ok;
 }
@@ -617,6 +621,14 @@ int moy_kernel_volume_kept(void) {
 
 bool moy_kernel_volume_keep(int level) {
     return keep_u8("vol", &s_vol, 7, level);
+}
+
+int moy_kernel_light(void) {
+    return moy_boot_light(kept_u8("light", &s_light, 255));
+}
+
+bool moy_kernel_light_keep(int level) {
+    return keep_u8("light", &s_light, 255, level < MOY_LIGHT_LEAST ? MOY_LIGHT_LEAST : level);
 }
 
 bool moy_kernel_boot_anim_kept(void) {
@@ -635,7 +647,7 @@ bool moy_kernel_card_keep(bool on) {
     return keep_u8(MOY_KERNEL_NVS_CARD, &s_card, 1, on ? 1 : 0);
 }
 
-static int8_t s_turn = -2;          // the kept turn, 1 turned
+static int16_t s_turn = -2;         // the kept turn, 1 turned
 static int8_t s_turned = -1;        // this start's, -1 not asked yet
 
 int moy_kernel_turn_kept(void) {
@@ -663,6 +675,10 @@ int moy_kernel_screen_w(void) {
 
 int moy_kernel_screen_h(void) {
     return moy_kernel_turned() ? MOY_KERNEL_PANEL_W : MOY_KERNEL_PANEL_H;
+}
+
+int moy_kernel_screen_rot(void) {
+    return moy_kernel_turned() ? MOY_KERNEL_PANEL_ROT_TURNED : MOY_KERNEL_PANEL_ROT;
 }
 #endif
 
@@ -791,6 +807,29 @@ uint32_t moy_kernel_app_ms(void) {
     return s_app_ms;
 }
 
+// What the panel's light read as first light left it: the module's own unit
+// (its driver's step or duty), as moy_kernel_light_now reads it.
+static int s_lit_at = -1;
+
+int moy_kernel_lit_at(void) {
+    return s_lit_at;
+}
+
+int moy_kernel_light_now(void) {
+    #ifdef MOY_KERNEL_PANEL
+    return MOY_KERNEL_PANEL(light)();
+    #else
+    return -1;
+    #endif
+}
+
+#ifdef MOY_KERNEL_PANEL
+static void moy_k_lit_read(void) {
+    esp_rom_delay_us(100);              // a PWM's duty is its next period's, 40 us
+    s_lit_at = moy_kernel_light_now();
+}
+#endif
+
 static void moy_kernel_first_light(void) {
     #ifdef MOY_KERNEL_PANEL
     int e = MOY_KERNEL_PANEL(init)();
@@ -806,6 +845,7 @@ static void moy_kernel_first_light(void) {
     if (s_mode == MOY_BOOT_START && g.scratch != NULL && moy_kernel_boot_anim_kept()
         && moy_boot_play_begin(&g, moy_k_splash_pal(), moy_kernel_volume_kept())) {
         s_lit = true;
+        moy_k_lit_read();
         s_lit_ms = (uint32_t)(moy_now_us() / 1000);
         moy_k_printf("KERNEL first light at %u ms (boot play)\r\n", (unsigned)s_lit_ms);
         return;
@@ -820,8 +860,9 @@ static void moy_kernel_first_light(void) {
         moy_k_printf("KERNEL first light: present err=0x%x\r\n", e);
         return;
     }
-    MOY_KERNEL_PANEL(backlight)(255);
+    MOY_KERNEL_PANEL(backlight)(moy_kernel_light());
     s_lit = true;
+    moy_k_lit_read();
     s_lit_ms = (uint32_t)(moy_now_us() / 1000);
     moy_k_printf("KERNEL first light at %u ms\r\n", (unsigned)s_lit_ms);
     #endif
@@ -1152,7 +1193,8 @@ static void moy_kernel_kstop_line(const char *when) {
 // every block made from then on while it is held (ESP-IDF's heap tracing,
 // HEAP_TRACE_LEAKS), and a walk prints each used block's record after it,
 // `HEAPWALK tag by ADDR CALLER...`, the return addresses of the calls that
-// made it (xtensa-esp32s3-elf-addr2line -pfiaC -e micropython.elf).
+// made it (xtensa-esp32s3-elf-addr2line -pfiaC -e micropython.elf); `heapwalk
+// made` prints every record held, a small block's too, which no walk lists.
 #define WALK_MAX 192
 #define WALK_USED 2048u
 #define WALK_FREE (128u * 1024u)
@@ -1201,6 +1243,14 @@ static bool trace_start(void) {
     return heap_trace_start(HEAP_TRACE_LEAKS) == ESP_OK;
 }
 
+static void trace_line(const char *tag, const heap_trace_record_t *r) {
+    printf("HEAPWALK %s by 0x%08x %u", tag, (unsigned)(uintptr_t)r->address, (unsigned)r->size);
+    for (int d = 0; d < CONFIG_HEAP_TRACING_STACK_DEPTH; d++) {
+        printf(" 0x%08x", (unsigned)(uintptr_t)r->alloced_by[d]);
+    }
+    printf("\n");
+}
+
 // The record of the block at [at, at + size), as trace_print's lines.
 static void trace_one(const char *tag, uintptr_t at, uint32_t size) {
     heap_trace_record_t r;
@@ -1210,12 +1260,7 @@ static void trace_one(const char *tag, uintptr_t at, uint32_t size) {
             || (uintptr_t)r.address < at || (uintptr_t)r.address >= at + size) {
             continue;
         }
-        printf("HEAPWALK %s by 0x%08x %u", tag, (unsigned)(uintptr_t)r.address,
-               (unsigned)r.size);
-        for (int d = 0; d < CONFIG_HEAP_TRACING_STACK_DEPTH; d++) {
-            printf(" 0x%08x", (unsigned)(uintptr_t)r.alloced_by[d]);
-        }
-        printf("\n");
+        trace_line(tag, &r);
         return;
     }
 }
@@ -1231,11 +1276,7 @@ static void trace_print(const char *tag, const walk_t *w) {
         uintptr_t at = (uintptr_t)r.address;
         for (uint32_t k = 0; k < w->n; k++) {
             if (w->b[k].used && at >= w->b[k].at && at < w->b[k].at + w->b[k].size) {
-                printf("HEAPWALK %s by 0x%08x %u", tag, (unsigned)at, (unsigned)r.size);
-                for (int d = 0; d < CONFIG_HEAP_TRACING_STACK_DEPTH; d++) {
-                    printf(" 0x%08x", (unsigned)(uintptr_t)r.alloced_by[d]);
-                }
-                printf("\n");
+                trace_line(tag, &r);
                 break;
             }
         }
@@ -1374,6 +1415,23 @@ void moy_kernel_heapwalk_gaps(const char *tag) {
     }
     fflush(stdout);
     moy_kfree(w);
+}
+
+int moy_kernel_heapwalk_made(const char *tag) {
+    #if CONFIG_HEAP_TRACING_STANDALONE
+    int n = (int)heap_trace_get_count();
+    for (int i = 0; i < n; i++) {
+        heap_trace_record_t r;
+        if (heap_trace_get((size_t)i, &r) == ESP_OK && r.address != NULL) {
+            trace_line(tag, &r);
+        }
+    }
+    fflush(stdout);
+    return n;
+    #else
+    (void)tag;
+    return -1;
+    #endif
 }
 
 int moy_kernel_heapwalk_trace(void) {

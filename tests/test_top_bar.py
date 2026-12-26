@@ -783,11 +783,11 @@ def test_bar_undo_redo_icons_dispatch_the_journal_walk(tmp_path):
     assert ws.history.can_redo() is False
 
     ws.editor.set_text(ws.editor.text() + "\n# commit A\n")
-    assert ws.saves.save_code() is True          # commit #1: the floor -- still nothing before it
-    assert ws.history.can_undo() is False
+    assert ws.saves.save_code() is True          # commit #1: what the cart came with is before it
+    assert ws.history.can_undo() is True
 
     ws.editor.set_text(ws.editor.text() + "# commit B\n")
-    assert ws.saves.save_code() is True          # commit #2: now there's a step back to A
+    assert ws.saves.save_code() is True          # commit #2: a step back to A
     assert ws.history.can_undo() is True
     assert ws.history.can_redo() is False
     src_b = ws.editor.text()

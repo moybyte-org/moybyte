@@ -202,6 +202,7 @@ class EditorApp:
         # and the open cart's manifest `editor` field as (path, field), read
         # as the cart opens and kept as Grow and Back to Junior write it.
         self.junior = False
+        self._way = None            # its small screen's Play (`way`)
         self._full = set()
         self._editor = (None, None)
         self._junior_full = None    # the game window Junior's Play put full screen
@@ -328,12 +329,33 @@ class EditorApp:
         return self._editor_field(path, fresh=True) == "junior" and path not in self._full
 
     def _junior_takes(self):
-        """Whether Junior can take the open cart: the Editor is on a desk (a
-        P4, the browser console; a 320x240 board opens the full Editor), and
-        the cart's blocks are Python and have not graduated."""
+        """Whether Junior can take the open cart: its blocks are Python and
+        have not graduated, it is the user's to change, and the Editor is on
+        a desk's metrics or on a handheld's whole glass (a small window holds
+        neither Junior)."""
         ws = self.ws
-        return (_lb.metric_class() == _lb.DESK and not ws.cart.get("graduated")
-                and ws.text.takes_blocks())
+        return ((_lb.metric_class() == _lb.DESK or not ws.wm.desk_open())
+                and not ws.run.project.read_only
+                and not ws.cart.get("graduated") and ws.text.takes_blocks())
+
+    def junior_host(self):
+        """What shows Editor Junior here: the desk Editor's workspace, else
+        the handheld's surface (runtime/editors/junior_small.py)."""
+        ws = self.ws
+        desk = ws.editor_desk
+        return desk if desk is not None else ws.junior_layer
+
+    def _junior(self):
+        """The Junior that is open, None while none is."""
+        ws = self.ws
+        host = ws.built_editor_desk
+        if host is None:
+            host = ws.built("junior_layer")
+        return host.junior if self.junior and host is not None else None
+
+    def _junior_hush(self):
+        if self._junior() is not None:
+            self.junior_host().junior_hush()
 
     def _editor_field(self, path, fresh=False):
         """The manifest's `editor` field of the cart at `path` ("junior",
@@ -349,16 +371,15 @@ class EditorApp:
         self._editor = (path, field)
 
     def enter_junior(self):
-        """Editor Junior shown: its workspace in the Editor's window, the
-        window maximised, the Blocks tab the Editor's (its undo, its save),
-        and the playtest running in its frame with the keys left here."""
+        """Editor Junior shown: on a desk its workspace in the Editor's
+        window, the window maximised, and the playtest running in its frame
+        with the keys left here; on a handheld its surface, the whole
+        screen's. The Blocks tab is the Editor's (its undo, its save)."""
         ws = self.ws
-        desk = ws.editor_desk
-        if desk is None:
-            return
         self.junior = True
         self._full.discard(self._path())
-        desk.junior_shown(True)
+        self.junior_host().junior_shown(True)
+        ws.wm.note_content_change()
         self.set_tab("blocks")
         wm = ws.wm
         win = getattr(wm, "windows", {}).get("menu")
@@ -370,9 +391,11 @@ class EditorApp:
 
     def junior_run(self):
         """The playtest in Junior's frame, where none runs (the cart as
-        edited, the keys left in the Editor)."""
+        edited, the keys left in the Editor). A handheld's Junior has no
+        frame: its Play is the game's screen."""
         ws = self.ws
-        if not self.junior or self.playing() or ws.cart_error is not None:
+        if not self.junior or self.playing() or ws.cart_error is not None \
+                or ws.editor_desk is None:
             return
         if "desktop" in getattr(ws.wm, "windows", {}):
             return                      # a game of its own still plays (Play's)
@@ -384,10 +407,10 @@ class EditorApp:
 
     def _junior_off(self):
         ws = self.ws
+        self._junior_hush()
         self.junior = False
-        desk = ws.built_editor_desk
-        if desk is not None:
-            desk.junior_shown(False)
+        self.junior_host().junior_shown(False)
+        ws.wm.note_content_change()
         self.zone_gen += 1
         ws.bar_layer.invalidate()
 
@@ -415,12 +438,10 @@ class EditorApp:
         """Grow: the manifest's `editor` field "grown", the cart open in the
         full Editor where Junior was (`Junior.grown_at`): on Blocks at the
         rule last touched, or from Music on the Music tab with the song."""
-        ws = self.ws
         path = self._path()
-        desk = ws.editor_desk
-        if path is None or desk is None or not self.junior:
+        if path is None or not self.junior:
             return
-        tab, at = desk.junior_view().grown_at()
+        tab, at = self.junior_host().junior_view().grown_at()
         self.save_current()
         self._set_editor(path, "grown")
         if tab == "music":
@@ -447,8 +468,8 @@ class EditorApp:
         "grown") in any session Junior can take it."""
         path = self._path()
         return (path is not None and not self.junior and self.theme is None
-                and (path in self._full or (self._junior_takes()
-                                            and self._editor_field(path) == "grown")))
+                and (path in self._full or self._editor_field(path) == "grown")
+                and self._junior_takes())
 
     def junior_band(self):
         """The full Editor's band on a cart Junior was left for (this
@@ -464,6 +485,25 @@ class EditorApp:
         import junior_rules
         bad = junior_rules.unreadable(be.program)
         return (bad is None, bad)
+
+    @staticmethod
+    def junior_off(bad):
+        """Why Back to Junior is off: `bad`, the block it has no tile for."""
+        import blocks_catalog
+        t = bad.get("t") if isinstance(bad, dict) else None
+        word = blocks_catalog.block_label({}, bad).split("{")[0].strip() if t else "a block"
+        return "\"%s\" has no tile in Junior." % word
+
+    def to_junior(self):
+        """The handheld's Back to Junior, on the bar and the Config tab:
+        Junior, or the block it has no tile for shown on the Blocks tab."""
+        band = self.junior_band()
+        if band is None or self.back_to_junior():
+            return
+        self.set_tab("blocks")
+        self.select_block(band[1])
+        self.ws.notices.notice("Back to Junior is off", self.junior_off(band[1]), "warn")
+        self.ws.mark_dirty()
 
     def back_to_junior(self):
         """Back to Junior: the manifest asks for it again and Junior opens,
@@ -495,11 +535,15 @@ class EditorApp:
     def junior_play(self):
         """Junior's Play: the game full screen from the level it is on, in
         a window of its own, the keys its own."""
+        self._junior_hush()
         ws = self.ws
         wm = ws.wm
         win = getattr(wm, "windows", {}).get("desktop")
         if win is None or not hasattr(wm, "dock"):
             self.leave()
+            way = self.way()
+            if way is not None:
+                way.tell()
             return
         wm.dock("desktop", None)
         if win.saved is None:
@@ -512,6 +556,28 @@ class EditorApp:
         if hint is not None:
             ws.notices.notice(hint, "", "back", JUNIOR_BACK_HINT_MS)
         ws.mark_dirty()
+
+    def way(self):
+        """The way back to Junior from its Play on a small screen
+        (junior_way.Way), None but while that game is up."""
+        ws = self.ws
+        if not (self.junior and ws.built_editor_desk is None and ws.wm.top_is_player()
+                and self.project is ws.run.project):
+            return None
+        if self._way is None:
+            from junior_way import Way
+            self._way = Way(self)
+        return self._way
+
+    def junior_select_start(self):
+        """Select+Start on a small screen: Junior's Play, and back from it.
+        True where it was either."""
+        if self.junior_full_back():
+            return True
+        if not self.junior or self.ws.built_editor_desk is not None or not self.ws.wm.top_is("menu"):
+            return False
+        self.ws.defer(self.junior_play)
+        return True
 
     def junior_runs(self):
         """Whether Junior's game runs: the playtest in its frame, or its
@@ -529,18 +595,28 @@ class EditorApp:
         full screen alike: Junior follows its level and its hints read it
         (docs/junior_learning_2026-12.md §4.1). A tick's and not a draw's,
         for Junior draws only as something on its page changes."""
-        desk = self.ws.built_editor_desk
-        if not self.junior or desk is None or desk.junior is None:
+        j = self._junior()
+        if j is None:
             self.ws.run.player.watch = None
         elif self.junior_runs():
-            desk.junior_view().watched(dt)
+            j.watched(dt)
+            way = self.way()
+            if way is not None:
+                way.tick()
 
     def junior_full_back(self):
         """Esc over the game Junior's Play put full screen: the game back in
         Junior's frame and the keys the Editor's, with no pause card (owner,
         2026-12-01: "Esc should quit immediately"). Every other full-screen
         game keeps the console's exit model: Esc and the console's key
-        pause it. True where so."""
+        pause it. A small screen's Play ends, Junior under it. True where so."""
+        way = self.way()
+        if way is not None:
+            way.quiet()
+            self.ws.pause.dismiss()
+            self.ws.reset_canvas_state()
+            self.ws.spine.exit_to_caller()
+            return True
         wm = self.ws.wm
         win = getattr(wm, "windows", {}).get("desktop")
         if win is None or win is not self._junior_full:
@@ -609,7 +685,7 @@ class EditorApp:
         if back is not None and back != "menu":
             ws.wm.goto(back)
         else:
-            ws.wm.goto(ws.wm.root_kind())
+            ws.home.land()
 
     def _drop_theme(self):
         """Leave the theme mode where it is open: its text hard-committed, the
@@ -735,6 +811,7 @@ class EditorApp:
             if ws.paint is None and ws.sheet is not None:
                 from editors_paint_map import PaintEditor
                 ws.paint = PaintEditor(ws.sheet)
+                ws.paint.put_flags = ws.run.project.put_flags
         elif view == "map":
             # Mirror the paint branch: build the MapEditor over the cart's TileMap
             # + sheet (both always exist after open()). Edits go into the Editor's
@@ -825,10 +902,9 @@ class EditorApp:
             # code editor does. (A refused save -- protected/graduated -- leaves src at
             # its last good state, so this re-runs THAT.)
             if ws.cart is not None:
-                desk = ws.built_editor_desk
-                if self.junior and desk is not None and desk.junior is not None:
-                    # Junior's frame starts on its level (junior.py, "The level")
-                    ws.run.player.config_over = {"level": desk.junior.start_level()}
+                j = self._junior()
+                if j is not None:       # Junior's game starts on its level (junior.py, "The level")
+                    ws.run.player.config_over = {"level": j.start_level()}
                 if self.junior:
                     ws.run.player.watch = self._junior_watch
                 ws.start()
@@ -965,11 +1041,14 @@ class EditorApp:
         if tab == "grow":
             self.grow_junior()
             return True
+        if tab == "to_junior":
+            self.to_junior()
+            return True
         if tab == "help":
             return self.help()
         self.zone_opened = tab in _OPENS
         if tab == "cards":
-            ws.text.open_menu()
+            ws.text.set_menu_view("cards")
         elif tab == "code" and self.tab == "code" and ws.menu_view == "code":
             ws.code_layer.open_scripts()   # the tab tapped again: the cart's scripts
         elif tab == "code":
@@ -1108,6 +1187,7 @@ class EditorApp:
         got["restart_owed"] = self.restart_owed
         desk = self._desk()
         got["desk"] = desk is not None
+        got["from_junior"] = desk is None and self.junior_band_shown()
         if desk is not None:
             junior = self.junior and desk.junior is not None
             got["junior"] = self.junior
@@ -1217,6 +1297,7 @@ class EditorApp:
         if tab == "paint":
             sh = ws.sheet
             return (sh is not None and not getattr(sh, "dirty", True)
+                    and not (proj is not None and proj.flags_dirty)
                     and _quiet(proj._paint_history() if proj is not None else None))
         if tab == "map":
             tm = getattr(ws.run.project, "tilemap", None)
@@ -1242,7 +1323,8 @@ class EditorApp:
             # commit would write) and no field tweak is pending in the history.
             if proj is None or not proj.cart:
                 return False
-            return (dict(proj.config) == dict(proj.cart.get("cfg") or {})
+            return (not proj.config_owed and not proj.meta_owed
+                    and dict(proj.config) == dict(proj.cart.get("cfg") or {})
                     and _quiet(proj.config_hist))
         return False                 # unknown tab: commit as before
 
@@ -1256,7 +1338,7 @@ class EditorApp:
         proj = self.project
         if proj is None or not proj.cart:
             return False
-        if getattr(ws.editor, "dirty", False) or proj.flags_dirty:
+        if getattr(ws.editor, "dirty", False) or proj.flags_dirty or proj.meta_owed:
             return True
         if proj.config is not None and proj.config != (proj.cart.get("cfg") or {}):
             return True
@@ -1350,7 +1432,8 @@ class EditorApp:
 
     def close(self):
         """Leaving the Editor, by any route (`Workstation.leave_surface`): the
-        theme mode's text, else the open tab, written."""
+        theme mode's text, else the open tab, written, and Junior quiet."""
+        self._junior_hush()
         if self.theme is not None:
             self.ws.look.save_theme()
         else:
@@ -1375,9 +1458,9 @@ class EditorApp:
         if self.theme is not None:
             self.theme.commit()
             return
-        desk = self.ws.built_editor_desk
-        if self.junior and desk is not None and desk.junior is not None:
-            desk.junior.commit()        # the Map page's map and scenes
+        j = self._junior()
+        if j is not None:
+            j.commit()                  # the Map page's map and scenes
         self.save_tab(self.tab)
 
     def save_tab(self, tab):
@@ -1407,8 +1490,9 @@ class EditorApp:
         elif tab == "music":
             ws.saves.save_sounds()
         elif tab == "blocks":
-            ws.block_ui.save_blocks()
-            ws.block_ui.commit_workspace_scene()   # persist the side-by-side scene pane (#93/#85)
+            with self.project.step():
+                ws.block_ui.save_blocks()
+                ws.block_ui.commit_workspace_scene()   # the scene pane beside it (#93/#85)
         elif tab == "cards":
             ws.saves.save_config()
         return True

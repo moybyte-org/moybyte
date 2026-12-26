@@ -51,6 +51,20 @@ void uit_run_forget(uit_t *e)
     }
 }
 
+int uit_run_clip(const uit_t *e, void *target)
+{
+    int32_t r[4];
+    if (!target || !uit_draw_clip(e, r))
+        return 0;
+    moy_clip((moy_canvas *)target, r[0], r[1], r[2], r[3]);
+    return 1;
+}
+
+void uit_run_unclip(void *target)
+{
+    moy_clip_reset((moy_canvas *)target);
+}
+
 static int frame_on_run(void *ud, moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_box_t surf, int32_t face)
 {
     const run_frame_t *a = (const run_frame_t *)ud;

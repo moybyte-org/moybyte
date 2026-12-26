@@ -120,6 +120,17 @@ typedef struct {
 // run time and publishes is not looked at: one of them there gives a wrong
 // result, in the module's own memory alone, whenever the kernel loads a window
 // under it. A call on the VM's task (BIND) has no vector unit.
+//
+// A v3.x P4 has other encodings (native/p4/v3.md): 193 of 212 v1.x words read
+// there as some other vector instruction, so one that ran would compute
+// something else in silence. A module has no vector unit there
+// (MOY_U_VECTORS 0, its _moy_cfg names no `vectors`): the first such word ends
+// its process, one written at run time too.
+#if CONFIG_ESP32P4_SELECTS_REV_LESS_V3
+#define MOY_U_VECTORS 1
+#else
+#define MOY_U_VECTORS 0
+#endif
 #define MOY_U_MSTATUS_FS (3u << 13)
 #define MOY_U_CSR_PIE 0x7f2         // bits 1:0: off, initial, clean, dirty
 #define MOY_U_CSR_ILL 0x7f0         // EXT_ILL, why an instruction was illegal

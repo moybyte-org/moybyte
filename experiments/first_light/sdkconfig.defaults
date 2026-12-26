@@ -1,0 +1,10 @@
+# Both boards': 16 MB flash, the chip's own USB serial for the console, and a
+# start that goes on without PSRAM and says so.
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_SINGLE_APP=y
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+# Fine enough to catch an encoder's steps.
+CONFIG_FREERTOS_HZ=1000

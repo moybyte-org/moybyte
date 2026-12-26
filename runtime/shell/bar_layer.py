@@ -893,10 +893,10 @@ class BarLayer:
             ox, oy, sc = vp
             view = getattr(ws, "game_view", None)
             gw = view[2] if view is not None else gc.w
-            h = _STATUS_H * sc
+            h = int(_STATUS_H * sc)
             bottom = oy + h
             y = max(0, min(oy, bottom - _BAND_TAP * ws.layout.fs))
-            self._band = (ox, y, gw * sc, bottom - y)
+            self._band = (ox, y, int(gw * sc), bottom - y)
         return self._band
 
     def _tool_pack(self, band):

@@ -1,0 +1,502 @@
+"""Undo over every kind of change the Editor's tabs make, crossed with when it
+is asked: at once, after the idle autosave, after a tab change, after Play,
+after Home and a reopen, and on a console started afresh (a page reload). In
+each cell the arrow is lit, a press gives the cart back what it held, and Redo
+gives the change back. A commit verb no row reaches fails
+`test_every_commit_has_a_row`."""
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from blocks_helpers import go_to_insert
+from runtime import host_app, moy_carts, moy_catalogue, moy_journal
+from runtime.editors_scene import SceneEditor
+from runtime.project_store import ProjectStore
+
+ROOT = Path(__file__).resolve().parents[1]
+EDIT = [{"key": "spd", "type": "int", "min": 0, "max": 10, "default": 3, "card": "SPD {value}"}]
+
+
+# -- the cart and the console --------------------------------------------------
+
+def _boot(tmp):
+    return host_app.build_workstation(str(tmp / "carts"))
+
+
+def _cart(ws):
+    return next(c for c in ws.carts.all if c["title"].startswith("Table"))
+
+
+def _fresh(tmp, base):
+    """A console with one cart of its own: a new Python one with no assets, or
+    a copy of a seed cart (Lua, or blocks with every asset)."""
+    carts = tmp / "carts"
+    moy_carts.ensure_dirs(str(carts))
+    if base == "py":
+        moy_carts.create("Table", str(carts), src="def _draw():\n    cls(1)\n", type="game",
+                         edit=EDIT)
+        return _boot(tmp)
+    seed = {"lua": "moybyte.sakura_lua.moy", "blocks": "moybyte.catch_the_stars.moy"}[base]
+    dst = carts / "local.table.moy"
+    shutil.copytree(ROOT / "system_carts" / seed, dst)
+    man = json.loads((dst / "manifest.json").read_text())
+    man["title"], man["id"] = "Table", "local.table"
+    for k in ("system", "order", "seed", "fixture", "editor"):
+        man["moybyte"].pop(k, None)
+    man["moybyte"]["edit"] = EDIT
+    (dst / "manifest.json").write_text(json.dumps(man))
+    return _boot(tmp)
+
+
+def _frames(ws, n=2):
+    drv = host_app.ConsoleDriver(ws)
+    for _ in range(n):
+        drv.frame(1 / 30)
+
+
+def _show(ws, tab):
+    ws.text.set_menu_view(tab)
+    _frames(ws)
+
+
+def _open(tmp, base, tab):
+    ws = _fresh(tmp, base)
+    ws.open_in_editor(_cart(ws))
+    _frames(ws)
+    _show(ws, tab)
+    return ws
+
+
+def _save(ws):
+    ws.editor_app.save_current()
+    _frames(ws)
+
+
+def _idle(ws):
+    from runtime import ticks
+    ws.history.edit_ms = ticks._ticks_ms() - 9000
+    ws.history.idle_tick()
+    _frames(ws)
+
+
+def _holds(ws):
+    """What the cart's files say, and which files there are."""
+    p = Path(_cart(ws)["path"])
+    c = moy_carts.load(str(p))
+    out = {k: c.get(k) for k in ("src", "cfg", "flags", "map", "sprites", "images", "title",
+                                 "author", "sources", "sounds", "graduated")}
+    for k in ("sprites", "map"):
+        out[k] = (out[k] or "").strip()
+    out["scenes"] = {n: SceneEditor(t).serialize() for n, t in (c.get("scenes") or {}).items()}
+    out["scene_names"] = list(c.get("scene_names") or ())
+    out["blocks"] = {k: v for k, v in (c.get("blocks") or {}).items() if k not in ("made", "was")}
+    out["files"] = {}
+    for f in p.rglob("*"):
+        r = str(f.relative_to(p))
+        if f.is_file() and not r.startswith(("journal", "thumbs", "pmem")) and "/." not in "/" + r:
+            out["files"][r] = f.read_bytes() if r.endswith(".pcm") else True
+    return out
+
+
+# -- the changes ---------------------------------------------------------------
+
+def _type(ws):
+    ws.history.code_burst_open()
+    ws.editor.goto_row(0, 0)
+    for c in "# x\n":
+        ws.editor.insert(c)
+
+
+def _stroke(n, color):
+    def do(ws):
+        pe = ws.paint
+        pe.n, pe.color = n, color
+        pe.begin_stroke()
+        pe.paint(2, 2)
+        pe.end_stroke()
+    return do
+
+
+def _flag(ws):
+    ws.paint.n = 3
+    ws.paint_layer._toggle_flag(2)
+
+
+def _put(cx, brush):
+    def do(ws):
+        me = ws.map_ui.mapedit
+        me.brush = brush
+        me.begin_edit()
+        me.place(cx, 3)
+        me.end_edit()
+    return do
+
+
+def _place(x):
+    def do(ws):
+        ws.scene_ui.sceneedit.place(x, 40)
+        ws.scene_ui._sync_live()
+    return do
+
+
+def _unplace(ws):
+    ws.scene_ui.sceneedit.sel = 0
+    ws.scene_ui.sceneedit.delete_sel()
+    ws.scene_ui._sync_live()
+
+
+def _pitch(step, pitch):
+    def do(ws):
+        me = ws.music_ui.musicedit
+        me.select_cursor(step)
+        me.set_pitch(pitch if me.cur_step()[0] != pitch else pitch + 1)
+    return do
+
+
+def _block(color):
+    def do(ws):
+        be = ws.block_ui.blocks_ed
+        go_to_insert(be, 1)
+        be.insert_block("cls", {"color": color})
+    return do
+
+
+def _unblock(ws):
+    be = ws.block_ui.blocks_ed
+    for _ in be.rows:
+        if be.delete():
+            return
+        be.move(1)
+    raise AssertionError("no block to delete")
+
+
+def _music(verb, *args):
+    return lambda ws: getattr(ws.music_ui.musicedit, verb)(*args)
+
+
+def _cards(verb, *args):
+    return lambda ws: getattr(ws.cards_layer, verb)(*args)
+
+
+# name: the tab, the cart it is made in, the change, and another of its kind
+KINDS = {
+    "code": ("code", "py", _type, _type),
+    "code of blocks": ("code", "blocks", _type, _type),
+    "code in Lua": ("code", "lua", _type, _type),
+    "a stroke": ("paint", "blocks", _stroke(3, 9), _stroke(4, 7)),
+    "the first sprite": ("paint", "py", _stroke(3, 9), _stroke(4, 7)),
+    "a flag": ("paint", "blocks", _flag, _stroke(4, 7)),
+    "a map cell": ("map", "blocks", _put(3, 5), _put(5, 6)),
+    "the first map cell": ("map", "py", _put(3, 5), _put(5, 6)),
+    "a thing placed": ("scene", "blocks", _place(40), _place(80)),
+    "a thing deleted": ("scene", "blocks", _unplace, _place(80)),
+    "the first scene": ("scene", "py", _place(40), _place(80)),
+    "a note": ("music", "blocks", _pitch(0, 50), _pitch(1, 44)),
+    "the first sound": ("music", "py", _pitch(0, 50), _pitch(1, 44)),
+    "a sound duplicated": ("music", "blocks", _music("duplicate_sfx"), _pitch(1, 44)),
+    "a sound deleted": ("music", "blocks", _music("delete_sound"), _pitch(1, 44)),
+    "a sound past the last": ("music", "blocks", _music("select_sfx", 99), _pitch(1, 44)),
+    "a sound's name": ("music", "blocks", _music("set_name", "zz"), _pitch(1, 44)),
+    "a recording": ("music", "blocks", _music("add_clip", bytes(400), "rec"), _pitch(1, 44)),
+    "a block": ("blocks", "blocks", _block("red"), _block("blue")),
+    "a block deleted": ("blocks", "blocks", _unblock, _block("blue")),
+    "a setting": ("cards", "py", _cards("set_int", "spd", 5), _cards("set_int", "spd", 8)),
+    "title and author": ("cards", "py", _cards("commit_meta", "Table two", "me"),
+                         _cards("set_int", "spd", 8)),
+}
+# What only Editor Junior writes: its Undo's own tests hold them.
+JUNIORS = {"commit_flags", "commit_image", "drop_scene"}
+WHENS = ("at once", "autosave", "tab", "play", "reopened", "restarted")
+
+
+def _then(ws, tmp, tab, when):
+    if when == "autosave":
+        _idle(ws)
+    elif when == "tab":
+        _show(ws, "cards" if tab != "cards" else "code")
+        _show(ws, tab)
+    elif when == "play":
+        ws.editor_app.leave()
+        _frames(ws)
+        ws.spine.exit_to_caller()
+        _frames(ws)
+    elif when != "at once":
+        ws.home.go_home()
+        _frames(ws)
+        if when == "restarted":
+            ws = _boot(tmp)
+        ws.open_in_editor(_cart(ws))
+        _frames(ws)
+        _show(ws, tab)
+    return ws
+
+
+CELLS = [(k, w, later) for k in KINDS for w in WHENS for later in (False, True)
+         if not later or w in ("at once", "autosave", "restarted")]
+
+
+@pytest.mark.parametrize("kind, when, later", CELLS,
+                         ids=["%s-%s%s" % (k, w, "-later" if n else "") for k, w, n in CELLS])
+def test_undo_gives_it_back(tmp_path, kind, when, later):
+    tab, base, change, another = KINDS[kind]
+    ws = _open(tmp_path, base, tab)
+    if later:
+        another(ws)
+        _save(ws)
+    was = _holds(ws)
+    change(ws)
+    ws = _then(ws, tmp_path, tab, when)
+    assert ws.history.can_both()[0], "the arrow is dim"
+    assert ws.history.undo()
+    _save(ws)
+    assert _holds(ws) == was
+    assert ws.history.can_both()[1], "Redo is dim"
+    assert ws.history.redo()
+    _save(ws)
+    assert _holds(ws) != was
+
+
+def test_every_commit_has_a_row(tmp_path, monkeypatch):
+    """Every verb that writes a cart's files is reached by a row above."""
+    verbs = [n for n in dir(ProjectStore) if n.startswith(("commit_", "drop_"))]
+    seen = set()
+    for n in verbs:
+        def spy(self, *a, _n=n, _fn=getattr(ProjectStore, n), **kw):
+            seen.add(_n)
+            return _fn(self, *a, **kw)
+        monkeypatch.setattr(ProjectStore, n, spy)
+    for i, (tab, base, change, _another) in enumerate(KINDS.values()):
+        ws = _open(tmp_path / str(i), base, tab)
+        change(ws)
+        _save(ws)
+    assert seen | JUNIORS == set(verbs)
+
+
+def test_a_new_script_says_it_has_no_undo(tmp_path):
+    ws = _open(tmp_path, "lua", "cards")
+    assert ws.cards_layer.commit_newf("extra") == ""
+    _show(ws, "cards")
+    assert ws.history.can_both() == (False, False)
+
+
+# -- a walk, press after press ---------------------------------------------------
+
+def _pixels(ws):
+    return ws.sheet.to_hex()
+
+
+def test_every_stroke_goes_back_one_by_one_across_the_autosaves(tmp_path):
+    """The steps in RAM outlive the saves, and where they end the walk goes on
+    in the versions saved before them, no state twice."""
+    ws = _open(tmp_path, "blocks", "paint")
+    states = [_pixels(ws)]
+    for i in range(ws.paint.UNDO_DEPTH + 6):        # more than RAM keeps
+        _stroke(100 + i, 9)(ws)
+        states.append(_pixels(ws))
+        if i % 3 == 2:
+            _idle(ws)
+    _idle(ws)
+    seen = [_pixels(ws)]
+    while ws.history.can_both()[0]:
+        assert ws.history.undo()
+        seen.append(_pixels(ws))
+    in_ram = ws.paint.UNDO_DEPTH
+    # stroke by stroke, then the saves of the third and of none
+    assert [states.index(p) for p in seen] == (
+        list(range(in_ram + 6, 5, -1)) + [3, 0])
+    assert not ws.history.undo()
+
+
+def test_redo_outlives_an_autosave(tmp_path):
+    ws = _open(tmp_path, "blocks", "paint")
+    for n in (3, 4):
+        _stroke(n, 9)(ws)
+    after = _pixels(ws)
+    _idle(ws)
+    assert ws.history.undo()
+    _idle(ws)
+    assert ws.history.can_both() == (True, True)
+    assert ws.history.redo()
+    assert _pixels(ws) == after
+    _idle(ws)
+    assert ws.history.can_both() == (True, False)
+
+
+def test_a_saved_undo_is_no_edit(tmp_path):
+    """A, B, undone to A and saved: A's entry stands, and nothing is recorded."""
+    ws = _open(tmp_path, "blocks", "map")
+    _put(3, 5)(ws)
+    _idle(ws)
+    path = _cart(ws)["path"]
+    entries = moy_journal.journal_list(path)
+    assert ws.history.undo()
+    _idle(ws)
+    assert moy_journal.journal_list(path) == entries
+    assert ws.history.can_both() == (False, True)
+
+
+def test_a_change_no_undo_step_was_made_of_is_saved_after_an_undo(tmp_path):
+    """Undone to a saved step's place and then changed past the undo steps (the
+    code of the shell's own): the change is saved, not that step's bytes."""
+    ws = _open(tmp_path, "blocks", "map")
+    _put(3, 5)(ws)
+    _idle(ws)
+    assert ws.history.undo()
+    ws.run.project.tilemap.mset(1, 1, 7)
+    _save(ws)
+    assert _holds(ws)["map"] == ws.run.project.tilemap.to_hex()
+    assert ws.history.can_undo()
+    ws.text.set_menu_view("code")
+    ws.editor.set_text("typed()\n")
+    _save(ws)
+    ws.editor.set_text("typed(2)\n")
+    _save(ws)
+    assert ws.history.undo() and ws.editor.text() == "typed()\n"
+
+
+def test_a_new_level_cut_before_its_map_is_taken_back_whole(tmp_path):
+    """The scene is written, the manifest names it, and the power goes before
+    the map: the cart loads as it was before the save."""
+    ws = _open(tmp_path, "blocks", "scene")
+    was = _holds(ws)
+    p, path = ws.run.project, _cart(ws)["path"]
+
+    def cut(*a, **k):
+        raise KeyboardInterrupt
+    p.tilemap.mset(1, 1, 7)
+    ws.carts_store = type("S", (), {"__getattr__": lambda s, k: cut if k == "save_map"
+                                    else getattr(moy_carts, k)})()
+    with pytest.raises(KeyboardInterrupt):
+        with p.step():
+            assert p.commit_scene("new", "[]")
+            p.commit_map()
+    assert "new" in json.loads((Path(path) / "manifest.json").read_text())["moybyte"]["assets"]["scenes"]
+    ws = _boot(tmp_path)
+    ws.open_in_editor(_cart(ws))
+    assert _holds(ws) == was
+    assert not moy_catalogue.journal_can_both(_cart(ws)["h"])[0]
+
+
+def test_an_edit_over_an_undone_step_ends_redo_at_once(tmp_path):
+    ws = _open(tmp_path, "blocks", "map")
+    _put(3, 5)(ws)
+    ws = _then(ws, tmp_path, "map", "restarted")
+    assert ws.history.undo()
+    assert ws.history.can_both() == (False, True)
+    _put(5, 6)(ws)
+    assert ws.history.can_both() == (True, False)
+    assert not ws.history.redo()
+
+
+def test_the_arrow_of_an_undo_not_saved_yet(tmp_path):
+    """All of it taken back in RAM, with the file still holding it: nothing is
+    left to undo, and the arrow says so."""
+    ws = _open(tmp_path, "blocks", "map")
+    _put(3, 5)(ws)
+    _idle(ws)
+    assert ws.history.undo()
+    assert ws.history.can_both() == (False, True)
+    assert not ws.history.undo()
+
+
+def test_undo_takes_back_the_code_that_left_the_blocks(tmp_path):
+    ws = _open(tmp_path, "blocks", "code")
+    ws.history.code_burst_open()
+    ws.editor.goto_row(0, 0)
+    for c in "x = 1\n":
+        ws.editor.insert(c)
+    _idle(ws)
+    assert ws.cart["graduated"]
+    assert ws.history.undo()
+    _idle(ws)
+    assert not ws.cart["graduated"]
+    assert not moy_carts.load(_cart(ws)["path"]).get("graduated")
+
+
+def test_a_recording_past_its_room_says_it_is_gone(tmp_path, monkeypatch):
+    """Recordings have a share of the journal of their own: the oldest ones'
+    bytes go first, and a step back to one still goes, and says so."""
+    ws = _open(tmp_path, "blocks", "music")
+    path = Path(_cart(ws)["path"])
+    full = moy_carts.CLIP_MAX_BYTES - 2
+    me = ws.music_ui.musicedit
+    assert me.add_clip(bytes([1]) * full, "rec")
+    _idle(ws)
+    for n in range(2, 8):
+        assert me.recut_clip(bytes([n]) * full)
+        _idle(ws)
+    held = sum(f.stat().st_size for f in (path / "journal" / "s").glob("*.pcm"))
+    assert 0 < held <= 4 * 44100
+    said = []
+    ws = _then(ws, tmp_path, "music", "restarted")
+    monkeypatch.setattr(ws.notices, "notice", lambda *a, **kw: said.append(a[0]))
+    for n in range(6, 0, -1):
+        assert ws.history.undo()
+        live = [f for f in path.glob("*.pcm")]
+        assert bool(live) != bool(said)
+        if live:
+            assert live[0].read_bytes() == bytes([n]) * full
+    assert said
+
+
+# -- the apps whose Undo is their own: the document's, while it is open -----------
+
+@pytest.mark.parametrize("saved", (False, True), ids=("at once", "autosave"))
+def test_paints_undo_outlives_its_autosave(tmp_path, saved):
+    from test_paint_app import _open_paint
+    ws = _boot(tmp_path)
+    app = _open_paint(ws)
+    before = bytes(app.doc.pix)
+    drv = host_app.ConsoleDriver(ws)
+    x, y = app._spec()[:2]
+    drv.touch(x + 10, y + 8)
+    drv.frame(1 / 30)
+    drv.touch_drag(x + 26, y + 8)
+    drv.frame(1 / 30)
+    drv.touch_up()
+    drv.frame(1 / 30)
+    assert bytes(app.doc.pix) != before
+    if saved:
+        app._idle = app.AUTOSAVE_S
+        drv.frame(1 / 30)
+        assert not app._unsaved
+    app._verb("undo")
+    assert bytes(app.doc.pix) == before
+
+
+@pytest.mark.parametrize("saved", (False, True), ids=("at once", "autosave"))
+def test_a_storys_undo_outlives_its_save(tmp_path, saved):
+    from test_storybook_app import _edit, _key, _stored
+    ws, app, _ed = _edit(tmp_path)
+    st = app.story
+    n = len(st.slides[1]["objects"])
+    _key(ws, app, ord("t"))                     # a text box
+    _key(ws, app, 27)
+    _key(ws, app, 0, "right")
+    assert st.can_undo() and len(st.slides[1]["objects"]) == n + 1
+    if saved:
+        app.commit()
+        assert len(_stored(ws, st.name)["slides"][1]["objects"]) == n + 1
+    while st.can_undo():
+        st.undo()
+    assert len(st.slides[1]["objects"]) == n
+
+
+@pytest.mark.parametrize("when", ("at once", "autosave"))
+def test_a_themes_undo_outlives_its_save(tmp_path, when):
+    from test_theme_mode import _open as open_theme
+    ws = _boot(tmp_path)
+    open_theme(ws)
+    was = ws.editor.text()
+    ws.history.code_burst_open()
+    ws.editor.goto_row(0, 0)
+    ws.editor.insert(" ")
+    if when == "autosave":
+        _idle(ws)
+        assert ws.editor_app.theme.clean()
+    assert ws.history.can_both()[0]
+    assert ws.history.undo()
+    assert ws.editor.text() == was

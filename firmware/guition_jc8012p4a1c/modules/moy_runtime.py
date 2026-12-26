@@ -8,9 +8,10 @@ composite hooks (`device/p4_canvas.py`) and the four C modules (`native/p4/`)
 are TAKEN,
 so what this file owns is exactly what this glass decides --
 
-  * the SYSTEM canvas is 1280x800 LANDSCAPE on portrait-native glass (owner
-    call 2026-09-06). The P4's DSI scans the framebuffer continuously, so the
-    rotation is the compositor's: the kernel's `moy_glass.RotatedCompositor`
+  * the SYSTEM canvas is 1280x800 LANDSCAPE (owner call 2026-09-06), or
+    800x1280 upright (board.toml's [panel] orientations), on portrait-native
+    glass. The P4's DSI scans the framebuffer continuously, so the landscape
+    desk's rotation is the compositor's: the kernel's `moy_glass.RotatedCompositor`
     (`native/moy_glass/moy_present_rot.c`, whose header carries the design;
     the README the measured costs) paints a persistent landscape buffer and
     rotates it onto the panel with the PPA -- the whole frame when chrome
@@ -19,7 +20,8 @@ so what this file owns is exactly what this glass decides --
     firmware uploaded at boot from `boards/MOYBYTE_GUITION_P4/gsl_fw_jc8012.c`)
     instead of a GT911.
   * the backlight is GPIO23 active-high (the `MOY_DSI_BL_*` defines
-    `moy_glass.backlight` drives), and up is board.toml's [panel] rotation.
+    `moy_glass.backlight` drives), and up is mpconfigboard.h's
+    `MOY_KERNEL_PANEL_ROT`.
 
 Everything else -- the 320x240 GAME canvas, the windowed WM, the BLE keyboard
 over the C6, OTA on the internal VFS, the dev channel, the frame loop -- is the
@@ -37,17 +39,7 @@ from carts_data import CARTS_Z as CARTS
 # This board's board.toml constants: its id, its glass (the #203 chrome
 # tap-target floor's diagonal, and which way is up on it) and its canvas's
 # measured costs (no slide: a screen switch cuts here).
-from board_values import BOARD, PANEL_DIAGONAL_IN, ROTATION, LAYER_SHIFT_COST, SLIDE_MS
-
-
-def P4Compositor():
-    """The kernel's rotated DSI compositor over this glass: the landscape desk
-    rotated onto the portrait panel on the PPA, dark until the first composed
-    frame."""
-    import moy_dsi
-    import moy_glass
-    import moy_ppa
-    return moy_glass.RotatedCompositor(moy_dsi, moy_ppa, angle=ROTATION)
+from board_values import BOARD, PANEL_DIAGONAL_IN, LAYER_SHIFT_COST, SLIDE_MS
 
 
 def run_touch_calibrate():
@@ -67,7 +59,7 @@ def run_touch_calibrate():
     from moy_input import touch as Touch
     from p4_desktop import run_touch_calibrate as _calibrate
 
-    _calibrate("Moybyte Guition P4", P4Compositor, set_backlight, Touch,
+    _calibrate("Moybyte Guition P4", set_backlight, Touch,
                lambda touch: "swap=%s flip_x=%s flip_y=%s"
                % (touch.swap_xy, touch.flip_x, touch.flip_y))
 
@@ -81,6 +73,7 @@ def run_ppa_smoke(scale=2, iters=60):
     """
     from moy_glass import backlight as set_backlight
     from p4_canvas import run_ppa_smoke as _smoke
+    from p4_desktop import P4Compositor
     _smoke(P4Compositor(), set_backlight, scale=scale, iters=iters)
 
 
@@ -102,6 +95,6 @@ def run_desktop(fps_cap=60):
 
     return _run_desktop(
         name="Moybyte Guition P4", link_id=BOARD,
-        compositor=P4Compositor, set_backlight=set_backlight, touch_cls=Touch,
+        set_backlight=set_backlight, touch_cls=Touch,
         panel_diagonal_in=PANEL_DIAGONAL_IN, seed_carts=CARTS, fps_cap=fps_cap,
         layer_shift_cost=LAYER_SHIFT_COST, slide_ms=SLIDE_MS)

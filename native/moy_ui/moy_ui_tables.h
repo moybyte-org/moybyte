@@ -437,16 +437,16 @@ extern const uint8_t moy_theme_dim_greys[MOY_THEME_DIM_GREYS];
 // The look (docs/history/look_2026-10.md step 5): the theme model's fields, each
 // one or more leaves; a leaf's kind, its range (an enum's first name and
 // count), its default (MOY_THEME_NONE: silent, the renderer derives it).
-#define MOY_THEME_LEAVES 267
-#define MOY_THEME_LOOK_FIELDS 219
-#define MOY_THEME_LOOK_GROUPS 39
+#define MOY_THEME_LEAVES 291
+#define MOY_THEME_LOOK_FIELDS 227
+#define MOY_THEME_LOOK_GROUPS 40
 #define MOY_THEME_ENUM_NAMES 117
 #define MOY_THEME_BTN_KINDS 5
 #define MOY_THEME_BTN_LEAVES 9
-#define MOY_THEME_BTN_LEAF0 185  // buttons.normal's first leaf
+#define MOY_THEME_BTN_LEAF0 209  // buttons.normal's first leaf
 #define MOY_THEME_PAINT_STOPS 6
 #define MOY_THEME_PAINTS_CAP 12
-#define MOY_THEME_ENTRIES_CAP 160
+#define MOY_THEME_ENTRIES_CAP 208
 #define MOY_THEME_TILES_CAP 12
 #define MOY_THEME_APPBTN_CAP 12
 #define MOY_THEME_MAPNAME_MAX 12

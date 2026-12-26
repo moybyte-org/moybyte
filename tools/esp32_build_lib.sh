@@ -1200,6 +1200,26 @@ moybyte_build_epoch() {
   export SOURCE_DATE_EPOCH
 }
 
+# THE VARIANT (tools/board_config.py): a board's build.sh calls this once its
+# directories are set, and MOYBYTE_VARIANT=<name> then builds that kind of the
+# board: BOARD_ID its id, DIST_DIR its own, BUILD_DIR one of its own with its
+# own MicroPython tree, and its fragment last through MOYBYTE_SDKCONFIG_EXTRA.
+# Without the variable only BOARD_ID is set, the board's first id ($1).
+moybyte_board_variant() {
+  BOARD_ID="$1"
+  [ -n "${MOYBYTE_VARIANT:-}" ] || return 0
+  local frag
+  read -r BOARD_ID frag < <("${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" variant "${SCRIPT_DIR}") || true
+  [ -n "${frag:-}" ] && [ -f "${REPO_ROOT}/${frag}" ] || {
+    echo "!! this board has no variant ${MOYBYTE_VARIANT} (board.toml's [variant])" >&2; exit 1; }
+  [ -z "${MOYBYTE_SDKCONFIG_EXTRA:-}" ] || {
+    echo "!! MOYBYTE_SDKCONFIG_EXTRA and MOYBYTE_VARIANT both name the last fragment" >&2; exit 1; }
+  export MOYBYTE_SDKCONFIG_EXTRA="${REPO_ROOT}/${frag}"
+  BUILD_DIR="${BUILD_DIR}/${MOYBYTE_VARIANT}"
+  DIST_DIR="${REPO_ROOT}/dist/${BOARD_ID}"
+  echo "== ${BOARD_ID}: ${MOYBYTE_VARIANT} of this board"
+}
+
 # The OTA build identity (#53): $1 is the board id inside the signed manifest
 # ("tdeck"/"p4"), $2 the path to the moy_ota.py this image freezes (the SHARED
 # device/moy_ota.py -- both boards freeze a staged copy of the same file, so
@@ -1213,6 +1233,9 @@ moybyte_build_epoch() {
 # publisher refuses a dev stamp), and its own index is the dev channel's.
 moybyte_ota_identity() {
   local board_id="$1" ota_py="$2"
+  if [ -n "${MOYBYTE_VARIANT:-}" ] && [ -z "${BOARD_ID:-}" ]; then
+    echo "!! MOYBYTE_VARIANT=${MOYBYTE_VARIANT}: this board has no variants" >&2; exit 1
+  fi
   moybyte_build_epoch
   OTA_CHANNEL="${MOYBYTE_OTA_CHANNEL:-stable}"
   if [ -n "${MOYBYTE_OTA_CHANNEL:-}" ]; then OTA_DEV=False; else OTA_DEV=True; fi

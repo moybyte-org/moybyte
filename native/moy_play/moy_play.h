@@ -13,7 +13,10 @@
 //      multiplayer -- or, for a native or compiled game, `full_access`, which
 //      decides only whether an unsigned module loads, and a folder grant
 //      (`files:<folder>`), which the run reads through its files in C
-//      (native/moy_store/moy_files.h, A FOLDER GRANT); or, for a compiled
+//      (native/moy_store/moy_files.h, A FOLDER GRANT); or, for a native game,
+//      one whose every row answers in C on the game's own thread (`files`,
+//      `prefs`, `clipboard`, `notifications`, `alarms`, `network`, a device
+//      API's, a `lease:<row>`: ELF_PERMS in moy_play_rule.c); or, for a compiled
 //      app, a role's permission or a
 //      `lease:<row>`, which pass when every row the module imports from the
 //      app extension is C-served (moy_play_vm_free_at): the kernel's device
@@ -32,11 +35,15 @@
 // native module's keeps the VM (WHY_NATIVE: the game's process is the
 // Python Player's, runtime/run/elf_run.py) and passes rules 2 and 3, which
 // let its frames run in the kernel's front (THE NATIVE GAME IN FRONT, below);
-// a native cart with no wasm module is the same run.
+// a native cart with no wasm module is the same run. Its VM is up, so what one
+// of its calls leaves for Python (a notification's banner) runs at the frame's
+// tail. `launch` and `front` stay out: what they open opens in the console's
+// own frame, which a run in front skips. So do `appearance`, `console`,
+// `autostart` and the shipped apps' markers, which no native game's call reaches.
 // A cart that fails it runs with the VM up, and `why` names the first clause
 // it failed. Everything outside the native set keeps the VM, by name:
-// `network`, `console`, `pins`, `files` and every `files:<folder>` but a native
-// or compiled game's, `prefs`, and
+// `console`; `network`, `pins`, `files` and `prefs` but a native game's, and every
+// `files:<folder>` but a native or compiled game's; and
 // every role permission runtime/shell/system_api.py grants. The census pins the
 // verdict against every seed cart's and PICO-8 import's real manifest.
 //
@@ -136,12 +143,15 @@ bool moy_play_vm_free(const moy_cat_entry_t *e, uint8_t *why);
 // and a `lease:<row>`, passes when every import its module makes from the app extension
 // (moybyte.app, native/moy_app/moy_app_wasm.h) is a C-served row, read from
 // the head of its main; one that imports a shell-served row keeps the VM
-// (WHY_IMPORT), the import named in `imp` ("moybyte.app.<name>").
+// (WHY_IMPORT), the import named in `imp` ("moybyte.app.<name>"). WHY_PERM
+// names the first permission outside the set there; any other verdict leaves
+// it empty.
 bool moy_play_vm_free_at(const char *path, const moy_cat_entry_t *e, uint8_t *why,
                          char *imp, size_t cap);
-// The verdict of a launch: with its flags' choice of module (rule 1).
+// The verdict of a launch: with its flags' choice of module (rule 1), `name`
+// as `imp` above.
 bool moy_play_vm_free_as(const char *path, const moy_cat_entry_t *e, uint32_t flags,
-                         uint8_t *why);
+                         uint8_t *why, char *name, size_t cap);
 // Rule 2 alone: the entry is a game, with the store's default.
 bool moy_play_is_game(const moy_cat_entry_t *e);
 
@@ -282,27 +292,33 @@ uint32_t moy_share_kill_below(uint32_t procs_held);
 //            PSRAM: it never crosses, so no start of it is refused;
 //   SVCS     an app's service start: its task's control block and its rows
 //            (its state and stack lie in PSRAM, moycore_svc.h, THE COST);
-//   KERNEL   the kernel's internal tasks and allocator (boot).
-// A start of RADIO, AUDIO or SVCS is admitted only where the internal heap's
+//   KERNEL   the kernel's internal tasks and allocator (boot);
+//   BLE      Bluetooth's start: the controller's memory and NimBLE's host,
+//            kept until the console restarts (Settings' switch leaves the
+//            host up, moy_ble.h). ABSENT on a P4, whose C6 has the radio.
+// A start of RADIO, AUDIO, SVCS or BLE is admitted only where the internal heap's
 // free bytes, less its row, stay at or above FLOOR (moy_sram_fit); refused,
 // the person is told "not enough memory" and nothing is made (the C3's
-// services' refusal, moycore_svc.h's THE FLOOR, on a console): the radio's
-// in moy_wifi.c, the music's in moy_media.c, a service's in the scheduler
-// (runtime/system/scheduler.py, `sram_room`). A row a board lacks is ABSENT,
+// services' refusal, moycore_svc.h's THE FLOOR, on a console): Wi-Fi's
+// in moy_wifi.c, Bluetooth's in moy_ble_task.c and the music's in
+// moy_media.c, all three through moy_sram_start, and a service's in the
+// scheduler (runtime/system/scheduler.py, `sram_room`). A Lua run leaves the
+// room of a radio that is set to be on and is not up yet
+// (device/moycore_glue.py, `_radio_room`). A row a board lacks is ABSENT,
 // and a build with no line (the host, the browser, the Zeros, whose floor is
 // THE FLOOR's) admits every start.
 enum {
     MOY_SRAM_DISPLAY = 0, MOY_SRAM_RADIO = 1, MOY_SRAM_AUDIO = 2, MOY_SRAM_LUA = 3,
-    MOY_SRAM_SVCS = 4, MOY_SRAM_KERNEL = 5, MOY_SRAM_ROWS = 6,
+    MOY_SRAM_SVCS = 4, MOY_SRAM_KERNEL = 5, MOY_SRAM_BLE = 6, MOY_SRAM_ROWS = 7,
 };
 #define MOY_SRAM_LINES(X)                                                          \
-    /*  board          FLOOR DISPLAY           RADIO AUDIO             LUA SVCS KERNEL */ \
-    X("tdeck",         17,   48,               38,   8,                48, 1,   4)        \
-    X("guition_s3",    17,   48,               38,   MOY_SHARE_ABSENT, 48, 1,   4)        \
-    X("cores3",        17,   48,               38,   8,                48, 1,   4)        \
-    X("p4",            48,   MOY_SHARE_ABSENT, 48,   28,               48, 4,   4)        \
-    X("guition_p4",    48,   MOY_SHARE_ABSENT, 48,   28,               48, 4,   4)        \
-    X("elecrow_p4",    48,   MOY_SHARE_ABSENT, 48,   28,               48, 4,   4)
+    /*  board          FLOOR DISPLAY           RADIO AUDIO             LUA SVCS KERNEL BLE */            \
+    X("tdeck",         17,   48,               38,   8,                48, 1,   4, 49)                  \
+    X("guition_s3",    17,   48,               38,   MOY_SHARE_ABSENT, 48, 1,   4, 49)                  \
+    X("cores3",        17,   48,               38,   8,                48, 1,   4, 49)                  \
+    X("p4",            48,   MOY_SHARE_ABSENT, 48,   28,               48, 4,   4, MOY_SHARE_ABSENT)    \
+    X("guition_p4",    48,   MOY_SHARE_ABSENT, 48,   28,               48, 4,   4, MOY_SHARE_ABSENT)    \
+    X("elecrow_p4",    48,   MOY_SHARE_ABSENT, 48,   28,               48, 4,   4, MOY_SHARE_ABSENT)
 // `board`'s floor (NULL: the line in use, the shares' choice of line) in
 // bytes, or MOY_SHARE_NONE with no line.
 uint32_t moy_sram_floor(const char *board);
@@ -313,6 +329,20 @@ uint32_t moy_sram_row(const char *board, uint8_t row);
 // MOY_PLAY_FIT where free_ less the row would pass under the floor. An
 // absent row has no start to refuse (OK), and with no line everything fits.
 int moy_sram_fit(uint8_t row, uint32_t free_);
+// A start of `row`'s owner asked with `free_` bytes free: whether it fits, and
+// where it does not the person told, as the system, once until a start passes
+// (`told`, the owner's): "Can't start <what>: not enough memory", under it the
+// game that has the memory, which quit makes the room, or with none `help`. `waits`: the
+// owner starts by itself once there is room (Bluetooth's). moy_sram_words is
+// the notice's text (pure), `game` NULL or "" for none.
+bool moy_sram_start(uint8_t row, uint32_t free_, const char *what, const char *help, bool waits,
+                    bool *told);
+// The telling alone, for a start that found no memory past its check.
+void moy_sram_tell(const char *what, const char *help, bool waits, bool *told);
+void moy_sram_words(const char *what, const char *game, const char *help, bool waits,
+                    char *summary, size_t sn, char *body, size_t bn);
+// The title of the game launched last that still lives, "" for none.
+const char *moy_play_title(void);
 // `free_` with `row`'s bytes added back, for a start whose owner holds them
 // already: it takes nothing more, and still leaves the floor.
 uint32_t moy_sram_spent(uint8_t row, uint32_t free_);
@@ -796,7 +826,8 @@ const char *moy_play_why_name(uint8_t why);
 // otherwise, "?" for one that is no string). snprintf's answer.
 int moy_play_census_line(const moy_cat_entry_t *e, char *out, size_t n);
 // The same with the cart's folder (moy_play_vm_free_at); a compiled app kept
-// by an import reads "<runtime> vm import moybyte.app.<name>".
+// by an import reads "<runtime> vm import moybyte.app.<name>", and a cart kept
+// by a permission "<runtime> vm permission <name>".
 int moy_play_census_line_at(const char *path, const moy_cat_entry_t *e, char *out,
                             size_t n);
 

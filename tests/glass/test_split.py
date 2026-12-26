@@ -174,34 +174,12 @@ def _song_on(b):
     b.drain(3.0)
 
 
-# The LoRa radio's holder, a service (Moy Mesh's), stopped and started again
-# with no choice kept.
-HOLDER_STOP = """def _f():
-    import console_services as c, scheduler as s, moy_lora
-    who = moy_lora.owner()
-    for n, cart in c._app_carts(ws):
-        p = s.SCHED.find(n)
-        if p is not None and p.pid == who:
-            ws._split_cart = cart
-            ws.procs.stop_service(who)
-_f()"""
-HOLDER_START = """def _f():
-    import scheduler as s
-    cart = getattr(ws, '_split_cart', None)
-    ws._split_cart = None
-    if cart is not None:
-        s.start_cart(ws, cart)
-_f()"""
-
-
 def _aside(b, name, s):
     """What already runs of the row's thing put aside before it is measured:
     what starts it again, or None."""
-    if name == "lora" and b.pyval(LORA + "owner()", strict=True):
-        b.pyexec(HOLDER_STOP, strict=True)
-        b.drain(3.0)
-        assert not b.pyval(LORA + "owner()", strict=True), "the LoRa radio is still held"
-        return _do(HOLDER_START, 3.0)
+    if name == "lora":
+        back = on_glass.services_aside(b, "moy_lora")
+        return back and (lambda _b: back())
     if name == "page" and STARTS["web console"].up(b):
         STARTS["web console"].off(b)
         return STARTS["web console"].on

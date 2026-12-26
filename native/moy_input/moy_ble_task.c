@@ -35,6 +35,7 @@
 #include "py/mpconfig.h"
 
 #include "moy_ble.h"
+#include "moy_platform.h"
 #include "moy_gatt.h"
 #include "moy_scan.h"
 
@@ -50,7 +51,6 @@
 #include <string.h>
 
 #include "esp_heap_caps.h"
-#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "host/ble_hs.h"
@@ -753,6 +753,46 @@ moy_hid_t *moy_ble_hid(void) {
     return s_h;
 }
 
+// THE START'S ROOM (moy_ble.h). Every way in is this one start: the boot's for
+// a paired peripheral, Settings' and the shell's; a cart's `ble` device needs
+// the host up already (moy_gatt.h).
+static bool s_waits;                    // refused for memory, wanted still
+static uint32_t s_asked_ms;             // the last time it was asked
+#define START_AGAIN_MS 1000u
+
+#if !defined(MOY_INPUT_BLE_HOSTED)
+#pragma weak moy_sram_start
+#pragma weak moy_sram_free
+bool moy_sram_start(uint8_t row, uint32_t free_, const char *what, const char *help, bool waits,
+                    bool *told);
+uint32_t moy_sram_free(void);
+
+static bool room(void) {
+    static bool told;
+    s_waits = moy_sram_start != NULL && moy_sram_free != NULL
+              && !moy_sram_start(6u /* MOY_SRAM_BLE */, moy_sram_free(), "Bluetooth",
+                                 "Close an app, or turn off Wi-Fi, and it starts by itself.",
+                                 true, &told);
+    s_asked_ms = (uint32_t)moy_now_ms();
+    return !s_waits;
+}
+#else
+static bool room(void) {
+    return true;
+}
+#endif
+
+void moy_ble_frame(moy_hid_t *h) {
+    if (s_waits && (uint32_t)moy_now_ms() - s_asked_ms >= START_AGAIN_MS) {
+        if (!h->enabled || s_up) {
+            s_waits = false;
+        } else if (room()) {
+            (void)moy_ble_start();
+        }
+    }
+    moy_hid_frame(h);
+}
+
 bool moy_ble_start(void) {
     if (moy_ble_hid() == NULL) {
         return false;
@@ -766,9 +806,13 @@ bool moy_ble_start(void) {
     if (!s_h->enabled) {
         // Keyboard input is off in Settings: the controller and the host stay
         // down until it is turned on (modmoy_input.c's set_enabled starts
-        // them), which keeps their ~47 KB of internal SRAM free on an S3.
+        // them), which keeps their internal SRAM free on an S3 (THE SRAM BUDGET's BLE row).
         s_h->state = MOY_HID_DISABLED;
         return true;
+    }
+    if (!room()) {
+        moy_hid_started(s_h, false, "not enough memory");
+        return false;
     }
     #if defined(MOY_INPUT_BLE_HOSTED)
     // Since hosted ~2.8 the companion's BT controller is not initialised or
@@ -830,6 +874,7 @@ static bool host_stop(void) {
 }
 
 bool moy_ble_stop(void) {
+    s_waits = false;
     if (!s_up) {
         return false;
     }
@@ -910,6 +955,10 @@ bool moy_ble_start(void) {
 
 bool moy_ble_stop(void) {
     return false;
+}
+
+void moy_ble_frame(moy_hid_t *h) {
+    (void)h;
 }
 
 bool moy_ble_up(void) {

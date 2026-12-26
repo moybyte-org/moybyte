@@ -10,6 +10,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "uitree_fixtures")]
 
+import pytest  # noqa: E402
+import uitree as ui  # noqa: E402
 import uitree_parity as P  # noqa: E402
 
 TDECK = "tdeck_320x240_fs1_dark"
@@ -39,13 +41,13 @@ def build():
 '''
 
 
-def run(tmp_path, script, clear=""):
+def run(tmp_path, script, clear="", app=APP):
     import uitree_app
     import uitree_c
     import uitree_conf as C
     app_py = tmp_path / "cells" / "app.py"
     app_py.parent.mkdir(parents=True)
-    app_py.write_text(APP % clear)
+    app_py.write_text(app % clear)
     mod = C._module(str(app_py))
     cls = uitree_app.app_layer("cells_c", "Cells", mod.build, engine=uitree_c.CEngine)
     seen = {}
@@ -156,3 +158,35 @@ def test_a_column_its_palette_cannot_fit_scrolls_and_the_keys_bring_its_foot_in(
     assert not first[1], first                  # the foot past the view at rest
     assert last[0] == "four" and last[1], last  # the keys bring it in whole
     assert first[2][3] >= 8 * 9, first          # eight rows of at least 9 px
+
+
+def test_a_named_list_of_colours_in_cells_taller_or_flatter_than_wide(tmp_path):
+    """colors= names the cells, the state the colour of the current one; h=
+    their height: a tap finds the cell under it, the arrows go the list's way."""
+    app = APP.replace("first=0, count=64, cols=8, side=18, gap=2",
+                      'colors="11 3 12 1 10 9 8 14 4 7 6 5", cols=4, side=34, h=30, gap=4')
+    fs = run(tmp_path, ["k:right", "k:down", "k:left", "k:left", "k:left", "k:a", "k:down", "k:right"], app=app)
+    assert [f.state for f in fs] == [(12, 0, 0), (1, 1, 0), (14, 2, 0), (8, 3, 0), (9, 4, 0), (10, 5, 0),
+                                     (10, 5, 1), (4, 6, 1), (7, 7, 1)]
+    # a cell, `side` by `h` less the gap, of its colour alone (one that is not the current)
+    from device_canvas import MOY64_RGB
+    r, g, b = MOY64_RGB[30:33]
+    v = (r >> 3) << 11 | (g >> 2) << 5 | b >> 3
+    line = bytes((v >> 8, v & 255)) * 30
+    buf = bytes(fs[0].buf)
+    assert sum(line in buf[y * 640:(y + 1) * 640] for y in range(240)) == 26
+
+
+@pytest.mark.parametrize("colors", ("", "x", "8, 9, 10", "8 red 10", "8 9 300", "8 64", "8 -1 9", "#fff", " 8", "8 ",
+                                    "8 9 8", "{c}"))
+def test_colours_that_are_no_list_of_colours_are_refused(tmp_path, colors):
+    app = APP.replace("first=0, count=64,", "colors=%r," % colors)
+    with pytest.raises(ui.UIError, match="N01"):
+        run(tmp_path, [], app=app)
+
+
+@pytest.mark.parametrize("beside", ("first=8", "count=8"))
+def test_colours_beside_a_run_of_them_are_refused(tmp_path, beside):
+    app = APP.replace("first=0, count=64,", 'colors="8 9", %s,' % beside)
+    with pytest.raises(ui.UIError, match="N01"):
+        run(tmp_path, [], app=app)

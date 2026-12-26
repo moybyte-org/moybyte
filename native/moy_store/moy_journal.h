@@ -2,13 +2,43 @@
 // undo history, on the medium as runtime/carts/moy_journal.py keeps it.
 //
 // moy_journal.py's header documents the format and the crash-safety story
-// every call here follows: `journal/journal.jsonl` appended one line a commit, the
-// snapshot under `journal/s/` put down first (a claimed publish backup where
-// the stamp matches, else written), the line next, the per-file cursor map
-// (`cursor.json`, which exists only while something is rewound) last; the
-// 64-entry, 512 KiB budget; a line is json.dumps's text, so a journal one
-// tier writes reads the same on every other. A line that is not an object
-// with an int "seq" and string "file" and "snap" is dropped (strict reader).
+// every call here follows: `journal/journal.jsonl` appended one line an entry,
+// the entry's file under `journal/s/` put down first, the line next, the
+// per-file position map (`cursor.json`, which exists only while something is
+// rewound) last. A line is json.dumps's text, so a journal one tier writes
+// reads the same on every other. A line that is not an object with an int
+// "seq", a string "file" and one of the four kinds is dropped.
+//
+// THE ENTRIES. Each says what one file became:
+//   snap     a full-file snapshot, the publish backup claimed where its stamp
+//            matches, else written
+//   absent   the file is not there; a walk to it removes the file
+//   held     a recording: its bytes are in one place, the cart's file while
+//            the entry is the one the file stands at, else `journal/s/`, moved
+//            by a rename and never copied. The ones in the journal have a share
+//            of their own, MOY_JOURNAL_MAX_HELD; past it the oldest's bytes go
+//            and its entry stays, and a walk to it says so ("gone").
+//   info     what the manifest says: "manifest.json" is its title and author,
+//            "scenes" its list of scenes, and never the rest of it
+// Firmware up to v0.26 reads only "snap" and drops the other lines when it
+// next rewrites the log.
+//
+// THE STEPS. The entries of one save share a step (`moy_jstep_t`), and a walk
+// takes a step whole: the newest one behind, or the nearest one ahead, that
+// moved one of the files it is asked for, with every file still standing at
+// it. An entry with no "step" is a step of its own. A new entry cuts what lies
+// ahead of its own file and of its step's set.
+//
+// THE MARK (`journal/open.json`) is there while a save or a walk moves more
+// than one file: put down once every file's state is in the journal, a line
+// more where a save names more files as it goes, gone with moy_journal_done.
+// A cart opened with one has a step the power cut: moy_journal_recover takes
+// an unfinished save back whole, and brings an unfinished walk's files to
+// where the positions say.
+//
+// THE BUDGET is 64 entries or 512 KiB of snapshots. Past it every second step
+// of the older half goes, whole: a file's first state always stays, and so do
+// the state it stands at and the one before that.
 //
 // #136's reads: the entries of a file, a snapshot by its seq, and a restore,
 // which appends the snapshot as a new commit, so history only grows.
@@ -28,25 +58,68 @@
 #define MOY_JOURNAL_MAX_ENTRIES 64
 #define MOY_JOURNAL_MAX_BYTES (512u * 1024u)
 
-// A commit of `file`'s `data`: `*seq` its seq, or 0 when the file's current
-// snapshot already holds these bytes and nothing was written. `grad` is the
-// graduation rider (0, 1, or -1 for none); `ops` the op batch as JSON text
-// (NULL for none), stored as json.dumps writes it; `ts` the time it records.
-int moy_journal_append(const char *cart, const char *file, const char *data,
-                       size_t n, int grad, const char *ops, size_t ops_n,
-                       int64_t ts, uint32_t *seq);
+// Four full recordings (moy_carts.CLIP_MAX_BYTES, two seconds each): half of
+// what a sound bank names at once, and a third of the snapshots' own budget.
+#define MOY_JOURNAL_MAX_HELD (4u * 44100u)
 
-// Undo and redo: 1 and the restored file's name in `out` (NUL-terminated, cut
-// at `cap`), 0 at the floor or the ceiling or over a damaged snapshot, or a
-// negative errno value.
+// What the entries of one save share. `step` 0 opens a step and is the step's
+// after its first entry; `at` is the step the editor's document came from
+// (undone in RAM, then saved), or -1 for where the file stands; `exact` that it
+// is that step's to the edit, so the step's own bytes go back into the file and
+// no entry is made; `set` the files
+// whose redo a new entry cuts beside its own; `note` a small JSON value kept
+// with the step. `seq` is each call's answer: the new entry's, or 0 where the
+// file already stood at this state.
+typedef struct {
+    int64_t ts, at;
+    uint32_t step, seq;
+    const char *const *set;
+    size_t nset;
+    const char *note;
+    size_t note_n;
+    int exact;
+} moy_jstep_t;
+
+// Before a save writes `files` (the last `sounds` of them recordings): each
+// one's state now, where the journal does not stand at it (a file with no
+// entry yet, or one changed outside the Editor). `mark` puts THE MARK down.
+// `*step` is the newest step they stand at.
+int moy_journal_base(const char *cart, const char *const *files, size_t nfiles,
+                     size_t sounds, int mark, int64_t ts, uint32_t *step);
+// Moves with every write made here to any cart's journal, whoever asked for it.
+uint32_t moy_journal_gen(void);
+
+// The step is whole: its mark goes.
+int moy_journal_done(const char *cart);
+// 1 and what a walk answers in `out` where a mark was found and its files put
+// right (the caller makes what follows from them, then moy_journal_done), 0
+// where there was nothing to do, or a negative errno value.
+int moy_journal_recover(const char *cart, moy_buf_t *out);
+
+// After a save wrote `file`: `data` is what it became, NULL where it was
+// removed; what the manifest says is read from it, whatever `data` is. `grad`
+// is the graduation rider (0, 1, or -1 for none).
+int moy_journal_append(const char *cart, const char *file, const char *data,
+                       size_t n, int grad, moy_jstep_t *st);
+
+// A recording's file saved (`data`) or taken from the cart (NULL), with its
+// entry: it writes and removes the file itself.
+int moy_journal_sound(const char *cart, const char *file, const void *data, size_t n,
+                      moy_jstep_t *st);
+
+// Undo and redo: 1 and {"files": [...], "gone": [...], "note": ...,
+// "marked": ...} in `out` (moy_buf_free; marked: moy_journal_done is owed), 0 at the floor or the ceiling or over a damaged snapshot,
+// which refuses the whole step, or a negative errno value.
 int moy_journal_undo(const char *cart, const char *const *files, size_t nfiles,
-                     char *out, size_t cap);
+                     moy_buf_t *out);
 int moy_journal_redo(const char *cart, const char *const *files, size_t nfiles,
-                     char *out, size_t cap);
+                     moy_buf_t *out);
 // Whether an undo (redo 0) or a redo (redo 1) would restore something: 1 or 0.
 // redo 2 asks both of one read: bit 0 an undo, bit 1 a redo.
+// With `at` 0 or more the files are taken to stand where step `at` left them:
+// what a document undone in RAM and not saved yet stands at.
 int moy_journal_can(const char *cart, int redo, const char *const *files,
-                    size_t nfiles);
+                    size_t nfiles, int64_t at);
 // Entries dropped to bring the journal within its budget (>= 0), or a
 // negative errno value.
 int moy_journal_compact(const char *cart);

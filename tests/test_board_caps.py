@@ -69,7 +69,8 @@ def test_a_check_s_facts_are_the_ones_it_reads(board):
     """A row's facts are read by one of the checks it names -- the panel
     check a [w, h] canvas, the LED check a count; a fact nothing reads is a
     typo."""
-    reads = {"panel": {"canvas", "viewport", "viewport_turned", "rotated", "retained"},
+    reads = {"panel": {"canvas", "viewport", "viewport_turned", "rotated", "rotated_turned",
+                       "retained"},
              "touch": {"size"}, "leds": {"count"}, "none": {"why"}}
     for r in _rows(board):
         facts = {k[len("check_"):]: v for k, v in r.items() if k.startswith("check_")}
@@ -134,6 +135,7 @@ def test_the_sets_are_what_the_tomls_say():
             "vm_stop", "attach_only", "lora", "battery", "check:panel", "caches"} <= c["tdeck"]
     assert {"desktop", "console", "windowed", "esp32p4", "ppa", "dsi", "resettable",
             "gpio", "check:lease"} <= c["p4"]
+    assert {b for b in c if "turns" in c[b]} == {"guition_s3", "guition_p4", "p4", "elecrow_p4"}
     assert "vm_stop" not in c["p4"] and "fullscreen" not in c["p4"]
     assert "timed_lanes" in c["p4"] and "timed_lanes" not in c["tdeck"]
     # the CoreS3's spi2 is the panel's bus, the Waveshare's a lease

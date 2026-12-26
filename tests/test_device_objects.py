@@ -843,6 +843,23 @@ function _draw() end
     assert not moy_evq.hears(p.pid, "http")
 
 
+def test_the_simulator_s_frames_serve_a_lua_app_s_request(tmp_path, stand_ins, web):
+    """The native face queues a request and serves none, so the host's frame
+    does; nothing else is called here."""
+    stand_ins("http")
+    dev_http.auto_run = True
+    ws, p, drv, _since = _start(tmp_path, "lua", "http", """
+function _init() A = moybyte.http.get("%s/hello", 1024) end
+function _update()
+  local s = A and A:state()
+  if s then SAID = s .. A:body(); A = nil end
+end
+function _draw() end
+""" % web)
+    _run(ws, p, drv, [])
+    assert p.lua.get_global("SAID") == "200hello, moybyte"
+
+
 MEMORY = """
 moybyte.every(1000, function() end)
 %s

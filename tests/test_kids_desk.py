@@ -50,11 +50,11 @@ def test_the_kids_desk_shows_its_apps_and_the_grown_up_desk_gives_back_the_rest(
     apps, games = _titles(ws, "apps"), _titles(ws, "games")
     assert len(apps) > len(KIDS) and "My Art" not in apps
     ws.toggles.set_kids_desk(True)
-    assert ws.kids_desk and ws.system.get("kids_desk")
+    assert ws.who.kids and ws.system.get("kids_desk")
     assert _titles(ws, "apps") == KIDS
     assert _titles(ws, "games") == games, "Play keeps every game"
     ws.toggles.set_kids_desk(False)
-    assert not ws.kids_desk and ws.system.get("kids_desk") is None
+    assert not ws.who.kids and ws.system.get("kids_desk") is None
     assert _titles(ws, "apps") == apps
 
 
@@ -129,7 +129,7 @@ def test_a_new_make_on_the_kids_desk_is_an_empty_game_in_junior(tmp_path):
     assert ws.cart["title"] == "New Game" and ws.carts.is_own(ws.cart)
     assert ws.editor_app.junior_for(), "it opens in Editor Junior"
     tree = moy_carts.load_blocks(ws.cart)
-    assert tree.pop("made") and tree == blocks.level_program(160, 120)
+    assert tree.pop("made") and tree.pop("was") and tree == blocks.level_program(160, 120)
     assert moy_carts.junior_of(ws.cart["path"]) == {"hero": "hero", "screens": 3}, "no challenges"
     j = ws.editor_desk.junior_view()
     assert j.mapview().count() == 1 and j.mapview().scene(0).rows == []
@@ -232,7 +232,7 @@ def test_an_empty_junior_game_made_before_gets_the_blocks_that_show_it(tmp_path)
     for _ in range(6):
         drv.frame(DT)
     tree = moy_carts.load_blocks(ws.cart)
-    assert tree.pop("made") and tree == blocks.level_program(320, 240)
+    assert tree.pop("made") and tree.pop("was") and tree == blocks.level_program(320, 240)
     assert ws.editor_desk.junior_view().mapview().count() == 1
     assert ws.run.player.cart_error is None and "level_x" in ws.run.player.ns
 
@@ -326,7 +326,7 @@ def test_the_kids_desk_home_is_its_big_tiles_filling_the_home(tmp_path, board):
     ws, drv = _ws(tmp_path, board)
     before = type(ws.launcher)
     ws.toggles.set_kids_desk(True)
-    if board == "p4":
+    if board != "tdeck":
         ws.home.open_library()          # the desk's full-screen home
     ws.home.set_home_tab("apps")
     for _ in range(3):
@@ -362,7 +362,7 @@ def test_the_kids_desk_is_kept_across_a_boot(tmp_path):
     ws.toggles.set_kids_desk(True)
     ws.prefs.write_now()                    # the reboot's way out
     again, _drv2 = _ws(tmp_path, "tdeck")
-    assert again.kids_desk and _titles(again, "apps") == KIDS
+    assert again.who.kids and _titles(again, "apps") == KIDS
 
 
 def _stops(ws, drv):
@@ -423,7 +423,7 @@ def test_setup_offers_the_kids_desk_and_ends_on_moys_jump_played(tmp_path):
         eng.run(run)
         ui.commit(eng)
     kids(True)
-    assert ws.kids_desk and sl.setup.order == order
+    assert ws.who.kids and sl.setup.order == order
     eng.run(setup_ui.play)
     ui.commit(eng)
     for _ in range(5):
@@ -444,7 +444,7 @@ def test_setup_on_the_desk_keeps_make_with_the_kids_desk(tmp_path):
         setup_ui.kids_set()
     eng.run(run)
     ui.commit(eng)
-    assert ws.kids_desk and sl.setup.order[-2:] == ["kids", "make"]
+    assert ws.who.kids and sl.setup.order[-2:] == ["kids", "make"]
 
 
 def test_the_kids_desk_deletes_what_the_kid_made_and_no_built_in(tmp_path):
@@ -506,22 +506,21 @@ def test_the_kids_home_has_make_and_an_empty_mines_new(tmp_path, board):
 
 
 @pytest.mark.parametrize("board", ["tdeck", "guition_s3"])
-def test_a_kids_handhelds_change_and_new_open_the_full_editor(tmp_path, board):
-    """A Junior game too, on its blocks."""
+def test_a_kids_handhelds_change_and_new_open_junior(tmp_path, board):
     ws, drv = _ws(tmp_path, board)
     ws.toggles.set_kids_desk(True)
 
-    def on_blocks():
+    def in_junior():
         for _ in range(6):
             drv.frame(DT)
         ed = ws.editor_app
-        return ws.screen == "menu" and ed.tab == "blocks" and not ed.junior and ws.cart_error is None
+        return ws.screen == "menu" and ed.junior and ws.cart_error is None
     ws.home.select_cart(ws.home.starter())
     ws.home.change_selected()
-    assert on_blocks() and ws.carts.is_own(ws.cart), "the kid's own copy of Moy's Jump"
+    assert in_junior() and ws.carts.is_own(ws.cart), "the kid's own copy of Moy's Jump"
     ws.home.go_home()
     ws.home.new_cart_and_edit()
-    assert on_blocks() and ws.cart["title"] == "New Game"
+    assert in_junior() and ws.cart["title"] == "New Game"
 
 
 def test_every_other_way_to_the_editor_is_open_on_a_kids_handheld(tmp_path):

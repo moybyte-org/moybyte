@@ -855,7 +855,7 @@ def game_composite(dst, dw, dh, dx, dy, src, sw, sh, scale, defer):
     sa = (ctypes.c_char * len(src)).from_buffer(src)
     return _game_lib().moy_game_composite(ctypes.addressof(da), len(dst) // 2, dw, dh,
                                           dx, dy, ctypes.addressof(sa), len(src) // 2,
-                                          sw, sh, scale, bool(defer), False)
+                                          sw, sh, int(scale * 16), bool(defer), False)
 
 
 def game_crisp(on):
@@ -1090,16 +1090,14 @@ class RotatedCompositor:
         _rot_lib().moy_rot_set_angle(ctypes.byref(self._r), angle)
 
     def mark_game(self, src, sw, sh, ox, oy, scale, paint, quiet, direct, frame=None):
-        _rot_lib().moy_rot_next_game(ctypes.byref(self._r), int(sw), int(sh), int(ox),
-                                     int(oy), int(scale))
+        place = (int(sw), int(sh), int(ox), int(oy), int(scale * 16))
+        _rot_lib().moy_rot_next_game(ctypes.byref(self._r), *place)
         g = self._r.game
-        g.sw, g.sh, g.ox, g.oy, g.scale = int(sw), int(sh), int(ox), int(oy), int(scale)
         if paint is None:
-            g.direct = _game_lib().moy_game_direct(self._w, self._h, g.ox, g.oy, g.sw, g.sh,
-                                                   g.scale)
+            direct = _game_lib().moy_game_direct(self._w, self._h, place[2], place[3],
+                                                 place[0], place[1], place[4])
             paint = self._paint_game
-        else:
-            g.direct = bool(direct)
+        _rot_lib().moy_rot_place(ctypes.byref(self._r), *place, bool(direct))
         g.frame = frame is not None
         pic = None
         if frame is not None:
@@ -1116,7 +1114,7 @@ class RotatedCompositor:
         the paint buffer."""
         g = self._r.game
         game_composite(self._paints[self._r.pi], self._w, self._h, g.ox, g.oy,
-                       self._game[2], g.sw, g.sh, g.scale, False)
+                       self._game[2], g.sw, g.sh, g.sx / 16 if g.sx else g.scale, False)
 
     @property
     def _stamp_pending(self):

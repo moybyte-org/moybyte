@@ -2,6 +2,9 @@
 // BandedCompositor over the panel module's transport, and its game fold.
 
 #include "modmoy_glass_int.h"
+#ifdef MOY_KERNEL_PANEL
+#include "moy_boot.h"           // moy_kernel_light
+#endif
 
 #if MOY_GLASS_PRESENT
 
@@ -39,7 +42,7 @@ static int banded_ship(void *ctx, int n) {
 
 void glass_banded_light(mp_obj_t panel, bool on) {
     (void)panel;
-    MOY_KERNEL_PANEL(backlight)(on ? MOY_LIGHT_FULL : 0);
+    MOY_KERNEL_PANEL(backlight)(on ? moy_kernel_light() : 0);
 }
 #else
 // The desktop MicroPython: the panel module is whatever was passed in (a

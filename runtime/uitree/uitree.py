@@ -1576,7 +1576,7 @@ SCHEMA = {
                    max="lit", lines="lit", on="action1", cut="action1"),
     "month": dict(_C, year="int", month="int", today="int", prev="action0", next="action0"),
     "toast": dict(_C, text="text", icon="text", sub="text", burst="int", look="lit", key="lit"),
-    "cells": dict(_C, first="int", count="int", cols="int", side="int", gap="int", clear="int", edge="lit",
+    "cells": dict(_C, first="int", count="int", cols="int", side="int", gap="int", clear="int", h="int", colors="lit", edge="lit",
                   on="action0", pick="action0", focus="cond"),
     "stepper": dict(_C, value="text", prev="action0", next="action0", tone="lit", grow="lit", focus="cond"),
     "hints": dict(_C, keys="text", label="text", tail="cond", drop="cond", on="action1"),
@@ -1586,7 +1586,7 @@ SCHEMA = {
                  tone="text", swatch="text", sub="text", count="text", mark="text", acts="cond"),
     "button": dict(_C, kind="lit", label="text", icon="text", alone="lit", span="lit", arg="lit",
                    focus="cond", grow="lit", marked="cond", w="int", tone="text", look="lit"),
-    "toggle": dict(_C, label="text", on="action0", focus="cond", hint="text", when="cond", off="lit"),
+    "toggle": dict(_C, label="text", icon="text", on="action0", focus="cond", hint="text", when="cond", off="lit"),
     "slider": dict(_C, label="text", lo="int", hi="int", on="action0", focus="cond", look="lit",
                    icon="text", when="cond", off="lit"),
     "field": dict(_C, label="text", max="lit", on="action0", secret="lit", focus="cond",
@@ -1599,7 +1599,7 @@ SCHEMA = {
     "table": dict(_C, cur="lit", cols="lit", changed="action1", on="action1", empty="text", hint="text", focus="cond",
                   row="int", look="lit"),
     "col": dict(_C, text="text"),
-    "cards": dict(_C, cur="lit", current="lit", w="int", h="int", cols="int", new="action0",
+    "cards": dict(_C, cur="lit", current="lit", w="int", h="int", cols="int", most="int", new="action0",
                   changed="action1", group="lit", pad="int", flow="lit", look="lit", tone="text",
                   label="text", pick="lit"),
     "card": dict(_C, label="text", sub="text", badge="text", label_icon="text", image="image",
@@ -2186,8 +2186,10 @@ def cards(model_name, **p):
     scrolls with the page. look="column" lays them as tiles down the room's
     left edge, column after column, shrinking until they fit: `w=` the
     tiles' side and `h=` their rows' pitch in pixels, each card's `fill=`
-    its tile's colour. look="icons" with `cols=` N lays N tiles as big as
-    the room holds them."""
+    its tile's colour. `cols=` N lays N cards to a row, each as wide as the
+    room leaves with `pad=` between them, `h=` tall (three quarters of its
+    width with none), and where none has a word the pictures alone;
+    look="icons" with `most=` N lays N tiles as big as the room holds them."""
     if "paint" in p:
         raise UIError("N04", "cards paint= is retired (G9)", where=_caller(),
                       fix="give the rows an image field (image pic) and the card image=.pic")
@@ -2215,9 +2217,11 @@ def toast(text, **p):
 
 
 def cells(name, **p):
-    """A palette's colours as square cells, a stop bound to int state
-    `name`, the current colour: `count` of them from `first`, `cols` to a
-    row, each a `side` square (desk units) less `gap`, `edge=True` a border
+    """A palette's colours as cells, a stop bound to int state `name`, the
+    current colour: `count` of them from `first`, or in their place the ones
+    `colors=` names (MOY64 indices, each once: "11 3 12"), `cols` to a row, each
+    `side` across and `h` tall (a square with none; desk units) less `gap`,
+    `edge=True` a border
     round them; in a split's cell, as tall as it holds their rows at most,
     and a third of `side` at least. The current cell wears the current mark and, focused, the
     keys' cursor; the arrows move it (on= hears it move), and Enter or a tap

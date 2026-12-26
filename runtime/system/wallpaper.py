@@ -147,7 +147,7 @@ class _Project:
 
     def __init__(self, cart, sheet, tilemap, flags, pmem, config):
         self.cart = cart
-        self.sheet = sheet
+        self.sheet = self.play_sheet = sheet
         self.tilemap = self.play_map = tilemap
         self.flags = self.play_flags = flags
         self.pmem = pmem
@@ -687,7 +687,7 @@ class Wallpaper:
         if wm.gesture_live():
             return True
         g = ws.launcher
-        return g is not None and g.moving and wm.top_is("launcher")
+        return g is not None and g.moving and ws.home.shown()
 
     def is_animating(self, dt):
         """True when a LIVE wallpaper (its own _update advancing it) is loaded

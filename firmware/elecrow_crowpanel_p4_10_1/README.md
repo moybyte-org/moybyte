@@ -4,7 +4,7 @@ The third ESP32-P4 board: the Waveshare 7B's tier (`firmware/esp32_p4_wifi6_touc
 on a 16 MB flash and this PCB's pins. Same 1024x600 EK79007 MIPI-DSI glass
 controller, same GT911, same C6 over SDIO, same CH34x UART console, so the
 shared P4 tier (`native/p4/`, `device/p4_desktop.py`, the kernel's DSI
-compositor) runs unchanged. What is this board's is `board.toml`,
+compositors, landscape and upright) runs unchanged. What is this board's is `board.toml`,
 `boards/MOYBYTE_ELECROW_P4/` and `modules/`.
 
 Build: `make firmware-build-elecrow-p4` (`dist/elecrow_p4/`). Flash:

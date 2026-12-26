@@ -7,8 +7,9 @@
 # a `History` per open document accumulates the small, JSON-able ops a surface
 # emits (a paint stroke, a sheet cell commit, a writer typing burst), gives the
 # surface undo/redo over them WITHOUT any I/O, and hands the batch of ops since
-# the last commit to whichever persistence adapter is wired (embedded in a
-# journal commit line, or appended to a user-file sidecar segment).
+# the last commit to a persistence adapter where one is wired (a user file's
+# sidecar segment). A project's saves are the journal's steps instead, which the
+# History marks at the places the document stood at (`saved`, `undone`).
 #
 # MicroPython-safe by construction (this freezes onto both device builds): plain
 # classes, no dataclasses, no typing imports -- just lists and dicts. Ops must be
@@ -30,6 +31,8 @@
 # MAX_OPS_PER_SEGMENT ops have accumulated since the last persisted keyframe,
 # needs_keyframe() goes True so the adapter writes a fresh full snapshot instead
 # of an ever-growing op tail (bounding replay cost + sidecar size).
+
+import json
 
 MAX_OPS_PER_SEGMENT = 256   # >= this many ops since the last keyframe -> force one
 
@@ -60,7 +63,11 @@ class OpCodec(object):
 
     Supplying invert AND snapshot/restore is fine: invert drives undo (cheap),
     and snapshot() is still used to persist keyframes. `op` values must be small
-    JSON-able tuples/dicts of ints/strings (MicroPython-safe, frozen on device)."""
+    JSON-able tuples/dicts of ints/strings (MicroPython-safe, frozen on device).
+
+    A document whose saved text may differ from the file it was read from (none,
+    a sparse config) also answers `rev(doc)`, what moves with every change to
+    it, recorded or not (`History.exact`)."""
 
     def apply(self, doc, op):
         raise NotImplementedError("OpCodec.apply")
@@ -186,6 +193,9 @@ class TextEditCodec(OpCodec):
     def snapshot(self, doc):
         return doc.text()
 
+    def cost(self, op):
+        return len(op[2]) + len(op[3])
+
 
 class SwapCodec(OpCodec):
     """Undo by snapshot: an op is a mutable list whose last item is a copy of
@@ -207,13 +217,24 @@ class ConfigCodec(OpCodec):
     itself (config lives directly in `doc.config`, a plain dict -- there is no
     separate ConfigEditor instance the way paint/map/scene/music each have
     one, so no editor-identity guard is needed; `Project.reset_config_history`
-    re-baselines whenever the live dict is replaced wholesale)."""
+    re-baselines whenever the live dict is replaced wholesale). `{"m":1,...}`
+    is the manifest's title and author, which the same page edits."""
 
     def apply(self, doc, op):
-        doc.config[op["k"]] = op["n"]
+        self._put(doc, op, op["n"])
 
     def invert(self, doc, op):
-        doc.config[op["k"]] = op["o"]
+        self._put(doc, op, op["o"])
+
+    def rev(self, doc):
+        c = doc.cart
+        return json.dumps([doc.config, c.get("title"), c.get("author")])
+
+    def _put(self, doc, op, v):
+        if "m" in op:
+            doc.set_meta(v)
+        else:
+            doc.config[op["k"]] = v
 
 
 class History(object):
@@ -226,7 +247,7 @@ class History(object):
     documents ("finer, in-session undo stays in the editor's RAM")."""
 
     def __init__(self, doc, codec, max_ops=MAX_OPS_PER_SEGMENT, max_undo=None,
-                 persisted=True):
+                 persisted=True, max_cost=None):
         self.doc = doc
         self.codec = codec
         # False: no adapter drains flush(), so no op queues for it.
@@ -240,6 +261,16 @@ class History(object):
         # from the session base, so it must keep EVERY op); None (the default) =
         # unbounded -- the segment cap alone governs (keyframes bound what persists).
         self.max_undo = int(max_undo) if max_undo else None
+        # ...and one on what the ops held cost, by the codec's `cost(op)`.
+        self.max_cost = max_cost
+        # The document's state is its place among the edits made (`_pos`), and
+        # `_marks` the journal's steps saved at them, [place, step] oldest first
+        # (`saved`, `at`).
+        self._pos = 0
+        self._marks = []
+        self._left = False              # edits were made over an undone step
+        self.walked = False             # undone or redone since it was last saved
+        self._rev = None                # the codec's `rev` as that left it
         self._undo = []                 # applied ops, oldest .. newest (the undo stack)
         self._redo = []                 # undone ops (newest first pop) -> redo
         self._pending = []              # ops recorded since the last flush()
@@ -264,6 +295,7 @@ class History(object):
         undo stack, clear the redo stack (a new action forks the timeline --
         the Google-Docs rule), and queue it for the next flush(). No I/O."""
         self.gen += 1
+        self._move_on()
         self._undo.append(op)
         self._cap_undo()
         if self._redo:
@@ -280,6 +312,86 @@ class History(object):
         if self.max_undo:
             while len(self._undo) > self.max_undo:
                 del self._undo[0]
+        if self.max_cost:
+            cost = self.codec.cost
+            left = self.max_cost
+            for i in range(len(self._undo) - 1, -1, -1):
+                left -= cost(self._undo[i])
+                if left < 0 and i < len(self._undo) - 1:
+                    del self._undo[:i + 1]
+                    break
+
+    # -- the saved steps (the journal's, moy_journal.py) ------------------------
+
+    def _move_on(self):
+        """The document at a place of its own: the steps saved at places the
+        edits before this one had undone are gone."""
+        while self._marks and self._marks[-1][0] > self._pos:
+            self._marks.pop()
+            self._left = True
+        self._pos += 1
+
+    def saved(self, step):
+        """The document as it stands is the journal's new `step`: what lay
+        ahead of it there is gone."""
+        m = self._marks
+        while m and m[-1][0] >= self._pos:
+            m.pop()
+        m.append((self._pos, step))
+        self._left = self.walked = False
+
+    def at(self):
+        """The newest step saved at or before where the document stands, or
+        None: a step the edits after it were undone back to, or past."""
+        for i in range(len(self._marks) - 1, -1, -1):
+            if self._marks[i][0] <= self._pos:
+                return self._marks[i][1]
+        return None
+
+    def knows(self):
+        """Whether the step its document was made from is known."""
+        return bool(self._marks)
+
+    def stands(self):
+        """The document is what a step saved already: its place is that one's."""
+        s = self.at()
+        if s is not None and self._marks[-1][0] < self._pos:
+            self._marks.append((self._pos, s))
+        self._left = self.walked = False
+
+    def opened(self, step):
+        """The document was made from the files as the journal's `step` left
+        them (before any edit), unless a step is known already."""
+        if not self._marks:
+            self._marks.append((0, step))
+
+    def undone(self):
+        """The step to save the document over: `at`, where an undo or a redo
+        brought it there or edits went on from there; None where it goes on
+        from the last one saved."""
+        return self.at() if self._left or self.walked else None
+
+    def edited(self):
+        """Whether it holds edits made since it was last saved."""
+        return self._left or self._pos > (self._marks[-1][0] if self._marks else 0)
+
+    def between(self):
+        """Whether it stands at no saved step's place."""
+        for m in self._marks:
+            if m[0] == self._pos:
+                return False
+        return bool(self._marks) or self._pos != 0
+
+    def exact(self):
+        """Whether an undo or a redo left it at a saved step's place and
+        nothing has touched it since: it is that step's to the edit, whatever
+        its text says."""
+        return self._rev is not None and not self.between() \
+            and self._rev == self.codec.rev(self.doc)
+
+    def _walked(self):
+        self.walked = True
+        self._rev = self.codec.rev(self.doc) if _has(self.codec, "rev") else None
 
     # -- undo / redo -----------------------------------------------------------
 
@@ -306,6 +418,7 @@ class History(object):
         if not self._undo:
             return None
         self.gen += 1
+        self._pos -= 1
         op = self._undo.pop()
         if self._invert:
             self.codec.invert(self.doc, op)
@@ -315,6 +428,7 @@ class History(object):
             self.codec.restore(self.doc, self._base)
             for o in self._undo:
                 self.codec.apply(self.doc, o)
+        self._walked()
         self._redo.append(op)
         # Net-cancel an op that hasn't been persisted yet, so a record-then-undo
         # inside one commit window never ships the cancelled op. Ops recorded
@@ -332,8 +446,10 @@ class History(object):
         if not self._redo:
             return None
         self.gen += 1
+        self._pos += 1
         op = self._redo.pop()
         self.codec.apply(self.doc, op)
+        self._walked()
         self._undo.append(op)
         self._cap_undo()
         if self.persisted:
@@ -385,6 +501,7 @@ class History(object):
         """Drop all in-RAM history (a fresh open / a discard). Re-baselines the
         replay snapshot to the doc's current state."""
         self.gen += 1
+        self._move_on()
         self._undo = []
         self._redo = []
         self._pending = []

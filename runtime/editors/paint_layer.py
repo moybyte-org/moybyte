@@ -1119,10 +1119,7 @@ class PaintLayer(Layer):
         pe = ws.paint
         if flags is None or pe is None or pe.n >= len(flags):
             return
-        flags[pe.n] ^= 1 << k
-        ws.run.project.flags_dirty = True
-        if ws.sheet is not None:
-            ws.sheet.dirty = True
+        pe.flag(flags[pe.n], k)
         ws.mark_dirty()
 
     def draw_preview(self, cv, x, y, w, h):

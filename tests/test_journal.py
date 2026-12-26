@@ -49,9 +49,9 @@ def test_journal_walk_append_undo_redo_truncate(tmp_path):
     assert _live(path) == "v3\n"
 
     # undo twice: v3 -> v2 -> v1 (the live file is rewritten each step)
-    assert mc.journal_undo(path) == "main.py"
+    assert mc.journal_undo(path)["files"] == ["main.py"]
     assert _live(path) == "v2\n"
-    assert mc.journal_undo(path) == "main.py"
+    assert mc.journal_undo(path)["files"] == ["main.py"]
     assert _live(path) == "v1\n"
 
     # undo past the floor (the first snapshot) is a no-op
@@ -59,7 +59,7 @@ def test_journal_walk_append_undo_redo_truncate(tmp_path):
     assert _live(path) == "v1\n"
 
     # redo steps forward again
-    assert mc.journal_redo(path) == "main.py"
+    assert mc.journal_redo(path)["files"] == ["main.py"]
     assert _live(path) == "v2\n"
 
     # a NEW commit while rewound truncates the redo tail (Google-Docs rule): v3 is gone
@@ -68,7 +68,7 @@ def test_journal_walk_append_undo_redo_truncate(tmp_path):
     assert mc.journal_redo(path) is None                # nothing ahead of v4 anymore
 
     # and undo now walks v4 -> v2 -> v1 (v3 was dropped, its snapshot deleted)
-    assert mc.journal_undo(path) == "main.py" and _live(path) == "v2\n"
+    assert mc.journal_undo(path)["files"] == ["main.py"] and _live(path) == "v2\n"
     _jdir, _log, _cur, snap_dir = jf.paths(path)
     snaps = sorted(p.name for p in Path(snap_dir).iterdir())
     assert not any("v3" in _read_snap(snap_dir, n) for n in snaps)
@@ -91,11 +91,11 @@ def test_journal_walk_is_multi_file(tmp_path):
     mc.journal_append(path, "main.py", "B\n"); (Path(path) / "main.py").write_text("B\n")
     mc.journal_append(path, "sprites.moygfx", "SP2\n"); (Path(path) / "sprites.moygfx").write_text("SP2\n")
 
-    assert mc.journal_undo(path) == "sprites.moygfx"     # newest commit: SP2 -> SP1
+    assert mc.journal_undo(path)["files"] == ["sprites.moygfx"]     # newest commit: SP2 -> SP1
     assert _live(path, "sprites.moygfx") == "SP1\n"
     assert _live(path, "main.py") == "B\n"               # main untouched
 
-    assert mc.journal_undo(path) == "main.py"            # next back: B -> A
+    assert mc.journal_undo(path)["files"] == ["main.py"]            # next back: B -> A
     assert _live(path, "main.py") == "A\n"
     assert _live(path, "sprites.moygfx") == "SP1\n"      # sprites untouched
 
@@ -128,7 +128,7 @@ def test_journal_torn_tail_line_is_dropped(tmp_path):
     assert [e["seq"] for e in entries] == [1, 2]        # the torn line was dropped
     # And undo still walks the two intact commits.
     (Path(path) / "main.py").write_text("two\n")
-    assert mc.journal_undo(path) == "main.py"
+    assert mc.journal_undo(path)["files"] == ["main.py"]
     assert _live(path) == "one\n"
 
 
@@ -168,7 +168,7 @@ def test_journal_redo_refuses_torn_snapshot(tmp_path):
     mc, path = _cart(tmp_path)
     mc.journal_append(path, "main.py", "r1\n"); (Path(path) / "main.py").write_text("r1\n")
     mc.journal_append(path, "main.py", "r2\n"); (Path(path) / "main.py").write_text("r2\n")
-    assert mc.journal_undo(path) == "main.py" and _live(path) == "r1\n"
+    assert mc.journal_undo(path)["files"] == ["main.py"] and _live(path) == "r1\n"
 
     # Corrupt the redo target (seq 2 = r2) and confirm redo won't overwrite r1 with junk.
     _jdir, log_path, _cur, snap_dir = jf.paths(path)
@@ -184,13 +184,13 @@ def test_journal_undo_restores_a_legit_empty_snapshot(tmp_path):
     mc, path = _cart(tmp_path)
     mc.journal_append(path, "notes.txt", ""); (Path(path) / "notes.txt").write_text("")
     mc.journal_append(path, "notes.txt", "hello\n"); (Path(path) / "notes.txt").write_text("hello\n")
-    assert mc.journal_undo(path) == "notes.txt"
+    assert mc.journal_undo(path)["files"] == ["notes.txt"]
     assert _live(path, "notes.txt") == ""                # restored the empty state cleanly
 
 
 # -- (c) the cap / compaction: oldest entries + their snapshots are dropped ---------
 
-def test_journal_compaction_drops_oldest(tmp_path):
+def test_a_full_journal_is_thinned_and_keeps_its_first_state(tmp_path):
     mc, path = _cart(tmp_path)
     n = MAX_ENTRIES + 3
     for i in range(1, n + 1):
@@ -201,16 +201,15 @@ def test_journal_compaction_drops_oldest(tmp_path):
     seqs = [e["seq"] for e in entries]
     assert len(seqs) <= MAX_ENTRIES                     # rotated down to the cap
     assert seqs[-1] == n                                # the newest commit survives
-    assert 1 not in seqs and 2 not in seqs             # the oldest were dropped
+    assert 1 in seqs and 2 not in seqs and 3 in seqs    # every second old one went, never the first
+    assert seqs[-MAX_ENTRIES // 2:] == list(range(n - MAX_ENTRIES // 2 + 1, n + 1))
 
     # the dropped entries' snapshots are gone from disk (not just unlinked from the log)
     _jdir, _log, _cur, snap_dir = jf.paths(path)
-    on_disk = sorted(p.name for p in Path(snap_dir).iterdir())
-    assert not any(x.startswith("0001-") or x.startswith("0002-") for x in on_disk)
-    assert any(x.startswith("%04d-" % n) for x in on_disk)
+    assert sorted(int(p.name[:4]) for p in Path(snap_dir).iterdir()) == seqs
 
     # the current state still undoes cleanly within the surviving window
-    assert mc.journal_undo(path) == "main.py"
+    assert mc.journal_undo(path)["files"] == ["main.py"]
     assert _live(path) == "V%d\n" % (n - 1)
 
 
@@ -255,9 +254,9 @@ def test_journal_survives_reboot(tmp_path):
     # purely off the on-SD journal/ files.
     import runtime.moy_carts as reloaded
     reloaded = importlib.reload(reloaded)
-    assert reloaded.journal_undo(path) == "main.py"
+    assert reloaded.journal_undo(path)["files"] == ["main.py"]
     assert _live(path) == "boot1\n"
-    assert reloaded.journal_redo(path) == "main.py"
+    assert reloaded.journal_redo(path)["files"] == ["main.py"]
     assert _live(path) == "boot2\n"
 
 
@@ -314,7 +313,7 @@ def test_scoped_undo_on_one_file_never_touches_the_other(tmp_path):
     # The core #111 fix: an undo scoped to main.py reverts ONLY main.py, leaving the
     # map's newest commit intact -- even though the map committed LAST (higher seq).
     mc, path = _two_file_cart(tmp_path)
-    assert mc.journal_undo(path, ("main.py",)) == "main.py"
+    assert mc.journal_undo(path, ("main.py",))["files"] == ["main.py"]
     assert _live(path, "main.py") == "A\n"           # code stepped back B -> A
     assert _live(path, "map.moymap") == "M2\n"       # the map is UNTOUCHED
 
@@ -354,7 +353,7 @@ def test_per_file_truncation_preserves_the_other_files_redo_tail(tmp_path):
     mc.journal_append(path, "main.py", "C\n"); (Path(path) / "main.py").write_text("C\n")
     assert mc.journal_can_redo(path, ("main.py",)) is False     # main's B was truncated
     assert mc.journal_can_redo(path, ("map.moymap",)) is True   # the map's M2 survived
-    assert mc.journal_redo(path, ("map.moymap",)) == "map.moymap"
+    assert mc.journal_redo(path, ("map.moymap",))["files"] == ["map.moymap"]
     assert _live(path, "map.moymap") == "M2\n"
 
 
@@ -443,11 +442,11 @@ def test_both_snapshot_kinds_walk(tmp_path):
     (Path(path) / "main.py").write_text("v2\n")
     _commit(store, path, "v3\n")                      # claimed
 
-    assert store.journal_undo(path) == "main.py"
+    assert store.journal_undo(path)["files"] == ["main.py"]
     assert _live(path) == "v2\n"
-    assert store.journal_undo(path) == "main.py"
+    assert store.journal_undo(path)["files"] == ["main.py"]
     assert _live(path) == "v1\n"
-    assert store.journal_redo(path) == "main.py"
+    assert store.journal_redo(path)["files"] == ["main.py"]
     assert _live(path) == "v2\n"
 
 
@@ -477,7 +476,7 @@ def test_a_torn_cursor_is_recovered_not_defaulted(tmp_path):
     store, path = _cart(tmp_path)
     for text in ("v1\n", "v2\n", "v3\n"):
         _commit(store, path, text)
-    assert store.journal_undo(path) == "main.py"     # rewind: cursor is no longer newest
+    assert store.journal_undo(path)["files"] == ["main.py"]     # rewind: cursor is no longer newest
     assert _live(path) == "v2\n"
 
     _jdir, log, cur, _snap = jf.paths(path)
@@ -502,10 +501,164 @@ def test_a_rewound_cursor_is_written(tmp_path):
         (Path(path) / "main.py").write_text(text)
     assert not Path(cur).exists(), "at rest the cursor is absent, not written"
 
-    assert mc.journal_undo(path) == "main.py"
+    assert mc.journal_undo(path)["files"] == ["main.py"]
     assert Path(cur).exists()
 
     # ...and stepping back to the top removes it again -- the default needs no file
-    assert mc.journal_redo(path) == "main.py"
+    assert mc.journal_redo(path)["files"] == ["main.py"]
     assert not Path(cur).exists()
     assert _live(path) == "b\n"
+
+
+# -- steps (moy_journal.h, THE STEPS) ----------------------------------------------
+
+def _save(path, files, sounds=(), walk=None, note=None, done=True):
+    """One save of `files` ({name: text, or None for removed}) and `sounds`
+    ({name: bytes or None}), as `ProjectStore._commit_asset` makes one."""
+    from runtime import moy_journal as j
+    sounds = dict(sounds)
+    j.journal_base(path, list(files), list(sounds), mark=len(files) + len(sounds) > 1)
+    step = 0
+    for name, pcm in sounds.items():
+        step = step or j.journal_sound(path, name, pcm, step=step, files=walk, note=note) or 0
+    for name, text in files.items():
+        f = Path(path) / name
+        if text is None:
+            f.unlink()
+        else:
+            f.parent.mkdir(exist_ok=True)
+            f.write_text(text)
+        seq = j.journal_append(path, name, text, step=step, files=walk, note=note)
+        step = step or seq or 0
+    if done:
+        j.journal_done(path)
+    return step
+
+
+def _reads(path, *names):
+    out = []
+    for n in names:
+        f = Path(path) / n
+        out.append(f.read_bytes().decode("latin-1") if f.exists() else None)
+    return out
+
+
+def test_a_saves_files_go_back_and_forth_together(tmp_path):
+    mc, path = _cart(tmp_path)
+    (Path(path) / "main.py").write_text("a")
+    _save(path, {"main.py": "b", "map.moymap": "m"}, note=["map", 3])
+    _save(path, {"main.py": "c"})
+    assert mc.journal_undo(path)["files"] == ["main.py"]
+    # asked over one of its files, the step takes them all; the new file goes
+    got = mc.journal_undo(path, ("map.moymap",))
+    assert sorted(got["files"]) == ["main.py", "map.moymap"] and got["note"] == ["map", 3]
+    assert _reads(path, "main.py", "map.moymap") == ["a", None]
+    assert mc.journal_can_undo(path) is False
+    got = mc.journal_redo(path, ("main.py",))
+    assert got["note"] == ["map", 3]
+    assert _reads(path, "main.py", "map.moymap") == ["b", "m"]
+
+
+def test_a_step_waits_for_a_newer_change_of_one_of_its_files(tmp_path):
+    """The step moved a file that has moved again since: undone over the
+    other file, that file's step goes with the newer one left as it is."""
+    mc, path = _cart(tmp_path)
+    _save(path, {"a.txt": "1", "b.txt": "1"})
+    _save(path, {"a.txt": "2"})
+    assert mc.journal_undo(path, ("b.txt",))["files"] == ["b.txt"]
+    assert _reads(path, "a.txt", "b.txt") == ["2", None]
+
+
+def test_a_new_edit_ends_redo_over_the_whole_walk(tmp_path):
+    mc, path = _cart(tmp_path)
+    _save(path, {"a.txt": "1"})
+    _save(path, {"b.txt": "1"})
+    mc.journal_undo(path)
+    _save(path, {"a.txt": "2"}, walk=("a.txt", "b.txt"))
+    assert mc.journal_can_redo(path) is False
+    assert mc.journal_redo(path) is None
+
+
+def test_what_a_file_held_before_its_first_save_comes_back(tmp_path):
+    mc, path = _cart(tmp_path)
+    (Path(path) / "main.py").write_text("seeded")
+    _save(path, {"main.py": "typed"})
+    (Path(path) / "main.py").write_text("changed outside")
+    _save(path, {"main.py": "typed again"})
+    for was in ("changed outside", "typed", "seeded"):
+        assert mc.journal_undo(path)
+        assert _reads(path, "main.py") == [was]
+    assert mc.journal_undo(path) is None
+
+
+def test_a_document_saved_where_an_undo_brought_it_makes_no_entry(tmp_path):
+    from runtime import moy_journal as j
+    mc, path = _cart(tmp_path)
+    one = _save(path, {"m.txt": "1"})
+    _save(path, {"m.txt": "2"})
+    n = len(mc.journal_list(path))
+    (Path(path) / "m.txt").write_text("1 written another way")
+    assert j.journal_append(path, "m.txt", "1 written another way", at=one, exact=True) is None
+    assert _reads(path, "m.txt") == ["1"]
+    assert len(mc.journal_list(path)) == n
+    assert j.journal_can_both(path) == (True, True)
+    assert mc.journal_redo(path) and _reads(path, "m.txt") == ["2"]
+
+
+def test_a_recording_is_in_one_place(tmp_path):
+    mc, path = _cart(tmp_path)
+    pcm = bytes(range(256)) * 4
+    snaps = Path(path) / "journal" / "s"
+    _save(path, {"sounds.json": "{}"}, {"clip_00.pcm": pcm})
+    assert not list(snaps.glob("*.pcm"))
+    assert mc.journal_undo(path)["gone"] == []
+    assert _reads(path, "sounds.json", "clip_00.pcm") == [None, None]
+    assert [f.read_bytes() for f in snaps.glob("*.pcm")] == [pcm]
+    mc.journal_redo(path)
+    assert (Path(path) / "clip_00.pcm").read_bytes() == pcm and not list(snaps.glob("*.pcm"))
+
+
+def test_the_manifest_gives_back_its_title_and_scenes_alone(tmp_path):
+    from runtime import moy_journal as j
+    mc, path = _cart(tmp_path)
+    man = Path(path) / "manifest.json"
+
+    def put(title, scenes, version):
+        man.write_text(json.dumps({"title": title, "version": version,
+                                   "moybyte": {"assets": {"scenes": scenes}, "edit": [1]}}))
+    put("One", ["a", "b"], 1)
+    j.journal_base(path, ("manifest.json", "scenes"))
+    put("Two", ["b"], 2)
+    step = j.journal_append(path, "manifest.json", "")
+    j.journal_append(path, "scenes", "", step=step)
+    assert sorted(j.journal_undo(path)["files"]) == ["manifest.json", "scenes"]
+    assert json.loads(man.read_text()) == {
+        "title": "One", "version": 2, "moybyte": {"assets": {"scenes": ["a", "b"]}, "edit": [1]}}
+
+
+def test_a_save_cut_part_way_is_taken_back_whole(tmp_path):
+    from runtime import moy_journal as j
+    mc, path = _cart(tmp_path)
+    (Path(path) / "map.moymap").write_text("m1")
+    _save(path, {"scenes/a.moyscene": "[]", "map.moymap": "m2"}, done=False)
+    assert j.journal_recover(path)
+    j.journal_done(path)
+    assert _reads(path, "scenes/a.moyscene", "map.moymap") == [None, "m1"]
+    assert j.journal_recover(path) is None
+    assert j.journal_can_both(path) == (False, False)
+
+
+def test_thinning_never_parts_a_steps_files(tmp_path):
+    """Steps of two files among steps of one, far past the budget: after every
+    save, walking all the way back finds the two at the same number."""
+    mc, path = _cart(tmp_path)
+    for i in range(150):
+        files = {"a.txt": "a%d" % i, "b.txt": "b%d" % i} if i % 3 else {"c.txt": "c%d" % i}
+        _save(path, files)
+    assert len(mc.journal_list(path)) <= MAX_ENTRIES
+    pairs = []
+    while mc.journal_undo(path):
+        a, b = _reads(path, "a.txt", "b.txt")
+        pairs.append((a, b))
+        assert (a is None) == (b is None) and (a or "a")[1:] == (b or "b")[1:]
+    assert pairs[-1] == (None, None) and len(set(pairs)) > 12

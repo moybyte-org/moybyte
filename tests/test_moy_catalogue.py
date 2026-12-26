@@ -327,6 +327,6 @@ def test_the_time_machine_reads_the_journal_and_restores_forward(tmp_path):
     assert cat.journal_restore(h, 1) == 4
     assert cat.load(h)["src"] == texts[0]
     assert [e["seq"] for e in cat.journal_list(h)] == [1, 2, 3, 4]
-    assert cat.journal_undo(h) == "main.py"
+    assert cat.journal_undo(h)["files"] == ["main.py"]
     assert cat.load(h)["src"] == texts[2]
     assert cat.journal_restore(h, 99) is None

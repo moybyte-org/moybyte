@@ -1332,9 +1332,9 @@ static mp_obj_t mod_umode(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_umode_obj, mod_umode);
 
-// Whether a module's threads keep the vector unit's registers (moy_umode.h,
-// THE VECTOR UNIT), its instructions those of a P4 before v3.
-#if defined(MOY_OS_UMODE) && CONFIG_ESP32P4_SELECTS_REV_LESS_V3
+// Whether a module's threads have the vector unit, its instructions those of
+// a P4 before v3 (moy_umode.h, THE VECTOR UNIT).
+#if defined(MOY_OS_UMODE) && MOY_U_VECTORS
 #define MOD_VECTORS 1
 #else
 #define MOD_VECTORS 0

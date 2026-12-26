@@ -76,6 +76,11 @@ int moy_scr_text(moy_scr_t *s, int face, int size, int x, int base, const char *
 int moy_scr_width(int face, int size, const char *t, size_t n);
 // The face's cap height at `size` px.
 int moy_scr_cap(int face, int size);
+// Whether a screen this big takes the kernel screens' desk sizes: a desk's
+// glass, either way up.
+static inline int moy_scr_desk(int w, int h) {
+    return w >= 800 || (w >= 600 && h >= 800);
+}
 // One of the smooth set's marks the kernel draws, in a `size` px box at
 // (x, y): Try again's, Home's and the code's.
 enum { MOY_SCR_ICON_RETRY, MOY_SCR_ICON_HOME, MOY_SCR_ICON_CODE, MOY_SCR_ICONS };

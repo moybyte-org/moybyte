@@ -1647,6 +1647,10 @@
    "head": "state",
    "level": 1,
    "props": {
+    "icon": {
+     "type": "tpl",
+     "level": 2
+    },
     "on": {
      "type": "action|hook",
      "level": 1
@@ -1853,6 +1857,14 @@
      "type": "int",
      "level": 2
     },
+    "colors": {
+     "type": "lit",
+     "level": 2
+    },
+    "h": {
+     "type": "int",
+     "level": 2
+    },
     "count": {
      "type": "int",
      "level": 2
@@ -1958,6 +1970,10 @@
      "level": 2
     },
     "cols": {
+     "type": "int",
+     "level": 2
+    },
+    "most": {
      "type": "int",
      "level": 2
     },

@@ -40,7 +40,8 @@ def test_commit_code_journals_the_saved_source(tmp_path):
     assert ws.saves.save_code() is True                      # persists AND journals
 
     ents = _entries(path)
-    assert [e["file"] for e in ents] == ["main.py"]
+    assert [e["file"] for e in ents] == ["main.py"] * 2      # what it held, and the save
+    assert _snap(path, ents[0]) == "def _draw():\n    cls(1)\n"
     assert _snap(path, ents[-1]) == new                # snapshot == the on-disk source
     assert (Path(path) / "main.py").read_text() == new
 
@@ -83,7 +84,7 @@ def test_commit_dedup_no_duplicate_journal_entry(tmp_path):
     ws.saves.save_code()                                     # identical content
 
     ents = [e for e in _entries(path) if e["file"] == "main.py"]
-    assert len(ents) == 1                              # deduped -- one durable step
+    assert len(ents) == 2                              # deduped -- what it held, one step
 
 
 def test_journal_failure_never_breaks_the_save(tmp_path, monkeypatch):

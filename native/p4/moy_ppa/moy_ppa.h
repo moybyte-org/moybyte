@@ -20,10 +20,11 @@ _Static_assert((MOY_CACHE_LINE & (MOY_CACHE_LINE - 1)) == 0, "a cache line is a 
 // error (the driver's errors are ESP_FAIL, -1, and the positive ESP_ERR_*).
 #define MOY_PPA_K_OFF (-2)
 
+// `s16`: the scale in sixteenths, the engine's step.
 int moy_ppa_k_scale(uint16_t *dst, int dw, int dh, int dx, int dy, const uint16_t *src, int sw,
-                    int sh, int scale);
+                    int sh, int s16);
 int moy_ppa_k_scale_nb(uint16_t *dst, int dw, int dh, int dx, int dy, const void *src, int sw,
-                       int sh, int scale);
+                       int sh, int s16);
 // The game composite's crisp path (native/moy_glass/moy_present_game.c).
 int moy_ppa_k_crisp(uint16_t *dst, int dw, int dh, int dx, int dy, const uint16_t *src, int sw,
                     int sh, int scale, bool defer);

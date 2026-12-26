@@ -86,8 +86,8 @@ CROSSINGS = {
                   ("elf_run", "player", "player_pace", "achievements", "console_services", "perms_ui",
                    "sched_python", "scheduler", "wallpaper")),
     "layers": ("the Layer base every surface subclasses",
-               ("cards_layer", "code_layer", "editor_desk", "paint_layer", "settings_layer",
-                "tasks_ui", "uitree_app")),
+               ("cards_layer", "code_layer", "editor_desk", "junior_small", "paint_layer",
+                "settings_layer", "tasks_ui", "uitree_app")),
     "bar_layer": ("the bar a surface lays its verbs on",
                   ("editor_app", "update_ui")),
     "chrome": ("the console's stateless base: the palette and the responsive layout",
@@ -127,7 +127,9 @@ CROSSINGS = {
     "dev_channel": ("the desk spine opens the dev channel",
                     ("desktop_spine",)),
     "touch_pad": ("a hint and a button trigger's face name a game button by the letter "
-                  "the touch pad's button wears", ("junior", "junior_pics")),
+                  "the touch pad's button wears", ("junior", "junior_pics", "junior_small")),
+    "junior_sign": ("a run's start writes the input's own name on a Junior game's button, in the "
+                    "pictures the Map and Paint share with it", ("player",)),
     "editor_ui": ("the Handbook's build names the Editor's tabs as the Editor does",
                   ("handbook_source",)),
     "editor_panes": ("the Handbook's build names the desk Editor's workspaces as the Editor does",

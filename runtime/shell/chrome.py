@@ -1070,10 +1070,12 @@ class Live:
     the same block, and `buttons` its button leaves as `ui.use_buttons`
     installs them: (app or None, kind, leaves), a paint fill its first stop's
     colour, every colour placed; `fixed` the colours no theme changes
-    (FIXED), placed in the block too; `tones` each content role as the
+    (FIXED), placed in the block too; `junior` Editor Junior's
+    (`junior_colors`), {kind: (fill, edge, ink)}, placed likewise; `tones` each content role as the
     "#RRGGBB" text a page's `tone=` takes."""
 
-    __slots__ = ("tokens", "content", "tones", "near", "block", "used", "look", "buttons", "fixed")
+    __slots__ = ("tokens", "content", "tones", "near", "block", "used", "look", "buttons", "fixed",
+                 "junior")
 
 
 # The colours no theme changes (docs/media/look_2026-10/DESIGN.md, Components:
@@ -1117,6 +1119,73 @@ def _button_rows(look, names, kinds, btn):
     return rows, spots
 
 
+# Editor Junior's colours (docs/media/junior_colour_2026-12.md): what a theme
+# whose look names no `junior.<kind>` mixes into its own surface for each kind
+# of tile, and the green of its Play.
+_JUNIOR = (("when", 0xf2c144), ("move", 0x3b9eff), ("sound", 0xe85d99), ("look", 0x8a5cf0),
+           ("world", 0x2ec492), ("time", 0xf0864a))
+_GO = 0x22a868
+_SONG = ("when", "move", "world", "sound")      # what the song's chords wear
+
+
+def _mix(a, b, t):
+    """Colour `a` with `t` percent of `b` in it, 0xrrggbb each."""
+    out = 0
+    for s in (16, 8, 0):
+        out |= ((a >> s & 255) * (100 - t) + (b >> s & 255) * t + 50) // 100 << s
+    return out
+
+
+def _rgb24(v):
+    """A colour value as 0xrrggbb, a palette index's as its RGB565 shows."""
+    if v >= RGB:
+        return v & 0xffffff
+    w = _ui_draw._C.theme_rgb(v)[0]
+    r, g, b = w >> 11, w >> 5 & 63, w & 31
+    return (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | b << 3 | b >> 2
+
+
+def _on(v):
+    """Black or white, whichever reads better on 0xrrggbb `v`."""
+    return 0 if _ui_draw._C.theme_rgb(RGB | v)[1] > 1790 else 0xffffff
+
+
+def junior_colors(look, row):
+    """Editor Junior's colours of a theme, [(kind, (fill, edge, ink))]: each
+    entry its look's (`look` the leaves by name), one it does not name whole
+    derived from its `row`'s surface, ink and value; then the song's, each of
+    its chords' kinds: `soft.<kind>` a chord not in use, nearer the surface,
+    `beat.<kind>` a beat, on a dark theme nearer its edge as far as the ink
+    reads, and `now.<kind>` the beat playing, filled with its edge where that
+    is a colour, not the ink."""
+    lum = _ui_draw._C.theme_rgb
+    toks = _ui_draw._C.tokens()
+    surface, ink, value = [_rgb24(row[toks.index(k)]) for k in ("surface", "ink", "value")]
+    light = lum(RGB | surface)[1] > 4500
+    side, more = (ink, 25) if light else (0xffffff, 22)
+    out = [(k, (_mix(surface, h, 22 if light else 20), _mix(h, side, more), ink)) for k, h in _JUNIOR]
+    go = _mix(surface, _GO, 72 if light else 58)
+    out.append(("play", (go, _mix(go, side, 28), _on(go))))
+    out.append(("plate", (_mix(surface, value, 16), value, ink)))
+    for i, (k, _t) in enumerate(out):
+        own = [look["junior.%s.%s" % (k, f)] for f in ("fill", "edge", "ink")]
+        if min(own) >= 0:
+            out[i] = (k, tuple([_rgb24(v) for v in own]))
+    got = dict(out)
+    for k in _SONG:
+        fill, edge, ink = got[k]
+        beat = fill
+        for t in range(5, 0 if light else 55, 5):
+            nearer = _mix(fill, edge, t)
+            a, b = lum(RGB | nearer)[1] + 500, lum(RGB | ink)[1] + 500
+            if 10 * max(a, b) < 47 * min(a, b):     # 4.5:1, on integer luminances
+                break
+            beat = nearer
+        out += [("soft." + k, (_mix(surface, fill, 55), edge, ink)), ("beat." + k, (beat, edge, ink)),
+                ("now." + k, (edge, edge, _on(edge)) if edge != ink else got[k])]
+    return out
+
+
 def live_colors(name, variant=DEFAULT_VARIANT):
     """The `Live` record of theme `name` in `variant`, cached as
     `theme_colors` is."""
@@ -1135,9 +1204,10 @@ def live_colors(name, variant=DEFAULT_VARIANT):
     leaves = look[0]
     at = [i for i in range(len(leaves)) if kinds[i] == "colour"]
     rows, spots = _button_rows(look, names, kinds, btn)
+    junior = junior_colors(dict(zip(names, leaves)), row)
     placed, near, block, used = _ui_draw._C.theme_place(
         list(row) + [leaves[i] for i in at] + [rows[r][2][j] for r, j in spots]
-        + list(FIXED))
+        + list(FIXED) + [RGB | v for _k, t in junior for v in t])
     toks = _ui_draw._C.tokens()
     roles = _ui_draw._C.theme_roles()
     rec = Live()
@@ -1163,6 +1233,8 @@ def live_colors(name, variant=DEFAULT_VARIANT):
     rec.buttons = rows
     at = base + len(spots)
     rec.fixed = tuple(placed[at:at + len(FIXED)])
+    at += len(FIXED)
+    rec.junior = {k: tuple(placed[at + 3 * i:at + 3 * i + 3]) for i, (k, _t) in enumerate(junior)}
     rec.block, rec.used = block, used
     _LIVE_CACHE[key] = rec
     return rec

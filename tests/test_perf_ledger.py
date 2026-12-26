@@ -305,3 +305,29 @@ def test_memory_is_its_own_section_with_the_cycle_by_runtime(records, tmp_path):
     assert "sram usb" not in cycle, "a figure the board lacks is no row"
     assert "elf: the board lacks the elf tier" in text.split("## Memory", 1)[1]
     assert "code used" not in text.split("## Memory", 1)[0].split("## The desk", 1)[1]
+
+
+def test_a_figure_that_reads_nothing_or_one_value_is_named(tmp_path):
+    """Through the last ten records of every board that has it; a figure that
+    moves on one board is not, nor one that is right to stand still, unless
+    it reads nothing at all."""
+    d = tmp_path / "perf"
+    for board in ("tdeck", "p4"):
+        for i in range(pl.STILL_N):
+            got = {"empty": pp.metric(None, "fps", pp.HIGHER, n=0),
+                   "stuck": pp.metric(7.0, "ms", pp.LOWER, n=1),
+                   "moves on one": pp.metric(5.0 + (i if board == "p4" else 0), "ms", pp.LOWER, n=1),
+                   "leak lua heap gc live": pp.metric(0.0, "KiB", pp.LOWER, n=1),
+                   "leak elf heap gc live": pp.metric(None, "KiB", pp.LOWER, n=1)}
+            pp.append(pp.record(board, got, "c%07d" % i, date="2026-12-%02dT10:00:00" % (i + 1),
+                                protocol=pp.protocol(pp.PASS)), str(d / (board + ".jsonl")))
+    got = pl.still(str(d))
+    assert sorted(got) == ["empty", "leak elf heap gc live", "stuck"]
+    text = pl.still_text(got)
+    assert "empty (nothing)" in text and "stuck (7)" in text
+    assert pl.main(["--still", "--dir", str(d)]) == 1
+    with open(d / "p4.jsonl") as f:
+        few = f.readlines()[:4]
+    (d / "p4.jsonl").write_text("".join(few))
+    (d / "tdeck.jsonl").write_text("".join(few).replace('"p4"', '"tdeck"'))
+    assert pl.still(str(d)) == {} and pl.still_text({}) is None, "too few records to say"

@@ -14,7 +14,10 @@
 // refusal (no SRAM bands, a submit refused) takes the CPU kernel for that
 // call alone and demotes nothing. A compiled cart's direct-colour frame
 // (`frame`) keeps the bilinear scale whatever CRISP PIXELS says, as its
-// quiet frames, scaled straight from the snapshot, do.
+// quiet frames, scaled straight from the snapshot, do. A scale that is no
+// whole number (a game on a glass too narrow for it twice) is the engine's
+// sixteenths; under CRISP PIXELS it is the CPU's nearest (moy_sized_paint),
+// whose uneven pixels stay sharp.
 
 #include <string.h>
 
@@ -23,8 +26,8 @@
 #if __has_include("moy_ppa.h")
 #include "moy_ppa.h"
 #else
-int moy_ppa_k_scale(uint16_t *dst, int dw, int dh, int dx, int dy, const uint16_t *src, int sw, int sh, int scale);
-int moy_ppa_k_scale_nb(uint16_t *dst, int dw, int dh, int dx, int dy, const void *src, int sw, int sh, int scale);
+int moy_ppa_k_scale(uint16_t *dst, int dw, int dh, int dx, int dy, const uint16_t *src, int sw, int sh, int s16);
+int moy_ppa_k_scale_nb(uint16_t *dst, int dw, int dh, int dx, int dy, const void *src, int sw, int sh, int s16);
 int moy_ppa_k_crisp(uint16_t *dst, int dw, int dh, int dx, int dy, const uint16_t *src, int sw, int sh, int scale, bool defer);
 #endif
 #ifndef MOY_PPA_K_OFF
@@ -45,29 +48,31 @@ void moy_game_crisp(bool on) {
     s_crisp = on;
 }
 
-static bool game_fits(int dw, int dh, int dx, int dy, int sw, int sh, int scale) {
-    return scale >= 1 && dx >= 0 && dy >= 0 && dx + sw * scale <= dw && dy + sh * scale <= dh;
+static bool game_fits(int dw, int dh, int dx, int dy, int sw, int sh, int s16) {
+    return s16 >= 16 && dx >= 0 && dy >= 0 && dx + sw * s16 / 16 <= dw
+           && dy + sh * s16 / 16 <= dh;
 }
 
-bool moy_game_direct(int dw, int dh, int dx, int dy, int sw, int sh, int scale) {
+bool moy_game_direct(int dw, int dh, int dx, int dy, int sw, int sh, int s16) {
     return !s_crisp && !s_demoted && moy_ppa_k_scale != NULL
-           && game_fits(dw, dh, dx, dy, sw, sh, scale);
+           && game_fits(dw, dh, dx, dy, sw, sh, s16);
 }
 
 int moy_game_composite(uint16_t *dst, size_t dcap, int dw, int dh, int dx, int dy,
-                       const uint16_t *src, size_t scap, int sw, int sh, int scale,
+                       const uint16_t *src, size_t scap, int sw, int sh, int s16,
                        bool defer, bool frame) {
-    int out = MOY_GAME_DONE;
-    if (!s_demoted && game_fits(dw, dh, dx, dy, sw, sh, scale)
-            && dcap >= (size_t)dw * (size_t)dh && scap >= (size_t)sw * (size_t)sh) {
+    int out = MOY_GAME_DONE, scale = s16 / 16;
+    bool fits = game_fits(dw, dh, dx, dy, sw, sh, s16)
+                && dcap >= (size_t)dw * (size_t)dh && scap >= (size_t)sw * (size_t)sh;
+    if (!s_demoted && fits) {
         if (s_crisp && !frame) {
-            if (moy_ppa_k_crisp != NULL
+            if (moy_ppa_k_crisp != NULL && s16 % 16 == 0
                     && moy_ppa_k_crisp(dst, dw, dh, dx, dy, src, sw, sh, scale, defer) == 0) {
                 return defer ? MOY_GAME_QUEUED : MOY_GAME_DONE;
             }
         } else if (moy_ppa_k_scale != NULL) {
-            int e = defer ? moy_ppa_k_scale_nb(dst, dw, dh, dx, dy, src, sw, sh, scale)
-                          : moy_ppa_k_scale(dst, dw, dh, dx, dy, src, sw, sh, scale);
+            int e = defer ? moy_ppa_k_scale_nb(dst, dw, dh, dx, dy, src, sw, sh, s16)
+                          : moy_ppa_k_scale(dst, dw, dh, dx, dy, src, sw, sh, s16);
             if (e == 0) {
                 return defer ? MOY_GAME_QUEUED : MOY_GAME_DONE;
             }
@@ -76,6 +81,12 @@ int moy_game_composite(uint16_t *dst, size_t dcap, int dw, int dh, int dx, int d
                 out = MOY_GAME_DEMOTED;
             }
         }
+    }
+    if (s16 % 16 != 0 && fits) {
+        moy_sized_paint(dst, dw, src, sw, sh, &(moy_sized_t){
+            (int16_t)dx, (int16_t)dy, (int16_t)(sw * s16 / 16), (int16_t)(sh * s16 / 16),
+            (int16_t)s16, (int16_t)s16 });
+        return out;
     }
     mg_blit565_scale(dst, dcap, dw, dh, dx, dy, src, scap, sw, sh, scale);
     return out;

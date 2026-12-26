@@ -115,6 +115,7 @@ import app_perms as _perms
 import cart_index as _ci
 import cart_listing as _cl
 import moy_store
+from layout_base import render_scale
 from ticks import _ticks_ms, _ticks_diff, _dots
 import pkg as _pkg
 import moy_carts as _store
@@ -252,9 +253,11 @@ def genre_icon(cart):
 # -- the page ---------------------------------------------------------------------
 
 _LINE = dict(key="id", id="", text="", tone="")
+_TIGHT_W = 620                  # the desk's window under which `s.tight`, at font scale 1
 s = ui.state(
     # the page a phase shows (`fill`): the desk's is the shelf beside the pane
     view=ui.enum("shelf", "desk", "cart", "getting", "licence", "pick", "busy", "words", init="shelf"),
+    tight=False,                # a desk's window whose shelf has no room for them beside Check
     caption="",                 # the shelf's count and its room free, on the desk's one line
     count="",                   # ...on the handheld's: the count at its start, the room at its end
     free="",
@@ -417,6 +420,7 @@ def fill(lay):
         lay._pane_follows(f.split("/")[0] if f else lay.rows[0]["cart"]["folder"])
         ph = lay.phase
     view = s.view = _view(lay)
+    s.tight = lay._tight
     verbs = lay._current_verbs()
     for v in VERB:
         setattr(s, "v_" + vid(v), v in verbs)
@@ -567,8 +571,10 @@ def _shelf():
 def _desk():
     with ui.split("row", sizes=("1*", 274), pad=0, gap=8, rule=True):
         with ui.group(""):
-            with ui.row("caption", pad=24):
+            with ui.row("counted", pad=8, shown="tight"):
                 ui.label("{caption}", tone="dim", face="caption")
+            with ui.row("caption", pad=24):
+                ui.label("{caption}", tone="dim", face="caption", shown="!tight")
                 ui.button("check", icon="rotate")
             _cards()
         with ui.group("", shown="shown"):
@@ -675,6 +681,7 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
         self._carts_role = ctx.carts
         self.names = names
         self.models = {}              # each model's rows as last written
+        self._tight = False           # `s.tight` as last filled
         self.owed = False             # the last frame's press moved the page
         self.fill_owed = True         # the page's states owe a fill (`_Owed`, a handler's `_lay`)
         self._damage = _Owed(self._damage, self)
@@ -1918,6 +1925,12 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
                 self.fill_owed = True
             else:
                 self._damage.again()
+        cv = self._surf.canvas()
+        tight = self.content(cv)[2] < _TIGHT_W * max(1, getattr(cv, "font_scale", 1)) \
+            // render_scale()
+        if tight != self._tight:
+            self._tight = tight
+            self.fill_owed = True
         if self.fill_owed:
             self.fill_owed = False
             self.engine.run(fill, self, action="fill")
@@ -2050,6 +2063,8 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             out.append(("Plays slowly on this console", ""))
         if p["console_only"]:
             out.append(("Plays on the console only", ""))
+        if c.get("later"):
+            out.append(("A newer one needs a newer Moybyte", ""))
         return out
 
     # -- the desk's pane and foot ------------------------------------------------

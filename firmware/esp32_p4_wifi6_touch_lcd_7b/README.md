@@ -6,6 +6,10 @@ tier next to the T-Deck pocket handheld. Mainline MicroPython v1.28.0
 our native modules via `USER_C_MODULES` — the build strategy both boards share
 now (this board had it first; the T-Deck's port copied it).
 
+The board is sold with either kind of ESP32-P4, and each needs its own image:
+`./build.sh` for a chip of revision v1.x, `MOYBYTE_VARIANT=v3 ./build.sh` for
+v3.1 or later (`native/p4/v3.md`).
+
 REPL, WiFi via the C6, GT911 touch, SD, the DSI panel and the console run on
 glass, the launcher under `WindowedWM`. Colours are canonical RGB565 (the
 T-Deck's byte-swapped wire order is `PAL565_WIRE`), the DPI scans out a
@@ -13,6 +17,11 @@ T-Deck's byte-swapped wire order is `PAL565_WIRE`), the DPI scans out a
 (`flip_x` and `flip_y` in board.toml's `[profile.touch]`). Play speed comes from the
 quiet-frame partial repaint (`WindowedWM.draw_stack`), the hardware-PPA game
 composite and the async-composite overlap; the numbers are #58's and #66's.
+
+**Settings' Screen turns it upright, 600×1024**, at the next start (board.toml's
+`[panel] orientations`). The glass scans landscape, so there it takes the
+Guition P4's `RotatedCompositor` (`native/moy_glass/moy_present_rot.c`) and its
+paint buffers, and a full frame pays a rotation it does not pay landscape.
 
 **BLE-HID keyboard support is hardware-paired (2026-07-13).** The central is
 the kernel's (`native/moy_input/moy_hid.c` on NimBLE's host task,

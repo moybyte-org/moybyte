@@ -174,7 +174,7 @@ def cart_runs_and_exits(board, spec, title=None, door="quit", clear=0):
 # radio link (multiplayer), Bench Lua draws every verb family. No image
 # carries Bullet Storm (an official cart no store is seeded with), Brick Siege
 # Lua or Bench Lua (test fixtures), which `_in_the_room` pushes for the check.
-VM_FREE_SEEDS = (("bullet", "Bullet Storm"), ("sakura lua", "Sakura Lua"),
+VM_FREE_SEEDS = (("bullet storm", "Bullet Storm"), ("sakura lua", "Sakura Lua"),
                  ("brick siege lua", "Brick Siege Lua"), ("bench lua", "Bench Lua"))
 
 
@@ -309,7 +309,7 @@ def _pause_strips(board):
         "for s in b if s and s[0] is not None)", strict=True)
 
 
-def pause_menu_holds_the_heap(board, spec="star"):
+def pause_menu_holds_the_heap(board, spec="Star Catcher"):
     """A running game's pause menu opens, pauses the game and closes back to
     it, on the heap the suite already guards: internal SRAM stays at or above
     moycore's floor and within WASM_RUN_SRAM_MAX of the run before the menu,
@@ -598,7 +598,7 @@ def test_a_lua_cart_runs_and_exits(board):
 @needs("console")
 @chaos
 def test_the_pause_menu_holds_the_heap(board):
-    pause_menu_holds_the_heap(board, "star")
+    pause_menu_holds_the_heap(board)
 
 
 @needs("console", "lua")

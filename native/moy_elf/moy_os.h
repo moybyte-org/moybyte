@@ -247,10 +247,11 @@ moy_os_proc_t *moy_os_game(const moy_os_module_t *m, const moy_os_caps_t *caps, 
                            const void *data, size_t n, const char *dir, const char *writable,
                            size_t wn, moy_os_snd_fn snd, int s, char *err, size_t errlen);
 
-// A GAME'S CHANNELS: what a game built from a compiled cart's source hands the
-// console where its wasm twin's binding would (sdk/src/moycart.c), each row
-// copying what it hands across, so the module is never given a kernel
-// pointer to write through.
+// A GAME'S CHANNELS: what a game hands the console, a compiled cart's module
+// (sdk/src/moycart.c, where its wasm twin's binding would) and one that is
+// native alone alike, each row copying what it hands across, so the module is
+// never given a kernel pointer to write through. The console opens those whose
+// rows the module calls (runtime/run/elf_run.py's `channels`).
 //
 // - THE SOUND. moy_game_sound(op, a, b) queues one of the cart's audio verbs,
 //   MOY_OS_SOUND_* (moycore_run.h's AQ_*, in that order, with its a and b),

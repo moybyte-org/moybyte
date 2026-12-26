@@ -365,13 +365,6 @@ def _acts(ws, page, i):
     return [R.action_of(prog, a) for a in R.strips(prog, page)[i].acts]
 
 
-def test_a_handheld_opens_the_junior_cart_in_the_full_editor(tmp_path):
-    ws = host_app.build_workstation(str(tmp_path / "carts"))
-    cart = [c for c in ws.carts.all if c.get("title") == "Moy's Jump"][0]
-    ws.open_in_editor(cart)
-    assert not ws.editor_app.junior and not ws.editor_app.junior_for()
-
-
 def test_a_strips_plus_picks_an_action_saved_and_the_level_restarted(junior):
     ws, drv = junior
     j = _j(ws)
@@ -2180,7 +2173,7 @@ def _stroke(ws, drv, *names):
 
 def test_the_keys_alone_paint_a_sprite_and_take_its_colours_away(jpaint):
     """README "Paint by keys": the arrows move the pixel, A paints it and held draws a line, B is the tools
-    and back, Y the pictures, X the next tool."""
+    and back, X the next tool."""
     ws, drv = jpaint
     j = _j(ws)
     pv = j.paintview()
@@ -2216,9 +2209,12 @@ def test_the_keys_alone_paint_a_sprite_and_take_its_colours_away(jpaint):
     assert _walk(ws, drv, *["right"] * 6)[0] == "swatch"
     assert _walk(ws, drv, "right", "a")[0] == "swatch" and pv.tool == "pen"
     assert _walk(ws, drv, "left", "left") == ("grid",)
-    drv.type_char(ord("m"))
-    _frames(ws, drv, 2)
-    assert _walk(ws, drv) == ("pic", pv.pic)
+    # and past its foot the drawers, then their pictures
+    for _ in range(8):
+        if j._on_grid():
+            _walk(ws, drv, "down")
+    assert _walk(ws, drv)[0] == "drawer" and _walk(ws, drv, "down")[0] == "pic"
+    j._focus_on(("pic", pv.pic))
     assert _walk(ws, drv, "right", "a")[0] == "pic" and pv.pic == "coin"
     assert _walk(ws, drv, "b") == ("grid",)
 
@@ -2810,6 +2806,123 @@ def test_every_page_lays_out_in_a_window_of_any_size(junior, size, tab, touch):
         assert "mrule" in kinds
 
 
+@pytest.fixture
+def crowded(junior):
+    """The least window, and a game with more triggers than it shows: a
+    counter each for eighteen of the sheet's pictures."""
+    ws, drv = junior
+    win = ws.wm.windows["menu"]
+    if win.saved is not None:
+        ws.wm.toggle_max(win)
+    ws.wm.resize_window(win, 1, 1)
+    j = _j(ws)
+    _frames(ws, drv)
+    j.tap(("page", R.LEVEL))
+    for k in range(18):
+        j.pick = {"kind": "cpic", "strip": -2, "tile": -1}
+        j.tap(("cpicked", j.counter_pictures()[0]))
+        j.pick = None
+    j.tap(("page", "moy"))
+    _frames(ws, drv)
+    return ws, drv
+
+
+def _cards_seen(ws):
+    j = _j(ws)
+    return [(r, t) for r, t in j._targets if t[0] == "pick"]
+
+
+def test_a_picker_with_more_tiles_than_fit_keeps_in_the_page_and_scrolls(crowded):
+    ws, drv = crowded
+    j = _j(ws)
+    j.tap(("rule", -1, -1))
+    _frames(ws, drv)
+    legal = [("pick", k) for k in j.legal()]
+    lay = ws.editor_desk._drew_in
+    seen = _cards_seen(ws)
+    for (x, y, w, h), t in seen:
+        assert lay.cy <= y and y + h <= lay.cy + lay.ch, (t, y, h)
+    assert [t for _r, t in seen] == legal[:len(seen)] and len(seen) < len(legal)
+    assert seen[-1][0][3] < seen[0][0][3], "half of the next row says there is more"
+    _shot(ws, "cards-scroll")
+    # a drag up brings the last ones, and picks nothing
+    ox, oy = ws.editor_desk._origin()
+    x, y, w, h = seen[-1][0]
+    drv.touch(ox + x + 5, oy + y + 5)
+    drv.frame(DT)
+    for k in range(1, 12):
+        drv.touch_drag(ox + x + 5, oy + y + 5 - 40 * k)
+        drv.frame(DT)
+    drv.touch_up()
+    _frames(ws, drv, 2)
+    assert j.pick is not None and _cards_seen(ws)[-1][1] == legal[-1]
+    # a held card says its word where the card stands now
+    r = [r for r, t in _cards_seen(ws) if t == legal[-1]][0]
+    drv.touch(ox + r[0] + 9, oy + r[1] + 9)
+    drv.frame(DT)
+    j._press = (j._press[0], j._press[1], j._press[2] - 5000)
+    drv.frame(DT)
+    assert j.held == (r, j.word_of(legal[-1]))
+    drv.touch_up()
+    _frames(ws, drv, 2)
+    n = len(j.strips())
+    _tap(ws, drv, lambda t: t == legal[-1])
+    assert j.pick is None and len(j.strips()) == n + 1
+
+
+def test_the_keys_scroll_the_cards_to_the_one_they_are_on(crowded):
+    ws, drv = crowded
+    j = _j(ws)
+    drv.press("down")
+    _frames(ws, drv, 2)
+    j._focus_on(("rule", -1, -1))
+    assert _walk(ws, drv, "a")[0] == "pick"
+    legal = [("pick", k) for k in j.legal()]
+    for _ in range(9):
+        at = _walk(ws, drv, "down")
+        r, c = j.focus
+        assert (j._rows[r][c][0], at) in _cards_seen(ws), "the focused card is whole"
+        assert j._rows[r][c][0][3] == 64
+    assert legal.index(at) >= len(legal) - 7
+    for _ in range(9):
+        at = _walk(ws, drv, "up")
+    assert legal.index(at) < 7
+
+
+def test_the_wheel_scrolls_the_cards_a_row_a_notch(crowded):
+    ws, drv = crowded
+    j = _j(ws)
+    j.tap(("rule", -1, -1))
+    _frames(ws, drv)
+    drv.wheel(0, 1)
+    _frames(ws, drv, 2)
+    assert j.cards_view.offset == 74 and j.pick is not None
+    drv.wheel(0, -1)
+    _frames(ws, drv, 2)
+    assert j.cards_view.offset == 0
+
+
+def test_the_hints_card_is_in_view_as_the_picker_opens_and_the_hand_keeps_to_its_edge(
+        crowded, monkeypatch):
+    ws, drv = crowded
+    j = _j(ws)
+    j.tap(("rule", -1, -1))
+    last = ("pick", j.legal()[-1])
+    j.pick = None
+    _frames(ws, drv, 2)
+    monkeypatch.setattr(j.hints, "path", lambda: [lambda t: t == last])
+    j.tap(("rule", -1, -1))
+    _frames(ws, drv, 2)
+    rect, ring = j.hints.pointed()
+    assert ring and rect[3] == 64
+    j.cards_view.offset = 0
+    _frames(ws, drv, 2)
+    rect, _ring = j.hints.pointed()
+    x, y, w, h = j.cards_view.view
+    assert rect[1] == y + h and rect[3] == 0
+    assert j._at(rect[0] + 5, rect[1])[0] != last, "the edge is no card"
+
+
 @pytest.mark.parametrize("size", [None, (860, 500), (1, 1)])
 def test_moys_hand_points_on_every_tab_with_the_game_beside_it_or_not(junior, monkeypatch, size):
     ws, drv = junior
@@ -2915,9 +3028,14 @@ def test_a_stall_shows_hint_one_then_hint_two_whose_hand_follows_the_child(junio
     assert pointed() == ("pick", "press:a") and j.hints.pointed()[1]     # ringed
     _shot(ws, "hint-2-picker")
     _tap(ws, drv, lambda t: t == ("pick", "press:a"))
-    assert j.hints.current() is None and j.hints.mark                    # the page edited
     assert [s.when for s in j.strips()] == ["held:lr", "press:a", "always"]
-    # stuck again: the hint comes back, and now its hand is on the new strip's +
+    assert pointed() == ("add", 1, -1)                                   # half a rule
+    _tap(ws, drv, lambda t: t == ("add", 1, -1))
+    assert pointed() == ("pick", "jump")
+    _tap(ws, drv, lambda t: t == ("pick", "jump"))
+    assert j.hints.current() is None and j.hints.mark                    # the fix is in
+    _tap(ws, drv, lambda t: t == ("undo", False))
+    # stuck again: the hint comes back, its hand on the strip's +
     _restart(ws, drv, 5)
     _tap(ws, drv, lambda t: t == ("moy",))
     _frames(ws, drv, 2)
@@ -3077,6 +3195,73 @@ def test_the_more_key_follows_the_hint_and_the_focus_lands_on_the_step(junior, k
     assert (j.tab, j.page) == ("rules", "moy") and j.keys
     assert j._rows[j.focus[0]][j.focus[1]][1] == _pointed(j) == ("rule", -1, -1)
     _shot(ws, "hint-keys")
+
+
+def test_b_goes_up_or_across_on_every_page_and_never_leaves(junior):
+    ws, drv = junior
+    j = _j(ws)
+    _restart(ws, drv, 3)
+    drv.press("down")
+    _frames(ws, drv, 2)
+
+    def on():
+        return j._rows[j.focus[0]][j.focus[1]][1]
+
+    def back():
+        drv.press("b")
+        _frames(ws, drv, 2)
+        return on()
+    j._focus_on(("add", 0, -1))
+    assert back() == ("page", "moy")
+    assert [back(), back()] == [("tab", "rules")] * 2
+    assert ws.wm.input_kind() == "menu", "the Editor's window still has the keys"
+    j.tap(("tab", "map"))
+    _frames(ws, drv, 2)
+    j._focus_on(("grid",))
+    assert back() == ("stamp", j.mapview().stamp)
+    assert back() == ("grid",)
+    j.tap(("tab", "music"))
+    _frames(ws, drv, 2)
+    j._focus_on(("hear",))
+    assert back() == ("tab", "music")
+
+
+def test_the_letters_do_on_the_big_page_what_they_do_on_the_small(junior):
+    """`Junior.page_keys`: X the Map's eraser and back, Z undoes a picture's
+    pixel, H hears the song, P plays."""
+    ws, drv = junior
+    j = _j(ws)
+
+    class _Pad:
+        def __init__(self, name="", typed=0):
+            self.typed = typed
+            self.pressed = lambda n: n == name
+            self.held = lambda n: False
+    j.tap(("tab", "map"))
+    _frames(ws, drv, 2)
+    was = j.mapview().stamp
+    j.handle_input(_Pad("x"))
+    assert j.mapview().stamp == K.ERASE
+    j.handle_input(_Pad("x"))
+    assert j.mapview().stamp == was
+    j.tap(("tab", "paint"))
+    _frames(ws, drv, 2)
+    tool = j.paintview().tool
+    j.handle_input(_Pad("x"))
+    assert j.paintview().tool != tool
+    j.paintview().tool = "pen"
+    n = len(j._done)
+    j.paintview().pen_down()
+    j._pen_up()
+    assert len(j._done) == n + 1
+    j.handle_input(_Pad(typed=ord("z")))
+    assert len(j._done) == n
+    j.tap(("tab", "music"))
+    _frames(ws, drv, 2)
+    j.handle_input(_Pad(typed=ord("h")))
+    assert j.musicview().heard
+    j.handle_input(_Pad(typed=ord("h")))
+    assert not j.musicview().heard
 
 
 def test_the_bubbles_x_hides_the_levels_hints_and_a_tap_on_moy_brings_them_back(junior):
@@ -3357,3 +3542,83 @@ def test_the_starters_moy_is_the_level_pictures_moy(slug):
             for row in p.g[:8]]
     rows = (ROOT / "system_carts" / (slug + ".moy") / "sprites.moygfx").read_text().split()
     assert [r[8:16] for r in rows[:8]] == want
+
+
+def test_a_desks_pause_card_fixes_the_game_in_junior_but_over_its_own_frame(junior):
+    ws, drv = junior
+    ws.wm.move_focus("desktop")                 # the game in Junior's frame has the keys
+    _frames(ws, drv)
+    ws.system_key()
+    _frames(ws, drv)
+    assert ws.pause.open and "Fix in Junior" not in ws.pause.rows
+    ws.system_key()
+    ws.home.go_home()
+    ws.wm.enter_console()
+    _frames(ws, drv)
+    ws.open(ws.home.starter())
+    _frames(ws, drv, 6)
+    ws.run.player.ns["level"] = 1
+    ws.system_key()
+    _frames(ws, drv)
+    assert ws.pause.rows[:2] == ("Fix in Junior", "Resume") and ws.pause.pics is None
+    ws.pause.choose(0)
+    _frames(ws, drv, 6)
+    j = _j(ws)
+    assert ws.editor_app.junior and j.level == 1 and j.hints.current() == ("level", 1, 2)
+
+
+def _whole(ws):
+    """What a cart's folder holds, by file."""
+    top = Path(ws.cart["path"])
+    return {str(p.relative_to(top)): p.read_bytes() for p in sorted(top.rglob("*"))
+            if p.is_file() and not p.name.startswith(".")}
+
+
+def _edited(ws, drv):
+    """A step of each kind a page keeps: a cell, a solid switch, a stroke and a rule."""
+    j = _j(ws)
+    j.stamp_at((3, 10))
+    j.solid("coin")
+    j.did(j.mapview().put(0, 5, 10))
+    _frames(ws, drv)
+    assert len(j._done) >= 3 and j._done[-2][0] == "kinds"
+    j.pick = {"kind": "when", "strip": 0, "tile": -1}
+    return j
+
+
+@pytest.mark.parametrize("how", ["another", "again"])
+def test_undo_never_leaves_the_game_it_is_in(junior, how):
+    """Junior's steps are the open workspace's: opened on another game, or on
+    the same one again, Undo, Redo and an open picker have nothing of before."""
+    ws, drv = junior
+    first = ws.cart
+    j = _edited(ws, drv)
+    j.undo()                                    # and one to redo
+    j.pick = {"kind": "when", "strip": 0, "tile": -1}
+    if how == "another":
+        ws.home.new_kind("junior")
+    else:
+        ws.home.go_home()
+        _frames(ws, drv)
+        ws.open_in_editor(first)
+    _frames(ws, drv, 8)
+    assert _j(ws) is j and j.pick is None
+    assert (ws.cart["path"] == first["path"]) == (how == "again")
+    assert j._done == j._undone == []
+    was = _whole(ws)
+    level = lambda: (bytes(ws.run.project.flags), json.dumps(j.program()))
+    old = level()
+    if how == "another":
+        for redo in (False, True):
+            j.undo(redo)
+            _frames(ws, drv)
+        assert _whole(ws) == was and level() == old
+
+
+def test_undo_before_the_first_picture_of_another_game_steps_nothing_of_before(junior):
+    ws, drv = junior
+    j = _edited(ws, drv)
+    ws.home.new_kind("junior")
+    flags = bytes(ws.run.project.flags)
+    j.undo()
+    assert bytes(ws.run.project.flags) == flags and j._undone == []

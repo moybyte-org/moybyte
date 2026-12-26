@@ -273,7 +273,7 @@ uint8_t moy_play_stop_verdict(const moy_cat_entry_t *e, const char *path, uint32
             return MOY_PLAY_KEEP_OTA;
         }
     }
-    if (MOY_KERNEL_PANEL(fbn)(0) == NULL || MOY_KERNEL_PANEL_ROT != 0
+    if (MOY_KERNEL_PANEL(fbn)(0) == NULL || moy_kernel_screen_rot() != 0
         || (e->canvas != 0 && (e->canvas_w != PANEL_W
                                || e->canvas_h != PANEL_H))
         || (e->canvas == 0 && (PANEL_W < CART_W || PANEL_H < CART_H))) {

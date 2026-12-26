@@ -246,7 +246,8 @@ canvas, fullscreen), `desktop` (a big system canvas and a 320×240 game
 window) or `headless`. `chip` is `esp32s3`, `esp32p4` or `esp32c3`.
 
 **`[panel]` and `[canvas]`**, optional: the glass's diagonal in inches
-(`diagonal_in`, which picks the desk's metrics) and the canvas's measured
+(`diagonal_in`, which picks the desk's metrics), which ways up Settings'
+Screen offers (`orientations`, the board's own first) and the canvas's measured
 costs. The CoreS3 has neither and says why in a comment; the Elecrow P4 has
 both. They reach the board's Python as `board_values.py`, which the staging
 writes, so `moy_runtime.py` imports them and never restates them.
@@ -909,7 +910,7 @@ python -m pytest -q tests/test_board_caps.py tests/test_glass_map.py
 ```bash
 tools/board.py pass example                 # build, flash, boot, the whole suite, its perf checks
 tools/board.py pass example --skip-build    # flash what dist/ has
-tools/board.py pass example --no-flash      # the suite only, on the image the board runs
+tools/board.py pass example --no-flash      # a restart, then the suite, on the image the board runs
 tools/board.py pass example --no-flash -k touch   # -k goes to pytest, for one area
 ```
 
@@ -1105,6 +1106,10 @@ re-derives one has found a bug the shared copy already fixed:
   compiles it on a host with no board attached.
 - **The frame loop**, `native/moy_kernel/moy_loop.c`: the board's
   `run_desktop` builds its hardware and hands the console to it.
+- **A second kind of the same board**, where one image cannot serve both chips
+  it is sold with (an ESP32-P4 of v1.x and of v3.x): a `[variant]` table in its
+  `board.toml` and one call in its `build.sh`, never a second directory
+  (`native/p4/v3.md`).
 - **The boot spine**, `device/desktop_spine.py` (and `device/p4_desktop.py`
   over it on a P4).
 - **The input drivers**, `native/moy_input/`: one mapping and no-news body

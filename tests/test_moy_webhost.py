@@ -1062,7 +1062,8 @@ def test_a_push_extends_the_carts_own_journal(tmp_path):
         assert b"200" in r.split(b"\r\n")[0]
     entries = jf.entries(
         str(root / "hop.moy" / "journal" / "journal.jsonl"))
-    assert [e["seq"] for e in entries] == [1, 2, 3], entries
+    # the seeded commit, what the file held as the push came, and the two
+    assert [e["seq"] for e in entries] == [1, 2, 3, 4], entries
     # ...and they are real commits: the console's UNDO walks one back.
     assert moy_journal.journal_undo(str(root / "hop.moy"), ("main.py",))
     assert (root / "hop.moy" / "main.py").read_text() == "cls(2)\n"

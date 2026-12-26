@@ -39,11 +39,14 @@ def test_undo_redo_walk_through_the_console(tmp_path):
     assert ws.editor.text() == V1          # the editor was rebuilt over the restored file
     assert ws.cart["src"] == V1            # and the live cart data too
 
-    # undo again is at the floor (V1 = the first durable commit; V0 is only in-RAM)
+    # undo again gives back what the first commit found, and that is the floor
+    assert ws.history.undo() is True
+    assert (Path(path) / "main.py").read_text() == "def _draw():\n    cls(0)\n"
     assert ws.history.undo() is False
-    assert (Path(path) / "main.py").read_text() == V1
 
-    # redo steps forward to V2
+    # redo steps forward to V1, then V2
+    assert ws.history.redo() is True
+    assert (Path(path) / "main.py").read_text() == V1
     assert ws.history.redo() is True
     assert (Path(path) / "main.py").read_text() == V2
     assert ws.editor.text() == V2

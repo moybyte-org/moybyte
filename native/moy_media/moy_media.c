@@ -2381,17 +2381,10 @@ int moy_media_open(int rate, int channels) {
 // THE SRAM BUDGET (moy_play.h): a start that would take the internal heap
 // under the board's floor is refused before anything is made, and the person
 // told, as the system, whichever client asked.
-static const char NO_SRAM[] = "Can't start the music: not enough memory";
-static const char NO_SRAM_WHY[] = "Close an app, or turn off Wi-Fi or Bluetooth, then play it again.";
+static const char MUSIC[] = "the music";
+static const char MUSIC_HELP[] = "Close an app, or turn off Wi-Fi, then play it again.";
 
 static bool s_sram_told;        // told once until a start passes again
-
-static void sram_tell(void) {
-    if (!s_sram_told && moy_notes_system != NULL) {
-        s_sram_told = true;
-        moy_notes_system(NO_SRAM, sizeof NO_SRAM - 1u, NO_SRAM_WHY, sizeof NO_SRAM_WHY - 1u);
-    }
-}
 
 static int sram_refused(void) {
     uint32_t free_ = moy_sram_free();
@@ -2400,12 +2393,7 @@ static int sram_refused(void) {
         free_ = moy_sram_spent(MOY_SRAM_AUDIO, free_);  // the speaker holds its row
     }
 #endif
-    if (moy_sram_fit(MOY_SRAM_AUDIO, free_) == MOY_PLAY_OK) {
-        s_sram_told = false;
-        return 0;
-    }
-    sram_tell();
-    return 1;
+    return !moy_sram_start(MOY_SRAM_AUDIO, free_, MUSIC, MUSIC_HELP, false, &s_sram_told);
 }
 
 static void row_end(uint32_t row, uint32_t charged) {
@@ -2419,7 +2407,7 @@ static int media_open(uint32_t pid, int rate, int channels) {
     }
 #if MOY_MEDIA_MIX
     if (moy_aud_out_start() == MOY_AUD_OUT_NONE) {
-        sram_tell();                    // it found no memory: the next open asks again
+        moy_sram_tell(MUSIC, MUSIC_HELP, false, &s_sram_told);  // it found no memory: the next open asks again
         return -MOY_MEDIA_ENOMEM;
     }
     rate = moy_aud_out_rate();
