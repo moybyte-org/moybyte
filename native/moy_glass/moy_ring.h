@@ -43,13 +43,26 @@ static inline int moy_ring_half(int r, int dy) {
     return r < 0 || n < 0 ? 0 : (int)sqrtf((float)n) + 1;
 }
 
+// ...of a circle inside one of half width `h` there: some steps in, and no
+// root, which an S3 has no instruction for.
+static inline int moy_ring_in(int r, int dy, int h) {
+    int n = r * r + r - dy * dy;
+    if (r < 0 || n < 0) {
+        return 0;
+    }
+    while (h > 1 && (h - 1) * (h - 1) > n) {
+        h--;
+    }
+    return h;
+}
+
 // A circle's spans `dy` rows off its middle.
 static inline int moy_ring_circle(int cx, int r, int dy, int w, uint16_t light, uint16_t dark,
                                   moy_ring_run_t *o) {
     const int in[3] = {r - 1, r - 1 - w, r - 2 - w};
     int n = 0, out = moy_ring_half(r, dy);
     for (int i = 0; i < 3; i++) {
-        int inner = moy_ring_half(in[i], dy);
+        int inner = moy_ring_in(in[i], dy, out);
         uint16_t c = i == 1 ? light : dark;
         if (inner == 0) {
             if (out > 0) {

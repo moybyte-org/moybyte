@@ -728,17 +728,26 @@ void moy_fold_band_rot(uint8_t *slot, const moy_fold_rot_t *geom, int py0,
             MOY_FOLD_ROT_WALK((uint16_t)((row[2 * gx] << 8) | row[2 * gx + 1]))
         }
     }
-    // the stick, a logical row (one panel column) at a time
+    // the stick, a logical row (one panel column) at a time, where its box
+    // meets the band's logical columns, `lo` to `hi`
+    const int lo = lxs > 0 ? lx0 : lx0 - rows + 1, hi = lo + rows;
     for (int part = 0; f->ringed && part < MOY_RING_PARTS; part++) {
-        for (int px = geom->win_x; px < geom->win_x + stride; px++) {
+        int b[4];
+        moy_ring_part(&f->ring, part, b);
+        if (b[0] >= hi || b[0] + b[2] <= lo) {
+            continue;
+        }
+        for (int ly = b[1]; ly < b[1] + b[3]; ly++) {
+            int at = (geom->rot == 0 ? ly : geom->panel_w - 1 - ly) - geom->win_x;
+            if (at < 0 || at >= stride) {
+                continue;
+            }
             moy_ring_run_t o[MOY_RING_RUNS];
-            int n = moy_ring_row(&f->ring, part, (geom->rot == 0) ? px : geom->panel_w - 1 - px, o);
+            int n = moy_ring_row(&f->ring, part, ly, o);
             for (int i = 0; i < n; i++) {
-                for (int lx = o[i].x0; lx < o[i].x1; lx++) {
-                    int r = (lx - lx0) * lxs;
-                    if (r >= 0 && r < rows) {
-                        dst[(size_t)r * (size_t)stride + (size_t)(px - geom->win_x)] = o[i].c;
-                    }
+                int x0 = o[i].x0 < lo ? lo : o[i].x0, x1 = o[i].x1 > hi ? hi : o[i].x1;
+                for (int lx = x0; lx < x1; lx++) {
+                    dst[(size_t)((lx - lx0) * lxs) * (size_t)stride + (size_t)at] = o[i].c;
                 }
             }
         }
