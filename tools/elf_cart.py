@@ -622,16 +622,21 @@ def finish(out, chip, signed=True, sign_with=None):
         args += ["--remove-section=%s" % s for s in CHIPS[chip]["strip"]]
         _run(args + [out])
         keep_symbols(linked, out)
-    if signed and chip != "host":
-        from tools import wasm_module
-        key = sign_with if sign_with is not None else wasm_module.signing_key()
-        if key is None:
-            raise ToolError("no signing key (make ota-keygen, or $MOYBYTE_OTA_SIGNING_KEY); "
-                            "--unsigned builds without one")
-        with open(out, "rb") as f:
-            data = f.read()
-        with open(out, "wb") as f:
-            f.write(wasm_module.sign(data, chip, key, scheme=sig_scheme()))
+    return sign(out, chip, sign_with) if signed and chip != "host" else out
+
+
+def sign(out, chip, sign_with=None):
+    """The unsigned module `out` signed in place, with `sign_with` or this
+    machine's key. Returns `out`."""
+    from tools import wasm_module
+    key = sign_with if sign_with is not None else wasm_module.signing_key()
+    if key is None:
+        raise ToolError("no signing key (make ota-keygen, or $MOYBYTE_OTA_SIGNING_KEY); "
+                        "--unsigned builds without one")
+    with open(out, "rb") as f:
+        data = f.read()
+    with open(out, "wb") as f:
+        f.write(wasm_module.sign(data, chip, key, scheme=sig_scheme()))
     return out
 
 

@@ -954,6 +954,27 @@ def test_shot_of_a_rotated_compositor_is_landscape(clock, device_modules,
     assert rows[1][2] == rgb(px[(ph - 1 - 2) * pw + 1])
 
 
+@pytest.mark.parametrize("angle", [0, 90, 270])
+def test_a_part_of_the_screen_is_the_whole_one_s_pixels(clock, device_modules, angle):
+    """`grab` with a `rect` of the landscape picture reads that part of the
+    whole grab, on a banded board and on both ways a portrait scan buffer
+    hangs, and sends its share of the bytes alone."""
+    lw, lh = 40, 24
+    pw, ph = (lh, lw) if angle else (lw, lh)
+    _px, fb = frame(pw, ph, little_endian=False)
+    comp = BandedComp(pw, ph, fb)
+    if angle:
+        comp._pw, comp._ph, comp.angle = pw, ph, angle
+    _ws, wire, b = console(clock, comp=comp)
+    whole, w, h = board.grab(b)
+    assert (w, h) == (lw, lh)
+    for x, y, rw, rh in ((0, 0, 5, 3), (11, 7, 13, 9), (lw - 6, lh - 4, 6, 4)):
+        part, w, h = board.grab(b, rect=(x, y, rw, rh))
+        assert (w, h) == (rw, rh)
+        assert list(part) == [whole[r * lw + c] for r in range(y, y + rh)
+                              for c in range(x, x + rw)]
+
+
 def test_the_shot_helpers_are_one_py_upload_per_shot(clock, device_modules,
                                                      tmp_path):
     """Round trips are the cost on a board -- one per frame, 200 ms each --

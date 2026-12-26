@@ -494,9 +494,8 @@ def a_pause_card_goes_with_its_run(board, title="Star Catcher", other="Tap Only 
         board.drain(2.0)
 
     def picture(rect):
-        px, w, _h = tool.grab(board, "screen")
-        x, y, rw, rh = rect
-        return [px[r * w + c] for r in range(y, y + rh, 3) for c in range(x, x + rw, 3)]
+        px, w, h = tool.grab(board, "screen", rect=rect)
+        return [px[r * w + c] for r in range(0, h, 3) for c in range(0, w, 3)]
 
     ways = {"leave": board.leave_cart,
             "Home": lambda: board.pyexec("ws.home.go_home()", strict=True)}
