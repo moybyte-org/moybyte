@@ -79,7 +79,8 @@ class Start:
     """One thing that starts late: `on` starts it, `up` says it runs (a row
     that started nothing proves nothing), `off` stops it (None: it stays for
     the board's life, and is started once). `needs` are the board's
-    capabilities, `push` a conftest fixture that brings its cart."""
+    capabilities, `push` what brings its cart, sent at each start: the end
+    reading (`store_as_begun`) takes off what the session pushed before it."""
 
     def __init__(self, on, up, off=None, needs=(), push=None):
         self.on, self.up, self.off, self.needs, self.push = on, up, off, needs, push
@@ -208,8 +209,8 @@ STARTS = {
                   _do("__import__('dev_media').stop()", 2.0), needs=("media", "speaker")),
     "shell": Start(_shell, lambda b: True, lambda b: None, needs=("sh",)),
     "python cart": Start(*_cart("Brick Siege")),
-    "lua cart": Start(*_cart("SRAM Grow"), needs=("lua",), push="sram_grow"),
-    "native cart": Start(*_cart("Lanes Wasm"), needs=("wasm",), push="lanes_carts"),
+    "lua cart": Start(*_cart("SRAM Grow"), needs=("lua",), push=on_glass.sram_grow_push),
+    "native cart": Start(*_cart("Lanes Wasm"), needs=("wasm",), push=on_glass.lanes_carts_push),
 }
 RADIO = ("wifi", "lobby", "web console", "page")
 
@@ -267,7 +268,7 @@ def test_nothing_made_since_the_boot_splits_the_free_space(board):
 
 @pytest.mark.parametrize("name", list(STARTS))
 @needs("console", "caches")
-def test_a_late_start_leaves_the_free_space_whole(request, board, boots, name):
+def test_a_late_start_leaves_the_free_space_whole(board, boots, name):
     s = STARTS[name]
     lacks = [k for k in s.needs if not glass.has(k)]
     if lacks:
@@ -281,7 +282,7 @@ def test_a_late_start_leaves_the_free_space_whole(request, board, boots, name):
         boots["fresh"] = True
         pytest.skip("this unit's C6 has no ESP-NOW")
     if s.push:
-        request.getfixturevalue(s.push)
+        s.push(board, glass.BOARD_DIR)
     if name == "song":
         from glass.test_sram import _song
         _song(board, SONG_AT)
