@@ -182,6 +182,8 @@ def test_junior_answers_a_finger(board):
             after = [e - took[0] for s, e, _m in draws if s >= took[0]]
             print("JUNIOR tap %-6s first picture %d ms, all of it %d ms" % (page, after[0], after[-1]))
             assert after[0] <= FIRST_MS
+        if board.pyval("ws.junior_layer.tall", strict=True):
+            return                      # a tall glass shows every sheet whole
         _take(board, ("tab", "map"))
         _take(board, ("levels",))
         _drawn(board)
