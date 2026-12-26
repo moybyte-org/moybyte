@@ -239,12 +239,17 @@ class OwnCopy(console_copy.ConsoleCopy):
             self._st = None
             self.ws.mark_dirty()
 
+    def why(self):
+        """The line over the row (`word` read the store): a refusal's
+        reason, which no row's word has the width for, or the room left."""
+        return self.said or console_copy.why(self._st)
+
     def word(self):
         """The row's word, the store read once a second at most."""
         now = _ticks_ms()
         if self._st is None or _ticks_diff(now, self._at) >= 1000:
             self._st, self._at = self.state(), now
-        return self.said or console_copy.word(self._st)
+        return console_copy.word(self._st)
 
     def press(self):
         self.said = None
