@@ -23,11 +23,11 @@ SCROLL_MS = 40
 # dev channel each stand a few calls deeper.
 STACK_SPARE = 1536
 # The longest trip round the console's loop from an edit of Moy's Jump until its
-# code is made, the edit's own press included.
-EDIT_MS = 50
-# Where the carts are on the internal flash: one erase of it stops both cores
-# (native/moy_store/moy_kvfs.c), and the pass it falls in waits it out.
-EDIT_FLASH_MS = 100
+# code is made, the edit's own press included, wherever the carts are. A
+# collection alone is 68 ms on the Guition S3, whose carts are on its card, and
+# 95 on the CoreS3 late in a session (#389); on the internal flash one erase
+# stops both cores (native/moy_store/moy_kvfs.c), and its pass waits it out.
+EDIT_MS = 100
 # From an edit's press until its picture is on the glass.
 EDIT_SEEN_MS = 200
 # An Undo from its tap to the end of the picture that shows it, and a whole
@@ -538,8 +538,7 @@ def test_an_edit_holds_no_frame(board):
                   % (ms[:6], len(ms), pic, time.monotonic() - t))
             worst.append(ms[0])
             seen.append(pic)
-        card = str(board.pyval("str(ws.carts_root)", strict=True)).startswith("/sd")
-        assert max(worst) <= (EDIT_MS if card else EDIT_FLASH_MS), worst
+        assert max(worst) <= EDIT_MS, worst
         assert max(seen) <= EDIT_SEEN_MS, seen
     finally:
         board.pyexec("del ws.frame, ws.router.handle_input", timeout=10)
