@@ -629,8 +629,8 @@ class Small(PageHost, Layer):
                 ts += j._stops(j.program(), st, i)
             ts.append(("rule", -1, -1))
         got = j.hints.pointed([(t, t) for t in ts])
-        if got is None and p is None and j.edits != self._tried and j.level not in j.hints.stars() \
-                and j.hints.target(j.level):
+        if got is None and p is None and j.hints.step_tab() is None and j.edits != self._tried \
+                and j.level not in j.hints.stars() and j.hints.target(j.level):
             return ("play",)            # the level's fix is in: try it
         return got[0] if got is not None else None
 

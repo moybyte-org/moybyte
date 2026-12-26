@@ -405,6 +405,8 @@ def test_a_new_game_gets_a_hero_that_walks(child):
     child.to(("tab", "paint"))
     assert j.tab == "paint"
     child.shot("paint")
+    child.draw([(7, 7)])
+    assert child.L._hinted() is None        # someone begun: the hand waits for the drawing
     child.draw([(2, 1), (3, 1), (4, 1), (5, 1), (5, 2), (5, 3), (5, 4), (4, 4), (3, 4), (2, 4), (2, 3)])
     child.shot("drawn")
     hero = j.hero()
