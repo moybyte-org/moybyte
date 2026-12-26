@@ -400,6 +400,21 @@ moybyte_patch_timer_table() {
   fi
 }
 
+# NimBLE's queues beside its pools (every board with Bluetooth,
+# patches/nimble_queues_in_psram.patch): FreeRTOS makes a queue, a semaphore
+# or a mutex in internal RAM, and NimBLE's start makes seven (788 bytes) that
+# stand until its stop. One made after a game parted the Guition S3's free
+# space into 38 KB and 22 (2026-12-26). With NimBLE's memory in PSRAM
+# (CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL) they are there too. Reads
+# IDF_DIR, REPO_ROOT.
+moybyte_patch_nimble_queues() {
+  local f="${IDF_DIR}/components/bt/host/nimble/port/include/esp_nimble_mem.h"
+  if [ -f "${f}" ] && [ ! -f "${f%_mem.h}_queue_mem.h" ]; then
+    echo "== applying the NimBLE queue memory patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/nimble_queues_in_psram.patch" || exit 1
+  fi
+}
+
 # Every ESP-IDF patch a board takes, onto IDF_DIR: what the board image's tree
 # is made with (tools/ci_image/Dockerfile). The tree is one for every board, on
 # a machine too (the boards reuse the P4's checkout), so each board builds
@@ -423,6 +438,7 @@ moybyte_idf_patches() {
   moybyte_patch_i2s_ring
   moybyte_patch_intr_table
   moybyte_patch_timer_table
+  moybyte_patch_nimble_queues
   moybyte_patch_p4_clk_switch
   moybyte_patch_p4_restart_system
   moybyte_patch_p4_fpu_first_use

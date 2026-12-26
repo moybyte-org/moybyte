@@ -164,6 +164,7 @@ moybyte_patch_gc_empty_area
 # DECLINED moybyte_patch_i2s_ring -- no speaker.
 # DECLINED moybyte_patch_intr_table -- one core: a table would cost its DRAM.
 # DECLINED moybyte_patch_timer_table -- one core, the same.
+# DECLINED moybyte_patch_nimble_queues -- no NimBLE in this image.
 
 # DECLINED moybyte_patch_esp_hosted_bump -- the P4's radio; this one is on-die.
 # DECLINED moybyte_patch_lfs_sizes -- measured on the P4s' flash only (the

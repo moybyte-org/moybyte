@@ -204,6 +204,7 @@ moybyte_patch_heap_alloc_top
 moybyte_patch_i2s_ring
 moybyte_patch_intr_table
 moybyte_patch_timer_table
+moybyte_patch_nimble_queues
 
 # The AES DMA never touches PSRAM: a PSRAM buffer goes through internal DMA
 # memory (patches/esp_aes_dma_psram_bounce.patch), so a seal made on a PSRAM

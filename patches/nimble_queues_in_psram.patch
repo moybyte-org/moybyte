@@ -1,0 +1,56 @@
+--- a/components/bt/host/nimble/esp-hci/src/esp_nimble_hci.c
++++ b/components/bt/host/nimble/esp-hci/src/esp_nimble_hci.c
+@@ -30,6 +30,7 @@
+ #if CONFIG_BLE_LOG_ENABLED
+ #include "ble_log.h"
+ #endif /* CONFIG_BLE_LOG_ENABLED */
++#include "esp_nimble_queue_mem.h"
+ 
+ #define NIMBLE_VHCI_TIMEOUT_MS  2000
+ #define BLE_HCI_EVENT_HDR_LEN               (2)
+--- a/components/bt/host/nimble/nimble/porting/npl/freertos/src/npl_os_freertos.c
++++ b/components/bt/host/nimble/nimble/porting/npl/freertos/src/npl_os_freertos.c
+@@ -38,6 +38,7 @@
+ 
+ #include "esp_nimble_mem.h"
+ #include "host/ble_hs.h"
++#include "esp_nimble_queue_mem.h"
+ 
+ portMUX_TYPE ble_port_mutex = portMUX_INITIALIZER_UNLOCKED;
+ 
+--- a/components/bt/host/nimble/port/include/esp_nimble_queue_mem.h
++++ b/components/bt/host/nimble/port/include/esp_nimble_queue_mem.h
+@@ -0,0 +1,33 @@
++/* Moybyte: NimBLE's queues are made where its pools are.
++ *
++ * FreeRTOS makes a queue, a semaphore or a mutex in internal RAM. NimBLE's
++ * host makes seven at every start and deletes them at the stop, 84 bytes each
++ * and 200 more for its event queue's 50 pointers; a start in the middle of a
++ * session puts them in the middle of internal RAM's free space for as long as
++ * Bluetooth is on. With CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL they are in
++ * PSRAM, beside the events they carry. Only tasks touch them: the controller's
++ * interrupt has its own (components/bt/controller, bt.c), and those stay
++ * internal. Included last, by the two files that make and delete them.
++ */
++#pragma once
++
++#if CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL
++#include "esp_heap_caps.h"
++#include "freertos/idf_additions.h"
++
++#define NIMBLE_QUEUE_CAPS (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
++
++#undef xQueueCreate
++#undef xSemaphoreCreateBinary
++#undef xSemaphoreCreateCounting
++#undef xSemaphoreCreateRecursiveMutex
++#undef vSemaphoreDelete
++#define xQueueCreate(n, size) xQueueCreateWithCaps((n), (size), NIMBLE_QUEUE_CAPS)
++#define xSemaphoreCreateBinary() xSemaphoreCreateBinaryWithCaps(NIMBLE_QUEUE_CAPS)
++#define xSemaphoreCreateCounting(max, init) \
++    xSemaphoreCreateCountingWithCaps((max), (init), NIMBLE_QUEUE_CAPS)
++#define xSemaphoreCreateRecursiveMutex() \
++    xSemaphoreCreateRecursiveMutexWithCaps(NIMBLE_QUEUE_CAPS)
++#define vSemaphoreDelete(s) vSemaphoreDeleteWithCaps(s)
++#define vQueueDelete(q) vQueueDeleteWithCaps(q)
++#endif
