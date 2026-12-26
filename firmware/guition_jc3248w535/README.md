@@ -39,7 +39,8 @@ glass -- back onto a full-root CPU composite every frame, which is the case the
 port exists for. And because the bezels never change while the
 panel's GRAM persists, only the FIRST folded flush ships full-screen (laying
 the bezels); every steady play frame after it arms CASET/RASET to the game's
-physical rectangle (8-aligned: 320x240 in the top half upright, 240x320 turned) and ships the game alone -- the
+physical rectangle (8-aligned: 320x240 in the top half upright, 240x320 turned) and ships the game alone (upright only a game that stands on
+those lines, so the console puts it on one: `wm.window_line`) -- the
 T-Deck's exact payload at a quarter of this bus's full-frame time. Proven
 byte-identical to the composite path on the device itself
 (`moy_axs.fold_test`, both passes, 0 mismatched bytes); `fold_stats`'

@@ -50,6 +50,16 @@ def bezel(ws):
     """The colour a game's letterbox fills with: the theme's desktop."""
     tc = getattr(ws, "theme_colors", None)
     return tc.get(_BEZEL_TOKEN, 0) if tc is not None else 0
+
+
+def window_line(sc, y):
+    """`y`, the line a game's picture starts on in system canvas `sc`, moved
+    up to one the panel's narrow window can start on (the canvas's
+    `window_step`). Off it such a panel sends its whole glass every frame."""
+    step = getattr(sc, "window_step", None)
+    return y - y % step if step else y
+
+
 _VIEWPORT_IDENTITY = (0, 0, 1)   # the degradation viewport: one canvas IS the glass
 
 
@@ -621,6 +631,7 @@ class FullscreenStackWM:
         taller than wide plays in its top while the touch pad stands in the
         glass under it (touch_pad.py): the game takes a 4:3 room as wide as
         the glass. With no pad it stands a little over the glass's middle.
+        Either way on a line the panel's window starts on (`window_line`).
         Where 1x fits above the on-screen keyboard, the keyboard's rows are
         none of the game's room. A game made in Editor Junior and played by
         touch on a glass it would fill gives half its size up for the pad
@@ -662,6 +673,7 @@ class FullscreenStackWM:
         oy = (rh - h) // 2
         if sc.h > sc.w and not pad:
             oy = min((sc.h - h) * 2 // 5, end - h)
+        oy = window_line(sc, oy)
         self._vp_half = half
         self.halved = (half and scale >= 2 and sc.w > sc.h
                        and not self.ws.tpad.holds_beside(ox))

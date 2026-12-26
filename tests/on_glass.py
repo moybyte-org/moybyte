@@ -1319,6 +1319,22 @@ def _push_folder(board, board_dir, local, dest):
                   dest, link)
 
 
+def push_tiny_dash(board, board_dir, work, folder):
+    """tiny_dash (tests/fixtures/tiny_dash.p8) imported under `work` and pushed
+    as the cart folder `folder`, a 128x128 canvas and a VM-free run; its
+    title."""
+    import json
+    import import_p8
+    import p8_fixture
+    out = os.path.join(work, folder)
+    import_p8.import_p8(p8_fixture.TINY_DASH_P8, out)
+    with open(os.path.join(out, "manifest.json"), encoding="utf-8") as f:
+        title = json.load(f)["title"]
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board_dir, out, root + "/" + folder)
+    return title
+
+
 # A device's holder, where it is a service (Moy Mesh has the LoRa radio while
 # it runs), stopped and started again as it was, its choice to start with the
 # console left alone.

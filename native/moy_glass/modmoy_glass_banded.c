@@ -311,6 +311,12 @@ static void banded_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
             mp_load_method_maybe(c->panel, MP_QSTR_arm_fold_snap, probe);
             dest[0] = mp_obj_new_bool(probe[0] != MP_OBJ_NULL);
             return;
+        case MP_QSTR_window_step:       // absent where the panel has none
+            mp_load_method_maybe(c->panel, MP_QSTR_WINDOW_STEP, probe);
+            if (probe[0] != MP_OBJ_NULL) {
+                dest[0] = probe[0];
+            }
+            return;
         case MP_QSTR_frames_supported:
             mp_load_method_maybe(c->panel, MP_QSTR_arm_fold_frame, probe);
             dest[0] = mp_obj_new_bool(probe[0] != MP_OBJ_NULL);

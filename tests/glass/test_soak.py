@@ -73,17 +73,8 @@ def _row(label, figures, fits):
 
 
 def _push_p8(b, work):
-    """tiny_dash imported and pushed; its title."""
-    import json
-    import import_p8
-    import p8_fixture
-    out = os.path.join(work, "soak_p8.moy")
-    import_p8.import_p8(p8_fixture.TINY_DASH_P8, out)
-    with open(os.path.join(out, "manifest.json"), encoding="utf-8") as f:
-        title = json.load(f)["title"]
-    root = str(b.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
-    on_glass._push_folder(b, glass.BOARD_DIR, out, root + "/soak_p8.moy")
-    return title
+    """tiny_dash pushed; its title."""
+    return on_glass.push_tiny_dash(b, glass.BOARD_DIR, work, "soak_p8.moy")
 
 
 def _push_jet(b, work):

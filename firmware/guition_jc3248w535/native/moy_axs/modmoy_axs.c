@@ -318,6 +318,11 @@ static uint32_t s_fold_win_frames;     // folded flushes that shipped game-windo
 // default:
 static int s_win_x, s_win_y, s_win_w, s_win_h;   // physical rect this flush
 static int s_win_bands;                          // ceil(s_win_h / BAND_ROWS)
+// THE WINDOW'S STEP: a window starts and ends on a multiple of it (the AXS
+// draw-rounding). Upright a game's rect off the step ships as the whole panel
+// (moy_axs_game_window), so the console stands games on it: it reads
+// WINDOW_STEP (moy_axs_attr), 1 turned, where the gather fills the slivers.
+#define MOY_AXS_WINDOW_STEP 8
 // What the glass holds outside the game (moy_fold_window): cleared by any
 // flush the fold does not decide, and by a rot flip.
 static moy_fold_glass_t s_glass;
@@ -1017,7 +1022,7 @@ static void moy_axs_frame_end(bool ok) {
 // exactly that), and the flush ships the whole panel.
 static bool moy_axs_game_window(int r[4]) {
     const moy_fold_rot_t geom = { MOY_AXS_PANEL_W, MOY_AXS_PANEL_H, s_rot, 0, 0, 0 };
-    moy_fold_window_rect(&geom, 8, r);
+    moy_fold_window_rect(&geom, MOY_AXS_WINDOW_STEP, r);
     if (s_rot != MOY_FOLD_STRAIGHT || r[2] == MOY_AXS_PANEL_W) {
         return true;
     }
@@ -1028,7 +1033,7 @@ static bool moy_axs_game_window(int r[4]) {
 static void moy_axs_decide_window(void) {
     const moy_fold_rot_t geom = { MOY_AXS_PANEL_W, MOY_AXS_PANEL_H, s_rot, 0, 0, 0 };
     int r[4];
-    if (moy_fold_window(&s_glass, moy_fold_consume(), &geom, 8, r)
+    if (moy_fold_window(&s_glass, moy_fold_consume(), &geom, MOY_AXS_WINDOW_STEP, r)
         && moy_axs_game_window(r)) {
         moy_axs_set_window(r);
         s_fold_win_frames++;
@@ -1533,8 +1538,8 @@ static mp_obj_t moy_axs_fault(mp_obj_t kind_in) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(moy_axs_fault_obj, moy_axs_fault);
 
-// WIDTH and HEIGHT: the console's size this start (MOY_AXS_W/H), which a
-// constant cannot be on a board whose screen turns. A delegation, not a
+// WIDTH and HEIGHT, the console's size this start (MOY_AXS_W/H), and
+// WINDOW_STEP: a constant they cannot be on a board whose screen turns. A delegation, not a
 // module __getattr__: a probe for an attribute the module lacks
 // (mp_load_method_maybe) must find nothing, not raise.
 void moy_axs_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest);
@@ -1547,6 +1552,8 @@ void moy_axs_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
         dest[0] = MP_OBJ_NEW_SMALL_INT(MOY_AXS_W);
     } else if (attr == MP_QSTR_HEIGHT) {
         dest[0] = MP_OBJ_NEW_SMALL_INT(MOY_AXS_H);
+    } else if (attr == MP_QSTR_WINDOW_STEP) {
+        dest[0] = MP_OBJ_NEW_SMALL_INT(MOY_AXS_TURNED ? 1 : MOY_AXS_WINDOW_STEP);
     }
 }
 

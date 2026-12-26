@@ -610,6 +610,9 @@ class DeviceCanvas:
         self._comp = compositor
         self.layer_copy_async = layer_copy_async
         self.w, self.h = compositor.size()
+        # The lines the panel's narrow window starts on, one in this many
+        # (wm.window_line); None where its driver names no step.
+        self.window_step = getattr(compositor, "window_step", None)
         self._buf = compositor.framebuffer()          # raw RGB565 bytearray (for moy_gfx)
         # This canvas's CANVAS row (native/moy_glass): where it draws, its draw
         # state and its colour table, which the native draw gates read.
