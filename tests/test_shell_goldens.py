@@ -794,6 +794,15 @@ def _cart_by_title(ws, title):
     raise AssertionError("seed cart not found: " + title)
 
 
+def _network_off():
+    """No SSH server, and no status item of the console's services."""
+    from runtime import ssh_service, net_item
+    ssh_service._N = None
+    ssh_service._state["serving"] = False
+    ssh_service._state["name"] = None
+    net_item.NET.attach(None)
+
+
 def _build(cfg, carts_dir):
     from runtime import host_app
     from runtime.status_items import ITEMS
@@ -807,11 +816,7 @@ def _build(cfg, carts_dir):
     for it in ITEMS.slots:              # no app's status item outlives its config
         if it.pid:
             ITEMS._free(it)
-    from runtime import ssh_service, net_item
-    ssh_service._N = None               # nor the SSH server a net config faked
-    ssh_service._state["serving"] = False
-    ssh_service._state["name"] = None
-    net_item.NET.attach(None)
+    _network_off()                      # nor the SSH server a net config faked
     ws = host_app.build_workstation(
         str(carts_dir), sys_size=cfg["sys_size"],
         font_scale=cfg["font_scale"], windowed=cfg["windowed"],
@@ -3335,6 +3340,7 @@ def _leave(ws, kind):
         moybyte.end(moy_lora.owner())
     from runtime.host import lora_sim
     lora_sim.remove()
+    _network_off()                 # ...and the SSH server the net plan fakes
     _ui().use_shape(None)          # the shape is process-wide: leave none behind
     _ui().theme_uninstall()        # ...as is the installed package
     ui_draw.input_kind(kind[0])    # ...and the input in use
@@ -3392,17 +3398,6 @@ def _updating(request):
 
 
 _CAPTURED = {}          # config -> {surface: hash}, filled only while updating
-
-
-@pytest.fixture(autouse=True)
-def _ssh_service_back():
-    """The SSH server a net config fakes is the process's one: left serving,
-    it lights the shell's status item in every later test's console."""
-    from runtime import ssh_service
-    was, state = ssh_service._N, dict(ssh_service._state)
-    yield
-    ssh_service._N = was
-    ssh_service._state.update(state)
 
 
 @pytest.fixture(scope="module", autouse=True)

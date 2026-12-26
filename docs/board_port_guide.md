@@ -883,7 +883,7 @@ The board's numbers, where a check holds it to one, are
 `tests/glass/floors/<id>.py`: a store too small for every fixture at once
 (`STORE_ROOM_BLOCKS`), or a compiled cart's frame-rate floor with how it was
 measured (`tests/glass/floors/elecrow_p4.py` is a full one). A board with no
-floors file runs those checks without the bound; the CoreS3 has none.
+floors file runs those checks without the bound.
 
 **The glass map.** `tests/glass_map.json` records where every on-glass check
 went when the per-board suites were folded into one, and

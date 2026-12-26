@@ -562,14 +562,15 @@ def _run_board(row, a, ctx):
     if console:
         run(verb("desk"), path)
         run(verb("py", DIM), path)
-    if a.no_flash or not console:
+    addon = console and not a.no_flash and board_config.web_console(d) != "online"
+    if not addon:
         # What a script left on a board not flashed now goes, and the settings
         # page DIM loaded: the suite's start probe measures the heap at rest.
         # On a headless board the flash's installs reset it through its REPL;
         # a reset through esptool and its boot line put it where the suite
         # attaches.
         run(verb("reboot"), path)
-    if console and not a.no_flash and board_config.web_console(d) != "online":
+    else:
         # The browser console add-on that fits the image just flashed, so the
         # suite's add-on check serves it (tests/on_glass.py), then a reboot:
         # the push's transfer keeps internal RAM for the boot, and the suite's

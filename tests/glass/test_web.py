@@ -4083,6 +4083,8 @@ def test_works_offline_installs_the_console_and_remove_takes_it_back(zero, mirro
     if not zero.online or zero.name != "xiao_zero":
         pytest.skip("Works offline is the XIAO's: an online console with an updater")
     _needs_password(zero)
+    if zero.peek("[n for n in __import__('os').listdir(%r) if n.startswith('web_console_')]" % CARTS):
+        pytest.skip("this board holds a copy: its owner's, left alone")
     assert json.loads(_get(zero.url + "/sync")[0])["local"] == 0
     # The room the board asks for (device/zero_offline.py, Offline.choose):
     # the pack and its files, past what the store keeps free for its seed.
@@ -5119,8 +5121,8 @@ def test_works_offline_keeps_a_console_s_page_with_no_internet(board, tmp_path):
     if not on("__import__('moy_net').page_online() and ws.console_offline is not None"):
         pytest.skip("this console's page is its own")
     st = on("ws.console_offline.state()")
-    if st["on"] or st["installed"]:
-        pytest.skip("this console keeps its copy: its owner's, left alone")
+    if st["on"] or on("ws.addon.copies()"):     # another image's too: the press takes every one
+        pytest.skip("this console holds a copy: its owner's, left alone")
     if st["free"] - on("ws.console_offline.reserve") < st["needs"]:
         assert not on("ws.console_offline.choose(True)[0]")
         assert not on("ws.console_offline.chosen()"), "a choice with no room is kept"
