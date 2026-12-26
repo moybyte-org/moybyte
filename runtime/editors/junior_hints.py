@@ -9,7 +9,7 @@
 #   Hints.path        the hand's steps through Junior's own targets, in order
 #   Hints.pointed     the step the hand points at among what the last draw placed
 #   Hints.edited      a page edited: its hint goes, a "?" stays
-#   Hints.draw        the bubble beside Moy, and the hand over its target
+#   Hints._first      a new game's three first steps: which one shows
 """Moy's hints and the stars (docs/junior_learning_2026-12.md §3.11, §4):
 Junior watches the run it hosts, never the cart (rule L1), and reads the
 program only to pick a hint (rule L2).

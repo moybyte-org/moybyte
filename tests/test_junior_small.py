@@ -260,6 +260,27 @@ def test_a_strip_scrolled_half_out_keeps_under_whose_rules(wide):
     assert any(y < top for y, _c in seen) and all(c >= top for _y, c in seen)
 
 
+def test_an_edit_is_saved_at_its_frames_end_and_play_runs_it(small):
+    """The VM's stack: a press never compiles, nor starts a game."""
+    ws, drv = small
+    L = ws.junior_layer
+    deep, saved, save = [0], [], ws.block_ui.save_blocks
+    take = L.take
+
+    def taken(t):
+        deep[0] += 1
+        take(t)
+        deep[0] -= 1
+    L.take = taken
+    ws.block_ui.save_blocks = lambda: (saved.append(deep[0]), save())[1]
+    L.take(("rule", -1, -1))
+    L.take(("pick", "start"))
+    L.take(("play",))
+    assert ws.screen == "menu" and not saved
+    drv.frame(DT)
+    assert saved == [0] and ws.screen == "desktop"
+
+
 def test_a_scroll_copies_the_strips_and_every_picture_goes_back(small):
     ws, drv = small
     L = ws.junior_layer
