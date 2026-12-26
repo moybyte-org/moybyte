@@ -724,6 +724,7 @@ SYSTEM_KEYS = {
     "use_card": (BOARD, None),      # this board's slot, kept in its NVS, never in the rows
     "app_guard": (LOCAL, None),
     "wallpaper_guard": (LOCAL, None),
+    "autorun_guard": (LOCAL, None),
     "service_restart": (LOCAL, None),
     "win_full": (LOCAL, None),
     "tz": (LOCAL, None),

@@ -294,6 +294,12 @@ class Notices:
             return False
         return True
 
+    def left_off(self, title, where):
+        """What the console starts by itself, turned off after the crashes it
+        was in (`crash_guard.Autorun`): what, why, and where it is turned on."""
+        self.notice("%s is off after 2 crashes" % title, "Turn it on in %s" % where,
+                    "warn", 15000)
+
     def announce_update(self):
         """Put the firmware-update verdict on the desktop (#53).
 

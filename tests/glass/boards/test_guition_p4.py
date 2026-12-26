@@ -4,6 +4,8 @@ glass (firmware/guition_jc8012p4a1c/README.md)."""
 
 import ast
 
+from glass.test_services import a_service_that_faults_the_board_is_turned_off
+
 
 def test_the_pointer_is_the_gsl3680(board):
     """The touch driver came up: firmware uploaded and running (the chip's
@@ -70,3 +72,7 @@ def test_a_quiet_game_frame_rotates_one_rect(board):
     assert not board.state().get("cart")
     board.cmd("py ws.home.open_desk()", wait_for="PY")     # leave the desk for the next test
     board.drain(0.5)
+
+
+def test_a_service_that_faults_the_board_is_turned_off(board, tmp_path):
+    a_service_that_faults_the_board_is_turned_off(board, tmp_path)

@@ -293,6 +293,9 @@ static void *thr_main(void *arg)
     moy_os_lock();
     self_set(t);
     moy_os_unlock();
+    if (service && t == &p->thr[0]) {
+        moy_evq_mine(pid);
+    }
 #ifndef MOY_ON_BOARD
     if (setjmp(t->home) != 0) {
         thr_done(t);

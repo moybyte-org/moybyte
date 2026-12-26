@@ -665,7 +665,7 @@ def sweep_store(root=CARTS_DIR, seed=None, export=_export, board=None):
 #                         (moy_webauth.c): a browser pairs again by the QR
 #   system/ssh_host_key   Dropbear's host key (moy_ssh.c makes one at the
 #                         next setup)
-#   app_guard, wallpaper_guard   the crash guard's strike ledgers in
+#   app_guard, wallpaper_guard, autorun_guard   the crash guard's strike ledgers in
 #                         system/settings (runtime/shell/crash_guard.py): what
 #                         failed on one board is no strike on another
 #
@@ -678,7 +678,7 @@ def sweep_store(root=CARTS_DIR, seed=None, export=_export, board=None):
 # unique id (the CPython host, the browser) keeps no stamp.
 BOARD_STAMP_NAME = "system/board"
 DEVICE_FILES = ("system/webkeys", "system/ssh_host_key")
-DEVICE_ROWS = ("app_guard", "wallpaper_guard")
+DEVICE_ROWS = ("app_guard", "wallpaper_guard", "autorun_guard")
 _BOARD_HEAD = "moyboard "
 
 

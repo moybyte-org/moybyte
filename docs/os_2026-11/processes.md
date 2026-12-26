@@ -1018,11 +1018,17 @@ it is early in phase 1.
 ## 10. Crash attribution
 
 The ledger arms one id per role in RTC memory and heals after painted frames
-(`native/moy_kernel/moy_crash.h`, `native/moy_spine/moy_ledger.h`); a
-service paints nothing, and with several processes alive a crash would strike
-whoever was armed. The design: the crash record carries **the running task's
-process id**, a service heals after N callbacks or T seconds (configuration,
-in the binding), an ELF's strikes key by content hash (`tiers.md` §1). Memory
+(`native/moy_kernel/moy_crash.h`, `native/moy_spine/moy_ledger.h`). A
+service paints nothing, so it is not armed: the crash record names **the
+process whose callback or task the crash was in**, and says whether anybody
+had opened a cart or an app since the boot. A crash in a boot's first minute
+with nothing opened is what the console started by itself, a service or the
+wallpaper, and the second one it names is turned off where a person turns it
+on (Settings' Services, Appearance), with a notice that says so; a minute
+that stands forgets the first, the third such crash in a row opens the
+recovery console whatever it names, and an update's first boot blames none
+(`crash_guard.Autorun`). The design left to build: an ELF's strikes key by
+content hash (`tiers.md` §1). Memory
 corruption by an ELF striking a bystander is accepted as the tier's trust
 level. **A native crash writes an ESP-IDF core dump to flash** (owner,
 2026-11-03), readable with gdb from the SDK (`tiers.md` §1): every console

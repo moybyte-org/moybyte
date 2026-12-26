@@ -136,12 +136,16 @@ IRAM_ATTR void __wrap_esp_panic_handler(panic_info_t *info) {
         r->role = (uint8_t)moy_kstate_open_id(&moy_k_kst, &id);
         r->pid = moy_kstate_open_pid(&moy_k_kst, r->role);
         moy_crash_strcpy(r->id, MOY_CRASH_ID_LEN, id);
+        r->alone = moy_k_kst.opened == 0;
     }
     r->build = s_build;
     if (cache) {
         r->uptime_ms = (uint32_t)(moy_now_us() / 1000);
         TaskHandle_t t = xTaskGetCurrentTaskHandleForCore(info->core);
         moy_kernel_copy_text(r->task, MOY_CRASH_TASK_LEN, t ? pcTaskGetName(t) : NULL);
+        bool vm = t != NULL && t == mp_main_task_handle;
+        uint32_t pid = vm ? moy_log_current() : moy_evq_pid_of(t);
+        moy_crash_name(r, &moy_k_kst, vm, pid > MOY_LOG_SHELL ? pid : 0, moy_log_name(pid));
         const char *what = g_panic_abort ? g_panic_abort_details : info->reason;
         if (r->kind == MOY_CRASH_TWDT) {
             what = moy_k_twdt_what;
@@ -177,6 +181,7 @@ void moy_kernel_record_vm(const char *what) {
     r->role = (uint8_t)moy_kstate_open_id(&moy_k_kst, &id);
     r->pid = moy_kstate_open_pid(&moy_k_kst, r->role);
     moy_crash_strcpy(r->id, MOY_CRASH_ID_LEN, id);
+    r->alone = moy_k_kst.opened == 0;
     moy_crash_strcpy(r->task, MOY_CRASH_TASK_LEN, pcTaskGetName(NULL));
     moy_crash_strcpy(r->what, MOY_CRASH_WHAT_LEN, what);
     moy_crash_seal(r);
@@ -245,12 +250,12 @@ static void moy_kernel_intake(void) {
     esp_reset_reason_t rr = esp_reset_reason();
     bool have = moy_crash_valid(&moy_k_krec);
     if (!have && !moy_kernel_unclean(rr)) {
-        moy_kstate_intake(&moy_k_kst, NULL);
+        moy_kstate_intake(&moy_k_kst, NULL, s_build);
         memset(&moy_k_krec, 0, sizeof(moy_k_krec));
         return;
     }
     if (have) {
-        moy_kstate_intake(&moy_k_kst, &moy_k_krec);
+        moy_kstate_intake(&moy_k_kst, &moy_k_krec, s_build);
     }
     moy_crash_rec_t *r = moy_kernel_rec_buf();
     if (r == NULL) {
@@ -305,6 +310,18 @@ const moy_crash_rec_t *moy_kernel_take_crash(void) {
     }
     s_fresh = false;
     return moy_kernel_last_crash();
+}
+
+const moy_crash_rec_t *moy_kernel_fresh_crash(void) {
+    return s_fresh ? moy_kernel_last_crash() : NULL;
+}
+
+void moy_kernel_opened(void) {
+    moy_k_kst.opened = 1;
+}
+
+void moy_kernel_backdrop(const char *id) {
+    moy_crash_strcpy(moy_k_kst.backdrop, MOY_CRASH_ID_LEN, id);
 }
 
 uint32_t moy_kernel_build(void) {

@@ -83,6 +83,7 @@ const char *moy_crash_role_name(int role) {
         case MOY_ROLE_APP: return "app";
         case MOY_ROLE_WALLPAPER: return "wallpaper";
         case MOY_ROLE_GAME: return "game";
+        case MOY_ROLE_SERVICE: return "service";
         default: return "none";
     }
 }
@@ -104,6 +105,8 @@ void moy_kstate_open(moy_kstate_t *st) {
         memset(st->open_wallpaper, 0, sizeof(st->open_wallpaper));
         memset(st->open_game, 0, sizeof(st->open_game));
         st->open_game_pid = 0;
+        memset(st->backdrop, 0, sizeof(st->backdrop));
+        st->opened = 0;
         return;
     }
     memset(st, 0, sizeof(*st));
@@ -112,10 +115,16 @@ void moy_kstate_open(moy_kstate_t *st) {
     st->crash_limit = MOY_CRASH_LIMIT;
 }
 
-void moy_kstate_intake(moy_kstate_t *st, const moy_crash_rec_t *rec) {
+void moy_kstate_intake(moy_kstate_t *st, moy_crash_rec_t *rec, uint32_t build) {
     if (rec == NULL) {
         st->crashes = 0;
-    } else if (rec->role == MOY_ROLE_NONE && rec->kind != MOY_CRASH_RESET
+        return;
+    }
+    if (rec->build != build) {
+        rec->alone = 0;
+    }
+    if ((rec->role == MOY_ROLE_NONE || rec->role == MOY_ROLE_SERVICE || rec->alone)
+               && rec->kind != MOY_CRASH_RESET
                && st->crashes < 255) {
         st->crashes++;
     }
@@ -154,6 +163,21 @@ moy_boot_decision_t moy_boot_decide(moy_kstate_t *st) {
 
 void moy_boot_proven(moy_kstate_t *st) {
     st->unproven = 0;
+}
+
+void moy_crash_name(moy_crash_rec_t *r, const moy_kstate_t *st, int vm, uint32_t pid,
+                    const char *name) {
+    if (r->role == MOY_ROLE_APP) {
+        return;
+    }
+    if (pid != 0 && pid != r->pid && name != NULL && name[0] != '\0') {
+        r->role = MOY_ROLE_SERVICE;
+        r->pid = pid;
+        moy_crash_strcpy(r->id, MOY_CRASH_ID_LEN, name);
+    } else if (vm && r->role == MOY_ROLE_NONE && r->alone && st->backdrop[0] != '\0') {
+        r->role = MOY_ROLE_WALLPAPER;
+        moy_crash_strcpy(r->id, MOY_CRASH_ID_LEN, st->backdrop);
+    }
 }
 
 void moy_kstate_arm(moy_kstate_t *st, int role, const char *id) {

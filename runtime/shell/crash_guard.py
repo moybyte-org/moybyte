@@ -54,6 +54,24 @@ again in Appearance is the kid saying "try again", and the pick
 with the firmware that brings a newer version of it: the boot's seed rewrites
 it, and `Spine.forgive_reseeded` forgives it in both roles, as new code.
 
+## What the console starts by itself
+
+Both ledgers let go of a run after three frames, and never hold a service,
+which paints none. A service or a wallpaper that kills the board later than
+that would do it again at the next boot, with nobody there who opened
+anything. `Autorun` counts those from the kernel's record alone
+(native/moy_kernel/moy_crash.h, WHAT THE BOOT STARTS BY ITSELF): a crash in
+the boot's first minute, before anybody opened a cart or an app, is a strike
+against the service or the wallpaper it names, and the second turns it off
+where a person turns it on: a service's switch in Settings' Services, a
+wallpaper's strikes in its own ledger, which picking it in Appearance
+forgives. A notice says so (`Notices.left_off`). A minute of a boot that
+stands forgets the strike. The third such crash in a row, whatever it names,
+opens the recovery console (THE CRASH COUNT), so a wrong name costs one
+switch. A crash later than a minute into every boot is not counted here: there is
+time to turn the thing off. A healthy boot asks the kernel once, reads one
+row and writes nothing.
+
 ## What it costs, stated plainly
 
 An armed run costs two small `system/settings` writes: one at `arm`, one at the
@@ -213,6 +231,13 @@ def core_dump():
 def clear_core_dump():
     """Erase the core dump: True once it is gone."""
     return _native is not None and bool(_native.clear_dump())
+
+
+def opened():
+    """Somebody opened a cart or an app: a crash after this is not the boot's
+    own doing (`Autorun`)."""
+    if _native is not None:
+        _native.opened()
 
 
 def crash_available():
@@ -447,6 +472,74 @@ class CrashGuard:
         the board died first."""
         if _native is not None:
             _native.arm(_ROLE.get(self._key, 1), cid)
+
+
+class Autorun:
+    """What the console starts by itself and the crashes it was in (the module
+    docstring's "What the console starts by itself"), over `store` as the
+    ledgers are. The row is `{"ROLE:ID": strikes}`, absent while all is well."""
+
+    KEY = "autorun_guard"
+    STRIKES = 2                 # one under the crash count's three
+    WINDOW_MS = 60000
+    ROLES = ("service", "wallpaper")
+
+    def __init__(self, store):
+        self._store = store
+        self._read = False
+        self.left = None        # (title, where it is turned on) of a wallpaper left off
+
+    def read(self):
+        """The crash before this boot, counted: called once the rows are
+        loaded and before anything of the boot's own starts. True where it
+        made a strike, which the caller lands on the medium at once."""
+        if self._read or _native is None:
+            return False
+        self._read = True
+        rec = _native.fresh()
+        if (not rec or not rec["alone"] or rec["role"] not in self.ROLES or not rec["id"]
+                or not 0 < rec["uptime_ms"] < self.WINDOW_MS):
+            return False
+        row = self._rows()
+        k = self._name(rec["role"], rec["id"])
+        row[k] = row.get(k, 0) + 1
+        self._store.set(self.KEY, row)
+        return True
+
+    def _rows(self):
+        row = self._store.get(self.KEY)
+        return dict(row) if isinstance(row, dict) else {}
+
+    @staticmethod
+    def _name(role, cid):
+        return "%s:%s" % (role, str(cid)[:23])      # MOY_CRASH_ID_LEN, its end included
+
+    def out(self, role, cid):
+        """Whether `cid` is to be left off, said once: its strikes go with the
+        answer, and the caller turns it off where a person turns it on."""
+        if self._store.get(self.KEY) is None:
+            return False
+        row = self._rows()
+        if row.get(self._name(role, cid), 0) < self.STRIKES:
+            return False
+        del row[self._name(role, cid)]
+        if row:
+            self._store.set(self.KEY, row)
+        else:
+            self.heal()
+        return True
+
+    def owed(self):
+        """Whether a strike waits for its minute (`heal`)."""
+        return self._store.get(self.KEY) is not None
+
+    def heal(self):
+        self._store.delete(self.KEY)
+
+    def backdrop(self, cid):
+        """The wallpaper cart the desk runs from here on, None for none."""
+        if _native is not None:
+            _native.backdrop(cid)
 
 
 # The native spine carries this ledger too (native/moy_spine/moy_ledger.c): the

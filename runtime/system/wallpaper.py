@@ -344,6 +344,9 @@ class Wallpaper:
         """Drop the compiled wallpaper (back to the fill). Called by the look
         (`Appearance._show_wallpaper`) before it shows the next one."""
         self._end_hosted()
+        auto = getattr(self.ws, "autorun", None)
+        if auto is not None:
+            auto.backdrop(None)
         self._wp_ns = self._wp_update = self._wp_draw = None
         self._wp_cart = None
         self._wp_pics = None
@@ -570,11 +573,22 @@ class Wallpaper:
             self._wp_pics = pics
             return
         guard = getattr(ws, "wallpaper_guard", None)
-        armed = guard is None or guard.arm(ws.look.wp_id_for(cart), self._proof(cart))
+        auto = getattr(ws, "autorun", None)
+        wid = ws.look.wp_id_for(cart)
+        if auto is not None:
+            if guard is not None and auto.out("wallpaper", wid):
+                for _ in range(guard.STRIKES):      # struck out in its own ledger
+                    guard.release()
+                    guard.arm(wid)
+                auto.left = (cart.get("title") or "Wallpaper", "Appearance")
+            auto.backdrop(wid)          # a crash of the console's own frame names it
+        armed = guard is None or guard.arm(wid, self._proof(cart))
         if guard is not None:
             ws.prefs.write_now()    # the strike on the medium before the cart's code runs
         if not armed:
             self._refused = cart.get("title") or "Wallpaper"
+            if auto is not None:
+                auto.backdrop(None)
             return
         try:
             # (a per-glass wallpaper is a Python cart's: its QUIET and SUBJECT

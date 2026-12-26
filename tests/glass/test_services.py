@@ -8,7 +8,8 @@ import sys
 
 import glass
 from glass import check, needs
-from on_glass import ROOT, cart_up, _desk_back, _line_since, _said_since, _sh, push_fixture
+from on_glass import (RESCAN, ROOT, cart_up, _desk_back, _line_since, _push_folder, _said_since,
+                      _sh, push_fixture)
 
 
 def an_alarm_wakes_the_screen_and_at_logs(board):
@@ -517,6 +518,105 @@ def stale_handle_is_refused_loudly(board):
     assert "StaleHandle" in board.last_error, board.last_error
     assert "stale app handle %d" % forged in board.last_error, board.last_error
     assert board.pyval("ws.apps.title(%d)" % live, strict=True)
+
+
+FAULTY = "local.glass_faulty"
+# Its fault comes long after its start: past the shell's own ledgers, and late
+# enough for the check to have the board's port again after the boot.
+FAULTY_MS = 25000
+FAULTY_SRC = """import moybyte
+
+
+def fault():
+    __import__("moy_crash").panic("fault")
+
+
+moybyte.after(%d, fault)
+""" % FAULTY_MS
+
+
+# The kernel's crash record gone from NVS, for the next boot to have none.
+NO_CRASH = """
+import esp32
+try:
+    _n = esp32.NVS('moy_kernel')
+    _n.erase_key('crash')
+    _n.commit()
+except OSError:
+    pass
+__import__('moy_crash').clear_dump()
+"""
+
+
+def _booted_again(board, last=None, timeout=90.0):
+    """The console back by itself after a crash that is not the one in record
+    `last`, its port opened again where the restart moved it: its record."""
+    import time
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        time.sleep(2.0)
+        try:
+            rec = board.pyval("(__import__('moy_crash').last(), ws.frame_state.frames_drawn)",
+                              timeout=6)
+            if rec and rec[0] and rec[1] and (last is None or rec[0]["boot"] != last["boot"]):
+                return rec[0]
+        except Exception:  # noqa: BLE001 -- its port went with the restart
+            try:
+                board.reopen()
+            except Exception:  # noqa: BLE001 -- not there yet
+                pass
+    raise AssertionError("the board did not come back after its fault")
+
+
+def a_service_that_faults_the_board_is_turned_off(board, tmp_path):
+    """What the boot starts by itself, on glass (runtime/shell/crash_guard.py,
+    Autorun): a service turned on in Settings' Services stores to address 0
+    from its callback 25 s after every start. Its first crash is a strike
+    that names it, the second turns its switch off, and the board, which
+    nobody touched, stands again with a notice that says where the switch
+    is. Called from the file of one S3 and one P4 (tests/glass/boards)."""
+    import json
+    import time
+    d = tmp_path / FAULTY
+    d.mkdir()
+    (d / "manifest.json").write_text(json.dumps({
+        "format": "moy-1", "title": "Faulty", "id": FAULTY, "runtime": "python",
+        "main": "main.py", "moybyte": {"type": "service", "permissions": []}}))
+    (d / "main.py").write_text(FAULTY_SRC)
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    choice = "__import__('scheduler').SCHED.choice(%r)" % FAULTY
+    row = "ws.system.get('autorun_guard')"
+    try:
+        _push_folder(board, board.board_dir, str(d), "%s/%s.moy" % (root, FAULTY))
+        board.pyval(RESCAN, timeout=60)
+        board.pyval("(__import__('scheduler').attach(ws), __import__('scheduler').SCHED"
+                    ".set_choice(%r, True), ws.prefs.write_now()) and 1" % FAULTY, strict=True)
+        board.pyexec(NO_CRASH, strict=True)
+        glass.reboot(board)
+        assert board.pyval(row, strict=True) is None
+        assert board.pyval("__import__('moy_crash').last()", strict=True) is None
+
+        rec = _booted_again(board)
+        assert (rec["role"], rec["id"], rec["alone"]) == ("service", FAULTY, True), rec
+        assert rec["kind"] == "fault" and rec["uptime_ms"] > FAULTY_MS, rec
+        assert board.pyval(row, strict=True) == {"service:" + FAULTY: 1}
+
+        rec = _booted_again(board, rec)
+        assert (rec["role"], rec["id"]) == ("service", FAULTY), rec
+        board.drain(1.0)
+        assert board.pyval(choice, strict=True) is False
+        assert board.pyval(row, strict=True) is None
+        up = board.pyval("ws.notice_up", strict=True)
+        assert up and up[0] == "Faulty is off after 2 crashes" and "Services" in up[1], up
+        time.sleep(FAULTY_MS / 1000 + 10)       # past where it would fault again
+        now = board.pyval("__import__('moy_crash').last()", strict=True)
+        assert now["boot"] == rec["boot"]
+    finally:
+        board.pyval("[ws.system.set('service_run', {k: v for k, v in "
+                    "(ws.system.get('service_run') or {}).items() if k != %r}), "
+                    "ws.prefs.write_now()] and 1" % FAULTY, timeout=30)
+        board.pyexec(NO_CRASH, strict=True)
+        glass.reboot(board)
 
 
 @needs("console", "wasm", "vm_stop")

@@ -106,6 +106,14 @@ int moy_kernel_crash_limit(int n, int *count);
 // boot's intake took, once.
 const moy_crash_rec_t *moy_kernel_last_crash(void);
 const moy_crash_rec_t *moy_kernel_take_crash(void);
+// The same record while nobody has taken it.
+const moy_crash_rec_t *moy_kernel_fresh_crash(void);
+
+// Somebody opened a cart or an app: a crash from here on is not the boot's
+// own doing. And the wallpaper cart the desk runs, NULL for none (moy_crash.h,
+// WHAT THE BOOT STARTS BY ITSELF).
+void moy_kernel_opened(void);
+void moy_kernel_backdrop(const char *id);
 
 // The core dump the last panic wrote to flash: its size, 0 for none (no
 // partition on this board's table, or a dump whose checksum fails). Clearing
