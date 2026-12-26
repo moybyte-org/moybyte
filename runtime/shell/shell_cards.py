@@ -1324,11 +1324,11 @@ class SystemMenuUI:
                 rows.append(head)
                 rows.extend(verbs)
                 rows.append(("sep",))
-        elif self.ws.screen == "launcher" or self._projects_focused():
+        elif self.ws.home.shown() or self._projects_focused():
             # over the home, or the desk's PROJECTS window holding the focus,
             # the selected card's group in the open cart's place: its title
             # over its verbs (`card_rows`)
-            card = self.card_rows(None if self.ws.screen == "launcher"
+            card = self.card_rows(None if self.ws.home.shown()
                                   else self.ws.projects_layer)
             if card:
                 rows.extend(card)
@@ -1344,7 +1344,7 @@ class SystemMenuUI:
         # with no back of its own (the Editor's bar draws none, and the
         # T-Deck's Code tab types K), as the home key goes (`home_key`).
         ws = self.ws
-        if not ws.windowed_chrome and not ws.wm.top_is("launcher"):
+        if not ws.windowed_chrome and not ws.home.shown():
             rows.append(_row("item", "menu.home", ws.home.home_key))
         # Minimise over an app cart on a handheld, the pause card's Minimise
         # for a game (the console key's tap over an app opens this menu): the
@@ -1357,7 +1357,7 @@ class SystemMenuUI:
         # SEARCH (#105): only meaningful over the run-grid, so it's offered ONLY
         # from the launcher home -- the label flips to CLEAR SEARCH once a query
         # is active/typing, so the same row both opens and dismisses it.
-        if self.ws.screen == "launcher":
+        if self.ws.home.shown():
             sid = ("menu.clear_search" if (self.ws.search_typing or self.ws.search_query)
                    else "menu.search")
             rows.append(_row("item", sid, self.ws.home.toggle_search))
@@ -1621,7 +1621,7 @@ class SystemMenuUI:
         frame stays the one before the menu (its close stamps it)."""
         wm = self.ws.wm
         return (self.ws.sysmenu.open and getattr(wm, "pop_paint", None) is None
-                and wm.overlay_sig() == 64 and wm.top_is("launcher"))
+                and wm.overlay_sig() == 64 and self.ws.home.shown())
 
     def _home_key(self, cv):
         """What the frame under the card is a function of while the home
@@ -1740,7 +1740,7 @@ class SystemMenuUI:
         ws = self.ws
         lay = ws.layout
         x, y, w, h = lay.cx, lay.cy, lay.cw, lay.ch
-        if ws.screen == "launcher":
+        if ws.home.shown():
             foot = ws.launcher_layer.grid.foot()
             if foot is not None:
                 top = foot[5][1]
@@ -2022,7 +2022,7 @@ class AboutCard:
         """The home's hint strip under the card, (x, y, w, h), or None (an
         arrangement with no foot strip)."""
         ws = self.ws
-        if ws.screen != "launcher" or _desk_class():
+        if not ws.home.shown() or _desk_class():
             return None
         foot = getattr(ws.launcher_layer.grid, "foot", None)
         foot = foot() if foot is not None else None

@@ -458,7 +458,7 @@ class CartManager:
         name = builtin_name(path)
         if name is None:
             return True
-        return (name != STARTER and not self.ws.kids_desk and moy_carts.removable(name)
+        return (name != STARTER and self.ws.who.deletes_built_ins and moy_carts.removable(name)
                 and bool(getattr(self.ws, "cart_own", None)))
 
     def put_back(self, titles):

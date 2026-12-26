@@ -182,7 +182,7 @@ def _moy(sl):
 def opened():
     sl = _sl()
     s.name_hint = _ssh.default_name()
-    s.kids = sl.ws.kids_desk
+    s.kids = sl.ws.who.kids
     s.junior = sl.ws.home.junior_here()
     cart = sl.ws.home.starter()
     if cart is not None:

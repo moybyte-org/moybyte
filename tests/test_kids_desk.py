@@ -50,11 +50,11 @@ def test_the_kids_desk_shows_its_apps_and_the_grown_up_desk_gives_back_the_rest(
     apps, games = _titles(ws, "apps"), _titles(ws, "games")
     assert len(apps) > len(KIDS) and "My Art" not in apps
     ws.toggles.set_kids_desk(True)
-    assert ws.kids_desk and ws.system.get("kids_desk")
+    assert ws.who.kids and ws.system.get("kids_desk")
     assert _titles(ws, "apps") == KIDS
     assert _titles(ws, "games") == games, "Play keeps every game"
     ws.toggles.set_kids_desk(False)
-    assert not ws.kids_desk and ws.system.get("kids_desk") is None
+    assert not ws.who.kids and ws.system.get("kids_desk") is None
     assert _titles(ws, "apps") == apps
 
 
@@ -362,7 +362,7 @@ def test_the_kids_desk_is_kept_across_a_boot(tmp_path):
     ws.toggles.set_kids_desk(True)
     ws.prefs.write_now()                    # the reboot's way out
     again, _drv2 = _ws(tmp_path, "tdeck")
-    assert again.kids_desk and _titles(again, "apps") == KIDS
+    assert again.who.kids and _titles(again, "apps") == KIDS
 
 
 def _stops(ws, drv):
@@ -423,7 +423,7 @@ def test_setup_offers_the_kids_desk_and_ends_on_moys_jump_played(tmp_path):
         eng.run(run)
         ui.commit(eng)
     kids(True)
-    assert ws.kids_desk and sl.setup.order == order
+    assert ws.who.kids and sl.setup.order == order
     eng.run(setup_ui.play)
     ui.commit(eng)
     for _ in range(5):
@@ -444,7 +444,7 @@ def test_setup_on_the_desk_keeps_make_with_the_kids_desk(tmp_path):
         setup_ui.kids_set()
     eng.run(run)
     ui.commit(eng)
-    assert ws.kids_desk and sl.setup.order[-2:] == ["kids", "make"]
+    assert ws.who.kids and sl.setup.order[-2:] == ["kids", "make"]
 
 
 def test_the_kids_desk_deletes_what_the_kid_made_and_no_built_in(tmp_path):
