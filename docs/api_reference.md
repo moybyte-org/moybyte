@@ -749,7 +749,7 @@ app's, the words a word prop takes. In a type the `|` is written "or".
 - **Every node but the page:** `shown` cond. **A child of a row or a grid:** `span`, `grow`.
 - **An action:** `hint` tpl, `when` cond, `off` `"hide"` `"grey"`, `takes` takes, `row` name, `chars` text, `keys` list, `icon` name, `push` name, `unit` name. **A hook:** `takes` takes, `unit` name.
 - **`takes=`:** `none`, `row`, `arg`, `char`, `pointer`, `cells`. **`off=`:** `hide`, `grey`.
-- **Roles an action's keys name (`"role:search"`):** `confirm`, `back`, `more`, `left`, `right`, `up`, `down`, `search`, `goto`, `complete`, `undo`, `redo`, `play`, `tools`, `menu`, `rename`, `new`, `duplicate`, `delete`.
+- **Roles an action's keys name (`"role:search"`):** `confirm`, `back`, `more`, `left`, `right`, `up`, `down`, `search`, `goto`, `complete`, `undo`, `redo`, `play`, `tools`, `menu`, `rename`, `new`, `duplicate`, `delete`, `swipe_left`, `swipe_right`.
 - **`ui.app`'s fields:** `icon`, `size`, `min`, `back`, `glass`.
 - **System values (`ui.sys`, `{@desk}`):** `desk` bool, `handheld` bool, `wide` bool, `tall` bool, `touch` bool, `input` enum, `focus` text, `current` bool.
 - **Error codes** (`docs/app_api_v1.md` §3, Errors, has each): A01, A02, A03, A07, A08, A09, A10, B01, B02, B03, C01, C02, C03, D01, D02, D04, E00, E01, E02, E03, G01, H01, H03, I02, K01, K02, K03, K04, L03, M01, N01, N02, N03, N04, N06, N07, N08, N09, O01, O02, O04, P01, P02, P03, P04, P05, Q01, R01, S01, S02, S03, S04, S05, S06, S07, S08, S09, S11, S12, S13, T01, T02, T03, T04, T05, T06, U02, U08, W01, W02, X01.

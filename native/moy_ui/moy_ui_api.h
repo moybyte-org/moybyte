@@ -701,6 +701,7 @@ typedef struct {
     uint8_t elsewhere;              // the keys are another surface's: no focus
     uint8_t tap;                    // the board's tap floor (moy_ui.h's MOY_UI_TAP)
     uint8_t tap_row;                // ...its rows' height, px, where the host says (0: MOY_UI_TAP_ROW)
+    uint8_t swipes, swiped;         // the page answers swipes; the one the last release made
     uint8_t app;                    // its buttons' row of app_buttons + 1, 0 none
     uint8_t n_prev, n_cur, has_at, gesture;    // gesture: 0 none, 1 down, 2 a scroll, 3 sideways
     // The stops last frame recorded and this one's: the context's own tables
@@ -1203,6 +1204,13 @@ void moy_ui_api_twin(moy_ui_ctx_t *c);
 // Whether a tap came up this frame on the menu button the last frame drew where it went down
 // (the menu of the row or card it is on opens), once.
 int moy_ui_api_twin_taken(moy_ui_ctx_t *c);
+// Whether the page answers swipes: a press let go MOY_UI_SWIPE units to a side, more across
+// than down, on nothing that moves sideways itself (a slider, rows side by side, a part that
+// holds the pointer), is then one, and taps nothing. moy_ui_api_swiped answers the last
+// release's, once: -1 to the left, 1 to the right, 0 none.
+#define MOY_UI_SWIPE 40
+void moy_ui_api_swipes(moy_ui_ctx_t *c, int on);
+int moy_ui_api_swiped(moy_ui_ctx_t *c);
 // A choice of `n` options with `cur` (from 0, -1 none) current: `kind`
 // MOY_UI_V_CYCLE, MOY_UI_V_SEG and MOY_UI_V_TABS (a tab row: its options
 // from the left, its label only its id) take `opts` NUL-separated,

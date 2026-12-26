@@ -34,7 +34,8 @@ local F_BAND, F_TRACE, F_PAGES, F_BACK = 4, 16, 256, 65536
 local A_HOOK, A_ROLE_CONFIRM, A_ROLE_BACK, A_ROLE_MORE, A_ROLE_MENU = 1, 2, 4, 32, 512
 -- the verbs' roles, whose keys the engine binds per input (uit_role_keys)
 local VERB_ROLES = { ["role:rename"] = 1024, ["role:new"] = 2048, ["role:duplicate"] = 4096,
-                     ["role:delete"] = 8192, ["role:search"] = 16384 }
+                     ["role:delete"] = 8192, ["role:search"] = 16384,
+                     ["role:swipe_left"] = 32768, ["role:swipe_right"] = 65536 }
 local E_CHECK = -6
 local KINDS = { page = 1, group = 2, label = 3, info = 4, link = 5, button = 6, toggle = 7, rows = 8, dialog = 9,
                 seg = 10, slider = 11, field = 12, empty = 13, progress = 14, text_view = 15, scroll = 16, menu = 17,

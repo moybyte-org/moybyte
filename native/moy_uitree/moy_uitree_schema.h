@@ -766,7 +766,7 @@ static const char *const UIT_SKEYS[] = {
 // action's and a hook's options, an app's fields and the shell's
 #define UIT_STAKES "none,row,arg,char,pointer,cells"
 #define UIT_STAKES_PARAMS "011112"
-#define UIT_SROLES "confirm,back,more,left,right,up,down,search,goto,complete,undo,redo,play,tools,menu,rename,new,duplicate,delete"
+#define UIT_SROLES "confirm,back,more,left,right,up,down,search,goto,complete,undo,redo,play,tools,menu,rename,new,duplicate,delete,swipe_left,swipe_right"
 #define UIT_SSHELL_ROLES "home,full,system"
 #define UIT_SOFFS "hide,grey"
 #define UIT_SACTION_PROPS "hint,when,off,takes,row,chars,keys,icon,push,unit"

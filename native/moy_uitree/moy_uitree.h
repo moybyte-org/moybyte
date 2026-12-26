@@ -94,7 +94,10 @@ enum { UIT_A_HOOK = 1, UIT_A_ROLE_CONFIRM = 2, UIT_A_ROLE_BACK = 4, UIT_A_ROW = 
        UIT_A_ROLE_MENU = 512,    // the menu role: the menu of the focused row (a right click's, a pad's X)
        // the verbs' roles, whose keys the engine binds per input (uit_role_keys)
        UIT_A_ROLE_RENAME = 1024, UIT_A_ROLE_NEW = 2048, UIT_A_ROLE_DUPLICATE = 4096,
-       UIT_A_ROLE_DELETE = 8192, UIT_A_ROLE_SEARCH = 16384 };
+       UIT_A_ROLE_DELETE = 8192, UIT_A_ROLE_SEARCH = 16384,
+       // a finger's swipe to a side over the page (moy_ui_api_swipes)
+       UIT_A_SWIPE_LEFT = 32768, UIT_A_SWIPE_RIGHT = 65536 };
+#define UIT_SWIPE_SHIFT 15
 
 typedef struct uit uit_t;
 

@@ -168,7 +168,8 @@ A_HOOK, A_ROLE_CONFIRM, A_ROLE_BACK, A_SHIFT_ENTER, A_ARROWS_V, A_ARROWS_H, A_AP
 A_ROLE_MORE, A_ROLE_MENU = 32, 512     # the more and menu roles: a pad's Y and X, the M key
 # the verbs' roles, whose keys the engine binds per input (uit_role_keys)
 _VERB_ROLES = {"role:rename": 1024, "role:new": 2048, "role:duplicate": 4096,
-               "role:delete": 8192, "role:search": 16384}
+               "role:delete": 8192, "role:search": 16384,
+               "role:swipe_left": 32768, "role:swipe_right": 65536}
 PAD_X, PAD_Y = 1, 2                    # uit_role_keys' pad bits
 INPUTS = ("keys", "tdeck", "pad", "touch")
 # the size classes a handler and a derive read (`uitree._ref`'s @desk...), by their bits: 4 the

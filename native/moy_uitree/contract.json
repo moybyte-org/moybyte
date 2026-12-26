@@ -2575,6 +2575,14 @@
   "system": {
    "owner": "shell",
    "level": "shell"
+  },
+  "swipe_left": {
+   "owner": "app",
+   "level": 2
+  },
+  "swipe_right": {
+   "owner": "app",
+   "level": 2
   }
  },
  "offs": [

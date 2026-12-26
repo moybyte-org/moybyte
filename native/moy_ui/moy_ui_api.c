@@ -2027,7 +2027,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
             } else if (keep_lr && dx > slop && dx > dy) {
                 c->gesture = 3;         // a slider's knob follows it; a stepper's release taps
                 settled = 0;
-            } else if (dy > slop || down >= 0) {
+            } else if ((dy > slop && !(c->swipes && dx > dy)) || down >= 0) {
                 int dir = y < c->press_y ? 1 : (y > c->press_y ? -1 : 0);
                 int pg = down >= 0 ? down : page_scroll_at(c, v, n, c->press_x, c->press_y, 0, dir);
                 c->drag_page = pg >= 0 ? v[pg].id : 0;
@@ -2071,6 +2071,17 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
                 moy_ui_scroll_drag_end(&k->sc, k->scroll, content, extent);
             } else if (k != NULL) {
                 k->sc.flags &= ~MOY_UI_SCROLL_DRAG;
+            }
+        }
+        if (c->gesture == 1 && c->swipes && live) {
+            int h = c->press ? mua_find(v, n, c->press) : -1;
+            int own = h >= 0 && ((v[h].flags & (STOP_HOLD | STOP_KEEP_LR))
+                                 || (v[h].part && v[h].page == NO_PAGE));
+            int dx = x - c->press_x, dy = y - c->press_y, far = dx < 0 ? -dx : dx;
+            if (!own && far >= MOY_UI_SWIPE * c->fs && far > 2 * (dy < 0 ? -dy : dy)) {
+                c->swiped = dx < 0 ? 1 : 2;
+                c->press = 0;
+                c->twin_at.w = 0;
             }
         }
         if (c->gesture != 2 && c->twin_at.w > 0 && live && mua_inside(c->twin_at, x, y)) {
@@ -4655,6 +4666,16 @@ static int twin_put(moy_ui_ctx_t *c, moy_ui_box_t b, int st) {
 
 void moy_ui_api_twin(moy_ui_ctx_t *c) {
     c->twin_next = 1;
+}
+
+void moy_ui_api_swipes(moy_ui_ctx_t *c, int on) {
+    c->swipes = (uint8_t)(on != 0);
+}
+
+int moy_ui_api_swiped(moy_ui_ctx_t *c) {
+    int s = c->swiped;
+    c->swiped = 0;
+    return s == 1 ? -1 : s == 2 ? 1 : 0;
 }
 
 int moy_ui_api_twin_taken(moy_ui_ctx_t *c) {

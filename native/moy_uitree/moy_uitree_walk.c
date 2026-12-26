@@ -415,7 +415,7 @@ static int role_key(uit_t *e, int flag, const char *how)
 {
     int act = -1;
     for (int a = 0; a < e->nacts && act < 0; a++)
-        if (e->acts[a].flags & flag)
+        if ((e->acts[a].flags | e->acts[a].swipe << UIT_SWIPE_SHIFT) & flag)
             act = a;
     if (act < 0)
         return 0;
@@ -8665,6 +8665,13 @@ static int frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y
     e->tap = c->tap;
     if (moy_ui_api_twin_taken(c) && e->nnodes && uit_dialog(e) < 0 && !e->editing)
         role_key(e, UIT_A_ROLE_MENU, "twin menu on");      // the menu button tapped: Select+A's
+    int swipes = 0, swiped = moy_ui_api_swiped(c);
+    for (int a = 0; a < e->nacts; a++)
+        swipes |= e->acts[a].swipe && uit_act_can(e, a, -1, -1);
+    swipes = swipes && uit_dialog(e) < 0;
+    if (swipes && swiped)
+        role_key(e, swiped < 0 ? UIT_A_SWIPE_LEFT : UIT_A_SWIPE_RIGHT, "swipe on");
+    moy_ui_api_swipes(c, swipes);
     e->sink = s;
     uit_pics_frame(e);
     e->spotted = 0;

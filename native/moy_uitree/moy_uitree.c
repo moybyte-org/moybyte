@@ -737,7 +737,8 @@ int uit_action(uit_t *e, const char *name, const char *label, const char *hint, 
         A.when = (int16_t)c;
     }
     A.off = (uint8_t)off;
-    A.flags = (uint16_t)flags;
+    A.flags = (uint16_t)(flags & 0x7fff);
+    A.swipe = (uint8_t)((flags >> UIT_SWIPE_SHIFT) & 3);
     int ls = pool_puts(e, letters ? letters : "");
     if (ls < 0)
         return UIT_E_NOMEM;

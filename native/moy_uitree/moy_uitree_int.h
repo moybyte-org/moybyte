@@ -131,7 +131,8 @@ typedef struct {
     int16_t hint;               // a template
     int16_t when;               // a cond or -1
     uint8_t off;
-    uint16_t flags;
+    uint8_t swipe;              // UIT_A_SWIPE_LEFT and _RIGHT, >> UIT_SWIPE_SHIFT
+    uint16_t flags;             // the other UIT_A_*
     uint8_t letter;             // its first letter, the band's
     uint16_t letters;           // pool: every letter it answers
     uint16_t chars;             // pool: every character it is handed (chars=)
