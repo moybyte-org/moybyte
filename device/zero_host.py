@@ -88,6 +88,7 @@ slowly for a minute.
 import gc
 import json
 import os
+import sys
 import time
 
 try:
@@ -151,31 +152,61 @@ def identity():
 # responder, which probes for a conflict before it claims one): the one its
 # owner gave it (setup's form, Improv, Settings), else its own,
 # `moybyte-zero-XXXX` from its access point's MAC, as its setup access point
-# is named (zero_setup.ap_ssid), so two Zeros on one network never answer to
+# is named (`ap_ssid`), so two Zeros on one network never answer to
 # one name and a board's name never changes across boots. A saved
 # "moybyte-zero", the setup form's default before the board's own name
 # (2026-11-26), is no owner's choice and gives way to it.
 _OWN = [None]
+OLD_DEFAULT = "moybyte-zero"
+# Hostname characters. The name becomes the kernel's mDNS name, i.e. the label
+# the whole point of this board is being findable by, so it takes what a DNS
+# label takes and nothing else.
+_NAME_OK = "abcdefghijklmnopqrstuvwxyz0123456789-"
+
+
+def ap_ssid(mac):
+    """`moybyte-zero-XXXX` from the AP interface's MAC (its last two bytes):
+    the setup access point's name, and the board's own name on the network
+    (`board_name`) until its owner names it.
+
+    The tail rather than a counter or a random number: two Zeros on one desk
+    must not collide, the MAC is the only per-board fact available before any
+    configuration exists, and its last two bytes are what every other consumer
+    device puts on the end of its own setup SSID.
+    """
+    try:
+        tail = bytes(mac)[-2:]
+    except Exception:                # noqa: BLE001 -- no mac: still name it
+        return OLD_DEFAULT + "-" + "0000"
+    return OLD_DEFAULT + "-" + "".join("%02x" % b for b in tail)
+
+
+def clean_name(raw):
+    """A form name -> an mDNS label, or "" when nothing usable survives."""
+    name = "".join(c for c in str(raw or "").strip().lower() if c in _NAME_OK)
+    while name.startswith("-"):
+        name = name[1:]
+    while name.endswith("-"):
+        name = name[:-1]
+    return name[:24]
 
 
 def own_name():
     """`moybyte-zero-XXXX`, from this board's access point MAC."""
     if _OWN[0] is None:
-        import zero_setup
         try:
             mac = moy_net.wifi_ap_mac()
         except (OSError, AttributeError):
-            return zero_setup.ap_ssid(None)
-        _OWN[0] = zero_setup.ap_ssid(mac)
+            return ap_ssid(None)
+        _OWN[0] = ap_ssid(mac)
     return _OWN[0]
 
 
 def board_name(me=None):
     """The name this board answers to: its owner's (`identity`, or `me`),
     else its own."""
-    import zero_setup
     name = (identity() if me is None else me).get("name")
-    return name if name and name != zero_setup.OLD_DEFAULT else own_name()
+    return name if name and name != OLD_DEFAULT else own_name()
 
 
 # -- the seed roster, carried by the image (2026-08-30) ----------------------
@@ -927,6 +958,25 @@ def _has_password():
         return False
 
 
+def console_hash(password, salt=None):
+    """The board's password as the system folder's `password` keeps it."""
+    if salt is None:
+        salt = "".join("%02x" % b for b in os.urandom(16))
+    return moy_net.pw_hash(password, salt)
+
+
+def is_password(password, record):
+    """Whether `password` is the one the record (`$moy2$ITER$SALT$W0$L`) was
+    made from: the record made again over its own salt, compared whole."""
+    parts = str(record or "").strip().split("$")
+    if len(parts) != 6 or not password:
+        return False
+    try:
+        return console_hash(password, parts[3]) == "$".join(parts)
+    except ValueError:
+        return False
+
+
 def _is_password(password):
     """Whether `password` is this board's (the setup form's record)."""
     try:
@@ -934,7 +984,6 @@ def _is_password(password):
             record = f.read()
     except OSError:
         return False
-    from zero_setup import is_password
     return is_password(password, record)
 
 
@@ -1087,6 +1136,23 @@ def make_services():
     return zero_svc.make(CARTS_DIR)
 
 
+def merge_network(doc, ssid, password):
+    """The saved-networks document with `ssid` FIRST and any old copy gone.
+
+    First because `connect` walks the list in order and the network
+    somebody just typed in is the one they are standing in; the rest are kept
+    because a board set up at a friend's house should still come up at home.
+    """
+    nets = []
+    if isinstance(doc, dict):
+        nets = doc.get("networks") or []
+    elif isinstance(doc, list):
+        nets = doc
+    keep = [n for n in nets
+            if isinstance(n, dict) and n.get("ssid") and n.get("ssid") != ssid]
+    return {"networks": [{"ssid": ssid, "password": password}] + keep}
+
+
 class ImprovBoard:
     """What Improv over the cable asks of this board (zero_improv.Improv):
     its name and firmware, the networks it sees, a join, the saved networks
@@ -1107,7 +1173,6 @@ class ImprovBoard:
         return board_name()
 
     def rename(self, raw):
-        from zero_setup import clean_name
         from zero_improv import zero_doc_renamed
         name = clean_name(raw)
         if not name:
@@ -1143,7 +1208,6 @@ class ImprovBoard:
         return None
 
     def save(self, ssid, password):
-        from zero_setup import merge_network
         from zero_improv import read_json
         _mkdir(ROOT)
         try:
@@ -1415,7 +1479,7 @@ def way_back(addon):
 #      LANDING), where such a block lands instead of splitting the run.
 LASTING = ("cart_index", "cart_unpack", "moy_seed", "moy_store_base",
            "web_addon", "moy_sync", "moy_webhost", "moy_ota", "ticks", "page_wifi",
-           "ssh_service", "zero_shell", "cart_net", "zero_improv", "zero_setup", "moy_docs",
+           "ssh_service", "zero_shell", "cart_net", "zero_improv", "moy_docs",
            "zero_svc", "app_keys", "zero_offline", "zero_button")
 # The apps' services' modules: in LASTING, but imported by make_services, at
 # the start where an installed app declares a service and not at all in a
@@ -1496,6 +1560,9 @@ def start():
                             turn=_setup_turn)
         if ip is None:
             return None
+        # The form is over, and nothing a serving host does needs its module.
+        zero_setup = None
+        sys.modules.pop("zero_setup", None)
         me = identity()
         name = board_name(me)
     _mkdir(SYSTEM_DIR)

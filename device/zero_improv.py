@@ -17,7 +17,7 @@ host's.
     0x03  the device: "Moybyte", the firmware's label, the chip, the name
     0x04  the networks the station sees, one result each, then an empty one
     0x05  the hostname, which on a Zero is its name (an mDNS label)
-    0x06  the name, cleaned into a label (zero_setup.clean_name)
+    0x06  the name, cleaned into a label (zero_host.clean_name)
     0x07  the network state: the flags, and the addresses while online
     0xF0  Moybyte's own: the address with a FRESH claim, minted whether or not
           the board has a password, so the browser the cable sent sets a new
@@ -217,7 +217,7 @@ class Improv:
     def name(self, cmd, fields):
         if fields:
             raw = fields[0].decode()
-            from zero_setup import clean_name
+            from zero_host import clean_name
             if cmd == HOSTNAME and clean_name(raw) != raw.lower():
                 self.send_error(BAD_HOSTNAME)
                 return

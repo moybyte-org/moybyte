@@ -844,9 +844,9 @@ def test_a_network_file_that_will_not_read_is_not_written_over(tmp_path):
     is there and will not read refuses the save, a missing one is empty."""
     import zero_improv
     folder = tmp_path / "wifi.json"
-    for read in (zero_setup._read_json, zero_improv.read_json):
-        assert read(str(folder)) is None
+    read = zero_improv.read_json
+    assert zero_setup._read_json is read    # the one reader
+    assert read(str(folder)) is None
     folder.mkdir()                          # EISDIR: any error but "no such file"
-    for read in (zero_setup._read_json, zero_improv.read_json):
-        with pytest.raises(OSError):
-            read(str(folder))
+    with pytest.raises(OSError):
+        read(str(folder))

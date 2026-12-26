@@ -110,10 +110,10 @@ import moy_net
 from moy_net import http_response
 
 from ticks import _ticks_ms as ticks_ms, _ticks_diff as ticks_diff
+from zero_host import ap_ssid, clean_name, console_hash, is_password, merge_network
+from zero_improv import read_json as _read_json
 
-AP_PREFIX = "moybyte-zero-"
 SETUP_PORT = 80
-OLD_DEFAULT = "moybyte-zero"   # the form's default before the board's own name (2026-11-26)
 
 # The SoftAP's own address. `run()` reads the real one off the interface and
 # passes it down; this is what the host tests and a `SetupServer` built without
@@ -133,11 +133,6 @@ REBOOT_MS = 1200
 # one rather than making the person's connection stutter twice.
 SCAN_CACHE_MS = 10000
 
-# Hostname characters. It becomes the kernel's mDNS name, i.e. the label the
-# whole point of this board is being findable by, so it takes what a DNS label
-# takes and nothing else.
-_NAME_OK = "abcdefghijklmnopqrstuvwxyz0123456789-"
-
 # The board's password: long enough that the pairing's backoff makes guessing
 # it hopeless, short enough to type on a phone.
 CONSOLE_MIN = 8
@@ -147,23 +142,6 @@ CONSOLE_MAX = 64
 # more until a restart: someone standing at the board can power-cycle it, and
 # a neighbour guessing from across the street gets this many a boot.
 CURRENT_TRIES = 5
-
-
-def ap_ssid(mac):
-    """`moybyte-zero-XXXX` from the AP interface's MAC (its last two bytes):
-    the setup access point's name, and the board's own name on the network
-    (zero_host.board_name) until its owner names it.
-
-    The tail rather than a counter or a random number: two Zeros on one desk
-    must not collide, the MAC is the only per-board fact available before any
-    configuration exists, and its last two bytes are what every other consumer
-    device puts on the end of its own setup SSID.
-    """
-    try:
-        tail = bytes(mac)[-2:]
-    except Exception:                # noqa: BLE001 -- no mac: still name it
-        return AP_PREFIX + "0000"
-    return AP_PREFIX + "".join("%02x" % b for b in tail)
 
 
 def _unquote(text):
@@ -220,16 +198,6 @@ def parse_form(body):
     return out
 
 
-def clean_name(raw):
-    """A form name -> an mDNS label, or "" when nothing usable survives."""
-    name = "".join(c for c in str(raw or "").strip().lower() if c in _NAME_OK)
-    while name.startswith("-"):
-        name = name[1:]
-    while name.endswith("-"):
-        name = name[:-1]
-    return name[:24]
-
-
 def validate(fields):
     """The form -> (clean, None) or (None, why).
 
@@ -259,46 +227,9 @@ def validate(fields):
             "ssid": ssid, "password": password}, None
 
 
-def merge_network(doc, ssid, password):
-    """The saved-networks document with `ssid` FIRST and any old copy gone.
-
-    First because `zero_host.connect()` walks the list in order and the network
-    somebody just typed in is the one they are standing in; the rest are kept
-    because a board set up at a friend's house should still come up at home.
-    """
-    nets = []
-    if isinstance(doc, dict):
-        nets = doc.get("networks") or []
-    elif isinstance(doc, list):
-        nets = doc
-    keep = [n for n in nets
-            if isinstance(n, dict) and n.get("ssid") and n.get("ssid") != ssid]
-    return {"networks": [{"ssid": ssid, "password": password}] + keep}
-
-
 def zero_doc(name):
     """The board's own identity file: the mDNS name."""
     return {"name": name}
-
-
-def console_hash(password, salt=None):
-    """The board's password as the system folder's `password` keeps it."""
-    if salt is None:
-        import os
-        salt = "".join("%02x" % b for b in os.urandom(16))
-    return moy_net.pw_hash(password, salt)
-
-
-def is_password(password, record):
-    """Whether `password` is the one the record (`$moy2$ITER$SALT$W0$L`) was
-    made from: the record made again over its own salt, compared whole."""
-    parts = str(record or "").strip().split("$")
-    if len(parts) != 6 or not password:
-        return False
-    try:
-        return console_hash(password, parts[3]) == "$".join(parts)
-    except ValueError:
-        return False
 
 
 def scan_json(nets):
@@ -684,18 +615,6 @@ def save_setup(clean, wifi_store, zero_store, system_dir, read=None, write=None,
     _write(zero_store, zero_doc(clean["name"]))
     (write_text or _write_text)(system_dir + "/password",
                                 console_hash(clean["console"]) + "\n")
-
-
-def _read_json(path):
-    try:
-        with open(path) as f:
-            return json.load(f)
-    except ValueError:
-        return None
-    except OSError as exc:
-        if exc.args and exc.args[0] == 2:   # ENOENT; another error is no empty file
-            return None
-        raise
 
 
 def _write_json(path, doc):
