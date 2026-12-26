@@ -1117,13 +1117,16 @@ class ProjectStore:
         cart = self.cart
         walk = self.code_walk(cart.get("main", "main.py"))
         with self.step(walk) as st:
+            store = ws.carts_store
+            src, msg = store.make_blocks(cart, program)
+            if src is None:
+                return store.SAVE_BAD_SYNTAX, msg
             at = st.base(walk, self._blocks_history())
-            status, msg = ws.with_sd(lambda: ws.carts_store.save_blocks(cart, program))
-            if status == ws.carts_store.SAVE_OK:
-                st.append("blocks.json", json.dumps(cart["blocks"]), at)
-                st.append(walk[-1], cart["src"], at, grad=0)
-                self.blocks_saved()
-        return status, msg
+            text = ws.with_sd(lambda: store.write_blocks(cart, program, src))
+            st.append("blocks.json", text, at)
+            st.append(walk[-1], src, at, grad=0)
+            self.blocks_saved()
+        return store.SAVE_OK, ""
 
     def commit_sounds(self, me=None):
         """Persist the cart's AudioBank to sounds.json (#50). The MusicEditor

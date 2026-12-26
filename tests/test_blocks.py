@@ -342,7 +342,7 @@ def test_unknown_block_and_bad_var_raise_blockerror():
 
 
 # ----------------------------------------------------------------------------
-# Store glue: load_blocks / save_blocks (atomic blocks.json + compiled main.py)
+# Store glue: save_blocks (atomic blocks.json + compiled main.py)
 # ----------------------------------------------------------------------------
 
 def test_save_blocks_persists_tree_and_compiled_main(tmp_path):
@@ -361,8 +361,8 @@ def test_save_blocks_persists_tree_and_compiled_main(tmp_path):
     assert reloaded["blocks"] == prog
     assert reloaded["src"].startswith("# Made with Moybyte blocks")
     assert "def _draw():" in reloaded["src"]
-    # load_blocks reads the tree directly too (by path or cart)
-    tree = moy_carts.load_blocks(cart["path"])
+    # a load reads the tree
+    tree = moy_carts.load(cart["path"])["blocks"]
     assert tree.pop("made") == made and tree.pop("was") and tree == prog
     # the compiled main.py actually runs as a cart
     _run_cart(reloaded["src"], frames=2)
@@ -377,7 +377,7 @@ def test_save_blocks_rejects_corrupt_program_without_touching_files(tmp_path):
         mk("on_draw", children=[{"t": "bogus", "p": {}}])]))
     assert status == moy_carts.SAVE_BAD_SYNTAX and msg
     # neither blocks.json nor main.py was written/truncated
-    assert moy_carts.load_blocks(cart["path"]) is None
+    assert moy_carts.load(cart["path"])["blocks"] is None
     assert moy_carts.load(cart["path"])["src"] == good_main
 
 
