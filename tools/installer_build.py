@@ -111,6 +111,9 @@ def config(board_dir, port_dir, out_dir, channel="stable"):
         if not p.exists():
             raise SystemExit("%s: no sdkconfig fragment %s" % (board_dir, p))
         frags.append(str(p))
+    kind = board_config.variant(board_dir)
+    if kind is not None:                        # board_config.py, THE VARIANT
+        frags.append(str(ROOT / kind["sdkconfig"]))
     board_sdk = (mpb / "sdkconfig.board").read_text()
     m = re.search(r'^CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="([^"]+)"', board_sdk, re.M)
     if m is None:

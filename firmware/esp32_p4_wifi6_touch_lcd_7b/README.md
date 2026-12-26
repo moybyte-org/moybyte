@@ -6,6 +6,10 @@ tier next to the T-Deck pocket handheld. Mainline MicroPython v1.28.0
 our native modules via `USER_C_MODULES` — the build strategy both boards share
 now (this board had it first; the T-Deck's port copied it).
 
+The board is sold with either kind of ESP32-P4, and each needs its own image:
+`./build.sh` for a chip of revision v1.x, `MOYBYTE_VARIANT=v3 ./build.sh` for
+v3.1 or later (`native/p4/v3.md`).
+
 REPL, WiFi via the C6, GT911 touch, SD, the DSI panel and the console run on
 glass, the launcher under `WindowedWM`. Colours are canonical RGB565 (the
 T-Deck's byte-swapped wire order is `PAL565_WIRE`), the DPI scans out a
