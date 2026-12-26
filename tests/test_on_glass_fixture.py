@@ -14,9 +14,10 @@ stay the gate.
 """
 
 import ast
-import re
-
 import json
+import os
+import re
+import sys
 
 import pytest
 
@@ -43,7 +44,7 @@ class _FakeBoard:
                  expect_board="tdeck", state_reply="STATE {}",
                  reset_is_damage=False, store=("celeste.moy", "doom.moy"),
                  marked=(), at_rest=None, py=None, consent=None,
-                 recorded=(), manifests=None):
+                 recorded=(), where=("/sd/moybyte/carts", 1946119, 848138026)):
         self.at_rest = {} if at_rest is None else at_rest
         # the consent records: the store's row, and the console's in RAM
         self.row = {"moybyte.notes": {"perms": ["prefs"], "off": []}} if consent is None \
@@ -55,7 +56,8 @@ class _FakeBoard:
         self.store = list(store)
         self.marked = set(marked)
         self.deleted = []
-        self.recorded, self.manifests = list(recorded), dict(manifests or {})
+        self.recorded = list(recorded)
+        self.where = where                    # push_cart.STORE_ID's answer
         self.port = port
         self.board_dir = board_dir
         self.attach_only = attach_only
@@ -98,8 +100,8 @@ class _FakeBoard:
     def pyval(self, expr, timeout=30.0, strict=False):
         """The store helpers `session()` calls (push_cart.STORE), answered from
         a list of folders: `_folders` lists them with their marks, `_remove`
-        removes the ones it names, `_mark` marks one; and push_cart.install's
-        own asks."""
+        removes the ones it names that hold the mark it is given (any with
+        none), `_mark` marks one; and push_cart.install's own asks."""
         self.calls.append(("pyval", timeout))
         if "_pc_ran" in expr:                 # push_cart.install's ask and note
             return 1 if "append" in expr else False
@@ -117,16 +119,18 @@ class _FakeBoard:
             return []
         if "ws.system.get('web')" in expr:   # at_the_start's browser console check
             return False
-        if "load_record" in expr:            # on_glass._fixtures_left
-            asked = ast.literal_eval(re.search(r"for f in (\[.*?\])\]", expr).group(1))
-            return self.recorded, [self.manifests.get(f) for f in asked]
+        if expr == push_cart.STORE_ID:
+            return self.where
         if expr.startswith("ws._g['_folders']"):
             return sorted([f, f in self.marked] for f in self.store)
         arg = ast.literal_eval(re.search(r"\]\((.*)\)$", expr).group(1))
         if expr.startswith("ws._g['_remove']"):
-            self.deleted += [f for f in arg if f in self.store]
-            self.store = [f for f in self.store if f not in arg]
-            self.marked -= set(arg)
+            named, mark = arg
+            off = [f for f in named if f in self.store and (
+                mark is None or (f in self.marked and f not in self.recorded))]
+            self.deleted += off
+            self.store = [f for f in self.store if f not in off]
+            self.marked -= set(off)
             return 1
         if expr.startswith("ws._g['_mark']"):
             self.marked.add(arg.rsplit("/", 2)[-2])
@@ -266,18 +270,127 @@ def test_the_suite_goes_through_the_shared_session():
             "has left the one place that is guarded" % f)
 
 
-def test_the_store_is_given_back_with_only_the_new_folders_removed(monkeypatch):
-    """What a suite pushed goes; what was there stays -- the owner's games
-    included, and a fixture written over a folder that was already there."""
+def _push(b, *folders):
+    """`folders` on the fake's store as a suite's push makes them."""
+    b.store += folders
+    b.marked |= set(folders)
+
+
+def test_the_store_is_given_back_with_only_the_pushed_folders_removed(monkeypatch):
+    """What a suite pushed goes; every other folder stays, there at the start
+    or not, and one that appeared is named."""
     made = _install(monkeypatch, attach_only=True)
-    with on_glass.session("/dev/ttyACM2", board_dir=TDECK) as b:
-        b.store += ["wasm_tampered.moy", "wasm_hello", "custom.moy"]
-        b.store += ["local.ring_py%d.moy" % i for i in range(9)]
-    assert sorted(b.store) == ["celeste.moy", "doom.moy"]
-    assert sorted(b.deleted) == sorted(
-        ["wasm_tampered.moy", "wasm_hello", "custom.moy"]
-        + ["local.ring_py%d.moy" % i for i in range(9)])
+    pushed = ["wasm_tampered.moy", "wasm_hello", "custom.moy"] + [
+        "local.ring_py%d.moy" % i for i in range(9)]
+    with pytest.warns(UserWarning, match=r"so they stay .*\['moymesh.moy'\]"):
+        with on_glass.session("/dev/ttyACM2", board_dir=TDECK) as b:
+            _push(b, *pushed)
+            b.store.append("moymesh.moy")
+    assert sorted(b.store) == ["celeste.moy", "doom.moy", "moymesh.moy"]
+    assert sorted(b.deleted) == sorted(pushed)
     assert made[0].calls[-1] == ("close",)
+
+
+def test_a_card_that_missed_the_start_and_came_back_keeps_every_cart(monkeypatch):
+    """2026-12-26, a T-Deck: its card missed the start before a session, which
+    listed the internal store's carts; the next start had the card's, and the
+    session took the fourteen it had not listed for its own, a mesh cart with
+    its keys among them. Nothing of the card's goes now, nor does a consent
+    record of the one store reach the other."""
+    card = ["doom.moy", "local.new_cart.moy", "moybyte.star_catcher.moy", "moymesh.moy"]
+    _install(monkeypatch, attach_only=True, store=("moybyte.star_catcher.moy",),
+             where=("/moy/carts",))
+    with pytest.warns(UserWarning) as said:
+        with on_glass.session("/dev/ttyACM2", board_dir=TDECK) as b:
+            _push(b, "stuck_lua.moy")
+            monkeypatch.setattr(on_glass, "at_the_start", lambda board: None)
+            b.attach_only = False                       # its reset is the fake's own
+            b.where = ("/sd/moybyte/carts", 1946119, 848138026)
+            b.store, b.marked = list(card), set()
+            b.row = b.ram = {"moymesh": {"perms": ["radio"], "off": []}}
+            with pytest.raises(AssertionError, match="did the card miss the start"):
+                on_glass.reboot(b, TDECK)
+    assert b.store == card and b.deleted == []
+    assert b.row == b.ram == {"moymesh": {"perms": ["radio"], "off": []}}
+    assert ("consent written",) not in b.calls
+    assert "ends on another store" in " ".join(str(w.message) for w in said)
+
+
+def _console(root, monkeypatch, installed=()):
+    """push_cart's own board code over the folder `root`, the console's
+    removal a plain one: (its functions, the folders it removed)."""
+    import shutil
+    import types
+    from runtime import pkg, shell_servers
+    from runtime.carts import cart_index
+    gone = []
+
+    def removed(_inst, *folders):
+        for f in folders:
+            shutil.rmtree(os.path.join(root, f))
+            gone.append(f)
+        return ()
+    monkeypatch.setattr(pkg, "removed", removed)
+    monkeypatch.setattr(pkg, "through", lambda steps: steps)
+    monkeypatch.setattr(shell_servers, "ShellInstall", lambda ws: None)
+    monkeypatch.setattr(cart_index, "load_record", lambda r: dict.fromkeys(installed, {}))
+    for name, mod in (("pkg", pkg), ("shell_servers", shell_servers), ("cart_index", cart_index)):
+        monkeypatch.setitem(sys.modules, name, mod)
+    g = {"ws": types.SimpleNamespace(carts_root=str(root), _g={})}
+    exec(push_cart.HELPERS + push_cart.STORE, g)
+    return g, gone
+
+
+def test_the_board_itself_refuses_a_folder_no_push_made(tmp_path, monkeypatch):
+    """The judge is the board, as it removes: names from a list taken on one
+    store take nothing off another whose folders of those names are the
+    owner's, nor a pushed folder a person has installed over since."""
+    internal, card = tmp_path / "moy", tmp_path / "sd"
+    for d in (internal, card):
+        (d / "moybyte.star_catcher.moy").mkdir(parents=True)
+    for f in ("doom.moy", "partypack.moy", "moymesh.moy"):
+        (card / f).mkdir()
+    g, gone = _console(internal, monkeypatch)
+    assert g["_make"](str(internal / "doom.moy"), push_cart.MARK) == 1
+    assert g["_make"](str(internal / "doom.moy"), push_cart.MARK) == 0, "made once"
+    assert g["_make"](str(internal / "moybyte.star_catcher.moy"), push_cart.MARK) == 0
+    names = sorted(os.listdir(internal)) + ["partypack.moy", "moymesh.moy"]
+
+    g, gone = _console(card, monkeypatch, installed=("partypack.moy",))
+    (card / "partypack.moy" / push_cart.MARK).write_text("1")
+    before = sorted(os.listdir(card))
+    assert g["_remove"](names, push_cart.MARK) == 0
+    assert (sorted(os.listdir(card)), gone) == (before, [])
+
+    g, gone = _console(internal, monkeypatch)
+    g["_remove"](names, push_cart.MARK)
+    assert gone == ["doom.moy"] and os.listdir(internal) == ["moybyte.star_catcher.moy"]
+    g["_remove"](["moybyte.star_catcher.moy"])
+    assert os.listdir(internal) == [], "a person named it"
+
+
+def test_a_parent_that_cannot_be_listed_makes_and_marks_nothing(tmp_path, monkeypatch):
+    g, _gone = _console(tmp_path, monkeypatch)
+    with pytest.raises(OSError):
+        g["_make"](str(tmp_path / "not_there" / "doom.moy"), push_cart.MARK)
+
+
+def test_every_removal_goes_through_the_one_door():
+    """No tool or suite calls the board's `_remove`, or names a folder itself
+    (`named=True`), but push_cart, the person's `board.py remove`, the web
+    add-on's older copies and the bench's own names."""
+    named, raw = {}, []
+    for d in ("tools", "tests", "tests/glass"):
+        for f in sorted((ROOT / d).glob("*.py")):
+            if f.name.startswith("test_") and d == "tests":
+                continue
+            s = f.read_text(encoding="utf-8")
+            if "named=True" in s:
+                named[f.name] = s.count("named=True")
+            if "_g['_remove']" in s:
+                raw.append(f.name)
+    assert raw == ["push_cart.py"]
+    assert named == {"board.py": 1, "on_glass.py": 1}
 
 
 def test_a_marked_push_goes_and_one_an_earlier_session_left_goes_first(monkeypatch):
@@ -288,7 +401,7 @@ def test_a_marked_push_goes_and_one_an_earlier_session_left_goes_first(monkeypat
              store=("celeste.moy", "elf_hello.moy"), marked=("elf_hello.moy",))
     with on_glass.session("/dev/ttyACM2", board_dir=TDECK) as b:
         assert b.store == ["celeste.moy"], "the earlier session's push survived the open"
-        b.store.append("stuck_lua.moy")
+        b.store.append("stuck_lua.moy")             # made on the console by a check
         on_glass.mark_pushed(b, "/sd/moybyte/carts/stuck_lua.moy")
         assert b.marked == {"stuck_lua.moy"}
     assert b.store == ["celeste.moy"]
@@ -299,7 +412,7 @@ def test_the_removal_goes_in_batches_with_a_long_timeout(monkeypatch):
     import push_cart
     _install(monkeypatch, attach_only=True)
     with on_glass.session("/dev/ttyACM2", board_dir=TDECK) as b:
-        b.store += ["x%d.moy" % i for i in range(50)]
+        _push(b, *["x%d.moy" % i for i in range(50)])
     removes = [c for c in b.calls if c[0] == "pyval" and c[1] >= push_cart.REMOVE_S]
     assert len(removes) >= 50 // push_cart.REMOVE_BATCH
     assert b.store == ["celeste.moy", "doom.moy"]
@@ -309,7 +422,7 @@ def test_a_failing_suite_still_gives_the_store_back(monkeypatch):
     made = _install(monkeypatch, attach_only=True)
     with pytest.raises(ValueError):
         with on_glass.session("/dev/ttyACM2", board_dir=TDECK) as b:
-            b.store.append("stuck_lua.moy")
+            _push(b, "stuck_lua.moy")
             raise ValueError("a test blew up")
     assert made[0].store == ["celeste.moy", "doom.moy"]
     assert made[0].calls[-1] == ("close",)
@@ -319,19 +432,20 @@ def test_a_board_that_never_listed_its_store_is_left_alone(monkeypatch):
     _install(monkeypatch, attach_only=True)
     monkeypatch.setattr(_FakeBoard, "pyval",
                         lambda self, expr, **kw: self.calls.append(
-                            ("pyval", "_folders" in expr)))
-    with on_glass.session("/dev/ttyACM2", board_dir=TDECK) as b:
-        pass
-    assert b.calls.count(("pyval", True)) == 1, "nothing recorded, nothing removed"
+                            ("pyval", "_remove" in expr)))
+    with pytest.warns(UserWarning, match="did not list its store"):
+        with on_glass.session("/dev/ttyACM2", board_dir=TDECK) as b:
+            pass
+    assert ("pyval", True) not in b.calls, "a removal from a store nobody listed"
 
 
 def test_a_store_that_cannot_be_given_back_warns_and_does_not_raise(monkeypatch):
     _install(monkeypatch, attach_only=True)
     monkeypatch.setattr(_FakeBoard, "pyval", lambda self, expr, **kw: (
-        sorted([f, False] for f in self.store) if "_folders" in expr else 1))
+        sorted([f, f in self.marked] for f in self.store) if "_folders" in expr else 1))
     with pytest.warns(UserWarning, match="left folders on the store"):
         with on_glass.session("/dev/ttyACM2", board_dir=TDECK) as b:
-            b.store.append("stuck.moy")
+            _push(b, "stuck.moy")
 
 
 class _ChunkedSerial:

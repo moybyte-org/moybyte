@@ -1,16 +1,16 @@
 """What a suite that never closed left on a board's store: our own test
 fixtures there, told from the owner's carts.
 
-A folder is taken off for one of three reasons, each by a fixture's exact
+A folder is taken off for one of two reasons, each by a fixture's exact
 folder name and never where the store's install record has it:
   * the name is one only a suite gives (BENCH);
-  * the last session's list of what it found (`since`) lacks it;
-  * its manifest is the fixture's, byte for byte.
-REAL are fixtures that copy a cart a person installs, so the bytes prove
-nothing: only the list takes one off. A fixture's name none of them proves is
-told, and stays."""
+  * the last session never closed, and its list of what it found on this
+    same store (`since`) lacks it.
+REAL are fixtures under the name a person's own install or push has, so
+neither proves one of them ours. A fixture's name nothing proves is told, and
+stays: its bytes prove nothing, for a cart left on a board to try is left as
+it was pushed."""
 
-import hashlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,39 +21,27 @@ BENCH = tuple("zbench.%s.moy" % s for s in (
 REAL = ("moymesh.moy", "partypack.moy")
 
 
-def digest(manifest):
-    """A manifest's bytes as push_cart's `_sha` names them on a board."""
-    return hashlib.sha256(manifest).hexdigest()[:12]
-
-
 def fixtures():
-    """{folder: its manifests' digests} of the carts a suite pushes and no
-    image carries: tests/fixtures' and system_carts' own fixtures. A store
-    under store_trial is no cart a suite pushes."""
+    """The folder names of the carts a suite pushes and no image carries:
+    tests/fixtures' and system_carts' own fixtures. A store under store_trial
+    is no cart a suite pushes."""
     import gen_device_carts as gen
     src = ROOT / "system_carts"
-    dirs = [p for p in (ROOT / "tests" / "fixtures").rglob("*.moy")
-            if "store_trial" not in p.parts]
-    dirs += [src / (f + ".moy") for f, m in gen.read_manifests(str(src)) if gen.is_fixture(m)]
-    out = {}
-    for d in dirs:
-        man = d / "manifest.json"
-        if man.is_file():
-            out.setdefault(d.name, set()).add(digest(man.read_bytes()))
-    return out
+    out = {p.name for p in (ROOT / "tests" / "fixtures").rglob("*.moy")
+           if "store_trial" not in p.parts and (p / "manifest.json").is_file()}
+    return out | {f + ".moy" for f, m in gen.read_manifests(str(src)) if gen.is_fixture(m)}
 
 
-def sort_out(found, recorded, since=None, known=None):
-    """(the folders to take off, the fixtures' names that stay) of `found`,
-    {folder: its manifest's digest}. `recorded` are the install record's
-    folders; `since` what the last session found, None where it closed."""
-    known = fixtures() if known is None else known
+def sort_out(found, recorded, since=None):
+    """(the folders to take off, the fixtures' names that stay) of `found`, a
+    store's folder names. `recorded` are the install record's folders;
+    `since` what the last session found, None where it closed."""
+    known = fixtures()
     off, stay = [], []
     for f in sorted(found):
         if f in recorded or (f not in known and f not in BENCH):
             continue
-        ours = (f in BENCH or (since is not None and f not in since)
-                or (f not in REAL and found[f] in known[f]))
+        ours = f in BENCH or (since is not None and f not in since and f not in REAL)
         (off if ours else stay).append(f)
     return off, stay
 

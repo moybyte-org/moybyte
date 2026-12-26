@@ -70,13 +70,14 @@ def session(port, board_dir):
         else:
             b.reset()                  # verifies identity once the desk is up
         at_the_start(b)
-        before = take_store(b)
-        b.store_before = before
+        import push_cart
+        b.store_id = push_cart.store_id(b)
+        before = b.store_before = take_store(b)
         consent = take_consent(b)
         try:
             yield b
         finally:
-            give_store_back(b, before)
+            give_store_back(b, before, b.store_id)
             turned = give_consent_back(b, consent)
         assert not turned, (
             "the suite turned App permissions switches of %r and left them "
@@ -91,7 +92,9 @@ def reboot(board, board_dir):
     reset line; an attach-only one with its port closed, through esptool
     (which a SoC-USB board survives, the port node renumbering), the desk
     waited for, the port opened again and the desk's first frame waited
-    for. Then what `at_the_start` holds."""
+    for. Then what `at_the_start` holds, and that the console is on the
+    session's store: a card that missed the start leaves it on its internal
+    one, which no check after it means."""
     if not board.attach_only:
         board.reset()
     else:
@@ -111,6 +114,12 @@ def reboot(board, board_dir):
                 "ws.frame_state.frames_drawn", timeout=5.0):
             board.drain(0.5)
     at_the_start(board)
+    if hasattr(board, "store_id"):
+        import push_cart
+        now = push_cart.store_id(board)
+        assert now == board.store_id, (
+            "the console started on another store (%r, the session's is %r): did the card "
+            "miss the start?" % (now, board.store_id))
 
 
 def at_the_start(board):
@@ -138,84 +147,75 @@ def at_the_start(board):
 
 # A suite pushes fixtures (the compiled wasm carts, the stuck pair, the jet,
 # the conformance carts ...) and most of them never take their own cart back
-# off. The session gives the store back: every folder of the carts folder
-# that was not there when it opened goes when it closes, and so does every
-# folder a suite push made and marked (`mark_pushed`, the file PUSHED in it),
-# each removed the way the console removes a cart
-# (`push_cart.remove_folders`: pkg.removed, the record, the folder, the files
-# it wrote, its consent and keys). A session that never closed (killed, a
-# board that stopped answering) leaves its marks, and the next one removes
-# those folders when it opens, before it records the store, and an unmarked
-# fixture of ours beside them (`_fixtures_left`). A push only marks
-# a folder it made, so a folder that was there -- the owner's own carts, an
-# installed Doom a test pushes over -- survives a pass.
-
-PUSHED = ".on_glass"
-
+# off. The session gives the store back: every folder a suite push made and
+# marked (push_cart.make_folder) goes when it closes, removed the way the
+# console removes a cart (`push_cart.remove_folders`: pkg.removed, the record,
+# the folder, the files it wrote, its consent and keys). A session that never
+# closed (killed, a board that stopped answering) leaves its marks, and the
+# next one removes those folders when it opens, and a cart of a name only a
+# suite gives (glass_leftovers.BENCH). A push only marks a folder it made, so
+# one that was there -- the owner's own carts, an installed Doom a test pushes
+# over -- survives a pass. A folder with no mark is never taken off, listed at
+# the start or not (push_cart.py, WHAT A TOOL MAY TAKE OFF A STORE): the
+# session names what appeared, and a check that makes a cart on the console
+# marks it itself (`mark_pushed`).
 
 def mark_pushed(board, dest):
-    """Mark the folder `dest` (a path on the board), which a suite's push
-    made, so a later session removes it if this one never gives it back."""
+    """Mark the folder `dest` (a path on the board), which this check made on
+    the console, so the session removes it if the check does not."""
     import push_cart as pc
     assert pc.install(board, pc.HELPERS + pc.STORE), "could not install the store helpers"
-    board.pyval("ws._g['_mark'](%r)" % (dest.rstrip("/") + "/" + PUSHED), timeout=30,
+    board.pyval("ws._g['_mark'](%r)" % (dest.rstrip("/") + "/" + pc.MARK), timeout=30,
                 strict=True)
 
 
 def take_store(board):
-    """The carts folder's unmarked folders now (a list), after removing the
-    marked ones an earlier session left; None when the board did not list it
-    -- then the session has nothing to give back. Never raises."""
+    """The carts folder's folders now (a list), after removing the marked and
+    the bench's own ones an earlier session left; None when the board did not
+    list it. Never raises."""
+    import glass_leftovers as gl
     import push_cart as pc
     try:
-        now = pc.store_folders(board, PUSHED)
+        now = pc.store_folders(board, pc.MARK)
         if now is None:
             return None
-        off = [f for f, m in now if m] + _fixtures_left(board, [f for f, m in now if not m])
-        left = pc.remove_folders(board, off)
+        marked, bench = [f for f, m in now if m], [f for f, m in now if f in gl.BENCH and not m]
+        left = pc.remove_folders(board, marked) + pc.remove_folders(board, bench, named=True)
         if left:
             warnings.warn("an earlier session's pushes are still on the store: %r"
                           % (left,))
-        return [f for f, _m in now if f not in off]
+        had = [f for f, _m in now if f not in marked + bench]
+        said = gl.say(bench, sorted(set(had) & gl.fixtures()))
+        if said:
+            print("on_glass: " + said)
+        return had
     except Exception as exc:  # noqa: BLE001
         warnings.warn("could not read the store: %r" % (exc,))
         return None
 
 
-def _fixtures_left(board, folders):
-    """The unmarked `folders` that are fixtures of ours an earlier push left
-    (glass_leftovers.sort_out), named in the session's output."""
-    import glass_leftovers as gl
-    known = gl.fixtures()
-    named = [f for f in folders if f in known or f in gl.BENCH]
-    if not named:
-        return []
-    recorded, shas = board.pyval(
-        "(ws._g['_gated'](lambda: sorted(__import__('cart_index').load_record("
-        "str(ws.carts_root)))), [ws._g['_sha'](str(ws.carts_root).rstrip('/') + '/' + f + "
-        "'/manifest.json') for f in %r])" % (named,), timeout=60, strict=True)
-    off, stay = gl.sort_out(dict(zip(named, shas)), recorded, known=known)
-    print("on_glass: " + (gl.say(off, stay) or "no fixture of ours was left on the store"))
-    return off
-
-
-def give_store_back(board, before):
-    """Remove every folder not in `before` and every marked one. Never raises
+def give_store_back(board, before, store=None):
+    """Remove every folder a push made and marked, and name each other one
+    that `before` lacks, where the console is still on `store`. Never raises
     (it runs while a failing suite unwinds): what it could not remove is a
     warning."""
     import push_cart as pc
-    if before is None:
-        return
     try:
-        now = pc.store_folders(board, PUSHED)
+        now = pc.store_folders(board, pc.MARK)
         if now is None:
             raise RuntimeError("the board did not list its store")
-        had = set(before)
-        left = pc.remove_folders(board, [f for f, m in now if m or f not in had])
+        left = pc.remove_folders(board, [f for f, m in now if m])
         if left is None:
             raise RuntimeError("the board did not list its store")
         if left:
             warnings.warn("the suite left folders on the store: %r" % (left,))
+        if pc.store_id(board) != store:
+            warnings.warn("the console ends on another store than the session began on")
+        elif before is not None:
+            new = [f for f, m in now if not m and f not in before]
+            if new:
+                warnings.warn("on the store since the session began, and not a push's, so they "
+                              "stay (tools/board.py BOARD remove): %r" % (new,))
     except Exception as exc:  # noqa: BLE001
         warnings.warn("could not give the store back: %r" % (exc,))
 
@@ -255,7 +255,7 @@ def give_consent_back(board, before):
 
 def store_room(board, blocks):
     """Give the store back mid-suite when fewer than `blocks` 4 KiB blocks of
-    it are free: every folder the suite has pushed since it opened goes
+    it are free: every folder a push made goes
     (`give_store_back`), so a board whose store is small (the 2.7 MB tail of
     a 16 MB flash, a third of it the seeds') has room for the next fixture.
     A fixture a later check reads is pushed again by that check, which is why
@@ -266,7 +266,7 @@ def store_room(board, blocks):
         return max(0, board.pyval("__import__('os').statvfs('/moy/carts')",
                                   timeout=20, strict=True)[3])
     if free() < blocks and getattr(board, "store_before", None) is not None:
-        give_store_back(board, board.store_before)
+        give_store_back(board, board.store_before, board.store_id)
         board.pyval(RESCAN, timeout=60)
     return free()
 
@@ -1191,13 +1191,9 @@ def wasm_push(board, board_dir):
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
     dest = root.rstrip("/") + "/" + WASM_DIR
     link = pc.raw_link(board, ser)
-    assert pc.install(board, pc.HELPERS), "could not install the upload helpers"
-    fresh = not board.pyval("ws._g['_ls'](%r)" % dest, timeout=30, strict=True)
-    board.pyval("ws._g['_mkdirs'](%r)" % [dest])
+    pc.make_folder(board, dest)
     for name, local in sorted(mods.items()):
         pc.push_file_raw(board, local, "%s/%s.aot" % (dest, name), link)
-    if fresh:
-        mark_pushed(board, dest)
     return {name: "%s/%s.aot" % (dest, name) for name in mods}
 
 
@@ -1294,12 +1290,9 @@ def _push_folder(board, board_dir, local, dest):
     ser = board_config.load(board_dir)["serial"]
     names = pc.cart_files(local)
     link = pc.raw_link(board, ser)
-    assert pc.install(board, pc.HELPERS), "could not install the upload helpers"
-    fresh = not board.pyval("ws._g['_ls'](%r)" % dest, timeout=30, strict=True)
+    pc.make_folder(board, dest)
     pc.push_files(board, {n: os.path.join(local, n) for n in names}, names,
                   dest, link)
-    if fresh:
-        mark_pushed(board, dest)
 
 
 # A device's holder, where it is a service (Moy Mesh has the LoRa radio while
@@ -1355,8 +1348,7 @@ def push_fixture(board, title):
     """The seed cart `title` on the board's store for a check, where no image
     carries it (tools/gen_device_carts.in_image: a test fixture, or an
     official cart no store is seeded with): pushed from system_carts/ under
-    its seed folder (`_push_folder`, which marks a folder the store did not
-    hold, so the session's `give_store_back` removes it) and rescanned. A
+    its seed folder (`_push_folder`, which marks a folder it makes, so the session's `give_store_back` removes it) and rescanned. A
     cart every image carries is the image's own, and nothing is pushed."""
     from tools import gen_device_carts as gen
     mans = dict(gen.read_manifests(str(ROOT / "system_carts")))
@@ -1436,17 +1428,14 @@ def wasm_app_push(board, board_dir):
 
 
 def remove_carts(board, titles):
-    """Remove the carts titled `titles` from the board's store as the console
-    removes a cart (`push_cart.remove_folders`): what a test pushed, given
-    back."""
+    """Remove the carts titled `titles` that a push made from the board's
+    store as the console removes a cart (`push_cart.remove_folders`)."""
     import push_cart as pc
     folders = board.pyval("[str(c['path']).rstrip('/').rsplit('/', 1)[-1] "
                           "for c in ws.carts.all if c['title'] in %r]"
                           % (list(titles),), timeout=20, strict=True)
-    pc.remove_folders(board, folders)
-    left = board.pyval("[c['title'] for c in ws.carts.all if c['title'] in %r]"
-                       % (list(titles),), timeout=20, strict=True)
-    assert not left, "still on the board after the delete: %r" % left
+    left = pc.remove_folders(board, folders)
+    assert left == [], "still on the board after the delete: %r" % (left,)
 
 
 WASM_APPS = (APP_ROLES[1], APP_SHORT[1], APP_SHELL[1], APP_TREE[1])

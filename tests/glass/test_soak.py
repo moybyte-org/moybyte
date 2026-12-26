@@ -92,8 +92,6 @@ def _push_jet(b, work):
     chip = board_config.load(glass.BOARD_DIR)["board"]["chip"]
     push_cart.push_folder(b, glass.BOARD_DIR, jet_cart.build(work, chips=(chip,)),
                           perf_pass.COMPILED_FOLDER)
-    on_glass.mark_pushed(b, str(b.pyval("str(ws.carts_root)", timeout=20, strict=True))
-                         .rstrip("/") + "/" + perf_pass.COMPILED_FOLDER)
     return perf_pass.COMPILED
 
 
