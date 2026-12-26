@@ -672,7 +672,7 @@ class WindowPaint:
                 gw = gc.w
                 gh = gc.h
             if (tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, sc.h, ox, oy,
-                         gw * scale, gh * scale) and tp.owed()):
+                         int(gw * scale), int(gh * scale)) and tp.owed()):
                 tp.paint(sc)
 
     # -- what a frame keys its retained pixels on ------------------------------
@@ -1812,7 +1812,7 @@ class WindowPaint:
                 gw = gc.w
                 gh = gc.h
             if (tp.place(_tpad.BESIDE, _SHADOW, cx, cy, cw, ch, ox, oy,
-                         gw * scale, gh * scale) and tp.owed()):
+                         int(gw * scale), int(gh * scale)) and tp.owed()):
                 tp.paint(self.root_canvas)
         elif tp.on and win.docked is not None and ws.editor_app.junior:
             # Junior's frame draws its row (Junior._game); the docked game's

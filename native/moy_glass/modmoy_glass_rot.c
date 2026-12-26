@@ -140,12 +140,12 @@ static int rot_copy_scale(void *ctx, int fb, int pw, int ph, int px, int py, int
     return (int)mp_obj_get_int(mp_call_function_n_kw(c->copy_scale, 11, 0, a));
 }
 
-static int rot_rotate_sized(void *ctx, bool nb, int fb, int pw, int ph, int px, int py, int sw,
-                            int sh, int sx, int sy, int angle) {
+static int rot_rotate_sized(void *ctx, bool nb, int fb, int pw, int ph, int px, int py, int src,
+                            int sw, int sh, int sx, int sy, int angle) {
     glass_rot_obj_t *c = ctx;
     mp_buffer_info_t d, s;
     mp_get_buffer_raise(c->bufs[fb], &d, MP_BUFFER_WRITE);
-    mp_get_buffer_raise(c->bufs[MOY_ROT_GAME], &s, MP_BUFFER_READ);
+    mp_get_buffer_raise(c->bufs[src], &s, MP_BUFFER_READ);
     int e = moy_ppa_k_rotate_sized(d.buf, pw, ph, px, py, s.buf, sw, sh, sx, sy, angle, nb);
     if (e != 0 && !nb) {
         mp_raise_msg_varg(&mp_type_OSError, MP_ERROR_TEXT("ppa rotate_sized failed: %d"), e);
@@ -163,7 +163,7 @@ static void rot_paint(void *ctx) {
         return;
     }
     const moy_rot_game_t *g = &c->r.game;
-    if (g->sx != 0) {
+    if (g->sx != 0 && g->frame) {
         mp_buffer_info_t d, s;
         mp_get_buffer_raise(c->bufs[MOY_ROT_PAINT0 + c->r.pi], &d, MP_BUFFER_WRITE);
         mp_get_buffer_raise(c->bufs[MOY_ROT_GAME], &s, MP_BUFFER_READ);
@@ -174,7 +174,7 @@ static void rot_paint(void *ctx) {
         return;
     }
     glass_game(c->bufs[MOY_ROT_PAINT0 + c->r.pi], c->r.w, c->r.h, g->ox, g->oy,
-               c->bufs[MOY_ROT_GAME], g->sw, g->sh, g->scale, false, g->frame);
+               c->bufs[MOY_ROT_GAME], g->sw, g->sh, g->sx != 0 ? g->sx : g->scale * 16, false, g->frame);
 }
 
 static bool rot_quiet(void *ctx) {
@@ -447,20 +447,14 @@ static mp_obj_t rot_mark_game(size_t n_args, const mp_obj_t *a, mp_map_t *kw) {
     if (kf != NULL) {
         frame = kf->value;
     }
-    moy_rot_next_game(&c->r, mp_obj_get_int(a[2]), mp_obj_get_int(a[3]),
-                      mp_obj_get_int(a[4]), mp_obj_get_int(a[5]), mp_obj_get_int(a[6]));
+    int sw = mp_obj_get_int(a[2]), sh = mp_obj_get_int(a[3]), ox = mp_obj_get_int(a[4]);
+    int oy = mp_obj_get_int(a[5]), s16 = glass_s16(a[6]);
+    moy_rot_next_game(&c->r, sw, sh, ox, oy, s16);
     moy_rot_game_t *g = &c->r.game;
-    g->sw = mp_obj_get_int(a[2]);
-    g->sh = mp_obj_get_int(a[3]);
-    g->ox = mp_obj_get_int(a[4]);
-    g->oy = mp_obj_get_int(a[5]);
-    g->scale = mp_obj_get_int(a[6]);
-    g->sx = g->sy = 0;
     c->paint = a[7];
     c->quiet = a[8];
-    g->direct = a[7] == mp_const_none
-                ? moy_game_direct(c->r.w, c->r.h, g->ox, g->oy, g->sw, g->sh, g->scale)
-                : mp_obj_is_true(a[9]);
+    moy_rot_place(&c->r, sw, sh, ox, oy, s16, a[7] == mp_const_none
+                  ? moy_game_direct(c->r.w, c->r.h, ox, oy, sw, sh, s16) : mp_obj_is_true(a[9]));
     c->bufs[MOY_ROT_GAME] = a[1];
     c->bufs[MOY_ROT_PIC] = mp_const_none;
     g->frame = frame != mp_const_none;

@@ -855,16 +855,24 @@ bool glass_copy_into(mp_obj_t ppa, mp_obj_t src, mp_int_t W, mp_int_t H,
     return true;
 }
 
+// A game's scale from Python in sixteenths: a whole number, or a float of
+// whole sixteenths (`WM.viewport`'s, where the glass holds no whole scale
+// that fills it).
+int glass_s16(mp_obj_t scale) {
+    return mp_obj_is_float(scale) ? (int)(mp_obj_get_float(scale) * 16)
+                                  : (int)mp_obj_get_int(scale) * 16;
+}
+
 // The game composite (moy_present_game.c) of the RGB565 picture `src`, sw x
-// sh, `scale` times into `dst` (dw x dh) at (dx, dy): every caller's, which
+// sh, scaled by `s16` sixteenths into `dst` (dw x dh) at (dx, dy): every caller's, which
 // says so once when a PPA error demotes it.
 int glass_game(mp_obj_t dst, int dw, int dh, int dx, int dy, mp_obj_t src, int sw, int sh,
-               int scale, bool defer, bool frame) {
+               int s16, bool defer, bool frame) {
     mp_buffer_info_t db, sb;
     mp_get_buffer_raise(dst, &db, MP_BUFFER_WRITE);
     mp_get_buffer_raise(src, &sb, MP_BUFFER_READ);
     int r = moy_game_composite(db.buf, db.len / 2u, dw, dh, dx, dy, sb.buf, sb.len / 2u, sw,
-                               sh, scale, defer, frame);
+                               sh, s16, defer, frame);
     if (r == MOY_GAME_DEMOTED) {
         mp_printf(&mp_plat_print, "Moybyte P4 PPA composite failed -> CPU\n");
     }
@@ -879,7 +887,7 @@ static mp_obj_t glass_game_composite(size_t n_args, const mp_obj_t *a) {
     return MP_OBJ_NEW_SMALL_INT(glass_game(
         a[0], (int)mp_obj_get_int(a[1]), (int)mp_obj_get_int(a[2]), (int)mp_obj_get_int(a[3]),
         (int)mp_obj_get_int(a[4]), a[5], (int)mp_obj_get_int(a[6]), (int)mp_obj_get_int(a[7]),
-        (int)mp_obj_get_int(a[8]), mp_obj_is_true(a[9]), false));
+        glass_s16(a[8]), mp_obj_is_true(a[9]), false));
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(glass_game_composite_obj, 10, 10,
                                            glass_game_composite);
@@ -1197,7 +1205,7 @@ static struct {
     void *comp;                         // the compositor object (rooted below)
     bool dsi;
     uint16_t *game;
-    int gw, gh, ox, oy, scale;
+    int gw, gh, ox, oy, scale, s16;     // s16: `scale` in sixteenths, a fraction's own
     int vsy, vgh;                       // the rows of the canvas the glass shows
     int dw, dh;                         // ...for this declared view (0 x 0: none)
     bool viewed;                        // the bind was told the view (the `view` op)
@@ -1378,7 +1386,7 @@ static void front_dsi_present(void *ctx, bool drew) {
     G.padded = false;
     G.boxed = 0;
     glass_game(fb, (int)c->w, (int)c->h, G.ox, G.oy, MP_STATE_VM(moy_glass_front_game), G.gw,
-               G.gh, G.scale, false, false);
+               G.gh, G.scale * 16, false, false);
     moy_dsi_present(&c->d, false);
 }
 
@@ -1417,7 +1425,7 @@ static bool front_dsi_frame(void *ctx, const uint8_t *px, const uint16_t *lut,
     s_dsi_copied = off >= 0;
     if (!s_dsi_copied) {
         if (moy_ppa_k_scale_nb(dst, (int)c->w, (int)c->h, G.ox, G.oy, px, G.gw, G.gh,
-                               G.scale) != 0) {
+                               G.scale * 16) != 0) {
             return false;
         }
         off = moy_ppa_k_snap(G.fr, G.fr_len, px, (size_t)G.gw * (size_t)G.gh * 2u);
@@ -1555,12 +1563,9 @@ static void front_rot_flush(glass_rot_obj_t *c, mp_obj_t src, bool frame, const 
         moy_rot_note_beside(&c->r, o[0], o[1], o[2], o[3]);
     }
     moy_rot_game_t *g = &c->r.game;
-    g->sw = G.gw;
-    g->sh = G.gh;
-    g->ox = G.ox;
-    g->oy = G.oy;
-    g->scale = G.scale;
-    g->sx = g->sy = 0;
+    moy_rot_place(&c->r, G.gw, G.gh, G.ox, G.oy, G.s16,
+                  frame || moy_game_direct((int)c->r.w, (int)c->r.h, G.ox, G.oy, G.gw, G.gh,
+                                           G.s16));
     if (p != NULL) {                    // a sized frame: its own size, place and scales
         g->sw = fg[0];
         g->sh = fg[1];
@@ -1569,8 +1574,6 @@ static void front_rot_flush(glass_rot_obj_t *c, mp_obj_t src, bool frame, const 
         g->sx = p->sx;
         g->sy = p->sy;
     }
-    g->direct = frame || moy_game_direct((int)c->r.w, (int)c->r.h, G.ox, G.oy, G.gw, G.gh,
-                                         G.scale);
     g->frame = frame;
     g->bx = 0;
     g->by = 0;
@@ -1712,7 +1715,7 @@ static bool front_frames(size_t n_args, const mp_obj_t *a, size_t bpp) {
 
 static bool front_game_map(void *ctx, int32_t *x, int32_t *y) {
     (void)ctx;
-    int32_t gx = (*x - G.ox) / G.scale, gy = (*y - G.oy) / G.scale;
+    int32_t gx = (*x - G.ox) * 16 / G.s16, gy = (*y - G.oy) * 16 / G.s16;
     bool in = *x >= G.ox && *y >= G.oy && gx < G.gw && gy < G.vgh;
     *x = gx;
     *y = gy + G.vsy;
@@ -1759,6 +1762,7 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         G.ox = (int)mp_obj_get_int(g[3]);
         G.oy = (int)mp_obj_get_int(g[4]);
         G.scale = (int)mp_obj_get_int(g[5]);
+        G.s16 = G.scale * 16;
         G.vgh = G.gh;
         if (ng == 13) {
             G.dw = (int)mp_obj_get_int(g[9]);
@@ -1833,6 +1837,7 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         G.ox = (int)mp_obj_get_int(g[3]);
         G.oy = (int)mp_obj_get_int(g[4]);
         G.scale = (int)mp_obj_get_int(g[5]);
+        G.s16 = G.scale * 16;
         G.bezel = (uint16_t)mp_obj_get_int(g[6]);
         if (G.scale < 1 || n < (size_t)G.gw * (size_t)G.gh) {
             mp_raise_ValueError(MP_ERROR_TEXT("front: game"));
@@ -1881,17 +1886,20 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         G.gh = (int)mp_obj_get_int(g[2]);
         G.ox = (int)mp_obj_get_int(g[3]);
         G.oy = (int)mp_obj_get_int(g[4]);
-        G.scale = (int)mp_obj_get_int(g[5]);
+        G.s16 = glass_s16(g[5]);
+        G.scale = G.s16 / 16;
         G.bezel = (uint16_t)mp_obj_get_int(g[6]);
         glass_rot_obj_t *c = MP_OBJ_TO_PTR(a[0]);
         if (G.scale < 1 || n < (size_t)G.gw * (size_t)G.gh || G.ox < 0 || G.oy < 0
-                || G.ox + G.gw * G.scale > c->r.w || G.oy + G.gh * G.scale > c->r.h) {
+                || G.ox + G.gw * G.s16 / 16 > c->r.w || G.oy + G.gh * G.s16 / 16 > c->r.h) {
             mp_raise_ValueError(MP_ERROR_TEXT("front: game"));
         }
         if (front_frames(n_args, a, 2u)) {
             G.ops.frame = front_rot_frame;
             G.ops.frame_fence = front_rot_frame_fence;
-            if (moy_ppa_k_snap != NULL && moy_ppa_k_sync != NULL && c->ops.rotate_sized != NULL) {
+            // At a fraction the slot scales a sized frame onto its screen.
+            if (moy_ppa_k_snap != NULL && moy_ppa_k_sync != NULL && c->ops.rotate_sized != NULL
+                && G.s16 % 16 == 0) {
                 G.ops.frame_sized = front_rot_frame_sized;
                 G.ops.sized_scale = G.scale;
             }
