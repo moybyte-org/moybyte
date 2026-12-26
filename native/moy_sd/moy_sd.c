@@ -441,10 +441,21 @@ static bool unstick(void) {
     return r1 == MOY_SD_R1_IDLE;
 }
 
+// The bus held since `t` for command `op`: the longest is kept.
+static void held(int64_t t, uint8_t op) {
+    uint32_t us = (uint32_t)(moy_now_us() - t);
+    if (us > s_stats.hold_us) {
+        s_stats.hold_us = us;
+        s_stats.hold_cmd = op;
+    }
+}
+
 static bool spi_unstick(void *host) {
     (void)host;
     card_gate(1);
+    int64_t t = moy_now_us();
     bool idle = unstick();
+    held(t, MOY_SD_HOLD_UNSTICK);
     card_gate(0);
     return idle;
 }
@@ -456,8 +467,11 @@ static bool spi_unstick(void *host) {
 // panel's picture on the same bus is drawn meanwhile (the boot animation
 // stood still 60 ms at every T-Deck start).
 static esp_err_t gated_transaction(int slot, sdmmc_command_t *cmd) {
+    uint8_t op = (uint8_t)cmd->opcode;
     card_gate(1);
+    int64_t t = moy_now_us();
     esp_err_t err = sdspi_host_do_transaction(slot, cmd);
+    held(t, op);
     card_gate(0);
     return err;
 }

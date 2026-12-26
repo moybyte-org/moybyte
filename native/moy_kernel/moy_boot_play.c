@@ -36,6 +36,10 @@ int moy_aud_out_lead_ms(void);
 bool moy_aud_out_clock(uint32_t *frame, int64_t *heard_us);
 uint32_t moy_aud_rendered(void);
 #endif
+#if __has_include("moy_sd.h")
+#include "moy_sd.h"
+#pragma weak moy_sd_stats
+#endif
 #pragma weak moy_aud_bg
 #pragma weak moy_aud_bg_end
 #pragma weak moy_aud_volume
@@ -659,6 +663,13 @@ static void play_task(void *arg) {
                  (unsigned)P.skipped,
                  (unsigned)(P.px_sent / (P.st.frames * (uint32_t)(P.g.w * P.g.h) / 100u + 1u)),
                  (unsigned)uxTaskGetStackHighWaterMark(NULL));
+    #if __has_include("moy_sd.h")
+    // The bus the card shares with the panel: its longest hold so far.
+    if (moy_sd_stats != NULL && moy_sd_stats(0)->hold_us != 0u) {
+        moy_k_printf("KERNEL card longest hold=%u us cmd=%u\r\n",
+                     (unsigned)moy_sd_stats(0)->hold_us, (unsigned)moy_sd_stats(0)->hold_cmd);
+    }
+    #endif
     #endif
     // The chime rings past the picture: the stream is let go once it ends.
     while (P.chime_on && !P.chime_over) {

@@ -534,6 +534,17 @@ def test_the_cards_init_rests_with_the_bus_given_back():
     assert unstick.index("card_gate(1);") < unstick.index("unstick()") < unstick.index("card_gate(0);")
 
 
+def test_the_longest_hold_of_the_bus_names_its_command():
+    """A card slow to answer holds the panel's bus: the longest hold and its
+    command are kept (moy_sd.stats) and said once the boot animation ends."""
+    sd = (ROOT_DIR / "native" / "moy_sd" / "moy_sd.c").read_text(encoding="utf-8")
+    step = _c_body(sd, "static esp_err_t gated_transaction(")
+    assert step.index("sdspi_host_do_transaction") < step.index("held(t, op);") < step.index("card_gate(0);")
+    assert "held(t, MOY_SD_HOLD_UNSTICK);" in _c_body(sd, "static bool spi_unstick(void *host) {")
+    play = (ROOT_DIR / "native" / "moy_kernel" / "moy_boot_play.c").read_text(encoding="utf-8")
+    assert "KERNEL card longest hold=%u us cmd=%u" in play
+
+
 def test_the_t_decks_card_is_asked_once_the_panels_rail_has_settled():
     """The T-Deck's card rides the rail the panel's bring-up raises (`power
     poweron`). A card asked before that rail has settled answers card_init
