@@ -1,4 +1,17 @@
 #!/usr/bin/env python3
+# Map (grep -n a name to jump there):
+#   ToolError             a refusal, said in one line
+#   format_version        the board header's compiled-code format
+#   key_text              the provenance key of a module (key_matches, key_built read it)
+#   signed_text           what a signature covers
+#   signing_key           the key, named or refused
+#   sign                  the signature after the module (attach, split)
+#   verify                the board's own check, run here
+#   wamrc_flags           the compiler's flags, from the board's header
+#   compiler              where wamrc is, fetched by hash
+#   with_custom_section   a module with one section more
+#   build                 .wasm -> .aot, keyed and signed, from the cache where it can
+#   main                  the command line
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Nikola Jovicic
 """Build a per-chip WebAssembly module a board will load: .wasm -> .aot + key.
