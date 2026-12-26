@@ -452,6 +452,9 @@ def remove_folders(b, folders, named=False, batch=REMOVE_BATCH):
 # overwritten by whatever the console held at its next write.
 CONSENT_READ = ("(lambda P: (ws.system.text(P.KEY), ws.consent.records(), "
                 "P.Consent(ws.system).records()))(__import__('app_perms'))")
+# Settings the console could not read at its start hold no records, which is
+# not their owner having none: nothing taken then is ever given back.
+CONSENT_UNREAD = "len(getattr(__import__('moy_docs'), '_UNREAD', ()))"
 
 
 def _moved(a, b):
@@ -474,7 +477,7 @@ def consent_take(b):
     store row's text, the records it holds, the store); None when the board
     did not answer. Warns when the console's own records are not its row's."""
     import warnings
-    got = b.pyval(CONSENT_READ, timeout=20)
+    got = None if b.pyval(CONSENT_UNREAD, timeout=20) else b.pyval(CONSENT_READ, timeout=20)
     if not isinstance(got, tuple):
         warnings.warn("could not read the consent records")
         return None
