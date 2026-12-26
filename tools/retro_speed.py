@@ -158,8 +158,9 @@ def sign(src, dst, chip):
     from tools import wasm_module
     key = wasm_module.signing_key()
     if key is None:
-        raise SystemExit("no signing key on this machine: a board runs a module from its "
-                         "code area only when it is signed with the key its image trusts")
+        raise SystemExit("no signing key: name one in $MOYBYTE_OTA_SIGNING_KEY; a board runs a "
+                         "module from its code area only when it is signed with the key its "
+                         "image trusts")
     with open(src, "rb") as f:
         data = f.read()
     scheme = elf_cart.sig_scheme()

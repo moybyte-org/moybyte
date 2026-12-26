@@ -249,7 +249,6 @@ def test_the_signed_text_is_not_an_ota_manifest_text():
 
 def test_build_refuses_to_sign_without_a_key(tmp_path, monkeypatch):
     monkeypatch.delenv(ota_sign.ENV_KEY, raising=False)
-    monkeypatch.setattr(ota_sign, "DEFAULT_KEY", str(tmp_path / "absent.pem"))
     assert wm.signing_key() is None
     with pytest.raises(wm.ToolError, match="no signing key"):
         wm.build(b"\0asm\x01\0\0\0", "esp32s3", str(tmp_path / "x.aot"))

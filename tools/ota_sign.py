@@ -35,7 +35,7 @@ A hand-built string rather than canonical JSON: the verifier (the kernel's C,
 native/moy_net/moy_ota.c) builds the same lines from the fields, and
 "re-serialize and compare" would tie both sides to one JSON printer.
 
-    make ota-keygen                      # once: your key + what to paste where
+    make ota-keygen OUT=PATH             # once: your key + what to paste where
     tools/ota_sign.py sign latest.json   # needs MOYBYTE_OTA_SIGNING_KEY
     tools/ota_sign.py verify latest.json  --public-key <n-hex>
     tools/ota_sign.py sign-index index.json  # a carts repository's index, same key
@@ -83,8 +83,10 @@ KEY_BITS = 2048
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MOY_OTA = os.path.join(ROOT, "device", "moy_ota.py")
+# The key is used only where it is named, here or by an argument: no tool looks
+# for a file by itself (tests/test_key_named.py).
 ENV_KEY = "MOYBYTE_OTA_SIGNING_KEY"      # PEM, or a path to one
-DEFAULT_KEY = os.path.expanduser("~/.moybyte-ota-signing-key.pem")   # where keygen writes
+NO_KEY = "no signing key: name one in $%s (a PEM or its path) or with --key" % ENV_KEY
 
 
 def canonical(manifest):
@@ -302,7 +304,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     g = sub.add_parser("keygen", help="generate a signing key (run this once)")
-    g.add_argument("--out", default=DEFAULT_KEY)
+    g.add_argument("--out", required=True, help="where the key is written")
 
     s = sub.add_parser("sign", help="add a `sig` (and its blocks' signatures) to a "
                                     "manifest, in place")
@@ -330,7 +332,7 @@ def main(argv=None):
     if args.cmd == "sign-index":
         key_pem = read_key(args.key)
         if not key_pem:
-            raise SystemExit("no signing key: set $%s or pass --key" % ENV_KEY)
+            raise SystemExit(NO_KEY)
         with open(args.index, "rb") as f:
             data = f.read()
         with open(args.index, "wb") as f:
@@ -365,7 +367,7 @@ def main(argv=None):
     if args.cmd == "sign":
         key_pem = read_key(args.key)
         if not key_pem:
-            raise SystemExit("no signing key: set $%s or pass --key" % ENV_KEY)
+            raise SystemExit(NO_KEY)
         sign_all(manifest, key_pem)
         with open(args.manifest, "w", encoding="utf-8") as f:
             json.dump(manifest, f, indent=2, sort_keys=True)

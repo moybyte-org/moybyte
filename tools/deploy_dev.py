@@ -69,7 +69,6 @@ import venv_guard  # noqa: E402
 import worktree  # noqa: E402
 
 KEY_ENV = "MOYBYTE_OTA_SIGNING_KEY"
-KEY_PATH = "~/.moybyte-ota-signing-key.pem"
 SITE_TOOLS = ("cf", "node", "npx", "google-chrome", "make")
 
 
@@ -165,14 +164,12 @@ def check_dev_tree(dev):
 
 def check_key(environ):
     raw = environ.get(KEY_ENV, "")
-    export = "\n\n    export %s=%s\n" % (KEY_ENV, KEY_PATH)
     if not raw:
         raise Refused("$%s is not set: the manifests and the dev index are signed. "
-                      "Name the key (by convention %s) and run again:%s"
-                      % (KEY_ENV, KEY_PATH, export))
+                      "Name the key in it (the release skill) and run again" % KEY_ENV)
     if "-----BEGIN" not in raw and not os.path.isfile(os.path.expanduser(raw)):
-        raise Refused("$%s names no file (%s); the key is by convention %s:%s"
-                      % (KEY_ENV, raw, KEY_PATH, export))
+        raise Refused("$%s names no file (%s): the release skill says how it is named"
+                      % (KEY_ENV, raw))
 
 
 def beta_commits(fetched):

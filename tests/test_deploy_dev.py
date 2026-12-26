@@ -108,13 +108,12 @@ def test_a_dev_tree_with_local_changes_is_refused(repo):
 
 
 def test_the_signing_key_must_be_named(tmp_path):
-    export = "export MOYBYTE_OTA_SIGNING_KEY=~/.moybyte-ota-signing-key.pem"
     with pytest.raises(deploy_dev.Refused, match="not set") as exc:
         deploy_dev.check_key({})
-    assert export in str(exc.value)
+    assert "MOYBYTE_OTA_SIGNING_KEY" in str(exc.value)
     with pytest.raises(deploy_dev.Refused, match="names no file") as exc:
         deploy_dev.check_key({deploy_dev.KEY_ENV: str(tmp_path / "none.pem")})
-    assert export in str(exc.value)
+    assert "MOYBYTE_OTA_SIGNING_KEY" in str(exc.value)
     key = tmp_path / "k.pem"
     key.write_text("-")
     deploy_dev.check_key({deploy_dev.KEY_ENV: str(key)})

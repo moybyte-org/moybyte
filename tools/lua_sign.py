@@ -183,8 +183,7 @@ def main(argv=None):
                              "image with a new public half reaches them)" % args.out)
         pub = keygen(args.out)
         print("wrote %s (mode 0600)\n" % args.out)
-        print("1. Back it up beside the OTA key (%s).\n" % os.path.basename(
-            os.path.expanduser("~/.moybyte-ota-signing-key.pem")))
+        print("1. Back it up beside the OTA key.\n")
         print("2. Bake its public half into every image: set PUBLIC_KEY in\n"
               "   tools/lua_sign.py to\n\n     %s\n" % pub)
         return 0

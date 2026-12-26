@@ -673,8 +673,8 @@ module itself is only hashed; the AOT loader first reads a byte of a
 module that verified or that the consent admits unsigned
 (`tools/wasm_fuzz.py`'s `aot_*` targets fuzz both sides of that line).
 `tools/wasm_module.py` signs every module it builds with the OTA
-signing key (`$MOYBYTE_OTA_SIGNING_KEY`, else the file `make ota-keygen`
-writes) and its `verify` IS the board's call, through the host's binding
+signing key where one is named (`$MOYBYTE_OTA_SIGNING_KEY` or `--key`;
+there is no default) and its `verify` IS the board's call, through the host's binding
 (`runtime/host/net_binding.py`; `--consented` answers for a cart granted
 `full_access`); `--unsigned` builds a module with no signature, and so does
 `tools/wasm_cart.py --unsigned` for a whole cart.

@@ -619,7 +619,7 @@ ota-serve-install:
 	loginctl enable-linger $(USER) || true
 	@echo "OTA host: serving $(OTA_ROOT) on :$(OTA_PORT) (systemd --user moybyte-ota)"
 
-# Generate the OTA signing key, ONCE. Prints the `gh secret set` line that gives it
+# Generate the OTA signing key, ONCE, into the file OUT names. Prints the `gh secret set` line that gives it
 # to CI and the OTA_PUBLIC_KEYS constant to bake into the firmware. The private key
 # never belongs in the repo; back it up, because a lost key means every deployed
 # board needs a USB reflash before it will trust a replacement.

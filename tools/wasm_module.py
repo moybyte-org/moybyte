@@ -36,8 +36,8 @@ plays on the interpreter instead of refusing (native/moy_wasm/README.md).
 
 EVERY MODULE IS SIGNED, the way an OTA manifest is: RSA, PKCS#1 v1.5, SHA-256,
 with the OTA signing key (`tools/ota_sign.py`: $MOYBYTE_OTA_SIGNING_KEY, a PEM
-or a path to one, else the key `make ota-keygen` writes), over a text naming
-the chip and the module's length and sha256 -- so the signature covers every
+or a path to one, or an argument that names it; there is no default), over a
+text naming the chip and the module's length and sha256 -- so the signature covers every
 byte of the module, its key section included. The signature rides after the
 module in the same file; the layout and the text are native/moy_wasm/
 moy_wasm_key.h's (the magic native/moy_net/moy_ota.h's), which this tool
@@ -266,9 +266,9 @@ def split(data):
 
 
 def signing_key(source=None):
-    """The OTA signing key as PEM bytes: `source`, $MOYBYTE_OTA_SIGNING_KEY,
-    or the file `make ota-keygen` writes; None when there is none."""
-    return ota_sign.key_source.read(source, ota_sign.ENV_KEY, ota_sign.DEFAULT_KEY)
+    """The OTA signing key as PEM bytes, from `source` or
+    $MOYBYTE_OTA_SIGNING_KEY; None when neither names one."""
+    return ota_sign.read_key(source)
 
 
 def sign(module, chip, key, scheme=None):
@@ -499,10 +499,8 @@ def build(wasm, chip, out, key=True, format=None, override=None, sign_with=None,
     if signed:
         pem = sign_with or signing_key()
         if pem is None:
-            raise ToolError("no signing key: set $%s or pass --key (a board "
-                            "trusts only the keys its image carries), or build "
-                            "--unsigned, a module a board runs only for a cart "
-                            "granted \"full_access\"" % ota_sign.ENV_KEY)
+            raise ToolError(ota_sign.NO_KEY + ", or build --unsigned, a module a "
+                            "board runs only for a cart granted \"full_access\"")
     target = dict(fields(chip, override))["target"]
     text = key_text(wasm, chip, format, override)
     src = with_custom_section(wasm, KEY_SECTION, text.encode()) if key else wasm
@@ -619,8 +617,8 @@ def main(argv):
                        help="build with another value for a key field, e.g. "
                        "size=3 (a module the board must refuse); repeatable")
         p.add_argument("--key", dest="signing_key",
-                       help="the signing key, PEM or a path (default: $%s, then "
-                       "%s)" % (ota_sign.ENV_KEY, ota_sign.DEFAULT_KEY))
+                       help="the signing key, PEM or a path (default: $%s)"
+                       % ota_sign.ENV_KEY)
         p.add_argument("--unsigned", action="store_true",
                        help="leave the signature off (a module a board runs "
                        "only for a cart granted \"full_access\")")
