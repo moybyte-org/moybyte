@@ -4,7 +4,7 @@
 # it hits splits into two smaller ones, and the smallest
 # just pop. Pop them all to clear the level! A bubble that
 # touches you takes a life; lose them all and the game is
-# over. Touch: hold to walk to your finger, tap to shoot.
+# over.
 # Two players? A second hunter joins. You clear the room
 # together and share the score, but each has their own
 # lives and their own harpoon.
@@ -136,10 +136,6 @@ def autoplay():
     # "Make it mine" can let the game play itself
     return cfg("autoplay", 0)
 
-def tapped():
-    finger = touch()
-    return finger is not None and finger[2]
-
 # -- the game ---------------------------------------------
 
 def update_play(dt):
@@ -155,7 +151,7 @@ def update_over(dt):
     stage.wait -= dt
     # any player may press to play again, each by number, so
     # two linked consoles both hear it; autoplay waits
-    again = tapped()
+    again = False
     for p in range(players()):
         if btnp("a", p) or btnp("run", p) or btnp("b", p):
             again = True
@@ -253,21 +249,14 @@ def update_hunter(hunter, dt):
         shoot(hunter)
 
 def walk(hunter, dt):
-    # Each hunter reads its own pad. The finger steers
-    # player 1: there is only one screen to touch. A wall
-    # stops them.
+    # Each hunter reads its own pad. A wall stops them.
     p = hunter.player
     step = WALK * dt
-    finger = touch()
     dx = 0
     if btn("left", p) or btn("b", p):
         dx = -step
     elif btn("right", p):
         dx = step
-    elif p == 0 and finger and finger[3]:
-        # walk toward the held finger
-        gap = finger[0] - PW / 2 - hunter.x
-        dx = max(-step, min(step, gap))
     elif autoplay():
         dx = hunter.auto_walk * step
     move_actor(hunter, dx, 0)
@@ -275,8 +264,6 @@ def walk(hunter, dt):
 def wants_to_shoot(hunter):
     p = hunter.player
     if btnp("a", p) or btnp("up", p) or btnp("run", p):
-        return True
-    if p == 0 and tapped():
         return True
     return autoplay() and hunter.auto_shoot
 
@@ -468,7 +455,7 @@ def update_title():
     # a friend joined, or autoplay is on
     if autoplay() or players() >= 2:
         stage.mode = "play"
-    elif btnp("a") or btnp("run") or tapped():
+    elif btnp("a") or btnp("run"):
         sfx(0)
         s.way = "solo"
         ui.push(pick)       # B there comes back to the title

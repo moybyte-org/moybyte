@@ -9,7 +9,7 @@
 # it hits splits into two smaller ones, and the smallest
 # just pop. Pop them all to clear the level! A bubble that
 # touches you takes a life; lose them all and the game is
-# over. Touch: hold to walk to your finger, tap to shoot.
+# over.
 # Two players? A second hunter joins. You clear the room
 # together and share the score, but each has their own
 # lives and their own harpoon.
@@ -218,10 +218,6 @@ def autoplay():
     # "Make it mine" can let the game play itself
     return cfg("autoplay", 0)
 
-def tapped():
-    finger = touch()
-    return finger is not None and finger[2]
-
 # -- the game ---------------------------------------------
 
 def update_play(dt):
@@ -337,27 +333,19 @@ def update_hunter(hunter, dt):
         move_harpoon(hunter, dt)
 
 def walk(hunter, dt):
-    # Each hunter reads its own pad. The finger steers
-    # player 1: there is only one screen to touch.
+    # Each hunter reads its own pad.
     p = hunter.player
     step = WALK * dt
-    finger = touch()
     if btn("left", p) or btn("b", p):
         hunter.x -= step
     elif btn("right", p):
         hunter.x += step
-    elif p == 0 and finger and finger[3]:
-        # walk toward the held finger
-        gap = finger[0] - PW / 2 - hunter.x
-        hunter.x += max(-step, min(step, gap))
     elif autoplay():
         hunter.x += hunter.auto_walk * step
 
 def wants_to_shoot(hunter):
     p = hunter.player
     if btnp("a", p) or btnp("up", p) or btnp("run", p):
-        return True
-    if p == 0 and tapped():
         return True
     return autoplay() and hunter.auto_shoot
 

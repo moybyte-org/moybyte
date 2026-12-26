@@ -3,7 +3,7 @@ Tap Only Red (the touch mini-game made with blocks, whose play
 tests/test_blocks.py drives). Each loads through the SHARED
 console via host_app (the same code path the device runs) and is driven headless
 for several frames -- exercising attract-mode auto-play and, where relevant, the
-input contract (buttons + the touch() api). Kept in its own file so it doesn't
+input contract. Kept in its own file so it doesn't
 collide with the existing test_v04_userland.py suite.
 """
 
@@ -45,6 +45,23 @@ def test_seed_cart_folders_present_and_valid():
         src = (d / "main.py").read_text(encoding="utf-8")
         compile(src, str(d / "main.py"), "exec")
         assert "_init" in src and "_update" in src and "_draw" in src
+
+
+def test_a_seed_game_that_lists_no_touch_reads_none():
+    """A list without "touch" gives the touch pad's stick the picture's left
+    half (runtime/shell/touch_pad.py, ON TOP), so a finger the game still
+    read would answer on the other half alone."""
+    import json
+    import re
+
+    listed = []
+    for d in sorted(SYSTEM_CARTS.glob("*.moy")):
+        man = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
+        if "input" in man and "touch" not in man["input"]:
+            listed.append(d.name)
+            src = (d / man["main"]).read_text(encoding="utf-8")
+            assert not re.search(r"\btouch(ed|_x|_y)?\(|\bon_tap\b", src), d.name
+    assert {"moybyte.harpoon_pop.moy"} <= set(listed)
 
 
 # -- each loads through the shared console + runs headless without error ----

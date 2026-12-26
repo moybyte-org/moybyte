@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 1,
+  "version": 2,
   "title": "Harpoon UI",
   "id": "moybyte.harpoon_ui",
   "fps": "free",
@@ -12,6 +12,9 @@
   ],
   "description": "Harpoon Pop with its menus on the UI tree: the 2D world design's game UI spike.",
   "genre": "arcade",
+  "input": [
+    "buttons"
+  ],
   "moybyte": {
     "type": "game",
     "permissions": [

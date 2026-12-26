@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 23,
+  "version": 24,
   "title": "Harpoon Pop",
   "id": "moybyte.harpoon_pop",
   "fps": 60,
@@ -13,6 +13,9 @@
   ],
   "description": "Bubbles bounce around the arena. Fire a harpoon straight up: a hit bubble splits in two, the smallest pop.",
   "genre": "arcade",
+  "input": [
+    "buttons"
+  ],
   "moybyte": {
     "type": "game",
     "system": true,

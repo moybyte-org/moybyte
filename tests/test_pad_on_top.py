@@ -303,3 +303,99 @@ def test_brick_siege_s_menu_takes_the_stick_and_a(tmp_path, title, size, diag, s
         assert mode("choice") == want, "the stick down moves one line"
     tap_a()
     assert mode("mode") == "play"
+
+
+# -- the seeds that take buttons and no touch, by the pad alone ------------------------------
+
+HELD = [((480, 320), 3.5, False), ((1024, 600), 7.0, True), ((320, 480), 3.5, False),
+        ((600, 1024), 7.0, True)]
+
+
+class _Thumbs:
+    """The pad's two thumbs, and what the game makes of them."""
+
+    def __init__(self, ws, drv):
+        self.ws, self.drv, self.tp = ws, drv, ws.tpad
+
+    def step(self, n=1):
+        for _ in range(n):
+            self.drv.frame(DT)
+
+    def a(self):
+        x, y, s = self.tp.a[:3]
+        self.drv.touch(x + s // 2, y + s // 2)
+        self.step()
+        self.drv.touch_up()
+        self.step(3)
+
+    def b(self):
+        x, y, s = self.tp.b[:3]
+        self.drv.touch(x + s // 2, y + s // 2)
+        self.step()
+        self.drv.touch_up()
+        self.step(3)
+
+    def stick(self, dx, dy, n=3, up=True):
+        """A thumb where the stick rests, slid a whole travel (dx, dy)."""
+        tp = self.tp
+        x, y, r = tp.cx, tp.cy, tp.ring
+        self.drv.touch(x, y)
+        self.step()
+        self.drv.touch_drag(x + dx * r, y + dy * r)
+        self.step(n)
+        if up:
+            self.drv.touch_up()
+            self.step(2)
+
+
+def _by_thumbs(tmp_path, title, size, diag, s16, top):
+    import json
+    import os
+    import shutil
+    folder = "moybyte.%s.moy" % title.lower().replace(" ", "_")
+    seed = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "system_carts", folder)
+    with open(os.path.join(seed, "manifest.json"), encoding="utf-8") as f:
+        hint = json.load(f).get("input")
+    assert hint == ["buttons"]
+    shutil.copytree(seed, str(tmp_path / "carts" / folder), dirs_exist_ok=True)
+    ws, drv = _up(tmp_path, size, diag, s16, title=title, top=top, hint=hint)
+    assert ws.run.player.cart_error is None and ws.tpad.shows() and ws.tpad.full
+    assert ws.tpad.top == (top and size[0] > size[1])
+    return ws, _Thumbs(ws, drv)
+
+
+@pytest.mark.parametrize("top", [True, False])
+@pytest.mark.parametrize("size, diag, s16", HELD)
+def test_harpoon_pop_by_the_pad_alone(tmp_path, monkeypatch, size, diag, s16, top):
+    """Its title, its menu and its lobby's line, play and game over."""
+    ws, thumb = _by_thumbs(tmp_path, "Harpoon Pop", size, diag, s16, top)
+    ns, page = ws.ns, ws.run.player.game_ui
+    lobbies = []
+    monkeypatch.setattr(ns["moybyte"], "lobby", lambda *a: lobbies.append(1))
+    st = ns["stage"]
+    assert st.mode == "title"
+    thumb.a()
+    assert page.pausing()
+    thumb.b()
+    assert not page.pausing() and st.mode == "title", "B goes back"
+    thumb.a()
+    thumb.stick(0, 1)
+    thumb.a()
+    assert lobbies == [1] and page.pausing(), "the stick down, then A, is MULTIPLAYER"
+    thumb.stick(0, -1)
+    thumb.a()
+    assert not page.pausing() and st.mode == "play"
+    hunter = st.hunters[0]
+    for way in (1, -1):
+        x = hunter.x
+        thumb.stick(way, 0, n=6)
+        assert (hunter.x - x) * way > 0
+    thumb.a()
+    assert hunter.harpoon is not None, "A shoots"
+    hunter.lives = 1
+    ns["hurt"](hunter)
+    thumb.step(2)
+    assert st.mode == "over"
+    thumb.a()
+    assert st.mode == "title"
