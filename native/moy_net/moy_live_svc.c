@@ -29,6 +29,7 @@
 
 #if defined(MOY_NET_LIVE) && MOY_NET_LIVE && defined(MOY_NET_LINK) && MOY_NET_LINK
 
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,7 +41,7 @@
 
 #define APPS 4                  // apps whose services this board serves to a page
 
-static struct {
+typedef struct {
     char app[APPS][MOY_EVQ_APP];        // the apps served, "" a free row
     uint32_t gen;                       // counts their changes (moy_live_svc_serve)
     uint32_t said;                      // ...the generation the page was told
@@ -50,10 +51,34 @@ static struct {
     int told;                           // ...and its services told "page" [1]
     uint32_t up, down, dropped;         // every session's
     char report[MOY_LIVE_REPORT + 1];   // the board's word on its RAM, "" none
-} S;
+} svc_t;
+
+// Where the board has PSRAM the state is a block of it, made at the first app
+// served, report or session, on the VM's task or the bridge's; until then
+// nothing is served. A board without keeps it static, clear of its heap.
+#ifdef MOY_HAS_PSRAM
+static svc_t *s_svc;
+#define S (*s_svc)
+#define HERE() (__atomic_load_n(&s_svc, __ATOMIC_ACQUIRE) != NULL)
+static bool made(void) {
+    if (HERE()) {
+        return true;
+    }
+    svc_t *p = moy_kalloc(sizeof *p, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK | MOY_KMEM_ZERO);
+    svc_t *was = NULL;
+    if (p != NULL && !__atomic_compare_exchange_n(&s_svc, &was, p, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        moy_kfree(p);                   // the other task made it
+    }
+    return HERE();
+}
+#else
+static svc_t S;
+#define HERE() true
+#define made() true
+#endif
 
 void moy_live_svc_report(const char *text, size_t n) {
-    if (n > MOY_LIVE_REPORT || memchr(text, ';', n) != NULL
+    if (!made() || n > MOY_LIVE_REPORT || memchr(text, ';', n) != NULL
         || (strlen(S.report) == n && memcmp(S.report, text, n) == 0)) {
         return;
     }
@@ -63,10 +88,13 @@ void moy_live_svc_report(const char *text, size_t n) {
 }
 
 const char *moy_live_svc_said(void) {
-    return S.report;
+    return HERE() ? S.report : "";
 }
 
 void moy_live_svc_serve(const char *app, int on) {
+    if (!(on ? made() : HERE())) {
+        return;
+    }
     int free_at = -1;
     for (int i = 0; i < APPS; i++) {
         if (strcmp(S.app[i], app) == 0) {
@@ -85,7 +113,7 @@ void moy_live_svc_serve(const char *app, int on) {
 }
 
 int moy_live_svc_serves(const char *app, size_t n) {
-    for (int i = 0; i < APPS; i++) {
+    for (int i = 0; HERE() && i < APPS; i++) {
         if (strlen(S.app[i]) == n && n > 0 && memcmp(S.app[i], app, n) == 0) {
             return 1;
         }
@@ -191,6 +219,9 @@ static int reconcile(void) {
 }
 
 void moy_live_svc_start(void) {
+    if (!made()) {
+        return;
+    }
     S.said = __atomic_load_n(&S.gen, __ATOMIC_ACQUIRE) - 1;    // tell the page
     S.live = 1;
     S.told = 0;
@@ -200,7 +231,7 @@ void moy_live_svc_start(void) {
 }
 
 void moy_live_svc_end(void) {
-    if (!S.live) {
+    if (!HERE() || !S.live) {
         return;
     }
     S.live = 0;
@@ -216,13 +247,13 @@ void moy_live_svc_end(void) {
 // a row of a served app's prefs (moy_svc_prefs.c).
 int moy_live_svc_message(const uint8_t *p, size_t n) {
 #if SERVICES
-    if (n >= 2 && p[1] == 'P') {
+    if (HERE() && n >= 2 && p[1] == 'P') {
         const char *apps[APPS];
         moy_svc_prefs_give(p, n, apps, served_now(apps));
         return 0;
     }
 #endif
-    if (n < 4 || p[1] != 'M') {
+    if (!HERE() || n < 4 || p[1] != 'M') {
         return 0;
     }
     size_t an = p[2];
@@ -287,6 +318,9 @@ static int relay(int i) {
 }
 
 int moy_live_svc_pump(void) {
+    if (!HERE()) {
+        return 0;
+    }
     if (reconcile() < 0) {
         return -1;
     }
@@ -316,9 +350,9 @@ int moy_live_svc_pump(void) {
 }
 
 void moy_live_svc_stats(uint32_t *up, uint32_t *down, uint32_t *dropped) {
-    *up = S.up;
-    *down = S.down;
-    *dropped = S.dropped;
+    *up = HERE() ? S.up : 0;
+    *down = HERE() ? S.down : 0;
+    *dropped = HERE() ? S.dropped : 0;
 }
 
 #endif
