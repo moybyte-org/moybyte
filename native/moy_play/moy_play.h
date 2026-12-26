@@ -282,27 +282,33 @@ uint32_t moy_share_kill_below(uint32_t procs_held);
 //            PSRAM: it never crosses, so no start of it is refused;
 //   SVCS     an app's service start: its task's control block and its rows
 //            (its state and stack lie in PSRAM, moycore_svc.h, THE COST);
-//   KERNEL   the kernel's internal tasks and allocator (boot).
-// A start of RADIO, AUDIO or SVCS is admitted only where the internal heap's
+//   KERNEL   the kernel's internal tasks and allocator (boot);
+//   BLE      Bluetooth's start: the controller's memory and NimBLE's host,
+//            kept until the console restarts (Settings' switch leaves the
+//            host up, moy_ble.h). ABSENT on a P4, whose C6 has the radio.
+// A start of RADIO, AUDIO, SVCS or BLE is admitted only where the internal heap's
 // free bytes, less its row, stay at or above FLOOR (moy_sram_fit); refused,
 // the person is told "not enough memory" and nothing is made (the C3's
-// services' refusal, moycore_svc.h's THE FLOOR, on a console): the radio's
-// in moy_wifi.c, the music's in moy_media.c, a service's in the scheduler
-// (runtime/system/scheduler.py, `sram_room`). A row a board lacks is ABSENT,
+// services' refusal, moycore_svc.h's THE FLOOR, on a console): Wi-Fi's
+// in moy_wifi.c, Bluetooth's in moy_ble_task.c and the music's in
+// moy_media.c, all three through moy_sram_start, and a service's in the
+// scheduler (runtime/system/scheduler.py, `sram_room`). A Lua run leaves the
+// room of a radio that is set to be on and is not up yet
+// (device/moycore_glue.py, `_radio_room`). A row a board lacks is ABSENT,
 // and a build with no line (the host, the browser, the Zeros, whose floor is
 // THE FLOOR's) admits every start.
 enum {
     MOY_SRAM_DISPLAY = 0, MOY_SRAM_RADIO = 1, MOY_SRAM_AUDIO = 2, MOY_SRAM_LUA = 3,
-    MOY_SRAM_SVCS = 4, MOY_SRAM_KERNEL = 5, MOY_SRAM_ROWS = 6,
+    MOY_SRAM_SVCS = 4, MOY_SRAM_KERNEL = 5, MOY_SRAM_BLE = 6, MOY_SRAM_ROWS = 7,
 };
 #define MOY_SRAM_LINES(X)                                                          \
-    /*  board          FLOOR DISPLAY           RADIO AUDIO             LUA SVCS KERNEL */ \
-    X("tdeck",         17,   48,               38,   8,                48, 1,   4)        \
-    X("guition_s3",    17,   48,               38,   MOY_SHARE_ABSENT, 48, 1,   4)        \
-    X("cores3",        17,   48,               38,   8,                48, 1,   4)        \
-    X("p4",            48,   MOY_SHARE_ABSENT, 48,   28,               48, 4,   4)        \
-    X("guition_p4",    48,   MOY_SHARE_ABSENT, 48,   28,               48, 4,   4)        \
-    X("elecrow_p4",    48,   MOY_SHARE_ABSENT, 48,   28,               48, 4,   4)
+    /*  board          FLOOR DISPLAY           RADIO AUDIO             LUA SVCS KERNEL BLE */            \
+    X("tdeck",         17,   48,               38,   8,                48, 1,   4, 49)                  \
+    X("guition_s3",    17,   48,               38,   MOY_SHARE_ABSENT, 48, 1,   4, 49)                  \
+    X("cores3",        17,   48,               38,   8,                48, 1,   4, 49)                  \
+    X("p4",            48,   MOY_SHARE_ABSENT, 48,   28,               48, 4,   4, MOY_SHARE_ABSENT)    \
+    X("guition_p4",    48,   MOY_SHARE_ABSENT, 48,   28,               48, 4,   4, MOY_SHARE_ABSENT)    \
+    X("elecrow_p4",    48,   MOY_SHARE_ABSENT, 48,   28,               48, 4,   4, MOY_SHARE_ABSENT)
 // `board`'s floor (NULL: the line in use, the shares' choice of line) in
 // bytes, or MOY_SHARE_NONE with no line.
 uint32_t moy_sram_floor(const char *board);
@@ -313,6 +319,20 @@ uint32_t moy_sram_row(const char *board, uint8_t row);
 // MOY_PLAY_FIT where free_ less the row would pass under the floor. An
 // absent row has no start to refuse (OK), and with no line everything fits.
 int moy_sram_fit(uint8_t row, uint32_t free_);
+// A start of `row`'s owner asked with `free_` bytes free: whether it fits, and
+// where it does not the person told, as the system, once until a start passes
+// (`told`, the owner's): "Can't start <what>: not enough memory", under it the
+// game that has the memory, which quit makes the room, or with none `help`. `waits`: the
+// owner starts by itself once there is room (Bluetooth's). moy_sram_words is
+// the notice's text (pure), `game` NULL or "" for none.
+bool moy_sram_start(uint8_t row, uint32_t free_, const char *what, const char *help, bool waits,
+                    bool *told);
+// The telling alone, for a start that found no memory past its check.
+void moy_sram_tell(const char *what, const char *help, bool waits, bool *told);
+void moy_sram_words(const char *what, const char *game, const char *help, bool waits,
+                    char *summary, size_t sn, char *body, size_t bn);
+// The title of the game launched last that still lives, "" for none.
+const char *moy_play_title(void);
 // `free_` with `row`'s bytes added back, for a start whose owner holds them
 // already: it takes nothing more, and still leaves the floor.
 uint32_t moy_sram_spent(uint8_t row, uint32_t free_);

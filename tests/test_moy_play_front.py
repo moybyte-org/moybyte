@@ -191,6 +191,33 @@ def test_a_front_run_ends_as_itself_after_a_later_launch(front):
         mp.end(other)
 
 
+def test_the_kernel_names_the_game_that_has_the_memory(tmp_path):
+    """A start refused for memory names the game launched last that still
+    lives (moy_play.h, moy_sram_start), never an app, whose window the
+    person may not know as one."""
+    import json
+    import shutil
+
+    def cart(title, kind):
+        at = tmp_path / title
+        shutil.copytree(os.path.join(ROOT, "system_carts", "moybyte.bullet_storm.moy"), at)
+        m = json.loads((at / "manifest.json").read_text())
+        m["title"], m["moybyte"]["type"] = title, kind
+        (at / "manifest.json").write_text(json.dumps(m))
+        return mp.launch(str(at), True)
+
+    before = mp.title()
+    first, second, app = cart("One", "game"), cart("Two", "game"), cart("Three", "app")
+    try:
+        assert mp.title() == "Two"
+        mp.end(second)
+        assert mp.title() == "One"
+    finally:
+        mp.end(app)
+        mp.end(first)
+    assert mp.title() == before
+
+
 def test_the_frame_a_front_run_ends_in_composites_no_game(front):
     """The console's frame that takes a run's end from the front pops to the
     launcher inside its game layer; the rest of its stack draws over a game

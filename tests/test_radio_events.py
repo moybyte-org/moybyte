@@ -234,6 +234,16 @@ def test_the_ble_central_posts_its_start_and_stop(table, sched):
     assert heard == [True, False]
 
 
+def test_a_start_refused_for_memory_says_so_until_one_passes(table):
+    """moy_ble_task.c's room(): the machine's error is what Settings shows,
+    and the start that waited clears it."""
+    m = mi.HidMachine(table, _Stack())
+    m.started(False, "not enough memory")
+    assert m.state == "off" and m.error == "not enough memory"
+    m.started(True)
+    assert not m.error
+
+
 # -- Lua services ----------------------------------------------------------------------------
 
 def _lua(src, cid="t.radio"):

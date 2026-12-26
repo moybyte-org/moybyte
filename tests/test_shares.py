@@ -120,7 +120,8 @@ def test_an_event_ring_is_a_take_from_the_rings_row(board):
 # -- THE SRAM BUDGET (native/moy_play/moy_play.h) ------------------------------
 
 SRAM_ROWS = {"display": mp.SRAM_DISPLAY, "radio": mp.SRAM_RADIO, "audio": mp.SRAM_AUDIO,
-             "lua": mp.SRAM_LUA, "svcs": mp.SRAM_SVCS, "kernel": mp.SRAM_KERNEL}
+             "lua": mp.SRAM_LUA, "svcs": mp.SRAM_SVCS, "kernel": mp.SRAM_KERNEL,
+             "ble": mp.SRAM_BLE}
 
 
 def test_the_sram_budget_has_a_line_for_every_console_and_none_elsewhere(board):
@@ -135,10 +136,11 @@ def test_the_sram_budget_has_a_line_for_every_console_and_none_elsewhere(board):
 
 
 def test_a_board_lacking_an_owner_has_its_row_absent_never_0():
-    """The P4s flush through no bounce slots (DSI and the PPA read PSRAM);
-    the Guition S3 has no MEDIA row, so no music start."""
+    """The P4s flush through no bounce slots (DSI and the PPA read PSRAM)
+    and their Bluetooth is the C6's; the Guition S3 has no MEDIA row, so no music start."""
     for name in ("p4", "guition_p4", "elecrow_p4"):
         assert mp.sram(name)[1 + mp.SRAM_DISPLAY] is None
+        assert mp.sram(name)[1 + mp.SRAM_BLE] is None
     assert mp.sram("guition_s3")[1 + mp.SRAM_AUDIO] is None
     for name in CONSOLES:
         assert all(v is None or v > 0 for v in mp.sram(name))
@@ -157,7 +159,7 @@ def test_the_lua_row_is_the_games_internal_cap():
 
 
 @pytest.mark.parametrize("name", CONSOLES)
-@pytest.mark.parametrize("row", ("radio", "audio", "svcs"))
+@pytest.mark.parametrize("row", ("radio", "audio", "svcs", "ble"))
 def test_a_start_fits_while_it_leaves_the_floor_and_not_one_byte_past(board, name, row):
     board(name)
     line = mp.sram()
@@ -187,12 +189,47 @@ def test_every_start_fits_whatever_the_order(board, name, order):
     board(name)
     free = DESK
     for what in order:
-        if what != "ble":                       # Bluetooth's start has no row
-            assert mp.sram_fit(SRAM_ROWS[what], free), (what, free, order)
+        assert mp.sram_fit(SRAM_ROWS[what], free), (what, free, order)
         free -= TAKES[what]
     assert free >= mp.sram()[0], free           # the floor, still there
     # Music again, the speaker running: its row is taken, so it takes nothing.
     assert mp.sram_fit(mp.SRAM_AUDIO, mp.sram_spent(mp.SRAM_AUDIO, free))
+
+
+def test_bluetooths_row_holds_what_its_start_takes_in_the_notes_words(board):
+    """Its row covers the measured start, and a refusal names the run that
+    has the memory; both texts fit the notification (moy_notes.h)."""
+    import re
+    from pathlib import Path
+    for name in ("tdeck", "guition_s3", "cores3"):
+        assert mp.sram(name)[1 + mp.SRAM_BLE] >= TAKES["ble"], name
+    help_ = "Close an app, or turn off Wi-Fi, and it starts by itself."
+    s, b = mp.sram_words("Bluetooth", "Star Catcher", help_, True)
+    assert s == "Can't start Bluetooth: not enough memory"
+    assert b == ("There's no room for it beside Star Catcher. "
+                 "Quit that, and it starts by itself.")
+    assert mp.sram_words("Wi-Fi", "Star Catcher", "", False)[1].endswith("Quit that, then try again.")
+    assert mp.sram_words("Bluetooth", "", help_, True)[1] == help_
+    head = (Path(__file__).resolve().parent.parent / "native" / "moy_kernel"
+            / "moy_notes.h").read_text()
+    most = lambda n: int(re.search(r"#define MOY_NOTES_%s (\d+)u" % n, head).group(1))
+    assert len(mp.sram_words("the music", "", "", False)[0]) <= most("SUMMARY")
+    assert len(mp.sram_words("Bluetooth", "W" * 47, help_, True)[1]) <= most("BODY")
+
+
+def test_every_radio_and_musics_start_asks_the_one_check():
+    """The three starts the kernel makes go through moy_sram_start with the
+    row that is theirs (their literals, where the header is out of reach)."""
+    from pathlib import Path
+    native = Path(__file__).resolve().parent.parent / "native"
+    for path, row in (("moy_net/moy_wifi.c", "%du /* MOY_SRAM_RADIO */" % mp.SRAM_RADIO),
+                      ("moy_input/moy_ble_task.c", "%du /* MOY_SRAM_BLE */" % mp.SRAM_BLE),
+                      ("moy_media/moy_media.c", "MOY_SRAM_AUDIO")):
+        assert "!moy_sram_start(" + row in (native / path).read_text(), path
+    src = (native / "moy_input" / "moy_ble_task.c").read_text()
+    start = src[src.index("bool moy_ble_start(void) {"):]
+    assert start.index("if (!room())") < start.index("nimble_port_init()")
+    assert start.index("if (!room())") < start.index("esp_hosted_connect_to_slave()")
 
 
 def test_a_start_over_its_own_row_still_leaves_the_floor(board):

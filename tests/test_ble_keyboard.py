@@ -1152,5 +1152,5 @@ def test_the_frame_half_polls_before_the_merge():
     stage = (ROOT / "native" / "moy_input" / "modmoy_input.c").read_text()
     body = stage[stage.index("void moy_input_loop_inputs("):]
     merge = body.index("moy_input_begin_frame(t, now);")
-    assert body.index("moy_hid_frame(h);") < merge
+    assert body.index("moy_ble_frame(h);") < merge
     assert body.index("moy_hidin_frame(usb, t, src);") < merge     # the USB host's, likewise

@@ -1881,7 +1881,7 @@ static mp_obj_t ble_stop(mp_obj_t self_in) {
 static MP_DEFINE_CONST_FUN_OBJ_1(ble_stop_obj, ble_stop);
 
 static mp_obj_t ble_poll(mp_obj_t self_in) {
-    moy_hid_frame(ble_of(self_in));
+    moy_ble_frame(ble_of(self_in));
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(ble_poll_obj, ble_poll);
@@ -2359,7 +2359,7 @@ void moy_input_loop_inputs(uint32_t now_unused, bool *click, bool *active) {
     moy_hidin_t *ble = NULL;
     if (o[LOOP_BLE] != MP_OBJ_NULL) {
         moy_hid_t *h = ((input_ble_obj_t *)MP_OBJ_TO_PTR(o[LOOP_BLE]))->h;
-        moy_hid_frame(h);
+        moy_ble_frame(h);
         moy_hid_pointer(h, p, now);
         ble = &h->in;
     }
