@@ -1050,6 +1050,41 @@ def test_a_wait_with_no_reset_asks_at_once(monkeypatch):
     assert b.sent[0] < 1.0
 
 
+class _Floor(_Booting):
+    """A board in the recovery floor, whose next start after a `retry` is
+    good (`heals`) or the floor again."""
+
+    def __init__(self, clock, heals):
+        super().__init__(clock, quiet=0.0, desk=0.0)
+        self.heals, self.told = heals, []
+        self.ser = types.SimpleNamespace(write=self.told.append)
+
+    def state(self, timeout=8.0):
+        if self.told and self.heals:
+            return {"stack": ["launcher"], "screen": "launcher"}
+        return {"screen": "recovery", "recovery": "boot_loop", "crash": {"reset": "int_wdt"}}
+
+
+def test_the_recovery_floor_is_no_desk(monkeypatch, capsys):
+    """It answers `state`; a reboot that ends there has failed. A flash tells
+    it to start again, once, and says so."""
+    clock = [0.0]
+    _virtual_time(monkeypatch, clock)
+    b = _Floor(clock, heals=True)
+    monkeypatch.setattr(board, "P4Board", b)
+    with pytest.raises(board.OnTheFloor, match="boot_loop.*int_wdt"):
+        board.wait_for_desk("tdeck", DIRS, port="/dev/null", quiet=True)
+    assert not b.told
+    st = board.wait_for_desk("tdeck", DIRS, port="/dev/null", quiet=True, retry=True)
+    assert st["screen"] == "launcher" and b.told == [b"retry\n"]
+    assert "sent `retry` once" in capsys.readouterr().out
+    b = _Floor(clock, heals=False)
+    monkeypatch.setattr(board, "P4Board", b)
+    with pytest.raises(board.OnTheFloor):
+        board.wait_for_desk("tdeck", DIRS, port="/dev/null", quiet=True, retry=True)
+    assert b.told == [b"retry\n"]
+
+
 def test_a_board_at_the_repl_is_named_as_one(monkeypatch):
     clock = [0.0]
     _virtual_time(monkeypatch, clock)
@@ -1067,7 +1102,8 @@ def _flash_waits(monkeypatch, booting):
     did = []
     waits = iter([board.NoDesk("no desk", booting), {"stack": ["launcher"]}])
 
-    def wait(name, dirs, port=None, timeout=0, quiet=False, reset=False):
+    def wait(name, dirs, port=None, timeout=0, quiet=False, reset=False, retry=False):
+        assert retry, "a flash starts a board that stands on the recovery floor"
         did.append(("wait", timeout, reset))
         got = next(waits)
         if isinstance(got, Exception):

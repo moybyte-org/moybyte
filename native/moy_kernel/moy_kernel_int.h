@@ -33,7 +33,7 @@
 #include "esp_task.h"
 #include "esp_task_wdt.h"
 #include "esp_timer.h"
-#include "nvs.h"
+#include "moy_nvs.h"
 #include "driver/gpio.h"
 #include "esp_private/panic_internal.h"
 #include "esp_private/cache_utils.h"

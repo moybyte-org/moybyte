@@ -445,14 +445,12 @@ int moy_gpio_sense(int pin) {
 #include "esp_flash_partitions.h"
 #include "esp_image_format.h"
 #include "esp_ota_ops.h"
-#include "esp_cpu.h"
-#include "esp_memory_utils.h"
 #include "esp_partition.h"
 #include "mbedtls/net_sockets.h"
 #include "mbedtls/platform_time.h"
 #include "mbedtls/ssl.h"
 #include "moy_seal.h"
-#include "nvs.h"
+#include "moy_nvs.h"
 #if defined(MBEDTLS_SSL_PROTO_TLS1_3) || defined(MBEDTLS_USE_PSA_CRYPTO)
 #include "psa/crypto.h"
 #endif
@@ -537,10 +535,10 @@ static int64_t answer(void) {
     return at;
 }
 
-static void seen_load(void) {
+void moy_net_clock_load(void) {
     nvs_handle_t h;
     int64_t t = 0;
-    if (nvs_open(SEEN_NS, NVS_READONLY, &h) == ESP_OK) {
+    if (moy_nvs_open(SEEN_NS, NVS_READONLY, &h) == ESP_OK) {
         if (nvs_get_i64(h, SEEN_KEY, &t) != ESP_OK) {
             t = 0;
         }
@@ -558,16 +556,15 @@ static void seen_raise(int64_t t) {
     s_floor = s_seen = t;
 }
 
-// Kept by whichever verified handshake runs on an internal stack: NVS is flash,
-// and a flash write from a PSRAM stack (moy_fetch's worker) aborts
-// (moy_kvfs.c, A WRITE NEEDS AN INTERNAL STACK).
+// Kept by whichever verified handshake runs on an internal stack, which
+// moy_fetch's worker has not (moy_nvs.h).
 static void seen_keep(void) {
     int64_t t = s_seen;
     nvs_handle_t h;
     if (t - s_seen_kept < SEEN_STEP) {
         return;
     }
-    if (!esp_ptr_external_ram((const void *)esp_cpu_get_sp()) && nvs_open(SEEN_NS, NVS_READWRITE, &h) == ESP_OK) {
+    if (moy_nvs_here() && moy_nvs_open(SEEN_NS, NVS_READWRITE, &h) == ESP_OK) {
         if (nvs_set_i64(h, SEEN_KEY, t) == ESP_OK && nvs_commit(h) == ESP_OK) {
             s_seen_kept = t;
         }
@@ -616,7 +613,6 @@ static int verify(void *ctx, mbedtls_x509_crt *crt, int depth, uint32_t *flags) 
 static int verify_setup(conn_t *c) {
     await_clock();
     if (mbedtls_time != tls_now) {
-        seen_load();
         s_clock = mbedtls_time;
         mbedtls_platform_set_time(tls_now);
     }
@@ -1178,7 +1174,7 @@ int moy_installer_boot(const char *manifest, size_t n) {
         return -EINVAL;
     }
     nvs_handle_t h;
-    if (nvs_open(MOY_INSTALLER_NVS, NVS_READWRITE, &h) != ESP_OK) {
+    if (moy_nvs_open(MOY_INSTALLER_NVS, NVS_READWRITE, &h) != ESP_OK) {
         return -EIO;
     }
     esp_err_t e = manifest != NULL ? nvs_set_blob(h, MOY_INSTALLER_WANT, manifest, n)
@@ -1198,7 +1194,7 @@ int moy_installer_boot(const char *manifest, size_t n) {
 
 void moy_installer_forget(void) {
     nvs_handle_t h;
-    if (nvs_open(MOY_INSTALLER_NVS, NVS_READWRITE, &h) != ESP_OK) {
+    if (moy_nvs_open(MOY_INSTALLER_NVS, NVS_READWRITE, &h) != ESP_OK) {
         return;
     }
     if (nvs_erase_key(h, MOY_INSTALLER_WANT) == ESP_OK) {

@@ -614,6 +614,11 @@ int moy_net_dialing(void);
 // no gate. moy_conn_open refuses MOY_NET_ENET behind it, so every client on
 // it (moy_httpc, the fetch worker, the media service, the updater) is gated.
 int moy_net_online(void);
+
+// The floor a certificate's dates are held to (moy_net_port.c's THE FLOOR),
+// read from NVS: once a start, on the VM's task (moy_nvs.h). A handshake on
+// an image without it, or before it, has the image's build day.
+void moy_net_clock_load(void);
 #define MOY_NET_ENET 101            // no network: ENETUNREACH
 
 // The gate waited for by a worker's task that polls it, the station's dial

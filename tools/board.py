@@ -2,6 +2,7 @@
 # Map (grep -n a name to jump there):
 #   BoardError                        a step that cannot go on, said so a person can act
 #   NoDesk                            a desk wait that ran out, and whether the board was booting
+#   OnTheFloor                        a desk wait that found the kernel's recovery floor
 #   -- the boards and their declarations  boards, board_file, is_console
 #   -- which port: facts that need no open  learn, holders, port_table, claim, resolve
 #   -- opening a board                refuse_if_held, attach, stable
@@ -1176,11 +1177,18 @@ class NoDesk(BoardError):
         self.booting = booting
 
 
+class OnTheFloor(BoardError):
+    """The board stands in the kernel's recovery floor: it answers, and no
+    console of it will without a choice there."""
+
+
 def wait_for_desk(name, dirs, port=None, timeout=WAIT_S, quiet=False,
-                  reset=False):
+                  reset=False, retry=False):
     """Poll until `name` answers `state`, re-resolving the port each time (a
     reset can move it, and on some boards replaces the node under a handle
-    held across it). Returns the state.
+    held across it). Returns the state. The kernel's recovery floor is no desk
+    (OnTheFloor); with `retry` it is told once to start again, as after a
+    flash, which leaves the last image's count of failed starts in place.
 
     A board just `reset` is not written to until it has said something. A
     USB-Serial/JTAG console that gets a line before its boot has started
@@ -1205,8 +1213,20 @@ def wait_for_desk(name, dirs, port=None, timeout=WAIT_S, quiet=False,
                 st = state_or_none(b, timeout=4.0) if heard else None
                 at_repl = any(ln.startswith(">>>") or "isn't defined" in ln
                               for ln in b.lines[-8:])
+                floor = st is not None and st.get("screen") == "recovery"
+                if floor and retry:
+                    b.ser.write(b"retry\n")
+                    b.drain(0.5)
             finally:
                 b.close()
+            if floor:
+                why = "%s: %s" % (st.get("recovery"), json.dumps(st.get("crash")))
+                if not retry:
+                    raise OnTheFloor("%s stands in the recovery floor (%s): `retry` or `safe` as a line "
+                                     "starts it" % (name, why))
+                retry = False
+                print("%s stood in the recovery floor (%s): sent `retry` once" % (name, why), flush=True)
+                continue
             if st is not None:
                 if not quiet:
                     print("%s answers on %s  stack=%s" % (name, p, st.get("stack")))
@@ -1214,6 +1234,8 @@ def wait_for_desk(name, dirs, port=None, timeout=WAIT_S, quiet=False,
             last = ("it sits at the REPL -- `tools/board.py %s reboot --soft`"
                     % name if at_repl else
                     "no state reply" if heard else "it has said nothing yet")
+        except OnTheFloor:
+            raise
         except Exception as exc:  # noqa: BLE001 -- booting: the port may not exist yet
             last = str(exc).splitlines()[0]
         time.sleep(3.0 if heard else 0.5)
@@ -1341,19 +1363,19 @@ def cmd_flash(name, dirs, a):
         return 0
     t0 = time.monotonic()
     try:
-        wait_for_desk(name, dirs, port, a.timeout / 2, reset=True)
+        wait_for_desk(name, dirs, port, a.timeout / 2, reset=True, retry=True)
     except NoDesk as exc:
         if exc.booting:
             # A board still printing its boot is left to finish it: a reset
             # during a new image's first boot aborts that image.
             print("no desk yet, but it is booting -- waiting, never resetting it")
-            wait_for_desk(name, dirs, port, a.timeout)
+            wait_for_desk(name, dirs, port, a.timeout, retry=True)
         else:
             # A board can sit in the loader after write_flash's own reset;
             # one reset through esptool starts the image just written.
             print("no desk yet -- one reset through esptool, then waiting again")
             esptool_reset(name, dirs, port)
-            wait_for_desk(name, dirs, port, a.timeout / 2, reset=True)
+            wait_for_desk(name, dirs, port, a.timeout / 2, reset=True, retry=True)
     print("board flash: desk in %.1fs" % (time.monotonic() - t0), flush=True)
     if a.port:
         # A board's first flash names its port, and it is learned here, from
