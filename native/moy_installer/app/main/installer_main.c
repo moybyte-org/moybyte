@@ -147,8 +147,8 @@ static void src_consume(void *ctx) {
     if (s_src.net) {
         net_close();
         net_forget();
-    } else if (!s_src.previous) {
-        card_consume();
+    } else {
+        card_consume(s_src.previous);
     }
 }
 
@@ -438,10 +438,69 @@ static int install(void) {
     return 0;
 }
 
+// The slot's first `size` bytes hashed: 0, or -1 where the slot is smaller.
+static int slot_sha(uint32_t size, uint8_t out[32]) {
+    static uint8_t buf[MOY_INST_CHUNK / 4];
+    if (size > s_slot->size) {
+        return -1;
+    }
+    mbedtls_sha256_init(&s_sha);
+    mbedtls_sha256_starts(&s_sha, 0);
+    for (uint32_t off = 0; off < size; off += sizeof(buf)) {
+        uint32_t k = size - off < sizeof(buf) ? size - off : sizeof(buf);
+        if (esp_partition_read(s_slot, off, buf, k) != ESP_OK) {
+            mbedtls_sha256_free(&s_sha);
+            return -1;
+        }
+        mbedtls_sha256_update(&s_sha, buf, k);
+    }
+    mbedtls_sha256_finish(&s_sha, out);
+    mbedtls_sha256_free(&s_sha);
+    return 0;
+}
+
+// Whether the card's pair `stem` is the image in the slot: 1, 0, or -1 where no
+// pair reads.
+static int pair_in_slot(const char *stem) {
+    static char text[MANIFEST_MAX];
+    size_t n;
+    uint32_t len;
+    const char *no = "";
+    char why[96];
+    moy_inst_want_t w;
+    uint8_t sha[32];
+    if (card_find(stem, text, sizeof(text), &n, &len, &no) != 1) {
+        return -1;
+    }
+    if (moy_install_judge(text, n, BOARD, moy_ota_key(0), moy_ota_keys(), &w, why,
+                          sizeof(why)) != 0) {
+        return 0;
+    }
+    uint32_t t0 = ms();
+    int is = slot_sha(w.size, sha) == 0 && memcmp(sha, w.sha, sizeof(sha)) == 0;
+    inst_log("the card's %s is%s the slot's image (%lu ms)", stem, is ? "" : " not",
+             (unsigned long)(ms() - t0));
+    return is;
+}
+
+// The previous image written back, and the power cut before it was named `cur`
+// (moy_install_restored): the slot holds it. Asked before anything is
+// installed over it, once a boot and again while no pair reads.
+static void names_right(void) {
+    static int is = -1;
+    if (is < 0) {
+        is = pair_in_slot("old");
+        if (is == 1) {
+            card_consume(true);
+        }
+    }
+}
+
 // What the boot has: 1 installed (restart into the slot), 0 nothing to do.
 static int run(void) {
     memset(&s_src, 0, sizeof(s_src));
     s_low = false;
+    names_right();
     if (find_card() == 0 && find_net() == 0) {
         return 0;
     }
@@ -499,34 +558,25 @@ static int slot_state(void) {
     }
 }
 
+// The card's `cur` is the image in the slot, which the ladder gave up:
+// disowned, so no later install keeps it as the one to go back to. Asked once
+// a boot, and again while no pair reads.
+static void cur_failed(void) {
+    static int is = -1;
+    if (is < 0) {
+        is = pair_in_slot("cur");
+        if (is == 1) {
+            card_disown();
+        }
+    }
+}
+
 // ---- the channel's image (moy_install.h, THE CHANNEL'S IMAGE) --------------------------
 
 static int s_offer_tries;           // this boot's tries at the channel
 static bool s_offer_done;           // nothing to take from it this boot, or the tries spent
 static uint32_t s_offer_next;
 
-#if MOY_INSTALLER_HAS_NET
-// The slot's first `size` bytes hashed: 0, or -1 where the slot is smaller.
-static int slot_sha(uint32_t size, uint8_t out[32]) {
-    static uint8_t buf[MOY_INST_CHUNK / 4];
-    if (size > s_slot->size) {
-        return -1;
-    }
-    mbedtls_sha256_init(&s_sha);
-    mbedtls_sha256_starts(&s_sha, 0);
-    for (uint32_t off = 0; off < size; off += sizeof(buf)) {
-        uint32_t k = size - off < sizeof(buf) ? size - off : sizeof(buf);
-        if (esp_partition_read(s_slot, off, buf, k) != ESP_OK) {
-            mbedtls_sha256_free(&s_sha);
-            return -1;
-        }
-        mbedtls_sha256_update(&s_sha, buf, k);
-    }
-    mbedtls_sha256_finish(&s_sha, out);
-    mbedtls_sha256_free(&s_sha);
-    return 0;
-}
-#endif
 
 // A try that did not reach the channel: again later, or the tries spent.
 static int offer_again(const char *why) {
@@ -630,6 +680,9 @@ static void settle(void) {
     if (!(s_net_wanted && s_net_failed < NET_TRIES) && restore(to) == 1) {
         screen_show("Restarting", 1000);
         esp_restart();
+    }
+    if (to == MOY_SETTLE_WAIT) {
+        cur_failed();
     }
     // then the channel's image, over the network where the installer speaks it
     if (!s_net_wanted && offer() == 1) {

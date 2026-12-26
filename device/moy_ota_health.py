@@ -208,7 +208,7 @@ class SlotHealth:
             if rec.get("version") == self.version() and rec.get("label") == self.version_label():
                 self.boot_verdict = ("rolled_back", "kept %s" % self.version_label())
                 if self.images is not None:
-                    self.images.tidy()      # the installer left the failed image `cur`
+                    self.images.tidy()      # an installer in the field left the failed image `cur`
             else:
                 self.boot_verdict = ("ok", "%s -> %s" % (was, self.version_label()))
         elif rec.get("slot") == self.slot():

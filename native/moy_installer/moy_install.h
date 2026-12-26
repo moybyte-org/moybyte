@@ -102,7 +102,8 @@ typedef struct {
     int (*verify)(void *ctx, uint32_t len);
     // The next boot pointed at MOY_INST_TO_*, and checked: 0, or -1.
     int (*boot)(void *ctx, int to);
-    // The source used up: a card's update/new.* renamed update/cur.* (cur.* to old.*), a
+    // The source used up: a card's update/new.* renamed update/cur.* (cur.* to old.*), its
+    // previous image written back renamed cur.*, a
     // network install's request forgotten.
     void (*consume)(void *ctx);
     // The ABORTED image's boot count set to zero: 0, or -1. NULL: none kept.
@@ -165,6 +166,29 @@ int moy_install_settle(int state, int verifies, int fault, int *given);
 // `old_tag` the previous image's tag on the card (0: none), `restored` the
 // tag of the last one written back (0: none).
 int moy_install_restore(int settled, uint32_t old_tag, uint32_t restored);
+
+// THE CARD'S PAIRS after an install from it: update/cur.* (the image that ran)
+// becomes old.*, and new.* becomes cur.*, one name at a time, each target
+// dropped only when its source is there. A power cut can stop it after any
+// step, and the installer, or an OS that finishes it, may run it again from
+// there: a pair half moved is moved on, and what has its name already stays.
+// `cur.bin` with no `cur.json` is the new image's, moved before the cut, and
+// never becomes old.bin. A name that cannot be renamed is dropped, so a
+// staged image is not taken up twice.
+typedef struct {
+    void *ctx;
+    int (*has)(void *ctx, const char *name);                    // 1 when the folder has it
+    int (*drop)(void *ctx, const char *name);                   // 0, or -1
+    int (*rename)(void *ctx, const char *from, const char *to); // onto no file: 0, or -1
+} moy_inst_card_t;
+void moy_install_consume(const moy_inst_card_t *o);
+
+// The same after the previous image was written back: old.* is the image that
+// runs, so it takes the name cur.* and the one that failed goes, else the next
+// install would keep the failed one as the image to go back to. The manifest
+// moves before the image: from wherever a cut stops it, moy_install_consume
+// leaves the good pair whole as old.*.
+void moy_install_restored(const moy_inst_card_t *o);
 
 // The url of `channel`'s manifest in an ota.json's text (`{"channels":
 // {"stable": url, ...}}`): the channel's, else "stable"'s, else the first,
