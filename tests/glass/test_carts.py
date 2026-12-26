@@ -488,49 +488,55 @@ SPEED_KEPT = 0.85
 
 
 def a_small_game_keeps_its_speed_after_a_key(board, tmp_path, seconds=3.0):
-    """A 128x128 game uncapped, with the touch pad on the glass, after a key
-    took the pad away, and after a touch brought it back: as fast each time,
-    every frame sent as the game's window. A place the window cannot start on
-    sends the whole glass, a third of the speed on the Guition S3."""
+    """A 128x128 game uncapped, started after a touch (the touch pad beside
+    it, where the glass has one), after a key on the desk took the pad away,
+    and after a touch again: as fast each time, every frame sent as the
+    game's window. A place the window cannot start on sends the whole glass,
+    a third of the speed on the Guition S3. A run in front keeps the pad it
+    started with, so each is a start of its own."""
     folder = "after_a_key.moy"
     title = push_tiny_dash(board, glass.BOARD_DIR, str(tmp_path), folder)
+    board.pyval("len(ws.carts.synced() or ())", timeout=60)
+    pad = board.pyval("ws.tpad.available()", strict=True)
     keys = board.pyval("ws.tpad.keys_seen", strict=True)
-    src = "ws.input.source('ble').set_button('left', %s)"
-
-    def rate(name):
-        board.drain(1.5)                # the frames that lay the bezel again
-        t0, n0, w0 = board.pyval(_FOLDS, strict=True)
-        board.drain(seconds)
-        t1, n1, w1 = board.pyval(_FOLDS, strict=True)
-        fps = 1000.0 * (n1 - n0) / (t1 - t0)
-        print("\nAFTER A KEY %-6s %5.1f fps, %d of %d frames the game's window, at %r"
-              % (name, fps, w1 - w0, n1 - n0, board.pyval("ws.wm.viewport()", strict=True)))
-        return fps, n1 - n0, w1 - w0
     got = {}
-    board.cmd("uncap 1", wait_for="REMOTE uncap")
-    try:
-        board.pyexec("ws.tpad.used('touch')", strict=True)
+
+    def play(name, shows):
         line = board.cmd("run %s" % title.lower(), wait_for="REMOTE run", timeout=60)
         assert line is not None and "no cart match" not in line, line
-        got["pad"] = rate("pad")
-        board.pyexec(src % True, strict=True)
-        board.drain(0.2)
-        board.pyexec(src % False, strict=True)
-        got["key"] = rate("key")
-        assert board.pyval("ws.tpad.keys_seen and not ws.tpad.on", strict=True), "the key left the pad"
-        board.pyexec("ws.tpad.used('touch')", strict=True)
-        got["touch"] = rate("touch")
-        assert not board.state().get("cart_error")
+        try:
+            board.drain(3.0)            # the start, and the frames that lay the bezel
+            on, at = board.pyval("(ws.tpad.on, ws.wm.viewport())", strict=True)
+            t0, n0, w0 = board.pyval(_FOLDS, strict=True)
+            board.drain(seconds)
+            t1, n1, w1 = board.pyval(_FOLDS, strict=True)
+            assert not board.state().get("cart_error")
+        finally:
+            board.leave_cart()
+        got[name] = 1000.0 * (n1 - n0) / (t1 - t0), n1 - n0, w1 - w0
+        print("\nAFTER A KEY %-6s %5.1f fps, %d of %d frames the game's window, at %r"
+              % (name, got[name][0], w1 - w0, n1 - n0, at))
+        assert not pad or on == shows, "%s: the pad is %s" % (name, "there" if on else "away")
+    board.cmd("uncap 1", wait_for="REMOTE uncap")
+    try:
+        board.pyexec("ws.input_used('touch')", strict=True)
+        play("touch", True)
+        board.pyexec("ws.input.source('ble').set_button('left', True)", strict=True)
+        board.drain(0.3)
+        board.pyexec("ws.input.source('ble').set_button('left', False)", strict=True)
+        board.drain(0.3)
+        play("key", False)
+        board.pyexec("ws.input_used('touch')", strict=True)
+        play("again", True)
     finally:
-        board.pyexec(src % False)
-        board.leave_cart()
+        board.pyexec("ws.input.source('ble').set_button('left', False)")
         board.cmd("uncap 0", wait_for="REMOTE uncap")
-        if keys:
-            board.pyexec("ws.tpad.used('keys')")
+        board.pyexec("ws.tpad.keys_seen = %r; ws.tpad.sync()" % keys)
         push_cart.drop_folders(board, [folder])
     for name, (fps, n, w) in got.items():
+        assert n > 20 * seconds, (name, got)
         assert w >= n - 1, "%s: %d of %d frames sent the whole glass" % (name, n - w, n)
-        assert fps >= SPEED_KEPT * got["pad"][0], (name, got)
+        assert fps >= SPEED_KEPT * got["touch"][0], (name, got)
 
 
 def a_pause_card_goes_with_its_run(board, title="Star Catcher", other="Tap Only Red"):
