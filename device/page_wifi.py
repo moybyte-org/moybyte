@@ -86,12 +86,26 @@ class PageWifi:
     # -- the saved networks -------------------------------------------------
 
     def saved(self):
-        """The saved networks, as wifi.json lists them."""
+        """The saved networks, as wifi.json lists them; [] while it would not
+        read."""
+        try:
+            return self.kept()
+        except OSError:
+            return []
+
+    def kept(self):
+        """The saved networks for a change that is written back: an OSError
+        where the file is there and will not read, so no change is saved over
+        what nobody could read."""
         try:
             with open(self.store) as f:
                 doc = json.load(f)
-        except (OSError, ValueError):
+        except ValueError:
             return []
+        except OSError as exc:
+            if exc.args and exc.args[0] == 2:       # ENOENT: none was ever saved
+                return []
+            raise
         nets = doc.get("networks") if isinstance(doc, dict) else doc
         return [n for n in (nets or []) if isinstance(n, dict) and n.get("ssid")]
 
@@ -106,7 +120,7 @@ class PageWifi:
         return None
 
     def _save(self, ssid, password, first):
-        nets = self.saved()
+        nets = self.kept()
         at = None
         for i, n in enumerate(nets):
             if n["ssid"] == ssid:
@@ -153,6 +167,13 @@ class PageWifi:
 
     def request(self, doc):
         """A POST's `{"action", ...}`: (ok, message). Only asks; `step` works."""
+        try:
+            return self._request(doc)
+        except OSError as exc:
+            print("WIFI: the saved networks:", exc)
+            return False, "the saved networks can't be read or saved now: try again"
+
+    def _request(self, doc):
         action = doc.get("action") or ""
         ssid = doc.get("ssid")
         password = doc.get("password")
@@ -173,9 +194,11 @@ class PageWifi:
             self._save(ssid, password or "", False)
             return True, "saved"
         if action == "forget":
-            if self._password(ssid) is None:
+            nets = self.kept()
+            left = [n for n in nets if n["ssid"] != ssid]
+            if len(left) == len(nets):
                 return False, "not saved"
-            self._write([n for n in self.saved() if n["ssid"] != ssid])
+            self._write(left)
             forget = getattr(self.radio, "wifi_forget", None)
             if forget is not None:
                 forget(ssid)
@@ -263,7 +286,10 @@ class PageWifi:
         up, ssid, ip, reason = self.link()
         if sw[4] == "join":
             if up and ssid == sw[1]:
-                self._save(sw[1], sw[2], True)
+                try:
+                    self._save(sw[1], sw[2], True)
+                except OSError as exc:      # on it, and not remembered
+                    print("WIFI: not saved:", exc)
                 self._mdns()
                 print("WIFI: switched, at", ip)
                 return self._settle(True, sw[1])

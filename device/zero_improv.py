@@ -235,8 +235,14 @@ def zero_doc_renamed(doc, name):
 
 
 def read_json(path):
+    """A document to change and write back: None where there is none; an
+    OSError where it is there and will not read."""
     try:
         with open(path) as f:
             return json.load(f)
-    except (OSError, ValueError):
+    except ValueError:
         return None
+    except OSError as exc:
+        if exc.args and exc.args[0] == 2:   # ENOENT
+            return None
+        raise

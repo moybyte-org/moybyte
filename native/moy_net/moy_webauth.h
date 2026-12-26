@@ -83,7 +83,9 @@ void moy_wa_claim_new(char out[2 * MOY_SEAL_RAND + 1]);
 // code: the hello's "cable", which the pairing prompt reads).
 void moy_wa_cable(int on);
 // The paired browsers, a line each: "KID CREATED SEEN NAME\n" (Unix
-// seconds). Its length (cut at cap).
+// seconds). Its length (cut at cap), or MOY_WA_UNREAD where nobody can say:
+// no sign-in folder yet, or a keys file that will not read now.
+#define MOY_WA_UNREAD ((size_t)-1)
 size_t moy_wa_keys(char *out, size_t cap);
 // A line's CREATED and SEEN, read from `p` (a board's scanf has no %lld), and
 // where NAME starts: 1, or 0 when either is missing.

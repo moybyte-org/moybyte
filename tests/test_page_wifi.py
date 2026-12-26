@@ -16,6 +16,7 @@ Three halves, each against the next one's real body:
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -263,6 +264,30 @@ def test_one_move_at_a_time(tmp_path, clock):
     w, _radio, _ = _board(tmp_path, clock)
     w.request({"action": "join", "ssid": RPT, "password": "rptpw"})
     assert w.request({"action": "join", "ssid": HOME}) == (False, "a switch is under way")
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file")
+def test_a_list_that_will_not_read_is_never_saved_back_changed(tmp_path, clock):
+    """A read that fails is no empty list: every change is refused in words
+    until the file reads again, and a move that worked saves nothing, so no
+    network is lost."""
+    w, radio, store = _board(tmp_path, clock, saved=((HOME, "homepw"), (AWAY, "awaypw")))
+    before = _saved(store)
+    os.chmod(store, 0)
+    try:
+        for doc in ({"action": "add", "ssid": RPT, "password": "rptpw"},
+                    {"action": "forget", "ssid": AWAY}):
+            ok, why = w.request(doc)
+            assert not ok and "try again" in why
+        assert w.request({"action": "join", "ssid": RPT, "password": "rptpw"})[0]
+        _run(w, clock, 5000)
+        assert w.last["ok"] and w.last["on"] == RPT
+    finally:
+        os.chmod(store, 0o600)
+    assert _saved(store) == before
+    assert w.request({"action": "forget", "ssid": AWAY})[0]
+    os.remove(store)
+    assert w.request({"action": "add", "ssid": HOME, "password": "homepw"})[0], "none yet"
 
 
 def test_a_board_that_reaches_neither_network_is_stranded(tmp_path, clock):

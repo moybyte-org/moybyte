@@ -94,6 +94,9 @@ int moy_fs_publish_from(const char *path, moy_fs_src_t *src);
 int moy_fs_publish_bak(const char *path, const char *data, size_t n);
 int moy_fs_publish_mark(const char *path, const char *data, size_t n);
 int moy_fs_read(const char *path, const char *at, moy_buf_t *out);
+// moy_fs_read for a caller that writes the text back changed: a file that is
+// there and will not read is its error, never the backup's text.
+int moy_fs_read_strict(const char *path, moy_buf_t *out);
 // moy_fs_read with the file opened as `name` in the working folder `here`
 // (moy_vol_enter), or by `name` (a path) when `here` is NULL.
 int moy_fs_read_in(const char *path, moy_vol_here_t *here, const char *name,

@@ -621,7 +621,7 @@ class WebHost:
         if not self.auth:
             return []
         moy_net.web_auth(self.auth)
-        return moy_net.web_keys()
+        return moy_net.web_keys() or []
 
     def forget(self, kid):
         """Forget one paired browser by its id, or every one ("all"): how many

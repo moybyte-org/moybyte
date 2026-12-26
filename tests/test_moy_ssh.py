@@ -1115,6 +1115,24 @@ def test_the_client_signs_in_runs_a_shell_and_keeps_the_host_s_key(client, harne
     assert known.read_text().strip() == line
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file")
+def test_known_hosts_that_will_not_read_are_not_written_over(client, harness):
+    """A read that fails is no empty list: the new host is not kept, and the
+    others stay."""
+    known = client["system"] / "known_hosts"
+    text = "elsewhere 22 SHA256:theirs\n"
+    known.write_text(text)
+    known.chmod(0)
+    try:
+        ends = cli_session(client, harness, PASSWORD)
+        cli_send(client, "clisend exit")
+        cli_ended(client, ends)
+    finally:
+        known.chmod(0o600)
+    assert known.read_text() == text
+    known.unlink()
+
+
 SSH_TARGET = os.environ.get("MOYBYTE_SSH_TARGET", "")
 
 

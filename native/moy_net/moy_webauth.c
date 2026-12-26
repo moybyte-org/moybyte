@@ -167,6 +167,7 @@ typedef struct {
     uint64_t token_at;
     uint8_t claim[MOY_SEAL_RAND];
     uint8_t token_on, claim_on, paired, claimed;
+    uint8_t unread;                     // the keys file would not read: never save over it
     int8_t fresh;                       // the session signed_in made last, its slot + 1
     struct {
         uint8_t on;
@@ -232,7 +233,9 @@ static void path_of(char *out, size_t cap, const char *leaf) {
     snprintf(out, cap, "%s%s", A->dir, leaf);
 }
 
-// The file at `leaf` into A->text, NUL-terminated: its length, or -1.
+// The file at `leaf` into A->text, NUL-terminated: its length, or the
+// negative errno of what failed. -MOY_ENOENT alone says there is no such
+// file: a volume that is away or a read that broke off is another.
 static int read_text(const char *leaf) {
     char path[MOY_WEB_PATH_MAX + 16];
     path_of(path, sizeof path, leaf);
@@ -241,19 +244,21 @@ static int read_text(const char *leaf) {
     const char *rest;
     moy_vol_file_t *f = NULL;
     int g = moy_vol_gate_enter(path);
-    int n = -1;
-    if (moy_vol_at(path, &v, &rest) == 0 && moy_vol_open(&v, rest, MOY_VOL_READ, &f) == 0) {
+    int n = -MOY_EIO;
+    if (moy_vol_at(path, &v, &rest) == 0) {
+        int rc = moy_vol_open(&v, rest, MOY_VOL_READ, &f);
+        n = rc > 0 ? -rc : -MOY_EIO;
+    }
+    if (f != NULL) {
         size_t got = 0, k = 1;
-        while (got < FILE_MAX - 1u && k > 0) {
-            if (moy_vol_read(f, A->text + got, FILE_MAX - 1u - got, &k) != 0) {
-                got = 0;
-                break;
-            }
-            got += k;
+        int rc = 0;
+        while (got < FILE_MAX - 1u && k > 0 && rc == 0) {
+            rc = moy_vol_read(f, A->text + got, FILE_MAX - 1u - got, &k);
+            got += rc == 0 ? k : 0;
         }
         moy_vol_close(f);
         A->text[got] = '\0';
-        n = (int)got;
+        n = rc == 0 ? (int)got : -MOY_EIO;
     }
     moy_vol_gate_leave(g);
     return n;
@@ -293,6 +298,9 @@ static int write_text(const char *leaf, size_t n) {
 }
 
 static void save(void) {
+    if (A->unread) {
+        return;                         // the file holds what this table does not
+    }
     char id[2 * MOY_SEAL_RAND + 1];
     moy_hex_encode(A->id, MOY_SEAL_RAND, id);
     size_t n = (size_t)snprintf(A->text, FILE_MAX, "moy-webkeys 1 %s\n", id);
@@ -315,9 +323,24 @@ static void save(void) {
     moy_seal_wipe(A->text, sizeof A->text);
 }
 
+// The table from its file. No file is a fresh board id and nothing paired,
+// saved at once; a file that will not read now is no such thing: the table is
+// `unread`, never saved, and table_read reads it again at the next use.
 static void load(void) {
     memset(A->keys, 0, sizeof A->keys);
-    int n = read_text(KEYS_FILE);
+    int n = read_text(KEYS_FILE), healed = 0;
+    if (n == -MOY_ENOENT) {
+        // a card's replace takes the old file away before the new one has its
+        // name: a power cut between leaves the whole table in the .tmp
+        n = read_text(KEYS_FILE ".tmp");
+        healed = n > 0;
+    }
+    A->unread = n < 0 && n != -MOY_ENOENT;
+    if (A->unread) {
+        printf("WEBAUTH %s not read: %d\n", KEYS_FILE + 1, -n);
+        moy_seal_random(A->id, MOY_SEAL_RAND);
+        return;
+    }
     const char *p = A->text, *end = A->text + (n > 0 ? n : 0);
     int have_id = 0, k = 0;
     while (p < end) {
@@ -360,8 +383,17 @@ static void load(void) {
     if (!have_id) {
         moy_seal_random(A->id, MOY_SEAL_RAND);
         memset(A->keys, 0, sizeof A->keys);
+    }
+    if (!have_id || healed) {
         save();
     }
+}
+
+static int table_read(void) {
+    if (A->unread) {
+        load();
+    }
+    return !A->unread;
 }
 
 // The password's record from system/password (moy_seal.h, THE PASSWORD): its
@@ -573,6 +605,7 @@ static void wa_board_id(char out[2 * MOY_SEAL_RAND + 1]) {
         out[0] = '\0';
         return;
     }
+    table_read();
     moy_hex_encode(A->id, MOY_SEAL_RAND, out);
 }
 
@@ -632,8 +665,8 @@ static size_t wa_keys(char *out, size_t cap) {
     if (cap) {
         out[0] = '\0';
     }
-    if (A == NULL || !A->on) {
-        return 0;
+    if (A == NULL || !A->on || !table_read()) {
+        return MOY_WA_UNREAD;
     }
     for (int i = 0; i < MOY_WA_KEYS; i++) {
         wkey_t *k = &A->keys[i];
@@ -741,7 +774,7 @@ static void wa_poll(void) {
 }
 
 static int wa_drop(const char *kid) {
-    if (A == NULL || !A->on || kid == NULL) {
+    if (A == NULL || !A->on || kid == NULL || !table_read()) {
         return 0;
     }
     int all = strcmp(kid, "all") == 0, gone = 0;
@@ -1265,6 +1298,9 @@ static int wa_auth(uint32_t peer, const char *body, size_t n, char *doc, size_t 
         snprintf(doc, cap, "{\"v\":1,\"open\":true}");
         return 200;
         #endif
+    }
+    if (!table_read()) {
+        return refuse(doc, cap, 503, "busy");   // not "kid": a page forgets its key at that
     }
     const char *end = body + n;
     const char *o = moy_json_ws(body, end);

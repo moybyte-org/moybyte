@@ -16,18 +16,33 @@ MicroPython-safe (json + os only).
 import json
 
 from moy_store_base import CARTS_DIR, _sibling_path, ensure_dirs
-from moy_fs import (_exists, _mkdir, _read, _read_bak, _read_recover, _remove, _write,
+from moy_fs import (_exists, _mkdir, _read, _read_bak, _read_strict, _remove, _write,
                     _save_busy, _save_failed, _save_file, _save_wait, _write_atomic, _write_atomic_steps)
 
 
-def _load_store_json(path, pick):
-    """A system JSON store's value, or None when nothing usable is on disk.
+ENOENT = 2
+
+
+def missing(exc):
+    """True for the one read error that says nothing was ever saved. Any
+    other (a card's error, no memory for the open) says nothing of the file,
+    and a caller that takes it for an empty one saves its change over all of
+    it: whoever reads a store to write it back lets such an error out."""
+    return bool(exc.args) and exc.args[0] == ENOENT
+
+
+def _load_store_json(path, pick, strict=False):
+    """A system JSON store's value, or None when nothing usable is on disk;
+    with `strict`, for a caller that will write it back, a file that is there
+    and will not read raises its OSError (`missing`).
 
     `pick(parsed)` pulls the value out of the parsed document and returns None for
     "this isn't one", so MISSING, unparseable and wrong-shape all fall through to
     the backup copy `_write_atomic` leaves behind; a usable backup is
     republished as `path` (the heal `_read_recover` does for manifests) so the
-    recovery is durable rather than re-run on every read.
+    recovery is durable rather than re-run on every read. A file that is there
+    and will not read is neither healed nor written: the backup answers this
+    once, and `strict` raises, since the backup may be older than the file.
 
     Every sibling store must read through this. `_write_atomic` is crash-safe only
     BECAUSE of that backup, so its window leaves the store truncated -- and a loader
@@ -40,16 +55,20 @@ def _load_store_json(path, pick):
         except (ValueError, TypeError, AttributeError):
             return None
 
+    failed = None
     try:
         got = _pick(_read(path))
-    except OSError:
+    except OSError as exc:
         got = None
+        failed = None if missing(exc) else exc
     if got is not None:
         return got
+    if strict and failed is not None:
+        raise failed
     text = _read_bak(path)
     got = _pick(text)
-    if got is None:
-        return None
+    if got is None or failed is not None:
+        return got
     try:
         _write(path, text)            # heal: republish the last known-good copy
     except Exception:                 # noqa: BLE001 -- still return what we recovered
@@ -89,12 +108,13 @@ def _wifi_networks(data):
     return out
 
 
-def load_wifi(root=CARTS_DIR):
+def load_wifi(root=CARTS_DIR, strict=False):
     """Read the known-networks list: [{"ssid": str, "password": str}, ...].
     Returns [] only when nothing usable has ever been saved: a corrupt store must
     never crash the boot autoconnect, and must not be reported as an empty one
-    either -- see _load_store_json."""
-    return _load_store_json(wifi_store_path(root), _wifi_networks) or []
+    either -- see _load_store_json. `strict` for a caller that saves the list
+    back changed."""
+    return _load_store_json(wifi_store_path(root), _wifi_networks, strict) or []
 
 
 def save_wifi(networks, root=CARTS_DIR):
@@ -119,7 +139,7 @@ def remember_wifi(ssid, password, root=CARTS_DIR):
     second is what the panel's known-network reconnect and every boot autoconnect
     do, and each rewrite is another _write_atomic crash window."""
     ssid = str(ssid)
-    nets = load_wifi(root)
+    nets = load_wifi(root, True)
     if not ssid:
         return nets
     password = str(password or "")
@@ -137,7 +157,7 @@ def forget_wifi(ssid, root=CARTS_DIR):
     there writes NOTHING -- a full atomic rewrite, and its crash window, for a
     no-op."""
     ssid = str(ssid)
-    nets = load_wifi(root)
+    nets = load_wifi(root, True)
     kept = [n for n in nets if n["ssid"] != ssid]
     if len(kept) != len(nets):
         save_wifi(kept, root)
@@ -166,7 +186,7 @@ def forget_wifi(ssid, root=CARTS_DIR):
 # FORMAT_STEPS, and no legacy reader stands beside it (CLAUDE.md, the one
 # door). A console with only that file starts on the defaults and writes this
 # one. Written atomically and read
-# through `_read_recover`, so an interrupted publish heals from its backup like
+# through `_read_strict`, so an interrupted publish heals from its backup like
 # every store write.
 
 SYSTEM_DIR = "system"
@@ -208,14 +228,52 @@ def settings_text(settings):
     return rows.file()
 
 
-def load_system(root=CARTS_DIR):
-    """The settings rows, {key: value}; {} when the file was never written (a
-    corrupt store must never crash boot)."""
+# THE ROWS FILES THAT WOULD NOT READ (the settings, an app's prefs), by path.
+# Their rows start empty, so boot goes on, and a save is no longer the whole
+# file: `_whole` reads the file again and lays the saved rows over its own, or
+# lets the read's error out as the save's, which leaves the rows to be saved
+# later. A file stays here until a load has it.
+_UNREAD = set()
+
+
+def _load_rows(path):
+    """A rows file's text; None where it was never written or will not read."""
     try:
-        text = _read_recover(system_store_path(root))
-    except OSError:
-        return {}
-    return parse_settings(text)
+        text = _read_strict(path)
+    except OSError as exc:
+        if missing(exc):
+            _UNREAD.discard(path)
+        else:
+            _UNREAD.add(path)
+            print("Moybyte: %s would not read: %s" % (path, exc))
+        return None
+    _UNREAD.discard(path)
+    return text
+
+
+def _whole(path, text):
+    """What a save of `text` writes at `path`."""
+    if path not in _UNREAD:
+        return text
+    try:
+        kept = _read_strict(path)
+    except OSError as exc:
+        if missing(exc):
+            return text
+        raise
+    rows, over = _rows(), _rows()
+    rows.load_file(kept)
+    over.load_file(text if isinstance(text, str) else str(bytes(text), "utf-8"))
+    for key in over.keys():
+        rows.set(key, over.get(key), False)
+    return rows.file()
+
+
+def load_system(root=CARTS_DIR):
+    """The settings rows, {key: value}; {} when the file was never written or
+    will not read (a corrupt store must never crash boot)."""
+    text = _load_rows(system_store_path(root))
+    return {} if text is None else parse_settings(text)
 
 
 def save_system(settings, root=CARTS_DIR):
@@ -229,7 +287,8 @@ def save_system_file(text, root=CARTS_DIR):
     copies the file into the Python heap). Ensures `system/` exists."""
     ensure_dirs(root)
     _mkdir(_sibling_path(root, SYSTEM_DIR))
-    _write_atomic(system_store_path(root), text)
+    path = system_store_path(root)
+    _write_atomic(path, _whole(path, text))
 
 
 def save_system_behind(text, root=CARTS_DIR):
@@ -238,7 +297,8 @@ def save_system_behind(text, root=CARTS_DIR):
     the card, so the caller never waits for it; else written now."""
     ensure_dirs(root)
     _mkdir(_sibling_path(root, SYSTEM_DIR))
-    _save_file(system_store_path(root), text)
+    path = system_store_path(root)
+    _save_file(path, _whole(path, text))
 
 
 def system_saved(root=CARTS_DIR, wait=False):
@@ -283,9 +343,8 @@ def load_prefs(root=CARTS_DIR):
         ns = cart_files.path_of(name) if is_dir else None
         if ns is None:
             continue
-        try:
-            text = _read_recover(base + "/" + name + "/" + PREFS_NAME)
-        except OSError:
+        text = _load_rows(base + "/" + name + "/" + PREFS_NAME)
+        if text is None:
             continue
         try:
             out.append((ns.decode(), text))
@@ -300,6 +359,7 @@ def save_prefs_file(ns, text, root=CARTS_DIR):
     text removes the file."""
     import cart_files
     path = prefs_path(ns, root)
+    text = _whole(path, text)
     if not len(text):
         if _exists(path):
             _remove(path)
@@ -318,7 +378,7 @@ def mark_setup(root=CARTS_DIR):
     left as it is: the console then opens on its desk or home."""
     try:
         settings = load_system(root)
-        if "setup" not in settings:
+        if "setup" not in settings and system_store_path(root) not in _UNREAD:
             settings["setup"] = "due"
             save_system(settings, root)
     except OSError:
@@ -333,4 +393,5 @@ def save_system_steps(text, root=CARTS_DIR):
     second only where the rows have not changed, so the text is the same)."""
     ensure_dirs(root)
     _mkdir(_sibling_path(root, SYSTEM_DIR))
-    yield from _write_atomic_steps(system_store_path(root), text)
+    path = system_store_path(root)
+    yield from _write_atomic_steps(path, lambda: _whole(path, text()))

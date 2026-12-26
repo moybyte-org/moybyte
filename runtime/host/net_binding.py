@@ -480,9 +480,11 @@ def web_token():
 
 
 def web_keys():
-    """[(kid, created, seen, name)]: the paired browsers."""
+    """[(kid, created, seen, name)]: the paired browsers; None while unread."""
     out = ctypes.create_string_buffer(2048)
     n = _lib().moy_web_keys(out, 2048)
+    if n == ctypes.c_size_t(-1).value:
+        return None
     rows = []
     for line in out.raw[:n].decode("utf-8", "replace").splitlines():
         parts = line.split(" ", 3)

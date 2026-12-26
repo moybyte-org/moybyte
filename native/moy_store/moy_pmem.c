@@ -8,10 +8,6 @@
 #include "moy_pmem.h"
 #include "moy_vol.h"
 
-#ifndef MOY_ENOENT
-#define MOY_ENOENT 2
-#endif
-
 #define HEAD 12
 #define BODY (MOY_PMEM_CELLS * 4)
 

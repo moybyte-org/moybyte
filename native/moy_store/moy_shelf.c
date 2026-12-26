@@ -43,9 +43,12 @@ int moy_shelf_record(const char *root, moy_buf_t *out) {
         return MOY_EINVAL;
     }
     moy_buf_t b;
-    int rc = moy_fs_read_file(path, (size_t)-1, &b);
+    int rc = moy_fs_read_file(path, (size_t)-1, &b), unread = 0;
     if (rc == MOY_ENOMEM) {
         return rc;
+    }
+    if (rc != 0 && rc != MOY_ENOENT) {
+        unread = rc;                    // it is there: no "none", and no heal over it
     }
     if (rc == 0) {
         if (carts_of(&b, &v, &ve)) {
@@ -62,13 +65,15 @@ int moy_shelf_record(const char *root, moy_buf_t *out) {
     rc = moy_fs_read_stamped(bak, &b);
     moy_store_free(bak, bn);
     if (rc != 0) {
-        return rc == MOY_ENOMEM ? rc : MOY_FS_NONE;
+        return rc == MOY_ENOMEM ? rc : unread ? unread : MOY_FS_NONE;
     }
     if (!carts_of(&b, &v, &ve)) {
         moy_buf_free(&b);
-        return MOY_FS_NONE;
+        return unread ? unread : MOY_FS_NONE;
     }
-    moy_fs_write(path, b.p, b.n);       // heal: the last good copy published again
+    if (!unread) {
+        moy_fs_write(path, b.p, b.n);   // heal: the last good copy published again
+    }
     *out = b;
     return 0;
 }

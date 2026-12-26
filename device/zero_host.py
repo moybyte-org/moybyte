@@ -1146,8 +1146,12 @@ class ImprovBoard:
         from zero_setup import merge_network
         from zero_improv import read_json
         _mkdir(ROOT)
-        with open(WIFI_STORE, "w") as f:
-            f.write(json.dumps(merge_network(read_json(WIFI_STORE), ssid, password)))
+        try:
+            doc = json.dumps(merge_network(read_json(WIFI_STORE), ssid, password))
+            with open(WIFI_STORE, "w") as f:
+                f.write(doc)
+        except OSError as e:            # joined, and not remembered: the others are kept
+            print("ZERO improv: the network is not saved:", e)
 
     def ip(self):
         st = moy_net.wifi_status()
