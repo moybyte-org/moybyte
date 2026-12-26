@@ -920,7 +920,14 @@ def _still(ws, kb):
 def test_a_key_that_types_nothing_reaches_a_still_note(tmp_path, path):
     """A page that draws on a change draws for a key event with no byte too
     (`PlayerFace._keys_active`), with nothing on the screen moving; a
-    modifier held alone and a key let go draw nothing."""
+    modifier held alone and a key let go draw nothing. On a stopped clock: a
+    note saves itself 2.5 s after an edit, and draws to say so."""
+    from ws_helpers import stopped_clock
+    with stopped_clock(100000):
+        _keys_reach_a_still_note(tmp_path, path)
+
+
+def _keys_reach_a_still_note(tmp_path, path):
     ws, kb, ed = _note(tmp_path, path, "one two three")
     for code, mods, col, text in ((mi.KEY_RIGHT, mi.CTRL, 3, "one two three"),
                                   (0x7F, mi.CTRL, 3, "one three"),
