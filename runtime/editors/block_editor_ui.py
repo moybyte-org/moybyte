@@ -1635,12 +1635,11 @@ class BlockEditorUI:
             ws.ach.award("first_code")
             return True
         try:
-            status, smsg = ws.with_sd(
-                lambda: ws.carts_store.save_blocks(ws.run.project.cart, prog))
+            be._seal_pending()              # the save's place is the edit's, whole
+            status, smsg = ws.run.project.commit_blocks(prog)
             if status != ws.carts_store.SAVE_OK:
                 self.blk_status = "CAN'T SAVE " + str(smsg)
                 return False
-            ws.run.project.blocks_saved()
             be.dirty = False
             self.blk_status = None        # save is invisible (#111): no "SAVED"
             ws.ach.award("first_code")        # Code Wizard: a program saved
@@ -1648,6 +1647,7 @@ class BlockEditorUI:
             return True
         except Exception as exc:  # noqa: BLE001
             self.blk_status = "CAN'T SAVE"
+            ws.run.project.save_failed = True
             print("Moybyte save blocks failed:", self._err_text(exc))
             return False
 

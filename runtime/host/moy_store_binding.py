@@ -36,6 +36,14 @@ _P = c.c_char_p
 _S = c.c_size_t
 _U32 = c.c_uint32
 _PB = c.POINTER(_Buf)
+
+
+class _Step(c.Structure):                   # moy_jstep_t (moy_journal.h)
+    _fields_ = [("ts", c.c_int64), ("at", c.c_int64), ("step", c.c_uint32),
+                ("seq", c.c_uint32), ("set", c.POINTER(c.c_char_p)), ("nset", c.c_size_t),
+                ("note", c.c_char_p), ("note_n", c.c_size_t), ("exact", c.c_int)]
+
+
 _PU32 = c.POINTER(c.c_uint32)
 _PS = c.POINTER(c.c_size_t)
 _PV = c.POINTER(c.c_void_p)
@@ -93,10 +101,15 @@ _SIGS = (
     ("moy_json_ws", [c.c_void_p, c.c_void_p], c.c_void_p),
     ("moy_json_value", [c.c_void_p, c.c_void_p, _U32], c.c_void_p),
     ("moy_json_canon", [c.c_void_p, c.c_void_p, c.c_void_p, _S], _S),
-    ("moy_journal_append", [_P, _P, _P, _S, c.c_int, _P, _S, c.c_int64, _PU32], c.c_int),
-    ("moy_journal_undo", [_P, c.POINTER(_P), _S, _P, _S], c.c_int),
-    ("moy_journal_redo", [_P, c.POINTER(_P), _S, _P, _S], c.c_int),
-    ("moy_journal_can", [_P, c.c_int, c.POINTER(_P), _S], c.c_int),
+    ("moy_journal_base", [_P, c.POINTER(_P), _S, _S, c.c_int, c.c_int64, _PU32], c.c_int),
+    ("moy_journal_gen", [], c.c_uint32),
+    ("moy_journal_done", [_P], c.c_int),
+    ("moy_journal_recover", [_P, _PB], c.c_int),
+    ("moy_journal_append", [_P, _P, _P, _S, c.c_int, c.POINTER(_Step)], c.c_int),
+    ("moy_journal_sound", [_P, _P, _P, _S, c.POINTER(_Step)], c.c_int),
+    ("moy_journal_undo", [_P, c.POINTER(_P), _S, _PB], c.c_int),
+    ("moy_journal_redo", [_P, c.POINTER(_P), _S, _PB], c.c_int),
+    ("moy_journal_can", [_P, c.c_int, c.POINTER(_P), _S, c.c_int64], c.c_int),
     ("moy_journal_compact", [_P], c.c_int),
     ("moy_journal_list", [_P, _P, _JENT, c.c_void_p], c.c_int),
     ("moy_journal_snap", [_P, _U32, _PB], c.c_int),
@@ -688,22 +701,54 @@ def binding():
         buf, s, e = _scanned(text)
         return json.loads(c.string_at(s, e - s).decode("utf-8"))
 
-    def journal_append(cart, file, data, grad, ops, ts):
-        b = _data(data)
-        o = None if ops is None else _data(ops)
-        seq = c.c_uint32()
-        _ok(_lib().moy_journal_append(_path(cart), file.encode(), b, len(b),
-                                      -1 if grad is None else (1 if int(grad) else 0),
-                                      o, len(o or b""), int(ts), c.byref(seq)))
-        return seq.value or None
-
-    def _walk(fn, cart, files):
+    def journal_base(cart, files, sounds, mark, ts):
         arr, n = _names(files)
-        out = c.create_string_buffer(256)
-        rc = fn(_path(cart), arr, n, out, len(out))
+        step = c.c_uint32()
+        _ok(_lib().moy_journal_base(_path(cart), arr, n, int(sounds), 1 if mark else 0,
+                                    int(ts), c.byref(step)))
+        return step.value
+
+    def journal_gen():
+        return _lib().moy_journal_gen()
+
+    def journal_done(cart):
+        _ok(_lib().moy_journal_done(_path(cart)))
+
+    def _moved(lib, rc, buf):
         if rc < 0:
             _raise(-rc)
-        return out.value.decode() if rc else None
+        return _text(lib, 0, buf) if rc else None
+
+    def journal_recover(cart):
+        lib, buf = _lib(), _Buf()
+        return _moved(lib, lib.moy_journal_recover(_path(cart), c.byref(buf)), buf)
+
+    def _step(ts, step, at, set_, note, exact):
+        arr, n = _names(set_)
+        o = None if note is None else _data(note)
+        return _Step(ts=int(ts), at=-1 if at is None else int(at), step=int(step),
+                     set=arr, nset=n, note=o, note_n=len(o or b""),
+                     exact=1 if exact else 0)
+
+    def journal_append(cart, file, data, grad, ts, step, at, set_, note, exact):
+        b = None if data is None else _data(data)
+        st = _step(ts, step, at, set_, note, exact)
+        _ok(_lib().moy_journal_append(_path(cart), file.encode(), b, len(b or b""),
+                                      -1 if grad is None else (1 if int(grad) else 0),
+                                      c.byref(st)))
+        return st.seq or None
+
+    def journal_sound(cart, file, pcm, ts, step, at, set_, note, exact):
+        b = None if pcm is None else bytes(pcm)
+        st = _step(ts, step, at, set_, note, exact)
+        _ok(_lib().moy_journal_sound(_path(cart), file.encode(), b, len(b or b""),
+                                     c.byref(st)))
+        return st.seq or None
+
+    def _walk(fn, cart, files):
+        lib, buf = _lib(), _Buf()
+        arr, n = _names(files)
+        return _moved(lib, fn(_path(cart), arr, n, c.byref(buf)), buf)
 
     def journal_undo(cart, files):
         return _walk(_lib().moy_journal_undo, cart, files)
@@ -711,10 +756,10 @@ def binding():
     def journal_redo(cart, files):
         return _walk(_lib().moy_journal_redo, cart, files)
 
-    def journal_can(cart, redo, files):
+    def journal_can(cart, redo, files, at):
         arr, n = _names(files)
         which = 2 if redo == 2 else (1 if redo else 0)
-        ok = _lib().moy_journal_can(_path(cart), which, arr, n)
+        ok = _lib().moy_journal_can(_path(cart), which, arr, n, -1 if at is None else int(at))
         return ok if which == 2 else bool(ok)
 
     def journal_compact(cart):

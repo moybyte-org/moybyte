@@ -112,9 +112,8 @@ class BlockEditor(OpHistoryMixin):
         # codec, so the #88 bar UNDO/REDO icons (ws.history.undo()/redo(), routed by
         # Project's per-tab history registry) drive the SAME stack as the host
         # Ctrl+Z. Bounded to _BLK_UNDO_MAX RAM steps (an INVERT codec, so the
-        # depth ring is sound). In-session only -- blocks saves don't journal
-        # ops, so this History never flushes into a commit (unlike paint/map);
-        # it's dropped when a different cart rebuilds the editor.
+        # depth ring is sound). In-session only: it's dropped when a different
+        # cart rebuilds the editor.
         self._hist = History(self, _BlockOps(), max_undo=_BLK_UNDO_MAX)
         # A mutating edit snapshots the program PRE-state here (at _record, before
         # it changes anything); the matching POST-state is captured lazily when the
@@ -432,7 +431,7 @@ class BlockEditor(OpHistoryMixin):
     # stack BEFORE it changes anything, so undo restores the prior program verbatim.
     # In-session only: the stack lives on this editor instance and is dropped when a
     # different cart opens (BlockEditorUI rebuilds the editor). It never crosses a
-    # save or graduation -- those are the durable code journal's job (spec Section 7).
+    # graduation -- that is the durable journal's job (spec Section 7).
     def _record(self):
         """Open a new undo op: seal the previous pending op (its after-state is the
         current program -- that mutation has completed) and snapshot the fresh

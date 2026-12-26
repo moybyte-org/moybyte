@@ -276,6 +276,12 @@ def save_scene(cart, name, text):
         follow_blocks(cart, cart.get("src") or "")      # a fuller scene asks more of its world
 
 
+def manifest_scenes(cart_dir):
+    """The manifest's ordered list of scenes."""
+    man = json.loads(_read_recover(cart_dir + "/manifest.json"))
+    return list((vendor(man).get("assets") or {}).get("scenes") or [])
+
+
 def drop_scene(cart, name):
     """Scene `name`'s file removed and the manifest no longer listing it."""
     path = cart["path"] + "/manifest.json"
@@ -872,19 +878,19 @@ def read_clip(cart, name):
     return None if data is None else bytes(data[:CLIP_MAX_BYTES - 2])
 
 
-def save_sounds(cart, bank_dict, clips=None):
+def save_sounds(cart, bank_dict):
     """Persist a cart's sound bank (AudioBank.to_dict()) to sounds.json (#16),
     atomically so an interrupted write can't truncate the real file. `bank_dict` is
-    plain JSON-able data ({"sfx": [...], "music": [...]}). `clips` is {file: pcm}
-    of the clip files to write first (SPEC.md 8.4). A clip file the bank no
-    longer names stays, so an undo that brings its entry back plays it, and
-    the next recording reuses its name (AudioBank.free_clip)."""
-    path = cart["path"]
-    for name, pcm in (clips or {}).items():
-        if name and "/" not in name:
-            _write_bytes(path + "/" + name, pcm)
-    _write_atomic(path + "/sounds.json", json.dumps(bank_dict))
+    plain JSON-able data ({"sfx": [...], "music": [...]})."""
+    _write_atomic(cart["path"] + "/sounds.json", json.dumps(bank_dict))
     cart["sounds"] = bank_dict
+
+
+def save_clip(cart, name, pcm):
+    """Write a clip file of the cart (SPEC.md 8.4), before the bank that
+    names it."""
+    if name and "/" not in name:
+        _write_bytes(cart["path"] + "/" + name, pcm)
 
 
 def save_map(cart, hex_text):
@@ -903,6 +909,7 @@ def save_map(cart, hex_text):
 from moy_journal import (JOURNAL_DIR, JOURNAL_LOG, JOURNAL_CURSOR,
                          JOURNAL_SNAP_DIR, journal_append, journal_undo,
                          journal_redo, journal_can_undo, journal_can_redo,
+                         journal_base, journal_done, journal_recover,
                          journal_list, journal_snap, journal_restore)
 
 

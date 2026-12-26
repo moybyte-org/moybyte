@@ -280,6 +280,7 @@ static void mount(void) {
     } else {
         memset(&lfs, 0, sizeof lfs);
         CHECK(lfs2_mount(&lfs, &lcfg) == 0);
+        CHECK(lfs2_fs_mkconsistent(&lfs) == 0);     // as moy_kvfs.c mounts it
         if (LOG_CASE(scase)) {
             moy_plog_medium_t m = { .map = plog, .size = sizeof plog, .prog = g_prog,
                                     .erase = g_erase };
@@ -491,9 +492,10 @@ static void run_cat(const uint8_t *data, size_t size) {
 #define DEST "/carts/a.moy/.journal/0001.snap"
 #define DEST_HERE "/carts/a.moy/0001.snap"
 
-#define NCASES 22
+#define NCASES 27
 #define UF_CASE(c) ((c) >= 12 && (c) <= 15)
-#define PM_CASE(c) ((c) >= 16)
+#define PM_CASE(c) ((c) >= 16 && (c) <= 21)
+#define JR_CASE(c) ((c) >= 22)
 
 static char v1[3000], v2[3000];
 static size_t n1, n2;
@@ -771,6 +773,147 @@ static void pm_before(void) {
 }
 
 // The state before the sequence: the folders, and v1 published at A and B.
+// -- the journal's steps: cases 22 to 26 -------------------------------------------
+//
+// A cart whose main.py and map.moymap hold v1 and whose scene is not there (a
+// level Junior adds), or whose main.py and recording hold v1: a save writes v2
+// to all of them. Whatever a cut leaves, the cart opened again
+// (moy_journal_recover) has every file of one version, and a walk moves them
+// together.
+
+#define JCART "/carts/a.moy"
+#define JREC (scase == 24 || scase == 25)
+#define THIN_N 64
+
+static const char *const JR_FILES[] = { "main.py", "map.moymap", "scenes.moyscene" };
+static const char *const JR_SOUND[] = { "main.py", "clip_00.pcm" };
+
+static void jr_path(char *p, const char *f) {
+    snprintf(p, 64, JCART "/%s", f);
+}
+
+static int jr_save(const char *v, size_t n, int64_t ts) {
+    const char *const *fs = JREC ? JR_SOUND : JR_FILES;
+    size_t nf = JREC ? 2u : 3u;
+    moy_jstep_t st = { .ts = ts, .at = -1 };
+    uint32_t was;
+    char p[64];
+    int rc = scase == 22 ? 0 : moy_journal_base(JCART, fs, nf, JREC ? 1u : 0u, 1, ts, &was);
+    for (size_t i = nf; i-- > 0 && rc == 0;) {
+        jr_path(p, fs[i]);
+        if (scase == 22 && (rc = moy_journal_base(JCART, fs + i, 1, 0, 1, ts, &was)) != 0) {
+            break;                      // a save that names its files as it goes
+        }
+        if (JREC && i == 1u) {
+            rc = moy_journal_sound(JCART, fs[i], v, n, &st);
+        } else if ((rc = moy_fs_publish(p, v, n)) == 0) {
+            rc = moy_journal_append(JCART, fs[i], v, n, -1, &st);
+        }
+    }
+    return rc != 0 ? rc : moy_journal_done(JCART);
+}
+
+static void jr_before(void) {
+    char p[64];
+    moy_jstep_t st = { .ts = 1, .at = -1 };
+    if (scase == 26) {
+        for (int i = 0; i < THIN_N; i++) {
+            int n = snprintf(p, sizeof p, "state %d", i);
+            CHECK(moy_fs_publish(FILE_A, p, (size_t)n) == 0);
+            st.step = 0;
+            CHECK(moy_journal_append(JCART, "main.py", p, (size_t)n, -1, &st) == 0);
+        }
+        return;
+    }
+    CHECK(moy_fs_publish(FILE_A, v1, n1) == 0);
+    jr_path(p, JREC ? JR_SOUND[1] : JR_FILES[1]);
+    CHECK((JREC ? moy_fs_write_bytes(p, v1, n1) : moy_fs_publish(p, v1, n1)) == 0);
+    if (scase == 23 || scase == 25) {
+        CHECK(jr_save(v2, n2, 2) == 0);
+    }
+}
+
+static void jr_walk(int redo) {
+    moy_buf_t f;
+    int rc = redo ? moy_journal_redo(JCART, NULL, 0, &f) : moy_journal_undo(JCART, NULL, 0, &f);
+    if (rc == 1) {
+        moy_buf_free(&f);
+        moy_journal_done(JCART);
+    }
+}
+
+static void jr_sequence(void) {
+    if (scase == 23 || scase == 25) {
+        jr_walk(0);
+    } else if (scase == 26) {
+        moy_jstep_t st = { .ts = 9, .at = -1 };
+        if (moy_fs_publish(FILE_A, v2, n2) == 0) {
+            moy_journal_append(JCART, "main.py", v2, n2, -1, &st);
+        }
+    } else {
+        jr_save(v2, n2, 2);
+    }
+}
+
+// Every file of version 1 (the new one not there), or every one of version 2:
+// a bit each, both where the two hold the same bytes.
+static int jr_version(void) {
+    const char *const *fs = JREC ? JR_SOUND : JR_FILES;
+    int is = 3;
+    char p[64];
+    for (size_t i = 0; i < (JREC ? 2u : 3u); i++) {
+        moy_buf_t b;
+        jr_path(p, fs[i]);
+        int rc = JREC && i == 1u ? moy_fs_read_file(p, (size_t)-1, &b) : moy_fs_read(p, NULL, &b);
+        if (rc != 0) {
+            is &= i == 2u ? 1 : 0;
+            continue;
+        }
+        is &= (i != 2u && same(&b, v1, n1) ? 1 : 0) | (same(&b, v2, n2) ? 2 : 0);
+        moy_buf_free(&b);
+    }
+    return is;
+}
+
+static int jr_snaps(void *ctx, uint32_t seq, const char *line, size_t n) {
+    moy_buf_t b;
+    (void)line;
+    (void)n;
+    CHECK(moy_journal_snap(JCART, seq, &b) == 0);
+    moy_buf_free(&b);
+    ++*(int *)ctx;
+    return 0;
+}
+
+static void jr_verify(void) {
+    moy_buf_t f;
+    int n = 0;
+    if (scase == 26) {                  // every line kept has its snapshot
+        CHECK(moy_journal_list(JCART, NULL, jr_snaps, &n) == 0);
+        CHECK(n >= THIN_N / 2 && n <= THIN_N + 1);
+        CHECK(moy_journal_compact(JCART) >= 0);
+        n = 0;
+        CHECK(moy_journal_list(JCART, NULL, jr_snaps, &n) == 0);
+        CHECK(n <= THIN_N);
+        return;
+    }
+    int rc = moy_journal_recover(JCART, &f);
+    CHECK(rc == 0 || rc == 1);
+    if (rc == 1) {
+        moy_buf_free(&f);
+        CHECK(moy_journal_done(JCART) == 0);
+    }
+    CHECK(moy_journal_recover(JCART, &f) == 0);
+    CHECK(jr_version() != 0);
+    for (int pass = 0; pass < 2; pass++) {
+        int can = moy_journal_can(JCART, 2, NULL, 0, -1);
+        jr_walk(can & 1 ? 0 : 1);
+        CHECK(can == 0 || (jr_version() & (can & 1 ? 1 : 2)));
+    }
+    CHECK(jr_save(v2, n2, 5) == 0);     // the next save lands, and is taken back
+    CHECK(jr_version() & 2);
+}
+
 static void before(int with_v1) {
     format();
     mount();
@@ -783,13 +926,13 @@ static void before(int with_v1) {
         CHECK(moy_fs_write_bytes(FILE_B, v1, n1) == 0);
     }
     if (scase == 9 || scase == 10) {        // a cart with v1 committed (and v2)
-        uint32_t seq;
+        moy_jstep_t st = { .ts = 1, .at = -1 };
         CHECK(moy_fs_publish(FILE_A, v1, n1) == 0);
-        CHECK(moy_journal_append("/carts/a.moy", "main.py", v1, n1, -1, NULL, 0, 1, &seq) == 0);
+        CHECK(moy_journal_append("/carts/a.moy", "main.py", v1, n1, -1, &st) == 0);
         if (scase == 10) {
             CHECK(moy_fs_publish(FILE_A, v2, n2) == 0);
-            CHECK(moy_journal_append("/carts/a.moy", "main.py", v2, n2, 1, "[1]", 3, 2,
-                                     &seq) == 0);
+            st.step = 0;
+            CHECK(moy_journal_append("/carts/a.moy", "main.py", v2, n2, 1, &st) == 0);
         }
     }
     if (scase == 11) {                      // a staged copy of the cart, v2
@@ -808,6 +951,9 @@ static void before(int with_v1) {
     if (PM_CASE(scase)) {
         pm_before();
     }
+    if (JR_CASE(scase)) {
+        jr_before();
+    }
     unmount_cold();
 }
 
@@ -823,12 +969,18 @@ static void before(int with_v1) {
 //   12 a user file saved over (moy_ufiles.h)   13 a segment appended to its sidecar
 //   14 the user file renamed                   15 the user file to the trash
 //   16 pmem records written over one           17 pmem records where there was none
+//   22 a save of three files, journaled as one step (jr_sequence)
+//   23 undo over it   24 a save with a recording   25 undo over that   26 a thinning
 static void sequence(void) {
     if (scase != 1) {
         moy_fs_root(ROOT);
     }
     if (PM_CASE(scase)) {
         pm_sequence();
+        return;
+    }
+    if (JR_CASE(scase)) {
+        jr_sequence();
         return;
     }
     if (UF_CASE(scase)) {
@@ -841,9 +993,9 @@ static void sequence(void) {
             seed_once(v2, n2, 2);
             break;
         case 9: {                           // a commit: published, then journaled
-            uint32_t seq;
+            moy_jstep_t st = { .ts = 3, .at = -1 };
             if (moy_fs_publish(FILE_A, v2, n2) == 0) {
-                moy_journal_append("/carts/a.moy", "main.py", v2, n2, 0, "[[2]]", 5, 3, &seq);
+                moy_journal_append("/carts/a.moy", "main.py", v2, n2, 0, &st);
             }
             break;
         }
@@ -851,8 +1003,10 @@ static void sequence(void) {
             moy_adopt("/carts/stage", "/carts/a.moy");
             break;
         case 10: {
-            char f[32];
-            moy_journal_undo("/carts/a.moy", NULL, 0, f, sizeof f);
+            moy_buf_t f;
+            if (moy_journal_undo("/carts/a.moy", NULL, 0, &f) == 1) {
+                moy_buf_free(&f);
+            }
             break;
         }
         case 0: case 1: case 3:
@@ -885,6 +1039,8 @@ static void verify(int had_v1) {
     moy_buf_t b;
     if (PM_CASE(scase)) {
         pm_verify();
+    } else if (JR_CASE(scase)) {
+        jr_verify();
     } else if (UF_CASE(scase)) {
         uf_verify();
     } else if (scase == 11) {
@@ -901,29 +1057,35 @@ static void verify(int had_v1) {
     } else if (scase == 9 || scase == 10) {
         // The journal reads whatever the cut left, a walk restores whole
         // snapshots or refuses, and the next commit lands.
-        char f[32];
+        moy_buf_t f;
         int pass;
         CHECK(moy_fs_read(FILE_A, NULL, &b) == 0);
         CHECK(same(&b, v1, n1) || same(&b, v2, n2));
         moy_buf_free(&b);
         for (pass = 0; pass < 2; pass++) {
-            int rc = moy_journal_undo("/carts/a.moy", NULL, 0, f, sizeof f);
+            int rc = moy_journal_undo("/carts/a.moy", NULL, 0, &f);
             CHECK(rc == 0 || rc == 1);
+            if (rc == 1) {
+                moy_buf_free(&f);
+            }
             CHECK(moy_fs_read(FILE_A, NULL, &b) == 0);
             CHECK(same(&b, v1, n1) || same(&b, v2, n2));
             moy_buf_free(&b);
-            rc = moy_journal_redo("/carts/a.moy", NULL, 0, f, sizeof f);
+            rc = moy_journal_redo("/carts/a.moy", NULL, 0, &f);
             CHECK(rc == 0 || rc == 1);
+            if (rc == 1) {
+                moy_buf_free(&f);
+            }
             CHECK(moy_fs_read(FILE_A, NULL, &b) == 0);
             CHECK(same(&b, v1, n1) || same(&b, v2, n2));
             moy_buf_free(&b);
         }
-        uint32_t seq = 0;
+        moy_jstep_t st = { .ts = 4, .at = -1 };
         CHECK(moy_fs_publish(FILE_A, v1, n1) == 0);
-        CHECK(moy_journal_append("/carts/a.moy", "main.py", v1, n1, -1, NULL, 0, 4, &seq) == 0);
+        CHECK(moy_journal_append("/carts/a.moy", "main.py", v1, n1, -1, &st) == 0);
         CHECK(moy_journal_compact("/carts/a.moy") >= 0);
         moy_buf_t snap;
-        if (seq != 0 && moy_journal_snap("/carts/a.moy", seq, &snap) == 0) {
+        if (st.seq != 0 && moy_journal_snap("/carts/a.moy", st.seq, &snap) == 0) {
             CHECK(same(&snap, v1, n1));
             moy_buf_free(&snap);
         }

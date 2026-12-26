@@ -392,10 +392,11 @@ def test_the_receiver_journals_a_push_and_only_when_asked(tmp_path):
               journal=True)
     entries = jf.entries(
         str(root / "hop.moy" / "journal" / "journal.jsonl"))
-    assert [e["file"] for e in entries] == ["main.py", "main.py"], entries
+    # what the file held before the first push, then the two
+    assert [e["file"] for e in entries] == ["main.py"] * 3, entries
     # The commit is REAL: an undo walks the live file back a step.
     assert moy_journal.journal_can_undo(cart, ("main.py",))
-    assert moy_journal.journal_undo(cart, ("main.py",)) == "main.py"
+    assert moy_journal.journal_undo(cart, ("main.py",))["files"] == ["main.py"]
     assert (root / "hop.moy" / "main.py").read_text() == "cls(3)\n"
 
 

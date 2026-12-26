@@ -407,10 +407,10 @@ def test_the_code_tab_draws_the_pythons_pixels(tmp_path, bufs, windowed):
 
 @pytest.mark.parametrize("bufs", (1, 2, 3))
 @pytest.mark.parametrize("windowed", (False, True))
-def test_the_autosave_redraws_the_bar_in_every_buffer(tmp_path, bufs, windowed):
-    """The idle autosave commits the typing burst and the undo icon dims:
-    the commit's frame, and the frames after it on a board's other buffers,
-    draw the Python's pixels."""
+def test_an_undo_across_the_autosave_redraws_the_bar_in_every_buffer(tmp_path, bufs, windowed):
+    """The idle autosave commits the typing burst and the undo icon stays
+    lit; undone, it dims: each frame, and the frames after it on a board's
+    other buffers, draw the Python's pixels."""
     p = Pair(tmp_path, bufs, windowed)
     _code(p)
     p.key(ord("x"))
@@ -419,7 +419,11 @@ def test_the_autosave_redraws_the_bar_in_every_buffer(tmp_path, bufs, windowed):
         ws.history.edit_debounce_ms = 0
     p.frame(3)
     assert p.a.history.edit_ms is None and p.b.history.edit_ms is None
-    assert not p.a.history.can_both()[0], "the commit left the undo icon lit"
+    assert p.a.history.can_both() == (True, False), "the commit took the undo"
+    for ws in (p.a, p.b):
+        assert ws.history.undo() is True
+    p.frame(3)
+    assert p.a.history.can_both() == (False, True)
     p.type("yz")
 
 

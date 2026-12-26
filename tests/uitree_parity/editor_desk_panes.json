@@ -106,7 +106,7 @@
   "tab=map text=4dc780520157 undo=True redo=False playing=False top=menu ws=art focus=1 grown=None caret=18:34 panes=[0:paint=400x548 1:map=600x374 2:sheet=600x162]",
   "tab=scene text=4dc780520157 undo=False redo=False playing=False top=menu ws=world focus=0 grown=None caret=18:34 panes=[0:scene=660x548 1:game=340x282 2:actor=340x254]",
   "tab=scene text=4dc780520157 undo=True redo=False playing=False top=menu ws=world focus=0 grown=None caret=18:34 panes=[0:scene=660x548 1:game=340x282 2:actor=340x254]",
-  "tab=code text=4dc780520157 undo=False redo=False playing=False top=menu ws=code focus=0 grown=None caret=18:34 panes=[0:code=660x548 1:game=340x282 2:sprites=340x254]",
+  "tab=code text=4dc780520157 undo=True redo=False playing=False top=menu ws=code focus=0 grown=None caret=18:34 panes=[0:code=660x548 1:game=340x282 2:sprites=340x254]",
   "tab=code text=1b12ee7f5f47 undo=True redo=False playing=False top=menu ws=code focus=0 grown=None caret=18:35 panes=[0:code=660x548 1:game=340x282 2:sprites=340x254]"
  ]
 }

@@ -234,7 +234,7 @@ def test_commit_scene_journals_and_undo_restores(tmp_path):
 
     live = Path(path) / "scenes" / "main.moyscene"
     assert live.read_text() == LEVEL2_SCENE
-    assert moy_carts.journal_undo(path) == "scenes/main.moyscene"
+    assert moy_carts.journal_undo(path)["files"] == ["scenes/main.moyscene"]
     assert live.read_text() == MAIN_SCENE         # undo restored the previous scene
 
 

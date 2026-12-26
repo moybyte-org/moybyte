@@ -87,6 +87,9 @@ class _SceneOps(OpCodec):
     def invert(self, doc, op):         # undo -> reverse
         self._replay(doc, op, False)
 
+    def rev(self, doc):
+        return doc.serialize()
+
     def _replay(self, doc, op, forward):
         t = op["t"]
         rows = doc.rows

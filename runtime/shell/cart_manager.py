@@ -341,6 +341,16 @@ class CartManager:
             cart["lazy"] = False
         return cart
 
+    def renamed(self, cart):
+        """`cart`, read again, may hold another title or author: the roster's
+        entry of it takes them."""
+        for c in self.all:
+            if c.get("path") == cart.get("path") and c is not cart:
+                for k in ("title", "author"):
+                    if c.get(k) != cart.get(k):
+                        c[k] = cart.get(k)
+                        self.titled += 1
+
     def reslim(self, cart):
         # Re-slim a previously-opened cart when the workspace moves on (keeps at
         # most ~one fat cart live). Only SD-backed carts that slim() managed.
