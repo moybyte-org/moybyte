@@ -215,6 +215,7 @@ def test_the_keys_walk_the_rows_make_a_rule_and_b_never_leaves(wide):
     at = L._targets.index(("pick", "press:a"))
     _keys(drv, *(["right"] * (at % 4) + ["down"] * (at // 4)))
     _keys(drv, "a")
+    drv.frame(DT)
     assert len(_rules(ws, "moy")) == len(was) + 1 and j.pick is None
     rid = "r%d" % [w for w, _a in _rules(ws, "moy")].index("press:a")
     assert L._focus() == rid and L._row_of(j, rid)[L._at[rid]][0][0] == "add"
@@ -659,6 +660,8 @@ def test_an_edit_is_on_the_glass_before_it_is_saved_and_saved_before_the_next_pr
     ws.editor_app.save_current = lambda *a, **k: (saves.append(ws.frame_state.frames_drawn), real(*a, **k))[1]
     drawn = ws.frame_state.frames_drawn
     j.did(j.mapview().put(0, 3, 3))
+    drv.frame(DT)
+    assert not saves and ws.frame_state.frames_drawn == drawn, "its strips first, in a pass of their own"
     drv.frame(DT)
     assert not ws.procs.ticking(), "the open game is no playing one, for the collections between edits"
     assert not saves and j._save_owed and j.can_undo() and ws.frame_state.frames_drawn == drawn + 1

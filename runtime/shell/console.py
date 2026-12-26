@@ -4132,8 +4132,13 @@ class Workstation:
         # paints: its damage paints it now, and the page is not quiet until
         # every picture it shows has come (uitree_pics). The Editor's pages
         # that show pictures are the Config tab's pickers and the Blocks
-        # tab's object tabs, and Set up's theme cards Settings'.
+        # tab's object tabs, and Set up's theme cards Settings'. A handheld's
+        # Junior draws an edit's strips in a pass of their own, and the next
+        # paints them.
         try:
+            jr = self._junior_layer
+            if jr is not None and not self.deferred and jr.ahead():
+                return
             for app in self.app_layers:
                 if getattr(app, "view_owed", False):
                     app.idle_step()

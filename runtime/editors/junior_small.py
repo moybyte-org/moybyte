@@ -479,6 +479,7 @@ class Small(PageHost, Layer):
         self._puts = 0              # and how many ever were
         self._hand = None           # the target the hint's hand is on
         self._synced = None         # where the page stood at the last _sync
+        self._ahead = False         # that _sync was the coming frame's (`ahead`)
         self._ver = 0
         self._tried = 0             # the edits the last Play had
         self._due_focus = None      # the stop the page just made starts on
@@ -566,6 +567,21 @@ class Small(PageHost, Layer):
             elif getattr(s, k) != v:
                 setattr(s, k, v)
 
+    def ahead(self):
+        """An edit's `_sync`, which draws the strips it moved, in a pass of
+        its own before the frame's: whether this pass made one."""
+        if self._synced is None or self.junior is None or self._synced[4] == self.junior.edits:
+            return False
+        self._sync()
+        self._ahead = True
+        return True
+
+    def _settle(self):
+        """A press before the frame `ahead` made ready: the page is placed
+        first, so the press meets what the edit left."""
+        if self._ahead:
+            self.draw(0)
+
     def _behind(self):
         return self._synced != self._stands()
 
@@ -574,6 +590,9 @@ class Small(PageHost, Layer):
         return j.pick, self.sheet_, j.tab, j.level, j.edits, j.keys and self.page.focus_key
 
     def _sync(self):
+        ahead, self._ahead = self._ahead, False
+        if ahead and not self._behind():
+            return
         ws = self.ws
         j = self.junior_view()
         self._synced = self._stands()
@@ -858,12 +877,14 @@ class Small(PageHost, Layer):
             kept = None
         if kept is None:
             kept = self._kept[rid] = [self.ws.sys_canvas.new_layer(size[0], size[1]), None, 0]
-        if kept[1] != self._shows(j, rid):
+        shows = self._shows(j, rid)
+        if kept[1] != shows:
             lay = kept[0]
             lay.clip()
             lay.rect(0, 0, size[0], size[1], j.th[self.GROUND])
             self._draw_row(lay, 0, 0, size[0], size[1], rid)
-            kept[1] = self._shows(j, rid)       # its slide as the draw settled it
+            sv = j._pans.get(self._key(j, rid))
+            kept[1] = shows[:-1] + (sv and sv.offset,)      # its slide as the draw settled it
             self._ver += 1
             kept[2] = self._ver
         return kept[2]
@@ -877,9 +898,9 @@ class Small(PageHost, Layer):
         hand = self._hand
         if hand is not None and not any([t == hand for t, _w in self._row_of(j, rid)]):
             hand = None
-        return (self._look, j._page(), j.looks, of, hand, sv and sv.offset,
+        return (self._look, j._page(), j.looks, of, hand,
                 self._at.get(rid, 0) if self._focus() == rid else -1,
-                v and (v.TAB, v.drawer, self._pictured(v), j.tab == "paint" and v.drawing))
+                v and (v.TAB, v.drawer, self._pictured(v), j.tab == "paint" and v.drawing), sv and sv.offset)
 
     def _size_key(self, rid):
         return self.junior.tab if rid == "tray" else self._rowed[2]     # a tab's tray; whether a switch stands by it
@@ -1920,6 +1941,7 @@ class Small(PageHost, Layer):
             return True
         ch = getattr(i, "typed", 0) | 0x20
         if i.any_pressed() or ch != 0x20:
+            self._settle()
             self._asked = i.pressed("y") or ch == 0x6D
         if j.page_keys(i, self.take):
             pass
@@ -1952,6 +1974,7 @@ class Small(PageHost, Layer):
 
     def handle_pointer(self, px, py, click):
         if click:
+            self._settle()
             j = self.junior_view()
             if j._paint is not None and j._paint.drawing:
                 j._pen_up()
