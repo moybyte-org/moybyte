@@ -1,8 +1,8 @@
 # Map (grep -n a name to jump there):
 #   JuniorPaint       Editor Junior's Paint page: the tools, the sprite, the swatches, the drawers
 #   JuniorPaint.press a press on the sprite: the pencil's stroke begins, the bucket fills
-#   JuniorPaint.release  the stroke ended: the undo entry it made
-#   JuniorPaint.step  Undo or Redo of an entry: the picture it painted
+#   JuniorPaint.release  the stroke ended: what `Junior.did` notes of it
+#   JuniorPaint.landed  the picture an Undo or Redo changed, opened and lit
 #   JuniorPaint.draw  the page in the work area, its taps recorded on the Junior
 #   JuniorPaint.backdrop  the backdrop picture's document, read from the cart's image
 """Editor Junior's Paint page (docs/media/editor_2026-12/README.md, "Paint";
@@ -16,17 +16,16 @@ opens it; a stamp dragged onto another drawer's tab moves its picture
 there, as on the Map; the Backdrop drawer's sky stamp changes the sky.
 
 It paints through the full Editor's core, a `PaintEditor` over the cart's
-sheet of its own (so the Paint tab's commit never clears its undo): a
-stroke or a fill is one step of its history, which Junior's Undo walks in
-the order its pages' edits were made (`Junior.undo`).
+sheet of its own. A stroke or a fill is one step of Undo, the cart's
+journal's (`Junior.undo`).
 
 **The backdrop picture** (the Backdrop drawer's `PICTURE` stamp, §6.2) is
 the cart's paint image `images/backdrop.moyimg`, game-sized, which the
 game draws over the sky and under the map (the blocks' `draw_image`). It
 is painted at the biggest whole scale the page holds, up to 3, with the
 pencil in three sizes, the bucket and the eraser and no mirror, through
-Paint's document model (`paint_doc.PaintDocument`): a stroke is one of its
-undo steps and one of Junior's. Colour 0 is its clear, as a sprite's is:
+Paint's document model (`paint_doc.PaintDocument`): a stroke is one
+step of Undo. Colour 0 is its clear, as a sprite's is:
 the eraser paints it, and the game's see-through black shows the sky
 there."""
 
@@ -117,12 +116,9 @@ class JuniorPaint:
             self.tool = "pen"
 
     def commit(self):
-        """The sheet and the backdrop picture written where a stroke moved
-        them (`Junior.commit`)."""
+        """The backdrop picture written where a stroke moved it
+        (`Junior.commit`)."""
         project = self.ws.run.project
-        sh = project.sheet
-        if self._pe is not None and sh is not None and sh.dirty:
-            project.commit_sprites()
         if self._text is not None and self._doc_of == project.cart.get("path"):
             if project.commit_image(BACKDROP, self._text):
                 self._text = None
@@ -368,7 +364,7 @@ class JuniorPaint:
         return True
 
     def release(self, px=0, py=0):
-        """The press let go: the undo entry ("paint", picture) it made, or
+        """The press let go: ("paint", picture) for `Junior.did`, or
         None where nothing changed."""
         self.drawing = False
         pe = self.editor()
@@ -388,21 +384,11 @@ class JuniorPaint:
         pe.erase = False
         return ("paint", self.pic) if pe._hist.gen != self._gen else None
 
-    def step(self, entry, redo=False):
-        if entry[1] == K.PICTURE:
-            d = self.backdrop()
-            if not (d.redo() if redo else d.undo()):
-                return None
-            self._publish()
-            return K.PICTURE
-        pe = self.editor()
-        if pe is None or not (pe.redo() if redo else pe.undo()):
-            return None
-        return entry[1]
-
-    def landed(self, entry, got):
-        self.open(got)
-        self.flash = (got, _ticks_ms())
+    def landed(self, key):
+        """Undo or Redo of picture `key`, open and lit; None names none."""
+        if key is not None:
+            self.open(key)
+            self.flash = (key, _ticks_ms())
 
     # -- drawing ------------------------------------------------------------------
 

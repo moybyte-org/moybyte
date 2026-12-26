@@ -23,7 +23,7 @@ own pre-image, and the #88 bar UNDO/REDO icons walk them before falling back to
 the coarse whole-commit journal (#111)."""
 
 import moy_mem
-from op_history import History, OpHistoryMixin
+from op_history import History, OpHistoryMixin, UNDO_BYTES
 
 try:                                              # binascii = MicroPython + CPython
     import ubinascii as _binascii
@@ -266,7 +266,8 @@ class PaintEditor(OpHistoryMixin):
         # journal to SD per pixel -- the durable journal fires on a commit). Each
         # op is a sparse (n, size, changed-pixel) diff, so undo/redo target the
         # right tiles even after the sprite/size was changed.
-        self._hist = History(self, _PaintOps(), max_undo=self.UNDO_DEPTH)
+        self._hist = History(self, _PaintOps(), max_undo=self.UNDO_DEPTH,
+                             max_cost=UNDO_BYTES, persisted=False)
         self._stroke_pre = None   # pending pre-stroke snapshot (set on press, #90)
         self.put_flags = None     # the project's, where the sheet is a cart's: `flag`
 
@@ -770,7 +771,8 @@ class MapEditor(OpHistoryMixin):
         # steps; a project commit drains the batch into its journal line.
         self.cam_y = 0
         self._rec = None     # open edit batch (list of (idx, prev, new)) or None
-        self._hist = History(self, _MapOps(), max_undo=self.UNDO_MAX)
+        self._hist = History(self, _MapOps(), max_undo=self.UNDO_MAX,
+                             max_cost=UNDO_BYTES, persisted=False)
         # Region select / copy / paste / move (#91), mirroring PaintEditor's model
         # (editors_paint_map, #90) so the two editors feel identical. `sel` is the
         # active selection rectangle in MAP CELLS (x0,y0,x1,y1 inclusive) or None;

@@ -1249,18 +1249,16 @@ static mp_obj_t mod_journal_sound(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_journal_sound_obj, 9, 9, mod_journal_sound);
 
-// What a walk or a recovery moved, as its JSON text, or None. how: 0 undo,
-// 1 redo, 2 recover.
-static mp_obj_t walk(mp_obj_t cart_o, mp_obj_t files_o, int how) {
+// What a walk or a recovery moved, as its JSON text, or None.
+static mp_obj_t walk(mp_obj_t cart_o, mp_obj_t files_o, int how, int64_t at) {
     const char *cart = path_arg(cart_o);
     size_t nf;
     const char *const *files = file_list(files_o, &nf);
     moy_buf_t b = { NULL, 0 };
     int rc = 0;
     GUARD_BEGIN
-    rc = how == 2 ? moy_journal_recover(cart, &b)
-         : how ? moy_journal_redo(cart, files, nf, &b)
-         : moy_journal_undo(cart, files, nf, &b);
+    rc = how < 0 ? moy_journal_recover(cart, &b)
+         : moy_journal_walk(cart, how, files, nf, at, &b);
     GUARD_END
     if (rc < 0) {
         raise_rc(-rc);
@@ -1269,19 +1267,49 @@ static mp_obj_t walk(mp_obj_t cart_o, mp_obj_t files_o, int how) {
 }
 
 static mp_obj_t mod_journal_recover(mp_obj_t cart) {
-    return walk(cart, mp_const_none, 2);
+    return walk(cart, mp_const_none, -1, -1);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_journal_recover_obj, mod_journal_recover);
 
-static mp_obj_t mod_journal_undo(mp_obj_t cart, mp_obj_t files) {
-    return walk(cart, files, 0);
+// journal_walk(cart, how, files | None, at | None): how is MOY_JOURNAL_*.
+static mp_obj_t mod_journal_walk(size_t n_args, const mp_obj_t *a) {
+    int how = mp_obj_get_int(a[1]);
+    if (how < MOY_JOURNAL_UNDO || how > MOY_JOURNAL_GO) {
+        mp_raise_ValueError(NULL);
+    }
+    return walk(a[0], a[2], how, a[3] == mp_const_none ? -1 : mp_obj_get_int(a[3]));
 }
-static MP_DEFINE_CONST_FUN_OBJ_2(mod_journal_undo_obj, mod_journal_undo);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_journal_walk_obj, 4, 4, mod_journal_walk);
 
-static mp_obj_t mod_journal_redo(mp_obj_t cart, mp_obj_t files) {
-    return walk(cart, files, 1);
+static void look_text(void *ctx, const char *file, const char *text, size_t n) {
+    mp_obj_dict_store(*(mp_obj_t *)ctx, mp_obj_new_str(file, strlen(file)),
+                      mp_obj_new_str(text, n));
 }
-static MP_DEFINE_CONST_FUN_OBJ_2(mod_journal_redo_obj, mod_journal_redo);
+
+// journal_look(cart, redo, files | None, at | None): None, or what walk says of
+// the step and {file: its text}.
+static mp_obj_t mod_journal_look(size_t n_args, const mp_obj_t *a) {
+    const char *cart = path_arg(a[0]);
+    int redo = mp_obj_is_true(a[1]);
+    size_t nf;
+    const char *const *files = file_list(a[2], &nf);
+    int64_t at = a[3] == mp_const_none ? -1 : mp_obj_get_int(a[3]);
+    mp_obj_t got[2] = { mp_const_none, mp_obj_new_dict(0) };
+    moy_buf_t b = { NULL, 0 };
+    int rc = 0;
+    GUARD_BEGIN
+    rc = moy_journal_look(cart, redo, files, nf, at, look_text, &got[1], &b);
+    GUARD_END
+    if (rc < 0) {
+        raise_rc(-rc);
+    }
+    if (rc == 0) {
+        return mp_const_none;
+    }
+    got[0] = take(&b, 1);
+    return mp_obj_new_tuple(2, got);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_journal_look_obj, 4, 4, mod_journal_look);
 
 static mp_obj_t mod_journal_can(size_t n_args, const mp_obj_t *a) {
     const char *cart = path_arg(a[0]);
@@ -2240,8 +2268,8 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_journal_recover), MP_ROM_PTR(&mod_journal_recover_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_sound), MP_ROM_PTR(&mod_journal_sound_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_append), MP_ROM_PTR(&mod_journal_append_obj) },
-    { MP_ROM_QSTR(MP_QSTR_journal_undo), MP_ROM_PTR(&mod_journal_undo_obj) },
-    { MP_ROM_QSTR(MP_QSTR_journal_redo), MP_ROM_PTR(&mod_journal_redo_obj) },
+    { MP_ROM_QSTR(MP_QSTR_journal_walk), MP_ROM_PTR(&mod_journal_walk_obj) },
+    { MP_ROM_QSTR(MP_QSTR_journal_look), MP_ROM_PTR(&mod_journal_look_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_can), MP_ROM_PTR(&mod_journal_can_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_compact), MP_ROM_PTR(&mod_journal_compact_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_list), MP_ROM_PTR(&mod_journal_list_obj) },

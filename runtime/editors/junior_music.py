@@ -350,14 +350,9 @@ class JuniorMusic(_ClipHost):
         self._carry()
         self.j.did(("music",))
 
-    def step(self, entry, redo=False):
-        me = self.editor()
-        if me is None or not (me.redo() if redo else me.undo()):
-            return None
+    def landed(self):
+        """Undo or Redo of the song: Hear goes on over it."""
         self._carry()
-        return True
-
-    def landed(self, entry, got):
         self.flash = (_ticks_ms(),)
 
     def commit(self):

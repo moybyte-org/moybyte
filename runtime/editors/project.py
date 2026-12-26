@@ -44,8 +44,9 @@ class Project(ProjectStore):
         op-history core."""
         h = self._config_hist
         if h is None:
-            from op_history import History, ConfigCodec
-            h = self._config_hist = History(self, ConfigCodec(), max_undo=CONFIG_UNDO_MAX)
+            from op_history import History, ConfigCodec, UNDO_BYTES
+            h = self._config_hist = History(self, ConfigCodec(), max_undo=CONFIG_UNDO_MAX,
+                                            max_cost=UNDO_BYTES, persisted=False)
         return h
 
     def reset_config_history(self):

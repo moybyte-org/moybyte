@@ -107,13 +107,22 @@ int moy_journal_append(const char *cart, const char *file, const char *data,
 int moy_journal_sound(const char *cart, const char *file, const void *data, size_t n,
                       moy_jstep_t *st);
 
-// Undo and redo: 1 and {"files": [...], "gone": [...], "note": ...,
-// "marked": ...} in `out` (moy_buf_free; marked: moy_journal_done is owed), 0 at the floor or the ceiling or over a damaged snapshot,
-// which refuses the whole step, or a negative errno value.
-int moy_journal_undo(const char *cart, const char *const *files, size_t nfiles,
-                     moy_buf_t *out);
-int moy_journal_redo(const char *cart, const char *const *files, size_t nfiles,
-                     moy_buf_t *out);
+// Undo and redo over `files` (NULL: every file), and GO, which puts them back as
+// step `at` left them: 1 and {"files": [...], "gone": [...], "note": ...,
+// "marked": ...} in `out` (moy_buf_free; marked: moy_journal_done is owed), 0 at
+// the floor or the ceiling or over a damaged snapshot, which refuses the whole
+// step, or a negative errno value. With `at` 0 or more an undo or a redo goes
+// from there, the document's place, and not from where the files stand.
+enum { MOY_JOURNAL_UNDO, MOY_JOURNAL_REDO, MOY_JOURNAL_GO };
+int moy_journal_walk(const char *cart, int how, const char *const *files, size_t nfiles,
+                     int64_t at, moy_buf_t *out);
+// The undo or redo that walk would take, with no file written: `fn` gets the
+// text of each file it moves, and `out` says "at", the step that leaves `files`
+// so, for a GO to write it. 0 also where the texts do not tell the step whole:
+// a recording or a file but `files` moved, or a graduation taken back.
+typedef void (*moy_jtext_fn)(void *ctx, const char *file, const char *text, size_t n);
+int moy_journal_look(const char *cart, int redo, const char *const *files, size_t nfiles,
+                     int64_t at, moy_jtext_fn fn, void *ctx, moy_buf_t *out);
 // Whether an undo (redo 0) or a redo (redo 1) would restore something: 1 or 0.
 // redo 2 asks both of one read: bit 0 an undo, bit 1 a redo.
 // With `at` 0 or more the files are taken to stand where step `at` left them:

@@ -128,7 +128,7 @@ def test_a_new_make_on_the_kids_desk_is_an_empty_game_in_junior(tmp_path):
     ws.home.new_cart_and_edit()
     assert ws.cart["title"] == "New Game" and ws.carts.is_own(ws.cart)
     assert ws.editor_app.junior_for(), "it opens in Editor Junior"
-    tree = moy_carts.load_blocks(ws.cart)
+    tree = moy_carts.load(ws.cart["path"])["blocks"]
     assert tree.pop("made") and tree.pop("was") and tree == blocks.level_program(160, 120)
     assert moy_carts.junior_of(ws.cart["path"]) == {"hero": "hero", "screens": 3}, "no challenges"
     j = ws.editor_desk.junior_view()
@@ -210,7 +210,7 @@ def test_every_level_of_a_new_game_plays_its_own_screen(tmp_path):
     ws, drv, j = _open_game(tmp_path)
     m = j.mapview()
     for n in range(1, 8):
-        assert m.add_level()[:2] == ("level", n)
+        assert m.add_level()[:2] == ("map", n)
         assert m.scene(n).rows == [] and m.tiles(n) == set(), "no blank ground, no blank flag"
     for n in (0, 5, 6, 7):
         j.play_level(n)
@@ -231,7 +231,7 @@ def test_an_empty_junior_game_made_before_gets_the_blocks_that_show_it(tmp_path)
     ws.open_in_editor(next(c for c in ws.carts.all if c.get("title") == "Old Game"))
     for _ in range(6):
         drv.frame(DT)
-    tree = moy_carts.load_blocks(ws.cart)
+    tree = moy_carts.load(ws.cart["path"])["blocks"]
     assert tree.pop("made") and tree.pop("was") and tree == blocks.level_program(320, 240)
     assert ws.editor_desk.junior_view().mapview().count() == 1
     assert ws.run.player.cart_error is None and "level_x" in ws.run.player.ns

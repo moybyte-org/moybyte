@@ -8,7 +8,7 @@
 #   -- the catalogue           PAYLOADS, entry, load, catalogue, scan
 #   -- manifest metadata       save_manifest_meta, add_source, compile_check
 #   -- a cart's SCRIPTS        cart_sources, source_text, set_source, save_code
-#   -- block source            load_blocks, save_blocks
+#   -- block source            save_blocks, make_blocks, write_blocks
 #   -- persistent cart memory  load_pmem, save_pmem, save_pmem_later
 #   -- shared sprite sheet     load_shared_sheet, save_shared_sheet
 #   -- cart management         create, new_from_template, duplicate
@@ -930,20 +930,10 @@ def _import_blocks():
 #
 # A cart authored in the block editor carries its program tree as blocks.json
 # beside main.py. blocks.json is the EDITABLE origin; main.py is the runnable
-# source the compiler emits from it. load_blocks reads the tree (None if a cart
-# has no block source -- i.e. it was code-authored); save_blocks compiles the
+# source the compiler emits from it. `load` reads the tree (cart["blocks"], None
+# for a cart with no block source: code-authored); save_blocks compiles the
 # tree to main.py and persists BOTH (atomically, same crash-safe path as the
 # other saves) so the block source and the runnable code can never drift.
-
-def load_blocks(cart_or_path):
-    """Read a cart's block program (the blocks.json tree), or None if there is
-    none / it's unreadable. Accepts a cart dict or a .moy folder path."""
-    path = cart_or_path["path"] if isinstance(cart_or_path, dict) else cart_or_path
-    try:
-        return json.loads(_read(path + "/blocks.json"))
-    except (OSError, ValueError):
-        return None
-
 
 def save_blocks(cart, program):
     """Persist a cart's block program to blocks.json AND compile it to main.py,
@@ -955,20 +945,36 @@ def save_blocks(cart, program):
     so a corrupt edit can never truncate the cart or strand a broken main.py.
     Writes blocks.json first then main.py; both are atomic. A MemoryError is
     raised, as compile_check raises it."""
+    src, msg = make_blocks(cart, program)
+    if src is None:
+        return SAVE_BAD_SYNTAX, msg
+    write_blocks(cart, program, src)
+    return SAVE_OK, ""
+
+
+def make_blocks(cart, program):
+    """(the code `program` makes for `cart`, ""), or (None, why it makes none)."""
     if not is_python(cart):
-        return SAVE_BAD_SYNTAX, "blocks make Python, and this cart is not Python"
+        return None, "blocks make Python, and this cart is not Python"
     blocks = _import_blocks()
     try:
         src = blocks.compile_blocks(program)
     except MemoryError:
         raise                           # the heap's, not the program's (compile_check)
     except Exception as exc:            # noqa: BLE001 -- BlockError / bad tree
-        return SAVE_BAD_SYNTAX, str(exc)
+        return None, str(exc)
     ok, msg = compile_check(src)        # belt-and-braces: the emitted code must parse
     if not ok:
-        return SAVE_BAD_SYNTAX, msg
+        return None, msg
     if blocks.in_world(src) and cart.get("type", "game") != "game":
-        return SAVE_BAD_SYNTAX, "things are for a game"
+        return None, "things are for a game"
+    return src, ""
+
+
+def write_blocks(cart, program, src):
+    """`program` and the code `src` it makes (`make_blocks`) in `cart`'s files:
+    the text of its blocks.json."""
+    blocks = _import_blocks()
     # "made" is the digest of the code this save makes (blocks.made_digest):
     # main.py that no longer matches it was changed outside the Editor -- or
     # is "was", the code this save replaces: the power went between the two
@@ -989,7 +995,7 @@ def save_blocks(cart, program):
     _write_atomic(cart["path"] + "/main.py", src)
     drop_copy(cart)
     cart["src"] = src
-    return SAVE_OK, ""
+    return text
 
 
 WORLD_EXT = "moybyte.world"
