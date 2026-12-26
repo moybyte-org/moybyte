@@ -523,14 +523,13 @@ def test_skip_build_flashes_and_no_flash_only_runs_the_suite(bench):
     assert [c for c, _e in steps.cmds if "pytest" in c]
 
 
-@pytest.mark.parametrize("flags,first", [(("--no-flash",), True), (("--skip-build",), False)])
-def test_a_board_not_flashed_restarts_before_its_suite(bench, flags, first):
-    """What a script left on it goes: before the desk is asked for, as the
-    restart is where its screen's level comes back."""
+def test_a_board_not_flashed_restarts_once_its_light_is_down(bench):
+    """What a script left on it goes, and the settings page the light loaded:
+    the suite's start probe measures the heap of a console at rest."""
     steps = FakeSteps()
-    run_pass(bench, steps, "tdeck", *flags)
+    run_pass(bench, steps, "tdeck", "--no-flash")
     verbs = [c[3] for c, _e in steps.cmds if c[1:2] == [board_pass.BOARD_PY]]
-    assert (verbs.index("reboot") < verbs.index("desk")) is first, verbs
+    assert verbs[:3] == ["desk", "py", "reboot"], verbs
 
 
 def test_build_only_builds_every_board_the_zero_too_and_touches_no_port(bench, monkeypatch):
