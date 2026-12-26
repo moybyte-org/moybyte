@@ -6,6 +6,36 @@ image, and put back as it came. Two boards have a page: the camera
 ([`xh_s3e_ai`](../xh_s3e_ai/README.md)). `first_light.py` does each step and
 prints every esptool command it runs.
 
+## The steps
+
+The board's own page says how to plug it in, what `read` and `flash` should show,
+and how to get it into download mode. No other new board connected; the boards
+already in use may stay. No free USB port on the PC: `.venv/bin/python
+tools/board.py ports` shows which boards are "held" by running work; unplug one
+that is not.
+
+In a terminal, at the top of the repository, one after another, with the board's
+name first (`p4x_eye` or `xh_s3e_ai`). Each says what it found, and stops by
+itself when something is not as expected.
+
+```bash
+BOARD=p4x_eye
+.venv/bin/python experiments/first_light/first_light.py $BOARD read
+.venv/bin/python experiments/first_light/first_light.py $BOARD backup
+experiments/first_light/build.sh $BOARD
+.venv/bin/python experiments/first_light/first_light.py $BOARD flash
+.venv/bin/python experiments/first_light/first_light.py $BOARD listen
+```
+
+`backup` reads the whole flash twice and keeps it only if both reads are the
+same. `listen` prints what the board says, again every few seconds until you
+press something on it; Ctrl+C ends it. **To put the board back exactly as it
+came:**
+
+```bash
+.venv/bin/python experiments/first_light/first_light.py $BOARD restore
+```
+
 ## Why a program and not a list of commands
 
 Most boards here flash over the chip's own USB serial, so they all have the
