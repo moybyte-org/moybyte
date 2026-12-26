@@ -6,6 +6,7 @@ here, beside the rule of this tree."""
 
 import json
 import os
+import shutil
 
 import pytest
 
@@ -22,10 +23,22 @@ def test_retro_asks_for_nothing_that_keeps_python_on_0_26():
     assert {p for p in asked if not p.startswith("files:")} <= RULE_0_26
 
 
-def test_this_trees_rule_takes_retros_native_games():
+def _census(cart, asks=()):
+    """This tree's verdict on a run of Retro's native module, its manifest in
+    `cart` with a stand-in for the library, which a checkout does not hold."""
     moy_play = pytest.importorskip("runtime.moy_play")
+    cart.mkdir()
+    shutil.copy(os.path.join(CART, "manifest.json"), cart)
+    (cart / "main.wasm").write_bytes(b"\0asm\1\0\0\0")
+    man = json.loads((cart / "manifest.json").read_text())
+    man["moybyte"]["permissions"] += list(asks)
+    (cart / "manifest.json").write_text(json.dumps(man))
     try:
-        got = moy_play.census(CART, tier="elf")
+        return moy_play.census(str(cart), tier="elf")
     except ImportError as exc:
         pytest.skip(str(exc))
-    assert got == ("elf", False, "native")
+
+
+def test_this_trees_rule_takes_retros_native_games(tmp_path):
+    assert _census(tmp_path / "retro.moy") == ("elf", False, "native")
+    assert _census(tmp_path / "asks.moy", asks=["launch"]) == ("elf", False, "permission launch")
