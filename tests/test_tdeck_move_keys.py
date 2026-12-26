@@ -124,6 +124,13 @@ def _make_card(ws, t):
     t.tick(2)
 
 
+def _full_editor(ws, t):
+    """The Make card's game, Moy's Jump, opened and grown out of Junior."""
+    _make_card(ws, t)
+    t.key("c")
+    ws.editor_app.grow_junior()
+
+
 def test_d_and_a_glide_the_homes_carousel(tmp_path):
     ws, _drv, t = _console(tmp_path)
     assert ws.launcher.sel == 0
@@ -153,8 +160,7 @@ def test_a_menu_over_the_code_tab_steps_and_gives_the_tab_its_text_back(tmp_path
     over it is rows, so W A S D step them, and K backs out. Closing it
     hands the tab its typing back, with no letter typed into the code."""
     ws, drv, t = _console(tmp_path)
-    _make_card(ws, t)
-    t.key("c")
+    _full_editor(ws, t)
     ws.text.set_menu_view("code")
     t.tick(2)
     assert ws.input.text_mode
@@ -175,8 +181,7 @@ def test_a_menu_row_that_opens_a_surface_keeps_its_mode(tmp_path):
     """What the menu did wins over what it covered: Settings opened from the
     system menu over the Code tab is no text surface."""
     ws, _drv, t = _console(tmp_path)
-    _make_card(ws, t)
-    t.key("c")
+    _full_editor(ws, t)
     ws.text.set_menu_view("code")
     t.tick(2)
     ws.system_key()
@@ -244,8 +249,7 @@ def test_a_and_d_step_the_delete_confirms_buttons(tmp_path):
 
 def test_the_sprite_tab_w_moves_the_cursor_and_e_steps_the_sprite(tmp_path):
     ws, _drv, t = _console(tmp_path)
-    _make_card(ws, t)
-    t.key("c")
+    _full_editor(ws, t)
     ws.text.set_menu_view("paint")
     t.tick(2)
     pe = ws.paint

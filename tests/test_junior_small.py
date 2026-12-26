@@ -1454,3 +1454,25 @@ def test_the_power_gone_between_a_saves_files_leaves_a_game_junior_opens(tmp_pat
         assert ws.editor_app.junior and not ws.cart.get("graduated") and not ws.cart_error, done
         k += 1
     assert k > 1
+
+
+@pytest.mark.parametrize("own", [True, False], ids=["juniors_play", "home"])
+def test_see_why_shows_the_code_of_a_game_that_opens_in_junior(small, own):
+    ws, drv = small
+    path = ws.cart["path"]
+    if own:
+        ws.junior_layer.take(("play",))
+    else:
+        ws.home.go_home()
+        _run(drv)
+        ws.open([c for c in ws.carts.all if c["path"] == path][0])
+    _run(drv, 4)
+    ws.cart_error, ws.run.player.crash_line = "name 'x' is not defined", 3
+    assert ws.crash_to_code()
+    _run(drv, 3)
+    app = ws.editor_app
+    assert ws.menu_view == "code" and not app.junior and ws.editor.row == 2
+    assert app.junior_band() == (True, None)
+    _zone(ws, drv, "to_junior")             # the first tap puts the popover away
+    _zone(ws, drv, "to_junior")
+    assert app.junior

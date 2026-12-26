@@ -2809,6 +2809,8 @@ class Workstation:
             _cp()
         self.run.project.read_only = self.looks_inside(self.cart)
         self.editor_app.open(self.run.project)
+        if self.editor_app.junior:
+            self.editor_app.leave_junior("code")    # the full Editor, its band the way back
         self.editor = None            # rebuild over the file that raised
         self.text.set_menu_view("code")
         self.frame_state.dirty = True

@@ -503,7 +503,7 @@ class EditorApp:
             return
         self.set_tab("blocks")
         self.select_block(band[1])
-        self.ws.notices.notice("Back to Junior is off", self.junior_off(band[1]), "blocks")
+        self.ws.notices.notice("Back to Junior is off", self.junior_off(band[1]), "warn")
         self.ws.mark_dirty()
 
     def back_to_junior(self):
