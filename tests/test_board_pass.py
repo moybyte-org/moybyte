@@ -587,13 +587,20 @@ def test_skip_build_flashes_and_no_flash_only_runs_the_suite(bench):
     assert [c for c, _e in steps.cmds if "pytest" in c]
 
 
-def test_a_board_not_flashed_restarts_once_its_light_is_down(bench):
+@pytest.mark.parametrize("flags", [("--no-flash",), ("--skip-build",)])
+@pytest.mark.parametrize("page", ["online", "addon"])
+def test_a_console_restarts_once_its_light_is_down(bench, monkeypatch, flags, page):
     """What a script left on it goes, and the settings page the light loaded:
-    the suite's start probe measures the heap of a console at rest."""
+    the suite's start probe measures the heap of a console at rest, flashed
+    or not, its browser console online or an add-on of its own."""
+    monkeypatch.setattr(board_pass.board_config, "web_console", lambda d: page)
     steps = FakeSteps()
-    run_pass(bench, steps, "tdeck", "--no-flash")
-    verbs = [c[3] for c, _e in steps.cmds if c[1:2] == [board_pass.BOARD_PY]]
-    assert verbs[:3] == ["desk", "py", "reboot"], verbs
+    run_pass(bench, steps, "tdeck", *flags)
+    verbs = [c[3] if c[1:2] == [board_pass.BOARD_PY] else "suite" for c, _e in steps.cmds
+             if c[1:2] == [board_pass.BOARD_PY] or "pytest" in c]
+    verbs = verbs[verbs.index("desk"):verbs.index("suite")]
+    assert verbs[:2] == ["desk", "py"] and "reboot" in verbs[2:4], verbs
+    assert not {"py", "addon"} & set(verbs[verbs.index("reboot"):]), verbs
 
 
 def test_build_only_builds_every_board_the_zero_too_and_touches_no_port(bench, monkeypatch):
