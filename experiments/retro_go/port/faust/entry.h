@@ -21,6 +21,7 @@ bool MTIF_Beside(void);
 void MTIF_Picture(uint16* pic);
 uint32 MTIF_Asked(void);
 uint32 MTIF_Drawn(void);
+void MTIF_Await(uint32 seen);
 }
 }
 using namespace MDFN_IEN_SNES_FAUST;
@@ -66,6 +67,7 @@ int faust_frame(uint16_t *pic, int16_t *sound)
 
 uint32_t faust_asked(void) { return PPU_MTRENDER::MTIF_Asked(); }
 uint32_t faust_drawn(void) { return PPU_MTRENDER::MTIF_Drawn(); }
+void faust_await(uint32_t seen) { PPU_MTRENDER::MTIF_Await(seen); }
 int faust_drawer(void) { return PPU_MTRENDER::MTIF_Beside(); }
 
 uint8_t *faust_save(uint32_t *size)

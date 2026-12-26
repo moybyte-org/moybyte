@@ -18,7 +18,7 @@
 
 #include "../bell.h"
 #ifndef __wasm__
-static bell_t Work, Room;
+static bell_t Work, Room, Pic;
 #endif
 
 static bool Beside;                             // there is a drawer
@@ -45,7 +45,7 @@ static void* DrawerThread(void*)
 {
  for(;;)
  {
-  while(!LogEmpty()) Drain();
+  while(!LogEmpty()) { Drain(); bell_ring(&Pic); }
   bell_ring(&Room);
   bell_say(&Work);
   if(LogEmpty()) bell_sleep(&Work);
@@ -61,6 +61,7 @@ bool MTIF_Beside(void)
  if(Beside) return true;
  bell_init(&Work);
  bell_init(&Room);
+ bell_init(&Pic);
  if(pthread_create(&t, NULL, DrawerThread, NULL)) return false;
  pthread_detach(t);
  Beside = true;
@@ -115,6 +116,17 @@ void MTIF_Picture(uint16* pic)
  Pictures[Asked & 3] = pic;
  WWQ(COMMAND_PICTURE, Asked & 3);
  Asked++;
+}
+// The picture after the first `seen` is drawn: one asked for, or about to be.
+void MTIF_Await(uint32 seen)
+{
+#ifndef __wasm__
+ while(Beside && Drawn.load(std::memory_order_seq_cst) == seen)
+ {
+  bell_say(&Pic);
+  if(Drawn.load(std::memory_order_seq_cst) == seen) bell_sleep(&Pic);
+ }
+#endif
 }
 uint32 MTIF_Asked(void) { return Asked; }
 uint32 MTIF_Drawn(void) { return Drawn.load(std::memory_order_acquire); }

@@ -643,7 +643,7 @@ static void sound(void) {
     g_snd_rate = depth - room > 4 * SND_RATE / 60 ? 33083 : 32918;     // 32768 x 60 / 59.73
 }
 
-static void play(int shown) {
+static int play(int shown) {
     if (shown) {
         gpsp_screen_set_buffer(g_pics[g_asked++ % PICS]);
     }
@@ -655,12 +655,14 @@ static void play(int shown) {
         g_asked--;
     }
     sound();
+    return g_shown != drawn;
 }
 
 static int may_ask(void) {
     return g_asked == __atomic_load_n(&g_newest, __ATOMIC_SEQ_CST);
 }
 #include "ahead.h"
+static uint32_t finished_n(void) { return __atomic_load_n(&g_finished, __ATOMIC_SEQ_CST); }
 #endif
 
 // The frames an update is worth.
@@ -668,6 +670,12 @@ static int run(float dt) {
 #ifdef GBA_AHEAD
     if (g_ahead) {
         int n = ahead_run(dt, 60);
+        if (ahead_picture(g_newest)) {
+            while (finished_n() == g_newest && ahead_drawing(g_newest)) {
+                bell_say(&g_begun);
+                if (finished_n() == g_newest && ahead_drawing(g_newest)) bell_sleep(&g_begun);
+            }
+        }
         uint32_t finished = __atomic_load_n(&g_finished, __ATOMIC_SEQ_CST);
         if (finished != 0) {
             g_own = g_pics[(finished - 1) % PICS];
