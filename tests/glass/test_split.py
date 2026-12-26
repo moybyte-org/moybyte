@@ -16,6 +16,8 @@ task and call. The rows share a boot: what a row keeps is in the next row's
 reading, and a row that splits the space gives the next one a fresh boot.
 """
 
+import time
+
 import pytest
 
 import glass
@@ -264,6 +266,45 @@ def test_nothing_made_since_the_boot_splits_the_free_space(board):
         print("SPLIT %d | %d: %s" % (below, above, "; ".join(blocks)))
     loose = [s for s in parted if not all(any(p in b for p in PINNED) for b in s[2])]
     assert not loose, loose
+
+
+# Small blocks into the holes of internal SRAM, and past them: what a drive's
+# turn at the port, or a cart, takes while the USB host is stopped.
+HOLES = """
+def _holes():
+    import moy_alloc as a
+    ws._g['_held'] = [a.alloc(n, a.MEMORY_INTERNAL)
+                      for n in (800, 400, 216, 196, 148, 100, 84, 64, 40, 24) for _ in range(12)]
+def _holes_free():
+    import moy_alloc as a
+    for b in ws._g.pop('_held'): a.free(b)
+ws._g['_holes'], ws._g['_holes_free'] = _holes, _holes_free
+"""
+
+
+@needs("console", "caches", "usb_host", "esp32p4")
+def test_the_usb_host_started_again_stands_where_it_stood(board, boots):
+    """The host's stop, its holes taken by others, its start and the others
+    gone: none of its blocks parts the free space (moy_usb_keep.h)."""
+    _fresh(board, boots)
+    boots["fresh"] = True                   # the next row boots its own
+    board.pyexec(HOLES, timeout=20, strict=True)
+    n = board.pyval(USB + "count()", timeout=20, strict=True)
+    assert board.pyval(USB + "port_yield()", timeout=20) == 0
+    board.drain(1.0)
+    board.pyexec("ws._g['_holes']()", timeout=20, strict=True)
+    try:
+        board.pyval(USB + "port_resume()", timeout=20)
+        end = time.monotonic() + 15.0
+        while time.monotonic() < end and board.pyval(USB + "count()", timeout=20) != n:
+            board.drain(0.5)
+    finally:
+        board.pyexec("ws._g['_holes_free']()", timeout=20, strict=True)
+    assert board.pyval(USB + "count()", timeout=20) == n
+    parted = splitters(board)
+    for s in parted:
+        print("SPLIT %d | %d: %s" % (s[0], s[1], "; ".join(s[2])))
+    assert not parted, parted
 
 
 @pytest.mark.parametrize("name", list(STARTS))
