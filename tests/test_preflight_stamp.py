@@ -202,6 +202,46 @@ def test_a_failed_step_says_its_tests_first_and_keeps_them(repo):
     assert kept[1]["failed"] == [] and kept[1]["said"] == ["stale"]
 
 
+def _quick(repo, red=""):
+    """preflight.sh --quick on a tree whose Python records what it is asked
+    for: (exit code, its output, the pytest runs' files). The run whose
+    arguments hold `red` fails."""
+    wt = repo["wt"]
+    for name in ("preflight.sh", "preflight_quick_suites.txt"):
+        shutil.copy(os.path.join(ROOT, "tools", name), wt / "tools")
+    fake = wt / ".venv" / "bin"
+    fake.mkdir(parents=True, exist_ok=True)
+    (fake / "python").write_text(
+        '#!/bin/bash\ncase "$1" in\n  tools/preflight_stamp.py) exec %s "$@" ;;\nesac\n'
+        'echo "$@" >> calls.txt\n%s' % (
+            sys.executable, 'case "$*" in *%s*) exit 1 ;; esac\n' % red if red else ""))
+    (fake / "python").chmod(0o755)
+    (wt / "Makefile").write_text("unix-micropython:\n\t@true\n")
+    (wt / "calls.txt").write_text("")
+    p = subprocess.run(["bash", "tools/preflight.sh", "--quick", "--native"], cwd=wt,
+                       capture_output=True, text=True)
+    runs = [[w for w in ln.split() if w.startswith("tests/")]
+            for ln in (wt / "calls.txt").read_text().splitlines() if "pytest" in ln]
+    return p.returncode, p.stdout + p.stderr, runs
+
+
+def test_the_quick_set_runs_the_readers_first_and_stamps_nothing(repo):
+    listed = {"first": [], "then": []}
+    with open(os.path.join(ROOT, "tools", "preflight_quick_suites.txt"), encoding="utf-8") as f:
+        for ln in f:
+            if not ln.startswith("#"):
+                group, path = ln.split()
+                listed[group].append(path)
+                assert os.path.isfile(os.path.join(ROOT, path)), path
+    code, out, runs = _quick(repo)
+    assert code == 0, out
+    assert runs == [listed["first"], listed["then"]] and all(runs)
+    assert "Nothing is stamped" in out and preflight_stamp.read(repo["sha"], cwd=repo["wt"]) is None
+    code, out, runs = _quick(repo, red="test_code_maps")
+    assert code == 1 and "the tests that read the tree" in out.splitlines()[-1]
+    assert runs == [listed["first"]], "a red reader ends the run"
+
+
 def test_make_hooks_installs_the_hooks_path():
     mk = open(os.path.join(ROOT, "Makefile"), encoding="utf-8").read()
     assert "core.hooksPath tools/githooks" in mk

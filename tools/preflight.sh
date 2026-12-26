@@ -8,6 +8,8 @@
 #   tools/preflight.sh --full   # the host job even when only docs changed
 #   tools/preflight.sh --firmware     # ...plus every board's image, built here
 #   tools/preflight.sh --no-firmware  # ...without them even where the change reaches them
+#   tools/preflight.sh --quick  # only the few tests a merge breaks most, before a board is
+#                               # flashed (tools/preflight_quick_suites.txt); it stamps nothing
 #   tools/preflight.sh --native # the host suite and the board images on this machine's OS
 #
 # The host suite -- the desktop MicroPython it drives, the main suite and the
@@ -87,6 +89,7 @@ FULL=0
 FIRMWARE=0
 NOFIRMWARE=0
 NATIVE=0
+QUICK=0
 for arg in "$@"; do
   case "${arg}" in
     --web) WEB=1 ;;
@@ -95,6 +98,7 @@ for arg in "$@"; do
     --firmware) FIRMWARE=1 ;;
     --no-firmware) NOFIRMWARE=1 ;;
     --native) NATIVE=1 ;;
+    --quick) QUICK=1 ;;
   esac
 done
 # A green run stamps the commit it checked (tools/preflight_stamp.py), which
@@ -151,17 +155,18 @@ step() {                        # step "name" cmd...
   lanes+=("${name}")
   lane_ms+=("${ms}")
 }
+TOOL=preflight
 lane_times() {                # lane_times STATUS: the table, then the shared log
   local total i args=()
   total=$(( $(now_ms) - T0 ))
   printf '\n'
   for i in "${!lanes[@]}"; do
     printf '  %9s  %s\n' "$(dur "${lane_ms[$i]}")" "${lanes[$i]}"
-    args+=("preflight/${lanes[$i]}=$(( lane_ms[i] / 1000 )).$(( lane_ms[i] % 1000 / 100 ))")
+    args+=("${TOOL}/${lanes[$i]}=$(( lane_ms[i] / 1000 )).$(( lane_ms[i] % 1000 / 100 ))")
   done
   printf '  %9s  total\n' "$(dur "${total}")"
-  "${PY}" tools/timings.py add --tool preflight --status "$1" \
-    "preflight=$(( total / 1000 )).$(( total % 1000 / 100 ))" "${args[@]}" || true
+  "${PY}" tools/timings.py add --tool "${TOOL}" --status "$1" \
+    "${TOOL}=$(( total / 1000 )).$(( total % 1000 / 100 ))" "${args[@]}" || true
   TOTAL_DUR="$(dur "${total}")"
 }
 
@@ -173,6 +178,36 @@ if [ "${NATIVE}" = "0" ]; then
   IN=(tools/ci_image/run.sh)
 fi
 PYTEST=("${IN[@]}" env -u PYTHONPATH PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 "${PY}" -m pytest)
+
+say_failed() {
+  printf '\npreflight: %d step(s) failed in %s:\n' "${fails}" "${TOTAL_DUR}"
+  printf '   %s\n' "${failed[@]}"
+}
+
+quick_suites() {                # quick_suites first|then
+  sed -n "s/^$1 //p" tools/preflight_quick_suites.txt
+}
+quick_stop() {                  # the run ends here where a step failed
+  [ "${fails}" -eq 0 ] && return 0
+  lane_times fail
+  say_failed
+  exit 1
+}
+if [ "${QUICK}" = "1" ]; then
+  TOOL=preflight-quick
+  step "docs agree with the tree" "${PY}" tools/check_docs.py
+  [ "${NATIVE}" = "1" ] || step "the CI image and its venv" "${IN[@]}" true
+  mapfile -t suites < <(quick_suites first)
+  step "the tests that read the tree" "${PYTEST[@]}" -p xdist -n auto -q -m "not serial" "${suites[@]}"
+  quick_stop
+  step "desktop MicroPython with the native usermods" "${IN[@]}" make unix-micropython
+  mapfile -t suites < <(quick_suites then)
+  step "layers, layouts, frames, tools" "${PYTEST[@]}" -p xdist -n auto -q -m "not serial" "${suites[@]}"
+  quick_stop
+  lane_times ok
+  printf '\npreflight: the quick set is green in %s. Nothing is stamped: a push needs the whole preflight.\n' "${TOTAL_DUR}"
+  exit 0
+fi
 
 BASE="${PREFLIGHT_BASE:-$("${PY}" tools/worktree.py furthest dev)}" || exit 2
 changed() {                     # every path changed against BASE
@@ -255,11 +290,6 @@ firmware_touched() {
     esac
   done <<< "$(changed)"
   return 1
-}
-
-say_failed() {
-  printf '\npreflight: %d step(s) failed in %s:\n' "${fails}" "${TOTAL_DUR}"
-  printf '   %s\n' "${failed[@]}"
 }
 
 if [ "${FULL}" = "0" ] && [ "${WEB}" = "0" ] && [ "${FIRMWARE}" = "0" ] && docs_only; then
