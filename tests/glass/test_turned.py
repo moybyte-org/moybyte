@@ -9,7 +9,8 @@ landing where it is put (tests/test_touch_mapping.py holds the map)."""
 
 import glass
 from glass import needs
-from test_carts import _door, cart_runs_and_exits
+from on_glass import _door
+from glass.test_carts import cart_runs_and_exits
 
 
 def _turn(board, name):
@@ -49,11 +50,13 @@ def test_the_console_starts_turned_and_back(board):
             "WindowedWM" if glass.has("windowed") else "FullscreenStackWM")
         cart_runs_and_exits(board, "Star Catcher", title="Star Catcher", **_door())
         if glass.has("windowed"):
+            board.pyexec("ws.home.open_desk()")      # the cart left console mode
             board.open("settings")
             board.drain(1.0)
+            n0 = len(board.lines)
             line = board.cmd("drag 80", wait_for="REMOTE drag ", timeout=15.0)
             assert line, "the drag did not start"
-            board.drain(4.0)
+            assert any("drag done" in ln for ln in board.lines[n0:]) or board.wait_line("drag done", 30)
             board.pyexec("ws.wm.close_window_kind('settings')")
             board.drain(0.5)
         _engine_is_clean(board)
