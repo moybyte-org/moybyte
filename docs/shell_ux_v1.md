@@ -537,7 +537,7 @@ One game leaves by Esc alone: the one Editor Junior's Play put full screen
 in Junior's frame with no pause card (`EditorApp.junior_full_back`), and Play
 says "Esc to go back" as it opens (`JUNIOR_BACK_HINT`, by the input in use).
 On a handheld that Play is the glass and Junior its caller
-(`docs/design/junior_small_2026-12.md` §3.6): Esc, Select with Start and the
+(`docs/media/junior_small_2026-12.md` §3.6): Esc, Select with Start and the
 touch pad's button beside the game go back, and a notice names the console's
 key, which opens the pause card there.
 Every other game keeps the console's key and its pause menu.

@@ -1119,7 +1119,7 @@ def _button_rows(look, names, kinds, btn):
     return rows, spots
 
 
-# Editor Junior's colours (docs/design/junior_colour_2026-12.md): what a theme
+# Editor Junior's colours (docs/media/junior_colour_2026-12.md): what a theme
 # whose look names no `junior.<kind>` mixes into its own surface for each kind
 # of tile, and the green of its Play.
 _JUNIOR = (("when", 0xf2c144), ("move", 0x3b9eff), ("sound", 0xe85d99), ("look", 0x8a5cf0),

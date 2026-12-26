@@ -89,7 +89,7 @@ console the frame, which it keeps while that pill is held (`still`).
 A GAME MADE IN JUNIOR, ON A SMALL GLASS. A game Editor Junior opens, played
 by touch on a glass it would fill (the T-Deck's and the CoreS3's 320x240),
 gives half its size up and plays at the top middle, the pad under it and
-pause beside it (`halves`, `holds_beside`; docs/design/junior_small_2026-12.md
+pause beside it (`halves`, `holds_beside`; docs/media/junior_small_2026-12.md
 §8 D3); a key or a gamepad's press gives it the glass again. Junior's own
 Play there has, in pause's place, two buttons (`way`,
 runtime/editors/junior_way.py): back to the rules, and Moy, lit while he has

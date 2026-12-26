@@ -809,7 +809,7 @@ def test_the_sounds_picker_opens_on_its_sound_and_records(small, monkeypatch):
     assert j.musicview().recorder is None and j.pick["kind"] == "snd", "back to the sounds"
 
 
-# -- the smallest touch targets (docs/design/junior_small_2026-12.md, section 6.1) ------
+# -- the smallest touch targets (docs/media/junior_small_2026-12.md, section 6.1) ------
 
 def test_the_bars_buttons_and_the_groups_are_as_tall_as_the_design_has_them(wide):
     ws, drv = wide

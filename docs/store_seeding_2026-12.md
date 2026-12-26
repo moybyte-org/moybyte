@@ -480,7 +480,7 @@ from `sys.modules`.
    like the C3's, so their internal store holds the carts, or keep "fit a
    card"?
 4. **Junior on the handhelds.** Answered (owner, 2026-12-25): wanted, with a
-   layout of its own (`docs/design/junior_small_2026-12.md`), in the image.
+   layout of its own (`docs/media/junior_small_2026-12.md`), in the image.
 5. **ROMFS (§4.1).** Answered (owner, 2026-12-04, #320): every tier runs its
    installed code in place; `native/moy_store/code_area.md` is the design.
 6. **The other apps (§4.5).** The five left, or only the big three

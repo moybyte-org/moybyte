@@ -2,7 +2,7 @@
 #   the page        the state, the actions and the bodies of the frame, Rules, a picker, the sheet
 #   Strip           a row of Junior's tiles, sliding where they do not fit: whose rules, a rule, the counters
 #   Small           the surface: Junior (junior.py) shown over the page, its keys and its pictures
-"""Editor Junior on a handheld (docs/design/junior_small_2026-12.md): the
+"""Editor Junior on a handheld (docs/media/junior_small_2026-12.md): the
 whole screen, one page at a time, drawn by the shared elements (a `uitree`
 page over `view_host.PageHost`), its tiles and strips Junior's own drawing.
 

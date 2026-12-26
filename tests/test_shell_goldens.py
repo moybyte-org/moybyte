@@ -515,7 +515,7 @@ CONFIGS = {
     "p4_1024x600_cs2_fs1_junior_window": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0, plan="junior_window"),
-    # Editor Junior on a handheld (docs/design/junior_small_2026-12.md)
+    # Editor Junior on a handheld (docs/media/junior_small_2026-12.md)
     "tdeck_320x240_fs1_junior": dict(
         sys_size=None, font_scale=1, windowed=False, variant="dark",
         diagonal_in=None, plan="junior_small"),

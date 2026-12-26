@@ -1298,7 +1298,7 @@ class Junior:
 
     def page_keys(self, i, take):
         """The keys that mean one thing on every page of both Juniors
-        (docs/design/junior_small_2026-12.md section 5), each a target handed
+        (docs/media/junior_small_2026-12.md section 5), each a target handed
         to `take`: M and a pad's Y are Moy, Z undoes, P plays, H and X hear
         the song, X the Map's eraser and Paint's next tool. Whether one was
         pressed."""

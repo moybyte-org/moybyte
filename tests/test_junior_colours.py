@@ -1,4 +1,4 @@
-"""Editor Junior's colours (docs/design/junior_colour_2026-12.md): each theme's
+"""Editor Junior's colours (docs/media/junior_colour_2026-12.md): each theme's
 look answers `junior`, a theme that names an entry badly or not at all has it
 derived from its own surface and ink, and every set reads: its ink on its fill,
 and the six kinds of tile apart, on the panel's RGB565 and to the three kinds

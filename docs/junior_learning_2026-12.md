@@ -1222,7 +1222,7 @@ question has a recommendation, and the design above assumes it.
   Editor Junior comes to it: "it makes sense to allow kids to edit Moy's
   Jump or make small games using the Junior editor without a PC, especially
   if they use a controller and/or touchscreen". Change and New open Junior
-  there (docs/design/junior_small_2026-12.md).
+  there (docs/media/junior_small_2026-12.md).
 - **Q12. #129's H3 on a handheld.** The handheld's first make is the full
   Editor (#129), which no longer has a jump's number to change.
   *Decided (the coordinator, 2026-12-01), as recommended:* "a handheld's

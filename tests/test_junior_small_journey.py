@@ -1,5 +1,5 @@
 """The first ten minutes with Editor Junior on a handheld
-(docs/design/junior_small_2026-12.md section 4), each by touch alone, by a
+(docs/media/junior_small_2026-12.md section 4), each by touch alone, by a
 pad alone and by the T-Deck's keys alone: Moy's Jump played to the gap of
 Level 2, fixed in Junior by following Moy, and won; and a new game whose hero
 is drawn, stood on the ground, given a rule and walked.

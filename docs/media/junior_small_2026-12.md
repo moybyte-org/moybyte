@@ -27,8 +27,8 @@ gamepad rule §1.6), and `runtime/editors/junior.py`.
 **Mockups** (rendered on the host workstation with real fonts, Moy Day and Moy
 Night theme roles, `junior.moyjr` colour pictures, and
 `system_carts/moybyte.moys_jump.moy` art):
-`docs/design/junior_small/320x240_contact_2x.png` (31 screens) and
-`docs/design/junior_small/320x480_contact_2x.png` (28 screens).
+`docs/media/junior_small/320x240_contact_2x.png` (31 screens) and
+`docs/media/junior_small/320x480_contact_2x.png` (28 screens).
 
 ![320x240 landscape contact sheet (2x)](junior_small/320x240_contact_2x.png)
 
