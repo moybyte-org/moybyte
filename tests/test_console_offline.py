@@ -9,6 +9,8 @@ import os
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "firmware" / "web_runner"))
 
@@ -95,12 +97,16 @@ def test_the_row_installs_shows_progress_and_removes(tmp_path, monkeypatch):
     assert off.word() == board.refuse
 
 
-def test_the_page_asks_before_a_console_s_copy_goes(tmp_path):
+@pytest.mark.parametrize("home", ["launcher", "desk"])
+def test_the_page_asks_before_a_console_s_copy_goes(tmp_path, home):
     """A console holding a copy nobody chose says "asks": the page asks once,
-    on its home, and only Remove takes the copy."""
+    on its home, the launcher or the desk of a wide window, and only Remove
+    takes the copy."""
     import offline_link
-    from ws_helpers import build_ws
-    ws = build_ws(tmp_path)
+    from ws_helpers import build_desktop_ws
+    ws = build_desktop_ws(tmp_path)
+    ws.screen = home
+    assert ws.screen == home
     board = Board(tmp_path)
     board.offline = dict(board.offline, asks=True, installed=True, needs=3100000)
 

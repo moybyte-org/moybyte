@@ -73,7 +73,7 @@ class ConsoleOffline:
             return
         self.poll()
         st, ws = self.state, self.ws
-        if st is None or ws.confirm.open or ws.screen != "launcher":
+        if st is None or ws.confirm.open or ws.screen not in ("launcher", "desk"):
             return
         self._told = True
         if st.get("asks"):
