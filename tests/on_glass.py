@@ -86,7 +86,7 @@ def session(port, board_dir):
         b.close()
 
 
-def reboot(board, board_dir):
+def reboot(board, board_dir, by=None):
     """The session's board booted again, as `tools/board.py BOARD reboot`
     boots it, on the session's own driver: a resettable board through its
     reset line; an attach-only one with its port closed, through esptool
@@ -94,16 +94,23 @@ def reboot(board, board_dir):
     waited for, the port opened again and the desk's first frame waited
     for. Then what `at_the_start` holds, and that the console is on the
     session's store: a card that missed the start leaves it on its internal
-    one, which no check after it means."""
+    one, which no check after it means. `by` is an expression on the console
+    that restarts it, in place of the reset."""
+    if by is not None:
+        board.cmd("py " + by, wait_for="armed, restarting", timeout=10.0, retry=False)
     if not board.attach_only:
-        board.reset()
+        if by is None:
+            board.reset()
+        else:
+            assert board.wait_line("desktop running", 60.0), "no desk after `%s`" % by
     else:
         import board as tool              # tools/board.py
         name = board.expect_board or Path(board_dir).name
         dirs = {name: str(board_dir)}
         port = tool.stable(board.ser.port)
         board.close()
-        tool.esptool_reset(name, dirs, port)
+        if by is None:
+            tool.esptool_reset(name, dirs, port)
         tool.wait_for_desk(name, dirs, port, quiet=True, reset=True)
         board.reopen(tool.stable(port) if os.path.exists(port)
                      else tool.stable(tool.resolve(name, dirs)[0]))

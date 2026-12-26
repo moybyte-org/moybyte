@@ -3,7 +3,7 @@
 //   moy_kernel.boot_ok()           the console painted its first frame
 //   moy_kernel.boot_failed(text)   what the console's failed boot said
 //   moy_kernel.mode()              'start', 'safe' or 'repl'
-//   moy_kernel.test(kind)          DEV: 'vm_start' or 'heap' on the next boot; restarts
+//   moy_kernel.test(kind)          DEV: 'vm_start', 'heap' or 'wake' on the next boot; restarts
 //   moy_kernel.build()             this image: its ELF's SHA-256's first four bytes
 //   moy_kernel.feed()              a console's frame or a Zero's turn: feeds the task watchdog (#160)
 //   moy_kernel.rest()              the frame loop ended: nothing feeds it now
