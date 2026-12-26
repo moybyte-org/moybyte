@@ -554,10 +554,11 @@ def _seg(buf, a, b):
     return tuple(buf[a:b]) if type(buf) is list else bytes(buf[a:b])
 
 
-def _ranked(got, pool, m, q, most):
+def _ranked(got, pool, m, q, most, stands):
     """The list from scores `got` (`-score * m + place`, sorted): the best
     `most` names, a name once, a tie by name (and kind), the word as typed
-    left out where it is only a word of the file."""
+    left out where it is only a word of the file, and so is a word that no
+    longer `stands` in it."""
     out = []
     seen = set()
     i = 0
@@ -574,7 +575,7 @@ def _ranked(got, pool, m, q, most):
         for nm, k in tied:
             if nm == q and k == WORD:
                 continue            # the word as typed adds nothing
-            if nm not in seen:
+            if nm not in seen and (k != WORD or stands(nm)):
                 seen.add(nm)
                 out.append((nm, k))
                 if len(out) >= most:
@@ -690,6 +691,8 @@ class Engine:
         self._static_idx = {}   # lang -> its static entries by first character
         self._words_have = set()    # the words the words' index holds
         self._words_idx = {}        # the file's words' entries by first character
+        self._mine = ()         # the caret line's words but the one typed,
+        self._stood = {}        # and whether each word asked of stands in the file (`_stands`)
         self._file = None       # the file's names (`_file_of`), for the row `_runs_row` left out
         self._flip = True       # a `_read` since the last `_file_of` moved the runs' first rows
         self._dirty = True      # and the rows it read again (True: the count of lines moved)
@@ -946,6 +949,9 @@ class Engine:
             end += 1
         mine_row = SCAN[lang](text[:start] + text[end:])   # the word typed is no name the file has
         self._read(lines, lang, row)
+        self._add_words(mine_row)
+        self._mine = mine_row[2]
+        self._stood = {}
         if len(self._entries) > 4000:
             self._entries = {}      # a file's words come and go: the memo stays bounded
         # the file's scans with the caret row's as the session reads it, in
@@ -1457,7 +1463,20 @@ class Engine:
                         else:
                             full = len(tops) >= most
             got.sort()
-        return _ranked(got, pool, m, q, most)
+        return _ranked(got, pool, m, q, most, self._stands)
+
+    def _stands(self, w):
+        """Whether word `w` of the index stands in the file but at the caret:
+        the index keeps a word a line lost, and one the warm read half typed."""
+        got = self._stood.get(w)
+        if got is None:
+            got = self._fpartial
+            if not got:
+                row = self._session[1]
+                scans = self._fscans
+                got = w in self._mine or any(w in scans[r][2] for r in range(len(scans)) if r != row)
+            self._stood[w] = got
+        return got
 
     def active(self):
         """Whether a session is open (a word's names gathered)."""

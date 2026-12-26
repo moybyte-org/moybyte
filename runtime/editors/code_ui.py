@@ -121,13 +121,15 @@ def case():
 class Shown:
     """What a host's completion shows, beside its state (each console's own,
     `CodeLayer.cmp`): its rows' kinds by word, the list they show, the row
-    the signature and words are for, and whether the next close is a typed
-    key's that the list followed."""
+    the signature and words are for, the word as typed where it is a row
+    (`_list`), and whether the next close is a typed key's that the list
+    followed."""
 
     def __init__(self):
         self.kinds = {}
         self.got = None
         self.about = ""
+        self.typed = None
         self.kept = False
 
 
@@ -147,12 +149,25 @@ def _most():
 def _list(explicit):
     """The list at the caret, shown, or closed where it holds nothing. A
     key that leaves the list as it was writes nothing (a row's write is a
-    page's work, and the T-Deck's frame feels it)."""
+    page's work, and the T-Deck's frame feels it).
+
+    Tab and Enter take the row the cursor is on, so it starts on a name only
+    where that goes on from the letters typed (or the list was asked for):
+    over lookalikes alone the word as typed is the first row, and the key on
+    it goes to the text (`CodeLayer.handle_input`)."""
     ed = _ed()
     if ed is None or not s.full:
         return
-    got = engine().complete(ed.lines, ed.row, ed.col, _host[0].lang(), _most(), explicit)
+    en = engine()
+    got = en.complete(ed.lines, ed.row, ed.col, _host[0].lang(), _most(), explicit)
     c = _c()
+    c.typed = None
+    if got and not explicit:
+        q = en.word_at(ed.lines[ed.row], ed.col, _host[0].lang())[0]
+        n = got[0][0]
+        if len(n) <= len(q) or not n.lower().startswith(q.lower()):
+            c.typed = q
+            got = [(q, None)] + got[:_most() - 1]
     if not got:
         if s.over == "complete":
             s.over = "none"
@@ -166,8 +181,9 @@ def _list(explicit):
         c.kinds.clear()
         rows = []
         for w, k in got:
-            c.kinds[w] = k
-            rows.append({"word": w, "kind": _cc.LABEL[k]})
+            if k is not None:
+                c.kinds[w] = k
+            rows.append({"word": w, "kind": "as typed" if k is None else _cc.LABEL[k]})
         s.cands = rows
         s.over = "complete"
         s.finding = False
@@ -354,10 +370,11 @@ def _take(word):
     k = _c().kinds.get(word)
     s.over = "none"
     ui.focus("code")
-    if ed is None:
+    en = engine()
+    if ed is None or word == _c().typed:
+        en.end()
         return
     s.code.complete(word)
-    en = engine()
     en.accepted(word)
     lang = _host[0].lang()
     if k is not None and en.callable(word, k, lang):

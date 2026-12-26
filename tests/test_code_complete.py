@@ -381,6 +381,18 @@ def test_word_starts_after_underscores_capitals_and_digits():
     assert C.starts("__init__") == ("_i", [0, 2])
 
 
+def test_a_word_the_file_lost_or_the_warm_read_half_typed_is_not_listed():
+    """The words' index keeps every word read: the list shows those the file
+    holds, whatever a warm read before the lines moved."""
+    e = C.Engine(CART_VERBS)
+    while not e.warm(["foo(zebra.lion)", "zomb", ""], "lua", 1000):
+        pass
+    assert "zomb" in e._words_have
+    assert [n for n in _names(e.complete(["foo(zebra.lion)", "", "zo"], 2, 2, "lua"))
+            if n.startswith("zo")] == []
+    assert "lion" in _names(e.complete(["", "zombie(lion, li)"], 1, 15, "lua"))     # the caret's own line's
+
+
 def test_warming_scans_every_line_ahead_of_the_first_list():
     lines = PY.replace("@", "").split("\n")
     e = C.Engine(CART_VERBS)

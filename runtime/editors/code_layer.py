@@ -882,7 +882,9 @@ class CodeLayer(Layer):
         self._wheel(i)
         k = i.typed
         s = self._ui_mod.s                 # the page's state, this tab's values in it (`_ctx`)
-        if k == 9 and s.over == "complete":
+        if (k == 9 or k == 13) and s.over == "complete" and s.cand == self.cmp.typed:
+            self.run("complete_end")       # the word stands as typed: the key is the text's
+        elif k == 9 and s.over == "complete":
             self.run("complete_cur")      # Tab takes the completion, as Enter does
             ws.mark_dirty()
             return True
