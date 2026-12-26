@@ -1786,11 +1786,26 @@ moybyte_enter_image() {
   exec bash "$(dirname "${BASH_SOURCE[0]}")/ci_image/board.sh" bash "${script}" "$@"
 }
 
-# A board's build.sh enters the board image here, and is timed from here (see
-# moybyte_phase above); a script or test that sources this lib for one
-# function does neither.
+# ONE BUILD OF A BOARD IN A CHECKOUT AT A TIME: two would stage into the same
+# modules/ and .build/, and one's restage pull files out from under the
+# other's compile (firmware/web_runner/build.sh holds its own .build/ so). The
+# lock is an flock the build's exit gives back; other boards, and the same
+# board in another checkout, have their own. No flock(1), no lock.
+moybyte_board_lock() {
+  command -v flock >/dev/null 2>&1 || return 0
+  mkdir -p "${BUILD_DIR}"
+  exec {MOYBYTE_BOARD_FD}>"${BUILD_DIR}/.build.lock"
+  flock -n "${MOYBYTE_BOARD_FD}" && return 0
+  echo "== waiting for this checkout's other build of this board"
+  flock "${MOYBYTE_BOARD_FD}"
+}
+
+# A board's build.sh enters the board image here, takes its board, and is
+# timed from here (see moybyte_phase above); a script or test that sources
+# this lib for one function does none of it.
 if [ "$(basename "${BASH_SOURCE[1]:-}")" = "build.sh" ]; then
   moybyte_enter_image "${BASH_SOURCE[1]}" "$@"
+  moybyte_board_lock
   moybyte_build_epoch
   MOYBYTE_T0="${EPOCHREALTIME//[.,]/}"
   MOYBYTE_BUILD_DIR="${SCRIPT_DIR:-$(cd "$(dirname "${BASH_SOURCE[1]}")" && pwd)}"

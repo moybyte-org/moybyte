@@ -107,6 +107,46 @@ def guard(board, mpy, gen, tag="v1.28", **env):
               BUILD_PYTHON=sys.executable, **env)
 
 
+# -- one build of a board in a checkout ------------------------------------------
+
+BUILD_SH = """\
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BUILD_DIR="${SCRIPT_DIR}/.build"
+source '%s'
+echo in
+read -r _
+echo out
+""" % LIB
+
+
+@pytest.mark.skipif(shutil.which("flock") is None, reason="no flock(1)")
+def test_a_second_build_of_a_board_in_a_checkout_waits_for_the_first(tmp_path):
+    """Two builds of one board stage into the same modules/ and .build/: the
+    second says it waits, and goes on as the first ends. Another board's
+    never waits."""
+    def build(board):
+        d = tmp_path / board
+        d.mkdir(exist_ok=True)
+        (d / "build.sh").write_text(BUILD_SH, encoding="utf-8")
+        return subprocess.Popen(
+            ["bash", str(d / "build.sh")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True, bufsize=1,
+            env=_env(REPO_ROOT=ROOT, MOYBYTE_BUILD_NATIVE=1, MOYBYTE_TIMINGS=os.devnull))
+    made = [build("one")]
+    try:
+        assert made[0].stdout.readline() == "in\n"
+        made.append(build("one"))
+        assert "waiting for this checkout's other build" in made[1].stdout.readline()
+        made.append(build("two"))
+        assert made[2].stdout.readline() == "in\n"
+        assert made[0].communicate("\n", timeout=60)[0].startswith("out\n")
+        assert made[1].stdout.readline() == "in\n"
+    finally:
+        for p in made:
+            if p.poll() is None:
+                p.communicate("\n", timeout=60)
+
+
 # -- the build interpreter ------------------------------------------------------
 
 
