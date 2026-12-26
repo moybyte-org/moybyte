@@ -38,6 +38,8 @@ int faust_frame(uint16_t *pic, int16_t *sound);
 // (faust_drawer) a picture comes some time after its frame, in order.
 uint32_t faust_asked(void);
 uint32_t faust_drawn(void);
+// Sleeps until more than `seen` are drawn; one more is asked for or about to be.
+void faust_await(uint32_t seen);
 // A thread of the drawing's own; 0 where there is none,
 // and each frame draws its own picture.
 int faust_drawer(void);

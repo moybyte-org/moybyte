@@ -131,6 +131,8 @@ class _Step:
             return None
 
     def __enter__(self):
+        if self.depth == 0 and not self.p.ws.history.settle():
+            raise OSError("the undone step is not written yet")
         self.depth += 1
         return self
 
@@ -156,9 +158,8 @@ class _Step:
         Answers the step the document stands at in `hist`, the tab's History,
         to give `append` (`History.undone`)."""
         p = self.p
-        if (hist is not None and p.ws.editor_app.junior
-                and hist is not p._blocks_history()):
-            hist.clear()        # Junior's edits are none of its own, but the rules
+        if hist is not None and p.ws.editor_app.junior:
+            hist.clear()        # Junior's edits are none of its own
         known = p._based
         if known is None or known[0] != self.h:
             known = p._based = (self.h, set())
@@ -182,7 +183,6 @@ class _Step:
         if seq and not self.seq:
             self.seq = seq
         if hist is not None:
-            hist.flush()
             if self.seq:
                 hist.saved(self.seq)
             else:
@@ -344,6 +344,17 @@ class ProjectStore:
         cart's sprite file in C, and reads none, so its launch builds none."""
         self._sheet = None
         self._sheet_later = True
+
+    def take_sheet(self, sheet):
+        """`sheet`'s pixels in the open cart's sheet, which every editor and
+        the run hold."""
+        now = self._sheet
+        if now is None or (now.w, now.h) != (sheet.w, sheet.h):
+            self.sheet = sheet
+            return
+        now.pix[:] = sheet.pix
+        now.gen += 1
+        now.dirty = False
 
     def sheet_deferred(self):
         """Whether the sheet is deferred and still unread."""
@@ -1123,13 +1134,16 @@ class ProjectStore:
         cart = self.cart
         walk = self.code_walk(cart.get("main", "main.py"))
         with self.step(walk) as st:
+            store = ws.carts_store
+            src, msg = store.make_blocks(cart, program)
+            if src is None:
+                return store.SAVE_BAD_SYNTAX, msg
             at = st.base(walk, self._blocks_history())
-            status, msg = ws.with_sd(lambda: ws.carts_store.save_blocks(cart, program))
-            if status == ws.carts_store.SAVE_OK:
-                st.append("blocks.json", json.dumps(cart["blocks"]), at)
-                st.append(walk[-1], cart["src"], at, grad=0)
-                self.blocks_saved()
-        return status, msg
+            text = ws.with_sd(lambda: store.write_blocks(cart, program, src))
+            st.append("blocks.json", text, at)
+            st.append(walk[-1], src, at, grad=0)
+            self.blocks_saved()
+        return store.SAVE_OK, ""
 
     def commit_sounds(self, me=None):
         """Persist the cart's AudioBank to sounds.json (#50). The MusicEditor

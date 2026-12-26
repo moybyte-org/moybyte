@@ -986,7 +986,7 @@ index 59ff2b7..b9c8a04 100644
  
    case GSREG_E:
 diff --git a/mednafen/snes_faust/apu.cpp b/mednafen/snes_faust/apu.cpp
-index 53b4526..6f6c07f 100644
+index 53b4526..1f102b4 100644
 --- a/mednafen/snes_faust/apu.cpp
 +++ b/mednafen/snes_faust/apu.cpp
 @@ -48,85 +48,58 @@ static uint8 TTARGET[3];
@@ -1169,27 +1169,76 @@ index 53b4526..6f6c07f 100644
  	      break;
    }
   }
-@@ -217,7 +193,11 @@ static void MDFN_HOT MDFN_FASTCALL NO_INLINE APU_Update(uint32 master_timestamp)
-  //
-  //
-  if(MDFN_LIKELY(run_count > 0))
+@@ -200,24 +176,43 @@ static uint32 apu_last_master_timestamp;
+ static unsigned run_count_mod;
+ static unsigned clock_multiplier;
+ 
++// What the CPU has written to the four ports since the sound CPU last ran, and
++// the cycles that had when it did: it runs up to each when its turn comes, and
++// so all of a frame's in few turns.
++enum : unsigned { SENT = 64 };
++static struct { uint32 given; uint8 port, val; } Sent[SENT];
++static unsigned Sents;
++
++static INLINE void SpcTo(const uint32 given)
++{
++ const int32 count = given - Given;
++ if(count > 0)
 + {
-+  Given += run_count;
-+  PART(PART_SPC);
-   SPC_CPU.Run(run_count);
++  Given = given;
++  SPC_CPU.Run(count);
 + }
++}
++
+ static void MDFN_HOT MDFN_FASTCALL NO_INLINE APU_Update(uint32 master_timestamp)
+ {
+  // (21477272.727 * 3129) / 65536 / 32 = 32044.594937
+  // (21477272.727 / 60) * 3129 = 1120039772.71305
+  assert(master_timestamp >= apu_last_master_timestamp);
+- int32 tmp;
+- int32 run_count;
+-
+- tmp = ((master_timestamp - apu_last_master_timestamp) * clock_multiplier) + run_count_mod;
++ const uint32 tmp = ((master_timestamp - apu_last_master_timestamp) * clock_multiplier) + run_count_mod;
++ const uint32 given = Given + (tmp >> 16);
+  apu_last_master_timestamp = master_timestamp;
+- run_count_mod 	= (uint16)tmp;
+- run_count 	= tmp >> 16;
++ run_count_mod = (uint16)tmp;
+ 
+- //
+- //
+- //
+- if(MDFN_LIKELY(run_count > 0))
+-  SPC_CPU.Run(run_count);
++ PART(PART_SPC);
++ for(unsigned i = 0; i < Sents; i++)
++ {
++  uint8& port = IOToSPC700[Sent[i].port];
++  SpcTo(Sent[i].given);
++  Doings += port != Sent[i].val;
++  port = Sent[i].val;
++ }
++ Sents = 0;
++ SpcTo(given);
  }
  
  static DEFREAD(MainCPU_APUIORead)
-@@ -242,6 +222,7 @@ static DEFWRITE(MainCPU_APUIOWrite)
+@@ -240,9 +235,10 @@ static DEFWRITE(MainCPU_APUIOWrite)
+ {
+  CPUM.timestamp += MEMCYC_FAST;
  
-  APU_Update(CPUM.timestamp);
- 
-+ Doings += IOToSPC700[A & 0x3] != V;
-  IOToSPC700[A & 0x3] = V;
+- APU_Update(CPUM.timestamp);
+-
+- IOToSPC700[A & 0x3] = V;
++ if(MDFN_UNLIKELY(Sents == SENT)) APU_Update(CPUM.timestamp);
++ Sent[Sents].given = Given + ((((uint32)CPUM.timestamp - apu_last_master_timestamp) * clock_multiplier + run_count_mod) >> 16);
++ Sent[Sents].port = A & 0x3;
++ Sent[Sents++].val = V;
  }
  
-@@ -280,7 +261,7 @@ enum : int { HLEPhaseBias = __COUNTER__ + 1 };
+ /*
+@@ -280,7 +276,7 @@ enum : int { HLEPhaseBias = __COUNTER__ + 1 };
  //
  // TODO: Fix timing, and any inaccuracies(had to guess at some protocol stuff).
  //
@@ -1198,7 +1247,7 @@ index 53b4526..6f6c07f 100644
  {
   switch(HLEPhase + HLEPhaseBias)
   {
-@@ -289,12 +270,12 @@ INLINE void SPC700::IPL_HLE(void)
+@@ -289,12 +285,12 @@ INLINE void SPC700::IPL_HLE(void)
     default:
     case __COUNTER__:
  
@@ -1214,7 +1263,7 @@ index 53b4526..6f6c07f 100644
     SP = 0xEF;
  
     for(A = 0xEF; A >= 0x01; A--)
-@@ -352,8 +333,8 @@ INLINE void SPC700::IPL_HLE(void)
+@@ -352,8 +348,8 @@ INLINE void SPC700::IPL_HLE(void)
       A = 0x00;
       X = 0x00;
       Y = 0x00;
@@ -1225,16 +1274,17 @@ index 53b4526..6f6c07f 100644
       Halted = false;
       HLE_YIELD();
      }
-@@ -449,6 +430,8 @@ void APU_Reset(bool powering_up)
+@@ -449,6 +445,9 @@ void APU_Reset(bool powering_up)
   HLESuckCounter = 0;
   HLETemp = 0;
  #endif
-+ Given = DspAt = TimersAt = Logged = 0;
++ Given = DspAt = TimersAt = Logged = Writes = Sents = 0;
++ memcpy(Shown, Regs, sizeof(Shown));
 + MarkPages();
  }
  
  double APU_Init(const bool IsPAL, double master_clock)
-@@ -473,48 +456,22 @@ double APU_Init(const bool IsPAL, double master_clock)
+@@ -473,48 +472,22 @@ double APU_Init(const bool IsPAL, double master_clock)
  
   DSP_Init();
  
@@ -1289,7 +1339,7 @@ index 53b4526..6f6c07f 100644
  
   return DSP.OutputBufPos;
  }
-@@ -522,6 +479,7 @@ uint32 APU_UpdateGetResampBufPos(uint32 master_timestamp)
+@@ -522,6 +495,7 @@ uint32 APU_UpdateGetResampBufPos(uint32 master_timestamp)
  int32 APU_EndFrame(int16* SoundBuf)
  {
   APU_Update(CPUM.timestamp);
@@ -1297,7 +1347,7 @@ index 53b4526..6f6c07f 100644
  
   apu_last_master_timestamp = 0;
  
-@@ -536,6 +494,8 @@ void APU_Kill(void)
+@@ -536,6 +510,8 @@ void APU_Kill(void)
  
  void APU_StateAction(StateMem* sm, const unsigned load, const bool data_only)
  {
@@ -1306,13 +1356,14 @@ index 53b4526..6f6c07f 100644
   SFORMAT StateRegs[] =
   {
    SFVAR(APURAM),
-@@ -569,6 +529,12 @@ void APU_StateAction(StateMem* sm, const unsigned load, const bool data_only)
+@@ -569,6 +545,13 @@ void APU_StateAction(StateMem* sm, const unsigned load, const bool data_only)
  
   DSP_StateAction(sm, load, data_only);
  
 + if(load)
 + {
 +  Given = DspAt + SPC_CPU.Left();
++  memcpy(Shown, Regs, sizeof(Shown));
 +  MarkPages();
 + }
 +
@@ -2264,10 +2315,10 @@ index dca56b3..0d0d66c 100644
  
   INLINE void CPU_IO(void)
 diff --git a/mednafen/snes_faust/cpu_hlif.inc b/mednafen/snes_faust/cpu_hlif.inc
-index ef9cbc5..adbf940 100644
+index ef9cbc5..d9e58a4 100644
 --- a/mednafen/snes_faust/cpu_hlif.inc
 +++ b/mednafen/snes_faust/cpu_hlif.inc
-@@ -62,98 +62,181 @@ INLINE void Core65816::BranchOccurred(unsigned iseq)
+@@ -62,98 +62,183 @@ INLINE void Core65816::BranchOccurred(unsigned iseq)
  
  #include "Core65816.inc"
  
@@ -2433,7 +2484,9 @@ index ef9cbc5..adbf940 100644
 +
 +  while(MDFN_LIKELY(c->timestamp < c->next_event_ts))
 +  {
-+   const Before before = MDFN_UNLIKELY(c->Interrupts) ? Interrupted() : NOTHING;
++   // A line that is up while the game masks it does nothing before any of its
++   // instructions: with none seen yet, what is sampled is none again.
++   const Before before = MDFN_UNLIKELY(c->Interrupts) && (c->PIN_Delay | (((P ^ I_FLAG) | 0x01) & c->CombinedNIState)) ? Interrupted() : NOTHING;
 +   if(MDFN_UNLIKELY(before == INSTEAD))
 +    continue;
 +   if(MDFN_UNLIKELY(c->CodeAt > c->CodeEnd) && before != SEATED)
@@ -2517,7 +2570,7 @@ index ef9cbc5..adbf940 100644
     SFEND
    };
    MDFNSS_StateAction(sm, load, data_only, BWCStateRegs, sname_core);
-@@ -163,44 +246,47 @@ void CPU_StateAction(StateMem* sm, const unsigned load, const bool data_only, co
+@@ -163,44 +248,47 @@ void CPU_StateAction(StateMem* sm, const unsigned load, const bool data_only, co
   //
   SFORMAT StateRegs[] =
   {
@@ -2988,10 +3041,20 @@ index 9680046..4cdf8b8 100644
   assert(!InDMABusAccess);
  #endif
 diff --git a/mednafen/snes_faust/dsp.inc b/mednafen/snes_faust/dsp.inc
-index eb416ac..07c167d 100644
+index eb416ac..8466b6d 100644
 --- a/mednafen/snes_faust/dsp.inc
 +++ b/mednafen/snes_faust/dsp.inc
-@@ -247,7 +247,6 @@ static struct
+@@ -52,6 +52,9 @@
+  $xF: FIRx
+ */
+ 
++// For what runs now and then: cold each time, its size is its cost.
++#define SMALL __attribute__((optimize("Os")))
++
+ static INLINE int16 ClampS16(int32 v)
+ {
+  if(v > 32767)
+@@ -247,7 +250,6 @@ static struct
   //
   int16 OutputL; // To avoid distortion, since L and R aren't updated at the same time(and the emulation frame can end between them).
   unsigned OutputBufPos;
@@ -2999,7 +3062,7 @@ index eb416ac..07c167d 100644
   double ResampLastRate;
   OwlBuffer ResampBuf[2];
  } DSP;
-@@ -262,7 +261,6 @@ static struct
+@@ -262,7 +264,6 @@ static struct
   GLBVAR(ResampHalfImp)
   GLBVAR(OutputL)
   GLBVAR(OutputBufPos)
@@ -3007,13 +3070,13 @@ index eb416ac..07c167d 100644
   GLBVAR(ResampLastRate)
   GLBVAR(ResampBuf)
  #undef GLBVAR
-@@ -729,17 +727,13 @@ static INLINE int16 CalcOutput(unsigned lr)
+@@ -729,17 +730,13 @@ static INLINE int16 CalcOutput(unsigned lr)
   return ret;
  }
  
 -template<unsigned which>
 -static MDFN_HOT void DSP_Cycle(void)
-+static MDFN_HOT NO_INLINE void DSP_Cycle(const unsigned which)
++static SMALL NO_INLINE void DSP_Cycle(const unsigned which)
  {
   switch(which)
   {
@@ -3026,7 +3089,7 @@ index eb416ac..07c167d 100644
  	break;
  
    case 0x01:
-@@ -835,8 +829,6 @@ static MDFN_HOT void DSP_Cycle(void)
+@@ -835,8 +832,6 @@ static MDFN_HOT void DSP_Cycle(void)
  	V9(4);
  	V6(5);
  	V3(6);
@@ -3035,7 +3098,7 @@ index eb416ac..07c167d 100644
  	break;
  
    case 0x11:
-@@ -1006,14 +998,10 @@ static MDFN_HOT void DSP_Cycle(void)
+@@ -1006,14 +1001,10 @@ static MDFN_HOT void DSP_Cycle(void)
  	V1(2);
  	break;
   }
@@ -3050,7 +3113,7 @@ index eb416ac..07c167d 100644
   memset(Regs, 0, sizeof(Regs));
   for(unsigned voice_num = 0; voice_num < 8; voice_num++)
   {
-@@ -1035,15 +1023,29 @@ static MDFN_COLD void DSP_Reset(bool powering_up)
+@@ -1035,26 +1026,41 @@ static MDFN_COLD void DSP_Reset(bool powering_up)
   ResetRC();
  }
  
@@ -3059,14 +3122,16 @@ index eb416ac..07c167d 100644
 +
 +static INLINE uint8 DSP_Read(uint8 A, uint32 now)
  {
+- return Regs[A & 0x7F];
++ A &= 0x7F;
 + // The registers it writes itself
-+ if((A & 0xF) == VRO_ENVX || (A & 0xF) == VRO_OUTX || (A & 0x7F) == GRA_ENDX)
++ if((A & 0xF) == VRO_ENVX || (A & 0xF) == VRO_OUTX || A == GRA_ENDX)
 + {
-+  DspRun(now);
 +  Doings++;
++  return Status(A, now);
 + }
 +
-  return Regs[A & 0x7F];
++ return Shown[A];
  }
  
 -static INLINE void DSP_Write(uint8 A, uint8 V)
@@ -3074,25 +3139,43 @@ index eb416ac..07c167d 100644
  {
   if(MDFN_LIKELY(A < 0x80))
   {
-+  if(Regs[A] == V && A != GRA_ENDX && (A & 0xF) != VRO_ENVX && (A & 0xF) != VRO_OUTX && (A != GRA_KON || !(V | HGS.IKON)))
+-  if(A == GRA_ENDX)
+-  {
+-   V = 0;
+-   HGS.Pending_ENDX = V;
+-  }
++  const bool own = (A & 0xF) == VRO_ENVX || (A & 0xF) == VRO_OUTX;
++  if(Shown[A] == V && A != GRA_ENDX && !own && (A != GRA_KON || !V))
 +   return;
-+
+ 
+-  if(A == GRA_KON)
++  Shown[A] = V;
++  if(MDFN_LIKELY(ReadOrder[A] != NOT_ONE || A == GRA_ENDX))
+   {
+-   HGS.IKON = V;
++   if(MDFN_UNLIKELY(Writes == WROTE)) DspRun(now);
++   Wrote[Writes].at = now;
++   Wrote[Writes].reg = A;
++   Wrote[Writes++].val = V;
++   return;
+   }
+ 
 +  DspRun(now);
 +
-   if(A == GRA_ENDX)
-   {
-    V = 0;
-@@ -1062,6 +1064,9 @@ static INLINE void DSP_Write(uint8 A, uint8 V)
+   if((A & 0xF) == VRO_ENVX)
+    Voices[A >> 4].Pending_ENVX = V;
+ 
+@@ -1062,6 +1068,9 @@ static INLINE void DSP_Write(uint8 A, uint8 V)
     Voices[A >> 4].Pending_OUTX = V;
  
    Regs[A] = V;
 +
-+  if(A == GRA_ESA || A == GRA_EDL || A == GRA_FLG)
++  if(!own)
 +   MarkPages();
   }
  }
  
-@@ -1071,74 +1076,17 @@ static MDFN_COLD void DSP_Init(void)
+@@ -1071,74 +1080,18 @@ static MDFN_COLD void DSP_Init(void)
   memcpy(RateMasks, RateMasks_Init, sizeof(RateMasks));
   memcpy(RateCompares, RateCompares_Init, sizeof(RateCompares));
   memcpy(weights, weights_init, sizeof(weights));
@@ -3100,6 +3183,7 @@ index eb416ac..07c167d 100644
 - Resampler = NULL;
 - ResampLastRate = 0;
 + VoicesInit();
++ OrdersInit();
  }
  
  static MDFN_COLD void DSP_Kill(void)
@@ -3168,7 +3252,7 @@ index eb416ac..07c167d 100644
   {
    if(SoundBuf)
    {
-@@ -1162,42 +1110,7 @@ static int32 DSP_EndFrame(int16* SoundBuf)
+@@ -1162,42 +1115,7 @@ static int32 DSP_EndFrame(int16* SoundBuf)
  
  static void DSP_StateAction(StateMem* sm, const unsigned load, const bool data_only)
  {
@@ -3212,7 +3296,7 @@ index eb416ac..07c167d 100644
  
   if(MDFN_UNLIKELY(load && load <= 0x00102399))
   {
-@@ -1353,41 +1266,7 @@ static void DSP_StateAction(StateMem* sm, const unsigned load, const bool data_o
+@@ -1353,41 +1271,7 @@ static void DSP_StateAction(StateMem* sm, const unsigned load, const bool data_o
     Voices[n].RB_Pos %= 12;
    }
  
@@ -3626,7 +3710,7 @@ index 0595b2f..b3b1701 100644
  
  void PPU_Reset(bool powering_up)
 diff --git a/mednafen/snes_faust/ppu_mtrender.cpp b/mednafen/snes_faust/ppu_mtrender.cpp
-index aa8f725..542b9bd 100644
+index aa8f725..c679a81 100644
 --- a/mednafen/snes_faust/ppu_mtrender.cpp
 +++ b/mednafen/snes_faust/ppu_mtrender.cpp
 @@ -23,7 +23,7 @@
@@ -3679,7 +3763,7 @@ index aa8f725..542b9bd 100644
    CGRAM_Addr++;
   }
   else
-@@ -415,15 +421,15 @@ void MTIF_Reset(bool powering_up)
+@@ -415,15 +421,16 @@ void MTIF_Reset(bool powering_up)
   RenderCommon_Reset(powering_up);
  }
  
@@ -3688,6 +3772,7 @@ index aa8f725..542b9bd 100644
 - bool ret = true;
 +static uint32 Taken;             // the pictures begun
 +static INLINE void PictureDone(void);
++static INLINE void LogRead(size_t to);
 +static INLINE void PictureTake(unsigned which);
  
 - if(Command == COMMAND_EXIT)
@@ -3702,7 +3787,7 @@ index aa8f725..542b9bd 100644
   }
   else if(Command == COMMAND_RENDER_LINE)
   {
-@@ -437,12 +443,17 @@ static INLINE bool DoCommand(uint8 Command, uint8 Arg8)
+@@ -437,12 +444,17 @@ static INLINE bool DoCommand(uint8 Command, uint8 Arg8)
    const bool skip = (bool)(Arg8 & 0x80);
  
    if(!skip)
@@ -3720,7 +3805,7 @@ index aa8f725..542b9bd 100644
   else if(Command == COMMAND_RESET_LINE_TARGET)
   {
    const bool PAL = Arg8 & 0x1;
-@@ -452,32 +463,16 @@ static INLINE bool DoCommand(uint8 Command, uint8 Arg8)
+@@ -452,32 +464,16 @@ static INLINE bool DoCommand(uint8 Command, uint8 Arg8)
    Status[1] = field << 7;
    RenderCommon_ResetLineTarget(PAL, ilaceon, field);
   }
@@ -3757,7 +3842,15 @@ index aa8f725..542b9bd 100644
    uint8 Command;
    uint8 Arg8;
  
-@@ -498,14 +493,19 @@ static MDFN_HOT int RThreadEntry(void* data)
+@@ -490,6 +486,7 @@ static MDFN_HOT int RThreadEntry(void* data)
+     Arg8 = e->Arg8;
+     //
+     ReadPos = (ReadPos + 1) % ITC.WQ.size();
++    if(!(ReadPos % LOG_STEP)) LogRead(e - &ITC.WQ[0]);        // not this one: it is yet to be done
+    }
+    //
+    if(Command < COMMAND_BASE)
+@@ -498,14 +495,19 @@ static MDFN_HOT int RThreadEntry(void* data)
     }
     else
     {
@@ -3780,7 +3873,7 @@ index aa8f725..542b9bd 100644
  void MTIF_Init(const uint64 affinity)
  {
   RenderCommon_Init();
-@@ -516,36 +516,10 @@ void MTIF_Init(const uint64 affinity)
+@@ -516,36 +518,10 @@ void MTIF_Init(const uint64 affinity)
   ITC.ReadPos = 0;
   ITC.TMP_WritePos = 0;
   ITC.TMP_ReadPos = 0;
@@ -3818,7 +3911,7 @@ index aa8f725..542b9bd 100644
  
  
 diff --git a/mednafen/snes_faust/ppu_mtrender.h b/mednafen/snes_faust/ppu_mtrender.h
-index dd27e2f..80189df 100644
+index dd27e2f..900e326 100644
 --- a/mednafen/snes_faust/ppu_mtrender.h
 +++ b/mednafen/snes_faust/ppu_mtrender.h
 @@ -1,5 +1,4 @@
@@ -3896,7 +3989,7 @@ index dd27e2f..80189df 100644
   uint8 padding1[64];
   size_t WritePos;
   size_t ReadPos;
-@@ -203,33 +177,18 @@ struct ITC_S
+@@ -203,33 +177,20 @@ struct ITC_S
   std::atomic_int_least32_t TMP_WritePos;
   std::atomic_int_least32_t TMP_ReadPos;
  
@@ -3930,6 +4023,8 @@ index dd27e2f..80189df 100644
 +void MTIF_Settle(void);
 +enum { WAKE_LINES = 64 };       // the drawer is woken with so many lines to draw
 +void MTIF_Go(void);
++void MTIF_Room(size_t next);
++enum { LOG_STEP = 1024 };       // the drawer tells how far it is every so many writes
 +bool MTIF_Beside(void);
 +void MTIF_Forget(void);
 +void MTIF_Picture(uint16* pic);
@@ -3938,7 +4033,7 @@ index dd27e2f..80189df 100644
  
  static MDFN_HOT void WWQ(uint8 Command, uint8 Arg8 = 0)
  {
-@@ -239,20 +198,10 @@ static MDFN_HOT void WWQ(uint8 Command, uint8 Arg8 = 0)
+@@ -239,20 +200,10 @@ static MDFN_HOT void WWQ(uint8 Command, uint8 Arg8 = 0)
   e->Arg8 = Arg8;
   //
   size_t nwp = (ITC.WritePos + 1) % ITC.WQ.size();
@@ -3956,11 +4051,11 @@ index dd27e2f..80189df 100644
    SNES_DBG("[PPUMT] fifo full\n");
 -  // FIXME, more efficient solution
 -  Wakeup(true);
-+  MTIF_Settle();
++  MTIF_Room(nwp);
   }
   //
   ITC.WritePos = nwp;
-@@ -267,29 +216,14 @@ static INLINE void MTIF_ResetLineTarget(bool PAL, bool ilaceon, bool field)
+@@ -267,29 +218,14 @@ static INLINE void MTIF_ResetLineTarget(bool PAL, bool ilaceon, bool field)
  static INLINE void MTIF_EnterVBlank(bool PAL, const bool skip)
  {
   WWQ(COMMAND_ENTER_VBLANK, PAL | (skip << 7));
@@ -5316,7 +5411,7 @@ index 4776917..b83c873 100644
  
  namespace MDFN_IEN_SNES_FAUST
 diff --git a/mednafen/snes_faust/spc700.inc b/mednafen/snes_faust/spc700.inc
-index f30853b..c0ca95e 100644
+index f30853b..bb7bf35 100644
 --- a/mednafen/snes_faust/spc700.inc
 +++ b/mednafen/snes_faust/spc700.inc
 @@ -37,6 +37,9 @@ class SPC700 final
@@ -5497,7 +5592,7 @@ index f30853b..c0ca95e 100644
  
   void Op_ADDW(uint16* dest, const uint16 src);
   void Op_CMPW(uint16* dest, const uint16 src);
-@@ -283,106 +359,197 @@ class SPC700 final
+@@ -283,106 +359,198 @@ class SPC700 final
  #endif
  };
  
@@ -5507,7 +5602,7 @@ index f30853b..c0ca95e 100644
 +static uint32 Doings;	// what a waiting loop could see a change by
 +static uint8 Polled;	// the timers read empty since the last branch back
 +static uint32 TimersEmptyFor(uint32 now, unsigned which);
-+static uint8 Twice[256];
++alignas(4) static uint8 Twice[256];
 +static uint32 Given;
 +static uint8 SPC_ReadIO(uint16 A, uint32 now);
 +static void SPC_Write(uint16 A, uint8 V, uint32 now);
@@ -5596,8 +5691,9 @@ index f30853b..c0ca95e 100644
 + {
 +  if(first)
 +  {
-+   while(first > 1 && last - first < 8 && !Twice[first - 1]) first--;
-+   while(last < 255 && last - first < 16 && !Twice[last + 1]) last++;
++   // To the next page that is not plain, four at a time where they are
++   while(first > 1 && !Twice[first - 1]) first -= !(first & 3) && !*(const uint32*)&Twice[first - 4] && first > 4 ? 4 : 1;
++   while(last < 255 && !Twice[last + 1]) last += (last & 3) == 3 && !*(const uint32*)&Twice[last + 1] ? 4 : 1;
 +  }
 +  from = &APURAM[first << 8];
 +  size = first ? ((last - first + 1) << 8) - 2 : 0xEE;
@@ -5730,7 +5826,7 @@ index f30853b..c0ca95e 100644
  
   d += index;
   IO();
-@@ -390,7 +557,7 @@ INLINE uint8 SPC700::GetEAD_DirIdx(const uint8 index)
+@@ -390,7 +558,7 @@ INLINE uint8 SPC700::GetEAD_DirIdx(const uint8 index)
   return d;
  }
  
@@ -5739,7 +5835,7 @@ index f30853b..c0ca95e 100644
  {
   uint8 ead = GetEAD_Dir();
   uint16 ea;
-@@ -405,7 +572,7 @@ INLINE uint16 SPC700::GetEA_IndirIdx(void)
+@@ -405,7 +573,7 @@ INLINE uint16 SPC700::GetEA_IndirIdx(void)
   return ea;
  }
  
@@ -5748,7 +5844,7 @@ index f30853b..c0ca95e 100644
  {
   uint8 ead = GetEAD_Dir();
   uint16 ea;
-@@ -421,20 +588,18 @@ INLINE uint16 SPC700::GetEA_IdxIndir(void)
+@@ -421,20 +589,18 @@ INLINE uint16 SPC700::GetEA_IdxIndir(void)
  }
  
  
@@ -5771,7 +5867,7 @@ index f30853b..c0ca95e 100644
  {
   uint16 ea = GetEA_Abs();
  
-@@ -447,12 +612,12 @@ INLINE uint16 SPC700::GetEA_AbsIdx(uint8 index)
+@@ -447,12 +613,12 @@ INLINE uint16 SPC700::GetEA_AbsIdx(uint8 index)
  //
  //
  //
@@ -5788,7 +5884,7 @@ index f30853b..c0ca95e 100644
   PSW |= ((~(*dest ^ src) & (*dest ^ tmp)) >> 1) & V_FLAG;
   PSW |= (((*dest ^ src) ^ tmp) >> 1) & H_FLAG;
  
-@@ -460,31 +625,30 @@ INLINE void SPC700::Op_ADC(uint8* dest, const uint8 src)
+@@ -460,31 +626,30 @@ INLINE void SPC700::Op_ADC(uint8* dest, const uint8 src)
   SetZN(*dest);
  }
  
@@ -5825,7 +5921,7 @@ index f30853b..c0ca95e 100644
  {
   *dest = src;
  
-@@ -492,19 +656,19 @@ INLINE void SPC700::Op_MOV(uint8* dest, const uint8 src)
+@@ -492,19 +657,19 @@ INLINE void SPC700::Op_MOV(uint8* dest, const uint8 src)
    SetZN(*dest);
  }
  
@@ -5850,7 +5946,7 @@ index f30853b..c0ca95e 100644
   PSW |= (((*dest ^ src) & (*dest ^ tmp)) >> 1) & V_FLAG;
   PSW |= (~((*dest ^ src) ^ tmp) >> 1) & H_FLAG;
  
-@@ -514,7 +678,7 @@ INLINE void SPC700::Op_SBC(uint8* dest, const uint8 src)
+@@ -514,7 +679,7 @@ INLINE void SPC700::Op_SBC(uint8* dest, const uint8 src)
  
  //
  //
@@ -5859,7 +5955,7 @@ index f30853b..c0ca95e 100644
  {
   IO();
  
-@@ -523,13 +687,13 @@ INLINE void SPC700::Instr_Indir_Indir(gen_op op)
+@@ -523,13 +688,13 @@ INLINE void SPC700::Instr_Indir_Indir(gen_op op)
  
   (this->*op)(&tmp, src);
  
@@ -5875,7 +5971,7 @@ index f30853b..c0ca95e 100644
  {
   IO();
  
-@@ -540,7 +704,7 @@ INLINE void SPC700::Instr_A_IndirPI(gen_op op)
+@@ -540,7 +705,7 @@ INLINE void SPC700::Instr_A_IndirPI(gen_op op)
   X++;
  }
  
@@ -5884,7 +5980,7 @@ index f30853b..c0ca95e 100644
  {
   // No RMW.
   uint8 tmp;
-@@ -553,7 +717,7 @@ INLINE void SPC700::Instr_IndirPI_A(gen_op op)
+@@ -553,7 +718,7 @@ INLINE void SPC700::Instr_IndirPI_A(gen_op op)
   X++;
  }
  
@@ -5893,7 +5989,7 @@ index f30853b..c0ca95e 100644
  {
   IO();
  
-@@ -561,7 +725,7 @@ INLINE void SPC700::Instr_A_Indir(gen_op op)
+@@ -561,7 +726,7 @@ INLINE void SPC700::Instr_A_Indir(gen_op op)
   (this->*op)(&A, src);
  }
  
@@ -5902,7 +5998,7 @@ index f30853b..c0ca95e 100644
  {
   IO();
  
-@@ -572,7 +736,7 @@ INLINE void SPC700::Instr_Indir_A(gen_op op)
+@@ -572,7 +737,7 @@ INLINE void SPC700::Instr_Indir_A(gen_op op)
  //
  //
  
@@ -5911,7 +6007,7 @@ index f30853b..c0ca95e 100644
  {
   const uint16 ea = GetEA_IndirIdx();
   uint8 tmp;
-@@ -582,7 +746,7 @@ INLINE void SPC700::Instr_IndirIdx_A(gen_op op)
+@@ -582,7 +747,7 @@ INLINE void SPC700::Instr_IndirIdx_A(gen_op op)
   WriteMem(ea, tmp);
  }
  
@@ -5920,7 +6016,7 @@ index f30853b..c0ca95e 100644
  {
   const uint16 ea = GetEA_IdxIndir();
   uint8 tmp;
-@@ -592,7 +756,7 @@ INLINE void SPC700::Instr_IdxIndir_A(gen_op op)
+@@ -592,7 +757,7 @@ INLINE void SPC700::Instr_IdxIndir_A(gen_op op)
   WriteMem(ea, tmp);
  }
  
@@ -5929,7 +6025,7 @@ index f30853b..c0ca95e 100644
  {
   const uint16 ea = GetEA_IndirIdx();
   const uint8 src = ReadMem(ea);
-@@ -600,7 +764,7 @@ INLINE void SPC700::Instr_A_IndirIdx(gen_op op)
+@@ -600,7 +765,7 @@ INLINE void SPC700::Instr_A_IndirIdx(gen_op op)
   (this->*op)(&A, src);
  }
  
@@ -5938,7 +6034,7 @@ index f30853b..c0ca95e 100644
  {
   const uint16 ea = GetEA_IdxIndir();
   const uint8 src = ReadMem(ea);
-@@ -608,7 +772,7 @@ INLINE void SPC700::Instr_A_IdxIndir(gen_op op)
+@@ -608,7 +773,7 @@ INLINE void SPC700::Instr_A_IdxIndir(gen_op op)
   (this->*op)(&A, src);
  }
  
@@ -5947,7 +6043,7 @@ index f30853b..c0ca95e 100644
  {
   const uint16 ea = GetEA_Abs();
   const uint8 src = ReadMem(ea);
-@@ -616,7 +780,7 @@ INLINE void SPC700::Instr_Reg_Abs(uint8* dest, gen_op op)
+@@ -616,7 +781,7 @@ INLINE void SPC700::Instr_Reg_Abs(uint8* dest, gen_op op)
   (this->*op)(dest, src);
  }
  
@@ -5956,7 +6052,7 @@ index f30853b..c0ca95e 100644
  {
   const uint16 ea = GetEA_AbsIdx(index);
   const uint8 src = ReadMem(ea);
-@@ -624,21 +788,20 @@ INLINE void SPC700::Instr_Reg_AbsIdx(uint8* dest, const uint8 index, gen_op op)
+@@ -624,21 +789,20 @@ INLINE void SPC700::Instr_Reg_AbsIdx(uint8* dest, const uint8 index, gen_op op)
   (this->*op)(dest, src);
  }
  
@@ -5981,7 +6077,7 @@ index f30853b..c0ca95e 100644
  {
   const uint8 ead = GetEAD_Dir();
   const uint8 src = ReadDP(ead);
-@@ -646,7 +809,7 @@ INLINE void SPC700::Instr_Reg_Dir(uint8* dest, gen_op op)
+@@ -646,7 +810,7 @@ INLINE void SPC700::Instr_Reg_Dir(uint8* dest, gen_op op)
   (this->*op)(dest, src);
  }
  
@@ -5990,7 +6086,7 @@ index f30853b..c0ca95e 100644
  {
   const uint8 ead = GetEAD_DirIdx(index);
   const uint8 src = ReadDP(ead);
-@@ -664,12 +827,12 @@ INLINE void SPC700::Instr_Reg_DirIdx(uint8* dest, const uint8 index, gen_op op)
+@@ -664,12 +828,12 @@ INLINE void SPC700::Instr_Reg_DirIdx(uint8* dest, const uint8 index, gen_op op)
  					\
   ead = GetEAD_Dir();			\
  					\
@@ -6005,7 +6101,7 @@ index f30853b..c0ca95e 100644
   {					\
    if(MDFN_UNLIKELY(cycle_counter < 1))			\
    {							\
-@@ -679,18 +842,19 @@ INLINE void SPC700::Instr_Reg_DirIdx(uint8* dest, const uint8 index, gen_op op)
+@@ -679,18 +843,19 @@ INLINE void SPC700::Instr_Reg_DirIdx(uint8* dest, const uint8 index, gen_op op)
      /*printf("UTA: YAS %02x %02x\n", ead, tmp);*/	\
      opcode_saver = (ead << 8) | (tmp << 0);		\
      Halted = 2;						\
@@ -6027,7 +6123,7 @@ index f30853b..c0ca95e 100644
  {
   const uint8 ead = GetEAD_DirIdx(index);
   uint8 tmp;
-@@ -700,10 +864,9 @@ INLINE void SPC700::Instr_DirIdx_Reg(const uint8 index, const uint8 src, gen_op
+@@ -700,10 +865,9 @@ INLINE void SPC700::Instr_DirIdx_Reg(const uint8 index, const uint8 src, gen_op
   WriteDP(ead, tmp);
  }
  
@@ -6039,7 +6135,7 @@ index f30853b..c0ca95e 100644
  
   const uint8 ead = GetEAD_Dir();
   uint8 tmp;
-@@ -711,13 +874,13 @@ INLINE void SPC700::Instr_Dir_Imm(gen_op op)
+@@ -711,13 +875,13 @@ INLINE void SPC700::Instr_Dir_Imm(gen_op op)
   tmp = ReadDP(ead);
   (this->*op)(&tmp, src);
  
@@ -6055,7 +6151,7 @@ index f30853b..c0ca95e 100644
  {
   uint8 ead = GetEAD_Dir();
   uint8 tmp;
-@@ -727,7 +890,7 @@ INLINE void SPC700::Instr_Dir_Reg(const uint8 src, gen_op op)
+@@ -727,7 +891,7 @@ INLINE void SPC700::Instr_Dir_Reg(const uint8 src, gen_op op)
   WriteDP(ead, tmp);
  }
  
@@ -6064,7 +6160,7 @@ index f30853b..c0ca95e 100644
  {
   uint16 ea = GetEA_AbsIdx(index);
   uint8 tmp;
-@@ -737,7 +900,7 @@ INLINE void SPC700::Instr_AbsIdx_A(const uint8 index, gen_op op)
+@@ -737,7 +901,7 @@ INLINE void SPC700::Instr_AbsIdx_A(const uint8 index, gen_op op)
   WriteMem(ea, tmp);
  }
  
@@ -6073,7 +6169,7 @@ index f30853b..c0ca95e 100644
  {
   uint16 ea = GetEA_Abs();
   uint8 tmp;
-@@ -749,58 +912,54 @@ INLINE void SPC700::Instr_Abs_Reg(const uint8 src, gen_op op)
+@@ -749,58 +913,54 @@ INLINE void SPC700::Instr_Abs_Reg(const uint8 src, gen_op op)
  //
  //
  //
@@ -6144,7 +6240,7 @@ index f30853b..c0ca95e 100644
  {
   *arg += 1;
  
-@@ -809,24 +968,24 @@ INLINE void SPC700::Op_INC(uint8* arg)
+@@ -809,24 +969,24 @@ INLINE void SPC700::Op_INC(uint8* arg)
  
  
  template<unsigned wb>
@@ -6173,7 +6269,7 @@ index f30853b..c0ca95e 100644
  {
   SetZN(A - *arg);
   *arg |= A;
-@@ -834,13 +993,13 @@ INLINE void SPC700::Op_TSET1(uint8* arg)
+@@ -834,13 +994,13 @@ INLINE void SPC700::Op_TSET1(uint8* arg)
  
  
  
@@ -6189,7 +6285,7 @@ index f30853b..c0ca95e 100644
  {
   uint8 ead = GetEAD_Dir();
   uint8 tmp;
-@@ -850,7 +1009,7 @@ INLINE void SPC700::Instr_Dir(gen_sarg_op op)
+@@ -850,7 +1010,7 @@ INLINE void SPC700::Instr_Dir(gen_sarg_op op)
   WriteDP(ead, tmp);
  }
  
@@ -6198,7 +6294,7 @@ index f30853b..c0ca95e 100644
  {
   uint8 ead = GetEAD_DirIdx(X);
   uint8 tmp;
-@@ -861,7 +1020,7 @@ INLINE void SPC700::Instr_DirIdx(gen_sarg_op op)
+@@ -861,7 +1021,7 @@ INLINE void SPC700::Instr_DirIdx(gen_sarg_op op)
  }
  
  template<bool dummy_read>
@@ -6207,7 +6303,7 @@ index f30853b..c0ca95e 100644
  {
   uint16 ea = GetEA_Abs();
   uint8 tmp;
-@@ -878,36 +1037,33 @@ INLINE void SPC700::Instr_Abs(gen_sarg_op op)
+@@ -878,36 +1038,33 @@ INLINE void SPC700::Instr_Abs(gen_sarg_op op)
  //
  //
  
@@ -6253,7 +6349,7 @@ index f30853b..c0ca95e 100644
  
   *wb = ea >> 13;
   ea &= 0x1FFF;
-@@ -916,7 +1072,7 @@ INLINE uint16 SPC700::GetEA_MB(unsigned* wb)
+@@ -916,7 +1073,7 @@ INLINE uint16 SPC700::GetEA_MB(unsigned* wb)
  }
  
  template<bool bwn, bool dummy_io>
@@ -6262,7 +6358,7 @@ index f30853b..c0ca95e 100644
  {
   unsigned wb;
   const uint16 ea = GetEA_MB(&wb);
-@@ -931,21 +1087,21 @@ INLINE void SPC700::Instr_C_MB(mb_op op)
+@@ -931,21 +1088,21 @@ INLINE void SPC700::Instr_C_MB(mb_op op)
    IO();
  }
  
@@ -6287,7 +6383,7 @@ index f30853b..c0ca95e 100644
  {
   unsigned wb;
   const uint16 ea = GetEA_MB(&wb);
-@@ -959,12 +1115,12 @@ INLINE void SPC700::Instr_MB_NOT1(void)
+@@ -959,12 +1116,12 @@ INLINE void SPC700::Instr_MB_NOT1(void)
  //
  //
  
@@ -6303,7 +6399,7 @@ index f30853b..c0ca95e 100644
   PSW |= ((~(*dest ^ src) & (*dest ^ tmp)) >> 9) & V_FLAG;
   PSW |= (((*dest ^ src) ^ tmp) >> 9) & H_FLAG;
  
-@@ -972,28 +1128,27 @@ INLINE void SPC700::Op_ADDW(uint16* dest, const uint16 src)
+@@ -972,28 +1129,27 @@ INLINE void SPC700::Op_ADDW(uint16* dest, const uint16 src)
   SetZN16(*dest);
  }
  
@@ -6338,7 +6434,7 @@ index f30853b..c0ca95e 100644
   PSW |= (((*dest ^ src) & (*dest ^ tmp)) >> 9) & V_FLAG;
   PSW |= (~((*dest ^ src) ^ tmp) >> 9) & H_FLAG;
  
-@@ -1001,7 +1156,7 @@ INLINE void SPC700::Op_SUBW(uint16* dest, const uint16 src)
+@@ -1001,7 +1157,7 @@ INLINE void SPC700::Op_SUBW(uint16* dest, const uint16 src)
   SetZN16(*dest);
  }
  
@@ -6347,7 +6443,7 @@ index f30853b..c0ca95e 100644
  {
   uint8 ead = GetEAD_Dir();
   uint16 src;
-@@ -1010,7 +1165,7 @@ INLINE void SPC700::Instr_YA_Dir(word_op op)
+@@ -1010,7 +1166,7 @@ INLINE void SPC700::Instr_YA_Dir(word_op op)
   src = ReadDP(ead);
   ead++;
  
@@ -6356,7 +6452,7 @@ index f30853b..c0ca95e 100644
    IO();
  
   src |= ReadDP(ead) << 8;
-@@ -1018,14 +1173,14 @@ INLINE void SPC700::Instr_YA_Dir(word_op op)
+@@ -1018,14 +1174,14 @@ INLINE void SPC700::Instr_YA_Dir(word_op op)
   ya = (Y << 8) | A;
   (this->*op)(&ya, src);
  
@@ -6373,7 +6469,7 @@ index f30853b..c0ca95e 100644
  {
   uint8 ead = GetEAD_Dir();
  
-@@ -1036,7 +1191,7 @@ INLINE void SPC700::Instr_Dir_YA_MOVW(void)
+@@ -1036,7 +1192,7 @@ INLINE void SPC700::Instr_Dir_YA_MOVW(void)
  }
  
  template<int delta>
@@ -6382,7 +6478,7 @@ index f30853b..c0ca95e 100644
  {
   uint8 ead = GetEAD_Dir();
   uint16 tmp;
-@@ -1055,14 +1210,13 @@ INLINE void SPC700::Instr_DECWINCW(void)
+@@ -1055,14 +1211,13 @@ INLINE void SPC700::Instr_DECWINCW(void)
  //
  //
  
@@ -6398,7 +6494,7 @@ index f30853b..c0ca95e 100644
  
   IO();
  
-@@ -1071,18 +1225,17 @@ INLINE void SPC700::Instr_DirIdx_Rel_CBNE(void)
+@@ -1071,18 +1226,17 @@ INLINE void SPC700::Instr_DirIdx_Rel_CBNE(void)
    IO();
    IO();
  
@@ -6419,7 +6515,7 @@ index f30853b..c0ca95e 100644
  
   IO();
  
-@@ -1091,16 +1244,15 @@ INLINE void SPC700::Instr_Dir_Rel_CBNE(void)
+@@ -1091,16 +1245,15 @@ INLINE void SPC700::Instr_Dir_Rel_CBNE(void)
    IO();
    IO();
  
@@ -6438,7 +6534,7 @@ index f30853b..c0ca95e 100644
  
   IO();
   IO();
-@@ -1112,11 +1264,11 @@ INLINE void SPC700::Instr_Y_Rel_DBNZ(void)
+@@ -1112,11 +1265,11 @@ INLINE void SPC700::Instr_Y_Rel_DBNZ(void)
    IO();
    IO();
  
@@ -6452,7 +6548,7 @@ index f30853b..c0ca95e 100644
  {
   const uint8 ead = GetEAD_Dir();
   uint8 tmp;
-@@ -1127,50 +1279,46 @@ INLINE void SPC700::Instr_Dir_Rel_DBNZ(void)
+@@ -1127,50 +1280,46 @@ INLINE void SPC700::Instr_Dir_Rel_DBNZ(void)
   WriteDP(ead, tmp);
  
   r = ReadAtPC();
@@ -6507,7 +6603,7 @@ index f30853b..c0ca95e 100644
  
   IO();
  
-@@ -1179,134 +1327,132 @@ INLINE void SPC700::Instr_BBx(void)
+@@ -1179,134 +1328,132 @@ INLINE void SPC700::Instr_BBx(void)
    IO();
    IO();
  
@@ -6681,7 +6777,7 @@ index f30853b..c0ca95e 100644
  {
   IO();
   Push(*reg);
-@@ -1316,7 +1462,7 @@ INLINE void SPC700::Instr_Push(const uint8* reg)
+@@ -1316,7 +1463,7 @@ INLINE void SPC700::Instr_Push(const uint8* reg)
  //
  //
  //
@@ -6690,7 +6786,7 @@ index f30853b..c0ca95e 100644
  {
   A = (A >> 4) | (A << 4);
   SetZN(A);
-@@ -1327,12 +1473,12 @@ INLINE void SPC700::Instr_XCN(void)
+@@ -1327,12 +1474,12 @@ INLINE void SPC700::Instr_XCN(void)
   IO();
  }
  
@@ -6706,7 +6802,7 @@ index f30853b..c0ca95e 100644
   }
  
   if((A & 0x0F) > 0x09 || (PSW & H_FLAG))
-@@ -1344,12 +1490,12 @@ INLINE void SPC700::Instr_DAA(void)
+@@ -1344,12 +1491,12 @@ INLINE void SPC700::Instr_DAA(void)
   IO();
  }
  
@@ -6722,7 +6818,7 @@ index f30853b..c0ca95e 100644
   }
  
   if((A & 0x0F) > 0x09 || !(PSW & H_FLAG))
-@@ -1361,7 +1507,7 @@ INLINE void SPC700::Instr_DAS(void)
+@@ -1361,7 +1508,7 @@ INLINE void SPC700::Instr_DAS(void)
   IO();
  }
  
@@ -6731,7 +6827,7 @@ index f30853b..c0ca95e 100644
  {
   // A = YA / X, Y = YA % X
   unsigned divisor_adj = X << 24;
-@@ -1392,7 +1538,7 @@ INLINE void SPC700::Instr_DIV(void)
+@@ -1392,7 +1539,7 @@ INLINE void SPC700::Instr_DIV(void)
    IO();
  }
  
@@ -6740,7 +6836,7 @@ index f30853b..c0ca95e 100644
  {
   uint16 result = Y * A;
  
-@@ -1405,53 +1551,59 @@ INLINE void SPC700::Instr_MUL(void)
+@@ -1405,53 +1552,59 @@ INLINE void SPC700::Instr_MUL(void)
    IO();
  }
  
@@ -6811,16 +6907,16 @@ index f30853b..c0ca95e 100644
  {
   IO();
   PSW &= ~I_FLAG;
-@@ -1480,7 +1632,7 @@ static const uint8 CycleCheckTable[256] =
+@@ -1480,7 +1633,7 @@ static const uint8 CycleCheckTable[256] =
  };
  #endif
  
 -static const uint8 CycleHackyTable_Init[256] =
-+static const uint8 CycleHackyTable[256] =
++static constexpr uint8 CycleHackyTable[256] =
  {
   0x01, 0x01, 0x03, 0x04, 0x02, 0x03, 0x02, 0x05,  0x01, 0x05, 0x04, 0x03, 0x04, 0x01, 0x05, 0x01, 
   0x01, 0x01, 0x03, 0x04, 0x03, 0x04, 0x04, 0x05,  0x04, 0x04, 0x05, 0x04, 0x01, 0x01, 0x03, 0x01, 
-@@ -1500,46 +1652,329 @@ static const uint8 CycleHackyTable_Init[256] =
+@@ -1500,46 +1653,331 @@ static const uint8 CycleHackyTable_Init[256] =
   0x01, 0x01, 0x03, 0x04, 0x02, 0x03, 0x02, 0x05,  0x01, 0x03, 0x04, 0x02, 0x03, 0x01, 0x01, 0x01, 
   0x01, 0x01, 0x03, 0x04, 0x03, 0x04, 0x04, 0x05,  0x02, 0x03, 0x02, 0x03, 0x01, 0x01, 0x01, 0x01,
  };
@@ -7122,11 +7218,13 @@ index f30853b..c0ca95e 100644
 + return Turn::One<opcode>(s, left, at);
 +}
 +
-+typedef Turn::Out (*SpcFunc)(SPC700* s, int32 left, const uint8* at);
-+#define OP4(o) SpcDo<(o)>, SpcDo<(o) + 1>, SpcDo<(o) + 2>, SpcDo<(o) + 3>
++// Each instruction, and the cycles there must be left for it.
++struct SpcOp { Turn::Out (*run)(SPC700* s, int32 left, const uint8* at); int32 cycles; };
++#define OP4(o) { SpcDo<(o)>, CycleHackyTable[o] }, { SpcDo<(o) + 1>, CycleHackyTable[(o) + 1] }, \
++	{ SpcDo<(o) + 2>, CycleHackyTable[(o) + 2] }, { SpcDo<(o) + 3>, CycleHackyTable[(o) + 3] }
 +#define OP16(o) OP4(o), OP4((o) + 4), OP4((o) + 8), OP4((o) + 12)
 +#define OP64(o) OP16(o), OP16((o) + 16), OP16((o) + 32), OP16((o) + 48)
-+static const SpcFunc SpcTable[256] = { OP64(0), OP64(64), OP64(128), OP64(192) };
++static const SpcOp SpcTable[256] = { OP64(0), OP64(64), OP64(128), OP64(192) };
 +#undef OP64
 +#undef OP16
 +#undef OP4
@@ -7184,7 +7282,7 @@ index f30853b..c0ca95e 100644
   }
  
   if(MDFN_UNLIKELY(opcode_saver >= 0))
-@@ -1547,352 +1982,76 @@ INLINE void SPC700::RunReal(void)
+@@ -1547,352 +1985,77 @@ INLINE void SPC700::RunReal(void)
    opcode = opcode_saver;
    opcode_saver = -1;
    goto SkipOpcode;
@@ -7230,7 +7328,8 @@ index f30853b..c0ca95e 100644
  
    SkipOpcode:;
 -  if(MDFN_UNLIKELY(cycle_counter < CycleHackyTable[opcode]))
-+  if(MDFN_UNLIKELY(left < CycleHackyTable[opcode]))
++  const SpcOp& op = SpcTable[opcode];
++  if(MDFN_UNLIKELY(left < op.cycles))
    {
     opcode_saver = opcode;
     break;
@@ -7532,7 +7631,7 @@ index f30853b..c0ca95e 100644
 -	 );
 -  }
 -#endif
-+  const Turn::Out out = SpcTable[opcode](this, left, code);
++  const Turn::Out out = op.run(this, left, code);
 +  left = out.left;
 +  code = out.at;
   }
@@ -7577,7 +7676,7 @@ index f30853b..c0ca95e 100644
   SFORMAT StateRegs[] =
   {
    SFVAR(PC),
-@@ -1913,6 +2072,10 @@ void SPC700::StateAction(StateMem* sm, const unsigned load, const bool data_only
+@@ -1913,6 +2076,10 @@ void SPC700::StateAction(StateMem* sm, const unsigned load, const bool data_only
  
   if(load)
   {

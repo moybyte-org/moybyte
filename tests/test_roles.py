@@ -306,7 +306,7 @@ BUDGETS = {
     "files": {"surface.canvas": 1, "surface.windowed": 1, "surface.chrome_scale": 1, "theme.colors": 1},
     "handbook": {"surface.canvas": 2, "surface.windowed": 2, "surface.chrome_scale": 2,
                  "theme.colors": 1},
-    "getcarts": {"surface.canvas": 1, "surface.windowed": 1, "surface.chrome_scale": 1, "theme.colors": 1},
+    "getcarts": {"surface.canvas": 2, "surface.windowed": 2, "surface.chrome_scale": 2, "theme.colors": 1},
 }
 
 

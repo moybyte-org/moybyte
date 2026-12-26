@@ -27,9 +27,11 @@ What a system must show, in order:
               seconds
   torn        a write a power cut left half done is not the save: the one
               before it is
-  refused     storage that takes no write is said on the screen, and the
-              save is kept once it takes one again (the folder is made
-              read-only, and writable again 200 frames in)
+  refused     storage that takes no write is said on the screen, for as
+              long as ever once a pause card that opened over it closes,
+              and the save is kept once it takes one again (the folder is
+              made read-only, and writable again 200 frames in);
+              a game left while it takes none ends in a notification
 and the Game Boy besides, on save_roms.py's MBC3:
   clock       the cartridge's clock is kept after its RAM and goes on from
               there, by the console's clock too in a native module
@@ -64,6 +66,7 @@ FRESH = {"gb": 0xFF, "nes": 0x00, "sfc": 0x00, "sms": 0x00, "gba": 0xFF, "md": 0
 AT = {"iso": save_roms.CARD_SECTOR * 128}
 LEAVES = ("Quit", "Choose another game", "another cart")
 NOTICE_ROWS = (226, 240)
+PAUSED = 400            # draws: a notice stands for 300 (port/moy_rg_save.c)
 
 
 def session(args):
@@ -109,18 +112,34 @@ def session(args):
         sys.exit("the library did not open the ROM")
     for _ in range(8):
         frame([])
-    said = 0
+
+    def notice():
+        c = ws.run.canvas
+        row = bytes(c._buf)[2 * c.w * NOTICE_ROWS[0]:2 * c.w * NOTICE_ROWS[1]]
+        return row[:2 * c.w] == bytes(2 * c.w) and any(row)
+
+    said, paused = 0, -1
     for n in range(args.frames):
         if args.allow and n == args.allow:
             os.chmod(os.path.join(args.root, "apps", "retro_go"), 0o755)
+        if args.pause and paused < 0 and notice():
+            # The pause card over the notice, for longer than one stands
+            drv.system_key()
+            for _ in range(PAUSED):
+                frame([])
+            if not ws.pause.open or not notice():
+                sys.exit("under the pause card: open %r, said %r" % (ws.pause.open, notice()))
+            if args.png:
+                from run_host import png
+                png(ws.sys_canvas, args.png)
+            ws.pause.close()
+            paused = said
         frame(presses.get(n, []))
         if n >= args.frames - 60:
             time.sleep(1.0 / 60.0)      # the module's writer polls by the wall's clock
-        c = ws.run.canvas
-        row = bytes(c._buf)[2 * c.w * NOTICE_ROWS[0]:2 * c.w * NOTICE_ROWS[1]]
-        said += row[:2 * c.w] == bytes(2 * c.w) and any(row)
-    print("SAID %d" % said)
-    if args.png:
+        said += notice()
+    print("SAID %d" % (said - max(paused, 0)))
+    if args.png and not args.pause:
         from run_host import png
         png(ws.run.canvas, args.png)
     sys.stdout.flush()
@@ -179,9 +198,13 @@ def leave(args, ws, drv, frame, title):
     else:
         sys.exit("%s did not end at the library" % args.end)
     ws.open = opens
-    print("LEFT " + seen[0])
+    print("LEFT " + (seen[0] if seen else ""))
     for _ in range(10):
         frame([])
+    print("TOLD %d" % (ws.run.canvas.pix(318, 226) == 8))      # library.c's `said`
+    if args.png:
+        from run_host import png
+        png(ws.sys_canvas, args.png)
     for n in range(300):
         if (ws.cart or {}).get("opened"):
             break
@@ -226,9 +249,10 @@ class Console:
         with open(full, "wb") as f:
             f.write(data)
 
-    def run(self, frames, end, press=(), allow=0):
+    def run(self, frames, end, press=(), allow=0, pause=False):
         cmd = [sys.executable, os.path.abspath(__file__), "--session", self.tmp,
                "--frames", str(frames), "--end", end, "--allow", str(allow)]
+        cmd += ["--pause"] if pause else []
         for p in press:
             cmd += ["--press", p]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
@@ -236,6 +260,8 @@ class Console:
             sys.exit("the run failed:\n%s\n%s" % (r.stdout[-2000:], r.stderr[-4000:]))
         left = [line for line in r.stdout.splitlines() if line.startswith("LEFT ")]
         self.left = bytes.fromhex(left[-1].split()[1]) if left else None
+        told = [line for line in r.stdout.splitlines() if line.startswith("TOLD ")]
+        self.told = int(told[-1][5:]) if told else None
         said = [line for line in r.stdout.splitlines() if line.startswith("SAID ")]
         return int(said[-1].split()[1])
 
@@ -290,6 +316,7 @@ def check(system, wasm, keep):
             con.run(170, way, ["150:%s:4" % a])
             count += 2
             expect("left by %s" % way, con.left[at], counted(count))
+            expect("...with nothing to tell", con.told, 0)
             count += 1                      # it counts as it boots
             expect("...and opened again", only()[0], counted(count))
 
@@ -316,7 +343,17 @@ def check(system, wasm, keep):
         expect("torn: the half is gone", sorted(files), sorted(set(files) - {first + "~part"}))
         expect("torn", files[first][at], counted(count + 3))
 
+        # The save's file alone cannot be written: a folder is where it is staged.
+        part = os.path.join(con.saves, first + "~part")
+        os.makedirs(os.path.join(part, "x"))
+        for way in LEAVES[1:2] if wasm else LEAVES:     # a wasm module hears of no other end
+            con.run(40, way)
+            expect("lost by %s: the library says so" % way, con.told, 1)
+        shutil.rmtree(part)
+
         os.chmod(con.saves, 0o555)
+        said = con.run(500, "kill", pause=True)
+        expect("refused: said on after the pause card", said > 250, True)
         said = con.run(900, "kill", allow=200)
         expect("refused: said", said > 0, True)
         expect("refused: kept once storage takes it", con.files()[first][at], counted(count + 4))
@@ -366,6 +403,7 @@ def main():
     ap.add_argument("--press", action="append", default=[], help=argparse.SUPPRESS)
     ap.add_argument("--end", default="clean", help=argparse.SUPPRESS)
     ap.add_argument("--allow", type=int, default=0, help=argparse.SUPPRESS)
+    ap.add_argument("--pause", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--png", help=argparse.SUPPRESS)
     args = ap.parse_args()
     if args.root:

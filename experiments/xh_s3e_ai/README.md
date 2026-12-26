@@ -17,44 +17,18 @@ other socket and no charger.
   print**: some are sold with GND and VDD swapped.
 - Plug in the speaker. Then the board's USB-C into the PC, with no other new
   board connected. The boards already in use may stay.
-- No free USB port on the PC: `.venv/bin/python tools/board.py ports` shows which
-  boards are "held" by running work; unplug one that is not.
 - Look at what the factory firmware does first, and take a picture of it.
 
 ## 2. The steps
 
-In a terminal, at the top of the repository, one after another. Each says what
-it found, and stops by itself when something is not as expected.
-
-```bash
-.venv/bin/python experiments/first_light/first_light.py xh_s3e_ai read
-.venv/bin/python experiments/first_light/first_light.py xh_s3e_ai backup
-experiments/first_light/build.sh xh_s3e_ai
-.venv/bin/python experiments/first_light/first_light.py xh_s3e_ai flash
-```
-
-`backup` reads the whole flash twice and keeps it only if both reads are the
-same. **To put the board back exactly as it came:**
-
-```bash
-.venv/bin/python experiments/first_light/first_light.py xh_s3e_ai restore
-```
-
-If a step cannot connect: hold `IO0`, press and let go of `RST`, let go of
-`IO0`, and run the step again. [What keeps this off the other
-boards](../first_light/README.md).
+[Every new board's](../first_light/README.md#the-steps), with `BOARD=xh_s3e_ai`.
+If a step cannot connect: hold `IO0`, press and let go of `RST`,
+let go of `IO0`, and run the step again.
 
 ## 3. What you should see
 
-On the screen: Moy, `moybyte`, the chip's revision, `16 MB, 8 MB`. For the text,
-leave this running:
-
-```bash
-.venv/bin/python experiments/first_light/first_light.py xh_s3e_ai listen
-```
-
-It says it all again every few seconds until you press something. Ctrl+C ends
-it.
+On the screen: Moy, `moybyte`, the chip's revision, `16 MB, 8 MB`. `listen` prints
+the same as text, and what each button found.
 
 | press | what happens |
 |---|---|

@@ -181,7 +181,9 @@ def test_the_real_driver_carries_the_verbs_the_console_calls():
     body = src[src.index("void moy_hid_frame(moy_hid_t *h) {"):]
     assert "sync_player(h);" in body[:200]
     binding = (ROOT / "native" / "moy_input" / "modmoy_input.c").read_text(encoding="utf-8")
-    assert "MP_QSTR_set_player" in binding and "moy_hid_frame(" in binding
+    assert "MP_QSTR_set_player" in binding and "moy_ble_frame(" in binding
+    ble = (ROOT / "native" / "moy_input" / "moy_ble_task.c").read_text(encoding="utf-8")
+    assert "moy_hid_frame(h);" in ble[ble.index("void moy_ble_frame(moy_hid_t *h) {"):]
 
 
 # -- the play sheet's SAME SCREEN ----------------------------------------------

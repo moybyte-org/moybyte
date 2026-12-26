@@ -153,3 +153,17 @@ class moy_cart_t(_c.Structure):
         ("mpy_n", _c.c_size_t),
         ("mpy_flags", _c.c_uint32),
     ]
+
+
+class moy_jstep_t(_c.Structure):
+    _fields_ = [
+        ("ts", _c.c_int64),
+        ("at", _c.c_int64),
+        ("step", _c.c_uint32),
+        ("seq", _c.c_uint32),
+        ("set", _c.c_void_p),
+        ("nset", _c.c_size_t),
+        ("note", _c.c_char_p),
+        ("note_n", _c.c_size_t),
+        ("exact", _c.c_int),
+    ]

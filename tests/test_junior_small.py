@@ -476,7 +476,7 @@ def test_a_tap_stamps_a_drag_pans_and_the_eraser_clears(small):
     _tap(ws, drv, *_cell(m, 6, cy))
     assert tm.mget(lx + 6, ly + cy) != 18
     _button(ws, drv, "undo")
-    assert tm.mget(lx + 6, ly + cy) == 18
+    assert ws.run.project.tilemap.mget(lx + 6, ly + cy) == 18
 
 
 def test_the_drawers_and_the_tray_pick_a_stamp_and_a_hold_moves_it(small):
@@ -1444,6 +1444,30 @@ def test_what_each_page_changed_is_there_after_a_restart(small, tmp_path):
     assert _state(ws) == now
 
 
+def test_undo_goes_back_to_the_first_day_after_the_console_was_off(tmp_path):
+    ws, drv = _open(tmp_path, WIDE)
+    path = ws.cart["path"]
+    was = _state(ws)
+    _edits(ws, drv)
+    now = _state(ws)
+    ws.home.go_home()
+    _run(drv)
+    ws, drv = _open(tmp_path, WIDE)                 # another console over the same store
+    ws.open_in_editor([c for c in ws.carts.all if c["path"] == path][0])
+    _run(drv, 4)
+    j = ws.junior_layer.junior
+    assert j.can_undo() and not j.can_undo(True)
+    steps = 0
+    while j.undo():
+        steps += 1
+        _run(drv)
+    assert steps == 3 and _state(ws) == was and not j.can_undo()
+    while j.undo(True):
+        steps -= 1
+        _run(drv)
+    assert not steps and _state(ws) == now and not j.can_undo(True)
+
+
 def test_a_game_opened_over_another_starts_with_no_step_of_it(small):
     ws, drv = small
     _edits(ws, drv)
@@ -1451,7 +1475,7 @@ def test_a_game_opened_over_another_starts_with_no_step_of_it(small):
     ws.home.new_kind("junior")
     _run(drv, 6)
     j = ws.junior_layer.junior
-    assert j._done == j._undone == [] and j.pick is None
+    assert not j.can_undo() and not j.can_undo(True) and j.pick is None
     was = _files(ws.cart["path"])
     j.undo()
     _run(drv)

@@ -51,13 +51,13 @@ enum { PICS = 4 };
 static uint16_t g_screen[W * H];        // a picture on a console that scales none
 #else
 // An ESP32-S3's are the console's whole frames (lines.h's Widen), shown from
-// where they lie. A cartridge needs the room: a picture is asked for once the
-// console has let go of the one before last (may_ask).
-enum { PICS = 3 };
+// where they lie: one shown and one drawn (../ahead.h).
+enum { PICS = 2 };
 #endif
 static uint16_t g_pics[PICS][FRAME];
 static const uint16_t *g_own;           // the newest finished one
 static uint32_t g_newest;               // how many are finished
+static uint32_t g_shown;                // the updates that took one: what reached the glass
 static int g_sized = 1;
 static int g_ready, g_rate = 60;
 static char g_rom[64] = "rom.sfc";
@@ -110,6 +110,7 @@ static void newest(void) {
     if (drawn != 0) {
         g_own = g_pics[(drawn - 1) % PICS];
     }
+    g_shown += drawn != g_newest;
     __atomic_store_n(&g_newest, drawn, __ATOMIC_SEQ_CST);
 }
 
@@ -361,9 +362,8 @@ static void play(int shown) {
 }
 
 #ifdef FAUST_AHEAD
-// Neither the picture the console has nor one it may still take is drawn over.
 static int may_ask(void) {
-    return faust_asked() - __atomic_load_n(&g_newest, __ATOMIC_SEQ_CST) < PICS - 1;
+    return faust_asked() == __atomic_load_n(&g_newest, __ATOMIC_SEQ_CST);
 }
 #include "../ahead.h"
 #endif
@@ -372,6 +372,7 @@ static int run(float dt) {
 #ifdef FAUST_AHEAD
     if (g_ahead) {
         const int n = ahead_run(dt, g_rate);
+        if (ahead_picture(g_newest)) faust_await(g_newest);
         newest();
         return n;
     }
@@ -405,13 +406,13 @@ void update(float dt) {
 #endif
     moy_rg_stand();
     int n = run(dt);
-    static uint32_t emulated, drawn;    // a line a minute of full-speed play (`dmesg`)
+    static uint32_t emulated;           // a line a minute of full-speed play (`dmesg`)
     static float secs;
     emulated += (uint32_t)n;
     secs += dt;
     if (emulated >= STATS_FRAMES) {
         fprintf(stderr, "snes: %u frames, %u drawn in %u ms%s", (unsigned)emulated,
-                (unsigned)(faust_drawn() - drawn), (unsigned)(secs * 1000.0f), parts_text(STATS_FRAMES));
+                (unsigned)g_shown, (unsigned)(secs * 1000.0f), parts_text(STATS_FRAMES));
 #ifdef FAUST_PAGED
         static uint32_t fetched;
         fprintf(stderr, "; %u pages read, the longest in %u ms", (unsigned)(faust_fetched() - fetched),
@@ -422,7 +423,7 @@ void update(float dt) {
         fprintf(stderr, "\n");
         emulated = 0;
         secs = 0;
-        drawn = faust_drawn();
+        g_shown = 0;
     }
 #endif
 }

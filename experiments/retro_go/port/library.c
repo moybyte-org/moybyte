@@ -37,7 +37,8 @@
 
 static char names[MAX][NAME];
 static int count, sel, top, opening;
-static const char *said;                // why the ROM picked last does not play here
+static const char *said;                // why the ROM picked last does not play here, or of its save
+static const char LOST[] = "Last save not kept: the storage failed.";
 static int multi;                       // the list is a match's (MULTIPLAYER)
 
 // The page of licences: the file open, 0 for none, where its page starts and
@@ -126,6 +127,7 @@ MOY_EXPORT("_init") void init(void) {
             break;
         }
     }
+    if (UNKEPT_IS_THERE()) said = LOST;
 }
 
 static void read_text(int which) {
@@ -154,6 +156,7 @@ MOY_EXPORT("_update") void update(float dt) {
     if (reading) { read_update(); return; }
     if (moy_btnp(MOY_DOWN, 0) || moy_btnp(MOY_UP, 0) || moy_btnp(MOY_LEFT, 0) || moy_btnp(MOY_RIGHT, 0) ||
         moy_btnp(MOY_A, 0) || moy_btnp(MOY_B, 0)) {
+        if (said == LOST) moy_erase(UNKEPT, UNKEPT_N);
         said = NULL;
     }
     if (moy_btnp(MOY_B, 0) && multi) {

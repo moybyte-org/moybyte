@@ -14,47 +14,21 @@ what the board is; it writes nothing to flash and starts no radio.
   the camera's own USB.
 - Power switch on **I**. No other new board connected; the boards already in use
   may stay.
-- No free USB port on the PC: `.venv/bin/python tools/board.py ports` shows which
-  boards are "held" by running work; unplug one that is not.
 - Try the factory camera app first: it shows that the screen, the camera, the
   buttons and the knob all work.
 
 ## 2. The steps
 
-In a terminal, at the top of the repository, one after another. Each says what
-it found, and stops by itself when something is not as expected.
-
-```bash
-.venv/bin/python experiments/first_light/first_light.py p4x_eye read
-.venv/bin/python experiments/first_light/first_light.py p4x_eye backup
-experiments/first_light/build.sh p4x_eye
-.venv/bin/python experiments/first_light/first_light.py p4x_eye flash
-```
-
-`read` wants a chip of v3.1 or later and 16 MB of flash. `backup` reads the whole
-flash twice and keeps it only if both reads are the same. **To put the camera
-back exactly as it came:**
-
-```bash
-.venv/bin/python experiments/first_light/first_light.py p4x_eye restore
-```
-
-If a step cannot connect: hold Boot (the gear), press and let go of Reset (the
-arrow), let go of Boot, and run the step again. [What keeps this off the other
-boards](../first_light/README.md).
+[Every new board's](../first_light/README.md#the-steps), with `BOARD=p4x_eye`. `read` wants
+a chip of v3.1 or later and 16 MB of flash.
+If a step cannot connect: hold Boot (the gear), press and
+let go of Reset (the arrow), let go of Boot, and run the step again.
 
 ## 3. What you should see
 
-On the screen: Moy, `moybyte`, and the revision, flash and PSRAM. The same in
-full, whether the picture was drawn, the addresses that answer on I2C, and a
-line for each press and turn, are printed; leave this running:
-
-```bash
-.venv/bin/python experiments/first_light/first_light.py p4x_eye listen
-```
-
-It says it all again every few seconds until you press something. Ctrl+C ends
-it.
+On the screen: Moy, `moybyte`, and the revision, flash and PSRAM. `listen` prints
+the same in full, whether the picture was drawn, the addresses that answer on
+I2C, and a line for each press and turn.
 
 | if | then |
 |---|---|

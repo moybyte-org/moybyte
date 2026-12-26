@@ -19,8 +19,28 @@
 
 enum { WORDS = 64, OBJ = 4 };
 // A line's dots, with room for the tiles that stick out at either end.
-struct Strip { uint32 w[2 + WORDS + 3]; uint8* dots() { return (uint8*)(w + 2); } };
+struct Strip { uint32 w[2 + WORDS + 6]; uint8* dots() { return (uint8*)(w + 2); } };
 static constexpr uint32 ONES = 0x01010101u, LOW7 = 0x7f7f7f7fu;
+
+// n words of v, n a multiple of 4: the compiler would make a call of it, or a
+// loop over its bytes.
+static INLINE void Fill(uint32* p, const uint32 v, unsigned n)
+{
+ for(uint32* const end = p + n; p != end; p += 4)
+ {
+  p[0] = v; p[1] = v; p[2] = v; p[3] = v;
+  __asm__("" : : : "memory");
+ }
+}
+static INLINE void Copy(uint32* p, const uint32* from, unsigned n)
+{
+ for(uint32* const end = p + n; p != end; p += 4, from += 4)
+ {
+  const uint32 a = from[0], b = from[1], c = from[2], d = from[3];
+  p[0] = a; p[1] = b; p[2] = c; p[3] = d;
+  __asm__("" : : : "memory");
+ }
+}
 
 // A byte of a tile's row as eight bytes of a bit each, the leftmost first, and
 // the same mirrored.
@@ -36,20 +56,27 @@ static uint32 TilesTold = 1;    // the writes to the VRAM (Kept)
 enum : uint32 { APART = 0x03e07c1f, ROOM = 0x04008020 };
 static INLINE uint32 Apart(uint32 c) { return (c | c << 16) & APART; }
 
-// The palette's colours with the fixed one: `With` of those that `WithOf` says
-// were worked out since it, the palette or the math last changed.
-static uint16 With[2][256];     // halved or not
-static uint16 WithOf[2][256];
+// Colours that colour math has made, worked out when they are first asked for.
+// `With`: the palette's with the fixed one, halved or not, each under the turn
+// it was made in: another palette, fixed colour or kind of math is a new turn.
+// `Pairs`: one of the palette with another, under the two, in a place of
+// their sum's; all go with the palette.
+static uint32 With[2][256];
 static uint32 WithWhat;
-static uint16 WithNow = 1;
+static unsigned WithNow = 1;
+enum { PAIRS = 256 * 5 };
+static uint32 Pairs[PAIRS];
+static unsigned PairsWhat;
+static bool PairsOld;
 static void WithNew(void)
 {
- if(!++WithNow) { memset(WithOf, 0, sizeof WithOf); WithNow = 1; }
+ if(++WithNow == 0x10000) { memset(With, 0, sizeof With); WithNow = 1; }
 }
 
 static INLINE void LinesColor(unsigned i)
 {
  WithNew();
+ PairsOld = true;
  const uint32 c = CGRAM[i];
  Parts[i] = Apart(c);
  if(ShadeOf >= 0) Colors[i] = Shade[0][c & 31] | Shade[1][c >> 5 & 31] | Shade[2][c >> 10 & 31];
@@ -135,7 +162,7 @@ static void LinesFetchObjs(unsigned line)
    const uint16* const t = &VRAM[page + ((o[2] + ((flip ? (int)w - 1 - col : col) >> 3)) & 15) * 16];
    const unsigned p1 = t[0], p2 = t[8];
    if(!(p1 | p2)) continue;
-   if(!ObjUsed) memset(&ObjDots, 0, sizeof ObjDots);
+   if(!ObjUsed) Fill(ObjDots.w, 0, sizeof ObjDots / 4);
    ObjUsed |= 1u << (prio & 3);
    const uint32 l = sp[p1 & 255][0] | sp[p1 >> 8][0] << 1 | sp[p2 & 255][0] << 2 | sp[p2 >> 8][0] << 3;
    const uint32 r = sp[p1 & 255][1] | sp[p1 >> 8][1] << 1 | sp[p2 & 255][1] << 2 | sp[p2 >> 8][1] << 3;
@@ -177,52 +204,62 @@ static INLINE unsigned MapAt(unsigned sc, unsigned bits, unsigned x, unsigned y)
  return VRAM[adr & 0x7FFF];
 }
 
-// A tile's row of eight dots: the bits of its planes at p, each dot with the
-// palette `pal`, into the strip of its priority.
-struct Put
+// A tile's row of eight dots, the bits of its planes at p, as four each in two
+// words: each dot with the palette `pal`. False: it has none.
+template<unsigned depth>
+static INLINE bool Row(const uint16* p, const uint32 (* const sp)[2], const unsigned pal, uint32& left, uint32& right)
 {
- Strip* strips;
- unsigned used, shift;
- template<unsigned depth>
- INLINE void Tile(const uint16* p, unsigned flip, unsigned prio, unsigned pal, unsigned at)
+ const unsigned p1 = p[0], p2 = depth > 2 ? p[8] : 0, p3 = depth == 8 ? p[16] : 0, p4 = depth == 8 ? p[24] : 0;
+ const unsigned any = p1 | p2 | p3 | p4;
+ if(!any) return false;
+ // An ESP32-S3 adds twice, four or eight times a register at once.
+ auto four = [&](unsigned a, unsigned b, uint32& l, uint32& r) __attribute__((always_inline))
  {
-  const uint32 (* const sp)[2] = Spread[flip];
-  const unsigned p1 = p[0], p2 = depth > 2 ? p[8] : 0;
-  unsigned any = p1 | p2, p3 = 0, p4 = 0;
-  if(depth == 8) { p3 = p[16]; p4 = p[24]; any |= p3 | p4; }
-  if(!any) return;
-  uint32 l = sp[p1 & 255][0] | sp[p1 >> 8][0] << 1, r = sp[p1 & 255][1] | sp[p1 >> 8][1] << 1;
-  if(depth > 2)
-  {
-   l |= sp[p2 & 255][0] << 2 | sp[p2 >> 8][0] << 3;
-   r |= sp[p2 & 255][1] << 2 | sp[p2 >> 8][1] << 3;
-  }
-  if(depth == 8)
-  {
-   l |= sp[p3 & 255][0] << 4 | sp[p3 >> 8][0] << 5 | sp[p4 & 255][0] << 6 | sp[p4 >> 8][0] << 7;
-   r |= sp[p3 & 255][1] << 4 | sp[p3 >> 8][1] << 5 | sp[p4 & 255][1] << 6 | sp[p4 >> 8][1] << 7;
-  }
-  else if(pal)
-  {
-   const uint32* const is = sp[(any | any >> 8) & 255];
-   l |= is[0] * pal;
-   r |= is[1] * pal;
-  }
-  if(MDFN_UNLIKELY(!(used >> prio & 1)))
-  {
-   used |= 1u << prio;
-   memset(&strips[prio], 0, sizeof strips[prio]);
-  }
-  uint32* const w = strips[prio].w + at;
-  if(shift)
-  {
-   w[0] |= l << shift;
-   w[1] = l >> (32 - shift) | r << shift;
-   w[2] = r >> (32 - shift);
-  }
-  else { w[0] = l; w[1] = r; }
+  const uint32 *const s0 = sp[a & 255], *const s1 = sp[a >> 8];
+  l = s1[0] * 2 + s0[0];
+  r = s1[1] * 2 + s0[1];
+  if(depth == 2) return;
+  const uint32 *const s2 = sp[b & 255], *const s3 = sp[b >> 8];
+  l = s2[0] * 4 + l;
+  r = s2[1] * 4 + r;
+  l = s3[0] * 8 + l;
+  r = s3[1] * 8 + r;
+ };
+ uint32 l, r;
+ four(p1, p2, l, r);
+ if(depth == 8)
+ {
+  uint32 hl, hr;
+  four(p3, p4, hl, hr);
+  l |= hl << 4;
+  r |= hr << 4;
  }
-};
+ else if(pal)
+ {
+  const uint32* const is = sp[(any | any >> 8) & 255];
+  l += is[0] * pal;
+  r += is[1] * pal;
+ }
+ left = l;
+ right = r;
+ return true;
+}
+
+// Those into the strip at w, `shift` bits on.
+static INLINE void PutRow(uint32* const w, uint32 l, uint32 r, const unsigned shift)
+{
+ if(!shift) { w[0] = l; w[1] = r; return; }
+#ifdef __XTENSA__
+ uint32 a, b, c;
+ __asm__("ssl %5\n src %0, %3, %6\n src %1, %4, %3\n src %2, %6, %4"
+         : "=&a"(a), "=&a"(b), "=&a"(c) : "a"(l), "a"(r), "a"(shift), "a"(0));
+ w[0] |= a; w[1] = b; w[2] = c;
+#else
+ w[0] |= l << shift;
+ w[1] = l >> (32 - shift) | r << shift;
+ w[2] = r >> (32 - shift);
+#endif
+}
 
 // Where the dots of a tile of the map are: its first row's word, and what turns
 // a line's row over.
@@ -242,9 +279,10 @@ static INLINE unsigned TilePal(unsigned tile, unsigned depth, unsigned first)
 }
 
 // The tiles eight lines of a background are made of, but for the empty ones:
-// kept for as long as the lines are, and nothing is written to the VRAM.
-struct Cell { uint16 from; uint8 col, turn, flip, prio, pal, spare; };
-struct Cells { uint32 what, where, told; unsigned count; Cell cell[33]; };
+// kept for as long as the lines are, and nothing is written to the VRAM. Those
+// of the one priority are from the start on, the other's from the end back.
+struct Cell { const uint32 (*spread)[2]; uint16 row; uint8 at, pal; };  // row: its first, or of a tile upside down its last
+struct Cells { uint32 what, where, told; unsigned count[2]; Cell cell[34]; };
 static Cells Kept[4];
 
 static NO_INLINE void FindCells(Cells* const k, unsigned sc, unsigned bits, unsigned chars, unsigned depth, unsigned first, unsigned x, unsigned y)
@@ -253,28 +291,31 @@ static NO_INLINE void FindCells(Cells* const k, unsigned sc, unsigned bits, unsi
  unsigned map = ((sc & 0xFC) << 8) + ((y >> bits & 31) << 5);
  if((y >> bits & 32) && (sc & 2)) map += sc & 1 ? 0x800 : 0x400;
  const unsigned wide = sc & 1 ? 0x400 : 0;
- Cell* c = k->cell;
+ Cell *low = k->cell, *high = k->cell + 34;
  for(unsigned col = 0; col < 33; col++, x += 8)
  {
   const unsigned tile = VRAM[(map + (x >> bits & 31) + (x >> bits & 32 ? wide : 0)) & 0x7FFF];
   const unsigned from = TileAt(tile, bits, depth, chars, x, y);
-  const uint16* p = &VRAM[from];
-  const uint16* const end = p + depth * 4;
+  const uint32* p = (const uint32*)&VRAM[from];
+  const uint32* const end = p + depth * 2;
   while(p != end && !*p) p++;
   if(p == end) continue;
-  *c++ = { (uint16)from, (uint8)col, (uint8)(tile & 0x8000 ? 7 : 0), (uint8)(tile >> 14 & 1), (uint8)(tile >> 13 & 1), (uint8)TilePal(tile, depth, first), 0 };
+  Cell* const c = tile & 0x2000 ? --high : low++;
+  *c = { Spread[tile >> 14 & 1], (uint16)(from | (tile & 0x8000 ? 7 : 0)), (uint8)(2 * col), (uint8)TilePal(tile, depth, first) };
  }
- k->count = c - k->cell;
+ k->count[0] = low - k->cell;
+ k->count[1] = k->cell + 34 - high;
 }
 
 template<unsigned depth>
-static NO_INLINE unsigned PutCells(const Cells* const k, unsigned y, unsigned at, unsigned shift, unsigned count, Strip strips[2])
+static NO_INLINE void PutCells(const Cell* c, unsigned count, const int step, const uint16* const tiles, const unsigned y, uint32* const w, const unsigned shift)
 {
- Put put = { strips, 0, shift };
- const Cell* c = k->cell;
- for(const Cell* const end = c + k->count; c != end && c->col < count; c++)
-  put.Tile<depth>(&VRAM[c->from + (y ^ c->turn)], c->flip, c->prio, c->pal, at + 2 * c->col);
- return put.used;
+ // from the left on: a row's last word is its neighbour's first
+ for(; count; count--, c += step)
+ {
+  uint32 l, r;
+  if(Row<depth>(tiles + (c->row ^ y), c->spread, c->pal, l, r)) PutRow(w + c->at, l, r, shift);
+ }
 }
 
 // A background's line into a strip for each priority; a bit for each there is.
@@ -297,12 +338,24 @@ static unsigned DrawTiles(unsigned n, unsigned depth, bool offs, Strip strips[2]
    FindCells(k, sc, bits, chars, depth, first, x, y);
    k->what = what; k->where = where; k->told = TilesTold;
   }
-  return depth == 2 ? PutCells<2>(k, y & 7, at, shift, count, strips) : depth == 4 ? PutCells<4>(k, y & 7, at, shift, count, strips)
-                    : PutCells<8>(k, y & 7, at, shift, count, strips);
+  unsigned used = 0;
+  for(unsigned prio = 0; prio < 2; prio++)
+  {
+   if(!k->count[prio]) continue;
+   const Cell* const from = &k->cell[prio * 33];
+   const int step = prio ? -1 : 1;
+   uint32* const w = strips[prio].w;
+   Fill(w, 0, sizeof(Strip) / 4);
+   if(depth == 2) PutCells<2>(from, k->count[prio], step, VRAM, y & 7, w + at, shift);
+   else if(depth == 4) PutCells<4>(from, k->count[prio], step, VRAM, y & 7, w + at, shift);
+   else PutCells<8>(from, k->count[prio], step, VRAM, y & 7, w + at, shift);
+   used |= 1u << prio;
+  }
+  return used;
  }
  // The modes where a column has an offset of its own, by the words of
  // background 3's map.
- Put put = { strips, 0, shift };
+ unsigned used = 0;
  for(unsigned c = 0; c < count; c++, x += 8, at += 2)
  {
   if(c)
@@ -317,11 +370,14 @@ static unsigned DrawTiles(unsigned n, unsigned depth, bool offs, Strip strips[2]
   }
   const unsigned tile = MapAt(sc, bits, x, y), pal = TilePal(tile, depth, first);
   const uint16* const p = &VRAM[TileAt(tile, bits, depth, chars, x, y) + (tile & 0x8000 ? 7 - (y & 7) : y & 7)];
-  if(depth == 2) put.Tile<2>(p, tile >> 14 & 1, tile >> 13 & 1, pal, at);
-  else if(depth == 4) put.Tile<4>(p, tile >> 14 & 1, tile >> 13 & 1, pal, at);
-  else put.Tile<8>(p, tile >> 14 & 1, tile >> 13 & 1, 0, at);
+  const uint32 (* const sp)[2] = Spread[tile >> 14 & 1];
+  uint32 l, r;
+  if(!(depth == 2 ? Row<2>(p, sp, pal, l, r) : depth == 4 ? Row<4>(p, sp, pal, l, r) : Row<8>(p, sp, 0, l, r))) continue;
+  const unsigned prio = tile >> 13 & 1;
+  if(!(used >> prio & 1)) { used |= 1u << prio; Fill(strips[prio].w, 0, sizeof(Strip) / 4); }
+  PutRow(strips[prio].w + at, l, r, shift);
  }
- return put.used;
+ return used;
 }
 
 // Mode 7: one tile map turned and scaled. `ext`: its colours' top bit is the
@@ -430,7 +486,7 @@ static void DrawLayers(unsigned on, Layers* l)
  l->used[OBJ] = used;
  if(!(used & (used - 1)))               // one priority, as most lines have, or none
  {
-  for(unsigned p = 0; p < 4; p++) if(used == 1u << p) l->obj[p] = ObjDots;
+  for(unsigned p = 0; p < 4; p++) if(used == 1u << p) Copy(l->obj[p].w, ObjDots.w, sizeof ObjDots / 4);
   return;
  }
  for(unsigned k = 2; k < 2 + WORDS; k++)
@@ -441,34 +497,71 @@ static void DrawLayers(unsigned on, Layers* l)
  }
 }
 
-// The strips `on` of the screen whose windows cut the layers `cuts`. `math`,
-// where somebody asks: 1 in each dot that colour math takes.
-static void DrawScreen(const Layers* l, unsigned on, unsigned cuts, uint32* color, uint32* math)
+// Where a strip is laid over what is there: `math`, where somebody asks, takes
+// `takes` in its dots; colour math leaves the sprites of the first four palettes.
+template<bool maths, bool obj, bool cuts>
+static NO_INLINE void LayIt(const uint32* s, const uint32* cut, const uint32 takes, uint32* color, uint32* math)
 {
- uint32 mask[5][WORDS];
- unsigned cut = 0;
- for(unsigned n = 0; n < 5; n++)
-  if(l->used[n] && (on & cuts) >> n & 1 && Windowed(n, mask[n])) cut |= 1u << n;
- memset(color, 0, 256);
- if(math) memset(math, CGADSUB >> 5 & 1, 256);
- const uint8* order = (BGMode & 0xF) == 9 ? FrontOrder : Order[BGMode & 7];
- for(; *order != END; order++)
+ for(unsigned k = 0; k < WORDS; k++)
  {
-  const unsigned layer = *order >> 2, prio = *order & 3;
-  if(!(l->used[layer] >> prio & 1) || !(on >> layer & 1)) continue;
+  uint32 v = s[k];
+  if(cuts) v &= ~cut[k];
+  if(!v) continue;
+  const uint32 m = Filled(v);
+  if(m == ~0u) color[k] = v;
+  else color[k] = (color[k] & ~m) | v;
+  if(maths) math[k] = (math[k] & ~m) | (takes & m & (obj ? v >> 6 : ~0u));
+ }
+}
+
+template<bool maths, bool obj>
+static INLINE void Lay(const uint32* s, const uint32* cut, const uint32 takes, uint32* color, uint32* math)
+{
+ if(cut) LayIt<maths, obj, true>(s, cut, takes, color, math);
+ else LayIt<maths, obj, false>(s, cut, takes, color, math);
+}
+
+// The strips `on` of the screen whose windows cut the layers `cuts`: in `color`,
+// or the one strip it is. `math`, where somebody asks: 1 in each dot that colour
+// math takes.
+static const uint32* DrawScreen(const Layers* l, unsigned on, unsigned cuts, uint32* color, uint32* math)
+{
+ static uint32 mask[5][WORDS];
+ const uint32* cut[5] = { 0 };
+ for(unsigned n = 0; n < 5; n++)
+  if(l->used[n] && (on & cuts) >> n & 1 && Windowed(n, mask[n])) cut[n] = mask[n];
+ // Those there are; and whether math takes all that shows, or nothing
+ const unsigned floor = CGADSUB >> 5 & 1;
+ uint8 there[12];
+ unsigned count = 0;
+ bool alike = true;
+ for(const uint8* order = (BGMode & 0xF) == 9 ? FrontOrder : Order[BGMode & 7]; *order != END; order++)
+ {
+  const unsigned layer = *order >> 2, takes = CGADSUB >> layer & 1;
+  if(!(l->used[layer] >> (*order & 3) & 1) || !(on >> layer & 1)) continue;
+  there[count++] = *order;
+  alike &= takes == floor && !(takes && layer == OBJ);
+ }
+ if(math) Fill(math, floor * ONES, WORDS);
+ const bool maths = math && !alike;
+ for(unsigned i = 0; i < count; i++)
+ {
+  const unsigned layer = there[i] >> 2, prio = there[i] & 3;
   const uint32* const s = (layer == OBJ ? l->obj[prio] : l->bg[layer][prio]).w + 2;
   const uint32 takes = (CGADSUB >> layer & 1) * ONES;
-  for(unsigned k = 0; k < WORDS; k++)
+  if(!i && !maths && !cut[layer])
   {
-   uint32 v = s[k];
-   if(!v) continue;
-   if(cut >> layer & 1 && !(v &= ~mask[layer][k])) continue;
-   const uint32 m = Filled(v);
-   color[k] = (color[k] & ~m) | v;
-   // colour math leaves the sprites of the first four palettes
-   if(math) math[k] = (math[k] & ~m) | (takes & m & (layer == OBJ ? v >> 6 : ~0u));
+   if(count == 1) return s;
+   Copy(color, s, WORDS);
+   continue;
   }
+  if(!i) Fill(color, 0, WORDS);
+  if(!maths) Lay<false, false>(s, cut[layer], takes, color, math);
+  else if(layer == OBJ) Lay<true, true>(s, cut[layer], takes, color, math);
+  else Lay<true, false>(s, cut[layer], takes, color, math);
  }
+ if(!count) Fill(color, 0, WORDS);
+ return color;
 }
 
 // One dot's colour with the other screen's, or the fixed one, added to it or
@@ -501,71 +594,151 @@ static INLINE void Out(uint16* out, unsigned a, unsigned b, unsigned c, unsigned
  ((uint32*)out)[1] = c | d << 16;
 }
 
-// `sub` NULL: every dot with the fixed colour. A dot the other screen has
-// nothing at gets the fixed colour too, never halved; nor is one halved that
-// the window made black.
+// What the math makes of a colour of the palette and the fixed one, of two of
+// the palette, or of black and either.
+template<bool subtract, bool half>
+static NO_INLINE uint32 MakeFixed(const unsigned c)
+{
+ return With[half][c] = WithNow << 16 | Mixed(Parts[c], Apart(FixedColor), subtract, half);
+}
+template<bool subtract, bool half>
+static NO_INLINE uint32 MakePair(const unsigned c, const unsigned o)
+{
+ return Pairs[o * 4 + c] = o << 24 | c << 16 | Mixed(Parts[c], Parts[o], subtract, half);
+}
+template<bool subtract, bool half>
+static INLINE uint32 Fixed(const unsigned now, const unsigned c)
+{
+ const uint32 e = With[half][c];
+ return MDFN_LIKELY(e >> 16 == now) ? e : MakeFixed<subtract, half>(c);
+}
+template<bool subtract, bool half>
+static INLINE uint32 Pair(const unsigned c, const unsigned o)       // o not 0, and so no key
+{
+ const uint32 e = Pairs[o * 4 + c];
+ return MDFN_LIKELY(e >> 16 == o * 256 + c) ? e : MakePair<subtract, half>(c, o);
+}
+static INLINE void Out4(uint16* out, uint32 a, uint32 b, uint32 c, uint32 d)
+{
+ ((uint32*)out)[0] = (a & 0xFFFF) | b << 16;
+ ((uint32*)out)[1] = (c & 0xFFFF) | d << 16;
+}
+static INLINE void Plain(uint16* out, uint32 m)
+{
+ Out(out, Colors[m & 255], Colors[m >> 8 & 255], Colors[m >> 16 & 255], Colors[m >> 24]);
+}
+static INLINE void Again(uint16* out)
+{
+ ((uint32*)out)[0] = ((uint32*)out)[-2];
+ ((uint32*)out)[1] = ((uint32*)out)[-1];
+}
+
+// The dots of `math` with the fixed colour.
+template<bool subtract, bool half>
+static NO_INLINE void MixFixed(const uint32* main, const uint32* math, uint16* out)
+{
+ const unsigned now = WithNow;
+ uint32 pm = ~0u, pt = ~0u;
+ for(const uint32* const end = main + WORDS; main != end; main++, math++, out += 4)
+ {
+  const uint32 m = *main, t = *math;
+  if(!((m ^ pm) | (t ^ pt))) { Again(out); continue; }
+  pm = m; pt = t;
+  if(t == ONES) { Out4(out, Fixed<subtract, half>(now, m & 255), Fixed<subtract, half>(now, m >> 8 & 255), Fixed<subtract, half>(now, m >> 16 & 255), Fixed<subtract, half>(now, m >> 24)); continue; }
+  Plain(out, m);
+  for(unsigned i = 0; t >> (i * 8) && i < 4; i++) if(t >> (i * 8) & 1) out[i] = Fixed<subtract, half>(now, m >> (i * 8) & 255);
+ }
+}
+
+// The dots of `math` with the other screen's; the fixed colour where that has
+// nothing, never halved.
+template<bool subtract, bool half>
+static NO_INLINE void MixSub(const uint32* main, const uint32* math, const uint32* sub, uint16* out)
+{
+ const unsigned now = WithNow;
+ uint32 pm = ~0u, pt = ~0u, ps = 0;
+ for(const uint32* const end = main + WORDS; main != end; main++, math++, sub++, out += 4)
+ {
+  const uint32 m = *main, t = *math, s = *sub;
+  if(!((m ^ pm) | (t ^ pt) | (s ^ ps))) { Again(out); continue; }
+  pm = m; pt = t; ps = s;
+  if(t == ONES)
+  {
+   if(!s) { Out4(out, Fixed<subtract, false>(now, m & 255), Fixed<subtract, false>(now, m >> 8 & 255), Fixed<subtract, false>(now, m >> 16 & 255), Fixed<subtract, false>(now, m >> 24)); continue; }
+   if(Filled(s) == ~0u)
+   {
+    Out4(out, Pair<subtract, half>(m & 255, s & 255), Pair<subtract, half>(m >> 8 & 255, s >> 8 & 255), Pair<subtract, half>(m >> 16 & 255, s >> 16 & 255), Pair<subtract, half>(m >> 24, s >> 24));
+    continue;
+   }
+  }
+  Plain(out, m);
+  for(unsigned i = 0; t >> (i * 8) && i < 4; i++)
+  {
+   const unsigned c = m >> (i * 8) & 255, o = s >> (i * 8) & 255;
+   if(t >> (i * 8) & 1) out[i] = o ? Pair<subtract, half>(c, o) : Fixed<subtract, false>(now, c);
+  }
+ }
+}
+
+// Either, where colour math's window has a side black or without the math; a
+// dot it made black is never halved.
+template<bool subtract, bool half>
+static NO_INLINE void MixCut(const uint32* main, const uint32* math, const uint32* sub, const uint32* win, uint16* out)
+{
+ const unsigned now = WithNow;
+ // 1 outside the window, 2 in it, 3 all
+ const unsigned black = CGWSEL >> 6 & 3, no = CGWSEL >> 4 & 3;
+ for(unsigned k = 0; k < WORDS; k++, out += 4)
+ {
+  const uint32 m = main[k], s = sub ? sub[k] : 0, w = win ? win[k] : 0;
+  const uint32 dark = (black & 1 ? ~w : 0) | (black & 2 ? w : 0), t = math[k] & ~((no & 1 ? ~w : 0) | (no & 2 ? w : 0));
+  Plain(out, m);
+  if(!(t | dark)) continue;
+  for(unsigned i = 0; i < 4; i++)
+  {
+   const bool d = dark >> (i * 8) & 1;
+   const unsigned c = m >> (i * 8) & 255, o = s >> (i * 8) & 255;
+   if(!(t >> (i * 8) & 1)) { if(d) out[i] = 0; }
+   else if(d) out[i] = Mixed(0, o ? Parts[o] : Apart(FixedColor), subtract, false);
+   else out[i] = o ? Pair<subtract, half>(c, o) : sub ? Fixed<subtract, false>(now, c) : Fixed<subtract, half>(now, c);
+  }
+ }
+}
+
+// `sub` NULL: every dot with the fixed colour.
 template<bool subtract, bool half>
 static void Mix(const uint32* main, const uint32* math, const uint32* sub, const uint32* win, uint16* out)
 {
- const uint32 fixed = Apart(FixedColor), what = FixedColor | subtract << 16;
+ const uint32 what = FixedColor | subtract << 16;
  if(what != WithWhat) { WithWhat = what; WithNew(); }
- const unsigned now = WithNow;
- auto with = [&](const unsigned c, const bool halved) __attribute__((always_inline)) -> unsigned
+ if(sub && (PairsOld || PairsWhat != (subtract | half << 1)))
  {
-  if(MDFN_UNLIKELY(WithOf[halved][c] != now))
-  {
-   With[halved][c] = Mixed(Parts[c], fixed, subtract, halved);
-   WithOf[halved][c] = now;
-  }
-  return With[halved][c];
- };
- const unsigned black = CGWSEL >> 6 & 3, no = CGWSEL >> 4 & 3;  // 1 outside the window, 2 in it, 3 all
- uint32 pm = ~0u, pt = ~0u, ps = 0, pw = 0;
- for(unsigned k = 0; k < WORDS; k++, out += 4)
- {
-  uint32 m = main[k], t = math[k], s = sub ? sub[k] : 0, w = win ? win[k] : 0;
-  if(m == pm && t == pt && s == ps && w == pw)
-  {
-   ((uint32*)out)[0] = ((uint32*)out)[-2];
-   ((uint32*)out)[1] = ((uint32*)out)[-1];
-   continue;
-  }
-  pm = m; pt = t; ps = s; pw = w;
-  // the dots where the window's side has the colour black, or no math
-  const uint32 dark = (black & 1 ? ~w : 0) | (black & 2 ? w : 0);
-  t &= ~((no & 1 ? ~w : 0) | (no & 2 ? w : 0));
-  if(!t && !dark)
-  {
-   Out(out, Colors[m & 255], Colors[m >> 8 & 255], Colors[m >> 16 & 255], Colors[m >> 24]);
-   continue;
-  }
-  for(unsigned i = 0; i < 4; i++, m >>= 8, t >>= 8, s >>= 8)
-  {
-   const bool d = dark >> (i * 8) & 1;
-   if(!(t & 1)) { out[i] = d ? 0 : Colors[m & 255]; continue; }
-   const uint32 c = d ? 0 : Parts[m & 255];
-   if(!sub || !(s & 255)) out[i] = d ? Mixed(0, fixed, subtract, false) : with(m & 255, half && !sub);
-   else out[i] = half && !d ? Mixed(c, Parts[s & 255], subtract, true) : Mixed(c, Parts[s & 255], subtract, false);
-  }
+  memset(Pairs, 0, sizeof Pairs);
+  PairsOld = false;
+  PairsWhat = subtract | half << 1;
  }
+ if(CGWSEL & 0xF0) MixCut<subtract, half>(main, math, sub, win, out);
+ else if(sub) MixSub<subtract, half>(main, math, sub, out);
+ else MixFixed<subtract, half>(main, math, out);
 }
 
 #ifdef FAUST_WIDE
 // A console's whole frame, FAUST_WIDE dots a line: the picture's are 8:7 wide,
 // so its 256 are 292 in the middle, by nearest.
 static uint16 WideDots[256];
+enum : unsigned { MORE = 292 - 256, TURN = 256 / 4 };   // the steps come round after a quarter
+template<unsigned i>
+static INLINE void WideDot(uint16* to, const uint16* from)
+{
+ const unsigned c = from[i], at = i + i * MORE / 256;
+ to[at] = c;
+ if constexpr((i + 1) * MORE / 256 != i * MORE / 256) to[at + 1] = c;
+ if constexpr(i + 1 < TURN) WideDot<i + 1>(to, from);
+}
 static void Widen(uint16* frame, unsigned line)
 {
- uint16* to = frame + line * FAUST_WIDE + (FAUST_WIDE - 292) / 2;
- const uint16 *from = WideDots, *const end = WideDots + 256;
- unsigned over = 0;
- while(from != end)
- {
-  const unsigned c = *from++;
-  *to++ = c;
-  over += 292 - 256;
-  if(over >= 256) { over -= 256; *to++ = c; }
- }
+ uint16* const to = frame + line * FAUST_WIDE + (FAUST_WIDE - 292) / 2;
+ for(unsigned n = 0; n < 4; n++) WideDot<0>(to + n * (TURN + MORE / 4), WideDots + n * TURN);
 }
 #endif
 
@@ -585,28 +758,27 @@ static void LinesDraw(uint16* out)
  const bool both = maths && (CGWSEL & 2);
  DrawLayers(MSEnable | (both ? SSEnable : 0), &l);
  ObjUsed = 0;
- DrawScreen(&l, MSEnable, WMMainEnable, main, maths || black ? math : NULL);
+ const uint32* const top = DrawScreen(&l, MSEnable, WMMainEnable, main, maths || black ? math : NULL);
  if(!maths && !black)
  {
-  uint32 pm = ~main[0];
+  uint32 pm = ~top[0];
   for(unsigned k = 0; k < WORDS; k++, out += 4)
   {
-   const uint32 m = main[k];
+   const uint32 m = top[k];
    if(m == pm) { ((uint32*)out)[0] = ((uint32*)out)[-2]; ((uint32*)out)[1] = ((uint32*)out)[-1]; continue; }
    pm = m;
    Out(out, Colors[m & 255], Colors[m >> 8 & 255], Colors[m >> 16 & 255], Colors[m >> 24]);
   }
   return;
  }
- if(both) DrawScreen(&l, SSEnable, WMSubEnable, sub, NULL);
+ const uint32* const s = both ? DrawScreen(&l, SSEnable, WMSubEnable, sub, NULL) : NULL;
  const uint32* const w = Windowed(5, win) ? win : NULL;
- const uint32* const s = both ? sub : NULL;
  switch(CGADSUB >> 6)
  {
-  case 0: Mix<false, false>(main, math, s, w, out); break;
-  case 1: Mix<false, true>(main, math, s, w, out); break;
-  case 2: Mix<true, false>(main, math, s, w, out); break;
-  case 3: Mix<true, true>(main, math, s, w, out); break;
+  case 0: Mix<false, false>(top, math, s, w, out); break;
+  case 1: Mix<false, true>(top, math, s, w, out); break;
+  case 2: Mix<true, false>(top, math, s, w, out); break;
+  case 3: Mix<true, true>(top, math, s, w, out); break;
  }
 }
 #undef AT

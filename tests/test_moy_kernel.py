@@ -26,7 +26,7 @@ u8, u16, u32 = ctypes.c_uint8, ctypes.c_uint16, ctypes.c_uint32
 
 # moy_crash.h's enums.
 CRASH_FAULT, CRASH_ABORT, CRASH_VM = 1, 2, 7
-ROLE_APP, ROLE_WALLPAPER, ROLE_GAME = 1, 2, 3
+ROLE_APP, ROLE_WALLPAPER, ROLE_GAME, ROLE_SERVICE = 1, 2, 3, 4
 BOOT_START, BOOT_SAFE, BOOT_REPL, BOOT_RECOVERY = 1, 2, 3, 4
 WHY_VM_START, WHY_BOOT_LOOP, WHY_HEAP, WHY_CRASHES = 1, 2, 3, 4
 TEST_VM_START, TEST_HEAP = 1, 2
@@ -51,7 +51,7 @@ class Rec(ctypes.Structure):
     _fields_ = [("magic", u32), ("version", u16), ("size", u16), ("crc", u32),
                 ("boot", u32), ("uptime_ms", u32), ("build", u32), ("pc", u32),
                 ("cause", u32), ("addr", u32), ("bt", u32 * 4), ("kind", u8),
-                ("core", u8), ("role", u8), ("reset", u8), ("pid", u32),
+                ("core", u8, 4), ("alone", u8, 4), ("role", u8), ("reset", u8), ("pid", u32),
                 ("task", ctypes.c_char * 16), ("id", ctypes.c_char * 24),
                 ("what", ctypes.c_char * 28)]
 
@@ -60,7 +60,8 @@ class KState(ctypes.Structure):
     _fields_ = [("magic", u32), ("boot", u32), ("unproven", u8), ("next", u8),
                 ("reason", u8), ("test", u8), ("open_app", ctypes.c_char * 24),
                 ("open_wallpaper", ctypes.c_char * 24), ("open_game", ctypes.c_char * 24),
-                ("open_game_pid", u32), ("crashes", u8), ("crash_limit", u8)]
+                ("open_game_pid", u32), ("crashes", u8), ("crash_limit", u8), ("opened", u8),
+                ("backdrop", ctypes.c_char * 24)]
 
 
 class Decision(ctypes.Structure):
@@ -99,7 +100,9 @@ def _lib():
     lib.moy_crash_crc32.argtypes = [u32, ctypes.c_void_p, ctypes.c_size_t]
     lib.moy_boot_decide.restype = Decision
     lib.moy_kstate_open_id.argtypes = [ctypes.POINTER(KState), ctypes.POINTER(ctypes.c_char_p)]
-    lib.moy_kstate_intake.argtypes = [ctypes.POINTER(KState), ctypes.POINTER(Rec)]
+    lib.moy_kstate_intake.argtypes = [ctypes.POINTER(KState), ctypes.POINTER(Rec), u32]
+    lib.moy_crash_name.argtypes = [ctypes.POINTER(Rec), ctypes.POINTER(KState), ctypes.c_int,
+                                   u32, ctypes.c_char_p]
     lib.moy_recovery_view.argtypes = [ctypes.POINTER(View), ctypes.c_int, ctypes.POINTER(Rec),
                                       ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
     lib.moy_web_screen_render.argtypes = [ctypes.c_void_p, ctypes.POINTER(Geom),
@@ -146,7 +149,7 @@ def _record(**kw):
 # ---- the record -----------------------------------------------------------------
 
 def test_the_record_is_128_bytes_and_its_crc_is_zlibs(lib):
-    assert ctypes.sizeof(Rec) == 128 and ctypes.sizeof(KState) == 92
+    assert ctypes.sizeof(Rec) == 128 and ctypes.sizeof(KState) == 116
     r = _record()
     lib.moy_crash_seal(ctypes.byref(r))
     assert (r.magic, r.version, r.size) == (0x4D4F5943, 2, 128)
@@ -200,14 +203,14 @@ def test_a_power_on_starts_the_count_over(lib):
     assert st.boot == 2
 
 
-def _crashed(lib, st, role=0, kind=1):
+def _crashed(lib, st, role=0, kind=1, alone=0, build=0):
     """A boot whose intake took a record of `role` and `kind` (1: a fault),
     its decision, and the console it started proving itself before it
     crashed."""
     lib.moy_kstate_open(ctypes.byref(st))
     r = Rec()
-    r.role, r.kind = role, kind
-    lib.moy_kstate_intake(ctypes.byref(st), ctypes.byref(r))
+    r.role, r.kind, r.alone, r.build = role, kind, alone, build
+    lib.moy_kstate_intake(ctypes.byref(st), ctypes.byref(r), 0)
     d = _decide(lib, st)
     lib.moy_boot_proven(ctypes.byref(st))
     return d
@@ -237,8 +240,46 @@ def test_a_clean_boot_starts_the_crash_count_over_and_the_ledgers_crashes_leave_
         assert _crashed(lib, st, role)[0] == BOOT_START and st.crashes == 2
     assert _crashed(lib, st, kind=6)[0] == BOOT_START and st.crashes == 2   # a brownout's
     lib.moy_kstate_open(ctypes.byref(st))
-    lib.moy_kstate_intake(ctypes.byref(st), None)
+    lib.moy_kstate_intake(ctypes.byref(st), None, 0)
     assert st.crashes == 0
+
+
+def test_what_the_boot_started_counts_whatever_it_was_and_an_updates_crash_does_not(lib):
+    """THE CRASH COUNT past the ledgers' three frames (moy_crash.h, WHAT THE
+    BOOT STARTS BY ITSELF): a crash before anybody opened anything counts
+    though it names a wallpaper or a run, and a service's always; the first boot of an
+    update that crashed and was rolled back counts for nothing it names."""
+    st = _state(lib)
+    assert _crashed(lib, st, ROLE_WALLPAPER, alone=1)[0] == BOOT_START and st.crashes == 1
+    assert _crashed(lib, st, ROLE_SERVICE)[0] == BOOT_START and st.crashes == 2
+    assert _crashed(lib, st, ROLE_WALLPAPER, alone=1, build=9)[0] == BOOT_START
+    assert st.crashes == 2
+    assert _crashed(lib, st, ROLE_GAME, alone=1)[:2] == (BOOT_RECOVERY, WHY_CRASHES)
+    r = Rec()
+    r.alone, r.build, r.role = 1, 9, ROLE_SERVICE
+    lib.moy_kstate_intake(ctypes.byref(st), ctypes.byref(r), 7)
+    assert r.alone == 0, "the shell's own count reads the same"
+
+
+def test_a_crash_names_the_process_it_was_in_else_the_backdrop_of_a_boot_left_alone(lib):
+    st = _state(lib)
+    st.backdrop = b"aurora"
+
+    def name(role=0, alone=1, vm=1, pid=0, who=None, rid=b"", rpid=0):
+        r = Rec()
+        r.role, r.alone, r.id, r.pid = role, alone, rid, rpid
+        lib.moy_crash_name(ctypes.byref(r), ctypes.byref(st), vm, pid, who)
+        return r.role, r.id, r.pid
+    assert name(pid=7, who=b"moybyte.a-very-long-service-name") == (
+        ROLE_SERVICE, b"moybyte.a-very-long-ser", 7)
+    assert name(ROLE_GAME, alone=0, vm=0, pid=7, who=b"clock", rid=b"sky", rpid=3) == (
+        ROLE_SERVICE, b"clock", 7), "a service beside a game is not the game"
+    assert name(ROLE_GAME, pid=3, who=b"sky", rid=b"sky", rpid=3) == (ROLE_GAME, b"sky", 3)
+    assert name(ROLE_APP, pid=7, who=b"clock", rid=b"paint") == (ROLE_APP, b"paint", 0)
+    assert name() == (ROLE_WALLPAPER, b"aurora", 0)
+    assert name(vm=0)[0] == name(alone=0)[0] == 0, "another task's, or a person's console"
+    lib.moy_kstate_open(ctypes.byref(st))
+    assert name()[0] == 0 and st.opened == 0
 
 
 def test_a_crash_limit_of_0_never_opens_the_console_and_an_old_state_takes_the_default(lib):
@@ -274,6 +315,22 @@ def test_starts_without_a_first_frame_send_the_next_boot_to_the_floor(lib):
     assert st.unproven == 1
     lib.moy_boot_proven(ctypes.byref(st))
     assert st.unproven == 0
+
+
+def test_a_start_after_one_that_failed_is_plain(lib):
+    """No animation and no kept light twice in a row (moy_crash.h): the start
+    after one that never reached the desk, and a safe one, do without."""
+    st = _state(lib)
+    plain = lambda: bool(lib.moy_boot_plain(ctypes.byref(st), ctypes.c_uint8(action)) & 0xFF)
+    for want in (False, True, True):
+        action = _decide(lib, st)[0]
+        assert (action, plain()) == (BOOT_START, want)
+    lib.moy_boot_proven(ctypes.byref(st))
+    action = _decide(lib, st)[0]
+    assert not plain()
+    st.next = BOOT_SAFE
+    action = _decide(lib, st)[0]
+    assert plain()
 
 
 def test_the_wallpaper_ledger_recovers_before_the_boot_loop_guard_trips(lib):

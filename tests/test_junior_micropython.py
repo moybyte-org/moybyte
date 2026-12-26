@@ -185,7 +185,12 @@ def main():
         m = j.mapview()
         m.stamp = 18
         got = []
-        verb("stamp", lambda: got.append(j.did(m.put(j.level, 2, 2)) or j._done[-1][0]))
+
+        import moy_journal
+
+        def notes():
+            return [e["note"] for e in moy_journal.journal_list(ws.cart["path"]) if e.get("note")]
+        verb("stamp", lambda: got.append(j.did(m.put(j.level, 2, 2)) or notes()[-1][0]))
         info["stamped"] = got
         verb("undo_stamp", lambda: j.tap(("undo", False)))
         count = m.count()
@@ -204,7 +209,7 @@ def main():
             pe.paint(2, 1)
             j.did(pv.release(0, 0))
         verb("paint", stroke)
-        info["painted"] = j._done[-1][0]
+        info["painted"] = notes()[-1][0]
         verb("undo_paint", lambda: j.tap(("undo", False)))
         verb("new_picture", lambda: j.tap(("new", K.BACKDROP)))
         # the backdrop picture: a stroke the game draws, and its Undo
@@ -216,10 +221,10 @@ def main():
             pv.drag(x + 30 * s, y + 10 * s)
             j.did(pv.release(0, 0))
         verb("backdrop_paint", backdrop, 30)
-        bd = pv.backdrop()
-        info["backdrop"] = [j._done[-1][1], bd.get(20, 10), "backdrop" in p.images]
+        bd = pv.backdrop
+        info["backdrop"] = [notes()[-1][1], bd().get(20, 10), "backdrop" in p.images]
         verb("backdrop_undo", lambda: j.tap(("undo", False)))
-        info["backdrop_undone"] = bd.get(20, 10)
+        info["backdrop_undone"] = bd().get(20, 10)
         verb("tab_map", lambda: j.tap(("tab", "map")))
         # the sky, and its Undo
         sky = k.sky()
@@ -252,11 +257,11 @@ def main():
         # the keys on the picture: a line drawn with A held, and its Undo
         verb("keys_paint", lambda: j.tap(("tab", "paint")) or j.tap(("pic", "moy")))
         j.focus = (1, 0)
-        n = len(j._done)
+        n = len(notes())
         verb("keys_to_picture", lambda: j.handle_input(Keys("b")))
         for name, held in (("a", True), ("right", True), ("down", True), ("", False)):
             verb("stroke_" + name, lambda name=name, held=held: j.handle_input(Keys(name, held)))
-        info["key_stroke"] = [j._on_grid(), len(j._done) - n]
+        info["key_stroke"] = [j._on_grid(), len(notes()) - n]
         verb("undo_stroke", lambda: j.tap(("undo", False)))
         # Grow to the full Editor and back
         verb("grow", app.grow_junior)
@@ -311,7 +316,7 @@ def test_junior_s_verbs_run_on_the_boards_micropython(tmp_path):
     assert info["solid"][0] != info["solid"][1] and info["solid_back"] == info["solid"][0], info
     assert "press:a" in info["rules"] and "press:a" not in info["rules_undone"], info
     assert info["rules_redone"] == info["rules"], info
-    assert info["stamped"] == ["tile"] and info["levels_made"] == 1, info
+    assert info["stamped"] == ["map"] and info["levels_made"] == 1, info
     assert info["painted"] == "paint", info
     assert info["backdrop"] == [-3, 11, True] and info["backdrop_undone"] == 0, info
     assert info["key_stroke"] == [True, 1], info

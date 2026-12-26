@@ -3,7 +3,8 @@
 // moy_rg_match.c) and no emulator. Run with a ROM (the console's `opened`)
 // it is the game: a press of A adds one to every byte of its 32 KB, which cell
 // 7 of its pmem counts too, and its frame's first pixel is that count. Run with
-// none it is the library, whose first pixel is 15.
+// none it is the library, whose first pixel is 15, and whose second says a save
+// was not kept (moy_rg.h).
 #include <stdint.h>
 #include <string.h>
 
@@ -19,7 +20,7 @@ void moy_rg_halt(int32_t code) {
 #endif
 
 static uint8_t mem[32768];
-static int game;
+static int game, unkept;
 
 void init(void) {
     char name[64];
@@ -28,6 +29,7 @@ void init(void) {
         moy_rg_save_t s = {mem, sizeof mem, NULL, 0, NULL};
         moy_rg_save_open("open.gb", &s);
     }
+    unkept = UNKEPT_IS_THERE();
 }
 
 void update(float dt) {
@@ -46,4 +48,5 @@ void update(float dt) {
 void draw(void) {
     moy_cls(0);
     moy_pix(0, 0, game ? mem[0] : 15);
+    moy_pix(1, 0, unkept);
 }

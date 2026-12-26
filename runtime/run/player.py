@@ -260,7 +260,7 @@ def _no_heap_stats():
 
 from scheduler import allocated as _allocated, ALLOC_WRAP as _ALLOC_WRAP
 import code_area as _code_area          # a compiled Python cart's code (#320)
-from crash_guard import cart_proof as _cart_proof
+from crash_guard import cart_proof as _cart_proof, opened as _opened
 _GC_COUNTS = hasattr(gc, "since")        # (`Workstation.heap_tidy`'s count)
 from binascii import crc32 as _crc32
 try:
@@ -889,6 +889,12 @@ class Player(PlayerDiag):
         self._drop_cards(True)
         self.menu = None
         self._menu_due = []
+        halt = getattr(self.lua, "halt", None)
+        if halt is not None:            # a native game, which has its last word
+            try:
+                halt()
+            except Exception:  # noqa: BLE001 -- teardown must never block an exit
+                pass
         _moybyte.end(self.pid)
         self.pid = None
         self._close_files()
@@ -1103,6 +1109,7 @@ class Player(PlayerDiag):
         `playtest`, the author's own Play in the Editor, which runs it with the
         notice said over its first frames."""
         ws = self.ws
+        _opened()
         if ws.heap_owed:
             ws.heap_tidy()      # the last run's world, still on the heap (`release_world`)
         self._run_seq += 1

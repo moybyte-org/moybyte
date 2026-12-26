@@ -16,7 +16,9 @@
   {"wait": 1500},
   {"click": [160, 100]},
   {"wait": 800},
-  {"note": "+New opens the New picker, its first row the Python game: Enter makes it"},
+  {"note": "+New opens the New picker, the Python game its second row, under the Junior game: down, and Enter makes it"},
+  {"key": "ArrowDown"},
+  {"wait": 200},
   {"key": "Enter"},
   {"wait": 2000},
   {

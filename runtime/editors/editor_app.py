@@ -1262,7 +1262,7 @@ class EditorApp:
         32-247ms redraw.
 
         Conservative by construction: it returns True only for tabs whose
-        cleanliness is provable, AND whose #111 op-history has no pending batch.
+        cleanliness is provable, AND whose #111 op-history stands where it was saved.
         Anything else -- an unknown tab, a missing editor -- falls through to
         the commit exactly as before, so this can only skip writes that would
         have been byte-identical no-ops.
@@ -1284,7 +1284,7 @@ class EditorApp:
         ws = self.ws
 
         def _quiet(hist):
-            return hist is None or not hist.peek()
+            return hist is None or not (hist.edited() or hist.walked)
 
         proj = self.project
         if tab == "code":
@@ -1358,6 +1358,7 @@ class EditorApp:
         copy (`Home.make_own`)."""
         self._pending = []
         self.ws.history.reload_files()
+        self.ws.start()
         self.offer_own()
 
     def offer_own(self):
@@ -1415,7 +1416,9 @@ class EditorApp:
     def flush_pending(self):
         """Pay every commit `commit_later` owes, oldest first. Idempotent and
         cheap when nothing is owed, which is every frame but the one after a
-        tab switch. Named for the DEFER diag line, which prints it by name."""
+        tab switch. Named for the DEFER diag line, which prints it by name.
+        What an undo took back in RAM is written with them."""
+        self.ws.history.settle()
         wrote = False
         while self._pending:
             if self.save_tab(self._pending.pop(0)):
@@ -1475,8 +1478,11 @@ class EditorApp:
             self.theme.commit()
             return
         j = self._junior()
-        if j is not None:
-            j.commit()                  # the Map page's map and scenes
+        if j is not None and not self.project.read_only:
+            with j.step():
+                j.commit()              # its other pages' files
+                self.save_tab(self.tab)
+            return
         self.save_tab(self.tab)
 
     def save_tab(self, tab):
@@ -1492,6 +1498,8 @@ class EditorApp:
             return False             # a shipped app looked inside writes nothing
         if self._tab_is_clean(tab):
             return False             # nothing changed -> nothing to persist
+        if not ws.history.settle():
+            return False             # the store refused what it goes on from
         if tab == "code":
             # force: this verb IS the hard-exit path (#154). A kid who goes home or
             # switches tab mid-line keeps the line even though it does not parse

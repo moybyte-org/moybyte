@@ -72,7 +72,8 @@ def programs():
     subprocess.run([cc, "-O2", "-w", "-DFAUST_LIBRARY", "-I" + lib, "-o", theirs, CHECK, so, "-Wl,-rpath," + lib],
                    check=True)
     paged = os.path.join(OUT, "paged")
-    for out, more in ((ours, []), (paged, ["-DFAUST_PAGED"])):
+    # A log of a few lines' writes, so the emulator often waits for the drawer's room.
+    for out, more in ((ours, ["-DFAUST_LOG=2048"]), (paged, ["-DFAUST_PAGED"])):
         flags = build.snes_flags("host") + more
         objs = [subprocess.Popen([cc, "-O2", *flags, "-c", "-o", "%s_%s.o" % (out, os.path.basename(s)), s])
                 for s in [CHECK] + [s for s in build.snes_sources("host") if s.endswith(".cpp")]]

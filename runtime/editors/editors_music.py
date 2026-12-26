@@ -16,7 +16,7 @@ shared #111 op-history core (runtime/editors/op_history.py)."""
 
 import json
 
-from op_history import History, OpCodec, OpHistoryMixin
+from op_history import History, OpCodec, OpHistoryMixin, UNDO_BYTES
 
 
 _ME_REST = -1
@@ -181,7 +181,8 @@ class MusicEditor(OpHistoryMixin):
         self.dirty = False
         self._clip = None         # internal clipboard: ("step", [p, w, v]) | ("slot", id)
         # bounded op-history (#111) over the shared core -- see docstring
-        self._hist = History(self, _MusicOps(), max_undo=_ME_UNDO_MAX)
+        self._hist = History(self, _MusicOps(), max_undo=_ME_UNDO_MAX,
+                             max_cost=UNDO_BYTES, persisted=False)
         self._pre_op = None       # pending pre-edit snapshot from _push_undo(), #111
         self._takes = {}          # clip file -> its PCM, each recorded or recorded over (undo's)
         self._batch = 0           # open batches (`_begin`): their edits one undo step

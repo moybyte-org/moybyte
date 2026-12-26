@@ -28,6 +28,7 @@ surfaces a route lands on, and the radio service the lease powers.
 from app_decls import APPS
 from chrome import DEFAULT_VARIANT, NAMES
 from console_home import Everyone, Kids
+from crash_guard import opened
 from settings_model import SETTINGS_TOGGLES
 from moy_spine import (EDITOR, ROUTE_APP, ROUTE_EDITOR, ROUTE_WINDOW)
 from ui_draw import AppHost
@@ -196,6 +197,8 @@ class Spine:
         if consent is not None:
             consent.load()          # the records the rows just read, read at the start
         self.forgive_reseeded()
+        if ws.autorun.read():
+            ws.prefs.write_now()    # the strike on the medium before what it names starts
         # System font scale (#39): apply the persisted choice (1/2/3) so the desktop
         # boots at the saved text size. look.set_font_scale relays it into the system
         # canvas + relayouts; persist=False so loading doesn't re-write the store.
@@ -694,6 +697,7 @@ class Spine:
         ws = self.ws
         if ws.usb_drive_refuses():
             return False
+        opened()
         ws.close_popover()
         if cart is None:
             if ws.wm.bring_forward(app.id):

@@ -120,7 +120,7 @@ def test_a_narrow_tall_window_stands_the_hero_over_its_details():
     """Too narrow for the pane beside the hero and tall enough for both
     stacked: the hero over the pane, the pane the width, the shelf under."""
     g9 = _geom(360, 1000)[9]
-    (hx, hy, hero, _h), dx, dw, shelf_y, pad, _m, dy, _rows, _brows = g9
+    (hx, hy, hero, _h), dx, dw, shelf_y, pad, _m, dy, _rows, _brows, _cols = g9
     assert hero >= home_grid._COVER_SIDE // 2
     assert dx == hx and dy >= hy + hero and dw == 360 - 2 * pad
     assert shelf_y >= dy + g9[5][5]
@@ -129,7 +129,7 @@ def test_a_narrow_tall_window_stands_the_hero_over_its_details():
 def test_a_narrow_short_window_keeps_the_hero_beside_its_details():
     """No height to stack at a hero as large: it stays beside the pane."""
     g9 = _geom(360, 460)[9]
-    (hx, hy, hero, _h), dx, _dw, _shelf_y, _pad, _m, dy, _rows, _brows = g9
+    (hx, hy, hero, _h), dx, _dw, _shelf_y, _pad, _m, dy, _rows, _brows, _cols = g9
     assert dx > hx + hero and dy == hy
 
 
@@ -137,7 +137,8 @@ def test_a_wide_window_is_the_console_homes_layout():
     """At the glass's own width the window is the console home: the pane
     beside a hero a quarter of the width holds."""
     g9 = _geom(1024, 520)[9]
-    (hx, hy, hero, _h), dx, _dw, _shelf_y, pad, _m, dy, rows, brows = g9
+    (hx, hy, hero, _h), dx, _dw, _shelf_y, pad, _m, dy, rows, brows, cols = g9
+    assert cols == 1, "one row across"
     assert brows == 0, "every card's buttons on one row"
     assert pad == 48 and dy == hy and dx == hx + hero + 32 and rows == (True, True)
 

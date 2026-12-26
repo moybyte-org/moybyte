@@ -134,6 +134,10 @@ def test_the_walk_sees_every_service():
     assert {a: (n, m) for a, n, m, _c in services()} == SERVICES
 
 
+# What the home asks whose console it is of: values and no verb, `ws.who`.
+RECORDS = {"Everyone", "Kids"}
+
+
 def test_each_service_module_holds_only_its_service():
     """Rule 3: one class per service module, and no verb on it whose whole
     body hands the call to another service or a collaborator."""
@@ -141,7 +145,7 @@ def test_each_service_module_holds_only_its_service():
     for attr, name, mod, cls in services():
         tree = ast.parse(runtime_file(mod + ".py").read_text(encoding="utf-8"))
         classes = [n.name for n in tree.body if isinstance(n, ast.ClassDef)]
-        assert classes == [name], "%s.py holds %s" % (mod, classes)
+        assert [k for k in classes if k not in RECORDS] == [name], "%s.py holds %s" % (mod, classes)
         for fn in cls.body:
             if not isinstance(fn, ast.FunctionDef):
                 continue

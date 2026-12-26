@@ -119,9 +119,10 @@ def games(path=None):
                         raise SystemExit("%s: %s has no `kind` to name it by" % (path, system))
                     out[system].append(dict(plain, **dict(
                         g, rom=os.path.expanduser(g["rom"]), own=True)))
+    roms = os.path.join(retro_bench.trees() or retro_bench.RETRO, "roms")
     for e in retro_bench.BENCH:
         out[e["system"]].append(dict(
-            plain, rom=os.path.join(retro_bench.ROMS, e["rom"]), kind="homebrew: " + e["rom"],
+            plain, rom=os.path.join(roms, e["rom"]), kind="homebrew: " + e["rom"],
             press=PRESS.get(e["system"], []), apart=e["system"] in APART, own=False))
     return out
 
@@ -173,12 +174,14 @@ def sign(src, dst, chip):
 def build(systems):
     man = json.load(open(os.path.join(retro_bench.CART, "manifest.json")))["moybyte"]["modules"]
     script = os.path.join(retro_bench.RETRO, "build.py")
-    subprocess.check_call([sys.executable, script, "library", "--chip", "wasm"])
+    env = dict(os.environ, MOYBYTE_RETRO_TREES=retro_bench.trees() or retro_bench.RETRO)
+    subprocess.check_call([sys.executable, script, "library", "--chip", "wasm"], env=env)
     for kind, more in (("stats", ["--stats", str(STATS)]), ("signed", [])):     # the ones that ship last
         os.makedirs(os.path.join(OUT, kind), exist_ok=True)
         for chip in CHIPS:
             names = [s for s in systems if chip in man[s]["native"]]
-            subprocess.check_call([sys.executable, script, "library", *names, "--chip", chip, *more])
+            subprocess.check_call([sys.executable, script, "library", *names, "--chip", chip, *more],
+                                  env=env)
             for stem in ["main"] + names:
                 name = "%s.%s.elf" % (stem, chip)
                 sign(os.path.join(retro_bench.CART, name), os.path.join(OUT, kind, name), chip)

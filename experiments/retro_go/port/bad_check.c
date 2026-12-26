@@ -116,6 +116,11 @@ int32_t moy_read(const char *name, int32_t name_len, int32_t offset, void *dst, 
     return got;
 }
 
+int32_t moy_erase(const char *path, int32_t n) {
+    (void)path, (void)n;
+    return -1;
+}
+
 int32_t moy_write(const char *path, int32_t n, const void *data, int32_t len) {
     const volatile uint8_t *p = data;
     (void)path, (void)n;

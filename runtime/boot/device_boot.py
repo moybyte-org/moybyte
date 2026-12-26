@@ -286,6 +286,10 @@ def boot_ok(ws, kernel=None):
         dump = core_dump()
         if dump:
             print("core dump: %d bytes in flash (tools/coredump.py)" % dump)
+        left = ws.autorun.left
+        if left is not None:
+            ws.notices.left_off(*left)
+            return rec
         who = rec.get("id") or rec.get("task") or "?"
         ws.notices.notice(_ui_draw.s("notice.crashed_last"), "%s: %s" % (who, rec.get("what") or rec.get("kind")),
                   "warn", 10000)

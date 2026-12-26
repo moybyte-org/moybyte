@@ -26,29 +26,34 @@ def _open_code_and_commit(ws, text):
     assert ws.saves.save_code() is True          # persist + journal one durable step
 
 
+def _main(ws):
+    """The cart's main.py once a step taken back is written (HistoryRouter.settle)."""
+    ws.history.settle()
+    return (Path(ws.cart["path"]) / "main.py").read_text()
+
+
 def test_undo_redo_walk_through_the_console(tmp_path):
     ws = _make_ws_with_cart(tmp_path, "def _draw():\n    cls(0)\n")
-    path = ws.cart["path"]
     _open_code_and_commit(ws, V1)
     _open_code_and_commit(ws, V2)
-    assert (Path(path) / "main.py").read_text() == V2
+    assert _main(ws) == V2
 
     # undo: the live file + the editor buffer both revert to V1
     assert ws.history.undo() is True
-    assert (Path(path) / "main.py").read_text() == V1
+    assert _main(ws) == V1
     assert ws.editor.text() == V1          # the editor was rebuilt over the restored file
     assert ws.cart["src"] == V1            # and the live cart data too
 
     # undo again gives back what the first commit found, and that is the floor
     assert ws.history.undo() is True
-    assert (Path(path) / "main.py").read_text() == "def _draw():\n    cls(0)\n"
+    assert _main(ws) == "def _draw():\n    cls(0)\n"
     assert ws.history.undo() is False
 
     # redo steps forward to V1, then V2
     assert ws.history.redo() is True
-    assert (Path(path) / "main.py").read_text() == V1
+    assert _main(ws) == V1
     assert ws.history.redo() is True
-    assert (Path(path) / "main.py").read_text() == V2
+    assert _main(ws) == V2
     assert ws.editor.text() == V2
 
     # redo at the top is a no-op
@@ -58,16 +63,15 @@ def test_undo_redo_walk_through_the_console(tmp_path):
 def test_new_commit_after_undo_truncates_redo(tmp_path):
     # Google-Docs rule, end to end: editing after an undo drops the redo future.
     ws = _make_ws_with_cart(tmp_path, "def _draw():\n    cls(0)\n")
-    path = ws.cart["path"]
     _open_code_and_commit(ws, V1)
     _open_code_and_commit(ws, V2)
-    assert ws.history.undo() is True and (Path(path) / "main.py").read_text() == V1
+    assert ws.history.undo() is True and _main(ws) == V1
 
     v3 = "def _draw():\n    cls(3)  # three\n"
     _open_code_and_commit(ws, v3)          # a NEW commit while rewound
-    assert (Path(path) / "main.py").read_text() == v3
+    assert _main(ws) == v3
     assert ws.history.redo() is False              # V2 was truncated -- nothing ahead
-    assert ws.history.undo() is True and (Path(path) / "main.py").read_text() == V1
+    assert ws.history.undo() is True and _main(ws) == V1
 
 
 def test_undo_redo_keyboard_shortcut_in_code_editor(tmp_path):
@@ -75,7 +79,6 @@ def test_undo_redo_keyboard_shortcut_in_code_editor(tmp_path):
     # walk (these control bytes are never inserted as text).
     from runtime import host_app
     ws = _make_ws_with_cart(tmp_path, "def _draw():\n    cls(0)\n")
-    path = ws.cart["path"]
     drv = host_app.ConsoleDriver(ws)
     _open_code_and_commit(ws, V1)
     _open_code_and_commit(ws, V2)
@@ -83,12 +86,12 @@ def test_undo_redo_keyboard_shortcut_in_code_editor(tmp_path):
 
     drv.type_char(0x1A)                     # Ctrl+Z
     drv.frame(1 / 30)
-    assert (Path(path) / "main.py").read_text() == V1
+    assert _main(ws) == V1
     assert ws.editor.text() == V1
 
     drv.type_char(0x19)                     # Ctrl+Y
     drv.frame(1 / 30)
-    assert (Path(path) / "main.py").read_text() == V2
+    assert _main(ws) == V2
     assert ws.editor.text() == V2
 
 

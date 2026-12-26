@@ -91,6 +91,7 @@ _Static_assert(BAND_ROWS % 8 == 0
 typedef struct {
     moy_rgeom_t g;
     const uint16_t *pal;
+    int light;                      // the level the first frame is lit at
     uint16_t *buf[2];               // a scanning panel's two frames
     void *band;                     // internal SRAM the DMA reaches; the band
                                     // is its first BAND_ALIGN boundary
@@ -546,7 +547,7 @@ static void play_task(void *arg) {
     }
     // First light: the first frame on the glass, then the light.
     frame(P.buf[0], 0, &P.keep[0]);
-    MOY_KERNEL_PANEL(backlight)(moy_kernel_light());
+    MOY_KERNEL_PANEL(backlight)(P.light);
     P.t0_us = moy_now_us();
     P.st.lit_ms = (uint32_t)(P.t0_us / 1000);
     P.st.frames = 1;
@@ -747,7 +748,7 @@ static void *slot_take(size_t n) {
 }
 #endif
 
-bool moy_boot_play_begin(const moy_rgeom_t *g, const uint16_t *pal, int level) {
+bool moy_boot_play_begin(const moy_rgeom_t *g, const uint16_t *pal, int level, int light) {
     if (s_play == NULL) {
         s_play = moy_kalloc(sizeof(play_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
         if (s_play == NULL) {
@@ -817,6 +818,7 @@ bool moy_boot_play_begin(const moy_rgeom_t *g, const uint16_t *pal, int level) {
     #endif
     P.pal = pal;
     P.st.chime = level;
+    P.light = light;
     for (int i = 0; i < 4; i++) {
         P.st.beat_ms[i] = P.st.beat_own_ms[i] = MOY_BOOT_SYNC_NONE;
     }

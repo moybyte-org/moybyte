@@ -308,7 +308,7 @@ def test_save_persists_blocks_and_main_and_reloads(tmp_path):
     assert reloaded["src"].startswith("# Made with Moybyte blocks")
     assert "score = 0" in reloaded["src"]
     # a fresh editor over the reloaded cart restores the same tree
-    again = BlockEditor(blocks, moy_carts.load_blocks(cart["path"]))
+    again = BlockEditor(blocks, moy_carts.load(cart["path"])["blocks"])
     assert {k: v for k, v in again.program.items() if k not in ("made", "was")} == mine
 
 
@@ -324,7 +324,7 @@ def test_a_save_short_of_heap_says_so(tmp_path, monkeypatch):
     monkeypatch.setattr(sys.modules[type(ws.block_ui).__module__]._blocks_mod,
                         "compile_blocks", compile_blocks)
     assert ws.block_ui.save_blocks() is False
-    assert ws.block_ui.blk_status.startswith("BAD: ")
+    assert ws.block_ui.blk_status == "CAN'T SAVE" and ws.run.project.save_failed
 
 
 def test_compile_check_raises_a_short_heap(monkeypatch):

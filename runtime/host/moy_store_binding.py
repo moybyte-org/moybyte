@@ -27,6 +27,7 @@ import json
 import os
 import types
 from moy_store_face import moy_buf_t as _Buf, moy_cart_t as _Cart, moy_cat_entry_t as _Entry
+from moy_store_face import moy_jstep_t as _Step
 
 
 _NONE = -1
@@ -38,16 +39,11 @@ _U32 = c.c_uint32
 _PB = c.POINTER(_Buf)
 
 
-class _Step(c.Structure):                   # moy_jstep_t (moy_journal.h)
-    _fields_ = [("ts", c.c_int64), ("at", c.c_int64), ("step", c.c_uint32),
-                ("seq", c.c_uint32), ("set", c.POINTER(c.c_char_p)), ("nset", c.c_size_t),
-                ("note", c.c_char_p), ("note_n", c.c_size_t), ("exact", c.c_int)]
-
-
 _PU32 = c.POINTER(c.c_uint32)
 _PS = c.POINTER(c.c_size_t)
 _PV = c.POINTER(c.c_void_p)
 _JENT = c.CFUNCTYPE(c.c_int, c.c_void_p, c.c_uint32, c.c_void_p, c.c_size_t)
+_JTEXT = c.CFUNCTYPE(None, c.c_void_p, c.c_char_p, c.c_void_p, c.c_size_t)
 
 
 _CATFN = c.CFUNCTYPE(c.c_int, c.c_void_p, c.POINTER(_Entry))
@@ -107,8 +103,9 @@ _SIGS = (
     ("moy_journal_recover", [_P, _PB], c.c_int),
     ("moy_journal_append", [_P, _P, _P, _S, c.c_int, c.POINTER(_Step)], c.c_int),
     ("moy_journal_sound", [_P, _P, _P, _S, c.POINTER(_Step)], c.c_int),
-    ("moy_journal_undo", [_P, c.POINTER(_P), _S, _PB], c.c_int),
-    ("moy_journal_redo", [_P, c.POINTER(_P), _S, _PB], c.c_int),
+    ("moy_journal_walk", [_P, c.c_int, c.POINTER(_P), _S, c.c_int64, _PB], c.c_int),
+    ("moy_journal_look", [_P, c.c_int, c.POINTER(_P), _S, c.c_int64, _JTEXT,
+                          c.c_void_p, _PB], c.c_int),
     ("moy_journal_can", [_P, c.c_int, c.POINTER(_P), _S, c.c_int64], c.c_int),
     ("moy_journal_compact", [_P], c.c_int),
     ("moy_journal_list", [_P, _P, _JENT, c.c_void_p], c.c_int),
@@ -726,9 +723,11 @@ def binding():
     def _step(ts, step, at, set_, note, exact):
         arr, n = _names(set_)
         o = None if note is None else _data(note)
-        return _Step(ts=int(ts), at=-1 if at is None else int(at), step=int(step),
-                     set=arr, nset=n, note=o, note_n=len(o or b""),
-                     exact=1 if exact else 0)
+        st = _Step(ts=int(ts), at=-1 if at is None else int(at), step=int(step),
+                   set=c.cast(arr, c.c_void_p), nset=n, note=o, note_n=len(o or b""),
+                   exact=1 if exact else 0)
+        st.names = arr                  # the C reads them while the call runs
+        return st
 
     def journal_append(cart, file, data, grad, ts, step, at, set_, note, exact):
         b = None if data is None else _data(data)
@@ -745,16 +744,24 @@ def binding():
                                      c.byref(st)))
         return st.seq or None
 
-    def _walk(fn, cart, files):
+    def journal_walk(cart, how, files, at):
         lib, buf = _lib(), _Buf()
         arr, n = _names(files)
-        return _moved(lib, fn(_path(cart), arr, n, c.byref(buf)), buf)
+        return _moved(lib, lib.moy_journal_walk(_path(cart), how, arr, n,
+                                                -1 if at is None else int(at),
+                                                c.byref(buf)), buf)
 
-    def journal_undo(cart, files):
-        return _walk(_lib().moy_journal_undo, cart, files)
+    def journal_look(cart, redo, files, at):
+        lib, buf = _lib(), _Buf()
+        arr, n = _names(files)
+        texts = {}
 
-    def journal_redo(cart, files):
-        return _walk(_lib().moy_journal_redo, cart, files)
+        def text(_ctx, file, t, size):
+            texts[file.decode()] = c.string_at(t, size).decode("utf-8")
+        said = _moved(lib, lib.moy_journal_look(_path(cart), 1 if redo else 0, arr, n,
+                                                 -1 if at is None else int(at),
+                                                 _JTEXT(text), None, c.byref(buf)), buf)
+        return None if said is None else (said, texts)
 
     def journal_can(cart, redo, files, at):
         arr, n = _names(files)

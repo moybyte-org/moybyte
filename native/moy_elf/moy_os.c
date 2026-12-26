@@ -293,6 +293,9 @@ static void *thr_main(void *arg)
     moy_os_lock();
     self_set(t);
     moy_os_unlock();
+    if (service && t == &p->thr[0]) {
+        moy_evq_mine(pid);
+    }
 #ifndef MOY_ON_BOARD
     if (setjmp(t->home) != 0) {
         thr_done(t);
@@ -1582,6 +1585,9 @@ static int game_file(int op, const char *name, size_t n, uint32_t arg, void *buf
             gfile_t c = { ch, op, copy, n, arg, buf, len, r };
             if (op == GF_WRITE ? game_write(t->p, &c) : vm_hop(t->p, gfile_body, &c)) {
                 r = c.r;
+            }
+            if (op == GF_WRITE) {
+                ch->refused = r == -2 || r == -3;   // moy_files.h's answers
             }
             if (copy != stack) {
                 moy_os_free(copy);

@@ -718,13 +718,30 @@ void moy_evq_kick(uint32_t pid) {
     }
 }
 
-void moy_evq_unwait(uint32_t pid) {
+static void set_who(uint32_t pid, moy_sync_who_t who) {
     MOY_SYNC_LOCK(&s_lock);
     int i = slot_of(pid);
     if (i >= 0) {
-        s_who[i] = NULL;
+        s_who[i] = who;
     }
     MOY_SYNC_UNLOCK(&s_lock);
+}
+
+void moy_evq_unwait(uint32_t pid) {
+    set_who(pid, NULL);
+}
+
+void moy_evq_mine(uint32_t pid) {
+    set_who(pid, moy_sync_me());
+}
+
+uint32_t moy_evq_pid_of(const void *task) {
+    for (uint32_t i = 0; i < MOY_EVQ_PROCS && task != NULL; i++) {
+        if (s_q[i] != NULL && (const void *)s_who[i] == task) {
+            return s_pid[i];
+        }
+    }
+    return 0;
 }
 
 // Every queue whose flags hold `mask` closed (0: every queue).

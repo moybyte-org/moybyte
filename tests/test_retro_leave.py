@@ -14,6 +14,7 @@ old is in the file whatever comes next.
 import json
 import os
 import subprocess
+import time
 
 import pytest
 
@@ -74,7 +75,7 @@ class _Console:
         man = {"format": "moy-3", "title": TITLE, "id": "local.keeper", "runtime": "wasm",
                "main": "main.wasm", "memory": 4, "canvas": "320x240", "input": ["buttons"],
                "writable": ["saves/"], "extensions": ["moybyte.app"],
-               "moybyte": {"type": "game", "native": native, "permissions": [], "handles": [ROM],
+               "moybyte": {"type": "game", "native": native, "handles": [ROM],
                            "modules": {"main": {"types": [ROM], "native": native}}}}
         (cart / "manifest.json").write_text(json.dumps(man))
         (cart / "main.wasm").write_bytes(b"\0asm\1\0\0\0")
@@ -126,7 +127,7 @@ class _Console:
 
     def saved(self):
         """The one save on the medium as its count, None with no file."""
-        files = sorted(os.listdir(str(self.kept))) if self.kept.is_dir() else []
+        files = sorted(f for f in os.listdir(str(self.kept)) if f.endswith(".sav")) if self.kept.is_dir() else []
         if not files:
             return None
         assert len(files) == 1 and files[0].endswith(".sav"), files
@@ -198,6 +199,93 @@ def test_a_row_that_leaves_for_the_library_keeps_the_save(hand, row):
             hand.frames(1)
         assert seen and seen[0] == (TITLE, count), "the library opened on %r" % seen
         _again(hand, count)
+
+
+def _refused(c):
+    """The save's file cannot be written: a folder stands where it is staged
+    (moy_files.h's "~part"), and the rest of the cart's own folder can be."""
+    c.key("a")
+    for _ in range(300):                # the writer's thread goes by the wall's clock
+        c.frames(1)
+        if c.saved() == 1:
+            break
+        time.sleep(0.01)
+    name, = os.listdir(str(c.kept))
+    (c.kept / (name + "~part") / "x").mkdir(parents=True)
+
+
+def _said(c):
+    """Whether the library says it, the game gone."""
+    if not c.on_library():
+        c.library()
+    return c.ws.run.canvas.pix(1, 0) == 1
+
+
+@pytest.mark.parametrize("way", ["Quit", "Choose another game", "another cart"])
+def test_a_save_that_fails_as_the_game_is_left_is_said_by_the_library(hand, way):
+    hand.library()
+    hand.pick()
+    _refused(hand)
+    hand.key("a")
+    if way == "another cart":
+        open_cart(hand.ws, OTHER)
+    else:
+        hand.card(way)
+    hand.frames()
+    assert _said(hand)
+
+
+@pytest.mark.parametrize("way", ["its window's X", "closed while held"])
+def test_a_save_that_fails_as_the_desk_closes_the_game_is_said_by_the_library(desk, way):
+    ws = desk.ws
+    desk.library()
+    ws.wm.play_in_window()
+    desk.frames()
+    desk.pick()
+    _refused(desk)
+    desk.key("a")
+    if way == "its window's X":
+        ws.wm.close_window_kind("desktop")
+    else:
+        open_cart(ws, OTHER)
+        ws.procs.close(ws.procs.list[0])
+    desk.frames()
+    assert _said(desk)
+
+
+def test_a_save_that_was_kept_says_nothing(hand):
+    hand.library()
+    hand.pick()
+    hand.key("a")
+    hand.card("Quit")
+    hand.frames()
+    assert hand.saved() == 1 and not _said(hand)
+
+
+@pytest.mark.parametrize("way", ["Quit", "Choose another game", "another cart"])
+@pytest.mark.parametrize("dead", [True, False])
+def test_a_storage_that_takes_no_file_is_said_by_the_console(hand, way, dead):
+    """A card pulled out takes no note of the game's either. A refused save
+    that left one is the library's to say, and the console says nothing."""
+    from notifications import NOTES
+    NOTES.reset()
+    hand.library()
+    hand.pick()
+    _refused(hand)
+    if dead:
+        os.chmod(str(hand.kept), 0o555)
+        if os.access(str(hand.kept), os.W_OK):
+            pytest.skip("a user no folder refuses")
+    hand.key("a")
+    if way == "another cart":
+        open_cart(hand.ws, OTHER)
+    else:
+        hand.card(way)
+    hand.frames()
+    os.chmod(str(hand.kept), 0o755)
+    assert [n.summary for n in NOTES.list] == ["Last save not kept"] * dead
+    assert _said(hand) is not dead
+    NOTES.reset()
 
 
 def test_the_windows_x_keeps_the_save(desk):

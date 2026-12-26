@@ -35,11 +35,13 @@ CHECK = 30
 SETTLE = 2 * CHECK
 CEILING = 10 * CHECK
 RETRY = 20 * CHECK
+UNKEPT = b"saves/unkept"                # moy_rg.h
 
 READ = ctypes.CFUNCTYPE(ctypes.c_int32, ctypes.c_char_p, ctypes.c_int32, ctypes.c_int32,
                         ctypes.c_void_p, ctypes.c_int32)
 WRITE = ctypes.CFUNCTYPE(ctypes.c_int32, ctypes.c_char_p, ctypes.c_int32, ctypes.c_void_p,
                          ctypes.c_int32)
+ERASE = ctypes.CFUNCTYPE(ctypes.c_int32, ctypes.c_char_p, ctypes.c_int32)
 LIST = ctypes.CFUNCTYPE(ctypes.c_int32, ctypes.c_char_p, ctypes.c_int32, ctypes.c_int32,
                         ctypes.c_void_p, ctypes.c_int32)
 CFG = ctypes.CFUNCTYPE(ctypes.c_int32, ctypes.c_char_p, ctypes.c_int32, ctypes.c_void_p,
@@ -49,7 +51,7 @@ FILL = ctypes.CFUNCTYPE(None)
 
 
 class Verbs(ctypes.Structure):
-    _fields_ = [("read", READ), ("write", WRITE), ("list", LIST), ("cfg", CFG),
+    _fields_ = [("read", READ), ("write", WRITE), ("erase", ERASE), ("list", LIST), ("cfg", CFG),
                 ("print", PRINT), ("fill", FILL), ("players", ctypes.c_int32)]
 
 
@@ -85,6 +87,7 @@ class Console:
         (self.cart / "manifest.json").write_text('{"writable": ["saves/"]}')
         self.saves = root / "apps" / "local.retro"
         self.refuse = 0                 # what the next writes answer, where not 0
+        self.dead = False               # whether they refuse an empty file too
         self.short = None               # the most bytes a read of a save gives, where not None
         self.writes = []                # (path, bytes), each one that was kept
 
@@ -93,8 +96,13 @@ class Console:
         out = {}
         if self.saves.is_dir():
             for f in sorted(os.listdir(self.saves)):
-                out[moy_play.files_path_of(f).decode()] = (self.saves / f).read_bytes()
+                if moy_play.files_path_of(f) != UNKEPT:
+                    out[moy_play.files_path_of(f).decode()] = (self.saves / f).read_bytes()
         return out
+
+    def unkept(self):
+        """Whether Retro's library, opened now, says the last save was not kept."""
+        return self.saves.is_dir() and UNKEPT in map(moy_play.files_path_of, os.listdir(self.saves))
 
     def run(self, rom, opened="game.gb", cap=64, tail=0, players=1, name="open.gb"):
         return Run(self, rom, opened, cap, tail, players, name)
@@ -138,11 +146,11 @@ class Run:
             path = path[:n]
             if not path.startswith(b"saves/") or len(path) > 64:
                 return -1
-            if con.refuse:
+            if con.refuse and (length or con.dead):
                 return con.refuse
             blob = ctypes.string_at(data, length)
             r = self.files.write(path, blob)
-            if r == 0:
+            if r == 0 and path != UNKEPT:
                 con.writes.append((path.decode(), blob))
             return r
 
@@ -164,7 +172,7 @@ class Run:
             self.clock += 1
             ctypes.memmove(self.tail, bytes([self.clock & 0xFF]) * tail, tail)
 
-        self.keep = Verbs(READ(read), WRITE(write), LIST(names), CFG(cfg),
+        self.keep = Verbs(READ(read), WRITE(write), ERASE(lambda p, n: self.files.erase(p[:n])), LIST(names), CFG(cfg),
                           PRINT(lambda s, n: self.said.append(s[:n].decode())), FILL(fill), players)
         self.lib.harness_set(ctypes.byref(self.keep))
         self.lib.harness_open.argtypes = [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32,
@@ -248,6 +256,42 @@ def test_the_console_closing_the_game_writes_what_is_unwritten(con):
     run.frames(1)
     run.end()
     assert con.run(ROM).mem[0] == 1
+
+
+@pytest.mark.parametrize("why", [-2, -3])
+@pytest.mark.parametrize("before", [False, True])
+def test_a_last_write_the_storage_refuses_is_left_for_the_library(con, why, before):
+    """The game's screen is gone as its last write fails, and a file it had
+    from before is not the save the player made."""
+    if before:
+        run = con.run(ROM)
+        run.mem[0] = 9
+        run.end()
+        assert not con.unkept()
+    files = con.saved()
+    run = con.run(ROM)
+    con.refuse = why
+    run.mem[0] = 1
+    run.frames(1)
+    run.end()
+    assert con.saved() == files and con.unkept()
+    run = con.run(ROM)                  # opened again, with no library between them
+    con.refuse = 0
+    run.mem[0] = 2
+    run.end()
+    assert next(iter(con.saved().values()))[0] == 2 and not con.unkept()
+
+
+@pytest.mark.parametrize("dead", [False, True])
+def test_a_refused_write_that_was_made_since_is_not_said_after(con, dead):
+    run = con.run(ROM)
+    con.refuse, con.dead = -3, dead
+    run.mem[0] = 1
+    run.frames(CHECK + SETTLE)
+    assert con.unkept() is not dead     # a killed game's, too
+    con.refuse = 0
+    run.end()
+    assert next(iter(con.saved().values()))[0] == 1 and not con.unkept()
 
 
 def test_memory_that_never_rests_is_written_every_few_seconds(con):

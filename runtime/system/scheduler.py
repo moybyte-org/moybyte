@@ -1611,14 +1611,24 @@ def boot(ws):
     """The console's services at its first frame: those a VM stop left
     running taken back first (`take_back`), then the autostart ones and the
     Python ones the resume record names started; a service taken back is
-    not started again. Answers the pids started and taken back."""
+    not started again, and one the last boots crashed in is turned off
+    (`crash_guard.Autorun`). Answers the pids started and taken back."""
     attach(ws)
     out = SCHED.take_back(ws) if SCHED.kept else []
     carts = getattr(ws, "carts", None)
+    auto = getattr(ws, "autorun", None)
     for cart in (carts.all if carts is not None else ()):
-        if wants_autostart(ws, cart) or cart.get("path") in SCHED.resumed:
+        wants = wants_autostart(ws, cart)
+        if wants and auto is not None and auto.out(SERVICE, service_name(cart)):
+            SCHED.set_choice(service_name(cart), False)
+            ws.notices.left_off(cart.get("title") or service_name(cart),
+                                "Settings, Services")
+            continue
+        if wants or cart.get("path") in SCHED.resumed:
             pid = start_cart(ws, cart)
             if pid is not None:
                 out.append(pid)
     SCHED.resumed = ()
+    if auto is not None and auto.owed():
+        SCHED._plain_wake(SCHED.wakes.after, auto.WINDOW_MS, auto.heal)
     return out
