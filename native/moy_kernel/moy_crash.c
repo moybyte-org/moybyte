@@ -115,6 +115,16 @@ void moy_kstate_open(moy_kstate_t *st) {
     st->crash_limit = MOY_CRASH_LIMIT;
 }
 
+void moy_kstate_build(moy_kstate_t *st, uint32_t build) {
+    if (st->build != build) {
+        st->build = build;
+        st->unproven = 0;
+        st->crashes = 0;
+        st->next = MOY_BOOT_NONE;
+        st->reason = MOY_WHY_NONE;
+    }
+}
+
 void moy_kstate_intake(moy_kstate_t *st, moy_crash_rec_t *rec, uint32_t build) {
     if (rec == NULL) {
         st->crashes = 0;
@@ -122,6 +132,7 @@ void moy_kstate_intake(moy_kstate_t *st, moy_crash_rec_t *rec, uint32_t build) {
     }
     if (rec->build != build) {
         rec->alone = 0;
+        return;
     }
     if ((rec->role == MOY_ROLE_NONE || rec->role == MOY_ROLE_SERVICE || rec->alone)
                && rec->kind != MOY_CRASH_RESET

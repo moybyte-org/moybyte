@@ -250,6 +250,7 @@ static void moy_kernel_intake(void) {
               | (uint32_t)app->app_elf_sha256[2] << 8 | app->app_elf_sha256[3];
     uint32_t prev_boot = moy_k_kst.magic == MOY_KSTATE_MAGIC ? moy_k_kst.boot : 0;
     moy_kstate_open(&moy_k_kst);
+    moy_kstate_build(&moy_k_kst, s_build);
     esp_reset_reason_t rr = esp_reset_reason();
     bool have = moy_crash_valid(&moy_k_krec);
     if (!have && !moy_kernel_unclean(rr)) {
