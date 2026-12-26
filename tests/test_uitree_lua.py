@@ -8,6 +8,7 @@
 - The checker (tools/uitree_lua_check.py): one failing case per error code a
   Lua app can raise, each reported at its file and line.
 """
+import time
 import json
 import os
 import shutil
@@ -800,6 +801,9 @@ def test_a_cancelled_timer_runs_nothing(tmp_path):
     seq0 = moy_log.next()
     open_cart(ws, "Timers")
     for _ in range(12):
+        frame()
+    time.sleep(0.1)                         # 100 ms of the clock is no minute
+    for _ in range(3):
         frame()
     assert ws.run.player.cart_error is None
     lines = [r[4] for r in moy_log.read(seq0, 4000) if "[trace]" in str(r[4])]
