@@ -11,6 +11,7 @@
 #include "moy_shape.h"
 #include "moy_img.h"
 #include "moy_png.h"
+#include "moy_uitree_jpeg.h"
 
 // The decoders are other modules': an image without one draws no picture of its kind.
 #pragma weak moy_png_begin
@@ -524,6 +525,14 @@ static int decode(ent_t *E, const uit_pic_src_t *s, char *why, size_t wn)
         const uint8_t *raw = (const uint8_t *)s->p;
         if (raw && s->n >= 8 && !memcmp(raw, "\x89PNG\r\n\x1a\n", 8))
             return decode_png(E, raw, s->n, why, wn);
+        if (raw && uit_jpeg_is(raw, s->n)) {
+            int rc = uit_jpeg(raw, s->n, E->w, E->h, &E->px, why, wn);
+            if (rc == D_OK) {
+                E->form = F_COVER, E->pw = E->w, E->ph = E->h;
+                E->bytes = (uint32_t)E->w * (uint32_t)E->h * 2u;
+            }
+            return rc;
+        }
         return decode_moyimg(E, raw, raw ? s->n : 0, why, wn);
     }
     case UIT_PIC_IDX:

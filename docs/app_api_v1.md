@@ -798,7 +798,7 @@ console's store (`"drawings/Cat"`), `image.own("KEY")` one your app puts,
 `image.cart(PATH)` a cart's cover. An image state or model field
 (`ui.IMAGE`) holds one or none, and a card's `image=` names it (`".pic"`),
 as `picture(image)`'s head does. Your own pictures are
-`ui.pictures.put(KEY, ...)`: its bytes (`data=`, a cover PNG or a
+`ui.pictures.put(KEY, ...)`: its bytes (`data=`, a cover PNG, a JPEG or a
 `.moyimg`), an indexed drawing in the console's 64 colours (`w=`, `h=`,
 `pixels=`), or a drawer the engine calls at the card's size (`render=`, a
 function of `(w, h)` answering a layer that size, `None` where it cannot);
@@ -826,8 +826,9 @@ A card shows its icon tile until its picture lands, one decoded a frame
 before the frame paints, and keeps it while the page is in view; a picture
 that does not decode fails, traced once, until its source moves. A drawing
 stands whole in its tile at its own aspect; a cover PNG and a drawn picture
-fill it, and the engine copies a drawn picture's pixels and gives the layer
-back at once. The decisions, owner/main session 2026-12-05:
+fill it, and so does a JPEG (level 29), its middle decoded at the tile's size:
+a baseline one of 8 to 1600 pixels a side, any other fails. The engine copies a
+drawn picture's pixels and gives the layer back at once. The decisions, owner/main session 2026-12-05:
 
 1. **One picture body, in C, for every front**
    (`native/moy_uitree/moy_uitree_pics.c`, moy_uitree.h's THE PICTURE BODY):

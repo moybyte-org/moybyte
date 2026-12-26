@@ -33,6 +33,7 @@ separate question from what is committed.
 | dash, the Debian Almquist shell (the terminal's shell, every image) | `native/moy_sh/dash/` | [dash](https://git.kernel.org/pub/scm/utils/dash/dash.git) | BSD-3-Clause | **Yes** — `native/moy_sh/patches/`; generators run |
 | `elf_loader` (the native tier's loader) | `native/moy_elf/elf_loader/` | Espressif's [elf_loader](https://components.espressif.com/components/espressif/elf_loader) ([espressif/esp-iot-solution](https://github.com/espressif/esp-iot-solution)) | Apache-2.0 | **Yes** — `native/moy_elf/patches/` |
 | minimp3 (the media service's MP3 decoder) | `native/moy_media/minimp3.h` | [lieff/minimp3](https://github.com/lieff/minimp3) | CC0-1.0 | No |
+| TJpgDec R0.03 (the JPEG decoder of a page's pictures) | `native/moy_uitree/tjpgd.c`, `native/moy_uitree/tjpgd.h` | [elm-chan.org](https://elm-chan.org/fsw/tjpgd/) | ChaN's own terms: any use, the notice kept | No |
 | The SDK's libm: fdlibm's float functions and musl's double ones (a P4 module's `<math.h>`) | `sdk/libc/m/libm/`, `sdk/libc/m/libm_dbl/` | [MicroPython](https://github.com/micropython/micropython)'s `lib/libm` (fdlibm via newlib-nano) and `lib/libm_dbl` (musl 1.1.16) | Sun's fdlibm notice; MIT | No (a subset of the files) |
 | Jet software 3D rasteriser (the compiled Jet carts) | `ports/jet/jet/` | [CubeCoders/Jet](https://github.com/CubeCoders/Jet) | MIT | No |
 | Utah teapot mesh + the scene it is lit in (the showcase cart) | `ports/jet/teapot.moy/teapot.obj`, `ports/jet/teapot.moy/src/scene.cpp` | [CubeCoders/JetExamples](https://github.com/CubeCoders/JetExamples), from freeglut's teapot data | MIT; freeglut's X11-style notice | Converted to OBJ; the scene ported |
@@ -433,6 +434,22 @@ implementation).
   `native/moy_media/UPSTREAM.md`.
 - **Licence:** CC0-1.0, dedicated to the public domain by its authors (the
   notice is in the file's header).
+- **Modified: no.**
+
+### 2.13a TJpgDec — the JPEG decoder
+
+`native/moy_uitree/tjpgd.c`, `native/moy_uitree/tjpgd.h`
+
+What a page's JPEG picture, a music cover, is decoded by
+(`native/moy_uitree/moy_uitree_jpeg.c` compiles it under its own settings,
+`native/moy_uitree/tjpgdcnf.h`).
+
+- **Upstream:** <https://elm-chan.org/fsw/tjpgd/>, release R0.03, its SHA-256 in
+  `native/moy_uitree/UPSTREAM.md`.
+- **Licence:** ChaN's own terms, in the head of both files: "No restriction on
+  use. You can use, modify and redistribute it for personal, non-profit or
+  commercial products UNDER YOUR RESPONSIBILITY. Redistributions of source code
+  must retain the above copyright notice." Copyright (C) 2021, ChaN.
 - **Modified: no.**
 
 ### 2.14 The SDK's libm — fdlibm and musl

@@ -27,14 +27,17 @@ from moy_uitree_face import uit_doc_op_t as _Op, uit_pic_src_t as _PicSrc
 
 _DIR = os.path.join(native_build.ROOT, "native", "moy_uitree")
 
-PART = native_build.Part("uitree", ("moy_uitree.h", "moy_uitree_int.h", "moy_uitree.c",
+_JPEG = ("tjpgd.c", "tjpgd.h", "tjpgdcnf.h")        # moy_uitree_jpeg.c compiles it
+_NAMES = ("moy_uitree.h", "moy_uitree_int.h", "moy_uitree.c",
                                     "moy_uitree_lang.c", "moy_uitree_walk.c", "moy_uitree_aot.c", "moy_uitree_run.c",
                                     "moy_uitree_check.c", "moy_uitree_check.h", "moy_uitree_schema.h",
                                     "moy_uitree_wasm.h", "moy_uitree_wasm_rows.h", "moy_uitree_wasm.c",
                                     "moy_uitree_pics.c", "moy_uitree_items.c", "moy_uitree_doc.h", "moy_uitree_doc.c", "moy_png.h",
-                                    "moy_png.c", "moy_img.h"),
+                                    "moy_png.c", "moy_img.h", "moy_uitree_jpeg.h", "moy_uitree_jpeg.c")
+PART = native_build.Part("uitree", _NAMES + _JPEG,
                           (_DIR, os.path.join(native_build.ROOT, "native", "moy_png"),
-                           os.path.join(native_build.ROOT, "native", "moy_store")))
+                           os.path.join(native_build.ROOT, "native", "moy_store")),
+                         compile_names=[n for n in _NAMES if n.endswith(".c")])
 
 _P, _I, _S, _Z = c.c_void_p, c.c_int, c.c_char_p, c.c_size_t
 _I32 = c.POINTER(c.c_int32)

@@ -25,7 +25,7 @@ ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
 VENDORED = (
     "moy_audio/libmoy/", "moy_gfx/libmoy/", "moy_wasm/wamr/", "moy_lua/lua/",
     "moy_ssh/dropbear/", "moy_elf/elf_loader/", "moy_sh/dash/", "moy_net/mbedtls/",
-    "moy_net/monocypher/", "moy_media/minimp3", "p4/moy_dsi/vendor",
+    "moy_net/monocypher/", "moy_media/minimp3", "moy_uitree/tjpgd", "p4/moy_dsi/vendor",
 )
 
 # Headers of ours inside a carried tree (native/moy_lua/lua/MODIFICATIONS.md
