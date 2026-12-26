@@ -1,0 +1,4 @@
+CONFIG_IDF_TARGET="esp32s3"
+# The N16R8 module: 8 MB on eight lines.
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y

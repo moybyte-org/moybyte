@@ -3,64 +3,72 @@
 Espressif's camera board: an ESP32-P4 of revision v3.1 or later
 (`native/p4/v3.md`), 16 MB flash, 32 MB PSRAM, an ESP32-C6 for radio, a 240x240
 ST7789 screen, an OV2710 camera, a microphone, three buttons and an encoder
-([user guide][guide]). `main/first_light.c` shows Moy on its screen and prints
+([user guide][guide]). `main/main.c` shows Moy on its screen and prints
 what the board is; it writes nothing to flash and starts no radio.
 
 [guide]: https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32p4/esp32-p4x-eye/user_guide.html
 
-## 1. Read it, before anything is written
+## 1. Before you start
 
-The USB port marked **Debug** (the other is the camera's own USB device). Power
-switch on I. PORT is its `/dev/serial/by-id/` path: other boards here have the
-same USB ids, so take the one that appears as this board is plugged in.
+- The board has two USB-C sockets: use the one marked **Debug**. The other is
+  the camera's own USB.
+- Power switch on **I**. No other new board connected; the boards already in use
+  may stay.
+- No free USB port on the PC: `.venv/bin/python tools/board.py ports` shows which
+  boards are "held" by running work; unplug one that is not.
+- Try the factory camera app first: it shows that the screen, the camera, the
+  buttons and the knob all work.
 
-```bash
-E=".venv/bin/python -m esptool --chip esp32p4 -p PORT"
-$E chip_id                    # the revision: v3.1 or later, else stop here
-$E flash_id                   # 16 MB
-$E get_security_info          # secure boot and flash encryption both off
-.venv/bin/python -m espefuse --chip esp32p4 -p PORT summary > efuse.txt   # reads only
-```
+## 2. The steps
 
-No answer: hold Boot (the gear), press Reset (the arrow), let go of Boot.
-
-Then its whole flash, twice, and the two must be the same file:
+In a terminal, at the top of the repository, one after another. Each says what
+it found, and stops by itself when something is not as expected.
 
 ```bash
-$E -b 921600 read_flash 0 0x1000000 eye_factory_a.bin
-$E -b 921600 read_flash 0 0x1000000 eye_factory_b.bin
-sha256sum eye_factory_*.bin
+.venv/bin/python experiments/first_light/first_light.py p4x_eye read
+.venv/bin/python experiments/first_light/first_light.py p4x_eye backup
+experiments/first_light/build.sh p4x_eye
+.venv/bin/python experiments/first_light/first_light.py p4x_eye flash
 ```
 
-Keep one with `efuse.txt` outside the repo (it is Espressif's firmware, and may
-hold saved WiFi). It goes back with `$E write_flash 0 eye_factory_a.bin`. The
-factory camera app is worth a look first: it shows that the screen, camera,
-buttons and encoder all work.
-
-## 2. First light
+`read` wants a chip of v3.1 or later and 16 MB of flash. `backup` reads the whole
+flash twice and keeps it only if both reads are the same. **To put the camera
+back exactly as it came:**
 
 ```bash
-experiments/p4x_eye/build.sh
-$E write_flash 0x2000 dist/p4x_eye/first_light.bin
+.venv/bin/python experiments/first_light/first_light.py p4x_eye restore
 ```
 
-On the screen: Moy, `moybyte`, and the revision, flash and PSRAM. On the Debug
-port at each start (press Reset): the same in full, whether the picture was
-drawn, the addresses that answer on I2C, then a line for each press and turn.
+If a step cannot connect: hold Boot (the gear), press and let go of Reset (the
+arrow), let go of Boot, and run the step again. [What keeps this off the other
+boards](../first_light/README.md).
+
+## 3. What you should see
+
+On the screen: Moy, `moybyte`, and the revision, flash and PSRAM. The same in
+full, whether the picture was drawn, the addresses that answer on I2C, and a
+line for each press and turn, are printed; leave this running:
+
+```bash
+.venv/bin/python experiments/first_light/first_light.py p4x_eye listen
+```
+
+It says it all again every few seconds until you press something. Ctrl+C ends
+it.
 
 | if | then |
 |---|---|
-| esptool refuses the image | the chip is not v3.1 or later: this is a finding |
+| `read` stops at the chip's revision | it is not v3.1 or later: a finding; write nothing |
 | the port prints, the screen is dark | GPIO 12 (its power) and 20 (its light), then GPIO 15's reset |
 | the colours are a negative | the `invert_color` line |
 | the encoder is silent | the `ldo 4` line |
 | `psram: 0 MB` | the boot log says why; the rest still runs |
 
-## 3. Pins
+## 4. Pins
 
 From Espressif's [board support code][bsp] and [factory demo][demo], both for
 the ESP32-P4-EYE. The P4X-EYE's guide gives the chip's revision as the one
-difference between the two boards; step 2 checks the screen's and the buttons'.
+difference between the two boards; the first image checks the screen's and the buttons'.
 
 | what | GPIO |
 |---|---|
