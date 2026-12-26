@@ -14,6 +14,8 @@
 AudioBank; undo/redo rides the
 shared #111 op-history core (runtime/editors/op_history.py)."""
 
+import json
+
 from op_history import History, OpCodec, OpHistoryMixin
 
 
@@ -77,8 +79,8 @@ class _MusicOps(OpCodec):
     -- a full before/after pair of the ACTIVE object's editable fields, exactly
     the tuple MusicEditor._snapshot() already produces (kind, bank idx, steps/
     pattern, speed, loop, cursor, then an SFX's name or a track's row_secs). A mutation touches at most one bank object,
-    so a whole-object snapshot pair stays small (a handful of ints + one short
-    list) and is trivially invertible: apply() replays doc._restore(new),
+    so a whole-object snapshot pair stays small, as JSON text, and is trivially
+    invertible: apply() replays doc._restore(new),
     invert() replays doc._restore(old). Both halves are captured AT RECORD
     TIME (right after the edit, in MusicEditor._commit_op), so undo/redo are
     correct even when the cursor has since wandered to a different SFX/track
@@ -86,12 +88,15 @@ class _MusicOps(OpCodec):
     older UndoRedoMixin hooks this replaces."""
 
     def apply(self, doc, op):          # redo -> the recorded NEW state
-        doc._restore(op[1])
+        doc._restore(json.loads(op[1]))
         doc.dirty = True               # replay = content change (clean-tab guard)
 
     def invert(self, doc, op):         # undo -> the recorded OLD state
-        doc._restore(op[0])
+        doc._restore(json.loads(op[0]))
         doc.dirty = True
+
+    def rev(self, doc):
+        return doc.bank.rev
 
 
 class MusicEditor(OpHistoryMixin):
@@ -302,8 +307,9 @@ class MusicEditor(OpHistoryMixin):
         if target >= len(self.bank.sfx):
             s = self._new_sfx()
             if s is not None:
+                self._begin()
                 self.bank.sfx.append(s)
-                self.dirty = True
+                self._end()
         self.sfx_idx = _me_clamp(target, 0, max(0, len(self.bank.sfx) - 1))
         self.step = 0
         self._clamp()
@@ -314,8 +320,9 @@ class MusicEditor(OpHistoryMixin):
         if target >= len(self.bank.music):
             t = self._new_track()
             if t is not None:
+                self._begin()
                 self.bank.music.append(t)
-                self.dirty = True
+                self._end()
         self.track_idx = _me_clamp(target, 0, max(0, len(self.bank.music) - 1))
         self.slot = 0
         self._clamp()
@@ -1328,6 +1335,7 @@ class MusicEditor(OpHistoryMixin):
         dup = self._new_sfx()
         if dup is None:
             return
+        self._begin()
         dup.steps = [list(st) for st in s.steps]
         dup.speed = s.speed
         dup.loop = s.loop
@@ -1340,8 +1348,8 @@ class MusicEditor(OpHistoryMixin):
         self.bank.sfx.append(dup)
         self.sfx_idx = len(self.bank.sfx) - 1
         self.step = 0
-        self.dirty = True
         self._clamp()
+        self._end()
 
     def add_clip(self, pcm, name=None):
         """A recording as a new sound (SPEC.md 8.4): a clip SFX APPENDED (the
@@ -1405,6 +1413,7 @@ class MusicEditor(OpHistoryMixin):
         dup = self._new_track()
         if dup is None:
             return
+        self._begin()
         dup.pattern = _me_copy_pattern(t.pattern)
         dup.speed = t.speed
         dup.loop = t.loop
@@ -1413,8 +1422,8 @@ class MusicEditor(OpHistoryMixin):
         self.bank.music.append(dup)
         self.track_idx = len(self.bank.music) - 1
         self.slot = 0
-        self.dirty = True
         self._clamp()
+        self._end()
 
     # -- bounded in-editor undo/redo (#92, on the #111 op-history core) --------
     # An op is a before/after pair of snapshots ("m"): the cursor (the view,
@@ -1534,7 +1543,7 @@ class MusicEditor(OpHistoryMixin):
             return
         post = self._snapshot_of(pre)
         if _me_moved(pre, post):
-            self._hist.record([pre, post])
+            self._hist.record([json.dumps(pre), json.dumps(post)])
 
     def _begin(self):
         """Open a batch: the edits until `_end` are one undo step."""
