@@ -228,6 +228,8 @@ sys.path.insert(0, ROOT)
 
 FORMAT = 1
 
+# Why a run measures no signed module (the coordinator's passes name the key).
+NO_KEY = "$MOYBYTE_OTA_SIGNING_KEY names no key"
 COMPILED = "Jet Teapot"
 COMPILED_FOLDER = "jet_teapot.moy"
 # The native run's consent: full_access for the app the pushed folder is
@@ -1842,7 +1844,7 @@ class Stage:
         cycled and removed."""
         from tools import board_config, jet_cart, wasm_module
         if wasm_module.signing_key() is None:
-            return self.cycle_absent("wasm", "no OTA signing key on this machine")
+            return self.cycle_absent("wasm", NO_KEY)
         chip = board_config.load(self.board_dir)["board"]["chip"]
         work = tempfile.mkdtemp(prefix="moy_cycle_jet_")
         try:
@@ -1857,7 +1859,7 @@ class Stage:
         from tools import board_config, elf_cart, wasm_module
         chip = board_config.load(self.board_dir)["board"]["chip"]
         if wasm_module.signing_key() is None:
-            return self.cycle_absent("elf", "no OTA signing key on this machine")
+            return self.cycle_absent("elf", NO_KEY)
         if not elf_cart.available(chip):
             return self.cycle_absent("elf", "no %s toolchain for native modules" % chip)
         work = tempfile.mkdtemp(prefix="moy_cycle_elf_")
@@ -2156,11 +2158,14 @@ class Stage:
     def compiled(self):
         """Jet Teapot: built for this chip, pushed, measured uncapped, and
         where the SDK builds its native module (NATIVE_CHIPS), built with it
-        too and measured on it; removed."""
+        too and measured on it; removed. A run that named no OTA signing key
+        measures neither, and the condition `compiled_absent` says so: an
+        unsigned module never runs in place, so its rate is another's."""
         from tools import board_config, jet_cart, wasm_module
         if wasm_module.signing_key() is None:
-            raise RuntimeError("no OTA signing key on this machine: a board "
-                               "runs only modules signed with the key it trusts")
+            self.conditions["compiled_absent"] = NO_KEY
+            self.log("%s: %s" % (COMPILED, NO_KEY))
+            return
         chip = board_config.load(self.board_dir)["board"]["chip"]
         work = tempfile.mkdtemp(prefix="moy_perf_jet_")
         try:

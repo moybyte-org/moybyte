@@ -11,7 +11,7 @@ import pytest
 import glass
 import world2d_ports
 from glass import needs
-from on_glass import RESCAN, _push_folder, _wasm_chip, cart_up, wasm_signing_key
+from on_glass import RESCAN, _push_folder, _wasm_chip, cart_up, wasm_build
 
 WORLD = "__import__('moy_world')"
 DIGEST = {"python": WORLD + ".digest(ws.run.player.world.w)",
@@ -41,9 +41,8 @@ def test_world2d_digest_is_the_hosts(board, say, lang):
         host.setdefault(d, t + 1)
     chips = ()
     if lang == "wasm":
-        wasm_signing_key()
         chips = (_wasm_chip(glass.BOARD_DIR),)
-    push(board, lambda tmp: [world2d_ports.parity(lang, tmp, chips)])
+    push(board, lambda tmp: [world2d_ports.parity(lang, tmp, chips, build=wasm_build)])
     title = world2d_ports.parity_title(lang)
     reply = board.cmd("run %s" % title.lower(), wait_for="REMOTE run")
     assert reply is not None and "no cart match" not in reply, reply

@@ -25,9 +25,10 @@ def lua_twin(dest):
     return out
 
 
-def parity(lang, dest, chips=()):
+def parity(lang, dest, chips=(), build=None):
     """The parity cart in `lang` ("python", "lua", "wasm": C, built here, for
-    `chips` too) as a folder under `dest`."""
+    `chips` too, by `build`, else tools/wasm_cart.py's) as a folder under
+    `dest`."""
     src = FIXTURES / "world2d" / "parity"
     main = {"python": "main.py", "lua": "main.lua", "wasm": "main.wasm"}[lang]
     out = Path(dest) / ("moybyte.world_parity_%s.moy" % lang)
@@ -51,7 +52,7 @@ def parity(lang, dest, chips=()):
     if lang == "wasm":
         from tools import wasm_cart
         built = out.with_suffix(".built")
-        wasm_cart.build(str(out), str(built), chips=chips)
+        (build or wasm_cart.build)(str(out), str(built), chips=chips)
         shutil.rmtree(out)
         built.rename(out)
     return out

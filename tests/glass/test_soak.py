@@ -90,8 +90,11 @@ def _push_jet(b, work):
     from tools import board_config, jet_cart
     import push_cart
     chip = board_config.load(glass.BOARD_DIR)["board"]["chip"]
-    push_cart.push_folder(b, glass.BOARD_DIR, jet_cart.build(work, chips=(chip,)),
-                          perf_pass.COMPILED_FOLDER)
+    signed = on_glass.key_named()
+    cart = jet_cart.build(work, chips=(chip,), signed=signed)
+    if not signed:
+        on_glass.asks_full_access(cart)
+    push_cart.push_folder(b, glass.BOARD_DIR, cart, perf_pass.COMPILED_FOLDER)
     return perf_pass.COMPILED
 
 

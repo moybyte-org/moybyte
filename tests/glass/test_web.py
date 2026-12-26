@@ -4316,7 +4316,7 @@ def test_a_zero_s_runtimes_started_and_stopped_leave_no_memory_behind(zero, tmp_
     if not has_xip:
         _absent(zero, "elf", "no in-place loader (moy_xip) in this image")
     elif wasm_module.signing_key() is None:
-        _absent(zero, "elf", "no OTA signing key on this machine")
+        _absent(zero, "elf", "$MOYBYTE_OTA_SIGNING_KEY names no key")
     elif not elf_cart.available(chip):
         _absent(zero, "elf", "no %s toolchain for native modules" % chip)
     else:

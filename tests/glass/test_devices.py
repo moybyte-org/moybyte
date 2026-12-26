@@ -11,7 +11,7 @@ import pytest
 
 import glass
 from glass import needs
-from on_glass import RESCAN, _push_folder, _wasm_chip, cart_up, services_aside, wasm_signing_key
+from on_glass import RESCAN, _push_folder, _wasm_chip, cart_up, services_aside, wasm_build
 
 TONE = glass.ROOT / "tests" / "fixtures" / "media" / "tone_1k.mp3"
 
@@ -160,17 +160,15 @@ def said(lines):
 
 @needs("console", "wasm", "lua")
 def test_one_program_reads_its_devices_alike_in_python_lua_and_c(board, tmp_path):
-    from tools import wasm_cart
     devices = [d for d in DEVICES if glass.has(d) and (d != "usb" or glass.has("esp32p4"))]
     if not devices:
         pytest.skip("no microphone, LoRa radio, USB host or music player")
-    wasm_signing_key()
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     for lang in ("py", "lua", "c"):
         src = program(lang, devices, str(tmp_path / (lang + "_src.moy")))
         if lang == "c":
             out = str(tmp_path / "c.moy")
-            wasm_cart.build(src, out, chips=(_wasm_chip(glass.BOARD_DIR),))
+            wasm_build(src, out, chips=(_wasm_chip(glass.BOARD_DIR),))
             src = out
         _push_folder(board, glass.BOARD_DIR, src, "%s/devices_%s.moy" % (root, lang))
     board.pyval(RESCAN, timeout=60)

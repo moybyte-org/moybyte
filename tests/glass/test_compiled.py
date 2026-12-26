@@ -33,9 +33,9 @@ from on_glass import (Background, cart_up, APP_ROLES, APP_SHORT, APP_TREE, JET_T
                       _RUN_CRC, _UI_FAIL, _UI_FRAMES, _door, _push_folder,
                       _line_since, _runs_clean, _said_since, _sh, _stopped_panel, _wasm_chip,
                       a_vm_free_frame_makes_no_crossing, app_tree_host_page, published_cart,
-                      jet_push,
-                      known_look, perf_diag, remove_carts, rest_holders, snd_plays, wasm_app_push,
-                      wasm_modules, wasm_run, wasm_signing_key, wasm_tamper)
+                      asks_full_access, jet_push, key_named,
+                      known_look, native_opt, perf_diag, remove_carts, rest_holders, snd_plays, wasm_app_push,
+                      wasm_build, wasm_modules, wasm_run, wasm_signing_key, wasm_tamper)
 
 
 def wasm_hello_runs_and_foreign_modules_are_refused(board, board_dir, paths):
@@ -45,6 +45,7 @@ def wasm_hello_runs_and_foreign_modules_are_refused(board, board_dir, paths):
     refused before anything in it runs -- another chip's by its signature,
     which names the chip it was signed for."""
     from tools import wasm_module as wm
+    wasm_signing_key()
     chip = _wasm_chip(board_dir)
     assert board.pyval("__import__('moy_wasm').KEY", strict=True) == wm.key_tail(chip)
     r = wasm_run(board, paths["hello"], "step", (20000,))
@@ -76,6 +77,7 @@ def wasm_consent_lets_only_a_missing_signature_through(board, paths):
     the key -- and a module whose signature is present but does not verify
     is refused exactly as without it. The consent lets a missing signature
     through, nothing else."""
+    wasm_signing_key()
     r = wasm_run(board, paths["unsigned"], "step", (20000,), allow_unsigned=True)
     assert r["ok"], r["error"]
     assert r["value"] == WASM_STEP_20000, r
@@ -232,7 +234,7 @@ def _where(board):
 def wasi_commands_run(board, board_dir):
     """WASI commands (native/moy_wasm/moy_wasi.h) through the serial face's
     shell: wasi-sdk's cat and Rust's wasm32-wasip1 hello, each built unchanged
-    by its toolchain and carrying this chip's module, signed, and the probe
+    by its toolchain and carrying this chip's module, and the probe
     with none, on the interpreter. Args, env, a pipe in and out, files in
     the user's folder, the exit code and a trap; a long run the door steps,
     the console's frames going on meanwhile, ended by `sh ^C` with 130; the
@@ -240,7 +242,6 @@ def wasi_commands_run(board, board_dir):
     wasm32-wasip1."""
     import tempfile
     from tools import wasm_cart
-    wasm_signing_key()
     chip = _wasm_chip(board_dir)
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     tmp = tempfile.mkdtemp(prefix="moy_wasi_")
@@ -249,8 +250,7 @@ def wasi_commands_run(board, board_dir):
         if name == "wasi_hello" and not rust:
             continue
         out = os.path.join(tmp, name + ".moy")
-        wasm_cart.build(str(ROOT / "tests" / "fixtures" / "wasm" / (name + ".moy")), out,
-                        chips=chips)
+        wasm_build(ROOT / "tests" / "fixtures" / "wasm" / (name + ".moy"), out, chips=chips)
         _push_folder(board, board_dir, out, root + "/" + name + ".moy")
     board.pyval(RESCAN, timeout=60)
 
@@ -430,7 +430,6 @@ def a_posted_shortfall_is_served_on_the_vms_task(board, board_dir):
     room = _post_room(board)
     assert room >= POST_ROOM, "the session leaves %d B of headroom or no block of %d (%r)" % (
         room, POST_BLOCK, board.pyval("__import__('moy_mem').stats()", strict=True))
-    wasm_signing_key()
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     out = os.path.join(tempfile.mkdtemp(prefix="moy_post_"), "wasi_probe.moy")
     wasm_cart.build(str(ROOT / "tests" / "fixtures" / "wasm" / "wasi_probe.moy"), out, chips=())
@@ -536,11 +535,11 @@ def elf_commands_run(board, board_dir):
     import shutil
     import subprocess
     import tempfile
-    from tools import elf_cart, wasm_module
+    from tools import elf_cart
     chip = _wasm_chip(board_dir)
     if not elf_cart.available(chip):
         pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
-    signed = wasm_module.signing_key() is not None
+    signed = key_named()
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     tmp = tempfile.mkdtemp(prefix="moy_elf_")
     fixtures = ROOT / "tests" / "fixtures" / "elf"
@@ -625,11 +624,11 @@ def elf_umode_isolates(board, board_dir):
     stack run off its end -- ends the process alone with a fault record
     naming it, the console's frames going on."""
     import tempfile
-    from tools import elf_cart, wasm_module
+    from tools import elf_cart
     chip = _wasm_chip(board_dir)
     if not elf_cart.available(chip):
         pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
-    signed = wasm_module.signing_key() is not None
+    signed = key_named()
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     tmp = tempfile.mkdtemp(prefix="moy_elf_")
     out = os.path.join(tmp, "elf_wild.moy")
@@ -703,11 +702,11 @@ def elf_vectors(board, board_dir):
     The suite aims every instruction at one target in turn;
     MOYBYTE_ELF_SWEEP=all aims each at them all."""
     import tempfile
-    from tools import elf_cart, wasm_module
+    from tools import elf_cart
     chip = _wasm_chip(board_dir)
     if not elf_cart.available(chip):
         pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
-    signed = wasm_module.signing_key() is not None
+    signed = key_named()
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     out = os.path.join(tempfile.mkdtemp(prefix="moy_elf_"), "elf_vec.moy")
     elf_cart.build(str(ROOT / "tests" / "fixtures" / "elf" / "elf_vec.moy"), out, [chip], signed=signed)
@@ -833,14 +832,14 @@ def elf_maps_out_of_pieces(board, board_dir):
     and the free bytes come back. A console used for an hour refused the
     PlayStation so, 9.8 MB free and 1.9 MB the largest of it."""
     import tempfile
-    from tools import elf_cart, wasm_module
+    from tools import elf_cart
     chip = _wasm_chip(board_dir)
     if not elf_cart.available(chip):
         pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     out = os.path.join(tempfile.mkdtemp(prefix="moy_elf_"), "elf_wild.moy")
     elf_cart.build(str(ROOT / "tests" / "fixtures" / "elf" / "elf_wild.moy"), out, [chip],
-                   signed=wasm_module.signing_key() is not None)
+                   signed=key_named())
     _push_folder(board, board_dir, out, root + "/elf_wild.moy")
     board.pyval(RESCAN, timeout=60)
     mem = "__import__('moy_elf').mem()[2:]"
@@ -944,11 +943,11 @@ def elf_publishes_code(board, board_dir):
     publish outside a mapping is EINVAL. Prints each turn's cost."""
     import tempfile
     import time as _time
-    from tools import elf_cart, wasm_module
+    from tools import elf_cart
     chip = _wasm_chip(board_dir)
     if not elf_cart.available(chip):
         pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
-    signed = wasm_module.signing_key() is not None
+    signed = key_named()
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     tmp = tempfile.mkdtemp(prefix="moy_elf_")
     out = os.path.join(tmp, "elf_wild.moy")
@@ -1029,12 +1028,11 @@ def elf_runs_in_place(board, board_dir):
     copy instead; a reboot keeps the extents and the next run starts from
     them, its data fresh. Prints what each way holds."""
     import tempfile
-    from tools import elf_cart, wasm_module
+    from tools import elf_cart
     chip = _wasm_chip(board_dir)
     if not elf_cart.available(chip):
         pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
-    if wasm_module.signing_key() is None:
-        pytest.skip("no OTA signing key: only a signed module runs from the code area")
+    wasm_signing_key()
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     tmp = tempfile.mkdtemp(prefix="moy_elf_")
     for name in ("elf_xip", "elf_probe", "elf_wild"):
@@ -1085,12 +1083,11 @@ def elf_runs_in_place_s3(board, board_dir):
     area(False) runs it from its file's copy; a reboot keeps the extent and
     the next run starts from it, its data fresh. Prints what each way holds."""
     import tempfile
-    from tools import elf_cart, elf_xip, wasm_module
+    from tools import elf_cart, elf_xip
     chip = _wasm_chip(board_dir)
     if not elf_cart.available(chip):
         pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
-    if wasm_module.signing_key() is None:
-        pytest.skip("no OTA signing key: only a signed module runs from the code area")
+    wasm_signing_key()
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     tmp = tempfile.mkdtemp(prefix="moy_elf_")
     out = os.path.join(tmp, "elf_xip.moy")
@@ -1578,9 +1575,9 @@ def jet_holds_its_floor(board, board_dir, floor, seconds=10.0, **config):
 
 
 def _wasm_fixture_variant(board, board_dir, chip, title, slug, change=None,
-                          signed=True, chips=None):
+                          signed=None, chips=None):
     """The hello cart built for `chip` under another title, its module
-    signed unless `signed` is False, `change(folder)` applied, pushed as
+    signed as `signed` says or as `wasm_build` does (None), `change(folder)` applied, pushed as
     `wasm_<slug>.moy` and rescanned. `chips`, when given, overrides which
     chips get a module at all -- `()` builds a cart with none, main.wasm
     only."""
@@ -1588,8 +1585,12 @@ def _wasm_fixture_variant(board, board_dir, chip, title, slug, change=None,
     from tools import wasm_cart
     tmp = tempfile.mkdtemp(prefix="moy_wasm_%s_" % slug)
     out = os.path.join(tmp, slug + ".moy")
-    wasm_cart.build(str(ROOT / "tests" / "fixtures" / "wasm" / "hello.moy"), out,
-                    chips=(chip,) if chips is None else chips, signed=signed)
+    src = ROOT / "tests" / "fixtures" / "wasm" / "hello.moy"
+    chips = (chip,) if chips is None else chips
+    if signed is None:
+        wasm_build(src, out, chips=chips)
+    else:
+        wasm_cart.build(str(src), out, chips=chips, signed=signed)
     with open(os.path.join(out, "manifest.json")) as f:
         man = f.read().replace('"Hello Wasm"', '"%s"' % title)
     with open(os.path.join(out, "manifest.json"), "w") as f:
@@ -1616,13 +1617,10 @@ def wasm_read_of_a_folder_reads_nothing(board, board_dir):
     Read Dir fixture writes the size query and a 16-byte read of its own src/
     folder, and the size query of its manifest, into pmem at _init."""
     import tempfile
-    from tools import wasm_cart
-    wasm_signing_key()
     chip = _wasm_chip(board_dir)
     tmp = tempfile.mkdtemp(prefix="moy_wasm_readdir_")
     out = os.path.join(tmp, "readdir.moy")
-    wasm_cart.build(str(ROOT / "tests" / "fixtures" / "wasm" / "readdir.moy"), out,
-                    chips=(chip,))
+    wasm_build(ROOT / "tests" / "fixtures" / "wasm" / "readdir.moy", out, chips=(chip,))
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
     _push_one_shot(board, board_dir, out, root.rstrip("/") + "/wasm_readdir.moy")
     board.pyval(RESCAN, timeout=60)
@@ -1650,13 +1648,10 @@ def wasm_files_push(board, board_dir, fresh=True):
     and pushed into the store; with `fresh`, the files it wrote before go, so
     its next run is a first turn."""
     import tempfile
-    from tools import wasm_cart
-    wasm_signing_key()
     chip = _wasm_chip(board_dir)
     tmp = tempfile.mkdtemp(prefix="moy_wasm_files_")
     out = os.path.join(tmp, FILES_FOLDER)
-    wasm_cart.build(str(ROOT / "tests" / "fixtures" / "wasm" / FILES_FOLDER), out,
-                    chips=(chip,))
+    wasm_build(ROOT / "tests" / "fixtures" / "wasm" / FILES_FOLDER, out, chips=(chip,))
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
     _push_folder(board, board_dir, out, root.rstrip("/") + "/" + FILES_FOLDER)
     if fresh:
@@ -1699,7 +1694,7 @@ def _tampered_cart(board, board_dir, chip):
         wasm_tamper(os.path.join(folder, wasm_cart.aot_name("main.wasm", chip)))
 
     _wasm_fixture_variant(board, board_dir, chip, TAMPERED_TITLE, "tampered",
-                          _tamper)
+                          _tamper, signed=True)
 
 
 def wasm_tampered_module_is_refused(board, board_dir):
@@ -1726,29 +1721,22 @@ UNSIGNED_TITLE = "Unsigned Wasm"
 UNSIGNED_NATIVE_TITLE = "Unsigned Native Wasm"
 
 
-def _asks_full_access(folder):
-    path = os.path.join(folder, "manifest.json")
-    with open(path) as f:
-        man = json.load(f)
-    man.setdefault("moybyte", {}).setdefault("permissions", []).append("full_access")
-    with open(path, "w") as f:
-        json.dump(man, f)
-
-
 def wasm_unsigned_cart_follows_its_consent(board, board_dir):
     """The hello cart with its module built unsigned: a cart that does not
     ask for "full_access" has the module REFUSED, same as an absent one, and plays
     on the interpreter with the short "isn't signed" notice; the same module
     in a cart that asks for "full_access" runs natively and reads its greeting,
     with no notice. A cart whose module was tampered with after signing is
-    refused either way -- that is tamper evidence, not staleness."""
-    wasm_signing_key()
+    refused either way -- that is tamper evidence, not staleness -- which a
+    run that named no key leaves out."""
     chip = _wasm_chip(board_dir)
     _wasm_fixture_variant(board, board_dir, chip, UNSIGNED_TITLE, "unsigned",
                           signed=False)
     _wasm_fixture_variant(board, board_dir, chip, UNSIGNED_NATIVE_TITLE,
-                          "unsigned_native", change=_asks_full_access, signed=False)
-    _tampered_cart(board, board_dir, chip)
+                          "unsigned_native", change=asks_full_access, signed=False)
+    tampered = key_named()
+    if tampered:
+        _tampered_cart(board, board_dir, chip)
     notice = _runs_on_interpreter(board, UNSIGNED_TITLE, cause="unsigned",
                                   check=hello_read_its_greeting)
 
@@ -1756,8 +1744,9 @@ def wasm_unsigned_cart_follows_its_consent(board, board_dir):
         hello_read_its_greeting(b)
         assert b.pyval("bool(ws.run.player.lua.interp)", strict=True) is False
     _runs_clean(board, UNSIGNED_NATIVE_TITLE, check=_native_and_greets)
-    err = _wasm_run_error(board, TAMPERED_TITLE)
-    assert "refused: bad signature" in err, err
+    if tampered:
+        err = _wasm_run_error(board, TAMPERED_TITLE)
+        assert "refused: bad signature" in err, err
     print("\nWASM unsigned cart: %r notice without \"native\", native with it"
           % (notice,))
     return notice
@@ -1865,15 +1854,16 @@ def native_game_ends_with_a_soft_reset(board, board_dir):
     own. Prints every reading, with the bytes the ledger could still drop."""
     import tempfile
     from tools import elf_cart, wasm_cart
-    wasm_signing_key()
     chip = _wasm_chip(board_dir)
     src = str(ROOT / "tests" / "fixtures" / "wasm" / "dual.moy")
     out = os.path.join(tempfile.mkdtemp(prefix="moy_dual_"), "dual.moy")
     wasm_cart.build(src, out, chips=())
-    elf_cart.build(out, out, [chip], signed=True)
+    elf_cart.build(out, out, [chip], signed=key_named())
     dest = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/") + "/dual.moy"
     _push_folder(board, board_dir, out, dest)
     board.pyval(RESCAN, timeout=60)
+    if not key_named():
+        native_opt(board, "dual.moy")
     # `kstop` saves nothing first: the consent the rescan made would go with a
     # reset inside its write-behind, and the launch then waits on its question.
     assert board.pyval("ws.prefs.write_now()", timeout=20, strict=True)
@@ -1949,16 +1939,15 @@ def native_game_ends_with_a_soft_reset(board, board_dir):
 
 
 def native_service_starts_and_stops(board, board_dir):
-    """A signed native service on the scheduler: running on its task with its
+    """A native service on the scheduler: running on its task with its
     queue, waiting (its own 20 ms tick wakes it and nothing else), stopped with exit 0 and its
     record gone; and one whose queue closes under it ends by itself."""
     import tempfile
     from tools import elf_cart
-    wasm_signing_key()
     chip = _wasm_chip(board_dir)
     out = os.path.join(tempfile.mkdtemp(prefix="moy_svc_"), "elf_svc.moy")
     elf_cart.build(str(ROOT / "tests" / "fixtures" / "elf" / "elf_svc.moy"), out, [chip],
-                   signed=True)
+                   signed=key_named())
     dest = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     _push_folder(board, board_dir, out, dest + "/elf_svc.moy")
     board.pyval(RESCAN, timeout=60)
@@ -2196,14 +2185,11 @@ def wasm_too_big_cart_opens_the_notice(board, board_dir):
     starts where hello keeps it (`_fits_beside_the_vm`), and the huge
     launch leaves that room as it found it."""
     import tempfile
-    from tools import wasm_cart
-    wasm_signing_key()
     _fits_beside_the_vm(board, WASM_CARTS["hello"])
     chip = _wasm_chip(board_dir)
     tmp = tempfile.mkdtemp(prefix="moy_wasm_huge_")
     out = os.path.join(tmp, "huge.moy")
-    wasm_cart.build(str(ROOT / "tests" / "fixtures" / "wasm" / "huge.moy"), out,
-                    chips=(chip,))
+    wasm_build(ROOT / "tests" / "fixtures" / "wasm" / "huge.moy", out, chips=(chip,))
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
     _push_one_shot(board, board_dir, out, root.rstrip("/") + "/wasm_huge.moy")
     board.pyval(RESCAN, timeout=60)
@@ -2238,13 +2224,10 @@ def wasm_refused_imports_keep_the_vm(board, board_dir, stopped=False):
     and the console answers and runs the hello cart after it. Returns the
     notice."""
     import tempfile
-    from tools import wasm_cart
-    wasm_signing_key()
     chip = _wasm_chip(board_dir)
     tmp = tempfile.mkdtemp(prefix="moy_wasm_older_")
     out = os.path.join(tmp, "older.moy")
-    wasm_cart.build(str(ROOT / "tests" / "fixtures" / "wasm" / "older.moy"), out,
-                    chips=(chip,))
+    wasm_build(ROOT / "tests" / "fixtures" / "wasm" / "older.moy", out, chips=(chip,))
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
     _push_one_shot(board, board_dir, out, root.rstrip("/") + "/wasm_older.moy")
     board.pyval(RESCAN, timeout=60)
@@ -2294,13 +2277,10 @@ def wasm_deep_recursion_traps_with_its_numbers(board, board_dir):
     stays healthy: the hello cart runs after it and reads its greeting.
     Returns the note's numbers."""
     import tempfile
-    from tools import wasm_cart
-    wasm_signing_key()
     chip = _wasm_chip(board_dir)
     tmp = tempfile.mkdtemp(prefix="moy_wasm_deep_")
     out = os.path.join(tmp, "deep.moy")
-    wasm_cart.build(str(ROOT / "tests" / "fixtures" / "wasm" / "deep.moy"), out,
-                    chips=(chip,))
+    wasm_build(ROOT / "tests" / "fixtures" / "wasm" / "deep.moy", out, chips=(chip,))
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True))
     _push_one_shot(board, board_dir, out, root.rstrip("/") + "/wasm_deep.moy")
     board.pyval(RESCAN, timeout=60)
@@ -2325,13 +2305,10 @@ def _deep_init_push(board, board_dir):
     _init) built for this board's chip and pushed; the cart's path on the
     board. Its written "inits" outlives the push (cart_files.py)."""
     import tempfile
-    from tools import wasm_cart
-    wasm_signing_key()
     chip = _wasm_chip(board_dir)
     tmp = tempfile.mkdtemp(prefix="moy_wasm_deep_init_")
     out = os.path.join(tmp, "deep_init.moy")
-    wasm_cart.build(str(ROOT / "tests" / "fixtures" / "wasm" / "deep_init.moy"), out,
-                    chips=(chip,))
+    wasm_build(ROOT / "tests" / "fixtures" / "wasm" / "deep_init.moy", out, chips=(chip,))
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     _push_folder(board, board_dir, out, root + "/" + DEEP_INIT_FOLDER)
     board.pyval(RESCAN, timeout=60)
@@ -3133,6 +3110,7 @@ def test_a_lua_cart_after_a_wasm_run_keeps_its_sram(board, wasm):
 
 
 def _holds(board, title, name, check=None):
+    wasm_signing_key()          # a floor is a signed module's rate, run in place
     floor = glass.floor(name)
     if floor is None:
         fps, _samples = wasm_cart_fps(board, title, check=check)
@@ -3171,6 +3149,7 @@ def test_an_installed_compiled_cart_runs_in_place_from_the_code_area(board, wasm
     start and its session runs the text where it lies
     (native/moy_store/code_area.md, section 5): the engine counts a run in
     place, and the extent is filed under the cart's folder."""
+    wasm_signing_key()
     if board.pyval("__import__('moy_code').area()", strict=True) is None:
         pytest.skip("this board's store predates the code area (an older image formatted it)")
     before = board.pyval("__import__('moy_wasm').area()", strict=True)
@@ -3326,6 +3305,7 @@ def test_a_frame_that_never_ends_is_ended(board, stuck_carts, runtime):
 
 
 def _jet(board, name, seconds=10.0, **config):
+    wasm_signing_key()          # a floor is a signed module's rate, run in place
     floor = glass.floor(name)
     if floor is None:
         jet_push(board, glass.BOARD_DIR, **config)
@@ -3592,15 +3572,14 @@ _GREENS = frozenset(k << 5 for k in range(1, 63))
 
 
 def _scribble_push(board, board_dir, sized):
-    """The fixture built for this board's chip, its native module signed,
-    pushed as scribble.moy with cfg("sized") `sized`."""
+    """The fixture built for this board's chip, its native module on (a P4
+    confines it, so it runs signed or not), pushed as scribble.moy with cfg("sized") `sized`."""
     import tempfile
     from tools import elf_cart, wasm_cart
-    wasm_signing_key()
     chip = _wasm_chip(board_dir)
     out = os.path.join(tempfile.mkdtemp(prefix="moy_scribble_"), "scribble.moy")
     wasm_cart.build(str(ROOT / "tests" / "fixtures" / "wasm" / "scribble.moy"), out, chips=())
-    elf_cart.build(out, out, [chip], signed=True)
+    elf_cart.build(out, out, [chip], signed=key_named())
     path = os.path.join(out, "manifest.json")
     with open(path) as f:
         man = json.load(f)
