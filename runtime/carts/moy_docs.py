@@ -40,7 +40,9 @@ def _load_store_json(path, pick, strict=False):
     "this isn't one", so MISSING, unparseable and wrong-shape all fall through to
     the backup copy `_write_atomic` leaves behind; a usable backup is
     republished as `path` (the heal `_read_recover` does for manifests) so the
-    recovery is durable rather than re-run on every read.
+    recovery is durable rather than re-run on every read. A file that is there
+    and will not read is neither healed nor written: the backup answers this
+    once, and `strict` raises, since the backup may be older than the file.
 
     Every sibling store must read through this. `_write_atomic` is crash-safe only
     BECAUSE of that backup, so its window leaves the store truncated -- and a loader
@@ -61,12 +63,12 @@ def _load_store_json(path, pick, strict=False):
         failed = None if missing(exc) else exc
     if got is not None:
         return got
+    if strict and failed is not None:
+        raise failed
     text = _read_bak(path)
     got = _pick(text)
-    if got is None:
-        if strict and failed is not None:
-            raise failed
-        return None
+    if got is None or failed is not None:
+        return got
     try:
         _write(path, text)            # heal: republish the last known-good copy
     except Exception:                 # noqa: BLE001 -- still return what we recovered

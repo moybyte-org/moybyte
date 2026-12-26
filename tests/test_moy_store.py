@@ -350,6 +350,27 @@ def test_the_read_into_answers_as_the_whole_read_does(tmp_path, name):
     assert seen["into"] == seen["whole"]
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file")
+@pytest.mark.parametrize("read", [lambda lib, p: _read_whole(lib, p),
+                                  lambda lib, p: _read_into(lib, p)[0]], ids=["whole", "into"])
+def test_a_file_that_is_there_and_will_not_read_is_never_healed_over(tmp_path, read):
+    """One failed read of a file beside an older, good backup: the backup
+    answers that once, and the file keeps its own bytes."""
+    lib = _lib()
+    p = _state(lib, str(tmp_path / "d"), "legacy backup beside the file")
+    _put(moy_fs._native.bak_path(p), _bak(V1))
+    os.chmod(p, 0)
+    try:
+        assert read(lib, p) == (0, V1.encode())
+    finally:
+        os.chmod(p, 0o600)
+    with open(p) as f:
+        assert f.read() == V2
+    assert read(lib, p) == (0, V2.encode())
+    lib.moy_fs_roots_clear()
+    assert lib.moy_store_host_live() == 0
+
+
 def test_a_refusing_sink_is_answered_and_heals_nothing(tmp_path):
     lib = _lib()
     p = _state(lib, str(tmp_path / "d"), "torn prefix")
