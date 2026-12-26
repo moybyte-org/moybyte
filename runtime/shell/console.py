@@ -4133,7 +4133,7 @@ class Workstation:
         # every picture it shows has come (uitree_pics). The Editor's pages
         # that show pictures are the Config tab's pickers and the Blocks
         # tab's object tabs, and Set up's theme cards Settings'. A handheld's
-        # Junior draws an edit's strips in a pass of their own, and the next
+        # Junior gives an edit's press and its strips a pass each, and the next
         # paints them.
         try:
             jr = self._junior_layer

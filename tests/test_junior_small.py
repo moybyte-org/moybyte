@@ -53,7 +53,7 @@ def _tap(ws, drv, x, y):
     drv.touch(int(x), int(y))
     drv.frame(DT)
     drv.touch_up()
-    _run(drv)
+    _run(drv, 4)                    # its edit's own pass, the strips', two pictures
 
 
 def _button(ws, drv, key):
@@ -223,7 +223,7 @@ def test_the_keys_walk_the_rows_make_a_rule_and_b_never_leaves(wide):
     at = L._targets.index(("pick", "press:a"))
     _keys(drv, *(["right"] * (at % 4) + ["down"] * (at // 4)))
     _keys(drv, "a")
-    drv.frame(DT)
+    _run(drv, 2)
     assert len(_rules(ws, "moy")) == len(was) + 1 and j.pick is None
     rid = "r%d" % [w for w, _a in _rules(ws, "moy")].index("press:a")
     assert L._focus() == rid and L._row_of(j, rid)[L._at[rid]][0][0] == "add"
@@ -668,8 +668,8 @@ def test_an_edit_is_on_the_glass_before_it_is_saved_and_saved_before_the_next_pr
     ws.editor_app.save_current = lambda *a, **k: (saves.append(ws.frame_state.frames_drawn), real(*a, **k))[1]
     drawn = ws.frame_state.frames_drawn
     j.did(j.mapview().put(0, 3, 3))
-    drv.frame(DT)
-    assert not saves and ws.frame_state.frames_drawn == drawn, "its strips first, in a pass of their own"
+    _run(drv, 2)
+    assert not saves and ws.frame_state.frames_drawn == drawn, "the press and its strips, a pass each"
     drv.frame(DT)
     assert not ws.procs.ticking(), "the open game is no playing one, for the collections between edits"
     assert not saves and j._save_owed and j.can_undo() and ws.frame_state.frames_drawn == drawn + 1
@@ -692,8 +692,8 @@ def test_an_edit_is_on_the_glass_before_it_is_saved_and_saved_before_the_next_pr
 
 
 def test_an_edits_picture_is_whole_when_it_comes(small):
-    """The pass that draws an edit's strips leaves the screen as it was, and
-    the next one's picture is all of the edit."""
+    """The passes of an edit's press and strips leave the screen as it was,
+    and the next one's picture is all of the edit."""
     ws, drv = small
     L = ws.junior_layer
     j = L.junior
@@ -708,8 +708,9 @@ def test_an_edits_picture_is_whole_when_it_comes(small):
         _run(drv, 12)
         was = screen()
         edit()
-        drv.frame(DT)
-        assert screen() == was
+        for _ in range(2):
+            drv.frame(DT)
+            assert screen() == was
         drv.frame(DT)
         got = screen()
         _run(drv, 6)
@@ -1581,7 +1582,7 @@ def _pressing(ws, drv, how):
 
 
 @pytest.mark.parametrize("how", ["key", "pad", "web", "typed", "ball", "tap"])
-@pytest.mark.parametrize("passes", [0, 1, 2, 3, 4])
+@pytest.mark.parametrize("passes", [0, 1, 2, 3, 4, 5])
 def test_an_edit_right_after_another_is_a_step_of_its_own(tmp_path, how, passes):
     ws, drv = _open(tmp_path, WIDE)
     L = ws.junior_layer
@@ -1614,7 +1615,7 @@ def test_an_edit_right_after_another_is_a_step_of_its_own(tmp_path, how, passes)
 
 
 @pytest.mark.parametrize("how", ["typed", "tap"])
-@pytest.mark.parametrize("passes", [0, 1, 2, 3, 4])
+@pytest.mark.parametrize("passes", [0, 1, 2, 3, 4, 5])
 def test_undo_right_after_an_edit_takes_that_edit_alone(tmp_path, how, passes):
     ws, drv = _open(tmp_path, WIDE)
     L = ws.junior_layer

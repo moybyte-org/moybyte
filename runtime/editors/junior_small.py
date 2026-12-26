@@ -481,6 +481,7 @@ class Small(PageHost, Layer):
         self._hand = None           # the target the hint's hand is on
         self._synced = None         # where the page stood at the last _sync
         self._ahead = False         # that _sync was the coming frame's (`ahead`)
+        self._pressed_at = 0        # the edits `ahead` last let the press's pass go with
         self._ver = 0
         self._tried = 0             # the edits the last Play had
         self._due_focus = None      # the stop the page just made starts on
@@ -578,19 +579,27 @@ class Small(PageHost, Layer):
             elif getattr(s, k) != v:
                 setattr(s, k, v)
 
+    def _edited(self):
+        """Whether the page has yet to show an edit."""
+        return self._synced is not None and self.junior is not None and self._synced[4] != self.junior.edits
+
     def ahead(self):
-        """An edit's `_sync`, which draws the strips it moved, in a pass of
-        its own before the frame's: whether this pass made one."""
-        if self._synced is None or self.junior is None or self._synced[4] == self.junior.edits:
+        """An edit's work before the frame that paints it, a pass each: the
+        press that made it, and its `_sync`, which draws the strips it moved.
+        Whether this pass was one."""
+        if not self._edited():
             return False
+        if self._pressed_at != self.junior.edits:
+            self._pressed_at = self.junior.edits
+            return True
         self._sync()
         self._ahead = True
         return True
 
     def _settle(self):
-        """A press before the frame `ahead` made ready: the page is placed
-        first, so the press meets what the edit left."""
-        if self._ahead:
+        """A press before the frame an edit owes: the page is placed first,
+        so the press meets what the edit left."""
+        if self._ahead or self._edited():
             self.draw(0)
 
     def _behind(self):
