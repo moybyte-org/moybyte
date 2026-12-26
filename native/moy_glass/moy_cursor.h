@@ -47,6 +47,8 @@
 // kernel's front says they are as a buffer is shown (`ring_on`, `ring`), their
 // pixels alone kept and put back. So a game's composite stays the one write
 // of its rect, in the background where it was, and no frame path knows of it.
+// BACK leaves the ones inside a full-screen game's rect (`whole`), which every
+// frame shown from that buffer paints anew.
 //
 // Pure C over RGB565 pictures in the panel's own byte order: the host builds
 // it into the glass library, and tests/test_cursor_plane.py drives it.
