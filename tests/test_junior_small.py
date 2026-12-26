@@ -260,6 +260,36 @@ def test_a_strip_scrolled_half_out_keeps_under_whose_rules(wide):
     assert any(y < top for y, _c in seen) and all(c >= top for _y, c in seen)
 
 
+def test_a_scroll_copies_the_strips_and_every_picture_goes_back(small):
+    ws, drv = small
+    L = ws.junior_layer
+    for _ in range(8):
+        L.take(("rule", -1, -1))
+        L.take(("pick", "always"))
+    L._go(None)
+    _run(drv)
+    tiles, tile = [], L._tile
+    L._tile = lambda *a: (tiles.append(a[2]), tile(*a))
+    x, y = L.cw // 2, L.ch // 2
+    drv.touch(x, y)
+    drv.frame(DT)
+    was = L._rowed[0]
+    for k in range(8):
+        drv.touch_drag(x, y - 2 * k)
+        drv.frame(DT)
+    assert L._rowed[0] < was
+    assert len(tiles) <= 4, "a strip or two came into view"
+    drv.touch_up()
+    _run(drv)
+    held, back = [k[0] for k in L._kept.values()], []
+    assert 1 < len(held) <= L.ch // L._rowed[1] + 2
+    for lay in held:
+        lay.release = lambda lay=lay: back.append(lay)
+    L.leave()
+    _run(drv)
+    assert not L._kept and len(back) == len(held)
+
+
 # -- Paint ------------------------------------------------------------------------------
 
 def _paint(ws, drv):

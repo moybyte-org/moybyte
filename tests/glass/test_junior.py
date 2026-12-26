@@ -19,6 +19,9 @@ KEPT_PSRAM_KB = 8
 FIRST_MS = 250
 # A scroll's middle frame, on the slowest of them.
 SCROLL_MS = 40
+# The VM's stack a page's draw leaves: a card over it, a cart's name in a message and the
+# dev channel each stand a few calls deeper.
+STACK_SPARE = 1536
 
 _ON_THE_CONSOLE = """
 import gc, time, esp32
@@ -37,13 +40,44 @@ def _jr_frame(n=8):
         real(dt)
         out.append(time.ticks_diff(time.ticks_us(), t) / 1000)
         if len(out) < n:
-            L._sig = None
+            L._synced = None
             ws.request_frame()
         else:
             del L.draw
             ws._jr_ms = out
     ws._jr_ms = None
-    L._sig = None
+    L._synced = None
+    L.draw = draw
+    ws.mark_dirty()
+def _jr_deep():
+    # the page's draws with ever more calls under them, till the VM's stack refuses one: the bytes
+    # to spare into ws._jr_ms
+    import micropython
+    L = ws.junior_layer
+    real, su = L.draw, micropython.stack_use
+    at = [0, su(), 0]
+    def under(n, dt):
+        if n:
+            return under(n - 1, dt)
+        at[2] = su()
+        real(dt)
+    def draw(dt):
+        if at[0] == 0:
+            under(0, dt)
+            at[1] = at[2]
+        else:
+            try:
+                under(at[0], dt)
+            except RuntimeError:
+                del L.draw
+                L._synced = None
+                ws._jr_ms = at[1:]
+                ws.request_frame()
+                return
+        at[0] += 1
+        L._synced = None
+        ws.request_frame()
+    ws._jr_ms = None
     L.draw = draw
     ws.mark_dirty()
 def _jr_watch():
@@ -63,7 +97,7 @@ def _jr_seen():
     L = ws.junior_layer
     del L.draw, L.take
     return ws._jr_ms
-ws._jr_room, ws._jr_frame, ws._jr_watch, ws._jr_seen = _jr_room, _jr_frame, _jr_watch, _jr_seen
+ws._jr_room, ws._jr_frame, ws._jr_watch, ws._jr_seen, ws._jr_deep = _jr_room, _jr_frame, _jr_watch, _jr_seen, _jr_deep
 """
 _PAGES = ("rules", "paint", "map", "music")
 
@@ -152,7 +186,7 @@ def test_junior_opens_plays_and_gives_its_memory_back(board):
             _row("left %d" % (n + 1), left[-1])
         assert not board.state(keys=("error",)).get("error")
     finally:
-        board.pyexec("ws._jr_room = ws._jr_frame = ws._jr_watch = ws._jr_seen = ws._jr_ms = None", timeout=10)
+        board.pyexec("ws._jr_room = ws._jr_frame = ws._jr_watch = ws._jr_seen = ws._jr_deep = ws._jr_ms = None", timeout=10)
         board.pyexec("ws.home.go_home()", timeout=20)
         _desk_back(board)
     kept = (left[-1][0] - left[2][0]) // 1024
@@ -199,9 +233,41 @@ def test_junior_answers_a_finger(board):
               % (len(cost), len(draws), gaps[len(gaps) // 2], gaps[-1], cost[len(cost) // 2], cost[-1]))
         assert gaps[len(gaps) // 2] <= SCROLL_MS
     finally:
-        board.pyexec("ws._jr_room = ws._jr_frame = ws._jr_watch = ws._jr_seen = ws._jr_ms = None", timeout=10)
+        board.pyexec("ws._jr_room = ws._jr_frame = ws._jr_watch = ws._jr_seen = ws._jr_deep = ws._jr_ms = None", timeout=10)
         board.pyexec("ws.home.go_home()", timeout=20)
         _desk_back(board)
+
+
+@needs("console", "esp32s3")
+def test_junior_draws_with_stack_to_spare(board):
+    """Each page, its words out and the keys' ring on it, and the sheets."""
+    board.pyexec(_ON_THE_CONSOLE, strict=True)
+    left = {}
+
+    def deep(name):
+        _drawn(board)
+        board.pyexec("ws._jr_deep()", strict=True)
+        _until(board, "ws._jr_ms is not None", "ran out of stack")
+        base, last = board.pyval("ws._jr_ms", strict=True)
+        left[name] = last - base
+        print("JUNIOR stack %-8s %5d bytes to spare" % (name, last - base))
+        _drawn(board)
+    try:
+        _open(board)
+        board.pyexec("ws.junior_layer.words(); ws.junior_layer.junior.keys = True", strict=True)
+        for page, sheet in (("rules", ("rule", -1, -1)), ("paint", ("pics",)), ("map", ("levels",)), ("music", None)):
+            _take(board, ("tab", page))
+            deep(page)
+            if sheet is not None:
+                _take(board, sheet)
+                deep(sheet[0])
+                board.pyexec("ws.junior_layer.back()", strict=True)
+        assert not board.state(keys=("error",)).get("error")
+    finally:
+        board.pyexec("ws._jr_room = ws._jr_frame = ws._jr_watch = ws._jr_seen = ws._jr_deep = ws._jr_ms = None", timeout=10)
+        board.pyexec("ws.home.go_home()", timeout=20)
+        _desk_back(board)
+    assert min(left.values()) >= STACK_SPARE, left
 
 
 @needs("console", "net", "ble", "media", "speaker", "esp32s3")
@@ -239,6 +305,6 @@ def test_junior_opens_beside_both_radios_and_music(board):
         if not was_ble:
             board.pyval("%s.stop()" % ble, timeout=30)
         board.pyexec("__import__('os').remove(%r)" % song, timeout=10)
-        board.pyexec("ws._jr_room = ws._jr_frame = ws._jr_watch = ws._jr_seen = ws._jr_ms = None", timeout=10)
+        board.pyexec("ws._jr_room = ws._jr_frame = ws._jr_watch = ws._jr_seen = ws._jr_deep = ws._jr_ms = None", timeout=10)
         board.pyexec("ws.home.go_home()", timeout=20)
         _desk_back(board)

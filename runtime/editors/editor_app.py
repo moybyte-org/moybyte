@@ -354,9 +354,8 @@ class EditorApp:
         return host.junior if self.junior and host is not None else None
 
     def _junior_hush(self):
-        j = self._junior()
-        if j is not None:
-            j.hush()
+        if self._junior() is not None:
+            self.junior_host().junior_hush()
 
     def _editor_field(self, path, fresh=False):
         """The manifest's `editor` field of the cart at `path` ("junior",

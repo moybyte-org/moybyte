@@ -272,6 +272,9 @@ class EditorDesk(Layer):
         self._placed = None
         self._shown = None
 
+    def junior_hush(self):
+        self.junior.hush()
+
     def junior_shown(self, on):
         """Editor Junior entered (`on`) or left: its one workspace, else the
         Blocks workspace."""

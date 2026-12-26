@@ -477,7 +477,12 @@ class Small(PageHost, Layer):
         self._ver = 0
         self._tried = 0             # the edits the last Play had
         self._due_focus = None      # the stop the page just made starts on
-        self._sig = self._big = None
+        self._big = None
+        self._kept_of = None        # the tab whose strips are kept
+        self._kept = {}             # strip id -> [its picture, what of, its number]
+        self._ids = []              # the rows' strips, in order
+        self._sizes = {}            # `_size_key` -> the size
+        self._rowed = [80, 44, False]       # the first strip's top, their height, the row over them has a switch
         self._ss = None             # the page's strips as last read (`_strips`)
         self._out = None            # where a press on no stop went down: outside the sheet
         self.relayout(ws.sys_canvas.w, ws.sys_canvas.h)
@@ -494,6 +499,12 @@ class Small(PageHost, Layer):
         if j is None:
             j = self.junior = J.Junior(self.ws, None)
         return j
+
+    def junior_hush(self):
+        """Junior quiet, its glass another's: the strips' pictures go back."""
+        self.junior.hush()
+        self._synced = None
+        self._drop_all()
 
     def junior_shown(self, on):
         self.sheet_ = None
@@ -571,6 +582,9 @@ class Small(PageHost, Layer):
         if view == "pick" and p["kind"] == "snd" and j.musicview().recorder is not None:
             view = "rec"
         self._hand = self._hinted()
+        if j.tab != self._kept_of:
+            self._kept_of = j.tab
+            self._drop_all()
         self._buttons(j, th, can_u, can_r)
         says = j.says() if self.sheet_ is None and p is None else None
         if j.words and view == "music" and self.layout.ch < SONG_MIN:
@@ -703,7 +717,7 @@ class Small(PageHost, Layer):
 
     def _rules_vals(self, j):
         pg = j._page()
-        mv = self._moved(j)
+        self._column(j)
         k = j.kinds()
         thing = pg != R.LEVEL and pg != j.hero() and k.tile_of(pg) is not None
         if thing:
@@ -718,18 +732,10 @@ class Small(PageHost, Layer):
         if pg == R.LEVEL:
             ids.insert(0, "count")
         who = "1* " + ("66 " if thing else "") + ("" if self.tall else "54")
-        return [("who", mv), ("who_w", who), ("strip_h", self.T + 8 + (14 if j.words else 0) + (8 if self.tall else 0)), ("solid", thing), ("solid_on", thing and k.solid(pg)),
-                ("strips", [(("id", i), ("ver", mv)) for i in ids])]
-
-    def _moved(self, j):
-        """A number that moves with whatever the strips draw."""
-        self._column(j)
-        sig = (self._look, j._page(), j.edits, self._hand,
-               j.keys, tuple([v.offset for v in j._pans.values()]), tuple(self._at.items()), self._focus())
-        if sig != self._sig:
-            self._sig = sig
-            self._ver += 1
-        return self._ver
+        h = self._rowed[1] = self.T + 8 + (14 if j.words else 0) + (8 if self.tall else 0)
+        self._rowed[2] = thing
+        return [("who", self._keep("who")), ("who_w", who), ("strip_h", h), ("solid", thing),
+                ("solid_on", thing and k.solid(pg)), ("strips", self._keep_rows(ids))]
 
     def _column(self, j):
         """The keys come to another strip on its tile nearest across from the
@@ -819,8 +825,85 @@ class Small(PageHost, Layer):
         """Strip `rid`'s place among Junior's slid rows: a rule's by its page."""
         return (j._page(), int(rid[1:])) if rid[0] == "r" else rid
 
+    # A strip is drawn into a picture of its own by the page's `_sync`, where
+    # what it shows moved, and its canvas copies that: a scroll draws no tile,
+    # and a tile's drawing never stands on the tree's own calls (the VM's
+    # stack). A strip the glass shows before it has one is empty a frame.
+
+    def _keep(self, rid):
+        """Strip `rid`'s picture as it now looks; its number, which moves
+        with it."""
+        j = self.junior
+        size = self._size_of(rid)
+        if size is None:
+            return 0
+        kept = self._kept.get(rid)
+        if kept is not None and (kept[0].w, kept[0].h) != size:
+            self._drop(rid)
+            kept = None
+        if kept is None:
+            kept = self._kept[rid] = [self.ws.sys_canvas.new_layer(size[0], size[1]), None, 0]
+        if kept[1] != self._shows(j, rid):
+            lay = kept[0]
+            lay.clip()
+            lay.rect(0, 0, size[0], size[1], j.th[self.GROUND])
+            self._draw_row(lay, 0, 0, size[0], size[1], rid)
+            kept[1] = self._shows(j, rid)       # its slide as the draw settled it
+            self._ver += 1
+            kept[2] = self._ver
+        return kept[2]
+
+    def _shows(self, j, rid):
+        """What strip `rid`'s picture is of."""
+        sv = j._pans.get(self._key(j, rid))
+        v = j._drawers() if rid == "tray" else None
+        return (self._look, j._page(), j.edits, self._hand, sv and sv.offset,
+                self._at.get(rid, 0) if self._focus() == rid else -1,
+                v and (v.TAB, v.drawer, self._pictured(v), j.tab == "paint" and v.drawing))
+
+    def _size_key(self, rid):
+        return self.junior.tab if rid == "tray" else self._rowed[2]     # a tab's tray; whether a switch stands by it
+
+    def _size_of(self, rid):
+        """Strip `rid`'s size: a row's, else as its canvas had it last."""
+        if rid not in ("who", "tray"):
+            return self.cw, self._rowed[1]
+        return self._sizes.get(self._size_key(rid))
+
+    def _drop(self, rid):
+        self._kept.pop(rid)[0].release()
+
+    def _drop_all(self):
+        for rid in list(self._kept):
+            self._drop(rid)
+
+    def _keep_rows(self, ids):
+        """The strips `ids` under each other as rows of the page: those on
+        the glass's height pictured, the rest's pictures given back."""
+        y0, h, _solid = self._rowed
+        self._ids = ids
+        near = [rid for i, rid in enumerate(ids) if -h < y0 + i * (h + 2) < self.ch]
+        for rid in list(self._kept):
+            if rid not in near and rid != "who":
+                self._drop(rid)
+        return [(("id", rid), ("ver", self._keep(rid) if rid in near else 0)) for rid in ids]
+
     def draw_strip(self, cv, x, y, w, h, rid, _ver):
-        """Strip `rid` in its canvas's rect (a frame's own clip in force)."""
+        """Strip `rid`'s picture in its canvas's rect (a frame's own clip in
+        force)."""
+        if rid in ("who", "tray"):
+            self._sizes[self._size_key(rid)] = (w, h)
+        else:
+            self._rowed[0] = y - self._ids.index(rid) * (h + 2)
+        kept = self._kept.get(rid)
+        if kept is None or (kept[0].w, kept[0].h) != (w, h):
+            self._synced = None                 # the next frame has it
+            return
+        cx, cy = cv._clip_x0 - cv._ox, cv._clip_y0 - cv._oy
+        cv.blit_strip_rect(kept[0], x, y, cx, cy, cv._clip_x1 - cv._ox - cx, cv._clip_y1 - cv._oy - cy)
+
+    def _draw_row(self, cv, x, y, w, h, rid):
+        """Strip `rid` drawn in a rect of `cv`."""
         j = self.junior
         th = j.th
         row, sv = self._laid(j, rid, w)
@@ -1366,7 +1449,7 @@ class Small(PageHost, Layer):
         self._new_pic(j)
         self._column(j)
         return [("picture", back), ("swatch", 0 if pv.tool == "erase" else pe.color), ("grid", self._ver),
-                ("tray", self._ver)] + [("do_" + k, v) for k, v in on.items()]
+                ("tray", self._keep("tray"))] + [("do_" + k, v) for k, v in on.items()]
 
     # -- the Map -------------------------------------------------------------------------
 
@@ -1390,7 +1473,7 @@ class Small(PageHost, Layer):
         self._ver += 1
         self._column(j)
         up = self._map_says(j)
-        return [("grid", self._ver), ("tray", self._ver), ("on_top", up),
+        return [("grid", self._ver), ("tray", self._keep("tray")), ("on_top", up),
                 ("top_h", SAY_H + (SAID_H if j.words else 0) if up else 38),
                 ("group", K.DRAWERS.index(m.drawer)), ("do_eye", m.show_me), ("do_erase", erase),
                 ("zoomed", self.near)]
