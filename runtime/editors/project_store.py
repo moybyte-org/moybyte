@@ -55,6 +55,7 @@ import moy_carts
 import moy_catalogue
 import moy_journal
 from moy_store import tree_clone, tree_text
+import ui_draw as _ui_draw
 
 # How slow a code commit has to be before the perf_capture COMMIT line prints.
 # It is a NOISE FLOOR, not a measurement: a normal commit stays silent so the
@@ -292,6 +293,11 @@ class _Step:
         self.saves -= 1
         if seq and not self.seq:
             self.seq = seq
+        files = [f[0] for q in parts for f in q.files]
+        if rc:
+            self.p.unsaved.update((f, rc) for f in files)
+        else:
+            self.p.now_saved(files)
         for q in parts:
             if q.hist is not None:
                 if opened:
@@ -419,6 +425,7 @@ class ProjectStore:
         self.meta_owed = False        # ...nor its title or author
         self._step = None             # the undo step being written (`step`)
         self._based = None            # (cart handle, the files its journal follows)
+        self.unsaved = {}             # {file: errno} the store refused, not written since
         self._refused = {}            # {file: what saves it} the saver could not write (`owe`)
         self._making = None           # main.py on its way: (the program, compile's steps)
         self.owed_ms = 0              # when the blocks it is owed to were saved
@@ -892,7 +899,11 @@ class ProjectStore:
     def saver_go(self, h, files, at, said):
         """The cart `h`'s `files` as the journal's step `at` left them, by the
         saver: a walk already taken in RAM. `said(rc)` hears of it."""
-        o = _Out(_Step(self), _group(), lambda _o, _s, rc: said(rc))
+        def heard(_o, _s, rc):
+            if not rc:
+                self.now_saved(files)
+            said(rc)
+        o = _Out(_Step(self), _group(), heard)
         o.h, o.walk = h, True
         self.ws.with_sd(lambda: moy_catalogue.save_step(h, o.group, (), go=True, at=at, walk=files))
         _OUT.append(o)
@@ -902,9 +913,21 @@ class ProjectStore:
         """The saver could not write: said, and tried again at the tab's next
         quiet moment."""
         self.save_failed = True
-        self.ws.cart_error = what + ": " + _err_text(OSError(rc))
+        self.ws.cart_error = what + ": " + self.why(rc)
         print("Moybyte save failed:", what, rc)
         self.ws.history.retry()
+        self.ws.mark_dirty()
+
+    def why(self, rc):
+        """What the store's errno `rc` says to a kid."""
+        if moy_carts.store_full(OSError(rc)):
+            return _ui_draw.s("notice.store_full")
+        return "The store refused it (error %d)" % rc
+
+    def now_saved(self, files):
+        for f in files:
+            if self.unsaved.pop(f, None) is not None:
+                self.ws.mark_dirty()
 
     def owe(self, file, fn):
         """An `again` for a commit no editor knows of: `fn` makes it once more
@@ -994,6 +1017,11 @@ class ProjectStore:
         out["made"] = made
         text = tree_text(out)
         yield
+        rows = [("main.py", src, False), ("main.mpy", None, False), ("blocks.json", text, False)]
+        if "blocks.json" in self.unsaved:   # refused: they go first, or nothing does
+            out.pop("made")
+            out["owed"] = 1
+            rows.insert(0, ("blocks.json", tree_text(out), False))
         self.saver_wait(manifest=True)
         ws.with_sd(lambda: store.follow_blocks(cart, src))
         yield
@@ -1007,8 +1035,7 @@ class ProjectStore:
         if self._based is not None:
             self._based[1].discard("main.py")       # changed with no entry of its own
         o = _Out(_Step(self), _group(), lambda _o, _s, rc: self._code_refused(prog, rc) if rc else None)
-        ws.with_sd(lambda: moy_catalogue.save_step(cart["h"], o.group, (
-            ("main.py", src, False), ("main.mpy", None, False), ("blocks.json", text, False))))
+        ws.with_sd(lambda: moy_catalogue.save_step(cart["h"], o.group, rows))
         _OUT.append(o)
         self.saver_look()
 
@@ -1293,7 +1320,9 @@ class ProjectStore:
                 else:
                     st.save(what, rows, hist, again)
         except Exception as exc:  # noqa: BLE001
-            txt = _err_text(exc)
+            rc = getattr(exc, "errno", None)
+            txt = self.why(rc) if rc else _err_text(exc)
+            self.unsaved.update((f[0], rc or 12) for f in rows)
             self.save_failed = True
             ws.cart_error = "Can't save " + what + ": " + txt
             print("Moybyte save " + what + " failed:", txt)

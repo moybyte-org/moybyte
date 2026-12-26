@@ -1444,6 +1444,9 @@ class EditorApp:
             self.ws.look.save_theme()
         else:
             self.save_current()
+            p = self.project
+            if p is not None and p.unsaved:
+                self.ws.notices.notice("Your last change isn't saved", p.why(max(p.unsaved.values())), "warn")
 
     def keep(self):
         """What the Editor holds unsaved, written now, the Editor as it was:
