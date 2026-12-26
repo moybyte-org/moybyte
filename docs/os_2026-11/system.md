@@ -105,8 +105,9 @@ VM is stopped** a command that needs a shell-served row is refused with
 "needs the console", the answer the ROLE door already gives
 (`MOY_APP_NEEDS_VM`), never queued (owner, 2026-11-03): a queued `install`
 that runs when the VM returns is a surprise. On a board the session's host
-table is `native/moy_sh/moy_sh_board.h`: the log, memory, `reboot`, the
-kernel's row and the run in front (which `kill` ends) are served in C, and
+table is `native/moy_sh/moy_sh_board.h`: the log, memory, `reboot` (which
+has the console save what is open first, and with a save refused restarts
+only as `reboot -f`), the kernel's row and the run in front (which `kill` ends) are served in C, and
 everything the console knows (its processes, /proc and /dev through
 `runtime/system/devfs.py`, the installed and role commands, `df`) crosses the
 ROLE door on the shell's own row to `runtime/shell/sh_door.py`, so with the VM

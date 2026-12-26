@@ -184,6 +184,13 @@ class Pace:
         if stop is None:
             return False
         ws = pl.ws
+        # Every object of the shell's goes with the VM, an app behind the
+        # game and what it holds unsaved among them.
+        left = ws.keep_everything()
+        if left:
+            ws.notices.notice("Can't save " + " and ".join(left),
+                              "This game needs the memory it is in", "warn")
+            return False
         rec = getattr(getattr(ws, "home", None), "resume_record", None)
         resume = getattr(moy_kernel, "resume", None)
         if rec is not None and resume is not None:

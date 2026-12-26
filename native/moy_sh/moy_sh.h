@@ -119,10 +119,12 @@ typedef struct {
     // which of the `n` service commands `names` this host serves: out[i]
     // set to 0 for each it does not (`help` lists the rest); NULL, every one
     void (*serves)(void *ctx, int n, const char *const *names, unsigned char *out);
-    // memory and storage figures for free and df; reboot (never returns)
+    // memory and storage figures for free and df; reboot, which returns only
+    // where `force` is 0 and the console could not save what is open: its
+    // names in `left`
     int (*mem)(void *ctx, uint32_t out[6]);  // internal total/free, PSRAM total/free, heap total/free
     int (*df)(void *ctx, const char *path, uint64_t *total, uint64_t *free);
-    void (*reboot)(void *ctx);
+    void (*reboot)(void *ctx, int force, char *left, size_t cap);
     // block for `ms` milliseconds (sleep); the poll is called between
     void (*sleep_ms)(void *ctx, int ms);
     // the log, for `log`/`dmesg`: write its lines (or one process's) to `fd`

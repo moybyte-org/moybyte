@@ -479,6 +479,11 @@ class ShellDoor:
         if self.io is not None:
             self.io.write(2, ("%s: %s\n" % (name, text)).encode())
 
+    def v_leaving(self):
+        """What is open is written before the shell restarts the console: the
+        names of what its storage refused, nothing when all is safe."""
+        return " and ".join(self.ws.keep_everything())
+
     def v_ps(self):
         figs = _figures(self.ws)
         out = []

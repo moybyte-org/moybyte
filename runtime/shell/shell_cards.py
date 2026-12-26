@@ -1539,23 +1539,20 @@ class SystemMenuUI:
     def _menu_sleep(self):
         # The idle ladder's BLANK rung now: the light goes off and the next
         # input wakes the screen (and is swallowed, as the ladder's own is).
-        sl = self.ws.built("settings_layer")
-        if sl is not None:
-            sl.commit_name()   # a Name still being typed is kept
         self.ws.idle_ladder.sleep()
 
     def reboot(self):
         """Restart Moybyte (the menu's row, and Settings' offer after a
         change a start takes). Device: the injected reboot hook
         (machine.reset). Host / no hook: a safe fallback to the home
-        launcher (a hard reset would kill the sim window)."""
+        launcher (a hard reset would kill the sim window). It goes through
+        `Workstation.go_away`: saved first, asked where a save failed."""
         self.ws.mark_dirty()
-        sl = self.ws.built("settings_layer")
-        if sl is not None:
-            sl.commit_name()   # a Name still being typed is kept
+        self.ws.go_away(self._restart)
+
+    def _restart(self):
         hook = self.ws.reboot_hook
         if hook is not None:
-            self.ws.prefs.write_now()          # what a write-behind holds
             try:
                 hook()
                 return

@@ -55,6 +55,8 @@ class IdleLadder:
         self.ws = ws
         self.loop = loop
         self.defaults = {"idle_blank": blank_default}
+        self._kept = False            # written since the screen was last lit
+        self._unkept = ()             # what could not be, to say on waking
         self.can_dim = bool(loop.idle_can_dim())
         for key, rung, _label, default in ROWS:
             secs = self.defaults.get(key, default)
@@ -110,10 +112,29 @@ class IdleLadder:
 
     def sleep(self):
         """The BLANK rung now (the system menu's Sleep): the light goes off
-        until the next input, which the ladder swallows as it wakes. The
-        settings a write-behind holds are written first."""
-        self.ws.prefs.write_now()
+        until the next input, which the ladder swallows as it wakes. What is
+        unsaved is written first (`dark`)."""
+        self.dark()
         self.loop.power(False)
+
+    def dark(self):
+        """The screen goes dark: everything unsaved is written
+        (`Workstation.keep_everything`), for a battery may end before the next
+        input. What its storage refused stays open and is said on waking."""
+        self._kept = True
+        self._unkept = self.ws.keep_everything()
+
+    def moved(self, rung):
+        """The kernel's ladder is on `rung` now."""
+        if rung >= BLANK:
+            if not self._kept:
+                self.dark()
+            return
+        self._kept = False
+        left, self._unkept = self._unkept, ()
+        if left:
+            self.ws.notices.notice("Can't save " + " and ".join(left),
+                                   "Your last change is still open", "warn")
 
     def wake(self):
         """The ladder back to AWAKE now (an alarm, moybyte.at): the light

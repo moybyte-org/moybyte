@@ -140,8 +140,6 @@ def offer(ws):
             ws.notices.notice("Can't format the card", str(exc), "warn")
             return
         ws.notices.notice("The card is formatted", "Restarting to use it", "ok")
-        hook = getattr(ws, "reboot_hook", None)
-        if hook is not None:
-            hook()
+        ws.menu_ui.reboot()
 
     return bool(confirm.ask_close(title, line, yes, "format", no=not_now))

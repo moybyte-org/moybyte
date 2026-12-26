@@ -1391,6 +1391,10 @@ class StorybookAppLayer(uitree_app.app_layer("storybook", "Storybook", build)):
         if self.ed is not None:
             self.ed.relayout()
 
+    def keep(self):
+        self.commit()
+        return self.story is None or not self.story.dirty
+
     def close(self):
         """Leaving, by any route: the open story is written, the pictures and
         frames given back."""

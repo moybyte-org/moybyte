@@ -675,13 +675,16 @@ class Player(PlayerDiag):
 
     def flush_editors(self):
         """Write every handle this run opened that holds an edit: the run is
-        being left (`_PlayerLayer.close`). The handles stay open."""
+        being left (`_PlayerLayer.close`). The handles stay open. False when
+        one's storage refused it."""
+        kept = True
         for ed in self.editors:
             try:
-                if ed.dirty():
-                    ed.save()
+                if ed.dirty() and not ed.save()[0]:
+                    kept = False
             except Exception:  # noqa: BLE001 -- a leaving step must never raise
-                pass
+                kept = False
+        return kept
 
     def _release_editors(self):
         """Hard-flush and drop every handle this run opened."""

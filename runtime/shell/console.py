@@ -3073,6 +3073,50 @@ class Workstation:
         if ed is not None and (self.text.editing_theme or ed.project is self.run.project):
             self.leave_surface("menu")
 
+    def keep_everything(self):
+        """Every surface that can hold an edit writes it now and stays as it is
+        (`Layer.keep`), and so do the look, a Name still typed and the
+        settings a write-behind holds: the titles of those whose storage
+        refused, [] when nothing is at risk."""
+        left = []
+        ed = self._editor_app
+        held = [(self.spine.app_title(app.id) or app.id, app.keep) for app in self.app_layers]
+        held.append((self.procs.title_of("desktop"), self.run.player.flush_editors))
+        held.extend((p.title(), p.player.flush_editors) for p in self.procs.list)
+        if ed is not None and (ed.theme is not None or ed.project is not None):
+            held.append(("Editor", ed.keep))
+        for title, keep in held:
+            try:
+                kept = keep()
+            except Exception as exc:  # noqa: BLE001 -- one surface's fault costs the others nothing
+                print("Moybyte save failed: %s: %s" % (title, exc))
+                kept = False
+            if not kept:
+                left.append(title)
+        try:
+            if self._settings_layer is not None:
+                self._settings_layer.commit_name()
+            look = self.look.commit()
+            if not self.prefs.write_now() or look is False:
+                left.append("Settings")
+        except Exception as exc:  # noqa: BLE001
+            print("Moybyte save failed: the settings: %s" % (exc,))
+            left.append("Settings")
+        return left
+
+    def go_away(self, then, no=None):
+        """THE ONE WAY THE CONSOLE GOES AWAY: `then()` restarts it, and
+        everything unsaved is on its storage first. Where something is not,
+        it asks: `then()` on Restart, `no()` on every other answer. True when
+        it went."""
+        left = self.keep_everything()
+        if left:
+            self.confirm.ask_close("Can't save " + " and ".join(left),
+                                   "Restarting now loses the last change.", then, "restart", no=no)
+            return False
+        then()
+        return True
+
     def open(self, cart=None, plan=None, chooser=None, caller=None):
         # RUN landing (spec shell_ux_v1.md Section 2): build the workspace + run the
         # cart (`cart`, else the home's selected one) on the desktop, recording the

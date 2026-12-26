@@ -2395,14 +2395,17 @@ static int logcmd(int argc, char **argv) {
 
 static int rebootcmd(int argc, char **argv) {
     moy_sh_t *s = moy_sh_cur;
-    (void)argc;
-    (void)argv;
+    int force = argc > 1 && strcmp(argv[1], "-f") == 0;
+    if (argc > 1 + force) {
+        return moy_sh_fail("usage: reboot [-f]");
+    }
     if (s->host.reboot == NULL) {
         return moy_sh_fail("reboot: not here");
     }
     flushall();
-    s->host.reboot(s->host.ctx);
-    return 0;
+    char left[96] = "it";
+    s->host.reboot(s->host.ctx, force, left, sizeof left);
+    return moy_sh_fail("reboot: can't save %s: reboot -f restarts and loses the last change", left);
 }
 
 static int datecmd(int argc, char **argv) {

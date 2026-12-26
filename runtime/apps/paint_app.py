@@ -862,6 +862,9 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
         if rel is not None:
             rel(PaintDocument.OWNER)
 
+    def keep(self):
+        return self._doc is None or bool(self._save())
+
     def close(self):
         """The app-API LEAVING hook: the drawing is saved where it changed,
         its bakes and a viewed drawing's screens go back. A document never
