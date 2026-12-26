@@ -62,40 +62,93 @@ static inline uint32_t row_at(const uint8_t *vram, unsigned at) {
 #define ROW(X) X(0, 4) X(1, 0) X(2, 12) X(3, 8) X(4, 20) X(5, 16) X(6, 28) X(7, 24)
 #define MIRRORED(X) X(0, 24) X(1, 28) X(2, 16) X(3, 20) X(4, 8) X(5, 12) X(6, 0) X(7, 4)
 
-// One tile's row onto the plane's pixels: over the back plane (`over`) a
-// pixel shows but where a front one stands and it is none itself.
+// FOUR PIXELS A WORD, the leftmost its low byte. Every chip that runs this
+// takes a word at any address. SEVEN makes a mask of a pixel's seven bits,
+// its light left out, of a word with bit `b` set in some of its bytes.
+typedef uint32_t __attribute__((may_alias, aligned(1))) four_t;
+#define EACH(byte) ((byte) * 0x01010101u)
+#define SEVEN(bits, b) (((bits) << (7 - (b))) - ((bits) >> (b)))
+
+// Which pixels of a word have a colour.
+static inline uint32_t coloured(uint32_t four) {
+    return SEVEN((four & EACH(15u)) + EACH(15u) & EACH(0x10u), 4);
+}
+
+// The four pixels of two bytes of a tile's row, in order and mirrored.
+static inline uint32_t spread(uint32_t two) {
+    uint32_t t = (two | two << 8) & 0x00FF00FFu;
+    return (t >> 4 & 0x000F000Fu) | (t & 0x000F000Fu) << 8;
+}
+
+static inline uint32_t spread_mirrored(uint32_t two) {
+    uint32_t t = two >> 8 | (two & 0xFFu) << 16;
+    return (t & 0x000F000Fu) | (t >> 4 & 0x000F000Fu) << 8;
+}
+
+// Four pixels of a tile onto the plane's: over the back plane (`over`) one
+// shows but where a front one stands and it is none itself.
+static inline __attribute__((always_inline)) void four_on(uint8_t *px, uint32_t four, uint32_t hi, int over) {
+    uint32_t old = *(four_t *)px, on = coloured(four);
+    if (over && !(hi & PRIO)) {
+        on &= ~SEVEN(old & EACH(PRIO), 6);
+    }
+    *(four_t *)px = (old & ~on) | ((four | hi) & on);
+}
+
+// One tile's row onto the plane's pixels. On the back plane a pixel of no
+// colour is one of the line's palette that stands for the background
+// (gen_lines.h), so a tile that is not a front one is stored as it is.
 static inline __attribute__((always_inline)) void tile(uint8_t *px, unsigned word, uint32_t row,
                                                        int over, int shade) {
-    unsigned hi = word >> 9 & 0x70u;
+    uint32_t hi = (word >> 9 & 0x70u) * EACH(1u);
     if (shade && (hi & PRIO)) {
-        for (int i = 0; i < 8; i++) {
-            px[i] |= LIT;
-        }
+        ((four_t *)px)[0] |= EACH(LIT);
+        ((four_t *)px)[1] |= EACH(LIT);
     }
     if (row == 0) {
         return;
     }
-#define PUT(i, shift) {                                                             \
-        unsigned c = row >> (shift) & 15u;                                          \
-        if (c != 0 && (!over || (hi & PRIO) || !(px[i] & PRIO))) {                  \
-            px[i] = (uint8_t)(hi | c | (shade ? px[i] & LIT : 0u));                 \
-        }                                                                           \
-    }
+    uint32_t left, right;
     if (word & 0x800u) {
-        MIRRORED(PUT)
+        left = spread_mirrored(row >> 16);
+        right = spread_mirrored(row & 0xFFFFu);
     } else {
-        ROW(PUT)
+        left = spread(row & 0xFFFFu);
+        right = spread(row >> 16);
     }
-#undef PUT
+    if (!over && !shade && !(hi & PRIO)) {
+        ((four_t *)px)[0] = left | hi;
+        ((four_t *)px)[1] = right | hi;
+        return;
+    }
+    if (left != 0) {
+        four_on(px, left, hi, over);
+    }
+    if (right != 0) {
+        four_on(px + 4, right, hi, over);
+    }
 }
 
-static inline __attribute__((always_inline)) void pair(const view_t *v, uint8_t *px, unsigned at,
-                                                       unsigned y, int over, int shade) {
-    unsigned mask = (1u << v->tall) - 1u;
-    for (unsigned t = 0; t < 2; t++, px += 8) {
-        unsigned word = word_at(v->vram, at + t * 2);
-        unsigned in = (y & mask) ^ (word & 0x1000u ? mask : 0u);
-        tile(px, word, row_at(v->vram, (((word & 0x7FFu) << v->tall) + in) * 4), over, shade);
+// Where a plane's tiles are read on a line: the row of the plane's table they
+// are named in, and which of a tile's rows is shown, in bytes from its
+// start, of one the right way up and of one upside down.
+typedef struct {
+    unsigned table, up, down;
+} place_t;
+
+static inline place_t place(const view_t *v, unsigned table, unsigned wide, unsigned high, unsigned y) {
+    unsigned in = (y & ((1u << v->tall) - 1u)) * 4u;
+    return (place_t){table + ((y >> v->tall & high) << wide) * 2u, in, (4u << v->tall) - 4u - in};
+}
+
+// Two tiles, which the table names in four bytes in line.
+static inline __attribute__((always_inline)) void pair(const view_t *v, uint8_t *px, const place_t *at,
+                                                       unsigned x, int over, int shade) {
+    uint32_t words = row_at(v->vram, at->table + x * 2u);
+    for (unsigned t = 0; t < 2; t++, px += 8, words >>= 16) {
+        unsigned word = (words & 0xFFu) << 8 | (words >> 8 & 0xFFu);
+        unsigned in = word & 0x1000u ? at->down : at->up;
+        tile(px, word, row_at(v->vram, ((word & 0x7FFu) << (v->tall + 2u)) + in), over, shade);
     }
 }
 
@@ -112,14 +165,16 @@ static inline __attribute__((always_inline)) void plane(const view_t *v, uint8_t
     unsigned from = 0u - scroll / 16u;
     unsigned table = which == 0 ? r->plane_a_address : r->plane_b_address;
     unsigned across = (1u << r->plane_width_shift) - 1u;
+    int columns = r->vscroll_mode != VDP_VSCROLL_MODE_FULL;
+    place_t at = place(v, table, r->plane_width_shift, r->plane_height_bitmask, y + v->line->full[which]);
     px += (int)(start * 16u) - (int)(16u - scroll % 16u);
     for (unsigned i = start; i <= end; i++, px += 16) {
         unsigned column = i - 1u;
-        unsigned at_y = y + (r->vscroll_mode == VDP_VSCROLL_MODE_FULL ? v->line->full[which]
-                                                                      : v->line->vsram[(which + column * 2u) % 64u]);
-        unsigned x = (from + (start > column ? start : column)) * 2u & across;
-        unsigned down = at_y >> v->tall & r->plane_height_bitmask;
-        pair(v, px, table + ((down << r->plane_width_shift) + x) * 2, at_y, over, shade);
+        if (columns) {
+            at = place(v, table, r->plane_width_shift, r->plane_height_bitmask,
+                       y + v->line->vsram[(which + column * 2u) % 64u]);
+        }
+        pair(v, px, &at, (from + (start > column ? start : column)) * 2u & across, over, shade);
     }
 }
 
@@ -127,9 +182,9 @@ static inline __attribute__((always_inline)) void window(const view_t *v, uint8_
                                                          unsigned end, int shade) {
     const VDP_State *r = v->r;
     unsigned y = v->line->y, wide = 5u + r->h40_enabled, across = (1u << wide) - 1u;
-    unsigned table = GetWindowPlaneTableAddress(r) + ((y >> v->tall) << wide) * 2;
+    place_t at = place(v, GetWindowPlaneTableAddress(r), wide, ~0u, y);
     for (unsigned i = start; i < end; i++) {
-        pair(v, px + i * 16u, table + (i * 2u & across) * 2, y, 1, shade);
+        pair(v, px + i * 16u, &at, i * 2u & across, 1, shade);
     }
 }
 
@@ -194,8 +249,9 @@ static int sprites(VDP *vdp, const view_t *v, uint8_t *px) {
     return any;
 }
 
-// The planes with the sprites on them, pixels `from` to `to`, in colours.
-static void mix(const view_t *v, const uint8_t *px, const uint8_t *sp, int any, unsigned from, unsigned to) {
+// The planes with the sprites on them, pixels `from` to `to`, in colours: a
+// sprite's shows but where the plane's is a front one and it is not.
+static void mix(const view_t *v, uint8_t *px, const uint8_t *sp, int any, unsigned from, unsigned to) {
     const uint16_t *pal = v->line->pal;
     uint16_t *dst = v->line->dst;
     to = to < v->line->room ? to : v->line->room;
@@ -203,15 +259,18 @@ static void mix(const view_t *v, const uint8_t *px, const uint8_t *sp, int any, 
         for (unsigned x = from; x < to; x++) {
             dst[x] = pal[blit_lookup.shadow_highlight.lower[sp[x]].pixels[px[x]]];
         }
-    } else if (any) {
-        for (unsigned x = from; x < to; x++) {
-            unsigned p = px[x], s = sp[x];
-            dst[x] = pal[((s & 15u) != 0 && (!(p & PRIO) || (s & PRIO)) ? s : p) & 0x3Fu];
+        return;
+    }
+    for (unsigned x = from; x < to; x += 4) {       // both are of whole tiles
+        uint32_t p = *(const four_t *)(px + x), s = any ? *(const four_t *)(sp + x) : 0;
+        if (s != 0) {
+            uint32_t on = coloured(s) & ~SEVEN(p & ~s & EACH(PRIO), 6);
+            p = (p & ~on) | (s & on);
         }
-    } else {
-        for (unsigned x = from; x < to; x++) {
-            dst[x] = pal[px[x] & 0x3Fu];
-        }
+        dst[x] = pal[p & 0x3Fu];
+        dst[x + 1] = pal[p >> 8 & 0x3Fu];
+        dst[x + 2] = pal[p >> 16 & 0x3Fu];
+        dst[x + 3] = pal[p >> 24 & 0x3Fu];
     }
 }
 

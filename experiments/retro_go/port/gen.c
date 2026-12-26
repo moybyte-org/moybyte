@@ -289,8 +289,9 @@ static void line(void *user, cc_u16f y, const cc_u8l *px, cc_u16f left, cc_u16f 
 static uint16_t g_pals[PALS][VDP_TOTAL_COLOURS];
 static uint32_t g_pal_at, g_pals_used;
 
-static const uint16_t *line_pal(void) {
-    if (g_pal_moved) {
+static const uint16_t *line_pal(unsigned background) {
+    static unsigned had;
+    if (g_pal_moved || background != had) {
         if (gen_lines_behind() == 0) {
             g_pals_used = 0;
         } else if (++g_pals_used == PALS) {
@@ -299,6 +300,10 @@ static const uint16_t *line_pal(void) {
         }
         g_pal_at = (g_pal_at + 1) % PALS;
         memcpy(g_pals[g_pal_at], g_pal, sizeof g_pal);
+        for (unsigned i = 0; i < VDP_TOTAL_COLOURS; i += VDP_PALETTE_LINE_LENGTH) {
+            g_pals[g_pal_at][i] = g_pal[i / 64u * 64u + background];
+        }
+        had = background;
         g_pal_moved = 0;
     }
     return g_pals[g_pal_at];
@@ -327,7 +332,7 @@ static void line_post(VDP *vdp, unsigned y) {
     gen_line_take(vdp, l, y, gen_lines_settle);
     l->dst = line_place(y, w, (VDP_GetScreenHeightInTiles(s) * 8u) << s->double_resolution_enabled);
     l->room = (uint16_t)g_pw;
-    l->pal = line_pal();
+    l->pal = line_pal(s->background_colour);
     gen_line_give();
 }
 #endif

@@ -15,7 +15,8 @@ typedef struct {
         max_align_t align;
     } head;
     uint16_t vsram[64], full[2];        // each column pair's vertical scroll, and the planes'
-    const uint16_t *pal;                // RGB565, by the core's colour index
+    const uint16_t *pal;                // RGB565, by the core's colour index; each palette's first, which
+                                        // no plane or sprite shows, is the background's
     uint16_t *dst;                      // NULL: a line that is not shown, whose sprites count
     uint16_t y, room;                   // the line, and the pixels dst has
     int end;                            // no line: the lines before it were a picture (gen_picture_end)
