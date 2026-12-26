@@ -14,8 +14,9 @@ No message names the host: an address of somebody's home stays out of logs.
 THE RULES are this PC's, not the console's (`permit`):
 
   - a verb goes over the network only if it is named here: READ or CHANGE;
-  - none while somebody uses the console, i.e. touched it in the last BUSY_S,
-    but with `--in-use`;
+  - none while somebody uses the console -- touched it in the last BUSY_S, or
+    music, a cart with sound or a match with another console goes on, whose
+    person may touch nothing -- but with `--in-use`;
   - a CHANGE verb between `hours` (the console's own clock) only with
     `--asked`: its owner said yes to this very action.
 
@@ -38,7 +39,9 @@ BUSY_S = 5 * 60
 HOURS = ("07:00", "22:00")      # a change in between needs --asked
 SSH = ["ssh"]
 KEY, HOSTS, CONSOLES = "console_key", "console_hosts", "consoles.json"
-HELLO = re.compile(r"REMOTE dev quiet=(-?\d+) time=(\S+)")
+HELLO = re.compile(r"REMOTE dev quiet=(-?\d+) time=(\S+) doing=(\S+)")
+DOING = {"match": "a game with another console is on", "music": "music is playing",
+         "sound": "something with sound is on"}
 HELLO_S = 30.0
 PREFIX = "net:"
 
@@ -97,15 +100,18 @@ def allowed(verb):
             verb, ", ".join(READ + CHANGE)))
 
 
-def check(verb, quiet, clock, hours=HOURS, asked=False, in_use=False):
+def check(verb, quiet, clock, doing="-", hours=HOURS, asked=False, in_use=False):
     """Raise NetRefused where the rules hold `verb` back: `quiet` the seconds
     since a person used the console (-1: never since it started), `clock` its
-    HH:MM, `-` where its clock is not set (this PC's then)."""
+    HH:MM, `-` where its clock is not set (this PC's then), `doing` what goes on
+    there with no hand on it."""
     allowed(verb)
     if 0 <= quiet < BUSY_S and not in_use:
         raise NetRefused("somebody used the console %s ago: wait until it has been left alone for "
                          "%d minutes, or --in-use" % (
                              "%d s" % quiet if quiet < 60 else "%d min" % (quiet // 60), BUSY_S // 60))
+    if doing != "-" and not in_use:
+        raise NetRefused("%s on the console: wait until it is over, or --in-use" % DOING.get(doing, doing))
     if verb in CHANGE and not asked:
         now = _minutes(clock if clock != "-" else time.strftime("%H:%M"))
         a, b = _minutes(hours[0]), _minutes(hours[1])
@@ -181,8 +187,8 @@ class Line:
         for fn, pipe in ((self._take, self._p.stdout), (self._note, self._p.stderr)):
             threading.Thread(target=fn, args=(pipe,), daemon=True).start()
         try:
-            quiet, clock = self._hello()
-            check(got[0], quiet, clock, console(board).get("hours") or HOURS, *got[1:])
+            quiet, clock, doing = self._hello()
+            check(got[0], quiet, clock, doing, console(board).get("hours") or HOURS, *got[1:])
         except BaseException:
             self.close()
             raise
@@ -206,7 +212,7 @@ class Line:
             if head.endswith(b"\n"):
                 m = HELLO.match(head.decode("utf-8", "replace"))
                 if m:
-                    return int(m.group(1)), m.group(2)
+                    return int(m.group(1)), m.group(2), m.group(3)
                 head = b""
         raise NetRefused("%s let this PC in and said nothing for %d s" % (self.board, HELLO_S))
 

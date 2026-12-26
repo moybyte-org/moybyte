@@ -20,6 +20,7 @@ A generator the shell's door steps (sh_roles.py), so the console's frame goes
 on while it waits, and a line runs between two frames as the cable's does.
 """
 
+import devices as _D
 import ssh_service as _ssh
 import sh_door as _door
 from ticks import _ticks_ms, _ticks_diff
@@ -30,8 +31,9 @@ except ImportError:
     _loop = None
 
 # quiet: seconds since a person used the console, -1 for never since it
-# started; time: its clock, HH:MM, `-` while it is not set
-GREETING = "REMOTE dev quiet=%d time=%s\n"
+# started; time: its clock, HH:MM, `-` while it is not set; doing: what goes on
+# with no hand on it (`doing`), `-` for nothing
+GREETING = "REMOTE dev quiet=%d time=%s doing=%s\n"
 WORDS = ("state", "py", "run", "end", "open", "tap", "swipe", "drag", "power", "diag", "uncap",
          "mem", "heapcaps", "sram", "room", "code", "owners", "ledger", "verbs", "perfcnt", "cachecnt",
          "luaprof")
@@ -39,9 +41,46 @@ WORDS = ("state", "py", "run", "end", "open", "tap", "swipe", "drag", "power", "
 # leave it dark, where a line on the cable wakes it: nobody's room lights up
 # because a computer read a log.
 WAKE = ("run", "open", "tap", "swipe", "drag")
+_STARTED = b"REMOTE run "
 IDLE_MS = 10 * 60 * 1000
 LINE_MAX = 64 * 1024
 CHUNK = 4096                    # a reply goes out in pieces, one a frame past the first
+
+
+_ran = [None, 0]                # the cart a computer started last, and when (`_mine`)
+
+
+def _mine(ws):
+    """The cart in front is one a computer started, no hand on it since."""
+    cart = ws.cart
+    if _ran[0] is None or cart is None or cart.get("title") != _ran[0]:
+        return False
+    ms = _loop.touched() if _loop is not None else -1
+    return ms < 0 or ms > _ticks_diff(_ticks_ms(), _ran[1])
+
+
+def doing(ws):
+    """What a person may be at without touching anything: "match" for a game
+    played with another console, "music" for the media service playing,
+    "sound" for a cart that sounds at a volume above 0, else "-". Not the
+    noise of a cart a computer started itself."""
+    if ws.netplay is not None and not getattr(ws.netplay, "dead", False):
+        return "match"
+    import audio_session
+    if audio_session.console_volume() == 0:
+        return "-"
+    if _D.MEDIA[0]:
+        import dev_media
+        now = dev_media.now()
+        if now is not None and now["state"] in ("opening", "playing") and not now["paused"]:
+            return "music"
+    na = audio_session.native()
+    try:
+        if na is not None and na.active(0) and not _mine(ws):
+            return "sound"
+    except OSError:
+        pass                    # no session is focused
+    return "-"
 
 
 def _one(ws, ch, line):
@@ -59,14 +98,19 @@ def _one(ws, ch, line):
         return b"REMOTE end\n"
     if word in WAKE and _loop is not None and _loop.idle_state():
         _loop.power(True)
-    return ch.answer(ws, line)
+    out = ch.answer(ws, line)
+    if out.startswith(_STARTED):
+        _ran[0] = out[len(_STARTED):].strip().decode()
+        _ran[1] = _ticks_ms()
+    return out
 
 
-def greeting():
+def greeting(ws):
     ms = _loop.touched() if _loop is not None else -1
     import wallclock
     t = wallclock.localtime()
-    return GREETING % (ms // 1000 if ms >= 0 else -1, "%02d:%02d" % (t[3], t[4]) if t else "-")
+    return GREETING % (ms // 1000 if ms >= 0 else -1, "%02d:%02d" % (t[3], t[4]) if t else "-",
+                       doing(ws))
 
 
 def dev(d, a):
@@ -86,7 +130,7 @@ def dev(d, a):
 
 def _serve(d, ws, ch):
     import sh_roles
-    d.out(greeting())
+    d.out(greeting(ws))
     buf = b""
     at = _ticks_ms()
     playing = None              # the gesture whose end the kernel reaches

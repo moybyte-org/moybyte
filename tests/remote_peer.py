@@ -6,6 +6,7 @@ waiting as the board's face hands it over.
 
   PEER_QUIET   seconds since a person used the console (-1: never)
   PEER_CLOCK   its clock, HH:MM, `-` for not set
+  PEER_DOING   what goes on there with no hand on it, `-` for nothing
   PEER_ROOT    its carts folder
   PEER_LOG     a file each command it was given goes to, a line each
   PEER_FAIL    what ssh says instead of connecting (exit 255)
@@ -76,7 +77,8 @@ def dev():
                                              idle_state=lambda: 0)
     from runtime import devch_input
     devch_input._loop = types.SimpleNamespace(tap=lambda x, y: None, swipe=swipe)
-    remote_dev.greeting = lambda: remote_dev.GREETING % (int(quiet), clock)
+    remote_dev.greeting = lambda _ws: remote_dev.GREETING % (int(quiet), clock,
+                                                            os.environ.get("PEER_DOING", "-"))
     DevChannel(ws, types.SimpleNamespace(down=False), env={"comp": None})
     d = Door(ws)
     gen = remote_dev.dev(d, [])

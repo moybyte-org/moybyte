@@ -56,7 +56,8 @@ this PC in Settings, Computers, and turn on Developer access there. From then
 on `tools/board.py guition_p4 --net state` and the other verbs that file names
 (state, log, shot, mem; run, push, py, tap, swipe, open, sh, reboot) answer as
 by the cable; a flash, a pass and a perf reading stay the cable's. It refuses
-every verb while somebody has used the console in the last five minutes, and
+every verb while somebody has used the console in the last five minutes or
+music, a cart with sound or a match with another console is on, and
 one that changes something between 07:00 and 22:00. `--asked` is for a change
 its owner said yes to, this one, now; `--in-use` for a console you know is
 only on. Never pass either to get past a refusal. The console's address, this

@@ -232,6 +232,45 @@ def test_a_tap_lights_a_dark_panel_first_and_a_read_leaves_it_dark(opened, monke
     assert did == [("power", True), ("tap", 5, 6)]
 
 
+def test_music_a_sounding_cart_and_a_match_are_use_without_a_touch(opened, monkeypatch):
+    from runtime import audio_session, dev_media
+    ws, level, voices, ms = opened, [5], [0], [-1]
+    title = next(c["title"] for c in ws.carts.all if c.get("type") == "game")
+    d = door(ws, "run " + title, "bye")
+    finish(sh_roles.r_dev(d, []))
+    frames(ws)
+    assert remote_dev._ran[0] == title == ws.cart["title"], d.io.out
+    ran = list(remote_dev._ran)
+    monkeypatch.setattr(remote_dev, "_loop", types.SimpleNamespace(
+        touched=lambda: ms[0], gesturing=lambda: False, idle_state=lambda: 0))
+    monkeypatch.setattr(remote_dev, "_ran", [None, 0])
+    monkeypatch.setattr(audio_session, "console_volume", lambda: level[0])
+    monkeypatch.setattr(audio_session, "native", lambda: types.SimpleNamespace(active=lambda _h: voices[0]))
+    now = {"state": "playing", "paused": False}
+    monkeypatch.setattr(dev_media, "now", lambda: now)
+    assert remote_dev.doing(ws) == "-"
+    ws.netplay = types.SimpleNamespace(dead=False)
+    assert remote_dev.doing(ws) == "match"
+    ws.netplay = None
+    try:
+        devices.MEDIA[0] = 7
+        assert remote_dev.doing(ws) == "music"
+        now["paused"] = True
+        assert remote_dev.doing(ws) == "-"
+    finally:
+        devices.MEDIA[0] = 0
+    voices[0] = 16
+    assert remote_dev.doing(ws) == "sound"
+    level[0] = 0                                    # nobody hears it
+    assert remote_dev.doing(ws) == "-"
+    level[0] = 5
+    # a cart a computer started is its own noise, until a hand takes it over
+    monkeypatch.setattr(remote_dev, "_ran", ran)
+    assert remote_dev.doing(ws) == "-"
+    ms[0] = 0
+    assert remote_dev.doing(ws) == "sound"
+
+
 def test_dev_words_are_ones_the_channel_has():
     import inspect
     from runtime import dev_channel, devch_input
@@ -279,7 +318,7 @@ class IO:
 
 
 class WS:
-    wm = None
+    wm = cart = netplay = None
 
 
 ws = WS()
@@ -423,6 +462,13 @@ def test_nothing_happens_while_somebody_uses_the_console(pc, capsys):
         assert run(*verb) == 2, verb
         assert "42 s ago" in capsys.readouterr().err
     assert run("--in-use", "state") == 0
+    pc.env("PEER_QUIET", "-1")
+    for doing, says in (("match", "another console"), ("music", "music"), ("sound", "sound")):
+        pc.env("PEER_DOING", doing)
+        assert run("shot", "/dev/null") == 2
+        assert says in capsys.readouterr().err
+        assert run("--in-use", "state") == 0
+    pc.env("PEER_DOING", "-")
     pc.env("PEER_QUIET", "299")
     assert run("state") == 2
     pc.env("PEER_QUIET", "300")

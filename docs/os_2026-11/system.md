@@ -375,7 +375,8 @@ What the PC may do and when is the PC's rule, not the console's
 (`tools/board_net.py`; owner, 2026-12-26): a verb crosses only if it is named
 there, none while somebody has just used the console, and one that changes
 something needs its owner's yes by day. The console's own part is its
-greeting, which says how long nobody has touched it and what its clock reads.
+greeting, which says how long nobody has touched it, whether music, a sounding
+cart or a match goes on without a touch, and what its clock reads.
 
 **The web terminal** is the Terminal of the browser console, in both web
 modes, one face and one look (`docs/os_2026-11/web_terminal_spike.md`, the
