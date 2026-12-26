@@ -603,11 +603,9 @@ function update_menu()
         mode = "play"
         return
     end
-    -- x, y, tapped: nil with no pointer
-    local tx, ty, tapped = touch()
     local a = btnp("a") or btnp("run")
     if mode == "title" then
-        if a or tapped then
+        if a then
             sfx(1)
             mode = "pick"
             choice = 0
@@ -620,16 +618,6 @@ function update_menu()
     elseif btnp("b") then
         mode = "title"
         return
-    elseif tapped and tx >= 52 and tx <= 268 then
-        -- tapped one of the two lines?
-        if ty >= 116 and ty < 166 then
-            choice = 0
-            if ty >= 140 then
-                choice = 1
-            end
-            pick()
-            return
-        end
     end
     if a then
         pick()

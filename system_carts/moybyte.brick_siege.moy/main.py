@@ -488,11 +488,9 @@ def update_menu():
     if autoplay() or players() >= 2:
         mode = "play"
         return
-    tap = touch()
-    tapped = tap is not None and tap[2]
     a = btnp("a") or btnp("run")
     if mode == "title":
-        if a or tapped:
+        if a:
             sfx(1)
             mode = "pick"
             choice = 0
@@ -503,14 +501,6 @@ def update_menu():
     elif btnp("b"):
         mode = "title"
         return
-    elif tapped and 52 <= tap[0] <= 268:
-        # tapped one of the two lines?
-        if 116 <= tap[1] < 166:
-            choice = 0
-            if tap[1] >= 140:
-                choice = 1
-            pick()
-            return
     if a:
         pick()
 
