@@ -18,6 +18,7 @@ import json
 import os
 import re
 import sys
+import time
 
 import pytest
 
@@ -498,6 +499,27 @@ def test_two_lines_in_one_read_are_both_found_in_order():
                     "KSTOP 2/2 before", "KSTOP 2/2 after"]
     assert on_glass._line_since(b, at, "KSTOP ", 0.1) == (None, at)
     assert on_glass._said_since(b, 0, "MPY: soft reboot", 0)
+
+
+def test_a_restart_by_the_console_hears_a_start_that_came_in_one_read(monkeypatch):
+    """The Waveshare P4 restarts and runs its desk within one read of the
+    lines, and the restart's line begins with `KERNEL test`."""
+    monkeypatch.setattr(on_glass, "at_the_start", lambda board: None)
+    monkeypatch.setattr(on_glass, "_first_frame", lambda board: None)
+    start = "KERNEL test 3 armed, restarting\nKERNEL boot play frames=1\ndesktop running\n"
+    by = "__import__('moy_kernel').test('wake')"
+
+    b = p4_autotest.P4Board("fake", board_dir=P4, ser=_ChunkedSerial((start,)))
+    b.lines.append("desktop running")                   # an earlier start's
+    t0 = time.monotonic()
+    on_glass.reboot(b, P4, by)
+    assert time.monotonic() - t0 < 5.0
+
+    b = p4_autotest.P4Board("fake", board_dir=P4, ser=_ChunkedSerial(()))
+    b.lines.append("desktop running")
+    monkeypatch.setattr(on_glass, "_line_since", lambda *a: (None, a[1]))
+    with pytest.raises(AssertionError, match="restarted nothing"):
+        on_glass.reboot(b, P4, by)
 
 
 class _LossySerial(_ChunkedSerial):
