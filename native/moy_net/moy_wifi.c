@@ -55,6 +55,8 @@
 #pragma weak moy_kernel_watch_on
 void moy_play_watch_hold(bool on);      // moy_play.h
 #pragma weak moy_play_watch_hold
+void moy_c6_reserve(void);              // moy_c6.h
+#pragma weak moy_c6_reserve
 
 // The driver's life (docs/history/kernel_survival_2026-10.md section 6.1): one
 // station, brought up the first time a holder of the spine's lease asks and
@@ -463,6 +465,9 @@ int moy_wifi_reserve(void) {
     moy_ota_reserve();
     (void)moy_net_reap_ready();
     moy_rxref_reserve();
+    if (moy_c6_reserve != NULL) {
+        moy_c6_reserve();
+    }
     esp_err_t e = esp_netif_init();
     if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) {
         return e;

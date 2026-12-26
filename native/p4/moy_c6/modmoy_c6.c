@@ -288,6 +288,10 @@ static esp_err_t moyc6_ensure_s2h(void) {
     return err;
 }
 
+void moy_c6_reserve(void) {
+    (void)moyc6_ensure_s2h();
+}
+
 static esp_err_t moyc6_handshake(uint8_t verb) {
     esp_err_t reg = moyc6_ensure_s2h();
     if (reg != ESP_OK) {

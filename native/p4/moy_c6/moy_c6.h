@@ -14,4 +14,9 @@ uint32_t moy_c6_frame_max(void);
 // link's flush before a channel or rate move waits for it, weakly too).
 bool moy_c6_tx_idle(void);
 
+// The slave's messages listened for, at the boot (moy_wifi_reserve, weakly
+// too): ESP-Hosted makes that list's lock at the first listener and keeps it,
+// and a session's first ESP-NOW start left it in the internal heap's middle.
+void moy_c6_reserve(void);
+
 #endif
