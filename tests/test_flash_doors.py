@@ -41,3 +41,9 @@ def test_the_boot_animations_task_asks_the_kernel_for_no_kept_setting():
     """Its stack is in PSRAM; what it needs is handed to it (moy_boot_play_begin)."""
     text = dict(_sources())["native/moy_kernel/moy_boot_play.c"]
     assert not re.findall(r"\bmoy_kernel_(?:light|volume_kept|boot_anim_kept|card_kept|turn_kept)\(", text)
+
+
+def test_no_file_uses_a_freertos_timer():
+    """One use links its timer task in: 2.4 KB of internal SRAM on every console,
+    beside the esp_timer task that runs anyway."""
+    assert [rel for rel, text in _sources() if re.search(r"\bxTimer\w+\(", text)] == []
