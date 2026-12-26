@@ -940,9 +940,10 @@ def cmd_tail(b, a):
 # every board (`comp._fbs`, the one before `_back`, or `_front` where the
 # compositor keeps it). On the Guition P4 that buffer is the portrait scan
 # buffer, and the host turns it back by the compositor's angle. "game" is the
-# game canvas the cart draws into, cropped to its view.
+# game canvas the cart draws into, cropped to its view. `rect` (x, y, w, h of
+# the landscape picture) takes that part of it alone.
 SHOT_HELPERS = """
-def _shot_open(comp, src, z, band):
+def _shot_open(comp, src, z, band, rect=None):
     import device_canvas as dc
     le = dc.PAL565_WIRE[1] == dc.PAL565[1]
     angle = 0
@@ -970,6 +971,14 @@ def _shot_open(comp, src, z, band):
         stride = w
         if pw:
             angle = comp.angle
+    if rect:
+        x, y, rw, rh = rect
+        if angle == 90:
+            ox, oy, w, h = y, h - x - rw, rh, rw
+        elif angle == 270:
+            ox, oy, w, h = w - y - rh, x, rh, rw
+        else:
+            ox, oy, w, h = ox + x, oy + y, rw, rh
     mv = memoryview(buf)
     n = w * h * 2
     if stride == w and ox == 0 and oy == 0:
@@ -1068,13 +1077,15 @@ def png_of(px, w, h):
     return pngwrite.png_bytes(rows, w, h)
 
 
-def grab(b, source="screen", deflate=True, band=SHOT_BAND):
-    """(words, w, h) of the picture on `b`, landscape as the console paints."""
+def grab(b, source="screen", deflate=True, band=SHOT_BAND, rect=None):
+    """(words, w, h) of the picture on `b`, landscape as the console paints,
+    or of its `rect` (x, y, w, h) alone: a part costs its own share of the
+    line."""
     import zlib
     if not b.pyexec(SHOT_HELPERS, timeout=30):
         raise BoardError("could not install the shot helpers: %s" % b.last_error)
-    got = b.pyval("ws._g['_shot_open'](comp, %r, %d, %d)"
-                  % (source, 1 if deflate else 0, band), timeout=60)
+    got = b.pyval("ws._g['_shot_open'](comp, %r, %d, %d, %r)"
+                  % (source, 1 if deflate else 0, band, rect and tuple(rect)), timeout=60)
     if got is None:
         raise BoardError("the board would not take the frame: %s" % b.last_error)
     w, h, le, angle, n = got
