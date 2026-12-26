@@ -1518,13 +1518,30 @@ def _state(ws):
             repr(j.musicview().song()), [p.scenes.raw(n) for n in p.scenes.names])
 
 
-@pytest.mark.parametrize("how", ["key", "tap"])
-@pytest.mark.parametrize("passes", [1, 2, 3, 4])
+def _pressing(ws, drv, how):
+    """A press by each way in: a key, a pad's or a page's button, a typed
+    letter, the ball's click, a finger."""
+    if how in ("pad", "web"):
+        drv.hold("left", True, how)
+        drv.frame(DT)
+        drv.hold("left", False, how)
+    elif how == "typed":
+        drv.type_char(ord("k"))
+    elif how == "ball":
+        drv.ball_click()
+        drv.frame(DT)               # Enter's, from the next merge
+    else:
+        drv.press("left")
+    drv.frame(DT)
+
+
+@pytest.mark.parametrize("how", ["key", "pad", "web", "typed", "ball", "tap"])
+@pytest.mark.parametrize("passes", [0, 1, 2, 3, 4])
 def test_an_edit_right_after_another_is_a_step_of_its_own(tmp_path, how, passes):
     ws, drv = _open(tmp_path, WIDE)
     L = ws.junior_layer
     j = L.junior
-    L.take(("tab", "map" if how == "key" else "paint"))
+    L.take(("tab", "paint" if how == "tap" else "rules"))
     _run(drv, 8)
     was = _state(ws)
     j.did(j.mapview().put(0, 3, 3))
@@ -1533,20 +1550,43 @@ def test_an_edit_right_after_another_is_a_step_of_its_own(tmp_path, how, passes)
         x, y, w, h = _box(L, "grid")
         _tap(ws, drv, x + w // 2 - 3, y + h // 2 - 3)
     else:
-        real = L.handle_input
+        real, i = L.handle_input, ws.input
 
-        def edits(i):
-            L.handle_input = real
-            j.did(j.mapview().put(0, 5, 3))
-            return real(i)
+        def edits(k):
+            if i.any_pressed() or i.typed:
+                L.handle_input = real
+                j.did(j.mapview().put(0, 5, 3))
+            return real(k)
         L.handle_input = edits
-        _keys(drv, "left")
+        _pressing(ws, drv, how)
+        assert L.handle_input is real, "the press came to the page"
     _run(drv, 8)
     steps = 0
     while j.undo():
         steps += 1
         _run(drv, 6)
     assert steps == 2 and _state(ws) == was
+
+
+@pytest.mark.parametrize("how", ["typed", "tap"])
+@pytest.mark.parametrize("passes", [0, 1, 2, 3, 4])
+def test_undo_right_after_an_edit_takes_that_edit_alone(tmp_path, how, passes):
+    ws, drv = _open(tmp_path, WIDE)
+    L = ws.junior_layer
+    j = L.junior
+    L.take(("tab", "map"))
+    _run(drv, 8)
+    j.did(j.mapview().put(0, 3, 3))
+    _run(drv, 8)
+    one = _state(ws)
+    j.did(j.mapview().put(0, 5, 3))
+    _run(drv, passes)
+    if how == "tap":
+        _button(ws, drv, "undo")
+    else:
+        drv.type_char(ord("z"))
+    _run(drv, 8)
+    assert _state(ws) == one and j.can_undo() and j.can_undo(True)
 
 
 def test_what_each_page_changed_is_there_after_a_restart(small, tmp_path):
