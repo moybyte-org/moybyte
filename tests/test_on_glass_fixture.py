@@ -638,3 +638,14 @@ def test_the_suite_boots_its_board_through_the_one_door():
             if name is not None:
                 loose.append("%s:%d" % (path.relative_to(ROOT), node.lineno))
     assert [x.split(":")[0] for x in loose] == ["tests/glass/__init__.py"], loose
+
+
+def test_a_crash_the_board_kept_from_before_is_no_checks():
+    old = [0x41d299a3, 19, 456643, "Cache error", "moy_audio", "panic", None]
+    new = [0x41d299a3, 21, 9000, "Cache error", "moy_audio", "panic", None]
+    run = new[:6] + [7]
+    left = on_glass.crash_left
+    assert left(old, old) is None and left(None, None) is None and left(old, None) is None
+    assert left(old, run) is None           # a run's own end, the console up
+    assert "Cache error in moy_audio, 9.0 s after boot 21 of build 41d299a3" in left(old, new)
+    assert "456.6 s" in left(None, old)     # the suite's start says what it found

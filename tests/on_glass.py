@@ -365,6 +365,23 @@ def left_over(found, now):
     return [x for x in now or () if x not in (found or ()) and x not in ("launcher", "desk")]
 
 
+# The board's last crash (moy_crash.last(): kept in NVS over restarts and
+# flashes), as what tells one from another.
+CRASH = ("(lambda r: r and [r.get(k) for k in ('build', 'boot', 'uptime_ms', 'what', "
+         "'task', 'reset', 'pid')])(__import__('moy_crash').last())")
+
+
+def crash_left(found, now):
+    """What to say of `now`, a CRASH read after a check, beside `found`, the
+    one before it: None where it is the same one, or a run's own end
+    (it has a pid) and not the console's."""
+    if not now or now == found or now[6] is not None:
+        return None
+    build, boot, up, what, task = now[:5]
+    return ("the console crashed: %s in %s, %.1f s after boot %s of build %08x; "
+            "tools/coredump.py show BOARD reads its dump" % (what, task, up / 1000, boot, build))
+
+
 def _home_desk(board):
     """Home, and on a windowed tier the desk again: there home is the
     fullscreen Library, and the next test expects the desk it booted to."""
