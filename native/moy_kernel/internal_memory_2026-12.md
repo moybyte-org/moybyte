@@ -30,9 +30,14 @@ one is who may have internal memory, and what happens when it runs short.
 | the panel's slots, the kernel's tasks | the boot | no | never |
 | Wi-Fi | when something holds the radio | yes, on an S3 | when the last holder lets go |
 | Bluetooth | the boot, for a paired peripheral or on a board with no keyboard; else when Settings opens its page or turns it on | yes, on an S3 | at the restart: Settings' switch leaves the host up |
-| the speaker | the first sound | yes, for music | never |
+| the speaker | the boot on an S3, sound or none; the first sound on a P4 | yes, for music | never |
 | an app's service | its start | yes | its stop |
 | a Lua game's heap | as it grows | above the Lua floor, to `MOYCORE_SRAM_CAP` | its end |
+
+An S3 makes the speaker's 7 KB at the boot because it stays once made: made at
+the first sound it took its place under whatever ran then, and halved the
+largest free block until the restart (`moy_aud_out_reserve`). Only a console
+that never sounds, its boot chime off, holds memory it does not use.
 
 On a P4 both radios are the C6's, and what they take of the P4's own memory is
 made at the boot, so neither start is refused there.

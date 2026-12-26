@@ -457,6 +457,7 @@ MAKERS = {
     "moy_sh/moy_sh_board.c": {
         "xSemaphoreCreateBinary": (2, "vSemaphoreDelete"),
         "pthread_mutex_init": (1, "pthread_mutex_destroy")},
+    "moy_store/moy_kvfs.c": {"esp_timer_create": (1, BOOT)},        # kvol_new
     "moy_usb/moy_usb.c": {"esp_timer_create": (1, TEST)},
     "moy_usb/moy_usb_host.c": {
         "xSemaphoreCreateBinary": (1, "vSemaphoreDelete"),

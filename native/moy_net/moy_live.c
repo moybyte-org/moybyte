@@ -907,7 +907,7 @@ static void bridge(void) {
 static void bridge_task(void *arg) {
     (void)arg;
     bridge();
-    vTaskDelete(NULL);
+    moy_task_delete(MOY_TASK_LIVE, NULL);
 }
 #else
 static void *bridge_thread(void *arg) {

@@ -1031,7 +1031,7 @@ static void svc_task(void *arg) {
     }
     #else
     s->done = 1;
-    vTaskDelete(NULL);
+    moy_task_delete(MOY_TASK_SVC, NULL);
     #endif
 }
 #endif
