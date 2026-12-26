@@ -1665,6 +1665,9 @@ static void moy_vm_task(void *pvParameter) {
         printf("mp_task_heap allocation failed!\n");
         moy_kernel_recovery(MOY_WHY_HEAP);
     }
+    if (d.test == MOY_TEST_WAKE) {
+        xTaskNotifyGive(xTaskGetCurrentTaskHandle());   // as a host's byte on the console does
+    }
     // MOY: the glass lit with the logo before any VM.
     moy_kernel_first_light();
     // MOY: the speaker's memory, before the first VM's.

@@ -988,7 +988,7 @@ def test_the_boot_animation_taken_again_is_a_boot_of_its_own(tmp_path, monkeypat
         board = _BootBoard({"kind": "boot", "anim": boots.pop(0)})
         reboots = []
 
-        def reboot(b, board_dir, board=board, boots=boots):
+        def reboot(b, board_dir, by=None, board=board, boots=boots):
             reboots.append(1)
             board.start = {"kind": "boot", "anim": boots.pop(0)}
         monkeypatch.setattr(on_glass, "reboot", reboot)

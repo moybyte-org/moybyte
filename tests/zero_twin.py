@@ -2,8 +2,12 @@
 (tests/test_zero_heap.py): `zero_host.start()` as a board runs it, over the
 kernel's own webhost on a real socket, in the Python heap a C3 has.
 
-argv: runtime tree, device tree, a JSON file of what Twin writes
-(tests/test_zero_heap.py). The store is `moy/` under the working directory. A line
+argv: a ROM file system of the modules the C3's image stages, compiled (a
+module's code and its constants are read where they lie, as frozen ones are),
+and a JSON file of what Twin writes (tests/test_zero_heap.py). The store is
+`moy/` under the working directory. What the start keeps for good is said as
+`KEPT <bytes>`, between two readings of the names it made (qstr_info), which
+a board's image holds in flash. A line
 on stdin is answered with the heap as it stands once the Wi-Fi panel has closed
 and after a collect: `HEAP <line>
 <free> <used> <modules imported since start>`, then mem_info's own lines.
@@ -13,24 +17,29 @@ else: the radio (Radio), the join (`connect`), the release keys an index is
 checked against, the kernel's landing (Kernel: its cut said as a line), and
 the browser console, which this store does not hold.
 """
+import gc
+import json
+import select
 import sys
+import time
 
-sys.path[:0] = [sys.argv[1], sys.argv[2]]
+import micropython
+import vfs
 
-import gc                           # noqa: E402
-import json                         # noqa: E402
-import select                       # noqa: E402
-import time                         # noqa: E402
-
-import micropython                  # noqa: E402
+with open(sys.argv[1], "rb") as f:
+    ROM = f.read()
+vfs.mount(vfs.VfsRom(memoryview(ROM)), "/rom")
+sys.path[:] = ["/rom"]
+CONF = json.load(open(sys.argv[2]))
+micropython.qstr_info()
+gc.collect()
+EMPTY = gc.mem_alloc()
 
 import cart_index                   # noqa: E402
 import moy_webhost                  # noqa: E402
 import zero_host                    # noqa: E402
-import zero_setup                   # noqa: E402
 import page_wifi                    # noqa: E402
 
-CONF = json.load(open(sys.argv[3]))
 # The Wi-Fi panel stays open until a heap is asked for, however long the round
 # takes this machine: its networks are dropped by the word, not by the clock.
 PANEL_OPEN = 1 << 28
@@ -79,7 +88,7 @@ def main():
     for d in (zero_host.ROOT, zero_host.SYSTEM_DIR, zero_host.UPDATE_DIR):
         zero_host._mkdir(d)
     with open(zero_host.SYSTEM_DIR + "/password", "w") as f:
-        f.write(zero_setup.console_hash(CONF["password"]))
+        f.write(zero_host.console_hash(CONF["password"]))
     with open(zero_host.SYSTEM_DIR + "/sources", "w") as f:
         f.write(CONF["shelf"] + "\n")
     with open(zero_host.UPDATE_DIR + "/ota.json", "w") as f:
@@ -88,6 +97,8 @@ def main():
     turn = zero_host.start()
     started = sorted(sys.modules)
     gc.collect()
+    print("KEPT", gc.mem_alloc() - EMPTY)
+    micropython.qstr_info()
     # The heap a C3 has left once its host is up: a chain of small blocks
     # takes the rest of this one, lowest first, so what is free is one run at
     # the top, as it is there.
