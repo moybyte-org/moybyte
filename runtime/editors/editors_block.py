@@ -51,8 +51,8 @@ class _BlockOps:
 
     def _put(self, doc, text):
         doc.program = json.loads(text)
-        doc.sealed = text
         doc._after_history()
+        doc.sealed, doc.sealed_is = text, True
 
 
 class BlockRow:
@@ -121,7 +121,8 @@ class BlockEditor(OpHistoryMixin):
         # cart rebuilds the editor.
         self._hist = History(self, _BlockOps(), max_undo=_BLK_UNDO_MAX,
                              max_cost=_BLK_UNDO_BYTES, persisted=False)
-        self.sealed = None          # the program's text as the last step left it
+        self.sealed = None          # the program's text as the last step left it,
+        self.sealed_is = False      # and whether it is the program's still
         # A mutating edit snapshots the program PRE-state here, its JSON text (at _record, before
         # it changes anything); the matching POST-state is captured lazily when the
         # NEXT edit opens or an undo/redo/flush seals it -- a "burst" close exactly
@@ -153,6 +154,8 @@ class BlockEditor(OpHistoryMixin):
         a block goes is the cursor's `places`, so no row stands between two
         blocks -- but while a block moves, when a drop row stands at every
         place it can land (`insert_points`)."""
+        if self._pending_pre is None:
+            self.sealed_is = False                # a change of no edit's (Junior's notes)
         rows = []
         self._owners = {}
         scripts = self.active_scripts()           # Stage or the target object's scripts
@@ -446,7 +449,7 @@ class BlockEditor(OpHistoryMixin):
         pre-state. Called at the top of every mutating op, after its guards, so a
         guarded no-op records nothing (#111 phase 4)."""
         self._seal_pending()
-        now = json.dumps(self.program)
+        now = self.sealed if self.sealed_is else json.dumps(self.program)
         self._pending_pre = self.sealed if now == self.sealed else now
         self._pending_moved = False
         self.rev += 1
@@ -468,6 +471,7 @@ class BlockEditor(OpHistoryMixin):
             cost = len(now) + (0 if was is self.sealed else len(was))
             self.sealed = now
             self._hist.record(["blk", was, now], cost)
+        self.sealed_is = now == self.sealed
 
     def _pending_changed(self):
         """True iff an un-sealed edit actually changed the program -- so can_undo()
