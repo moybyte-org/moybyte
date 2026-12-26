@@ -150,7 +150,9 @@
 
 #define MOY_INPUT_BUTTONS 18u
 #define MOY_INPUT_HOST_BUTTONS 8u
-#define MOY_INPUT_SOURCES 8u
+// Room for every latch source a console makes, for none is given back
+// (tests/test_moy_input.py names them).
+#define MOY_INPUT_SOURCES 14u
 #define MOY_INPUT_RING_SOURCES 8u   // sources that are a ring alone
 #define MOY_INPUT_RINGS (MOY_INPUT_SOURCES + MOY_INPUT_RING_SOURCES)
 #define MOY_INPUT_PLAYERS 8u

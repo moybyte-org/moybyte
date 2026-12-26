@@ -155,6 +155,18 @@ def test_the_sources_are_bounded_and_say_so():
         t.source("p", player=mi.PLAYERS)
 
 
+def test_every_source_a_console_makes_has_room():
+    """The table's own, then each name the kernel and the shell ask for: the
+    last to come, the touch pad beside a game among them, is never the one
+    without a place."""
+    t = mi.InputTable()
+    for name in ("touch", "devch", "ble", "usbhid", "kbd", "ball", "blepad", "blepad2",
+                 "usbpad", "usbpad2", "pad", "osk", "tpad"):
+        t.source(name).set_button("a", True)
+    t.begin_frame()
+    assert t.held("a")
+
+
 def test_masks_for_a_player_no_source_sits_on_are_empty():
     t = mi.InputTable()
     t.source("pad", 1).set_held("a", True)
