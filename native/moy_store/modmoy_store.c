@@ -2110,6 +2110,20 @@ static mp_obj_t mod_save_stats(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_save_stats_obj, 0, 1, mod_save_stats);
 
+// ops(reset=False) -> {operation: (count, us)} on every volume (moy_vol.h).
+static mp_obj_t mod_ops(size_t n_args, const mp_obj_t *args) {
+    moy_vol_op_t op[MOY_VOL_OPS];
+    size_t n = moy_vol_ops(op, n_args > 0 && mp_obj_is_true(args[0]));
+    mp_obj_t out = mp_obj_new_dict(n);
+    for (size_t i = 0; i < n; i++) {
+        mp_obj_t t[2] = { mp_obj_new_int_from_uint(op[i].n), mp_obj_new_int_from_uint(op[i].us) };
+        mp_obj_dict_store(out, mp_obj_new_str(op[i].name, strlen(op[i].name)),
+                          mp_obj_new_tuple(2, t));
+    }
+    return out;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_ops_obj, 0, 1, mod_ops);
+
 // The pmem log (moy_plog.h). pmem_tidy() -> 1 when it wrote a logged path
 // back to its file or erased a sector, 0 when nothing is left: one step, what
 // an idle frame calls. pmem_log(reset=False) -> (sectors, blank, alive,
@@ -2401,6 +2415,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_save_file), MP_ROM_PTR(&mod_save_file_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_step), MP_ROM_PTR(&mod_save_step_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_steps), MP_ROM_PTR(&mod_save_steps_obj) },
+    { MP_ROM_QSTR(MP_QSTR_ops), MP_ROM_PTR(&mod_ops_obj) },
     { MP_ROM_QSTR(MP_QSTR_tree_text), MP_ROM_PTR(&mod_tree_text_obj) },
     { MP_ROM_QSTR(MP_QSTR_tree_clone), MP_ROM_PTR(&mod_tree_clone_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_failed), MP_ROM_PTR(&mod_save_failed_obj) },

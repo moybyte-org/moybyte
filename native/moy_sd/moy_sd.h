@@ -48,6 +48,8 @@ typedef struct {
     uint32_t errors;            // transfers that failed
     uint32_t nomem;             // of them, for want of memory (never, by design)
     uint32_t psram_stack;       // SPI transfers asked on a PSRAM stack (sdspi's bounce)
+    uint32_t writes, written;   // of calls and sectors
+    uint32_t read_us, write_us; // the transfers' time, the panel's turn waited for in it
 } moy_sd_stats_t;
 const moy_sd_stats_t *moy_sd_stats(int reset);
 

@@ -258,6 +258,15 @@ int moy_vol_room(const moy_vol_t *v, const char *dir, uint64_t *bytes);
 // native/moy_net/moy_live.c).
 uint32_t moy_vol_changes(void);
 
+// The operations on every volume since boot, or the last `reset`, by kind:
+// their count and time. `out` has room for MOY_VOL_OPS; answers how many.
+#define MOY_VOL_OPS 11
+typedef struct {
+    const char *name;
+    uint32_t n, us;
+} moy_vol_op_t;
+size_t moy_vol_ops(moy_vol_op_t *out, int reset);
+
 // A working folder. moy_vol_enter makes `dir` the place a relative name
 // starts; moy_vol_here_name gives the name to open a file of it by, and
 // moy_vol_leave puts the volume's working folder back as it was. On FAT it is
