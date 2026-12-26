@@ -191,6 +191,7 @@ GROW = 1.8
 # The knob's radius, in hundredths of the ring's.
 KNOB = 42
 _DARK, _LIGHT = 0, 7            # the outlines over a game (MOY64 black and cream)
+LINE_MM = 0.5                   # ...and the light one's width
 # Px per mm where the console knows no diagonal: a 7" 1024x600's.
 _PER_MM = 6.7
 # What B and A print, as bytes: a str is encoded at each print.
@@ -1154,7 +1155,7 @@ class TouchPad:
         them away."""
         if not self.top or not self.shows() or not self._thumbed():
             return
-        w = max(2, self._gap // 3)
+        w = max(2, int(LINE_MM * self.per_mm() + 0.5))
         tpad_over(cv._buf, cv._stride, self.bx, self.by, self.kx, self.ky, w, cv._col(_LIGHT),
                   cv._col(_DARK))
 
@@ -1294,7 +1295,13 @@ class TouchPad:
         self._changed()
 
     def _button(self, cv, r, ox, oy, i, on, bg, fill, edge, ink, hot, w):
-        """Button `i` (0 B, 1 A): a disc, its letter in the theme's face."""
+        """Button `i` (0 B, 1 A): a disc, its letter in the theme's face; on
+        top, where the stick's knob stands with no ring, in the knob's colour."""
+        if self.top:
+            edge = self.ws.theme_colors["ink_dim"]
+            if not on:
+                ink = fill
+                fill = edge
         x, y, s, _h = r
         x -= ox
         y -= oy

@@ -119,3 +119,40 @@ def test_crisp_pixels_keeps_the_whole_scale(tmp_path):
     ws, _drv = _up(tmp_path, (1280, 800), 10.1, True)
     ws.toggles.set_crisp_pixels(True, persist=False)
     assert ws.wm.viewport() == (160, 40, 3)
+
+
+@pytest.mark.parametrize("title", ["Brick Siege", "Brick Siege Lua"])
+@pytest.mark.parametrize("size, diag, s16, top", [
+    ((480, 320), 3.5, False, True), ((480, 320), 3.5, False, False), ((320, 480), 3.5, False, False)])
+def test_brick_siege_s_menu_takes_the_stick_and_a(tmp_path, title, size, diag, s16, top):
+    """The pad alone opens the menu, moves in it and starts the game."""
+    ws, drv = _up(tmp_path, size, diag, s16, title=title, top=top)
+    tp = ws.tpad
+    run = ws.run.player.lua
+
+    def mode(name):
+        return run.get_global(name) if hasattr(run, "get_global") else ws.ns[name]
+
+    def tap_a():
+        drv.touch(tp.a[0] + tp.a[2] // 2, tp.a[1] + tp.a[2] // 2)
+        drv.frame(DT)
+        drv.touch_up()
+        for _ in range(3):
+            drv.frame(DT)
+
+    assert mode("mode") == "title"
+    tap_a()
+    assert (mode("mode"), mode("choice")) == ("pick", 0)
+    x, y = tp.cx, tp.cy
+    for want in (1, 0):
+        drv.touch(x, y)
+        drv.frame(DT)
+        drv.touch_drag(x, y + tp.ring)
+        drv.frame(DT)
+        drv.frame(DT)
+        drv.touch_up()
+        for _ in range(2):
+            drv.frame(DT)
+        assert mode("choice") == want, "the stick down moves one line"
+    tap_a()
+    assert mode("mode") == "play"
