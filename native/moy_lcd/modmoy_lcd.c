@@ -479,6 +479,11 @@ static void moy_lcd_free_all(void) {
 
 #define MOY_LCD_TRY(call, name) do { esp_err_t e_ = (call); if (e_ != ESP_OK) { *what = (name); return e_; } } while (0)
 
+#ifdef MOY_LCD_DC_IS_MISO
+static void moy_lcd_dc_pad(bool card);
+#endif
+void moy_sd_spi_mode(int ms);       // native/moy_sd, on every board with this panel's bus
+
 static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
     // Board rail + every OTHER chip select on this bus parked inactive-high
     // BEFORE the bus exists. TFT_CS is parked too and then handed to esp_lcd,
@@ -602,7 +607,13 @@ static esp_err_t moy_lcd_bringup(int nfbs, int pclk_hz, const char **what) {
     // and none after any other command, DISPON included: the glass stays
     // dark until first light has drawn a whole frame.
     MOY_LCD_TRY(esp_lcd_panel_reset(s_panel), "reset");
-    vTaskDelay(pdMS_TO_TICKS(100));
+    #ifdef MOY_LCD_DC_IS_MISO
+    moy_lcd_dc_pad(true);
+    #endif
+    moy_sd_spi_mode(100);           // the 100 ms, and the card off the panel's traffic
+    #ifdef MOY_LCD_DC_IS_MISO
+    moy_lcd_dc_pad(false);
+    #endif
     MOY_LCD_TRY(esp_lcd_panel_init(s_panel), "init");   // SLPOUT + MADCTL + COLMOD
 
     #ifndef MOY_LCD_PANEL_ILI9342

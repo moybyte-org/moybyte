@@ -47,6 +47,7 @@
 #include "installer.h"
 #include "moy_board.h"
 #include "moy_lcd_panel.h"
+#include "moy_sd.h"
 
 #define HOST SPI2_HOST
 #define BAND_ROWS 32
@@ -181,7 +182,9 @@ int panel_up(uint16_t **fb, const char **what) {
     };
     TRY(esp_lcd_new_panel_st7789(s_io, &dev, &s_panel), "panel");
     TRY(esp_lcd_panel_reset(s_panel), "reset");
-    vTaskDelay(pdMS_TO_TICKS(100));
+    dc_pad(true);
+    moy_sd_spi_mode(100);
+    dc_pad(false);
     TRY(esp_lcd_panel_init(s_panel), "init");
     uint8_t madctl = MOY_LCD_MADCTL;
     TRY(esp_lcd_panel_io_tx_param(s_io, CMD_MADCTL, &madctl, 1), "madctl");
