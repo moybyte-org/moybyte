@@ -1165,6 +1165,10 @@ def _probe(table, dirs, known):
 HEAR_S = 10.0
 # What a chip's ROM prints when a reset left it in its serial loader.
 IN_LOADER = "waiting for download"
+# What a wait that found no desk prints of what it heard: the last lines, each
+# cut (a `state` reply is kilobytes).
+HEARD_LINES = 60
+HEARD_CUT = 1000
 
 
 class NoDesk(BoardError):
@@ -1184,7 +1188,7 @@ class OnTheFloor(BoardError):
 
 
 def wait_for_desk(name, dirs, port=None, timeout=WAIT_S, quiet=False,
-                  reset=False, retry=False):
+                  reset=False, retry=False, record=False):
     """Poll until `name` answers `state`, re-resolving the port each time (a
     reset can move it, and on some boards replaces the node under a handle
     held across it). Returns the state. The kernel's recovery floor is no desk
@@ -1197,16 +1201,35 @@ def wait_for_desk(name, dirs, port=None, timeout=WAIT_S, quiet=False,
     port meanwhile lands its line-state request in the board's stdin -- 0x03
     among it, Ctrl-C to the boot (tools/patch_usj_rx_init.py fixes the board
     and has the measurement; this keeps an older image whole too). Opening
-    and closing alone is harmless, so the polls go on as before, silent."""
+    and closing alone is harmless, so the polls go on as before, silent.
+
+    Every line the board sends meanwhile is kept, the port open but for the
+    moment of a reopen, and a wait that finds no desk prints the last of them;
+    with `record` each is printed as it comes instead, with its second."""
     end = time.time() + timeout
     last = None
     heard = not reset
     said = []
     t0 = time.time()
+    kept = []
+
+    def hear(line):
+        if not line.strip():
+            return
+        text = "boot %6.1fs| %s" % (time.time() - t0, line[:HEARD_CUT])
+        if record:
+            print(text, flush=True)
+        else:
+            kept.append(text)
+
+    def tell():
+        if not record:
+            print("\n".join(kept[-HEARD_LINES:]) or "%s sent nothing" % name, flush=True)
+
     while time.time() < end:
         try:
             p = port if port and os.path.exists(port) else resolve(name, dirs)[0]
-            b = P4Board(p, board_dir=dirs[name])
+            b = P4Board(p, board_dir=dirs[name], log=hear)
             try:
                 got = b.drain(0.5 if heard else 2.0)
                 said += [ln for ln in got if ln.strip()]
@@ -1218,11 +1241,14 @@ def wait_for_desk(name, dirs, port=None, timeout=WAIT_S, quiet=False,
                 if floor and retry:
                     b.ser.write(b"retry\n")
                     b.drain(0.5)
+                elif st is None:
+                    said += [ln for ln in b.drain(3.0 if heard else 0.5) if ln.strip()]
             finally:
                 b.close()
             if floor:
                 why = "%s: %s" % (st.get("recovery"), json.dumps(st.get("crash")))
                 if not retry:
+                    tell()
                     raise OnTheFloor("%s stands in the recovery floor (%s): `retry` or `safe` as a line "
                                      "starts it" % (name, why))
                 retry = False
@@ -1239,7 +1265,8 @@ def wait_for_desk(name, dirs, port=None, timeout=WAIT_S, quiet=False,
             raise
         except Exception as exc:  # noqa: BLE001 -- booting: the port may not exist yet
             last = str(exc).splitlines()[0]
-        time.sleep(3.0 if heard else 0.5)
+            time.sleep(0.5)
+    tell()
     raise NoDesk("%s did not answer within %.0fs (%s)" % (name, timeout, last),
                  booting=bool(said) and IN_LOADER not in said[-1])
 
@@ -1364,19 +1391,20 @@ def cmd_flash(name, dirs, a):
         return 0
     t0 = time.monotonic()
     try:
-        wait_for_desk(name, dirs, port, a.timeout / 2, reset=True, retry=True)
+        wait_for_desk(name, dirs, port, a.timeout / 2, reset=True, retry=True, record=True)
     except NoDesk as exc:
         if exc.booting:
             # A board still printing its boot is left to finish it: a reset
             # during a new image's first boot aborts that image.
             print("no desk yet, but it is booting -- waiting, never resetting it")
-            wait_for_desk(name, dirs, port, a.timeout, retry=True)
+            wait_for_desk(name, dirs, port, a.timeout, retry=True, record=True)
         else:
             # A board can sit in the loader after write_flash's own reset;
             # one reset through esptool starts the image just written.
             print("no desk yet -- one reset through esptool, then waiting again")
             esptool_reset(name, dirs, port)
-            wait_for_desk(name, dirs, port, a.timeout / 2, reset=True, retry=True)
+            wait_for_desk(name, dirs, port, a.timeout / 2, reset=True, retry=True,
+                          record=True)
     print("board flash: desk in %.1fs" % (time.monotonic() - t0), flush=True)
     if a.port:
         # A board's first flash names its port, and it is learned here, from

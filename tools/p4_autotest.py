@@ -479,6 +479,7 @@ class P4Board:
             self.CHUNK = int(chunk)
 
     def close(self):
+        self._end_line()
         self.ser.close()
 
     # -- plumbing ---------------------------------------------------------
@@ -505,6 +506,10 @@ class P4Board:
         time.sleep(OPEN_GRACE_S)
         if getattr(self.ser, "in_waiting", 0):
             self._pump()
+        self._end_line()
+
+    def _end_line(self):
+        """What has come of a line with no end yet, taken as a line."""
         if self._buf:
             line = self._buf.decode("utf-8", "replace")
             self._buf = b""

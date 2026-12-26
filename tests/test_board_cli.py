@@ -983,11 +983,13 @@ class _Booting:
     def __call__(self, port, board_dir=None, log=None):
         self.opens += 1
         self.lines = []
+        self.log = log or (lambda s: None)
         return self
 
     def drain(self, secs):
         self.clock[0] += secs
         if self.clock[0] >= self.quiet and not self.lines:
+            self.log("Moybyte T-Deck (mainline) boot")
             self.lines.append("Moybyte T-Deck (mainline) boot")
             return self.lines[:]
         return []
@@ -1102,8 +1104,10 @@ def _flash_waits(monkeypatch, booting):
     did = []
     waits = iter([board.NoDesk("no desk", booting), {"stack": ["launcher"]}])
 
-    def wait(name, dirs, port=None, timeout=0, quiet=False, reset=False, retry=False):
+    def wait(name, dirs, port=None, timeout=0, quiet=False, reset=False, retry=False,
+             record=False):
         assert retry, "a flash starts a board that stands on the recovery floor"
+        assert record, "a flash's log holds what the board said from the reset on"
         did.append(("wait", timeout, reset))
         got = next(waits)
         if isinstance(got, Exception):
@@ -1184,6 +1188,57 @@ def test_a_wait_that_runs_out_says_whether_the_board_is_booting(
         board.wait_for_desk("tdeck", DIRS, port="/dev/null", timeout=40,
                             quiet=True, reset=True)
     assert exc.value.booting is booting
+
+
+@pytest.mark.parametrize("record", [False, True])
+def test_a_wait_with_no_desk_prints_what_the_board_said(monkeypatch, capsys, record):
+    """Without `record` at the end, with it as each line comes; a board that
+    said nothing is named as one that did."""
+    clock = [0.0]
+    _virtual_time(monkeypatch, clock)
+    b = _Booting(clock, quiet=2.5, desk=1e9)
+    monkeypatch.setattr(board, "P4Board", b)
+    with pytest.raises(board.NoDesk):
+        board.wait_for_desk("tdeck", DIRS, port="/dev/null", timeout=20,
+                            quiet=True, reset=True, record=record)
+    out = capsys.readouterr().out
+    assert "s| Moybyte T-Deck (mainline) boot" in out
+    monkeypatch.setattr(board, "P4Board", _Booting(clock, quiet=1e9, desk=1e9))
+    with pytest.raises(board.NoDesk):
+        board.wait_for_desk("tdeck", DIRS, port="/dev/null", timeout=20,
+                            quiet=True, reset=True)
+    assert "tdeck sent nothing" in capsys.readouterr().out
+
+
+def test_a_wait_that_finds_the_desk_prints_no_line_unless_it_records(monkeypatch, capsys):
+    clock = [0.0]
+    _virtual_time(monkeypatch, clock)
+    monkeypatch.setattr(board, "P4Board", _Booting(clock, quiet=1.0, desk=5.0))
+    assert board.wait_for_desk("tdeck", DIRS, port="/dev/null", quiet=True, reset=True)
+    assert capsys.readouterr().out == ""
+
+
+def test_the_port_is_closed_only_to_open_it_again(monkeypatch):
+    """A board's lines are lost while nobody holds its port, so a poll's pause
+    is spent reading."""
+    clock = [0.0]
+    _virtual_time(monkeypatch, clock)
+    monkeypatch.setattr(board.time, "sleep", lambda s: pytest.fail("a pause with the port closed"))
+    b = _Booting(clock, quiet=2.5, desk=15.0)
+    monkeypatch.setattr(board, "P4Board", b)
+    assert board.wait_for_desk("tdeck", DIRS, port="/dev/null", quiet=True, reset=True)
+
+
+def test_a_closed_port_gives_up_the_line_it_was_in():
+    """The last words of a board that hangs have no newline."""
+    heard = []
+    wire = types.SimpleNamespace(read=lambda n: b"KERNEL first li", in_waiting=15,
+                                 close=lambda: None)
+    b = p4_autotest.P4Board("/dev/null", log=heard.append, ser=wire)
+    b._pump()
+    assert heard == []
+    b.close()
+    assert heard == ["KERNEL first li"] == b.lines
 
 
 class _ZeroLog:

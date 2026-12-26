@@ -228,7 +228,10 @@ its new image names, so after a flash of a new build the page says "needs its
 page updated" until `addon` installs it. A board takes most of a minute to reach the desk after a
 reset — the Guition S3 from its card the longest — and `wait` is what knows
 when it has; a suite started earlier errors every test with "did not answer
-`state`".
+`state`". `flash` prints a console's serial lines from the reset to the desk
+(`boot   3.2s| …`; a pass keeps them in `<board>.flash.log`), and any wait that
+finds no desk prints the last ones it heard. What the board sends before the
+port is open again after esptool is not in them.
 
 ## When it will not answer
 
