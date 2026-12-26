@@ -49,15 +49,21 @@ def test_the_pair_is_its_own_and_private(folder):
         bench_keys.make(folder)
 
 
-def test_the_bench_keys_sign_modules_and_chunks_and_nothing_that_is_published(named, tmp_path):
+def test_the_bench_keys_sign_modules_and_chunks_and_nothing_that_is_published(named, tmp_path,
+                                                                              monkeypatch):
     """The board's own admission takes a module signed with the bench key
-    where it trusts that key, and refuses it under the release's alone."""
+    where it trusts that key, and refuses it under the release's alone; with
+    the keys named it asks as a bench image does."""
     assert ota_sign.read_key() is None
     module = b"\x7fELF" + b"m" * 60
     signed = wasm_module.sign(module, "esp32p4", wasm_module.signing_key())
-    trusted = ((bench_keys.public("ota"), 65537),)
-    assert wasm_module.verify(signed, "esp32p4", keys=trusted) is None
-    assert "bad signature" in wasm_module.verify(signed, "esp32p4")
+    assert wasm_module.verify(signed, "esp32p4") is None
+    assert "bad signature" in wasm_module.verify(signed, "esp32p4", keys=ota_sign.public_keys())
+    assert "bad signature" in wasm_module.verify(signed[:4] + b"x" + signed[5:], "esp32p4")
+    assert wasm_module.verify(module, "esp32p4") is not None
+    with monkeypatch.context() as bare:
+        bare.delenv(bench_keys.ENV)
+        assert "bad signature" in wasm_module.verify(signed, "esp32p4")
     chunk = lua_sign.sign(b"chunk", lua_sign.signing_key())
     assert lua_sign.holds(b"chunk", chunk[-64:], [lua_sign.PUBLIC_KEY, bench_keys.public("lua")])
     assert not lua_sign.holds(b"chunk", chunk[-64:], [lua_sign.PUBLIC_KEY])

@@ -288,11 +288,20 @@ def verify(data, chip, keys=None, consented=False, scheme=None):
     moy_ota_admit_module (native/moy_net/moy_ota.h), through the host's
     binding. `consented` is the cart's consent to `full_access`: with it, a
     module with no signature is admitted; a signature that is present must
-    verify either way."""
+    verify either way. Where $MOYBYTE_BENCH_KEYS names the bench keys, the
+    default trusts theirs too, as the images built so do."""
     if ROOT not in sys.path:
         sys.path.insert(0, ROOT)
     from runtime import net_binding
-    return net_binding.ota_admit_module(data, scheme or sig_scheme(), chip, consented, keys)[0]
+    scheme = scheme or sig_scheme()
+    why = net_binding.ota_admit_module(data, scheme, chip, consented, keys)[0]
+    if why is not None and keys is None:
+        from tools import bench_keys
+        bench = bench_keys.public("ota")
+        if bench is not None:
+            return net_binding.ota_admit_module(data, scheme, chip, consented,
+                                                [(bench, ota_sign.EXPONENT)])[0]
+    return why
 
 
 def wamrc_flags(chip, override=None):
