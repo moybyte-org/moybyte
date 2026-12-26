@@ -691,49 +691,52 @@ BOARD = "board"         # never sent to a browser, never taken from one
 # LOCAL ones and the consent records among them, and HEADLESS_KEYS too: that
 # page is its only screen (owner, 2026-12-07: "we keep everything on the
 # board").
+_TEXT = (PORTABLE, str)         # one pair each: a Zero keeps this table in 66 KB
+_HERE = (LOCAL, None)
+_GUARD = (BOARD, None)
 SYSTEM_KEYS = {
-    "theme": (PORTABLE, str),
-    "theme_variant": (PORTABLE, str),
-    "layout_theme": (PORTABLE, str),
-    "home_style": (PORTABLE, str),
-    "name": (PORTABLE, str),
-    USER_NS_KEY: (PORTABLE, str),
+    "theme": _TEXT,
+    "theme_variant": _TEXT,
+    "layout_theme": _TEXT,
+    "home_style": _TEXT,
+    "name": _TEXT,
+    USER_NS_KEY: _TEXT,
     "steady": (PORTABLE, bool),
-    "pointer": (PORTABLE, str),
+    "pointer": _TEXT,
     "show_fps": (PORTABLE, bool),
     "favorites": (PORTABLE, list),
     "plays": (PORTABLE, dict),
-    "volume": (LOCAL, None),
-    "brightness": (LOCAL, None),
-    "idle_dim": (LOCAL, None),
-    "idle_saver": (LOCAL, None),
-    "idle_blank": (LOCAL, None),
-    "font_scale": (LOCAL, None),
-    "chrome_scale": (LOCAL, None),
-    "pointer_large": (LOCAL, None),
-    "kids_desk": (LOCAL, None),
-    "pause_hint": (LOCAL, None),    # this console has its pause key to name (`Notices.tell_pause`)
-    "starter_copy": (LOCAL, None),  # the folder of the kid's own Moy's Jump (`Home.own_starter`)
-    "own_copies": (LOCAL, None),    # shipped folder -> the user's own copy's (`Home.own_copy`)
-    "crisp_pixels": (LOCAL, None),
-    "diag_live": (LOCAL, None),
-    "diag_sd": (LOCAL, None),
-    "usb_pad": (LOCAL, None),       # this console's USB port; never kept, every start OFF
-    "boot_anim": (LOCAL, None),     # this console's own start, kept where it reads it
-    "phone_keys": (LOCAL, None),    # this browser's keyboard, asked where a phone types
-    "use_card": (BOARD, None),      # this board's slot, kept in its NVS, never in the rows
-    "app_guard": (LOCAL, None),
-    "wallpaper_guard": (LOCAL, None),
-    "autorun_guard": (LOCAL, None),
-    "service_restart": (LOCAL, None),
-    "win_full": (LOCAL, None),
-    "tz": (LOCAL, None),
-    "ota_channel": (BOARD, None),
-    "ntp_server": (BOARD, None),
-    "ssh": (BOARD, None),
-    "service_run": (BOARD, None),
-    "service_need": (BOARD, None),
-    "setup": (BOARD, None),
+    "volume": _HERE,
+    "brightness": _HERE,
+    "idle_dim": _HERE,
+    "idle_saver": _HERE,
+    "idle_blank": _HERE,
+    "font_scale": _HERE,
+    "chrome_scale": _HERE,
+    "pointer_large": _HERE,
+    "kids_desk": _HERE,
+    "pause_hint": _HERE,    # this console has its pause key to name (`Notices.tell_pause`)
+    "starter_copy": _HERE,  # the folder of the kid's own Moy's Jump (`Home.own_starter`)
+    "own_copies": _HERE,    # shipped folder -> the user's own copy's (`Home.own_copy`)
+    "crisp_pixels": _HERE,
+    "diag_live": _HERE,
+    "diag_sd": _HERE,
+    "usb_pad": _HERE,       # this console's USB port; never kept, every start OFF
+    "boot_anim": _HERE,     # this console's own start, kept where it reads it
+    "phone_keys": _HERE,    # this browser's keyboard, asked where a phone types
+    "use_card": _GUARD,      # this board's slot, kept in its NVS, never in the rows
+    "app_guard": _HERE,
+    "wallpaper_guard": _HERE,
+    "autorun_guard": _HERE,
+    "service_restart": _HERE,
+    "win_full": _HERE,
+    "tz": _HERE,
+    "ota_channel": _GUARD,
+    "ntp_server": _GUARD,
+    "ssh": _GUARD,
+    "service_run": _GUARD,
+    "service_need": _GUARD,
+    "setup": _GUARD,
 }
 
 # The BOARD keys a board with no screen (a Zero) takes from the page it serves
