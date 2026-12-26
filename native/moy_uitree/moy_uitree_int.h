@@ -64,6 +64,7 @@ typedef struct {
     uint16_t ver;
     uint16_t vals, nvals;       // an enum: its values, NUL-separated in the pool
     uint8_t opt;                // declared optional (ui.opt): a site that takes one asks (in padding)
+    uint8_t unseen;             // a text a secret field edits: a trace and a dump star it
     int32_t i;                  // an int's, a bool's; a document's row_of: the doc gen its row was filled at
     union {
         double f;               // a number's
@@ -574,6 +575,7 @@ void uit_trace(uit_t *e, const char *kind, const char *name, const char *fmt, ..
 void uit_pics_free(uit_t *e);
 void uit_pics_frame(uit_t *e);
 int uit_event(uit_t *e, int kind, int a, int b, int c, const char *text, size_t n);
+void uit_repr_of(uit_buf_t *b, const char *s, size_t n, int unseen);
 void uit_slot_repr(uit_t *e, uit_buf_t *b, int slot);
 int uit_set_text_q(uit_t *e, int slot, const char *s, size_t n);   // no version moved
 // Each document a state holds whose gen moved since its row was written: the row written again

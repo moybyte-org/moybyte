@@ -1141,6 +1141,20 @@ const char *uit_get_text(const uit_t *e, int slot, size_t *n)
     return S->s ? S->s : "";
 }
 
+// The repr of text `s` into `b`, its characters starred where nobody is to see it.
+void uit_repr_of(uit_buf_t *b, const char *s, size_t n, int unseen)
+{
+    if (!unseen) {
+        uit_buf_repr(b, s, n);
+        return;
+    }
+    uit_buf_printf(b, "'");
+    for (size_t i = 0; i < n; i++)
+        if ((s[i] & 0xC0) != 0x80)
+            uit_buf_printf(b, "*");
+    uit_buf_printf(b, "'");
+}
+
 void uit_slot_repr(uit_t *e, uit_buf_t *b, int slot)
 {
     const uit_slot_t *S = &e->slots[slot];
@@ -1158,7 +1172,7 @@ void uit_slot_repr(uit_t *e, uit_buf_t *b, int slot)
         uit_buf_printf(b, "[%d rows]", S->nrows);
         break;
     default:
-        uit_buf_repr(b, S->s ? S->s : "", S->sn);
+        uit_repr_of(b, S->s ? S->s : "", S->sn, S->unseen);
     }
 }
 
@@ -2149,6 +2163,8 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
             N->btn = (uint16_t)strtol(src, NULL, 10);
         else if (!strcmp(src, "True"))
             N->lit |= name[0] == 'c' ? NL_COMMIT : NL_SECRET;
+        if ((N->lit & NL_SECRET) && N->slot >= 0)
+            e->slots[N->slot].unseen = 1;
         return add_prop(e, node, name, src, repr, PK_LIT, 0);
     }
     if (kind == UIT_FIELD && !strcmp(name, "selected")) {
@@ -2968,15 +2984,7 @@ static void dump_node(uit_t *e, uit_buf_t *b, int k, int depth, int model, int r
     if ((N->kind == UIT_TOGGLE || N->kind == UIT_SLIDER || N->kind == UIT_FIELD) && N->slot >= 0) {
         const uit_slot_t *S = &e->slots[N->slot];
         uit_buf_printf(b, "  bind=%s:%s = ", uit_str(e, S->name), uit_type_name(S->type));
-        if (N->kind == UIT_FIELD && (N->lit & NL_SECRET)) {
-            uit_buf_printf(b, "'");
-            for (uint32_t i = 0; i < S->sn; i++)
-                if ((S->s[i] & 0xC0) != 0x80)
-                    uit_buf_printf(b, "*");
-            uit_buf_printf(b, "'");
-        } else {
-            uit_slot_repr(e, b, N->slot);
-        }
+        uit_slot_repr(e, b, N->slot);
     }
     // the props in name order (a prop given twice in the order given): what a front lowers
     // them in is its own, and a Lua table has none

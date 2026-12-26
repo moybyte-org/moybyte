@@ -613,20 +613,6 @@ void uit_after_append(uit_t *e, int node, int from)
 
 // -- two-way controls: the engine's writes ------------------------------------------
 
-// The repr of text `s` into `b`, its characters starred for a secret field.
-static void repr_of(uit_buf_t *b, const char *s, size_t n, int secret)
-{
-    if (!secret) {
-        uit_buf_repr(b, s, n);
-        return;
-    }
-    uit_buf_printf(b, "'");
-    for (size_t i = 0; i < n; i++)
-        if ((s[i] & 0xC0) != 0x80)
-            uit_buf_printf(b, "*");
-    uit_buf_printf(b, "'");
-}
-
 // Node `k`'s state written (`_two_way`): its trace line `was -> now   (how)`,
 // the write's event, then the action `then` names (-1 none).
 static void wrote(uit_t *e, int k, const char *was, const char *now, const char *how, int then)
@@ -670,11 +656,10 @@ static void row_wrote(uit_t *e, int k, int model, int row, const char *cell, con
 static void wrote_text(uit_t *e, int k, const char *s, size_t n, const char *how, int then)
 {
     uit_slot_t *S = &e->slots[NODE(k)->slot];
-    int secret = NODE(k)->kind == UIT_FIELD && (NODE(k)->lit & NL_SECRET);
     uit_buf_t was = {0}, now = {0}, why = {0};
     if (e->flags & UIT_F_TRACE) {
-        repr_of(&was, S->s ? S->s : "", S->sn, secret);
-        repr_of(&now, s, n, secret);
+        uit_repr_of(&was, S->s ? S->s : "", S->sn, S->unseen);
+        uit_repr_of(&now, s, n, S->unseen);
         // how: "from" (a control's own write), "typed" or "field" (a commit)
         if (how[0] == 'f' && how[1] == 'r')
             uit_buf_printf(&why, "from %s ", uit_kind_names[NODE(k)->kind]);

@@ -529,6 +529,9 @@ local function show(x)
   if type(x) == "boolean" then return x and "True" or "False" end
   return x == nil and "(empty)" or tostring(x)
 end
+-- the text states a secret field edits: the trace shows how long they are, never what they hold
+local UNSEEN = {}
+local function stars(x) return type(x) == "string" and "\"" .. ("*"):rep(#x) .. "\"" or show(x) end
 local function diff(order, a, b)
   local out = {}
   for _, f in ipairs(order) do
@@ -599,7 +602,8 @@ local function setv(k, v, why, at)
            or "-> (empty)"
   else
     if old == v then return end
-    what = show(old) .. " -> " .. show(v)
+    local shown = UNSEEN[k] and stars or show
+    what = shown(old) .. " -> " .. shown(v)
   end
   V[k] = v
   touched(k)
@@ -1304,7 +1308,10 @@ function T.slider(name, o)
   if n.o.lo == nil or n.o.hi == nil then fail("N01", at, "ui.slider(" .. q(name) .. ") has no range", "lo = and hi =", "none") end
   return n
 end
-function T.field(name, o) return two_way("field", name, { "text" }, o, where()) end
+function T.field(name, o)
+  if type(o) == "table" and o.secret then UNSEEN[name] = true end
+  return two_way("field", name, { "text" }, o, where())
+end
 -- a palette's colours as square cells, bound to the int of the current one
 function T.cells(name, o) return two_way("cells", name, { "int" }, o, where()) end
 

@@ -927,6 +927,8 @@ class State:
         self._v[k] = new
         self._ver[k] += 1
         if TRACING:                     # a board keeps no trace: no line made for it
+            if _NOW.app is not None and k in _NOW.app.unseen:
+                old, new = ("*" * len(v or "") for v in (old, new))
             _trace("state", k, "%s%s" % (_change(self._t[k], old, new),
                                          "   (in %s)" % _NOW.action if _NOW.action else ""))
 
@@ -1983,6 +1985,8 @@ def field(label, name, max=32, commit=False, edit="stop", keys="text", **p):
                       expected="True or False", fix="commit=True")
     _checked("field", "edit", edit, where)
     _checked("field", "keys", keys, where)
+    if p.get("secret") and TRACING:
+        _NOW.app.unseen.add(name)
     n = _node("field", _state_name(name, (TEXT,), "ui.field", where),
               dict(p, label=label, max=max, commit=commit or None, edit=None if edit == "stop" else edit,
                    keys=None if keys == "text" else keys), where)
@@ -2668,6 +2672,7 @@ class Builder:
         self.want_focus = None
         self.focus_at = None            # where the handler's ui.focus stands (N08 names it)
         self.trace = collections.deque((), 200) if TRACING else ()     # a board keeps none (`_trace`)
+        self.unseen = set()         # the text states a secret field edits: the trace stars them
 
     def _build(self):
         was = _NOW.app
