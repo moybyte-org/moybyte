@@ -692,7 +692,7 @@ class Engine:
         self._words_have = set()    # the words the words' index holds
         self._words_idx = {}        # the file's words' entries by first character
         self._mine = ()         # the caret line's words but the one typed,
-        self._stood = {}        # and whether each word asked of stands in the file (`_stands`)
+        self._times = None      # and how often each word stands in `_fscans` (`_stands`; None: not counted)
         self._file = None       # the file's names (`_file_of`), for the row `_runs_row` left out
         self._flip = True       # a `_read` since the last `_file_of` moved the runs' first rows
         self._dirty = True      # and the rows it read again (True: the count of lines moved)
@@ -879,6 +879,7 @@ class Engine:
             self._fn = n
             self._fstale = []
             self._fscans = fs
+            self._times = None
             self._fpartial = False
             self._fstarts = []
             self._warm_phase = 3
@@ -912,6 +913,9 @@ class Engine:
                 return False
         self._dirty = True
         self._file = self._file_of(rows, -1, lang)   # the runs, the top level's index
+        if self._times is None:
+            self._times = {}
+            self._count(rows, 1)
         self._warm_phase = 4
         self._warming = False
         return True
@@ -951,7 +955,6 @@ class Engine:
         self._read(lines, lang, row)
         self._add_words(mine_row)
         self._mine = mine_row[2]
-        self._stood = {}
         if len(self._entries) > 4000:
             self._entries = {}      # a file's words come and go: the memo stays bounded
         # the file's scans with the caret row's as the session reads it, in
@@ -1022,6 +1025,8 @@ class Engine:
                 if (not was[5] and not was[0]) != (not sc[5] and not sc[0]):
                     flip = True
                 fs[r] = sc
+                self._count((was,), -1)
+                self._count((sc,), 1)
             self._fstale = stale
             if flip:
                 self._fstarts = [r for r in range(n) if not fs[r][5] and not fs[r][0]]
@@ -1064,6 +1069,10 @@ class Engine:
                 stale.append(r + d)
         self._fstale = stale
         fs = self._fscans if nold >= 0 else []
+        if nold < 0:
+            self._times = None
+        self._count(fs[p:m - q], -1)
+        self._count(new, 1)
         self._fscans = fs[:p] + new + fs[m - q:]
         st = self._fstarts if nold >= 0 else []
         self._fstarts = ([t for t in st if t < p]
@@ -1468,15 +1477,21 @@ class Engine:
     def _stands(self, w):
         """Whether word `w` of the index stands in the file but at the caret:
         the index keeps a word a line lost, and one the warm read half typed."""
-        got = self._stood.get(w)
-        if got is None:
-            got = self._fpartial
-            if not got:
-                row = self._session[1]
-                scans = self._fscans
-                got = w in self._mine or any(w in scans[r][2] for r in range(len(scans)) if r != row)
-            self._stood[w] = got
-        return got
+        if self._fpartial or w in self._mine:
+            return True
+        if self._times is None:
+            self._times = {}
+            self._count(self._fscans, 1)
+        return self._times.get(w, 0) > self._fscans[self._session[1]][2].count(w)
+
+    def _count(self, scans, by):
+        """The words of line scans `scans` come into the model (`by` 1) or gone from it (-1)."""
+        n = self._times
+        if n is not None:
+            for sc in scans:
+                for w in sc[2]:
+                    if len(w) > 1:
+                        n[w] = n.get(w, 0) + by
 
     def active(self):
         """Whether a session is open (a word's names gathered)."""
