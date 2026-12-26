@@ -125,7 +125,7 @@
         ],
         "memory": 160,
         "wasm": "browser",
-        "match": "070794c0",
+        "match": "1502d3b7",
         "heap": [
           9100,
           4160,
@@ -168,13 +168,13 @@
         ],
         "memory": 128,
         "wasm": "browser",
-        "match": "9deee1ed",
+        "match": "44435824",
         "heap": [
-          14000,
-          2176,
+          14256,
+          2240,
           0,
           0,
-          2048
+          3008
         ]
       },
       "snes": {
@@ -188,7 +188,7 @@
         ],
         "memory": 192,
         "wasm": "browser",
-        "match": "5538a173",
+        "match": "90f78d19",
         "heap": [
           1500,
           1300,

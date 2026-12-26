@@ -68,8 +68,9 @@ START_S = 25.0                          # ...which no game's loading reaches: a 
 OPEN_S = 60.0                           # a disc's start from a card is slow
 
 # What a module takes past its `heap` where the console says it has that much
-# more (cfg("room_kib")), KB: the PlayStation's larger code cache.
-BEYOND = {"ps1": 2048}
+# more (cfg("room_kib")), KB: the PlayStation's larger code cache, and its
+# pictures at a game's own size.
+BEYOND = {"ps1": 3008}
 PRESS_S = 0.1                           # a menu repeats a button held a third of a second
 
 # The presses that take each homebrew into play, by the game's own seconds.

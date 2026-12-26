@@ -637,3 +637,87 @@ def test_a_cart_with_no_room_names_the_switch_before_the_memory(tmp_path, monkey
         assert "Open Settings" not in ws.pause.rows
     finally:
         ws.spine.exit()
+
+
+FRAMES_C = """
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "moybyte/cart.h"
+
+void moy_cart_frames_(void);
+static int g_updates, g_over;
+
+static void ended(void) {
+    fprintf(stderr, "ended: %d %d\\n", g_updates > 0, g_over);
+}
+
+#if HOW == 1
+static void *frames(void *arg) {
+    moy_cart_frames_();
+    return arg;
+}
+#endif
+
+void init(void) {
+    atexit(ended);
+#if HOW == 1                            // on a thread, main waiting for their end
+    pthread_t t;
+    if (pthread_create(&t, NULL, frames, NULL) == 0) {
+        pthread_join(t, NULL);
+    }
+    g_over = 1;
+#elif HOW == 2                          // here, and once more
+    moy_cart_frames_();
+    moy_cart_frames_();
+    g_over = 1;
+#endif
+}
+
+void update(float dt) {
+    (void)dt;
+    g_updates++;
+}
+
+void draw(void) {
+    moy_cls(3);
+    moy_circ(20 + 10 * g_updates, 60, 12, 9);
+    moy_print("frames", 6, 8, 8, 7);
+}
+"""
+
+
+def test_a_native_carts_frames_run_once_wherever_they_are_called(tmp_path):
+    """sdk/src/moycart.c's moy_cart_frames_: main's own (0), a thread's that
+    init() starts and waits for (1), or init()'s with a second call after
+    them, which does nothing (2). Each draws the same frame and, quit, ends by
+    its own exit path."""
+    import moy_log
+    shown = []
+    for how in range(3):
+        root = str(tmp_path / str(how) / "carts")
+        host_app.moy_carts.ensure_dirs(root)
+        cart = os.path.join(root, "frames.moy")
+        os.makedirs(os.path.join(cart, "src"))
+        with open(os.path.join(cart, "src", "main.c"), "w") as f:
+            f.write("#define HOW %d\n" % how + FRAMES_C)
+        with open(os.path.join(cart, "main.wasm"), "wb") as f:
+            f.write(b"\0asm\1\0\0\0")          # the main the store asks for; the native one runs
+        with open(os.path.join(cart, "manifest.json"), "w") as f:
+            json.dump({"format": "moy-6", "title": "Frames", "id": "local.frames", "runtime": "wasm",
+                       "main": "main.wasm", "canvas": "320x240",
+                       "moybyte": {"type": "game", "native": ["host"], "permissions": []}}, f)
+        elf_cart.build(cart, cart, ["host"], signed=False)
+        ws = no_unlock_banner(host_app.build_workstation(root))
+        _opt(ws, "local.frames", "Frames")
+        since = moy_log.next()
+        try:
+            kind, px = _frame(ws, "Frames")
+            said = [rec[4] for rec in moy_log.read(since, 40) if "ended:" in rec[4]]
+        finally:
+            ws.spine.exit()
+        assert kind == "ElfGame"
+        assert said == ["ended: 1 %d" % (how > 0)]
+        shown.append(px)
+    assert len(set(shown[0])) > 3
+    assert shown[0] == shown[1] == shown[2]

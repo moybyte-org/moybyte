@@ -273,8 +273,8 @@ def test_what_a_p4_module_holds_is_with_its_code_where_it_is_relocated(board):
     relocated it: then its file counts in what is stated."""
     for way, held, ok, system, room in (
             (0, 1300, True, "gba", 9000), (0, 1301, False, "gba", 9000), (1, 1000, True, "gba", 0),
-            (2, 1001, False, "gba", 0), (0, 3348, True, "ps1", 2048), (0, 3349, False, "ps1", 2048),
-            (0, 1301, False, "ps1", 2047)):     # the larger code cache, where there was room for it
+            (2, 1001, False, "gba", 0), (0, 4308, True, "ps1", 3008), (0, 4309, False, "ps1", 3008),
+            (0, 1301, False, "ps1", 3007)):     # the larger code cache and pictures, where there was room for it
         bd = board()
         bd.chip = "esp32p4"
         bd.b.pyval = lambda src, **_kw: (held << 10, 1300 << 10, 300 << 10, 1 << 20, way, room)
@@ -285,10 +285,14 @@ def test_what_a_p4_module_holds_is_with_its_code_where_it_is_relocated(board):
                 bd.check(system, 0)
 
 
-def test_what_the_playstation_takes_beyond_is_its_larger_code_cache():
+def test_what_the_playstation_takes_beyond_is_its_larger_code_cache_and_pictures():
     text = open(os.path.join(ROOT, "experiments", "retro_go", "build.py"), encoding="utf-8").read()
     most, least = re.search(r"PCSX_CODE_KB, PCSX_CODE_LEAST_KB = (\d+), (\d+)", text).groups()
-    assert rs.BEYOND == {"ps1": int(most) - int(least)}
+    port = open(os.path.join(ROOT, "experiments", "retro_go", "port", "ps1.c"), encoding="utf-8").read()
+    shots, w, h = (int(re.search(r"#define %s (\d+)" % n, port)[1]) for n in ("SHOTS", "WIDE_W", "WIDE_H"))
+    assert rs.BEYOND == {"ps1": int(most) - int(least) + shots * w * h * 2 // 1024}
+    # The manifest states it, or the module is never told there is as much.
+    assert rs.manifest("esp32p4")["moybyte"]["modules"]["ps1"]["heap"][4] == rs.BEYOND["ps1"]
 
 
 def test_a_game_left_to_the_interpreter_fails(board):

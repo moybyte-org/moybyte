@@ -23,6 +23,7 @@
 // flips.ref, little-endian words: "PS1F", the presses' count and each
 // press's first frame, the frame past its last and its button; the frames
 // played; the pictures' count and each picture's hash.
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -124,12 +125,34 @@ static uint32_t g_gpu, g_spu, g_waits, g_draw;
 static uintptr_t g_top;                 // the emulator's stack at a frame's start
 #endif
 
+// The pictures an update took to show, which are fewer than the thread's where
+// an update runs several frames, and how evenly they came: the mean and the
+// root mean square of the times between them.
+static uint32_t g_took;
+static int64_t g_took_at;
+static double g_gaps, g_gaps2;
+
+void ps1_script_took(void) {
+    int64_t t = now();
+    double ms = (double)(t - g_took_at) / 1000.0;
+    g_took_at = t;
+    g_took++;
+    g_gaps += ms;
+    g_gaps2 += ms * ms;
+}
+
 static void line(void) {
     int64_t t = now();
     fprintf(stderr, "ps1 run: frame %u: %u ms, core %u us, %u pictures %u us", (unsigned)g_frame,
             (unsigned)((t - g_since) / 1000), (unsigned)g_core,
             (unsigned)__atomic_exchange_n(&g_shown, 0, __ATOMIC_RELAXED),
             (unsigned)__atomic_exchange_n(&g_flips, 0, __ATOMIC_RELAXED));
+    if (g_took != 0) {
+        fprintf(stderr, ", %u shown %u us apart, %u rms", (unsigned)g_took, (unsigned)(g_gaps * 1000.0 / g_took),
+                (unsigned)(sqrt(g_gaps2 / g_took) * 1000.0));
+        g_took = 0;
+        g_gaps = g_gaps2 = 0;
+    }
 #ifdef PS1_BUDGET
     fprintf(stderr, ", gpu %u, spu %u, waits %u, draw %u", (unsigned)g_gpu, (unsigned)g_spu, (unsigned)g_waits,
             (unsigned)__atomic_exchange_n(&g_draw, 0, __ATOMIC_RELAXED));

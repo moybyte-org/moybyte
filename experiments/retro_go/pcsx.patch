@@ -24,7 +24,9 @@ sprites, as a skipped frame's and the queue's are: a game's time is the same
 however its picture is drawn. The polygon rows'
 assembly (unai_poly_rows.S, unai_poly_gt.S) where a macro cannot stand in
 for a Zba, Zbb or Zbs instruction (port/ps1_zb.inc has the rest), and in
-.text, the one section a module's code loads from. And its
+.text, the one section a module's code loads from. Rows in assembly for two more kinds of shaded, textured polygon,
+8 bpp (unai_poly_gt_8.S) and blended (unai_poly_gt_b0.S). Whether to skip a
+picture asked of the frontend as the game starts it (fskip_next). And its
 picture's buffer at RGB565's size (VOUT_RGB565), all port/ps1.c takes.
 And a disc's sheet, its index or its commands to the GPU that say more than
 the core has room for, which a broken file's do, are refused or cut there.
@@ -45,6 +47,18 @@ index 7bacbd5..243bfb2 100644
  #ifdef _3DS
     // Place psx vram in linear mem to take advantage of its supersection mapping.
     // The emu allocs 2x (0x201000 to be exact) but doesn't really need that much,
+diff --git a/components/pcsx/core/frontend/plugin_lib.h b/components/pcsx/core/frontend/plugin_lib.h
+index 45a3a68..3557d10 100644
+--- a/components/pcsx/core/frontend/plugin_lib.h
++++ b/components/pcsx/core/frontend/plugin_lib.h
+@@ -110,6 +110,7 @@ struct rearmed_cbs {
+ 	int   fskip_advice;
+ 	int   fskip_force;
+ 	int   fskip_dirty;
++	int (*fskip_next)(void); // whether to skip the picture that starts, in fskip_force's place
+ 	unsigned int *gpu_frame_count;
+ 	unsigned int *gpu_hcnt;
+ 	unsigned int flip_cnt; // increment manually if not using pl_vout_flip
 diff --git a/components/pcsx/core/libpcsxcore/cdriso.c b/components/pcsx/core/libpcsxcore/cdriso.c
 index c563da8..3f92477 100644
 --- a/components/pcsx/core/libpcsxcore/cdriso.c
@@ -170,6 +184,55 @@ index 5a3c4f2..82bc732 100644
  	x0 = GPU_EXPANDSIGN(le16_to_s16(packet.U2[2])) + gpu_unai.DrawingOffset[0];
  	y0 = GPU_EXPANDSIGN(le16_to_s16(packet.U2[3])) + gpu_unai.DrawingOffset[1];
  	x1 = GPU_EXPANDSIGN(le16_to_s16(packet.U2[6])) + gpu_unai.DrawingOffset[0];
+diff --git a/components/pcsx/core/plugins/gpu_unai/gpu_raster_polygon.h b/components/pcsx/core/plugins/gpu_unai/gpu_raster_polygon.h
+index 112c0a8..6880269 100644
+--- a/components/pcsx/core/plugins/gpu_unai/gpu_raster_polygon.h
++++ b/components/pcsx/core/plugins/gpu_unai/gpu_raster_polygon.h
+@@ -1207,7 +1207,8 @@ void gpuDrawPolyGT(const PtrUnion packet, const PP gpuPolySpanDriverIn, u32 is_q
+ #if defined(PCSX_UNAI_FAST_POLYS) && defined(PCSX_UNAI_ROWS_ASM)
+ 	// Port setup and rows for Gouraud textured 4 bpp polygons whose texels
+ 	// and CLUT need no logical reads (page x <= 960)
+-	if (gpuPolySpanDriverIn == PolySpanPort<0x2a1> && !ProgressiveInterlaceEnabled() &&
++	const bool b0 = !IL && gpuPolySpanDriverIn == gpuPolySpanDrivers[0x2a3];	// blended, mode 0 (Moybyte)
++	if ((gpuPolySpanDriverIn == PolySpanPort<0x2a1> || b0) && !ProgressiveInterlaceEnabled() &&
+ 	    gpu_unai.inn.ilace_mask <= 1 && (gpu_unai.inn.mask_v00u & 1) &&
+ 	    ((gpu_unai.GPU_GP1 & 0x0F) << 6) + (gpu_unai.TextureWindow[0] >> 2) <= 960 &&
+ 	    gpu_unai.clut_x + 16 <= 1024) {
+@@ -1228,10 +1229,33 @@ void gpuDrawPolyGT(const PtrUnion packet, const PP gpuPolySpanDriverIn, u32 is_q
+ 			unai_poly_gt_il(&c, gpu_unai.DitherLut32);
+ 			if (c.drew)
+ 				ilace_mark();
+-		} else
++		} else if (b0)
++			unai_poly_gt_b0(&c, gpu_unai.DitherLut32);
++		else
+ 			unai_poly_gt(&c, gpu_unai.DitherLut32);
+ 		return;
+ 	}
++	// The same for 8 bpp, whose page is twice as wide and whose CLUT has 256
++	// colors (Moybyte)
++	if (gpuPolySpanDriverIn == gpuPolySpanDrivers[0x2c1] && !IL && !ProgressiveInterlaceEnabled() &&
++	    gpu_unai.inn.ilace_mask <= 1 && (gpu_unai.inn.mask_v00u & 1) &&
++	    ((gpu_unai.GPU_GP1 & 0x0F) << 6) + (gpu_unai.TextureWindow[0] >> 1) <= 896 &&
++	    gpu_unai.clut_x + 256 <= 1024) {
++		struct unai_poly_gt_cmd c;
++		c.w = (const uint32_t *)packet.U4;
++		c.quad = is_quad != 0;
++		c.vram = (uint16_t *)gpu_unai.vram;
++		c.xmin = gpu_unai.DrawingArea[0];
++		c.ymin = gpu_unai.DrawingArea[1];
++		c.xmax = gpu_unai.DrawingArea[2];
++		c.ymax = gpu_unai.DrawingArea[3];
++		c.off_x = gpu_unai.DrawingOffset[0];
++		c.off_y = gpu_unai.DrawingOffset[1];
++		c.skip = gpu_unai.inn.ilace_mask;
++		c.inn = (unai_poly_inn *)&gpu_unai.inn;
++		unai_poly_gt_8(&c, gpu_unai.DitherLut32);
++		return;
++	}
+ #endif
+ 	PolyVertex vbuf[4];
+ 	polyInitVertexBuffer(vbuf, packet, POLYTYPE_GT, is_quad);
 diff --git a/components/pcsx/core/plugins/gpu_unai/gpulib_if.cpp b/components/pcsx/core/plugins/gpu_unai/gpulib_if.cpp
 index 8ff79e6..4d784f9 100644
 --- a/components/pcsx/core/plugins/gpu_unai/gpulib_if.cpp
@@ -256,9 +319,18 @@ index 8ff79e6..4d784f9 100644
        } break;
  
 diff --git a/components/pcsx/core/plugins/gpulib/gpu.c b/components/pcsx/core/plugins/gpulib/gpu.c
-index c515719..e654dc0 100644
+index c515719..6d1f075 100644
 --- a/components/pcsx/core/plugins/gpulib/gpu.c
 +++ b/components/pcsx/core/plugins/gpulib/gpu.c
+@@ -233,7 +233,7 @@ static noinline void decide_frameskip(struct psx_gpu *gpu, uint32_t flip_delay)
+   }
+ 
+   // note: frontend/libretro only uses 'force'
+-  if (*gpu->frameskip.force)
++  if (gpu->frameskip.next ? gpu->frameskip.next() : *gpu->frameskip.force)
+     gpu->frameskip.active = 1;
+   else if (!gpu->frameskip.active && *gpu->frameskip.advice)
+     gpu->frameskip.active = 1;
 @@ -707,7 +707,7 @@ int do_vram_copy(uint16_t *vram, const uint32_t *ex_regs, const uint32_t *params
    {
      uint32_t sy1 = sy, dy1 = dy;
@@ -302,8 +374,28 @@ index c515719..e654dc0 100644
      sync_ecmds_status_bits(&gpu);
    }
  }
+@@ -1302,6 +1311,7 @@ void GPUrearmedCallbacks(const struct rearmed_cbs *cbs)
+   gpu.frameskip.set = cbs->frameskip;
+   gpu.frameskip.advice = &cbs->fskip_advice;
+   gpu.frameskip.force = &cbs->fskip_force;
++  gpu.frameskip.next = cbs->fskip_next;
+   gpu.frameskip.dirty = (void *)&cbs->fskip_dirty;
+   gpu.frameskip.active = 0;
+   gpu.frameskip.frame_ready = 1;
+diff --git a/components/pcsx/core/plugins/gpulib/gpu.h b/components/pcsx/core/plugins/gpulib/gpu.h
+index df7c096..34b11ee 100644
+--- a/components/pcsx/core/plugins/gpulib/gpu.h
++++ b/components/pcsx/core/plugins/gpulib/gpu.h
+@@ -135,6 +135,7 @@ struct psx_gpu {
+     uint32_t ecmds_dirty_renderer:1;
+     const int *advice;
+     const int *force;
++    int (*next)(void);
+     int *dirty;
+     uint32_t last_flip_frame;
+     uint32_t pending_fill[3];
 diff --git a/components/pcsx/core/plugins/gpulib/gpu_async.c b/components/pcsx/core/plugins/gpulib/gpu_async.c
-index 5e821d1..9fcca76 100644
+index 5e821d1..57158ad 100644
 --- a/components/pcsx/core/plugins/gpulib/gpu_async.c
 +++ b/components/pcsx/core/plugins/gpulib/gpu_async.c
 @@ -666,7 +666,7 @@ int gpu_async_dma_chain(struct psx_gpu *gpu, const uint32_t *rambase,
@@ -315,6 +407,38 @@ index 5e821d1..9fcca76 100644
        BARRIER();
        WRPOS(agpu->pos_added, pos_added);
        if (rendered)
+@@ -999,6 +999,18 @@ static int do_dma_write(struct psx_gpu *gpu,
+   return done;
+ }
+ 
++uint32_t gpu_async_flips_added(const struct psx_gpu *gpu)
++{
++  const struct psx_gpu_async *agpu = gpu->async;
++  return agpu ? __atomic_load_n(&agpu->flips_added, __ATOMIC_ACQUIRE) : 0;
++}
++
++int gpu_async_flips_owed(const struct psx_gpu *gpu)
++{
++  const struct psx_gpu_async *agpu = gpu->async;
++  return agpu ? (int)(agpu->flips_added - __atomic_load_n(&agpu->flips_done, __ATOMIC_ACQUIRE)) : 0;
++}
++
+ // the frame is converted after earlier commands, before later ones
+ void gpu_async_flip(struct psx_gpu *gpu,
+     const struct pl_vout_async *ops, const struct pl_vout_frame *frame)
+diff --git a/components/pcsx/core/plugins/gpulib/gpu_async.h b/components/pcsx/core/plugins/gpulib/gpu_async.h
+index 1612fda..7fdf915 100644
+--- a/components/pcsx/core/plugins/gpulib/gpu_async.h
++++ b/components/pcsx/core/plugins/gpulib/gpu_async.h
+@@ -29,6 +29,8 @@ void gpu_async_set_interlace(struct psx_gpu *gpu, int enable, int is_odd);
+ void gpu_async_set_field(struct psx_gpu *gpu, int mode, int i480, int d, int reset);
+ struct pl_vout_frame;
+ struct pl_vout_async;
++uint32_t gpu_async_flips_added(const struct psx_gpu *gpu); // frames queued since the start
++int gpu_async_flips_owed(const struct psx_gpu *gpu); // frames queued and not converted yet
+ void gpu_async_flip(struct psx_gpu *gpu,
+       const struct pl_vout_async *ops, const struct pl_vout_frame *frame);
+ void gpu_async_sync_flips(struct psx_gpu *gpu);
 diff --git a/components/pcsx/rv32rec/rv32rec.c b/components/pcsx/rv32rec/rv32rec.c
 index 7d900ed..2dd0466 100644
 --- a/components/pcsx/rv32rec/rv32rec.c
@@ -721,12 +845,298 @@ index 78f71e4..464658f 100644
  
  /* q4-q6 = rotation matrix rows from CP2C 0-4 (x10 scratch) */
  static void pie_rows(struct gen *g)
+diff --git a/components/pcsx/unai/unai_poly.c b/components/pcsx/unai/unai_poly.c
+index ffc7fbc..a5496a4 100644
+--- a/components/pcsx/unai/unai_poly.c
++++ b/components/pcsx/unai/unai_poly.c
+@@ -1581,13 +1581,18 @@ _Static_assert(sizeof(void *) != 4 || (offsetof(struct unai_poly_gt_cmd, inn) ==
+ 	"unai_poly_gt_cmd offsets");
+ 
+ static inline __attribute__((always_inline)) void poly_gt(struct unai_poly_gt_cmd *c,
+-	const uint32_t dither_words[4], const int il)
++	const uint32_t dither_words[4], const int il, const int bpp8, const int b0)
+ {
++	static _Alignas(8) int16_t dither[4][4];
+ 	struct unai_poly_inn *inn = c->inn;
+ 
+ 	for (int y = 0; y < 4; y++)
+ 		c->dw[y] = dither_words[y];
+-	c->umask = (inn->mask_v00u & 0xff) >> 1;
++	if (dither[1][0] != (int8_t)dither_words[1])	/* filled once, as the core's table */
++		for (int i = 0; i < 16; i++)
++			dither[i >> 2][i & 3] = (int8_t)(dither_words[i >> 2] >> (8 * (i & 3)));
++	c->dither = (const int16_t (*)[4])dither;
++	c->umask = (inn->mask_v00u & 0xff) >> !bpp8;
+ 	c->vmask = inn->mask_v00u >> 13;
+ 	c->tex_end = UNAI_TEXEL_ROW(c->vmask) + c->umask;
+ 	c->pie = 0;
+@@ -1618,19 +1623,37 @@ static inline __attribute__((always_inline)) void poly_gt(struct unai_poly_gt_cm
+ #endif
+ 	if (il)
+ 		unai_poly_gt_rv_il(c);
++	else if (bpp8)
++		unai_poly_gt_8_rv(c);
++	else if (b0)
++		unai_poly_gt_b0_rv(c);
+ 	else
+ 		unai_poly_gt_rv(c);
+ }
+ 
+ void unai_poly_gt(struct unai_poly_gt_cmd *c, const uint32_t dither_words[4])
+ {
+-	poly_gt(c, dither_words, 0);
++	poly_gt(c, dither_words, 0, 0, 0);
++	GTE_PIE_USED();
++}
++
++/* The same blended with mode 0 (Moybyte) */
++void unai_poly_gt_b0(struct unai_poly_gt_cmd *c, const uint32_t dither_words[4])
++{
++	poly_gt(c, dither_words, 0, 0, 1);
++	GTE_PIE_USED();
++}
++
++/* The same for 8 bpp (Moybyte) */
++void unai_poly_gt_8(struct unai_poly_gt_cmd *c, const uint32_t dither_words[4])
++{
++	poly_gt(c, dither_words, 0, 1, 0);
+ 	GTE_PIE_USED();
+ }
+ 
+ void unai_poly_gt_il(struct unai_poly_gt_cmd *c, const uint32_t dither_words[4])
+ {
+-	poly_gt(c, dither_words, 1);
++	poly_gt(c, dither_words, 1, 0, 0);
+ 	GTE_PIE_USED();
+ }
+ #endif
+diff --git a/components/pcsx/unai/unai_poly.h b/components/pcsx/unai/unai_poly.h
+index ad01d69..a7ace80 100644
+--- a/components/pcsx/unai/unai_poly.h
++++ b/components/pcsx/unai/unai_poly.h
+@@ -176,6 +176,7 @@ struct unai_poly_gt_cmd {
+ 	/* _il form only */
+ 	uint32_t phase;		/* rows y with (y ^ phase) & skip are skipped */
+ 	int32_t drew;		/* nonzero after a row with pixels */
++	const int16_t (*dither)[4];	/* dw as halfwords (Moybyte) */
+ #ifdef PCSX_GPU_APPROX
+ 	void *pie_k;		/* the PIE pass entry _k, or its pair form */
+ #endif
+@@ -191,6 +192,10 @@ struct unai_poly_gt_cmd {
+ void unai_poly_gt(struct unai_poly_gt_cmd *c, const uint32_t dither_words[4]);
+ void unai_poly_gt_il(struct unai_poly_gt_cmd *c, const uint32_t dither_words[4]);
+ void unai_poly_gt_rv(const struct unai_poly_gt_cmd *c);
++void unai_poly_gt_8(struct unai_poly_gt_cmd *c, const uint32_t dither_words[4]);	/* 8 bpp */
++void unai_poly_gt_8_rv(const struct unai_poly_gt_cmd *c);
++void unai_poly_gt_b0(struct unai_poly_gt_cmd *c, const uint32_t dither_words[4]);	/* 4 bpp, blending mode 0 */
++void unai_poly_gt_b0_rv(const struct unai_poly_gt_cmd *c);
+ void unai_poly_gt_rv_il(struct unai_poly_gt_cmd *c);
+ 
+ /* unai_poly_4bpp_gd() blended with blending mode 0 where the lit texel has
 diff --git a/components/pcsx/unai/unai_poly_gt.S b/components/pcsx/unai/unai_poly_gt.S
-index a513cb3..ab09bbb 100644
+index a513cb3..6a55fc4 100644
 --- a/components/pcsx/unai/unai_poly_gt.S
 +++ b/components/pcsx/unai/unai_poly_gt.S
-@@ -265,7 +265,13 @@
+@@ -36,8 +36,9 @@
+ #define G_UMASK		64
+ #define G_VMASK		68
+ #define G_TEXEND	72
++#define G_DITHER	84
+ #ifdef PCSX_GPU_APPROX
+-#define G_PIEK		84
++#define G_PIEK		88
+ #endif
+ #ifdef ESP_PLATFORM
+ #include "sdkconfig.h"
+@@ -56,6 +57,23 @@
+ #define G_DREW		80	/* nonzero after a row with pixels */
+ #endif
+ 
++/* The blended form (unai_poly_gt_b0.S), and the 8 bpp one (unai_poly_gt_8.S):
++   a texel is a byte, a CLUT 256 colors. Neither has a PIE pass. */
++#if defined(UNAI_GT_BLEND) || defined(UNAI_GT_8)
++#undef PCSX_UNAI_PIE
++#endif
++#ifdef UNAI_GT_BLEND
++#define unai_poly_gt_rv		unai_poly_gt_b0_rv
++#endif
++#ifdef UNAI_GT_8
++#define unai_poly_gt_rv		unai_poly_gt_8_rv
++#define TEXEL_U		10
++#define CLUT_BYTES	512
++#else
++#define TEXEL_U		11
++#define CLUT_BYTES	32
++#endif
++
+ /* Byte offsets in struct unai_poly_inn */
+ #define INN_TBA		0
+ #define INN_CBA		4
+@@ -207,12 +225,140 @@
+ 	lw	t6, G_VMASK(s11)
+ .endm
+ 
++/* o blended with the pixel at a0 as gpuBlending<0, false>() | 0x8000 */
++.macro blend0 o, d, k
++	lhu	\d, 0(a0)
++	li	\k, 0x7bde
++	and	\o, \o, \k
++	and	\d, \d, \k
++	add	\o, \o, \d
++	srli	\o, \o, 1
++	lui	\k, 8
++	or	\o, \o, \k
++.endm
++
++/* The span a0 to a1 as gdpix draws it, without min and max, which are a
++   branch and a move each where there is no Zbb (Moybyte). A light is the
++   high half of its own word, so its 8 bits are one shift: red's low half in
++   the core's packed word carries into green at every step where red falls and
++   at none where it rises, which GF_SR + 4 has in green's step. Green and blue
++   are lit where the color has them. One unsigned compare finds a component
++   past either end; those are few and drawn out of line (.Lgt_fix).
++   lights a4, a5, a6, steps s5, s6, s0; v mask t6, row's dither s8. */
++.macro litspan
++	sw	s0, GF_SAVE(sp)
++	sw	s8, GF_SAVE + 4(sp)
++	sw	s9, GF_SAVE + 8(sp)
++	andi	t0, s8, 3
++	slli	t0, t0, 3
++	lw	s8, G_DITHER(s11)
++	add	s8, s8, t0
++	slli	a6, a5, 16
++	srli	a5, a4, 16
++	slli	a5, a5, 16
++	slli	a4, a4, 16
++	slli	s0, s6, 16
++	lw	s6, GF_SR + 4(sp)
++	slli	s6, s6, 16
++	slli	s5, s5, 16
++	li	a7, 31
++	li	s9, 0x7c00
++	lui	t5, 0xffff8
++	lw	t6, G_VMASK(s11)
++.Lgt_lit:
++	srli	t0, a2, TEXEL_U
++	and	t1, a3, t6
++	and	t0, t0, s2
++	srli	t2, t1, 5
++	add	t1, t1, s1
++#ifdef PCSX_VRAM_STRIDE
++	add	t0, t0, t2
++#endif
++	add	t0, t0, t1
++#ifdef UNAI_GT_8
++	lbu	t0, 0(t0)
++	add	a2, a2, s3
++	add	a3, a3, s4
++#else
++	srli	t2, a2, 8
++	lbu	t0, 0(t0)
++	andi	t2, t2, 4
++	add	a2, a2, s3
++	srl	t0, t0, t2
++	add	a3, a3, s4
++	andi	t0, t0, 15
++#endif
++	slli	t0, t0, 1
++	add	t0, t0, s7
++	lh	t0, 0(t0)
++	andi	t4, a0, 6
++	add	t4, t4, s8
++	beqz	t0, .Lgt_lit_next
++	lh	t4, 0(t4)
++	srli	t3, a4, 24
++	andi	t1, t0, 31
++	mul	t1, t1, t3
++	srli	t3, a5, 24
++	andi	t2, t0, 0x3e0
++	mul	t2, t2, t3
++	add	t1, t1, t4
++	srli	t3, a6, 24
++	slli	t4, t4, 5
++	and	ra, t0, s9
++	mul	ra, ra, t3
++	add	t2, t2, t4
++	slli	t4, t4, 5
++	srli	t1, t1, 7
++	srli	t2, t2, 12
++	add	ra, ra, t4
++	bltu	a7, t1, .Lgt_fix_r
++.Lgt_lit_g:
++	srli	ra, ra, 17
++	bltu	a7, t2, .Lgt_fix_g
++.Lgt_lit_b:
++	slli	t2, t2, 5
++	bltu	a7, ra, .Lgt_fix_b
++.Lgt_lit_o:
++	slli	ra, ra, 10
++	or	t1, t1, t2
++#ifdef UNAI_GT_BLEND
++	or	t1, t1, ra
++	bgez	t0, 1f
++	blend0	t1, t2, t3
++1:
++#else
++	and	t0, t0, t5
++	or	t1, t1, ra
++	or	t1, t1, t0
++#endif
++	sh	t1, 0(a0)
++.Lgt_lit_next:
++	addi	a0, a0, 2
++	add	a4, a4, s5
++	add	a5, a5, s6
++	add	a6, a6, s0
++	bltu	a0, a1, .Lgt_lit
++	lw	s0, GF_SAVE(sp)
++	lw	s8, GF_SAVE + 4(sp)
++	lw	s9, GF_SAVE + 8(sp)
++	lw	s5, R_GI0(s0)
++	lw	s6, R_GI1(s0)
++.endm
++
++/* 31 for a component past the end, 0 for one below 0, then back */
++.macro litfix r, back
++	sltiu	\r, \r, 64
++	neg	\r, \r
++	andi	\r, \r, 31
++	j	\back
++.endm
++
+ /* One pixel at a0 as gpuPolySpanFn<0x2a1>: texel at u a2, v * 2 a3, CLUT
+    color, gpuLightingTXTGouraudDither() with c0 a4 (r, g), c1 a5 (b) and
+    the dither byte of a6; then steps. tba s1, u mask s2, CLUT s7, steps
+    s3-s6. Uses t0-t4. */
+ .macro gdpix
+-	srli	t0, a2, 11
++	srli	t0, a2, TEXEL_U
+ 	and	t0, t0, s2
+ 	and	t1, a3, t6
+ 	add	t0, t0, s1
+@@ -222,10 +368,12 @@
+ 	add	t0, t0, t1
+ #endif
+ 	lbu	t0, 0(t0)
++#ifndef UNAI_GT_8
+ 	srli	t1, a2, 8
+ 	andi	t1, t1, 4
+ 	srl	t0, t0, t1
+ 	andi	t0, t0, 15
++#endif
+ 	sh1add	t0, t0, s7
+ 	lhu	t2, 0(t0)
+ 	add	a2, a2, s3
+@@ -263,9 +411,21 @@
+ 	or	t0, t0, t1
+ 	and	t2, t2, t5
  	or	t0, t0, t2
++#ifdef UNAI_GT_BLEND
++	slli	t2, t2, 16
++	bgez	t2, 2f
++	blend0	t0, t1, t3
++2:
++#endif
  	sh	t0, 0(a0)
  1:	addi	a0, a0, 2
 +#ifdef RV32REC_NO_ZB	/* no Zba, Zbb, Zbs (Moybyte) */
@@ -739,7 +1149,23 @@ index a513cb3..ab09bbb 100644
  	add	a4, a4, s5
  	add	a5, a5, s6
  .endm
-@@ -761,7 +767,14 @@ unai_poly_gt_rv:
+@@ -680,7 +840,6 @@ unai_poly_gt_rv:
+ 	lw	s8, R_Y(s0)
+ 	lw	s9, R_BASE(s0)
+ 	lw	s10, R_N(s0)
+-#ifdef PCSX_UNAI_PIE
+ 	/* light steps r, g, b as gd_pie() */
+ 	sext.h	t0, s5
+ 	sw	t0, GF_SR(sp)
+@@ -691,7 +850,6 @@ unai_poly_gt_rv:
+ 	sw	t1, GF_SR + 4(sp)
+ 	sext.h	t0, s6
+ 	sw	t0, GF_SR + 8(sp)
+-#endif
+ .Lgt_row:
+ 	/* xa, xb and u, v, r, g, b at xa as gpuDrawPolyGT() */
+ 	lw	t0, R_X3(s0)
+@@ -761,8 +919,14 @@ unai_poly_gt_rv:
  	srli	t1, a0, 1
  	andi	t1, t1, 3
  	slli	t1, t1, 3
@@ -750,10 +1176,98 @@ index a513cb3..ab09bbb 100644
 +	or	a6, a6, t0
 +#else
  	ror	a6, a6, t1
+-	pix_regs
 +#endif
- 	pix_regs
  #ifdef PCSX_UNAI_PIE
  	/* the PIE pass as unai_poly_4bpp_gd(): from 16 pixels after an odd
+ 	   one, lights in 0..0x82ff, not over its CLUT or texels */
+@@ -781,7 +945,7 @@ unai_poly_gt_rv:
+ 	zext.h	t0, a5
+ 	light_in 8
+ 	/* pie_overlap() */
+-	addi	t0, s7, 32
++	addi	t0, s7, CLUT_BYTES
+ 	bgeu	a0, t0, 3f
+ 	bltu	s7, a1, .Lgt_px
+ 3:	bgeu	s1, a1, .Lgt_pie
+@@ -806,6 +970,7 @@ unai_poly_gt_rv:
+ .Lgt_pie:
+ 	andi	t0, a0, 2
+ 	beqz	t0, 4f
++	pix_regs
+ 	gdpix
+ 4:	lw	t0, G_PIE(s11)
+ 	/* the triangle's rows and steps, at its first pass */
+@@ -890,12 +1055,20 @@ unai_poly_gt_rv:
+ 	add	a4, a4, t1
+ 	mul	t1, t4, s6
+ 	add	a5, a5, t1
+-	pix_regs
+ 	bgeu	a0, a1, .Lgt_step
+ #endif
+ .Lgt_px:
+-	gdpix
+-	bltu	a0, a1, .Lgt_px
++	/* red in 0..65535 to the span's end: litspan's carry holds */
++	sub	t2, a1, a0
++	srli	t2, t2, 1
++	addi	t2, t2, -1
++	lw	t0, GF_SR(sp)
++	mul	t0, t0, t2
++	zext.h	t1, a4
++	add	t0, t0, t1
++	srli	t0, t0, 16
++	bnez	t0, .Lgt_wrap
++	litspan
+ .Lgt_step:
+ 	.irp k, R_X3, R_X4
+ 	lw	t0, \k(s0)
+@@ -942,4 +1115,16 @@ unai_poly_gt_rv:
+ 	lw	s11, 48(sp)
+ 	addi	sp, sp, GF_SIZE
+ 	ret
++.Lgt_wrap:
++	pix_regs
++.Lgt_wrap_px:
++	gdpix
++	bltu	a0, a1, .Lgt_wrap_px
++	j	.Lgt_step
++.Lgt_fix_r:
++	litfix	t1, .Lgt_lit_g
++.Lgt_fix_g:
++	litfix	t2, .Lgt_lit_b
++.Lgt_fix_b:
++	litfix	ra, .Lgt_lit_o
+ 	.size unai_poly_gt_rv, . - unai_poly_gt_rv
+diff --git a/components/pcsx/unai/unai_poly_gt_8.S b/components/pcsx/unai/unai_poly_gt_8.S
+new file mode 100644
+index 0000000..b6bc891
+--- /dev/null
++++ b/components/pcsx/unai/unai_poly_gt_8.S
+@@ -0,0 +1,8 @@
++/* Copyright (C) 2026 Midworld Kim
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++/* The 8 bpp form of unai_poly_gt.S: unai_poly_gt_8_rv. Added for Moybyte,
++   December 2026. */
++#define UNAI_GT_8
++#include "unai_poly_gt.S"
+diff --git a/components/pcsx/unai/unai_poly_gt_b0.S b/components/pcsx/unai/unai_poly_gt_b0.S
+new file mode 100644
+index 0000000..fb357ee
+--- /dev/null
++++ b/components/pcsx/unai/unai_poly_gt_b0.S
+@@ -0,0 +1,9 @@
++/* Changed for Moybyte by pcsx.patch, December 2026. */
++/* Copyright (C) 2026 Midworld Kim
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++/* The form of unai_poly_gt.S blended with mode 0, 4 bpp: unai_poly_gt_b0_rv.
++   Added for Moybyte, December 2026. */
++#define UNAI_GT_BLEND
++#include "unai_poly_gt.S"
 diff --git a/components/pcsx/unai/unai_poly_rows.S b/components/pcsx/unai/unai_poly_rows.S
 index 00228b2..49951c9 100644
 --- a/components/pcsx/unai/unai_poly_rows.S

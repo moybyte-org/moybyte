@@ -23,6 +23,14 @@ frames an update, as a console behind its game does, most with the picture
 skipped; an update then may show a picture the emulator's own drawing
 passed within its update, so what a thread behind shows is not held to it.
 
+The emulator on a thread of its own as well (port/ahead.h), which no update
+waits for: the same again, behind.
+
+Then waited for again, on a console that scales a picture of the game's own
+size and on one that says so and takes none: the same pictures, the scale
+the nearest one ps1.c has. How many had another size than the screen is
+said: none of the homebrew discs' has.
+
 --rec: the CPU run by the RV32 recompiler, the module built as a P4 has it
 and run by qemu's user mode (qemu-riscv32): every picture and the sound the
 same as the interpreter's, built for that machine too (the core's renderer
@@ -135,13 +143,14 @@ def plain(make, *args):
 def play(cmd, cwd):
     pcm = os.path.join(cwd, "sound.pcm")
     cmd = cmd + ["sound=" + pcm]
-    out = subprocess.run(cmd, cwd=cwd, check=True, capture_output=True, text=True).stdout.splitlines()
+    run = subprocess.run(cmd, cwd=cwd, check=True, capture_output=True, text=True)
+    out = run.stdout.splitlines()
     if len(out) < 2 or not out[-1].startswith("handed "):
         sys.exit("%s drew no picture" % " ".join(cmd))
     sound = array("h")
     with open(pcm, "rb") as f:
         sound.frombytes(f.read())
-    return out[:-1], out[-1], sound
+    return out[:-1], out[-1], sound, int(run.stderr.rsplit("sized ", 1)[1].split()[0])
 
 
 # What the sound's thread may change: the core gives a block the volume that
@@ -250,13 +259,23 @@ def main():
             want = play([own] + tail + ["inline"], tmp)
             same(name, "the thread, waited for,", want, play([exe] + tail + ["settle", "lag=%d" % args.lag], tmp),
                  threads=True)
+            for wide, what in ((1, "the picture at its own size,"), (2, "a console that takes no such picture,")):
+                got = play([exe] + tail + ["settle", "wide=%d" % wide], tmp)
+                same(name, what, want, got, threads=True)
+                sized = got[3] if wide == 1 else sized
             behind = play([exe] + tail + ["lag=%d" % args.lag], tmp)
             same_made(name, "the thread, behind,", want, behind, threads=True)
             said = "%s: %d updates' pictures and the sound, the thread's the emulator's own; behind, each of the %s" \
                 " it hands over" % (name, len(want[0]), want[1].split()[1])
             if args.batch == 1:
                 said += ", and %d of %d shown" % in_order(name, "the thread, behind,", want, behind)
-            print(said)
+            if args.batch == 1 and not args.press:      # a press is of an update, not of a frame
+                tail[1] = str(args.updates - 1)
+                ahead = play([exe] + tail + ["ahead", "lag=%d" % args.lag], tmp)
+                same_made(name, "the emulator's own thread", want, ahead, threads=True)
+                said += "; %d with the emulator on its own thread" % in_order(
+                    name, "the emulator's own thread", want, ahead)[0]
+            print("%s; %d at the game's own size" % (said, sized))
 
 
 if __name__ == "__main__":

@@ -1177,6 +1177,13 @@ int32_t moybyte_match_digest(int32_t ticks, int32_t digest) {
 
 // -- the game ------------------------------------------------------------------------
 
+// The console's frames, until it ends them: main's, after init(), or a thread's
+// that init() starts for them and waits for, where the game keeps the first
+// thread for itself. They are run once: a second call does nothing.
+void moy_cart_frames_(void);
+static void *g_px;                      // the screen's frame
+static int g_framed;
+
 int main(int argc, char **argv) {
     (void)argc;
     (void)argv;
@@ -1189,6 +1196,7 @@ int main(int argc, char **argv) {
     if (px == MAP_FAILED) {
         return 2;
     }
+    g_px = px;
     moy_canvas_init(&g_screen, (moy_pixel *)px, w, h);
     moy_console_init(&g_con, &g_screen, NULL, NULL);
     struct timespec ts;
@@ -1200,6 +1208,14 @@ int main(int argc, char **argv) {
     }
     if (init != NULL) {
         init();
+    }
+    moy_cart_frames_();
+    return 0;
+}
+
+void moy_cart_frames_(void) {
+    if (__atomic_exchange_n(&g_framed, 1, __ATOMIC_ACQ_REL)) {
+        return;
     }
     while (moy_game_frame(&g_f, moy_menu != NULL ? heard : NULL)) {
         g_ms += g_f.ms;
@@ -1231,8 +1247,7 @@ int main(int argc, char **argv) {
         }
         g_target = &g_screen;
         pmem_hand();
-        present(px);
+        present(g_px);
     }
     pmem_hand();
-    return 0;
 }
