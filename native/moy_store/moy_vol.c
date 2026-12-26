@@ -182,6 +182,16 @@ void moy_store_unlock(void) {
     give();
 }
 
+static uintptr_t s_saver;
+
+void moy_store_saver(int on) {
+    __atomic_store_n(&s_saver, on ? moy_store_me() : (uintptr_t)0, __ATOMIC_RELEASE);
+}
+
+int moy_store_is_saver(void) {
+    return __atomic_load_n(&s_saver, __ATOMIC_ACQUIRE) == moy_store_me();
+}
+
 void moy_store_vm_stands(int on) {
     if (moy_store_on_vm != NULL && moy_store_on_vm()) {
         __atomic_store_n(&s_vm_stands, on ? 1u : 0u, __ATOMIC_RELEASE);

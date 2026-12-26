@@ -310,6 +310,7 @@ static bool idle_end(void) {
         idle = false;
     }
     if (idle) {
+        moy_store_saver(0);
         s_task = NULL;
     }
     moy_mutex_unlock(&s_mu);
@@ -354,6 +355,7 @@ static void write_file(void) {
 
 static void saver(void *arg) {
     (void)arg;
+    moy_store_saver(1);
     for (;;) {
         if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(SAVE_IDLE_MS)) == 0) {
             if (idle_end()) {

@@ -328,3 +328,20 @@ def test_no_code_is_written_past_blocks_the_store_refused(tmp_path, monkeypatch)
     ws.editor_app.save_current()
     assert not p.unsaved and _disk(ws)[1] == blocks.compile_blocks(prog)
     assert "owed" not in _disk(ws)[0]
+
+
+def test_a_quiet_frame_leaves_the_store_to_a_save(tmp_path, hold, monkeypatch):
+    """The idle desk's own store work would wait for the saver's op in hand."""
+    ws = _open(tmp_path, "blocks", "blocks")
+    hold(False)
+    _frames(ws, 60)
+    seen = []
+    monkeypatch.setattr(ws.carts_store, "tidy_pmem", lambda: seen.append(1) or False)
+    _frames(ws, 5)
+    assert seen
+    hold(True)
+    _saved(ws, "red")
+    _frames(ws, 4)
+    del seen[:]
+    _frames(ws, 5)
+    assert ws.run.project.saver_busy() and not seen

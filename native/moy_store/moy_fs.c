@@ -325,26 +325,31 @@ static int read_head(const char *path, char *line, size_t *n) {
     return rc;
 }
 
-// One buffer as a source of one piece (moy_fs_publish_from's).
+// One buffer as a source (moy_fs_publish_from's): of one piece, but for the
+// saver of FLAT_PIECE ones, the store's lock let go between two.
+#define FLAT_PIECE 4096u
 typedef struct {
     moy_fs_src_t s;
     const char *p;
-    size_t n;
-    int given;
+    size_t n, at;
 } flat_t;
 
 static size_t flat_next(moy_fs_src_t *s, const char **p) {
     flat_t *f = (flat_t *)s;
-    if (f->given) {
-        return 0;
+    size_t left = f->n - f->at;
+    if (moy_store_is_saver() && left != 0) {
+        if (f->at != 0) {
+            moy_store_yield();
+        }
+        left = left < FLAT_PIECE ? left : FLAT_PIECE;
     }
-    f->given = 1;
-    *p = f->p;
-    return f->n;
+    *p = f->p + f->at;
+    f->at += left;
+    return left;
 }
 
 static void flat_rewind(moy_fs_src_t *s) {
-    ((flat_t *)s)->given = 0;
+    ((flat_t *)s)->at = 0;
 }
 
 static flat_t flat(const void *data, size_t n) {

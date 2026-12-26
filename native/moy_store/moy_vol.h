@@ -174,6 +174,11 @@ void moy_store_rest(void);
 // off) till another task's writes are done: then that task owes it no rest.
 void moy_store_vm_stands(int on);
 int moy_store_vm_waits(void);
+// The calling task is the saver's (moy_save.h), or no more: it writes beside
+// the frames of who just edited, a file in pieces of 4 KB with the lock let go
+// between, and on the internal flash rests after its writes always.
+void moy_store_saver(int on);
+int moy_store_is_saver(void);
 uintptr_t moy_store_me(void);           // the calling task, never 0
 int moy_store_on_vm(void);
 typedef struct {

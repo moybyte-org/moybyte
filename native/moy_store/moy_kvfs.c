@@ -193,10 +193,11 @@ static void raw_ready(void) {
 // twice that while a match is played over the link (moy_link.h), for both
 // cores stand still in one. In whole ticks, so short programs add up first,
 // and never with the feeder's gate kept (`now` false). With the glass still
-// it rests nothing, nor while the VM waits for it.
+// it rests nothing, nor while the VM waits for it. The saver writes for the
+// kid at that glass, whose next tap may come in the middle: it rests always.
 static void raw_rest(uint32_t us, bool now) {
     static volatile uint32_t owed;
-    if (moy_loop_glass_still != NULL && moy_loop_glass_still()) {
+    if (!moy_store_is_saver() && moy_loop_glass_still != NULL && moy_loop_glass_still()) {
         return;
     }
     uint32_t all = __atomic_add_fetch(&owed, moy_link_match != NULL && moy_link_match() ? 2u * us : us,
