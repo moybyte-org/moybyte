@@ -41,6 +41,13 @@
 
 #define ROWS 64                         // rows agreed on, every app's
 #define ARENA 2048                      // their keys' bytes
+// A console makes this at its first service, page or no page: PSRAM where the
+// board has it.
+#ifdef MOY_HAS_PSRAM
+#define TABLE_MEM (MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_OK)
+#else
+#define TABLE_MEM MOY_KMEM_LIBC
+#endif
 #define ROW_MAX (64u * 1024u)           // the longest row that crosses
 #define GONE 0xFFFFFFFFu                // a piece's total: the row deleted
 
@@ -86,7 +93,7 @@ static void forget(void) {
 
 static int ready(void) {
     if (R.t == NULL) {
-        R.t = moy_kalloc(ROWS * sizeof(agreed_t) + ARENA, MOY_LIFE_KEPT, MOY_KMEM_LIBC);
+        R.t = moy_kalloc(ROWS * sizeof(agreed_t) + ARENA, MOY_LIFE_KEPT, TABLE_MEM);
         if (R.t == NULL) {
             return 0;
         }

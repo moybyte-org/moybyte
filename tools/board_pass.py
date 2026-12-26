@@ -547,6 +547,11 @@ def _run_board(row, a, ctx):
         rc = run(verb("flash"), path)
         row.times["flash"], row.times["boot"] = flash_split(
             path, start, time.monotonic() - t)
+        with open(path, errors="replace") as f:
+            f.seek(start)
+            for ln in f:
+                if "sent `retry` once" in ln:
+                    print("board pass: " + ln.strip(), flush=True)
         if rc != 0:
             return stop("flash failed", path)
     path = log("suite")

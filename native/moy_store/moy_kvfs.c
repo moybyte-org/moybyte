@@ -51,7 +51,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
-#include "freertos/timers.h"
+#include "esp_timer.h"
 #include "moy_vol.h"
 #endif
 #include "extmod/vfs.h"
@@ -135,6 +135,8 @@ void moy_flush_gate_give(void);
 #endif
 bool moy_link_match(void);
 #pragma weak moy_link_match
+bool moy_loop_glass_still(void);
+#pragma weak moy_loop_glass_still
 #pragma weak moy_flush_kdrain
 #pragma weak moy_flush_gate_open
 #pragma weak moy_flush_gate_take
@@ -143,10 +145,12 @@ bool moy_link_match(void);
 // A WRITE NEEDS AN INTERNAL STACK. A program or an erase turns the cache off,
 // and a task running on a PSRAM stack then aborts in the flash driver
 // (spi_flash's assert). Such a task (the web server's; native/moy_kernel/
-// moy_tasks.h) hands each program and each erase to FreeRTOS's timer task,
-// whose stack is internal and which nothing here waits on, and waits for it:
-// the file's work stays its own, and no frame of the VM's carries it. A chip
-// with no PSRAM has no such task and carries none of this.
+// moy_tasks.h) hands each program and each erase to the esp_timer task,
+// whose stack is internal and which every board runs anyway (FreeRTOS's own
+// timer task is linked by nothing here), and waits for it: the file's work
+// stays its own, and no frame of the VM's carries it. The other timers wait
+// the op out, as all code in flash does. No timer's callback may want the
+// store. A chip with no PSRAM has no such task and carries none of this.
 typedef struct {
     const esp_partition_t *part;
     uint32_t at, n;
@@ -163,9 +167,12 @@ static void raw_run(raw_t *r) {
 static SemaphoreHandle_t s_raw_done;
 static moy_mutex_t s_raw_one = MOY_MUTEX_INIT;      // one handed over at a time
 
-static void raw_handed(void *arg, uint32_t unused) {
-    (void)unused;
-    raw_run(arg);
+static raw_t *s_raw;                // the one handed over
+static esp_timer_handle_t s_raw_timer;
+
+static void raw_handed(void *arg) {
+    (void)arg;
+    raw_run(s_raw);
     xSemaphoreGive(s_raw_done);
 }
 #endif
@@ -174,9 +181,13 @@ static void raw_handed(void *arg, uint32_t unused) {
 // What a task beside the game rests after its ops: as long as they took, and
 // twice that while a match is played over the link (moy_link.h), for both
 // cores stand still in one. In whole ticks, so short programs add up first,
-// and never with the feeder's gate kept (`now` false).
+// and never with the feeder's gate kept (`now` false). With the glass still
+// it rests nothing.
 static void raw_rest(uint32_t us, bool now) {
     static volatile uint32_t owed;
+    if (moy_loop_glass_still != NULL && moy_loop_glass_still()) {
+        return;
+    }
     uint32_t all = __atomic_add_fetch(&owed, moy_link_match != NULL && moy_link_match() ? 2u * us : us,
                                       __ATOMIC_RELAXED);
     if (now && all >= 10000u) {
@@ -237,11 +248,18 @@ int moy_kvfs_raw(const void *part, uint32_t at, const void *buf, uint32_t n) {
     if (s_raw_done == NULL) {
         s_raw_done = xSemaphoreCreateBinaryStatic(&done);
     }
+    if (handed && s_raw_timer == NULL) {
+        const esp_timer_create_args_t a = {.callback = raw_handed, .name = "moy_flash"};
+        (void)esp_timer_create(&a, &s_raw_timer);
+    }
     uint32_t from = (uint32_t)moy_now_us();
     if (!handed) {
         raw_run(&r);
-    } else if (xTimerPendFunctionCall(raw_handed, &r, 0, portMAX_DELAY) == pdPASS) {
-        xSemaphoreTake(s_raw_done, portMAX_DELAY);
+    } else {
+        s_raw = &r;
+        if (s_raw_timer != NULL && esp_timer_start_once(s_raw_timer, 0) == ESP_OK) {
+            xSemaphoreTake(s_raw_done, portMAX_DELAY);
+        }
     }
     uint32_t now = (uint32_t)moy_now_us();
     moy_mutex_unlock(&s_raw_one);

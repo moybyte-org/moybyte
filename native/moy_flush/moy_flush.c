@@ -76,7 +76,7 @@ static bool lend_keep(const uint8_t *src, int frame_rows) {
     return kept;
 }
 
-// THE BAND-GAP GATE (moy_flush.h): a mutex the feeder holds for its frame
+// THE BAND-GAP GATE (moy_flush.h): a lock the feeder holds for its frame
 // and steps out of between bands while another device's transaction waits,
 // made when a device first opens it.
 typedef struct {

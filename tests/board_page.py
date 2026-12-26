@@ -85,6 +85,11 @@ class BoardPage(test_live_link.Page):
         self.on = True
         self.host.page = self.browser
 
+    def answer(self, timeout=60.0):
+        """The page waits as long as bytes come (worker.js, LIVE_REQ_MS), and
+        a board that plays a match answers slowly."""
+        return super().answer(timeout)
+
     def signed(self, how):
         """A socket opened anew and signed in on by `how` (a call of the
         browser)."""

@@ -880,13 +880,28 @@ static size_t sealed_len(size_t n) {
 // would be the VM's too.
 #if defined(MOY_ON_BOARD)
 bool moy_link_match(void);
+bool moy_loop_glass_still(void);
 int moy_store_lock_depth(void);
 #pragma weak moy_link_match
+#pragma weak moy_loop_glass_still
 #pragma weak moy_store_lock_depth
 #define PACE_WORK_US 3000
 #define PACE_REST 3
+// WITH THE GLASS STILL there is no frame to give way to, and the task works
+// above the small tasks of its core, still under the panel's feeder.
+#define STILL_PRIO 5
+static void place_task(void) {
+    bool still = moy_loop_glass_still != NULL && moy_loop_glass_still();
+    UBaseType_t prio = still ? STILL_PRIO : 1;
+    if (uxTaskPriorityGet(NULL) != prio) {
+        vTaskPrioritySet(NULL, prio);
+    }
+}
 static void pace(void) {
     static int64_t from;
+    if (W->tasked) {
+        place_task();
+    }
     if (!W->tasked || moy_link_match == NULL || !moy_link_match()) {
         from = 0;
         return;
@@ -905,6 +920,8 @@ static void pace(void) {
     from = moy_now_us();
 }
 #else
+static void place_task(void) {
+}
 static void pace(void) {
 }
 #endif
@@ -3325,6 +3342,7 @@ static void task_body(void) {
             moy_turn_give(&W->run);
             return;
         }
+        place_task();
         pass(WAITING);
         fd_set rd;
         uint32_t ms;

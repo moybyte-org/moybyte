@@ -238,7 +238,8 @@ when it has; a suite started earlier errors every test with "did not answer
    while powering on to reach the ROM loader, then `flash`.
 5. It prints `KERNEL recovery reason=...` lines and answers nothing else: the
    board is on the kernel's recovery floor (`native/moy_kernel/`) -- the VM
-   failed to start or crashed into a boot loop. Read the crash it shows, then
+   failed to start or crashed into a boot loop. `reboot` and `wait` fail on
+   it; `flash` sends it `retry` once and says so. Read the crash it shows, then
    send `retry`, `safe` (boots on default settings, `system/settings` neither
    read nor written, no wallpaper cart) or `repl` (skips `main.py`) as a line; each is a restart. A console that cannot start
    its VM can still take a release there: `update` says what this build's

@@ -317,6 +317,9 @@ uint32_t moy_loop_frame_at(void);       // the clock (ms) at the top of this fra
 // The last finished frame's work (ms, the pacing sleep excluded) and sleep.
 void moy_loop_last(uint32_t *elapsed, uint32_t *sleep);
 uint32_t moy_loop_drawn(void);          // the console's frames drawn, last answer
+// The glass stands still: frames were drawn, and none for a while. Work beside
+// it (a page's, a file's) has no frame to give way to. Any task may ask.
+bool moy_loop_glass_still(void);
 
 typedef struct {
     int32_t budget_us;                  // -1: no deadline

@@ -810,3 +810,15 @@ def once(tmp_path_factory):
             path.write_text(json.dumps(got))
             return json.loads(path.read_text())
     return get
+
+
+@pytest.fixture
+def services_on_their_own_time(monkeypatch):
+    """A service's callback is charged the processor time it took, not the
+    wall's: a loaded machine takes the processor away in the middle of a
+    callback of a millisecond, and the supervisor struck it for 27. One that
+    works past its slice is struck here as on a board. For a journey whose
+    log must be clean."""
+    import time
+    import sched_python
+    monkeypatch.setattr(sched_python, "_ticks_us", lambda: time.thread_time_ns() // 1000)

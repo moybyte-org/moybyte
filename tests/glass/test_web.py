@@ -989,7 +989,7 @@ def test_chrome_boots_the_console(zero, mirror, tmp_path):
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_the_console_signs_in_and_syncs_a_cart(zero, mirror, tmp_path):
     """Booted, the console pairs with the password, makes a cart through the
-    real UI (+New, and Enter on the New picker's first row: the Python game),
+    real UI (+New, and Enter on the New picker's second row: the Python game),
     and after a reload (the board's pull) the shelf it pulled holds
     it, which goes after: a C3's store has no room to spare for the checks
     after it (Moybyte Island's)."""
@@ -998,7 +998,7 @@ def test_the_console_signs_in_and_syncs_a_cart(zero, mirror, tmp_path):
     steps = sign_in(zero) + [
         {"wait": 1500}, {"click": [117, 9]}, {"wait": 1500},
         {"click": [160, 100]}, {"wait": 800},
-        {"key": "Enter"}, {"wait": 8000},
+        {"key": "ArrowDown"}, {"wait": 200}, {"key": "Enter"}, {"wait": 8000},
         *RELOAD,
         {"waitFor": "document.getElementById('s').textContent == 'live'", "timeout": 120000},
         {"js": "pzAsk(), 1"}, {"wait": 1000},

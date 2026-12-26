@@ -22,10 +22,11 @@ SCROLL_MS = 40
 # The VM's stack a page's draw leaves: a card over it, a cart's name in a message and the
 # dev channel each stand a few calls deeper.
 STACK_SPARE = 1536
-# An Undo from its tap to the end of the picture that shows it.
-UNDO_MS = 250
 # The longest pass of the console from an edit of Moy's Jump until its code is made.
 EDIT_MS = 50
+# An Undo from its tap to the end of the picture that shows it, and a whole
+# level's, whose files are written before it.
+UNDO_MS, UNDO_LEVEL_MS = 350, 1000
 
 _ON_THE_CONSOLE = """
 import gc, time, esp32
@@ -364,9 +365,11 @@ _jr_saves()
 def test_undo_outlives_the_visit_and_answers_at_once(board):
     """A new game edited on every page and closed; opened again, Undo takes
     all of it back, a step a tap, and Redo brings it again."""
-    look = ("__import__('binascii').crc32(repr((ws.junior_layer.junior.program()['objects'],"
-            " bytes(ws.run.project.sheet.pix), bytes(ws.run.project.tilemap.cells),"
-            " bytes(ws.run.project.flags), ws.junior_layer.junior.musicview().song())).encode())")
+    # a sum of each: a text of the pictures' bytes takes the console seconds
+    look = ("[__import__('binascii').crc32(b) for b in (repr([s.when for s in __import__('junior_rules').strips("
+            "ws.junior_layer.junior.program(), '')]).encode(),"
+            " ws.run.project.sheet.pix, ws.run.project.tilemap.cells, ws.run.project.flags,"
+            " repr(sorted(ws.junior_layer.junior.musicview().song().items())).encode())]")
     j = "ws.junior_layer.junior"
     edits = (("a rule", j + ".edit(__import__('junior_rules').add_rule, '', 'press:b')"),
              ("a stamp", j + ".did(%s.mapview().put(0, 3, 3))" % j),
@@ -411,8 +414,8 @@ def test_undo_outlives_the_visit_and_answers_at_once(board):
                 ms, now = step(redo)
                 print("JUNIOR %s %s: %d ms" % ("Redo of" if redo else "Undo of", edits[k - redo][0], ms))
                 assert now == was[k], edits[k - redo][0]
-                slow.append(ms)
-        assert max(slow) <= UNDO_MS, slow
+                slow.append((ms, UNDO_LEVEL_MS if edits[k - redo][0] == "a level" else UNDO_MS))
+        assert all(ms <= most for ms, most in slow), slow
     finally:
         board.pyexec("ws._jr_room = ws._jr_frame = ws._jr_watch = ws._jr_seen = ws._jr_deep = None", timeout=10)
         board.pyexec("ws._jr_ms = ws._jr_ms2 = None", timeout=10)

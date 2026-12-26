@@ -51,6 +51,7 @@
 #define MOY_CRASH_H
 
 #include <stddef.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -187,6 +188,11 @@ void moy_kstate_open(moy_kstate_t *st);
 // This boot's decision, from what the last boots left; consumes the
 // one-shots and counts the start it decides on.
 moy_boot_decision_t moy_boot_decide(moy_kstate_t *st);
+
+// Whether the start just decided is a plain one: the still logo at the default
+// light. A safe start, and one after a start that never proved itself, so the
+// animation and the kept light can fail one start and not the next.
+bool moy_boot_plain(const moy_kstate_t *st, uint8_t action);
 
 // This boot's intake into the crash count: `rec` the record it took, NULL
 // for a clean boot, `build` this image's. A record another image made (an

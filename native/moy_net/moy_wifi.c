@@ -33,7 +33,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lwip/sys.h"
-#include "nvs.h"
+#include "moy_nvs.h"
 #include "soc/soc_caps.h"
 #if SOC_WIFI_SUPPORTED
 #include "esp_phy_init.h"
@@ -732,7 +732,7 @@ static void txp_load(nvs_handle_t h, moy_wifi_txp_slot_t *t) {
 static unsigned txp_recall(const char *ssid) {
     moy_wifi_txp_slot_t t[MOY_WIFI_TXP_SLOTS];
     nvs_handle_t h;
-    if (nvs_open(KEEP_NS, NVS_READONLY, &h) != ESP_OK) {
+    if (moy_nvs_open(KEEP_NS, NVS_READONLY, &h) != ESP_OK) {
         return 0u;
     }
     txp_load(h, t);
@@ -750,6 +750,9 @@ static void txp_learn(nvs_handle_t h, const char *ssid, unsigned txp) {
 }
 
 static void keep_now(void) {
+    if (!moy_nvs_here()) {
+        return;                     // the shell's `ifconfig`: the console's next ask keeps it
+    }
     s_keep = 0;
     wifi_config_t c;
     if (esp_wifi_get_config(WIFI_IF_STA, &c) != ESP_OK) {
@@ -760,7 +763,7 @@ static void keep_now(void) {
     memcpy(k.ssid, c.sta.ssid, sizeof(k.ssid) - 1u);
     memcpy(k.pass, c.sta.password, sizeof(k.pass) - 1u);
     nvs_handle_t h;
-    if (nvs_open(KEEP_NS, NVS_READWRITE, &h) != ESP_OK) {
+    if (moy_nvs_open(KEEP_NS, NVS_READWRITE, &h) != ESP_OK) {
         return;
     }
     size_t n = sizeof(old);
@@ -971,7 +974,7 @@ int moy_wifi_connect_kept(void) {
     kept_t k;
     nvs_handle_t h;
     size_t n = sizeof(k);
-    if (nvs_open(KEEP_NS, NVS_READONLY, &h) != ESP_OK) {
+    if (moy_nvs_open(KEEP_NS, NVS_READONLY, &h) != ESP_OK) {
         return ESP_ERR_NOT_FOUND;
     }
     esp_err_t e = nvs_get_blob(h, KEEP_KEY, &k, &n);
@@ -990,7 +993,7 @@ void moy_wifi_forget_kept(const char *ssid) {
     kept_t k;
     nvs_handle_t h;
     size_t n = sizeof(k);
-    if (nvs_open(KEEP_NS, NVS_READWRITE, &h) != ESP_OK) {
+    if (moy_nvs_open(KEEP_NS, NVS_READWRITE, &h) != ESP_OK) {
         return;
     }
     if (nvs_get_blob(h, KEEP_KEY, &k, &n) == ESP_OK && n == sizeof(k)

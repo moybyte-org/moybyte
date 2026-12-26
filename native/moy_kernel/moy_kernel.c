@@ -276,7 +276,7 @@ static void moy_kernel_intake(void) {
     s_last_read = true;
     s_fresh = true;
     nvs_handle_t h;
-    if (nvs_open(MOY_KERNEL_NVS, NVS_READWRITE, &h) == ESP_OK) {
+    if (moy_nvs_open(MOY_KERNEL_NVS, NVS_READWRITE, &h) == ESP_OK) {
         if (nvs_set_blob(h, "crash", r, sizeof(*r)) == ESP_OK) {
             nvs_commit(h);
         }
@@ -292,7 +292,7 @@ const moy_crash_rec_t *moy_kernel_last_crash(void) {
         nvs_handle_t h;
         size_t n = sizeof(*r);
         bool ok = false;
-        if (r != NULL && nvs_open(MOY_KERNEL_NVS, NVS_READONLY, &h) == ESP_OK) {
+        if (r != NULL && moy_nvs_open(MOY_KERNEL_NVS, NVS_READONLY, &h) == ESP_OK) {
             ok = nvs_get_blob(h, "crash", r, &n) == ESP_OK && n == sizeof(*r)
                  && moy_crash_valid(r);
             nvs_close(h);
@@ -547,7 +547,7 @@ const uint16_t *moy_k_splash_pal(void) {
         s_splash_read = true;
         nvs_handle_t h;
         size_t n = sizeof(s_splash_pal);
-        if (nvs_open(MOY_KERNEL_NVS, NVS_READONLY, &h) == ESP_OK) {
+        if (moy_nvs_open(MOY_KERNEL_NVS, NVS_READONLY, &h) == ESP_OK) {
             s_splash_kept = nvs_get_blob(h, "splash", s_splash_pal, &n) == ESP_OK
                             && n == sizeof(s_splash_pal);
             nvs_close(h);
@@ -576,7 +576,7 @@ bool moy_kernel_splash_keep(const uint16_t *pal) {
     }
     nvs_handle_t h;
     bool ok = false;
-    if (nvs_open(MOY_KERNEL_NVS, NVS_READWRITE, &h) == ESP_OK) {
+    if (moy_nvs_open(MOY_KERNEL_NVS, NVS_READWRITE, &h) == ESP_OK) {
         ok = nvs_set_blob(h, "splash", pal, sizeof(s_splash_pal)) == ESP_OK
              && nvs_commit(h) == ESP_OK;
         nvs_close(h);
@@ -605,7 +605,7 @@ static int kept_u8(const char *key, int16_t *v, int most) {
         *v = -1;
         nvs_handle_t h;
         uint8_t b;
-        if (nvs_open(MOY_KERNEL_NVS, NVS_READONLY, &h) == ESP_OK) {
+        if (moy_nvs_open(MOY_KERNEL_NVS, NVS_READONLY, &h) == ESP_OK) {
             if (nvs_get_u8(h, key, &b) == ESP_OK && b <= most) {
                 *v = (int16_t)b;
             }
@@ -622,7 +622,7 @@ static bool keep_u8(const char *key, int16_t *v, int most, int b) {
     }
     nvs_handle_t h;
     bool ok = false;
-    if (nvs_open(MOY_KERNEL_NVS, NVS_READWRITE, &h) == ESP_OK) {
+    if (moy_nvs_open(MOY_KERNEL_NVS, NVS_READWRITE, &h) == ESP_OK) {
         ok = nvs_set_u8(h, key, (uint8_t)b) == ESP_OK && nvs_commit(h) == ESP_OK;
         nvs_close(h);
     }
@@ -770,6 +770,9 @@ __attribute__((weak)) void moy_audio_snd_close_all(void) {
 __attribute__((weak)) void moy_net_vm_stop(void) {
 }
 
+void moy_net_clock_load(void);
+#pragma weak moy_net_clock_load
+
 // The kernel's internal volume, where the image has it (native/moy_store).
 // The kernel's PLAIN web-console screen (docs/history/kernel_survival_2026-10.md §13
 // answer 8): while no VM runs and the web console serves, the address to open,
@@ -857,10 +860,12 @@ static void moy_kernel_first_light(void) {
     }
     moy_rgeom_t g;
     moy_k_geom(&g);
+    bool plain = moy_boot_plain(&moy_k_kst, s_mode);
+    int light = plain ? MOY_LIGHT_DEFAULT : moy_kernel_light();
     #if MOY_KERNEL_BOOT_PLAY
     // A START boot plays the boot animation, which lights the glass itself.
-    if (s_mode == MOY_BOOT_START && g.scratch != NULL && moy_kernel_boot_anim_kept()
-        && moy_boot_play_begin(&g, moy_k_splash_pal(), moy_kernel_volume_kept())) {
+    if (s_mode == MOY_BOOT_START && !plain && g.scratch != NULL && moy_kernel_boot_anim_kept()
+        && moy_boot_play_begin(&g, moy_k_splash_pal(), moy_kernel_volume_kept(), light)) {
         s_lit = true;
         moy_k_lit_read();
         s_lit_ms = (uint32_t)(moy_now_us() / 1000);
@@ -877,7 +882,7 @@ static void moy_kernel_first_light(void) {
         moy_k_printf("KERNEL first light: present err=0x%x\r\n", e);
         return;
     }
-    MOY_KERNEL_PANEL(backlight)(moy_kernel_light());
+    MOY_KERNEL_PANEL(backlight)(light);
     s_lit = true;
     moy_k_lit_read();
     s_lit_ms = (uint32_t)(moy_now_us() / 1000);
@@ -1638,6 +1643,11 @@ static void moy_vm_task(void *pvParameter) {
 
     // MOY: the core dump's size, before the boot animation takes core 0.
     moy_kernel_dump_read();
+    // MOY: and the certificates' floor (moy_net.h), which a handshake on a
+    // task that may not read it asks for later.
+    if (moy_net_clock_load != NULL) {
+        moy_net_clock_load();
+    }
 
     // MOY: the boot decision; the floor in place of a start.
     moy_boot_decision_t d = moy_kernel_decide();
