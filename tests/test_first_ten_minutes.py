@@ -28,8 +28,8 @@ fixed by one rule ("A pressed -> jump") in three picks; Play, the gap
 jumped and Level 3 reached, the rule saved in the copy and the built-in
 as it shipped. The T-Deck's 320x240 handheld tier walks the same setup by
 its trackball and keyboard, and the CoreS3's by its gamepad alone, each to
-Moy's Jump played as it ships; quit, its card's Change opens the copy in the full Editor, where Moy is made faster by touch (his
-walk's 2 made a 4) and played. Every step's taps,
+Moy's Jump played as it ships; quit, its card's Change opens the copy in Editor Junior,
+where Moy is made faster (his walk's 2 made a 4) and played. Every step's taps,
 keys and frames and its smallest control as drawn (in mm of glass; the
 desk's title-strip buttons hit wider than they draw, `_strip_button_hit`)
 are recorded, the taps and keys pinned in `TAPS`, and nothing

@@ -25,12 +25,13 @@ where no on-screen keyboard came up:
   make         on a desk (`desktop`): Not now, and the desk with nothing
                over it; its Make, Moy's Jump's card, Change, which
                opens the kid's own copy in Editor Junior. Elsewhere: Play
-               Moy's Jump, left again, and its card changed: the kid's own
-               copy in the full Editor
-  first make   Junior: Level 2's rule, A pressed -> jump, in four taps,
-               and its Play. The full Editor: Moy's page, his walk's 2 made
-               a 4, Play. Either is saved in the copy, the built-in is as
-               it was, and the game runs with no error.
+               Moy's Jump, left again, and its card changed: the same copy,
+               Junior the whole screen
+  first make   Level 2's rule, A pressed -> jump, in four taps, and Junior's
+               Play; on a handheld Moy asked, each tap where his hand points, then A
+               jumps, and the way back shows the rule kept. It is saved in
+               the copy, the built-in is as it was, and the game runs with
+               no error.
 
 THE STORE GOES BACK. What the walk changed is put back in a `finally`:
 the name, the `setup` and `starter_copy` rows, the known networks (read and written on the
@@ -160,71 +161,25 @@ def _jtile(target):
         if t == target:
             return _jglass(r, ox, oy)
     return None
-def _jwalk():
-    for i, row in enumerate(ws.block_ui.blocks_ed.rows):
-        b = row.block if row.kind == 'block' else None
-        if b and b.get('t') == 'call' and b['p'].get('name') == 'walk':
-            return i, b['p']['args'][0]
-    return None
-def _jtab(name):
-    import ui_font
-    u = ws.block_ui
-    fs = u.block_layout.fs
-    x, y, _w, h = u._host.box('obj')
-    for tag in ['Stage'] + list(u._tags):
-        w = ui_font.print_size(tag, fs)[0] + 20 * fs
-        if tag == name:
-            return _jglass((x + w // 2 - 4, y, 8, h))
-        x += w
-    return None
-def _jrows():
-    u = ws.block_ui
-    if getattr(u, '_jreal', None) is None:
-        real = u._jreal = u.draw_row
-        def rec(cv, k, x, y, w, h):
-            u._jy = y - k * h
-            real(cv, k, x, y, w, h)
-        u.draw_row = rec
-def _jrow_y(i):
-    u = ws.block_ui
-    return getattr(u, '_jy', u._host.box('lines')[1]) + i * int(u.s.row_h)
-def _jswipe(i):
-    u = ws.block_ui
-    if not u._host.still():
-        return 'moving'
-    x, y, w, h = u._host.box('lines')
-    top = _jrow_y(i)
-    if y <= top and top + int(u.s.row_h) <= y + h:
+def _jsmall(target, led=True):
+    # a target of a handheld's Junior, Moy's hand on it (`led`): its rect on the glass
+    L = ws.junior_layer
+    if L.page.idle_owed or led and L._hinted() != target:
         return None
-    a, b = y + h * 3 // 4, y + h // 4
-    if top < y:
-        a, b = b, a
-    k = getattr(ws, 'render_scale', 1)
-    return [(x + w // 2) * k, a * k, b * k]
-def _jnumber(i):
-    import ui_font
-    u = ws.block_ui
-    be = u.blocks_ed
-    row = be.rows[i]
-    b = row.block
-    was = ui_font.print_face('ui')
-    sg = [r for r in u._seg_layout(b)[0] if r[2]][0]
-    ui_font.print_font(was)
-    x0 = u._row_x(row) + u._text_off(u._is_hat_block(b)) + sg[3]
-    return _jglass((x0, _jrow_y(i), sg[4], int(u.s.row_h)))
-def _jcell(v):
-    u = ws.block_ui
-    p = u.blk_pick
-    if p is None or 'geo' not in p:
+    box, j, r = L.page._ui.box, L.junior, None
+    if j.pick is not None and target in L._targets:
+        r = box('p%d/take' % L._targets.index(target))
+    for i in [] if r else ['who', 'tray'] + [x.id for x in __import__('junior_small').s.strips]:
+        o = box(i if i in ('who', 'tray') else i + '/strip')
+        for t, x, w in L._laid(j, i, L._width(i))[0] if o else ():
+            if t == target:
+                r = (o[0] + x, o[1], w, o[3])
+    for k in () if r else ('_'.join([str(v) for v in target]), 'do/' + ' '.join([str(v) for v in target]),
+                           target[0]):
+        r = r or box(k)
+    if r is None or r[0] < 0 or not 0 <= r[1] + r[3] // 2 < ws.sys_canvas.h:
         return None
-    x, y = u._host.box('pick_pad')[:2]
-    cx, cy, cw, ch = u._pick_cell(p, v - p['lo'])
-    return _jglass((x + cx, y + cy, cw, ch))
-def _jplay():
-    bl = ws.bar_layer
-    bar = bl.cell('menu', 'zone')[0]
-    r = ws.editor_app._head().box('play', None, bl.lent_zone('menu', bar))
-    return r and _jglass((bar[1][0] + r[0], bar[1][1] + r[1], r[2], r[3]))
+    return _jglass(r)
 def _jkeys():
     for name, kind in (ws.input_kinds or {}).items():
         if kind in ('tdeck', 'keys'):
@@ -279,8 +234,6 @@ _AFTER = (
     " or ws._g['_jdocs'].save_wifi(ws._g['_jb']['wifi'], ws.carts_root)",
     "[ws.wm.close_window_kind(k) for k in list(getattr(ws.wm, 'window_kinds', lambda: [])())"
     " if k not in ws._g['_jb']['windows']]",
-    "getattr(ws.block_ui, '_jreal', None) is None or delattr(ws.block_ui, 'draw_row')"
-    " or delattr(ws.block_ui, '_jreal')",
 )
 
 
@@ -425,7 +378,7 @@ def _password(w):
             "back on the setup, set")
 
 
-def _junior(w):
+def _desk_junior(w):
     """Level 2's gap: a rule, A pressed, its +, jump."""
     w.until("ws.editor_app.playing() and ws._g['_jtile'](('rule', -1, -1))",
             "the game beside the rules")
@@ -442,6 +395,57 @@ def _junior(w):
     w.tap(w.val("ws._g['_jtile'](('play',))"), "Junior's Play")
     w.until("not ws.editor_app.playing() and ws.run.player.ns.get('level') == 1",
             "the game full screen on Level 2")
+
+
+def _small_junior(w):
+    """Level 2's gap on a handheld, whose Junior is the whole screen: Moy
+    asked, the rule and Play where his hand points, A jumps in the game, by the pad on
+    the glass where one stands, and its way back shows the rule kept; then
+    Play again."""
+    junior = ("ws.screen == 'menu' and ws.editor_app.junior"
+              " and ws.junior_layer.junior is not None")
+    rules = "[s.when for s in ws.junior_layer.junior.strips()]"
+
+    def take(target, what, led=True):
+        w.tap(w.until("ws._g['_jsmall'](%r, %r)" % (target, led),
+                      what + (", Moy's hand on it" if led else ""), timeout=30), what)
+
+    def play(led=True):
+        take(("play",), "Junior's Play", led)
+        w.until("ws.screen == 'desktop' and ws.run.player.ns.get('level') == 1",
+                "the game full screen on Level 2", timeout=30)
+
+    w.until(junior, "Junior over the whole screen", timeout=30)
+    assert w.val(rules) == ["held:lr", "always"], w.val(rules)
+    take(("moy",), "Moy", led=False)            # asked, his hand leads
+    take(("rule", -1, -1), "+ rule")
+    take(("pick", "press:a"), "A pressed")
+    w.until(rules + " == ['held:lr', 'press:a', 'always']", "the A rule")
+    take(("add", 1, -1), "the rule's +")
+    take(("pick", "jump"), "jump")
+    play()
+    w.b.drain(1.5)                              # he lands, the pad beside him
+    pad = w.val("ws.tpad.shows() and ws._g['_jglass'](ws.tpad.a)")
+    y = w.val("ws.run.player.ns['y']")
+    for _ in range(3):
+        if pad:
+            w.tap(pad, "the pad's A")
+        else:
+            w.b.pyexec("ws.input.source('ble').set_button('a', True)", strict=True)
+        up = [w.val("ws.run.player.ns['y']") for _ in range(4)]
+        if not pad:
+            w.b.pyexec("ws.input.source('ble').set_button('a', False)", strict=True)
+        if min(up) < y - 2:
+            break
+    assert min(up) < y - 2, "A never made him jump: from %r, %r" % (y, up)
+    if pad:
+        w.tap(w.val("ws._g['_jglass'](ws.tpad._back)"), "the way back to Junior")
+    else:
+        assert w.val("bool(ws.editor_app.junior_full_back())")
+    w.until(junior, "back in Junior", timeout=30)
+    assert w.val(rules) == ["held:lr", "press:a", "always"], w.val(rules)
+    print("the pad on the glass: %s" % bool(pad))
+    play(led=False)
 
 
 def _desk(w):
@@ -470,31 +474,6 @@ def _handheld(w):
     w.until("ws.screen == 'launcher' and ws.launcher.selected()['title'] == \"Moy's Jump\"",
             "the home on its card")
     w.b.pyexec("ws.home.change_selected()", strict=True)
-
-
-def _faster(w):
-    """Moy's page in the full Editor, his walk's 2 made a 4, and Play."""
-    w.until("ws.block_ui._host.box('obj')", "the Blocks page")
-    w.b.pyexec("ws._g['_jrows']()", strict=True)     # where the outline's rows draw
-    w.tap(w.val("ws._g['_jtab']('moy')"), "the moy tab")
-    i, speed = w.until("ws._g['_jwalk']()", "Moy's rules")
-    assert speed == 2, speed
-    for _ in range(8):                                # a short glass: the row swiped into view
-        sw = w.until("ws._g['_jswipe'](%d) != 'moving' and [ws._g['_jswipe'](%d)]" % (i, i),
-                     "the outline still")[0]
-        if sw is None:
-            break
-        w.b.swipe(sw[0], sw[1], sw[0], sw[2], frames=12)
-    else:
-        raise AssertionError("Moy's walk never came into view")
-    w.tap(w.val("ws._g['_jnumber'](%d)" % i), "the walk's number")    # the row
-    w.tap(w.val("ws._g['_jnumber'](%d)" % i), "the walk's number")    # its picker
-    w.until("ws.block_ui.blk_pick is not None", "the number picker")
-    w.b.drain(0.4)                                    # where the popover settles
-    w.tap(w.until("ws._g['_jcell'](4)", "the picker's cells"), "the picker's 4")
-    w.until("ws._g['_jwalk']()[1] == 4", "Moy walking at 4")
-    w.tap(w.val("ws._g['_jplay']()"), "the Editor's Play")
-    w.until("ws.screen != 'menu' and ws.run.player.ns.get('level') == 0", "the game")
 
 
 @needs("console", "uitree")
@@ -550,11 +529,8 @@ def test_the_first_ten_minutes_from_the_setup_to_a_first_make(board):
         folder = board.pyval("ws.cart['path'].rstrip('/').rsplit('/', 1)[-1]", strict=True)
         assert board.pyval("ws.carts.is_own(ws.cart)", strict=True), folder
         assert board.pyval("ws.system.get('starter_copy')", strict=True) == folder
-        if board.pyval("ws.editor_app.junior", strict=True):
-            _junior(w)
-        else:
-            assert glass.has("fullscreen"), "a desk opens the copy in Junior"
-            _faster(w)
+        assert board.pyval("ws.editor_app.junior", strict=True), "the copy opens in Junior"
+        (_desk_junior if glass.has("desktop") else _small_junior)(w)
         made, built_in = w.until("ws._g['_jmade']()", "the copy's program")
         assert built_in == board.pyval("ws._g['_jb']['jump']", strict=True), \
             "the built-in's blocks.json changed"

@@ -6,7 +6,7 @@ takes; and the same beside both radios and a song."""
 import time
 
 from glass import needs
-from on_glass import RESCAN, _ble, _desk_back, station_up
+from on_glass import RESCAN, _ble, _desk_back, mark_pushed, station_up
 from glass.test_sram import MARGIN_KB, _song
 
 ROUNDS = 10
@@ -137,14 +137,20 @@ def _new_game(board, had):
 
 def _game_gone(board, had, path):
     """The game a test made goes, and it alone."""
-    if path is not None and path not in had:
-        board.pyexec("ws.with_sd(lambda: __import__('moy_carts').delete({'path': %r}))" % path,
-                     timeout=30, strict=True)
+    _made_off(board, path)
     assert _carts(board) == had
 
 
 def _take(board, target):
     board.pyexec("ws.junior_layer.take(%r)" % (target,), strict=True)
+
+
+def _made_off(board, path):
+    """The game the check made at `path` (None: none yet) taken off the store."""
+    if path is not None:
+        import push_cart
+        mark_pushed(board, path)
+        push_cart.remove_folders(board, [path.rstrip("/").rsplit("/", 1)[-1]])
 
 
 def _drawn(board):
@@ -334,6 +340,7 @@ def test_a_game_made_by_keys_alone_plays_its_last_rule(board):
         if want[0] != "tab":
             press("a", 0.3)
     was = board.pyval("sorted([c['path'] for c in ws.carts.all if c.get('path')])", strict=True)
+    path = None
     try:
         for _ in range(5):
             if board.pyval("ws.launcher.tab") == "make":
@@ -344,7 +351,9 @@ def test_a_game_made_by_keys_alone_plays_its_last_rule(board):
         _until(board, "ws.screen == 'menu' and ws.editor_app.junior and ws.junior_layer.junior is not None",
                "opened a new game")
         path = board.pyval("ws.cart['path']", strict=True)
-        assert path not in was
+        if path in was:
+            path = None
+        assert path, "the tile opened a game the store had"
         _drawn(board)
         hand(("tab", "paint"))
         for step in ("right", "right", "right", "down", "down", "down", "left", "left", "left", "up", "up"):
@@ -371,6 +380,7 @@ def test_a_game_made_by_keys_alone_plays_its_last_rule(board):
         board.pyexec("ws.input.source('ble').set_button('right', False); ws._jr_key = None")
         board.pyexec("ws.home.go_home()", timeout=20)
         _desk_back(board)
+        _made_off(board, path)
 
 
 _SAVES = """
