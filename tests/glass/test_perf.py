@@ -24,7 +24,7 @@ from glass import perf
 import perf_drift
 import perf_pass
 from glass import needs
-from on_glass import perf_diag
+from on_glass import perf_diag, store_as_begun
 
 
 def perf_line_is_the_one_format(board):
@@ -298,6 +298,8 @@ def end_probe(board):
     # the dev channel's shell session the suite's `sh` lines left parked
     # (native/moy_sh/moy_sh_board.c): the suite's, not the session's it reads
     board.cmd("sh exit", wait_for="SH exit", timeout=15)
+    # ...nor the carts it pushed, whose covers the desk holds
+    store_as_begun(board)
     st.begin()
     try:
         # one past its band is taken once more by the phase that took it,

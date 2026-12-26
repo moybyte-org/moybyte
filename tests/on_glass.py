@@ -282,10 +282,17 @@ def store_room(board, blocks):
         # littlefs can report more used than there is: a negative is none
         return max(0, board.pyval("__import__('os').statvfs('/moy/carts')",
                                   timeout=20, strict=True)[3])
-    if free() < blocks and getattr(board, "store_before", None) is not None:
+    if free() < blocks:
+        store_as_begun(board)
+    return free()
+
+
+def store_as_begun(board):
+    """The store without what a push made, scanned again, where the session
+    knows what it held at its start."""
+    if getattr(board, "store_before", None) is not None:
         give_store_back(board, board.store_before, board.store_id)
         board.pyval(RESCAN, timeout=60)
-    return free()
 
 
 # The store scanned again for the folders a suite pushed, each cart on the
