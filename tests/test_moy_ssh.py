@@ -1366,3 +1366,42 @@ def test_a_board_that_builds_the_client_links_it():
     gate = cmake.split("if(MOY_SSH_CLIENT)")
     assert "moy_ssh_cli.c" in gate[1].split("endif()")[0]
     assert any('"-Wl,-u,moy_ssh_cli_start"' in g.split("endif()")[0] for g in gate[1:])
+
+
+# -- who signed in, and from where ---------------------------------------------------
+
+def test_only_an_address_of_a_private_network_is_served(harness):
+    """The internet through a router's port forward keeps the caller's public
+    address; a network a VPN or a router joins to the console's is private."""
+    def near(ip):
+        return say(harness, "near " + ip, "NEAR ") == "NEAR 1"
+    for ip in ("127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.254", "192.168.0.9", "169.254.1.1",
+               "100.64.0.1", "100.127.255.255"):
+        assert near(ip), ip
+    for ip in ("8.8.8.8", "172.32.0.1", "172.15.0.1", "192.169.0.1", "11.0.0.1", "100.63.0.1", "100.128.0.1",
+               "0.0.0.0"):
+        assert not near(ip), ip
+
+
+def test_the_server_says_which_key_signed_in(harness):
+    keys = harness["system"] / "authorized_keys"
+    keys.write_text((harness["home"] / ".ssh" / "id_ed25519.pub").read_text())
+    want = subprocess.run(["ssh-keygen", "-lf", str(harness["key"]) + ".pub"], capture_output=True,
+                          text=True, check=True).stdout.split()[1]
+    try:
+        for args, who in ((dict(key=True), "WHO 1 " + want), ({}, "WHO 1 ")):
+            p = subprocess.Popen(["ssh"] + options(harness) + (
+                ["-i", str(harness["key"]), "-o", "IdentitiesOnly=yes",
+                 "-o", "PreferredAuthentications=publickey"] if args else
+                ["-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=password"])
+                + ["moy@127.0.0.1", "echo in; cat"], env=env_of(harness, PASSWORD),
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            try:
+                assert p.stdout.readline() == b"in\n"
+                assert say(harness, "who", "WHO ") == who
+            finally:
+                p.communicate(timeout=10)
+        settled(harness)
+        assert say(harness, "who", "WHO ") == "WHO 0 "
+    finally:
+        keys.unlink()

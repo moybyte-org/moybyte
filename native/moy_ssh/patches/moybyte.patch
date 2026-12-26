@@ -29,6 +29,8 @@ the server runs inside the kernel's process, one session served at a time.
   the channel's close, where a channel failure would tell the client
   nothing.
 - chansession.h: the size a pty request asked for.
+- svr-authpubkey.c and svr-authpasswd.c: a sign-in is told to moy_ssh.c, by the
+  key's fingerprint or by the password (moy_ssh_signed_in).
 - dbrandom.c: the seed is the SoC's hardware generator (moy_ssh_entropy).
 - gensignkey.c: the host key is renamed into place (FAT has no link()).
 - svr-kex.c: the made-key log's fingerprint only where the build has it
@@ -1486,3 +1488,29 @@ diff -ru a/src/cli-session.c b/src/cli-session.c
  #ifndef DISABLE_SYSLOG
  	if (opts.usingsyslog) {
  		syslog(priority, "%s", printbuf);
+diff -ru a/src/svr-authpasswd.c b/src/svr-authpasswd.c
+--- a/src/svr-authpasswd.c
++++ b/src/svr-authpasswd.c
+@@ -120,6 +120,9 @@
+ 					"Password auth succeeded for '%s' from %s",
+ 					ses.authstate.pw_name,
+ 					svr_ses.addrstring);
++#if DROPBEAR_MOY
++			moy_ssh_signed_in(NULL);
++#endif
+ 			send_msg_userauth_success();
+ 		}
+ 	} else {
+diff -ru a/src/svr-authpubkey.c b/src/svr-authpubkey.c
+--- a/src/svr-authpubkey.c
++++ b/src/svr-authpubkey.c
+@@ -251,6 +251,9 @@
+ 					ses.authstate.pw_name,
+ 					signkey_name_from_type(keytype, NULL), fp,
+ 					svr_ses.addrstring);
++#if DROPBEAR_MOY
++			moy_ssh_signed_in(fp);
++#endif
+ 			send_msg_userauth_success();
+ 		}
+ #if DROPBEAR_PLUGIN

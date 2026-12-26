@@ -251,6 +251,9 @@ void svr_auth_pubkey(int valid_user) {
 					ses.authstate.pw_name,
 					signkey_name_from_type(keytype, NULL), fp,
 					svr_ses.addrstring);
+#if DROPBEAR_MOY
+			moy_ssh_signed_in(fp);
+#endif
 			send_msg_userauth_success();
 		}
 #if DROPBEAR_PLUGIN

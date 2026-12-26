@@ -64,6 +64,8 @@ typedef struct {
     char *keys;                 // the connection's authorized keys, or NULL
     size_t keys_n;
     int drop;                   // the console ends the session served (moy_ssh_drop)
+    char who[MOY_SSH_WHO];      // the key the session served signed in with
+    int signed_in;
     int set_up;
     int lasting;                // what raw_alloc makes now is the server's own
     // the session globals a second connection takes (THE TAKEOVER'S PAIR),
@@ -270,6 +272,7 @@ static int conf_get(const char *t, size_t n, const char *key, char *out, size_t 
 typedef struct {
     char hash[MOY_SSH_HASH_MAX];
     int password_auth;
+    int from_outside;
     char *keys;
     size_t keys_n;
 } conf_t;
@@ -291,11 +294,14 @@ static void conf_here(void *arg) {
         moy_buf_free(&b);
     }
     c->password_auth = 1;
+    c->from_outside = 0;
     if (sys_read("ssh", &b) == 0) {
         char v[8];
         if (conf_get(b.p, b.n, "password_auth", v, sizeof v)) {
             c->password_auth = strcmp(v, "no") != 0;
         }
+        c->from_outside = conf_get(b.p, b.n, "from_outside", v, sizeof v)
+            && strcmp(v, "yes") == 0;
         moy_buf_free(&b);
     }
     c->keys = NULL;
@@ -314,6 +320,35 @@ static void conf_here(void *arg) {
 
 const char *moy_ssh_system(void) {
     return g != NULL ? g->sys : "";
+}
+
+bool moy_play_front_back(void);
+#pragma weak moy_play_front_back
+
+static void signed_out(void) {
+    __atomic_store_n(&g->signed_in, 0, __ATOMIC_RELEASE);
+}
+
+// Dropbear's word that a connection signed in (svr-auth*.c): by the key of
+// fingerprint `fp`, or by the password (NULL). The one that signs in is the
+// one served from then on (THE TAKEOVER), so one record is enough.
+void moy_ssh_signed_in(const char *fp) {
+    signed_out();
+    snprintf(g->who, sizeof g->who, "%s", fp != NULL ? fp : "");
+    __atomic_store_n(&g->signed_in, 1, __ATOMIC_RELEASE);
+    if (moy_play_front_back != NULL) {
+        moy_play_front_back();      // a game in the kernel's front: the console draws the remote mark
+    }
+}
+
+int moy_ssh_signed(void) {
+    return g != NULL && __atomic_load_n(&g->signed_in, __ATOMIC_ACQUIRE);
+}
+
+int moy_ssh_who(char *fp, size_t cap) {
+    int in = moy_ssh_signed();
+    snprintf(fp, cap, "%s", in ? g->who : "");
+    return in;
 }
 
 const char *moy_ssh_keys(size_t *n) {
@@ -675,9 +710,36 @@ static void conf_take(conf_t *c) {
     s_accepted_at = moy_tty_ms();
 }
 
+// Whether a private network holds `ip` (host order): the console's own, or
+// one a router or a VPN joins to it. A router's port forward keeps the
+// caller's public address, which is not.
+int moy_ssh_near(uint32_t ip) {
+    return ip >> 24 == 10 || ip >> 20 == 0xAC1 || ip >> 16 == 0xC0A8
+        || ip >> 22 == 0x191 || ip >> 16 == 0xA9FE || ip >> 24 == 127;
+}
+
+// A connection accepted, its address in *ip, or -1.
+static int take(int lfd, uint32_t *ip) {
+    struct sockaddr_in a = {0};
+    socklen_t n = sizeof a;
+    int fd = accept(lfd, (struct sockaddr *)&a, &n);
+    *ip = ntohl(a.sin_addr.s_addr);
+    return fd;
+}
+
+// Whether the store's sign-in lets a connection from `ip` be served.
+static int admits(const conf_t *c, uint32_t ip) {
+    if (c->hash[0] != 0 && !c->from_outside && !moy_ssh_near(ip)) {
+        printf("SSH a connection from outside the home network: closed\n");
+        return 0;
+    }
+    return c->hash[0] != 0;         // no password set: no SSH
+}
+
 static void next_begin(void) {
     next_t *n = &g->next;
-    int fd = accept(g->lfd, NULL, NULL);
+    uint32_t ip;
+    int fd = take(g->lfd, &ip);
     if (fd < 0) {
         return;
     }
@@ -689,7 +751,7 @@ static void next_begin(void) {
     }
     moy_tty_hop(conf_here, &c);
     spare_take(n);
-    if (c.hash[0] == 0) {
+    if (!admits(&c, ip)) {
         moy_ssh_free(c.keys);
         n->fd = fd;
         next_end();
@@ -796,14 +858,14 @@ int moy_ssh_serve_one(int lfd, int wait_ms) {
     if (n == 0) {
         return 1;
     }
-    int fd = accept(lfd, NULL, NULL);
+    uint32_t ip;
+    int fd = take(lfd, &ip);
     if (fd < 0) {
         return 1;
     }
     conf_t c;
     moy_tty_hop(conf_here, &c);
-    if (c.hash[0] == 0) {
-        // no password set: no SSH
+    if (!admits(&c, ip)) {
         moy_ssh_free(c.keys);
         close(fd);
         s_stats.ended++;
@@ -860,7 +922,11 @@ int moy_ssh_serve_one(int lfd, int wait_ms) {
         g->epoch = 3u - g->epoch;
         m_malloc_set_epoch(g->epoch);
         resumed = 1;
+        if (!ses.authstate.authdone) {
+            signed_out();
+        }
     }
+    signed_out();
     m_malloc_set_epoch(0);
     g->lfd = -1;
     moy_ssh_free(g->keys);

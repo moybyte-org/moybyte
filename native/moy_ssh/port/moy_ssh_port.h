@@ -41,6 +41,7 @@ void moy_ssh_winch(pid_t pid, int cols, int rows);
 // The authorized keys' text the connection read (system/authorized_keys),
 // NULL with none.
 const char *moy_ssh_keys(size_t *n);
+void moy_ssh_signed_in(const char *fp);
 // Memory for every Dropbear allocation (PSRAM on a board), counted.
 void *moy_ssh_calloc(size_t n, size_t size);
 void *moy_ssh_realloc(void *p, size_t n);
