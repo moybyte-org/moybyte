@@ -107,6 +107,12 @@ VENDOR = {
     os.path.join(ROOT, "sdk", "include"): {
         "moy_cart.h": "libmoy/include/moy_cart.h",
     },
+    # The ceiling on a cart's `sources` (SPEC.md 4 sets none), MOY_SOURCES_MAX:
+    # moy_play_scripts.c holds its own to it as it compiles.
+    os.path.join(NATIVE, "moy_play", "libmoy"): {
+        "moy_manifest.h": "libmoy/port/moy_manifest.h",
+        "LICENSE": "LICENSE",
+    },
     # The WebAssembly text assembler moy-spec's own wasm fixtures are built
     # with. The one file here that is not C: moybyte's wasm carts under test
     # are WAT source too (never a committed binary), and this turns them into

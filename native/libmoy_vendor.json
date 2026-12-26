@@ -10,6 +10,8 @@
     "native/moy_gfx/libmoy/moy_data.c": "091a8271274d6165dd8ac73e1d577c65c6cf86a03da44223368c564eddbd366c",
     "native/moy_gfx/libmoy/moy_pixel.h": "faa0910d14d416436a77e84f710e625d88d2d7bedff1207668bb57ca8de054fc",
     "native/moy_gfx/libmoy/moy_sprite.c": "6a10abf52610f133e0e87dc691964a5a318a8e5dee8d4b120fccb1f675983ef4",
+    "native/moy_play/libmoy/LICENSE": "b405680e72b1cea95fea5072fd140185d793e860867f3d9f66d4af244dcd0d5a",
+    "native/moy_play/libmoy/moy_manifest.h": "178eecb7555c1f5f8777b439ee150cc6d3877efcd544845fcb4f20ff61d9dd25",
     "native/moy_wasm_web/libmoy/LICENSE": "b405680e72b1cea95fea5072fd140185d793e860867f3d9f66d4af244dcd0d5a",
     "native/moy_wasm_web/libmoy/embed.c": "4128d0dae5245595cb43c0dfd89dd617e0fe0bac5a2335902c5dd8e609321633",
     "native/moycore/libmoy/LICENSE": "b405680e72b1cea95fea5072fd140185d793e860867f3d9f66d4af244dcd0d5a",

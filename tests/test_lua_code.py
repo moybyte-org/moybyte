@@ -4,6 +4,7 @@ scripts' text unread, the install that writes them into the code area and a
 run that loads them there in place."""
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -300,6 +301,46 @@ def test_a_runs_scripts_load_in_the_manifests_order_named_after_their_files(tmp_
         finally:
             moycore.close()
         assert want in got, got
+
+
+def test_a_run_loads_as_many_scripts_as_libmoy_does(tmp_path):
+    """A cart of as many scripts as libmoy's own ceiling (moy_manifest.h's
+    MOY_SOURCES_MAX, vendored) runs, every one loaded in its order; one of
+    more than fit is refused in words that name both numbers."""
+    try:
+        import moycore
+    except ImportError as exc:
+        pytest.skip("no host moycore: %s" % exc)
+    from array import array
+
+    def number(name, path):
+        return int(re.search(r"#define %s\s+(\d+)" % name, (ROOT / path).read_text()).group(1))
+    most = number("MOY_SOURCES_MAX", "native/moy_play/libmoy/moy_manifest.h")
+    fit = number("MOY_PLAY_SCRIPTS", "native/moy_play/moy_play.h")
+    cart = tmp_path / "o.moy"
+    cart.mkdir()
+    (cart / "main.lua").write_text("T = 'm' function _draw() end")
+    fb = bytearray(16 * 16 * 2)
+    snap = array("i", bytearray(4 * moycore.SNAP_LEN))
+    aq = array("i", bytearray(4 * (1 + moycore.AQ_SLOTS * moycore.AQ_MAX)))
+    for n in (most, fit + 2):
+        tabs = ["tab%d.lua" % i for i in range(1, n)]
+        for i, name in enumerate(tabs):
+            (cart / name).write_text("T = T .. ' %d'" % i)
+        (cart / "manifest.json").write_text(json.dumps(
+            {"title": "O", "id": "o", "runtime": "lua", "main": "main.lua",
+             "sources": ["main.lua"] + tabs}))
+        moycore.run_begin(fb, 16, 16, None, None, None, 0, 0, snap, aq, None,
+                          None, None, True, None, str(cart))
+        try:
+            err = moycore.load(None)
+            if n > fit:
+                assert err == "the cart has %d scripts, and %d fit" % (n, fit)
+            else:
+                assert err is None, err
+                assert moycore.get_global("T").split() == ["m"] + [str(i) for i in range(n - 1)]
+        finally:
+            moycore.close()
 
 
 def test_a_runs_state_holds_its_chunks_images_so_their_functions_take_no_heap(tmp_path):

@@ -482,10 +482,7 @@ int hl_load(host_lua *r, const char **srcs, const int *lens, const char **names,
     }
     if (cart != NULL) {
         moy_play_scripts_t s;
-        if (moy_play_scripts(cart, &s) < 0) {
-            snprintf(err, en, "moycore: the cart has no script to run");
-            return 1;
-        }
+        if (moy_play_scripts(cart, &s, err, en) < 0) return 1;
         if (moycore_lua_scripts(&s, err, en) != 0) return 1;
     }
     return moycore_lua_load_finish(layout, err, en) != 0;
