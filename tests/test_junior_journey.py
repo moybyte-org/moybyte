@@ -174,6 +174,7 @@ def child(request, tmp_path):
     return Child(request.param(ws))
 
 
+@pytest.mark.usefixtures("services_on_their_own_time")
 def test_a_whole_small_game_is_made_by_a_pad_alone_and_by_keys_alone(child, capfd):
     ws, hand = child.ws, child.hand
     since = os_log.next_seq()

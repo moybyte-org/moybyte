@@ -45,8 +45,6 @@ import time
 
 import pytest
 
-import sched_python
-
 from runtime import console_home
 from runtime import host_app
 from runtime import moy_input as mi
@@ -171,13 +169,7 @@ TAPS = {
 }
 
 
-@pytest.fixture(autouse=True)
-def _services_on_their_own_time(monkeypatch):
-    """A service's callback is charged the processor time it took, not the
-    wall's: a loaded machine takes the processor away in the middle of a
-    callback of a millisecond, and the supervisor struck it for 27. One that
-    works past its slice is struck here as on a board."""
-    monkeypatch.setattr(sched_python, "_ticks_us", lambda: time.thread_time_ns() // 1000)
+pytestmark = pytest.mark.usefixtures("services_on_their_own_time")
 
 
 class Journey:
