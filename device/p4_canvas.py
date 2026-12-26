@@ -502,8 +502,9 @@ class P4SystemCanvas(SystemCanvas):
         rotated = getattr(comp, "rotated", False)
         ppa.wait(0)                       # nothing reads the last copy now
         npatch = self._patch(cf, gc, sx, sy, vw, vh, ox, oy, scale, rotated)
-        if npatch < 0 or (scale != int(scale) and (npatch or vw != gw or vh != gh)):
-            return False                  # a fraction scales the whole picture alone
+        if npatch < 0 or (rotated and scale != int(scale)
+                          and (npatch or vw != gw or vh != gh)):
+            return False                  # turned, a fraction scales the whole picture alone
         try:
             if not rotated:
                 # The scale is kicked before the snapshot: the engine's
@@ -580,8 +581,8 @@ class P4SystemCanvas(SystemCanvas):
             pr[j + 1] = by
             pr[j + 2] = x1 - x0
             pr[j + 3] = h
-            pr[j + 4] = ox + (x0 - sx) * scale
-            pr[j + 5] = oy + (y0 - sy) * scale
+            pr[j + 4] = ox + int((x0 - sx) * scale)
+            pr[j + 5] = oy + int((y0 - sy) * scale)
             k += 1
         return k
 

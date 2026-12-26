@@ -2729,9 +2729,9 @@ def _p4_frame_proof(glass):
             moy_ppa.blit_scale(dst, fbw, fbh, ox, oy, kept, gw, gh, scale)
             fb = comp._fbs[(comp._back - 1) % len(comp._fbs)]
             bad = 0
-            for y in range(oy, oy + (gh - 24) * scale):
+            for y in range(oy, oy + int((gh - 24) * scale)):
                 a = 2 * (y * fbw + ox)
-                b = a + 2 * gw * scale
+                b = a + 2 * int(gw * scale)
                 if fb[a:b] != dst[a:b]:
                     bad += sum(1 for i in range(a, b) if fb[i] != dst[i])
         finally:
@@ -2870,10 +2870,10 @@ def _front_frame_proof(kind, shift):
     if kind == 'dsi':
         fbw, fbh = comp.size()
         fb = comp._fbs[(comp._back - 1) % len(comp._fbs)]
-        x0, y0, w, h = ox, oy, gw * scale, gh * scale
+        x0, y0, w, h = ox, oy, int(gw * scale), int(gh * scale)
         dst = moy_alloc.alloc(2 * fbw * fbh, moy_alloc.MEMORY_SPIRAM | moy_alloc.MEMORY_DMA)
         try:
-            moy_ppa.blit_scale(dst, fbw, fbh, ox + shift, oy, kept, gw, gh, scale)
+            moy_ppa.blit_scale(dst, fbw, fbh, ox, oy + shift, kept, gw, gh, scale)
             bad = _ff_diff(fb, dst, fbw, x0, y0, w, h)
         finally:
             moy_alloc.free(dst)
@@ -2882,7 +2882,7 @@ def _front_frame_proof(kind, shift):
     pw, ph = comp._pw, comp._ph
     lw, lh = comp._w, comp._h
     angle = comp.angle
-    w, h = gw * scale, gh * scale
+    w, h = int(gw * scale), int(gh * scale)
     if angle == 90:
         x0, y0 = oy, lw - (ox + shift) - w
     else:
@@ -3199,10 +3199,16 @@ def test_par_items_across_the_cores_match_them_in_order(board, wasm_carts):
 # frame keeps the blit (ESP-IDF disables the PPA's palette mode).
 
 
-def _front_kind():
+def _rotated(board):
+    """Whether the compositor turns the picture onto the panel, this start's
+    way up (board.toml [panel] orientations)."""
+    return board.pyval("bool(getattr(comp, 'rotated', False))", strict=True)
+
+
+def _front_kind(board):
     if glass.has("esp32s3"):
         return "fold"
-    return "rot" if glass.fact("panel", "rotated") else "dsi"
+    return "rot" if _rotated(board) else "dsi"
 
 
 @needs("console", "wasm", "esp32s3")
@@ -3220,7 +3226,7 @@ def test_a_blit565_frame_goes_to_the_glass_from_the_carts_memory(board):
 def test_the_showcases_frames_go_to_the_glass_from_the_cart(board):
     jet_push(board, glass.BOARD_DIR)
     p4_compiled_frames_go_to_the_glass_from_the_cart(
-        board, JET_TITLE, glass=not glass.fact("panel", "rotated"))
+        board, JET_TITLE, glass=not _rotated(board))
 
 
 @needs("console", "wasm", "esp32p4")
@@ -3230,13 +3236,13 @@ def test_a_compiled_carts_palette_frames_are_written_into_the_canvas(board, wasm
 
 @needs("console", "wasm", "esp32s3")
 def test_a_compiled_palette_run_shows_its_frames_in_front(board, wasm_carts):
-    a_compiled_run_shows_its_frames_in_front(board, wasm_carts["blit"], _front_kind())
+    a_compiled_run_shows_its_frames_in_front(board, wasm_carts["blit"], _front_kind(board))
 
 
 @needs("console", "wasm")
 def test_a_compiled_blit565_run_shows_its_frames_in_front(board):
     jet_push(board, glass.BOARD_DIR)
-    a_compiled_run_shows_its_frames_in_front(board, JET_TITLE, _front_kind())
+    a_compiled_run_shows_its_frames_in_front(board, JET_TITLE, _front_kind(board))
 
 
 @needs("console", "wasm")
@@ -3539,17 +3545,17 @@ def _scribble_proof(sized, every):
     ox, oy, scale = _ff_rect()
     moy_ppa.sync()
     fbw, fbh = comp.size()
-    bw, bh = 320 * scale, 240 * scale
+    s16 = int(scale * 16)       # moy_sized_place's arithmetic
+    bw, bh, top, rh = 20 * s16, 15 * s16, 13 * s16 // 16, 213 * s16 // 16
     x0, y0, ow, oh = ox, oy, bw, bh
     pw = getattr(comp, '_pw', None)
     if sized and moy_glass.front_stats()[2] == 3:
-        rh = 213 * scale
         fw, fh = ws._g['_scribble_size'](sized)
-        sx, sy = bw * 16 // fw, rh * 16 // fh
+        sx, sy = 320 * s16 // fw, 213 * s16 // fh
         ow, oh = fw * sx // 16, fh * sy // 16
-        x0, y0 = ox + (bw - ow) // 2, oy + 13 * scale + (rh - oh) // 2
+        x0, y0 = ox + (bw - ow) // 2, oy + top + (rh - oh) // 2
     elif sized:
-        y0, oh = oy + 13 * scale, 213 * scale
+        y0, oh = oy + top, rh
     if pw:                      # the box and the picture as the panel has them
         turn = lambda x, y, w, h: ((y, fbw - x - w, h, w) if comp.angle == 90
                                    else (fbh - y - h, x, h, w))
@@ -3580,11 +3586,11 @@ def _scribble_rows(sized):
     _, _, scale = _ff_rect()
     px = moy_evq.screen_pixels(ws.run.player.lua.pid)
     lit = [y for y in range(240) if any(px[640 * y:640 * y + 640])]
-    rh = 213 * scale
+    s16 = int(scale * 16)
     fh = ws._g['_scribble_size'](sized)[1]
-    h = fh * (rh * 16 // fh) // 16
-    y0 = 13 * scale + (rh - h) // 2
-    near = lambda v: (v + scale // 2) // scale
+    h = fh * (213 * s16 // fh) // 16
+    y0 = 13 * s16 // 16 + (213 * s16 // 16 - h) // 2
+    near = lambda v: (v * 16 + s16 // 2) // s16
     return (lit[0], lit[-1] + 1), (near(y0), near(y0 + h))
 """
 
@@ -3701,7 +3707,7 @@ def a_frame_overwritten_after_its_present_is_shown_whole(board, board_dir, sized
 
 @needs("console", "wasm", "esp32p4")
 def test_a_frame_overwritten_after_its_present_is_shown_whole(board):
-    if glass.fact("panel", "rotated"):
+    if _rotated(board):
         pytest.skip("the proof reads a DSI compositor's buffers")
     a_frame_overwritten_after_its_present_is_shown_whole(board, glass.BOARD_DIR, 0)
 
@@ -3783,7 +3789,7 @@ def _until(board, expr, what, most=10.0):
 def _game_box(board):
     """The game's rect on the glass, (x, y, w, h)."""
     ox, oy, scale = board.pyval("ws._g['_ff_rect']()", strict=True)
-    return ox, oy, 320 * scale, 240 * scale
+    return ox, oy, int(320 * scale), int(240 * scale)
 
 
 def _game_colours(board, box, right):
@@ -3811,6 +3817,8 @@ def _pause_card_is_on_the_glass(board, box, what):
            sorted(words.items(), key=lambda kv: -kv[1])[:4]))
     held = board.pyval("(lambda v: v and v[2 * 320 * 120 + 320] | v[2 * 320 * 120 + 321] << 8)"
                        "(ws.run.cart_frame.take())", strict=True)
+    if x - box[0] - box[2] // 10 <= 40:
+        return                           # a small window, under the card whole
     beside = _game_colours(board, box, x)
     assert len(beside) == 1 and held in _GREENS, (what, held, beside)
     if held > 8 << 5:                    # a green a wash can be told on

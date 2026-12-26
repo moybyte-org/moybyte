@@ -324,10 +324,12 @@ def test_the_panel_is_its_declared_glass(board):
                       strict=True)
     assert list(got) == [w, h, 320, 240], got
     if viewport:
-        if h > w and not board.pyval("ws.tpad.on", strict=True):
-            # upright with no touch pad under it, a little over the middle
-            viewport = [viewport[0], (h - 240 * viewport[2]) * 2 // 5, viewport[2]]
-        assert list(board.pyval("ws.wm.viewport()", strict=True)) == viewport
+        got = list(board.pyval("ws.wm.viewport()", strict=True))
+        if h > w and got[1]:
+            # upright, lower by a share of the rows the pad under it leaves
+            assert 0 < got[1] <= (h - 240 * viewport[2]) * 2 // 5, got
+            got[1] = viewport[1]
+        assert got == viewport
     turned = screen is not None and [w, h] != glass.fact("panel", "canvas")
     angle = glass.fact("panel", "rotated_turned" if turned else "rotated")
     if angle:

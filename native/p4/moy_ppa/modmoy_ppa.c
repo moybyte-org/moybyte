@@ -1721,7 +1721,7 @@ static esp_err_t rs_do(void *dst, mp_int_t dw, mp_int_t dx, mp_int_t dy, mp_int_
 // rotate_scale(dst, dw, dh, dx, dy, src, sw, sh, scale, angle[, nb[, wb[,
 //              bx, by, bw, bh]]])
 //   The sw x sh RGB565 source -- or its (bx, by, bw, bh) block --
-//   integer-upscaled by `scale` AND rotated by `angle` degrees
+//   scaled by `scale` (a float: whole sixteenths) AND rotated by `angle` degrees
 //   counter-clockwise, into dst (dw x dh) at (dx, dy) -- the quiet game frame
 //   of a landscape console on portrait glass in ONE PPA op: the game goes
 //   straight to the scan buffer (150KB read, the scaled block written)
@@ -1741,12 +1741,13 @@ static mp_obj_t moy_ppa_rotate_scale(size_t n_args, const mp_obj_t *args) {
     mp_get_buffer_raise(args[5], &src, MP_BUFFER_READ);
     mp_int_t sw = mp_obj_get_int(args[6]);
     mp_int_t sh = mp_obj_get_int(args[7]);
-    mp_int_t scale = mp_obj_get_int(args[8]);
+    mp_int_t s16 = mp_obj_is_float(args[8]) ? (mp_int_t)(mp_obj_get_float(args[8]) * 16)
+                                            : mp_obj_get_int(args[8]) * 16;
     mp_int_t angle = mp_obj_get_int(args[9]);
     bool nb = n_args > 10 && mp_obj_is_true(args[10]);
     bool wb = n_args <= 11 || mp_obj_is_true(args[11]);
-    if (scale < 1) {
-        scale = 1;
+    if (s16 < 1) {
+        s16 = 16;
     }
     mp_int_t blk[4];
     srm_block(n_args, args, 12, sw, sh, blk);
@@ -1762,14 +1763,14 @@ static mp_obj_t moy_ppa_rotate_scale(size_t n_args, const mp_obj_t *args) {
         default:
             mp_raise_ValueError(MP_ERROR_TEXT("angle 0/90/180/270"));
     }
-    mp_int_t ow = (angle == 90 || angle == 270) ? blk[3] * scale : blk[2] * scale;
-    mp_int_t oh = (angle == 90 || angle == 270) ? blk[2] * scale : blk[3] * scale;
+    mp_int_t ow = (angle == 90 || angle == 270) ? blk[3] * s16 / 16 : blk[2] * s16 / 16;
+    mp_int_t oh = (angle == 90 || angle == 270) ? blk[2] * s16 / 16 : blk[3] * s16 / 16;
     if (dx < 0 || dy < 0 || dx + ow > dw || dy + oh > dh
             || (mp_int_t)dst.len < dw * dh * 2) {
         mp_raise_ValueError(MP_ERROR_TEXT("rotate_scale dst block"));
     }
-    esp_err_t err = rs_do(dst.buf, dw, dx, dy, oh, src.buf, sw, sh, blk, (float)scale,
-                          (float)scale, rot, nb, wb);
+    esp_err_t err = rs_do(dst.buf, dw, dx, dy, oh, src.buf, sw, sh, blk, (float)s16 / 16.0f,
+                          (float)s16 / 16.0f, rot, nb, wb);
     if (err != ESP_OK) {
         mp_raise_msg_varg(&mp_type_OSError,
                           MP_ERROR_TEXT("ppa rotate_scale failed: %d"), (int)err);
