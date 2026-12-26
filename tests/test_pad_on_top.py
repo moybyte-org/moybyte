@@ -55,8 +55,7 @@ def test_the_stick_is_full_size_over_the_game_and_leaves_no_trail(tmp_path, size
     tp = ws.tpad
     ox, oy, s = ws.wm.viewport()
     w = size[0]
-    assert s == {(1024, 600): 2.5, (1280, 800): 3.3125}.get(size, 1)
-    assert ox >= T.BAND_MM * tp.per_mm() * (1 if s16 else .8)
+    assert s == {(1024, 600): 2, (1280, 800): 3}.get(size, 1)
     assert tp.top and tp.shows() and 2 * tp.ring >= int(T.STICK_MM * tp.per_mm()) - 1
     gx1 = ox + int(320 * s)
     for r in (tp.a, tp.b, tp.pause):        # in the band, whole
@@ -261,10 +260,15 @@ def test_the_board_s_own_place_until_settings_says(tmp_path):
     assert ws.pad_top is False, "a stored word stands"
 
 
-def test_crisp_pixels_keeps_the_whole_scale(tmp_path):
-    ws, _drv = _up(tmp_path, (1280, 800), 10.1, True)
-    ws.toggles.set_crisp_pixels(True, persist=False)
-    assert ws.wm.viewport() == (160, 40, 3)
+@pytest.mark.parametrize("size, diag, view", [((1024, 600), 7.0, (192, 60, 2)),
+                                              ((1280, 800), 10.1, (160, 40, 3))])
+def test_a_wide_glass_plays_at_a_whole_step(tmp_path, size, diag, view):
+    ws, _drv = _up(tmp_path, size, diag, True)
+    for top in (True, False):
+        ws.toggles.set_pad_top(top)
+        for crisp in (False, True):
+            ws.toggles.set_crisp_pixels(crisp, persist=False)
+            assert ws.wm.viewport() == view
 
 
 @pytest.mark.parametrize("title", ["Brick Siege", "Brick Siege Lua"])

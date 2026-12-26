@@ -193,7 +193,6 @@ _DIRS = ((D_LEFT, "left"), (D_RIGHT, "right"), (D_UP, "up"), (D_DOWN, "down"))
 # its room and where not, A and B, pause, and the gap around each.
 STICK_MM, STICK_MIN_MM = 20, 9
 BTN_MM = 11
-BAND_MM = 14                    # the least band beside a game: A or B and a gap each side
 PAUSE_MM = 7
 GAP_MM = 1.5
 WAY_MM = 8                      # Junior's two buttons' height

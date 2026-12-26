@@ -896,9 +896,9 @@ def test_a_game_that_types_stands_above_the_keyboard(tmp_path, size, diag, scale
     assert _game_rect(ws)[2] == min(size[0] // 320, size[1] // 240) * 320
 
 
-def test_a_game_over_the_keyboard_fills_its_room_on_a_canvas_with_sixteenths(tmp_path):
-    """The P4s': the largest sixteenth above the keys, sideways too. An upright
-    glass the keyboard takes nothing of the game's room from keeps its own."""
+def test_a_sideways_game_over_the_keyboard_keeps_a_whole_step_on_a_canvas_with_sixteenths(tmp_path):
+    """The P4s'. An upright glass the keyboard takes nothing of the game's room
+    from keeps its sixteenths."""
     got = []
     for size in ((1024, 600), (600, 1024)):
         ws, _drv = _blitz_on(tmp_path / str(size[0]), size, 7.0, False)
@@ -906,7 +906,7 @@ def test_a_game_over_the_keyboard_fills_its_room_on_a_canvas_with_sixteenths(tmp
         ws.wm._vp_gc = None
         assert ws.osk.shown and ws.tpad.on
         got.append(ws.wm.viewport())
-    assert got == [(302, 0, 1.3125), (0, 63, 1.875)]
+    assert got == [(352, 38, 1), (0, 63, 1.875)]
 
 
 @pytest.mark.parametrize("size, diag", [((600, 1024), 7.0), ((800, 1280), 10.1)])
@@ -920,11 +920,11 @@ def test_an_upright_game_with_no_touch_pad_ends_above_the_keyboard(tmp_path, siz
 
 
 @pytest.mark.parametrize("size, diag, want", [
-    ((600, 1024), 7.0, (0, 1.875)), ((800, 1280), 10.1, (0, 2.5)), ((1280, 800), 10.1, (300, 2.125))])
+    ((600, 1024), 7.0, (0, 1.875)), ((800, 1280), 10.1, (0, 2.5)), ((1280, 800), 10.1, (320, 2))])
 def test_a_game_that_types_keeps_its_pause_above_the_keyboard(tmp_path, size, diag, want):
     """On a canvas that takes sixteenths an upright one stays as wide as the
-    glass, a sideways one fills the height over the keys, and its pause button stands clear of it and of the keys and opens
-    the pause card."""
+    glass, a sideways one is at the whole step that fits over the keys, and its
+    pause button stands clear of it and of the keys and opens the pause card."""
     ws, drv = _blitz_on(tmp_path, size, diag, True)
     ws.sys_canvas.SCALE_16THS = True
     ws.wm._vp_gc = None
