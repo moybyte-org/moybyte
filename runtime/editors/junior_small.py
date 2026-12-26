@@ -1653,7 +1653,7 @@ class Small(PageHost, Layer):
         elif t[0] == "bin" and was is not None and was["kind"] == "pics":
             j.pick = None
             j.tap(("pbin",))
-        else:
+        elif t[0] != "moy" or self._hinted() != ("play",):     # his hand on Play: no hint starts over
             j.tap(t)
             self._ss = None
             if t[0] in ("pic", "stamp") and t[1] != K.SKY or t[0] in ("level", "dropl"):
@@ -1672,8 +1672,8 @@ class Small(PageHost, Layer):
         j = self.junior
         self.ws.mark_dirty()
         self._pick = None
-        if t is not None and t[0] in ("tab", "undo"):
-            self._due_focus = "tab_" + t[1] if t[0] == "tab" else "undo"
+        if t is not None and t[0] in ("tab", "undo", "play", "solid"):
+            self._due_focus = "tab_" + t[1] if t[0] == "tab" else t[0]
             return
         if j.tab != "rules":
             stamp = t is not None and t[0] in ("pic", "stamp", "drawer", "pics", "new")

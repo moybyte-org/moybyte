@@ -382,7 +382,7 @@ def test_moys_jump_is_fixed_and_level_two_won(child):
     assert _rule(j, "press:a") == ["jump"]
     child.shot("jump")
     assert child.L._hinted() == ("play",), "and then to try it"
-    child.take(("play",))
+    child.follow(("play",))
     child.until(lambda: ws.screen == "desktop", "the game")
     child.frames(6)
     ns = ws.run.player.ns
@@ -422,8 +422,7 @@ def test_a_new_game_gets_a_hero_that_walks(child):
     child.follow(("add", len(j.strips()) - 1, -1))
     child.follow(("pick", "walk"))
     child.shot("rule")
-    assert child.L._hinted() == ("play",)
-    child.take(("play",))
+    child.follow(("play",))
     child.until(lambda: ws.screen == "desktop", "the game")
     child.frames(6)
     me = next(iter(ws.run.player.world.each(hero)))
