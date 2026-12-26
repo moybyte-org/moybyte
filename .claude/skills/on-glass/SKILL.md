@@ -50,6 +50,19 @@ home network from `MOYBYTE_BENCH_WIFI` (a `wifi.json`, kept outside the tree),
 never by reading a password out
 of this machine's network manager or printing one.
 
+**A console on a wall has no cable: `--net`** (`tools/board_net.py`). Pair it
+once by the cable, `tools/board.py guition_p4 pair`, then on the console add
+this PC in Settings, Computers, and turn on Developer access there. From then
+on `tools/board.py guition_p4 --net state` and the other verbs that file names
+(state, log, shot, mem; run, push, py, tap, swipe, open, sh, reboot) answer as
+by the cable; a flash, a pass and a perf reading stay the cable's. It refuses
+every verb while somebody has used the console in the last five minutes, and
+one that changes something between 07:00 and 22:00. `--asked` is for a change
+its owner said yes to, this one, now; `--in-use` for a console you know is
+only on. Never pass either to get past a refusal. The console's address, this
+PC's key and the pinned host key live in `~/.config/moybyte`, and no address
+goes into a file, a commit or a report.
+
 ## The loop
 
 ```bash

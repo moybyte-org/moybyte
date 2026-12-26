@@ -44,6 +44,13 @@
     tools/board.py tdeck flash [--build]        cable-flash its image, wait for the desk
     tools/board.py tdeck reboot [--soft]        reset it the way it allows, wait for the desk
     tools/board.py tdeck wait                   until the desk answers
+    tools/board.py guition_p4 pair              by its cable, once: this PC asks to be let in over
+                                                the network; Add it on the console, in Settings,
+                                                Computers
+    tools/board.py guition_p4 --net VERB        that console over the network: the verbs
+                                                tools/board_net.py names, under its rules
+                                                (--asked, --in-use)
+    tools/board.py tdeck log [-n 200] [-f]      the OS log, to its end or as it comes
     tools/board.py guition_p4 c6 URL            flash the C6 radio's slave image
                                                 over ESP-Hosted, reboot onto it
     tools/board.py pass tdeck p4 [-k EXPR]      build, flash, suite (its perf checks), one table
@@ -111,6 +118,7 @@ if (__name__ == "__main__" and os.path.exists(os.path.join(_VENV, "bin", "python
              + sys.argv[1:])
 
 import board_flash                                                 # noqa: E402
+import board_net                                                   # noqa: E402
 import board_session                                               # noqa: E402
 import p4_autotest as pa                                           # noqa: E402
 from p4_autotest import P4Board                                    # noqa: E402
@@ -564,6 +572,67 @@ def cmd_sh(b, a):
         status = int(rest) if word in ("end", "exit") and rest.strip().isdigit() else \
             0 if word in ("more", "app") else 2 if word == "error" else 1
     return status
+
+
+def cmd_log(b, a):
+    """The OS log by the shell's `log`: whole or its last lines, `-f` as it
+    comes until Ctrl-C."""
+    a.lines, a.also = [log_line(a)], None
+    a.timeout = 365 * 86400.0 if a.follow else 60.0
+    return cmd_sh(b, a)
+
+
+def log_line(a):
+    return "log -f" if a.follow else "log | tail -n %d" % a.n
+
+
+def cmd_pair(b, a):
+    """This PC asks the console on the cable to let it in over the network
+    (tools/board_net.py, PAIRING), and keeps its host key and its name. The
+    yes is a tap at the console."""
+    need_console(b, a.board)
+    ssh = "__import__('ssh_service')."
+    host_key = b.pyval(ssh + "host_key(ws)", timeout=20)
+    if not host_key:
+        raise BoardError("%s has no SSH host key yet: set a Console password and turn SSH on in its "
+                         "Settings, then pair again" % a.board)
+    host = a.host or b.pyval(ssh + "hostname(ws)", timeout=20) + ".local"
+    got = b.pyval(ssh + "ask(ws, %r)" % board_net.public_key(), timeout=20)
+    if got is None:
+        raise BoardError("%s did not take the key: %s" % (a.board, b.last_error))
+    board_net.remember(a.board, host, host_key)
+    if got == "in":
+        print("%s lets this PC in already" % a.board)
+    else:
+        print("this PC asked. On the console: Settings, Computers, Add")
+    print("its Developer access, on the same page, is what `--net` runs through")
+    return 0
+
+
+def net_verb(a):
+    """The verbs that are a shell line there, over the network."""
+    if a.verb == "sh":
+        return board_net.shell(a.board, "\n".join(a.lines))
+    if a.verb == "log":
+        return board_net.shell(a.board, log_line(a))
+    if a.soft:
+        raise BoardError("reboot --soft is for a board at its REPL, by the cable")
+    try:
+        board_net.shell(a.board, "reboot")
+    except board_net.NetRefused as exc:
+        if "closed the connection" not in str(exc):
+            raise
+    end = time.time() + a.timeout
+    while time.time() < end:
+        time.sleep(3.0)
+        try:
+            b = P4Board("net:" + a.board, board_dir=boards()[a.board])
+        except board_net.NetRefused:
+            continue
+        b.close()
+        print("%s is back" % a.board)
+        return 0
+    raise BoardError("%s did not answer in %.0f s" % (a.board, a.timeout))
 
 
 def cmd_run(b, a):
@@ -1527,7 +1596,8 @@ ON_THE_CONSOLE = {"state": cmd_state, "py": cmd_py, "run": cmd_run,
                   "pmem": cmd_pmem, "mem": cmd_mem, "sram": cmd_sram, "psram": cmd_psram, "tap": cmd_tap,
                   "swipe": cmd_swipe, "open": cmd_open, "tail": cmd_tail,
                   "shot": cmd_shot, "sh": cmd_sh, "remove": cmd_remove,
-                  "touches": cmd_touches, "gcwalk": cmd_gcwalk}
+                  "touches": cmd_touches, "gcwalk": cmd_gcwalk, "log": cmd_log,
+                  "pair": cmd_pair}
 
 
 def _common(ap, default):
@@ -1539,6 +1609,12 @@ def _common(ap, default):
                          "is learned once the board answers on it)")
     ap.add_argument("--force", action="store_true", default=default(False),
                     help="open the port even when another process holds it")
+    ap.add_argument("--net", action="store_true", default=default(False),
+                    help="over the home network, a console paired with this PC (`pair`)")
+    ap.add_argument("--asked", action="store_true", default=default(False),
+                    help="(--net) its owner said yes to this change, whatever the hour")
+    ap.add_argument("--in-use", action="store_true", default=default(False),
+                    help="(--net) even while somebody uses the console")
     ap.add_argument("-v", "--verbose", action="store_true",
                     default=default(False), help="echo every serial line")
 
@@ -1664,6 +1740,11 @@ def parser(dirs):
     p.add_argument("secs", type=float)
     p.add_argument("--send", help="a command line to send first")
     p.add_argument("--grep", help="only lines containing this")
+    p = verb("log", help="the OS log (the shell's `log`)")
+    p.add_argument("-n", type=int, default=200, help="its last lines")
+    p.add_argument("-f", "--follow", action="store_true", help="and what it says from now on")
+    p = verb("pair", help="by the cable: ask the console to let this PC in over the network")
+    p.add_argument("--host", help="its address there, where `NAME.local` does not resolve")
     p = verb("soak", help="the soak: booted, then ROUNDS of every runtime, the "
                           "Editor, a beam and Wi-Fi, every heap's room held to "
                           "its after-boot reading (tests/glass/test_soak.py)")
@@ -1704,6 +1785,9 @@ def main(argv=None):
         if a.verb is None:
             raise BoardError("which verb? `tools/board.py %s -h` lists them"
                              % a.board)
+        if a.net:
+            board_net.permit(a.board, a.verb, asked=a.asked, in_use=a.in_use)
+            a.port, a.force = board_net.PREFIX + a.board, True
         if a.verb == "port":
             port = stable(a.port or resolve(a.board, dirs)[0])
             held = holders(port)
@@ -1720,13 +1804,15 @@ def main(argv=None):
                 return run_verb(a, dirs)
         except board_session.BoardSessionHeld as exc:
             raise BoardError(str(exc)) from None
-    except BoardError as exc:
+    except (BoardError, board_net.NetRefused) as exc:
         print(exc, file=sys.stderr)
         return 2
 
 
 def run_verb(a, dirs):
     """One verb on `a.board`, inside the board's session."""
+    if a.net and a.verb in ("sh", "log", "reboot"):
+        return net_verb(a)
     if a.verb == "push":
         port = a.port or resolve(a.board, dirs)[0]
         if not a.force:

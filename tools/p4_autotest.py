@@ -407,6 +407,12 @@ class P4Board:
             self.ser = ser
             self._init_reader(chunk or decl["chunk"])
             return
+        if port and port.startswith("net:"):
+            # a paired console over the network, for the verb board.py allowed
+            import board_net
+            self.ser = board_net.Line(port[len("net:"):])
+            self._init_reader(chunk or decl["chunk"])
+            return
         if self.expect_board:
             sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
             import board_session
