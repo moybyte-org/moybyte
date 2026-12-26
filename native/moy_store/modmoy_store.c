@@ -1281,6 +1281,36 @@ static mp_obj_t mod_journal_walk(size_t n_args, const mp_obj_t *a) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_journal_walk_obj, 4, 4, mod_journal_walk);
 
+static void look_text(void *ctx, const char *file, const char *text, size_t n) {
+    mp_obj_dict_store(*(mp_obj_t *)ctx, mp_obj_new_str(file, strlen(file)),
+                      mp_obj_new_str(text, n));
+}
+
+// journal_look(cart, redo, files | None, at | None): None, or what walk says of
+// the step and {file: its text}.
+static mp_obj_t mod_journal_look(size_t n_args, const mp_obj_t *a) {
+    const char *cart = path_arg(a[0]);
+    int redo = mp_obj_is_true(a[1]);
+    size_t nf;
+    const char *const *files = file_list(a[2], &nf);
+    int64_t at = a[3] == mp_const_none ? -1 : mp_obj_get_int(a[3]);
+    mp_obj_t got[2] = { mp_const_none, mp_obj_new_dict(0) };
+    moy_buf_t b = { NULL, 0 };
+    int rc = 0;
+    GUARD_BEGIN
+    rc = moy_journal_look(cart, redo, files, nf, at, look_text, &got[1], &b);
+    GUARD_END
+    if (rc < 0) {
+        raise_rc(-rc);
+    }
+    if (rc == 0) {
+        return mp_const_none;
+    }
+    got[0] = take(&b, 1);
+    return mp_obj_new_tuple(2, got);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_journal_look_obj, 4, 4, mod_journal_look);
+
 static mp_obj_t mod_journal_can(size_t n_args, const mp_obj_t *a) {
     const char *cart = path_arg(a[0]);
     size_t nf;
@@ -2239,6 +2269,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_journal_sound), MP_ROM_PTR(&mod_journal_sound_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_append), MP_ROM_PTR(&mod_journal_append_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_walk), MP_ROM_PTR(&mod_journal_walk_obj) },
+    { MP_ROM_QSTR(MP_QSTR_journal_look), MP_ROM_PTR(&mod_journal_look_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_can), MP_ROM_PTR(&mod_journal_can_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_compact), MP_ROM_PTR(&mod_journal_compact_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_list), MP_ROM_PTR(&mod_journal_list_obj) },

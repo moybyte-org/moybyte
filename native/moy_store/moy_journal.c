@@ -865,8 +865,9 @@ static int put_move(jr_t *j, move_t *m) {
     }
 }
 
-// {"files": [...], "gone": [...], "note": ..., "marked": ...}: what a step moved.
-static int say_moves(const move_t *m, size_t n, const jent_t *note, int mark,
+// {"files": [...], "gone": [...], "note": ..., "marked": ...}: what a step moved;
+// "at" too where only looked at (0 or more).
+static int say_moves(const move_t *m, size_t n, const jent_t *note, int mark, int64_t at,
                      moy_buf_t *out) {
     moy_sb_t b = moy_sb_grown(&STORE_MEM);
     for (int gone = 0; gone < 2; gone++) {
@@ -888,6 +889,11 @@ static int say_moves(const move_t *m, size_t n, const jent_t *note, int mark,
         sb_canon(&b, note->note, note->note_e);
     } else {
         moy_sb_str(&b, "null");
+    }
+    if (at >= 0) {
+        char num[24];
+        moy_sb_str(&b, ", \"at\": ");
+        moy_sb_str(&b, i64(at, num));
     }
     moy_sb_str(&b, mark ? ", \"marked\": true}" : ", \"marked\": false}");
     int rc = b.failed ? MOY_ENOMEM : 0;
@@ -973,8 +979,38 @@ static void stand_all(jr_t *j, const char *const *files, size_t nfiles, int64_t 
     }
 }
 
-int moy_journal_walk(const char *cart, int how, const char *const *files, size_t nfiles,
-                     int64_t at, moy_buf_t *out) {
+// Whether the step is told whole by its files' texts and the step `at` that
+// leaves them so: no recording, no file but `files`, no graduation to put back.
+static int plain(jr_t *j, const move_t *m, size_t n, const char *const *files,
+                 size_t nfiles, int64_t at) {
+    for (size_t i = 0; i < n; i++) {
+        const jent_t *to = m[i].to;
+        if (to->kind != K_SNAP || (m[i].from != NULL && m[i].from->kind == K_HELD)
+            || !in_files(to->file, to->file_n, files, nfiles)
+            || (to->has_grad && (to->grad != 0) != graduated(j))) {
+            return 0;
+        }
+    }
+    const jent_t *prev, *next;
+    for (size_t i = 0; i < j->nc; i++) {
+        cur_t c = j->c[i];
+        if (!in_files(c.file, c.file_n, files, nfiles)) {
+            continue;
+        }
+        const jent_t *want = at_cursor(j, &c, &prev, &next);
+        for (size_t k = 0; k < n; k++) {
+            want = m[k].c == &j->c[i] ? m[k].to : want;
+        }
+        stand_at(j, &c, at);
+        if (at_cursor(j, &c, &prev, &next) != want) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int go(const char *cart, int how, const char *const *files, size_t nfiles,
+              int64_t at, moy_jtext_fn look, void *ctx, moy_buf_t *out) {
     jr_t j;
     int rc = jr_open(&j, cart);
     if (rc == 0) {
@@ -983,14 +1019,14 @@ int moy_journal_walk(const char *cart, int how, const char *const *files, size_t
     if (rc == 0 && j.n) {
         rc = load_cursors(&j);
     }
-    int redo = how == MOY_JOURNAL_REDO, go = how == MOY_JOURNAL_GO;
+    int redo = how == MOY_JOURNAL_REDO, put = how == MOY_JOURNAL_GO;
     move_t *m = rc == 0 && j.nc ? moy_arena_alloc(&j.a, j.nc * sizeof(move_t)) : NULL;
     if (m != NULL) {
         memset(m, 0, j.nc * sizeof(move_t));
         stand_all(&j, files, nfiles, at, m);
     }
-    int64_t step = m != NULL && !go ? walk_step(&j, redo, files, nfiles) : 0;
-    if (rc != 0 || j.nc == 0 || (m != NULL && step == 0 && !go)) {
+    int64_t step = m != NULL && !put ? walk_step(&j, redo, files, nfiles) : 0;
+    if (rc != 0 || j.nc == 0 || (m != NULL && step == 0 && !put)) {
         moy_arena_free(&j.a);
         return rc ? -rc : 0;
     }
@@ -1007,7 +1043,7 @@ int moy_journal_walk(const char *cart, int how, const char *const *files, size_t
         const jent_t *was = m[i].from, *now = at_cursor(&j, &j.c[i], &prev, &next);
         const jent_t *to = step ? step_target(&j, &j.c[i], redo, step) : NULL;
         if (to == NULL) {
-            if (now == NULL || (now == was && !(go && in_files(now->file, now->file_n,
+            if (now == NULL || (now == was && !(put && in_files(now->file, now->file_n,
                                                                files, nfiles)))) {
                 continue;
             }
@@ -1030,6 +1066,15 @@ int moy_journal_walk(const char *cart, int how, const char *const *files, size_t
             note = &j.e[k];
         }
     }
+    if (look != NULL) {
+        int64_t to = redo ? step : step - 1;
+        ok = ok && rc == 0 && plain(&j, m, n, files, nfiles, to);
+        for (size_t i = 0; i < n && ok; i++) {
+            look(ctx, m[i].to->file, m[i].b.p, m[i].b.n);
+        }
+        rc = ok ? say_moves(m, n, note, 0, to, out) : rc;
+        goto out;
+    }
     int mark = n > 1u;
     if (mark && ok && rc == 0) {
         rc = put_mark(&j, NULL, n, m, -1, 0);
@@ -1047,16 +1092,28 @@ int moy_journal_walk(const char *cart, int how, const char *const *files, size_t
                                         // next press takes the same step whole
     }
     if (ok && rc == 0) {
-        rc = say_moves(m, n, note, mark, out);
+        rc = say_moves(m, n, note, mark, -1, out);
     }
     if (held && rc == 0) {
         share(&j);
     }
+out:
     for (size_t i = 0; i < n; i++) {
         moy_buf_free(&m[i].b);
     }
     moy_arena_free(&j.a);
     return rc ? -rc : ok;
+}
+
+int moy_journal_walk(const char *cart, int how, const char *const *files, size_t nfiles,
+                     int64_t at, moy_buf_t *out) {
+    return go(cart, how, files, nfiles, at, NULL, NULL, out);
+}
+
+int moy_journal_look(const char *cart, int redo, const char *const *files, size_t nfiles,
+                     int64_t at, moy_jtext_fn fn, void *ctx, moy_buf_t *out) {
+    return go(cart, redo ? MOY_JOURNAL_REDO : MOY_JOURNAL_UNDO, files, nfiles, at, fn, ctx,
+              out);
 }
 
 int moy_journal_can(const char *cart, int redo, const char *const *files,
@@ -1272,6 +1329,55 @@ static char *program_of(jr_t *j, const char *t, size_t n) {
     return out;
 }
 
+static uint64_t mix(uint64_t h, const char *s, const char *e) {
+    for (; s < e; s++) {
+        h = (h ^ (uint8_t)*s) * 0x100000001b3ull;
+    }
+    h ^= h >> 32;
+    return h * 0x9e3779b97f4a7c15ull;
+}
+
+// The value `t` (moy_json_canon's text) as a number that does not depend on the
+// order of its objects' members: a board's dict keeps none. 0: nested too deep.
+static uint64_t digest(const char *t, size_t n) {
+    struct {
+        moy_json_iter_t it;
+        uint64_t sum, key;
+    } st[MOY_JSON_DEPTH];
+    uint32_t d = 0;
+    const char *v = t, *e = t + n, *k, *ke;
+    for (;;) {
+        uint64_t h;
+        if (*v == '{' || *v == '[') {
+            if (d == MOY_JSON_DEPTH) {
+                return 0;
+            }
+            moy_json_iter(&st[d].it, v, e);
+            st[d].sum = (uint8_t)*v;
+            d++;
+            h = 0;
+        } else {
+            h = mix(0xcbf29ce484222325ull, v, e);
+        }
+        for (;;) {
+            if (d == 0) {
+                return h | 1u;
+            }
+            if (h != 0) {               // a member of the open one is done
+                uint64_t *sum = &st[d - 1u].sum;
+                *sum = st[d - 1u].it.obj ? *sum + h * (st[d - 1u].key | 1u)
+                       : (*sum ^ h) * 0x9e3779b97f4a7c15ull + 1u;
+            }
+            if (moy_json_next(&st[d - 1u].it, &k, &ke, &v, &e)) {
+                st[d - 1u].key = st[d - 1u].it.obj ? mix(0x84222325cbf29ce4ull, k, ke) : 0;
+                break;
+            }
+            h = st[--d].sum;
+            h = mix(0xcbf29ce484222325ull, (const char *)&h, (const char *)(&h + 1)) | 1u;
+        }
+    }
+}
+
 static int same_state(jr_t *j, const jent_t *e, const state_t *s) {
     if (e->kind != s->kind) {
         return 0;
@@ -1298,7 +1404,8 @@ static int same_state(jr_t *j, const jent_t *e, const state_t *s) {
         same = b.n == s->n && memcmp(b.p, s->data, s->n) == 0;
         if (!same && blocks) {
             const char *x = program_of(j, b.p, b.n), *y = program_of(j, s->data, s->n);
-            same = x != NULL && y != NULL && strcmp(x, y) == 0;
+            uint64_t h = x != NULL && y != NULL ? digest(x, strlen(x)) : 0;
+            same = h != 0 && h == digest(y, strlen(y));
         }
         moy_buf_free(&b);
     }
@@ -1666,7 +1773,7 @@ int moy_journal_recover(const char *cart, moy_buf_t *out) {
             rc = put_move(&j, &m[i]);
         }
         if (rc == 0) {
-            rc = say_moves(m, n, NULL, 1, out);
+            rc = say_moves(m, n, NULL, 1, -1, out);
             did = rc == 0;
         }
         for (size_t i = 0; i < n && rc == 0; i++) {     // an unfinished save's entries go

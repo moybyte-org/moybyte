@@ -833,6 +833,12 @@ static void jr_before(void) {
     }
 }
 
+static size_t seen;
+
+static void look_at(void *ctx, const char *file, const char *text, size_t n) {
+    *(size_t *)ctx += strlen(file) + (n ? (uint8_t)text[n - 1u] : 0u);
+}
+
 static void jr_walk(int redo) {
     moy_buf_t f;
     int rc = moy_journal_walk(JCART, redo, NULL, 0, -1, &f);
@@ -1063,6 +1069,11 @@ static void verify(int had_v1) {
         CHECK(same(&b, v1, n1) || same(&b, v2, n2));
         moy_buf_free(&b);
         for (pass = 0; pass < 2; pass++) {
+            for (int r = 0; r < 2; r++) {
+                if (moy_journal_look("/carts/a.moy", r, NULL, 0, -1, look_at, &seen, &f) == 1) {
+                    moy_buf_free(&f);
+                }
+            }
             int rc = moy_journal_walk("/carts/a.moy", MOY_JOURNAL_UNDO, NULL, 0, -1, &f);
             CHECK(rc == 0 || rc == 1);
             if (rc == 1) {

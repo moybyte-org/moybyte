@@ -7,6 +7,8 @@
 #   journal_sound     a recording saved or taken away, with its entry
 #   journal_undo      take the newest step back
 #   journal_redo      take the next step again
+#   journal_go        the files as a step left them
+#   journal_look      the step undo or redo would take, nothing written
 #   journal_can_both  can undo and can redo, read-only
 #   journal_recover   a save or a walk the power cut, put right
 #   journal_compact   thin the history to the budget
@@ -210,6 +212,19 @@ def journal_go(cart_dir, files, at):
     """`files` as step `at` left them, as `journal_undo`; what lies ahead of
     it stays."""
     return _moved(_native.journal_walk(cart_dir, 2, _files(files), at))
+
+
+def journal_look(cart_dir, redo, files=None, at=None):
+    """The step `journal_undo` or `journal_redo` would take, with nothing
+    written: what they answer, and "at", the step that leaves `files` so
+    (`journal_go` writes it), and "texts", {file: its text}. None also where
+    texts do not tell it whole: a recording moved, or a file but `files`."""
+    got = _native.journal_look(cart_dir, 1 if redo else 0, _files(files), at)
+    if got is None:
+        return None
+    out = _moved(got[0])
+    out["texts"] = got[1]
+    return out
 
 
 def journal_recover(cart_dir):

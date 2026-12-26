@@ -386,6 +386,11 @@ def journal_redo(h, files=None, at=None):
     return moy_journal.journal_redo(p, files, at)
 
 
+def journal_look(h, redo, files=None, at=None):
+    p = path(h)
+    return moy_journal.journal_look(p, redo, files, at)
+
+
 def journal_go(h, files, at):
     p = path(h)
     return moy_journal.journal_go(p, files, at)

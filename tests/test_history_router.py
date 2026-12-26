@@ -228,8 +228,10 @@ def test_can_both_reads_the_journal_again_only_once_a_journal_moved(tmp_path, mo
     assert ws.history._journal_both() == real(ws.cart["h"], ws.history.active_tab_files())
     assert len(reads) == 2
     assert ws.history.undo()
-    assert ws.history._journal_both() == real(ws.cart["h"], ws.history.active_tab_files())
+    got = ws.history._journal_both()                # of a step not written yet
     assert len(reads) == 3
+    ws.history.settle()
+    assert got == real(ws.cart["h"], ws.history.active_tab_files())
 
 
 def test_bar_undo_bits_reports_an_unrecorded_typing_burst(tmp_path):
@@ -439,7 +441,7 @@ def test_a_failing_store_is_reported_and_never_crashes_the_shell(tmp_path,
 
     def _boom(*a, **k):
         raise OSError("card gone")
-    monkeypatch.setattr(history_router.moy_catalogue, "journal_undo", _boom)
+    monkeypatch.setattr(history_router.moy_catalogue, "journal_look", _boom)
     monkeypatch.setattr(history_router.moy_catalogue, "journal_can_undo", _boom)
     monkeypatch.setattr(history_router.moy_catalogue, "journal_can_both", _boom)
     assert ws.history.undo() is False

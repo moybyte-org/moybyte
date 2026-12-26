@@ -523,13 +523,16 @@ def _doc(ws, tab):
     return json.dumps(p.sounds_data() if tab != "music" else ws.music_ui.musicedit.bank.to_dict())
 
 
-@pytest.mark.parametrize("tab,edit", [
+EDITS = [
     ("code", lambda i: lambda ws: (_type(ws), ws.editor.insert(str(i)))),
     ("map", lambda i: _put(1 + i, 5)),
     ("paint", lambda i: _stroke(64 + i, 8)),
     ("blocks", lambda i: _block(("red", "blue")[i % 2])),
     ("scene", lambda i: _place(8 * i)),
-    ("music", lambda i: _pitch(i % 4, 20 + i))])
+    ("music", lambda i: _pitch(i % 4, 20 + i))]
+
+
+@pytest.mark.parametrize("tab,edit", EDITS)
 @pytest.mark.parametrize("seed", (1, 2, 3))
 def test_past_its_budget_undo_goes_on_in_the_journal(tmp_path, tab, edit, seed):
     """Edits with a save now and then, the steps held to a few: Undo goes edit
@@ -568,3 +571,70 @@ def test_every_tab_holds_its_steps_to_a_budget(tmp_path):
     for tab in ("code", "paint", "map", "scene", "blocks", "music", "cards"):
         _show(ws, tab)
         assert 0 < ws.history.active_history().max_cost <= 256 * 1024, tab
+
+
+@pytest.mark.parametrize("tab,edit", EDITS)
+def test_a_step_out_of_the_journal_is_shown_first_and_written_after(tmp_path, tab, edit):
+    """Undo of a saved step answers from RAM: the files keep the newest state
+    until the tab is quiet, and hold what is shown from then on, for a tab left
+    at once too. An edit over it goes on from there."""
+    ws = _open(tmp_path, "blocks", tab)
+    states, files = [_doc(ws, tab)], [_holds(ws)]
+    for i in range(3):
+        edit(i)(ws)
+        _frames(ws)
+        ws.history._seal_active_local()
+        _save(ws)
+        states.append(_doc(ws, tab))
+        files.append(_holds(ws))
+    ws.history.active_history().clear()
+    assert ws.history.undo() and ws.history.undo()
+    assert _doc(ws, tab) == states[1] and _holds(ws) == files[3]
+    assert ws.history.can_both() == (True, True)
+    _idle(ws)
+    assert _doc(ws, tab) == states[1] and _holds(ws) == files[1]
+    assert ws.history.redo()
+    assert _doc(ws, tab) == states[2] and _holds(ws) == files[1]
+    _show(ws, "cards" if tab == "code" else "code")
+    assert _holds(ws) == files[2]
+    _show(ws, tab)
+    assert ws.history.undo() and _doc(ws, tab) == states[1]
+    edit(7)(ws)
+    _frames(ws)
+    ws.history._seal_active_local()
+    now = _doc(ws, tab)
+    _save(ws)
+    assert ws.history.can_both() == (True, False)
+    ws.history.active_history().clear()
+    assert ws.history.undo() and _doc(ws, tab) == states[1]
+    assert ws.history.undo() and _doc(ws, tab) == states[0]
+    assert ws.history.redo() and ws.history.redo() and _doc(ws, tab) == now
+
+
+def test_a_refused_write_of_an_undone_step_waits(tmp_path, monkeypatch):
+    """The store refuses the files of a step taken back: nothing is saved over
+    them, and the next quiet moment writes them."""
+    ws = _open(tmp_path, "blocks", "blocks")
+    files = [_holds(ws)]
+    for i in range(2):
+        _block(("red", "blue")[i])(ws)
+        ws.history._seal_active_local()
+        _save(ws)
+        files.append(_holds(ws))
+    ws.history.active_history().clear()
+    assert ws.history.undo()
+    from runtime import moy_catalogue
+    with monkeypatch.context() as m:
+        def refuse(*a):
+            raise OSError("card gone")
+        m.setattr(moy_catalogue, "journal_go", refuse)
+        _block("green")(ws)
+        _idle(ws)
+        assert _holds(ws) == files[2] and ws.run.project.save_failed
+    now = _doc(ws, "blocks")
+    _idle(ws)
+    assert _doc(ws, "blocks") == now and _holds(ws) not in files
+    ws.history.active_history().clear()
+    assert ws.history.undo()
+    _idle(ws)
+    assert _holds(ws) == files[1]

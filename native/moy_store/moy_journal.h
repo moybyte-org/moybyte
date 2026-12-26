@@ -116,6 +116,13 @@ int moy_journal_sound(const char *cart, const char *file, const void *data, size
 enum { MOY_JOURNAL_UNDO, MOY_JOURNAL_REDO, MOY_JOURNAL_GO };
 int moy_journal_walk(const char *cart, int how, const char *const *files, size_t nfiles,
                      int64_t at, moy_buf_t *out);
+// The undo or redo that walk would take, with no file written: `fn` gets the
+// text of each file it moves, and `out` says "at", the step that leaves `files`
+// so, for a GO to write it. 0 also where the texts do not tell the step whole:
+// a recording or a file but `files` moved, or a graduation taken back.
+typedef void (*moy_jtext_fn)(void *ctx, const char *file, const char *text, size_t n);
+int moy_journal_look(const char *cart, int redo, const char *const *files, size_t nfiles,
+                     int64_t at, moy_jtext_fn fn, void *ctx, moy_buf_t *out);
 // Whether an undo (redo 0) or a redo (redo 1) would restore something: 1 or 0.
 // redo 2 asks both of one read: bit 0 an undo, bit 1 a redo.
 // With `at` 0 or more the files are taken to stand where step `at` left them:

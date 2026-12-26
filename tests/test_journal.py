@@ -682,3 +682,41 @@ def test_a_walk_goes_from_the_step_the_document_was_undone_to(tmp_path):
     assert sorted(j.journal_go(path, ("m.txt", "n.txt"), steps[3])["files"]) == ["m.txt", "n.txt"]
     assert j.journal_can_both(path) == (True, True) and len(mc.journal_list(path)) == n
     assert j.journal_redo(path) and _reads(path, "m.txt", "n.txt") == ["4", "4"]
+
+
+def test_a_look_tells_the_step_and_writes_nothing(tmp_path):
+    """`journal_look` answers what undo or redo would leave, and the step a `go`
+    writes it by; a look goes on from the last one. A file but those asked for,
+    or a recording, is not told."""
+    from runtime import moy_journal as j
+    mc, path = _cart(tmp_path)
+    for i in range(4):
+        _save(path, {"m.txt": str(i), "n.txt": str(i)})
+    both = ("m.txt", "n.txt")
+    one = j.journal_look(path, False, both)
+    assert one["texts"] == {"m.txt": "2", "n.txt": "2"} and not one["marked"]
+    two = j.journal_look(path, False, both, one["at"])
+    assert two["texts"] == {"m.txt": "1", "n.txt": "1"}
+    assert j.journal_look(path, True, both, two["at"])["texts"] == one["texts"]
+    assert _reads(path, *both) == ["3", "3"]
+    assert j.journal_look(path, False, ("m.txt",)) is None
+    assert j.journal_go(path, both, two["at"]) and _reads(path, *both) == ["1", "1"]
+    assert j.journal_redo(path) and _reads(path, *both) == ["2", "2"]
+    assert j.journal_undo(path) and j.journal_undo(path)
+    assert j.journal_look(path, False, both) is None
+
+
+def test_a_program_with_its_keys_in_another_order_is_the_same(tmp_path):
+    """A board's dict keeps no order, so one program is written in several."""
+    from runtime import moy_journal as j
+    _, path = _cart(tmp_path)
+    a = {"b": [{"t": "x", "p": {"n": 1, "m": [1, 2]}}, {"t": "y"}], "v": 3, "was": "q"}
+    c = {"v": 3, "b": [{"p": {"m": [1, 2], "n": 1}, "t": "x"}, {"t": "y"}], "was": "r"}
+    d = {"v": 3, "b": [{"p": {"m": [2, 1], "n": 1}, "t": "x"}, {"t": "y"}]}
+    e = {"v": 3, "b": [{"t": "y"}, {"p": {"m": [1, 2], "n": 1}, "t": "x"}]}
+    assert j.journal_append(path, "blocks.json", json.dumps(a))
+    n = len(j.journal_list(path))
+    assert not j.journal_append(path, "blocks.json", json.dumps(c))
+    assert len(j.journal_list(path)) == n
+    for other in (d, e, a):
+        assert j.journal_append(path, "blocks.json", json.dumps(other))

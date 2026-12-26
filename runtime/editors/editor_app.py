@@ -1337,7 +1337,9 @@ class EditorApp:
     def flush_pending(self):
         """Pay every commit `commit_later` owes, oldest first. Idempotent and
         cheap when nothing is owed, which is every frame but the one after a
-        tab switch. Named for the DEFER diag line, which prints it by name."""
+        tab switch. Named for the DEFER diag line, which prints it by name.
+        What an undo took back in RAM is written with them."""
+        self.ws.history.settle()
         wrote = False
         while self._pending:
             if self.save_tab(self._pending.pop(0)):
@@ -1397,6 +1399,8 @@ class EditorApp:
             return False             # a shipped app looked inside writes nothing
         if self._tab_is_clean(tab):
             return False             # nothing changed -> nothing to persist
+        if not ws.history.settle():
+            return False             # the store refused what it goes on from
         if tab == "code":
             # force: this verb IS the hard-exit path (#154). A kid who goes home or
             # switches tab mid-line keeps the line even though it does not parse

@@ -48,6 +48,7 @@ _PU32 = c.POINTER(c.c_uint32)
 _PS = c.POINTER(c.c_size_t)
 _PV = c.POINTER(c.c_void_p)
 _JENT = c.CFUNCTYPE(c.c_int, c.c_void_p, c.c_uint32, c.c_void_p, c.c_size_t)
+_JTEXT = c.CFUNCTYPE(None, c.c_void_p, c.c_char_p, c.c_void_p, c.c_size_t)
 
 
 _CATFN = c.CFUNCTYPE(c.c_int, c.c_void_p, c.POINTER(_Entry))
@@ -108,6 +109,8 @@ _SIGS = (
     ("moy_journal_append", [_P, _P, _P, _S, c.c_int, c.POINTER(_Step)], c.c_int),
     ("moy_journal_sound", [_P, _P, _P, _S, c.POINTER(_Step)], c.c_int),
     ("moy_journal_walk", [_P, c.c_int, c.POINTER(_P), _S, c.c_int64, _PB], c.c_int),
+    ("moy_journal_look", [_P, c.c_int, c.POINTER(_P), _S, c.c_int64, _JTEXT,
+                          c.c_void_p, _PB], c.c_int),
     ("moy_journal_can", [_P, c.c_int, c.POINTER(_P), _S, c.c_int64], c.c_int),
     ("moy_journal_compact", [_P], c.c_int),
     ("moy_journal_list", [_P, _P, _JENT, c.c_void_p], c.c_int),
@@ -750,6 +753,18 @@ def binding():
         return _moved(lib, lib.moy_journal_walk(_path(cart), how, arr, n,
                                                 -1 if at is None else int(at),
                                                 c.byref(buf)), buf)
+
+    def journal_look(cart, redo, files, at):
+        lib, buf = _lib(), _Buf()
+        arr, n = _names(files)
+        texts = {}
+
+        def text(_ctx, file, t, size):
+            texts[file.decode()] = c.string_at(t, size).decode("utf-8")
+        said = _moved(lib, lib.moy_journal_look(_path(cart), 1 if redo else 0, arr, n,
+                                                 -1 if at is None else int(at),
+                                                 _JTEXT(text), None, c.byref(buf)), buf)
+        return None if said is None else (said, texts)
 
     def journal_can(cart, redo, files, at):
         arr, n = _names(files)

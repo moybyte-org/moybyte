@@ -435,8 +435,8 @@ class BlockEditor(OpHistoryMixin):
         return r is not None and r.kind == "insert"
 
     # -- in-session undo/redo (#93) ------------------------------------------
-    # Every mutating edit snapshots the WHOLE program (a tiny tree) onto a bounded
-    # stack BEFORE it changes anything, so undo restores the prior program verbatim.
+    # Every mutating edit keeps the whole program's text from before it, one text
+    # between two neighbours (`sealed`), so undo restores the prior program verbatim.
     # In-session only: the stack lives on this editor instance and is dropped when a
     # different cart opens (BlockEditorUI rebuilds the editor). It never crosses a
     # graduation -- that is the durable journal's job (spec Section 7).

@@ -131,6 +131,8 @@ class _Step:
             return None
 
     def __enter__(self):
+        if self.depth == 0 and not self.p.ws.history.settle():
+            raise OSError("the undone step is not written yet")
         self.depth += 1
         return self
 

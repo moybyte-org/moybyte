@@ -283,6 +283,7 @@ def test_save_persists_and_journal_undo_reaches_live_workspace(tmp_path):
     # The durable journal walk restores the file AND the open workspace's live
     # Scenes (the reload_files rebuild), so the next run spawns 3 again.
     assert ws.history._journal_walk(redo=False)
+    ws.history.settle()
     assert len(json.loads(live.read_text())) == 3
     assert len(ws.run.project.scenes.scene("main")) == 3
     # The rebuilt scene TAB reopens on the restored rows.
