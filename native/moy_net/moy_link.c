@@ -71,6 +71,7 @@ static TaskHandle_t s_task;
 static int (*s_peek)(const uint8_t *, size_t, struct moy_radio_rt *);
 static volatile bool s_busy;            // the task holds a frame between next and sent
 static bool s_rt_off;                   // moy_link_realtime(false)
+static volatile uint32_t s_rt_at;       // the last real-time packet put, ms | 1; 0: none
 
 static uint32_t now_ms(void) {
     return (uint32_t)moy_now_ms();
@@ -175,6 +176,11 @@ void moy_link_peek(int (*peek)(const uint8_t *p, size_t n, struct moy_radio_rt *
 
 void moy_link_realtime(bool on) {
     s_rt_off = !on;
+}
+
+bool moy_link_match(void) {
+    uint32_t at = s_rt_at;
+    return at != 0 && s_up && (uint32_t)(moy_now_us() / 1000) - at < MOY_LINK_MATCH_MS;
 }
 
 void moy_link_lanes(moy_link_lanes_t *out) {
@@ -415,6 +421,9 @@ int moy_link_send(const uint8_t mac[6], const uint8_t *data, size_t len) {
                : real ? moy_radio_put_rt(&s_lb->lanes, mac, data, len, &rt)
                       : moy_radio_put(&s_lb->lanes, mac, data, len);
     portEXIT_CRITICAL(&s_latch);
+    if (real) {
+        s_rt_at = (uint32_t)(moy_now_us() / 1000) | 1u;
+    }
     if (!took) {
         return s_up ? ESP_ERR_ESPNOW_NO_MEM : ESP_ERR_ESPNOW_NOT_INIT;
     }

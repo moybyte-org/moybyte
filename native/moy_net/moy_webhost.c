@@ -331,7 +331,8 @@ typedef struct {
     // THE PASSES: `run` is held by whoever runs one (the task, or the VM's
     // own poll where no task runs) and by the VM's control calls; `mu` by
     // the hand-off to the VM alone, never across a socket or the store.
-    moy_mutex_t run, mu;
+    moy_turn_t run;                 // a pass, or a control call between two
+    moy_mutex_t mu;
     uint8_t want_task;              // the passes are the task's (moy_web_task)
     uint8_t tasked;                 // ...and it runs
     uint8_t ask;                    // a control call waits for `run`: the pass ends its request
@@ -400,7 +401,7 @@ static int ensure(void) {
     for (int i = 0; i < WAITING; i++) {
         w->wait[i].fd = -1;
     }
-    moy_mutex_init(&w->run, true);
+    moy_turn_init(&w->run);
     moy_mutex_init(&w->mu, false);
     W = w;
     return 1;
@@ -495,12 +496,12 @@ static char *park_end(size_t *n) {
 // between passes, never inside one.
 static void hold(void) {
     __atomic_store_n(&W->ask, 1, __ATOMIC_RELEASE);
-    moy_mutex_lock(&W->run);
+    moy_turn_take(&W->run);
     __atomic_store_n(&W->ask, 0, __ATOMIC_RELEASE);
 }
 
 static void unhold(void) {
-    moy_mutex_unlock(&W->run);
+    moy_turn_give(&W->run);
 }
 
 static void task_spawn(void);
@@ -871,7 +872,45 @@ static size_t sealed_len(size_t n) {
     return n + (recs + 1u) * (MOY_SEAL_HEAD + MOY_SEAL_TAG);
 }
 
+// A MATCH GOES FIRST. The server's task has the other core, and on a board
+// whose flash and PSRAM share a bus with both, a pull read, coded and sealed
+// flat out slows every pixel the game draws. While a match is played over
+// the link (moy_link.h) the task rests PACE_REST times what it worked, after
+// each PACE_WORK_US of it. Never with the store's lock held: a rest there
+// would be the VM's too.
+#if defined(MOY_ON_BOARD)
+bool moy_link_match(void);
+int moy_store_lock_depth(void);
+#pragma weak moy_link_match
+#pragma weak moy_store_lock_depth
+#define PACE_WORK_US 3000
+#define PACE_REST 3
+static void pace(void) {
+    static int64_t from;
+    if (!W->tasked || moy_link_match == NULL || !moy_link_match()) {
+        from = 0;
+        return;
+    }
+    int64_t now = moy_now_us(), worked = now - from;
+    if (from != 0 && worked < PACE_WORK_US) {
+        return;
+    }
+    if (moy_store_lock_depth != NULL && moy_store_lock_depth() > 0) {
+        return;
+    }
+    if (from != 0) {
+        worked = worked < 20000 ? worked : 20000;       // a wait on the network is no work
+        moy_net_sleep_ms((uint32_t)(worked * PACE_REST / 1000));
+    }
+    from = moy_now_us();
+}
+#else
+static void pace(void) {
+}
+#endif
+
 static void body(out_t *o, const char *p, size_t n) {
+    pace();
     if (!o->chunked) {
         raw(o, p, n);
         return;
@@ -3280,17 +3319,17 @@ static void task_body(void) {
         while (__atomic_load_n(&W->ask, __ATOMIC_ACQUIRE)) {
             moy_net_sleep_ms(1);    // a control call goes first
         }
-        moy_mutex_lock(&W->run);
+        moy_turn_take(&W->run);
         if (!W->want_task || (W->lfd < 0 && !W->closing)) {
             W->tasked = 0;
-            moy_mutex_unlock(&W->run);
+            moy_turn_give(&W->run);
             return;
         }
         pass(WAITING);
         fd_set rd;
         uint32_t ms;
         int top = task_wait_set(&rd, &ms);
-        moy_mutex_unlock(&W->run);
+        moy_turn_give(&W->run);
         // A descriptor a control call closes meanwhile ends the wait early
         // (or answers EBADF): the next pass looks again under `run`.
         struct timeval tv = {0, (long)ms * 1000L};
@@ -3365,9 +3404,9 @@ int moy_web_poll(void) {
         moy_mutex_unlock(&W->mu);
         return waits;               // the task's passes: the VM's part is the take
     }
-    moy_mutex_lock(&W->run);
+    moy_turn_take(&W->run);
     int did = pass(MOY_WEB_POLL_MAX);
-    moy_mutex_unlock(&W->run);
+    moy_turn_give(&W->run);
     return did;
 }
 
@@ -3444,9 +3483,9 @@ void moy_web_answer(const void *resp, size_t n) {
     moy_mutex_unlock(&W->mu);
     moy_net_free(a);                // nothing waits for it, or no memory: the park's 503
     if (!__atomic_load_n(&W->want_task, __ATOMIC_ACQUIRE)) {
-        moy_mutex_lock(&W->run);
+        moy_turn_take(&W->run);
         deliver();
-        moy_mutex_unlock(&W->run);
+        moy_turn_give(&W->run);
     }
 }
 

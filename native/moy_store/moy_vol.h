@@ -137,8 +137,9 @@ void moy_vol_unwind(void);                      // close every file still open
 //     one a task can reach, moy_vol_fat_lockable), and KVfs's around each
 //     littlefs call (moy_kvfs.c), so the VM's Python waits for a program's op
 //     at a library call's edge and never inside one;
-//   * on the T-Deck the panel's kick takes it, so no frame starts while a
-//     task holds the card's bus (modmoy_lcd.c); the boot animation's bands
+//   * where the card shares the panel's bus, the panel's kick takes it while
+//     an op holds that bus, so no frame starts then (modmoy_lcd.c); an op on
+//     the internal flash holds the lock alone, and no frame waits for it; the boot animation's bands
 //     take the bus's turn instead, which each card transfer takes, so a
 //     store op that holds the lock does not hold them off between transfers.
 //
@@ -320,6 +321,7 @@ void moy_kvol_state(int *mounted, int *err, uint32_t *blocks, uint32_t *bsize);
 // esp_partition_t), or with no `buf` one erase, from any task (moy_kvfs.c, A
 // WRITE NEEDS AN INTERNAL STACK): 0 or -errno.
 int moy_kvfs_raw(const void *part, uint32_t at, const void *buf, uint32_t n);
+void moy_kvfs_raw_gap_end(void);     // the feeder's gate a file's writes kept, given back
 
 #ifdef MICROPY_INCLUDED_PY_OBJ_H
 // The littlefs a mounted internal volume object holds (moy_kvfs.c), or NULL.

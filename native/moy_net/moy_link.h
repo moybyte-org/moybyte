@@ -147,6 +147,11 @@ void moy_link_peek(int (*peek)(const uint8_t *p, size_t n, struct moy_radio_rt *
 // (tools/match_bench.py): off, every frame takes the reliable lane and no
 // poll is answered.
 void moy_link_realtime(bool on);
+// Whether a match is played over the link: it sent its input within
+// MOY_LINK_MATCH_MS. Work beside it that can wait takes rests meanwhile (the
+// page's requests, moy_webhost.c's pace, and its flash writes, moy_kvfs.c).
+#define MOY_LINK_MATCH_MS 1000u
+bool moy_link_match(void);
 // The lanes' counts since the link's start (zero while it is down):
 // real-time frames put, sent, replaced unsent, sent as a
 // poll's reply, resent while they want, refused by the radio; reliable
