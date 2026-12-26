@@ -1618,6 +1618,30 @@ static bool mem_post(void (*fn)(void *arg), void *arg) {
     return moy_vmq_hop(0u, fn, arg, NULL) == MOY_VMQ_OK;
 }
 
+// What stands around first light, out of the task copied from mp_task: a
+// console's start watched to its first frame, and an armed `moy_kernel.test`.
+static void moy_start_watched(int test) {
+    #ifdef MOY_KERNEL_PANEL
+    if (s_mode != MOY_BOOT_REPL) {
+        moy_kernel_watch_start();
+    }
+    #endif
+    if (test == MOY_TEST_WAKE) {
+        xTaskNotifyGive(xTaskGetCurrentTaskHandle());   // as a host's byte on the console does
+    }
+}
+
+static void moy_start_provoked(int test) {
+    if (test == MOY_TEST_TURN && moy_lcd_card_gate != NULL) {
+        moy_lcd_card_gate(1);                           // as a card that takes its time does
+        vTaskDelay(pdMS_TO_TICKS(3000));
+        moy_lcd_card_gate(0);
+    }
+    while (test == MOY_TEST_HANG) {
+        vTaskDelay(1000);                               // to the start's watchdog
+    }
+}
+
 static void moy_vm_task(void *pvParameter) {
     volatile uint32_t sp = (uint32_t)esp_cpu_get_sp();
     // MOY: this task is the one that drops the ledger's caches (moy_mem.h),
@@ -1671,24 +1695,10 @@ static void moy_vm_task(void *pvParameter) {
         printf("mp_task_heap allocation failed!\n");
         moy_kernel_recovery(MOY_WHY_HEAP);
     }
-    #ifdef MOY_KERNEL_PANEL
-    if (s_mode != MOY_BOOT_REPL) {
-        moy_kernel_watch_start();
-    }
-    #endif
-    if (d.test == MOY_TEST_WAKE) {
-        xTaskNotifyGive(xTaskGetCurrentTaskHandle());   // as a host's byte on the console does
-    }
+    moy_start_watched(d.test);
     // MOY: the glass lit with the logo before any VM.
     moy_kernel_first_light();
-    if (d.test == MOY_TEST_TURN && moy_lcd_card_gate != NULL) {
-        moy_lcd_card_gate(1);                           // as a card that takes its time does
-        vTaskDelay(pdMS_TO_TICKS(3000));
-        moy_lcd_card_gate(0);
-    }
-    while (d.test == MOY_TEST_HANG) {
-        vTaskDelay(1000);                               // to the start's watchdog
-    }
+    moy_start_provoked(d.test);
     // MOY: the speaker's memory, before the first VM's.
     moy_kernel_speaker();
     // MOY: and the compiled tier's.
