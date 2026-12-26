@@ -129,7 +129,7 @@ def test_a_new_make_on_the_kids_desk_is_an_empty_game_in_junior(tmp_path):
     assert ws.cart["title"] == "New Game" and ws.carts.is_own(ws.cart)
     assert ws.editor_app.junior_for(), "it opens in Editor Junior"
     tree = moy_carts.load_blocks(ws.cart)
-    assert tree.pop("made") and tree == blocks.level_program(160, 120)
+    assert tree.pop("made") and tree.pop("was") and tree == blocks.level_program(160, 120)
     assert moy_carts.junior_of(ws.cart["path"]) == {"hero": "hero", "screens": 3}, "no challenges"
     j = ws.editor_desk.junior_view()
     assert j.mapview().count() == 1 and j.mapview().scene(0).rows == []
@@ -232,7 +232,7 @@ def test_an_empty_junior_game_made_before_gets_the_blocks_that_show_it(tmp_path)
     for _ in range(6):
         drv.frame(DT)
     tree = moy_carts.load_blocks(ws.cart)
-    assert tree.pop("made") and tree == blocks.level_program(320, 240)
+    assert tree.pop("made") and tree.pop("was") and tree == blocks.level_program(320, 240)
     assert ws.editor_desk.junior_view().mapview().count() == 1
     assert ws.run.player.cart_error is None and "level_x" in ws.run.player.ns
 

@@ -586,6 +586,15 @@ def test_skip_build_flashes_and_no_flash_only_runs_the_suite(bench):
     assert [c for c, _e in steps.cmds if "pytest" in c]
 
 
+def test_a_board_not_flashed_restarts_once_its_light_is_down(bench):
+    """What a script left on it goes, and the settings page the light loaded:
+    the suite's start probe measures the heap of a console at rest."""
+    steps = FakeSteps()
+    run_pass(bench, steps, "tdeck", "--no-flash")
+    verbs = [c[3] for c, _e in steps.cmds if c[1:2] == [board_pass.BOARD_PY]]
+    assert verbs[:3] == ["desk", "py", "reboot"], verbs
+
+
 def test_build_only_builds_every_board_the_zero_too_and_touches_no_port(bench, monkeypatch):
     monkeypatch.setattr(board, "resolve", lambda n, dirs: pytest.fail("resolved a port"))
     steps = FakeSteps()
