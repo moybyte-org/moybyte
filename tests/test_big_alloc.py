@@ -16,8 +16,9 @@ its pause card opened and closed, the Editor opened on a cart and walked
 through its tabs, a save of its sprites and map, Paint opened, a compiled
 page inflated and a picture drawn from its indices.
 
-WHAT IT PINS. No path makes one but the kinds `_allowed` names, each with
-its reason. A failure names the path and what it made, by type and size.
+WHAT IT PINS. No path makes one. A failure names the path and what it made,
+by type and size. And a page's drawing context, itself such a block, is given
+back with its page: fifty visits leave as many as two.
 """
 
 import shutil
@@ -28,6 +29,7 @@ from test_frame_alloc import ROOT, _run
 
 DRIVER = r'''
 import moy_mem
+import uctypes
 
 
 def _steps(loop, n):
@@ -50,7 +52,7 @@ def _counted(loop, out, name, path):
 def bigs(loop):
     import ui_draw
     ws = loop.ws
-    out = {"ui_size": ui_draw.UI_SIZE}
+    out = {}
     _steps(loop, 30)
 
     _counted(loop, out, "home", lambda: _steps(loop, 30))
@@ -142,6 +144,33 @@ def bigs(loop):
         moy_mem.free(pix)
     _counted(loop, out, "picture", picture)
 
+    # A page's drawing context goes with its page: Files has a new one each time.
+    line = moy_mem.buf(ui_draw.UI_SIZE)
+    whole = [n for at, n in moy_mem.bufs() if at == uctypes.addressof(line)][0]
+    moy_mem.free(line)
+
+    def contexts():
+        gc.collect()
+        gc.collect()
+        return sum(1 for _at, n in moy_mem.bufs() if n == whole)
+
+    def visit():
+        ws.spine.open_app(ws.app("files"))
+        _steps(loop, 6)
+        shown = ws.wm.top_kind()
+        during = contexts()
+        ws.home.go_home()
+        _steps(loop, 6)
+        return shown, during
+
+    visit()
+    visit()
+    out["ctx_before"] = contexts()
+    out["ctx_page"] = visit()
+    for _ in range(49):
+        visit()
+    out["ctx_after"] = contexts()
+
     print("RESULT " + json.dumps(out))
 '''
 
@@ -149,8 +178,8 @@ PATHS = ("home", "modal", "play", "pause", "editor", "save", "paint", "page", "p
 
 
 def _stage(dest):
-    shutil.copytree(ROOT / "system_carts" / "moybyte.paint.moy",
-                    dest / "carts" / "moybyte.paint.moy")
+    for name in ("moybyte.paint.moy", "moybyte.files.moy"):
+        shutil.copytree(ROOT / "system_carts" / name, dest / "carts" / name)
 
 
 @pytest.fixture(scope="module")
@@ -169,21 +198,15 @@ def test_the_paths_ran(counted):
     assert counted["paint_top"] == "artwork"
 
 
-def _allowed(counted):
-    """The kinds a path may make, each with why: (type name, bytes)."""
-    return {
-        # A page host's verb context (ui_draw.ui_context), the C toolkit's
-        # per-app state: one per host, kept as long as its app, with no
-        # owner that gives it back.
-        ("bytearray", counted["ui_size"]),
-    }
-
-
 @pytest.mark.parametrize("path", PATHS)
 def test_a_path_makes_no_big_byte_buffer_on_the_gc_heap(counted, path):
     _n, kinds = counted[path]
-    allowed = _allowed(counted)
-    made = [k for k in kinds if (k[0], k[1]) not in allowed]
-    assert made == [], (
+    assert kinds == [], (
         "%s made bytes/bytearray/array of MOY_MEM_GC_BIG or more on the gc heap, "
-        "[type, bytes, times]: %s -- make each a moy_mem.buf" % (path, made))
+        "[type, bytes, times]: %s -- make each a moy_mem.buf" % (path, kinds))
+
+
+def test_a_pages_context_is_given_back_with_its_page(counted):
+    shown, during = counted["ctx_page"]
+    assert (shown, during) == ("files", counted["ctx_before"] + 1)
+    assert counted["ctx_after"] == counted["ctx_before"]

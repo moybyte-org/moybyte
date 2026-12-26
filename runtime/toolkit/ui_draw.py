@@ -66,12 +66,13 @@ registered floor.
 MicroPython-safe: tuples/lists/dicts, no f-strings, and no imports from the
 shell/surface graph. Glyph drawing is injected by callers that want it, keeping
 this toolkit a leaf that chrome and every surface can safely import: its
-imports are moy_ui, the C this module is the face of, and its own three
-halves (ui_scroll, ui_host, ui_cover), at its foot.
+imports are moy_ui, the C this module is the face of, moy_mem, and its own
+three halves (ui_scroll, ui_host, ui_cover), at its foot.
 """
 
 from array import array
 
+import moy_mem as _mem
 import moy_ui as _C
 
 _BLACK = 0
@@ -1996,16 +1997,18 @@ def again_take():
 
 
 def ui_context():
-    """A fresh context for one app's verbs."""
-    return bytearray(UI_SIZE)
+    """A fresh context for one app's verbs: a block outside the gc heap
+    (`moy_mem.buf`), which a collection does not scan, given back when the
+    last reference to it goes. The C keeps no pointer it reads a context
+    through past a call."""
+    return _mem.buf(UI_SIZE)
 
 
 def ui_context_reset(ctx):
     """`ctx` made fresh where it lies: its first word is moy_ui_ctx_t's
     magic, and a context without it is reset at its next use
     (moy_ui_api_ctx_in), which gives back what its last frames kept. A host
-    keeps one context for its life: one made again per visit lands wherever
-    the gc heap's free space then starts, and splits it for good."""
+    keeps one context for its life."""
     ctx[0] = ctx[1] = ctx[2] = ctx[3] = 0
 
 

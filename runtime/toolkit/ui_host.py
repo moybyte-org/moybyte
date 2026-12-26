@@ -613,11 +613,8 @@ def kept_host(kept, key, app=None, surface=None):
     `Workstation.kept_hosts`, for the console's life), made at its first
     ask and renewed in place after (`AppHost.renew`) for `app` and
     `surface`: what a surface made again per visit (an Editor part, a
-    popover's page section) takes, so its context stays where its first
-    visit made it. One made per visit lands wherever the gc heap's free
-    space then starts and splits it for good
-    (native/moy_kernel/memory_lifetimes_2026-12.md, section 7). Two
-    surfaces alive at once never share a key."""
+    popover's page section) takes, so a visit makes neither a host nor a
+    context. Two surfaces alive at once never share a key."""
     h = kept.get(key)
     if h is None:
         h = kept[key] = AppHost(app, surface)
