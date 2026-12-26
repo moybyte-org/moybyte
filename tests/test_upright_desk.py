@@ -127,6 +127,43 @@ def test_a_game_stands_over_the_touch_pad_and_near_the_middle_without_one(tmp_pa
     assert _viewport(ws, False) == (80, 320, 2)
 
 
+PAD_GLASS = [(None, None), ((480, 320), 3.5), ((320, 480), 3.5), *UPRIGHT]
+
+
+@pytest.mark.parametrize("title", ["Moy's Jump", "Star Catcher"])
+@pytest.mark.parametrize("size, diag", PAD_GLASS)
+def test_the_pad_lays_out_for_a_halved_game_only_beside_one(tmp_path, size, diag, title):
+    """Room beside a game is not a game at half its size (`WM.halved`): the
+    T-Deck's Junior game alone is halved, pause beside it and A and B in the
+    room under it. Elsewhere pause stands with them: under an upright game,
+    where the stick and A reach the glass's edges, or in the band beside."""
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=size, panel_diagonal_in=diag,
+                                    first_variant="dark", pad=True)
+    drv = host_app.ConsoleDriver(ws)
+    ws.use_inputs([("touch", "touch")])
+    ws.input_used("touch")
+    open_cart(ws, title)
+    for _ in range(5):
+        drv.frame(1 / 30)
+    tp, (ox, oy, s) = ws.tpad, ws.wm.viewport()
+    w, h = size or (320, 240)
+    right, foot = ox + int(ws.run.canvas.w * s), oy + int(ws.run.canvas.h * s)
+    halved = size is None and title == "Moy's Jump"
+    assert ws.wm.halved == halved
+    if size is None and not halved:
+        assert not tp.shows(), "the game fills the glass"
+        return
+    assert tp.shows() and tp.full
+    if halved:
+        assert tp.pause[0] >= right and tp.pause[1] < foot <= tp.b[1]
+    elif h > w:
+        near = 4 * tp._gap
+        assert tp.pause[1] >= foot and tp.b[1] >= foot
+        assert tp.cx - tp.ring <= near and w - (tp.a[0] + tp.a[2]) <= near
+    else:
+        assert min(tp.pause[0], tp.a[0], tp.b[0]) >= right and tp.cx + tp.ring <= ox
+
+
 @pytest.mark.parametrize("size, diag", UPRIGHT)
 def test_a_game_full_screen_on_the_desk_stands_where_console_mode_puts_it(tmp_path, size, diag):
     """Its touch pad under it, and moved with nothing left behind when a pad
