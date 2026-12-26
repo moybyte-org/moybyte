@@ -64,6 +64,12 @@ def _gate_crisp_scale(ws):
     return getattr(ws.sys_canvas, "set_crisp_scale", None) is not None
 
 
+def _gate_pad_top(ws):
+    """TOUCH CONTROLS where a finger plays and the glass leaves a game a
+    border for them; a glass a game fills has no beside."""
+    return ws.tpad.available() and ws.sys_canvas is not ws.run.canvas
+
+
 def _gate_usb_pad(ws):
     """USB GAMEPAD where the USB host's port is the dev channel's
     (`ws.usb_gamepad`, device/wire_input.py); a P4 reads its pads from the
@@ -101,6 +107,10 @@ SETTINGS_TOGGLES = (
     # against a real per-frame CPU cost the async PPA path does not pay.
     ("crisp_pixels", "CRISP PIXELS", False, "set_crisp_pixels",
      _gate_crisp_scale, "crisp"),
+    # TOUCH CONTROLS (runtime/shell/touch_pad.py, ON TOP): the stick beside
+    # the game, or over its picture at full size. None stored is the board's
+    # own (`SettingsToggles.pad_top_default`).
+    ("pad_top", "TOUCH CONTROLS", False, "set_pad_top", _gate_pad_top, "padtop"),
     # SHOW FPS: the in-game FPS chip (default OFF: it costs
     # about 1.6 ms a frame on the T-Deck, #249). It rides the GAME canvas and
     # its composite scale, so on a small-canvas cart (celeste) it draws 2x big

@@ -521,7 +521,10 @@ class WindowPaint:
         ox, oy, scale = FullscreenStackWM.viewport(self)
         src = self._view_src()
         self._play_bezel(sc, ox, oy, scale, src)
-        return pf(cf, view, ws.run.canvas, ox, oy, scale, src)
+        took = pf(cf, view, ws.run.canvas, ox, oy, scale, src)
+        if took:
+            ws.tpad.over(sc)
+        return took
 
     def _window_frame(self, gc, ox, oy, scale, defer, src):
         """The player window's composite of a compiled cart's frame: shown
@@ -578,6 +581,7 @@ class WindowPaint:
         src = self._view_src()
         self._play_bezel(sc, ox, oy, scale, src)
         self._blit_game(sc, gc, ox, oy, scale, src=src)
+        ws.tpad.over(sc)
 
     def play_viewport(self, trim=False):
         """The game rect, (ox, oy, scale), a run the kernel drives in front

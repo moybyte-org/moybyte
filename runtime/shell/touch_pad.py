@@ -48,6 +48,15 @@ the front made (`from_front`) before it routes that frame's press (`_mine`).
 The full-screen S3 tier repaints its bands
 every frame, so there the console keeps the frame while the pad shows.
 
+ON TOP. Settings' Touch controls (`Workstation.pad_top`) says where the stick
+goes on a glass held sideways, for a game that lists buttons and no touch
+(`tops`). Beside: in the band, as large as the band holds. On top: at its
+full size. At rest the knob alone stands in the band, so nothing covers the
+game; under a thumb, anywhere in the glass's left half, the ring comes to it
+and lies over the game as outlines (`over`), drawn after each composite and
+gone with the next one. A, B, pause and the pills stand in the band either
+way.
+
 HOW LARGE. Its least sizes are a finger's, in millimetres of the glass; where
 the room beside or under the game gives each hand more than those take, every
 control, gap and hit area grows by that room's factor (`_grow`), and the
@@ -124,7 +133,7 @@ the layout and the hit rects are kept and rewritten in place on a change.
 from array import array
 
 from moy_input import (C_EDGE, C_PRIMARY, CONTACTS, TPAD_GEO, TPAD_KEPT, tpad_at, tpad_face,
-                       tpad_geo, tpad_hand, tpad_stick)
+                       tpad_geo, tpad_hand, tpad_over, tpad_stick)
 import moy_play as _moy_play
 import ui_draw as _ui
 import layout_base as _lb
@@ -169,6 +178,7 @@ _DIRS = ((D_LEFT, "left"), (D_RIGHT, "right"), (D_UP, "up"), (D_DOWN, "down"))
 # its room and where not, A and B, pause, and the gap around each.
 STICK_MM, STICK_MIN_MM = 20, 9
 BTN_MM = 11
+BAND_MM = 14                    # the least band beside a game: A or B and a gap each side
 PAUSE_MM = 7
 GAP_MM = 1.5
 WAY_MM = 8                      # Junior's two buttons' height
@@ -180,6 +190,7 @@ HAND_MM, HAND_H_MM = 30, 34
 GROW = 1.8
 # The knob's radius, in hundredths of the ring's.
 KNOB = 42
+_DARK, _LIGHT = 0, 7            # the outlines over a game (MOY64 black and cream)
 # Px per mm where the console knows no diagonal: a 7" 1024x600's.
 _PER_MM = 6.7
 # What B and A print, as bytes: a str is encoded at each print.
@@ -233,7 +244,8 @@ class TouchPad:
         self._src = None            # the input source it presses through
         self._handed = False        # the kernel's front has its fingers (`arm_front`)
         self._owe = 0               # buttons lifted before a merge saw them down
-        self._key = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, False]   # the place `place` laid out for
+        self._key = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, False, False]   # the place `place` laid out for
+        self.top = False            # the stick lies over the game under a thumb (`tops`)
         self.full = True            # the stick, A and B show (`buttons`), else pause alone
         self._placed = -9           # frames_drawn when last placed
         self._asked = -9            # frames_drawn when a surface last drew a game (`place`)
@@ -355,8 +367,12 @@ class TouchPad:
         """Whether the kernel's front can take its fingers and draw it: the
         stick, A and B beside a full-screen game, drawn at the glass's
         scale."""
-        return (self.full and self._key[0] == BESIDE
+        return (self.full and self._key[0] == BESIDE and not (self.top and self._thumbed())
                 and getattr(self.ws, "render_scale", 1) == 1)
+
+    def _thumbed(self):
+        """Whether a finger holds the stick."""
+        return self.grab == G_STICK or self._sec[G_STICK] != 0
 
     def holding(self):
         """Whether a finger holds one of its controls."""
@@ -418,6 +434,16 @@ class TouchPad:
         hint = cart.get("input") if cart else None
         return not hint or "buttons" in hint
 
+    def tops(self):
+        """Whether the game up takes its stick on top: Settings says so, and
+        its `input` hint lists buttons and no touch, so a press on the
+        picture is none of its own."""
+        if not self.ws.pad_top or not self.buttons():
+            return False
+        cart = self.ws.cart
+        hint = cart.get("input") if cart else None
+        return bool(hint) and "buttons" in hint and "touch" not in hint
+
     def halves(self):
         """Whether the game up gives half its size up for the pad on a glass
         it would fill: one Editor Junior opens, played by touch (its manifest
@@ -455,9 +481,11 @@ class TouchPad:
         ed = self.ws.built("editor_app") if full and where == BESIDE else None
         self.way = ed.way() if ed is not None else None
         way = self.way is not None
+        top = (full and where == BESIDE and not way and aw > ah and gx > ax
+               and not self.ws.wm.halved and self.tops())
         if (k[0] != where or k[1] != ax or k[2] != ay or k[3] != aw or k[4] != ah
                 or k[5] != gx or k[6] != gy or k[7] != gw or k[8] != gh or k[9] != bg
-                or k[10] != full or k[11] != listed or k[12] != way):
+                or k[10] != full or k[11] != listed or k[12] != way or k[13] != top):
             k[0] = where
             k[1] = ax
             k[2] = ay
@@ -471,6 +499,7 @@ class TouchPad:
             k[10] = full
             k[11] = listed
             k[12] = way
+            k[13] = self.top = top
             self.full = full
             self.bg = bg
             self.let_go()
@@ -518,7 +547,7 @@ class TouchPad:
         i = 0
         for v in (self.fits, self.full, self._gap, z[0], z[1], z[2], z[3], self.cx, self.cy,
                   self.ring, self.knob, a[0], a[1], a[2], b[0], b[1], b[2], p[0], p[1], p[2],
-                  self.pills, self._pill[0][3]):
+                  self.pills, self._pill[0][3], self.top):
             g[i] = v
             i += 1
         for r in self._pill:
@@ -671,7 +700,8 @@ class TouchPad:
         z[1] = ly
         z[2] = lw
         z[3] = lh
-        d = min(int(STICK_MM * pm), lw - 2 * m, lh - 2 * m)
+        top = self.top and not under
+        d = min(int(STICK_MM * pm), (aw // 2 if top else lw) - 2 * m, lh - 2 * m)
         bd = min(int(BTN_MM * pm), rh - 2 * m, rw - 2 * m)
         pd = max(tap, int(PAUSE_MM * pm))
         if alone:
@@ -719,7 +749,7 @@ class TouchPad:
         # at the left's, not in the middle of the room between them
         pair = min(rw, bd * 9 // 4 + 2 * m) if under and not alone else rw
         cx = rx + rw - pair + pair // 2
-        if under:                       # a thumb takes the stick in the glass's left half
+        if under or top:                # a thumb takes the stick in the glass's left half
             z[2] = max(lw, min(aw // 2, aw - pair))
         if alone:
             cy = ry + rh // 2
@@ -1086,9 +1116,12 @@ class TouchPad:
             self._clear(cv, ox, oy, bg)
             cx = self.bx - ox
             cy = self.by - oy
-            self._ground(cv, cx, cy, bg, fill, edge, w)
-            cv.circ(cx + self.kx, cy + self.ky, self.knob,
-                    hot if g == G_STICK or sec[G_STICK] else th["ink_dim"])
+            if not self.top:
+                self._ground(cv, cx, cy, bg, fill, edge, w)
+                cv.circ(cx + self.kx, cy + self.ky, self.knob,
+                        hot if g == G_STICK or sec[G_STICK] else th["ink_dim"])
+            elif not self._thumbed():
+                cv.circ(cx, cy, self.knob, th["ink_dim"])
             # B and A
             self._button(cv, self.b, ox, oy, 0, g == G_B or sec[G_B], bg, fill, edge, ink,
                          hot, w)
@@ -1113,6 +1146,17 @@ class TouchPad:
         bh = s * 2 // 5
         cv.rect(x + s // 2 - bw - bw // 2, y + (s - bh) // 2, bw, bh, ink)
         cv.rect(x + s // 2 + bw // 2, y + (s - bh) // 2, bw, bh, ink)
+
+    def over(self, cv):
+        """The stick under a thumb, on top of the game just composited: the
+        ring and the knob as outlines, light between two dark lines, so they
+        show over any picture. The next composite, or the band's paint, takes
+        them away."""
+        if not self.top or not self.shows() or not self._thumbed():
+            return
+        w = max(2, self._gap // 3)
+        tpad_over(cv._buf, cv._stride, self.bx, self.by, self.kx, self.ky, w, cv._col(_LIGHT),
+                  cv._col(_DARK))
 
     def _pills(self, cv, ox, oy, lit, bg, fill, edge, ink, hot, w):
         """The standing pills, each its word in the theme's face, the ones
@@ -1139,16 +1183,34 @@ class TouchPad:
         if self._wipe:
             self._wipe -= 1
             z = self.zone
-            cv.rect(z[0] - ox, z[1] - oy, z[2], z[3], bg)
+            self._bare(cv, z[0] - ox, z[1] - oy, z[2], z[3], bg)
         at = self._rings
         r = self.ring
         for p in at:
-            if p[0] != self.bx or p[1] != self.by:
-                cv.rect(p[0] - r - ox, p[1] - r - oy, 2 * r + 1, 2 * r + 1, bg)
+            if self.top or p[0] != self.bx or p[1] != self.by:
+                self._bare(cv, p[0] - r - ox, p[1] - r - oy, 2 * r + 1, 2 * r + 1, bg)
         last = at.pop()
         last[0] = self.bx
         last[1] = self.by
         at.insert(0, last)
+
+    def _bare(self, cv, x, y, w, h, bg):
+        """A rect in the ground's colour: on top, what of it lies outside the
+        game, whose own picture covers the rest (a full-screen game: `cv` is
+        the glass)."""
+        if not self.top:
+            cv.rect(x, y, w, h, bg)
+            return
+        k = self._key
+        gx = k[5]
+        y0 = max(y, k[6])
+        y1 = min(y + h, k[6] + k[8])
+        if y < y0:
+            cv.rect(x, y, w, min(y0 - y, h), bg)
+        if y1 < y + h:
+            cv.rect(x, max(y1, y), w, y + h - max(y1, y), bg)
+        if y0 < y1 and x < gx:
+            cv.rect(x, y0, min(w, gx - x), y1 - y0, bg)
 
     def _ground(self, cv, cx, cy, bg, fill, edge, w):
         """The stick's ring around (cx, cy) of `cv`, no knob."""

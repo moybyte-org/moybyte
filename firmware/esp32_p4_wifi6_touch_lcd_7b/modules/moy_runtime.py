@@ -106,5 +106,5 @@ def run_desktop(fps_cap=60):
         set_backlight=set_backlight, touch_cls=Touch,
         panel_diagonal_in=PANEL_DIAGONAL_IN, seed_carts=CARTS, fps_cap=fps_cap,
         layer_shift_cost=LAYER_SHIFT_COST,
-        slide_ms=SLIDE_MS,
+        slide_ms=SLIDE_MS, pad_top=True,
         battery=Battery(BATTERY_ADC, BATTERY_RATIO, hold_mv=BATTERY_HOLD_MV))

@@ -1,6 +1,6 @@
 {
   "format": "moy-1",
-  "version": 5,
+  "version": 6,
   "title": "Catch the Stars",
   "id": "moybyte.catch_the_stars",
   "fps": 60,
@@ -8,6 +8,9 @@
   "main": "main.py",
   "extensions": ["moybyte.world"],
   "canvas": "160x120",
+  "input": [
+    "buttons"
+  ],
   "description": "An unfinished game. Level 1 plays; each level after it is missing one rule: help Moy catch them all.",
   "genre": "arcade",
   "moybyte": {

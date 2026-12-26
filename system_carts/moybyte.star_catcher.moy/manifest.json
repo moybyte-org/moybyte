@@ -1,12 +1,15 @@
 {
   "format": "moy-1",
-  "version": 17,
+  "version": 18,
   "title": "Star Catcher",
   "id": "moybyte.star_catcher",
   "fps": 60,
   "runtime": "python",
   "main": "main.py",
   "canvas": "320x240",
+  "input": [
+    "buttons"
+  ],
   "extensions": [
     "moybyte.world"
   ],

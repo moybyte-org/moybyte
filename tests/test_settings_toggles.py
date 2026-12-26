@@ -31,6 +31,7 @@ import ast
 import inspect
 from pathlib import Path
 
+from runtime import host_app
 from runtime.settings_model import SETTINGS_TOGGLES
 from ws_helpers import build_ws
 from ws_services import services
@@ -258,12 +259,13 @@ def test_a_granted_gate_adds_its_row_in_registry_order(tmp_path):
     """Grant every capability and the block is the registry, in order,
     directly after NAME. This is the order the Settings goldens rest on:
     2 PLAYERS above STEADY, CRISP PIXELS below it."""
-    ws = build_ws(tmp_path)
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(480, 320))
     ws.sys_canvas.set_crisp_scale = lambda on: None
     ws.ble_keyboard = _FakeSecondKeyboard()
     ws.usb_gamepad = object()
     ws.toggles.card_keep = lambda: _Kept()
     ws.page = _FingersPage()
+    ws.use_inputs((("touch", "touch"),))
     rows = ws.settings_layer._settings_rows()
     keys = [r[0] for r in rows]
     start = keys.index("name") + 1

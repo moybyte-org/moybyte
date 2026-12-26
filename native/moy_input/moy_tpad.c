@@ -288,6 +288,57 @@ static uint16_t *in_buf(int f, uint8_t *buf, size_t n, int stride, int dx, int d
     return (uint16_t *)(void *)buf + (size_t)y * (size_t)stride + (size_t)x;
 }
 
+static void run(uint16_t *row, int stride, int x0, int x1, uint16_t c) {
+    for (int x = x0 < 0 ? 0 : x0; x < x1 && x < stride; x++) {
+        row[x] = c;
+    }
+}
+
+// A circle's half width `dy` rows off its middle, plus one: 0 past it.
+static int half(int r, int dy) {
+    int n = r * r + r - dy * dy, x = r;
+    if (r < 0 || n < 0) {
+        return 0;
+    }
+    while (x * x > n) {
+        x--;
+    }
+    return x + 1;
+}
+
+static void outline(uint16_t *px, int stride, int rows, int cx, int cy, int r, int w,
+                    uint16_t light, uint16_t dark) {
+    const int in[4] = {r, r - 1, r - 1 - w, r - 2 - w};
+    for (int dy = -r; dy <= r; dy++) {
+        int y = cy + dy;
+        if (y < 0 || y >= rows) {
+            continue;
+        }
+        uint16_t *row = px + (size_t)y * (size_t)stride;
+        int out = half(in[0], dy);
+        for (int i = 0; i < 3; i++) {
+            int inner = half(in[i + 1], dy);
+            uint16_t c = i == 1 ? light : dark;
+            run(row, stride, cx - out + 1, cx - inner + 1, c);
+            run(row, stride, cx + inner, cx + out, c);
+            out = inner;
+        }
+    }
+}
+
+int moy_tpad_over(uint8_t *buf, size_t n, int stride, int x, int y, int kx, int ky, int w,
+                  int light, int dark) {
+    if (stride <= 0 || ((uintptr_t)buf & 1u) || !P.g[MOY_TPAD_G_FITS] || !P.g[MOY_TPAD_G_FULL]) {
+        return -1;
+    }
+    uint16_t *px = (uint16_t *)(void *)buf;
+    int rows = (int)(n / 2u / (size_t)stride);
+    outline(px, stride, rows, x, y, P.g[MOY_TPAD_G_RING], w, (uint16_t)light, (uint16_t)dark);
+    outline(px, stride, rows, x + kx, y + ky, P.g[MOY_TPAD_G_KNOB], w, (uint16_t)light,
+            (uint16_t)dark);
+    return 0;
+}
+
 int moy_tpad_face(int face, int op, uint8_t *buf, size_t n, int stride, int dx, int dy) {
     int w, h;
     uint16_t *p = face < 0 || face >= MOY_TPAD_FACES ? NULL
@@ -407,7 +458,8 @@ static void letgo(moy_input_t *t, uint32_t h, int g, bool held) {
 
 // A press there is the console's: pause, and Start's pill.
 static bool consoles(int g) {
-    return g == MOY_TPAD_PAUSE || g == MOY_TPAD_START;
+    return g == MOY_TPAD_PAUSE || g == MOY_TPAD_START
+           || (g == MOY_TPAD_STICK && P.g[MOY_TPAD_G_TOP]);
 }
 
 int moy_tpad_front(moy_input_t *t, const moy_input_sample_t *p, moy_input_contact_t *c,

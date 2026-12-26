@@ -69,7 +69,8 @@ enum {
 // The geometry words: whether it fits, the stick, A and B show (else pause
 // alone), the gap; the stick's zone, centre, ring and knob radii; A's, B's
 // and pause's squares (x, y, side); the pills standing (bit i pill i), their
-// one height, and each pill's x, y and width.
+// one height, whether the stick goes on top of the game (touch_pad.py's ON
+// TOP: a press on it is the console's), and each pill's x, y and width.
 enum {
     MOY_TPAD_G_FITS, MOY_TPAD_G_FULL, MOY_TPAD_G_GAP,
     MOY_TPAD_G_ZX, MOY_TPAD_G_ZY, MOY_TPAD_G_ZW, MOY_TPAD_G_ZH,
@@ -78,6 +79,7 @@ enum {
     MOY_TPAD_G_BX, MOY_TPAD_G_BY, MOY_TPAD_G_BS,
     MOY_TPAD_G_PX, MOY_TPAD_G_PY, MOY_TPAD_G_PS,
     MOY_TPAD_G_PILLS, MOY_TPAD_G_PILL_H,
+    MOY_TPAD_G_TOP,                     // the stick lies over the game under a thumb
     MOY_TPAD_G_PILL,                    // x, y, w a pill
     MOY_TPAD_GEO = MOY_TPAD_G_PILL + 3 * MOY_TPAD_PILLS
 };
@@ -150,6 +152,11 @@ int moy_tpad_stick(int32_t x, int32_t y, int32_t ox, int32_t oy, uint8_t *out, s
 // (a knob drawn over a ground its own colour). 0, or -1 where the rect is
 // not inside the buffer or the face is of a pill that does not stand.
 int moy_tpad_face(int face, int op, uint8_t *buf, size_t n, int stride, int dx, int dy);
+// The stick on top of a game (touch_pad.py's ON TOP) into an RGB565 buffer
+// that is the glass: the ring around (x, y) and the knob (kx, ky) from it,
+// each `w` pixels of `light` between two of `dark`. 0, or -1 for no pad.
+int moy_tpad_over(uint8_t *buf, size_t n, int stride, int x, int y, int kx, int ky, int w,
+                  int light, int dark);
 // The holds handed over (`kept`, MOY_TPAD_KEPT int32 words). `arm` 1: the
 // front takes the pad's fingers, holding what `kept` says, and draws it --
 // 1, or 0 where it cannot (no full pad laid out, a face missing), and then

@@ -719,6 +719,7 @@ SYSTEM_KEYS = {
     "starter_copy": _HERE,  # the folder of the kid's own Moy's Jump (`Home.own_starter`)
     "own_copies": _HERE,    # shipped folder -> the user's own copy's (`Home.own_copy`)
     "crisp_pixels": _HERE,
+    "pad_top": _HERE,
     "diag_live": _HERE,
     "diag_sd": _HERE,
     "usb_pad": _HERE,       # this console's USB port; never kept, every start OFF

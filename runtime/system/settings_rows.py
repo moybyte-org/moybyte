@@ -28,7 +28,7 @@ from settings_layer import say, _capital, _idle_word, _SIZES, _HOME_WORDS, _STAB
 
 TOGGLES = tuple((t[0], say(t[1]), t[3]) for t in SETTINGS_TOGGLES)    # (state, label, verb)
 GATED = tuple(t[0] for t in SETTINGS_TOGGLES if t[4] is not None)
-PLAY = ("steady", "crisp_pixels", "show_fps")
+PLAY = ("steady", "crisp_pixels", "pad_top", "show_fps")
 GENERAL = ("usb_pad", "boot_anim", "phone_keys", "use_card")
 HOMES = ("theme", "carousel", "grid", "icons")
 CHANNELS = ("stable", "beta")
@@ -60,6 +60,7 @@ s = ui.state(
     layout_theme=ui.row_of("layouts"),
     home_style=ui.enum(*HOMES, init="theme"),
     screen=ui.enum(*SCREENS, init="portrait"), screen_moved=False,
+    pad_side=ui.enum("beside", "top", init="beside"),
     volume=0, brightness=0,
     ota_channel=ui.enum(*CHANNELS, init="stable"),
     name="", name_shown="", name_hint="", can_type=True,
@@ -74,6 +75,7 @@ s = ui.state(
 
 ui.labels("homes", dict(zip(HOMES, _HOME_WORDS)))
 ui.labels("screens", {"portrait": "Portrait", "landscape": "Landscape"})
+ui.labels("sides", {"beside": "Beside", "top": "On top"})
 ui.labels("channels", dict(zip(CHANNELS, _STABLE_BETA)))
 ui.labels("idle", dict((str(t), _idle_word(t)) for t in IDLE_STEPS))
 
@@ -172,6 +174,7 @@ def rows_read(sl, page):
     _words(sl, kept, got)
     for name, _label, _verb in TOGGLES:
         got[name] = bool(getattr(ws, name, False))
+    got["pad_side"] = "top" if ws.pad_top else "beside"
     look = ws.look
     offered = look.font_scales()                # the sizes this glass fits, one rule's
     if kept.get("sizes") is not offered:
@@ -309,6 +312,10 @@ def home_set():
     look.cycle_home_style(HOMES.index(s.home_style) - (0 if pick is None else HOMES.index(pick)))
 
 
+def pad_side_set():
+    uitree_app.env().ws.toggles.set_pad_top(s.pad_side == "top")
+
+
 def screen_set():
     uitree_app.env().ws.toggles.set_screen(s.screen)
 
@@ -393,6 +400,7 @@ ui.hook("font_set", font_set)
 ui.hook("zoom_set", zoom_set)
 ui.hook("layout_set", layout_set)
 ui.hook("home_set", home_set)
+ui.hook("pad_side_set", pad_side_set)
 ui.hook("screen_set", screen_set)
 ui.hook("channel_set", channel_set)
 ui.hook("volume_set", volume_set)
@@ -470,7 +478,10 @@ def rows_page():
             pass
         with ui.group("Play"):
             for name, label, _verb in TOGGLES:
-                if name in PLAY:
+                if name == "pad_top":
+                    ui.seg(label, "pad_side", labels="sides", look="cycle", on="pad_side_set",
+                           shown="has_pad_top")
+                elif name in PLAY:
                     _toggle_row(name, label)
         with ui.group("Power", shown="has_idle_blank"):
             for key, label in IDLE:

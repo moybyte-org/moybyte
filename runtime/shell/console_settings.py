@@ -28,6 +28,7 @@ class SettingsToggles:
         self.ws = ws
         self._card = False          # card_keep's answer, once asked
         self._screen = False        # screen_keep's answer, once asked
+        self._pad_top = False       # where the board has its stick, none stored
 
     def _set_toggle(self, key, on, persist):
         """The tail every SETTINGS_TOGGLES verb shares: the flat mirror, the
@@ -186,6 +187,19 @@ class SettingsToggles:
         hook = getattr(ws.sys_canvas, "set_crisp_scale", None)
         if hook is not None:
             hook(on)
+
+    def set_pad_top(self, on, persist=True):
+        """Settings -> Touch controls: the stick on top of the game, or
+        beside it (touch_pad.py). A start's apply with nothing stored takes
+        the board's own."""
+        if not persist and self.ws.system.get("pad_top", None) is None:
+            on = self._pad_top
+        self._set_toggle("pad_top", bool(on), persist)
+
+    def pad_top_default(self, on):
+        """The board's own place for the stick, taken where none is stored."""
+        self._pad_top = on
+        self.set_pad_top(self.ws.pad_top, persist=False)
 
     def set_show_fps(self, on, persist=True):
         """Flip the in-game FPS chip (Settings -> SHOW FPS) and persist it.

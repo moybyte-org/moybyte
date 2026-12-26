@@ -79,7 +79,8 @@ def P4Compositor():
 
 def run_desktop(name, link_id, set_backlight, touch_cls,
                 panel_diagonal_in, seed_carts, game_wh=(320, 240), fps_cap=60,
-                layer_shift_cost=None, battery=None, slide_ms=None):
+                layer_shift_cost=None, battery=None, slide_ms=None,
+                pad_top=False):
     """Boot the shared console on a P4 board: launcher-as-desktop under
     WindowedWM, this board's glass, its touch as the pointer, a BLE HID
     keyboard over the companion C6, and carts on the TF card when one mounts
@@ -90,7 +91,8 @@ def run_desktop(name, link_id, set_backlight, touch_cls,
     `battery`: the board's gauge (device/battery.py), None where it has
     none; `slide_ms`: the slide between two screens on this glass
     (DeviceCanvas.SLIDE_MS, its two frames layers of the glass's size in
-    PSRAM), None where the switch cuts."""
+    PSRAM), None where the switch cuts; `pad_top`: the touch pad's stick on
+    top of a game where Settings says nothing."""
     from wm_windowed import WindowedWM
 
     comp = P4Compositor()
@@ -130,7 +132,7 @@ def run_desktop(name, link_id, set_backlight, touch_cls,
                       c6_updater=wire_links.c6_updater_class(),
                       extras={"bt": bt_command(keyboard, comp),
                               "union": _union_cmd, "cache": _cache_cmd},
-                      fps_cap=fps_cap)
+                      fps_cap=fps_cap, pad_top=pad_top)
     d.ws.battery = battery
     # The deferred present (#58 composite-overlap) is the kernel's stage
     # (moy_glass's present_pending, before the canvases re-point).

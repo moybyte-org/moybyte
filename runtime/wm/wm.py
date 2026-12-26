@@ -627,8 +627,9 @@ class FullscreenStackWM:
         """The composited game viewport as (ox, oy, scale) -- the top-left of the
         320x240 game canvas inside the system canvas, and its scale: whole, or, on a
         glass taller than wide whose canvas takes sixteenths (`SCALE_16THS`),
-        the largest that fits, where no 2 does or CRISP PIXELS is off (on a
-        wide one the room beside the game is the touch pad's). (0, 0, 1) when
+        the largest that fits, where no 2 does or CRISP PIXELS is off; on a
+        wide one with CRISP PIXELS off, the largest that leaves the touch pad
+        a band at each side (BAND_MM). (0, 0, 1) when
         the two canvases are the same object (degradation). A glass taller
         than wide plays in its upper part while the pad stands under it
         (touch_pad.py's `under_h`), a third of what neither takes above the
@@ -670,6 +671,12 @@ class FullscreenStackWM:
             # the largest sixteenth that fits (a float), on a canvas whose
             # scaler takes them
             n = min(sc.w * 16 // gw, rh * 16 // gh)
+            if n > 16 * scale:
+                scale = n / 16
+                w = gw * n // 16
+                h = gh * n // 16
+        elif not upright and not crisp and getattr(sc, "SCALE_16THS", False):
+            n = min((sc.w - 2 * int(_tpad.BAND_MM * tp.per_mm() + 0.999)) * 16 // gw, rh * 16 // gh)
             if n > 16 * scale:
                 scale = n / 16
                 w = gw * n // 16
@@ -1037,6 +1044,7 @@ class FullscreenStackWM:
             folded = bg(gc, ox, oy, scale,
                         src=self._vp_view if vp is self._vp_val else self._view_src())
             self._pad(sc, gc, ox, oy, scale, folded is True)
+            self.ws.tpad.over(sc)
             return
         sc.cls(bezel(self.ws))                      # letterbox fill
         self._pad(sc, gc, ox, oy, scale, False)

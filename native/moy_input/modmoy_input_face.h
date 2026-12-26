@@ -55,6 +55,22 @@ static mp_obj_t face_moy_input_tpad_stick(size_t n_args, const mp_obj_t *argv) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(face_moy_input_tpad_stick_obj, 5, 5, face_moy_input_tpad_stick);
 
+static mp_obj_t face_moy_input_tpad_over(size_t n_args, const mp_obj_t *argv) {
+    mp_buffer_info_t buf_b;
+    mp_get_buffer_raise(argv[0], &buf_b, MP_BUFFER_WRITE);
+    size_t buf_n = buf_b.len;
+    int stride = (int)mp_obj_get_int(argv[1]);
+    int x = (int)mp_obj_get_int(argv[2]);
+    int y = (int)mp_obj_get_int(argv[3]);
+    int kx = (int)mp_obj_get_int(argv[4]);
+    int ky = (int)mp_obj_get_int(argv[5]);
+    int w = (int)mp_obj_get_int(argv[6]);
+    int light = (int)mp_obj_get_int(argv[7]);
+    int dark = (int)mp_obj_get_int(argv[8]);
+    return mp_obj_new_int(moy_tpad_over((uint8_t *)buf_b.buf, (size_t)buf_n, stride, x, y, kx, ky, w, light, dark));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(face_moy_input_tpad_over_obj, 9, 9, face_moy_input_tpad_over);
+
 static mp_obj_t face_moy_input_tpad_face(size_t n_args, const mp_obj_t *argv) {
     int face = (int)mp_obj_get_int(argv[0]);
     int op = (int)mp_obj_get_int(argv[1]);
@@ -109,6 +125,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(face_moy_input_touch_page_obj, 5, 5, 
     { MP_ROM_QSTR(MP_QSTR_tpad_geo), MP_ROM_PTR(&face_moy_input_tpad_geo_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_tpad_at), MP_ROM_PTR(&face_moy_input_tpad_at_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_tpad_stick), MP_ROM_PTR(&face_moy_input_tpad_stick_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_tpad_over), MP_ROM_PTR(&face_moy_input_tpad_over_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_tpad_face), MP_ROM_PTR(&face_moy_input_tpad_face_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_tpad_hand), MP_ROM_PTR(&face_moy_input_tpad_hand_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_touch_page_init), MP_ROM_PTR(&face_moy_input_touch_page_init_obj) }, \
