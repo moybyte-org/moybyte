@@ -75,7 +75,7 @@ _INPUT = os.path.join(native_build.ROOT, "native", "moy_input")
 _KERNEL = os.path.join(native_build.ROOT, "native", "moy_kernel")
 _SHIM = os.path.join(_PLAY, "moy_play_host.c")
 _CACHE = os.path.join(native_build.ROOT, ".build", "host_play")    # the parity builds'
-_SOURCES = ("moy_play.h", "moy_play_rule.c", "moy_play_scripts.c", "moy_play_cart.c",
+_SOURCES = ("moy_play.h", "moy_play_rule.c", "moy_play_scripts.c", "moy_manifest.h", "moy_play_cart.c",
             "moy_sha256.h", "moy_sha256.c", "moy_kmem.h", "moy_platform.h", "moy_shares.c", "moy_rt.h", "moy_rt.c",
             "moy_tick.h", "moy_tick.c",
             "moy_cat.h", "moy_cat.c", "moy_load.h", "moy_arena.h", "moy_json.h",
@@ -92,7 +92,7 @@ _LIB = [None]
 # This module's shares of the host's one library (runtime/host/host_native.py): the
 # Player's host half, a cart's written files, and -- where the desktop
 # MicroPython's tree has the inflater -- the C image decoder.
-PART = native_build.Part("play", _SOURCES, (_PLAY, _SPINE, _STORE, _APP, _INPUT, _KERNEL),
+PART = native_build.Part("play", _SOURCES, (_PLAY, os.path.join(_PLAY, "libmoy"), _SPINE, _STORE, _APP, _INPUT, _KERNEL),
                          shim=_SHIM)
 FILES_PART = native_build.Part("files", ("moy_files.h", "moy_files.c", "moy_vol.h", "moy_vol.c"),
                                (_STORE,), shim=os.path.join(_STORE, "moy_store_host.c"))

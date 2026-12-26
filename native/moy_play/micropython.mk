@@ -14,4 +14,4 @@ SRC_USERMOD_LIB_C += $(MOY_PLAY_DIR)/../moy_net/moy_radio_stream.c
 CFLAGS_USERMOD += -I$(MOY_PLAY_DIR) -I$(MOY_PLAY_DIR)/../moy_net -I$(MOY_PLAY_DIR)/../moy_store -I$(MOY_PLAY_DIR)/../moy_spine \
     -I$(MOY_PLAY_DIR)/../moycore -I$(MOY_PLAY_DIR)/../moy_input -I$(MOY_PLAY_DIR)/../moy_kernel \
     -I$(MOY_PLAY_DIR)/../moy_glass -I$(MOY_PLAY_DIR)/../moy_gfx -I$(MOY_PLAY_DIR)/../moy_gfx/libmoy \
-    -I$(MOY_PLAY_DIR)/../moy_ui
+    -I$(MOY_PLAY_DIR)/../moy_ui -I$(MOY_PLAY_DIR)/libmoy

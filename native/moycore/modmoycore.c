@@ -567,9 +567,10 @@ static mp_obj_t mod_run_begin(size_t n_args, const mp_obj_t *a)
         s_scripts = moy_kalloc(sizeof *s_scripts, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
         if (s_scripts == NULL)
             mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("moycore: no room for the cart's scripts"));
-        if (moy_play_scripts(dir, s_scripts) < 0) {
+        char why[64];
+        if (moy_play_scripts(dir, s_scripts, why, sizeof why) < 0) {
             scripts_drop();
-            mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("moycore: the cart has no script to run"));
+            mp_raise_msg_varg(&mp_type_RuntimeError, MP_ERROR_TEXT("%s"), why);
         }
         for (int i = 0; i < s_scripts->n && nrom < MOYCORE_LUA_ROM; i++) {
             const void *img = s_scripts->at[i] != 0u ? chunk_image(s_scripts->at[i], &code) : NULL;

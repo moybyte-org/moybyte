@@ -427,8 +427,10 @@ int moy_play_stop_again(uint32_t run, uint8_t *why);
 // "@cart" (the crash-to-code panel's), every other script's after its file.
 // The Lua run takes the cart's folder and nothing else from Python
 // (moycore's run_begin and load, runtime/host/moyhost_lua.c's hl_load).
-// The scripts, or -1 when the folder holds no cart or no script.
-#define MOY_PLAY_SCRIPTS 8
+// The scripts, or -1 with the reason in `err`: the folder holds no cart, no
+// script, or more than MOY_PLAY_SCRIPTS, which is libmoy's ceiling (a
+// PICO-8 import has a script for each of its editor's tabs).
+#define MOY_PLAY_SCRIPTS 24
 #define MOY_PLAY_SCRIPT_MAX 64      // moy_cat.h's MOY_CAT_SCRIPT_MAX
 typedef struct moy_play_scripts {
     char folder[192];
@@ -437,7 +439,7 @@ typedef struct moy_play_scripts {
     uint32_t at[MOY_PLAY_SCRIPTS];
     char name[MOY_PLAY_SCRIPTS][MOY_PLAY_SCRIPT_MAX];
 } moy_play_scripts_t;
-int moy_play_scripts(const char *folder, moy_play_scripts_t *s);
+int moy_play_scripts(const char *folder, moy_play_scripts_t *s, char *err, size_t en);
 
 // THE COMPILED CART'S FILES (moy_play_cart.c, #320): what a compiled cart's
 // run opens, read from its folder in C on every tier -- the run the kernel
