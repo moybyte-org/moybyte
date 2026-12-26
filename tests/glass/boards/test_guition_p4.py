@@ -4,6 +4,8 @@ glass (firmware/guition_jc8012p4a1c/README.md)."""
 
 import ast
 
+import pytest
+
 from glass.test_services import a_service_that_faults_the_board_is_turned_off
 
 
@@ -74,5 +76,6 @@ def test_a_quiet_game_frame_rotates_one_rect(board):
     board.drain(0.5)
 
 
+@pytest.mark.crashes_the_console
 def test_a_service_that_faults_the_board_is_turned_off(board, tmp_path):
     a_service_that_faults_the_board_is_turned_off(board, tmp_path)

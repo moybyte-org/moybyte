@@ -160,5 +160,6 @@ def test_the_led_bar_takes_a_frame_and_goes_dark(board):
     board.pyval(C3 + ".leds(b'') or 1", strict=True)
 
 
+@pytest.mark.crashes_the_console
 def test_a_service_that_faults_the_board_is_turned_off(board, tmp_path):
     a_service_that_faults_the_board_is_turned_off(board, tmp_path)
