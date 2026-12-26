@@ -183,7 +183,8 @@ static int raster(uint16_t *dst, size_t cap, int dw, int n, int bx0, int by0, in
     if (w <= 0 || by1 <= by0 || n <= 0) {
         return 0;
     }
-    if (!acc_room(w + 2)) {
+    // its own block for the target's whole width at once: the block is the board's
+    if (!acc_room((s_lent ? w : dw) + 2)) {
         return -1;
     }
     int touched = 0;
