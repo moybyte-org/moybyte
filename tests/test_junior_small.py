@@ -5,7 +5,7 @@ by the T-Deck's keys, each through the driver's real input."""
 import moy_store
 import pytest
 
-from runtime import host_app
+from runtime import host_app, moybyte
 from runtime import junior_rules as R
 
 DT = 1 / 30.0
@@ -25,6 +25,14 @@ def _open(tmp_path, size):
 def _run(drv, n=3):
     for _ in range(n):
         drv.frame(DT)
+
+
+@pytest.fixture(autouse=True)
+def _wakes_end():
+    """A console left in Junior has a wake to come, which would hold it."""
+    yield
+    for wid in list(moybyte.WAKES.by_id):
+        moybyte.WAKES.cancel(wid)
 
 
 @pytest.fixture(params=[WIDE, TALL, BROAD], ids=["wide", "tall", "broad"])
