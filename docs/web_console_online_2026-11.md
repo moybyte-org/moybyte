@@ -49,7 +49,9 @@ their carts', and "Works offline" is a row of the console's own Settings as
 well (`device/console_webhost.py`'s `OwnCopy`). A console whose older
 firmware kept a copy nobody chose keeps it until its owner answers: the page
 asks once, "Remove the console's copy?", and nothing else takes it, the
-confirm's tidy included. A console that knows no Wi-Fi network neither asks
+confirm's tidy included. A copy its owner asks for may take the room a console
+keeps for its carts, all but the next saves' (`web_addon.CHOSEN_RESERVE`), so
+one with no card can have it. A console that knows no Wi-Fi network neither asks
 nor removes.
 
 **Owner, 2026-11-23: the OS site is os.moybyte.com.** That one app holds the

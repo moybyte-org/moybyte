@@ -185,16 +185,21 @@ class OwnCopy(console_copy.ConsoleCopy):
     nowhere else to come from."""
 
     def __init__(self, ws):
+        import web_addon
         a = ws.addon
         console_copy.ConsoleCopy.__init__(self, a, ws.carts_root,
-                                          _system_dir(ws) + "/console_offline", a.reserve,
+                                          _system_dir(ws) + "/console_offline",
+                                          web_addon.CHOSEN_RESERVE,
                                           a.inst.op)
         self.ws = ws
         self.said = None            # a refusal's reason, until the next press
         self._wake = None
         self._st = None
         self._at = 0
+        self._unasked = a.reserve
         a.keep = a.absent = self.chosen()
+        if a.keep:
+            a.reserve = self.reserve
         a.asks = True
 
     def free(self):
@@ -214,7 +219,10 @@ class OwnCopy(console_copy.ConsoleCopy):
             return False, "The console is working on its copy already."
         if not on and self.addon.copies() and not _networks(self.ws):
             return False, "This console knows no Wi-Fi network, so it keeps its own copy."
+        self.addon.reserve = self.reserve if on else self._unasked
         got = console_copy.ConsoleCopy.choose(self, on)
+        if not got[0]:
+            self.addon.reserve = self.reserve if self.chosen() else self._unasked
         self._st = None
         if got[0] and self.addon.busy() and self._wake is None:
             import scheduler

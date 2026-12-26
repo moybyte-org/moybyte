@@ -115,6 +115,10 @@ RETRY_MAX_MS = 3600000          # and each failure doubles the wait, up to this
 # board with no card, or Use SD card off) the console runs without the
 # add-on rather than with no room for its carts (2026-12-17).
 CONSOLE_RESERVE = 4 << 20
+# ...and beside the copy its owner asks for (Works offline), which may take
+# that room: the next saves' alone. A card-less store of 6.4 MB never has 4 MB
+# beside a copy of 3.
+CHOSEN_RESERVE = 128 << 10
 
 
 def installed(root, op):

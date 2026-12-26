@@ -754,6 +754,30 @@ def test_works_offline_on_a_console_installs_and_keeps_its_copy(tmp_path, monkey
     assert copy.word() == "Install (≈2.1 MB)" and os.listdir(root) == [_folder(pages[0])]
 
 
+def test_works_offline_fits_a_console_s_store_with_no_card(tmp_path, monkeypatch, board):
+    """What comes unasked leaves CONSOLE_RESERVE free, which a store of a few MB
+    never has; the copy its owner asks for leaves CHOSEN_RESERVE. Less room
+    is refused with both sizes, and nothing is kept."""
+    pages, routes, root = _shelved(tmp_path, monkeypatch, 0)
+    step = web_addon.AddonStep(Inst(root, MemNet(routes)), BASE + "carts-tdeck.json", absent=True,
+                               reserve=web_addon.CONSOLE_RESERVE)
+    ws, copy = _own_copy(tmp_path, monkeypatch, step, [{"ssid": "x"}])
+    room = [(2 << 20) + web_addon.CHOSEN_RESERVE - 4096]
+    step.inst.free = lambda: (room[0], 4096)
+    ok, why = copy.choose(True)
+    assert not ok and why == "It needs 2.1 MB and this board has 2.1 MB free."
+    assert not copy.chosen() and step.reserve == web_addon.CONSOLE_RESERVE
+    room[0] += 4096
+    assert copy.choose(True)[0]
+    _turned(ws)
+    assert step.error is None and os.listdir(root) == [_folder(pages[0])]
+    again = web_addon.AddonStep(Inst(root, MemNet(routes)), BASE + "carts-tdeck.json", absent=True,
+                                reserve=web_addon.CONSOLE_RESERVE)
+    ws, copy = _own_copy(tmp_path, monkeypatch, again, [{"ssid": "x"}])
+    assert again.reserve == web_addon.CHOSEN_RESERVE, "an update brings the chosen one's next"
+    assert copy.choose(False)[0] and again.reserve == web_addon.CONSOLE_RESERVE
+
+
 # -- the update brings the add-on (owner, 2026-12-12) --------------------------
 
 class _Updater:
