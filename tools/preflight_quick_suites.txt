@@ -1,8 +1,9 @@
 # What tools/preflight.sh --quick runs before a board is flashed: the tests
 # that read the tree (its maps, faces, folders, documents), which a merge
-# breaks and which answer in seconds, and two more that catch a merge often,
-# the layouts and the frames' allocations. A failure among `first` ends the
-# run before `then` starts. A red preflight's names are kept beside the stamps
+# breaks and which answer in seconds, and the layouts, which it breaks often.
+# test_frame_alloc.py breaks often too and is left to the whole preflight: it
+# measures for three minutes. A failure among `first` ends the run before
+# `then` starts. A red preflight's names are kept beside the stamps
 # (failed.jsonl, tools/preflight_stamp.py): the list is chosen from those.
 # `first` needs no desktop MicroPython, which is built before `then`.
 first tests/test_code_maps.py
@@ -15,7 +16,6 @@ first tests/test_native_platform.py
 first tests/test_runtime_folders.py
 first tests/test_struct_mirrors.py
 first tests/test_wamr_espidf_mmap.py
-then tests/test_frame_alloc.py
 then tests/test_hint_inputs.py
 then tests/test_layers.py
 then tests/test_store_paths.py
