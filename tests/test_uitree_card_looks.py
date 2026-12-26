@@ -28,7 +28,7 @@ end, { title = "Lua Cells" })
 """
 
 
-def _lua_cells(tmp_path, look, more="", beside=""):
+def _lua_cells(tmp_path, look, more="", beside="", api=None):
     """A workstation with a Lua app whose page is a `look` grid of twelve
     cards, open and drawn: its driver and a frame function answering the
     canvas's bytes."""
@@ -37,10 +37,11 @@ def _lua_cells(tmp_path, look, more="", beside=""):
     carts = tmp_path / "carts"
     cart = carts / "lua_cells.moy"
     cart.mkdir(parents=True)
+    level = {} if api is None else {"api": api}
     (cart / "manifest.json").write_text(json.dumps({
         "format": "moy-1", "title": "Lua Cells", "runtime": "lua", "main": "main.lua",
         "extensions": ["moybyte.uitree"],
-        "moybyte": {"type": "app", "permissions": []}}))
+        "moybyte": dict(level, type="app", permissions=[])}))
     (cart / "main.lua").write_text(_LUA_CELLS % (look and 'look = "%s"' % look + more or more, beside))
     ws = host_app.build_workstation(str(carts))
     ws.pointer.visible = False
@@ -58,7 +59,7 @@ def _lua_cells(tmp_path, look, more="", beside=""):
 
 
 @pytest.mark.parametrize("look,more,beside,why", [
-    ("icons", ", cols = 4", "", "cols="), ("shelf", ", most = 4", "", "most="), ("", "most = 4", "", "most="),
+    ("icons", ", most = 4, cols = 4", "", "most="), ("shelf", ", most = 4", "", "most="), ("", "most = 4", "", "most="),
     ("icons", "", 'ui.cells("n", { colors = "8, 9" })', "colors="),
     ("icons", "", 'ui.cells("n", { colors = "8 300" })', "colors="),
     ("icons", "", 'ui.cells("n", { colors = "8 9", first = 8 })', "colors=")])
@@ -73,6 +74,19 @@ def test_a_lua_app_hears_what_a_python_one_does_of_a_prop_that_means_nothing_her
 def test_a_lua_app_lays_cards_by_a_count(tmp_path, look, more):
     ws, _drv, _frame = _lua_cells(tmp_path, look, more, 'ui.cells("n", { colors = "8 9" })' if not look else "")
     assert not ws.run.player.cart_error
+
+
+@pytest.mark.parametrize("look,same", [("icons", ", most = 4"), ("shelf", ""), ("carousel", "")])
+def test_a_level_22_apps_cols_with_a_look_does_what_it_did(tmp_path, look, same):
+    """At level 22 cols= was the icons' count, which most= names now, and nothing in the other
+    looks: an app of that level opens and draws so."""
+    def drawn(name, more, api=None):
+        ws, _drv, frame = _lua_cells(tmp_path / name, look, more, api=api)
+        assert not ws.run.player.cart_error
+        return frame()[30 * 640:160 * 640]      # between the bar's clock and a first badge's card
+    then = drawn("then", ", cols = 4", 22)
+    assert then == drawn("now", same)
+    assert (then == drawn("bare", "")) == (look != "icons")
 
 
 def _played(seq):
