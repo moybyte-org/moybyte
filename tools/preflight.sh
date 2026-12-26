@@ -70,6 +70,10 @@
 #     `spr_batch`, retired 2026-08-14 -- so the tour fails on this machine and
 #     passes in CI, which starts from an empty checkout. That is the same stale
 #     artifact in a third costume.
+#
+# A STEP THAT FAILS says its failed tests first, one a line, then the end of
+# its output, and keeps the names beside the stamps with the commit
+# (`failed.jsonl`, tools/preflight_stamp.py).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -138,7 +142,8 @@ step() {                        # step "name" cmd...
   else
     ms=$(( $(now_ms) - t ))
     printf '   FAIL  %s\n' "$(dur "${ms}")"
-    sed 's/^/   | /' /tmp/preflight.$$ | tail -25
+    "${PY}" tools/preflight_stamp.py failed "${name}" /tmp/preflight.$$ \
+      || sed 's/^/   | /' /tmp/preflight.$$ | tail -25
     fails=$((fails + 1))
     failed+=("${name}")
   fi
