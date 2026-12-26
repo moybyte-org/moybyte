@@ -202,7 +202,7 @@ if [ "${QUICK}" = "1" ]; then
   quick_stop
   step "desktop MicroPython with the native usermods" "${IN[@]}" make unix-micropython
   mapfile -t suites < <(quick_suites then)
-  step "layers, layouts, frames, tools" "${PYTEST[@]}" -p xdist -n auto -q -m "not serial" "${suites[@]}"
+  step "layers, layouts, tools" "${PYTEST[@]}" -p xdist -n auto -q -m "not serial" "${suites[@]}"
   quick_stop
   lane_times ok
   printf '\npreflight: the quick set is green in %s. Nothing is stamped: a push needs the whole preflight.\n' "${TOTAL_DUR}"
