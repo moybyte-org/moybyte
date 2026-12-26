@@ -223,7 +223,7 @@ def test_code_edit_past_vocabulary_graduates(tmp_path):
     assert ws.cart["graduated"] is True                      # RAM synced immediately
     assert moy_carts.load(ws.cart["path"])["graduated"] is True   # persisted
     # blocks.json is left FROZEN as the read-only render source (not deleted)
-    assert moy_carts.load_blocks(ws.cart["path"]) is not None
+    assert moy_carts.load(ws.cart["path"])["blocks"] is not None
 
 
 def test_cosmetic_then_reverted_never_graduates(tmp_path):

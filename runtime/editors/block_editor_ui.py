@@ -515,19 +515,11 @@ class BlockEditorUI:
         ws = self.ws
         if self.blocks_ed is not None or ws.run.project.cart is None:
             return
-        prog = None
-        if ws.carts_store is not None and ws.run.project.cart.get("path"):
-            try:
-                prog = ws.with_sd(
-                    lambda: ws.carts_store.load_blocks(ws.run.project.cart))
-            except Exception as exc:  # noqa: BLE001
-                print("Moybyte load blocks failed:", self._err_text(exc))
-        if prog is None:
-            # A DEEP COPY, never the cart's own tree (#93): the editor mutates its
-            # program in place and undo/redo rebinds it -- editing an aliased
-            # cart["blocks"] would drift the cart's snapshot away from both the
-            # disk file and the editor (save_blocks re-syncs it with a fresh copy).
-            prog = _clone_tree(ws.run.project.cart.get("blocks"))
+        # A DEEP COPY, never the cart's own tree (#93): the editor mutates its
+        # program in place and undo/redo rebinds it -- editing an aliased
+        # cart["blocks"] would drift the cart's snapshot away from both the
+        # disk file and the editor (save_blocks re-syncs it with a fresh copy).
+        prog = _clone_tree(ws.run.project.cart.get("blocks"))
         # DATA-LOSS GUARD (#29): a cart whose main.py is hand-written code (no
         # blocks.json, and main.py wasn't emitted by the block compiler) must
         # NEVER have that code clobbered by saving an empty block program. When
@@ -1610,17 +1602,16 @@ class BlockEditorUI:
         # live editor keeps its entries (prune returns a copy), so the outline is
         # unchanged; a program with no objects is returned as-is (byte-identical).
         prog = _blocks_mod.prune_empty_objects(be.program)
-        # Always compile-check first so the kid sees a problem before it persists.
         store = ws.carts_store
-        try:
-            src, (ok, msg) = _compiled(prog, store)
-        except Exception as exc:  # noqa: BLE001 -- BlockError on a corrupt tree
-            self.blk_status = "BAD: " + self._err_text(exc)
-            return False
-        if not ok:
-            self.blk_status = "SYNTAX " + msg
-            return False
-        if not (ws.run.project.cart.get("path") and ws.can_manage and ws.carts_store):
+        if not (ws.run.project.cart.get("path") and ws.can_manage and store):
+            try:
+                src, (ok, msg) = _compiled(prog, store)
+            except Exception as exc:  # noqa: BLE001 -- BlockError on a corrupt tree
+                self.blk_status = "BAD: " + self._err_text(exc)
+                return False
+            if not ok:
+                self.blk_status = "SYNTAX " + msg
+                return False
             # nothing to persist (embedded / writes deferred): apply in RAM so RUN
             # works. A DEEP COPY, never the live tree (#93) -- the editor keeps
             # mutating `prog` in place and undo/redo rebinds it, so an aliased
@@ -1637,8 +1628,8 @@ class BlockEditorUI:
         try:
             be._seal_pending()              # the save's place is the edit's, whole
             status, smsg = ws.run.project.commit_blocks(prog)
-            if status != ws.carts_store.SAVE_OK:
-                self.blk_status = "CAN'T SAVE " + str(smsg)
+            if status != store.SAVE_OK:
+                self.blk_status = "NOT SAVED: " + str(smsg)
                 return False
             be.dirty = False
             self.blk_status = None        # save is invisible (#111): no "SAVED"

@@ -7,6 +7,8 @@
 #   HistoryRouter.can_both            the two dims of one journal read
 #   HistoryRouter.active_tab_files    the journal files a tab walks
 #   HistoryRouter._journal_walk       a journal undo or redo, reloaded
+#   HistoryRouter.take_step           one journal step of some files, shown first
+#   HistoryRouter.settle              ...and its files written
 #   HistoryRouter.reload_files        the open cart's files adopted again
 #   HistoryRouter.idle_tick           the typing-idle autosave (a read-only project's refusal)
 """The #111 UNDO ROUTER (#209 landing E) -- `Workstation.history`.
@@ -30,11 +32,15 @@ it told to have its own design pass first.
 `undo()` seals whatever edit is still open, unwinds (1) while it has anything,
 and falls through to (2). A save leaves (1) as it is and marks the place the
 document stood at (`History.saved`), so an undo past it still goes edit by edit,
-and Redo with it. Where (1) ends, what the editor holds is saved first
-(`_journal_walk`): the History says which step it was undone to
-(`History.undone`), the journal's position goes there instead of taking a new
-entry, and the walk goes on from the state before the oldest edit in RAM, none
-of them twice. The walk reloads the cart and hands every tab a fresh History.
+and Redo with it. The edits are held to a budget of bytes (`UNDO_BYTES`), the
+oldest going first. Where (1) ends (`_journal_walk`), the walk goes on from the
+step the History says the document stands at (`History.at`), or to it where
+the document is past it: each saved state once, none again that RAM went
+through, and no entry of the undone states'. Edits no save has seen are saved
+as they were first, so Redo comes back to them. A step is shown from its texts
+(`take_step`, `reload_files`), its tabs with a fresh History, and its files are
+written at the tab's quiet moment or before anything else is (`settle`): a card
+takes longer to write one than a press may.
 
 ## The walk is SCOPED to the active tab's files
 
@@ -87,7 +93,9 @@ an editor or a layer stack -- so `project`, `editor`, `menu_view`, `cart`,
 reached through `ws` at the moment of use and never captured here.
 """
 
-from op_history import History, TextEditCodec
+import json
+
+from op_history import History, TextEditCodec, UNDO_BYTES
 import moy_catalogue
 import moy_carts
 from chrome import _err_text
@@ -97,10 +105,32 @@ from ticks import _ticks_ms, _ticks_diff
 # window in `idle_tick`. Code/blocks/config are typed or tapped a field at a time,
 # so a short gap there really is the end of an edit.
 DRAW_TABS = ("paint", "map", "scene", "music")
-# The code tab's undo steps in RAM, and the characters they may hold: older
-# ones are the journal's.
-CODE_UNDO_MAX = 64
-CODE_UNDO_CHARS = 32768
+# The open cart's assets a lean load leaves in the folder (moy_carts.load), each
+# with the journal's file of it.
+_ART = {"sprites": "sprites.moygfx", "flags": "flags.moyflags", "map": "map.moymap",
+        "scenes": "scenes", "sounds": "sounds.json"}
+
+
+def _art_of(files, main):
+    """What the journal's `files` are of the cart: `_ART`'s keys, and "text" for
+    the rest, which the cart's load reads. All of it for None."""
+    out = {"text"} if files is None else set()
+    if files is None:
+        out.update(_ART)
+    for f in files or ():
+        for k, name in _ART.items():
+            if f == name or k == "scenes" and f.startswith("scenes/") \
+                    or k == "sounds" and f.endswith(".pcm"):
+                out.add(k)
+                break
+        else:
+            out.add("text")
+        if f == "scenes":
+            out.add("text")             # the manifest's list, the load's scene_names
+    return out
+
+
+CODE_UNDO_MAX = 64              # the code tab's undo steps in RAM
 RETRY_MAX_MS = 60000                # the longest wait between two tries of a refused commit
 
 
@@ -123,6 +153,7 @@ class HistoryRouter:
         # (fresh cart / reopen) starts a fresh, empty History.
         self._code_hist = None
         self._burst_ed = None               # the editor the open code burst began on
+        self._stand = None                  # (cart, its files, the step they stand at) not written
         self._jb = [None, None, -1, None, None]     # _journal_both's: cart, files, journal_gen,
                                                     # step, answer
         # The idle-typing debounce (Stage 7 of
@@ -200,7 +231,7 @@ class HistoryRouter:
         h = self._code_hist
         if h is None or h.doc is not ed:
             self._code_hist = History(ed, TextEditCodec(), max_undo=CODE_UNDO_MAX,
-                                      max_cost=CODE_UNDO_CHARS)
+                                      max_cost=UNDO_BYTES, persisted=False)
         return self._code_hist
 
     def code_burst_open(self):
@@ -305,9 +336,7 @@ class HistoryRouter:
         """After a fine-grained (paint/map/code/blocks) undo/redo: the editor
         mutated its LIVE doc in place (sheet/tilemap gen bumped for a running
         preview; the code buffer rewritten), so there's no cart reload -- just
-        repaint and re-check the bar's dimmed state (#111). The code buffer's
-        set_text() cleared its dirty flag, so re-arm it: the reverted text must
-        persist at the next commit (autosave/exit). The one other exception is
+        repaint and re-check the bar's dimmed state (#111). The one exception is
         SCENE: its rows are a separate in-editor list that only reaches the
         running cart's `scene()` via an explicit sync (the same one every
         committed gesture calls, `scene_editor_ui._sync_live`), so a bar-driven
@@ -316,7 +345,6 @@ class HistoryRouter:
         ws.mark_dirty()
         ws.bar_layer.invalidate()
         if ws.menu_view == "code" and ws.editor is not None:
-            ws.editor.dirty = True
             # An undo/redo rewrote the buffer: RE-CHECK the marked error (owner
             # 2026-07-23) -- it retires only if the restored code actually
             # parses again; a still-broken restore keeps a live marker.
@@ -333,10 +361,7 @@ class HistoryRouter:
         exhausted falls through to the durable journal walk (one whole commit) --
         so the SAME bar icon crosses the local->commit boundary; every Editor tab
         keeps an in-RAM op stack now (#111 phase 4). Returns True iff a step was
-        taken. NOTE the boundary is CLEAN: falling into the journal reloads the
-        editor with a fresh (empty) History, so continued presses walk whole
-        commits until new fine-grained edits are made (the seed-from-journal
-        option was deferred)."""
+        taken."""
         doc = self._theme()
         if doc is not None:
             return doc.step(self, False)
@@ -454,6 +479,8 @@ class HistoryRouter:
             return (False, False)
         files = self.active_tab_files()
         at = hist.undone() if hist is not None else None
+        if at is None:
+            at = self.stands(h, files)
         # the answer while the cart, its files and the journals hold: the bar
         # asks it at every pass of its row, and each read parses the journal
         jb = self._jb
@@ -466,7 +493,7 @@ class HistoryRouter:
                 return (False, False)
             jb[0], jb[1], jb[2], jb[3], jb[4] = h, files, g, at, got
         u, r = jb[4]
-        if at is not None and hist.between():
+        if hist is not None and hist.undone() is not None and hist.between():
             u = True
         if hist is not None and hist.edited():
             r = False
@@ -479,23 +506,29 @@ class HistoryRouter:
         h = ws.cart.get("h")
         if not h:
             return False
-        # what the editor holds is saved first, over the step it was undone to:
-        # the journal stands where the document does
-        app = ws.built("editor_app")
-        if app is not None and app.project is ws.run.project:
-            app.save_current()
-        fn = moy_catalogue.journal_redo if redo else moy_catalogue.journal_undo
         files = self.active_tab_files()
-        try:
-            moved = self.store.call(lambda: fn(h, files))
-            if moved is not None and moved["marked"]:
-                self.store.call(lambda: moy_catalogue.journal_done(h))
-        except Exception as exc:  # noqa: BLE001 -- a walk failure must never crash the shell
-            print("Moybyte journal walk failed:", _err_text(exc))
-            return False
+        hist = self.active_history()
+        app = ws.built("editor_app")
+        if app is None or app.project is not ws.run.project:
+            app = None
+        n = hist.owed() if hist is not None and app is not None else 0
+        if n:                       # the newest edits, undone, are Redo's from here on
+            for _ in range(n):
+                hist.redo()
+            app.save_current()
+            for _ in range(n):
+                hist.undo()
+        at = None
+        if hist is not None and hist.back():
+            at = hist.at()
+        elif app is not None:       # edits of its own: the walk goes from their save
+            if self.stands(h, files) is None or not app._tab_is_clean(app.tab):
+                app.save_current()
+        go = at is not None and not redo and hist.between()  # the state saved behind its place
+        moved = self.take_step(files, redo, at, go)
         if moved is None:
             return False           # at a floor/ceiling -- nothing to restore
-        self.reload_files()
+        self._rerun()
         if moved["gone"]:
             ws.notices.notice("The recording is gone",
                               "Newer ones took its room.", "warn")
@@ -505,6 +538,77 @@ class HistoryRouter:
         # state on the NEXT frame (#88) instead of showing a stale enabled/disabled
         # look until some unrelated zone_gen bump happens to force a re-render.
         ws.bar_layer.invalidate()
+        return True
+
+    def take_step(self, files, redo, at=None, go=False):
+        """The step behind (`redo`: ahead of) where `files` stand in the open
+        cart, taken in RAM and on the screen: what `moy_catalogue.journal_undo`
+        answers, or None. `at` and `go` as `journal_undo` and `journal_go` take
+        them. A step its files' texts tell whole is written by `settle`, the
+        files standing at it till then (`stands`); any other is written now."""
+        h = self.ws.cart["h"]
+        if at is None:
+            at = self.stands(h, files)
+        try:
+            moved = None if go else self.store.call(
+                lambda: moy_catalogue.journal_look(h, redo, files, at))
+            if moved is not None and self._in_ram(moved["files"]):
+                self.reload_files(moved["files"], moved["texts"])
+                self._stand = (h, files, moved["at"])
+                self.edit_ms = _ticks_ms()
+                return moved
+            self.settle()
+            fn = moy_catalogue.journal_go if go else (
+                moy_catalogue.journal_redo if redo else moy_catalogue.journal_undo)
+            moved = self.store.call(lambda: fn(h, files, at))
+            if moved is not None and moved["marked"]:
+                self.store.call(lambda: moy_catalogue.journal_done(h))
+        except Exception as exc:  # noqa: BLE001 -- a walk failure must never crash the shell
+            print("Moybyte journal walk failed:", _err_text(exc))
+            return None
+        if moved is not None:
+            self.reload_files(moved["files"])
+        return moved
+
+    def stands(self, h, files):
+        """The step `files` of the cart `h` stand at in RAM, its files not
+        written yet, or None: the files say. Other files than the last
+        step's have it written first."""
+        s = self._stand
+        if s is not None and (s[0] != h or s[1] != files):
+            self.settle()
+            s = self._stand
+        return None if s is None or s[0] != h or s[1] != files else s[2]
+
+    def settle(self):
+        """The files a walk took in RAM (`take_step`) written as it left them:
+        before any save, Play or leaving, and at the tab's quiet moment. False
+        when the store refused: they wait on, and no save may go before them."""
+        s = self._stand
+        if s is None:
+            return True
+        self._stand = None
+        try:
+            moved = self.store.call(lambda: moy_catalogue.journal_go(s[0], s[1], s[2]))
+            if moved is not None and moved["marked"]:
+                self.store.call(lambda: moy_catalogue.journal_done(s[0]))
+        except Exception as exc:  # noqa: BLE001 -- tried again at the next quiet moment
+            print("Moybyte journal walk failed:", _err_text(exc))
+            if (self.ws.cart or {}).get("h") == s[0]:
+                self._stand = s
+                self.ws.run.project.save_failed = True
+                return False
+        return True
+
+    def _in_ram(self, files):
+        """Whether `reload_files` can take all of `files` as texts."""
+        mainf = self.ws.cart.get("main", "main.py")
+        for f in files:
+            if not (f in ("blocks.json", "config.json", "sounds.json", "map.moymap")
+                    or f in self.ws.run.project.PAINT_FILES
+                    or f == mainf and f.endswith(".py")
+                    or f.startswith("scenes/")):
+                return False
         return True
 
     def _follow_blocks(self, cart):
@@ -518,33 +622,80 @@ class HistoryRouter:
         except Exception as exc:  # noqa: BLE001 -- the code is back; it says what it lacks as it runs
             print("Moybyte manifest write failed:", _err_text(exc))
 
-    def reload_files(self):
+    def reload_files(self, files=None, texts=None):
         """Re-adopt the open cart's files into the OPEN workspace and rebuild the
-        active editor so the kid SEES them: after the journal rewrote a live
-        file (undo/redo), and when a read-only project takes an edit back
-        (`EditorApp.refuse_edit`). Reloads the whole cart (uniform across file
-        types) but keeps the current tab; re-_start()s so a running preview
-        reflects the files' code."""
+        active editor so the kid SEES them: `files`, those a journal step
+        rewrote (journal names, `moy_catalogue.journal_undo`), or None for all
+        of them, as a read-only project takes an edit back
+        (`EditorApp.refuse_edit`). What none of them is stays as it stands in
+        RAM, its editor and undo steps with it. `texts`, {file: its text}, is
+        what they hold where they are not written yet (`_in_ram`). The run is
+        the caller's (`_rerun`)."""
         ws = self.ws
+        p = ws.run.project
         h = ws.cart.get("h")
         if not h:
             return
-        try:
-            fresh = self.store.call(lambda: moy_catalogue.load(h))
-        except Exception as exc:  # noqa: BLE001
-            print("Moybyte reload after undo failed:", _err_text(exc))
-            return
-        if not fresh:
-            return
-        self._follow_blocks(fresh)
-        ws.cart = fresh
-        ws.carts.renamed(fresh)
-        ws.run.project.config = dict(fresh.get("cfg", {}))
-        ws.run.project.reset_config_history()  # #111 phase 4: fresh baseline post-walk
-        ws.sheet = ws.build_sheet()
-        ws.run.project.tilemap = ws.build_tilemap()
-        ws.run.project.images = fresh.get("images") or {}
-        ws.run.project.scenes = ws.build_scenes()   # a scene undo must reach the live rows (#85)
+        art = _art_of(files, ws.cart.get("main", "main.py"))
+        fresh = ws.cart
+        if texts is not None:
+            for f, text in texts.items():
+                if f == "blocks.json":
+                    fresh["blocks"] = json.loads(text)
+                elif f == "config.json":
+                    fresh["cfg"] = json.loads(text)
+                elif f == "sounds.json":
+                    fresh["sounds"] = json.loads(text)
+                elif f == fresh.get("main", "main.py"):
+                    fresh["src"] = text
+                    fresh["mpy"] = None
+            for k in ("sprites", "flags", "map"):
+                if k in art:
+                    fresh[k] = texts[_ART[k]]
+            if "scenes" in art:
+                fresh.pop("scenes", None)
+            if "text" in art:
+                self._follow_blocks(fresh)
+        elif files is None or "text" in art:
+            old = fresh
+            try:
+                # an asset a lean load leaves out is read from its file by its builder
+                fresh = self.store.call(lambda: moy_catalogue.load(h, files is not None))
+            except Exception as exc:  # noqa: BLE001
+                print("Moybyte reload after undo failed:", _err_text(exc))
+                return
+            if not fresh:
+                return
+            for k in _ART:
+                if k in old and k not in art:
+                    fresh[k] = old[k]
+            self._follow_blocks(fresh)
+            ws.cart = fresh
+            ws.carts.renamed(fresh)
+            p.images = fresh.get("images") or {}
+        else:
+            for k in art:
+                fresh.pop(k, None)
+        if files is None or "config.json" in files or "manifest.json" in files:
+            p.config = dict(fresh.get("cfg", {}))
+            p.reset_config_history()    # #111 phase 4: fresh baseline post-walk
+        if "sprites" in art:
+            p.take_sheet(ws.build_sheet())
+        if "flags" in art:
+            p.flags = ws.build_flags()
+            p.flags_dirty = False
+        if "map" in art:
+            p.tilemap = ws.build_tilemap()
+        if "scenes" in art:
+            p.scenes = ws.build_scenes()   # a scene undo must reach the live rows (#85)
+            for f, text in (texts or {}).items():
+                if f.startswith("scenes/"):
+                    p.scenes.put(f[7:f.rindex(".")], text)
+        if "sounds" in art:
+            ws._build_audio()
+        if texts is not None:           # built from: a lean cart holds them no longer
+            for k in ("sprites", "flags", "map"):
+                fresh.pop(k, None)
         ws.cart_error = None
         ws.run.player.crash_line = None
         ws.crash_popup = None        # the popup is transient -- any walk ends it
@@ -559,12 +710,15 @@ class HistoryRouter:
         if ws.menu_view == "code" and ws.editor is not None:
             ed = ws.editor
             caret = (ed.row, ed.col, ed.top, ed.left)
-        # Drop the editor cores + rebuild the ACTIVE tab's over the fresh data, then
-        # re-run so a running cart / a subsequent PLAY uses the restored source/art.
-        ws.editor = None
-        ws.paint = None
-        for ui in ("map_ui", "scene_ui", "music_ui", "block_ui"):
-            ui = ws.built(ui)          # one never built is fresh already
+        # Drop the editor cores of what moved + rebuild the ACTIVE tab's over the
+        # fresh data.
+        if "text" in art:
+            ws.editor = None
+        if "sprites" in art or "flags" in art:
+            ws.paint = None
+        for name, k in (("map_ui", "map"), ("scene_ui", "scenes"), ("music_ui", "sounds"),
+                        ("block_ui", "text")):
+            ui = ws.built(name) if k in art else None   # one never built is fresh already
             if ui is not None:
                 ui.reset()
         view = ws.menu_view
@@ -580,7 +734,16 @@ class HistoryRouter:
                 # Re-check the restored text (owner 2026-07-23): a marker only
                 # retires when the code actually parses again.
                 ws.code_layer._recheck_err()
-        ws.start()
+
+    def _rerun(self):
+        """The cart runs what the files hold now: a playtest beside the Editor
+        at once, else the next Play from its start."""
+        app = self.ws.built("editor_app")
+        if app is None or app.playing():
+            self.settle()
+            self.ws.start()
+        elif "code" not in app.start_owed:
+            app.start_owed = app.start_owed + ("code",)
 
     # -- the idle-typing autosave (Stage 7 soft trigger) ---------------------
 
@@ -656,6 +819,7 @@ class HistoryRouter:
         if self.pointer_down:
             return                        # mid-stroke: stay armed, commit on release
         self.edit_ms = None
+        self.settle()
         if ro or self.ws.wm.input_kind() != "menu":
             return                        # nothing to commit, or no Editor holds the keys
         doc = self._theme()

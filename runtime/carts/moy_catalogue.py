@@ -66,7 +66,8 @@ The cart's undo journal (runtime/carts/moy_journal.py), by handle:
   journal_append(h, file, data, **step) -> seq | None      after each of its writes
   journal_sound(h, file, pcm, **step) -> seq | None        a recording's write
   journal_done(h)                  the save is whole
-  journal_undo(h, files=None) / journal_redo(h, files=None) -> dict | None
+  journal_undo(h, files=None, at=None) / journal_redo(...) -> dict | None
+  journal_go(h, files, at) -> dict | None
   journal_can_undo(h, files=None) / journal_can_redo(h, files=None) -> bool
   journal_can_both(h, files=None, at=None) -> (undo, redo)   the two of one read
   journal_compact(h)
@@ -375,14 +376,24 @@ def journal_sound(h, file, pcm, **step):
     return moy_journal.journal_sound(p, file, pcm, **step)
 
 
-def journal_undo(h, files=None):
+def journal_undo(h, files=None, at=None):
     p = path(h)
-    return moy_journal.journal_undo(p, files)
+    return moy_journal.journal_undo(p, files, at)
 
 
-def journal_redo(h, files=None):
+def journal_redo(h, files=None, at=None):
     p = path(h)
-    return moy_journal.journal_redo(p, files)
+    return moy_journal.journal_redo(p, files, at)
+
+
+def journal_look(h, redo, files=None, at=None):
+    p = path(h)
+    return moy_journal.journal_look(p, redo, files, at)
+
+
+def journal_go(h, files, at):
+    p = path(h)
+    return moy_journal.journal_go(p, files, at)
 
 
 def journal_can_undo(h, files=None):
