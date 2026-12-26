@@ -1,9 +1,10 @@
-"""`tools/board.py BOARD --net update status|try|keep`: a new OS image on a
+"""`tools/board.py BOARD --net update status|try|keep|back`: a new OS image on a
 console nobody stands at, tried before it is kept.
 
     tools/board.py guition_p4 --net update status
     tools/board.py guition_p4 --net update try IMAGE MANIFEST [--was IMAGE MANIFEST]
     tools/board.py guition_p4 --net update keep [--skip CHECK]
+    tools/board.py guition_p4 --net update back [--was IMAGE MANIFEST]
 
 `try` sends a signed image and its signed manifest to the card and has the
 console install it on trial (device/moy_ota_trial.py). The new version runs for
@@ -14,6 +15,10 @@ that has no copy of it.
 `keep` runs every check of CHECKS itself, prints each, and says `keep` to the
 console only when all passed. A check is left out only by its name,
 `--skip NAME`, and is printed as skipped.
+
+`back` ends a trial now: the old version is put back. Where the card there lost
+its copy (`status` says so, and the new version then runs on, unconfirmed),
+`--was` sends it again.
 
 Nothing here signs or reads a key: both files of a pair come signed."""
 
@@ -53,7 +58,7 @@ def parse(text):
         raise UpdateError("the console's version knows no trial: this one goes on by cable")
     got = dict(kv.split("=", 1) for kv in m.group(1).split())
     got["said"] = text[:m.start()].strip()
-    for k in ("why", "starts", "held", "free"):
+    for k in ("why", "starts", "held", "old", "free"):
         got[k] = int(got[k])
     got["spent"], got["budget"] = map(int, got["spent"].split("/"))
     got["s"], got["limit"] = map(int, got["s"].split("/"))
@@ -160,6 +165,31 @@ def try_(board, image, manifest, was, open_board, say=print):
     return 0
 
 
+def send_back(board, was, open_board, say=print):
+    st = status(board)
+    if st["trial"] != "on":
+        raise UpdateError(st["said"])
+    if was:
+        old, text = pair(board, *was)
+        b = open_board()
+        try:
+            send(b, [("was.bin", old), ("was.json", text)], say)
+        finally:
+            b.close()
+    elif not st["old"]:
+        raise UpdateError("the card there lost the old version: give its signed pair, --was IMAGE MANIFEST")
+    try:
+        ask(board, "update back")
+        raise UpdateError("the console did not go back, and runs on as it was")
+    except board_net.NetRefused as exc:
+        if "closed the connection" not in str(exc):
+            raise
+    say("restarting; the old version is put back in a minute or two")
+    st = back(board)
+    say(st["said"])
+    return 0 if st["trial"] == "back" else 1
+
+
 def back(board, sleep=time.sleep, clock=time.monotonic):
     end = clock() + BACK_S
     while True:
@@ -243,7 +273,7 @@ def c_picture(k):
 
 def c_quiet(k):
     left = k.st["limit"] - status(k.board)["s"]
-    if left < QUIET_S + 60 and not k.st["held"]:
+    if left < QUIET_S + 60 and k.st["old"] and not k.st["held"]:
         return False, "%d s of the trial are left, and it takes %d" % (max(left, 0), QUIET_S)
     was = k.st
     for _ in range(QUIET_S // QUIET_STEP_S):
@@ -300,6 +330,10 @@ def main(a, open_board):
         if a.files:
             raise UpdateError("`update keep` takes no file")
         return keep(a.board, a.skip, open_board)
+    if a.what == "back":
+        if a.files:
+            raise UpdateError("`update back` takes the old version's pair as --was IMAGE MANIFEST")
+        return send_back(a.board, a.was, open_board)
     if len(a.files) != 2:
         raise UpdateError("`update try IMAGE MANIFEST`: the image and its signed manifest")
     return try_(a.board, a.files[0], a.files[1], a.was, open_board)

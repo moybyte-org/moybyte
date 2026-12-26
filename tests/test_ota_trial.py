@@ -499,6 +499,33 @@ def test_the_power_cut_after_any_write_of_an_image_that_never_starts(world, imag
     assert lost <= 5
 
 
+def _answer(gen):
+    try:
+        while True:
+            next(gen)
+    except StopIteration as e:
+        return e.value
+
+
+def _lost_and_found(w):
+    """The version that runs on says plainly that it does; `back` asks for the
+    old one, takes it from the computer and goes back; or `keep` keeps it."""
+    w.cut = None
+    assert w.trial.words() == "New version, not confirmed: the old one cannot be put back"
+    said = w.trial.status()
+    assert "It runs on until it is kept (`update keep`)" in said and "old=0" in said
+    assert "send its signed pair" in _answer(w.trial.back()) and w.slot is ALONE
+    w.card["was.bin"], w.card["was.json"] = OLDER.data, OLDER.text
+    assert "send its signed pair" in _answer(w.trial.back()), "a whole pair, and not the one before it"
+    w.card["was.bin"], w.card["was.json"] = OLD.data, OLD.text
+    with pytest.raises(Reset):
+        _answer(w.trial.back())
+    w.fault = True
+    assert w.on() is OLD
+    w.settled()
+    assert w.kernel.rec.why == 4 and "it was sent back" in w.trial.status()
+
+
 def test_two_cuts_never_strand_a_console(world):
     n, held = _writes(world, ALONE, wifi=False), 0
     for a in range(1, n + 1):
@@ -512,6 +539,7 @@ def test_two_cuts_never_strand_a_console(world):
             # one that runs stays and says so.
             assert w.slot is ALONE and w.kernel.held and b - a <= 2, (a, b, w.boots)
             assert "old.json" not in w.card or "old.bin" not in w.card
+            _lost_and_found(w)
             held += 1
     assert held <= 6
 
@@ -534,6 +562,23 @@ def _why(w):
             next(gen)
     except StopIteration as e:
         return e.value
+
+
+def test_back_ends_a_trial_at_once(world):
+    w = world(wifi=False)
+    assert "no version is on trial" == _answer(w.trial.back())
+    assert w.try_(GOOD) is None
+    end, Kernel.trial_end = Kernel.trial_end, lambda self, why: None
+    w.keeps = False
+    try:
+        assert w.on() is GOOD
+    finally:
+        Kernel.trial_end = end
+    assert "`update back` first" in w.try_(ALONE)
+    with pytest.raises(Reset):
+        _answer(w.trial.back())
+    assert w.on() is OLD
+    w.settled()
 
 
 # ---- the power cut while an image is on trial -----------------------------------------------
@@ -579,7 +624,7 @@ def test_status_says_the_starts_and_the_minutes_used(world):
     said = w.trial.status()
     assert ("New version on trial, back to the old one in 7 minutes. "
             "Start 1, 4 of the 9 its restarts may cost; 3 of 10 minutes used.") in said
-    assert re.search(r"UPDATE trial=on why=0 starts=1 spent=4/9 s=185/600 held=0 elf=%s copy=cur "
+    assert re.search(r"UPDATE trial=on why=0 starts=1 spent=4/9 s=185/600 held=0 old=1 elf=%s copy=cur "
                      r"free=\d+ label=good\n" % GOOD.elf.hex()[:16], said)
 
 

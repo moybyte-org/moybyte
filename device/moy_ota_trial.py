@@ -3,6 +3,7 @@
 #   Trial.stage       `update try`: checked, armed, handed to the installer
 #   Trial.pick        the running image's signed copy on the card
 #   Trial.keep        `update keep`
+#   Trial.back        `update back`
 #   Trial.words       what the screens say while a trial runs
 """An OS image tried from afar, on a board that updates through the installer
 (moy_ota.h, THE INSTALLER). A computer puts a signed image and its manifest on
@@ -40,7 +41,8 @@ UNINSTALLED = 3                 # ... and its why, for a trial no boot of which 
 PHASES = ("none", "armed", "on", "back", "kept", "other", "on")
 WHY = ("it did not stay up", "nobody kept it in time",
        "it needs the store in another format: it goes on by cable",
-       "it was not installed")
+       "it was not installed", "it was sent back")
+ASKED = 4
 APP_DESC_AT = 32                # after the image's header and its first segment's
 APP_DESC_MAGIC = b"\x32\x54\xcd\xab"
 ELF_AT = APP_DESC_AT + 144      # esp_app_desc_t's app_elf_sha256
@@ -78,6 +80,7 @@ class Trial:
         self._open = getattr(files, "open_file", open)
         self._elf = None
         self.live = kernel.trial()[0] == ON     # this boot's image is on trial, not kept yet
+        self.old = True         # the card has the image to go back to, as far as its names say
 
     # -- the card -----------------------------------------------------------------
 
@@ -193,6 +196,20 @@ class Trial:
             self._u._with_sd(self._finish if phase == ON else self._tidy)
         except OSError as exc:
             print("Moybyte trial: the card's images are not in order: %s" % exc)
+        if phase == ON:
+            self._look()
+
+    def _look(self):
+        """Whether the previous image and its manifest are there: two power
+        cuts in the installer's renaming can cost it, and the screens say so
+        from the start, not once the time is up."""
+        def go():
+            elf = self._elf_of("old")
+            return elf is not None and elf != self.elf() and self._has("old.json")
+        try:
+            self.old = self._u._with_sd(go)
+        except OSError:
+            self.old = False
 
     def _finish(self):
         """cur to old and new to cur, from wherever the installer stopped. The
@@ -283,7 +300,7 @@ class Trial:
         installer's, or why nothing was changed."""
         u, sd = self._u, self._u._with_sd
         if self._k.trial()[0] == ON:
-            return "a version is on trial already: `update keep`, or wait until it goes back"
+            return "a version is on trial already: `update keep` or `update back` first"
         if not u.installer() & 1:
             return "this console's installer reads no card"
         if not u.confirmed:
@@ -339,10 +356,41 @@ class Trial:
         self.live = False
         return None
 
+    def back(self):
+        """`update back`: a generator that ends in a restart into the
+        installer, which writes the previous image back; or answers why not.
+        Where the card lost that image, it is taken from `was.*`, just sent."""
+        sd = self._u._with_sd
+        if self._k.trial()[0] != ON:
+            return "no version is on trial"
+        got = yield from self._hash("was")
+        if got is not None:
+            m, why = sd(lambda: self._manifest("was.json"))
+            if why is None and (m.get("sha256") != _hex(got[0]) or m.get("size") != got[1]):
+                why = "update/was.bin is not the image its manifest names: send it again"
+            if why:
+                return why
+            try:
+                sd(self._was_is_old)
+            except OSError as exc:
+                return "the card did not take it: %s" % exc
+        try:
+            self._k.trial_end(ASKED)
+        except OSError:
+            pass
+        sd(self._look)
+        return ("the card has no whole copy of the version before this one: send its signed pair as "
+                "update/was.bin and update/was.json")
+
+    def _was_is_old(self):
+        self._gone("old.json")
+        self._move("was.bin", "old.bin")
+        self._move("was.json", "old.json")
+
     def left(self):
         """The minutes until the old version is put back; 0 where it cannot be."""
         t = self._k.trial()
-        return 0 if t[7] else max(1, (t[4] - t[3] + 59) // 60)
+        return 0 if t[7] or not self.old else max(1, (t[4] - t[3] + 59) // 60)
 
     def words(self):
         """What Settings and the update screen say while a trial runs, or None."""
@@ -359,8 +407,12 @@ class Trial:
         phase, why, starts, s, limit, spent, of, held = self._k.trial()
         name = PHASES[phase]
         if phase == ON:
+            self._look()
             said = "%s. Start %d, %d of the %d its restarts may cost; %d of %d minutes used." % (
                 self.words(), starts, spent, of, min(s, limit) // 60, limit // 60)
+            if self.left() == 0:
+                said += (" It runs on until it is kept (`update keep`), or the old version is sent again "
+                         "and put back (`update back`).")
         elif phase == BACK:
             said = "The last trial is over, the version before it runs: %s." % WHY[why]
         elif name == "kept":
@@ -373,6 +425,6 @@ class Trial:
             if self._u._with_sd(lambda: self._elf_of(stem)) == me:
                 copy = stem
                 break
-        return "%s\nUPDATE trial=%s why=%d starts=%d spent=%d/%d s=%d/%d held=%d elf=%s copy=%s free=%d label=%s\n" % (
-            said, name, why, starts, spent, of, s, limit, 1 if held else 0, _hex(me)[:16], copy,
+        return "%s\nUPDATE trial=%s why=%d starts=%d spent=%d/%d s=%d/%d held=%d old=%d elf=%s copy=%s free=%d label=%s\n" % (
+            said, name, why, starts, spent, of, s, limit, 1 if held else 0, 1 if self.old else 0, _hex(me)[:16], copy,
             self.free(), self._u.version_label().replace(" ", "_"))

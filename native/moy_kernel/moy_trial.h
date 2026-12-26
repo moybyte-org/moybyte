@@ -58,6 +58,7 @@ enum {
     MOY_TRIAL_TIME = 1,                     // nobody kept it in time
     MOY_TRIAL_STORE = 2,                    // it would change the store's format
     MOY_TRIAL_UNINSTALLED = 3,              // it was never installed
+    MOY_TRIAL_ASKED = 4,                    // `update back`
 };
 
 typedef struct {

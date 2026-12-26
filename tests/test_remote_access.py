@@ -481,7 +481,7 @@ def test_only_a_named_verb_goes_over_the_network(pc, capsys):
         assert run(*verb) == 2, verb
         assert "does not go over the network" in capsys.readouterr().err
     assert not (pc.dir / "log").exists()            # none of them reached the console
-    known = set(board.ON_THE_CONSOLE) | {"push", "reboot", "update status", "update try", "update keep"}
+    known = set(board.ON_THE_CONSOLE) | {"push", "reboot", "update status", "update try", "update keep", "update back"}
     assert set(board_net.READ + board_net.CHANGE) <= known
 
 

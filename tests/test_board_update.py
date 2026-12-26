@@ -29,7 +29,7 @@ def far(pc, monkeypatch):                                   # noqa: F811
 
     def set_(**kw):
         t = {"trial": "none", "after": "on", "starts": 1, "s": 100, "elf": hexof(OLD), "copy": "cur",
-             "free": 64 << 20, "log": "1.000 info shell/1 hello", "new": hexof(GOOD)}
+             "held": 0, "old": 1, "free": 64 << 20, "log": "1.000 info shell/1 hello", "new": hexof(GOOD)}
         t.update(kw)
         path.write_text(json.dumps(t))
     set_()
@@ -146,6 +146,29 @@ def test_a_console_that_went_back_is_said(far, capsys):
     far.set(after="back")
     assert run("update", "try", *far.pair(GOOD)) == 1
     assert "It is back." in capsys.readouterr().out
+
+
+def test_a_trial_is_sent_back_now(far, capsys):
+    assert run("update", "back") == 2                           # none runs
+    tried(far)
+    assert run("update", "back") == 0
+    assert "It is back." in capsys.readouterr().out
+    far.set(trial="on", refuses=1)
+    assert run("update", "back") == 2
+    assert "did not go back" in capsys.readouterr().err
+
+
+def test_a_lost_old_version_is_said_and_sent_again(far, capsys):
+    """Two power cuts can cost the console its old version: the new one is
+    kept all the same, or the old one goes there once more."""
+    tried(far, old=0, s=590)
+    far.sent.clear()
+    assert run("update", "back") == 2
+    assert "--was IMAGE MANIFEST" in capsys.readouterr().err
+    assert run("update", "back", "--was", *far.pair(OLD)) == 0
+    assert [n for n, _ in far.sent] == ["was.bin", "was.json"]
+    far.set(trial="on", elf=hexof(GOOD), old=0, held=1, s=9000)
+    assert run("update", "keep") == 0, capsys.readouterr().out
 
 
 def test_the_copy_lands_under_its_name(pc, monkeypatch):    # noqa: F811

@@ -389,8 +389,10 @@ version before it is put back from the card, unless `update keep` came.
 starts, the desk, the shelf, the log, a picture, three quiet minutes); one is
 left out only by `--skip NAME`. `update status` says the starts and the
 minutes used. A power cut starts the ten minutes again, nine times at most
-(the installer's count, in NVS). A card that no longer reads keeps the running
-version, unconfirmed. Settings' Updates and the update screen say a trial
+(the installer's count, in NVS). `update back` puts the old version back at
+once. A card that no longer reads, or that lost the old version, keeps the
+running one, unconfirmed: Settings and `status` say so, `keep` still keeps it,
+and `update back --was IMAGE MANIFEST` sends the old one again. Settings' Updates and the update screen say a trial
 runs; no other screen does. `try` refuses, and changes nothing, where the card
 has no signed copy of the version that runs, where the partition table
 differs, or where the manifest brings an installer or radio firmware the

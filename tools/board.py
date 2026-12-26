@@ -1749,10 +1749,11 @@ def parser(dirs):
     p = verb("pair", help="by the cable: ask the console to let this PC in over the network")
     p.add_argument("--host", help="its address there, where `NAME.local` does not resolve")
     p = verb("update", help="(--net) a signed image tried there, then kept or gone back by itself")
-    p.add_argument("what", choices=("status", "try", "keep"))
+    p.add_argument("what", choices=("status", "try", "keep", "back"))
     p.add_argument("files", nargs="*", metavar="IMAGE MANIFEST", help="(try) the signed pair")
     p.add_argument("--was", nargs=2, metavar=("IMAGE", "MANIFEST"),
-                   help="(try) the signed pair of the version that runs, for a card without it")
+                   help="(try) the signed pair of the version that runs, (back) of the one "
+                        "before it, for a card without it")
     p.add_argument("--skip", action="append", default=[], metavar="CHECK",
                    help="(keep) leave this one check out, by its name")
     p = verb("soak", help="the soak: booted, then ROUNDS of every runtime, the "

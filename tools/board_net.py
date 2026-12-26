@@ -36,7 +36,7 @@ import time
 
 READ = ("state", "log", "shot", "mem", "sram", "psram", "pmem", "update status")
 CHANGE = ("run", "leave", "desk", "push", "remove", "py", "tap", "swipe", "open", "sh", "reboot",
-          "update try", "update keep")
+          "update try", "update keep", "update back")
 BUSY_S = 5 * 60
 HOURS = ("07:00", "22:00")      # a change in between needs --asked
 SSH = ["ssh"]

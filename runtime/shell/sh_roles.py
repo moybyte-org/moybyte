@@ -97,6 +97,8 @@ the http worker's own wait), never `online()`.
                              next `reboot`, on trial (device/moy_ota_trial.py)
   update keep                the version on trial stays; else ten minutes after
                              its start the one before it is put back
+  update back                the version before it put back now, from the card,
+                             or from the pair sent as was.bin and was.json
   cron [list]                each crontab line (/etc/crontab) and its next
                              run, local, or `-` while the clock is not set
   cron reload                read the crontab again (an edit by hand) and arm it
@@ -297,8 +299,11 @@ def r_update(d, a):
         no = trial.keep()
     elif a == ["try"]:
         no = yield from trial.stage()
+    elif a == ["back"]:
+        d.ws.leave_every_surface()          # every open edit written: it ends in a restart
+        no = yield from trial.back()
     else:
-        return _usage(d, "update", "[status] | try | keep")
+        return _usage(d, "update", "[status] | try | keep | back")
     if no:
         d.err("update", no)
         return 1

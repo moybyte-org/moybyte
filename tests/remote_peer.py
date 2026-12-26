@@ -104,6 +104,10 @@ def update(word):
         sys.stderr.write("Connection to 192.168.7.9 closed by remote host.\n")
     elif word == "update keep":
         t["trial"] = "kept"
+    elif word == "update back":
+        if not t.get("refuses"):
+            t["trial"] = "back"
+            sys.stderr.write("Timeout, server 192.168.7.9 not responding.\n")
     elif word == "update try":
         t["elf"] = t["new"]
         print("ready")
@@ -111,10 +115,12 @@ def update(word):
         t["s"] += t.get("pace", 0)
         t["starts"] += t.get("falls", 0)
         print("It is %(trial)s.\nUPDATE trial=%(trial)s why=0 starts=%(starts)d spent=0/9 s=%(s)d/600 "
-              "held=0 elf=%(elf)s copy=%(copy)s free=%(free)d label=v9" % t)
+              "held=%(held)d old=%(old)d elf=%(elf)s copy=%(copy)s free=%(free)d label=v9" % t)
     with open(path, "w") as f:
         json.dump(t, f)
-    return 255 if word == "reboot" else 0
+    if word == "update back" and t.get("refuses"):
+        return 1
+    return 255 if word in ("reboot", "update back") else 0
 
 
 def main():
