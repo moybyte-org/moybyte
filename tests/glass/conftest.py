@@ -48,6 +48,7 @@ def _area(item):
 def pytest_configure(config):
     for line in ("needs(*names): the capabilities the check needs (tools/board_caps.py)",
                  "peer_needs(*names): what a pair check needs of the peer board",
+                 "crashes_the_console: the check crashes its console on purpose",
                  "check(name): the generic check a [[hardware.resource]] row names",
                  "xfail_on(*boards, reason): a strict xfail on boards new to the check"):
         config.addinivalue_line("markers", line)
@@ -205,7 +206,7 @@ def left_as_found(request):
     yield
     after = _found(b)
     crashed = on_glass.crash_left(crash, b.pyval(on_glass.CRASH, timeout=20))
-    if crashed:
+    if crashed and not list(request.node.iter_markers("crashes_the_console")):
         pytest.fail("%s: %s" % (request.node.name, crashed), pytrace=False)
     left = ["%s %r (found %r)" % (k, more, before[k]) for k, more in
             ((k, on_glass.left_over(before[k], after[k])) for k in FOUND) if more]
