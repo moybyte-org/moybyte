@@ -18,6 +18,7 @@ typedef struct {
     const uint16_t *pal;                // RGB565, by the core's colour index
     uint16_t *dst;                      // NULL: a line that is not shown, whose sprites count
     uint16_t y, room;                   // the line, and the pixels dst has
+    int end;                            // no line: the lines before it were a picture (gen_picture_end)
 } gen_line_t;
 
 // Whether gen_line_draw draws what the chip is set to; the core does the rest

@@ -17,6 +17,12 @@ gen_line_t *gen_line_next(void);
 void gen_line_give(void);
 // Waits until every line given is drawn, drawing them too.
 void gen_lines_settle(void);
+// A picture's last line is given: it is done once every line before is drawn,
+// which nobody waits for here. The pictures done, a count, and a wait for the
+// one after the first `seen`, which must have been begun.
+void gen_picture_end(void);
+uint32_t gen_pictures(void);
+void gen_picture_await(uint32_t seen);
 // The lines given and not drawn.
 extern uint32_t g_gen_lines_given, g_gen_lines_drawn;
 static inline uint32_t gen_lines_behind(void) {

@@ -54,7 +54,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import build  # noqa: E402
 
-DRAGON = os.path.join(HERE, "roms", "dragons-castle.md")
+DRAGON = os.path.join(build.TREES, "roms", "dragons-castle.md")
 PRESSES = ["400-410:run", "500-510:run", "600-1200:right", "800-820:b", "1000-1020:a"]
 
 BANK = 0x80000
@@ -622,7 +622,8 @@ def main():
         runs = [(n, exe, {}) for n, exe in exes.items()] + [
             ("fast and late", exes["fast"], {"GEN_LAG": str(args.lag)}),
             ("fast ahead and late", exes["fast ahead"], {"GEN_LAG": str(args.lag)}),
-            ("fast ahead in a match", exes["fast ahead"], {"GEN_MATCH": "1"})]
+            ("fast ahead in a match", exes["fast ahead"], {"GEN_MATCH": "1"}),
+            ("every second frame", exes["MAME's Z80"], {"GEN_HALF": "1"})]
 
         def play(rom, updates, presses, ram=0, frames=1):
             """Every build over the game; the plain one's lines, and what the
@@ -633,10 +634,22 @@ def main():
                                           else subprocess.DEVNULL, text=True, env=dict(env, **way)))
                      for n, exe, way in runs]
             out = {n: r.communicate()[0].splitlines() for n, r in going}
+            half = [ln.split() for ln in out["every second frame"]]
+            for i, ln in enumerate(half):       # its machine and its sound are every build's
+                if ln[0].isdigit():
+                    ln[2] = out["MAME's Z80"][i].split()[2]
+            if [" ".join(ln) for ln in half] != out["MAME's Z80"]:
+                sys.exit("%s: a frame not drawn changes what comes after it" % os.path.basename(rom))
+            if sum(ln.split()[2] != "0" * 16 for ln in out["every second frame"] if ln[0].isdigit()) < updates // 4:
+                sys.exit("%s: too few pictures of every second frame" % os.path.basename(rom))
             for n, r in going:
                 if r.returncode != 0:
                     sys.exit("%s: the %s build ended with %d" % (os.path.basename(rom), n, r.returncode))
+                if n == "every second frame":
+                    continue
                 own = "plain" if n in ("plain", "fast, its own Z80") else "MAME's Z80"
+                # The emulator's own thread draws every second frame.
+                own = "every second frame" if n in ("fast ahead", "fast ahead and late") else own
                 differ = [a.split()[0] for a, b in zip(out[own], out[n]) if a != b]
                 if differ or len(out[n]) != len(out[own]):
                     sys.exit("%s: the %s build leaves the %s one at %s, on %d of %d updates" % (

@@ -35,10 +35,19 @@
 #include "gen_beside.h"
 #ifndef __wasm__
 #include <pthread.h>
+
+#include "bell.h"
 #endif
 
 #pragma GCC poison __atomic_exchange_n __atomic_compare_exchange_n __atomic_test_and_set
 #pragma GCC poison __atomic_add_fetch __atomic_sub_fetch __atomic_fetch_add __atomic_fetch_sub
+
+#ifdef GEN_PROF
+#define P_WAIT 7
+int gen_prof(int part);                 // gen.c: a --prof build's timer
+#else
+#define gen_prof(part) 0
+#endif
 
 static ClownMDEmu *g_emu;
 static int g_thread;                    // there is a second thread
@@ -86,13 +95,28 @@ static void wake(void) {
 static gen_line_t *g_line;
 uint32_t g_gen_lines_given, g_gen_lines_drawn;     // the emulator's count, and the drawer's under the lock
 static lock_t g_drawing;
+static uint32_t g_pictures;             // those whose lines are drawn, under the lock
+#ifndef __wasm__
+static bell_t g_picture;                // rung under the lock, so by one at a time
+#endif
+
+static void line_do(const gen_line_t *line) {
+    if (!line->end) {
+        gen_line_draw(&g_emu->vdp, line);
+        return;
+    }
+    __atomic_store_n(&g_pictures, g_pictures + 1, __ATOMIC_SEQ_CST);
+#ifndef __wasm__
+    bell_ring(&g_picture);
+#endif
+}
 
 // Draws the first line nobody has, where there is one and nobody is at it.
 static int line_draw(int me) {
     int did = 0;
     if (gen_lines_behind() != 0 && try_lock(&g_drawing, me)) {
         if (gen_lines_behind() != 0) {
-            gen_line_draw(&g_emu->vdp, &g_line[g_gen_lines_drawn % LINES]);
+            line_do(&g_line[g_gen_lines_drawn % LINES]);
             __atomic_store_n(&g_gen_lines_drawn, g_gen_lines_drawn + 1, __ATOMIC_SEQ_CST);
             did = 1;
         }
@@ -111,7 +135,9 @@ gen_line_t *gen_line_next(void) {
     while (gen_lines_behind() >= LINES) {
         line_draw(EMULATOR);
     }
-    return &g_line[g_gen_lines_given % LINES];
+    gen_line_t *line = &g_line[g_gen_lines_given % LINES];
+    line->end = 0;
+    return line;
 }
 
 void gen_line_give(void) {
@@ -123,10 +149,35 @@ void gen_line_give(void) {
     }
 }
 
+void gen_picture_end(void) {
+    gen_line_next()->end = 1;
+    gen_line_give();
+    wake();
+}
+
+uint32_t gen_pictures(void) {
+    return __atomic_load_n(&g_pictures, __ATOMIC_SEQ_CST);
+}
+
+void gen_picture_await(uint32_t seen) {
+#ifndef __wasm__
+    while (gen_pictures() == seen) {
+        bell_say(&g_picture);
+        if (gen_pictures() == seen) {
+            bell_sleep(&g_picture);
+        }
+    }
+#else
+    (void)seen;                         // drawn as they are given
+#endif
+}
+
 // The core's, before each byte it writes to video memory (clownmdemu.patch).
 void gen_vram_write(void) {
     if (gen_lines_behind() != 0) {
+        int was = gen_prof(P_WAIT);
         gen_lines_settle();
+        (void)gen_prof(was);
     }
 }
 
@@ -335,6 +386,7 @@ int gen_beside_start(ClownMDEmu *emu) {
     g_fm = emu->fm;
 #if !defined __wasm__ && !defined GEN_PLAIN_BESIDE
     pthread_t thread;
+    bell_init(&g_picture);
     pthread_mutex_lock(&g_wake);
     if (pthread_create(&thread, NULL, beside, NULL) == 0) {
         pthread_detach(thread);

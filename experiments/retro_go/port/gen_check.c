@@ -10,9 +10,12 @@
 // GEN_FRAMES=N makes an update N frames long, which draws one frame in N.
 // GEN_LAG=N holds the second thread's work up by 0 to N microseconds a piece,
 // so it trails the emulator as a busy core makes it.
-// Built with GEN_AHEAD, the emulator's thread runs an update's frames while
-// the last picture is shown, which must stand meanwhile; GEN_MATCH=1 has the
-// update run them itself, as in a match.
+// Built with GEN_AHEAD, the emulator's thread runs an update's frames, and
+// those and their lines are waited for here, so that an update's machine, and
+// the picture it brought (0 where none), are the ones of a build with no
+// thread that draws the same frames; the picture shown must stand while the
+// next is drawn. GEN_MATCH=1 has the update run them itself, as in a match, and
+// GEN_HALF=1 the same, each second frame drawn as the thread does.
 // GEN_QUIET=1 prints none of them, GEN_RAM=N the first N words of the 68000's
 // RAM at the end, GEN_PPM=FILE writes the last picture, and GEN_PCM=FILE the
 // sound, as the console was given it.
@@ -104,6 +107,15 @@ int32_t moy_list(const char *prefix, int32_t prefix_len, int32_t index, char *ds
 
 int32_t moy_snd(const int16_t *pcm, int32_t n) {
     static FILE *out;
+    // A stream found empty once, whose silence is no sound of the game's.
+    static int asked;
+    if (n == 0) {
+        return 5000 - (asked != 0 ? 1 : (asked = 1, 0));
+    }
+    if (asked == 1) {
+        asked = 2;
+        return n;
+    }
     if (out == NULL && getenv("GEN_PCM") != NULL) {
         out = fopen(getenv("GEN_PCM"), "wb");
     }
@@ -306,8 +318,30 @@ static int psg_same(unsigned runs) {
 }
 #endif
 
+#ifdef GEN_AHEAD
+static uint64_t own(void) {
+    return g_own == NULL ? 0 : hash(FNV, g_own, (size_t)g_ow * (size_t)g_oh * 2);
+}
+#endif
+
 static uint64_t picture(void) {
     return g_picture == NULL ? 0 : hash(FNV, g_picture, (size_t)g_picture_w * (size_t)g_picture_h * 2);
+}
+
+// An update with no thread that draws the frames the emulator's own would:
+// a line's sprites leave a word for the next, so a picture is of the frames
+// that were drawn before it too.
+static void half_update(int n) {
+    static unsigned since;
+    read_pads();
+    for (int one = 0; n-- > 0;) {       // and one an update, which takes no more
+        int shown = ++since >= 2 && !one;
+        since = shown ? 0 : since;
+        one |= shown;
+        play(shown);
+    }
+    gen_lines_settle();
+    newest();
 }
 
 int main(int argc, char **argv) {
@@ -347,24 +381,37 @@ int main(int argc, char **argv) {
     g_lag = getenv("GEN_LAG") != NULL ? (unsigned)atoi(getenv("GEN_LAG")) : 0;
     g_emulator = pthread_self();
     init();
+#ifdef GEN_AHEAD
     if (g_ready && getenv("GEN_MATCH") == NULL) {
         ahead_start();
+        g_even = g_ahead;
     }
-    uint64_t shown = 0;
+#endif
+    int half = getenv("GEN_HALF") != NULL;
     for (g_update = 0; g_ready && g_update < updates; g_update++) {
+        uint32_t had = g_newest;
         g_picture = NULL;
-        update(dt);
-        draw();
+        if (half) {
+            half_update(moy_rg_frames(dt, g_rate));
+        } else {
+            update(dt);
+        }
+#ifdef GEN_AHEAD
         if (g_ahead) {
-            uint64_t before = picture();
-            batch_take();
-            if (before != shown || picture() != shown) {
+            uint64_t held = own();
+            ahead_settle();
+            while (gen_lines_behind() != 0) {
+                usleep(20);
+            }
+            if (own() != held) {
                 fprintf(stderr, "update %d: the picture shown moved under the console\n", g_update);
                 return 3;
             }
-            g_picture = NULL;
+            newest();
+        }
+#endif
+        if ((!g_ahead && !half) || g_newest != had) {
             draw();
-            shown = picture();
         }
         if (!quiet) {
             uint64_t m = hash(FNV, g_emu->state.m68k.ram, sizeof g_emu->state.m68k.ram);

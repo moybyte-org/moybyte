@@ -187,7 +187,7 @@ def sources(core, chip):
 STATE = []     # --state: ["-DMOY_RG_STATE"], each update's state in pmem (moy_rg_state.c), and --room's and
                # --stats' own
 PROF = []      # --prof: ["-DGEN_PROF"], the Mega Drive module's parts timed (port/gen.c)
-GEN_PARTS = ["rest", "68k", "z80", "vdp", "fm", "psg", "mix"]        # port/gen.c's P_
+GEN_PARTS = ["rest", "68k", "z80", "vdp", "fm", "psg", "mix", "wait"]        # port/gen.c's P_
 # What the Mega Drive module does in place of its core, each by its own switch
 # (--plain NAME takes it out, which is the reference check_gen.py plays):
 # the 68000's direct way to memory (port/gen_bus.h), MAME's Z80
@@ -606,7 +606,7 @@ def main():
     ap.add_argument("--plain", action="append", default=[], choices=sorted(GEN_FAST),
                     help="the Mega Drive module with its core's own way for this part")
     ap.add_argument("--ahead", action="store_true",
-                    help="the Mega Drive module runs an update's frames while the console shows the last ones")
+                    help="the Mega Drive module's emulator on a thread of its own, every second frame drawn (port/ahead.h)")
     ap.add_argument("--script", action="store_true",
                     help="ps1: a build that plays the cart's flips.ref and logs its frames' time")
     ap.add_argument("--budget", action="store_true", help="ps1: --script, and where in the core the time went")
