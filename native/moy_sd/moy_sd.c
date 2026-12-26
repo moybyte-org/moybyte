@@ -294,8 +294,9 @@ static int probe(sdmmc_host_t *host, const char **what) {
 // copies to or from `buf` with the CPU, so `buf` goes to the card as it is,
 // through sdmmc_{read,write}_sectors_dma: the public sdmmc_read_sectors would
 // refuse a PSRAM `buf` and take a DMA block per call for it.
-// Between commands the bus is given back for long enough that a band of the
-// boot animation waiting for it (moy_lcd's THE BUS'S TURN) takes it.
+// Between commands a bus the panel shares is given back for long enough that
+// a band of the boot animation waiting for it (moy_lcd's THE BUS'S TURN)
+// takes it.
 #define TURN_GIVEN_US 40
 static int spi_io(uint32_t start, uint8_t *buf, uint32_t count, int write) {
     esp_err_t err = ESP_OK;
@@ -303,11 +304,13 @@ static int spi_io(uint32_t start, uint8_t *buf, uint32_t count, int write) {
         uint32_t n = count - i < MOY_SD_RUN ? count - i : MOY_SD_RUN;
         uint8_t *at = buf + (size_t)i * MOY_SD_SECTOR;
         size_t len = (size_t)n * MOY_SD_SECTOR;
+#if defined(SD_SPI_ATTACH)
         if (i > 0) {
             card_gate(0);
             esp_rom_delay_us(TURN_GIVEN_US);
             card_gate(1);
         }
+#endif
         err = write ? sdmmc_write_sectors_dma(s_card, at, start + i, n, len)
                     : sdmmc_read_sectors_dma(s_card, at, start + i, n, len);
     }
