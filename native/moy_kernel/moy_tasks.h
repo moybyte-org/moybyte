@@ -134,7 +134,7 @@
 // PSRAM: it touches no flash, and the radio copies every frame it is handed.
 // The PPA's bounce worker (native/p4/moy_ppa, P4 boards) runs on the VM's
 // core, above it, its stack in PSRAM: it queues copies and scales, touches no
-// flash, and lives from the first frame that needs it to the reboot.
+// flash, and lives from the boot to the reboot.
 // The webhost's server (native/moy_net/moy_webhost.c, THE SERVER'S TASK) runs
 // on core 0 at the bottom, its stack in PSRAM as the saver's and a shell
 // runner's are: it reaches the store only through the store's lock and bus

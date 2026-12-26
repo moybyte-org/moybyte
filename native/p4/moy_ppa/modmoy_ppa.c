@@ -193,6 +193,9 @@ static bool ppa_wait(uint32_t keep) {
     return true;
 }
 
+static bool rb_task_make(void);
+static bool fb_make(void);
+
 // init() -> True once the SRM client is registered (idempotent). False on
 // failure (no PPA / OOM), so the caller can fall back to the CPU kernel.
 static mp_obj_t moy_ppa_init(void) {
@@ -246,6 +249,8 @@ static mp_obj_t moy_ppa_init(void) {
     }
     s_submitted = 0;
     s_done = 0;
+    rb_task_make();
+    fb_make();
     return mp_const_true;
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(moy_ppa_init_obj, moy_ppa_init);
@@ -683,11 +688,12 @@ static void rb_free_bands(void) {
 
 static void rb_worker(void *arg);
 
-// The worker, its queue and the GDMA, which copy_scale needs without the
-// bands; a failure latches for the session.
+// The worker and its queue, made at the boot (moy_ppa_init): the task's
+// control block is internal SRAM kept to the reboot, and made by a session's
+// first frame it parts the free space there. A failure latches for the session.
 static bool s_rb_task_dead = false;
 
-static bool rb_task_setup(void) {
+static bool rb_task_make(void) {
     if (s_rb_task_dead) {
         return false;
     }
@@ -714,6 +720,14 @@ static bool rb_task_setup(void) {
             s_rb_task_dead = true;
             return false;
         }
+    }
+    return true;
+}
+
+// ...and the GDMA, which copy_scale needs without the bands.
+static bool rb_task_setup(void) {
+    if (!rb_task_make()) {
+        return false;
     }
     rb_dma_install();                                 // absent -> CPU copies, still off the frame
     return true;
@@ -1402,6 +1416,18 @@ static void fb_wait_inner(void) {
     s_fb_inval_us = (uint32_t)(esp_timer_get_time() - t1);
 }
 
+// The 2D-DMA's copy engine, made at the boot and kept, as the bounce worker.
+static bool fb_make(void) {
+    if (s_fb == NULL && !s_fb_dead) {
+        esp_async_fbcpy_config_t cfg = {};
+        if (esp_async_fbcpy_install(&cfg, &s_fb) != ESP_OK) {
+            s_fb = NULL;
+            s_fb_dead = true;
+        }
+    }
+    return s_fb != NULL;
+}
+
 // fbcpy(dst, dw, dh, dx, dy, src, sw, sh, sx, sy, w, h[, nb]) -> True once
 //   the w x h block at (sx, sy) of the sw x sh RGB565 picture `src` is copied
 //   (blocking) or queued (`nb`; fence with fbcpy_wait()) to (dx, dy) of the
@@ -1430,14 +1456,9 @@ static mp_obj_t moy_ppa_fbcpy(size_t n_args, const mp_obj_t *args) {
         s_fb_refused++;
         return mp_const_false;
     }
-    if (s_fb == NULL) {
-        esp_async_fbcpy_config_t cfg = {};
-        if (esp_async_fbcpy_install(&cfg, &s_fb) != ESP_OK) {
-            s_fb = NULL;
-            s_fb_dead = true;
-            s_fb_refused++;
-            return mp_const_false;
-        }
+    if (!fb_make()) {
+        s_fb_refused++;
+        return mp_const_false;
     }
     int64_t t0 = esp_timer_get_time();
     if (esp_cache_msync((uint8_t *)src.buf + (size_t)sy * (size_t)sw * 2u,
@@ -1911,14 +1932,9 @@ static mp_obj_t moy_ppa_shift_in(size_t n_args, const mp_obj_t *args) {
         }
         s_sh_cap = (size_t)sw * SHIFT_BAND * 2u;
     }
-    if (s_fb == NULL) {
-        esp_async_fbcpy_config_t cfg = {};
-        if (esp_async_fbcpy_install(&cfg, &s_fb) != ESP_OK) {
-            s_fb = NULL;
-            s_fb_dead = true;
-            s_sh_refused++;
-            return mp_const_false;
-        }
+    if (!fb_make()) {
+        s_sh_refused++;
+        return mp_const_false;
     }
     if (esp_cache_msync((void *)lo, (size_t)(hi - lo),
                         ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_INVALIDATE) != ESP_OK) {
