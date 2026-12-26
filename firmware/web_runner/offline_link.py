@@ -71,7 +71,8 @@ class ConsoleOffline:
 
     def ask(self):
         """Once a page: a console that holds a copy its owner never chose
-        ("asks") asks here before it goes. Polled between frames until the
+        ("asks") asks here before it goes; Not now is told to the board, which
+        then says "asks" to no browser. Polled between frames until the
         board has answered and the question found the glass free."""
         if self._told:
             return
@@ -85,7 +86,8 @@ class ConsoleOffline:
                 "Remove the console's copy?",
                 "This page comes from the internet now. Works offline in Settings "
                 "keeps the copy (%s)." % _mb(st.get("needs") or 0),
-                lambda: self._ask({"action": "offline", "on": False}), verb="remove")
+                lambda: self._ask({"action": "offline", "on": False}), verb="remove",
+                no=lambda: self._ask({"action": "offline", "later": True}))
 
     def press(self):
         """Install where it is off, remove where it is on: at once, or once

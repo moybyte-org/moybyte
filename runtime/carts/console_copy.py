@@ -36,7 +36,7 @@ def word(st):
     if st.get("on"):
         return "Not installed" if st.get("error") else "Installing"
     need = st.get("needs")
-    return "%s (%s)" % ("Keep" if st.get("asks") and st.get("installed") else "Install",
+    return "%s (%s)" % ("Keep" if st.get("installed") else "Install",
                         _mb(need) if need else "?")
 
 
@@ -122,3 +122,9 @@ class ConsoleCopy:
             pass
         a.drop(keep=False)
         return True, "The browser console is online again."
+
+    def later(self):
+        """"Not now" to the question about a copy nobody chose: (ok, message).
+        A console with a screen asks it; a board that never does has nothing
+        to put off."""
+        return False, "This board asks nothing about its copy."

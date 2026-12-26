@@ -5072,11 +5072,18 @@ COPY_ASKED = ("window.__moyState().then(function (s) { "
               "var p = s.wifi_panel; return !!(p && p.card && p.card[0] == 'remove'); })")
 
 
+def _copy_asks(board):
+    """Whether the console's page asks about its copy at its next load."""
+    return board.pyval("ws.console_offline is not None and ws.console_offline.state()['asks']",
+                       timeout=30, strict=True)
+
+
 def _paired_page(board, paged, tmp_path):
     """The console's own page in headless Chrome, paired by its QR's token:
     (the browser, a function that loads the page again with Files open). A
-    console with a copy nobody chose is asked about on every load, before
-    Files opens: the answer is Not now, the copy its owner's."""
+    console with a copy nobody chose has the page ask about it before Files
+    opens: the answer is Not now, which the console keeps, so a test that
+    found `_copy_asks` true ends with `_ask_again`."""
     line = board.cmd("web", wait_for="WEB ", timeout=60)
     url, end = "", time.monotonic() + 90
     while time.monotonic() < end and ("#" not in url or "//0.0.0.0" in url):
@@ -5088,18 +5095,25 @@ def _paired_page(board, paged, tmp_path):
     paged(base)
     page = Browser(types.SimpleNamespace(url=base.rstrip("/"), password=None), tmp_path / "chrome")
     frags = ["#" + frag]                    # spent by the first load
-    asks = board.pyval("ws.console_offline is not None and ws.console_offline.state()['asks']",
-                       timeout=30, strict=True)
     not_now = [{"waitFor": COPY_ASKED, "timeout": 30000}, {"key": "Escape"},
                {"waitFor": "%s.then(function (up) { return !up; })" % COPY_ASKED,
-                "timeout": 10000}] if asks else []
+                "timeout": 10000}]
 
     def load():
+        asks = _copy_asks(board)
         page.run([{"waitFor": "(function () { var s = document.getElementById('s'); "
                               "return !!(s && s.textContent == 'live'); })()", "timeout": 120000}]
-                 + not_now + OPEN_FILES, query=FILES_DESK + (frags.pop() if frags else ""),
+                 + (not_now if asks else []) + OPEN_FILES, query=FILES_DESK + (frags.pop() if frags else ""),
                  boot_ms=180000, strict=True, quiet=True)
+        assert not asks or not _copy_asks(board), "Not now did not reach the console"
     return page, load
+
+
+def _ask_again(board):
+    """The console's own Not now taken back: its owner has not answered."""
+    board.pyexec("import os\nws.console_offline.op(lambda: os.remove(ws.console_offline._later_file))",
+                 strict=True)
+    assert _copy_asks(board)
 
 
 def _served_link(board):
@@ -5234,6 +5248,7 @@ def test_the_page_and_the_console_share_one_trash(board, paged, tmp_path):
 
     _room_to_pair(board)
     on("g['_zaside']()")
+    copy_asks = _copy_asks(board)
     page, kids = None, ()
     try:
         crc = on("g['_zmake'](%r, %r, 160)" % (folder, name))
@@ -5271,6 +5286,8 @@ def test_the_page_and_the_console_share_one_trash(board, paged, tmp_path):
             page.close()
             _web_off(board)
         _unpair(board, kids)
+        if copy_asks and not _copy_asks(board):
+            _ask_again(board)
         on("g['_zrm'](%s)" % here)
         on("g['_zunside']()")
         for p in reversed(made):

@@ -48,8 +48,11 @@ class Board:
             if self.refuse:
                 return _Answer(str(self.tmp / "a"), 409, {"ok": False, "message": self.refuse,
                                                          "offline": self.offline})
-            self.offline = dict(self.offline, on=doc["on"], busy=True,
-                                progress=[0, 2100000] if doc["on"] else None)
+            if doc.get("later"):
+                self.offline = dict(self.offline, asks=False)
+            else:
+                self.offline = dict(self.offline, on=doc["on"], busy=True,
+                                    progress=[0, 2100000] if doc["on"] else None)
         return _Answer(str(self.tmp / "a"), 200, {"state": "idle", "offline": self.offline})
 
 
@@ -112,7 +115,8 @@ def test_the_row_installs_shows_progress_and_removes(tmp_path, monkeypatch):
 def test_the_page_asks_before_a_console_s_copy_goes(tmp_path, home):
     """A console holding a copy nobody chose says "asks": the page asks once,
     on its home, the launcher or the desk of a wide window, and only Remove
-    takes the copy."""
+    takes the copy. Not now is told to the board, so the next page asks
+    nothing, and the row still says the copy can be kept."""
     import offline_link
     from ws_helpers import build_desktop_ws
     ws = build_desktop_ws(tmp_path)
@@ -135,9 +139,14 @@ def test_the_page_asks_before_a_console_s_copy_goes(tmp_path, home):
         assert not ws.confirm.open, "asked once"
 
     asked(ws.confirm.cancel)
-    assert board.asked == []
+    assert board.asked == [{"action": "offline", "later": True}]
+    off = ws.console_offline = offline_link.ConsoleOffline(board, ws)
+    for _ in range(4):
+        off.ask()
+    assert not ws.confirm.open and off.word() == "Keep (3.1 MB)"
+    board.offline = dict(board.offline, asks=True)
     asked(ws.confirm.answer)
-    assert board.asked == [{"action": "offline", "on": False}]
+    assert board.asked[1:] == [{"action": "offline", "on": False}]
     board.offline = dict(board.offline, asks=False, busy=False)
     off = offline_link.ConsoleOffline(board, ws)
     for _ in range(4):
