@@ -456,7 +456,8 @@ class Small(PageHost, Layer):
     cx = cy = 0
 
     def __init__(self, ws, names):
-        PageHost.__init__(self, ws, names, "junior", build)
+        PageHost.__init__(self, ws, names, "junior", build,
+                          _ui.kept_host(ws.kept_hosts, "editor_junior", "editor_junior", self))
         self.layout = self
         self.junior = None
         self.sheet_ = None          # the sheet over the page: "more", "grow" or None
