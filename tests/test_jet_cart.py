@@ -39,6 +39,7 @@ and FAIL under `CI` or `MOYBYTE_REQUIRE_HOST_WASM`, where a skip would hide
 the tier.
 """
 
+import copy
 import hashlib
 import json
 import os
@@ -212,6 +213,58 @@ def test_the_teapot_builds_a_native_module(tmp_path):
     with pytest.raises(jet_cart.BuildError):
         jet_cart.build_native(jet_cart.cart_spec("esp88"), "esp32s3",
                               str(tmp_path / "esp88.elf"), signed=False)
+
+
+def test_a_native_module_is_made_once_by_what_it_is_made_of(tmp_path, monkeypatch):
+    """A second build copies the first's module, byte for byte, with nothing
+    compiled; a flag, a header the compiles search or the SDK moved is
+    another module's; and what is kept is never the signed one."""
+    from tools import elf_cart, jet_cart
+    if not elf_cart.available("esp32s3"):
+        pytest.skip("no esp32s3 toolchain")
+    spec = jet_cart.cart_spec("teapot")
+    first, again = str(tmp_path / "a.elf"), str(tmp_path / "b.elf")
+    jet_cart.build_native(spec, "esp32s3", first, signed=False)
+    keys = []
+    made = elf_cart.cached
+
+    def kept(out_dir, name, make):
+        keys.append(os.path.basename(out_dir))
+        return made(out_dir, name, make)
+
+    def signs(out, chip, sign_with=None):
+        with open(out, "ab") as f:
+            f.write(b"SIGNED")
+        return out
+
+    def compiles(cmd):
+        raise AssertionError("compiled: %s" % cmd[-1])
+    monkeypatch.setattr(elf_cart, "cached", kept)
+    monkeypatch.setattr(elf_cart, "sign", signs)
+    monkeypatch.setattr(jet_cart, "_run", compiles)
+    jet_cart.build_native(spec, "esp32s3", again)
+    with open(first, "rb") as f, open(again, "rb") as g:
+        data = f.read()
+        assert g.read() == data + b"SIGNED"
+    jet_cart.build_native(spec, "esp32s3", again, signed=False)
+    with open(again, "rb") as g:
+        assert g.read() == data
+    assert len(set(keys)) == 1
+
+    def key(spec=spec):
+        with pytest.raises(AssertionError, match="compiled"):
+            jet_cart.build_native(spec, "esp32s3", again, signed=False)
+        return keys[-1]
+    folder = tmp_path / "inc"
+    folder.mkdir()
+    wider = copy.copy(spec)
+    wider.includes = tuple(spec.includes) + (str(folder),)
+    (folder / "a.h").write_text("1")
+    one = key(wider)
+    (folder / "a.h").write_text("2")
+    two = key(wider)
+    monkeypatch.setattr(jet_cart, "NATIVE_CXXFLAGS", jet_cart.NATIVE_CXXFLAGS + ["-DX"])
+    assert len({keys[0], one, two, key()}) == 4
 
 
 def test_the_toolchain_is_the_tier_s(jet):

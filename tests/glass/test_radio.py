@@ -10,6 +10,7 @@ import glass
 from glass import needs, check
 from on_glass import (cart_up, WASM_RUN_SRAM_MAX, WASM_STEP_20000, _ble, _sh, rest_holders,
                       station_up, wasm_run)
+from glass.test_sram import DMA_FREE, grown
 
 
 def pkg_installs_a_cart_from_the_carts_repo(board, ident="teapot"):
@@ -264,6 +265,97 @@ def test_the_clock_syncs_when_the_network_comes_up(board):
 @check("radio")
 def test_bluetooth_stops_and_starts_again(board):
     ble_stops_and_starts_again(board)
+
+
+# (the word Settings shows of a start that failed, the notifications of it).
+BLE_SAID = ("(%s.settings_status()[4], [(n.id, n.summary, n.body) for n in "
+            "__import__('notifications').NOTES.list if 'start Bluetooth' in n.summary])")
+BLE_WAITS_S = 6.0           # moy_ble_frame asks again each second; the host's start beside it
+
+
+@needs("console", "ble", "lua", "esp32s3")
+def test_bluetooth_waits_for_a_games_memory(board, sram_grow):
+    """THE SRAM BUDGET's BLE row on glass, both ways round. Beside a Lua game
+    whose heap took the internal memory a start is refused with nothing made:
+    Settings and one notification say why, naming the game, and Bluetooth is
+    up by itself once the game ends. Refused at the desk instead (the test
+    holds the memory), it waits, and a game that begins meanwhile leaves its
+    room: Bluetooth comes up beside it, the game still running."""
+    ble = _ble(board)
+    up = lambda: board.pyval("%s.available" % ble, timeout=20, strict=True) is True
+    said = lambda: board.pyval(BLE_SAID % ble, timeout=20, strict=True)
+
+    def forget():
+        for n in said()[1]:
+            board.pyexec("__import__('notifications').NOTES.clear(%d)" % n[0])
+
+    def refused():
+        """A start that makes nothing: the one notification it posts, which
+        reaches the list with a console frame."""
+        forget()
+        assert board.pyval("%s.start()" % ble, timeout=30, strict=True) is False
+        end = time.monotonic() + 5.0
+        while not said()[1]:
+            assert time.monotonic() < end, "nobody was told: %r" % (said(),)
+            board.drain(0.3)
+        error, notes = said()
+        assert error == "not enough memory" and len(notes) == 1, (error, notes)
+        assert "not enough memory" in notes[0][1], notes
+        return notes[0][2]
+
+    def comes_up():
+        t0 = time.monotonic()
+        while not up():
+            assert time.monotonic() - t0 < BLE_WAITS_S, "Bluetooth never came up: %r" % (said(),)
+            board.drain(0.3)
+        return time.monotonic() - t0
+
+    if not board.pyval("%s.settings_status()[0]" % ble, strict=True):
+        pytest.skip("Bluetooth is turned off in this board's Settings")
+    was = up()
+    line = board.pyval("__import__('moy_play').sram()", strict=True)
+    need = line[0] + line[1 + board.pyval("__import__('moy_play').SRAM_BLE", strict=True)]
+    hold = "__import__('moy_play').sram_hold(%d)"
+    try:
+        if was:
+            assert board.pyval("%s.stop()" % ble, timeout=30, strict=True) is True
+        with grown(board, "SRAM Grow"):
+            free = board.pyval(DMA_FREE, strict=True)
+            if free >= need:            # a paired board's game left the room already
+                board.pyval(hold % (free - need + 8192), timeout=20, strict=True)
+            why = refused()
+            assert "SRAM Grow" in why and "starts by itself" in why, why
+            board.drain(3.0)
+            assert not up() and len(said()[1]) == 1, "it took the game's memory, or told twice"
+            assert board.state(keys=("cart",)).get("cart") == "SRAM Grow"
+        board.pyval(hold % 0, timeout=20, strict=True)
+        after = comes_up()
+        assert said()[0] is None, said()
+        assert board.pyval("%s.stop()" % ble, timeout=30, strict=True) is True
+
+        free = board.pyval(DMA_FREE, strict=True)
+        assert board.pyval(hold % (free - need + 8192), timeout=20, strict=True) > 0
+        assert "SRAM Grow" not in refused()
+        with grown(board, "SRAM Grow"):
+            assert not up()
+            floor = board.pyval("__import__('moycore').sram_report()[2]", strict=True)
+            assert floor >= need, (floor, need)
+            board.pyval(hold % 0, timeout=20, strict=True)
+            beside = comes_up()
+            board.drain(2.0)
+            st = board.state(keys=("cart", "cart_error"))
+            assert st.get("cart") == "SRAM Grow" and not st.get("cart_error"), st
+            left = board.pyval(DMA_FREE, strict=True)
+        assert board.pyval("__import__('moycore').sram_report()[2]", strict=True) < need
+        print("BLE WAITS needs %d of internal memory; up %.1f s after the game, %.1f s beside "
+              "one, %d free then" % (need, after, beside, left))
+    finally:
+        board.pyval(hold % 0, timeout=20)
+        forget()
+        if up() and not was:
+            board.pyval("%s.stop()" % ble, timeout=30)
+        elif was and not up():
+            board.pyval("%s.start()" % ble, timeout=30)
 
 
 @needs("console", "ble")

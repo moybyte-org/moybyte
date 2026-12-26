@@ -22,11 +22,17 @@ for a commit it has, and preflight runs before the push, so the stamp tries
 once and the pre-push hook leaves a detached `status SHA --wait` behind, which
 posts it once the push has landed.
 
+A step that fails is kept there too, a line each in `failed.jsonl`: {"sha",
+"dirty" (tracked changes), "date", "step", "failed" (its tests' ids), "said"
+(the last lines of one that named none)}. `failed` prints the step's failed
+tests ahead of the end of its output, which a long assertion fills.
+
 `tools/release.py` stamps its release commit: preflight passed the merge,
 and the commit on top changes `device/moy_ota.py`'s version and name only.
 
     preflight_stamp.py write SHA [KEY=VALUE ...]   # preflight's green end
     preflight_stamp.py check SHA                   # 0 when stamped
+    preflight_stamp.py failed STEP OUTPUT          # a failed step's names
     preflight_stamp.py status SHA [--wait]         # the GitHub status
     preflight_stamp.py pre-push REMOTE URL < refs  # the hook
 """
@@ -49,6 +55,11 @@ STATUS_CONTEXT = "preflight"
 LATER = "later"
 GITHUB_URL = re.compile(r"github\.com[:/]+([\w.-]+/[\w.-]+?)(?:\.git)?/*$")
 ZERO = "0" * 40
+# pytest's summary line of a test that failed or could not start: its id,
+# whose parameters may hold spaces, up to the " - " ahead of the reason.
+FAILED_TEST = re.compile(r"^(?:FAILED|ERROR) (tests/.+?)(?: - .*)?$")
+FAILED_SHOWN = 40
+TAIL = 25
 
 
 def git(cwd, *args):
@@ -84,6 +95,33 @@ def read(sha, cwd="."):
             return json.load(f)
     except (OSError, ValueError):
         return None
+
+
+def failed(step, output, cwd=".", out=None):
+    """Say why `step` failed, from its `output`: its failed tests, then the
+    end of the rest; and keep the tests' ids with the commit. Returns the
+    record."""
+    out = out or sys.stdout
+    lines = output.splitlines()
+    named = [ln for ln in lines if FAILED_TEST.match(ln)]
+    rest = [ln for ln in lines if ln not in set(named)]
+    shown = named[:FAILED_SHOWN]
+    if len(named) > len(shown):
+        shown.append("... and %d more" % (len(named) - len(shown)))
+    for ln in shown + rest[-TAIL:]:
+        print("   | " + ln, file=out)
+    out.flush()
+    rec = {"sha": git(cwd, "rev-parse", "HEAD"),
+           "dirty": bool(git(cwd, "status", "--porcelain", "--untracked-files=no")),
+           "date": datetime.datetime.now().isoformat(timespec="seconds"), "step": step,
+           "failed": [FAILED_TEST.match(ln).group(1) for ln in named]}
+    if not named:
+        rec["said"] = rest[-5:]
+    folder = stamp_dir(cwd)
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "failed.jsonl"), "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec) + "\n")
+    return rec
 
 
 def github_repo(url):
@@ -233,6 +271,9 @@ def main(argv=None):
     w.add_argument("flags", nargs="*", metavar="KEY=VALUE")
     c = sub.add_parser("check", help="exit 0 when SHA has a stamp")
     c.add_argument("sha")
+    x = sub.add_parser("failed", help="say and keep what a failed step's output names")
+    x.add_argument("step")
+    x.add_argument("output", help="the file its output is in")
     t = sub.add_parser("status", help="say SHA's stamp on GitHub (best-effort)")
     t.add_argument("sha")
     t.add_argument("--wait", action="store_true",
@@ -246,6 +287,10 @@ def main(argv=None):
         print("preflight: stamped %s green (%s)" % (a.sha[:9], write(a.sha, flags)))
         if post_status(a.sha) == LATER:
             print("preflight: the push to origin posts its GitHub status")
+        return 0
+    if a.cmd == "failed":
+        with open(a.output, encoding="utf-8", errors="replace") as f:
+            failed(a.step, f.read())
         return 0
     if a.cmd == "status":
         if read(a.sha) is None:

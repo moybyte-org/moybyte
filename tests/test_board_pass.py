@@ -281,6 +281,27 @@ def test_the_emulator_bench_s_modules_build_once_from_the_cache(bench, monkeypat
     assert "retro build failed" in capsys.readouterr().out
 
 
+def test_jet_is_built_while_the_boards_are(bench):
+    """Once a pass, for the chips of its consoles, a build beside theirs, so
+    no suite's board waits for it; not for a headless board, a -k run or a
+    build alone; and one that fails fails no board."""
+    def jet(steps):
+        return [c[3:] for c, _e in steps.cmds if board_pass.JET_CART in c]
+    both = ["--cart", "teapot", "--unsigned", "--chip", "esp32p4", "--native", "esp32p4",
+            "--chip", "esp32s3", "--native", "esp32s3"]
+    for argv, want in ((("tdeck", "cores3", "p4", "c3_zero"), [both]),
+                       (("tdeck", "p4", "--no-flash"), [both]), (("c3_zero",), []),
+                       (("tdeck", "-k", "wasm"), []), (("tdeck", "--build-only"), [])):
+        steps = FakeSteps()
+        run_pass(bench, steps, *argv, "--no-perf")
+        assert jet(steps) == want, argv
+
+    class Fails(FakeSteps):
+        def __call__(self, cmd, log, env=None):
+            return super().__call__(cmd, log, env) or int(board_pass.JET_CART in cmd)
+    assert run_pass(bench, Fails(), "tdeck", "--no-perf") == 0
+
+
 def test_every_board_builds_at_once(bench):
     """The configure lock lives in the build itself (esp32_build_lib.sh), so
     the pass holds none: the barrier breaks unless every console's build is in it

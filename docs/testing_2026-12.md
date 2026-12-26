@@ -545,6 +545,11 @@ chime's beat (`tests/test_web_chime_e2e.py`) is heard late when other
 Chromes starve its audio thread. A serial CI beside an xdist preflight is how
 a timing pin passed in one and failed in the other.
 
+- `make preflight-quick` runs, on a batch's exact commit and before any board
+  is flashed, the tests a merge breaks most
+  (`tools/preflight_quick_suites.txt`). It stamps nothing. The names a red
+  preflight printed are kept in `failed.jsonl` beside the stamps
+  (`tools/preflight_stamp.py`), which is what the list is chosen from.
 - A pin on time becomes a pin on a count wherever a counter exists, as the
   frame counters already allow.
 - The host suite runs under Python 3.11 alone, the CI image's, in preflight
