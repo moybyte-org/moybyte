@@ -245,7 +245,7 @@ class Junior:
         self.cards_view = _ui.ScrollRegion()    # the open picker's cards
         self._carded = None         # the picker its last cards were
         self._run_owed = False      # the frame's playtest asked to start again
-        self._save_owed = False     # an edit is saved at the frame's end
+        self._save_owed = False     # an edit is not saved yet (`changed`)
         self.level = 0              # the level the frame plays and the Map shows
         self._seen = None           # the run's `level` when last read (`_follow`)
         self._map = None            # the Map page (junior_map.JuniorMap), at first use
@@ -263,6 +263,7 @@ class Junior:
         self._note = None           # what the edit not saved yet leaves Undo to land on (`did`)
         self.strip = None           # the banner Moy's bubble stands in on a small screen, a rect
         self.edits = 0              # moves with every edit, Undo and Redo
+        self.looks = 0              # ...but one of one strip's own (R.OF_ONE_STRIP)
 
     def _run(self):
         self._run_owed = False
@@ -433,6 +434,7 @@ class Junior:
             return
         self.hints.edited()
         self.edits += 1
+        self.looks += 1
         self._note = note
         if restart:
             self.changed()
@@ -627,6 +629,8 @@ class Junior:
         be = self._be()
         if be is None:
             return None
+        if fn not in R.OF_ONE_STRIP:
+            self.looks += 1
         got = fn(be.program, *args)
         be.dirty = True
         be.reflow()
@@ -663,8 +667,9 @@ class Junior:
     def changed(self):
         """The program moved (an edit, Undo, Redo): saved, and the frame
         runs the cart as edited from the level's start. With no playtest (a
-        handheld) the save is this frame's end's: a press of a tree page is
-        too deep in the VM's stack to compile blocks in."""
+        handheld) the save is the first still pass's: a press of a tree page
+        is too deep in the VM's stack for it, and the edit is on the glass
+        first."""
         ws = self.ws
         self.edits += 1
         self.restarted = _ticks_ms() or 1
@@ -674,14 +679,16 @@ class Junior:
             app.reload()
         elif not self._save_owed:
             self._save_owed = True
-            ws.defer(self._save, toast=False)
+            ws.when_still(self._save)
         ws.mark_dirty()
 
     def _save(self):
+        if not self._save_owed:
+            return                      # Undo's, or the way out's, made it
         self._save_owed = False
         app = self.ws.editor_app
         if app._junior() is self:       # left in the same frame, that saved
-            app.save_current()
+            app.save_current(finish=False)
 
     def undo(self, redo=False):
         """The step of the cart's journal behind (`redo`: ahead of) where it
@@ -699,6 +706,7 @@ class Junior:
         self.pick = None
         self._landed(got["note"] or _place_of(got["files"]), redo, old)
         self.edits += 1
+        self.looks += 1
         self.restarted = _ticks_ms() or 1
         self.hints.rerun()
         ws.editor_app.reload()          # a playtest runs on; a handheld has none
@@ -1324,8 +1332,9 @@ class Junior:
         return True
 
     def can_undo(self, redo=False):
-        """Whether Undo (`redo`: Redo) has a step."""
-        if self._save_owed:
+        """Whether Undo (`redo`: Redo) has a step: an edit not saved yet is
+        one, a level played again (no note) is not."""
+        if self._save_owed and self._note is not None:
             return not redo
         return self.ws.history.journal_both(FILES)[redo]
 
@@ -2366,7 +2375,7 @@ class Junior:
         """What Moy's bubble shows, (kind, of what), or None at rest."""
         unsaved = self.ws.run.project.unsaved
         if unsaved:                     # said again with each edit it holds for
-            return ("unsaved", (unsaved, self.edits))
+            return ("unsaved", (max(unsaved.values()), self.edits))
         hn = self.hints
         if hn.card or hn.made > 0:
             return ("card", hn.made > 0)

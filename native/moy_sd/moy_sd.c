@@ -46,6 +46,7 @@
 #include "sdmmc_cmd.h"
 #include "esp_private/sdmmc_common.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "soc/soc_caps.h"
 #if SOC_SDMMC_HOST_SUPPORTED
 #include "driver/sdmmc_host.h"
@@ -572,6 +573,9 @@ int moy_sd_card_io(uint32_t start, uint8_t *buf, uint32_t count, int write) {
     }
     s_stats.calls++;
     s_stats.sectors += count;
+    s_stats.writes += write ? 1u : 0u;
+    s_stats.written += write ? count : 0u;
+    int64_t at_us = moy_now_us();
     esp_err_t err = ESP_OK;
 #if defined(SD_SPI_HOST)
 #ifdef MOY_SD_PSRAM_STACKS
@@ -596,6 +600,7 @@ int moy_sd_card_io(uint32_t start, uint8_t *buf, uint32_t count, int write) {
         }
     }
 #endif
+    *(write ? &s_stats.write_us : &s_stats.read_us) += (uint32_t)(moy_now_us() - at_us);
     if (err != ESP_OK) {
         s_stats.errors++;
         s_stats.nomem += err == ESP_ERR_NO_MEM;

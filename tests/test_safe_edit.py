@@ -503,9 +503,11 @@ def test_save_sprites_failure_surfaces_error(tmp_path, monkeypatch):
     assert ws.sheet is not None
     ws.sheet.dirty = True
 
-    def _boom(cart, hexs):
+    from runtime import moy_catalogue
+
+    def _boom(*a, **k):
         raise OSError("disk full")
-    monkeypatch.setattr(ws.carts_store, "save_sprites", _boom)
+    monkeypatch.setattr(moy_catalogue, "save_step", _boom)
     ws.saves.save_sprites()
     assert ws.cart_error is not None and "sprites" in ws.cart_error.lower()
     assert ws.sheet.dirty is True         # not marked clean on failure

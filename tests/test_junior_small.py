@@ -2,9 +2,10 @@
 and the Rules page at 320x240, 320x480 and 480x320, by touch, by a pad's buttons and
 by the T-Deck's keys, each through the driver's real input."""
 
+import moy_store
 import pytest
 
-from runtime import host_app
+from runtime import host_app, moybyte
 from runtime import junior_rules as R
 
 DT = 1 / 30.0
@@ -26,6 +27,14 @@ def _run(drv, n=3):
         drv.frame(DT)
 
 
+@pytest.fixture(autouse=True)
+def _wakes_end():
+    """A console left in Junior has a wake to come, which would hold it."""
+    yield
+    for wid in list(moybyte.WAKES.by_id):
+        moybyte.WAKES.cancel(wid)
+
+
 @pytest.fixture(params=[WIDE, TALL, BROAD], ids=["wide", "tall", "broad"])
 def small(tmp_path, request):
     ws, drv = _open(tmp_path, request.param)
@@ -44,7 +53,7 @@ def _tap(ws, drv, x, y):
     drv.touch(int(x), int(y))
     drv.frame(DT)
     drv.touch_up()
-    _run(drv)
+    _run(drv, 4)                    # its edit's own pass, the strips', two pictures
 
 
 def _button(ws, drv, key):
@@ -214,6 +223,7 @@ def test_the_keys_walk_the_rows_make_a_rule_and_b_never_leaves(wide):
     at = L._targets.index(("pick", "press:a"))
     _keys(drv, *(["right"] * (at % 4) + ["down"] * (at // 4)))
     _keys(drv, "a")
+    _run(drv, 2)
     assert len(_rules(ws, "moy")) == len(was) + 1 and j.pick is None
     rid = "r%d" % [w for w, _a in _rules(ws, "moy")].index("press:a")
     assert L._focus() == rid and L._row_of(j, rid)[L._at[rid]][0][0] == "add"
@@ -272,7 +282,7 @@ def test_an_edit_is_saved_at_its_frames_end_and_play_runs_it(small):
         take(t)
         deep[0] -= 1
     L.take = taken
-    ws.block_ui.save_blocks = lambda: (saved.append(deep[0]), save())[1]
+    ws.block_ui.save_blocks = lambda **k: (saved.append(deep[0]), save(**k))[1]
     L.take(("rule", -1, -1))
     L.take(("pick", "start"))
     L.take(("play",))
@@ -309,6 +319,21 @@ def test_a_scroll_copies_the_strips_and_every_picture_goes_back(small):
     L.leave()
     _run(drv)
     assert not L._kept and len(back) == len(held)
+
+
+def test_a_tap_on_rules_is_answered_before_its_strips_are_drawn(small):
+    """The page's first frame shows the tab; the next one its strips."""
+    ws, drv = small
+    L = ws.junior_layer
+    L.take(("tab", "paint"))
+    _run(drv)
+    rows, row = [], L._draw_row
+    L._draw_row = lambda *a: (rows.append(a[-1]), row(*a))
+    L.take(("tab", "rules"))
+    drv.frame(DT)
+    assert not [r for r in rows if r != "who"]
+    drv.frame(DT)
+    assert "new" in rows and "new" in L._kept
 
 
 # -- Paint ------------------------------------------------------------------------------
@@ -592,6 +617,116 @@ def _long(ws, drv):
     L._go(("rule", -1, -1))
     _run(drv, 4)
     return L, j
+
+
+def test_an_edit_draws_the_strip_it_changed_and_no_other(small):
+    ws, drv = small
+    L = ws.junior_layer
+    j = L.junior
+    _run(drv, 6)
+    drawn, real = [], L._draw_row
+    L._draw_row = lambda cv, x, y, w, h, rid: (drawn.append(rid), real(cv, x, y, w, h, rid))[1]
+    n = len(j.strips())
+    j.edit(R.add_action, j._page(), 0, "sfx")
+    _run(drv, 6)
+    assert n > 1 and "r0" in drawn and set(drawn) <= {"r0", "who", "new"}
+    for edit in (lambda: j.edit(R.add_counter, "gems"), lambda: j.undo()):      # one that others may show
+        del drawn[:]
+        edit()
+        _run(drv, 6)
+        assert {"r0", "r1"} <= set(drawn)
+
+
+def test_an_edit_waits_for_no_save_before_it(small):
+    ws, drv = small
+    j = ws.junior_layer.junior
+    p = ws.run.project
+    waits, real = [], p.saver_wait
+    p.saver_wait = lambda *a, **k: (waits.append(a) if p.saver_busy() else None, real(*a, **k))
+    moy_store._save_hold(1)
+    try:
+        j.edit(R.add_rule, j._page(), "press:b")
+        _run(drv, 6)
+        assert p.saver_busy()
+        for edit in (lambda: j.did(j.mapview().put(0, 3, 3)), lambda: ws.junior_layer.take(("drum", 1)),
+                     lambda: j.edit(R.add_rule, j._page(), "press:a")):
+            edit()
+            _run(drv, 6)
+            assert not j._save_owed
+        assert not waits
+    finally:
+        moy_store._save_hold(0)
+
+
+def test_an_edit_is_on_the_glass_before_it_is_saved_and_saved_before_the_next_press(small):
+    ws, drv = small
+    L = ws.junior_layer
+    j = L.junior
+    L.take(("tab", "map"))
+    _run(drv, 6)
+    saves, real = [], ws.editor_app.save_current
+    ws.editor_app.save_current = lambda *a, **k: (saves.append(ws.frame_state.frames_drawn), real(*a, **k))[1]
+    drawn = ws.frame_state.frames_drawn
+    j.did(j.mapview().put(0, 3, 3))
+    _run(drv, 2)
+    assert not saves and ws.frame_state.frames_drawn == drawn, "the press and its strips, a pass each"
+    drv.frame(DT)
+    assert not ws.procs.ticking(), "the open game is no playing one, for the collections between edits"
+    assert not saves and j._save_owed and j.can_undo() and ws.frame_state.frames_drawn == drawn + 1
+    _run(drv, 3)
+    assert len(saves) == 1 and not j._save_owed
+    x, y, w, h = _box(L, "grid")
+    states = [_state(ws)]
+    for k in (3, 4):                            # two taps as fast as a finger's
+        drv.touch(x + w * k // 8, y + h // 3)
+        drv.frame(DT)
+        drv.touch_up()
+        drv.frame(DT)
+        states.append(_state(ws))
+    _run(drv, 6)
+    assert states[0] != states[1] != states[2] and _state(ws) == states[2]
+    for was in states[1::-1]:
+        j.undo()
+        _run(drv, 3)
+        assert _state(ws) == was
+
+
+def test_an_edits_picture_is_whole_when_it_comes(small):
+    """The passes of an edit's press and strips leave the screen as it was,
+    and the next one's picture is all of the edit."""
+    ws, drv = small
+    L = ws.junior_layer
+    j = L.junior
+    screen = lambda: bytes(ws.sys_canvas.to_rgb888())
+    ws.pointer.visible = False
+    # the first of them lights Undo in the bar
+    for tab, edit in (("map", lambda: j.did(j.mapview().put(1, 3, 3))),
+                      ("rules", lambda: j.edit(R.add_rule, j._page(), "press:b")),
+                      ("rules", lambda: j.edit(R.remove_rule, j._page(), 0)),
+                      ("rules", lambda: j.edit(R.add_action, j._page(), 0, "jump"))):
+        L.take(("tab", tab))
+        _run(drv, 12)
+        was = screen()
+        edit()
+        for _ in range(2):
+            drv.frame(DT)
+            assert screen() == was
+        drv.frame(DT)
+        got = screen()
+        _run(drv, 6)
+        assert got == screen() != was, "nothing of the edit came later"
+
+
+def test_a_level_played_again_is_nothing_to_undo(small):
+    ws, drv = small
+    j = ws.junior_layer.junior
+    _run(drv, 12)
+    j.play_level(0)
+    assert not j.can_undo()
+    drv.frame(DT)
+    assert not j.can_undo()
+    j.edit(R.add_rule, j._page(), "press:b")
+    assert j.can_undo()
 
 
 def test_a_strip_scrolled_away_takes_no_tap_over_the_bar(small):
@@ -1429,6 +1564,77 @@ def _state(ws):
             repr(j.musicview().song()), [p.scenes.raw(n) for n in p.scenes.names])
 
 
+def _pressing(ws, drv, how):
+    """A press by each way in: a key, a pad's or a page's button, a typed
+    letter, the ball's click, a finger."""
+    if how in ("pad", "web"):
+        drv.hold("left", True, how)
+        drv.frame(DT)
+        drv.hold("left", False, how)
+    elif how == "typed":
+        drv.type_char(ord("k"))
+    elif how == "ball":
+        drv.ball_click()
+        drv.frame(DT)               # Enter's, from the next merge
+    else:
+        drv.press("left")
+    drv.frame(DT)
+
+
+@pytest.mark.parametrize("how", ["key", "pad", "web", "typed", "ball", "tap"])
+@pytest.mark.parametrize("passes", [0, 1, 2, 3, 4, 5])
+def test_an_edit_right_after_another_is_a_step_of_its_own(tmp_path, how, passes):
+    ws, drv = _open(tmp_path, WIDE)
+    L = ws.junior_layer
+    j = L.junior
+    L.take(("tab", "paint" if how == "tap" else "rules"))
+    _run(drv, 8)
+    was = _state(ws)
+    j.did(j.mapview().put(0, 3, 3))
+    _run(drv, passes)
+    if how == "tap":
+        x, y, w, h = _box(L, "grid")
+        _tap(ws, drv, x + w // 2 - 3, y + h // 2 - 3)
+    else:
+        real, i = L.handle_input, ws.input
+
+        def edits(k):
+            if i.any_pressed() or i.typed:
+                L.handle_input = real
+                j.did(j.mapview().put(0, 5, 3))
+            return real(k)
+        L.handle_input = edits
+        _pressing(ws, drv, how)
+        assert L.handle_input is real, "the press came to the page"
+    _run(drv, 8)
+    steps = 0
+    while j.undo():
+        steps += 1
+        _run(drv, 6)
+    assert steps == 2 and _state(ws) == was
+
+
+@pytest.mark.parametrize("how", ["typed", "tap"])
+@pytest.mark.parametrize("passes", [0, 1, 2, 3, 4, 5])
+def test_undo_right_after_an_edit_takes_that_edit_alone(tmp_path, how, passes):
+    ws, drv = _open(tmp_path, WIDE)
+    L = ws.junior_layer
+    j = L.junior
+    L.take(("tab", "map"))
+    _run(drv, 8)
+    j.did(j.mapview().put(0, 3, 3))
+    _run(drv, 8)
+    one = _state(ws)
+    j.did(j.mapview().put(0, 5, 3))
+    _run(drv, passes)
+    if how == "tap":
+        _button(ws, drv, "undo")
+    else:
+        drv.type_char(ord("z"))
+    _run(drv, 8)
+    assert _state(ws) == one and j.can_undo() and j.can_undo(True)
+
+
 def test_what_each_page_changed_is_there_after_a_restart(small, tmp_path):
     ws, drv = small
     path, size = ws.cart["path"], (ws.sys_canvas.w, ws.sys_canvas.h)
@@ -1504,6 +1710,7 @@ def _cut_rules(ws, drv, j):
     lambda ws, drv, j: j.musicview().tap(("drum", 1))], ids=["rules", "level", "solid", "music"])
 def test_the_power_gone_between_a_saves_files_leaves_a_game_junior_opens(tmp_path, edit):
     import moy_carts
+    import moy_journal
 
     class Cut(BaseException):
         pass
@@ -1517,8 +1724,16 @@ def test_the_power_gone_between_a_saves_files_leaves_a_game_junior_opens(tmp_pat
                 raise Cut
             done.append(path)
             return write(path, *a)
+
+        def step(*a):
+            if len(done) == k:
+                raise Cut
+            done.append(a[2])
+            return save_step(*a)
+        save_step = moy_journal._native.save_step
         with pytest.MonkeyPatch.context() as m:
             m.setattr(moy_carts, "_write_atomic", until)
+            m.setattr(moy_journal._native, "save_step", step)
             try:
                 edit(ws, drv, ws.junior_layer.junior)
                 _run(drv)

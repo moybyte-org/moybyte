@@ -6,9 +6,9 @@
 #   -- sibling stores          load_artwork
 #   -- the document codec      encode_text, decode_text
 #   -- the catalogue           PAYLOADS, entry, load, catalogue, scan
-#   -- manifest metadata       save_manifest_meta, add_source, compile_check
+#   -- manifest metadata       manifest_meta, manifest_scene, add_source, compile_check
 #   -- a cart's SCRIPTS        cart_sources, source_text, set_source, save_code
-#   -- block source            save_blocks, make_blocks, write_blocks
+#   -- block source            save_blocks, make_blocks, owed_code
 #   -- persistent cart memory  load_pmem, save_pmem, save_pmem_later
 #   -- shared sprite sheet     load_shared_sheet, save_shared_sheet
 #   -- cart management         create, new_from_template, duplicate
@@ -223,80 +223,45 @@ def load_scene(path, name):
         return None
 
 
-def _manifest_add_scene(cart_dir, name):
-    """Register scene `name` in manifest.json's moybyte.assets.scenes list (#85), preserving
-    every other manifest field (title/version/edit/permissions/assets.*). Idempotent
-    -- a name already listed writes nothing. Atomic (its rename is the torn-write
-    proofing), like _manifest_set_graduated. Returns the ordered scene-name list after
-    the change (so save_scene can sync cart['scene_names']), or None on a missing/bad
-    manifest."""
-    path = cart_dir + "/manifest.json"
+def manifest_scene(cart, name, there):
+    """(manifest.json's text with scene `name` in its moybyte.assets.scenes list
+    (#85), or out of it where not `there`, None where it says so already or
+    cannot be read; the cart's ordered scene names then)."""
+    names = [n for n in cart.get("scene_names") or () if there or n != name]
     try:
-        man = json.loads(_read_recover(path))
+        man = json.loads(_read_recover(cart["path"] + "/manifest.json"))
     except (OSError, ValueError):
-        return None
+        man = None
     if not isinstance(man, dict):
-        return None
-    ven = man.get(VENDOR_KEY)
-    if not isinstance(ven, dict):
-        ven = {}
-        man[VENDOR_KEY] = ven
-    assets = ven.get("assets")
-    if not isinstance(assets, dict):
-        assets = {}
-        ven["assets"] = assets
-    scenes = assets.get("scenes")
+        return None, names + [name] if there and name not in names else names
+    at = man
+    for k in (VENDOR_KEY, "assets"):
+        if not isinstance(at.get(k), dict):
+            at[k] = {}
+        at = at[k]
+    scenes = at.get("scenes")
     if not isinstance(scenes, list):
-        scenes = []
-        assets["scenes"] = scenes
-    if name not in scenes:
-        scenes.append(name)
-        _write_atomic(path, json.dumps(man))
-    return list(scenes)
+        scenes = at["scenes"] = []
+    if there == (name in scenes):
+        return None, scenes
+    scenes.append(name) if there else scenes.remove(name)
+    return json.dumps(man), list(scenes)
 
 
 def save_scene(cart, name, text):
-    """Persist one scene to scenes/<name>.moyscene (#85) -- the mirror of save_map,
-    atomically so an interrupted write can't truncate the real file. Registers the
-    scene in manifest.json's assets.scenes (so load() finds it) and updates the live
-    cart dict (cart['scenes'] where it holds them, and cart['scene_names']). `text` is the compact .moyscene
-    JSON blob (an ordered actor list)."""
+    """Scene `name`'s file (#85), `text` the compact .moyscene JSON blob (an
+    ordered actor list), and the manifest listing it, on the store and in the
+    live cart dict. The Editor's is ProjectStore.commit_scene."""
     _mkdir(cart["path"] + "/" + SCENES_DIR)
-    _write_atomic(cart["path"] + "/" + SCENES_DIR + "/" + name + SCENE_EXT, text)
+    write_text(cart, SCENES_DIR + "/" + name + SCENE_EXT, text)
     scenes = cart.get("scenes")
     if isinstance(scenes, dict):        # a lean load's cart has none: its folder's
         scenes[name] = text
-    order = _manifest_add_scene(cart["path"], name)
-    if order is not None:
-        cart["scene_names"] = order
-    elif name not in (cart.get("scene_names") or []):
-        # No/bad manifest to update -- keep the live ordered list consistent anyway.
-        cart["scene_names"] = list(cart.get("scene_names") or []) + [name]
+    man, cart["scene_names"] = manifest_scene(cart, name, True)
+    if man is not None:
+        write_text(cart, "manifest.json", man)
     if cart.get("blocks") is not None and WORLD_EXT in (cart.get("extensions") or ()):
         follow_blocks(cart, cart.get("src") or "")      # a fuller scene asks more of its world
-
-
-def manifest_scenes(cart_dir):
-    """The manifest's ordered list of scenes."""
-    man = json.loads(_read_recover(cart_dir + "/manifest.json"))
-    return list((vendor(man).get("assets") or {}).get("scenes") or [])
-
-
-def drop_scene(cart, name):
-    """Scene `name`'s file removed and the manifest no longer listing it."""
-    path = cart["path"] + "/manifest.json"
-    man = json.loads(_read_recover(path))
-    scenes = (vendor(man).get("assets") or {}).get("scenes") or []
-    if name in scenes:
-        scenes.remove(name)
-        _write_atomic(path, json.dumps(man))
-    cart["scene_names"] = [n for n in cart.get("scene_names") or () if n != name]
-    if isinstance(cart.get("scenes"), dict):
-        cart["scenes"].pop(name, None)
-    try:
-        _remove(cart["path"] + "/" + SCENES_DIR + "/" + name + SCENE_EXT)
-    except OSError:
-        pass
 
 
 # --- sibling stores ----------------------------------------------------------
@@ -486,7 +451,7 @@ def set_graduated(cart_or_path, value=True):
 # `"moybyte": {"editor": "junior"}` opens the cart in Editor Junior on a
 # big screen. Grow writes "grown", which opens the full Editor and keeps
 # its way back to Junior across reboots; Back to Junior writes "junior"
-# again. The same read-modify-write as save_manifest_meta: every other
+# again. The same read-modify-write as manifest_meta: every other
 # field kept, atomic.
 
 def editor_of(cart_dir):
@@ -577,35 +542,28 @@ def set_editor(cart_dir, editor):
 # is a separate, security-sensitive design question the tracker doesn't settle;
 # title/author are the unambiguous, low-risk half of the gap.
 #
-# save_manifest_meta is the low-level read-modify-write, same shape as
+# manifest_meta is the low-level read-modify-write, same shape as
 # _manifest_set_graduated: preserves every other manifest field (version/edit/
 # permissions/runtime/main/graduated/assets/...) and writes atomically. `title`/
 # `author` are each optional (None = leave alone); an empty/whitespace title is
 # the CALLER's job to reject (Project.commit_manifest does, before this ever
 # runs) so an on-disk manifest can never lose its title.
 
-def save_manifest_meta(cart_dir, title=None, author=None):
-    """Update manifest.json's `title`/`author` fields, preserving every other
-    field. Returns True iff the manifest was rewritten (changed), False on a
-    no-op (both None / already match) or an unreadable/bad manifest."""
-    path = cart_dir + "/manifest.json"
+def manifest_meta(cart_dir, title=None, author=None):
+    """manifest.json's text with `title` and `author`, every other field as it
+    is; None where it says so already or cannot be read."""
     try:
-        man = json.loads(_read_recover(path))
+        man = json.loads(_read_recover(cart_dir + "/manifest.json"))
     except (OSError, ValueError):
-        return False
+        return None
     if not isinstance(man, dict):
-        return False
-    changed = False
-    if title is not None and man.get("title") != title:
+        return None
+    was = man.get("title"), man.get("author", "")
+    if title is not None:
         man["title"] = title
-        changed = True
-    if author is not None and man.get("author", "") != author:
+    if author is not None and author != was[1]:
         man["author"] = author
-        changed = True
-    if not changed:
-        return False
-    _write_atomic(path, json.dumps(man))
-    return True
+    return None if was == (man.get("title"), man.get("author", "")) else json.dumps(man)
 
 
 # The one door that ADDS a script to a cart (#89). Deliberately narrow, and
@@ -893,6 +851,11 @@ def save_clip(cart, name, pcm):
         _write_bytes(cart["path"] + "/" + name, pcm)
 
 
+def write_text(cart, file, text):
+    """`text` as `cart`'s `file`, whole or not at all."""
+    _write_atomic(cart["path"] + "/" + file, text)
+
+
 def save_map(cart, hex_text):
     """Persist a cart's tilemap (TileMap.to_hex() blob) to map.moymap (#32),
     atomically so an interrupted write can't truncate the real file."""
@@ -936,19 +899,36 @@ def _import_blocks():
 # other saves) so the block source and the runnable code can never drift.
 
 def save_blocks(cart, program):
-    """Persist a cart's block program to blocks.json AND compile it to main.py,
-    so the block source and the runnable code stay in lockstep (compile-on-save).
+    """`program` as `cart`'s blocks.json and the code it makes as its main.py.
 
-    Returns (status, message): SAVE_OK once both files are written, or
-    SAVE_BAD_SYNTAX with a message if the compiled source won't parse or the
-    program is malformed (a BlockError) -- in which case NEITHER file is touched,
-    so a corrupt edit can never truncate the cart or strand a broken main.py.
-    Writes blocks.json first then main.py; both are atomic. A MemoryError is
-    raised, as compile_check raises it."""
+    Returns (status, message): SAVE_OK once both are written, or
+    SAVE_BAD_SYNTAX with a message where the code would not parse or the
+    program is malformed (a BlockError), and then neither file is touched. A
+    MemoryError is raised, as compile_check raises it."""
     src, msg = make_blocks(cart, program)
     if src is None:
         return SAVE_BAD_SYNTAX, msg
-    write_blocks(cart, program, src)
+    blocks = _import_blocks()
+    path = cart["path"] + "/blocks.json"
+    prog = program_of(program)
+    if program is not cart.get("blocks") or not program.get("owed"):
+        prog["owed"] = 1
+        _write_atomic(path, json.dumps(prog))
+        del prog["owed"]
+    _write_atomic(cart["path"] + "/main.py", src)
+    drop_copy(cart)
+    prog["made"] = blocks.made_digest(src)
+    text = json.dumps(prog)
+    _write_atomic(path, text)
+    # A DEEP COPY, never the live tree (#93): the block editor keeps mutating
+    # `program` in place after this save, and its undo/redo REBINDS its own
+    # program to restored snapshots -- an aliased cart["blocks"] would drift to a
+    # state matching neither the disk file nor the editor (and the graduation
+    # compare reads cart["blocks"]). The json round-trip reuses the text already
+    # serialized for the file, so the snapshot is exactly what was written.
+    cart["blocks"] = json.loads(text)
+    follow_blocks(cart, src)
+    cart["src"] = src
     return SAVE_OK, ""
 
 
@@ -971,31 +951,31 @@ def make_blocks(cart, program):
     return src, ""
 
 
-def write_blocks(cart, program, src):
-    """`program` and the code `src` it makes (`make_blocks`) in `cart`'s files:
-    the text of its blocks.json."""
-    blocks = _import_blocks()
-    # "made" is the digest of the code this save makes (blocks.made_digest):
-    # main.py that no longer matches it was changed outside the Editor -- or
-    # is "was", the code this save replaces: the power went between the two
-    # files (ProjectStore.open_made_code finishes the save).
-    rec = dict(program)
-    rec["made"] = blocks.made_digest(src)
-    rec["was"] = blocks.text_digest(cart.get("src") or "")
-    text = json.dumps(rec)
-    _write_atomic(cart["path"] + "/blocks.json", text)
-    # A DEEP COPY, never the live tree (#93): the block editor keeps mutating
-    # `program` in place after this save, and its undo/redo REBINDS its own
-    # program to restored snapshots -- an aliased cart["blocks"] would drift to a
-    # state matching neither the disk file nor the editor (and the graduation
-    # compare reads cart["blocks"]). The json round-trip reuses the text already
-    # serialized for the file, so the snapshot is exactly what was written.
-    cart["blocks"] = json.loads(text)
-    follow_blocks(cart, src)
-    _write_atomic(cart["path"] + "/main.py", src)
-    drop_copy(cart)
-    cart["src"] = src
-    return text
+# THE CODE FOLLOWS. The Editor writes blocks.json at an edit, "owed" in it, and
+# main.py once it has compiled it, a few statements a frame
+# (ProjectStore.make_code); then blocks.json again, with "made". Where the power
+# went between, the blocks are the truth: opening the cart makes the code
+# (moy_catalogue.load). An undo brings the program back "owed" too. "made" is
+# the digest of the code the blocks made (blocks.made_digest): main.py that no
+# longer matches it was changed outside the Editor (ProjectStore.open_made_code).
+
+def owed_code(cart):
+    """Whether `cart`'s main.py is not yet what its blocks make."""
+    prog = cart.get("blocks")
+    return (isinstance(prog, dict) and bool(prog.get("owed")) and not cart.get("graduated")
+            and is_python(cart))
+
+
+def program_of(prog):
+    """`prog` without what blocks.json says of main.py."""
+    return {k: v for k, v in prog.items() if k not in ("made", "owed")}
+
+
+def owed_program(prog):
+    """`prog` as blocks.json has it until main.py is made of it."""
+    out = dict(prog)
+    out["owed"] = 1
+    return out
 
 
 WORLD_EXT = "moybyte.world"

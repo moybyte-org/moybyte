@@ -2063,7 +2063,7 @@ def test_a_thing_in_use_is_asked_about_and_goes_with_its_rules(jpaint):
     _frames(ws, drv, 2)
     tile = k.tile_of("coin")
     prog = lambda: {k: v for k, v in json.loads(json.dumps(j.program())).items()
-                    if k not in ("made", "was")}         # the file's stamps, not the program
+                    if k not in ("made", "owed")}         # the file's stamps, not the program
     was = (prog(), [j.mapview().scene(n).serialize() for n in range(7)],
            p.sheet.to_hex())
     steps = len(_steps(ws))

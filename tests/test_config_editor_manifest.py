@@ -1,13 +1,13 @@
 """Tests for #94's host-side gaps in the Config ("Make it mine" cards) tab:
 
   1. a cart manifest/metadata editing surface -- title + author, through
-     moy_carts.save_manifest_meta / Project.commit_manifest / the Config
+     moy_carts.manifest_meta / Project.commit_manifest / the Config
      page's Cart info dialog (editor_settings.py).
   2. validation feedback for a bad/out-of-range `edit` field definition --
      covered in test_preliterate_ux.py alongside the existing malformed-card
      tests, not here.
 
-`permissions` stays read-only (see the comment over moy_carts.save_manifest_meta)
+`permissions` stays read-only (see the comment over moy_carts.manifest_meta)
 -- the tracker leaves its editability an open, security-sensitive question, so
 this only covers the unambiguous title/author half of the gap.
 """
@@ -23,8 +23,16 @@ from runtime import host_app  # noqa: E402
 import canvas_probe as probe  # noqa: E402  (pixel-width-agnostic "it drew" probes)
 
 
+def _save_meta(path, **meta):
+    """Whether the cart's manifest.json was written with `meta`."""
+    text = moy_carts.manifest_meta(path, **meta)
+    if text is not None:
+        moy_carts.write_text({"path": path}, "manifest.json", text)
+    return text is not None
+
+
 # ----------------------------------------------------------------------------
-# Layer 1: the store (moy_carts.save_manifest_meta)
+# Layer 1: the store (moy_carts.manifest_meta)
 # ----------------------------------------------------------------------------
 
 def test_load_defaults_author_to_empty_string(tmp_path):
@@ -38,7 +46,7 @@ def test_duplicate_carries_the_author_over(tmp_path):
     root = str(tmp_path / "carts")
     moy_carts.ensure_dirs(root)
     cart = moy_carts.create("Original", root, src="def _draw():\n    cls(1)\n")
-    assert moy_carts.save_manifest_meta(cart["path"], author="Ada Lovelace")
+    assert _save_meta(cart["path"], author="Ada Lovelace")
     cart = moy_carts.load(cart["path"])
     copy = moy_carts.duplicate(cart, root)
     assert copy["author"] == "Ada Lovelace"
@@ -53,7 +61,7 @@ def test_save_manifest_meta_round_trip_preserves_other_fields(tmp_path):
         edit=[{"key": "n", "type": "int", "min": 0, "max": 9, "card": "N"}])
     moy_carts.set_graduated(cart, True)          # a field that must survive untouched
 
-    assert moy_carts.save_manifest_meta(cart["path"], title="New Title",
+    assert _save_meta(cart["path"], title="New Title",
                                         author="Ada Lovelace") is True
     reloaded = moy_carts.load(cart["path"])
     assert reloaded["title"] == "New Title"
@@ -69,15 +77,15 @@ def test_save_manifest_meta_noop_when_unchanged(tmp_path):
     root = str(tmp_path / "carts")
     moy_carts.ensure_dirs(root)
     cart = moy_carts.create("Same", root, src="def _draw():\n    cls(1)\n")
-    assert moy_carts.save_manifest_meta(cart["path"], title="Same") is False
-    assert moy_carts.save_manifest_meta(cart["path"]) is False   # both None -> no-op
-    assert moy_carts.save_manifest_meta(cart["path"], author="") is False  # matches default
+    assert _save_meta(cart["path"], title="Same") is False
+    assert _save_meta(cart["path"]) is False   # both None -> no-op
+    assert _save_meta(cart["path"], author="") is False  # matches default
 
 
 def test_save_manifest_meta_bad_manifest_is_a_safe_false(tmp_path):
     root = str(tmp_path / "carts")
     moy_carts.ensure_dirs(root)
-    assert moy_carts.save_manifest_meta(root + "/nonexistent.moy", title="X") is False
+    assert _save_meta(root + "/nonexistent.moy", title="X") is False
 
 
 # ----------------------------------------------------------------------------

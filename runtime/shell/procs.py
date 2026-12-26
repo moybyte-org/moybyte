@@ -303,11 +303,12 @@ class Procs:
         return self._front_live() and not self.ws.run.player.is_app()
 
     def ticking(self):
-        """A game's clock runs: the front run's, or one's in the running set
-        whose window shows. An app waits for its person, and a paused or a
+        """A game's clock runs: the front run's while it has its place on
+        screen (the Editor's project is loaded, and none), or one's in the
+        running set whose window shows. An app waits for its person, and a paused or a
         minimised game's clock is stopped (`_hold`), so neither feels a pause
         of the loop; the speaker's task renders without the VM."""
-        if _ticks(self.ws.run.player):
+        if _ticks(self.ws.run.player) and self.front_shown():
             return True
         for i in range(len(self.list)):
             if _ticks(self.list[i].player):

@@ -32,7 +32,7 @@ import uitree_editor
 import editor_blocks
 import block_pictures as _pictures
 
-from editors_block import BlockEditor, _clone_tree
+from editors_block import BlockEditor, tree_clone
 from editors_scene import parse_rows as _scene_rows
 from editors_base import TextEntry, text_key as _text_key
 # The block vocabulary/compiler (#29). Mirrors console.py's own import (see its
@@ -519,7 +519,9 @@ class BlockEditorUI:
         # program in place and undo/redo rebinds it -- editing an aliased
         # cart["blocks"] would drift the cart's snapshot away from both the
         # disk file and the editor (save_blocks re-syncs it with a fresh copy).
-        prog = _clone_tree(ws.run.project.cart.get("blocks"))
+        prog = ws.run.project.cart.get("blocks")
+        if prog is not None:
+            prog = tree_clone(_moy_carts.program_of(prog))
         # DATA-LOSS GUARD (#29): a cart whose main.py is hand-written code (no
         # blocks.json, and main.py wasn't emitted by the block compiler) must
         # NEVER have that code clobbered by saving an empty block program. When
@@ -1572,8 +1574,9 @@ class BlockEditorUI:
         self.blk_menu = None
 
     # -- save / graduate -----------------------------------------------------
-    def save_blocks(self):
-        """Compile-on-save the block program to blocks.json + main.py, surfacing
+    def save_blocks(self, finish=True):
+        """The block program to blocks.json, and with `finish` main.py made of it
+        too (else the frames after make it, ProjectStore.make_code), surfacing
         SAVE_OK / a syntax problem like save_code does. Returns True on success.
         A non-SD/embedded cart just validates + applies in RAM."""
         ws = self.ws
@@ -1619,7 +1622,7 @@ class BlockEditorUI:
             # moy_carts.save_blocks' own snapshot copy).
             ws.run.project.cart["src"] = src
             _moy_carts.follow_blocks(ws.run.project.cart, src)
-            ws.run.project.cart["blocks"] = _clone_tree(prog)
+            ws.run.project.cart["blocks"] = tree_clone(prog)
             ws.run.project.blocks_saved()
             be.dirty = False
             self.blk_status = None        # save is invisible (#111): no "SAVED"
@@ -1627,18 +1630,26 @@ class BlockEditorUI:
             return True
         try:
             be._seal_pending()              # the save's place is the edit's, whole
-            status, smsg = ws.run.project.commit_blocks(prog)
-            if status != store.SAVE_OK:
-                self.blk_status = "NOT SAVED: " + str(smsg)
+            be.dirty = False                # the saver's word, once it refuses it
+            ws.cart_error = None
+            if not ws.run.project.commit_blocks(
+                    prog, be.sealed if be.sealed_is and prog is be.program else None):
+                self.blk_status = "CAN'T SAVE"
                 return False
-            be.dirty = False
+            if finish:
+                ws.run.project.finish_code()
+                if ws.run.project.code_bad is not None:
+                    self.blk_status = "NOT IN THE GAME: " + ws.run.project.code_bad
+                    return False
             self.blk_status = None        # save is invisible (#111): no "SAVED"
             ws.ach.award("first_code")        # Code Wizard: a program saved
-            ws.cart_error = None
             return True
         except Exception as exc:  # noqa: BLE001
+            be.dirty = True
             self.blk_status = "CAN'T SAVE"
-            ws.run.project.refused(exc)
+            rc = getattr(exc, "errno", None) or 12
+            ws.run.project.unsaved["blocks.json"] = rc
+            ws.run.project.refused("Can't save the blocks", rc)
             print("Moybyte save blocks failed:", self._err_text(exc))
             return False
 

@@ -170,6 +170,15 @@ int moy_store_lock_depth(void);         // the calling task's holds
 void moy_store_unlock_to(int depth);
 void moy_store_yield(void);
 void moy_store_rest(void);
+// Whether the VM's task waits for the lock, or stands (its own word, on or
+// off) till another task's writes are done: then that task owes it no rest.
+void moy_store_vm_stands(int on);
+int moy_store_vm_waits(void);
+// The calling task is the saver's (moy_save.h), or no more: it writes beside
+// the frames of who just edited, a file in pieces of 4 KB with the lock let go
+// between, and on the internal flash rests after its writes always.
+void moy_store_saver(int on);
+int moy_store_is_saver(void);
 uintptr_t moy_store_me(void);           // the calling task, never 0
 int moy_store_on_vm(void);
 typedef struct {
@@ -259,6 +268,15 @@ int moy_vol_room(const moy_vol_t *v, const char *dir, uint64_t *bytes);
 // native/moy_net/moy_live.c).
 uint32_t moy_vol_changes(void);
 
+// The operations on every volume since boot, or the last `reset`, by kind:
+// their count and time. `out` has room for MOY_VOL_OPS; answers how many.
+#define MOY_VOL_OPS 11
+typedef struct {
+    const char *name;
+    uint32_t n, us;
+} moy_vol_op_t;
+size_t moy_vol_ops(moy_vol_op_t *out, int reset);
+
 // A working folder. moy_vol_enter makes `dir` the place a relative name
 // starts; moy_vol_here_name gives the name to open a file of it by, and
 // moy_vol_leave puts the volume's working folder back as it was. On FAT it is
@@ -323,6 +341,7 @@ void moy_kvol_state(int *mounted, int *err, uint32_t *blocks, uint32_t *bsize);
 // WRITE NEEDS AN INTERNAL STACK): 0 or -errno.
 int moy_kvfs_raw(const void *part, uint32_t at, const void *buf, uint32_t n);
 void moy_kvfs_raw_gap_end(void);     // the feeder's gate a file's writes kept, given back
+bool moy_kvol_tasks(void);           // whether a task on a PSRAM stack may read and write the volume
 
 #ifdef MICROPY_INCLUDED_PY_OBJ_H
 // The littlefs a mounted internal volume object holds (moy_kvfs.c), or NULL.

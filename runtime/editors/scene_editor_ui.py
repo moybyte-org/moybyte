@@ -230,8 +230,11 @@ class SceneEditorUI(ViewHost):
         if se is None or self.scene_name is None:
             return
         self._sync_live()                       # the store text == the live text
-        if ws.run.project.commit_scene(self.scene_name, se.serialize()):
-            se.dirty = False
+
+        def again():
+            se.dirty = True
+        se.dirty = False
+        ws.run.project.commit_scene(self.scene_name, se.serialize(), again)
 
     # -- view metrics ---------------------------------------------------------
 

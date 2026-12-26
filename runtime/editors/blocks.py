@@ -312,7 +312,6 @@ def _render_number(v):
     return repr(float(v))
 
 
-_TL_KEYS = [0]                  # compile_blocks sets it to 0 for each program
 
 
 class _Ctx:
@@ -324,7 +323,7 @@ class _Ctx:
 
     def __init__(self, known_vars, known_lists, assigned,
                  params=None, pinfo=None, current_proc=None, timed=None,
-                 taken=(), whole=False, solids=False):
+                 taken=(), whole=False, solids=False, tl=None):
         self.vars = known_vars
         self.lists = known_lists
         self.assigned = assigned        # name -> True (a function reassigns it -> global)
@@ -336,7 +335,7 @@ class _Ctx:
         self.frail = False              # its loop lets frames pass: it may be gone
         self.whole = whole              # every actor of the program's stands on whole pixels
         self.solids = solids            # its kinds are solid as their pictures are
-        self.tl = _TL_KEYS              # Junior's timelines' next key, program-wide
+        self.tl = tl if tl is not None else [0]     # Junior's timelines' next key, program-wide
         # -- custom blocks (#48) ------------------------------------------------
         # `params` are the local parameter names of the proc currently compiling
         # (locals: valid as variable slots INSIDE the body, but never `global`-hoisted).
@@ -580,17 +579,22 @@ def _message(msg):
 
 
 def _emit_statement(block, ctx, indent, lines):
-    """One statement's lines (`_emit_one`). In a loop over actors that lets
+    """One statement's lines, a step of `compile_steps`. In a loop over actors that lets
     frames pass (`ctx.frail`) the loop's actor may be gone at any of them, so
     one that names it asks first."""
     if ctx.frail and _names_actor(block):
         lines.append(_INDENT * indent + "if " + ctx.actor_var + ".live:")
         indent += 1
-    _emit_one(block, ctx, indent, lines)
+    d = CATALOG.get(block.get("t"))
+    if d is not None and d["shape"] == SHAPE_CBLOCK:
+        yield from _emit_cblock(d, block, ctx, indent, lines)
+    else:
+        _emit_one(block, ctx, indent, lines)
+    yield
 
 
 def _emit_one(block, ctx, indent, lines):
-    """Append the line(s) for one statement/c-block at `indent` to `lines`.
+    """Append the line(s) for one statement (a c-block is `_emit_cblock`'s) at `indent` to `lines`.
     Records any name a statement reassigns into ctx.assigned (for global hoisting)."""
     tid = block.get("t")
     d = CATALOG.get(tid)
@@ -666,10 +670,6 @@ def _emit_one(block, ctx, indent, lines):
         lines.append(pad + _fill_slots(template, d, params, (_ATOM,), ctx))
         return
 
-    if shape == SHAPE_CBLOCK:
-        _emit_cblock(tid, d, block, ctx, indent, lines)
-        return
-
     # an expression block used where a statement is expected -- malformed program.
     raise BlockError("expression block used as a statement: " + str(tid))
 
@@ -682,7 +682,7 @@ def _emit_body(children, ctx, indent, lines):
         lines.append(_INDENT * indent + "pass")
         return
     for child in real:
-        _emit_statement(child, ctx, indent, lines)
+        yield from _emit_statement(child, ctx, indent, lines)
 
 
 def _emit_loop_body(children, ctx, indent, lines, name=None):
@@ -692,7 +692,7 @@ def _emit_loop_body(children, ctx, indent, lines, name=None):
     ctx.loop_depth += 1
     if name is not None:
         ctx.bound.append(name)
-    _emit_body(children, ctx, indent, lines)
+    yield from _emit_body(children, ctx, indent, lines)
     if name is not None:
         ctx.bound.pop()
     ctx.loop_depth -= 1
@@ -780,7 +780,7 @@ def _emit_timeline(cond, children, ctx, indent, lines):
     ctx.bound.append(sv)            # a timeline in a part keeps its own
     for i, part in enumerate(parts):
         lines.append(pad + "if " + sv + " == " + str(i) + ":")
-        _emit_body(part, ctx, indent + 1, lines)
+        yield from _emit_body(part, ctx, indent + 1, lines)
         if i < len(waits):
             lines.append(pad + _INDENT + "_tl_next(" + a + ", " + key + ", " + waits[i] + ")")
         else:
@@ -789,7 +789,7 @@ def _emit_timeline(cond, children, ctx, indent, lines):
     ctx.bound.pop()
 
 
-def _emit_cblock(tid, d, block, ctx, indent, lines):
+def _emit_cblock(d, block, ctx, indent, lines):
     pad = _INDENT * indent
     children = block.get("c", []) or []
     params = block.get("p", {}) or {}
@@ -798,13 +798,13 @@ def _emit_cblock(tid, d, block, ctx, indent, lines):
     if emit == "if":
         if _timeline(children):
             cond = _render_expr(params.get("cond", 0), ctx)
-            _emit_timeline(cond, children, ctx, indent, lines)
+            yield from _emit_timeline(cond, children, ctx, indent, lines)
             return
-        _emit_if(block, ctx, indent, lines, "if")
+        yield from _emit_if(block, ctx, indent, lines, "if")
         return
 
     if emit == "if_else":
-        _emit_if(block, ctx, indent, lines, "if")
+        yield from _emit_if(block, ctx, indent, lines, "if")
         return
 
     if emit == "repeat":
@@ -816,21 +816,21 @@ def _emit_cblock(tid, d, block, ctx, indent, lines):
             times = "int(" + times + ")"
         lvar = _loop_name(ctx)
         lines.append(pad + "for " + lvar + " in range(" + times + "):")
-        _emit_loop_body(children, ctx, indent + 1, lines, lvar)
+        yield from _emit_loop_body(children, ctx, indent + 1, lines, lvar)
         return
 
     if emit == "forever":
         # its script is a thread, so the loop yields the frame after each pass
         lines.append(pad + "while True:")
-        _emit_loop_body(children, ctx, indent + 1, lines)
+        yield from _emit_loop_body(children, ctx, indent + 1, lines)
         lines.append(pad + _INDENT + "yield 1")
         return
 
     if emit == "inline":
         if _timeline(children):
-            _emit_timeline("True", children, ctx, indent, lines)
+            yield from _emit_timeline("True", children, ctx, indent, lines)
             return
-        _emit_body(children, ctx, indent, lines)
+        yield from _emit_body(children, ctx, indent, lines)
         return
 
     if emit == "repeat_until":
@@ -849,7 +849,7 @@ def _emit_cblock(tid, d, block, ctx, indent, lines):
             lines.append(pad + _INDENT + _INDENT + "break")
         lines += cond
         lines.append(pad + _INDENT + _INDENT + "break")
-        _emit_loop_body(children, ctx, indent + 1, lines, lvar)
+        yield from _emit_loop_body(children, ctx, indent + 1, lines, lvar)
         return
 
     if emit == "for_each":
@@ -861,7 +861,7 @@ def _emit_cblock(tid, d, block, ctx, indent, lines):
                               {"name": "list", "type": SLOT_LIST}, ctx)
         ctx.assigned[vname] = True
         lines.append(pad + "for " + vname + " in " + lname + ":")
-        _emit_loop_body(children, ctx, indent + 1, lines)
+        yield from _emit_loop_body(children, ctx, indent + 1, lines)
         return
 
     if emit == "for_each_actor":
@@ -878,7 +878,7 @@ def _emit_cblock(tid, d, block, ctx, indent, lines):
         prev = ctx.actor_var, ctx.frail
         ctx.actor_var = avar
         ctx.frail = _is_timed(children, ctx.timed)
-        _emit_loop_body(children, ctx, indent + 1, lines, avar)
+        yield from _emit_loop_body(children, ctx, indent + 1, lines, avar)
         ctx.actor_var, ctx.frail = prev
         return
 
@@ -901,7 +901,7 @@ def _emit_if(block, ctx, indent, lines, word):
             seen_else = True
             continue
         (else_body if seen_else else if_body).append(c)
-    _emit_body(if_body, ctx, indent + 1, lines)
+    yield from _emit_body(if_body, ctx, indent + 1, lines)
     d = CATALOG.get(block.get("t")) or {}
     if d.get("emit") != "if_else":
         return
@@ -909,10 +909,10 @@ def _emit_if(block, ctx, indent, lines, word):
         e = else_body[0]
         emit = (CATALOG.get(e.get("t")) or {}).get("emit")
         if emit == "if_else" or (emit == "if" and not _timeline(e.get("c", []) or [])):
-            _emit_if(e, ctx, indent, lines, "elif")
+            yield from _emit_if(e, ctx, indent, lines, "elif")
             return
     lines.append(pad + "else:")
-    _emit_body(else_body, ctx, indent + 1, lines)
+    yield from _emit_body(else_body, ctx, indent + 1, lines)
 
 
 def _cond_lines(value, ctx, col, cont):
@@ -1401,7 +1401,7 @@ def _calls(code, name):
 
 
 def _helpers_for(code):
-    """The helpers' texts `code` calls, each once, in `_HELPERS`' order, with
+    """`yield from` it: the helpers' texts `code` calls, each once, in `_HELPERS`' order, with
     the helpers they call: what a cart's code needs and nothing more. A
     scan of the made text for each name's call, so no tree walk."""
     want = set()
@@ -1409,6 +1409,7 @@ def _helpers_for(code):
         for nm in names:
             if _calls(code, nm):
                 want.add(names[0])
+        yield
     more = True
     while more:
         more = False
@@ -1712,7 +1713,7 @@ def object_has_content(obj):
 
 
 def prune_empty_objects(program):
-    """Return a shallow copy of `program` with all-empty object entries dropped (a
+    """`program`, or a shallow copy of it with all-empty object entries dropped (a
     scene object the kid selected but never gave a block). Keeps blocks.json clean and
     stops an empty entry from forcing a draw_scene() into the output. Leaves the input
     untouched (the live editor keeps the entry so the kid can still add to it)."""
@@ -1720,6 +1721,8 @@ def prune_empty_objects(program):
     if not objs:
         return program
     kept = [o for o in objs if object_has_content(o)]
+    if len(kept) == len(objs):
+        return program
     out = dict(program)
     if kept:
         out["objects"] = kept
@@ -2060,7 +2063,7 @@ def _things_in(objects, trees):
 
 
 def _kinds(tags, used, code):
-    """The lines that say what the program's things are: a kind a tag, with
+    """`yield from` it: the lines that say what the program's things are: a kind a tag, with
     what the program's helpers keep on one (`_KEEPS`)."""
     if not tags:
         return []
@@ -2076,6 +2079,7 @@ def _kinds(tags, used, code):
             for field, first in _KEEPS[name]:
                 if field + "=" + first not in props:
                     props.append(field + "=" + first)
+        yield
     out = ["", "# The kinds of thing it has"]
     if len(tags) == 1 or not props:
         for tag in tags:
@@ -2138,29 +2142,50 @@ def compile_blocks(program):
     (`_helpers_for`), with `global` hoisting for any variable a function
     assigns. Raises BlockError on a corrupt program (unknown block/variable)
     so the caller leaves the previous good main.py untouched."""
+    steps = compile_steps(program)
+    while True:
+        try:
+            next(steps)
+        except StopIteration as done:
+            return done.value
+
+
+def compile_steps(program):
+    """`compile_blocks` a statement at a time, so a frame can take a few: a
+    generator whose return value is the source. `program` stays as it is
+    until it ends."""
     if not isinstance(program, dict):
         raise BlockError("program is not a dict")
     program = _clear_of_world(program)
     known_vars = collect_vars(program)
     known_lists = collect_lists(program)
-    _TL_KEYS[0] = 0
+    tl = [0]
+    yield
     procs = collect_procs(program)                 # #48: custom blocks (validated)
+    yield
     pinfo = _proc_info(procs)
+    yield
     timed = _timed_procs(procs)
+    yield
     objects = collect_objects(program)             # #85/#93: per-object scripts (validated)
+    yield
     scripts = program.get("scripts", []) or []
     # Helper detection + `global` hoisting must see proc and per-object bodies too
     # (a helper may be used only there), so scan every root together.
     use_trees = all_roots(program, procs, objects)
     used = _types_in(use_trees)
+    yield
     taken = _taken_names(known_vars, known_lists, pinfo.names)
+    yield
     in_world = _in_world(used, objects)
     solids = _any_in(used, _SOLIDS)
+    yield
     tags, whole = _things_in(objects, use_trees)
+    yield
 
     def ctx_of(**kw):
         return _Ctx(known_vars, known_lists, {}, pinfo=pinfo, timed=timed, taken=taken,
-                    whole=whole, solids=solids, **kw)
+                    whole=whole, solids=solids, tl=tl, **kw)
 
     # group scripts by lifecycle function, preserving order (so two on_draw hats
     # concatenate into one _draw body in the order they appear).
@@ -2240,7 +2265,7 @@ def compile_blocks(program):
         params = proc_params(pd)
         body_lines = []
         ctx = ctx_of(params=params, current_proc=name)
-        _emit_body(pd.get("c", []) or [], ctx, 1, body_lines)
+        yield from _emit_body(pd.get("c", []) or [], ctx, 1, body_lines)
         if name in timed:
             _generator(body_lines)
         proc_out.append("")
@@ -2262,7 +2287,7 @@ def compile_blocks(program):
         if av:
             ctx.bound.append(av)
         body_lines = []
-        _emit_body(hat.get("c") or [], ctx, 1, body_lines)
+        yield from _emit_body(hat.get("c") or [], ctx, 1, body_lines)
         _generator(body_lines)
         thread_out.append("")
         thread_out.append("def _t%d(%s):" % (k, av or ""))
@@ -2309,9 +2334,9 @@ def compile_blocks(program):
                 _thread_start("_g%d" % k, k, None, g, _INDENT, body_lines)
             elif g:
                 body_lines.append(_INDENT + "if " + g + ":")
-                _emit_body(kids, ctx, 2, body_lines)
+                yield from _emit_body(kids, ctx, 2, body_lines)
             else:
-                _emit_body(kids, ctx, 1, body_lines)
+                yield from _emit_body(kids, ctx, 1, body_lines)
         # draw the placed actors (after the global _draw body, so it paints over the
         # background; under any per-object _draw extras below).
         if want_draw:
@@ -2338,10 +2363,10 @@ def compile_blocks(program):
             elif g:
                 body_lines.append(_INDENT * 2 + "if " + g + ":")
                 ctx.bound.append(av)
-                _emit_loop_body(kids, ctx, 3, body_lines)
+                yield from _emit_loop_body(kids, ctx, 3, body_lines)
                 ctx.bound.pop()
             else:
-                _emit_loop_body(kids, ctx, 2, body_lines, av)
+                yield from _emit_loop_body(kids, ctx, 2, body_lines, av)
             ctx.actor_var = prev
 
         # hoist globals: any declared var/list this function REASSIGNS must be `global`
@@ -2371,9 +2396,9 @@ def compile_blocks(program):
             body_lines = []
             if g:
                 body_lines.append(_INDENT + "if " + g + ":")
-                _emit_body(kids, ctx, 2, body_lines)
+                yield from _emit_body(kids, ctx, 2, body_lines)
             else:
-                _emit_body(kids, ctx, 1, body_lines)
+                yield from _emit_body(kids, ctx, 1, body_lines)
             obj_out.append("def " + fnames[id(h)] + "(" + av + "):")
             obj_out += _global_lines(_hoisted(ctx, known_vars, known_lists), _INDENT)
             obj_out += body_lines
@@ -2402,7 +2427,7 @@ def compile_blocks(program):
             _thread_run(g, k, av, _INDENT * 2, body_lines)
             _thread_step(g, k, av, _INDENT * 2, body_lines)
         else:
-            _emit_body(hat["c"], ctx, 1, body_lines)
+            yield from _emit_body(hat["c"], ctx, 1, body_lines)
         base = sanitize_var_name(tag).lstrip("_") or "thing" if tag is not None else "stage"
         name = _free_name(_HAT_WORDS[hat["t"]] + "_" + base, taken)
         taken.add(name)
@@ -2417,12 +2442,16 @@ def compile_blocks(program):
         proc_out[0] = "# My Blocks"
         proc_out.insert(0, "")
 
+    yield
     code = []
     for line in life_out + event_out + obj_out + proc_out + thread_out:
         code += _fold(line)
-    helpers = _helpers_for("\n".join(code))
-    kinds = _kinds(tags, used, "\n".join(helpers + code)) if in_world else []
-
+        yield
+    helpers = yield from _helpers_for("\n".join(code))
+    kinds = (yield from _kinds(tags, used, "\n".join(helpers + code))) if in_world else []
+    yield
+    starts = _counter_starts(use_trees) if known_vars else {}
+    yield
     out = list(_HEADER)
     # `move N steps` needs trig; import it once at the top (portable-subset allowed).
     if _HELPER_MOVESTEPS in helpers:
@@ -2432,7 +2461,6 @@ def compile_blocks(program):
     # start), lists start empty, a thread of the program's own at None.
     if known_vars or known_lists or thread_vars:
         out.append("")
-        starts = _counter_starts(use_trees)
         for v in known_vars:
             out.append(v + " = " + _render_number(starts.get(v, 0)))
         for lst in known_lists:
@@ -2523,11 +2551,25 @@ def normalize_for_roundtrip(src):
     comments."""
     out = []
     for raw in str(src).split("\n"):
-        line = _strip_inline_comment(raw).rstrip()
+        line = (_strip_inline_comment(raw) if "#" in raw else raw).rstrip()
         if line == "":
             continue                     # blank / comment-only line: cosmetic -> drop
         out.append(line)
     return "\n".join(out)
+
+
+def parts(src):
+    """Generated code cut between its top-level pieces, each whole Python: what
+    a check of it, or `normalize_for_roundtrip`, can take one by one."""
+    out, at, n = [], 0, len(src)
+    while at < n:
+        cut = src.find("\n\n", at)
+        while cut >= 0 and (cut + 2 >= n or src[cut + 2] in " \n"):
+            cut = src.find("\n\n", cut + 1)
+        end = n if cut < 0 else cut + 1
+        out.append(src[at:end])
+        at = end
+    return out
 
 
 def made_digest(src):
@@ -2535,15 +2577,14 @@ def made_digest(src):
     (normalize_for_roundtrip). save_blocks keeps the one of the code it
     made as blocks.json's "made", so the Editor that opens the cart tells
     code an older compiler made from code changed outside the Editor."""
-    return text_digest(normalize_for_roundtrip(src))
+    return digest_of(normalize_for_roundtrip(src))
 
 
-def text_digest(src):
-    """A short digest of `src` to the letter: save_blocks keeps the one of
-    the code it replaces as blocks.json's "was"."""
+def digest_of(text):
+    """`made_digest`'s of the code that `text` is, normalized."""
     import hashlib
     from binascii import hexlify
-    return hexlify(hashlib.sha256(src.encode()).digest()[:8]).decode()
+    return hexlify(hashlib.sha256(text.encode()).digest()[:8]).decode()
 
 
 def source_roundtrips(program, src):

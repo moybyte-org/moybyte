@@ -91,6 +91,26 @@ uint32_t moy_journal_gen(void);
 
 // The step is whole: its mark goes.
 int moy_journal_done(const char *cart);
+// A SAVE whole, on any task the store takes: with BASE or MARK moy_journal_base
+// for the files whose `step` is set (its step in `*opened`), each file written
+// (moy_fs.h's publish in its two halves; NULL data: removed), its entry
+// (moy_journal_append) where `step` is set, and with DONE moy_journal_done. It
+// lets the store go between ops (moy_store_yield), so the VM and the T-Deck's
+// next frame wait for one file op and never for the save. The first file
+// refused ends it, with no entry and the mark left. `st->step` goes on
+// with the step an earlier save of it opened; `st->seq` is this one's first
+// new entry, 0 for none. With GO it is a walk instead: the files `st->set` as
+// the step `st->at` left them (moy_journal_walk), and done.
+typedef struct {
+    const char *file, *data;
+    size_t n;
+    int step;
+} moy_jfile_t;
+enum { MOY_JSAVE_BASE = 1, MOY_JSAVE_MARK = 2, MOY_JSAVE_DONE = 4,
+       MOY_JSAVE_GO = 8 };
+#define MOY_JSAVE_FILES 24
+int moy_journal_save(const char *cart, const moy_jfile_t *f, size_t n, int how,
+                     moy_jstep_t *st, uint32_t *opened);
 // 1 and what a walk answers in `out` where a mark was found and its files put
 // right (the caller makes what follows from them, then moy_journal_done), 0
 // where there was nothing to do, or a negative errno value.
@@ -118,8 +138,9 @@ int moy_journal_walk(const char *cart, int how, const char *const *files, size_t
                      int64_t at, moy_buf_t *out);
 // The undo or redo that walk would take, with no file written: `fn` gets the
 // text of each file it moves, and `out` says "at", the step that leaves `files`
-// so, for a GO to write it. 0 also where the texts do not tell the step whole:
-// a recording or a file but `files` moved, or a graduation taken back.
+// so, for a GO to write it: NULL for a file that is not there, and for "scenes"
+// the list. 0 also where the texts do not tell the step whole: a recording, the
+// title or a file but `files` moved, or a graduation taken back.
 typedef void (*moy_jtext_fn)(void *ctx, const char *file, const char *text, size_t n);
 int moy_journal_look(const char *cart, int redo, const char *const *files, size_t nfiles,
                      int64_t at, moy_jtext_fn fn, void *ctx, moy_buf_t *out);

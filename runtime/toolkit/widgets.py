@@ -360,6 +360,13 @@ class Scenes:
                 self.active = name
         self._cache.pop(name, None)
 
+    def order(self, names):
+        """The scenes `names`, in that order, and no others."""
+        for n in [n for n in self.names if n not in names]:
+            self.drop(n)
+        self.names = [n for n in names if n in self._raw]
+        self._default = self.names[0] if self.names else None
+
     def drop(self, name):
         """Scene `name` gone from the live object; the active scene, where it
         was this one, the default again."""

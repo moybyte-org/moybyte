@@ -428,13 +428,15 @@ when they can't:
   Code tab, and see what your program *is* — that flip is the single most valuable
   teaching gesture in the console.
 - **Blocks → code is always smooth.** Regenerate any time; the code view is never
-  stale. Opening a project never writes its code
-  (`ProjectStore.open_made_code`). Code an older compiler made (blocks.json's
+  stale. An edit saves `blocks.json`, marked `"owed"`, and the code follows once
+  the kid rests, a few statements a frame, or whole before a run, the Code tab or
+  leaving (`ProjectStore.make_code`); a project whose power went between the two
+  has its code made as it is loaded. Opening a project otherwise never writes its
+  code (`ProjectStore.open_made_code`). Code an older compiler made (blocks.json's
   `"made"` digest still matches it) is the baseline a code edit is measured
   against, so restyling it graduates nothing, and the next blocks edit makes the
-  code again. Code a blocks save was replacing as the power went (its `"was"`
-  digest) is made again as the project opens. Code changed outside the Editor (an SSH edit, a sync, a push)
-  matches neither digest and graduates as the Editor opens it: the same
+  code again. Code changed outside the Editor (an SSH edit, a sync, a push)
+  does not match the digest and graduates as the Editor opens it: the same
   journaled step a diverging code commit is, so Undo past it gives the blocks back.
 - **Code → blocks only holds while hand-edits stay within the block vocabulary.** Edit
   the code in ways blocks can still express, and the round trip survives.

@@ -121,6 +121,7 @@ static void give(void) {
 // lock it let go, so the VM waits for one op at most, never for a task that
 // takes the lock again and again (a mutex hands it to whoever asks next).
 static uint32_t s_vm_wants;
+static uint32_t s_vm_stands;            // moy_store_vm_stands
 // Every task blocked on the lock, the VM's among them, and the outermost takes
 // so far: what moy_store_yield lets go for and waits on.
 static uint32_t s_waiting;
@@ -179,6 +180,27 @@ void moy_store_unlock(void) {
     }
     __atomic_store_n(&s_owner, (uintptr_t)0, __ATOMIC_RELAXED);
     give();
+}
+
+static uintptr_t s_saver;
+
+void moy_store_saver(int on) {
+    __atomic_store_n(&s_saver, on ? moy_store_me() : (uintptr_t)0, __ATOMIC_RELEASE);
+}
+
+int moy_store_is_saver(void) {
+    return __atomic_load_n(&s_saver, __ATOMIC_ACQUIRE) == moy_store_me();
+}
+
+void moy_store_vm_stands(int on) {
+    if (moy_store_on_vm != NULL && moy_store_on_vm()) {
+        __atomic_store_n(&s_vm_stands, on ? 1u : 0u, __ATOMIC_RELEASE);
+    }
+}
+
+int moy_store_vm_waits(void) {
+    return __atomic_load_n(&s_vm_wants, __ATOMIC_ACQUIRE) != 0u
+           || __atomic_load_n(&s_vm_stands, __ATOMIC_ACQUIRE) != 0u;
 }
 
 int moy_store_lock_depth(void) {
@@ -1289,50 +1311,82 @@ uint32_t moy_vol_changes(void) {
     return __atomic_load_n(&s_changes, __ATOMIC_RELAXED);
 }
 
-int moy_vol_open(const moy_vol_t *v, const char *path, int mode, moy_vol_file_t **out) {
+// What the volumes' operations took, the store's lock waited for not in it.
+enum { OP_OPEN, OP_READ, OP_WRITE, OP_SEEK, OP_CLOSE, OP_STAT, OP_LIST, OP_MKDIR, OP_REMOVE,
+       OP_ROOM, OP_RENAME, OPS };
+static const char *const OP_NAMES[OPS] = { "open", "read", "write", "seek", "close", "stat",
+                                           "list", "mkdir", "remove", "room", "rename" };
+static moy_vol_op_t s_ops[OPS];
+_Static_assert(OPS == MOY_VOL_OPS, "moy_vol.h's count");
+
+static uint32_t op_in(void) {
     moy_store_lock();
+    return (uint32_t)moy_now_us();
+}
+
+static void op_out(int op, uint32_t at) {
+    s_ops[op].n++;
+    s_ops[op].us += (uint32_t)moy_now_us() - at;
+    moy_store_unlock();
+}
+
+size_t moy_vol_ops(moy_vol_op_t *out, int reset) {
+    moy_store_lock();
+    for (int i = 0; i < OPS; i++) {
+        out[i] = s_ops[i];
+        out[i].name = OP_NAMES[i];
+    }
+    if (reset) {
+        memset(s_ops, 0, sizeof s_ops);
+    }
+    moy_store_unlock();
+    return OPS;
+}
+
+int moy_vol_open(const moy_vol_t *v, const char *path, int mode, moy_vol_file_t **out) {
+    uint32_t op = op_in();
     int rc = vol_open(v, path, mode, out);
     if (rc == 0) {
         (*out)->news = (uint8_t)news(path);
     }
-    moy_store_unlock();
+    op_out(OP_OPEN, op);
     return rc;
 }
 
 int moy_vol_read(moy_vol_file_t *f, void *buf, size_t n, size_t *got) {
-    moy_store_lock();
+    uint32_t op = op_in();
     int rc = vol_read(f, buf, n, got);
-    moy_store_unlock();
+    op_out(OP_READ, op);
     return rc;
 }
 
 int moy_vol_write(moy_vol_file_t *f, const void *buf, size_t n) {
-    moy_store_lock();
+    uint32_t op = op_in();
     int rc = vol_write(f, buf, n);
-    moy_store_unlock();
+    op_out(OP_WRITE, op);
     f->wrote |= rc == 0;
     return rc;
 }
 
 int moy_vol_size(moy_vol_file_t *f, uint32_t *n) {
-    moy_store_lock();
+    uint32_t op = op_in();
     int rc = vol_size(f, n);
-    moy_store_unlock();
+    op_out(OP_SEEK, op);
     return rc;
 }
 
 int moy_vol_seek(moy_vol_file_t *f, uint32_t at) {
-    moy_store_lock();
+    uint32_t op = op_in();
     int rc = vol_seek(f, at);
-    moy_store_unlock();
+    op_out(OP_SEEK, op);
     return rc;
 }
 
 int moy_vol_close(moy_vol_file_t *f) {
     int wrote = f->wrote && f->news;
-    moy_store_lock();
+    uint32_t op = op_in();
     int rc = vol_close(f);
-    moy_store_unlock();
+    op_out(OP_CLOSE, op);
     if (wrote && rc == 0) {
         __atomic_add_fetch(&s_changes, 1, __ATOMIC_RELAXED);
     }
@@ -1340,9 +1394,9 @@ int moy_vol_close(moy_vol_file_t *f) {
 }
 
 int moy_vol_stat(const moy_vol_t *v, const char *path, moy_vol_stat_t *st) {
-    moy_store_lock();
+    uint32_t op = op_in();
     int rc = vol_stat(v, path, st);
-    moy_store_unlock();
+    op_out(OP_STAT, op);
     return rc;
 }
 
@@ -1358,37 +1412,37 @@ static int ent_of(void *c, const char *name, size_t len, const moy_vol_stat_t *s
 
 int moy_vol_list(const moy_vol_t *v, const char *dir, moy_vol_ent_fn fn, void *ctx) {
     ent_of_t e = { fn, ctx };
-    moy_store_lock();
+    uint32_t op = op_in();
     int rc = vol_scan(v, dir, ent_of, &e, 0);
-    moy_store_unlock();
+    op_out(OP_LIST, op);
     return rc;
 }
 
 int moy_vol_scan(const moy_vol_t *v, const char *dir, moy_vol_scan_fn fn, void *ctx) {
-    moy_store_lock();
+    uint32_t op = op_in();
     int rc = vol_scan(v, dir, fn, ctx, 1);
-    moy_store_unlock();
+    op_out(OP_LIST, op);
     return rc;
 }
 
 int moy_vol_mkdir(const moy_vol_t *v, const char *path) {
-    moy_store_lock();
+    uint32_t op = op_in();
     int rc = vol_mkdir(v, path);
-    moy_store_unlock();
+    op_out(OP_MKDIR, op);
     return changed(rc, path);
 }
 
 int moy_vol_remove(const moy_vol_t *v, const char *path) {
-    moy_store_lock();
+    uint32_t op = op_in();
     int rc = vol_remove(v, path);
-    moy_store_unlock();
+    op_out(OP_REMOVE, op);
     return changed(rc, path);
 }
 
 int moy_vol_room(const moy_vol_t *v, const char *dir, uint64_t *bytes) {
     (void)dir;
     int rc = MOY_ENODEV;
-    moy_store_lock();
+    uint32_t op = op_in();
     switch (v->kind) {
         #if MOY_VOL_LFS2
         case MOY_VOL_KIND_LFS2: {
@@ -1415,20 +1469,20 @@ int moy_vol_room(const moy_vol_t *v, const char *dir, uint64_t *bytes) {
         default:
             break;
     }
-    moy_store_unlock();
+    op_out(OP_ROOM, op);
     return rc;
 }
 
 int moy_vol_rename(const moy_vol_t *v, const char *src, const char *dst) {
-    moy_store_lock();
+    uint32_t op = op_in();
     int rc = vol_rename(v, src, dst);
-    moy_store_unlock();
+    op_out(OP_RENAME, op);
     return changed(rc, dst);
 }
 
 int moy_vol_replace(const moy_vol_t *v, const char *src, const char *dst) {
-    moy_store_lock();
+    uint32_t op = op_in();
     int rc = vol_replace(v, src, dst);
-    moy_store_unlock();
+    op_out(OP_RENAME, op);
     return changed(rc, dst);
 }

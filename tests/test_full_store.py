@@ -2,7 +2,7 @@
 says what is not saved."""
 import pytest
 
-from runtime import moy_carts, moy_catalogue, moy_journal
+from runtime import moy_catalogue, moy_journal
 from tests.test_undo_everywhere import _cart, _open
 
 
@@ -23,11 +23,24 @@ def test_a_cart_opens_with_no_room_to_put_a_cut_save_right(tmp_path, monkeypatch
         moy_catalogue.load(h)
 
 
-def _full(monkeypatch):
-    """No file can be written."""
-    def write(_path, _text):
-        raise OSError(28, "no room")
-    monkeypatch.setattr(moy_carts, "_write_atomic", write)
+def _full(monkeypatch, files=None):
+    """The store with no room for `files` (None: any) as the saver writes: the
+    first of them it meets stops its save."""
+    save, steps, cut = moy_journal._native.save_step, moy_journal._native.save_steps, []
+
+    def short(cart, group, rows, *a):
+        k = next((i for i, f in enumerate(rows) if files is None or f[0] in files), None)
+        if k != 0:
+            save(cart, group, rows[:k], *a)
+        if k is not None:
+            cut.append(group)
+
+    def said():
+        got = [r for r in steps() if r[0] not in cut] + [(g, 0, 0, 28) for g in cut]
+        del cut[:]
+        return got
+    monkeypatch.setattr(moy_journal._native, "save_step", short)
+    monkeypatch.setattr(moy_journal._native, "save_steps", said)
 
 
 @pytest.mark.parametrize("board", ["tdeck", "p4"])

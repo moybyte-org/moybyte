@@ -209,10 +209,12 @@ def entry(h):
     return e
 
 
-def load(h, lean=False, into=None):
+def load(h, lean=False, into=None, code=True):
     """The cart whole, a save or an undo of it the power cut put right first
-    (moy_journal.journal_recover). With no room left to do it the cart loads
-    as its files stand, each of them whole, and the next load tries again."""
+    (moy_journal.journal_recover), and its code where its blocks are newer
+    (moy_carts.owed_code), but for a caller that makes it itself (`code`
+    False). With no room left to put it right the cart loads as its files
+    stand, each of them whole, and the next load tries again."""
     p = path(h)
     try:
         if moy_journal.journal_recover(p) is not None:
@@ -223,6 +225,11 @@ def load(h, lean=False, into=None):
     c = moy_carts.load(p, lean, into)
     if c:
         c["h"] = h
+        if code and moy_carts.owed_code(c):
+            try:
+                moy_carts.save_blocks(c, c["blocks"])
+            except OSError:
+                pass            # a medium that takes no write: made again next time
     return c
 
 
@@ -379,6 +386,16 @@ def journal_append(h, file, data, **step):
 def journal_sound(h, file, pcm, **step):
     p = path(h)
     return moy_journal.journal_sound(p, file, pcm, **step)
+
+
+def save_step(h, group, files, **step):
+    p = path(h)
+    return moy_journal.save_step(p, group, files, **step)
+
+
+def save_wait(h):
+    p = path(h)
+    return moy_carts._save_wait(p)
 
 
 def journal_undo(h, files=None, at=None):

@@ -144,8 +144,8 @@ bool moy_loop_glass_still(void);
 
 // A WRITE NEEDS AN INTERNAL STACK. A program or an erase turns the cache off,
 // and a task running on a PSRAM stack then aborts in the flash driver
-// (spi_flash's assert). Such a task (the web server's; native/moy_kernel/
-// moy_tasks.h) hands each program and each erase to the esp_timer task,
+// (spi_flash's assert). Such a task (the web server's, the saver's;
+// native/moy_kernel/moy_tasks.h) hands each program and each erase to the esp_timer task,
 // whose stack is internal and which every board runs anyway (FreeRTOS's own
 // timer task is linked by nothing here), and waits for it: the file's work
 // stays its own, and no frame of the VM's carries it. The other timers wait
@@ -193,17 +193,21 @@ static void raw_ready(void) {
 // twice that while a match is played over the link (moy_link.h), for both
 // cores stand still in one. In whole ticks, so short programs add up first,
 // and never with the feeder's gate kept (`now` false). With the glass still
-// it rests nothing.
+// it rests nothing, nor while the VM waits for it. The saver writes for the
+// kid at that glass, whose next tap may come in the middle: it rests always.
 static void raw_rest(uint32_t us, bool now) {
     static volatile uint32_t owed;
-    if (moy_loop_glass_still != NULL && moy_loop_glass_still()) {
+    if (!moy_store_is_saver() && moy_loop_glass_still != NULL && moy_loop_glass_still()) {
         return;
     }
     uint32_t all = __atomic_add_fetch(&owed, moy_link_match != NULL && moy_link_match() ? 2u * us : us,
                                       __ATOMIC_RELAXED);
     if (now && all >= 10000u) {
         __atomic_sub_fetch(&owed, all, __ATOMIC_RELAXED);
-        vTaskDelay(moy_ticks_by((all < 200000u ? all : 200000u) / 1000u));
+        for (TickType_t t = moy_ticks_by((all < 200000u ? all : 200000u) / 1000u);
+             t > 0 && !moy_store_vm_waits(); t--) {
+            vTaskDelay(1);
+        }
     }
 }
 #endif
@@ -374,6 +378,15 @@ static int kv_mount(kvol_t *k) {
         lfs2_fs_mkconsistent(&k->lfs);
     }
     return rc;
+}
+
+// A read past the map turns the cache off too, and has no task to go to.
+bool moy_kvol_tasks(void) {
+    #if MOY_KVFS_FLASH && CONFIG_SPIRAM
+    return s_kv != NULL && s_kv->mapped == s_kv->part->size && s_raw_timer != NULL;
+    #else
+    return false;
+    #endif
 }
 
 // The kernel's instance, mounted at the first ask: the lfs2_t, or NULL.

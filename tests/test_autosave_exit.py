@@ -160,29 +160,24 @@ def _switch(ws, tab):
 
 
 def _writes_during(ws, fn):
-    """Count store writes fn() performs (the verbs every commit_* routes to)."""
-    store = ws.carts_store
-    names = ("save_code", "save_sprites", "save_map", "save_config",
-             "save_sounds", "save_scene")
+    """The files fn() has the store write: the code verb's, and each the
+    store's saver is given."""
+    from runtime import moy_catalogue
     hits = []
-    orig = {}
-    for n in names:
-        f = getattr(store, n, None)
-        if f is None:
-            continue
-        orig[n] = f
+    code, step = ws.carts_store.save_code, moy_catalogue.save_step
 
-        def mk(n=n, f=f):
-            def w(*a, **k):
-                hits.append(n)
-                return f(*a, **k)
-            return w
-        setattr(store, n, mk())
+    def save_code(*a, **k):
+        hits.append("code")
+        return code(*a, **k)
+
+    def save_step(h, group, files, **k):
+        hits.extend(f[0] for f in files)
+        return step(h, group, files, **k)
+    ws.carts_store.save_code, moy_catalogue.save_step = save_code, save_step
     try:
         fn()
     finally:
-        for n, f in orig.items():
-            setattr(store, n, f)
+        ws.carts_store.save_code, moy_catalogue.save_step = code, step
     return hits
 
 
@@ -216,29 +211,29 @@ def test_a_real_edit_still_commits_on_tab_switch(tmp_path):
     ws.editor.goto_row(0, 0)
     ws.editor.insert("#")
     hits = _writes_during(ws, lambda: _switch(ws, "paint"))
-    assert "save_code" in hits, hits
+    assert "code" in hits, hits
     assert moy_carts.load(path)["src"].startswith("#")
 
     # paint: one pset
     ws.sheet.pset(0, 0, 7)
     hits = _writes_during(ws, lambda: _switch(ws, "map"))
-    assert "save_sprites" in hits, hits
+    assert "sprites.moygfx" in hits, hits
 
     # map: one tile
     ws.run.project.tilemap.mset(0, 0, 1)
     hits = _writes_during(ws, lambda: _switch(ws, "scene"))
-    assert "save_map" in hits, hits
+    assert "map.moymap" in hits, hits
 
     # scene: place one actor through the editor verb (#154: scene joined the
     # guard, so a real placement must still commit)
     ws.scene_ui.sceneedit.place(16, 16)
     hits = _writes_during(ws, lambda: _switch(ws, "music"))
-    assert "save_scene" in hits, hits
+    assert any(h.startswith("scenes/") for h in hits), hits
 
     # music: one real mutation on the current SFX step
     ws.music_ui.musicedit.toggle_rest()
     hits = _writes_during(ws, lambda: _switch(ws, "code"))
-    assert "save_sounds" in hits, hits
+    assert "sounds.json" in hits, hits
 
 
 # -- the commit is OWED by the switch, paid by the frame (#154) --------------
@@ -262,7 +257,7 @@ def test_a_tab_switch_writes_nothing_inside_the_switch(tmp_path):
     assert hits == [], "the switch wrote inside the interaction: %s" % hits
     assert "paint" in ws.editor_app._pending, ws.editor_app._pending
     hits = _writes_during(ws, lambda: ws.frame(1 / 30))
-    assert "save_sprites" in hits, hits
+    assert "sprites.moygfx" in hits, hits
     assert ws.editor_app._pending == [], ws.editor_app._pending
 
 
@@ -322,7 +317,7 @@ def test_code_undo_is_not_mistaken_for_clean(tmp_path):
     assert not ws.editor_app._tab_is_clean("code"), \
         "content differs from the persisted source -- must NOT read as clean"
     hits = _writes_during(ws, lambda: _switch(ws, "cards"))
-    assert "save_code" in hits, hits
+    assert "code" in hits, hits
 
 
 def test_the_code_tabs_clean_check_reads_its_lines_again_only_once_they_change(tmp_path, monkeypatch):

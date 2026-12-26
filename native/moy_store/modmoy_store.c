@@ -59,6 +59,7 @@
 #include "moy_plog.h"
 #include "moy_pmem.h"
 #include "moy_save.h"
+#include "moy_sb.h"
 
 // -- the allocator -------------------------------------------------------------
 //
@@ -1211,6 +1212,14 @@ static mp_obj_t mod_journal_done(mp_obj_t cart_o) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_journal_done_obj, mod_journal_done);
 
+// A file's text: a str or a Text (`tree_text`).
+static const char *text_arg(mp_obj_t o, size_t *n) {
+    mp_buffer_info_t bi;
+    mp_get_buffer_raise(o, &bi, MP_BUFFER_READ);
+    *n = bi.len;
+    return bi.buf;
+}
+
 // A step as Python gives it: ts, step (0 opens one), at (None: where the file
 // stands), set (None or names), note (None or JSON text), exact.
 static moy_jstep_t step_args(const mp_obj_t *a) {
@@ -1230,7 +1239,7 @@ static mp_obj_t mod_journal_append(size_t n_args, const mp_obj_t *args) {
     const char *cart = path_arg(args[0]);
     const char *file = mp_obj_str_get_str(args[1]);
     size_t dn = 0;
-    const char *data = args[2] == mp_const_none ? NULL : mp_obj_str_get_data(args[2], &dn);
+    const char *data = args[2] == mp_const_none ? NULL : text_arg(args[2], &dn);
     int grad = args[3] == mp_const_none ? -1 : (mp_obj_get_int(args[3]) != 0);
     moy_jstep_t st = step_args(args + 4);
     int rc = 0;
@@ -1298,7 +1307,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_journal_walk_obj, 4, 4, mod_journ
 
 static void look_text(void *ctx, const char *file, const char *text, size_t n) {
     mp_obj_dict_store(*(mp_obj_t *)ctx, mp_obj_new_str(file, strlen(file)),
-                      mp_obj_new_str(text, n));
+                      text == NULL ? mp_const_none : mp_obj_new_str(text, n));
 }
 
 // journal_look(cart, redo, files | None, at | None): None, or what walk says of
@@ -1929,6 +1938,269 @@ static mp_obj_t mod_save_file(mp_obj_t path, mp_obj_t data) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_save_file_obj, mod_save_file);
 
+// save_step(cart, group, files, how, ts, step, at, set, note, exact): one save of
+// a cart's files, moy_save.h's moy_save_step; `files` are (name, text | None to
+// remove it, whether it has an entry). save_steps() -> [(group, the step before
+// it, its first entry, errno)] of the ones done since the last call.
+static mp_obj_t mod_save_step(size_t n_args, const mp_obj_t *a) {
+    const char *cart = path_arg(a[0]);
+    uint32_t group = (uint32_t)mp_obj_get_int(a[1]);
+    size_t n;
+    mp_obj_t *items;
+    mp_obj_get_array(a[2], &n, &items);
+    if (n > MOY_JSAVE_FILES) {
+        mp_raise_ValueError(NULL);
+    }
+    moy_jfile_t f[MOY_JSAVE_FILES];
+    for (size_t i = 0; i < n; i++) {
+        mp_obj_t *t;
+        mp_obj_get_array_fixed_n(items[i], 3, &t);
+        f[i].file = mp_obj_str_get_str(t[0]);
+        f[i].n = 0;
+        f[i].data = t[1] == mp_const_none ? NULL : text_arg(t[1], &f[i].n);
+        f[i].step = mp_obj_is_true(t[2]);
+    }
+    int how = mp_obj_get_int(a[3]), rc = 0;
+    moy_jstep_t st = step_args(a + 4);
+    GUARD_BEGIN
+    table_sync(0);
+    rc = moy_save_step(cart, group, f, n, how, &st, 0);
+    GUARD_END
+    if (rc) {
+        MP_THREAD_GIL_EXIT();
+        moy_save_wait(cart);
+        MP_THREAD_GIL_ENTER();
+        GUARD_BEGIN
+        rc = moy_save_step(cart, group, f, n, how, &st, 1);
+        GUARD_END
+    }
+    if (rc) {
+        raise_rc(rc);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_save_step_obj, 10, 10, mod_save_step);
+
+static mp_obj_t mod_save_steps(void) {
+    moy_save_done_t d[MOY_SAVE_DONE];
+    size_t n = moy_save_steps(d, MOY_SAVE_DONE);
+    mp_obj_t out = mp_obj_new_list(0, NULL);
+    for (size_t i = 0; i < n; i++) {
+        mp_obj_t t[4] = { mp_obj_new_int_from_uint(d[i].group),
+                          mp_obj_new_int_from_uint(d[i].opened),
+                          mp_obj_new_int_from_uint(d[i].seq), MP_OBJ_NEW_SMALL_INT(d[i].rc) };
+        mp_obj_list_append(out, mp_obj_new_tuple(4, t));
+    }
+    return out;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_save_steps_obj, mod_save_steps);
+
+// A program tree (dicts with str keys, lists, scalars) as an edit needs it,
+// within a frame: tree_text(tree) is its json.dumps in a Text, tree_is(tree,
+// text) whether a text is that, and tree_clone(tree) a copy that shares no
+// dict or list with it.
+
+// Text: bytes in the kept PSRAM, outside the gc heap, which never holds a whole
+// program's text. Read through the buffer protocol; its last reference gone, the
+// collector gives them back.
+typedef struct {
+    mp_obj_base_t base;
+    moy_sb_t b;
+} text_obj_t;
+
+static void *text_alloc(size_t n) {
+    return moy_kalloc(n, MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE);
+}
+
+static void text_release(void *p, size_t n) {
+    (void)n;
+    moy_kfree(p);
+}
+
+static const moy_htab_mem_t TEXT_MEM = { text_alloc, text_release };
+
+static mp_int_t text_get_buffer(mp_obj_t self_in, mp_buffer_info_t *info, mp_uint_t flags) {
+    text_obj_t *t = MP_OBJ_TO_PTR(self_in);
+    if (flags & MP_BUFFER_WRITE) {
+        return 1;
+    }
+    info->buf = t->b.p;
+    info->len = t->b.n;
+    info->typecode = 'B';
+    return 0;
+}
+
+static mp_obj_t text_unary_op(mp_unary_op_t op, mp_obj_t self_in) {
+    text_obj_t *t = MP_OBJ_TO_PTR(self_in);
+    return op == MP_UNARY_OP_LEN ? MP_OBJ_NEW_SMALL_INT(t->b.n) : MP_OBJ_NULL;
+}
+
+static mp_obj_t text_del(mp_obj_t self_in) {
+    moy_sb_free(&((text_obj_t *)MP_OBJ_TO_PTR(self_in))->b);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(text_del_obj, text_del);
+
+static const mp_rom_map_elem_t text_locals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR___del__), MP_ROM_PTR(&text_del_obj) },
+};
+static MP_DEFINE_CONST_DICT(text_locals, text_locals_table);
+
+static MP_DEFINE_CONST_OBJ_TYPE(
+    text_type, MP_QSTR_Text, MP_TYPE_FLAG_NONE,
+    buffer, text_get_buffer,
+    unary_op, text_unary_op,
+    locals_dict, &text_locals
+    );
+
+// A tree's text on its way: into `to`, or against the `n` bytes at `is`.
+typedef struct {
+    moy_sb_t *to;
+    const char *is;
+    size_t n;
+    int differs;
+} tree_out_t;
+
+static void tree_add(tree_out_t *o, const char *s, size_t n) {
+    if (o->to != NULL) {
+        moy_sb_put(o->to, s, n);
+    } else if (o->differs || n > o->n || memcmp(o->is, s, n) != 0) {
+        o->differs = 1;
+    } else {
+        o->is += n;
+        o->n -= n;
+    }
+}
+
+static void tree_str(tree_out_t *v, mp_obj_t o) {
+    size_t n;
+    const char *s = mp_obj_str_get_data(o, &n), *e = s + n;
+    tree_add(v, "\"", 1);
+    while (s < e) {
+        const char *r = s;
+        while (r < e && (unsigned char)*r >= 32 && *r != '"' && *r != '\\') {
+            r++;
+        }
+        tree_add(v, s, (size_t)(r - s));
+        if (r < e) {
+            char u[8];
+            unsigned char ch = (unsigned char)*r++;
+            int k = ch == '"' || ch == '\\' ? snprintf(u, sizeof u, "\\%c", ch)
+                    : ch == '\n' ? snprintf(u, sizeof u, "\\n")
+                    : ch == '\r' ? snprintf(u, sizeof u, "\\r")
+                    : ch == '\t' ? snprintf(u, sizeof u, "\\t")
+                    : snprintf(u, sizeof u, "\\u%04x", ch);
+            tree_add(v, u, (size_t)k);
+        }
+        s = r;
+    }
+    tree_add(v, "\"", 1);
+}
+
+static void tree_put(tree_out_t *v, mp_obj_t o) {
+    MP_STACK_CHECK();
+    if (mp_obj_is_str(o)) {
+        tree_str(v, o);
+    } else if (mp_obj_is_type(o, &mp_type_list)) {
+        size_t n;
+        mp_obj_t *items;
+        mp_obj_list_get(o, &n, &items);
+        tree_add(v, "[", 1);
+        for (size_t i = 0; i < n && !v->differs; i++) {
+            if (i) {
+                tree_add(v, ", ", 2);
+            }
+            tree_put(v, items[i]);
+        }
+        tree_add(v, "]", 1);
+    } else if (mp_obj_is_type(o, &mp_type_dict)) {
+        const mp_map_t *m = mp_obj_dict_get_map(o);
+        int first = 1;
+        tree_add(v, "{", 1);
+        for (size_t i = 0; i < m->alloc && !v->differs; i++) {
+            if (mp_map_slot_is_filled(m, i)) {
+                if (!first) {
+                    tree_add(v, ", ", 2);
+                }
+                first = 0;
+                tree_str(v, m->table[i].key);
+                tree_add(v, ": ", 2);
+                tree_put(v, m->table[i].value);
+            }
+        }
+        tree_add(v, "}", 1);
+    } else {
+        mp_print_t pr = { v, (mp_print_strn_t)tree_add };
+        mp_obj_print_helper(&pr, o, PRINT_JSON);
+    }
+}
+
+static mp_obj_t mod_tree_text(mp_obj_t tree) {
+    text_obj_t *t = mp_obj_malloc_with_finaliser(text_obj_t, &text_type);
+    t->b = moy_sb_grown(&TEXT_MEM);
+    tree_out_t o = { .to = &t->b };
+    char *p = NULL;
+    for (int again = 0; p == NULL; again = 1) {
+        tree_put(&o, tree);
+        if (!t->b.failed && (p = text_alloc(t->b.n)) != NULL) {
+            break;
+        }
+        moy_sb_free(&t->b);
+        if (again) {
+            mp_raise_type(&mp_type_MemoryError);
+        }
+        gc_collect();           // the texts nothing references give theirs back
+    }
+    memcpy(p, t->b.p, t->b.n);  // held at its length
+    size_t n = t->b.n;
+    moy_sb_free(&t->b);
+    t->b.p = p;
+    t->b.n = t->b.cap = n;
+    return MP_OBJ_FROM_PTR(t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_tree_text_obj, mod_tree_text);
+
+static mp_obj_t mod_tree_is(mp_obj_t tree, mp_obj_t text) {
+    size_t n;
+    const char *s = text_arg(text, &n);
+    tree_out_t o = { .is = s, .n = n };
+    tree_put(&o, tree);
+    return mp_obj_new_bool(!o.differs && o.n == 0);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(mod_tree_is_obj, mod_tree_is);
+
+static mp_obj_t mod_tree_clone(mp_obj_t o) {
+    MP_STACK_CHECK();
+    if (mp_obj_is_type(o, &mp_type_list)) {
+        size_t n;
+        mp_obj_t *items;
+        mp_obj_list_get(o, &n, &items);
+        mp_obj_t l = mp_obj_new_list(n, NULL);
+        mp_obj_t *to;
+        size_t k;
+        mp_obj_list_get(l, &k, &to);
+        for (size_t i = 0; i < n; i++) {
+            to[i] = mp_const_none;      // the collector may look before it is whole
+        }
+        for (size_t i = 0; i < n; i++) {
+            to[i] = mod_tree_clone(items[i]);
+        }
+        return l;
+    }
+    if (mp_obj_is_type(o, &mp_type_dict)) {
+        const mp_map_t *m = mp_obj_dict_get_map(o);
+        mp_obj_t d = mp_obj_new_dict(m->used);
+        for (size_t i = 0; i < m->alloc; i++) {
+            if (mp_map_slot_is_filled(m, i)) {
+                mp_obj_dict_store(d, m->table[i].key, mod_tree_clone(m->table[i].value));
+            }
+        }
+        return d;
+    }
+    return o;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_tree_clone_obj, mod_tree_clone);
+
 static mp_obj_t mod_save_busy(mp_obj_t path) {
     return mp_obj_new_bool(moy_save_busy(path_arg(path)));
 }
@@ -1949,6 +2221,20 @@ static mp_obj_t mod_save_stats(size_t n_args, const mp_obj_t *args) {
     return mp_obj_new_tuple(7, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_save_stats_obj, 0, 1, mod_save_stats);
+
+// ops(reset=False) -> {operation: (count, us)} on every volume (moy_vol.h).
+static mp_obj_t mod_ops(size_t n_args, const mp_obj_t *args) {
+    moy_vol_op_t op[MOY_VOL_OPS];
+    size_t n = moy_vol_ops(op, n_args > 0 && mp_obj_is_true(args[0]));
+    mp_obj_t out = mp_obj_new_dict(n);
+    for (size_t i = 0; i < n; i++) {
+        mp_obj_t t[2] = { mp_obj_new_int_from_uint(op[i].n), mp_obj_new_int_from_uint(op[i].us) };
+        mp_obj_dict_store(out, mp_obj_new_str(op[i].name, strlen(op[i].name)),
+                          mp_obj_new_tuple(2, t));
+    }
+    return out;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_ops_obj, 0, 1, mod_ops);
 
 // The pmem log (moy_plog.h). pmem_tidy() -> 1 when it wrote a logged path
 // back to its file or erased a sector, 0 when nothing is left: one step, what
@@ -2239,6 +2525,12 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_pmem_cell), MP_ROM_PTR(&mod_pmem_cell_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_wait), MP_ROM_PTR(&mod_save_wait_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_file), MP_ROM_PTR(&mod_save_file_obj) },
+    { MP_ROM_QSTR(MP_QSTR_save_step), MP_ROM_PTR(&mod_save_step_obj) },
+    { MP_ROM_QSTR(MP_QSTR_save_steps), MP_ROM_PTR(&mod_save_steps_obj) },
+    { MP_ROM_QSTR(MP_QSTR_ops), MP_ROM_PTR(&mod_ops_obj) },
+    { MP_ROM_QSTR(MP_QSTR_tree_text), MP_ROM_PTR(&mod_tree_text_obj) },
+    { MP_ROM_QSTR(MP_QSTR_tree_is), MP_ROM_PTR(&mod_tree_is_obj) },
+    { MP_ROM_QSTR(MP_QSTR_tree_clone), MP_ROM_PTR(&mod_tree_clone_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_failed), MP_ROM_PTR(&mod_save_failed_obj) },
     { MP_ROM_QSTR(MP_QSTR_save_busy), MP_ROM_PTR(&mod_save_busy_obj) },
     { MP_ROM_QSTR(MP_QSTR_pmem_tidy), MP_ROM_PTR(&mod_pmem_tidy_obj) },

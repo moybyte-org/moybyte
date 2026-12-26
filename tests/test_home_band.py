@@ -19,6 +19,14 @@ from runtime import home_band, home_grid
 from ws_helpers import cover_bytes, no_unlock_banner, quiesce
 
 
+def _save_meta(path, **meta):
+    """Whether the cart's manifest.json was written with `meta`."""
+    text = moy_carts.manifest_meta(path, **meta)
+    if text is not None:
+        moy_carts.write_text({"path": path}, "manifest.json", text)
+    return text is not None
+
+
 @pytest.fixture(autouse=True)
 def _keys():
     was = ui_draw.input_kind()
@@ -216,7 +224,7 @@ def _edits(ws, drv, frame):
         step(fwd)
     run(6)
     carts = [it for it in g.items if it.get("path")]
-    assert moy_carts.save_manifest_meta(carts[1]["path"], title="Renamed Cart")
+    assert _save_meta(carts[1]["path"], title="Renamed Cart")
     ws.carts.rescan()
     ws.mark_dirty()
     run(6)

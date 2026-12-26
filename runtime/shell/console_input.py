@@ -78,6 +78,8 @@ class InputRouter:
         mode; after, for what the keys moved, so the key that took a text
         surface is swallowed by the switch."""
         ws = self.ws
+        if ws.still_work and ws.pressed():
+            ws.still_now()
         ws.fingers.frame()
         scr = ws.screens
         p = ws.pointer
@@ -310,6 +312,8 @@ class InputRouter:
         (`Osk.tapped`): its layer is in no stack while hidden."""
         ws = self.ws
         p = ws.pointer
+        if ws.still_work and p is not None and (p.down or p.click):
+            ws.still_now()
         if ws.osk.hidden and p is not None and p.click:
             ws.osk.tapped()
         if p is not None and getattr(p, "hovers", False) and (p.x != self._mx or p.y != self._my):

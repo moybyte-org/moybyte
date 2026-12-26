@@ -860,7 +860,7 @@ def test_blocks_tab_play_hard_commits_via_save_blocks(tmp_path):
     ws.block_ui.blocks_ed.dirty = True          # an edit's mark
     calls = []
     orig = ws.block_ui.save_blocks
-    ws.block_ui.save_blocks = lambda: (calls.append(1), orig())[-1]
+    ws.block_ui.save_blocks = lambda **k: (calls.append(1), orig(**k))[-1]
     drv.click(*_sys_zone_center(ws, None))       # PLAY
     drv.frame(1 / 30)
     assert calls == [1], "PLAY on the blocks tab must reach save_blocks"

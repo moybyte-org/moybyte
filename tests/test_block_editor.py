@@ -301,30 +301,32 @@ def test_save_persists_blocks_and_main_and_reloads(tmp_path):
     assert ws.block_ui.save_blocks() is True and ws.block_ui.blk_status is None
     # both files landed; reload restores the program AND a runnable main.py
     reloaded = moy_carts.load(cart["path"])
-    mine = {k: v for k, v in be.program.items() if k not in ("made", "was")}
+    mine = {k: v for k, v in be.program.items() if k not in ("made", "owed")}
     assert reloaded["blocks"].pop("made") == blocks.made_digest(reloaded["src"])
-    assert reloaded["blocks"].pop("was")
     assert reloaded["blocks"] == mine
     assert reloaded["src"].startswith("# Made with Moybyte blocks")
     assert "score = 0" in reloaded["src"]
     # a fresh editor over the reloaded cart restores the same tree
     again = BlockEditor(blocks, moy_carts.load(cart["path"])["blocks"])
-    assert {k: v for k, v in again.program.items() if k not in ("made", "was")} == mine
+    assert {k: v for k, v in again.program.items() if k not in ("made", "owed")} == mine
 
 
 def test_a_save_short_of_heap_says_so(tmp_path, monkeypatch):
-    """A compile the heap was too short for, once the ledger's caches are
-    gone, is the save's error: shown, and nothing written."""
+    """A compile the heap was too short for is said, and tried again."""
     import sys
     ws, cart, root = _ws_with_block_cart(tmp_path)
     ws.text.open_blocks()
 
-    def compile_blocks(prog):
+    def compile_steps(prog):
         raise MemoryError("memory allocation failed")
-    monkeypatch.setattr(sys.modules[type(ws.block_ui).__module__]._blocks_mod,
-                        "compile_blocks", compile_blocks)
-    assert ws.block_ui.save_blocks() is False
-    assert ws.block_ui.blk_status == "CAN'T SAVE" and ws.run.project.save_failed
+    with monkeypatch.context() as m:
+        m.setattr(sys.modules[type(ws.block_ui).__module__]._blocks_mod,
+                  "compile_steps", compile_steps)
+        assert ws.block_ui.save_blocks() is False
+        assert ws.block_ui.blk_status.startswith("NOT IN THE GAME: ")
+        assert ws.run.project.code_owed()       # the blocks are safe, the code to come
+    ws.run.project.finish_code()
+    assert not ws.run.project.code_owed() and ws.run.project.code_bad is None
 
 
 def test_compile_check_raises_a_short_heap(monkeypatch):

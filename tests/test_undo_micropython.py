@@ -43,9 +43,11 @@ SESSION = r'''
             gc.collect()
             a = gc.mem_alloc()
             said = sum(h._costs)
+            # a program's texts stand outside the heap (moy_store.tree_text), one for two steps
+            texts = {id(x): len(x) for op in h._undo for x in op[1:]} if tab == "blocks" else {}
             h.clear()
             gc.collect()
-            info["held"][tab] = [n, a - gc.mem_alloc(), said, h.max_cost]
+            info["held"][tab] = [n, a - gc.mem_alloc() + sum(texts.values()), said, h.max_cost]
             info["ms"][tab] = sorted(t)[len(t) // 2] / 1000
 
         def block(i):
@@ -55,7 +57,7 @@ SESSION = r'''
         import editors_block
         gc.collect()
         a = gc.mem_alloc()
-        tree = editors_block._clone_tree(ws.block_ui.blocks_ed.program)
+        tree = editors_block.tree_clone(ws.block_ui.blocks_ed.program)
         gc.collect()
         info["tree"] = gc.mem_alloc() - a
         tree = None

@@ -783,6 +783,9 @@ class EditorApp:
                 ws.editor = self.theme.ed
             return
         if view == "code":
+            if ws.run.project.code_owed():
+                ws.run.project.finish_code()
+                ws.editor = None
             if ws.editor is None and ws.cart is not None:
                 # WHICH script (SPEC.md 4, #89): `ws.code_file` is the Code tab's
                 # file and defaults to main, so a one-file cart reads exactly as
@@ -1413,12 +1416,13 @@ class EditorApp:
         else:
             defer(self.flush_pending, toast=False, paints=False)
 
-    def flush_pending(self):
+    def flush_pending(self, wait=True):
         """Pay every commit `commit_later` owes, oldest first. Idempotent and
         cheap when nothing is owed, which is every frame but the one after a
         tab switch. Named for the DEFER diag line, which prints it by name.
-        What an undo took back in RAM is written with them."""
-        self.ws.history.settle()
+        What an undo took back in RAM is written before them, by the time this
+        begins or, not to `wait`, by the saver."""
+        self.ws.history.settle(wait)
         wrote = False
         while self._pending:
             if self.save_tab(self._pending.pop(0)):
@@ -1443,7 +1447,7 @@ class EditorApp:
             self.save_current()
             p = self.project
             if p is not None and p.unsaved:
-                self.ws.notices.notice("Your last change isn't saved", p.why(p.unsaved), "warn")
+                self.ws.notices.notice("Your last change isn't saved", p.why(max(p.unsaved.values())), "warn")
 
     def keep(self):
         """What the Editor holds unsaved, written now, the Editor as it was:
@@ -1461,7 +1465,7 @@ class EditorApp:
         finally:
             p.save_failed = p.save_failed or failed and p.config_owed
 
-    def save_current(self):
+    def save_current(self, finish=True):
         """Hard-commit the ACTIVE tab (#111: the autosave-only model's persist verb --
         SAVE was a tap dispatching here; now every exit path calls this directly:
         PLAY (leave), a workspace swap (console.py's _open_workspace, reached from
@@ -1475,21 +1479,27 @@ class EditorApp:
         FORCED here: half-typed Python is written rather than lost (#154). Config
         persists via commit_config (no re-run -- PLAY
         runs, handled separately in leave() so a crash can't overwrite good config).
-        In the theme mode it is the ThemeDoc's commit."""
-        self.flush_pending()
+        In the theme mode it is the ThemeDoc's commit.
+
+        With `finish` the cart's files are whole when it returns: main.py what
+        the blocks make, the saver idle (ProjectStore.finish_code). A save the
+        kid goes on editing after (an idle commit, Junior's) leaves both to the
+        frames that follow."""
+        self.flush_pending(finish)
         if self.theme is not None:
             self.theme.commit()
             return
+        if self.project is not None:
+            self.project.save_again()
         j = self._junior()
         if j is not None and not self.project.read_only:
-            was, self.project.unsaved = self.project.unsaved, None
             with j.step():
                 j.commit()              # its other pages' files
                 self.save_tab(self.tab)
-            if was != self.project.unsaved:
-                self.ws.mark_dirty()
-            return
-        self.save_tab(self.tab)
+        else:
+            self.save_tab(self.tab)
+        if finish and self.project is not None:
+            self.project.finish_code()
 
     def save_tab(self, tab):
         """Route ONE tab's commit to that tab's own persist verb, skipping a tab
@@ -1504,8 +1514,9 @@ class EditorApp:
             return False             # a shipped app looked inside writes nothing
         if self._tab_is_clean(tab):
             return False             # nothing changed -> nothing to persist
-        if not ws.history.settle():
-            return False             # the store refused what it goes on from
+        # the saver writes what it goes on from before these tabs' saves
+        if not ws.history.settle(wait=tab in ("code", "cards")):
+            return False             # the store refused it
         if tab == "code":
             # force: this verb IS the hard-exit path (#154). A kid who goes home or
             # switches tab mid-line keeps the line even though it does not parse
@@ -1521,8 +1532,8 @@ class EditorApp:
             ws.saves.save_sounds()
         elif tab == "blocks":
             with self.project.step():
-                ws.block_ui.save_blocks()
                 ws.block_ui.commit_workspace_scene()   # the scene pane beside it (#93/#85)
+                ws.block_ui.save_blocks(finish=False)
         elif tab == "cards":
             ws.saves.save_config()
         return True

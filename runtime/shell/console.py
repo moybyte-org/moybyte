@@ -47,6 +47,8 @@ import gc as _collector
 _SINCE = getattr(_collector, "since", None)     # bytes given out since the last collection
 #                                                 (tools/patch_gc_meters.py); None: no count
 HEAP_STALE = 32 * 1024          # `heap_tidy` collects past this
+HEAP_SPENT = 128 * 1024         # `heap_spent` past this
+STILL_FRAMES = 3                # `when_still` waits so many drawn frames for a still pass
 HEAP_QUIET = 12                 # the idle branch asks once in so many quiet frames
 
 # THE EDITOR SURFACES ARE IMPORTED AT THEIR FIRST USE (docs/history/kernel_cartpath_2026-10.md
@@ -2602,6 +2604,7 @@ class Workstation:
         if self.covers.diet:
             self.covers.diet_release()     # RAM-tight tier: the shelf's caches are
                                            # dead weight (and GC-pause fuel) mid-play
+        self.run.project.finish_code()      # what its blocks make is what runs
         return self.run.player.start(self.run.project, plan=plan, chooser=chooser,
                                      playtest=playtest)
 
@@ -2714,6 +2717,22 @@ class Workstation:
         frame for it, where a transition's result must paint."""
         self.deferred.append((fn, bool(toast), bool(paints)))
         self.frame_state.dirty = True             # the acknowledgment frame must paint
+
+    def when_still(self, fn):
+        """`fn` run in a pass of its own, the first with nothing to draw;
+        behind a drawn frame where STILL_FRAMES came first; and before the
+        next press is routed (`InputRouter`), whatever came."""
+        self.still_work.append([fn, 0])
+
+    def _still_step(self):
+        """The first of `when_still`'s, or the collection it would meet."""
+        if not self.heap_spent():
+            self.still_work.pop(0)[0]()
+
+    def still_now(self):
+        q = self.still_work
+        while q:
+            q.pop(0)[0]()
 
     def toast_owed(self):
         """Does a queued transition want the LOADING pill? A loop, because a
@@ -3920,13 +3939,22 @@ class Workstation:
                 self.heap_owed = False
             _collector.collect()
 
+    def heap_spent(self):
+        """The heap collected where it has given out more than HEAP_SPENT since
+        it last was, and under no playing game: True, and the pass is spent,
+        so that no work that allocates much meets a collection in the middle."""
+        if _SINCE is None or _SINCE() <= HEAP_SPENT or self.procs.ticking():
+            return False
+        _collector.collect()
+        return True
+
     def _heap_idle(self):
         """Whether the idle branch may collect: a console that counts, no
         finger down, and no game whose ticks it would stop."""
         p = self.pointer
         return _SINCE is not None and not (p is not None and p.down) and not self.procs.ticking()
 
-    def _pressed(self):
+    def pressed(self):
         """Whether something was pressed, typed or tapped since the last
         frame, or a page took keys (`ui_draw.KEYS_WAIT`)."""
         i = self.input
@@ -3941,7 +3969,7 @@ class Workstation:
         # a page's keys act as it is drawn and a game's as it ticks.
         sl = self.screens.slide
         if sl.phase == 2:
-            if self._pressed():
+            if self.pressed():
                 sl.end()
             elif sl.frame():
                 return
@@ -4104,8 +4132,13 @@ class Workstation:
         # paints: its damage paints it now, and the page is not quiet until
         # every picture it shows has come (uitree_pics). The Editor's pages
         # that show pictures are the Config tab's pickers and the Blocks
-        # tab's object tabs, and Set up's theme cards Settings'.
+        # tab's object tabs, and Set up's theme cards Settings'. A handheld's
+        # Junior gives an edit's press and its strips a pass each, and the next
+        # paints them.
         try:
+            jr = self._junior_layer
+            if jr is not None and not self.deferred and jr.ahead():
+                return
             for app in self.app_layers:
                 if getattr(app, "view_owed", False):
                     app.idle_step()
@@ -4132,6 +4165,9 @@ class Workstation:
             # off-screen); an app's idle step asks for the frame that shows
             # what it made, through its own damage.
             self._quiet_frames += 1
+            if self.still_work:
+                self._still_step()
+                return
             try:
                 # The focused window's buffer, which direct render left
                 # behind the glass, refilled from the last frame's buffer:
@@ -4153,8 +4189,10 @@ class Workstation:
                 # backstop for the unexpected one, and it says so once rather
                 # than every idle frame forever.
                 try:
-                    if self.prefs.tick(True):
-                        return                  # the write-behind's: the card is the saver's
+                    if self.prefs.tick(True) or run.project.saver_busy():
+                        return                  # the store is the saver's
+                    if run.project.code_owed():
+                        return                  # these frames are main.py's (`idle_tick`)
                     # The pmem log's quiet work (moy_carts.tidy_pmem: a
                     # logged save written back to its file, or a sector
                     # erased ahead), one flash step a quiet frame and
@@ -4445,6 +4483,11 @@ class Workstation:
             # Last thing in the frame so the stall sits outside every timing
             # bracket (the DEFER diag line names its cost instead).
             self.run_deferred()
+        if self.still_work:
+            w = self.still_work[0]
+            w[1] += 1
+            if w[1] >= STILL_FRAMES:
+                self.still_now()
         # What the draw moved (a field focused, a popover gone) sets the
         # keyboard's mode before the next key is read in it.
         self.input_policy.sync()

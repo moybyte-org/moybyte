@@ -6,7 +6,7 @@ takes; and the same beside both radios and a song."""
 import time
 
 from glass import needs
-from on_glass import _ble, _desk_back, mark_pushed, station_up
+from on_glass import RESCAN, _ble, _desk_back, mark_pushed, station_up
 from glass.test_sram import MARGIN_KB, _song
 
 ROUNDS = 10
@@ -22,6 +22,14 @@ SCROLL_MS = 40
 # The VM's stack a page's draw leaves: a card over it, a cart's name in a message and the
 # dev channel each stand a few calls deeper.
 STACK_SPARE = 1536
+# The longest trip round the console's loop from an edit of Moy's Jump until its
+# code is made, the edit's own press included, wherever the carts are. A
+# collection alone is 68 ms on the Guition S3, whose carts are on its card, and
+# 95 on the CoreS3 late in a session (#389); on the internal flash one erase
+# stops both cores (native/moy_store/moy_kvfs.c), and its pass waits it out.
+EDIT_MS = 100
+# From an edit's press until its picture is on the glass.
+EDIT_SEEN_MS = 200
 # An Undo from its tap to the end of the picture that shows it, and a whole
 # level's, whose files are written before it.
 UNDO_MS, UNDO_LEVEL_MS = 350, 1000
@@ -111,7 +119,29 @@ def _until(board, expr, what, secs=20.0):
         if board.pyval(expr):
             return
         board.drain(0.15)
-    raise AssertionError("never %s: %s, %r" % (what, expr, board.state(keys=("stack", "error"))))
+    raise AssertionError("never %s: %s, %r" % (what, expr, board.state(keys=("stack", "cart_error"))))
+
+
+def _carts(board):
+    """The folder of every cart the console lists."""
+    board.pyval(RESCAN, timeout=60)
+    return set(board.pyval("[c['path'] for c in ws.carts.all]", timeout=20, strict=True))
+
+
+def _new_game(board, had):
+    """A new Junior game, open in the Editor: its folder, none of `had`."""
+    board.pyexec("ws.home.new_kind('junior')", timeout=30, strict=True)
+    _until(board, "ws.screen == 'menu' and ws.editor_app.junior and ws.junior_layer.junior is not None",
+           "opened a new game")
+    path = board.pyval("ws.cart['path']", strict=True)
+    assert path not in had, path
+    return path
+
+
+def _game_gone(board, had, path):
+    """The game a test made goes, and it alone."""
+    _made_off(board, path)
+    assert _carts(board) == had
 
 
 def _take(board, target):
@@ -195,7 +225,7 @@ def test_junior_opens_plays_and_gives_its_memory_back(board):
             _round(board, room, n == 0)
             left.append(room())
             _row("left %d" % (n + 1), left[-1])
-        assert not board.state(keys=("error",)).get("error")
+        assert not board.state(keys=("cart_error",)).get("cart_error")
     finally:
         board.pyexec("ws._jr_room = ws._jr_frame = ws._jr_watch = ws._jr_seen = ws._jr_deep = ws._jr_ms = None", timeout=10)
         board.pyexec("ws.home.go_home()", timeout=20)
@@ -273,7 +303,7 @@ def test_junior_draws_with_stack_to_spare(board):
                 _take(board, sheet)
                 deep(sheet[0])
                 board.pyexec("ws.junior_layer.back()", strict=True)
-        assert not board.state(keys=("error",)).get("error")
+        assert not board.state(keys=("cart_error",)).get("cart_error")
     finally:
         board.pyexec("ws._jr_room = ws._jr_frame = ws._jr_watch = ws._jr_seen = ws._jr_deep = ws._jr_ms = None", timeout=10)
         board.pyexec("ws.home.go_home()", timeout=20)
@@ -397,12 +427,9 @@ def test_undo_outlives_the_visit_and_answers_at_once(board):
         ms = min(e for _s, e, _m in draws if e >= took[0]) - took[0]
         board.drain(6.0)                        # its files, at the quiet moment
         return ms, board.pyval(look, strict=True)
-    path = None
+    had, path = _carts(board), None
     try:
-        board.pyexec("ws.home.new_kind('junior')", timeout=30, strict=True)
-        _until(board, "ws.screen == 'menu' and ws.editor_app.junior and ws.junior_layer.junior is not None",
-               "opened a new game")
-        path = board.pyval("ws.cart['path']", strict=True)
+        path = _new_game(board, had)
         _drawn(board)
         board.pyexec(_SAVES, strict=True)
         was = [board.pyval(look, strict=True)]
@@ -432,7 +459,93 @@ def test_undo_outlives_the_visit_and_answers_at_once(board):
         board.pyexec("ws._jr_ms = ws._jr_ms2 = None", timeout=10)
         board.pyexec("ws.home.go_home()", timeout=20)
         _desk_back(board)
-        _made_off(board, path)
+        _game_gone(board, had, path)
+
+
+_PASSES = """
+import time
+def _jr_pass():
+    # from here on, ms: every trip round the loop, its input and its frame,
+    # into ws._jr_ms; from an edit's press until the picture that shows it is
+    # on the glass, into ws._jr_seen
+    out, seen, real, keys, fs = [], [], ws.frame, ws.router.handle_input, ws.frame_state
+    at = [0, None, 0]               # this trip's start, the press's, the frames drawn before it
+    def handle_input():
+        # the last picture's flush was waited out before this call
+        t = time.ticks_us()
+        if at[1] is not None and fs.frames_drawn > at[2]:
+            seen.append(time.ticks_diff(t, at[1]) / 1000)
+            at[1] = None
+        at[0] = t
+        keys()
+    def frame(dt):
+        real(dt)
+        out.append(time.ticks_diff(time.ticks_us(), at[0]) / 1000)
+    ws.frame, ws.router.handle_input = frame, handle_input
+    ws._jr_ms, ws._jr_seen, ws._jr_at = out, seen, at
+ws._jr_pass = _jr_pass
+def _jr_jump():
+    # the open game's rules become Moy's Jump's, the longest there are
+    import moy_catalogue as mc
+    be = ws.block_ui.blocks_ed
+    p = mc.load(ws.home.starter()['h'])['blocks']
+    be._record()
+    be.program = {k: v for k, v in p.items() if k not in ('made', 'owed')}
+    be.dirty = True
+    be.reflow()
+    ws.junior_layer.junior.changed()
+ws._jr_jump = _jr_jump
+def _jr_edit(key):
+    # a rule added as the picker adds it, where the next frame's press lands
+    L, at = ws.junior_layer, ws._jr_at
+    real = L.handle_input
+    def press(i):
+        L.handle_input = real
+        at[1:] = at[0], ws.frame_state.frames_drawn
+        L.junior.edit(__import__('junior_rules').add_rule, '', key)
+        return real(i)
+    L.handle_input = press
+ws._jr_edit = _jr_edit
+"""
+
+
+@needs("console", "esp32s3")
+def test_an_edit_holds_no_frame(board):
+    """An edit of a game as long as Moy's Jump: its blocks written and its code
+    made as the kid goes on, no trip round the console's loop long, the
+    press's own included, and the picture soon after the press."""
+    p = "ws.run.project"
+    done = "not %s.code_owed() and not %s.saver_busy()" % (p, p)
+    board.pyexec(_PASSES, strict=True)
+    had, path = _carts(board), None
+    try:
+        path = _new_game(board, had)
+        _drawn(board)
+        board.pyexec("ws._jr_jump()", timeout=20, strict=True)
+        board.drain(1.0)
+        _until(board, done, "made the code", 60)
+        board.pyexec("ws._jr_pass()", strict=True)
+        worst, seen = [], []
+        for key in ("press:b", "press:x", "press:y"):
+            board.pyexec("del ws._jr_ms[:]\ndel ws._jr_seen[:]", strict=True)
+            t = time.monotonic()
+            board.pyexec("ws._jr_edit(%r)" % key, timeout=20, strict=True)
+            board.drain(1.0)
+            _until(board, done, "made the code", 60)
+            ms = sorted(board.pyval("ws._jr_ms", strict=True))[::-1]
+            (pic,) = board.pyval("ws._jr_seen", strict=True)
+            print("JUNIOR an edit: longest trips %r ms of %d, seen after %.0f ms, the code after %.1f s"
+                  % (ms[:6], len(ms), pic, time.monotonic() - t))
+            worst.append(ms[0])
+            seen.append(pic)
+        assert max(worst) <= EDIT_MS, worst
+        assert max(seen) <= EDIT_SEEN_MS, seen
+    finally:
+        board.pyexec("del ws.frame, ws.router.handle_input", timeout=10)
+        board.pyexec("ws._jr_pass = ws._jr_jump = ws._jr_edit = ws._jr_ms = ws._jr_seen = ws._jr_at = None", timeout=10)
+        board.pyexec("ws.home.go_home()", timeout=20)
+        _desk_back(board)
+        _game_gone(board, had, path)
 
 
 @needs("console", "net", "ble", "media", "speaker", "esp32s3")
@@ -462,7 +575,7 @@ def test_junior_opens_beside_both_radios_and_music(board):
         _row("after", room())
         assert board.pyval(dip + "()[3]", strict=True) == refused, "internal memory was refused"
         assert least >= MARGIN_KB * 1024
-        assert not board.state(keys=("error",)).get("error")
+        assert not board.state(keys=("cart_error",)).get("cart_error")
     finally:
         board.pyval(dip + "(False)", timeout=10)
         board.pyexec("__import__('dev_media').stop()", timeout=20)

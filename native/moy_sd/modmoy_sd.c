@@ -8,7 +8,8 @@
 //   write(start, buf, count) keeps the card (a teardown is a failed bring-up's)
 //   sector_count()           0 while the card is not up
 //   stats(reset=False)       (calls, sectors, errors, of them for want of
-//                            memory, transfers asked on a PSRAM stack)
+//                            memory, transfers asked on a PSRAM stack,
+//                            writes, sectors written, read us, write us)
 //                            since boot: moy_sd.h
 //   deinit()                 what the card took given back, never the panel's
 //                            bus (card_store's failed mount on the boards
@@ -82,12 +83,14 @@ static MP_DEFINE_CONST_FUN_OBJ_0(moy_sd_deinit_obj, moy_sd_deinit);
 
 static mp_obj_t moy_sd_stats_py(size_t n_args, const mp_obj_t *args) {
     const moy_sd_stats_t *st = moy_sd_stats(n_args > 0 && mp_obj_is_true(args[0]));
-    mp_obj_t t[5] = {
+    mp_obj_t t[9] = {
         mp_obj_new_int_from_uint(st->calls), mp_obj_new_int_from_uint(st->sectors),
         mp_obj_new_int_from_uint(st->errors), mp_obj_new_int_from_uint(st->nomem),
-        mp_obj_new_int_from_uint(st->psram_stack),
+        mp_obj_new_int_from_uint(st->psram_stack), mp_obj_new_int_from_uint(st->writes),
+        mp_obj_new_int_from_uint(st->written), mp_obj_new_int_from_uint(st->read_us),
+        mp_obj_new_int_from_uint(st->write_us),
     };
-    return mp_obj_new_tuple(5, t);
+    return mp_obj_new_tuple(9, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_sd_stats_obj, 0, 1, moy_sd_stats_py);
 

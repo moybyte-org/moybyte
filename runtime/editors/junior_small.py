@@ -16,6 +16,8 @@ page is handed what Junior holds as states (`_sync`); a card's and a
 button's picture is a tile Junior draws (`_face`), drawn again as what it
 shows moves (`_put`)."""
 
+import json
+
 import iconsets as _icons
 import junior as J
 import junior_kinds as K
@@ -475,23 +477,29 @@ class Small(PageHost, Layer):
         self._sigs = {}             # picture key -> what it was drawn of
         self._owed = []             # the pictures the next sync puts
         self._puts = 0              # and how many ever were
+        self._drawn = {}            # picture key -> the size it was last drawn at
         self._hand = None           # the target the hint's hand is on
         self._synced = None         # where the page stood at the last _sync
+        self._ahead = False         # that _sync was the coming frame's (`ahead`)
+        self._pressed_at = 0        # the edits `ahead` last let the press's pass go with
         self._ver = 0
         self._tried = 0             # the edits the last Play had
         self._due_focus = None      # the stop the page just made starts on
         self._big = None
         self._kept_of = None        # the tab whose strips are kept
+        self._tapped = False        # this frame is a tab's first: its strips are the next one's
         self._kept = {}             # strip id -> [its picture, what of, its number]
         self._ids = []              # the rows' strips, in order
         self._sizes = {}            # `_size_key` -> the size
         self._rowed = [80, 44, False]       # the first strip's top, their height, the row over them has a switch
         self._ss = None             # the page's strips as last read (`_strips`)
+        self._sp = None             # ...and Junior's pages (`_pages`)
         self._out = None            # where a press on no stop went down: outside the sheet
         self.relayout(ws.sys_canvas.w, ws.sys_canvas.h)
 
     def relayout(self, w, h, fs=1, cs=1):
         self.cw, self.ch = w, h
+        self._drawn = {}
         self.tall = h > w
         self.T = 42 if self.tall else 36        # a rule's tile
 
@@ -518,15 +526,21 @@ class Small(PageHost, Layer):
     # -- the page's state --------------------------------------------------------------
 
     def draw(self, dt):
-        """The page, then the pictures it asked for and has not got, as many
-        as PIC_MS holds: the next frame shows them."""
+        """The page, then the pictures it asked for and has not got: the next
+        frame shows them."""
         PageHost.draw(self, dt)
-        pg = self.page
-        if pg.idle_owed:
-            t = _ticks_ms()
-            while pg.idle_owed and _ticks_diff(_ticks_ms(), t) < PIC_MS:
-                pg.idle_step()
+        if self._pictures():
             self.ws.request_frame()
+
+    def _pictures(self):
+        """The pictures owed drawn, as many as PIC_MS holds: whether any was."""
+        pg = self.page
+        if not pg.idle_owed:
+            return False
+        t = _ticks_ms()
+        while pg.idle_owed and _ticks_diff(_ticks_ms(), t) < PIC_MS:
+            pg.idle_step()
+        return True
 
     def _put(self, key, sig, fn, on=False, ground=None):
         """Picture `key`, drawn by `fn(cv, w, h)` on a button's plate,
@@ -537,6 +551,7 @@ class Small(PageHost, Layer):
             self._sigs[key] = sig
 
             def draw(w, h):
+                self._drawn[key] = w, h
                 lay = self.ws.sys_canvas.new_layer(w, h)
                 fill, edge, _i = self.junior.plate(on)
                 # a line of its own where the theme's buttons have none (Blocks)
@@ -554,6 +569,8 @@ class Small(PageHost, Layer):
         its pictures, the owed ones put."""
         for key, fn in self._owed:
             ui.pictures.put(key, render=fn)
+            if key in self._drawn:          # on the page: before the page is painted
+                self.page.pics.peek("own:" + key, *self._drawn[key])
         self._owed = []
         for k, v in vals[1:]:
             if k in ("tiles", "strips"):
@@ -561,6 +578,29 @@ class Small(PageHost, Layer):
                 setattr(s, k, v)
             elif getattr(s, k) != v:
                 setattr(s, k, v)
+
+    def _edited(self):
+        """Whether the page has yet to show an edit."""
+        return self._synced is not None and self.junior is not None and self._synced[4] != self.junior.edits
+
+    def ahead(self):
+        """An edit's work before the frame that paints it, a pass each: the
+        press that made it, and its `_sync`, which draws the strips it moved.
+        Whether this pass was one."""
+        if not self._edited():
+            return False
+        if self._pressed_at != self.junior.edits:
+            self._pressed_at = self.junior.edits
+            return True
+        self._sync()
+        self._ahead = True
+        return True
+
+    def _settle(self):
+        """A press before the frame an edit owes: the page is placed first,
+        so the press meets what the edit left."""
+        if self._ahead or self._edited():
+            self.draw(0)
 
     def _behind(self):
         return self._synced != self._stands()
@@ -570,12 +610,15 @@ class Small(PageHost, Layer):
         return j.pick, self.sheet_, j.tab, j.level, j.edits, j.keys and self.page.focus_key
 
     def _sync(self):
+        ahead, self._ahead = self._ahead, False
+        if ahead and not self._behind():
+            return
         ws = self.ws
         j = self.junior_view()
         self._synced = self._stands()
         th = ws.theme_colors
         j._targets = []
-        self._ss = None
+        self._ss = self._sp = None
         j.look(ws.sys_canvas, th)
         self._look = (ws.look.look_gen, _ui.hint_kind(), j.words)
         can_u, can_r = j.can_undo(), j.can_undo(True)
@@ -585,6 +628,7 @@ class Small(PageHost, Layer):
         if view == "pick" and p["kind"] == "snd" and j.musicview().recorder is not None:
             view = "rec"
         self._hand = self._hinted()
+        self._tapped = j.tab != self._kept_of and self._kept_of is not None
         if j.tab != self._kept_of:
             self._kept_of = j.tab
             self._drop_all()
@@ -621,6 +665,7 @@ class Small(PageHost, Layer):
             self._put("ask_no", 0, self._sign_of("close", th["ink"]))
             vals.append(("big", self._ver))
         self.push(vals)
+        self._pictures()
         if self._due_focus is not None:
             key, self._due_focus = self._due_focus, None
             self.run("focus_to", key)
@@ -642,7 +687,7 @@ class Small(PageHost, Layer):
                 ts += self._stamps(j, v)
         elif j.tab == "rules":
             pg = j._page()
-            ts += [("page", k) for k, _t in j.shown_pages()] + [("solid", pg)]
+            ts += [("page", k) for k, _t in self._pages()] + [("solid", pg)]
             for i, st in enumerate(self._strips()):
                 ts += j._stops(j.program(), st, i)
             ts.append(("rule", -1, -1))
@@ -760,6 +805,12 @@ class Small(PageHost, Layer):
             self._ss = self.junior.strips()
         return self._ss
 
+    def _pages(self):
+        """`Junior.shown_pages`, read as often."""
+        if self._sp is None:
+            self._sp = self.junior.shown_pages()
+        return self._sp
+
     def _focus(self):
         """The strip the keys are on, by id, or None."""
         pg = self.page
@@ -769,7 +820,7 @@ class Small(PageHost, Layer):
     def _row_of(self, j, rid):
         """Strip `rid`'s stops: [(target, its width)]."""
         if rid == "who":
-            return [(("page", k), self.T) for k, _t in j.shown_pages()]
+            return [(("page", k), self.T) for k, _t in self._pages()]
         if rid == "new":
             return [(("rule", -1, -1), 0)]                      # the strip's own width
         if rid == "count":
@@ -847,12 +898,14 @@ class Small(PageHost, Layer):
             kept = None
         if kept is None:
             kept = self._kept[rid] = [self.ws.sys_canvas.new_layer(size[0], size[1]), None, 0]
-        if kept[1] != self._shows(j, rid):
+        shows = self._shows(j, rid)
+        if kept[1] != shows:
             lay = kept[0]
             lay.clip()
             lay.rect(0, 0, size[0], size[1], j.th[self.GROUND])
             self._draw_row(lay, 0, 0, size[0], size[1], rid)
-            kept[1] = self._shows(j, rid)       # its slide as the draw settled it
+            sv = j._pans.get(self._key(j, rid))
+            kept[1] = shows[:-1] + (sv and sv.offset,)      # its slide as the draw settled it
             self._ver += 1
             kept[2] = self._ver
         return kept[2]
@@ -861,9 +914,14 @@ class Small(PageHost, Layer):
         """What strip `rid`'s picture is of."""
         sv = j._pans.get(self._key(j, rid))
         v = j._drawers() if rid == "tray" else None
-        return (self._look, j._page(), j.edits, self._hand, sv and sv.offset,
+        of = json.dumps(self._strips()[int(rid[1:])].stmt) if rid[0] == "r" else \
+            self._pages() if rid == "who" else rid == "tray" and j.edits
+        hand = self._hand
+        if hand is not None and not any([t == hand for t, _w in self._row_of(j, rid)]):
+            hand = None
+        return (self._look, j._page(), j.looks, of, hand,
                 self._at.get(rid, 0) if self._focus() == rid else -1,
-                v and (v.TAB, v.drawer, self._pictured(v), j.tab == "paint" and v.drawing))
+                v and (v.TAB, v.drawer, self._pictured(v), j.tab == "paint" and v.drawing), sv and sv.offset)
 
     def _size_key(self, rid):
         return self.junior.tab if rid == "tray" else self._rowed[2]     # a tab's tray; whether a switch stands by it
@@ -890,6 +948,9 @@ class Small(PageHost, Layer):
         for rid in list(self._kept):
             if rid not in near and rid != "who":
                 self._drop(rid)
+        if self._tapped:
+            near = ()
+            self.ws.request_frame()
         return [(("id", rid), ("ver", self._keep(rid) if rid in near else 0)) for rid in ids]
 
     def draw_strip(self, cv, x, y, w, h, rid, _ver):
@@ -1743,7 +1804,7 @@ class Small(PageHost, Layer):
             j.tap(("pbin",))
         elif t[0] != "moy" or self._hinted() != ("play",):     # his hand on Play: no hint starts over
             j.tap(t)
-            self._ss = None
+            self._ss = self._sp = None
             if t[0] in ("pic", "stamp") and t[1] != K.SKY or t[0] in ("level", "dropl"):
                 j.pick = None
         if t[0] == "moy":
@@ -1901,6 +1962,7 @@ class Small(PageHost, Layer):
             return True
         ch = getattr(i, "typed", 0) | 0x20
         if i.any_pressed() or ch != 0x20:
+            self._settle()
             self._asked = i.pressed("y") or ch == 0x6D
         if j.page_keys(i, self.take):
             pass
@@ -1933,6 +1995,7 @@ class Small(PageHost, Layer):
 
     def handle_pointer(self, px, py, click):
         if click:
+            self._settle()
             j = self.junior_view()
             if j._paint is not None and j._paint.drawing:
                 j._pen_up()
