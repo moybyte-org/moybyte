@@ -92,6 +92,7 @@ moybyte_patch_p4_lasting_dma
 moybyte_patch_i2s_ring
 moybyte_patch_intr_table
 moybyte_patch_timer_table
+moybyte_patch_nimble_queues
 
 # The USB host's reset recovery behind a hub (the lib says why).
 moybyte_patch_usb_ext_port_recovery
