@@ -348,11 +348,72 @@ def test_the_dead_zone_and_the_sectors(tmp_path):
     for dx, dy, want in ((t // 5, 0, 0), (t, 0, T.D_RIGHT), (-t, 0, T.D_LEFT),
                          (0, -t, T.D_UP), (0, t, T.D_DOWN), (t, t, T.D_RIGHT | T.D_DOWN),
                          (-t, -t, T.D_LEFT | T.D_UP), (t, -t // 3, T.D_RIGHT)):
-        tp._stick(dx, dy)
+        tp._ox, tp._oy = tp.cx, tp.cy
+        tp._stick(tp.cx + dx, tp.cy + dy)
         assert tp.dirs == want, (dx, dy, tp.dirs)
-    tp._stick(0, -t)
+    tp._ox, tp._oy = tp.cx, tp.cy
+    tp._stick(tp.cx, tp.cy - t)
     assert tp.angle == 90 and tp.mag == 1000, "the angle and magnitude stay on the pad"
     tp.let_go()
+
+
+def _zone_px(ws, tp):
+    """The stick's zone on the glass, as rows of pixels."""
+    gc = ws.sys_canvas
+    mv, st = memoryview(gc._buf).cast("H"), gc._stride
+    x, y, w, h = tp.zone
+    return [bytes(mv[(y + j) * st + x:(y + j) * st + x + w]) for j in range(h)]
+
+
+PAD_GLASS = [((800, 1280), 10.1), ((600, 1024), 7.0), ((320, 480), 3.5), ((480, 320), 3.5),
+             ((1280, 800), 10.1), ((1024, 600), 7.0), ((1024, 600), 10.1)]
+
+
+@pytest.mark.parametrize("size, diag", PAD_GLASS)
+def test_the_stick_comes_to_the_thumb_and_goes_along(tmp_path, size, diag):
+    """A thumb down anywhere in the zone presses nothing and has the ring
+    under it, whole inside the zone; one past the ring's edge takes it along,
+    so a turn back is felt a dead zone later; let go, the glass is what it
+    was."""
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=size, panel_diagonal_in=diag,
+                                    first_variant="dark", pad=True)
+    drv = make_drv(ws)
+    ws.use_inputs(list(TOUCH))
+    ws.input_used("touch")
+    if ws.wm.has_desk:
+        ws.wm.enter_console()
+    open_cart(ws, "Star Catcher")
+    tp = ws.tpad
+    _frames(ws, drv, 4)
+    still = _zone_px(ws, tp)
+    zx, zy, zw, zh = tp.zone
+    t = tp.ring - tp.knob
+    for x, y in ((zx + 1, zy + zh - 2), (zx + zw - 2, zy + 2), (zx + zw // 2, zy + zh // 2)):
+        if tp._control_at(x, y) != T.G_STICK:
+            continue
+        drv.touch(x, y)
+        drv.frame(DT)
+        assert tp.grab == T.G_STICK and tp.dirs == 0 and (tp.kx, tp.ky) == (0, 0), "no jump"
+        drv.touch_drag(x + 2, y - 1)
+        drv.frame(DT)
+        assert tp.dirs == 0, "a tap's roll presses no direction"
+        assert zx <= tp.bx - tp.ring and tp.bx + tp.ring < zx + zw
+        assert zy <= tp.by - tp.ring and tp.by + tp.ring < zy + zh
+        assert abs(tp.bx - x) <= tp.ring and (abs(tp.by - y) <= tp.ring)
+        # far right, past the ring: it holds, and comes along
+        for i in range(1, 6):
+            drv.touch_drag(x + i * t, y)
+            drv.frame(DT)
+        assert tp.dirs == T.D_RIGHT and tp.kx == t
+        far = min(x + 5 * t, size[0] - 1)
+        assert tp._ox == far - t, "one travel behind the thumb"
+        drv.touch_drag(far - 2 * t, y)
+        drv.frame(DT)
+        assert tp.dirs == T.D_LEFT, "a turn back is felt at once"
+        drv.touch_up()
+        _frames(ws, drv, 4)
+        assert tp.dirs == 0 and (tp.bx, tp.by) == (tp.cx, tp.cy)
+        assert _zone_px(ws, tp) == still, "the ring left something behind"
 
 
 def test_a_and_b_press_the_games_buttons(tmp_path):
@@ -726,6 +787,55 @@ def test_a_finger_on_the_pad_keeps_the_front_and_it_draws_what_the_console_draws
         mp.front_ops(None, 0, 0)
 
 
+def test_the_front_moves_the_ring_as_the_console_does(tmp_path):
+    """The ring comes to a thumb and goes along with one past its edge in the
+    kernel's front too, leaves nothing where it was, and is the console's
+    pixel for pixel when the console takes the frame back mid-hold."""
+    ws, inp, gc, mp = _front_beside_pad(tmp_path)
+    tp = ws.tpad
+    try:
+        finger = inp.source("glass")
+        now = [5000]
+
+        def step(x, y, down=True, edge=False):
+            finger.point(x, y, down, edge=edge)
+            inp.begin_frame()
+            now[0] += 33
+            assert mp.front_frame(now[0], 33333) == 1
+
+        still = _zone_px(ws, tp)
+        zx, zy, zw, zh = tp.zone
+        x, y, t = zx + zw // 2, zy + zh // 4, tp.ring - tp.knob
+        step(x, y, edge=True)
+        inp.begin_frame()
+        assert not any(inp.held(d) for d in ("left", "right", "up", "down"))
+        for i in range(1, 7):
+            step(x, y + i * t)
+        inp.begin_frame()
+        assert inp.held("down") and not inp.held("up")
+        for _ in range(3):
+            step(x, y + 6 * t)
+        drawn = _zone_px(ws, tp)
+        assert drawn != still
+        tp.from_front()
+        assert tp.dirs == T.D_DOWN and tp.by > y + 3 * t
+        tp.paint(gc, 0, 0)
+        assert _zone_px(ws, tp) == drawn, "the front's ring is the console's, pixel for pixel"
+        # and let go in front, from another place
+        for _ in range(4):
+            tp.paint(gc, 0, 0)
+        tp._moved -= 10
+        assert tp.arm_front()
+        step(x, y + 6 * t, down=False)
+        for _ in range(3):
+            step(x, y, down=False)
+        assert _zone_px(ws, tp) == still, "the ring left something behind"
+    finally:
+        if mp.front_live():
+            mp.front_end(mp.END_MENU)
+        mp.front_ops(None, 0, 0)
+
+
 def test_the_front_lets_go_and_pause_is_the_consoles(tmp_path):
     """The stick lifted springs back and drops its direction in front; A
     tapped is read by one merge; a press on pause gives the console the
@@ -782,7 +892,7 @@ def test_a_hold_the_console_made_goes_to_the_front_with_the_game(tmp_path):
         # the console's hold, as its own frames left it
         tp.grab = T.G_STICK
         tp._ox, tp._oy = tp.cx, tp.cy
-        tp._stick(tp.ring, 0)
+        tp._stick(tp.cx + tp.ring, tp.cy)
         tp._moved -= 10                 # painted into every buffer since
         assert tp.holding() and tp.still() and tp.arm_front(), \
             "a hold the console painted goes to the front"
@@ -832,7 +942,7 @@ def test_the_pads_numbers_are_moy_tpads():
         f["MOY_TPAD_F_GROUND"], f["MOY_TPAD_F_KNOB"], f["MOY_TPAD_F_KNOB_HOT"],
         f["MOY_TPAD_F_B"], f["MOY_TPAD_F_B_HOT"], f["MOY_TPAD_F_A"], f["MOY_TPAD_F_A_HOT"])
     s = enum("MOY_TPAD_S_KX")
-    assert s["MOY_TPAD_STICK_OUT"] == 5
+    assert (s["MOY_TPAD_S_OX"], s["MOY_TPAD_S_CX"], s["MOY_TPAD_STICK_OUT"]) == (5, 7, 9)
 
 
 def test_a_mouse_keeps_pause_beside_a_full_screen_game(tmp_path):

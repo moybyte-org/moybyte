@@ -56,10 +56,11 @@ game's place on an upright glass leaves the pad that room
 
 WHAT IT PRESSES. Its own input source ("tpad", player 0), the sixteen names
 real buttons press, so a game, the shell and the netplay mask read it as
-any pad. The stick is a thumbstick: the base ring stands still, the knob
-follows the finger from where it touched (the press is the stick's centre
-wherever it lands in its zone), clamped to the ring, and springs back on
-release. Its direction is digital: inside a dead zone nothing; else each of
+any pad. The stick is a thumbstick wherever a thumb lands in its zone, the
+whole left of the pad's room: the ring comes to the thumb, which is then its
+centre and presses nothing, the knob follows, clamped to the ring, and a
+thumb sliding past the ring's edge takes the ring along (moy_tpad.h's THE
+RING). On release it is at rest where it stands otherwise. Its direction is digital: inside a dead zone nothing; else each of
 the four directions holds within 67.5 degrees of its axis, so the eight
 sectors are the four directions and the four diagonals, a diagonal holding
 two. Which control a press lands on and what the stick holds are
@@ -245,6 +246,9 @@ class TouchPad:
         self.zone = [0, 0, 0, 0]
         self.cx = self.cy = self.ring = self.knob = 0
         self._ox = self._oy = 0
+        self.bx = self.by = 0           # the ring's centre now
+        self._rings = [[0, 0], [0, 0], [0, 0]]  # ...in the last paints, one a buffer
+        self._wipe = 0                  # paints that clear the zone: it may lie anywhere
         self.kx = self.ky = 0
         # A, B and pause: [x, y, w, h] each, kept until the place moves and
         # written in place: a rect made per layout is made wherever the gc
@@ -272,7 +276,7 @@ class TouchPad:
         # Its geometry as moy_tpad takes it, the stick's answer, the front's
         # holds handed back, and the look and layout its faces were taken for.
         self._geo = array("h", [0] * TPAD_GEO)
-        self._st = array("h", [0] * 5)    # kx, ky, dirs, mag, angle
+        self._st = array("h", [0] * 9)    # moy_tpad.h's MOY_TPAD_S_ words
         self._kept = array("i", [0] * TPAD_KEPT)
         self._laid = 0
         self._faced = [None, -1]
@@ -471,6 +475,10 @@ class TouchPad:
             self.bg = bg
             self.let_go()
             self._layout(where, ax, ay, aw, ah, gx, gy, gw, gh)
+            self._rest()
+            for p in self._rings:
+                p[0] = self.cx
+                p[1] = self.cy
             self._paints = 0
             self._moved = self.ws.frame_state.frames_drawn
         self._placed = self.ws.frame_state.frames_drawn
@@ -685,6 +693,8 @@ class TouchPad:
                 x = rx + (rw - pd) // 2
             _put(self.pause, x, y, pd, pd)
             return
+        if where == ROW:
+            z[2] = aw - rw
         self.fits = (d >= int(STICK_MIN_MM * pm) and bd >= tap and rw >= bd + 2 * m
                      and rh >= pd + 2 * m)
         if not self.fits:
@@ -709,6 +719,8 @@ class TouchPad:
         # at the left's, not in the middle of the room between them
         pair = min(rw, bd * 9 // 4 + 2 * m) if under and not alone else rw
         cx = rx + rw - pair + pair // 2
+        if under:                       # a thumb takes the stick in the glass's left half
+            z[2] = max(lw, min(aw // 2, aw - pair))
         if alone:
             cy = ry + rh // 2
             _put(self.pause, -99, -99, 0, 0)
@@ -759,7 +771,7 @@ class TouchPad:
             return True
         if down:
             if g == G_STICK and not self._sec[G_STICK]:
-                self._stick(px - self._ox, py - self._oy)
+                self._stick(px, py)
             return True
         # the finger lifted
         self.grab = G_NONE
@@ -850,7 +862,7 @@ class TouchPad:
             self._sx[g] = x
             self._sy[g] = y
             if g == G_STICK and self.grab != G_STICK:
-                self._stick(x - self._ox, y - self._oy)
+                self._stick(x, y)
         for i in range(n):
             r = buf[i]
             f = r[3]
@@ -889,7 +901,7 @@ class TouchPad:
         elif g == G_STICK:
             self._ox = px
             self._oy = py
-            self.kx = self.ky = 0
+            self._stick(px, py)
 
     def _letgo(self, g, px, py, held):
         """Control `g`'s finger lifted at (px, py); `held` when another
@@ -897,7 +909,8 @@ class TouchPad:
         if held:
             return
         if g == G_STICK:
-            self._stick(0, 0)
+            self._rest()
+            self._hold(0)
         elif g == G_A:
             self._lift("a", 1)
         elif g == G_B:
@@ -968,16 +981,27 @@ class TouchPad:
             owe >>= 1
             i += 1
 
-    def _stick(self, dx, dy):
-        """The knob `dx`, `dy` from the press's origin: clamped to its
-        travel, the directions it holds, its angle and magnitude
-        (moy_tpad_stick, the kernel's front's too)."""
+    def _rest(self):
+        """The ring where it rests, the knob home."""
+        self.kx = self.ky = self.mag = 0
+        self.bx = self.cx
+        self.by = self.cy
+
+    def _stick(self, x, y):
+        """The stick's finger at (x, y): where the ring and its knob stand,
+        the directions it holds, its angle and magnitude (moy_tpad_stick,
+        the kernel's front's too)."""
         st = self._st
-        tpad_stick(dx, dy, st)
-        if st[0] == self.kx and st[1] == self.ky:
+        tpad_stick(x, y, self._ox, self._oy, st)
+        if (st[0] == self.kx and st[1] == self.ky and st[5] == self._ox and st[6] == self._oy
+                and st[7] == self.bx and st[8] == self.by):
             return
         self.kx = st[0]
         self.ky = st[1]
+        self._ox = st[5]
+        self._oy = st[6]
+        self.bx = st[7]
+        self.by = st[8]
         self._changed()
         self.mag = st[3]
         if st[4] >= 0:
@@ -1001,8 +1025,7 @@ class TouchPad:
         sec = self._sec
         for g in range(G_STICK, _CONTROLS):
             sec[g] = 0
-        self.kx = self.ky = 0
-        self.mag = 0
+        self._rest()
         self.dirs = 0
         self._owe = 0
         if self._src is not None:
@@ -1058,9 +1081,11 @@ class TouchPad:
                 fk[0] = gen
                 fk[1] = self._laid
                 self._faces(cv, ox, oy, th, bg, fill, edge, ink, hot, w)
-            # the stick: the base ring, the knob where the finger holds it
-            cx = self.cx - ox
-            cy = self.cy - oy
+                self._wipe = max(1, self._wipe)     # its ring drew at rest
+            # the stick: the ring where the thumb has it, the knob in it
+            self._clear(cv, ox, oy, bg)
+            cx = self.bx - ox
+            cy = self.by - oy
             self._ground(cv, cx, cy, bg, fill, edge, w)
             cv.circ(cx + self.kx, cy + self.ky, self.knob,
                     hot if g == G_STICK or sec[G_STICK] else th["ink_dim"])
@@ -1107,6 +1132,23 @@ class TouchPad:
                             ink, sc)
         if was is not None:
             _ui.print_font(was)
+
+    def _clear(self, cv, ox, oy, bg):
+        """The ring's old places in this buffer back to the ground's colour:
+        the last paints', one of them this buffer's."""
+        if self._wipe:
+            self._wipe -= 1
+            z = self.zone
+            cv.rect(z[0] - ox, z[1] - oy, z[2], z[3], bg)
+        at = self._rings
+        r = self.ring
+        for p in at:
+            if p[0] != self.bx or p[1] != self.by:
+                cv.rect(p[0] - r - ox, p[1] - r - oy, 2 * r + 1, 2 * r + 1, bg)
+        last = at.pop()
+        last[0] = self.bx
+        last[1] = self.by
+        at.insert(0, last)
 
     def _ground(self, cv, cx, cy, bg, fill, edge, w):
         """The stick's ring around (cx, cy) of `cv`, no knob."""
@@ -1180,6 +1222,13 @@ class TouchPad:
             self._sy[g] = k[2 * n + g]
         for i in range(7):
             setattr(self, _HELD[i], k[3 * n + 1 + i])
+        kx = self.kx                    # the ring where the front had it, the knob in it
+        ky = self.ky
+        if self.grab == G_STICK or self._sec[G_STICK]:
+            self._stick(self._ox + kx, self._oy + ky)
+        else:
+            self._rest()
+        self._wipe = self._buffers()
         self._changed()
 
     def _button(self, cv, r, ox, oy, i, on, bg, fill, edge, ink, hot, w):

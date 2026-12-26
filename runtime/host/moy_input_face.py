@@ -398,7 +398,7 @@ _SIGS = (
     ("moy_hid_usage", [_c.c_int32], _c.c_uint16),
     ("moy_tpad_geo", [_c.c_void_p, _c.c_size_t], _c.c_int),
     ("moy_tpad_at", [_c.c_int32, _c.c_int32], _c.c_int),
-    ("moy_tpad_stick", [_c.c_int32, _c.c_int32, _c.c_void_p, _c.c_size_t], _c.c_int),
+    ("moy_tpad_stick", [_c.c_int32, _c.c_int32, _c.c_int32, _c.c_int32, _c.c_void_p, _c.c_size_t], _c.c_int),
     ("moy_tpad_face", [_c.c_int, _c.c_int, _c.c_void_p, _c.c_size_t, _c.c_int, _c.c_int, _c.c_int], _c.c_int),
     ("moy_tpad_hand", [_c.c_int, _c.c_void_p, _c.c_size_t], _c.c_int),
     ("moy_touch_page_init", [_c.c_void_p, _c.c_size_t], _c.c_int),
@@ -441,10 +441,10 @@ def tpad_at(x, y):
     return _lib().moy_tpad_at(int(x), int(y))
 
 
-def tpad_stick(dx, dy, out):
-    """The knob dx, dy from its press: TPAD_STICK_OUT int16 words into out (kx, ky, dirs, mag, angle or -1)."""
+def tpad_stick(x, y, ox, oy, out):
+    """A finger at x, y on the stick whose origin is ox, oy: TPAD_STICK_OUT int16 words into out (moy_tpad.h: kx, ky, dirs, mag, angle or -1, the origin, the ring's centre)."""
     out_b = _f.wbuf(out)
-    return _lib().moy_tpad_stick(int(dx), int(dy), out_b, len(out_b))
+    return _lib().moy_tpad_stick(int(x), int(y), int(ox), int(oy), out_b, len(out_b))
 
 
 def tpad_face(face, op, buf, stride, dx, dy):

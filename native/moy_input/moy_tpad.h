@@ -5,9 +5,9 @@
 // its geometry here, MOY_TPAD_GEO int16 words in glass pixels
 // (moy_tpad_geo): the stick, A, B and pause, and a pill for each other
 // button the game lists (x y l r select start). Which control a press at a
-// point lands on (moy_tpad_at) and what the stick holds for a knob offset --
-// its clamp to the knob's travel, the dead zone, the eight sectors
-// (moy_tpad_stick) -- are defined here alone: the console's pad calls them,
+// point lands on (moy_tpad_at) and what the stick holds for a finger -- the
+// knob's clamp to its travel, the dead zone, the eight sectors, where the ring
+// stands (THE RING, moy_tpad_stick) -- are defined here alone: the console's pad calls them,
 // so the console and the kernel's front hit one geometry through one body.
 //
 // WHILE THE KERNEL'S FRONT PLAYS BESIDE IT (native/moy_play's front). The
@@ -82,11 +82,18 @@ enum {
     MOY_TPAD_GEO = MOY_TPAD_G_PILL + 3 * MOY_TPAD_PILLS
 };
 
+// THE RING. The stick's origin is where a finger lands in its zone, and
+// follows a finger that slides past the knob's travel, one travel behind it,
+// so turning back is felt at once. The ring is drawn around the origin while
+// a finger holds the stick, kept whole inside the zone, and rests at the
+// geometry's centre otherwise.
+
 // moy_tpad_stick's answer words: the knob's offset, the direction bits, the
 // magnitude (thousandths of the travel) and the angle (degrees, 0 right, 90
-// up; -1 inside the dead zone, where the last one stands).
+// up; -1 inside the dead zone, where the last one stands), the origin after
+// the finger, and the ring's centre there.
 enum { MOY_TPAD_S_KX, MOY_TPAD_S_KY, MOY_TPAD_S_DIRS, MOY_TPAD_S_MAG, MOY_TPAD_S_ANGLE,
-       MOY_TPAD_STICK_OUT };
+       MOY_TPAD_S_OX, MOY_TPAD_S_OY, MOY_TPAD_S_CX, MOY_TPAD_S_CY, MOY_TPAD_STICK_OUT };
 
 // The faces: the stick's ground (its square, no knob), the knob dim and lit
 // (its square, drawn over a ground of one colour no knob pixel has, which
@@ -102,7 +109,7 @@ enum {
 // The holds the console and the front hand each other (moy_tpad_hand), as
 // MOY_TPAD_KEPT int32 words: the control the primary finger holds, each
 // control's contact id (stick, A, B, pause, the pills), where each holding
-// contact was, the stick's press origin, the knob, its directions, magnitude
+// contact was, the stick's origin, the knob, its directions, magnitude
 // and angle. The console arms none while it owes a lift to the next merge (a
 // press and its release inside one), and in front a lift always follows
 // the merge that read its press.
@@ -132,9 +139,10 @@ int moy_tpad_geo(const uint8_t *geo, size_t n);
 // B and pause with the gap around them, the stick's zone, then a standing
 // pill's rect.
 int moy_tpad_at(int32_t x, int32_t y);
-// The knob `dx`, `dy` from the press's origin: MOY_TPAD_STICK_OUT int16
-// words into `out` (2-aligned). 0, or -1 for a short or odd buffer.
-int moy_tpad_stick(int32_t dx, int32_t dy, uint8_t *out, size_t n);
+// A finger at glass (x, y) on the stick whose origin is (ox, oy), its own
+// place as it lands: MOY_TPAD_STICK_OUT int16 words into `out` (2-aligned).
+// 0, or -1 for a short or odd buffer.
+int moy_tpad_stick(int32_t x, int32_t y, int32_t ox, int32_t oy, uint8_t *out, size_t n);
 // Face `face` and an RGB565 canvas buffer (`stride` pixels a row, glass (x,
 // y) at buffer (x + dx, y + dy)): op 0 and 1 fill the face's rect with
 // 0x0000 and 0xffff, the grounds a knob face is drawn over; op 2 takes the

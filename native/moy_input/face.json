@@ -146,7 +146,7 @@
       {"py": "usage_to_keycode(usage, modifiers=0, caps=False)", "hand": true, "absent": ["mp"]},
       {"py": "tpad_geo(geo)", "c": "moy_tpad_geo", "span": ["geo"], "doc": "The touch pad's geometry, TPAD_GEO int16 words (moy_tpad.h): 0, or -1.", "example": [{"bytes": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}]},
       {"py": "tpad_at(x, y)", "c": "moy_tpad_at", "noalloc": true, "doc": "The pad's control a press at glass (x, y) lands on (touch_pad.py's G_*).", "example": [10, 10]},
-      {"py": "tpad_stick(dx, dy, out)", "c": "moy_tpad_stick", "wbuf": ["out"], "noalloc": true, "doc": "The knob dx, dy from its press: TPAD_STICK_OUT int16 words into out (kx, ky, dirs, mag, angle or -1).", "example": [3, 4, {"bytearray": 10}]},
+      {"py": "tpad_stick(x, y, ox, oy, out)", "c": "moy_tpad_stick", "wbuf": ["out"], "noalloc": true, "doc": "A finger at x, y on the stick whose origin is ox, oy: TPAD_STICK_OUT int16 words into out (moy_tpad.h: kx, ky, dirs, mag, angle or -1, the origin, the ring's centre).", "example": [13, 14, 10, 10, {"bytearray": 18}]},
       {"py": "tpad_face(face, op, buf, stride, dx, dy)", "c": "moy_tpad_face", "wbuf": ["buf"], "doc": "Face `face` and a canvas buffer: op 0/1 fill its square with 0x0000/0xffff, 2 takes the face (moy_tpad.h).", "example": [0, 2, {"bytearray": 8}, 2, 0, 0]},
       {"py": "tpad_hand(arm, kept)", "c": "moy_tpad_hand", "wbuf": ["kept"], "doc": "The holds handed between the console and the kernel's front, TPAD_KEPT int32 words: arm 1 arms the front with them, 0 takes the front's back (moy_tpad.h).", "example": [0, {"bytearray": 84}]},
       {"py": "tpad_paint(fb, stride, rows, nbufs)", "hand": true, "absent": ["mp"]},

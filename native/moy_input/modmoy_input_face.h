@@ -43,15 +43,17 @@ static mp_obj_t face_moy_input_tpad_at(mp_obj_t a0, mp_obj_t a1) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(face_moy_input_tpad_at_obj, face_moy_input_tpad_at);
 
-static mp_obj_t face_moy_input_tpad_stick(mp_obj_t a0, mp_obj_t a1, mp_obj_t a2) {
-    int32_t dx = (int32_t)mp_obj_get_int(a0);
-    int32_t dy = (int32_t)mp_obj_get_int(a1);
+static mp_obj_t face_moy_input_tpad_stick(size_t n_args, const mp_obj_t *argv) {
+    int32_t x = (int32_t)mp_obj_get_int(argv[0]);
+    int32_t y = (int32_t)mp_obj_get_int(argv[1]);
+    int32_t ox = (int32_t)mp_obj_get_int(argv[2]);
+    int32_t oy = (int32_t)mp_obj_get_int(argv[3]);
     mp_buffer_info_t out_b;
-    mp_get_buffer_raise(a2, &out_b, MP_BUFFER_WRITE);
+    mp_get_buffer_raise(argv[4], &out_b, MP_BUFFER_WRITE);
     size_t out_n = out_b.len;
-    return mp_obj_new_int(moy_tpad_stick(dx, dy, (uint8_t *)out_b.buf, (size_t)out_n));
+    return mp_obj_new_int(moy_tpad_stick(x, y, ox, oy, (uint8_t *)out_b.buf, (size_t)out_n));
 }
-static MP_DEFINE_CONST_FUN_OBJ_3(face_moy_input_tpad_stick_obj, face_moy_input_tpad_stick);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(face_moy_input_tpad_stick_obj, 5, 5, face_moy_input_tpad_stick);
 
 static mp_obj_t face_moy_input_tpad_face(size_t n_args, const mp_obj_t *argv) {
     int face = (int)mp_obj_get_int(argv[0]);

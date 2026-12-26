@@ -120,7 +120,7 @@
     "touchpad_handheld": [6, 2],
     "touchpad_handheld_pause_only": [3, 0],
     "touchpad_handheld_shelf_needs": [0, 0],
-    "touchpad_handheld_stick": [6, 2]
+    "touchpad_handheld_stick": [7, 2]
   },
   "guition_480x320_fs1_dark": {
     "about": [9, 6],
@@ -321,7 +321,7 @@
     "touchpad_handheld": [6, 2],
     "touchpad_handheld_pause_only": [3, 0],
     "touchpad_handheld_shelf_needs": [0, 0],
-    "touchpad_handheld_stick": [6, 2]
+    "touchpad_handheld_stick": [7, 2]
   },
   "p4_1024x600_cs2_fs1_blocks": {
     "about": [11, 6],
