@@ -584,6 +584,14 @@ def _ranked(got, pool, m, q, most, stands):
     return out
 
 
+def _count(n, scans, by):
+    """The words of line scans `scans` counted into `n`, `by` 1 or -1 each."""
+    for sc in scans:
+        for w in sc[2]:
+            if len(w) > 1:
+                n[w] = n.get(w, 0) + by
+
+
 def _keys_of(lines):
     """Each line's key: a document's hashes (`lines.hashes()`, no line made
     a string), a list's texts."""
@@ -692,7 +700,8 @@ class Engine:
         self._words_have = set()    # the words the words' index holds
         self._words_idx = {}        # the file's words' entries by first character
         self._mine = ()         # the caret line's words but the one typed,
-        self._times = None      # and how often each word stands in `_fscans` (`_stands`; None: not counted)
+        self._times = None      # and how often each word stands in `_fscans` (`_stands`; None: not counted),
+        self._tally = None      # which the warm counts a slice at a time here
         self._file = None       # the file's names (`_file_of`), for the row `_runs_row` left out
         self._flip = True       # a `_read` since the last `_file_of` moved the runs' first rows
         self._dirty = True      # and the rows it read again (True: the count of lines moved)
@@ -709,7 +718,7 @@ class Engine:
         self._runs_row = -1     # they leave out, and the top level they merge to
         self._top_defs = {}
         self._warm_at = 0       # the line `warm` goes on from
-        self._warm_phase = 0    # 0 the lines, 1 the words' entries, 2 the model, 3 the runs, 4 done
+        self._warm_phase = 0    # 0 the lines, 1 the words' entries, 2 the model, 3 the runs, 4 the words' count, 5 done
         self._warming = False   # a warm runs (`rewarm` to its end): a list before it reads no line
         self._fpartial = False  # the model holds lines not read (a list asked while it warmed)
         self._warm_words = None     # the scans whose words' entries it makes next
@@ -823,11 +832,13 @@ class Engine:
         first key of a file pays a list, not the file's every line. `stamp`
         moves whenever the lines do (a document's edits count): the lines
         are hashed again only then, not every slice."""
-        if lang not in SCAN or self._warm_phase > 3:
+        if lang not in SCAN or self._warm_phase > 4:
             self._warming = False
             return True
-        self._warming = True
         t0 = _ticks_ms()
+        if self._warm_phase == 4:
+            return self._warm_count(ms, t0)
+        self._warming = True
         if lang not in self._static_idx:
             self._static_index(lang)
             return False
@@ -879,7 +890,7 @@ class Engine:
             self._fn = n
             self._fstale = []
             self._fscans = fs
-            self._times = None
+            self._times = self._tally = None
             self._fpartial = False
             self._fstarts = []
             self._warm_phase = 3
@@ -913,16 +924,34 @@ class Engine:
                 return False
         self._dirty = True
         self._file = self._file_of(rows, -1, lang)   # the runs, the top level's index
-        if self._times is None:
-            self._times = {}
-            self._count(rows, 1)
         self._warm_phase = 4
         self._warming = False
+        return False
+
+    def _warm_count(self, ms, t0):
+        """`warm`'s last: how often each word stands in the file, from the
+        first line again where the file's lines moved since."""
+        n = self._tally
+        if n is None:
+            n = self._tally = {}
+            self._warm_at = 0
+        rows = self._fscans
+        r = self._warm_at
+        while self._times is None and r < len(rows):
+            _count(n, rows[r:r + 16], 1)
+            r += 16
+            if _ticks_diff(_ticks_ms(), t0) >= ms:
+                self._warm_at = r
+                return False
+        if self._times is None:
+            self._times = n
+        self._tally = None
+        self._warm_phase = 5
         return True
 
     def warmed(self):
         """Whether the warm reached its end."""
-        return self._warm_phase > 3
+        return self._warm_phase > 4
 
     def rewarm(self):
         """A document `warm` has not seen: it starts again from its first
@@ -1025,8 +1054,7 @@ class Engine:
                 if (not was[5] and not was[0]) != (not sc[5] and not sc[0]):
                     flip = True
                 fs[r] = sc
-                self._count((was,), -1)
-                self._count((sc,), 1)
+                self._moved((was,), (sc,))
             self._fstale = stale
             if flip:
                 self._fstarts = [r for r in range(n) if not fs[r][5] and not fs[r][0]]
@@ -1071,8 +1099,7 @@ class Engine:
         fs = self._fscans if nold >= 0 else []
         if nold < 0:
             self._times = None
-        self._count(fs[p:m - q], -1)
-        self._count(new, 1)
+        self._moved(fs[p:m - q], new)
         self._fscans = fs[:p] + new + fs[m - q:]
         st = self._fstarts if nold >= 0 else []
         self._fstarts = ([t for t in st if t < p]
@@ -1480,18 +1507,18 @@ class Engine:
         if self._fpartial or w in self._mine:
             return True
         if self._times is None:
-            self._times = {}
-            self._count(self._fscans, 1)
+            n = {}
+            _count(n, self._fscans, 1)
+            self._times = n
         return self._times.get(w, 0) > self._fscans[self._session[1]][2].count(w)
 
-    def _count(self, scans, by):
-        """The words of line scans `scans` come into the model (`by` 1) or gone from it (-1)."""
-        n = self._times
-        if n is not None:
-            for sc in scans:
-                for w in sc[2]:
-                    if len(w) > 1:
-                        n[w] = n.get(w, 0) + by
+    def _moved(self, out, into):
+        """Line scans `out` left the model and `into` came: the words' count follows."""
+        if self._times is None:
+            self._tally = None
+        else:
+            _count(self._times, out, -1)
+            _count(self._times, into, 1)
 
     def active(self):
         """Whether a session is open (a word's names gathered)."""

@@ -418,6 +418,20 @@ def test_the_words_counted_are_the_files_through_any_edit():
                 if len(w) > 1:
                     want[w] = want.get(w, 0) + 1
         assert e._times is kept and {w: k for w, k in kept.items() if k} == want
+    e.rewarm()
+    for i in range(400):            # a warm of small slices, the file edited under it
+        if e.warm(lines, "python", 0):
+            break
+        if i % 9 == 8 and i < 60:
+            lines.insert(3, "zz = %d" % i)
+            e.complete(lines, 0, 0, "python", 8, True)
+            e.end()
+    lines.append("")
+    e.complete(lines, len(lines) - 1, 0, "python", 8, True)
+    assert e.warmed() and e._stands("zz")
+    want = {}
+    C._count(want, e._fscans, 1)
+    assert {w: k for w, k in e._times.items() if k} == want
 
 
 def test_warming_scans_every_line_ahead_of_the_first_list():
