@@ -107,13 +107,16 @@ static void sync_box(const moy_cursor_t *c, uint16_t *fb, int angle, int x, int 
     }
 }
 
-// The pixels (`X`, `Y`) of part `PART` of the pad's outlines `G` on the desk,
-// the colour of each `COL`, in the one order every walk of them takes.
-#define RING_PIXELS(C, G, PART, X, Y, COL)                                                    \
+// The runs `R` (moy_ring_run_t *) of part `PART` of the pad's outlines `G` on
+// desk row `Y`, and their pixels (`X`, `Y`), the colour of each `COL`: in the
+// one order every walk of them takes.
+#define RING_RUNS(C, G, PART, Y, R)                                                           \
     for (int Y = ring_top(C, G, PART), y1_ = ring_end(C, G, PART), m_ = 0; Y < y1_; Y++)      \
-        for (moy_ring_run_t o_[MOY_RING_RUNS], *r_ = (m_ = moy_ring_row(G, PART, Y, o_), o_); \
-             r_ < o_ + m_; r_++)                                                              \
-            for (int X = r_->x0 < 0 ? 0 : r_->x0, COL = r_->c; X < r_->x1 && X < (C)->lw; X++)
+        for (moy_ring_run_t o_[MOY_RING_RUNS], *R = (m_ = moy_ring_row(G, PART, Y, o_), o_);  \
+             R < o_ + m_; R++)
+#define RING_PIXELS(C, G, PART, X, Y, COL)                                                    \
+    RING_RUNS(C, G, PART, Y, r_)                                                              \
+        for (int X = r_->x0 < 0 ? 0 : r_->x0, COL = r_->c; X < r_->x1 && X < (C)->lw; X++)
 
 static int ring_top(const moy_cursor_t *c, const moy_ring_t *g, int part) {
     int b[4];
@@ -146,13 +149,16 @@ static void ring_stamp(moy_cursor_t *c, moy_cursor_slot_t *s, uint16_t *fb, int 
     s->ring = c->ring;
     const moy_ring_t *g = &s->ring;
     unsigned k = 0;
+    const ptrdiff_t step = angle == 90 ? -c->lh : angle == 270 ? c->lh : 1;
     ring_sync(c, fb, angle, g);
     for (int part = 0; part < MOY_RING_PARTS; part++) {
-        RING_PIXELS(c, g, part, x, y, v) {
-            if (k < MOY_CURSOR_RING_PX) {
-                uint16_t *p = fb + at(c, angle, x, y);
+        RING_RUNS(c, g, part, y, r) {
+            int x = r->x0 < 0 ? 0 : r->x0, x1 = r->x1 > c->lw ? c->lw : r->x1;
+            const uint16_t v = r->c;
+            for (uint16_t *p = fb + at(c, angle, x, y); x < x1 && k < MOY_CURSOR_RING_PX;
+                 x++, p += step) {
                 s->under[k++] = *p;
-                *p = (uint16_t)v;
+                *p = v;
             }
         }
         s->end[part] = (uint16_t)k;
