@@ -4903,71 +4903,53 @@ def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, paged, tmp_pat
     """The served page, paired by the QR's token in headless Chrome, opens
     one cart in its Editor: within OPEN_MS (and a round trip) the board's
     table holds it, and the board's Editor refuses it, "Open in a browser".
-    The board's Editor then opens the other, and the page's Editor refuses
-    that one, "Open on the console"."""
+    The board's Editor then opens the other, and once the page has asked again
+    (OPEN_MS) its Editor refuses that one, "Open on the console"."""
     _needs_page(board)
     _room_to_pair(board)
     page_cart, board_cart = TWO_WRITERS
-    line = board.cmd("web", wait_for="WEB ", timeout=60)
-    url, end = "", time.monotonic() + 90
-    while time.monotonic() < end:
-        url = board.pyval("ws.webhost.serving and ws.webhost.paired_url() or ''",
-                          timeout=20) or ""
-        if "#" in url and "//0.0.0.0" not in url:
-            break
-        time.sleep(2)
-    if "#" not in url or "//0.0.0.0" in url:
-        _skip_served_off(board, "the console did not serve on a network: %r" % line)
-    base, frag = url.split("#", 1)
-    paged(base)
-    seen = {}
-    page_done = threading.Event()
+    page, kids = None, ()
 
-    # The board's serial is one port with one reader: this thread is its
-    # only user until the finally below has joined it.
-    # It watches for as long as the page runs: a slow link's boot is no part of
-    # what is timed, which `took` below measures from the page's own word.
-    def board_side():
-        while "opens" not in seen and not page_done.is_set():
-            got = board.pyval("__import__('moy_net').web_opens()", timeout=20) or ()
-            if "carts/" + page_cart in got:
-                seen["opens"] = (time.time(), list(got))
-            else:
-                time.sleep(0.5)
-        if "opens" not in seen:
-            return
+    def edits(cart, tag):
+        """The page's Editor asked for `cart`: what it said, and when it was
+        asked, by this machine's clock."""
+        return _tagged(page.run([
+            {"js": "window.__moyEdited = null, WORKER.postMessage({t: 'edit', cart: %s}), "
+                   "window.__editAt = Date.now(), 1" % json.dumps(cart)},
+            {"waitFor": "window.__moyEdited != null", "timeout": 30000},
+            {"js": "window.__moyState().then(s => '%s ' + JSON.stringify({edited: "
+                   "window.__moyEdited, at: window.__editAt, notice: s.notice_up}))" % tag}],
+            quiet=True, strict=True), tag)
+
+    try:
+        page, load = _paired_page(board, paged, tmp_path)
+        load("?dev=1&desktop=1", ())
+        kids = _tagged(page.run([KIDS, {"wait": OPEN_MS + 1000}], quiet=True), "KIDS")
+        mine = edits(page_cart, "PAGE")
+        assert mine["edited"].startswith("editing "), mine
+        end = time.time() + 30
+        while "carts/" + page_cart not in (
+                board.pyval("__import__('moy_net').web_opens()", timeout=20) or ()):
+            assert time.time() < end, "the board never held the page's cart"
+            time.sleep(0.5)
+        took = time.time() * 1000.0 - mine["at"]
+        assert took < OPEN_MS + 3000, "the board held it %.0f ms after the page opened it" % took
         board.pyexec("ws.open_in_editor(%s)" % (CART_OF % page_cart))
         board.drain(0.5)
-        seen["refused"] = board.pyval("(ws.notice_up and ws.notice_up[0], "
-                                      "ws.spine.editor_holds())", timeout=20)
+        refused = board.pyval("(ws.notice_up and ws.notice_up[0], "
+                              "ws.spine.editor_holds())", timeout=20)
+        assert refused == ("Open in a browser", False), refused
         board.pyexec("ws.open_in_editor(%s)" % (CART_OF % board_cart))
         board.drain(1.0)
-        seen["board"] = board.pyval("__import__('open_guard')._held['mine']", timeout=20)
-
-    t = threading.Thread(target=board_side, daemon=True)
-    edit = ("window.__moyEdited = null, WORKER.postMessage({t: 'edit', cart: %s}), "
-            "window.__editAt = Date.now(), 1")
-    said = ("window.__moyState().then(s => '%s ' + JSON.stringify({edited: "
-            "window.__moyEdited, at: window.__editAt, notice: s.notice_up}))")
-    try:
-        t.start()
-        _out, js = web_e2e.run(
-            tmp_path, "two_writers", "?dev=1&desktop=1#" + frag,
-            [{"waitFor": "(function () { var s = document.getElementById('s'); "
-                         "return !!(s && s.textContent == 'live'); })()", "timeout": 120000},
-             KIDS, {"wait": OPEN_MS + 1000},
-             {"js": edit % json.dumps(page_cart)},
-             {"waitFor": "window.__moyEdited != null", "timeout": 30000},
-             {"js": said % "PAGE"},
-             {"wait": 30000},
-             {"js": edit % json.dumps(board_cart)},
-             {"waitFor": "window.__moyEdited != null", "timeout": 30000},
-             {"wait": 1000},
-             {"js": said % "BOARD"}],
-            base.rstrip("/"), tmp_path / "chrome", boot_ms=180000)
+        held = board.pyval("__import__('open_guard')._held['mine']", timeout=20)
+        assert held == ("carts/" + board_cart,), held
+        time.sleep(OPEN_MS / 1000.0 + 1)
+        other = edits(board_cart, "BOARD")
+        assert other["edited"] == "Open on the console", other
+        assert other["notice"] and other["notice"][0] == "Open on the console", other
     finally:
-        page_done.set()
-        t.join()
+        if page is not None:
+            page.close()
         try:
             board.pyexec("ws.home.go_home()")
             board.drain(0.5)
@@ -4975,19 +4957,8 @@ def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, paged, tmp_pat
                 board.pyexec("ws.home.open_desk()")
         finally:
             _web_off(board)
+            _unpair(board, kids)
             board.cmd("state", wait_for="STATE ", timeout=120.0)    # _skip_served_off's
-    _unpair(board, next(json.loads(j[5:]) for j in js
-                        if isinstance(j, str) and j.startswith("KIDS ")))
-    page = next(json.loads(j[5:]) for j in js if isinstance(j, str) and j.startswith("PAGE "))
-    assert page["edited"].startswith("editing "), page
-    assert "opens" in seen, "the board never held the page's cart: %s" % seen
-    took = seen["opens"][0] * 1000.0 - page["at"]
-    assert took < OPEN_MS + 3000, "the board held it %.0f ms after the page opened it" % took
-    assert seen["refused"] == ("Open in a browser", False), seen
-    assert seen["board"] == ("carts/" + board_cart,), seen
-    other = next(json.loads(j[6:]) for j in js if isinstance(j, str) and j.startswith("BOARD "))
-    assert other["edited"] == "Open on the console", (other, seen)
-    assert other["notice"] and other["notice"][0] == "Open on the console", other
 
 
 # The console's side of the Trash check: a bench file in a place that holds
@@ -5074,9 +5045,10 @@ COPY_ASKED = ("window.__moyState().then(function (s) { "
 
 def _paired_page(board, paged, tmp_path):
     """The console's own page in headless Chrome, paired by its QR's token:
-    (the browser, a function that loads the page again with Files open). A
-    console with a copy nobody chose is asked about on every load, before
-    Files opens: the answer is Not now, the copy its owner's."""
+    (the browser, a function that loads the page again, with Files open unless
+    given another query and steps). A console with a copy nobody chose is asked
+    about on every load, before anything opens: the answer is Not now, the copy
+    its owner's."""
     line = board.cmd("web", wait_for="WEB ", timeout=60)
     url, end = "", time.monotonic() + 90
     while time.monotonic() < end and ("#" not in url or "//0.0.0.0" in url):
@@ -5094,10 +5066,10 @@ def _paired_page(board, paged, tmp_path):
                {"waitFor": "%s.then(function (up) { return !up; })" % COPY_ASKED,
                 "timeout": 10000}] if asks else []
 
-    def load():
+    def load(query=FILES_DESK, then=OPEN_FILES):
         page.run([{"waitFor": "(function () { var s = document.getElementById('s'); "
                               "return !!(s && s.textContent == 'live'); })()", "timeout": 120000}]
-                 + not_now + OPEN_FILES, query=FILES_DESK + (frags.pop() if frags else ""),
+                 + not_now + list(then), query=query + (frags.pop() if frags else ""),
                  boot_ms=180000, strict=True, quiet=True)
     return page, load
 
