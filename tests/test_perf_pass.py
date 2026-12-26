@@ -1540,3 +1540,27 @@ def test_forced_counts_of_a_boot_the_board_left_are_not_subtracted(monkeypatch):
     period = (1 << 30) / 1000.0
     assert perf.same_boot(1000.0, 1000.0 + period + 1.0)     # the uptime wrapped
     assert not perf.same_boot(1000.0, 1030.0)                 # a reset
+
+
+def test_an_image_s_addresses_are_named_by_its_own_elf_alone(tmp_path, monkeypatch):
+    """dist/ can hold an image another tree built, copied here to be flashed:
+    this tree's ELF then names every address wrong (2026-12-26, a pass of the
+    T-Deck failed on four functions that hold nothing)."""
+    import hashlib
+    import board_config
+    import prof_sample
+    build = tmp_path / "b/.build/micropython/ports/esp32/build-MOYBYTE_X"
+    build.mkdir(parents=True)
+    (build / "micropython.elf").write_bytes(b"this build")
+    monkeypatch.setattr(prof_sample, "ROOT", str(tmp_path))
+    monkeypatch.setattr(prof_sample, "addr2line_for", lambda elf: "a2l")
+    monkeypatch.setattr(prof_sample, "symbolize", lambda elf, a2l, pcs: ["f"] * len(pcs))
+    monkeypatch.setattr(board_config, "load", lambda d: {"flash": {"image": "x.bin"}})
+    names = lambda: prof_sample.site_names(str(tmp_path / "b"), [0x10])
+    assert names() == ({0x10: "f"}, None)                   # no image to compare it with
+    image = tmp_path / "x.bin"
+    image.write_bytes(b"app" + hashlib.sha256(b"this build").digest() + b"code")
+    assert names() == ({0x10: "f"}, None)
+    image.write_bytes(b"app" + hashlib.sha256(b"another").digest() + b"code")
+    got, why = names()
+    assert got == {} and "not the build of" in why

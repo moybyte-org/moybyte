@@ -294,12 +294,23 @@ static int probe(sdmmc_host_t *host, const char **what) {
 // copies to or from `buf` with the CPU, so `buf` goes to the card as it is,
 // through sdmmc_{read,write}_sectors_dma: the public sdmmc_read_sectors would
 // refuse a PSRAM `buf` and take a DMA block per call for it.
+// Between commands a bus the panel shares is given back for long enough that
+// a band of the boot animation waiting for it (moy_lcd's THE BUS'S TURN)
+// takes it.
+#define TURN_GIVEN_US 40
 static int spi_io(uint32_t start, uint8_t *buf, uint32_t count, int write) {
     esp_err_t err = ESP_OK;
     for (uint32_t i = 0; i < count && err == ESP_OK; i += MOY_SD_RUN) {
         uint32_t n = count - i < MOY_SD_RUN ? count - i : MOY_SD_RUN;
         uint8_t *at = buf + (size_t)i * MOY_SD_SECTOR;
         size_t len = (size_t)n * MOY_SD_SECTOR;
+#if defined(SD_SPI_ATTACH)
+        if (i > 0) {
+            card_gate(0);
+            esp_rom_delay_us(TURN_GIVEN_US);
+            card_gate(1);
+        }
+#endif
         err = write ? sdmmc_write_sectors_dma(s_card, at, start + i, n, len)
                     : sdmmc_read_sectors_dma(s_card, at, start + i, n, len);
     }
@@ -330,7 +341,7 @@ static int spi_io(uint32_t start, uint8_t *buf, uint32_t count, int write) {
 // The bus's bytes go through a device of its own on the card's bus at the
 // init clock, added for the pass and removed after it, its CS the card's pin
 // driven by hand as sdspi drives it; the bus is never initialised here, and
-// the caller holds the card's gate (the panel's turn) throughout.
+// the pass holds the card's gate (the panel's turn) throughout.
 #define UNSTICK_HZ 400000
 #define UNSTICK_BUF 64
 #define UNSTICK_CMD0_TRIES 10
@@ -412,8 +423,7 @@ static void raw_close(spi_device_handle_t h, uint8_t *buf) {
     spi_bus_remove_device(h);
 }
 
-static bool spi_unstick(void *host) {
-    (void)host;
+static bool unstick(void) {
     int cs = moy_board_pin(SD_SPI_ROW, SD_SPI_CS);
     spi_device_handle_t h;
     uint8_t *buf = raw_open(&h);
@@ -446,6 +456,25 @@ static bool spi_unstick(void *host) {
     clock_ff(h, buf, 2);
     raw_close(h, buf);
     return r1 == MOY_SD_R1_IDLE;
+}
+
+// The bus held since `t` for command `op`: the longest is kept.
+static void held(int64_t t, uint8_t op) {
+    uint32_t us = (uint32_t)(moy_now_us() - t);
+    if (us > s_stats.hold_us) {
+        s_stats.hold_us = us;
+        s_stats.hold_cmd = op;
+    }
+}
+
+static bool spi_unstick(void *host) {
+    (void)host;
+    card_gate(1);
+    int64_t t = moy_now_us();
+    bool idle = unstick();
+    held(t, MOY_SD_HOLD_UNSTICK);
+    card_gate(0);
+    return idle;
 }
 #endif
 
@@ -492,8 +521,29 @@ void moy_sd_spi_mode(int ms) {
 #endif
 
 #if defined(SD_SPI_HOST)
-// The card as an sdspi device on the host's bus.
-static int spi_up(const char **what) {
+// The init's steps, each its own hold of the bus: card_init rests the card 20
+// ms after each of its two CMD0s and polls it until it leaves idle, and a
+// panel's picture on the same bus is drawn meanwhile (the boot animation
+// stood still 60 ms at every T-Deck start).
+static esp_err_t gated_transaction(int slot, sdmmc_command_t *cmd) {
+    uint8_t op = (uint8_t)cmd->opcode;
+    card_gate(1);
+    int64_t t = moy_now_us();
+    esp_err_t err = sdspi_host_do_transaction(slot, cmd);
+    held(t, op);
+    card_gate(0);
+    return err;
+}
+
+static esp_err_t gated_clock(int slot, uint32_t khz) {
+    card_gate(1);
+    esp_err_t err = sdspi_host_set_card_clk(slot, khz);
+    card_gate(0);
+    return err;
+}
+
+// The card's sdspi device on the host's bus.
+static int spi_attach(const char **what) {
 #if !defined(SD_SPI_ATTACH)
     spi_bus_config_t bus = {
         .sclk_io_num = moy_board_pin(SD_SPI_ROW, "sclk"),
@@ -535,9 +585,21 @@ static int spi_up(const char **what) {
     if (err != ESP_OK) {
         return failed(err, "init_device", what);
     }
+    return ESP_OK;
+}
+
+static int spi_up(const char **what) {
+    card_gate(1);
+    int err = spi_attach(what);
+    card_gate(0);
+    if (err != ESP_OK) {
+        return err;
+    }
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
     host.slot = s_dev;
     host.max_freq_khz = MOY_SD_KHZ;
+    host.do_transaction = gated_transaction;
+    host.set_card_clk = gated_clock;
     return probe(&host, what);
 }
 #endif
@@ -597,9 +659,7 @@ int moy_sd_card_up(uint32_t *sectors, const char **what) {
     if (s_card == NULL) {
 #if defined(SD_SPI_HOST)
         rail_settled();
-        card_gate(1);
         int err = spi_up(what);
-        card_gate(0);
 #elif defined(SD_MMC) && SOC_SDMMC_HOST_SUPPORTED
         int err = mmc_up(what);
 #else
