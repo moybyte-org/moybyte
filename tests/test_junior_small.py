@@ -1515,6 +1515,37 @@ def _state(ws):
             repr(j.musicview().song()), [p.scenes.raw(n) for n in p.scenes.names])
 
 
+@pytest.mark.parametrize("how", ["key", "tap"])
+@pytest.mark.parametrize("passes", [1, 2, 3, 4])
+def test_an_edit_right_after_another_is_a_step_of_its_own(tmp_path, how, passes):
+    ws, drv = _open(tmp_path, WIDE)
+    L = ws.junior_layer
+    j = L.junior
+    L.take(("tab", "map" if how == "key" else "paint"))
+    _run(drv, 8)
+    was = _state(ws)
+    j.did(j.mapview().put(0, 3, 3))
+    _run(drv, passes)
+    if how == "tap":
+        x, y, w, h = _box(L, "grid")
+        _tap(ws, drv, x + w // 2 - 3, y + h // 2 - 3)
+    else:
+        real = L.handle_input
+
+        def edits(i):
+            L.handle_input = real
+            j.did(j.mapview().put(0, 5, 3))
+            return real(i)
+        L.handle_input = edits
+        _keys(drv, "left")
+    _run(drv, 8)
+    steps = 0
+    while j.undo():
+        steps += 1
+        _run(drv, 6)
+    assert steps == 2 and _state(ws) == was
+
+
 def test_what_each_page_changed_is_there_after_a_restart(small, tmp_path):
     ws, drv = small
     path, size = ws.cart["path"], (ws.sys_canvas.w, ws.sys_canvas.h)

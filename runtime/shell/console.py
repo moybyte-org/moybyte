@@ -2721,7 +2721,7 @@ class Workstation:
     def when_still(self, fn):
         """`fn` run in a pass of its own, the first with nothing to draw;
         behind a drawn frame where STILL_FRAMES came first; and before the
-        next press is read, whatever came."""
+        next press is routed (`InputRouter`), whatever came."""
         self.still_work.append([fn, 0])
 
     def _still_step(self):
@@ -2729,7 +2729,7 @@ class Workstation:
         if not self.heap_spent():
             self.still_work.pop(0)[0]()
 
-    def _still_now(self):
+    def still_now(self):
         q = self.still_work
         while q:
             q.pop(0)[0]()
@@ -3954,7 +3954,7 @@ class Workstation:
         p = self.pointer
         return _SINCE is not None and not (p is not None and p.down) and not self.procs.ticking()
 
-    def _pressed(self):
+    def pressed(self):
         """Whether something was pressed, typed or tapped since the last
         frame, or a page took keys (`ui_draw.KEYS_WAIT`)."""
         i = self.input
@@ -3969,12 +3969,10 @@ class Workstation:
         # a page's keys act as it is drawn and a game's as it ticks.
         sl = self.screens.slide
         if sl.phase == 2:
-            if self._pressed():
+            if self.pressed():
                 sl.end()
             elif sl.frame():
                 return
-        if self.still_work and (self._pressed() or self.pointer is not None and self.pointer.down):
-            self._still_now()
         # DEEP meters (the per-op canvas timers, the batch counters, the DRAWBRK
         # EMA tail) run ONLY under perf_capture -- the measurement-session mode,
         # which follows Settings -> PERF DIAG on device. perf_hud alone keeps
@@ -4484,7 +4482,7 @@ class Workstation:
             w = self.still_work[0]
             w[1] += 1
             if w[1] >= STILL_FRAMES:
-                self._still_now()
+                self.still_now()
         # What the draw moved (a field focused, a popover gone) sets the
         # keyboard's mode before the next key is read in it.
         self.input_policy.sync()
