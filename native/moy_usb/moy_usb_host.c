@@ -103,10 +103,19 @@ typedef struct {
     uint8_t pending[MOY_USB_DEVS];      // addresses the client has yet to take
     uint8_t npending;
     volatile uint8_t stopping, client_gone;
-    SemaphoreHandle_t done;             // the daemon uninstalled the library
+    TaskHandle_t lib, cli;
+    StackType_t lib_stack[MOY_USB_LIB_STACK / sizeof(StackType_t)];
+    StackType_t cli_stack[MOY_USB_CLI_STACK / sizeof(StackType_t)];
 } host_t;
 
 static host_t *H;
+
+// What the host keeps in internal SRAM between a stop and a start: made again
+// under a running cart's heap, a task's control block stands in the middle of
+// the free space once the cart goes.
+static StaticTask_t s_lib_tcb, s_cli_tcb;
+static StaticSemaphore_t s_done_mem;
+static SemaphoreHandle_t s_done;        // the daemon uninstalled the library
 static const char *TAG = "moy_usb";
 
 // The board's switch of the port's 5 V (moy_usb.h's moy_usb_vbus): 1 driven,
@@ -540,7 +549,7 @@ static void client_task(void *arg) {
     }
     usb_host_client_deregister(H->client);
     H->client_gone = 1;
-    moy_task_delete(MOY_TASK_USBCLI, NULL);
+    vTaskSuspend(NULL);                 // stop_done ends it
 }
 
 // The stop's order: the root port powered down first, as the stop begins and
@@ -582,9 +591,8 @@ static void daemon_task(void *arg) {
         }
     }
     usb_host_uninstall();
-    SemaphoreHandle_t done = H->done;
-    xSemaphoreGive(done);
-    moy_task_delete(MOY_TASK_USBLIB, NULL);
+    xSemaphoreGive(s_done);
+    vTaskSuspend(NULL);                 // stop_done ends it
 }
 
 // -- the ops -------------------------------------------------------------------------
@@ -606,10 +614,11 @@ int moy_usb_host_up(void) {
 // state goes and the port's 5 V and PHY with it. 0 while the daemon has not
 // got there within `wait`: the state stays, its stop still under way.
 static int stop_done(TickType_t wait) {
-    if (xSemaphoreTake(H->done, wait) != pdTRUE) {
+    if (xSemaphoreTake(s_done, wait) != pdTRUE) {
         return 0;
     }
-    vSemaphoreDelete(H->done);
+    moy_task_end_static(H->cli);
+    moy_task_end_static(H->lib);
     moy_kfree(H);
     H = NULL;
     if (s_vbus >= 0) {
@@ -635,24 +644,23 @@ static int op_start(void) {
     if (h == NULL) {
         return -MOY_USB_ENODEV;
     }
-    h->done = xSemaphoreCreateBinary();
+    if (s_done == NULL) {
+        s_done = xSemaphoreCreateBinaryStatic(&s_done_mem);
+    }
     // On an S3 the PHY is USB-Serial/JTAG's until this takes it (moy_usb_phy.h);
     // a P4's host library makes its own on the port's UTMI PHY.
     usb_host_config_t hc = {.skip_phy_setup = MOY_USB_PHY_SERIAL, .intr_flags = ESP_INTR_FLAG_LEVEL1};
-    if (h->done == NULL || (MOY_USB_PHY_SERIAL && moy_usb_phy_otg(1) != 0)
+    if ((MOY_USB_PHY_SERIAL && moy_usb_phy_otg(1) != 0)
         || usb_host_install(&hc) != ESP_OK) {
         if (MOY_USB_PHY_SERIAL) {
             moy_usb_phy_free();
-        }
-        if (h->done != NULL) {
-            vSemaphoreDelete(h->done);
         }
         moy_kfree(h);
         return -MOY_USB_ENODEV;
     }
     H = h;
     s_vbus = moy_board_usb_vbus(1);
-    moy_task_spawn(MOY_TASK_USBLIB, daemon_task, NULL, NULL);
+    H->lib = moy_task_spawn_static(MOY_TASK_USBLIB, daemon_task, NULL, H->lib_stack, &s_lib_tcb);
     usb_host_client_config_t cc = {
         .is_synchronous = false,
         .max_num_event_msg = 8,
@@ -661,7 +669,7 @@ static int op_start(void) {
     if (usb_host_client_register(&cc, &H->client) != ESP_OK) {
         return -MOY_USB_ENODEV;
     }
-    moy_task_spawn(MOY_TASK_USBCLI, client_task, NULL, NULL);
+    H->cli = moy_task_spawn_static(MOY_TASK_USBCLI, client_task, NULL, H->cli_stack, &s_cli_tcb);
     return 0;
 }
 

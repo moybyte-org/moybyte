@@ -2512,16 +2512,9 @@ static int media_open(uint32_t pid, int rate, int channels) {
 }
 
 #ifdef MOY_ON_BOARD
-// The task ended and its memory freed. Suspended first, and deleted once core 0
-// has switched away from it, so the delete is immediate and nothing defers a
-// touch of the TCB to the idle task (vTaskDeleteWithCaps does the same with
-// eTaskGetState, which the S3s would carry in IRAM).
+// The task ended and its memory freed.
 static void task_end(media_t *m) {
-    vTaskSuspend(m->task);
-    for (int i = 0; i < 100 && xTaskGetCurrentTaskHandleForCore(0) == m->task; i++) {
-        vTaskDelay(1);
-    }
-    vTaskDelete(m->task);
+    moy_task_end_static(m->task);
     moy_kfree(m->tcb);
     moy_kfree(m->stack);
 }

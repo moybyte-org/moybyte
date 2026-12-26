@@ -25,6 +25,9 @@
 // -- the sizes and priorities the modules share with the table ----------------------
 
 #define MOY_LOOP_TASK_STACK 4096
+// The USB host's two (native/moy_usb/moy_usb_host.c), in the host's own block.
+#define MOY_USB_LIB_STACK 3072
+#define MOY_USB_CLI_STACK 4096
 // NimBLE's host task, as ESP-IDF's nimble_port_freertos.h sizes and pins it
 // (NIMBLE_HS_STACK_SIZE, NIMBLE_CORE). The P4s give it a static stack that
 // lives for good (native/moy_input/moy_ble_task.c); the S3s keep NimBLE's own.
@@ -173,8 +176,8 @@
     X(LORA, "moy_lora", 4096, 10, 0, 1) \
     X(RADIO, "moy_radio", 3072, ESP_TASK_TCPIP_PRIO + 1, 0, 1) \
     X(USBDISK, "usbdisk", 4096, 5, 0, 0) \
-    X(USBLIB, "usb_lib", 3072, 6, 0, 1) \
-    X(USBCLI, "usb_cli", 4096, 5, 0, 1) \
+    X(USBLIB, "usb_lib", MOY_USB_LIB_STACK, 6, 0, 1) \
+    X(USBCLI, "usb_cli", MOY_USB_CLI_STACK, 5, 0, 1) \
     X(SVC, "moy_svc", MOYCORE_SVC_STACK, MOYCORE_SVC_PRIO, MOY_TASK_SVC_CORE, MOY_TASK_SVC_PSRAM) \
     X(SH, "moy_sh", MOY_SH_RUN_STACK, MOY_VM_PRIO, MOY_TASK_CALLER, 1) \
     X(TTY, NULL, MOY_TASK_GIVEN, 1, 0, 1) \
@@ -213,6 +216,9 @@ bool moy_task_spawn_as(moy_task_id_t id, const char *name, uint32_t stack, int p
 // The row's task over the spawner's stack (the row's size) and control block.
 TaskHandle_t moy_task_spawn_static(moy_task_id_t id, TaskFunction_t fn, void *arg,
                                    StackType_t *stack, StaticTask_t *tcb);
+// Such a task ended by another one, once it has suspended itself or may be
+// stopped where it stands: at the return its stack and control block are free.
+void moy_task_end_static(TaskHandle_t task);
 // A task moy_task_spawn or moy_task_spawn_as made for the row, deleted as it
 // was made: with its caps where the spawn put its stack in PSRAM, plainly
 // where FreeRTOS owns its stack and control block (a row without PSRAM, or a

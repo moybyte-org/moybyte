@@ -459,9 +459,7 @@ MAKERS = {
         "pthread_mutex_init": (1, "pthread_mutex_destroy")},
     "moy_store/moy_kvfs.c": {"esp_timer_create": (1, BOOT)},        # kvol_new
     "moy_usb/moy_usb.c": {"esp_timer_create": (1, TEST)},
-    "moy_usb/moy_usb_host.c": {
-        "xSemaphoreCreateBinary": (1, "vSemaphoreDelete"),
-        "usb_host_install": (1, "usb_host_uninstall")},
+    "moy_usb/moy_usb_host.c": {"usb_host_install": (1, "usb_host_uninstall")},
     "moy_wasm/modmoy_wasm.c": {"xSemaphoreCreateBinary": (5, "vSemaphoreDelete")},
     "moy_wasm/moy_wasm_thread.c": {"esp_pthread_set_cfg": (2, BOOT)},   # moy_wasm_ready
     "moy_wasm/moy_wasm_tlane.c": {"esp_timer_create": (2, "esp_timer_delete")},

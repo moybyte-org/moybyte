@@ -56,4 +56,25 @@ TaskHandle_t moy_task_spawn_static(moy_task_id_t id, TaskFunction_t fn, void *ar
     return xTaskCreateStaticPinnedToCore(fn, r->name, (uint32_t)r->stack / sizeof(StackType_t), arg,
                                          (UBaseType_t)r->prio, stack, tcb, (BaseType_t)r->core);
 }
+
+// Suspended first, and deleted once its core has switched away from it, so the
+// delete is immediate and nothing defers a touch of the TCB to the idle task
+// (vTaskDeleteWithCaps does the same with eTaskGetState, which the S3s would
+// carry in IRAM).
+static bool on_a_core(TaskHandle_t task) {
+    for (BaseType_t c = 0; c < portNUM_PROCESSORS; c++) {
+        if (xTaskGetCurrentTaskHandleForCore(c) == task) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void moy_task_end_static(TaskHandle_t task) {
+    vTaskSuspend(task);
+    for (int i = 0; i < 100 && on_a_core(task); i++) {
+        vTaskDelay(1);
+    }
+    vTaskDelete(task);
+}
 #endif
