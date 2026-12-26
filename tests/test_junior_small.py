@@ -1309,7 +1309,7 @@ def test_junior_goes_quiet_whichever_way_it_is_left(small, monkeypatch, how, wha
     {"home": L.leave, "grow": L.grow, "play": lambda: L.take(("play",)),
      "tab": lambda: L.take(("tab", "map")), "full": lambda: L.take(("tab_full", "music"))}[how]()
     _run(drv, 10)
-    assert m._aud is None and not m.heard and m.recorder is None
+    assert m._aud is None and not m.heard and m.recorder is None and m._wake is None
     if what == "song":
         assert audio_session.native().focused() != h or how == "play"
 

@@ -406,9 +406,14 @@ class JuniorMusic(_ClipHost):
 
     def quiet(self):
         """Nothing of the page sounds: its session closed (its row of the
-        kernel's table back) and the console's sound rule in force again."""
+        kernel's table back), the console's sound rule in force again and
+        no beat to wake for."""
         self._aud_until = 0
         self.heard = 0
+        if self._wake is not None:
+            import moybyte as _mb
+            _mb.WAKES.cancel(self._wake)
+            self._wake = None
         if self._aud is not None:
             self._aud.close()
             self._aud = None
