@@ -6,7 +6,7 @@ takes; and the same beside both radios and a song."""
 import time
 
 from glass import needs
-from on_glass import _ble, _desk_back, station_up
+from on_glass import _ble, _desk_back, mark_pushed, station_up
 from glass.test_sram import MARGIN_KB, _song
 
 ROUNDS = 10
@@ -116,6 +116,14 @@ def _until(board, expr, what, secs=20.0):
 
 def _take(board, target):
     board.pyexec("ws.junior_layer.take(%r)" % (target,), strict=True)
+
+
+def _made_off(board, path):
+    """The game the check made at `path` (None: none yet) taken off the store."""
+    if path is not None:
+        import push_cart
+        mark_pushed(board, path)
+        push_cart.remove_folders(board, [path.rstrip("/").rsplit("/", 1)[-1]])
 
 
 def _drawn(board):
@@ -305,6 +313,7 @@ def test_a_game_made_by_keys_alone_plays_its_last_rule(board):
         if want[0] != "tab":
             press("a", 0.3)
     was = board.pyval("sorted([c['path'] for c in ws.carts.all if c.get('path')])", strict=True)
+    path = None
     try:
         for _ in range(5):
             if board.pyval("ws.launcher.tab") == "make":
@@ -315,7 +324,9 @@ def test_a_game_made_by_keys_alone_plays_its_last_rule(board):
         _until(board, "ws.screen == 'menu' and ws.editor_app.junior and ws.junior_layer.junior is not None",
                "opened a new game")
         path = board.pyval("ws.cart['path']", strict=True)
-        assert path not in was
+        if path in was:
+            path = None
+        assert path, "the tile opened a game the store had"
         _drawn(board)
         hand(("tab", "paint"))
         for step in ("right", "right", "right", "down", "down", "down", "left", "left", "left", "up", "up"):
@@ -342,6 +353,7 @@ def test_a_game_made_by_keys_alone_plays_its_last_rule(board):
         board.pyexec("ws.input.source('ble').set_button('right', False); ws._jr_key = None")
         board.pyexec("ws.home.go_home()", timeout=20)
         _desk_back(board)
+        _made_off(board, path)
 
 
 _SAVES = """
@@ -385,6 +397,7 @@ def test_undo_outlives_the_visit_and_answers_at_once(board):
         ms = min(e for _s, e, _m in draws if e >= took[0]) - took[0]
         board.drain(6.0)                        # its files, at the quiet moment
         return ms, board.pyval(look, strict=True)
+    path = None
     try:
         board.pyexec("ws.home.new_kind('junior')", timeout=30, strict=True)
         _until(board, "ws.screen == 'menu' and ws.editor_app.junior and ws.junior_layer.junior is not None",
@@ -419,6 +432,7 @@ def test_undo_outlives_the_visit_and_answers_at_once(board):
         board.pyexec("ws._jr_ms = ws._jr_ms2 = None", timeout=10)
         board.pyexec("ws.home.go_home()", timeout=20)
         _desk_back(board)
+        _made_off(board, path)
 
 
 @needs("console", "net", "ble", "media", "speaker", "esp32s3")
