@@ -8,10 +8,13 @@
 """BlockEditor (#29 Part 2) -- the structured-outline block program + cursor
 (+ BlockRow / _clone_tree); history via the shared editors_base discipline."""
 
+import json
+
 from op_history import History, OpHistoryMixin
 
 
 _BLK_UNDO_MAX = 40
+_BLK_UNDO_BYTES = 256 * 1024    # a step is a whole program, 21 KB for the largest
 
 
 def _clone_tree(node):
@@ -31,22 +34,24 @@ def _clone_tree(node):
 
 class _BlockOps:
     """OpCodec for BlockEditor (#111 phase 4): one op is the whole-program
-    before/after pair ["blk", before, after] -- both JSON-able clones of the
-    (tiny) block tree, so an op carries enough pre-state to invert (undo restores
-    `before`, redo restores `after`) and round-trips through a persistence layer
-    unchanged. A full-tree op (not a per-mutation delta) is deliberate: the tree
-    is small, and inverting ~18 heterogeneous structural edits op-by-op
+    before/after pair ["blk", before, after], each the program's JSON text, a
+    fifth of the tree's RAM; an edit's `before` is the step before it's `after`,
+    one string of the two. A full-tree op (not a per-mutation delta) is
+    deliberate: inverting ~18 heterogeneous structural edits op-by-op
     (cross-parent move, rename-with-ref-rewrite, param add/remove) would be far
-    more error-prone than swapping a clone. The doc is the BlockEditor; apply/
-    invert rebind `program` to a FRESH clone (never the stored op's tree, which
-    later edits would corrupt) and re-flatten via the editor's own tail."""
+    more error-prone than putting a program back. The doc is the BlockEditor;
+    apply/invert read `program` afresh, so no later edit reaches a step, and
+    re-flatten via the editor's own tail."""
 
     def apply(self, doc, op):          # redo -> the AFTER program
-        doc.program = _clone_tree(op[2])
-        doc._after_history()
+        self._put(doc, op[2])
 
     def invert(self, doc, op):         # undo -> the BEFORE program
-        doc.program = _clone_tree(op[1])
+        self._put(doc, op[1])
+
+    def _put(self, doc, text):
+        doc.program = json.loads(text)
+        doc.sealed = text
         doc._after_history()
 
 
@@ -114,13 +119,16 @@ class BlockEditor(OpHistoryMixin):
         # Ctrl+Z. Bounded to _BLK_UNDO_MAX RAM steps (an INVERT codec, so the
         # depth ring is sound). In-session only: it's dropped when a different
         # cart rebuilds the editor.
-        self._hist = History(self, _BlockOps(), max_undo=_BLK_UNDO_MAX)
-        # A mutating edit snapshots the program PRE-state here (at _record, before
+        self._hist = History(self, _BlockOps(), max_undo=_BLK_UNDO_MAX,
+                             max_cost=_BLK_UNDO_BYTES, persisted=False)
+        self.sealed = None          # the program's text as the last step left it
+        # A mutating edit snapshots the program PRE-state here, its JSON text (at _record, before
         # it changes anything); the matching POST-state is captured lazily when the
         # NEXT edit opens or an undo/redo/flush seals it -- a "burst" close exactly
         # like the editor handle's typing burst and Map's open batch. So an
         # edit is one op.
         self._pending_pre = None
+        self._pending_moved = False # ...and it is known to have changed the program
         # The program's edit count: moves with every edit (`_record`, which
         # each one calls before it changes the tree), undo and redo -- what a
         # view of the program (the outline's rows, the code it makes) is
@@ -438,7 +446,9 @@ class BlockEditor(OpHistoryMixin):
         pre-state. Called at the top of every mutating op, after its guards, so a
         guarded no-op records nothing (#111 phase 4)."""
         self._seal_pending()
-        self._pending_pre = _clone_tree(self.program)
+        now = json.dumps(self.program)
+        self._pending_pre = self.sealed if now == self.sealed else now
+        self._pending_moved = False
         self.rev += 1
 
     def _seal_pending(self):
@@ -449,19 +459,24 @@ class BlockEditor(OpHistoryMixin):
         edit is undo's first target -- mirrors the editor handle's burst close
         + Map's
         end_edit."""
-        before = self._pending_pre
+        was = self._pending_pre
         self._pending_pre = None
-        if before is None:
+        if was is None:
             return
-        after = _clone_tree(self.program)
-        if before != after:
-            self._hist.record(["blk", before, after])
+        now = json.dumps(self.program)
+        if now != was:
+            cost = len(now) + (0 if was is self.sealed else len(was))
+            self.sealed = now
+            self._hist.record(["blk", was, now], cost)
 
     def _pending_changed(self):
         """True iff an un-sealed edit actually changed the program -- so can_undo()
         reports it WITHOUT the side effect of sealing (the dim-state read path)."""
-        return (self._pending_pre is not None
-                and self._pending_pre != self.program)
+        if self._pending_pre is None:
+            return False
+        if not self._pending_moved:
+            self._pending_moved = json.dumps(self.program) != self._pending_pre
+        return self._pending_moved
 
     # undo/redo are OpHistoryMixin's over self._hist (#111). The #88 bar
     # (ws.history.undo/redo) and the host Ctrl+Z (block_editor_ui) both drive them.

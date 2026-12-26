@@ -138,7 +138,7 @@ def test_the_walk_is_handed_the_active_tabs_file_set(tmp_path, monkeypatch):
     seen = []
     real = history_router.moy_catalogue.journal_undo
     monkeypatch.setattr(history_router.moy_catalogue, "journal_undo",
-                        lambda h, f=None: (seen.append(f), real(h, f))[1])
+                        lambda h, f=None, at=None: (seen.append(f), real(h, f, at))[1])
     ws.history._journal_walk(False)
     assert seen == [("main.py",)]
 

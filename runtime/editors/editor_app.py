@@ -1183,7 +1183,7 @@ class EditorApp:
         32-247ms redraw.
 
         Conservative by construction: it returns True only for tabs whose
-        cleanliness is provable, AND whose #111 op-history has no pending batch.
+        cleanliness is provable, AND whose #111 op-history stands where it was saved.
         Anything else -- an unknown tab, a missing editor -- falls through to
         the commit exactly as before, so this can only skip writes that would
         have been byte-identical no-ops.
@@ -1205,7 +1205,7 @@ class EditorApp:
         ws = self.ws
 
         def _quiet(hist):
-            return hist is None or not hist.peek()
+            return hist is None or not (hist.edited() or hist.walked)
 
         proj = self.project
         if tab == "code":
@@ -1279,6 +1279,7 @@ class EditorApp:
         copy (`Home.make_own`)."""
         self._pending = []
         self.ws.history.reload_files()
+        self.ws.start()
         self.offer_own()
 
     def offer_own(self):

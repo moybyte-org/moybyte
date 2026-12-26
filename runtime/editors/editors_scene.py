@@ -21,7 +21,7 @@ project commit drain the SAME batch into its journal line, #111)."""
 
 import json
 
-from op_history import History, OpCodec, OpHistoryMixin
+from op_history import History, OpCodec, OpHistoryMixin, UNDO_BYTES
 
 
 # A fresh actor's tag: a real word (not "") so the props row never shows an
@@ -171,7 +171,8 @@ class SceneEditor(OpHistoryMixin):
         self.cam_x = 0        # view top-left, world px
         self.cam_y = 0
         self.dirty = False    # unsaved edits (the title's "*", cleared on SAVE)
-        self._hist = History(self, _SceneOps(), max_undo=self.UNDO_MAX)
+        self._hist = History(self, _SceneOps(), max_undo=self.UNDO_MAX,
+                             max_cost=UNDO_BYTES, persisted=False)
         self._pre = None      # pre-gesture (i, ox, oy) for an open MOVE drag, or None
 
     # -- serialization -------------------------------------------------------

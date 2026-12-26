@@ -107,8 +107,7 @@ _SIGS = (
     ("moy_journal_recover", [_P, _PB], c.c_int),
     ("moy_journal_append", [_P, _P, _P, _S, c.c_int, c.POINTER(_Step)], c.c_int),
     ("moy_journal_sound", [_P, _P, _P, _S, c.POINTER(_Step)], c.c_int),
-    ("moy_journal_undo", [_P, c.POINTER(_P), _S, _PB], c.c_int),
-    ("moy_journal_redo", [_P, c.POINTER(_P), _S, _PB], c.c_int),
+    ("moy_journal_walk", [_P, c.c_int, c.POINTER(_P), _S, c.c_int64, _PB], c.c_int),
     ("moy_journal_can", [_P, c.c_int, c.POINTER(_P), _S, c.c_int64], c.c_int),
     ("moy_journal_compact", [_P], c.c_int),
     ("moy_journal_list", [_P, _P, _JENT, c.c_void_p], c.c_int),
@@ -745,16 +744,12 @@ def binding():
                                      c.byref(st)))
         return st.seq or None
 
-    def _walk(fn, cart, files):
+    def journal_walk(cart, how, files, at):
         lib, buf = _lib(), _Buf()
         arr, n = _names(files)
-        return _moved(lib, fn(_path(cart), arr, n, c.byref(buf)), buf)
-
-    def journal_undo(cart, files):
-        return _walk(_lib().moy_journal_undo, cart, files)
-
-    def journal_redo(cart, files):
-        return _walk(_lib().moy_journal_redo, cart, files)
+        return _moved(lib, lib.moy_journal_walk(_path(cart), how, arr, n,
+                                                -1 if at is None else int(at),
+                                                c.byref(buf)), buf)
 
     def journal_can(cart, redo, files, at):
         arr, n = _names(files)

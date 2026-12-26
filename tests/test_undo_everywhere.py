@@ -6,6 +6,7 @@ gives the change back. A commit verb no row reaches fails
 `test_every_commit_has_a_row`."""
 
 import json
+import random
 import shutil
 from pathlib import Path
 
@@ -500,3 +501,70 @@ def test_a_themes_undo_outlives_its_save(tmp_path, when):
     assert ws.history.can_both()[0]
     assert ws.history.undo()
     assert ws.editor.text() == was
+
+
+# -- the steps' budget in RAM --------------------------------------------------
+
+def _doc(ws, tab):
+    """The open tab's document as text, from RAM."""
+    p = ws.run.project
+    if tab == "code":
+        return ws.editor.text()
+    if tab == "map":
+        return p.tilemap.to_hex()
+    if tab == "paint":
+        return p.sheet.to_hex()
+    if tab == "blocks":
+        prog = ws.block_ui.blocks_ed.program
+        return json.dumps({k: v for k, v in prog.items() if k not in ("made", "was")},
+                          sort_keys=True)
+    if tab == "scene":
+        return ws.scene_ui.sceneedit.serialize()
+    return json.dumps(p.sounds_data() if tab != "music" else ws.music_ui.musicedit.bank.to_dict())
+
+
+@pytest.mark.parametrize("tab,edit", [
+    ("code", lambda i: lambda ws: (_type(ws), ws.editor.insert(str(i)))),
+    ("map", lambda i: _put(1 + i, 5)),
+    ("paint", lambda i: _stroke(64 + i, 8)),
+    ("blocks", lambda i: _block(("red", "blue")[i % 2])),
+    ("scene", lambda i: _place(8 * i)),
+    ("music", lambda i: _pitch(i % 4, 20 + i))])
+@pytest.mark.parametrize("seed", (1, 2, 3))
+def test_past_its_budget_undo_goes_on_in_the_journal(tmp_path, tab, edit, seed):
+    """Edits with a save now and then, the steps held to a few: Undo goes edit
+    by edit back to the oldest held, on through every state saved before it and
+    to the first, each once; Redo comes back to the last."""
+    rnd = random.Random(seed)
+    ws = _open(tmp_path, "blocks", tab)
+    hist = ws.history.active_history()
+    states, saved = [_doc(ws, tab)], [0]
+    for i in range(24):
+        edit(i)(ws)
+        _frames(ws)
+        ws.history._seal_active_local()
+        states.append(_doc(ws, tab))
+        hist = ws.history.active_history()
+        if i == 0:
+            hist.max_cost = 5 * max(hist._costs[0], 1)
+        if rnd.random() < 0.3:
+            _save(ws)
+            saved.append(i + 1)
+    assert len(set(states)) == 25
+    held = len(hist._undo)
+    assert 1 <= held < 12 and sum(hist._costs) <= hist.max_cost
+    want = states[-1 - held:-1][::-1] + [states[i] for i in saved[::-1] if i < 24 - held]
+    seen = []
+    while ws.history.undo():
+        seen.append(_doc(ws, tab))
+    assert [states.index(s) for s in seen] == [states.index(s) for s in want]
+    while ws.history.redo():
+        pass
+    assert _doc(ws, tab) == states[-1]
+
+
+def test_every_tab_holds_its_steps_to_a_budget(tmp_path):
+    ws = _open(tmp_path, "blocks", "code")
+    for tab in ("code", "paint", "map", "scene", "blocks", "music", "cards"):
+        _show(ws, tab)
+        assert 0 < ws.history.active_history().max_cost <= 256 * 1024, tab

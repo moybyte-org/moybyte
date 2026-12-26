@@ -42,6 +42,25 @@ MAX_OPS_PER_SEGMENT = 256   # >= this many ops since the last keyframe -> force 
 # slices total) and the per-byte tail bounded to one block.
 _DIFF_STEP = 256
 
+# What an Editor tab's steps hold together, in RAM (`op_bytes`): past it the
+# oldest go, and undo goes on in the journal from the state before the oldest left.
+UNDO_BYTES = 64 * 1024
+
+
+def op_bytes(op):
+    """What `op` holds of a board's heap, near enough: a string's bytes, a
+    list's or a dict's cells and what they hold. A long list is of one kind."""
+    if isinstance(op, str):
+        return 24 + len(op)
+    if isinstance(op, dict):
+        return 24 + sum([8 + op_bytes(k) + op_bytes(op[k]) for k in op])
+    if not isinstance(op, (list, tuple)):
+        return 0                        # a small int, a bool or None is its cell
+    n = len(op)
+    if n > 16:
+        return 24 + n * (4 + op_bytes(op[0]))
+    return 24 + sum([4 + op_bytes(x) for x in op])
+
 
 class OpCodec(object):
     """The per-editor adapter `History` drives. Duck-typed, not enforced -- a
@@ -169,6 +188,7 @@ def _replace_text(doc, pos, cut, put):
     if top is not None:
         doc.top, doc.left = top, left
     _place_text_offset(doc, pos + len(put))
+    doc.dirty = True                # set_text cleared it: the text goes to the next save
 
 
 class TextEditCodec(OpCodec):
@@ -190,11 +210,11 @@ class TextEditCodec(OpCodec):
         _, pos, deleted, inserted = op
         _replace_text(doc, pos, inserted, deleted)
 
+    def rev(self, doc):
+        return getattr(doc, "edits", None)
+
     def snapshot(self, doc):
         return doc.text()
-
-    def cost(self, op):
-        return len(op[2]) + len(op[3])
 
 
 class SwapCodec(OpCodec):
@@ -261,8 +281,11 @@ class History(object):
         # from the session base, so it must keep EVERY op); None (the default) =
         # unbounded -- the segment cap alone governs (keyframes bound what persists).
         self.max_undo = int(max_undo) if max_undo else None
-        # ...and one on what the ops held cost, by the codec's `cost(op)`.
+        # ...and one on the bytes the ops held cost, `record`'s `cost` each.
+        # An undone op is held as it was, so the two stacks are one budget.
         self.max_cost = max_cost
+        self._costs = []                # each op's of `_undo`...
+        self._ahead = []                # ...and of `_redo`
         # The document's state is its place among the edits made (`_pos`), and
         # `_marks` the journal's steps saved at them, [place, step] oldest first
         # (`saved`, `at`).
@@ -290,36 +313,40 @@ class History(object):
 
     # -- recording -------------------------------------------------------------
 
-    def record(self, op):
+    def record(self, op, cost=None):
         """Push `op` (the surface has ALREADY applied it to the doc): grow the
         undo stack, clear the redo stack (a new action forks the timeline --
-        the Google-Docs rule), and queue it for the next flush(). No I/O."""
+        the Google-Docs rule), and queue it for the next flush(). No I/O.
+        `cost`: the bytes it holds, where it shares some with the op before
+        it (`op_bytes` for None)."""
         self.gen += 1
         self._move_on()
         self._undo.append(op)
-        self._cap_undo()
+        if self.max_cost:
+            self._costs.append(op_bytes(op) if cost is None else cost)
         if self._redo:
             self._redo = []
+            self._ahead = []
+        self._cap_undo()
         if self.persisted:
             self._pending.append(op)
             self._since_keyframe += 1
         return op
 
     def _cap_undo(self):
-        """Enforce the optional max_undo depth bound: drop the OLDEST undo op(s)
-        once the stack grows past it (the paint/map RAM ring, #90/#91). A no-op
-        when max_undo is None -- the default unbounded History."""
-        if self.max_undo:
-            while len(self._undo) > self.max_undo:
-                del self._undo[0]
+        """Enforce the optional bounds: drop the OLDEST undo op(s) past max_undo
+        of them (the paint/map RAM ring, #90/#91) or past max_cost bytes, never
+        the newest. A no-op with neither -- the default unbounded History."""
+        over = max(0, len(self._undo) - self.max_undo) if self.max_undo else 0
         if self.max_cost:
-            cost = self.codec.cost
-            left = self.max_cost
-            for i in range(len(self._undo) - 1, -1, -1):
-                left -= cost(self._undo[i])
-                if left < 0 and i < len(self._undo) - 1:
-                    del self._undo[:i + 1]
+            held = sum(self._costs) + sum(self._ahead)
+            for i in range(len(self._undo) - 1):
+                if i >= over and held <= self.max_cost:
                     break
+                held -= self._costs[i]
+                over = max(over, i + 1)
+            del self._costs[:over]
+        del self._undo[:over]
 
     # -- the saved steps (the journal's, moy_journal.py) ------------------------
 
@@ -386,8 +413,28 @@ class History(object):
         """Whether an undo or a redo left it at a saved step's place and
         nothing has touched it since: it is that step's to the edit, whatever
         its text says."""
-        return self._rev is not None and not self.between() \
-            and self._rev == self.codec.rev(self.doc)
+        return self._rev is not None and not self.between() and self._untouched()
+
+    def back(self):
+        """Whether it stands where undo and redo left it, edited no further:
+        a walk of the journal goes on from `at`, and what it holds needs no
+        save first."""
+        return (self.walked and not self._left and bool(self._marks)
+                and self._untouched())
+
+    def owed(self):
+        """The undone edits ahead of it, where the newest of them is in RAM
+        alone: a walk out of the History would lose it."""
+        top = self._pos + len(self._redo)
+        if (self._left or self._marks and self._marks[-1][0] >= top
+                or not self._untouched()):
+            return 0
+        return len(self._redo)
+
+    def _untouched(self):
+        """Nothing changed it past the History since the last undo or redo,
+        where its codec can tell."""
+        return self._rev is None or self._rev == self.codec.rev(self.doc)
 
     def _walked(self):
         self.walked = True
@@ -405,6 +452,10 @@ class History(object):
                 if k not in new:
                     new[k] = (ops[i], fn(ops[i]))
                 ops[i] = new[k][1]
+        if self.max_cost:
+            self._costs = [op_bytes(o) for o in self._undo]
+            self._ahead = [op_bytes(o) for o in self._redo]
+            self._cap_undo()
 
     def can_undo(self):
         return bool(self._undo)
@@ -430,6 +481,8 @@ class History(object):
                 self.codec.apply(self.doc, o)
         self._walked()
         self._redo.append(op)
+        if self.max_cost:
+            self._ahead.append(self._costs.pop())
         # Net-cancel an op that hasn't been persisted yet, so a record-then-undo
         # inside one commit window never ships the cancelled op. Ops recorded
         # BEFORE the last flush are out of _pending's scope -- the adapter's
@@ -451,6 +504,8 @@ class History(object):
         self.codec.apply(self.doc, op)
         self._walked()
         self._undo.append(op)
+        if self.max_cost:
+            self._costs.append(self._ahead.pop())
         self._cap_undo()
         if self.persisted:
             self._pending.append(op)
@@ -504,6 +559,8 @@ class History(object):
         self._move_on()
         self._undo = []
         self._redo = []
+        self._costs = []
+        self._ahead = []
         self._pending = []
         self._since_keyframe = 0
         if not self._invert:

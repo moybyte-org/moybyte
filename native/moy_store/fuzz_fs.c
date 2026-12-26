@@ -835,7 +835,7 @@ static void jr_before(void) {
 
 static void jr_walk(int redo) {
     moy_buf_t f;
-    int rc = redo ? moy_journal_redo(JCART, NULL, 0, &f) : moy_journal_undo(JCART, NULL, 0, &f);
+    int rc = moy_journal_walk(JCART, redo, NULL, 0, -1, &f);
     if (rc == 1) {
         moy_buf_free(&f);
         moy_journal_done(JCART);
@@ -1004,7 +1004,7 @@ static void sequence(void) {
             break;
         case 10: {
             moy_buf_t f;
-            if (moy_journal_undo("/carts/a.moy", NULL, 0, &f) == 1) {
+            if (moy_journal_walk("/carts/a.moy", MOY_JOURNAL_UNDO, NULL, 0, -1, &f) == 1) {
                 moy_buf_free(&f);
             }
             break;
@@ -1063,7 +1063,7 @@ static void verify(int had_v1) {
         CHECK(same(&b, v1, n1) || same(&b, v2, n2));
         moy_buf_free(&b);
         for (pass = 0; pass < 2; pass++) {
-            int rc = moy_journal_undo("/carts/a.moy", NULL, 0, &f);
+            int rc = moy_journal_walk("/carts/a.moy", MOY_JOURNAL_UNDO, NULL, 0, -1, &f);
             CHECK(rc == 0 || rc == 1);
             if (rc == 1) {
                 moy_buf_free(&f);
@@ -1071,7 +1071,7 @@ static void verify(int had_v1) {
             CHECK(moy_fs_read(FILE_A, NULL, &b) == 0);
             CHECK(same(&b, v1, n1) || same(&b, v2, n2));
             moy_buf_free(&b);
-            rc = moy_journal_redo("/carts/a.moy", NULL, 0, &f);
+            rc = moy_journal_walk("/carts/a.moy", MOY_JOURNAL_REDO, NULL, 0, -1, &f);
             CHECK(rc == 0 || rc == 1);
             if (rc == 1) {
                 moy_buf_free(&f);

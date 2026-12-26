@@ -191,18 +191,25 @@ def _moved(text):
     return None if text is None else json.loads(text)
 
 
-def journal_undo(cart_dir, files=None):
+def journal_undo(cart_dir, files=None, at=None):
     """The newest step that moved one of `files` (None: any file) taken back
     whole: {"files": those it moved, "gone": the recordings whose bytes are no
     longer kept, "note": the step's, "marked": whether `journal_done` is owed
     once the caller has made what follows}. None at the floor or over a
-    damaged snapshot."""
-    return _moved(_native.journal_undo(cart_dir, _files(files)))
+    damaged snapshot. `at`: from where that step left the files, which a
+    document undone in RAM stands at, whatever they hold."""
+    return _moved(_native.journal_walk(cart_dir, 0, _files(files), at))
 
 
-def journal_redo(cart_dir, files=None):
+def journal_redo(cart_dir, files=None, at=None):
     """The nearest step ahead that moves one of `files`, as `journal_undo`."""
-    return _moved(_native.journal_redo(cart_dir, _files(files)))
+    return _moved(_native.journal_walk(cart_dir, 1, _files(files), at))
+
+
+def journal_go(cart_dir, files, at):
+    """`files` as step `at` left them, as `journal_undo`; what lies ahead of
+    it stays."""
+    return _moved(_native.journal_walk(cart_dir, 2, _files(files), at))
 
 
 def journal_recover(cart_dir):

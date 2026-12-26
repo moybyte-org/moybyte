@@ -662,3 +662,23 @@ def test_thinning_never_parts_a_steps_files(tmp_path):
         pairs.append((a, b))
         assert (a is None) == (b is None) and (a or "a")[1:] == (b or "b")[1:]
     assert pairs[-1] == (None, None) and len(set(pairs)) > 12
+
+
+def test_a_walk_goes_from_the_step_the_document_was_undone_to(tmp_path):
+    """The files stand at the newest step; the document went back in RAM to an
+    earlier one, and nothing was saved: undo and redo go from there, and `go`
+    puts the files at it, each in one walk and with no entry of its own."""
+    from runtime import moy_journal as j
+    mc, path = _cart(tmp_path)
+    steps = [_save(path, {"m.txt": str(i), "n.txt": str(i)}) for i in range(5)]
+    n = len(mc.journal_list(path))
+    assert sorted(j.journal_undo(path, ("m.txt", "n.txt"), at=steps[3])["files"]) == ["m.txt", "n.txt"]
+    assert _reads(path, "m.txt", "n.txt") == ["2", "2"]
+    assert j.journal_redo(path, ("m.txt", "n.txt"), at=steps[0])["files"]
+    assert _reads(path, "m.txt", "n.txt") == ["1", "1"]
+    assert sorted(j.journal_go(path, ("m.txt", "n.txt"), steps[3])["files"]) == ["m.txt", "n.txt"]
+    assert _reads(path, "m.txt", "n.txt") == ["3", "3"]
+    # already there: it still says which files the document is to be read from
+    assert sorted(j.journal_go(path, ("m.txt", "n.txt"), steps[3])["files"]) == ["m.txt", "n.txt"]
+    assert j.journal_can_both(path) == (True, True) and len(mc.journal_list(path)) == n
+    assert j.journal_redo(path) and _reads(path, "m.txt", "n.txt") == ["4", "4"]

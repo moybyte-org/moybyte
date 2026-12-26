@@ -182,7 +182,6 @@ class _Step:
         if seq and not self.seq:
             self.seq = seq
         if hist is not None:
-            hist.flush()
             if self.seq:
                 hist.saved(self.seq)
             else:
@@ -331,6 +330,17 @@ class ProjectStore:
         cart's sprite file in C, and reads none, so its launch builds none."""
         self._sheet = None
         self._sheet_later = True
+
+    def take_sheet(self, sheet):
+        """`sheet`'s pixels in the open cart's sheet, which every editor and
+        the run hold."""
+        now = self._sheet
+        if now is None or (now.w, now.h) != (sheet.w, sheet.h):
+            self.sheet = sheet
+            return
+        now.pix[:] = sheet.pix
+        now.gen += 1
+        now.dirty = False
 
     def sheet_deferred(self):
         """Whether the sheet is deferred and still unread."""

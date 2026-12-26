@@ -958,8 +958,23 @@ static int unmark(jr_t *j) {
     return p == NULL ? MOY_ENOMEM : moy_fs_exists(p) ? moy_fs_remove(p) : 0;
 }
 
-static int walk(const char *cart, int redo, const char *const *files,
-                size_t nfiles, moy_buf_t *out) {
+// `files` standing at step `at` (-1: where they stand), the entry each cursor
+// stood at before in `was`.
+static void stand_all(jr_t *j, const char *const *files, size_t nfiles, int64_t at,
+                      move_t *was) {
+    const jent_t *prev, *next;
+    for (size_t i = 0; i < j->nc; i++) {
+        if (was != NULL) {
+            was[i].from = at_cursor(j, &j->c[i], &prev, &next);
+        }
+        if (at >= 0 && in_files(j->c[i].file, j->c[i].file_n, files, nfiles)) {
+            stand_at(j, &j->c[i], at);
+        }
+    }
+}
+
+int moy_journal_walk(const char *cart, int how, const char *const *files, size_t nfiles,
+                     int64_t at, moy_buf_t *out) {
     jr_t j;
     int rc = jr_open(&j, cart);
     if (rc == 0) {
@@ -968,12 +983,17 @@ static int walk(const char *cart, int redo, const char *const *files,
     if (rc == 0 && j.n) {
         rc = load_cursors(&j);
     }
-    int64_t step = rc == 0 && j.n ? walk_step(&j, redo, files, nfiles) : 0;
-    if (rc != 0 || step == 0) {
+    int redo = how == MOY_JOURNAL_REDO, go = how == MOY_JOURNAL_GO;
+    move_t *m = rc == 0 && j.nc ? moy_arena_alloc(&j.a, j.nc * sizeof(move_t)) : NULL;
+    if (m != NULL) {
+        memset(m, 0, j.nc * sizeof(move_t));
+        stand_all(&j, files, nfiles, at, m);
+    }
+    int64_t step = m != NULL && !go ? walk_step(&j, redo, files, nfiles) : 0;
+    if (rc != 0 || j.nc == 0 || (m != NULL && step == 0 && !go)) {
         moy_arena_free(&j.a);
         return rc ? -rc : 0;
     }
-    move_t *m = moy_arena_alloc(&j.a, j.nc * sizeof(move_t));
     size_t n = 0;
     const jent_t *note = NULL;
     int ok = 1, held = 0;
@@ -981,17 +1001,21 @@ static int walk(const char *cart, int redo, const char *const *files,
         moy_arena_free(&j.a);
         return -MOY_ENOMEM;
     }
-    memset(m, 0, j.nc * sizeof(move_t));
     // every snapshot read before any file moves: a damaged one refuses the step
     for (size_t i = 0; i < j.nc && ok && rc == 0; i++) {
         const jent_t *prev, *next;
-        const jent_t *to = step_target(&j, &j.c[i], redo, step);
+        const jent_t *was = m[i].from, *now = at_cursor(&j, &j.c[i], &prev, &next);
+        const jent_t *to = step ? step_target(&j, &j.c[i], redo, step) : NULL;
         if (to == NULL) {
-            continue;
+            if (now == NULL || (now == was && !(go && in_files(now->file, now->file_n,
+                                                               files, nfiles)))) {
+                continue;
+            }
+            to = now;
         }
         move_t *x = &m[n];
         x->c = &j.c[i];
-        x->from = at_cursor(&j, x->c, &prev, &next);
+        x->from = was;
         x->to = to;
         x->live = moy_arena_join(&j.a, cart, to->file);
         if (x->live == NULL) {
@@ -1011,7 +1035,7 @@ static int walk(const char *cart, int redo, const char *const *files,
         rc = put_mark(&j, NULL, n, m, -1, 0);
     }
     for (size_t i = 0; i < n && ok && rc == 0; i++) {
-        rc = put_move(&j, &m[i]);
+        rc = m[i].from == m[i].to ? 0 : put_move(&j, &m[i]);
         held |= m[i].from != NULL && m[i].from->kind == K_HELD;
     }
     if (ok && rc == 0) {
@@ -1035,27 +1059,13 @@ static int walk(const char *cart, int redo, const char *const *files,
     return rc ? -rc : ok;
 }
 
-int moy_journal_undo(const char *cart, const char *const *files, size_t nfiles,
-                     moy_buf_t *out) {
-    return walk(cart, 0, files, nfiles, out);
-}
-
-int moy_journal_redo(const char *cart, const char *const *files, size_t nfiles,
-                     moy_buf_t *out) {
-    return walk(cart, 1, files, nfiles, out);
-}
-
 int moy_journal_can(const char *cart, int redo, const char *const *files,
                     size_t nfiles, int64_t at) {
     jr_t j;
     int ok = 0;
     if (jr_open(&j, cart) == 0 && load_entries(&j) == 0 && j.n
         && load_cursors(&j) == 0) {
-        for (size_t i = 0; at >= 0 && i < j.nc; i++) {
-            if (in_files(j.c[i].file, j.c[i].file_n, files, nfiles)) {
-                stand_at(&j, &j.c[i], at);
-            }
-        }
+        stand_all(&j, files, nfiles, at, NULL);
         if (redo == 2) {
             ok = (walk_step(&j, 0, files, nfiles) ? 1 : 0)
                  | (walk_step(&j, 1, files, nfiles) ? 2 : 0);
