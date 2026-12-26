@@ -708,6 +708,18 @@ def test_an_edits_picture_is_whole_when_it_comes(small):
         assert got == screen() != was, "nothing of the edit came later"
 
 
+def test_a_level_played_again_is_nothing_to_undo(small):
+    ws, drv = small
+    j = ws.junior_layer.junior
+    _run(drv, 12)
+    j.play_level(0)
+    assert not j.can_undo()
+    drv.frame(DT)
+    assert not j.can_undo()
+    j.edit(R.add_rule, j._page(), "press:b")
+    assert j.can_undo()
+
+
 def test_a_strip_scrolled_away_takes_no_tap_over_the_bar(small):
     ws, drv = small
     L, j = _long(ws, drv)

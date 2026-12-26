@@ -1332,8 +1332,9 @@ class Junior:
         return True
 
     def can_undo(self, redo=False):
-        """Whether Undo (`redo`: Redo) has a step."""
-        if self._save_owed:
+        """Whether Undo (`redo`: Redo) has a step: an edit not saved yet is
+        one, a level played again (no note) is not."""
+        if self._save_owed and self._note is not None:
             return not redo
         return self.ws.history.journal_both(FILES)[redo]
 
