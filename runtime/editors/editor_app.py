@@ -609,7 +609,7 @@ class EditorApp:
         if back is not None and back != "menu":
             ws.wm.goto(back)
         else:
-            ws.wm.goto(ws.wm.root_kind())
+            ws.home.land()
 
     def _drop_theme(self):
         """Leave the theme mode where it is open: its text hard-committed, the

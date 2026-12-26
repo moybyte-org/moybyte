@@ -27,6 +27,7 @@ surfaces a route lands on, and the radio service the lease powers.
 
 from app_decls import APPS
 from chrome import DEFAULT_VARIANT, NAMES
+from console_home import Everyone, Kids
 from settings_model import SETTINGS_TOGGLES
 from moy_spine import (EDITOR, ROUTE_APP, ROUTE_EDITOR, ROUTE_WINDOW)
 from ui_draw import AppHost
@@ -233,9 +234,9 @@ class Spine:
         for key, _label, default, setter, _gate, _dev in SETTINGS_TOGGLES:
             getattr(ws.toggles, setter)(ws.system.get(key, default), persist=False)
         ws.pause_hint = bool(ws.system.get("pause_hint"))
-        # The kids desk's preset, and the home it lays out.
-        ws.kids_desk = bool(ws.system.get("kids_desk"))
-        if ws.kids_desk:
+        # Who it is for, and the home that lays out.
+        ws.who = Kids if ws.system.get("kids_desk") else Everyone
+        if ws.who.kids:
             ws.home.preset_moved()
         # The bar's clock reads the stored time zone (UTC with none).
         ws.toggles.set_time_zone(ws.system.get("tz"), persist=False)
@@ -414,7 +415,7 @@ class Spine:
         ws = self.ws
         back = ws.returns.take_back()
         ws.home.go_home()                     # the leaving surface's save + teardown
-        if back is not None and ws.wm.top_is("launcher"):
+        if back is not None and ws.home.shown():
             self._return_to_app(back)
 
     def note_app_caller(self):
@@ -442,7 +443,7 @@ class Spine:
         ws = self.ws
         if ws.wm.top_is(ws.SETTINGS):  # Stage 6d: ask the stack top
             ws.exit_settings()
-        elif not ws.wm.top_is("launcher"):
+        elif not ws.home.shown():
             self._go_home_or_back()
 
     def _init_apps(self):
@@ -713,8 +714,8 @@ class Spine:
             ws.run.project.cart = cart
         ws.search_typing = False     # #105: an app jump ends any in-progress search typing
         app.open()
-        if ws.kids_desk and app.id == "handbook":
-            app.start_here()             # a kid's Handbook opens on Start here
+        if app.id == ws.who.lesson:
+            app.start_here()
         ws.wm.activate(app.id)
         ws.ach.played(cart.get("path") or cart.get("title"))
         return True

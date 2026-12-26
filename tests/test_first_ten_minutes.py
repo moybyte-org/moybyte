@@ -563,7 +563,7 @@ def _first_ten_minutes(j):
     j.step("keep the full desk")
     j.tap(*j.setup("next", "Skip"))
     j.until(lambda: setup_ui.s.step == "make", "the Make step")
-    assert not ws.kids_desk
+    assert not ws.who.kids
     j.frame(2)
 
     j.step("make a game")
@@ -641,7 +641,7 @@ def _through_the_desk(j):
     if kids:
         j.step("a kids desk")
         j.tap(*j.setup("kids", "the Kids desk switch"))
-        j.until(lambda: ws.kids_desk, "the kids desk on")
+        j.until(lambda: ws.who.kids, "the kids desk on")
         j.frame(2)
         j.tap(*j.setup("next", "Next"))
     else:
@@ -841,7 +841,7 @@ def _handheld(j):
     j.walk(sub.focused, "next", down, "Skip")
     press()
     j.until(lambda: setup_ui.s.step == "make", "the Make step")
-    assert not ws.kids_desk
+    assert not ws.who.kids
 
     j.step("play moy's jump")
     j.walk(sub.focused, "play", up, "Play Moy's Jump")

@@ -3533,6 +3533,24 @@ static void tabs_in(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, co
 }
 
 // A flow page's tabs: a band cut from the page's top.
+static int placed_shown(uit_t *e, int k, int model, int row);
+// Whether the first node shown from `g` on takes the rest of a flowing page: one with no height of
+// its own (a table, a canvas with no h=) or a cards list. A row, a list's rows among them, does not.
+static int takes_rest(uit_t *e, int g)
+{
+    for (; g != (int)UIT_NONE; g = NODE(g)->next) {
+        int kind = NODE(g)->kind;
+        if (kind == UIT_POPOVER || kind == UIT_DIALOG || !placed_shown(e, g, -1, -1))
+            continue;
+        if (kind == UIT_SWITCH) {
+            int cs = uit_case_of(e, g);
+            return cs >= 0 && takes_rest(e, NODE(cs)->kid);
+        }
+        return kind == UIT_CARDS || (kind != UIT_ROWS && fixed_h(e, g) < 0);
+    }
+    return 0;
+}
+
 static UIT_OWN_FRAME void draw_tabs(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k)
 {
     int desk = (e->flags & UIT_F_DESK) != 0, mn;
@@ -3545,9 +3563,10 @@ static UIT_OWN_FRAME void draw_tabs(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink
         moy_ui_inset32(band, 2 * pad, pad, band);
     tabs_in(e, c, s, k, band);
     moy_ui_api_space(c, bh + 2 * pad);  // a flowing page's rows start under them
-    // what follows them takes the rest, over a flowing page's hints band
+    // a node after them that fills takes the rest, over a flowing page's hints band
     int32_t h = e->rect[3] > e->band_h ? e->rect[3] - e->band_h : 0;
-    moy_ui_api_at(c, e->rect[0], e->rect[1], e->rect[2], h);
+    if (takes_rest(e, NODE(k)->next))
+        moy_ui_api_at(c, e->rect[0], e->rect[1], e->rect[2], h);
 }
 
 static int32_t row_unit(const uit_t *e);

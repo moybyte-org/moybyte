@@ -609,11 +609,11 @@ def test_a_pass_puts_back_a_fixture_a_removal_took(tmp_path):
 
 
 def test_the_shelf_deletes_an_optional_built_in_only_where_its_release_brings_it_back():
-    from runtime import cart_manager
+    from runtime import cart_manager, console_home
 
     class WS:
         cart_own = None
-        kids_desk = False
+        who = console_home.Everyone
 
     m = cart_manager.CartManager.__new__(cart_manager.CartManager)
     m.ws = WS()

@@ -2608,7 +2608,7 @@ smart enough to enter a menu and turn it off deserves the real os". Off, About
 ends in a Kids desk row that turns it on. It is every board's.
 
 - **Fewer apps.** The home's Apps tab and the desk's column show Paint, Music,
-  My Art and the Handbook (`console_home.KIDS_APPS`; My Art is the console's
+  My Art and the Handbook (`console_home.Kids`; My Art is the console's
   pictures, the spec's "Photos"; the Handbook opens there on Start here, owner
   2026-12-12), and no unclaimed app carts; Games and Mine are as they
   are. **Make is on every board**: the desk's column keeps it and the home its

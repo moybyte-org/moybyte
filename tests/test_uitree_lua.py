@@ -486,6 +486,89 @@ def test_tabs_cards_and_a_rows_group_draw_and_a_filter_is_refused_on_the_c_engin
     assert err and "error[E00] main.lua:8:" in err and "filter" in err, err
 
 
+# A page under tabs, by what stands first under them, and where its red bar
+# (`BAR`, 20 tall) lies: first there by itself, else under one row of the page.
+BAR = 'ui.canvas("bar", { h = 20, draw = function(x, y, w, h) rect(x, y, w, h, 8) end })'
+UNDER_TABS = {
+    "nothing": "",
+    "label": 'ui.label("Words")',
+    "info": 'ui.info("Battery", { value = "80%" })',
+    "button": 'ui.button("go")',
+    "canvas": 'ui.canvas("top", { h = 20, draw = function(x, y, w, h) rect(x, y, w, h, 11) end })',
+    "rows": 'ui.rows("one", { cur = "cur" }, function() ui.link("pick", { label = "{.name}" }) end)',
+    "a case": 'ui.switch("tab", { a = function() ui.rows("one", { cur = "cur" }, function() '
+              'ui.link("pick", { label = "{.name}" }) end) end, b = function() ui.label("B") end })',
+}
+
+
+@pytest.mark.parametrize("size", ["320", "1024"])
+def test_what_stands_under_the_tabs_is_a_row_of_the_page(tmp_path, size):
+    """The first node under a page's tabs stands on its own row, right under
+    them, the next one under it: a list's first row over its second, alone or
+    in a switch's case. Only what has no height of its own takes the rest.
+
+    Where tabs hand the rest to whatever comes next, both checks at the end
+    fail: the bar by itself fills the page (`tall` has two heights), and the
+    bar after any other node lies on it, no lower than alone (`tops`)."""
+    from runtime import host_app
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    for i, first in enumerate(UNDER_TABS.values()):
+        _cart(carts, "Under %d" % i, """ui.app("Under", { icon = "calc" })
+local s = ui.state { tab = ui.enum("a", "b", { init = "a" }), cur = ui.row_of("one"),
+  one = ui.model { key = "id", id = "", name = "" } }
+ui.labels("TABS", { a = "A", b = "B" })
+ui.action("go", "Go", function() end)
+ui.action("pick", "Pick", function(row) end, { takes = "row" })
+ui.hook("opened", function() s.one:set({ { id = "r", name = "Row" } }) end)
+ui.page("p", function()
+  ui.tabs("tab", { labels = "TABS" })
+  %s
+  %s
+end)
+""" % (first, BAR))
+    ws, drv, frame, open_cart = _console(carts, size)
+    tops, tall = {}, set()
+    for i, name in enumerate(UNDER_TABS):
+        open_cart(ws, "Under %d" % i)
+        for _ in range(4):
+            frame()
+        assert ws.run.player.cart_error is None, (name, ws.run.player.cart_error)
+        w, h = ws.sys_canvas.w, ws.sys_canvas.h
+        rgb, x = bytes(drv.rgb888()), w // 2
+        red = [y for y in range(h) if rgb[(y * w + x) * 3:][:3] == b"\xff\x00\x4d"]
+        assert red and len(red) == red[-1] - red[0] + 1, (name, red)
+        tops[name] = red[0]
+        tall.add(len(red))
+        ws.spine.exit_to_caller()
+    alone = tops.pop("nothing")
+    assert len(tall) == 1 and alone < h // 3, (alone, tall)
+    assert all(16 <= top - alone <= 28 for top in tops.values()), (alone, tops)
+
+
+def test_a_lua_ui_app_opens_after_the_mark(tmp_path):
+    """An app of the tree on the boards' model: what its first run makes and
+    keeps (the run's ui context) is a listed late site (moy_kmem_late.h),
+    which stops the process otherwise."""
+    import test_frame_alloc
+    import uitree_lua_freeze as freeze
+
+    def stage(dest):
+        freeze.main(["freeze", str(dest / "stage")])
+        shutil.copytree(os.path.join(FIX, "counter.moy"), str(dest / "carts" / "counter.moy"))
+    got, _out = test_frame_alloc._run(tmp_path, "ui_app", """
+def ui_app(loop):
+    ws = loop.ws
+    for _ in range(40):
+        loop.step()
+    ws.open([c for c in ws.carts.all if c["path"].endswith("counter.moy")][0])
+    for _ in range(20):
+        loop.step()
+    print("RESULT " + json.dumps({"screen": ws.screen, "error": ws.cart_error}))
+""", stage=stage)
+    assert got == {"screen": "desktop", "error": None}
+
+
 def test_a_canvas_draws_with_the_carts_verbs_inside_the_frame(tmp_path):
     """A canvas's draw runs inside the C engine's frame at the canvas's rect
     and draws with the cart's own verbs; a draw that writes state stops the

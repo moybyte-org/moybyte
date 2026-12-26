@@ -437,7 +437,7 @@ from chrome import (_ticks_ms, _ticks_us, _ticks_diff, _err_text, NAMES, THEME_V
 # the input policy (`input_policy`). The state they touch is created on the
 # class below; the frame loop reaches each service directly.
 from console_input import InputRouter
-from console_home import Home
+from console_home import Everyone, Home, place_of
 from console_text import Text
 from console_osk import Osk
 from touch_pad import TouchPad
@@ -673,7 +673,7 @@ class Workstation:
         self.perf = PerfMeters(self)
         self.toggles = SettingsToggles(self)
         self.pause_hint = False         # the pause key is still to be named (`Notices.tell_pause`)
-        self.kids_desk = False          # the kids desk's preset (`toggles.set_kids_desk`)
+        self.who = Everyone             # who it is for (`toggles.set_kids_desk`)
         self.saves = Saves(self)
         self.notices = Notices(self)
         self.osk = Osk(self)
@@ -3318,7 +3318,7 @@ class Workstation:
         wm = self.wm
         back = None
         projects = wm.desk_open() and getattr(wm, "focus_key", None) == "projects"
-        if wm.has_desk and wm.mode == "console" and self.screen == "launcher":
+        if wm.has_desk and wm.mode == "console" and self.home.shown():
             sel = self.launcher.selected()
             back = (self.launcher.tab, sel.get("path") if sel else None)
             self.home.open_desk()
@@ -3368,10 +3368,7 @@ class Workstation:
         self.home.open_library()
         self.home.set_home_tab(tab)
         lw = self.launcher
-        for j in range(len(lw.items)):
-            if path and lw.items[j].get("path") == path:
-                lw.sel = j
-                break
+        lw.sel = place_of(lw.items, path, lw.sel)
 
     # The four builders moved VERBATIM onto Project (Stage 1, project.py); these stay
     # as one-line forwards so ws.build_sheet(cart)/... keep working (the wallpaper
@@ -3419,7 +3416,7 @@ class Workstation:
         cv = self.sys_canvas
         lay = self.layout
         desk = self.metric_class == _layout_base.DESK
-        cart = self.launcher.selected() if self.screen == "launcher" else None
+        cart = self.launcher.selected() if self.home.shown() else None
         title = str((cart or {}).get("title") or "").strip()
         label = ("Opening %s\u2026" % title) if title else "Opening\u2026"
         kind = _LOADING_ICON.get((cart or {}).get("type"), "play")
@@ -3429,7 +3426,7 @@ class Workstation:
             rect = (bx, by + (bh - h) // 2, bw, h)
         else:
             r = None
-            if self.screen == "launcher":
+            if self.home.shown():
                 grid = self.launcher_layer.grid
                 r = grid.tile_rect(getattr(grid, "sel", 0))
             cy = r[1] + r[3] // 2 if r is not None else lay.cy + lay.ch // 2

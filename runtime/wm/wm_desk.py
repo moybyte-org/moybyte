@@ -482,11 +482,11 @@ class _BackdropLayer(Layer):
         carts = ws.carts
         at = self._cat_at
         n = len(getattr(ws, "app_layers", ()))
-        if at[0] != carts.gen or at[1] != carts.titled or at[2] != n or at[3] != ws.kids_desk:
+        if at[0] != carts.gen or at[1] != carts.titled or at[2] != n or at[3] is not ws.who:
             at[0] = carts.gen
             at[1] = carts.titled
             at[2] = n
-            at[3] = ws.kids_desk
+            at[3] = ws.who
             cat = self._catalog = self._icon_catalog()
             self._cat_sig = tuple((key, label, c.get("path") if c else None)
                                   for key, label, c in cat)
@@ -554,8 +554,6 @@ class _BackdropLayer(Layer):
             if not getattr(app, "DESK_TILE", True):
                 continue
             out.append((app.id, str(ws.spine.app_title(app.id) or app.id.upper()), cart))
-        if ws.kids_desk:
-            return out
         for c in ws.home.unclaimed_apps(carts):
             cid = str(c.get("id") or c.get("title") or "")
             tail = cid.rsplit(".", 1)[-1]
