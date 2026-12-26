@@ -61,7 +61,7 @@ class KState(ctypes.Structure):
                 ("reason", u8), ("test", u8), ("open_app", ctypes.c_char * 24),
                 ("open_wallpaper", ctypes.c_char * 24), ("open_game", ctypes.c_char * 24),
                 ("open_game_pid", u32), ("crashes", u8), ("crash_limit", u8), ("opened", u8),
-                ("backdrop", ctypes.c_char * 24)]
+                ("backdrop", ctypes.c_char * 24), ("build", u32)]
 
 
 class Decision(ctypes.Structure):
@@ -149,7 +149,7 @@ def _record(**kw):
 # ---- the record -----------------------------------------------------------------
 
 def test_the_record_is_128_bytes_and_its_crc_is_zlibs(lib):
-    assert ctypes.sizeof(Rec) == 128 and ctypes.sizeof(KState) == 116
+    assert ctypes.sizeof(Rec) == 128 and ctypes.sizeof(KState) == 120
     r = _record()
     lib.moy_crash_seal(ctypes.byref(r))
     assert (r.magic, r.version, r.size) == (0x4D4F5943, 2, 128)
@@ -259,6 +259,24 @@ def test_what_the_boot_started_counts_whatever_it_was_and_an_updates_crash_does_
     r.alone, r.build, r.role = 1, 9, ROLE_SERVICE
     lib.moy_kstate_intake(ctypes.byref(st), ctypes.byref(r), 7)
     assert r.alone == 0, "the shell's own count reads the same"
+
+
+def test_another_images_failed_starts_and_crashes_are_not_this_ones(lib):
+    """An image put back after one that crashed at every start opens its desk:
+    the recovery screen would wait for somebody who is not there."""
+    st = _state(lib)
+    lib.moy_kstate_build(ctypes.byref(st), 9)
+    st.crashes, st.unproven, st.next = 3, 4, BOOT_RECOVERY
+    lib.moy_kstate_open(ctypes.byref(st))
+    lib.moy_kstate_build(ctypes.byref(st), 9)
+    assert st.crashes == 3 and st.next == BOOT_RECOVERY, "its own start again counts on"
+    lib.moy_kstate_open(ctypes.byref(st))
+    lib.moy_kstate_build(ctypes.byref(st), 7)
+    r = Rec()                                       # the bad image's last one, still in RTC memory
+    r.build, r.kind = 9, CRASH_FAULT
+    lib.moy_kstate_intake(ctypes.byref(st), ctypes.byref(r), 7)
+    assert (st.crashes, st.unproven) == (0, 0)
+    assert _decide(lib, st) == (BOOT_START, 0, 0)
 
 
 def test_a_crash_names_the_process_it_was_in_else_the_backdrop_of_a_boot_left_alone(lib):

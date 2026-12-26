@@ -165,6 +165,7 @@ typedef struct {
     uint8_t crash_limit;             // the count that opens the recovery console, 0 never
     uint8_t opened;                  // somebody opened a cart or an app this boot
     char backdrop[MOY_CRASH_ID_LEN]; // the wallpaper cart the desk runs, "" for none
+    uint32_t build;                  // the image whose starts and crashes are counted
 } moy_kstate_t;
 
 typedef struct {
@@ -185,6 +186,11 @@ const char *moy_crash_role_name(int role);
 // A state that is not valid (power-on, brownout) starts over at boot 1.
 void moy_kstate_open(moy_kstate_t *st);
 
+// The image that boots, `build`: another one's failed starts, crashes and the
+// screen it armed are not this one's. An image put back after a bad one
+// starts as if nothing had happened, with nobody there to press Retry.
+void moy_kstate_build(moy_kstate_t *st, uint32_t build);
+
 // This boot's decision, from what the last boots left; consumes the
 // one-shots and counts the start it decides on.
 moy_boot_decision_t moy_boot_decide(moy_kstate_t *st);
@@ -196,8 +202,8 @@ bool moy_boot_plain(const moy_kstate_t *st, uint8_t action);
 
 // This boot's intake into the crash count: `rec` the record it took, NULL
 // for a clean boot, `build` this image's. A record another image made (an
-// update's first boot that crashed and was rolled back) is not `alone`: what
-// it names is not to blame for that image.
+// update's first boot that crashed and was rolled back) counts nothing and is
+// not `alone`: what it names is not to blame for that image.
 void moy_kstate_intake(moy_kstate_t *st, moy_crash_rec_t *rec, uint32_t build);
 
 // What the crash of `r` was in, past the OPEN id it has: process `pid`
