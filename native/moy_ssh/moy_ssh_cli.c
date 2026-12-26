@@ -372,7 +372,7 @@ static void hosts_here(void *arg) {
         }
         t = nl != NULL ? nl + 1 : end;
     }
-    if (h->found == 0) {
+    if (h->found == 0 && (r == 0 || r == ENOENT)) {     // else hosts nobody could read
         size_t add = hn + pn + strlen(h->fp) + 3;
         size_t have = r == 0 ? b.n : 0;
         char *all = moy_ssh_calloc(1, have + add + 1);

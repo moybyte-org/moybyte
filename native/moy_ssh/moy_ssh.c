@@ -476,7 +476,12 @@ static int setup(const char *system_dir) {
     enum signkey_type type = DROPBEAR_SIGNKEY_ED25519;
     moy_buf_t key = {0};
     buffer *b;
-    if (sys_read("ssh_host_key", &key) == 0) {
+    int kr = sys_read("ssh_host_key", &key);
+    if (kr != 0 && kr != ENOENT) {          // it is there: a new one would replace it
+        printf("SSH the host key was not read: %d\n", kr);
+        return -1;
+    }
+    if (kr == 0) {
         b = buf_new(key.n);
         buf_putbytes(b, (const unsigned char *)key.p, key.n);
         buf_setpos(b, 0);

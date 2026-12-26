@@ -66,6 +66,7 @@ _SIGS = (
     ("moy_fs_write", [_P, _P, _S], c.c_int),
     ("moy_fs_write_bytes", [_P, _P, _S], c.c_int),
     ("moy_fs_read", [_P, _P, _PB], c.c_int),
+    ("moy_fs_read_strict", [_P, _PB], c.c_int),
     ("moy_fs_read_file", [_P, _S, _PB], c.c_int),
     ("moy_fs_read_stamped", [_P, _PB], c.c_int),
     ("moy_fs_bak_stamp", [_P, _PU32, _PU32], c.c_int),
@@ -462,6 +463,11 @@ def binding():
     def read_recover(path, at=None):
         lib, buf = _lib(), _Buf()
         _ok(lib.moy_fs_read(_path(path), None, c.byref(buf)))
+        return _take(lib, buf)
+
+    def read_strict(path):
+        lib, buf = _lib(), _Buf()
+        _ok(lib.moy_fs_read_strict(_path(path), c.byref(buf)))
         return _take(lib, buf)
 
     def read(path):

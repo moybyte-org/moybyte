@@ -540,6 +540,21 @@ static mp_obj_t mod_read_recover(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_read_recover_obj, 1, 2, mod_read_recover);
 
+// read_strict(path): read_recover for a caller that writes the text back.
+static mp_obj_t mod_read_strict(mp_obj_t path) {
+    const char *p = path_arg(path);
+    moy_buf_t b = { NULL, 0 };
+    int rc = 0;
+    GUARD_BEGIN
+    rc = moy_fs_read_strict(p, &b);
+    GUARD_END
+    if (rc) {
+        raise_rc(rc);
+    }
+    return take(&b, 1);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_read_strict_obj, mod_read_strict);
+
 static mp_obj_t mod_read(mp_obj_t path) {
     const char *p = path_arg(path);
     moy_buf_t b = { NULL, 0 };
@@ -2240,6 +2255,7 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_write), MP_ROM_PTR(&mod_write_obj) },
     { MP_ROM_QSTR(MP_QSTR_write_bytes), MP_ROM_PTR(&mod_write_bytes_obj) },
     { MP_ROM_QSTR(MP_QSTR_read_recover), MP_ROM_PTR(&mod_read_recover_obj) },
+    { MP_ROM_QSTR(MP_QSTR_read_strict), MP_ROM_PTR(&mod_read_strict_obj) },
     { MP_ROM_QSTR(MP_QSTR_read), MP_ROM_PTR(&mod_read_obj) },
     { MP_ROM_QSTR(MP_QSTR_read_bytes), MP_ROM_PTR(&mod_read_bytes_obj) },
     { MP_ROM_QSTR(MP_QSTR_read_stamped), MP_ROM_PTR(&mod_read_stamped_obj) },

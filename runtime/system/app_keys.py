@@ -29,7 +29,7 @@ Each function is one store op; the caller runs it inside the store's gate
 import os
 
 from cart_files import key as _file_key
-from moy_docs import system_store_path as _settings_path
+from moy_docs import missing, system_store_path as _settings_path
 
 DIR = "keys"
 NAME_MAX = 32
@@ -79,11 +79,16 @@ def _crypto():
     return moy_app
 
 
-def _secret(path):
+def _secret(path, strict=False):
+    """The 32 bytes at `path`, None where there are none; with `strict` a
+    file that is there and will not read raises, as a new key in its place
+    would lose it."""
     try:
         with open(path, "rb") as f:
             got = f.read(SECRET + 1)
-    except OSError:
+    except OSError as exc:
+        if strict and not missing(exc):
+            raise
         return None
     return got if len(got) == SECRET else None
 
@@ -100,9 +105,10 @@ def make(root, app, name):
     kept where there is none."""
     path = _path(root, app, name)
     c = _crypto()
-    secret = _secret(path)
+    secret = _secret(path, True)
     if secret is None:
-        secret = c.random(SECRET)
+        # a cut between the remove and the rename below leaves the part alone
+        secret = _secret(path + PART, True) or c.random(SECRET)
         at = folder(root)
         _mkdir(at.rsplit("/", 1)[0])
         _mkdir(at)

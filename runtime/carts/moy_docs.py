@@ -16,7 +16,7 @@ MicroPython-safe (json + os only).
 import json
 
 from moy_store_base import CARTS_DIR, _sibling_path, ensure_dirs
-from moy_fs import (_exists, _mkdir, _read, _read_bak, _read_recover, _remove, _write,
+from moy_fs import (_exists, _mkdir, _read, _read_bak, _read_strict, _remove, _write,
                     _save_busy, _save_failed, _save_file, _save_wait, _write_atomic, _write_atomic_steps)
 
 
@@ -186,7 +186,7 @@ def forget_wifi(ssid, root=CARTS_DIR):
 # FORMAT_STEPS, and no legacy reader stands beside it (CLAUDE.md, the one
 # door). A console with only that file starts on the defaults and writes this
 # one. Written atomically and read
-# through `_read_recover`, so an interrupted publish heals from its backup like
+# through `_read_strict`, so an interrupted publish heals from its backup like
 # every store write.
 
 SYSTEM_DIR = "system"
@@ -228,14 +228,52 @@ def settings_text(settings):
     return rows.file()
 
 
-def load_system(root=CARTS_DIR):
-    """The settings rows, {key: value}; {} when the file was never written (a
-    corrupt store must never crash boot)."""
+# THE ROWS FILES THAT WOULD NOT READ (the settings, an app's prefs), by path.
+# Their rows start empty, so boot goes on, and a save is no longer the whole
+# file: `_whole` reads the file again and lays the saved rows over its own, or
+# lets the read's error out as the save's, which leaves the rows to be saved
+# later. A file stays here until a load has it.
+_UNREAD = set()
+
+
+def _load_rows(path):
+    """A rows file's text; None where it was never written or will not read."""
     try:
-        text = _read_recover(system_store_path(root))
-    except OSError:
-        return {}
-    return parse_settings(text)
+        text = _read_strict(path)
+    except OSError as exc:
+        if missing(exc):
+            _UNREAD.discard(path)
+        else:
+            _UNREAD.add(path)
+            print("Moybyte: %s would not read: %s" % (path, exc))
+        return None
+    _UNREAD.discard(path)
+    return text
+
+
+def _whole(path, text):
+    """What a save of `text` writes at `path`."""
+    if path not in _UNREAD:
+        return text
+    try:
+        kept = _read_strict(path)
+    except OSError as exc:
+        if missing(exc):
+            return text
+        raise
+    rows, over = _rows(), _rows()
+    rows.load_file(kept)
+    over.load_file(text if isinstance(text, str) else str(bytes(text), "utf-8"))
+    for key in over.keys():
+        rows.set(key, over.get(key), False)
+    return rows.file()
+
+
+def load_system(root=CARTS_DIR):
+    """The settings rows, {key: value}; {} when the file was never written or
+    will not read (a corrupt store must never crash boot)."""
+    text = _load_rows(system_store_path(root))
+    return {} if text is None else parse_settings(text)
 
 
 def save_system(settings, root=CARTS_DIR):
@@ -249,7 +287,8 @@ def save_system_file(text, root=CARTS_DIR):
     copies the file into the Python heap). Ensures `system/` exists."""
     ensure_dirs(root)
     _mkdir(_sibling_path(root, SYSTEM_DIR))
-    _write_atomic(system_store_path(root), text)
+    path = system_store_path(root)
+    _write_atomic(path, _whole(path, text))
 
 
 def save_system_behind(text, root=CARTS_DIR):
@@ -258,7 +297,8 @@ def save_system_behind(text, root=CARTS_DIR):
     the card, so the caller never waits for it; else written now."""
     ensure_dirs(root)
     _mkdir(_sibling_path(root, SYSTEM_DIR))
-    _save_file(system_store_path(root), text)
+    path = system_store_path(root)
+    _save_file(path, _whole(path, text))
 
 
 def system_saved(root=CARTS_DIR, wait=False):
@@ -303,9 +343,8 @@ def load_prefs(root=CARTS_DIR):
         ns = cart_files.path_of(name) if is_dir else None
         if ns is None:
             continue
-        try:
-            text = _read_recover(base + "/" + name + "/" + PREFS_NAME)
-        except OSError:
+        text = _load_rows(base + "/" + name + "/" + PREFS_NAME)
+        if text is None:
             continue
         try:
             out.append((ns.decode(), text))
@@ -320,6 +359,7 @@ def save_prefs_file(ns, text, root=CARTS_DIR):
     text removes the file."""
     import cart_files
     path = prefs_path(ns, root)
+    text = _whole(path, text)
     if not len(text):
         if _exists(path):
             _remove(path)
@@ -338,7 +378,7 @@ def mark_setup(root=CARTS_DIR):
     left as it is: the console then opens on its desk or home."""
     try:
         settings = load_system(root)
-        if "setup" not in settings:
+        if "setup" not in settings and system_store_path(root) not in _UNREAD:
             settings["setup"] = "due"
             save_system(settings, root)
     except OSError:
@@ -353,4 +393,5 @@ def save_system_steps(text, root=CARTS_DIR):
     second only where the rows have not changed, so the text is the same)."""
     ensure_dirs(root)
     _mkdir(_sibling_path(root, SYSTEM_DIR))
-    yield from _write_atomic_steps(system_store_path(root), text)
+    path = system_store_path(root)
+    yield from _write_atomic_steps(path, lambda: _whole(path, text()))
