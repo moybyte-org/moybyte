@@ -1865,6 +1865,27 @@ def test_lua_spr_array_shape_and_clamps():
     assert q[0] == 4                     # drained back to the empty header
 
 
+def test_a_layers_queue_holds_its_tiles_and_draws_as_many_as_come():
+    """A layer's sprite queue is as long as the tiles it has room for, 8 to
+    512; one that overflows draws what a longer one does."""
+    m, _, _ = _both()
+    _, sheet = _batch_sheets(m)
+    cv = m.DeviceCanvas(_FakeComp(W, H))
+    assert len(cv._batch_arr) == 4 + 4 * 512
+    for w, h, quads in ((8, 8, 8), (40, 40, 25), (320, 62, 310), (640, 480, 512)):
+        assert len(cv.new_layer(w, h)._batch_arr) == 4 + 4 * quads
+    small, long = cv.new_layer(40, 40), cv.new_layer(40, 40)
+    long._batch_arr = m.array("h", bytearray(2 * (4 + 4 * 512)))
+    long._batch_arr[0] = 4
+    for lay in (small, long):
+        lay.batch_reset()
+        for i in range(100):
+            lay.spr_tile(sheet, i % 3 + 1, i * 7 % 40, i * 3 % 40)
+        lay.flush_batch()
+    assert (small._batch_flushes, long._batch_flushes) == (4, 1)
+    assert bytes(small._buf) == bytes(long._buf) != bytes(len(small._buf))
+
+
 def test_lua_spr_run_breaks_and_cross_writer_interleave():
     # Coalescing counters: one contiguous Lua run is ONE flush; state changes
     # break; a FULL queue (512 quads) breaks mid-run; and interleaving with the

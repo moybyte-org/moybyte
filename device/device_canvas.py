@@ -704,7 +704,7 @@ class DeviceCanvas:
         # a Python flush of a C-stamped run still knows the sheet.
         self._lua_batch_sheet = None
         self._lua_batch_token = -1
-        self._batch_arr = array("h", bytearray(2 * (4 + 4 * 512)))
+        self._batch_arr = array("h", bytearray(2 * (4 + 4 * getattr(compositor, "batch", 512))))
         self._batch_arr[0] = 4
         # Auto-batch profiling counters (#63, perf_capture): per frame, run count / total
         # sprites batched / largest run -- so a profile can PROVE N sprites coalesced into
@@ -2248,7 +2248,7 @@ class DeviceCanvas:
         if k == 4:
             self.begin_batch(sheet, colorkey, scale, 0)
         elif (sheet is not self._batch_sheet or a[3] != 0
-                or colorkey != a[1] or scale != a[2] or k + 4 > 2052):
+                or colorkey != a[1] or scale != a[2] or k + 4 > len(a)):
             self.begin_batch(sheet, colorkey, scale, 0)
             k = 4
         t = int(tile)
@@ -3222,6 +3222,10 @@ class _LayerComp:
     def __init__(self, w, h, gfx, owner=0, role=_ROLE_LAYER, order=-1):
         self._w = w
         self._h = h
+        # Its sprite queue holds the tiles it has room for: a picture is made
+        # each time it is drawn, and a whole canvas's 4 KB queue with it would
+        # find no unbroken piece of the gc heap.
+        self.batch = min(512, max(8, w * h // 64))
         b = (_REFUSED if order == -2
              else _glass_mod.buf(w * h * 2, role, owner) if order < 0
              else _glass_mod.cache(w * h * 2, order, role))
