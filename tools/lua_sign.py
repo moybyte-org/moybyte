@@ -12,18 +12,18 @@ into RAM as every script did.
 
 THE KEY is made once, the way the OTA key is (tools/ota_sign.py):
 
-    make lua-keygen                          # writes DEFAULT_KEY (0600)
+    make lua-keygen OUT=PATH                 # writes the key there (0600)
 
 Its public half is PUBLIC_KEY below, which every board image is built with
 (tools/board_config.py's lua_pub_define; $MOYBYTE_CODE_LUA_PUB overrides it,
 how a test image takes a test key). Its secret half never enters the repo:
-it is $MOYBYTE_LUA_SIGNING_KEY (the PEM or a path to it) or DEFAULT_KEY.
-The release signs the official carts' chunks with it, and a developer's
-build signs its seed carts with the same file where it is present
-(tools/web_pack.py's seed_files); with no key, nothing is signed and every
+it is used only where $MOYBYTE_LUA_SIGNING_KEY (the PEM or a path to it) or
+an argument names it. The release signs the official carts' chunks with it,
+and a build that names it its seed carts' (tools/web_pack.py's seed_files,
+tools/gen_device_carts.py's); with no key named, nothing is signed and every
 Lua script runs from RAM.
 
-    tools/lua_sign.py keygen [--out PATH]
+    tools/lua_sign.py keygen --out PATH
     tools/lua_sign.py sign CART_DIR...       # writes each x.luac beside x.lua
     tools/lua_sign.py pub                    # the key's public half, hex
 """
@@ -47,7 +47,7 @@ DUMP_C = os.path.join(ROOT, "tools", "lua_dump.c")
 CACHE = os.path.join(ROOT, ".build", "lua_dump")
 
 ENV_KEY = "MOYBYTE_LUA_SIGNING_KEY"     # PEM, or a path to one
-DEFAULT_KEY = os.path.expanduser("~/.moybyte-lua-signing-key.pem")   # where keygen writes
+NO_KEY = "no Lua signing key: name one in $%s (a PEM or its path)" % ENV_KEY
 # The release key's public half: what every board image verifies a chunk under.
 PUBLIC_KEY = "2ab9e6c36ec24cb41fd8ea87e41c9f6ad107d6de9861c393570228886cba5d3b"
 CHUNK = "c"                             # x.lua's signed chunk: x.luac
@@ -55,10 +55,10 @@ SIG_BYTES = 64
 
 
 def signing_key(source=None):
-    """The Lua signing key as PEM bytes: `source`, $MOYBYTE_LUA_SIGNING_KEY,
-    or the file `make lua-keygen` writes (tools/key_source.py); None when
-    there is none."""
-    return key_source.read(source, ENV_KEY, DEFAULT_KEY)
+    """The Lua signing key as PEM bytes, from `source` or
+    $MOYBYTE_LUA_SIGNING_KEY (tools/key_source.py); None when neither names
+    one."""
+    return key_source.read(source, ENV_KEY)
 
 
 def _private(key_pem):
@@ -168,11 +168,10 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     g = sub.add_parser("keygen", help="generate the Lua signing key (run this once)")
-    g.add_argument("--out", default=DEFAULT_KEY)
+    g.add_argument("--out", required=True, help="where the key is written")
     s = sub.add_parser("sign", help="write each script's signed chunk beside it")
     s.add_argument("carts", nargs="+")
-    s.add_argument("--key", help="PEM or a path to one (default: $%s, then %s)"
-                   % (ENV_KEY, DEFAULT_KEY))
+    s.add_argument("--key", help="PEM or a path to one (default: $%s)" % ENV_KEY)
     p = sub.add_parser("pub", help="the signing key's public half, hex")
     p.add_argument("--key")
     args = ap.parse_args(argv)
@@ -189,7 +188,7 @@ def main(argv=None):
         return 0
     key = signing_key(args.key)
     if key is None:
-        raise SystemExit("no Lua signing key: set $%s, pass --key, or make lua-keygen" % ENV_KEY)
+        raise SystemExit(NO_KEY + " or with --key")
     if args.cmd == "pub":
         print(public_hex(key))
         return 0

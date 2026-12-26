@@ -107,17 +107,17 @@ def test_a_dev_tree_with_local_changes_is_refused(repo):
         deploy_dev.check_dev_tree(str(repo["tree"]))
 
 
-def test_the_signing_key_must_be_named(tmp_path):
-    with pytest.raises(deploy_dev.Refused, match="not set") as exc:
-        deploy_dev.check_key({})
-    assert "MOYBYTE_OTA_SIGNING_KEY" in str(exc.value)
-    with pytest.raises(deploy_dev.Refused, match="names no file") as exc:
-        deploy_dev.check_key({deploy_dev.KEY_ENV: str(tmp_path / "none.pem")})
-    assert "MOYBYTE_OTA_SIGNING_KEY" in str(exc.value)
+def test_the_signing_keys_must_be_named(tmp_path):
     key = tmp_path / "k.pem"
     key.write_text("-")
-    deploy_dev.check_key({deploy_dev.KEY_ENV: str(key)})
-    deploy_dev.check_key({deploy_dev.KEY_ENV: "-----BEGIN PRIVATE KEY-----\n..."})
+    named = {deploy_dev.KEY_ENV: str(key),
+             deploy_dev.LUA_KEY_ENV: "-----BEGIN PRIVATE KEY-----\n..."}
+    deploy_dev.check_key(named)
+    for name in named:
+        with pytest.raises(deploy_dev.Refused, match=r"\$%s is not set" % name):
+            deploy_dev.check_key({k: v for k, v in named.items() if k != name})
+        with pytest.raises(deploy_dev.Refused, match=r"\$%s names no file" % name):
+            deploy_dev.check_key(dict(named, **{name: str(tmp_path / "none.pem")}))
 
 
 def _args(repo, tmp_path, **kw):
@@ -146,6 +146,7 @@ def test_a_refused_deploy_runs_nothing(repo, tmp_path, monkeypatch, capsys, spoi
     key = tmp_path / "k.pem"
     key.write_text("-")
     monkeypatch.setenv(deploy_dev.KEY_ENV, str(key))
+    monkeypatch.setenv(deploy_dev.LUA_KEY_ENV, str(key))
     kw = {}
     if spoil == "dirty":
         (repo["tree"] / "a.txt").write_text("changed\n")
@@ -227,6 +228,7 @@ def test_a_dry_run_without_from_moves_the_stable_checkout_then_builds(
     key = tmp_path / "k.pem"
     key.write_text("-")
     monkeypatch.setenv(deploy_dev.KEY_ENV, str(key))
+    monkeypatch.setenv(deploy_dev.LUA_KEY_ENV, str(key))
     tip = _master_moves(repo)
     argv = [a for a in _args(repo, tmp_path) if a not in ("--from", str(repo["tree"]))]
     assert deploy_dev.main(argv) == 0, capsys.readouterr().err

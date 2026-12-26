@@ -69,6 +69,7 @@ import venv_guard  # noqa: E402
 import worktree  # noqa: E402
 
 KEY_ENV = "MOYBYTE_OTA_SIGNING_KEY"
+LUA_KEY_ENV = "MOYBYTE_LUA_SIGNING_KEY"
 SITE_TOOLS = ("cf", "node", "npx", "google-chrome", "make")
 
 
@@ -163,13 +164,15 @@ def check_dev_tree(dev):
 
 
 def check_key(environ):
-    raw = environ.get(KEY_ENV, "")
-    if not raw:
-        raise Refused("$%s is not set: the manifests and the dev index are signed. "
-                      "Name the key in it (the release skill) and run again" % KEY_ENV)
-    if "-----BEGIN" not in raw and not os.path.isfile(os.path.expanduser(raw)):
-        raise Refused("$%s names no file (%s): the release skill says how it is named"
-                      % (KEY_ENV, raw))
+    for name, what in ((KEY_ENV, "the manifests and the dev index are"),
+                       (LUA_KEY_ENV, "the official Lua carts are")):
+        raw = environ.get(name, "")
+        if not raw:
+            raise Refused("$%s is not set: %s signed. Name the key in it (the release "
+                          "skill) and run again" % (name, what))
+        if "-----BEGIN" not in raw and not os.path.isfile(os.path.expanduser(raw)):
+            raise Refused("$%s names no file (%s): the release skill says how it is named"
+                          % (name, raw))
 
 
 def beta_commits(fetched):

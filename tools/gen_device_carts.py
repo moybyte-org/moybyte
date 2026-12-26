@@ -277,7 +277,8 @@ def app_decls(system_carts_dir=None):
 
 def lua_key():
     """The Lua signing key a build signs its seed's chunks with
-    (tools/lua_sign.py's signing_key), or None: none, or no `cryptography`."""
+    (tools/lua_sign.py's signing_key), or None: none named, or no
+    `cryptography`."""
     try:
         from tools import lua_sign
         return lua_sign.signing_key()
@@ -679,7 +680,11 @@ def main(argv):
     if len(argv) > 1:
         src = argv[1]
     if packed:
-        blobs = build_packed(src, only, lua_key())
+        key = lua_key()
+        if key is None:
+            sys.stderr.write("seed roster: $MOYBYTE_LUA_SIGNING_KEY names no key, so this image's "
+                             "Lua carts carry no signed chunk and run from RAM\n")
+        blobs = build_packed(src, only, key)
         text = render_packed_module(blobs)
         sys.stderr.write(
             "seed roster packed: %d carts, %d B compressed (%d KB), %d B plain\n"

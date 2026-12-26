@@ -8,17 +8,15 @@ key (tools/ota_sign.py, tools/wasm_module.py) and the Lua key
 import os
 
 
-def read(source=None, env=None, default=None):
-    """The private key as PEM bytes: `source`, else $`env`, else the file
-    `default` where it exists; None when none of them names one. `source`
-    and the variable may each be the PEM itself (bytes or text, how CI
+def read(source=None, env=None):
+    """The private key as PEM bytes: `source`, else $`env`; None when neither
+    names one. No file is looked for unasked (tests/test_key_named.py).
+    `source` and the variable may each be the PEM itself (bytes or text, how CI
     passes a secret) or a path to it. A path that does not read exits with
     the reason, which names the path and never the key."""
     raw = source or (os.environ.get(env) if env else None)
     if not raw:
-        if default is None or not os.path.isfile(default):
-            return None
-        raw = default
+        return None
     if isinstance(raw, bytes):
         return raw
     if "-----BEGIN" in raw:

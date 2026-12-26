@@ -627,7 +627,7 @@ ota-keygen:
 	$(PYTHON) -m pip install -q -e '.[release]'
 	$(PYTHON) tools/ota_sign.py keygen $(if $(OUT),--out $(OUT))
 
-# Generate the Lua signing key, ONCE (tools/lua_sign.py): the key a Lua cart's
+# Generate the Lua signing key, ONCE, into the file OUT names (tools/lua_sign.py): the key a Lua cart's
 # signed chunks run from the code area under. It prints the public half to set
 # as tools/lua_sign.py's PUBLIC_KEY, which every image is built with. The private
 # key never belongs in the repo; keep it beside the OTA key.

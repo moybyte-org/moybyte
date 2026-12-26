@@ -12,10 +12,12 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 CODE = (".py", ".sh", ".mk", ".toml", ".cmake", ".c", ".h", ".js", ".json", ".yml", ".yaml", "")
-KEY_FILE = re.compile(r"\.moybyte-(ota)-signing-key")
+KEY_FILE = re.compile(r"\.moybyte-\w+-signing-key")
 
 READERS = {
     "ota_sign": "from tools import ota_sign as m; got = m.read_key()",
+    "lua_sign": "from tools import lua_sign as m; got = m.signing_key()",
+    "gen_device_carts, lua": "from tools import gen_device_carts as m; got = m.lua_key()",
     "wasm_module": "from tools import wasm_module as m; got = m.signing_key()",
 }
 

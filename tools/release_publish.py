@@ -26,8 +26,7 @@ In order, stopping at the first failure:
     5. the publish, signed by $MOYBYTE_OTA_SIGNING_KEY (tools/ota_sign.py)
 
 The official Lua carts' chunks are signed by the Lua signing key
-(tools/lua_sign.py: $MOYBYTE_LUA_SIGNING_KEY, else the file `make lua-keygen`
-wrote) in each image's seed and in the index; a run without it is refused.
+(tools/lua_sign.py: $MOYBYTE_LUA_SIGNING_KEY names it) in each image's seed and in the index; a run without it is refused.
 
 A build needs a worktree (the board pass refuses a main checkout worktrees
 hang off). The channel's stamp is a build fact: a beta's version is its build's epoch, its
@@ -121,9 +120,8 @@ def main(argv=None):
                                      capture_output=True, text=True).stdout.strip()
     import lua_sign
     if lua_sign.signing_key() is None and not args.dry_run:
-        raise SystemExit("release_publish: no Lua signing key ($%s or %s): the official "
-                         "Lua carts would ship unsigned -- nothing built or published"
-                         % (lua_sign.ENV_KEY, lua_sign.DEFAULT_KEY))
+        raise SystemExit("release_publish: %s: the official Lua carts would ship "
+                         "unsigned -- nothing built or published" % lua_sign.NO_KEY)
     py = sys.executable
     boards = board_caps.board_dirs()
     env = dict(os.environ, MOYBYTE_OTA_CHANNEL=args.channel, MOYBYTE_REQUIRE_WEB_BUNDLE="1")

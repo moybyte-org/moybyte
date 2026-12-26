@@ -237,8 +237,8 @@ LUA_KEY = None
 
 
 def sign_lua():
-    """Sign the seed carts' Lua chunks from here on with the release's or the
-    developer's key (tools/lua_sign.py's signing_key), where there is one."""
+    """Sign the seed carts' Lua chunks from here on with the key the
+    environment names (tools/lua_sign.py's signing_key), where it does."""
     global LUA_KEY
     from tools import lua_sign
     LUA_KEY = lua_sign.signing_key()

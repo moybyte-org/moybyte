@@ -468,9 +468,10 @@ costs. A host has no area and runs no compiled Python cart.
   it, wherever a tool takes a seed cart's files with a key at hand
   (`tools/web_pack.py`'s `seed_files` under `sign_lua`: the release's
   index, a cable install's store) and in an image's packed seed (`tools/gen_device_carts.py`,
-  its `chunks`, which `moy_seed.c` writes beside the scripts). A developer's
-  build signs with the developer's key file where it has one, as compiled
-  modules are signed with the OTA key's; with none, nothing is signed.
+  its `chunks`, which `moy_seed.c` writes beside the scripts). A build signs
+  with the key `$MOYBYTE_LUA_SIGNING_KEY` names; where it names none,
+  nothing is signed, the build says so, and the image's Lua carts run from
+  RAM.
 
   **The door into a run.** `moycore.load` takes, in place of a chunk's text,
   an installed Lua extent's offset (`modmoycore.c`'s `run_chunk`): it is

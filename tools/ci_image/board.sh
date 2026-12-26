@@ -42,9 +42,8 @@
 # log (tools/timings.py), the browser console packs a build stores and the
 # configure lock, which a native build takes too; ~/.cache/moybyte-image, the
 # image ledger's records (tools/image_ledger.py), is too. The Lua signing key the seed
-# carts are signed with is passed in as the host has it, read-only
-# ($MOYBYTE_LUA_SIGNING_KEY, else ~/.moybyte-lua-signing-key.pem); nothing
-# else of $HOME is.
+# carts are signed with is passed in where $MOYBYTE_LUA_SIGNING_KEY names one,
+# read-only; nothing else of $HOME is.
 #
 # The environment a build reads crosses by name: MOYBYTE_*, MPY_TAG, CI and
 # SOURCE_DATE_EPOCH. Everything else is the image's.
@@ -162,9 +161,6 @@ for name in $(compgen -e); do
     MOYBYTE_*|MPY_TAG|CI|SOURCE_DATE_EPOCH) envs+=(-e "${name}") ;;
   esac
 done
-if [ -z "${MOYBYTE_LUA_SIGNING_KEY:-}" ] && [ -f "${HOME}/.moybyte-lua-signing-key.pem" ]; then
-  mounts+=(-v "${HOME}/.moybyte-lua-signing-key.pem:${CI_HOME}/.moybyte-lua-signing-key.pem:ro")
-fi
 
 tty=()
 [ -t 0 ] && [ -t 1 ] && tty=(-it)
