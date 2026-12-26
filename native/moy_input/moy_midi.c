@@ -499,7 +499,7 @@ static void reader(void *arg) {
         }
     }
     p->reader = NULL;
-    vTaskDelete(NULL);
+    moy_task_delete(MOY_TASK_MIDI, NULL);
 }
 
 static int uart_(uint32_t owner, int port) {

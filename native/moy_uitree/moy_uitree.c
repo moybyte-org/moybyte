@@ -2745,11 +2745,10 @@ int uit_build_end(uit_t *e)
             return uit_check_fail(e, "N01", UIT_MSG("ui.cells(%s) has colors= beside first= or count=", "%s"),
                                   uit_str(e, N->key));
         }
-        if (N->kind == UIT_CARDS && ((given(e, k, "cols") && given(e, k, "look")) ||
-                                     (given(e, k, "most") && !(N->lit & CD_ICONS)))) {
+        if (N->kind == UIT_CARDS && given(e, k, "most") && (given(e, k, "cols") || !(N->lit & CD_ICONS))) {
             e->err_node = (int16_t)k;
-            return uit_check_fail(e, "N01", UIT_MSG("ui.cards(%s): cols= is for cards with no look=, most= for "
-                                                    "look=\"icons\"", "%s"), uit_str(e, N->key));
+            return uit_check_fail(e, "N01", UIT_MSG("ui.cards(%s): most= is for look=\"icons\", with no cols= beside it",
+                                                    "%s"), uit_str(e, N->key));
         }
         if (N->kind == UIT_DIALOG) {    // labels=: one a button, or none
             int nl = 0;

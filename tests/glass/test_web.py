@@ -443,28 +443,22 @@ FOUND = STORE + "/.on_glass_found"
 
 def _take_leftovers(r):
     """Before the store is recorded: the fixtures a suite that never closed
-    left on it (glass_leftovers.sort_out), taken off with their apps' keys."""
+    left on it (glass_leftovers.sort_out), taken off, each with its own app's
+    keys and no other's."""
     had = r.read(FOUND)
     since = json.loads(had) if had else None
     tree = r.tree(STORE)
-    known = glass_leftovers.fixtures()
-    found = {}
-    for p in tree:
-        head, _, folder = p.rpartition("/")
-        if head == CARTS and (folder in known or folder in glass_leftovers.BENCH):
-            found[folder] = glass_leftovers.digest(r.read(p + "/manifest.json") or b"")
+    found = [p.rsplit("/", 1)[1] for p in tree if p.rpartition("/")[0] == CARTS]
     got = r.read(RECORD)
     recorded = (json.loads(got).get("carts") or {}) if got else {}
     off, stay = glass_leftovers.sort_out(
-        found, recorded, known=known,
+        found, recorded,
         since=None if since is None else [p.rsplit("/", 1)[1] for p in since])
     for folder in off:
         r.remove(CARTS + "/" + folder)
-    keys = STORE + "/system/keys/"
-    for p in tree:
-        if since is not None and p.startswith(keys) and "/" not in p[len(keys):] \
-                and p not in since and p[len(keys):] + ".moy" in known:
-            r.remove(p)
+        keys = STORE + "/system/keys/" + folder[:-len(".moy")]
+        if keys in tree and (since is None or keys not in since):
+            r.remove(keys)
     if had:
         r.remove(FOUND)
     said = glass_leftovers.say(off, stay)
@@ -476,7 +470,10 @@ def _give_back(z, r):
     """Put back the cart folders a bench copy holds (`_bench_over`), remove
     what is new and the code area's extents of a cart no longer there
     (device/zero_host.py's drop_gone_code), write back what changed, but a
-    cart the suite updated (`_updated`): what differs after."""
+    cart the suite updated (`_updated`): what differs after. Only on the
+    store this suite listed, told by the list it left there (FOUND)."""
+    assert r.read(FOUND) == json.dumps(sorted(z.before_tree)).encode(), \
+        "not the store this suite listed (no %s of its own): nothing given back" % FOUND
     for dst in sorted(z.benched):
         r.remove(dst)
         for p, data in sorted((z.kept[dst] or {}).items()):
@@ -485,8 +482,7 @@ def _give_back(z, r):
     z.benched.clear()
     now = r.tree(STORE)
     newer = tuple(f + "/" for f in _updated(z, r, now))
-    for p in sorted((p for p in now if p not in z.before_tree),
-                    key=lambda p: (p == FOUND, len(p))):
+    for p in sorted((p for p in now if p not in z.before_tree and p != FOUND), key=len):
         if p.startswith(newer) or any(
                 p.startswith(q + "/") for q in now if q not in z.before_tree and q != p):
             continue
@@ -498,8 +494,11 @@ def _give_back(z, r):
     after = r.tree(STORE)
     if newer:
         print("%s: the suite updated %s" % (z.name, ", ".join(f[:-1] for f in newer)))
-    return sorted(i for i in set(after.items()) ^ set(z.before_tree.items())
-                  if not i[0].startswith(newer))
+    left = sorted(i for i in set(after.items()) ^ set(z.before_tree.items())
+                  if i[0] != FOUND and not i[0].startswith(newer))
+    if not left:
+        r.remove(FOUND)
+    return left
 
 
 def _bench_password():
@@ -5083,6 +5082,103 @@ def _paired_page(board, paged, tmp_path):
                  + OPEN_FILES, query=FILES_DESK + (frags.pop() if frags else ""),
                  boot_ms=180000, strict=True, quiet=True)
     return page, load
+
+
+def _served_link(board):
+    """The browser console served, and (its address, its QR's fragment)."""
+    line = board.cmd("web", wait_for="WEB ", timeout=60)
+    url, end = "", time.monotonic() + 90
+    while time.monotonic() < end and ("#" not in url or "//0.0.0.0" in url):
+        url = board.pyval("ws.webhost.serving and ws.webhost.paired_url() or ''", timeout=20) or ""
+        time.sleep(1)
+    if "#" not in url or "//0.0.0.0" in url:
+        _skip_served_off(board, "the console did not serve on a network: %r" % line)
+    base, frag = url.split("#", 1)
+    return base.rstrip("/"), "#" + frag
+
+
+@needs("console", "http")
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_works_offline_keeps_a_console_s_page_with_no_internet(board, tmp_path):
+    """Works offline on a console whose page comes online: pressed in its own
+    Settings it is chosen, where the store has the room, and refused with both
+    sizes where it has not. Its copy on the board, a fresh browser that
+    reaches the board and nothing else (`_offline_flags`) boots the console
+    from it and pairs; pressed again the copy goes and the page is online.
+    The release lists no copy for a worktree's image, so its build's goes in
+    over the cable, as `tools/board.py BOARD addon` puts it."""
+    import board_flash
+    import push_cart
+
+    def on(expr, timeout=60):
+        return board.pyval(expr, timeout=timeout, strict=True)
+
+    if not on("__import__('moy_net').page_online() and ws.console_offline is not None"):
+        pytest.skip("this console's page is its own")
+    st = on("ws.console_offline.state()")
+    if st["on"] or st["installed"]:
+        pytest.skip("this console keeps its copy: its owner's, left alone")
+    if st["free"] - on("ws.console_offline.reserve") < st["needs"]:
+        assert not on("ws.console_offline.choose(True)[0]")
+        assert not on("ws.console_offline.chosen()"), "a choice with no room is kept"
+        pytest.skip("%d KB free for a copy of %d: refused" % (st["free"] >> 10, st["needs"] >> 10))
+    base, folder = None, None
+
+    def idle():
+        end = time.monotonic() + 120
+        while on("ws.console_offline.state()['busy']") and time.monotonic() < end:
+            board.drain(1.0)
+        got = on("ws.console_offline.state()")
+        assert not got["busy"], got
+        return got
+
+    def boots(out, flags):
+        """The page in a browser of its own: where its console came from."""
+        base, frag = _served_link(board)
+        page = Browser(types.SimpleNamespace(url=base, password=None), out, flags)
+        try:
+            text = page.run([{"waitFor": "(function () { var s = document.getElementById('s'); "
+                                         "return !!(s && s.textContent == 'live'); })()",
+                              "timeout": 120000},
+                             {"waitFor": BOOTED, "timeout": 120000},
+                             {"js": "'BOOT ' + JSON.stringify(window.moyBoot || null)"}],
+                            query="?handheld=1&dev=1" + frag, boot_ms=180000, strict=True, quiet=True)
+        finally:
+            page.close()
+        return _tagged(text, "BOOT")["from"]
+
+    before = on("__import__('moy_code').stats()['area']")
+    board.pyexec(WEB_BENCH, strict=True)
+    on("ws._g['_zkeep']()")              # the paired browsers, less this one after
+    try:
+        on("ws.console_offline.press() or 1")
+        print("chosen: %s" % idle())
+        assert on("ws.console_offline.chosen()")
+        local = board_flash.addon_folder(str(glass.BOARD_DIR), str(tmp_path))
+        folder = os.path.basename(local)
+        push_cart.push_folder(board, glass.BOARD_DIR, local, folder)
+        got = on("(ws.addon.point(again=True), ws.console_offline.state())[1]")
+        assert got["installed"] and got["on"], got
+        base = _served_link(board)[0]
+        assert json.loads(_get(base + "/sync")[0])["local"] == 1
+        flags = _offline_flags(types.SimpleNamespace(url=base))
+        assert boots(tmp_path / "offline", flags) == "board"
+        on("ws.console_offline.press() or 1")
+        got = idle()
+        assert not got["on"] and not got["installed"], got
+        assert folder not in on("__import__('os').listdir(ws.carts_root)")
+        assert json.loads(_get(base + "/sync")[0])["local"] == 0
+        folder = None
+    finally:
+        on("ws.console_offline.chosen() and ws.console_offline.choose(False) and 1")
+        if folder is not None:
+            push_cart.drop_folders(board, [folder])
+        if base is not None:
+            _web_off(board)
+        _bench_gone(board)
+        _home_desk(board)
+        print("the code area: %s, then %s" % (before, on("__import__('moy_code').stats()['area']")))
+        board.cmd("state", wait_for="STATE ", timeout=120.0)
 
 
 @needs("console", "http")

@@ -1759,6 +1759,13 @@ static int32_t size_of(uit_t *e, int32_t v)
 static uint32_t prop_text(uit_t *e, int k, const char *name, int model, int row, uint32_t *n);
 static int32_t prop_int(uit_t *e, int k, const char *name, int model, int row);
 
+// The tiles look="icons" lays big: most=, or cols=, its name at API level 22 (0: neither).
+static int32_t icons_most(uit_t *e, int k)
+{
+    int32_t n = prop_int(e, k, "most", -1, -1);
+    return n ? n : prop_int(e, k, "cols", -1, -1);
+}
+
 // A card's or a picture's marks (`ui.card`'s o): its icon tile where it names an icon and holds
 // no picture (`pic`), its tone (the sub line's ink, the veil a danger tone lays on its picture),
 // the lock where its tone is "locked", a card's badge= icon on its picture's corner.
@@ -2177,7 +2184,7 @@ static UIT_OWN_FRAME void draw_cells(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         column_geom(e, k, cd, band, e->fs, desk, g);
     } else {
         moy_ui_api_cells_geom(look, e->fs, desk, desk ? moy_ui_render_scale() : 1,
-                              prop_int(e, k, "most", -1, -1), band, g);
+                              icons_most(e, k), band, g);
     }
     int across = (int)g[MOY_UI_CELLS_ACROSS];
     int per = (int)(across ? g[MOY_UI_CELLS_ROWS] : g[MOY_UI_CELLS_COLS]);
@@ -2476,7 +2483,7 @@ int uit_cells_geom(uit_t *e, const int32_t b[4], int fs, int desk, int32_t out[1
             return 1;
         }
         moy_ui_api_cells_geom((NODE(k)->lit & CD_SHELF) ? MOY_UI_LOOK_SHELF : MOY_UI_LOOK_ICONS, fs, desk,
-                              desk ? moy_ui_render_scale() : 1, prop_int(e, k, "most", -1, -1), b, out);
+                              desk ? moy_ui_render_scale() : 1, icons_most(e, k), b, out);
         return 1;
     }
     return 0;

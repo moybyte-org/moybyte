@@ -38,7 +38,7 @@ RULES = {
     "mutex": re.compile(r"\b(xSemaphoreCreate\w*|pthread_mutex_init|sem_init)\s*\("),
     "alloc": re.compile(r"\b(heap_caps_(?!get_)\w*alloc\w*|malloc|calloc|realloc|aligned_alloc)"
                         r"\s*\("),
-    "task": re.compile(r"\bxTaskCreate\w*\s*\(|\bvTaskDeleteWithCaps\s*\("),
+    "task": re.compile(r"\bxTaskCreate\w*\s*\(|\bvTaskDelete(WithCaps)?\s*\("),
     # ESP-IDF's pthread_join wakes on any notification of its caller's task
     # and deletes the thread as it stands (moy_join.h).
     "join": re.compile(r"\bpthread_join\s*\("),
@@ -105,11 +105,13 @@ ALLOWED = {
     ("moy_net/moy_lora.c", "mutex"): "the radio's lock is taken with a timeout",
     ("moy_net/moy_seal.c", "mutex"): "made in PSRAM: its control block spends no internal SRAM",
     ("moy_sh/moy_sh_board.c", "mutex"): "a runner's hand-off: binary semaphores and a condition",
-    ("moy_store/moy_kvfs.c", "mutex"): "a binary semaphore: the timer task's done signal",
+    ("moy_store/moy_kvfs.c", "mutex"): "a binary semaphore: the esp_timer task's done signal",
     ("moy_usb/moy_usb_host.c", "mutex"): "a binary semaphore: the host task's done signal",
     ("moy_usbdisk/moy_usbdisk.c", "mutex"): "a binary semaphore: the task's done signal",
     ("moy_wasm/modmoy_wasm.c", "mutex"): "binary semaphores: a session's hand-offs",
     ("moy_sh/moy_sh_board.c", "join"): "the host's runner, its #else of MOY_ON_BOARD",
+    ("moy_media/moy_media.c", "task"): "deletes a task over its own stack and control block",
+    ("moy_wasm/moy_wasm_tlane.c", "task"): "deletes a pthread's task hung inside a call",
     ("moy_kernel/moy_kernel.c", "task"):
         "mp_task: the esp32 port's own task, pinned as the port starts it",
     ("moy_app/moy_app_wasm.c", "weak"):

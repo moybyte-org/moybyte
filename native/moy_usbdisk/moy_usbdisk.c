@@ -316,7 +316,7 @@ static void task(void *arg) {
     s_on = 0;
     moy_usb_resume();
     xSemaphoreGive(s_done);
-    vTaskDelete(NULL);
+    moy_task_delete(MOY_TASK_USBDISK, NULL);
 }
 
 int moy_usbdisk_on(void) {

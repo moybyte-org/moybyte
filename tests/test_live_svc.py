@@ -36,14 +36,16 @@ APP = b"echo"
 WIN = 7
 
 
-@pytest.fixture(scope="module")
-def twin_exe(tmp_path_factory):
+# Both homes of the module's state: static (a board without PSRAM), and a
+# block made at its first use.
+@pytest.fixture(scope="module", params=((), ("MOY_HAS_PSRAM=1",)), ids=("static", "psram"))
+def twin_exe(tmp_path_factory, request):
     out = tmp_path_factory.mktemp("live_svc")
     return T._build(out, extra=[os.path.join(T.NET, "moy_live.c"),
                                 os.path.join(T.NET, "moy_live_svc.c"),
                                 os.path.join(T.NET, "moy_link_host.c")] + D.TABLE,
                     defines=("MOY_NET_LIVE=1", "MOY_NET_LINK=1", "MOY_TTY_LEASES=1",
-                             "MOY_TTY_SVC=1"),
+                             "MOY_TTY_SVC=1") + request.param,
                     incs=(D.KERNEL, D.INPUT))
 
 
