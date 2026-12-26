@@ -1,11 +1,11 @@
 -- BULLET STORM
 -- The storm core at the top fires waves of bullets. Fly
--- your ship with the arrows, or drag a finger, and dodge
--- them as long as you can. Only the white dot in the middle
--- of the ship can be hit! Flying close past a bullet is a
--- GRAZE: brave, and worth 5 points. Lose every heart and
--- the storm wins; tap or press A to fly again. The cards
--- set the STORM, your SPEED, your LIVES and the PATTERN.
+-- your ship with the arrows and dodge them as long as you
+-- can. Only the white dot in the middle of the ship can be
+-- hit! Flying close past a bullet is a GRAZE: brave, and
+-- worth 5 points. Lose every heart and the storm wins;
+-- press A to fly again. The cards set the STORM, your
+-- SPEED, your LIVES and the PATTERN.
 
 -- tiles on the sprite sheet
 SHIP, FLAME_A, FLAME_B = 1, 2, 3
@@ -51,8 +51,7 @@ function _update(dt)
   move_sparks(dt)
   if over then
     move_bullets(dt)
-    local _, _, tapped = touch()
-    if tapped or btnp("a") then
+    if btnp("a") then
       new_game()
     end
     return
@@ -165,15 +164,6 @@ function move_ship(dt)
   end
   if btn("down") then
     ship.y = ship.y + step
-  end
-  local fx, fy, _, held = touch()
-  if held then
-    -- chase the finger, staying just
-    -- above it so you can see the ship
-    local chase = ship_speed * 1.6 * dt
-    fy = fy - 18
-    ship.x = toward(ship.x, fx, chase)
-    ship.y = toward(ship.y, fy, chase)
   end
   ship.x = clamp(ship.x, 6, W - 6)
   ship.y = clamp(ship.y, 24, H - 6)
@@ -467,7 +457,7 @@ function draw_game_over()
   print("THE STORM WINS", 104, 96, col("red"))
   print("SCORE " .. score(), 104, 112, col("white"))
   print("BEST  " .. best, 104, 122, col("yellow"))
-  print("TAP TO FLY AGAIN", 96, 138, col("green"))
+  print("PRESS A TO FLY AGAIN", 80, 138, col("green"))
   print("MENU KEY TO LEAVE", 92, 148, col("dark_grey"))
 end
 
@@ -477,15 +467,4 @@ function clamp(v, lo, hi)
   if v < lo then return lo end
   if v > hi then return hi end
   return v
-end
-
--- step v toward goal, never past it
-function toward(v, goal, step)
-  if v < goal - step then
-    return v + step
-  end
-  if v > goal + step then
-    return v - step
-  end
-  return goal
 end

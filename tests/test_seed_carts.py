@@ -61,7 +61,7 @@ def test_a_seed_game_that_lists_no_touch_reads_none():
             listed.append(d.name)
             src = (d / man["main"]).read_text(encoding="utf-8")
             assert not re.search(r"\btouch(ed|_x|_y)?\(|\bon_tap\b", src), d.name
-    assert {"moybyte.harpoon_pop.moy"} <= set(listed)
+    assert {"moybyte.harpoon_pop.moy", "moybyte.bullet_storm.moy"} <= set(listed)
 
 
 # -- each loads through the shared console + runs headless without error ----

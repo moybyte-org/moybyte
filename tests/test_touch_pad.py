@@ -686,8 +686,23 @@ def test_a_game_played_by_touch_from_boot_takes_the_front_beside_the_pad(tmp_pat
         mp.front_ops(None, 0, 0)
 
 
-def _front_beside_pad(tmp_path, top=False):
-    """Bullet Storm (Lua, VM-free) in console mode on a touch console, in the
+# A game that reads a finger and buttons, and lists neither.
+BOTH_LUA = """
+x, y = 160, 120
+function _update(dt)
+  if btn("right") then x = x + 1 end
+  local tx, ty, _, held = touch()
+  if held then x, y = tx, ty end
+end
+function _draw()
+  cls(1)
+  rect(x - 4, y - 4, 8, 8, 7)
+end
+"""
+
+
+def _front_beside_pad(tmp_path, top=False, src=None):
+    """Bullet Storm (or the Lua game `src`; VM-free) in console mode on a touch console, in the
     kernel's front, whose stand-in compositor shows the game on the
     console's own glass and draws the pad's changes there (moy_tpad_paint):
     (ws, the run's input table, the glass canvas)."""
@@ -702,6 +717,16 @@ def _front_beside_pad(tmp_path, top=False):
     carts = tmp_path / "carts"
     carts.mkdir(parents=True, exist_ok=True)
     shutil.copytree(seed, str(carts / "moybyte.bullet_storm.moy"))
+    title = "Bullet Storm"
+    if src is not None:
+        title = "Both"
+        at = carts / "both.moy"
+        at.mkdir()
+        (at / "main.lua").write_text(src)
+        (at / "manifest.json").write_text(json.dumps({
+            "format": "moy-1", "version": 1, "title": title, "id": "local.both", "runtime": "lua",
+            "main": "main.lua", "fps": "free", "canvas": "320x240",
+            "moybyte": {"type": "game", "permissions": ["graphics", "input"]}}))
     buf = (ctypes.c_uint16 * (320 * 240))()
     ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0)
     drv = make_drv(ws)
@@ -717,7 +742,7 @@ def _front_beside_pad(tmp_path, top=False):
     ws.front_bind = bind
     ws.wm.enter_console()
     _frames(ws, drv)
-    open_cart(ws, "Bullet Storm")
+    open_cart(ws, title)
     pl = ws.run.player
     for _ in range(6):
         if pl.front:
@@ -886,9 +911,9 @@ def test_the_front_keeps_a_finger_on_the_picture_with_the_stick_on_top(tmp_path)
     a press on the picture is the game's in front and stays so over the
     border; one that lands in the border is the console's, which draws a
     held stick."""
-    ws, inp, _gc, mp = _front_beside_pad(tmp_path, top=True)
+    ws, inp, _gc, mp = _front_beside_pad(tmp_path, top=True, src=BOTH_LUA)
     tp = ws.tpad
-    ox, _oy, _s = ws.wm.viewport()
+    ox, oy, s = ws.wm.viewport()
     assert tp.top and tp.zone[2] > ox
     try:
         finger = inp.source("glass")
@@ -903,6 +928,8 @@ def test_the_front_keeps_a_finger_on_the_picture_with_the_stick_on_top(tmp_path)
         assert step(ox, edge=True) == 1
         for x in (ox + 60, ox - 30, 5, ox + 20):
             assert step(x) == 1, "the game's finger keeps the front"
+        at = ws.run.player.lua.get_global
+        assert at("x") == int(20 / s) and at("y") == int((300 - oy) / s)
         inp.begin_frame()
         assert not any(inp.held(d) for d in ("left", "right", "up", "down"))
         assert step(ox + 20, down=False) == 1

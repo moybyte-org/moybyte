@@ -399,3 +399,31 @@ def test_harpoon_pop_by_the_pad_alone(tmp_path, monkeypatch, size, diag, s16, to
     assert st.mode == "over"
     thumb.a()
     assert st.mode == "title"
+
+
+@pytest.mark.parametrize("top", [True, False])
+@pytest.mark.parametrize("size, diag, s16", HELD)
+def test_bullet_storm_by_the_pad_alone(tmp_path, size, diag, s16, top):
+    """It starts, flies all eight ways, ends and starts again."""
+    ws, thumb = _by_thumbs(tmp_path, "Bullet Storm", size, diag, s16, top)
+    run = ws.run.player.lua
+
+    def lua(expr):
+        assert run.exec("probe = " + expr) is None
+        return run.get_global("probe")
+
+    run.exec("fire = function() end")
+    for dx, dy in ((1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)):
+        run.exec("ship.x, ship.y = 160, 130")
+        thumb.stick(dx, dy)
+        x, y = lua("ship.x") - 160, lua("ship.y") - 130
+        assert [(v > 0) - (v < 0) for v in (x, y)] == [dx, dy]
+    thumb.a()
+    assert lua("over and 1 or 0") == 0
+    run.exec("ship.lives, points = 1, 50; hit_ship()")
+    assert lua("over and 1 or 0") == 1
+    thumb.step(3)
+    thumb.stick(0, 1)
+    assert lua("over and 1 or 0") == 1
+    thumb.a()
+    assert lua("over and 1 or 0") == 0 and lua("ship.lives") == 3
