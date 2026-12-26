@@ -87,7 +87,9 @@ def _drawn(board):
 
 
 def _open(board):
-    board.pyexec("ws.open_in_editor(ws.home.starter(), read_only=True)", timeout=30, strict=True)
+    """Moy's Jump itself in Junior, no save of it let through."""
+    board.pyexec("ws.open_in_editor(ws.home.starter()); ws.run.project.read_only = True", timeout=30,
+                 strict=True)
     _until(board, "ws.screen == 'menu' and ws.editor_app.junior"
                   " and ws.junior_layer.junior is not None", "opened Junior")
     _drawn(board)
