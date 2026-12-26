@@ -632,7 +632,9 @@ stick and A/B, and without it the pad is its pause control alone, so even a
 of the game, a list without `"touch"` lets a thumb take it on the picture too,
 where a press is otherwise the cart's, as it is on a page of the cart's own); it changes nothing about
 which calls actually work. **Omit it and every control shows** (today's behavior,
-zero regression) — only declare it once a cart's input is settled.
+zero regression) — only declare it once a cart's input is settled. A cart made
+of blocks, Editor Junior's among them, has it written by each save, from what
+its blocks read (`moy_carts.follow_blocks`).
 
 **Declaring what a cart cannot be played without (SPEC.md §7.3):**
 `"needs": {"touch": 2}` beside `"input": ["touch"]` says the cart takes two

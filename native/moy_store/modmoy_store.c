@@ -835,9 +835,22 @@ static void cat_note(void *ctx, const char *what, const char *path,
     }
 }
 
+// What the Blocks write with a cart's code (moy_carts.follow_blocks).
 static void put_run(mp_obj_t d, const moy_cat_entry_t *e) {
     put(d, MP_QSTR_fps, json_or(e->fps, MP_OBJ_NEW_SMALL_INT(e->spec ? 30 : 0)));
     put(d, MP_QSTR_extensions, json_or(e->extensions, mp_obj_new_list(0, NULL)));
+    if (e->input_n == MOY_CAT_NO_INPUT) {
+        put(d, MP_QSTR_input, mp_const_none);
+    } else {
+        static const qstr kinds[MOY_CAT_INPUT_KINDS] = {
+            MP_QSTR_buttons, MP_QSTR_touch, MP_QSTR_keyboard,
+        };
+        mp_obj_t t = mp_obj_new_tuple(e->input_n, NULL);
+        for (size_t i = 0; i < e->input_n; i++) {
+            ((mp_obj_tuple_t *)MP_OBJ_TO_PTR(t))->items[i] = MP_OBJ_NEW_QSTR(kinds[e->input[i]]);
+        }
+        put(d, MP_QSTR_input, t);
+    }
 }
 
 static mp_obj_t entry_dict(const cat_ctx_t *c, const moy_cat_entry_t *e) {
@@ -891,18 +904,6 @@ static mp_obj_t entry_dict(const cat_ctx_t *c, const moy_cat_entry_t *e) {
     put(d, MP_QSTR_entries, json_or(e->entries, mp_const_none));
     put(d, MP_QSTR_achievements, json_or(e->achievements, mp_const_none));
     put(d, MP_QSTR_buttons, MP_OBJ_NEW_SMALL_INT(e->buttons));
-    if (e->input_n == MOY_CAT_NO_INPUT) {
-        put(d, MP_QSTR_input, mp_const_none);
-    } else {
-        static const qstr kinds[MOY_CAT_INPUT_KINDS] = {
-            MP_QSTR_buttons, MP_QSTR_touch, MP_QSTR_keyboard,
-        };
-        mp_obj_t t = mp_obj_new_tuple(e->input_n, NULL);
-        for (size_t i = 0; i < e->input_n; i++) {
-            ((mp_obj_tuple_t *)MP_OBJ_TO_PTR(t))->items[i] = MP_OBJ_NEW_QSTR(kinds[e->input[i]]);
-        }
-        put(d, MP_QSTR_input, t);
-    }
     if (e->canvas == 1) {
         mp_obj_t t[2] = { MP_OBJ_NEW_SMALL_INT(e->canvas_w), MP_OBJ_NEW_SMALL_INT(e->canvas_h) };
         put(d, MP_QSTR_canvas, mp_obj_new_tuple(2, t));

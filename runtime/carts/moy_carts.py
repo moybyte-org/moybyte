@@ -379,8 +379,8 @@ def load(path, lean=False, into=None):
     shelf's rehydrate makes no second dict to merge, and the entry's own
     fields, already read, are not read again, but for what is written in
     place behind the entry the shelf holds: `graduated` (the journal's grad
-    commits: a graduation, an undo across one), and `fps` and `extensions`
-    (`follow_blocks`)."""
+    commits: a graduation, an undo across one), and `fps`, `extensions` and
+    `input` (`follow_blocks`)."""
     return _native.load(path, lean, into)
 
 
@@ -1008,8 +1008,9 @@ def follow_blocks(cart, src):
     was. The world ticks at 30 or 60; a rate it does not know becomes 30, what
     a game that says none runs at. A scene fuller than a world is by default
     has the manifest's `world.actors` say so, which is never made less, and a
-    program that gives a thing a gravity its `world.view` "side". `cart`
-    follows in RAM, and one with no folder is that alone."""
+    program that gives a thing a gravity its `world.view` "side". Its `input`
+    is what the code reads (`_inputs`). `cart` follows in RAM, and one with no
+    folder is that alone."""
     _blocks = _import_blocks()
     want = _blocks.in_world(src)
     was = list(cart.get("extensions") or ())
@@ -1022,7 +1023,9 @@ def follow_blocks(cart, src):
     has = (world_of(path) if path else cart.get("world")) if want else None
     has = has if isinstance(has, dict) else {}
     view = "side" if want and _blocks.side_view(src) else "top"
-    if exts == was and fps == cart.get("fps") and hold <= _WORLD_ACTORS and view == has.get("view", "top"):
+    reads = _inputs(cart, src)
+    if (exts == was and fps == cart.get("fps") and hold <= _WORLD_ACTORS
+            and view == has.get("view", "top") and reads == cart.get("input")):
         return
     man = {}
     if path:
@@ -1036,6 +1039,10 @@ def follow_blocks(cart, src):
         del man["extensions"]
     if fps != cart.get("fps"):
         man["fps"] = fps
+    if reads != cart.get("input"):
+        man["input"] = list(reads or ())
+        if not reads:
+            del man["input"]
     world = dict(has)
     n = world.get("actors")
     if hold > _WORLD_ACTORS and (type(n) is not int or n < hold):
@@ -1050,6 +1057,19 @@ def follow_blocks(cart, src):
         _write_atomic(path + "/manifest.json", json.dumps(man))
     cart["extensions"] = exts
     cart["fps"] = fps
+    cart["input"] = reads
+
+
+def _inputs(cart, src):
+    """`cart`'s `input` list for its code `src`: "buttons" and "touch" as the
+    blocks it was made of read them, beside what else the list says; None, that
+    it says nothing, where it reads neither, and as it stands where the code is
+    hand-written now, or not here."""
+    was = cart.get("input")
+    if not src or cart.get("graduated"):
+        return was
+    got = _import_blocks().inputs_of(src) + [k for k in was or () if k not in ("buttons", "touch")]
+    return tuple(got) or None
 
 
 def drop_copy(cart):

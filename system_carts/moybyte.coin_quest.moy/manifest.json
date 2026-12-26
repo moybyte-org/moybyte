@@ -5,6 +5,7 @@
   "id": "moybyte.coin_quest",
   "runtime": "python",
   "main": "main.py",
+  "input": ["buttons"],
   "extensions": ["moybyte.world"],
   "canvas": "320x240",
   "input": [

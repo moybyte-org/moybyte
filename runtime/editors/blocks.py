@@ -2040,6 +2040,25 @@ def side_view(src):
     return NO_PULL in src
 
 
+# What the code of each kind of input block says: the readers', the line over a
+# "when {button} pressed" (`_event_line`), and every touch helper's.
+_READS_BUTTONS = ("btn(", "btnp(", ", \"press\", ")
+_READS_TOUCH = "touch()"
+
+
+def inputs_of(src):
+    """The input groups main.py source `src` reads, of those a block can (the
+    manifest's `input`, docs/moy_cart_api.md)."""
+    got = []
+    for s in _READS_BUTTONS:
+        if s in src:
+            got.append("buttons")
+            break
+    if _READS_TOUCH in src:
+        got.append("touch")
+    return got
+
+
 def _things_in(objects, trees):
     """(tags, whole) of the program's things: the tags it names, each once (its
     objects', then its blocks'), and whether no block puts a thing between two

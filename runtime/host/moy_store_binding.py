@@ -244,6 +244,13 @@ def _int_of(i, dflt):
 _INPUT_KINDS = ("buttons", "touch", "keyboard")
 
 
+def _input(e):
+    if e.input_n == c.c_size_t(-1).value:
+        return None
+    kinds = c.cast(e.input, c.POINTER(c.c_uint8))
+    return tuple(_INPUT_KINDS[kinds[i]] for i in range(e.input_n))
+
+
 def _entry(at, e):
     """The entry's dict, as modmoy_store.c's entry_dict builds it; `at` its path."""
     d = {"path": at, "id": _str(e.id, e.id_n),
@@ -267,11 +274,7 @@ def _entry(at, e):
          "required": _json(e.required, []), "handles": _json(e.handles, []),
          "receives": _json(e.receives, None), "entries": _json(e.entries, None),
          "achievements": _json(e.achievements, None), "buttons": e.buttons}
-    if e.input_n == c.c_size_t(-1).value:
-        d["input"] = None
-    else:
-        kinds = c.cast(e.input, c.POINTER(c.c_uint8))
-        d["input"] = tuple(_INPUT_KINDS[kinds[i]] for i in range(e.input_n))
+    d["input"] = _input(e)
     if e.canvas == 1:
         d["canvas"] = (e.canvas_w, e.canvas_h)
     else:
@@ -322,6 +325,7 @@ def _whole(at, ct, lean=False, into=None):
         d["graduated"] = bool(ct.e.graduated)
         d["fps"] = _json(ct.e.fps, 30 if ct.e.spec else 0)
         d["extensions"] = _json(ct.e.extensions, [])
+        d["input"] = _input(ct.e)
     cfg = {}
     _update(cfg, _span(ct.cfg_manifest))
     _update(cfg, _span(ct.cfg_file))
