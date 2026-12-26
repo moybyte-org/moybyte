@@ -28,6 +28,12 @@ class AppSlot:
         self.service = service
         self.app = None                 # the app, once built
 
+    def unsaved(self):                  # never built: it holds nothing
+        return False
+
+    def keep(self):
+        return True
+
     def is_app(self, cart):
         """The shipped identity cart: its title, its marker permission, its
         folder (a path-less embedded cart, its version); never a renamed or

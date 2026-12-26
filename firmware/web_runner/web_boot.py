@@ -1211,7 +1211,7 @@ def _step(dt, played):
     moved) -- the page then simply keeps the pixels it already has. Otherwise
     a small JSON string carrying what does not live in the framebuffer:
     whether it painted, the cart title, where a copy
-    changed the console's clipboard its text (`clip`), and where an Editor edit
+    changed the console's clipboard its text (`clip`), and where an edit
     began or ended waiting for its autosave (`unsaved`: the page asks before
     a tab closes over one), which a frame
     that did not paint carries too (its `paint` 0). `played` is the
@@ -1258,9 +1258,9 @@ def _step(dt, played):
     turned = (shape != _SHAPE[0] or fam != _SHAPE[1] or large != _SHAPE[2]
               or fill != _SHAPE[3])
     _SHAPE[0], _SHAPE[1], _SHAPE[2], _SHAPE[3] = shape, fam, large, fill
-    # An edit the Editor has not written yet, or a save on its way to the
+    # An edit no surface has written yet, or a save on its way to the
     # console that keeps this page's files.
-    if ws.history.edit_ms is not None:
+    if ws.unsaved():
         _EDITING[0] = True
     elif _EDITING[0]:
         _EDITING[0] = False
@@ -1346,7 +1346,7 @@ def _pointer_shape(ws):
 # every frame names it, since the page keeps only the newest frame.
 _ZOOM = [None]
 
-# Whether an Editor edit waited for its autosave at the last frame
+# Whether an edit waited for its autosave at the last frame
 # (`unsaved` in the JSON of a frame where it turned: the page's guard).
 _UNSAVED = [0]
 _EDITING = [False]

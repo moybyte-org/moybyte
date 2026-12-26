@@ -1442,6 +1442,22 @@ class EditorApp:
         else:
             self.save_current()
 
+    def keep(self):
+        """What the Editor holds unsaved, written now, the Editor as it was:
+        False when the storage refused it."""
+        if self.theme is not None:
+            self.ws.look.save_theme()
+            return self.theme.clean()
+        p = self.project
+        if p is None:
+            return True
+        failed, p.save_failed = p.save_failed, False
+        try:
+            self.save_current()
+            return not p.save_failed
+        finally:
+            p.save_failed = p.save_failed or failed and p.config_owed
+
     def save_current(self):
         """Hard-commit the ACTIVE tab (#111: the autosave-only model's persist verb --
         SAVE was a tap dispatching here; now every exit path calls this directly:

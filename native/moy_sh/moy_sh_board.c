@@ -1121,8 +1121,23 @@ static int b_df(void *ctx, const char *path, uint64_t *total, uint64_t *free) {
     return two_figures("df", path, total, free);
 }
 
-static void b_reboot(void *ctx) {
+// The console saves what is open first (the door's `leaving`: what it could
+// not, by name). With the VM stopped (`Pace.stop_for` saved it all), or a
+// console that does not know the verb (a Zero's, which has no editor), it
+// restarts.
+static void b_reboot(void *ctx, int force, char *left, size_t cap) {
     (void)ctx;
+    char *ans = NULL;
+    size_t an = 0;
+    int32_t r = door("leaving", 0, NULL, &ans, &an);
+    bool stay = r > 0 && ans != NULL && !force;
+    if (stay) {
+        snprintf(left, cap, "%s", ans);
+    }
+    b_free(NULL, ans);
+    if (stay) {
+        return;
+    }
 #ifdef MOY_ON_BOARD
     esp_restart();
 #endif

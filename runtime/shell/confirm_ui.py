@@ -26,7 +26,7 @@ import uitree as ui
 import uitree_app
 
 VERBS = ("delete", "close", "stop_play", "receive", "open", "choose", "tell", "switch",
-         "switch_save", "format", "make_own", "remove")
+         "switch_save", "format", "make_own", "remove", "restart")
 
 s = ui.state(
     title="",
@@ -76,6 +76,7 @@ ui.action("save", "Save", _save)
 ui.action("format", "Format", _yes)
 ui.action("make_own", "Make my own", _yes)
 ui.action("remove", "Remove", _yes)
+ui.action("restart", "Restart", _yes)
 ui.action("not_now", "Not now", _cancel)
 ui.action("pick", "Choose", _pick, takes="row")
 
@@ -83,7 +84,7 @@ ui.action("pick", "Choose", _pick, takes="row")
 # loses something (the danger look).
 _ASKS = (("delete", "cancel", True), ("close", "cancel", True), ("stop_play", "cancel", True),
          ("receive", "no", False), ("format", "not_now", True), ("make_own", "not_now", False),
-         ("remove", "not_now", True))
+         ("remove", "not_now", True), ("restart", "not_now", True))
 
 
 def page():

@@ -160,6 +160,7 @@ class Desktop:
             if st != rung[0]:
                 rung[0] = st
                 ws.saver_state(st == moy_loop.SAVER)
+                ws.idle_ladder.moved(st)
             ws.frame(dt)
             n = fs.frames_drawn
             if not boot.done:

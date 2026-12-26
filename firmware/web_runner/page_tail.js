@@ -539,7 +539,7 @@ try {
   // beside it and can be refused memory. A page brought back from that cache
   // has no VM any more, so it boots again.
   addEventListener("pagehide", function () { if (WORKER) WORKER.terminate(); });
-  // THE UNSAVED GUARD: an Editor edit still waiting for its autosave (the
+  // THE UNSAVED GUARD: an edit still waiting for its autosave (the
   // worker's {t:"unsaved"}) makes the browser ask before the tab closes.
   addEventListener("beforeunload", function (e) {
     if (UNSAVED) { e.preventDefault(); e.returnValue = ""; }

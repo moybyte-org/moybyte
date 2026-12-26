@@ -425,13 +425,9 @@ class UpdateUI:
             # The C6 is rebooting under a host whose WiFi/BLE state is stale --
             # a full console restart re-runs the proven bring-up rather than
             # re-verifying against the exact npl minefield the D-tail mapped.
-            if _ticks_diff(_ticks_ms(), self._upd_at) >= 1500:
-                try:
-                    self.ws.prefs.write_now()   # what a write-behind holds
-                    self.ws.updater.reset()
-                except Exception:
-                    self._upd_phase = "error"
-                    self._upd_msg = "reset failed"
+            if self._upd_at is not None and _ticks_diff(_ticks_ms(), self._upd_at) >= 1500:
+                self._upd_at = None         # asked once, where a save failed
+                self.ws.go_away(self._into_the_update, no=self._update_waits)
 
     def _pump_update(self, dt):
         """Advance the install one chunk (called each painted frame on the update
@@ -555,14 +551,21 @@ class UpdateUI:
                     self._upd_msg = u.error or "set_boot failed"
         elif ph == "done":
             # Brief pause so the kid sees "UPDATED!", then reboot into the new image.
-            if _ticks_diff(_ticks_ms(), self._upd_at) >= 1200:
-                self._leave_every_surface()
-                try:
-                    self.ws.prefs.write_now()   # what a write-behind holds
-                    u.reset()
-                except Exception:
-                    self._upd_phase = "error"
-                    self._upd_msg = "reset failed"
+            if self._upd_at is not None and _ticks_diff(_ticks_ms(), self._upd_at) >= 1200:
+                self._upd_at = None         # asked once, where a save failed
+                self.ws.go_away(self._into_the_update, no=self._update_waits)
+
+    def _into_the_update(self):
+        self._leave_every_surface()
+        try:
+            self.ws.updater.reset()
+        except Exception:
+            self._upd_phase = "error"
+            self._upd_msg = "reset failed"
+
+    def _update_waits(self):
+        self._upd_phase = "error"
+        self._upd_msg = "restart to finish the update"
 
     def _channel(self):
         m = self._online_manifest or {}
