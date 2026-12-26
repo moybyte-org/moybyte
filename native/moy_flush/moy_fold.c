@@ -860,9 +860,12 @@ bool moy_fold_window(moy_fold_glass_t *glass, bool folded,
         moy_fold_stick_box(straight ? geom->panel_w : geom->panel_h,
                            straight ? geom->panel_h : geom->panel_w, now);
     }
+    // Two rings are equal byte for byte: moy_ring_t has no padding.
+    const bool same = folded && glass->known && f->ringed == glass->ringed
+                      && (!f->ringed || memcmp(&f->ring, &glass->ring, sizeof(f->ring)) == 0);
     if (windowed) {
-        bool past = moy_fold_hold(l, now);
-        past = moy_fold_hold(l, glass->stick) || past;
+        bool past = !same && moy_fold_hold(l, now);
+        past = (!same && moy_fold_hold(l, glass->stick)) || past;
         if (past && straight) {
             windowed = false;           // its bands draw the game's rect alone
         } else {
@@ -870,6 +873,9 @@ bool moy_fold_window(moy_fold_glass_t *glass, bool folded,
         }
     }
     memcpy(glass->stick, now, sizeof(now));
+    glass->known = folded;
+    glass->ringed = f->ringed;
+    glass->ring = f->ring;
     return windowed;
 }
 

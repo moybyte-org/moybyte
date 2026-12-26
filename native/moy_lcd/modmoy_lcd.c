@@ -812,7 +812,7 @@ static mp_obj_t moy_lcd_deinit(void) {
     if (s_panel) { esp_lcd_panel_del(s_panel); s_panel = NULL; }
     if (s_io) { esp_lcd_panel_io_del(s_io); s_io = NULL; }
     if (s_bus_up) { spi_bus_free(MOY_LCD_SPI_HOST); s_bus_up = false; }
-    s_glass.valid = false;
+    moy_fold_glass_lost(&s_glass);
     moy_lcd_free_all();
     return mp_const_none;
 }
@@ -1055,7 +1055,7 @@ int moy_lcd_kband(const uint16_t *px, int x, int y, int w, int rows) {
     if (!turn_band()) {
         return ESP_ERR_TIMEOUT;
     }
-    s_glass.valid = false;          // the band lands outside the fold's game
+    moy_fold_glass_lost(&s_glass);          // the band lands outside the fold's game
     MOY_LCD_DC_PAD(false);
     uint8_t p[4];
     int x1 = x + w - 1;
@@ -1481,6 +1481,8 @@ static mp_obj_t moy_lcd_fold_test(mp_obj_t back_in) {
     moy_flush_drain();
     const uint8_t *ref = s_fbs[n];
     uint32_t bad = 0;
+    const bool ringed = moy_fold.ringed;    // the composite has no pad's outlines
+    moy_fold.ringed = false;
     for (int y = 0; y < MOY_LCD_H; y += MOY_LCD_BAND_ROWS) {
         int rows = (y + MOY_LCD_BAND_ROWS <= MOY_LCD_H)
                    ? MOY_LCD_BAND_ROWS : (MOY_LCD_H - y);
@@ -1495,6 +1497,7 @@ static mp_obj_t moy_lcd_fold_test(mp_obj_t back_in) {
             }
         }
     }
+    moy_fold.ringed = ringed;
     return mp_obj_new_int_from_uint(bad);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(moy_lcd_fold_test_obj, moy_lcd_fold_test);
@@ -1521,7 +1524,7 @@ static mp_obj_t moy_lcd_set_madctl(mp_obj_t v_in) {
     // 2026-08-21 -- the rule was written down two paragraphs from a verb that
     // broke it, and moy_axs's twin verb had it from the start.)
     moy_flush_drain();
-    s_glass.valid = false;          // the bezels as laid are another mapping's
+    moy_fold_glass_lost(&s_glass);          // the bezels as laid are another mapping's
     MOY_LCD_DC_PAD(false);
     moy_lcd_check(esp_lcd_panel_io_tx_param(s_io, CMD_MADCTL, &v, 1), "madctl");
     s_madctl = v;

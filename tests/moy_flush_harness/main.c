@@ -1737,6 +1737,7 @@ static void sc_fold_marks_over_a_whole_frame(void) {
 }
 
 static uint16_t f_panel[FOLD_LW * FOLD_LH];
+static int s_shipped;                   // the pixels the last stick_flush sent
 
 // One play frame onto a panel that keeps its pixels: the window's bands
 // alone are written, and the panel then shows the whole composite.
@@ -1754,6 +1755,7 @@ static bool stick_flush(moy_fold_glass_t *glass, int rot, bool changed, const ch
         win[2] = pw;
         win[3] = ph;
     }
+    s_shipped = win[2] * win[3];
     geom.win_x = win[0];
     geom.win_y = win[1];
     geom.win_w = win[2];
@@ -1787,7 +1789,8 @@ static bool stick_flush(moy_fold_glass_t *glass, int rot, bool changed, const ch
 }
 
 // A stick held past the game's edge ships in the window, and so does its last
-// place the flush after: nothing of it stays on the panel.
+// place the flush after: nothing of it stays on the panel. While it stands
+// still the game's rect goes alone.
 static void sc_fold_stick_leaves_no_trail(void) {
     for (int i = 0; i < FOLD_LW * FOLD_LH; i++) {
         f_keep[i] = (uint16_t)(i * 31 + 7);
@@ -1805,6 +1808,20 @@ static void sc_fold_stick_leaves_no_trail(void) {
         CHECK_EQ(stick_flush(&glass, rot, false, "over the edge"), turned);
         stick_at(60, 290, 0, 24);
         CHECK_EQ(stick_flush(&glass, rot, false, "moved, cut by the glass"), turned);
+        for (int i = 0; i < 3; i++) {
+            CHECK(stick_flush(&glass, rot, false, "held still"));
+            CHECK(s_shipped == 320 * 240);
+        }
+        s_stick.lit ^= 1 << MOY_RING_KNOB;
+        CHECK_EQ(stick_flush(&glass, rot, false, "lit"), turned);
+        CHECK(stick_flush(&glass, rot, false, "lit, still"));
+        CHECK(s_shipped == 320 * 240);
+        // something else drew on the panel: what stands there is sent again
+        moy_fold_glass_lost(&glass);
+        memset(f_panel, 0x5C, sizeof f_panel);
+        CHECK(!stick_flush(&glass, rot, true, "lost"));
+        moy_fold_glass_lost(&glass);
+        CHECK_EQ(stick_flush(&glass, rot, false, "unknown"), turned);
         s_stick_on = false;
         CHECK_EQ(stick_flush(&glass, rot, false, "let go"), turned);
         CHECK(stick_flush(&glass, rot, false, "after"));

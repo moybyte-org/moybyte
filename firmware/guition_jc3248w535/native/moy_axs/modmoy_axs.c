@@ -715,7 +715,7 @@ int moy_axs_kblit(const uint16_t *src, bool wait) {
     moy_flush_kdrain();
     esp_err_t e = moy_flush_take_err();
     moy_fold_consume();
-    s_glass.valid = false;
+    moy_fold_glass_lost(&s_glass);
     moy_axs_set_full_window();
     moy_flush_kick((const uint8_t *)src, s_win_h);
     if (!wait) {
@@ -781,7 +781,7 @@ int moy_axs_kband(const uint16_t *px, int x, int y, int w, int rows) {
     if (err != ESP_OK) {
         return err;
     }
-    s_glass.valid = false;
+    moy_fold_glass_lost(&s_glass);
     err = moy_axs_arm_window_acquired(r[0], r[1], r[2], r[3]);
     if (err == ESP_OK) {
         spi_transaction_t hdr = { 0 };
@@ -846,7 +846,7 @@ static mp_obj_t moy_axs_init(size_t n_args, const mp_obj_t *pos, mp_map_t *kw) {
         moy_fold_reset();
         s_cs_open = false;
         s_fault = 0;
-        s_glass.valid = false;
+        moy_fold_glass_lost(&s_glass);
         moy_axs_set_full_window();
         return mp_const_none;
     }
@@ -941,7 +941,7 @@ static esp_err_t moy_axs_frame_begin(void) {
     }
     if (err != ESP_OK) {
         // Whatever is on the glass is no longer a picture this fold laid.
-        s_glass.valid = false;
+        moy_fold_glass_lost(&s_glass);
     }
     return err;
 }
@@ -1403,6 +1403,8 @@ static mp_obj_t moy_axs_fold_test(mp_obj_t back_in) {
     const uint8_t *keep_src = moy_flush.bnc_src;
     moy_flush.bnc_src = s_fbs[n];
     uint32_t bad = 0;
+    const bool ringed = moy_fold.ringed;    // the composite has no pad's outlines
+    moy_fold.ringed = false;
     // Pass 1: FULL window -- fold synthesis vs the rotate of the reference
     // composite the caller painted into fb n. Pass 2: the GAME window --
     // both paths again, over the sub-rect a steady play frame ships.
@@ -1433,6 +1435,7 @@ static mp_obj_t moy_axs_fold_test(mp_obj_t back_in) {
             }
         }
     }
+    moy_fold.ringed = ringed;
     moy_axs_set_full_window();
     moy_flush.bnc_src = keep_src;
     return mp_obj_new_int_from_uint(bad);
@@ -1449,7 +1452,7 @@ static mp_obj_t moy_axs_set_rot(mp_obj_t v_in) {
     moy_flush_drain();         // never flip mid-frame
     moy_axs_require_idle();
     s_rot = (int)v;
-    s_glass.valid = false;
+    moy_fold_glass_lost(&s_glass);
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(moy_axs_set_rot_obj, moy_axs_set_rot);
