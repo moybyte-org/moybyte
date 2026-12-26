@@ -23,6 +23,9 @@ frames an update, as a console behind its game does, most with the picture
 skipped; an update then may show a picture the emulator's own drawing
 passed within its update, so what a thread behind shows is not held to it.
 
+The emulator on a thread of its own as well (port/ahead.h), which no update
+waits for: the same again, behind.
+
 Then waited for again, on a console that scales a picture of the game's own
 size and on one that says so and takes none: the same pictures, the scale
 the nearest one ps1.c has. How many had another size than the screen is
@@ -266,6 +269,12 @@ def main():
                 " it hands over" % (name, len(want[0]), want[1].split()[1])
             if args.batch == 1:
                 said += ", and %d of %d shown" % in_order(name, "the thread, behind,", want, behind)
+            if args.batch == 1 and not args.press:      # a press is of an update, not of a frame
+                tail[1] = str(args.updates - 1)
+                ahead = play([exe] + tail + ["ahead", "lag=%d" % args.lag], tmp)
+                same_made(name, "the emulator's own thread", want, ahead, threads=True)
+                said += "; %d with the emulator on its own thread" % in_order(
+                    name, "the emulator's own thread", want, ahead)[0]
             print("%s; %d at the game's own size" % (said, sized))
 
 

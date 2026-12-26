@@ -99,7 +99,7 @@ PCSX_CORE = ["core/libpcsxcore/" + f for f in (
 # Its polygons by pcsx-esp32's own spans, and on a P4 its rows of them in
 # assembly, in place of the core's (PLAIN's "polys").
 PCSX_POLYS = ["unai/unai_poly.c", "cspace/cspace_rgb565.c"]
-PCSX_ROWS = ["unai/unai_poly_rows.S", "unai/unai_poly_gt.S", "unai/unai_poly_rows_il.S",
+PCSX_ROWS = ["unai/unai_poly_rows.S", "unai/unai_poly_gt.S", "unai/unai_poly_gt_8.S", "unai/unai_poly_gt_b0.S", "unai/unai_poly_rows_il.S",
              "unai/unai_poly_gt_il.S"]
 PCSX_INTERP = ["core/libpcsxcore/new_dynarec/emu_if.c"]
 # The core's GPU drawn on a thread of its own (port/ps1.c, THE RENDERER),

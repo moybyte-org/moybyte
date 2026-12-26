@@ -24,6 +24,7 @@
 #ifndef MOY_AHEAD_H
 #define MOY_AHEAD_H
 #include <pthread.h>
+#include <unistd.h>
 #include <stdlib.h>
 
 #include "bell.h"
@@ -35,13 +36,13 @@ static uint32_t g_before;               // the update's as it was before the las
 static bell_t g_go, g_done, g_begun;
 static uint32_t g_pics_begun;           // the thread's: the pictures it is to draw
 static int g_ahead;                     // the thread runs
+static int g_over;                      // the console's frames ended, where they are the thread's
 
 static uint32_t ran(void) { return __atomic_load_n(&g_ran, __ATOMIC_SEQ_CST); }
 
-static void *ahead_thread(void *arg) {
-    (void)arg;
+static void ahead_frames(void) {
     for (;;) {
-        while (__atomic_load_n(&g_due, __ATOMIC_SEQ_CST) != g_ran) {
+        while (__atomic_load_n(&g_due, __ATOMIC_SEQ_CST) != g_ran && !__atomic_load_n(&g_over, __ATOMIC_SEQ_CST)) {
             static uint32_t since;
             const int late = (int32_t)(__atomic_load_n(&g_before, __ATOMIC_SEQ_CST) - g_ran) > 0;
             const int shown = ++since >= (late ? AHEAD_LATE : AHEAD_EVERY) && may_ask();
@@ -55,9 +56,17 @@ static void *ahead_thread(void *arg) {
         }
         bell_ring(&g_done);
         bell_ring(&g_begun);
+        if (__atomic_load_n(&g_over, __ATOMIC_SEQ_CST)) return;
         bell_say(&g_go);
-        if (__atomic_load_n(&g_due, __ATOMIC_SEQ_CST) == g_ran) bell_sleep(&g_go);
+        if (__atomic_load_n(&g_due, __ATOMIC_SEQ_CST) == g_ran && !__atomic_load_n(&g_over, __ATOMIC_SEQ_CST)) {
+            bell_sleep(&g_go);
+        }
     }
+}
+
+static void *ahead_thread(void *arg) {
+    (void)arg;
+    ahead_frames();
     return NULL;
 }
 
@@ -79,6 +88,36 @@ static void ahead_start(void) {
     g_ahead = 1;
     atexit(ahead_settle);
 }
+
+// The other way round, from init(), where a chip gives a game's first thread a
+// core before its others (a P4): the console's frames, which are update() and
+// draw(), are the thread's, and the emulator runs here until they end. With no
+// thread to be had, as without it.
+#ifdef AHEAD_HERE
+void moy_cart_frames_(void);            // sdk/src/moycart.c
+
+static void *ahead_console(void *arg) {
+    (void)arg;
+    moy_cart_frames_();
+    __atomic_store_n(&g_over, 1, __ATOMIC_SEQ_CST);
+    bell_ring(&g_go);
+    return NULL;
+}
+
+static void ahead_here(void) {
+    pthread_t t;
+    bell_init(&g_go);
+    bell_init(&g_done);
+    bell_init(&g_begun);
+    g_ahead = 1;
+    if (pthread_create(&t, NULL, ahead_console, NULL) != 0) {
+        g_ahead = 0;
+        return;
+    }
+    ahead_frames();
+    pthread_join(t, NULL);
+}
+#endif
 
 // The frames `dt` is worth: no more are owed than AHEAD_OWED, and a console
 // too slow for that plays slower. That is two of the console's own frames at

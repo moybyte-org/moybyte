@@ -57,6 +57,7 @@ static const struct retro_core_option_v2_definition *g_options;
 // (native/moy_elf/moy_os.c's u_free), so that first ask is given nothing.
 #define RAM_AT 0x80000000ul
 
+
 // Each starts on a multiple of PHASE, not a few bytes past one as the heap has
 // it: what the game and the GPU keep in one cache line is then in one of a
 // P4's, and the same lines meet in its L2 on every start. The heap's own
@@ -146,6 +147,7 @@ int rv32rec_exec_publish(void *code, size_t size) {
     return moy_code_publish(code, size) == 0;
 }
 
+
 // The core looks game names up with strcasestr, which the chip's libc lacks
 // (build.py names it this on the P4).
 char *ps1_strcasestr(const char *hay, const char *needle) {
@@ -184,10 +186,10 @@ static void core_log(enum retro_log_level level, const char *fmt, ...) {
     va_end(ap);
 }
 
-// THE BATCH, as port/gba.c has it: the core's frameskip is libretro's, asked
-// for before every frame of a batch but the last. Where another core draws, a
-// picture costs the emulated speed little, so it is never two in a row; the
-// browser draws in the emulator's own thread, and there it is three at most.
+// THE BATCH, as port/gba.c has it, where an update runs the frames (in the
+// browser, or with no thread to be had): the core's frameskip is libretro's,
+// asked for before every frame of a batch but the last, never two in a row, or
+// in the browser, which draws in the emulator's own thread, three at most.
 #ifdef __wasm__
 #define SKIPS "3"
 #else
@@ -210,11 +212,10 @@ static const char *option(const char *key) {
         {"pcsx_rearmed_show_bios_bootlogo", "disabled"},
 #ifdef PS1_INLINE                       // a check build's, the emulator drawing
         {"pcsx_rearmed_gpu_thread_rendering", "disabled"},
-        {"pcsx_rearmed_spu_thread", "disabled"},
 #else
         {"pcsx_rearmed_gpu_thread_rendering", "enabled"},
-        {"pcsx_rearmed_spu_thread", "enabled"},
 #endif
+        {"pcsx_rearmed_spu_thread", "disabled"},    // the drawing's core has no time for it
     };
     for (size_t i = 0; i < sizeof OPTIONS / sizeof OPTIONS[0]; i++) {
         if (strcmp(key, OPTIONS[i].key) == 0) {
@@ -323,12 +324,13 @@ static void stretch(uint16_t *screen) {
 // the thread only where the core does: a read of video memory, a full queue,
 // a third picture asked for with two still to draw.
 //
-// The thread writes one of two pictures and gives it whole; an update takes
-// the newest for the one draw() shows, so a picture is shown when it is
-// drawn, an update or two after its frame was emulated. A picture given to
-// the console is its to read until the present returns, before the next
-// update: the thread writes the other, over one no update took if need be,
-// and neither waits for the other.
+// The thread writes one of three pictures and gives it whole; an update takes
+// the next for the one draw() shows, so a picture is shown when it is drawn,
+// an update or two after its frame was emulated. A picture given to the
+// console is its to read until the present returns, before the next update:
+// the thread writes another, over the older of two no update took if need be,
+// and never waits for the console. An update with none to take waits for the
+// one the thread has to make (picture_wait).
 //
 // The core's waits are condition variables, which the SDK has none of: each
 // is a mutex held empty that the one signal for the one waiter gives (its
@@ -460,16 +462,19 @@ void scond_signal(struct scond *c) {
 #define WIDE_W 640
 #define WIDE_H 256
 
-static uint16_t g_second[W * H];
+#define SHOTS 3
+static uint16_t g_second[W * H], g_third[W * H];
 static struct shot {
     uint16_t *px, *screen;              // the picture's words, and W x H of its own
     int w, h;
     void *own;                          // px's block where it is larger than the screen
     size_t room;                        // ...and its words
-} g_shot[2] = {{g_first, g_first, W, H, NULL, W * H}, {g_second, g_second, W, H, NULL, W * H}};
+} g_shot[SHOTS] = {{g_first, g_first, W, H, NULL, W * H}, {g_second, g_second, W, H, NULL, W * H},
+                     {g_third, g_third, W, H, NULL, W * H}};
 static struct shot *g_work = g_shot;    // the thread's, and g_busy says whether it writes it
 static pthread_mutex_t g_fresh_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct shot *g_busy, *g_fresh, *g_lent;  // under it: written, whole and not taken, the console's
+static struct shot *g_next;             // ...and whole and newer than g_fresh
 static struct shot *g_show = g_shot;    // the last one taken
 static int g_wide;
 static int g_stands;                    // the glass has g_show, with nothing drawn over it
@@ -599,13 +604,42 @@ static void vout_flip(const void *vram, int offset, int bgr24, int x, int y, int
     }
 }
 
+// An update with no new picture waits for the one the renderer has to make,
+// where it has one, so the console has the core once a picture and not as
+// often as it can ask.
+#include "bell.h"
+static bell_t g_made;                   // the renderer's: a picture is whole
+static uint32_t g_made_n;               // ...how many were
+
+static int coming(void) {
+    pthread_mutex_lock(&g_fresh_lock);
+    int fresh = g_fresh != NULL;
+    pthread_mutex_unlock(&g_fresh_lock);
+    return !fresh && (int32_t)(gpu_async_flips_added(&gpu) - __atomic_load_n(&g_made_n, __ATOMIC_SEQ_CST)) > 0;
+}
+
+static void picture_wait(void) {
+    while (!moy_rg_match() && coming()) {
+        bell_say(&g_made);
+        if (coming()) {
+            bell_sleep(&g_made);
+        }
+    }
+}
+
 // The thread at a frame's place in its queue.
 static int flip(const struct pl_vout_frame *f) {
     pthread_mutex_lock(&g_fresh_lock);
-    const struct shot *keep = g_lent != NULL ? g_lent : g_fresh != NULL ? g_fresh : g_show;
-    g_work = g_shot + (keep == g_shot);
-    if (g_fresh == g_work) {
-        g_fresh = NULL;
+    if (g_next != NULL) {               // the console is two behind: the older goes
+        g_work = g_fresh;
+        g_fresh = g_next;
+        g_next = NULL;
+    } else {
+        const struct shot *has = g_lent != NULL ? g_lent : g_show;
+        g_work = g_shot;
+        while (g_work == has || g_work == g_fresh) {
+            g_work++;
+        }
     }
     g_busy = g_work;
     pthread_mutex_unlock(&g_fresh_lock);
@@ -614,8 +648,10 @@ static int flip(const struct pl_vout_frame *f) {
     g_asked = NULL;
     pthread_mutex_lock(&g_fresh_lock);
     g_busy = NULL;
-    g_fresh = g_work;
+    *(g_fresh != NULL ? &g_next : &g_fresh) = g_work;
     pthread_mutex_unlock(&g_fresh_lock);
+    __atomic_store_n(&g_made_n, g_made_n + 1, __ATOMIC_SEQ_CST);
+    bell_ring(&g_made);
     return 0;
 }
 
@@ -635,19 +671,23 @@ static void set_mode(int w, int h, int raw_w, int raw_h, int bpp) {
     g_set_mode(w, h, raw_w, raw_h, bpp);
 }
 
+static int skip_next(void);
+
 static void renderer_start(void) {
     char s[2];
     g_wide = moy_cfg("wide_frames", 11, s, sizeof s) == 1 && s[0] == '1'
-             && beyond() >= 2u * WIDE_W * WIDE_H * sizeof(uint16_t)
+             && beyond() >= (unsigned)SHOTS * WIDE_W * WIDE_H * sizeof(uint16_t)
 #ifdef RV32REC                          // which may take its share of the same room
                                 + (RV32REC_CODE_KB - RV32REC_CODE_LEAST_KB) * 1024u
 #endif
         ;
+    bell_init(&g_made);
     g_set_mode = pl_rearmed_cbs.pl_vout_set_mode;
     pl_rearmed_cbs.pl_vout_set_mode = set_mode;
     g_core_flip = pl_rearmed_cbs.pl_vout_flip;
     pl_rearmed_cbs.pl_vout_flip = vout_flip;
     pl_rearmed_cbs.pl_vout_async = &FLIPS;
+    pl_rearmed_cbs.fskip_next = skip_next;
 }
 
 // An update starts: the last present has returned, so the console reads none
@@ -665,7 +705,8 @@ static void renderer_take(void) {
     pthread_mutex_lock(&g_fresh_lock);
     if (g_fresh != NULL) {
         g_show = g_lent = g_fresh;
-        g_fresh = NULL;
+        g_fresh = g_next;
+        g_next = NULL;
         g_stands = 0;
         g_shown++;
 #ifdef PS1_SCRIPT
@@ -723,6 +764,10 @@ static int video_threaded(const void *data) {
 #endif
 
 // -- the sound: stereo at the core's rate in, mono at the stream's out ---------
+
+#ifndef __wasm__
+#include "longer.h"
+#endif
 
 static int16_t g_snd[SND_RING];
 static uint32_t g_snd_n;
@@ -958,6 +1003,10 @@ uint32_t moy_rg_state(void) {
                       retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM));
 }
 
+#ifndef __wasm__
+static void ahead_here(void);
+#endif
+
 static void start_in_room(void) {
     if (!moy_rg_start(start)) {
         g_ready = 0;
@@ -966,32 +1015,121 @@ static void start_in_room(void) {
 
 void init(void) {
     core_call(start_in_room);
+#if !defined __wasm__ && !defined PS1_FLIPS
+    if (g_ready && g_threaded) {
+        ahead_here();
+    }
+#endif
 }
 
-static int g_due;                       // the frames this update runs
+// Emulated against shown, a line a minute of full-speed play (`dmesg`).
+static void run_line(int n, float dt) {
+    g_emulated += (uint32_t)n;
+    g_secs += dt;
+    if (g_emulated >= STATS_FRAMES) {
+        fprintf(stderr, "ps1: %u frames, %u drawn in %u ms\n", (unsigned)g_emulated, (unsigned)g_shown,
+                (unsigned)(g_secs * 1000.0f));
+        g_emulated = g_shown = 0;
+        g_secs = 0;
+    }
+}
+
+static int g_batch;                     // the frames this update runs, with no thread
 
 static void frames(void) {
-    for (int i = 0; i < g_due; i++) {
+    for (int i = 0; i < g_batch; i++) {
         if (g_behind != NULL) {
-            g_behind(true, 50, i + 1 < g_due);
+            g_behind(true, 50, i + 1 < g_batch);
         }
         retro_run();
         moy_rg_save_frame();
     }
 }
 
+static void sound(void) {
+    if (g_snd_n > 0) {
+        moy_snd(g_snd, (int32_t)g_snd_n);
+        g_snd_n = 0;
+    }
+}
+
+#ifndef __wasm__
+// THE EMULATOR AND THE CONSOLE (ahead.h). The console's frames have a thread
+// of their own, which asks for the game's and does not wait for them, so each
+// picture is shown as the renderer's has drawn it and the emulator waits for
+// neither.
+static int may_ask(void) { return 1; }  // the renderer keeps its own count (skip_next)
+static void sound_kept_up(void);
+
+static void play(int shown) {
+    (void)shown;                        // a frame's; the core's is the picture's (skip_next)
+#ifdef PS1_SCRIPT
+    read_pad();                         // of this frame's presses
+#endif
+    g_batch = 1;
+    core_call(frames);
+    sound_kept_up();
+}
+
+#define AHEAD_HERE
+#include "ahead.h"
+
+// The emulator is late: it owes the most it may but for one.
+static int late(void) {
+    return g_due - g_ran >= AHEAD_OWED - 1;
+}
+
+// A frame's sound, made longer (longer.h) while a late emulator leaves the
+// console's stream under STREAM_KEPT samples.
+#define STREAM_KEPT (SND_RATE * 40 / 1000)
+static void sound_kept_up(void) {
+    static int32_t depth;
+    int32_t room = moy_snd(g_snd, 0);
+    depth = depth > room ? depth : room;
+    static int16_t out[SND_RING + LONGER_MOST];
+    g_snd_n = (uint32_t)longer(out, g_snd, (int)g_snd_n, late() && depth - room < STREAM_KEPT);
+    if (g_snd_n > 0) {
+        moy_snd(out, (int32_t)g_snd_n);
+        g_snd_n = 0;
+    }
+}
+
+// The core asks as a game starts a picture whether to skip it: where the
+// emulator is late and would wait for the renderer, which has two to draw.
+static int skip_next(void) {
+    if (!g_ahead) {
+        return pl_rearmed_cbs.fskip_force;
+    }
+    return late() && gpu_async_flips_owed(&gpu) > 1;
+}
+#endif
+
 void update(float dt) {
     moy_rg_update();
     if (!g_ready) {
         return;
     }
+#ifndef __wasm__
+#ifdef PS1_SCRIPT
+    if (!g_ahead)                       // else as each frame starts (play)
+#endif
+#endif
     read_pad();
     moy_rg_stand();
+#ifndef __wasm__
+    if (g_ahead) {
+        renderer_let_go();
+        run_line(ahead_run(dt, 60), dt);
+        picture_wait();
+        renderer_take();
+        return;
+    }
+#endif
     int n = moy_rg_frames(dt, 60);
 #ifdef PS1_FLIPS                        // a check build (ps1_script.c):
     n = 1;                              // a frame an update, every one drawn
 #endif
-    g_due = n;
+    g_batch = n;
 #ifndef __wasm__
     renderer_let_go();
 #endif
@@ -1004,19 +1142,8 @@ void update(float dt) {
     if (g_frame != NULL) {
         stretch(g_screen);
     }
-    // Emulated against drawn, a line a minute of full-speed play (`dmesg`).
-    g_emulated += (uint32_t)n;
-    g_secs += dt;
-    if (g_emulated >= STATS_FRAMES) {
-        fprintf(stderr, "ps1: %u frames, %u drawn in %u ms\n", (unsigned)g_emulated, (unsigned)g_shown,
-                (unsigned)(g_secs * 1000.0f));
-        g_emulated = g_shown = 0;
-        g_secs = 0;
-    }
-    if (g_snd_n > 0) {
-        moy_snd(g_snd, (int32_t)g_snd_n);
-        g_snd_n = 0;
-    }
+    run_line(n, dt);
+    sound();
 }
 
 void draw(void) {
