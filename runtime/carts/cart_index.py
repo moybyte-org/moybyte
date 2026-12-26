@@ -72,7 +72,11 @@ What it does differently, because a console is not a PC:
     this image names (native/moy_net/moy_page.h); an index lists one of those
     a page and a console lists only the one that fits it (`fitting`); every
     other entry lists, and one whose `moybyte.api` names a console API level
-    above this console's says it needs a newer firmware (`newer_why`). A
+    above this console's says it needs a newer firmware (`newer_why`). An
+    index's `carts` holds the version of each cart the oldest console it keeps
+    runs, and its `newer` the versions that need a later one, any number of a
+    cart's in any order: a console lists the highest it runs and the index did
+    not withdraw (`_picked`). A
     board's TLS checks the server's certificate,
     but a server is not proof of what it serves; what lands is sandboxed,
     signed or validated data -- and Python carts (`runs_on`), which share
@@ -655,7 +659,7 @@ def _entry_steps(index, url, own, signed, revoked, out, budget_ms):
     if revoked is not None:
         revoked[url] = gone
     t = _ticks_ms()
-    for c in index.get("carts") or ():
+    for c, later in _picked(index, gone, trusted):
         if budget_ms is not None and _ticks_diff(_ticks_ms(), t) >= budget_ms:
             yield
             t = _ticks_ms()
@@ -692,13 +696,47 @@ def _entry_steps(index, url, own, signed, revoked, out, budget_ms):
         c["shelf"] = str(index.get("name") or "")
         c["signed"] = bool(signed)
         c["reviewed"] = bool(reviewed)
-        for key in ("official", "revoked"):
+        for key in ("official", "revoked", "later"):
             c.pop(key, None)              # stamped here, never read from the entry
+        if later:
+            c["later"] = later
         if official:
             c["official"] = True
         if gone.get(c["id"]):
             c["revoked"] = list(gone[c["id"]])
         out.append(c)
+
+
+def _picked(index, gone, trusted):
+    """(entry, later) for each cart of `index`: its entry in `carts`, or the
+    highest version of it in `newer` this console runs, less one the index
+    withdrew (`gone`) or that is no entry; `later` is the API level of a
+    version above that one, which this console does not run, or None."""
+    more = {}
+    newer = index.get("newer")
+    for n in newer if isinstance(newer, list) else ():
+        if isinstance(n, dict) and type(n.get("version")) is int \
+                and isinstance(n.get("id"), str) and isinstance(n.get("folder"), str) \
+                and n["version"] not in gone.get(n["id"], ()) \
+                and (api_above(api_level(n)) is not None
+                     or check_cart(n, trusted and builtin_ns(n["id"])) is None):
+            more.setdefault("%s/%s" % (n["id"], n["folder"]), []).append(n)
+    for c in index.get("carts") or ():
+        later = None
+        got = more.get("%s/%s" % (c.get("id"), c.get("folder"))) if more and isinstance(c, dict) else None
+        if got and type(c.get("version")) is int and c.get("runtime") != "web":
+            best = c
+            stale = api_above(api_level(c)) is not None or c["version"] in gone.get(c["id"], ())
+            for n in got:
+                if api_above(api_level(n)) is None and (stale or n["version"] > best["version"]):
+                    best = n
+                    stale = False
+            for n in got:
+                if n["version"] > best["version"] and api_above(api_level(n)) is not None:
+                    level = api_level(n)
+                    later = level if later is None else min(later, level)
+            c = best
+        yield c, later
 
 
 # -- the sources ------------------------------------------------------------------
@@ -1696,7 +1734,8 @@ def _wants(folder, ident):
 
 class _Scan:
     """An index document fed a piece at a time (`feed`), never held whole:
-    the members beside its carts kept (_TOP), each entry of its `carts` read
+    the members beside its carts kept (_TOP), each entry of its `carts` and
+    its `newer` read
     into one buffer reused entry after entry, without its lines'
     indentation and with only its members `keep` names (all when None),
     and parsed in place only when it holds `tag` and then kept when
@@ -1704,8 +1743,8 @@ class _Scan:
     another cart's is dropped once it fills the buffer. An entry that
     fills it before its folder is read is held from there as its folder
     and id alone (_NAMING), and when they are the ones `want` asks for,
-    its place among the entries is `missed`: a read with `only` that
-    place holds that entry and no other. The bytes its
+    its place among the entries is in `missed`: a read with `only` those
+    places holds those entries and no other. The bytes its
     signature covers are hashed as they pass, all but the last _SIG_HOLD,
     which `finish` reads for the `sig` member (split_signed). No capture
     grows past `most` bytes (entry_max()): an entry past them that names
@@ -1720,7 +1759,8 @@ class _Scan:
         self.only = only
         self.n = -1               # the entry being read, counted from 0
         self.naming = False       # it is held as its folder and id alone
-        self.missed = None
+        self.missed = []
+        self.at = []              # the places of those kept
         self.h = hashlib.sha256(SIG_SCHEME)
         self.hold = (bytearray(_SIG_HOLD), bytearray(_SIG_HOLD))
         self.held = 0             # bytes of hold[0] not yet hashed: the document's end
@@ -1742,9 +1782,11 @@ class _Scan:
         self.drop = False         # the member being read is not one `keep` names
         self.carts_next = False
         self.in_carts = False
+        self.newer = False        # the list is `newer`, not `carts`
         self.sig = False
         self.top = {}
         self.found = []
+        self.later = []           # and the ones of `newer`
         self.big = 0              # entries past `most`, never read
         self.over = False         # one of them names the folder `tag` names
 
@@ -1838,7 +1880,7 @@ class _Scan:
         if what == "entry":
             self.n += 1
             self.naming = False
-            if self.only is not None and self.n != self.only:
+            if self.only is not None and self.n not in self.only:
                 self.cn = _SKIPPED
 
     def _naming(self):
@@ -1969,8 +2011,9 @@ class _Scan:
                 if self.key in _TOP:
                     self._begin("value")
                     start = i + 1
-                elif self.key == b"carts":
+                elif self.key == b"carts" or self.key == b"newer":
                     self.carts_next = True
+                    self.newer = self.key == b"newer"
             i += 1
         if self.what is not None:
             self._take(b, start, n)
@@ -1994,10 +2037,12 @@ class _Scan:
         if not self.want(c):
             return
         if self.naming:
-            if self.missed is None:
-                self.missed = self.n
+            self.missed.append(self.n)
         else:
-            self.found.append(c)
+            self.at.append(self.n)
+            if self.newer and api_above(api_level(c)) is not None:
+                c = {k: c.get(k) for k in ("id", "folder", "version", "moybyte")}   # all `_picked` reads
+            (self.later if self.newer else self.found).append(c)
 
     def _value(self):
         key = self.key.decode()
@@ -2020,7 +2065,7 @@ class _Scan:
         if got is not None:
             self.h.update(got[0][len(SIG_SCHEME):])
             signed = _verify_digest(self.h.digest(), got[1], url, keys)
-        index = {"carts": self.found}
+        index = {"carts": self.found, "newer": self.later}
         for key, raw in self.top.items():
             try:
                 index[key] = json.loads(raw.decode())
@@ -2048,7 +2093,7 @@ class EntryRead:
     stamped with `url` all the same, their assets resolved against it.
     An index whose entries do not open with their folder (web_pack.ENTRY_LEAD)
     can name the one asked for only after it filled the buffer: the index
-    is then read a second time for that entry alone (_Scan's `missed`), so
+    is then read a second time for its entries alone (_Scan's `missed`), so
     no read holds another entry whatever the order of its members."""
 
     def __init__(self, net, url, folder, ident=None, own=None, read_from=None):
@@ -2109,7 +2154,7 @@ class EntryRead:
         self.close()
         scan, self._scan = self._scan, None
         index, signed = scan.finish(self.src)
-        missed = scan.missed if scan.only is None and not scan.found else None
+        missed = scan.missed + scan.at if scan.only is None and scan.missed else None
         if scan.over and not scan.found:
             raise InstallError(TOO_BIG, "%s: its entry for %s is larger than the %d bytes this "
                                "console reads of one" % (self.src, self._wants[0].decode(), scan.most))
