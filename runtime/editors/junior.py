@@ -63,6 +63,7 @@ import junior_kinds as K
 import junior_hints as Hn
 import junior_pics as _pics
 from ticks import _ticks_ms, _ticks_diff
+from moy_store_base import SCENE_EXT
 
 _ASK = (0b01110, 0b10001, 0b00001, 0b00110, 0b00100, 0b00000, 0b00100)   # Moy's "?"
 
@@ -75,7 +76,7 @@ _ASK = (0b01110, 0b10001, 0b00001, 0b00110, 0b00100, 0b00000, 0b00100)   # Moy's
 UNIT = 1
 # What Junior's edits write: Undo walks them all as one (`Junior.undo`).
 FILES = ("blocks.json", "main.py", "sprites.moygfx", "flags.moyflags", "map.moymap", "config.json", "sounds.json",
-         "images/backdrop.moyimg", "scenes") + tuple(["scenes/level%d.moyscene" % (n + 1) for n in range(MAX_LEVELS)])
+         "images/backdrop.moyimg", "scenes") + tuple(["scenes/level%d" % (n + 1) + SCENE_EXT for n in range(MAX_LEVELS)])
 
 
 def _place_of(files):
