@@ -176,6 +176,7 @@ static inline void moy_turn_give(moy_turn_t *t) {
 void moy_mutex_init(moy_mutex_t *m, bool recursive);
 void moy_mutex_lock(moy_mutex_t *m);
 bool moy_mutex_trylock(moy_mutex_t *m);
+bool moy_mutex_lock_ms(moy_mutex_t *m, uint32_t ms);    // false: not had in `ms`
 void moy_mutex_unlock(moy_mutex_t *m);
 void moy_mutex_destroy(moy_mutex_t *m);
 #elif defined(MOY_THREADS)

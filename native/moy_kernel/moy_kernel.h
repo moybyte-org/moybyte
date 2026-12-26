@@ -133,6 +133,11 @@ const char *moy_kernel_reset_name(int reason);
 // the feeds counted since armed (or since `reset`).
 void moy_kernel_feed(void);
 void moy_kernel_rest(void);
+// The start, on a board with a panel: watched from before first light, a
+// minute long, fed by the store's ticks; `watch_started` ends that, and the
+// loop's first frame arms the frame's own.
+void moy_kernel_watch_start(void);
+void moy_kernel_watch_started(void);
 bool moy_kernel_watchdog(uint32_t *timeout_ms, uint32_t *max_gap_ms, uint32_t *frames, bool reset);
 // A wait on the VM task that ends by itself, may outlast the timeout and has
 // no turn to feed in (lwIP's name lookup): off the watchdog around it. False
@@ -140,6 +145,8 @@ bool moy_kernel_watchdog(uint32_t *timeout_ms, uint32_t *max_gap_ms, uint32_t *f
 bool moy_kernel_watch_off(void);
 void moy_kernel_watch_on(void);
 
+// MOY_TEST_TURN's card gate, on a board whose card shares the panel's bus.
+void moy_lcd_card_gate(int on);
 // Dev only: arm a MOY_TEST_* one-shot and restart; crash the board now, or
 // `after_us` from now while the caller goes on (from the esp_timer task).
 void moy_kernel_test_restart(int test);

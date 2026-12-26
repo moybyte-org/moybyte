@@ -91,7 +91,7 @@ const char *moy_crash_role_name(int role) {
 void moy_kstate_open(moy_kstate_t *st) {
     if (st->magic == MOY_KSTATE_MAGIC
             && st->next <= MOY_BOOT_RECOVERY && st->reason <= MOY_WHY_CRASHES
-            && st->test <= MOY_TEST_WAKE) {
+            && st->test <= MOY_TEST_HANG) {
         // A state an older image left has no count: its bytes past the ids
         // were never written.
         if (st->crash_limit > 32 || st->crashes > 32) {

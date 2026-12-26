@@ -131,7 +131,8 @@ enum {
 };
 
 // Dev-only one-shots, armed over the dev channel for the gate.
-enum { MOY_TEST_NONE = 0, MOY_TEST_VM_START, MOY_TEST_HEAP, MOY_TEST_WAKE };
+enum { MOY_TEST_NONE = 0, MOY_TEST_VM_START, MOY_TEST_HEAP, MOY_TEST_WAKE,
+       MOY_TEST_TURN, MOY_TEST_HANG };
 
 // THE CRASH COUNT: a boot whose intake takes a record of the console's own
 // (a crash no app, wallpaper or game was open in: role NONE or SERVICE, a

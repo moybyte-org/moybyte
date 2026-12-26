@@ -335,6 +335,7 @@ static mp_obj_t mod_mode(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_mode_obj, mod_mode);
 
+#pragma weak moy_lcd_card_gate
 static mp_obj_t mod_test(mp_obj_t kind) {
     const char *k = mp_obj_str_get_str(kind);
     if (strcmp(k, "vm_start") == 0) {
@@ -343,8 +344,12 @@ static mp_obj_t mod_test(mp_obj_t kind) {
         moy_kernel_test_restart(MOY_TEST_HEAP);
     } else if (strcmp(k, "wake") == 0) {
         moy_kernel_test_restart(MOY_TEST_WAKE);
+    } else if (strcmp(k, "turn") == 0 && moy_lcd_card_gate != NULL) {
+        moy_kernel_test_restart(MOY_TEST_TURN);
+    } else if (strcmp(k, "hang") == 0) {
+        moy_kernel_test_restart(MOY_TEST_HANG);
     }
-    mp_raise_ValueError(MP_ERROR_TEXT("test: 'vm_start', 'heap' or 'wake'"));
+    mp_raise_ValueError(MP_ERROR_TEXT("test: 'vm_start', 'heap', 'wake', 'turn' or 'hang'"));
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_test_obj, mod_test);
 

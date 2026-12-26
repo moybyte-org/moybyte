@@ -114,6 +114,7 @@ typedef struct {
     #else
     int slots, slot_used;           // the glass's slots taken, of the last its bytes
     bool sent_all;                  // every band of the frame reached the glass
+    bool over;                      // a band timed out: no more of the play is shown
     uint32_t skipped;               // bands that did not change, not shipped
     uint32_t px_sent;               // pixels shipped
     #endif
@@ -500,7 +501,7 @@ static void band_send(moy_scr_t *s, void *ctx) {
     int rows = s->y1 - s->y0;
     int w = s->w;
     int x = s->dx0, n = s->dx1 - s->dx0;
-    if (n <= 0) {
+    if (n <= 0 || P.over) {
         P.skipped++;
         return;
     }
@@ -510,8 +511,10 @@ static void band_send(moy_scr_t *s, void *ctx) {
                     (size_t)n * sizeof(uint16_t));
         }
     }
-    if (MOY_KERNEL_PANEL(band)(s->px, x, s->y0, n, rows) != 0) {
+    int e = MOY_KERNEL_PANEL(band)(s->px, x, s->y0, n, rows);
+    if (e != 0) {
         P.sent_all = false;
+        P.over |= e == ESP_ERR_TIMEOUT;
     }
     P.px_sent += (uint32_t)(n * rows);
     s->band = P.bands[s->band == P.bands[0]];
@@ -569,7 +572,7 @@ static void play_task(void *arg) {
             P.chime_on = true;
         }
         uint32_t ta = anim_us();
-        if (ta >= still_us) {
+        if (ta >= still_us || P.over) {
             break;
         }
         // Drawn for when it will be seen.
@@ -608,10 +611,14 @@ static void play_task(void *arg) {
     (void)buf_clean(last, &P.g);
     frame(last, MOY_BOOT_ANIM_DURATION_MS, NULL);
     #else
-    frame(NULL, MOY_BOOT_ANIM_DURATION_MS, &P.keep[0]);
+    if (!P.over) {
+        frame(NULL, MOY_BOOT_ANIM_DURATION_MS, &P.keep[0]);
+    }
     #endif
-    sleep_until(MOY_BOOT_ANIM_DURATION_MS * 1000u);
-    while (since_t0_us() < MOY_BOOT_ANIM_DURATION_MS * 1000u) {
+    if (!P.over) {
+        sleep_until(MOY_BOOT_ANIM_DURATION_MS * 1000u);
+    }
+    while (!P.over && since_t0_us() < MOY_BOOT_ANIM_DURATION_MS * 1000u) {
         vTaskDelay(1);
     }
     const uint16_t *owed, *shown = NULL;

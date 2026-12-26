@@ -576,6 +576,7 @@ static void k_screen(k_floor_t *k) {
 
 // The floor: never returns. Runs on the VM task's stack, with no VM.
 void moy_kernel_recovery(int why) {
+    moy_kernel_rest();
     // PSRAM, which no VM has taken on a floor's boot: the view and the
     // screen's state are kilobytes that internal SRAM would hold from boot on
     // every console.
