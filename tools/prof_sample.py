@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import argparse
 import glob
+import hashlib
 import os
 import subprocess
 import sys
@@ -77,13 +78,25 @@ _ADDR2LINE = {
 
 
 def board_elf(board_dir):
-    """The image the board is (presumably) running, from its own build tree."""
+    """The ELF of the image this tree flashes, from its own build. An image
+    carries its ELF's SHA-256 (ESP-IDF's app description): where dist/ holds
+    another build's image, this ELF would name its addresses wrong, and is
+    refused."""
+    import board_config
     hits = glob.glob(os.path.join(
         board_dir, ".build", "micropython", "ports", "esp32",
         "build-MOYBYTE_*", "micropython.elf"))
     if not hits:
         sys.exit("no built ELF under %s -- build the board first, and note the\n"
                  "profile is only true of the image actually flashed." % board_dir)
+    image = os.path.join(ROOT, board_config.load(board_dir).get("flash", {}).get("image", ""))
+    if os.path.isfile(image):
+        with open(hits[0], "rb") as f:
+            of = hashlib.sha256(f.read()).digest()
+        with open(image, "rb") as f:
+            if of not in f.read():
+                sys.exit("%s is not the build of %s: no address of that image can be named"
+                         % (os.path.relpath(hits[0], ROOT), os.path.relpath(image, ROOT)))
     return hits[0]
 
 
