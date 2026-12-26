@@ -837,3 +837,16 @@ def test_identity_is_absent_rather_than_fatal_on_a_usb_provisioned_board(
     assert zero_host.identity()["name"] == "attic"
     p.write_text("not json at all")
     assert zero_host.identity() == {}
+
+
+def test_a_network_file_that_will_not_read_is_not_written_over(tmp_path):
+    """The setup form and Improv add a network to the saved ones: a file that
+    is there and will not read refuses the save, a missing one is empty."""
+    import zero_improv
+    folder = tmp_path / "wifi.json"
+    for read in (zero_setup._read_json, zero_improv.read_json):
+        assert read(str(folder)) is None
+    folder.mkdir()                          # EISDIR: any error but "no such file"
+    for read in (zero_setup._read_json, zero_improv.read_json):
+        with pytest.raises(OSError):
+            read(str(folder))

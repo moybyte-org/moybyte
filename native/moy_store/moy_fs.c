@@ -869,12 +869,24 @@ static void heal(const char *path, const moy_buf_t *b) {
     moy_fs_write(path, b->p, b->n);     // best effort
 }
 
+static int read_in(const char *path, moy_vol_here_t *here, const char *name,
+                   moy_buf_t *out, int strict);
+
 int moy_fs_read(const char *path, const char *at, moy_buf_t *out) {
-    return moy_fs_read_in(path, NULL, at, out);
+    return read_in(path, NULL, at, out, 0);
+}
+
+int moy_fs_read_strict(const char *path, moy_buf_t *out) {
+    return read_in(path, NULL, NULL, out, 1);
 }
 
 int moy_fs_read_in(const char *path, moy_vol_here_t *here, const char *name,
                    moy_buf_t *out) {
+    return read_in(path, here, name, out, 0);
+}
+
+static int read_in(const char *path, moy_vol_here_t *here, const char *name,
+                   moy_buf_t *out, int strict) {
     int rc;
     if (here != NULL) {
         const char *at = moy_vol_here_name(here, name);
@@ -884,10 +896,12 @@ int moy_fs_read_in(const char *path, moy_vol_here_t *here, const char *name,
     }
     moy_buf_t rec;
     if (rc != 0) {
-        if (read_bak(path, &rec, 1) != 0) {
+        if ((strict && rc != MOY_ENOENT) || read_bak(path, &rec, 1) != 0) {
             return rc;              // the original error
         }
-        heal(path, &rec);
+        if (rc == MOY_ENOENT) {     // else it is there: never written over unread
+            heal(path, &rec);
+        }
         *out = rec;
         return 0;
     }
@@ -1098,7 +1112,9 @@ int moy_fs_read_into(const char *path, moy_fs_sink_t *k) {
         // the file cannot be read, or a truncated publish: finish it
         if (r == 0) {
             sum_t s;
-            heal_from(bak, skip, path);
+            if (rc == 0 || rc == MOY_ENOENT) {      // else it is there, unread
+                heal_from(bak, skip, path);
+            }
             int r2 = pour(bak, skip, k, &s, &refused);
             rc = r2 == 0 || refused || rc == 0 ? r2 : rc;   // else the file's own error
         }

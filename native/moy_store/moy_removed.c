@@ -100,8 +100,8 @@ int moy_removed_load(const char *root, moy_buf_t *out) {
     moy_buf_t b = { NULL, 0 };
     int rc = sibling(root, MOY_REMOVED_NAME, path, sizeof path)
              ? moy_fs_read_file(path, (size_t)-1, &b) : MOY_EINVAL;
-    if (rc == MOY_ENOMEM) {
-        return rc;
+    if (rc != 0 && rc != MOY_ENOENT && rc != MOY_EINVAL) {
+        return rc;                      // it is there: no empty record, which a note would save
     }
     size_t cap = (rc == 0 ? b.n : 0) + 2u;
     char *o = moy_store_alloc(cap);

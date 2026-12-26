@@ -310,6 +310,10 @@ class ConsoleWifi(PageWifi):
     def saved(self):
         return _saved(self.ws.wifi)
 
+    def kept(self):
+        w = self.ws.wifi
+        return w._store.load_wifi(w._root, True)
+
     def _write(self, nets):
         w = self.ws.wifi
         w._store.save_wifi(nets, w._root)

@@ -833,8 +833,13 @@ def unremove(root, folders):
 
 
 def unremoved(seed, root):
-    """The roster `seed` less the built-ins removed from the store `root`."""
-    removed = load_removed(root)
+    """The roster `seed` less the built-ins removed from the store `root`;
+    none of it while the record will not read, so no removed one comes back."""
+    try:
+        removed = load_removed(root)
+    except OSError as exc:
+        print("SEED: the removal record would not read:", exc)
+        return []
     if not removed:
         return seed
     packed = is_packed(seed)

@@ -776,6 +776,48 @@ def test_the_keys_outlive_a_restart_and_a_broken_file_reads_as_none(tmp_path):
     assert nb.web_keys() == []
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file")
+def test_a_keys_file_that_will_not_read_is_never_saved_over(tmp_path):
+    """A read that fails is no missing file (a card's error, no memory for
+    the open): the browsers and the board's id stay in it, whatever is asked
+    meanwhile. A page is told to come back, never that its key is unknown,
+    which it would forget; and the next use that reads finds them all."""
+    h = _host(tmp_path)
+    page = _paired(h)
+    kid = page.keys[page.board][0]
+    f = tmp_path / "system" / "webkeys"
+    text = f.read_bytes()
+    nb.web_auth(None)
+    assert nb.web_keys() is None, "before the sign-in has its folder nobody can say"
+    f.chmod(0)
+    try:
+        nb.web_auth(str(tmp_path / "system"))
+        assert nb.web_keys() is None and h.browsers() == []
+        assert nb.web_key_drop(kid) == 0 and nb.web_key_drop("all") == 0
+        with pytest.raises(Refused) as no:
+            page.sign_in()
+        assert no.value.status == 503
+        with pytest.raises(Refused):
+            _page(h).pair_token(nb.web_token())
+    finally:
+        f.chmod(0o600)
+    assert f.read_bytes() == text
+    assert [k[0] for k in nb.web_keys()] == [kid]
+    page.sign_in()
+
+
+def test_a_power_cut_between_the_two_renames_of_a_card_keeps_the_browsers(tmp_path):
+    """On FAT a replace removes the old file before the new one takes its name:
+    the .tmp alone is the whole table."""
+    page = _paired(_host(tmp_path))
+    f = tmp_path / "system" / "webkeys"
+    nb.web_auth(None)
+    f.rename(tmp_path / "system" / "webkeys.tmp")
+    assert nb.web_auth(str(tmp_path / "system")) == page.board
+    assert [k[0] for k in nb.web_keys()] == [page.keys[page.board][0]]
+    assert f.read_text().startswith("moy-webkeys 1 %s\n" % page.board)
+
+
 # Past any build's MOY_WEB_PATH_MAX: a board's 96 bytes, the host library's 4096.
 _PAST_THE_LIMIT = "/" + "d/" * 2100
 

@@ -1647,7 +1647,9 @@ class BlockEditorUI:
         except Exception as exc:  # noqa: BLE001
             be.dirty = True
             self.blk_status = "CAN'T SAVE"
-            ws.run.project.save_failed = True
+            rc = getattr(exc, "errno", None) or 12
+            ws.run.project.unsaved["blocks.json"] = rc
+            ws.run.project.refused("Can't save the blocks", rc)
             print("Moybyte save blocks failed:", self._err_text(exc))
             return False
 

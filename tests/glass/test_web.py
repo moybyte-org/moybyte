@@ -4673,17 +4673,6 @@ def _zback():
     if _zwas:
         wh.carts_root, wh.files_root, wh.auth, wh._auth_source = _zwas.pop()
         wh._configure(wh.port)
-def _zkeys(path, text):
-    def write():
-        with open(path, 'w') as f:
-            f.write(text)
-    g = getattr(ws, 'with_sd', None)
-    write() if g is None else g(write)
-    net = __import__('moy_net')
-    net.web_auth(None)
-    net.web_auth(ws.webhost.auth)
-def _zkeep():
-    ws._g['_zkept'] = (ws.webhost.auth + '/webkeys', _zw(ws.webhost.auth + '/webkeys'))
 def _zmake(root):
     for d in ('', '/carts', '/files', '/system'):
         try:
@@ -4713,12 +4702,35 @@ def _token(board):
 
 
 def _bench_gone(board):
-    """WEB_BENCH taken back: the console on its own store and browsers."""
+    """WEB_BENCH taken back: the console on its own store."""
     board.pyval(
-        "(lambda g=ws._g: (g['_zback'](), '_zkept' in g and g['_zkept'][1] and "
-        "g['_zkeys'](*g['_zkept']), g['_zdrop'](%r), [g.pop(k, None) for k in "
-        "('_zw', '_zkeys', '_zkeep', '_zkept', '_zroots', '_zback', '_zwas', '_zmake', '_zdrop', "
+        "(lambda g=ws._g: (g['_zback'](), g['_zdrop'](%r), [g.pop(k, None) for k in "
+        "('_zw', '_zroots', '_zback', '_zwas', '_zmake', '_zdrop', "
         "'_zos')]) and None)()" % FLASH_STORE, timeout=60, strict=True)
+
+
+# THE BROWSERS A CHECK PAIRED, and no other, are the ones it takes off: by the
+# id each got as it paired, never as what a list read before the check lacks. A
+# console that has not read its keys file lists none, and every browser of its
+# owner's would be such a difference (a CoreS3's five, 2026-12-26).
+KIDS = {"js": "'KIDS ' + JSON.stringify(Object.values(JSON.parse(localStorage.getItem("
+              "'moybyte.keys') || '{}')).map(function (k) { return k.kid; }))"}
+
+
+def _room_to_pair(board):
+    """Skip where a pairing would let one of the console's own browsers go
+    (MOY_WA_KEYS), or its keys file does not read."""
+    keys = board.pyval("(ws.webhost.browsers(), __import__('moy_net').web_keys())[1]",
+                       timeout=30, strict=True)
+    if keys is None:
+        pytest.skip("the console's paired browsers do not read now")
+    if len(keys) >= 16:
+        pytest.skip("16 browsers are paired: one more takes the oldest's place")
+
+
+def _unpair(board, kids):
+    for kid in kids or ():
+        board.pyval("__import__('moy_net').web_key_drop(%r)" % kid, timeout=60, strict=True)
 
 
 @needs("console", "http")
@@ -4789,7 +4801,7 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
 
     try:
         board.pyexec(WEB_BENCH, strict=True)
-        on("g['_zkeep']()")         # a full table lets its oldest browser go for the bench's
+        _room_to_pair(board)
         own = on("(ws.webhost.carts_root, ws.webhost.files_root, ws.webhost.auth)")
         round_trip(*own, _token(board), home=True)
         if own[0].startswith("/sd"):
@@ -4840,7 +4852,7 @@ def test_a_page_s_save_leaves_the_console_its_frames(board):
 
     try:
         board.pyexec(WEB_BENCH, strict=True)
-        board.pyval("(ws._g['_zkeep'](), ws._g['_zmake'](%r), ws._g['_zroots'](%r)) and None"
+        board.pyval("(ws._g['_zmake'](%r), ws._g['_zroots'](%r)) and None"
                     % (FLASH_STORE, FLASH_STORE), timeout=60, strict=True)
         token = _token(board)
         sock.signed(lambda b: b.pair_token(token))
@@ -4890,6 +4902,7 @@ def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, paged, tmp_pat
     The board's Editor then opens the other, and the page's Editor refuses
     that one, "Open on the console"."""
     _needs_page(board)
+    _room_to_pair(board)
     page_cart, board_cart = TWO_WRITERS
     line = board.cmd("web", wait_for="WEB ", timeout=60)
     url, end = "", time.monotonic() + 90
@@ -4938,7 +4951,7 @@ def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, paged, tmp_pat
             tmp_path, "two_writers", "?dev=1&desktop=1#" + frag,
             [{"waitFor": "(function () { var s = document.getElementById('s'); "
                          "return !!(s && s.textContent == 'live'); })()", "timeout": 120000},
-             {"wait": OPEN_MS + 1000},
+             KIDS, {"wait": OPEN_MS + 1000},
              {"js": edit % json.dumps(page_cart)},
              {"waitFor": "window.__moyEdited != null", "timeout": 30000},
              {"js": said % "PAGE"},
@@ -4959,6 +4972,8 @@ def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, paged, tmp_pat
         finally:
             _web_off(board)
             board.cmd("state", wait_for="STATE ", timeout=120.0)    # _skip_served_off's
+    _unpair(board, next(json.loads(j[5:]) for j in js
+                        if isinstance(j, str) and j.startswith("KIDS ")))
     page = next(json.loads(j[5:]) for j in js if isinstance(j, str) and j.startswith("PAGE "))
     assert page["edited"].startswith("editing "), page
     assert "opens" in seen, "the board never held the page's cart: %s" % seen
@@ -5046,18 +5061,6 @@ def _zbox(key):
     ox, oy = w.content_rect()[:2] if w is not None and ws.wm.has_desk else (0, 0)
     k = getattr(ws, 'render_scale', 1)
     return ((r[0] + ox + r[2] // 2) * k, (r[1] + oy + r[3] // 2) * k)
-_zkf = ws.carts_root[:ws.carts_root.rfind('/')] + '/system/webkeys'
-def _zkeep():
-    try:
-        with open(_zkf, 'rb') as f:
-            ws._g['_zkept'] = f.read()
-    except OSError:
-        ws._g['_zkept'] = None
-def _zback():
-    if _zkept is None:
-        return _zrm(_zkf)
-    with open(_zkf, 'wb') as f:
-        f.write(_zkept)
 """
 
 
@@ -5122,6 +5125,7 @@ def test_works_offline_keeps_a_console_s_page_with_no_internet(board, tmp_path):
         assert not on("ws.console_offline.choose(True)[0]")
         assert not on("ws.console_offline.chosen()"), "a choice with no room is kept"
         pytest.skip("%d KB free for a copy of %d: refused" % (st["free"] >> 10, st["needs"] >> 10))
+    _room_to_pair(board)
     base, folder = None, None
 
     def idle():
@@ -5140,16 +5144,15 @@ def test_works_offline_keeps_a_console_s_page_with_no_internet(board, tmp_path):
             text = page.run([{"waitFor": "(function () { var s = document.getElementById('s'); "
                                          "return !!(s && s.textContent == 'live'); })()",
                               "timeout": 120000},
-                             {"waitFor": BOOTED, "timeout": 120000},
+                             KIDS, {"waitFor": BOOTED, "timeout": 120000},
                              {"js": "'BOOT ' + JSON.stringify(window.moyBoot || null)"}],
                             query="?handheld=1&dev=1" + frag, boot_ms=180000, strict=True, quiet=True)
         finally:
             page.close()
+        _unpair(board, _tagged(text, "KIDS"))
         return _tagged(text, "BOOT")["from"]
 
     before = on("__import__('moy_code').stats()['area']")
-    board.pyexec(WEB_BENCH, strict=True)
-    on("ws._g['_zkeep']()")              # the paired browsers, less this one after
     try:
         on("ws.console_offline.press() or 1")
         print("chosen: %s" % idle())
@@ -5175,7 +5178,6 @@ def test_works_offline_keeps_a_console_s_page_with_no_internet(board, tmp_path):
             push_cart.drop_folders(board, [folder])
         if base is not None:
             _web_off(board)
-        _bench_gone(board)
         _home_desk(board)
         print("the code area: %s, then %s" % (before, on("__import__('moy_code').stats()['area']")))
         board.cmd("state", wait_for="STATE ", timeout=120.0)
@@ -5215,13 +5217,14 @@ def test_the_page_and_the_console_share_one_trash(board, paged, tmp_path):
         assert at, "%s is not on the glass" % key
         board.tap(at[0], at[1], settle=1.0)
 
-    on("g['_zkeep']()")                     # the paired browsers, less this one after
+    _room_to_pair(board)
     on("g['_zaside']()")
-    page = None
+    page, kids = None, ()
     try:
         crc = on("g['_zmake'](%r, %r, 160)" % (folder, name))
         page, load = _paired_page(board, paged, tmp_path)
         load()
+        kids = _tagged(page.run([KIDS], quiet=True), "KIDS")
         _in_files(page, kind, "Delete")
         page.run(FILES_SENT, quiet=True)
         assert where() == (None, crc), "deleted on the page"
@@ -5252,11 +5255,11 @@ def test_the_page_and_the_console_share_one_trash(board, paged, tmp_path):
         if page is not None:
             page.close()
             _web_off(board)
+        _unpair(board, kids)
         on("g['_zrm'](%s)" % here)
         on("g['_zunside']()")
         for p in reversed(made):
             on("g['_zrm'](%r)" % p)
-        on("g['_zback']()")
         board.pyexec("for _k in [k for k in ws._g if k[:2] == '_z']:\n    del ws._g[_k]")
         _home_desk(board)
         board.cmd("state", wait_for="STATE ", timeout=120.0)

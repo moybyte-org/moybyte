@@ -112,6 +112,7 @@
       {"py": "write(path, data)", "hand": true},
       {"py": "write_bytes(path, data)", "hand": true},
       {"py": "read_recover(a0, a1=None)", "hand": true},
+      {"py": "read_strict(a0)", "hand": true},
       {"py": "read(path)", "hand": true},
       {"py": "read_bytes(path, cap)", "hand": true},
       {"py": "read_stamped(path)", "hand": true},

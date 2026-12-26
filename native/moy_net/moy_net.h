@@ -450,7 +450,7 @@ void moy_web_token(char out[33]);
 void moy_web_claim(char out[33]);
 void moy_web_claim_new(char out[33]);
 void moy_web_cable(int on);
-size_t moy_web_keys(char *out, size_t cap);
+size_t moy_web_keys(char *out, size_t cap);     // (size_t)-1: the keys file is unread
 int moy_web_key_drop(const char *kid);
 int moy_web_signout(void);
 

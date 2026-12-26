@@ -1070,10 +1070,15 @@ static mp_obj_t mod_web_claim(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_web_claim_obj, 0, 1, mod_web_claim);
 
-// web_keys() -> [(kid, created, seen, name)], the paired browsers.
+// web_keys() -> [(kid, created, seen, name)], the paired browsers; None before
+// the sign-in has its folder, or while the file would not read.
 static mp_obj_t mod_web_keys(void) {
     char *b = m_new(char, 2048);
     size_t n = moy_web_keys(b, 2048);
+    if (n == MOY_WA_UNREAD) {
+        m_del(char, b, 2048);
+        return mp_const_none;
+    }
     mp_obj_t out = mp_obj_new_list(0, NULL);
     for (size_t at = 0; at < n;) {
         char *e = memchr(b + at, '\n', n - at);
