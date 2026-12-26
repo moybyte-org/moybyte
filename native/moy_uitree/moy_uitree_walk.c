@@ -5740,6 +5740,23 @@ static void walk(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int m
 
 // -- focus, before the page draws and after ---------------------------------------------
 
+static int is_menu_rows(uit_t *e, int k);
+static void menu_row_id(uit_t *e, int link, int m, int r, char id[UIT_ID_MAX + 1]);
+
+// The id stop `I` of last frame's row draws under now: its row may hold another key since.
+static void id_now(uit_t *e, const uit_id_t *I, int m, char out[UIT_ID_MAX + 1])
+{
+    int p = NODE(I->node)->parent;
+    const char *k = uit_str(e, NODE(I->node)->key);
+    size_t n = strlen(I->id), kn = strlen(k);
+    if (e->placed && p != (int)UIT_NONE && is_menu_rows(e, p))
+        menu_row_id(e, I->node, m, I->row, out);
+    else if (n > kn && I->id[n - kn - 1] == '/' && !strcmp(I->id + n - kn, k))
+        node_id(e, I->node, m, I->row, out);
+    else
+        strcpy(out, I->id);
+}
+
 static int id_in(uit_t *e, const char *want, char out[UIT_ID_MAX + 1])
 {
     for (int i = 0; i < e->nprev; i++) {
@@ -5750,19 +5767,18 @@ static int id_in(uit_t *e, const char *want, char out[UIT_ID_MAX + 1])
             // fewer): never "" for a row past its end
             int m = I->gen == e->gen ? uit_model_of(e, I->node) : -1;
             hit = m >= 0 && I->row < e->slots[m].nrows && *want && !strcmp(row_key(e, m, I->row), want);
+            if (hit)
+                id_now(e, I, m, out);
         } else {
             hit = !strcmp(I->id, want);
+            if (hit)
+                strcpy(out, I->id);
         }
-        if (hit) {
-            strcpy(out, I->id);
+        if (hit)
             return 1;
-        }
     }
     return 0;
 }
-
-static int is_menu_rows(uit_t *e, int k);
-static void menu_row_id(uit_t *e, int link, int m, int r, char id[UIT_ID_MAX + 1]);
 
 static int row_stop_id(uit_t *e, int lst, const char *key, size_t n, char out[UIT_ID_MAX + 1])
 {
