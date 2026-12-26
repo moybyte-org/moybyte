@@ -252,8 +252,9 @@ void moy_k_geom(moy_rgeom_t *g);
 const uint16_t *moy_k_splash_pal(void);
 // The boot animation started (moy_boot_play.c, moy_boot.h's THE BOOT
 // ANIMATION) on geometry `g` and splash palette `pal`, its chime at `level`
-// (0 or -1 silent), and the glass lit at `light` with its first frame; false:
-// not started, and first light draws the still logo. The kept settings are the
+// (0 or -1 silent), and the glass lit at `light` with its first frame. True:
+// the glass is the animation's, its first frame late or not; false: not
+// started, and first light draws the still logo. The kept settings are the
 // caller's to read: the animation's task has its stack in PSRAM, which is gone
 // while flash is read.
 bool moy_boot_play_begin(const moy_rgeom_t *g, const uint16_t *pal, int level, int light);

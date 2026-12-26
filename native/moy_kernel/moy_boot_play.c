@@ -748,6 +748,8 @@ static void *slot_take(size_t n) {
 }
 #endif
 
+#define LIT_WAIT_MS 1000
+
 bool moy_boot_play_begin(const moy_rgeom_t *g, const uint16_t *pal, int level, int light) {
     if (s_play == NULL) {
         s_play = moy_kalloc(sizeof(play_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM | MOY_KMEM_INTERNAL_IF_NONE | MOY_KMEM_ZERO);
@@ -829,9 +831,17 @@ bool moy_boot_play_begin(const moy_rgeom_t *g, const uint16_t *pal, int level, i
         bufs_give();
         return false;
     }
-    // Lit, or a second gone by: the VM goes on either way.
-    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
-    return P.lit;
+    // Lit, or a second gone by: the VM goes on either way, the glass the
+    // animation's from here. A wake alone says nothing: a host's byte on the
+    // console wakes this task too (mp_hal_wake_main_task_from_isr).
+    int64_t until = moy_now_us() + LIT_WAIT_MS * 1000;
+    while (!P.lit && moy_now_us() < until) {
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(LIT_WAIT_MS));
+    }
+    if (!P.lit) {
+        moy_k_printf("KERNEL boot play: no first picture in %d ms\r\n", LIT_WAIT_MS);
+    }
+    return true;
 }
 
 void moy_boot_play_wait(void) {
