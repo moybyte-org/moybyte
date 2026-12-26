@@ -21,12 +21,24 @@ from . import host_canvas  # noqa: E402
 from .moy_image import Image  # noqa: E402,F401  (re-exported: host_app.Image)
 # The pure-Python cart-API backend (make_api + ConsoleDriver + the fake services),
 # extracted to host_api.py so non-CPython targets can freeze it (#151 web runner);
-# re-exported here so host_app.make_api / .ConsoleDriver / ... are unchanged for
-# the sim, the web console, and the tests.
-from .host_api import (ConsoleDriver, FakeWifi,  # noqa: E402,F401
+# re-exported here so host_app.make_api / ... are unchanged for the sim, the
+# web console, and the tests.
+from . import dev_http, host_api, moy_http  # noqa: E402
+from .host_api import (FakeWifi,  # noqa: E402,F401
                        _Layer, _NullComp, _decode_moyimg, make_api, make_wifi)
 from .audio_session import PcmPump  # noqa: E402
 from .input import InputState  # noqa: E402
+
+
+class ConsoleDriver(host_api.ConsoleDriver):
+    """The console's frames on a computer, which has no fetch worker: a frame
+    serves what a Lua or a compiled app's native face queued."""
+
+    def frame(self, dt):
+        if dev_http.auto_run:
+            moy_http.run()
+        return super().frame(dt)
+
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SYSTEM_CARTS = os.path.join(ROOT, "system_carts")
