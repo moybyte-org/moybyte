@@ -1464,11 +1464,11 @@ class ProjectStore:
             file, lambda: self.commit_image(name, text)))
 
     def commit_blocks(self, program, text=None):
-        """Persist a block program (its JSON `text` where the caller has it),
+        """Persist a block program (its file's `text` where the caller has it),
         a step of Undo (moy_carts.py, THE CODE FOLLOWS): written by the
         store's saver, and main.py owed from here on (`make_code`)."""
         cart = self.cart
-        text = (text or tree_text(program))[:-1] + ', "owed": 1}'
+        text = text or tree_text(moy_carts.owed_program(program))
 
         def again():
             be = getattr(self.ws.built("block_ui"), "blocks_ed", None)

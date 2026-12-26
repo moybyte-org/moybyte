@@ -1,17 +1,34 @@
-"""A program's text and copy in C (native/moy_store, tree_text and tree_clone)
-are json.dumps' and a deep copy's, on the boards' MicroPython."""
+"""A program's text and copy in C (native/moy_store, tree_text, tree_is and
+tree_clone) are json.dumps' and a deep copy's, on the boards' MicroPython, the
+text outside its heap."""
 import subprocess
 
 from unix_mp import require_unix_mp
 
 SCRIPT = r'''
+import gc
 import json
 import moy_store
 t = {"vars": ["a", "caf\u00e9"], "e": {}, "l": [], "n": [0, -1, 70000, 1 << 40, 1.5, -0.25],
      "s": "q\"b\\n\nr\rt\tz\x01\x1f end", "o": [True, False, None, {"p": {"q": [[]]}}],
      "long": "x" * 5000}
-assert moy_store.tree_text(t) == json.dumps(t)
-assert json.loads(moy_store.tree_text(t)) == t
+text = moy_store.tree_text(t)
+assert str(memoryview(text), "utf-8") == json.dumps(t) and len(text) == len(memoryview(text))
+assert json.loads(text) == t and moy_store.tree_text(t) != text
+assert moy_store.tree_is(t, text) and moy_store.tree_is(t, json.dumps(t))
+for other in (json.dumps(t)[:-1], json.dumps(t) + " ", "", json.dumps(t).replace("70000", "70001")):
+    assert not moy_store.tree_is(t, other)
+try:
+    memoryview(text)[0] = 0
+    print("a text was written")
+except TypeError:
+    pass
+kept = [moy_store.tree_text(["y" * 100000]) for _ in range(20)]     # 2 MB
+gc.collect()
+free = gc.mem_free()
+kept = [moy_store.tree_text(["y" * 100000]) for _ in range(20)]
+gc.collect()
+assert abs(gc.mem_free() - free) < 4096, "a text stands in Python's heap"
 c = moy_store.tree_clone(t)
 assert c == t and c["o"][3]["p"]["q"] is not t["o"][3]["p"]["q"] and c["e"] is not t["e"]
 c["o"][3]["p"]["q"].append(1)

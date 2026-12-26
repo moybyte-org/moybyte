@@ -971,6 +971,13 @@ def program_of(prog):
     return {k: v for k, v in prog.items() if k not in ("made", "owed")}
 
 
+def owed_program(prog):
+    """`prog` as blocks.json has it until main.py is made of it."""
+    out = dict(prog)
+    out["owed"] = 1
+    return out
+
+
 WORLD_EXT = "moybyte.world"
 
 

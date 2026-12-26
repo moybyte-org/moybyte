@@ -477,6 +477,9 @@ def binding():
         import json
         return json.dumps(tree)
 
+    def tree_is(tree, text):
+        return tree_text(tree) == text
+
     def tree_clone(node):
         if isinstance(node, dict):
             return {k: tree_clone(v) for k, v in node.items()}

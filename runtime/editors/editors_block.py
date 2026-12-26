@@ -10,7 +10,8 @@
 
 import json
 
-from moy_store import tree_clone, tree_text
+from moy_store import tree_clone, tree_is, tree_text
+from moy_carts import owed_program
 from op_history import History, OpHistoryMixin
 
 
@@ -20,9 +21,9 @@ _BLK_UNDO_BYTES = 256 * 1024    # a step is a whole program, 21 KB for the large
 
 class _BlockOps:
     """OpCodec for BlockEditor (#111 phase 4): one op is the whole-program
-    before/after pair ["blk", before, after], each the program's JSON text, a
-    fifth of the tree's RAM; an edit's `before` is the step before it's `after`,
-    one string of the two. A full-tree op (not a per-mutation delta) is
+    before/after pair ["blk", before, after], each the program's text as
+    blocks.json has it (moy_store.tree_text), outside Python's heap; an edit's
+    `before` is the step before it's `after`, one text of the two. A full-tree op (not a per-mutation delta) is
     deliberate: inverting ~18 heterogeneous structural edits op-by-op
     (cross-parent move, rename-with-ref-rewrite, param add/remove) would be far
     more error-prone than putting a program back. The doc is the BlockEditor;
@@ -37,6 +38,7 @@ class _BlockOps:
 
     def _put(self, doc, text):
         doc.program = json.loads(text)
+        doc.program.pop("owed")
         doc._after_history()
         doc.sealed, doc.sealed_is = text, True
 
@@ -107,14 +109,15 @@ class BlockEditor(OpHistoryMixin):
         # cart rebuilds the editor.
         self._hist = History(self, _BlockOps(), max_undo=_BLK_UNDO_MAX,
                              max_cost=_BLK_UNDO_BYTES, persisted=False)
-        self.sealed = None          # the program's text as the last step left it,
+        self.sealed = None          # the program's file as the last step left it,
         self.sealed_is = False      # and whether it is the program's still
-        # A mutating edit snapshots the program PRE-state here, its JSON text (at _record, before
+        # A mutating edit snapshots the program PRE-state here, its text (at _record, before
         # it changes anything); the matching POST-state is captured lazily when the
         # NEXT edit opens or an undo/redo/flush seals it -- a "burst" close exactly
         # like the editor handle's typing burst and Map's open batch. So an
         # edit is one op.
         self._pending_pre = None
+        self._pre_cost = 0          # the bytes no step before it holds
         self._pending_moved = False # ...and it is known to have changed the program
         # The program's edit count: moves with every edit (`_record`, which
         # each one calls before it changes the tree), undo and redo -- what a
@@ -435,8 +438,11 @@ class BlockEditor(OpHistoryMixin):
         pre-state. Called at the top of every mutating op, after its guards, so a
         guarded no-op records nothing (#111 phase 4)."""
         self._seal_pending()
-        now = self.sealed if self.sealed_is else tree_text(self.program)
-        self._pending_pre = self.sealed if now == self.sealed else now
+        had = self.sealed
+        if not self.sealed_is:
+            self._seal()
+        self._pending_pre = self.sealed
+        self._pre_cost = 0 if self.sealed is had else len(self.sealed)
         self._pending_moved = False
         self.rev += 1
 
@@ -452,12 +458,16 @@ class BlockEditor(OpHistoryMixin):
         self._pending_pre = None
         if was is None:
             return
-        now = tree_text(self.program)
-        if now != was:
-            cost = len(now) + (0 if was is self.sealed else len(was))
-            self.sealed = now
-            self._hist.record(["blk", was, now], cost)
-        self.sealed_is = now == self.sealed
+        self._seal()
+        if self.sealed is not was:
+            self._hist.record(["blk", was, self.sealed], len(self.sealed) + self._pre_cost)
+
+    def _seal(self):
+        """`sealed` the program's file as it stands, the same text where it is."""
+        now = owed_program(self.program)
+        if self.sealed is None or not tree_is(now, self.sealed):
+            self.sealed = tree_text(now)
+        self.sealed_is = True
 
     def _pending_changed(self):
         """True iff an un-sealed edit actually changed the program -- so can_undo()
@@ -465,7 +475,7 @@ class BlockEditor(OpHistoryMixin):
         if self._pending_pre is None:
             return False
         if not self._pending_moved:
-            self._pending_moved = tree_text(self.program) != self._pending_pre
+            self._pending_moved = not tree_is(owed_program(self.program), self._pending_pre)
         return self._pending_moved
 
     # undo/redo are OpHistoryMixin's over self._hist (#111). The #88 bar
