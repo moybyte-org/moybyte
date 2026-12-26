@@ -514,6 +514,37 @@ def _c_body(src, signature):
     raise AssertionError("unbalanced " + signature)
 
 
+def test_the_cards_init_rests_with_the_bus_given_back():
+    """card_init rests the card between its commands, tens of ms at each start:
+    on a bus the panel shares, each command takes the gate and gives it back,
+    so the boot animation draws in between."""
+    sd = (ROOT_DIR / "native" / "moy_sd" / "moy_sd.c").read_text(encoding="utf-8")
+    up = _c_body(sd, "static int spi_up(")
+    held = up.index("card_gate(1);"), up.index("card_gate(0);")
+    assert held[0] < up.index("spi_attach(what)") < held[1] < up.index("probe(&host, what)")
+    for hook, name in (("do_transaction", "gated_transaction"), ("set_card_clk", "gated_clock")):
+        assert "host.%s = %s;" % (hook, name) in up
+        step = _c_body(sd, "static esp_err_t %s(" % name)
+        assert step.index("card_gate(1);") < step.index("sdspi_host_") < step.index("card_gate(0);")
+    # and so does a transfer longer than one command, between its commands
+    io = _c_body(sd, "static int spi_io(")
+    assert io.index("card_gate(0);") < io.index("esp_rom_delay_us(") < io.index("card_gate(1);") \
+        < io.index("sdmmc_read_sectors_dma(")
+    unstick = _c_body(sd, "static bool spi_unstick(void *host) {")
+    assert unstick.index("card_gate(1);") < unstick.index("unstick()") < unstick.index("card_gate(0);")
+
+
+def test_the_longest_hold_of_the_bus_names_its_command():
+    """A card slow to answer holds the panel's bus: the longest hold and its
+    command are kept (moy_sd.stats) and said once the boot animation ends."""
+    sd = (ROOT_DIR / "native" / "moy_sd" / "moy_sd.c").read_text(encoding="utf-8")
+    step = _c_body(sd, "static esp_err_t gated_transaction(")
+    assert step.index("sdspi_host_do_transaction") < step.index("held(t, op);") < step.index("card_gate(0);")
+    assert "held(t, MOY_SD_HOLD_UNSTICK);" in _c_body(sd, "static bool spi_unstick(void *host) {")
+    play = (ROOT_DIR / "native" / "moy_kernel" / "moy_boot_play.c").read_text(encoding="utf-8")
+    assert "KERNEL card longest hold=%u us cmd=%u" in play
+
+
 def test_the_t_decks_card_is_asked_once_the_panels_rail_has_settled():
     """The T-Deck's card rides the rail the panel's bring-up raises (`power
     poweron`). A card asked before that rail has settled answers card_init
@@ -535,7 +566,7 @@ def test_the_t_decks_card_is_asked_once_the_panels_rail_has_settled():
     assert "s_rail_us + MOY_LCD_RAIL_SETTLE_US - moy_now_us()" in settled
     sd = (native / "moy_sd" / "moy_sd.c").read_text(encoding="utf-8")
     up = _c_body(sd, "int moy_sd_card_up(")
-    assert up.index("rail_settled();") < up.index("card_gate(1);") < up.index("spi_up(what)")
+    assert up.index("rail_settled();") < up.index("spi_up(what)") and "card_gate" not in up
     floor = (native / "moy_kernel" / "moy_recovery_floor.c").read_text(encoding="utf-8")
     recovery = _c_body(floor, "void moy_kernel_recovery(int why)")
     assert recovery.index("moy_lcd_rail_settled();") < recovery.index("k_card(k);")

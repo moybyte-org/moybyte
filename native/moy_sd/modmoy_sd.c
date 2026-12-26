@@ -9,7 +9,9 @@
 //   sector_count()           0 while the card is not up
 //   stats(reset=False)       (calls, sectors, errors, of them for want of
 //                            memory, transfers asked on a PSRAM stack,
-//                            writes, sectors written, read us, write us)
+//                            writes, sectors written, read us, write us, the
+//                            longest hold of the SPI bus (us, its command) or
+//                            None where the card is on SDMMC)
 //                            since boot: moy_sd.h
 //   deinit()                 what the card took given back, never the panel's
 //                            bus (card_store's failed mount on the boards
@@ -83,14 +85,16 @@ static MP_DEFINE_CONST_FUN_OBJ_0(moy_sd_deinit_obj, moy_sd_deinit);
 
 static mp_obj_t moy_sd_stats_py(size_t n_args, const mp_obj_t *args) {
     const moy_sd_stats_t *st = moy_sd_stats(n_args > 0 && mp_obj_is_true(args[0]));
-    mp_obj_t t[9] = {
+    mp_obj_t hold[2] = { mp_obj_new_int_from_uint(st->hold_us), MP_OBJ_NEW_SMALL_INT(st->hold_cmd) };
+    mp_obj_t t[10] = {
         mp_obj_new_int_from_uint(st->calls), mp_obj_new_int_from_uint(st->sectors),
         mp_obj_new_int_from_uint(st->errors), mp_obj_new_int_from_uint(st->nomem),
         mp_obj_new_int_from_uint(st->psram_stack), mp_obj_new_int_from_uint(st->writes),
         mp_obj_new_int_from_uint(st->written), mp_obj_new_int_from_uint(st->read_us),
         mp_obj_new_int_from_uint(st->write_us),
+        st->hold_us != 0u ? mp_obj_new_tuple(2, hold) : mp_const_none,
     };
-    return mp_obj_new_tuple(9, t);
+    return mp_obj_new_tuple(10, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_sd_stats_obj, 0, 1, moy_sd_stats_py);
 

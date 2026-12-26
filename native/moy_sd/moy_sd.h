@@ -48,6 +48,7 @@ uint32_t moy_sd_card_sectors(void);
 int moy_sd_card_io(uint32_t start, uint8_t *buf, uint32_t count, int write);
 
 // What the transfers met since boot (or the last reset): moy_sd.stats().
+#define MOY_SD_HOLD_UNSTICK 255u
 typedef struct {
     uint32_t calls, sectors;
     uint32_t errors;            // transfers that failed
@@ -55,6 +56,9 @@ typedef struct {
     uint32_t psram_stack;       // SPI transfers asked on a PSRAM stack (sdspi's bounce)
     uint32_t writes, written;   // of calls and sectors
     uint32_t read_us, write_us; // the transfers' time, the panel's turn waited for in it
+    uint32_t hold_us;           // the longest one command held the SPI bus, 0 on SDMMC
+    uint8_t hold_cmd;           // which: 17, 18 a read, 24, 25 a write, 0, 8, 55, 41 the init,
+                                // MOY_SD_HOLD_UNSTICK the pass after a failed one
 } moy_sd_stats_t;
 const moy_sd_stats_t *moy_sd_stats(int reset);
 
