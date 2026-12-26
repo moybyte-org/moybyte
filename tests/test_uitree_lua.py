@@ -541,6 +541,29 @@ end)
     assert all(16 <= top - alone <= 28 for top in tops.values()), (alone, tops)
 
 
+def test_a_lua_ui_app_opens_after_the_mark(tmp_path):
+    """An app of the tree on the boards' model: what its first run makes and
+    keeps (the run's ui context) is a listed late site (moy_kmem_late.h),
+    which stops the process otherwise."""
+    import test_frame_alloc
+    import uitree_lua_freeze as freeze
+
+    def stage(dest):
+        freeze.main(["freeze", str(dest / "stage")])
+        shutil.copytree(os.path.join(FIX, "counter.moy"), str(dest / "carts" / "counter.moy"))
+    got, _out = test_frame_alloc._run(tmp_path, "ui_app", """
+def ui_app(loop):
+    ws = loop.ws
+    for _ in range(40):
+        loop.step()
+    ws.open([c for c in ws.carts.all if c["path"].endswith("counter.moy")][0])
+    for _ in range(20):
+        loop.step()
+    print("RESULT " + json.dumps({"screen": ws.screen, "error": ws.cart_error}))
+""", stage=stage)
+    assert got == {"screen": "desktop", "error": None}
+
+
 def test_a_canvas_draws_with_the_carts_verbs_inside_the_frame(tmp_path):
     """A canvas's draw runs inside the C engine's frame at the canvas's rect
     and draws with the cart's own verbs; a draw that writes state stops the
