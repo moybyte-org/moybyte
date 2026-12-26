@@ -2168,6 +2168,7 @@ def compile_steps(program):
     timed = _timed_procs(procs)
     yield
     objects = collect_objects(program)             # #85/#93: per-object scripts (validated)
+    yield
     scripts = program.get("scripts", []) or []
     # Helper detection + `global` hoisting must see proc and per-object bodies too
     # (a helper may be used only there), so scan every root together.
@@ -2175,8 +2176,10 @@ def compile_steps(program):
     used = _types_in(use_trees)
     yield
     taken = _taken_names(known_vars, known_lists, pinfo.names)
+    yield
     in_world = _in_world(used, objects)
     solids = _any_in(used, _SOLIDS)
+    yield
     tags, whole = _things_in(objects, use_trees)
     yield
 
@@ -2446,6 +2449,7 @@ def compile_steps(program):
         yield
     helpers = yield from _helpers_for("\n".join(code))
     kinds = (yield from _kinds(tags, used, "\n".join(helpers + code))) if in_world else []
+    yield
     starts = _counter_starts(use_trees) if known_vars else {}
     yield
     out = list(_HEADER)
@@ -2556,7 +2560,7 @@ def normalize_for_roundtrip(src):
 
 def parts(src):
     """Generated code cut between its top-level pieces, each whole Python: what
-    a check of it can take one by one."""
+    a check of it, or `normalize_for_roundtrip`, can take one by one."""
     out, at, n = [], 0, len(src)
     while at < n:
         cut = src.find("\n\n", at)
@@ -2573,9 +2577,14 @@ def made_digest(src):
     (normalize_for_roundtrip). save_blocks keeps the one of the code it
     made as blocks.json's "made", so the Editor that opens the cart tells
     code an older compiler made from code changed outside the Editor."""
+    return digest_of(normalize_for_roundtrip(src))
+
+
+def digest_of(text):
+    """`made_digest`'s of the code that `text` is, normalized."""
     import hashlib
     from binascii import hexlify
-    return hexlify(hashlib.sha256(normalize_for_roundtrip(src).encode()).digest()[:8]).decode()
+    return hexlify(hashlib.sha256(text.encode()).digest()[:8]).decode()
 
 
 def source_roundtrips(program, src):

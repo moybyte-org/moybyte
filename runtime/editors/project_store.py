@@ -1004,14 +1004,16 @@ class ProjectStore:
         ws, cart, store = self.ws, self.cart, self.ws.carts_store
         src = yield from _blocks_mod.compile_steps(prog)
         yield
+        norm = []
         for part in _blocks_mod.parts(src):
             ok, msg = store.compile_check(part)
             if not ok:
                 raise ValueError(msg)
+            norm.append(_blocks_mod.normalize_for_roundtrip(part))
             yield
         if _blocks_mod.in_world(src) and cart.get("type", "game") != "game":
             raise ValueError("things are for a game")
-        made = _blocks_mod.made_digest(src)
+        made = _blocks_mod.digest_of("\n".join(n for n in norm if n))
         yield
         out = store.program_of(prog)
         out["made"] = made
