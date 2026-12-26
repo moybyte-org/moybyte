@@ -65,6 +65,7 @@ class Run:
         self.phases = {}
         self.conditions = {}
         self.start = None
+        self.turned = None        # the screen the other way up than the board's own (`stage`)
         self.drift = {}
         self.worse = []           # the metrics a check failed on (the gate's)
         self.forced = {}          # the ledger's counts a check made on purpose (`forcing`)
@@ -78,6 +79,8 @@ RUN = Run()
 
 def stage(board):
     """A perf_pass.Stage over the suite's board."""
+    if RUN.turned is None:
+        RUN.turned = perf_pass.is_turned(board, str(glass.BOARD_DIR))
     return perf_pass.Stage(board, glass.BOARD, str(glass.BOARD_DIR),
                            log=lambda s: print("perf: " + s))
 
@@ -185,7 +188,7 @@ def record(metrics=None, errors=None):
         image()["stamp"], image=image(), secs=time.monotonic() - RUN.t0,
         conditions=dict(RUN.conditions, phases=RUN.phases),
         errors=RUN.errors if errors is None else errors,
-        protocol=perf_pass.protocol(perf_pass.PASS))
+        protocol=perf_pass.protocol(perf_pass.PASS, turned=RUN.turned))
     rec["worse"] = sorted(set(RUN.worse))
     return rec
 

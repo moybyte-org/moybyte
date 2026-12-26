@@ -5,6 +5,7 @@ import json
 import os
 import re
 import sys
+import types
 
 import pytest
 
@@ -281,6 +282,30 @@ def test_the_largest_block_moves_by_more_than_one_tlsf_class_before_it_flags():
         v = pp.verdict(recs, now, "heap sram largest")
         assert (v["flag"] == "WORSE") is flag, (kib, v)
     assert pp.heap_metrics(largest(40))["heap sram largest"]["min_move"] == pp.SRAM_MIN_MOVE
+
+
+def test_a_turned_screen_is_gated_against_its_own_history_alone():
+    """A board upright has no rotation's buffer: its probe is held to earlier
+    upright runs, and a board's own runs never to them."""
+    def rec(i, value, turned):
+        return pp.record("guition_p4", {"sram display": pp.metric(value, "KiB", pp.LOWER)},
+                         "%08x" % i, date="2026-12-%02dT10:00:00" % (i + 1),
+                         protocol=pp.protocol(pp.PASS, turned=turned))
+    own = [rec(i, 0.34, False) for i in range(6)]
+    up = rec(9, None, True)
+    assert pp.verdict(own, up, "sram display")["flag"] == "warming"
+    assert pp.lost(own, up, ["sram"]) == []
+    assert pp.verdict(own, rec(9, None, False), "sram display")["flag"] == pp.LOST
+    assert pp.protocol(pp.PASS) == pp.protocol(pp.PASS, turned=False)
+    assert "turned" in pp.protocol_name(up["protocol"])
+
+
+@pytest.mark.parametrize("way, turned", [("portrait", True), ("landscape", False)])
+def test_a_screen_is_turned_against_the_boards_own_way_up(way, turned):
+    b = types.SimpleNamespace(pyval=lambda _e: (way, "landscape"))
+    fw = os.path.join(ROOT, "firmware")
+    assert pp.is_turned(b, os.path.join(fw, "guition_jc8012p4a1c")) is turned
+    assert pp.is_turned(b, os.path.join(fw, "lilygo_t_deck_plus_mainline")) is False
 
 
 def test_each_perf_line_takes_the_loop_line_of_its_period():
