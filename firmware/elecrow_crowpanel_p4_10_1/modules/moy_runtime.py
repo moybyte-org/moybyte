@@ -66,19 +66,9 @@ def run_touch_calibrate():
     from moy_input import touch as Touch
     from p4_desktop import run_touch_calibrate as _calibrate
 
-    _calibrate("Moybyte Elecrow P4", P4Compositor, set_backlight, Touch,
+    _calibrate("Moybyte Elecrow P4", set_backlight, Touch,
                lambda touch: "swap=%s flip_x=%s flip_y=%s"
                % (touch.swap_xy, touch.flip_x, touch.flip_y))
-
-
-def P4Compositor():
-    """The kernel's DSI compositor over this glass: moy_dsi's three scan
-    buffers and the PPA's fences (native/moy_glass/moy_present.h), dark until
-    the first composed frame."""
-    import moy_dsi
-    import moy_glass
-    import moy_ppa
-    return moy_glass.DsiCompositor(moy_dsi, moy_ppa)
 
 
 def run_ppa_smoke(scale=2, iters=60):
@@ -90,6 +80,7 @@ def run_ppa_smoke(scale=2, iters=60):
     """
     from moy_glass import backlight as set_backlight
     from p4_canvas import run_ppa_smoke as _smoke
+    from p4_desktop import P4Compositor
     _smoke(P4Compositor(), set_backlight, scale=scale, iters=iters)
 
 
@@ -107,6 +98,6 @@ def run_desktop(fps_cap=60):
 
     return _run_desktop(
         name="Moybyte Elecrow P4", link_id=BOARD,
-        compositor=P4Compositor, set_backlight=set_backlight, touch_cls=Touch,
+        set_backlight=set_backlight, touch_cls=Touch,
         panel_diagonal_in=PANEL_DIAGONAL_IN, seed_carts=CARTS, fps_cap=fps_cap,
         layer_shift_cost=LAYER_SHIFT_COST, slide_ms=SLIDE_MS)

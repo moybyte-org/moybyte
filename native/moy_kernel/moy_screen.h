@@ -17,6 +17,14 @@ extern "C" {
 bool moy_kernel_turned(void);
 int moy_kernel_screen_w(void);
 int moy_kernel_screen_h(void);
+// How far that screen is turned onto the glass's own scan, in degrees
+// counter-clockwise (the PPA's convention): MOY_KERNEL_PANEL_ROT, or
+// MOY_KERNEL_PANEL_ROT_TURNED while it is turned. 0 on a panel whose driver
+// turns the picture itself.
+int moy_kernel_screen_rot(void);
+#ifndef MOY_KERNEL_PANEL_ROT_TURNED
+#define MOY_KERNEL_PANEL_ROT_TURNED MOY_KERNEL_PANEL_ROT
+#endif
 // The kept turn for the next start: 1 turned, 0 the board's own, -1 a board
 // that turns not at all; keep(on) writes it (only when it changes) and says
 // whether it wrote.

@@ -365,7 +365,7 @@ static int splash_lines(const char *t, size_t n, int fm, int max, size_t *at, si
 static void splash_paint(moy_scr_t *s, const void *ctx) {
     const splash_t *a = ctx;
     const uint16_t *pal = a->pal;
-    int W = s->w, H = s->h, desk = W >= 800;
+    int W = s->w, H = s->h, desk = moy_scr_desk(W, H);
     int scale = (W < H ? W : H) / 56;
     if (scale < 3) {
         scale = 3;

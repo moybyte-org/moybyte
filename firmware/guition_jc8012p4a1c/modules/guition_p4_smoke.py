@@ -14,7 +14,7 @@ def panel(hold_s=4):
     "framebuffer path broken" from "console broken"."""
     import moy_dsi
     from moy_glass import backlight as set_backlight
-    from moy_runtime import P4Compositor
+    from p4_desktop import P4Compositor
 
     comp = P4Compositor()
     w, h = comp.size()

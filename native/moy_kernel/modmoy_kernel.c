@@ -288,6 +288,13 @@ static mp_obj_t mod_screen(size_t n_args, const mp_obj_t *args) {
     return mp_obj_new_bool(moy_kernel_turn_keep((q == MP_QSTR_portrait) != own_portrait));
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_screen_obj, 0, 1, mod_screen);
+
+// screen_rot() -> this start's moy_kernel_screen_rot, the compositor's angle
+// (device/p4_desktop.py).
+static mp_obj_t mod_screen_rot(void) {
+    return MP_OBJ_NEW_SMALL_INT(moy_kernel_screen_rot());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_screen_rot_obj, mod_screen_rot);
 #endif
 
 // boot_play_wait() -> None once the glass is the console's (moy_boot.h).
@@ -767,6 +774,7 @@ static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_card), MP_ROM_PTR(&mod_card_obj) },
     #ifdef MOY_KERNEL_PANEL
     { MP_ROM_QSTR(MP_QSTR_screen), MP_ROM_PTR(&mod_screen_obj) },
+    { MP_ROM_QSTR(MP_QSTR_screen_rot), MP_ROM_PTR(&mod_screen_rot_obj) },
     #endif
     { MP_ROM_QSTR(MP_QSTR_mode), MP_ROM_PTR(&mod_mode_obj) },
     { MP_ROM_QSTR(MP_QSTR_test), MP_ROM_PTR(&mod_test_obj) },

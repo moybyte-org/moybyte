@@ -445,7 +445,7 @@ static void k_floor_up(k_floor_t *k) {
     } else {
         moy_str_copy(k->hint, sizeof(k->hint), MOY_S_RECOVERY_HINT_TOUCH);
     }
-    int desk = moy_kernel_screen_w() >= 800;
+    int desk = moy_scr_desk(moy_kernel_screen_w(), moy_kernel_screen_h());
     moy_sh_floor_geom_t fg = {moy_kernel_screen_w(), moy_kernel_screen_h(), desk, desk ? 2 : 1,
                               MOY_KERNEL_PANEL_SWAP, input};
     k->fl = moy_sh_floor_new(&fg, NULL);

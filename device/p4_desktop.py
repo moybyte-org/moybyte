@@ -60,7 +60,24 @@ def p4_card():
     return moy_store.card(moy_sd.up())
 
 
-def run_desktop(name, link_id, compositor, set_backlight, touch_cls,
+def P4Compositor():
+    """The kernel's DSI compositor for the way this start's screen stands
+    (Settings' Screen, moy_kernel.screen_rot): the glass's own scan drawn in
+    its three buffers and the PPA's fences (native/moy_glass/moy_present.h),
+    or, for a screen turned onto it, painted in one buffer of its own and
+    turned by the PPA (native/moy_glass/moy_present_rot.c). Dark until the
+    first composed frame."""
+    import moy_dsi
+    import moy_glass
+    import moy_kernel
+    import moy_ppa
+    rot = moy_kernel.screen_rot()
+    if rot:
+        return moy_glass.RotatedCompositor(moy_dsi, moy_ppa, angle=rot)
+    return moy_glass.DsiCompositor(moy_dsi, moy_ppa)
+
+
+def run_desktop(name, link_id, set_backlight, touch_cls,
                 panel_diagonal_in, seed_carts, game_wh=(320, 240), fps_cap=60,
                 layer_shift_cost=None, battery=None, slide_ms=None):
     """Boot the shared console on a P4 board: launcher-as-desktop under
@@ -76,7 +93,7 @@ def run_desktop(name, link_id, compositor, set_backlight, touch_cls,
     PSRAM), None where the switch cuts."""
     from wm_windowed import WindowedWM
 
-    comp = compositor()
+    comp = P4Compositor()
     gfx = comp.gfx()
     print("%s display up (%dx%d, gfx=%s)"
           % (name, comp.size()[0], comp.size()[1], "native" if gfx else "NONE"))
@@ -120,7 +137,7 @@ def run_desktop(name, link_id, compositor, set_backlight, touch_cls,
     return d.run()
 
 
-def run_touch_calibrate(name, compositor, set_backlight, touch_cls, knobs):
+def run_touch_calibrate(name, set_backlight, touch_cls, knobs):
     """Touch calibration aid: corner + center targets on the glass, every
     sample printed to serial as raw + mapped coords + the live knob state.
     `knobs(touch)` returns that state as text -- the board says where its
@@ -135,7 +152,7 @@ def run_touch_calibrate(name, compositor, set_backlight, touch_cls, knobs):
     into the board's input module. Ctrl-C exits."""
     import time
 
-    comp = compositor()
+    comp = P4Compositor()
     canvas = P4SystemCanvas(comp, font_scale=2)
     touch = touch_cls(canvas.w, canvas.h)
     w, h = canvas.w, canvas.h

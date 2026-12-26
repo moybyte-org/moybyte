@@ -312,8 +312,8 @@ def test_the_panel_is_its_declared_glass(board):
     (`check_canvas`, or turned: `check_viewport_turned`), over the one
     320x240 game canvas; a fullscreen tier
     whose glass is bigger places the game at the declared viewport, and a
-    desk on rotated glass is one landscape buffer the compositor turns onto
-    the portrait panel at the declared angle."""
+    desk that is not the glass's own way up is painted in buffers of its own,
+    which the compositor turns onto the panel at the declared angle."""
     w, h = glass.fact("panel", "canvas")
     viewport = glass.fact("panel", "viewport")
     screen = board.pyval("ws.toggles.screen()", strict=True)
@@ -324,8 +324,12 @@ def test_the_panel_is_its_declared_glass(board):
                       strict=True)
     assert list(got) == [w, h, 320, 240], got
     if viewport:
+        if h > w and not board.pyval("ws.tpad.on", strict=True):
+            # upright with no touch pad under it, a little over the middle
+            viewport = [viewport[0], (h - 240 * viewport[2]) * 2 // 5, viewport[2]]
         assert list(board.pyval("ws.wm.viewport()", strict=True)) == viewport
-    angle = glass.fact("panel", "rotated")
+    turned = screen is not None and [w, h] != glass.fact("panel", "canvas")
+    angle = glass.fact("panel", "rotated_turned" if turned else "rotated")
     if angle:
         got = board.pyval("(comp.rotated, comp.angle, comp._pw, comp._ph, "
                           "ws.sys_canvas.RETAINED_FRAMES)", strict=True)

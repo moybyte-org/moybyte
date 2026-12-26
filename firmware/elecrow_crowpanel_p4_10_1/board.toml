@@ -28,6 +28,14 @@ tier, on a bigger glass."""
 # at chrome size 1 and font scale 1. At ~118 PPI a 32px bar icon is 6.9mm,
 # over the tap floor (`chrome.MIN_TAP_MM`, 4.5).
 diagonal_in = 10.1
+# The console's screen: the glass's own 1024x600, drawn in its scan buffers, or
+# a quarter turn to 600x1024, painted in buffers of its own and turned onto the
+# glass by the compositor (mpconfigboard.h's MOY_KERNEL_PANEL_ROT_TURNED).
+# Settings' Screen keeps the choice in the kernel's NVS for the next start
+# (moy_kernel_turned, native/moy_kernel/moy_screen.h); the kernel's screens, the
+# touch map and the console's layout follow it. The installer draws the
+# board's own.
+orientations = ["landscape", "portrait"]
 
 [canvas]
 # What the glass canvas is given (device/device_canvas.py's DeviceCanvas),
@@ -328,6 +336,7 @@ why = "the I2S amplifier the vendor firmware drives directly (no codec, no maste
 name = "panel"
 check = "panel"
 check_canvas = [1024, 600]
+check_rotated_turned = 90
 class = "os"
 pins = {lcd_rst = 41}
 why = "the EK79007's reset; its DSI lanes are dedicated pads"

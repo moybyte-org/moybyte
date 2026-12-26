@@ -1033,6 +1033,10 @@
   {"test": "tests/glass/test_devices.py::test_one_program_reads_its_devices_alike_in_python_lua_and_c", "board": "guition_s3", "target": "glass:tests/glass/test_devices.py::test_one_program_reads_its_devices_alike_in_python_lua_and_c"},
   {"test": "tests/glass/test_devices.py::test_one_program_reads_its_devices_alike_in_python_lua_and_c", "board": "p4", "target": "glass:tests/glass/test_devices.py::test_one_program_reads_its_devices_alike_in_python_lua_and_c"},
   {"test": "tests/glass/test_devices.py::test_one_program_reads_its_devices_alike_in_python_lua_and_c", "board": "guition_p4", "target": "glass:tests/glass/test_devices.py::test_one_program_reads_its_devices_alike_in_python_lua_and_c"},
-  {"test": "tests/glass/test_devices.py::test_one_program_reads_its_devices_alike_in_python_lua_and_c", "board": "elecrow_p4", "target": "glass:tests/glass/test_devices.py::test_one_program_reads_its_devices_alike_in_python_lua_and_c"}
+  {"test": "tests/glass/test_devices.py::test_one_program_reads_its_devices_alike_in_python_lua_and_c", "board": "elecrow_p4", "target": "glass:tests/glass/test_devices.py::test_one_program_reads_its_devices_alike_in_python_lua_and_c"},
+  {"test": "tests/glass/test_turned.py::test_the_console_starts_turned_and_back", "board": "guition_s3", "target": "glass:tests/glass/test_turned.py::test_the_console_starts_turned_and_back"},
+  {"test": "tests/glass/test_turned.py::test_the_console_starts_turned_and_back", "board": "p4", "target": "glass:tests/glass/test_turned.py::test_the_console_starts_turned_and_back"},
+  {"test": "tests/glass/test_turned.py::test_the_console_starts_turned_and_back", "board": "guition_p4", "target": "glass:tests/glass/test_turned.py::test_the_console_starts_turned_and_back"},
+  {"test": "tests/glass/test_turned.py::test_the_console_starts_turned_and_back", "board": "elecrow_p4", "target": "glass:tests/glass/test_turned.py::test_the_console_starts_turned_and_back"}
  ]
 }

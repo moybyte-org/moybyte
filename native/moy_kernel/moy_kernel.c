@@ -482,9 +482,10 @@ void moy_k_printf(const char *fmt, ...) {
 // 12 KB holds every printable byte at each screen's sizes on the widest
 // panel (tests/test_moy_kernel.py draws them through it).
 #define K_SCRATCH 12288
-#if MOY_KERNEL_PANEL_ROT != 0
+#if MOY_KERNEL_PANEL_ROT != 0 || MOY_KERNEL_PANEL_ROT_TURNED != 0
 #define K_BAND_ROWS 8
-#define K_BAND (MOY_KERNEL_PANEL_W * K_BAND_ROWS * 2)
+#define K_BAND_W (MOY_KERNEL_PANEL_W > MOY_KERNEL_PANEL_H ? MOY_KERNEL_PANEL_W : MOY_KERNEL_PANEL_H)
+#define K_BAND (K_BAND_W * K_BAND_ROWS * 2)
 #else
 #define K_BAND 0
 #endif
@@ -498,7 +499,7 @@ void moy_k_scr_reserve(void) {
 
 void moy_k_geom(moy_rgeom_t *g) {
     moy_rgeom_init(g, moy_kernel_screen_w(), moy_kernel_screen_h(),
-                   MOY_KERNEL_PANEL_ROT, MOY_KERNEL_PANEL_SWAP);
+                   moy_kernel_screen_rot(), MOY_KERNEL_PANEL_SWAP);
     #if !defined(MOY_INPUT_KBD_TDECK)
     if (moy_board()->touch.kind != MOY_BOARD_NONE) {
         g->touch = 1;                   // touch only: the web screen's handheld sizes
@@ -510,9 +511,11 @@ void moy_k_geom(moy_rgeom_t *g) {
     }
     g->scratch = s_scr_mem;
     g->scratch_n = K_SCRATCH;
-    #if MOY_KERNEL_PANEL_ROT != 0
-    g->band = (uint16_t *)(s_scr_mem + K_SCRATCH);
-    g->band_rows = K_BAND_ROWS;
+    #if K_BAND
+    if (g->rot != 0) {
+        g->band = (uint16_t *)(s_scr_mem + K_SCRATCH);
+        g->band_rows = K_BAND_ROWS;
+    }
     #endif
 }
 
@@ -663,6 +666,10 @@ int moy_kernel_screen_w(void) {
 
 int moy_kernel_screen_h(void) {
     return moy_kernel_turned() ? MOY_KERNEL_PANEL_W : MOY_KERNEL_PANEL_H;
+}
+
+int moy_kernel_screen_rot(void) {
+    return moy_kernel_turned() ? MOY_KERNEL_PANEL_ROT_TURNED : MOY_KERNEL_PANEL_ROT;
 }
 #endif
 

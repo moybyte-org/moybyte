@@ -1348,8 +1348,6 @@ def board_values(board_dir):
 
       BOARD              [board] ota, the id on every serial line and link
       PANEL_DIAGONAL_IN  [panel] diagonal_in, the glass in inches (#203)
-      ROTATION           [panel] rotation, which way is up on glass the
-                         compositor rotates (degrees counter-clockwise)
       LAYER_SHIFT_COST   [canvas] layer_shift_cost (DeviceCanvas's)
       SLIDE_MS           [canvas] slide_ms (DeviceCanvas's)
       BATTERY_ADC        the `battery` resource's pins.adc, ratio and
@@ -1373,7 +1371,7 @@ def board_values(board_dir):
         if isinstance(v, bool) or not isinstance(v, int) or v <= 0:
             raise ValueError("%s [canvas] %s must be a whole number > 0" % (where, key))
     panel = cfg.get("panel", {})
-    diag, rot = panel.get("diagonal_in"), panel.get("rotation")
+    diag = panel.get("diagonal_in")
     named = {}
     for key in ("desk_glass", "touch_glass"):
         named[key] = panel.get(key)
@@ -1384,8 +1382,6 @@ def board_values(board_dir):
     if diag is not None and (isinstance(diag, bool) or not isinstance(diag, (int, float))
                              or diag <= 0):
         raise ValueError("%s [panel] diagonal_in must be inches > 0" % where)
-    if rot is not None and rot not in (90, 180, 270):
-        raise ValueError("%s [panel] rotation must be 90, 180 or 270" % where)
     bat = [r for r in cfg.get("hardware", {}).get("resource", [])
            if r.get("name") == "battery" and isinstance(r.get("pins"), dict)
            and r.get("api") in ("battery", ["battery"])]
@@ -1393,7 +1389,6 @@ def board_values(board_dir):
     return {
         "BOARD": cfg["board"].get("ota"),
         "PANEL_DIAGONAL_IN": None if diag is None else float(diag),
-        "ROTATION": rot,
         "LAYER_SHIFT_COST": canvas.get("layer_shift_cost"),
         "SLIDE_MS": canvas.get("slide_ms"),
         "BATTERY_ADC": bat.get("pins", {}).get("adc"),

@@ -482,12 +482,16 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   (`pic_w * block_h` from `block_offset_y`), so an op walks the rows it lands
   on; a destination the CPU never writes skips the writeback (`rotate`'s `wb`
   flag). Full paints stay blocking so chrome never races the DMA.
-- **The Guition P4's desk is LANDSCAPE on PORTRAIT glass**
+- **A P4's desk held across the way its panel scans is rotated**: the Guition
+  P4's landscape default, and the Waveshare's and Elecrow's upright (Settings'
+  Screen, board.toml's `[panel] orientations`; held the way it scans, a desk
+  takes the plain `DsiCompositor`)
   (`moy_glass.RotatedCompositor`, `native/moy_glass/moy_present_rot.c`, owner
-  call 2026-09-06, pinned by `tests/test_p4_display.py`): one persistent landscape buffer the PPA rotates
+  call 2026-09-06, pinned by `tests/test_p4_display.py`): one persistent buffer the PPA rotates
   onto the panel, with per-buffer stale rects so a ping-pong buffer is never
-  shown behind. Up is the board runtime's `ROTATION` (90/270), live as
-  `py comp.set_angle(270)`. Its GSL3680 touch is RAM-loaded (the kernel's
+  shown behind. Up is `mpconfigboard.h`'s `MOY_KERNEL_PANEL_ROT` and
+  `MOY_KERNEL_PANEL_ROT_TURNED` (`moy_kernel.screen_rot()`), live as
+  `py comp.set_angle(270)`. The Guition's GSL3680 touch is RAM-loaded (the kernel's
   driver uploads `boards/MOYBYTE_GUITION_P4/gsl_fw_jc8012.c` after every reset);
   its serial is the P4's own USB-Serial/JTAG (the S3 rules, and esptool needs
   no BOOT button); its backlight GPIO23 is active-HIGH where the Waveshare's is
@@ -498,7 +502,7 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   that takes an OTA).
 
 - **The Elecrow P4 is the Waveshare's tier on a 16 MB flash**
-  (`firmware/elecrow_crowpanel_p4_10_1/`, `elecrow_p4`): the same unrotated
+  (`firmware/elecrow_crowpanel_p4_10_1/`, `elecrow_p4`): the same
   1024x600 desk over the PPA, a GT911, and a UART console through a CH340K
   (`1a86:7522`; both lines LOW at rest, resettable, so its suite resets it as
   the Waveshare's does). It differs in its panel reset pin, a TF slot on a
