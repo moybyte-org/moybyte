@@ -24,6 +24,7 @@ class moy_os_info_t(_c.Structure):
         ("to_rx", _c.c_uint32),
         ("to_rw", _c.c_uint32),
         ("cross", _c.c_uint32),
+        ("cores", _c.c_uint32),
     ]
 
 

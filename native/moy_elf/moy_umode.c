@@ -508,7 +508,7 @@ void moy_u_ecall(uint32_t *f) {
 }
 
 // An exception in U-mode other than an ecall, interrupts off: 0 to retry (a
-// window loaded), 1 to hand it to IDF's lazy enable (moy_u_lazy, over mstatus
+// window loaded, or the thread moved to the other core), 1 to hand it to IDF's lazy enable (moy_u_lazy, over mstatus
 // and the vector unit's state as the trap left them: nothing on the way here
 // touches either). Anything else ends the thread's process.
 IRAM_ATTR int moy_u_fault(uint32_t *f, uint32_t mcause, uint32_t mtval, uint32_t ill) {
@@ -519,7 +519,16 @@ IRAM_ATTR int moy_u_fault(uint32_t *f, uint32_t mcause, uint32_t mtval, uint32_t
         // On the VM's task (BIND), and on a v3.x P4, the unit reads as on: refused.
         uint32_t pie = !MOY_U_VECTORS || s->thr == NULL ? 1u : RV_READ_CSR(MOY_U_CSR_PIE);
         if (moy_u_lazy(mtval, ill, RV_READ_CSR(mstatus), pie)) {
-            return 1;
+            int to = s->thr == NULL ? -1 : moy_os_u_lane_to(s, core);
+            if (to < 0) {
+                return 1;
+            }
+            // Off this core and back at the instruction, which traps there.
+            RV_WRITE_CSR(MOY_U_CSR_ILL, 0);
+            guard_on(uctx_of(f));
+            moy_u_close(1);
+            moy_os_u_move(to);
+            return 0;
         }
         RV_WRITE_CSR(MOY_U_CSR_ILL, 0);     // IDF's handler clears what it takes
     }

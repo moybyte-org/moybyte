@@ -403,7 +403,12 @@ typedef struct {
     uint32_t mapped;            // bytes of its mappings
     uint32_t cpu_us;            // its wakes' cost, summed (wrapping)
     uint32_t to_rx, to_rw, cross; // its code's turns (moy_umode.h, THE CODE): 0 without
+    uint32_t cores;             // two bits a thread slot, slot 0 lowest: MOY_OS_CORE_*
 } moy_os_info_t;
+// No thread; one that runs on either core; one pinned to core 0, to core 1.
+#define MOY_OS_CORE_NONE 0u
+#define MOY_OS_CORE_ANY 1u
+#define MOY_OS_CORE_0 2u
 int moy_os_info(uint32_t pid, moy_os_info_t *out);
 
 // Counts since boot.

@@ -25,7 +25,8 @@
 //       killed by the watchdog (moy_os_reap); the scheduler's poll calls it, and
 //       the loop's job runs the watchdog once a frame while a service lives
 //   moy_elf.stop(pid) -> status, or -1 for no such service
-//   moy_elf.info(pid) -> (threads, handles, wakes, events, mapped, cpu_us, to_rx, to_rw, cross) or None
+//   moy_elf.info(pid) -> (threads, handles, wakes, events, mapped, cpu_us, to_rx, to_rw, cross, cores) or None;
+//     cores: each thread slot's core, 0 or 1, -1 for either, None for no thread
 //   moy_elf.stats() -> (started, swept, killed, leaked)
 //   moy_elf.unsaved() -> whether a game that ended since the last call left a
 //                       file its storage refused
@@ -1219,14 +1220,20 @@ static mp_obj_t mod_info(mp_obj_t pid) {
     if (moy_os_info((uint32_t)mp_obj_get_int(pid), &i) != 0) {
         return mp_const_none;
     }
-    mp_obj_t t[9] = {
+    mp_obj_t c[MOY_OS_THREADS];
+    for (uint32_t k = 0; k < MOY_OS_THREADS; k++) {
+        uint32_t at = i.cores >> (2u * k) & 3u;
+        c[k] = at == MOY_OS_CORE_NONE ? mp_const_none
+               : MP_OBJ_NEW_SMALL_INT(at == MOY_OS_CORE_ANY ? -1 : (int)(at - MOY_OS_CORE_0));
+    }
+    mp_obj_t t[10] = {
         mp_obj_new_int_from_uint(i.threads), mp_obj_new_int_from_uint(i.handles),
         mp_obj_new_int_from_uint(i.wakes), mp_obj_new_int_from_uint(i.events),
         mp_obj_new_int_from_uint(i.mapped), mp_obj_new_int_from_uint(i.cpu_us),
         mp_obj_new_int_from_uint(i.to_rx), mp_obj_new_int_from_uint(i.to_rw),
-        mp_obj_new_int_from_uint(i.cross),
+        mp_obj_new_int_from_uint(i.cross), mp_obj_new_tuple(MOY_OS_THREADS, c),
     };
-    return mp_obj_new_tuple(9, t);
+    return mp_obj_new_tuple(10, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_info_obj, mod_info);
 

@@ -156,6 +156,22 @@ static inline int moy_u_lazy(uint32_t insn, uint32_t ill, uint32_t mstatus, uint
     return (insn & 0x7fu) == 0x73u && (insn >> 20) >= 1u && (insn >> 20) <= 3u;
 }
 
+// THE LANE THAT COMPUTES. ESP-IDF pins a task that has no core to the core it
+// first uses the FPU or the vector unit on (vPortTaskPinToCore), for good. A
+// game's lane has none (moy_os.h, moy_os_caps_t), so one that came to that
+// instruction on the core of the game's first thread shared it with that
+// thread for the whole run: a PlayStation game showed 7.5 pictures a second
+// where it shows 18.4. So the first lane to compute is moved, before the pin.
+// A later one is pinned where it runs: two that are busy have a core each.
+//
+// The core a thread at such a trap on core `at` goes to first, or -1 to be
+// pinned where it is. `home` is the core of the game's first thread, `lane`
+// whether the thread is a lane with no core yet, `first` whether no other lane
+// of the game computes.
+static inline int moy_u_lane_to(int lane, int first, int home, int at) {
+    return lane && first && home >= 0 && at == home ? !home : -1;
+}
+
 // THE HARDWARE LOOPS. A loop's start, end and count are registers of the core,
 // and ESP-IDF turns the unit on (CSR 0x7F1) at every context switch without
 // zeroing them, so a module could leave a loop armed over the addresses the
@@ -291,6 +307,10 @@ void moy_os_u_row(moy_u_space_t *s, uint32_t *frame);
 void moy_os_u_fault(moy_u_space_t *s, uint32_t *frame, uint32_t cause, uint32_t pc,
                     uint32_t addr) __attribute__((noreturn));
 void moy_os_u_park(moy_u_space_t *s) __attribute__((noreturn));
+// The core the thread of `s`, trapped on core `at` at an instruction of a unit
+// that is off, goes to before it (THE LANE THAT COMPUTES), or -1; and the move.
+int moy_os_u_lane_to(moy_u_space_t *s, int at);
+void moy_os_u_move(int core);
 
 // The gate a module's block starts with: the U-mode table its stubs call
 // through (the S3's table layout, each row a stub that makes the ecall) and
