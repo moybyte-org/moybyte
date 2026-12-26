@@ -350,7 +350,7 @@ static void pads(void) {
 }
 
 // The next frame, its sound and its save.
-static int play(int shown) {
+static void play(int shown) {
     static int16_t pcm[2 * 1024];
 #ifdef SNES_SCRIPT
     static int at;
@@ -359,7 +359,6 @@ static int play(int shown) {
 #endif
     sound(pcm, frame(shown, pcm));
     moy_rg_save_frame();
-    return 1;
 }
 
 #ifdef FAUST_AHEAD

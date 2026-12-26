@@ -4,10 +4,7 @@
 // console whose frame beside the update takes CONSOLE_US takes what is drawn
 // and waits WAIT_US more for an update that brought nothing.
 //
-//     harness FRAME_US CONSOLE_US DRAWER UPDATES SKIPPED
-//
-// SKIPPED: every so many-th picture asked for is not drawn (0: none), which
-// is the Game Boy Advance core's to say.
+//     harness FRAME_US CONSOLE_US DRAWER UPDATES
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,11 +14,11 @@
 
 enum { WAIT_US = 33000 };
 int moy_rg_match(void) { return 0; }
-static uint32_t g_asked, g_finished, g_newest, g_skipped;
-static int g_frame_us, g_drawer, g_skip;
+static uint32_t g_asked, g_finished, g_newest;
+static int g_frame_us, g_drawer;
 
 static int may_ask(void) { return g_asked == __atomic_load_n(&g_newest, __ATOMIC_SEQ_CST); }
-static int play(int shown);
+static void play(int shown);
 #include "ahead.h"
 
 static bell_t g_work, g_pic;
@@ -40,18 +37,16 @@ static void *drawer(void *arg) {
     return arg;
 }
 
-static int play(int shown) {
-    static uint32_t n;
+static void play(int shown) {
     usleep((useconds_t)g_frame_us);
-    if (!shown) return 0;
-    if (g_skip != 0 && ++n % (uint32_t)g_skip == 0) {
-        __atomic_store_n(&g_skipped, g_skipped + 1, __ATOMIC_SEQ_CST);
-        return 0;
-    }
+    if (!shown) return;
     __atomic_store_n(&g_asked, g_asked + 1, __ATOMIC_SEQ_CST);
-    if (g_drawer) bell_ring(&g_work);
-    else __atomic_store_n(&g_finished, g_asked, __ATOMIC_SEQ_CST);
-    return 1;
+    if (g_drawer) {
+        bell_ring(&g_work);
+    } else {
+        __atomic_store_n(&g_finished, g_asked, __ATOMIC_SEQ_CST);
+        bell_ring(&g_pic);
+    }
 }
 
 static double now(void) {
@@ -61,11 +56,10 @@ static double now(void) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 6) return 2;
+    if (argc != 5) return 2;
     g_frame_us = atoi(argv[1]);
     const int console = atoi(argv[2]), updates = atoi(argv[4]);
     g_drawer = atoi(argv[3]);
-    g_skip = atoi(argv[5]);
     bell_init(&g_work);
     bell_init(&g_pic);
     pthread_t t;
@@ -78,25 +72,21 @@ int main(int argc, char **argv) {
         double at = now();
         n += ahead_run((float)(at - last), 60);
         last = at;
-        const uint32_t skipped = g_skipped;
         const int coming = ahead_picture(g_newest);
         told += coming;
         if (coming) {
-            while (finished() == g_newest && ahead_drawing(g_newest)) {
-                bell_t *b = g_drawer ? &g_pic : &g_begun;
-                bell_say(b);
-                if (finished() == g_newest && ahead_drawing(g_newest)) bell_sleep(b);
+            while (finished() == g_newest) {
+                bell_say(&g_pic);
+                if (finished() == g_newest) bell_sleep(&g_pic);
             }
         }
         const uint32_t got = finished();
         if (got - g_newest > 1) return puts("a picture drawn was never taken"), 1;
-        if (coming && got == g_newest && __atomic_load_n(&g_skipped, __ATOMIC_SEQ_CST) == skipped)
-            return puts("a picture said to come did not"), 1;
         with += got != g_newest;
         if (got == g_newest) usleep(WAIT_US);
         __atomic_store_n(&g_newest, got, __ATOMIC_SEQ_CST);
     }
     ahead_settle();
-    printf("%d %d %u %d %d %u\n", updates, n, (unsigned)ran(), told, with, (unsigned)g_skipped);
+    printf("%d %d %u %d %d\n", updates, n, (unsigned)ran(), told, with);
     return 0;
 }

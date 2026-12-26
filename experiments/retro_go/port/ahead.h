@@ -11,7 +11,7 @@
 // is late, which is to owe a frame of an update before the last (one brings as
 // many as the console's own frame took, so how many are owed says nothing).
 //
-// An update waits for the picture being made (ahead_picture): one that shows
+// An update may wait for the picture being made (ahead_picture): one that shows
 // nothing holds the console for the whole of its wait for a game, and the
 // picture that was ready a moment later is a console's frame late.
 //
@@ -50,9 +50,8 @@ static void *ahead_thread(void *arg) {
                 __atomic_store_n(&g_pics_begun, g_pics_begun + 1, __ATOMIC_SEQ_CST);
                 bell_ring(&g_begun);
             }
-            if (!play(shown) && shown) __atomic_store_n(&g_pics_begun, g_pics_begun - 1, __ATOMIC_SEQ_CST);
+            play(shown);
             __atomic_store_n(&g_ran, g_ran + 1, __ATOMIC_SEQ_CST);
-            if (shown) bell_ring(&g_begun);
         }
         bell_ring(&g_done);
         bell_ring(&g_begun);
@@ -100,15 +99,15 @@ static int ahead_drawing(uint32_t taken) {
 
 // Whether the picture after the `taken` the console had is being made, for the
 // update to wait for: it sleeps until the thread begins one or has run what it
-// was asked for. None in a match, and none while the thread is late.
+// was asked for, but while the thread is late asks only for one begun. None in
+// a match.
 static int ahead_picture(uint32_t taken) {
-    while (!moy_rg_match() && (int32_t)(g_before - ran()) <= 0) {
-        if (ahead_drawing(taken)) return 1;
-        if (ran() == g_due) return ahead_drawing(taken);
+    while (!moy_rg_match() && !ahead_drawing(taken)) {
+        if (ran() == g_due || (int32_t)(g_before - ran()) > 0) return ahead_drawing(taken);
         bell_say(&g_begun);
         if (!ahead_drawing(taken) && ran() != g_due) bell_sleep(&g_begun);
     }
-    return 0;
+    return !moy_rg_match();
 }
 
 // An update's part: how many frames it asked for.
