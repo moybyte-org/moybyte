@@ -247,6 +247,19 @@ def test_the_old_image_running_reads_as_a_rollback(tmp_path):
     assert kind == "rolled_back"
 
 
+def test_going_back_puts_the_cards_images_in_order(tmp_path, monkeypatch):
+    """On a board with an installer (device/moy_ota_card.py): a kept or a
+    restored version has its own copy called `cur` again, once a go-back."""
+    mod, u = _updater(tmp_path)
+    tidied = []
+    u.images = type("T", (), {"tidy": lambda self: tidied.append(1)})()
+    assert u.boot_check() is None and tidied == []
+    u._arm_pending(mod.INSTALLER)
+    assert u.boot_check()[0] == "rolled_back" and tidied == [1]
+    monkeypatch.setattr(u, "version", lambda: 99)
+    assert u.boot_check()[0] == "ok" and tidied == [1]
+
+
 def test_an_ordinary_boot_has_no_verdict(tmp_path):
     mod, u = _updater(tmp_path)
     assert u.boot_check() is None

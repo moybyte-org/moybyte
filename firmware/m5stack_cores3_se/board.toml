@@ -697,7 +697,7 @@ The serial diagnostics (`PERF`/`HITCH`/`LOOP`/...) and the offline RAM ring
 that flushes to SD."""
 
 [[modules.device.group]]
-files = ["moy_ota.py", "moy_ota_health.py"]
+files = ["moy_ota.py", "moy_ota_health.py", "moy_ota_card.py"]
 why = """
 STAGE 6. The OTA updater (#53). Board-agnostic: its update directory is a
 constructor argument and its identity comes from the generated `_ota_build.py`.
