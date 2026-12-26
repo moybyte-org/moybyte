@@ -117,10 +117,10 @@
     "osk_wifi_shown": "f2a2e1da0694d1cdc2eb742091cf943f10473349cad8655e53af6a2c0c611c58"
   },
   "guition_320x480_tapfloor_touchpad": {
-    "touchpad_handheld": "20a31ab37d0fe69ded687c8a5baebb34aad3eedefc7dc62930ba3d52a502052a",
-    "touchpad_handheld_pause_only": "8c122fb2be83f2639af6d2ff04ab3a394e3563ffa625450af6e7d1e56b11d566",
+    "touchpad_handheld": "c59b41f6fd5f649aed00999790ec7c3690d19aa05496f6ad935f2cd7e9b18485",
+    "touchpad_handheld_pause_only": "0e7ca4067b510c8377f06a01e79b3e4558ceba36c191f94a1c9d7dfec69e6956",
     "touchpad_handheld_shelf_needs": "be09afb1160e344a42bcd6115033eb55060af69e696a85232fefe678d54b0891",
-    "touchpad_handheld_stick": "4142739c1350c17ff593a9c30f03b8257010be3c518c5d3763f7686ed7532b73"
+    "touchpad_handheld_stick": "87b452bb48f724cc97c9c0e9bd274e544b20ebd8251c4d01119f19fa5132d67e"
   },
   "guition_480x320_fs1_dark": {
     "about": "f82c6ba6e905c3f96623c02523b4d28d3c1bf80b4476b6df423466d1407abee6",
@@ -318,10 +318,10 @@
     "web_console": "41314d8d67bc0aa419eecd474b3509bcfd27cde44816c46a5b8f927f29c745d5"
   },
   "guition_tapfloor_touchpad": {
-    "touchpad_handheld": "0d9c60f563d029d44e5a748b60b47e9dfd16dc5350a28e3ea4e2539d5439f7a6",
+    "touchpad_handheld": "72171c4911bcc455218da7d9aac404ce3694c3d4e330c0808fa12476537ce596",
     "touchpad_handheld_pause_only": "69179b40c47885fd15169ae64db6454a8b61513e01fcdf9e734a1c64fcf7b690",
     "touchpad_handheld_shelf_needs": "628c794e86d1caf6f5e8267998a74061f7b181720d9c527b4378be63355f304d",
-    "touchpad_handheld_stick": "5272110b2485673fe8b8828ac234c54bcbb475c3cfdcd82585c04f5b8484178f"
+    "touchpad_handheld_stick": "b76870967df744316f079d8fdcf5bd8f49bda2864c7a08f16f6c6edaf7230012"
   },
   "p4_1024x600_cs2_fs1_blocks": {
     "about": "7fd8b74cd8f530a51f0090f80bf88e8b2b94813dd3490e0c60fa394cf54d97ef",
@@ -746,12 +746,12 @@
     "tasks_two_games": "39e739012539b938896242c113a8c99e1bfa71135fc898511e949aa2cc3e5f02"
   },
   "p4_1024x600_cs2_fs1_touchpad": {
-    "touchpad_console": "b158787ebf36797d6736cf4c972c343bd8c4146740f4114547fb3f4dcbd21352",
-    "touchpad_console_stick": "bf87e3b53c1c64a0a49ee932f4aabea003586a507af9ca1053afef6fc4813b9f",
-    "touchpad_junior": "56567fa29fe2b8471da5b0306aba99e382ca68b89953aed19cf4b0efda3c7dd5",
+    "touchpad_console": "54ba408a52ab45ebaf53fb2073d30ea1f937a0b20499b13c324534a82220fd78",
+    "touchpad_console_stick": "ecbeaa1e227c27d3db10471f00006a4c94655afcae9b50810c8859b025be7645",
+    "touchpad_junior": "f804709bedb97a081e9f1f8e26a4b8400652ed39c4b2c45206a9a395020383bb",
     "touchpad_pause_only": "7870ee5283211fd7ebf6bbff390cbac28f2cbf631cfef6297a93c00d3a38f7bf",
     "touchpad_shelf_needs": "d03274665ee116c202380ad8955ff6a5095bd8e1139fadd39402a94bbc11feba",
-    "touchpad_window": "1076dc24831fea12108623c6cf1edf03a23cc7068667653d5574e3190d97eac6"
+    "touchpad_window": "ce7f1edf6dce153b1b262d9de77658e8a0119639ec5c731c01ff65deeabf1b87"
   },
   "p4_1024x600_cs2_fs1_twobars": {
     "about": "012cec7d7d5faa5f389e682e63f010b01d7382e951569c4e46e4e1a186fdff11",

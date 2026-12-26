@@ -12,7 +12,7 @@ import pytest
 
 import test_shell_goldens as g
 from runtime import editor_panes as P
-from runtime import host_app, layout_base
+from runtime import host_app, layout_base, touch_pad
 from runtime.host import glass_binding
 from runtime.wm import FullscreenStackWM
 from ws_helpers import open_cart
@@ -123,7 +123,8 @@ def _viewport(ws, pad):
 def test_a_game_stands_over_the_touch_pad_and_near_the_middle_without_one(tmp_path):
     ws = _ws(tmp_path, *UPRIGHT[0], console=True)
     open_cart(ws, "Star Catcher")
-    assert _viewport(ws, True) == (80, 60, 2)
+    ox, oy, s = _viewport(ws, True)
+    assert (ox, s) == (80, 2) and 60 < oy < 200
     assert _viewport(ws, False) == (80, 320, 2)
 
 
@@ -189,24 +190,92 @@ def test_a_game_full_screen_on_the_desk_stands_where_console_mode_puts_it(tmp_pa
     assert seen[0][0] and not seen[1][0] and seen[1][1] > seen[0][1]
 
 
-def test_a_glass_too_narrow_for_a_game_twice_takes_the_largest_sixteenth(tmp_path):
-    """Only on a canvas whose scaler has them, and never in place of 2x or
-    more; a pointer on it lands in the game's pixels."""
+def test_an_upright_game_takes_the_largest_sixteenth_that_fits(tmp_path):
+    """Only on a canvas whose scaler has them, and in place of 2x or more
+    with CRISP PIXELS off alone; a pointer on it lands in the game's pixels."""
     ws = _ws(tmp_path, *UPRIGHT[1], console=True)
     open_cart(ws, "Star Catcher")
-    assert _viewport(ws, True) == (140, 105, 1)
+    assert _viewport(ws, True)[::2] == (140, 1)
     ws.sys_canvas.SCALE_16THS = True
     ws.wm._vp_gc = None
-    assert _viewport(ws, True) == (0, 0, 1.875)
     assert _viewport(ws, False) == (0, 229, 1.875)
-    ws.tpad.on = True
-    assert ws.wm.game_xy(0, 0) == (0, 0) and ws.wm.game_xy(599, 449) == (319, 239)
-    assert all(type(v) is int for v in ws.wm.game_xy(300, 200))
-    assert ws.wm.game_has(599, 449) and not ws.wm.game_has(599, 450)
-    # a view that fits twice over keeps its whole scale
-    ws.run.view = None
-    ws.wm._view_src_for = lambda gc, sc: (0, 0, 160, 120)
-    assert _viewport(ws, True)[2] == 3
+    ox, y, s = _viewport(ws, True)
+    assert (ox, s) == (0, 1.875)
+    assert ws.wm.game_xy(0, y) == (0, 0) and ws.wm.game_xy(599, y + 449) == (319, 239)
+    assert all(type(v) is int for v in ws.wm.game_xy(300, y + 200))
+    assert ws.wm.game_has(599, y + 449) and not ws.wm.game_has(599, y + 450)
+    # a square view is as wide as the glass, whole with CRISP PIXELS on
+    ws.wm._view_src_for = lambda gc, sc: (0, 0, 128, 128)
+    ws.wm._vp_gc = None
+    assert _viewport(ws, True)[::2] == (0, 600 / 128 // 0.0625 * 0.0625)
+    ws.toggles.set_crisp_pixels(True, persist=False)
+    assert _viewport(ws, True)[::2] == (44, 4)
+
+
+def test_crisp_pixels_alone_keeps_a_wide_upright_glass_at_whole_pixels(tmp_path):
+    """800 wide: 2.5x and the glass's whole width, 2x with the setting on.
+    Held sideways the room beside the game is the pad's: 3x either way."""
+    ws = _ws(tmp_path, *UPRIGHT[0], console=True)
+    open_cart(ws, "Star Catcher")
+    ws.sys_canvas.SCALE_16THS = True
+    ws.wm._vp_gc = None
+    for crisp, want in ((False, (0, 2.5)), (True, (80, 2)), (False, (0, 2.5))):
+        ws.toggles.set_crisp_pixels(crisp, persist=False)
+        assert _viewport(ws, True)[::2] == want
+    ws = _ws(tmp_path / "side", (1280, 800), 10.1, console=True)
+    open_cart(ws, "Star Catcher")
+    ws.sys_canvas.SCALE_16THS = True
+    assert _viewport(ws, True) == (160, 40, 3)
+
+
+@pytest.mark.parametrize("size, diag, stick, button", [
+    ((800, 1280), 10.1, 36, 20), ((600, 1024), 7.0, 30, 16.5), ((320, 480), 3.5, 20, 11),
+    ((1280, 800), 10.1, 20, 11), ((1024, 600), 7.0, 20, 11), ((1024, 600), 10.1, 27.6, 15.2),
+])
+@pytest.mark.parametrize("pills", [0, 0x3F])
+def test_the_pad_grows_with_a_hand_s_room(tmp_path, size, diag, stick, button, pills):
+    """Every control by one factor of the room's millimetres, inside the
+    room, clear of the game and of each other, and taken by a press
+    anywhere on its drawing."""
+    ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=size, panel_diagonal_in=diag,
+                                    first_variant="dark", pad=True)
+    drv = host_app.ConsoleDriver(ws)
+    ws.use_inputs([("touch", "touch")])
+    ws.input_used("touch")
+    if ws.wm.has_desk:
+        ws.wm.enter_console()
+    open_cart(ws, "Star Catcher")
+    ws.cart["buttons"] = pills << 7
+    for _ in range(5):
+        drv.frame(1 / 30)
+    tp, (ox, oy, s) = ws.tpad, ws.wm.viewport()
+    mm = tp.per_mm()
+    assert tp.shows() and tp.full and tp.pills == pills
+    k = tp.a[2] / mm / 11
+    assert abs(2 * tp.ring / mm - stick) < 0.5 and abs(tp.a[2] / mm - button) < 0.4
+    assert abs(tp.pause[2] / mm - 7 * k) < 0.4
+    w, h = size
+    rects = [(tp.cx - tp.ring, tp.cy - tp.ring, 2 * tp.ring, 2 * tp.ring), tp.a, tp.b, tp.pause]
+    codes = [touch_pad.G_STICK, touch_pad.G_A, touch_pad.G_B, touch_pad.G_PAUSE]
+    for i in range(6 if pills else 0):
+        rects.append(tp._pill[i])
+        codes.append(touch_pad.G_PILL + i)
+    game = (ox, oy, int(320 * s), int(240 * s))
+    for i, (r, code) in enumerate(zip(rects, codes)):
+        assert 0 <= r[0] and 0 <= r[1] and r[0] + r[2] <= w and r[1] + r[3] <= h, (code, r)
+        # by their circles where both are round: B and A stand at a slant
+        for j, o in [(-1, game)] + list(enumerate(rects))[:i]:
+            if {i, j} == {1, 2}:
+                gap = ((r[0] - o[0]) ** 2 + (r[1] - o[1]) ** 2) ** 0.5 - r[2]
+                assert gap > 0
+                continue
+            assert (r[0] >= o[0] + o[2] or o[0] >= r[0] + r[2]
+                    or r[1] >= o[1] + o[3] or o[1] >= r[1] + r[3]), (code, r, o)
+        x, y = r[0] + r[2] // 2, r[1] + r[3] // 2
+        for px, py in ((x, y), (r[0], y), (r[0] + r[2] - 1, y), (x, r[1]), (x, r[1] + r[3] - 1)):
+            assert touch_pad.tpad_at(px, py) == code, (code, px, py)
+    # smooth words: a face of their size, never the UI face's pixels doubled
+    assert tp._letters[5] != "ui" and tp._letters[6] == 1 and tp._word_f[1] == 1
 
 
 @pytest.mark.parametrize("s16", [30, 28, 32])

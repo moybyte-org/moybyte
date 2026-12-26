@@ -411,7 +411,7 @@ GLASS = [(256, 224, 14, 8, 292, 224), (240, 160, 0, 13, 320, 213), (320, 224, 0,
          (256, 224, 0, 8, 320, 224), (368, 240, 0, 0, 320, 240), (250, 190, 3, 5, 301, 229)]
 
 
-@pytest.mark.parametrize("scale", [1, 2, 3])
+@pytest.mark.parametrize("scale", [1, 1.875, 2, 2.5, 3])
 @pytest.mark.parametrize("g", GLASS)
 def test_the_slots_copy_lies_where_the_glass_has_the_picture(slot, g, scale):
     """Under the pause card the picture is the slot's copy, `scale` times: each
@@ -421,11 +421,11 @@ def test_the_slots_copy_lies_where_the_glass_has_the_picture(slot, g, scale):
         ctypes.POINTER(_Sized)]
     slot.moy_sized_place.restype = ctypes.c_bool
     p, pid = _Sized(), PID + 3
-    assert slot.moy_sized_place((ctypes.c_int * 6)(*g), 0, 0, scale, ctypes.byref(p))
+    assert slot.moy_sized_place((ctypes.c_int * 6)(*g), 0, 0, int(scale * 16), ctypes.byref(p))
     assert slot.moy_screen_slot_open(pid, 320, 240, 2) == 0
     try:
         assert slot.moy_screen_slot_sized(pid, *g) == 0
-        for glass in (0, scale):            # the glass is bound over a frame of before
+        for glass in (0, int(scale * 16)):            # the glass is bound over a frame of before
             slot.moy_screen_slot_glass(pid, glass)
             frame = b"\xff\xff" * (g[0] * g[1])
             t, rc = _present_in_thread(slot, frame, len(frame), pid)

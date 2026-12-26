@@ -1389,7 +1389,7 @@ static void front_dsi_present(void *ctx, bool drew) {
     G.padded = false;
     G.boxed = 0;
     glass_game(fb, (int)c->w, (int)c->h, G.ox, G.oy, MP_STATE_VM(moy_glass_front_game), G.gw,
-               G.gh, G.scale * 16, false, false);
+               G.gh, G.s16, false, false);
     moy_dsi_present(&c->d, false);
 }
 
@@ -1423,12 +1423,12 @@ static bool front_dsi_frame(void *ctx, const uint8_t *px, const uint16_t *lut,
     long off = -1;
     if (moy_ppa_k_copy_scale != NULL && moy_ppa_k_copied != NULL && c->d.nfbs >= 3) {
         off = moy_ppa_k_copy_scale(dst, (int)c->w, (int)c->h, G.ox, G.oy, G.fr, G.fr_len, px,
-                                   G.gw, G.gh, G.scale * 16, G.scale * 16);
+                                   G.gw, G.gh, G.s16, G.s16);
     }
     s_dsi_copied = off >= 0;
     if (!s_dsi_copied) {
         if (moy_ppa_k_scale_nb(dst, (int)c->w, (int)c->h, G.ox, G.oy, px, G.gw, G.gh,
-                               G.scale * 16) != 0) {
+                               G.s16) != 0) {
             return false;
         }
         off = moy_ppa_k_snap(G.fr, G.fr_len, px, (size_t)G.gw * (size_t)G.gh * 2u);
@@ -1485,7 +1485,7 @@ static bool front_dsi_frame_sized(void *ctx, const uint8_t *px, const int *g,
         return false;
     }
     moy_sized_t p;
-    if (!moy_sized_place(g, G.ox, G.oy, G.scale, &p)) {
+    if (!moy_sized_place(g, G.ox, G.oy, G.s16, &p)) {
         return false;
     }
     size_t n;
@@ -1499,7 +1499,7 @@ static bool front_dsi_frame_sized(void *ctx, const uint8_t *px, const int *g,
     }
     uint8_t bit = (uint8_t)(1u << (c->d.back & 7u));
     if (!(G.boxed & bit)) {
-        moy_sized_box(dst, W, G.ox, G.oy, G.gw * G.scale, G.gh * G.scale, &p);
+        moy_sized_box(dst, W, G.ox, G.oy, G.gw * G.s16 / 16, G.gh * G.s16 / 16, &p);
         G.boxed |= bit;
     }
     long off = moy_ppa_k_copy_scale(dst, W, (int)c->h, p.x, p.y, G.fr, G.fr_len, px, g[0], g[1],
@@ -1643,7 +1643,7 @@ static bool front_rot_frame_sized(void *ctx, const uint8_t *px, const int *g,
                                   const uint8_t **kept) {
     glass_rot_obj_t *c = ctx;
     moy_sized_t p;
-    if (!moy_sized_place(g, G.ox, G.oy, G.scale, &p)) {
+    if (!moy_sized_place(g, G.ox, G.oy, G.s16, &p)) {
         return false;
     }
     size_t n = (size_t)g[0] * (size_t)g[1] * 2u;
@@ -1664,7 +1664,7 @@ static bool front_rot_frame_sized(void *ctx, const uint8_t *px, const int *g,
     if (s_rot_loud) {
         size_t k;
         uint16_t *d = view_px(c->bufs[MOY_ROT_PAINT0 + c->r.pi], &k);
-        moy_sized_box(d, c->r.w, G.ox, G.oy, G.gw * G.scale, G.gh * G.scale, &p);
+        moy_sized_box(d, c->r.w, G.ox, G.oy, G.gw * G.s16 / 16, G.gh * G.s16 / 16, &p);
         G.boxed |= bit;
     }
     front_rot_flush(c, front_rot_snap(off, n), true, g, &p);
@@ -1839,16 +1839,16 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         G.gh = (int)mp_obj_get_int(g[2]);
         G.ox = (int)mp_obj_get_int(g[3]);
         G.oy = (int)mp_obj_get_int(g[4]);
-        G.scale = (int)mp_obj_get_int(g[5]);
-        G.s16 = G.scale * 16;
+        G.s16 = glass_s16(g[5]);
+        G.scale = G.s16 / 16;
         G.bezel = (uint16_t)mp_obj_get_int(g[6]);
         if (G.scale < 1 || n < (size_t)G.gw * (size_t)G.gh) {
             mp_raise_ValueError(MP_ERROR_TEXT("front: game"));
         }
         G.dsi = true;
         glass_dsi_obj_t *c = MP_OBJ_TO_PTR(a[0]);
-        if (G.ox < 0 || G.oy < 0 || G.ox + G.gw * G.scale > c->w
-                || G.oy + G.gh * G.scale > c->h) {
+        if (G.ox < 0 || G.oy < 0 || G.ox + G.gw * G.s16 / 16 > c->w
+                || G.oy + G.gh * G.s16 / 16 > c->h) {
             mp_raise_ValueError(MP_ERROR_TEXT("front: game"));
         }
         if (moy_ppa_k_snap != NULL && front_frames(n_args, a, 2u)) {
@@ -1856,7 +1856,7 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
             G.ops.frame_fence = front_dsi_frame_fence;
             G.ops.frame_show = front_dsi_frame_show;
             G.ops.frame_sized = front_dsi_frame_sized;
-            G.ops.sized_scale = G.scale;
+            G.ops.sized_s16 = G.s16;
         }
         // The bezel: every scan buffer in its colour once, so none shows
         // what the screen before the run left around the game -- unless the
@@ -1900,11 +1900,9 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         if (front_frames(n_args, a, 2u)) {
             G.ops.frame = front_rot_frame;
             G.ops.frame_fence = front_rot_frame_fence;
-            // At a fraction the slot scales a sized frame onto its screen.
-            if (moy_ppa_k_snap != NULL && moy_ppa_k_sync != NULL && c->ops.rotate_sized != NULL
-                && G.s16 % 16 == 0) {
+            if (moy_ppa_k_snap != NULL && moy_ppa_k_sync != NULL && c->ops.rotate_sized != NULL) {
                 G.ops.frame_sized = front_rot_frame_sized;
-                G.ops.sized_scale = G.scale;
+                G.ops.sized_s16 = G.s16;
             }
         }
         // The bezel: every scan and paint buffer in its colour once, every

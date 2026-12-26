@@ -674,7 +674,7 @@ class WindowPaint:
                 gc = ws.run.canvas
                 gw = gc.w
                 gh = gc.h
-            if (tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, sc.h, ox, oy,
+            if (tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, self.play_h, ox, oy,
                          int(gw * scale), int(gh * scale)) and tp.owed()):
                 tp.paint(sc)
 

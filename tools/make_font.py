@@ -106,7 +106,7 @@ NOTE = {"handheld": (("jbmono", 11, 700, 2),),
 TAP = {"tbody": (15, "med", 4), "thead": (13, "semi", 2)}
 TIERS = {"handheld": HANDHELD, "desktop": DESKTOP, "tap": TAP}
 
-CALC = "0123456789.,−×÷+%=CE"
+CALC = "0123456789.,−×÷+%=CEABLRSTXY"     # Calc's, then the touch pad's A and B and pills
 # Each stand-in a family that lacks the glyph draws instead (the byte map's
 # symbols); a symbol whose stand-in is missing too is left uncovered.
 STAND_INS = {"−": "-", "←": "<", "→": ">", "↑": "^", "↓": "v",

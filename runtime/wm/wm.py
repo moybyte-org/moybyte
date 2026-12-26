@@ -160,8 +160,8 @@ class FullscreenStackWM:
         self._vp_gc = None
         self._vp_sc = None
         self._vp_dims = [0, 0, 0, 0, None, 0]
-        self._vp_half = False
         self.halved = False                # whether `viewport` gave half the game's size up
+        self.play_h = 0                    # the rows it gave a full-screen game and its pad
         self._vp_val = None
 
     # -- the process back-stack (Stage 6b) -----------------------------------
@@ -625,17 +625,19 @@ class FullscreenStackWM:
 
     def viewport(self):
         """The composited game viewport as (ox, oy, scale) -- the top-left of the
-        320x240 game canvas inside the system canvas, and its scale: whole, but on a
-        canvas that takes sixteenths (`SCALE_16THS`) where no 2 fits. (0, 0, 1)
-        when the two canvases are the same object (degradation). A glass
-        taller than wide plays in its top while the touch pad stands in the
-        glass under it (touch_pad.py): the game takes a 4:3 room as wide as
-        the glass. With no pad it stands a little over the glass's middle.
-        Either way on a line the panel's window starts on (`window_line`).
-        Where 1x fits above the on-screen keyboard, the keyboard's rows are
-        none of the game's room. A game made in Editor Junior and played by
-        touch on a glass it would fill gives half its size up for the pad
-        (`TouchPad.halves`)."""
+        320x240 game canvas inside the system canvas, and its scale: whole, or, on a
+        glass taller than wide whose canvas takes sixteenths (`SCALE_16THS`),
+        the largest that fits, where no 2 does or CRISP PIXELS is off (on a
+        wide one the room beside the game is the touch pad's). (0, 0, 1) when
+        the two canvases are the same object (degradation). A glass taller
+        than wide plays in its upper part while the pad stands under it
+        (touch_pad.py's `under_h`), a third of what neither takes above the
+        game. With no pad it stands a little over the glass's middle. Either
+        way on a line the panel's window starts on (`window_line`). Where
+        1x fits above the on-screen keyboard, the keyboard's rows are none
+        of the game's room, nor of the pad's (`play_h`). A game made in Editor Junior and played
+        by touch on a glass it would fill gives half its size up for the
+        pad (`TouchPad.halves`)."""
         gc = self.ws.run.canvas
         sc = self.ws.sys_canvas
         if sc is gc:
@@ -644,26 +646,29 @@ class FullscreenStackWM:
         d = self._vp_dims
         pad = self.ws.tpad.on
         half = self.ws.tpad.halves()
+        crisp = self.ws.crisp_pixels
+        tp = self.ws.tpad
+        sig = ((pad and 1) | (half and 2) | (crisp and 4) | (tp.buttons() and 8)
+               | tp.listed() << 4)
         osk = self.ws.osk
         foot = osk.rect[1] if osk.shown else sc.h
         if (view is self._vp_view and gc is self._vp_gc and sc is self._vp_sc
-                and half == self._vp_half
                 and d[0] == gc.w and d[1] == gc.h
-                and d[2] == sc.w and d[3] == sc.h and d[4] == pad and d[5] == foot):
+                and d[2] == sc.w and d[3] == sc.h and d[4] == sig and d[5] == foot):
             return self._vp_val
         gw, gh = (view[2], view[3]) if view else (gc.w, gc.h)
-        end = foot if foot >= gh else sc.h
-        room = sc.h if sc.h <= sc.w else sc.w * 3 // 4
-        rh = min(end, room)
+        end = self.play_h = foot if foot >= gh else sc.h
+        upright = sc.h > sc.w
+        under = pad and upright            # the pad stands under the game
+        rh = max(min(end, sc.w * 3 // 4), end - tp.under_h()) if under else end
         scale = min(sc.w // gw, rh // gh)
         if scale < 1:
             scale = 1
         w = gw * scale
         h = gh * scale
-        if scale < 2 and rh == room and getattr(sc, "SCALE_16THS", False):
-            # a glass too narrow for the game twice, whose scaler takes
-            # fractions: the largest sixteenth that fits (a float); over the
-            # keyboard, whole
+        if upright and (scale < 2 or not crisp) and getattr(sc, "SCALE_16THS", False):
+            # the largest sixteenth that fits (a float), on a canvas whose
+            # scaler takes them
             n = min(sc.w * 16 // gw, rh * 16 // gh)
             if n > 16 * scale:
                 scale = n / 16
@@ -671,10 +676,12 @@ class FullscreenStackWM:
                 h = gh * n // 16
         ox = (sc.w - w) // 2
         oy = (rh - h) // 2
-        if sc.h > sc.w and not pad:
-            oy = min((sc.h - h) * 2 // 5, end - h)
+        if under:
+            left = end - h
+            oy = max(0, left - tp.under_h(sc.w, left)) // 3
+        elif upright:
+            oy = min((sc.h - h) * 2 // 5, (end - h) // 2)
         oy = window_line(sc, oy)
-        self._vp_half = half
         self.halved = (half and scale >= 2 and sc.w > sc.h
                        and not self.ws.tpad.holds_beside(ox))
         if self.halved:
@@ -688,7 +695,7 @@ class FullscreenStackWM:
         d[1] = gc.h
         d[2] = sc.w
         d[3] = sc.h
-        d[4] = pad
+        d[4] = sig
         d[5] = foot
         self._vp_val = (ox, oy, scale)
         return self._vp_val
@@ -737,7 +744,7 @@ class FullscreenStackWM:
         gc = ws.run.canvas
         sc = ws.sys_canvas
         ox, oy, scale = vp
-        return tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, sc.h, ox, oy,
+        return tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, self.play_h, ox, oy,
                         int(gc.w * scale), int(gc.h * scale))
 
     def game_xy(self, px, py, out=None):
@@ -965,7 +972,7 @@ class FullscreenStackWM:
         if d < 0:
             self._bands_laid = -1
             tp.under_painted()
-            if tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, sc.h, ox, oy,
+            if tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, self.play_h, ox, oy,
                         int(gw * scale), int(gh * scale)):
                 tp.paint(sc)
             return
@@ -980,7 +987,7 @@ class FullscreenStackWM:
                 tp.under_painted()
             self._bands_laid += 1
             sc.cls(bezel(ws))
-        if (tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, sc.h, ox, oy,
+        if (tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, self.play_h, ox, oy,
                      int(gw * scale), int(gh * scale)) and tp.owed()):
             tp.paint(sc)
             changed = True

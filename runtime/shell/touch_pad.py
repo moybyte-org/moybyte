@@ -48,6 +48,12 @@ the front made (`from_front`) before it routes that frame's press (`_mine`).
 The full-screen S3 tier repaints its bands
 every frame, so there the console keeps the frame while the pad shows.
 
+HOW LARGE. Its least sizes are a finger's, in millimetres of the glass; where
+the room beside or under the game gives each hand more than those take, every
+control, gap and hit area grows by that room's factor (`_grow`), and the
+game's place on an upright glass leaves the pad that room
+(`FullscreenStackWM.viewport`).
+
 WHAT IT PRESSES. Its own input source ("tpad", player 0), the sixteen names
 real buttons press, so a game, the shell and the netplay mask read it as
 any pad. The stick is a thumbstick: the base ring stands still, the knob
@@ -158,13 +164,19 @@ BESIDE, ROW = 1, 2
 D_LEFT, D_RIGHT, D_UP, D_DOWN = 1, 2, 4, 8
 _DIRS = ((D_LEFT, "left"), (D_RIGHT, "right"), (D_UP, "up"), (D_DOWN, "down"))
 
-# The sizes, in millimetres of the glass: the stick's ring at most and at
-# least, A and B, pause, and the gap around each.
+# The least sizes, in millimetres of the glass: the stick's ring where it has
+# its room and where not, A and B, pause, and the gap around each.
 STICK_MM, STICK_MIN_MM = 20, 9
 BTN_MM = 11
 PAUSE_MM = 7
 GAP_MM = 1.5
 WAY_MM = 8                      # Junior's two buttons' height
+# The room a hand takes at those sizes: the width of its side, and the height
+# of pause over B and A, a row of pills more where some are listed, and
+# Junior's buttons'. A side that holds more grows every size alike, GROW
+# times at most (`_grow`): a stick of 36 mm, A and B of 20.
+HAND_MM, HAND_H_MM = 30, 34
+GROW = 1.8
 # The knob's radius, in hundredths of the ring's.
 KNOB = 42
 # Px per mm where the console knows no diagonal: a 7" 1024x600's.
@@ -177,6 +189,16 @@ def letter(button):
     """The letter the pad's `button` ("a" or "b") wears, as a hint names it
     under touch."""
     return _LETTERS[1 if button == "a" else 0].decode()
+
+
+def _face(words, room, scale):
+    """(role, scale) `words` print in with `room` rows for a line: the
+    largest of the theme's figure faces that draws them there, else its UI
+    face `scale` times."""
+    for role in ("result", "op"):
+        if _ui.face_draws(role, words) and _ui.font(role)[2] <= room:
+            return role, 1
+    return "ui", scale
 
 
 def _one():
@@ -244,8 +266,9 @@ class TouchPad:
         self._pill = [[0, 0, 0, 0] for _ in PILLS]
         self._word_w = [0] * len(PILLS)
         self._word_h = 0
+        self._word_f = ("ui", 1)
         self._retained = None       # the WM's retained_n, bound at the first paint
-        self._letters = [None, 0, 0, 0, 0]    # look_gen, scale, B's and A's widths, height
+        self._letters = [None, 0, 0, 0, 0, "ui", 1]    # look_gen, side, B's and A's widths, height, face
         # Its geometry as moy_tpad takes it, the stick's answer, the front's
         # holds handed back, and the look and layout its faces were taken for.
         self._geo = array("h", [0] * TPAD_GEO)
@@ -351,6 +374,25 @@ class TouchPad:
         w, h = ws.panel_wh
         r = _lb.render_scale()
         return (w * w + h * h) ** 0.5 / (float(diag) * 25.4) / r
+
+    def _grow(self, w, h, tall):
+        """How many times its least sizes the pad takes where each hand has
+        `w` by `h` pixels and stands `tall` millimetres at those: 1 to GROW."""
+        pm = self.per_mm()
+        return max(1, min(GROW, w / (HAND_MM * pm), h / (tall * pm)))
+
+    def _tall(self, full, listed, way):
+        """The millimetres it stands at its least sizes: pause's alone, or
+        a hand's with the pills `listed` and Junior's `way`."""
+        return ((HAND_H_MM if full else PAUSE_MM + 2 * GAP_MM)
+                + (MIN_TAP_MM + GAP_MM if listed else 0) + (WAY_MM + GAP_MM if way else 0))
+
+    def under_h(self, w=0, h=0):
+        """The height the pad wants under a game on a glass taller than
+        wide: at its least sizes, or as it grows in the `w` by `h` there."""
+        full = self.buttons()
+        tall = self._tall(full, full and self.listed(), False)
+        return int(tall * self.per_mm() * (self._grow(w // 2, h, tall) if w else 1))
 
     def band_w(self):
         """The width a band beside a game takes to hold the stick at its
@@ -480,6 +522,17 @@ class TouchPad:
 
     def _lay(self, where, ax, ay, aw, ah, gx, gy, gw, gh):
         pm = self.per_mm()
+        tall = self._tall(self.full, self._key[11], self._key[12])
+        if where == ROW:
+            k = 1
+        elif ay + ah - gy - gh > gx - ax:
+            k = self._grow(aw // 2, ay + ah - gy - gh, tall)
+        else:
+            k = self._grow(gx - ax, ah, tall)
+        pm *= k
+        # a pad at its least sizes keeps the UI face, whose words fit a row
+        n = int(k + 0.6)
+        self._word_f = _face("".join(_PILL_WORDS), int(MIN_TAP_MM * pm * 3 / 4) if n > 1 else 0, n)
         m = self._gap = max(2, int(GAP_MM * pm))
         tap = int(MIN_TAP_MM * pm + 0.999)
         under = beside = False
@@ -536,9 +589,10 @@ class TouchPad:
             return 0, 0
         pill = self._pill
         ww = self._word_w
-        was = _ui.print_face("ui")
+        role, sc = self._word_f
+        was = _ui.print_face(role)
         for i in range(len(PILLS)):
-            ww[i], self._word_h = _ui.print_size(_PILL_WORDS[i], 1)
+            ww[i], self._word_h = _ui.print_size(_PILL_WORDS[i], sc)
             pill[i][2] = max(tap, ww[i] + 2 * m) if want >> i & 1 else 0
             pill[i][3] = tap
         if was is not None:
@@ -621,8 +675,8 @@ class TouchPad:
         if not self.full:
             # pause alone, at the right band's top, the row's right end, or
             # the middle of the room under the game
-            self.fits = rw >= pd + 2 * m and rh >= pd + 2 * m
-            y = ry + (rh - pd) // 2 if where == ROW else ry + m
+            self.fits = rw >= pd + 2 * m and rh >= pd + m
+            y = ry + (rh - pd) // 2 if where == ROW else ry + min(m, (rh - pd) // 2)
             if where == ROW:
                 x = rx + rw - m - pd
             elif under:
@@ -866,10 +920,11 @@ class TouchPad:
 
     def _covered(self, px, py):
         """Whether something stands over the pad at (px, py): a card, the
-        on-screen keyboard, or on the desk a window over the game's."""
+        on-screen keyboard's keys, or on the desk a window over the game's."""
         ws = self.ws
         if (ws.pause.open or ws.sysmenu.open or ws.confirm.open
-                or ws.play_sheet.open or ws.about or ws.osk.shown):
+                or ws.play_sheet.open or ws.about
+                or ws.osk.shown and py >= ws.osk.rect[1]):
             return True
         wm = ws.wm
         if wm.has_desk and wm.mode == "desktop":
@@ -1037,7 +1092,8 @@ class TouchPad:
     def _pills(self, cv, ox, oy, lit, bg, fill, edge, ink, hot, w):
         """The standing pills, each its word in the theme's face, the ones
         in `lit` (a bit each) as a finger's hold shows them."""
-        was = _ui.print_face("ui")
+        role, sc = self._word_f
+        was = _ui.print_face(role)
         th = self._word_h
         for i in range(len(PILLS)):
             if not self.pills >> i & 1:
@@ -1048,7 +1104,7 @@ class TouchPad:
             cv.rect(x, y, pw, ph, bg)
             cv.rrect(x, y, pw, ph, ph // 2, hot if lit >> i & 1 else fill, edge, w)
             cv.print_scaled(_PILL_BYTES[i], x + (pw - self._word_w[i]) // 2, y + (ph - th) // 2,
-                            ink, 1)
+                            ink, sc)
         if was is not None:
             _ui.print_font(was)
 
@@ -1135,14 +1191,17 @@ class TouchPad:
         r = s // 2
         cv.circ(x + r, y + r, r - 1, edge)
         cv.circ(x + r, y + r, r - 1 - w, hot if on else fill)
-        sc = max(1, s // 24)
-        was = _ui.print_face("ui")
         lt = self._letters
         gen = self.ws.look.look_gen
-        if lt[0] != gen or lt[1] != sc:
-            # the letters' measures, once a look and a size
+        new = lt[0] != gen or lt[1] != s
+        if new:
+            # the letters' face and measures, once a look and a size
             lt[0] = gen
-            lt[1] = sc
+            lt[1] = s
+            lt[5], lt[6] = _face("AB", s * 5 // 8, max(1, s // 24))
+        sc = lt[6]
+        was = _ui.print_face(lt[5])
+        if new:
             lt[2], lt[4] = _ui.print_size("B", sc)
             lt[3] = _ui.print_size("A", sc)[0]
         cv.print_scaled(_LETTERS[i], x + (s - lt[2 + i]) // 2, y + (s - lt[4]) // 2, ink, sc)

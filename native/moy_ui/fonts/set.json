@@ -127,7 +127,7 @@
   },
   "atkinson-16-500-4": {
    "bpp": 4,
-   "bytes": 1194,
+   "bytes": 1718,
    "chars": "calc",
    "family": "atkinson",
    "size": 16,
@@ -143,7 +143,7 @@
   },
   "atkinson-17-500-4": {
    "bpp": 4,
-   "bytes": 1317,
+   "bytes": 1903,
    "chars": "calc",
    "family": "atkinson",
    "size": 17,
@@ -159,7 +159,7 @@
   },
   "atkinson-18-600-4": {
    "bpp": 4,
-   "bytes": 1408,
+   "bytes": 2042,
    "chars": "calc",
    "family": "atkinson",
    "size": 18,
@@ -167,7 +167,7 @@
   },
   "atkinson-19-600-4": {
    "bpp": 4,
-   "bytes": 1543,
+   "bytes": 2256,
    "chars": "calc",
    "family": "atkinson",
    "size": 19,
@@ -183,7 +183,7 @@
   },
   "atkinson-22-500-4": {
    "bpp": 4,
-   "bytes": 1872,
+   "bytes": 2763,
    "chars": "calc",
    "family": "atkinson",
    "size": 22,
@@ -191,7 +191,7 @@
   },
   "atkinson-24-500-4": {
    "bpp": 4,
-   "bytes": 2082,
+   "bytes": 3106,
    "chars": "calc",
    "family": "atkinson",
    "size": 24,
@@ -199,7 +199,7 @@
   },
   "atkinson-26-600-4": {
    "bpp": 4,
-   "bytes": 2401,
+   "bytes": 3580,
    "chars": "calc",
    "family": "atkinson",
    "size": 26,
@@ -207,7 +207,7 @@
   },
   "atkinson-28-600-4": {
    "bpp": 4,
-   "bytes": 2672,
+   "bytes": 4017,
    "chars": "calc",
    "family": "atkinson",
    "size": 28,
@@ -215,7 +215,7 @@
   },
   "atkinson-28-700-4": {
    "bpp": 4,
-   "bytes": 2691,
+   "bytes": 4048,
    "chars": "calc",
    "family": "atkinson",
    "size": 28,
@@ -223,7 +223,7 @@
   },
   "atkinson-30-700-4": {
    "bpp": 4,
-   "bytes": 3112,
+   "bytes": 4712,
    "chars": "calc",
    "family": "atkinson",
    "size": 30,
@@ -231,7 +231,7 @@
   },
   "atkinson-44-700-4": {
    "bpp": 4,
-   "bytes": 6422,
+   "bytes": 9793,
    "chars": "calc",
    "family": "atkinson",
    "size": 44,
@@ -239,7 +239,7 @@
   },
   "atkinson-50-700-4": {
    "bpp": 4,
-   "bytes": 8081,
+   "bytes": 12356,
    "chars": "calc",
    "family": "atkinson",
    "size": 50,
@@ -335,7 +335,7 @@
   },
   "daysans-16-500-4": {
    "bpp": 4,
-   "bytes": 1246,
+   "bytes": 1777,
    "chars": "calc",
    "family": "daysans",
    "size": 16,
@@ -343,7 +343,7 @@
   },
   "daysans-17-500-4": {
    "bpp": 4,
-   "bytes": 1391,
+   "bytes": 1998,
    "chars": "calc",
    "family": "daysans",
    "size": 17,
@@ -359,7 +359,7 @@
   },
   "daysans-22-500-4": {
    "bpp": 4,
-   "bytes": 1897,
+   "bytes": 2791,
    "chars": "calc",
    "family": "daysans",
    "size": 22,
@@ -367,7 +367,7 @@
   },
   "daysans-24-500-4": {
    "bpp": 4,
-   "bytes": 2233,
+   "bytes": 3307,
    "chars": "calc",
    "family": "daysans",
    "size": 24,
@@ -375,7 +375,7 @@
   },
   "daysans-28-600-4": {
    "bpp": 4,
-   "bytes": 2934,
+   "bytes": 4397,
    "chars": "calc",
    "family": "daysans",
    "size": 28,
@@ -383,7 +383,7 @@
   },
   "daysans-44-600-4": {
    "bpp": 4,
-   "bytes": 6583,
+   "bytes": 9880,
    "chars": "calc",
    "family": "daysans",
    "size": 44,
@@ -479,7 +479,7 @@
   },
   "inter-16-500-4": {
    "bpp": 4,
-   "bytes": 1289,
+   "bytes": 1995,
    "chars": "calc",
    "family": "inter",
    "size": 16,
@@ -487,7 +487,7 @@
   },
   "inter-17-500-4": {
    "bpp": 4,
-   "bytes": 1349,
+   "bytes": 2088,
    "chars": "calc",
    "family": "inter",
    "size": 17,
@@ -503,7 +503,7 @@
   },
   "inter-22-500-4": {
    "bpp": 4,
-   "bytes": 1997,
+   "bytes": 3063,
    "chars": "calc",
    "family": "inter",
    "size": 22,
@@ -511,7 +511,7 @@
   },
   "inter-24-500-4": {
    "bpp": 4,
-   "bytes": 2348,
+   "bytes": 3615,
    "chars": "calc",
    "family": "inter",
    "size": 24,
@@ -519,7 +519,7 @@
   },
   "inter-28-600-4": {
    "bpp": 4,
-   "bytes": 2936,
+   "bytes": 4589,
    "chars": "calc",
    "family": "inter",
    "size": 28,
@@ -527,7 +527,7 @@
   },
   "inter-44-600-4": {
    "bpp": 4,
-   "bytes": 6718,
+   "bytes": 10364,
    "chars": "calc",
    "family": "inter",
    "size": 44,

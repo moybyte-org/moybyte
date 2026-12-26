@@ -44,7 +44,7 @@ def _lib():
 
 def place(g, scale=SCALE, ox=OX, oy=OY):
     p = Sized()
-    ok = _lib().moy_sized_place((ctypes.c_int * 6)(*g), ox, oy, scale, ctypes.byref(p))
+    ok = _lib().moy_sized_place((ctypes.c_int * 6)(*g), ox, oy, int(scale * 16), ctypes.byref(p))
     return p if ok else None
 
 

@@ -906,7 +906,7 @@ def test_the_keyboard_s_room_gives_a_whole_scale_on_a_canvas_with_sixteenths(tmp
         ws.wm._vp_gc = None
         assert ws.osk.shown and ws.tpad.on
         got.append(ws.wm.viewport())
-    assert got == [(352, 38, 1), (0, 0, 1.875)]
+    assert got == [(352, 38, 1), (0, 63, 1.875)]
 
 
 @pytest.mark.parametrize("size, diag", [((600, 1024), 7.0), ((800, 1280), 10.1)])
@@ -917,3 +917,26 @@ def test_an_upright_game_with_no_touch_pad_ends_above_the_keyboard(tmp_path, siz
     assert ws.osk.shown
     x, y, w, h = _game_rect(ws)
     assert y > 0 and y + h <= ws.osk.rect[1]
+
+
+@pytest.mark.parametrize("size, diag, want", [
+    ((600, 1024), 7.0, (0, 1.875)), ((800, 1280), 10.1, (0, 2.5)), ((1280, 800), 10.1, (320, 2))])
+def test_a_game_that_types_keeps_its_pause_above_the_keyboard(tmp_path, size, diag, want):
+    """On a canvas that takes sixteenths an upright one stays as wide as the
+    glass, and its pause button stands clear of it and of the keys and opens
+    the pause card."""
+    ws, drv = _blitz_on(tmp_path, size, diag, True)
+    ws.sys_canvas.SCALE_16THS = True
+    ws.wm._vp_gc = None
+    drv.frame(DT)
+    x, y, w, h = _game_rect(ws)
+    assert (x, ws.wm.viewport()[2]) == want and y + h <= ws.osk.rect[1]
+    px, py, side, _ = ws.tpad.pause
+    assert ws.tpad.shows() and not ws.tpad.full
+    assert py >= y + h or px >= x + w
+    assert 0 <= py and py + side <= ws.osk.rect[1]
+    drv.touch(px + side // 2, py + side // 2)
+    drv.frame(DT)
+    drv.touch_up()
+    _frames(ws, drv, 2)
+    assert ws.pause.open
