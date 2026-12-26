@@ -504,7 +504,11 @@ UNDER_TABS = {
 def test_what_stands_under_the_tabs_is_a_row_of_the_page(tmp_path, size):
     """The first node under a page's tabs stands on its own row, right under
     them, the next one under it: a list's first row over its second, alone or
-    in a switch's case. Only what has no height of its own takes the rest."""
+    in a switch's case. Only what has no height of its own takes the rest.
+
+    Where tabs hand the rest to whatever comes next, both checks at the end
+    fail: the bar by itself fills the page (`tall` has two heights), and the
+    bar after any other node lies on it, no lower than alone (`tops`)."""
     from runtime import host_app
     carts = str(tmp_path / "carts")
     host_app.moy_carts.ensure_dirs(carts)
