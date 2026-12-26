@@ -159,6 +159,9 @@ moybyte_patch_lwip_pcb_pool
 # driver's buffer fill from flash. This board is an ESP32-S3, with no USB
 # host.
 
+# DECLINED moybyte_patch_p4_usb_keep -- the ESP32-P4 USB host library's
+# blocks kept across a stop. This board is an ESP32-S3.
+
 # The USB host's reset recovery behind a hub (the lib says why).
 moybyte_patch_usb_ext_port_recovery
 

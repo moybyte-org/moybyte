@@ -843,7 +843,7 @@ def test_every_board_decides_the_usb_host_and_the_drive_stands_on_it(board):
 @pytest.mark.parametrize("board", ("p4", "guition-p4", "elecrow-p4"))
 def test_a_p4_with_the_usb_host_says_so_in_every_file(board):
     """A P4 that takes the host (native/moy_usb) serves the `usb` device API
-    (a `class` row naming it) and builds the host's two ESP-IDF patches;
+    (a `class` row naming it) and builds the host's three ESP-IDF patches;
     one that denies it does neither. The Elecrow once took the module while
     its build.sh declined the patches as "not routed": its J16 carries the
     OTG port's data pair and takes 5 V without giving it, a port a powered
@@ -854,7 +854,8 @@ def test_a_p4_with_the_usb_host_says_so_in_every_file(board):
             for a in r["api"]}
     assert ("usb" in apis) == takes, board
     build = (d / "build.sh").read_text(encoding="utf-8")
-    for fn in ("moybyte_patch_p4_usb_fsls_only", "moybyte_patch_p4_usb_hcd_buffer_flash"):
+    for fn in ("moybyte_patch_p4_usb_fsls_only", "moybyte_patch_p4_usb_hcd_buffer_flash",
+               "moybyte_patch_p4_usb_keep"):
         called = re.search(r"^%s(\s|$)" % fn, build, re.M) is not None
         assert called == takes, (board, fn)
 

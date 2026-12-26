@@ -179,6 +179,9 @@ moybyte_patch_gc_empty_area
 # driver's buffer fill from flash. This board is an ESP32-C3, with no USB
 # host.
 
+# DECLINED moybyte_patch_p4_usb_keep -- the ESP32-P4 USB host library's
+# blocks kept across a stop. This board is an ESP32-C3.
+
 # DECLINED moybyte_patch_usb_ext_port_recovery -- the USB host's reset
 # recovery behind a hub. This board has no USB host.
 

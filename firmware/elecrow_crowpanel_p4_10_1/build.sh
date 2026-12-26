@@ -96,6 +96,9 @@ moybyte_patch_timer_table
 # The USB host's reset recovery behind a hub (the lib says why).
 moybyte_patch_usb_ext_port_recovery
 
+# The USB host library's blocks kept across a stop (the lib says why).
+moybyte_patch_p4_usb_keep
+
 # 2c) moy_dsi needs esp_lcd, moy_ppa needs esp_driver_ppa (the P4 pixel
 #     accelerator) in the main component's REQUIRES.
 moybyte_idf_component esp_lcd

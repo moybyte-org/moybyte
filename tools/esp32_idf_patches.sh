@@ -188,6 +188,20 @@ moybyte_patch_p4_usb_hcd_buffer_flash() {
   fi
 }
 
+# The USB host library's blocks kept across a stop of the host (the P4 boards
+# with a USB host, marker-guarded like the ones above). The library frees
+# all it holds when the console stops the host for the USB drive and makes it
+# again at the next start, and a start under a running cart's heap put two dozen
+# small blocks in the middle of what is free once the cart goes. Its files
+# take and give them through native/moy_usb/moy_usb_keep.h, which says how.
+moybyte_patch_p4_usb_keep() {
+  local f="${IDF_DIR}/components/usb/usb_host.c"
+  if [ -f "${f}" ] && ! grep -q "Moybyte: the host library's blocks kept across a stop" "${f}"; then
+    echo "== applying P4 USB host blocks-kept patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_usb_host_blocks_kept.patch"
+  fi
+}
+
 # A tick's wake reaches the other core at once (every two-core board). Core 0
 # alone counts ticks. For a task pinned to core 1 whose delay or timeout ends,
 # ESP-IDF's xTaskIncrementTick sets a flag that core 1 reads in its own tick,
@@ -416,4 +430,5 @@ moybyte_idf_patches() {
   moybyte_patch_p4_usb_fsls_only
   moybyte_patch_p4_usb_hcd_buffer_flash
   moybyte_patch_usb_ext_port_recovery
+  moybyte_patch_p4_usb_keep
 }

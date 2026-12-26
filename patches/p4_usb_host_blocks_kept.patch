@@ -1,0 +1,238 @@
+--- a/components/usb/enum.c
++++ b/components/usb/enum.c
+@@ -15,6 +15,8 @@
+ #include "usbh.h"
+ #include "enum.h"
+ #include "usb/usb_helpers.h"
++/* Moybyte: the host library's blocks kept across a stop */
++#include "moy_usb_keep_lib.h"
+ 
+ #define SET_ADDR_RECOVERY_INTERVAL_MS               CONFIG_USB_HOST_SET_ADDR_RECOVERY_MS
+ 
+--- a/components/usb/ext_hub.c
++++ b/components/usb/ext_hub.c
+@@ -14,6 +14,8 @@
+ #include "ext_hub.h"
+ #include "ext_port.h"
+ #include "usb/usb_helpers.h"
++/* Moybyte: the host library's blocks kept across a stop */
++#include "moy_usb_keep_lib.h"
+ 
+ #define EXT_HUB_MAX_STATUS_BYTES_SIZE               (sizeof(uint32_t))
+ #define EXT_HUB_STATUS_CHANGE_FLAG                  (1 << 0)
+--- a/components/usb/ext_port.c
++++ b/components/usb/ext_port.c
+@@ -17,6 +17,8 @@
+ #include "usbh.h"
+ #include "ext_port.h"
+ #include "usb/usb_helpers.h"
++/* Moybyte: the host library's blocks kept across a stop */
++#include "moy_usb_keep_lib.h"
+ 
+ // Amount of attempts to reset the port with a device in case of a failure
+ #if (CONFIG_USB_HOST_EXT_PORT_RESET_ATTEMPTS)
+--- a/components/usb/hcd_dwc.c
++++ b/components/usb/hcd_dwc.c
+@@ -26,6 +26,8 @@
+ 
+ #include "esp_cache.h"
+ #include "esp_private/esp_cache_private.h"
++/* Moybyte: the host library's blocks kept across a stop */
++#include "moy_usb_keep_lib.h"
+ 
+ // ----------------------------------------------------- Macros --------------------------------------------------------
+ 
+@@ -1009,7 +1011,7 @@
+     if (port == NULL || hal == NULL || frame_list == NULL || port_mux == NULL) {
+         free(port);
+         free(hal);
+-        free(frame_list);
++        (free)(frame_list);
+         if (port_mux != NULL) {
+             vSemaphoreDelete(port_mux);
+         }
+@@ -1027,7 +1029,7 @@
+         return;
+     }
+     vSemaphoreDelete(port->port_mux);
+-    free(port->frame_list);
++    (free)(port->frame_list);
+     free(port->hal);
+     free(port);
+ }
+@@ -1632,7 +1634,7 @@
+ 
+     if ((xfer_desc_list == NULL) || ((uintptr_t)xfer_desc_list & (USB_DWC_QTD_LIST_MEM_ALIGN - 1))) {
+         free(buffer);
+-        heap_caps_free(xfer_desc_list);
++        (heap_caps_free)(xfer_desc_list);
+         return NULL;
+     }
+     buffer->xfer_desc_list = xfer_desc_list;
+@@ -1649,7 +1651,7 @@
+     if (buffer == NULL) {
+         return;
+     }
+-    heap_caps_free(buffer->xfer_desc_list);
++    (heap_caps_free)(buffer->xfer_desc_list);
+     free(buffer);
+ }
+ 
+--- a/components/usb/hub.c
++++ b/components/usb/hub.c
+@@ -22,6 +22,8 @@
+ #if ENABLE_USB_HUBS
+ #include "ext_hub.h"
+ #endif // ENABLE_USB_HUBS
++/* Moybyte: the host library's blocks kept across a stop */
++#include "moy_usb_keep_lib.h"
+ 
+ /*
+ Implementation of the HUB driver that only supports the Root Hub with a single port. Therefore, we currently don't
+--- a/components/usb/private_include/moy_usb_keep_lib.h
++++ b/components/usb/private_include/moy_usb_keep_lib.h
+@@ -0,0 +1,74 @@
++/* Moybyte: the host library's blocks kept across a stop.
++ *
++ * The library frees all it holds at an uninstall and makes it again at the
++ * next install. Its small internal blocks go through Moybyte's keeper
++ * (native/moy_usb/moy_usb_keep.h, which says why); each file that makes or
++ * frees one includes this after its own headers. A semaphore and the queue are
++ * FreeRTOS's static ones over the keeper's block, whose address is their
++ * handle. The DMA memory is not the keeper's: a call spelled (free)(p) or
++ * (heap_caps_malloc)(n, caps) is the heap's own.
++ */
++#pragma once
++
++#include <stdint.h>
++#include <stdlib.h>
++#include "esp_heap_caps.h"
++#include "esp_memory_utils.h"
++#include "freertos/FreeRTOS.h"
++#include "freertos/queue.h"
++#include "freertos/semphr.h"
++
++extern void *moy_usb_keep_take(size_t size);
++extern void moy_usb_keep_give(void *p);
++
++/* The controller's interrupt gives semaphores: internal, or none. */
++static inline void *moy_usb_keep_internal(size_t size)
++{
++    void *b = moy_usb_keep_take(size);
++    if (b != NULL && !esp_ptr_internal(b)) {
++        moy_usb_keep_give(b);
++        return NULL;
++    }
++    return b;
++}
++
++static inline SemaphoreHandle_t moy_usb_keep_binary(void)
++{
++    StaticSemaphore_t *b = moy_usb_keep_internal(sizeof(StaticSemaphore_t));
++    return b != NULL ? xSemaphoreCreateBinaryStatic(b) : NULL;
++}
++
++static inline SemaphoreHandle_t moy_usb_keep_mutex(void)
++{
++    StaticSemaphore_t *b = moy_usb_keep_internal(sizeof(StaticSemaphore_t));
++    return b != NULL ? xSemaphoreCreateMutexStatic(b) : NULL;
++}
++
++/* The items lie behind the queue's record. */
++static inline QueueHandle_t moy_usb_keep_queue(UBaseType_t n, UBaseType_t item)
++{
++    StaticQueue_t *b = moy_usb_keep_internal(sizeof(StaticQueue_t) + (size_t)n * item);
++    return b != NULL ? xQueueCreateStatic(n, item, (uint8_t *)(b + 1), b) : NULL;
++}
++
++static inline void moy_usb_keep_queue_end(QueueHandle_t q)
++{
++    vQueueDelete(q);
++    moy_usb_keep_give(q);
++}
++
++#undef xSemaphoreCreateBinary
++#undef xSemaphoreCreateMutex
++#undef xQueueCreate
++#undef vSemaphoreDelete
++#define calloc(n, size) moy_usb_keep_take((size_t)(n) * (size))
++#define malloc(size) moy_usb_keep_take(size)
++#define free(p) moy_usb_keep_give(p)
++#define heap_caps_calloc(n, size, caps) moy_usb_keep_take((size_t)(n) * (size))
++#define heap_caps_malloc(size, caps) moy_usb_keep_take(size)
++#define heap_caps_free(p) moy_usb_keep_give((void *)(p))
++#define xSemaphoreCreateBinary() moy_usb_keep_binary()
++#define xSemaphoreCreateMutex() moy_usb_keep_mutex()
++#define xQueueCreate(n, item) moy_usb_keep_queue((n), (item))
++#define vSemaphoreDelete(s) moy_usb_keep_queue_end(s)
++#define vQueueDelete(q) moy_usb_keep_queue_end(q)
+--- a/components/usb/usbh.c
++++ b/components/usb/usbh.c
+@@ -19,6 +19,8 @@
+ #include "usbh.h"
+ #include "usb/usb_helpers.h"
+ #include "usb/usb_types_ch9.h"
++/* Moybyte: the host library's blocks kept across a stop */
++#include "moy_usb_keep_lib.h"
+ 
+ #define EP_NUM_MIN                  1   // The smallest possible non-default endpoint number
+ #define EP_NUM_MAX                  16  // The largest possible non-default endpoint number
+--- a/components/usb/usb_host.c
++++ b/components/usb/usb_host.c
+@@ -28,6 +28,8 @@
+ #include "hcd.h"
+ #include "esp_private/usb_phy.h"
+ #include "usb/usb_host.h"
++/* Moybyte: the host library's blocks kept across a stop */
++#include "moy_usb_keep_lib.h"
+ 
+ DEFINE_CRIT_SECTION_LOCK_STATIC(host_lock);
+ #define HOST_ENTER_CRITICAL_ISR()       esp_os_enter_critical_isr(&host_lock)
+--- a/components/usb/usb_phy.c
++++ b/components/usb/usb_phy.c
+@@ -24,6 +24,8 @@
+ #include "esp_private/sleep_usb.h"
+ #include "esp_sleep.h"
+ #endif
++/* Moybyte: the host library's blocks kept across a stop */
++#include "moy_usb_keep_lib.h"
+ 
+ #if !SOC_RCC_IS_INDEPENDENT
+ #define USB_PHY_RCC_ATOMIC() PERIPH_RCC_ATOMIC()
+--- a/components/usb/usb_private.c
++++ b/components/usb/usb_private.c
+@@ -15,6 +15,8 @@
+ #include "esp_private/esp_cache_private.h"
+ #define ALIGN_UP(num, align)    ((align) == 0 ? (num) : (((num) + ((align) - 1)) & ~((align) - 1)))
+ #endif
++/* Moybyte: the host library's blocks kept across a stop */
++#include "moy_usb_keep_lib.h"
+ 
+ // ----------------------- Configs -------------------------
+ 
+@@ -35,7 +37,7 @@
+     data_buffer_size = ALIGN_UP(data_buffer_size, cache_align);
+ #endif
+ 
+-    void *data_buffer = heap_caps_malloc(data_buffer_size, DATA_BUFFER_CAPS);
++    void *data_buffer = (heap_caps_malloc)(data_buffer_size, DATA_BUFFER_CAPS);
+     if (urb == NULL || data_buffer == NULL)     {
+         goto err;
+     }
+@@ -48,7 +50,7 @@
+     return urb;
+ err:
+     heap_caps_free(urb);
+-    heap_caps_free(data_buffer);
++    (heap_caps_free)(data_buffer);
+     return NULL;
+ }
+ 
+@@ -57,6 +59,6 @@
+     if (urb == NULL) {
+         return;
+     }
+-    heap_caps_free(urb->transfer.data_buffer);
++    (heap_caps_free)(urb->transfer.data_buffer);
+     heap_caps_free(urb);
+ }

@@ -253,6 +253,9 @@ moybyte_patch_aes_dma_psram_bounce
 # driver's buffer fill from flash. This board is an ESP32-S3, with no USB
 # host.
 #
+# DECLINED moybyte_patch_p4_usb_keep -- the ESP32-P4 USB host library's
+# blocks kept across a stop. This board is an ESP32-S3.
+#
 # DECLINED moybyte_patch_hosted_rx_psram -- ESP-Hosted's SDIO transport, the
 # P4s' C6 link; this board's radio is on-die and no ESP-Hosted transport is built.
 

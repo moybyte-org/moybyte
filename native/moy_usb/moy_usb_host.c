@@ -24,7 +24,8 @@
 // THE STOP (the drive's turn at the port, moy_usb_yield, or the console's
 // input off on an S3): the client closes every device and deregisters, the
 // daemon frees what the library holds and uninstalls it, and both tasks end;
-// a start installs it all again.
+// a start installs it all again. On a P4, whose host runs from the boot, what
+// the library frees at a stop is kept for the start after (moy_usb_keep.h).
 //
 // THE PORT'S 5 V is the board's (moy_board_usb_vbus, weak: a board with no
 // switch has none, and a device there is powered by whatever powers the
@@ -144,6 +145,12 @@ int moy_usb_vbus(void) {
     }
     return s_vbus;
 }
+
+#if MOY_USB_PHY_SERIAL
+#define moy_usb_keep(on) ((void)(on))   // an S3's stop gives it all back
+#else
+#include "moy_usb_keep.h"
+#endif
 
 static usbdev_t *by_addr(uint8_t addr) {
     for (int i = 0; i < MOY_USB_DEVS; i++) {
@@ -688,6 +695,7 @@ static int op_start(void) {
         return -MOY_USB_ENODEV;
     }
     H->cli = moy_task_spawn_static(MOY_TASK_USBCLI, client_task, NULL, H->cli_stack, &B->cli);
+    moy_usb_keep(false);
     return 0;
 }
 
@@ -695,6 +703,7 @@ static void op_stop(void) {
     if (H == NULL) {
         return;
     }
+    moy_usb_keep(true);
     H->stopping = 1;
     stop_done(pdMS_TO_TICKS(MOY_USB_STOP_MS));
 }

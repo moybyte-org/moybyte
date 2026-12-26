@@ -11,6 +11,7 @@ target_sources(usermod_moy_usb INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/moy_usb.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_usb_dev.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_usb_host.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_usb_keep.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_usb_phy.c
     ${CMAKE_CURRENT_LIST_DIR}/modmoy_usb.c
 )
