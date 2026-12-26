@@ -58,6 +58,7 @@ static void park(run_t *r, volatile int *done) {
 
 static void server_task(void *arg) {
     run_t *r = arg;
+    moy_tty_socks();
     for (;;) {
         for (;;) {
             while (get(&r->stop) == RUN) {

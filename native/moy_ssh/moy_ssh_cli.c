@@ -198,6 +198,7 @@ static void run_one(void) {
 
 static void cli_task(void *arg) {
     (void)arg;
+    moy_tty_socks();
     for (;;) {
         while (get(&c->state) != STARTING) {
             moy_tty_nap(MOY_TTY_FOREVER);

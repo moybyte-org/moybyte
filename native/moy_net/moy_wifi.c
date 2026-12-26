@@ -135,10 +135,13 @@ static void thread_lock(void) {
 }
 
 // On ESP-IDF's timer task. moy_wifi_reserve runs it once at boot, nothing
-// wanted yet, for that task's semaphore.
+// wanted yet, for that task's semaphores: the driver's, and lwIP's, which the
+// http pool's reaper would make at its first idle connection's close
+// (moy_net_port.c), in the middle of whatever a page holds by then.
 static void retry(void *arg) {
     (void)arg;
     thread_lock();
+    (void)sys_thread_sem_get();
     if (s_st.connected) {
         return;
     }
@@ -422,7 +425,7 @@ static void crypto_locks(void) {
 // never started, and the supplicant with it; ESP-NOW's, which it keeps past
 // its end the same way (the matches' link); and the semaphore it keeps for
 // each task that calls it: this one, the event task (the handlers) and the
-// timer task (retry). Together 0.7 KiB, but made at the first start and the
+// timer task (retry, moy_wifi_reserve). Together 0.7 KiB, but made at the first start and the
 // first failed join they parted the internal heap's free run for good.
 static void radio_locks(void) {
     #if SOC_WIFI_SUPPORTED
@@ -438,7 +441,6 @@ static void radio_locks(void) {
         esp_wifi_deinit();
     }
     thread_lock();
-    esp_timer_start_once(s_retry, 0);
     esp_event_post(WIFI_EVENT, EVENT_LOCKS, NULL, 0, portMAX_DELAY);
     #endif
 }
@@ -476,6 +478,7 @@ int moy_wifi_reserve(void) {
     esp_timer_create(&ta, &s_retry);
     (void)sys_thread_sem_get();         // lwIP's, for this task's socket calls
     radio_locks();
+    esp_timer_start_once(s_retry, 0);   // and for the timer task's
     return ESP_OK;
 }
 

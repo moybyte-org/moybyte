@@ -58,6 +58,10 @@ uintptr_t moy_tty_spawn(void (*fn)(void *arg), const char *name, uint32_t stack,
     return (uintptr_t)h;
 }
 
+void moy_tty_socks(void) {
+    (void)sys_thread_sem_get();
+}
+
 void *moy_tty_calloc(size_t n, size_t size) {
     return moy_kalloc(n * size, MOY_LIFE_RUN, MOY_KMEM_PSRAM | MOY_KMEM_ZERO);
 }
@@ -137,6 +141,9 @@ uintptr_t moy_tty_spawn(void (*fn)(void *arg), const char *name, uint32_t stack,
     }
     pthread_detach(t);
     return (uintptr_t)t;
+}
+
+void moy_tty_socks(void) {
 }
 
 void *moy_tty_calloc(size_t n, size_t size) {
@@ -232,12 +239,7 @@ void moy_tty_tail(void) {
 static void face_task(void *arg) {
     moy_tty_state_t *t = arg;
     t->task = moy_tty_self();
-    #ifdef ESP_PLATFORM
-    // lwIP's semaphore for this task, made with the task: left to the first
-    // write of a session's socket, it is a block that lasts made in the
-    // middle of that session's.
-    sys_thread_sem_get();
-    #endif
+    moy_tty_socks();
     for (;;) {
         if (moy_tty_face_step(t)) {
             continue;

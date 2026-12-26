@@ -276,6 +276,7 @@ static void serve(int ws) {
 
 static void bridge_task(void *arg) {
     (void)arg;
+    moy_tty_socks();
     for (;;) {
         int ws = __atomic_load_n(&W->fd, __ATOMIC_ACQUIRE);
         if (ws < 0) {

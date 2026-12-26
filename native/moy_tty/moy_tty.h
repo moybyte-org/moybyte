@@ -182,6 +182,10 @@ uint32_t moy_tty_ms(void);
 void moy_tty_console_nap(int ms);
 // fn(arg) on a task of its own (a PSRAM stack on a board), its id or 0.
 uintptr_t moy_tty_spawn(void (*fn)(void *arg), const char *name, uint32_t stack, void *arg);
+// The first line of such a task that lasts and calls sockets: lwIP's semaphore
+// for it, made with the task. Left to its first socket call it is a block that
+// lasts made in the middle of that session's.
+void moy_tty_socks(void);
 // Two connected stream sockets (the transport's end, the face's end).
 int moy_tty_pair(int fds[2]);
 // fn(arg) on the console's task, waiting for it; in place when called there
