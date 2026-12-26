@@ -116,7 +116,7 @@ def _until(board, expr, what, secs=20.0):
         if board.pyval(expr):
             return
         board.drain(0.15)
-    raise AssertionError("never %s: %s, %r" % (what, expr, board.state(keys=("stack", "error"))))
+    raise AssertionError("never %s: %s, %r" % (what, expr, board.state(keys=("stack", "cart_error"))))
 
 
 def _carts(board):
@@ -216,7 +216,7 @@ def test_junior_opens_plays_and_gives_its_memory_back(board):
             _round(board, room, n == 0)
             left.append(room())
             _row("left %d" % (n + 1), left[-1])
-        assert not board.state(keys=("error",)).get("error")
+        assert not board.state(keys=("cart_error",)).get("cart_error")
     finally:
         board.pyexec("ws._jr_room = ws._jr_frame = ws._jr_watch = ws._jr_seen = ws._jr_deep = ws._jr_ms = None", timeout=10)
         board.pyexec("ws.home.go_home()", timeout=20)
@@ -294,7 +294,7 @@ def test_junior_draws_with_stack_to_spare(board):
                 _take(board, sheet)
                 deep(sheet[0])
                 board.pyexec("ws.junior_layer.back()", strict=True)
-        assert not board.state(keys=("error",)).get("error")
+        assert not board.state(keys=("cart_error",)).get("cart_error")
     finally:
         board.pyexec("ws._jr_room = ws._jr_frame = ws._jr_watch = ws._jr_seen = ws._jr_deep = ws._jr_ms = None", timeout=10)
         board.pyexec("ws.home.go_home()", timeout=20)
@@ -543,7 +543,7 @@ def test_junior_opens_beside_both_radios_and_music(board):
         _row("after", room())
         assert board.pyval(dip + "()[3]", strict=True) == refused, "internal memory was refused"
         assert least >= MARGIN_KB * 1024
-        assert not board.state(keys=("error",)).get("error")
+        assert not board.state(keys=("cart_error",)).get("cart_error")
     finally:
         board.pyval(dip + "(False)", timeout=10)
         board.pyexec("__import__('dev_media').stop()", timeout=20)
