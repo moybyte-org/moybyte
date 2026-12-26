@@ -135,6 +135,8 @@ void moy_flush_gate_give(void);
 #endif
 bool moy_link_match(void);
 #pragma weak moy_link_match
+bool moy_loop_glass_still(void);
+#pragma weak moy_loop_glass_still
 #pragma weak moy_flush_kdrain
 #pragma weak moy_flush_gate_open
 #pragma weak moy_flush_gate_take
@@ -174,9 +176,13 @@ static void raw_handed(void *arg, uint32_t unused) {
 // What a task beside the game rests after its ops: as long as they took, and
 // twice that while a match is played over the link (moy_link.h), for both
 // cores stand still in one. In whole ticks, so short programs add up first,
-// and never with the feeder's gate kept (`now` false).
+// and never with the feeder's gate kept (`now` false). With the glass still
+// it rests nothing.
 static void raw_rest(uint32_t us, bool now) {
     static volatile uint32_t owed;
+    if (moy_loop_glass_still != NULL && moy_loop_glass_still()) {
+        return;
+    }
     uint32_t all = __atomic_add_fetch(&owed, moy_link_match != NULL && moy_link_match() ? 2u * us : us,
                                       __ATOMIC_RELAXED);
     if (now && all >= 10000u) {
