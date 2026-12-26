@@ -114,10 +114,10 @@ typedef struct {
     #else
     int slots, slot_used;           // the glass's slots taken, of the last its bytes
     bool sent_all;                  // every band of the frame reached the glass
-    bool over;                      // a band timed out: no more of the play is shown
     uint32_t skipped;               // bands that did not change, not shipped
     uint32_t px_sent;               // pixels shipped
     #endif
+    bool over;                      // a band timed out: no more of the play is shown (over a bus)
     // What each target holds (moy_boot_anim_keep_t): a scanning panel's
     // two frames, or the glass of one written over a bus.
     moy_boot_anim_keep_t keep[2];
