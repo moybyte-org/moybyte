@@ -270,6 +270,77 @@ def test_junior_draws_with_stack_to_spare(board):
     assert min(left.values()) >= STACK_SPARE, left
 
 
+_KEYS = """
+def _jr_key(name, code):
+    # a keyboard's press: a button held 60 ms, a letter's code
+    import moybyte
+    src = ws.input.source('ble')
+    if code:
+        src.key(code)
+    if name:
+        src.set_button(name, True)
+        moybyte.WAKES.after(60, lambda: src.set_button(name, False))
+ws._jr_key = _jr_key
+"""
+
+
+@needs("console", "esp32s3")
+def test_a_game_made_by_keys_alone_plays_its_last_rule(board):
+    """Home's Make tab, someone drawn, stood in the level and told to walk,
+    Play pressed the moment the rule is made; Moy's key leads the ring."""
+    board.pyexec(_KEYS, strict=True)
+    codes = {"a": ("run", 13), "moy": ("", ord("m")), "tab": ("", ord("e"))}
+
+    def press(name, wait=0.3):
+        board.pyexec("ws._jr_key(%r, %d)" % codes.get(name, (name, 0)), strict=True)
+        board.drain(wait)
+
+    def hand(want):
+        """Moy's key to what his hand points at, `want`, and A on it."""
+        _until(board, "ws.junior_layer._hinted() == %r" % (want,), "had Moy's hand on %r" % (want,))
+        press("moy", 0.6)
+        if want[0] != "tab":
+            press("a", 0.3)
+    was = board.pyval("sorted([c['path'] for c in ws.carts.all if c.get('path')])", strict=True)
+    try:
+        for _ in range(5):
+            if board.pyval("ws.launcher.tab") == "make":
+                break
+            press("tab", 0.5)
+        press("a", 0.8)
+        press("a", 0.5)
+        _until(board, "ws.screen == 'menu' and ws.editor_app.junior and ws.junior_layer.junior is not None",
+               "opened a new game")
+        path = board.pyval("ws.cart['path']", strict=True)
+        assert path not in was
+        _drawn(board)
+        hand(("tab", "paint"))
+        for step in ("right", "right", "right", "down", "down", "down", "left", "left", "left", "up", "up"):
+            press("a")
+            press(step)
+        hand(("tab", "map"))
+        _drawn(board)
+        for _ in range(12):
+            if board.pyval("ws.junior_layer.page._focus_key()", strict=True) == "grid":
+                break
+            press("up")
+        press("a", 0.6)
+        hero = board.pyval("ws.junior_layer.junior.hero()", strict=True)
+        hand(("tab", "rules"))
+        for want in (("rule", -1, -1), ("pick", "held:lr"), ("add", 0, -1), ("pick", "walk"), ("play",)):
+            hand(want)
+        _until(board, "ws.screen == 'desktop'", "played")
+        at = "next(iter(ws.run.player.world.each(%r))).x" % hero
+        x = board.pyval(at, strict=True)
+        board.pyexec("ws.input.source('ble').set_button('right', True)", strict=True)
+        board.drain(0.6)
+        assert board.pyval(at, strict=True) > x
+    finally:
+        board.pyexec("ws.input.source('ble').set_button('right', False); ws._jr_key = None")
+        board.pyexec("ws.home.go_home()", timeout=20)
+        _desk_back(board)
+
+
 @needs("console", "net", "ble", "media", "speaker", "esp32s3")
 def test_junior_opens_beside_both_radios_and_music(board):
     """The most the console holds under it: Bluetooth, Wi-Fi and a song."""
