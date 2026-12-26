@@ -167,3 +167,21 @@ class moy_jstep_t(_c.Structure):
         ("note_n", _c.c_size_t),
         ("exact", _c.c_int),
     ]
+
+
+class moy_jfile_t(_c.Structure):
+    _fields_ = [
+        ("file", _c.c_char_p),
+        ("data", _c.c_char_p),
+        ("n", _c.c_size_t),
+        ("step", _c.c_int),
+    ]
+
+
+class moy_save_done_t(_c.Structure):
+    _fields_ = [
+        ("group", _c.c_uint32),
+        ("opened", _c.c_uint32),
+        ("seq", _c.c_uint32),
+        ("rc", _c.c_int),
+    ]
