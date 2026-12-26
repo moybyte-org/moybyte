@@ -946,7 +946,11 @@ t.settle()
 role("update", "try")
 role("update", "try")
 role("update", "keep")
-k.phase, t.live = 2, True
+import os
+for a, b in (("cur", "old"), ("new", "cur")):       # the installer's part
+    for ext in (".bin", ".json"):
+        os.rename(DIR + "/" + a + ext, DIR + "/" + b + ext)
+k.phase, t.live, t._elf = 2, True, bytes.fromhex(@NEXT@)
 role("update")
 role("update", "keep")
 role("update", "what")
@@ -966,7 +970,7 @@ def test_the_verbs_run_on_the_vm(tmp_path):
     text = VM_SCRIPT
     for k, v in (
             ("TREE", runtime_tree()), ("DEVICE", str(ROOT / "device")), ("KEYS", TEST_KEYS),
-            ("ELF", OLD.elf.hex()), ("DIR", str(card))):
+            ("ELF", OLD.elf.hex()), ("NEXT", GOOD.elf.hex()), ("DIR", str(card))):
         text = text.replace("@%s@" % k, repr(v))
     script.write_text(text)
     done = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=120)
@@ -979,8 +983,8 @@ def test_the_verbs_run_on_the_vm(tmp_path):
     assert "END 1  update: no version is on trial" in out, out
     assert "in 9 minutes. Start 1, 1 of the 9 its restarts may cost; 1 of 10 minutes used." in out, out
     assert "copy=cur" in out and "label=v_9" in out and "KEPT\nEND 0 kept" in out and "END 2 " in out, out
-    assert sorted(p.name for p in card.iterdir()) == ["cur.bin", "cur.json", "new.bin", "new.json"]
-    assert (card / "cur.bin").read_bytes() == OLD.data and (card / "new.bin").read_bytes() == GOOD.data
+    assert sorted(p.name for p in card.iterdir()) == ["cur.bin", "cur.json", "old.bin", "old.json"]
+    assert (card / "old.bin").read_bytes() == OLD.data and (card / "cur.bin").read_bytes() == GOOD.data
 
 
 # ---- the copies this model keeps ------------------------------------------------------------------------
