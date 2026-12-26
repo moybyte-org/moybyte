@@ -110,7 +110,7 @@ def test_a_compiled_run_leaves_no_task_stack_in_internal_sram(board):
             if part not in ("system", "radio") and n not in INTERNAL_STACKS
             and held > CONTROL_BLOCK]
     assert not kept, "tasks with a stack in internal SRAM on the desk: %r" % (kept,)
-    if glass.has("esp32p4") and not glass.fact("panel", "rotated"):
+    if glass.has("esp32p4") and not glass.rotated(board):
         before = free(board)
         assert board.pyval("__import__('moy_ppa').copy_release()", timeout=10, strict=True)
         left = free(board) - before

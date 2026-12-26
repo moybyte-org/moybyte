@@ -598,7 +598,7 @@ def test_the_picker_kernel_matches_sspr(board):
 @needs("console")
 def test_shift_last_and_copy_last_into_match_the_reference(board):
     shift_last_matches_the_reference(board, p4=glass.has("esp32p4"),
-                                     rotated=bool(glass.fact("panel", "rotated")))
+                                     rotated=glass.rotated(board))
 
 
 @needs("console")

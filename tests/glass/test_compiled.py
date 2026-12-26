@@ -3199,16 +3199,10 @@ def test_par_items_across_the_cores_match_them_in_order(board, wasm_carts):
 # frame keeps the blit (ESP-IDF disables the PPA's palette mode).
 
 
-def _rotated(board):
-    """Whether the compositor turns the picture onto the panel, this start's
-    way up (board.toml [panel] orientations)."""
-    return board.pyval("bool(getattr(comp, 'rotated', False))", strict=True)
-
-
 def _front_kind(board):
     if glass.has("esp32s3"):
         return "fold"
-    return "rot" if _rotated(board) else "dsi"
+    return "rot" if glass.rotated(board) else "dsi"
 
 
 @needs("console", "wasm", "esp32s3")
@@ -3226,7 +3220,7 @@ def test_a_blit565_frame_goes_to_the_glass_from_the_carts_memory(board):
 def test_the_showcases_frames_go_to_the_glass_from_the_cart(board):
     jet_push(board, glass.BOARD_DIR)
     p4_compiled_frames_go_to_the_glass_from_the_cart(
-        board, JET_TITLE, glass=not _rotated(board))
+        board, JET_TITLE, glass=not glass.rotated(board))
 
 
 @needs("console", "wasm", "esp32p4")
@@ -3707,7 +3701,7 @@ def a_frame_overwritten_after_its_present_is_shown_whole(board, board_dir, sized
 
 @needs("console", "wasm", "esp32p4")
 def test_a_frame_overwritten_after_its_present_is_shown_whole(board):
-    if _rotated(board):
+    if glass.rotated(board):
         pytest.skip("the proof reads a DSI compositor's buffers")
     a_frame_overwritten_after_its_present_is_shown_whole(board, glass.BOARD_DIR, 0)
 

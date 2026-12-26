@@ -131,6 +131,12 @@ def fact(check_name, name, default=None):
     return FACTS.get(check_name, {}).get(name, default)
 
 
+def rotated(board):
+    """Whether the compositor turns the picture onto the panel, this start's
+    way up (board.toml [panel] orientations)."""
+    return board.pyval("bool(getattr(comp, 'rotated', False))", strict=True)
+
+
 def floor(name, default=None):
     """The board's number `name` from `floors/<id>.py`, or `default` where
     the board has none."""

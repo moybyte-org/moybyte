@@ -1,19 +1,20 @@
 """The Guition P4's own hardware: the GSL3680, its firmware RAM-loaded by the
-kernel's driver, and the rotated compositor's quiet frame on its portrait
-glass (firmware/guition_jc8012p4a1c/README.md)."""
+kernel's driver, and the rotated compositor's quiet frame, sideways on its
+portrait glass (firmware/guition_jc8012p4a1c/README.md)."""
 
 import ast
 
 import pytest
 
+import glass
 from glass.test_services import a_service_that_faults_the_board_is_turned_off
 
 
 def test_the_pointer_is_the_gsl3680(board):
     """The touch driver came up: firmware uploaded and running (the chip's
     0xB0 signature -- `available`), the poll answering with no finger on the
-    glass, at this glass's size, with the calibrated mapping (three corner
-    holds, 2026-09-06)."""
+    glass, at this start's size and way up, with the calibrated mapping (three
+    corner holds, 2026-09-06)."""
     line = board.cmd("py (touch.available, touch.fingers, touch.w, touch.h, "
                      "touch.swap_xy, touch.flip_x, touch.flip_y)",
                      wait_for="PY ")
@@ -21,8 +22,10 @@ def test_the_pointer_is_the_gsl3680(board):
     # (None: no answer), the bring-ups it took, the failed writes, its time.
     diag = board.cmd("py (touch.gsl_sig, touch.gsl_tries, touch.gsl_werr, touch.gsl_ms)",
                      wait_for="PY ")
-    # Landscape as mounted: no swap, no flips.
-    assert line == "PY (True, 0, 1280, 800, False, False, False)", (line, diag)
+    # Sideways as mounted: no swap, no flips. Upright: a quarter turn of it.
+    way = ("1280, 800, False, False, False" if glass.rotated(board)
+           else "800, 1280, True, True, False")
+    assert line == "PY (True, 0, %s)" % way, (line, diag)
     # It signed, its writes all landed, and in at most the two bring-ups
     # moy_gsl_init allows (MOY_GSL_TRIES).
     sig, tries, werr, _ms = ast.literal_eval(diag[3:])
@@ -45,6 +48,8 @@ def test_a_quiet_game_frame_rotates_one_rect(board):
     let it tick, and read the meters -- rect frames must have grown far more
     than full frames. Runs after the window tests on purpose: its exits leave
     the desk, which open_desk() at the end restores."""
+    if not glass.rotated(board):
+        pytest.skip("upright, the picture is the panel's own way up: no rotate")
     for _ in range(3):
         board.cmd("py ws.spine.exit()", wait_for="PY")
         board.drain(0.5)
