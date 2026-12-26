@@ -1790,11 +1790,13 @@ moybyte_enter_image() {
 # modules/ and .build/, and one's restage pull files out from under the
 # other's compile (firmware/web_runner/build.sh holds its own .build/ so). The
 # lock is an flock the build's exit gives back; other boards, and the same
-# board in another checkout, have their own. No flock(1), no lock.
+# board in another checkout, have their own. $1 is the build.sh: where no
+# BUILD_DIR is set, the .build/ beside it. No flock(1), no lock.
 moybyte_board_lock() {
   command -v flock >/dev/null 2>&1 || return 0
-  mkdir -p "${BUILD_DIR}"
-  exec {MOYBYTE_BOARD_FD}>"${BUILD_DIR}/.build.lock"
+  local dir="${BUILD_DIR:-$(cd "$(dirname "$1")" && pwd)/.build}"
+  mkdir -p "${dir}"
+  exec {MOYBYTE_BOARD_FD}>"${dir}/.build.lock"
   flock -n "${MOYBYTE_BOARD_FD}" && return 0
   echo "== waiting for this checkout's other build of this board"
   flock "${MOYBYTE_BOARD_FD}"
@@ -1805,7 +1807,7 @@ moybyte_board_lock() {
 # this lib for one function does none of it.
 if [ "$(basename "${BASH_SOURCE[1]:-}")" = "build.sh" ]; then
   moybyte_enter_image "${BASH_SOURCE[1]}" "$@"
-  moybyte_board_lock
+  moybyte_board_lock "${BASH_SOURCE[1]}"
   moybyte_build_epoch
   MOYBYTE_T0="${EPOCHREALTIME//[.,]/}"
   MOYBYTE_BUILD_DIR="${SCRIPT_DIR:-$(cd "$(dirname "${BASH_SOURCE[1]}")" && pwd)}"
