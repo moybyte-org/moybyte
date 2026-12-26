@@ -260,6 +260,46 @@ class _FakeBoard:
         pass
 
 
+class _RunningBoard(_FakeBoard):
+    """A board that runs each `py` line on a console `ws`, as the device does."""
+
+    def __init__(self, ws):
+        super().__init__(())
+        self.ws = ws
+
+    def write(self, data):
+        n = len(self.sent)
+        super().write(data)
+        for cmd in self.sent[n:]:
+            code = cmd.partition("py ")[2]
+            env = {"ws": self.ws}
+            try:
+                try:
+                    said = "PY %r" % (eval(code, env),)
+                except SyntaxError:
+                    exec(code, env)
+                    said = "PY ok"
+            except Exception as exc:                 # noqa: BLE001 -- the board's own answer
+                said = "PY ERR %s: %s" % (type(exc).__name__, exc)
+            self._out += said.encode() + b"\r\n"
+        return len(data)
+
+
+@pytest.mark.parametrize("left", [None, {}, {"kept": 7}, {"ws": "another", "kept": 7}])
+def test_an_upload_has_ws_and_wm_whoever_made_its_namespace(left):
+    """A script that left `ws._g` without `ws` in it cost a pass 25 checks."""
+    class Console:
+        wm = "the wm"
+    ws = Console()
+    if left is not None:
+        ws._g = left
+    board = p4_autotest.P4Board(None, ser=_RunningBoard(ws))
+    assert board.pyexec("a = ws\nb = wm\n", strict=True) is True
+    assert ws._g["a"] is ws and ws._g["b"] == "the wm"
+    assert left is None or not left or ws._g is left and left["kept"] == 7
+    assert board.pyexec("c = a\n" + "d = b\n", strict=True) is True      # one namespace
+
+
 def _driver(answers, noise=()):
     fake = _FakeBoard(answers, noise)
     return p4_autotest.P4Board(None, ser=fake), fake

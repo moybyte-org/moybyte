@@ -432,8 +432,9 @@ when they can't:
   (`ProjectStore.open_made_code`). Code an older compiler made (blocks.json's
   `"made"` digest still matches it) is the baseline a code edit is measured
   against, so restyling it graduates nothing, and the next blocks edit makes the
-  code again. Code changed outside the Editor (an SSH edit, a sync, a push) no
-  longer matches that digest and graduates as the Editor opens it: the same
+  code again. Code a blocks save was replacing as the power went (its `"was"`
+  digest) is made again as the project opens. Code changed outside the Editor (an SSH edit, a sync, a push)
+  matches neither digest and graduates as the Editor opens it: the same
   journaled step a diverging code commit is, so Undo past it gives the blocks back.
 - **Code → blocks only holds while hand-edits stay within the block vocabulary.** Edit
   the code in ways blocks can still express, and the round trip survives.
