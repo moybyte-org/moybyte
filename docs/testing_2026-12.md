@@ -396,6 +396,12 @@ of 2026-11-27, which could not fail on a session that lost more):
   board's history like every other metric, so a step inside the allowance
   still fails the pass, and a failed one is never its own baseline.
 
+The drift checks read a VM the memory module's soft resets started, on a gc
+heap made anew. `test_perf_kept_by_the_vm` takes the same figures in front of
+those resets: what the pages, the apps and the Editor left in the VM they ran
+in. It has no allowance; each is a `kept ` metric of the record, held to the
+board's history, and the record says which check that VM saw first.
+
 Each finding is classified in its issue:
 
 - **A leak.** Fix it.

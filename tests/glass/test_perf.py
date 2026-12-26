@@ -284,6 +284,44 @@ def test_perf_memory_cycle(board):
     assert not worse, perf.worse_text(worse)
 
 
+@needs("console")
+def test_perf_kept_by_the_vm(board):
+    """What the VM kept of the checks it lived through, read before the
+    memory module's soft resets end it (conftest's BEFORE_RESETS): the drift
+    checks read a VM those resets started, so what a page, an app or the
+    Editor left on the gc heap is gone by then, while a person's console runs
+    on. Each figure is the drift's (tools/perf_drift.py), end less the start
+    probe's, held to the board's history as a `kept ` metric. The condition
+    `kept_since` names the first check the VM saw: a boot or a VM stop on the
+    way started it."""
+    if perf.RUN.start is None:
+        pytest.skip("the start probe did not run")
+    st = perf.stage(board)
+    taken = perf.Taken(st)
+    since = board.pyval(glass.vm_since("no check"), timeout=20, strict=True)
+    st.begin()
+    try:
+        board.pyexec("import gc\ngc.collect()", strict=True)
+        board.drain(1.0)
+        taken.phase("heap", st.heap)
+        taken.phase("ledger", st.ledger)
+        st.metrics.update(st.session_sram())
+        areas = board.pyval("__import__('gc').areas()", timeout=20)
+    finally:
+        st.end()
+    kept = perf_drift.metrics(perf.RUN.start, st.metrics, perf_drift.KEPT)
+    perf.RUN.metrics.update(kept)
+    live = [(m.get("heap gc live") or {}).get("value") for m in (perf.RUN.start, st.metrics)]
+    perf.RUN.conditions["kept_since"] = since
+    perf.RUN.conditions["kept_gc"] = {"areas": areas, "live": live}
+    print("kept since %s: %s; gc %s" % (since, {
+        k[len(perf_drift.KEPT):]: m["value"] for k, m in kept.items()},
+        perf.RUN.conditions["kept_gc"]))
+    assert "heap" not in st.errors, st.errors
+    worse = perf.gate_keys(list(kept))
+    assert not worse, "%s, since %s" % (perf.worse_text(worse), since)
+
+
 # -- the drift: start against end ------------------------------------------------
 
 

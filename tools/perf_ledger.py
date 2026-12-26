@@ -98,6 +98,7 @@ STILL_RIGHT = (
     ("leak ", "a leak is 0"), ("end lua heap ", "no cart is left at the end"),
     ("ledger ", "counts of what went wrong"), ("session ledger ", "counts of what went wrong"),
     ("drift ", "the session gave back what it took"),
+    ("kept ", "the checks gave back what they took"),
     ("long list handler runs", "a scroll owes none, and the count is held to the opening's"),
     ("desk idle fps", "an idle desk draws nothing"), ("desk idle gc ", "nor allocates"),
     ("kpool ", "a pool's size, and its misses"), ("end kpool ", "a pool's misses"),

@@ -110,6 +110,20 @@ def test_a_part_the_board_lacks_is_absent_from_its_entry_and_its_metrics():
     assert got["drift heap sram free"]["value"] == -1.0
 
 
+def test_what_the_vm_kept_is_recorded_before_it_is_held_to_anything():
+    """The `kept ` metrics have no allowance: the board's first values warm its
+    history, and from perf_pass.WARM on a heap that keeps an area more fails."""
+    start = probe(heap_gc_held=2048.0)
+    def now(v, i):
+        return rec("c%d" % i, "2026-12-%02dT00:00" % (i + 1), metrics=pd.metrics(
+            start, probe(heap_gc_held=2048.0 + v), pd.KEPT))
+    name = pd.KEPT + "heap gc held"
+    old = [now(0.0, i) for i in range(pp.WARM)]
+    assert pp.verdict([], now(2048.0, 9), name)["flag"] not in pp.FAILS
+    assert pp.verdict(old, now(2048.0, 9), name)["flag"] in pp.FAILS
+    assert pp.verdict(old, now(0.0, 9), name)["flag"] == ""
+
+
 def test_a_drift_the_end_lost_is_none_so_the_gate_reads_it_lost():
     start = probe(heap_sram_free=100.0)
     end = {"heap sram free": pp.metric(None, "KiB", pp.HIGHER, n=1)}

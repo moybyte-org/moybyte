@@ -17,6 +17,7 @@ import ast
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 
@@ -781,6 +782,27 @@ def test_the_suite_boots_its_board_through_the_one_door():
             if name is not None:
                 loose.append("%s:%d" % (path.relative_to(ROOT), node.lineno))
     assert [x.split(":")[0] for x in loose] == ["tests/glass/__init__.py"], loose
+
+
+@pytest.mark.parametrize("board", ("tdeck", "p4"))
+def test_what_the_vm_kept_is_read_before_the_suite_ends_it(board):
+    """The memory module's soft resets start the VM anew, and the drift checks
+    read that one: what the pages and the apps left on the gc heap is read in
+    front of them (test_perf_kept_by_the_vm), after every module that drives
+    the console."""
+    got = subprocess.run(
+        [sys.executable, "-m", "pytest", "tests/glass", "--collect-only", "-q",
+         "-p", "no:cacheprovider"], cwd=ROOT, capture_output=True, text=True,
+        env=dict(os.environ, MOYBYTE_GLASS_BOARD=board))
+    ids = [x.split("[")[0] for x in got.stdout.splitlines() if "::" in x]
+    at = ids.index("tests/glass/test_perf.py::test_perf_kept_by_the_vm")
+    area = [x.split("::")[0].rsplit("/test_", 1)[-1][:-3] for x in ids]
+    first = area.index("memory")
+    assert at == first - 1, ids[at - 1:at + 2]
+    after = set(area[at + 1:])
+    assert not after & {"carts", "input", "services", "store", "web", "radio", "journey"}, after
+    assert ids.index("tests/glass/test_memory.py::test_soft_resets_leave_psram_flat") > at
+    assert ids.index("tests/glass/test_perf.py::test_perf_drift_gc_heap") > at
 
 
 def test_a_crash_the_board_kept_from_before_is_no_checks():
