@@ -381,6 +381,59 @@ def test_word_starts_after_underscores_capitals_and_digits():
     assert C.starts("__init__") == ("_i", [0, 2])
 
 
+def test_a_word_the_file_lost_or_the_warm_read_half_typed_is_not_listed():
+    """The words' index keeps every word read: the list shows those the file
+    holds, whatever a warm read before the lines moved."""
+    e = C.Engine(CART_VERBS)
+    while not e.warm(["foo(zebra.lion)", "zomb", ""], "lua", 1000):
+        pass
+    assert "zomb" in e._words_have
+    assert [n for n in _names(e.complete(["foo(zebra.lion)", "", "zo"], 2, 2, "lua"))
+            if n.startswith("zo")] == []
+    assert "lion" in _names(e.complete(["", "zombie(lion, li)"], 1, 15, "lua"))     # the caret's own line's
+
+
+def test_the_words_counted_are_the_files_through_any_edit():
+    """What `_stands` asks is a count kept by the lines each list read, never
+    the file read again: after any edits it is the count of the file as read."""
+    import random
+    rnd = random.Random(7)
+    lines = ["call.%s(%s)" % (rnd.choice("ab") * 3, rnd.choice("cde") * 4) for _ in range(60)]
+    e = C.Engine(CART_VERBS)
+    while not e.warm(lines, "python", 1000):
+        pass
+    kept = e._times
+    for _ in range(300):
+        at = rnd.randrange(len(lines))
+        n = rnd.randrange(4)
+        lines[at:at + rnd.randrange(4)] = ["%s = obj.%s" % (rnd.choice("xyz") * 2, rnd.choice("ab") * 3)
+                                           for _ in range(n)] or ["    pass"]
+        row = rnd.randrange(len(lines))
+        lines[row] = "aa"
+        e.complete(lines, row, 2, "python")
+        e.end()
+        want = {}
+        for sc in e._fscans:
+            for w in sc[2]:
+                if len(w) > 1:
+                    want[w] = want.get(w, 0) + 1
+        assert e._times is kept and {w: k for w, k in kept.items() if k} == want
+    e.rewarm()
+    for i in range(400):            # a warm of small slices, the file edited under it
+        if e.warm(lines, "python", 0):
+            break
+        if i % 9 == 8 and i < 60:
+            lines.insert(3, "zz = %d" % i)
+            e.complete(lines, 0, 0, "python", 8, True)
+            e.end()
+    lines.append("")
+    e.complete(lines, len(lines) - 1, 0, "python", 8, True)
+    assert e.warmed() and e._stands("zz")
+    want = {}
+    C._count(want, e._fscans, 1)
+    assert {w: k for w, k in e._times.items() if k} == want
+
+
 def test_warming_scans_every_line_ahead_of_the_first_list():
     lines = PY.replace("@", "").split("\n")
     e = C.Engine(CART_VERBS)

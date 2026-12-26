@@ -673,6 +673,18 @@ def test_a_derive_whose_reads_did_not_move_is_not_computed_again(tmp_path):
     assert asked == ["bare"] and pg._dseen["val"]["bare"] is False
 
 
+@pytest.mark.parametrize("rows,cur", [("r2 r0 r1", "r0"), ("n0 r0 r2", "n0"), ("r2 n0", "n0")])
+def test_a_cur_written_with_the_rows_takes_focus_to_its_row(tmp_path, rows, cur):
+    """Where one handler writes the rows and cur=, focus goes to the row cur= names: not to the
+    one that stood in its place, nor to the next of a row they took away (the removal rule)."""
+    app = LONG.replace("    s.got = row.k\n", '''    s.got = row.k
+    s.items = [{"k": k, "name": k, "size": ""} for k in "%s".split()]
+    s.cur = "%s"
+''' % (rows, cur))
+    got = _long(tmp_path, "moved", 3, ["k:down", "k:a", "f:2"], app=app)
+    assert got[1].state.split()[0] == "r1/go" and got[-1].state.split() == [cur + "/go", "r1"]
+
+
 def _long_offered(tmp_path, name, n=5):
     seen = {}
     _long(tmp_path, name, n, ["k:down"], seen=seen)

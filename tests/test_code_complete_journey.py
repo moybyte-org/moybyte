@@ -39,7 +39,7 @@ def test_typing_a_name_opens_the_list_and_every_key_follows_it(tmp_path, path, w
     _type(kb, "s")
     assert ws.code_layer.s.over == "complete" and _words(ws)[0] == "scorpion"
     _type(kb, "cr")
-    assert _words(ws) == ["scorpion"]                    # "scr": its word starts kept in order
+    assert _words(ws) == ["scr", "scorpion"]             # "scr": its word starts kept in order
     kb.tap(0x08)
     assert "scene" in _words(ws) and ed.lines[1] == "sc"
     _type(kb, " ")
@@ -250,6 +250,71 @@ def test_an_accepted_call_fills_in_its_arguments_and_tab_steps_through_them(tmp_
     assert ed.sel is None
     kb.tap(0x0D)
     assert ed.row == 3                      # past the fill-in, Enter is a new line again
+
+
+@pytest.mark.parametrize("step", (9, 13), ids=("tab", "enter"))
+@pytest.mark.parametrize("read", ("nothing", "all"))
+def test_a_word_typed_is_no_lookalikes_whatever_the_warm_up_has_read(tmp_path, where, step, read,
+                                                                     monkeypatch):
+    """The file before this one named `_hero`, read whole or not at all as
+    the clock stands: `hero` typed as an argument stays, and the key is the
+    fill-in's. A `_hero` this file holds is listed under the word as typed,
+    which the key leaves alone; the arrow down takes it."""
+    import code_complete
+    monkeypatch.setattr(code_complete, "_ticks_ms", lambda: 0)
+    warm = code_complete.Engine.warm
+    monkeypatch.setattr(code_complete.Engine, "warm", lambda self, *a: False)
+    ws, kb, ed = _open(tmp_path, "host", where, "_hero = 0\n")
+    en = ws.code_layer.engine()
+    if read == "all":
+        en.rewarm()
+        while not warm(en, ed.lines, "python", 1000):
+            pass
+        assert "_hero" in en._words_have
+    for text, words in (("def blit(img, x):\n    pass\n", []),
+                        ("def blit(img, x):\n    _hero = 0\n", ["hero", "_hero"])):
+        ed.set_text(text)
+        ed.row, ed.col = 2, 0
+        kb.frame()
+        _type(kb, "bli")
+        kb.tap(0x0D)
+        for ch in "hero":
+            _type(kb, ch)
+            kb.frame(2)
+            assert not _words(ws) or ws.code_layer.s.cand == _words(ws)[0]
+        assert _words(ws) == words
+        kb.tap(step)
+        assert ed.lines[2] == "blit(hero, x)" and ed.selected_text() == "x"
+    ed.set_line(2, "")
+    ed.row, ed.col = 2, 0
+    ed.clear_select()
+    _type(kb, "hero")
+    kb.tap(mi.KEY_DOWN)
+    kb.tap(step)
+    kb.frame()
+    assert ed.lines[2] == "_hero"
+    ed.set_line(2, "")
+    ed.col = 0
+    _type(kb, "hero")
+    kb.tap(0x0D)
+    assert ed.lines[2:] == ["hero", ""]             # and with no fill-in, Enter is a new line
+
+
+def test_the_cursor_is_on_the_best_name_as_each_key_ranks_them(tmp_path, path, where):
+    """A key that puts another name first puts the cursor on it."""
+    ws, kb, ed = _open(tmp_path, path, where, "_hero = 0\nscarlet_rain = 1\n")
+    for word, last in (("hero", "hero"), ("sra", "srand")):
+        ed.set_line(2, "")
+        ed.col = 0
+        for ch in word:
+            _type(kb, ch)
+            for _ in range(3):
+                assert ws.code_layer.s.cand == _words(ws)[0], (word, ch)
+                kb.frame()
+        assert _words(ws)[0] == last
+    kb.tap(0x09)
+    kb.frame()
+    assert ed.lines[2].startswith("srand(")
 
 
 def test_typing_the_closing_bracket_steps_over_the_one_the_fill_in_wrote(tmp_path, where):
