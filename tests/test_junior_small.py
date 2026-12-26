@@ -660,6 +660,7 @@ def test_an_edit_is_on_the_glass_before_it_is_saved_and_saved_before_the_next_pr
     drawn = ws.frame_state.frames_drawn
     j.did(j.mapview().put(0, 3, 3))
     drv.frame(DT)
+    assert not ws.procs.ticking(), "the open game is no playing one, for the collections between edits"
     assert not saves and j._save_owed and j.can_undo() and ws.frame_state.frames_drawn == drawn + 1
     _run(drv, 3)
     assert len(saves) == 1 and not j._save_owed

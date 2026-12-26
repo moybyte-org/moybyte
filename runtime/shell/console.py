@@ -4188,6 +4188,8 @@ class Workstation:
                 try:
                     if self.prefs.tick(True) or run.project.saver_busy():
                         return                  # the store is the saver's
+                    if run.project.code_owed():
+                        return                  # these frames are main.py's (`idle_tick`)
                     # The pmem log's quiet work (moy_carts.tidy_pmem: a
                     # logged save written back to its file, or a sector
                     # erased ahead), one flash step a quiet frame and
