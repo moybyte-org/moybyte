@@ -278,7 +278,10 @@ def test_a_word_typed_is_no_lookalikes_whatever_the_warm_up_has_read(tmp_path, w
         kb.frame()
         _type(kb, "bli")
         kb.tap(0x0D)
-        _type(kb, "hero")
+        for ch in "hero":
+            _type(kb, ch)
+            kb.frame(2)
+            assert not _words(ws) or ws.code_layer.s.cand == _words(ws)[0]
         assert _words(ws) == words
         kb.tap(step)
         assert ed.lines[2] == "blit(hero, x)" and ed.selected_text() == "x"
@@ -299,13 +302,16 @@ def test_a_word_typed_is_no_lookalikes_whatever_the_warm_up_has_read(tmp_path, w
 
 def test_the_cursor_is_on_the_best_name_as_each_key_ranks_them(tmp_path, path, where):
     """A key that puts another name first puts the cursor on it."""
-    ws, kb, ed = _open(tmp_path, path, where, "scorpion = 0\nscarlet_rain = 1\n")
-    for word in ("s", "sr", "sra"):
-        _type(kb, word[-1])
-        kb.frame(2)
-        first = _words(ws)[0]
-        assert ws.code_layer.s.cand == first, word
-    assert first == "srand"
+    ws, kb, ed = _open(tmp_path, path, where, "_hero = 0\nscarlet_rain = 1\n")
+    for word, last in (("hero", "hero"), ("sra", "srand")):
+        ed.set_line(2, "")
+        ed.col = 0
+        for ch in word:
+            _type(kb, ch)
+            for _ in range(3):
+                assert ws.code_layer.s.cand == _words(ws)[0], (word, ch)
+                kb.frame()
+        assert _words(ws)[0] == last
     kb.tap(0x09)
     kb.frame()
     assert ed.lines[2].startswith("srand(")

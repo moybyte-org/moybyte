@@ -623,9 +623,15 @@ class CEngine(Engine):
         total = S.ver_sum(ver)
         if total == self._clean:
             return              # no version moved since every one was pushed (they only grow)
+        rows = ()
         for name in self._names:
             if pushed.get(name) != ver.get(name, 0):
-                self._push(name)
+                if isinstance(self.s._t.get(name), S.Model):
+                    rows += (name,)     # last: the removal rule asks the cur= written with them
+                else:
+                    self._push(name)
+        for name in rows:
+            self._push(name)
         self._clean = S.ver_sum(ver)
 
     def settle(self):
