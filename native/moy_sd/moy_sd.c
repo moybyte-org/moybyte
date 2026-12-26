@@ -488,7 +488,7 @@ void moy_sd_spi_mode(int ms) {
 }
 #else
 void moy_sd_spi_mode(int ms) {
-    vTaskDelay(pdMS_TO_TICKS(ms));
+    vTaskDelay(moy_ticks((uint32_t)ms));
 }
 #endif
 

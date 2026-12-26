@@ -16,6 +16,7 @@ first tests/test_mp_task_calls.py
 first tests/test_native_platform.py
 first tests/test_runtime_folders.py
 first tests/test_struct_mirrors.py
+first tests/test_ticks.py
 first tests/test_wamr_espidf_mmap.py
 then tests/test_hint_inputs.py
 then tests/test_layers.py
