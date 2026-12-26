@@ -529,7 +529,7 @@ def test_the_desk_geometry_refuses_a_button_set_it_cannot_take(tmp_path):
     ws = _ws(tmp_path, DESK, "moy", "light")
     _frame(ws)
     page = ws.launcher._band_page()
-    q, out = array("i", [0, 40, 1024, 520]), array("i", [0] * 25)
+    q, out = array("i", [0, 40, 1024, 520]), array("i", [0] * 26)
     page.carousel_desk(q, 1, True, home_grid.PROJECTS_BUTTON_SETS, out)
     assert out[2] > 0
     for bad in (((("Play", "bogus"),),), ((("A", "normal"),) * 5,)):

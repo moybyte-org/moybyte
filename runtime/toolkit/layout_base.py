@@ -70,6 +70,7 @@ DESK_MIN_IN = 5.0
 # The smallest glass the desk is designed for, in glass pixels at font scale 1:
 # DESIGN.md's "The sizes" draws it at 1024x600 and 1280x800, and under it the
 # desk's panes run out of room (an 800x480 desk cut the Editor's pane labels).
+# A glass held upright is measured the same, its long side against the 1024.
 # A glass whose width and height over the font scale fall under it lays out
 # as a handheld: full-screen pages, no windows.
 DESK_MIN_WH = (1024, 600)
@@ -105,8 +106,8 @@ def desk_diagonal_in(w, h, glass):
 
 def desk_room(w, h, fs):
     """Whether `w` x `h` glass pixels at font scale `fs` hold the windowed
-    desk: their room over the scale is at least DESK_MIN_WH."""
-    return w // fs >= DESK_MIN_WH[0] and h // fs >= DESK_MIN_WH[1]
+    desk: their room over the scale is at least DESK_MIN_WH, either way up."""
+    return max(w, h) // fs >= DESK_MIN_WH[0] and min(w, h) // fs >= DESK_MIN_WH[1]
 
 
 def class_of(diagonal_in, w=None, h=None, fs=1):

@@ -35,7 +35,7 @@ presentation; CLAUDE.md lists the boards:
 
 The screen settles what a desktop board shows (`runtime/toolkit/layout_base.py`):
 its room is its glass pixels over the font scale. A room of at least 1024×600, the smallest glass the desk is designed for (the 2026-10 look's
-DESIGN.md, "The sizes"), gets windows; a smaller one gets the handheld's
+DESIGN.md, "The sizes"), or the same held upright (`desk_room`), gets windows; a smaller one gets the handheld's
 presentation, full-screen pages at that scale, as a 1024×600 glass does at
 font scale 2 (owner, 2026-11-24). Settings' Text size offers a scale only where
 the glass over the render scale and that font scale still holds the handheld's

@@ -2070,6 +2070,8 @@ void moy_ui_api_cells_foot(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int32_
 // the face no smaller than the font scale.
 #define DESK_DETAILS_MIN 280        // the narrowest details pane beside the hero
 #define DESK_SHELF_GAP 42           // the details block's foot to the shelf's caption
+#define DESK_UP_MIN 240             // ...and the narrowest beside an upright home's hero
+#define DESK_UP_GAP 8               // the least gap between an upright home's cards
 
 static int imax(int a, int b) {
     return a > b ? a : b;
@@ -2089,6 +2091,11 @@ static int desk_scale(int px, int fs, int line) {
 // The shelf's margin in from the band's edges: a twentieth of its width, 12 to 48 px.
 static int desk_pad(int w, int u) {
     return imin(48 / u, imax(12 / u, w / 20));
+}
+
+// The cards `side` px across a row `w` px wide holds, DESK_UP_GAP apart at the least.
+static int desk_cols(int w, int side, int u) {
+    return (w + DESK_UP_GAP / u) / (side + DESK_UP_GAP / u);
 }
 
 #define DESK_ROW_GAP 8              // the pane's rows of buttons stand this far apart
@@ -2158,6 +2165,27 @@ static void desk_at(int fs, int u, int keys, int brows, const int32_t b[4], int3
     int bh = imax(42 / u, 20 * fs);
     int need = tl * ts + lh * (ms + ks + vs) + bh + 60 / u + brows;
     int cap_h = lh * ms + 8 / u;
+    const moy_ui_depth_t *d = moy_ui_depth();
+    if ((int)b[3] > cw) {
+        // taller than wide: the cards in rows down to the foot, under the largest hero that
+        // leaves the pane beside it its width
+        int card = CAROUSEL_COVER, line = cw - 2 * pad, hero = 2 * CAROUSEL_COVER;
+        if (desk_cols(line, card, u) < 3) {
+            card /= 2;
+        }
+        while (hero > CAROUSEL_COVER && line - hero - apart < DESK_UP_MIN / u) {
+            hero -= CAROUSEL_COVER;
+        }
+        int cols = desk_cols(line, card, u), gap = cols > 1 ? (line - cols * card) / (cols - 1) : 0;
+        int pane = imax(hero, need), cap_y = cy + top + pane + DESK_SHELF_GAP / u, shelf_y = cap_y + cap_h;
+        if (cols > 1 && line - hero - apart >= DESK_UP_MIN / u && shelf_y + 2 * card + gap <= foot) {
+            int32_t o[MOY_UI_DESK_G] = {cx + pad, cy + top, hero, hero, cx + pad + hero + apart, cy + top,
+                                        line - hero - apart, pane, cx, cap_y, cw, foot - cap_y,
+                                        card, shelf_y, pad, ts, ms, ks, vs, bh, 1, 1, ring, gap, brows, cols};
+            memcpy(out, o, sizeof o);
+            return;
+        }
+    }
     int room = foot - cy - top - cap_h - 72 / u;
     // a short band gives up, in turn, most of the slack round the shelf's caption, the facts'
     // row and the metadata's line
@@ -2201,7 +2229,6 @@ static void desk_at(int fs, int u, int keys, int brows, const int32_t b[4], int3
     }
     int shelf = hero / 2;
     int spare = imax(0, foot - cy - top - block - cap_h - shelf);
-    const moy_ui_depth_t *d = moy_ui_depth();
     int down = imax(ring, (d->shadow ? d->blur : 0) + d->dy);
     // the caption SHELF_GAP under the details, the spare height under the shelf; a height
     // short of that splits what it has, keeping the shelf's lift and shadow off the strip
@@ -2214,7 +2241,7 @@ static void desk_at(int fs, int u, int keys, int brows, const int32_t b[4], int3
     int32_t o[MOY_UI_DESK_G] = {hx, hy, hero, hero, dx, dy, imax(0, cx + cw - pad - dx), pane,
                                 cx, cap_y, cw, imax(0, imin(foot, shelf_y + shelf + down) - cap_y),
                                 shelf, shelf_y, pad, ts, ms, ks, vs, bh, rows[0], rows[1], ring,
-                                20 / u, brows};
+                                20 / u, brows, 1};
     memcpy(out, o, sizeof o);
 }
 
@@ -2251,6 +2278,14 @@ void moy_ui_api_desk_shelf_geom(int fs, int u, const int32_t b[4], int side, int
     out[MOY_UI_CELLS_ACROSS] = 1;
     out[MOY_UI_CELLS_DESK] = 1;
     out[MOY_UI_CELLS_LOOK] = MOY_UI_LOOK_DESK;
+    int line = (int)b[2] - 2 * desk_pad((int)b[2], u), cols = desk_cols(line, side, u);
+    int gap = cols > 1 ? (line - cols * side) / (cols - 1) : 0;
+    if (cols > 1 && out[MOY_UI_CELLS_Y0] + 2 * side + gap <= b[1] + b[3]) {
+        // a band two rows of them deep (an upright home's): the cards in rows, scrolling down
+        out[MOY_UI_CELLS_PX] = out[MOY_UI_CELLS_PY] = side + gap;
+        out[MOY_UI_CELLS_COLS] = cols;
+        out[MOY_UI_CELLS_ACROSS] = 0;
+    }
 }
 
 int moy_ui_api_desk_at(const int32_t g[MOY_UI_CELLS_G], const int32_t b[4], int32_t off, int n, int x,

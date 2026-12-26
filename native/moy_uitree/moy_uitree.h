@@ -604,7 +604,7 @@ int uit_carousel_geom(uit_t *e, const int32_t b[4], int fs, int desk, int32_t ou
 // and its kind (normal, primary, tonal or danger), in order in `labels` and `kinds`. -1 for
 // more sets or buttons than MOY_UI_DESK_SETS and MOY_UI_DESK_SET_MAX or another kind (`out`
 // untouched), else 0. The shelf it draws in its band is the page's cards (uit_cells).
-enum { UIT_DESK_WORDS = 25 };
+enum { UIT_DESK_WORDS = 26 };
 int uit_carousel_desk(const int32_t b[4], int fs, int keys, int nsets, const int32_t *counts,
                       const char *const *labels, const char *const *kinds, int32_t out[UIT_DESK_WORDS]);
 // The page's shelf, icons or column (ui.cards look="shelf", "icons" or "column", and the

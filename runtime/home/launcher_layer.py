@@ -197,7 +197,7 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         if grid is None or self._btn is not None or getattr(ws, "search_typing", False):
             return False
         if self._carousel():
-            return not (grid.desk() and self._desk_buttons())
+            return grid.top_row() and not (grid.desk() and self._desk_buttons())
         return grid.top_row()
 
     def bar_focus(self, on):
@@ -1113,10 +1113,10 @@ class LauncherHomeLayer(HomeHints, HomeDetails, HomeZone, HomeSearch, Layer):
         if grid is None:
             self._card_keys(i)
             return True
-        desk = self._carousel() and grid.desk()
+        top = self._carousel() and grid.desk() and grid.top_row()
         if grid.band_keys(i):
             ws.mark_dirty()
-        if i.steps("up") and desk and self._desk_buttons():
+        if i.steps("up") and top and self._desk_buttons():
             self._button_focus = 0
         self._card_keys(i)
         return True

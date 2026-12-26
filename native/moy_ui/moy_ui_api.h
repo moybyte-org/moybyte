@@ -1557,14 +1557,17 @@ void moy_ui_api_cells_foot(moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int32_
 // drops the pane's facts, then its metadata (FACTS, META 0), and halves the hero down to an
 // eighth of the cover. The shelf's caption stands 42 px under the details and what height is
 // left goes under the shelf; with no `keys` (touch: no hint strip) the shelf keeps at most
-// its margin under it. out[MOY_UI_DESK_*]: the hero's box, the pane's (x, y, w, h), the
+// its margin under it. A band taller than wide (an upright home) whose foot holds two rows of
+// them has the cards in rows instead, scrolling down to the foot: a whole cover each where
+// three stand abreast, else half of one, from margin to margin, the hero two covers across
+// where the pane beside it keeps 240 px, else one. out[MOY_UI_DESK_*]: the hero's box, the pane's (x, y, w, h), the
 // shelf's band (its caption, its cards, their lift and their shadows), a shelf card's side,
 // the shelf's top, its margin, the pane's type scales, the button height, the rows shown, the
-// focus mark's reach, the shelf's gap and BROWS.
+// focus mark's reach, the shelf's gap, BROWS and COLS, the cards a row (1: the one row across).
 enum { MOY_UI_DESK_HERO = 0, MOY_UI_DESK_PANE = 4, MOY_UI_DESK_BAND = 8, MOY_UI_DESK_SIDE = 12,
        MOY_UI_DESK_SHELF_Y, MOY_UI_DESK_PAD, MOY_UI_DESK_TS, MOY_UI_DESK_MS, MOY_UI_DESK_KS,
        MOY_UI_DESK_VS, MOY_UI_DESK_BH, MOY_UI_DESK_FACTS, MOY_UI_DESK_META, MOY_UI_DESK_RING,
-       MOY_UI_DESK_GAP, MOY_UI_DESK_BROWS, MOY_UI_DESK_G };
+       MOY_UI_DESK_GAP, MOY_UI_DESK_BROWS, MOY_UI_DESK_COLS, MOY_UI_DESK_G };
 // The desk pane's button sets (moy_ui_api_carousel_desk's `sets`): `n` sets, set k `count[k]`
 // buttons, each its label and its kind (an index of moy_ui_button_kinds).
 enum { MOY_UI_DESK_SETS = 4, MOY_UI_DESK_SET_MAX = 4 };
@@ -1578,7 +1581,8 @@ void moy_ui_api_carousel_desk(int fs, int u, int keys, const moy_ui_desk_sets_t 
                               int32_t out[MOY_UI_DESK_G]);
 // The desk carousel's shelf in its band `b` (moy_ui_api_carousel_desk's band), its cards
 // `side` px: one row of them its margin in, 20 px apart, under its caption (TITLE_DY the
-// caption's scale), as cells geometry (MOY_UI_LOOK_DESK) the cells' extent, tile and hit
+// caption's scale), or, in a band two rows deep, rows of them from margin to margin (ACROSS
+// 0), as cells geometry (MOY_UI_LOOK_DESK) the cells' extent, tile and hit
 // answer for.
 void moy_ui_api_desk_shelf_geom(int fs, int u, const int32_t b[4], int side, int32_t out[MOY_UI_CELLS_G]);
 // The shelf card that holds (x, y), a card scrolled across its margin cut there; -1 none.
