@@ -3073,6 +3073,22 @@ class Workstation:
         if ed is not None and (self.text.editing_theme or ed.project is self.run.project):
             self.leave_surface("menu")
 
+    def unsaved(self):
+        """Whether any surface holds an edit that waits for its save."""
+        if self.history.edit_ms is not None:
+            return True
+        for app in self.app_layers:
+            if app.unsaved():
+                return True
+        for ed in self.run.player.editors:
+            if ed.dirty():
+                return True
+        for p in self.procs.list:
+            for ed in p.player.editors:
+                if ed.dirty():
+                    return True
+        return False
+
     def keep_everything(self):
         """Every surface that can hold an edit writes it now and stays as it is
         (`Layer.keep`), and so do the look, a Name still typed and the

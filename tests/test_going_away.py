@@ -44,6 +44,7 @@ def _code(ws):
     ws.text.set_menu_view("code")
     ws.editor.set_text("def _draw():\n    cls(9)  # " + MARK + "\n")
     ws.editor.dirty = True
+    ws.history.edit_ms = ticks_ms()          # as the key that typed it does
     return (lambda: MARK in moy_carts.load(path)["src"],
             (ws.carts_store, "save_code", _full), "Editor")
 
@@ -149,9 +150,10 @@ def console(tmp_path):
 def test_every_restart_has_the_open_edit_on_the_storage_first(console, monkeypatch, door, what):
     ws = console
     ws.stored, _refused, _name = SURFACES[what](ws)
-    assert not ws.stored()
+    assert not ws.stored() and ws.unsaved()
     DOORS[door](ws, monkeypatch)
     assert ws.gone == [True], "the restart came before the save"
+    assert not ws.unsaved() or what == "code"    # the Editor's says so until its idle window ends
 
 
 @pytest.mark.parametrize("what", SURFACES)

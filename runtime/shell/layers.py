@@ -101,6 +101,11 @@ class Layer:
     OWN_QE = False
     BAR = "app"
 
+    def unsaved(self):
+        """Whether an edit here waits for its save: a page asks before its
+        tab closes over one (`Workstation.unsaved`)."""
+        return False
+
     def keep(self):
         """Write what this surface holds unsaved now and stay open: False when
         its storage refused it (docs/app_api_v1.md)."""

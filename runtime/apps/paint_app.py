@@ -862,6 +862,9 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
         if rel is not None:
             rel(PaintDocument.OWNER)
 
+    def unsaved(self):
+        return self._doc is not None and self._unsaved
+
     def keep(self):
         return self._doc is None or bool(self._save())
 

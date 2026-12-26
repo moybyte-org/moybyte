@@ -2377,6 +2377,8 @@ it paints the strip after `draw()` and routes a tap in its band before
 
 - `close()`: leaving the screen, by any route. Change-gated and cheap: a
   write costs more than a frame (#154).
+- `unsaved()`: whether an edit waits for its save (the browser console asks
+  before its tab closes over one).
 - `keep()`: the console restarts or its screen goes out: write what is
   unsaved and stay open, False when the storage refused it. The console then
   names the app and asks, or says so on waking (`Workstation.go_away`).
