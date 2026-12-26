@@ -840,10 +840,12 @@ static void moy_kernel_first_light(void) {
     }
     moy_rgeom_t g;
     moy_k_geom(&g);
+    bool plain = moy_boot_plain(&moy_k_kst, s_mode);
+    int light = plain ? MOY_LIGHT_DEFAULT : moy_kernel_light();
     #if MOY_KERNEL_BOOT_PLAY
     // A START boot plays the boot animation, which lights the glass itself.
-    if (s_mode == MOY_BOOT_START && g.scratch != NULL && moy_kernel_boot_anim_kept()
-        && moy_boot_play_begin(&g, moy_k_splash_pal(), moy_kernel_volume_kept())) {
+    if (s_mode == MOY_BOOT_START && !plain && g.scratch != NULL && moy_kernel_boot_anim_kept()
+        && moy_boot_play_begin(&g, moy_k_splash_pal(), moy_kernel_volume_kept(), light)) {
         s_lit = true;
         moy_k_lit_read();
         s_lit_ms = (uint32_t)(moy_now_us() / 1000);
@@ -860,7 +862,7 @@ static void moy_kernel_first_light(void) {
         moy_k_printf("KERNEL first light: present err=0x%x\r\n", e);
         return;
     }
-    MOY_KERNEL_PANEL(backlight)(moy_kernel_light());
+    MOY_KERNEL_PANEL(backlight)(light);
     s_lit = true;
     moy_k_lit_read();
     s_lit_ms = (uint32_t)(moy_now_us() / 1000);

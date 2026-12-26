@@ -276,6 +276,22 @@ def test_starts_without_a_first_frame_send_the_next_boot_to_the_floor(lib):
     assert st.unproven == 0
 
 
+def test_a_start_after_one_that_failed_is_plain(lib):
+    """No animation and no kept light twice in a row (moy_crash.h): the start
+    after one that never reached the desk, and a safe one, do without."""
+    st = _state(lib)
+    plain = lambda: bool(lib.moy_boot_plain(ctypes.byref(st), ctypes.c_uint8(action)) & 0xFF)
+    for want in (False, True, True):
+        action = _decide(lib, st)[0]
+        assert (action, plain()) == (BOOT_START, want)
+    lib.moy_boot_proven(ctypes.byref(st))
+    action = _decide(lib, st)[0]
+    assert not plain()
+    st.next = BOOT_SAFE
+    action = _decide(lib, st)[0]
+    assert plain()
+
+
 def test_the_wallpaper_ledger_recovers_before_the_boot_loop_guard_trips(lib):
     """A wallpaper that kills the board is the boot loop #160's ledger was
     built for: three crashing boots strike it out, and the fourth boots

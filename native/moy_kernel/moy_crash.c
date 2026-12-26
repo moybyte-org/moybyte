@@ -152,6 +152,10 @@ moy_boot_decision_t moy_boot_decide(moy_kstate_t *st) {
     return d;
 }
 
+bool moy_boot_plain(const moy_kstate_t *st, uint8_t action) {
+    return action == MOY_BOOT_SAFE || st->unproven > 1;
+}
+
 void moy_boot_proven(moy_kstate_t *st) {
     st->unproven = 0;
 }

@@ -143,15 +143,17 @@ def the_first_picture_is_lit_at_the_kept_brightness(board):
     """The kernel keeps Settings' Brightness for the next start
     (native/moy_kernel/moy_boot.h, THE LIGHT): after a restart the panel's
     light read, as it was first lit and before any VM, what the console had
-    set it to. Its own level goes back after."""
+    set it to: the lowest, the boot animation playing. Its own level goes
+    back after."""
     def set_level(v):
         board.pyexec("ws.settings_layer.set_level('brightness', %d)" % v, strict=True)
         board.drain(0.5)
         return board.pyval("__import__('moy_kernel').light()", strict=True)[1]
     had = board.pyval("ws.settings_layer.level('brightness')[0]", strict=True)
     try:
-        other, want = set_level(3), set_level(1)
+        other, want = set_level(3), set_level(0)
         assert 0 < want < other, (want, other)
+        board.pyexec("getattr(__import__('moy_kernel'), 'boot_anim', bool)(True)", strict=True)
         glass.reboot(board)
         first, _now = board.pyval("__import__('moy_kernel').light()", strict=True)
         print("\nfirst lit at %s, the console's %s" % (first, want))

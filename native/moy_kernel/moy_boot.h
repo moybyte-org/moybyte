@@ -44,7 +44,7 @@ bool moy_kernel_splash_keep(const uint16_t *pal);
 // THE BOOT ANIMATION (moy_boot_play.c, on a board whose mpconfigboard.h sets
 // MOY_KERNEL_BOOT_PLAY: its panel module offers MOY_KERNEL_PANEL(blit|lend|
 // back) and band or fbn, moy_kernel_int.h). On a START boot -- never the
-// recovery floor, a SAFE or a REPL start, nor a VM's return -- with the
+// recovery floor, a plain (moy_crash.h) or a REPL start, nor a VM's return -- with the
 // switch kept on (moy_kernel_boot_anim_kept: Settings' Boot animation; off,
 // first light draws the still logo), first light spawns the BOOT task on the
 // core the VM is not on (MOY_TASK_BOOT) and waits only until it has lit the
@@ -171,7 +171,8 @@ bool moy_kernel_volume_keep(int level);
 
 // THE LIGHT. The panel's level as Settings' Brightness last set it
 // (moy_loop.light_top), kept as the volume is, so a start lights the glass at
-// it from the first picture. The recovery floor alone lights at full.
+// it from the first picture; a plain start (moy_crash.h's moy_boot_plain)
+// lights it at the default. The recovery floor alone lights at full.
 #define MOY_LIGHT_LEAST 31      // Brightness 0's: the lowest, still lit
 #define MOY_LIGHT_DEFAULT 159   // Brightness's own default (settings_model.LEVELS)
 // `kept`, or the default for one no Brightness makes (none kept, too dark).
