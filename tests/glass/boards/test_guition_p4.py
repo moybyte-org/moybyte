@@ -37,8 +37,12 @@ def test_the_pointer_is_the_gsl3680(board):
     k = knobs("guition_p4")
     line = board.cmd("py (touch.raw_x0, touch.raw_y0, touch.raw_w, touch.raw_h, "
                      "touch.edge_w, touch.edge_h, touch.edges)", wait_for="PY ")
-    assert line == "PY %r" % ((k["RAW_X0"], k["RAW_Y0"], k["RAW_W"], k["RAW_H"],
-                               k["EDGE_W"], k["EDGE_H"], k["EDGES"]),), line
+    # Upright the driver reads each axis off the other (moy_touch_map_turn);
+    # the edges stay the controller's.
+    raw = (k["RAW_X0"], k["RAW_Y0"], k["RAW_W"], k["RAW_H"])
+    if not glass.rotated(board):
+        raw = (raw[1], raw[0], raw[3], raw[2])
+    assert line == "PY %r" % (raw + (k["EDGE_W"], k["EDGE_H"], k["EDGES"]),), line
 
 
 def test_a_quiet_game_frame_rotates_one_rect(board):
