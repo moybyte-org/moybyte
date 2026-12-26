@@ -1,7 +1,5 @@
 # Map (grep -n a name to jump there):
-#   ap_ssid                     the setup AP's name, from its MAC
-#   parse_form                  a urlencoded body to fields; validate, clean_name beside it
-#   is_password                 whether a password matches the board's record; console_hash writes one
+#   parse_form                  a urlencoded body to fields; validate beside it
 #   dns_reply                   the captive DNS answer to one query
 #   DnsRedirect                 the responder on :53 that serves dns_reply
 #   SetupServer                 the setup form over the kernel's webhost
