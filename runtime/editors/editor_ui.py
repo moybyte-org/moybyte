@@ -18,7 +18,7 @@ content's own page (`EditorDesk.pane_body`). Its shape and starting sizes follow
 the cart through state its host writes (`EditorDesk._sync`): `big` (the
 1024 arrangement, a Run slot over a context pane; else one tabbed pane at
 the right), the start sizes in desk units (`col_w`, `run_h`, `art_w`,
-`set_w`, `song_h`), the cart's tabs (`has_*`) and `game`;
+`set_w`, `song_h`, and an upright area's `low_h`, `art_h`, `pal_w` and `sheet_up`), the cart's tabs (`has_*`) and `game`;
 the held sizes (`z_*`) are the dividers' and the board remembers them."""
 import uitree as ui
 from editor_panes import WORKSPACES, KEYS, THEME, JUNIOR, CONTENTS
@@ -35,7 +35,8 @@ TAB_SETS = {"t_side": ("sprites", "sounds", "maps", "log"),
             "t_blocks_n": ("scene", "game", "palette", "made"),
             "t_map": ("map", "game"),
             "t_actors": ("actor", "stamps"),
-            "t_actors_n": ("actor", "stamps", "game")}
+            "t_actors_n": ("actor", "stamps", "game"),
+            "t_blocks_up": ("scene", "game", "made")}
 
 s = ui.state(
     tab=ui.enum(*TABS, init="cards"),
@@ -49,9 +50,11 @@ s = ui.state(
     has_space_world=True, has_space_sound=True, restart_owed=False,
     # the desk's workspaces (`SPACES`): what the area and the cart make them
     big=True, game=True, has_cards=True, grown=ui.opt(""),
-    col_w=340, run_h=282, art_w=400, set_w=360, song_h=214,
+    col_w=340, run_h=282, art_w=400, set_w=360, song_h=214, low_h=282, art_h=400, pal_w=200,
+    sheet_up=True,
     z_cards=ui.opt(0), z_right=ui.opt(0), z_run=ui.opt(0), z_palette=ui.opt(0),
     z_paint=ui.opt(0), z_sheet=ui.opt(0), z_sounds=ui.opt(0), z_song=ui.opt(0),
+    z_low=ui.opt(0), z_art=ui.opt(0), z_game=ui.opt(0),
     **dict((k, ui.enum(*v, init=v[0])) for k, v in TAB_SETS.items())
 )
 HAS_SPACE = tuple((k, "has_space_" + k) for k in KEYS)     # (a workspace, the state that offers it)
@@ -256,7 +259,50 @@ def theme_space():
             _one("theme_config", grow=True)
 
 
-SIZES = ("z_cards", "z_right", "z_run", "z_palette", "z_paint", "z_sheet", "z_sounds", "z_song")
+# An upright area's (`editor_panes.tall`): the work over the Run slot, each as wide as the area.
+
+def settings_up():
+    with ui.page("Editor"):
+        with ui.panes("col", "root", grown="grown"):
+            _one("cards", grow=True)
+            _one("game", size="z_low", start="low_h", head=False)
+
+
+def blocks_up():
+    with ui.page("Editor"):
+        with ui.panes("col", "root", grown="grown"):
+            with ui.panes("row", "work", grow=True):
+                _one("palette", size="z_palette", start="pal_w")
+                _one("blocks", grow=True)
+            _tabbed("low", "t_blocks_up", size="z_low", start="low_h")
+
+
+def code_up():
+    with ui.page("Editor"):
+        with ui.panes("col", "root", grown="grown"):
+            _one("code", grow=True)
+            _tabbed("low", "t_side_n", size="z_low", start="low_h")
+
+
+def art_up():
+    with ui.page("Editor"):
+        with ui.panes("col", "root", grown="grown"):
+            _one("paint", size="z_art", start="art_h")
+            _one("sheet", size="z_sheet", start=162, also="sheet_up")
+            _tabbed("mapgame", "t_map", grow=True)
+
+
+def world_up():
+    with ui.page("Editor"):
+        with ui.panes("col", "root", grown="grown"):
+            _one("scene", grow=True)
+            with ui.panes("row", "low", size="z_low", start=282):
+                _tabbed("actors", "t_actors", grow=True)
+                _one("game", size="z_game", start=332)
+
+
+SIZES = ("z_cards", "z_right", "z_run", "z_palette", "z_paint", "z_sheet", "z_sounds", "z_song",
+         "z_low", "z_art", "z_game")
 def junior_space():
     with ui.page("Editor"):
         with ui.panes("row", "root", grown="grown"):
@@ -266,5 +312,7 @@ def junior_space():
 SPACES = {"settings": settings_space, "blocks": blocks_space, "code": code_space, "art": art_space,
           "world": world_space, "sound": sound_space, THEME: theme_space,
           JUNIOR: junior_space}
+# ...and an upright area's, where a workspace has one of its own (Sound stacks at any size).
+UP = {"settings": settings_up, "blocks": blocks_up, "code": code_up, "art": art_up, "world": world_up}
 # The pages only a desk opens: a board with no desk carries none compiled (tools/uitree_compile.py).
-DESK_PAGES = tuple(SPACES.values())
+DESK_PAGES = tuple(SPACES.values()) + tuple(UP.values())

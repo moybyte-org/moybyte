@@ -170,7 +170,8 @@ class EditorDesk(Layer):
         self.book = None                # the Handbook page docked beside the panes (`open_book`)
         self._book_word = ""            # the caret's word it last looked up
         self._book_stood = False        # its window has stood docked
-        self._pages = {}                # workspace -> its page (editor_ui.SPACES)
+        self._pages = {}                # workspace -> its page as last placed (`_page`)
+        self._shapes = {}               # (workspace, upright) -> its page
         self._placed = None             # the one on show placed: (panes, dividers)
         self._placed_for = (None,) * 11   # ...for (the layout's content rect, the font scale,
                                         # key, focused pane, grown pane, game, the render scale
@@ -392,15 +393,22 @@ class EditorDesk(Layer):
         """The workspace keys the open cart has, in the row's order."""
         return [k for k, _l, _i in self.ws.editor_app.workspaces()]
 
-    def _page(self, key=None):
-        """Workspace `key`'s page (editor_ui.SPACES): its panes, whose
-        bodies this desk draws (`pane_body`)."""
+    def _page(self, key=None, area=None, u=1):
+        """Workspace `key`'s page (editor_ui.SPACES, or the one an upright
+        `area` takes, editor_ui.UP): its panes, whose bodies this desk
+        draws (`pane_body`). With no `area`, as it was last placed."""
         key = key or self.key
         page = self._pages.get(key)
-        if page is None:
+        if page is None or area is not None:
             import editor_ui
-            import uitree_editor
-            page = uitree_editor.page(editor_ui.SPACES[key], self._host, _Damage(self.ws))
+            up = area is not None and key in editor_ui.UP and P.tall(
+                area[2] // u, area[3] // u, self.ws.sys_canvas.h > self.ws.sys_canvas.w)
+            page = self._shapes.get((key, up))
+            if page is None:
+                import uitree_editor
+                page = uitree_editor.page((editor_ui.UP if up else editor_ui.SPACES)[key], self._host,
+                                          _Damage(self.ws))
+                self._shapes[key, up] = page
             self._pages[key] = page
         return page
 
@@ -423,6 +431,8 @@ class EditorDesk(Layer):
                 ("art_w", 400 if big else 330 if h >= 420 * u else 320),
                 ("set_w", 360 if big else 300),
                 ("song_h", P.song_start(h // u)),
+                ("low_h", P.low_start(w // u, h // u)), ("art_h", h // u * 9 // 20),
+                ("pal_w", max(240, w // u // 3)), ("sheet_up", h >= 900 * u),
                 ("grown", self._grown_key(page)))
         for nm, v in vals:
             self._put(st, nm, v)
@@ -457,7 +467,7 @@ class EditorDesk(Layer):
         its held sizes the board's for this project and size where they are
         new; (panes, dividers) in reading order, each pane as (contents,
         rect, path), each divider as (path, index, "h" | "v", rect)."""
-        page = self._page(key)
+        page = self._page(key, area, u)
         page.unit = u
         mem = self._mem_key(key, area)
         if getattr(page, "mem", None) != mem:

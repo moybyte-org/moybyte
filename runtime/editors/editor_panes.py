@@ -112,6 +112,22 @@ def song_start(h):
     return max(SONG_MIN[1], min(SONG_START, h - 2 * GUTTER - SOUND_ROOM))
 
 
+def tall(w, h, upright=False):
+    """Whether a panes area `w` x `h` stacks its panes, the work over the Run
+    slot (`editor_ui.UP`), where two columns would be slivers: one taller
+    than wide by a quarter that holds two canvases, or any narrow one on an
+    `upright` glass (the on-screen keyboard takes its foot, and the panes
+    keep their places)."""
+    return not wide(w) and (upright or (h * 4 >= w * 5 and h >= 2 * CANVAS_MIN[1] + 3 * GUTTER))
+
+
+def low_start(w, h):
+    """The Run slot's height under the work on an upright desk: the game at
+    2x under its header where the work keeps as much over it, else at 1x."""
+    two = 480 + HEADER + 2 * EDGE
+    return two if w >= 640 + 2 * GUTTER and h >= 2 * two + 3 * GUTTER else 282
+
+
 def wide(w):
     """Whether a panes area `w` wide takes the 1024 arrangement (a Run slot
     over a context pane); narrower, one tabbed pane at the right."""
