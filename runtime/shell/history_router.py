@@ -694,7 +694,7 @@ class HistoryRouter:
                 if f.startswith("scenes/"):
                     p.scenes.put(f[7:f.rindex(".")], text)
         if "sounds" in art:
-            ws._build_audio()
+            ws.build_audio()
         if texts is not None:           # built from: a lean cart holds them no longer
             for k in ("sprites", "flags", "map"):
                 fresh.pop(k, None)

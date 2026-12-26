@@ -3457,7 +3457,7 @@ class Workstation:
     def build_scenes(self, cart=None):
         return self.run.project._build_scenes(cart)
 
-    def _build_audio(self):
+    def build_audio(self):
         return self.run.project._build_audio()
 
     # -- frame + drawing -----------------------------------------------------

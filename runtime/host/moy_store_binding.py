@@ -27,6 +27,7 @@ import json
 import os
 import types
 from moy_store_face import moy_buf_t as _Buf, moy_cart_t as _Cart, moy_cat_entry_t as _Entry
+from moy_store_face import moy_jstep_t as _Step
 
 
 _NONE = -1
@@ -36,12 +37,6 @@ _P = c.c_char_p
 _S = c.c_size_t
 _U32 = c.c_uint32
 _PB = c.POINTER(_Buf)
-
-
-class _Step(c.Structure):                   # moy_jstep_t (moy_journal.h)
-    _fields_ = [("ts", c.c_int64), ("at", c.c_int64), ("step", c.c_uint32),
-                ("seq", c.c_uint32), ("set", c.POINTER(c.c_char_p)), ("nset", c.c_size_t),
-                ("note", c.c_char_p), ("note_n", c.c_size_t), ("exact", c.c_int)]
 
 
 _PU32 = c.POINTER(c.c_uint32)
@@ -728,9 +723,11 @@ def binding():
     def _step(ts, step, at, set_, note, exact):
         arr, n = _names(set_)
         o = None if note is None else _data(note)
-        return _Step(ts=int(ts), at=-1 if at is None else int(at), step=int(step),
-                     set=arr, nset=n, note=o, note_n=len(o or b""),
-                     exact=1 if exact else 0)
+        st = _Step(ts=int(ts), at=-1 if at is None else int(at), step=int(step),
+                   set=c.cast(arr, c.c_void_p), nset=n, note=o, note_n=len(o or b""),
+                   exact=1 if exact else 0)
+        st.names = arr                  # the C reads them while the call runs
+        return st
 
     def journal_append(cart, file, data, grad, ts, step, at, set_, note, exact):
         b = None if data is None else _data(data)

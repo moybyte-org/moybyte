@@ -426,11 +426,11 @@ def test_an_earlier_signed_index_keeps_its_entries(tmp_path):
 
 
 def test_an_online_consoles_index_names_its_addon_for_an_owner_who_asks(tmp_path):
-    """A board whose console is online (the Zeros' `[web] console`)
+    """A board whose console is online (`[web] console`)
     installs the add-on only where its owner asks for the console's own copy
     ("Works offline", zero_offline.Offline), so its index names it as any
     board's does, with the earlier ones it keeps."""
-    assert web_pack.console_online("c3_zero") and not web_pack.console_online("p4")
+    assert web_pack.console_online("c3_zero") and web_pack.console_online("p4")
     first = tmp_path / "a"
     first.mkdir()
     digest = _pack(first, 1).hex()

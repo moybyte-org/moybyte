@@ -82,7 +82,7 @@ def test_text_mode_restored_on_play_exit_to_code_tab(tmp_path):
     ws = host_app.build_workstation(str(tmp_path / "carts"))
     ws.home.set_home_tab("make")
     ws.launcher.sel = next(i for i, it in enumerate(ws.launcher.items)
-                           if it.get("path"))
+                           if it.get("title") == "Bench")   # Moy's Jump opens in Junior
     ws.home.launch_selected()
     ws.text.set_menu_view("code")
     ws.input_policy.sync()                  # the frame's look at the mode
