@@ -1214,9 +1214,10 @@ int main(int argc, char **argv) {
 }
 
 void moy_cart_frames_(void) {
-    if (__atomic_exchange_n(&g_framed, 1, __ATOMIC_ACQ_REL)) {
+    if (g_framed) {                     // one thread after the other: init() waits for its own
         return;
     }
+    g_framed = 1;
     while (moy_game_frame(&g_f, moy_menu != NULL ? heard : NULL)) {
         g_ms += g_f.ms;
         g_target = &g_screen;
