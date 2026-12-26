@@ -62,10 +62,13 @@ thing the store holds across them, so its rows are what take handles.
 
 The cart's undo journal (runtime/carts/moy_journal.py), by handle:
 
-  journal_append(h, file, data, grad=None, ops=None) -> seq | None
-  journal_undo(h, files=None) / journal_redo(h, files=None) -> file | None
+  journal_base(h, files, sounds=(), mark=False) -> step    before a save
+  journal_append(h, file, data, **step) -> seq | None      after each of its writes
+  journal_sound(h, file, pcm, **step) -> seq | None        a recording's write
+  journal_done(h)                  the save is whole
+  journal_undo(h, files=None) / journal_redo(h, files=None) -> dict | None
   journal_can_undo(h, files=None) / journal_can_redo(h, files=None) -> bool
-  journal_can_both(h, files=None) -> (undo, redo)   the two of one read
+  journal_can_both(h, files=None, at=None) -> (undo, redo)   the two of one read
   journal_compact(h)
   journal_list(h, file=None) -> [entry]    #136: a file's timeline, oldest first
   journal_snap(h, seq) -> text | None      one entry's snapshot
@@ -206,7 +209,12 @@ def entry(h):
 
 
 def load(h, lean=False, into=None):
-    c = moy_carts.load(path(h), lean, into)
+    """The cart whole, a save or an undo of it the power cut put right first
+    (moy_journal.journal_recover)."""
+    p = path(h)
+    if moy_journal.journal_recover(p) is not None:
+        moy_journal.journal_done(p)
+    c = moy_carts.load(p, lean, into)
     if c:
         c["h"] = h
     return c
@@ -348,9 +356,23 @@ def delete(h):
     moy_journal.journal_moved()         # its journal went with it, and `h` may come back
 
 
-def journal_append(h, file, data, grad=None, ops=None):
+def journal_base(h, files, sounds=(), mark=False):
     p = path(h)
-    return moy_journal.journal_append(p, file, data, grad=grad, ops=ops)
+    return moy_journal.journal_base(p, files, sounds, mark)
+
+
+def journal_done(h):
+    moy_journal.journal_done(path(h))
+
+
+def journal_append(h, file, data, **step):
+    p = path(h)
+    return moy_journal.journal_append(p, file, data, **step)
+
+
+def journal_sound(h, file, pcm, **step):
+    p = path(h)
+    return moy_journal.journal_sound(p, file, pcm, **step)
 
 
 def journal_undo(h, files=None):
@@ -373,9 +395,9 @@ def journal_can_redo(h, files=None):
     return moy_journal.journal_can_redo(p, files)
 
 
-def journal_can_both(h, files=None):
+def journal_can_both(h, files=None, at=None):
     p = path(h)
-    return moy_journal.journal_can_both(p, files)
+    return moy_journal.journal_can_both(p, files, at)
 
 
 def journal_gen():

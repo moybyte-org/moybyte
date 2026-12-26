@@ -135,11 +135,11 @@ def test_journal_grad_rider_flips_manifest_on_append_and_walk(tmp_path):
     moy_carts.journal_append(path, "main.py", "v2\n", grad=1)   # graduating, grad=1
     assert moy_carts.load(path)["graduated"] is True            # the append flipped it
     # undo: source back to v1 AND graduated back to false
-    assert moy_carts.journal_undo(path) == "main.py"
+    assert moy_carts.journal_undo(path)["files"] == ["main.py"]
     assert (Path(path) / "main.py").read_text() == "v1\n"
     assert moy_carts.load(path)["graduated"] is False
     # redo: source to v2 AND graduated back to true
-    assert moy_carts.journal_redo(path) == "main.py"
+    assert moy_carts.journal_redo(path)["files"] == ["main.py"]
     assert (Path(path) / "main.py").read_text() == "v2\n"
     assert moy_carts.load(path)["graduated"] is True
 
@@ -154,7 +154,7 @@ def test_journal_entry_without_grad_leaves_flag_untouched(tmp_path):
     moy_carts.set_graduated(cart, True)
     moy_carts.journal_append(path, "main.py", "a\n")            # no grad rider
     moy_carts.journal_append(path, "main.py", "b\n")            # no grad rider
-    assert moy_carts.journal_undo(path) == "main.py"
+    assert moy_carts.journal_undo(path)["files"] == ["main.py"]
     assert moy_carts.load(path)["graduated"] is True            # untouched
 
 

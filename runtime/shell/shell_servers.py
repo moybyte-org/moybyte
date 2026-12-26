@@ -243,8 +243,12 @@ class CartsServer(_Session):
         h = cart.get("h") if cart else None
         if not h:
             return (None, "NO CART")
-        return self._write(lambda: _catalogue().journal_append(h, main, src,
-                                                               grad=grad))
+        store = _catalogue()
+
+        def write():
+            store.journal_base(h, (main,))
+            return store.journal_append(h, main, src, grad=grad)
+        return self._write(write)
 
     def rescan(self, g):
         """Re-read the store and adopt it as the live cart list."""

@@ -735,6 +735,7 @@ class EditorApp:
             if ws.paint is None and ws.sheet is not None:
                 from editors_paint_map import PaintEditor
                 ws.paint = PaintEditor(ws.sheet)
+                ws.paint.put_flags = ws.run.project.put_flags
         elif view == "map":
             # Mirror the paint branch: build the MapEditor over the cart's TileMap
             # + sheet (both always exist after open()). Edits go into the Editor's
@@ -1243,7 +1244,7 @@ class EditorApp:
             # commit would write) and no field tweak is pending in the history.
             if proj is None or not proj.cart:
                 return False
-            return (not proj.config_owed
+            return (not proj.config_owed and not proj.meta_owed
                     and dict(proj.config) == dict(proj.cart.get("cfg") or {})
                     and _quiet(proj.config_hist))
         return False                 # unknown tab: commit as before
@@ -1258,7 +1259,7 @@ class EditorApp:
         proj = self.project
         if proj is None or not proj.cart:
             return False
-        if getattr(ws.editor, "dirty", False) or proj.flags_dirty:
+        if getattr(ws.editor, "dirty", False) or proj.flags_dirty or proj.meta_owed:
             return True
         if proj.config is not None and proj.config != (proj.cart.get("cfg") or {}):
             return True
@@ -1409,8 +1410,9 @@ class EditorApp:
         elif tab == "music":
             ws.saves.save_sounds()
         elif tab == "blocks":
-            ws.block_ui.save_blocks()
-            ws.block_ui.commit_workspace_scene()   # persist the side-by-side scene pane (#93/#85)
+            with self.project.step():
+                ws.block_ui.save_blocks()
+                ws.block_ui.commit_workspace_scene()   # the scene pane beside it (#93/#85)
         elif tab == "cards":
             ws.saves.save_config()
         return True

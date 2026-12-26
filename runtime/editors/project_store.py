@@ -101,6 +101,140 @@ class _PmemSaver:
             print("Moybyte pmem save failed:", _err_text(exc))
 
 
+class _Step:
+    """One save's undo entries, which a press takes back together
+    (moy_journal.py, THE STEPS): `ProjectStore.step` makes it. Journaling is
+    best effort: its failure prints, and never breaks the save it shadows. A
+    save that fails part way leaves its mark in the journal, and the next one
+    goes on with the same step."""
+
+    def __init__(self, project):
+        self.p = project
+        self.walk = self.note = None
+        self.failed = self.exact = False
+        self.depth = 0
+        self.seq = 0
+        self.marked = False
+        cart = self.cart = project.cart
+        ws = project.ws
+        ok = cart and ws.carts_store is not None and ws.can_manage and not project.read_only
+        self.h = cart.get("h") if ok else None
+        self.hist = None
+
+    def _call(self, fn, *args, **kw):
+        if not self.h:
+            return None
+        try:
+            return self.p.ws.with_sd(lambda: fn(self.h, *args, **kw))
+        except Exception as exc:  # noqa: BLE001 -- journaling can't be allowed to fail a save
+            print("Moybyte journal failed:", _err_text(exc))
+            return None
+
+    def __enter__(self):
+        self.depth += 1
+        return self
+
+    def __exit__(self, kind, exc, tb):
+        self.depth -= 1
+        if kind is not None:
+            self.failed = True
+        if self.depth == 0:
+            if self.failed:
+                self.failed = False
+                return False
+            if self.marked:
+                self._call(moy_catalogue.journal_done)
+            self.p._step = None
+            if self.seq:
+                # an UNDO step is there to take: the bar's icons ask again (#88)
+                self.p.ws.bar_layer.invalidate()
+        return False
+
+    def base(self, files, hist=None, sounds=()):
+        """Before `files` and the recordings `sounds` are written: what each
+        holds, once per cart opened (the journal follows every write since).
+        Answers the step the document stands at in `hist`, the tab's History,
+        to give `append` (`History.undone`)."""
+        p = self.p
+        if (hist is not None and p.ws.editor_app.junior
+                and hist is not p._blocks_history()):
+            hist.clear()        # Junior's edits are none of its own, but the rules
+        known = p._based
+        if known is None or known[0] != self.h:
+            known = p._based = (self.h, set())
+        mark = self.depth > 1 or self.marked or len(files) + len(sounds) > 1
+        opened = hist is not None and not hist.knows()
+        names = list(files) + list(sounds)
+        if mark or opened or any(n not in known[1] for n in names):
+            step = self._call(moy_catalogue.journal_base, files, sounds, mark)
+            if step is not None:
+                known[1].update(names)
+                self.marked = self.marked or mark
+                if opened:
+                    hist.opened(step)
+        self.hist = hist
+        at = hist.undone() if hist is not None else None
+        self.exact = at is not None and hist.exact()
+        return at
+
+    def _took(self, seq):
+        hist = self.hist
+        if seq and not self.seq:
+            self.seq = seq
+        if hist is not None:
+            hist.flush()
+            if self.seq:
+                hist.saved(self.seq)
+            else:
+                hist.stands()
+
+    def _kw(self, at):
+        return {"step": self.seq, "at": at, "files": self.walk, "note": self.note,
+                "exact": self.exact}
+
+    def append(self, file, data, at=None, grad=None):
+        self._took(self._call(moy_catalogue.journal_append, file, data, grad=grad,
+                              **self._kw(at)))
+
+    def sound(self, file, pcm, at=None):
+        """The recording `file` written or, with None, moved out of the cart:
+        by the journal, or by the store where the cart has none."""
+        store = self.p.ws.carts_store
+        if self.h:
+            try:
+                self._took(self.p.ws.with_sd(lambda: moy_catalogue.journal_sound(
+                    self.h, file, pcm, **self._kw(at))))
+                return
+            except Exception as exc:  # noqa: BLE001 -- the recording is the save
+                print("Moybyte journal failed:", _err_text(exc))
+        if pcm is not None:
+            self.p.ws.with_sd(lambda: store.save_clip(self.p.cart, file, pcm))
+
+
+class _Sounds:
+    """The recordings a save of the bank moves: those it holds, written before
+    sounds.json names them, and those it no longer names, after."""
+
+    def __init__(self, bank, was):
+        self.bank = bank
+        self.held = bank.clips()
+        now = bank.clip_files()
+        sfx = was.get("sfx") if isinstance(was, dict) else None
+        old = set(s.get("clip") for s in sfx or () if isinstance(s, dict))
+        self.new = [n for n in now if n in self.held and (n in bank.unsaved or n not in old)]
+        self.gone = [n for n in sorted(old - {None}) if n not in now]
+        self.names = self.new + self.gone
+
+    def write(self, st, at):
+        for n in self.new:
+            st.sound(n, self.held[n], at)
+        self.bank.unsaved.clear()
+
+    def retire(self, st, at):
+        for n in self.gone:
+            st.sound(n, None, at)
+
+
 def _has_clips(sounds):
     """Whether a cart's bank (sounds.json as the load parsed it) names a clip
     (SPEC.md 8.4), whose PCM the bank model carries."""
@@ -136,6 +270,10 @@ class ProjectStore:
     """The open cart's live data, its builders and its commit_* verbs (see the
     module docstring). `Project` subclasses it and adds the op histories."""
 
+    # the files of the Paint tab's document, and of the Cards tab's
+    PAINT_FILES = ("sprites.moygfx", "flags.moyflags")
+    CARDS_FILES = ("config.json", "manifest.json")
+
     def __init__(self, ws):
         self.ws = ws
         self.cart = None
@@ -149,6 +287,9 @@ class ProjectStore:
         self._world_later = False     # the three built at the first read of one
         self.flags_dirty = False      # a toggle not yet saved (with the sheet)
         self.config_owed = False      # the cart's config is not on its storage yet
+        self.meta_owed = False        # ...nor its title or author
+        self._step = None             # the undo step being written (`step`)
+        self._based = None            # (cart handle, the files its journal follows)
         self.save_failed = False      # a commit its storage refused (`HistoryRouter.idle_tick`)
         self.images = None            # {name: .moyimg text} for the open cart (#63);
                                       # make_api decodes each lazily via image(name)
@@ -534,42 +675,24 @@ class ProjectStore:
         left it in the folder (moy_carts.load), the folder's; None for none."""
         return cart_text(self.ws, self.cart, "sounds", _load_sounds)
 
-    # -- the undo journal (Stage 7 of docs/history/shell_ux_technical_plan_v1.md) -------
+    # -- the undo journal (moy_journal.py) --------------------------------------
     #
-    # A commit PERSISTS and JOURNALS: after each successful store write below, the
-    # exact bytes that landed on disk are appended to the cart's durable undo journal
-    # (moy_catalogue.journal_append, by the cart's handle). The journal store owns the O(1) raw append, the
-    # snapshot ceiling (no-op commits write nothing), and rotation; here we only feed
-    # it the (file, bytes) each commit produced, in the SAME between-frames SD-session
-    # discipline (ws.with_sd) as the save it shadows.
+    # A commit PERSISTS and JOURNALS: what its files held before it, then the store
+    # write, then the exact bytes that landed, all of one save one step (`_Step`),
+    # in the SAME between-frames SD-session discipline (ws.with_sd) as the save.
 
-    def _journal(self, file, new_bytes, grad=None, ops=None):
-        """Append a durable undo-journal entry for `file`. Best-effort: a journal
-        failure must NEVER break the save it shadows -- the edit is already on disk,
-        the kid just loses one undo step. The store's dedup drops a no-op commit, so
-        journaling an unchanged file costs nothing. `grad` (Stage 8) is the optional
-        0/1 graduation rider on a main.py commit (see _journal_code); `ops` (#111) is
-        the optional fine-grained op batch (from a paint/map History.flush()) embedded
-        additively so the bar UNDO can cross the stroke->commit boundary."""
-        ws = self.ws
-        store = ws.carts_store
-        if store is None or not self.cart or new_bytes is None:
-            return
-        h = self.cart.get("h")
-        if not h or not ws.can_manage or self.read_only:
-            return
-        try:
-            seq = ws.with_sd(lambda: moy_catalogue.journal_append(
-                h, file, new_bytes, grad=grad, ops=ops))
-        except Exception as exc:  # noqa: BLE001 -- journaling can't be allowed to fail a save
-            print("Moybyte journal append failed:", _err_text(exc))
-            return
-        if seq is not None:
-            # A real (non-dedup) commit just made an UNDO step available -- invalidate
-            # the bar so its UNDO/REDO icons re-check can_undo()/can_redo() and repaint
-            # their enabled state on the next frame (#88), even when the active tab
-            # hasn't changed (zone_gen wouldn't otherwise bump for a plain autosave).
-            ws.bar_layer.invalidate()
+    def step(self, walk=None, note=None):
+        """The commits inside `with project.step(...)` as one undo step.
+        `walk`: the files whose redo goes with it, beside those it writes;
+        `note`: a small JSON value the journal keeps with the step
+        (moy_journal.journal_undo). Inside another it is part of that one."""
+        s = self._step
+        if s is None or not s.depth and s.cart is not self.cart:
+            s = self._step = _Step(self)
+        if not s.depth:
+            s.walk = walk
+            s.note = note
+        return s
 
     def open_made_code(self):
         """What the Editor makes of a Blocks cart's main.py as it opens it,
@@ -608,9 +731,16 @@ class ProjectStore:
             if not self._make_again(cart, prog):
                 self._made_base = src
             return
-        self._journal_code_toward(
-            mainf, src, cart, lambda: False,
-            lambda: _blocks_mod.compile_blocks(prog))
+        try:
+            made = _blocks_mod.compile_blocks(prog)
+        except Exception as exc:  # noqa: BLE001 -- the code stands, with no way back
+            print("Moybyte graduation baseline failed:", _err_text(exc))
+            made = None
+        for text, grad in ((made, 0), (src, 1)):
+            if text is not None:
+                with self.step() as st:
+                    st.append(mainf, text, grad=grad)
+        cart["graduated"] = True
 
     def _made_for_world(self, cart, prog):
         """Whether main.py was made again: code from before the event world
@@ -642,81 +772,36 @@ class ProjectStore:
         with is no longer what they last made."""
         self._made_base = None
 
-    def _journal_code(self, src, ops=None, name=None):
-        """Journal a main.py code commit, DETECTING GRADUATION for a
-        block-authored cart (spec Section 8, the MakeCode model). Bound to the
-        code-commit path (so it rides Stage 7's idle-debounce, never a
-        keystroke), it is the ONE place a cart can graduate:
-
-          * code-only cart (no blocks.json) -> a plain journal; it has no
-            generating program, so it never 'graduates'.
-          * a block-authored cart -> _journal_code_toward (below) decides
-            sticky/round-trips/GRADUATE against the frozen blocks.json's own
-            regenerated source (source_roundtrips/compile_blocks)."""
+    def _code_grad(self, src, name, undone=False):
+        """The graduation rider of a commit of script `name` (spec Section 8,
+        the MakeCode model), None where the cart has no block program or the
+        script is another than the one its blocks make: 1 for a graduated
+        cart, a one-way door unless the code was `undone` past the edit that
+        graduated it, and for code that DIVERGED from what the blocks
+        make, which graduates it; 0 for code they still make, by today's
+        compiler or the one the cart opened with (open_made_code)."""
         cart = self.cart
-        prog = cart.get("blocks") if cart else None
-        # The journal entry names the cart's ACTUAL main file (#67: main.lua for a
-        # lua cart), so an undo restores into the file the runtime loads from.
-        mainf = cart.get("main", "main.py") if cart else "main.py"
-        if name is not None and name != mainf:
-            # One of the cart's OTHER scripts (SPEC.md 4): journaled under its
-            # own name and nothing else. Graduation is a claim about the file
-            # blocks.json GENERATES, and it generates main -- a
-            # `board.lua` that diverges from a block program it was never
-            # compiled from is not a kid outgrowing blocks.
-            self._journal(name, src, ops=ops)
-            return
-        if prog is not None:
-            # The block compiler (#29), imported by the block cart's commit:
-            # graduation recompiles its frozen blocks.json and compares, and
-            # compares with the code an older compiler made (open_made_code).
-            import blocks as _blocks_mod
-            base = self._made_base
-            self._journal_code_toward(
-                mainf, src, cart,
-                lambda: (_blocks_mod.source_roundtrips(prog, src)
-                         or (base is not None
-                             and _blocks_mod.normalize_for_roundtrip(base)
-                             == _blocks_mod.normalize_for_roundtrip(src))),
-                lambda: (base if base is not None
-                         else _blocks_mod.compile_blocks(prog)), ops=ops)
-            return
-        self._journal(mainf, src, ops=ops)                # code-only: never graduates
+        prog = cart.get("blocks")
+        if prog is None or name != cart.get("main", "main.py"):
+            return None
+        if cart.get("graduated") and not undone:
+            return 1
+        import blocks as _blocks_mod
+        base = self._made_base
+        # an unreadable program reads as still round-tripping: no kid
+        # graduates over a hiccup
+        return int(not (_blocks_mod.source_roundtrips(prog, src)
+                        or (base is not None
+                            and _blocks_mod.normalize_for_roundtrip(base)
+                            == _blocks_mod.normalize_for_roundtrip(src))))
 
-    def _journal_code_toward(self, mainf, src, cart, roundtrips, baseline_fn, ops=None):
-        """The graduation body:
-
-          * already-graduated cart -> sticky: journal with grad=1 (a one-way
-            door; every later code commit stays graduated).
-          * still round-trips (`roundtrips()` True) -> journal grad=0; stays
-            editable from its origin (the Blocks tab).
-          * DIVERGED past the origin's vocabulary -> GRADUATE: journal a grad=0
-            BASELINE (`baseline_fn()`'s regenerated source, the pre-graduation
-            round-tripping state) so an undo restores it, THEN the diverged src
-            as grad=1 (which flips the manifest flag on the same durable step).
-            Undoing past the graduating commit lands on the grad=0 baseline ->
-            source AND graduated:false both restored (the §8 back-door).
-
-        Conservative by construction: a `roundtrips` that treats an unreadable
-        origin as still round-tripping (as blocks.source_roundtrips does for a
-        corrupt tree) never graduates a kid over a transient hiccup."""
-        # The fine-grained op batch (#111 phase 4) always rides the commit that
-        # represents the NEW state (the current/diverged src), never the baseline
-        # restore-point -- so undoing INTO this commit walks the same net text edit.
-        if bool(cart.get("graduated")):
-            self._journal(mainf, src, grad=1, ops=ops)    # sticky one-way door
-            return
-        if roundtrips():
-            self._journal(mainf, src, grad=0, ops=ops)    # still origin-regenerable
-            return
-        # DIVERGED -> GRADUATE. Baseline first (restore point), then the diverged src.
-        try:
-            baseline = baseline_fn()
-            self._journal(mainf, baseline, grad=0)        # no-op if already the current state
-        except Exception as exc:  # noqa: BLE001 -- shouldn't raise (it just compiled), be safe
-            print("Moybyte graduation baseline failed:", _err_text(exc))
-        self._journal(mainf, src, grad=1, ops=ops)        # flips manifest graduated -> True
-        cart["graduated"] = True                          # sync the open workspace in RAM
+    def code_walk(self, name):
+        """The files an undo of script `name` goes over: a block cart's main
+        code and the program that makes it go together."""
+        cart = self.cart or {}
+        if cart.get("blocks") is not None and name == cart.get("main", "main.py"):
+            return ("blocks.json", name)
+        return (name,)
 
     # -- persistence verbs ----------------------------------------------------
     #
@@ -727,70 +812,59 @@ class ProjectStore:
     # they touch stay on Workstation, reached via the ws back-reference.
 
     def commit_config(self):
-        # Persist edits to the SD cartridge (embedded fallback carts have no path).
-        ws = self.ws
-        if self.cart and self.cart.get("path") and not self.read_only:
-            self.cart["cfg"] = dict(self.config)   # in-RAM sync (always)
-            if not ws.can_manage:
-                return                             # writes deferred on device
-            try:
-                ws.with_sd(lambda: ws.carts_store.save_config(self.cart))
-            except Exception as exc:  # noqa: BLE001
-                txt = _err_text(exc)
-                self.save_failed = self.config_owed = True
-                ws.cart_error = "Can't save the settings: " + txt
-                print("Moybyte save failed:", txt)
-                return
-            self.config_owed = False
-            # #111: drain the CONFIG History's op batch into the journal line
-            # (fine-grained cross-boundary undo), then re-baseline (clear) -- the
-            # same clean-boundary contract commit_sprites documents (in-RAM undo
-            # covers edits SINCE the last commit, the journal covers commit-to-
-            # commit, so the two never double-count a field tweak).
-            # (No History yet: no field was edited since the workspace opened.)
-            h = self._config_hist
-            ops = None if h is None else h.flush()
-            self._journal("config.json", json.dumps(self.cart["cfg"]), ops=ops)
-            if h is not None:
-                h.clear()
-
-    def commit_manifest(self, title=None, author=None):
-        """Persist edited manifest metadata (title/author, #94's "CART INFO"
-        editor) through the store. Mirrors commit_config's shape (sync the
-        in-RAM cart dict always, defer the write when the device can't manage
-        SD) but skips the undo journal: title/author are a small immediate-
-        commit modal (explicit OK), not typing-idle-debounced asset content, and
-        manifest.json already carries the graduation flag's own one-way-door
-        journal riders (moy_carts._journal_code) -- folding plain metadata edits
-        into that general file journal would blur the two. A blank/whitespace-
-        only title is rejected here (never reaches the store), so a cart can
-        never lose its name; author has no such requirement (blank = unset).
-        Returns True on success (incl. a deferred-on-device no-write), False
-        only on an actual store-write failure."""
+        """The Cards tab's document: config.json, and the manifest's title and
+        author where one changed. True where it is written, or was put off
+        (a board that cannot manage its card)."""
         ws = self.ws
         cart = self.cart
         if not (cart and cart.get("path")) or self.read_only:
             return False
-        t = title.strip() if isinstance(title, str) else None
-        if t == "":
-            t = None                      # reject a blank title, keep the old one
-        a = author.strip() if isinstance(author, str) else None
-        if t is None and a is None:
-            return False
-        if t is not None:
-            cart["title"] = t             # in-RAM sync (always)
-            ws.carts.titled += 1
-        if a is not None:
-            cart["author"] = a
+        cart["cfg"] = dict(self.config)        # in-RAM sync (always)
         if not ws.can_manage:
-            return True                   # write deferred on device (cfg pattern)
-        try:
-            ws.with_sd(lambda: ws.carts_store.save_manifest_meta(
-                cart["path"], title=t, author=a))
-        except Exception as exc:  # noqa: BLE001
-            print("Moybyte save manifest failed:", _err_text(exc))
+            return True                        # writes deferred on device
+        meta = self.meta_owed
+        rows = [("config.json", json.dumps(cart["cfg"]))]
+        if meta:
+            rows.append(("manifest.json", ""))
+
+        def save():
+            ws.carts_store.save_config(cart)
+            if meta:
+                ws.carts_store.save_manifest_meta(
+                    cart["path"], title=cart.get("title"), author=cart.get("author"))
+        self.config_owed = True
+        if not self._commit_asset("the settings", rows, save, self._config_hist,
+                                  walk=self.CARDS_FILES):
             return False
+        self.config_owed = self.meta_owed = False
         return True
+
+    def set_meta(self, fields):
+        """The manifest's title or author, or both, in RAM, owed to its file."""
+        self.cart.update(fields)
+        self.meta_owed = True
+        self.ws.carts.titled += 1
+
+    def commit_manifest(self, title=None, author=None):
+        """Edited title and author (#94's "CART INFO" editor): one undo step
+        of the Cards tab, written at once. A blank title is refused here, so a
+        cart can never lose its name; a blank author is none. False on a
+        failed write."""
+        cart = self.cart
+        if not (cart and cart.get("path")) or self.read_only:
+            return False
+        was, now = {}, {}
+        for field, v in (("title", title), ("author", author)):
+            v = v.strip() if isinstance(v, str) else None
+            old = cart.get(field) or ""
+            if v is None or v == old or (field == "title" and not v):
+                continue
+            was[field], now[field] = old, v
+        if now:
+            self.set_meta(now)
+            self.record_meta(was, now)
+            return self.commit_config()
+        return bool((title or "").strip()) or author is not None
 
     def commit_code(self, src, quiet=False, force=False, name=None):
         """Persist validated source through the store -- the store-write half of the
@@ -827,44 +901,36 @@ class ProjectStore:
         # print-only-if-slow discipline as the PMEM line above, so a normal commit
         # (~100ms total, measured on host) stays silent.
         _t0 = _ticks_ms()
-        _t_write = _t_burst = _t_ops = 0
+        _t_write = 0
+        file = name or self.cart.get("main", "main.py")
         try:
-            # moy_carts.save_code always returns a (status, message) 2-tuple.
-            status, smsg = ws.with_sd(
-                lambda: ws.carts_store.save_code(self.cart, src, force, name))
-            _t_write = _ticks_diff(_ticks_ms(), _t0)
-            if status == ws.carts_store.SAVE_BAD_SYNTAX:
-                ws.cart_error = "Can't save: " + str(smsg)
-                return False
+            # the live burst is one op, the document's place its commit's step
+            ws.history.close_code_burst()
+            with self.step(self.code_walk(file)) as st:
+                at = st.base((file,), ws.history.code_op_history())
+                _t_base = _ticks_diff(_ticks_ms(), _t0)
+                # moy_carts.save_code always returns a (status, message) 2-tuple.
+                status, smsg = ws.with_sd(
+                    lambda: ws.carts_store.save_code(self.cart, src, force, name))
+                _t_write = _ticks_diff(_ticks_ms(), _t0) - _t_base
+                if status == ws.carts_store.SAVE_BAD_SYNTAX:
+                    ws.cart_error = "Can't save: " + str(smsg)
+                    return False
+                grad = self._code_grad(src, file, at is not None)
+                st.append(file, src, at, grad=grad)
+                if grad is not None:
+                    self.cart["graduated"] = bool(grad)
             parsed = status == ws.carts_store.SAVE_OK
             if ws.editor is not None:
                 ws.editor.dirty = False
             # Save is invisible (spec Section 7 / #111): no "SAVED" happy path.
             # A KEPT write leaves the syntax badge the code surface just wrote
             # standing: the line is safe on disk AND it still does not parse.
-            # #111 phase 4: close any live typing burst, drain the code History's op
-            # batch into this commit's journal line (mirrors commit_sprites/map), then
-            # re-baseline (clear) -- the CLEAN boundary: in-RAM undo covers edits SINCE
-            # this commit, the journal covers commit-to-commit. Snapshots stay the
-            # source of truth for graduation, so the additive ops never disturb it (the
-            # journal WALK reloads snapshots + a fresh empty History; the ops ride along
-            # for parity/future replay). flush() only after the store write succeeded.
-            ws.history.close_code_burst()
-            hist = ws.history.code_op_history()
-            _t_burst = _ticks_diff(_ticks_ms(), _t0) - _t_write
-            ops = hist.flush() if hist is not None else None
-            _t_ops = _ticks_diff(_ticks_ms(), _t0) - _t_write - _t_burst
-            self._journal_code(src, ops=ops, name=name)  # durable undo (Stage 7) + graduation (Stage 8)
-            if hist is not None:
-                hist.clear()                  # re-baseline (subsumes mark_keyframe)
             _total = _ticks_diff(_ticks_ms(), _t0)
             if ws.perf_capture and _total > COMMIT_LOG_MS:
-                # journal = the remainder: _journal_code's graduation decision + the
-                # journal_append SD session (which the device SD_TRACE brackets too,
-                # so a big journal= with a small SD bracket is the compare/snapshot).
-                print("COMMIT code=%dms write=%d burst=%d ops=%d journal=%d n=%d"
-                      % (_total, _t_write, _t_burst, _t_ops,
-                         _total - _t_write - _t_burst - _t_ops, len(src)))
+                # journal = the remainder: the graduation decision and the entry
+                print("COMMIT code=%dms base=%d write=%d journal=%d n=%d"
+                      % (_total, _t_base, _t_write, _total - _t_write - _t_base, len(src)))
             if not quiet:
                 ws.ach.award("first_code")    # Code Wizard: a manual commit only
             # A successful save means the source now compiles and persisted: clear
@@ -891,30 +957,33 @@ class ProjectStore:
             print("Moybyte save code failed:", txt)
             return False
 
-    def _commit_asset(self, what, rel, payload, save, hist, clean=None, award=None):
-        """ONE body for the asset commits (sprites / map / scene / sounds):
-        the store write under the SD wrapper, the editor marked clean, then
-        the durable undo line -- this
-        snapshot IS a keyframe, so the tab's in-RAM op History is drained
-        into the journal entry and re-baselined (#111): in-RAM undo covers
-        edits SINCE the last commit, the journal covers commit-to-commit, and
-        the two never double-count a stroke. flush() runs only after the store
-        write succeeded, so a failed save cannot swallow the batch. A failed
-        save must be VISIBLE on device (no serial in the run loop), hence
-        cart_error, _err_text-guarded so a weird exception's __str__
+    def _commit_asset(self, what, rows, save, hist, clean=None, award=None, walk=None,
+                      sounds=None):
+        """ONE body for the asset commits: what the files held, the store write
+        under the SD wrapper, the editor marked clean, then the undo entries,
+        one step. `rows` are (file, what it becomes; None for removed);
+        `hist` the tab's in-RAM op History, whose place is the step's and
+        whose undos the save follows (moy_journal.py, `at`); `sounds` the
+        recordings (`_Sounds`), which the journal writes and moves itself. A
+        failed save must be VISIBLE on device (no serial in the run loop),
+        hence cart_error, _err_text-guarded so a weird exception's __str__
         cannot itself escape. Returns True on a persisted commit."""
         ws = self.ws
         if self.read_only:
             return False
         try:
-            ws.with_sd(save)
+            with self.step(walk) as st:
+                files = [f for f, _ in rows]
+                at = st.base(files, hist, sounds.names if sounds is not None else ())
+                if sounds is not None:
+                    sounds.write(st, at)
+                ws.with_sd(save)
+                for f, data in rows:
+                    st.append(f, data, at)
+                if sounds is not None:
+                    sounds.retire(st, at)
             if clean is not None:
                 clean.dirty = False
-            ops = hist.flush() if hist is not None else None
-            if rel is not None:
-                self._journal(rel, payload, ops=ops)
-            if hist is not None:
-                hist.clear()
             if award:
                 ws.ach.award(award)
             return True
@@ -926,31 +995,45 @@ class ProjectStore:
             return False
 
     def commit_sprites(self):
+        """The Paint tab's document: the sheet, and the sprites' flags where
+        one was toggled (they are the sprites' own data)."""
         ws = self.ws
-        if not (self.sheet and self.cart and self.cart.get("path") and ws.can_manage):
+        cart = self.cart
+        if not (self.sheet and cart and cart.get("path") and ws.can_manage):
             return
         hexs = self.sheet.to_hex()
-        # Paint commits only on tab-leave/exit, never mid-session, so the
-        # History re-baseline never costs a kid an in-progress stroke's undo.
-        self._commit_asset("sprites", "sprites.moygfx", hexs,
-                           lambda: ws.carts_store.save_sprites(self.cart, hexs),
-                           self._paint_history(), clean=self.sheet,
-                           award="first_paint")       # Little Artist
-        if self.flags_dirty and self.flags is not None:
-            # A sprite's flags (the Sprite pane's toggles) ride the sheet's
-            # commit: they are the sprites' own data.
-            self.flags_dirty = not self.commit_flags()
+        rows = [("sprites.moygfx", hexs)]
+        flags = self.flags if self.flags_dirty else None
+        if flags is not None:
+            rows.append(("flags.moyflags", ws.carts_store.flags_to_hex(flags)))
+
+        def save():
+            ws.carts_store.save_sprites(cart, hexs)
+            if flags is not None:
+                ws.carts_store.save_flags(cart, flags)
+        if self._commit_asset("sprites", rows, save, self._paint_history(),
+                              clean=self.sheet, award="first_paint",    # Little Artist
+                              walk=self.PAINT_FILES):
+            self.flags_dirty = False
+
+    def put_flags(self, n, value):
+        """Sprite `n`'s flags in RAM, owed to the sheet's commit."""
+        self.flags[n] = value
+        self.flags_dirty = True
+        if self.sheet is not None:
+            self.sheet.dirty = True
 
     def commit_flags(self):
-        """Persist the tile flags (SPEC.md 3.5) to the cart's flags file:
-        the sheet's commit, and Editor Junior's solid toggles at once."""
+        """Persist the tile flags (SPEC.md 3.5) to the cart's flags file
+        (Editor Junior's solid toggles)."""
         ws = self.ws
         cart = self.cart
         flags = self.flags
         if self.read_only or flags is None or not (cart and cart.get("path")):
             return True
-        return self._commit_asset("sprites' flags", None, None,
-                                  lambda: ws.carts_store.save_flags(cart, flags), None)
+        return self._commit_asset(
+            "sprites' flags", [("flags.moyflags", ws.carts_store.flags_to_hex(flags))],
+            lambda: ws.carts_store.save_flags(cart, flags), None)
 
     def commit_map(self):
         """Persist the cart's tilemap to map.moymap (#32). The running cart
@@ -960,10 +1043,20 @@ class ProjectStore:
         if not (self.tilemap and self.cart and self.cart.get("path") and ws.can_manage):
             return
         hexs = self.tilemap.to_hex()
-        self._commit_asset("map", "map.moymap", hexs,
+        self._commit_asset("map", [("map.moymap", hexs)],
                            lambda: ws.carts_store.save_map(self.cart, hexs),
                            self._map_history(), clean=self.tilemap,
                            award="first_map")         # Map Maker
+
+    def _scene_rows(self, name, text, hist=None):
+        """Scene `name` becoming `text`, with the manifest's list of scenes
+        where that changes (moy_journal.h, "scenes")."""
+        store = self.ws.carts_store
+        rows = [(store.SCENES_DIR + "/" + name + store.SCENE_EXT, text)]
+        if ((text is None) == (name in (self.cart.get("scene_names") or ()))
+                or (hist is not None and hist.walked)):
+            rows.append((store.SCENES_DIR, ""))
+        return rows
 
     def commit_scene(self, name, text):
         """Persist one scene to scenes/<name>.moyscene (#85). `text` is the
@@ -974,18 +1067,26 @@ class ProjectStore:
         ws = self.ws
         if not (self.cart and self.cart.get("path") and ws.can_manage):
             return False
-        rel = ws.carts_store.SCENES_DIR + "/" + name + ws.carts_store.SCENE_EXT
-        return self._commit_asset(
-            "scene", rel, text,
-            lambda: ws.carts_store.save_scene(self.cart, name, text),
-            self._scene_history())
+        hist = self._scene_history()
+        walked = hist is not None and hist.walked
+        if not self._commit_asset(
+                "scene", self._scene_rows(name, text, hist),
+                lambda: ws.carts_store.save_scene(self.cart, name, text), hist):
+            return False
+        if walked:                      # the undo may have taken the scene off the list
+            self.cart["scene_names"] = ws.with_sd(
+                lambda: ws.carts_store.manifest_scenes(self.cart["path"]))
+        return True
 
     def drop_scene(self, name):
         """Scene `name` gone from the cart's folder (a level Junior took
-        away); its Undo is a `commit_scene`."""
+        away). Returns True on a persisted commit."""
         ws = self.ws
-        if self.cart and self.cart.get("path") and ws.can_manage and not self.read_only:
-            ws.with_sd(lambda: ws.carts_store.drop_scene(self.cart, name))
+        if not (self.cart and self.cart.get("path") and ws.can_manage):
+            return False
+        return self._commit_asset(
+            "scene", self._scene_rows(name, None),
+            lambda: ws.carts_store.drop_scene(self.cart, name), None)
 
     def commit_image(self, name, text):
         """Persist one paint image to images/<name>.moyimg, the run's
@@ -996,8 +1097,23 @@ class ProjectStore:
             return False
         store = ws.carts_store
         return self._commit_asset(
-            "picture", store.IMAGES_DIR + "/" + name + store.IMAGE_EXT, text,
+            "picture", [(store.IMAGES_DIR + "/" + name + store.IMAGE_EXT, text)],
             lambda: store.save_image(self.cart, name, text), None)
+
+    def commit_blocks(self, program):
+        """Persist a block program and the code it makes, one step of both
+        (moy_carts.save_blocks): (its status, its message)."""
+        ws = self.ws
+        cart = self.cart
+        walk = self.code_walk(cart.get("main", "main.py"))
+        with self.step(walk) as st:
+            at = st.base(walk, self._blocks_history())
+            status, msg = ws.with_sd(lambda: ws.carts_store.save_blocks(cart, program))
+            if status == ws.carts_store.SAVE_OK:
+                st.append("blocks.json", json.dumps(cart["blocks"]), at)
+                st.append(walk[-1], cart["src"], at, grad=0)
+                self.blocks_saved()
+        return status, msg
 
     def commit_sounds(self, me=None):
         """Persist the cart's AudioBank to sounds.json (#50). The MusicEditor
@@ -1011,11 +1127,7 @@ class ProjectStore:
             return
         bank = me.bank
         bank_dict = bank.to_dict()
-        held = bank.clips()
-        clips = dict((n, held[n]) for n in bank.unsaved if n in held)
-
-        def save():
-            ws.carts_store.save_sounds(self.cart, bank_dict, clips)
-            bank.unsaved.clear()
-        self._commit_asset("sounds", "sounds.json", json.dumps(bank_dict),
-                           save, hist, clean=me)
+        sounds = _Sounds(bank, self.sounds_data())
+        self._commit_asset("sounds", [("sounds.json", json.dumps(bank_dict))],
+                           lambda: ws.carts_store.save_sounds(self.cart, bank_dict),
+                           hist, clean=me, sounds=sounds)

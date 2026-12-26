@@ -847,10 +847,14 @@ say("journal", J("append", one, "main.py", SRC2), J("append", one, "main.py", SR
     J("can_undo", one), J("can_redo", one))
 moy_carts.save_code(w, SRC3)
 say("journal", J("append", one, "main.py", SRC3), J("can_undo", one), J("can_redo", one))
-say("undo", J("undo", one), cat.load(one)["src"] == SRC2, J("can_undo", one),
+def moved(got):
+    return " ".join(got["files"]) if isinstance(got, dict) else got
+
+
+say("undo", moved(J("undo", one)), cat.load(one)["src"] == SRC2, J("can_undo", one),
     J("can_redo", one))
 say("undo floor", J("undo", one))
-say("redo", J("redo", one), cat.load(one)["src"] == SRC3, J("can_redo", one))
+say("redo", moved(J("redo", one)), cat.load(one)["src"] == SRC3, J("can_redo", one))
 say("redo ceiling", J("redo", one))
 say("journal stale", J("append", d["h"], "main.py", SRC), J("undo", d["h"]),
     J("redo", d["h"]), J("can_undo", d["h"]), J("can_redo", d["h"]), J("compact", d["h"]))
@@ -2588,7 +2592,7 @@ carts ready True True True a_b_c
 carts session [True,None] None
 create True None
 carts 1 True
-journal [1,None] [None,'NO CART']
+journal [2,None] [None,'NO CART']
 cart image {} None [None,None] [2,2,b4]
 nav False True
 open_app True False handbook

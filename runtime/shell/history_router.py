@@ -24,26 +24,28 @@ it told to have its own design pass first.
      a config field. Each Editor tab keeps its own stack; `Project._HISTORY_TABS`
      is the registry that maps the active `menu_view` to it, so a stale editor
      from a tab the kid left is never consulted.
-  2. The DURABLE journal (`moy_carts` / `moy_journal`): whole commits, full-file
-     snapshots on disk, walked one commit at a time.
+  2. The DURABLE journal (`moy_journal`): what every save made of its files,
+     walked one save at a time.
 
 `undo()` seals whatever edit is still open, unwinds (1) while it has anything,
-and falls through to (2). The boundary is CLEAN and deliberately so: a journal
-walk reloads the cart and hands every tab a FRESH, EMPTY History, so continued
-presses keep walking commits until new fine-grained edits are made. Seeding a
-History from the journal's op batches stays DEFERRED -- the ops ride along in
-the commit lines for exactly that future, and nothing here reads them back.
+and falls through to (2). A save leaves (1) as it is and marks the place the
+document stood at (`History.saved`), so an undo past it still goes edit by edit,
+and Redo with it. Where (1) ends, what the editor holds is saved first
+(`_journal_walk`): the History says which step it was undone to
+(`History.undone`), the journal's position goes there instead of taking a new
+entry, and the walk goes on from the state before the oldest edit in RAM, none
+of them twice. The walk reloads the cart and hands every tab a fresh History.
 
 ## The walk is SCOPED to the active tab's files
 
 `active_tab_files()` is the #111 owner decision: the journal walk sees only the
 file(s) the tab in front of the kid owns, so an undo on Sprites never reverts
 the Code tab's newest commit and REDO only lights up where something is
-actually ahead. The Blocks tab walks a PAIR (`blocks.json` + the cart's main
-file) because block saves write their JSON straight to disk while the generated
-source is what gets journaled -- walking one without the other would desync
-them, and it is also how a graduated cart's read-only Blocks tab reaches the
-graduating commit whose rider un-graduates it.
+actually ahead. A step is taken whole, with every file its save wrote. The
+Blocks tab walks a PAIR, `blocks.json` and the main file it makes, and so does
+the Code tab of a cart with blocks: they go together, which is also how a
+graduated cart's read-only Blocks tab reaches the graduating commit whose rider
+un-graduates it.
 
 ## The Desk Lab apps and a cart's editor handle are NOT routed here
 
@@ -95,6 +97,10 @@ from ticks import _ticks_ms, _ticks_diff
 # window in `idle_tick`. Code/blocks/config are typed or tapped a field at a time,
 # so a short gap there really is the end of an edit.
 DRAW_TABS = ("paint", "map", "scene", "music")
+# The code tab's undo steps in RAM, and the characters they may hold: older
+# ones are the journal's.
+CODE_UNDO_MAX = 64
+CODE_UNDO_CHARS = 32768
 RETRY_MAX_MS = 60000                # the longest wait between two tries of a refused commit
 
 
@@ -117,7 +123,8 @@ class HistoryRouter:
         # (fresh cart / reopen) starts a fresh, empty History.
         self._code_hist = None
         self._burst_ed = None               # the editor the open code burst began on
-        self._jb = [None, None, -1, None]   # _journal_both's: cart, files, journal_gen, answer
+        self._jb = [None, None, -1, None, None]     # _journal_both's: cart, files, journal_gen,
+                                                    # step, answer
         # The idle-typing debounce (Stage 7 of
         # docs/history/shell_ux_technical_plan_v1.md). `edit_ms` is the ticks of
         # the last keystroke in the code editor (None = no pending edit) and is
@@ -192,7 +199,8 @@ class HistoryRouter:
             return None
         h = self._code_hist
         if h is None or h.doc is not ed:
-            self._code_hist = History(ed, TextEditCodec())
+            self._code_hist = History(ed, TextEditCodec(), max_undo=CODE_UNDO_MAX,
+                                      max_cost=CODE_UNDO_CHARS)
         return self._code_hist
 
     def code_burst_open(self):
@@ -361,20 +369,14 @@ class HistoryRouter:
         doc = self._theme()
         if doc is not None:
             return doc.can(self, False)
-        hist = self.active_history()
-        if hist is not None and (hist.can_undo() or self._active_local_pending()):
-            return True
-        return self._journal_both()[0]
+        return self.can_both()[0]
 
     def can_redo(self):
         """Read-only counterpart to can_undo() for redo()."""
         doc = self._theme()
         if doc is not None:
             return doc.can(self, True)
-        hist = self.active_history()
-        if hist is not None and hist.can_redo():
-            return True
-        return self._journal_both()[1]
+        return self.can_both()[1]
 
     def can_both(self):
         """(can_undo(), can_redo()) with the journal read once at most: what
@@ -387,7 +389,7 @@ class HistoryRouter:
         r = hist is not None and hist.can_redo()
         if u and r:
             return (True, True)
-        ju, jr = self._journal_both()
+        ju, jr = self._journal_both(hist)
         return (u or ju, r or jr)
 
     # -- the durable journal walk --------------------------------------------
@@ -410,17 +412,17 @@ class HistoryRouter:
             # (SPEC.md 4, #89). Scoping to the OPEN file is the same rule the
             # rest of this table follows -- an undo on p8.lua must not revert
             # the newest commit to main.lua any more than the Map tab's should.
-            return (ws.text.code_file_name(),)
+            return ws.run.project.code_walk(ws.text.code_file_name())
         if v == "blocks":
-            # blocks.json is not itself journaled today (block saves write it straight to
-            # disk); main.py IS -- so the pair is walked together and can't desync, and a
-            # GRADUATED cart's read-only Blocks tab reaches the main.py graduating commit
-            # (its grad rider un-graduates on the same press).
+            # The program and the code it makes go together, so they can't
+            # differ, and a GRADUATED cart's read-only Blocks tab reaches the
+            # main.py graduating commit (its grad rider un-graduates on the
+            # same press).
             return ("blocks.json", mainf)
         if v == "cards":
-            return ("config.json",)
+            return ws.run.project.CARDS_FILES
         if v == "paint":
-            return ("sprites.moygfx",)
+            return ws.run.project.PAINT_FILES
         if v == "map":
             return ("map.moymap",)
         if v == "music":
@@ -435,11 +437,14 @@ class HistoryRouter:
             return None
         return None
 
-    def _journal_both(self):
-        """Is there a commit behind (or ahead of) the cursor for this tab's
-        files, (undo, redo) of one read, kept while the cart, its files and the
-        journals hold. The shared `StoreHandle` is the guard: no store, no root
-        or no writes means there is no journal to walk, and a read-only project
+    def _journal_both(self, hist=None):
+        """Is there a step behind (or ahead of) where this tab's files stand,
+        (undo, redo) of one read, kept while the cart, its files, the step and
+        the journals hold. A document undone in RAM and not saved yet stands
+        at the step of its History's place (`History.undone`), or past it with
+        that step behind it; one with edits not saved has nothing ahead. The
+        shared `StoreHandle` is the guard: no store, no root or no writes means
+        there is no journal to walk, and a read-only project
         (`ProjectStore.read_only`) walks none."""
         ws = self.ws
         if not self.store.writable() or not ws.cart or ws.run.project.read_only:
@@ -448,19 +453,24 @@ class HistoryRouter:
         if not h:
             return (False, False)
         files = self.active_tab_files()
+        at = hist.undone() if hist is not None else None
         # the answer while the cart, its files and the journals hold: the bar
         # asks it at every pass of its row, and each read parses the journal
         jb = self._jb
         g = moy_catalogue.journal_gen()
-        if jb[0] == h and jb[1] == files and jb[2] == g:
-            return jb[3]
-        try:
-            got = self.store.call(lambda: moy_catalogue.journal_can_both(h, files))
-        except Exception as exc:  # noqa: BLE001 -- a check failure must never crash the shell
-            print("Moybyte journal check failed:", _err_text(exc))
-            return (False, False)
-        jb[0], jb[1], jb[2], jb[3] = h, files, g, got
-        return got
+        if not (jb[0] == h and jb[1] == files and jb[2] == g and jb[3] == at):
+            try:
+                got = self.store.call(lambda: moy_catalogue.journal_can_both(h, files, at))
+            except Exception as exc:  # noqa: BLE001 -- a check failure must never crash the shell
+                print("Moybyte journal check failed:", _err_text(exc))
+                return (False, False)
+            jb[0], jb[1], jb[2], jb[3], jb[4] = h, files, g, at, got
+        u, r = jb[4]
+        if at is not None and hist.between():
+            u = True
+        if hist is not None and hist.edited():
+            r = False
+        return (u, r)
 
     def _journal_walk(self, redo):
         ws = self.ws
@@ -469,16 +479,26 @@ class HistoryRouter:
         h = ws.cart.get("h")
         if not h:
             return False
+        # what the editor holds is saved first, over the step it was undone to:
+        # the journal stands where the document does
+        app = ws.built("editor_app")
+        if app is not None and app.project is ws.run.project:
+            app.save_current()
         fn = moy_catalogue.journal_redo if redo else moy_catalogue.journal_undo
         files = self.active_tab_files()
         try:
-            changed = self.store.call(lambda: fn(h, files))
+            moved = self.store.call(lambda: fn(h, files))
+            if moved is not None and moved["marked"]:
+                self.store.call(lambda: moy_catalogue.journal_done(h))
         except Exception as exc:  # noqa: BLE001 -- a walk failure must never crash the shell
             print("Moybyte journal walk failed:", _err_text(exc))
             return False
-        if not changed:
+        if moved is None:
             return False           # at a floor/ceiling -- nothing to restore
         self.reload_files()
+        if moved["gone"]:
+            ws.notices.notice("The recording is gone",
+                              "Newer ones took its room.", "warn")
         ws.mark_dirty()
         # The walk just moved the journal cursor, flipping can_undo()/can_redo() --
         # invalidate so the bar's UNDO/REDO icons re-check + repaint their dimmed
@@ -518,6 +538,7 @@ class HistoryRouter:
             return
         self._follow_blocks(fresh)
         ws.cart = fresh
+        ws.carts.renamed(fresh)
         ws.run.project.config = dict(fresh.get("cfg", {}))
         ws.run.project.reset_config_history()  # #111 phase 4: fresh baseline post-walk
         ws.sheet = ws.build_sheet()

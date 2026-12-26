@@ -674,6 +674,8 @@ def rnd(n):
 files = ["main.py", "sprites.moygfx", "scenes/a.moyscene"]
 os.mkdir(cart + "/scenes")
 texts = ["x = %d\n" % i for i in range(9)] + ["café \U0001f600\n", ""]
+def moved(got):
+    return None if got is None else sorted(got.items())
 for step in range(@STEPS@):
     op = rnd(12)
     f = files[rnd(3)]
@@ -682,12 +684,11 @@ for step in range(@STEPS@):
         t = texts[rnd(len(texts))] * (1 + rnd(400 if rnd(8) == 0 else 3))
         moy_carts._write_atomic(cart + "/" + f, t)
         grad = [None, 0, 1][rnd(3)] if f == "main.py" else None
-        ops = [None, [], [["ins", rnd(9), "qé"], {"op": [1, 2.5]}]][rnd(3)]
-        print("append", f, moy_journal.journal_append(cart, f, t, grad=grad, ops=ops))
+        print("append", f, moy_journal.journal_append(cart, f, t, grad=grad))
     elif op < 7:
-        print("undo", moy_journal.journal_undo(cart, scope))
+        print("undo", moved(moy_journal.journal_undo(cart, scope)))
     elif op < 9:
-        print("redo", moy_journal.journal_redo(cart, scope))
+        print("redo", moved(moy_journal.journal_redo(cart, scope)))
     elif op == 9:
         print("can", moy_journal.journal_can_undo(cart, scope),
               moy_journal.journal_can_redo(cart, scope),

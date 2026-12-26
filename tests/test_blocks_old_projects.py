@@ -149,7 +149,8 @@ def test_the_manifest_follows_the_code_over_blocks_saves_undo_and_redo(tmp_path)
     assert is_world()
     restyle("# mine again\n")
     assert is_world()
-    assert ws.history.undo() is True and not is_world()
+    assert ws.history.undo() is True and is_world()         # the remark
+    assert ws.history.undo() is True and not is_world()     # the blocks' save
     assert ws.history.redo() is True and is_world()
 
 

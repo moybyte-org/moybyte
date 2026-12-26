@@ -1154,43 +1154,124 @@ static const char *const *file_list(mp_obj_t files, size_t *n) {
     return out;
 }
 
-// journal_append(cart, file, data, grad, ops_json, ts) -> seq | None
-static mp_obj_t mod_journal_append(size_t n_args, const mp_obj_t *args) {
-    const char *cart = path_arg(args[0]);
-    const char *file = mp_obj_str_get_str(args[1]);
-    size_t dn;
-    const char *data = mp_obj_str_get_data(args[2], &dn);
-    int grad = args[3] == mp_const_none ? -1 : (mp_obj_get_int(args[3]) != 0);
-    size_t on = 0;
-    const char *ops = args[4] == mp_const_none ? NULL : mp_obj_str_get_data(args[4], &on);
-    int64_t ts = mp_obj_get_int(args[5]);
-    uint32_t seq = 0;
+// journal_base(cart, files, sounds, mark, ts) -> the newest step the files
+// stand at, 0 for none; the last `sounds` of the files are recordings
+static mp_obj_t mod_journal_base(size_t n_args, const mp_obj_t *a) {
+    const char *cart = path_arg(a[0]);
+    size_t nf;
+    const char *const *files = file_list(a[1], &nf);
+    size_t sounds = (size_t)mp_obj_get_int(a[2]);
+    int mark = mp_obj_is_true(a[3]);
+    int64_t t = mp_obj_get_int(a[4]);
+    uint32_t step = 0;
     int rc = 0;
+    if (sounds > nf) {
+        mp_raise_ValueError(NULL);
+    }
     GUARD_BEGIN
-    rc = moy_journal_append(cart, file, data, dn, grad, ops, on, ts, &seq);
+    rc = moy_journal_base(cart, files, nf, sounds, mark, t, &step);
     GUARD_END
     if (rc) {
         raise_rc(rc);
     }
-    return seq ? mp_obj_new_int_from_uint(seq) : mp_const_none;
+    return mp_obj_new_int_from_uint(step);
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_journal_append_obj, 6, 6, mod_journal_append);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_journal_base_obj, 5, 5, mod_journal_base);
 
-static mp_obj_t walk(mp_obj_t cart_o, mp_obj_t files_o, int redo) {
+static mp_obj_t mod_journal_gen(void) {
+    return mp_obj_new_int_from_uint(moy_journal_gen());
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_journal_gen_obj, mod_journal_gen);
+
+static mp_obj_t mod_journal_done(mp_obj_t cart_o) {
+    const char *cart = path_arg(cart_o);
+    int rc = 0;
+    GUARD_BEGIN
+    rc = moy_journal_done(cart);
+    GUARD_END
+    if (rc) {
+        raise_rc(rc);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_journal_done_obj, mod_journal_done);
+
+// A step as Python gives it: ts, step (0 opens one), at (None: where the file
+// stands), set (None or names), note (None or JSON text), exact.
+static moy_jstep_t step_args(const mp_obj_t *a) {
+    moy_jstep_t st = { .ts = mp_obj_get_int(a[0]), .step = (uint32_t)mp_obj_get_int(a[1]),
+                       .at = a[2] == mp_const_none ? -1 : mp_obj_get_int(a[2]) };
+    st.set = file_list(a[3], &st.nset);
+    if (a[4] != mp_const_none) {
+        st.note = mp_obj_str_get_data(a[4], &st.note_n);
+    }
+    st.exact = mp_obj_is_true(a[5]);
+    return st;
+}
+
+// journal_append(cart, file, data | None, grad, ts, step, at, set, note, exact)
+// -> seq | None
+static mp_obj_t mod_journal_append(size_t n_args, const mp_obj_t *args) {
+    const char *cart = path_arg(args[0]);
+    const char *file = mp_obj_str_get_str(args[1]);
+    size_t dn = 0;
+    const char *data = args[2] == mp_const_none ? NULL : mp_obj_str_get_data(args[2], &dn);
+    int grad = args[3] == mp_const_none ? -1 : (mp_obj_get_int(args[3]) != 0);
+    moy_jstep_t st = step_args(args + 4);
+    int rc = 0;
+    GUARD_BEGIN
+    rc = moy_journal_append(cart, file, data, dn, grad, &st);
+    GUARD_END
+    if (rc) {
+        raise_rc(rc);
+    }
+    return st.seq ? mp_obj_new_int_from_uint(st.seq) : mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_journal_append_obj, 10, 10, mod_journal_append);
+
+// journal_sound(cart, file, pcm | None, ts, step, at, set, note, exact) -> seq | None
+static mp_obj_t mod_journal_sound(size_t n_args, const mp_obj_t *args) {
+    const char *cart = path_arg(args[0]);
+    const char *file = mp_obj_str_get_str(args[1]);
+    mp_buffer_info_t b = { 0 };
+    if (args[2] != mp_const_none) {
+        mp_get_buffer_raise(args[2], &b, MP_BUFFER_READ);
+    }
+    moy_jstep_t st = step_args(args + 3);
+    int rc = 0;
+    GUARD_BEGIN
+    rc = moy_journal_sound(cart, file, b.buf, b.len, &st);
+    GUARD_END
+    if (rc) {
+        raise_rc(rc);
+    }
+    return st.seq ? mp_obj_new_int_from_uint(st.seq) : mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_journal_sound_obj, 9, 9, mod_journal_sound);
+
+// What a walk or a recovery moved, as its JSON text, or None. how: 0 undo,
+// 1 redo, 2 recover.
+static mp_obj_t walk(mp_obj_t cart_o, mp_obj_t files_o, int how) {
     const char *cart = path_arg(cart_o);
     size_t nf;
     const char *const *files = file_list(files_o, &nf);
-    char out[256];
+    moy_buf_t b = { NULL, 0 };
     int rc = 0;
     GUARD_BEGIN
-    rc = redo ? moy_journal_redo(cart, files, nf, out, sizeof out)
-              : moy_journal_undo(cart, files, nf, out, sizeof out);
+    rc = how == 2 ? moy_journal_recover(cart, &b)
+         : how ? moy_journal_redo(cart, files, nf, &b)
+         : moy_journal_undo(cart, files, nf, &b);
     GUARD_END
     if (rc < 0) {
         raise_rc(-rc);
     }
-    return rc ? mp_obj_new_str(out, strlen(out)) : mp_const_none;
+    return rc ? take(&b, 1) : mp_const_none;
 }
+
+static mp_obj_t mod_journal_recover(mp_obj_t cart) {
+    return walk(cart, mp_const_none, 2);
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(mod_journal_recover_obj, mod_journal_recover);
 
 static mp_obj_t mod_journal_undo(mp_obj_t cart, mp_obj_t files) {
     return walk(cart, files, 0);
@@ -1202,18 +1283,19 @@ static mp_obj_t mod_journal_redo(mp_obj_t cart, mp_obj_t files) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(mod_journal_redo_obj, mod_journal_redo);
 
-static mp_obj_t mod_journal_can(mp_obj_t cart_o, mp_obj_t redo, mp_obj_t files_o) {
-    const char *cart = path_arg(cart_o);
+static mp_obj_t mod_journal_can(size_t n_args, const mp_obj_t *a) {
+    const char *cart = path_arg(a[0]);
     size_t nf;
-    const char *const *files = file_list(files_o, &nf);
+    const char *const *files = file_list(a[2], &nf);
     int ok = 0;
-    mp_int_t which = mp_obj_get_int(redo);
+    mp_int_t which = mp_obj_get_int(a[1]);
+    int64_t at = a[3] == mp_const_none ? -1 : mp_obj_get_int(a[3]);
     GUARD_BEGIN
-    ok = moy_journal_can(cart, which == 2 ? 2 : which != 0, files, nf);
+    ok = moy_journal_can(cart, which == 2 ? 2 : which != 0, files, nf, at);
     GUARD_END
     return which == 2 ? MP_OBJ_NEW_SMALL_INT(ok) : mp_obj_new_bool(ok);
 }
-static MP_DEFINE_CONST_FUN_OBJ_3(mod_journal_can_obj, mod_journal_can);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_journal_can_obj, 4, 4, mod_journal_can);
 
 static mp_obj_t mod_journal_compact(mp_obj_t cart_o) {
     const char *cart = path_arg(cart_o);
@@ -2152,6 +2234,11 @@ static const mp_rom_map_elem_t moy_store_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_pack_paths), MP_ROM_PTR(&mod_pack_paths_obj) },
     { MP_ROM_QSTR(MP_QSTR_unpack), MP_ROM_PTR(&mod_unpack_obj) },
     { MP_ROM_QSTR(MP_QSTR_adopt), MP_ROM_PTR(&mod_adopt_obj) },
+    { MP_ROM_QSTR(MP_QSTR_journal_base), MP_ROM_PTR(&mod_journal_base_obj) },
+    { MP_ROM_QSTR(MP_QSTR_journal_gen), MP_ROM_PTR(&mod_journal_gen_obj) },
+    { MP_ROM_QSTR(MP_QSTR_journal_done), MP_ROM_PTR(&mod_journal_done_obj) },
+    { MP_ROM_QSTR(MP_QSTR_journal_recover), MP_ROM_PTR(&mod_journal_recover_obj) },
+    { MP_ROM_QSTR(MP_QSTR_journal_sound), MP_ROM_PTR(&mod_journal_sound_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_append), MP_ROM_PTR(&mod_journal_append_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_undo), MP_ROM_PTR(&mod_journal_undo_obj) },
     { MP_ROM_QSTR(MP_QSTR_journal_redo), MP_ROM_PTR(&mod_journal_redo_obj) },

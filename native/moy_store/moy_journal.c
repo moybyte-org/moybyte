@@ -18,14 +18,32 @@ static const moy_htab_mem_t STORE_MEM = { moy_store_alloc, moy_store_free };
 #define CURSOR "cursor.json"
 #define SNAPS "s"
 
+static uint32_t s_gen;             // moy_journal_gen
+
+uint32_t moy_journal_gen(void) {
+    return s_gen;
+}
+
+#define MARK "open.json"         // THE MARK
+#define BLOCKS "blocks.json"
+
+enum { K_SNAP, K_ABSENT, K_HELD, K_INFO };      // moy_journal.h, THE ENTRIES
+#define INFO "manifest.json"
+#define LEVELS "scenes"
+static const char *const INFO_KEYS[] = { "title", "author" };
+static const char *const LIST_KEYS[] = { "moybyte", "assets", "scenes" };
+
 typedef struct {
-    int64_t seq;
+    int64_t seq, step;
     const char *file;
     size_t file_n;
-    const char *snap;
-    int has_len, has_crc, has_grad, stamped;
+    int kind;
+    const char *snap;           // K_SNAP's and K_HELD's file under the journal
+    const char *info, *info_e;  // K_INFO's object
+    const char *note, *note_e;  // the step's note, NULL for none
+    int has_len, has_crc, has_grad, stamped, moved;     // moved: `step` is not the line's
     int64_t len, crc, grad;
-    const char *line;           // the line's object, scanned
+    const char *line;           // the line's object, scanned; NULL: dropped
     const char *line_e;
 } jent_t;
 
@@ -63,6 +81,12 @@ static const char *i64(int64_t v, char *buf) {
 
 static int same_name(const char *a, size_t an, const char *b, size_t bn) {
     return an == bn && memcmp(a, b, an) == 0;
+}
+
+// 1 for the manifest's title and author, 2 for its list of scenes, else 0.
+static int of_manifest(const char *f, size_t fn) {
+    return same_name(f, fn, INFO, sizeof INFO - 1u) ? 1
+           : same_name(f, fn, LEVELS, sizeof LEVELS - 1u) ? 2 : 0;
 }
 
 static int in_files(const char *f, size_t fn, const char *const *files,
@@ -120,7 +144,7 @@ static int add_entry(jr_t *j, const jent_t *e) {
 // `_journal_load_entries`: every line that reads as an entry, by seq.
 static int load_entries(jr_t *j) {
     moy_buf_t b;
-    if (moy_fs_read_file(j->log, (size_t)-1, &b) != 0) {
+    if (moy_fs_read(j->log, NULL, &b) != 0) {     // heals a rewrite the power cut
         return 0;
     }
     char *t = moy_arena_dup(&j->a, b.p, b.n);
@@ -156,15 +180,34 @@ static int load_entries(jr_t *j) {
         ent.file_n = moy_json_str(x, xe, f);
         f[ent.file_n] = 0;
         ent.file = f;
-        if (!moy_json_get(s, e, "snap", &x, &xe) || *x != '"') {
+        int info = of_manifest(ent.file, ent.file_n);
+        if (moy_json_get(s, e, "info", &x, &xe) && *x == (info == 2 ? '[' : '{')) {
+            ent.kind = K_INFO;
+            ent.info = x;
+            ent.info_e = xe;
+        } else if (moy_json_get(s, e, "absent", &x, &xe) && moy_json_truthy(x, xe)) {
+            ent.kind = K_ABSENT;
+        } else if ((moy_json_get(s, e, "held", &x, &xe) && *x == '"' && (ent.kind = K_HELD))
+                   || (moy_json_get(s, e, "snap", &x, &xe) && *x == '"')) {
+            char *sn = moy_arena_alloc(&j->a, moy_json_strlen(x, xe) + 1u);
+            if (sn == NULL) {
+                return MOY_ENOMEM;
+            }
+            sn[moy_json_str(x, xe, sn)] = 0;
+            ent.snap = sn;
+        } else {
             continue;
         }
-        char *sn = moy_arena_alloc(&j->a, moy_json_strlen(x, xe) + 1u);
-        if (sn == NULL) {
-            return MOY_ENOMEM;
+        if ((info != 0) != (ent.kind == K_INFO)) {
+            continue;                   // a manifest is never put back whole
         }
-        sn[moy_json_str(x, xe, sn)] = 0;
-        ent.snap = sn;
+        if (!moy_json_get(s, e, "step", &x, &xe) || moy_json_int(x, xe, &ent.step) != 1) {
+            ent.step = ent.seq;
+        }
+        if (moy_json_get(s, e, "note", &x, &xe)) {
+            ent.note = x;
+            ent.note_e = xe;
+        }
         ent.has_len = moy_json_get(s, e, "len", &x, &xe) && *x != 'n';
         if (ent.has_len && moy_json_int(x, xe, &ent.len) != 1) {
             ent.len = -1;               // a len int() cannot read matches nothing
@@ -196,6 +239,8 @@ static cur_t *cursor_of(jr_t *j, const char *f, size_t fn) {
     }
     return NULL;
 }
+
+static int read_manifest(jr_t *j, const char **s, const char **e);
 
 static int cursor_put(jr_t *j, const char *f, size_t fn, int64_t seq) {
     cur_t *c = cursor_of(j, f, fn);
@@ -273,8 +318,9 @@ static int load_cursors(jr_t *j) {
 static int64_t total_len(const jr_t *j) {
     int64_t t = 0;
     for (size_t i = 0; i < j->n; i++) {
-        if (j->e[i].has_len && j->e[i].len > 0) {
-            t += j->e[i].len;
+        const jent_t *e = &j->e[i];
+        if (e->line != NULL && e->kind == K_SNAP && e->has_len && e->len > 0) {
+            t += e->len;
         }
     }
     return t;
@@ -309,6 +355,7 @@ static void sb_canon(moy_sb_t *b, const char *v, const char *ve) {
 // `_journal_write_cursors`: the map published, or removed when it says what
 // an absent one says (every file at its newest entry).
 static int write_cursors(jr_t *j) {
+    s_gen++;
     int def = 1;
     int64_t top = 0;
     for (size_t i = 0; i < j->nc; i++) {
@@ -359,7 +406,25 @@ static int rewrite(jr_t *j) {
     moy_sb_t b = moy_sb_grown(&STORE_MEM);
     moy_sb_put(&b, "", 0);
     for (size_t i = 0; i < j->n; i++) {
-        sb_canon(&b, j->e[i].line, j->e[i].line_e);
+        const jent_t *e = &j->e[i];
+        if (e->line == NULL) {
+            continue;
+        }
+        if (e->moved) {                 // its step merged into another (thin)
+            char num[24];
+            const char *v = i64(e->step, num);
+            size_t k = moy_json_canon_set(e->line, e->line_e, "step", v, NULL, 0);
+            char *t = k == MOY_JSON_DEEP ? NULL : moy_store_alloc(k + 1u);
+            if (t == NULL) {
+                b.failed = 1;
+                break;
+            }
+            moy_json_canon_set(e->line, e->line_e, "step", v, t, k);
+            moy_sb_put(&b, t, k);
+            moy_store_free(t, k + 1u);
+        } else {
+            sb_canon(&b, e->line, e->line_e);
+        }
         moy_sb_str(&b, "\n");
     }
     int rc = b.failed ? MOY_ENOMEM : moy_fs_publish(j->log, b.p, b.n);
@@ -382,7 +447,7 @@ static void drop_dead_cursors(jr_t *j) {
 }
 
 static void remove_snap(jr_t *j, const jent_t *e) {
-    char *p = moy_arena_join(&j->a, j->jdir, e->snap);
+    char *p = e->snap != NULL ? moy_arena_join(&j->a, j->jdir, e->snap) : NULL;
     if (p != NULL) {
         moy_fs_remove(p);
     }
@@ -449,73 +514,452 @@ int moy_journal_graduate(const char *cart, int value) {
     return done;
 }
 
+// The flag as the manifest holds it, or -1 where main.py is no block program's.
+static int graduated(jr_t *j) {
+    char *b = moy_arena_join(&j->a, j->cart, BLOCKS);
+    const char *s, *e, *v, *ve, *g, *ge;
+    if (b == NULL || !moy_fs_exists(b) || read_manifest(j, &s, &e) != 0) {
+        return -1;
+    }
+    return moy_json_get(s, e, "moybyte", &v, &ve) && *v == '{'
+           && moy_json_get(v, ve, "graduated", &g, &ge) && moy_json_truthy(g, ge);
+}
+
 static void apply_grad(jr_t *j, const jent_t *e) {
     if (e->has_grad) {
         moy_journal_graduate(j->cart, e->grad != 0);
     }
 }
 
-// -- the walks ---------------------------------------------------------------------
+// -- what the manifest says (K_INFO) -------------------------------------------------
 
-// `_journal_undo_target`: the file whose undo the bar takes, the entry to
-// restore and the file's cursor after.
-static int undo_target(jr_t *j, const char *const *files, size_t nfiles,
-                       const jent_t **target, cur_t **which) {
-    int64_t best = -1;
-    *target = NULL;
-    for (size_t i = 0; i < j->nc; i++) {
-        cur_t *c = &j->c[i];
-        if (!in_files(c->file, c->file_n, files, nfiles)) {
-            continue;
-        }
-        const jent_t *prev = NULL;
-        int found = 0, first = 1;
-        for (size_t k = 0; k < j->n; k++) {
-            const jent_t *e = &j->e[k];
-            if (!same_name(e->file, e->file_n, c->file, c->file_n)) {
-                continue;
+// Entry or manifest object `s`..`e`'s title and author, as json.dumps writes
+// them, or `s`..`e` itself where it is a list; in the arena.
+static char *info_of(jr_t *j, const char *s, const char *e) {
+    moy_sb_t b = moy_sb_grown(&STORE_MEM);
+    if (*s == '[') {
+        sb_canon(&b, s, e);
+    } else {
+        moy_sb_str(&b, "{");
+        for (size_t i = 0; i < 2u; i++) {
+            const char *v, *ve;
+            if (moy_json_get(s, e, INFO_KEYS[i], &v, &ve)) {
+                moy_sb_str(&b, b.n > 1u ? ", \"" : "\"");
+                moy_sb_str(&b, INFO_KEYS[i]);
+                moy_sb_str(&b, "\": ");
+                sb_canon(&b, v, ve);
             }
-            if (e->seq == c->seq) {
-                found = !first;
-                break;
-            }
-            prev = e;
-            first = 0;
         }
-        if (found && c->seq > best) {
-            best = c->seq;
-            *target = prev;
-            *which = c;
-        }
+        moy_sb_str(&b, "}");
     }
-    return *target != NULL;
+    char *t = b.failed ? NULL : moy_arena_dup(&j->a, b.p, b.n);
+    moy_sb_free(&b);
+    return t;
 }
 
-// `_journal_redo_target`: the nearest next commit among the files.
-static int redo_target(jr_t *j, const char *const *files, size_t nfiles,
-                       const jent_t **target, cur_t **which) {
-    *target = NULL;
+// The manifest's text in the arena, its object in `*s`..`*e`: 0 or an errno value.
+static int read_manifest(jr_t *j, const char **s, const char **e) {
+    char *p = moy_arena_join(&j->a, j->cart, INFO);
+    moy_buf_t b;
+    int rc = p == NULL ? MOY_ENOMEM : moy_fs_read(p, NULL, &b);
+    if (rc != 0) {
+        return rc;
+    }
+    char *t = moy_arena_dup(&j->a, b.p, b.n);
+    if (t != NULL) {
+        *s = moy_json_ws(t, t + b.n);
+        *e = moy_json_value(*s, t + b.n, 1u);
+    }
+    moy_buf_free(&b);
+    return t == NULL ? MOY_ENOMEM : *e == NULL || **s != '{' ? MOY_EINVAL : 0;
+}
+
+// Object `s`..`e` with the value at `keys` (`n` deep) set to `val`, NULL to
+// drop it; in the arena, or NULL.
+static char *with_key(jr_t *j, const char *s, const char *e, const char *const *keys,
+                      size_t n, const char *val) {
+    if (n > 1u) {
+        static const char empty[] = "{}";
+        const char *v, *ve;
+        if (!moy_json_get(s, e, keys[0], &v, &ve) || *v != '{') {
+            v = empty;
+            ve = empty + 2;
+        }
+        val = with_key(j, v, ve, keys + 1, n - 1u, val);
+        if (val == NULL) {
+            return NULL;
+        }
+    }
+    size_t k = moy_json_canon_set(s, e, keys[0], val, NULL, 0);
+    char *t = k == MOY_JSON_DEEP ? NULL : moy_arena_alloc(&j->a, k + 1u);
+    if (t != NULL) {
+        moy_json_canon_set(s, e, keys[0], val, t, k);
+        t[k] = 0;
+    }
+    return t;
+}
+
+// The manifest given what entry value `info` holds: 0, or an errno value.
+static int put_info(jr_t *j, const char *info, const char *info_e) {
+    const char *s, *e;
+    int rc = read_manifest(j, &s, &e), list = *info == '[';
+    char *t = NULL;
+    for (size_t i = 0; rc == 0 && i < (list ? 1u : 2u); i++) {
+        const char *v = info, *ve = info_e;
+        char *vt = NULL;
+        if ((list || moy_json_get(info, info_e, INFO_KEYS[i], &v, &ve))
+            && (vt = moy_arena_dup(&j->a, v, (size_t)(ve - v))) == NULL) {
+            return MOY_ENOMEM;
+        }
+        t = with_key(j, s, e, list ? LIST_KEYS : INFO_KEYS + i, list ? 3u : 1u, vt);
+        if (t == NULL) {
+            return MOY_ENOMEM;
+        }
+        s = t;
+        e = t + strlen(t);
+    }
+    char *p = moy_arena_join(&j->a, j->cart, INFO);
+    return rc != 0 ? rc : p == NULL ? MOY_ENOMEM : moy_fs_publish(p, s, (size_t)(e - s));
+}
+
+// -- the positions --------------------------------------------------------------------
+
+static int of_file(const jent_t *e, const char *f, size_t fn) {
+    return e->line != NULL && same_name(e->file, e->file_n, f, fn);
+}
+
+// The entry `c`'s file stands at, and the ones beside it (NULL for none).
+static const jent_t *at_cursor(const jr_t *j, const cur_t *c, const jent_t **prev,
+                               const jent_t **next) {
+    const jent_t *now = NULL;
+    *prev = *next = NULL;
+    for (size_t k = 0; k < j->n; k++) {
+        const jent_t *e = &j->e[k];
+        if (!of_file(e, c->file, c->file_n)) {
+            continue;
+        }
+        if (e->seq <= c->seq) {
+            *prev = now;
+            now = e;
+        } else {
+            *next = e;
+            break;
+        }
+    }
+    return now;
+}
+
+// Entry `e`'s neighbour in its file's history outside its step: where a walk
+// of that step lands (redo: the step's last entry of the file).
+static const jent_t *past_step(const jr_t *j, const jent_t *e, int redo) {
+    const jent_t *to = redo ? e : NULL;
+    for (size_t k = 0; k < j->n; k++) {
+        const jent_t *x = &j->e[k];
+        if (!of_file(x, e->file, e->file_n)) {
+            continue;
+        }
+        if (redo ? x->seq > e->seq && x->step == e->step : x->seq < e->seq && x->step != e->step) {
+            to = x;
+        }
+    }
+    return to;
+}
+
+// `file`'s position put where step `at` left it. Whether it moved.
+static int stand_at(jr_t *j, cur_t *c, int64_t at) {
+    const jent_t *to = NULL;
+    for (size_t k = 0; k < j->n; k++) {
+        if (of_file(&j->e[k], c->file, c->file_n) && (to == NULL || j->e[k].step <= at)) {
+            to = &j->e[k];
+        }
+    }
+    int moved = to != NULL && to->seq != c->seq;
+    if (moved) {
+        c->seq = to->seq;
+    }
+    return moved;
+}
+
+// Where cursor `c` goes when step `step` is taken: NULL when it stays.
+static const jent_t *step_target(const jr_t *j, const cur_t *c, int redo, int64_t step) {
+    const jent_t *prev, *next;
+    const jent_t *now = at_cursor(j, c, &prev, &next);
+    const jent_t *e = redo ? next : now;
+    return e != NULL && e->step == step ? past_step(j, e, redo) : NULL;
+}
+
+// The step a walk over `files` takes: the newest one behind, or the nearest
+// one ahead; 0 for none.
+static int64_t walk_step(const jr_t *j, int redo, const char *const *files, size_t nfiles) {
+    int64_t best = 0;
     for (size_t i = 0; i < j->nc; i++) {
-        cur_t *c = &j->c[i];
+        const cur_t *c = &j->c[i];
+        const jent_t *prev, *next;
         if (!in_files(c->file, c->file_n, files, nfiles)) {
             continue;
         }
-        for (size_t k = 0; k < j->n; k++) {
-            const jent_t *e = &j->e[k];
-            if (same_name(e->file, e->file_n, c->file, c->file_n) && e->seq > c->seq) {
-                if (*target == NULL || e->seq < (*target)->seq) {
-                    *target = e;
-                    *which = c;
-                }
-                break;
-            }
+        const jent_t *now = at_cursor(j, c, &prev, &next);
+        const jent_t *e = redo ? next : now;
+        if (e == NULL || past_step(j, e, redo) == NULL) {
+            continue;
+        }
+        if (best == 0 || (redo ? e->step < best : e->step > best)) {
+            best = e->step;
         }
     }
-    return *target != NULL;
+    return best;
+}
+
+// The log as the entries kept, then the dropped ones' snapshots removed and
+// the map put down: a cut in it leaves files no line names, never a line
+// whose snapshot is gone.
+static int settle(jr_t *j) {
+    int rc = rewrite(j);
+    size_t keep = 0;
+    for (size_t k = 0; rc == 0 && k < j->n; k++) {
+        if (j->e[k].line == NULL) {
+            remove_snap(j, &j->e[k]);
+        } else {
+            j->e[keep++] = j->e[k];
+        }
+    }
+    if (rc == 0) {
+        j->n = keep;
+        drop_dead_cursors(j);
+        rc = write_cursors(j);
+    }
+    return rc;
+}
+
+// -- the recordings (K_HELD) ------------------------------------------------------------
+
+// A recording's bytes are in one place: the cart's file while its entry is
+// the one the file stands at, else the entry's own file in the journal.
+// `leave` moves the cart's file to the entry whose bytes it holds (`e`, where
+// it is that one's), and `enter` moves an entry's back, each a rename, so
+// whatever a cut left of an earlier move is put right on the way.
+//
+// A cut inside a rename leaves on FAT two names of the same clusters, where
+// removing one frees the other's: the bytes are read, both names go, and the
+// entry's file is written again.
+//
+// MOY_FS_NONE where the cart's file is no entry's: not ours to move.
+static int leave(jr_t *j, const jent_t *e, const char *file, size_t fn, const char *live) {
+    uint32_t crc = 0, n = 0;
+    const jent_t *own = NULL, *twin = NULL;
+    if (moy_fs_crc32_file(live, &crc, &n) != 0) {
+        return 0;
+    }
+    for (size_t k = 0; k < j->n; k++) {
+        const jent_t *x = &j->e[k];
+        if (x->line == NULL || !of_file(x, file, fn) || x->kind != K_HELD || x->crc != (int64_t)crc
+            || x->len != (int64_t)n) {
+            continue;
+        }
+        const char *p = moy_arena_join(&j->a, j->jdir, x->snap);
+        if (p == NULL) {
+            return MOY_ENOMEM;
+        }
+        if (moy_fs_exists(p)) {
+            twin = x;
+        } else if (own == NULL || x == e) {
+            own = x;
+        }
+    }
+    const char *to = own != NULL ? moy_arena_join(&j->a, j->jdir, own->snap) : NULL;
+    if (twin != NULL) {
+        const char *p = moy_arena_join(&j->a, j->jdir, twin->snap);
+        moy_buf_t b;
+        int rc = moy_fs_read_file(p, (size_t)-1, &b);
+        if (rc == 0) {
+            moy_fs_remove(live);
+            moy_fs_remove(p);
+            rc = moy_fs_write_bytes(p, b.p, b.n);
+            if (rc == 0 && to != NULL) {
+                rc = moy_fs_write_bytes(to, b.p, b.n);
+            }
+            moy_buf_free(&b);
+        }
+        return rc;
+    }
+    if (to == NULL) {
+        return MOY_FS_NONE;
+    }
+    int rc = moy_fs_rename(live, to);
+    if (rc != 0) {
+        moy_fs_mkdir(j->jdir);
+        moy_fs_mkdir(j->sdir);
+        rc = moy_fs_rename(live, to);
+    }
+    return rc;
+}
+
+// `*gone` where the bytes were given up (share) or lost.
+static int enter(jr_t *j, const jent_t *e, const char *live, int *gone) {
+    const char *p = moy_arena_join(&j->a, j->jdir, e->snap);
+    if (p == NULL) {
+        return MOY_ENOMEM;
+    }
+    *gone = !moy_fs_exists(p);
+    return *gone ? 0 : moy_fs_rename(p, live);
+}
+
+// The recordings the journal holds brought within their share: the oldest's
+// bytes go first, its entry stays.
+static void share(jr_t *j) {
+    int64_t total = 0;
+    for (size_t k = j->n; k-- > 0;) {
+        const jent_t *e = &j->e[k];
+        if (e->line == NULL || e->kind != K_HELD) {
+            continue;
+        }
+        char *p = moy_arena_join(&j->a, j->jdir, e->snap);
+        if (p == NULL || !moy_fs_exists(p)) {
+            continue;
+        }
+        total += e->len;
+        if (total > (int64_t)MOY_JOURNAL_MAX_HELD) {
+            moy_fs_remove(p);
+        }
+    }
+}
+
+// -- the walks ---------------------------------------------------------------------
+
+typedef struct {
+    cur_t *c;
+    const jent_t *from, *to;
+    char *live;
+    moy_buf_t b;
+    int gone, still, cut;       // cut: a recovery, which owns what lies there
+    int64_t back;               // ...and the mark's `to`
+} move_t;
+
+static int put_move(jr_t *j, move_t *m) {
+    if (m->to->kind == K_HELD || (m->from != NULL && m->from->kind == K_HELD)) {
+        int rc = leave(j, m->from, m->to->file, m->to->file_n, m->live);
+        if (rc == MOY_FS_NONE && !m->cut) {
+            m->still = 1;
+            return 0;
+        }
+        if (rc == MOY_FS_NONE) {
+            rc = moy_fs_remove(m->live);
+        }
+        if (rc != 0) {
+            return rc;
+        }
+    }
+    switch (m->to->kind) {
+        case K_HELD:
+            return enter(j, m->to, m->live, &m->gone);
+        case K_INFO:
+            return put_info(j, m->to->info, m->to->info_e);
+        case K_ABSENT:
+            moy_fs_forget_bak(m->live);
+            if (moy_fs_exists(m->live)) {
+                return moy_fs_remove(m->live);
+            }
+            return 0;
+        default:
+            return moy_fs_publish(m->live, m->b.p, m->b.n);
+    }
+}
+
+// {"files": [...], "gone": [...], "note": ..., "marked": ...}: what a step moved.
+static int say_moves(const move_t *m, size_t n, const jent_t *note, int mark,
+                     moy_buf_t *out) {
+    moy_sb_t b = moy_sb_grown(&STORE_MEM);
+    for (int gone = 0; gone < 2; gone++) {
+        const char *sep = gone ? "], \"gone\": [" : "{\"files\": [";
+        for (size_t i = 0; i < n; i++) {
+            if (m[i].still || (gone && !m[i].gone)) {
+                continue;
+            }
+            moy_sb_str(&b, sep);
+            sb_quote(&b, m[i].to->file, m[i].to->file_n);
+            sep = ", ";
+        }
+        if (*sep != ',') {
+            moy_sb_str(&b, sep);
+        }
+    }
+    moy_sb_str(&b, "], \"note\": ");
+    if (note != NULL) {
+        sb_canon(&b, note->note, note->note_e);
+    } else {
+        moy_sb_str(&b, "null");
+    }
+    moy_sb_str(&b, mark ? ", \"marked\": true}" : ", \"marked\": false}");
+    int rc = b.failed ? MOY_ENOMEM : 0;
+    out->p = NULL;
+    out->n = 0;
+    if (rc == 0 && (out->p = moy_store_alloc(b.n + 1u)) == NULL) {
+        rc = MOY_ENOMEM;
+    }
+    if (rc == 0) {
+        memcpy(out->p, b.p, b.n);
+        out->p[b.n] = 0;
+        out->n = b.n;
+    }
+    moy_sb_free(&b);
+    return rc;
+}
+
+static int append_to(const char *path, const char *t, size_t n);
+
+// THE MARK (moy_journal.h): the files a save or a walk is moving, and the
+// entry they go back to past (`to`; -1: where they stand).
+static int put_mark(jr_t *j, const char *const *files, size_t n, const move_t *m, int64_t to,
+                    int more) {
+    char *p = moy_arena_join(&j->a, j->jdir, MARK), num[24];
+    if (p == NULL) {
+        return MOY_ENOMEM;
+    }
+    moy_sb_t b = moy_sb_grown(&STORE_MEM);
+    moy_sb_str(&b, "{\"to\": ");
+    moy_sb_str(&b, i64(to, num));
+    moy_sb_str(&b, ", \"files\": [");
+    for (size_t i = 0; i < n; i++) {
+        const char *f = files != NULL ? files[i] : m[i].to->file;
+        moy_sb_str(&b, i ? ", " : "");
+        sb_quote(&b, f, strlen(f));
+    }
+    moy_sb_str(&b, "]}\n");
+    int rc = b.failed ? MOY_ENOMEM : more ? append_to(p, b.p, b.n) : moy_fs_write(p, b.p, b.n);
+    moy_sb_free(&b);
+    return rc;
+}
+
+// Whether mark `t`..`te` names the file, and the entry its line says (`to`).
+// A line the power cut names no file that had moved yet.
+static int in_mark(const char *t, const char *te, const char *f, size_t fn, int64_t *to) {
+    while (t < te) {
+        const char *nl = memchr(t, '\n', (size_t)(te - t)), *le = nl != NULL ? nl : te;
+        const char *s = moy_json_ws(t, le), *e = moy_json_value(s, le, 1u);
+        const char *v, *ve, *fs, *fe, *k, *ke;
+        moy_json_iter_t it;
+        if (e != NULL && *s == '{' && moy_json_get(s, e, "to", &v, &ve)
+            && moy_json_int(v, ve, to) == 1 && moy_json_get(s, e, "files", &fs, &fe)
+            && *fs == '[') {
+            moy_json_iter(&it, fs, fe);
+            while (moy_json_next(&it, &k, &ke, &v, &ve)) {
+                if (moy_json_str_is(v, ve, f, fn)) {
+                    return 1;
+                }
+            }
+        }
+        t = le + 1;
+    }
+    return 0;
+}
+
+static int unmark(jr_t *j) {
+    char *p = moy_arena_join(&j->a, j->jdir, MARK);
+    return p == NULL ? MOY_ENOMEM : moy_fs_exists(p) ? moy_fs_remove(p) : 0;
 }
 
 static int walk(const char *cart, int redo, const char *const *files,
-                size_t nfiles, char *out, size_t cap) {
+                size_t nfiles, moy_buf_t *out) {
     jr_t j;
     int rc = jr_open(&j, cart);
     if (rc == 0) {
@@ -524,103 +968,218 @@ static int walk(const char *cart, int redo, const char *const *files,
     if (rc == 0 && j.n) {
         rc = load_cursors(&j);
     }
-    const jent_t *t;
-    cur_t *c;
-    if (rc != 0 || j.n == 0
-        || !(redo ? redo_target(&j, files, nfiles, &t, &c)
-                  : undo_target(&j, files, nfiles, &t, &c))) {
+    int64_t step = rc == 0 && j.n ? walk_step(&j, redo, files, nfiles) : 0;
+    if (rc != 0 || step == 0) {
         moy_arena_free(&j.a);
         return rc ? -rc : 0;
     }
-    moy_buf_t b;
-    if (read_snap(&j, t, &b) != 0) {
+    move_t *m = moy_arena_alloc(&j.a, j.nc * sizeof(move_t));
+    size_t n = 0;
+    const jent_t *note = NULL;
+    int ok = 1, held = 0;
+    if (m == NULL) {
         moy_arena_free(&j.a);
-        return 0;                       // missing or torn: refused, the live file intact
+        return -MOY_ENOMEM;
     }
-    char *live = moy_arena_join(&j.a, cart, t->file);
-    rc = live == NULL ? MOY_ENOMEM : moy_fs_publish(live, b.p, b.n);
-    moy_buf_free(&b);
-    if (rc == 0) {
-        c->seq = t->seq;
-        rc = write_cursors(&j);
+    memset(m, 0, j.nc * sizeof(move_t));
+    // every snapshot read before any file moves: a damaged one refuses the step
+    for (size_t i = 0; i < j.nc && ok && rc == 0; i++) {
+        const jent_t *prev, *next;
+        const jent_t *to = step_target(&j, &j.c[i], redo, step);
+        if (to == NULL) {
+            continue;
+        }
+        move_t *x = &m[n];
+        x->c = &j.c[i];
+        x->from = at_cursor(&j, x->c, &prev, &next);
+        x->to = to;
+        x->live = moy_arena_join(&j.a, cart, to->file);
+        if (x->live == NULL) {
+            rc = MOY_ENOMEM;
+            break;
+        }
+        ok = to->kind != K_SNAP || read_snap(&j, to, &x->b) == 0;
+        n += ok ? 1u : 0u;
     }
-    if (rc == 0) {
-        apply_grad(&j, t);
-        if (cap) {
-            size_t n = t->file_n < cap - 1u ? t->file_n : cap - 1u;
-            memcpy(out, t->file, n);
-            out[n] = 0;
+    for (size_t k = 0; k < j.n; k++) {
+        if (j.e[k].step == step && j.e[k].note != NULL) {
+            note = &j.e[k];
         }
     }
+    int mark = n > 1u;
+    if (mark && ok && rc == 0) {
+        rc = put_mark(&j, NULL, n, m, -1, 0);
+    }
+    for (size_t i = 0; i < n && ok && rc == 0; i++) {
+        rc = put_move(&j, &m[i]);
+        held |= m[i].from != NULL && m[i].from->kind == K_HELD;
+    }
+    if (ok && rc == 0) {
+        for (size_t i = 0; i < n; i++) {
+            m[i].c->seq = m[i].to->seq;
+            apply_grad(&j, m[i].to);
+        }
+        rc = write_cursors(&j);         // the position last: a cut before it, and the
+                                        // next press takes the same step whole
+    }
+    if (ok && rc == 0) {
+        rc = say_moves(m, n, note, mark, out);
+    }
+    if (held && rc == 0) {
+        share(&j);
+    }
+    for (size_t i = 0; i < n; i++) {
+        moy_buf_free(&m[i].b);
+    }
     moy_arena_free(&j.a);
-    return rc ? -rc : 1;
+    return rc ? -rc : ok;
 }
 
 int moy_journal_undo(const char *cart, const char *const *files, size_t nfiles,
-                     char *out, size_t cap) {
-    return walk(cart, 0, files, nfiles, out, cap);
+                     moy_buf_t *out) {
+    return walk(cart, 0, files, nfiles, out);
 }
 
 int moy_journal_redo(const char *cart, const char *const *files, size_t nfiles,
-                     char *out, size_t cap) {
-    return walk(cart, 1, files, nfiles, out, cap);
+                     moy_buf_t *out) {
+    return walk(cart, 1, files, nfiles, out);
 }
 
 int moy_journal_can(const char *cart, int redo, const char *const *files,
-                    size_t nfiles) {
+                    size_t nfiles, int64_t at) {
     jr_t j;
     int ok = 0;
     if (jr_open(&j, cart) == 0 && load_entries(&j) == 0 && j.n
         && load_cursors(&j) == 0) {
-        const jent_t *t;
-        cur_t *c;
+        for (size_t i = 0; at >= 0 && i < j.nc; i++) {
+            if (in_files(j.c[i].file, j.c[i].file_n, files, nfiles)) {
+                stand_at(&j, &j.c[i], at);
+            }
+        }
         if (redo == 2) {
-            ok = (undo_target(&j, files, nfiles, &t, &c) ? 1 : 0)
-                 | (redo_target(&j, files, nfiles, &t, &c) ? 2 : 0);
+            ok = (walk_step(&j, 0, files, nfiles) ? 1 : 0)
+                 | (walk_step(&j, 1, files, nfiles) ? 2 : 0);
         } else {
-            ok = redo ? redo_target(&j, files, nfiles, &t, &c)
-                      : undo_target(&j, files, nfiles, &t, &c);
+            ok = walk_step(&j, redo, files, nfiles) != 0;
         }
     }
     moy_arena_free(&j.a);
     return ok;
 }
 
-// -- compaction ----------------------------------------------------------------------
+// -- thinning --------------------------------------------------------------------------
 
-static int compact(jr_t *j) {
-    int64_t total = total_len(j);
-    size_t dropped = 0;
-    for (size_t k = 0; k < j->n && (j->n - dropped > MOY_JOURNAL_MAX_ENTRIES
-                                    || total > (int64_t)MOY_JOURNAL_MAX_BYTES); k++) {
+// Whether step `s` can go: every entry of it has an older one of its file
+// before it and the file's position after it.
+static int can_drop(const jr_t *j, int64_t s) {
+    for (size_t k = 0; k < j->n; k++) {
+        const jent_t *e = &j->e[k];
+        if (e->line == NULL || e->step != s) {
+            continue;
+        }
+        int older = 0, later = 0;
+        for (size_t i = 0; i < j->nc; i++) {
+            later |= same_name(j->c[i].file, j->c[i].file_n, e->file, e->file_n)
+                     && j->c[i].seq > e->seq;
+        }
+        for (size_t i = 0; i < k && !older; i++) {
+            older = of_file(&j->e[i], e->file, e->file_n);
+        }
+        if (!older || !later) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// Step `s` dropped whole: the next step that shares a file with it becomes the
+// one that made both changes, so no state is left where its files disagree.
+static size_t drop_step(jr_t *j, int64_t s) {
+    int64_t into = 0;
+    size_t gone = 0;
+    for (size_t k = 0; k < j->n; k++) {
+        const jent_t *e = &j->e[k];
+        for (size_t i = 0; e->line != NULL && e->step == s && i < j->n; i++) {
+            const jent_t *x = &j->e[i];
+            if (x->step != s && x->seq > e->seq && of_file(x, e->file, e->file_n)
+                && (into == 0 || x->step < into)) {
+                into = x->step;
+            }
+        }
+    }
+    for (size_t k = 0; k < j->n; k++) {
         jent_t *e = &j->e[k];
-        cur_t *c = cursor_of(j, e->file, e->file_n);
-        if (c == NULL || e->seq >= c->seq) {
-            continue;                   // a file's current state, or its redo tail
+        if (e->line == NULL || e->step != s) {
+            continue;
         }
-        if (e->has_len && e->len > 0) {
-            total -= e->len;
+        int shared = 0;
+        for (size_t i = 0; i < j->n && !shared; i++) {
+            shared = j->e[i].step == into && of_file(&j->e[i], e->file, e->file_n);
         }
-        e->line = NULL;                 // marked
-        dropped++;
+        if (shared) {
+            e->line = NULL;
+            gone++;
+        } else {
+            e->step = into;
+            e->moved = 1;
+        }
+    }
+    return gone;
+}
+
+static size_t live_entries(const jr_t *j) {
+    size_t n = 0;
+    for (size_t k = 0; k < j->n; k++) {
+        n += j->e[k].line != NULL;
+    }
+    return n;
+}
+
+static int over(const jr_t *j) {
+    return live_entries(j) > MOY_JOURNAL_MAX_ENTRIES
+           || total_len(j) > (int64_t)MOY_JOURNAL_MAX_BYTES;
+}
+
+// Every second step of the older half of those that can go, until the journal
+// is within its budget. The state before the newest one never goes, so an undo
+// takes back the last save whatever a file weighs.
+static int thin(jr_t *j) {
+    int64_t *s = NULL;
+    size_t dropped = 0;
+    while (over(j)) {
+        size_t n = 0, took = 0;
+        if (s == NULL && (s = moy_arena_alloc(&j->a, j->n * sizeof(int64_t))) == NULL) {
+            return -MOY_ENOMEM;
+        }
+        for (size_t k = 0; k < j->n; k++) {
+            const jent_t *e = &j->e[k];
+            int seen = e->line == NULL;
+            for (size_t i = 0; i < n && !seen; i++) {
+                seen = s[i] == e->step;
+            }
+            if (!seen && can_drop(j, e->step)) {
+                size_t i = n++;
+                for (; i > 0 && s[i - 1u] > e->step; i--) {
+                    s[i] = s[i - 1u];
+                }
+                s[i] = e->step;
+            }
+        }
+        if (n < 2u) {
+            break;
+        }
+        for (size_t i = 0; i < (n + 1u) / 2u; i += 2u) {
+            took += drop_step(j, s[i]);
+        }
+        dropped += took;
+        if (took == 0) {
+            break;
+        }
     }
     if (dropped == 0) {
         return 0;
     }
-    size_t keep = 0;
-    for (size_t k = 0; k < j->n; k++) {
-        if (j->e[k].line == NULL) {
-            remove_snap(j, &j->e[k]);
-        } else {
-            j->e[keep++] = j->e[k];
-        }
-    }
-    j->n = keep;
-    int rc = rewrite(j);
-    if (rc == 0) {
-        drop_dead_cursors(j);
-        rc = write_cursors(j);
-    }
+    int rc = settle(j);
     return rc ? -rc : (int)dropped;
 }
 
@@ -632,7 +1191,7 @@ int moy_journal_compact(const char *cart) {
     }
     if (rc == 0 && j.n) {
         rc = load_cursors(&j);
-        rc = rc == 0 ? compact(&j) : -rc;
+        rc = rc == 0 ? thin(&j) : -rc;
     } else {
         rc = rc ? -rc : 0;
     }
@@ -642,8 +1201,8 @@ int moy_journal_compact(const char *cart) {
 
 // -- the commit ----------------------------------------------------------------------
 
-// `_journal_put_snap`: the live file's spent publish backup claimed when its
-// stamp is these bytes', else the bytes written.
+// The live file's spent publish backup claimed when its stamp is these
+// bytes', else the bytes written.
 static int put_snap(const char *live, const char *dest, const char *data,
                     size_t n, uint32_t chars, uint32_t crc, int *stamped) {
     *stamped = 0;
@@ -654,80 +1213,16 @@ static int put_snap(const char *live, const char *dest, const char *data,
     return moy_fs_write(dest, data, n);
 }
 
-static int append(jr_t *j, const char *file, const char *data, size_t n, int grad,
-                  const char *ops, size_t ops_n, int64_t ts, uint32_t *seq_out) {
-    size_t fn = strlen(file);
-    *seq_out = 0;
-    int rc = load_entries(j);
-    if (rc == 0) {
-        rc = load_cursors(j);
-    }
-    if (rc != 0) {
-        return rc;
-    }
-    uint32_t chars, crc;
-    moy_fs_stamp(data, n, &chars, &crc);
-    cur_t *cf = cursor_of(j, file, fn);
-    const jent_t *now = NULL;
-    if (cf != NULL) {
-        for (size_t k = 0; k < j->n; k++) {
-            if (same_name(j->e[k].file, j->e[k].file_n, file, fn) && j->e[k].seq <= cf->seq) {
-                now = &j->e[k];
-            }
-        }
-    }
-    if (now != NULL) {
-        int current;
-        if (now->has_crc) {
-            current = now->has_len && now->len == (int64_t)chars && now->crc == (int64_t)crc;
-        } else {
-            moy_buf_t b;
-            char *p = moy_arena_join(&j->a, j->jdir, now->snap);
-            current = 0;
-            if (p != NULL && moy_fs_read_file(p, (size_t)-1, &b) == 0) {
-                current = b.n == n && memcmp(b.p, data, n) == 0;
-                moy_buf_free(&b);
-            }
-        }
-        if (current) {
-            return 0;                   // nothing changed: nothing written
-        }
-    }
-    // A commit of a rewound file cuts its redo tail, and only its.
-    size_t cut = 0;
-    for (size_t k = 0; k < j->n; k++) {
-        jent_t *e = &j->e[k];
-        if (same_name(e->file, e->file_n, file, fn) && (cf == NULL || e->seq > cf->seq)) {
-            remove_snap(j, e);
-            e->line = NULL;
-            cut++;
-        }
-    }
-    if (cut) {
-        size_t keep = 0;
-        for (size_t k = 0; k < j->n; k++) {
-            if (j->e[k].line != NULL) {
-                j->e[keep++] = j->e[k];
-            }
-        }
-        j->n = keep;
-        rc = rewrite(j);
-        if (rc != 0) {
-            return rc;
-        }
-        drop_dead_cursors(j);
-    }
-    int64_t seq = j->n ? j->e[j->n - 1u].seq + 1 : 1;
-    size_t sn = fn + 32u;
-    char *snap = moy_arena_alloc(&j->a, sn);
-    if (snap == NULL) {
-        return MOY_ENOMEM;
-    }
-    char num[24];
+// `s/NNNN-<file>`, in the arena.
+static char *snap_name(jr_t *j, int64_t seq, const char *file) {
+    size_t fn = strlen(file), k = 2;
+    char num[24], *snap = moy_arena_alloc(&j->a, fn + 32u);
     const char *digits = i64(seq, num);
-    size_t dn = strlen(digits), k = 0;
+    size_t dn = strlen(digits);
+    if (snap == NULL) {
+        return NULL;
+    }
     memcpy(snap, SNAPS "/", 2);
-    k = 2;
     for (size_t pad = dn; pad < 4; pad++) {
         snap[k++] = '0';
     }
@@ -738,17 +1233,114 @@ static int append(jr_t *j, const char *file, const char *data, size_t n, int gra
         snap[k++] = file[i] == '/' ? '_' : file[i];
     }
     snap[k] = 0;
-    char *dest = moy_arena_join(&j->a, j->jdir, snap);
-    char *live = moy_arena_join(&j->a, j->cart, file);
-    if (dest == NULL || live == NULL) {
-        return MOY_ENOMEM;
+    return snap;
+}
+
+// What an entry says its file became.
+typedef struct {
+    int kind;
+    const char *data;           // K_SNAP: the bytes; K_INFO: the object's text
+    size_t n;
+    uint32_t len, crc;
+    int grad;
+    int base;                   // found in the cart, not saved by the Editor
+} state_t;
+
+// blocks.json without "was", which says what code the save replaced and
+// nothing of the program (moy_carts.save_blocks).
+static char *program_of(jr_t *j, const char *t, size_t n) {
+    const char *s = moy_json_ws(t, t + n), *e = moy_json_value(s, t + n, 1u);
+    if (e == NULL || *s != '{') {
+        return NULL;
     }
-    int stamped;
-    rc = put_snap(live, dest, data, n, chars, crc, &stamped);
-    if (rc != 0) {                      // the folders are made by failing to write in them
+    size_t k = moy_json_canon_set(s, e, "was", NULL, NULL, 0);
+    char *out = k == MOY_JSON_DEEP ? NULL : moy_arena_alloc(&j->a, k + 1u);
+    if (out != NULL) {
+        moy_json_canon_set(s, e, "was", NULL, out, k);
+        out[k] = 0;
+    }
+    return out;
+}
+
+static int same_state(jr_t *j, const jent_t *e, const state_t *s) {
+    if (e->kind != s->kind) {
+        return 0;
+    }
+    if (e->kind == K_ABSENT) {
+        return 1;
+    }
+    if (e->kind == K_INFO) {
+        const char *t = info_of(j, e->info, e->info_e);
+        return t != NULL && strcmp(t, s->data) == 0;
+    }
+    int blocks = e->kind == K_SNAP && same_name(e->file, e->file_n, BLOCKS, sizeof BLOCKS - 1u);
+    if (e->has_crc) {
+        if (e->has_len && e->len == (int64_t)s->len && e->crc == (int64_t)s->crc) {
+            return 1;
+        }
+        if (!blocks) {
+            return 0;
+        }
+    }
+    moy_buf_t b;
+    int same = 0;
+    if (read_snap(j, e, &b) == 0) {
+        same = b.n == s->n && memcmp(b.p, s->data, s->n) == 0;
+        if (!same && blocks) {
+            const char *x = program_of(j, b.p, b.n), *y = program_of(j, s->data, s->n);
+            same = x != NULL && y != NULL && strcmp(x, y) == 0;
+        }
+        moy_buf_free(&b);
+    }
+    return same;
+}
+
+// The entry of `file`'s state `s` put down: the snapshot, the line, the
+// position, in that order. `step` 0 opens a step.
+static int append_to(const char *path, const char *t, size_t n) {
+    s_gen++;
+    moy_vol_t v;
+    const char *rest;
+    moy_vol_file_t *f;
+    int rc = moy_vol_at(path, &v, &rest);
+    if (rc == 0) {
+        rc = moy_vol_open(&v, rest, MOY_VOL_APPEND, &f);
+    }
+    if (rc == 0) {
+        rc = moy_vol_write(f, t, n);
+        int rc2 = moy_vol_close(f);
+        rc = rc != 0 ? rc : rc2;
+    }
+    return rc;
+}
+
+static int put_entry(jr_t *j, const char *file, const state_t *s, moy_jstep_t *st) {
+    int grad = s->base && strcmp(file, "main.py") == 0 ? graduated(j) : s->grad;
+    size_t fn = strlen(file);
+    int64_t seq = j->n ? j->e[j->n - 1u].seq + 1 : 1;
+    char num[24], *snap = NULL;
+    int stamped = 0, rc = 0;
+    if (s->kind == K_SNAP || s->kind == K_HELD) {
+        snap = snap_name(j, seq, file);
+        if (snap == NULL) {
+            return MOY_ENOMEM;
+        }
+    }
+    if (s->kind != K_SNAP && !moy_fs_exists(j->jdir)) {
         moy_fs_mkdir(j->jdir);
-        moy_fs_mkdir(j->sdir);
-        rc = put_snap(live, dest, data, n, chars, crc, &stamped);
+    }
+    if (s->kind == K_SNAP) {
+        char *dest = moy_arena_join(&j->a, j->jdir, snap);
+        char *live = moy_arena_join(&j->a, j->cart, file);
+        if (dest == NULL || live == NULL) {
+            return MOY_ENOMEM;
+        }
+        rc = put_snap(live, dest, s->data, s->n, s->len, s->crc, &stamped);
+        if (rc != 0) {                  // the folders are made by failing to write in them
+            moy_fs_mkdir(j->jdir);
+            moy_fs_mkdir(j->sdir);
+            rc = put_snap(live, dest, s->data, s->n, s->len, s->crc, &stamped);
+        }
         if (rc != 0) {
             return rc;
         }
@@ -757,15 +1349,22 @@ static int append(jr_t *j, const char *file, const char *data, size_t n, int gra
     moy_sb_str(&b, "{\"seq\": ");
     moy_sb_str(&b, i64(seq, num));
     moy_sb_str(&b, ", \"ts\": ");
-    moy_sb_str(&b, i64(ts, num));
+    moy_sb_str(&b, i64(st->ts, num));
     moy_sb_str(&b, ", \"file\": ");
     sb_quote(&b, file, fn);
-    moy_sb_str(&b, ", \"snap\": ");
-    sb_quote(&b, snap, strlen(snap));
-    moy_sb_str(&b, ", \"len\": ");
-    moy_sb_str(&b, i64(chars, num));
-    moy_sb_str(&b, ", \"crc\": ");
-    moy_sb_str(&b, i64(crc, num));
+    if (snap != NULL) {
+        moy_sb_str(&b, s->kind == K_HELD ? ", \"held\": " : ", \"snap\": ");
+        sb_quote(&b, snap, strlen(snap));
+        moy_sb_str(&b, ", \"len\": ");
+        moy_sb_str(&b, i64(s->len, num));
+        moy_sb_str(&b, ", \"crc\": ");
+        moy_sb_str(&b, i64(s->crc, num));
+    } else if (s->kind == K_ABSENT) {
+        moy_sb_str(&b, ", \"absent\": 1");
+    } else {
+        moy_sb_str(&b, ", \"info\": ");
+        moy_sb_put(&b, s->data, s->n);
+    }
     if (stamped) {
         moy_sb_str(&b, ", \"stamped\": 1");
     }
@@ -773,12 +1372,15 @@ static int append(jr_t *j, const char *file, const char *data, size_t n, int gra
         moy_sb_str(&b, ", \"grad\": ");
         moy_sb_str(&b, i64(grad, num));
     }
-    if (ops != NULL && ops_n) {
-        const char *s = moy_json_ws(ops, ops + ops_n);
-        const char *e = moy_json_value(s, ops + ops_n, 1u);
-        if (e != NULL && moy_json_truthy(s, e)) {
-            moy_sb_str(&b, ", \"ops\": ");
-            sb_canon(&b, s, e);
+    if (st->step != 0) {
+        moy_sb_str(&b, ", \"step\": ");
+        moy_sb_str(&b, i64(st->step, num));
+    } else if (st->note != NULL && st->note_n) {
+        const char *x = moy_json_ws(st->note, st->note + st->note_n);
+        const char *xe = moy_json_value(x, st->note + st->note_n, 1u);
+        if (xe != NULL) {
+            moy_sb_str(&b, ", \"note\": ");
+            sb_canon(&b, x, xe);
         }
     }
     moy_sb_str(&b, "}\n");
@@ -786,22 +1388,10 @@ static int append(jr_t *j, const char *file, const char *data, size_t n, int gra
         moy_sb_free(&b);
         return MOY_ENOMEM;
     }
-    moy_vol_t v;
-    const char *rest;
-    moy_vol_file_t *f;
-    rc = moy_vol_at(j->log, &v, &rest);
-    if (rc == 0) {
-        rc = moy_vol_open(&v, rest, MOY_VOL_APPEND, &f);
-    }
-    if (rc == 0) {
-        rc = moy_vol_write(f, b.p, b.n);
-        int rc2 = moy_vol_close(f);
-        if (rc == 0) {
-            rc = rc2;
-        }
-    }
+    rc = append_to(j->log, b.p, b.n);
     // the new entry, as the rest of the call reads it
-    char *line = rc == 0 ? moy_arena_dup(&j->a, b.p, b.n - 1u) : NULL;
+    size_t line_n = b.n - 1u;
+    char *line = rc == 0 ? moy_arena_dup(&j->a, b.p, line_n) : NULL;
     moy_sb_free(&b);
     if (rc != 0) {
         return rc;
@@ -812,45 +1402,332 @@ static int append(jr_t *j, const char *file, const char *data, size_t n, int gra
     jent_t ne;
     memset(&ne, 0, sizeof ne);
     ne.seq = seq;
+    ne.step = st->step != 0 ? st->step : seq;
+    ne.kind = s->kind;
     ne.file = moy_arena_dup(&j->a, file, fn);
     ne.file_n = fn;
     ne.snap = snap;
-    ne.has_len = ne.has_crc = 1;
-    ne.len = chars;
-    ne.crc = crc;
+    if (s->kind == K_INFO && !moy_json_get(line, line + line_n, "info", &ne.info, &ne.info_e)) {
+        return MOY_EINVAL;
+    }
+    ne.has_len = ne.has_crc = snap != NULL;
+    ne.len = s->len;
+    ne.crc = s->crc;
     ne.stamped = stamped;
     ne.has_grad = grad >= 0;
     ne.grad = grad;
     ne.line = line;
-    ne.line_e = line + strlen(line);
+    ne.line_e = line + line_n;
     if (ne.file == NULL || add_entry(j, &ne) != 0) {
         return MOY_ENOMEM;
     }
     rc = cursor_put(j, ne.file, fn, seq);
     if (rc == 0) {
-        rc = write_cursors(j);          // the cursor last
+        rc = write_cursors(j);          // the position last
     }
-    if (rc != 0) {
+    if (st->step == 0) {
+        st->step = seq;
+    }
+    st->seq = (uint32_t)seq;
+    return rc;
+}
+
+// `file`'s new state `s` recorded, unless it is the one it stands at.
+static int commit(jr_t *j, const char *file, const state_t *s, moy_jstep_t *st) {
+    size_t fn = strlen(file), cut = 0;
+    const jent_t *prev, *next, *now = NULL;
+    cur_t *c = cursor_of(j, file, fn);
+    int moved = 0, rc = 0;
+    st->seq = 0;
+    if (c != NULL) {
+        moved = st->at >= 0 && stand_at(j, c, st->at);
+        now = at_cursor(j, c, &prev, &next);
+    }
+    int same = now != NULL && same_state(j, now, s);
+    if (now != NULL && !same && st->exact) {    // the document is that step's: its bytes are
+        move_t m = { .c = c, .to = now, .cut = 1,
+                     .live = moy_arena_join(&j->a, j->cart, file) };
+        rc = m.live == NULL ? MOY_ENOMEM : now->kind == K_SNAP ? read_snap(j, now, &m.b) : 0;
+        if (rc == 0) {
+            rc = put_move(j, &m);
+        }
+        moy_buf_free(&m.b);
+        same = moved = rc == 0;
+    }
+    if (same) {
+        if (moved) {
+            apply_grad(j, now);
+        }
+        return moved ? write_cursors(j) : 0;
+    }
+    // A new state cuts what lies ahead of its file and of the step's set.
+    for (size_t k = 0; k < j->n; k++) {
+        jent_t *e = &j->e[k];
+        const cur_t *ec = cursor_of(j, e->file, e->file_n);
+        if ((ec == NULL || e->seq > ec->seq)
+            && (same_name(e->file, e->file_n, file, fn)
+                || (st->set != NULL && in_files(e->file, e->file_n, st->set, st->nset)))) {
+            e->line = NULL;
+            cut++;
+        }
+    }
+    if (cut && (rc = settle(j)) != 0) {
         return rc;
     }
-    if (grad >= 0) {
-        moy_journal_graduate(j->cart, grad != 0);
+    rc = put_entry(j, file, s, st);
+    if (rc == 0 && over(j)) {
+        rc = thin(j);
+        rc = rc < 0 ? -rc : 0;
     }
-    *seq_out = (uint32_t)seq;
-    if (j->n > MOY_JOURNAL_MAX_ENTRIES || total_len(j) > (int64_t)MOY_JOURNAL_MAX_BYTES) {
-        rc = compact(j);
-        return rc < 0 ? -rc : 0;
+    return rc;
+}
+
+static int load(jr_t *j, const char *cart) {
+    int rc = jr_open(j, cart);
+    if (rc == 0) {
+        rc = load_entries(j);
     }
+    return rc == 0 ? load_cursors(j) : rc;
+}
+
+// The state `data` (NULL: no file) is, for `file`; what the manifest says is
+// read from it.
+static int state_of(jr_t *j, const char *file, const char *data, size_t n, state_t *s) {
+    int info = of_manifest(file, strlen(file));
+    memset(s, 0, sizeof *s);
+    s->grad = -1;
+    if (info) {
+        static const char none[] = "[]";
+        const char *m, *e;
+        int rc = read_manifest(j, &m, &e);
+        for (size_t i = 0; rc == 0 && info == 2 && i < 3u; i++) {
+            if (!moy_json_get(m, e, LIST_KEYS[i], &m, &e) || *m != (i < 2u ? '{' : '[')) {
+                m = none;
+                e = none + 2;
+                break;
+            }
+        }
+        if (rc != 0) {
+            return rc;
+        }
+        s->kind = K_INFO;
+        s->data = info_of(j, m, e);
+        s->n = s->data != NULL ? strlen(s->data) : 0;
+        return s->data == NULL ? MOY_ENOMEM : 0;
+    }
+    if (data == NULL) {
+        s->kind = K_ABSENT;
+        return 0;
+    }
+    s->data = data;
+    s->n = n;
+    moy_fs_stamp(data, n, &s->len, &s->crc);
     return 0;
 }
 
 int moy_journal_append(const char *cart, const char *file, const char *data,
-                       size_t n, int grad, const char *ops, size_t ops_n,
-                       int64_t ts, uint32_t *seq) {
+                       size_t n, int grad, moy_jstep_t *st) {
+    jr_t j;
+    state_t s;
+    st->seq = 0;
+    int rc = load(&j, cart);
+    if (rc == 0) {
+        rc = state_of(&j, file, data, n, &s);
+    }
+    if (rc == 0) {
+        s.grad = grad;
+        rc = commit(&j, file, &s, st);
+    }
+    if (rc == 0 && st->seq != 0 && grad >= 0) {
+        moy_journal_graduate(cart, grad != 0);
+    }
+    moy_arena_free(&j.a);
+    return rc;
+}
+
+// The state of `file` in the cart now: 0, MOY_FS_NONE where it is there and
+// not to be read, or an errno value. `b` holds its bytes.
+static int state_now(jr_t *j, const char *file, int sound, moy_buf_t *b, state_t *s) {
+    char *live = moy_arena_join(&j->a, j->cart, file);
+    b->p = NULL;
+    b->n = 0;
+    if (live == NULL) {
+        return MOY_ENOMEM;
+    }
+    if (sound) {
+        memset(s, 0, sizeof *s);
+        s->grad = -1;
+        s->kind = moy_fs_crc32_file(live, &s->crc, &s->len) == 0 ? K_HELD : K_ABSENT;
+        return 0;
+    }
+    if (of_manifest(file, strlen(file))) {
+        int rc = state_of(j, file, NULL, 0, s);
+        return rc == 0 || rc == MOY_ENOMEM ? rc : MOY_FS_NONE;
+    }
+    int got = moy_fs_read(live, NULL, b);
+    if (got != 0 && moy_fs_exists(live)) {
+        return MOY_FS_NONE;
+    }
+    return state_of(j, file, got == 0 ? (b->p != NULL ? b->p : "") : NULL, b->n, s);
+}
+
+int moy_journal_base(const char *cart, const char *const *files, size_t nfiles,
+                     size_t sounds, int mark, int64_t ts, uint32_t *step) {
+    jr_t j;
+    *step = 0;
+    int rc = load(&j, cart);
+    for (size_t i = 0; i < nfiles && rc == 0; i++) {
+        moy_jstep_t st = { .ts = ts, .at = -1 };
+        state_t s;
+        moy_buf_t b;
+        rc = state_now(&j, files[i], i >= nfiles - sounds, &b, &s);
+        if (rc == 0) {
+            s.base = 1;
+            rc = commit(&j, files[i], &s, &st);
+        } else if (rc == MOY_FS_NONE) {
+            rc = 0;                     // nothing said of it
+        }
+        moy_buf_free(&b);
+        const cur_t *c = cursor_of(&j, files[i], strlen(files[i]));
+        for (size_t k = 0; c != NULL && k < j.n; k++) {
+            if (j.e[k].seq == c->seq && (uint32_t)j.e[k].step > *step) {
+                *step = (uint32_t)j.e[k].step;
+            }
+        }
+    }
+    if (rc == 0 && mark) {
+        char *p = moy_arena_join(&j.a, j.jdir, MARK);
+        rc = p == NULL ? MOY_ENOMEM
+             : put_mark(&j, files, nfiles, NULL, j.n ? j.e[j.n - 1u].seq : 0, moy_fs_exists(p));
+    }
+    moy_arena_free(&j.a);
+    return rc;
+}
+
+int moy_journal_done(const char *cart) {
     jr_t j;
     int rc = jr_open(&j, cart);
     if (rc == 0) {
-        rc = append(&j, file, data, n, grad, ops, ops_n, ts, seq);
+        rc = unmark(&j);
+    }
+    moy_arena_free(&j.a);
+    return rc;
+}
+
+int moy_journal_recover(const char *cart, moy_buf_t *out) {
+    jr_t j;
+    int rc = jr_open(&j, cart), did = 0;
+    char *p = rc == 0 ? moy_arena_join(&j.a, j.jdir, MARK) : NULL;
+    moy_buf_t b = { NULL, 0 };
+    if (p == NULL || !moy_fs_exists(p)) {
+        moy_arena_free(&j.a);
+        return -rc;
+    }
+    rc = load_entries(&j);
+    rc = rc == 0 ? load_cursors(&j) : rc;
+    if (rc == 0 && moy_fs_read_file(p, (size_t)-1, &b) == 0 && b.n != 0) {
+        size_t n = 0;
+        move_t *m = moy_arena_alloc(&j.a, (j.nc + 1u) * sizeof(move_t));
+        rc = m == NULL ? MOY_ENOMEM : 0;
+        for (size_t i = 0; i < j.nc && rc == 0; i++) {
+            cur_t *c = &j.c[i];
+            const jent_t *prev, *next;
+            move_t *x = &m[n];
+            memset(x, 0, sizeof *x);
+            x->c = c;
+            x->from = x->to = at_cursor(&j, c, &prev, &next);
+            x->cut = 1;
+            if (x->to == NULL || !in_mark(b.p, b.p + b.n, c->file, c->file_n, &x->back)) {
+                continue;
+            }
+            for (size_t q = 0; x->back >= 0 && q < j.n; q++) {
+                if (of_file(&j.e[q], c->file, c->file_n) && j.e[q].seq <= x->back) {
+                    x->to = &j.e[q];
+                }
+            }
+            x->live = moy_arena_join(&j.a, cart, c->file);
+            if (x->live == NULL) {
+                rc = MOY_ENOMEM;
+            } else if (x->to->kind != K_SNAP || read_snap(&j, x->to, &x->b) == 0) {
+                n++;
+            }
+        }
+        for (size_t i = 0; i < n && rc == 0; i++) {
+            rc = put_move(&j, &m[i]);
+        }
+        if (rc == 0) {
+            rc = say_moves(m, n, NULL, 1, out);
+            did = rc == 0;
+        }
+        for (size_t i = 0; i < n && rc == 0; i++) {     // an unfinished save's entries go
+            m[i].c->seq = m[i].to->seq;
+            apply_grad(&j, m[i].to);
+            for (size_t k = 0; m[i].back >= 0 && k < j.n; k++) {
+                if (j.e[k].seq > m[i].back && of_file(&j.e[k], m[i].c->file, m[i].c->file_n)) {
+                    j.e[k].line = NULL;
+                }
+            }
+        }
+        rc = rc == 0 ? settle(&j) : rc;
+        for (size_t i = 0; i < n; i++) {
+            moy_buf_free(&m[i].b);
+        }
+    }
+    if (rc == 0 && !did) {
+        rc = unmark(&j);
+    }
+    moy_buf_free(&b);
+    moy_arena_free(&j.a);
+    return rc ? -rc : did;
+}
+
+int moy_journal_sound(const char *cart, const char *file, const void *data, size_t n,
+                      moy_jstep_t *st) {
+    jr_t j;
+    state_t s;
+    st->seq = 0;
+    int rc = load(&j, cart), gone = 0;
+    char *live = rc == 0 ? moy_arena_join(&j.a, cart, file) : NULL;
+    if (rc == 0 && live == NULL) {
+        rc = MOY_ENOMEM;
+    }
+    size_t fn = strlen(file);
+    if (rc == 0) {
+        cur_t *c = cursor_of(&j, file, fn);
+        const jent_t *prev, *next, *was = c != NULL ? at_cursor(&j, c, &prev, &next) : NULL;
+        memset(&s, 0, sizeof s);
+        s.grad = -1;
+        s.kind = data != NULL ? K_HELD : K_ABSENT;
+        s.len = (uint32_t)n;
+        s.crc = data != NULL ? moy_fs_crc32(0, data, n) : 0;
+        if (was != NULL && st->at >= 0 && stand_at(&j, c, st->at)) {
+            const jent_t *now = at_cursor(&j, c, &prev, &next);
+            rc = leave(&j, was, file, fn, live);
+            if (rc == MOY_FS_NONE) {
+                rc = moy_fs_remove(live);
+            }
+            if (rc == 0 && now->kind == K_HELD) {
+                rc = enter(&j, now, live, &gone);
+            }
+            if (rc == 0) {
+                rc = write_cursors(&j);
+            }
+            was = now;
+        }
+        if (rc == 0 && (was == NULL || !same_state(&j, was, &s))) {
+            rc = leave(&j, was, file, fn, live);
+            if (rc == 0 || rc == MOY_FS_NONE) {
+                rc = data != NULL ? moy_fs_write_bytes(live, data, n)
+                     : moy_fs_exists(live) ? moy_fs_remove(live) : 0;
+            }
+            st->at = -1;
+            if (rc == 0) {
+                rc = commit(&j, file, &s, st);
+            }
+        } else if (rc == 0 && data != NULL && !moy_fs_exists(live)) {
+            rc = moy_fs_write_bytes(live, data, n);
+        }
+        share(&j);
     }
     moy_arena_free(&j.a);
     return rc;
@@ -895,7 +1772,7 @@ int moy_journal_snap(const char *cart, uint32_t seq, moy_buf_t *out) {
     }
     const jent_t *e = rc == 0 ? by_seq(&j, seq) : NULL;
     if (rc == 0) {
-        rc = e != NULL ? read_snap(&j, e, out) : MOY_FS_NONE;
+        rc = e != NULL && e->kind == K_SNAP ? read_snap(&j, e, out) : MOY_FS_NONE;
     }
     moy_arena_free(&j.a);
     return rc;
@@ -905,30 +1782,27 @@ int moy_journal_restore(const char *cart, uint32_t seq, int64_t ts,
                         uint32_t *seq_out) {
     jr_t j;
     *seq_out = 0;
-    int rc = jr_open(&j, cart);
-    if (rc == 0) {
-        rc = load_entries(&j);
-    }
+    int rc = load(&j, cart);
     const jent_t *e = rc == 0 ? by_seq(&j, seq) : NULL;
     moy_buf_t b = { NULL, 0 };
     if (rc == 0) {
-        rc = e != NULL ? read_snap(&j, e, &b) : MOY_FS_NONE;
+        rc = e != NULL && e->kind == K_SNAP ? read_snap(&j, e, &b) : MOY_FS_NONE;
     }
-    char *file = rc == 0 ? moy_arena_dup(&j.a, e->file, e->file_n) : NULL;
-    char *live = file != NULL ? moy_arena_join(&j.a, cart, file) : NULL;
+    char *live = rc == 0 ? moy_arena_join(&j.a, cart, e->file) : NULL;
     if (rc == 0 && live == NULL) {
         rc = MOY_ENOMEM;
     }
     if (rc == 0) {
         rc = moy_fs_publish(live, b.p, b.n);
     }
-    jr_t k;
     if (rc == 0) {
-        rc = jr_open(&k, cart);
+        moy_jstep_t st = { .ts = ts, .at = -1 };
+        state_t s;
+        rc = state_of(&j, e->file, b.p, b.n, &s);
         if (rc == 0) {
-            rc = append(&k, file, b.p, b.n, -1, NULL, 0, ts, seq_out);
+            rc = commit(&j, e->file, &s, &st);
         }
-        moy_arena_free(&k.a);
+        *seq_out = st.seq;
     }
     moy_buf_free(&b);
     moy_arena_free(&j.a);

@@ -2,11 +2,14 @@
 #   journal_list      a file's entries (#136's timeline)
 #   journal_snap      one entry's snapshot
 #   journal_restore   an old snapshot appended as a new commit
-#   journal_append    record a commit: snapshot and op batch
-#   journal_undo      restore the previous snapshot
-#   journal_redo      re-apply the next snapshot
-#   journal_can_undo  can undo, read-only
-#   journal_compact   drop the oldest entries to the budget
+#   journal_base      what a save's files held before it
+#   journal_append    record what a save made of a file
+#   journal_sound     a recording saved or taken away, with its entry
+#   journal_undo      take the newest step back
+#   journal_redo      take the next step again
+#   journal_can_both  can undo and can redo, read-only
+#   journal_recover   a save or a walk the power cut, put right
+#   journal_compact   thin the history to the budget
 #   journal_gen       moves with every journal write made here
 # The per-project undo/redo journal (#7), moy_carts re-exports every name here.
 # Its body is native/moy_store/moy_journal.c on every tier (the module
@@ -34,6 +37,11 @@ import moy_store as _native
 #                  diffs: MicroPython-safe (no difflib), and one bad snapshot loses one
 #                  step, never the whole history. The stamp is what lets the NEXT
 #                  commit's no-op check answer without reading the snapshot back.
+#                  In the snapshot's place an entry may say `"absent": 1` (no such
+#                  file), `"held": "s/..."` (a recording) or `"info": ...` (what the
+#                  manifest says: "manifest.json" its title and author, "scenes" its
+#                  list): moy_journal.h, THE ENTRIES. `"step"` is the seq of the first
+#                  entry of the same save, and `"note"` that step's small value.
 #   cursor.json    {"cursors": {file: seq, ...}, "seq": N, "bytes": B} -- a PER-FILE
 #                  undo position map (#111: one cursor per journaled file, so an undo
 #                  on one file/tab never walks another file's timeline, and redo only
@@ -75,24 +83,27 @@ import moy_store as _native
 # reads as the same map) -- but each still happens in this order, and the cursor is only
 # ever advanced to seqs whose snapshot and log line are already durable.
 #
+# OPEN (`open.json`): the files a save or a walk of more than one is moving, there
+#   until it is whole; `journal_recover`, as the cart loads, takes a save cut part way
+#   back whole and finishes a walk.
+#
 # WALK (#111 PER-FILE): each file F carries its own cursor C[F] = the seq of F's applied
-#   (live) snapshot. A walk takes an OPTIONAL `files` filter (a tuple of journal file
-#   names; None = the legacy whole-project walk over every file):
-#   undo  = among the filtered files that CAN step back (C[F] is not F's first snapshot),
-#           restore the NEWEST one's (max C[F]) PREVIOUS snapshot over the live file and
-#           step ONLY that file's cursor back one F-entry (floor = a file's first
-#           journaled snapshot; finer, in-session undo stays in the editor's RAM).
-#   redo  = among the filtered files, re-apply the chronologically-nearest next commit
-#           (the smallest F-entry seq > C[F]) and step that file's cursor forward.
-#   a NEW commit of file F while F is rewound TRUNCATES only F's redo tail (Google-Docs
-#   rule, PER-FILE -- other files' redo tails survive).
+#   (live) entry, and the entries of one save are one STEP. A walk takes an OPTIONAL
+#   `files` filter (a tuple of journal file names; None = every file):
+#   undo  = the newest step that moved a filtered file taken back whole: every file
+#           still standing at it goes to the entry before it (floor = what a file held
+#           before the first save; finer, in-session undo stays in the editor's RAM).
+#   redo  = the nearest step ahead of a filtered file, taken again whole.
+#   a NEW commit of file F while F is rewound TRUNCATES F's redo tail and that of the
+#   `files` it names (Google-Docs rule; other files' redo tails survive).
 #
 # ROTATION: a per-project cap of 64 entries OR 512KB of snapshots (whichever first,
 # measured by summing the entries' own recorded `len` -- derived, so it cannot drift
-# and costs no os.stat per snapshot);
-# journal_compact drops the OLDEST entries + their snapshots (a full journal.jsonl
-# rewrite + snapshot deletes -- the one place the journal is not append-only). It
-# never drops any file's current-state snapshot or the redo tail.
+# and costs no os.stat per snapshot), past which every second step of the older half
+# goes, whole (a full journal.jsonl rewrite + snapshot deletes -- the one place the
+# journal is not append-only). A file's first state, its current one, the one before
+# that and the redo tail stay. Recordings have a share of their own
+# (MOY_JOURNAL_MAX_HELD): past it the oldest's bytes go and its entry stays.
 
 JOURNAL_DIR = "journal"
 JOURNAL_LOG = "journal.jsonl"
@@ -115,17 +126,6 @@ def _journal_ts():
         return 0
 
 
-def journal_entry_ops(entry):
-    """The fine-grained op batch (#111) an entry carries between its snapshot and
-    the previous one, or [] for a pre-#111 entry (the field is additive, so old
-    journals -- and every non-ops commit -- simply have no `ops` key). Guarded so
-    a hand-mangled value never crashes a walk: anything but a list reads as []."""
-    if not isinstance(entry, dict):
-        return []
-    ops = entry.get("ops")
-    return ops if isinstance(ops, list) else []
-
-
 def _files(files):
     return None if files is None else list(files)
 
@@ -134,70 +134,100 @@ _GEN = [0]
 
 
 def journal_gen():
-    """An int that moves with every write a verb here makes to any cart's
-    journal, and with every cart deleted (`journal_moved`): every write to a
-    journal goes through this module, so an answer of `journal_can_both`
-    keyed on it, the cart and the files is the answer while it holds."""
-    return _GEN[0]
+    """An int that moves with every write to any cart's journal, a sync's and
+    another window's too, and with every cart deleted (`journal_moved`): an
+    answer of `journal_can_both` keyed on it, the cart and the files is the
+    answer while it holds."""
+    return _native.journal_gen() + _GEN[0]
 
 
 def journal_moved():
-    """A journal changed outside the verbs here (its cart deleted)."""
+    """A cart was deleted: its journal went with it."""
     _GEN[0] += 1
 
 
-def journal_append(cart_dir, file, new_bytes, grad=None, ops=None):
-    """Record a commit of `file`'s `new_bytes`: its seq, or None when the file's
-    current snapshot already holds them (or there are none). `grad` is the
-    graduation rider (a bool, None for none), `ops` the op batch."""
-    if new_bytes is None:
-        return None
-    try:
-        return _native.journal_append(cart_dir, file, new_bytes,
-                                      None if grad is None else int(grad),
-                                      json.dumps(list(ops)) if ops else None,
-                                      _journal_ts())
-    finally:
-        _GEN[0] += 1
+def journal_base(cart_dir, files, sounds=(), mark=False):
+    """Before a save writes `files` and the recordings `sounds`: each one's
+    state now, where the journal does not stand at it. `mark`: the save moves
+    more than one file, so a cut in it is taken back as the cart next opens
+    (`journal_recover`) unless `journal_done` said it was whole. The newest
+    step they stand at, 0 for none."""
+    return _native.journal_base(cart_dir, list(files) + list(sounds), len(sounds),
+                    mark, _journal_ts())
+
+
+def journal_done(cart_dir):
+    """The step begun by a `journal_base` with `mark`, or by a walk that says
+    it is `marked`, is whole."""
+    _native.journal_done(cart_dir)
+
+
+def journal_append(cart_dir, file, data, grad=None, step=0, at=None, files=None,
+                   note=None, exact=False):
+    """After a save wrote `file`: `data` is what it became, None where it was
+    removed; for manifest.json, JSON holding its title and author. The entry's
+    seq, or None where the file already stood at this state. `grad` is the
+    graduation rider (a bool, None for none). `step` is the seq of the
+    save's first entry, 0 for that one; `at` the step the
+    document came from where the editor went back in RAM, `exact` where it
+    is that step's to the edit, whose own bytes go back; `files` those whose
+    redo goes with a new entry, beside `file`'s; `note` a small value kept
+    with the step."""
+    return _native.journal_append(cart_dir, file, data,
+                    None if grad is None else int(grad),
+                    _journal_ts(), step, at,
+                    _files(files), None if note is None else json.dumps(note), exact)
+
+
+def journal_sound(cart_dir, file, pcm, step=0, at=None, files=None, note=None,
+                  exact=False):
+    """The recording `file` saved (`pcm`) or taken from the cart (None), with
+    its entry, as `journal_append`; it writes and moves the file itself."""
+    return _native.journal_sound(cart_dir, file, pcm, _journal_ts(), step, at,
+                    _files(files), None if note is None else json.dumps(note), exact)
+
+
+def _moved(text):
+    return None if text is None else json.loads(text)
 
 
 def journal_undo(cart_dir, files=None):
-    """The newest of `files` (None: every file) stepped back one snapshot: the
-    file's name, or None at the floor or over a damaged snapshot."""
-    try:
-        return _native.journal_undo(cart_dir, _files(files))
-    finally:
-        _GEN[0] += 1
+    """The newest step that moved one of `files` (None: any file) taken back
+    whole: {"files": those it moved, "gone": the recordings whose bytes are no
+    longer kept, "note": the step's, "marked": whether `journal_done` is owed
+    once the caller has made what follows}. None at the floor or over a
+    damaged snapshot."""
+    return _moved(_native.journal_undo(cart_dir, _files(files)))
 
 
 def journal_redo(cart_dir, files=None):
-    """The nearest next snapshot of `files` re-applied: the file's name, or None."""
-    try:
-        return _native.journal_redo(cart_dir, _files(files))
-    finally:
-        _GEN[0] += 1
+    """The nearest step ahead that moves one of `files`, as `journal_undo`."""
+    return _moved(_native.journal_redo(cart_dir, _files(files)))
+
+
+def journal_recover(cart_dir):
+    """A save or a walk the power cut, put right: what it moved, as
+    `journal_undo`, or None where there was none."""
+    return _moved(_native.journal_recover(cart_dir))
 
 
 def journal_can_undo(cart_dir, files=None):
-    return _native.journal_can(cart_dir, False, _files(files))
+    return _native.journal_can(cart_dir, False, _files(files), None)
 
 
 def journal_can_redo(cart_dir, files=None):
-    return _native.journal_can(cart_dir, True, _files(files))
+    return _native.journal_can(cart_dir, True, _files(files), None)
 
 
-def journal_can_both(cart_dir, files=None):
-    """(can undo, can redo) of one read."""
-    bits = _native.journal_can(cart_dir, 2, _files(files))
+def journal_can_both(cart_dir, files=None, at=None):
+    """(can undo, can redo) of one read; `at`: as the files stood at that step."""
+    bits = _native.journal_can(cart_dir, 2, _files(files), at)
     return (bool(bits & 1), bool(bits & 2))
 
 
 def journal_compact(cart_dir):
-    """The oldest entries dropped to the budget: how many."""
-    try:
-        return _native.journal_compact(cart_dir)
-    finally:
-        _GEN[0] += 1
+    """The history thinned to the budget: how many entries went."""
+    return _native.journal_compact(cart_dir)
 
 
 def journal_list(cart_dir, file=None):
@@ -214,7 +244,4 @@ def journal_restore(cart_dir, seq):
     """Entry `seq`'s snapshot published over its file and appended as a new
     commit: the new seq, or None when the file already held it or the snapshot
     is gone."""
-    try:
-        return _native.journal_restore(cart_dir, seq, _journal_ts())
-    finally:
-        _GEN[0] += 1
+    return _native.journal_restore(cart_dir, seq, _journal_ts())
