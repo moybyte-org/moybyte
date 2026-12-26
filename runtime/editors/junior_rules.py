@@ -37,6 +37,7 @@ ceiling) is the thing's BODY, kept in place and not shown. Procs and the
 
 import blocks as B
 
+MAX_LEVELS = 8                  # the dashed page goes once there are this many
 LEVEL = ""                      # the level's page key (a thing's is its tag)
 
 # A strip's kinds.

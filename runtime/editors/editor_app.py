@@ -1462,8 +1462,11 @@ class EditorApp:
             self.theme.commit()
             return
         j = self._junior()
-        if j is not None:
-            j.commit()                  # the Map page's map and scenes
+        if j is not None and not self.project.read_only:
+            with j.step():
+                j.commit()              # its other pages' files
+                self.save_tab(self.tab)
+            return
         self.save_tab(self.tab)
 
     def save_tab(self, tab):

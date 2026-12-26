@@ -158,9 +158,8 @@ class _Step:
         Answers the step the document stands at in `hist`, the tab's History,
         to give `append` (`History.undone`)."""
         p = self.p
-        if (hist is not None and p.ws.editor_app.junior
-                and hist is not p._blocks_history()):
-            hist.clear()        # Junior's edits are none of its own, but the rules
+        if hist is not None and p.ws.editor_app.junior:
+            hist.clear()        # Junior's edits are none of its own
         known = p._based
         if known is None or known[0] != self.h:
             known = p._based = (self.h, set())

@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
 from ws_helpers import things                     # noqa: E402
-from runtime import host_app                    # noqa: E402
+from runtime import moy_journal, host_app                    # noqa: E402
 from runtime import junior_rules as R           # noqa: E402
 from runtime import junior_kinds as K           # noqa: E402
 from runtime import junior_hints as Hn          # noqa: E402
@@ -1134,9 +1134,9 @@ def test_a_keyboards_enter_picks_and_its_esc_goes_back(junior):
     drv.escape()
     _frames(ws, drv, 2)
     assert j._on_grid()
-    n = len(j._done)
+    n = len(_steps(ws))
     enter()
-    assert len(j._done) == n + 1 and not j.paintview().drawing, "Enter paints one pixel"
+    assert len(_steps(ws)) == n + 1 and not j.paintview().drawing, "Enter paints one pixel"
 
 
 def test_play_says_nothing_under_touch_alone(junior):
@@ -1361,7 +1361,7 @@ def test_a_drag_on_the_page_pans_it_and_stamps_nothing(jmap):
     drv.frame(DT)
     drv.touch_up()
     drv.frame(DT)
-    assert m.cam[1] > 0 and bytes(tm.cells) == cells and not j._done
+    assert m.cam[1] > 0 and bytes(tm.cells) == cells and not _steps(ws)
 
 
 def test_undo_from_another_tab_lands_on_the_map_and_flashes_the_stamp(jmap):
@@ -1385,7 +1385,6 @@ def test_undo_walks_rules_and_map_steps_in_the_order_they_were_made(jmap):
     ws, drv = jmap
     j = _j(ws)
     _jump(ws, drv)
-    j._done = []
     _stamp(ws, drv, "coin", 2, 4)
     _tap(ws, drv, lambda t: t == ("tab", "rules"))
     _tap(ws, drv, lambda t: t == ("tile", 1, 0))
@@ -1427,18 +1426,18 @@ def test_wider_moves_the_level_home_and_plays_it_wide_and_undo_takes_it_back(jma
     j = _j(ws)
     m = j.mapview()
     _tap(ws, drv, lambda t: t == ("level", 1))
-    tm = ws.run.project.tilemap
-    slot = [[tm.mget(20 + cx, cy) for cx in range(20)] for cy in range(15)]
+    tm = lambda: ws.run.project.tilemap
+    slot = [[tm().mget(20 + cx, cy) for cx in range(20)] for cy in range(15)]
     starts = sorted((a["tag"], a["x"], a["y"]) for a in m.scene(1).rows)
     assert m.origin(1) == (20, 0) and m.screens(1) == 1 and m.most() == 3
     assert ("wide", -1) not in [t for _r, t in j._targets]      # narrower: dim
     _tap(ws, drv, lambda t: t == ("wide", 1))
     _frames(ws, drv, 3)
     assert m.screens(1) == 2 and m.origin(1) == m.home(1) == (60, 30) and m.cols(1) == 40
-    assert (tm.w, tm.h) == (120, 45)
-    assert [[tm.mget(60 + cx, 30 + cy) for cx in range(20)] for cy in range(15)] == slot
-    assert all(tm.mget(20 + cx, cy) < 0 for cx in range(20) for cy in range(15))
-    assert all(tm.mget(80 + cx, 43) == 16 and tm.mget(80 + cx, 44) == 17 for cx in range(40))
+    assert (tm().w, tm().h) == (120, 45)
+    assert [[tm().mget(60 + cx, 30 + cy) for cx in range(20)] for cy in range(15)] == slot
+    assert all(tm().mget(20 + cx, cy) < 0 for cx in range(20) for cy in range(15))
+    assert all(tm().mget(80 + cx, 43) == 16 and tm().mget(80 + cx, 44) == 17 for cx in range(40))
     assert sorted((a["tag"], a["x"], a["y"]) for a in m.scene(1).rows) == [
         (tag, x + 320, y + 240) for tag, x, y in starts]
     assert ws.ns["level"] == 1 and (ws.ns["level_x"], ws.ns["level_y"], ws.ns["level_w"]) == (480, 240, 320)
@@ -1451,9 +1450,9 @@ def test_wider_moves_the_level_home_and_plays_it_wide_and_undo_takes_it_back(jma
     # Undo: its screen as it was; Redo: wide again
     _tap(ws, drv, lambda t: t == ("undo", False))
     assert m.screens(1) == 1 and m.origin(1) == (20, 0) and j.tab == "map"
-    assert [[tm.mget(20 + cx, cy) for cx in range(20)] for cy in range(15)] == slot
+    assert [[tm().mget(20 + cx, cy) for cx in range(20)] for cy in range(15)] == slot
     assert sorted((a["tag"], a["x"], a["y"]) for a in m.scene(1).rows) == starts
-    assert all(tm.mget(60 + cx, 30 + cy) < 0 for cx in range(60) for cy in range(15))
+    assert all(tm().mget(60 + cx, 30 + cy) < 0 for cx in range(60) for cy in range(15))
     assert m.flash[:3] == (1, 19, 12)
     _frames(ws, drv, 3)
     assert (ws.ns["level_x"], ws.ns["level_w"]) == (160, 160)
@@ -1476,9 +1475,9 @@ def test_a_new_level_and_a_width_are_undo_steps_and_keep_the_steps_before_them(j
     ws, drv = jmap
     j = _j(ws)
     m = j.mapview()
-    tm = ws.run.project.tilemap
+    tm = lambda: ws.run.project.tilemap
     j.play_level(2)
-    first = bytes(tm.cells[:tm.w])
+    first = bytes(tm().cells[:tm().w])
     m.stamp = 17
     j.stamp_at((5, 4))
     j.play_level(6)
@@ -1486,7 +1485,7 @@ def test_a_new_level_and_a_width_are_undo_steps_and_keep_the_steps_before_them(j
     _tap(ws, drv, lambda t: t == ("level", -1))
     assert m.count() == 8 and j.level == 7
     _tap(ws, drv, lambda t: t == ("wide", 1))
-    assert m.screens(7) == 2 and tm.w == 120
+    assert m.screens(7) == 2 and tm().w == 120
     ws.editor_app.save_current()
     assert os.path.exists(ws.cart["path"] + "/scenes/level8.moyscene")
     j.undo()
@@ -1495,14 +1494,14 @@ def test_a_new_level_and_a_width_are_undo_steps_and_keep_the_steps_before_them(j
     assert m.count() == 7 and j.level == 6
     j.undo()
     x, y = m.origin(2)
-    assert tm.mget(x + 5, y + 4) < 0 and bytes(tm.cells[:len(first)]) == first
+    assert tm().mget(x + 5, y + 4) < 0 and bytes(tm().cells[:len(first)]) == first
     ws.editor_app.save_current()
     assert not os.path.exists(ws.cart["path"] + "/scenes/level8.moyscene")
     man = json.loads(open(ws.cart["path"] + "/manifest.json").read())
     assert "level8" not in json.dumps(man)
     for _ in range(3):
         j.undo(True)
-    assert tm.mget(x + 5, y + 4) == 17 and m.count() == 8 and m.screens(7) == 2 and j.level == 7
+    assert tm().mget(x + 5, y + 4) == 17 and m.count() == 8 and m.screens(7) == 2 and j.level == 7
     ws.editor_app.save_current()
     assert os.path.exists(ws.cart["path"] + "/scenes/level8.moyscene")
 
@@ -1719,7 +1718,7 @@ def test_a_ground_picture_dragged_to_backdrop_lets_moy_through_one_undo_step(jma
     p = ws.run.project
     _drag_to(ws, drv, lambda t: t == ("stamp", 18), lambda t: t == ("drawer", K.BACKDROP))
     assert not p.flags[18] & 1 and _flags_file(ws, 18) & 1 == 0
-    assert j._done[-1][0] == "kinds" and len(j._done) == 1
+    assert _steps(ws)[-1][0] == "kinds" and len(_steps(ws)) == 1
     m = j.mapview()
     assert m.drawer == K.BACKDROP and m.stamp == 18 and 18 in j.kinds().drawer(K.BACKDROP)
     _frames(ws, drv, 3)
@@ -1770,7 +1769,7 @@ def test_a_thing_dragged_to_ground_becomes_solid_cells_and_back_again(jmap):
     obj = [o for o in j.program()["objects"] if o["tag"] == "coin"][0]
     assert obj["tile"] == coin and R.strips(j.program(), "coin")      # its rules stay
     assert "coin" in [k for k, _t in j.pages()] and not j.kinds().placed("coin")
-    assert coin in j.kinds().drawer(K.GROUND) and len(j._done) == 1
+    assert coin in j.kinds().drawer(K.GROUND) and len(_steps(ws)) == 1
     assert "coin" not in j.kinds().drawer(K.THINGS)
     _tap(ws, drv, lambda t: t == ("tab", "rules"))
     assert ("page", "coin") not in [t for _r, t in j._targets]   # no coin cell on Level 1
@@ -1799,9 +1798,9 @@ def test_the_hero_stays_a_thing_and_a_short_drag_is_a_tap(jmap):
     j = _j(ws)
     _tap(ws, drv, lambda t: t == ("drawer", K.THINGS))
     _drag_to(ws, drv, lambda t: t == ("stamp", "moy"), lambda t: t == ("drawer", K.GROUND))
-    assert not j._done and "moy" in j.kinds().drawer(K.THINGS) and j.carry is None
+    assert not _steps(ws) and "moy" in j.kinds().drawer(K.THINGS) and j.carry is None
     _tap(ws, drv, lambda t: t == ("stamp", "flag"))
-    assert j.mapview().stamp == "flag" and not j._done
+    assert j.mapview().stamp == "flag" and not _steps(ws)
 
 
 def test_holding_a_stamps_key_offers_the_drawers_to_move_it_to(jmap):
@@ -1846,7 +1845,7 @@ def test_the_sky_stamp_steps_the_sky_and_undo_takes_it_back(jmap):
     blue = _px(ws, *_cell(ws, 1, 6))
     _tap(ws, drv, lambda t: t == ("stamp", K.SKY))
     assert k.sky() == "orange" and k.sky_block()["p"]["color"] == "orange"
-    assert j._done == [("sky", "map")]
+    assert _steps(ws) == [("sky", "map")]
     _frames(ws, drv, 3)
     sky = _px(ws, *_cell(ws, 1, 6))
     assert sky == _px(ws, *_cell(ws, 1, 7)) and sky != blue
@@ -1927,7 +1926,7 @@ def test_a_stroke_paints_the_things_sprite_saved_and_the_level_restarted(jpaint)
     drv.touch_up()
     drv.frame(DT)
     assert [_sprite_px(ws, n, x, 0) for x in range(3)] == [8, 8, 8]
-    assert j._done == [("paint", "moy")] and j.restarted
+    assert _steps(ws) == [("paint", "moy")] and j.restarted
     assert open(ws.cart["path"] + "/sprites.moygfx").read() != before
     _tap(ws, drv, lambda t: t == ("tab", "rules"))
     _tap(ws, drv, lambda t: t == ("undo", False))
@@ -1964,7 +1963,7 @@ def test_the_mirror_bucket_and_eraser_and_a_thing_picks_the_sprite(jpaint):
     drv.touch_up()
     _frames(ws, drv, 2)
     assert _sprite_px(ws, n, 1, 7) == 10
-    assert len(j._done) == 3
+    assert len(_steps(ws)) == 3
 
 
 def test_a_drawers_new_makes_an_empty_picture_of_its_kind_to_paint(jpaint):
@@ -2038,6 +2037,7 @@ def test_a_picture_nothing_wears_goes_at_once_and_undo_brings_it_back(jpaint):
     _tap(ws, drv, lambda t: t == ("drawer", K.GROUND))
     _tap(ws, drv, lambda t: t == ("new", K.GROUND))
     _fill(ws, 32, 9)
+    j.did(("paint", 32))
     _frames(ws, drv, 2)
     _tap(ws, drv, lambda t: t == ("pbin",))
     assert j.pick is None and 32 not in k.drawer(K.GROUND) and k.blank(32)
@@ -2057,31 +2057,33 @@ def test_a_thing_in_use_is_asked_about_and_goes_with_its_rules(jpaint):
     j = _j(ws)
     k = j.kinds()
     p = ws.run.project
-    j.edit(R.add_rule, "moy", "bump:coin", ["again"])
+    j.edit(R.add_rule, "moy", "bump:coin", [R.make_action(j.program(), "again")])
     j.mapview().stamp = "coin"
     j.paintview().open("coin")
     _frames(ws, drv, 2)
     tile = k.tile_of("coin")
-    was = (json.dumps(j.program()), [j.mapview().scene(n).serialize() for n in range(7)],
+    prog = lambda: {k: v for k, v in json.loads(json.dumps(j.program())).items()
+                    if k not in ("made", "was")}         # the file's stamps, not the program
+    was = (prog(), [j.mapview().scene(n).serialize() for n in range(7)],
            p.sheet.to_hex())
-    steps = len(j._done)
+    steps = len(_steps(ws))
     _tap(ws, drv, lambda t: t == ("pbin",))
     assert j.pick["kind"] == "delete" and j.pick["n"] == sum(
         a["tag"] == "coin" for a in k.actors()) > 0
     _shot(ws, "paint-delete")
     _tap(ws, drv, lambda t: t == ("delete", 0))
-    assert j.pick is None and k.placed("coin") and len(j._done) == steps
+    assert j.pick is None and k.placed("coin") and len(_steps(ws)) == steps
     _tap(ws, drv, lambda t: t == ("pbin",))
     _tap(ws, drv, lambda t: t == ("delete", 1))
     assert not k.placed("coin") and "coin" not in k.tags() and k.blank(tile)
     assert "bump:coin" not in [s.when for s in R.strips(j.program(), "moy")]
     assert not any(b["p"]["pic"] == tile for b in R.counters(j.program()))
     assert j.paintview().pic in k.drawer(K.THINGS) and j.mapview().stamp != "coin"
-    assert len(j._done) == steps + 1
+    assert len(_steps(ws)) == steps + 1
     _frames(ws, drv, 4)
     assert ws.run.player.cart_error is None
     _tap(ws, drv, lambda t: t == ("undo", False))
-    assert (json.dumps(j.program()), [j.mapview().scene(n).serialize() for n in range(7)],
+    assert (prog(), [j.mapview().scene(n).serialize() for n in range(7)],
             p.sheet.to_hex()) == was
     assert j.tab == "paint" and j.paintview().pic == "coin"
 
@@ -2098,7 +2100,7 @@ def test_a_map_picture_deleted_leaves_its_cells_empty(jpaint):
     _tap(ws, drv, lambda got: got == ("delete", 1))
     assert t + 1 not in tm.cells and t not in j.kinds().drawer(K.GROUND)
     j.undo()
-    assert bytes(tm.cells) == cells
+    assert bytes(ws.run.project.tilemap.cells) == cells
 
 
 def test_the_heros_picture_deleted_leaves_an_empty_one_to_draw(jpaint):
@@ -2182,7 +2184,7 @@ def test_the_keys_alone_paint_a_sprite_and_take_its_colours_away(jpaint):
     _frames(ws, drv, 2)
     assert j.keys and j.tab == "paint"
     assert _walk(ws, drv, "right", "b") == ("grid",)
-    assert pv.cursor() == (4, 4) and not j._done
+    assert pv.cursor() == (4, 4) and not _steps(ws)
     _walk(ws, drv, "up", "up", "up", "up", "left", "left", "left", "left")
     assert pv.cursor() == (0, 0) and j._on_grid()
     x, y, cell = pv._geo
@@ -2190,7 +2192,7 @@ def test_the_keys_alone_paint_a_sprite_and_take_its_colours_away(jpaint):
     _stroke(ws, drv, "right", "right", "down")
     ink = pv.editor().color
     assert [_sprite_px(ws, n, *p) for p in ((0, 0), (1, 0), (2, 0), (2, 1))] == [ink] * 4
-    assert j._done == [("paint", pv.pic)], "one step of Undo"
+    assert _steps(ws) == [("paint", pv.pic)], "one step of Undo"
     _shot(ws, "paint-keys")
     # the eraser by X, twice; it takes the colour away
     class _X:
@@ -2241,10 +2243,10 @@ def test_a_press_of_the_pointer_ends_the_keys_stroke(jpaint):
     drv.frame(DT)
     assert j.paintview().drawing
     _tap(ws, drv, lambda t: t == ("swatch", 8))
-    assert not j.paintview().drawing and len(j._done) == 1
+    assert not j.paintview().drawing and len(_steps(ws)) == 1
     drv.hold("a", False)
     _frames(ws, drv, 2)
-    assert len(j._done) == 1
+    assert len(_steps(ws)) == 1
 
 
 def _reached(j):
@@ -2323,7 +2325,7 @@ def test_the_backdrop_drawer_offers_the_picture_after_the_sky_on_paint_only(jpai
     _shot(ws, "paint-backdrop-drawer")
     # it stays in its drawer: a drag onto Ground moves nothing
     _drag_to(ws, drv, lambda t: t == ("pic", K.PICTURE), lambda t: t == ("drawer", K.GROUND))
-    assert j._done == [] and j.carry is None
+    assert _steps(ws) == [] and j.carry is None
 
 
 def test_the_keys_alone_paint_the_backdrop_picture(jbackdrop):
@@ -2339,7 +2341,7 @@ def test_the_keys_alone_paint_the_backdrop_picture(jbackdrop):
     cx, cy = pv.cursor()
     _stroke(ws, drv, "right", "right")
     assert all(d.get(cx + k, cy + e) for k in range(3) for e in (-1, 0, 1))
-    assert j._done == [("paint", K.PICTURE)]
+    assert _steps(ws) == [("paint", K.PICTURE)]
     _shot(ws, "paint-backdrop-keys")
     drv.hold("left", True)
     for _ in range(75):
@@ -2357,25 +2359,25 @@ def test_the_backdrop_picture_is_painted_saved_and_played_and_undone(jbackdrop):
     from runtime.moyimg import decode_moyimg
     j = _j(ws)
     pv = j.paintview()
-    d = pv.backdrop()
-    assert pv.pic == K.PICTURE and pv.drawer == K.BACKDROP and (d.W, d.H) == (160, 120)
+    d = pv.backdrop
+    assert pv.pic == K.PICTURE and pv.drawer == K.BACKDROP and (d().W, d().H) == (160, 120)
     kinds = [t for _r, t in j._targets]
     assert [t[1:] for t in kinds if t[0] == "ptool"] == \
         [("pen", 1), ("pen", 3), ("pen", 6), ("fill",), ("erase",)]
     assert ("mirror",) not in kinds and pv._geo[2] == 2      # 320x240 on this desk
-    assert not any(d.pix)
+    assert not any(d().pix)
     path = ws.cart["path"] + "/images/backdrop.moyimg"
     assert not os.path.exists(path)
     _tap(ws, drv, lambda t: t == ("swatch", 8))
     _tap(ws, drv, lambda t: t == ("ptool", "pen", 3))
     _bd_stroke(ws, drv, (10, 10), (30, 10))
-    assert [d.get(x, 10) for x in (10, 20, 30)] == [8, 8, 8]
-    assert d.get(20, 11) == 8 and d.get(20, 13) == 0
-    assert j._done == [("paint", K.PICTURE)] and j.restarted
+    assert [d().get(x, 10) for x in (10, 20, 30)] == [8, 8, 8]
+    assert d().get(20, 11) == 8 and d().get(20, 13) == 0
+    assert _steps(ws) == [("paint", K.PICTURE)] and j.restarted
     _shot(ws, "paint-backdrop")
     # saved as the cart's image, and the game draws it over the sky
     got = decode_moyimg(open(path).read())
-    assert got[:2] == (160, 120) and bytes(got[2]) == bytes(d.pix)
+    assert got[:2] == (160, 120) and bytes(got[2]) == bytes(d().pix)
     assert ws.run.project.images[P.BACKDROP] == open(path).read()
     _frames(ws, drv, 3)
     sky = j.kinds().sky_ink()
@@ -2384,31 +2386,31 @@ def test_the_backdrop_picture_is_painted_saved_and_played_and_undone(jbackdrop):
     # the eraser clears to the sky, in the picture and in the game
     _tap(ws, drv, lambda t: t == ("ptool", "erase"))
     _bd_stroke(ws, drv, (20, 10))
-    assert d.get(20, 10) == 0 and d.get(10, 10) == 8
+    assert d().get(20, 10) == 0 and d().get(10, 10) == 8
     _frames(ws, drv, 3)
     assert ws.run.canvas.pix(20, 10) == sky and ws.run.canvas.pix(10, 10) == 8
     # the bucket fills the clear round the stroke
     _tap(ws, drv, lambda t: t == ("ptool", "fill"))
     _tap(ws, drv, lambda t: t == ("swatch", 11))
     _bd_stroke(ws, drv, (100, 100))
-    assert d.get(100, 100) == 11 and d.get(159, 119) == 11 and d.get(10, 10) == 8
-    assert len(j._done) == 3
+    assert d().get(100, 100) == 11 and d().get(159, 119) == 11 and d().get(10, 10) == 8
+    assert len(_steps(ws)) == 3
     # Undo walks back stroke by stroke from another tab, the picture lit
     _tap(ws, drv, lambda t: t == ("tab", "rules"))
     _tap(ws, drv, lambda t: t == ("undo", False))
     assert j.tab == "paint" and pv.pic == K.PICTURE and pv.flash[0] == K.PICTURE
-    assert d.get(100, 100) == 0
+    assert d().get(100, 100) == 0
     _tap(ws, drv, lambda t: t == ("undo", False))
-    assert d.get(20, 10) == 8
+    assert d().get(20, 10) == 8
     _frames(ws, drv, 3)
     assert ws.run.canvas.pix(20, 10) == 8
     _tap(ws, drv, lambda t: t == ("undo", True))
-    assert d.get(20, 10) == 0
+    assert d().get(20, 10) == 0
     _tap(ws, drv, lambda t: t == ("undo", False))
     _tap(ws, drv, lambda t: t == ("undo", False))
-    assert not any(d.pix) and j._done == []
-    j.commit()
-    assert not any(decode_moyimg(open(path).read())[2])
+    assert not any(d().pix) and not j.can_undo()
+    ws.history.settle()
+    assert not os.path.exists(path), "a cart with no picture, as it was"
 
 
 def test_the_backdrop_pencils_word_and_the_stamp_shows_the_painting(jbackdrop):
@@ -2563,7 +2565,7 @@ def test_a_beat_takes_the_picked_chord_saved_restarted_and_undone(jmusic):
     _tap(ws, drv, lambda t: t == ("chord", 1))
     assert mv.chord == 1 and mv._aud_until
     _tap(ws, drv, lambda t: t == ("beat", 0))
-    assert mv.song()["chords"][:2] == [1, 0] and j._done == [("music",)] and j.restarted
+    assert mv.song()["chords"][:2] == [1, 0] and _steps(ws) == [("music",)] and j.restarted
     saved = _sounds(ws)["sfx"]
     st = saved[4]["steps"][0]
     assert st[0] == 53 and st[4:] == [4, 7]                            # F A C
@@ -2689,7 +2691,7 @@ def test_a_ready_sound_is_copied_into_the_bank_and_taken_by_the_tile(jsounds):
     _tap(ws, drv, lambda t: t == ("ready", 0))          # jump: already the bank's sound 1
     assert len(ws.run.audio.bank.sfx) == n + 1
     assert R.number_of(R.strips(ws.block_ui.blocks_ed.program, "coin")[0].acts[1]) == 1
-    for _ in range(3):
+    for _ in range(2):                                  # a sound and its tile are one step
         _tap(ws, drv, lambda t: t == ("undo", False))
     assert len(ws.run.audio.bank.sfx) == n
     assert R.number_of(R.strips(ws.block_ui.blocks_ed.program, "coin")[0].acts[1]) == 0
@@ -3250,12 +3252,12 @@ def test_the_letters_do_on_the_big_page_what_they_do_on_the_small(junior):
     j.handle_input(_Pad("x"))
     assert j.paintview().tool != tool
     j.paintview().tool = "pen"
-    n = len(j._done)
+    n = len(_steps(ws))
     j.paintview().pen_down()
     j._pen_up()
-    assert len(j._done) == n + 1
+    assert len(_steps(ws)) == n + 1
     j.handle_input(_Pad(typed=ord("z")))
-    assert len(j._done) == n
+    assert j.can_undo(True)
     j.tap(("tab", "music"))
     _frames(ws, drv, 2)
     j.handle_input(_Pad(typed=ord("h")))
@@ -3567,6 +3569,11 @@ def test_a_desks_pause_card_fixes_the_game_in_junior_but_over_its_own_frame(juni
     assert ws.editor_app.junior and j.level == 1 and j.hints.current() == ("level", 1, 2)
 
 
+def _steps(ws):
+    """What each of Junior's steps the open cart's journal keeps lands on."""
+    return [tuple(e["note"]) for e in moy_journal.journal_list(ws.cart["path"]) if e.get("note")]
+
+
 def _whole(ws):
     """What a cart's folder holds, by file."""
     top = Path(ws.cart["path"])
@@ -3581,18 +3588,22 @@ def _edited(ws, drv):
     j.solid("coin")
     j.did(j.mapview().put(0, 5, 10))
     _frames(ws, drv)
-    assert len(j._done) >= 3 and j._done[-2][0] == "kinds"
+    assert len(_steps(ws)) >= 3 and _steps(ws)[-2][0] == "kinds"
     j.pick = {"kind": "when", "strip": 0, "tile": -1}
     return j
 
 
 @pytest.mark.parametrize("how", ["another", "again"])
 def test_undo_never_leaves_the_game_it_is_in(junior, how):
-    """Junior's steps are the open workspace's: opened on another game, or on
-    the same one again, Undo, Redo and an open picker have nothing of before."""
+    """A step is its cart's: another game opened, Undo, Redo and an open
+    picker have nothing of before; the same one again, its steps are there
+    still, back to the game as it was first opened, and forward."""
     ws, drv = junior
     first = ws.cart
+    level = lambda: (bytes(ws.run.project.flags), bytes(ws.run.project.tilemap.cells), _j(ws).program())
+    shipped = json.dumps(level()[2]), level()[:2]
     j = _edited(ws, drv)
+    made = level()
     j.undo()                                    # and one to redo
     j.pick = {"kind": "when", "strip": 0, "tile": -1}
     if how == "another":
@@ -3604,15 +3615,19 @@ def test_undo_never_leaves_the_game_it_is_in(junior, how):
     _frames(ws, drv, 8)
     assert _j(ws) is j and j.pick is None
     assert (ws.cart["path"] == first["path"]) == (how == "again")
-    assert j._done == j._undone == []
-    was = _whole(ws)
-    level = lambda: (bytes(ws.run.project.flags), json.dumps(j.program()))
-    old = level()
     if how == "another":
+        assert not j.can_undo() and not j.can_undo(True)
+        was, old = _whole(ws), level()
         for redo in (False, True):
-            j.undo(redo)
+            assert not j.undo(redo)
             _frames(ws, drv)
         assert _whole(ws) == was and level() == old
+        return
+    assert j.undo(True) and level() == made and not j.can_undo(True)
+    while j.can_undo():
+        assert j.undo()
+        _frames(ws, drv, 2)
+    assert level()[:2] == shipped[1] and level()[2] == json.loads(shipped[0])
 
 
 def test_undo_before_the_first_picture_of_another_game_steps_nothing_of_before(junior):
@@ -3621,4 +3636,4 @@ def test_undo_before_the_first_picture_of_another_game_steps_nothing_of_before(j
     ws.home.new_kind("junior")
     flags = bytes(ws.run.project.flags)
     j.undo()
-    assert bytes(ws.run.project.flags) == flags and j._undone == []
+    assert bytes(ws.run.project.flags) == flags and not j.can_undo(True)

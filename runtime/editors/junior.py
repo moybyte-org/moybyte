@@ -5,7 +5,7 @@
 #   Junior.handle_input  the keys and the pad: focus, pick, back, Moy's hint
 #   Junior.follow_hint  Moy's hint followed: its page opened, the hand on its step
 #   Junior.edit       one edit of the rules: recorded, saved, the level restarted
-#   Junior.undo       Undo and Redo: the tab and the strip or cell they changed, flashed
+#   Junior.undo       Undo and Redo, a step of the cart's journal: the strip or cell it changed, flashed
 #   Junior.start_level  the level the frame plays and the Map shows (`level`, _follow)
 #   Junior._counters  the level page's counters row (§2.4); _counter_tap its taps
 #   Junior._goal      the level's goal card, Moy's resting bubble; _asked, Moy asking about a thing
@@ -56,6 +56,7 @@ import ui_draw as _ui
 import iconsets as _icons
 import block_pictures as _pictures
 import junior_rules as R
+from junior_rules import MAX_LEVELS
 import junior_way
 from junior_way import CHOSEN, LIT, OFF, PLATE, PLAY, STAR
 import junior_kinds as K
@@ -72,6 +73,23 @@ _ASK = (0b01110, 0b10001, 0b00001, 0b00110, 0b00100, 0b00000, 0b00100)   # Moy's
 # already a child's finger wide, and its pictures are of one size
 # (iconsets.JUNIOR_PX, 48 px; junior_pics' at 48 and its marks at 24).
 UNIT = 1
+# What Junior's edits write: Undo walks them all as one (`Junior.undo`).
+FILES = ("blocks.json", "main.py", "sprites.moygfx", "flags.moyflags", "map.moymap", "config.json", "sounds.json",
+         "images/backdrop.moyimg", "scenes") + tuple(["scenes/level%d.moyscene" % (n + 1) for n in range(MAX_LEVELS)])
+
+
+def _place_of(files):
+    """The place of a step with no note of Junior's (`did`), an edit of the
+    full Editor's: the page `files` are of."""
+    for f in files:
+        if f in ("blocks.json", "main.py"):
+            return ("rules", None)
+        if f.endswith("moygfx") or f.startswith("images/"):
+            return ("paint", None)
+        if f == "sounds.json":
+            return ("music",)
+    return ("map", None, None, None)
+
 TAB_PITCH, TAB_TOP, TAB_MIN = 100, 14, 52
 HIST_H, HIST_PITCH = 64, 72
 TILE, STRIP_H, STRIP_GAP, WHO_H = 60, 78, 8, 44
@@ -241,12 +259,7 @@ class Junior:
         self._akey = None           # (target, when): A down on a stamp, not yet let go
         self._seek = False          # a hint followed: the next draw goes to its spot
         self._dt = 0.0              # the drawn frame's dt (Moy's jump in "you made a game")
-        # Junior's own order of edits across its pages, for Undo and Redo:
-        # ("rules",) a Blocks step, junior_map's (kind, level, cx, cy),
-        # ("paint", picture), ("music",), a drawer move ("kinds", ..., tab)
-        # or a sky ("sky", tab)
-        self._done = []
-        self._undone = []
+        self._note = None           # what the edit not saved yet leaves Undo to land on (`did`)
         self.strip = None           # the banner Moy's bubble stands in on a small screen, a rect
         self.edits = 0              # moves with every edit, Undo and Redo
 
@@ -285,14 +298,6 @@ class Junior:
             k = self._kinds = K.Kinds(self)
         return k
 
-    def _view(self, kind):
-        """The page an undo entry of `kind` is a step of."""
-        if kind == "paint":
-            return self.paintview()
-        if kind == "music":
-            return self.musicview()
-        return self.mapview()
-
     def _drawers(self):
         """The page whose drawers show: Paint's on Paint, else the Map's."""
         return self.paintview() if self.tab == "paint" else self.mapview()
@@ -304,8 +309,8 @@ class Junior:
         got = self.kinds().move(key, to)
         if got is None:
             return False
-        self._land_kind(got[5])
-        self.did(got + (self.tab,))
+        self._land_kind(got[1])
+        self.did(("kinds", self.tab) + got)
         return True
 
     def delete_kind(self, key):
@@ -313,8 +318,8 @@ class Junior:
         drawer's stamp before it picked."""
         got = self.kinds().delete(key)
         if got is not None:
-            self._land_kind(got[5])
-            self.did(got + (self.tab,))
+            self._land_kind(got[1])
+            self.did(("kinds", self.tab) + got)
 
     def _land_kind(self, at):
         """The open page's drawer on `at`, (stamp, drawer), that stamp picked;
@@ -392,9 +397,18 @@ class Junior:
     def commit(self):
         """What the Map, Paint and Music pages edited, written
         (`EditorApp.save_current`)."""
+        p = self.ws.run.project
+        if p.sheet is not None and p.sheet.dirty or p.flags_dirty:
+            p.commit_sprites()
         for v in (self._map, self._paint, self._music):
             if v is not None:
                 v.commit()
+
+    def step(self):
+        """One save of Junior's, one step of Undo whatever files it writes:
+        it takes the place of every step undone before it."""
+        note, self._note = self._note, None
+        return self.ws.run.project.step(FILES, note)
 
     def play_level(self, n):
         """The frame plays level `n` from its start."""
@@ -407,15 +421,18 @@ class Junior:
         if cell is not None:
             self.did(self.mapview().put(self.level, cell[0], cell[1]))
 
-    def did(self, entry, restart=True):
-        """A page's edit made undo entry `entry` (None: nothing changed): one
-        of Junior's steps, saved and the level restarted (`restart`)."""
-        if entry is None:
+    def did(self, note, restart=True):
+        """A page's edit made (None: nothing changed): one of Junior's
+        steps, saved and the level restarted, or not `restart`, part of the
+        edit that follows it. `note` is what Undo lands on (`_landed`):
+        ("map", level, cx, cy), ("paint", picture), ("music",), ("rules",
+        page), ("sky", tab), or a move's ("kinds", tab, from, to, before,
+        after)."""
+        if note is None:
             return
         self.hints.edited()
         self.edits += 1
-        self._done.append(entry)
-        self._undone = []
+        self._note = note
         if restart:
             self.changed()
 
@@ -489,11 +506,10 @@ class Junior:
             m.quiet()
 
     def _let_go(self):
-        """Nothing kept of the workspace open before: no step, no picker, no
-        finger's hold, no slide, no sound."""
+        """Nothing kept of the workspace open before: no picker, no finger's
+        hold, no slide, no sound."""
         self.hush()
-        self._done = []
-        self._undone = []
+        self._note = None
         self.pick = self.touched = self.flash = self.held = self.carry = None
         self._press = self._akey = self._swipe = self._see = self._home = None
         self._pans = {}
@@ -582,7 +598,7 @@ class Junior:
         Junior's steps, saved and the level restarted."""
         got = self.kinds().set_solid(tag)
         if got is not None:
-            self.did(got + ("rules",))
+            self.did(("kinds", "rules") + got)
 
     def _page(self):
         keys = [k for k, _t in self.pages()]
@@ -605,31 +621,24 @@ class Junior:
             be.reflow()
 
     def edit_quietly(self, fn, *args):
-        """An edit of the program as a Blocks undo step, unsaved and with no
-        step of Junior's: part of a step another edit makes. `fn(prog,
-        ...)`'s answer."""
+        """An edit of the program, unsaved: part of a step another edit
+        makes. `fn(prog, ...)`'s answer."""
         be = self._be()
         if be is None:
             return None
-        be._record()
         got = fn(be.program, *args)
         be.dirty = True
         be.reflow()
         return got
 
     def edit(self, fn, *args):
-        """One edit of the rules: an undo step of the Blocks tab's, the
-        program saved and the playtest restarted on it. `fn(prog, ...)`."""
-        be = self._be()
-        if be is None:
+        """One edit of the rules: one of Junior's steps, the program saved
+        and the playtest restarted on it. `fn(prog, ...)`."""
+        if self._be() is None:
             return None
-        be._record()
-        got = fn(be.program, *args)
-        be.dirty = True
-        be.reflow()
+        got = self.edit_quietly(fn, *args)
         self.hints.edited(self.page)
-        self._done.append(("rules",))
-        self._undone = []
+        self._note = ("rules", self._page())
         self.changed()
         return got
 
@@ -673,77 +682,55 @@ class Junior:
         if app._junior() is self:       # left in the same frame, that saved
             app.save_current()
 
-    def _snap(self):
-        """Each page's strips as text: what `undo` compares to find what moved."""
-        prog = self.program()
-        import json
-        return [(k, [json.dumps(s.stmt) for s in R.strips(prog, k)]) for k, _t in self.pages()]
-
     def undo(self, redo=False):
-        """Undo (or Redo) one edit, the latest of Junior's pages first: its
-        tab shown, the strip or the cell it changed lit for a moment, the
-        level restarted. A Map step lands on the Map at its level; a Rules
-        step (or, past what Junior did, the Blocks tab's history) on Rules."""
+        """The step of the cart's journal behind (`redo`: ahead of) where it
+        stands taken, whatever page or Editor tab made it, however long ago:
+        its tab shown, the strip or the cell it changed lit for a moment,
+        the level restarted. False at either end."""
         self.field()
-        src, dst = (self._undone, self._done) if redo else (self._done, self._undone)
-        if src and src[-1][0] in ("kinds", "sky"):
-            entry = src.pop()
-            if entry[0] == "kinds":
-                at = self.kinds().step(entry, redo)
-            else:
-                h = self.ws.history
-                if not (h.redo() if redo else h.undo()):
-                    return self.undo(redo)
-                at = (K.SKY, K.BACKDROP)
-            dst.append(entry)
-            self.pick = None
-            self.tab = entry[-1]
-            self._land_kind(at)
-            if self.tab == "rules" and isinstance(at[0], str):
-                self.page = at[0]           # a solid switch: its page
-            self.changed()
-            return True
-        if src and src[-1][0] != "rules":
-            entry = src.pop()
-            v = self._view(entry[0])
-            got = v.step(entry, redo)
-            if got is None:
-                return self.undo(redo)
-            dst.append(entry)
-            self.pick = None
-            self.tab = v.TAB
-            v.landed(entry, got)
-            self.changed()
-            return True
-        if not self._rules_step(redo):
-            return False
-        if src:
-            dst.append(src.pop())
-        return True
-
-    def _rules_step(self, redo):
+        if self._save_owed:
+            self._save()                # an edit of this frame is a step first
         ws = self.ws
-        before = self._snap()
-        h = ws.history
-        if not (h.redo() if redo else h.undo()):
+        old = self.program()
+        got = ws.history.take_step(FILES, redo)
+        if got is None:
             return False
         self.pick = None
-        self.tab = "rules"
-        after = self._snap()
-        old = dict(before)
-        for k, rows in after:
-            was = old.get(k, [])
-            if rows == was:
-                continue
+        self._landed(got["note"] or _place_of(got["files"]), redo, old)
+        self.edits += 1
+        self.restarted = _ticks_ms() or 1
+        self.hints.rerun()
+        ws.editor_app.reload()          # a playtest runs on; a handheld has none
+        ws.mark_dirty()
+        return True
+
+    def _landed(self, note, redo, old):
+        """The place of a step's `note` (`did`) shown; `old` is the program
+        the step left."""
+        kind = note[0]
+        if kind == "rules":
+            self.tab = "rules"
+            if note[1] is not None:
+                self.page = note[1]
+            page = self._page()
+            rows, was = [[s.stmt for s in R.strips(p, page)] for p in (self.program(), old)]
             i = 0
             while i < len(rows) and i < len(was) and rows[i] == was[i]:
                 i += 1
-            self.page = k
-            self.flash = (k, min(i, max(0, len(rows) - 1)), _ticks_ms())
+            self.flash = (page, min(i, max(0, len(rows) - 1)), _ticks_ms())
             self._show(i)
-            break
-        self.changed()
-        return True
+        elif kind in ("kinds", "sky"):
+            self.tab = note[1]
+            at = (K.SKY, K.BACKDROP)
+            if kind == "kinds":
+                at = note[3 if redo else 2]
+                self.kinds().recall(note[5 if redo else 4])
+            self._land_kind(at)
+            if self.tab == "rules" and isinstance(at[0], str):
+                self.page = at[0]           # a solid switch: its page
+        else:
+            self.tab = kind
+            {"map": self.mapview, "paint": self.paintview, "music": self.musicview}[kind]().landed(*note[1:])
 
     # -- a tap ---------------------------------------------------------------------
 
@@ -1337,8 +1324,9 @@ class Junior:
 
     def can_undo(self, redo=False):
         """Whether Undo (`redo`: Redo) has a step."""
-        return self.ws.history.can_both()[redo] \
-            or any(e[0] != "rules" for e in (self._undone if redo else self._done))
+        if self._save_owed:
+            return not redo
+        return self.ws.history.journal_both(FILES)[redo]
 
     def handle_input(self, i):
         """The arrows move the focus (`_step`), on a page's grid its cell
