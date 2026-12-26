@@ -2040,7 +2040,7 @@ def main():
                   "w", encoding="utf-8") as f:
             json.dump({"boards": published}, f, indent=2, sort_keys=True)
             f.write("\n")
-        for js in ("flash.js", "flash_reset.js"):
+        for js in ("flash.js", "flash_reset.js", "flash_image.js"):
             shutil.copyfile(os.path.join(HERE, js), os.path.join(out, js))
         # The first setup after a flash is My consoles' own (site/os/): the
         # list, the link and the Improv client, one body for both pages.
