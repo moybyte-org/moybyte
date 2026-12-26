@@ -15,7 +15,9 @@ row with an `example` is called with it on each tier its projections name,
   * WASI: the row's `moybyte.os` import in a command assembled the same way,
     run in the terminal;
   * ELF: the row's `moy_*` function in a native command, C written the same
-    way and built for this machine (tools/elf_cart.py), run in the terminal,
+    way and built for this machine (tools/elf_cart.py), run in the terminal;
+  * a compiled game's: the wasm probe as a game that declares the app
+    extension, and the native one as a game that is native alone,
 
 and each tier's answer is reduced to one outcome: an error code (or the
 codes a face's text names), nothing, or a value in one form (text and bytes
@@ -38,6 +40,7 @@ import json
 import os
 import struct
 import sys
+import time
 
 import pytest
 
@@ -594,7 +597,7 @@ def _cart(tmp_path, name, man, typ, perms, probe):
     return dst
 
 
-def wasm_trace(tmp_path, calls=None, perms=(), far=None):
+def wasm_trace(tmp_path, calls=None, perms=(), far=None, typ="app"):
     _wasm_or_skip()
     from runtime import host_app
     from ws_helpers import open_cart
@@ -603,7 +606,7 @@ def wasm_trace(tmp_path, calls=None, perms=(), far=None):
     host_app.moy_carts.ensure_dirs(root)
     _cart(tmp_path, "every_row.moy", {
         "format": "moy-1", "title": "Every Row Wasm", "id": "test.everyrow", "runtime": "wasm",
-        "main": "main.wasm", "extensions": ["moybyte.app"], "writable": ["trace"]}, "app", perms,
+        "main": "main.wasm", "extensions": ["moybyte.app"], "writable": ["trace"]}, typ, perms,
         probe_wat(rows, "moybyte.app", lambda r: G.ident(r["name"]), False))
     ws = host_app.build_workstation(root)
     ws.consent.made("test.everyrow")
@@ -655,9 +658,10 @@ def _c_lit(v):
     return str(v) if isinstance(v, int) else '"%s"' % "".join("\\%03o" % b for b in v.encode())
 
 
-def probe_c(calls):
+def probe_c(calls, game=False):
     """The native probe's text: each call, then its answer, its errno and the
-    bytes it answered written out."""
+    bytes it answered written out -- a command's to its output, a game's to
+    the log as SAID's lines of hex, before it takes its frames."""
     body, at = [], {}
     for k, (key, r, given) in enumerate(calls):
         ex, args = iter(_args(given)), []
@@ -676,16 +680,60 @@ def probe_c(calls):
         at[key] = k
         body.append("    errno = 0; ans[%d] = %s(%s); put(%d, %d);"
                     % (k, G.c_name(r), ", ".join(args), k, _has_out(r) and r.get("ret") == "len"))
+    tail = ["    return 0;", "}"]
+    if game:
+        tail = ["    for (size_t i = 0; i < at; i += 64) {", "        char s[160];",
+                '        int n = snprintf(s, sizeof s, "%s");' % SAID,
+                "        for (size_t j = i; j < at && j < i + 64; j++) {",
+                '            n += snprintf(s + n, sizeof s - n, "%02x", all[j]);', "        }",
+                "        moy_log(MOY_LOG_INFO, s);", "    }",
+                "    moy_frame_t f;", "    while (moy_game_frame(&f, NULL)) {", "    }"] + tail
+    else:
+        tail = ["    write(1, all, at);"] + tail
     return "\n".join([
-        "#include <errno.h>", "#include <unistd.h>", "#include <moybyte/os.h>",
+        "#include <errno.h>", "#include <stdio.h>", "#include <string.h>", "#include <unistd.h>",
+        "#include <moybyte/game.h>", "#include <moybyte/os.h>",
         "static char out[%d][%d];" % (len(calls), CAP), "static int32_t ans[%d];" % len(calls),
+        "static unsigned char all[%d]; static size_t at;" % (len(calls) * (CAP + 8)),
+        "static void add(const void *p, size_t n) { memcpy(all + at, p, n); at += n; }",
         "static void put(int k, int len) {", "    int32_t said[2] = {ans[k], errno};",
-        "    write(1, said, sizeof said);",
-        "    if (len && ans[k] > 0) write(1, out[k], ans[k] < %d ? ans[k] : %d);" % (CAP, CAP),
-        "}", "int main(void) {"] + body + ["    return 0;", "}"]) + "\n"
+        "    add(said, sizeof said);",
+        "    if (len && ans[k] > 0) add(out[k], ans[k] < %d ? ans[k] : %d);" % (CAP, CAP),
+        "}", "int main(void) {"] + body + tail) + "\n"
 
 
-def elf_trace(tmp_path, calls=None, extra=()):
+SAID = "every row: "
+
+
+def _game_said(ws):
+    """What the native game answered, played until it takes its frames: a call
+    the console answers waits for one."""
+    import moy_log
+    from runtime import elf_binding
+    from runtime.moy_input import InputTable
+    from ws_helpers import open_cart
+    ws.input = InputTable()
+    open_cart(ws, "Every Row Native")
+    lua = ws.run.player.lua
+    assert lua is not None, ws.run.player.cart_error
+    lines = [r[4] for r in moy_log.read(0, 1000) if r[4].startswith(SAID)]
+    assert not lines, "another run's lines"
+    till = time.monotonic() + 30
+    try:
+        while time.monotonic() < till:
+            _frames(ws, None)
+            info = elf_binding.info(lua.pid)
+            assert info is not None, ws.run.player.cart_error
+            if info["events"]:
+                break
+            time.sleep(0.002)
+        return bytes.fromhex("".join(r[4][len(SAID):] for r in moy_log.read(0, 1000)
+                                     if r[4].startswith(SAID)))
+    finally:
+        lua.close()
+
+
+def elf_trace(tmp_path, calls=None, extra=(), game=False):
     from runtime import native_build
     from runtime.host_app import build_workstation
     from test_wasi_commands import run
@@ -700,17 +748,22 @@ def elf_trace(tmp_path, calls=None, extra=()):
     (src / "src").mkdir(parents=True)
     (src / "manifest.json").write_text(json.dumps({
         "title": "Every Row Native", "id": "elf.everyrow",
-        "moybyte": {"type": "command", "permissions": perms + list(extra) + ["full_access"]}}))
-    (src / "src" / "main.c").write_text(probe_c(rows))
+        "moybyte": {"type": "game" if game else "command",
+                    "permissions": perms + list(extra) + ["full_access"]}}))
+    (src / "src" / "main.c").write_text(probe_c(rows, game))
     (tmp_path / "carts").mkdir(exist_ok=True)
     elf_cart.build(str(src), str(tmp_path / "carts" / "everynative.moy"), ["host"], signed=False)
     ws = build_workstation(str(tmp_path / "carts"))
     ws.consent.made("elf.everyrow")
-    app = ws.app("terminal")
-    app.open()
-    app.draw(0)
-    app.draw(0)
-    blob, got, at = _command(tmp_path, app, run, "elf.everyrow/everyrow"), {}, 0
+    if game:
+        blob = _game_said(ws)
+    else:
+        app = ws.app("terminal")
+        app.open()
+        app.draw(0)
+        app.draw(0)
+        blob = _command(tmp_path, app, run, "elf.everyrow/everyrow")
+    got, at = {}, 0
     for key, r, _given in rows:
         assert at + 8 <= len(blob), "the native probe stopped at %s" % key
         rc, eno = struct.unpack_from("<ii", blob, at)
@@ -1221,6 +1274,28 @@ def test_the_tiers_without_python_agree_with_each_other(traces):
             if not agree(r, a, b):
                 differ["%s/%s %s" % (tiers[0], t, r["name"])] = "%r, %r" % (a, b)
     assert not differ, "tiers disagree:\n" + "\n".join("%s: %s" % kv for kv in sorted(differ.items()))
+
+
+def test_a_compiled_game_s_rows_answer_as_its_tier_s_programs_do(traces, tmp_path):
+    """A game holds what its manifest asks and the user granted on either
+    compiled tier: a wasm game that declares the app extension, and a game
+    that is native alone, whose manifest has none to declare. One row knows a
+    game: `lobby` opens the console's Multiplayer screen for it."""
+    differ = {}
+    for tier, fn in (("wasm", lambda: wasm_trace(tmp_path / "wasm", typ="game")),
+                     ("elf", lambda: elf_trace(tmp_path / "elf", game=True))):
+        if tier not in traces:
+            continue
+        got = fn()
+        assert sorted(got) == sorted(r["name"] for r in TIER_ROWS[tier]())
+        for r in TIER_ROWS[tier]():
+            a = outcome(r, tier, traces[tier][r["name"]])
+            b = outcome(r, tier, got[r["name"]])
+            if r["name"] == "moybyte.lobby":
+                assert (a[1], b[1]) == (0, 1), tier
+            elif not agree(r, a, b):
+                differ["%s %s" % (tier, r["name"])] = "a program %r, a game %r" % (a, b)
+    assert not differ, "a game disagrees:\n" + "\n".join("%s: %s" % kv for kv in sorted(differ.items()))
 
 
 def test_the_python_probe_answers_alike_on_the_boards_object_model(tmp_path):

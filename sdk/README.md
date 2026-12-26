@@ -115,8 +115,12 @@ standing only where it lists the reason.
   GAME): `moy_game_frame` waits for the console's next frame message and
   reads its buttons and an app's input words.
 - `include/moybyte/game.h`: a native game's screen: `moy_game_screen` maps
-  a screen-sized buffer and puts a libmoy canvas over it, and `moy_present`
-  hands the screen over. It includes `frame.h` and libmoy's `moy.h`.
+  a screen-sized buffer and puts a libmoy canvas over it, `moy_present`
+  hands the screen over, and `moy_game_cells` reads the pmem the game's last
+  run left with `moy_game_pmem`. It includes `frame.h` and libmoy's `moy.h`.
+  A game with no wasm module sounds, keeps pmem and reads and writes its files
+  by the `moy_game_*` rows (`tests/fixtures/elf/elf_kept.moy`); a frame of
+  RGB565 it presents after `moy_present_size`.
 - `include/moybyte/uitree.h`: the UI tree for a C app compiled to wasm, over
   app.h's `uitree_*` imports (`native/moy_uitree/moy_uitree_wasm.h`): the
   engine's numbers (held to `native/moy_uitree/moy_uitree.h` by
@@ -229,12 +233,14 @@ cart in C (`"runtime": "wasm"`, a game or a wallpaper) includes one header,
   console's Python frame, which costs it frame time on a board. The rule is
   `moy_play.h`'s, and what keeps a game out is what it declares: a
   `"type"` other than `"game"`; a permission outside `graphics`, `input`,
-  `audio`, `multiplayer`, `full_access` and `"files:<folder>"`; an
-  extension the Python console serves (`moybyte.scenes`, `moybyte.images`,
+  `audio`, `multiplayer`, `full_access` and `"files:<folder>"` (a native
+  module's game may ask for any but `launch`, `front`, `appearance`,
+  `console` and `autostart`); an extension the Python console serves (`moybyte.scenes`, `moybyte.images`,
   `moybyte.prefs`, `moybyte.world`); or, for a game declaring `moybyte.app`, a row it
   imports that the Python console serves. `check` runs the console's own
   rule over each module the cart runs and warns where one misses the front,
-  naming the clause.
+  naming the clause and the permission or import; a console says the same
+  in its log as the game starts.
 - An official compiled cart carries its source alone: the release builds it
   (`tools/web_pack.py`'s `built_seed`, the same source and pinned toolchains
   building the same bytes). `system_carts/moybyte.sakura_c.moy` is one.

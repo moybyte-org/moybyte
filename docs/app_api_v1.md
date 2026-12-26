@@ -1940,6 +1940,12 @@ handles below answer it as they answer an app, and an import its
 permissions do not grant is refused at load. A game that declares none
 holds no grant. Its scenes, paint images and mouse are Moybyte's other
 extensions (`docs/moy_cart_api.md`, "A compiled cart's Moybyte verbs").
+A game that is native alone (`"native": [chips]` and no wasm main) has no
+extension to declare: its run always holds that grant, its module calls the
+same rows by their C names (`moy_award`, `moy_lobby`, `moybyte/os.h`), and
+one its permissions do not grant answers -1 with `EACCES`; its sound, its
+pmem and its files are the `moy_game_*` rows' (`sdk/README.md`). It names
+`"api": 24` or above, the first level whose consoles hand it the grant.
 
 **Devices by name.** The microphone, the LoRa radio, Bluetooth LE, USB, MIDI,
 the lights, the web and the music player are one set of calls in every

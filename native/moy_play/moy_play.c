@@ -519,6 +519,8 @@ uint32_t moy_play_cart_mask(uint32_t bits, int buttons) {
     return out;
 }
 
+#pragma weak moy_kernel_say
+
 static int entry_seen(void *ctx, const moy_cat_entry_t *at) {
     launch_ctx_t *c = ctx;
     c->info->buttons = at->buttons;
@@ -540,13 +542,15 @@ static int entry_seen(void *ctx, const moy_cat_entry_t *at) {
     }
     memcpy(c->info->runtime, line, n);
     c->info->runtime[n] = 0;
+    char name[64];
     if (c->flags & (MOY_PLAY_WASM | MOY_PLAY_ELF)) {
-        c->info->vm_free = moy_play_vm_free_as(c->path, e, c->flags, &c->info->why);
+        c->info->vm_free = moy_play_vm_free_as(c->path, e, c->flags, &c->info->why, name,
+                                               sizeof(name));
         if (c->flags & MOY_PLAY_ELF) {
             snprintf(c->info->runtime, sizeof(c->info->runtime), "elf");
         }
     } else {
-        c->info->vm_free = moy_play_vm_free_at(c->path, e, &c->info->why, NULL, 0);
+        c->info->vm_free = moy_play_vm_free_at(c->path, e, &c->info->why, name, sizeof(name));
     }
     c->info->game = moy_play_is_game(e);
     c->info->title[0] = 0;
@@ -567,6 +571,14 @@ static int entry_seen(void *ctx, const moy_cat_entry_t *at) {
     }
     memcpy(c->info->id, e->folder, fn);
     c->info->id[fn] = 0;
+    // A game its own manifest keeps from the kernel's frame, told in the log
+    // its author reads.
+    if (c->info->game && name[0] && moy_kernel_say != NULL) {
+        char said[192];
+        snprintf(said, sizeof(said), "PLAY %s: slower frames, drawn through Python: its %s %s",
+                 c->info->id, moy_play_why_name(c->info->why), name);
+        moy_kernel_say(said);
+    }
     // Whether the VM stops for it: decided here, from the entry, before
     // anything of the cart loads (section 5.2's step 1).
     // A VM-free run is a game's or a compiled app's (rule 2).
@@ -985,8 +997,6 @@ static void drain(run_t *r, int32_t *aq) {
 // Lua run's own raise carries them after the line it was on; a compiled
 // cart's says it was terminated, and a tick that came back as the watch
 // fired had run past its budget all the same.
-#pragma weak moy_kernel_say
-
 static void stuck(run_t *r, bool raised) {
     moycore_lua_unstuck();
     if (!raised || strstr(r->info.error, r->what) == NULL) {

@@ -127,7 +127,7 @@ product), with the owner's later calls dated where they land.
   where it declares that extension (the next decision).
 - **A compiled game holds what a Python or Lua game holds (owner,
   2026-11-18, #261).** A game that declares `moybyte.app` holds a run grant
-  of its own, as an app does (`runtime/run/player.py`'s `_wasm_ext_game`, a
+  of its own, as an app does (`runtime/run/player.py`'s `_os_rows`, a
   VM stop's too), so its achievements and device handles answer under its
   permissions and their consent. Its scenes, paint images, prefs and event
   world are four more Moybyte extensions, `moybyte.scenes`, `moybyte.images`,

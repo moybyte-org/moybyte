@@ -163,7 +163,7 @@ def test_the_verdict_keeps_the_vm_for_a_shell_import(tmp_path):
     man["moybyte"]["permissions"] = ["prefs", "net"]
     with open(p, "w") as f:
         json.dump(man, f)
-    assert moy_play.census(roles) == ("wasm", False, "permission")
+    assert moy_play.census(roles) == ("wasm", False, "permission net")
 
 
 

@@ -13,7 +13,10 @@
 //      multiplayer -- or, for a native or compiled game, `full_access`, which
 //      decides only whether an unsigned module loads, and a folder grant
 //      (`files:<folder>`), which the run reads through its files in C
-//      (native/moy_store/moy_files.h, A FOLDER GRANT); or, for a compiled
+//      (native/moy_store/moy_files.h, A FOLDER GRANT); or, for a native game,
+//      one whose every row answers in C on the game's own thread (`files`,
+//      `prefs`, `clipboard`, `notifications`, `alarms`, `network`, a device
+//      API's, a `lease:<row>`: ELF_PERMS in moy_play_rule.c); or, for a compiled
 //      app, a role's permission or a
 //      `lease:<row>`, which pass when every row the module imports from the
 //      app extension is C-served (moy_play_vm_free_at): the kernel's device
@@ -32,11 +35,15 @@
 // native module's keeps the VM (WHY_NATIVE: the game's process is the
 // Python Player's, runtime/run/elf_run.py) and passes rules 2 and 3, which
 // let its frames run in the kernel's front (THE NATIVE GAME IN FRONT, below);
-// a native cart with no wasm module is the same run.
+// a native cart with no wasm module is the same run. Its VM is up, so what one
+// of its calls leaves for Python (a notification's banner) runs at the frame's
+// tail. `launch` and `front` stay out: what they open opens in the console's
+// own frame, which a run in front skips. So do `appearance`, `console`,
+// `autostart` and the shipped apps' markers, which no native game's call reaches.
 // A cart that fails it runs with the VM up, and `why` names the first clause
 // it failed. Everything outside the native set keeps the VM, by name:
-// `network`, `console`, `pins`, `files` and every `files:<folder>` but a native
-// or compiled game's, `prefs`, and
+// `console`; `network`, `pins`, `files` and `prefs` but a native game's, and every
+// `files:<folder>` but a native or compiled game's; and
 // every role permission runtime/shell/system_api.py grants. The census pins the
 // verdict against every seed cart's and PICO-8 import's real manifest.
 //
@@ -136,12 +143,15 @@ bool moy_play_vm_free(const moy_cat_entry_t *e, uint8_t *why);
 // and a `lease:<row>`, passes when every import its module makes from the app extension
 // (moybyte.app, native/moy_app/moy_app_wasm.h) is a C-served row, read from
 // the head of its main; one that imports a shell-served row keeps the VM
-// (WHY_IMPORT), the import named in `imp` ("moybyte.app.<name>").
+// (WHY_IMPORT), the import named in `imp` ("moybyte.app.<name>"). WHY_PERM
+// names the first permission outside the set there; any other verdict leaves
+// it empty.
 bool moy_play_vm_free_at(const char *path, const moy_cat_entry_t *e, uint8_t *why,
                          char *imp, size_t cap);
-// The verdict of a launch: with its flags' choice of module (rule 1).
+// The verdict of a launch: with its flags' choice of module (rule 1), `name`
+// as `imp` above.
 bool moy_play_vm_free_as(const char *path, const moy_cat_entry_t *e, uint32_t flags,
-                         uint8_t *why);
+                         uint8_t *why, char *name, size_t cap);
 // Rule 2 alone: the entry is a game, with the store's default.
 bool moy_play_is_game(const moy_cat_entry_t *e);
 
@@ -816,7 +826,8 @@ const char *moy_play_why_name(uint8_t why);
 // otherwise, "?" for one that is no string). snprintf's answer.
 int moy_play_census_line(const moy_cat_entry_t *e, char *out, size_t n);
 // The same with the cart's folder (moy_play_vm_free_at); a compiled app kept
-// by an import reads "<runtime> vm import moybyte.app.<name>".
+// by an import reads "<runtime> vm import moybyte.app.<name>", and a cart kept
+// by a permission "<runtime> vm permission <name>".
 int moy_play_census_line_at(const char *path, const moy_cat_entry_t *e, char *out,
                             size_t n);
 
