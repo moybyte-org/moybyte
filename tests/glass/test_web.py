@@ -5085,6 +5085,103 @@ def _paired_page(board, paged, tmp_path):
     return page, load
 
 
+def _served_link(board):
+    """The browser console served, and (its address, its QR's fragment)."""
+    line = board.cmd("web", wait_for="WEB ", timeout=60)
+    url, end = "", time.monotonic() + 90
+    while time.monotonic() < end and ("#" not in url or "//0.0.0.0" in url):
+        url = board.pyval("ws.webhost.serving and ws.webhost.paired_url() or ''", timeout=20) or ""
+        time.sleep(1)
+    if "#" not in url or "//0.0.0.0" in url:
+        _skip_served_off(board, "the console did not serve on a network: %r" % line)
+    base, frag = url.split("#", 1)
+    return base.rstrip("/"), "#" + frag
+
+
+@needs("console", "http")
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_works_offline_keeps_a_console_s_page_with_no_internet(board, tmp_path):
+    """Works offline on a console whose page comes online: pressed in its own
+    Settings it is chosen, where the store has the room, and refused with both
+    sizes where it has not. Its copy on the board, a fresh browser that
+    reaches the board and nothing else (`_offline_flags`) boots the console
+    from it and pairs; pressed again the copy goes and the page is online.
+    The release lists no copy for a worktree's image, so its build's goes in
+    over the cable, as `tools/board.py BOARD addon` puts it."""
+    import board_flash
+    import push_cart
+
+    def on(expr, timeout=60):
+        return board.pyval(expr, timeout=timeout, strict=True)
+
+    if not on("__import__('moy_net').page_online() and ws.console_offline is not None"):
+        pytest.skip("this console's page is its own")
+    st = on("ws.console_offline.state()")
+    if st["on"] or st["installed"]:
+        pytest.skip("this console keeps its copy: its owner's, left alone")
+    if st["free"] - on("ws.console_offline.reserve") < st["needs"]:
+        assert not on("ws.console_offline.choose(True)[0]")
+        assert not on("ws.console_offline.chosen()"), "a choice with no room is kept"
+        pytest.skip("%d KB free for a copy of %d: refused" % (st["free"] >> 10, st["needs"] >> 10))
+    base, folder = None, None
+
+    def idle():
+        end = time.monotonic() + 120
+        while on("ws.console_offline.state()['busy']") and time.monotonic() < end:
+            board.drain(1.0)
+        got = on("ws.console_offline.state()")
+        assert not got["busy"], got
+        return got
+
+    def boots(out, flags):
+        """The page in a browser of its own: where its console came from."""
+        base, frag = _served_link(board)
+        page = Browser(types.SimpleNamespace(url=base, password=None), out, flags)
+        try:
+            text = page.run([{"waitFor": "(function () { var s = document.getElementById('s'); "
+                                         "return !!(s && s.textContent == 'live'); })()",
+                              "timeout": 120000},
+                             {"waitFor": BOOTED, "timeout": 120000},
+                             {"js": "'BOOT ' + JSON.stringify(window.moyBoot || null)"}],
+                            query="?handheld=1&dev=1" + frag, boot_ms=180000, strict=True, quiet=True)
+        finally:
+            page.close()
+        return _tagged(text, "BOOT")["from"]
+
+    before = on("__import__('moy_code').stats()['area']")
+    board.pyexec(WEB_BENCH, strict=True)
+    on("ws._g['_zkeep']()")              # the paired browsers, less this one after
+    try:
+        on("ws.console_offline.press() or 1")
+        print("chosen: %s" % idle())
+        assert on("ws.console_offline.chosen()")
+        local = board_flash.addon_folder(str(glass.BOARD_DIR), str(tmp_path))
+        folder = os.path.basename(local)
+        push_cart.push_folder(board, glass.BOARD_DIR, local, folder)
+        got = on("(ws.addon.point(again=True), ws.console_offline.state())[1]")
+        assert got["installed"] and got["on"], got
+        base = _served_link(board)[0]
+        assert json.loads(_get(base + "/sync")[0])["local"] == 1
+        flags = _offline_flags(types.SimpleNamespace(url=base))
+        assert boots(tmp_path / "offline", flags) == "board"
+        on("ws.console_offline.press() or 1")
+        got = idle()
+        assert not got["on"] and not got["installed"], got
+        assert folder not in on("__import__('os').listdir(ws.carts_root)")
+        assert json.loads(_get(base + "/sync")[0])["local"] == 0
+        folder = None
+    finally:
+        on("ws.console_offline.chosen() and ws.console_offline.choose(False) and 1")
+        if folder is not None:
+            push_cart.drop_folders(board, [folder])
+        if base is not None:
+            _web_off(board)
+        _bench_gone(board)
+        _home_desk(board)
+        print("the code area: %s, then %s" % (before, on("__import__('moy_code').stats()['area']")))
+        board.cmd("state", wait_for="STATE ", timeout=120.0)
+
+
 @needs("console", "http")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_the_page_and_the_console_share_one_trash(board, paged, tmp_path):

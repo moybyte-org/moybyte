@@ -28,8 +28,8 @@ at its end):
   carries no doom-sized upload;
 - with Works offline chosen, when the browser console add-on (the pack in
   `dist/elecrow_p4/`) does not
-  fit the free store beside the room a console keeps for its owner's carts
-  (`web_addon.CONSOLE_RESERVE`), a board with no card in use runs without it:
+  fit the free store beside the room its owner's saves keep
+  (`web_addon.CHOSEN_RESERVE`), a board with no card in use runs without it:
   an update checks the room before it writes anything, records that the
   add-on does not fit (`system/addon_room`) and installs its image alone, and
   the browser console's screen says how much room the add-on needs. A card in

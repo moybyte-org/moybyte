@@ -44,7 +44,7 @@ s = ui.state(
     wifi_word="", bt_word="", theme_title="", tz_place="", crash_word="", web_word="", web_why="",
     web_on=False, web_live=False, has_browser=False,
     usb_pad_word="", usb_pad_said=False,
-    offline_word="",
+    offline_word="", offline_why="",
     paired_words="", ach_words="", pw_word="", svc_word="",
     sizes=ui.model(key="v", v="", word=""),
     font_scale=ui.row_of("sizes"),
@@ -135,6 +135,7 @@ def _words(sl, kept, got):
         got["web_why"] = web.why()
     if got["has_offline"]:
         got["offline_word"] = ws.console_offline.word()
+        got["offline_why"] = ws.console_offline.why()
     got["paired_words"] = sl._paired_words
     got["pw_word"] = sl._pw_word
     got["svc_word"] = sl._svc_word
@@ -486,6 +487,7 @@ def rows_page():
             ui.label("{web_why}", wrap="word", lines=3, shown="has_webhost && web_why")
             ui.link("webhost", "{web_word}", shown="has_webhost && web_live")
             ui.link("paired", "{paired_words}", shown="has_webhost")
+            ui.label("{offline_why}", wrap="word", lines=3, shown="has_offline && offline_why")
             ui.link("offline", "{offline_word}", shown="has_offline")
         with ui.group("Access", shown="!kids"):
             ui.link("password", "{pw_word}", shown="has_password")

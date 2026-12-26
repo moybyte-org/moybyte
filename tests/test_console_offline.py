@@ -90,11 +90,22 @@ def test_the_row_installs_shows_progress_and_removes(tmp_path, monkeypatch):
     clock[0] += offline_link.POLL_MS
     off.poll()
     off.poll()
-    assert off.word() == "Install (≈2.1 MB)"
+    assert off.word() == "Install (2.1 MB)"
     board.refuse = "It needs 2.1 MB and this board has 1.0 MB free."
     off.press()
     off.poll()
-    assert off.word() == board.refuse
+    assert off.word() == "Install (2.1 MB)" and off.why() == board.refuse
+    board.refuse = None
+    off.said = None
+    off.state = dict(off.state, leaves=184320)
+    assert off.why() == "Works offline leaves 184 KB for carts and saves."
+    ws.settings_layer.focus_row("offline")
+    for _ in range(3):
+        ws.frame(33)
+    import settings_rows
+    assert settings_rows.s.offline_why == off.why()
+    off.state = dict(off.state, on=True, error="No answer from the release")
+    assert (off.word(), off.why()) == ("Not installed", "No answer from the release")
 
 
 @pytest.mark.parametrize("home", ["launcher", "desk"])
@@ -116,7 +127,7 @@ def test_the_page_asks_before_a_console_s_copy_goes(tmp_path, home):
             off.ask()
         assert ws.confirm.open and ws.confirm.verb == "remove"
         assert "3.1 MB" in ws.confirm.line and "Works offline" in ws.confirm.line
-        assert off.word() == "Keep (≈3.1 MB)"
+        assert off.word() == "Keep (3.1 MB)"
         answer()
         for _ in range(4):
             ws.run_deferred()

@@ -34,10 +34,22 @@ def word(st):
     if st.get("on") and st.get("installed"):
         return "Remove"
     if st.get("on"):
-        return st.get("error") or "Installing"
+        return "Not installed" if st.get("error") else "Installing"
     need = st.get("needs")
     return "%s (%s)" % ("Keep" if st.get("asks") and st.get("installed") else "Install",
-                        "≈" + _mb(need) if need else "?")
+                        _mb(need) if need else "?")
+
+
+def why(st):
+    """The line over the row, or "": what an install would leave free, so
+    its owner knows before the press, or why the last one failed."""
+    if st and st.get("on") and not (st.get("installed") or st.get("busy")) and st.get("error"):
+        return str(st["error"])
+    left = st.get("leaves") if st else None
+    if left is None:
+        return ""
+    return "Works offline leaves %s for carts and saves." % (
+        _mb(left) if left >= 1000000 else "%d KB" % (left // 1000))
 
 
 class ConsoleCopy:
@@ -68,17 +80,23 @@ class ConsoleCopy:
             return None
 
     def state(self):
-        """{"on", "installed", "needs", "free", "busy", "progress", "error"}:
-        the choice, whether the board serves its own copy, the bytes the copy
-        takes and the store has free, and its install while it runs."""
+        """{"on", "installed", "needs", "free", "leaves", "busy", "progress",
+        "error"}: the choice, whether the board serves its own copy, the bytes
+        the copy takes and the store has free, what an install would leave of
+        them (None where there is none to make, or no room), and its install
+        while it runs."""
         try:
             import web_addon
             installed = web_addon.page_state() == web_addon.STATE_READY
         except ImportError:
             installed = False
         a = self.addon
-        return {"on": self.chosen(), "installed": installed, "needs": self._needs(),
-                "free": self.free(), "busy": a.busy(),
+        on, need, free = self.chosen(), self._needs(), self.free()
+        leaves = None
+        if not (on or installed or need is None or free is None) and free - self.reserve >= need:
+            leaves = free - need
+        return {"on": on, "installed": installed, "needs": need,
+                "free": free, "leaves": leaves, "busy": a.busy(),
                 "progress": a.progress, "error": a.error}
 
     def choose(self, on):

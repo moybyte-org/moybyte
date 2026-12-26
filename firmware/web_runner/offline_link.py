@@ -6,15 +6,16 @@ Offline makes and runtime/carts/web_addon.py's OfficialCarts carries.
 
 The row's word is where the choice stands, read from the board's /official
 (its "offline": on, installed, the bytes the copy needs and the store has
-free, the install's progress): "Install (≈N MB)" while it is off, the
+free, the install's progress): "Install (N MB)" while it is off, the
 install's share while it runs, "Remove" once the board serves its own copy.
-A press asks the board (`{"action": "offline", "on": ...}`); one the board
-refuses (no room) shows its reason, with the sizes, until the next press.
+The line over it (`why`) says what an install would leave free. A press
+asks the board (`{"action": "offline", "on": ...}`); one the board
+refuses (no room) shows its reason there, with the sizes, until the next press.
 The board is read when Settings first shows the row, then every POLL_MS
 while its install or removal runs."""
 
 from carts_link import _read_answer
-from console_copy import _mb, word
+from console_copy import _mb, why, word
 from ticks import _ticks_ms, _ticks_diff
 
 POLL_MS = 1000
@@ -63,7 +64,10 @@ class ConsoleOffline:
 
     def word(self):
         self.poll()
-        return self.said or word(self.state)
+        return word(self.state)
+
+    def why(self):
+        return self.said or why(self.state)
 
     def ask(self):
         """Once a page: a console that holds a copy its owner never chose
