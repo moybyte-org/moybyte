@@ -26,6 +26,10 @@ MANIFEST="${BUILD_DIR}/moybyte_p4_manifest.py"
 # shellcheck source=../../tools/esp32_build_lib.sh
 source "${REPO_ROOT}/tools/esp32_build_lib.sh"
 moybyte_resolve_build_python
+# The same board with a v3.x ESP32-P4: MOYBYTE_VARIANT=v3 (native/p4/v3.md).
+moybyte_board_variant p4
+MPY_DIR="${BUILD_DIR}/micropython"
+MANIFEST="${BUILD_DIR}/moybyte_p4_manifest.py"
 
 mkdir -p "${BUILD_DIR}" "${DIST_DIR}" "${MODULES_DIR}"
 
@@ -47,7 +51,7 @@ mkdir -p "${BUILD_DIR}" "${DIST_DIR}" "${MODULES_DIR}"
 #    Deleted 2026-08-27; one owner now, named in one direction only.
 # ---------------------------------------------------------------------------
 moybyte_clone_micropython
-moybyte_setup_idf esp32p4
+moybyte_setup_idf esp32p4 "${SCRIPT_DIR}/.build/esp-idf"
 
 # ---------------------------------------------------------------------------
 # 2) The patch ladder -- THIS BOARD'S half of the build. All marker-guarded,
@@ -310,7 +314,7 @@ moybyte_stage_handbook
 #    The OTA identity stamp (#53). An app image is board-specific in the
 #    strongest way (Xtensa there, RISC-V here), so the manifest url carries the
 #    board and the device refuses a manifest naming another one.
-moybyte_ota_identity p4 "${REPO_ROOT}/device/moy_ota.py"
+moybyte_ota_identity "${BOARD_ID}" "${REPO_ROOT}/device/moy_ota.py"
 
 # ---------------------------------------------------------------------------
 # 4) Frozen manifest + partition table (one app slot beside the installer, the
@@ -327,6 +331,6 @@ moybyte_sdkconfig_guard "${BOARD_DIR}" \
 #    #168 size guard -- moybyte_app_size_guard runs in there).
 # ---------------------------------------------------------------------------
 moybyte_build_and_collect "${BOARD_PARTITION_CSV}" \
-  moybyte_p4 "flash at offset 0x2000"
+  "moybyte_${BOARD_ID}" "flash at offset 0x2000"
 # The installer in the factory partition (native/moy_installer).
-moybyte_build_installer moybyte_p4
+moybyte_build_installer "moybyte_${BOARD_ID}"

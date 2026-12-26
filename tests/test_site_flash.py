@@ -221,6 +221,36 @@ def test_the_reset_lines_reach_the_port_as_the_board_declares(site, tmp_path):
         {"dataTerminalReady": False, "requestToSend": False}]
 
 
+def test_an_image_for_the_other_kind_of_p4_is_refused_before_a_byte(site, tmp_path):
+    """An ESP32-P4 before v3 and one from v3 share no image, and the wrong
+    one's bootloader cannot say so: the page reads the range in the image's
+    own header against the chip it is connected to (native/p4/v3.md)."""
+    out, _ = site
+    script = tmp_path / "rev.mjs"
+    script.write_text("""
+const { wrongRevision } = await import(process.argv[2]);
+const image = (chip, min, max) => {
+  const b = new Uint8Array(24);
+  b[0] = 0xe9; b[12] = chip;
+  b[15] = min & 255; b[16] = min >> 8; b[17] = max & 255; b[18] = max >> 8;
+  return b;
+};
+const v1 = image(18, 100, 199), v3 = image(18, 301, 399), s3 = image(9, 0, 99);
+console.log(JSON.stringify([
+  wrongRevision(v1, 103), wrongRevision(v3, 301), wrongRevision(v3, 302), wrongRevision(s3, 301),
+  wrongRevision(v1, 301), wrongRevision(v3, 103), wrongRevision(v1, undefined)]));
+""")
+    p = subprocess.run(["node", str(script), "file://" + os.path.join(out, "flash_image.js")],
+                       capture_output=True, text=True, timeout=60)
+    assert p.returncode == 0, p.stderr
+    got = json.loads(p.stdout)
+    assert got[:4] == ["", "", "", ""] and got[6] == ""
+    assert "revision v3.1" in got[4] and "v1.0 to v1.99" in got[4] and "Nothing was written" in got[4]
+    assert "revision v1.3" in got[5] and "v3.1 to v3.99" in got[5]
+    js = open(os.path.join(out, "flash.js")).read()
+    assert js.index("wrongRevision(data") < js.index("loader.writeFlash(")
+
+
 def test_a_reset_that_will_not_take_has_a_way_out():
     """Auto-reset is the part most likely to fail on someone else's machine, so
     every board that attempts one must offer to skip it."""

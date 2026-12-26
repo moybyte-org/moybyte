@@ -1106,6 +1106,10 @@ re-derives one has found a bug the shared copy already fixed:
   compiles it on a host with no board attached.
 - **The frame loop**, `native/moy_kernel/moy_loop.c`: the board's
   `run_desktop` builds its hardware and hands the console to it.
+- **A second kind of the same board**, where one image cannot serve both chips
+  it is sold with (an ESP32-P4 of v1.x and of v3.x): a `[variant]` table in its
+  `board.toml` and one call in its `build.sh`, never a second directory
+  (`native/p4/v3.md`).
 - **The boot spine**, `device/desktop_spine.py` (and `device/p4_desktop.py`
   over it on a P4).
 - **The input drivers**, `native/moy_input/`: one mapping and no-news body

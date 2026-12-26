@@ -27,6 +27,12 @@ module lists differ by exactly those files, and by nothing else."""
 
 # ---------------------------------------------------------------------------
 
+# The board with a v3.x ESP32-P4, whose images no v1.x one runs and the other
+# way round (tools/board_config.py, THE VARIANT; native/p4/v3.md).
+[variant.v3]
+ota       = "p4_v3"
+sdkconfig = "native/p4/sdkconfig.v3"
+
 [panel]
 # The GLASS, in inches -- the opt-in to the chrome tap-target floor (#203),
 # declared 2026-09-06, and what makes this board a DESK

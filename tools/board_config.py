@@ -295,10 +295,42 @@ def loads(text):
 # ---------------------------------------------------------------------------
 
 
+# THE VARIANT. One board whose chip is sold in two kinds that no one image
+# runs on (an ESP32-P4 before and from v3) declares the second as
+# `[variant.<name>]`: `ota`, the id its images, its OTA index and its dist/
+# folder go by, and `sdkconfig`, the fragment (from the repo's root) that
+# follows the board's own. MOYBYTE_VARIANT=<name> names it to a build and to
+# every tool that reads the board; without it the board is the first kind.
+# Everything else is the one board's.
+VARIANT_KEYS = ("ota", "sdkconfig")
+
+
+def variant(board_dir, cfg=None):
+    """The [variant] table MOYBYTE_VARIANT names for this board, or None
+    where it names none or the board has none of that name."""
+    name = os.environ.get("MOYBYTE_VARIANT")
+    if not name:
+        return None
+    if cfg is None:
+        cfg = loads((Path(board_dir) / "board.toml").read_text(encoding="utf-8"))
+    v = cfg.get("variant", {}).get(name)
+    if v is not None and sorted(v) != sorted(VARIANT_KEYS):
+        raise ValueError("%s/board.toml: [variant.%s] has exactly %s"
+                         % (board_dir, name, ", ".join(VARIANT_KEYS)))
+    return v
+
+
 def load(board_dir):
-    """The parsed `board.toml` of `board_dir`."""
+    """The parsed `board.toml` of `board_dir`, as THE VARIANT has it."""
     path = Path(board_dir) / "board.toml"
-    return loads(path.read_text(encoding="utf-8"))
+    cfg = loads(path.read_text(encoding="utf-8"))
+    v = variant(board_dir, cfg)
+    if v is not None:
+        first, cfg["board"]["ota"] = cfg["board"]["ota"], v["ota"]
+        if "flash" in cfg:
+            cfg["flash"]["image"] = cfg["flash"]["image"].replace(
+                "dist/%s/moybyte_%s." % (first, first), "dist/%s/moybyte_%s." % (v["ota"], v["ota"]))
+    return cfg
 
 
 def headroom_floor(board_dir):
@@ -1758,6 +1790,11 @@ def main(argv):
     if len(argv) >= 3 and argv[1] == "headroom-floor":
         ota, floor = headroom_floor(argv[2])
         print("%d %s" % (floor, ota))
+        return 0
+    if len(argv) >= 3 and argv[1] == "variant":         # its id and fragment, or nothing
+        kind = variant(argv[2])
+        if kind is not None:
+            print(kind["ota"], kind["sdkconfig"])
         return 0
     if len(argv) >= 4 and argv[1] == "sdkconfig-get":
         print(sdkconfig_get(argv[2], argv[3]))
