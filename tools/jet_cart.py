@@ -410,10 +410,34 @@ def _make_libstdcxx(chip, src, tmp):
     _run([ar, "rcs", os.path.join(tmp, "libstdcxx.a")] + members)
 
 
+def _native_key(spec, chip, cxx, base, units):
+    """The hash of everything the native module is made of: the compiler, its
+    flags and units, every file under the folders the compiles search, and
+    the SDK with the tools that link a module."""
+    from tools import elf_cart
+    real = os.path.realpath(shutil.which(cxx) or cxx)
+    st = os.stat(real)
+    h = hashlib.sha256(json.dumps([real, st.st_size, st.st_mtime_ns, chip, base,
+                                   spec.builds, units]).encode())
+    files = set(_source_files(spec)) | {p for _b, p in units}
+    files |= {elf_cart.TABLE, elf_cart.ELF_H, os.path.abspath(__file__)}
+    files |= {os.path.join(ROOT, "tools", n) for n in ("elf_cart.py", "elf_xip.py")}
+    folders = [elf_cart.SDK] + [d for flag, d in zip(base, base[1:])
+                                if flag in ("-I", "-isystem")]
+    files |= {os.path.join(at, n) for d in folders for at, _dirs, names in os.walk(d)
+              for n in names}
+    files |= {f for flag, f in zip(base, base[1:]) if flag == "-include" and os.path.isabs(f)}
+    for path in sorted(files):
+        h.update(path.encode() + b"\0")
+        with open(path, "rb") as f:
+            h.update(f.read())
+    return h.hexdigest()[:24]
+
+
 def build_native(spec, chip, out, verbose=False, signed=True):
     """The cart's native module for `chip` (THE NATIVE MODULE), compiled,
-    linked, stripped and, unless `signed` is False, signed into `out`.
-    Returns `out`."""
+    linked and stripped, and, unless `signed` is False, signed into `out`.
+    The unsigned module is cached by its inputs. Returns `out`."""
     from tools import elf_cart
     if spec.native_units is None:
         raise BuildError("%s has no native module" % spec.name)
@@ -427,26 +451,34 @@ def build_native(spec, chip, out, verbose=False, signed=True):
     units = [(b, p) for b, p in _units(spec)
              if b is not None or os.path.basename(p) in spec.native_units]
     units.append((None, NATIVE_RUNTIME))
-    os.makedirs(CACHE, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
+    name = elf_cart.module_name(chip)
+
+    def make(tmp):
 
         def one(i_unit):
             i, (build, src) = i_unit
-            obj = os.path.join(tmp, "%03d_%s_%s.o" % (i, build or "cart",
-                                                     os.path.basename(src)))
+            obj = os.path.join(objs_at, "%03d_%s_%s.o" % (i, build or "cart",
+                                                         os.path.basename(src)))
             warnings = _run([cxx] + base + spec.builds.get(build, [])
                             + ["-c", src, "-o", obj])
             if warnings and verbose:
                 sys.stderr.write(warnings)
             return obj
 
-        with ThreadPoolExecutor(max_workers=os.cpu_count() or 2) as pool:
-            objs = list(pool.map(one, enumerate(units)))
-        try:
-            return elf_cart.build_module(objs + [libstdcxx(chip)], chip, out, cart=True,
-                                         signed=signed)
-        except elf_cart.ToolError as exc:
-            raise BuildError(str(exc))
+        with tempfile.TemporaryDirectory(dir=CACHE) as objs_at:
+            with ThreadPoolExecutor(max_workers=os.cpu_count() or 2) as pool:
+                objs = list(pool.map(one, enumerate(units)))
+            elf_cart.build_module(objs + [libstdcxx(chip)], chip, os.path.join(tmp, name),
+                                  cart=True, signed=False)
+
+    try:
+        module = elf_cart.cached(
+            os.path.join(CACHE, "%s-%s-%s" % (spec.name, chip, _native_key(
+                spec, chip, cxx, base, units))), name, make)
+        shutil.copyfile(module, out)
+        return elf_cart.sign(out, chip) if signed else out
+    except elf_cart.ToolError as exc:
+        raise BuildError(str(exc))
 
 
 def imports(wasm):
