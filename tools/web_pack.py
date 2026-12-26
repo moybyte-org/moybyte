@@ -100,6 +100,7 @@ import sys
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bench_keys  # noqa: E402
 import board_config  # noqa: E402
 import gen_device_carts  # noqa: E402
 import gen_web_blob as gwb  # noqa: E402
@@ -483,7 +484,10 @@ def official_entries(folder, seeds=SEED_DIR, modules=None):
     """The official entry of every official cart under `seeds`
     (official_carts), in folder order, their zips and covers written into
     `folder` (which holds the licence already), a compiled one's native
-    modules `modules` (seed_entry)."""
+    modules `modules` (seed_entry). They are published, so never with the
+    bench keys named (tools/bench_keys.py)."""
+    if os.environ.get(bench_keys.ENV):
+        raise PageError(bench_keys.NAMED)
     core = board_config.core_carts()
     return [seed_entry(os.path.join(seeds, n), folder, core, modules)
             for n in official_carts(seeds)]

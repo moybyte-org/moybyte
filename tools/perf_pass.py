@@ -229,7 +229,7 @@ sys.path.insert(0, ROOT)
 FORMAT = 1
 
 # Why a run measures no signed module (the coordinator's passes name the key).
-NO_KEY = "$MOYBYTE_OTA_SIGNING_KEY names no key"
+NO_KEY = "neither $MOYBYTE_BENCH_KEYS nor $MOYBYTE_OTA_SIGNING_KEY names a key"
 COMPILED = "Jet Teapot"
 COMPILED_FOLDER = "jet_teapot.moy"
 # The native run's consent: full_access for the app the pushed folder is

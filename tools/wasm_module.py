@@ -267,8 +267,9 @@ def split(data):
 
 def signing_key(source=None):
     """The OTA signing key as PEM bytes, from `source` or
-    $MOYBYTE_OTA_SIGNING_KEY; None when neither names one."""
-    return ota_sign.read_key(source)
+    $MOYBYTE_OTA_SIGNING_KEY, or the bench one where $MOYBYTE_BENCH_KEYS names
+    a folder (tools/bench_keys.py); None when none names one."""
+    return ota_sign.key_source.read(source, ota_sign.ENV_KEY, bench="ota.pem")
 
 
 def sign(module, chip, key, scheme=None):

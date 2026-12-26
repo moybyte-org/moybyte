@@ -43,7 +43,8 @@
 # configure lock, which a native build takes too; ~/.cache/moybyte-image, the
 # image ledger's records (tools/image_ledger.py), is too. The Lua signing key the seed
 # carts are signed with is passed in where $MOYBYTE_LUA_SIGNING_KEY names one,
-# read-only; nothing else of $HOME is.
+# read-only, and so are the bench keys where $MOYBYTE_BENCH_KEYS names their
+# folder; nothing else of $HOME is.
 #
 # The environment a build reads crosses by name: MOYBYTE_*, MPY_TAG, CI and
 # SOURCE_DATE_EPOCH. Everything else is the image's.
@@ -158,6 +159,11 @@ for name in $(compgen -e); do
       else
         envs+=(-e MOYBYTE_LUA_SIGNING_KEY)
       fi ;;
+    MOYBYTE_BENCH_KEYS)
+      bench="$(readlink -e "${MOYBYTE_BENCH_KEYS/#\~/${HOME}}")" || {
+        echo "board image: \$MOYBYTE_BENCH_KEYS names no folder" >&2; exit 1; }
+      mounts+=(-v "${bench}:${bench}:ro")
+      envs+=(-e "MOYBYTE_BENCH_KEYS=${bench}") ;;
     MOYBYTE_*|MPY_TAG|CI|SOURCE_DATE_EPOCH) envs+=(-e "${name}") ;;
   esac
 done

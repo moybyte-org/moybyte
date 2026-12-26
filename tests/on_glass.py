@@ -71,6 +71,7 @@ def session(port, board_dir):
         else:
             b.reset()                  # verifies identity once the desk is up
         at_the_start(b)
+        signing_ready(b, board_dir)
         import push_cart
         b.store_id = push_cart.store_id(b)
         before = b.store_before = take_store(b)
@@ -138,6 +139,57 @@ def _first_frame(board):
     while time.monotonic() < end and not board.pyval(
             "ws.frame_state.frames_drawn", timeout=5.0):
         board.drain(0.5)
+
+
+BENCH_IMAGE = "getattr(__import__('_ota_build'), 'BENCH', False)"
+# A Lua cart's (path, version) by its title, and the bytes and signature of the
+# chunk in its folder (None: none there).
+LUA_SEED = "[(c['path'], c.get('version') or 0) for c in ws.carts.all if c['title'] == %r]"
+LUA_CHUNK = ("ws.with_sd(lambda: (lambda o, d, n: (o.stat(d + '/' + n)[6], (lambda f: "
+             "(f.seek(-64, 2), f.read(), f.close())[1])(open(d + '/' + n, 'rb'))) "
+             "if n in o.listdir(d) else None)(__import__('os'), %r, %r))")
+
+
+def signing_ready(b, board_dir):
+    """What this run signs with, against the board: with the bench keys named,
+    its image must trust them (built with them named too); and each Lua cart
+    of the image's seed on its store holds its chunk under a key this run's
+    image trusts, pushed where it does not. A seed at a version the store has
+    is never written again, so a store first seeded by an image with other
+    keys, or none, runs that cart from RAM until its next version."""
+    import tempfile
+    import push_cart as pc
+    from tools import bench_keys, board_config, lua_sign
+    import gen_device_carts as gen
+    if os.environ.get(bench_keys.ENV) and not b.pyval(BENCH_IMAGE, timeout=10, strict=True):
+        raise RuntimeError("$%s is named and this board's image was built without it: "
+                           "build and flash it with the keys named" % bench_keys.ENV)
+    key = lua_sign.signing_key()
+    if key is None or not board_config.code_area(board_dir):
+        return
+    trusted = {lua_sign.PUBLIC_KEY, lua_sign.public_hex(key)}
+    src = ROOT / "system_carts"
+    for folder, man in gen.read_manifests(str(src)):
+        base = src / (folder + ".moy")
+        if man.get("runtime") != "lua" or not gen.in_image(man):
+            continue
+        at = b.pyval(LUA_SEED % man["title"], timeout=20, strict=True)
+        if not at or int(at[0][1]) != int(man.get("version", 0)):
+            continue
+        for name, want in sorted(lua_sign.signed_chunks(str(base), key).items()):
+            had = b.pyval(LUA_CHUNK % (at[0][0], name), timeout=20, strict=True)
+            if had and had[0] == len(want) and lua_sign.holds(
+                    want[:-lua_sign.SIG_BYTES], had[1], trusted):
+                continue
+            with tempfile.TemporaryDirectory() as tmp:
+                local = os.path.join(tmp, name)
+                with open(local, "wb") as f:
+                    f.write(want)
+                pc.push_file_raw(b, local, at[0][0] + "/" + name,
+                                 pc.raw_link(b, board_config.load(board_dir)["serial"]))
+            b.pyval(RESCAN, timeout=60)
+            print("SIGNED: %s's %s was %s, and is this run's now"
+                  % (man["title"], name, "under another key" if had else "missing"))
 
 
 def at_the_start(board):
@@ -1141,8 +1193,9 @@ def _wasm_chip(board_dir):
 _WASM_BUILT = {}
 
 
-NO_KEY = ("needs a module signed with the OTA key its image trusts, and "
-          "$MOYBYTE_OTA_SIGNING_KEY names none (.claude/rules/testing.md)")
+NO_KEY = ("needs a module signed with a key its image trusts, and neither "
+          "$MOYBYTE_BENCH_KEYS nor $MOYBYTE_OTA_SIGNING_KEY names one "
+          "(.claude/rules/testing.md)")
 
 
 def key_named():

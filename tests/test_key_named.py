@@ -41,7 +41,7 @@ def test_no_code_names_a_key_file():
 def test_a_key_in_the_home_folder_is_not_picked_up(reader, tmp_path):
     """With every conventional key file there and no variable set, a reader
     answers None; named by its variable, the same file is read."""
-    env = {k: v for k, v in os.environ.items() if not k.endswith("_SIGNING_KEY")}
+    env = {k: v for k, v in os.environ.items() if not k.endswith(("_SIGNING_KEY", "_BENCH_KEYS"))}
     env["HOME"] = str(tmp_path)
     for kind in ("ota", "lua"):
         (tmp_path / (".moybyte-%s-signing-key.pem" % kind)).write_text("-----BEGIN %s" % kind)

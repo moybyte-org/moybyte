@@ -85,9 +85,12 @@ paths:
 
 - **A signing key is used only where it is named** (`$MOYBYTE_OTA_SIGNING_KEY`,
   `$MOYBYTE_LUA_SIGNING_KEY` or an argument; `tests/test_key_named.py`), and
-  only the main session's passes and releases name one. A worker's compiled
-  carts run unsigned with `full_access` (`on_glass.wasm_build`), and a check
-  about a signature or a place in the code area skips, saying so.
+  only the main session's passes and releases name those. A worker builds and
+  runs its boards with `export MOYBYTE_BENCH_KEYS=~/.moybyte-bench`
+  (`tools/bench_keys.py`): that image trusts the bench keys too, nothing
+  skips, and no release tool takes it. With no key at all a compiled cart
+  runs unsigned with `full_access` (`on_glass.wasm_build`), and a check about
+  a signature or a place in the code area skips, saying so.
 
 - **On-glass testing is ONE suite, `tests/glass`, for every board**
   (`docs/testing_2026-12.md` §4). It runs on the board `MOYBYTE_GLASS_BOARD`

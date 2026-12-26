@@ -460,8 +460,8 @@ costs. A host has no area and runs no compiled Python cart.
   key is Ed25519, made once by `make lua-keygen` (`tools/lua_sign.py`) and
   kept beside the OTA key, never in the repo; its public half is
   `tools/lua_sign.py`'s `PUBLIC_KEY`, which every image is built with
-  (`tools/board_config.py`'s `lua_pub_define`; `$MOYBYTE_CODE_LUA_PUB`
-  replaces it in a test image). The board signs nothing: the build does.
+  (`tools/board_config.py`'s `lua_pub_define`; a bench image trusts the
+  bench key beside it, `tools/bench_keys.py`). The board signs nothing: the build does.
   Each Lua script `x.lua` of an official cart gets `x.luac` beside it, its
   chunk dumped by this tree's VM (`tools/lua_dump.c`, `LUA_DUMP_FIXED`: the
   chunk format follows the VM, not upstream `luac`) and its signature after
@@ -512,8 +512,6 @@ costs. A host has no area and runs no compiled Python cart.
   first start with `moy_code.put_file`, filed under `<cart id>/x.lua` and
   the signature's last four bytes, and found there by the starts after; a
   script without one, or one the image's key refuses, is read as its text.
-  An image is built with a key by `$MOYBYTE_CODE_LUA_PUB`
-  (`tools/board_config.py`).
 - **C modules** (`moy_elf`; owner, 2026-12-09): an extent of kind
   `MOY_CODE_KIND_ELF` holds one signed module file whole, committed only when
   the native tier's admission passes it where it was written

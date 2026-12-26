@@ -65,6 +65,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
+import bench_keys  # noqa: E402
 import venv_guard  # noqa: E402
 import worktree  # noqa: E402
 
@@ -163,7 +164,18 @@ def check_dev_tree(dev):
         raise Refused("%s has local changes: moving it would drop them" % dev)
 
 
+def check_bench(tree):
+    """Refused where an image already built in `tree` trusts the bench keys."""
+    import release_publish
+    bad = release_publish.bench_images(tree)
+    if bad:
+        raise Refused("built with $%s, which no published image is: %s"
+                      % (bench_keys.ENV, ", ".join(bad)))
+
+
 def check_key(environ):
+    if environ.get(bench_keys.ENV):
+        raise Refused(bench_keys.NAMED)
     for name, what in ((KEY_ENV, "the manifests and the dev index are"),
                        (LUA_KEY_ENV, "the official Lua carts are")):
         raw = environ.get(name, "")
@@ -240,6 +252,8 @@ def deploy(args):
     if not os.path.exists(venv_guard.python(tree)):
         raise Refused("%s has no .venv: make it with tools/worktree.py, which links "
                       "the main checkout's" % tree)
+    if args.skip_build:
+        check_bench(tree)
     if move_master:
         run(["git", "-C", master, "merge", "--ff-only", "-q", stable], master)
     print("== dev %s %s" % (sha[:9], git(tree, "log", "-1", "--format=%cs %s", sha)[:80]))

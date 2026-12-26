@@ -106,6 +106,9 @@ static const char *const KEYS_HEX[] = {
     "e30c0c98decf20ad04abd7c7b74b68bc102502bf9b98f07d22b8fe459ebf2580"
     "2abf721b362b96000eeb8056e8308d45d1d5346cec1434992af3c80abce02366"
     "1aaddd9580585a52a27906314d5d0f71177487a9089e63cf77a79b40b328ec19",
+    #ifdef MOY_OTA_BENCH_KEY
+    MOY_OTA_BENCH_KEY,                  // a bench image's own (tools/bench_keys.py)
+    #endif
 };
 #define NKEYS ((int)(sizeof(KEYS_HEX) / sizeof(KEYS_HEX[0])))
 

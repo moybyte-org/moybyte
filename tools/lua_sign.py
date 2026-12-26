@@ -15,8 +15,8 @@ THE KEY is made once, the way the OTA key is (tools/ota_sign.py):
     make lua-keygen OUT=PATH                 # writes the key there (0600)
 
 Its public half is PUBLIC_KEY below, which every board image is built with
-(tools/board_config.py's lua_pub_define; $MOYBYTE_CODE_LUA_PUB overrides it,
-how a test image takes a test key). Its secret half never enters the repo:
+(tools/board_config.py's lua_pub_define; a bench image trusts the bench key
+beside it, tools/bench_keys.py). Its secret half never enters the repo:
 it is used only where $MOYBYTE_LUA_SIGNING_KEY (the PEM or a path to it) or
 an argument names it. The release signs the official carts' chunks with it,
 and a build that names it its seed carts' (tools/web_pack.py's seed_files,
@@ -56,9 +56,9 @@ SIG_BYTES = 64
 
 def signing_key(source=None):
     """The Lua signing key as PEM bytes, from `source` or
-    $MOYBYTE_LUA_SIGNING_KEY (tools/key_source.py); None when neither names
-    one."""
-    return key_source.read(source, ENV_KEY)
+    $MOYBYTE_LUA_SIGNING_KEY, or the bench one where $MOYBYTE_BENCH_KEYS names
+    a folder (tools/bench_keys.py); None when none names one."""
+    return key_source.read(source, ENV_KEY, bench="lua.pem")
 
 
 def _private(key_pem):
@@ -93,6 +93,20 @@ def sign(chunk, key):
     sig = key(chunk) if callable(key) else _private(key).sign(chunk)
     assert len(sig) == SIG_BYTES
     return chunk + sig
+
+
+def holds(chunk, sig, publics):
+    """Whether `sig` is a signature of `chunk` under one of the keys whose
+    public halves `publics` names in hex."""
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    for pub in publics:
+        try:
+            Ed25519PublicKey.from_public_bytes(bytes.fromhex(pub)).verify(sig, chunk)
+            return True
+        except InvalidSignature:
+            pass
+    return False
 
 
 def _sources():

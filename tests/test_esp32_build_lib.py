@@ -1788,7 +1788,7 @@ def test_a_stable_build_is_stamped_with_the_release_name_not_the_counter(tmp_pat
     assert (ns["CHANNEL"], ns["VERSION"], ns["LABEL"], ns["BOARD"]) == \
         ("stable", 7, "0.9", "tdeck")
     assert js == {"channel": "stable", "version": 7, "label": "0.9", "board": "tdeck",
-                  "commit": "unknown", "dev": True}
+                  "commit": "unknown", "dev": True, "bench": False}
 
 
 def test_a_build_that_chooses_no_channel_is_a_dev_build(tmp_path):
