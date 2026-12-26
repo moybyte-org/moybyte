@@ -115,6 +115,10 @@ A PASS THAT BUILDS builds the browser console first
 (`firmware/web_runner/build.sh`, once), because every image names the digest
 of this tree's bundle and the add-on cart the pass installs is packed from it.
 
+JET TEAPOT'S MODULES ARE BUILT BESIDE THE BOARDS (`carts_ahead`): every
+console's suite measures the cart, and one that built it itself would hold
+its board idle for the compile and the link.
+
 A SHARED MAIN CHECKOUT IS REFUSED FOR A BUILD (`--main` overrides): one that
 worktrees hang off (`tools/worktree.py new NAME`) is the checkout every
 session on the machine flashes from, and a build writes its `dist/` and each
@@ -184,6 +188,7 @@ BOARD_PY = os.path.join(HERE, "board.py")
 WEB_BUILD = os.path.join(ROOT, "firmware", "web_runner", "build.sh")
 WEB_RUNNER = os.path.join(ROOT, "firmware", "web_runner")
 RETRO_BENCH = os.path.join(HERE, "retro_bench.py")
+JET_CART = os.path.join(HERE, "jet_cart.py")
 # What a build that lost the component cache's index.lock prints, CMake's
 # wrap between the two halves included; such a build runs again after a pause
 # drawn from RETRY_PAUSE_S.
@@ -752,6 +757,26 @@ def retro_build(a, todo, dirs, run, logdir):
     return row
 
 
+def carts_ahead(a, todo, dirs, run, logdir):
+    """Jet Teapot's modules built into their cache (tools/jet_cart.py) while
+    the boards build and flash, for the chips of the pass's consoles that
+    measure it: a suite then copies them where it would compile them, its
+    board waiting. Its thread, or None where no suite measures it. A build
+    that fails here fails no board: the suite's own then says why."""
+    chips = sorted({board.board_file(dirs[n])["board"]["chip"] for n in todo
+                    if {"console", "wasm"} <= board_caps.caps(dirs[n])})
+    if not chips or a.build_only or a.k:
+        return None
+    out = os.path.join(logdir, "carts_ahead")
+    cmd = [sys.executable, JET_CART, out, "--cart", "teapot", "--unsigned"]
+    for c in chips:
+        cmd += ["--chip", c] + (["--native", c] if c in perf_pass.NATIVE_CHIPS else [])
+    ahead = threading.Thread(
+        target=run, args=(cmd, os.path.join(logdir, "carts.build.log")), daemon=True)
+    ahead.start()
+    return ahead
+
+
 def pair_stage(a, ctx, rows, names):
     """tests/glass/test_pair.py on each Zero in the pass with pair_console's
     console as its peer, once both boards' own suites ran: one Zero at a
@@ -1001,12 +1026,15 @@ def _run(a, names, dirs, run, sessions, t0):
     retro = (retro_build(a, todo, dirs, run, logdir)
              if todo and not (a.skip_build or a.no_flash) else None)
     online = [n for n in todo if board_config.web_console(dirs[n]) == "online"]
+    ahead = carts_ahead(a, todo, dirs, run, logdir)
     with (serve_mirror(os.path.join(logdir, "mirror.log")) if online and not a.build_only
           else contextlib.nullcontext()):
         if todo:
             with ThreadPoolExecutor(max_workers=len(todo)) as pool:
                 for row in pool.map(lambda n: run_board(n, a, ctx), todo):
                     rows[row.name] = row
+        if ahead is not None:
+            ahead.join()
         ordered = ([r for n in names for r in [rows[n]] + rows[n].chaos]
                    + pair_stage(a, ctx, rows, names) + ([retro] if retro else []))
     perf_gate(ordered)
