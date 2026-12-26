@@ -79,7 +79,9 @@
       {"c": "moy_load_json_t", "addr": ["p", "e"]},
       {"c": "moy_load_ref_t", "addr": ["name"]},
       {"c": "moy_cart_t", "addr": ["src", "flags", "sprites", "map", "mpy"]},
-      "moy_jstep_t"
+      "moy_jstep_t",
+      "moy_jfile_t",
+      "moy_save_done_t"
     ],
     "rows": [
       {"py": "kvol()", "hand": true, "absent": ["host"]},
@@ -141,6 +143,12 @@
       {"py": "journal_recover(cart)", "hand": true},
       {"py": "journal_sound(cart, file, pcm, ts, step, at, set_, note, exact)", "hand": true},
       {"py": "journal_append(cart, file, data, grad, ts, step, at, set_, note, exact)", "hand": true},
+      {"py": "save_step(cart, group, files, how, ts, step, at, set_, note, exact)", "hand": true},
+      {"py": "save_steps()", "hand": true},
+      {"py": "tree_text(tree)", "hand": true},
+      {"py": "tree_is(tree, text)", "hand": true},
+      {"py": "tree_clone(tree)", "hand": true},
+      {"py": "ops(reset=False)", "hand": true, "absent": ["host"]},
       {"py": "journal_walk(cart, how, files, at)", "hand": true},
       {"py": "journal_look(cart, redo, files, at)", "hand": true},
       {"py": "journal_can(cart, redo, files, at)", "hand": true},

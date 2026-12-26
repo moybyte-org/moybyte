@@ -1,3 +1,11 @@
+# Map (grep -n a name to jump there):
+#   _lib                   the host's one library, its store rows typed
+#   _pack_lib              the archive's rows, where the inflater is built
+#   _raise                 a code as the exception modmoy_store.c makes of it
+#   _entry                 a catalogue entry's dict from the C's struct
+#   _whole                 a cart's dict, whole or lean
+#   _walk_cat              a walk of the catalogue, a dict an entry
+#   binding                the module `moy_store`: every row of face.json
 """The store on the CPython host: native/moy_store over ctypes, as the module
 `moy_store` the boards' modmoy_store.c registers, with the names CPython
 runs -- the crash-safe write and its readers (moy_fs.h), the catalogue and
@@ -27,7 +35,7 @@ import json
 import os
 import types
 from moy_store_face import moy_buf_t as _Buf, moy_cart_t as _Cart, moy_cat_entry_t as _Entry
-from moy_store_face import moy_jstep_t as _Step
+from moy_store_face import moy_jfile_t as _JFile, moy_jstep_t as _Step, moy_save_done_t as _Done
 
 
 _NONE = -1
@@ -450,13 +458,6 @@ def binding():
             for i, v in enumerate(cells[:256]):
                 buf[i] = ((int(v) + 0x80000000) & 0xFFFFFFFF) - 0x80000000
         _ok(_lib().moy_save_pmem(_path(path), buf))
-
-    class _JFile(c.Structure):
-        _fields_ = [("file", _P), ("data", _P), ("n", _S), ("step", c.c_int)]
-
-    class _Done(c.Structure):
-        _fields_ = [("group", c.c_uint32), ("opened", c.c_uint32), ("seq", c.c_uint32),
-                    ("rc", c.c_int)]
 
     def save_step(cart, group, files, how, ts, step, at, set_, note, exact):
         """A save of a cart's files with its undo entries, written at once but
