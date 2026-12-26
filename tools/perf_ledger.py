@@ -489,7 +489,8 @@ def render(picked, until, baseline=None, protocol=perf_pass.PASS,
     memory_names = desk_metrics(picked, _is_memory)
     if memory_names or any(has_cycle(p[1]) for p in picked):
         out += ["", "## Memory (#320)", "",
-                "The code area at the idle desk (its size, the live extents' "
+                "The code area at the idle desk (`code room`, the area and the store's "
+                "files together, which an install leaves as it was; its size, the live extents' "
                 "sectors, the sectors no extent holds and their longest run, those run since the "
                 "reset, and the live ones by kind), the cart's Lua heap, internal "
                 "and PSRAM, the app services' Lua states and the buffer registry; the heaps "

@@ -1198,29 +1198,41 @@ def _fields(line, head):
 
 
 # The CODE line's figures (runtime/boot/dev_channel.py, code_line) the record
-# keeps: metric, field, better. The area's size is the image's, and gated.
+# keeps: metric, field, better. The store grows over the area as carts go in
+# and gives it back once they went (native/moy_store/code_area.md), so the
+# area's size is information, and what is gated is "code room", the area and
+# the store's files together: installing a cart moves bytes from one to the
+# other, and a store that kept what it no longer needs lowers the sum.
 # The rest says what is installed on the board (one Retro is a megabyte of
 # modules), so it is information; what a cart's open and close may leave in
 # the area is the cycle's to gate (tools/perf_drift.py, CYCLE).
-CODE_SPEC = (("code area", "area", HIGHER), ("code used", "used", LOWER),
+CODE_SPEC = (("code room", "room", HIGHER), ("code area", "area", HIGHER),
+             ("code used", "used", LOWER),
              ("code free", "free", HIGHER), ("code largest", "largest", HIGHER),
              ("code held", "held", LOWER),
              ("code python", "python", LOWER), ("code lua", "lua", LOWER),
              ("code aot", "aot", LOWER), ("code elf", "elf", LOWER))
 CODE_BAND = 50.0
 CODE_MIN_MOVE = 512.0
+# The store keeps two steps, or a step and room to move its largest file, past
+# what its files take: what the sum may swing by with nothing lost.
+ROOM_BAND = 15.0
+ROOM_MIN_MOVE = 768.0
 
 
 def code_metrics(line):
     """{name: metric} of a CODE line, KiB; each None where the board has no
     code area (`CODE -`, or no reply)."""
     got = _fields(line, "CODE") or {}
+    if got.get("area") is not None and got.get("store") is not None:
+        got["room"] = got["area"] + got["store"]
     out = {}
     for name, key, better in CODE_SPEC:
         v = got.get(key)
         m = metric(None if v is None else v / 1024.0, "KiB", better, n=1,
-                   gated=key == "area")
-        m["band"], m["min_move"] = CODE_BAND, CODE_MIN_MOVE
+                   gated=key == "room")
+        m["band"], m["min_move"] = ((ROOM_BAND, ROOM_MIN_MOVE) if key == "room"
+                                    else (CODE_BAND, CODE_MIN_MOVE))
         out[name] = m
     return out
 

@@ -1613,6 +1613,7 @@ print("S2", sorted(moy_code.stats().items()))
 ''')
     got = {ln.split(" ", 1)[0]: dict(eval(ln.split(" ", 1)[1])) for ln in out}
     area = 96 * 4096
+    assert 0 < got["S0"].pop("store") <= 8 * 4096      # an empty store's own blocks
     assert got["S0"] == {"area": area, "used": 0, "free": area, "largest": area, "held": 0,
                          "held_n": 0, "n": 0, "python": 0, "lua": 0, "aot": 0, "elf": 0}
     # `two` is live (two sectors), `one` dropped but held since its pin

@@ -978,14 +978,16 @@ def test_the_boot_animation_taken_again_is_a_boot_of_its_own(tmp_path, monkeypat
 
 def test_the_code_line_is_its_metrics_in_kib_and_none_without_an_area():
     import perf_pass as pp
-    got = pp.code_metrics("CODE area=1048576 used=40960 free=1003520 largest=983040 "
+    got = pp.code_metrics("CODE area=1048576 store=524288 used=40960 free=1003520 largest=983040 "
                           "held=8192 held_n=2 n=3 python=8192 lua=32768 aot=0 elf=0")
     assert got["code used"]["value"] == 40.0 and got["code lua"]["value"] == 32.0
     assert got["code largest"]["value"] == 960.0
     assert got["code free"]["better"] == pp.HIGHER
     assert got["code held"]["min_move"] == pp.CODE_MIN_MOVE
-    # What is installed is the board's: only the area's size is the image's.
-    assert [n for n, m in got.items() if pp.gated(m)] == ["code area"]
+    # What is installed is the board's: only the area and the store together
+    # are the image's.
+    assert [n for n, m in got.items() if pp.gated(m)] == ["code room"]
+    assert got["code room"]["value"] == 1536.0
     for line in ("CODE -", None):
         assert all(m["value"] is None for m in pp.code_metrics(line).values())
 

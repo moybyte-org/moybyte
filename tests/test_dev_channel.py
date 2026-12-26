@@ -1815,7 +1815,7 @@ def test_the_code_line_is_the_areas_stats_or_a_dash():
 
     class Code:
         def stats(self):
-            return {"area": 4096 * 10, "used": 8192, "free": 28672, "largest": 20480,
+            return {"area": 4096 * 10, "store": 12288, "used": 8192, "free": 28672, "largest": 20480,
                     "held": 4096, "held_n": 1, "n": 2, "python": 4096, "lua": 4096,
                     "aot": 0, "elf": 0}
 
@@ -1827,8 +1827,8 @@ def test_the_code_line_is_the_areas_stats_or_a_dash():
     class NoArea:
         def stats(self):
             return None
-    assert code_line(Code()) == ("CODE area=40960 used=8192 free=28672 largest=20480 "
-                                 "held=4096 held_n=1 n=2 python=4096 lua=4096 aot=0 elf=0")
+    assert code_line(Code()) == ("CODE area=40960 store=12288 used=8192 free=28672 "
+                                 "largest=20480 held=4096 held_n=1 n=2 python=4096 lua=4096 aot=0 elf=0")
     # an image whose stats() has no longest run says so: `-`, never 0
     assert "free=4096 largest=- held=0" in code_line(Older())
     assert code_line(NoArea()) == "CODE -"

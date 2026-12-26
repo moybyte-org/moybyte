@@ -1983,12 +1983,14 @@ static mp_obj_t mod_stats(void) {
             s.largest = a.hi - s.top;
         }
     }
+    lfs2_ssize_t store = ok ? lfs2_fs_size(a.raw.lfs) : 0;
     moy_store_unlock();
     if (!ok) {
         return mp_const_none;
     }
-    mp_obj_t d = mp_obj_new_dict(11);
+    mp_obj_t d = mp_obj_new_dict(12);
     stat_put(d, MP_QSTR_area, a.hi - a.lo);
+    stat_put(d, MP_QSTR_store, store > 0 ? (uint32_t)store * MOY_CODE_SECTOR : 0);
     stat_put(d, MP_QSTR_used, s.used);
     stat_put(d, MP_QSTR_free, a.hi - a.lo - s.walked);
     stat_put(d, MP_QSTR_largest, s.largest);
