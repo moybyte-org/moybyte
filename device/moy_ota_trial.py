@@ -1,7 +1,6 @@
 # Map (grep -n a name to jump there):
 #   Trial.settle      a boot's: the card's three images put in order
 #   Trial.stage       `update try`: checked, armed, handed to the installer
-#   Trial.pick        the running image's signed copy on the card
 #   Trial.keep        `update keep`
 #   Trial.back        `update back`
 #   Trial.words       what the screens say while a trial runs
@@ -18,23 +17,16 @@ THE CARD holds three images, each a `.bin` and its signed `.json`:
     cur    the one that runs
     old    the one before it: what the installer writes back
 
-The installer renames cur to old and new to cur once the slot is written, and
-renames nothing when it writes `old` back. So this module holds one rule, that
-`cur` is the image that runs, and puts it right in two places:
-
-  - a trial's start finishes the renaming a power cut stopped (`_finish`);
-  - after going back, and before a new trial, the copy of the running image is
-    found by what it holds and not by its name, and made `cur` again (`pick`,
-    `_make_cur`): else the bad image, still named `cur`, would be saved as the
-    one to go back to.
-
-An image knows itself on the card by the ELF hash in its app description
-(ELF_AT); that a copy is whole and signed is its manifest's sha256 and
-signature, which `stage` checks before anything is armed. Each step is one
-rename or one remove, and every order here can be stopped after any of them and
-run again (tests/test_ota_trial.py cuts the power at each)."""
+The names and the checks are moy_ota_card.py's, whose rule is that `cur` is the
+image that runs. A trial puts it right in two places more: its start finishes
+the renaming a power cut stopped (`_finish`), and after going back, or before a
+new trial, the running image's copy is made `cur` (`_went_back`, `_stage`). `stage`
+checks the image's bytes, manifest and signature before anything is armed. Each
+step is one rename or one remove, and every order here can be stopped after any
+of them and run again (tests/test_ota_trial.py cuts the power at each)."""
 
 import moy_net
+from moy_ota_card import CardImages, _hex
 
 ON, BACK = 2, 3                 # moy_trial.h's phases, the two with work here
 UNINSTALLED = 3                 # ... and its why, for a trial no boot of which ever ran
@@ -43,146 +35,19 @@ WHY = ("it did not stay up", "nobody kept it in time",
        "it needs the store in another format: it goes on by cable",
        "it was not installed", "it was sent back")
 ASKED = 4
-APP_DESC_AT = 32                # after the image's header and its first segment's
-APP_DESC_MAGIC = b"\x32\x54\xcd\xab"
-ELF_AT = APP_DESC_AT + 144      # esp_app_desc_t's app_elf_sha256
-PIECE = 32768
 SPARE = 1 << 20                 # what an install leaves free on the card
-STEMS = ("cur", "old", "was")   # where the running image's copy may be; `was`: just sent
 
 
-def _hex(b):
-    from binascii import hexlify
-
-    return hexlify(bytes(b)).decode()
-
-
-def _run(gen):
-    """A generator run to its answer, nothing else going on."""
-    try:
-        while True:
-            next(gen)
-    except StopIteration as e:
-        return e.value
-
-
-class Trial:
-    dir = "/sd/update"          # moy_ota.CARD_BIN's: the installer's own, on the card
+class Trial(CardImages):
+    stems = ("cur", "old", "was")       # `was`: just sent
 
     def __init__(self, updater, kernel=None, files=None):
         if kernel is None:
             import moy_kernel as kernel
-        if files is None:
-            import os as files
-        self._u = updater
+        CardImages.__init__(self, updater, files)
         self._k = kernel
-        self._os = files
-        self._open = getattr(files, "open_file", open)
-        self._elf = None
         self.live = kernel.trial()[0] == ON     # this boot's image is on trial, not kept yet
         self.old = True         # the card has the image to go back to, as far as its names say
-
-    # -- the card -----------------------------------------------------------------
-
-    def _path(self, name):
-        return self.dir + "/" + name
-
-    def _gone(self, name):
-        try:
-            self._os.remove(self._path(name))
-        except OSError:
-            pass
-
-    def _move(self, a, b):
-        """`a` renamed `b`, whose own file goes first (FAT renames onto none)."""
-        self._gone(b)
-        self._os.rename(self._path(a), self._path(b))
-
-    def _has(self, name):
-        try:
-            self._os.stat(self._path(name))
-            return True
-        except OSError:
-            return False
-
-    def _read(self, name):
-        try:
-            f = self._open(self._path(name), "rb")
-        except OSError:
-            return None
-        try:
-            return f.read()
-        finally:
-            f.close()
-
-    def _elf_of(self, stem):
-        """The ELF hash the image `stem`.bin carries, or None."""
-        try:
-            f = self._open(self._path(stem + ".bin"), "rb")
-        except OSError:
-            return None
-        try:
-            f.seek(APP_DESC_AT)
-            head = f.read(ELF_AT - APP_DESC_AT + 32)
-        except OSError:
-            return None
-        finally:
-            f.close()
-        if len(head) != ELF_AT - APP_DESC_AT + 32 or head[:4] != APP_DESC_MAGIC:
-            return None
-        return head[-32:]
-
-    def elf(self):
-        """The running image's ELF hash."""
-        if self._elf is None:
-            import esp32
-
-            head = bytearray(ELF_AT - APP_DESC_AT + 32)
-            esp32.Partition(esp32.Partition.RUNNING).readblocks(0, head, APP_DESC_AT)
-            self._elf = bytes(head[-32:])
-        return self._elf
-
-    def _hash(self, stem):
-        """A generator over `stem`.bin's pieces, answering (sha256, size), or
-        None where it does not read."""
-        import hashlib
-
-        h, n, buf = hashlib.sha256(), 0, bytearray(PIECE)
-
-        def piece(at):
-            f = self._open(self._path(stem + ".bin"), "rb")
-            try:
-                f.seek(at)
-                return f.readinto(buf)
-            finally:
-                f.close()
-
-        while True:
-            try:
-                got = self._u._with_sd(lambda: piece(n))
-            except OSError:
-                return None
-            if not got:
-                return h.digest(), n
-            h.update(memoryview(buf)[:got])
-            n += got
-            yield True
-
-    def _manifest(self, name):
-        """(the manifest `name` as a dict, None), or (None, why it is refused):
-        signed, and this board's, as the installer asks."""
-        import json
-
-        raw = self._read(name)
-        if raw is None:
-            return None, "there is no update/%s on the card" % name
-        try:
-            text = raw.decode()
-            why = moy_net.ota_judge(text, self._u.board(), True, self._u.keys())
-            m = None if why else json.loads(text)
-        except ValueError:
-            why = "its manifest does not read"
-        return (None, why) if why else (m, None)
 
     # -- in order -------------------------------------------------------------------
 
@@ -193,7 +58,7 @@ class Trial:
         if phase not in (ON, BACK):
             return
         try:
-            self._u._with_sd(self._finish if phase == ON else self._tidy)
+            self._u._with_sd(self._finish if phase == ON else self._went_back)
         except OSError as exc:
             print("Moybyte trial: the card's images are not in order: %s" % exc)
         if phase == ON:
@@ -230,7 +95,7 @@ class Trial:
             self._move("new.bin", "cur.bin")
         self._move("now.json", "cur.json")
 
-    def _tidy(self):
+    def _went_back(self):
         """After going back: an image that was never installed is staged no
         more, nor half of one, and the running image's copy is `cur`."""
         me = self.elf()
@@ -240,35 +105,7 @@ class Trial:
             self._gone("new.json")
             self._gone("new.bin")
             self._gone("now.json")
-        if self._elf_of("cur") != me or not self._has("cur.json"):
-            got = _run(self.pick())
-            if got is not None:
-                self._make_cur(got[0], got[1])
-
-    def _make_cur(self, image, manifest):
-        if manifest != "cur":
-            self._gone("cur.json")
-        if image != "cur":
-            self._move(image + ".bin", "cur.bin")
-        if manifest != "cur":
-            self._move(manifest + ".json", "cur.json")
-
-    def pick(self):
-        """A generator answering (image, manifest, sha256, size): the stems
-        that hold the running image whole and its signed manifest; None where
-        the card has no such copy."""
-        me = self.elf()
-        for image in STEMS:
-            if self._u._with_sd(lambda: self._elf_of(image)) != me:
-                continue
-            got = yield from self._hash(image)
-            if got is None:
-                continue
-            for manifest in STEMS:
-                m, _why = self._u._with_sd(lambda: self._manifest(manifest + ".json"))
-                if m and m.get("sha256") == _hex(got[0]) and m.get("size") == got[1]:
-                    return (image, manifest) + got
-        return None
+        self._tidy()
 
     # -- the three verbs --------------------------------------------------------------
 
@@ -421,7 +258,7 @@ class Trial:
             said = "No version is on trial."
         me = self.elf()
         copy = "none"
-        for stem in STEMS:
+        for stem in self.stems:
             if self._u._with_sd(lambda: self._elf_of(stem)) == me:
                 copy = stem
                 break

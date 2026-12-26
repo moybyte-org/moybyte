@@ -404,7 +404,8 @@ def world(lib, ctrial, monkeypatch):  # noqa: F811
         ota_judge=nb.ota_judge, ota_layout=lambda: LAYOUT, ota_c6_version=lambda: 1,
         ota_installer_current=lambda size, sha: sha == "11")
     monkeypatch.setitem(sys.modules, "moy_net", net)
-    sys.modules.pop("moy_ota_trial", None)
+    for name in ("moy_ota_trial", "moy_ota_card"):
+        sys.modules.pop(name, None)
     import moy_ota_trial  # noqa: F401  (over this net)
 
     def make(cut=None, wifi=True):
@@ -417,7 +418,8 @@ def world(lib, ctrial, monkeypatch):  # noqa: F811
         w.writes, w.cut, w.boots = 0, cut, []
         return w
     yield make
-    sys.modules.pop("moy_ota_trial", None)
+    for name in ("moy_ota_trial", "moy_ota_card"):
+        sys.modules.pop(name, None)
 
 
 def attempt(w, image):
@@ -872,7 +874,7 @@ sys.path[:0] = [@TREE@, @DEVICE@]
 import moy_input as I
 import moybyte
 moybyte.bind(I.HostInputTable())
-import moy_net, sh_door, moy_ota_trial
+import moy_net, sh_door, moy_ota_card, moy_ota_trial
 
 KEYS, ELF, DIR = @KEYS@, bytes.fromhex(@ELF@), @DIR@
 moy_net = moy_ota_trial.moy_net
@@ -885,7 +887,7 @@ class Net:
     ota_c6_version = staticmethod(lambda: None)
 
 
-moy_ota_trial.moy_net = Net
+moy_ota_trial.moy_net = moy_ota_card.moy_net = Net
 
 
 class K:
