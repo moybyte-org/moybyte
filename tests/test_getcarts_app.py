@@ -344,6 +344,29 @@ def test_a_needed_file_names_its_host_only_where_the_cart_does_not_say_it(tmp_pa
     assert facts["dx"]["Needs"] == "game.wad from files.example"
 
 
+def test_a_version_for_a_later_console_is_said_on_the_cart_s_page_alone(tmp_path):
+    """The index's `newer`: the card and the page's state line stay as they
+    are for the version this console runs; the page's facts name the other."""
+    import json
+    from runtime.moy_store_base import API_LEVEL
+    repo = Repo("https://mit.example/carts", "Test carts")
+    older = {}
+    for v, level in ((3, API_LEVEL + 1), (2, API_LEVEL), (1, 1)):
+        repo.add("jet", name="Jet Pot", version=v, moybyte={"api": level})
+        older[v] = repo.carts[0]
+    doc = json.loads(repo.index())
+    said = "A newer one needs a newer Moybyte"
+    for newer, version, later in (([], 1, False), ([older[3], older[2]], 2, True)):
+        repo.files["index.json"] = json.dumps(dict(doc, newer=newer)).encode()
+        ws, app = _ws(tmp_path / str(version), MemNet(repo.routes()), [repo.url("index.json")])
+        _open(ws, app)
+        row, = app.rows
+        assert row["cart"]["version"] == version and row["state"] == "get"
+        assert app._shown(row) == "get" and app._state_line(row) is None
+        for desk in (True, False):
+            assert (said in dict(app._info(row, desk))) is later
+
+
 def test_enter_never_cancels_a_download_and_b_does(tmp_path):
     """A kid presses A at anything, and twice after Get: while the download
     runs no key but B (Esc) reaches Cancel, and the hint strip says so."""

@@ -34,7 +34,9 @@ os.moybyte.com/releases/ over HTTPS) and deployed to Cloudflare Pages
 the dev channel's index at `/dev/official/` (dev's official carts, which a
 dev build and the dev player read, signed with `MOYBYTE_OTA_SIGNING_KEY`:
 `web_pack.dev_index`), My consoles and the console's packs at `/console/`,
-moybyte-org/carts' shelf at `/carts/`.
+moybyte-org/carts' shelf at `/carts/`. A release whose `API_LEVEL` is new goes
+in `RELEASES` of that repository's `scripts/make_index.py`, or the shelf keeps
+no version of a cart for the consoles that stop at it.
 
 **Every deploy of `/dev/` publishes the beta from the same commit** (owner,
 2026-12-03), so the dev site's flasher, its browser console and the beta

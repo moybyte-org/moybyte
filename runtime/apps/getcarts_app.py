@@ -2063,6 +2063,8 @@ class GetCartsAppLayer(uitree_app.app_layer("getcarts", "Get Carts", build)):
             out.append(("Plays slowly on this console", ""))
         if p["console_only"]:
             out.append(("Plays on the console only", ""))
+        if c.get("later"):
+            out.append(("A newer one needs a newer Moybyte", ""))
         return out
 
     # -- the desk's pane and foot ------------------------------------------------

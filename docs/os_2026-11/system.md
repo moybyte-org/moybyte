@@ -614,9 +614,11 @@ carries the board's password (`OfficialCarts`' `agree`).
 moybyte-org/carts writes it with its `scripts/make_index.py`, and moy-spec's `moy
 install` (its `cartindex` module) reads its common fields and no more. Its Moybyte
 fields are an entry's `runtime` beyond moy's (a theme, a Python app, the browser
-console's `web`), its `chips`, and `moybyte.api` and `moybyte.fits`; three more are
+console's `web`), its `chips`, and `moybyte.api` and `moybyte.fits`; four more are
 read here: an entry's `depends`, a list of cart ids; the
-document's `revoked`, `{"<id>": [<version>, ...]}`, the versions it withdrew
+document's `newer`, entries like those of `carts`, the versions of a cart that
+need a later API level than its entry there: a console lists the highest it runs
+of them all, and only the cart's page says a later one is there; its `revoked`, `{"<id>": [<version>, ...]}`, the versions it withdrew
 (a malformed one reads as none); and the signature. **An index is signed as OTA manifests are** (the same keys,
 RSA-2048 PKCS#1 v1.5 over SHA-256): `tools/ota_sign.py sign-index` appends
 `, "sig": "<hex>"}` in place of the document's closing brace, covering
