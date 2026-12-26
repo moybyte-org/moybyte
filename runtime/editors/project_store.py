@@ -51,7 +51,9 @@ from moy_carts import TILE_FLAGS
 from moy_store_base import SPRITES_NAME
 from editors_sheet import tile_flags as _tile_flags
 import moy_mem as _mem
+import moy_carts
 import moy_catalogue
+import ui_draw as _ui_draw
 
 # How slow a code commit has to be before the perf_capture COMMIT line prints.
 # It is a NOISE FLOOR, not a measurement: a normal commit stays silent so the
@@ -290,6 +292,7 @@ class ProjectStore:
         self.meta_owed = False        # ...nor its title or author
         self._step = None             # the undo step being written (`step`)
         self._based = None            # (cart handle, the files its journal follows)
+        self.unsaved = None           # the errno of a save refused, till Junior's next is whole
         self.save_failed = False      # a commit its storage refused (`HistoryRouter.idle_tick`)
         self.images = None            # {name: .moyimg text} for the open cart (#63);
                                       # make_api decodes each lazily via image(name)
@@ -1016,10 +1019,23 @@ class ProjectStore:
             return True
         except Exception as exc:  # noqa: BLE001
             txt = _err_text(exc)
-            self.save_failed = True
+            self.refused(exc)
             ws.cart_error = "Can't save " + what + ": " + txt
             print("Moybyte save " + what + " failed:", txt)
             return False
+
+    def refused(self, exc):
+        """The store refused a save with `exc`: the tab's next quiet moment
+        tries it again (`HistoryRouter.idle_tick`)."""
+        self.save_failed = True
+        self.unsaved = getattr(exc, "errno", None) or 12
+        self.ws.history.edit_ms = _ticks_ms()
+
+    def why(self, rc):
+        """What the store's errno `rc` says to a kid."""
+        if moy_carts.store_full(OSError(rc)):
+            return _ui_draw.s("notice.store_full")
+        return "The store refused it (error %d)" % rc
 
     def commit_sprites(self):
         """The Paint tab's document: the sheet, and the sprites' flags where

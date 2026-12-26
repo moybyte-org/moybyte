@@ -211,10 +211,15 @@ def entry(h):
 
 def load(h, lean=False, into=None):
     """The cart whole, a save or an undo of it the power cut put right first
-    (moy_journal.journal_recover)."""
+    (moy_journal.journal_recover). With no room left to do it the cart loads
+    as its files stand, each of them whole, and the next load tries again."""
     p = path(h)
-    if moy_journal.journal_recover(p) is not None:
-        moy_journal.journal_done(p)
+    try:
+        if moy_journal.journal_recover(p) is not None:
+            moy_journal.journal_done(p)
+    except OSError as exc:
+        if not moy_carts.store_full(exc):
+            raise
     c = moy_carts.load(p, lean, into)
     if c:
         c["h"] = h

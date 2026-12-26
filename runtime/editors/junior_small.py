@@ -590,12 +590,13 @@ class Small(PageHost, Layer):
             self._drop_all()
         self._buttons(j, th, can_u, can_r)
         says = j.says() if self.sheet_ is None and p is None else None
-        if j.words and view == "music" and self.layout.ch < SONG_MIN:
+        stop = says is not None and says[0] == "unsaved"
+        if j.words and view == "music" and self.layout.ch < SONG_MIN and not stop:
             says = None                 # it waits: with its words the beats had no room
         self._says = says if says != self._shut else None
         up = self._says is not None and j.tab != "map"
         keyed = j.keys and (self.tall or not (up if view == "music" else view == "map" and self._map_says(j)))
-        frame = "%s 1*%s%s%s" % ("44" if self.tall else "38", " %d" % (SAY_H + (SAID_H if j.words else 0)) if up else "",
+        frame = "%s 1*%s%s%s" % ("44" if self.tall else "38", " %d" % (SAY_H + (SAID_H if j.words and not stop else 0)) if up else "",
                                  " %d" % KEYS_H if keyed else "", " 50" if self.tall else "")
         self._ver += self._says != self._said or self._says is not None and says[0] in ("free", "card", "asked")
         self._said = self._says
@@ -1477,7 +1478,7 @@ class Small(PageHost, Layer):
         self._column(j)
         up = self._map_says(j)
         return [("grid", self._ver), ("tray", self._keep("tray")), ("on_top", up),
-                ("top_h", SAY_H + (SAID_H if j.words else 0) if up else 38),
+                ("top_h", SAY_H + (SAID_H if j.words and self._says[0] != "unsaved" else 0) if up else 38),
                 ("group", K.DRAWERS.index(m.drawer)), ("do_eye", m.show_me), ("do_erase", erase),
                 ("zoomed", self.near)]
 
@@ -1485,7 +1486,8 @@ class Small(PageHost, Layer):
         """Whether Moy's banner stands over the level. A wide screen holds
         it or the keys' line, not both: it waits behind Moy's button while
         the keys are on, until Moy is asked."""
-        return self._says is not None and (self.tall or not j.keys or self._asked)
+        return self._says is not None and (self.tall or not j.keys or self._asked
+                                           or self._says[0] == "unsaved")
 
     def zoom(self):
         """A cell half as large again, or as it was, about the page's middle."""

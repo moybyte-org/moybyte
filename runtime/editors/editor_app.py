@@ -1441,6 +1441,9 @@ class EditorApp:
             self.ws.look.save_theme()
         else:
             self.save_current()
+            p = self.project
+            if p is not None and p.unsaved:
+                self.ws.notices.notice("Your last change isn't saved", p.why(p.unsaved), "warn")
 
     def keep(self):
         """What the Editor holds unsaved, written now, the Editor as it was:
@@ -1479,9 +1482,12 @@ class EditorApp:
             return
         j = self._junior()
         if j is not None and not self.project.read_only:
+            was, self.project.unsaved = self.project.unsaved, None
             with j.step():
                 j.commit()              # its other pages' files
                 self.save_tab(self.tab)
+            if was != self.project.unsaved:
+                self.ws.mark_dirty()
             return
         self.save_tab(self.tab)
 
