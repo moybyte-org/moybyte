@@ -1,3 +1,13 @@
+# Map (grep -n a name to jump there):
+#   the_shell_answers_with_the_vm_down            the shell while a VM-off game plays
+#   the_event_rings_keep_their_records            the kernel's event rings
+#   the_scheduler_stops_a_runaway_service         a service that never yields
+#   a_lua_service_runs_on_a_task_of_its_own       Lua services, their timers and an app's every-tick
+#   an_alarm_wakes_the_screen_and_at_logs         `at` and the alarms
+#   a_gpio_lease_loses_no_tap                     a pin's lease under a burst
+#   a_lease_runs_a_driver_and_a_crash_leaves_it_safe  a leased driver
+#   stale_handle_is_refused_loudly                a handle that outlived its thing
+#   a_service_that_faults_the_board_is_turned_off  the crash guard: two crashes, then off
 """Services and the scheduler, the kernel's leases and handles: the shell
 with the VM down, the event rings, a runaway service, Lua services and an
 app's every-tick beside Python's, an alarm, a GPIO lease and a leased
