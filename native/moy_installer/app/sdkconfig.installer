@@ -30,3 +30,7 @@ CONFIG_FATFS_USE_LABEL=y
 # port's own fragments drop both.
 CONFIG_APP_EXCLUDE_PROJECT_VER_VAR=n
 CONFIG_APP_EXCLUDE_PROJECT_NAME_VAR=n
+# The L2 cache it is linked for is the one it runs with: the OS's
+# (native/moy_kernel/moy_l2.c) sizes it at the start.
+CONFIG_CACHE_L2_CACHE_256KB=y
+CONFIG_CACHE_L2_CACHE_512KB=

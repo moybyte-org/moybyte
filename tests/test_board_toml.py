@@ -517,6 +517,24 @@ def test_the_two_p4_kinds_name_ranges_that_never_meet():
             assert "\nCONFIG_ESP32P4_SELECTS_REV_LESS_V3=y\n" in own, toml
 
 
+def test_a_p4_image_is_linked_for_the_largest_cache_and_sized_at_its_start():
+    """native/moy_kernel/moy_l2.c is compiled where a v1.x board's fragment
+    names 512 KB; a v3.x and the installer have no start of it, so each names
+    the size it runs at."""
+    big, right = "\nCONFIG_CACHE_L2_CACHE_512KB=y\n", "\nCONFIG_CACHE_L2_CACHE_256KB=y\n"
+    for toml in ALL_DECLS:
+        if board_config.load(toml.parent)["board"].get("chip") == "esp32p4":
+            own = next((toml.parent / "boards").glob("*/sdkconfig.board")).read_text()
+            assert big in own and right not in own, toml
+    for path in ("native/p4/sdkconfig.v3", "native/moy_installer/app/sdkconfig.installer"):
+        text = (ROOT / path).read_text()
+        assert right in text and "\nCONFIG_CACHE_L2_CACHE_512KB=\n" in text, path
+    cmake = (ROOT / "native" / "moy_kernel" / "micropython.cmake").read_text()
+    for name in ("cache_hal_init", "soc_get_available_memory_regions"):
+        assert "--wrap=" + name in cmake
+        assert "__real_%s(" % name in (ROOT / "native" / "moy_kernel" / "moy_l2.c").read_text()
+
+
 # The WebAssembly tier ships on every console board or on none
 # (native/moy_wasm/README.md), so its engine is the one shared module
 # whose default "yes" is not enough: every board file decides it in writing.

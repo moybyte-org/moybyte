@@ -87,7 +87,7 @@ and `PERF` lines split it by stage, `HITCH` names the stage of a frame over
 | Live-set diet | carts slim to metadata and icon, rehydrate on open, re-slim on switch | `2fa69f801` 2026-07-08 (#66) | `runtime/shell/cart_manager.py` |
 | External memory at 120 MHz | flash and PSRAM at 120 MHz on the S3 boards, with the temperature retune | `21158ebd6` 2026-07-09 (#66, #169) | each S3 board's `sdkconfig.board` |
 | `-O3` raster kernels | `moy_gfx`'s kernels built at `-O3` (S3: a win; P4: null, kept) | `0580fad56` 2026-07-10 (#77) | `native/moy_gfx/libmoy_kernels.c` |
-| P4 L2 cache 256 KB | the P4's L2 cache doubled; this is what closed render-overlap on the P4 | `166542578` 2026-07-27 (#159) | the P4 boards' `sdkconfig.board` |
+| P4 L2 cache 256 KB | the P4's L2 cache doubled; this is what closed render-overlap on the P4 | `166542578` 2026-07-27 (#159) | `native/moy_kernel/moy_l2.c` |
 | Flush-bounce scale fold | a small-canvas game is upscaled inside the bounce bands instead of composited | `1a5f1133f` 2026-08-11 (#190) | `native/moy_flush/moy_fold.c` |
 | Map-lookup cache | the index re-aimed for REPR_C, 512 slots on every console board; neither half moves a frame alone, and 1024 buys nothing over 512 | `9462e52d3` 2026-09-21 (#77) | each board's `mpconfigboard.h`; `docs/perf_native_gap_v1.md` §6 |
 | `gc_alloc` run hints | a free-run hint per size class (2–32 blocks), so a multi-block allocation stops re-walking every hole; allocations over 32 blocks still walk, by design | `f4180be09` 2026-09-23 (#66, #77) | `tools/patch_gc_run_hints.py` |
@@ -141,8 +141,8 @@ miss; a method cache keyed by (type, name) is what would remove it.
   PSRAM and system code run from flash. What it leaves internal DMA memory is
   under every board's floor (THE SRAM BUDGET, `native/moy_play/moy_play.h`)
   once a game has sound: the rotated desk loses its bounce bands and the
-  microphone does not start. One image can hold both sizes, 256 KB unless a
-  boot asks for 512. The next look is when a P4 runs a game with no Python,
+  microphone does not start. The image is linked for 512 KB and each start
+  sets 256 (`native/moy_kernel/moy_l2.c`), so a start could take either. The next look is when a P4 runs a game with no Python,
   whose stack is the one large block left to give.
 - **The GDMA async layer copy against a flush that reads PSRAM** (disabled
   `1e06abb93`, re-enabled under the SRAM-bounce flush `2b07f0ea3`, both

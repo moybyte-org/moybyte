@@ -34,6 +34,7 @@ target_sources(usermod_moy_kernel INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/moy_conline.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_recovery_floor.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_wd.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_l2.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_kmem.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_kmem_who.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_mem.c
@@ -88,6 +89,12 @@ target_compile_definitions(usermod_moy_kernel INTERFACE
 
 target_link_options(usermod_moy_kernel INTERFACE "-Wl,--wrap=esp_panic_handler"
     "-Wl,--wrap=mp_hal_stdout_tx_strn")
+
+# A P4's L2 cache, sized by each start and not by the image (moy_l2.c).
+if(CONFIG_IDF_TARGET_ESP32P4 AND CONFIG_CACHE_L2_CACHE_512KB)
+    target_link_options(usermod_moy_kernel INTERFACE "-Wl,--wrap=cache_hal_init"
+        "-Wl,--wrap=soc_get_available_memory_regions")
+endif()
 
 # The frame's hot code at the head of the S3's flash text (moy_hot.c): the
 # linker places the functions moy_hot.ld names first, in the pages

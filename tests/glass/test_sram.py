@@ -90,6 +90,19 @@ INTERNAL_STACKS = {"mp_task", "moy_audio", "moy_lcd_feed", "moy_axs_feed"}
 CONTROL_BLOCK = 1024
 
 
+@needs("esp32p4")
+def test_the_l2_cache_is_the_console_s_and_the_heap_has_the_rest(board):
+    """The image is linked for 512 KB of L2 cache (native/moy_kernel/moy_l2.c):
+    the console's start has 256 KB of 64-byte lines, and the other 256 KB are
+    a region of the heap."""
+    size, line = board.pyval("[__import__('machine').mem32[0x3ff10000 + a] & 0xffff"
+                             " for a in (0x278, 0x27c)]", timeout=10, strict=True)
+    assert (size, line) == (1 << 10, 1 << 3)
+    totals = board.pyval("[r[0] for r in __import__('esp32').idf_heap_info(%d)]" % CAPS,
+                         timeout=10, strict=True)
+    assert max(totals) >= 250 * 1024, totals
+
+
 @needs("console", "wasm")
 def test_a_compiled_run_leaves_no_task_stack_in_internal_sram(board):
     """A cart whose frames the glass takes from its own memory starts what
