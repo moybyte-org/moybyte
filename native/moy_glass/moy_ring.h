@@ -25,6 +25,7 @@ typedef struct {
     int16_t r, k, w;            // the two radii, and the light line's width
     int16_t ax, ay, bx, by, br; // A's and B's centres and radius
     int16_t px, py, pw, ph;     // pause's two bars: the box they stand in
+    int16_t game[4];            // the game under them: x, y, w, h
     uint16_t light, dark, hot;  // in the picture's own byte order
 } moy_ring_t;
 

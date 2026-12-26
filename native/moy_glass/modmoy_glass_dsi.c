@@ -37,7 +37,7 @@ static void dsi_show(void *ctx, int n) {
 static void dsi_claim(void *ctx, int n) {
     glass_dsi_obj_t *c = ctx;
     if (c->plane.c != NULL) {
-        glass_plane_claim(&c->plane, n, dsi_fb(c, n), 0);
+        glass_plane_claim(&c->plane, n, dsi_fb(c, n), 0, true);
     }
 }
 

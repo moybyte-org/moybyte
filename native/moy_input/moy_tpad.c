@@ -227,8 +227,9 @@ int moy_tpad_at(int32_t px, int32_t py) {
         return MOY_TPAD_PAUSE;
     }
     if (hit(g[MOY_TPAD_G_ZX], g[MOY_TPAD_G_ZY], g[MOY_TPAD_G_ZW], g[MOY_TPAD_G_ZH], px, py, 0)
-            && !hit(g[MOY_TPAD_G_GX], g[MOY_TPAD_G_GY], g[MOY_TPAD_G_GW], g[MOY_TPAD_G_GH], px,
-                    py, 0)) {
+            && !(g[MOY_TPAD_G_THEIRS]
+                 && hit(g[MOY_TPAD_G_GX], g[MOY_TPAD_G_GY], g[MOY_TPAD_G_GW], g[MOY_TPAD_G_GH],
+                        px, py, 0))) {
         return MOY_TPAD_STICK;
     }
     for (int i = 0; i < MOY_TPAD_PILLS; i++) {
@@ -355,6 +356,7 @@ bool moy_tpad_ring(moy_ring_t *o) {
         .px = (int16_t)(g[MOY_TPAD_G_PX] + ps - pw - pw / 4),   // at its square's right
         .py = (int16_t)(g[MOY_TPAD_G_PY] + (ps - ph) / 2),
         .pw = (int16_t)pw, .ph = (int16_t)ph,
+        .game = {g[MOY_TPAD_G_GX], g[MOY_TPAD_G_GY], g[MOY_TPAD_G_GW], g[MOY_TPAD_G_GH]},
         .light = P.pen[1], .dark = P.pen[2], .hot = P.pen[3],
     };
     return true;

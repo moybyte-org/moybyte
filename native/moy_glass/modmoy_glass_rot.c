@@ -36,7 +36,7 @@ static void rot_show(void *ctx, int n) {
 static void rot_claim(void *ctx, int n) {
     glass_rot_obj_t *c = ctx;
     if (c->plane.c != NULL) {
-        glass_plane_claim(&c->plane, n, c->bufs[MOY_ROT_FB0 + n], c->r.angle);
+        glass_plane_claim(&c->plane, n, c->bufs[MOY_ROT_FB0 + n], c->r.angle, c->r.has_game);
     }
 }
 

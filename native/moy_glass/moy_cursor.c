@@ -167,23 +167,30 @@ static unsigned ring_from(const moy_cursor_slot_t *s, int part) {
 }
 
 // The last drawn goes back first: the knob, then the ring it was drawn over.
+// But for the pixels in `whole`, left as they are.
 static void ring_put_back(moy_cursor_t *c, moy_cursor_slot_t *s, uint16_t *fb, int angle) {
     const moy_ring_t *g = &s->ring;
+    const int16_t *w = c->whole;
+    int b[4];
+    moy_ring_box(g, b);
+    s->nring = 0;
+    if (b[0] >= w[0] && b[1] >= w[1] && b[0] + b[2] <= w[0] + w[2] && b[1] + b[3] <= w[1] + w[3]) {
+        return;
+    }
     ring_sync(c, fb, angle, g);
     for (int part = MOY_RING_PARTS - 1; part >= 0; part--) {
         unsigned k = ring_from(s, part), end = s->end[part];
         RING_PIXELS(c, g, part, x, y, v) {
-            if (k < end) {
+            if (k < end && (y < w[1] || y >= w[1] + w[3] || x < w[0] || x >= w[0] + w[2])) {
                 uint16_t *p = fb + at(c, angle, x, y);
                 if (*p == (uint16_t)v) {
                     *p = s->under[k];
                 }
-                k++;
             }
+            k++;
         }
     }
     ring_sync(c, fb, angle, g);
-    s->nring = 0;
 }
 
 static bool ringed(const moy_cursor_slot_t *s) {

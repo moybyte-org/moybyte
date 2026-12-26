@@ -86,6 +86,8 @@ typedef struct {
     uint32_t gen;                   // moves with each new sprite
     bool on;                        // the console shows a pointer
     bool swap;                      // the pictures' RGB565 is byte-swapped
+    int16_t whole[4];               // the outlines' pixels in here are not put back: the
+                                    // next frame paints this rect (x, y, w, h) whole
     bool ring_on;                   // the next stamp shows the stick, here
     moy_ring_t ring;
     // The CPU cache around the plane's own reads and writes of a buffer's

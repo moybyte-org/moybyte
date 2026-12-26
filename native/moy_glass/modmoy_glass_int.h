@@ -119,7 +119,7 @@ void glass_plane_init(glass_plane_t *p, bool (*front)(void *ctx, int *n, int *an
                       void *ctx);
 void glass_plane_free(glass_plane_t *p);
 void glass_plane_show(glass_plane_t *p, int n, mp_obj_t fb, int angle);
-void glass_plane_claim(glass_plane_t *p, int n, mp_obj_t fb, int angle);
+void glass_plane_claim(glass_plane_t *p, int n, mp_obj_t fb, int angle, bool game);
 void glass_plane_tick(glass_plane_t *p);
 mp_obj_t glass_plane_follow_once(void);
 void glass_plane_scrub(glass_plane_t *p, int n, mp_obj_t dst, int stride, const int *b);

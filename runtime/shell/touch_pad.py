@@ -593,12 +593,11 @@ class TouchPad:
         a = self.a
         b = self.b
         p = self.pause
-        theirs = self._key[14]
         i = 0
         for v in (self.fits, self.full, self._gap, z[0], z[1], z[2], z[3], self.cx, self.cy,
                   self.ring, self.knob, a[0], a[1], a[2], b[0], b[1], b[2], p[0], p[1], p[2],
-                  self.pills, self._pill[0][3], self.top, gx if theirs else 0,
-                  gy if theirs else 0, gw if theirs else 0, gh if theirs else 0, self.whole):
+                  self.pills, self._pill[0][3], self.top, gx, gy, gw, gh, self.whole,
+                  self._key[14]):
             g[i] = v
             i += 1
         for r in self._pill:

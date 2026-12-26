@@ -137,13 +137,21 @@ void glass_plane_show(glass_plane_t *p, int n, mp_obj_t fb, int angle) {
     glass_plane_unlock();
 }
 
-void glass_plane_claim(glass_plane_t *p, int n, mp_obj_t fb, int angle) {
+// `game`: what is painted into it next has the full-screen game in it, whole:
+// where the touch pad's outlines stand on one, its pixels under them are the
+// paint's.
+void glass_plane_claim(glass_plane_t *p, int n, mp_obj_t fb, int angle, bool game) {
     if (p->c != NULL && n >= 0 && n < MOY_CURSOR_SLOTS
             && (p->c->slot[n].w > 0 || p->c->slot[n].nring > 0)) {
         glass_plane_lock();
         uint16_t *px = px_of(fb, NULL);
         slot_buf(p, n, px);
+        moy_ring_t g;
+        if (game && moy_tpad_ring != NULL && moy_tpad_ring(&g)) {
+            memcpy(p->c->whole, g.game, sizeof(p->c->whole));
+        }
         moy_cursor_put_back(p->c, n, px, angle);
+        memset(p->c->whole, 0, sizeof(p->c->whole));
         glass_plane_unlock();
     }
 }

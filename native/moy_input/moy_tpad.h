@@ -85,8 +85,9 @@ enum {
     MOY_TPAD_G_PX, MOY_TPAD_G_PY, MOY_TPAD_G_PS,
     MOY_TPAD_G_PILLS, MOY_TPAD_G_PILL_H,
     MOY_TPAD_G_TOP,                     // the stick lies over the game under a thumb
-    MOY_TPAD_G_GX, MOY_TPAD_G_GY, MOY_TPAD_G_GW, MOY_TPAD_G_GH,
+    MOY_TPAD_G_GX, MOY_TPAD_G_GY, MOY_TPAD_G_GW, MOY_TPAD_G_GH,     // the game
     MOY_TPAD_G_OVER,                    // the whole pad lies over the game
+    MOY_TPAD_G_THEIRS,                  // a press on the game is the game's
     MOY_TPAD_G_PILL,                    // x, y, w a pill
     MOY_TPAD_GEO = MOY_TPAD_G_PILL + 3 * MOY_TPAD_PILLS
 };

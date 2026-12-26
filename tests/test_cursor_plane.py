@@ -224,6 +224,24 @@ def test_a_whole_pad_s_outlines_go_back_and_a_held_one_is_hot(lib, stick):
     assert list(fb) == before
 
 
+@pytest.mark.parametrize("angle", [0, 90, 270])
+def test_what_the_game_paints_next_is_not_put_back(lib, stick, angle):
+    """The outlines' pixels in `whole` are left, the rest go back; and a ring
+    all in it is let go."""
+    for whole in ((12, 0, LW - 12, LH), (0, 0, LW, LH)):
+        fb = ground() if angle == 0 else ground(LH, LW)
+        before = list(fb)
+        lib.moy_cursor_stamp(C.byref(stick), 0, fb, angle, 0, 0, False)
+        stamped = list(fb)
+        stick.whole[:] = whole
+        lib.moy_cursor_put_back(C.byref(stick), 0, fb, angle)
+        stick.whole[:] = (0, 0, 0, 0)
+        for i in range(LW * LH):                # the desk's x of buffer pixel i
+            x = {0: i % LW, 90: LW - 1 - i // LH, 270: i // LH}[angle]
+            assert fb[i] == (stamped if whole[0] <= x else before)[i], (i, x)
+        assert stick.slot[0].nring == 0
+
+
 def test_a_game_composited_over_the_stick_stays(lib, stick):
     fb = ground()
     lib.moy_cursor_stamp(C.byref(stick), 0, fb, 0, 0, 0, False)
@@ -318,6 +336,22 @@ D, L, G = 0x4321, 0x7bde, 0x8408
 got = [play(0), play(1), play(1), play(1), play(1), play(0), play(0), play(0), play(0)]
 print('stick', [g[1] for g in got[1:5]] == [[D, L, D, G, D, L, D]] * 4,
       all(v == G for g in got[5:] for v in g[1]), all(g[0] for g in got[3:]))     # three buffers
+for i, v in ((23, 10), (24, 0), (25, W - 10), (26, H)):
+    geo[i] = v                                        # the game, a border at its left
+moy_input.tpad_geo(geo)
+def frame(on, c):                                     # the game alone is painted
+    comp.present_pending()
+    fb = comp.framebuffer()
+    left, under = px(fb, 6, 12), px(fb, 14, 4)        # the ring's left and top: the border's, the game's
+    for r in range(H):
+        fb[2 * (r * W + 10):2 * (r + 1) * W] = c * (W - 10)
+    moy_input.tpad_lay(3 * on, 0, 14, 12, 3, 0)
+    comp.flush()
+    return left, under, px(d.shown, 6, 12), px(d.shown, 14, 4)
+got = [frame(i < 6, b'\x08\x84' if i & 1 else b'\x11\x11') for i in range(12)]
+print('game', all(g[2:] == (L, L) for g in got[:6]), all(g[0] == G for g in got),
+      all(g[1] == L for g in got[3:6]), all(g[3] == (0x8408 if i & 1 else 0x1111)
+      and g[2] == G for i, g in enumerate(got) if i >= 6))
 st = comp.cursor_state()
 print('state', st[0], st[1], (st[2], st[3]) == (x, y))
 assert comp.cursor_on(None) is False
@@ -333,7 +367,7 @@ def test_the_dsi_binding_stamps_at_its_show_and_scrubs_its_copies(tmp_path):
     the pointer at its place, and a copy out of the shown buffer, into the
     next frame's or into a layer, carries none of it. The touch pad's stick on
     top of a game is in the frames shown and in no buffer the console gets
-    back. The plane's block is
+    back, but where the game stands, which its next frame paints whole. The plane's block is
     off the VM's heap, so the compositor's finaliser gives it back, or every
     soft reset strands one (`kstop`, tests/glass/test_memory.py)."""
     import subprocess
@@ -346,6 +380,7 @@ def test_the_dsi_binding_stamps_at_its_show_and_scrubs_its_copies(tmp_path):
     assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
     assert proc.stdout.split() == ["show", "True", "True", "True", "scrub", "True", "True",
                                    "into", "True", "stick", "True", "True", "True",
+                                   "game", "True", "True", "True", "True",
                                    "state", "True", "True", "True",
                                    "del", "False", "False"], proc.stdout
 
