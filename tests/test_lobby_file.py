@@ -78,6 +78,7 @@ def test_a_guest_with_the_same_rom_is_ready_and_launches_its_own_copy(tmp_path):
     assert [(t, p) for _ws, t, p in launched] == [(TITLE, guest_rom)]
     assert b.session is not None and a.session is not None
     assert not wsb.confirm.asked, "nothing crossed, nothing asked"
+    assert a._m._m.s.whole, "an emulator's ticks are whole sixtieths: 60 or 30, no rate between"
 
 
 def test_a_rom_with_a_long_name_is_named_and_launched_like_any_other(tmp_path):
@@ -280,6 +281,7 @@ def test_a_cart_opened_with_no_file_hosts_a_lobby_with_none(tmp_path):
     assert a.lobby_start(wsa)
     b.poll(wsb)
     assert [(t, p) for _ws, t, p in launched] == [(TITLE, None)]
+    assert not a._m._m.s.whole
 
 
 def test_a_file_outside_the_granted_folders_is_never_named(tmp_path):

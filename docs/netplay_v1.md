@@ -134,21 +134,33 @@ time at either rate: the delay's ceiling (`MOY_MATCH_DELAY_MAX_MS`) and the
 escalation window are milliseconds and seconds, their tick counts scaled by the
 rate.
 
-**A 60 Hz match that cannot keep its rate steps down to 30 for the rest of the
-match** (owner, 2026-11-06). Lockstep ticks both consoles at the slower one's
-pace: the first 60 Hz build held a Guition S3 <-> P4 Brick Siege Lua match to
-47.7 ticks/s, and the P4's waits on the S3 read as stall pressure that raised
-the S3's delay to its 66 ms ceiling. After a settled window ticking under 93%
-of the rate (`MOY_MATCH_STEP_BAR`) the host names a frame 32 on
-(`MOY_MATCH_STEP_LEAD`) and every input packet carries it; the guest cannot
-simulate that frame before it holds the host's input for it, which travels in
-a packet that carries the notice, so both consoles tick every frame from there
-at 30 with a dt of 1/30 (`moy_lockstep_hz_at`). The match's clock runs on
-without a jump (`moy_lockstep_ms`: time() is the ms of the ticks at each rate),
-each console's delay keeps its milliseconds rounded up to the new tick, and the
-first window at the new rate is grace, like formation's. The step is one way:
-a match never steps back up. It replaced a draw divisor (2026-11-06), which
-kept the 60 Hz tick and drew every other one, and still ticked at 93%.
+**A 60 Hz match that cannot keep its rate steps down, to the highest of 50, 45,
+40 and 30 it does tick at** (owner, 2026-11-06, to 30 alone; the rates between
+2026-12-26). Lockstep ticks both consoles at the slower one's pace, and every
+tick is a drawn frame, so a game whose frame takes a Guition S3 19 ms played at
+88% speed at 60 and plays at its own at 50. The host reads the rate by the
+clock: a second to settle after the match's first tick
+(`MOY_MATCH_STEP_SETTLE_MS`), then windows of 1.5 s
+(`MOY_MATCH_STEP_WINDOW_MS`), each with its longest tick left out, so that one
+hitch is no rate. After a window under 93% of the rate (`MOY_MATCH_STEP_BAR`)
+it names a frame 32 on (`MOY_MATCH_STEP_LEAD`) and every input packet carries
+it; the guest cannot simulate that frame before it holds the host's input for
+it, which travels in a packet that carries the notice, so both consoles tick
+every frame from there at the new rate, a tick's `dt` being 1/50, 1/45, 1/40 or
+1/30 (`moy_lockstep_hz_at`). The match's clock runs on without a jump
+(`moy_lockstep_ms`: time() is the ms of the ticks at each rate), each console's
+delay keeps its milliseconds rounded up to the new tick, and the first window
+at the new rate is grace, like formation's. The sound's clock is the console's
+own, so a stepped game sounds as it did.
+
+A scene that grows heavier later steps the match again, by the same rule; a
+match never steps back up. A console says that it takes a step after a step,
+and one to a rate between, in its input packets' flags (`MOY_MATCH_IN_STEPS`);
+a guest that does not say so, of a release before it, is named 30 once. A
+match on a file (a ROM) goes to 30 at once too: an emulator's tick is one or
+two whole frames, and at 50 it would run 50 of them a second. The step
+replaced a draw divisor (2026-11-06), which kept the 60 Hz tick and drew every
+other one, and still ticked at 93%.
 
 **The 2026-08-22 "DELAY=1 measured and REJECTED at 14%" verdict was the PACING's
 fault, not the radio's**, and is reversed. Tick debt was repaid as a burst at

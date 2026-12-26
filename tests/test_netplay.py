@@ -783,14 +783,14 @@ def test_the_delay_stays_up_while_the_margin_is_under_a_tick():
     assert sa.delay == 2 and sb.delay == 2 and sa.lowers == 0
 
 
-def test_a_sixty_hertz_match_that_cannot_keep_its_rate_steps_down_to_thirty():
-    """A 60 Hz match bound by a console's frame (the Guition S3 held a Brick
-    Siege Lua match to 47.7 ticks/s, 2026-11-06) steps down to 30 Hz for the
-    rest of the match: the host decides after a settled window under
-    STEP_BAR% of the rate and names a frame STEP_LEAD on, the guest hears it
-    in the packet that carries the host's input for that frame, and from
-    there both tick at 30 with a dt of 1/30. The match's clock runs on across
-    the step without a jump, and the delay keeps its ms."""
+def test_a_sixty_hertz_match_that_cannot_keep_its_rate_steps_down():
+    """A 60 Hz match bound by a console's frame steps down to a rate it does
+    keep (45 here; tests/test_match_rate.py has the choice): the host decides
+    after a settled window under STEP_BAR% of the rate and names a frame
+    STEP_LEAD on, the guest hears it in the packet that carries the host's
+    input for that frame, and from there both tick at 45 with a dt of 1/45.
+    The match's clock runs on across the step without a jump, and the delay
+    keeps its ms."""
     wire = _Wire()
     a, b = _match(wire, tick_hz=60)
     (sa, _ra, _ia), (sb, _rb, _ib) = a, b
@@ -804,16 +804,16 @@ def test_a_sixty_hertz_match_that_cannot_keep_its_rate_steps_down_to_thirty():
         wire.deliver(0, sa)
         t += 22
     f0 = sa.step_from
-    assert f0 is not None and f0 == sb.step_from and f0 > 2 * 180
+    assert f0 is not None and f0 == sb.step_from and 100 < f0 < 180
     assert sa.frame > f0 and sb.frame > f0
-    assert sa.tick_hz == 30 and sb.tick_hz == 30
-    assert sa.tick_ms == 33 and sa.delay_max == 2
-    assert sa.delay == 2 and sb.delay == 2, "4 ticks of 16.7 ms are 2 of 33.3"
-    assert [sa.dt_at(f) for f in (f0 - 1, f0)] == [1 / 60, 1 / 30]
+    assert sa.tick_hz == 45 and sb.tick_hz == 45
+    assert sa.tick_ms == 22 and sa.delay_max == 3
+    assert sa.delay == 3 and sb.delay == 3, "4 ticks of 16.7 ms are 3 of 22.2"
+    assert [sa.dt_at(f) for f in (f0 - 1, f0)] == [1 / 60, 1 / 45]
     assert all(sa.dt_at(f) == sb.dt_at(f) for f in range(0, sa.frame + 10))
     assert [sa.ms(f) for f in (f0 - 1, f0, f0 + 1, f0 + 2)] == \
-        [(f0 - 1) * 1000 // 60, f0 * 1000 // 60, f0 * 1000 // 60 + 33,
-         f0 * 1000 // 60 + 66]
+        [(f0 - 1) * 1000 // 60, f0 * 1000 // 60, f0 * 1000 // 60 + 22,
+         f0 * 1000 // 60 + 44]
     assert sa.desync < 0 and sb.desync < 0
 
 
@@ -852,22 +852,22 @@ def test_a_forced_rate_never_steps_down():
 
 
 def test_a_stepped_match_never_steps_back_up():
-    """The step is one way: a match at 30 after a step ticking at full pace
-    stays at 30, and a later notice of another step is not taken."""
+    """The step is one way: a match at 45 after a step stays at 45 however
+    fast the consoles' loops come round."""
     wire = _Wire()
     a, b = _match(wire, tick_hz=60)
     (sa, _ra, _ia), (sb, _rb, _ib) = a, b
     t = 1000
-    for k in range(3 * 180 + 80 + 6 * 90):
+    for k in range(260 + 900):
         for s in (sa, sb):
-            s.due(t)
-            s.advance(0, t)
+            if s.due(t):
+                s.advance(0, t)
         wire.deliver(1, sb)
         wire.deliver(0, sa)
-        t += 22 if k < 3 * 180 + 80 else 33
+        t += 22 if k < 260 else 8
     f0 = sa.step_from
-    assert f0 is not None and sa.tick_hz == 30 and sb.tick_hz == 30
-    assert sa.step_from == f0 and sb.step_from == f0
+    assert f0 is not None and sa.tick_hz == 45 and sb.tick_hz == 45
+    assert sa.step_from == f0 and sb.step_from == f0 and sa.frame > f0 + 300
 
 
 # -- the shared random stream ------------------------------------------------
