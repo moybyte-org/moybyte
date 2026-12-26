@@ -2279,11 +2279,12 @@ class Stage:
         root = str(b.pyval("__import__('moy_store_base').files_root(str(ws.carts_root))",
                            timeout=20, strict=True)).rstrip("/")
         folder = root + "/Roms/" + entry["folder"]
-        dst = folder + "/" + entry["rom"]
+        rom = "zbench." + entry["rom"]          # a name only the bench gives: it goes after
+        dst = folder + "/" + rom
         link = push_cart.raw_link(b, board_config.load(self.board_dir)["serial"])
         b.pyval("ws._g['_mkdirs'](%r)" % ([root + "/Roms", folder],), timeout=30, strict=True)
         push_cart.push_file_raw(b, retro_bench.rom(entry), dst, link)
-        item = "Roms/%s/%s" % (entry["folder"], entry["rom"])
+        item = "Roms/%s/%s" % (entry["folder"], rom)
 
         def start(board):
             ok = board.pyval(RETRO_OPEN % item, timeout=20)

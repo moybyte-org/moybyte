@@ -270,6 +270,15 @@ def _mkdirs(ps):
             except Exception: pass
         return 1
     return _gated(go)
+def _make(p, mark):
+    def go():
+        d, f = p.rsplit('/', 1)
+        if f in os.listdir(d): return 0
+        os.mkdir(p)
+        with open(p + '/' + mark, 'w') as h:
+            h.write('1')
+        return 1
+    return _gated(go)
 def _room(p):
     def go():
         try:
@@ -315,6 +324,39 @@ def install(b, src):
     return True
 
 
+# WHAT A TOOL MAY TAKE OFF A STORE. A folder a push made holds the file MARK,
+# written as the folder is made (`_make`), and a tool or a suite takes off
+# only what holds it (`remove_folders`). Never a folder it finds that it did
+# not list before: a card that misses one start leaves the console on its
+# internal store, so a list taken then lacks every cart of the owner's once
+# the card is back. A folder in the install record is somebody's install, its
+# mark or not.
+MARK = ".on_glass"
+
+
+def make_folder(b, dest):
+    """The folder `dest` (a path on the board) made and marked where its
+    parent has none of its name: True where this made it. Raises where the
+    board cannot list the parent."""
+    if not install(b, HELPERS):
+        raise RuntimeError("could not install the upload helpers")
+    return bool(b.pyval("ws._g['_make'](%r, %r)" % (dest.rstrip("/"), MARK), timeout=30,
+                        strict=True))
+
+
+# WHICH STORE: the carts folder's path, and on a card its size and the folder's
+# birth (FAT dates a folder once, as it is made): another card in the slot, or
+# the internal store in the card's place, reads otherwise.
+STORE_ID = ("(lambda r, o: (r, o.statvfs(r)[2], o.stat(r)[8]) if r.startswith('/sd') "
+            "else (r,))(str(ws.carts_root), __import__('os'))")
+
+
+def store_id(b):
+    """The store the console runs on now, None when it did not answer."""
+    got = b.pyval(STORE_ID, timeout=20)
+    return got if isinstance(got, tuple) else None
+
+
 # A pushed folder taken back off the store, the way the console removes a
 # cart: `pkg.removed` (runtime/shell/pkg.py) over the install role, the steps
 # Get Carts' Remove and `pkg remove` take -- the shelf record's entry, the
@@ -324,6 +366,8 @@ def install(b, src):
 # left behind: a tool's cleanup is no kid's removal, so the seed brings the
 # cart back at the next boot. `_folders(mark)` is the carts folder's
 # names, each with whether it holds the file `mark`; `_mark(p)` writes one.
+# `_remove(folders, mark)` takes only those that hold `mark` and that the
+# install record lacks, judged there and then; every one with no `mark`.
 STORE = """
 def _folders(mark=None):
     r = str(ws.carts_root).rstrip('/')
@@ -337,13 +381,17 @@ def _mark(p):
             f.write('1')
         return 1
     return _gated(go)
-def _remove(folders):
+def _remove(folders, mark=None):
     try:
-        import pkg, shell_servers, moy_carts
+        import pkg, shell_servers, moy_carts, cart_index
     except ImportError:
-        from runtime import pkg, shell_servers, moy_carts
+        from runtime import pkg, shell_servers, moy_carts, cart_index
     inst = shell_servers.ShellInstall(ws)
     r = str(ws.carts_root).rstrip('/')
+    if mark:
+        kept = _gated(lambda: list(cart_index.load_record(str(ws.carts_root))))
+        folders = [f for f, m in _folders(mark) if m and f in folders and f not in kept]
+        if not folders: return 0
     rec = getattr(moy_carts, 'load_removed', None)
     had = _gated(lambda: rec(r)) if rec else []
     for _ in pkg.through(pkg.removed(inst, *folders)):
@@ -371,22 +419,29 @@ def store_folders(b, mark=None):
     return got if isinstance(got, list) else None
 
 
-def remove_folders(b, folders, batch=REMOVE_BATCH):
-    """Take each of `folders` (names in the carts folder) off the store as the
-    console removes a cart (`STORE`'s `_remove`). Returns the ones still
-    there, or None when the board did not list its store afterwards."""
+def remove_folders(b, folders, named=False, batch=REMOVE_BATCH):
+    """Take each of `folders` (names in the carts folder) that a push made
+    (WHAT A TOOL MAY TAKE OFF A STORE) off the store as the console removes a
+    cart (`STORE`'s `_remove`); one without the mark stays, and is told.
+    `named`: a person named them, so they go marked or not. Returns the ones
+    that should have gone and are still there, or None when the board did not
+    list its store afterwards."""
     folders = list(folders)
     if not folders:
         return []
     if not install(b, HELPERS + STORE):
         return None
     for i in range(0, len(folders), batch):
-        b.pyval("ws._g['_remove'](%r)" % (folders[i:i + batch],), timeout=REMOVE_S)
-    now = store_folders(b)
+        b.pyval("ws._g['_remove'](%r, %r)" % (folders[i:i + batch], None if named else MARK),
+                timeout=REMOVE_S)
+    now = store_folders(b, MARK)
     if now is None:
         return None
-    there = {f for f, _m in now}
-    return [f for f in folders if f in there]
+    there = dict(now)
+    stay = [] if named else [f for f in folders if there.get(f) is False]
+    if stay:
+        print("left on the store, no push of a tool's made them: " + ", ".join(stay))
+    return [f for f in folders if f in there and f not in stay]
 
 
 # The consent records (runtime/shell/app_perms.py, `Consent`) as a tool that
@@ -416,8 +471,8 @@ def _forgotten(ram, row):
 
 def consent_take(b):
     """The consent records now, as `consent_give_back` takes them: (the
-    store row's text, the records it holds); None when the board did not
-    answer. Warns when the console's own records are not its row's."""
+    store row's text, the records it holds, the store); None when the board
+    did not answer. Warns when the console's own records are not its row's."""
     import warnings
     got = b.pyval(CONSENT_READ, timeout=20)
     if not isinstance(got, tuple):
@@ -427,7 +482,7 @@ def consent_take(b):
     if ram != row:
         warnings.warn("the console's consent records are not its store's: %r"
                       % (_moved(row, ram),))
-    return text, row
+    return text, row, store_id(b)
 
 
 def consent_give_back(b, before):
@@ -436,9 +491,14 @@ def consent_give_back(b, before):
     was and the console reads it again. Returns the app ids whose record was
     there then and has moved or gone since (a switch turned); a record added
     since (a push's) goes unnamed. None when there is nothing to give back
-    to or the board did not answer; RuntimeError when the records did not
-    come back."""
+    to, the console is on another store (`store_id`) or it did not answer;
+    RuntimeError when the records did not come back."""
+    import warnings
     if before is None:
+        return None
+    if store_id(b) != before[2]:
+        warnings.warn("the console runs on another store than the consent records came "
+                      "from: they are left as they are")
         return None
     got = b.pyval(CONSENT_READ, timeout=20)
     if not isinstance(got, tuple):
@@ -983,14 +1043,14 @@ CONSENT = ("len([ws.consent.made(__import__('app_perms').app_id(c)) "
 def push_folder(b, board_dir, local, folder):
     """The cart folder `local` pushed into the board's store as `folder`,
     rescanned and recorded as made on the console (`CONSENT`), as a cable
-    push is. True where the store had no `folder` before, so the caller
-    removes it after (`remove_folders`). A store without the room raises
+    push is. True where the store had no `folder` before, so this made and
+    marked it (`make_folder`) and the caller removes it after
+    (`remove_folders`). A store without the room raises
     StoreFull, naming what the cart needs and what the store has free, before
     a byte is sent where the board can say (`check_room`); a push the store
     fills part way takes the folder it began back off."""
     import contextlib
     import io
-    had = {f for f, _m in (store_folders(b) or ())}
     root = str(b.pyval("str(ws.carts_root)", timeout=20, strict=True))
     dest = root.rstrip("/") + "/" + folder
     names = cart_files(local)
@@ -999,16 +1059,17 @@ def push_folder(b, board_dir, local, folder):
         raise RuntimeError("could not install the upload helpers")
     files = {n: os.path.join(local, n) for n in names}
     check_room(b, files, names, dest)
+    made = make_folder(b, dest)
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             push_files(b, files, names, dest, link)
     except StoreFull:
-        if folder not in had:
+        if made:
             remove_folders(b, [folder])
         raise
     b.pyval("len(ws.carts.synced() or ())", timeout=60)
     b.pyval(CONSENT % dest, timeout=60)
-    return folder not in had
+    return made
 
 
 def push_fixtures(b, board_dir, titles):
@@ -1032,8 +1093,8 @@ def push_fixtures(b, board_dir, titles):
 
 
 def drop_folders(b, folders):
-    """`folders` taken off the store as the console removes a cart
-    (`remove_folders`) and the shelf rescanned."""
+    """`folders`, which a push made, taken off the store as the console
+    removes a cart (`remove_folders`) and the shelf rescanned."""
     if folders:
         remove_folders(b, list(folders))
         b.pyval("len(ws.carts.synced() or ())", timeout=60)
@@ -1147,6 +1208,7 @@ def _push(a, cart, names, local, work):
             check_room(b, local, names, dest)
             wrote = push_files(b, local, names, dest, link, force=a.force,
                                verbose=a.verbose)
+            b.pyval("ws._g['_drop'](%r)" % (dest + "/" + MARK), timeout=30)   # now a person's
         except StoreFull as exc:
             sys.exit("STORE FULL: %s. Nothing more was written; free some room "
                      "on the board and push again." % exc)

@@ -298,7 +298,8 @@ def addon_room(name, dirs, port, local):
                  if f.startswith(moy_seed.ADDON_PREFIX) and f != keep]
         if stale:
             print("removing %s" % ", ".join(stale))
-            push_cart.drop_folders(b, stale)
+            push_cart.remove_folders(b, stale, named=True)
+            b.pyval("len(ws.carts.synced() or ())", timeout=60)
         root = str(b.pyval("str(ws.carts_root)", timeout=20, strict=True))
         st = b.pyval("__import__('os').statvfs(%r)" % root, timeout=20)
         have = b.pyval("(lambda o, d: sum(o.stat(d + '/' + n)[6] for n in o.listdir(d)))"
@@ -513,7 +514,7 @@ def cmd_remove(b, a):
     if had is None:
         raise BoardError("%s did not list its store" % a.board)
     had = {f for f, _m in had}
-    left = push_cart.remove_folders(b, [f for f in a.folders if f in had])
+    left = push_cart.remove_folders(b, [f for f in a.folders if f in had], named=not a.pushed)
     if left is None:
         raise BoardError("%s did not list its store after the removal" % a.board)
     for f in a.folders:
@@ -1574,6 +1575,8 @@ def parser(dirs):
                             "consent and keys); push's counterpart")
     p.add_argument("folders", nargs="+", metavar="FOLDER",
                    help="a name in the carts folder (elf_hello.moy)")
+    p.add_argument("--pushed", action="store_true",
+                   help="only those a tool's or a suite's push made and marked")
     p = verb("addon", help="push the browser console add-on cart that fits "
                            "this board's built image (its dist/ pack), as "
                            "Get Carts would install it")

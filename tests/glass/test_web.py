@@ -443,28 +443,22 @@ FOUND = STORE + "/.on_glass_found"
 
 def _take_leftovers(r):
     """Before the store is recorded: the fixtures a suite that never closed
-    left on it (glass_leftovers.sort_out), taken off with their apps' keys."""
+    left on it (glass_leftovers.sort_out), taken off, each with its own app's
+    keys and no other's."""
     had = r.read(FOUND)
     since = json.loads(had) if had else None
     tree = r.tree(STORE)
-    known = glass_leftovers.fixtures()
-    found = {}
-    for p in tree:
-        head, _, folder = p.rpartition("/")
-        if head == CARTS and (folder in known or folder in glass_leftovers.BENCH):
-            found[folder] = glass_leftovers.digest(r.read(p + "/manifest.json") or b"")
+    found = [p.rsplit("/", 1)[1] for p in tree if p.rpartition("/")[0] == CARTS]
     got = r.read(RECORD)
     recorded = (json.loads(got).get("carts") or {}) if got else {}
     off, stay = glass_leftovers.sort_out(
-        found, recorded, known=known,
+        found, recorded,
         since=None if since is None else [p.rsplit("/", 1)[1] for p in since])
     for folder in off:
         r.remove(CARTS + "/" + folder)
-    keys = STORE + "/system/keys/"
-    for p in tree:
-        if since is not None and p.startswith(keys) and "/" not in p[len(keys):] \
-                and p not in since and p[len(keys):] + ".moy" in known:
-            r.remove(p)
+        keys = STORE + "/system/keys/" + folder[:-len(".moy")]
+        if keys in tree and (since is None or keys not in since):
+            r.remove(keys)
     if had:
         r.remove(FOUND)
     said = glass_leftovers.say(off, stay)
@@ -476,7 +470,10 @@ def _give_back(z, r):
     """Put back the cart folders a bench copy holds (`_bench_over`), remove
     what is new and the code area's extents of a cart no longer there
     (device/zero_host.py's drop_gone_code), write back what changed, but a
-    cart the suite updated (`_updated`): what differs after."""
+    cart the suite updated (`_updated`): what differs after. Only on the
+    store this suite listed, told by the list it left there (FOUND)."""
+    assert r.read(FOUND) == json.dumps(sorted(z.before_tree)).encode(), \
+        "not the store this suite listed (no %s of its own): nothing given back" % FOUND
     for dst in sorted(z.benched):
         r.remove(dst)
         for p, data in sorted((z.kept[dst] or {}).items()):
@@ -485,8 +482,7 @@ def _give_back(z, r):
     z.benched.clear()
     now = r.tree(STORE)
     newer = tuple(f + "/" for f in _updated(z, r, now))
-    for p in sorted((p for p in now if p not in z.before_tree),
-                    key=lambda p: (p == FOUND, len(p))):
+    for p in sorted((p for p in now if p not in z.before_tree and p != FOUND), key=len):
         if p.startswith(newer) or any(
                 p.startswith(q + "/") for q in now if q not in z.before_tree and q != p):
             continue
@@ -498,8 +494,11 @@ def _give_back(z, r):
     after = r.tree(STORE)
     if newer:
         print("%s: the suite updated %s" % (z.name, ", ".join(f[:-1] for f in newer)))
-    return sorted(i for i in set(after.items()) ^ set(z.before_tree.items())
-                  if not i[0].startswith(newer))
+    left = sorted(i for i in set(after.items()) ^ set(z.before_tree.items())
+                  if i[0] != FOUND and not i[0].startswith(newer))
+    if not left:
+        r.remove(FOUND)
+    return left
 
 
 def _bench_password():

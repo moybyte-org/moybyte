@@ -575,7 +575,9 @@ def test_the_first_ten_minutes_from_the_setup_to_a_first_make(board):
                         strict=True)
         if aside and board.pyval("ws._g['_jhas'](%r)" % aside, strict=True):
             folder = aside                # the walk's copy, made where the aside one was
-        if folder and (folder == aside or folder not in (board.store_before or ())):
+        if folder and (folder == aside or folder not in (board.store_before or (folder,))):
+            on_glass.mark_pushed(board, board.pyval("str(ws.carts_root)", strict=True)
+                                 .rstrip("/") + "/" + folder)
             pc.remove_folders(board, [folder])
         if aside:
             board.pyval("ws._g['_jback'](%r)" % aside, timeout=30, strict=True)

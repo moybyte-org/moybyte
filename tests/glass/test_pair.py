@@ -53,7 +53,8 @@ from glass import check, needs, peer_needs
 from glass.test_web import (CARTS, MATCH_CARTS, MATCH_HOLD_S, MESH_CART, MESH_ID, MESH_SVC, Z,
                             _bench_over, _browse, _dm, _folder_of, _needs_password,
                             _svc_look, _tagged, _until, card_up, mirror, sign_in, zero)
-from on_glass import PUSHED, ROOT
+from on_glass import ROOT
+from push_cart import MARK
 
 # Moy Mesh's setup, the prefs both nodes must share to hear each other
 # (mesh.lua's setup: the region, the modem preset, the slot, the hop limit and
@@ -139,20 +140,23 @@ def _partner_shelf(expr):
 @contextlib.contextmanager
 def _on_partner(carts):
     """The host's cart folders `carts` on the peer for the block, then the
-    peer at its desk and each taken off, whatever failed before that. Each is
-    marked (on_glass.PUSHED), so the peer's next session takes off what a
-    killed suite left."""
+    peer at its desk and each taken off, whatever failed before that. One the
+    peer had no folder of is marked (push_cart.MARK), and only a marked one is
+    taken off, here or by the peer's next session after a killed suite."""
     pushed, failed = [], []
     try:
         for cart in carts:
-            pushed.append(cart.name)
+            had = _partner_py("%r in __import__('os').listdir(str(ws.carts_root))" % cart.name)
             _partner("push", str(cart))
+            if had is not False:
+                continue
+            pushed.append(cart.name)
             _partner_py("ws._g['_gated'](lambda: (lambda f: (f.write('1'), f.close()))("
                         "open(str(ws.carts_root).rstrip('/') + %r, 'w'))) and 1"
-                        % ("/%s/%s" % (cart.name, PUSHED)))
+                        % ("/%s/%s" % (cart.name, MARK)))
         yield
     finally:
-        for args in [("desk",)] + [("remove", f) for f in pushed]:
+        for args in [("desk",)] + [("remove", "--pushed", f) for f in pushed]:
             try:
                 _partner(*args)
             except (AssertionError, subprocess.TimeoutExpired) as exc:

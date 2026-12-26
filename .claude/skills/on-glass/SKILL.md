@@ -100,7 +100,13 @@ an item store raises `TypeError`), so set an attribute with `setattr`.
 store and `remove` undoes it (`pkg.removed`: the record, the folder, the files
 the cart wrote, its consent), `shot`/`pmem`/`state`/`mem` change nothing, and `desk` returns a board
 to where it boots (no cart, launcher on top, the desk
-open on a windowed tier). **Leave a board the way you found it** — a leftover
+open on a windowed tier). **A tool takes off only what a push made**: a folder a push makes holds the
+mark `.on_glass`, and a session, a perf run or `remove --pushed` removes a
+marked folder and no other; "it was not there when I started" proves nothing,
+since a card that misses one start leaves the console on its internal store
+(push_cart.py, WHAT A TOOL MAY TAKE OFF A STORE). A script that makes a cart on
+the console marks it itself (`on_glass.mark_pushed`), and restarts a board
+through `on_glass.reboot`, which refuses to go on when the store is another. **Leave a board the way you found it** — a leftover
 menu or cart is what the next suite trips on.
 
 **`shot`**: `--source screen` (default) is the buffer the panel last took; on

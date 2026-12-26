@@ -11,40 +11,34 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import glass_leftovers as gl  # noqa: E402
 import on_glass  # noqa: E402
-import push_cart  # noqa: E402 -- on the path on_glass puts tools/ on
 from test_on_glass_fixture import TDECK, _install  # noqa: E402
 
 KNOWN = gl.fixtures()
 LUA = "moybyte.brick_siege_lua.moy"
 
 
-def _sha(folder):
-    return sorted(KNOWN[folder])[0]
-
-
 def test_the_fixtures_are_the_carts_no_image_carries():
-    assert {LUA, "stuck_lua.moy"} | set(gl.REAL) <= set(KNOWN)
+    assert {LUA, "stuck_lua.moy"} | set(gl.REAL) <= KNOWN
     assert "moybyte.brick_siege.moy" not in KNOWN, "an image installs it"
     assert "local.my_game.moy" not in KNOWN, "a trial store's cart, named as a person's"
 
 
-def test_a_fixture_goes_by_its_name_and_its_bytes():
-    assert gl.sort_out({LUA: _sha(LUA)}, ()) == ([LUA], [])
-    assert gl.sort_out({LUA: "0" * 12}, ()) == ([], [LUA]), "an edited copy is somebody's"
-    assert gl.sort_out({LUA: _sha(LUA)}, (LUA,)) == ([], []), "an install is the owner's"
+def test_a_fixture_goes_only_by_a_killed_session_s_list():
+    assert gl.sort_out([LUA], ()) == ([], [LUA]), "left on the board to try"
+    assert gl.sort_out([LUA], (), since=[LUA]) == ([], [LUA])
+    assert gl.sort_out([LUA], (), since=["doom.moy"]) == ([LUA], [])
+    assert gl.sort_out([LUA], (LUA,), since=[]) == ([], []), "an install is the owner's"
 
 
 def test_a_cart_nobody_knows_stays_and_is_not_named():
-    found = {"doom.moy": "1" * 12, "local.my_game.moy": "2" * 12, "zbench.mine.moy": None}
-    assert gl.sort_out(found, (), since=()) == ([], [])
+    assert gl.sort_out(["doom.moy", "local.my_game.moy", "zbench.mine.moy"], (),
+                       since=()) == ([], [])
 
 
 @pytest.mark.parametrize("folder", gl.REAL)
-def test_a_fixture_a_person_can_install_goes_only_by_the_list(folder):
-    found = {folder: _sha(folder)}
-    assert gl.sort_out(found, ()) == ([], [folder])
-    assert gl.sort_out(found, (), since=[folder]) == ([], [folder])
-    assert gl.sort_out(found, (), since=["doom.moy"]) == ([folder], [])
+def test_a_fixture_a_person_can_install_never_goes(folder):
+    for since in (None, [folder], ["doom.moy"]):
+        assert gl.sort_out([folder], (), since=since) == ([], [folder])
 
 
 def test_every_bench_cart_of_the_web_suite_is_known():
@@ -52,27 +46,19 @@ def test_every_bench_cart_of_the_web_suite_is_known():
     stems = set(re.findall(r'_bench_cart\(\s*tmp_path, "(\w+)"', src))
     stems |= set(re.findall(r'_across\(zero, ssh, tmp_path, "(\w+)"', src))
     assert gl.BENCH == tuple(sorted("zbench.%s.moy" % s for s in stems))
-    assert gl.sort_out({gl.BENCH[0]: None}, ()) == ([gl.BENCH[0]], [])
-
-
-def test_the_digest_is_the_one_a_board_answers(tmp_path):
-    scope = {"ws": object()}
-    exec(push_cart.HELPERS, scope)
-    (tmp_path / "manifest.json").write_bytes(b'{"id": "x"}')
-    assert scope["_sha"](str(tmp_path / "manifest.json")) == gl.digest(b'{"id": "x"}')
+    assert gl.sort_out([gl.BENCH[0]], ()) == ([gl.BENCH[0]], [])
 
 
 def test_a_session_takes_the_leftovers_off_before_it_records_the_store(monkeypatch, capsys):
     _install(monkeypatch, attach_only=True,
-             store=("doom.moy", LUA, "partypack.moy", "stuck_lua.moy"),
-             manifests={LUA: _sha(LUA), "partypack.moy": _sha("partypack.moy"),
-                        "stuck_lua.moy": "0" * 12})
+             store=("doom.moy", LUA, "partypack.moy", "stuck_lua.moy", gl.BENCH[0]),
+             marked=("stuck_lua.moy",))
     with on_glass.session("/dev/ttyACM2", board_dir=TDECK) as b:
-        assert b.store_before == ["doom.moy", "partypack.moy", "stuck_lua.moy"]
-    assert b.deleted == [LUA]
+        assert b.store_before == ["doom.moy", LUA, "partypack.moy"]
+    assert b.deleted == ["stuck_lua.moy", gl.BENCH[0]]
     said = capsys.readouterr().out
-    assert "taken off the store: " + LUA in said
-    assert "not ours to take off: partypack.moy, stuck_lua.moy" in said
+    assert "taken off the store: " + gl.BENCH[0] in said
+    assert "not ours to take off: %s, partypack.moy" % LUA in said
 
 
 class Store:
@@ -111,13 +97,11 @@ def test_a_zero_s_suite_takes_off_what_a_killed_one_left(killed, capsys):
     keys = web.STORE + "/system/keys/"
     files = {carts + f + "/manifest.json": _manifest(f) for f in (LUA, "partypack.moy")}
     files.update({carts + "doom.moy/manifest.json": b"{}", keys + "moymesh/node": b"k",
-                  keys + "doom/k": b"k"})
+                  keys + "doom/k": b"k", keys + LUA[:-4] + "/k": b"k"})
     if killed:
         files[web.FOUND] = json.dumps([web.CARTS, carts + "doom.moy"]).encode()
     r = Store(files)
     web._take_leftovers(r)
-    left = {carts + "doom.moy/manifest.json", keys + "doom/k"}
-    if not killed:
-        left |= {carts + "partypack.moy/manifest.json", keys + "moymesh/node"}
-    assert set(r.files) == left
+    gone = {web.FOUND, carts + LUA + "/manifest.json", keys + LUA[:-4] + "/k"} if killed else set()
+    assert set(r.files) == set(files) - gone, "a mesh cart's node key is nobody's leftover"
     assert LUA in capsys.readouterr().out
