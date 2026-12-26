@@ -60,6 +60,7 @@ class AppFace:
         self._masks = None            # ws.input.button_masks, bound for an app's run
         self.rests = False          # a Lua app on the UI tree, whose page says what it owes (`rest`)
         self._title = ""            # ...and the page its last frame named
+        self._kept = False          # ...whose canvas kept the page for the frame drawn last (`keeps`)
         self._owe = 0                 # drawn frames it still owes after the last change
         # An app on the verbs draws through its app host (`begin`):
         # whether its pass is drawing now, whether a clear broke its floor,
@@ -397,6 +398,19 @@ class AppFace:
         saw[3] = 1 if deaf else 0
         saw[4] = self.pl.ws.look.look_gen
 
+    def keeps(self):
+        """Before a frame of a Lua app on the UI tree (`rests`): where its canvas holds the page as
+        its last frame left it (`holds`, nothing drawn over it since), a scroll's frame may move
+        those pixels (moy_ui_run_keeps)."""
+        if not self.rests:
+            return
+        cv = self.pl.run.canvas
+        self._kept = self.holds(cv) and not self._over[2]
+        self._over[2] = 0
+        if self._kept:
+            cost = getattr(cv, "SHIFT_COST", None)
+            _ui_draw._C.api_run_keeps(_ui_draw._PF, -1 if cost is None else cost)
+
     def at_rest(self):
         """`still`, for a Lua app on the UI tree (`rests`): its tick runs, its page is not drawn."""
         return self.rests and self.still()
@@ -416,6 +430,9 @@ class AppFace:
                 self.owe()
             return
         self._drew = True
+        ch = self.change
+        self.change_f = _ui_draw.painted()
+        ch[8] = 1 if self._kept and _ui_draw._C.api_run_changed(ch) else 0
         self._note_saw(st, pl.deaf or pl.detached)
         if due or self._input_active(ws.input):
             self._owe = 2
@@ -454,7 +471,7 @@ class AppFace:
         handle's rows where it lay."""
         pl = self.pl
         ui = pl.ui
-        if ui is None or cv is not ui[2] or w <= 0 or h <= 0:
+        if cv is not (pl.run.canvas if self.rests else ui and ui[2]) or w <= 0 or h <= 0:
             return
         o = self._over
         o[0] = x

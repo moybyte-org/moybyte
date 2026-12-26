@@ -1841,6 +1841,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(moy_ppa_sync_obj, moy_ppa_sync);
 // the caller copies on the CPU.
 
 #define SHIFT_BAND 64
+#define SHIFT_STRAIGHT 8        // rows a move goes for its bands to be copied straight
 
 static uint8_t *s_sh_scr;
 static size_t s_sh_cap;
@@ -1891,34 +1892,28 @@ static bool sh_go(uint8_t *src, int sw, int sh, int sx, int sy, uint8_t *dst, in
 //   the RGB565 picture `buf` (`stride` px a row) holds its pixels moved by dy
 //   inside it, moy_gfx's mg_shift_rect in place (dx 0): the band the move
 //   exposes keeps what it held. False: nothing moved -- the engine is busy,
-//   refused or not to be had -- and the caller copies on the CPU.
-static mp_obj_t moy_ppa_shift_in(size_t n_args, const mp_obj_t *args) {
-    (void)n_args;
-    mp_buffer_info_t bi;
-    mp_get_buffer_raise(args[0], &bi, MP_BUFFER_WRITE);
-    int W = (int)mp_obj_get_int(args[1]);
-    int x = (int)mp_obj_get_int(args[2]), y = (int)mp_obj_get_int(args[3]);
-    int w = (int)mp_obj_get_int(args[4]), h = (int)mp_obj_get_int(args[5]);
-    int dy = (int)mp_obj_get_int(args[6]);
+//   refused or not to be had -- and the caller copies on the CPU. A Lua run's
+//   scroll asks for it in C (native/moy_ui/moy_ui_run.c).
+int moy_ppa_k_shift(uint16_t *pic, size_t bytes, int W, int x, int y, int w, int h, int dy) {
     if (W <= 0 || dy == 0) {
-        return mp_const_false;
+        return 0;
     }
-    int rows = (int)(bi.len / 2u / (size_t)W);
+    int rows = (int)(bytes / 2u / (size_t)W);
     int b[6];
     if (!mg_shift_clip(W, rows, x, y, w, h, 0, dy, b)) {
-        return mp_const_true;           // nothing of the rect moves
+        return 1;               // nothing of the rect moves
     }
-    uint8_t *px = (uint8_t *)bi.buf;
+    uint8_t *px = (uint8_t *)pic;
     size_t rb = (size_t)W * 2u;
     int r0 = b[1] < b[3] ? b[1] : b[3], r1 = (b[1] > b[3] ? b[1] : b[3]) + b[5];
     uintptr_t lo = ((uintptr_t)px + (size_t)r0 * rb) & ~MOY_CACHE_MASK;
     uintptr_t hi = ((uintptr_t)px + (size_t)r1 * rb + MOY_CACHE_MASK) & ~MOY_CACHE_MASK;
     fb_wait_inner();
     if (s_fb_dead || ((uintptr_t)px & MOY_CACHE_MASK) != 0
-        || hi > (uintptr_t)px + (bi.len & ~(size_t)MOY_CACHE_MASK)
+        || hi > (uintptr_t)px + (bytes & ~(size_t)MOY_CACHE_MASK)
         || ppa_inflight() != 0 || s_copy_busy || s_snap_busy) {
         s_sh_refused++;
-        return mp_const_false;
+        return 0;
     }
     int sw = (b[4] + MOY_LINE_PX - 1) & ~(MOY_LINE_PX - 1);  // the scratch's rows: whole lines
     if (dy > 0 && s_sh_cap < (size_t)sw * SHIFT_BAND * 2u) {
@@ -1928,39 +1923,49 @@ static mp_obj_t moy_ppa_shift_in(size_t n_args, const mp_obj_t *args) {
                                             MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA);
         if (s_sh_scr == NULL) {
             s_sh_refused++;
-            return mp_const_false;
+            return 0;
         }
         s_sh_cap = (size_t)sw * SHIFT_BAND * 2u;
     }
     if (!fb_make()) {
         s_sh_refused++;
-        return mp_const_false;
+        return 0;
     }
     if (esp_cache_msync((void *)lo, (size_t)(hi - lo),
                         ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_INVALIDATE) != ESP_OK) {
         s_sh_refused++;
-        return mp_const_false;
+        return 0;
     }
     if (dy < 0) {
         if (!sh_go(px, W, rows, b[2], b[3], px, W, rows, b[0], b[1], b[4], b[5])
             && s_fb_dst == NULL && !s_fb_dead) {
             s_sh_refused++;
-            return mp_const_false;      // refused at its submit: nothing moved
+            return 0;           // refused at its submit: nothing moved
         }
         s_sh_moves++;
-        return mp_const_true;
+        return 1;
     }
-    // down: the bottom band first, each through the scratch; a band the
+    // down: the bottom band first, a short move's through the scratch; a band the
     // engine fails is finished on the CPU with every band above it
     if (esp_cache_msync(s_sh_scr, s_sh_cap,
                         ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_INVALIDATE) != ESP_OK) {
         s_sh_refused++;
-        return mp_const_false;
+        return 0;
     }
     int top = b[5];
+    // a move of SHIFT_STRAIGHT rows or more needs no scratch: a band no higher than the move lies
+    // clear of where it lands
+    int band = dy >= SHIFT_STRAIGHT ? dy : SHIFT_BAND;
     while (top > 0) {
-        int n = top >= SHIFT_BAND ? SHIFT_BAND : top;
+        int n = top >= band ? band : top;
         top -= n;
+        if (dy >= SHIFT_STRAIGHT) {
+            if (!sh_go(px, W, rows, b[2], b[3] + top, px, W, rows, b[0], b[1] + top, b[4], n)) {
+                top += n;
+                break;
+            }
+            continue;
+        }
         if (!sh_go(px, W, rows, b[2], b[3] + top, s_sh_scr, sw, SHIFT_BAND, 0, 0, b[4], n)) {
             top += n;
             break;
@@ -1979,7 +1984,18 @@ static mp_obj_t moy_ppa_shift_in(size_t n_args, const mp_obj_t *args) {
                 px + (size_t)(b[3] + r) * rb + (size_t)b[2] * 2u, (size_t)b[4] * 2u);
     }
     s_sh_moves++;
-    return mp_const_true;
+    return 1;
+}
+
+static mp_obj_t moy_ppa_shift_in(size_t n_args, const mp_obj_t *args) {
+    (void)n_args;
+    mp_buffer_info_t bi;
+    mp_get_buffer_raise(args[0], &bi, MP_BUFFER_WRITE);
+    int v[6];
+    for (int i = 0; i < 6; i++) {
+        v[i] = (int)mp_obj_get_int(args[1 + i]);
+    }
+    return mp_obj_new_bool(moy_ppa_k_shift((uint16_t *)bi.buf, bi.len, v[0], v[1], v[2], v[3], v[4], v[5]));
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(moy_ppa_shift_in_obj, 7, 7, moy_ppa_shift_in);
 

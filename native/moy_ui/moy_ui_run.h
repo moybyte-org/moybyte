@@ -146,6 +146,13 @@ void moy_ui_run_own(int32_t btnp, int what);
 // Whether the frame after the one drawn last shows what it did not: the input
 // it took acts after its pass, or the pass owes the next (moy_ui_api_owes).
 int moy_ui_run_owes(void);
+// The canvas of the frame begun next is one only the run draws on, holding the
+// page as its last frame left it (a window's own): `pf` the console's frame
+// words (MOY_UI_PF_*), `cost` what a move costs it (MOY_UI_HP_COST). A frame
+// not told so draws whole.
+void moy_ui_run_keeps(const int32_t *pf, int cost);
+// What the run's last frame changed of its canvas (moy_ui_api_change_box).
+int moy_ui_run_changed(int32_t out[8]);
 // What the run's page shows moved since its last frame drew (a state written on
 // a tick that draws nothing): the frame begun next shows it.
 void moy_ui_run_moved(void);
