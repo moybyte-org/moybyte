@@ -40,6 +40,11 @@ None.
 import perf_pass
 
 DRIFT = "drift "
+# What the VM kept of the checks it lived through, read before the suite's own
+# soft resets end it (tests/glass/test_perf.py, test_perf_kept_by_the_vm): the
+# end's drift is read of a VM started after them. No allowance: held to the
+# board's history alone, which records its first perf_pass.WARM values.
+KEPT = "kept "
 PSRAM = "heap psram outside gc"
 
 # The drift metrics: name -> (better, allowance margin KiB, gate floor KiB,
@@ -157,17 +162,18 @@ def metric(name, value):
     return m
 
 
-def metrics(start, end):
+def metrics(start, end, prefix=DRIFT):
     """{"drift <name>": metric} over two probes' metrics: the record's drift
     metrics, which the gate holds to the board's history. A metric neither
-    probe took is absent; one a probe lost is None."""
+    probe took is absent; one a probe lost is None. `prefix` names them for
+    another pair of readings (KEPT)."""
     out = {}
     for name, v in moves(start, end).items():
         took = [_value(start, n) for n in
                 (("heap psram free", "heap gc held") if name == PSRAM else (name,))]
         if v is None and None in took:
             continue
-        out[DRIFT + name] = metric(name, v)
+        out[prefix + name] = metric(name, v)
     return out
 
 

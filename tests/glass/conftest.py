@@ -7,12 +7,13 @@ desk is as it booted, the compiled tier before anything brings a radio up
 the starts under a grown Lua heap (test_sram.py), the OTA checks and the
 first-run journey (test_journey.py) after,
 the VM's stops and resets late, and the perf module last. Inside a module,
-file order. Three checks stand outside the order: the boot animation first,
+file order. Four checks stand outside the order: the boot animation first,
 the figures of the boot the pass gave the board (a resettable board's is
 the session's reset, an attach-only one's the pass's reboot before its
 suite); the perf start probe next, on the desk as it booted (its internal
 SRAM is the idle desk's, every part of the image held to the board's
-history, the compiled engine's included); and the drift checks after
+history, the compiled engine's included); what the VM kept, before the memory
+module's soft resets start it anew (BEFORE_RESETS); and the drift checks after
 everything, holding the end to it (tests/glass/perf.py).
 """
 
@@ -35,6 +36,8 @@ ORDER = ("boot", "compiled", "carts", "conformance", "panel", "input",
 # session would hide what the drift checks measure.
 FIRST = ("test_perf_boot_animation", "test_perf_start_probe", "test_a_boot_resets_the_ft6336u")
 LAST = "test_perf_drift_"
+# In front of the memory module, whose soft resets start the VM anew.
+BEFORE_RESETS = "test_perf_kept_by_the_vm"
 # Past the drift checks: the one that reads the session's own boot, then boots
 # again, and the one that boots the screen turned.
 AFTER = ("split", "turned")
@@ -144,6 +147,8 @@ def pytest_collection_modifyitems(config, items):
             return FIRST.index(it.name) - len(FIRST)
         if it.name.startswith(LAST):
             return len(ORDER) + 1
+        if it.name == BEFORE_RESETS:
+            return ORDER.index("memory") - 0.5
         if _area(it) in AFTER:
             return len(ORDER) + 2 + AFTER.index(_area(it))
         return rank.get(_area(it), len(ORDER))
@@ -204,7 +209,9 @@ def left_as_found(request):
         yield
         return
     b = request.getfixturevalue("board")
-    before, crash = _found(b), b.pyval(on_glass.CRASH, timeout=20)
+    before = _found(b)
+    crash = (b.pyval("(%s, %s)" % (on_glass.CRASH, glass.vm_since(request.node.name)),
+                     timeout=20) or (None,))[0]
     yield
     after = _found(b)
     crashed = on_glass.crash_left(crash, b.pyval(on_glass.CRASH, timeout=20))

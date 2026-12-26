@@ -108,6 +108,14 @@ def arm(board):
             "the board did not throw the chaos lever: %r" % (line,))
 
 
+def vm_since(name):
+    """The expression for the first check this VM saw, which is `name` where
+    none said its own: kept on the console, which goes with the VM, so a boot
+    and a VM stop both start it again (conftest's `left_as_found` says each
+    check's)."""
+    return ("(getattr(ws, '_zsince', None) or setattr(ws, '_zsince', %r) or ws._zsince)" % name)
+
+
 def reboot(board):
     """The session's board booted again and armed: the one way a check boots
     it (tests/test_on_glass_fixture.py holds the suite to it)."""
