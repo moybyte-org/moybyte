@@ -82,10 +82,9 @@ def visits(loop):
     print("RESULT " + json.dumps(out))
 '''
 
-# What the first visit keeps, Python heap and the C engine's: 130,752 B and
-# 22,492 B when this was written, 234,304 B and 111,033 B while the parts
-# were kept.
-FIRST_KEPT = 144 * 1024
+# What the first visit keeps, Python heap and the C engine's: 69,120 B and
+# 7,828 B, the pages' drawing contexts outside both (`moy_mem.buf`).
+FIRST_KEPT = 80 * 1024
 FIRST_KEPT_C = 28 * 1024
 SLACK = 2 * 1024
 
