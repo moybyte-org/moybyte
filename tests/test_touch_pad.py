@@ -686,7 +686,7 @@ def test_a_game_played_by_touch_from_boot_takes_the_front_beside_the_pad(tmp_pat
         mp.front_ops(None, 0, 0)
 
 
-def _front_beside_pad(tmp_path):
+def _front_beside_pad(tmp_path, top=False):
     """Bullet Storm (Lua, VM-free) in console mode on a touch console, in the
     kernel's front, whose stand-in compositor shows the game on the
     console's own glass and draws the pad's changes there (moy_tpad_paint):
@@ -706,6 +706,7 @@ def _front_beside_pad(tmp_path):
     ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0)
     drv = make_drv(ws)
     ws.use_inputs(list(TOUCH))
+    ws.toggles.set_pad_top(top)
     gc = ws.glass_canvas
 
     def bind():
@@ -874,6 +875,38 @@ def test_the_front_lets_go_and_pause_is_the_consoles(tmp_path):
         finger.point(px, py, True, edge=True)
         assert step() == -1, "a press on pause is the console's"
         assert not mp.front_live() and mp.info()[6] is False
+    finally:
+        if mp.front_live():
+            mp.front_end(mp.END_MENU)
+        mp.front_ops(None, 0, 0)
+
+
+def test_the_front_keeps_a_finger_on_the_picture_with_the_stick_on_top(tmp_path):
+    """A game that takes touch, its stick on top (tests/test_pad_on_top.py):
+    a press on the picture is the game's in front and stays so over the
+    border; one that lands in the border is the console's, which draws a
+    held stick."""
+    ws, inp, _gc, mp = _front_beside_pad(tmp_path, top=True)
+    tp = ws.tpad
+    ox, _oy, _s = ws.wm.viewport()
+    assert tp.top and tp.zone[2] > ox
+    try:
+        finger = inp.source("glass")
+        now = [5000]
+
+        def step(x, down=True, edge=False):
+            finger.point(x, 300, down, edge=edge)
+            inp.begin_frame()
+            now[0] += 33
+            return mp.front_frame(now[0], 33333)
+
+        assert step(ox, edge=True) == 1
+        for x in (ox + 60, ox - 30, 5, ox + 20):
+            assert step(x) == 1, "the game's finger keeps the front"
+        inp.begin_frame()
+        assert not any(inp.held(d) for d in ("left", "right", "up", "down"))
+        assert step(ox + 20, down=False) == 1
+        assert step(ox - 1, edge=True) == -1, "a press on the stick is the console's"
     finally:
         if mp.front_live():
             mp.front_end(mp.END_MENU)

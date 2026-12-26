@@ -1853,10 +1853,13 @@ class WindowPaint:
         # chrome AFTER it, so it must stay synchronous -- defer=not full, unless
         # the caller says otherwise. A compiled cart's frame is shown from
         # where it is when the root canvas can (_window_frame), the FPS chip
-        # over it a rect its painter declared.
+        # over it a rect its painter declared. The stick under a thumb is
+        # drawn over the composite, which is then done first.
         src = self._view_src()
         if defer is None:
             defer = not full
+        held = tp.lies_over()
+        defer = defer and not held
         if (ws.run.app_window_canvas and running and ws.run.cart_frame is None
                 and self._player_rows(win, gc, ox, oy, scale)):
             if full and win.docked is None:
@@ -1865,6 +1868,8 @@ class WindowPaint:
         if not self._window_frame(gc, ox, oy, scale, defer, src):
             self._blit_game(self.root_canvas, gc, ox, oy, scale,
                             defer=defer, src=src)
+        if held:
+            tp.over(self.root_canvas)
         if full and win.docked is None:
             self._win_chrome(win, focused)
 

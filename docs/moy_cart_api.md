@@ -628,7 +628,9 @@ also the single biggest speed lever a port has.
 optional controls (the console's touch pad beside a game, on a touch board and
 on a phone's browser alike, `runtime/shell/touch_pad.py`: `"buttons"` shows the
 stick and A/B, and without it the pad is its pause control alone, so even a
-`["touch"]` cart can reach the pause menu); it changes nothing about
+`["touch"]` cart can reach the pause menu; where Settings puts the stick on top
+of the game, a list without `"touch"` lets a thumb take it on the picture too,
+where a press is otherwise the cart's); it changes nothing about
 which calls actually work. **Omit it and every control shows** (today's behavior,
 zero regression) — only declare it once a cart's input is settled.
 

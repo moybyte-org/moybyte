@@ -209,8 +209,9 @@ int moy_tpad_at(int32_t px, int32_t py) {
     if (hit(g[MOY_TPAD_G_PX], g[MOY_TPAD_G_PY], ps, ps, px, py, m / 2)) {
         return MOY_TPAD_PAUSE;
     }
-    if (g[MOY_TPAD_G_ZX] <= px && px < g[MOY_TPAD_G_ZX] + g[MOY_TPAD_G_ZW]
-            && g[MOY_TPAD_G_ZY] <= py && py < g[MOY_TPAD_G_ZY] + g[MOY_TPAD_G_ZH]) {
+    if (hit(g[MOY_TPAD_G_ZX], g[MOY_TPAD_G_ZY], g[MOY_TPAD_G_ZW], g[MOY_TPAD_G_ZH], px, py, 0)
+            && !hit(g[MOY_TPAD_G_GX], g[MOY_TPAD_G_GY], g[MOY_TPAD_G_GW], g[MOY_TPAD_G_GH], px,
+                    py, 0)) {
         return MOY_TPAD_STICK;
     }
     for (int i = 0; i < MOY_TPAD_PILLS; i++) {

@@ -49,13 +49,16 @@ The full-screen S3 tier repaints its bands
 every frame, so there the console keeps the frame while the pad shows.
 
 ON TOP. Settings' Touch controls (`Workstation.pad_top`) says where the stick
-goes on a glass held sideways, for a game that lists buttons and no touch
-(`tops`). Beside: in the band, as large as the band holds. On top: at its
-full size. At rest the knob alone stands in the band, so nothing covers the
-game; under a thumb, anywhere in the glass's left half, the ring comes to it
-and lies over the game as outlines (`over`), drawn after each composite and
-gone with the next one. A, B, pause and the pills stand in the band either
-way.
+goes beside a full-screen game on a glass held sideways (`tops`). Beside: in
+the band, as large as the band holds. On top: at its full size. At rest the
+knob alone stands in the band, so nothing covers the game; under a thumb the
+ring comes to it and lies over the game as outlines (`over`), drawn after
+each composite and gone with the next one. A, B, pause and the pills stand
+in the band either way. Where a thumb may take it is the game's `input` hint
+to say (`fingers`): one that lists buttons and no touch has it anywhere in
+the glass's left half; in any other a press on the picture is the game's, so
+the stick takes one that lands in the border, and may then slide over the
+picture, as the game's finger may over the border.
 
 HOW LARGE. Its least sizes are a finger's, in millimetres of the glass; where
 the room beside or under the game gives each hand more than those take, every
@@ -245,7 +248,7 @@ class TouchPad:
         self._src = None            # the input source it presses through
         self._handed = False        # the kernel's front has its fingers (`arm_front`)
         self._owe = 0               # buttons lifted before a merge saw them down
-        self._key = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, False, False]   # the place `place` laid out for
+        self._key = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, False, False, False]   # the place `place` laid out for
         self.top = False            # the stick lies over the game under a thumb (`tops`)
         self.full = True            # the stick, A and B show (`buttons`), else pause alone
         self._placed = -9           # frames_drawn when last placed
@@ -436,14 +439,15 @@ class TouchPad:
         return not hint or "buttons" in hint
 
     def tops(self):
-        """Whether the game up takes its stick on top: Settings says so, and
-        its `input` hint lists buttons and no touch, so a press on the
-        picture is none of its own."""
-        if not self.ws.pad_top or not self.buttons():
-            return False
+        """Whether the game up has its stick on top (ON TOP)."""
+        return self.ws.pad_top and self.buttons()
+
+    def fingers(self):
+        """Whether a press on the picture is the game's: False for a cart
+        whose `input` hint names its inputs without "touch"."""
         cart = self.ws.cart
         hint = cart.get("input") if cart else None
-        return bool(hint) and "buttons" in hint and "touch" not in hint
+        return not hint or "touch" in hint
 
     def halves(self):
         """Whether the game up gives half its size up for the pad on a glass
@@ -482,11 +486,14 @@ class TouchPad:
         ed = self.ws.built("editor_app") if full and where == BESIDE else None
         self.way = ed.way() if ed is not None else None
         way = self.way is not None
-        top = (full and where == BESIDE and not way and aw > ah and gx > ax
-               and not self.ws.wm.halved and self.tops())
+        # the whole glass's play, not a window's: `over` draws on the glass
+        top = (full and where == BESIDE and not way and aw > ah and gx > ax and ay == 0
+               and aw == self.ws.sys_canvas.w and not self.ws.wm.halved and self.tops())
+        theirs = top and self.fingers()
         if (k[0] != where or k[1] != ax or k[2] != ay or k[3] != aw or k[4] != ah
                 or k[5] != gx or k[6] != gy or k[7] != gw or k[8] != gh or k[9] != bg
-                or k[10] != full or k[11] != listed or k[12] != way or k[13] != top):
+                or k[10] != full or k[11] != listed or k[12] != way or k[13] != top
+                or k[14] != theirs):
             k[0] = where
             k[1] = ax
             k[2] = ay
@@ -501,6 +508,7 @@ class TouchPad:
             k[11] = listed
             k[12] = way
             k[13] = self.top = top
+            k[14] = theirs
             self.full = full
             self.bg = bg
             self.let_go()
@@ -545,10 +553,12 @@ class TouchPad:
         a = self.a
         b = self.b
         p = self.pause
+        theirs = self._key[14]
         i = 0
         for v in (self.fits, self.full, self._gap, z[0], z[1], z[2], z[3], self.cx, self.cy,
                   self.ring, self.knob, a[0], a[1], a[2], b[0], b[1], b[2], p[0], p[1], p[2],
-                  self.pills, self._pill[0][3], self.top):
+                  self.pills, self._pill[0][3], self.top, gx if theirs else 0,
+                  gy if theirs else 0, gw if theirs else 0, gh if theirs else 0):
             g[i] = v
             i += 1
         for r in self._pill:
@@ -750,7 +760,7 @@ class TouchPad:
         # at the left's, not in the middle of the room between them
         pair = min(rw, bd * 9 // 4 + 2 * m) if under and not alone else rw
         cx = rx + rw - pair + pair // 2
-        if under or top:                # a thumb takes the stick in the glass's left half
+        if under or top:                # the ring's room is the glass's left half
             z[2] = max(lw, min(aw // 2, aw - pair))
         if alone:
             cy = ry + rh // 2
@@ -1148,12 +1158,16 @@ class TouchPad:
         cv.rect(x + s // 2 - bw - bw // 2, y + (s - bh) // 2, bw, bh, ink)
         cv.rect(x + s // 2 + bw // 2, y + (s - bh) // 2, bw, bh, ink)
 
+    def lies_over(self):
+        """Whether a frame ends with the stick on top of the game (`over`)."""
+        return self.top and self.shows() and self._thumbed()
+
     def over(self, cv):
         """The stick under a thumb, on top of the game just composited: the
         ring and the knob as outlines, light between two dark lines, so they
         show over any picture. The next composite, or the band's paint, takes
         them away."""
-        if not self.top or not self.shows() or not self._thumbed():
+        if not self.lies_over():
             return
         w = max(2, int(LINE_MM * self.per_mm() + 0.5))
         tpad_over(cv._buf, cv._stride, self.bx, self.by, self.kx, self.ky, w, cv._col(_LIGHT),

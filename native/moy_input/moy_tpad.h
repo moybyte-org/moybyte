@@ -70,7 +70,9 @@ enum {
 // alone), the gap; the stick's zone, centre, ring and knob radii; A's, B's
 // and pause's squares (x, y, side); the pills standing (bit i pill i), their
 // one height, whether the stick goes on top of the game (touch_pad.py's ON
-// TOP: a press on it is the console's), and each pill's x, y and width.
+// TOP: a press on it is the console's), the game's rect in the zone where a
+// press on the picture is the game's (empty where the stick takes it), and
+// each pill's x, y and width.
 enum {
     MOY_TPAD_G_FITS, MOY_TPAD_G_FULL, MOY_TPAD_G_GAP,
     MOY_TPAD_G_ZX, MOY_TPAD_G_ZY, MOY_TPAD_G_ZW, MOY_TPAD_G_ZH,
@@ -80,11 +82,13 @@ enum {
     MOY_TPAD_G_PX, MOY_TPAD_G_PY, MOY_TPAD_G_PS,
     MOY_TPAD_G_PILLS, MOY_TPAD_G_PILL_H,
     MOY_TPAD_G_TOP,                     // the stick lies over the game under a thumb
+    MOY_TPAD_G_GX, MOY_TPAD_G_GY, MOY_TPAD_G_GW, MOY_TPAD_G_GH,
     MOY_TPAD_G_PILL,                    // x, y, w a pill
     MOY_TPAD_GEO = MOY_TPAD_G_PILL + 3 * MOY_TPAD_PILLS
 };
 
-// THE RING. The stick's origin is where a finger lands in its zone, and
+// THE RING. The stick's origin is where a finger lands in its zone (off the
+// game's rect, over which a finger that landed there may slide), and
 // follows a finger that slides past the knob's travel, one travel behind it,
 // so turning back is felt at once. The ring is drawn around the origin while
 // a finger holds the stick, kept whole inside the zone, and rests at the
@@ -138,8 +142,8 @@ enum { MOY_TPAD_BACK = -1, MOY_TPAD_GAME = 0, MOY_TPAD_MINE = 1 };
 // 0, or -1 for a short buffer or no room for the faces.
 int moy_tpad_geo(const uint8_t *geo, size_t n);
 // The control a press at glass (x, y) lands on, MOY_TPAD_NONE for none: A,
-// B and pause with the gap around them, the stick's zone, then a standing
-// pill's rect.
+// B and pause with the gap around them, the stick's zone but the game's rect
+// in it, then a standing pill's rect.
 int moy_tpad_at(int32_t x, int32_t y);
 // A finger at glass (x, y) on the stick whose origin is (ox, oy), its own
 // place as it lands: MOY_TPAD_STICK_OUT int16 words into `out` (2-aligned).

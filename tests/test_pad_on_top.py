@@ -6,8 +6,9 @@ after it, and who gets it."""
 import pytest
 
 from runtime import host_app
+from runtime import moy_input as mi
 from runtime import touch_pad as T
-from ws_helpers import make_drv, open_cart
+from ws_helpers import build_desktop_ws, make_drv, open_cart
 
 DT = 1 / 30
 TOUCH = (("touch", "touch"), ("ble", "keys"))
@@ -87,22 +88,168 @@ def test_the_stick_is_full_size_over_the_game_and_leaves_no_trail(tmp_path, size
     assert _glass(ws) == rest and tp.still()
 
 
-def test_a_game_that_takes_touch_or_says_nothing_keeps_its_picture(tmp_path):
+FINGER = """
+log = []
+turns = []
+def _update(dt=None):
+    log.append(touch())
+    turns.append((btn("left"), btn("right"), btn("up"), btn("down")))
+def _draw():
+    cls(1)
+    rect(20, 20, 60, 60, 8)
+"""
+
+
+def _make_finger(tmp_path):
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    host_app.moy_carts.create("Finger", carts, src=FINGER, type="game")
+
+
+def _finger(tmp_path, size, diag, s16, hint):
+    """A game that logs its touch and its directions, the stick on top."""
+    _make_finger(tmp_path)
+    ws, drv = _up(tmp_path, size, diag, s16, title="Finger", hint=hint)
+    assert ws.run.player.cart_error is None
+    return ws, drv, ws.run.player.ns
+
+
+def _slide(drv, ns, path):
+    """A finger along `path` and up: what the game read of it meanwhile."""
+    del ns["log"][:], ns["turns"][:]
+    drv.touch(*path[0])
+    drv.frame(DT)
+    for x, y in path[1:]:
+        drv.touch_drag(x, y)
+        drv.frame(DT)
+    log, turns = list(ns["log"]), list(ns["turns"])
+    drv.touch_up()
+    for _ in range(4):
+        drv.frame(DT)
+    return log, turns
+
+
+@pytest.mark.parametrize("hint", [None, ("buttons", "touch")])
+@pytest.mark.parametrize("size, diag, s16", GLASS)
+def test_a_game_that_takes_touch_keeps_its_picture_and_has_the_whole_stick(tmp_path, size, diag,
+                                                                           s16, hint):
+    """A press belongs to where it lands, the picture's to the game and the
+    border's to the stick, to its lift, whichever way it slides."""
+    ws, drv, ns = _finger(tmp_path, size, diag, s16, hint)
+    tp = ws.tpad
+    ox, oy, s = ws.wm.viewport()
+    gw, gh = int(320 * s), int(240 * s)
+    assert tp.top and tp.shows() and 2 * tp.ring >= int(T.STICK_MM * tp.per_mm()) - 1
+    for y in range(oy, oy + gh, 5):
+        for x in (*range(ox, ox + gw, 5), ox + gw - 1):
+            assert tp._control_at(x, y) == T.G_NONE, "the picture is the game's"
+    for y in range(oy, oy + gh, 5):
+        assert tp._control_at(ox - 1, y) == T.G_STICK, "the border is the stick's up to the picture"
+    y = size[1] // 2
+    rest = _glass(ws)
+    # from the picture into the border and back
+    log, turns = _slide(drv, ns, [(ox + 30, y), (ox + 10, y), (ox - 20, y), (4, y), (ox + 40, y)])
+    assert log[0][2] and log[0][3] and log[0][0] == int(30 / s), "the press is the game's"
+    assert log[2][3] and log[-1][3] and log[-1][0] == int(40 / s), "and so is its slide back"
+    assert not any(any(t) for t in turns), "no direction pressed"
+    assert _glass(ws) == rest
+    # from the border over the picture
+    path = [(ox - 6, y)] + [(ox - 6 + i * tp.ring, y) for i in range(1, 5)] + 2 * [(ox - 20, y)]
+    log, turns = _slide(drv, ns, path)
+    assert not any(t[2] or t[3] for t in log), "the game never sees the stick's thumb"
+    assert turns[3] == (False, True, False, False) and turns[-1] == (True, False, False, False)
+    assert _glass(ws) == rest and tp.still(), "nothing left on the picture"
+
+
+def test_the_thumb_on_the_stick_and_a_finger_on_the_picture(tmp_path):
+    """Either first: the thumb over the picture walks, the finger is the game's."""
+    ws, drv, ns = _finger(tmp_path, *GLASS[0], None)
+    tp = ws.tpad
+    ox, oy, s = ws.wm.viewport()
+    gx, y = ox + int(200 * s), 300
+    other = ws.input.source("finger2")
+    for thumb_first in (True, False):
+        del ns["log"][:], ns["turns"][:]
+        cid = mi.contact_id()
+        a, b = ((ox - 6, y), (gx, y)) if thumb_first else ((gx, y), (ox - 6, y))
+        drv.touch(*a)
+        drv.frame(DT)
+        other.contacts([(*b, cid, mi.C_EDGE)])
+        drv.frame(DT)
+        if thumb_first:
+            drv.touch_drag(ox + tp.ring, y)
+        else:
+            other.contacts([(ox + tp.ring, y, cid, 0)])
+        for _ in range(3):
+            drv.frame(DT)
+        assert ws.input.held("right") and tp.bx > ox - 6, "the thumb walks over the picture"
+        assert tp.holds(cid) != thumb_first, "the finger on the picture is none of the pad's"
+        assert thumb_first or ns["log"][-1] == (200, 120, False, True)
+        other.contacts([])
+        drv.touch_up()
+        for _ in range(4):
+            drv.frame(DT)
+        assert not ws.input.held("right") and not tp.holding()
+
+
+def test_a_touch_game_has_no_stick_and_beside_is_the_band_s_size(tmp_path):
     ws, drv = _up(tmp_path, (480, 320), 3.5, False)
     tp = ws.tpad
     big = tp.ring
-    for hint in (None, ["buttons", "touch"], ["touch"]):
-        ws.cart["input"] = hint
-        for _ in range(3):
-            drv.frame(DT)
-        assert not tp.top, hint
-        ox = ws.wm.viewport()[0]
-        assert tp._control_at(ox + 40, 200) == T.G_NONE, "a press on the picture is the game's"
-    ws.cart["input"] = ["buttons"]
-    ws.toggles.set_pad_top(False)
+    assert tp._control_at(ws.wm.viewport()[0] + 40, 200) == T.G_STICK
+    ws.cart["input"] = ["touch"]
     for _ in range(3):
         drv.frame(DT)
-    assert not tp.top and tp.fits and tp.ring < big, "beside, as large as the band holds"
+    assert not tp.top and not tp.full
+    for hint in (["buttons"], None):
+        ws.cart["input"] = hint
+        ws.toggles.set_pad_top(False)
+        for _ in range(3):
+            drv.frame(DT)
+        assert not tp.top and tp.fits and tp.ring < big, "beside, as large as the band holds"
+
+
+@pytest.mark.parametrize("place", ["console", "full", "window"])
+def test_the_desk_console_s_stick_shows_wherever_the_game_is(tmp_path, place):
+    """Over the picture where the game has the whole glass, and in a window
+    beside it."""
+    _make_finger(tmp_path)
+    ws = build_desktop_ws(tmp_path, panel_diagonal_in=7.0, pad=True)
+    drv = make_drv(ws)
+    ws.use_inputs(list(TOUCH))
+    ws.input_used("touch")
+    ws.pointer.visible = False
+    ws.toggles.set_pad_top(True)
+    if place == "console":
+        ws.wm.enter_console()
+    else:
+        ws.home.open_desk()
+    drv.frame(DT)
+    open_cart(ws, "Finger")
+    ws.cart["input"] = ["buttons"]
+    drv.frame(DT)
+    if place != "console":
+        win = ws.wm.windows["desktop"]
+        if (win.saved is not None) != (place == "full"):
+            ws.wm.toggle_max(win)
+    for _ in range(70):
+        drv.frame(DT)
+    tp = ws.tpad
+    assert tp.shows() and tp.full and tp.top == (place != "window")
+    rest = _glass(ws)
+    r = tp.ring
+    x, y = (tp.cx, tp.cy) if place == "window" else (400, 300)
+    drv.touch(x, y)
+    drv.frame(DT)
+    drv.touch_drag(x + r, y)
+    for _ in range(3):
+        drv.frame(DT)
+        assert _off(ws, rest, _glass(ws), (tp.bx, tp.by - r, tp.bx + r, tp.by + r))
+    drv.touch_up()
+    for _ in range(4):
+        drv.frame(DT)
+    box = (tp.zone[0], tp.zone[1], tp.zone[0] + tp.zone[2], tp.zone[1] + tp.zone[3])
+    assert not _off(ws, rest, _glass(ws), box)
 
 
 def test_the_board_s_own_place_until_settings_says(tmp_path):
