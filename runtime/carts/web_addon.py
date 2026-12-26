@@ -235,6 +235,7 @@ class AddonStep:
         self.absent = absent
         self.reserve = reserve        # bytes the store keeps free beside the add-on
         self.keep = True              # False: no add-on wanted, every one taken off (`drop`)
+        self.asks = False             # ...but by its owner's word alone, never by a tidy
         self._queue = []
         self._addon = False
         self._stamp = False           # the official stamp, once read (False: unread)
@@ -346,6 +347,10 @@ class AddonStep:
         return ("The browser console needs %s and this console has %s free. "
                 "Free some space or insert a card." % (_ci.size_text(got[0]), free))
 
+    def copies(self):
+        """Whether the store holds an add-on, whichever image it fits."""
+        return bool(self._addons(self.inst.root()))
+
     def tidy(self):
         """The image has confirmed itself (call it no sooner): once a boot,
         where the add-on that fits it is installed (the page READY), every
@@ -356,9 +361,10 @@ class AddonStep:
         self._tidied = True
         want = _ci.page_want()
         self.point()
-        if self.keep and (not want or page_state() != STATE_READY):
+        own = self.keep or self.asks
+        if own and (not want or page_state() != STATE_READY):
             return False
-        keep = PREFIX + want[:12] + ".moy" if self.keep else None
+        keep = PREFIX + want[:12] + ".moy" if own else None
         root = self.inst.root()
         stale = [f for f in self._addons(root) if f != keep]
         if not stale:
@@ -384,7 +390,11 @@ class AddonStep:
         if self.phase is not None and self.phase != "clean":
             self.stop()
         self._tidied = False
-        return self.tidy()
+        asks, self.asks = self.asks, False
+        try:
+            return self.tidy()
+        finally:
+            self.asks = asks
 
     def _addons(self, root):
         """The add-on folders under `root`: from the shelf the boot scanned

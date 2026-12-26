@@ -111,7 +111,8 @@ class WebConsole:
 
     def page_note(self):
         """None while the page this console serves fits its firmware, else
-        one line for the screen: why not, or the room its add-on needs."""
+        one line for the screen: why not, the room its add-on needs, or that
+        an online console's page needs the internet the first time."""
         addon = getattr(self.ws, "addon", None)
         if addon is not None:
             addon.point()
@@ -122,6 +123,8 @@ class WebConsole:
         why = net.page_why()
         if why is None:
             return None
+        if net.page_online():
+            return "The first time, that browser needs the internet too"
         room = addon.short_text() if addon is not None else None
         if room is not None:
             return room

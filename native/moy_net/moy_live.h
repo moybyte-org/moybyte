@@ -3,7 +3,8 @@
 // its own, so neither the page's frame nor the board's waits on it. Its
 // channels are the radio link (a Zero relays its ESP-NOW radio to the
 // browser console it serves, which plays a match on it as a console does,
-// docs/netplay_v1.md section 5), the device channel (the board's device
+// docs/netplay_v1.md section 5; a board with a screen plays its own matches
+// on that radio and relays none, MOY_LIVE_RADIO), the device channel (the board's device
 // APIs a page's cart holds by handle, moy_live_dev.c, and its pins), the
 // web terminal, the requests (the webhost's routes, asked and answered on
 // the socket as over HTTP) and the apps' messages (a window on the page and
@@ -12,14 +13,23 @@
 // The webhost answers GET /live's upgrade (moy_webhost.c: sealed as /term
 // is where it names a session, else the page signs in on the socket first,
 // moy_live.c's THE SIGN-IN) and hands the socket here. A board builds the bridge where its
-// mpconfigboard.h says MOY_NET_LIVE (the Zeros); everywhere else /live is
-// absent (404) and a page has no live socket.
+// mpconfigboard.h says MOY_NET_LIVE; everywhere else /live is absent (404)
+// and a page has no live socket.
 
 #ifndef MOY_LIVE_H
 #define MOY_LIVE_H
 
 #include <stddef.h>
 #include <stdint.h>
+
+// Whether the board's radio is its page's to use (the link channel).
+#ifndef MOY_LIVE_RADIO
+#if defined(MOY_ON_BOARD) && __has_include("moy_scr.h")
+#define MOY_LIVE_RADIO 0
+#else
+#define MOY_LIVE_RADIO 1
+#endif
+#endif
 
 struct moy_wa_seal;
 

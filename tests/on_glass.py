@@ -384,6 +384,23 @@ def left_over(found, now):
     return [x for x in now or () if x not in (found or ()) and x not in ("launcher", "desk")]
 
 
+# The board's last crash (moy_crash.last(): kept in NVS over restarts and
+# flashes), as what tells one from another.
+CRASH = ("(lambda r: r and [r.get(k) for k in ('build', 'boot', 'uptime_ms', 'what', "
+         "'task', 'reset', 'pid')])(__import__('moy_crash').last())")
+
+
+def crash_left(found, now):
+    """What to say of `now`, a CRASH read after a check, beside `found`, the
+    one before it: None where it is the same one, or a run's own end
+    (it has a pid) and not the console's."""
+    if not now or now == found or now[6] is not None:
+        return None
+    build, boot, up, what, task = now[:5]
+    return ("the console crashed: %s in %s, %.1f s after boot %s of build %08x; "
+            "tools/coredump.py show BOARD reads its dump" % (what, task, up / 1000, boot, build))
+
+
 def _home_desk(board):
     """Home, and on a windowed tier the desk again: there home is the
     fullscreen Library, and the next test expects the desk it booted to."""
@@ -714,7 +731,7 @@ def web_console_add_on_fits_the_image(board):
     """The browser console this board serves is the add-on cart that fits its
     image (native/moy_net/moy_page.h), and the webhost's state agrees with
     the store: READY with the fitting folder, ABSENT with none, STALE with
-    only others.
+    only others; an online console's page is then its loader.
 
     EVERY board asks, because the failures are silent: an image built without
     `firmware/web_runner/dist` names no page and boots and runs (two shipped
@@ -739,11 +756,13 @@ def web_console_add_on_fits_the_image(board):
     state = board.pyval("__import__('moy_net').page_state()")
     note = board.pyval("__import__('moy_webhost').WebHost(%r).source_note()" % root)
     fits = "web_console_%s.moy" % want[:12]
+    online = board.pyval("__import__('moy_net').page_online()")
     if not folders:
-        assert state == 1 and "Get Carts" in note, (state, note)
+        assert state == 1 and ("loader" if online else "Get Carts") in note, (state, note)
         return
     if fits not in folders:
-        assert state == 2 and "page updated" in note, (state, folders, note)
+        assert state == 2 and ("loader" if online else "page updated") in note, (
+            state, folders, note)
         return
     assert state == 3, (state, folders)
     head = board.pyval(

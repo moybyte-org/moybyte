@@ -252,6 +252,12 @@ imports -- device text rasterizes from the same bytes the host draws from."""
 
 # ---------------------------------------------------------------------------
 
+[web]
+# The browser console's pack comes to the browser from a mirror by digest
+# (docs/web_console_online_2026-11.md); Works offline keeps a copy in the
+# store (runtime/carts/console_copy.py).
+console = "online"
+
 [flash]
 # Read by tools/board_flash.py (#202 Phase A). S3 bootloader offset 0x0, and
 # the S3 partition layout's otadata at 0x1D000 (both S3 boards share it; only
@@ -706,9 +712,10 @@ boot verdict and the rollback confirm the frame loop drives."""
 
 
 [[modules.device.group]]
-files = ["moy_webhost.py", "console_webhost.py"]
+files = ["moy_webhost.py", "console_webhost.py", "page_wifi.py"]
 why = """
 STAGE 6. The web console's Settings contract over the kernel's webhost
 (native/moy_net/moy_webhost.c: the listener, the baked bundle, the store's
 pulls and the sync apply, polled with no Python), and the routes the console
-answers (console_webhost.py): PLAY ON DEVICE and the firmware hand-off."""
+answers (console_webhost.py): PLAY ON DEVICE, the firmware hand-off and the
+Wi-Fi the console is on (page_wifi.py)."""

@@ -496,44 +496,12 @@ void moy_plog_stats(moy_plog_stats_t *out, int reset) {
 #if __has_include("esp_partition.h")
 #include "esp_partition.h"
 
-#if __has_include("moy_flush.h")
-#include "moy_flush.h"
-#else
-bool moy_flush_kdrain(void);
-#endif
-#pragma weak moy_flush_kdrain
-
-// A program or an erase turns the cache off on both cores: the panel feeder
-// is waited out first, as moy_kvfs.c's writes do (THE FEEDER PAUSES FOR A
-// WRITE).
-static void quiet(void) {
-    if (moy_flush_kdrain != NULL) {
-        moy_flush_kdrain();
-    }
-}
-
-// Nor from a PSRAM stack, which the flash driver aborts on (moy_kvfs.c, A
-// WRITE NEEDS AN INTERNAL STACK).
-#pragma weak moy_kvfs_writes_here
-
-static int barred(void) {
-    return moy_kvfs_writes_here != NULL && !moy_kvfs_writes_here();
-}
-
 static int b_prog(void *ctx, uint32_t off, const void *buf, uint32_t n) {
-    if (barred()) {
-        return MOY_EIO;
-    }
-    quiet();
-    return esp_partition_write(ctx, off, buf, n) == ESP_OK ? 0 : MOY_EIO;
+    return moy_kvfs_raw(ctx, off, buf, n) == 0 ? 0 : MOY_EIO;
 }
 
 static int b_erase(void *ctx, uint32_t off) {
-    if (barred()) {
-        return MOY_EIO;
-    }
-    quiet();
-    return esp_partition_erase_range(ctx, off, MOY_PLOG_SECTOR) == ESP_OK ? 0 : MOY_EIO;
+    return moy_kvfs_raw(ctx, off, NULL, MOY_PLOG_SECTOR) == 0 ? 0 : MOY_EIO;
 }
 
 void moy_plog_board(const void *owner) {

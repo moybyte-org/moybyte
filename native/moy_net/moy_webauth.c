@@ -131,7 +131,7 @@ typedef struct {
 } chal_t;
 
 typedef struct {
-    uint8_t used;
+    uint8_t used, lived;                // lived: its page had the live socket
     uint8_t sid[MOY_SEAL_SID], kid[MOY_SEAL_KID];
     moy_seal_keys_t k;
     uint64_t top, win;
@@ -177,11 +177,8 @@ typedef struct {
     uint64_t all_last, all_until;
     job_t job;
     uintptr_t worker;
-    uint8_t owed;                       // OWE_*: files the next flush writes
     char text[FILE_MAX];                // the keys file, read or being written
 } wa_t;
-
-enum { OWE_KEYS = 1, OWE_CLAIM = 2 };
 
 static int s_cable;                     // moy_wa_cable: this board pairs over the cable
 
@@ -295,21 +292,7 @@ static int write_text(const char *leaf, size_t n) {
     return rc;
 }
 
-// Whether this task may write the kept files; one that may not notes what is
-// owed (moy_webauth.h, THE KEPT FILES).
-static int may_write(int owe) {
-    if (moy_vol_writes_here(A->dir)) {
-        A->owed &= (uint8_t)~owe;
-        return 1;
-    }
-    A->owed |= (uint8_t)owe;
-    return 0;
-}
-
 static void save(void) {
-    if (!may_write(OWE_KEYS)) {
-        return;
-    }
     char id[2 * MOY_SEAL_RAND + 1];
     moy_hex_encode(A->id, MOY_SEAL_RAND, id);
     size_t n = (size_t)snprintf(A->text, FILE_MAX, "moy-webkeys 1 %s\n", id);
@@ -505,19 +488,10 @@ static int has_password(void) {
     return has;
 }
 
-// The claim's file as the claim is: written, or removed.
-static void claim_save(void) {
+static void claim_drop(void) {
     char path[MOY_WEB_PATH_MAX + 16];
-    if (!may_write(OWE_CLAIM)) {
-        return;
-    }
-    if (A->claim_on) {
-        moy_hex_encode(A->claim, MOY_SEAL_RAND, A->text);
-        A->text[2 * MOY_SEAL_RAND] = '\n';
-        write_text(CLAIM_FILE, 2 * MOY_SEAL_RAND + 1);
-        moy_seal_wipe(A->text, sizeof A->text);
-        return;
-    }
+    moy_seal_wipe(A->claim, sizeof A->claim);
+    A->claim_on = 0;
     path_of(path, sizeof path, CLAIM_FILE);
     moy_vol_t v;
     const char *rest;
@@ -528,28 +502,13 @@ static void claim_save(void) {
     moy_vol_gate_leave(g);
 }
 
-static void claim_drop(void) {
-    moy_seal_wipe(A->claim, sizeof A->claim);
-    A->claim_on = 0;
-    claim_save();
-}
-
 static void claim_mint(void) {
     moy_seal_random(A->claim, MOY_SEAL_RAND);
     A->claim_on = 1;
-    claim_save();
-}
-
-static void wa_flush(void) {
-    if (A == NULL || !A->on || !A->owed || !moy_vol_writes_here(A->dir)) {
-        return;
-    }
-    if (A->owed & OWE_KEYS) {
-        save();
-    }
-    if (A->owed & OWE_CLAIM) {
-        claim_save();
-    }
+    moy_hex_encode(A->claim, MOY_SEAL_RAND, A->text);
+    A->text[2 * MOY_SEAL_RAND] = '\n';
+    write_text(CLAIM_FILE, 2 * MOY_SEAL_RAND + 1);
+    moy_seal_wipe(A->text, sizeof A->text);
 }
 
 // A board with no password takes back the claim it kept; one with a password
@@ -804,13 +763,41 @@ static int wa_drop(const char *kid) {
     return gone;
 }
 
-static int wa_take(int w, const moy_wa_seal_t *s) {
-    if (A == NULL || !A->on || w < 0 || w >= MOY_WA_STREAMS || s == NULL || !s->on
-        || !A->st[w].on) {
+// The session `sid` names, NULL where it is none now.
+static sess_t *session_of(const uint8_t *sid) {
+    for (int i = 0; i < MOY_WA_SESSIONS; i++) {
+        sess_t *s = &A->ss[i];
+        if (s->used && fresh(s->at, MOY_WA_SESSION_MS)
+            && memcmp(s->sid, sid, MOY_SEAL_SID) == 0) {
+            return s;
+        }
+    }
+    return NULL;
+}
+
+// st[w].sid stays the last one to take the stream once its socket is down
+// (stream_cut alone wipes it), so a page coming back finds who took it since.
+static int wa_take(int w, const moy_wa_seal_t *s, const uint8_t *had) {
+    if (A == NULL || !A->on || w < 0 || w >= MOY_WA_STREAMS || s == NULL || !s->on) {
         return 0;
     }
-    int taken = memcmp(A->st[w].sid, s->sid, MOY_SEAL_SID) != 0;
-    stream_cut(w, taken);
+    int other = memcmp(A->st[w].sid, s->sid, MOY_SEAL_SID) != 0, taken = 0;
+    if (w == MOY_WA_LIVE && other) {
+        const sess_t *own = session_of(s->sid);
+        if (had == NULL && own != NULL && own->lived) {
+            had = s->sid;
+        }
+        if (had != NULL && memcmp(A->st[w].sid, had, MOY_SEAL_SID) != 0
+            && session_of(A->st[w].sid) != NULL) {
+            return -1;
+        }
+    }
+    if (A->st[w].on) {
+        taken = other;
+        stream_cut(w, taken);
+    }
+    memcpy(A->st[w].kid, s->kid, MOY_SEAL_KID);
+    memcpy(A->st[w].sid, s->sid, MOY_SEAL_SID);
     return taken;
 }
 
@@ -827,6 +814,10 @@ static void wa_stream(int w, const moy_wa_seal_t *s) {
     if (A->st[w].on) {
         memcpy(A->st[w].kid, s->kid, MOY_SEAL_KID);
         memcpy(A->st[w].sid, s->sid, MOY_SEAL_SID);
+        sess_t *own = w == MOY_WA_LIVE ? session_of(s->sid) : NULL;
+        if (own != NULL) {
+            own->lived = 1;
+        }
     }
 }
 
@@ -1200,9 +1191,6 @@ static int token_live(void) {
 // credential to the backoff), 400 "record" for a record that does not parse,
 // which spends nothing.
 static int claim(uint32_t peer, const char *o, const char *oe, char *doc, size_t cap) {
-    if (!moy_vol_writes_here(A->dir)) {
-        return MOY_WA_ELSEWHERE;
-    }
     uint32_t ms = wait_of(peer, 1);
     if (ms) {
         snprintf(doc, cap, "{\"error\":\"wait\",\"ms\":%u}", (unsigned)ms);
@@ -1536,23 +1524,6 @@ int moy_wa_auth(uint32_t peer, const char *body, size_t n, char *doc, size_t cap
     return r;
 }
 
-const char *moy_wa_dir(void) {
-    return A != NULL && A->on ? A->dir : "";
-}
-
-int moy_wa_owes(void) {
-    moy_mutex_lock(&s_mu);
-    int r = A != NULL && A->on && A->owed != 0;
-    moy_mutex_unlock(&s_mu);
-    return r;
-}
-
-void moy_wa_flush(void) {
-    moy_mutex_lock(&s_mu);
-    wa_flush();
-    moy_mutex_unlock(&s_mu);
-}
-
 int moy_wa_later(char *doc, size_t cap) {
     moy_mutex_lock(&s_mu);
     int r = wa_later(doc, cap);
@@ -1652,9 +1623,9 @@ void moy_wa_stream(int w, const moy_wa_seal_t *s) {
     moy_mutex_unlock(&s_mu);
 }
 
-int moy_wa_take(int w, const moy_wa_seal_t *s) {
+int moy_wa_take(int w, const moy_wa_seal_t *s, const uint8_t *had) {
     moy_mutex_lock(&s_mu);
-    int r = wa_take(w, s);
+    int r = wa_take(w, s, had);
     moy_mutex_unlock(&s_mu);
     return r;
 }

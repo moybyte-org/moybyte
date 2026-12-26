@@ -43,6 +43,8 @@ Autosave (#108): a drawing persists on an idle debounce, a kid never saves;
 the first save of a new drawing says its name in a toast.
 """
 
+import moybyte as _moybyte
+import open_guard
 import ui_font as _ui_font
 import uitree as ui
 import uitree_app
@@ -596,6 +598,24 @@ class _Damage:
         self._role.again()
 
 
+# The wake at the end of the pause before a save, and the Paint it is for.
+_PAUSE = [None, None]
+
+
+def _pause(app, secs=0):
+    w, _PAUSE[0], _PAUSE[1] = _PAUSE[0], None, app
+    if w is not None:
+        _moybyte.cancel(w)
+    if app is not None:
+        _PAUSE[0] = _moybyte.after(int(secs * 1000), _paused)
+
+
+def _paused():
+    app, _PAUSE[0] = _PAUSE[1], None
+    if app is not None:
+        app.paused()
+
+
 # The most physical buffers a canvas rotates through (the scroll's paint ring
 # says the same of its own): a stroke frame needs that many paints of the
 # same page behind it, and the ring keeps one more, the frame in hand.
@@ -674,6 +694,7 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
         self._drawing_key = False     # `a` held, drawing at the cursor
         self._rng = 0x5EED123
         self._unsaved = False
+        self._changed_at = 0
         self._idle = 0.0
         self._first_save = False      # the drawing has never been written
         self._opened = None           # the doc pointer the open drawing was opened at
@@ -853,6 +874,8 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
         if self._doc is None:
             return
         self._save()
+        _pause(None)
+        self._art.let_go()
         self._return_bakes()
 
     commit = close
@@ -912,6 +935,24 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
     def _mark_changed(self):
         self._unsaved = True
         self._idle = 0.0
+        self._changed_at = _ticks_ms()
+        if _PAUSE[0] is None:
+            _pause(self, self.AUTOSAVE_S)
+
+    def paused(self):
+        """The pause's end where nothing moved, so no frame counted it: a
+        still page draws none, and its drawing is saved here."""
+        if not self._unsaved or self._doc is None:
+            return
+        left = self.AUTOSAVE_S - _ticks_diff(_ticks_ms(), self._changed_at) / 1000
+        if left > 0:
+            _pause(self, left)
+        elif self.page is not None or self._doc.action_live:
+            _pause(self, self.AUTOSAVE_S)
+        elif self._save():
+            self._damage.all()               # the foot says so
+        else:
+            _pause(self, self.RETRY_S)
 
     def _save(self):
         art = self._art
@@ -924,8 +965,10 @@ class PaintAppLayer(PaintDraw, uitree_app.app_layer("artwork", "Paint", build)):
         d = self.doc
         if art.save(d.pix, d.W, d.H):
             self._opened = self._pointer()
+            open_guard.wrote()
             if self._first_save:
-                self._say("Saved " + shown(art.doc_name()))
+                word = "Saving " if open_guard.owes() else "Saved "
+                self._say(word + shown(art.doc_name()))
             self._first_save = False
             self._unsaved = False
             self._idle = 0.0

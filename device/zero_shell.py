@@ -24,7 +24,7 @@ console's Python gives them:
     (`wifi_hold` None): the station and the mDNS name are the board's, up
     while it serves its webhost.
   * WIFI: the door answers `wifi` too, over the page's Wi-Fi panel's backend
-    (zero_wifi.ZeroWifi, the webhost's `wifi`), one store of saved networks:
+    (page_wifi.PageWifi, the webhost's `wifi`), one store of saved networks:
     `wifi [status]`, `scan` (asked, then stepped while the webhost's poll runs
     it) and `list`; `join` moves the board as the panel's does, its way back
     included, and asks first (-y says yes), since the session reaches the
@@ -330,8 +330,8 @@ class Door:
                 self.out("%-6s  %s\n" % ("in use" if ssid == on else "", ssid))
             return 0
         if verb == "scan":
-            # bounded by ZeroWifi's own SCAN_MS: the webhost's poll steps a
-            # busy ZeroWifi every turn (moy_webhost.WebHost.poll), and a scan
+            # bounded by PageWifi's own SCAN_MS: the webhost's poll steps a
+            # busy PageWifi every turn (moy_webhost.WebHost.poll), and a scan
             # that has not ended by then ends with what it found
             sid = w.scan_id
             w.request({"action": "scan"})

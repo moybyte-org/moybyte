@@ -52,7 +52,7 @@ refuse for ES modules) and .wasm as application/wasm (streaming compile).
                                             # board's poll steps it.
     python serve.py ... --carts D --wifi W  # ...and a Zero's /wifi on top: the
                                             # board's own backend
-                                            # (zero_wifi.ZeroWifi) over a fake
+                                            # (page_wifi.PageWifi) over a fake
                                             # radio whose networks W names
                                             # ({"on": SSID, "nets": [{"ssid",
                                             # "password", "rssi"}], "join_ms",
@@ -626,11 +626,11 @@ else:
         """`--wifi`: the board's own /wifi backend over a TwinRadio,
         stepped in the background as a board's poll steps it; and the
         network the page reached the twin over."""
-        import zero_wifi
+        import page_wifi
         with open(path) as f:
             doc = json.load(f)
         radio = TwinRadio(doc)
-        backend = zero_wifi.ZeroWifi(
+        backend = page_wifi.PageWifi(
             os.path.join(os.path.dirname(carts), "wifi.json"), "moybyte-twin",
             radio=radio, join_ms=int(doc.get("join_ms", 3000)),
             back_ms=int(doc.get("back_ms", 3000)))

@@ -41,12 +41,15 @@
 // the last frame down in the clear; up, the page checks the board's proof
 // and says
 //
-//   'c' 'S'                   the last frame in the clear
+//   'c' 'S' [sid]             the last frame in the clear; `sid` (8 bytes)
+//                             the session its page had the socket under, where
+//                             the page signed in by itself
 //
 // and from the next frame each way both are sealed under that session with
 // seq 0, which no sealed request takes, i from 0. The socket is then this
 // bridge's, the radio's state its first frame down, and another session's
-// page's socket is taken (moy_wa_take).
+// page's socket is taken (moy_wa_take, which says when it is not: the
+// socket is closed 4001 "taken").
 //
 // THE RADIO LINK. The board runs no game. The page runs the cart and the
 // match (native/moy_play/moy_match.c over the page's own link,
@@ -329,7 +332,7 @@ static live_t *const L = &S;
 
 int moy_web_live_link(uint8_t mac[6]) {
     moy_link_mac(mac);
-    return 1;
+    return MOY_LIVE_RADIO;
 }
 
 // Whether the socket's send buffer has room for a whole frame, waiting for
@@ -424,6 +427,9 @@ static int state(int ws, int err) {
 }
 
 static int radio_up(void) {
+    if (!MOY_LIVE_RADIO) {
+        return ENODEV;                  // this board's own matches have it
+    }
     if (L->radio) {
         return 0;
     }

@@ -6,9 +6,11 @@ ON AND OFF), each kept across a reboot."""
 
 import os
 import shutil
+import sys
 
 import pytest
 
+from runtime import app_perms
 from runtime import host_app
 from runtime import ssh_service
 from runtime import scheduler as S
@@ -111,6 +113,50 @@ def test_an_app_service_turned_on_starts_and_starts_at_boot(ws, mesh, monkeypatc
     assert S.wants_autostart(ws, mesh)            # its manifest asks no autostart: the choice does
 
 
+def test_a_row_says_its_service_runs_and_what_it_holds(ws, mesh, monkeypatch):
+    p = S.Proc(41, S.SERVICE, "moymesh", None)
+    assert rows(ws)["app:moymesh"]["ram"] == ""
+    was = CS.live(ws)
+    monkeypatch.setitem(S.SCHED.procs, 41, p)
+    assert rows(ws)["app:moymesh"]["ram"] == CS.RUNNING and CS.live(ws) != was
+    p.mem, p.held = 20 * 1024, 36 * 1024 + 1
+    r = rows(ws)["app:moymesh"]
+    assert r["ram"] == "Running, with 37 KB of memory" and r["on"] and not r["fixed"]
+    p.state = S.STOPPING
+    assert rows(ws)["app:moymesh"]["ram"] == "" and CS.live(ws) == was
+
+
+def test_a_console_s_page_lists_its_service_with_no_switch(ws, mesh):
+    """A console with a screen names no budget: its own Settings has the
+    switch of a service that runs there."""
+    try:
+        S.on_board(("moymesh",))
+        r = rows(ws)["app:moymesh"]
+        assert r["fixed"] and r["on"] and r["line"] == CS.CONSOLE_LINE
+    finally:
+        S.on_board(())
+
+
+def test_a_page_is_told_which_services_run_on_this_console(ws, mesh, monkeypatch):
+    """Its windows reach them over the live socket, and it starts none of
+    its own; an ended one is no longer the console's."""
+    from runtime import net_binding
+    said = []
+    monkeypatch.setattr(net_binding, "live_serve", lambda app, on: said.append((app, on)),
+                        raising=False)
+    monkeypatch.setitem(sys.modules, "moy_net", net_binding)
+    cart = {"id": "io.example.t", "title": "T", "type": "service", "runtime": "python",
+            "src": "import moybyte\nmoybyte.every(1000, lambda: None)\n", "permissions": [],
+            "required": [], "path": "/carts/t.moy"}
+    S.attach(ws)
+    pid = S.SCHED.start(cart, None, app_perms.services(ws), None, ws, cart)
+    app = S.SCHED.app_id(pid, cart)
+    assert pid and said == [(app, True)]
+    S.SCHED.stop(pid)
+    S.SCHED.tick()
+    assert said == [(app, True), (app, False)]
+
+
 def test_an_app_service_turned_off_is_refused_its_app_s_start(ws, mesh, monkeypatch):
     CS.turn(ws, "app:moymesh", False)
     assert S.SCHED.choice("moymesh") is False and not rows(ws)["app:moymesh"]["on"]
@@ -179,7 +225,7 @@ def test_a_zeros_page_shows_the_ram_each_takes_and_what_it_refused(ws, mesh, zer
     r = rows(ws)
     assert r["app:moymesh"]["need"] == "Can't start Moy Mesh: not enough memory."
     assert r["app:moymesh"]["ram"] == "" and r["app:moymesh"]["line"] == CS.BOARD_LINE % "Moy Mesh"
-    assert r[CS.SSH]["ram"] == "Uses 29 KB of memory." and r[CS.SSH]["need"] == ""
+    assert r[CS.SSH]["ram"] == "Running, with 29 KB of memory" and r[CS.SSH]["need"] == ""
     assert r[CS.SSH]["on"] and r[CS.SSH]["line"] == CS.BOARD_SSH_LINE
     assert CS.free_line() == "The board has 21 KB of memory free."
     assert S.board_reason({"id": "moymesh", "title": "Moy Mesh"}) == \
@@ -199,7 +245,7 @@ def test_a_zeros_page_shows_the_ram_each_takes_and_what_it_refused(ws, mesh, zer
     S.on_board(("moymesh",), budget=(40, 16), report={"free": 40, "ram": {"ssh": 0, "moymesh": 37},
                                                      "no": []})
     r = rows(ws)
-    assert r["app:moymesh"]["ram"] == "Uses 37 KB of memory." and r["app:moymesh"]["need"] == ""
+    assert r["app:moymesh"]["ram"] == "Running, with 37 KB of memory" and r["app:moymesh"]["need"] == ""
     S.tell_refused(ws)
     assert S.TOLD == set(), "a refusal that passed may be told again"
     S.on_board(())

@@ -7,7 +7,7 @@
 #   ZeroUpdate                  the OTA flow, one slice per poll; make_updater builds it
 #   make_addon                  the release's add-on (and the XIAO's official carts) brought to the store; tend_addon runs it, way_back undoes a removal
 #   make_official               /official: the page's Get Carts, this board installing from its shelves
-#   make_wifi                   /wifi: the page's Wi-Fi panel, this board's networks (zero_wifi)
+#   make_wifi                   /wifi: the page's Wi-Fi panel, this board's networks (page_wifi)
 #   host_class                  the store host: the boards' WebHost
 #   ImprovBoard                 what Improv over the cable asks of this board; make_improv
 #   start                       bring the store host up, everything it keeps made in one order (THE HEAP'S SHAPE)
@@ -69,7 +69,7 @@ page's theme, Settings and badges, kept in this store's `system/settings`
 as a console keeps them and applied to nothing here, so the next page comes
 back on them.
 
-`GET/POST /wifi` is the sixth (make_wifi, zero_wifi.ZeroWifi): the browser
+`GET/POST /wifi` is the sixth (make_wifi, page_wifi.PageWifi): the browser
 console's Wi-Fi panel is this board's, its saved networks listed by name and
 a move to another network made with a way back to this one.
 
@@ -1158,7 +1158,7 @@ class ImprovBoard:
 
 
 def make_wifi(name):
-    """The backend of the webhost's `/wifi` (zero_wifi.ZeroWifi), or None
+    """The backend of the webhost's `/wifi` (page_wifi.PageWifi), or None
     where it cannot be built: the store serves regardless."""
     def stranded():
         # Neither the new network nor the old answered: every saved one, and
@@ -1167,8 +1167,8 @@ def make_wifi(name):
             import machine
             machine.reset()
     try:
-        from zero_wifi import ZeroWifi
-        return ZeroWifi(WIFI_STORE, name, stranded=stranded)
+        from page_wifi import PageWifi
+        return PageWifi(WIFI_STORE, name, stranded=stranded)
     except Exception as exc:             # noqa: BLE001 -- the store serves regardless
         print("ZERO wifi panel: unavailable:", exc)
         return None
@@ -1401,7 +1401,7 @@ def way_back(addon):
 #      free run in two. With the step, nothing that lasts is ever made more
 #      than GC_STEP above what is live.
 #   3. A REQUEST LEAVES WHAT IT FOUND. What a session caches is bounded and
-#      given back when the session's asks stop (zero_wifi's networks, the
+#      given back when the session's asks stop (page_wifi's networks, the
 #      system receiver's parts, an install's buffers and listing).
 #   4. A SMALL BLOCK MADE LATE HAS A LANDING. The C side's heap keeps the
 #      same rule 1, but one maker it cannot hold to it is the WiFi driver,
@@ -1410,7 +1410,7 @@ def way_back(addon):
 #      the internal heap's free run (moy_kernel.landing, moy_kmem.h's THE
 #      LANDING), where such a block lands instead of splitting the run.
 LASTING = ("cart_index", "cart_unpack", "moy_seed", "moy_store_base",
-           "web_addon", "moy_sync", "moy_webhost", "moy_ota", "ticks", "zero_wifi",
+           "web_addon", "moy_sync", "moy_webhost", "moy_ota", "ticks", "page_wifi",
            "ssh_service", "zero_shell", "cart_net", "zero_improv", "zero_setup", "moy_docs",
            "zero_svc", "app_keys", "zero_offline", "zero_button")
 # The apps' services' modules: in LASTING, but imported by make_services, at

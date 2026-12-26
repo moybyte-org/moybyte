@@ -8,7 +8,8 @@ wrong password first, which says so) and its live socket opens: the first
 page's closes 4001 "taken" (moy_webauth.c's moy_wa_take) and it shows the
 card that says another browser signed in, with one button. Taking it back
 is that click, and the second page is told in turn; neither page ever takes
-the board back by itself.
+the board back by itself, nor does one whose connection was down while the
+other signed in: coming back, it is told the same.
 
     MOYBYTE_WEB_E2E=1 .venv/bin/python -m pytest tests/test_web_takeover_e2e.py
 """
@@ -17,6 +18,7 @@ import os
 import shutil
 import sys
 import threading
+import time
 
 import pytest
 
@@ -118,6 +120,64 @@ def test_the_newer_page_takes_the_board_and_the_first_takes_it_back_by_a_click(
     finally:
         t.join(timeout=5)
         server.terminate()
+        host.end()
+        air.close()
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def test_a_page_whose_connection_was_down_takes_the_board_from_nobody(
+        live_exe, tmp_path, monkeypatch):
+    """The first page reaches the board through a server of its own, stopped
+    once it holds the board and started again once a second page does: its
+    page comes back by itself, is told another browser signed in, and the
+    second page's socket never drops."""
+    import test_live_link as L
+    import test_web_term_e2e as W
+    air = L.Air()
+    monkeypatch.setenv("MOY_AIR", str(air.port))
+    monkeypatch.setenv("MOY_AIR_MAC", "020000000001")
+    root = W.tempfile.mkdtemp(prefix="moyt")
+    host = W._board(live_exe, W.pathlib.Path(root), password=PASSWORD)
+    server, base = W._serve(tmp_path, host.port)
+    other, base_b = W._serve(tmp_path, host.port)
+    query = "?dev=1&desktop=1"
+    got, servers = {}, [server, other]
+    sign_in = [W._asks("p => p.shown === 'flex'"), W._password(PASSWORD),
+               {"waitFor": HELD % 1, "timeout": 30000}]
+
+    def first():
+        got["a"] = web_e2e.run(
+            tmp_path, "first", query,
+            sign_in + [_card("A_LIVE"), _taken(200000), _card("A_TAKEN"), {"wait": 3000},
+                       _card("A_STILL")], base, tmp_path / "pa", boot_ms=30000)
+
+    def back():
+        host.wait_line("LIVE sessions=2 ", timeout=200)
+        servers.append(W._serve(tmp_path, host.port, port=int(base.rsplit(":", 1)[1]))[0])
+
+    threads = [threading.Thread(target=f) for f in (first, back)]
+    threads[0].start()
+    try:
+        host.wait_line("LIVE sessions=1 ", timeout=300)
+        time.sleep(2.0)
+        server.terminate()
+        server.wait()
+        threads[1].start()
+        out, js = web_e2e.run(tmp_path, "second", query,
+                              sign_in + [_card("B_LIVE"), {"wait": 45000}, _card("B_LAST")],
+                              base_b, tmp_path / "pb", boot_ms=30000)
+        for t in threads:
+            t.join(timeout=300)
+        out_a, js_a = got["a"]
+        why = "\n" + "\n".join(map(str, js_a + js)) + W._sides(host, tmp_path, out + out_a)
+        taken, still = W._tagged(js_a, "A_TAKEN"), W._tagged(js_a, "A_STILL")
+        assert taken["said"].startswith("Another browser signed in to this console"), why
+        assert taken["button"] == "take it back" and still["opens"] == taken["opens"], why
+        last = W._tagged(js, "B_LAST")
+        assert last["shown"] == "none" and last["drops"] == 0, "the second page kept it" + why
+    finally:
+        for p in servers:
+            p.terminate()
         host.end()
         air.close()
         shutil.rmtree(root, ignore_errors=True)

@@ -2,9 +2,10 @@
 hosts over the content it dims: a dialog titled with the question, its
 buttons the answers.
 
-- A verb's question (`verb` delete, close, stop_play, receive or format):
+- A verb's question (`verb` delete, close, stop_play, receive, format or
+  remove):
   its line under the title, wrapped, the card growing to fit; Cancel (No for
-  a receive, Not now for a format) and the verb, in the danger look where it
+  a receive, Not now for a format or a remove) and the verb, in the danger look where it
   loses something.
 - The first run of a cart that arrived as files (`open`): the install
   prompt's lines (`app_perms.rows`), No and Open.
@@ -25,7 +26,7 @@ import uitree as ui
 import uitree_app
 
 VERBS = ("delete", "close", "stop_play", "receive", "open", "choose", "tell", "switch",
-         "switch_save", "format", "make_own")
+         "switch_save", "format", "make_own", "remove")
 
 s = ui.state(
     title="",
@@ -74,13 +75,15 @@ ui.action("switch", "Move", _yes)
 ui.action("save", "Save", _save)
 ui.action("format", "Format", _yes)
 ui.action("make_own", "Make my own", _yes)
+ui.action("remove", "Remove", _yes)
 ui.action("not_now", "Not now", _cancel)
 ui.action("pick", "Choose", _pick, takes="row")
 
 # A verb's question: its buttons, Cancel or No first, and whether the verb
 # loses something (the danger look).
 _ASKS = (("delete", "cancel", True), ("close", "cancel", True), ("stop_play", "cancel", True),
-         ("receive", "no", False), ("format", "not_now", True), ("make_own", "not_now", False))
+         ("receive", "no", False), ("format", "not_now", True), ("make_own", "not_now", False),
+         ("remove", "not_now", True))
 
 
 def page():

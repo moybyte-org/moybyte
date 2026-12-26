@@ -131,7 +131,6 @@ import os
 import queue
 import re
 import shutil
-import socket
 import statistics
 import subprocess
 import sys
@@ -149,7 +148,9 @@ import pytest
 import glass
 import glass_leftovers
 from glass import needs, check
+import board_page
 import web_e2e
+from board_page import BoardPage
 import zero_glass as Z
 from glass_secrets import SecretBytes, bench_network, hide, networks
 from on_glass import ROOT, _home_desk, web_console_add_on_fits_the_image
@@ -595,28 +596,35 @@ def _first_byte(url, timeout=30):
     return (t1 - t) * 1000, (time.monotonic() - t) * 1000
 
 
-def _mirrors(zero):
-    """The mirrors the loader the board serves names, in its order."""
-    page = gzip.decompress(_get(zero.url + "/")[0]).decode()
+def _mirrors(base):
+    """The mirrors the loader the board at `base` serves names, in its order."""
+    page = gzip.decompress(_get(base + "/")[0]).decode()
     return json.loads(re.search(r"\}\)\((\[.*?\])\)\.catch", page, re.S).group(1))
 
 
 @pytest.fixture(scope="module")
 def mirror(zero):
-    """For an online board, this worktree's serve.py on the port of the
-    mirror on this machine the image names (gen_web_blob's DEV_PORT, unless
-    the build was given MOYBYTE_WEB_MIRRORS), or the one already there when
-    it serves this pack: a board pass serves it for both Zeros' suites
-    (tools/board_pass.py, THE MIRROR IS THE PASS'S). Yields what it started
-    (None: nothing)."""
+    """`_mirrored` for this module's Zero. Yields what it started (None:
+    nothing)."""
     if not zero.online:
         yield None
         return
+    with _mirrored(zero.url, _pack(zero)[0]) as server:
+        yield server
+
+
+@contextlib.contextmanager
+def _mirrored(base, page):
+    """For the online board at `base`, whose image names pack `page`, this
+    worktree's serve.py on the port of the
+    mirror on this machine the image names (gen_web_blob's DEV_PORT, unless
+    the build was given MOYBYTE_WEB_MIRRORS), or the one already there when
+    it serves this pack: a board pass serves it for its boards' suites
+    (tools/board_pass.py, THE MIRROR IS THE PASS'S)."""
     here = "http://%s:" % gen_web_blob.lan_address()
-    mine = [m for m in _mirrors(zero) if m.startswith(here)]
+    mine = [m for m in _mirrors(base) if m.startswith(here)]
     assert mine, "the image names no mirror on this machine (%s...)" % here
     port = int(mine[0][len(here):].split("/", 1)[0])
-    page, _whole = _pack(zero)
     url = "http://127.0.0.1:%d/console/%s.pack" % (port, page)
     server = None
     try:
@@ -919,7 +927,7 @@ def test_the_root_and_what_a_page_load_costs_the_board(zero):
     page = gzip.decompress(body).decode()
     if zero.online:
         assert "no-cache" in head.get("Cache-Control")
-        mirrors = _mirrors(zero)
+        mirrors = _mirrors(zero.url)
         assert mirrors[-1] == gen_web_blob.SITE_MIRROR and len(mirrors) == 2, mirrors
     else:
         assert "<canvas id=cv" in page, "the root is the console's page"
@@ -1887,7 +1895,7 @@ def _wifi_put_back(zero, on, secs=90):
     """`zero` back as the Wi-Fi check found it, whatever a move left: its
     wifi.json as it was before the module (the saved networks and their
     order, the first the one it prefers) and its station on `on`, joined
-    through the board's own backend (zero_wifi.ZeroWifi's `join`, stepped
+    through the board's own backend (page_wifi.PageWifi's `join`, stepped
     here with the host's loop stopped). A check after this one then starts
     on the network the bench serves it on, not a repeater a failed move left
     it on. Prints no password."""
@@ -1990,7 +1998,7 @@ def _manage_and_move(zero, tmp_path, look, on, saved, secrets, heard):
 
     # The moves: to the strongest other saved network, where it and the one
     # the board is on are both heard at MOVE_RSSI or better. It is unsaved
-    # first through the same backend (ZeroWifi's forget), so the panel asks
+    # first through the same backend (PageWifi's forget), so the panel asks
     # its password.
     others = sorted((s for s in saved if s != on and s in look["p"]["nets"]
                      and heard.get(s, -999) >= MOVE_RSSI), key=lambda s: -heard[s])
@@ -4556,8 +4564,7 @@ def test_the_board_serves_its_web_console(board):
     joined: the page answers a GET from this machine, then the service goes
     off again as the console was found."""
     import urllib.request
-    if board.pyval("__import__('moy_net').page_state()", strict=True) != 3:   # MOY_PAGE_READY
-        pytest.skip("no browser console add-on that fits this image on the board")
+    _needs_page(board)
     line = board.cmd("web", wait_for="WEB ", timeout=60)
     assert line is not None and "http" in line, line
     url = line.split()[1]
@@ -4569,6 +4576,34 @@ def test_the_board_serves_its_web_console(board):
         assert b"<" in body, body[:80]
     finally:
         _web_off(board)
+
+
+@contextlib.contextmanager
+def _paged(board, base):
+    """The page the console at `base` serves can come up: from its own copy,
+    or for an online one with none from this machine's mirror."""
+    state, online, want = board.pyval(
+        "(__import__('moy_net').page_state(), __import__('moy_net').page_online(), "
+        "__import__('moy_web').page_want())", strict=True)
+    if state != 3 and online:                    # MOY_PAGE_READY
+        with _mirrored(base, want):
+            yield
+        return
+    yield
+
+
+@pytest.fixture
+def paged(board):
+    """`_paged` for the test's length, once it has the console's address."""
+    with contextlib.ExitStack() as held:
+        yield lambda base: held.enter_context(_paged(board, base.rstrip("/")))
+
+
+def _needs_page(board):
+    """Skip a console whose page has nowhere to come from."""
+    if board.pyval("__import__('moy_net').page_state() != 3 and "
+                   "not __import__('moy_net').page_online()", strict=True):
+        pytest.skip("no browser console add-on that fits this image on the board")
 
 
 def _web_off(board):
@@ -4671,6 +4706,22 @@ def _zdrop(p):
 """
 
 
+def _token(board):
+    """The QR's token, minted now: base64url in the link, hex to a browser."""
+    link = board.pyval("ws.webhost.paired_url()", timeout=60, strict=True)
+    t = urllib.parse.parse_qs(link.split("#", 1)[1])["t"][0]
+    return base64.urlsafe_b64decode(t + "=" * (-len(t) % 4)).hex()
+
+
+def _bench_gone(board):
+    """WEB_BENCH taken back: the console on its own store and browsers."""
+    board.pyval(
+        "(lambda g=ws._g: (g['_zback'](), '_zkept' in g and g['_zkept'][1] and "
+        "g['_zkeys'](*g['_zkept']), g['_zdrop'](%r), [g.pop(k, None) for k in "
+        "('_zw', '_zkeys', '_zkeep', '_zkept', '_zroots', '_zback', '_zwas', '_zmake', '_zdrop', "
+        "'_zos')]) and None)()" % FLASH_STORE, timeout=60, strict=True)
+
+
 @needs("console", "http")
 def test_sync_push_writes_the_store_and_the_shelf_follows(board):
     """What a page saves is in this console's store: a batch posted to its own
@@ -4679,28 +4730,11 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
     browser that paired is in system/webkeys and signs in again once the
     console has read that file anew, as a restart does. On this console's own
     store and, where that is a card, on its internal flash too, whose writes
-    the server's task hands to the VM's (moy_vol.h, THE WRITER'S TASK). Every
+    the server's task makes itself (moy_kvfs.c, A WRITE NEEDS AN INTERNAL STACK). Every
     op is taken back the same way."""
-    import seal_client
     base = _served(board)
-    at = urllib.parse.urlsplit(base)
-
-    def send(method, target, body):
-        c = socket.create_connection((at.hostname, at.port or 80), timeout=60)
-        try:
-            c.sendall(b"%s %s HTTP/1.1\r\nHost: %s\r\nContent-Length: %d\r\n\r\n%s" % (
-                method.encode(), target.encode(), at.hostname.encode(), len(body), body))
-            got = b""
-            while True:
-                k = c.recv(65536)
-                if not k:
-                    return got
-                got += k
-        finally:
-            c.close()
-
     try:
-        seal_client.Browser(send).hello()
+        board_page.http(base)("GET", "/sync")
     except OSError as exc:
         _skip_served_off(board, "board url unreachable from this machine: %s" % exc)
 
@@ -4715,32 +4749,27 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
     def read(path):
         return on("g['_zw'](%r)" % path)
 
-    def token():
-        """The QR's, minted now: base64url in the link, hex to a browser."""
-        link = on("ws.webhost.paired_url()")
-        t = urllib.parse.parse_qs(link.split("#", 1)[1])["t"][0]
-        return base64.urlsafe_b64decode(t + "=" * (-len(t) % 4)).hex()
-
     main = "def _draw():\n    cls(11)\n"
     note = "Documents/zbench_web.md"
     words = "saved by a page %d\n" % int(time.time())
 
     def round_trip(carts, files, auth, token, home):
-        page = seal_client.Browser(send, name="zbench")
+        sock = BoardPage(base, "zbench")
+        page = sock.browser
 
         def push(root, *ops):
             status, doc = page.json("POST", "/sync", {
                 "v": 1 if root == "carts" else 2, "root": root, "ops": list(ops)})
             assert (status, doc) == (200, {"ok": len(ops), "err": []}), (root, carts, doc)
 
-        page.pair_token(token)
+        sock.signed(lambda b: b.pair_token(token))
         kid = page.keys[page.board][0]
         try:
             assert kid in (read(auth + "/webkeys") or ""), \
                 "the paired browser is not kept in %s: gone at the next restart" % auth
             board.pyexec("import moy_net\nmoy_net.web_auth(None)\nmoy_net.web_auth(%r)" % auth,
                          strict=True)
-            page.sign_in()
+            sock.signed(lambda b: b.sign_in())
             push("carts", {"p": "pytest_sync.moy/manifest.json",
                            "t": '{"title": "Pytest Sync", "type": "game", "main": "main.py"}'},
                  {"p": "pytest_sync.moy/main.py", "t": main})
@@ -4756,23 +4785,92 @@ def test_sync_push_writes_the_store_and_the_shelf_follows(board):
             push("files", {"p": note, "d": 1})
             assert read(files + "/" + note) is None
         finally:
+            sock.drop()
             on("__import__('moy_net').web_key_drop(%r)" % kid)
 
     try:
         board.pyexec(WEB_BENCH, strict=True)
         on("g['_zkeep']()")         # a full table lets its oldest browser go for the bench's
         own = on("(ws.webhost.carts_root, ws.webhost.files_root, ws.webhost.auth)")
-        round_trip(*own, token(), home=True)
+        round_trip(*own, _token(board), home=True)
         if own[0].startswith("/sd"):
             on("g['_zmake'](%r)" % FLASH_STORE)
             on("g['_zroots'](%r)" % FLASH_STORE)
             round_trip(*(FLASH_STORE + d for d in ("/carts", "/files", "/system")),
-                       token(), home=False)
+                       _token(board), home=False)
     finally:
-        on("(g['_zback'](), '_zkept' in g and g['_zkept'][1] and g['_zkeys'](*g['_zkept']), "
-           "g['_zdrop'](%r), [g.pop(k, None) for k in "
-           "('_zw', '_zkeys', '_zkeep', '_zkept', '_zroots', '_zback', '_zwas', '_zmake', '_zdrop', '_zos')]) and None"
-           % FLASH_STORE)
+        _bench_gone(board)
+        _web_off(board)
+
+
+# A save's shapes: many small files in one batch (BATCH_BUDGET's 32 KB), and one
+# big file in the parts a page sends it in, two a batch.
+SAVE_FRAME_MS = 250                 # no frame of the glass beside a save is longer
+SAVES = (
+    ("32 KB in 8 files", [[{"p": "zsave.moy/f%d.lua" % i, "t": "-- save\n" * 512}
+                           for i in range(8)]]),
+    ("a 128 KB file", [[{"p": "zsave.moy/big.lua", "part": i + j, "t": "-- save\n" * 2048}
+                        for j in range(2)] for i in range(0, 8, 2)]
+     + [[{"p": "zsave.moy/big.lua", "pub": 1}]]),
+)
+
+
+@needs("console", "http")
+def test_a_page_s_save_leaves_the_console_its_frames(board):
+    """While a page saves into the console's internal flash, a game on its
+    glass draws on: the longest frame of a save beside the longest with none
+    (the kernel's LOOP and HITCH lines, PERF DIAG on)."""
+    sock = BoardPage(_served(board), "zbench")
+    was, page, longest = board.state()["diag"], sock.browser, {}
+
+    def worst(secs, work=None):
+        """The longest frame (ms) of the next `secs`, `work` on a thread
+        beside them, and to its end."""
+        t = threading.Thread(target=work or (lambda: None), daemon=True)
+        board.drain(0.1)
+        n0, end = len(board.lines), time.monotonic() + secs
+        t.start()
+        while (t.is_alive() or time.monotonic() < end) and time.monotonic() < end + 120:
+            board.drain(0.2)
+        assert not t.is_alive(), "the save did not end"
+        said = "\n".join(board.lines[n0:])
+        got = [int(v) for v in re.findall(r"LOOP n=.* max=(\d+)", said)]
+        got += [int(v) for v in re.findall(r"HITCH ms=(\d+)", said)]
+        assert got, "no LOOP line under PERF DIAG"
+        return max(got)
+
+    try:
+        board.pyexec(WEB_BENCH, strict=True)
+        board.pyval("(ws._g['_zkeep'](), ws._g['_zmake'](%r), ws._g['_zroots'](%r)) and None"
+                    % (FLASH_STORE, FLASH_STORE), timeout=60, strict=True)
+        token = _token(board)
+        sock.signed(lambda b: b.pair_token(token))
+        board.cmd("run coin quest", wait_for="REMOTE run")
+        board.cmd("diag 1", wait_for="REMOTE diag")
+        board.drain(6)                      # the launch's own frames
+        longest["no save"] = worst(12)
+        for name, batches in SAVES:
+            took = []
+
+            def save(batches=batches, took=took):
+                t0 = time.monotonic()
+                for ops in batches:
+                    got = page.json("POST", "/sync", {"v": 1, "root": "carts", "ops": ops})
+                    took.append(got == (200, {"ok": len(ops), "err": []}) or got)
+                took.append(time.monotonic() - t0)
+
+            longest[name] = worst(12, save)
+            assert took[:-1] == [True] * len(batches), took
+            print("%s saved in %.1f s" % (name, took[-1]))
+        print("the longest frame, ms: %s" % longest)
+        assert max(longest.values()) <= SAVE_FRAME_MS, longest
+    finally:
+        if sock.c is not None:
+            sock.drop()
+        if not was:
+            board.cmd("diag 0", wait_for="REMOTE diag")
+        board.leave_cart()
+        _bench_gone(board)
         _web_off(board)
 
 
@@ -4786,14 +4884,13 @@ CART_OF = ("[c for c in ws.home.runnable_items() "
 
 @needs("console", "http")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, tmp_path):
+def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, paged, tmp_path):
     """The served page, paired by the QR's token in headless Chrome, opens
     one cart in its Editor: within OPEN_MS (and a round trip) the board's
     table holds it, and the board's Editor refuses it, "Open in a browser".
     The board's Editor then opens the other, and the page's Editor refuses
     that one, "Open on the console"."""
-    if board.pyval("__import__('moy_net').page_state()", strict=True) != 3:   # MOY_PAGE_READY
-        pytest.skip("no browser console add-on that fits this image on the board")
+    _needs_page(board)
     page_cart, board_cart = TWO_WRITERS
     line = board.cmd("web", wait_for="WEB ", timeout=60)
     url, end = "", time.monotonic() + 90
@@ -4806,6 +4903,7 @@ def test_a_cart_open_on_one_side_is_read_only_on_the_other(board, tmp_path):
     if "#" not in url or "//0.0.0.0" in url:
         _skip_served_off(board, "the console did not serve on a network: %r" % line)
     base, frag = url.split("#", 1)
+    paged(base)
     seen = {}
     page_done = threading.Event()
 
@@ -4964,7 +5062,7 @@ def _zback():
 """
 
 
-def _paired_page(board, tmp_path):
+def _paired_page(board, paged, tmp_path):
     """The console's own page in headless Chrome, paired by its QR's token:
     (the browser, a function that loads the page again with Files open)."""
     line = board.cmd("web", wait_for="WEB ", timeout=60)
@@ -4975,6 +5073,7 @@ def _paired_page(board, tmp_path):
     if "#" not in url or "//0.0.0.0" in url:
         _skip_served_off(board, "the console did not serve on a network: %r" % line)
     base, frag = url.split("#", 1)
+    paged(base)
     page = Browser(types.SimpleNamespace(url=base.rstrip("/"), password=None), tmp_path / "chrome")
     frags = ["#" + frag]                    # spent by the first load
 
@@ -4988,14 +5087,13 @@ def _paired_page(board, tmp_path):
 
 @needs("console", "http")
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-def test_the_page_and_the_console_share_one_trash(board, tmp_path):
+def test_the_page_and_the_console_share_one_trash(board, paged, tmp_path):
     """A file deleted in the served page's Files is in this console's Trash,
     where its own Files restores it; deleted in its own Files, the page
     restores it, byte for byte each time. Where the Trash cannot take it, the
     console asks "Delete for good?" on its screen: a tap on Cancel keeps it,
     one on Delete removes it."""
-    if board.pyval("__import__('moy_net').page_state()", strict=True) != 3:   # MOY_PAGE_READY
-        pytest.skip("no browser console add-on that fits this image on the board")
+    _needs_page(board)
     board.pyexec(CONSOLE_TRASH, strict=True)
 
     def on(expr):
@@ -5026,7 +5124,7 @@ def test_the_page_and_the_console_share_one_trash(board, tmp_path):
     page = None
     try:
         crc = on("g['_zmake'](%r, %r, 160)" % (folder, name))
-        page, load = _paired_page(board, tmp_path)
+        page, load = _paired_page(board, paged, tmp_path)
         load()
         _in_files(page, kind, "Delete")
         page.run(FILES_SENT, quiet=True)

@@ -139,6 +139,15 @@
 // on core 0 at the bottom, its stack in PSRAM as the saver's and a shell
 // runner's are: it reaches the store only through the store's lock and bus
 // gate, and lives only while a console serves its browser console.
+// The live socket's bridge (native/moy_net/moy_live.c) has its stack in PSRAM
+// on a board with a screen, where a page opened late finds internal SRAM in
+// use: it seals and sends, and touches no flash. A Zero's starts the radio
+// for its page and keeps an internal one.
+#if __has_include("moy_scr.h")
+#define MOY_TASK_LIVE_PSRAM 1
+#else
+#define MOY_TASK_LIVE_PSRAM 0
+#endif
 // The speaker's feeder (native/moy_audio/moy_aud_out.c) has its stack in
 // PSRAM, its mix block with it: the driver copies the block into
 // its own DMA ring, the task touches no flash, and it lives from the first
@@ -170,7 +179,7 @@
     X(SH, "moy_sh", MOY_SH_RUN_STACK, MOY_VM_PRIO, MOY_TASK_CALLER, 1) \
     X(TTY, NULL, MOY_TASK_GIVEN, 1, 0, 1) \
     X(PAKE, "moy_pake", MOY_PAKE_STACK, 1, 0, 1) \
-    X(LIVE, "moy_live", MOY_LIVE_STACK, 2, 0, 0) \
+    X(LIVE, "moy_live", MOY_LIVE_STACK, 2, 0, MOY_TASK_LIVE_PSRAM) \
     X(TLS, "moy_tls", MOY_TLS_STACK, 1, 0, 1) \
     X(WEB, "moy_web", MOY_WEB_STACK, 1, 0, 1) \
     X(ELF, "moy_elf", MOY_TASK_GIVEN, MOY_TASK_GIVEN, MOY_TASK_GIVEN, 1) \

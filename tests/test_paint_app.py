@@ -1,6 +1,8 @@
 """The Paint system app: drawing, shared persistence and reuse workflows."""
 
 import json
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -869,6 +871,30 @@ def test_a_settled_canvas_and_a_settled_view_paint_nothing(tmp_path):
     ws.app("artwork").open()
     assert ws.app("artwork").viewer is not None
     assert _idle_paints(ws) == 0, "an idle view painted"
+
+
+def test_a_drawing_is_saved_with_nothing_moving_on_the_page(tmp_path, monkeypatch):
+    """The pause before Paint's own save is counted on frames, and a still
+    page draws none: the pause's wake saves then, and only then does the page
+    paint again."""
+    ws = host_app.build_workstation(str(tmp_path / "carts"))
+    ws.pointer.visible = False
+    app = _open_paint(ws)
+    drv = host_app.ConsoleDriver(ws)
+    monkeypatch.setattr(app, "AUTOSAVE_S", 0.4)
+    app.doc.pix[0] ^= 1
+    app._mark_changed()
+    pause = sys.modules[type(app).__module__]._PAUSE
+    assert pause[0] is not None
+    monkeypatch.setattr(app, "draw", lambda dt: None)       # no frame counts the pause
+    end = time.monotonic() + 5
+    while app._unsaved and time.monotonic() < end:
+        drv.frame(1 / 30)
+        time.sleep(0.01)
+    monkeypatch.undo()
+    assert not app._unsaved and pause[0] is None
+    assert ws.artwork.load() is not None, "the file is there"
+    assert _idle_paints(ws) == 0
 
 
 def test_a_tap_on_the_handheld_bars_zoom_chip_steps_the_zoom(tmp_path):

@@ -50,6 +50,8 @@
 #include "esp_partition.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
+#include "freertos/timers.h"
 #include "moy_vol.h"
 #endif
 #include "extmod/vfs.h"
@@ -114,60 +116,95 @@ static int kv_read(const struct lfs2_config *c, lfs2_block_t b, lfs2_off_t off, 
 
 // THE FEEDER PAUSES FOR A WRITE. An internal-flash program or erase turns the
 // cache off on both cores, so a panel feeder mid-frame on core 0 would stall
-// with bands half-queued. The write runs on the task that kicks frames, so
-// waiting out the frame in flight first leaves the feeder idle on its
+// with bands half-queued. The task that kicks frames waits out the frame in
+// flight first (moy_flush_kdrain), which leaves the feeder idle on its
 // semaphore for the write's whole span: the next frame is kicked only after
-// it. moy_flush is the S3 boards' (weak: a P4 has no feeder; its DSI DMA
-// scans without the cache).
+// it. Another task has a frame kicked beside it, so it takes the feeder's
+// band-gap gate too, for one program or erase (moy_flush.h). It waits out the
+// frame in flight before each: the feeder stands aside while the gate is
+// wanted, and a file's writes want it hundreds of times on end. moy_flush
+// is the S3 boards' (weak: a P4 has no feeder; its DSI DMA scans without the
+// cache).
 #if __has_include("moy_flush.h")
 #include "moy_flush.h"
 #else
 bool moy_flush_kdrain(void);
+bool moy_flush_gate_open(void);
+void moy_flush_gate_take(void);
+void moy_flush_gate_give(void);
 #endif
 #pragma weak moy_flush_kdrain
-
-static void kv_quiet(void) {
-    if (moy_flush_kdrain != NULL) {
-        moy_flush_kdrain();
-    }
-}
+#pragma weak moy_flush_gate_open
+#pragma weak moy_flush_gate_take
+#pragma weak moy_flush_gate_give
 
 // A WRITE NEEDS AN INTERNAL STACK. A program or an erase turns the cache off,
 // and a task running on a PSRAM stack then aborts in the flash driver
-// (spi_flash's assert), so such a task's write is refused as an I/O error,
-// never attempted: littlefs's, the code area's (moy_code.c) and its growth's
-// alike. Every writer of the store runs on the VM's task or hops there (the
-// shell's faces, moy_tty.h; a compiled cart's files, moycore_wasm.c; a native
-// module's, moy_os_files.c; a Lua service's rows; the web server's,
-// moy_vol_write_on), so this is the guard on a rule, not a path anything
-// takes: a writer on a task of its own asks first (moy_vol.h, THE WRITER'S
-// TASK).
-int moy_kvfs_writes_here(void) {
-    return !esp_ptr_external_ram((const void *)esp_cpu_get_sp());
+// (spi_flash's assert). Such a task (the web server's; native/moy_kernel/
+// moy_tasks.h) hands each program and each erase to FreeRTOS's timer task,
+// whose stack is internal and which nothing here waits on, and waits for it:
+// the file's work stays its own, and no frame of the VM's carries it. A chip
+// with no PSRAM has no such task and carries none of this.
+typedef struct {
+    const esp_partition_t *part;
+    uint32_t at, n;
+    const void *buf;                // NULL: an erase
+    esp_err_t err;
+} raw_t;
+
+static void raw_run(raw_t *r) {
+    r->err = r->buf != NULL ? esp_partition_write(r->part, r->at, r->buf, r->n)
+             : esp_partition_erase_range(r->part, r->at, r->n);
 }
 
-static bool kv_stack_ok(void) {
-    if (moy_kvfs_writes_here()) {
-        return true;
+#if CONFIG_SPIRAM
+static SemaphoreHandle_t s_raw_done;
+static moy_mutex_t s_raw_one = MOY_MUTEX_INIT;      // one handed over at a time
+
+static void raw_handed(void *arg, uint32_t unused) {
+    (void)unused;
+    raw_run(arg);
+    xSemaphoreGive(s_raw_done);
+}
+#endif
+
+int moy_kvfs_raw(const void *part, uint32_t at, const void *buf, uint32_t n) {
+    raw_t r = { part, at, n, buf, ESP_FAIL };
+    if (moy_flush_kdrain != NULL) {
+        moy_flush_kdrain();
     }
-    static bool said;
-    if (!said) {
-        said = true;
-        printf("moy_kvfs: a flash write refused on a PSRAM stack (task %s)\n",
-               pcTaskGetName(NULL));
+#if CONFIG_SPIRAM
+    if (!esp_ptr_external_ram((const void *)esp_cpu_get_sp())) {
+        raw_run(&r);
+        return r.err == ESP_OK ? 0 : -MP_EIO;
     }
-    return false;
+    static StaticSemaphore_t done;
+    moy_mutex_lock(&s_raw_one);
+    if (s_raw_done == NULL) {
+        s_raw_done = xSemaphoreCreateBinaryStatic(&done);
+    }
+    bool gate = moy_flush_gate_open != NULL && moy_flush_gate_open();
+    if (gate) {
+        moy_flush_gate_take();
+    }
+    if (xTimerPendFunctionCall(raw_handed, &r, 0, portMAX_DELAY) == pdPASS) {
+        xSemaphoreTake(s_raw_done, portMAX_DELAY);
+    }
+    if (gate) {
+        moy_flush_gate_give();
+    }
+    moy_mutex_unlock(&s_raw_one);
+#else
+    raw_run(&r);
+#endif
+    return r.err == ESP_OK ? 0 : -MP_EIO;
 }
 
 static int kv_prog(const struct lfs2_config *c, lfs2_block_t b, lfs2_off_t off,
                    const void *buf, lfs2_size_t n) {
     const kvol_t *k = c->context;
-    if (!kv_stack_ok()) {
-        return LFS2_ERR_IO;
-    }
-    kv_quiet();
     moy_store_tick();
-    return esp_partition_write(k->part, b * c->block_size + off, buf, n) == ESP_OK ? 0 : LFS2_ERR_IO;
+    return moy_kvfs_raw(k->part, b * c->block_size + off, buf, n) == 0 ? 0 : LFS2_ERR_IO;
 }
 
 static int kv_erase(const struct lfs2_config *c, lfs2_block_t b) {
@@ -175,13 +212,8 @@ static int kv_erase(const struct lfs2_config *c, lfs2_block_t b) {
     if (s_ceiling != 0u && b >= s_ceiling) {
         return LFS2_ERR_CORRUPT;            // the give-back's ceiling (moy_kvol_ceiling)
     }
-    if (!kv_stack_ok()) {
-        return LFS2_ERR_IO;
-    }
-    kv_quiet();
     moy_store_tick();
-    return esp_partition_erase_range(k->part, b * c->block_size, c->block_size) == ESP_OK
-           ? 0 : LFS2_ERR_IO;
+    return moy_kvfs_raw(k->part, b * c->block_size, NULL, c->block_size) == 0 ? 0 : LFS2_ERR_IO;
 }
 #else
 static int kv_read(const struct lfs2_config *c, lfs2_block_t b, lfs2_off_t off, void *buf,
@@ -1062,12 +1094,8 @@ int moy_kvol_prog(uint32_t at, const void *buf, uint32_t n) {
         return -MP_EINVAL;
     }
     #if MOY_KVFS_FLASH
-    if (!kv_stack_ok()) {
-        return -MP_EIO;
-    }
-    kv_quiet();
     moy_store_tick();
-    return esp_partition_write(part, at, buf, n) == ESP_OK ? 0 : -MP_EIO;
+    return moy_kvfs_raw(part, at, buf, n);
     #else
     bool cut = kv_cut(&n);
     uint8_t *d = part + at;                 // NOR: a program only clears bits
@@ -1085,12 +1113,8 @@ int moy_kvol_erase(uint32_t at, uint32_t n) {
         return -MP_EINVAL;
     }
     #if MOY_KVFS_FLASH
-    if (!kv_stack_ok()) {
-        return -MP_EIO;
-    }
-    kv_quiet();
     moy_store_tick();
-    return esp_partition_erase_range(part, at, n) == ESP_OK ? 0 : -MP_EIO;
+    return moy_kvfs_raw(part, at, NULL, n);
     #else
     bool cut = kv_cut(&n);
     memset(part + at, 0xff, n);

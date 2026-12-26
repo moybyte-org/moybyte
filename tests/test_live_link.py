@@ -19,11 +19,13 @@ board's radio measured reaching the page's lobby; and the page's goodbye,
 said by its board when the page goes, and not when it only reconnects.
 """
 import base64
+import contextlib
 import ctypes
 import itertools
 import json
 import os
 import random
+import re
 import shutil
 import socket
 import struct
@@ -213,7 +215,9 @@ class Page:
 
     def __init__(self, host, lib, sealed):
         self.host, self.lib, self.sealed = host, lib, sealed
+        self.addr = getattr(host, "addr", "127.0.0.1")
         self.on = False                 # its frames sealed
+        self.had = b""                  # the session a sign-in by itself comes after
         self.id = 0                     # its last request's
         self.frames = []                # (kind, plaintext length) of each answer frame
         self.c = None
@@ -239,7 +243,7 @@ class Page:
             path, _b, seq = self.host.page.seal("GET", "/live")
             seal_client.lib().moy_sw_ws(1, seq)
         if via is None:
-            c = socket.create_connection(("127.0.0.1", self.host.port), timeout=5)
+            c = socket.create_connection((self.addr, self.host.port), timeout=5)
         else:
             c = socket.socket()
             c.settimeout(5)
@@ -277,7 +281,7 @@ class Page:
         the seal (moy_live.c, THE SIGN-IN)."""
         b = seal_client.Browser(self.host.ask)
         how(b)
-        self.send(b"cS")
+        self.send(b"cS" + self.had)
         seal_client.lib().moy_sw_ws(1, 0)
         self.on = True
         self.host.page = b
@@ -839,3 +843,101 @@ def test_a_page_that_reconnects_says_no_goodbye(twin_exe, page_so, tmp_path, mon
         assert _console_sees(lc, wc, clock, [pa], lambda: lc.lobby_info().has_guest)
     finally:
         ha.end()
+
+
+def test_a_board_with_a_screen_keeps_its_radio(tmp_path_factory, page_so, tmp_path,
+                                               monkeypatch, air):
+    """Its own matches play on it: the probe names no link, and a page that
+    asks for the radio is told it has none."""
+    exe = T._build(tmp_path_factory.mktemp("screen"),
+                   extra=[os.path.join(T.NET, "moy_live.c"),
+                          os.path.join(T.NET, "moy_link_host.c")],
+                   defines=("MOY_NET_LIVE=1", "MOY_NET_LINK=1", "MOY_LIVE_RADIO=0"))
+    h = _twin(exe, tmp_path, monkeypatch, air, MAC_A, True)
+    try:
+        assert h.probe()["link"] == 0 and "mac" not in h.probe()
+        page = Page(h, None, True).open()
+        heard = []
+        page.lib = types.SimpleNamespace(moy_link_web_give=lambda p, n: heard.append(p[:n]),
+                                         moy_link_web_take=lambda b, n: 0,
+                                         moy_link_web_open=lambda on: None)
+        page.send(b"nU")
+        end = time.monotonic() + 3
+        while time.monotonic() < end and not any(p[3:5] != b"\0\0" for p in heard):
+            page.pump()
+            time.sleep(0.01)
+        assert heard and all(p[:2] == b"nH" and p[2] == 0 for p in heard), heard
+        assert heard[-1][3:5] == b"\x13\0", "ENODEV"
+    finally:
+        h.end()
+
+
+# -- whose board it is -----------------------------------------------------------
+
+@contextlib.contextmanager
+def _other_browser(host):
+    """A second browser signed in by a person, its live socket up, in a
+    process of its own (the seal's session is one library's)."""
+    p = subprocess.Popen(
+        [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "board_page.py"), "http://127.0.0.1:%d" % host.port,
+         host.token(), "--seconds", "60", "--work", "open"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        assert p.stdout.readline().startswith("UP"), p.communicate(timeout=5)
+        yield p
+    finally:
+        p.kill()
+        p.wait()
+
+
+def _closed(page, timeout=5.0):
+    end = time.monotonic() + timeout
+    while page.closed is None and time.monotonic() < end:
+        page.pump()
+        time.sleep(0.01)
+    return page.closed
+
+
+def _sid(page):
+    """The session the page is signed in to, off a sealed request's target."""
+    return re.search(r"[?&]s=([0-9a-f]{16})", page.host.page.seal("GET", "/x")[0]).group(1)
+
+
+@pytest.mark.parametrize("by", ["resume", "signin"])
+def test_a_page_coming_back_takes_the_board_from_no_page_a_person_opened_since(
+        twin_exe, tmp_path, monkeypatch, air, by):
+    """The first page's socket is down while a second browser signs in, so
+    nothing told it. It comes back by itself, resuming its session or signing
+    in anew after the one it had, and is closed 4001 "taken", the second
+    page's socket untouched. A person's sign-in on it takes the board; and
+    with no other page since, a page coming back has its socket."""
+    host = _twin(twin_exe, tmp_path, monkeypatch, air, b"\x02\0\0\0\0\x01", True)
+    page = Page(host, None, True)
+
+    def back(sid):
+        if by == "resume":
+            return page.open()
+        keys, page.had = host.page.keys, bytes.fromhex(sid)
+        page.open(signin=lambda b: (b.keys.update(keys), b.sign_in()))
+        page.had = b""
+
+    try:
+        page.open()
+        sid = _sid(page)
+        page.drop()
+        back(sid)
+        assert _closed(page, 0.7) is None, "nobody else took it: it has its socket back"
+        sid = _sid(page)
+        page.drop()
+        with _other_browser(host) as other:
+            back(sid)
+            assert _closed(page) == (4001, "taken")
+            page.drop()
+            time.sleep(0.5)
+            assert other.poll() is None, other.communicate()
+            page.open(signin=lambda b: b.pair_token(host.token()))
+            assert _closed(page, 0.7) is None, "a person signed in: the board is theirs"
+            assert "4001" in other.communicate(timeout=15)[0]
+    finally:
+        page.drop()
+        host.end()

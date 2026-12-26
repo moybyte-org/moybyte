@@ -26,7 +26,16 @@ with a switch that is kept across a reboot.
   refused for memory says so (scheduler.NO_MEMORY): its person chooses
   here what to turn off (owner, 2026-12-09).
 
-  listed(ws)          the rows: id, group, title, line, need, ram, on
+- On a page a console with a screen serves, an app's service running on
+  that console is listed with no switch: the console's own Settings has it.
+
+Each row on whose service runs now says so, with the memory it holds where
+that is counted (a Lua service's heap and stack, a compiled one's mappings,
+what a Python one's start took: `sched_proc.Proc`).
+
+  listed(ws)          the rows: id, group, title, line, need, ram, on, fixed
+  live(ws)            which services run now, cheap: the page reads its rows
+                      again when it changes
   free_line()         what the Zero says is free, "" where nothing says
   turn(ws, sid, on)   one switched, kept, and started or stopped now
   count_on(ws)        how many rows read on (Settings' row)
@@ -46,7 +55,9 @@ APP_LINE = "Keeps %s working with its window closed."
 BOARD_LINE = "Runs on the board, keeping %s working with no page open."
 APP_UNASKED = "Open it once first: it asks for its permissions then."
 BOARD_SSH_LINE = "The board's shell from a computer on your network."
-RAM_LINE = "Uses %d KB of memory."
+CONSOLE_LINE = "Runs on the console, whose Settings turn it on and off."
+RUNNING = "Running"
+RAM_LINE = "Running, with %d KB of memory"
 FREE_LINE = "The board has %d KB of memory free."
 
 
@@ -92,6 +103,25 @@ def _ram(name):
     return RAM_LINE % kib if kib else ""
 
 
+def _state(name):
+    """Service `name`'s word here: whether it runs, and what it holds."""
+    p = _sched.SCHED.find(name)
+    if p is None or p.state == _sched.STOPPING:
+        return ""
+    kib = (max(p.mem or 0, p.held or 0) + 1023) >> 10
+    return RAM_LINE % kib if kib else RUNNING
+
+
+def live(ws):
+    web = ws.web if getattr(ws, "webhost", None) is not None else None
+    n = 0
+    for p in _sched.SCHED.procs.values():
+        if p.kind == _sched.SERVICE and p.state not in (_sched.EXITED, _sched.STOPPING):
+            n += 1
+    return 4 * n + 2 * bool(_ssh.available() and _ssh.serving()) \
+        + bool(web is not None and web.serving())
+
+
 def _board_ssh():
     """Whether the page's rows have the Zero's SSH server: this page has
     none of its own and the Zero's report names one."""
@@ -104,18 +134,22 @@ def listed(ws):
         pw = _ssh.is_set(ws)
         rows.append({"id": SSH, "group": CONSOLE, "title": "SSH",
                      "line": SSH_LINE % _ssh.hostname(ws), "need": "" if pw else SSH_NEEDS,
-                     "ram": "", "on": pw and _ssh.switched_on(ws)})
+                     "ram": RUNNING if _ssh.serving() else "", "fixed": False,
+                     "on": pw and _ssh.switched_on(ws)})
     elif _board_ssh():
         no = _sched.board_refused(SSH)
         rows.append({"id": SSH, "group": CONSOLE, "title": "SSH", "line": BOARD_SSH_LINE,
                      "need": _sched.NO_MEMORY % "SSH" + "." if no else "",
-                     "ram": "" if no else _ram(SSH), "on": _ssh.switched_on(ws, True)})
+                     "ram": "" if no else _ram(SSH), "fixed": False,
+                     "on": _ssh.switched_on(ws, True)})
     if getattr(ws, "webhost", None) is not None:
         web = ws.web
         rows.append({"id": WEB, "group": CONSOLE, "title": "Browser console",
-                     "line": WEB_LINE, "need": web.why(), "ram": "",
+                     "line": WEB_LINE, "need": web.why(), "fixed": False,
+                     "ram": RUNNING if web.serving() else "",
                      "on": web.serving() or web.joining() or web.switched_on()})
     _sched.attach(ws)
+    _sched.SCHED.figures()
     import app_perms
     for name, cart in _app_carts(ws):
         on = _sched.SCHED.choice(name)
@@ -125,12 +159,14 @@ def listed(ws):
         app = app_perms.app_id(cart)
         no = _sched.board_refused(app)
         board = no or _sched.board_takes(cart)
+        # a console's (it names no budget): its own switch, not this page's
+        fixed = _sched.on_board_now(cart) and _sched.BOARD_BUDGET is None
         rows.append({"id": APP + name, "group": APPS, "title": title,
-                     "line": (BOARD_LINE if board else APP_LINE) % title,
+                     "line": CONSOLE_LINE if fixed else (BOARD_LINE if board else APP_LINE) % title,
                      "need": (_sched.NO_MEMORY % title + "." if no
                               else APP_UNASKED if not board and _unasked(ws, cart) else ""),
-                     "ram": _ram(app) if board and not no else "",
-                     "on": bool(on)})
+                     "ram": "" if no else _ram(app) if board else _state(name),
+                     "fixed": fixed, "on": bool(on) or fixed})
     return rows
 
 

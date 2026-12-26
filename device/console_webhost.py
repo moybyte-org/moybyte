@@ -10,7 +10,11 @@ and `make_webhost`, the one injection every console board takes. A Zero
 builds its WebHost in `zero_host.serve` over its own backends and stages
 none of this (tests/test_staging_closure.py)."""
 
+import console_copy
+import moy_net
 import moy_sync
+from page_wifi import PageWifi
+from ticks import _ticks_ms, _ticks_diff
 from moy_webhost import WebHost, update_status
 
 
@@ -168,7 +172,87 @@ def make_webhost(ws, carts_root, autoconnect=None, with_sd=None, port=None):
                    on_paired=lambda: ws.web.on_paired(),
                    on_password=lambda: _ssh_start(ws),
                    update=ConsoleUpdate(ws), system=ConsoleSystem(ws),
-                   official=console_official(ws), task=True)
+                   official=console_official(ws), wifi=console_wifi(ws), task=True)
+
+
+class OwnCopy(console_copy.ConsoleCopy):
+    """Works offline on a console with a screen (runtime/carts/console_copy.py):
+    `/official`'s "offline" and, as `ws.console_offline`, the row of its own
+    Settings. A console that already holds a copy its owner never chose (an
+    older firmware's, which kept one in every store) says so ("asks"), and
+    the page asks before it goes: nothing takes it but a `choose(False)`, and
+    that refuses while the console knows no Wi-Fi network, whose page has
+    nowhere else to come from."""
+
+    def __init__(self, ws):
+        a = ws.addon
+        console_copy.ConsoleCopy.__init__(self, a, ws.carts_root,
+                                          _system_dir(ws) + "/console_offline", a.reserve,
+                                          a.inst.op)
+        self.ws = ws
+        self.said = None            # a refusal's reason, until the next press
+        self._wake = None
+        self._st = None
+        self._at = 0
+        a.keep = a.absent = self.chosen()
+        a.asks = True
+
+    def free(self):
+        got = self.addon.inst.free()
+        return got[0] if got else None
+
+    def state(self):
+        st = console_copy.ConsoleCopy.state(self)
+        st["asks"] = bool(not st["on"] and not st["busy"] and self.addon.copies()
+                          and _networks(self.ws))
+        if st["on"] and not st["installed"] and not st["busy"] and not st["error"]:
+            st["on"] = False        # chosen, its copy another image's: the press brings this one's
+        return st
+
+    def choose(self, on):
+        if self.addon.busy():
+            return False, "The console is working on its copy already."
+        if not on and self.addon.copies() and not _networks(self.ws):
+            return False, "This console knows no Wi-Fi network, so it keeps its own copy."
+        got = console_copy.ConsoleCopy.choose(self, on)
+        self._st = None
+        if got[0] and self.addon.busy() and self._wake is None:
+            import scheduler
+            self._wake = scheduler.SCHED.plain_every(20, self._turn)
+        return got
+
+    def _turn(self):
+        """The step's share of a frame, whatever else the console serves."""
+        self.addon.tick()
+        if not self.addon.busy():
+            import scheduler
+            wake, self._wake = self._wake, None
+            scheduler.SCHED.plain_cancel(wake)
+            self._st = None
+            self.ws.mark_dirty()
+
+    def word(self):
+        """The row's word, the store read once a second at most."""
+        now = _ticks_ms()
+        if self._st is None or _ticks_diff(now, self._at) >= 1000:
+            self._st, self._at = self.state(), now
+        return self.said or console_copy.word(self._st)
+
+    def press(self):
+        self.said = None
+        ok, why = self.choose(not self.state()["on"])
+        self.said = None if ok else why
+        self.ws.mark_dirty()
+        return ok
+
+
+def own_copy(ws):
+    """`ws.console_offline`: None on an image whose console is no online one,
+    or that has no add-on step."""
+    online = getattr(moy_net, "page_online", None)
+    if online is None or not online() or getattr(ws, "addon", None) is None:
+        return None
+    return OwnCopy(ws)
 
 
 def console_official(ws):
@@ -191,10 +275,61 @@ def console_official(ws):
             busy=None if addon is None else addon.busy,
             locked=lambda: ssh_service.is_set(ws),
             unlock=lambda pw: ssh_service.is_password(ws, pw),
+            offline=getattr(ws, "console_offline", None),
             held=open_guard.held_here)
     except Exception as exc:             # noqa: BLE001 -- the web console serves regardless
         print("official carts unavailable:", exc)
         return None
+
+
+class ConsoleWifi(PageWifi):
+    """`/wifi` on a console with a screen: its page scans, saves, forgets and
+    moves the console as a Zero's does (page_wifi.py), over the networks its
+    own Wi-Fi panel keeps. The radio is up for as long as the page is served
+    (the "web" hold). A match on the console holds the network it is on."""
+
+    def __init__(self, ws, **kw):
+        import ssh_service
+        PageWifi.__init__(self, None, ssh_service.name(ws),
+                          stranded=lambda: dial_saved(ws.wifi), **kw)
+        self.ws = ws
+
+    def saved(self):
+        return _saved(self.ws.wifi)
+
+    def _write(self, nets):
+        w = self.ws.wifi
+        w._store.save_wifi(nets, w._root)
+
+    def request(self, doc):
+        lk = getattr(self.ws, "link", None)
+        if doc.get("action") == "join" and lk is not None and getattr(lk, "active", False):
+            return False, "a match is on: the console keeps its network"
+        return PageWifi.request(self, doc)
+
+
+def console_wifi(ws):
+    """The webhost's `wifi`: None on a console with no station or store."""
+    w = getattr(ws, "wifi", None)
+    if getattr(w, "_store", None) is None or getattr(w, "_root", None) is None \
+            or not hasattr(moy_net, "wifi_status"):
+        return None
+    try:
+        return ConsoleWifi(ws)
+    except Exception as exc:             # noqa: BLE001 -- the web console serves regardless
+        print("the page's wifi unavailable:", exc)
+        return None
+
+
+def _saved(wifi):
+    """The networks the store remembers, first the one to try first."""
+    store = getattr(wifi, "_store", None)
+    root = getattr(wifi, "_root", None)
+    return store.load_wifi(root) if store is not None and root is not None else []
+
+
+def _networks(ws):
+    return bool(_saved(getattr(ws, "wifi", None)))
 
 
 def dial_saved(wifi):
@@ -203,13 +338,11 @@ def dial_saved(wifi):
     driver kept no network yet."""
     if wifi is None:
         return False
-    store = getattr(wifi, "_store", None)
-    root = getattr(wifi, "_root", None)
     up = getattr(wifi, "_ensure_wlan", None)
     wlan = up() if up is not None else getattr(wifi, "wlan", None)
-    if store is None or root is None or wlan is None:
+    if wlan is None:
         return False
-    for n in store.load_wifi(root):
+    for n in _saved(wifi):
         wlan.connect(n["ssid"], n.get("password", ""))
         return True
     return False

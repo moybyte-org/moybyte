@@ -24,6 +24,10 @@
 // The mDNS name (`<name>.local`, Settings' Name) the console answers to while
 // its SSH server serves (runtime/system/ssh_service.py).
 #define MOY_NET_MDNS                     (1)
+// The live socket between the page this console serves and it (native/moy_net/moy_live.h).
+#define MOY_NET_LIVE                     (1)
+// Its page over https on demand (native/moy_net/moy_net.h, HTTPS ON DEMAND).
+#define MOY_NET_HTTPS                    (1)
 
 #define MICROPY_HW_ENABLE_SDCARD            (1)
 

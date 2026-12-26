@@ -674,6 +674,86 @@ def test_an_online_console_s_own_copy_is_its_owner_s_choice(tmp_path, monkeypatc
     assert not step.start(), "off: nothing is fetched"
 
 
+def _own_copy(tmp_path, monkeypatch, step, nets):
+    """A console's `ws` and its OwnCopy over `step`: `nets` the networks it
+    knows, its scheduler's wakes in `ws.wakes`."""
+    import types
+    sys.path.insert(0, str(ROOT / "device"))
+    try:
+        import console_webhost as cw
+    finally:
+        sys.path.pop(0)
+    import scheduler
+    os.makedirs(tmp_path / "system", exist_ok=True)
+    monkeypatch.setattr(cw, "_system_dir", lambda _ws: str(tmp_path / "system"))
+    monkeypatch.setattr(nb, "page_online", lambda: True)
+    wakes = {}
+    monkeypatch.setattr(scheduler.SCHED, "plain_every",
+                        lambda ms, fn: wakes.setdefault(len(wakes) + 1, fn) and len(wakes))
+    monkeypatch.setattr(scheduler.SCHED, "plain_cancel", lambda w: wakes.pop(w, None))
+    step.inst.free = lambda: (64 << 20, 4096)
+    ws = types.SimpleNamespace(
+        addon=step, carts_root=step.inst.root(), wakes=wakes, mark_dirty=lambda: None,
+        wifi=types.SimpleNamespace(_root="r", _store=types.SimpleNamespace(
+            load_wifi=lambda _r: nets)))
+    copy = cw.own_copy(ws)
+    monkeypatch.setattr(copy, "_needs", lambda: 2 << 20)
+    return ws, copy
+
+
+def _turned(ws):
+    while ws.wakes:
+        for fn in list(ws.wakes.values()):
+            fn()
+
+
+@pytest.mark.parametrize("fit", [0, None])
+def test_a_console_s_old_copy_goes_by_its_owner_s_word_alone(tmp_path, monkeypatch, board, fit):
+    """A console whose older firmware kept a copy in its store, its console
+    now online: the confirm's tidy takes nothing but a copy the image does
+    not fit while one it fits is there, the board says the copy asks, and
+    Remove takes it. With no Wi-Fi network known it neither asks nor goes."""
+    _pages, routes, root = _shelved(tmp_path, monkeypatch, fit, b"a")
+    step = web_addon.AddonStep(Inst(root, MemNet(routes)), BASE + "carts-tdeck.json", absent=True)
+    nets = []
+    ws, copy = _own_copy(tmp_path, monkeypatch, step, nets)
+    held = os.listdir(root)
+    assert not step.keep and not step.tidy() and not step.start()
+    assert not copy.state()["asks"]
+    ok, why = copy.choose(False)
+    assert not ok and "no Wi-Fi network" in why and os.listdir(root) == held
+    nets.append({"ssid": "x"})
+    assert copy.state()["asks"] and not copy.state()["on"]
+    assert copy.choose(False)[0] and copy.word() != "..."
+    _turned(ws)
+    assert os.listdir(root) == [] and not copy.state()["asks"]
+    assert nb.page_state() == web_addon.STATE_ABSENT and not moy_carts.addon_removed(root)
+    assert copy.word() == "Install (≈2.1 MB)"
+
+
+def test_works_offline_on_a_console_installs_and_keeps_its_copy(tmp_path, monkeypatch, board):
+    """The row of the console's own Settings: pressed, the add-on its image
+    fits is fetched with nothing else the console serves turning the step;
+    kept over a restart; one another image fits is asked for again."""
+    pages, routes, root = _shelved(tmp_path, monkeypatch, 0)
+    step = web_addon.AddonStep(Inst(root, MemNet(routes)), BASE + "carts-tdeck.json", absent=True)
+    ws, copy = _own_copy(tmp_path, monkeypatch, step, [])
+    assert copy.word() == "Install (≈2.1 MB)" and not step.start()
+    assert copy.press() and copy.word() == "Installing"
+    _turned(ws)
+    assert step.error is None and os.listdir(root) == [_folder(pages[0])]
+    assert copy.word() == "Remove" and not copy.state()["asks"]
+    again = web_addon.AddonStep(Inst(root, MemNet(routes)), BASE + "carts-tdeck.json", absent=True)
+    _ws, copy = _own_copy(tmp_path, monkeypatch, again, [])
+    assert again.keep and copy.state()["on"]
+    _names("ab" * 32, monkeypatch)             # a cable flash: another page
+    nb.page_at(root)
+    st = copy.state()
+    assert not st["on"] and not st["asks"]
+    copy._st = None
+    assert copy.word() == "Install (≈2.1 MB)" and os.listdir(root) == [_folder(pages[0])]
+
+
 # -- the update brings the add-on (owner, 2026-12-12) --------------------------
 
 class _Updater:

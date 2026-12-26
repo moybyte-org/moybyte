@@ -12,7 +12,7 @@
 #   link_lack           what a console lacks of the link a Zero plays over
 #   pair_console        the console a Zero's pair stage plays against
 #   pair_stage          each Zero against that console, after every board's suite
-#   serve_mirror        this machine's browser console mirror, for the Zeros' suites
+#   serve_mirror        this machine's browser console mirror, for the online boards' suites
 #   table               the one table, a row a board
 #   main                the pass
 """A board pass in one command: build each board's image from THIS tree, flash
@@ -64,10 +64,11 @@ lever at `drop` (every unheld cache dropped at each take) and once at
 (`p4:chaos-drop`), whose failures fail the pass like the suite's; `-k`
 selects within it too. No perf record: chaos frames measure nothing.
 
-THE MIRROR IS THE PASS'S: with a Zero in it, this tree's
+THE MIRROR IS THE PASS'S: with an online board in it (board.toml's `[web]
+console`), this tree's
 firmware/web_runner/serve.py serves the mirror on this machine that every
 image names (tools/gen_web_blob.py, THE MIRRORS) from before the first suite
-to after the pair stage. The Zeros' suites run at once and each loads its
+to after the pair stage. The boards' suites run at once and each loads its
 pages' console from it, so a mirror one suite started and stopped at its end
 would go from under the other's (the XIAO's Moy Mesh check, 2026-11-28: "the
 pack ... unreachable", minutes after the C3's suite ended).
@@ -170,6 +171,7 @@ sys.path.insert(0, HERE)
 import board_caps                                                  # noqa: E402
 import board_session                                               # noqa: E402
 import board                                                       # noqa: E402
+import board_config                                                # noqa: E402
 import gen_web_blob                                                # noqa: E402
 import perf_ledger                                                 # noqa: E402
 import perf_pass                                                   # noqa: E402
@@ -562,7 +564,7 @@ def _run_board(row, a, ctx):
         # a reset through esptool and its boot line put it where the suite
         # attaches.
         run(verb("reboot"), path)
-    if console and not a.no_flash:
+    if console and not a.no_flash and board_config.web_console(d) != "online":
         # The browser console add-on that fits the image just flashed, so the
         # suite's add-on check serves it (tests/on_glass.py), then a reboot:
         # the push's transfer keeps internal RAM for the boot, and the suite's
@@ -992,8 +994,8 @@ def _run(a, names, dirs, run, sessions, t0):
             todo = []
     retro = (retro_build(a, todo, dirs, run, logdir)
              if todo and not (a.skip_build or a.no_flash) else None)
-    zeros = [n for n in todo if not board.is_console(dirs[n])]
-    with (serve_mirror(os.path.join(logdir, "mirror.log")) if zeros and not a.build_only
+    online = [n for n in todo if board_config.web_console(dirs[n]) == "online"]
+    with (serve_mirror(os.path.join(logdir, "mirror.log")) if online and not a.build_only
           else contextlib.nullcontext()):
         if todo:
             with ThreadPoolExecutor(max_workers=len(todo)) as pool:

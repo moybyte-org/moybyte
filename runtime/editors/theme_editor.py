@@ -29,6 +29,7 @@ its Home row, which leaves saving as Done does. The desk shows the tab as
 the `theme` workspace's one pane (runtime/editors/editor_desk.py).
 """
 
+import open_guard
 import ui_font as _ui_font
 import ui_draw as _ui_draw
 import text_modes as _modes
@@ -125,6 +126,7 @@ class ThemeDoc:
             return (False, str(err))
         self.ed.dirty = False
         self.saved = True
+        open_guard.wrote()
         self.note = None
         self._wgen = look.file_gen
         if good:
@@ -164,8 +166,13 @@ class ThemeDoc:
         n = len(self.ed.text())
         kb = THEME_BYTES
         size = "%d.%d of %d KB" % (n // 1024, (n % 1024) * 10 // 1024, kb // 1024)
-        tail = self.badge or ("Saved" if self.clean() else "Edited")
+        tail = self.badge or (_saved() if self.clean() else "Edited")
         return "theme.json" + _dot() + size + _dot() + tail
+
+
+def _saved():
+    w = open_guard.saved_word()
+    return w[0].upper() + w[1:]
 
 
 def _builtin_names():

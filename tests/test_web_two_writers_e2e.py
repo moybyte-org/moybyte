@@ -3,7 +3,7 @@
 console serves, paired by the QR's token, opens a cart in its Editor and
 the board's table holds it within the page's OPEN_MS (worker.js, holdsSay);
 a cart the board's Editor holds, the page's Editor refuses, "Open on the
-console". The board is the web terminal's host harness (tests/test_moy_tty.py),
+console"; an edit is unsaved until the board has it. The board is the web terminal's host harness (tests/test_moy_tty.py),
 whose `hold` and `opens` are the board's Editor and its table.
 
     MOYBYTE_WEB_E2E=1 .venv/bin/python -m pytest tests/test_web_two_writers_e2e.py
@@ -13,6 +13,7 @@ import json
 import os
 import pathlib
 import shutil
+import signal
 import sys
 import tempfile
 import threading
@@ -30,6 +31,7 @@ pytestmark = pytest.mark.skipif(
 
 HELD = "moybyte.star_catcher.moy"
 BOARDS = "moybyte.coin_quest.moy"
+FROZEN_S = 16
 LIVE = ("(function () { var s = document.getElementById('s'); "
         "return !!(s && s.textContent == 'live'); })()")
 
@@ -106,3 +108,63 @@ def test_the_page_s_editor_holds_its_cart_on_the_board_and_reads_the_board_s(
     board = T._tagged(js, "BOARD")
     assert board["edited"] == "Open on the console", board
     assert board["notice"] and board["notice"][0] == "Open on the console", board
+
+
+def test_a_page_s_edit_is_unsaved_until_the_board_has_it(tty_exe, tmp_path, short):
+    """The tab's guard (page_tail.js's UNSAVED) stays up from an edit until
+    the board has the file: the board stands still while the page types and
+    its Editor writes to the page's own store, and the guard goes only after
+    the board runs again and took the push."""
+    import test_web_term_e2e as T
+    host = T._board(tty_exe, short)
+    server, base = T._serve(tmp_path, host.port)
+    main = host.tree / "sd" / "moybyte" / "carts" / HELD / "main.py"
+    before = main.read_text()
+    ran, done = {}, threading.Event()
+
+    def freeze():
+        # the page's hold is on the board's table: its Editor is up
+        while not done.is_set():
+            at = len(host.log())
+            host.say("opens")
+            if host.wait_line("OPENS", at).split()[1:]:
+                break
+            time.sleep(0.25)
+        os.kill(host.proc.pid, signal.SIGSTOP)
+        done.wait(FROZEN_S)
+        ran["board"] = main.read_text()
+        ran["at"] = time.time() * 1000
+        os.kill(host.proc.pid, signal.SIGCONT)
+
+    look = "'%s ' + JSON.stringify({unsaved: UNSAVED, at: Date.now()})"
+    t = threading.Thread(target=freeze, daemon=True)
+    try:
+        t.start()
+        out, js = web_e2e.run(
+            tmp_path, "unsaved", "?dev=1&desktop=1" + T._qr_fragment(host),
+            [{"waitFor": LIVE, "timeout": 60000},
+             {"js": "window.__moyEdited = null, WORKER.postMessage({t: 'edit', cart: %s, "
+                    "tab: 'code'}), 1" % json.dumps(HELD)},
+             {"waitFor": "window.__moyEdited != null", "timeout": 30000},
+             {"wait": 6500},                     # OPEN_MS: the hold is said, the board still
+             {"js": look % "OPENED"},
+             {"js": "document.getElementById('cv').focus(), 1"},
+             {"key": "#"}, {"wait": 5000},       # the idle save is long over
+             {"js": look % "TYPED"},
+             {"waitFor": "UNSAVED === false", "timeout": 60000},
+             {"js": look % "LANDED"}],
+            base, tmp_path / "chrome", boot_ms=60000)
+        t.join(FROZEN_S + 5)
+        after = main.read_text()
+    finally:
+        done.set()
+        t.join(5)
+        server.terminate()
+        host.end()
+    assert T._tagged(js, "OPENED")["unsaved"] is False, "nothing is edited yet"
+    typed, landed = T._tagged(js, "TYPED"), T._tagged(js, "LANDED")
+    assert typed["at"] < ran["at"], "the board ran again too soon to tell"
+    assert ran["board"] == before, "the board stood still"
+    assert typed["unsaved"] is True, "the page calls it saved before the board has it"
+    assert landed["at"] > ran["at"]
+    assert after != before and len(after) == len(before) + 1 and "#" in after, out[-2000:]

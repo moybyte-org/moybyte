@@ -515,7 +515,7 @@ class Scheduler:
         _log(INFO, pid, "start", name)
         tier = app_perms.tier_of(cart, rec)
         if tier == "elf" or (tier in COMPILED and not cart.get("src")):
-            return self.compiled.start(p, ws, cart, tier)
+            return _serving(cart, self.compiled.start(p, ws, cart, tier))
         try:
             roles, names = self._grant(p, ws, cart)
         except (OSError, ValueError) as e:     # the grant table full, a refused kind
@@ -523,8 +523,8 @@ class Scheduler:
             p.state, p.code = EXITED, EXIT_CRASHED
             return None
         if tier == "lua":
-            return self.lua.start(p, lua_chunks(cart), env, roles)
-        return self.python.start(p, cart, rec, env, names, absent)
+            return _serving(cart, self.lua.start(p, lua_chunks(cart), env, roles))
+        return _serving(cart, self.python.start(p, cart, rec, env, names, absent))
 
     def _grant(self, p, ws, cart):
         """Service `p`'s roles on console `ws`: its app's, under the
@@ -764,6 +764,8 @@ class Scheduler:
         p.code = code
         p.ns = None
         _end_grant(p)
+        if p.kind == SERVICE and not p.kernel:
+            _serve_page(p.cart, False)
         self.wakes.end(p.pid)
         if not p.kernel:
             _log(INFO, p.pid, "exit %d" % code)
@@ -1355,6 +1357,28 @@ def on_board(apps, sched=None, budget=None, report=None):
                 and app_perms.app_id(p.cart) in ON_BOARD):
             _log(INFO, p.pid, "its service runs on the board")
             sched.stop(p.pid)
+
+
+def _serve_page(cart, on):
+    """This console's page told whether `cart`'s service runs here
+    (native/moy_net/moy_live_svc.c): its windows there reach it over the live
+    socket, and the page starts none of its own. Nothing on an image that
+    serves no live socket."""
+    try:
+        from moy_net import live_serve
+    except ImportError:
+        return
+    import app_perms
+    app = app_perms.app_id(cart) if cart is not None else None
+    if app:
+        live_serve(app, on)
+
+
+def _serving(cart, pid):
+    """`pid`, a service's start's answer, its page told where it runs."""
+    if pid is not None:
+        _serve_page(cart, True)
+    return pid
 
 
 def service_need(m):

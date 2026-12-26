@@ -1080,6 +1080,47 @@ def test_the_pump_drains_carts_first_then_files(tmp_path):
     assert wb.sync_poll_json() == ""
 
 
+def test_a_save_is_saved_once_the_console_has_it(tmp_path):
+    """The page's word for a save (open_guard.saved_word): "saving" until
+    the console answered for all there was to send, and never "saved" for one
+    it refused; a console's own store owes nobody an answer."""
+    wb, _carts = _wired(tmp_path)
+    og = wb.open_guard
+    was = og._owed[0]
+    d = tmp_path / "files" / "Pictures" / "sunset.moyimg"
+
+    def save(text):
+        d.write_text(text)
+        _bump_mtime(d)
+        og.wrote()
+
+    try:
+        og.page_store(False)
+        og.wrote()
+        assert (og.saved_word(), og.owes()) == ("saved", False)
+        og.page_store()
+        save("9,")
+        assert og.saved_word() == "saving"
+        assert wb.sync_poll_json() and wb.sync_poll_json() == ""
+        assert og.owes(), "the batch is on its way"
+        wb.sync_ack(False)
+        assert wb.sync_poll_json() and og.owes(), "it goes again"
+        wb.sync_ack(True, '{"ok": 1, "err": []}')
+        assert og.owes(), "there may be more to send"
+        assert wb.sync_poll_json() == "" and og.saved_word() == "saved"
+        save("8,8")
+        wb.sync_poll_json()
+        wb.sync_ack(True, '{"ok": 0, "err": [[0, "open on the board"]]}')
+        assert og.saved_word() == og.NOT_KEPT and not og.owes()
+        assert wb.sync_poll_json() == "" and og.saved_word() == og.NOT_KEPT
+        save("7,")
+        assert og.saved_word() == "saving"
+        wb.sync_off()                        # the console refused this page
+        assert og.saved_word() == og.NOT_KEPT
+    finally:
+        og._owed[0] = was
+
+
 def test_the_ack_goes_back_to_the_watcher_that_took(tmp_path):
     """Acking the wrong root would strand its batch in flight forever and
     requeue nothing -- the edit would be silently dropped."""

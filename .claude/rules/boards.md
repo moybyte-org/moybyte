@@ -533,7 +533,8 @@ stages 1–6 all absent. Its README is the authority; what bites:
   carries and how a cable flash, provisioning and an update bring the rest.
 - Both Zeros' consoles are online (`[web] console`): the store keeps no
   browser console add-on unless its owner chose Works offline in the page's
-  Settings (`zero_offline.Offline` behind `/official`), and then the XIAO
+  Settings (`runtime/carts/console_copy.py` behind
+  `/official`), and then the XIAO
   fetches the one that fits from its release after every update
   (`zero_host.make_addon`, `tend_addon`); Remove takes it off and the loader
   is online again. The C3, with no updater, does not offer it. The cable

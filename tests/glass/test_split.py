@@ -143,6 +143,32 @@ def _shell(b):
     assert st == 0 and out, (st, out)
 
 
+def _page_on(b):
+    """A page signed in on its live socket, the browser console switched on for
+    it."""
+    from board_page import BoardPage
+    from glass import test_web as web
+    b.split_page = page = BoardPage(web._served(b), "zbench")
+    token = web._token(b)
+    page.signed(lambda br: br.pair_token(token))
+    b.drain(3.0)
+
+
+def _page_up(b):
+    page = b.split_page
+    return page.closed is None and page.browser.json("GET", "/carts.json")[0] == 200
+
+
+def _page_off(b):
+    page = b.split_page
+    if page.c is not None:
+        page.drop()
+        kid = page.browser.keys[page.browser.board][0]
+        b.pyval("__import__('moy_net').web_key_drop(%r)" % kid, timeout=20)
+    b.pyexec("ws.web.turn(False)", timeout=30, strict=True)
+    b.drain(6.0)
+
+
 def _song_on(b):
     b.pyexec("__import__('dev_media').play(%r, then=[%r] * 3)" % (SONG_AT, SONG_AT), strict=True)
     b.drain(3.0)
@@ -154,6 +180,9 @@ def _aside(b, name, s):
     if name == "lora":
         back = on_glass.services_aside(b, "moy_lora")
         return back and (lambda _b: back())
+    if name == "page" and STARTS["web console"].up(b):
+        STARTS["web console"].off(b)
+        return STARTS["web console"].on
     if name in ("bluetooth", "web console") and s.up(b):
         s.off(b)
         return s.on
@@ -174,6 +203,7 @@ STARTS = {
                   _val(LORA + "close(%d)" % OWNER), needs=("lora",)),
     "web console": Start(_do("ws.web.turn(True)", 8.0), _val("ws.web.switched_on()"),
                          _do("ws.web.turn(False)", 6.0), needs=("net", "web")),
+    "page": Start(_page_on, _page_up, _page_off, needs=("net", "web", "http")),
     "song": Start(_song_on, _val("(__import__('dev_media').now() or {}).get('state') == 'playing'"),
                   _do("__import__('dev_media').stop()", 2.0), needs=("media", "speaker")),
     "shell": Start(_shell, lambda b: True, lambda b: None, needs=("sh",)),
@@ -181,7 +211,7 @@ STARTS = {
     "lua cart": Start(*_cart("SRAM Grow"), needs=("lua",), push="sram_grow"),
     "native cart": Start(*_cart("Lanes Wasm"), needs=("wasm",), push="lanes_carts"),
 }
-RADIO = ("wifi", "lobby", "web console")
+RADIO = ("wifi", "lobby", "web console", "page")
 
 
 @pytest.fixture(scope="module")

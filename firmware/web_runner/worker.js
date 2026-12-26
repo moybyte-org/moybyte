@@ -236,7 +236,7 @@ const GPIO_MS = 33;
 // SCREEN is waiting -- `updateWants` is false on an idle console, so a page
 // nobody is updating from never touches the wire.
 let updatePoll = null, updateWants = null, updateAck = null, updateOff = null;
-// A Zero's WI-FI (wifi_link.py over the board's sealed /wifi), the same shape
+// A board's WI-FI (wifi_link.py over the board's sealed /wifi), the same shape
 // again: asked once a second while a scan, a move or the open panel waits on
 // it, and seldom otherwise. THE MOVE: a join takes the board off the network
 // this page reaches it over, so from its answer until the board's two windows
@@ -1664,6 +1664,10 @@ let authNeed = null;            // why the last sign-in failed: {pw, wait, why}
 // ({t:"takeback"}), never by itself, so two pages never take it from each
 // other in turn.
 let taken = false;
+// The session this page signed in to, and the one its live socket was last up
+// under, which a sign-in nobody asked for names: the board gives the socket
+// back to it only where no other page took it since (moy_wa_take).
+let mySid = "", liveSid = "";
 const TAKEN_SAYS = "Another browser signed in to this console, so this one was disconnected.";
 let authCable = false;          // the last hello's "cable": the board pairs over the cable
 let pairWait = null;            // resolves the boot a board that has not paired this
@@ -1757,6 +1761,7 @@ function finish(r, fresh) {
         if (r.live) liveDrop(r.live, "proof");     // it waits for a seal that will not come
         return false;
     }
+    mySid = (r.doc && r.doc.sid) || "";
     if (r.live) liveSealNow(r.live);
     signedIn = true;
     sealedOnce = true;
@@ -1927,6 +1932,7 @@ function takenAway() {
 function takeBack() {
     if (!taken) return;
     taken = false;
+    liveSid = "";
     authNeed = null;
     liveRetry = 0;
     if (livePump) { liveOn = true; liveOpen(); }
@@ -2373,7 +2379,7 @@ async function probeLive() {
     }
 }
 
-// Does the serving board manage its Wi-Fi from here (a Zero's /wifi)? One
+// Does the serving board manage its Wi-Fi from here (its /wifi)? One
 // GET before the console exists, which then has that board's station or none.
 async function probeWifi() {
     try {
@@ -2398,7 +2404,10 @@ async function probeWifi() {
 // case one went with a dropped socket. The socket's own beat is the board's
 // liveness then, so the idle heartbeat asks nothing. A page with no live
 // socket (or a board without the hints) keeps its clocks.
-const HINT_MIN_MS = 250, PUSH_BACKSTOP_MS = 15000, STORE_QUIET_MS = 300;
+// A pull reads the whole store, and a console writing on (its Editor's saves)
+// draws its frames beside it: the next waits PULL_REST times what the last took.
+const HINT_MIN_MS = 250, PUSH_BACKSTOP_MS = 15000, STORE_QUIET_MS = 300, PULL_REST = 4;
+let storeNextAt = 0;
 let liveHints = false, officialHint = null, storePulled = null, liveHintsSay = null;
 let wifiHint = false, updateHint = false, storeHintAt = 0, storeBusy = false;
 let pushedWas = false;
@@ -2434,9 +2443,14 @@ function pushPump() {
     if (outstanding) return;                 // this page's own change goes first
     if (cartsLive.size) return;              // ...and Get Carts' request in hand, which brings its own
     if (trashOwes()) return;                 // ...and what goes into its Trash
+    if (now < storeNextAt) return;           // ...and the board has a rest from the last pull
     storeHintAt = 0;
     storeBusy = true;
-    storePull().finally(() => { storeBusy = false; });
+    storePull().finally(() => {
+        const end = performance.now();
+        storeNextAt = end + (end - now) * PULL_REST;
+        storeBusy = false;
+    });
 }
 // The served store over this page's copy (the reload's pull, no cart
 // restarted): every root the VM reads from the store, the carts first, a cart
@@ -2968,7 +2982,8 @@ const liveQ = [];
 // bridge took, each counted at its first sealed frame down once it is up
 // (the sign-in's frames are in the clear, and a socket handed to a bridge
 // still serving another page hears nothing until that page's ends).
-const LIVE = { opens: 0, drops: 0, held: 0, up: 0, down: 0, reqs: 0, rtt: [] };
+const LIVE = { opens: 0, drops: 0, held: 0, up: 0, down: 0, reqs: 0, rtt: [],
+               why: "" };                       // its last close: code and reason
 function liveSend(ws, pl) {
     if (!liveSealed) { ws.send(pl); return; }
     const n = sw().up(1, swPut(pl));
@@ -3103,7 +3118,8 @@ async function liveAuth(text) {
 // socket sealed under the session (seq 0) from the next frame each way.
 function liveSealNow(ws) {
     if (liveWs !== ws || ws.readyState !== 1 || liveSealed) return;
-    ws.send(new Uint8Array([0x63, 0x53]));
+    const had = (liveSid.match(/../g) || []).map((h) => parseInt(h, 16));
+    ws.send(new Uint8Array([0x63, 0x53, ...had]));
     sw().ws(1, 0);
     liveSealed = true;
     liveUp(ws);
@@ -3178,7 +3194,9 @@ function liveOpen() {
     if (liveWs || !liveOn || taken) return;
     let target = "/live";
     liveSealed = false;
-    const resume = signedIn && !authOpen && !liveClear;
+    // a session the board never gave the socket to resumes nothing: the page
+    // signs in anew, naming the one it had
+    const resume = signedIn && !authOpen && !liveClear && (!liveSid || liveSid === mySid);
     liveClear = false;
     if (resume) {
         const C = sw();
@@ -3221,7 +3239,7 @@ function liveOpen() {
             const n = sw().down(1, swPut(u8));
             if (n < 0) { liveDrop(ws, "seal"); return; }
             u8 = swGet(n);
-            if (ws.up && !ws.held) { ws.held = true; LIVE.held++; }
+            if (ws.up && !ws.held) { ws.held = true; LIVE.held++; liveSid = mySid; }
         }
         liveHeard = performance.now();
         LIVE.down++;
@@ -3240,6 +3258,8 @@ function liveOpen() {
         liveWs = null;
         reqEnd(liveFailed("closed"));
         LIVE.drops++;
+        LIVE.why = c.code + (c.reason ? " " + c.reason : "");
+        console.log("[moy] live socket closed: " + LIVE.why);
         // a sealed upgrade refused: the board forgot the session (it
         // restarted), so the next socket signs in
         if (!opened && resume) signedIn = false;
@@ -3931,8 +3951,7 @@ function syncPump() {
 
 // A BOARD TOO BUSY FOR A BATCH. A 503 that is not the goodbye is a board
 // that answered with no room for this batch now: a Zero's one heap, which
-// holds a request on the live socket whole (moy_live.c, THE REQUESTS), or a
-// game that kept its VM from the write (moy_webhost.c, sync_post). The batch
+// holds a request on the live socket whole (moy_live.c, THE REQUESTS). The batch
 // goes again on the next sweep, the batches after it smaller
 // (web_boot.sync_busy) down to one op each. A board still too busy for one
 // after SYNC_BUSY_TRIES answers in a row has the batch dropped, as a full

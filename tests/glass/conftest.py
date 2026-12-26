@@ -18,6 +18,8 @@ everything, holding the end to it (tests/glass/perf.py).
 
 import contextlib
 
+import warnings
+
 import pytest
 
 import board_session   # tools/, on the path on_glass puts it on
@@ -48,6 +50,7 @@ def _area(item):
 def pytest_configure(config):
     for line in ("needs(*names): the capabilities the check needs (tools/board_caps.py)",
                  "peer_needs(*names): what a pair check needs of the peer board",
+                 "crashes_the_console: the check crashes its console on purpose",
                  "check(name): the generic check a [[hardware.resource]] row names",
                  "xfail_on(*boards, reason): a strict xfail on boards new to the check"):
         config.addinivalue_line("markers", line)
@@ -162,6 +165,9 @@ def board():
     its desk, an attach-only one with the diag off."""
     p4 = glass.has("esp32p4")
     with on_glass.session(glass.PORT, board_dir=glass.BOARD_DIR) as b:
+        old = on_glass.crash_left(None, b.pyval(on_glass.CRASH, timeout=20))
+        if old:
+            warnings.warn("before this suite %s" % old)
         glass.arm(b)
         yield b
         if glass.CHAOS:
@@ -190,16 +196,20 @@ def left_as_found(request):
     board, and a check that left the browser console holding the radio
     failed every later check that read it. The check that leaked fails at
     its teardown, naming what it left; the next check is held to what it
-    finds. The start probe goes
-    without: a state read leaves garbage its heap line would count."""
+    finds. A console that crashed under a check fails that check, whatever it
+    asserted: the board starts again and answers the next one. The start probe
+    goes without: a state read leaves garbage its heap line would count."""
     if ("board" not in request.fixturenames
             or request.node.name == "test_perf_start_probe"):
         yield
         return
     b = request.getfixturevalue("board")
-    before = _found(b)
+    before, crash = _found(b), b.pyval(on_glass.CRASH, timeout=20)
     yield
     after = _found(b)
+    crashed = on_glass.crash_left(crash, b.pyval(on_glass.CRASH, timeout=20))
+    if crashed and not list(request.node.iter_markers("crashes_the_console")):
+        pytest.fail("%s: %s" % (request.node.name, crashed), pytrace=False)
     left = ["%s %r (found %r)" % (k, more, before[k]) for k, more in
             ((k, on_glass.left_over(before[k], after[k])) for k in FOUND) if more]
     if left:

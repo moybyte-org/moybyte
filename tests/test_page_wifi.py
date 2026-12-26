@@ -1,8 +1,8 @@
-"""A Zero's Wi-Fi, managed from the page it serves.
+"""A board's Wi-Fi, managed from the page it serves.
 
 Three halves, each against the next one's real body:
 
-  * the board's backend (`device/zero_wifi.py`) over a fake radio and a
+  * the board's backend (`device/page_wifi.py`) over a fake radio and a
     fake clock: what the document says (SSIDs, never a password), saving and
     forgetting without leaving the network, a scan asked and polled, and the
     move -- saved only once joined, and a failed one back on the network it
@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT / "device"))
 sys.path.insert(0, str(ROOT / "runtime"))
 sys.path.insert(0, str(ROOT / "firmware" / "web_runner"))
 
-import zero_wifi                                               # noqa: E402
+import page_wifi                                               # noqa: E402
 
 HOME, RPT, AWAY = "Home", "Home_RPT", "Elsewhere"
 
@@ -105,7 +105,7 @@ class Radio:
 @pytest.fixture
 def clock(monkeypatch):
     c = Clock()
-    monkeypatch.setattr(zero_wifi, "ticks_ms", c)
+    monkeypatch.setattr(page_wifi, "ticks_ms", c)
     return c
 
 
@@ -113,7 +113,7 @@ def _board(tmp_path, clock, saved=((HOME, "homepw"),), on=HOME, stranded=None):
     store = tmp_path / "wifi.json"
     store.write_text(json.dumps({"networks": [{"ssid": s, "password": p} for s, p in saved]}))
     radio = Radio(clock, {HOME: ("homepw", -50), RPT: ("rptpw", -70)}, on=on)
-    return zero_wifi.ZeroWifi(str(store), "zero", radio=radio, stranded=stranded,
+    return page_wifi.PageWifi(str(store), "zero", radio=radio, stranded=stranded,
                               join_ms=4000, back_ms=4000, leave_ms=500), radio, store
 
 
@@ -131,7 +131,7 @@ def _saved(store):
 
 def test_the_refusals_are_the_consoles():
     import device_wifi
-    assert zero_wifi.REFUSED == device_wifi.REFUSED
+    assert page_wifi.REFUSED == device_wifi.REFUSED
 
 
 def test_the_document_names_networks_and_never_a_password(tmp_path, clock):
@@ -168,13 +168,13 @@ def test_a_scan_keeps_the_strongest_and_the_saved_and_gives_them_back(tmp_path, 
     _run(w, clock, 600)
     doc = json.loads(w.answer())
     names = [n[0] for n in doc["nets"]]
-    assert names[:zero_wifi.NETS_KEPT] == ["street %02d" % i for i in range(zero_wifi.NETS_KEPT)]
-    assert sorted(names[zero_wifi.NETS_KEPT:]) == sorted([HOME, RPT])    # saved, in range
+    assert names[:page_wifi.NETS_KEPT] == ["street %02d" % i for i in range(page_wifi.NETS_KEPT)]
+    assert sorted(names[page_wifi.NETS_KEPT:]) == sorted([HOME, RPT])    # saved, in range
     assert doc["signal"] == 30                      # the joined network's, as heard
-    clock.ms += zero_wifi.NETS_HOLD_MS - 100
+    clock.ms += page_wifi.NETS_HOLD_MS - 100
     assert not w.busy() and w.nets                  # the panel may still ask
     w.answer()
-    clock.ms += zero_wifi.NETS_HOLD_MS - 100
+    clock.ms += page_wifi.NETS_HOLD_MS - 100
     assert not w.busy() and w.nets                  # ...and each ask holds it
     clock.ms += 200
     assert not w.busy() and w.nets == []
@@ -487,3 +487,45 @@ def test_forget_is_the_network_the_cursor_is_on(panel):
     key(13)
     run(500)
     assert [n["ssid"] for n in _saved(store)] == [HOME]
+
+
+# -- a console with a screen ------------------------------------------------------
+
+def test_a_console_s_page_moves_it_over_the_networks_its_own_panel_keeps(
+        tmp_path, clock, monkeypatch):
+    """console_webhost.ConsoleWifi: saved, forgotten and moved in the store
+    the console's Wi-Fi panel writes; a match on the console holds its
+    network; a move with no way back dials the first saved one."""
+    import types
+    from runtime import moy_docs
+    import console_webhost as cw
+    root = str(tmp_path / "carts")
+    moy_docs.save_wifi([{"ssid": HOME, "password": "homepw"}], root)
+    radio = Radio(clock, {HOME: ("homepw", -50), RPT: ("rptpw", -70)}, on=HOME)
+    dialled = []
+    wlan = types.SimpleNamespace(connect=lambda s, p: dialled.append(s))
+    link = types.SimpleNamespace(active=True)
+    ws = types.SimpleNamespace(link=link, carts_root=root, system=None, wifi=types.SimpleNamespace(
+        _store=moy_docs, _root=root, _ensure_wlan=lambda: wlan))
+    monkeypatch.setitem(sys.modules, "ssh_service",
+                        types.SimpleNamespace(name=lambda _ws: "tdeck-1a2b"))
+    w = cw.ConsoleWifi(ws, radio=radio, join_ms=4000, back_ms=4000, leave_ms=500)
+
+    def saved():
+        return [n["ssid"] for n in moy_docs.load_wifi(root)]
+
+    assert json.loads(w.answer())["host"] == "tdeck-1a2b.local"
+    assert w.request({"action": "add", "ssid": RPT, "password": "rptpw"})[0]
+    assert saved() == [HOME, RPT]
+    ok, why = w.request({"action": "join", "ssid": RPT})
+    assert not ok and "match" in why and not w.busy()
+    link.active = False
+    assert w.request({"action": "join", "ssid": RPT})[0]
+    _run(w, clock, 2000)
+    assert json.loads(w.answer())["ssid"] == RPT and saved() == [RPT, HOME]
+    assert w.request({"action": "forget", "ssid": HOME})[0] and saved() == [RPT]
+    assert w.request({"action": "join", "ssid": AWAY, "password": "x"})[0]
+    _run(w, clock, 600)
+    radio.nets.clear()                      # ...and the one it left went off too
+    _run(w, clock, 10000)
+    assert dialled == [RPT] and json.loads(w.answer())["last"]["ok"] is False

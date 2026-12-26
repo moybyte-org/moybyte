@@ -1,8 +1,8 @@
-"""A Zero's Wi-Fi, managed from the page it serves: the backend of the
+"""A board's Wi-Fi, managed from the page it serves: the backend of the
 webhost's sealed `/wifi` (`moy_webhost.WebHost.wifi`), over this board's
-saved networks (`/moy/wifi.json`, `{"networks": [{"ssid", "password"}]}`,
-the document a console's Wi-Fi panel writes) and the kernel's driver
-(`moy_net.wifi_*`).
+saved networks (a Zero's `/moy/wifi.json`, `{"networks": [{"ssid",
+"password"}]}`; a console's, its Wi-Fi panel's store:
+console_webhost.ConsoleWifi) and the kernel's driver (`moy_net.wifi_*`).
 
     GET  /wifi   the document (`answer`): the network the board is on, its
                  address and signal, the saved networks BY NAME (a password
@@ -23,7 +23,7 @@ and anything else takes the board back to the network it left, for up to
 BACK_MS, without saving a thing. The verdict is `last` in the document,
 keyed by the switch's `id`, which a page that found the board again reads.
 A board that reaches neither calls `stranded` (zero_host walks every saved
-network, and resets into setup with none).
+network, and resets into setup with none; a console dials its first).
 
 The shell's `wifi` (device/zero_shell.py) is this backend's other face:
 the same requests, its scan stepped by the same poll.
@@ -42,7 +42,7 @@ BACK_MS = 15000         # the old network's, after a join that failed
 LEAVE_MS = 500          # the POST's answer is on the wire before the radio moves
 SCAN_MS = 12000         # a scan that has not ended by then has failed
 # The disconnect reasons that end a join at once (a wrong password), as
-# device_wifi.REFUSED; tests/test_zero_wifi.py holds the two equal.
+# device_wifi.REFUSED; tests/test_page_wifi.py holds the two equal.
 REFUSED = (15, 202, 204)
 SSID_MAX = 32
 PASSWORD_MAX = 63
@@ -59,7 +59,7 @@ def _sig(rssi):
     return max(0, min(100, 2 * (int(rssi) + 100)))    # -100 -> 0%, -50 -> 100%
 
 
-class ZeroWifi:
+class PageWifi:
     """The `/wifi` backend: `answer()` the document, `request(doc)` a POST,
     `step()` the poll's slice while `busy()`."""
 
@@ -252,7 +252,7 @@ class ZeroWifi:
         if sw[4] == "leave":
             if waited < self.leave_ms:
                 return False
-            print("ZERO wifi: switching networks")
+            print("WIFI: switching networks")
             self._phase("join")
             try:
                 self.radio.wifi_connect(sw[1], sw[2])
@@ -265,7 +265,7 @@ class ZeroWifi:
             if up and ssid == sw[1]:
                 self._save(sw[1], sw[2], True)
                 self._mdns()
-                print("ZERO wifi: switched, at", ip)
+                print("WIFI: switched, at", ip)
                 return self._settle(True, sw[1])
             if reason in REFUSED:
                 sw[6] = "the password was refused"
@@ -273,15 +273,15 @@ class ZeroWifi:
                 sw[6] = "no answer"
             else:
                 return False
-            print("ZERO wifi: %s -- going back" % sw[6])
+            print("WIFI: %s -- going back" % sw[6])
             return self._back()
         if up:                              # back
             self._mdns()
-            print("ZERO wifi: back at", ip)
+            print("WIFI: back at", ip)
             return self._settle(False, ssid)
         if waited < self.back_ms:
             return False
-        print("ZERO wifi: the old network did not answer either")
+        print("WIFI: the old network did not answer either")
         self._settle(False, None)
         if self.stranded is not None:
             self.stranded()

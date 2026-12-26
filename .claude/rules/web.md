@@ -32,17 +32,18 @@ nor those docs will warn you about:
   (its identity) and the whole file's, and the loader page
   (`firmware/web_runner/loader.html`); the release publishes the cart beside
   the payload (`.claude/rules/ota.md`). A board whose board.toml declares its
-  console online (`[web] console`: the C3 Zero's since 2026-11-23, whose
-  store the add-on outgrew, and the XIAO Zero's since 2026-11-26) keeps no
-  add-on unless its owner chose Works offline in the page's Settings
-  (`zero_offline.Offline`, `firmware/web_runner/offline_link.py`), and its `/` is the loader;
+  console online (`[web] console`: every board) keeps no
+  add-on unless its owner chose Works offline, in the page's Settings or a
+  console's own (`runtime/carts/console_copy.py`,
+  `firmware/web_runner/offline_link.py`; a copy an older firmware left goes by
+  its owner's answer on the page alone), and its `/` is the loader;
   every board's `/loader.html` is too. `docs/web_console_online_2026-11.md`
   §3 and §4 are how it picks a source; what bites is that it runs nothing
   whose sha256 is not the whole-file digest `GET /sync` names, a read from
   its own cache included, and that a local image's mirror is this
   machine's port 8321, where the `moybyte-packs` user unit serves every
   local build's pack from the machine's console store, or a `serve.py` that
-  took the port does (`tools/packsrv/README.md`). EVERY OTHER BOARD HAS THE ADD-ON BY DEFAULT
+  took the port does (`tools/packsrv/README.md`). A board whose board.toml says nothing HAS THE ADD-ON BY DEFAULT
   (owner, 2026-11-17): the website's install writes it into the board's internal
   store (`tools/store_image.py`; a board on a card moves it there on its
   first boot, `moy_seed.bring_addon`, which takes other pages' add-ons off
@@ -576,10 +577,11 @@ nor those docs will warn you about:
   the unsynced-work warning, because board mode keeps no local store. First
   reason wins, so an update nobody needs warning about cannot later be
   re-reported as a loss.
-- **A page a Zero serves manages that board's Wi-Fi** (2026-11-25): its
+- **A page a board serves manages that board's Wi-Fi** (2026-11-25): its
   `ws.wifi` is the board's (`wifi_link.BoardWifi` over the sealed `/wifi`,
-  `device/zero_wifi.py`), probed before boot, so the bar, the Settings row and
-  the one Wi-Fi panel are the board's; anywhere else the page has none (#324).
+  `device/page_wifi.py`), probed before boot, so the bar, the Settings row and
+  the one Wi-Fi panel are the board's, a console's with a screen over the
+  store its own panel keeps (`console_webhost.ConsoleWifi`); anywhere else the page has none (#324).
   What bites: a join MOVES the board off the network the page reaches it
   over, so Settings asks first (`switch_says`), and from the board's answer
   the worker holds the sync's give-up through the board's two windows
@@ -594,10 +596,9 @@ nor those docs will warn you about:
   console its passes are its own task's (`moy_web`, THE SERVER'S TASK), so no
   frame waits on a page, a pairing or a slow client: a connection waits in
   the task's set until its bytes come, its head within `MOY_HTTP_RECV_MS`
-  and its body within `MOY_HTTP_BODY_MS` of it. What the page writes into
-  the internal flash runs on the VM's task (`moy_vol.h`, THE WRITER'S TASK):
-  the request waits `MOY_WEB_DEFER_MS` for it, then answers 503 with nothing
-  written, which the page sends again. `device/moy_webhost.py`
+  and its body within `MOY_HTTP_BODY_MS` of it. What the page writes is that
+  task's too, on a card and on the internal flash alike (`moy_kvfs.c`, A
+  WRITE NEEDS AN INTERNAL STACK). `device/moy_webhost.py`
   is its Settings contract and answers the routes the VM owns (`/run`,
   `/update`), which the C parks for the frame's poll to take; the Zero's `/gpio` is
   the C's own route over its pin table, and its setup form rides the same
@@ -615,44 +616,44 @@ nor those docs will warn you about:
   events → InputState/Pointer, which the sync RPC speaks). The recording-tier
   surface machinery in `wm_windowed` and the kernel's surface table were
   deleted on 2026-10-27 (`docs/surface_model_v1.md` §16).
-- **The live socket is a Zero's page's, and the worker's to move** (#256,
-  `native/moy_net/moy_live.h`): one sealed WebSocket to `GET /live` (seal
-  slot 1; seq 0 on a socket that signed in on itself), multiplexed by its frames' first byte, served
-  on the board's own task. Its terminal channel ('t') is the page's
-  Terminal (`native/moy_tty/moy_tty_live.c`): a Zero serves no `GET /term`,
-  which the consoles' pages keep (seal slot 0). Its request channel
-  (`moy_live.c`, THE REQUESTS) carries the page's sealed requests, the
-  pulls, syncs, songs and probes, to the webhost's own routes and answers
-  them there: each request is sealed as a sealed route's inside the
-  socket's seal, so the board serves the page ONE connection (an https page
-  holds one TLS connection's RAM, the reason: owner, 2026-11-26). The
-  sign-in rides it too (`moy_live.c`, THE SIGN-IN): a page with no session
-  opens the socket in the clear, signs in on it, and seals it under the
-  session that made, and nothing else is served before. Such a board
-  refuses `POST /auth` and every sealed route over HTTP (410); its HTTP is
-  the bundle, the marker, the open probe and the upgrade, and the setup
-  form's host. `worker.js`'s `boardFetch` and `authPost` are the one
-  wrapper: the socket where the probe names `req`, HTTP on a board without
-  the socket (the consoles). Its control channel's hints
-  (`moy_live.c`, THE HINTS) say when what the page reads from those routes
-  changed (the store, `/wifi`, `/update`, `/official`), and while the socket
-  is open the worker asks them on a hint, never on its clocks. Its first channel relays the board's ESP-NOW, so
-  the page's link (`moy_link_web.c`, the kernel's Match over it) plays a
-  console's match, a Python cart's as a Lua one's: the wasm computes floats
-  as the boards' do (REPR_C over 32-bit words, single precision,
-  `variant/mpconfigvariant.h`), which the lockstep contract requires
-  (`docs/netplay_v1.md` §5). So a count, an address or a time the page and
-  the VM exchange rides an integer, never a float, which keeps 22 bits:
-  `web_boot._PCM` is 64-bit integers, and `time.time()` is whole seconds
-  as on a board. Its device channel ('d') relays the board's device APIs
-  that have a relay list (`native/moy_kernel/moy_dev_kinds.h`, THE RELAY;
-  lora): the probe names them, and the page's handles of them are remote
-  rows of its handle table (`moy_dev_web.c`) that never wait on the socket,
-  served on the board under the page session's own process, which its end
-  sweeps. A Python program holds faces, not handles, so a relayed device is
-  absent to it (`app_perms._why_absent`). The worker moves its bytes between
-  frames (`liveStep`, `web_boot.live_*`), never inside a step, and reopens a
-  dropped socket itself; a console board builds no bridge and 404s the probe.
+- **The live socket is a board's page's, and the worker's to move** (#256,
+  `native/moy_net/moy_live.h`): one sealed WebSocket to `GET /live` (seal slot
+  1; seq 0 on a socket that signed in on itself), multiplexed by its frames'
+  first byte, served on the board's own task. Its terminal channel ('t') is the
+  page's Terminal (`native/moy_tty/moy_tty_live.c`): a board serves no `GET
+  /term`. Its request channel (`moy_live.c`, THE REQUESTS) carries the page's
+  sealed requests, the pulls, syncs, songs and probes, to the webhost's own
+  routes and answers them there: each request is sealed as a sealed route's
+  inside the socket's seal, so the board serves the page ONE connection (an
+  https page holds one TLS connection's RAM, the reason: owner, 2026-11-26).
+  The sign-in rides it too (`moy_live.c`, THE SIGN-IN): a page with no session
+  opens the socket in the clear, signs in on it, and seals it under the session
+  that made, and nothing else is served before. Such a board refuses `POST
+  /auth` and every sealed route over HTTP (410); its HTTP is the bundle, the
+  marker, the open probe and the upgrade, and the setup form's host.
+  `worker.js`'s `boardFetch` and `authPost` are the one wrapper: the socket
+  where the probe names `req`, HTTP on a board without the socket (the dev
+  server). Its control channel's hints (`moy_live.c`, THE HINTS) say when what
+  the page reads from those routes changed (the store, `/wifi`, `/update`,
+  `/official`), and while the socket is open the worker asks them on a hint,
+  never on its clocks. Its first channel relays a Zero's ESP-NOW (a board with
+  a screen plays its own matches on its radio, `MOY_LIVE_RADIO`), so the page's
+  link (`moy_link_web.c`, the kernel's Match over it) plays a console's match,
+  a Python cart's as a Lua one's: the wasm computes floats as the boards' do
+  (REPR_C over 32-bit words, single precision, `variant/mpconfigvariant.h`),
+  which the lockstep contract requires (`docs/netplay_v1.md` §5). So a count,
+  an address or a time the page and the VM exchange rides an integer, never a
+  float, which keeps 22 bits: `web_boot._PCM` is 64-bit integers, and
+  `time.time()` is whole seconds as on a board. Its device channel ('d') relays
+  the board's device APIs that have a relay list
+  (`native/moy_kernel/moy_dev_kinds.h`, THE RELAY; lora): the probe names them,
+  and the page's handles of them are remote rows of its handle table
+  (`moy_dev_web.c`) that never wait on the socket, served on the board under
+  the page session's own process, which its end sweeps. A Python program holds
+  faces, not handles, so a relayed device is absent to it
+  (`app_perms._why_absent`). The worker moves its bytes between frames
+  (`liveStep`, `web_boot.live_*`), never inside a step, and reopens a dropped
+  socket itself; a host with no bridge 404s the probe.
 - **THE BROWSER CONSOLE IS A BACKGROUND SERVICE, AS SSH IS** (owner,
   2026-11-10, #256; it replaced 2026-08-25's parked glass): Settings' Browser
   console switch (and Services' row) serves the page while the glass stays
@@ -666,7 +667,14 @@ nor those docs will warn you about:
   cart (`moy_net.web_open`), and a page's write into it is refused "open on
   the board"; the page says what it holds (sealed `POST /open`, the
   worker's `holdsSay`, kept `MOY_WEB_OPEN_MS`), and the glass's Editor
-  doors refuse those with a notice. The side that opened first keeps it.
+  doors refuse those with a notice. A note, a drawing and a story are held
+  the same way (`open_guard.hold`, by the app that opens it): the other
+  side's Notes and Storybook refuse it with a notice, and its Paint shows it
+  only to look at. The side that opened first keeps it.
+  A page's save lands in the page first and reaches the console with the next
+  push, so an app calls it by `open_guard.saved_word()`: "saving" until a
+  sweep finds nothing left to send, NOT_KEPT once the console refused it, and
+  the page asks before its tab closes meanwhile.
   The switch is the kernel's (`native/moy_net/moy_webconsole.c`)
   and **a start never waits**: it returns JOINING, the frame's poll binds once
   the WiFi driver's link has an address (the kernel dials the network it kept),

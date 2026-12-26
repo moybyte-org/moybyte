@@ -28,7 +28,7 @@ import cart_index                   # noqa: E402
 import moy_webhost                  # noqa: E402
 import zero_host                    # noqa: E402
 import zero_setup                   # noqa: E402
-import zero_wifi                    # noqa: E402
+import page_wifi                    # noqa: E402
 
 CONF = json.load(open(sys.argv[3]))
 # The Wi-Fi panel stays open until a heap is asked for, however long the round
@@ -65,7 +65,7 @@ class Kernel:
 def main():
     zero_host.moy_kernel = Kernel()
     zero_host.connect = lambda **kw: "127.0.0.1"
-    zero_host.make_wifi = lambda name: zero_wifi.ZeroWifi(zero_host.WIFI_STORE, name,
+    zero_host.make_wifi = lambda name: page_wifi.PageWifi(zero_host.WIFI_STORE, name,
                                                          radio=Radio())
     zero_host._ZeroWifi.status = lambda self: (True, "bench", "127.0.0.1")
     zero_host.console_online = lambda: True     # no add-on to fetch: the page is elsewhere
@@ -73,7 +73,7 @@ def main():
         setattr(zero_host, name, getattr(zero_host, name)[1:])      # under the working directory
     if CONF.get("step") is not None:
         zero_host.GC_STEP = CONF["step"]
-    zero_wifi.NETS_HOLD_MS = PANEL_OPEN
+    page_wifi.NETS_HOLD_MS = PANEL_OPEN
     cart_index.INDEX_KEYS = tuple((k[0], k[1]) for k in CONF["keys"])
     moy_webhost.DEFAULT_PORT = CONF["port"]
     for d in (zero_host.ROOT, zero_host.SYSTEM_DIR, zero_host.UPDATE_DIR):
@@ -104,10 +104,10 @@ def main():
             line = sys.stdin.readline().strip()
             if not line or line == "quit":
                 return ballast
-            zero_wifi.NETS_HOLD_MS = 0            # the Wi-Fi panel closed
+            page_wifi.NETS_HOLD_MS = 0            # the Wi-Fi panel closed
             for _ in range(TURNS):
                 turn()
-            zero_wifi.NETS_HOLD_MS = PANEL_OPEN
+            page_wifi.NETS_HOLD_MS = PANEL_OPEN
             gc.collect()
             print("HEAP", line, gc.mem_free(), gc.mem_alloc(),
                   " ".join(m for m in sorted(sys.modules) if m not in started) or "-")

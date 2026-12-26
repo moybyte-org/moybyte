@@ -1,6 +1,6 @@
 """A Zero's Wi-Fi from the page it serves, in a REAL browser, against the
 board twin (serve.py `--carts D --wifi W`: the board's own /wifi backend,
-device/zero_wifi.py, over a fake radio that drops every request while it is
+device/page_wifi.py, over a fake radio that drops every request while it is
 off the network the page reached it over).
 
 One page, driven as a person drives it -- the system menu, Settings' Wi-Fi
@@ -169,7 +169,7 @@ def test_the_boards_wifi_is_managed_from_its_page(tmp_path):
                  + _move(RPT, "rptpw", 2)
                  + [{"waitFor": "window.__moyLinkCard && window.__moyLinkCard.go",
                      "timeout": 30000}, {"wait": 500}, _say("MOVED")])
-        out, js = web_e2e.run(tmp_path, "zero_wifi", "?dev=1&handheld=1", steps, base,
+        out, js = web_e2e.run(tmp_path, "page_wifi", "?dev=1&handheld=1", steps, base,
                               tmp_path / "chrome", boot_ms=30000)
     finally:
         p.terminate()
