@@ -59,7 +59,8 @@ class AppFace:
         self.on_change = False       # an app on the verbs: drawn on change (animates())
         self._masks = None            # ws.input.button_masks, bound for an app's run
         self.rests = False          # an app whose page says itself what it owes (`rest`): a Lua or compiled one
-        self._title = ""            # ...and the page its last frame named
+        self._title = ""            # ...and the page its last frame named,
+        self._way = False           # ...and whether it had a way back
         self._kept = False            # whether its canvas kept the page for the frame begun last
         self._owe = 0                 # drawn frames it still owes after the last change
         # An app on the verbs draws through its app host (`begin`):
@@ -435,8 +436,8 @@ class AppFace:
         due = _run_due()
         st = _pointer_state(ws.input, _UI_POINTER)
         if not drew:
-            if due or st[2] != self._saw[2]:    # (a pointer gone takes its mark along)
-                self.owe()
+            if (due or st[2] != self._saw[2]) and self._owe < 1:    # (a pointer gone takes its mark along)
+                self._owe = 1           # its own frame (`animates`): the desk about it owes none
             return
         self._drew = True
         ch = self.change
@@ -448,8 +449,10 @@ class AppFace:
         elif self._owe:
             self._owe -= 1
         title = _ui_draw.page_title(_ui_draw.RUN_UI)
-        if title != self._title:
-            self._title = title         # the bar names the page a frame after it
+        way = self._app_back(False)
+        if title != self._title or way != self._way:
+            self._title = title         # the bar names the page, and has its Back, a frame after it
+            self._way = way
             self.owe()
 
     def unchanged(self):

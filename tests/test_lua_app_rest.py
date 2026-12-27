@@ -26,7 +26,9 @@ ui.page("rest", function()
   ui.rows("rows", function() ui.label("{.i} {.n}") end)
   ui.button("show")
   ui.button("go")
+  ui.button("later")
 end)
+ui.action("later", "Later", function() ui.after(700, "show") end)
 ui.action("go", "Go on", function() ui.push("next") end)
 ui.page("next", function() ui.label("The next page") ui.button("show") end, { title = "Next" })
 '''
@@ -134,3 +136,23 @@ def test_a_finger_gone_takes_its_mark_along(app):
     _frames(ws, drv, 8)
     at_rest, whole = _whole(ws, drv)
     assert at_rest == whole
+
+
+@pytest.mark.parametrize("app", [False], ids=["desk"], indirect=True)
+def test_what_a_timer_writes_is_no_frame_of_the_desk(app):
+    """The app draws what its timer wrote, and the desk about its window owes no frame for it: on
+    a glass of three buffers neither owes the other two a copy."""
+    ws, drv = app
+    ws.sys_canvas.RETAINED_FRAMES = 3
+    for _ in range(2):
+        drv.press("down")
+        _frames(ws, drv, 6)
+    drv.press("a")
+    _frames(ws, drv, 6)                 # the press's own frames
+    seen = []
+    for _ in range(60):
+        got = _frames(ws, drv, 1)
+        time.sleep(0.02)
+        if got[1]:
+            seen.append((got, ws.wm._full_debt))
+    assert seen and set(seen) == {((1, 1), 0)}, seen
