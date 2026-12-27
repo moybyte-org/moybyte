@@ -62,21 +62,36 @@ static void bus_write(unsigned int address, cc_bool high, cc_bool low, cc_u16f w
 // is the core's bus, the reference check_gen.py holds this one to.
 #ifndef GEN_PLAIN_68K
 #define direct(address) gen_bus_word(address)
-#define direct_ram(address) ((address) >= 0xE00000u ? g_gen_bus.ram + ((address) / 2 & 0x7FFFu) : NULL)
+#define direct_ram(address) ((address) >> 21 == 7u ? g_gen_bus.ram + ((address) / 2 & 0x7FFFu) : NULL)
 #else
 #define direct(address) ((const cc_u16l *)NULL)
 #define direct_ram(address) ((cc_u16l *)NULL)
 #endif
 
-unsigned int m68k_read_memory_8(unsigned int address) {
-    cc_bool odd = (address & 1u) != 0;
+// The 64 KB a word of 24 bits' address lies in, or NULL: most of what is read.
+#ifndef GEN_PLAIN_68K
+#define block_of(address) g_gen_bus.block[(address) >> 16]
+#else
+#define block_of(address) ((const cc_u16l *)NULL)
+#endif
+
+static __attribute__((noinline)) cc_u16f read_other(unsigned int address, cc_bool high, cc_bool low) {
     const cc_u16l *word = direct(address);
-    return ((word != NULL ? *word : bus_read(address, !odd, odd)) >> (odd ? 0 : 8)) & 0xFFu;
+    return word != NULL ? *word : bus_read(address, high, low);
+}
+
+unsigned int m68k_read_memory_8(unsigned int address) {
+    const cc_u16l *block = block_of(address);
+    if (block != NULL) {
+        return *((const cc_u8l *)block + ((address & 0xFFFFu) ^ 1u));   // a word's high byte is the even one
+    }
+    cc_bool odd = (address & 1u) != 0;
+    return (read_other(address, !odd, odd) >> (odd ? 0 : 8)) & 0xFFu;
 }
 
 unsigned int m68k_read_memory_16(unsigned int address) {
-    const cc_u16l *word = direct(address);
-    return word != NULL ? *word : bus_read(address, cc_true, cc_true) & 0xFFFFu;
+    const cc_u16l *block = block_of(address);
+    return block != NULL ? block[(address & 0xFFFFu) / 2] : read_other(address, cc_true, cc_true) & 0xFFFFu;
 }
 
 unsigned int m68k_read_memory_32(unsigned int address) {
@@ -137,27 +152,25 @@ void m68k_write_memory_32(unsigned int address, unsigned int value) {
 
 gen_bus_t g_gen_bus;
 
-const unsigned short *g_gen_code;       // the window code runs in, and where it is
-unsigned int g_gen_code_at, g_gen_code_bytes;
-
+#ifndef GEN_PLAIN_68K
+void m68k_code_window(const unsigned short *code, unsigned int at, unsigned int bytes);     // musashi.patch
 // A word of code outside the window: the window moves to it, where it has one.
-unsigned int gen_fetch(unsigned int address) {
+unsigned int m68k_code_fetch_16(unsigned int pc) {
+    unsigned int address = pc & 0xFFFFFFu, w = address / GEN_WINDOW;
     const cc_u16l *word = direct(address);
     if (word == NULL) {
         return bus_read(address, cc_true, cc_true) & 0xFFFFu;
     }
     if (address < 0x400000u) {
-        unsigned int w = address / GEN_WINDOW;
-        g_gen_code_at = w * GEN_WINDOW;
-        g_gen_code_bytes = g_gen_bus.bytes[w];
-        g_gen_code = g_gen_bus.words[w];
+        m68k_code_window(g_gen_bus.words[w], pc - address % GEN_WINDOW, g_gen_bus.bytes[w]);
     } else {
-        g_gen_code_at = address & 0xFF0000u;
-        g_gen_code_bytes = 0x10000;
-        g_gen_code = g_gen_bus.ram;
+        m68k_code_window(g_gen_bus.ram, pc & ~0xFFFFu, 0x10000);
     }
     return *word;
 }
+#else
+#define m68k_code_window(code, at, bytes)
+#endif
 
 void gen_bus_remap(const ClownMDEmu *emu) {
     cc_u32f rom = emu->cartridge_buffer_length * 2;
@@ -165,12 +178,19 @@ void gen_bus_remap(const ClownMDEmu *emu) {
     g_gen_bus.save = emu->state.external_ram.mapped_in;
     g_gen_bus.in = emu->state.cartridge_inserted;
     g_gen_bus.ram = (cc_u16l *)emu->state.m68k.ram;
-    g_gen_code_bytes = 0;
+    m68k_code_window(NULL, 0, 0);
     for (unsigned int w = 0; w < 8; w++) {
         cc_u32f from = g_gen_bus.banks[w] * (cc_u32f)GEN_WINDOW;
         cc_bool ours = g_gen_bus.in && from < rom && !(w >= 4 && g_gen_bus.save);
         g_gen_bus.words[w] = ours ? emu->cartridge_buffer + from / 2 : NULL;
         g_gen_bus.bytes[w] = !ours ? 0 : rom - from < GEN_WINDOW ? (cc_u32l)(rom - from) : GEN_WINDOW;
+        for (unsigned int b = 0; b < GEN_WINDOW >> 16; b++) {
+            g_gen_bus.block[w * (GEN_WINDOW >> 16) + b] =
+                (b + 1) << 16 <= g_gen_bus.bytes[w] ? g_gen_bus.words[w] + (b << 15) : NULL;
+        }
+    }
+    for (unsigned int b = 0xE0; b < 0x100; b++) {
+        g_gen_bus.block[b] = g_gen_bus.ram;
     }
 }
 

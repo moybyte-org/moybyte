@@ -20,6 +20,7 @@
 #define GEN_WINDOW 0x80000u
 
 typedef struct {
+    const cc_u16l *block[256];          // each 64 KB the bus has no say in, the cartridge's whole ones and the RAM's
     const cc_u16l *words[8];
     cc_u32l bytes[8];                   // what the window holds of the ROM: 0 is the bus's
     cc_u16l *ram;                       // the 68000's 64 KB
