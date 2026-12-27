@@ -33,6 +33,10 @@ live register, which on the thread beside the emulator is a later line's. With
 GPSP_VIDEO_OWN the renderer reads a copy of video memory of its own, which
 the writes mark and a line's record brings up to date (video_line.h).
 
+And a line is drawn into two lines of its renderer's own and copied from there:
+the core lays an OBJ window's inside out in the place of the next line, which
+the other thread may have drawn already.
+
 diff --git a/cpu.cc b/cpu.cc
 index ebc86e3..bd05214 100644
 --- a/cpu.cc
@@ -1314,7 +1318,7 @@ index 3994cf8..09d2cae 100644
      io_irq_check 0x208, .Lslow\@
      addi RV_BUDGET, RV_BUDGET, -1
 diff --git a/video.cc b/video.cc
-index 4e3fc3e..c6ff865 100644
+index 4e3fc3e..6f32933 100644
 --- a/video.cc
 +++ b/video.cc
 @@ -33,9 +33,7 @@ static u32 render_cycles;
@@ -1582,7 +1586,7 @@ index 4e3fc3e..c6ff865 100644
    // TODO: check if these are reversed when top-bottom are also reversed.
    if (top > 227)     // This causes the window to be invisible
      return false;
-@@ -2675,102 +2757,133 @@ static const u8 active_layers[] = {
+@@ -2675,102 +2757,137 @@ static const u8 active_layers[] = {
    0,
  };
  
@@ -1706,7 +1710,10 @@ index 4e3fc3e..c6ff865 100644
 +  vline = line;
 +  u16 dispcnt = read_ioreg(REG_DISPCNT);
 +  u32 vcount = read_ioreg(REG_VCOUNT);
-+  u16 *screen_offset = get_screen_pixels() + (vcount * get_screen_pitch());
++  /* An OBJ window's inside is laid out where the next line is (PIXCOPY), which
++     beside another line's draw is a second line of this renderer's own. */
++  static u16 lines[2 * GBA_SCREEN_PITCH] __attribute__((aligned(16)));
++  u16 *screen_offset = lines;
 +  u32 video_mode = dispcnt & 0x07;
 +
 +  if(line->obj_state != obj_state)
@@ -1734,6 +1741,7 @@ index 4e3fc3e..c6ff865 100644
 -  gpsp_benchmark_video_detail_add(GPSP_BENCHMARK_VIDEO_DRAW,
 -    gpsp_benchmark_video_detail_now() - phase_start);
 -#endif
++  memcpy(get_screen_pixels() + (vcount * get_screen_pitch()), lines, GBA_SCREEN_PITCH * sizeof(u16));
 +}
  
 -  // Mode 0 does not use any affine params at all.
