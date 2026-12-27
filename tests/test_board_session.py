@@ -96,3 +96,10 @@ def test_a_board_py_verb_is_refused_while_another_session_holds_the_board(capsys
         assert board.main(["tdeck", "state"]) == 2
     err = capsys.readouterr().err
     assert "tdeck belongs to another session: pid %d" % os.getpid() in err
+
+
+def test_a_session_marks_its_checkout_as_used(tmp_path, monkeypatch):
+    """What `tools/worktree.py prune` reads."""
+    monkeypatch.setattr(bs, "USED", str(tmp_path / "b" / "board_used"))
+    with bs.take("tdeck"):
+        assert os.path.exists(bs.USED)

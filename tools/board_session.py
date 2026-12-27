@@ -29,6 +29,8 @@ import time
 
 ENV = "MOYBYTE_BOARD_SESSIONS"
 DIR_ENV = "MOYBYTE_SESSION_DIR"
+USED = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                    ".build", "board_used")
 
 
 class BoardSessionHeld(RuntimeError):
@@ -119,7 +121,13 @@ def _lock(fh, tries=20):
 @contextlib.contextmanager
 def take(board, what=None):
     """Hold `board` for the block. Inside a session that already holds it
-    (this process's, or the one that started it), the block runs as its part."""
+    (this process's, or the one that started it), the block runs as its part.
+    USED is touched: `tools/worktree.py prune` keeps a tree that drove a board
+    in the last hours."""
+    with contextlib.suppress(OSError):
+        os.makedirs(os.path.dirname(USED), exist_ok=True)
+        with open(USED, "a"):
+            os.utime(USED)
     os.makedirs(lock_dir(), exist_ok=True)
     fh = open(_path(board), "a+")
     try:

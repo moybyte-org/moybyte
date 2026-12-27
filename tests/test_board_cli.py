@@ -1142,7 +1142,7 @@ def _flash_waits(monkeypatch, booting):
     monkeypatch.setattr(board, "attach", lambda name, dirs, port=None, force=False: (
         did.append(("attach", port)) or types.SimpleNamespace(close=lambda: None)))
     a = argparse.Namespace(build=False, port="/dev/x", force=False, wipe_nvs=False,
-                           timeout=120.0)
+                           timeout=120.0, image_of=None, new_table=False, main=False)
     assert board.cmd_flash("guition_p4", DIRS, a) == 0
     return did
 
@@ -1184,7 +1184,7 @@ def test_a_first_flash_on_a_named_port_learns_the_board(tmp_path, monkeypatch):
             pass
     monkeypatch.setattr(board, "P4Board", _Desk)
     a = argparse.Namespace(build=False, port="/dev/x", force=False, wipe_nvs=False,
-                           timeout=120.0)
+                           timeout=120.0, image_of=None, new_table=False, main=False)
     assert board.cmd_flash("cores3", DIRS, a) == 0
     assert board.load_identities() == {"02:00:00:00:00:09": "cores3"}
 

@@ -11,6 +11,7 @@ esptool is stubbed to a recorder, so every assertion is on the sequence of
 commands the tool would have run, not on a return value.
 """
 
+import json
 import re
 import subprocess
 import sys
@@ -34,6 +35,13 @@ BOARDS = {"tdeck": TDECK, "p4": P4, "guition-s3": GUITION,
           "guition-p4": GUITION_P4, "elecrow-p4": ELECROW_P4}
 
 SUBCOMMANDS = ("erase_region", "write_flash", "read_flash")
+
+
+@pytest.fixture(autouse=True)
+def _own_image(request, monkeypatch):
+    """The image is this checkout's, but for the tests of that rule."""
+    if "tree" not in request.fixturenames:
+        monkeypatch.setattr(board_flash, "refusal", lambda *a, **k: "")
 
 
 class _Esptool:
@@ -428,7 +436,7 @@ class _Board(_Esptool):
         return rc
 
 
-def _flash_over(monkeypatch, tmp_path, board_table, image_entries, codes=()):
+def _flash_over(monkeypatch, tmp_path, board_table, image_entries, codes=(), **kw):
     """Flash the P4 with an image whose table is `image_entries` onto a board
     holding `board_table`, its store holding its code area (the one-slot
     tests below read that)."""
@@ -441,7 +449,7 @@ def _flash_over(monkeypatch, tmp_path, board_table, image_entries, codes=()):
     path.parent.mkdir(parents=True, exist_ok=True)
     at = board_flash.table_offset(P4) - int(fl["offset"], 0)
     path.write_bytes((b"\xe9" * at) + _table(image_entries) + b"\xe9" * 64)
-    return board_flash.flash(str(P4), "/dev/fake", verify=False), fake
+    return board_flash.flash(str(P4), "/dev/fake", verify=False, **kw), fake
 
 
 def test_a_flash_that_moves_the_store_erases_its_first_blocks_before_it_writes(
@@ -652,6 +660,7 @@ def _flash_whole(monkeypatch, tmp_path, board_table, image_entries, **kw):
     path = tmp_path / fl["image"]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(bytes(image))
+    kw.setdefault("new_table", True)
     rc = board_flash.flash(str(P4), "/dev/fake", verify=False, **kw)
     return rc, fake, base, bytes(image)
 
@@ -930,3 +939,89 @@ def test_the_official_carts_install_keeps_what_the_store_s_re_seed_keeps(
     assert tree("moybyte.same.moy") == held["moybyte.same.moy"]
     assert sorted(p.name for p in root.parent.iterdir()) == ["carts", "install"]
     assert not list((root.parent / "install").iterdir())
+
+
+# -- whose image a flash writes (board_flash.py, THE IMAGE IS THIS CHECKOUT'S) --------
+
+
+def _git(cwd, *args):
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                          cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def tree(tmp_path, monkeypatch):
+    """A main checkout with a worktree, each with a P4 image built from its
+    HEAD: (the main checkout, the worktree, HEAD)."""
+    main, wt = tmp_path / "main", tmp_path / "wt"
+    main.mkdir()
+    _git(main, "init", "-q")
+    _git(main, "commit", "-q", "--allow-empty", "-m", "a")
+    _git(main, "worktree", "add", "-q", str(wt))
+    head = _git(wt, "rev-parse", "HEAD")
+    for root in (main, wt):
+        _stamp(root, head[:8])
+    monkeypatch.setattr(board_flash, "ROOT", wt)
+    return main, wt, head
+
+
+def _stamp(root, commit):
+    image = root / board_config.load(P4)["flash"]["image"]
+    image.parent.mkdir(parents=True, exist_ok=True)
+    image.write_bytes(b"\xe9")
+    stamp = image.parent / "ota_build.json"
+    if commit is None:
+        stamp.unlink()
+    else:
+        stamp.write_text(json.dumps({"commit": commit}))
+
+
+def test_an_image_of_this_checkout_is_flashed_changed_tree_or_not(tree):
+    _main, wt, head = tree
+    assert board_flash.refusal(P4) == ""
+    _stamp(wt, head[:8] + "+")
+    assert board_flash.refusal(P4) == ""
+
+
+@pytest.mark.parametrize("built", ["3178ae9f", "3178ae9f+", None])
+def test_another_commit_s_image_is_refused_until_the_flash_names_it(tree, built):
+    _main, wt, head = tree
+    _stamp(wt, built)
+    why = board_flash.refusal(P4)
+    named = (built or "?").rstrip("+")
+    assert named in why and head[:9] in why and "--image-of %s" % named in why
+    assert board_flash.refusal(P4, image_of=named) == ""
+    assert "not from 0123456789" in board_flash.refusal(P4, image_of="0123456789")
+    if built:
+        assert board_flash.refusal(P4, image_of=named + "00112233") == ""    # the whole name
+        assert board_flash.refusal(P4, image_of="317") != ""
+
+
+def test_a_main_checkout_with_worktrees_flashes_only_when_told(tree):
+    main, _wt, _head = tree
+    assert "main checkout" in board_flash.refusal(P4, root=main)
+    assert board_flash.refusal(P4, main=True, root=main) == ""
+
+
+def test_a_refused_flash_opens_no_port(tree, monkeypatch):
+    _main, wt, _head = tree
+    _stamp(wt, "3178ae9f")
+
+    def opened(*a, **k):
+        raise AssertionError("the port was opened")
+    monkeypatch.setattr(board_flash, "_verify_identity", opened)
+    monkeypatch.setattr(board_flash, "_esptool", opened)
+    with pytest.raises(SystemExit, match="not flashed: .*3178ae9f"):
+        board_flash.main(["board_flash.py", "flash", str(P4), "--port", "/dev/fake"])
+
+
+def test_a_board_keeps_its_table_unless_the_flash_says_new(monkeypatch, tmp_path):
+    """Refused before anything is erased, and the board is started again."""
+    old = [r for r in ONE_SLOT_P4 if r[0] != "factory"]
+    with pytest.raises(SystemExit, match="--new-table"):
+        _flash_over(monkeypatch, tmp_path, _table(ONE_SLOT_P4), old)
+    calls = board_flash.subprocess.calls
+    assert not [c for c in calls if "erase_region" in c or "write_flash" in c]
+    assert "read_mac" in calls[-1] and "hard_reset" in calls[-1]
+    rc, fake = _flash_over(monkeypatch, tmp_path, _table(ONE_SLOT_P4), old, new_table=True)
+    assert rc == 0 and _verbs(fake.calls)[-1] == "write_flash"

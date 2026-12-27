@@ -127,9 +127,14 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   is: its own MicroPython trees, local clones of the main checkout's, over the
   one shared ESP-IDF, and its own browser console, whose digest every image
   names (an image built with none fails the suites' add-on check).
-  `tools/board.py pass` refuses a build in a main checkout that worktrees hang
+  `tools/board.py pass` and `flash` refuse a main checkout that worktrees hang
   off without `--main`; a clone with no worktree (a contributor's) builds where
   it is.
+- **A flash writes this checkout's image or says whose it is.** An image not
+  built from HEAD is refused before the port opens (`--image-of COMMIT` names
+  it, an old release's too), and one that would replace a Moybyte board's
+  partition table before anything is erased (`--new-table`):
+  `tools/board_flash.py`, THE IMAGE IS THIS CHECKOUT'S.
 - **Every ESP32 build checks out micropython's tinyusb fork from the component
   manager's one git cache** (`~/.cache/Espressif/ComponentManager`) while it
   configures, so two builds configuring at the same moment race on its

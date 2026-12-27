@@ -119,7 +119,7 @@ JET TEAPOT'S MODULES ARE BUILT BESIDE THE BOARDS (`carts_ahead`): every
 console's suite measures the cart, and one that built it itself would hold
 its board idle for the compile and the link.
 
-A SHARED MAIN CHECKOUT IS REFUSED FOR A BUILD (`--main` overrides): one that
+A SHARED MAIN CHECKOUT IS REFUSED FOR A BUILD OR A FLASH (`--main` overrides): one that
 worktrees hang off (`tools/worktree.py new NAME`) is the checkout every
 session on the machine flashes from, and a build writes its `dist/` and each
 board's `.build/`. Build in a worktree. A clone with no worktree is its one
@@ -173,10 +173,12 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 import board_caps                                                  # noqa: E402
+import board_flash                                                 # noqa: E402
 import board_session                                               # noqa: E402
 import board                                                       # noqa: E402
 import board_config                                                # noqa: E402
 import gen_web_blob                                                # noqa: E402
+from board_flash import in_main_checkout                           # noqa: E402
 import perf_ledger                                                 # noqa: E402
 import perf_pass                                                   # noqa: E402
 import retro_bench                                                 # noqa: E402
@@ -274,24 +276,6 @@ class Row:
 # -- what a pass covers --------------------------------------------------------
 
 
-def in_main_checkout(root=ROOT):
-    """True when `root` is the repository's main checkout and worktrees hang
-    off it (a stale entry counts): the checkout other sessions flash from. A
-    worktree, or a clone with none, is False."""
-    try:
-        out = subprocess.run(
-            ["git", "-C", root, "rev-parse", "--path-format=absolute",
-             "--git-dir", "--git-common-dir"],
-            capture_output=True, text=True, check=True).stdout.split()
-        trees = subprocess.run(
-            ["git", "-C", root, "worktree", "list", "--porcelain"],
-            capture_output=True, text=True, check=True).stdout
-    except (OSError, subprocess.CalledProcessError):
-        return False
-    main = len(out) == 2 and os.path.realpath(out[0]) == os.path.realpath(out[1])
-    return main and sum(l.startswith("worktree ") for l in trees.splitlines()) > 1
-
-
 def plan(a, dirs, main_checkout):
     """The boards this pass runs, in tree order; raises PassError on a
     refusal."""
@@ -312,14 +296,13 @@ def plan(a, dirs, main_checkout):
     for n in names:
         if n not in dirs:
             raise PassError("no board %r -- one of %s" % (n, ", ".join(consoles)))
-    builds = not (a.skip_build or a.no_flash)
-    if builds and main_checkout and not a.main:
+    if not a.no_flash and main_checkout and not a.main:
         raise PassError(
             "this is the main checkout, and worktrees hang off it: a build here "
-            "overwrites dist/ and the boards' .build/ trees, the images every "
-            "other session flashes. "
+            "overwrites dist/ and the boards' .build/ trees, and a flash takes "
+            "whatever was built here last. "
             "Run it from a worktree (`tools/worktree.py new NAME`), or pass "
-            "--main to build here on purpose.")
+            "--main to do it here on purpose.")
     return list(dict.fromkeys(names))
 
 
@@ -380,14 +363,8 @@ def image_built_since(board_dir, since):
 
 
 def image_stamp(board_dir):
-    """The commit the image in dist/ was built from, from the build's
-    `ota_build.json` beside it; `?` from a build that did not stamp one."""
-    path = os.path.join(os.path.dirname(image_path(board_dir)), "ota_build.json")
-    try:
-        with open(path) as f:
-            return json.load(f).get("commit") or "?"
-    except (OSError, ValueError):
-        return "?"
+    """The commit the image in dist/ was built from (board_flash.image_commit)."""
+    return board_flash.image_commit(image_path(board_dir))
 
 
 def headroom_of(log):
@@ -540,16 +517,22 @@ def _run_board(row, a, ctx):
             return row
     if not a.no_flash:
         path = log("flash")
-        if board.is_console(d) and not board.holders(port):
-            run(verb("tail", "1", "--send", "vol 0", "--grep", "REMOTE"), path)
         if not os.path.isfile(image_path(d)):
             return stop("no image built", path)
         row.image = image_stamp(d)
+        # The image this pass built is this pass's, wherever HEAD is by now.
+        own = argparse.Namespace(**dict(vars(a), image_of=row.image.rstrip("+")
+                                        if not a.skip_build else a.image_of))
+        why = board_flash.refusal(d, own.image_of, a.main)
+        if why:
+            return stop(why, path)
+        if board.is_console(d) and not board.holders(port):
+            run(verb("tail", "1", "--send", "vol 0", "--grep", "REMOTE"), path)
         if board.holders(port):
             return stop("port held", path)
         start = os.path.getsize(path) if os.path.exists(path) else 0
         t = time.monotonic()
-        rc = run(verb("flash"), path)
+        rc = run(verb("flash", *board_flash.flash_args(own)), path)
         row.times["flash"], row.times["boot"] = flash_split(
             path, start, time.monotonic() - t)
         with open(path, errors="replace") as f:
@@ -928,7 +911,8 @@ def parser():
                     help="build each image and stop: no port, no flash, no "
                          "suite; with --all, every board the tree builds")
     ap.add_argument("--main", action="store_true",
-                    help="build in a main checkout with worktrees anyway")
+                    help="build and flash in a main checkout with worktrees anyway")
+    board_flash.flash_flags(ap, main=False)
     ap.add_argument("--logs", help="the log directory (default: one under "
                                    "$TMPDIR/board-pass)")
     return ap

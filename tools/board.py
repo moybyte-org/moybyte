@@ -110,6 +110,7 @@ if (__name__ == "__main__" and os.path.exists(os.path.join(_VENV, "bin", "python
              [os.path.join(_VENV, "bin", "python"), os.path.abspath(__file__)]
              + sys.argv[1:])
 
+import board_flash                                                 # noqa: E402
 import board_session                                               # noqa: E402
 import p4_autotest as pa                                           # noqa: E402
 from p4_autotest import P4Board                                    # noqa: E402
@@ -1386,6 +1387,8 @@ def cmd_soak(name, dirs, a):
 def cmd_flash(name, dirs, a):
     d = dirs[name]
     if a.build:
+        if not a.main and board_flash.in_main_checkout(ROOT):
+            raise BoardError(board_flash.refusal(d))
         if subprocess.call(["bash", os.path.join(d, "build.sh")], cwd=ROOT) != 0:
             raise BoardError("the %s build failed" % name)
     port = stable(a.port or resolve(name, dirs)[0])
@@ -1394,7 +1397,8 @@ def cmd_flash(name, dirs, a):
     t0 = time.monotonic()
     if subprocess.call([sys.executable, os.path.join(HERE, "board_flash.py"),
                         "flash", d, "--port", port]
-                       + (["--wipe-nvs"] if a.wipe_nvs else []), cwd=ROOT) != 0:
+                       + (["--wipe-nvs"] if a.wipe_nvs else [])
+                       + board_flash.flash_args(a), cwd=ROOT) != 0:
         raise BoardError("the flash of %s failed" % name)
     # `tools/board.py pass` reads these two lines for its flash and boot columns.
     print("board flash: written in %.1fs" % (time.monotonic() - t0), flush=True)
@@ -1668,6 +1672,7 @@ def parser(dirs):
     p.add_argument("--build", action="store_true", help="build it first")
     p.add_argument("--wipe-nvs", action="store_true",
                    help="reset NVS too (Bluetooth pairings, Wi-Fi); a flash keeps it")
+    board_flash.flash_flags(p)
     p.add_argument("--timeout", type=float, default=WAIT_S)
     p = verb("reboot", help="reset the way this board allows, wait")
     p.add_argument("--soft", action="store_true",

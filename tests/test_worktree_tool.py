@@ -2,8 +2,10 @@
 what it makes its own, and the work `rm` refuses to throw away."""
 
 import os
+import re
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -254,11 +256,48 @@ def test_prune_keeps_a_worktree_whose_tools_a_process_runs(repo, capsys):
         p.wait()
 
 
+def test_prune_keeps_a_worktree_a_running_script_names(repo, tmp_path, capsys):
+    """A script kept elsewhere, whose command line names no worktree."""
+    new(repo, "named")
+    new(repo, "named-2")
+    script = tmp_path / "steps.sh"
+    script.write_text("sleep 30; cd %s\n" % wt_path(repo, "named-2"))
+    p = subprocess.Popen(["bash", "steps.sh"], cwd=str(tmp_path), start_new_session=True)
+    try:
+        capsys.readouterr()
+        assert prune(repo) == 0
+        out = capsys.readouterr().out
+        assert "kept named-2: in use by pid" in out and "removed named:" in out
+    finally:
+        os.killpg(p.pid, 9)
+        p.wait()
+
+
+@pytest.mark.parametrize("mark", ["dist/p4/ota_build.json", ".build/board_used"])
+def test_prune_keeps_a_worktree_that_built_an_image_or_drove_a_board(repo, capsys, mark):
+    new(repo, "used")
+    wt = wt_path(repo, "used")
+    head = os.path.join(git(wt, "rev-parse", "--absolute-git-dir"), "logs", "HEAD")
+    text = open(head).read()
+    with open(head, "w") as f:              # made a day ago
+        f.write(re.sub(r"> \d+ ", "> %d " % (time.time() - 86400), text))
+    (wt / mark).parent.mkdir(parents=True, exist_ok=True)
+    (wt / mark).write_text("{}")
+    git(repo, "config", "core.excludesFile", str(repo / "ignored"))
+    (repo / "ignored").write_text("dist/\n.build/\n.venv\n")
+    capsys.readouterr()
+    assert worktree.main(["prune"], start=str(repo)) == 0
+    assert "kept used: used 0 min ago" in capsys.readouterr().out
+    os.utime(wt / mark, (0, 0))
+    assert worktree.main(["prune"], start=str(repo)) == 0
+    assert not wt.exists()
+
+
 def test_prune_keeps_a_worktree_made_moments_ago(repo, capsys):
     new(repo, "fresh")
     capsys.readouterr()
     assert worktree.main(["prune"], start=str(repo)) == 0
-    assert "kept fresh: made 0 min ago" in capsys.readouterr().out
+    assert "kept fresh: used 0 min ago" in capsys.readouterr().out
     assert os.path.isdir(wt_path(repo, "fresh"))
 
 
