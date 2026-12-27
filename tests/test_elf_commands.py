@@ -25,7 +25,7 @@ if native_build.cc() is None:
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES = os.path.join(ROOT, "tests", "fixtures", "elf")
 NAMES = ("elf_hello", "elf_cat", "elf_probe", "elf_svc", "elf_nc", "elf_head", "elf_libc",
-         "elf_app", "elf_crypto", "elf_edge")
+         "elf_app", "elf_crypto", "elf_edge", "elf_rows")
 
 
 @pytest.fixture(scope="module")
@@ -417,6 +417,14 @@ def test_the_crypto_rows_answer_a_native_command(term):
     import crypto_vectors
     _ws, app = term
     assert out(app, "elf.crypto/crypto; echo status $?") == crypto_vectors.PROGRAM + ["status 0"]
+
+
+def test_rows_of_15_bit_pixels_become_rgb565(term):
+    """moy_rows_convert by the calling thread, as every board without the
+    engine does it (tests/fixtures/elf/elf_rows.moy)."""
+    _ws, app = term
+    got = out(app, "elf.rows/rows")
+    assert got[-1] == "rows right" and len(got) == 21, got
 
 
 def test_hello_runs_and_takes_its_args(term):

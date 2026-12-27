@@ -1,0 +1,11 @@
+{
+  "title": "Rows Native",
+  "id": "elf.rows",
+  "moybyte": {
+    "type": "command",
+    "permissions": [
+      "full_access",
+      "files"
+    ]
+  }
+}

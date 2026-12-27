@@ -638,6 +638,7 @@ const moy_os_table_t moy_os_table = {
         (void *)moy_os_moy_key_make,
         (void *)moy_os_moy_key_public,
         (void *)moy_os_moy_key_shared,
+        (void *)moy_os_moy_rows_convert,
     },
 };
 
@@ -789,4 +790,5 @@ const char *const moy_os_row_names[MOY_OS_ROWS] = {
     "moy_key_make",
     "moy_key_public",
     "moy_key_shared",
+    "moy_rows_convert",
 };

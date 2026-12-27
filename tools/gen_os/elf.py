@@ -207,6 +207,8 @@ def gen_sdk_h(table):
          "// moy_log's levels: the OS log's (native/moy_kernel/moy_log.h).",
          "#define MOY_LOG_ERR 3", "#define MOY_LOG_WARNING 4", "#define MOY_LOG_INFO 6",
          "#define MOY_LOG_DEBUG 7", "",
+         "// What moy_rows_convert makes of its rows' 16-bit pixels.",
+         "#define MOY_ROWS_555_565 0      // red low, five bits a colour (a PlayStation's, a GBA's), into RGB565", "",
          "// A status item's states (moy_status_show, moy_status_state): its icon in",
          "// the accent, the paused ink or the danger ink.",
          "#define MOY_STATUS_ON 0", "#define MOY_STATUS_PAUSED 1", "#define MOY_STATUS_ERROR 2",

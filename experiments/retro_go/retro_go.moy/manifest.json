@@ -54,7 +54,7 @@
           "esp32p4"
         ],
         "memory": 32,
-        "match": "9ac2dcdf",
+        "match": "8a6b4157",
         "heap": [
           1950,
           712,
@@ -72,7 +72,7 @@
           "esp32p4"
         ],
         "memory": 40,
-        "match": "23b5ac13",
+        "match": "48a3a129",
         "heap": [
           1550,
           530,
@@ -90,7 +90,7 @@
           "esp32p4"
         ],
         "memory": 32,
-        "match": "1a983fb1",
+        "match": "70e729c8",
         "heap": [
           2450,
           780,
@@ -107,7 +107,7 @@
           "esp32p4"
         ],
         "memory": 40,
-        "match": "070c4200",
+        "match": "3e58b743",
         "heap": [
           1650,
           520,
@@ -125,7 +125,7 @@
         ],
         "memory": 160,
         "wasm": "browser",
-        "match": "1502d3b7",
+        "match": "1e734a48",
         "heap": [
           9100,
           4160,
@@ -149,7 +149,7 @@
         ],
         "memory": 128,
         "wasm": "browser",
-        "match": "7df61042",
+        "match": "836e26ff",
         "heap": [
           2100,
           4160,
@@ -169,7 +169,7 @@
         ],
         "memory": 128,
         "wasm": "browser",
-        "match": "44435824",
+        "match": "00cad434",
         "heap": [
           14256,
           2240,
@@ -189,7 +189,7 @@
         ],
         "memory": 192,
         "wasm": "browser",
-        "match": "90f78d19",
+        "match": "145eda48",
         "heap": [
           1500,
           1300,

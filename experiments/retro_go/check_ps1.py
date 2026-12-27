@@ -127,7 +127,7 @@ def riscv(tmp, defines, chip):
         build.P4_OPT, "-DRV32REC_NO_RVC", "--specs=sim.specs", "-I" + inc,
         "-I" + os.path.join(build.ROOT, "sdk", "include")] + defines
     return compile_all(os.path.join(tmp, "riscv_" + chip), cc, cc[:-3] + "g++", flags, sources(chip) + [reent],
-                       ["--specs=sim.specs"] + elf_cart.CHIPS["esp32p4"]["flags"])
+                       ["--specs=sim.specs"] + (["-Wl,--wrap=free"] if chip == "esp32p4" else []) + elf_cart.CHIPS["esp32p4"]["flags"])
 
 
 def plain(make, *args):

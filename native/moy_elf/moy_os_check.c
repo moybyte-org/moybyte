@@ -695,6 +695,13 @@ static int u_check_146(const moy_u_space_t *u, const char *name, const char *pee
         && U_BUF(shared, u_n((size_t)shared_cap, 1), MOY_U_W);
 }
 
+// 147 moy_rows_convert
+_Static_assert(U_REGS(int) + U_REGS(void *) + U_REGS(size_t) + U_REGS(const void *) + U_REGS(size_t) + U_REGS(int) + U_REGS(int) <= 7, "moy_rows_convert's registers");
+static int u_check_147(const moy_u_space_t *u, int how, void *dst, size_t room, const void *src, size_t n, int pitch, int w) {
+    return U_BUF(dst, u_n((size_t)room, 1), MOY_U_W)
+        && U_BUF(src, u_n((size_t)n, 1), MOY_U_R);
+}
+
 int moy_os_check(const moy_u_space_t *u, uint32_t row, const uint32_t *a) {
     u_check_fn *fn;
     switch (row) {
@@ -797,6 +804,7 @@ int moy_os_check(const moy_u_space_t *u, uint32_t row, const uint32_t *a) {
     case 144: fn = (u_check_fn *)(void *)u_check_144; break;
     case 145: fn = (u_check_fn *)(void *)u_check_145; break;
     case 146: fn = (u_check_fn *)(void *)u_check_146; break;
+    case 147: fn = (u_check_fn *)(void *)u_check_147; break;
     default: return 1;
     }
     return fn(u, a[0], a[1], a[2], a[3], a[4], a[5], a[6]);

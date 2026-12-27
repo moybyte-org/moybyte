@@ -9,7 +9,9 @@ two is a trap. A load still pending at a block's entry landed before the
 block where the block's first instruction leaves its register, and taken
 back when a run ends with that one instruction: a jump whose delay slot
 loads (a script interpreter's dispatch) enters its target's code, where
-each such entry was an instruction or two run on their own. A switch
+each such entry was an instruction or two run on their own. And such a jump
+through a register, where the target's head says that its first instruction
+leaves the loaded register, goes there without leaving generated code. A switch
 (RV32REC_NO_RVC) for generated code with no compressed instruction, for a
 machine without Zcb (check_ps1.py's, under qemu). A second, smaller size
 (RV32REC_CODE_LEAST_KB) for its code cache, asked for where the platform
@@ -26,8 +28,13 @@ assembly (unai_poly_rows.S, unai_poly_gt.S) where a macro cannot stand in
 for a Zba, Zbb or Zbs instruction (port/ps1_zb.inc has the rest), and in
 .text, the one section a module's code loads from. Rows in assembly for two more kinds of shaded, textured polygon,
 8 bpp (unai_poly_gt_8.S) and blended (unai_poly_gt_b0.S). Whether to skip a
-picture asked of the frontend as the game starts it (fskip_next). And its
+picture asked of the frontend as the game starts it (fskip_next), and a
+queued picture given as the game switches to it, before the next one's
+drawing (give_picture). And its
 picture's buffer at RGB565's size (VOUT_RGB565), all port/ps1.c takes.
+Its vector mixing of the sound (spu/spu_mix.c) where the console keeps the
+unit for a module, checked at the first mix and told to the recompiler, which
+keeps values in the unit's registers.
 And a disc's sheet, its index or its commands to the GPU that say more than
 the core has room for, which a broken file's do, are refused or cut there.
 
@@ -160,6 +167,33 @@ index e257e62..da1bd49 100644
  			sbi_sectors[s >> 3] |= 1 << (s&7);
  			good_sectors++;
  		}
+diff --git a/components/pcsx/core/plugins/dfsound/spu.c b/components/pcsx/core/plugins/dfsound/spu.c
+index d82c6d0..1b829d6 100644
+--- a/components/pcsx/core/plugins/dfsound/spu.c
++++ b/components/pcsx/core/plugins/dfsound/spu.c
+@@ -1365,7 +1365,12 @@ static void SetupStreams(void)
+  spu.pSpuBuffer = (unsigned char *)malloc(32768);      // alloc mixing buffer
+ #ifdef PCSX_SPU_MIX
+  // 16-byte aligned for spu_mix()
++#ifdef RV32REC_PIE_V1 /* by the frontend's malloc (Moybyte) */
++ static int SSumLR[NSSIZE * 2] __attribute__((aligned(16)));
++ spu.SSumLR = SSumLR;
++#else
+  spu.SSumLR = aligned_alloc(16, NSSIZE * 2 * sizeof(spu.SSumLR[0]));
++#endif
+  if (spu.SSumLR)
+   memset(spu.SSumLR, 0, NSSIZE * 2 * sizeof(spu.SSumLR[0]));
+ #else
+@@ -1390,7 +1395,9 @@ static void RemoveStreams(void)
+ { 
+  free(spu.pSpuBuffer);                                 // free mixing buffer
+  spu.pSpuBuffer = NULL;
++#if !(defined(PCSX_SPU_MIX) && defined(RV32REC_PIE_V1))
+  free(spu.SSumLR);
++#endif
+  spu.SSumLR = NULL;
+  free(spu.XAStart);                                    // free XA buffer
+  spu.XAStart = NULL;
 diff --git a/components/pcsx/core/plugins/gpu_unai/gpu_raster_line.h b/components/pcsx/core/plugins/gpu_unai/gpu_raster_line.h
 index 5a3c4f2..82bc732 100644
 --- a/components/pcsx/core/plugins/gpu_unai/gpu_raster_line.h
@@ -319,11 +353,48 @@ index 8ff79e6..4d784f9 100644
        } break;
  
 diff --git a/components/pcsx/core/plugins/gpulib/gpu.c b/components/pcsx/core/plugins/gpulib/gpu.c
-index c515719..6d1f075 100644
+index c515719..d7e8593 100644
 --- a/components/pcsx/core/plugins/gpulib/gpu.c
 +++ b/components/pcsx/core/plugins/gpulib/gpu.c
-@@ -233,7 +233,7 @@ static noinline void decide_frameskip(struct psx_gpu *gpu, uint32_t flip_delay)
+@@ -213,7 +213,31 @@ static noinline void frameskip_prepare_noskip(struct psx_gpu *gpu)
+ 
+ #define FRAMESKIP_MAX_FLIP_DELAY 5
+ 
+-static noinline void decide_frameskip(struct psx_gpu *gpu, uint32_t flip_delay)
++static void flush_cmd_buffer(struct psx_gpu *gpu);
++
++// Moybyte: a queued picture is given as the game switches to it, and not at
++// the vblank after, behind the next one's drawing: that made each a drawing
++// late, and one before a skipped one ready beside the one before it. Given
++// again at the vblank if the display changed, or was drawn on, meanwhile.
++static void give_picture(struct psx_gpu *gpu)
++{
++  if (!gpu->frameskip.next || !gpu->frameskip.frame_ready
++      || !gpu->state.fb_dirty_display_area || !vout_flip_is_async(gpu)
++      || (gpu->status & PSX_GPU_STATUS_BLANKING) || gpu_ilace_i480(gpu))
++    return;
++  if (gpu->cmd_len > 0) {
++    flush_cmd_buffer(gpu);
++    sync_ecmds_status_bits(gpu);
++  }
++  if (!vout_update(gpu, gpu->screen.src_x, gpu->screen.src_y))
++    return;
++  gpu->state.fb_dirty_display_area = 0;
++  gpu->state.blanked = 0;
++  gpu->frameskip.given = 1;
++  gpu->frameskip.touched = 0;
++}
++
++static noinline void decide_frameskip(struct psx_gpu *gpu, uint32_t flip_delay, int changed)
+ {
+   if (flip_delay > FRAMESKIP_MAX_FLIP_DELAY) {
+     // don't skip if no updates for a while
+@@ -231,9 +255,11 @@ static noinline void decide_frameskip(struct psx_gpu *gpu, uint32_t flip_delay)
+     gpu->frameskip.cnt = 0;
+     gpu->frameskip.frame_ready = 1;
    }
++  if (changed)
++    give_picture(gpu);
  
    // note: frontend/libretro only uses 'force'
 -  if (*gpu->frameskip.force)
@@ -331,7 +402,49 @@ index c515719..6d1f075 100644
      gpu->frameskip.active = 1;
    else if (!gpu->frameskip.active && *gpu->frameskip.advice)
      gpu->frameskip.active = 1;
-@@ -707,7 +707,7 @@ int do_vram_copy(uint16_t *vram, const uint32_t *ex_regs, const uint32_t *params
+@@ -243,7 +269,7 @@ static noinline void decide_frameskip(struct psx_gpu *gpu, uint32_t flip_delay)
+     gpu->frameskip.active = 0;
+ }
+ 
+-static int check_screen_intersect(struct psx_gpu *gpu, int x, int y, int w, int h)
++int check_screen_intersect(struct psx_gpu *gpu, int x, int y, int w, int h)
+ {
+   int32_t screen_r = gpu->screen.src_x + gpu->screen.w;
+   int32_t screen_b = gpu->screen.src_y + gpu->screen.h;
+@@ -436,7 +462,7 @@ void GPUwriteStatus(uint32_t data)
+         if (gpu.frameskip.set) {
+           uint32_t flip_delay = frame - gpu.frameskip.last_flip_frame;
+           if (flip_delay)
+-            decide_frameskip(&gpu, flip_delay);
++            decide_frameskip(&gpu, flip_delay, changed);
+           if (!gpu.frameskip.active || !gpu.frameskip.allow)
+             frameskip_prepare_noskip(&gpu);
+         }
+@@ -479,6 +505,7 @@ void GPUwriteStatus(uint32_t data)
+   }
+ 
+   gpu.state.fb_dirty_display_area |= fb_dirty;
++  gpu.frameskip.touched |= fb_dirty;
+ 
+ #ifdef GPUwriteStatus_ext
+   GPUwriteStatus_ext(data);
+@@ -642,6 +669,7 @@ static void finish_vram_transfer(struct psx_gpu *gpu, int is_read, int is_async)
+       gpu->dma_start.x, gpu->dma_start.y, gpu->dma_start.w, gpu->dma_start.h,
+       gpu->screen.src_x, gpu->screen.src_y, gpu->screen.hres, gpu->screen.vres, intersect);
+     gpu->state.fb_dirty_display_area |= intersect;
++    gpu->frameskip.touched |= intersect;
+     gpu->state.fb_dirty = 1;
+     if (!is_async)
+       renderer_update_caches(gpu->dma_start.x, gpu->dma_start.y,
+@@ -667,6 +695,7 @@ int do_vram_copy_pre(struct psx_gpu *gpu, const uint32_t *params, int *cpu_cycle
+ 
+   intersect = check_screen_intersect(gpu, dx, dy, w, h);
+   gpu->state.fb_dirty_display_area |= intersect;
++  gpu->frameskip.touched |= intersect;
+   gpu->state.fb_dirty = 1;
+   return 1;
+ }
+@@ -707,7 +736,7 @@ int do_vram_copy(uint16_t *vram, const uint32_t *ex_regs, const uint32_t *params
    {
      uint32_t sy1 = sy, dy1 = dy;
      for (y = 0; y < h; y++, sy1++, dy1++) {
@@ -340,7 +453,16 @@ index c515719..6d1f075 100644
               VRAM_MEM_XY(vram, sx, sy1 & 0x1ff), w * 2);
      }
    }
-@@ -896,8 +896,13 @@ static noinline int do_cmd_buffer(struct psx_gpu *gpu, uint32_t *data, int count
+@@ -856,7 +885,7 @@ static noinline int do_cmd_buffer(struct psx_gpu *gpu, uint32_t *data, int count
+ {
+   int cmd, pos;
+   uint32_t old_e3 = gpu->ex_regs[3];
+-  int vram_dirty = 0;
++  int vram_dirty = 0, drew = 0;
+ 
+   // process buffer
+   for (pos = 0; pos < count; )
+@@ -896,8 +925,13 @@ static noinline int do_cmd_buffer(struct psx_gpu *gpu, uint32_t *data, int count
          cmd = -1; // incomplete cmd, can't consume yet
          break;
        }
@@ -356,16 +478,26 @@ index c515719..6d1f075 100644
        *cycles_sum += *cycles_last;
        *cycles_last = 0;
        if (do_vram_copy_pre(gpu, data + pos, cycles_last))
-@@ -919,6 +924,8 @@ static noinline int do_cmd_buffer(struct psx_gpu *gpu, uint32_t *data, int count
+@@ -918,7 +952,9 @@ static noinline int do_cmd_buffer(struct psx_gpu *gpu, uint32_t *data, int count
+                cycles_sum, cycles_last, &cmd);
      else if (gpu_async_enabled(gpu)) {
        pos += gpu_async_do_cmd_list(gpu, data + pos, count - pos,
-                cycles_sum, cycles_last, &cmd, &vram_dirty);
+-               cycles_sum, cycles_last, &cmd, &vram_dirty);
++               cycles_sum, cycles_last, &cmd, &drew);
 +      // as below, whatever the list drew: the frames shown are the same ones
 +      vram_dirty = 1;
      }
      else {
        pos += renderer_do_cmd_list(data + pos, count - pos, gpu->ex_regs,
-@@ -977,6 +984,8 @@ void GPUwriteData(uint32_t data)
+@@ -937,6 +973,7 @@ static noinline int do_cmd_buffer(struct psx_gpu *gpu, uint32_t *data, int count
+ 
+   gpu->state.fb_dirty_display_area |= vram_dirty & gpu->state.draw_display_intersect;
+   gpu->state.fb_dirty |= vram_dirty;
++  gpu->frameskip.touched |= drew & gpu->state.draw_display_intersect;
+ 
+   return count - pos;
+ }
+@@ -977,6 +1014,8 @@ void GPUwriteData(uint32_t data)
    gpu.cmd_buffer[gpu.cmd_len++] = HTOLE32(data);
    if (gpu.cmd_len >= CMD_BUFFER_LEN) {
      flush_cmd_buffer(&gpu);
@@ -374,7 +506,22 @@ index c515719..6d1f075 100644
      sync_ecmds_status_bits(&gpu);
    }
  }
-@@ -1302,6 +1311,7 @@ void GPUrearmedCallbacks(const struct rearmed_cbs *cbs)
+@@ -1187,6 +1226,14 @@ static void GPUupdateLace(void)
+     return;
+   }
+ 
++  if (gpu.frameskip.given) {
++    gpu.frameskip.given = 0;
++    if (!gpu.frameskip.touched) {
++      gpu.frameskip.frame_ready = 0;
++      gpu.state.fb_dirty_display_area = 0;
++      return;
++    }
++  }
+   if (!gpu.state.fb_dirty_display_area)
+     return;
+ 
+@@ -1302,6 +1349,7 @@ void GPUrearmedCallbacks(const struct rearmed_cbs *cbs)
    gpu.frameskip.set = cbs->frameskip;
    gpu.frameskip.advice = &cbs->fskip_advice;
    gpu.frameskip.force = &cbs->fskip_force;
@@ -383,10 +530,15 @@ index c515719..6d1f075 100644
    gpu.frameskip.active = 0;
    gpu.frameskip.frame_ready = 1;
 diff --git a/components/pcsx/core/plugins/gpulib/gpu.h b/components/pcsx/core/plugins/gpulib/gpu.h
-index df7c096..34b11ee 100644
+index df7c096..1feece6 100644
 --- a/components/pcsx/core/plugins/gpulib/gpu.h
 +++ b/components/pcsx/core/plugins/gpulib/gpu.h
-@@ -135,6 +135,7 @@ struct psx_gpu {
+@@ -132,9 +132,12 @@ struct psx_gpu {
+     uint32_t active:1;
+     uint32_t allow:1;
+     uint32_t frame_ready:1;
++    uint32_t given:1;       // Moybyte: this frame's picture is queued already
++    uint32_t touched:1;     // ...and was drawn on, or its display changed, since
      uint32_t ecmds_dirty_renderer:1;
      const int *advice;
      const int *force;
@@ -394,20 +546,73 @@ index df7c096..34b11ee 100644
      int *dirty;
      uint32_t last_flip_frame;
      uint32_t pending_fill[3];
+@@ -195,6 +198,7 @@ void vout_set_config(const struct rearmed_cbs *config);
+ #define VRAM_MEM_XY(vram_, x, y) &vram_[(y) * VRAM_STRIDE + (x)]
+ 
+ int  do_vram_copy_pre(struct psx_gpu *gpu, const uint32_t *params, int *cpu_cycles);
++int  check_screen_intersect(struct psx_gpu *gpu, int x, int y, int w, int h);
+ int  do_vram_copy(uint16_t *vram, const uint32_t *ex_regs, const uint32_t *params);
+ 
+ int  prim_try_simplify_quad_t (void *simplified, const void *prim);
 diff --git a/components/pcsx/core/plugins/gpulib/gpu_async.c b/components/pcsx/core/plugins/gpulib/gpu_async.c
-index 5e821d1..57158ad 100644
+index 5e821d1..3a24452 100644
 --- a/components/pcsx/core/plugins/gpulib/gpu_async.c
 +++ b/components/pcsx/core/plugins/gpulib/gpu_async.c
-@@ -666,7 +666,7 @@ int gpu_async_dma_chain(struct psx_gpu *gpu, const uint32_t *rambase,
+@@ -348,6 +348,8 @@ int gpu_async_do_cmd_list(struct psx_gpu *gpu, const uint32_t *list_data, int li
+           add_draw_area(agpu, pos_added, 1, x, y, x + w, y + h);
+           add_draw_area_e(agpu, pos_added + 1, 1, gpu->ex_regs);
+         }
++        // where it fills, whatever the drawing area (Moybyte)
++        gpu->frameskip.touched |= check_screen_intersect(gpu, x, y, w, h);
+         gput_sum(cyc_sum, cyc, gput_fill(w, h));
+         break;
+       case 0x1f: // irq?
+@@ -445,6 +447,8 @@ int gpu_async_do_cmd_list(struct psx_gpu *gpu, const uint32_t *list_data, int li
+           skip = 1;
+           break;
+         }
++        // what the list drew so far was in the old area (Moybyte)
++        gpu->frameskip.touched |= rendered_anything & gpu->state.draw_display_intersect;
+         gpu->ex_regs[cmd & 7] = LE32TOH(list[0]);
+         add_draw_area_e(agpu, pos_added, 0, gpu->ex_regs);
+         insert_break = 1;
+@@ -593,7 +597,7 @@ int gpu_async_dma_chain(struct psx_gpu *gpu, const uint32_t *rambase,
+   struct psx_gpu_async *agpu = gpu->async;
+   uint32_t addr = *addr_p, ld_addr = *ld_addr_p, pos_added = agpu->pos_added;
+   int count = *count_p, ld_count = *ld_count_p, ret = 0;
+-  int cyc_sum = 0, cyc = *cycles_last, dirty = 0, space;
++  int cyc_sum = 0, cyc = *cycles_last, dirty = 0, drew = 0, space;
+ 
+   if ((gpu->dma.h && !gpu->dma_start.is_read) ||
+       (gpu->frameskip.active && gpu->frameskip.allow) ||
+@@ -633,7 +637,7 @@ int gpu_async_dma_chain(struct psx_gpu *gpu, const uint32_t *rambase,
+         }
+         pos_added += len;
+         space -= len;
+-        dirty = 1;
++        dirty = drew = 1;
+         BARRIER();
+         WRPOS(agpu->pos_added, pos_added);
+         run_thread(agpu);
+@@ -666,7 +670,8 @@ int gpu_async_dma_chain(struct psx_gpu *gpu, const uint32_t *rambase,
  
        pos_added += words;
        space -= words;
 -      dirty |= rendered;
++      drew |= rendered;
 +      dirty = 1; // as do_cmd_buffer(), whatever the words drew
        BARRIER();
        WRPOS(agpu->pos_added, pos_added);
        if (rendered)
-@@ -999,6 +999,18 @@ static int do_dma_write(struct psx_gpu *gpu,
+@@ -692,6 +697,7 @@ next:
+   // frame flags match do_cmd_buffer()
+   if (dirty) {
+     gpu->state.fb_dirty_display_area |= gpu->state.draw_display_intersect;
++    gpu->frameskip.touched |= drew & gpu->state.draw_display_intersect;
+     gpu->state.fb_dirty = 1;
+   }
+   return ret;
+@@ -999,6 +1005,18 @@ static int do_dma_write(struct psx_gpu *gpu,
    return done;
  }
  
@@ -440,7 +645,7 @@ index 1612fda..7fdf915 100644
        const struct pl_vout_async *ops, const struct pl_vout_frame *frame);
  void gpu_async_sync_flips(struct psx_gpu *gpu);
 diff --git a/components/pcsx/rv32rec/rv32rec.c b/components/pcsx/rv32rec/rv32rec.c
-index 7d900ed..2dd0466 100644
+index 7d900ed..69d9911 100644
 --- a/components/pcsx/rv32rec/rv32rec.c
 +++ b/components/pcsx/rv32rec/rv32rec.c
 @@ -62,6 +62,10 @@ struct ndrc_globals ndrc_g;
@@ -454,6 +659,15 @@ index 7d900ed..2dd0466 100644
  /* Link records, about as many as the code cache holds at a usual 3.5
     per KiB, at least 16384. A new exit without one stays unlinked until
     link_recover() frees records and builds its owner again. */
+@@ -379,7 +383,7 @@ static u32 block_pc(const u8 *body)
+ 
+ static int block_first(const u8 *body)
+ {
+-	return *(const int *)(body - RV32REC_BODY - BLOCK_FIRST);
++	return *(const u32 *)(body - RV32REC_BODY - BLOCK_FIRST) & RV32REC_FIRST;
+ }
+ 
+ static u32 code_addr(const u8 *p)
 @@ -399,13 +403,53 @@ static u8 *find_block(u32 pc)
  	return block_pc(body) == pc ? body : NULL;
  }
@@ -570,7 +784,16 @@ index 7d900ed..2dd0466 100644
  	}
  	STAT(enters, 1);
  	STAT(reason[ret >> 1], 1);
-@@ -3610,14 +3680,23 @@ static void jit_free(void)
+@@ -3064,6 +3134,8 @@ static u8 *compile(u32 pc, u32 word)
+ 		*(u32 *)allocation = pad | STEP_BIT;
+ 	}
+ 	*(u32 *)(allocation + pad) = out + ((n + 3) & ~(size_t)3) - (allocation + pad);
++	if (!first)
++		first = rv32rec_lands(&rec.env, pc, (u32 *)psxRegs.ptrs.psxM + word, words);
+ 	memcpy(allocation + pad + SIZE_WORD, &first, BLOCK_FIRST);
+ 	if (!publish(allocation, pad + SIZE_WORD + BLOCK_FIRST + n)) {
+ 		SysPrintf("RV32 recompiler: code publication failed\n");
+@@ -3610,14 +3682,23 @@ static void jit_free(void)
  {
  	if (rec.code)
  		rv32rec_exec_free(rec.code);
@@ -596,7 +819,7 @@ index 7d900ed..2dd0466 100644
  	if (!rec.code) {
  		SysPrintf("RV32 recompiler: out of memory, using the interpreter\n");
  		return;
-@@ -3627,7 +3706,7 @@ static void jit_init(void)
+@@ -3627,7 +3708,7 @@ static void jit_init(void)
  		jit_free();
  		return;
  	}
@@ -605,7 +828,7 @@ index 7d900ed..2dd0466 100644
  		SysPrintf("RV32 recompiler: out of memory, using the interpreter\n");
  		jit_free();
  		return;
-@@ -3647,7 +3726,7 @@ static void jit_init(void)
+@@ -3647,7 +3728,7 @@ static void jit_init(void)
  	}
  	rec.enabled = 1;
  	flush_all();
@@ -614,7 +837,7 @@ index 7d900ed..2dd0466 100644
  }
  
  #else
-@@ -4128,6 +4207,10 @@ static u32 rec_slow_build(u32 ret, const u32 *frame)
+@@ -4128,6 +4209,10 @@ static u32 rec_slow_build(u32 ret, const u32 *frame)
  	return code_addr(out);
  }
  
@@ -625,7 +848,7 @@ index 7d900ed..2dd0466 100644
  static void env_setup(void)
  {
  	rec.env.dirty = (uintptr_t)&rec_dirty;
-@@ -4159,10 +4242,22 @@ static void env_setup(void)
+@@ -4159,10 +4244,22 @@ static void env_setup(void)
  	/* PIE functions clear the q4-q6 rows bit in this task only */
  	rv32rec_gte_task = RV32REC_GTE_SELF();
  	rec.env.gte_nclip = 1;
@@ -648,7 +871,7 @@ index 7d900ed..2dd0466 100644
  	rec.env.store_partial[0] = (uintptr_t)store_swl;
  	rec.env.store_partial[1] = (uintptr_t)store_swr;
  	rec.env.cop2_mem[0] = (uintptr_t)cop2_lwc2;
-@@ -4315,17 +4410,50 @@ static int resume_ok(const psxRegisters *regs)
+@@ -4315,28 +4412,71 @@ static int resume_ok(const psxRegisters *regs)
  	return 1;
  }
  
@@ -696,13 +919,17 @@ index 7d900ed..2dd0466 100644
  	    || regs->pc == rec.env.bios_check || regs->pc == 0x80000080
  	    || (rec_callback && regs->pc == 0x80001000))
  		return NULL;
-+	if (next && (!ram_word(regs->pc, &word)
-+	    || !word_leaves(SWAPu32(((u32 *)regs->ptrs.psxM)[word]), next)))
-+		return NULL;
++	/* Built even where a step takes the load: the jump here finds it the
++	   next time, with what its head says of loads. */
  	body = block_at(regs);
  	if (!body || rec.failed || block_first(body))
  		return NULL;
-@@ -4335,8 +4463,16 @@ static u8 *ready_body(psxRegisters *regs, struct ready_load *ready)
++	if (next && (!ram_word(regs->pc, &word)
++	    || !word_leaves(SWAPu32(((u32 *)regs->ptrs.psxM)[word]), next)))
++		return NULL;
+ 	ready->slot = sel;
+ 	ready->reg = regs->dloadReg[sel];
+ 	ready->pc = regs->pc;
  	ready->value = regs->dloadVal[sel];
  	ready->previous = regs->GPR.r[ready->reg];
  	regs->GPR.r[ready->reg] = ready->value;
@@ -721,8 +948,28 @@ index 7d900ed..2dd0466 100644
  	regs->dloadSel = sel ^ 1;
  	STAT(ready_entries, 1);
  	return body;
+diff --git a/components/pcsx/rv32rec/rv32rec.h b/components/pcsx/rv32rec/rv32rec.h
+index 8a4066a..2403a2b 100644
+--- a/components/pcsx/rv32rec/rv32rec.h
++++ b/components/pcsx/rv32rec/rv32rec.h
+@@ -430,6 +430,15 @@ struct rv32rec_resident {
+ #define RV32REC_INSN_ROOM	384
+ #endif
+ 
++/* The word before a block's pc: the exit of a block that only makes a
++   request (rv32rec_translate()'s first), or, for the others, the registers
++   r whose load in the delay slot of a jump to the block may land as it is
++   entered, RV32REC_LAND(r) each. r2-r25 have a bit. */
++#define RV32REC_FIRST	0xffu
++#define RV32REC_LAND(r)	((r) >= 2 && (r) <= 25 ? 1u << ((r) + 6) : 0u)
++uint32_t rv32rec_lands(const struct rv32rec_env *env, uint32_t pc,
++	const uint32_t *src, unsigned count);
++
+ /* Block layout: guest pc word, due exit, event check, then the body.
+    Linked branches enter at the check, other entries at the body. */
+ #define RV32REC_CHECK	12
 diff --git a/components/pcsx/rv32rec/rv32rec_gen.c b/components/pcsx/rv32rec/rv32rec_gen.c
-index 78f71e4..464658f 100644
+index 78f71e4..c888442 100644
 --- a/components/pcsx/rv32rec/rv32rec_gen.c
 +++ b/components/pcsx/rv32rec/rv32rec_gen.c
 @@ -504,6 +504,20 @@ static noinline void emit_jump(struct gen *g, u32 w)
@@ -821,7 +1068,101 @@ index 78f71e4..464658f 100644
  /* Moves sp by n bytes in generated code; state offsets follow. */
  static void sp_move(struct gen *g, int n)
  {
-@@ -8810,6 +8885,15 @@ enum {
+@@ -2187,6 +2262,32 @@ static int uses_reg(u32 code, u32 r)
+ 	return op.legacy_uses >> r & 1;
+ }
+ 
++/* Whether the instruction names GPR r as an operand or a result:
++   uses_reg() without the fields that are no register in its format (an
++   immediate's, a coprocessor move's own) */
++static int names_reg(u32 code, u32 r)
++{
++	u32 rs = code >> 21 & 31, rt = code >> 16 & 31;
++
++	switch (code >> 26) {
++	case 0x02:
++		return 0;
++	case 0x03:
++		return r == 31;
++	case 0x04: case 0x05: case 0x06: case 0x07:
++	case 0x08: case 0x09: case 0x0a: case 0x0b:
++	case 0x0c: case 0x0d: case 0x0e: case 0x0f:
++	case 0x20: case 0x21: case 0x22: case 0x23: case 0x24: case 0x25: case 0x26:
++	case 0x28: case 0x29: case 0x2a: case 0x2b: case 0x2e:
++		return r == rs || r == rt;
++	case 0x12:
++		return !(code >> 25 & 1) && r == rt;
++	case 0x32: case 0x3a:
++		return r == rs;
++	}
++	return uses_reg(code, r);
++}
++
+ /* Returns the index in env->load or env->store, or -1. */
+ static int load_index(u32 code)
+ {
+@@ -4782,6 +4883,21 @@ static int early_ok(const struct rv32rec_env *env, const u32 *src,
+ 	return 0;
+ }
+ 
++uint32_t rv32rec_lands(const struct rv32rec_env *env, uint32_t pc,
++	const uint32_t *src, unsigned count)
++{
++	unsigned seen = 0;
++	u32 lands = 0;
++
++	if (pc == env->bios_check || stop_pc(env, pc)
++	    || !early_ok(env, src, pc, count, 0, &seen, 0))
++		return 0;
++	for (u32 r = 1; r < 32; r++)
++		if (!names_reg(src[0], r))
++			lands |= RV32REC_LAND(r);
++	return lands;
++}
++
+ const uint32_t *rv32rec_ff_page;
+ uint32_t rv32rec_ff_page_pc, rv32rec_ff_lo, rv32rec_ff_hi;
+ 
+@@ -4815,7 +4931,7 @@ static u8 *slot_load_next(struct gen *g, const struct block *b, u32 slot,
+ 	}
+ 	store = !external && i >= 0 && !g->env->precise && (store_index(src[i]) >= 0
+ 		|| store_partial_index(src[i]) >= 0 || cop2_mem_index(src[i]) == 1);
+-	if (i < 0 || pc == g->env->bios_check || uses_reg(src[i], rt)
++	if (i < 0 || pc == g->env->bios_check || names_reg(src[i], rt)
+ 	    || (!store && !early_ok(g->env, src, base, count, i,
+ 		external ? &seen : &g->seen, 0))) {
+ 		slot_load_pending(g, rt);
+@@ -5679,6 +5795,29 @@ static void emit_jump_reg(struct gen *g, struct block *b, unsigned i,
+ 		slot_store_exit(g, 1, 0, 0, 1, ret, 0, X0, X0);
+ 	emit(g, SW(S2, S0, OFF(pc)));
+ 	if ((rt = slot_load_reg(kind, slot))) {
++		/* As slot_load_next(), with the target known here only: the
++		   target block's head says which loads its first instruction
++		   lets land at once. */
++		if (RV32REC_LAND(rt) && g->env->jlook && !g->step && !g->env->precise) {
++			assert(!sp_push);
++			call_to(g, RV32_CALL_JLOOK, g->env->jlook);
++			miss[n++] = g->p;
++			emit(g, BEQ(T1, X0, 0));
++			emit(g, LW(T0, T1, -RV32REC_CHECK - 4));
++			emit(g, SLLI(T0, T0, __builtin_clz(RV32REC_LAND(rt))));
++			miss[n++] = g->p;
++			emit(g, BGE(T0, X0, 0));
++			miss[n++] = g->p;
++			emit(g, BGE(S3, S4, 0));
++			if (fixed_reg[rt])
++				emit(g, ADDI(fixed_reg[rt], A0, 0));
++			else
++				emit(g, SW(A0, S0, GPR(rt)));
++			leave_note(RV32_PC_SET, 0, 0, RV32_FX_HOST, 0, ret, 1);
++			emit(g, JALR(X0, T1, RV32REC_BODY - RV32REC_CHECK));
++			while (n)
++				patch(miss[--n], g->p);
++		}
+ 		slot_load_pending(g, rt);
+ 		leave_note(RV32_PC_SET, 0, 0, RV32_FX_HOST, rt, ret, 0);
+ 		exit_now(g, ret);
+@@ -8810,6 +8949,15 @@ enum {
     Registers in x8-x15, x24-x31. */
  #define PIE_RS(r)	(((r) >> 4 & 1) << 18 | ((r) & 7) << 15)
  #define PIE_RD(r)	(((r) >> 4 & 1) << 10 | ((r) & 7) << 7)
@@ -837,7 +1178,7 @@ index 78f71e4..464658f 100644
  #define PIE_ZERO_XACC	0x0000001bu
  #define PIE_VMULAS_XACC(qx, qy)	((u32)(qx) << 29 | (u32)(qy) << 26 | 0x02a3a01bu)
  /* sat 1, rm 0 (FLOOR) */
-@@ -8818,6 +8902,7 @@ enum {
+@@ -8818,6 +8966,7 @@ enum {
  #define PIE_MOVI16_Q(q, rs, sel)	(0x00d0201bu | (u32)(q) << 26 | PIE_RS(rs) | (u32)(sel) << 7)
  #define PIE_VLD_L64_IP(q, rs, imm)	(0x0360001fu | ((u32)((imm) / 8) >> 4 & 15) << 26 \
  	| ((u32)((imm) / 8) >> 3 & 1) << 23 | ((u32)((imm) / 8) & 7) << 7 | (u32)(q) << 10 | PIE_RS(rs))
@@ -845,6 +1186,43 @@ index 78f71e4..464658f 100644
  
  /* q4-q6 = rotation matrix rows from CP2C 0-4 (x10 scratch) */
  static void pie_rows(struct gen *g)
+diff --git a/components/pcsx/spu/spu_mix.c b/components/pcsx/spu/spu_mix.c
+index 1952d7e..f20d808 100644
+--- a/components/pcsx/spu/spu_mix.c
++++ b/components/pcsx/spu/spu_mix.c
+@@ -7,7 +7,14 @@
+ #ifdef ESP_PLATFORM
+ #include "sdkconfig.h"
+ #endif
+-#if defined(CONFIG_PCSX_RV32REC) && CONFIG_PCSX_RV32REC
++#ifdef RV32REC_PIE_V1
++/* Moybyte: a module's sound is mixed on the emulator's thread alone, by its
++   kernel where the console keeps the unit for a module, checked at the first
++   mix. */
++#include "../rv32rec/rv32rec_gte.h"
++#define GTE_PIE_USED()	rv32rec_gte_q_forget()
++extern int rv32rec_vectors(void);
++#elif defined(CONFIG_PCSX_RV32REC) && CONFIG_PCSX_RV32REC
+ #include "../rv32rec/rv32rec_gte.h"
+ #define GTE_PIE_USED()	rv32rec_gte_pie_used()
+ #else
+@@ -35,6 +42,16 @@ static int checked, failed;
+ 
+ int spu_mix(int *sum, const int *src, int count, int lv, int rv)
+ {
++#ifdef RV32REC_PIE_V1
++    static int asked;
++
++    if (__builtin_expect(!asked, 0))
++    {
++        asked = 1;
++        if (rv32rec_vectors())
++            spu_mix_check();
++    }
++#endif
+     if (!checked || (((uintptr_t)sum | (uintptr_t)src) & 15) || count <= 0 || (count & 7)
+             || (unsigned)lv > 0x3fff || (unsigned)rv > 0x3fff)
+         return 0;
 diff --git a/components/pcsx/unai/unai_poly.c b/components/pcsx/unai/unai_poly.c
 index ffc7fbc..a5496a4 100644
 --- a/components/pcsx/unai/unai_poly.c
@@ -1239,35 +1617,6 @@ index a513cb3..6a55fc4 100644
 +.Lgt_fix_b:
 +	litfix	ra, .Lgt_lit_o
  	.size unai_poly_gt_rv, . - unai_poly_gt_rv
-diff --git a/components/pcsx/unai/unai_poly_gt_8.S b/components/pcsx/unai/unai_poly_gt_8.S
-new file mode 100644
-index 0000000..b6bc891
---- /dev/null
-+++ b/components/pcsx/unai/unai_poly_gt_8.S
-@@ -0,0 +1,8 @@
-+/* Copyright (C) 2026 Midworld Kim
-+ * SPDX-License-Identifier: GPL-3.0-or-later
-+ */
-+
-+/* The 8 bpp form of unai_poly_gt.S: unai_poly_gt_8_rv. Added for Moybyte,
-+   December 2026. */
-+#define UNAI_GT_8
-+#include "unai_poly_gt.S"
-diff --git a/components/pcsx/unai/unai_poly_gt_b0.S b/components/pcsx/unai/unai_poly_gt_b0.S
-new file mode 100644
-index 0000000..fb357ee
---- /dev/null
-+++ b/components/pcsx/unai/unai_poly_gt_b0.S
-@@ -0,0 +1,9 @@
-+/* Changed for Moybyte by pcsx.patch, December 2026. */
-+/* Copyright (C) 2026 Midworld Kim
-+ * SPDX-License-Identifier: GPL-3.0-or-later
-+ */
-+
-+/* The form of unai_poly_gt.S blended with mode 0, 4 bpp: unai_poly_gt_b0_rv.
-+   Added for Moybyte, December 2026. */
-+#define UNAI_GT_BLEND
-+#include "unai_poly_gt.S"
 diff --git a/components/pcsx/unai/unai_poly_rows.S b/components/pcsx/unai/unai_poly_rows.S
 index 00228b2..49951c9 100644
 --- a/components/pcsx/unai/unai_poly_rows.S
@@ -1310,3 +1659,125 @@ index 00228b2..49951c9 100644
  	addi	a2, a2, -64		/* dither value of the first row */
  	/* products in 64..4047: with dither values -64..48 no clamp acts */
  	li	t2, 4048 - 64
+diff --git a/tools/tests/rv32rec_jit_test.c b/tools/tests/rv32rec_jit_test.c
+index b0a4123..d2b54b7 100644
+--- a/tools/tests/rv32rec_jit_test.c
++++ b/tools/tests/rv32rec_jit_test.c
+@@ -15389,6 +15389,94 @@ static void check_direct(void)
+     }
+ }
+ 
++static unsigned land_pend;
++/* Runs src from 0x80010000 to an event at cycle `at`, in the interpreter
++   and the recompiler: the same state there, a pending load among it */
++static void land_run(const u32 *src, unsigned n, const u32 *sub, unsigned m, u32 at)
++{
++    psxRegisters ref, saved;
++    static u8 ram_ref[sizeof(ram)];
++
++    memset(ram + 0x10000, 0, 0x1000);
++    load_words(0x80010000, src, n);
++    load_words(0x80010100, sub, m);
++    program_pc = 0x80010000;
++    stop_cycle = at;
++    for (int k = 0; k < 2; k++) {
++        ((u32 *)ram)[0x20000 / 4] = 0x80021234;
++        ((u32 *)ram)[0x20004 / 4] = 0x5678;
++        ((u32 *)ram)[0x20010 / 4] = 0;
++        setup_program();
++        psxRegs.CP0.n.SR = 0x40000000;
++        psxInt.ApplyConfig();
++        psxRegs.CP2D.r[0] = 0x00440055;
++        for (int r = 2; r < 26; r++)
++            psxRegs.GPR.r[r] = 0x11 * r;
++        psxRegs.GPR.r[9] = 0x80020000;
++        psxRegs.GPR.r[11] = 0x80010100;
++        if (!k) {
++            psxInt.Execute(&psxRegs);
++            ref = psxRegs;
++            memcpy(ram_ref, ram, sizeof(ram));
++            psxInt.Notify(R3000ACPU_NOTIFY_BEFORE_SAVE, NULL);
++            saved = psxRegs;
++            psxInt.Shutdown();
++            continue;
++        }
++        jit_setup();
++        rec.env.cu2 = 1;
++        psxRegs.next_interupt = stop_cycle;
++        psxRec.Execute(&psxRegs);
++    }
++    assert(ref.stop && psxRegs.stop && psxRegs.pc == ref.pc);
++    assert(psxRegs.cycle == ref.cycle && psxRegs.subCycle == ref.subCycle);
++    assert(!memcmp(&psxRegs.GPR, &ref.GPR, sizeof(ref.GPR)));
++    assert(!memcmp(&psxRegs.CP2, &ref.CP2, sizeof(ref.CP2)));
++    for (unsigned a = 0; a < 2; a++) {
++        unsigned r = ref.dloadSel ^ a, j = psxRegs.dloadSel ^ a;
++
++        assert(psxRegs.dloadReg[j] == ref.dloadReg[r]);
++        assert(!ref.dloadReg[r] || psxRegs.dloadVal[j] == ref.dloadVal[r]);
++        land_pend += ref.dloadReg[r] != 0;
++    }
++    assert(!memcmp(ram, ram_ref, sizeof(ram)));
++    psxRec.Notify(R3000ACPU_NOTIFY_BEFORE_SAVE, NULL);
++    assert(!memcmp(&psxRegs.GPR, &saved.GPR, sizeof(saved.GPR)));
++    jit_free();
++    psxInt.Shutdown();
++}
++
++/* JALR and JR with a load in the slot, to a block that begins with each
++   kind of instruction, which names the loaded register or does not */
++static void check_jr_land(void)
++{
++    static const u8 regs[] = {2, 4, 6, 8, 25};
++    unsigned c = 0;
++
++    for (unsigned q = 0; q < sizeof(regs); q++) {
++        const u32 r = regs[q];
++        const u32 firsts[] = {ADDIU(3, 3, 1), ADDIU(3, 3, r << 11), ADDU(12, r, 3), ADDIU(r, 0, 7), ADDU(12, 5, 3), 0,
++            LW(13, 4, 9), LW(r, 4, 9), LB(13, 0, r), LWL(r, 5, 9), SW(3, 0x10, 9), SW(r, 0x10, 9), SB(3, 0x10, 9),
++            0x48800000u | 3 << 16, 0x48800000u | r << 16, MFC2(r, 0), MFC2(13, 0),
++            3 << 21 | 5 << 16 | 0x18, 0x00006812, 0x40036000, 0x40026800 | 3 << 16, 0x0000000c};
++
++        for (unsigned f = 0; f < sizeof(firsts) / 4; f++)
++        for (unsigned l = 0; l < 3; l++) {
++            const u32 load = l == 0 ? LW(r, 0, 9) : l == 1 ? LB(r, 1, 9) : MFC2(r, 0);
++            const u32 src[] = {ADDIU(14, 14, 1), 11u << 21 | 31u << 11 | 9, load,
++                firsts[f], ADDU(10, r, 10), ADDU(15, 3, 13), BEQ(0, 0, -7), 0};
++            const u32 sub[] = {firsts[f], ADDU(10, r, 10), ADDU(16, 3, 12), 31u << 21 | 8, load};
++
++            if (firsts[f] == 12)
++                continue;
++            for (u32 at = 150; at < 185; at += 1 + (c++ % 3))
++                land_run(src, 8, sub, 5, at);
++        }
++    }
++    fprintf(stderr, "jr_land: %u ends with a load pending\n", land_pend);
++    assert(land_pend);
++}
++
+ static void check_early_load(void)
+ {
+     /* Loads to t0: LW, LB, LWL, MFC2 */
+@@ -22597,6 +22685,8 @@ int main(int argc, char **argv)
+         check_t1_spad_first();
+     } else if (!strcmp(argv[1], "sp_peek")) {
+         check_sp_peek();
++    } else if (!strcmp(argv[1], "jr_land")) {
++        check_jr_land();
+     } else if (!strcmp(argv[1], "jlook")) {
+         check_jlook();
+     } else if (!strcmp(argv[1], "step_ready")) {
+diff --git a/tools/tests/test_rv32rec.py b/tools/tests/test_rv32rec.py
+index b347f4c..181375b 100644
+--- a/tools/tests/test_rv32rec.py
++++ b/tools/tests/test_rv32rec.py
+@@ -506,6 +506,9 @@ class Rv32JitTest(unittest.TestCase):
+     def test_forward_join_keeps_nothing_with_an_unseen_arrival(self):
+         self.run_case("join_unseen")
+ 
++    def test_jr_land(self):
++        self.run_case("jr_land")
++
+     def test_jr_code_cache(self):
+         for ways in ("0", "1", "2"):
+             for lazy in ("0", "1"):

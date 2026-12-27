@@ -125,6 +125,14 @@ void moy_rg_room_short(size_t n);
 void moy_rg_room_spare(size_t n);
 void *moy_rg_room_try(size_t n);
 int moy_rg_room_draw(void);
+// ONE WINDOW. A P4's module reaches its mappings through the five slots a core
+// has for them (native/moy_elf/moy_umode.h, THE PMP), and a block of 64 KB or
+// more is a mapping of its own: a core that goes over more of them than that in
+// a frame has a trap at each one a slot was taken from. This makes the large
+// blocks asked for from here on pieces of one mapping of `n` bytes, where the
+// console has that and `beside` more, each in one piece; else they are taken as
+// they are without it. A build with MOY_RG_WINDOW has it (build.py).
+void moy_rg_window(size_t n, size_t beside);
 // A PART OF THE GAME THAT CANNOT BE READ: a card pulled out, or one that
 // fails. A core that reads its game's file as it plays does so through
 // moy_rg_fetch, `n` bytes from `at` on of a file that has them, and runs its

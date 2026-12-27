@@ -35,9 +35,11 @@
 // next publish, so a JIT patches its code in place and publishes the patch.
 // A fetch from it while it is RW ends the process as any fetch outside the
 // process's code. Each turn bumps the process's gen, and when the other core
-// is in U-mode in the process (WHO IS IN U-MODE) it is interrupted (an IPC) before the turn's
-// call or store goes on: every way back into U-mode reloads the windows of a
-// moved gen, so neither core keeps the old permission past the turn.
+// is in U-mode in the process with the mapping in a slot (WHO IS IN U-MODE) it
+// is interrupted (an IPC) before the turn's call or store goes on: every way
+// back into U-mode reloads the windows of a moved gen, so neither core keeps
+// the old permission past the turn. The turning core sets the one window
+// itself, and keeps its others.
 //
 // THE TRAPS are moy_umode.S's: an interrupt in U-mode reaches ESP-IDF's
 // handler as one of M-mode code on the thread's kernel stack (its FreeRTOS
@@ -221,10 +223,33 @@ static inline int moy_u_behind(const moy_u_proc_t *p, uint32_t seen) {
     return __atomic_load_n(&p->gen, __ATOMIC_ACQUIRE) != seen;
 }
 
-// Whether a core is in p, after a turn of p.
-static inline int moy_u_in_read(const moy_u_proc_t *const *mark, const moy_u_proc_t *p) {
+// Whether a core is in p with extent `lo` in one of its slots, after a turn of
+// it: a game's drawing thread never has its JIT's code. A slot is taken in a
+// hold of the turn's lock, so it is seen here or was judged after the turn, and
+// it is given back only once its window is shut.
+static inline int moy_u_in_read(const moy_u_proc_t *const *mark, const moy_u_proc_t *p,
+                                const uint32_t *slots, int n, uint32_t lo) {
     __atomic_thread_fence(__ATOMIC_SEQ_CST);
-    return __atomic_load_n(mark, __ATOMIC_RELAXED) == p;
+    if (__atomic_load_n(mark, __ATOMIC_RELAXED) != p) {
+        return 0;
+    }
+    for (int k = 0; k < n; k++) {
+        if (__atomic_load_n(&slots[k], __ATOMIC_RELAXED) == lo) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// The code extent of p that holds [a, a+n): its place in the table, or -1.
+static inline int moy_u_code_at(const moy_u_proc_t *p, uint32_t a, uint32_t n) {
+    for (uint32_t i = 0; i < p->n; i++) {
+        if ((p->ext[i].perm & MOY_U_CODE) && a >= p->ext[i].lo && a <= p->ext[i].hi
+            && n <= p->ext[i].hi - a) {
+            return (int)i;
+        }
+    }
+    return -1;
 }
 
 // What a trapped access of `want` at `addr` is, decided whole in one hold of
@@ -233,8 +258,9 @@ static inline int moy_u_in_read(const moy_u_proc_t *const *mark, const moy_u_pro
 // extents this core has loaded (`slo` its stack's), at generation `seen`.
 //   LOAD  allowed, and not loaded: *got goes in a slot.
 //   RETRY allowed, and loaded before a turn: the way back reloads.
-//   TURN  a store into published code, which is RW from now on: the other
-//         core is taken past it (with the lock let go) before the store retries.
+//   TURN  a store into published code, which is RW from now on (*got): the
+//         other core is taken past it (with the lock let go) before the store
+//         retries.
 //   FAULT forbidden, or allowed by windows that are current (an access across
 //         an extent's edge). So a RETRY always spends a turn of `gen`, and an
 //         access no turn helps ends here, never in a loop.
@@ -257,15 +283,18 @@ static inline __attribute__((always_inline)) int moy_u_access(moy_u_proc_t *p, u
         if (addr >= p->ext[i].lo && addr < p->ext[i].hi
             && (p->ext[i].perm & (MOY_U_CODE | MOY_U_X)) == (MOY_U_CODE | MOY_U_X)) {
             moy_u_code_set(p, p->ext[i].lo, 0);
+            *got = p->ext[i];
             return MOY_U_TURN;
         }
     }
     return MOY_U_FAULT;
 }
 
-// Extent `lo` published (moy_u_code_set's RX), the other core past it: 0, or
-// -1 when the process has no extent there. A row's, interrupts on.
-int moy_u_publish(moy_u_proc_t *p, uint32_t lo);
+// [a, a+n) of s's process published (moy_u_code_set's RX), the other core past
+// it: 0, or -1 when no extent of its code holds it. `lo`, where not 0, is an
+// extent that holds it and is code from now on. A row's, interrupts on, on
+// s's own task.
+int moy_u_publish(const moy_u_space_t *s, uint32_t a, uint32_t n, uint32_t lo);
 
 // 0 once the vectors are this module's on both cores; -1 when ESP-IDF's
 // table is not the one the stubs were written for (no module runs).

@@ -76,6 +76,7 @@ int moy_elf_game_k(const char *path, uint32_t flags, uint32_t pid, const char *i
                    int snd, char *err, size_t errlen);
 extern TaskHandle_t mp_main_task_handle;
 void moy_dsi_kbacklight(int level);
+uint32_t moy_dsi_krefreshes(void);
 bool moy_kernel_light_keep(int level);
 bool moy_kernel_volume_keep(int level);
 
@@ -271,6 +272,7 @@ static game_t *s_g;
 
 static uint32_t s_at[8];            // ms of the way in: file, light, drivers, module, first picture
 enum { AT_FILE, AT_LIGHT, AT_DRIVERS, AT_SOUND, AT_GAME, AT_PICTURE, AT_LEAVE };
+static uint32_t s_scans;            // the panel's refreshes from the first picture to the leave
 
 static void at(int i) {
     s_at[i] = (uint32_t)(moy_now_us() / 1000);
@@ -540,7 +542,7 @@ static void play(moy_game_back_t *b) {
     moy_screen_slot_lend(GAME_PID, 1);
     int32_t words[MOY_OS_FRAME_WORDS] = { 0 };
     words[MOY_OS_FRAME_IN_PLAYERS] = 1;
-    uint32_t pressed = 0, ms = 0, frames = 0, last_shown = 0, missed = 0;
+    uint32_t pressed = 0, ms = 0, frames = 0, last_shown = 0, missed = 0, last_read = 0;
     const int64_t begun = moy_now_us();
     int64_t t = begun, saved = t, said = t, first = 0, touched = 0;
     bool leave = false, ended = false;      // ended: by itself, and not by the player
@@ -592,6 +594,7 @@ static void play(moy_game_back_t *b) {
             } else if (v->shown == 1) {
                 first = moy_now_us();
                 at(AT_PICTURE);
+                s_scans = moy_dsi_krefreshes();
                 left("picture");
             }
         }
@@ -609,16 +612,20 @@ static void play(moy_game_back_t *b) {
             uint32_t c[5] = { 0 };
             int open = 0;
             (void)moy_aud_snd_counts(snd, c, &open);
-            snprintf(x, sizeof s_g->text, "shown=%u in %u ms missed=%u %s loops=%u snd=%u,%u,%u,%u,%u pads=%u",
-                     (unsigned)(v->shown - last_shown), (unsigned)((now - said) / 1000),
+            uint32_t n = v->shown - last_shown;
+            snprintf(x, sizeof s_g->text, "shown=%u in %u ms read=%u us missed=%u %s loops=%u snd=%u,%u,%u,%u,%u pads=%u",
+                     (unsigned)n, (unsigned)((now - said) / 1000),
+                     (unsigned)(n ? (v->read_us - last_read) / n : 0u),
                      (unsigned)missed, missed ? v->why : "", (unsigned)frames, (unsigned)c[0], (unsigned)c[1],
                      (unsigned)c[2], (unsigned)c[3], (unsigned)c[4], (unsigned)moy_usb_pads());
             moy_kernel_heaps("GAMEBOOT", "plays", x);
             last_shown = v->shown;
+            last_read = v->read_us;
             said = now;
         }
     }
     at(AT_LEAVE);
+    s_scans = moy_dsi_krefreshes() - s_scans;
     save();
     moy_screen_slot_lend(GAME_PID, 0);
     int code = moy_os_game_stop(GAME_PID);
@@ -679,10 +686,10 @@ static void game_task(void *arg) {
     left("end");
     echo();
     snprintf(s_g->line, sizeof s_g->line, "GAMEBOOT ends code=%d err=%s ms file=%u light=%u drivers=%u "
-             "sound=%u game=%u picture=%u leave=%u now=%u", (int)b.code, b.err,
+             "sound=%u game=%u picture=%u leave=%u now=%u refreshes=%u", (int)b.code, b.err,
              (unsigned)s_at[AT_FILE], (unsigned)s_at[AT_LIGHT], (unsigned)s_at[AT_DRIVERS],
              (unsigned)s_at[AT_SOUND], (unsigned)s_at[AT_GAME], (unsigned)s_at[AT_PICTURE],
-             (unsigned)s_at[AT_LEAVE], (unsigned)(moy_now_us() / 1000));
+             (unsigned)s_at[AT_LEAVE], (unsigned)(moy_now_us() / 1000), (unsigned)s_scans);
     moy_kernel_say(s_g->line);
     b.left_ms = (uint32_t)(moy_now_us() / 1000);
     if (b.state == MOY_BACK_ASKED && b.err[0] == 0) {

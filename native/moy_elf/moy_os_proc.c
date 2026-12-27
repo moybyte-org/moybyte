@@ -315,6 +315,7 @@ static bool proc_end(moy_os_proc_t *p) {
     moy_os_free(p->data);
     ch_free(p->ch);
 #ifdef MOY_OS_UMODE
+    moy_rows565_free(p->pid);
     while (p->retired != NULL) {
         retired_t *r = p->retired;
         p->retired = r->next;

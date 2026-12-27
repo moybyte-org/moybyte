@@ -151,3 +151,4 @@
 144 moy_key_make | int32_t moy_key_make(const char *name, void *key, size_t key_cap)
 145 moy_key_public | int32_t moy_key_public(const char *name, void *key, size_t key_cap)
 146 moy_key_shared | int32_t moy_key_shared(const char *name, const char *peer, void *shared, size_t shared_cap)
+147 moy_rows_convert | int moy_rows_convert(int how, void *dst, size_t room, const void *src, size_t n, int pitch, int w)

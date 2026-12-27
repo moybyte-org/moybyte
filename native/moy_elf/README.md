@@ -392,11 +392,15 @@ THE CODE is the authority; what it rests on:
   needs no call of its own to write: its store is the turn, and its publish
   the turn back. A publish of a mapping that is RX already syncs its range
   and is no turn (no window is reloaded), so a JIT that publishes every
-  range it wrote before it runs them pays one turn for the lot. Each turn reaches the other core before the call or the
-  store goes on: when that core is in U-mode in the process (its mark,
-  `moy_u_in`), an IPC interrupts it, and its way back in reloads its
-  windows; when it is not, nothing is waited for, since its way in sees the
-  turn. A row's argument
+  range it wrote before it runs them pays one turn for the lot, and it is
+  found in the process's extents without the table's lock. Each turn reaches
+  the other core before the call or the store goes on: when that core is in
+  U-mode in the process (its mark, `moy_u_in`) with the mapping in one of its
+  slots, an IPC interrupts it, and its way back in reloads its windows; when
+  it is not, nothing is waited for, since its way in sees the turn, and a
+  slot it takes later is judged after it. A game's drawing thread never has
+  the code, so its JIT waits for nobody. The turning core sets the one window
+  itself. A row's argument
   check sees the mapping as it stands, so a row never writes published code.
 - **A trapped access is judged by the mapping as it is now**, whole, in one
   hold of the lock (`moy_u_access`): the other core may have turned it since
