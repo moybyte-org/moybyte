@@ -113,9 +113,9 @@ equal across an A/B:
 
 Measure the one claim the change is about, before and after, on the boards it
 touches — not a ritual baseline. A branch of several speedups is measured before
-against all of them together, two runs per deciding cart; a step alone only when
-that result looks odd or the step might cost something: a board runs one thing at
-a time. Account for the WHOLE frame before choosing a
+against all of them together, one run each per deciding cart, and a second only
+where the difference is under about 5 %; a step alone only when that result looks
+odd or the step might cost something: a board runs one thing at a time. Account for the WHOLE frame before choosing a
 lever: partial instrumentation has produced confident wrong answers. Stop when
 the best remaining lever is a few hundred µs a frame.
 
