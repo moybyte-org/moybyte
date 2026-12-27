@@ -229,7 +229,7 @@ class Junior:
         self._flip = None           # the wake the pulse flips at (`pulse`)
         self._pans = {}             # a row wider than its view, by key: its ScrollRegion
         self._sliding = []          # those the last draw showed
-        self._swipe = None          # (region, last x or y) of the finger sliding one
+        self._swipe = None          # the ScrollRegion a finger slides
         self._see = None            # the rules' target the next draw brings into view
         self._home = None           # the target an open picker gives the focus back to
         self._picking = False       # a picker was open when last drawn
@@ -241,7 +241,7 @@ class Junior:
         self.held = None            # (rect, word) shown while a press is held
         self._targets = []          # (rect, target) the last draw placed, top last
         self._rows = []             # the focus stops, a row a list of (rect, target)
-        self.strips_view = _ui.ScrollRegion()   # the page's strips, a strip a step
+        self.strips_view = _ui.ScrollRegion()   # the page's strips
         self.cards_view = _ui.ScrollRegion()    # the open picker's cards
         self._carded = None         # the picker its last cards were
         self._run_owed = False      # the frame's playtest asked to start again
@@ -881,6 +881,7 @@ class Junior:
             self.page = t[1]
             self._see = t
             self.pick = None
+            self.strips_view.stop()
             self.strips_view.offset = 0
             return
         if kind == "pan":
@@ -1051,6 +1052,7 @@ class Junior:
         """Strip `i` brought into the page's view."""
         g = getattr(self, "_geo", None)
         if g:
+            self.strips_view.stop()
             self.strips_view.scroll_to_show(i * g[3], g[3])
 
     # -- the pointer -------------------------------------------------------------
@@ -1077,6 +1079,12 @@ class Junior:
             self.hints.card = False         # the first open's card goes at the first tap
             if ws.wm.input_holder() == "desktop":
                 ws.wm.move_focus("menu")
+            going = [sv for sv in [self.strips_view, self.cards_view] + self._sliding if sv.animating]
+            if going:                       # the press that stops a coasting row takes no tile
+                for sv in going:
+                    sv.stop()
+                self._press = None
+                return True
             t, r = self._at(px, py)
             self._press = (t, r, _ticks_ms())
             self._from = (px, py)
@@ -1164,12 +1172,19 @@ class Junior:
             else:
                 return False
             self.held = None
-            s = (sv, fx if sv.horizontal else fy)
-        sv, was = s
-        at = px if sv.horizontal else py
-        sv.scroll_by(was - at)
-        self._swipe = (sv, at)
+            s = self._swipe = sv
+            s.drag_start(fx if s.horizontal else fy)
+        if down:
+            s.drag_move(px if s.horizontal else py, int(self._dt * 1000))
+        else:
+            s.drag_end()
         return True
+
+    def _coast(self, sv):
+        """Region `sv` on by this frame's time while it moves on its own."""
+        if sv.animating:
+            sv.tick(int(self._dt * 1000))
+            self.ws.request_frame()
 
     def _slide(self, cv, th, key, view, total, at, u):
         """A row `total` wide in `view` (x, y, w, h), slid to show its span
@@ -1180,7 +1195,9 @@ class Junior:
             return x, x, w
         x, w = x + 28 * u, w - 56 * u
         sv = self.slid(key, (x, y, w, h), total)
+        self._coast(sv)
         if at is not None:
+            sv.stop()
             sv.scroll_to_show(at[0], at[1])
         self._sliding.append(sv)
         for d, ax, name, live in ((-1, x - 28 * u, "arrow_left", sv.offset > 0),
@@ -1369,7 +1386,7 @@ class Junior:
             sv, row = (self.strips_view, STRIP_H + STRIP_GAP) if self.pick is None else \
                 (self.cards_view, CELL + CELL_GAP)
             if sv.content > sv.view[3]:
-                sv.scroll_by(wy * row * self.u)
+                sv.step(wy, row * self.u)
                 self.ws.mark_dirty()
             return True
         if self.page_keys(i, self.tap):
@@ -1842,15 +1859,17 @@ class Junior:
         pitch = (STRIP_H + STRIP_GAP) * u
         fits = max(1, (y + h - sy - 48 * u) // pitch)
         sv = self.strips_view
-        sv.set((x, sy, w, fits * pitch), len(ss) * pitch)
+        sv.set((x, sy, w + 8 * u, fits * pitch), len(ss) * pitch)
+        self._coast(sv)
         stops = [self._stops(prog, s, i) for i, s in enumerate(ss)]
         if self._seek and self.hints.there():
             got = self.hints.pointed([(t, t) for row in stops for t in row])
             see = got[0] if got is not None else None
+        edited = self.pick["strip"] if self.pick is not None else -1
         for i, row in enumerate(stops):
-            if see in row:
+            if see in row or i == edited:
+                sv.stop()
                 sv.scroll_to_show(i * pitch, pitch)
-        top = sv.offset // pitch
         self._geo = (x, sy, w, pitch, fits)
         self._strip_y = {}
         flash = self.flash
@@ -1858,13 +1877,20 @@ class Junior:
             flash = self.flash = None
         if flash is not None:
             self.ws.request_frame()
+        view = (x - 4 * u, sy, w + 8 * u, fits * pitch)
+        more = len(ss) > fits
+        if more:
+            cv.clip(*view)
+        placed = len(self._targets)
         for i, s in enumerate(ss):
-            self._strip(cv, th, s, i, stops[i], see, (x, sy + (i - top) * pitch, w), u,
-                        flash is not None and flash[1] == i, top <= i < top + fits)
-        if len(ss) > fits:                          # how much of them shows, and where
-            h = fits * pitch - STRIP_GAP * u
-            cv.rect(x + w + 4 * u, sy, 3 * u, h, th["border"])
-            cv.rect(x + w + 4 * u, sy + h * top // len(ss), 3 * u, h * fits // len(ss), th["value"])
+            self._strip(cv, th, s, i, stops[i], see, (x, sy + i * pitch - sv.offset, w), u,
+                        flash is not None and flash[1] == i, view)
+        cv.clip()
+        if more:
+            sv.draw_bar(cv, th)
+            self._targets[placed:] = [
+                ((r[0], max(r[1], sy), r[2], min(r[1] + r[3], sy + view[3]) - max(r[1], sy)), t)
+                for r, t in self._targets[placed:] if r[1] < sy + view[3] and r[1] + r[3] > sy]
         sy += min(len(ss), fits) * pitch
         # "+ rule"
         r = (x, sy, w, 40 * u)
@@ -2003,18 +2029,19 @@ class Junior:
             ("grey", b) if R.action_of(prog, b) is None else ("tile", i, j)
             for j, b in enumerate(s.acts)] + [("add", i, -1)]
 
-    def _strip(self, cv, th, s, i, stops, see, at, u, flash, shown):
+    def _strip(self, cv, th, s, i, stops, see, at, u, flash, over):
         """Strip `s` (the page's `i`th) at `at` (x, y, w): its trigger, an
         arrow, its actions and a dashed + where the next action goes, which
-        slide past the trigger where they are more than fit. Not `shown`,
-        its focus stops alone, for the keys to walk to."""
+        slide past the trigger where they are more than fit. Out of the
+        list's view `over`, its focus stops alone, for the keys to walk to."""
         x, y, w = at
         T = TILE * u
         row = []
         self._rows.append(row)
         ty = y + (3 if self.words else 9) * u
         r = (x + 12 * u, ty, T, T)
-        if not shown:
+        y0, y1 = max(y, over[1]), min(y + STRIP_H * u, over[1] + over[3])
+        if y1 <= y0:
             for k, t in enumerate(stops):
                 row.append(((r[0] + k * (T + 8 * u), ty, T, T), t))
             return
@@ -2040,7 +2067,7 @@ class Junior:
         if vw < view[2]:
             if not self.words:                      # how much of it shows, and where
                 self.slid_bar(cv, th, self._sliding[-1], 0, y + 73 * u, u)
-            cv.clip(vx - 4 * u, y, vw + 8 * u, STRIP_H * u)
+            cv.clip(vx - 4 * u, y0, vw + 8 * u, y1 - y0)
         for j, t in enumerate(stops[1:]):
             r = (tx + j * step, ty, T, T)
             if not self._shown(r, vx, vw, t, row):
@@ -2049,7 +2076,8 @@ class Junior:
             if flash and t[0] != "add":
                 cv.rrect(r[0] - 4 * u, r[1] - 4 * u, r[2] + 8 * u, r[3] + 8 * u, 14 * u, None,
                          th["value"], 2 * u)
-        cv.clip()
+        if vw < view[2]:
+            cv.clip(*over)
 
     def _tile(self, cv, th, kind, r, u, on=False):
         f, e, _i = self.tint(kind)
@@ -2890,14 +2918,17 @@ class Junior:
         x, y, w, h = view
         sv = self.cards_view
         sv.set(view, -(-len(ts) // per) * (C + G) - G)
+        self._coast(sv)
         hinted = self.hints.pointed([(t, t) for t in ts])
         hinted = None if hinted is None else hinted[0]
         see = self._see
         if self.pick is not self._carded:
             self._carded = self.pick
+            sv.stop()
             sv.offset = 0
             see = self._current() if hinted is None else hinted
         if see in ts:
+            sv.stop()
             sv.scroll_to_show(ts.index(see) // per * (C + G), C)
         more = sv.content > h
         if more:

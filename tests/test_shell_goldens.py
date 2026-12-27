@@ -2987,7 +2987,7 @@ def _junior_over_plan(ws):
         x, y = middle(t)
         drv.touch(x, y)
         drv.frame(_DT)
-        for k in range(1, 5):
+        for k in (1, 2, 3, 4, 4, 4, 4):     # at rest where it is let go
             drv.touch_drag(x + dx * k // 4, y + dy * k // 4)
             drv.frame(_DT)
         if let_go:

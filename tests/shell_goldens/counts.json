@@ -551,7 +551,7 @@
     "junior_o_hand_picker": [1, 0],
     "junior_o_move": [1, 0],
     "junior_o_picker": [1, 6],
-    "junior_o_picker_end": [1, 6],
+    "junior_o_picker_end": [0, 0],
     "junior_o_rule": [0, 0],
     "junior_o_strip_words": [1, 0],
     "junior_o_strips": [1, 0],

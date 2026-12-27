@@ -924,6 +924,51 @@ def test_more_rules_than_fit_are_reached_by_the_keys_and_by_a_finger(junior):
     assert shown() == [3, 4, 5, 6, 7] and j.pick is None
 
 
+def test_the_rules_follow_a_finger_coast_on_and_stop_under_the_next_press(junior):
+    """The list moves by pixels, as every page's does: what is cut at its
+    edge is a target as far as it shows, a flick coasts, the press that stops
+    it takes no tile, and a picker brings its strip whole into view."""
+    ws, drv = junior
+    j = _j(ws)
+    for key in ("press:a", "press:b", "held:up", "held:down", "press:left", "press:right"):
+        j.edit(R.add_rule, "moy", key, [R.make_action(j.program(), "jump")])
+    _frames(ws, drv, 2)
+    sv = j.strips_view
+    ox, oy = ws.editor_desk._origin()
+    (x, y, w, h), = [r for r, t in j._targets if t == ("tile", 3, -1)]
+    x, y = ox + x + w // 2, oy + y + h // 2
+    drv.touch(x, y)
+    drv.frame(DT)
+    for k in (20, 40, 40, 40, 40):
+        drv.touch_drag(x, y - k)
+        drv.frame(DT)
+    drv.touch_up()
+    _frames(ws, drv, 3)
+    assert sv.offset == 40 and not sv.animating, "let go at rest it stays"
+    top, foot = sv.view[1], sv.view[1] + sv.view[3]
+    cut = [r for r, t in j._targets if t[0] == "tile" and r[3] < h]
+    assert len(cut) >= 2 and all(top <= r[1] and r[1] + r[3] <= foot for r in cut)
+    drv.touch(x, y)
+    drv.frame(DT)
+    for k in range(1, 4):
+        drv.touch_drag(x, y - 25 * k)
+        drv.frame(DT)
+    drv.touch_up()
+    drv.frame(DT)
+    was = sv.offset
+    drv.frame(DT)
+    assert sv.animating and sv.offset > was
+    drv.touch(x, y)
+    drv.frame(DT)
+    drv.touch_up()
+    _frames(ws, drv, 2)
+    assert j.pick is None and not sv.animating
+    sv.offset = 40
+    j.tap(("tile", 0, 0))
+    _frames(ws, drv, 2)
+    assert j.pick["strip"] == 0 and sv.offset == 0
+
+
 def test_a_row_of_counters_slides_to_the_one_the_keys_are_on(junior):
     ws, drv = junior
     j = _j(ws)
@@ -2897,10 +2942,10 @@ def test_the_wheel_scrolls_the_cards_a_row_a_notch(crowded):
     j.tap(("rule", -1, -1))
     _frames(ws, drv)
     drv.wheel(0, 1)
-    _frames(ws, drv, 2)
+    _frames(ws, drv, 20)
     assert j.cards_view.offset == 74 and j.pick is not None
     drv.wheel(0, -1)
-    _frames(ws, drv, 2)
+    _frames(ws, drv, 20)
     assert j.cards_view.offset == 0
 
 
