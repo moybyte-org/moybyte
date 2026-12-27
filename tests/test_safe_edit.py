@@ -433,6 +433,7 @@ def _caret_mid_view(ws, drv, row):
     return ed.top
 
 
+@pytest.mark.serial  # a typed burst is one undo by the wall clock
 @pytest.mark.parametrize("desk", [False, True], ids=["handheld", "desk"])
 def test_an_undo_leaves_the_caret_and_the_lines_in_view_where_they_were(tmp_path, desk):
     """#379: Ctrl+Z undid, but the code moved under the caret. The

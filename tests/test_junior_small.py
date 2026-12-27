@@ -691,6 +691,7 @@ def test_an_edit_is_on_the_glass_before_it_is_saved_and_saved_before_the_next_pr
         assert _state(ws) == was
 
 
+@pytest.mark.serial  # an edit's work is cut into frames by the wall clock
 def test_an_edits_picture_is_whole_when_it_comes(small):
     """The passes of an edit's press and strips leave the screen as it was,
     and the next one's picture is all of the edit."""
