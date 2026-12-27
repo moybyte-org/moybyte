@@ -39,10 +39,11 @@ def rom(board):
     assert board.pyval("__import__('game_boot').able()", strict=True), "this image has no such start"
     board.pyval("ws.carts_store.save_file('roms', 'start.gb', bytes(64), ws.carts_root) or 1",
                 timeout=20, strict=True)
-    told = board.pyval("bool(ws.system.get('own_start_told', False))", strict=True)
+    told = board.pyval("ws.system.get('own_start_told')", strict=True)
     board.pyval("ws.system.set('own_start_told', True) or 1", strict=True)
     yield
-    board.pyval("ws.system.set('own_start_told', %r) or 1" % told, strict=True)
+    board.pyval("(ws.system.delete('own_start_told') if %r is None else "
+                "ws.system.set('own_start_told', %r)) or 1" % (told, told), strict=True)
     # its own file, off the card itself: the store's delete puts it in the player's Trash,
     # with the copy the store kept as it wrote it
     board.pyval("ws.with_sd(lambda: (lambda os, d: [os.remove(d + '/' + n) for n in os.listdir(d) "
@@ -117,6 +118,7 @@ def test_a_game_left_gives_the_console_back(board, shelf):
 @needs("console", "elf", "esp32p4")
 def test_what_the_pause_card_sets_holds_at_the_console(board, shelf):
     top = board.pyval("bool(ws.pad_top)", strict=True)
+    kept = board.pyval("ws.system.get('pad_top')", strict=True)
     volume, light = board.pyval(_LEVELS, strict=True)
     # the fixture's 320 by 240, in the middle: the stick has a second place there or not
     pads = board.pyval("(lambda s: (lambda k: len(ws.tpad.packed(0, (s.w - 320 * k) // 2, "
@@ -130,7 +132,8 @@ def test_what_the_pause_card_sets_holds_at_the_console(board, shelf):
     finally:
         board.pyval("[__import__('settings_model').set_level(ws, 'volume', %d), "
                     "__import__('settings_model').set_level(ws, 'brightness', %d), "
-                    "ws.toggles.set_pad_top(%r)] and 1" % (volume, light, top), strict=True)
+                    "ws.toggles.set_pad_top(%r), %r is None and ws.system.delete('pad_top')] and 1"
+                    % (volume, light, top, kept), strict=True)
 
 
 @needs("console", "elf", "esp32p4")
