@@ -73,6 +73,8 @@ def test_the_kernels_copy_is_the_record_plus_its_own_calls():
     want = recorded[:i] + recorded[i + 1:]
     want.remove("call machine_pins_deinit")
     want.insert(want.index("call mp_cstack_init_with_top") + 1, "call pxTaskGetStackStart")
+    # the entry restarts where a game's own start has no room (moy_game_boot)
+    want.insert(want.index("call xTaskCreatePinnedToCore"), "call esp_restart")
     assert mine == want
     assert recorded.count("call esp_restart") == 1
     assert "call machine_pins_deinit" not in mine

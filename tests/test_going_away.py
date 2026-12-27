@@ -260,8 +260,11 @@ RESETS = {
     # before the console, or with none left to ask
     "native/moy_sd/moy_sd.c": 1, "native/moy_kernel/moy_recovery_floor.c": 6,
     "native/moy_installer/app/main/installer_main.c": 4,
-    # a crash, and a test's crash
-    "native/moy_kernel/moy_kernel.c": 2,
+    # a crash, a test's crash, and a game's start with no room for its task
+    "native/moy_kernel/moy_kernel.c": 3,
+    # a game's own start, once `game_boot.start` has kept everything
+    # (`Workstation.keep_everything`), and the game's end, with no console
+    "native/moy_kernel/moy_game_boot.c": 2,
 }
 
 

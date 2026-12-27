@@ -70,6 +70,8 @@ Each file outside the vendored trees that branches on the chip
 - `native/moy_kernel/moy_l2.c`: the P4's cache size and line, set by the start,
   and the SRAM a smaller cache leaves given to the heap; no other chip's cache
   shares its SRAM that way.
+- `native/moy_kernel/moy_l2.h`: a P4's start of one game with no console, and
+  its line; every other chip has the console's start alone.
 - `native/moy_gfx/moy_gfx_dma.c`, `native/moy_gfx/modmoy_gfx.c`: the S3's
   layer copies and colour fills share one GDMA pair of their own; elsewhere a
   copy is ESP-IDF's `esp_async_memcpy` where it exists.

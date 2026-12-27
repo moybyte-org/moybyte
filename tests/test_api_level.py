@@ -120,8 +120,9 @@ def test_the_api_is_frozen_at_level_26_with_the_image_verbs():
     menuitem (format level 5) and the 2D event world; level 22 a
     game's UI tree pages; level 23 a module's "heaps"; level 24 the world's after and within, list_files on
     every front (format level 6), cfg("wide_frames") and the names that went; level 25 pictures on buttons, toggles and
-    wordless tabs, cells' colors= and h=, and cards' cols= and most=."""
-    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (25, True)
+    wordless tabs, cells' colors= and h=, and cards' cols= and most=; level 26
+    a module's "start"."""
+    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (26, True)
     assert "read_only" in moy_store_base.VENDOR_FIELDS
     assert "modules" in moy_store_base.VENDOR_FIELDS
     assert api_level.format_table() == 6

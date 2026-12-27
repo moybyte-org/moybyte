@@ -116,12 +116,13 @@ def vm_since(name):
     return ("(getattr(ws, '_zsince', None) or setattr(ws, '_zsince', %r) or ws._zsince)" % name)
 
 
-def reboot(board, by=None):
+def reboot(board, by=None, **how):
     """The session's board booted again and armed: the one way a check boots
     it (tests/test_on_glass_fixture.py holds the suite to it). `by`: the
-    expression on the console that restarts it, in place of a reset."""
+    expression on the console that restarts it, in place of a reset; `how`,
+    on_glass.reboot's own words for one that does more than start again."""
     import on_glass
-    on_glass.reboot(board, BOARD_DIR, by)
+    on_glass.reboot(board, BOARD_DIR, by, **how)
     arm(board)
 
 

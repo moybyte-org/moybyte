@@ -31,6 +31,17 @@ except ImportError:                     # host CPython: the host drives its fram
     _loop = None
 
 
+def _stopped_info():
+    """The `moy_play.info` of the run the VM was stopped for, or restarted for
+    (game_boot.ended), at a return start."""
+    import game_boot
+    info = game_boot.ended()
+    if info is None:
+        info_of = getattr(_moy_play, "info", None)
+        info = info_of() if info_of is not None else None
+    return info
+
+
 def _info(run):
     """The kernel's verdict on run `run` (`moy_play.info`), None where this
     build answers none."""
@@ -191,17 +202,11 @@ class Pace:
             ws.notices.notice("Can't save " + " and ".join(left),
                               "This game needs the memory it is in", "warn")
             return False
-        rec = getattr(getattr(ws, "home", None), "resume_record", None)
         resume = getattr(moy_kernel, "resume", None)
-        if rec is not None and resume is not None:
-            try:
-                main = False
-                if cart.get("opened"):
-                    import cart_modules     # loaded: it made this run
-                    main = bool(cart.get(cart_modules.FROM_MAIN))
-                resume(rec(cart.get("path"), main, self._caller_place()))
-            except Exception as exc:  # noqa: BLE001 -- a lost place is not a lost run
-                print("PLAY resume:", exc)
+        if resume is not None:
+            text = self.resume_text(cart)
+            if text:
+                resume(text)
         # The VM's heap goes with the stop: every Python service TERMed now,
         # started again by the console after it (the resume record's `svc`);
         # a service on a task of its own runs on through it and that console
@@ -212,6 +217,22 @@ class Pace:
         pl._stopping = True
         stop()
         return True
+
+    def resume_text(self, cart):
+        """The resume record's text for a run of `cart` with the VM gone, ""
+        where it cannot be made: a lost place is not a lost run."""
+        rec = getattr(getattr(self.pl.ws, "home", None), "resume_record", None)
+        if rec is None:
+            return ""
+        try:
+            main = False
+            if cart.get("opened"):
+                import cart_modules     # loaded: it made this run
+                main = bool(cart.get(cart_modules.FROM_MAIN))
+            return rec(cart.get("path"), main, self._caller_place())
+        except Exception as exc:  # noqa: BLE001
+            print("PLAY resume:", exc)
+            return ""
 
     def _caller_place(self):
         """The app whose file the launch opens (`Workstation.open`'s
@@ -226,6 +247,12 @@ class Pace:
         where = getattr(app, "where", None)
         return [kind, where() if where is not None else None]
 
+    def _again(self, cart):
+        """`cart` opened for the run the console comes back from: one launch
+        with it, which a game's own start wrote before it went."""
+        import game_boot
+        self.pl.ws.open(cart, counted=game_boot.ended() is not None)
+
     def reopen_failed(self, path):
         """The return start's half of a run the kernel stopped the VM for
         that was refused or raised (native/moy_play/moy_play_stop.c): it
@@ -234,8 +261,7 @@ class Pace:
         panel with those words, as a load that failed with the VM up shows
         them; nothing of it loads. A run that ended any other way, or a cart
         no longer on the shelf, leaves the launcher. True when it opened."""
-        info_of = getattr(_moy_play, "info", None)
-        info = info_of() if info_of is not None else None
+        info = _stopped_info()
         if (info is None or len(info) < 16 or not info[12] or info[7] is None
                 or info[10] != _moy_play.END_CRASH):
             return False
@@ -244,7 +270,7 @@ class Pace:
         if cart is None:
             return False
         self.pl._stopped = (path, info[15], info[7])
-        ws.open(cart)
+        self._again(cart)
         return True
 
     def reopen_main(self, path):
@@ -255,8 +281,7 @@ class Pace:
         `Spine.end_run` opens it with the VM up. A run that ended any other
         way (the dev channel's `end`, the shell's `kill`, a Ctrl-C) leaves
         the launcher. True when it opened."""
-        info_of = getattr(_moy_play, "info", None)
-        info = info_of() if info_of is not None else None
+        info = _stopped_info()
         if (info is None or len(info) < 13 or not info[12]
                 or info[10] != _moy_play.END_QUIT):
             return False
@@ -264,7 +289,7 @@ class Pace:
         cart = next((c for c in ws.carts.all if path and c.get("path") == path), None)
         if cart is None:
             return False
-        ws.open(cart)
+        self._again(cart)
         return True
 
     def reopen_caller(self, back):
@@ -274,8 +299,7 @@ class Pace:
         app opens again on the place it stood on (its `back_to`), as
         `Spine.exit_to_caller` lands on it with the VM up. A run that ended
         any other way leaves the launcher. True when it opened."""
-        info_of = getattr(_moy_play, "info", None)
-        info = info_of() if info_of is not None else None
+        info = _stopped_info()
         if (info is None or len(info) < 13 or not info[12]
                 or info[10] != _moy_play.END_QUIT):
             return False

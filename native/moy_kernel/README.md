@@ -97,6 +97,35 @@ that hold VM state before it sweeps.
   semaphores, the audio output's start-and-stop pair) are the guard's
   allowlist, each with its reason.
 
+## A game's start
+
+A P4 can restart into one compiled game with no Python VM: the L2 cache at 512
+KB with 128-byte lines (`moy_l2.c`), which the console's own start gives back
+to the heap as 256 KB. A module asks for it with `"start": "own"` in its cart's
+manifest, and Settings' Faster games allows it (on until turned off).
+
+- **In.** `runtime/run/game_boot.py` says once what it does, names a held game
+  the restart ends, saves everything (what cannot be saved keeps the game from
+  starting), and writes one launch file (`moy_game_file.h`): the module's path
+  and what `moy_elf.game` is handed, the resume record, the cover for the quiet
+  screen, and the pictures of the pause card and the touch pad, drawn by the
+  console. `moy_game_go` leaves a record in LP memory (`moy_game_back.h`) and
+  restarts.
+- **Meanwhile.** `moy_game_boot.c`'s task stands in the VM's place. The module
+  is admitted by its signature or the cart's consent, as under the console. USB
+  and Bluetooth pads and the glass play it; its saves are written each second,
+  at a pause and at its end. Wi-Fi, services and the dev channel are not there.
+  The pause card (`moy_game_card.h`) holds it: Resume, Restart, Volume,
+  Brightness, where the stick stands, Quit.
+- **Out.** The game's end, a crash, a hang (the watchdog) or a power cut: each
+  next start is the console's. It reads how the game ended, takes over what the
+  pause card set (`game_boot.settle`), and lands where a run the VM stopped for
+  lands. The request is cleared as the start reads it, so no crash comes back
+  to the game.
+
+`game_boot.test` asks a start to leave, crash, hang or press its pause card for
+the on-glass checks (`tests/glass/test_game_start.py`).
+
 ## The float functions
 
 A float that a match's two sides compute must be the same bits on both

@@ -447,6 +447,7 @@ from console_home import Everyone, Home, place_of
 from console_text import Text
 from console_osk import Osk
 from touch_pad import TouchPad
+import game_boot as _game_boot
 from two_fingers import TwoFingers
 from screens import Screens
 from console_canvas import CanvasBinding
@@ -3156,11 +3157,12 @@ class Workstation:
         then()
         return True
 
-    def open(self, cart=None, plan=None, chooser=None, caller=None):
+    def open(self, cart=None, plan=None, chooser=None, caller=None, counted=False):
         # RUN landing (spec shell_ux_v1.md Section 2): build the workspace + run the
         # cart (`cart`, else the home's selected one) on the desktop, recording the
         # launcher home as the caller so QUIT pops home, or `caller`, the app
-        # whose file the run opens (Files). Open to the desktop even if
+        # whose file the run opens (Files); `counted`, a launch the record has
+        # already (Pace._again). Open to the desktop even if
         # the cart failed to start: frame() shows the error panel there so the kid
         # isn't stranded (a silent stay-on-launcher would be a dead end on the
         # device). Authoring is a separate app (the Editor), reached through the
@@ -3178,7 +3180,8 @@ class Workstation:
         self.heap_tidy()
         self.close_popover()           # the run is not drawn under a bar popover
         selected = cart if cart is not None else self.launcher.selected()
-        self.carts.note_recent(selected)   # every launcher-tap run counts
+        if not counted:
+            self.carts.note_recent(selected)   # every launcher-tap run counts
         self.search_typing = False     # a RUN always ends any in-progress query typing
         # SYSTEM APPS (docs/app_api_v1.md): a cartridge identity backed by a
         # responsive system process. Deliberately NOT the Player: the Player is
@@ -3205,6 +3208,11 @@ class Workstation:
         # so a launch boxes none of open's locals.
         if self.notices.asks(selected) and self.notices.ask_first(
                 selected, self.open, selected, plan, chooser, caller):
+            return
+        # A module that asks for a start of its own (run/game_boot.py): what
+        # that closes is asked first, once a console what it is.
+        if (selected or {}).get("start") and _game_boot.asks_first(
+                self, selected, self.open, selected, plan, chooser, caller):
             return
         # Several games at once (runtime/shell/procs.py): the front one joins
         # the running set, a game already running comes forward, or the

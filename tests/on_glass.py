@@ -88,7 +88,7 @@ def session(port, board_dir):
         b.close()
 
 
-def reboot(board, board_dir, by=None):
+def reboot(board, board_dir, by=None, says="KERNEL test ", secs=60.0, window=False):
     """The session's board booted again, as `tools/board.py BOARD reboot`
     boots it, on the session's own driver: a resettable board through its
     reset line; an attach-only one with its port closed, through esptool
@@ -97,19 +97,20 @@ def reboot(board, board_dir, by=None):
     for. Then what `at_the_start` holds, and that the console is on the
     session's store: a card that missed the start leaves it on its internal
     one, which no check after it means. `by` is an expression on the console
-    that restarts it in place of the reset, one of `moy_kernel.test`'s; the
-    start's lines are looked for from there on, so none of a fast start's is
-    read past."""
+    that restarts it in place of the reset, one of `moy_kernel.test`'s, or another whose restart is told by a line
+    that begins `says`, the desk back within `secs`; the start's lines are
+    looked for from there on, so none of a fast start's is read past. `window`:
+    the desk may come back with one open, which tells how a game ended."""
     if by is not None:
         n0 = len(board.lines)
         board._write_line("py " + by)
-        said, n0 = _line_since(board, n0, "KERNEL test ", 10.0)
+        said, n0 = _line_since(board, n0, says, 20.0)
         assert said is not None, "`%s` restarted nothing" % by
     if not board.attach_only:
         if by is None:
             board.reset()
         else:
-            assert _said_since(board, n0, "desktop running", 60.0), "no desk after `%s`" % by
+            assert _said_since(board, n0, "desktop running", secs), "no desk after `%s`" % by
             _first_frame(board)
     else:
         import board as tool              # tools/board.py
@@ -123,7 +124,7 @@ def reboot(board, board_dir, by=None):
         board.reopen(tool.stable(port) if os.path.exists(port)
                      else tool.stable(tool.resolve(name, dirs)[0]))
         _first_frame(board)
-    at_the_start(board)
+    at_the_start(board, window)
     if hasattr(board, "store_id"):
         import push_cart
         now = push_cart.store_id(board)
@@ -192,18 +193,18 @@ def signing_ready(b, board_dir):
                   % (man["title"], name, "under another key" if had else "missing"))
 
 
-def at_the_start(board):
+def at_the_start(board, window=False):
     """What a session holds before its first test: the `py` probe reaches
     the live console (its frame counter has moved, the loop objects are in
     its scope), and a windowed board is at its desk with no window open, as
-    it boots."""
+    it boots (`window`: or with one open)."""
     line = board.cmd("py ws.frame_state.frames_drawn", wait_for="PY ")
     assert line is not None and line.startswith("PY "), line
     assert int(line.split("PY ", 1)[1]) > 0, line
     line = board.cmd("py boot.done", wait_for="PY ")
     assert line == "PY True", line
     st = board.state()
-    assert st.get("desk") is not False and not st.get("order"), \
+    assert st.get("desk") is not False and (window or not st.get("order")), \
         "not at the desk as it boots (tools/board.py BOARD desk): %r" % (
             {k: st.get(k) for k in ("stack", "desk", "order")},)
     # The dev channel's `web` keeps the browser console's switch on until its

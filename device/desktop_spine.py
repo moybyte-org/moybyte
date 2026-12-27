@@ -630,6 +630,8 @@ def build_desktop(name, link_id, comp, sys_canvas, set_backlight, inp, inputs,
         # The stopped run ended in the kernel: its radio leases, which the
         # kernel's table kept through the stop, go as a plain exit's do.
         ws.run.player.release_radio()
+        import game_boot
+        game_boot.settle(ws)
         rec = kernel.resume()
         if rec:
             ws.home.resume_launcher(rec)

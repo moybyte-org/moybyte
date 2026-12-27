@@ -1,0 +1,13 @@
+{
+  "title": "Saves Native",
+  "id": "elf.saves",
+  "writable": [
+    "saves/"
+  ],
+  "moybyte": {
+    "type": "game",
+    "permissions": [
+      "full_access"
+    ]
+  }
+}

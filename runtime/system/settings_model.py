@@ -64,6 +64,12 @@ def _gate_crisp_scale(ws):
     return getattr(ws.sys_canvas, "set_crisp_scale", None) is not None
 
 
+def _gate_own_start(ws):
+    """FASTER GAMES where the chip has a start for one game (a P4)."""
+    import game_boot
+    return game_boot.able()
+
+
 def _gate_pad_top(ws):
     """TOUCH CONTROLS where a finger plays."""
     return ws.tpad.available()
@@ -110,6 +116,9 @@ SETTINGS_TOGGLES = (
     # the game, or over its picture at full size. None stored is the board's
     # own (`SettingsToggles.pad_top_default`).
     ("pad_top", "TOUCH CONTROLS", False, "set_pad_top", _gate_pad_top, "padtop"),
+    # FASTER GAMES (runtime/run/game_boot.py): a game whose cart asks for it
+    # runs in a start of its own, the console away until it ends.
+    ("own_start", "FASTER GAMES", True, "set_own_start", _gate_own_start, None),
     # SHOW FPS: the in-game FPS chip (default OFF: it costs
     # about 1.6 ms a frame on the T-Deck, #249). It rides the GAME canvas and
     # its composite scale, so on a small-canvas cart (celeste) it draws 2x big
@@ -198,6 +207,13 @@ def set_level(ws, key, v):
         lad = getattr(ws, "idle_ladder", None)
         if lad is not None:
             lad.brightness(v)
+
+
+def set_toggle(ws, key, on):
+    """Flip the switch of a SETTINGS_TOGGLES row to `on`, as its row does."""
+    for row in SETTINGS_TOGGLES:
+        if row[0] == key:
+            getattr(ws.toggles, row[3])(on)
 
 
 # About's words (the version, the board), which the About card and the
