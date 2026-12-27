@@ -950,6 +950,7 @@ def test_the_front_keeps_a_finger_on_the_picture_with_the_stick_on_top(tmp_path)
         def ring():
             return _rings(gc)
 
+        tp.unlay()                      # what an earlier test's console laid last
         assert ring() and not tp.laid
         front = ring()
         tp.from_front()
