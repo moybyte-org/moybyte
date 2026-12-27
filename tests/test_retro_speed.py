@@ -175,7 +175,7 @@ def test_presses_and_play_come_by_the_games_own_seconds(board, line):
     game = dict(GAME, press=[[12, "run"], [30, "a"]], hold=["b"])
     game["from"] = 60
     assert "error" not in bd.play("gbc", game, ITEM, 1, 40.0)
-    down = [at for at, src in zip(bd.b.at, bd.b.held) if "True" in src]
+    down = [at for at, src in zip(bd.b.at, bd.b.held) if "_press" in src or "True" in src]
     slow = line / 5.0
     assert len(down) == 3
     assert down[0] == pytest.approx(12 * slow, abs=1.5) and down[1] == pytest.approx(30 * slow, abs=1.5)
@@ -185,7 +185,19 @@ def test_a_game_played_apart_is_opened_for_each_window(board):
     bd = board()
     rec = bd.play("gbc", dict(GAME, press=[[12, "run"]], apart=True), ITEM, 2, 40.0)
     assert "error" not in rec and len(rec["runs"]) == 2
-    assert sum("'run', True" in src for src in bd.b.held) == 2
+    assert sum("_speed_press']('run', " in src for src in bd.b.held) == 2
+
+
+@pytest.mark.parametrize("chip, up", [("esp32s3", None), ("esp32p4", "RetroSpeed")])
+def test_a_picture_is_of_the_play_it_is_named_for(board, monkeypatch, chip, up):
+    """The canvas an S3's is read from has a play's picture once it is left:
+    before that, the play's before it."""
+    bd, seen = board(), []
+    bd.chip = chip
+    monkeypatch.setattr(bd, "check", lambda *_a: (0, 0))
+    monkeypatch.setattr(bd, "picture", lambda path: seen.append((path, bd.b.cart)))
+    assert "error" not in bd.play("gbc", GAME, ITEM, 1, 40.0, "x.png")
+    assert seen == [("x.png", up)]
 
 
 def test_a_game_that_does_not_run_is_given_up_on(board):

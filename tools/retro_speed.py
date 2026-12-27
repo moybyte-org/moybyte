@@ -71,14 +71,20 @@ OPEN_S = 60.0                           # a disc's start from a card is slow
 # more (cfg("room_kib")), KB: the PlayStation's larger code cache, and its
 # pictures at a game's own size.
 BEYOND = {"ps1": 3008}
-PRESS_S = 0.1                           # a menu repeats a button held a third of a second
+# How long a press is held, ms, by the board's own timer: one that a game's
+# frame looked at (an S3 draws one in 57 ms), and no longer than the shortest
+# menu takes for a step (uCity repeats a direction held 10 frames).
+PRESS_MS = 60
 
-# The presses that take each homebrew into play, by the game's own seconds.
+# The presses that take each homebrew into play, by the game's own seconds:
+# uCity's down to Scenario, that and its first map, and no more, since one in
+# the city opens a box over it. A disaster, which comes by chance, does too:
+# the city stands still under it, and that window draws as a menu does.
 PRESS = {
-    "gbc": [[6, "run"], [9, "down"], [11, "a"], [14, "a"], [17, "a"], [20, "a"]],
+    "gbc": [[6, "run"], [9, "down"], [10, "down"], [12, "a"], [15, "a"]],
     "nes": [[4, "run"], [7, "run"], [10, "a"], [12, "a"], [14, "a"], [16, "a"]],
     "sms": [[4, "b"], [7, "b"], [10, "b"]],
-    "gba": [[5, "run"], [8, "down"], [10, "a"], [13, "a"], [16, "a"], [19, "a"]],
+    "gba": [[5, "run"], [8, "down"], [9, "down"], [11, "a"], [14, "a"]],
     "gen": [[5, "run"], [8, "run"]],
 }
 APART = ("nes",)                        # its cities fall in a minute with nobody at the pad
@@ -218,6 +224,13 @@ _LOG = "ws._g['_speed_log'](%d)"
 # output's frames written and underruns, None where the image has no audio, and the heap's
 # (internal free, largest, PSRAM free, largest).
 _HELPER = """
+def _speed_press(name, ms):
+    # The release comes from here: one sent over the line comes as late as the
+    # line is slow, and a menu steps again for it.
+    from machine import Timer
+    pad = ws.input.source('perf')
+    pad.set_button(name, True)
+    Timer(3, mode=Timer.ONE_SHOT, period=ms, callback=lambda t: pad.set_button(name, False))
 def _speed_read():
     try:
         import moy_audio as a
@@ -356,7 +369,8 @@ class Board:
         figures are taken by now, and stand without it."""
         import board as bt
         try:
-            # an S3 paints its game on the glass past the screen's buffer
+            # an S3 paints its game on the glass past the screen's buffer, and
+            # leaves its last picture in the game's canvas as it is left
             px, w, h = bt.grab(self.b, "game" if self.chip == "esp32s3" else "screen", deflate=False)
         except (Exception, SystemExit) as exc:  # noqa: BLE001
             print("no picture: %s" % exc)
@@ -365,9 +379,8 @@ class Board:
             f.write(bt.png_of(px, w, h))
 
     def press(self, button):
-        for down in (True, False):
-            self.b.pyexec("ws.input.source('perf').set_button(%r, %s)" % (button, down), strict=True)
-            self.b.drain(PRESS_S)
+        self.b.pyexec("ws._g['_speed_press'](%r, %d)" % (button, PRESS_MS), strict=True)
+        self.b.drain(5 * PRESS_MS / 1000.0)
 
     def check(self, system, before):
         """What the play did that its figures do not show, raised: a game left
@@ -445,7 +458,7 @@ class Board:
                     raise RuntimeError(err)
                 rec["held"], rec["stated"] = self.check(system, before)
                 rec["runs"].append(self.window(speed(log, system), s0, s1, time.monotonic() - t))
-            if shot:
+            if shot and self.chip != "esp32s3":
                 self.picture(shot)
         except Exception as exc:  # noqa: BLE001 -- the other systems still play
             rec["error"] = str(exc)[:300]
@@ -454,6 +467,8 @@ class Board:
             for button in held:
                 b.pyexec("ws.input.source('perf').set_button(%r, False)" % button)
             rec["after"] = self.desk()
+        if shot and self.chip == "esp32s3" and "error" not in rec:
+            self.picture(shot)
         return rec
 
     def place(self, game):
