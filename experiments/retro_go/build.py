@@ -259,7 +259,7 @@ def s3s_way(chip):
 # An ESP32-S3's: an l32r reaches 256 KB back, and the code is more. Of a
 # cartridge 1 MB is held, by pages of 4 KB (gpsp.patch), and the emulator has a
 # thread of its own (port/ahead.h).
-GBA_S3 = ["-mtext-section-literals", "-DROM_BUFFER_SIZE=1", "-DGBA_AHEAD"]
+GBA_S3 = ["-mtext-section-literals", "-DROM_BUFFER_SIZE=1", "-DGPSP_VIDEO_OWN", "-DGBA_AHEAD"]
 
 
 def gba_flags(chip):

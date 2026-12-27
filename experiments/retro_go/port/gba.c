@@ -235,6 +235,11 @@ static bool environment(unsigned cmd, void *data) {
 // video memory its hblank found, as the emulator's own draw has it, and
 // before it hands a picture over (video), so the picture is whole.
 //
+// With GPSP_VIDEO_OWN (an ESP32-S3) the lines are drawn from a copy of video
+// memory that the core brings up to date as it takes a line, and a write
+// waits for nothing. A frame's last lines are then drawn while the emulator
+// runs the next, and the picture is handed over once they are (picture_done).
+//
 // A wait draws. The core has its renderer twice, so the emulator draws the
 // lines nobody draws yet from the last one back while the thread draws on
 // from the first, and a wait takes half the time the lines left would. With
@@ -365,12 +370,38 @@ static int screen_room(void) {
 }
 #endif
 
+#ifndef __wasm__
+// Whether a picture's lines are waited for at its frame's end.
+#if defined GPSP_VIDEO_OWN && defined GBA_AHEAD
+static uint32_t g_end;                  // the emulator's: the lines taken by its last picture's end
+
+static int picture_now(void) {
+    return !g_ahead || moy_rg_match();
+}
+
+// Whether they are drawn: the thread's, or a wait's since.
+static int picture_done(void) {
+    uint32_t end = SEE(g_end);
+    return !PAST(end, SEE(g_drawn)) || !PAST(end, SEE(g_start));
+}
+#else
+#ifdef GBA_LATE
+#define picture_now() 0                 // check_lines.py's: run waits, frames later
+#else
+#define picture_now() 1
+#endif
+#define picture_done() 1
+#endif
+#endif
+
 static void video(const void *data, unsigned w, unsigned h, size_t pitch) {
     if (data == NULL || w != GW || h != GH) {
         return;                         // a frame the core skipped: the last stays
     }
 #ifndef __wasm__
-    lines_settle();                     // THE LINES: the picture is whole
+    if (picture_now()) {
+        lines_settle();                 // THE LINES: the picture is whole
+    }
 #endif
     g_shown++;
 #ifdef GBA_AHEAD
@@ -650,6 +681,10 @@ static void play(int shown) {
     uint32_t drawn = g_shown;
     frame(shown);
     if (g_shown != drawn) {
+#ifdef GPSP_VIDEO_OWN
+        SAY(g_end, g_taken);
+        bell_ring(&g_bell);             // for the last few, too few to wake it
+#endif
         __atomic_store_n(&g_finished, g_asked, __ATOMIC_SEQ_CST);
     } else if (shown) {
         g_asked--;
@@ -669,6 +704,9 @@ static int run(float dt) {
     if (g_ahead) {
         int n = ahead_run(dt, 60);
         uint32_t finished = __atomic_load_n(&g_finished, __ATOMIC_SEQ_CST);
+        if (!picture_done()) {
+            finished = g_newest;        // its last lines are still being drawn
+        }
         if (finished != 0) {
             g_own = g_pics[(finished - 1) % PICS];
         }
@@ -679,9 +717,16 @@ static int run(float dt) {
     }
 #endif
     int n = moy_rg_frames(dt, 60);
+#ifdef GBA_LATE
+    for (int i = 0; i < n; i++) {
+        frame(i == 0);
+    }
+    lines_settle();
+#else
     for (int i = 0; i < n; i++) {
         frame(i + 1 == n);
     }
+#endif
     if (g_snd_n > 0) {
         moy_snd(g_snd, (int32_t)g_snd_n);
         g_snd_n = 0;

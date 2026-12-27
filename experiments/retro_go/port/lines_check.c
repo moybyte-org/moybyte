@@ -140,6 +140,7 @@ int main(int argc, char **argv) {
         }
     }
     g_lag = getenv("LINES_LAG") != NULL ? (unsigned)atoi(getenv("LINES_LAG")) : 0;
+    int frames = getenv("LINES_FRAMES") != NULL ? atoi(getenv("LINES_FRAMES")) : 1;
     g_emulator = pthread_self();
     init();
     if (jit_opened != NULL) {
@@ -147,7 +148,7 @@ int main(int argc, char **argv) {
     }
     for (g_update = 0; g_update < updates; g_update++) {
         g_picture = NULL;
-        update(1.001f / 60.0f);
+        update((float)frames * 1.001f / 60.0f);
         draw();
         if (g_picture != NULL) {
             uint64_t hash = FNV;
