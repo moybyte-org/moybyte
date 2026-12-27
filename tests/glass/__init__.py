@@ -116,6 +116,20 @@ def vm_since(name):
     return ("(getattr(ws, '_zsince', None) or setattr(ws, '_zsince', %r) or ws._zsince)" % name)
 
 
+# The kernel's crash record gone from NVS, for the next boot to have none: what a
+# check that crashed its console on purpose leaves, or the next suite says the
+# board crashed.
+NO_CRASH = """
+import esp32
+try:
+    _n = esp32.NVS('moy_kernel')
+    _n.erase_key('crash')
+    _n.commit()
+except OSError:
+    pass
+"""
+
+
 def reboot(board, by=None, **how):
     """The session's board booted again and armed: the one way a check boots
     it (tests/test_on_glass_fixture.py holds the suite to it). `by`: the

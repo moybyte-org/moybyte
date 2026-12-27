@@ -54,7 +54,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import build  # noqa: E402
 
-DRAGON = os.path.join(HERE, "roms", "dragons-castle.md")
+DRAGON = os.path.join(build.TREES, "roms", "dragons-castle.md")
 PRESSES = ["400-410:run", "500-510:run", "600-1200:right", "800-820:b", "1000-1020:a"]
 
 BANK = 0x80000
@@ -270,10 +270,12 @@ def waits():
     a few instructions, and one longer than a slice, on a byte the Z80 changes
     through its window or one of the two interrupts does; on the beam and the
     video chip's status, which the bus answers; on the Z80's bus; in delays on
-    themselves and round others; from the cartridge and from work RAM; and
-    over DMAs. Some leave how many turns they took, in work RAM or in the
-    video chip's place. As each ends it notes the beam's place, so one that ends a turn
-    early or late leaves another memory."""
+    themselves and round others; round a subroutine that opens and closes the
+    interrupts' mask, and round writes of what is there already; in one whose
+    turns differ by a flag; from the cartridge and from work RAM; and over
+    DMAs. Some leave how many turns they took, in work RAM or in the video
+    chip's place. As each ends it notes the beam's place, so one that ends a
+    turn early or late leaves another memory."""
     p = Program(0x400)
     p.put(0x46FC, 0x2700)
     # Display and both interrupts on, one of them every 24 lines.
@@ -318,6 +320,9 @@ def waits():
     ram = [0x4A39, BY_VINT >> 16, BY_VINT & 0xFFFF, 0x67F8, 0x4E75]     # tst.b (BY_VINT).l; beq back; rts
     for i, w in enumerate(ram):
         p.word(w, RAM_CODE + 2 * i)
+    masks = RAM_CODE + 2 * len(ram)                 # a subroutine that takes interrupts in one place alone
+    for i, w in enumerate((0x46FC, 0x2300, 0x46FC, 0x2700, 0x4E75)):
+        p.word(w, masks + 2 * i)
     p.put(0x46FC, 0x2300)                           # both interrupts taken
     again = p.pc()
     p.put(0x41F9, ENDED >> 16, ENDED & 0xFFFF)      # lea (ENDED).l,a0
@@ -327,6 +332,32 @@ def waits():
     p.byte(0, BY_VINT)
     p.call(RAM_CODE)
     ended()
+    # Loops that write what is there already: a subroutine's way back, round one
+    # that lets the interrupts in; the same byte again, and the same word; and,
+    # each turn, one value and then another.
+    for at in (BY_VINT, BY_HINT, BY_Z80):
+        p.put(0x1239, at >> 16, at & 0xFFFF)        # move.b (at).l,d1
+        turn = p.pc()
+        p.call(masks)
+        p.put(0xB239, at >> 16, at & 0xFFFF)        # cmp.b (at).l,d1; beq turn
+        p.put(0x6700, turn - (p.pc() + 2) & 0xFFFF)
+        ended()
+    p.put(0x46FC, 0x2300)
+    for op, values in ((0x13FC, (5,)), (0x33FC, (0x1234,)), (0x13FC, (1, 2)), (0x33FC, (1, 2))):
+        p.byte(0, BY_VINT)
+        turn = p.pc()
+        for v in values:
+            p.to(op, v, COUNT)
+        p.put(0x4A39, BY_VINT >> 16, BY_VINT & 0xFFFF)      # tst.b (BY_VINT).l; beq turn
+        p.put(0x6700, turn - (p.pc() + 2) & 0xFFFF)
+        ended()
+    # One whose turns differ by a flag alone, which it leaves, over an odd
+    # number of turns and an even one.
+    for count in (1, 4, 8, 12, 17):
+        p.byte(0, BY_VINT)
+        p.wait(count)
+        p.put(0x0A3C, 0x0010, 0x4A39, BY_VINT >> 16, BY_VINT & 0xFFFF, 0x67F4)  # eori #$10,ccr; tst.b (BY_VINT).l; beq
+        p.put(0x40D8)                               # move sr,(a0)+
     for count in (1, 2, 7, 40, 900, 5000):          # a delay, over interrupts too
         p.wait(count)
         ended()
@@ -572,12 +603,15 @@ def wrong(names, words):
     return bad
 
 
-def compile_all(out_dir, plain, ahead=False):
-    """gen_check in out_dir, built with the `plain` parts the core's own."""
+def compile_all(out_dir, plain, ahead=False, centred=False):
+    """gen_check in out_dir, built with the `plain` parts the core's own, or
+    with the pictures an S3 has and its way of drawing them, its vector loops in
+    C (`centred`)."""
     os.makedirs(out_dir)
     build.PLAIN[:] = plain
     build.AHEAD[:] = ["-DGEN_AHEAD"] if ahead else []
-    flags = build.gen_flags("host") + ["-O2", "-I" + os.path.join(build.ROOT, "sdk", "include")]
+    flags = build.gen_flags("host") + (["-DGEN_CENTRED", "-DGEN_VECTOR_C"] if centred else [])
+    flags += ["-O2", "-I" + os.path.join(build.ROOT, "sdk", "include")]
     sources = [s for s in build.gen_sources("host") if os.path.basename(s) != "gen.c"]
     sources += [os.path.join(build.PORT, f) for f in ("gen_check.c", "check_none.c")]
     jobs, objects = [], []
@@ -611,6 +645,7 @@ def main():
         exes = {n: compile_all(os.path.join(tmp, n.replace(" ", "_")), plain)
                 for n, plain in builds.items()}
         exes["fast ahead"] = compile_all(os.path.join(tmp, "fast_ahead"), [], ahead=True)
+        exes["an S3's picture"] = compile_all(os.path.join(tmp, "s3"), [], ahead=True, centred=True)
         # Each sound chip alone: random writes, the samples and the chip the core's.
         for chip in ("fm", "psg"):
             if subprocess.call([exes["fast"], "--" + chip, "40000"]) != 0:
@@ -622,7 +657,12 @@ def main():
         runs = [(n, exe, {}) for n, exe in exes.items()] + [
             ("fast and late", exes["fast"], {"GEN_LAG": str(args.lag)}),
             ("fast ahead and late", exes["fast ahead"], {"GEN_LAG": str(args.lag)}),
-            ("fast ahead in a match", exes["fast ahead"], {"GEN_MATCH": "1"})]
+            ("an S3's picture, late", exes["an S3's picture"], {"GEN_LAG": str(args.lag)}),
+            ("fast ahead in a match", exes["fast ahead"], {"GEN_MATCH": "1"}),
+            # Of a cartridge larger than that, 96 KB at a time (gen_pages.h).
+            ("fast, in pages", exes["fast"], {"OPENED_KIB": "96"}),
+            ("an S3's picture, in pages", exes["an S3's picture"], {"OPENED_KIB": "96"}),
+            ("every second frame", exes["MAME's Z80"], {"GEN_HALF": "1"})]
 
         def play(rom, updates, presses, ram=0, frames=1):
             """Every build over the game; the plain one's lines, and what the
@@ -633,10 +673,23 @@ def main():
                                           else subprocess.DEVNULL, text=True, env=dict(env, **way)))
                      for n, exe, way in runs]
             out = {n: r.communicate()[0].splitlines() for n, r in going}
+            half = [ln.split() for ln in out["every second frame"]]
+            for i, ln in enumerate(half):       # its machine and its sound are every build's
+                if ln[0].isdigit():
+                    ln[2] = out["MAME's Z80"][i].split()[2]
+            if [" ".join(ln) for ln in half] != out["MAME's Z80"]:
+                sys.exit("%s: a frame not drawn changes what comes after it" % os.path.basename(rom))
+            if sum(ln.split()[2] != "0" * 16 for ln in out["every second frame"] if ln[0].isdigit()) < updates // 4:
+                sys.exit("%s: too few pictures of every second frame" % os.path.basename(rom))
             for n, r in going:
                 if r.returncode != 0:
                     sys.exit("%s: the %s build ended with %d" % (os.path.basename(rom), n, r.returncode))
+                if n == "every second frame":
+                    continue
                 own = "plain" if n in ("plain", "fast, its own Z80") else "MAME's Z80"
+                # The emulator's own thread draws every second frame.
+                own = "every second frame" if n in ("fast ahead", "fast ahead and late", "an S3's picture",
+                                                   "an S3's picture, late", "an S3's picture, in pages") else own
                 differ = [a.split()[0] for a, b in zip(out[own], out[n]) if a != b]
                 if differ or len(out[n]) != len(out[own]):
                     sys.exit("%s: the %s build leaves the %s one at %s, on %d of %d updates" % (

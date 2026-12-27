@@ -90,7 +90,7 @@
           "esp32p4"
         ],
         "memory": 32,
-        "match": "70e729c8",
+        "match": "70e609fb",
         "heap": [
           2450,
           780,
@@ -125,7 +125,7 @@
         ],
         "memory": 160,
         "wasm": "browser",
-        "match": "1e734a48",
+        "match": "059a8253",
         "heap": [
           9100,
           4160,
@@ -134,7 +134,7 @@
         ],
         "heaps": {
           "esp32s3": [
-            2625,
+            3250,
             1500
           ]
         }
@@ -145,16 +145,25 @@
         ],
         "native": [
           "host",
+          "esp32s3",
           "esp32p4"
         ],
         "memory": 128,
         "wasm": "browser",
-        "match": "836e26ff",
+        "match": "03c1efba",
         "heap": [
           2100,
           4160,
           8192
-        ]
+        ],
+        "heaps": {
+          "esp32s3": [
+            1800,
+            1100,
+            8192,
+            1408
+          ]
+        }
       },
       "ps1": {
         "types": [
@@ -169,7 +178,7 @@
         ],
         "memory": 128,
         "wasm": "browser",
-        "match": "00cad434",
+        "match": "a2f9821c",
         "heap": [
           14256,
           2240,
@@ -189,7 +198,7 @@
         ],
         "memory": 192,
         "wasm": "browser",
-        "match": "145eda48",
+        "match": "fd4f7af1",
         "heap": [
           1500,
           1300,
@@ -205,7 +214,7 @@
         }
       }
     },
-    "api": 23
+    "api": 28
   },
   "buttons": [
     "x",

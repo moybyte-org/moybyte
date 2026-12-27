@@ -62,6 +62,11 @@ typedef struct {
     uint8_t lend;               // THE LEND: a present lends its pixels
     const uint8_t *volatile lent;   // the program's pixels a present lent, while it waits
     const uint8_t *kept;        // the console's copy of the frame shown (THE LEND)
+    uint8_t hold;               // THE HOLD: what the next present's frame is (its thread's word)
+    uint8_t held;               // ...and the frame lent
+    uint8_t reading;            // the board may read a held frame: `done` before it goes
+    void (*done)(void *ctx);
+    void *done_ctx;
     int16_t next[6];            // A SIZED FRAME: what the next present's frame is
     int16_t geo[6];             // ...and the frame lent or kept: fw, fh, x, y, w, h
     uint8_t clear;              // the slot's pixels outside a sized frame's rect are old
@@ -172,6 +177,16 @@ static void sized_in(slot_t *s, const uint8_t *from, const int16_t *geo) {
     }
 }
 
+// The console's task: the board reads the program's memory no more.
+static void read_out(slot_t *s) {
+    if (s->reading) {
+        s->reading = 0;
+        if (s->done != NULL) {
+            s->done(s->done_ctx);
+        }
+    }
+}
+
 // The pixel bytes of the slot's frame (a palette frame's indices; its colours
 // stay in the slot).
 static size_t pixel_bytes(const slot_t *s) {
@@ -186,6 +201,7 @@ static size_t pixel_bytes(const slot_t *s) {
 // slot's only while it is FREE, which the copy claims: so the pixels stand
 // while they are copied outside the lock.
 static void settle(slot_t *s) {
+    read_out(s);
     MOY_SYNC_LOCK(&s_lock);
     const uint8_t *from = s->lent != NULL ? s->lent : s->kept;
     bool claim = from != NULL && s->lent == NULL && s->state == FREE;
@@ -253,6 +269,7 @@ void moy_screen_slot_close(uint32_t pid) {
     if (s == NULL) {
         return;
     }
+    read_out(s);
     MOY_SYNC_LOCK(&s_lock);
     s->closed = 1;
     bool writing = s->state == WRITING;
@@ -343,6 +360,7 @@ static int present(uint32_t pid, const uint8_t *px, size_t n, const uint16_t *lu
     MOY_SYNC_LOCK(&s_lock);
     memcpy(s->geo, g, sizeof g);
     s->lent = lend ? px : NULL;
+    s->held = lend && s->hold;
     s->kept = NULL;
     s->kind = mixed ? kind : 0u;
     s->shown_once = 1;
@@ -391,6 +409,15 @@ int moy_screen_slot_sized(uint32_t pid, int fw, int fh, int x, int y, int w, int
         s->clear = 1;
     }
     MOY_SYNC_UNLOCK(&s_lock);
+    return 0;
+}
+
+int moy_screen_slot_hold(uint32_t pid, int on) {
+    slot_t *s = slot_of(pid);
+    if (s == NULL) {
+        return -ENODEV;
+    }
+    s->hold = on ? 1u : 0u;                 // its next present reads it, on this thread
     return 0;
 }
 
@@ -444,6 +471,11 @@ void moy_screen_slot_shown(uint32_t pid, const uint8_t *kept) {
         settle(s);
         return;
     }
+    if (kept == s->lent) {
+        s->reading = 1;                     // what it read before, the show of this one waited for
+    } else {
+        read_out(s);
+    }
     MOY_SYNC_LOCK(&s_lock);
     s->kept = kept;
     s->lent = NULL;
@@ -451,11 +483,26 @@ void moy_screen_slot_shown(uint32_t pid, const uint8_t *kept) {
     moy_sync_wake(&s->room, s->presenter);
 }
 
+bool moy_screen_slot_held(uint32_t pid) {
+    const slot_t *s = slot_of(pid);
+    return s != NULL && s->lent != NULL && s->held && s->done != NULL;
+}
+
+void moy_screen_slot_reads(uint32_t pid, void (*done)(void *ctx), void *ctx) {
+    slot_t *s = slot_of(pid);
+    if (s != NULL) {
+        read_out(s);
+        s->done = done;
+        s->done_ctx = ctx;
+    }
+}
+
 void moy_screen_slot_let_go(uint32_t pid) {
     slot_t *s = slot_of(pid);
     if (s == NULL) {
         return;
     }
+    read_out(s);
     MOY_SYNC_LOCK(&s_lock);
     s->lent = NULL;
     s->kept = NULL;

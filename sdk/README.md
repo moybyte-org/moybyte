@@ -120,7 +120,9 @@ standing only where it lists the reason.
   run left with `moy_game_pmem`. It includes `frame.h` and libmoy's `moy.h`.
   A game with no wasm module sounds, keeps pmem and reads and writes its files
   by the `moy_game_*` rows (`tests/fixtures/elf/elf_kept.moy`); a frame of
-  RGB565 it presents after `moy_present_size`.
+  RGB565 it presents after `moy_present_size`. One that draws into several
+  pictures in turn says `moy_present_hold(1)`, and a console can show each
+  without copying it.
 - `include/moybyte/uitree.h`: the UI tree for a C app compiled to wasm, over
   app.h's `uitree_*` imports (`native/moy_uitree/moy_uitree_wasm.h`): the
   engine's numbers (held to `native/moy_uitree/moy_uitree.h` by

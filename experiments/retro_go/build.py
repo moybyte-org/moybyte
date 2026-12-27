@@ -168,15 +168,15 @@ WASM_OPT = os.environ.get("WASM_OPT") or os.path.join(
 def port_files(stem, chip):
     """The port's own files `stem`'s module for `chip` compiles."""
     if stem == "gba":
-        own = ["gba.c", "moy_rg_match.c", "moy_rg_save.c"]
+        own = ["gba.c", "moy_rg_match.c", "moy_rg_save.c"] + ([] if chip == "esp32p4" else ["gba_cpu.cc"])
     elif stem == "ps1":
         own = ["ps1.c", "moy_rg_match.c", "moy_rg_save.c"] + (["ps1_regs.S"] if chip == "esp32p4" else []) + (
             ["ps1_script.c"] if "-DPS1_SCRIPT" in FLIPS else [])
     elif stem == "snes":
         own = ["faust/snes.c", "faust/rt.c", "faust/pages.cpp", "moy_rg_match.c", "moy_rg_save.c"]
     elif stem == "gen":
-        own = ["gen.c", "gen_beside.c", "gen_core.c", "gen_fm.c", "gen_lines.c", "gen_m68k.c", "gen_psg.c",
-               "moy_rg_match.c", "moy_rg_save.c"] + ([] if "z80" in PLAIN else ["gen_z80.cpp"])
+        own = ["gen.c", "gen_beside.c", "gen_core.c", "gen_fm.c", "gen_lines.c", "gen_m68k.c", "gen_pages.c",
+               "gen_psg.c", "moy_rg_match.c", "moy_rg_save.c"] + ([] if "z80" in PLAIN else ["gen_z80.cpp"])
         return own + (["moy_wasi.c"] if chip == "wasm" else ["moy_rg_room.c"])
     else:
         return ["moy_sdl.c", "moy_rg_display.c", "moy_rg_input.c", "moy_rg_system.c",
@@ -205,18 +205,20 @@ def sources(core, chip):
 STATE = []     # --state: ["-DMOY_RG_STATE"], each update's state in pmem (moy_rg_state.c), and --room's and
                # --stats' own
 PROF = []      # --prof: ["-DGEN_PROF"], the Mega Drive module's parts timed (port/gen.c)
-GEN_PARTS = ["rest", "68k", "z80", "vdp", "fm", "psg", "mix"]        # port/gen.c's P_
+GEN_PARTS = ["rest", "68k", "z80", "vdp", "fm", "psg", "mix", "wait"]        # port/gen.c's P_
 # What the Mega Drive module does in place of its core, each by its own switch
 # (--plain NAME takes it out, which is the reference check_gen.py plays):
 # the 68000's direct way to memory (port/gen_bus.h), MAME's Z80
 # (port/gen_z80.cpp, the one part that is not to the core's own result, but to
-# the chip's: gen_z80_check.py), a line
+# the chip's: gen_z80_check.py), the turns of its loops that only wait gone
+# over at once, a line
 # drawn a tile row at a time (port/gen_lines.c), the FM chip's sound from a
 # chip of its own, a run of samples at a time (port/gen_fm.c), the PSG's a
 # level at a time (port/gen_psg.c), and the thread that makes the FM's and
 # draws the lines (port/gen_beside.c).
 GEN_FAST = {"68k": ([], ["-DGEN_PLAIN_68K"]),
             "z80": ([], ["-DGEN_PLAIN_Z80"]),
+            "waits": ([], ["-DGEN_PLAIN_WAITS"]),
             "vdp": (["-DCLOWNMDEMU_VRAM_HOOK"], ["-DGEN_PLAIN_VDP"]),
             "fm": ([], ["-DGEN_PLAIN_FM"]),
             "psg": ([], ["-DGEN_PLAIN_PSG"]),
@@ -261,8 +263,6 @@ def bios_c():
 def gba_sources(chip):
     jit = chip == "esp32p4"
     files = [os.path.join(GPSP, f) for f in GPSP_CORE + (GPSP_JIT if jit else [])] + [bios_c()]
-    if not jit:
-        files.append(os.path.join(PORT, "gba_cpu.cc"))
     if chip != "wasm":
         # The renderer a second time, for the two that draw at once (port/gba.c, THE LINES).
         files.append(os.path.join(GPSP, "video_second.cc"))
@@ -275,9 +275,11 @@ def s3s_way(chip):
 
 
 # An ESP32-S3's: an l32r reaches 256 KB back, and the code is more. Of a
-# cartridge 1 MB is held, by pages of 4 KB (gpsp.patch), and the emulator has a
+# cartridge 1 MB is held, by pages of 4 KB (gpsp.patch), in blocks of 64 KB that
+# a heap in pieces has too, and the emulator has a
 # thread of its own (port/ahead.h).
-GBA_S3 = ["-mtext-section-literals", "-DROM_BUFFER_SIZE=1", "-DGBA_AHEAD"]
+GBA_S3 = ["-mtext-section-literals", "-DROM_BUFFER_SIZE=1", "-DGAMEPAK_BLOCK_SIZE=0x10000u",
+          "-DGPSP_VIDEO_OWN", "-DGBA_AHEAD"]
 
 
 def gba_flags(chip):
@@ -451,6 +453,7 @@ def gen_sources(chip):
 # An S3's code loads its constants from at most 256 KB below it, which is less
 # than this module's: they lie among its functions.
 S3_LITERALS = ["-mtext-section-literals"]
+GEN_S3 = ["-DGEN_AHEAD"]        # the emulator's own thread draws every second frame (port/ahead.h)
 
 
 def gen_defs(chip):
@@ -460,7 +463,8 @@ def gen_defs(chip):
 
 
 def gen_flags(chip):
-    return gen_defs(chip) + AHEAD + STATE + PROF + [
+    ahead = GEN_S3 if chip == "esp32s3" and not AHEAD else AHEAD
+    return gen_defs(chip) + ahead + STATE + PROF + [
         "-I" + d for d in (PORT, CLOWN, os.path.join(CLOWN, "source"), MUSASHI, musashi_ops(),
                            os.path.join(PORT, "mame"), MAME)]
 
@@ -630,7 +634,7 @@ def main():
     ap.add_argument("--plain", action="append", default=[], choices=sorted(GEN_FAST),
                     help="the Mega Drive module with its core's own way for this part")
     ap.add_argument("--ahead", action="store_true",
-                    help="the Mega Drive module runs an update's frames while the console shows the last ones")
+                    help="the Mega Drive module's emulator on a thread of its own, every second frame drawn (port/ahead.h)")
     ap.add_argument("--script", action="store_true",
                     help="ps1: a build that plays the cart's flips.ref and logs its frames' time")
     ap.add_argument("--budget", action="store_true", help="ps1: --script, and where in the core the time went")

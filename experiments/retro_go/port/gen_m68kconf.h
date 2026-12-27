@@ -19,16 +19,10 @@
 // from the window it runs in, the cartridge's or the work RAM's (gen_bus.h),
 // with a call only where it leaves it; the jump table holds each handler
 // beside its cycles; and a loop that only waits runs its whole turns at once.
-// The count is of the writes to work RAM, the Z80's too, and of the bus's
-// answers, so such a loop never passes over one.
-extern const unsigned short *g_gen_code;
-extern unsigned int g_gen_code_at, g_gen_code_bytes, g_gen_touched;
-unsigned int gen_fetch(unsigned int address);
-static inline unsigned int gen_fetch_16(unsigned int address) {
-    unsigned int at = address - g_gen_code_at;
-    return at < g_gen_code_bytes ? g_gen_code[at / 2] : gen_fetch(address);
-}
-#define M68K_FETCH_16(address) gen_fetch_16(address)
+// The count is of the writes that change work RAM, of the Z80's all, and of the
+// bus's answers, so such a loop never passes over one.
+extern unsigned int g_gen_touched;
+#define M68K_CODE_WINDOW
 #define M68K_PACKED_TABLE
 #define M68K_TOUCHED g_gen_touched
 #define M68K_LOOP_LEFT 32               // cycles a skip leaves: over the branch's own, not yet counted

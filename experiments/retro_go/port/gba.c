@@ -39,11 +39,7 @@ size_t gpsp_backup_size(void);          // gpSP's gba_memory.c: the backup chip'
 #define STATS_FRAMES 3600
 #endif
 
-#ifdef GBA_AHEAD
-// Taken where it is first drawn into: a console that scales the picture has a
-// use for it under a save's notice alone, and an ESP32-S3 has little room.
-static uint16_t *g_screen;
-#else
+#ifndef GBA_AHEAD
 static uint16_t g_screen[W * H];
 #endif
 static char g_rom[64] = "rom.gba";
@@ -235,6 +231,11 @@ static bool environment(unsigned cmd, void *data) {
 // video memory its hblank found, as the emulator's own draw has it, and
 // before it hands a picture over (video), so the picture is whole.
 //
+// With GPSP_VIDEO_OWN (an ESP32-S3) the lines are drawn from a copy of video
+// memory that the core brings up to date as it takes a line, and a write
+// waits for nothing. A frame's last lines are then drawn while the emulator
+// runs the next, and the picture is handed over once they are (run).
+//
 // A wait draws. The core has its renderer twice, so the emulator draws the
 // lines nobody draws yet from the last one back while the thread draws on
 // from the first, and a wait takes half the time the lines left would. With
@@ -270,6 +271,36 @@ static uint32_t g_start;                // those drawn when it last waited,
 static uint32_t g_back;                 // and where the lines it leaves the thread end
 static uint32_t g_front, g_drawn;       // the thread's: the line it goes for, and those it drew
 static bell_t g_bell;
+
+#ifdef GBA_AHEAD
+// THE PICTURE (an ESP32-S3). Its console scales a picture on a CPU and copies
+// the result once more, which is a quarter of a core at fifteen a second. So
+// a line is widened to the canvas as it is drawn, out of the cache, into one
+// of three pictures of the canvas's size, and the console shows each from
+// where it lies (cart.h's moy_cart_blit_hold): the one it has, the one before,
+// which it may still be reading until that one's present is over, and the one
+// the emulator draws, one at a time (may_ask). A line's picture is noted as the line is taken, since a frame's last
+// lines are drawn while the next one runs.
+enum { PICS = 3 };
+static uint16_t g_pics[PICS][W * H] __attribute__((aligned(16)));
+static uint16_t *g_into = g_pics[0];    // the emulator's: the picture of the frame it runs
+static uint16_t *g_line_into[LINES];
+
+// Three pixels make four, the first doubled, and the row twice where the 160
+// make 213.
+static void line_drawn(const video_line *line, const uint16_t *src) {
+    const int y = line->io[6 / 2];
+    uint16_t *const into = line >= g_line && line < g_line + LINES ? g_line_into[line - g_line] : g_into;
+    const int from = (y * SH + GH - 1) / GH, to = ((y + 1) * SH + GH - 1) / GH;
+    uint32_t *a = (uint32_t *)(void *)(into + (size_t)(TOP + from) * W);
+    uint32_t *b = to - from > 1 ? a + W / 2 : a;
+    for (int x = 0; x < GW; x += 3, src += 3, a += 2, b += 2) {
+        const uint32_t p = src[0] | (uint32_t)src[0] << 16, q = src[1] | (uint32_t)src[2] << 16;
+        a[0] = b[0] = p;
+        a[1] = b[1] = q;
+    }
+}
+#endif
 
 // The emulator's wait for every line taken to be drawn.
 static void lines_settle(void) {
@@ -316,6 +347,9 @@ static void line_post(void) {
     if (!PAST(g_taken, drawn)) {
         video_lines_behind = 0;         // video_line_take forgets the pages they read
     }
+#ifdef GBA_AHEAD
+    g_line_into[g_taken % LINES] = g_into;
+#endif
     video_line_take(&g_line[g_taken % LINES]);
     video_lines_behind++;
     SAY(g_back, ++g_taken);
@@ -329,6 +363,9 @@ static void line_post(void) {
 static void lines_start(void) {
     pthread_t thread;
     bell_init(&g_bell);
+#ifdef GBA_AHEAD
+    video_line_drawn = line_drawn;
+#endif
     if (pthread_create(&thread, NULL, lines_thread, NULL) != 0) {
         return;
     }
@@ -344,6 +381,10 @@ static void lines_start(void) {
 // scaled, once, after its batch. Three pixels make four and three rows make
 // four, the first of each doubled.
 
+#ifdef GBA_AHEAD
+static int g_ahead;                     // ahead.h's
+static const uint16_t *g_own;           // the picture shown, one of g_pics
+#else
 static const uint16_t *g_frame;         // the core's last picture, its own buffer
 static size_t g_pitch;
 #ifndef __wasm__
@@ -352,17 +393,19 @@ static size_t g_pitch;
 static const uint16_t *g_own;
 static int g_sized = 1;
 #endif
+#endif
 
-#ifdef GBA_AHEAD
-static int g_ahead;                     // ahead.h's
-
-// The canvas's frame, taken once it is needed: 0 where there is no room.
-static int screen_room(void) {
-    if (g_screen == NULL) {
-        g_screen = calloc(W * H, sizeof *g_screen);
-    }
-    return g_screen != NULL;
+#ifndef __wasm__
+// Whether a picture's lines are waited for at its frame's end.
+#if defined GBA_AHEAD && !defined GBA_LATE
+static int picture_now(void) {
+    return !g_ahead || moy_rg_match();
 }
+#elif defined GBA_LATE
+#define picture_now() 0                 // check_lines.py's: run waits, frames later
+#else
+#define picture_now() 1
+#endif
 #endif
 
 static void video(const void *data, unsigned w, unsigned h, size_t pitch) {
@@ -370,24 +413,19 @@ static void video(const void *data, unsigned w, unsigned h, size_t pitch) {
         return;                         // a frame the core skipped: the last stays
     }
 #ifndef __wasm__
-    lines_settle();                     // THE LINES: the picture is whole
+    if (picture_now()) {
+        lines_settle();                 // THE LINES: the picture is whole
+    }
 #endif
     g_shown++;
-#ifdef GBA_AHEAD
-    if (g_ahead) {
-        return;                         // g_finished says which of its own it is
-    }
-#endif
+#ifndef GBA_AHEAD                       // whose g_finished says which of its own it is
     g_frame = data;
     g_pitch = pitch;
+#endif
 }
 
+#ifndef GBA_AHEAD
 static void scale(void) {
-#ifdef GBA_AHEAD
-    if (!screen_room()) {
-        return;
-    }
-#endif
     const uint16_t *last = NULL;
     for (int y = 0; y < SH; y++) {
         const uint16_t *src = (const uint16_t *)((const uint8_t *)g_frame + (size_t)(y * GH / SH) * g_pitch);
@@ -407,6 +445,7 @@ static void scale(void) {
     }
     g_frame = NULL;
 }
+#endif
 
 // -- the sound: stereo at the core's rate in, mono at the stream's out -------
 
@@ -470,7 +509,10 @@ static int16_t input_state(unsigned port, unsigned device, unsigned index, unsig
 // ROM, up to its limit or until memory runs out: the limit is the ROM's own
 // size, and past ROM_MIB_MAX the rest is paged in from the file, so the
 // JIT's code and the console keep theirs.
-#define ROM_BLOCK (1024u * 1024u)
+#ifndef GAMEPAK_BLOCK_SIZE
+#define GAMEPAK_BLOCK_SIZE (1024u * 1024u)
+#endif
+#define ROM_LEAST (512u * 1024u)        // of a ROM larger than it: with less every other call waits for the file
 #define ROM_MIB_MAX (ROM_BUFFER_SIZE < 8 ? ROM_BUFFER_SIZE : 8)
 extern uint32_t gamepak_buffer_count;   // gba_memory.c: the blocks it got
 
@@ -567,10 +609,12 @@ static void start(void) {
         return;                         // said on the screen (moy_rg_room.c)
     }
 #endif
-    moy_rg_room_spare(ROM_BLOCK);
+    moy_rg_room_spare(GAMEPAK_BLOCK_SIZE);
     retro_init();
-    if (gamepak_buffer_count == 0) {
-        moy_rg_room_short(ROM_BLOCK);
+    int32_t size = moy_read(g_rom, (int32_t)strlen(g_rom), 0, NULL, 0);
+    uint32_t least = size > 0 && (uint32_t)size < ROM_LEAST ? (uint32_t)size : ROM_LEAST;
+    if (gamepak_buffer_count * GAMEPAK_BLOCK_SIZE < least) {
+        moy_rg_room_short(GAMEPAK_BLOCK_SIZE);
         return;
     }
     struct retro_game_info game = {g_rom, NULL, 0, NULL};
@@ -614,15 +658,12 @@ static void frame(int shown) {
 }
 
 #ifdef GBA_AHEAD
-// THE EMULATOR'S THREAD (ahead.h). The console scales the picture it was
-// given while the next is drawn.
-enum { PICS = 2 };
-static uint16_t g_pics[PICS][GW * GH];
-static uint32_t g_asked;                // the thread's: the pictures it began
-static uint32_t g_finished;             // and those the core drew
+// THE EMULATOR'S THREAD (ahead.h).
+static uint32_t g_asked;                // the thread's: the pictures it began,
+static uint32_t g_finished;             // those it ran to their end,
+static uint32_t g_end;                  // and the lines taken by the last one's
 static uint32_t g_newest;               // the update's: of them, the one it shows
 static uint32_t g_given;                // and how many updates took one: what reached the glass
-uint16_t *gpsp_screen_set_buffer(uint16_t *pixels);     // gpSP's video.cc
 
 // A frame's samples. The stream takes 60 frames for a second and the game's
 // are a little shorter, so it is told so many more. A stream found empty takes
@@ -645,49 +686,69 @@ static void sound(void) {
 
 static void play(int shown) {
     if (shown) {
-        gpsp_screen_set_buffer(g_pics[g_asked++ % PICS]);
+        g_into = g_pics[g_asked++ % PICS];
     }
     uint32_t drawn = g_shown;
     frame(shown);
-    if (g_shown != drawn) {
-        __atomic_store_n(&g_finished, g_asked, __ATOMIC_SEQ_CST);
-    } else if (shown) {
-        g_asked--;
+    if (shown) {
+        if (g_shown == drawn) {         // a frame that ended early has none: the last one again, for who waits for it
+            memcpy(g_into, g_pics[(g_asked + PICS - 2) % PICS], sizeof g_pics[0]);
+        }
+        SAY(g_end, g_taken);
+        SAY(g_finished, g_asked);
+        bell_ring(&g_bell);             // for the last lines, too few to wake it
     }
     sound();
 }
 
 static int may_ask(void) {
-    return g_asked == __atomic_load_n(&g_newest, __ATOMIC_SEQ_CST);
+    return g_asked == SEE(g_newest);
 }
 #include "ahead.h"
 #endif
 
 // The frames an update is worth.
-static int run(float dt) {
 #ifdef GBA_AHEAD
-    if (g_ahead) {
-        int n = ahead_run(dt, 60);
-        uint32_t finished = __atomic_load_n(&g_finished, __ATOMIC_SEQ_CST);
-        if (finished != 0) {
-            g_own = g_pics[(finished - 1) % PICS];
-        }
-        g_given += finished != g_newest;
-        __atomic_store_n(&g_newest, finished, __ATOMIC_SEQ_CST);
-        g_frame = NULL;
-        return n;
+static int run(float dt) {
+    int n = g_ahead ? ahead_run(dt, 60) : moy_rg_frames(dt, 60);
+    for (int i = 0; i < n && !g_ahead; i++) {
+        play(i + 1 == n);               // no thread was to be had
     }
+#ifdef GBA_LATE
+    lines_settle();
 #endif
+    // Once its last lines are drawn too, by the thread or a wait since.
+    uint32_t whole = SEE(g_finished), end = SEE(g_end);
+    if (PAST(end, SEE(g_drawn)) && PAST(end, SEE(g_start))) {
+        whole = g_newest;
+    }
+    if (whole != 0) {
+        g_own = g_pics[(whole - 1) % PICS];
+    }
+    g_given += whole != g_newest;
+    SAY(g_newest, whole);
+    return n;
+}
+#else
+static int run(float dt) {
     int n = moy_rg_frames(dt, 60);
+#ifdef GBA_LATE
+    for (int i = 0; i < n; i++) {
+        frame(i == 0);
+    }
+    lines_settle();
+#else
     for (int i = 0; i < n; i++) {
         frame(i + 1 == n);
     }
+#endif
     if (g_snd_n > 0) {
         moy_snd(g_snd, (int32_t)g_snd_n);
         g_snd_n = 0;
     }
     return n;
 }
+#endif
 
 void update(float dt) {
     moy_rg_update();
@@ -697,6 +758,7 @@ void update(float dt) {
     read_pad();
     moy_rg_stand();
     int n = run(dt);
+#ifndef GBA_AHEAD
 #ifndef __wasm__
     if (g_frame != NULL && g_sized && g_pitch == GW * sizeof *g_frame) {
         g_own = g_frame;
@@ -706,6 +768,7 @@ void update(float dt) {
     if (g_frame != NULL) {
         scale();
     }
+#endif
     // Emulated against drawn, a line a minute of full-speed play (`dmesg`).
     g_emulated += (uint32_t)n;
     g_secs += dt;
@@ -713,9 +776,7 @@ void update(float dt) {
         static uint32_t told;
         uint32_t shown = g_shown;
 #ifdef GBA_AHEAD
-        if (g_ahead) {
-            shown = g_given;
-        }
+        shown = g_given;
 #endif
         fprintf(stderr, "gba: %u frames, %u drawn in %u ms\n", (unsigned)g_emulated, (unsigned)(shown - told),
                 (unsigned)(g_secs * 1000.0f));
@@ -726,6 +787,9 @@ void update(float dt) {
 }
 
 void draw(void) {
+#ifdef GBA_AHEAD
+    moy_cart_blit_hold(0);
+#endif
     if (moy_rg_room_draw()) {
         return;
     }
@@ -734,18 +798,23 @@ void draw(void) {
         moy_print(g_why, (int32_t)strlen(g_why), 4, 4, 8);
         return;
     }
+#ifdef GBA_AHEAD
+    static uint32_t seen;
+    if (seen == g_newest && !moy_rg_save_said()) {
+        return;                         // the picture on the glass stays: shown again it would be flushed again
+    }
+    seen = g_newest;
+    if (g_own == NULL) {
+        moy_cls(0);
+    } else {
+        moy_cart_blit_hold(1);          // it stands until the next one is shown (THE PICTURE)
+        moy_blit565(g_own);
+    }
+#else
 #ifndef __wasm__
     // A save's notice is drawn over a frame of the canvas's size: nothing
     // draws over one the console scales.
     int said = moy_rg_save_said();
-#ifdef GBA_AHEAD
-    said = said && screen_room();
-    static uint32_t seen;
-    if (g_ahead && !said && seen == g_newest) {
-        return;                         // the picture on the glass stays: a present waits for the console
-    }
-    seen = g_newest;
-#endif
     if (g_own != NULL && !said && moy_cart_blit565_sized(g_own, GW, GH, 0, TOP, W, SH)) {
         return;
     }
@@ -759,11 +828,7 @@ void draw(void) {
         g_own = g_frame = NULL;
     }
 #endif
-#ifdef GBA_AHEAD
-    if (g_screen == NULL) {
-        return;
-    }
-#endif
     moy_blit565(g_screen);
+#endif
     moy_rg_save_draw();
 }

@@ -5,7 +5,11 @@
 // on) and on port/gba_cpu.cc, from the same random registers, flags, modes,
 // memory and wait states. Everything either may change must be the same after.
 //
-//     gba_cpu_check COUNT SEED
+//     gba_cpu_check COUNT SEED [loops [ROM]]
+//
+// With `loops`, the loops the port runs many turns of at once, from random
+// places in them and for random cycles: the BIOS's divide, copy and fill, and
+// the sound library's mixer as ROM has it, where one is named.
 #include "cpu.cc"
 
 extern "C" s32 old_one(s32 cycles) { return (s32)execute_arm_internal<true>((u32)cycles, false); }
@@ -80,6 +84,112 @@ static u32 address(void) {
     return rnd() % 4 ? at & ~3u : at;
 }
 
+// A loop's code, where it lies, and its registers so that it goes round.
+static const u32 MIXER_AT = 0x03000400;
+static u32 g_mixer[2][27];              // of each kind, as the cartridge has it
+static bool g_has[2];
+
+static void find_mixers(const char *name) {
+    FILE *f = fopen(name, "rb");
+    if (f == NULL) return;
+    static const struct { u32 before, words, sum; } M[] = {{1, 22, 0x0111bd1a}, {2, 27, 0x2e21d401}};
+    u32 *const w = (u32 *)malloc(32u << 20);
+    const size_t n = fread(w, 4, 8u << 20, f);
+    fclose(f);
+    for (size_t i = 2; i + 27 < n; i++) {
+        if (w[i] != 0xe009019e) continue;
+        for (u32 k = 0; k < 2; k++) {
+            u32 sum = 2166136261u;
+            for (u32 j = 0; j < M[k].words; j++) sum = (sum ^ w[i - M[k].before + j]) * 16777619u;
+            if (sum == M[k].sum) memcpy(g_mixer[k], w + i - M[k].before, M[k].words * 4), g_has[k] = true;
+        }
+    }
+    free(w);
+}
+
+static u32 plain(u32 len) {             // memory a loop may go over, a page's end in it at times
+    static const u32 AT[] = {0x03001000, 0x02000000, 0x03005000, 0x02010000, 0x08001000, 0x0300E000};
+    return AT[rnd() % 6] + (rnd() % 3 ? rnd() % 0x800 : 0x1000 - rnd() % (len + 1));
+}
+
+// Where a loop goes when it is over: an instruction that goes to itself.
+static void land(u32 a) { *(u32 *)(memory_map_read[a >> 15] + (a & 0x7FFF)) = 0xEAFFFFFE; }
+
+// One of them set up: its place, or 0 where there is none of it.
+static u32 loop(u32 kind) {
+    const u32 LAND = 0x02030100;
+    land(LAND);
+    reg[13] = 0x02030000, reg[14] = LAND;
+    ((u32 *)(ewram + 0x30000))[0] = rnd(), ((u32 *)(ewram + 0x30000))[1] = LAND;
+    if (kind <= 1) {                    // a divide
+        reg[0] = rnd() >> rnd() % 32, reg[1] = (rnd() >> rnd() % 32) | 1, reg[2] = 0;
+        reg[3] = kind ? 1u << rnd() % 32 : 1;
+        if (kind) reg[1] = reg[0] >> rnd() % 8;
+        return kind ? 0x1A4 : 0x194;
+    }
+    if (kind == 2) {                    // the copy
+        const u32 from = plain(64) & ~3u, rounds = 1 + rnd() % 12;
+        static const u32 TO[] = {0x02020000, 0x03004000, 0x06000000, 0x06013FC0, 0x05000000, 0x07000000};
+        reg[3] = rnd() % 8 ? from : address(), reg[12] = from + 32, reg[4] = from + 32 + 32 * rounds;
+        reg[2] = (rnd() % 8 ? TO[rnd() % 6] + rnd() % 0x100 * 4 : address()) - 32 - from;
+        return 0x2AC;
+    }
+    if (kind == 3) {                    // the fill
+        const u32 to = rnd() % 8 ? 0x02020000 + (rnd() & 0x5000F80) : address() & ~3u;
+        reg[3] = to, reg[2] = to + 32, reg[0] = to + 32 + 32 * (rnd() % 12);
+        return 0x30C;
+    }
+    const u32 k = kind & 1;
+    if (!g_has[k]) return 0;
+    memcpy(iwram + 0x8000 + (MIXER_AT & 0x7FFF), g_mixer[k], k ? 27 * 4 : 22 * 4);
+    land(MIXER_AT + (k ? 27 * 4 : 22 * 4)), land(MIXER_AT - (k ? 0x84 : 0x7C));
+    reg[3] = plain(200), reg[0] = (u32)(s32)(s8)rnd(), reg[1] = rnd() % 511 - 255;
+    reg[14] = rnd() & 0x7FFFFF, reg[4] = rnd() % 6 ? rnd() >> (rnd() % 8 + 7) : rnd();
+    reg[2] = rnd() % 4 ? rnd() % 2000 : rnd() % 8, reg[10] = rnd() & 0xFF00FF, reg[11] = rnd() & 0xFF00FF;
+    reg[5] = (rnd() % 6 ? 0x03002000 + rnd() % 0x400 * 4 : rnd() % 2 ? MIXER_AT + (k ? 27 * 4 : 22 * 4) + 4 : MIXER_AT - 0x780 - rnd() % 64 * 4) | rnd() << 30;
+    reg[8] = 4 + rnd() % 60 * 4, reg[6] = rnd(), reg[7] = rnd();
+    return MIXER_AT + (k ? 8 : 4);
+}
+
+static int loops(u32 count) {
+    static State was, one, two;
+    u32 bad = 0, ran = 0;
+    for (u32 n = 0; n < count && bad < 25; n++) {
+        for (u32 i = 0; i < 15; i++) reg[i] = rnd();
+        reg[CPU_MODE] = MODE_SYSTEM, reg[REG_CPSR] = (rnd() & 0xF0000000) | 0x1F;
+        reg[CPU_HALT_STATE] = CPU_ACTIVE, reg[REG_BUS_VALUE] = rnd(), reg[OAM_UPDATED] = 0, reg[REG_SLEEP_CYCLES] = 0;
+        for (u32 i = 0; i < 512; i++) io_registers[i] = 0;
+        for (u32 i = 0; i < 16; i++) {
+            ws_cyc_seq[i][0] = (u8)(1 + rnd() % 5), ws_cyc_seq[i][1] = (u8)(1 + rnd() % 9);
+            ws_cyc_nseq[i][0] = (u8)(1 + rnd() % 5), ws_cyc_nseq[i][1] = (u8)(1 + rnd() % 9);
+        }
+        const u32 kind = rnd() % 6, pc = loop(kind);
+        if (pc == 0) continue;
+        ran++;
+        reg[REG_PC] = pc, idle_loop_target_pc = 0xFFFFFFFF;
+        const s32 cycles = 1 + rnd() % (rnd() % 2 ? 300 : 6000);
+        take(&was, 0);
+        s32 left = cycles;
+        while (left > 0) left = old_one(left);
+        take(&one, left);
+        put(&was);
+        gba_cpu_run((u32)cycles);
+        take(&two, run.cycles);
+        if (memcmp(&one, &two, sizeof one) != 0) {
+            printf("loop %u, %d cycles:", kind, cycles);
+            for (u32 i = 0; i < REG_MAX; i++)
+                if (one.reg_[i] != two.reg_[i]) printf(" r%u %08x/%08x (was %08x)", i, one.reg_[i], two.reg_[i], was.reg_[i]);
+            if (one.cycles != two.cycles) printf(" cycles %d/%d", one.cycles, two.cycles);
+            printf("%s\n", memcmp(one.ram, two.ram, sizeof one.ram) || memcmp(one.ewram_, two.ewram_, sizeof one.ewram_) ||
+                   memcmp(one.vram_, two.vram_, sizeof one.vram_) ? " memory" : "");
+            bad++;
+        }
+        put(&was);
+    }
+    printf("%u loops, %u differ\n", ran, bad);
+    return bad != 0;
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0);   // a crash keeps what was found before it
     const u32 count = argc > 1 ? (u32)atoi(argv[1]) : 1000000;
@@ -87,14 +197,20 @@ int main(int argc, char **argv) {
     static State was, one, two;
     static u8 rom[0x8000 * 3];
     for (u32 i = 0; i < sizeof rom; i++) rom[i] = (u8)rnd();
+    static u8 apart[sizeof rom + GAMEPAK_PAGE_SIZE];   // its pages, none beside the one before it
+    const auto held = [&](u32 page) { return apart + GAMEPAK_PAGE_SIZE * (page * 7 % (3 * 8)); };
+    for (u32 i = 0; i < 3 * 8; i++) memcpy(held(i), rom + GAMEPAK_PAGE_SIZE * i, GAMEPAK_PAGE_SIZE);
     for (u32 i = 0; i < 512; i++) memory_map_read[(0x02000000 >> 15) + i] = ewram + 0x8000 * (i % 8);
     for (u32 i = 0; i < 512; i++) memory_map_read[(0x03000000 >> 15) + i] = iwram + 0x8000;
     memory_map_read[0] = bios_rom, memory_map_read[0x04000000 >> 15] = (u8 *)io_registers;
     for (u32 i = 0; i < 3; i++) memory_map_read[(0x06000000 >> 15) + i] = vram + 0x8000 * i;
     // the cartridge for each of them: cpu.cc's 32 KB pages, gba_cpu.cc's 4 KB ones
     for (u32 i = 0; i < 5 * 512; i++) memory_map_read[(0x08000000 >> 15) + i] = rom + 0x8000 * ((i & 0x3FF) % 3);
-    for (u32 i = 0; i < GAMEPAK_PAGES; i++) gamepak_map[i] = rom + GAMEPAK_PAGE_SIZE * (i % (3 * 8));
-    for (u32 i = 0; i < sizeof bios_rom; i++) bios_rom[i] = (u8)rnd();
+    for (u32 i = 0; i < GAMEPAK_PAGES; i++) gamepak_map[i] = held(i % (3 * 8));
+    const bool whole = argc > 3;
+    if (whole) memcpy(bios_rom, open_gba_bios_rom, sizeof bios_rom);
+    if (argc > 4) find_mixers(argv[4]);
+    for (u32 i = 0; i < sizeof bios_rom && !whole; i++) bios_rom[i] = (u8)rnd();
     for (u32 i = 0; i < 0x8000; i++) iwram[0x8000 + i] = (u8)rnd(), ewram[i] = (u8)rnd();
     gamepak_size = sizeof rom;
     init_main();                        // the timers and the sound as a game finds them
@@ -102,6 +218,7 @@ int main(int argc, char **argv) {
     // and its pages held, for a read the map has not
     gamepak_buffers[0] = rom, gamepak_buffer_count = 1;
     for (s16 i = 0; i < 3 * 8; i++) gamepak_page_slot[i] = gamepak_slot_page[i] = i;
+    if (whole) return loops(count);
     for (u32 n = 0, bad = 0; n < count; n++) {
         static const u32 MODES[] = {MODE_USER, MODE_SYSTEM, MODE_IRQ, MODE_FIQ, MODE_SUPERVISOR, MODE_ABORT, MODE_UNDEFINED};
         static const u32 BITS[] = {0x10, 0x1F, 0x12, 0x11, 0x13, 0x17, 0x1B};
@@ -129,6 +246,7 @@ int main(int argc, char **argv) {
         if (!t && rnd() % 3 == 0) op &= ~(rnd() % 3 ? 0x0C000000u : 0x0E000000u);
         if (!t && rnd() % 8 == 0) op = (op & ~0x0F0000F0u) | 0x90;
         memcpy(at, &op, 4);
+        if (pc >> 24 == 8) memcpy(held((pc & 0x7FFF) / GAMEPAK_PAGE_SIZE) + pc % GAMEPAK_PAGE_SIZE, &op, 4);
         reg[REG_PC] = t && !(pc & 2) && rnd() % 2 ? pc + 2 : pc;
         idle_loop_target_pc = rnd() % 3 ? 0xFFFFFFFF : reg[REG_PC] + (t ? 2 : 4);
         take(&was, 0);

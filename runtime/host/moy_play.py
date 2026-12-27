@@ -1115,7 +1115,8 @@ _FVIEW = _FRONT_CB["view"]
 _FRONT = []
 
 
-def front_ops(buf, w, h, presents=None, frames=None, glass=None, view=None, panel=None):
+def front_ops(buf, w, h, presents=None, frames=None, glass=None, view=None, panel=None,
+              held=None):
     """Stand a compositor in for the front: the run draws into `buf` (a
     ctypes array of w*h uint16), and each present appends whether the frame
     drew to `presents`. With `frames` (a list) the stand-in shows a compiled
@@ -1132,6 +1133,9 @@ def front_ops(buf, w, h, presents=None, frames=None, glass=None, view=None, pane
     With `panel` -- a compositor with a banded one's run verbs (run_frame,
     run_cover, run_over, flush) over ctypes-able buffers -- the run draws
     into the panel's own buffers, as on the T-Deck, and `buf` is not used.
+    With `held` (a list, `frames` given too) it shows a held frame from where
+    it lies, as an S3's board does: each appends (its address, whether it has
+    a palette), and the end of the board's reading appends None.
     None withdraws."""
     d, _ = _play()
     d.moy_play_front_ops.argtypes = [ctypes.c_void_p]
@@ -1192,14 +1196,23 @@ def front_ops(buf, w, h, presents=None, frames=None, glass=None, view=None, pane
     def fence(ctx):
         frames.append(None)
 
+    def frame_held(ctx, px, lut):
+        held.append((ctypes.cast(px, ctypes.c_void_p).value, bool(lut)))
+        return True
+
+    def held_done(ctx):
+        held.append(None)
+
     cbs = (_FCANVAS(canvas), _FPRESENT(present), _FMAP(map_),
            _FFRAME(frame) if frames is not None else _FFRAME(),
            _FFENCE(fence) if frames is not None else _FFENCE(),
            _FVIEW(view_) if view is not None else _FVIEW(),
            _FRONT_CB["cover"](cover) if panel is not None else _FRONT_CB["cover"](),
-           _FRONT_CB["over"](over) if panel is not None else _FRONT_CB["over"]())
+           _FRONT_CB["over"](over) if panel is not None else _FRONT_CB["over"](),
+           _FRONT_CB["frame_held"](frame_held) if held is not None else _FRONT_CB["frame_held"](),
+           _FRONT_CB["held_done"](held_done) if held is not None else _FRONT_CB["held_done"]())
     ops = _FrontOps(cbs[0], cbs[1], cbs[2], None, cbs[3], cbs[4], cbs[5],
-                    cover=cbs[6], over=cbs[7])
+                    cover=cbs[6], over=cbs[7], frame_held=cbs[8], held_done=cbs[9])
     _FRONT[:] = [buf, cbs, ops, kept]
     d.moy_play_front_ops(ctypes.byref(ops))
     return True

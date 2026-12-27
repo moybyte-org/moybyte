@@ -159,6 +159,13 @@ MOY_EXPORT("moy_menu") void moy_menu(int32_t index);
 // black. 1, or 0 where the console does not take it: the module then blits a
 // frame of the screen's size.
 int moy_cart_blit565_sized(const uint16_t *frame, int w, int h, int x, int y, int rw, int rh);
+// A native module that draws in more than one picture (the OS row
+// moy_present_hold, no cart verb): with `on`, a frame it blits stays as it is
+// until the frame it blits after that has been presented, so the console may
+// show it from there without copying it. The module draws into neither until
+// then: into the frame shown last once the next draw has returned and the
+// update after it runs.
+void moy_cart_blit_hold(int on);
 #endif
 
 // One placed actor, as scene() writes it: Python's row fields, its tag cut at

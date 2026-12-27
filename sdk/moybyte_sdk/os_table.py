@@ -3,7 +3,7 @@
 reaches on each tier, with the permissions each answers under (any one of
 them), from native/os_calls.json."""
 
-VERSION = 148
+VERSION = 149
 SPEC_NAMES = ('print',)
 
 # a wasm app's "moybyte.app" imports
@@ -336,6 +336,7 @@ ELF = {
     145: ('moy_key_public', ()),
     146: ('moy_key_shared', ()),
     147: ('moy_rows_convert', ()),
+    148: ('moy_present_hold', ()),
 }
 
 # the ordinals whose rows are gone

@@ -1,7 +1,7 @@
 # Map (grep -n a name to jump there):
 #   -- WASI commands in the shell     wasi_commands_run
 #   -- the shortfall posted off the VM's task  a_posted_shortfall_is_served_on_the_vms_task
-#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_vectors, elf_publishes_code, elf_frame_edge, moy_rows_convert, elf_runs_in_place(_s3)
+#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_vectors, elf_publishes_code, elf_frame_edge, elf_held_frames, moy_rows_convert, elf_runs_in_place(_s3)
 #   -- an unsigned module's admission  wasm_unsigned_cart_follows_its_consent
 #   -- a native module Moybyte signed  signed_native_runs_by_default
 #   -- a cart too big for the board   wasm_too_big_cart_opens_the_notice
@@ -1059,6 +1059,77 @@ def elf_frame_edge(board, board_dir):
     assert cells[2:4] == [0, 0], ("words beside a frame did not keep what a thread wrote", cells)
     assert cells[4] > 0, ("the thread did no work", cells)
     return tuple(cells[1:])
+
+
+def elf_held_frames(board, board_dir):
+    """The Held Frame game (native/moy_kernel/moy_screen_slot.h, THE HOLD): it
+    draws in turn into three pictures and leaves the one shown alone, so an
+    S3's front sends each to the panel from the game's memory. The pause menu
+    stands on a copy, whole, and the front goes on after it; the game's quit
+    and its crash end its process while its picture is on its way, and the
+    console plays on. The pictures shown so, by the round that ended it."""
+    import shutil
+    import tempfile
+    from tools import elf_cart, wasm_cart
+    from tools.board import PMEM
+    chip = _wasm_chip(board_dir)
+    if not elf_cart.available(chip):
+        pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
+    src = str(ROOT / "tests" / "fixtures" / "elf" / "elf_held.moy")
+    tmp = tempfile.mkdtemp(prefix="moy_held_")
+    out = os.path.join(tmp, "elf_held.moy")
+    elf_cart.build(src, out, [chip], signed=key_named())
+    wasm_cart.build(src, os.path.join(tmp, "w.moy"), chips=())
+    shutil.copy(os.path.join(tmp, "w.moy", "main.wasm"), os.path.join(out, "main.wasm"))
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board_dir, out, root + "/elf_held.moy")
+    board.pyval(RESCAN, timeout=60)
+    if not key_named():
+        native_opt(board, "elf_held.moy")
+    stats = "__import__('moy_glass').front_stats()"
+    live = "__import__('moy_play').front_live()"
+    key = "ws.input.source('local').set_button(%r, %r)"
+
+    def press(k):
+        assert board.pyexec(key % (k, True)), board.last_error
+        board.drain(0.3)
+        assert board.pyexec(key % (k, False)), board.last_error
+
+    def shows(what):
+        _until(board, live, what + ": the run did not take the front")
+        # A notice over the game, the last crash's say, has it copied till it goes.
+        _until(board, stats + "[0] > 0", what + ": none of its pictures is shown from its memory", 20)
+        a = board.pyval(stats, strict=True)
+        n = board.pyval("list(%s)[0]" % PMEM, strict=True)
+        board.drain(2.0)
+        b = board.pyval(stats, strict=True)
+        assert b[2] == 0, (what, "its pictures are copied", b)
+        assert b[0] - a[0] >= 20, (what, "few pictures were shown", a, b)
+        assert board.pyval("list(%s)[0]" % PMEM, strict=True) - n >= 20, what
+        return b[0] - a[0]
+
+    shown = []
+    for end in ("b", "a"):
+        line = board.cmd("run held frame", wait_for="REMOTE run", timeout=60)
+        assert line is not None and "no cart match" not in line, line
+        try:
+            n = shows("in front")
+            board.pyexec("ws.pause.show()")
+            _until(board, "ws.pause.open and not " + live, "the pause card never opened")
+            got = board.pyval("(lambda p: [min(p), max(p)])(bytes(__import__('moy_evq')"
+                              ".screen_pixels(ws.run.player.lua.pid))[:76800])",
+                              timeout=30, strict=True)
+            assert got[0] == got[1] > 0, ("the picture under the pause menu is not one", got)
+            board.pyexec("ws.pause.close()")
+            n += shows("after the pause")
+            press(end)
+            _until(board, "not " + live, "the game did not end on %r" % end)
+            said = board.pyval("str(ws.run.player.cart_error or '')", strict=True)
+            assert ("SIGSEGV" in said) == (end == "a"), (end, said)
+            shown.append(n)
+        finally:
+            board.leave_cart()
+    return tuple(shown)
 
 
 def elf_lane_cores(board, board_dir):
@@ -3479,6 +3550,12 @@ def test_a_frame_s_copy_leaves_the_words_beside_it_alone(board):
     got = elf_frame_edge(board, glass.BOARD_DIR)
     print("\nFRAME EDGE frames %d, wrong beside whole lines %d and shared ones %d, %d thousand rounds, %d of pixels"
           % got)
+
+
+@needs("console", "elf", "esp32s3")
+def test_a_game_s_held_picture_is_shown_from_its_memory(board):
+    got = elf_held_frames(board, glass.BOARD_DIR)
+    print("\nHELD FRAME pictures %d and %d, none copied" % got)
 
 
 @needs("console", "elf", "esp32p4")

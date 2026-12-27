@@ -205,6 +205,7 @@ def a_lock_up_nothing_records_names_the_cores_tasks(board):
     before = board.pyval("__import__('time').ticks_ms()", strict=True)
     glass.reboot(board, "__import__('moy_kernel').test('lock')")
     rec = board.pyval("__import__('moy_crash').last()", strict=True)
+    board.pyexec(glass.NO_CRASH, strict=True)
     print("\nLOCK-UP %r" % (rec,))
     assert rec["kind"] == "reset" and rec["reset"] in ("int_wdt", "wdt"), rec
     assert rec["pc"] > 0x40000000 and rec["bt"][0] > 0x40000000, rec

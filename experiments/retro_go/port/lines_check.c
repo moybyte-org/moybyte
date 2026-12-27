@@ -8,7 +8,8 @@
 // LINES_INLINE=1 refuses the frontend its thread, so the emulator draws each
 // line in place, the core's own way. LINES_LAG=N holds every draw of the
 // thread up by 0 to N microseconds, so it trails the emulator as a busy core
-// makes it.
+// makes it. LINES_WIDE=1 hashes a picture as the canvas has it, 320x240, which
+// a build with GBA_AHEAD makes itself.
 #include <errno.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -57,8 +58,24 @@ int32_t moy_cart_players(void) {
     return 2;                           // a match's run, which keeps no save (check_none.c)
 }
 
+static const uint16_t *g_wide;
 void moy_blit565(const uint16_t *frame) {
-    (void)frame;
+    g_wide = frame;
+}
+
+void moy_cart_blit_hold(int on) {
+    (void)on;
+}
+
+// 240x160 by nearest in the canvas's width, black above it and below.
+static const uint16_t *widened(const uint16_t *from) {
+    static uint16_t to[320 * 240];
+    for (int y = 0; y < 213; y++) {
+        for (int x = 0; x < 320; x++) {
+            to[(13 + y) * 320 + x] = from[y * 160 / 213 * 240 + x * 3 / 4];
+        }
+    }
+    return to;
 }
 
 int32_t moy_read(const char *name, int32_t name_len, int32_t offset, void *dst, int32_t n) {
@@ -140,18 +157,24 @@ int main(int argc, char **argv) {
         }
     }
     g_lag = getenv("LINES_LAG") != NULL ? (unsigned)atoi(getenv("LINES_LAG")) : 0;
+    int frames = getenv("LINES_FRAMES") != NULL ? atoi(getenv("LINES_FRAMES")) : 1;
     g_emulator = pthread_self();
     init();
     if (jit_opened != NULL) {
         jit_opened();
     }
     for (g_update = 0; g_update < updates; g_update++) {
-        g_picture = NULL;
-        update(1.001f / 60.0f);
+        g_picture = g_wide = NULL;
+        update((float)frames * 1.001f / 60.0f);
         draw();
+        int dots = 240 * 160;
+        if (g_wide != NULL || (g_picture != NULL && getenv("LINES_WIDE") != NULL)) {
+            g_picture = g_wide != NULL ? g_wide : widened(g_picture);
+            dots = 320 * 240;
+        }
         if (g_picture != NULL) {
             uint64_t hash = FNV;
-            for (int i = 0; i < 240 * 160; i++) {
+            for (int i = 0; i < dots; i++) {
                 hash = (hash ^ g_picture[i]) * FNV_PRIME;
             }
             printf("%d %016llx\n", g_update, (unsigned long long)hash);

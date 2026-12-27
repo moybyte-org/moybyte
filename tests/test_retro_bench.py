@@ -45,9 +45,8 @@ def test_a_system_without_its_module_or_its_rom_is_absent(tmp_path, monkeypatch)
     assert retro_bench.absent(gbc, "esp32s3") is None
     assert "--fetch" in retro_bench.absent(nes, "esp32s3")
     assert "--chip esp32p4" in retro_bench.absent(gbc, "esp32p4")
-    for system in ("gen", "ps1"):
-        heavy = next(e for e in retro_bench.BENCH if e["system"] == system)
-        assert "not on esp32s3" in retro_bench.absent(heavy, "esp32s3")
+    heavy = next(e for e in retro_bench.BENCH if e["system"] == "ps1")
+    assert "not on esp32s3" in retro_bench.absent(heavy, "esp32s3")
 
 
 def test_a_push_carries_the_library_and_only_the_system_it_runs(tmp_path, monkeypatch):

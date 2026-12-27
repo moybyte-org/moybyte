@@ -545,17 +545,7 @@ moybyte.after(%d, fault)
 """ % FAULTY_MS
 
 
-# The kernel's crash record gone from NVS, for the next boot to have none.
-NO_CRASH = """
-import esp32
-try:
-    _n = esp32.NVS('moy_kernel')
-    _n.erase_key('crash')
-    _n.commit()
-except OSError:
-    pass
-__import__('moy_crash').clear_dump()
-"""
+NO_CRASH = glass.NO_CRASH + "__import__('moy_crash').clear_dump()\n"
 
 
 def _booted_again(board, last=None, timeout=90.0):

@@ -1459,3 +1459,13 @@ int moy_rows_convert(int how, void *dst, size_t room, const void *src, size_t n,
     return ((moy_os_fn_moy_rows_convert *)__moy_os->fn[147])(how, dst, room, src, n, pitch, w);
 }
 #endif
+
+#if MOY_OS_ROW(148)
+#include "moybyte/os.h"
+typedef int moy_os_fn_moy_present_hold(int on);
+MOY_OS_USED(148);
+int moy_present_hold(int on)
+{
+    return ((moy_os_fn_moy_present_hold *)__moy_os->fn[148])(on);
+}
+#endif

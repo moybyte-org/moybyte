@@ -6,7 +6,7 @@
 # .nestopia/ and roms/ (all ignored). No copy is edited: a fix to Retro-Go is
 # moybyte.patch, one to gpSP gpsp.patch, one to pcsx-esp32 pcsx.patch, one to
 # clownmdemu clownmdemu.patch, one to Musashi musashi.patch, one to Supafaust
-# faust.patch. With --sources, no ROM: what a module is built of alone.
+# faust.patch, one to MAME's Z80 mame.patch. With --sources, no ROM: what a module is built of alone.
 set -eu
 cd "$(dirname "$0")"
 # What the GPL asks of a changed file: that it says so, and when.
@@ -65,16 +65,21 @@ python3 nes_database.py .nestopia/NstDatabase.xml \
 # it goes. In its place the same author's Z80 as MAME gives it, BSD-3-Clause:
 # the file as it is in MAME 0.172, the first release under these terms
 # ("This license does not apply to prior versions of MAME", its LICENSE.md),
-# which port/moy_z80.cpp fits to SMS Plus.
+# which port/moy_z80.cpp fits to SMS Plus. mame.patch changes nothing until
+# port/gen_z80.cpp sets its define.
 rm -rf .src/retro-core/components/smsplus/cpu
 MAME_PIN=f67cb62dbcd3f6158e3c9187b1bd8719c8c5a955
+patched .mame mame.patch
 if [ ! -f .mame/z80.cpp ]; then
-    mkdir -p .mame
+    mkdir -p .mame/.git
     curl -fsSL -o .mame/z80.cpp.new \
         "https://raw.githubusercontent.com/mamedev/mame/$MAME_PIN/src/devices/cpu/z80/z80.cpp"
     echo "a51ba7359adabf39fc75de06126800a09633ed4a7d699a6bc80059f406e4d487  .mame/z80.cpp.new" \
         | sha256sum -c --quiet
+    patch -s .mame/z80.cpp.new mame.patch
+    printf '\n/* Changed for Moybyte by mame.patch, December 2026. */\n' >> .mame/z80.cpp.new
     mv .mame/z80.cpp.new .mame/z80.cpp
+    made .mame mame.patch
 fi
 # midworld/gpsp: libretro's gpSP with the RV32 JIT (GPL-2.0-or-later, its
 # RV32 headers GPL-3.0-or-later), the GBA module's core (port/gba.c).

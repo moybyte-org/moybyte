@@ -10,9 +10,12 @@
 // GEN_FRAMES=N makes an update N frames long, which draws one frame in N.
 // GEN_LAG=N holds the second thread's work up by 0 to N microseconds a piece,
 // so it trails the emulator as a busy core makes it.
-// Built with GEN_AHEAD, the emulator's thread runs an update's frames while
-// the last picture is shown, which must stand meanwhile; GEN_MATCH=1 has the
-// update run them itself, as in a match.
+// Built with GEN_AHEAD, the emulator's thread runs an update's frames, and
+// those and their lines are waited for here, so that an update's machine, and
+// the picture it brought (0 where none), are the ones of a build with no
+// thread that draws the same frames; the picture shown must stand while the
+// next is drawn. GEN_MATCH=1 has the update run them itself, as in a match, and
+// GEN_HALF=1 the same, each second frame drawn as the thread does.
 // GEN_QUIET=1 prints none of them, GEN_RAM=N the first N words of the 68000's
 // RAM at the end, GEN_PPM=FILE writes the last picture, and GEN_PCM=FILE the
 // sound, as the console was given it.
@@ -45,6 +48,7 @@ static uint64_t g_sound = FNV;
 static unsigned g_samples;
 static const uint16_t *g_picture;
 static int g_picture_w, g_picture_h;
+static unsigned g_numbers;              // the pictures that came as colour numbers
 
 void moy_cls(int32_t c) {
     (void)c;
@@ -77,10 +81,6 @@ int moy_lobby(void) {
     return 0;
 }
 
-void moy_blit565(const uint16_t *frame) {
-    (void)frame;
-}
-
 int32_t moy_read(const char *name, int32_t name_len, int32_t offset, void *dst, int32_t n) {
     (void)name, (void)name_len;
     FILE *f = fopen(g_file, "rb");
@@ -104,6 +104,15 @@ int32_t moy_list(const char *prefix, int32_t prefix_len, int32_t index, char *ds
 
 int32_t moy_snd(const int16_t *pcm, int32_t n) {
     static FILE *out;
+    // A stream found empty once, whose silence is no sound of the game's.
+    static int asked;
+    if (n == 0) {
+        return 5000 - (asked != 0 ? 1 : (asked = 1, 0));
+    }
+    if (asked == 1) {
+        asked = 2;
+        return n;
+    }
     if (out == NULL && getenv("GEN_PCM") != NULL) {
         out = fopen(getenv("GEN_PCM"), "wb");
     }
@@ -117,12 +126,43 @@ int32_t moy_snd(const int16_t *pcm, int32_t n) {
     return n;
 }
 
+void moy_cart_blit_hold(int on) {
+    (void)on;
+}
+
 int moy_cart_blit565_sized(const uint16_t *frame, int w, int h, int x, int y, int rw, int rh) {
     (void)x, (void)y, (void)rw, (void)rh;
     g_picture = frame;
     g_picture_w = w;
     g_picture_h = h;
     return 1;
+}
+
+// A picture that is the canvas (gen.c, GEN_CENTRED): the game's part of it, as
+// the other builds hand theirs over, and black around it.
+static void centred(const uint16_t *words, const uint8_t *numbers, const uint8_t *pal) {
+    static uint16_t px[W * H];
+    int above = rows_above(g_ow, g_oh);
+    for (int i = 0; i < W * H; i++) {
+        const uint8_t *c = numbers != NULL ? pal + 3 * numbers[i] : NULL;
+        px[i] = c != NULL ? (uint16_t)(c[0] >> 3 << 11 | c[1] >> 2 << 5 | c[2] >> 3) : words[i];
+        if ((i < above * W || i >= (above + g_oh) * W) && px[i] != 0) {
+            fprintf(stderr, "update %d: the canvas is not black beside the picture\n", g_update);
+            exit(4);
+        }
+    }
+    g_numbers += numbers != NULL;
+    g_picture = px + above * W;
+    g_picture_w = g_ow;
+    g_picture_h = g_oh;
+}
+
+void moy_blit565(const uint16_t *frame) {
+    centred(frame, NULL, NULL);
+}
+
+void moy_blit(const uint8_t *frame, const uint8_t *pal) {
+    centred(NULL, frame, pal);
 }
 
 static uint64_t hash(uint64_t h, const void *data, size_t n) {
@@ -152,7 +192,7 @@ static struct {
 } g_had;
 
 static void had(const VDP *vdp, const gen_line_t *line) {
-    const VDP_State *r = (const VDP_State *)(const void *)line->head.regs;
+    const VDP_State *r = (const VDP_State *)(const void *)line->is->head.regs;
     const VDP_SpriteRowCacheRow *row = &vdp->state.sprite_row_cache.rows[line->y];
     unsigned table = r->sprite_table_address & (~0x1FFu << r->h40_enabled), wide = 0, hides = 0;
     for (unsigned i = 0; i < row->total; i++) {
@@ -306,8 +346,30 @@ static int psg_same(unsigned runs) {
 }
 #endif
 
+#ifdef GEN_AHEAD
+static uint64_t own(void) {
+    return g_own == NULL ? 0 : hash(FNV, g_own, (size_t)g_ow * (size_t)g_oh * (g_num[g_own_at] ? 1 : 2));
+}
+#endif
+
 static uint64_t picture(void) {
     return g_picture == NULL ? 0 : hash(FNV, g_picture, (size_t)g_picture_w * (size_t)g_picture_h * 2);
+}
+
+// An update with no thread that draws the frames the emulator's own would:
+// a line's sprites leave a word for the next, so a picture is of the frames
+// that were drawn before it too.
+static void half_update(int n) {
+    static unsigned since;
+    read_pads();
+    for (int one = 0; n-- > 0;) {       // and one an update, which takes no more
+        int shown = ++since >= 2 && !one;
+        since = shown ? 0 : since;
+        one |= shown;
+        play(shown);
+    }
+    gen_lines_settle();
+    newest();
 }
 
 int main(int argc, char **argv) {
@@ -347,24 +409,37 @@ int main(int argc, char **argv) {
     g_lag = getenv("GEN_LAG") != NULL ? (unsigned)atoi(getenv("GEN_LAG")) : 0;
     g_emulator = pthread_self();
     init();
+#ifdef GEN_AHEAD
     if (g_ready && getenv("GEN_MATCH") == NULL) {
         ahead_start();
+        g_even = g_ahead;
     }
-    uint64_t shown = 0;
+#endif
+    int half = getenv("GEN_HALF") != NULL;
     for (g_update = 0; g_ready && g_update < updates; g_update++) {
+        uint32_t had = g_newest;
         g_picture = NULL;
-        update(dt);
-        draw();
+        if (half) {
+            half_update(moy_rg_frames(dt, g_rate));
+        } else {
+            update(dt);
+        }
+#ifdef GEN_AHEAD
         if (g_ahead) {
-            uint64_t before = picture();
-            batch_take();
-            if (before != shown || picture() != shown) {
+            uint64_t held = own();
+            ahead_settle();
+            while (gen_lines_behind() != 0) {
+                usleep(20);
+            }
+            if (own() != held) {
                 fprintf(stderr, "update %d: the picture shown moved under the console\n", g_update);
                 return 3;
             }
-            g_picture = NULL;
+            newest();
+        }
+#endif
+        if ((!g_ahead && !half) || g_newest != had) {
             draw();
-            shown = picture();
         }
         if (!quiet) {
             uint64_t m = hash(FNV, g_emu->state.m68k.ram, sizeof g_emu->state.m68k.ram);
@@ -376,10 +451,20 @@ int main(int argc, char **argv) {
                    (unsigned long long)picture(), (unsigned)g_emu->fm.state.status);
         }
     }
+#ifdef GEN_AHEAD
+    if (g_ahead) {                      // its thread ends, whose part of the work the flush is
+        __atomic_store_n(&g_over, 1, __ATOMIC_SEQ_CST);
+        bell_ring(&g_go);
+        while (__atomic_load_n(&g_over, __ATOMIC_SEQ_CST) != 2) {
+            usleep(20);
+        }
+    }
+#endif
 #ifndef GEN_PLAIN_FM
     gen_fm_flush(1);
 #endif
     sound_out();
+    fprintf(stderr, "numbers %u\n", g_numbers);
     fprintf(stderr, "had lines %u shaded %u windowed %u columns %u scrolled %u interlaced %u narrow %u "
             "pixels %u masked %u core %u\n", g_had.lines, g_had.shaded, g_had.windowed, g_had.columns,
             g_had.scrolled, g_had.interlaced, g_had.narrow, g_had.pixels, g_had.masked, g_had.core);

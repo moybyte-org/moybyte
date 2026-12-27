@@ -58,7 +58,83 @@ static uint32_t draw(void) {
     return x ^= x << 5;
 }
 
-int main(void) {
+// Loops of a few random instructions, run to a random time turn by turn and
+// with those that only wait gone over: the registers, R with them, the
+// memory and the time after must be the same.
+static bool waits_same(unsigned loops) {
+    static const uint8_t body[] = {0x00, 0x7e, 0xb7, 0xa7, 0x3a, 0xe6, 0xfe, 0x47, 0x78, 0xd9, 0x08, 0x3c, 0x05, 0x04, 0x0b,
+                                   0x23, 0x2b, 0x77, 0x32, 0x07, 0x0f, 0xcb, 0xdd, 0xfd, 0xed, 0xf3, 0xfb, 0x76, 0xc5, 0xc1};
+    static const uint8_t back[] = {0x18, 0x20, 0x28, 0x30, 0x38, 0x10, 0xc3, 0xc2, 0xca, 0xf2, 0xfa};
+    static uint8_t start[65536];
+    unsigned waited_for = 0, went = 0;
+    for (unsigned k = 0; k < loops; k++) {
+        for (unsigned i = 0; i < 0x2000; i++) {
+            mine[i] = (uint8_t)(draw() & (draw() & 1 ? 0xff : 0));
+        }
+        unsigned at = 0x100 + draw() % 0x1c00, top = at, n = draw() % 6;
+        for (unsigned i = 0; i < n; i++) {
+            uint8_t op = body[draw() % sizeof body];
+            mine[at++] = op;
+            if (op == 0x3a || op == 0x32) {             // an address, one in sixteen of the bus's
+                mine[at++] = (uint8_t)draw();
+                mine[at++] = (uint8_t)(draw() % 16 == 0 ? 0x60 : draw() % 0x20);
+            } else if (op == 0xe6 || op == 0xfe) {
+                mine[at++] = (uint8_t)draw();
+            } else if (op == 0xcb || op == 0xed) {
+                mine[at++] = (uint8_t)(op == 0xcb ? draw() : 0x44);
+            }
+        }
+        uint8_t op = back[draw() % sizeof back];
+        mine[at++] = op;
+        if (op >= 0xc0) {
+            mine[at++] = (uint8_t)top;
+            mine[at++] = (uint8_t)(top >> 8);
+        } else {
+            mine[at] = (uint8_t)(top - at - 1);
+            at++;
+        }
+        memset(&cpu.m_regs, 0, sizeof cpu.m_regs);
+        for (PAIR *w : {&cpu.m_af, &cpu.m_bc, &cpu.m_de, &cpu.m_hl, &cpu.m_ix, &cpu.m_iy, &cpu.m_af2, &cpu.m_bc2}) {
+            w->d = draw() & 0xffff;
+        }
+        cpu.m_hl.d &= draw() % 16 ? 0x1fff : 0xffff;
+        cpu.m_sp.d = 0x1ff0;
+        cpu.m_pc.d = top;
+        cpu.m_iff1 = cpu.m_iff2 = draw() & 1;
+        pending = draw() % 8 == 0;
+        const bool line = pending;
+        const Z80_Regs from = cpu.m_regs;
+        const uint32_t target = draw() % 60000;
+        memcpy(start, mine, sizeof start);
+        Z80_Regs end[2];
+        uint32_t next[2];
+        for (int waits = 0; waits < 2; waits++) {
+            memcpy(waits ? mine : theirs, start, sizeof mine);
+            cpu.m_regs = from;
+            pending = line;
+            prefix = 0;
+            passed = 0;
+            next[waits] = run(0, target / 2, waits);
+            next[waits] = run(next[waits], target, waits);
+            end[waits] = cpu.m_regs;
+            end[waits].r &= 0x7f;
+            if (!waits) {
+                memcpy(theirs, mine, sizeof theirs);
+            }
+        }
+        waited_for += passed != 0;
+        went += passed;
+        if (next[0] != next[1] || memcmp(&end[0], &end[1], sizeof end[0]) != 0 || memcmp(mine, theirs, sizeof mine) != 0) {
+            printf("waits: loop %u, %02x %02x %02x %02x to %u: another end, %u and %u\n", k, start[top], start[top + 1],
+                   start[top + 2], start[top + 3], target, next[0], next[1]);
+            return false;
+        }
+    }
+    printf("waits: %u loops the same, %u of them gone over, by %u turns\n", loops, waited_for, went);
+    return true;
+}
+
+int main(int argc, char **) {
     static const char *const names[] = {"-", "cb", "ed", "dd", "fd", "ddcb", "fdcb"};
     static const uint8_t before[][2] = {{0, 0}, {0xcb, 0}, {0xed, 0}, {0xdd, 0}, {0xfd, 0}, {0xdd, 0xcb}, {0xfd, 0xcb}};
     ClownZ80_ReadAndWriteCallbacks bus = {their_read, their_write, their_log, NULL};
@@ -67,6 +143,9 @@ int main(void) {
     ClownZ80_State_Initialise(&s);
     gen_z80_ram = mine;
     gen_z80_init();
+    if (argc > 1) {
+        return !waits_same(200000);
+    }
     Z80_Regs &r = cpu.m_regs;
     for (int p = 0; p < 7; p++) {
         for (int op = 0; op < 256; op++) {

@@ -114,6 +114,8 @@ class moy_front_ops_t(_c.Structure):
         ("sized_s16", _c.c_int),
         ("cover", _c.CFUNCTYPE(_c.c_void_p, _c.c_void_p)),
         ("over", _c.CFUNCTYPE(_c.c_void_p, _c.c_void_p, _c.c_bool)),
+        ("frame_held", _c.CFUNCTYPE(_c.c_bool, _c.c_void_p, _c.POINTER(_c.c_uint8), _c.POINTER(_c.c_uint16))),
+        ("held_done", _c.CFUNCTYPE(None, _c.c_void_p)),
     ]
 
 

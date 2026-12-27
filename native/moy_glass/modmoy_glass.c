@@ -1178,6 +1178,8 @@ typedef struct {
     int sized_s16;
     uint16_t *(*cover)(void *ctx);
     uint16_t *(*over)(void *ctx, bool sure);
+    bool (*frame_held)(void *ctx, const uint8_t *px, const uint16_t *lut);
+    void (*held_done)(void *ctx);
 } moy_front_ops_t;                      // moy_play.h's, field for field
 #endif
 
@@ -1368,6 +1370,35 @@ static bool front_banded_frame(void *ctx, const uint8_t *px, const uint16_t *lut
     G.kept_fmt = lut != NULL ? 2 : 1;
     *kept = G.fr + off;
     return true;
+}
+
+// A frame its game holds (moy_screen_slot.h's THE HOLD): the bands read it
+// where it lies, so nothing is copied and no snapshot shares the memory's bus
+// with the game's next frame.
+static bool front_banded_held(void *ctx, const uint8_t *px, const uint16_t *lut) {
+    glass_banded_obj_t *c = ctx;
+    if (G.fr == NULL) {
+        return false;
+    }
+    size_t n = (size_t)G.gw * (size_t)G.gh * (lut != NULL ? 1u : 2u);
+    moy_fold_fence();                   // the last flush has read its frame
+    bool pad = front_kept_pad(c);
+    if (!moy_fold_arm_held(px, n, lut != NULL ? MOY_FOLD_IDX8 : MOY_FOLD_LE565, lut,
+                           G.fr, G.fr_len, G.gw, G.gh, G.vsy, G.vgh, G.ox, G.oy, G.scale,
+                           (int)c->w, (int)c->h)) {
+        return false;
+    }
+    moy_fold_keep(G.kept, (int)c->w, pad);
+    moy_banded_shell(&c->b);            // the frame is not in the buffer shown
+    moy_banded_present(&c->b);
+    G.shown++;
+    G.kept_fmt = 0;
+    return true;
+}
+
+static void front_banded_held_done(void *ctx) {
+    (void)ctx;
+    moy_fold_let_go();
 }
 
 static void front_banded_frame_fence(void *ctx) {
@@ -1835,6 +1866,8 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         if (front_frames(n_args, a, 1u)) {
             G.ops.frame = front_banded_frame;
             G.ops.frame_fence = front_banded_frame_fence;
+            G.ops.frame_held = front_banded_held;
+            G.ops.held_done = front_banded_held_done;
         }
         MP_STATE_VM(moy_glass_front_game) = g[0];
         MP_STATE_VM(moy_glass_front_scr) = g[6];
@@ -1854,6 +1887,8 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         if (front_frames(n_args, a, 1u)) {
             G.ops.frame = front_banded_frame;
             G.ops.frame_fence = front_banded_frame_fence;
+            G.ops.frame_held = front_banded_held;
+            G.ops.held_done = front_banded_held_done;
         }
 #else
         (void)c;
@@ -1977,7 +2012,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(glass_front_obj, 1, 3, glass_front);
 
 // front_stats() -> (frames the front showed from the cart's memory since the
 // bind, where the last one's copy sits in `frames`, its layout: 1 RGB565, 2
-// indices), or None with no `frames` bound: the on-glass suites' proof that a
+// indices, 0 for a held one, which has no copy), or None with no `frames` bound: the on-glass suites' proof that a
 // compiled front shows its frames.
 static mp_obj_t glass_front_stats(void) {
     if (G.fr == NULL) {

@@ -223,5 +223,6 @@ int32_t moy_os_moy_key_make(const char *name, void *key, size_t key_cap);
 int32_t moy_os_moy_key_public(const char *name, void *key, size_t key_cap);
 int32_t moy_os_moy_key_shared(const char *name, const char *peer, void *shared, size_t shared_cap);
 int moy_os_moy_rows_convert(int how, void *dst, size_t room, const void *src, size_t n, int pitch, int w);
+int moy_os_moy_present_hold(int on);
 
 #endif // MOY_OS_ROWS_H

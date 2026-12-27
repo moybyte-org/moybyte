@@ -1338,6 +1338,19 @@ int moy_os_moy_present_size(int w, int h, int x, int y, int rw, int rh) {
     return r;
 }
 
+// A game that leaves each frame it presents as it is until its next present
+// has returned says so (moy_screen_slot.h, THE HOLD), from its next one on.
+int moy_os_moy_present_hold(int on) {
+    thr_t *t = moy_os_enter();
+    int r = t != NULL && t->p->game ? moy_screen_slot_hold(t->p->pid, on) : -ENODEV;
+    if (r != 0) {
+        moy_os_errno_set(-r);
+        r = -1;
+    }
+    moy_os_leave(t);
+    return r;
+}
+
 // 15-bit pixels, red low, into RGB565 words, by hand.
 static void rows_555_565(uint16_t *dst, const uint8_t *src, size_t pitch, size_t w, size_t h) {
     for (; h > 0; h--, src += pitch) {

@@ -81,11 +81,20 @@ INLINE_ void Leave(Run *c, u32 why) {
     }
 }
 
+INLINE_ bool Same(const u32 *a, const u32 *b, u32 n) {
+    for (; n >= 4; a += 4, b += 4, n -= 4)
+        if ((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) | (a[3] ^ b[3])) return false;
+    for (; n != 0; a++, b++, n--)
+        if (*a != *b) return false;
+    return true;
+}
+
 // The last branch back again, and nothing written since: the turns that
 // cannot differ, once two have been the same.
 __attribute__((noinline)) void Wait(const u32 *r, Run *c) {
     u32 sum = c->n ^ c->z;
-    for (u32 i = 0; i < 15; i++) sum = (sum << 1 | sum >> 31) + r[i];
+#pragma GCC unroll 15
+    for (u32 i = 0; i < 15; i++) sum = sum * 2 + r[i];
     const s32 turn = c->then - c->cycles;
     c->then = c->cycles;
     if (sum != c->sum) {
@@ -97,7 +106,7 @@ __attribute__((noinline)) void Wait(const u32 *r, Run *c) {
     if (c->same++ == 0) {
         memcpy(c->was, r, 15 * 4);
         memcpy(c->was + 15, flags, sizeof flags);
-    } else if (turn > 0 && !memcmp(c->was, r, 15 * 4) && !memcmp(c->was + 15, flags, sizeof flags)) {
+    } else if (turn > 0 && Same(c->was, r, 15) && Same(c->was + 15, flags, 4)) {
         c->cycles -= (c->cycles - 1) / turn * turn;
         c->then = c->cycles;
     } else {
@@ -119,6 +128,7 @@ const u32 DIVIDE_IS[] = {
 u32 divides;                            // 1 where the BIOS is the one that has them, 2 where it is not
 
 INLINE_ u32 Sub(Run *c, u32 a, u32 b, u32 carry);
+INLINE_ u32 Add(Run *c, u32 a, u32 b, u32 carry);
 __attribute__((noinline)) void Divide(u32 *r, Run *c, u32 at) {
     if (divides == 0) divides = memcmp(bios_rom + DIVIDE, DIVIDE_IS, sizeof DIVIDE_IS) ? 2 : 1;
     if (divides != 1) return;
@@ -140,13 +150,209 @@ __attribute__((noinline)) void Divide(u32 *r, Run *c, u32 at) {
     c->cycles = cycles;
 }
 
+// THE BIOS'S COPY AND FILL OF 32 BYTES A ROUND (CpuFastSet), the same way: a
+// turn is a word, and a round's last has the round's own instructions behind
+// it. A word that is not plain memory, or an end of a page inside a round, is
+// the interpreter's.
+const u32 COPY = 0x2A8, COPY_ENDS = 0x2C8, FILL = 0x308, FILL_ENDS = 0x314;
+const u32 COPY_IS[] = {
+    0xe24c3020, 0xe353040f, 0x21a0000e, 0x35930000, // sub r3, ip, #32; cmp r3, #0xF000000; movcs r0, lr; ldrcc r0, [r3]
+    0xe0831002, 0xe2833004, 0xe153000c, 0xe5810020, // add r1, r3, r2; add r3, r3, #4; cmp r3, ip; str r0, [r1, #32]
+    0x1afffff7, 0xe28cc020, 0xe15c0004, 0x1afffff3, // bne; add ip, ip, #32; cmp ip, r4; bne
+};
+const u32 FILL_IS[] = {
+    0xe2423020, 0xe4831004, 0xe1530002, 0x1afffffc, // sub r3, r2, #32; str r1, [r3], #4; cmp r3, r2; bne
+    0xe2822020, 0xe1520000, 0x1afffff8,             // add r2, r2, #32; cmp r2, r0; bne
+};
+u32 copies;                             // as `divides`
+
+INLINE_ u8 *At(u32 a);
+__attribute__((noinline)) void Copy(u32 *r, Run *c, u32 at) {
+    if (copies == 0) {
+        copies = memcmp(bios_rom + COPY, COPY_IS, sizeof COPY_IS) || memcmp(bios_rom + FILL, FILL_IS, sizeof FILL_IS) ? 2 : 1;
+    }
+    if (copies != 1) return;
+    const bool copy = at == COPY_ENDS;
+    u32 &end = r[copy ? 12 : 2], last = r[copy ? 4 : 0], from = r[3], a = 0, b = 0;
+    const s32 cost = c->cost, back = ws_cyc_nseq[0][1];
+    s32 cycles = c->cycles - cost - back;       // once the branch here is made
+    while (cycles > 0) {
+        const u32 left = (end - from) >> 2, to = copy ? from + r[2] + 32 : from, region = to >> 24;
+        if (left - 1 >= 8 || ((from | end | to) & 3) || region < 2 || region == 4 || region > 7) break;
+        if ((to & 0x7FFF) + left * 4 > 0x8000) break;
+        const u32 *src = &r[1];
+        s32 turn = (copy ? 8 : 3) * cost + back + ws_cyc_nseq[region][1];
+        if (copy) {
+            if (from >= 0x0E000000 || !(from >> 24 & 0xB) || (from & (GAMEPAK_PAGE_SIZE - 1)) + left * 4 > GAMEPAK_PAGE_SIZE) break;
+            src = (const u32 *)At(from);
+            if (src == NULL) break;
+            turn += ws_cyc_nseq[from >> 24][1];
+        }
+        const s32 round = (s32)left * turn + 4 * cost;  // its last branch back is the round's, not the word's
+        const bool whole = end + 32 != last && cycles > round;
+        const u32 fits = (u32)(cycles - 1) / (u32)turn, n = whole ? left : fits < left - 1 ? fits : left - 1;
+        if (n == 0) break;
+        c->wrote = 1;
+        if (region <= 3) {
+            u32 *const dst = (u32 *)(memory_map_read[to >> 15] + (to & 0x7FFF));
+            for (u32 i = 0; i < n; i++) dst[i] = src[copy ? i : 0];
+            if (copy) r[0] = src[n - 1];
+        } else {
+            for (u32 i = 0; i < n; i++) {
+                const u32 v = src[copy ? i : 0];
+                write_memory32(to + 4 * i, v);
+                if (copy) r[0] = v;
+            }
+        }
+        from += 4 * n;
+        if (copy) r[1] = from - 4 + r[2];
+        if (whole) end += 32;
+        cycles -= whole ? round : (s32)n * turn;
+        a = whole ? end : from, b = whole ? last : end;
+        if (!whole) break;
+    }
+    if (from == r[3]) return;
+    r[3] = from;
+    Sub(c, a, b, 1);
+    c->cycles = cycles + cost + back;
+}
+
+// THE MIXER. Most cartridges carry the same sound library, whose mixer is the
+// first or the second instruction set's hottest loop of nearly all of them, up
+// to three quarters of what a game runs: a voice's samples, stretched to its
+// note between two neighbours, scaled and added to four samples a word, in a
+// buffer or in one for each side. The loop is known by a sum of its words, and
+// the turns the cycles have room for are run here, but for the one that ends
+// the voice or its sample. On the way in: r3 the sample, r0 there and r1 the
+// step to the next, r14 how far between them in 23 bits, r4 the note's step,
+// r2 the samples left, r10 and r11 the volumes, r5 the buffer with the turns
+// of its word in the top bits, r6 and r7 the words, r8 the samples to make.
+const u32 MIX_IS = 0xe009019e;          // its first: mul r9, r14, r1
+enum { MIX_SIDE = 0x630, MIX_MOST = 27 };
+struct Mixer {
+    u32 before, words, ends, sum;       // the words before the first and in all, the branch back's place
+};
+const Mixer MIXERS[] = {{1, 22, 17, 0x0111bd1a}, {2, 27, 20, 0x2e21d401}};
+u32 mix_is[MIX_MOST], mix_words;        // the last one seen
+
+INLINE_ const Mixer *MixerAt(const Run *c, u32 pc, u32 to) {
+    for (const Mixer &m : MIXERS) {
+        if (pc - to != m.ends * 4) continue;
+        const u32 from = to - m.before * 4;
+        if ((from >> 24 & ~1u) != 2 || (from & 0x7FFF) + m.words * 4 > 0x8000) return NULL;
+        const u32 *const is = (const u32 *)(c->code + from);
+        if (mix_words == m.words && Same(is, mix_is, m.words)) return &m;
+        u32 sum = 2166136261u;
+        for (u32 i = 0; i < m.words; i++) sum = (sum ^ is[i]) * 16777619u;
+        if (sum != m.sum) return NULL;
+        memcpy(mix_is, is, m.words * 4);
+        mix_words = m.words;
+        return &m;
+    }
+    return NULL;
+}
+
+template <bool sides> INLINE_ void MixTurns(u32 *r, Run *c, const u8 *code, u32 words) {
+    const s32 cost = c->cost, back = ws_cyc_nseq[r[REG_PC] >> 24 & 15][1];
+    const s32 STAYS = (sides ? 13 : 10) * cost + 2 * back, MOVES = (sides ? 21 : 18) * cost + back;
+    s32 cycles = c->cycles - cost - back;       // once the branch here is made
+    u32 r0 = r[0], r1 = r[1], r2 = r[2], r3 = r[3], r5 = r[5], r6 = r[6], r7 = r[7], r8 = r[8], r9 = r[9], r12 = r[12];
+    u32 r14 = r[14], page = ~0u;
+    const u32 r4 = r[4], r10 = r[10], r11 = r[11];
+    const s8 *samples = NULL;
+    s32 load = 0;
+    bool ran = false;
+    for (;;) {
+        const u32 next = r14 + r4, by = next >> 23;
+        s32 turn = STAYS;
+        const s8 *s = NULL;
+        if (by != 0) {
+            if ((s32)r2 <= (s32)by) break;
+            // from the neighbour it has to the one `by` further on, and the one after
+            const u32 at = r3 + by - 1;
+            if (UNLIKELY(at >> 12 != page || (at & 0xFFF) == 0xFFF)) {
+                if ((at & 0xFFF) == 0xFFF || at >= 0x0E000000 || !(at >> 24 & 0xB)) break;
+                const u8 *const held = At(at & ~0xFFFu);
+                if (held == NULL) break;
+                page = at >> 12;
+                samples = (const s8 *)held;
+                load = ws_cyc_nseq[at >> 24][0];
+            }
+            s = samples + (at & 0xFFF);
+            turn = MOVES + (by == 1 ? load : 2 * load);
+        }
+        u32 *put = NULL, *put7 = NULL;
+        const bool full = r5 >> 30 == 3;    // the turn is its word's fourth
+        if (full) {
+            const u32 to = r5 & 0x3FFFFFFF, region = to >> 24, off = to & 0x7FFF;
+            if ((s32)r8 <= 4 || (region & ~1u) != 2 || (to & 3) || off + 8 + (sides ? MIX_SIDE : 0) > 0x8000) break;
+            put = (u32 *)(memory_map_read[to >> 15] + off);
+            put7 = put + MIX_SIDE / 4;
+            if ((uintptr_t)code - (uintptr_t)put < 8 + (sides ? MIX_SIDE : 0) || (uintptr_t)put - (uintptr_t)code < words * 4) break;
+            turn += (sides ? 6 : 4) * cost + (sides ? 4 : 2) * ws_cyc_nseq[region][1];
+        }
+        if (cycles <= turn) break;
+        cycles -= turn;
+        ran = true;
+        const u32 v = r0 + (u32)((s32)(r14 * r1) >> 23);
+        r12 = (r10 * v) & ~0x00FF0000u;
+        r6 = r12 + (r6 >> 8 | r6 << 24);
+        if (sides) {
+            r12 = (r11 * v) & ~0x00FF0000u;
+            r7 = r12 + (r7 >> 8 | r7 << 24);
+        }
+        r14 = next, r9 = by;
+        if (by != 0) {
+            r14 &= ~0x3F800000u;
+            r2 -= by;
+            r9 = by - 1;
+            r3 += by;
+            r0 = by == 1 ? r0 + r1 : (u32)(s32)s[0];
+            r1 = (u32)(s32)s[1] - r0;
+        }
+        r5 += 0x40000000;
+        if (full) {
+            if (sides) *put7 = r7, r7 = put7[1];
+            *put = r6, r6 = put[1];
+            r5 += 4;
+            r8 -= 4;
+        }
+    }
+    if (!ran) return;
+    c->wrote = 1;
+    r[0] = r0, r[1] = r1, r[2] = r2, r[3] = r3, r[5] = r5, r[6] = r6, r[7] = r7, r[8] = r8, r[9] = r9, r[12] = r12, r[14] = r14;
+    // A word's end is a subtraction from r8, whose flags are these too.
+    Add(c, r5 - 0x40000000, 0x40000000, 0);
+    c->cycles = cycles + cost + back;
+}
+__attribute__((noinline)) void Mix(u32 *r, Run *c, u32 pc, u32 to) {
+    const Mixer *const m = MixerAt(c, pc, to);
+    if (m == NULL) return;
+    const u8 *const code = c->code + (to - m->before * 4);
+    if (m->before == 2) MixTurns<true>(r, c, code, m->words);
+    else MixTurns<false>(r, c, code, m->words);
+}
+
 enum { NEAR = 32 };                     // the instructions of a loop that may be one
 INLINE_ void Back(u32 *r, Run *c, u32 pc, u32 to, u32 size) {
     if (to >= pc || pc - to >= NEAR * size) return;
-    if (size == 4 && UNLIKELY(pc == UP_ENDS || pc == DOWN_ENDS)) {
-        Divide(r, c, pc);
-        return;
+#ifndef GBA_CPU_PLAIN                   // check_gba_cpu.py's loops, a turn at a time
+    if (size == 4) {
+        if (UNLIKELY(pc < 0x4000)) {
+            if (pc == UP_ENDS || pc == DOWN_ENDS) {
+                Divide(r, c, pc);
+                return;
+            }
+            if (pc == COPY_ENDS || pc == FILL_ENDS) {
+                Copy(r, c, pc);
+                return;
+            }
+        } else if (pc >> 25 == 1 && (pc ^ to) >> 15 == 0 && UNLIKELY(*(const u32 *)(c->code + to) == MIX_IS)) {
+            Mix(r, c, pc, to);
+            return;
+        }
     }
+#endif
     if (c->at == pc && !c->wrote) {
         Wait(r, c);
         return;
@@ -157,8 +363,8 @@ INLINE_ void Back(u32 *r, Run *c, u32 pc, u32 to, u32 size) {
 
 __attribute__((noinline)) void Point(Run *c, u32 pc) {
     const u32 region = pc >> 24;
-    const u8 *at = region < 8 && region != 4 ? memory_map_read[pc >> 15] : NULL;
-    if (at != NULL) {
+    const u8 *at;
+    if (region < 8 && region != 4 && (at = memory_map_read[pc >> 15]) != NULL) {
         gamepak_code_page = ~0u;
         c->code = (const u8 *)((uintptr_t)at - (uintptr_t)(pc & ~0x7FFFu));
     } else {                            // the cartridge, or nothing, which reads as it

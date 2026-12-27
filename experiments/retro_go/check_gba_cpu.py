@@ -1,6 +1,6 @@
 """Check the GBA module's ARM7TDMI (port/gba_cpu.cc) against gpSP's own.
 
-    python3 experiments/retro_go/check_gba_cpu.py [--count 1000000] [--seeds 8]
+    python3 experiments/retro_go/check_gba_cpu.py [--count 1000000] [--seeds 8] [--rom FILE]
 
 Builds port/gba_cpu_check.cc with the core (.gpsp/, fetch.sh) for this machine
 and runs random instructions one at a time on gpSP's interpreter
@@ -10,6 +10,10 @@ the memories, the I/O registers, the timers, the DMA channels and the
 cartridge's save must be the same after each; what differs is printed, the
 two values beside each other, and the check fails. A seed is a process of its
 own, and the same instructions every time.
+
+Then the loops the port runs many turns of at once, each from random places
+and for random cycles, a hundredth as many: the BIOS's divide, copy and fill,
+and, where --rom names a cartridge that has it, the sound library's mixer.
 """
 
 import argparse
@@ -48,23 +52,30 @@ def main():
     ap.add_argument("--count", type=int, default=1000000, help="instructions of a seed")
     ap.add_argument("--seeds", type=int, default=8)
     ap.add_argument("--first", type=int, default=1, help="the first seed")
+    ap.add_argument("--rom", help="a cartridge to take the mixer's loop from")
     args = ap.parse_args()
     if not os.path.isdir(build.GPSP):
         sys.exit("experiments/retro_go/.gpsp is missing: run fetch.sh")
     with tempfile.TemporaryDirectory(prefix="gba_cpu_check_") as tmp:
         exe = compile_all(tmp)
         seeds = range(args.first, args.first + args.seeds)
-        runs = [(s, subprocess.Popen([exe, str(args.count), str(s)], stdout=subprocess.PIPE, text=True)) for s in seeds]
         bad = 0
-        for seed, run in runs:
-            said = run.communicate()[0].splitlines()
-            # its last line counts what ran: a program that died has none
-            if run.returncode != 0 or not said or said[-1] != "%d instructions, 0 differ" % args.count:
-                bad += 1
-                print("seed %d (exit %d):\n  %s" % (seed, run.returncode, "\n  ".join(said[-12:]) or "nothing said"))
+        loops = [str(max(args.count // 100, 1)), "loops"] + ([os.path.abspath(args.rom)] if args.rom else [])
+        for what, first, rest in ("instructions", str(args.count), []), ("loops", loops[0], loops[1:]):
+            runs = [(s, subprocess.Popen([exe, first, str(s)] + rest, stdout=subprocess.PIPE, text=True)) for s in seeds]
+            ran = 0
+            for seed, run in runs:
+                said = run.communicate()[0].splitlines()
+                # its last line counts what ran: a program that died has none
+                last = said[-1].split() if said else []
+                if run.returncode != 0 or last[1:] != [what + ",", "0", "differ"]:
+                    bad += 1
+                    print("seed %d (exit %d):\n  %s" % (seed, run.returncode, "\n  ".join(said[-12:]) or "nothing said"))
+                else:
+                    ran += int(last[0])
+            print("%d %s the same on both" % (ran, what))
     if bad:
-        sys.exit("the port's processor differs from gpSP's in %d of %d seeds" % (bad, args.seeds))
-    print("%d instructions, each the same on both" % (args.count * args.seeds))
+        sys.exit("the port's processor differs from gpSP's in %d of %d runs" % (bad, 2 * args.seeds))
 
 
 if __name__ == "__main__":
