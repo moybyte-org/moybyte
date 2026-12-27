@@ -544,6 +544,22 @@
     "junior_sounds": [1, 0],
     "junior_words": [1, 0]
   },
+  "p4_1024x600_cs2_fs1_junior_over": {
+    "junior_o_carried": [201, 16],
+    "junior_o_counters": [1, 6],
+    "junior_o_hand": [1, 0],
+    "junior_o_hand_picker": [1, 0],
+    "junior_o_move": [1, 0],
+    "junior_o_picker": [1, 6],
+    "junior_o_picker_end": [1, 6],
+    "junior_o_rule": [0, 0],
+    "junior_o_strip_words": [1, 0],
+    "junior_o_strips": [1, 0],
+    "junior_o_strips_end": [1, 0],
+    "junior_o_strips_keys": [1, 0],
+    "junior_o_tabs": [1, 6],
+    "junior_o_word": [184, 11]
+  },
   "p4_1024x600_cs2_fs1_junior_window": {
     "junior_win_min_map": [0, 0],
     "junior_win_min_music": [0, 0],
