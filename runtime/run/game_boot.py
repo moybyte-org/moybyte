@@ -163,7 +163,7 @@ def start(ws, cart, path, unsigned, w, h, data, writable, resume):
         edge = sc._col(around)
     finally:
         _ui.cart_text(was)
-    flags = (UNSIGNED if unsigned else 0) | (PAD if tp.on else 0) | (TOP if ws.pad_top else 0)
+    flags = (UNSIGNED if unsigned else 0) | (PAD if tp.on else 0) | (TOP if ws.pad_top and pads[1] else 0)
     title = cart.get("title") or ""
     buf, crc = packed(
         (w, h, flags, level(ws, "volume")[0], TESTS.index(test), int(cart.get("audio_ring") or 0),

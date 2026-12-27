@@ -1702,6 +1702,36 @@ def test_a_start_of_its_own_packs_the_pad_in_the_shell_s_colours(tmp_path, monke
     assert len(wrote) == 2 and wrote[0] == wrote[1]
 
 
+@pytest.mark.parametrize("size,tops", [((1024, 600), True), ((800, 1280), False)])
+def test_a_start_of_its_own_always_has_the_pad_it_asks_for(tmp_path, monkeypatch, size, tops):
+    """On top of a game is for a glass held sideways; upright the console
+    shows the pad under the game, and so does the start: a launch file that
+    asked for a pad it does not hold left a game with no pause."""
+    import types
+    import game_boot
+    import moy_loop
+    ws = build_desktop_ws(tmp_path, sys_size=size, panel_diagonal_in=10.1)
+    drv = make_drv(ws)
+    ws.use_inputs(list(TOUCH))
+    ws.wm.enter_console()
+    _frames(ws, drv)
+    open_cart(ws, "Moy's Jump")
+    _frames(ws, drv, 4)
+    ws.toggles.set_pad_top(True)
+    monkeypatch.setattr(moy_loop, "light_top", lambda: 90, raising=False)
+    monkeypatch.setattr(game_boot, "moy_kernel", types.SimpleNamespace(game=lambda *a: None))
+    wrote = []
+    monkeypatch.setattr(game_boot, "_written", lambda buf: wrote.append(bytes(buf)) or len(buf))
+    pads = []
+    packed = ws.tpad.packed
+    monkeypatch.setattr(ws.tpad, "packed", lambda *a: pads.append(packed(*a)) or pads[-1])
+    game_boot.start(ws, {"title": "Pong"}, "/sd/x/main.esp32p4.elf", False, 320, 240,
+                    None, None, "")
+    (beside, top), flags = pads[0], wrote[0][21]
+    assert beside and bool(top) == tops
+    assert bool(flags & game_boot.TOP) == tops
+
+
 def test_a_console_nobody_touches_packs_no_pad(tmp_path):
     ws, _drv = _play(tmp_path, inputs=(("keyboard", "keys"),))
     assert ws.tpad.packed(0, 192, 60, 640, 480) == [b"", b""]
