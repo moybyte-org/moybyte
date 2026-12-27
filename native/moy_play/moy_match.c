@@ -203,8 +203,10 @@ void moy_lockstep_rate(moy_match_t *m, int hz) {
     }
     pace(s, hz);
     s->hz0 = (uint16_t)hz;
+    s->base_f = s->base_ms = 0;
     s->step_hz = 0;
     s->stepped = false;
+    s->has_rate = false;
 }
 
 int moy_lockstep_hz_at(const moy_match_t *m, int32_t f) {
@@ -219,10 +221,72 @@ int32_t moy_lockstep_ms(const moy_match_t *m, int32_t f) {
     const moy_lockstep_t *s = &m->s;
     int64_t hz0 = s->hz0 ? s->hz0 : MOY_MATCH_TICK_HZ;
     if (s->step_hz == 0 || f <= s->step_from) {
-        return (int32_t)((int64_t)f * 1000 / hz0);
+        return (int32_t)(s->base_ms + (int64_t)(f - s->base_f) * 1000 / hz0);
     }
-    int64_t base = (int64_t)s->step_from * 1000 / hz0;
+    int64_t base = s->base_ms + (int64_t)(s->step_from - s->base_f) * 1000 / hz0;
     return (int32_t)(base + (int64_t)(f - s->step_from) * 1000 / s->step_hz);
+}
+
+// A step to `hz` from frame `from` on, on both consoles. One this console
+// has taken already becomes the rate before it.
+static void name_step(moy_match_t *m, int hz, int32_t from) {
+    moy_lockstep_t *s = &m->s;
+    if (s->stepped) {
+        s->base_ms = moy_lockstep_ms(m, s->step_from);
+        s->base_f = s->step_from;
+        s->hz0 = s->step_hz;
+        s->stepped = false;
+    }
+    s->step_hz = (uint8_t)hz;
+    s->step_from = from;
+}
+
+// The host's step down (STEP_*), asked at each tick that ran: lockstep ticks
+// both consoles at the slower one's pace, and a lower rate gives its frame
+// the time it takes.
+static void step_down(moy_match_t *m, uint32_t now) {
+    static const uint8_t RATES[] = { 50, 45, 40, MOY_MATCH_TICK_HZ };
+    moy_lockstep_t *s = &m->s;
+    uint32_t gap = now - s->rate_at;
+    s->rate_at = now;
+    if (!s->has_rate || gap > MOY_MATCH_STEP_SETTLE_MS) {
+        s->has_rate = true;             // the first tick, or the first after a pause
+        s->rate_f = -1;
+        s->rate_ms = now;
+        return;
+    }
+    if (s->rate_f < 0) {
+        if (now - s->rate_ms >= MOY_MATCH_STEP_SETTLE_MS) {
+            s->rate_f = s->frame;
+            s->rate_ms = now;
+            s->rate_long = 0;
+        }
+        return;
+    }
+    s->rate_long = gap > s->rate_long ? gap : s->rate_long;
+    uint32_t ms = now - s->rate_ms;
+    if (ms < MOY_MATCH_STEP_WINDOW_MS) {
+        return;
+    }
+    ms -= s->rate_long;
+    uint32_t ticks = (uint32_t)(s->frame - s->rate_f - 1);
+    s->rate_f = s->frame;
+    s->rate_ms = now;
+    s->rate_long = 0;
+    if (ms < MOY_MATCH_STEP_WINDOW_MS / 2u
+            || ticks * 100000u >= (uint32_t)s->tick_hz * MOY_MATCH_STEP_BAR * ms) {
+        return;
+    }
+    int hz = MOY_MATCH_TICK_HZ;
+    for (size_t i = 0; i < sizeof(RATES) && s->peer_steps && !s->whole; i++) {
+        if (RATES[i] < s->tick_hz && ticks * 1000u >= RATES[i] * ms) {
+            hz = RATES[i];
+            break;
+        }
+    }
+    say(m, "Moybyte link: %d ticks/s of %d, stepping to %d Hz at frame %ld",
+        (int)(ticks * 1000u / ms), (int)s->tick_hz, hz, (long)(s->frame + MOY_MATCH_STEP_LEAD));
+    name_step(m, hz, s->frame + MOY_MATCH_STEP_LEAD);
 }
 
 // This console reached the step's frame: its pace and its delay move to the
@@ -238,7 +302,7 @@ static void take_step(moy_match_t *m) {
     s->win_mark = s->frame;
     s->win_stalls = 0;
     s->last_win = 255;
-    s->has_win_ms = false;
+    s->has_rate = false;
     say(m, "Moybyte link: %d Hz from frame %ld, input delay %d (%d ms)", s->step_hz,
         (long)s->step_from, s->delay, (int)(s->delay * 1000 / s->tick_hz));
 }
@@ -498,7 +562,8 @@ static void emit(moy_match_t *m, int32_t newest) {
     p[19] = s->step_hz;                     // ...and the rate we step down to
     put16(p + 20, (uint32_t)s->step_from);
     p[22] = (uint8_t)((s->local_paused ? MOY_MATCH_IN_PAUSED : 0u)
-                      | (tape_get(s->theirs_f, s->theirs_m, s->frame) < 0 ? MOY_MATCH_IN_WANT : 0u));
+                      | (tape_get(s->theirs_f, s->theirs_m, s->frame) < 0 ? MOY_MATCH_IN_WANT : 0u)
+                      | MOY_MATCH_IN_STEPS);
     for (int32_t i = 0; i < n; i++) {
         int v = tape_get(s->mine_f, s->mine_m, newest - i);
         put16(p + MOY_MATCH_IN_HDR + 2 * i, v < 0 ? 0u : (uint32_t)v);
@@ -638,26 +703,13 @@ int moy_lockstep_advance(moy_match_t *m, uint16_t held, uint32_t now, bool timed
             say(m, "Moybyte link: input delay -> %d (%d ms, peer margin %d ms)", s->delay,
                 (int)(s->delay * 1000 / s->tick_hz), (int)s->rep_min);
         }
-        // The host's step down: a 60 Hz match ticking under STEP_BAR% of
-        // its rate is bound by a console's frame (lockstep ticks both at the
-        // slower one's pace), and 30 Hz halves what that frame must do.
-        if (settled && timed && s->has_win_ms && s->index == 0 && s->step_hz == 0
-                && !s->hold && s->tick_hz > MOY_MATCH_TICK_HZ) {
-            int32_t ms = (int32_t)(now - s->win_ms);
-            int32_t ticks = s->frame - s->win_mark;
-            if (ms > 0 && ticks * 1000 * 100 < (int32_t)s->tick_hz * MOY_MATCH_STEP_BAR * ms) {
-                s->step_hz = MOY_MATCH_TICK_HZ;
-                s->step_from = s->frame + MOY_MATCH_STEP_LEAD;
-                say(m, "Moybyte link: %ld ticks/s of %d, stepping to %d Hz at frame %ld",
-                    (long)(ticks * 1000 / ms), (int)s->tick_hz, MOY_MATCH_TICK_HZ,
-                    (long)s->step_from);
-            }
-        }
         s->win_mark = s->frame;
         s->win_stalls = 0;
         s->rep_min = 255;
-        s->has_win_ms = timed;
-        s->win_ms = now;
+    }
+    if (timed && s->index == 0 && !s->hold && s->tick_hz > MOY_MATCH_TICK_HZ
+            && (s->step_hz == 0 || s->stepped)) {
+        step_down(m, now);
     }
     if (timed && s->has_next) {
         unsigned i = (unsigned)s->frame & 63u;
@@ -735,9 +787,11 @@ int moy_lockstep_packet(moy_match_t *m, const uint8_t *data, size_t n, uint32_t 
     int32_t newest = moy_lockstep_expand(m, (uint32_t)data[3] | ((uint32_t)data[4] << 8));
     s->peer_need = moy_lockstep_expand(m, (uint32_t)data[5] | ((uint32_t)data[6] << 8));
     s->peer_win = data[18];
-    if (data[19] != 0u && s->step_hz == 0 && s->index != 0 && data[19] < s->tick_hz) {
-        s->step_hz = data[19];
-        s->step_from = moy_lockstep_expand(m, (uint32_t)data[20] | ((uint32_t)data[21] << 8));
+    s->peer_steps = (data[22] & MOY_MATCH_IN_STEPS) != 0;
+    if (data[19] >= MOY_MATCH_TICK_HZ && data[19] < s->tick_hz && s->index != 0
+            && (s->step_hz == 0 || s->stepped)) {
+        name_step(m, data[19],
+                  moy_lockstep_expand(m, (uint32_t)data[20] | ((uint32_t)data[21] << 8)));
     }
     s->peer_margin = data[17];
     if (data[17] < s->rep_min) {
@@ -1375,6 +1429,7 @@ int moy_match_lobby_start(moy_match_t *m, uint32_t now, bool has_seed, uint32_t 
     moy_lockstep_rate(m, f[14]);
     open_delay(m, m->lobby.guest_mac);
     m->s.hold = m->hold;
+    m->s.whole = m->lobby.file[0] != 0;
     m->state = 2;
     return 1;
 }

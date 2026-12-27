@@ -215,14 +215,23 @@ enum { MOY_LOBBY_NONE = 0, MOY_LOBBY_HOST = 1, MOY_LOBBY_GUEST = 2 };
 // so the packet is a poll the peer's radio answers at once (POLL AND REPLY,
 // native/moy_net/moy_radio.h). A console that predates it reads past it.
 #define MOY_MATCH_IN_WANT 2u
-// A 60 Hz match that cannot keep its rate steps down to 30 for the rest of
-// the match: the host decides after a settled window ticked under STEP_BAR
-// percent of the rate and names the frame the step takes, STEP_LEAD frames
-// on, in every packet. The guest cannot simulate that frame before it holds
-// the host's input for it, which travels in a packet that carries the notice,
-// so both consoles tick the same frames at the same dt.
+// flags bit 2: the sender takes a step after a step, and to any rate below
+// its own. A console that predates it never says so and takes one.
+#define MOY_MATCH_IN_STEPS 4u
+// A 60 Hz match that cannot keep its rate steps down, and never back up: the
+// host reads the rate over STEP_WINDOW_MS, STEP_SETTLE_MS after the match's
+// first tick and after a step's or a pause's, the window's longest tick left
+// out (one hitch is no rate). Under STEP_BAR percent it takes the highest of
+// 50, 45, 40 and 30 the match does tick at, and names the frame the step
+// takes, STEP_LEAD frames on, in every packet. The guest cannot simulate that
+// frame before it holds the host's input for it, which travels in a packet
+// that carries the notice, so both consoles tick the same frames at the same
+// dt. A match on a file (an emulator, whose ticks are whole sixtieths of a
+// second) and one with a guest that takes one step go to 30 at once.
 #define MOY_MATCH_STEP_BAR 93
 #define MOY_MATCH_STEP_LEAD 32
+#define MOY_MATCH_STEP_SETTLE_MS 1000
+#define MOY_MATCH_STEP_WINDOW_MS 1500
 // A console's delay sets the PEER's stalls, so the peer's reports steer it:
 // up a tick when the peer's last window stalled ESCALATE_AT ticks, down a
 // tick when the peer's last window was clean (a quarter of that) and every
@@ -569,16 +578,24 @@ typedef struct {
     uint8_t last_win, peer_win;
     int32_t delay_mark;                 // the frame of the last delay change
     uint32_t raises, lowers;
-    // The step down (STEP_*): the rate the match began at, and from frame
-    // `step_from` on `step_hz` (0: none named). The window's wall clock, for
-    // the host's rate reading; `hold` keeps the host's rate (a dev force).
+    // The step down (STEP_*): `hz0` from frame `base_f` on, which is
+    // `base_ms` into the match (its start, or the step before the newest),
+    // and from frame `step_from` on `step_hz` (0: none named). `hold` keeps
+    // the host's rate (a dev force).
     uint16_t hz0;
+    int32_t base_f, base_ms;
     uint8_t step_hz;
     int32_t step_from;
     bool stepped;                       // this console ticks at step_hz now
     bool hold;
-    bool has_win_ms;
-    uint32_t win_ms;
+    bool peer_steps;                    // the peer takes a step after a step
+    bool whole;                         // the ticks are whole sixtieths: 60 or 30 alone
+    // The host's reading of the rate: since `rate_ms` it settles (rate_f -1)
+    // or counts the ticks from frame `rate_f`, `rate_long` the longest gap
+    // between two of them and `rate_at` the last one's time.
+    bool has_rate;
+    int32_t rate_f;
+    uint32_t rate_ms, rate_at, rate_long;
     bool has_lock;                      // the last pass that sent (LOCK_MS)
     uint32_t lock_at;
     // Where the tick rate goes, in ms of the tick schedule given up (the

@@ -2114,7 +2114,7 @@ def test_a_match_too_slow_for_sixty_steps_down_and_stays_in_sync(tmp_path, monke
     """Brick Siege paces "free", so both consoles say they hold 60 and the
     match starts there. Two consoles whose loops run at 45 frames a second
     (the Guition S3's matched Lua frame, 2026-11-06) tick the match under
-    STEP_BAR% of 60: the host names a frame, both step to 30 there, and the
+    STEP_BAR% of 60: the host names a frame, both step down there, and the
     match keeps ticking at the new rate with the inputs and the worlds
     agreeing across the step, frame by frame. time() runs on across it."""
     worlds, wss = _two_consoles(tmp_path, monkeypatch, "Brick Siege", 0.1, 1300, step=22)
@@ -2124,9 +2124,9 @@ def test_a_match_too_slow_for_sixty_steps_down_and_stays_in_sync(tmp_path, monke
     f0 = nps[0].step_from
     assert f0 is not None and nps[1].step_from == f0, "the host stepped and named the frame"
     for ws, np in zip(wss, nps):
-        assert np.tick_hz == 30 and np.frame > f0 + 150, (np.tick_hz, np.frame, f0)
+        assert np.tick_hz == nps[0].tick_hz < 60 and np.frame > f0 + 150, (np.tick_hz, np.frame, f0)
         assert np.desync < 0 and np.checks >= 20, (np.desync, np.checks)
-        assert np.dt_at(f0 - 1) == 1 / 60 and np.dt_at(f0) == 1 / 30
+        assert np.dt_at(f0 - 1) < np.dt_at(f0) == 1 / np.tick_hz
         assert ws.ns["time"]() == np.ms(np.frame) > np.frame * 1000 // 60
 
 
