@@ -1121,6 +1121,10 @@ void moycore_svc_reserve(void);
 int moy_wifi_reserve(void);
 #pragma weak moy_wifi_reserve
 
+// The Bluetooth host's task, parked (native/moy_input/moy_ble.h).
+void moy_ble_reserve(void);
+#pragma weak moy_ble_reserve
+
 #pragma weak moy_guard_ready
 
 static void moy_kernel_reserve(void) {
@@ -1158,6 +1162,9 @@ static void moy_kernel_reserve(void) {
     }
     if (moy_wifi_reserve != NULL) {
         (void)moy_wifi_reserve();
+    }
+    if (moy_ble_reserve != NULL) {
+        moy_ble_reserve();
     }
     #ifdef MOY_KERNEL_PANEL
     moy_k_scr_reserve();

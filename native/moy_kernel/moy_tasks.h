@@ -29,8 +29,8 @@
 #define MOY_USB_LIB_STACK 3072
 #define MOY_USB_CLI_STACK 4096
 // NimBLE's host task, as ESP-IDF's nimble_port_freertos.h sizes and pins it
-// (NIMBLE_HS_STACK_SIZE, NIMBLE_CORE). The P4s give it a static stack that
-// lives for good (native/moy_input/moy_ble_task.c); the S3s keep NimBLE's own.
+// (NIMBLE_HS_STACK_SIZE, NIMBLE_CORE). The P4s make it once, at the boot
+// (native/moy_input/moy_ble_task.c); the S3s keep NimBLE's own.
 #ifdef CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE
 #define MOY_NIMBLE_HOST_STACK CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE
 #else

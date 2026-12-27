@@ -686,15 +686,13 @@ static void on_reset(int reason) {
 }
 
 #if defined(MOY_INPUT_BLE_HOSTED)
-// THE HOST TASK on a P4 is the image's: its stack and TCB are .bss, made once
-// at the first start and never deleted. A heap stack landed under internal
-// SRAM's largest free block and split it (the start probe's heap sram
-// largest); this chip has the room to keep 6 KB fixed. Between a stop and the
-// next start it waits for its notification, so a quick stop and start never
-// makes a task over a TCB the old one still holds (a self-deleted task's TCB
-// stays on FreeRTOS's termination list until the idle task takes it off).
-static StackType_t s_host_stack[MOY_NIMBLE_HOST_STACK / sizeof(StackType_t)];
-static StaticTask_t s_host_tcb;
+// THE HOST TASK on a P4 is made with the console's lasting blocks
+// (moy_kernel_reserve) and never deleted. Made at the first start its stack
+// landed under internal SRAM's largest free block and split it (the start
+// probe's heap sram largest). Between a stop and the next start it waits for
+// its notification, so a quick stop and start never makes a task over a TCB
+// the old one still holds (a self-deleted task's TCB stays on FreeRTOS's
+// termination list until the idle task takes it off).
 static TaskHandle_t s_host_task;
 
 static void host_task(void *param) {
@@ -705,12 +703,17 @@ static void host_task(void *param) {
     }
 }
 
-static void host_spawn(void) {
+void moy_ble_reserve(void) {
     if (s_host_task == NULL) {
-        s_host_task = moy_task_spawn_static(MOY_TASK_NIMBLE, host_task, NULL, s_host_stack,
-                                            &s_host_tcb);
+        (void)moy_task_spawn(MOY_TASK_NIMBLE, host_task, NULL, &s_host_task);
     }
-    xTaskNotifyGive(s_host_task);
+}
+
+static void host_spawn(void) {
+    moy_ble_reserve();
+    if (s_host_task != NULL) {
+        xTaskNotifyGive(s_host_task);
+    }
 }
 #else
 static void host_task(void *param) {

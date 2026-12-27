@@ -543,7 +543,7 @@ TASKS = {
     "MEDIA": ("moy_media/moy_media.c", STATIC),
     "MIC": ("moy_audio/moy_mic.c", "a recording's, over with it"),
     "MIDI": ("moy_input/moy_midi.c", "a port's reader, over at its close"),
-    "NIMBLE": ("moy_input/moy_ble_task.c", STATIC),
+    "NIMBLE": ("moy_input/moy_ble_task.c", BOOT, "moy_ble_reserve"),    # a P4's; a radio's own chip's is NimBLE's
     "PAKE": ("moy_net/moy_webauth.c", "ends JOB_IDLE_MS after a sign-in"),
     "RADIO": ("moy_net/moy_link.c", "the ESP-NOW link's, over at its stop"),
     "SAVE": ("moy_store/moy_save.c", "ends SAVE_IDLE_MS after the last save"),

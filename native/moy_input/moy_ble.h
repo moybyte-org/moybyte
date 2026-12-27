@@ -36,6 +36,9 @@ moy_hid_t *moy_ble_hid(void);
 // it is turned off first. A Lua run that begins meanwhile leaves its room
 // (device/moycore_glue.py, `_ble_room`).
 bool moy_ble_start(void);
+// Where the radio is another chip's: the host's task, made at the boot and
+// parked (moy_ble_task.c, THE HOST TASK).
+void moy_ble_reserve(void);
 // Once a console frame, on the VM's task: the machine's frame (moy_hid_frame),
 // and a start that waits tried again each second.
 void moy_ble_frame(moy_hid_t *h);
