@@ -245,6 +245,7 @@ static uint16_t g_pic[PICS][W * H] __attribute__((aligned(16)));
 // from there on, what it had of numbers turned to them, and so are the next
 // WORDS_FOR.
 #if (defined __XTENSA__ && !defined GEN_PROOF) || defined GEN_CENTRED
+#define GEN_HELD                        // hold()
 enum { CENTRED = 1 };
 #else
 enum { CENTRED = 0 };
@@ -1044,9 +1045,10 @@ void update(float dt) {
 
 // Whether what draw() blits next stands until the next one is shown: a picture
 // of the ring does, drawn into again two pictures on, and the one scale() has
-// is drawn into at once.
+// is drawn into at once. Said on an S3 alone, whose console shows a held one
+// from where it lies; elsewhere the module runs on a console without the row.
 static void hold(int on) {
-#ifndef __wasm__
+#ifdef GEN_HELD
     moy_cart_blit_hold(on);
 #else
     (void)on;
