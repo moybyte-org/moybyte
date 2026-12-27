@@ -22,7 +22,7 @@ lead: Children make games with picture blocks on every console, the touch contro
   try on: T-Deck and CoreS3 with a card and a low brightness
 - **Updates that go back.** When an update doesn't start, the console puts the version before it back. It now keeps that good version safe even if the next update fails as well, and it opens on its desk instead of the recovery screen.
   try on: T-Deck (done with test images: two bad updates in a row, and a restart in the middle)
-- **Quicker and smoother.** Apps and games open a little sooner, and long games in Python keep their speed. On the Guition S3, Harpoon Pop, Brick Siege and Star Catcher now run as smoothly as on the T-Deck. A page that scrolls in an app draws only what is new. A tap shorter than a frame counts on the T-Deck and the CoreS3. Bluetooth waits for room when a big game has the memory, and starts by itself afterwards. A match between two consoles plays at the highest speed the slower one can hold, instead of stuttering. Imported PICO-8 games with more than eight tabs start again. A game you type in stands above the on-screen keyboard.
+- **Quicker and smoother.** Apps and games open a little sooner, and long games in Python keep their speed. On the Guition S3, Harpoon Pop, Brick Siege and Star Catcher now run as smoothly as on the T-Deck. A page that scrolls in an app draws only what is new. A tap shorter than a frame counts on every console, also while a long frame is being drawn. Bluetooth waits for room when a big game has the memory, and starts by itself afterwards. A match between two consoles plays at the highest speed the slower one can hold, instead of stuttering. Imported PICO-8 games with more than eight tabs start again. A game you type in stands above the on-screen keyboard.
   try on: Guition S3 (Harpoon Pop and Brick Siege), T-Deck (Bluetooth on, then a big game), a P4 (Letter Blitz), a match between a P4 and a CoreS3
 - **Big games get a P4 to themselves.** A game that asks for it starts alone, with the console out of its way and every other app closed, and the desk is back a few seconds after it ends. Pause, volume, brightness and touch controls work there too, and a game that crashes brings you back to the desk. Faster games in Settings switches it off.
   try on: a P4 with the newest Retro and a PlayStation game (the Retro in the store does not ask for it yet)
@@ -34,7 +34,6 @@ lead: Children make games with picture blocks on every console, the touch contro
 ## Known limits
 
 - Going back from a failed update is safest on a console installed again by cable with this version. On the others, losing power at the wrong moment while it goes back can still cost the version before.
-- Losing power at exactly the moment a cover, a game's picture or a synced file is replaced can still cost that file.
 - In Editor Junior, a thing that walks by itself on a wide level turns round at the edge of each screen, not at the end of the level.
 - Boards with the newer ESP32-P4 chip (v3) have no Moybyte to install yet. The website now says so before it writes anything.
 - A console's browser page needs the internet the first time a browser opens it, unless Works offline is on.
