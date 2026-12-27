@@ -281,17 +281,20 @@ def _owes(ws):
 
 @pytest.mark.parametrize("front", ["python", "lua", "compiled"])
 def test_a_pictures_place_alone_is_drawn_and_the_glass_holds_the_whole_page(front, tmp_path):
-    spots, looks, drew = [], set(), [0]
+    spots, looks, drew, at = [], set(), [0], set()
 
     def each(ws, drv, k):
         got, n = _spot(ws), ws.frame_state.frames_drawn
         if got:
             spots.append(got)
+            at.add((k + 1) // 6 - 1)
         if (got or n == drew[0]) and not _owes(ws):
             looks.add(_is_whole(ws, drv))
         drew[0] = ws.frame_state.frames_drawn
     _run(tmp_path, front, each)
     assert len(spots) >= 15 and len(looks) > 12, (len(spots), len(looks), spots)
+    if front != "compiled":     # a picture put under the popover, and under the dialog
+        assert {9, 10, 14, 15} <= at, at
     # a cloud that moved: the place it left and the one it came to, no more of the sky
     assert any(b[2] - b[0] < 40 and b[3] - b[1] < 40 for b in spots), spots
 

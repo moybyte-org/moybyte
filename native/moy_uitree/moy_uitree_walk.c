@@ -9250,8 +9250,8 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
         moy_ui_api_host_rest(c);
         return (e->nevs - e->evat) | 1 << 16;
     }
-    if (e->spotted && c->host.kept && moy_ui_api_calm(c) && uit_dialog(e) < 0
-        && popover_of(e) < 0 && shows_same_page(e, x, y, w, h, flags, fs, input)) {
+    if (e->spotted && c->host.kept && moy_ui_api_calm(c)
+        && shows_same_page(e, x, y, w, h, flags, fs, input)) {
         // its pictures alone moved: what lies round them stands
         const int32_t r[4] = {e->spot[0], e->spot[1], e->spot[2] - e->spot[0], e->spot[3] - e->spot[1]};
         moy_ui_api_host_spot(c, r);
