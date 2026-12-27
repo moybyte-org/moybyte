@@ -1934,9 +1934,10 @@ class Junior:
         if on:
             cv.rect(x, y, 8 * s, max(1, s // 2), K.EDGE)
 
-    def stop(self, cv, th, t, r, u, st=None, on=False):
+    def stop(self, cv, th, t, r, u, st=None, on=False, past=12, lead=0):
         """Stop `t`'s tile in `r`, lit where a picker is open on it (`on`):
-        one of strip `st`'s, or of the level's counters."""
+        one of strip `st`'s, or of the level's counters. `past` and `lead`:
+        its word's room (`_word`)."""
         k = t[0]
         if k in ("add", "cnew"):
             fill, edge, ink = self.plate(on)
@@ -1945,7 +1946,7 @@ class Junior:
                 cv.rrect(r[0] + 2 * u, r[1] + 2 * u, r[2] - 4 * u, r[3] - 4 * u, 10 * u, fill)
             self.mark(cv, "plus", r, ink if on else th["ink_dim"])
             if k == "cnew":
-                self._word(cv, th, r, "new", u)
+                self._word(cv, th, r, "new", u, past)
         elif k == "grey":
             self._grey(cv, th, t[1], r, u)
         elif k == "counter":
@@ -1956,14 +1957,14 @@ class Junior:
             cv.rrect(x, y, w, h, 12 * u, fill, edge, 2 * u)
             self._tile_sprite(cv, c.get("pic", 0), x + (w - 8 * s) // 2, y + 6 * u, s)
             self._dots(cv, c.get("start", 0), x, y + h - 3 * s, w, ink, u)
-            self._word(cv, th, r, t[1], u)
+            self._word(cv, th, r, t[1], u, past)
         elif k == "chow":
-            self._how(cv, th, R.counter_of(self.program(), t[1])["p"], r, u)
+            self._how(cv, th, R.counter_of(self.program(), t[1])["p"], r, u, past)
         elif t[2] < 0:
-            self._when(cv, th, st.when, r, u, n=R.when_number(st.stmt))
+            self._when(cv, th, st.when, r, u, n=R.when_number(st.stmt), lead=lead)
         else:
             b = st.acts[t[2]]
-            self._act(cv, th, R.action_of(self.program(), b), b, r, u)
+            self._act(cv, th, R.action_of(self.program(), b), b, r, u, past=past)
 
     def _counters(self, cv, th, x, y, w, u):
         """The level's counters row (§2.4): a tile a counter, its picture
@@ -1991,7 +1992,7 @@ class Junior:
             on = p is not None and p.get("var") == var
             for t, r in ((("counter", var), (tx, y, H, H)),
                          (("chow", var), (tx + H + 4 * u, y, HOW_W * u, H))):
-                self.stop(cv, th, t, r, u, on=on)
+                self.stop(cv, th, t, r, u, on=on, past=0)
                 self._shown(r, vx, vw, t, row)
             tx += step
         r = (tx, y, H, H)
@@ -2001,7 +2002,7 @@ class Junior:
         self._rows.append(row)
         return y + H + (26 if self.words else 10) * u
 
-    def _how(self, cv, th, c, r, u):
+    def _how(self, cv, th, c, r, u, past):
         """How counter `c` shows in the game, in `r`: its picture and its
         number, or the picture once for each (three of them)."""
         x, y, w, h = r
@@ -2021,7 +2022,7 @@ class Junior:
             self._tile_sprite(cv, pic, sx, cy, 2 * u)
             cv.print(n, sx + S + 6 * u, cy, th["ink"], k)
             word = "number"
-        self._word(cv, th, r, word, u)
+        self._word(cv, th, r, word, u, past)
 
     def _stops(self, prog, s, i):
         """The targets of strip `s` (the page's `i`th): its trigger, its
@@ -2053,7 +2054,7 @@ class Junior:
                  th["value"] if edited or flash else th["border"], (2 if edited or flash else 1) * u)
         self._strip_y[i] = y
         self._target(r, stops[0], row)
-        self.stop(cv, th, stops[0], r, u, s)
+        self.stop(cv, th, stops[0], r, u, s, lead=34)
         if s.kind == R.GREY:
             _ui.label(cv, (r[0] + T + 12 * u, y, w - T - 36 * u, STRIP_H * u),
                       "Junior has no tile for this yet", th["ink_dim"])
@@ -2061,8 +2062,8 @@ class Junior:
         tx = r[0] + T + 6 * u
         self.mark(cv, "then", (tx, ty, 26 * u, T), th["ink_dim"])
         tx += 32 * u
-        step = T + 8 * u
-        total = (len(stops) - 1) * step - 8 * u
+        step = T + (12 if self.words else 8) * u
+        total = (len(stops) - 1) * step - (step - T)
         k = stops.index(see) - 1 if see in stops else -1
         view = (tx, y, x + w - 12 * u - tx, STRIP_H * u)
         tx, vx, vw = self._slide(cv, th, (self._page(), i), view, total,
@@ -2075,7 +2076,7 @@ class Junior:
             r = (tx + j * step, ty, T, T)
             if not self._shown(r, vx, vw, t, row):
                 continue
-            self.stop(cv, th, t, r, u, s, edited and self.pick["kind"] == "add")
+            self.stop(cv, th, t, r, u, s, edited and self.pick["kind"] == "add", past=4)
             if flash and t[0] != "add":
                 cv.rrect(r[0] - 4 * u, r[1] - 4 * u, r[2] + 8 * u, r[3] + 8 * u, 14 * u, None,
                          th["value"], 2 * u)
@@ -2092,11 +2093,17 @@ class Junior:
         light where that is the ink its outlines have."""
         self.pics.roles(th, edge if edge != ink else th["surface"], fill, ink)
 
-    def _word(self, cv, th, r, word, u):
+    def _word(self, cv, th, r, word, u, past=12, lead=0):
+        """With Words on, `word` under tile `r`: in its middle and at most
+        `past` beyond it each side, 2 less than half way to a neighbour's.
+        With `lead` one wider than its tile starts at the tile's edge and
+        runs on at most `lead` past the other."""
         if self.words:
-            wr = (r[0] - 12 * u, r[1] + r[3] + u, r[2] + 24 * u, 15 * u)
+            wr = (r[0] - past * u, r[1] + r[3] + u, r[2] + 2 * past * u, 15 * u)
             if type(word) is tuple:
                 self.keys_word(cv, th, wr, word)
+            elif lead and _ui.text_width(word, max(1, int(getattr(cv, "font_scale", 1)))) > r[2]:
+                _ui.label(cv, (r[0], wr[1], r[2] + lead * u, wr[3]), word, th["ink"])
             else:
                 _ui.label(cv, wr, word, th["ink"], 1)
 
@@ -2111,7 +2118,7 @@ class Junior:
         else:
             _ui.hints(cv, th, r, items, True, answer=False)
 
-    def _when(self, cv, th, key, r, u, words=True, n=None):
+    def _when(self, cv, th, key, r, u, words=True, n=None, lead=0):
         """A trigger's tile: its picture (junior_pics.py), a button's in the
         face of the input in use, a bump's with this page's thing and the
         other where they meet; a counter's "reaches" its picture with an
@@ -2136,7 +2143,7 @@ class Junior:
                 _ui.label(cv, r, _DIR_WORD.get(arg, "?"), e, 1)
         if words:
             w = trigger_word(key)
-            self._word(cv, th, r, w + " " + str(n) if n is not None else w, u)
+            self._word(cv, th, r, w + " " + str(n) if n is not None else w, u, lead=lead)
 
     @staticmethod
     def _side(r, u):
@@ -2171,7 +2178,7 @@ class Junior:
         pg = self.page
         return pg if pg and pg != R.LEVEL else self.hero()
 
-    def _act(self, cv, th, a, b, r, u, words=True):
+    def _act(self, cv, th, a, b, r, u, words=True, past=12):
         """An action's tile: its picture in its kind's tint (the page's own
         thing as its figure), a number as its count of pips."""
         kind = R.action_info(a)[0]
@@ -2196,7 +2203,7 @@ class Junior:
             self._dots(cv, n, x, y + h - _FOOT[d // 24 // u] * u, w, ink, u)
         if words:
             self._word(cv, th, r, self._action_word(a, b) if b is not None else R.action_info(a)[2],
-                       u)
+                       u, past)
 
     def _dots(self, cv, n, x, y, w, ink, u):
         """`n` as dots in `ink`, five a row (0 an empty ring, a numeral past

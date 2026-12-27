@@ -721,14 +721,17 @@ class Kinds:
             f = f if on else bg
             cv.rrect(k[0], k[1], S, S, 12 * u, f, edge, 2 * u)
             self.look(cv, th, key, k, f)
-            j._word(cv, th, k, self.word(key), u)
+            if j.words:             # a picture's number alone: the lit tab names its drawer
+                n = i + 1 - sum(f in keys for f in FIXED)
+                j._word(cv, th, k, str(n) if n > 0 and not isinstance(key, str) else self.word(key),
+                        u, (gap // u - 4) // 2)
             j._target(k, (target, key), row)
             sx += S + gap
         k = (sx, sy, S, S)
         j._dashed(cv, k, th["border"], u)
         j.mark(cv, "plus", k, th["ink_dim"])
         if self.room():
-            j._word(cv, th, k, "new", u)
+            j._word(cv, th, k, "new", u, (gap // u - 4) // 2)
             j._target(k, ("new", page.drawer), row)
         else:                           # every picture is taken
             cv.fillp(HALF)
@@ -744,7 +747,8 @@ class Kinds:
         return tabs, row, (strip[0], sy, strip[2] - pad, S)
 
     def word(self, key):
-        """Stamp `key`'s word: its kind's tag, a picture's kind, the sky."""
+        """Stamp `key`'s word: its kind's tag, the sky, a picture's drawer and
+        its number in it."""
         if isinstance(key, str):
             return key
         if key == SKY:
@@ -753,7 +757,9 @@ class Kinds:
             return "picture"
         if key == ERASE:
             return "erase"
-        return WORD[self.kind_of(key)]
+        kind = self.kind_of(key)
+        keys = [k for k in self.drawer(kind) if k not in FIXED]
+        return WORD[kind] + (" %d" % (keys.index(key) + 1) if key in keys else "")
 
     # -- "show me" -------------------------------------------------------------------
 

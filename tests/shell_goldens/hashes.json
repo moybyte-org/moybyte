@@ -542,7 +542,7 @@
     "junior_picker": "fe35d6294af163437c555817774d2a1627aaa9781c434ea7d4cde30ac9355c5a",
     "junior_rules": "fc5aa86c2272ced8efb2bf0506e788d18075725e3ae73bfef084e929399e213d",
     "junior_sounds": "770a536350715bfa90f3d280a9e6253c4b231eede8a221b2e0c1bc92413ae045",
-    "junior_words": "12b4036adcd0b18fdd65b9d61161210bab68dc8900de142591f86293cba504ac"
+    "junior_words": "61bbff45e005bc463b579fa20626a77f5de7bb10dffd20f506403648f8015e16"
   },
   "p4_1024x600_cs2_fs1_junior_over": {
     "junior_o_carried": "26c1032161a099625e7aa495e9abc238f1faad985218e18368afb7f6b191c63d",
@@ -553,11 +553,11 @@
     "junior_o_picker": "a85b8a551de6fc287586d4db936b53f0870ebbba9da9746adef0ed842d654e60",
     "junior_o_picker_end": "50e53b70803d43605cee12b491b363ac65548a557294b7a764115d65984cc67e",
     "junior_o_rule": "bf3bc66608ed62bd548bdf025227eb27bf2a598385162cccac7ef86378836922",
-    "junior_o_strip_words": "ff2d6f30d71b76666580038cd10b075adf270eeb2dd1e47eba42f00e51658642",
+    "junior_o_strip_words": "4eeddba8d5fd69742f98be07f779d295f9ab2e8a10d12f216876f76eb91dd1c3",
     "junior_o_strips": "aa74232f1b73cbb416ddbb488bbb34f16ece7f31620d9315fcf66328fded9962",
     "junior_o_strips_end": "b4fb59850adc6c4b78c67c486dc60877992f961c6622f7927de158dccc40190e",
     "junior_o_strips_keys": "17edcdcc1a45b09b47c6da89288d117e2c12c680d4c0ac1b4e5c91001d61c04b",
-    "junior_o_tabs": "95229cb3b6e4a277422089e22af32cee764523062253e52610c7876d99098f99",
+    "junior_o_tabs": "2def2eff4f973fff350086c35418111befb67342359430488869ce744e431394",
     "junior_o_word": "2d41d2dd56f7fd08e26601605849fa45df787f1b07e08c450181699ad599b520"
   },
   "p4_1024x600_cs2_fs1_junior_window": {

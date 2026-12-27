@@ -1671,7 +1671,8 @@ def test_keys_stamp_on_the_page_at_their_cell(jmap):
 @pytest.mark.parametrize("least", (False, True))
 def test_no_word_stands_under_what_is_drawn_after_it(junior, monkeypatch, least):
     """With Words on, every pixel a word drew is still there at the frame's
-    end, on every page, full screen and in the window's least size."""
+    end and clear of the words beside it, on every page, full screen and in
+    the window's least size."""
     from runtime.junior import Junior
     ws, drv = junior
     if least:
@@ -1682,7 +1683,7 @@ def test_no_word_stands_under_what_is_drawn_after_it(junior, monkeypatch, least)
         _frames(ws, drv)
     j = _j(ws)
     j.words = True
-    word, draw, drawn, gone = Junior._word, Junior.draw, [], []
+    word, draw, drawn, gone, met = Junior._word, Junior.draw, [], [], []
 
     def pixels(cv, r):
         x, y, w, h = r
@@ -1691,10 +1692,10 @@ def test_no_word_stands_under_what_is_drawn_after_it(junior, monkeypatch, least)
                 for py in range(max(0, y), min(cv.h, y + h))
                 for px in range(max(0, x), min(cv.w, x + w))}
 
-    def worded(self, cv, th, r, text, u):
-        under = (r[0] - 12, r[1] + r[3] + 1, r[2] + 24, 15)
+    def worded(self, cv, th, r, text, u, *past, **lead):
+        under = (r[0] - 12, r[1] + r[3] + 1, r[2] + 46, 15)
         was = pixels(cv, under)
-        word(self, cv, th, r, text, u)
+        word(self, cv, th, r, text, u, *past, **lead)
         now = pixels(cv, under)
         drawn.append((text, under, {k: v for k, v in now.items() if v != was[k]}))
 
@@ -1705,6 +1706,8 @@ def test_no_word_stands_under_what_is_drawn_after_it(junior, monkeypatch, least)
             now = pixels(cv, under)
             if any(now[k] != v for k, v in ink.items()):
                 gone.append((self.tab, self.page, text))
+        spans = sorted((under[1], min(ink)[0], max(ink)[0], text) for text, under, ink in drawn if ink)
+        met.extend((self.tab, a[3], b[3]) for a, b in zip(spans, spans[1:]) if a[0] == b[0] and b[1] - a[2] < 4)
     monkeypatch.setattr(Junior, "_word", worded)
     monkeypatch.setattr(Junior, "draw", framed)
     seen = 0
@@ -1718,7 +1721,7 @@ def test_no_word_stands_under_what_is_drawn_after_it(junior, monkeypatch, least)
         ws.mark_dirty()
         _frames(ws, drv, 2)
         seen += len([1 for _t, _r, ink in drawn if ink])
-    assert seen > 30 and not gone
+    assert seen > 30 and not gone and not met
 
 
 def test_words_go_under_the_stamps_and_moy_hints_the_stamp(jmap):
