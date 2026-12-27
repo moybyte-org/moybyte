@@ -57,6 +57,10 @@ class NetRefused(RuntimeError):
     """The rules, or the console, say no: in words a person can act on."""
 
 
+class Silent(NetRefused):
+    """Let in, and no greeting came."""
+
+
 def folder():
     base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
     return os.environ.get("MOYBYTE_NET_DIR") or os.path.join(base, "moybyte")
@@ -248,7 +252,7 @@ class Line:
                 if m:
                     return int(m.group(1)), m.group(2), m.group(3)
                 head = b""
-        raise NetRefused("%s let this PC in and said nothing for %d s" % (self.board, HELLO_S))
+        raise Silent("%s let this PC in and said nothing for %d s" % (self.board, HELLO_S))
 
     def _pull(self, wait):
         try:
@@ -302,7 +306,10 @@ def shell(board, line, stdout=None):
     """One line in the console's shell: its exit status, its output on this
     process's own streams (`stdout`: where else). The `dev` session before it
     checks the rules; one that `sh` opens says no word of its own."""
-    Line(board).close()
+    try:
+        Line(board).close()
+    except Silent:
+        Line(board).close()             # a link that stalled: nothing ran yet, so once more
     p = subprocess.Popen(argv(board, line), stdin=subprocess.DEVNULL, stdout=stdout,
                          stderr=subprocess.PIPE)
     try:

@@ -126,8 +126,8 @@ def send(open_board, files, say, sleep=time.sleep):
                             raise UpdateError("the console did not take the copy's helpers: %s" % b.last_error)
                         b.pyexec("import os\ntry:\n    _gated(lambda: os.mkdir('/sd/update'))\n"
                                  "except OSError:\n    pass")
-                    if lost and b.pyval("ws._g['_sha'](%r, %d)" % (dst, len(raw)), timeout=90) == want:
-                        break               # it had its name before the connection ended
+                    if b.pyval("ws._g['_sha'](%r, %d)" % (dst, len(raw)), timeout=90) == want:
+                        break               # there already, from an earlier try or connection
                     if pc._upload_net(b, raw, dst, pc.NetLink(), name, False, sent) != want:
                         raise UpdateError("%s did not arrive whole" % name)
                     if not b.pyexec("import os\ndef _go():\n    try:\n        os.remove(%r)\n    except OSError:\n"
