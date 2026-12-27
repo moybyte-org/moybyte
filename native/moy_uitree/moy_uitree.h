@@ -498,16 +498,17 @@ int uit_run_backed(void);
 void uit_run_keys_taken(void);
 // What the page shows moved since its last frame drew: the run owes a frame.
 void uit_run_moved(void);
-// Whether the frame drawn last is what a frame now would draw, so a host
-// may leave its pixels and skip uit_frame: the same build, no state's
-// version and no draft moved, the same focus, no event, trace line or
-// wanted focus waiting, the same flags, content rect, font scale and input,
-// and the toolkit's context at rest -- no input this frame (a key, a
-// repeat, a press, the wheel, an activation), no begin that moved focus or
-// a scroll, no page moving on its own and no frame owed. Called after the
-// host began the frame (its begin has taken the input). 0 before a first
-// frame and after an open, a build or a close.
+// Whether the frame drawn last is what a frame now would draw, so a host may leave its pixels and
+// skip uit_frame (moy_ui_api_host_rest): the same build, no state's version, no draft and no
+// picture moved, none still to come, the same focus, no event, trace line or wanted focus waiting, the same flags,
+// content rect, font scale and input, and nothing the toolkit's context took shows on its page
+// (moy_ui_api_calm). Called after the host began the frame (its begin has taken the input). 0
+// before a first frame, after an open, a build or a close, and after the frame that showed a
+// change: a page lays out by what its frame before measured.
 int uit_still(uit_t *e, const moy_ui_ctx_t *c, int x, int y, int w, int h, int flags, int fs, int input);
+// Whether the page has a frame to draw though no input comes: what it shows moved since its last
+// frame, or that frame owes the next.
+int uit_due(uit_t *e);
 // A canvas's draw: the walk calls it inside the frame, in the page's order,
 // with the canvas's node, the model and row it stands in (a canvas in a
 // rows' body: the row it draws; -1 and -1 elsewhere) and the rect it draws

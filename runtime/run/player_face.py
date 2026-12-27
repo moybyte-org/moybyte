@@ -30,7 +30,7 @@ from ui_draw import (ui_owes as _ui_owes, ui_moving as _ui_moving, UI_IN_LEN as 
 # The words of `ui_face` (native/moy_ui/moy_ui_run.h's MOYCORE_UI_FACE_*).
 _FACE_WINDOW, _FACE_DESK, _FACE_LOOK, _FACE_TAP, _FACE_FS_SHIFT = 1, 2, 4, 8, 8
 
-_run_due = _ui_draw._C.api_run_due      # whether the Lua run's page has a frame to draw
+_run_due = _ui_draw._C.api_run_due      # whether the run's page has a frame to draw
 _UITREE_EXT = "moybyte.uitree"
 
 _UI_MASKS = [0, 0]                      # reused: the frame's button masks
@@ -58,9 +58,9 @@ class AppFace:
         self.pl = pl
         self.on_change = False       # an app on the verbs: drawn on change (animates())
         self._masks = None            # ws.input.button_masks, bound for an app's run
-        self.rests = False          # a Lua app on the UI tree, whose page says what it owes (`rest`)
+        self.rests = False          # an app whose page says itself what it owes (`rest`): a Lua or compiled one
         self._title = ""            # ...and the page its last frame named
-        self._kept = False          # ...whose canvas kept the page for the frame drawn last (`keeps`)
+        self._kept = False            # whether its canvas kept the page for the frame begun last
         self._owe = 0                 # drawn frames it still owes after the last change
         # An app on the verbs draws through its app host (`begin`):
         # whether its pass is drawing now, whether a clear broke its floor,
@@ -118,8 +118,9 @@ class AppFace:
         self.on_change = (pl._app_id is not None and not pl.script
                           and cart.get("animates") is not True
                           and "audio" not in (cart.get("permissions") or ()))
-        self.rests = (self.on_change and cart.get("runtime") == "lua"
-                      and _UITREE_EXT in (cart.get("extensions") or ()))
+        rt = cart.get("runtime")
+        self.rests = self.on_change and (rt == "wasm" or (rt == "lua"
+                                         and _UITREE_EXT in (cart.get("extensions") or ())))
         self._owe = 2
         self._drew = False
         self._bg_on = False
@@ -302,11 +303,13 @@ class AppFace:
                 host.whole()            # nothing vouches for the page's pixels
             else:
                 ed.aim(host)            # a caret's step lands as this frame's shift
+        kept = not self._over[2]
         self._over[2] = 0
         _ui_draw.say_lost(ctx)
         # On a desk the run's canvas is its window's own, which only the run
         # draws (`holds`): it holds the page as the run's last frame left it.
         own = self.holds(cv)
+        self._kept = own and kept and not self._bg_on
         if own:
             _ui_draw.window_frame(2)
         away = fed is not None or (tree is not None and tree.typing())
@@ -328,6 +331,11 @@ class AppFace:
                 self._owe = 2
             elif self._owe:
                 self._owe -= 1
+
+    def may_stand(self):
+        """Whether the run's canvas holds the page of the frame begun as the one before drew it, so
+        its tree's page may stand (`uit_still`, `AppHost.rest`)."""
+        return self._kept and self._uh.holds
 
     def _note(self):
         """The one editor handle the run's pass drew last, else None."""
@@ -399,9 +407,9 @@ class AppFace:
         saw[4] = self.pl.ws.look.look_gen
 
     def keeps(self):
-        """Before a frame of a Lua app on the UI tree (`rests`): where its canvas holds the page as
-        its last frame left it (`holds`, nothing drawn over it since), a scroll's frame may move
-        those pixels (moy_ui_run_keeps)."""
+        """Before a frame of an app whose page says what it owes (`rests`): where its canvas holds the
+        page as its last frame left it (`holds`, nothing drawn over it since), a scroll's frame may
+        move those pixels and one that shows nothing new stands (moy_ui_run_keeps)."""
         if not self.rests:
             return
         cv = self.pl.run.canvas
@@ -412,13 +420,14 @@ class AppFace:
             _ui_draw._C.api_run_keeps(_ui_draw._PF, -1 if cost is None else cost)
 
     def at_rest(self):
-        """`still`, for a Lua app on the UI tree (`rests`): its tick runs, its page is not drawn."""
+        """`still`, for an app whose page says what it owes (`rests`): its tick runs, its page is not
+        drawn."""
         return self.rests and self.still()
 
     def rest(self, drew):
-        """After a tick of a Lua app on the UI tree (`rests`): what it owes. One that drew as a
-        Python app's frame does (`begin`); one that drew nothing asks for a frame where what it
-        ran moved the page."""
+        """After a tick of an app whose page says what it owes (`rests`): what that is. One that drew
+        as a Python app's frame does (`begin`); one that drew nothing asks for a frame where what it
+        ran moved the page. A compiled app that draws no page of the tree owes every frame."""
         if not self.rests:
             return
         pl = self.pl
@@ -633,8 +642,10 @@ class AppFace:
 
     def _keys_active(self, inp):
         # the key event, not its byte: Ctrl+Right, Ctrl+Backspace and F6 type none
-        if getattr(inp, "key_event", 0) or inp.any_pressed():
-            return True             # a press of any button: a pad's X, Y and shoulders are the verbs' too
+        if getattr(inp, "key_event", 0) or getattr(inp, "rep_word", 0) or inp.any_pressed():
+            # a press of any button (a pad's X, Y and shoulders are the verbs' too), or steps that
+            # press nothing: the trackball's, which move a caret
+            return True
         bm = self._masks
         if bm is not None:
             m = bm(_NET_BUTTONS, None, _UI_MASKS)

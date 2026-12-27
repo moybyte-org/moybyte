@@ -514,7 +514,7 @@ struct uit {
     // the frame drawn last, for uit_still: the versions it read and its focus
     uint32_t still_ver;
     uit_id_t still_focus;
-    uint8_t still_ok, still_had;
+    uint8_t still_ok, still_had, still_marks;   // (still_marks: whether focus drew its mark, moy_ui_marks_shown)
 };
 
 // The engine values a page's gens count: @focus, @input or @touch.

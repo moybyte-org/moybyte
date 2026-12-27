@@ -153,13 +153,19 @@ int moy_ui_run_owes(void);
 void moy_ui_run_keeps(const int32_t *pf, int cost);
 // What the run's last frame changed of its canvas (moy_ui_api_change_box).
 int moy_ui_run_changed(int32_t out[8]);
+// Whether the canvas of the frame begun last holds the page as the frame
+// before drew it, under the theme it has now: a frame that shows nothing new
+// may stand (moy_ui_api_host_rest).
+int moy_ui_run_holds(void);
 // What the run's page shows moved since its last frame drew (a state written on
 // a tick that draws nothing): the frame begun next shows it.
 void moy_ui_run_moved(void);
 // Whether an app on the UI tree has a frame to draw now: the one drawn last
-// owes the next, its page moved since (moy_ui_run_moved) or moves on its own,
-// or it has drawn none.
+// owes the next, its page moved since (moy_ui_run_moved, or what `fn` says of
+// the page `e` its last frame drew: uit_due) or moves on its own, or it has
+// drawn none.
 int moy_ui_run_due(void);
+void moy_ui_run_duer(int (*fn)(void *e), void *e);
 // The inks the open run's look takes in place of its theme's, palette indices
 // (-1: the theme's): its text, its dim text and the focused part's.
 void moy_ui_run_inks(const int16_t ink[3]);

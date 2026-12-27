@@ -1084,7 +1084,7 @@ static void in_rows(moy_ui_ctx_t *c, int y0, int y1, int base, int rh);
 // frame, `mua_over` it drew something over its page, `flags` begin's.
 static void dialog_plan(moy_ui_ctx_t *c, int owed, int same);
 
-static void shift_plan(moy_ui_ctx_t *c, int owed, int over, int flags) {
+static void shift_plan(moy_ui_ctx_t *c, int owed, int over) {
     c->sh.plan = MOY_UI_SHIFT_NONE;
     c->sh.id = 0;
     c->sh.rows = c->sh.pics = 0;
@@ -1096,11 +1096,8 @@ static void shift_plan(moy_ui_ctx_t *c, int owed, int over, int flags) {
     c->sh.over.w = 0;
     int p = c->in[MOY_UI_IN_PTR];
     int live = p & MOY_UI_P_LIVE, held = live && (p & MOY_UI_P_HELD);
-    int same = c->was_flags == (uint16_t)(flags & ~MOY_UI_KEY_EDGE) && c->was_fs == c->fs
-               && c->was_hint == (uint8_t)moy_ui_hint_word()
-               && mua_same_box(c->was_surface, c->surface);
     if (c->modal) {
-        dialog_plan(c, owed, same);
+        dialog_plan(c, owed, c->alike);
         return;
     }
 
@@ -1111,7 +1108,7 @@ static void shift_plan(moy_ui_ctx_t *c, int owed, int over, int flags) {
     // Enter in a field activates it, and its row is the floor's (typed_box).
     int bare = c->hover_off;
     int act = c->act && !(c->typed_box.w > 0 && c->act == c->focus);
-    if (!same || owed || over || c->modal || c->pop.prev.w > 0 || c->pop.gone || act
+    if (!c->alike || owed || over || c->modal || c->pop.prev.w > 0 || c->pop.gone || act
         || c->step_x || c->tab_step || ((p & MOY_UI_P_EDGE) && !bare) || (live && !held && !bare)
         || (held && c->gesture != 2 && !bare) || (p & MOY_UI_P_MIDDLE)) {
         return;
@@ -1181,8 +1178,8 @@ static void shift_plan(moy_ui_ctx_t *c, int owed, int over, int flags) {
         return;
     }
     uint32_t mover = in != NULL ? in->id : r->id;
-    if (held && c->gesture == 2 && c->drag_page != mover) {
-        return;                         // a drag of another page
+    if (held && c->gesture == 2 && c->drag_page != mover && moved) {
+        return;                         // a drag of another page (one that moves none changes nothing)
     }
     int table = (r->kd & MOY_UI_KD_TABLE) != 0;
     if (c->step_y && !((table || in != NULL) && c->focus == mover)) {
@@ -1479,7 +1476,9 @@ static void pass_clear(moy_ui_ctx_t *c) {
     c->tip_at.w = 0;
     c->tip_shown = 0;
     c->grey_at.w = 0;
+    c->way_was = c->way_on;
     c->way_on = 0;
+    memcpy(c->title_was, c->page_title, sizeof(c->title_was));
     c->page_title[0] = 0;
     c->kf.k = 0;                        // (a host's begin says what its canvas keeps)
     c->kf.n = c->kf.i = c->kf.copy = c->kf.took = c->kf.ci = 0;
@@ -2253,7 +2252,13 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
         moved = 1;
     }
     c->moved = (uint8_t)moved;
-    shift_plan(c, owed_last, over_last, flags);
+    c->settled = (uint8_t)settled;
+    c->owed = (uint8_t)(owed_last != 0);
+    c->idle_was = c->idle;
+    c->idle = c->gesture == 2 || (c->gesture == 1 && !c->press) ? c->gesture : 0;
+    c->alike = c->was_flags == (uint16_t)(flags & ~MOY_UI_KEY_EDGE) && c->was_fs == c->fs
+               && c->was_hint == (uint8_t)moy_ui_hint_word() && mua_same_box(c->was_surface, c->surface);
+    shift_plan(c, owed_last, over_last);
     c->was_flags = (uint16_t)(flags & ~MOY_UI_KEY_EDGE);
     c->was_fs = c->fs;
     c->was_hint = (uint8_t)moy_ui_hint_word();
@@ -3830,6 +3835,13 @@ void mua_page_close(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     moy_ui_keep_t *k = mua_page_keep(c);
     if (k == NULL || c->page_stop == NO_PAGE || c->cur[c->page_stop].id != k->id) {
         return;
+    }
+    if (k->rest && !(k->sc.flags & (MOY_UI_SCROLL_DRAG | MOY_UI_SCROLL_FLING | MOY_UI_SCROLL_GLIDE))) {
+        // `follow`: rows measured as they came into view moved its foot, where the next frame stands
+        int32_t most = k->rows - (c->page.h - k->foot) + k->over;
+        if (most > 0 && most != k->scroll) {
+            c->owe = 1;
+        }
     }
     int s0 = c->page_stop + 1, sn = c->n_cur - s0;
     int bad = 0, at = 0, owed = 0;

@@ -423,7 +423,7 @@ int moy_ui_api_host_begin(moy_ui_ctx_t *c, int32_t *in, moy_ui_box_t surface, in
         moy_ui_api_lag_note(c, h->hist, MOY_UI_HOST_HIST, MOY_UI_HOST_BANDS, h->began1 - 1,
                             h->shifting && (drawn || clean) ? (h->dy ? 2 : 1) : 0);
     }
-    if (h->stand && c->n_cur == 0) {
+    if (h->stand == 1 && c->n_cur == 0) {
         host_stood(c);
     }
     h->stand = 0;
@@ -487,6 +487,19 @@ void moy_ui_api_host_stand(moy_ui_ctx_t *c) {
     c->host.stand = 1;
 }
 
+int moy_ui_api_calm(const moy_ui_ctx_t *c) {
+    const int32_t *in = c->in;
+    if (in[MOY_UI_IN_BTNP] || in[MOY_UI_IN_KEY] || in[MOY_UI_IN_REP] || in[MOY_UI_IN_KEYREP]
+        || in[MOY_UI_IN_WHEEL_X] || in[MOY_UI_IN_WHEEL_Y] || (in[MOY_UI_IN_PTR] & MOY_UI_P_EDGE)
+        || c->act || c->press || c->owed || !c->alike) {
+        return 0;
+    }
+    if (!c->settled && !(c->idle && c->idle == c->idle_was)) {
+        return 0;
+    }
+    return !c->moved && !moy_ui_api_moving(c) && !moy_ui_api_owes(c);
+}
+
 // The frame begun last let its page stand and no pass of it drew the page:
 // what the frame before left stands in its place.
 static void host_stood(moy_ui_ctx_t *c) {
@@ -501,6 +514,13 @@ static void host_stood(moy_ui_ctx_t *c) {
             c->keep[i].seen = 1;
         }
     }
+}
+
+void moy_ui_api_host_rest(moy_ui_ctx_t *c) {
+    c->host.stand = 2;
+    host_stood(c);
+    memcpy(c->page_title, c->title_was, sizeof(c->page_title));
+    c->way_on = c->way_was;
 }
 
 int moy_ui_api_floor_box(const moy_ui_ctx_t *c, int32_t out[4]) {
@@ -557,6 +577,11 @@ static const moy_ui_keep_t *holder_now(const moy_ui_ctx_t *c) {
 }
 
 int moy_ui_api_change_box(const moy_ui_ctx_t *c, int32_t out[8]) {
+    if (c->host.stand == 2) {
+        memset(out, 0, 6 * sizeof *out);        // nothing, anywhere on its canvas
+        out[6] = out[7] = INT16_MAX;
+        return 1;
+    }
     if (!c->fl.on || c->fl.stage == 0 || c->sh.plan == MOY_UI_SHIFT_NONE) {
         return 0;
     }

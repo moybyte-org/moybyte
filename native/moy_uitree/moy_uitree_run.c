@@ -40,6 +40,11 @@ static int run_keys(void *e, const int32_t *in, int32_t press)
     return uit_doc_keys((uit_t *)e, typed, in[MOY_UI_IN_MODS], in[MOY_UI_IN_BTNP] & 15, press, UIT_DK_EVENT) >= 0;
 }
 
+static int run_due(void *e)
+{
+    return uit_due((uit_t *)e);
+}
+
 void uit_run_forget(uit_t *e)
 {
     moy_ui_run_forget(e);
@@ -88,16 +93,18 @@ static int frame_on_run(void *ud, moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_u
     }
     moy_ui_run_hinter(run_hints, a->e);         // its band, for the console's system menu
     moy_ui_run_keyer(run_keys, a->e);           // its text editor's keys, at the next tick's begin
+    moy_ui_run_duer(run_due, a->e);
+    if (moy_ui_run_holds() && uit_still(a->e, c, surf.x, surf.y, surf.w, surf.h, flags, fs, input)) {
+        moy_ui_api_host_rest(c);
+        return 0;
+    }
     return uit_frame(a->e, c, s, surf.x, surf.y, surf.w, surf.h, flags, fs, input);
 }
 
 int uit_run_frame(uit_t *e, void *target, int flags)
 {
     run_frame_t a = {e, flags, -1};
-    int r = moy_ui_run_with(target, frame_on_run, &a);
-    if (r > 0 && (r & 1 << 16))
-        moy_ui_run_moved();         // its band named another node's keys
-    return r;
+    return moy_ui_run_with(target, frame_on_run, &a);
 }
 
 static struct uit_page *page_of(uit_t *e)

@@ -727,7 +727,10 @@ classes (`@desk`, `@wide`, ...) and `ui.app(size=, min=)` say how it fits.
 **Drawn on change.** An app paints a frame only when something changed: its
 input, a message, a timer, a state a handler wrote. One that moves on its
 own says `"animates": true` beside its `type` and is drawn every frame; an
-app that lists `audio` is too, since its sound is pulled in the frame.
+app that lists `audio` is too, since its sound is pulled in the frame. What
+a canvas shows lives in the app's states, then: a write to one is what draws
+it again. The engine has one rule for it in every language (`uit_still`,
+native/moy_uitree/moy_uitree.h).
 
 **Five names with no permission**, because they are how an app draws: `ui`,
 `screen()` (the canvas), `theme()` (the live colour tokens),

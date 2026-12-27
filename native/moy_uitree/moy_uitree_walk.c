@@ -8553,22 +8553,24 @@ static uint32_t still_sum(const uit_t *e)
 int uit_still(uit_t *e, const moy_ui_ctx_t *c, int x, int y, int w, int h, int flags, int fs, int input)
 {
     uit_docs_sync(e);
-    if (!e->still_ok || !e->nnodes || e->fresh || e->want || e->evat < e->nevs || e->trace_at < e->trace.n)
+    if (!e->still_ok || !e->nnodes || e->fresh || e->want || e->evat < e->nevs || e->trace_at < e->trace.n
+        || uit_pics_owed(e))
         return 0;
     if ((flags & (UIT_F_UP | UIT_F_DOWN)) || flags != e->flags || fs != e->fs || input != e->input
         || x != e->cx || y != e->cy || w != e->cw || h != e->ch)
         return 0;
-    if (still_sum(e) != e->still_ver || e->has_focused != e->still_had
+    if (still_sum(e) != e->still_ver || e->still_marks != (moy_ui_marks_shown() != 0) || e->has_focused != e->still_had
         || (e->has_focused && (e->focused.node != e->still_focus.node || e->focused.row != e->still_focus.row
                                || e->focused.gen != e->still_focus.gen
                                || strcmp(e->focused.id, e->still_focus.id))))
         return 0;
-    const int32_t *in = c->in;
-    if (in[MOY_UI_IN_BTNP] || in[MOY_UI_IN_KEY] || in[MOY_UI_IN_REP] || in[MOY_UI_IN_KEYREP]
-        || in[MOY_UI_IN_WHEEL_X] || in[MOY_UI_IN_WHEEL_Y] || (in[MOY_UI_IN_PTR] & (MOY_UI_P_HELD | MOY_UI_P_EDGE))
-        || c->act || c->press)
-        return 0;
-    return !moy_ui_api_moved(c) && !moy_ui_api_moving(c) && !moy_ui_api_owes(c);
+    return moy_ui_api_calm(c);
+}
+
+int uit_due(uit_t *e)
+{
+    return !e->still_ok || e->fresh || e->want || e->evat < e->nevs || still_sum(e) != e->still_ver
+           || uit_pics_owed(e);
 }
 
 // Whether node `k` is shown and a split or a grid, or a switch whose shown case holds one: the
@@ -8926,10 +8928,13 @@ ids:;
         uit_buf_free(&hb2);
     }
     uit_buf_free(&hb);
-    e->still_ver = still_sum(e);
+    // (a page lays out by what its frame before measured: one that shows a change is drawn once more)
+    uint32_t sum = still_sum(e);
+    e->still_ok = !owe && sum == e->still_ver && !c->owed;
+    e->still_ver = sum;
+    e->still_marks = moy_ui_marks_shown() != 0;
     e->still_focus = e->focused;
     e->still_had = (uint8_t)e->has_focused;
-    e->still_ok = !owe;
     if (e->fits_on)
         moy_ui_fit_tap(NULL, NULL);
     if (flags & UIT_F_BACK)             // the way back the host's back takes (uit_run_backed)

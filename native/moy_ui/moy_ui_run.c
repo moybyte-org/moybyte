@@ -178,7 +178,12 @@ static int s_taken;                        // moy_ui_run_keys_taken's, likewise
 static int32_t s_pad;                      // moy_ui_run_pad's, likewise
 static int32_t s_pf[MOY_UI_PF_LEN];        // moy_ui_run_keeps': the console's frame words,
 static int s_keeps, s_cost;                // ...whether the canvas keeps the page, what a move costs it
-static const void *s_kept_pix;             // the canvas the frame begun last drew on
+static const void *s_kept_pix;             // the canvas the frame begun last drew on,
+static uint32_t s_kept_gen;                // ...and the theme's gen it drew under
+static int s_holds;                        // moy_ui_run_holds' answer
+static int (*s_due_fn)(void *);            // moy_ui_run_duer's
+static void *s_due_e;
+static uint32_t s_due_serial;
 static int s_moved;                        // moy_ui_run_moved's: the next frame takes it
 static int s_acts;                         // the frame begun last took input that acts after its pass
 static int s_own;                          // moy_ui_run_own's, likewise: 1 its pass is owed
@@ -223,9 +228,11 @@ static int run_begin(const moy_canvas *c, int32_t *in, moy_ui_box_t surf, int fl
     memset(hp, 0, MOY_UI_HP_MOVES * sizeof *hp);
     hp[MOY_UI_HP_RETAINED] = 1;
     hp[MOY_UI_HP_COST] = s_cost;
-    hp[MOY_UI_HP_SAME] = 2 | (c != NULL && c->pix == s_kept_pix);
+    hp[MOY_UI_HP_SAME] = (c != NULL && c->pix == s_kept_pix) | (s_kept_gen == s_gen) << 1;
     s_kept_pix = c != NULL ? c->pix : NULL;
+    s_kept_gen = s_gen;
     s_pf[MOY_UI_PF_WIN] = keeps && (hp[MOY_UI_HP_SAME] & 1) ? 2 : 1;
+    s_holds = keeps && hp[MOY_UI_HP_SAME] == 3;
     s_pf[MOY_UI_PF_DT] = in[MOY_UI_IN_DT];
     s_keeps = 0;
     int fs = face_fs(run_face());
@@ -432,7 +439,18 @@ void moy_ui_run_moved(void) {
 
 int moy_ui_run_due(void) {
     moy_ui_ctx_t *c = run_ctx_now();
-    return c == NULL || s_moved || s_acts || moy_ui_api_owes(c) || moy_ui_api_moving(c);
+    return c == NULL || s_moved || s_acts || moy_ui_api_owes(c) || moy_ui_api_moving(c)
+           || s_due_fn == NULL || s_due_serial != s_serial || s_due_fn(s_due_e);
+}
+
+void moy_ui_run_duer(int (*fn)(void *e), void *e) {
+    s_due_fn = fn;
+    s_due_e = e;
+    s_due_serial = s_serial;
+}
+
+int moy_ui_run_holds(void) {
+    return s_holds;
 }
 
 const char *moy_ui_run_page_title(void) {
@@ -453,6 +471,10 @@ void moy_ui_run_keyer(int (*fn)(void *e, const int32_t *in, int32_t press), void
 }
 
 void moy_ui_run_forget(void *e) {
+    if (s_due_e == e) {
+        s_due_fn = NULL;
+        s_due_e = NULL;
+    }
     if (s_key_e == e) {
         s_key_fn = NULL;
         s_key_e = NULL;

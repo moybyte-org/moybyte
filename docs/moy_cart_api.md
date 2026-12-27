@@ -94,7 +94,8 @@ The calls are in the reference: [The shape of a cart](api_reference.md#the-shape
 
 An app cart (`"type": "app"`) is the exception: it is drawn on change, its
 `_update` and `_draw` running while input or its page moves and not while it
-sits still (`docs/history/ui_api_2026-10.md`, "Drawn on change"), unless its
+sits still (`docs/history/ui_api_2026-10.md`, "Drawn on change"; a Lua or
+compiled app on the UI tree keeps its `_update` on every tick), unless its
 manifest says `"animates": true` (`docs/app_api_v1.md` §3).
 
 A game that requires the event world (below) has its handlers beside these:
