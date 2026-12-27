@@ -949,6 +949,15 @@ void draw(void) {
         moy_rg_save_draw();
         return;
     }
+#if defined GEN_AHEAD && !defined __wasm__
+    // The picture on the glass stays: shown again it would take the copy and
+    // the flush of a new one.
+    static uint32_t on_glass;
+    if (g_ahead && on_glass == g_newest && !moy_rg_save_said()) {
+        return;
+    }
+    on_glass = g_newest;
+#endif
     if (rows_above(g_ow, g_oh) > 0) {
         moy_blit565(g_own - rows_above(g_ow, g_oh) * W);
         moy_rg_save_draw();
