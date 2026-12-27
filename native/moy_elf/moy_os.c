@@ -1338,6 +1338,19 @@ int moy_os_moy_present_size(int w, int h, int x, int y, int rw, int rh) {
     return r;
 }
 
+// A game that leaves each frame it presents as it is until its next present
+// has returned says so (moy_screen_slot.h, THE HOLD), from its next one on.
+int moy_os_moy_present_hold(int on) {
+    thr_t *t = moy_os_enter();
+    int r = t != NULL && t->p->game ? moy_screen_slot_hold(t->p->pid, on) : -ENODEV;
+    if (r != 0) {
+        moy_os_errno_set(-r);
+        r = -1;
+    }
+    moy_os_leave(t);
+    return r;
+}
+
 // A palette frame whose 256 colours lie apart from its indices
 // (moy_screen_slot_present_lut): `lut_n` is their 512 bytes.
 int moy_os_moy_present_lut(const void *px, size_t n, const void *lut, size_t lut_n) {

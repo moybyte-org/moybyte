@@ -185,6 +185,8 @@ typedef struct {
     const uint16_t *around;     // KEPT GLASS: the frame around the game, or NULL
     int around_w;               // ...its row, in pixels (the logical frame's width)
     bool around_changed;        // ...and it changed since the panel showed it
+    const uint8_t *own;         // A HELD FRAME: `src` is the cart's memory, and these are
+                                // bytes of ours in its place (moy_fold_let_go), else NULL
     int scale;                  // integer upscale, >= 1
     uint16_t bezel;             // the glass outside the game, wire order (moy_fold_bezel)
     bool ringed;                // THE STICK over it, as it was held at the arm
@@ -254,6 +256,11 @@ bool moy_fold_arm_snap(const uint8_t *live, size_t live_len, size_t live_off,
 // shown, shown again) is not copied. FALSE = refused, and nothing was copied
 // or latched. The caller has fenced
 // (`moy_fold_fence`), as for `moy_fold_arm_snap`.
+//
+// A HELD FRAME is one its cart leaves as it is until its next frame is taken
+// (moy_kernel/moy_screen_slot.h's THE HOLD): moy_fold_arm_held arms over it
+// where it lies and copies its colours alone, so the bands read the cart's
+// memory. moy_fold_let_go ends that, before the cart has it back or it goes.
 bool moy_fold_arm_frame(const uint8_t *frame, size_t frame_len, int fmt,
                         const uint16_t *lut, uint8_t *scratch,
                         size_t scratch_len, int gw, int gh, int sx, int sy,
@@ -261,6 +268,19 @@ bool moy_fold_arm_frame(const uint8_t *frame, size_t frame_len, int fmt,
                         int fb_h, const int16_t *rects, int nrects,
                         const uint8_t *canvas, size_t canvas_len,
                         size_t *kept_off, bool *async_out);
+
+// VM side. A held frame armed where it lies: `gw` x `gh` pixels of `fmt`, its
+// rows [`sy`, `sy` + `vh`) shown whole across. `scratch` holds the frame's bytes and
+// MOY_FOLD_LUT_BYTES. FALSE = refused, nothing latched. The caller has fenced.
+bool moy_fold_arm_held(const uint8_t *frame, size_t frame_len, int fmt,
+                       const uint16_t *lut, uint8_t *scratch,
+                       size_t scratch_len, int gw, int gh, int sy, int vh,
+                       int ox, int oy, int scale, int fb_w, int fb_h);
+
+// VM side. The bands read the held frame no more, the feed of it waited for as
+// moy_fold_fence waits. A feed that does not end in that time goes on over the
+// scratch: a held frame's memory may go once this has returned.
+void moy_fold_let_go(void);
 
 // VM side, right after an arm that took. KEPT GLASS: the glass around the game
 // is `around`'s -- a `fb_w`-wide wire-order frame the panel shows, the

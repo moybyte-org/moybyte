@@ -1449,3 +1449,13 @@ int32_t moy_key_shared(const char *name, const char *peer, void *shared, size_t 
     return ((moy_os_fn_moy_key_shared *)__moy_os->fn[146])(name, peer, shared, shared_cap);
 }
 #endif
+
+#if MOY_OS_ROW(147)
+#include "moybyte/os.h"
+typedef int moy_os_fn_moy_present_hold(int on);
+MOY_OS_USED(147);
+int moy_present_hold(int on)
+{
+    return ((moy_os_fn_moy_present_hold *)__moy_os->fn[147])(on);
+}
+#endif

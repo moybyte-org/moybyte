@@ -1447,6 +1447,8 @@ int moy_play_front(uint32_t run) {
         // THE LEND): the board shows a frame from where it lies, as a
         // compiled cart's from its memory, and fences it as that does.
         moy_screen_slot_glass(r->prog, F.ops->frame_sized != NULL ? F.ops->sized_s16 : 0);
+        moy_screen_slot_reads(r->prog, F.ops->frame_held != NULL ? F.ops->held_done : NULL,
+                              F.ops->ctx);
         moy_screen_slot_lend(r->prog, F.ops->frame != NULL);
         return MOY_PLAY_OK;
     }
@@ -1843,6 +1845,10 @@ static int front_prog(run_t *r, uint32_t now, uint32_t dt_us, uint32_t held,
         if (!(rc & MOY_SCREEN_SLOT_DIRECT)) {
             moy_screen_slot_lut(r->prog, lut, r->prog_wire, r->prog_in[IN_SWAP] != 0);
             lp = lut;
+        }
+        if (fr != NULL && moy_screen_slot_held(r->prog) && F.ops->frame_held(F.ops->ctx, fr, lp)) {
+            moy_screen_slot_shown(r->prog, fr);     // the console's until the next one is
+            return 1;
         }
         const uint8_t *copy = NULL;
         if (fr != NULL && F.ops->frame(F.ops->ctx, fr, lp, &copy)) {

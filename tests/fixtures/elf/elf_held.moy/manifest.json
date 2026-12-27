@@ -1,0 +1,13 @@
+{
+  "format": "moy-3",
+  "title": "Held Frame",
+  "id": "elf.held",
+  "runtime": "wasm",
+  "main": "main.wasm",
+  "memory": 4,
+  "moybyte": {
+    "type": "game",
+    "native": [],
+    "permissions": ["full_access"]
+  }
+}

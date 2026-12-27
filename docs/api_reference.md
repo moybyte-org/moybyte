@@ -825,6 +825,7 @@ console, which `sdk/include/moybyte/game.h` and `cart.h` use for it.
 | `moy_present(px, n)` | a whole frame shown, `n` its bytes | WASI, native | — | 1 | `moy_present(frame, sizeof frame);` |
 | `moy_present_lut(px, n, lut, lut_n)` | a frame of indices shown through 256 RGB565 words, from the module's own memory | native | — | 3 | `moy_present_lut(frame, n, lut, sizeof lut);` |
 | `moy_present_size(w, h, x, y, rw, rh)` | the frames after it are `w` by `h`, scaled by the console into the rectangle `x, y, rw, rh` of the screen; larger than the screen, they reach the glass at the glass's own detail where `cfg("wide_frames")` is 1 | native | — | 17; `wide_frames` 24 | `moy_present_size(256, 224, 0, 8, 320, 224);` |
+| `moy_present_hold(on)` | from the next present on, a frame stays as it is until the present after it has returned, so the console may show it from the module's own memory | native | — | 26 | `moy_present_hold(1);` |
 | `moy_game_data(off, dst, n)` | the sprites, map and other assets the console hands a game, from byte `off` | native | — | 1 | `moy_game_data(0, buf, sizeof buf);` |
 | `moy_game_sound(op, a, b)` | the audio verbs of a game, by number | native | — | 1 | `moy_game_sound(op, a, b);` |
 | `moy_game_sfx(n, chan, offset, length)` | `sfx` | native | — | 7 | `moy_game_sfx(0, -1, 0, 0);` |

@@ -2825,6 +2825,98 @@ static void sc_fold_frame_through_the_engine(void) {
     CHECK_EQ(moy_flush.timeouts, 0);
 }
 
+// A HELD FRAME: armed where it lies.
+static void held_arm_or_fail(int fmt, const uint8_t *fr, int gw, int gh, int sy, int vh,
+                             int ox, int oy, int scale, int fb_w, int fb_h) {
+    if (!moy_fold_arm_held(fr, frame_bytes(fmt, gw, gh), fmt, f_lut, f_fscr, sizeof f_fscr,
+                           gw, gh, sy, vh, ox, oy, scale, fb_w, fb_h)) {
+        h_fail("held arm refused fmt %d %dx%d rows %d+%d", fmt, gw, gh, sy, vh);
+    }
+}
+
+static void sc_fold_held_bands_read_the_frame(void) {
+    // Both layouts, at every alignment, whole and cropped, through both
+    // gathers: the frame's own composite, with no copy made of it; and a band
+    // reads the frame as it is then, which is why its game leaves it alone.
+    for (int fmt = MOY_FOLD_LE565; fmt <= MOY_FOLD_IDX8; fmt++) {
+        for (int skew = 0; skew < 8; skew += 3) {
+            uint8_t *fr = frame_fill(fmt, 320, 240, skew);
+            held_arm_or_fail(fmt, fr, 320, 240, 0, 240, 80, 40, 1, FOLD_LW, FOLD_LH);
+            CHECK(moy_fold.src == fr);
+            ref_composite_frame(f_ref, FOLD_LW, FOLD_LH, fmt, fr, 320, 0, 0, 320, 240, 80, 40, 1);
+            fold_gather_rot_and_expect("held, turned", 0, 0, 0, FOLD_PW, FOLD_PH);
+            CHECK(moy_fold_disarm());
+            held_arm_or_fail(fmt, fr, 320, 240, 8, 224, 0, 8, 1, FOLD_W, FOLD_H);
+            ref_composite_frame(f_ref, FOLD_W, FOLD_H, fmt, fr, 320, 0, 8, 320, 224, 0, 8, 1);
+            fold_gather_linear(FOLD_W, FOLD_H, 32);
+            fold_expect("held, cropped", FOLD_W, FOLD_H);
+            // Let go: what is read from here on is the scratch.
+            moy_fold_let_go();
+            CHECK(moy_fold.src >= f_fscr && moy_fold.src < f_fscr + sizeof f_fscr);
+            CHECK(moy_fold_disarm());
+        }
+    }
+    CHECK_EQ(h_dma_submits(), 0);
+    CHECK_EQ(moy_fold.snaps_sync, 0);
+    // Refused, nothing latched: a wire frame, no palette, no room for the
+    // frame and the palette, a view past the frame, a frame too short.
+    uint8_t *fr = frame_fill(MOY_FOLD_IDX8, 320, 240, 0);
+    const size_t n = frame_bytes(MOY_FOLD_IDX8, 320, 240);
+    CHECK(!moy_fold_arm_held(fr, 2 * n, MOY_FOLD_WIRE, NULL, f_fscr, sizeof f_fscr, 320, 240,
+                             0, 240, 0, 0, 1, FOLD_W, FOLD_H));
+    CHECK(!moy_fold_arm_held(fr, n, MOY_FOLD_IDX8, NULL, f_fscr, sizeof f_fscr, 320, 240, 0,
+                             240, 0, 0, 1, FOLD_W, FOLD_H));
+    CHECK(!moy_fold_arm_held(fr, n, MOY_FOLD_IDX8, f_lut, f_fscr, n + MOY_FOLD_LUT_BYTES - 1,
+                             320, 240, 0, 240, 0, 0, 1, FOLD_W, FOLD_H));
+    CHECK(!moy_fold_arm_held(fr, n, MOY_FOLD_IDX8, f_lut, f_fscr, sizeof f_fscr, 320, 240, 1,
+                             240, 0, 0, 1, FOLD_W, FOLD_H));
+    CHECK(!moy_fold_arm_held(fr, n - 1, MOY_FOLD_IDX8, f_lut, f_fscr, sizeof f_fscr, 320, 240,
+                             0, 240, 0, 0, 1, FOLD_W, FOLD_H));
+    CHECK_EQ(moy_fold.armed, false);
+}
+
+static void sc_fold_held_let_go_waits_for_the_feed(void) {
+    // The game's memory goes the moment moy_fold_let_go returns: every band
+    // of it has been read by then, the frame still on the wire.
+    bd_start(&OPS2);
+    B.synth_us = 0;
+    B.tx_us = 2000;
+    B.fold_synth = true;
+    uint8_t *fr = frame_fill(MOY_FOLD_IDX8, 320, 240, 5);
+    held_arm_or_fail(MOY_FOLD_IDX8, fr, 320, 240, 0, 240, 80, 40, 1, FOLD_LW, FOLD_LH);
+    ref_composite_frame(f_ref, FOLD_LW, FOLD_LH, MOY_FOLD_IDX8, fr, 320, 0, 0, 320, 240, 80,
+                        40, 1);
+    CHECK(moy_fold_consume());
+    B.expect_src = g_fb;
+    moy_flush_kick(g_fb, PANEL_ROWS);
+    moy_fold_let_go();
+    CHECK_EQ(moy_flush.bnc_next, moy_flush.bnc_total);
+    CHECK_EQ(moy_flush.frame_busy, true);
+    memset(f_lin, 0x77, sizeof f_lin);
+    CHECK(moy_flush_drain());
+    fold_expect("held, let go under way", FOLD_LW, FOLD_LH);
+    int64_t t0 = h_now();
+    moy_fold_let_go();                      // nothing held: nothing waited for
+    CHECK_EQ(h_now(), t0);
+}
+
+static void sc_fold_held_let_go_is_bounded(void) {
+    // A panel that takes nothing: the wait ends, and a band fed after it reads
+    // the scratch, never the memory the game had.
+    bd_start(&OPS2);
+    B.tx_us = -1;
+    uint8_t *fr = frame_fill(MOY_FOLD_IDX8, 320, 240, 0);
+    held_arm_or_fail(MOY_FOLD_IDX8, fr, 320, 240, 0, 240, 80, 40, 1, FOLD_LW, FOLD_LH);
+    CHECK(moy_fold_consume());
+    B.expect_src = g_fb;
+    moy_flush_kick(g_fb, PANEL_ROWS);
+    int64_t t0 = h_now();
+    moy_fold_let_go();
+    CHECK(h_now() - t0 <= MOY_FLUSH_TIMEOUT_US + 1000);
+    CHECK(moy_fold.src == f_fscr);
+    moy_flush_drain();
+}
+
 // ---------------------------------------------------------------------------
 
 typedef struct {
@@ -2928,6 +3020,9 @@ static const scenario_t SCENARIOS[] = {
     { "fold_frame_shown_again_from_the_scratch",
       sc_fold_frame_shown_again_from_the_scratch },
     { "fold_frame_through_the_engine", sc_fold_frame_through_the_engine },
+    { "fold_held_bands_read_the_frame", sc_fold_held_bands_read_the_frame },
+    { "fold_held_let_go_waits_for_the_feed", sc_fold_held_let_go_waits_for_the_feed },
+    { "fold_held_let_go_is_bounded", sc_fold_held_let_go_is_bounded },
 };
 
 #define N_SCENARIOS ((int)(sizeof SCENARIOS / sizeof SCENARIOS[0]))

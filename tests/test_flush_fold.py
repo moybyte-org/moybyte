@@ -99,7 +99,11 @@ def test_the_scenarios_cover_the_fold_as_a_whole():
                  "fold_frame_565_bands_match_the_frame",
                  "fold_frame_patches_come_from_the_canvas",
                  "fold_frame_shown_again_from_the_scratch",
-                 "fold_frame_through_the_engine"):
+                 "fold_frame_through_the_engine",
+                 # A HELD FRAME, read where its game drew it.
+                 "fold_held_bands_read_the_frame",
+                 "fold_held_let_go_waits_for_the_feed",
+                 "fold_held_let_go_is_bounded"):
         assert name in FOLD_SCENARIOS, name
 
 

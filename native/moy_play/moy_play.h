@@ -794,6 +794,14 @@ typedef struct {
     // run's alone, and `canvas` answered them.
     uint16_t *(*cover)(void *ctx);
     uint16_t *(*over)(void *ctx, bool sure);
+    // A game's frame that stays as it is until its next one is taken
+    // (moy_screen_slot.h's THE HOLD), `frame`'s arguments: shown from where it
+    // lies, read past this call and past `frame_fence`. False: `frame` shows
+    // it. NULL: the board copies every frame.
+    bool (*frame_held)(void *ctx, const uint8_t *px, const uint16_t *lut);
+    // The board reads that frame no more: a bounded wait, after which the
+    // game's memory may go whether or not the panel took it.
+    void (*held_done)(void *ctx);
 } moy_front_ops_t;
 #define MOY_PLAY_FREE_DT 0.1f           // a free-running cart's dt clamp
 void moy_play_front_ops(const moy_front_ops_t *ops);

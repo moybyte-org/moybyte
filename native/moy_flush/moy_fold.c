@@ -135,6 +135,7 @@ static void moy_fold_latch(const uint8_t *src, int vw, int vh, int sx,
                            int sstride, int ox, int oy, int scale, int fmt,
                            const uint16_t *lut) {
     moy_fold.src = src;
+    moy_fold.own = NULL;
     moy_fold.vw = vw;
     moy_fold.vh = vh;
     moy_fold.sx = sx;
@@ -311,6 +312,44 @@ bool moy_fold_arm_frame(const uint8_t *frame, size_t frame_len, int fmt,
     moy_fold.frame_arms++;
     *kept_off = off;
     return true;
+}
+
+bool moy_fold_arm_held(const uint8_t *frame, size_t frame_len, int fmt,
+                       const uint16_t *lut, uint8_t *scratch,
+                       size_t scratch_len, int gw, int gh, int sy, int vh,
+                       int ox, int oy, int scale, int fb_w, int fb_h) {
+    if (frame == NULL || scratch == NULL
+            || (fmt != MOY_FOLD_LE565 && fmt != MOY_FOLD_IDX8)
+            || (fmt == MOY_FOLD_IDX8 && lut == NULL)
+            || gw <= 0 || gh <= 0 || sy < 0 || sy + vh > gh
+            || !moy_fold_geometry_ok(gw, vh, ox, oy, scale, fb_w, fb_h)) {
+        return false;
+    }
+    const size_t bpp = (fmt == MOY_FOLD_IDX8) ? 1u : 2u;
+    const size_t n = ((size_t)gw * (size_t)gh * bpp + 1u) & ~(size_t)1u;
+    if (frame_len < (size_t)gw * (size_t)gh * bpp || scratch_len < n + MOY_FOLD_LUT_BYTES) {
+        return false;
+    }
+    uint16_t *lut_copy = NULL;
+    if (fmt == MOY_FOLD_IDX8) {
+        lut_copy = (uint16_t *)(scratch + n);
+        memcpy(lut_copy, lut, MOY_FOLD_LUT_BYTES);
+    }
+    const size_t top = (size_t)sy * (size_t)gw * bpp;
+    moy_fold_latch(frame + top, gw, vh, 0, gw, ox, oy, scale, fmt, lut_copy);
+    moy_fold.own = scratch + top;
+    moy_fold.sy = sy;
+    moy_fold.frame_arms++;
+    return true;
+}
+
+void moy_fold_let_go(void) {
+    if (moy_fold.own == NULL) {
+        return;
+    }
+    moy_fold_fence();
+    moy_fold.src = moy_fold.own;         // a feed that did not end reads no more of it
+    moy_fold.own = NULL;
 }
 
 bool moy_fold_consume(void) {
