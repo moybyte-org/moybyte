@@ -81,11 +81,20 @@ INLINE_ void Leave(Run *c, u32 why) {
     }
 }
 
+INLINE_ bool Same(const u32 *a, const u32 *b, u32 n) {
+    for (; n >= 4; a += 4, b += 4, n -= 4)
+        if ((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) | (a[3] ^ b[3])) return false;
+    for (; n != 0; a++, b++, n--)
+        if (*a != *b) return false;
+    return true;
+}
+
 // The last branch back again, and nothing written since: the turns that
 // cannot differ, once two have been the same.
 __attribute__((noinline)) void Wait(const u32 *r, Run *c) {
     u32 sum = c->n ^ c->z;
-    for (u32 i = 0; i < 15; i++) sum = (sum << 1 | sum >> 31) + r[i];
+#pragma GCC unroll 15
+    for (u32 i = 0; i < 15; i++) sum = sum * 2 + r[i];
     const s32 turn = c->then - c->cycles;
     c->then = c->cycles;
     if (sum != c->sum) {
@@ -97,7 +106,7 @@ __attribute__((noinline)) void Wait(const u32 *r, Run *c) {
     if (c->same++ == 0) {
         memcpy(c->was, r, 15 * 4);
         memcpy(c->was + 15, flags, sizeof flags);
-    } else if (turn > 0 && !memcmp(c->was, r, 15 * 4) && !memcmp(c->was + 15, flags, sizeof flags)) {
+    } else if (turn > 0 && Same(c->was, r, 15) && Same(c->was + 15, flags, 4)) {
         c->cycles -= (c->cycles - 1) / turn * turn;
         c->then = c->cycles;
     } else {
@@ -232,7 +241,7 @@ INLINE_ const Mixer *MixerAt(const Run *c, u32 pc, u32 to) {
         const u32 from = to - m.before * 4;
         if ((from >> 24 & ~1u) != 2 || (from & 0x7FFF) + m.words * 4 > 0x8000) return NULL;
         const u32 *const is = (const u32 *)(c->code + from);
-        if (mix_words == m.words && !memcmp(is, mix_is, m.words * 4)) return &m;
+        if (mix_words == m.words && Same(is, mix_is, m.words)) return &m;
         u32 sum = 2166136261u;
         for (u32 i = 0; i < m.words; i++) sum = (sum ^ is[i]) * 16777619u;
         if (sum != m.sum) return NULL;
@@ -354,8 +363,8 @@ INLINE_ void Back(u32 *r, Run *c, u32 pc, u32 to, u32 size) {
 
 __attribute__((noinline)) void Point(Run *c, u32 pc) {
     const u32 region = pc >> 24;
-    const u8 *at = region < 8 && region != 4 ? memory_map_read[pc >> 15] : NULL;
-    if (at != NULL) {
+    const u8 *at;
+    if (region < 8 && region != 4 && (at = memory_map_read[pc >> 15]) != NULL) {
         gamepak_code_page = ~0u;
         c->code = (const u8 *)((uintptr_t)at - (uintptr_t)(pc & ~0x7FFFu));
     } else {                            // the cartridge, or nothing, which reads as it
