@@ -128,8 +128,11 @@ void m68k_write_memory_8(unsigned int address, unsigned int value) {
     cc_u16l *word = direct_ram(address);
     value &= 0xFFu;
     if (word != NULL) {
-        g_gen_touched++;
-        *word = (cc_u16l)(odd ? (*word & 0xFF00u) | value : (*word & 0xFFu) | value << 8);
+        value = odd ? (*word & 0xFF00u) | value : (*word & 0xFFu) | value << 8;
+        if (value != *word) {
+            g_gen_touched++;
+            *word = (cc_u16l)value;
+        }
         return;
     }
     bus_write(address, !odd, odd, (cc_u16f)(value | value << 8));
@@ -138,8 +141,10 @@ void m68k_write_memory_8(unsigned int address, unsigned int value) {
 void m68k_write_memory_16(unsigned int address, unsigned int value) {
     cc_u16l *word = direct_ram(address);
     if (word != NULL) {
-        g_gen_touched++;
-        *word = (cc_u16l)value;
+        if ((cc_u16l)value != *word) {
+            g_gen_touched++;
+            *word = (cc_u16l)value;
+        }
         return;
     }
     bus_write(address, cc_true, cc_true, (cc_u16f)(value & 0xFFFFu));
@@ -215,6 +220,26 @@ void Clown68000_SetErrorCallback(void (*error_callback)(void *user_data, const c
     (void)error_callback, (void)user_data;
 }
 
+// A 68000 in a loop that only waits (musashi.patch) has no need to run: the
+// cycles it was given are owed, and run before what may end the wait, which is
+// an interrupt or a write of the Z80's into the work RAM, or once they are
+// OWED_MOST. Under 0 it ran over.
+#define OWED_MOST (1 << 24)
+static int g_owed;
+#ifdef M68K_TOUCHED
+int m68k_waits(void);
+
+void gen_m68k_catch_up(void) {
+    if (g_owed > 0) {
+        g_owed -= m68k_execute(g_owed);
+    }
+}
+#else
+#define m68k_waits() 0
+void gen_m68k_catch_up(void) {
+}
+#endif
+
 // The Mega CD's 68000 is a second one, which a cartridge never starts.
 void Clown68000_Reset(Clown68000_State *state, const Clown68000_ReadWriteCallbacks *callbacks) {
     if (g_cpu == NULL) {
@@ -230,6 +255,7 @@ void Clown68000_Reset(Clown68000_State *state, const Clown68000_ReadWriteCallbac
     g_before = 0;
     g_end = cc_false;
     m68k_pulse_reset();
+    g_owed = 0;
     g_level = g_raised = 0;
     m68k_set_irq(0);
 }
@@ -248,10 +274,16 @@ cc_u32f Clown68000_DoCycles(Clown68000_State *state, const Clown68000_ReadWriteC
     if (state != g_cpu) {
         return cycles_to_do;
     }
+    if (!g_raised && g_owed < OWED_MOST && m68k_waits()) {
+        g_owed += (int)cycles_to_do;
+        return cycles_to_do;
+    }
+    gen_m68k_catch_up();
     int was = gen_prof(P_68K);
     g_bus = callbacks;
     gen_bus_map(emu_of());
-    g_before = 0;
+    g_before = (cc_u32f)-g_owed;                        // what it ran over as it caught up
+    g_owed = 0;
     g_end = cc_false;
     while (g_before < cycles_to_do && !g_end) {
         if (g_raised) {

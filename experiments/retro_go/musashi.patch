@@ -114,7 +114,7 @@ index e8dd8d9..db46c49 100644
 +
 +/* Changed for Moybyte by musashi.patch, December 2026. */
 diff --git a/m68kcpu.c b/m68kcpu.c
-index 4c9981f..ca2c2a8 100644
+index 4c9981f..b80dabe 100644
 --- a/m68kcpu.c
 +++ b/m68kcpu.c
 @@ -45,18 +45,21 @@ extern unsigned char m68ki_cycles[][0x10000];
@@ -149,7 +149,7 @@ index 4c9981f..ca2c2a8 100644
  
  /* Used by shift & rotate instructions */
  const uint8 m68ki_shift_8_table[65] =
-@@ -955,8 +957,71 @@ void m68k_set_cpu_type(unsigned int cpu_type)
+@@ -955,6 +957,91 @@ void m68k_set_cpu_type(unsigned int cpu_type)
  
  /* Execute some instructions until we use up num_cycles clock cycles */
  /* ASG: removed per-instruction interrupt checks */
@@ -157,13 +157,15 @@ index 4c9981f..ca2c2a8 100644
 +#define LOOP_TRIES 4			/* turns that settle nothing before the loop is left alone */
 +uint m68ki_loop_pc = 1, m68ki_loop_touched, m68ki_loop_turns;
 +static uint m68ki_loop_state[16 + 6];
-+static int m68ki_loop_left;		/* the cycles left as this turn began, 0 for one of another slice */
++static uint m68ki_loop_clock;		/* the cycles of the slices before this one */
++static uint m68ki_loop_began;		/* the clock as this turn began */
 +static int m68ki_loop_turn;		/* what a turn costs, 0 until one is measured */
 +
 +void m68ki_loop_again(void)
 +{
 +	uint flags[6] = {FLAG_X, FLAG_N, FLAG_Z, FLAG_V, FLAG_C, FLAG_S | FLAG_INT_MASK};
 +	int i, left = GET_CYCLES();
++	uint now = m68ki_loop_clock + (uint)(m68ki_initial_cycles - left);
 +	if(m68ki_loop_turns > LOOP_TRIES)
 +		return;
 +	if(m68ki_loop_turns > 0)
@@ -171,11 +173,10 @@ index 4c9981f..ca2c2a8 100644
 +		for(i = 0; i < 16 && REG_DA[i] == m68ki_loop_state[i]; i++) {}
 +		if(i == 16 && memcmp(flags, m68ki_loop_state + 16, sizeof flags) == 0)
 +		{
-+			if(m68ki_loop_turn == 0 && m68ki_loop_left > left)
-+				m68ki_loop_turn = m68ki_loop_left - left;
-+			m68ki_loop_left = left;
++			if(m68ki_loop_turn == 0)
++				m68ki_loop_turn = (int)(now - m68ki_loop_began);
 +			left -= M68K_LOOP_LEFT;
-+			if(m68ki_loop_turn != 0 && left > m68ki_loop_turn)
++			if(left > m68ki_loop_turn)
 +				USE_CYCLES(left - left % m68ki_loop_turn);
 +			return;
 +		}
@@ -184,8 +185,32 @@ index 4c9981f..ca2c2a8 100644
 +	m68ki_loop_turn = 0;
 +	memcpy(m68ki_loop_state, REG_DA, 16 * sizeof(uint));
 +	memcpy(m68ki_loop_state + 16, flags, sizeof flags);
-+	m68ki_loop_left = left;
++	m68ki_loop_began = now;
 +}
++
++/* Whether it is inside a loop known to wait, wherever in it: nothing it does
++ * from here changes anything, until an interrupt or somebody else's write. */
++int m68k_waits(void)
++{
++	return m68ki_loop_turn != 0 && m68ki_loop_turns > 0 && M68K_TOUCHED == m68ki_loop_touched;
++}
++
++/* A slice that begins so: its whole turns at once, a cycle left at the least,
++ * so it ends where it would have. */
++static inline void m68ki_loop_slice(int cycles)
++{
++	if(cycles > m68ki_loop_turn && m68k_waits())
++		USE_CYCLES((cycles - 1) / m68ki_loop_turn * m68ki_loop_turn);
++}
++
++/* An interrupt is not of the loop. */
++static inline void m68ki_loop_leave(void)
++{
++	m68ki_loop_pc = 1;
++	m68ki_loop_turns = 0;
++}
++#else
++#define m68ki_loop_leave()
 +#endif
 +
 +#ifdef M68K_PACKED_TABLE
@@ -215,13 +240,18 @@ index 4c9981f..ca2c2a8 100644
 +
  int m68k_execute(int num_cycles)
  {
-+#ifdef M68K_TOUCHED
-+	m68ki_loop_left = 0;
-+#endif
  	/* eat up any reset cycles */
- 	if (RESET_CYCLES) {
- 	    int rc = RESET_CYCLES;
-@@ -997,15 +1062,20 @@ int m68k_execute(int num_cycles)
+@@ -976,6 +1063,9 @@ int m68k_execute(int num_cycles)
+ 	/* Make sure we're not stopped */
+ 	if(!CPU_STOPPED)
+ 	{
++#ifdef M68K_TOUCHED
++		m68ki_loop_slice(GET_CYCLES());
++#endif
+ 		/* Return point if we had an address error */
+ 		m68ki_set_address_error_trap(); /* auto-disable (see m68kcpu.h) */
+ 
+@@ -997,15 +1087,20 @@ int m68k_execute(int num_cycles)
  			/* Record previous program counter */
  			REG_PPC = REG_PC;
  
@@ -247,7 +277,26 @@ index 4c9981f..ca2c2a8 100644
  
  			/* Trace m68k_exception, if necessary */
  			m68ki_exception_if_trace(); /* auto-disable (see m68kcpu.h) */
-@@ -1062,6 +1132,17 @@ void m68k_set_irq(unsigned int int_level)
+@@ -1018,6 +1113,9 @@ int m68k_execute(int num_cycles)
+ 		SET_CYCLES(0);
+ 
+ 	/* return how many clocks we used */
++#ifdef M68K_TOUCHED
++	m68ki_loop_clock += (uint)(m68ki_initial_cycles - GET_CYCLES());
++#endif
+ 	return m68ki_initial_cycles - GET_CYCLES();
+ }
+ 
+@@ -1055,6 +1153,8 @@ void m68k_set_irq(unsigned int int_level)
+ {
+ 	uint old_level = CPU_INT_LEVEL;
+ 	CPU_INT_LEVEL = int_level << 8;
++	if(old_level != CPU_INT_LEVEL)
++		m68ki_loop_leave();
+ 
+ 	/* A transition from < 7 to 7 always interrupts (NMI) */
+ 	/* Note: Level 7 can also level trigger like a normal IRQ */
+@@ -1062,6 +1162,17 @@ void m68k_set_irq(unsigned int int_level)
  		m68ki_cpu.nmi_pending = TRUE;
  }
  
@@ -265,7 +314,7 @@ index 4c9981f..ca2c2a8 100644
  void m68k_set_virq(unsigned int level, unsigned int active)
  {
  	uint state = m68ki_cpu.virq_state;
-@@ -1092,6 +1173,9 @@ void m68k_init(void)
+@@ -1092,6 +1203,9 @@ void m68k_init(void)
  	if(!emulation_initialized)
  		{
  		m68ki_build_opcode_table();
@@ -275,7 +324,7 @@ index 4c9981f..ca2c2a8 100644
  		emulation_initialized = 1;
  	}
  
-@@ -1109,10 +1193,6 @@ void m68k_init(void)
+@@ -1109,10 +1223,6 @@ void m68k_init(void)
  }
  
  /* Trigger a Bus Error exception */
@@ -286,7 +335,7 @@ index 4c9981f..ca2c2a8 100644
  
  /* Pulse the RESET line on the CPU */
  void m68k_pulse_reset(void)
-@@ -1236,3 +1316,5 @@ void m68k_state_register(const char *type, int index)
+@@ -1236,3 +1346,5 @@ void m68k_state_register(const char *type, int index)
  /* ======================================================================== */
  /* ============================== END OF FILE ============================= */
  /* ======================================================================== */

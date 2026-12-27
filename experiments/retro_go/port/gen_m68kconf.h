@@ -19,8 +19,8 @@
 // from the window it runs in, the cartridge's or the work RAM's (gen_bus.h),
 // with a call only where it leaves it; the jump table holds each handler
 // beside its cycles; and a loop that only waits runs its whole turns at once.
-// The count is of the writes to work RAM, the Z80's too, and of the bus's
-// answers, so such a loop never passes over one.
+// The count is of the writes that change work RAM, of the Z80's all, and of the
+// bus's answers, so such a loop never passes over one.
 extern unsigned int g_gen_touched;
 #define M68K_CODE_WINDOW
 #define M68K_PACKED_TABLE

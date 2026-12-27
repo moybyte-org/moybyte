@@ -270,8 +270,9 @@ def waits():
     a few instructions, and one longer than a slice, on a byte the Z80 changes
     through its window or one of the two interrupts does; on the beam and the
     video chip's status, which the bus answers; on the Z80's bus; in delays on
-    themselves and round others; from the cartridge and from work RAM; and
-    over DMAs. Some leave how many turns they took, in work RAM or in the
+    themselves and round others; round a subroutine that opens and closes the
+    interrupts' mask, and round writes of what is there already; one whose turns differ by a flag; from the
+    cartridge and from work RAM; and over DMAs. Some leave how many turns they took, in work RAM or in the
     video chip's place. As each ends it notes the beam's place, so one that ends a turn
     early or late leaves another memory."""
     p = Program(0x400)
@@ -318,6 +319,9 @@ def waits():
     ram = [0x4A39, BY_VINT >> 16, BY_VINT & 0xFFFF, 0x67F8, 0x4E75]     # tst.b (BY_VINT).l; beq back; rts
     for i, w in enumerate(ram):
         p.word(w, RAM_CODE + 2 * i)
+    masks = RAM_CODE + 2 * len(ram)                 # a subroutine that takes interrupts in one place alone
+    for i, w in enumerate((0x46FC, 0x2300, 0x46FC, 0x2700, 0x4E75)):
+        p.word(w, masks + 2 * i)
     p.put(0x46FC, 0x2300)                           # both interrupts taken
     again = p.pc()
     p.put(0x41F9, ENDED >> 16, ENDED & 0xFFFF)      # lea (ENDED).l,a0
@@ -327,6 +331,32 @@ def waits():
     p.byte(0, BY_VINT)
     p.call(RAM_CODE)
     ended()
+    # Loops that write what is there already: a subroutine's way back, round one
+    # that lets the interrupts in; the same byte again, and the same word; and,
+    # each turn, one value and then another.
+    for at in (BY_VINT, BY_HINT, BY_Z80):
+        p.put(0x1239, at >> 16, at & 0xFFFF)        # move.b (at).l,d1
+        turn = p.pc()
+        p.call(masks)
+        p.put(0xB239, at >> 16, at & 0xFFFF)        # cmp.b (at).l,d1; beq turn
+        p.put(0x6700, turn - (p.pc() + 2) & 0xFFFF)
+        ended()
+    p.put(0x46FC, 0x2300)
+    for op, values in ((0x13FC, (5,)), (0x33FC, (0x1234,)), (0x13FC, (1, 2)), (0x33FC, (1, 2))):
+        p.byte(0, BY_VINT)
+        turn = p.pc()
+        for v in values:
+            p.to(op, v, COUNT)
+        p.put(0x4A39, BY_VINT >> 16, BY_VINT & 0xFFFF)      # tst.b (BY_VINT).l; beq turn
+        p.put(0x6700, turn - (p.pc() + 2) & 0xFFFF)
+        ended()
+    # One whose turns differ by a flag alone, which it leaves, over an odd
+    # number of turns and an even one.
+    for count in (1, 4, 8, 12, 17):
+        p.byte(0, BY_VINT)
+        p.wait(count)
+        p.put(0x0A3C, 0x0010, 0x4A39, BY_VINT >> 16, BY_VINT & 0xFFFF, 0x67F4)  # eori #$10,ccr; tst.b (BY_VINT).l; beq
+        p.put(0x40D8)                               # move sr,(a0)+
     for count in (1, 2, 7, 40, 900, 5000):          # a delay, over interrupts too
         p.wait(count)
         ended()

@@ -35,8 +35,10 @@ int gen_prof(int part);                 // gen.c
 // its may be waiting for it (gen_m68kconf.h).
 #include "bus-main-m68k.h"
 extern unsigned int g_gen_touched;
+void gen_m68k_catch_up(void);           // gen_m68k.c
 static void gen_z80_bus_write(const void *user, cc_u32f address_word, cc_bool high, cc_bool low,
                               cc_bool *terminate_early, cc_u16f value, CycleMegaDrive target) {
+    gen_m68k_catch_up();
     g_gen_touched++;
     M68kWriteCallbackWithCycle(user, address_word, high, low, terminate_early, value, target);
 }
