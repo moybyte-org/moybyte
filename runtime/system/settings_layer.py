@@ -693,12 +693,14 @@ class SettingsLayer(Layer):
         while it runs. A service with no polled scan answers at once."""
         ws = self.ws
         w = self._wifi.station()
+        known = []
         try:
+            known = list(w.known())
             poll = getattr(w, "scan_poll", None)
             nets = poll() if poll is not None else w.scan()
             if nets is None:
                 return
-            self.wifi_known = known = list(w.known())
+            self.wifi_known = known
             heard = [n[0] for n in nets]
             # A saved network the scan did not hear is listed last, its signal
             # None: one far off is missed by some scans, and it can be joined
@@ -710,8 +712,9 @@ class SettingsLayer(Layer):
             elif self.wifi_msg == WIFI_LOOKING:
                 self.wifi_msg = ""
         except Exception as exc:  # noqa: BLE001 -- a radio hiccup must not crash Settings
-            self.wifi_nets = []
-            self.wifi_msg = "Can't scan: " + str(exc)
+            self.wifi_known = known         # joined and forgotten without a scan
+            self.wifi_nets = [(k, None, False) for k in known]
+            self.wifi_msg = "Can't scan: " + str(exc.args[-1] if exc.args else exc)
         self.wifi_scanning = False
         if self.wifi_sel >= len(self.wifi_nets):
             self.wifi_sel = max(0, len(self.wifi_nets) - 1)

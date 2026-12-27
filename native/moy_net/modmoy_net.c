@@ -785,9 +785,11 @@ static mp_obj_t mod_wifi_status(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_wifi_status_obj, mod_wifi_status);
 
-// wifi_scan(wait=True): [(ssid bytes, rssi, auth)], [] while the radio is
-// down. wifi_scan(False) never waits: None while the scan it started (or the
-// one running) has not ended, then its list.
+// wifi_scan(wait=True): [(ssid bytes, rssi, auth)], [] for a scan that ended
+// and heard nobody; OSError for one that did not run to its end
+// (moy_wifi_scan_errno: ENETDOWN with the radio down, EBUSY while its joins
+// hold it). wifi_scan(False) never waits: None while the scan it started (or
+// the one running) has not ended, then its list.
 static mp_obj_t mod_wifi_scan(size_t n_args, const mp_obj_t *args) {
     bool wait = n_args == 0 || mp_obj_is_true(args[0]);
     moy_wifi_ap_t *aps = m_new(moy_wifi_ap_t, MOY_WIFI_SCAN_MAX);
@@ -796,6 +798,10 @@ static mp_obj_t mod_wifi_scan(size_t n_args, const mp_obj_t *args) {
     if (n == MOY_WIFI_SCANNING) {
         m_del(moy_wifi_ap_t, aps, MOY_WIFI_SCAN_MAX);
         return mp_const_none;
+    }
+    if (n < 0) {
+        m_del(moy_wifi_ap_t, aps, MOY_WIFI_SCAN_MAX);
+        wcheck(moy_wifi_scan_errno(n));
     }
     mp_obj_t out = mp_obj_new_list(0, NULL);
     for (int i = 0; i < n; i++) {

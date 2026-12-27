@@ -710,14 +710,18 @@ def _held(d, verb):
 
 def _wifi_scan(d, w):
     t0 = _ticks_ms()
-    nets = w.scan_poll()
-    while nets is None:
-        if _ticks_diff(_ticks_ms(), t0) > SCAN_MS:
-            d.err("wifi", _WHY[110])
-            return 1
-        if (yield from _wait(d, POLL_MS)):
-            return INTERRUPTED
+    try:
         nets = w.scan_poll()
+        while nets is None:
+            if _ticks_diff(_ticks_ms(), t0) > SCAN_MS:
+                d.err("wifi", _WHY[110])
+                return 1
+            if (yield from _wait(d, POLL_MS)):
+                return INTERRUPTED
+            nets = w.scan_poll()
+    except OSError as e:
+        d.err("wifi", why(e))
+        return 1
     on, saved = _link(w)[1], w.known()
     d.out("".join("%3d%%  %-6s  %-6s  %s\n" % (sig, "locked" if locked else "open",
                                               "in use" if ssid == on else

@@ -40,6 +40,9 @@ from device_util import _diag_note
 JOIN_MS = 30000
 REFUSED = (15, 202, 204)
 
+# A scan that did not run to its end (moy_net.wifi_scan's OSError).
+NO_SCAN = {100: "the radio is off", 16: "the radio is busy joining a network"}
+
 
 def _keep_alive():
     """moy_ota.keep_alive: the connect's poll holds the frame on purpose."""
@@ -232,17 +235,19 @@ class DeviceWifi:
 
     def scan_poll(self):
         """scan() without the wait: None while the radio scans (the first call
-        starts it), then its networks. A station with no polled scan (the
-        port's) answers at once."""
+        starts it), then its networks: none only when it heard none. A scan
+        that did not run raises OSError(errno, why). A station with no polled
+        scan (the port's) answers at once."""
         if self._ensure_wlan() is None:
             return []
         poll = getattr(self.wlan, "scan_poll", None)
         try:
             nets = poll() if poll is not None else self.wlan.scan()
-            return None if nets is None else self._nets(nets)
-        except Exception as exc:  # noqa: BLE001 -- a scan failure must not crash Settings
+        except OSError as exc:
             print("Moybyte wifi scan failed:", exc)
-            return []
+            n = exc.args[0] if exc.args else 5
+            raise OSError(n, NO_SCAN.get(n, "error %s" % (n,)))
+        return None if nets is None else self._nets(nets)
 
     @staticmethod
     def _nets(raw):

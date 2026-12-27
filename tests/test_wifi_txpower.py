@@ -51,6 +51,16 @@ def _walk(lib, start, reasons):
     return seen
 
 
+def test_a_scan_that_did_not_run_is_no_empty_street(lib):
+    """moy_net.wifi_scan's answers: a count, none among them, only from a scan
+    that ran to its end; the radio down, or busy with its joins, is an errno."""
+    count, errno_ = lib.moy_net_host_scan_count, lib.moy_net_host_scan_errno
+    assert count(0, 0) == 0 and count(4, 0) == 4 and count(4, 1) == 4
+    assert [errno_(n) for n in (0, 4)] == [0, 0]
+    assert errno_(count(0, 1)) == 16                    # EBUSY: each one was cut short
+    assert errno_(-1) == 100 and errno_(-4) == 5        # ENETDOWN, EIO
+
+
 def test_full_power_is_the_first_try_with_nothing_remembered(lib):
     t = _table(lib)
     assert _recall(lib, t, "home") == 0

@@ -1022,10 +1022,24 @@ int moy_wifi_ap_mac(uint8_t mac[6]);
 int moy_wifi_mdns(const char *host);
 // The scan, polled: the first call asks for one and answers MOY_WIFI_SCANNING
 // until the driver's SCAN_DONE (or MOY_WIFI_SCAN_MS) ends it, then the count
-// found into `out`; -1 when the radio is down, or refused the scan (a station
-// still associating) for all of MOY_WIFI_SCAN_MS. moy_wifi_scan waits for
-// that answer on the caller's task.
+// found into `out`. None found is an answer only of a scan that ran to its
+// end: MOY_WIFI_SCAN_OFF is a radio that is down, MOY_WIFI_SCAN_BUSY one that
+// refused the scan for all of MOY_WIFI_SCAN_MS or ended each one unfinished
+// (its own joins held it), MOY_WIFI_SCAN_LOST records that could not be read.
+// moy_wifi_scan waits for that answer on the caller's task.
 #define MOY_WIFI_SCANNING (-2)
+#define MOY_WIFI_SCAN_OFF (-1)
+#define MOY_WIFI_SCAN_BUSY (-3)
+#define MOY_WIFI_SCAN_LOST (-4)
+// What a scan that ended with `n` records answers: `cut` is SCAN_DONE's
+// status saying it was ended unfinished.
+static inline int moy_wifi_scan_count(int n, int cut) {
+    return n == 0 && cut ? MOY_WIFI_SCAN_BUSY : n;
+}
+// The errno a scan's answer raises (ENETDOWN, EBUSY, EIO), 0 for a count.
+static inline int moy_wifi_scan_errno(int n) {
+    return n >= 0 ? 0 : n == MOY_WIFI_SCAN_OFF ? 100 : n == MOY_WIFI_SCAN_BUSY ? 16 : 5;
+}
 #define MOY_WIFI_SCAN_MS 15000u
 int moy_wifi_scan_poll(moy_wifi_ap_t *out, int max);
 int moy_wifi_scan(moy_wifi_ap_t *out, int max);

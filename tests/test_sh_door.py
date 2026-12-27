@@ -703,6 +703,18 @@ def test_wifi_is_the_face_of_the_settings_panels_service(console):
     ws.spine.wifi_release("ssh")
 
 
+def test_wifi_scan_says_why_it_did_not_run(console, monkeypatch):
+    ws, door = console
+
+    def off():
+        raise OSError(100, "the radio is off")
+    monkeypatch.setattr(ws.wifi, "scan_poll", off)
+    io, d = door()
+    assert call(d, "role", "wifi", "scan") == 1
+    assert io.out == "" and io.err == "wifi: the radio is off\n"
+    assert ws.leases.holders() == []
+
+
 def test_wifi_says_a_console_with_no_station_has_none(console):
     ws, door = console
     ws.wifi = None

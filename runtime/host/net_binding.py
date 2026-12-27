@@ -126,6 +126,8 @@ _SIGS = (
     ("moy_net_host_use_stored", [_Z, _Z], _I),
     ("moy_net_host_remember", [_I, _P, _Z, _P, _Z], _I),
     ("moy_net_host_txp_start", [ctypes.c_uint], ctypes.c_uint),
+    ("moy_net_host_scan_count", [_I, _I], _I),
+    ("moy_net_host_scan_errno", [_I], _I),
     ("moy_net_host_txp_next", [_I, ctypes.c_uint, _I, _I], ctypes.c_uint),
     ("moy_net_host_txp_table_size", [], _Z),
     ("moy_net_host_txp_recall", [ctypes.c_void_p, _P], ctypes.c_uint),

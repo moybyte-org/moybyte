@@ -75,6 +75,7 @@ static volatile uint8_t s_scan;         // SCAN_IDLE, _ASKING, _RUNNING or _DONE
 static uint32_t s_scan_ms;              // since when it is asked for, or runs
 static uint32_t s_ask_ms;               // the last ask of the driver
 static volatile uint8_t s_scan_again;   // scans the driver ended unfinished, asked again
+static volatile uint8_t s_scan_cut;     // the last one asked ended unfinished too
 static volatile uint8_t s_txp = MOY_WIFI_TXP_FULL;  // the max TX power the next attempt asks for
 static uint8_t s_txp_set = MOY_WIFI_TXP_FULL;      // the power the started driver holds, 0 unknown
 static uint8_t s_txp_lowered;           // a power below full was asked for this boot
@@ -87,7 +88,8 @@ static volatile uint8_t s_txp_search;   // a lower power is searched for (moy_wi
 // driver ends unfinished (SCAN_DONE's status: a connect of its own took the
 // radio, as a P4's C6 slave rejoining its stored network does at its start,
 // ending the first scan at once with no records) is asked again, up to
-// SCAN_AGAIN times.
+// SCAN_AGAIN times; the last one's cut is kept (s_scan_cut), so its empty
+// records are not read as no networks.
 enum { SCAN_IDLE, SCAN_ASKING, SCAN_RUNNING, SCAN_DONE };
 #define SCAN_ASK_MS 250u
 #define SCAN_AGAIN 3u
@@ -326,6 +328,7 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
                 s_scan_again++;
                 s_scan = SCAN_ASKING;
             } else {
+                s_scan_cut = d != NULL && d->status != 0;
                 s_scan = SCAN_DONE;
             }
         }
@@ -1031,19 +1034,20 @@ void moy_wifi_state(moy_wifi_state_t *out) {
 int moy_wifi_scan_poll(moy_wifi_ap_t *out, int max) {
     if (!s_st.on) {
         s_scan = SCAN_IDLE;
-        return -1;
+        return MOY_WIFI_SCAN_OFF;
     }
     uint32_t ms = (uint32_t)(moy_now_us() / 1000);
     if (s_scan == SCAN_IDLE) {
         s_scan = SCAN_ASKING;
         s_scan_again = 0;
+        s_scan_cut = 0;
         s_scan_ms = ms;
         s_ask_ms = ms - SCAN_ASK_MS;
     }
     if (s_scan == SCAN_ASKING) {
         if (ms - s_scan_ms >= MOY_WIFI_SCAN_MS) {
             s_scan = SCAN_IDLE;
-            return -1;
+            return MOY_WIFI_SCAN_BUSY;
         }
         if (ms - s_ask_ms >= SCAN_ASK_MS) {
             s_ask_ms = ms;
@@ -1061,17 +1065,18 @@ int moy_wifi_scan_poll(moy_wifi_ap_t *out, int max) {
             return MOY_WIFI_SCANNING;
         }
         esp_wifi_scan_stop();
+        s_scan_cut = 1;
     }
     s_scan = SCAN_IDLE;
     uint16_t n = (uint16_t)max;
     wifi_ap_record_t *recs = moy_kalloc(sizeof(*recs) * (size_t)max, MOY_LIFE_BRIEF, MOY_KMEM_PSRAM);
     if (recs == NULL) {
         esp_wifi_clear_ap_list();
-        return -1;
+        return MOY_WIFI_SCAN_LOST;
     }
     if (esp_wifi_scan_get_ap_records(&n, recs) != ESP_OK) {
         moy_kfree(recs);
-        return -1;
+        return MOY_WIFI_SCAN_LOST;
     }
     for (int i = 0; i < n; i++) {
         memcpy(out[i].ssid, recs[i].ssid, sizeof(out[i].ssid));
@@ -1080,7 +1085,7 @@ int moy_wifi_scan_poll(moy_wifi_ap_t *out, int max) {
         out[i].auth = (uint8_t)recs[i].authmode;
     }
     moy_kfree(recs);
-    return n;
+    return moy_wifi_scan_count(n, s_scan_cut);
 }
 
 // Waited for up to twice MOY_WIFI_SCAN_MS (the ask, then the scan), past the

@@ -13,6 +13,14 @@ int moy_net_host_remember(int ok, const char *password, size_t password_n,
     return moy_wifi_remember(ok, password, password_n, stored, stored_n);
 }
 
+int moy_net_host_scan_count(int n, int cut) {
+    return moy_wifi_scan_count(n, cut);
+}
+
+int moy_net_host_scan_errno(int n) {
+    return moy_wifi_scan_errno(n);
+}
+
 unsigned moy_net_host_txp_start(unsigned kept) {
     return moy_wifi_txp_start(kept);
 }
