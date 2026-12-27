@@ -84,10 +84,16 @@ static inline uint32_t row_at(const uint8_t *vram, unsigned at) {
 #define ROW(X) X(0, 4) X(1, 0) X(2, 12) X(3, 8) X(4, 20) X(5, 16) X(6, 28) X(7, 24)
 #define MIRRORED(X) X(0, 24) X(1, 28) X(2, 16) X(3, 20) X(4, 8) X(5, 12) X(6, 0) X(7, 4)
 
-// FOUR PIXELS A WORD, the leftmost its low byte. Every chip that runs this
-// takes a word at any address. SEVEN makes a mask of a pixel's seven bits,
-// its light left out, of a word with bit `b` set in some of its bytes.
+// FOUR PIXELS A WORD, the leftmost its low byte. A chip of ours loads and
+// stores one at any address, but its compiler, told that the type may stand
+// anywhere, takes it a byte at a time: there it is not told. SEVEN makes a
+// mask of a pixel's seven bits, its light left out, of a word with bit `b` set
+// in some of its bytes.
+#if defined __XTENSA__ || defined __riscv
+typedef uint32_t __attribute__((may_alias)) four_t;
+#else
 typedef uint32_t __attribute__((may_alias, aligned(1))) four_t;
+#endif
 #define EACH(byte) ((byte) * 0x01010101u)
 #define SEVEN(bits, b) (((bits) << (7 - (b))) - ((bits) >> (b)))
 
