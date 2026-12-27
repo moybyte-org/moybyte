@@ -1569,9 +1569,10 @@ _C = {"shown": "cond"}
 SCHEMA = {
     "page": {"title": "text", "status": "text", "shown": "action0", "arg": "lit", "world": "lit", "back": "lit",
              "rect": "ints"},
-    "group": dict(_C, caption="text", close="action0", look="lit", gap="int", size="lit", pad="lit", align="lit"),
+    "group": dict(_C, caption="text", close="action0", look="lit", gap="int", size="lit", pad="lit", align="lit",
+                  image="image"),
     "label": dict(_C, text="text", tone="text", wrap="lit", face="lit", size="lit", icon="text",
-                  lines="lit", align="lit", scale="int", w="int"),
+                  lines="lit", align="lit", scale="int", w="int", tag="lit", look="lit"),
     "rule": dict(_C),
     "note": dict(_C, icon="text", lines="texts"),
     "bubble": dict(_C, text="text", side="text", head="text", status="text", signal="int", tone="text",
@@ -1818,7 +1819,9 @@ def page(title, **p):
 
 def group(caption="", **p):
     """A column of rows under its caption: `look="card"` on a card, `"rules"`
-    ruled apart; `size="large"` its rows and controls a finger's size from
+    ruled apart, `"slot"` a card's place with nothing in it now, `"open"` on
+    the page with a card's margin; `image=` a state naming a picture drawn
+    under it; `size="large"` its rows and controls a finger's size from
     standing and its words a type role up; `pad=` its own margin; `align=`
     where a column shorter than its split's cell lies."""
     return _node("group", None, dict(p, caption=caption), _caller())
@@ -1830,7 +1833,10 @@ def label(text, **p):
     width (and its icon's where it shows one), `wrap="word"` breaks it at word breaks (at most `lines=`
     lines, then an ellipsis), `wrap="char"` anywhere, a line where its glyphs fill its width, `align=`, `tone=`, `icon=` before it;
     `scale=` draws its face at that whole scale (a display line), `w=`
-    keeps its text that wide at most (a measure of prose)."""
+    keeps its text that wide at most (a measure of prose). `tag=True`:
+    a heading or a short name, in capitals in a theme that sets them so;
+    `look="chip"` rings it in its tone's ink, `look="light"` draws it
+    in the regular weight in a large group."""
     where = _caller()
     if "lines" in p and (type(p["lines"]) is not int or p["lines"] < 1):
         raise UIError("N01", "ui.label lines=%r" % (p["lines"],), where=where,

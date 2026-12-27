@@ -55,6 +55,7 @@ from achievements import NotifyRole
 from front import FRONT as _FRONT
 import face_errors
 import moybyte as _moybyte
+import worn_look as _worn
 
 try:
     import moy_log as _L
@@ -84,7 +85,13 @@ class ThemeServer:
         self.__ws = ws
 
     def set(self, g, name, variant=None):
-        self.__ws.look.set_theme(name, variant=variant)
+        ws = self.__ws
+        if not _worn.is_file(name):
+            ws.look.set_theme(name, variant=variant)
+            return
+        pl = ws.run.player              # a look of the app's own
+        if ws.procs.pid_of(g) == pl.pid:
+            ws.look.worn.ask(pl.pid, ws.run.project.cart, name, variant)
 
     def set_variant(self, g, variant):
         self.__ws.look.set_theme_variant(variant)

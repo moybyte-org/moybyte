@@ -1286,10 +1286,11 @@ int moy_ui_button_x(moy_ui_box_t b, int flags, moy_ui_span_t label, int fs) {
 // A button's body: the field and its rings in the kind's shape (moy_ui_button_style): square with no radius
 // and no bevel as fills, else a rounded rect (native/moy_gfx/moy_shape.h),
 // a circle the shorter side across, a bevel the shade_hi/shade_lo ring.
+// `across` its icon and words, which a circle holds or the key is a pill.
 // *on gets the field under the text, *ring the rings.
 enum { BTN_ROUND = 0, BTN_CIRCLE = 1, BTN_SQUARE = 2 };
 
-static void button_body(draw_t *d, moy_ui_box_t b, const moy_ui_btn_style_t *bs, int *on,
+static void button_body(draw_t *d, moy_ui_box_t b, const moy_ui_btn_style_t *bs, int across, int *on,
                         int *ring) {
     int bg = bs->c[0], edge = bs->c[2];
     int n = bs->edge_w >= 0 ? bs->edge_w : metric(MOY_UI_K_BUTTON, MOY_UI_M_BUTTON_EDGE);
@@ -1309,7 +1310,7 @@ static void button_body(draw_t *d, moy_ui_box_t b, const moy_ui_btn_style_t *bs,
     int x = b.x, y = b.y, w = b.w, h = b.h;
     if (bs->shape == BTN_CIRCLE) {
         int dm = w < h ? w : h;
-        int wide = 2 * w >= 3 * h;          // a wide key is a pill
+        int wide = 2 * w >= 3 * h || (w > h && across > dm);    // a wide key is a pill
         int bw = wide ? w - (h - dm) : dm;
         x += (w - bw) / 2;
         y += (h - dm) / 2;
@@ -1426,7 +1427,7 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
                                        ? MOY_UI_T_SELECTION_INK : MOY_UI_T_INK);
     }
     if ((phase & MOY_UI_PHASE_FRAME) && (shaped || !surface(&d, b, kind, state, bg, edge))) {
-        button_body(&d, b, &bs, &on, &ring);
+        button_body(&d, b, &bs, button_iw(flags, fs) + t_w(&d.f, k->label.p, k->label.n, fs), &on, &ring);
         if (state == MOY_UI_DISABLED && on >= 0 && k->colors[0] != MOY_UI_FROM_STYLE) {
             // a disabled key's plate is faded too, half way to the surface
             // under it, as its ink is the disabled ink
@@ -1635,11 +1636,12 @@ int moy_ui_bar_item(const moy_ui_sink_t *s, moy_ui_box_t b, int flags, const moy
         moy_ui_focus(s, pill, MOY_UI_ITEM_CELL, 5 * fs, MOY_UI_MARK_PILL, u, NULL, &mi);
     }
     if (icon) {
-        moy_ui_box_t ib = {(int16_t)(cx - x0), (int16_t)iy, (int16_t)side, (int16_t)side};
+        int ix = k->trail && lw ? cx + lw + gap : cx;
+        moy_ui_box_t ib = {(int16_t)(ix - x0), (int16_t)iy, (int16_t)side, (int16_t)side};
         moy_ui_icon_in(s, k->icon, k->glyph, ib, ink, fs);
     }
     if (lw) {
-        int tx = icon ? cx + iw + gap : cx, ty = b.y + moy_ui_fdiv(b.h - d.f.line * fs, 2);
+        int tx = icon && !k->trail ? cx + iw + gap : cx, ty = b.y + moy_ui_fdiv(b.h - d.f.line * fs, 2);
         text(&d, k->label.p, ln, tx, ty, ink);
         if (ell) {
             text(&d, moy_ui_dots(ell).p, 3, tx + t_w(&d.f, k->label.p, ln, fs), ty, ink);

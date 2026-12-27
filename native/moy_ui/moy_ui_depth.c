@@ -4,6 +4,7 @@
 // them through moy_shape (native/moy_gfx/moy_shape.h).
 
 #include "moy_platform.h"
+#include "moy_path.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -264,6 +265,13 @@ static void depth_of(moy_ui_depth_t *d, moy_theme_look_t *lk, const char *name, 
     }
     d->card_line = whole(lk, "card.frame.w", 0);
     d->card_line_c = leaf(lk, "card.frame.c");
+    d->card_rules = num(leaf(lk, "cards"), 0) == 1;
+    d->card_cast = num(leaf(lk, "card.cast"), 0) != 0;
+    d->seek = (uint8_t)num(leaf(lk, "seek"), MOY_UI_SEEK_KNOB);
+    d->figures = num(leaf(lk, "figures"), 0) == 1 ? MOY_PATH_FIGURES : MOY_PATH_SANS_BOLD;
+    d->caps = num(leaf(lk, "caps"), 0) != 0;
+    d->large_dialogs = num(leaf(lk, "dialogs"), 0) == 1;
+    d->dim = (uint8_t)((num(leaf(lk, "picture_dim"), 0) * 255 + 50) / 100);
     d->line = whole(lk, "win.frame.w", 0);
     d->line_back = whole(lk, "win.frame_back.w", d->line);
     d->line_c = leaf(lk, "win.frame.c");
@@ -743,6 +751,23 @@ static void tint(const dd_t *d, int x, int y, int w, int h, int r, uint16_t c, i
     sh.stepped = s_depth.stepped;
     moy_shape_hole_t none = {0, 0, 0, 0, 0};
     moy_shape_shadow(&d->t, x, y, w, h, &sh, hole != NULL ? hole : &none);
+}
+
+void moy_ui_picture_dim(const moy_ui_sink_t *s, moy_ui_box_t b, int r, const int32_t *clip) {
+    if (!s_depth.dim) {
+        return;
+    }
+    dd_t d;
+    open_dd(s, &d, 1);
+    int x0 = clip[0] - d.t.cam_x, y0 = clip[1] - d.t.cam_y;
+    d.t.cx0 = x0 > d.t.cx0 ? x0 : d.t.cx0;
+    d.t.cy0 = y0 > d.t.cy0 ? y0 : d.t.cy0;
+    d.t.cx1 = x0 + clip[2] < d.t.cx1 ? x0 + clip[2] : d.t.cx1;
+    d.t.cy1 = y0 + clip[3] < d.t.cy1 ? y0 + clip[3] : d.t.cy1;
+    if (d.t.cx0 < d.t.cx1 && d.t.cy0 < d.t.cy1) {
+        moy_shape_hole_t none = {0, 0, 0, 0, 0};
+        tint(&d, b.x, b.y, b.w, b.h, r, 0, s_depth.dim, &none);
+    }
 }
 
 // The corners MOY_UI_MARK_TOP and MOY_UI_MARK_FOOT in `flags` name, as

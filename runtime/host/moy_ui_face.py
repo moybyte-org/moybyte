@@ -139,6 +139,13 @@ class moy_ui_depth_t(_c.Structure):
         ("card_line_c", _c.c_int32),
         ("sys_line_w", _c.c_int16),
         ("sys_line_c", _c.c_int32),
+        ("card_rules", _c.c_uint8),
+        ("card_cast", _c.c_uint8),
+        ("seek", _c.c_uint8),
+        ("figures", _c.c_uint8),
+        ("caps", _c.c_uint8),
+        ("dim", _c.c_uint8),
+        ("large_dialogs", _c.c_uint8),
     ]
 
 
@@ -315,7 +322,7 @@ class moy_theme_mapent_t(_c.Structure):
 
 class moy_theme_look_t(_c.Structure):
     _fields_ = [
-        ("v", _c.c_int32 * 291),
+        ("v", _c.c_int32 * 298),
         ("n_paints", _c.c_uint8),
         ("n_tiles", _c.c_uint8),
         ("n_appbtn", _c.c_uint8),

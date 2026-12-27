@@ -175,7 +175,7 @@ enum { SC_FOLLOW = 1 };
 enum { TB_PEEK = 1 };
 // A tools row lent to a site (`lit`); a button drawn as its icon alone, a fill, look="hero",
 // look="menu" (`btn`).
-enum { TL_LEND = 1, BT_ALONE = 1, BT_GROW = 2, BT_HERO = 4, BT_MENU = 8 };
+enum { TL_LEND = 1, BT_ALONE = 1, BT_GROW = 2, BT_HERO = 4, BT_MENU = 8, BT_TRAIL = 16 };
 // a rows list's lit: check=True; dir="col", its cells down the stack; pick=True (`uit_picks`)
 enum { RS_CHECK = 1, RS_COL = 2, RS_PICK = 4 };
 enum { RW_MID = 1, RW_GROW = 2, RW_WRAP = 4 };   // a row's lit: centred on the row it is a cell of; a fill of
@@ -189,6 +189,8 @@ enum { TE_RING = 1 };       // a text editor's lit: look="ring"   // a split's l
 enum { LT_WORD = 1, LT_CHAR = 2, LT_WRAP = 3, LT_FACE_SHIFT = 2, LT_ALIGN_SHIFT = 5, LT_LINES = 256,
        LT_FIT = 512,       // size="fit": its face only where its text fits the page's width
        LT_DISPLAY = 2048,   // face="display": MOY_UI_FONT_DISPLAY
+       LT_TAG = 4096,       // tag=True: in capitals where the theme's `caps`
+       LT_CHIP = 8192, LT_LIGHT = 16384,    // look="chip": ringed in its ink; "light": regular weight
        LT_TEXT = 1024 };   // size="text": in a placed row, as wide as its text
 
 typedef struct {
@@ -449,6 +451,7 @@ struct uit {
     uint8_t draw_clip_on;
     uint8_t menu_keys;          // the last menu drawn showed its items' letters (`draw_menu`)
     uint8_t on_plate;           // what draws now lies on a plate no region's ground is (`gen_ok`)
+    int16_t rule_lo, rule_hi;   // how far a rule across the split drawn now runs past it (`draw_split`)
     uint8_t in_cell;            // drawing a split's column: a button takes its natural width
     uit_pic_fn pic_fn;          // a card's or a picture's image, the front end's
     void *pic_ud;

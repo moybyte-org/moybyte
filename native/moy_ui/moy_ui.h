@@ -412,7 +412,13 @@ typedef struct {
     // and look colour.
     int16_t sys_line_w;
     int32_t sys_line_c;
+    // How a page's parts stand: a split's cards ruled apart with no plates (`cards`), or
+    // casting the theme's shadow (`card.cast`); a seek slider's look (MOY_UI_SEEK_*); the
+    // display face's figures (MOY_PATH_*); a button's, a tag's and a heading's words in capitals; how much
+    // of a picture's light goes (0..255); a page's dialogs drawn as a large group is.
+    uint8_t card_rules, card_cast, seek, figures, caps, dim, large_dialogs;
 } moy_ui_depth_t;
+enum { MOY_UI_SEEK_KNOB = 0, MOY_UI_SEEK_SOLID = 1, MOY_UI_SEEK_RULER = 2 };
 // win.header's, win.controls' and the bars' styles, in style.json's order
 enum { MOY_UI_HEAD_PLAIN = 0, MOY_UI_HEAD_FILL = 1, MOY_UI_HEAD_BAR = 2, MOY_UI_HEAD_GRAD = 3 };
 enum {
@@ -1002,6 +1008,10 @@ enum { MOY_UI_DESK = 1, MOY_UI_WINDOW = 2, MOY_UI_TAP = 8, MOY_UI_PANEL = 32, MO
 #define MOY_UI_NIGHT_INK 13
 #define MOY_UI_NIGHT_DIM 5
 void moy_ui_night(const moy_ui_sink_t *s, moy_ui_box_t b);
+// A place with nothing in it now (ui.group's look="slot"): a card's outline in dashes.
+void moy_ui_slot(const moy_ui_sink_t *s, moy_ui_box_t b);
+// The theme's `picture_dim` over a picture in box b at radius r, within `clip` (x, y, w, h).
+void moy_ui_picture_dim(const moy_ui_sink_t *s, moy_ui_box_t b, int r, const int32_t *clip);
 // moy_ui_api_begin's: the keys are another surface's this frame (a cart's
 // editor handle holds them), so no stop holds focus.
 #define MOY_UI_ELSEWHERE 4
@@ -1187,7 +1197,9 @@ int moy_ui_rec(const moy_ui_sink_t *s, int right, int top, int fs, int desk, moy
 // part's ink, the dim ink, `value`, the danger ink (the look's `danger_ink`,
 // else the danger buttons' ink).
 enum { MOY_UI_TONE_INK = 0, MOY_UI_TONE_DIM = 1, MOY_UI_TONE_VALUE = 2, MOY_UI_TONE_DANGER = 3,
-       MOY_UI_TONE_LOCKED = 4 };
+       MOY_UI_TONE_LOCKED = 4,
+       // a label's flags over its tone: ringed in that ink; in a large group, its regular weight
+       MOY_UI_TONE_CHIP = 16, MOY_UI_TONE_LIGHT = 32, MOY_UI_TONE_FLAGS = 48 };
 // Text in box b from its top (ui.label's `wrap`, `lines`, `align`, `tone`
 // and `face`): in font `role`, broken at word breaks in b.w into at most
 // `lines` lines (0: one), an ellipsis after the last where the text runs on;

@@ -614,7 +614,7 @@ void moy_ui_api_menu_danger(moy_ui_ctx_t *c, uint32_t rows) {
 void moy_ui_api_text(moy_ui_ctx_t *c, int lines, int centre, int tone, int role) {
     c->txt.lines = (int8_t)(lines < 0 ? 0 : lines > 16 ? 16 : lines);
     c->txt.centre = (int8_t)(centre >= 2 && centre <= 4 ? centre : centre != 0);
-    c->txt.tone = (int8_t)(tone < 0 || tone > MOY_UI_TONE_DANGER ? 0 : tone);
+    c->txt.tone = (int8_t)(tone < 0 || (tone & ~MOY_UI_TONE_FLAGS) > MOY_UI_TONE_DANGER ? 0 : tone);
     c->txt.role = (int8_t)((role < 0 || role > MOY_UI_FONT_RESULT) && role != MOY_UI_FONT_DISPLAY ? -1 : role);
 }
 
@@ -1197,6 +1197,12 @@ void moy_ui_api_card_at(moy_ui_ctx_t *c, const moy_ui_sink_t *s) {
     }
     moy_ui_box_t b = c->at;
     c->has_at = 0;
+    if (moy_ui_depth()->card_rules) {
+        return;                         // ruled apart by its split (moy_ui.h's card_rules)
+    }
+    if (moy_ui_depth()->card_cast) {
+        moy_ui_cast(s, b, MOY_UI_CAST_CARD, MOY_UI_UNDER_FULL);
+    }
     int flags = mua_ground_of(c) | MOY_UI_CARDED;
     moy_ui_box_t rows = b, last = b;
     if (flags & MOY_UI_DESK) {

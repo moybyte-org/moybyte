@@ -268,6 +268,11 @@ In the package format (`docs/theme_and_shell_2026-11.md` §2, style.json's
 | marks | `marks.<row/cell/card>.<focus/on/both>`: `mark` (`fill`/`tint`/`bar`/`ring`/`inset`/`outline`/`underline`/`none`), `c` and `ink` (roles), `w`, `gap`, `alpha`, `key` (width, colour); `marks.card.focus.lift` (`grow`, `rise`, `rim`); `focus.plate.alpha` (light, dark: an OS widget's pill) (`docs/theme_and_shell_2026-11.md` §3.3) | the engine's: a row's focus a 4 px bar, a cell's and card's a 2 px ring 2 px clear, `on` a `value` tint |
 | radii | `win_r`, `card_r`, `key_r`, `win_corners` (four flags) | 12, 10, 10, all |
 | card | `card.frame` (width, colour): a group card's frame, which a fill focus mark keeps inside | a dark card's 1 px rule, a light card's where it meets its ground's colour |
+| cards | `cards` (`plates`/`rules`: cells ruled apart by hairlines, no plate), `card.cast` (bool): whether a card casts `shadow` | plates, no |
+| sliders | `seek` (`knob`/`solid`/`ruler`): a slider's `look="seek"` | knob |
+| large words | `figures` (`atkinson`/`inter`): the display face's figures; `caps` (bool): a button's words, a tag's and a heading's in capitals | atkinson, no |
+| dialogs | `dialogs` (`plain`/`large`): a page's dialog, its title, rows and buttons, drawn as `ui.group(size="large")` draws its own | plain |
+| pictures | `picture_dim` (0 to 1): how far a picture, but not a drawing of shapes, goes toward the ground | 0 |
 | elevation | `shadow` (`soft`, colour, alpha, blur, dy; or `hard`, colour, dx, dy), `shadow_back` | no shadow |
 | backdrop | `backdrop.home`, `backdrop.desk`: lists of shapes (gap 9); `home_bg` | `bg` |
 | home | `dim_neighbours`; `on_backdrop.ink`, `.dim`, `.shadow` | no veil; `text`, `dim` |

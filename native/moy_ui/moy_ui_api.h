@@ -319,7 +319,7 @@ typedef struct {
     uint8_t stop, kind;             // kind: 1 a scroll region, 2 a dialog, 3 a popover
     int16_t used;                   // a dialog or popover: the body height it was laid out for
 } moy_ui_nest_t;
-#define MOY_UI_API_NEST 2
+#define MOY_UI_API_NEST 4
 // What a verb that opens a nest (ui.scroll, ui.text_view, ui.dialog,
 // ui.popover) answers when MOY_UI_API_NEST are open already: it opens none
 // and draws nothing, and each face reports it (Python and Lua raise, a

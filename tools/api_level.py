@@ -280,7 +280,8 @@ _LEVEL_24_NATIVE = re.compile(r"\b(moy_list_files|image_background|world_after|w
 # Level 29, the http device's request: by its C name in a native source (a wasm
 # module imports moybyte_dev_* alone, so its cart names the level itself).
 _LEVEL_29 = re.compile(r"\b(?:http\s*\.\s*(?=request)|moybyte\s*\.\s*(?=secret_))"
-                       r"(request|secret_set|secret_has)\s*\(")
+                       r"(request|secret_set|secret_has)\s*\("
+                       r"|\b(set_theme)\s*\(\s*[\"'][^\"']*(?:/|\.json)")     # an app's own look
 _LEVEL_29_NATIVE = re.compile(r"\b(moy_http_request|moy(?:byte)?_secret_(?:set|has))\b")
 _SOURCE = (".py", ".lua")
 _NATIVE_SOURCE = (".c", ".h", ".cc", ".cpp", ".rs", ".zig", ".wat")
@@ -356,7 +357,7 @@ def source_level(folder):
         for n, text in _texts(folder, sources):
             m = calls.search(text)
             if m:
-                return 29, "%s calls %s" % (n, m.group(1))
+                return 29, "%s calls %s" % (n, m.group(m.lastindex))
     wasm = os.path.join(folder, "main.wasm")
     if os.path.isfile(wasm):
         with open(wasm, "rb") as f:

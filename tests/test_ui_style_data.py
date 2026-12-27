@@ -454,14 +454,14 @@ def _px(cv, x, y):
     return cv._buf[i] << 8 | cv._buf[i + 1]
 
 
-def _drawn(th, kind, app=None, rect=(0, 0, 80, 24)):
+def _drawn(th, kind, app=None, rect=(0, 0, 80, 24), label="MM"):
     from runtime import ui_draw
     from runtime.host_canvas import make_system_canvas
     cv = make_system_canvas(90, 30)
     if _BLOCK[0] is not None:
         cv.theme_block(_BLOCK[0])
     cv.cls(1)
-    ui_draw.button(cv, th, rect, "MM", kind=kind, app=app)
+    ui_draw.button(cv, th, rect, label, kind=kind, app=app)
     return cv
 
 
@@ -489,6 +489,8 @@ def test_a_kind_draws_its_shape():
         circle = _drawn(th, "primary", app="calc", rect=(0, 0, 30, 24))
         assert _px(circle, 1, 12) == bg                    # 24 across, centred
         assert _px(circle, 15, 12) == _word(th["value"])
+        words = _drawn(th, "primary", app="calc", rect=(0, 0, 30, 24), label="MMMM")
+        assert _px(words, 1, 12) == _word(th["value"])     # words past the circle: a pill
         small = _drawn(th, "danger", app="calc")
         assert _px(small, 0, 0) == bg and _px(small, 6, 0) != bg
     finally:

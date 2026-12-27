@@ -1697,7 +1697,7 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
     }
     else if (!strcmp(name, "icon"))
         tslot = &N->t_icon;
-    else if (!strcmp(name, "image") && (kind == UIT_CARD || kind == UIT_PICTURE)) {
+    else if (!strcmp(name, "image") && (kind == UIT_CARD || kind == UIT_PICTURE || kind == UIT_GROUP)) {
         // the image state or row field it names, as text (the front end's: uit_on_pic)
         char tpl[UIT_ID_MAX + 3];
         snprintf(tpl, sizeof tpl, "{%s}", src);
@@ -1796,6 +1796,12 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
         else
             N->btn = (uint16_t)i, N->nbtn |= LT_LINES;
         return add_prop(e, node, name, src, repr, PK_LIT, i);
+    }
+    if (kind == UIT_LABEL && (!strcmp(name, "tag") || !strcmp(name, "look"))) {
+        if (name[0] == 'l' ? strcmp(src, "chip") && strcmp(src, "light") : strcmp(src, "True") && strcmp(src, "False"))
+            return uit_fail(e, UIT_E_KIND, UIT_MSG("label %s=%s", "%s %s"), name, src);
+        N->nbtn |= name[0] == 'l' ? (src[0] == 'c' ? LT_CHIP : LT_LIGHT) : src[0] == 'T' ? LT_TAG : 0;
+        return add_prop(e, node, name, src, repr, PK_LIT, 0);
     }
     if (kind == UIT_LABEL && !strcmp(name, "size")) {
         if (strcmp(src, "fit") && strcmp(src, "text"))
@@ -1982,12 +1988,13 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
     }
     if (!strcmp(name, "look") && kind == UIT_BUTTON) {
         // look="hero" (BT_HERO): the page's lead verb, half again a row's height, twice the pads, a
-        // wider least width; look="menu" (BT_MENU): a down chevron after its label, the menu it opens
-        if (strcmp(src, "hero") && strcmp(src, "menu"))
-            return uit_fail(e, UIT_E_KIND, UIT_MSG("button look=%s: \"hero\" or \"menu\"", "button look=%s"),
+        // wider least width; look="menu" (BT_MENU): a down chevron after its label, the menu it opens;
+        // look="trail" (BT_TRAIL): its icon after its label
+        if (strcmp(src, "hero") && strcmp(src, "menu") && strcmp(src, "trail"))
+            return uit_fail(e, UIT_E_KIND, UIT_MSG("button look=%s: \"hero\", \"menu\" or \"trail\"", "button look=%s"),
                             src);
-        N->btn |= src[0] == 'h' ? BT_HERO : BT_MENU;
-        return add_prop(e, node, name, src, repr, PK_LIT, src[0] == 'h' ? 1 : 2);
+        N->btn |= src[0] == 'h' ? BT_HERO : src[0] == 'm' ? BT_MENU : BT_TRAIL;
+        return add_prop(e, node, name, src, repr, PK_LIT, src[0] == 'h' ? 1 : src[0] == 'm' ? 2 : 3);
     }
     if (!strcmp(name, "look") && kind == UIT_TABLE) {
         // look="peek" (TB_PEEK): its rows run flat to its view's edge, the row the edge cuts
@@ -2371,8 +2378,10 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
     }
     if (!strcmp(name, "look") && kind == UIT_GROUP) {
         // "card": a captionless group drawn as a card (lit 1); "rules": its rows ruled apart (2);
-        // "night": a split's cell black in every theme, its words quiet (3)
-        N->lit = (uint8_t)(!strcmp(src, "card") ? 1 : !strcmp(src, "rules") ? 2 : !strcmp(src, "night") ? 3 : 0);
+        // "night": a split's cell black in every theme, its words quiet (3); "slot": a split's
+        // cell with nothing in it now, a card's outline in dashes (4); "open": a split's cell on
+        // the page itself, ruled apart as a card is where the theme rules its cards (5)
+        N->lit = (uint8_t)(!strcmp(src, "card") ? 1 : !strcmp(src, "rules") ? 2 : !strcmp(src, "night") ? 3 : !strcmp(src, "slot") ? 4 : !strcmp(src, "open") ? 5 : 0);
         return add_prop(e, node, name, src, repr, PK_LIT, N->lit);
     }
     if (!strcmp(name, "look") && kind == UIT_FOOT) {

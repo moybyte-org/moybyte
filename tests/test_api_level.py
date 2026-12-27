@@ -347,6 +347,7 @@ def _cart(tmp_path, files, api=None):
     ({"main.py": "import moybyte\nr = moybyte.http.request('http://a/')\n"}, 29),
     ({"main.lua": "moybyte.secret_set('k', 'http://a', 'A: b')\nmoybyte.http.request('http://a/')\n"}, 29),
     ({"src/main.c": "void init(void) { moy_secret_has(\"k\"); }\n"}, 29),
+    ({"main.lua": "set_theme('looks/a.json', 'dark')\n"}, 29),
     ({"src/main.c": "void init(void) { moy_http_request(u, \"GET\", \"\", 0, 0, 9); }\n"}, 29),
     ({"main.wasm": _wasm_importing(("moybyte.images", "image_sspr"))}, 2),
     ({"main.py": "def _init():\n    menuitem(1, 'Reset', _init)\n"}, 21),

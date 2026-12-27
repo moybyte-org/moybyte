@@ -204,6 +204,31 @@ static void drew(uit_t *e, int k, int t, int model, int row, const char *v, size
     }
 }
 
+// A theme's `caps`: a button's words, a tag's and a heading's in capitals, in place (each letter's capital is
+// as long: ASCII, Latin-1, and the letters of moy_text's map).
+static void upper(uint8_t *p, uint32_t n)
+{
+    if (!moy_ui_depth()->caps)
+        return;
+    for (uint32_t i = 0; i < n; i++) {
+        if (p[i] >= 'a' && p[i] <= 'z')
+            p[i] = (uint8_t)(p[i] - 32);
+        else if (p[i] == 0xc3 && i + 1 < n && p[i + 1] >= 0xa0 && p[i + 1] != 0xb7 && p[i + 1] != 0xbf)
+            p[++i] -= 32;
+        else if ((p[i] == 0xc4 || p[i] == 0xc5) && i + 1 < n) {
+            uint8_t c = p[++i];         // c caron and acute, d stroke; s and z caron
+            if (p[i - 1] == 0xc4 ? c == 0x8d || c == 0x87 || c == 0x91 : c == 0xa1 || c == 0xbe)
+                p[i] = (uint8_t)(c - 1);
+        }
+    }
+}
+static void capitals(uit_t *e, int k, int t, uint32_t at, uint32_t n)
+{
+    const uit_node_t *N = NODE(k);
+    if (t == N->t_main && (N->kind == UIT_BUTTON || N->kind == UIT_GROUP || (N->kind == UIT_LABEL && (N->nbtn & LT_TAG))))
+        upper((uint8_t *)e->scratch.p + at, n);
+}
+
 // A text prop now (`_t`), template `t` of node `k` (-1: none given): an
 // action's label for the main text a link or button names none of.
 static uint32_t text_t(uit_t *e, int k, int t, int model, int row, uint32_t *n)
@@ -212,10 +237,21 @@ static uint32_t text_t(uit_t *e, int k, int t, int model, int row, uint32_t *n)
     if (t < 0) {
         const char *s = t == N->t_main && N->act >= 0 ? uit_str(e, e->acts[N->act].label) : "";
         *n = (uint32_t)strlen(s);
-        return (uint32_t)uit_buf_put(&e->scratch, s, *n);
+        uint32_t put = (uint32_t)uit_buf_put(&e->scratch, s, *n);
+        capitals(e, k, t, put, *n);
+        return put;
     }
     uint32_t at = uit_tmpl_render(e, t, model, row, n);
     drew(e, k, t, model, row, e->scratch.p + at, *n);
+    capitals(e, k, t, at, *n);
+    return at;
+}
+
+// The heading (`group=`) row `r` of list `k` stands under.
+static uint32_t heading(uit_t *e, int k, int r, uint32_t *n)
+{
+    uint32_t at = uit_tmpl_render(e, NODE(k)->t_main, NODE(k)->slot, r, n);
+    upper((uint8_t *)e->scratch.p + at, *n);
     return at;
 }
 
@@ -317,6 +353,10 @@ static void over_for(uit_t *e, int k, int model, int row, moy_ui_ctx_t *c, moy_u
         int32_t ink = button_ink(e->scratch.p + at, n);
         if (ink >= 0)
             moy_ui_over_put(o, MOY_UI_OV_INK, &ink);
+    }
+    if (N->kind == UIT_BUTTON && (N->btn & BT_TRAIL)) {
+        int32_t one = 1;
+        moy_ui_over_put(o, MOY_UI_OV_TRAIL, &one);
     }
     if (N->kind == UIT_BUTTON && (N->btn & BT_MENU)) {
         // look="menu": a down chevron after its label, the menu it opens
@@ -1594,6 +1634,10 @@ static void label_rows_m(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int 
         e->scratch.n = mark;
     }
     a1 = text(e, k, 0, model, row, &n1);
+    if ((N->nbtn & LT_CHIP) && n1)
+        tone |= MOY_UI_TONE_CHIP;
+    if (N->nbtn & LT_LIGHT)
+        tone |= MOY_UI_TONE_LIGHT;
     // scale=: its face at that whole scale, never under the page's; w=: its text at most that wide
     int32_t sc = int_of(e, N->t_value, model, row, 0), cap = len_of(e, N->t_aux, model, row, 0);
     sc = sc > e->fs ? sc : 0;
@@ -1706,7 +1750,7 @@ static int col_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int m
     return h;
 }
 
-// What a group of size="large" draws through: the frame's sink with `large` set, or `s` itself.
+// What a group of size="large" draws through, or a dialog of a look with large ones: the frame's sink with `large` set, or `s` itself.
 // large_off undoes it, `was` what the context answered.
 typedef struct {
     moy_ui_sink_t s;
@@ -1717,7 +1761,10 @@ typedef struct {
 static const moy_ui_sink_t *large_on(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, large_t *l)
 {
     l->was = -1;
-    if (NODE(k)->kind != UIT_GROUP || !(NODE(k)->nbtn & GR_LARGE) || s->large)
+    int want = NODE(k)->kind == UIT_GROUP    ? NODE(k)->nbtn & GR_LARGE
+               : NODE(k)->kind == UIT_DIALOG ? moy_ui_depth()->large_dialogs
+                                             : 0;
+    if (!want || s->large)
         return s;
     l->s = *s;
     l->s.large = 1;
@@ -1923,7 +1970,7 @@ static UIT_OWN_FRAME void draw_cards(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
     KIDS(k, g)
     if (NODE(g)->t_value >= 0)
         subs = 1;
-    int margin = desk ? 16 : 8, foot = desk ? (subs ? 52 : 30) : 26 + (subs ? 6 : 0), cols = 0;
+    int margin = desk ? 16 : 8, foot = desk ? (subs ? 52 : 30) : 26 + (subs ? s->large ? 10 : 6 : 0), cols = 0;
     if (across > 0) {
         cols = across;
         moy_ui_api_measure(c, s, MOY_UI_MEASURE_PROGRESS, span_of("", 0), NULL, room);
@@ -1948,7 +1995,7 @@ static UIT_OWN_FRAME void draw_cards(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
     for (int r = 0; r < e->slots[m].nrows; r++) {
         uint32_t mark = e->scratch.n;
         if (N->t_main >= 0) {
-            uint32_t n, a = uit_tmpl_render(e, N->t_main, m, r, &n);
+            uint32_t n, a = heading(e, k, r, &n);
             if (!capped || n != cap.n || memcmp(e->scratch.p + a, cap.p, n)) {
                 if (grid)
                     moy_ui_api_grid(c, s, span_of("", 0), 0, 0, NULL);
@@ -3364,6 +3411,32 @@ static void split_id(const uit_t *e, char *out, size_t n, int k, int i, int own)
         snprintf(out + at, n - (size_t)at, own ? " %d.%d" : " %d", i, own);
 }
 
+// Whether cell `g` ends in a line where a theme rules its cards apart: a card, a slot, an open cell, or a
+// split or a switch that holds one.
+static int bounds(const uit_t *e, int g)
+{
+    const uit_node_t *N = &e->nodes[g];
+    if (N->kind == UIT_GROUP)
+        return N->lit == 1 || N->lit == 4 || N->lit == 5;
+    if (N->kind != UIT_SPLIT && N->kind != UIT_SWITCH && N->kind != UIT_CASE)
+        return 0;
+    for (int k = N->kid; k != (int)UIT_NONE; k = e->nodes[k].next)
+        if (bounds(e, k))
+            return 1;
+    return 0;
+}
+
+// A split's cell with a picture (`image=`): over the whole of it, under what it holds.
+static void cell_picture(uit_t *e, int g, int model, int row, const int32_t cell[4])
+{
+    uint32_t a, n;
+    pic_held(e, g, model, row, &a, &n);
+    if (!n || cell[2] <= 0 || cell[3] <= 0)
+        return;
+    int32_t r[12] = {cell[0], cell[1], cell[2], cell[3], cell[0], cell[1], cell[2], cell[3], 0, 0, 0, 0};
+    e->pic_fn(e->pic_ud, g, e->scratch.p + a, n, r);
+}
+
 static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model,
                                      int row)
 {
@@ -3403,6 +3476,9 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         cut = moy_ui_api_cut(c, 1);
     }
     int32_t at = 0;
+    // a theme that rules its cards apart: a split under no other runs its rules through its pad
+    int plates = moy_ui_depth()->card_rules;
+    int32_t rule_lo = e->rule_lo + pad, rule_hi = e->rule_hi + pad;
     for (int i = 0; i < nk && i < nz; i++) {
         int g = kids[i];
         int32_t sz = i < nk - 1 ? spans[i] : room - at, y = r[1] + at;   // the last: the rest
@@ -3413,13 +3489,24 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
             moy_ui_api_measure(c, s, MOY_UI_MEASURE_PROGRESS, span_of("", 0), NULL, m);
             y = m[1];
         }
-        if (i && (N->lit & SP_RULE)) {
+        int ruled = plates && i && (bounds(e, g) || bounds(e, kids[i - 1]));
+        if (ruled) {                    // a hairline where the plates' gap would be, edge to edge
+            int32_t half = gap / 2, w = e->fs;
+            if (across)
+                fill_token(s, r[0] + at - gap + half, r[1] - rule_lo, w, r[3] + rule_lo + rule_hi, MOY_UI_T_BORDER);
+            else
+                rule_in(c, s, r[0] - rule_lo, y - gap + half, r[2] + rule_lo + rule_hi, w);
+        } else if (i && (N->lit & SP_RULE)) {
             int32_t mid = at - gap + gap / 2;
             if (across)
                 fill_token(s, r[0] + mid, r[1], 1, r[3], MOY_UI_T_BORDER);
             else
                 rule_in(c, s, r[0], y - gap + gap / 2, r[2], 1);
         }
+        // a rule across the cell runs on to the rule before and after it, or to the split's edges
+        e->rule_lo = (int16_t)(!plates ? 0 : ruled ? gap - gap / 2 : i ? 0 : rule_lo);
+        e->rule_hi = (int16_t)(!plates || (i < nk - 1 && !bounds(e, g) && !bounds(e, kids[i + 1])) ? 0
+                               : i < nk - 1 ? gap / 2 : rule_hi);
         int32_t cell[4] = {across ? r[0] + at : r[0], across ? r[1] : y, across ? sz : r[2],
                            across ? r[3] : sz};
         at += sz + gap;
@@ -3466,9 +3553,12 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         if (NODE(g)->lit == 1) {        // look="card": its card's plate behind the cell
             moy_ui_api_at(c, cell[0], cell[1], cell[2], cell[3]);
             moy_ui_api_card_at(c, s);
+        } else if (NODE(g)->lit == 4) { // look="slot"
+            moy_ui_slot(s, (moy_ui_box_t){(int16_t)cell[0], (int16_t)cell[1], (int16_t)cell[2], (int16_t)cell[3]});
         } else if (NODE(g)->lit == 3) { // look="night"
             moy_ui_night(s, (moy_ui_box_t){(int16_t)cell[0], (int16_t)cell[1], (int16_t)cell[2], (int16_t)cell[3]});
         }
+        cell_picture(e, g, model, row, cell);
         // its own pad= in from the card, and align= by the height it drew at last: a column
         // shorter than its cell is a region of its own height, set in the middle or at the end
         int32_t in = space_unit(e) * NODE(g)->btn, box[4];
@@ -5126,7 +5216,7 @@ static UIT_OWN_FRAME void draw_rows(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink
     int capped = 0;
     for (int r = 0; r < e->slots[N->slot].nrows; r++) {
         if (N->t_main >= 0) {
-            uint32_t n, at = uit_tmpl_render(e, N->t_main, N->slot, r, &n);
+            uint32_t n, at = heading(e, k, r, &n);
             if (!capped || n != cap_n || memcmp(e->scratch.p + at, e->scratch.p + cap_at, n)) {
                 if (capped)
                     moy_ui_api_group(c, s, span_of("", 0), NULL);
@@ -5293,6 +5383,8 @@ static UIT_OWN_FRAME void draw_dialog(uit_t *e, moy_ui_ctx_t *c, const moy_ui_si
             uit_buf_printf(&b, "%s", uit_str(e, e->acts[e->btns[N->btn + i]].label));
         }
     }
+    if (b.p)
+        upper((uint8_t *)b.p, (uint32_t)b.n);
     // the labels joined by NULs: b.n counts them (uit_buf_printf of "%c", 0 adds one byte)
     // the verb's kind, the toolkit's: primary (1), or with kind="danger" danger (3)
     int pick = moy_ui_api_dialog(c, s, sspan(e, a1, n1), (const uint8_t *)(b.p ? b.p : ""), b.n,
@@ -5653,9 +5745,12 @@ static void draw_node(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
     case UIT_EMPTY:
         draw_empty(e, c, s, k, model, row);
         break;
-    case UIT_DIALOG:
-        draw_dialog(e, c, s, k, model, row);
+    case UIT_DIALOG: {
+        large_t big;
+        draw_dialog(e, c, large_on(e, c, s, k, &big), k, model, row);
+        large_off(e, c, &big);
         break;
+    }
     case UIT_TEXT_VIEW:
         draw_text_view(e, c, s, k, model, row);
         break;

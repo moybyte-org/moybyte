@@ -109,6 +109,7 @@ import shell_layout as _shell_layout
 import layout_base as _layout_base
 import iconsets as _iconsets
 import pointers as _pointers
+from worn_look import WornLook
 _ui_is_light = _ui_draw.is_light
 
 def _ui_text_w(t):
@@ -328,6 +329,7 @@ class Appearance:
         self._pic_last = None
         self._pic_epoch = 0
         self._wall_force = False
+        self.worn = WornLook(self)      # an app's own look, while it shows
         # `custom` while it is the theme being changed (theme_custom.Custom),
         # whether its last change is unwritten, and the debounce's clock.
         self._cust = None
@@ -888,7 +890,9 @@ class Appearance:
         """Once per frame, before the redraw gate (`Workstation.frame`): apply
         the latest change -- one install from bytes however many came since
         the last frame -- and write `custom` once the changes have settled
-        AUTOSAVE_S. A frame with nothing changed costs one attribute read."""
+        AUTOSAVE_S. A frame with nothing changed costs an attribute read or two."""
+        if self.worn.asked is not None or self.worn.on is not None:
+            self.worn.tick()
         c = self._cust
         if c is None:
             return
@@ -1586,6 +1590,12 @@ class Appearance:
         `variant` picks the theme's dark/light presentation (None keeps the
         current variant, so existing name-only callers are untouched)."""
         ws = self.ws
+        own = self.worn.held(name, variant)
+        if own is not None:
+            if persist:
+                ws.system.set("theme", own[0], persist=False)
+                ws.system.set("theme_variant", own[1])
+            return
         if name != CUSTOM and self._cust is not None:
             self.commit()                      # leaving custom is an exit
             self._cust = None
@@ -1638,6 +1648,12 @@ class Appearance:
             self._slot_src = None
             self._packages_moved()
         return rc, notes
+
+    def slot_lent(self, on):
+        """The install slot holds an app's look (`on`), or nothing a theme of
+        the same name may be read from any more."""
+        self._slot_src = None if on else b""
+        self._slot_gen = None
 
     def uninstall_theme(self):
         """Drop the installed theme package: only the seeds remain."""

@@ -1133,12 +1133,16 @@
    "head": "tpl",
    "level": 1,
    "props": {
+    "image": {
+     "type": "name",
+     "level": 2
+    },
     "close": {
      "type": "action|hook",
      "level": 2
     },
     "look": {
-     "type": "word:card,rules,night",
+     "type": "word:card,rules,night,slot,open",
      "level": 2
     },
     "gap": {
@@ -1274,6 +1278,14 @@
     "align": {
      "type": "word:start,center,end",
      "level": 1
+    },
+    "tag": {
+     "type": "bool",
+     "level": 2
+    },
+    "look": {
+     "type": "word:chip,light",
+     "level": 2
     },
     "scale": {
      "type": "int",
@@ -1596,7 +1608,7 @@
      "level": 2
     },
     "look": {
-     "type": "word:hero,menu",
+     "type": "word:hero,menu,trail",
      "level": 2
     }
    }
