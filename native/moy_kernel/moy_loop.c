@@ -91,7 +91,7 @@ static struct {
     bool slept;
     // the frame
     bool lit, capture, health_armed, measuring;
-    bool dark;                  // the ladder's panel dark: the station rests
+    bool rest;                  // the station rests: the panel dark, no computer signed in
     int light_top;              // the full rung's light, 1..255 (Brightness)
     uint32_t frames, drawn, started_at;
     uint32_t front_drawn;           // frames a kernel run in front drew
@@ -811,10 +811,14 @@ void moy_match_kernel_perf(void *v, uint32_t now);
 #endif
 #pragma weak moy_match_kernel_perf
 // The station's power save is the idle ladder's alone (native/moy_net/
-// moy_net.h): modem sleep while the panel is dark, none awake. Weak, so an
-// image without the kernel's WiFi driver rests nothing.
+// moy_net.h): modem sleep while the panel is dark, none awake, and none while
+// a computer is signed in over SSH, whose every round trip a sleeping station
+// holds for a beacon. Weak, so an image without the kernel's WiFi driver
+// rests nothing, and one without SSH has nobody signed in.
 void moy_wifi_rest(bool rest);
 #pragma weak moy_wifi_rest
+int moy_ssh_signed(void);
+#pragma weak moy_ssh_signed
 
 static void account(uint32_t elapsed) {
     if (L.heavy == NULL) {
@@ -916,11 +920,12 @@ int moy_loop_step(void) {
         moy_loop_say("Moybyte power save: %s (idle %us)", moy_idle_name(L.idle.state),
                      (unsigned)moy_idle_get(&L.idle, L.idle.state));
     }
-    bool dark = L.idle.state >= MOY_IDLE_BLANK;
-    if (dark != L.dark && moy_wifi_rest != NULL) {
-        moy_wifi_rest(dark);
+    bool rest = L.idle.state >= MOY_IDLE_BLANK
+                && !(moy_ssh_signed != NULL && moy_ssh_signed());
+    if (rest != L.rest && moy_wifi_rest != NULL) {
+        moy_wifi_rest(rest);
     }
-    L.dark = dark;
+    L.rest = rest;
     mark(MOY_ST_IDLE);
     if (ops->pointer != NULL) {
         ops->pointer(now, click, io.swallow);

@@ -21,6 +21,8 @@ enum {
 void moy_loop_host_cost(int stage, uint32_t us);
 // What the next frames' inputs answer.
 void moy_loop_host_input(bool click, bool active);
+// Whether a computer is signed in over SSH.
+void moy_loop_host_signed(bool in);
 // Bytes for the dev channel's reader.
 void moy_loop_host_feed(const uint8_t *bytes, size_t n);
 // The stage tokens since the last clear, space-separated; and the clear.

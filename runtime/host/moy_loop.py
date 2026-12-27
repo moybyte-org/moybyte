@@ -103,6 +103,7 @@ _SIGS = (
     ("moy_loop_host_init", [_I, _B, _U32], None),
     ("moy_loop_host_clock", [_U32], None),
     ("moy_loop_host_input", [_B, _B], None),
+    ("moy_loop_host_signed", [_B], None),
     ("moy_loop_host_advance", [_U32], None),
     ("moy_loop_host_cost", [_I, _U32], None),
     ("moy_loop_host_feed", [ctypes.c_char_p, ctypes.c_size_t], None),

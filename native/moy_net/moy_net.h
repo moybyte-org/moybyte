@@ -1033,7 +1033,8 @@ int moy_wifi_mac(uint8_t mac[6]);
 // The station's power-save mode (wifi_ps_type_t), -1 before the driver. It is
 // none from the station's start (moy_wifi_on) and modem sleep while the idle
 // ladder rests it: moy_wifi_rest, which the kernel's loop alone calls, as its
-// panel goes dark and wakes (native/moy_kernel/moy_loop.c). No feature sets it.
+// panel goes dark and wakes (native/moy_kernel/moy_loop.c), and keeps it awake
+// for a computer signed in over SSH. No feature sets it.
 int moy_wifi_ps(void);
 void moy_wifi_rest(bool rest);
 // Whether a join this boot asked the radio for less than full power (the

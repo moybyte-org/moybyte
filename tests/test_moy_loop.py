@@ -355,6 +355,21 @@ def test_the_station_rests_only_while_the_ladder_has_the_panel_dark():
     L.unregister()
 
 
+def test_the_station_stays_awake_for_a_computer_signed_in_over_ssh():
+    ladder(blank=1)
+    L._lib().moy_loop_host_signed(True)
+
+    def radio(a, b):
+        return [(t, tok) for t, _s, log in walk(a, b) for tok in log.split()
+                if tok.startswith("radio=")]
+    assert radio(1000, 3000) == [] and L.idle()[0] == 3
+    L._lib().moy_loop_host_signed(False)
+    assert radio(3250, 3500) == [(3250, "radio=rest")]
+    L._lib().moy_loop_host_signed(True)
+    assert radio(3750, 4000) == [(3750, "radio=awake")]
+    L.unregister()
+
+
 def test_a_tap_on_a_dimmed_screen_is_a_tap():
     ladder(dim=1)
     rows = walk(1000, 2500, active_at=(2500,))

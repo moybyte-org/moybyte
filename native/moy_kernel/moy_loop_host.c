@@ -96,6 +96,17 @@ void moy_wifi_rest(bool rest) {
     tok(rest ? "radio=rest" : "radio=awake");
 }
 
+// A computer signed in over SSH, as the loop asks it.
+static int s_signed;
+
+int moy_ssh_signed(void) {
+    return s_signed;
+}
+
+void moy_loop_host_signed(bool in) {
+    s_signed = in;
+}
+
 static bool h_backlight(int level) {
     char b[24];
     snprintf(b, sizeof(b), "light=%d", level);
@@ -170,6 +181,7 @@ static const moy_loop_ops_t HOST_OPS = {
 
 void moy_loop_host_init(int fps_cap, bool can_dim, uint32_t clock_ms) {
     memset(&H, 0, sizeof(H));
+    s_signed = 0;
     H.can_dim = can_dim;
     H.clock_us = (uint64_t)clock_ms * 1000u;
     moy_loop_init(&HOST_OPS, fps_cap);
