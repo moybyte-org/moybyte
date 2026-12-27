@@ -113,6 +113,10 @@ and `PERF` lines split it by stage, `HITCH` names the stage of a frame over
 | A small canvas in the kernel's front on the 320x240 S3s | a run whose canvas is its own (every PICO-8 import's 128x128) takes the kernel loop's foreground on the T-Deck and the CoreS3, folded into console mode's rect as the Guition S3 folds its game, and a declared view the console shows as a band of rows (the importer's 128x120 trim) goes with it (moy_play.h's `view` op): the console's Python frame, which had driven every such run, is gone from it (the A/B is on #66) | 2026-12-13 | `_front_binder` in `device/desktop_spine.py`; the banded fold's front in `native/moy_glass/modmoy_glass.c` |
 | A PlayStation picture by the chip on a P4 | a module's 15-bit rows in PSRAM become RGB565 ones by the BitScrambler between two GDMA channels (the OS row `moy_rows_convert`), where the renderer's core did it pixel by pixel (the A/B is on #467) | 2026-12-27 (#467) | `native/moy_elf/moy_rows565.c`; `picture` in `experiments/retro_go/port/ps1.c` |
 | A PlayStation jump through a register with a load beside it | the load lands in generated code where the target's first instruction leaves its register, which the target's head says; each such jump had gone through the dispatcher in C, and a game that passes arguments so did it over a thousand times a frame (the count and the A/B are on #467) | 2026-12-27 (#467) | `emit_jump_reg` and `rv32rec_lands` in `pcsx.patch` |
+| The PlayStation's sound mixed by a P4's vector unit | each voice's volumes by pcsx-esp32's kernel (`spu/spu_mix.c`), which its first mix checks against the C, about a third of the C's time. It had shown nothing at 256 KB of L2 cache beside the console, where other waits covered it | 2026-12-27 (#467) | `PCSX_PIE` in `experiments/retro_go/build.py`; `pcsx.patch` |
+| A P4 JIT's publish that waits for nobody | a publish into code finds it without the process table's lock; the other core is interrupted only where it has the code in a window, which a game's drawing thread never has; and the publishing core sets that one window and keeps the rest. A racing game publishes 141 times a frame (the counts and the A/B are on #467) | 2026-12-27 (#467) | `moy_u_publish` in `native/moy_elf/moy_umode.c` |
+| A module's large blocks in one window | a P4 core has five slots for a module's mappings, and the PlayStation core went over some thirteen in a frame, with a trap at each one a slot was taken from; its blocks of 16 KB and more are pieces of one mapping, where the console has that in one piece | 2026-12-27 (#467) | `moy_rg_window` in `experiments/retro_go/port/moy_rg_room.c` |
+| A game's own start at 60 refreshes | each refresh reads a frame of the PSRAM the game runs from; the Waveshare P4's panel is at 60 in such a start in place of its own 70 | 2026-12-27 (#467) | `moy_dsi_line_more` in `native/p4/moy_dsi/moy_dsi_panel.h` |
 | The audio feeder off the VM's core | the synth renders on core 0, beside the panel's feeder, so a cart's own sound no longer comes out of its frames; on the P4s first (their stereo stage), then on the T-Deck and the CoreS3, where a PICO-8 cart's music had rendered inside every frame of the cart (the A/B is on #66); the Guition S3 keeps core 1 until it is measured there | P4s `e49ad3c62` 2026-11-05; T-Deck and CoreS3 2026-12-13 | `MOY_AUDIO_CORE` in each board's `mpconfigboard.h`; `native/moy_kernel/moy_tasks.h` |
 | A stream's decoder in internal SRAM | REVERTED (owner, 2026-12-10, #320): the media task's stack and decoder state are PSRAM on every board, since a station's start with them internal took a T-Deck's internal SRAM to 8 KB free; a board whose decode does not keep up is measured and decided on its own (the lever was the owner's over QIO flash and an IRAM decoder copy, 2026-11-10) | `28c6bea20` 2026-11-10 (#66) | `native/moy_media/moy_media.h` |
 | A cart's machine code in PSRAM | the auto-native compile's code goes to a PSRAM block and runs through the page's I-bus alias, so a Python cart takes no internal SRAM for it; the code runs through the I-cache like flash code, a frame cost within a few percent (the A/B is on #360) | `1ad07d5a1` 2026-12-05 (#360) | `tools/patch_native_code_psram.py`, taken by each S3 board with PSRAM |
@@ -152,11 +156,12 @@ miss; a method cache keyed by (type, name) is what would remove it.
   code; A/B'd with the Retro cart's PlayStation module on the Waveshare P4,
   2026-12-27, the figures are on #467): the data cache's changed nothing at
   512 KB of L2 cache and cost a little at 256 KB, the L2 cache's cost more.
-- **The PlayStation's sound mixed by a P4's vector unit** (pcsx-esp32's
-  `spu/spu_mix.c`, in the encodings of a P4 before v3; two commercial games on
-  the Waveshare P4, 2026-12-27, frames 4,201 to 6,000, two runs each, frames a
-  second): a platformer 43.3 without and 43.2 with, a racer 39.1 and 39.6, and
-  no less sound missing. A game's voices are a small part of its frame.
+- **The PlayStation's polygons drawn by a P4's vector unit** (pcsx-esp32's
+  spans in the encodings of a P4 before v3, every picture the same as the C's
+  in a simulator; two commercial games on the Waveshare P4 in a start of their
+  own, 2026-12-27, frames 4,201 to 6,000, one run each, the figures are on
+  #467): at most 0.3 pictures a second more, and a platformer's emulation
+  slightly slower. The rows in assembly are as good.
 - **The PlayStation's renderer drawing on while the chip converts a picture**
   (a thread of the module's waits for `moy_rows_convert`, and the commands
   behind the picture that touch none of it are drawn meanwhile; the same games
