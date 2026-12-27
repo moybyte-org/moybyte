@@ -1,0 +1,348 @@
+"""A stand-in home server for Moy Home's tests and for running the app on a PC:
+the part of Home Assistant's REST API the app asks, written from its public
+documentation (the REST, conversation, weather and media player pages), with a
+small made-up house behind it. It holds none of its code.
+
+    .venv/bin/python tests/fake_home.py [--port 8123] [--extra 1000]
+
+prints its address and a token made for that run. The user the token stands
+for is no administrator, as the app's guide asks for: `/api/template` and what
+else the documentation keeps for one answers 401.
+
+What a test turns: `home.states` (the entities), `home.asked` (each request:
+method, path, its JSON), `home.up` (False hangs up on everyone), `home.slow`
+(seconds before an answer), `home.big(n)` (n entities more).
+"""
+
+import argparse
+import datetime
+import http.server
+import io
+import json
+import secrets
+import socket
+import struct
+import threading
+import time
+import zlib
+
+DEG = "\u00b0C"
+FAVOURITES = ["Morning Calm", "Kitchen Jazz", "Kids Party", "News"]
+
+
+# An answer in steps, as an assistant asked for a recipe writes one.
+PANCAKES = """Pancakes for four
+- 200 g flour
+- 2 eggs
+- 300 ml milk
+- salt, butter, sugar and a lemon
+1. Whisk 200 g of flour, 2 eggs, 300 ml of milk and a pinch of salt until nothing is lumpy.
+2. Leave the batter alone for 20 minutes.
+3. Melt a little butter in a pan, and pour in just enough batter to cover it.
+4. Turn it when the edge is brown, about 1 minute a side.
+5. Keep them warm under a cloth, and eat them with sugar and lemon."""
+
+
+def _png(side, top, bottom):
+    """A picture of two colours, `side` pixels square."""
+    rows = b"".join(b"\0" + bytes(top if y < side // 2 else bottom) * side for y in range(side))
+
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data)))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def cover(kind="png"):
+    """A cover the console's picture part reads: a "png" of 128 pixels square, a "jpeg" of 640 as
+    a speaker hands one over, or a "progressive" one, which it does not read."""
+    if kind == "png":
+        return _png(128, (91, 91, 230), (232, 120, 77))
+    from PIL import Image, ImageDraw
+    im = Image.new("RGB", (640, 640), (91, 91, 230))
+    d = ImageDraw.Draw(im)
+    d.rectangle((0, 320, 640, 640), fill=(232, 120, 77))
+    d.ellipse((200, 200, 440, 440), fill=(250, 236, 200))
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=88, progressive=kind == "progressive")
+    return out.getvalue()
+
+
+def _now():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+
+class Home:
+    def __init__(self, port=0, host="127.0.0.1"):
+        self.token = secrets.token_urlsafe(48)
+        self.states, self.asked = {}, []
+        self.up, self.slow = True, 0
+        self.talks = {}                 # conversation id -> the sentences said
+        self.answered_by = []           # each sentence's agent, the built-in one where none was named
+        self.picture = _png(320, (91, 91, 230), (232, 120, 77))
+        self._house()
+        home = self
+
+        class Handler(_Handler):
+            pass
+        Handler.home = home
+        self.server = http.server.ThreadingHTTPServer((host, port), Handler)
+        self.server.daemon_threads = True
+        self.url = "http://%s:%d" % (host, self.server.server_address[1])
+        self._thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self._thread.start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    # -- the house ------------------------------------------------------------
+
+    def put(self, entity, state, **attributes):
+        now = _now()
+        self.states[entity] = {
+            "entity_id": entity, "state": str(state), "attributes": attributes,
+            "last_changed": now, "last_reported": now, "last_updated": now,
+            "context": {"id": secrets.token_hex(13), "parent_id": None, "user_id": None}}
+        return self.states[entity]
+
+    def _sensor(self, name, title, kind, value, unit):
+        self.put("sensor." + name, value, state_class="measurement", unit_of_measurement=unit,
+                 device_class=kind, friendly_name=title)
+
+    def _player(self, name, title, state="idle", **more):
+        self.put("media_player." + name, state, volume_level=0.3, is_volume_muted=False,
+                 source_list=list(FAVOURITES), group_members=["media_player." + name],
+                 device_class="speaker", friendly_name=title, supported_features=4127295, **more)
+
+    def _house(self):
+        self.put("conversation.home_assistant", "unknown", friendly_name="Home Assistant")
+        self.put("conversation.kitchen_helper", "unknown", friendly_name="Kitchen helper")
+        self._sensor("living_room_temperature", "Living room temperature", "temperature", 21.4, DEG)
+        self._sensor("living_room_humidity", "Living room humidity", "humidity", 48, "%")
+        self._sensor("kitchen_temperature", "Kitchen temperature", "temperature", 22.1, DEG)
+        self._sensor("kitchen_humidity", "Kitchen humidity", "humidity", 52, "%")
+        self._sensor("bedroom_temperature", "Bedroom temperature", "temperature", "unavailable", DEG)
+        self.put("weather.home", "partlycloudy", temperature=16.0, temperature_unit=DEG, humidity=62,
+                 pressure=1019.0, pressure_unit="hPa", wind_speed=11.2, wind_speed_unit="km/h",
+                 precipitation_unit="mm", attribution="Made up", friendly_name="Home",
+                 supported_features=3)
+        self._player("living_room", "Living room", "playing", media_content_type="music",
+                     media_title="Paper Boats", media_artist="Milo & The Pines",
+                     media_album_name="Harbour", media_duration=214, media_position=61,
+                     media_position_updated_at=_now())
+        self._player("kitchen", "Kitchen")
+        # What the app must never offer, and what it does not show yet.
+        self.put("lock.front_door", "locked", friendly_name="Front door")
+        self.put("alarm_control_panel.house", "armed_home", friendly_name="House alarm")
+        self.put("cover.garage", "closed", device_class="garage", friendly_name="Garage door")
+        self.put("valve.water", "open", friendly_name="Water main")
+        self.put("switch.heater", "off", friendly_name="Heater")
+        self.put("light.hall", "on", brightness=180, friendly_name="Hall")
+
+    def big(self, n):
+        """`n` more entities, each with the attributes a real one carries."""
+        for i in range(n):
+            self.put("sensor.extra_%d" % i, i, state_class="measurement", unit_of_measurement="W",
+                     device_class="power", friendly_name="Extra plug %d power" % i,
+                     options=["a", "b"], icon="mdi:flash", note='a "quoted" \\ {brace} [list]')
+
+    # -- what is asked of it --------------------------------------------------
+
+    def forecast(self, kind):
+        start = datetime.datetime.now(datetime.timezone.utc).replace(minute=0, second=0, microsecond=0)
+        step = datetime.timedelta(hours=1) if kind == "hourly" else datetime.timedelta(days=1)
+        looks = ["partlycloudy", "cloudy", "rainy", "rainy", "cloudy", "sunny", "sunny", "clear-night"]
+        out = []
+        for i in range(24 if kind == "hourly" else 7):
+            row = {"datetime": (start + step * i).isoformat(), "condition": looks[i % len(looks)],
+                   "temperature": 16.0 + (i % 5), "precipitation_probability": (i * 10) % 100,
+                   "precipitation": 0.0, "humidity": 60, "wind_speed": 11.2, "wind_bearing": 200.0}
+            if kind != "hourly":
+                row["templow"] = 9.0 + (i % 3)
+            out.append(row)
+        return out
+
+    def service(self, domain, name, data, wants):
+        """(status, answer) of an action: the states it changed, and what it
+        returns where one was asked for."""
+        targets = data.get("entity_id") or []
+        targets = [targets] if isinstance(targets, str) else list(targets)
+        returns = (domain, name) in (("weather", "get_forecasts"), ("media_player", "browse_media"))
+        if returns != wants:
+            return 400, {"message": "Service call requires responses but caller did not ask for responses"
+                         if returns else "Service does not support responses. Remove return_response from request."}
+        if any(t not in self.states for t in targets):
+            return 200, []
+        if (domain, name) == ("weather", "get_forecasts"):
+            if data.get("type") not in ("daily", "hourly", "twice_daily"):
+                return 400, {"message": "required key not provided @ data['type']"}
+            answer = {t: {"forecast": self.forecast(data["type"])} for t in targets}
+        elif returns:
+            answer = {t: {"title": "Sonos Favorites", "media_class": "directory",
+                          "media_content_type": "favorites", "media_content_id": "",
+                          "children_media_class": "directory", "can_play": False, "can_expand": True,
+                          "thumbnail": None, "not_shown": 0,
+                          "children": [{"title": f, "media_class": "music",
+                                        "media_content_type": "favorite_item_id",
+                                        "media_content_id": "FV:2/%d" % i, "can_play": True,
+                                        "can_expand": False, "thumbnail": None}
+                                       for i, f in enumerate(FAVOURITES)]} for t in targets}
+        else:
+            changed = [self._act(domain, name, self.states[t], data) for t in targets]
+            if None in changed:
+                return 400, {"message": "Bad request"}
+            return 200, changed
+        return 200, {"changed_states": [], "service_response": answer}
+
+    def _act(self, domain, name, e, data):
+        a = e["attributes"]
+        if domain == "media_player":
+            if name == "media_play_pause":
+                e["state"] = "paused" if e["state"] == "playing" else "playing"
+            elif name in ("media_play", "media_pause"):
+                e["state"] = {"media_play": "playing", "media_pause": "paused"}[name]
+            elif name in ("media_next_track", "media_previous_track"):
+                a["media_title"] = "Lighthouse" if name == "media_next_track" else "Paper Boats"
+            elif name == "volume_set":
+                if not 0 <= data.get("volume_level", -1) <= 1:
+                    return None
+                a["volume_level"] = data["volume_level"]
+            elif name == "select_source":
+                if data.get("source") not in a["source_list"]:
+                    return None
+                e["state"], a["source"] = "playing", data["source"]
+                a["media_title"], a["media_artist"] = data["source"], ""
+            elif name == "join":
+                a["group_members"] = [e["entity_id"]] + list(data["group_members"])
+            elif name == "unjoin":
+                a["group_members"] = [e["entity_id"]]
+            else:
+                return None
+        elif name in ("turn_on", "turn_off"):
+            e["state"] = name[5:]
+        else:
+            return None
+        e["last_changed"] = e["last_updated"] = _now()
+        return e
+
+    def converse(self, data):
+        text = str(data.get("text", ""))
+        talk = data.get("conversation_id")
+        if talk not in self.talks:
+            talk = secrets.token_hex(13).upper()
+            self.talks[talk] = []
+        self.talks[talk].append(text)
+        kind, more = "query_answer", {"success": [], "failed": []}
+        low = text.lower()
+        agent = data.get("agent_id") or "conversation.home_assistant"
+        self.answered_by.append(agent)
+        built_in = agent == "conversation.home_assistant"
+        if "what time" in low:
+            say = datetime.datetime.now().strftime("It is %H:%M")
+        elif "the date" in low:
+            say = datetime.date.today().strftime("%B %-d, %Y")
+        elif "temperature" in low:
+            say = "It is 21.4 degrees in the living room."
+        elif "pause" in low:
+            self.states["media_player.living_room"]["state"] = "paused"
+            kind, say = "action_done", "Paused the living room."
+            more["success"] = [{"name": "Living room", "type": "entity", "id": "media_player.living_room"}]
+        elif not built_in and ("recipe" in low or "pancake" in low):
+            say = PANCAKES
+        elif not built_in and "sky blue" in low:
+            say = "Air scatters the sun's blue light more than its red, so blue comes from every side."
+        elif not built_in and "bear" in low:
+            say = "A small bear counted the stars every night until the stars began to count back."
+        else:
+            kind, say, more = "error", "Sorry, I couldn't understand that", {"code": "no_intent_match"}
+        return {"response": {"speech": {"plain": {"speech": say, "extra_data": None}}, "card": {},
+                             "language": "en", "response_type": kind, "data": more},
+                "conversation_id": talk, "continue_conversation": False}
+
+
+class _Handler(http.server.BaseHTTPRequestHandler):
+    home = None
+
+    def _say(self, status, body, kind="application/json"):
+        if not isinstance(body, bytes):
+            body = json.dumps(body, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _hang_up(self):
+        self.close_connection = True
+        self.connection.shutdown(socket.SHUT_RDWR)
+
+    def _serve(self, method):
+        home = self.home
+        sent = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if not home.up:
+            return self._hang_up()
+        if home.slow:
+            time.sleep(home.slow)
+        path, _, query = self.path.partition("?")
+        try:
+            data = json.loads(sent) if sent else {}
+        except ValueError:
+            return self._say(400, {"message": "Invalid JSON specified."})
+        home.asked.append((method, self.path, data))
+        if self.headers.get("Authorization") != "Bearer " + home.token:
+            return self._say(401, b"401: Unauthorized", "text/plain; charset=utf-8")
+        part = path.strip("/").split("/")
+        if part[:1] != ["api"]:
+            return self._say(404, b"404: Not Found", "text/plain; charset=utf-8")
+        part = part[1:]
+        if method == "GET" and not part:
+            return self._say(200, {"message": "API running."})
+        if method == "GET" and part == ["states"]:
+            return self._say(200, list(home.states.values()))
+        if method == "GET" and part[0] == "states" and len(part) == 2:
+            e = home.states.get(part[1])
+            return self._say(200, e) if e else self._say(404, {"message": "Entity not found."})
+        if method == "GET" and part[0] == "media_player_proxy" and len(part) == 2:
+            if home.states.get(part[1], {}).get("state") == "playing":
+                return self._say(200, home.picture, "image/png" if home.picture[1:4] == b"PNG" else "image/jpeg")
+            return self._say(404, b"", "text/plain")
+        if method == "POST" and part[0] == "services" and len(part) == 3:
+            if part[1] not in {e.partition(".")[0] for e in home.states}:
+                return self._say(400, {"message": "Bad request"})
+            return self._say(*home.service(part[1], part[2], data, "return_response" in query))
+        if method == "POST" and part == ["conversation", "process"]:
+            return self._say(200, home.converse(data))
+        if method == "POST" and part == ["template"]:
+            return self._say(401, b"401: Unauthorized", "text/plain; charset=utf-8")
+        return self._say(404, b"404: Not Found", "text/plain; charset=utf-8")
+
+    def do_GET(self):  # noqa: N802
+        self._serve("GET")
+
+    def do_POST(self):  # noqa: N802
+        self._serve("POST")
+
+    def log_message(self, *a):
+        pass
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--port", type=int, default=8123)
+    ap.add_argument("--host", default="127.0.0.1", help="the address it listens on: this computer's own on the "
+                    "local network, for a console on glass")
+    ap.add_argument("--extra", type=int, default=0, help="how many entities more")
+    a = ap.parse_args()
+    home = Home(a.port, a.host)
+    home.big(a.extra)
+    print("address  %s\ntoken    %s" % (home.url, home.token), flush=True)
+    try:
+        home._thread.join()
+    except KeyboardInterrupt:
+        home.close()
+
+
+if __name__ == "__main__":
+    main()

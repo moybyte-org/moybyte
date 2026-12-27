@@ -1,0 +1,283 @@
+-- Where the home's things come from. The pages know a SOURCE and never Home
+-- Assistant: another one (a WebSocket, a weather service) takes its place by
+-- answering the same calls.
+--
+--   src:look(done)         every thing it can show and who answers a sentence
+--                          ("talker"), a list of items without
+--                          their values: done(items), or done(nil, why)
+--   src:watch(ids)         the things on the glass now; no other is asked for
+--   src:tick(ms)           its work, a step at a time
+--   src:act(id, verb, v)   play, next, prev, volume (0 to 100), pick (one of
+--                          its picks), join (another player's id), leave
+--   src:say(text, done, lang)  a sentence to `src.talker`, the item the person
+--                          chose at the setup: done(answer), or done(nil, why);
+--                          `lang` its language, the home's own where none is said
+--   src:examples()         sentences it surely answers, whatever the home has,
+--                          for somebody to tap, and their language
+--   src:picture(id, done)  its picture's bytes
+--   src.link               "start", "ok", "lost" (it tries again by itself)
+--                          or "refused" (it does not: the token is wrong)
+--   src.heard(item)        called with each item that came, whole
+--
+-- An item is { id, kind, name, ... }:
+--   temp    value, unit, there                 there false: it has no reading now
+--   damp    value, there                       a room's humidity, in percent
+--   sky     look, value, unit, days = { { at, look, hi, lo, rain }, ... },
+--           hours = { { at, look, value, rain }, ... }
+--   player  on, title, artist, volume, picks, group, picture (it has one)
+--
+-- KINDS is the whole of what is shown and VERBS of what is ever sent: a lock,
+-- an alarm, a door, a valve and a heater are in neither, so no page and no
+-- setting can reach one. A sentence is the one way past that: a talker does
+-- what Home Assistant lets it, a garage door too, so none is asked before the
+-- person chose it.
+
+local KINDS = { sensor = "temp", weather = "sky", media_player = "player", conversation = "talker" }
+local MEASURES = { temperature = "temp", humidity = "damp" }    -- the sensors among them
+local VERBS = {
+    play = { "media_play_pause" },
+    next = { "media_next_track" },
+    prev = { "media_previous_track" },
+    volume = { "volume_set", "volume_level", function(v) return math.max(0, math.min(100, v)) / 100 end },
+    pick = { "select_source", "source" },
+    join = { "join", "group_members", function(v) return { v } end },
+    leave = { "unjoin" },
+}
+local EVERY = { temp = 30000, sky = 600000, player = 2000 }     -- ms between two asks
+local AGAIN = { 2000, 5000, 10000, 30000, 60000 }               -- after a lost link
+
+local function number(v)
+    return type(v) == "number" and v or tonumber(v)
+end
+
+local function forecast(rows, day)
+    local out = {}
+    for i, r in ipairs(type(rows) == "table" and rows or {}) do
+        out[i] = { at = r.datetime, look = r.condition, rain = number(r.precipitation_probability) }
+        if day then
+            out[i].hi, out[i].lo = number(r.temperature), number(r.templow)
+        else
+            out[i].value = number(r.temperature)
+        end
+    end
+    return out
+end
+
+-- Home Assistant's state object as an item, nil for what is not shown.
+local function item_of(e)
+    local id, a = e.entity_id, type(e.attributes) == "table" and e.attributes or {}
+    if type(id) ~= "string" then return nil end
+    local kind = KINDS[id:match("^[^.]+")]
+    if kind == "temp" then kind = MEASURES[a.device_class] end
+    if not kind then return nil end
+    local it = { id = id, kind = kind, name = a.friendly_name or id }
+    local there = e.state ~= "unavailable" and e.state ~= "unknown"
+    if kind == "temp" or kind == "damp" then
+        it.there = there
+        it.value, it.unit = there and number(e.state) or nil, a.unit_of_measurement
+    elseif kind == "sky" then
+        it.look, it.value, it.unit = there and e.state or nil, number(a.temperature), a.temperature_unit
+    elseif kind == "player" then
+        it.there = there
+        it.on = e.state == "playing"
+        it.title, it.artist = a.media_title, a.media_artist
+        it.volume = number(a.volume_level) and math.floor(a.volume_level * 100 + 0.5)
+        it.picks, it.group = a.source_list or {}, a.group_members or { id }
+        it.picture = a.entity_picture ~= nil or it.title ~= nil
+    end
+    return it
+end
+
+local Src = {}
+Src.__index = Src
+
+-- `o`: address ("http://192.168.1.5:8123"), secret (the name its token is
+-- kept under, moybyte.secret_set), heard.
+function HomeAssistant(o)
+    return setmetatable({ address = o.address, secret = o.secret, talker = o.talker, heard = o.heard or function() end,
+                          link = "start", now = 0, due = {}, ids = {}, jobs = {}, sky = {}, tries = 0,
+                          wait = 0 }, Src)
+end
+
+function Src:watch(ids)
+    local due = {}
+    for _, id in ipairs(ids) do due[id] = self.due[id] or 0 end
+    self.ids, self.due = ids, due
+end
+
+function Src:job(j) self.jobs[#self.jobs + 1] = j end
+
+local function post(path, body)
+    return { method = "POST", path = path, body = JSON.text(body) }
+end
+
+function Src:act(id, verb, v)
+    local how = VERBS[verb]
+    if not how or KINDS[id:match("^[^.]+")] ~= "player" then return false end
+    local body = { entity_id = id }
+    if how[2] then body[how[2]] = how[3] and how[3](v) or v end
+    local j = post("/api/services/media_player/" .. how[1], body)
+    j.once, j.done = true, function(changed)
+        for _, e in ipairs(changed or {}) do
+            local it = item_of(e)
+            if it then self.heard(it) end
+        end
+        for other in pairs(self.due) do         -- a group moves with it
+            if KINDS[other:match("^[^.]+")] == "player" then self.due[other] = self.now + 700 end
+        end
+    end
+    self:job(j)
+    return true
+end
+
+-- The built-in agent knows sentences and these two need nothing of the home;
+-- any other is a language model, which can talk with no device in its reach.
+-- "What's the weather?" is not among them: Assist sees no weather until the
+-- person exposes it.
+local BUILT_IN = "conversation.home_assistant"
+function Src:examples()
+    if self.talker == BUILT_IN then return { "What time is it?", "What's the date?" }, "en" end
+    return { "A recipe for pancakes", "A story about a bear", "Why is the sky blue?" }, "en"
+end
+
+function Src:say(text, done, lang)
+    if not self.talker then return done(nil, "nobody") end
+    local j = post("/api/conversation/process",
+                   { text = text, conversation_id = self.talk, agent_id = self.talker, language = lang })
+    j.once, j.done = true, function(got, why)
+        local r = got and got.response
+        if not r then return done(nil, why) end
+        self.talk = got.conversation_id
+        local plain = r.speech and r.speech.plain
+        done(plain and plain.speech or "", r.response_type)
+    end
+    self:job(j)
+end
+
+function Src:look(done)
+    local items = {}
+    self:job({ path = "/api/states", list = JSON.each(function(e)
+        local it = item_of(e)
+        if it then items[#items + 1] = it end
+    end), done = function(ok, why)
+        table.sort(items, function(a, b) return a.id < b.id end)
+        done(ok and items, why)
+    end })
+end
+
+function Src:picture(id, done)
+    self:job({ path = "/api/media_player_proxy/" .. id, raw = true, cap = 256 * 1024, done = done })
+end
+
+function Src:poll(id)
+    local kind = KINDS[id:match("^[^.]+")]
+    self.due[id] = self.now + EVERY[kind]
+    return { path = "/api/states/" .. id, done = function(e)
+        local it = e and item_of(e)
+        if not it then return end
+        if kind == "sky" then
+            local f = self.sky[id] or {}
+            it.days, it.hours = f.days, f.hours
+            self:job(self:forecast(id, "daily", it))
+            self:job(self:forecast(id, "hourly", it))
+        end
+        self.heard(it)
+    end }
+end
+
+function Src:forecast(id, type_, it)
+    local j = post("/api/services/weather/get_forecasts?return_response", { entity_id = id, type = type_ })
+    j.done = function(got)
+        local r = got and got.service_response and got.service_response[id]
+        if not r then return end
+        local f = self.sky[id] or {}
+        self.sky[id] = f
+        f[type_ == "daily" and "days" or "hours"] = forecast(r.forecast, type_ == "daily")
+        it.days, it.hours = f.days, f.hours
+        self.heard(it)
+    end
+    return j
+end
+
+function Src:start(j)
+    local http, url, r, why = moybyte.http, self.address .. j.path
+    if j.list then
+        r, why = http.stream(url, 16384, 0, self.secret)
+    else
+        r, why = http.request(url, j.method or "GET", j.body and "Content-Type: application/json" or "",
+                              j.body or "", j.cap or 65536, self.secret)
+    end
+    if not r then return self:over(j, nil, why, true) end
+    self.job_now, self.r, self.job_t = j, r, self.now
+end
+
+-- What `j` came to: nil where its answer is no use, a `why` with it.
+function Src:over(j, got, why, lost)
+    if self.r then self.r:close() end
+    self.r, self.job_now = nil, nil
+    if lost then
+        self.tries = math.min(self.tries + 1, #AGAIN)
+        self.link, self.wait = "lost", self.now + AGAIN[self.tries]
+        if not j.once and not j.list then return end        -- a poll comes round again
+        -- what a person asked for is told lost, and never sent again
+    end
+    if j.done then j.done(got, why) end
+end
+
+function Src:tick(ms)
+    self.now = self.now + ms
+    if self.r then self:answer() end
+    if not self.r then self:next() end      -- the beat that ends one asks the next
+end
+
+-- A look at the request that runs.
+function Src:answer()
+    local j, r = self.job_now, self.r
+    local status, bad = r:state()          -- nil and an error's name, or nil while it runs
+    if not status and bad then return self:over(j, nil, bad, true) end
+    if not status then
+        if self.now - self.job_t > 20000 then self:over(j, nil, "no answer", true) end
+        return
+    end
+    if status == 401 or status == 403 then
+        self:over(j, nil, "refused")
+        if status == 401 then self.link, self.jobs = "refused", {} end
+        return
+    end
+    if self.link == "lost" then             -- everything is asked for anew
+        for id in pairs(self.due) do self.due[id] = 0 end
+    end
+    self.tries, self.link = 0, "ok"
+    if j.list and status == 200 then
+        for _ = 1, 8 do
+            local piece, cut = r:read()
+            if not piece and cut then return self:over(j, nil, cut, true) end
+            if piece and #piece > 0 then
+                j.list(piece)
+            elseif r:ended() then
+                return self:over(j, true)
+            else
+                return
+            end
+        end
+        return
+    end
+    if status ~= 200 then return self:over(j, nil, "answered " .. status) end
+    local body = r:body()
+    if j.raw then return self:over(j, body) end
+    local got, why = JSON.read(body)
+    return self:over(j, got, why)
+end
+
+function Src:next()
+    if self.link == "refused" or self.now < self.wait then return end
+    local j = table.remove(self.jobs, 1)
+    if not j then
+        local soon = self.now + 1
+        for _, id in ipairs(self.ids) do
+            if self.due[id] < soon then j, soon = id, self.due[id] end
+        end
+        j = j and self:poll(j)
+    end
+    if j then self:start(j) end
+end

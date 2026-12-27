@@ -1,0 +1,216 @@
+"""Moy Home's source (tests/fixtures/apps/moyhome.moy/source.lua) and its JSON
+reader against the pretend home: what it finds and what it leaves out, what it
+sends, a lost link and a refused token."""
+
+import json
+import os
+import random
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), os.pardir, "tools"))
+
+CART = Path(__file__).resolve().parent / "fixtures" / "apps" / "moyhome.moy"
+
+
+@pytest.fixture
+def run():
+    from runtime import lua_binding
+    if not lua_binding.HostLuaRun.available():
+        pytest.skip("no Lua runtime on this host")
+    r = lua_binding.HostLuaRun(bytearray(32 * 32 * 2), 32, 32)
+    for name in ("json.lua", "source.lua"):
+        assert r.exec((CART / name).read_text(), name) is None
+    yield r
+    r.close()
+
+
+def _lua(run, src):
+    err = run.exec(src, "ask")
+    assert err is None, err
+
+
+VALUES = [
+    {"a": 1, "b": [1.5, -2e3, True, False, "x"], "c": {}}, [], [[1], {"k": "v"}],
+    {"t": 'quote " back \\ slash / tab \t line \n', "u": "Grüße, 21.4 °C, 😀"}, "alone", 0]
+
+
+@pytest.mark.parametrize("ascii_", [True, False])
+def test_what_json_writes_is_read(run, ascii_):
+    for v in VALUES:
+        _lua(run, "local v, why = JSON.read(%s); __R = why or JSON.text(v)" % _quote(json.dumps(v, ensure_ascii=ascii_)))
+        got = json.loads(run.get_global("__R"))
+        assert got == v or (v in ([], {}) and not got) or _same(got, v), (v, got)
+
+
+def _same(a, b):
+    """Equal, an empty list and an empty object one in Lua."""
+    if not a and not b and isinstance(a, (list, dict)) and isinstance(b, (list, dict)):
+        return True
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_same(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(map(_same, a, b))
+    return a == b
+
+
+def _quote(text):
+    return '"' + "".join("\\%03d" % b for b in text.encode()) + '"'
+
+
+@pytest.mark.parametrize("bad", ["", "{", '{"a"}', '{"a":1,}', "[1 2]", '"open', "nul", "1 2", "[" * 40])
+def test_what_is_no_json_is_an_error_and_never_a_stop(run, bad):
+    _lua(run, "local v, why = JSON.read(%s); __R = tostring(v) .. '|' .. tostring(why ~= nil)" % _quote(bad))
+    assert run.get_global("__R") == "nil|true"
+
+
+def test_a_long_list_reads_the_same_however_it_is_cut(run):
+    rows = [{"entity_id": "x.%d" % i, "s": 'a "q" \\ {brace} [list] é', "n": {"d": [i]}} for i in range(40)]
+    text = json.dumps(rows).encode()
+    dice = random.Random(3)
+    for most in (1, 7, 64, 4096):
+        cuts, at = [], 0
+        while at < len(text):
+            n = dice.randint(1, most)
+            cuts.append(text[at:at + n])
+            at += n
+        _lua(run, "local t = {}; local f = JSON.each(function(o) t[#t + 1] = o end)\nfor _, p in ipairs({%s}) do "
+                  "f(p) end\n__R = JSON.text(t)" % ",".join('"%s"' % "".join("\\%03d" % b for b in c) for c in cuts))
+        assert json.loads(run.get_global("__R")) == rows, most
+
+
+# -- the source, in the app's own run ----------------------------------------------
+
+class App:
+    """Moy Home open, and a source of its own beside the page's: `heard` keeps
+    what came by its id."""
+
+    def __init__(self, tmp_path, size="1280x800", **kw):
+        import try_moyhome
+        from runtime import host_app
+        self.ws, self.home = try_moyhome.console(size, save_dir=str(tmp_path), **kw)
+        self.drv = host_app.ConsoleDriver(self.ws)
+        self.frames(12)
+        self.lua("H = {}; A = HomeAssistant({ address = %r, secret = 'home', talker = 'conversation.kitchen_helper',"
+                 " heard = function(it) H[it.id] = it end })"
+                 % self.home.url)
+
+    def frames(self, n=1):
+        for _ in range(n):
+            self.drv.frame(1 / 30)
+            assert self.ws.run.player.cart_error is None, self.ws.run.player.cart_error
+
+    def lua(self, src, get=None):
+        run = self.ws.run.player.lua
+        err = run.exec(src, "ask")
+        assert err is None, err
+        return run.get_global(get) if get else None
+
+    def value(self, what):
+        return self.lua("__R = tostring(%s)" % what, "__R")
+
+    def tick(self, ms=200, until=None, most=200):
+        """The source's turns, each a frame long, until `until` is true in Lua."""
+        for _ in range(most):
+            self.lua("A:tick(%d)" % ms)
+            self.frames()
+            time.sleep(0.002)
+            if until and self.value("not not (%s)" % until) == "true":
+                return
+        assert until is None, "never came: " + until
+
+
+@pytest.fixture
+def app(tmp_path):
+    a = App(tmp_path)
+    yield a
+    a.ws.spine.exit()
+    a.home.close()
+
+
+def _asked(home, path):
+    return [a for a in home.asked if a[1].startswith(path)]
+
+
+def test_it_finds_what_it_can_show_in_a_large_house_and_nothing_else(app):
+    app.home.big(900)
+    app.lua("A:look(function(list, why) LIST = list; WHY = why end)")
+    app.tick(until="LIST ~= nil or WHY ~= nil")
+    kinds = json.loads(app.lua("local t = {}; for i, it in ipairs(LIST) do t[i] = it.id end; __R = JSON.text(t)", "__R"))
+    assert kinds == ["conversation.home_assistant", "conversation.kitchen_helper", "media_player.kitchen", "media_player.living_room", "sensor.bedroom_temperature",
+                     "sensor.kitchen_humidity", "sensor.kitchen_temperature", "sensor.living_room_humidity",
+                     "sensor.living_room_temperature", "weather.home"]
+    assert any(k.startswith("lock.") for k in app.home.states), "the pretend house has no lock to leave out"
+
+
+def test_it_asks_for_the_watched_things_alone(app):
+    app.lua("A:watch({ 'sensor.kitchen_temperature', 'weather.home' })")
+    app.home.asked.clear()
+    app.tick(until="H['weather.home'] and H['weather.home'].days and H['weather.home'].hours and "
+                   "H['sensor.kitchen_temperature']")
+    assert app.value("H['sensor.kitchen_temperature'].value") == str(
+        float(app.home.states["sensor.kitchen_temperature"]["state"]))
+    assert int(app.value("#H['weather.home'].days")) >= 5
+
+
+@pytest.mark.parametrize("call", [
+    "A:act('lock.front_door', 'play')", "A:act('media_player.kitchen', 'unlock')",
+    "A:act('alarm_control_panel.home', 'volume', 3)", "A:act('cover.garage', 'join', 'x')"])
+def test_nothing_but_a_player_s_verbs_is_ever_sent(app, call):
+    app.home.asked.clear()
+    assert app.value(call) == "false"
+    app.tick(most=10)
+    # the page asks for its forecast meanwhile
+    assert not [a for a in _asked(app.home, "/api/services/") if "/weather/get_forecasts" not in a[1]]
+
+
+def test_a_player_s_verbs_move_it(app):
+    home, room = app.home, "media_player.kitchen"
+    app.lua("A:act('%s', 'volume', 45); A:act('%s', 'pick', 'Kitchen Jazz')" % (room, room))
+    app.tick(until="H['%s'] and H['%s'].title == 'Kitchen Jazz' and H['%s'].volume == 45" % (room, room, room))
+    assert home.states[room]["attributes"]["volume_level"] == 0.45
+    app.lua("A:act('%s', 'volume', 900)" % room)
+    app.tick(until="H['%s'].volume == 100" % room)
+    app.lua("A:act('%s', 'join', 'media_player.living_room')" % room)
+    app.tick(until="#H['%s'].group == 2" % room)
+
+
+def test_a_lost_link_says_so_and_comes_back_by_itself(app):
+    app.lua("A:watch({ 'sensor.kitchen_temperature' })")
+    app.tick(until="A.link == 'ok'")
+    app.home.up = False
+    app.tick(ms=1000, until="A.link == 'lost'")
+    app.home.up = True
+    app.lua("H = {}")
+    app.tick(ms=1000, until="A.link == 'ok' and H['sensor.kitchen_temperature']", most=40)
+
+
+def test_what_a_person_asked_for_is_never_sent_again(app):
+    app.home.up = False
+    app.lua("A:say('pause the music', function(text, why) D = why end)")
+    app.tick(until="D ~= nil")
+    app.home.up = True
+    app.home.asked.clear()
+    app.tick(ms=1000, most=80)
+    assert not _asked(app.home, "/api/conversation/")
+
+
+def test_a_refused_token_stops_it_asking(app):
+    app.home.token = "another"
+    app.lua("A:watch({ 'sensor.kitchen_temperature' })")
+    app.tick(until="A.link == 'refused'")
+    n = len(app.home.asked)
+    app.lua("A:look(function() end)")
+    app.tick(ms=5000, most=40)
+    asked = [a for a in app.home.asked[n:]]
+    assert not [a for a in asked if a[1] == "/api/states/sensor.kitchen_temperature"], asked
+
+
+def test_the_token_is_nowhere_the_app_keeps_things(app, tmp_path):
+    word = app.home.token.encode()
+    kept = [p for p in tmp_path.rglob("*") if p.is_file() and b"moyhome" not in p.name.encode()
+            and "Bearer " .encode() + word in p.read_bytes()]
+    assert not kept
