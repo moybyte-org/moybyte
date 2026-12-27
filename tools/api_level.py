@@ -98,8 +98,9 @@ def uitree_table(text=None):
     app fields and system values, every error code and reserved code, and
     the retired names. Its prose
     (what a code means and its fix, a retired name's replacement)
-    is left out."""
-    c = json.loads(_read(UITREE) if text is None else text)
+    and the private names (`public`) are left out."""
+    from tools.gen_uitree_schema import public
+    c = public(json.loads(_read(UITREE) if text is None else text))
     kinds = {}
     for k, d in c["kinds"].items():
         kinds[k] = {x: (True if x == "made_by" else v) for x, v in d.items() if x not in ("heads", "about")}
