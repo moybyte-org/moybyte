@@ -1168,6 +1168,17 @@ local function wear()
     set_theme("looks/" .. s.worn .. ".json", dark and "dark" or "light")
 end
 
+-- The Look page's rows in w x h pixels at 1x, and how high its pictures are.
+local function looks_rows(w, h)
+    local wide = w > h                  -- the light beside Done, where height is dear
+    local rows = wide and { BAR, 40 * STEP, "1*", KEY + 18 } or { BAR, 56 * STEP + 8, "1*", KEY + 8, KEY + 8 }
+    local tall = h - (#rows + 1) * GAP - (wide and 12 or 24)     -- what the rest leaves the pictures, at most a home's own shape
+    for _, r in ipairs(rows) do tall = tall - (r == "1*" and 0 or r) end
+    tall = math.min(tall, (w // 2 - GAP) * h // w)
+    rows[2] = tall + rows[2]
+    return rows, tall
+end
+
 -- Home in look `name` as it stands now, drawn small.
 local function small_home(name, dark)
     local look, is, was, looked, art_is = look_of(name), LOOK, have, {}, nil
@@ -1177,7 +1188,8 @@ local function small_home(name, dark)
     LOOK, have = look, looked
     airy(pw, ph)
     local w, h, head, rest, tall = home_plan()
-    local m = Mini(look, dark, w, h)
+    local _, small = looks_rows(pw // FS, ph // FS)
+    local m = Mini(look, dark, w, h, pw // 2 - GAP * FS, small * FS)
     local function line(y) if m.rules then m:box(0, y - 0.4, w, 0.8, 0, "edge") end end
     local function stands(node, x, y, nw, nh, gap)
         if type(node) == "string" then return m:part(node, x, y, nw, nh, s, have) end
@@ -1256,12 +1268,7 @@ ui.action("dressed", "Done", function() shut() end, { icon = "check" })
 ui.page("looks", function()
     local _, _, w, h = content_rect()
     w, h = w // FS, h // FS
-    local wide = w > h                  -- the light beside Done, where height is dear
-    local rows = wide and { BAR, 40 * STEP, "1*", KEY + 18 } or { BAR, 56 * STEP + 8, "1*", KEY + 8, KEY + 8 }
-    local tall = h - (#rows + 1) * GAP - (wide and 12 or 24)     -- what the rest leaves the pictures, at most a home's own shape
-    for _, r in ipairs(rows) do tall = tall - (r == "1*" and 0 or r) end
-    tall = math.min(tall, (w // 2 - GAP) * h // w)
-    rows[2] = tall + rows[2]
+    local wide, rows, tall = w > h, looks_rows(w, h)
     local function light()
         if not wide then
             return keys(3, function()

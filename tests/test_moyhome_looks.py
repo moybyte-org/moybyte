@@ -95,6 +95,34 @@ def test_the_small_pictures_show_the_home_as_it_is_now(hand):
     assert until(hand, lambda: shot() != a)
 
 
+@pytest.mark.parametrize("size", ["1024x600", "1280x800", "800x1280"])
+def test_no_line_of_a_small_picture_is_lost(tmp_path, size):
+    """The rules of the printed page, and the dashes round a room that is offline: a pixel wide at least."""
+    import look_shots
+    w, h = map(int, size.split("x"))
+    a = Hand(tmp_path, theme="window:light", size=size)
+    try:
+        assert until(a, lambda: a.value("setup_now()").startswith("ok"))
+        a.tap(w - 48, 106)
+        a.tap(300, 230)
+        assert _title() == "Look"
+        a.frames(20)
+        a.ws.pointer.visible = False
+        a.ws.mark_dirty()
+        a.frames(3)
+        im = look_shots._image(a.ws).convert("L")
+        px = im.load()
+        dark = [y for y in range(150, h - 120) if all(px[x, y] < 90 for x in range(60, w // 2 - 60))]
+        rows = [y for y in dark if y - 1 not in dark]
+        assert len(rows) >= 2, rows             # under the bar, and under the clock
+        # the offline room's four sides, right of the middle
+        left = [x for x in range(w // 2, w // 2 + 60) if 6 < sum(px[x, y] < 130 for y in range(rows[-1], h - 150))]
+        assert left, "no dashes stand upright"
+    finally:
+        a.ws.spine.exit()
+        a.home.close()
+
+
 def test_a_console_that_lets_it_wear_none_offers_none(tmp_path):
     a = Hand(tmp_path)
     try:

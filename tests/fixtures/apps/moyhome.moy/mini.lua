@@ -1,7 +1,8 @@
 -- A look as a small live picture of this home's own page: its colours, its
 -- scene and the parts where they stand, as a drawing's bytes.
 --
---   Mini(look, dark, w, h) -> a sheet of w x h pixels at 1x
+--   Mini(look, dark, w, h, pw, ph) -> a sheet of w x h pixels at 1x, shown pw x ph pixels large or about it:
+--                                    a line thinner than a pixel there is one
 --     m:box(x, y, w, h, r, colour), m:disc(x, y, r, colour)
 --     m:say(x, y, size, align, colour, text, book)   y its baseline, align 0 from x, 1 about it, 2 up to it
 --     m:lay(drawing)                   another drawing's shapes under what follows
@@ -12,7 +13,7 @@
 
 local BOLD, BOOK = 4, 5                 -- the outline faces (native/moy_gfx/moy_path.h)
 
-function Mini(look, dark, W, H)
+function Mini(look, dark, W, H, pw, ph)
     local own = look.look
     local by = own[dark and "dark" or "light"] or {}
     local c = look.colors[dark and "dark" or "light"]
@@ -25,7 +26,10 @@ function Mini(look, dark, W, H)
     end
     local function X(v) return v * 1000 / W end
     local function Y(v) return v * 1000 / H end
-    function m:box(x, y, w, h, r, colour) put(4, colour, X(x), Y(y), X(w), Y(h), Y(r)) end
+    local thin_w, thin_h = math.ceil(700 / pw), math.ceil(700 / ph)
+    function m:box(x, y, w, h, r, colour)
+        put(4, colour, X(x), Y(y), math.max(X(w), thin_w), math.max(Y(h), thin_h), Y(r))
+    end
     -- A plate's outline over it, a line on each side of it, its round corners open.
     function m:frame(x, y, w, h, r, t, colour)
         r = r > 2 and r or 0
