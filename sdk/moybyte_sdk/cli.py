@@ -329,19 +329,25 @@ def py_names(text):
     return out
 
 
+def lua_code(text):
+    """A Lua script out of its comments, each of its strings an empty one:
+    whichever of them begins first holds what stands in it (a string's `--`
+    is no comment, a comment's quote opens no string)."""
+    return re.sub(r"--\[(=*)\[.*?\]\1\]|--[^\n]*|\[(=*)\[.*?\]\2\]"
+                  r'|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
+                  lambda m: " " if m.group().startswith("--") else '""', text, flags=re.S)
+
+
 def lua_names(text):
     """The dotted names a Lua script spells, out of its comments and strings."""
-    text = re.sub(r"--\[(=*)\[.*?\]\1\]", " ", text, flags=re.S)
-    text = re.sub(r"--[^\n]*", " ", text)
-    text = re.sub(r"\[(=*)\[.*?\]\1\]", '""', text, flags=re.S)
-    text = re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', '""', text)
-    return set(re.findall(r"(?<![\w.:])[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*", text))
+    return set(re.findall(r"(?<![\w.:])[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*", lua_code(text)))
 
 
 def _bound(text, tier):
     """The bare names a script binds itself: its own `net` or `list` is no
     call of the console's."""
     if tier != "python":
+        text = lua_code(text)
         return set(re.findall(r"\b([A-Za-z_]\w*)\s*(?=[,)]|=(?!=)|\bin\b)", text)) | set(
             re.findall(r"\b(?:local\s+function|local|function)\s+([A-Za-z_]\w*)", text))
     try:

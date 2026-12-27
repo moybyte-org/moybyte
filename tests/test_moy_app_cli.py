@@ -102,6 +102,37 @@ def test_an_undeclared_script_use_is_warned(tmp_path):
         "main uses clipboard.put_text"]
 
 
+@pytest.mark.parametrize("before", [
+    'local none = "--"', "local none = '--'", 'local s = "a \\"--\\" b"', "local s = 'it\\'s -- so'",
+    'local s = "ends in \\\\"', "local s = [[ -- one ]]", "local s = [==[ ]] -- \" ]==]",
+    "-- it isn't closed", '-- a lone " in a comment', "--[[ it isn't\n closed ]]", '--[==[ ]] " ]==]',
+    'local s = "--[[" .. "]]"',
+])
+def test_a_lua_comment_and_string_hold_what_stands_in_them(tmp_path, before):
+    """Whichever begins first: the call beside it on its line and the one below are both read,
+    and what a string or a comment spells is no call."""
+    text = before + '\nclipboard.put_text("x") say("themes()") -- files.list()\nprefs.set("a", 1)\n'
+    if not before.startswith("--"):
+        text = before + ' ' + text.split("\n", 1)[1]
+    assert {"clipboard.put_text", "say", "prefs.set"} <= cli.lua_names(text), text
+    assert not cli.lua_names(text) & {"themes", "files.list", "one", "ends", "so", "closed", "lone"}
+    cart = _new(tmp_path, "lua", tier="lua")
+    man = cli.read_manifest(cart)
+    man["moybyte"]["permissions"] = ["prefs"]
+    with open(os.path.join(cart, "manifest.json"), "w") as f:
+        json.dump(man, f)
+    with open(os.path.join(cart, "main.lua"), "a") as f:
+        f.write("\n" + text)
+    _errors, warnings, _n = cli.check_cart(cart)
+    assert [w.split(",")[0] for w in _perm_warnings(warnings)] == ["main uses clipboard.put_text"], warnings
+
+
+def test_a_lua_comment_or_string_binds_no_name():
+    """`prefs = 1` in a comment is no name of the script's own."""
+    text = '-- prefs = 1\nlocal s = "files = 2"\nlocal net = 3\n'
+    assert cli._bound(text, "lua") == {"s", "net"}
+
+
 def test_a_declared_permission_nothing_uses_is_warned(tmp_path):
     cart = _new(tmp_path, "py")
     _manifest(cart, lambda m: m["moybyte"]["permissions"].extend(["clipboard", "autostart"]))
