@@ -746,8 +746,14 @@ class FullscreenStackWM:
         gc = ws.run.canvas
         sc = ws.sys_canvas
         ox, oy, scale = vp
+        gw = gc.w
+        gh = gc.h
+        view = self._view_src()
+        if view:                        # the rect the composite places it beside (`_pad`)
+            gw = view[2]
+            gh = view[3]
         return tp.place(_tpad.BESIDE, bezel(ws), 0, 0, sc.w, self.play_h, ox, oy,
-                        int(gc.w * scale), int(gc.h * scale))
+                        int(gw * scale), int(gh * scale))
 
     def game_xy(self, px, py, out=None):
         """Map a SYSTEM-canvas point (where the pointer lives) into GAME-canvas

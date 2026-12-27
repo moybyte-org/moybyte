@@ -1239,11 +1239,13 @@ class TouchPad:
         itself, after the composite (`over`): no compositor's plane carries
         them."""
         parts = 0
-        if self.top and self.shows() and not self._covered(self.bx, self.by):
+        if self.top and self.shows():
             if self._thumbed() or self._hints():
                 parts = _STICK
             if self.whole:
                 parts |= _A | _B | _PAUSE
+            if parts and self._covered(self.bx, self.by):
+                parts = 0
         if parts:
             g = self.grab
             sec = self._sec
