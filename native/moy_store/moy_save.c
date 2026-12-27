@@ -33,10 +33,11 @@ static slot_t *s_slots;      // MOY_SAVE_SLOTS and the record being written, onc
 static moy_mutex_t s_mu = MOY_MUTEX_INIT;
 static moy_save_stats_t s_stats;
 
-// THE FILE: one file's text at a time, in two buffers kept from the first
-// file on (moy_store_keep, grown in whole KB as the text grows): `next` the
-// text queued, `cur` the one the saver writes. A queue copies into `next`; the
-// saver swaps the two under the lock and writes `cur` outside it. The slot
+// THE FILE: one file's text at a time, in two buffers as long as the saver's
+// task (moy_store_keep, grown in whole KB as the text grows; THE IDLE END gives
+// them back): `next` the text queued, `cur` the one the saver writes. A queue
+// copies into `next`; the saver swaps the two under the lock and writes `cur`
+// outside it. The slot
 // itself is kept with the records' (`start`), never static: on the C3 every
 // static byte is one less in the one heap (its board.toml's static_dram_max).
 typedef struct {
@@ -291,8 +292,15 @@ static slot_t *take(uint32_t *at) {
     return got;
 }
 
+static void text_free(char **p, size_t *cap) {
+    moy_store_free(*p, *cap);
+    *p = NULL;
+    *cap = 0;
+}
+
 // THE IDLE END: a saver that has had nothing to write for SAVE_IDLE_MS goes
-// (its stack and control block given back) and the next queued record starts
+// (its stack and control block given back, and the file's two buffers, as
+// long as the longest text it wrote) and the next queued record starts
 // another. The check and the clearing of s_task are under the lock a queue
 // takes, and a queue marks its slot before it lets go of it, so a saver that
 // finds a slot queued stays for the notification that follows.
@@ -310,6 +318,8 @@ static bool idle_end(void) {
         idle = false;
     }
     if (idle) {
+        text_free(&s_file->next, &s_file->next_cap);
+        text_free(&s_file->cur, &s_file->cur_cap);
         moy_store_saver(0);
         s_task = NULL;
     }
@@ -452,9 +462,7 @@ static int queue_file(const char *path, const char *data, size_t n) {
         if (p == NULL) {
             return MOY_ENOMEM;
         }
-        if (s_file->next != NULL) {
-            moy_store_free(s_file->next, s_file->next_cap);
-        }
+        text_free(&s_file->next, &s_file->next_cap);
         s_file->next = p;
         s_file->next_cap = cap;
     }
