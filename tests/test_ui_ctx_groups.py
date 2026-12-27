@@ -16,10 +16,10 @@ H = os.path.join(ROOT, "native", "moy_ui", "moy_ui_api.h")
 # The groups an engine file reaches besides its own: the floor and the
 # shift frame are every drawing verb's, the table's parts the run face's.
 READS = {
-    "moy_ui_api.c": {"bar", "fl", "kf", "pop", "sh", "spread", "tc", "tp", "txt"},
+    "moy_ui_api.c": {"bar", "fl", "kf", "pan", "pop", "sh", "spread", "tc", "tp", "txt"},
     "moy_ui_api_host.c": {"dlg", "dw", "pop"},
     "moy_ui_api_kept.c": {"tp"},
-    "moy_ui_api_pop.c": {"fl", "tbl"},
+    "moy_ui_api_pop.c": {"fl", "pan", "tbl"},
     "moy_ui_api_table.c": {"dlg", "dw", "fl", "kf", "sh"},
     "moy_ui_api_text.c": {"fl", "sh"},
     "moy_ui_run.c": {"tp"},

@@ -320,6 +320,7 @@ def test_board_values_carry_what_board_toml_says(tmp_path):
             "PANEL_DIAGONAL_IN": panel.get("diagonal_in"),
             "LAYER_SHIFT_COST": canvas.get("layer_shift_cost"),
             "SLIDE_MS": canvas.get("slide_ms"),
+            "PAGE_SLIDE": canvas.get("page_slide"),
             "BATTERY_ADC": bat.get("pins", {}).get("adc"),
             "BATTERY_RATIO": bat.get("ratio"),
             "BATTERY_HOLD_MV": bat.get("hold_mv"),

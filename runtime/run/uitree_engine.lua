@@ -1027,11 +1027,14 @@ local function back_grown()
   return true
 end
 
--- page `p` in the store, built and lowered where another was
-local function lowered(p)
+-- page `p` in the store, built and lowered where another was; `step`, one of the two
+local function lowered(p, step)
   made()
   if LOWERED == p then return end
-  if not p.root then build_page(p) end
+  if not p.root then
+    build_page(p)
+    if step then return end
+  end
   lower(p)
   LOWERED = p
   if p.refocus then X:want_focus(p.refocus); p.refocus = nil end
@@ -1064,7 +1067,22 @@ local function focused()
   I.SYS.focus = R.focused or ""
 end
 
+-- where the page's slide to the one beside it stands (uit_slides), by the finger or because
+-- `p`, which the app shows now, is its neighbour: 0 none, 1 under way, SLIDES_IN landed, `p`
+-- then made under the picture that stands, a step a frame
+local SLIDES_IN = 2
+local function sliding(p)
+  return LOWERED ~= nil and X:slides(p ~= LOWERED and p.def.name or nil) or 0
+end
+
 I.BACK.frame = function(p)
+  local s = sliding(p)
+  if s ~= 0 then                    -- the page's picture is under way: its keys are the app's still
+    if s == SLIDES_IN then lowered(p, true) end
+    letters()
+    if X:backed() and not back_grown() then back() end
+    return framed(X:frame(F_BAND | F_TRACE | F_BACK | math.min(255, #stack) * F_PAGES))
+  end
   lowered(p)
   local took = pane_keys() or canvas_keys()
   committed()

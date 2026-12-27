@@ -109,7 +109,7 @@ PART = native_build.Part("lua", list(_RASTER) + [
     "moy_ui.h", "moy_ui_glyph.c", "moy_ui_tables.h", "moy_ui_tables.c",
     "moycore_uitree.h", "moycore_uitree_check.h", "moy_ui.c", "moy_ui_draw.c", "moy_ui_paint.c", "moy_ui_depth.c",
     "moy_ui_parts.c", "moy_ui_interact.c", "moy_ui_api.h", "moy_ui_over_keys.h", "moy_ui_api_int.h", "moy_ui_api.c",
-    "moy_ui_api_text.c", "moy_ui_api_kept.c", "moy_ui_api_table.c", "moy_ui_api_pop.c",
+    "moy_ui_api_text.c", "moy_ui_api_kept.c", "moy_ui_api_pan.c", "moy_ui_api_table.c", "moy_ui_api_pop.c",
     "moy_ui_api_host.c",
     "moy_ui_text.h", "moy_ui_icon_paths.h", "moy_ui_inter_faces.h", "moy_ui_text.c",
     "moy_ui_run.h", "moy_ui_run.c",

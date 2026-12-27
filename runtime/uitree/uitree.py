@@ -1568,7 +1568,7 @@ class Node:
 _C = {"shown": "cond"}
 SCHEMA = {
     "page": {"title": "text", "status": "text", "shown": "action0", "arg": "lit", "world": "lit", "back": "lit",
-             "rect": "ints"},
+             "rect": "ints", "beside": "lit"},
     "group": dict(_C, caption="text", close="action0", look="lit", gap="int", size="lit", pad="lit", align="lit",
                   image="image"),
     "label": dict(_C, text="text", tone="text", wrap="lit", face="lit", size="lit", icon="text",
@@ -1803,7 +1803,11 @@ def page(title, **p):
     (`ui.push(page, row)`): the push writes it, and the Back onto the page
     writes it again while that row stands. A game's page pauses the game
     under it, or with `world="run"` paints over its frames in `rect=` (x, y,
-    w, h) and takes no input; `back=False` holds it against B."""
+    w, h) and takes no input; `back=False` holds it against B. `beside=`
+    names the page functions left and right of this one, (LEFT, RIGHT),
+    None where a side has none: on a console that slides pages, the finger
+    takes the page to them (role:swipe_left, role:swipe_right), and so does
+    a push of one."""
     b = _b()
     where = _caller()
     if b.stack:
@@ -1814,7 +1818,19 @@ def page(title, **p):
                       expected="a ui.row_of state the push writes",
                       found=str(_st()._t[arg]) if isinstance(arg, str) and arg in _st()._t else "undeclared",
                       fix="arg= naming a row_of of the pushed row's model")
-    return _node("page", "page", dict(p, title=title), where)
+    n = _node("page", "page", dict(p, title=title), where)
+    by = p.get("beside")
+    if by is not None:
+        if not isinstance(by, tuple) or len(by) != 2 or not all(f is None or callable(f) for f in by):
+            raise UIError("P01", "the page %r's beside=%r names no two pages" % (title, by), where=where,
+                          expected="(LEFT, RIGHT), each a page function or None", fix="beside=(None, house)")
+        n.src["beside"] = n.l["beside"] = "\n".join([_page_name(f) for f in (b.pages[-1],) + by])
+    return n
+
+
+def _page_name(f):
+    """A page function's name, "" for none."""
+    return "" if f is None else getattr(f, "__name__", "page")
 
 
 def group(caption="", **p):

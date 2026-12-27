@@ -2071,9 +2071,10 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     // A drag's direction is decided once, when it first passes the slop: a
     // mostly-vertical one scrolls the page from any row, a slider's and a
     // stepper's included; a mostly-horizontal one on a slider drags its knob.
-    int p = in[MOY_UI_IN_PTR];
-    int live = p & MOY_UI_P_LIVE, held = live && (p & MOY_UI_P_HELD);
+    mua_pan_tick(c, dt);
     int x = in[MOY_UI_IN_X], y = in[MOY_UI_IN_Y];
+    int p = mua_pan_late(c, in[MOY_UI_IN_PTR], &x, &y);
+    int live = p & MOY_UI_P_LIVE, held = live && (p & MOY_UI_P_HELD);
     int slop = 4 * c->fs;
     if (live && (p & MOY_UI_P_EDGE)) {
         if (c->modal && c->pop.prev.w > 0 && !mua_inside(c->pop.prev, x, y)) {
@@ -2097,6 +2098,10 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
                 }
             }
         }
+        if (c->pan.late == 2) {
+            c->press = 0;           // ...nor one that caught a page's glide
+        }
+        c->pan.late = 0;
         c->press_x = (int16_t)x;
         c->press_y = c->drag_y = (int16_t)y;
         c->gesture = 1;
@@ -2138,6 +2143,11 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
                 if (k != NULL) {
                     moy_ui_scroll_drag_start(&k->sc, c->press_x);
                 }
+            } else if (!keep_lr && down < 0 && dx > slop && dx > dy && mua_pan_can(c, x - c->press_x)) {
+                mua_pan_take(c, x);
+                c->gesture = 4;         // the page goes along (THE PAGES' SLIDE)
+                c->press = 0;
+                c->twin_at.w = 0;
             } else if (keep_lr && dx > slop && dx > dy) {
                 c->gesture = 3;         // a slider's knob follows it; a stepper's release taps
                 settled = 0;
@@ -2153,6 +2163,9 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
                     moy_ui_scroll_drag_start(&k->sc, c->drag_y);
                 }
             }
+        }
+        if (c->gesture == 4) {
+            mua_pan_move(c, x, dt);
         }
         if (c->gesture == 2 && c->drag_page) {
             // the page follows the finger; every sample, a still one too,
@@ -2186,6 +2199,9 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
             } else if (k != NULL) {
                 k->sc.flags &= ~MOY_UI_SCROLL_DRAG;
             }
+        }
+        if (c->gesture == 4) {
+            mua_pan_let(c);
         }
         if (c->gesture == 1 && c->swipes && live) {
             int h = c->press ? mua_find(v, n, c->press) : -1;
@@ -2377,7 +2393,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
         moved = 1;
     }
     c->moved = (uint8_t)moved;
-    c->settled = (uint8_t)settled;
+    c->settled = (uint8_t)(settled && !c->pan.state && !c->pan.late);
     c->owed = (uint8_t)(owed_last != 0);
     c->idle_was = c->idle;
     c->idle = c->gesture == 2 || (c->gesture == 1 && !c->press) ? c->gesture : 0;
@@ -4790,7 +4806,7 @@ void moy_ui_api_twin(moy_ui_ctx_t *c) {
 }
 
 void moy_ui_api_swipes(moy_ui_ctx_t *c, int on) {
-    c->swipes = (uint8_t)(on != 0);
+    c->swipes = (uint8_t)(on & 3);
 }
 
 int moy_ui_api_swiped(moy_ui_ctx_t *c) {

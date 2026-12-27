@@ -949,7 +949,7 @@ function T.page(name, build, o)
   rule("page", at, name, build, o)
   if PAGES[name] then rule("twice", at, name, "page", "page", PAGES[name].at) end
   PAGES[name] = { name = name, fn = build, title = o.title or "", status = o.status, arg = o.arg, shown = o.shown, at = at,
-                  world = o.world, back = o.back, rect = o.rect }
+                  world = o.world, back = o.back, rect = o.rect, beside = o.beside }
   PAGE_ORDER[#PAGE_ORDER + 1] = name
 end
 
@@ -967,6 +967,13 @@ local function seal()
       end
     end
     if p.shown ~= nil then use_action(p.shown, "none", p.at, "the page " .. q(name) .. "'s shown") end
+    for i, side in ipairs({ "left", "right" }) do
+      local other = p.beside and p.beside[i]
+      if other and other ~= "" and not PAGES[other] then
+        fail("P01", p.at, "the page " .. q(name) .. "'s beside names " .. describe(other) .. " to its " .. side,
+             "a page of the app, or \"\"", describe(other), "beside = { \"LEFT PAGE\", \"RIGHT PAGE\" }")
+      end
+    end
   end
   for name, a in pairs(ACTIONS) do
     if a.push then rule("push", a.at, name, a.push, PAGE_ORDER) end
@@ -1933,7 +1940,9 @@ end
 
 local function build_page(p)
   local root = setmetatable({ kind = "page", a = { p.def.title },
-                              o = { status = p.def.status, world = p.def.world, back = p.def.back, rect = p.def.rect },
+                              o = { status = p.def.status, world = p.def.world, back = p.def.back, rect = p.def.rect,
+                                    beside = p.def.beside and table.concat({ p.def.name, p.def.beside[1] or "",
+                                                                             p.def.beside[2] or "" }, "\n") },
                               kids = {}, at = p.def.at }, NodeMT)
   building = p.def.name
   local ran = BACK.runs(RUN_BUILD)

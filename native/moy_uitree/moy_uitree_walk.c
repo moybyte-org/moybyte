@@ -8827,6 +8827,57 @@ int uit_deep(const uit_t *e)
     return e->deep;
 }
 
+static uint32_t page_name(const char *s, size_t n)
+{
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < n; i++)
+        h = (h ^ (uint8_t)s[i]) * 16777619u;
+    return n ? (h & 0x3fffffffu) | 1u : 0;
+}
+
+// The page's `beside` as names: its own, the left's and the right's, 0 none.
+static void beside_of(uit_t *e, uint32_t out[3])
+{
+    const char *v = NULL;
+    for (int p = e->nnodes ? e->nodes[0].props : (int)UIT_NONE; p != (int)UIT_NONE && !v; p = e->props[p].next)
+        if (!strcmp(uit_str(e, e->props[p].name), "beside"))
+            v = uit_str(e, e->props[p].src);
+    for (int i = 0; i < 3; i++) {
+        size_t n = v ? strcspn(v, "\n") : 0;
+        out[i] = page_name(v, n);
+        v += v ? n + (v[n] != 0) : 0;
+    }
+}
+
+int uit_slides(uit_t *e, moy_ui_ctx_t *c, const char *next)
+{
+    int s = moy_ui_api_pan(c, NULL);
+    if (s)
+        return s < MOY_UI_PAN_LANDED ? UIT_SLIDES_ON : next ? UIT_SLIDES_IN : 0;
+    if (!next)
+        return 0;
+    uint32_t by[3], h = page_name(next, strlen(next));
+    beside_of(e, by);
+    int to = !h || h == by[0] ? 0 : h == by[2] ? 1 : h == by[1] ? -1 : 0;
+    return to && moy_ui_api_pan_go(c, to) ? UIT_SLIDES_ON : 0;
+}
+
+// The page's swipes: the sides its actions answer now, and the one just made.
+static void page_swipes(uit_t *e, moy_ui_ctx_t *c)
+{
+    int swipes = 0, swiped = moy_ui_api_swiped(c);
+    for (int a = 0; a < e->nacts; a++)
+        swipes |= uit_act_can(e, a, -1, -1) ? e->acts[a].swipe : 0;
+    if (uit_dialog(e) >= 0)
+        swipes = 0;
+    if (swiped && (swipes & (swiped < 0 ? 1 : 2)))
+        role_key(e, swiped < 0 ? UIT_A_SWIPE_LEFT : UIT_A_SWIPE_RIGHT, "swipe on");
+    moy_ui_api_swipes(c, swipes);
+    uint32_t by[3];
+    beside_of(e, by);
+    moy_ui_api_pan_pages(c, by[0], by[1], by[2]);
+}
+
 static int frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
                  int flags, int fs, int input)
 {
@@ -8842,13 +8893,7 @@ static int frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y
     e->tap = c->tap;
     if (moy_ui_api_twin_taken(c) && e->nnodes && uit_dialog(e) < 0 && !e->editing)
         role_key(e, UIT_A_ROLE_MENU, "twin menu on");      // the menu button tapped: Select+A's
-    int swipes = 0, swiped = moy_ui_api_swiped(c);
-    for (int a = 0; a < e->nacts; a++)
-        swipes |= e->acts[a].swipe && uit_act_can(e, a, -1, -1);
-    swipes = swipes && uit_dialog(e) < 0;
-    if (swipes && swiped)
-        role_key(e, swiped < 0 ? UIT_A_SWIPE_LEFT : UIT_A_SWIPE_RIGHT, "swipe on");
-    moy_ui_api_swipes(c, swipes);
+    page_swipes(e, c);
     e->sink = s;
     uit_pics_frame(e);
     e->spotted = 0;
@@ -9198,6 +9243,13 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
               int flags, int fs, int input)
 {
     moy_ui_box_t b;
+    int pan = moy_ui_api_pan(c, NULL);
+    if (pan && e->nnodes) {             // the page is under way: its picture is the host's
+        if (pan == MOY_UI_PAN_LANDED)
+            page_swipes(e, c);
+        moy_ui_api_host_rest(c);
+        return (e->nevs - e->evat) | 1 << 16;
+    }
     if (e->spotted && c->host.kept && moy_ui_api_calm(c) && uit_dialog(e) < 0
         && popover_of(e) < 0 && shows_same_page(e, x, y, w, h, flags, fs, input)) {
         // its pictures alone moved: what lies round them stands

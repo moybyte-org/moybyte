@@ -276,6 +276,14 @@ class FullscreenStackWM:
         self._bands_at = -2
         self._bands_laid = -1
 
+    def page_rect(self):
+        """The glass's rect a running app's page lies on alone, at its own
+        size, or None: where its pages may slide (`screens.Slide.pages`)."""
+        ws = self.ws
+        if self.stack.top() != "desktop" or ws.run.canvas is not ws.sys_canvas or not self.content_alone():
+            return None
+        return ws.app_content_rect()
+
     def layout_catalogue(self):
         """The widgets a bar places in the current mode."""
         return self.LAYOUT_CATALOGUE[self.mode]

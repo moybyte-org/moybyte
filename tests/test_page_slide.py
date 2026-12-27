@@ -1,0 +1,540 @@
+"""A page that slides to the one beside it (moy_ui_api.h's THE PAGES' SLIDE, `screens.Slide.page`):
+the finger takes it along, a release goes on or springs back, a tap runs it by the clock, and the
+page that lands is the app's own, drawn whole."""
+
+import json
+import os
+
+import pytest
+
+import ws_helpers
+
+MAIN = {"lua": "main.lua", "python": "main.py"}
+LUA = '''ui.app("Rooms", { icon = "calc" })
+S = ui.state { n = 0, away = false }
+ui.action("count", "Count", function() S.n = S.n + 1 end, { keys = { "c" } })
+ui.action("third", "Third", function() ui.push("third") end, { keys = { "t" } })
+ui.action("over", "Over", function() S.away = true ui.push("right") end,
+          { keys = { "role:swipe_left" }, when = "!away", off = "hide" })
+ui.action("home", "Home again", function() S.away = false ui.pop() end,
+          { keys = { "role:swipe_right" }, when = "away", off = "hide" })
+ui.page("home", function()
+  ui.group("Home", function() ui.link("over") ui.link("count") ui.label("{n} taps") end)
+end, { title = "Home", beside = { "", "right" } })
+ui.page("right", function()
+  ui.group("", { look = "card" }, function() ui.label("{n} taps") for i = 1, 9 do ui.label("Right " .. i) end end)
+end, { title = "Right", beside = { "home", "" } })
+ui.page("third", function() ui.label("Third, {n} taps") end, { title = "Third" })
+'''
+
+
+PY = '''s = ui.state(n=0, away=False)
+ui.app("Rooms", icon="calc")
+
+
+def count():
+    s.n += 1
+
+
+def over():
+    s.away = True
+    ui.push(right)
+
+
+def home():
+    s.away = False
+    ui.pop()
+
+
+ui.action("count", "Count", count, keys=("c",))
+ui.action("third", "Third", lambda: ui.push(third), keys=("t",))
+ui.action("over", "Over", over, keys=("role:swipe_left",), when="!away", off="hide")
+ui.action("home", "Home again", home, keys=("role:swipe_right",), when="away", off="hide")
+
+
+def build():
+    with ui.page("Home", beside=(None, right)):
+        with ui.group("Home"):
+            ui.link("over")
+            ui.link("count")
+            ui.label("{n} taps")
+
+
+def right():
+    with ui.page("Right", beside=(build, None)):
+        with ui.group("", look="card"):
+            ui.label("{n} taps")
+            for i in range(1, 10):
+                ui.label("Right %d" % i)
+
+
+def third():
+    with ui.page("Third"):
+        ui.label("Third, {n} taps")
+'''
+
+
+@pytest.fixture(params=["lua", "python", "lua-console", "python-console"])
+def app(tmp_path, request):
+    front, _, console = request.param.partition("-")
+    from runtime import host_app
+    from ws_helpers import open_cart, quiesce
+    carts = str(tmp_path / "carts")
+    host_app.moy_carts.ensure_dirs(carts)
+    folder = os.path.join(carts, "local.rooms.moy")
+    os.makedirs(folder)
+    with open(os.path.join(folder, "manifest.json"), "w") as f:
+        json.dump({"format": "moy-1", "id": "local.rooms", "title": "Rooms", "runtime": front, "main": MAIN[front],
+                   "extensions": ["moybyte.uitree"], "moybyte": {"type": "app", "permissions": []}}, f)
+    with open(os.path.join(folder, MAIN[front]), "w") as f:
+        f.write(LUA if front == "lua" else PY)
+    ws = host_app.build_workstation(carts, sys_size=(1024, 600), windowed=not console, panel_diagonal_in=7.0)
+    ws.bar_layer.clock_text = lambda: "10:30"
+    drv = host_app.ConsoleDriver(ws)
+    ws.glass_canvas.PAGE_SLIDE = True
+    open_cart(ws, "Rooms")
+    quiesce(ws)
+    for _ in range(10):
+        drv.frame(1 / 30)
+    if not console:
+        assert ws.wm.full_key()
+    for _ in range(60):
+        drv.frame(1 / 30)
+    assert ws.run.player.cart_error is None, ws.run.player.cart_error
+    yield ws, drv
+    ws.spine.exit()
+
+
+def _glass(drv):
+    return bytes(drv.rgb888())
+
+
+def _page(ws):
+    import ui_draw
+    pl = ws.run.player
+    return ui_draw.page_title(ui_draw.RUN_UI if pl.ui is None else pl.ui[0])
+
+
+def _whole(ws, drv):
+    """The glass, which a frame drawn whole leaves as it is."""
+    held = _glass(drv)
+    ws.wm.glass_void()
+    ws.run.player.face.owe()
+    ws.mark_dirty()
+    drv.frame(0)
+    assert _glass(drv) == held
+    return held
+
+
+def _drag(ws, drv, x0, dx, n=8, hold=0):
+    x, y, w, h = ws.wm.page_rect()
+    for k in range(n + 1):
+        px = x + x0 + dx * k // n
+        (drv.touch_drag if k else drv.touch)(px, y + h - 40)
+        drv.frame(1 / 30)
+    for _ in range(hold):
+        drv.touch_drag(px, y + h - 40)
+        drv.frame(1 / 30)
+    return px
+
+
+def _let(ws, drv, n=60):
+    drv.touch_up()
+    ws.pointer.touched = False
+    for _ in range(n):
+        drv.frame(1 / 30)
+
+
+def test_the_page_goes_with_the_finger_and_lands_on_the_one_beside(app):
+    ws, drv = app
+    x, y, w, h = ws.wm.page_rect()
+    home = _whole(ws, drv)
+    sl = ws.screens.slide
+    assert len(sl.kept) == 1                     # home at rest, kept
+    _drag(ws, drv, w * 3 // 4, -w // 2)
+    assert sl.phase == 3 and _page(ws) == "Home"
+    got = _glass(drv)
+    off = ws.run.player.face.pan[1]
+    assert w // 3 < off < w // 2 + 1
+    row = lambda im, yy, a, b: im[3 * (yy * 1024 + a):3 * (yy * 1024 + b)]       # noqa: E731
+    for yy in range(y, y + h, 7):
+        assert row(got, yy, x, x + w - off) == row(home, yy, x + off, x + w), yy
+    assert got[:3 * 1024 * y] == home[:3 * 1024 * y]         # the bar stands
+    _let(ws, drv)
+    assert sl.phase == 0 and _page(ws) == "Right"
+    right = _whole(ws, drv)
+    assert right != home and len(sl.kept) == 2
+    # and back, the page that comes in its own picture
+    _drag(ws, drv, w // 4, w // 2)
+    off = -ws.run.player.face.pan[1]
+    got = _glass(drv)
+    for yy in range(y, y + h, 7):
+        assert row(got, yy, x, x + off) == row(home, yy, x + w - off, x + w), yy
+    _let(ws, drv)
+    assert _page(ws) == "Home" and _whole(ws, drv) == home
+
+
+def test_a_short_slow_drag_springs_back_and_taps_nothing(app):
+    ws, drv = app
+    x, y, w, h = ws.wm.page_rect()
+    home = _whole(ws, drv)
+    _drag(ws, drv, w * 3 // 4, -w // 6, hold=10)
+    assert ws.screens.slide.phase == 3 and _glass(drv) != home
+    _let(ws, drv)
+    assert ws.screens.slide.phase == 0 and _page(ws) == "Home" and _whole(ws, drv) == home
+
+
+def test_a_side_with_no_page_stays(app):
+    ws, drv = app
+    x, y, w, h = ws.wm.page_rect()
+    home = _whole(ws, drv)
+    _drag(ws, drv, w // 4, w // 2)
+    assert ws.screens.slide.phase == 0 and _glass(drv) == home
+    _let(ws, drv)
+    assert _page(ws) == "Home"
+
+
+def test_a_tap_that_opens_the_page_beside_runs_the_slide(app):
+    ws, drv = app
+    import ui_draw
+    sl = ws.screens.slide
+    box = None
+    drv.press("a")                              # the first link: Over
+    seen = []
+    for _ in range(30):
+        drv.frame(1 / 30)
+        seen.append(ws.run.player.face.pan[1] if sl.phase == 3 else 0)
+    moved = [v for v in seen if v]
+    assert len(moved) >= 3 and moved == sorted(moved) and moved[0] < 1024
+    assert _page(ws) == "Right" and sl.phase == 0
+    _whole(ws, drv)
+
+
+def test_an_app_that_ends_gives_its_pictures_back(app):
+    ws, drv = app
+    sl = ws.screens.slide
+    lay = next(iter(sl.kept.values()))[0]
+    assert lay.live
+    ws.home.go_home()
+    for _ in range(5):
+        drv.frame(1 / 30)
+    assert not sl.kept
+
+
+def _n(ws):
+    from test_app_field_typing import _value
+    return _value(ws, "n")
+
+
+def _tap(ws, drv, x, y):
+    drv.touch(x, y)
+    drv.frame(1 / 30)
+    drv.touch_up()
+    for _ in range(4):
+        drv.frame(1 / 30)
+    ws.pointer.touched = False
+    drv.frame(1 / 30)
+
+
+def _count_at(ws, drv):
+    """Where Home's Count row is, found by tapping."""
+    x, y, w, h = ws.wm.page_rect()
+    for ty in range(y + h // 2, y, -8):         # from below: Over, the row above it, is never tapped
+        _tap(ws, drv, x + 200, ty)
+        if _n(ws):
+            return x + 200, ty
+    raise AssertionError("no Count row")
+
+
+@pytest.mark.parametrize("after", [0, 1, 2, 3, 4])
+def test_a_tap_before_the_landed_page_has_drawn_is_that_page_s(app, after):
+    ws, drv = app
+    x, y, w, h = ws.wm.page_rect()
+    at = _count_at(ws, drv)
+    _drag(ws, drv, w * 3 // 4, -w // 2)
+    _let(ws, drv)
+    assert _page(ws) == "Right"
+    n = _n(ws)
+    _drag(ws, drv, w // 4, w // 2)
+    drv.touch_up()
+    ws.pointer.touched = False
+    for _ in range(30):
+        drv.frame(1 / 30)
+        if ws.run.player.face.pan[0] == 3:      # landed: the page it brought has not drawn yet
+            break
+    for _ in range(after):
+        drv.frame(1 / 30)
+    _tap(ws, drv, *at)
+    _let(ws, drv)
+    assert _page(ws) == "Home" and _n(ws) == n + 1
+
+
+def test_a_second_swipe_that_catches_the_glide_goes_on(app):
+    ws, drv = app
+    x, y, w, h = ws.wm.page_rect()
+    _drag(ws, drv, w * 3 // 4, -w // 2)
+    drv.touch_up()
+    for _ in range(2):
+        drv.frame(1 / 30)
+    assert ws.run.player.face.pan[0] == 2       # still on its way to the right page
+    _drag(ws, drv, w // 4, w // 2, n=14)
+    _let(ws, drv)
+    assert _page(ws) == "Home"
+
+
+# -- what comes while the page that landed is made (moy_ui_api.h's MOY_UI_PAN_HOLD) -------------
+
+def _landing(ws, drv, after):
+    """A drag to the right page let go, and the frame `after` the one it landed in."""
+    w = ws.wm.page_rect()[2]
+    _drag(ws, drv, w * 3 // 4, -w // 2)
+    drv.touch_up()
+    ws.pointer.touched = False
+    for _ in range(30):
+        drv.frame(1 / 30)
+        if ws.run.player.face.pan[0] == 3:
+            break
+    for _ in range(after):
+        drv.frame(1 / 30)
+    assert ws.run.player.face.pan[0] == (3 if after < 3 else 0)
+
+
+def _key(drv, ch):
+    drv.type_char(ord(ch))
+    drv.frame(1 / 30)
+
+
+def _stands(ws, drv, title):
+    _let(ws, drv)
+    assert ws.run.player.cart_error is None
+    assert _page(ws) == title and ws.screens.slide.phase == 0
+    _whole(ws, drv)
+
+
+AFTER = pytest.mark.parametrize("after", [0, 1, 2, 3])
+
+
+@AFTER
+def test_new_data_in_a_landing_shows_on_the_page(app, after):
+    ws, drv = app
+    n = _n(ws)
+    _landing(ws, drv, after)
+    _key(drv, "c")
+    _stands(ws, drv, "Right")
+    assert _n(ws) == n + 1
+    got = _glass(drv)
+    _key(drv, "c")
+    _let(ws, drv)
+    assert _glass(drv) != got           # its label shows the count
+
+
+@AFTER
+def test_another_page_in_a_landing_is_the_page(app, after):
+    ws, drv = app
+    _landing(ws, drv, after)
+    _key(drv, "t")
+    _stands(ws, drv, "Third")
+    drv.press("b")
+    _stands(ws, drv, "Right")
+
+
+@AFTER
+def test_a_second_swipe_in_a_landing_goes_back(app, after):
+    ws, drv = app
+    w = ws.wm.page_rect()[2]
+    _landing(ws, drv, after)
+    _drag(ws, drv, w // 4, w // 2, n=14)
+    _stands(ws, drv, "Home")
+
+
+@AFTER
+def test_another_look_in_a_landing_draws_the_page_in_it(app, after):
+    ws, drv = app
+    _landing(ws, drv, after)
+    ws.look.set_theme_variant("dark" if ws.look.theme_variant == "light" else "light")
+    _stands(ws, drv, "Right")
+
+
+@AFTER
+def test_another_text_size_in_a_landing_draws_the_page_in_it(app, after):
+    ws, drv = app
+    _landing(ws, drv, after)
+    mode = ws.wm.mode
+    ws.look.set_font_scale(2 if ws.look.font_scale == 1 else 1)
+    if mode == "desktop":               # this glass has no windows at size 2: the app ends with them
+        _let(ws, drv)
+        assert ws.wm.mode == "console" and ws.screens.slide.phase == 0
+        assert not ws.screens.slide.kept
+        ws_helpers.open_cart(ws, "Rooms")
+        return _stands(ws, drv, "Home")
+    _stands(ws, drv, "Right")
+
+
+@AFTER
+def test_another_size_in_a_landing_draws_the_page_in_it(app, after):
+    ws, drv = app
+    if ws.wm.mode == "console":
+        pytest.skip("a full-screen console's page has one size")
+    _landing(ws, drv, after)
+    ws.wm.full_key()                    # out of the full screen
+    _stands(ws, drv, "Right")
+
+
+def test_a_page_that_lands_is_made_a_step_a_frame(app):
+    """Its build, its lowering and its first drawing are three frames."""
+    ws, drv = app
+    _landing(ws, drv, 0)
+    seen = []
+    for _ in range(4):
+        got = _glass(drv)
+        drv.frame(1 / 30)
+        seen.append((ws.run.player.face.pan[0], _page(ws), _glass(drv) == got))
+    assert [x[0] for x in seen] == [3, 3, 0, 0]
+    assert [x[1] for x in seen][:3] == ["Home", "Home", "Right"]
+    assert seen[0][2] and seen[1][2]                # the picture stands
+
+
+# -- a page's picture where the ledger is short (`Slide._room`) --------------------------------
+
+def _asks(monkeypatch, then=lambda: None):
+    import moy_mem as mm
+    asked, room = [], mm.room
+
+    def ask(total, block):
+        asked.append(total)
+        ok = room(total, block)
+        then()
+        return ok
+    monkeypatch.setattr(mm, "room", ask)
+    return mm, asked
+
+
+def _to_and_fro(ws, drv, n):
+    w = ws.wm.page_rect()[2]
+    for _ in range(n):
+        _drag(ws, drv, w * 3 // 4, -w // 2)
+        _let(ws, drv)
+        _drag(ws, drv, w // 4, w // 2)
+        _let(ws, drv)
+
+
+def test_a_page_with_no_room_for_its_picture_asks_for_it_once(app, monkeypatch):
+    """Whatever the answer, and however long the page shows and slides."""
+    ws, drv = app
+    ws.screens.slide.forget()
+    mm, asked = _asks(monkeypatch)
+    mm.chaos(mm.CHAOS_REFUSE)
+    try:
+        ws.run.player.face.owe()
+        ws.mark_dirty()
+        _let(ws, drv, 200)
+        _to_and_fro(ws, drv, 4)
+        assert 0 < len(asked) <= 2                  # home, and the page beside it
+        assert not ws.screens.slide.kept and ws.run.player.cart_error is None
+        _whole(ws, drv)
+    finally:
+        mm.chaos(mm.CHAOS_OFF)
+
+
+def test_a_page_that_is_given_room_slides(app, monkeypatch):
+    ws, drv = app
+    sl = ws.screens.slide
+    sl.forget()
+    mm, asked = _asks(monkeypatch, then=lambda: mm.chaos(mm.CHAOS_OFF))
+    mm.chaos(mm.CHAOS_REFUSE)
+    try:
+        ws.run.player.face.owe()
+        ws.mark_dirty()
+        _let(ws, drv)
+        assert len(asked) == 1 and len(sl.kept) == 1
+        held = sl.kept[ws.run.player.face.page_key()][0]
+        assert held.live
+        for _ in range(40):                         # let go again: it is a cache like any other
+            mm.drop(mm.stats()[0] + 1, True)
+        assert not held.live
+    finally:
+        mm.chaos(mm.CHAOS_OFF)
+    _to_and_fro(ws, drv, 1)
+    _whole(ws, drv)
+
+
+def test_the_ledger_is_asked_before_a_page_further_off_gives_its_picture(app, monkeypatch):
+    ws, drv = app
+    sl, player = ws.screens.slide, ws.run.player
+    _to_and_fro(ws, drv, 1)
+    assert len(sl.kept) == 2
+    here, far = player.face.page_key(), 12345
+    was = sl.kept.pop(here)
+    sl.kept[far] = was
+    mm, asked = _asks(monkeypatch, then=lambda: mm.chaos(mm.CHAOS_OFF))
+    mm.chaos(mm.CHAOS_REFUSE)
+    try:
+        player.face.owe()
+        ws.mark_dirty()
+        _let(ws, drv)
+        assert len(asked) == 1 and far in sl.kept and here in sl.kept
+        mm.chaos(mm.CHAOS_REFUSE)
+        sl.kept.pop(here)[0].release()              # it went: the ledger was asked for this page
+        player.face.owe()
+        ws.mark_dirty()
+        _let(ws, drv)
+        assert len(asked) == 1 and far not in sl.kept
+    finally:
+        mm.chaos(mm.CHAOS_OFF)
+
+
+def test_a_slide_paints_its_rect_once_a_frame(app):
+    """Either way, and on a page that landed a moment ago: the window under it copies nothing."""
+    ws, drv = app
+    if ws.wm.mode == "console":
+        pytest.skip("a full-screen console's page is the glass's own")
+    w, h = ws.wm.page_rect()[2:]
+    cv, px = ws.wm.root_canvas, []
+    real = cv.blit_strip_rect
+
+    def count(layer, dx, dy, rx, ry, rw, rh):
+        px.append(rw * rh)
+        real(layer, dx, dy, rx, ry, rw, rh)
+    _to_and_fro(ws, drv, 1)
+    cv.blit_strip_rect = count
+    try:
+        for x0, dx in ((w * 3 // 4, -w // 2), (w // 4, w // 2)):
+            _drag(ws, drv, x0, dx, n=4)             # the slide is on
+            for k in range(1, 5):
+                del px[:]
+                drv.touch_drag(ws.wm.page_rect()[0] + x0 + dx + k, ws.wm.page_rect()[1] + h - 40)
+                drv.frame(1 / 30)
+                assert ws.screens.slide.phase == 3 and sum(px) == w * h
+            _let(ws, drv, 16)
+    finally:
+        del cv.blit_strip_rect
+    _whole(ws, drv)
+
+
+def test_a_press_that_becomes_a_slide_is_not_in_its_picture(app):
+    """The part the finger went down on shows its press until the page goes along: the page that
+    slides is the one at rest."""
+    ws, drv = app
+    x, y, w, h = ws.wm.page_rect()
+    home = _whole(ws, drv)
+    row = lambda im, yy, a, b: im[3 * (yy * 1024 + a):3 * (yy * 1024 + b)]       # noqa: E731
+    for py in range(y + 20, y + h - 60, 12):        # a link, by what a press marks
+        drv.touch(x + w // 2, py)
+        drv.frame(1 / 30)
+        drv.frame(1 / 30)
+        if _glass(drv) != home:
+            break
+        _let(ws, drv, 40)               # at rest again, its picture kept
+    else:
+        raise AssertionError("no part of the page marks a press")
+    for k in range(1, 7):
+        drv.touch_drag(x + w // 2 - 40 * k, py)
+        drv.frame(1 / 30)
+    off, got = ws.run.player.face.pan[1], _glass(drv)
+    assert ws.screens.slide.phase == 3 and off > 40
+    for yy in range(y, y + h, 3):
+        assert row(got, yy, x, x + w - off) == row(home, yy, x + off, x + w), yy
+    drv.touch_drag(x + w // 2, py)
+    drv.frame(1 / 30)
+    _let(ws, drv)
+    assert _page(ws) == "Home" and _n(ws) == 0 and _whole(ws, drv) == home

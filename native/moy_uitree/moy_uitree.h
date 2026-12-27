@@ -511,6 +511,15 @@ void uit_run_moved(void);
 // before a first frame, after an open, a build or a close, and after the frame that showed a
 // change: a page lays out by what its frame before measured.
 int uit_still(uit_t *e, const moy_ui_ctx_t *c, int x, int y, int w, int h, int flags, int fs, int input);
+// THE PAGES' SLIDE (moy_ui_api.h's). A page's `beside` prop is "NAME\nLEFT\nRIGHT": its own name and
+// its neighbours', either empty. Whether the page the store holds is on its way to the one beside
+// it, `next` the page the front shows now (NULL: the store's own): UIT_SLIDES_ON where it moves, by
+// a finger or because `next` is its neighbour, which asks for the slide by the clock, so `next` is
+// not touched yet; UIT_SLIDES_IN where it has landed and `next` has a frame's step to be made in,
+// its build or its lowering, the frame drawing neither. 0: the front's frame is its page's.
+enum { UIT_SLIDES_ON = 1, UIT_SLIDES_IN };
+int uit_slides(uit_t *e, moy_ui_ctx_t *c, const char *next);
+int uit_run_slides(uit_t *e, const char *next);     // the run's
 // Whether the page has a frame to draw though no input comes: what it shows moved since its last
 // frame, or that frame owes the next.
 int uit_due(uit_t *e);

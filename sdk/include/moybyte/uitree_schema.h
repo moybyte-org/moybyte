@@ -103,6 +103,7 @@ static inline int32_t ut_p_arg(const char *v) { return ut_prop_("arg", v); }
 static inline int32_t ut_p_at(const char *v) { return ut_prop_("at", v); }
 static inline int32_t ut_p_back(int v) { return ut_prop_("back", v ? "True" : "False"); }
 static inline int32_t ut_p_badge(const char *v) { return ut_prop_("badge", v); }
+static inline int32_t ut_p_beside(const char *v) { return ut_prop_("beside", v); }
 static inline int32_t ut_p_burst(int32_t v) { return ut_prop_int_("burst", v); }
 static inline int32_t ut_p_buttons(const char *v) { return ut_prop_("buttons", v); }
 static inline int32_t ut_p_by(const char *v) { return ut_prop_("by", v); }

@@ -1,3 +1,13 @@
+# Map (grep -n a name to jump there):
+#   AppFace             a run's app-cart face, one object the Player holds
+#   AppFace.page_ctx    the UI context the page draws in
+#   AppFace.typing      whether a field takes the keys
+#   AppFace.begin       a pass of ui verbs starts: its input, its owed redraw
+#   AppFace._page_due   whether the page's picture is kept or its slide draws
+#   AppFace.close       the pass ends: what it changed of the canvas
+#   AppFace.at_rest     whether a frame may stand undrawn (rest, still, keeps)
+#   AppFace.back        the host's back into the app
+#   AppFace._input_active  whether this frame's input reaches the page
 """The app-cart face of a run: what a cart with the shell's bar (a tool, an
 app or a script; `Player.is_app`) shows the host besides its frames -- the
 room its `ui` frame lies in and the word that says how it draws, the field
@@ -30,8 +40,11 @@ from ui_draw import (ui_owes as _ui_owes, ui_moving as _ui_moving, UI_IN_LEN as 
 # The words of `ui_face` (native/moy_ui/moy_ui_run.h's MOYCORE_UI_FACE_*).
 _FACE_WINDOW, _FACE_DESK, _FACE_LOOK, _FACE_TAP, _FACE_FS_SHIFT = 1, 2, 4, 8, 8
 
+_run_pan = _ui_draw._C.api_run_pan
+_ctx_pan = _ui_draw._C.api_pan
 _run_due = _ui_draw._C.api_run_due      # whether the run's page has a frame to draw
 _UITREE_EXT = "moybyte.uitree"
+_WHOLE = 32767                  # a change's region that is all of the canvas (moy_ui_api_change_box)
 
 _UI_MASKS = [0, 0]                      # reused: the frame's button masks
 _P_LIVE = 1                             # moy_ui_api.h's MOY_UI_P_LIVE: a pointer over the page
@@ -61,6 +74,9 @@ class AppFace:
         self.rests = False          # an app whose page says itself what it owes (`rest`): a Lua or compiled one
         self._title = ""            # ...and the page its last frame named,
         self._way = False           # ...and whether it had a way back
+        # The pages' slide (moy_ui_api.h's THE PAGES' SLIDE) as the run's last frame has it: its
+        # state, how far, the width, where a glide goes, and the three pages' keys.
+        self.pan = _array("i", [0] * 7)
         self._kept = False            # whether its canvas kept the page for the frame begun last
         self._owe = 0                 # drawn frames it still owes after the last change
         # An app on the verbs draws through its app host (`begin`):
@@ -97,6 +113,11 @@ class AppFace:
         self._cls = None
         self._bg = None
         self.on_change = self.rests = False
+        for i in range(7):
+            self.pan[i] = 0
+        screens = getattr(self.pl.ws, "screens", None)
+        if screens is not None and screens.slide.whose is self.pl:
+            screens.slide.forget()      # its pages' pictures
         self._pass = False
         self._drew = False
 
@@ -313,6 +334,7 @@ class AppFace:
         self._kept = own and kept and not self._bg_on
         if own:
             _ui_draw.window_frame(2)
+        _ui_draw._C.api_pans(ctx, 1 if ws.screens.slide.pages(pl) else 0)
         away = fed is not None or (tree is not None and tree.typing())
         try:
             settled = host.run(cv, ws.theme_colors, self.ui_room(), a, desk, ws.windowed_chrome,
@@ -332,6 +354,20 @@ class AppFace:
                 self._owe = 2
             elif self._owe:
                 self._owe -= 1
+
+    def _page_due(self):
+        """A page with one beside it drew: its picture is due, once it rests."""
+        if not self.pan[4]:
+            return
+        slide, ch = self.pl.ws.screens.slide, self.change
+        if ch[8] and ch[6] == _WHOLE:
+            slide.spot(self.pl, self.pan[4], ch)
+        else:
+            slide.drew(self.pl.ws.pointer.down)
+
+    def page_key(self):
+        """The key of the page that shows, 0 where none is beside it."""
+        return self.pan[4]
 
     def may_stand(self):
         """Whether the run's canvas holds the page of the frame begun as the one before drew it, so
@@ -362,6 +398,9 @@ class AppFace:
             ch[8] = 0
         else:
             ch[8] = 1 if self._uh.change_box(ch) else 0
+        if self._uh is not None:
+            _ctx_pan(self._uh.ctx, self.pan)
+            self._page_due()
 
     def still(self):
         """Whether this painted frame may leave the app's page as its last
@@ -413,9 +452,12 @@ class AppFace:
         move those pixels and one that shows nothing new stands (moy_ui_run_keeps)."""
         if not self.rests:
             return
-        cv = self.pl.run.canvas
+        pl = self.pl
+        cv = pl.run.canvas
         self._kept = self.holds(cv) and not self._over[2]
         self._over[2] = 0
+        if pl.ws.screens.slide.pages(pl):
+            _ui_draw._C.api_run_pans(1)
         if self._kept:
             cost = getattr(cv, "SHIFT_COST", None)
             _ui_draw._C.api_run_keeps(_ui_draw._PF, -1 if cost is None else cost)
@@ -443,6 +485,8 @@ class AppFace:
         ch = self.change
         self.change_f = _ui_draw.painted()
         ch[8] = 1 if self._kept and _ui_draw._C.api_run_changed(ch) else 0
+        _run_pan(self.pan)
+        self._page_due()
         self._note_saw(st, pl.deaf or pl.detached)
         if due or self._input_active(ws.input):
             self._owe = 2

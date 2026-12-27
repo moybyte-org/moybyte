@@ -4317,6 +4317,7 @@ class Workstation:
                         self.launcher_layer.capture_due()
                     if getattr(self.launcher_layer, "_debt_owed", None) is not None:
                         self.launcher_layer.debt_due()   # (a step's buffer behind)
+                    self.screens.slide.quiet(player)
                     if not self._quiet_frames % HEAP_QUIET and self._heap_idle():
                         self.heap_tidy()
                 except Exception as exc:  # noqa: BLE001 -- an idle tick never ends a session
@@ -4570,6 +4571,8 @@ class Workstation:
             self._present_half()
         if sl.phase == 1:
             sl.capture()                # the incoming screen's first frame: the slide's
+        elif sl.phase == 3 or player.face.pan[0]:
+            sl.page(player, player.face.pan)    # an app's page and the one beside it
         # Perf HUD (#43/#44): time the panel DMA flush in isolation, then back out
         # the draw span (everything before it this frame). On the host _NullComp the
         # flush is a near-zero no-op (no real panel), so flush reads ~0 and draw ~=

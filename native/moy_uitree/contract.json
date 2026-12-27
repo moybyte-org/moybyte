@@ -1137,6 +1137,10 @@
      "type": "list",
      "level": 3,
      "owner": "game"
+    },
+    "beside": {
+     "type": "list",
+     "level": 2
     }
    },
    "heads": "Python: a page is a function opening `with ui.page(TITLE):`, pushed as `ui.push(FUNCTION)` (L2); Lua and C: a named page, `ui.page(NAME, BUILD, { title = ... })`, pushed by its name"

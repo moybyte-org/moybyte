@@ -157,6 +157,11 @@ int moy_ui_run_changed(int32_t out[8]);
 // before drew it, under the theme it has now: a frame that shows nothing new
 // may stand (moy_ui_api_host_rest).
 int moy_ui_run_holds(void);
+// The pages' slide (moy_ui_api.h's THE PAGES' SLIDE) of the run's page: whether the console can
+// show one in the next frame begun, and moy_ui_api_pan's answer (0 with no run open).
+void moy_ui_run_pans(int on);
+int moy_ui_run_pan(int32_t out[7]);
+moy_ui_ctx_t *moy_ui_run_now(void);             // the run's context, NULL with no run open
 // What the run's page shows moved since its last frame drew (a state written on
 // a tick that draws nothing): the frame begun next shows it.
 void moy_ui_run_moved(void);

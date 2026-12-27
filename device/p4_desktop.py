@@ -79,7 +79,7 @@ def P4Compositor():
 
 def run_desktop(name, link_id, set_backlight, touch_cls,
                 panel_diagonal_in, seed_carts, game_wh=(320, 240), fps_cap=60,
-                layer_shift_cost=None, battery=None, slide_ms=None,
+                layer_shift_cost=None, battery=None, slide_ms=None, page_slide=None,
                 pad_top=False):
     """Boot the shared console on a P4 board: launcher-as-desktop under
     WindowedWM, this board's glass, its touch as the pointer, a BLE HID
@@ -91,8 +91,11 @@ def run_desktop(name, link_id, set_backlight, touch_cls,
     `battery`: the board's gauge (device/battery.py), None where it has
     none; `slide_ms`: the slide between two screens on this glass
     (DeviceCanvas.SLIDE_MS, its two frames layers of the glass's size in
-    PSRAM), None where the switch cuts; `pad_top`: the touch pad's stick on
+    PSRAM), None where the switch cuts; `page_slide`: whether an app's page
+    slides to the one beside it (DeviceCanvas.PAGE_SLIDE), on a screen not
+    turned onto its glass; `pad_top`: the touch pad's stick on
     top of a game where Settings says nothing."""
+    import moy_kernel
     from wm_windowed import WindowedWM
 
     comp = P4Compositor()
@@ -102,6 +105,9 @@ def run_desktop(name, link_id, set_backlight, touch_cls,
     sys_canvas = P4SystemCanvas(comp, font_scale=FONT_SCALE)
     sys_canvas.shift_costs(None, layer_shift_cost)
     sys_canvas.SLIDE_MS = slide_ms
+    # Never on a turned screen: each frame is copied again to turn it, and a
+    # slide keeps under the 25 frames a second it takes to follow a finger.
+    sys_canvas.PAGE_SLIDE = bool(page_slide) and not moy_kernel.screen_rot()
     # Hardware compositing (#58): the PPA offloads the game->window scale blit
     # + the drag backdrop-cache copy from the CPU. CPU kernel if it fails to
     # register.

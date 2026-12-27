@@ -383,6 +383,20 @@ thread does its messages and draft. Python and Lua pass it with the page
 (`ui.page(title, shown="name")`, Lua's `{ shown = "name" }`), a compiled
 page as its first prop (`ut_p_shown("name")` after `ut_page`).
 
+**The pages' slide.** A page may name the pages at its two sides, `beside=`
+(level 29): Python's page functions, `ui.page("Home", beside=(apps, house))`
+with `None` for a side that has none, Lua's page names, `ui.page("home",
+build, { beside = { "apps", "house" } })` with `""`. A console that can show
+two pages at once then moves them: a finger across the page takes it along
+where an action of the page's answers that way (`role:swipe_left` brings the
+right one in, `role:swipe_right` the left), and letting go runs that action,
+or lets the page spring back; a handler that pushes or pops to a page beside
+the shown one slides to it by the clock. The page that comes in is its picture
+as it last stood until it has landed, then itself. A page that names none, and
+every page on a console that shows no two, changes at once, and the actions
+are the same (`native/moy_ui/moy_ui_api.h`, THE PAGES' SLIDE; the consoles'
+word is board.toml `[canvas] page_slide`).
+
 **Pages built once.** A page is a function that describes nodes and reads
 no state. Python's root page is the function named `build`, and a page opens
 `with ui.page(title):`, its containers `with` blocks. Lua registers each

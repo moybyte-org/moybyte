@@ -1258,7 +1258,7 @@ int moy_ui_api_taps(const moy_ui_ctx_t *c) {
 }
 
 int moy_ui_api_moving(const moy_ui_ctx_t *c) {
-    if (c->peek_ms) {
+    if (c->peek_ms || c->pan.state || c->pan.done || c->pan.late) {
         return 1;                       // a secret field's typed character puts its `*` back
     }
     for (int i = 0; i < mua_kept_n(c); i++) {

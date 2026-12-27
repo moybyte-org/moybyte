@@ -473,6 +473,11 @@ SIGS = (
     ("moy_ui_api_host_stand", [c.c_void_p], None),
     ("moy_ui_api_host_rest", [c.c_void_p], None),
     ("moy_ui_api_host_kept", [c.c_void_p], None),
+    ("moy_ui_api_pans", [c.c_void_p, c.c_int], None),
+    ("moy_ui_api_pan", [c.c_void_p, c.c_void_p], c.c_int),
+    ("moy_ui_api_pan_go", [c.c_void_p, c.c_int], c.c_int),
+    ("moy_ui_run_pans", [c.c_int], None),
+    ("moy_ui_run_pan", [c.c_void_p], c.c_int),
     ("moy_ui_api_keys_back", [c.c_void_p], None),
     ("moy_ui_api_pop_box", [c.c_void_p, c.c_void_p], c.c_int),
     ("moy_ui_api_text_at", [c.c_void_p, moy_ui_span_t, c.c_int, c.c_int, c.c_void_p], c.c_int),
@@ -1028,6 +1033,24 @@ def install(m, lib, ctx_, sink, span0, over, box_of):
         p_, k_ = ctx_(ctx)
         lib.moy_ui_api_host_kept(p_)
     m.api_host_kept = api_host_kept
+    def api_pans(ctx, on):
+        p_, k_ = ctx_(ctx)
+        lib.moy_ui_api_pans(p_, int(on))
+    m.api_pans = api_pans
+    def api_pan(ctx, out):
+        p_, k_ = ctx_(ctx)
+        return int(lib.moy_ui_api_pan(p_, (c.c_int32 * 7).from_buffer(out)))
+    m.api_pan = api_pan
+    def api_pan_go(ctx, to):
+        p_, k_ = ctx_(ctx)
+        return int(lib.moy_ui_api_pan_go(p_, int(to)))
+    m.api_pan_go = api_pan_go
+    def api_run_pans(on):
+        lib.moy_ui_run_pans(int(on))
+    m.api_run_pans = api_run_pans
+    def api_run_pan(out):
+        return int(lib.moy_ui_run_pan((c.c_int32 * 7).from_buffer(out)))
+    m.api_run_pan = api_run_pan
     def api_keys_back(ctx):
         p_, k_ = ctx_(ctx)
         lib.moy_ui_api_keys_back(p_)

@@ -448,6 +448,22 @@ size_t moy_ui_inst_size(void);
 void moy_ui_inst_init(moy_ui_inst_t *I);
 void moy_ui_inst_free(moy_ui_inst_t *I);
 
+// A page's slide to the one beside it (THE PAGES' SLIDE), `on` the host's word: moy_ui_ctx_t's
+// `pan`, owned by moy_ui_api_pan.c.
+typedef struct {
+    uint8_t on, state;                  // MOY_UI_PAN_*
+    uint8_t swipe;                      // a finger's: its landing is the swipe
+    uint8_t hold;                       // the frames LANDED still lasts
+    uint8_t done;                       // the frame after a landing: the page beside is the page now
+    uint8_t late;                       // a press that waits for the page to stand: 1, or 2 one that taps nothing
+    int16_t lx, ly;                     // where it fell
+    int8_t to;                          // where a glide goes: 1 the right page, -1 the left, 0 back
+    int16_t off, from, w, x;            // how far it has come, a glide's start, its width; the finger's at 0
+    int16_t ms, len;                    // a glide's clock and its length
+    float vel;                          // the finger's, px a ms
+    uint32_t page[3], at[3];            // the pages' keys as the slide began and now: here, left, right
+} moy_ui_pan_t;
+
 // The table drawn last: moy_ui_ctx_t's `tbl`, owned by moy_ui_api_table.c.
 typedef struct {
     // The table drawn last: row 0's top (scrolled), the rows' height and
@@ -711,9 +727,10 @@ typedef struct {
     uint8_t tap_row;                // ...its rows' height, px, where the host says (0: MOY_UI_TAP_ROW)
     uint8_t large;                  // inside a large group (moy_ui_api_large)
     uint8_t still;                  // what is drawn is no stop (moy_ui_api_still)
-    uint8_t swipes, swiped;         // the page answers swipes; the one the last release made
+    uint8_t swipes, swiped;         // the sides the page answers a swipe to (1 left, 2 right); the last one made
+    moy_ui_pan_t pan;
     uint8_t app;                    // its buttons' row of app_buttons + 1, 0 none
-    uint8_t n_prev, n_cur, has_at, gesture;    // gesture: 0 none, 1 down, 2 a scroll, 3 sideways
+    uint8_t n_prev, n_cur, has_at, gesture;    // gesture: 0 none, 1 down, 2 a scroll, 3 sideways, 4 a page along
     // The stops last frame recorded and this one's: the context's own tables
     // (own[0], own[1]; room MOY_UI_API_OWN), or its spill's while its frames
     // record more (room MOY_UI_API_STOPS), kept outside the context's bytes,
@@ -1221,9 +1238,35 @@ int moy_ui_api_twin_taken(moy_ui_ctx_t *c);
 // than down, on nothing that moves sideways itself (a slider, rows side by side, a part that
 // holds the pointer), is then one, and taps nothing. moy_ui_api_swiped answers the last
 // release's, once: -1 to the left, 1 to the right, 0 none.
+// `on` is the sides it answers: 1 a swipe to the left, 2 to the right.
 #define MOY_UI_SWIPE 40
 void moy_ui_api_swipes(moy_ui_ctx_t *c, int on);
 int moy_ui_api_swiped(moy_ui_ctx_t *c);
+
+// THE PAGES' SLIDE. Where the host can show two pages side by side (moy_ui_api_pans), a finger
+// that crosses a page that answers its swipe takes the page along: from there the frames begun
+// draw no page (a front asks moy_ui_api_pan and lets the frame rest), and the host shows the
+// page's picture and its neighbour's `off` px over (above 0: the right one comes in from the
+// right). Let go, the page goes on at the finger's speed, or past the middle of its way, and
+// lands as the swipe (moy_ui_api_swiped), or springs back. moy_ui_api_pan_go is the same way by
+// the clock, for a tap that opens the page beside this one (1 the right one, -1 the left): 0
+// where the host shows none, and on the frame after a landing, whose page is that one. A press while it glides lands it.
+// A press before the page that landed has drawn waits for that frame's stops and is its press,
+// so a tap acts on the page that stands and a second swipe goes on from there; one that caught
+// the glide taps nothing.
+//
+// moy_ui_api_pan answers the state and, at out, it, off, the width, where a glide goes and the
+// three pages' keys (moy_ui_api_pan_pages), as the slide's start had them while one is on. LANDED
+// is the frame it comes to rest in and, where another page came in, MOY_UI_PAN_HOLD more, in
+// which the front makes that page a step a frame under its picture, which stays until the
+// page's first frame draws.
+enum { MOY_UI_PAN_NONE = 0, MOY_UI_PAN_HELD, MOY_UI_PAN_GLIDE, MOY_UI_PAN_LANDED };
+#define MOY_UI_PAN_HOLD 2               // a page is built, then lowered
+void moy_ui_api_pans(moy_ui_ctx_t *c, int on);
+int moy_ui_api_pan(const moy_ui_ctx_t *c, int32_t out[7]);
+// The pages by name (a front's key for each, 0 none): the one that shows, the left and the right.
+void moy_ui_api_pan_pages(moy_ui_ctx_t *c, uint32_t here, uint32_t left, uint32_t right);
+int moy_ui_api_pan_go(moy_ui_ctx_t *c, int to);
 // A choice of `n` options with `cur` (from 0, -1 none) current: `kind`
 // MOY_UI_V_CYCLE, MOY_UI_V_SEG and MOY_UI_V_TABS (a tab row: its options
 // from the left, its label only its id) take `opts` NUL-separated,

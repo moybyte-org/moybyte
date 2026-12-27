@@ -2335,6 +2335,17 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             w._chrome_streak = 0
             w._chrome_sig = None
 
+    def page_rect(self):
+        """A full-screen app window's content, with nothing over it."""
+        if self.mode == "console":
+            return FullscreenStackWM.page_rect(self)
+        win = self.windows.get("desktop")
+        if (win is None or not win.full() or not self.ws.run.app_window_canvas
+                or (self.cache_sig & ~2) != 0 or self._pop_live() or self.popover_owed()
+                or win is not self._top_win() or self.windows.get(self.focus_key) is not win):
+            return None
+        return win.content_rect()
+
     def player_has_pointer(self):
         """Console hook: whether the game-space pointer publication should carry
         live click/down state. False while a window OTHER than the playtest holds
