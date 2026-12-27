@@ -249,12 +249,13 @@ local function stamp()
   return string.format("%02d:%02d:%02d.%03d", ms // 3600000, ms // 60000 % 60, ms // 1000 % 60, ms % 1000)
 end
 local TRACE_OFF = false     -- a work's step: its writes are counted in its run's line
-local function trace(kind, name, detail)
+-- `beat`: a line of a timer that arms itself again, which the console's log keeps none of
+local function trace(kind, name, detail, beat)
   if TRACE_OFF and kind == "state" then return end
   local line = string.format("%s  %-6s  %-8s %s", stamp(), kind, name, detail or "")
   ring_at = ring_at % RING_N + 1
   RING[ring_at] = line
-  if moybyte and moybyte.log then moybyte.log(6, "[trace] " .. line) end
+  if not beat and moybyte and moybyte.log then moybyte.log(6, "[trace] " .. line) end
 end
 function T.trace_dump()
   local out = {}
@@ -2077,8 +2078,9 @@ function T.after(ms, name, key)
   for i = #timers, 1, -1 do
     if timers[i].id == id then table.remove(timers, i); replaced = ", replacing the timer keyed " .. show(id) end
   end
-  timers[#timers + 1] = { at = now_ms() + ms, name = name, key = key, id = id }
-  trace("timer", name, (key ~= nil and show(key) .. " " or "") .. "in " .. ms .. " ms" .. replaced .. "   (in " .. in_handler .. ")")
+  local beat = in_handler == name
+  timers[#timers + 1] = { at = now_ms() + ms, name = name, key = key, id = id, beat = beat }
+  trace("timer", name, (key ~= nil and show(key) .. " " or "") .. "in " .. ms .. " ms" .. replaced .. "   (in " .. in_handler .. ")", beat)
 end
 
 -- a timer cancelled runs nothing: KEY is the key it was armed with, or its
@@ -2259,7 +2261,7 @@ local function run_queue()
           T.push(a.push)
           handling(nil)
         else
-          trace("action", a.name, "from " .. h.from .. (h.placed and "" or where_on(h.from)))
+          trace("action", a.name, "from " .. h.from .. (h.placed and "" or where_on(h.from)), h.beat)
           handling(a.name)
           a.fn(table.unpack(h.args, 1, h.args.n))
           handling(nil)
@@ -2315,6 +2317,7 @@ local function start()
     local t = timers[i]
     if now_ms() >= t.at then
       if t.key ~= nil then fire(t.name, "timer " .. show(t.key), t.key) else fire(t.name, "timer") end
+      queue[#queue].beat = t.beat
       table.remove(timers, i)
     end
   end

@@ -90,6 +90,21 @@ def test_a_page_at_rest_draws_nothing_and_its_timer_runs(app):
     assert _lua(ws) > was + 2
 
 
+@pytest.mark.parametrize("app", [False], ids=["desk"], indirect=True)
+def test_a_timer_that_arms_itself_again_fills_no_log(app):
+    """Its action and its next arming are in no line of the console's log past the first."""
+    from runtime.host import moy_log
+    ws, drv = app
+    _frames(ws, drv, 30)                # past the first, which the app's opening armed
+    was, seq = _lua(ws), moy_log.next()
+    _frames(ws, drv, 60)
+    assert _lua(ws) > was + 2
+    assert [r[4] for r in moy_log.read(seq, 4000) if "[trace] " in r[4]] == []
+    drv.press("a")
+    _frames(ws, drv, 6)
+    assert any("show" in r[4] for r in moy_log.read(seq, 4000))
+
+
 def test_what_a_timer_or_a_press_writes_is_drawn(app):
     ws, drv = app
     run = ws.run.player.lua
