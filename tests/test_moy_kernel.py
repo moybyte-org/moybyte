@@ -56,6 +56,10 @@ class Rec(ctypes.Structure):
                 ("what", ctypes.c_char * 28)]
 
 
+class Note(ctypes.Structure):
+    _fields_ = [("boot", u32), ("at", u32), ("pc", u32), ("task", ctypes.c_char * 16)]
+
+
 class KState(ctypes.Structure):
     _fields_ = [("magic", u32), ("boot", u32), ("unproven", u8), ("next", u8),
                 ("reason", u8), ("test", u8), ("open_app", ctypes.c_char * 24),
@@ -103,6 +107,8 @@ def _lib():
     lib.moy_kstate_intake.argtypes = [ctypes.POINTER(KState), ctypes.POINTER(Rec), u32]
     lib.moy_crash_name.argtypes = [ctypes.POINTER(Rec), ctypes.POINTER(KState), ctypes.c_int,
                                    u32, ctypes.c_char_p]
+    lib.moy_crash_noted.restype = ctypes.c_bool
+    lib.moy_crash_noted.argtypes = [ctypes.POINTER(Rec), ctypes.POINTER(Note), u32]
     lib.moy_recovery_view.argtypes = [ctypes.POINTER(View), ctypes.c_int, ctypes.POINTER(Rec),
                                       ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
     lib.moy_web_screen_render.argtypes = [ctypes.c_void_p, ctypes.POINTER(Geom),
@@ -298,6 +304,47 @@ def test_a_crash_names_the_process_it_was_in_else_the_backdrop_of_a_boot_left_al
     assert name(vm=0)[0] == name(alone=0)[0] == 0, "another task's, or a person's console"
     lib.moy_kstate_open(ctypes.byref(st))
     assert name()[0] == 0 and st.opened == 0
+
+
+NOTE_MAGIC = 0x4D4F594E
+
+
+def _noted(lib, notes, boot):
+    rec = Rec(what=b"int_wdt")
+    got = lib.moy_crash_noted(ctypes.byref(rec), (Note * 2)(*notes), boot)
+    return got, rec
+
+
+def test_a_reset_with_no_record_is_told_from_the_cores_last_ticks(lib):
+    """The core whose ticks stopped first is the record's, whichever it is,
+    and the other is beside it."""
+    first = Note(7 ^ NOTE_MAGIC, 1000, 0x4201, b"mp_task")
+    second = Note(7 ^ NOTE_MAGIC, 2500, 0x4202, b"moy_feed")
+    for notes, core, what in (((first, second), 0, b"int_wdt, core 1 moy_feed"),
+                              ((second, first), 1, b"int_wdt, core 0 moy_feed")):
+        got, rec = _noted(lib, notes, 7)
+        assert got and rec.core == core and rec.task == b"mp_task" and rec.pc == 0x4201
+        assert rec.uptime_ms == 1024 and rec.bt[0] == 0x4202 and rec.what == what
+    # The clock's wrap: the one that ticked past it is the later.
+    got, rec = _noted(lib, (Note(7 ^ NOTE_MAGIC, 5, 1, b"late"),
+                            Note(7 ^ NOTE_MAGIC, 0xFFFFFFF0, 2, b"early")), 7)
+    assert got and rec.core == 1 and rec.task == b"early"
+
+
+def test_a_note_of_another_boot_or_of_none_tells_nothing(lib):
+    old, garbage = Note(6 ^ NOTE_MAGIC, 1000, 1, b"old"), Note(0xDEADBEEF, 9, 9, b"\xff" * 16)
+    got, rec = _noted(lib, (old, garbage), 7)
+    assert not got and rec.task == b"" and rec.pc == 0 and rec.what == b"int_wdt"
+    # A boot with no state behind it (power-on) takes no note, not even of boot 0.
+    assert not _noted(lib, (Note(NOTE_MAGIC, 1, 1, b"zero"), garbage), 0)[0]
+    # One core's alone (an ESP32-C3 has one): nothing is said of the other.
+    got, rec = _noted(lib, (Note(7 ^ NOTE_MAGIC, 1000, 1, b"mp_task"), garbage), 7)
+    assert got and rec.core == 0 and rec.what == b"int_wdt" and rec.bt[0] == 0
+
+
+def test_the_longest_task_names_still_make_whole_words(lib):
+    got, rec = _noted(lib, (Note(7 ^ NOTE_MAGIC, 1, 1, b"a" * 16), Note(7 ^ NOTE_MAGIC, 2, 2, b"b" * 16)), 7)
+    assert got and rec.task == b"a" * 15 and rec.what == b"int_wdt, core 1 " + b"b" * 11
 
 
 def test_a_crash_limit_of_0_never_opens_the_console_and_an_old_state_takes_the_default(lib):

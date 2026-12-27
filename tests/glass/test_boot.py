@@ -8,7 +8,7 @@ import time
 import pytest
 
 import glass
-from glass import needs, check
+from glass import needs, check, chaos
 from on_glass import ROOT, _sh, rest_holders, station_up
 
 
@@ -189,6 +189,32 @@ def an_early_wake_leaves_the_glass_to_the_animation(board, times=5):
         board.pyexec("__import__('moy_kernel').boot_anim(%r)" % bool(kept), strict=True)
 
 
+def a_lock_up_nothing_records_names_the_cores_tasks(board):
+    """Every core with all its interrupts off (`moy_kernel.test('lock')`): no
+    handler of the interrupt watchdog's runs, so its second stage resets the
+    chip and there is neither a record nor a core dump. The record the next
+    boot makes of the cores' last ticks (native/moy_kernel/moy_crash.h, A
+    RESET WITH NO RECORD) names both cores' tasks and where they were."""
+    # Only from a start the kernel confirmed: a reset before it counts against
+    # the image, and a few of them write a P4's previous one back over it
+    # (native/moy_installer/moy_install.h, THE BOOT LADDER).
+    end = time.monotonic() + 20.0
+    while not (confirmed := board.pyval("ws.updater.confirmed", strict=True)) and time.monotonic() < end:
+        board.drain(0.5)
+    assert confirmed is True, "the start is not confirmed, so no lock-up"
+    before = board.pyval("__import__('time').ticks_ms()", strict=True)
+    glass.reboot(board, "__import__('moy_kernel').test('lock')")
+    rec = board.pyval("__import__('moy_crash').last()", strict=True)
+    print("\nLOCK-UP %r" % (rec,))
+    assert rec["kind"] == "reset" and rec["reset"] in ("int_wdt", "wdt"), rec
+    assert rec["pc"] > 0x40000000 and rec["bt"][0] > 0x40000000, rec
+    assert "mp_task" in rec["task"] + rec["what"], rec
+    assert before <= rec["uptime_ms"] < before + 10000, (before, rec)
+    head, _, other = rec["what"].partition(", core ")
+    assert head == rec["reset"] and other[:1] == str(1 - rec["core"]), rec
+    return rec
+
+
 def a_card_that_keeps_the_bus_ends_the_animation(board):
     """No side of the start waits for ever for the bus the panel and the card
     share (native/moy_lcd, THE BUS'S TURN): a card that keeps it three
@@ -282,6 +308,13 @@ def test_a_start_lights_the_first_picture_at_the_kept_brightness(board):
 @needs("console")
 def test_an_early_wake_leaves_the_glass_to_the_animation(board):
     an_early_wake_leaves_the_glass_to_the_animation(board)
+
+
+@chaos
+@pytest.mark.crashes_the_console
+@needs("console")
+def test_a_lock_up_nothing_records_names_the_cores_tasks(board):
+    a_lock_up_nothing_records_names_the_cores_tasks(board)
 
 
 @needs("console", "lcd", "sd")

@@ -348,8 +348,10 @@ static mp_obj_t mod_test(mp_obj_t kind) {
         moy_kernel_test_restart(MOY_TEST_TURN);
     } else if (strcmp(k, "hang") == 0) {
         moy_kernel_test_restart(MOY_TEST_HANG);
+    } else if (strcmp(k, "lock") == 0) {
+        moy_kernel_lock();
     }
-    mp_raise_ValueError(MP_ERROR_TEXT("test: 'vm_start', 'heap', 'wake', 'turn' or 'hang'"));
+    mp_raise_ValueError(MP_ERROR_TEXT("test: 'vm_start', 'heap', 'wake', 'turn', 'hang' or 'lock'"));
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_test_obj, mod_test);
 

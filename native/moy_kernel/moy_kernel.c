@@ -55,6 +55,7 @@
 
 RTC_NOINIT_ATTR moy_kstate_t moy_k_kst;
 RTC_NOINIT_ATTR moy_crash_rec_t moy_k_krec;
+RTC_NOINIT_ATTR static moy_note_t s_note[MOY_CRASH_CORES];
 
 extern bool g_twdt_isr;                     // esp_system's: the abort came from the TWDT
 
@@ -244,11 +245,71 @@ static void moy_kernel_print_rec(const char *tag, const moy_crash_rec_t *r) {
                 r->what);
 }
 
+// THE TICK'S NOTE (moy_crash.h, A RESET WITH NO RECORD). The tick runs with the
+// flash cache off too, and the tasks' own functions are in flash
+// (CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH): so the task block is read in
+// place, its name at the offset the start found and its interrupted frame at
+// its stack's top, which the port saves there before any tick handler runs.
+extern void *volatile pxCurrentTCBs[];
+static DRAM_ATTR uint32_t s_name_off, s_note_boot;
+
+static IRAM_ATTR void moy_kernel_note(void) {
+    int core = esp_cpu_get_core_id();
+    const uint8_t *tcb = pxCurrentTCBs[core];
+    moy_note_t *n = &s_note[core];
+    #if __XTENSA__
+    n->pc = (uint32_t)(*(const XtExcFrame *const *)tcb)->pc;
+    #else
+    n->pc = (uint32_t)(*(const RvExcFrame *const *)tcb)->mepc;
+    #endif
+    n->at = (uint32_t)(moy_now_us() >> 10);
+    // Whole words: a write to RTC memory is the note's cost, whatever its width.
+    uint32_t name[MOY_CRASH_TASK_LEN / 4];
+    memcpy(name, tcb + s_name_off, sizeof(name));
+    memcpy(n->task, name, sizeof(name));
+    n->boot = s_note_boot;
+}
+
+static void moy_kernel_notes_start(void) {
+    TaskHandle_t t = xTaskGetCurrentTaskHandle();
+    s_name_off = (uint32_t)((const uint8_t *)pcTaskGetName(t) - (const uint8_t *)t);
+    s_note_boot = moy_k_kst.boot ^ MOY_NOTE_MAGIC;
+    for (int c = 0; c < portNUM_PROCESSORS; c++) {
+        esp_register_freertos_tick_hook_for_cpu(moy_kernel_note, (UBaseType_t)c);
+    }
+}
+
+// Every core with all its interrupts off, for good: what the watchdog's
+// interrupt cannot reach (`moy_kernel.test('lock')`). It runs over a tick
+// first, whose note is then of the task that locks up.
+static IRAM_ATTR void moy_kernel_lock_core(void *arg) {
+    (void)arg;
+    esp_rom_delay_us(3000 * portTICK_PERIOD_MS);
+    #if __XTENSA__
+    XTOS_SET_INTLEVEL(XCHAL_NMILEVEL);
+    #else
+    RV_CLEAR_CSR(mstatus, MSTATUS_MIE);
+    #endif
+    for (;;) {
+    }
+}
+
+void moy_kernel_lock(void) {
+    printf("KERNEL test lock\n");
+    fflush(stdout);
+    vTaskDelay(pdMS_TO_TICKS(50));              // the line out before nothing sends it
+    #if portNUM_PROCESSORS > 1
+    esp_ipc_call(esp_cpu_get_core_id() ^ 1, moy_kernel_lock_core, NULL);
+    #endif
+    moy_kernel_lock_core(NULL);
+}
+
 static void moy_kernel_intake(void) {
     const esp_app_desc_t *app = esp_app_get_description();
     s_build = (uint32_t)app->app_elf_sha256[0] << 24 | (uint32_t)app->app_elf_sha256[1] << 16
               | (uint32_t)app->app_elf_sha256[2] << 8 | app->app_elf_sha256[3];
-    uint32_t prev_boot = moy_k_kst.magic == MOY_KSTATE_MAGIC ? moy_k_kst.boot : 0;
+    const moy_kstate_t was = moy_k_kst;         // what was OPEN, which the open clears
+    uint32_t prev_boot = was.magic == MOY_KSTATE_MAGIC ? was.boot : 0;
     moy_kstate_open(&moy_k_kst);
     moy_kstate_build(&moy_k_kst, s_build);
     esp_reset_reason_t rr = esp_reset_reason();
@@ -273,6 +334,12 @@ static void moy_kernel_intake(void) {
         r->boot = prev_boot;
         r->build = s_build;
         moy_crash_strcpy(r->what, MOY_CRASH_WHAT_LEN, moy_kernel_reset_name(rr));
+        if (moy_crash_noted(r, s_note, prev_boot)) {
+            const char *id;
+            r->role = (uint8_t)moy_kstate_open_id(&was, &id);
+            r->pid = moy_kstate_open_pid(&was, r->role);
+            moy_crash_strcpy(r->id, MOY_CRASH_ID_LEN, id);
+        }
     }
     memset(&moy_k_krec, 0, sizeof(moy_k_krec));
     r->reset = (uint8_t)rr;
@@ -1972,6 +2039,7 @@ void app_main(void) {
 
     // MOY: the crash intake, before anything can overwrite the evidence.
     moy_kernel_intake();
+    moy_kernel_notes_start();
 
     // Create and transfer control to the MicroPython task.
     xTaskCreatePinnedToCore(moy_vm_task, "mp_task", MICROPY_TASK_STACK_SIZE / sizeof(StackType_t), NULL, MP_TASK_PRIORITY, &mp_main_task_handle, MP_TASK_COREID);

@@ -195,6 +195,43 @@ void moy_crash_name(moy_crash_rec_t *r, const moy_kstate_t *st, int vm, uint32_t
     }
 }
 
+static void what_add(char *what, const char *s) {
+    size_t n = strlen(what);
+    moy_crash_strcpy(what + n, MOY_CRASH_WHAT_LEN - n, s);
+}
+
+bool moy_crash_noted(moy_crash_rec_t *r, const moy_note_t note[MOY_CRASH_CORES], uint32_t boot) {
+    int c = -1, other = -1;
+    for (int i = 0; i < MOY_CRASH_CORES; i++) {
+        if (boot == 0 || (note[i].boot ^ MOY_NOTE_MAGIC) != boot) {
+            continue;
+        }
+        if (c < 0) {
+            c = i;
+        } else {
+            // The clock's difference, signed: it wraps after 50 days.
+            bool older = (int32_t)(note[i].at - note[c].at) < 0;
+            other = older ? c : i;
+            c = older ? i : c;
+        }
+    }
+    if (c < 0) {
+        return false;
+    }
+    r->core = (uint8_t)c & 0xF;
+    r->pc = note[c].pc;
+    r->uptime_ms = (uint32_t)((uint64_t)note[c].at * 1024u / 1000u);
+    moy_crash_strcpy(r->task, MOY_CRASH_TASK_LEN, note[c].task);
+    if (other >= 0) {
+        char name[MOY_CRASH_TASK_LEN];
+        r->bt[0] = note[other].pc;
+        moy_crash_strcpy(name, sizeof(name), note[other].task);
+        what_add(r->what, other == 0 ? ", core 0 " : ", core 1 ");
+        what_add(r->what, name);
+    }
+    return true;
+}
+
 void moy_kstate_arm(moy_kstate_t *st, int role, const char *id) {
     if (role == MOY_ROLE_APP) {
         moy_crash_strcpy(st->open_app, MOY_CRASH_ID_LEN, id);

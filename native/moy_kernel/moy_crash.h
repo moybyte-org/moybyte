@@ -19,6 +19,17 @@
 // half-way, reads as none. A VM that dies with the board up is recorded by the
 // VM service; a hang is the task watchdog's panic (moy_kernel.c).
 //
+// A RESET WITH NO RECORD. The interrupt watchdog's first stage is an interrupt,
+// and its handler ends in the wrapper; where no core can take it (each with
+// its interrupts off, or stalled on its bus) the second stage resets the chip
+// by hardware and nothing runs. So each core NOTES at every tick, in RTC
+// memory, the task the tick interrupted and where it was (moy_note_t), and the
+// intake of a watchdog's reset that left no record makes one of them
+// (moy_crash_noted): the core whose notes stopped first, with what the ledger
+// held OPEN, and the other core beside it. A note is of the tick before the
+// stop, up to 10 ms old: a task that woke in that tick and stopped its core
+// inside it is not the one named, but the one it took over from.
+//
 // SHOWN after the reboot: the console's first painted frame
 // (device_boot.boot_ok) takes the record once and the notice banner names what
 // was running and why it stopped; the dev channel's `state` carries it as
@@ -63,7 +74,8 @@ extern "C" {
 #define MOY_KSTATE_MAGIC    0x4D4F594Bu      // "MOYK"
 
 // What stopped the console. FAULT..DEBUG come from the panic handler; RESET is
-// an unclean reset that left no record (brownout, the RTC watchdog); VM is a VM
+// an unclean reset that left no record (brownout, a watchdog no core served),
+// its task and place from the cores' notes where it has them; VM is a VM
 // that died with the board up (a console that never proved itself, an
 // nlr_jump_fail), recorded by the VM service before it restarts.
 enum {
@@ -111,6 +123,17 @@ typedef struct {
     char id[MOY_CRASH_ID_LEN];       // what the ledger held OPEN
     char what[MOY_CRASH_WHAT_LEN];   // the abort message, exception name or VM error
 } moy_crash_rec_t;
+
+// What a core was at when its last tick came. A boot's notes carry its
+// sequence, so an older boot's, and power-on's garbage, are none.
+#define MOY_NOTE_MAGIC      0x4D4F594Eu      // "MOYN"
+#define MOY_CRASH_CORES     2
+typedef struct {
+    uint32_t boot;                   // the boot, over MOY_NOTE_MAGIC
+    uint32_t at;                     // the clock, us / 1024
+    uint32_t pc;
+    char task[MOY_CRASH_TASK_LEN];
+} moy_note_t;
 
 // What the next boot does.
 enum {
@@ -212,6 +235,12 @@ void moy_kstate_intake(moy_kstate_t *st, moy_crash_rec_t *rec, uint32_t build);
 // (`vm`) and alone, the backdrop. An app the ledger holds OPEN stays named.
 void moy_crash_name(moy_crash_rec_t *r, const moy_kstate_t *st, int vm, uint32_t pid,
                     const char *name);
+
+// The record of a reset nothing recorded, from the cores' notes of the boot
+// before, `boot`: the core whose last tick is the older, its task, its place
+// and its clock; the other core's task after the reset's name in `what`, its
+// place in bt[0]. False where `boot` left no note, and `r` is as it was.
+bool moy_crash_noted(moy_crash_rec_t *r, const moy_note_t note[MOY_CRASH_CORES], uint32_t boot);
 
 // The console painted its first frame: the boot-loop count starts over.
 void moy_boot_proven(moy_kstate_t *st);

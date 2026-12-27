@@ -24,7 +24,9 @@
 #include "esp_core_dump.h"
 #endif
 #include "esp_event.h"
+#include "esp_freertos_hooks.h"
 #include "esp_heap_caps.h"
+#include "esp_ipc.h"
 #include "moy_kmem.h"
 #include "multi_heap.h"
 #include "esp_log.h"
@@ -44,6 +46,7 @@
 #include "esp_cpu_utils.h"
 #include "esp_debug_helpers.h"
 #else
+#include "riscv/csr.h"
 #include "riscv/rvruntime-frames.h"
 #endif
 

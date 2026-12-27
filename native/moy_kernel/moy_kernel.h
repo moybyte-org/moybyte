@@ -150,6 +150,9 @@ void moy_lcd_card_gate(int on);
 // Dev only: arm a MOY_TEST_* one-shot and restart; crash the board now, or
 // `after_us` from now while the caller goes on (from the esp_timer task).
 void moy_kernel_test_restart(int test);
+// Every core locked up where no interrupt reaches it, till the watchdog's
+// second stage resets the chip (moy_crash.h, A RESET WITH NO RECORD).
+void moy_kernel_lock(void);
 void moy_kernel_test_crash(bool abort_not_fault, uint32_t after_us);
 
 // kstop: N soft resets of the VM service, counted (the dev channel's word),
