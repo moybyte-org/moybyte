@@ -821,6 +821,14 @@ static void rb_submit(ppa_srm_oper_config_t *op, volatile bool *busy) {
 // kernel's frame job (moy_ppa_k_copy_scale) is a snapshot as snap()'s is.
 static uint32_t s_snaps, s_snaps_sync;
 
+// The rows a CPU copy reads for the engine that did not: this core's cache may
+// hold them from an earlier job, so what it holds goes. Written back first: the
+// span is rounded out to whole lines, whose ends are other blocks' too.
+static bool rb_src_fresh(const uint8_t *src, size_t n) {
+    return esp_cache_msync((void *)src, n, ESP_CACHE_MSYNC_FLAG_DIR_C2M
+                           | ESP_CACHE_MSYNC_FLAG_INVALIDATE) == ESP_OK;
+}
+
 // RB_COPY_SCALE: the copy, then the scale from it. The copy's transaction is
 // retired once the scale is in the engine's queue, so a wait(1) behind the
 // job returns when the source may be written again, and nothing the caller
@@ -839,9 +847,8 @@ static void rb_copy_scale(const rb_job_t *job) {
         }
     }
     if (!copied) {
-        // As a band's: this core's cache may hold the source from an earlier
-        // job, and the engine reads the copy from memory.
-        if (esp_cache_msync((void *)job->src, n, ESP_CACHE_MSYNC_FLAG_DIR_M2C) != ESP_OK) {
+        // As a band's, and the engine reads the copy from memory.
+        if (!rb_src_fresh(job->src, n)) {
             s_rb_stalls++;
         }
         memcpy(job->scr, job->src, n);
@@ -957,9 +964,7 @@ static void rb_worker(void *arg) {
                 }
             }
             if (!copied) {
-                // This core's cache may hold the rows from an earlier job.
-                // M2C takes whole lines alone, which these are.
-                if (esp_cache_msync((void *)from, n, ESP_CACHE_MSYNC_FLAG_DIR_M2C) != ESP_OK) {
+                if (!rb_src_fresh(from, n)) {
                     s_rb_stalls++;
                 }
                 memcpy(band, from, n);
