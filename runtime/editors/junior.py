@@ -7,6 +7,9 @@
 #   Junior.edit       one edit of the rules: recorded, saved, the level restarted
 #   Junior.undo       Undo and Redo, a step of the cart's journal: the strip or cell it changed, flashed
 #   Junior.start_level  the level the frame plays and the Map shows (`level`, _follow)
+#   Junior._at, _step  the hit test and the focus walk: Junior's own, not a `uitree` page's as small
+#                     Junior's are: a popover insets and scrolls what it holds, which the pickers'
+#                     look has no place for, and the two Juniors' pages have little else in common
 #   Junior._counters  the level page's counters row (§2.4); _counter_tap its taps
 #   Junior._goal      the level's goal card, Moy's resting bubble; _asked, Moy asking about a thing
 """Editor Junior (docs/media/editor_2026-12/README.md, "Editor Junior"): the
