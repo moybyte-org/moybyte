@@ -141,6 +141,8 @@ static int g_size[6];                   // the size the console was last told
 static const uint8_t *g_owed_idx;
 static uint16_t g_lut[256];
 static int g_hold, g_held;              // the module's word for its frames, and what the console has
+static int (*g_hold_say)(int);          // the OS row, NULL in a module that never said it: it runs on a console
+                                        // without the row
 static int g_shown;
 static const uint8_t *g_shown_at;
 static uint32_t u32_at(const uint8_t *p) {
@@ -773,13 +775,14 @@ int moy_cart_blit565_sized(const uint16_t *frame, int w, int h, int x, int y, in
 
 void moy_cart_blit_hold(int on) {
     g_hold = on != 0;
+    g_hold_say = moy_present_hold;
 }
 
 // The next present's frame is the module's own, held where it says so, or one
 // of this file's, drawn into again at once.
 static void hold(int own) {
     int on = own && g_hold;
-    if (on != g_held && moy_present_hold(on) == 0) {
+    if (on != g_held && g_hold_say(on) == 0) {
         g_held = on;
     }
 }

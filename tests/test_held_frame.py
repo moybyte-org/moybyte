@@ -284,3 +284,21 @@ def test_the_games_end_waits_for_the_reading(front, button, said):
     assert elf_binding.info(pid) is None
     assert (said in p.cart_error) if said else p.cart_error is None
     assert front.held.count(None) == 1
+
+
+def test_only_a_game_that_holds_needs_a_console_with_the_row(tmp_path):
+    """The SDK's runtime names the row for a module that calls
+    moy_cart_blit_hold alone: a console without it refuses a module that does."""
+    from sdk.moybyte_sdk import cli, os_table
+    from tools import elf_cart
+    chips = [c for c in ("esp32s3", "esp32p4") if elf_cart.available(c)]
+    if not chips:
+        pytest.skip("no ESP toolchain under ~/.espressif")
+    row, = [o for o, (name, _p) in os_table.ELF.items() if name == "moy_present_hold"]
+    for name, needs in (("elf_held", True), ("elf_frame_edge", False)):
+        src = os.path.join(ROOT, "tests", "fixtures", "elf", name + ".moy")
+        out = tmp_path / name
+        elf_cart.build(src, str(out), chips, signed=False)
+        for chip in chips:
+            module = (out / ("main.%s.elf" % chip)).read_bytes()
+            assert (row in cli.elf_rows(module)) == needs, (name, chip)
