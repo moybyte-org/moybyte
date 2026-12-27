@@ -1668,6 +1668,59 @@ def test_keys_stamp_on_the_page_at_their_cell(jmap):
     assert j.focus[0] == 1
 
 
+@pytest.mark.parametrize("least", (False, True))
+def test_no_word_stands_under_what_is_drawn_after_it(junior, monkeypatch, least):
+    """With Words on, every pixel a word drew is still there at the frame's
+    end, on every page, full screen and in the window's least size."""
+    from runtime.junior import Junior
+    ws, drv = junior
+    if least:
+        win = ws.wm.windows["menu"]
+        if win.saved is not None:
+            ws.wm.toggle_max(win)
+        ws.wm.resize_window(win, 1, 1)
+        _frames(ws, drv)
+    j = _j(ws)
+    j.words = True
+    word, draw, drawn, gone = Junior._word, Junior.draw, [], []
+
+    def pixels(cv, r):
+        x, y, w, h = r
+        x, y = x + cv._ox, y + cv._oy
+        return {(px, py): bytes(cv._buf[(py * cv.w + px) * 2:(py * cv.w + px) * 2 + 2])
+                for py in range(max(0, y), min(cv.h, y + h))
+                for px in range(max(0, x), min(cv.w, x + w))}
+
+    def worded(self, cv, th, r, text, u):
+        under = (r[0] - 12, r[1] + r[3] + 1, r[2] + 24, 15)
+        was = pixels(cv, under)
+        word(self, cv, th, r, text, u)
+        now = pixels(cv, under)
+        drawn.append((text, under, {k: v for k, v in now.items() if v != was[k]}))
+
+    def framed(self, cv, th, lay, dt):
+        del drawn[:]
+        draw(self, cv, th, lay, dt)
+        for text, under, ink in drawn:
+            now = pixels(cv, under)
+            if any(now[k] != v for k, v in ink.items()):
+                gone.append((self.tab, self.page, text))
+    monkeypatch.setattr(Junior, "_word", worded)
+    monkeypatch.setattr(Junior, "draw", framed)
+    seen = 0
+    for tab, page in (("rules", "coin"), ("rules", R.LEVEL), ("rules", "moy"), ("paint", None),
+                      ("paint", K.PICTURE), ("map", None), ("music", None)):
+        j.tab = tab
+        if tab == "rules":
+            j.page = page
+        elif page is not None:
+            j.paintview().open(page)
+        ws.mark_dirty()
+        _frames(ws, drv, 2)
+        seen += len([1 for _t, _r, ink in drawn if ink])
+    assert seen > 30 and not gone
+
+
 def test_words_go_under_the_stamps_and_moy_hints_the_stamp(jmap):
     ws, drv = jmap
     j = _j(ws)

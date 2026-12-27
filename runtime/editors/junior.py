@@ -1922,7 +1922,7 @@ class Junior:
         row = []
         self._target(r, ("solid", tag), row)
         self._rows.append(row)
-        return y + (SOLID_H + 10) * u
+        return y + (SOLID_H + (26 if self.words else 10)) * u
 
     def solid_pic(self, cv, tag, x, y, s, on):
         """Thing `tag` at (x, y), `s` px a pixel, Moy standing on it, a pixel

@@ -432,7 +432,7 @@ class JuniorPaint:
         j._rows.append(row)
         # the sprite, a pixel `cell` px, as big as the page holds over the
         # tray; the clear ones transparency's checker
-        sx, sy = x + 8 * u, y + (TOOL + 16) * u
+        sx, sy = x + 8 * u, y + (TOOL + (24 if j.words else 16)) * u
         cell = max(CELL_MIN * u, min(GRID * u // 8, (y + h - self.tray_h() - 18 * u - sy) // 8))
         self._frame(cv, th, sx, sy, 8 * cell, 8 * cell, u)
         self.draw_sprite(cv, th, sx, sy, cell, u)
@@ -528,7 +528,7 @@ class JuniorPaint:
             j._word(cv, th, r, self.word(t), u)
             j._target(r, t, row)
         j._rows.append(row)
-        sx, sy = x + 8 * u, y + (TOOL + 16) * u
+        sx, sy = x + 8 * u, y + (TOOL + (24 if j.words else 16)) * u
         side = 24 * u + 2 * SWATCH_DX * u + 2 * SWATCH * u + 6 * u    # the swatches' column
         s = max(1, min(SCALE_MAX, (w - 8 * u - side) // d.W,
                        (y + h - self.tray_h() - 18 * u - sy) // d.H))
