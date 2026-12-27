@@ -14,7 +14,8 @@ its list and skips. A site whose growth another rule holds is no residue
 
 # From the full pass of 856e0c4b3 (2026-12-20, #456).
 PINS = {
-    "tdeck": {"moy_kernel_vm_down", "moy_net_alloc", "raw_alloc", "ring_new"},
+    # `mem_buf`: the drawing contexts of the pages a session opened, one a page
+    "tdeck": {"mem_buf", "moy_kernel_vm_down", "moy_net_alloc", "raw_alloc", "ring_new"},
     # `raw_alloc`: the store's saver (native/moy_store/moy_save.c), its record
     # slots and the two buffers a file's text waits in, kept from the first
     # save on and as large as the longest file saved
