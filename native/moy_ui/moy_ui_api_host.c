@@ -257,12 +257,19 @@ static int host_over_floor(moy_ui_ctx_t *c, int ox, int oy, int n) {
     return 1;
 }
 
+// What a canvas says its copy costs, at the frame's font scale: a row's raster
+// grows with it (larger letters), its copy does not.
+static int copy_cost(const moy_ui_ctx_t *c, int cost) {
+    return cost > 0 && c->fs > 1 ? cost / c->fs : cost;
+}
+
 // Whether moving region R (plan p) out of the last frame costs the canvas
 // less than drawing what of R the floor does not: `cost` per mille of a
-// plain row's raster each row it copies costs (-1 unknown: it moves). A
-// picture's rows cost more to draw than any copy, so a move that leaves one
-// undrawn pays. A rows frame moves nothing (at most the bands the rows
-// frames since drew, which a whole frame draws again too): it pays.
+// plain row's raster each row it copies costs at font scale 1 (-1 unknown: it
+// moves; copy_cost). A picture's rows cost more to draw than any copy, so a
+// move that leaves one undrawn pays. A rows frame moves nothing (at most the
+// bands the rows frames since drew, which a whole frame draws again too): it
+// pays.
 static int host_pays(int cost, const int32_t *p, int moves) {
     return cost < 0 || !moves || p[6] > 0 || p[5] * 1000 + cost * p[3] < 1000 * p[3];
 }
@@ -308,6 +315,7 @@ static int host_plan(moy_ui_ctx_t *c, const int32_t *pf, int32_t *hp) {
     int again = h->again;
     h->again = 0;
     int i = h->ri, ok;
+    cost = copy_cost(c, cost);
     if (w) {
         // the windowed WM's shown ring vouches for the buffer
         ok = w >= 2 && h->rn && h->whole[i] && (same & 2) && h->key[i] == key;
