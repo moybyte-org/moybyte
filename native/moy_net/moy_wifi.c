@@ -51,6 +51,7 @@
 #endif
 
 #include "moy_kernel.h"
+#include "moy_log.h"
 #pragma weak moy_kernel_watch_off
 #pragma weak moy_kernel_watch_on
 void moy_play_watch_hold(bool on);      // moy_play.h
@@ -69,6 +70,13 @@ static moy_wifi_join_t s_join;          // what is asked for, and the network it
 static esp_timer_handle_t s_retry;      // the next attempt after a loss
 static volatile uint8_t s_backoff;      // retries past the eager time (moy_wifi_pause)
 static volatile uint32_t s_since;       // moy_net_ms() at the ask, or at the loss of an address
+// What the log is owed (moy_net.h's moy_wifi_lost_line): written by retry, on
+// the timer task, whose stack has the room the event task's has not.
+enum { LOST_NONE, LOST_NEW, LOST_SAID };
+static volatile uint8_t s_lost;
+static volatile uint8_t s_lost_why;     // the loss's own reason; each retry's follows in s_st
+static volatile int8_t s_rssi;          // the signal at the loss, 0 for none
+static volatile uint32_t s_said;        // the last line's ms past s_since
 static volatile uint8_t s_stall;        // the timer ends the association: an attempt's deadline, or a network to leave
 static volatile uint8_t s_keep;         // an address came: keep the network
 static volatile uint8_t s_scan;         // SCAN_IDLE, _ASKING, _RUNNING or _DONE
@@ -138,6 +146,31 @@ static void thread_lock(void) {
     #endif
 }
 
+static void say_line(uint32_t since, int why) {
+    char b[80];
+    int n = moy_wifi_lost_line(b, sizeof(b), since, why, s_rssi);
+    moy_log_write(MOY_LOG_WARNING, MOY_LOG_KERNEL, b, (size_t)n);
+}
+
+static void say(void) {
+    uint32_t since = moy_net_ms() - s_since;
+    if (s_lost == LOST_NEW) {
+        s_lost = LOST_SAID;
+        say_line(0, s_lost_why);
+    }
+    if (s_st.connected) {
+        if (s_lost != LOST_NONE) {
+            s_lost = LOST_NONE;
+            moy_log_say(MOY_LOG_WARNING, MOY_LOG_KERNEL, "Wi-Fi back after %u s",
+                        (unsigned)(since / 1000u));
+        }
+    } else if (s_join.want && moy_wifi_say_due(since, s_said)) {
+        s_said = since;
+        s_lost = LOST_SAID;
+        say_line(since, s_st.reason);
+    }
+}
+
 // On ESP-IDF's timer task. moy_wifi_reserve runs it once at boot, nothing
 // wanted yet, for that task's semaphores: the driver's, and lwIP's, which the
 // http pool's reaper would make at its first idle connection's close
@@ -146,6 +179,7 @@ static void retry(void *arg) {
     (void)arg;
     thread_lock();
     (void)sys_thread_sem_get();
+    say();
     if (s_st.connected) {
         return;
     }
@@ -348,6 +382,12 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
         moy_wifi_join_lost(&s_join);
         if (s_st.connected) {
             s_since = moy_net_ms();
+            if (s_join.want) {
+                s_rssi = d != NULL && d->rssi > -127 && d->rssi < 0 ? d->rssi : 0;
+                s_lost_why = d ? d->reason : 0;
+                s_said = 0;
+                s_lost = LOST_NEW;
+            }
         }
         s_st.connected = 0;
         s_st.ip = 0;
@@ -386,6 +426,10 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
         if (s_stall && s_retry != NULL) {
             s_stall = 0;
             esp_timer_stop(s_retry);
+        }
+        if (s_lost != LOST_NONE && s_retry != NULL) {
+            esp_timer_stop(s_retry);
+            esp_timer_start_once(s_retry, 0);       // the return's line
         }
         ntp_start();
         radio(true, 0);
@@ -670,6 +714,9 @@ int moy_wifi_connect(const char *ssid, const char *password) {
     s_join.want = 0;
     s_backoff = 0;
     s_since = moy_net_ms();
+    s_lost = LOST_NONE;
+    s_rssi = 0;
+    s_said = 0;
     if (s_retry != NULL) {
         esp_timer_stop(s_retry);
     }

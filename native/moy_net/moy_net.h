@@ -19,6 +19,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include <time.h>
 
@@ -976,6 +977,33 @@ static inline uint32_t moy_wifi_pause(uint32_t since, unsigned n) {
         return MOY_WIFI_PAUSE_MS;
     }
     return MOY_WIFI_PAUSE_MS << (n < 4u ? n : 4u);
+}
+
+// WHAT THE LOG SAYS OF THE STATION: a loss, that it is still away after 5 min
+// and then at twice the time, hourly past an hour (a night without the access
+// point costs the log's ring a dozen lines), and its return. Never a network's
+// name: the log is what a person copies into a report. `said` is when the
+// last line was, ms after the loss.
+#define MOY_WIFI_SAY_MS 300000u
+#define MOY_WIFI_SAY_MOST_MS 3600000u
+
+static inline int moy_wifi_say_due(uint32_t since, uint32_t said) {
+    uint32_t next = said < MOY_WIFI_SAY_MS ? MOY_WIFI_SAY_MS - said
+                    : said < MOY_WIFI_SAY_MOST_MS ? said : MOY_WIFI_SAY_MOST_MS;
+    return since - said >= next;
+}
+
+// The line of a loss (`since` 0) or of an absence, into `out`: the driver's
+// reason (wifi_err_reason_t) and the signal last read while it was joined,
+// left out where none was (0).
+static inline int moy_wifi_lost_line(char *out, size_t cap, uint32_t since, int why, int rssi) {
+    int n = since == 0
+        ? snprintf(out, cap, "Wi-Fi lost, reason %d", why)
+        : snprintf(out, cap, "Wi-Fi away for %u min, reason %d", (unsigned)(since / 60000u), why);
+    if (rssi != 0 && n > 0 && (size_t)n < cap) {
+        n += snprintf(out + n, cap - (size_t)n, ", last signal %d dBm", rssi);
+    }
+    return n;
 }
 
 // THE BOOK. The station's power follows the lease table's radio rows
