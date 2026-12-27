@@ -1870,19 +1870,25 @@ int moy_os_moy_code_publish(void *code, size_t n) {
         moy_os_errno_set(EPERM);
 #if defined(MOY_OS_UMODE) && defined(MOY_OS_EXEC)
     } else if (t->p->u != NULL) {
+        // A JIT publishes each range it writes, a hundred a frame: a mapping
+        // that is code already is found without the table's lock.
         uint32_t a = (uint32_t)code, lo = 0;
-        moy_os_lock();
-        for (map_t *m = t->p->maps; m != NULL; m = m->next) {
-            uint32_t mlo = (uint32_t)m->mem;
-            if (a >= mlo && a - mlo <= m->len && n <= m->len - (a - mlo)) {
-                lo = mlo;
-                break;
+        int got = moy_u_publish(t->u, a, n, 0);
+        if (got != 0) {
+            moy_os_lock();
+            for (map_t *m = t->p->maps; m != NULL; m = m->next) {
+                uint32_t mlo = (uint32_t)m->mem;
+                if (a >= mlo && a - mlo <= m->len && n <= m->len - (a - mlo)) {
+                    lo = mlo;
+                    break;
+                }
             }
+            moy_os_unlock();
+            got = lo != 0 ? moy_u_publish(t->u, a, n, lo) : -1;
         }
-        moy_os_unlock();
-        if (lo == 0) {
+        if (got != 0) {
             moy_os_errno_set(EINVAL);
-        } else if (moy_exec_sync(a, n) != 0 || moy_u_publish(t->p->u, lo) != 0) {
+        } else if (moy_exec_sync(a, n) != 0) {
             moy_os_errno_set(EIO);
         } else {
             r = 0;
