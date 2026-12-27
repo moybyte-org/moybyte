@@ -17,6 +17,7 @@ from board_config import runtime_file  # noqa: E402
 # Every module written against uitree. A port adds its module here.
 PORTED = (
     "uitree_counter",
+    "junior_list",
     "junior_small",
     "uitree_roles",
     "uitree_kinds",
