@@ -208,16 +208,17 @@ def _said(lines, name):
     return got[-1] if got else 0
 
 
-def _whole(board, was, lines, how):
-    """What the console finds: each file whole, newer than before the run and
-    no older than the last write the game heard was done."""
+def _whole(board, was, lines, how, wrote=True):
+    """What the console finds: each file whole, no older than before the run
+    nor than the last write the game heard was done, and newer than before it
+    where the run wrote one to its end (`wrote`)."""
     now = _kept(board)
     print("GAME SAVES %s: said big %d side %d, was %r, now %r"
           % (how, _said(lines, "big"), _said(lines, "side"), was, now))
     for name, cell in (("big", 1), ("side", 2)):
         count, whole = now[name]
         assert whole, "%s: %s is cut" % (how, name)
-        assert count > was[name][0], "%s: nothing of %s was kept" % (how, name)
+        assert count >= was[name][0] + wrote, "%s: nothing of %s was kept" % (how, name)
         assert count >= max(_said(lines, name), now["cells"][cell]), "%s: %s lost a write" % (how, name)
     assert now["cells"][0] >= _said(lines, "big") - 15, how     # the cells go each second
     assert now["plays"] == was["plays"] + 1, "the launch is counted"
@@ -239,14 +240,18 @@ def test_what_a_game_kept_is_at_the_console(board, saver, how):
 @needs("console", "elf", "esp32p4")
 def test_a_reset_in_the_middle_of_a_save_leaves_a_whole_one(board, saver):
     """RESETS starts of a game that writes all the time, each reset a
-    different while into its run."""
+    different while into its run. One that comes in a file's first write finds
+    the file as it was; the later ones find it newer."""
+    newer = 0
     for i in range(RESETS):
         was = _kept(board)
         n0 = len(board.lines)
         board._write_line("py " + _OPEN % SAVER_TITLE)
         assert on_glass._said_since(board, n0, "PLAY boot:", 20.0), board.lines[n0:][-20:]
-        board.drain(4.0 + 0.137 * i)
+        board.drain(5.0 + 0.137 * i)
         # A reset that keeps the RTC memory (no power cut does) says the game crashed.
         glass.reboot(board, window=True)
-        _whole(board, was, board.lines[n0:], "reset %d" % (i + 1))
+        now = _whole(board, was, board.lines[n0:], "reset %d" % (i + 1), wrote=False)
+        newer += now["big"][0] > was["big"][0]
         _put_away(board)
+    assert newer > RESETS // 2, "%d of %d resets came after a write" % (newer, RESETS)
