@@ -21,15 +21,19 @@
 #define TONES 3
 #define NEVER UINT32_MAX
 
-static void noise_end(PSG_NoiseState *z) {
-    z->fake_output_bit = !z->fake_output_bit;
-    if (z->fake_output_bit) {
-        z->real_output_bit = (z->shift_register & 0x8000) >> 15;
-        z->shift_register = (cc_u16l)(z->shift_register << 1 | z->real_output_bit);
-        if (z->type == PSG_NOISE_TYPE_WHITE) {
-            z->shift_register ^= (z->shift_register & 0x2000) >> 13;
-        }
+// The noise's register, which moves at every second end of its counter.
+static inline __attribute__((always_inline)) void noise_shift(PSG_NoiseState *z) {
+    uint32_t bit = z->shift_register >> 15 & 1u, reg = z->shift_register << 1 | bit;
+    if (z->type == PSG_NOISE_TYPE_WHITE) {
+        reg ^= reg >> 13 & 1u;
     }
+    z->real_output_bit = (cc_bool)bit;
+    z->shift_register = (cc_u16l)reg;
+}
+
+static inline uint32_t first_of(const uint32_t *ends) {
+    uint32_t e = ends[0] < ends[1] ? ends[0] : ends[1];
+    return e < ends[2] ? e : ends[2];
 }
 
 // The noise's counter as a run ends: with nothing to count again from, one
@@ -70,40 +74,46 @@ void gen_psg_run(PSG *psg, uint32_t frames, void (*level)(int32_t v, uint32_t n)
     }
     out[TONES] = psg_volumes[z->attenuation][z->real_output_bit];
     sum += out[TONES];
-    if (z->attenuation == SILENT) {
-        uint32_t step = again > 0 ? again : 1;
-        for (; noise <= frames; noise += step) {
-            noise_end(z);
-            z->countdown = 0;
-        }
-        z->countdown = noise_left(z, again, noise - frames);
-        noise = NEVER;
+    // The noise's register next moves at `moves`, and every second end after.
+    const uint32_t step = again > 0 ? again : 1;
+    uint32_t moves = z->fake_output_bit ? noise + step : noise;
+    if (noise <= frames) {
+        const uint32_t n = 1 + (frames - noise) / step;
+        z->fake_output_bit ^= n & 1u;
+        noise += n * step;
+        z->countdown = 0;
     }
-    uint32_t done = 0;
-    for (;;) {
-        uint32_t next = noise;
-        for (int i = 0; i < TONES; i++) {
-            next = ends[i] < next ? ends[i] : next;
+    z->countdown = noise_left(z, again, noise - frames);
+    if (z->attenuation == SILENT) {
+        for (; moves <= frames; moves += 2 * step) {
+            noise_shift(z);
         }
+        moves = NEVER;
+    }
+    uint32_t done = 0, tone = first_of(ends);
+    for (;;) {
+        const uint32_t next = moves < tone ? moves : tone;
         if (next > frames) {
             break;
         }
-        int32_t was = sum;
-        for (int i = 0; i < TONES; i++) {
-            if (ends[i] == next) {
-                PSG_ToneState *t = &s->tones[i];
-                t->output_bit = !t->output_bit;
-                ends[i] += t->countdown_master;
-                sum -= out[i];
-                sum += out[i] = psg_volumes[t->attenuation][t->output_bit];
+        const int32_t was = sum;
+        if (tone == next) {
+            for (int i = 0; i < TONES; i++) {
+                if (ends[i] == next) {
+                    PSG_ToneState *t = &s->tones[i];
+                    t->output_bit = !t->output_bit;
+                    ends[i] += t->countdown_master;
+                    sum -= out[i];
+                    sum += out[i] = psg_volumes[t->attenuation][t->output_bit];
+                }
             }
+            tone = first_of(ends);
         }
-        if (noise == next) {
-            noise_end(z);
-            noise += again > 0 ? again : 1;
+        if (moves == next) {
+            noise_shift(z);
+            moves += 2 * step;
             sum -= out[TONES];
             sum += out[TONES] = psg_volumes[z->attenuation][z->real_output_bit];
-            z->countdown = 0;
         }
         if (sum != was && next - 1 > done) {
             level(was, next - 1 - done);
@@ -117,9 +127,6 @@ void gen_psg_run(PSG *psg, uint32_t frames, void (*level)(int32_t v, uint32_t n)
         if (ends[i] != NEVER) {
             s->tones[i].countdown = (cc_u16l)(ends[i] - frames);
         }
-    }
-    if (noise != NEVER) {
-        z->countdown = noise_left(z, again, noise - frames);
     }
 }
 #endif
