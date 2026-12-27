@@ -150,7 +150,7 @@ WASM_OPT = os.environ.get("WASM_OPT") or os.path.join(
 def port_files(stem, chip):
     """The port's own files `stem`'s module for `chip` compiles."""
     if stem == "gba":
-        own = ["gba.c", "moy_rg_match.c", "moy_rg_save.c"]
+        own = ["gba.c", "moy_rg_match.c", "moy_rg_save.c"] + ([] if chip == "esp32p4" else ["gba_cpu.cc"])
     elif stem == "ps1":
         own = ["ps1.c", "moy_rg_match.c", "moy_rg_save.c"] + (["ps1_regs.S"] if chip == "esp32p4" else []) + (
             ["ps1_script.c"] if "-DPS1_SCRIPT" in FLIPS else [])
@@ -245,8 +245,6 @@ def bios_c():
 def gba_sources(chip):
     jit = chip == "esp32p4"
     files = [os.path.join(GPSP, f) for f in GPSP_CORE + (GPSP_JIT if jit else [])] + [bios_c()]
-    if not jit:
-        files.append(os.path.join(PORT, "gba_cpu.cc"))
     if chip != "wasm":
         # The renderer a second time, for the two that draw at once (port/gba.c, THE LINES).
         files.append(os.path.join(GPSP, "video_second.cc"))

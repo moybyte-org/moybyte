@@ -57,6 +57,17 @@ def test_the_manifest_states_each_modules_number(mn):
 CORES = {"gbc", "nes", "pce", "sms"}
 
 
+def test_every_source_of_the_ports_is_in_the_number(mn, monkeypatch):
+    import build
+    monkeypatch.setattr(build, "bios_c", lambda: "gba_bios.c")      # these two make files, one from a fetched tree
+    monkeypatch.setattr(build, "musashi_ops", lambda: "musashi")
+    for stem in ("gba", "gen", "ps1", "snes"):
+        known = {what[5:] for what in mn.parts(stem) if what.startswith("port/")}
+        built = {os.path.relpath(f, build.PORT) for chip in mn.CHIPS
+                 for f in getattr(build, stem + "_sources")(chip) if f.startswith(build.PORT)}
+        assert built and built <= known, (stem, sorted(built - known))
+
+
 @pytest.mark.parametrize("name, a, b, moved", (
     ("fetch.sh", "\nCLOWN_PIN=f", "\nCLOWN_PIN=e", {"gen"}),
     ("fetch.sh", "\nMUSASHI_PIN=3", "\nMUSASHI_PIN=4", {"gen"}),
@@ -70,6 +81,7 @@ CORES = {"gbc", "nes", "pce", "sms"}
     ("port/gen_beside.c", "#define WAKE_LINES 8", "#define WAKE_LINES 9", {"gen"}),
     ("port/gen_m68kconf.h", "M68K_LOOP_LEFT 32", "M68K_LOOP_LEFT 33", {"gen"}),
     ("port/mame/z80.h", "device_reset", "device_reset_", {"gen", "sms"}),
+    ("port/gba_cpu.cc", "OWED = 0x40000000", "OWED = 0x20000000", {"gba"}),
     ("port/ps1_regs.S", ".bss.ps1_regs", ".bss.ps1", {"ps1"}),
     ("port/main_core.c", "int ", "long ", CORES),
 ))
