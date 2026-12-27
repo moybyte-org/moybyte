@@ -761,7 +761,7 @@ static const char *const s_icon_slots[] = {
     "pause", "prev", "next", "stop", "retry", "minus", "plus", "playlist",
     "equalizer", "pulse", "moymesh", "sun", "mic", "handbook", "terminal",
     "cloud", "sun_cloud", "rain", "snow", "storm", "fog", "wind", "timer", "bell",
-    "drop",
+    "drop", "moyhome",
 };
 #define ICON_SLOTS ((int)(sizeof(s_icon_slots) / sizeof(s_icon_slots[0])))
 _Static_assert(MOY_UI_ICON_FIRST + ICON_SLOTS <= MOY_FONT_INDEX,

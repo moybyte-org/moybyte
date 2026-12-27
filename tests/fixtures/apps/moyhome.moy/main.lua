@@ -21,7 +21,7 @@ local names, off = {}, {}           -- a thing's name by its id; the things not 
 local src
 IDLE = 60000                        -- without a touch, back to Home
 
-ui.app("Moy Home", { icon = "home" })
+ui.app("Moy Home", { icon = "moyhome" })
 ui.labels("LINKS", { setup = "", start = "Looking for your home", ok = "",
                      lost = "No connection to your home. Trying again.",
                      wifi = "This console has no Wi-Fi. Trying again.",
