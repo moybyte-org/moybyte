@@ -72,10 +72,14 @@ void glass_banded_light(mp_obj_t panel, bool on) {
 
 // -- a run's picture (moy_present.h, THE RUN'S GROUND) ---------------------------
 
-#pragma weak moy_gfx_k_copy
-#pragma weak moy_gfx_k_copy_wait
+#if __has_include("moy_gfx_capi.h")
+#include "moy_gfx_capi.h"
+#else
 bool moy_gfx_k_copy(uint16_t *dst, const uint16_t *src, size_t npix);
 bool moy_gfx_k_copy_wait(void);
+#endif
+#pragma weak moy_gfx_k_copy
+#pragma weak moy_gfx_k_copy_wait
 
 static void banded_copy(void *ctx, int dst, int src) {
     glass_banded_obj_t *c = ctx;

@@ -112,3 +112,8 @@ void moy_gfx_k_layer_blit(void *state, uint16_t *dst, size_t dcap, int dw, int d
                           const uint16_t *src, size_t scap, int sw, int sh,
                           int cam_x, int cam_y, bool edited);
 void moy_gfx_k_layer_forget(void *state);
+
+// The async copy itself, for native/moy_glass: `npix` pixels on their way,
+// false when the engine does not take them; the wait is true when none is in flight.
+bool moy_gfx_k_copy(uint16_t *dst, const uint16_t *src, size_t npix);
+bool moy_gfx_k_copy_wait(void);

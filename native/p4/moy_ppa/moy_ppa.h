@@ -34,6 +34,8 @@ long moy_ppa_k_copy_scale(uint16_t *dst, int dw, int dh, int dx, int dy, uint8_t
                           int s16y);
 int moy_ppa_k_rotate_sized(uint16_t *dst, int dw, int dh, int dx, int dy, const uint16_t *src,
                            int sw, int sh, int s16x, int s16y, int angle, bool nb);
+// Move a box inside one picture by dy rows; 0 where it takes none.
+int moy_ppa_k_shift(uint16_t *px, size_t bytes, int stride, int x, int y, int w, int h, int dy);
 void moy_ppa_k_copied(void);
 void moy_ppa_k_sync(void);
 void moy_ppa_k_snap_wait(void);

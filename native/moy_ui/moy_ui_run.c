@@ -215,9 +215,13 @@ static int32_t role_key_of(int32_t ev) {
     return code;
 }
 
-// The board's engine for a move inside one picture (native/p4/moy_ppa); 0 where it takes none.
-extern int moy_ppa_k_shift(uint16_t *px, size_t bytes, int stride, int x, int y, int w, int h, int dy)
-    __attribute__((weak));
+// The board's engine for a move inside one picture; 0 where it takes none.
+#if __has_include("moy_ppa.h")
+#include "moy_ppa.h"         // the P4s' PPA
+#else
+int moy_ppa_k_shift(uint16_t *px, size_t bytes, int stride, int x, int y, int w, int h, int dy);
+#endif
+#pragma weak moy_ppa_k_shift
 
 // Begin the run's frame as an app host's (moy_ui_api_host_begin): where its canvas keeps the
 // page as the last frame drew it (moy_ui_run_keeps), a scroll's frame moves those pixels and

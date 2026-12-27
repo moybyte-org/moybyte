@@ -1,4 +1,14 @@
 #!/usr/bin/env python3
+# Map (grep -n a name to jump there):
+#   speed        a system's figures out of the module's log lines
+#   games        the games to play, from a file and retro_bench's own
+#   build        both chips' modules, built and signed
+#   cart         the cart a run pushes, from the modules built
+#   Clock        the game's own seconds, read from the log
+#   Board        one board: push, open, press, time, put back
+#   run          the command that times every system on a board
+#   put          the command that puts the shipped modules into Retro
+#   table        the command that prints runs beside each other
 """How fast each of Retro's systems plays on a board: its games, timed.
 
     python3 tools/retro_speed.py build [--systems gbc,nes]
