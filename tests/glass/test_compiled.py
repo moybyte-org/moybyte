@@ -1097,6 +1097,8 @@ def elf_held_frames(board, board_dir):
 
     def shows(what):
         _until(board, live, what + ": the run did not take the front")
+        # A notice over the game, the last crash's say, has it copied till it goes.
+        _until(board, stats + "[0] > 0", what + ": none of its pictures is shown from its memory", 20)
         a = board.pyval(stats, strict=True)
         n = board.pyval("list(%s)[0]" % PMEM, strict=True)
         board.drain(2.0)
