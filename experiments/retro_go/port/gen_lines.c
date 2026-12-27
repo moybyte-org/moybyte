@@ -271,12 +271,34 @@ static int sprites(VDP *vdp, const view_t *v, uint8_t *px) {
     return any;
 }
 
-// The planes with the sprites on them, pixels `from` to `to`, in colours: a
-// sprite's shows but where the plane's is a front one and it is not.
+// Four pixels of the planes' with the sprites' on them: a sprite's shows but
+// where the plane's is a front one and it is not.
+static inline __attribute__((always_inline)) uint32_t top_of(const uint8_t *px, const uint8_t *sp) {
+    uint32_t p = *(const four_t *)px, s = sp != NULL ? *(const four_t *)sp : 0;
+    if (s != 0) {
+        uint32_t on = coloured(s) & ~SEVEN(p & ~s & EACH(PRIO), 6);
+        p = (p & ~on) | (s & on);
+    }
+    return p;
+}
+
+// The planes with the sprites on them, pixels `from` to `to`, in colours or
+// their numbers.
 static void mix(const view_t *v, uint8_t *px, const uint8_t *sp, int any, unsigned from, unsigned to) {
     const uint16_t *pal = v->line->pal;
     uint16_t *dst = v->line->dst;
+    uint8_t *num = v->line->dst;
     to = to < v->line->room ? to : v->line->room;
+    if (v->line->base >= 0) {
+        const uint32_t base = (uint32_t)v->line->base;
+        for (unsigned x = from; v->shade && x < to; x++) {
+            num[x] = (uint8_t)(base + blit_lookup.shadow_highlight.lower[sp[x]].pixels[px[x]]);
+        }
+        for (unsigned x = from; !v->shade && x < to; x += 4) {
+            *(four_t *)(num + x) = (top_of(px + x, any ? sp + x : NULL) & EACH(0x3Fu)) | EACH(base);
+        }
+        return;
+    }
     if (v->shade) {
         for (unsigned x = from; x < to; x++) {
             dst[x] = pal[blit_lookup.shadow_highlight.lower[sp[x]].pixels[px[x]]];
@@ -284,11 +306,7 @@ static void mix(const view_t *v, uint8_t *px, const uint8_t *sp, int any, unsign
         return;
     }
     for (unsigned x = from; x < to; x += 4) {       // both are of whole tiles
-        uint32_t p = *(const four_t *)(px + x), s = any ? *(const four_t *)(sp + x) : 0;
-        if (s != 0) {
-            uint32_t on = coloured(s) & ~SEVEN(p & ~s & EACH(PRIO), 6);
-            p = (p & ~on) | (s & on);
-        }
+        uint32_t p = top_of(px + x, any ? sp + x : NULL);
         dst[x] = pal[p & 0x3Fu];
         dst[x + 1] = pal[p >> 8 & 0x3Fu];
         dst[x + 2] = pal[p >> 16 & 0x3Fu];

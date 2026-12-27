@@ -48,6 +48,7 @@ static uint64_t g_sound = FNV;
 static unsigned g_samples;
 static const uint16_t *g_picture;
 static int g_picture_w, g_picture_h;
+static unsigned g_numbers;              // the pictures that came as colour numbers
 
 void moy_cls(int32_t c) {
     (void)c;
@@ -78,10 +79,6 @@ int32_t moy_pmem(int32_t cell, int32_t value, int32_t set) {
 
 int moy_lobby(void) {
     return 0;
-}
-
-void moy_blit565(const uint16_t *frame) {
-    (void)frame;
 }
 
 int32_t moy_read(const char *name, int32_t name_len, int32_t offset, void *dst, int32_t n) {
@@ -135,6 +132,33 @@ int moy_cart_blit565_sized(const uint16_t *frame, int w, int h, int x, int y, in
     g_picture_w = w;
     g_picture_h = h;
     return 1;
+}
+
+// A picture that is the canvas (gen.c, GEN_CENTRED): the game's part of it, as
+// the other builds hand theirs over, and black around it.
+static void centred(const uint16_t *words, const uint8_t *numbers, const uint8_t *pal) {
+    static uint16_t px[W * H];
+    int above = rows_above(g_ow, g_oh);
+    for (int i = 0; i < W * H; i++) {
+        const uint8_t *c = numbers != NULL ? pal + 3 * numbers[i] : NULL;
+        px[i] = c != NULL ? (uint16_t)(c[0] >> 3 << 11 | c[1] >> 2 << 5 | c[2] >> 3) : words[i];
+        if ((i < above * W || i >= (above + g_oh) * W) && px[i] != 0) {
+            fprintf(stderr, "update %d: the canvas is not black beside the picture\n", g_update);
+            exit(4);
+        }
+    }
+    g_numbers += numbers != NULL;
+    g_picture = px + above * W;
+    g_picture_w = g_ow;
+    g_picture_h = g_oh;
+}
+
+void moy_blit565(const uint16_t *frame) {
+    centred(frame, NULL, NULL);
+}
+
+void moy_blit(const uint8_t *frame, const uint8_t *pal) {
+    centred(NULL, frame, pal);
 }
 
 static uint64_t hash(uint64_t h, const void *data, size_t n) {
@@ -320,7 +344,7 @@ static int psg_same(unsigned runs) {
 
 #ifdef GEN_AHEAD
 static uint64_t own(void) {
-    return g_own == NULL ? 0 : hash(FNV, g_own, (size_t)g_ow * (size_t)g_oh * 2);
+    return g_own == NULL ? 0 : hash(FNV, g_own, (size_t)g_ow * (size_t)g_oh * (g_num[g_own_at] ? 1 : 2));
 }
 #endif
 
@@ -427,6 +451,7 @@ int main(int argc, char **argv) {
     gen_fm_flush(1);
 #endif
     sound_out();
+    fprintf(stderr, "numbers %u\n", g_numbers);
     fprintf(stderr, "had lines %u shaded %u windowed %u columns %u scrolled %u interlaced %u narrow %u "
             "pixels %u masked %u core %u\n", g_had.lines, g_had.shaded, g_had.windowed, g_had.columns,
             g_had.scrolled, g_had.interlaced, g_had.narrow, g_had.pixels, g_had.masked, g_had.core);

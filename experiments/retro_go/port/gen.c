@@ -222,14 +222,28 @@ static uint16_t g_pic[PICS][W * H];
 // would copy the picture into its screen first. There a picture of the
 // canvas's width lies centred in one of the canvas's size, the rows around
 // it black, and is shown from where it lies.
-#ifdef __XTENSA__
+//
+// It is of colour numbers, a byte a pixel, half of what a small memory's bus
+// has to take at each step to the glass. Its 256 colours (g_lut) are the
+// game's, 64 as they stood at a line, or the 192 of one with the chip's
+// shadows: three times 64 a picture, and black. A picture whose colours move
+// more often than that, or with a line the core draws, is of RGB565 words
+// from there on, what it had of numbers turned to them, and so are the next
+// WORDS_FOR.
+#if (defined __XTENSA__ && !defined GEN_PROOF) || defined GEN_CENTRED
 enum { CENTRED = 1 };
 #else
 enum { CENTRED = 0 };
 #endif
+enum { BANK = 64, BANKS = 3, BLACK = 255, WORDS_FOR = 120 };
+static uint8_t g_lut[PICS][256][3];     // RGB
+static int g_num[PICS];                 // the picture is of numbers
+static int g_banks;                     // the 64s its colours take so far
+static int g_words_for;
 static int g_cur;                       // the picture the emulator draws into
 static int g_pw, g_ph;                  // its size, the frame's first line's
-static const uint16_t *g_own;           // the last picture drawn, for draw(), g_ow by g_oh
+static const void *g_own;               // the last picture drawn, for draw(), g_ow by g_oh
+static int g_own_at;                    // which it is
 static int g_ow, g_oh;
 static int g_drawn;                     // the frame the emulator runs is one that is shown
 static int g_sized = 1;                 // the console scales a picture of another size
@@ -239,8 +253,9 @@ static float g_secs;
 static void colour(void *user, cc_u16f index, cc_u16f c) {
     (void)user;
     unsigned r = c & 0xFu, g = (c >> 4) & 0xFu, b = (c >> 8) & 0xFu;
-    g_pal_moved = 1;
-    g_pal[index] = (uint16_t)((r << 12 | r >> 3 << 11) | (g << 7 | g >> 2 << 5) | (b << 1 | b >> 3));
+    uint16_t to = (uint16_t)((r << 12 | r >> 3 << 11) | (g << 7 | g >> 2 << 5) | (b << 1 | b >> 3));
+    g_pal_moved |= g_pal[index] != to;
+    g_pal[index] = to;
 }
 
 // Line `y` of the picture is of `w` pixels: a line narrower than the first,
@@ -253,29 +268,68 @@ static int rows_above(int w, int h) {
     return CENTRED && w == W ? (H - h) / 2 : 0;
 }
 
-static uint16_t *line_at(int y, int w) {
-    uint16_t *dst = g_pic[g_cur] + (size_t)(rows_above(g_pw, g_ph) + y) * (size_t)g_pw;
+// `n` pixels of the picture's buffer from the `at`th on, made black.
+static void blacken(int at, int n) {
+    if (g_num[g_cur]) {
+        memset((uint8_t *)g_pic[g_cur] + at, BLACK, (size_t)n);
+    } else {
+        memset(g_pic[g_cur] + at, 0, (size_t)n * sizeof g_pic[0][0]);
+    }
+}
+
+static void *line_at(int y, int w) {
+    int at = (rows_above(g_pw, g_ph) + y) * g_pw;
     if (w < g_pw) {
-        memset(dst + w, 0, (size_t)(g_pw - w) * sizeof *dst);
+        blacken(at + w, g_pw - w);
     }
     g_rows = y + 1;
-    return dst;
+    return g_num[g_cur] ? (void *)((uint8_t *)g_pic[g_cur] + at) : g_pic[g_cur] + at;
+}
+
+// A picture's first line, which says its size.
+static void picture_begin(int w, int h) {
+    g_pw = w > W ? W : w;
+    g_ph = h;
+    g_rows = 0;
+    g_num[g_cur] = CENTRED && g_pw == W && g_words_for == 0;
+    g_words_for -= g_words_for > 0;
+    g_banks = 0;
 }
 
 static void picture_end(void) {
     if (g_pw > 0 && g_rows < g_ph) {
-        memset(g_pic[g_cur] + (size_t)(rows_above(g_pw, g_ph) + g_rows) * (size_t)g_pw, 0,
-               (size_t)(g_ph - g_rows) * (size_t)g_pw * sizeof g_pic[0][0]);
+        blacken((rows_above(g_pw, g_ph) + g_rows) * g_pw, (g_ph - g_rows) * g_pw);
     }
 }
 
-// The rows around it, where the last picture in this buffer was of another size.
-static void picture_around(const int had[2]) {
-    int above = rows_above(g_pw, g_ph);
-    if (above > 0 && (had[0] != g_pw || had[1] != g_ph)) {
-        memset(g_pic[g_cur], 0, (size_t)above * W * sizeof g_pic[0][0]);
-        memset(g_pic[g_cur] + (size_t)(above + g_ph) * W, 0, (size_t)(H - above - g_ph) * W * sizeof g_pic[0][0]);
+// The rows around it, where this buffer's last picture was of another kind.
+static int g_around[PICS][3];           // that kind: its size, and whether of numbers
+
+static void picture_around(void) {
+    int above = rows_above(g_pw, g_ph), *was = g_around[g_cur];
+    if (above > 0 && (was[0] != g_pw || was[1] != g_ph || was[2] != g_num[g_cur])) {
+        blacken(0, above * W);
+        blacken((above + g_ph) * W, (H - above - g_ph) * W);
     }
+    was[0] = g_pw;
+    was[1] = g_ph;
+    was[2] = g_num[g_cur];
+}
+
+// The picture's lines so far, of numbers, as words where they lie: the last
+// pixel first, so none is written over before it is read.
+static void words_instead(void) {
+    int at = rows_above(g_pw, g_ph) * W;
+    uint16_t *to = g_pic[g_cur];
+    const uint8_t *from = (const uint8_t *)to;
+    gen_lines_settle();
+    for (int i = at + g_rows * W; i-- > at;) {
+        const uint8_t *c = g_lut[g_cur][from[i]];
+        to[i] = (uint16_t)(c[0] >> 3 << 11 | c[1] >> 2 << 5 | c[2] >> 3);
+    }
+    g_num[g_cur] = 0;
+    g_around[g_cur][0] = 0;             // the numbers lay over the words' rows around it
+    g_pal_moved = 1;                    // line_pal() has seen none of its colours
 }
 
 // A piece of a line: its pixels from `left` to `right` (the window plane's
@@ -291,11 +345,13 @@ static void line(void *user, cc_u16f y, const cc_u8l *px, cc_u16f left, cc_u16f 
         h >>= 1;
     }
     if (y == 0 || g_pw == 0) {
-        g_pw = w > W ? W : (int)w;
-        g_ph = (int)h;
+        picture_begin((int)w, (int)h);
     }
     if ((int)y >= g_ph) {
         return;
+    }
+    if (g_num[g_cur]) {
+        words_instead();
     }
     uint16_t *dst = line_at((int)y, (int)w);
     unsigned end = right > (unsigned)g_pw ? (unsigned)g_pw : right;
@@ -331,8 +387,35 @@ static const uint16_t *line_pal(unsigned background) {
     return g_pals[g_pal_at];
 }
 
+// Where in the picture's colours a line's begin, made if they moved since the
+// last: under 0 where there is no more room.
+static int bank_of(unsigned background, int shade) {
+    static unsigned had;
+    static int base, took;
+    const int want = shade ? 3 : 1;
+    if (g_banks != 0 && !g_pal_moved && background == had && want <= took) {
+        return base;
+    }
+    if (g_banks + want > BANKS) {
+        return -1;
+    }
+    uint8_t (*to)[3] = &g_lut[g_cur][g_banks * BANK];
+    for (int i = 0; i < want * BANK; i++) {
+        unsigned c = g_pal[i % VDP_PALETTE_LINE_LENGTH == 0 ? i / BANK * BANK + (int)background : i];
+        to[i][0] = (uint8_t)(c >> 11 << 3);
+        to[i][1] = (uint8_t)(c >> 5 << 2);
+        to[i][2] = (uint8_t)(c << 3);
+    }
+    base = g_banks * BANK;
+    took = want;
+    g_banks += want;
+    had = background;
+    g_pal_moved = 0;
+    return base;
+}
+
 // Where line `y` of a picture w by h goes, as line() has it.
-static uint16_t *line_place(unsigned y, unsigned w, unsigned h) {
+static void *line_place(unsigned y, unsigned w, unsigned h) {
     if (h > H) {
         if (y & 1u) {
             return NULL;
@@ -341,8 +424,7 @@ static uint16_t *line_place(unsigned y, unsigned w, unsigned h) {
         h >>= 1;
     }
     if (y == 0 || g_pw == 0) {
-        g_pw = w > W ? W : (int)w;
-        g_ph = (int)h;
+        picture_begin((int)w, (int)h);
     }
     return (int)y < g_ph ? line_at((int)y, (int)w) : NULL;
 }
@@ -354,7 +436,16 @@ static void line_post(VDP *vdp, unsigned y) {
     gen_line_take(vdp, l, y);
     l->dst = line_place(y, w, (VDP_GetScreenHeightInTiles(s) * 8u) << s->double_resolution_enabled);
     l->room = (uint16_t)g_pw;
-    l->pal = line_pal(s->background_colour);
+    l->base = -1;
+    if (l->dst != NULL && g_num[g_cur]) {
+        l->base = bank_of(s->background_colour, s->shadow_highlight_enabled && s->display_enabled);
+        if (l->base < 0) {
+            words_instead();
+            g_words_for = WORDS_FOR;
+            l->dst = line_at(g_rows - 1, (int)w);
+        }
+    }
+    l->pal = l->base < 0 ? line_pal(s->background_colour) : NULL;
     gen_line_give();
 }
 #endif
@@ -388,7 +479,7 @@ static const uint16_t *scale(void) {
     }
     memset(screen, 0, W * H * sizeof *screen);
     for (int y = 0; y < g_oh; y++) {
-        const uint16_t *src = g_own + (size_t)y * (size_t)g_ow;
+        const uint16_t *src = (const uint16_t *)g_own + (size_t)y * (size_t)g_ow;
         uint16_t *dst = screen + (size_t)(top + y) * W;
         if (g_ow == W) {
             memcpy(dst, src, W * sizeof *dst);
@@ -785,7 +876,7 @@ static void play(int shown) {
     moy_rg_save_frame();
     if (shown) {
         picture_end();
-        picture_around(g_size[g_cur]);
+        picture_around();
         g_size[g_cur][0] = g_pw;
         g_size[g_cur][1] = g_pw > 0 ? g_ph : 0;
         g_begun_pics++;
@@ -806,7 +897,9 @@ static void newest(void) {
     if (done != g_newest && g_size[at][0] > 0) {
         g_ow = g_size[at][0];
         g_oh = g_size[at][1];
-        g_own = g_pic[at] + rows_above(g_ow, g_oh) * W;
+        g_own_at = at;
+        at = rows_above(g_ow, g_oh) * W;
+        g_own = g_num[g_own_at] ? (const void *)((const uint8_t *)g_pic[g_own_at] + at) : g_pic[g_own_at] + at;
         g_shown++;
     }
     __atomic_store_n(&g_newest, done, __ATOMIC_SEQ_CST);
@@ -958,8 +1051,12 @@ void draw(void) {
     }
     on_glass = g_newest;
 #endif
-    if (rows_above(g_ow, g_oh) > 0) {
-        moy_blit565(g_own - rows_above(g_ow, g_oh) * W);
+    if (CENTRED && g_ow == W) {
+        if (g_num[g_own_at]) {
+            moy_blit((const uint8_t *)g_pic[g_own_at], g_lut[g_own_at][0]);
+        } else {
+            moy_blit565(g_pic[g_own_at]);
+        }
         moy_rg_save_draw();
         return;
     }

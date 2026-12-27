@@ -17,7 +17,9 @@ typedef struct {
     uint16_t vsram[64], full[2];        // each column pair's vertical scroll, and the planes'
     const uint16_t *pal;                // RGB565, by the core's colour index; each palette's first, which
                                         // no plane or sprite shows, is the background's
-    uint16_t *dst;                      // NULL: a line that is not shown, whose sprites count
+    void *dst;                          // NULL: a line that is not shown, whose sprites count
+    int base;                           // dst is of RGB565 words where it is under 0, else of bytes: the
+                                        // colour's index and this
     uint16_t y, room;                   // the line, and the pixels dst has
     uint32_t writes;                    // the writes to video memory before it, a count (gen_beside.c)
     int sprites;                        // the sprite table changed before it

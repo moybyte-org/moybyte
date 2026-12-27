@@ -572,12 +572,13 @@ def wrong(names, words):
     return bad
 
 
-def compile_all(out_dir, plain, ahead=False):
-    """gen_check in out_dir, built with the `plain` parts the core's own."""
+def compile_all(out_dir, plain, ahead=False, centred=False):
+    """gen_check in out_dir, built with the `plain` parts the core's own, or
+    with the pictures an S3 has (`centred`)."""
     os.makedirs(out_dir)
     build.PLAIN[:] = plain
     build.AHEAD[:] = ["-DGEN_AHEAD"] if ahead else []
-    flags = build.gen_flags("host") + ["-O2", "-I" + os.path.join(build.ROOT, "sdk", "include")]
+    flags = build.gen_flags("host") + (["-DGEN_CENTRED"] if centred else []) + ["-O2", "-I" + os.path.join(build.ROOT, "sdk", "include")]
     sources = [s for s in build.gen_sources("host") if os.path.basename(s) != "gen.c"]
     sources += [os.path.join(build.PORT, f) for f in ("gen_check.c", "check_none.c")]
     jobs, objects = [], []
@@ -611,6 +612,7 @@ def main():
         exes = {n: compile_all(os.path.join(tmp, n.replace(" ", "_")), plain)
                 for n, plain in builds.items()}
         exes["fast ahead"] = compile_all(os.path.join(tmp, "fast_ahead"), [], ahead=True)
+        exes["an S3's picture"] = compile_all(os.path.join(tmp, "s3"), [], ahead=True, centred=True)
         # Each sound chip alone: random writes, the samples and the chip the core's.
         for chip in ("fm", "psg"):
             if subprocess.call([exes["fast"], "--" + chip, "40000"]) != 0:
@@ -622,6 +624,7 @@ def main():
         runs = [(n, exe, {}) for n, exe in exes.items()] + [
             ("fast and late", exes["fast"], {"GEN_LAG": str(args.lag)}),
             ("fast ahead and late", exes["fast ahead"], {"GEN_LAG": str(args.lag)}),
+            ("an S3's picture, late", exes["an S3's picture"], {"GEN_LAG": str(args.lag)}),
             ("fast ahead in a match", exes["fast ahead"], {"GEN_MATCH": "1"}),
             ("every second frame", exes["MAME's Z80"], {"GEN_HALF": "1"})]
 
@@ -649,7 +652,8 @@ def main():
                     continue
                 own = "plain" if n in ("plain", "fast, its own Z80") else "MAME's Z80"
                 # The emulator's own thread draws every second frame.
-                own = "every second frame" if n in ("fast ahead", "fast ahead and late") else own
+                own = "every second frame" if n in ("fast ahead", "fast ahead and late", "an S3's picture",
+                                                   "an S3's picture, late") else own
                 differ = [a.split()[0] for a, b in zip(out[own], out[n]) if a != b]
                 if differ or len(out[n]) != len(out[own]):
                     sys.exit("%s: the %s build leaves the %s one at %s, on %d of %d updates" % (
