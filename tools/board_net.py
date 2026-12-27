@@ -166,6 +166,9 @@ def said(board, err):
     if "Host key verification failed" in err or "IDENTIFICATION HAS CHANGED" in err:
         return ("%s answers with another host key than the paired one: pair it again by its cable "
                 "if its card or store was replaced" % board)
+    if "Could not resolve hostname" in err:
+        return ("%s was not found by its name on the network. It may be off, or the name was not "
+                "heard this once: ask again" % board)
     if not err or ENDED.search(err) and "kex_exchange" not in err:
         return "%s closed the connection" % board
     return err

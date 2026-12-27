@@ -550,5 +550,8 @@ def test_pairing_asks_the_console_and_keeps_its_key(pc, monkeypatch, capsys, ws)
     assert board_net.console("guition_p4")["host"] == "elsewhere.local"
     C.admit(ws, C.waiting(ws)[0][0])
     assert board.main(["guition_p4", "pair"]) == 0
-    assert "lets this PC in already" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "lets this PC in already" in out and "SSH is off" not in out
+    monkeypatch.setitem(S._state, "serving", False)
+    assert board.main(["guition_p4", "pair"]) == 0 and "SSH is off now" in capsys.readouterr().out
     assert board_net.console("guition_p4")["host"] == S.hostname(ws) + ".local"

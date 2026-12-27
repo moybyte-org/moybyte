@@ -609,6 +609,8 @@ def cmd_pair(b, a):
     else:
         print("this PC asked. On the console: Settings, Computers, Add")
     print("its Developer access, on the same page, is what `--net` runs through")
+    if b.pyval("__import__('ssh_service')._state['serving']", timeout=20) is False:
+        print("its SSH is off now: Settings, Services turns it on, with a Console password set")
     return 0
 
 
