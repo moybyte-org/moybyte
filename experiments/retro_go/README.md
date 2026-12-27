@@ -64,7 +64,7 @@ the manifest names no `esp32s3` module for them. A Super Nintendo cartridge is
 held whole, but on an S3 one of more than 2 MB: as much of it as there is room
 for, a megabyte at least, and the rest read from its file as the game comes to
 it (`port/faust/pages.h`). A Mega Drive one is held in the same way on an S3
-that has no room for all of it, 768 KB at least (`port/gen_pages.h`).
+that has no room for all of it, 1408 KB at least by its manifest (`port/gen_pages.h`).
 
 A game the library opened ends at the library (the pause card's Quit, the
 stop card's Home, the lobby's Quit, on a desk board in the game's window;
