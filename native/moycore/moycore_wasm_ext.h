@@ -81,6 +81,7 @@
 #endif
 #include "moycore_lua.h"
 #include "moycore_run.h"
+#include "moycore_wasm_cover.h"
 
 // The extensions by bit, in the order Python lists them
 // (runtime/run/lua_ext.py's WASM_EXTS).
@@ -227,9 +228,15 @@ static void mx_image_background(void *e, int32_t h)
 static void mx_backdrop(moy_wasm *w)
 {
     uint32_t iw, ih;
+#if MOY_WASM
+    if (w->con->has_bg) moycore_wasm_cover(w);      // libmoy paints it
+#endif
     const uint8_t *pix = moycore_RUN.bg_image && !w->con->has_bg
         ? moycore_image_pix(moycore_RUN.bg_image, &iw, &ih) : NULL;
     if (pix == NULL) return;
+#if MOY_WASM
+    moycore_wasm_cover(w);
+#endif
     mx_drawn(w);
     moy_canvas c = *w->screen;
     moy_bitmap b = { .pix = pix, .w = (int)iw, .h = (int)ih };

@@ -9,11 +9,13 @@ a frame puts on the glass is taken as the panel would read it, at the flush.
 """
 
 import ctypes
+import json
 
 import pytest
 
-from runtime import glass_binding
+from runtime import glass_binding, moy_wasm
 from runtime.editors import blocks as B
+from tools import wat
 from ws_helpers import no_unlock_banner, select_on_home
 
 W, H = 320, 240
@@ -140,7 +142,23 @@ PY = {
     "small": "n = 0\nlay = make_layer(320, 100)\nlay.cls(3)\n"
              "def _draw():\n    global n\n    draw_layer(lay, 0, 0)\n    n += 1\n    rect(n * 6, 180, 4, 4, 8)\n",
 }
+
+
+def _lua(draw, dot="n * 6, 100"):
+    return ("local n = 0\nfunction _draw()\n  %s\n  n = n + 1\n  rect(%s, 4, 4, 8)\nend\n"
+            % (draw, dot))
+
+
 LUA = {
+    "rect": _lua("rect(0, 0, 320, 240, n % 4)"),
+    "clip": _lua("clip(0, 0, 320, 120) rect(0, 0, 320, 240, n % 4) clip()", "n * 6, 200"),
+    "camera": _lua("camera(40, 0) rect(0, 0, 320, 240, n % 4) camera()", "310, n * 6"),
+    "camcover": _lua("camera(40, 9) rect(40, 9, 320, 240, n % 4) camera()"),
+    "fillp": _lua("fillp(n % 2 * 0x5a5a) rect(0, 0, 320, 240, n % 4) fillp(0)"),
+    "laterect": _lua("rect(0, 0, 200, 90, n) if n % 3 > 0 then rect(0, 0, 320, 240, 1) end"),
+    # a layer of the screen's size filled whole is no cover of the screen
+    "layerrect": "local n = 0\nlocal lay = make_layer(320, 240)\nfunction _init() cls(1) end\nfunction _draw()\n"
+                 "  lay:rect(0, 0, 320, 240, n % 4)\n  n = n + 1\n  rect(n * 6, 100, 4, 4, 8)\nend\n",
     "once": "local n = 0\nfunction _draw()\n  if n == 0 then cls(1) end\n  n = n + 1\n"
             "  rect(n * 6, 100, 4, 4, 8)\nend\n",
     "init": "local n = 0\nfunction _init()\n  cls(1)\n  rect(9, 9, 30, 30, 5)\nend\n"
@@ -158,6 +176,45 @@ LUA = {
 }
 
 
+def _call(verb, *args):
+    return "(call $%s %s)" % (verb, " ".join("(i32.const %d)" % a for a in args))
+
+
+def _wat(draw, every=True, init=""):
+    """A compiled cart: `draw` in its every frame, or its first, then the dot."""
+    if not every:
+        draw = "(if (i32.eqz (global.get $n)) (then %s))" % draw
+    return """(module
+  (import "moy" "cls" (func $cls (param i32)))
+  (import "moy" "rect" (func $rect (param i32 i32 i32 i32 i32)))
+  (import "moy" "clip" (func $clip (param i32 i32 i32 i32)))
+  (import "moy" "camera" (func $camera (param i32 i32 i32)))
+  (import "moy" "background" (func $background (param i32)))
+  (memory (export "memory") 1 1)
+  (global $n (mut i32) (i32.const 0))
+  (func (export "_init") %s)
+  (func (export "_update") (param $dt f32))
+  (func (export "_draw")
+    %s
+    (global.set $n (i32.add (global.get $n) (i32.const 6)))
+    (call $rect (global.get $n) (i32.const 200) (i32.const 4) (i32.const 4) (i32.const 8))))
+""" % (init, draw)
+
+
+WASM = {
+    "once": _wat(_call("cls", 1), every=False),
+    "cls": _wat(_call("cls", 1)),
+    "ground": _wat("", init=_call("background", 1)),
+    "rect": _wat(_call("rect", 0, 0, 320, 240, 1)),
+    "camcover": _wat(_call("camera", 40, 9, 0) + _call("rect", 40, 9, 320, 240, 1)
+                     + _call("camera", 0, 0, 0)),
+    "camera": _wat(_call("camera", 40, 0, 0) + _call("rect", 0, 0, 320, 240, 1)
+                   + _call("camera", 0, 0, 0)),
+    "clip": _wat(_call("clip", 0, 0, 320, 120) + _call("rect", 0, 0, 320, 240, 1)
+                 + _call("clip", 0, 0, 320, 240)),
+}
+
+
 def _blocks(every):
     b = B.make_block
     draw = [b("change_var", {"var": "n", "value": 6}),
@@ -172,13 +229,13 @@ def _blocks(every):
 
 
 CARTS = ([("py", k) for k in PY] + [("lua", k) for k in LUA]
-         + [("blocks", "once"), ("blocks", "cls")])
+         + [("wasm", k) for k in WASM] + [("blocks", "once"), ("blocks", "cls")])
 
 
 def _source(lang, name):
     if lang == "blocks":
         return _blocks(name == "cls")
-    return (PY if lang == "py" else LUA)[name]
+    return {"py": PY, "lua": LUA, "wasm": WASM}[lang][name]
 
 
 # -- the boards' buffers -----------------------------------------------------------
@@ -197,8 +254,18 @@ def play(tmp_path, monkeypatch):
         d = tmp_path / str(len(made))
         carts = str(d / "carts")
         host_app.moy_carts.ensure_dirs(carts)
-        kw = {"runtime": "lua", "main": "main.lua"} if lang == "lua" else {}
-        host_app.moy_carts.create("Trail", carts, src=src, type="game", **kw)
+        if lang == "wasm":
+            if not moy_wasm.available():
+                pytest.skip("no host wasm binding")
+            c = tmp_path / str(len(made)) / "carts" / "trail.moy"
+            c.mkdir()
+            (c / "manifest.json").write_text(json.dumps(
+                {"format": "moy-1", "title": "Trail", "type": "game", "runtime": "wasm",
+                 "main": "main.wasm", "memory": 1}))
+            (c / "main.wasm").write_bytes(wat.assemble(src))
+        else:
+            kw = {"runtime": "lua", "main": "main.lua"} if lang == "lua" else {}
+            host_app.moy_carts.create("Trail", carts, src=src, type="game", **kw)
         size = (480, 320) if board == "own" else None
         with monkeypatch.context() as m:
             if board == "two":
@@ -255,13 +322,14 @@ def test_a_game_shows_the_same_pictures_on_every_boards_buffers(play, lang, name
 
 
 @pytest.mark.parametrize("lang,name", [c for c in CARTS if c[1] in ("cls", "ground", "layerall")]
-                         + [("py", k) for k in ("rect", "camcover", "mapfull")])
+                         + [("py", "mapfull")]
+                         + [(g, k) for g in ("py", "lua", "wasm") for k in ("rect", "camcover")])
 def test_a_game_that_paints_it_all_copies_nothing(play, lang, name):
-    """But for a run's first frames and one in MOY_BANDED_PROBE."""
+    """But for a run's first frames."""
     ws, comp, frames = play(lang, _source(lang, name), "two")
     frames(12)
     n = comp.copies
-    frames(40)
+    frames(300)
     assert comp.copies == n
 
 
@@ -365,13 +433,13 @@ def test_a_lua_game_the_kernel_drives_shows_the_same_pictures(play, name, banner
     ws, comp, frames = play("lua", LUA[name], "two", front=mp)
     try:
         assert ws.run.player.front and mp.front_live()
-        got = []
+        got, t0 = [], mp.kernel_ms()
         for i in range(14):
             if banner and i == 4:
                 mp.chrome_note("Badge", "Won it", "star", 60000)
             if i == 8:
                 mp.chrome_note("", "", "", 0)
-            assert mp.front_frame(1000 + i * 34, 33333) == 1
+            assert mp.front_frame(t0 + i * 34, 33333) == 1
             got.append(comp.glass[-1])
         over = range(4, 8) if banner else ()
         _same([g for i, g in enumerate(got) if i not in over],

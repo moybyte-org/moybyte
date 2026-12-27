@@ -1502,8 +1502,7 @@ def a_picture_painted_once_stays(board, tmp_path, lang):
 
 
 def a_painted_ground_costs_no_copy(board, tmp_path, seconds=3.0):
-    """A game that paints its ground every frame copies nothing, but for one
-    frame in MOY_BANDED_PROBE."""
+    """A game that paints its ground every frame copies nothing, once its first frames are past."""
     import push_cart
     from runtime import host_app
     if not board.pyval("getattr(ws.comp, 'keeps_ground', False) and ws.run.canvas is ws.sys_canvas"):
@@ -1516,7 +1515,7 @@ def a_painted_ground_costs_no_copy(board, tmp_path, seconds=3.0):
         board.drain(seconds)
         c1, n1 = board.pyval("(ws.comp.ground_copies, __import__('moy_loop').drawn())", strict=True)
         print("\nTRAIL cls     %d copies in %d frames" % (c1 - c0, n1 - n0))
-        assert n1 - n0 > 20 * seconds and c1 - c0 <= 1 + (n1 - n0) // 256
+        assert n1 - n0 > 20 * seconds and c1 == c0
     finally:
         board.leave_cart()
         push_cart.drop_folders(board, ["trail_cls.moy"])

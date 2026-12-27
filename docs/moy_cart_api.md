@@ -224,8 +224,9 @@ cart always carries its own 30 or 60.
 - **The canvas keeps what you drew.** A game starts on black, and each `_draw`
   starts on the picture the last one left, on every console: paint once and then
   only add to it, or `cls()` first and draw it all. What the console shows over a
-  game (a banner, the pointer) is never in it. Painting it all each frame (`cls`,
-  `background`, a full-screen layer) is the cheapest on every board; a game that
+  game (a banner, the pointer) is never in it. Painting it all each frame, before
+  anything else (`cls`, `background`, a full-screen layer or `rect`), is the
+  cheapest on every board; a game that
   adds to its picture pays a copy a frame where its canvas is the panel's own
   buffers.
 - **A running GAME owns the FULL canvas** — the console's top bar hides during play

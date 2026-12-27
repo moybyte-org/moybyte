@@ -67,11 +67,11 @@ typedef struct {
 // and `skip_h` are its rows.
 //
 // A cart that draws BEFORE it covers would show that drawing where the panel
-// has not read the ground yet. Only its picture says so (no draw verb counts
-// for this), so one covered frame in MOY_BANDED_PROBE draws on a copy, and a
-// difference found at its cover keeps the copies coming.
+// has not read the ground yet. The copies of its first MOY_BANDED_BARE frames
+// find it: a difference at the cover keeps them coming. A cart that starts to
+// after those shows it until a frame goes uncovered; looking for it then would
+// cost a copy and a compare in a game that needs neither.
 #define MOY_BANDED_BARE 8
-#define MOY_BANDED_PROBE 256
 
 enum { MOY_BANDED_SHELL = 0, MOY_BANDED_OPEN, MOY_BANDED_COVERED };
 
@@ -87,7 +87,6 @@ typedef struct {
     bool ahead;                 // `back` has, or is taking, a copy of the ground
     bool over;                  // the console draws on a copy of this frame
     uint8_t bare;               // presents that still copy ahead
-    uint16_t covered;           // covered frames since the last probe
     int16_t skip_y, skip_h;     // the ground's rows the pointer is stamped in
     uint32_t copies;            // copies ahead and for an overlay, since init
 } moy_banded_t;

@@ -1694,7 +1694,7 @@ static int l_btnp_any(lua_State *L) { return any_player(L, g_btnp_c); }
 uint16_t *moy_glass_k_cover(const uint16_t *px);
 #pragma weak moy_glass_k_cover
 
-static lua_CFunction g_cls_c;
+static lua_CFunction g_cls_c, g_rect_c;
 
 static int l_cls_cover(lua_State *L)
 {
@@ -1702,10 +1702,23 @@ static int l_cls_cover(lua_State *L)
     return g_cls_c(L);
 }
 
+// The numbers as libmoy's argi() takes them.
+static int l_rect_cover(lua_State *L)
+{
+    if (moycore_rect_covers(RUN.c.con.canvas, (int)lua_tonumber(L, 1), (int)lua_tonumber(L, 2),
+                            (int)lua_tonumber(L, 3), (int)lua_tonumber(L, 4))) {
+        moycore_layers_cover(&RUN.layers);
+    }
+    return g_rect_c(L);
+}
+
 static void media_open(lua_State *L)
 {
     RUN.layers.cover = moy_glass_k_cover;
-    if (moy_glass_k_cover != NULL) wrap_verb(L, "cls", l_cls_cover, &g_cls_c);
+    if (moy_glass_k_cover != NULL) {
+        wrap_verb(L, "cls", l_cls_cover, &g_cls_c);
+        wrap_verb(L, "rect", l_rect_cover, &g_rect_c);
+    }
     wrap_verb(L, "btn", l_btn_any, &g_btn_c);
     wrap_verb(L, "btnp", l_btnp_any, &g_btnp_c);
     RUN.backdrop = 0;

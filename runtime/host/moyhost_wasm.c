@@ -427,6 +427,7 @@ int hw_runtime(void)
             wasm_runtime_destroy();
             return 0;
         }
+        moycore_wasm_covers(g_natives, n);
         if (!app_register()) {
             wasm_runtime_destroy();
             return 0;

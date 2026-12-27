@@ -1398,10 +1398,10 @@ class DeviceCanvas:
     def cls(self, c=0):
         # Full-surface reset: ignores camera/clip (like TIC-80) but honours pal.
         self.clears += 1
+        if self._bare:
+            self.run_cover()               # sprites still queued draw where it covers
         if self._batch_arr[0] > 4:
             self.flush_batch()             # #63: a non-spr primitive breaks the batch
-        if self._bare:
-            self.run_cover()
         self._gfx.layer_drain(self._lrs)   # #54 St.2: a predicted restore in flight
                                           # for a frame that ISN'T drawing the layer
                                           # (screen switch) -- drain, don't race

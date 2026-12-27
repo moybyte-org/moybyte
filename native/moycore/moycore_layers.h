@@ -71,6 +71,16 @@ typedef struct {
     moycore_cover_fn cover;      /* the board's, or NULL */
 } moycore_layers;
 
+/* Whether moy_rect(c, x, y, w, h) paints all of `c`, solid. */
+static inline bool moycore_rect_covers(const moy_canvas *c, int x, int y, int w, int h)
+{
+    if (w < c->w || h < c->h) return false;     /* nearly every rect ends here */
+    x -= c->cam_x;
+    y -= c->cam_y;
+    return c->fillp == 0 && x <= 0 && y <= 0 && x + w >= c->w && y + h >= c->h
+        && c->clip_x0 <= 0 && c->clip_y0 <= 0 && c->clip_x1 >= c->w && c->clip_y1 >= c->h;
+}
+
 static inline void moycore_layers_cover(moycore_layers *ls)
 {
 #ifdef MOY_PIXEL_RGB565

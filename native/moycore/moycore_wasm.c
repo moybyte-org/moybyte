@@ -425,47 +425,6 @@ const void *moycore_wasm_ext_rows(uint32_t i, uint32_t *count)
     return i < MOYCORE_EXT_COUNT ? (const void *)MOYCORE_EXTS[i].rows : NULL;
 }
 
-#if MOY_WASM
-// A board whose games draw straight into its panel's buffers moves the run's
-// drawing at its first cover (native/moy_glass/moy_present.h, THE RUN'S
-// GROUND): the import table's rows that paint the whole screen, each asking
-// first. libmoy's function stays behind each.
-uint16_t *moy_glass_k_cover(const uint16_t *px);
-#pragma weak moy_glass_k_cover
-
-static void (*g_cls_c)(wasm_exec_env_t, int32_t);
-static void (*g_blit_c)(wasm_exec_env_t, uint32_t, uint32_t);
-static void (*g_blit565_c)(wasm_exec_env_t, uint32_t);
-
-static void cover(void)
-{
-    if (!WR || WR->w.items || WR->w.target != WR->w.screen) return;
-    uint16_t *p = moy_glass_k_cover((const uint16_t *)RUN.c.canvas.pix);
-    if (p != NULL) RUN.c.canvas.pix = (moy_pixel *)p;
-}
-
-static void x_cls(wasm_exec_env_t e, int32_t c) { cover(); g_cls_c(e, c); }
-static void x_blit(wasm_exec_env_t e, uint32_t f, uint32_t p) { cover(); g_blit_c(e, f, p); }
-static void x_blit565(wasm_exec_env_t e, uint32_t f) { cover(); g_blit565_c(e, f); }
-
-static void covers(NativeSymbol *t, uint32_t n)
-{
-    if (moy_glass_k_cover == NULL) return;
-    for (uint32_t i = 0; i < n; i++) {
-        if (strcmp(t[i].symbol, "cls") == 0) {
-            g_cls_c = (void (*)(wasm_exec_env_t, int32_t))t[i].func_ptr;
-            t[i].func_ptr = (void *)x_cls;
-        } else if (strcmp(t[i].symbol, "blit") == 0) {
-            g_blit_c = (void (*)(wasm_exec_env_t, uint32_t, uint32_t))t[i].func_ptr;
-            t[i].func_ptr = (void *)x_blit;
-        } else if (strcmp(t[i].symbol, "blit565") == 0) {
-            g_blit565_c = (void (*)(wasm_exec_env_t, uint32_t))t[i].func_ptr;
-            t[i].func_ptr = (void *)x_blit565;
-        }
-    }
-}
-#endif
-
 static int wo_runtime_up(void *user, char *err, size_t errlen)
 {
     (void)user;
@@ -481,7 +440,7 @@ static int wo_runtime_up(void *user, char *err, size_t errlen)
         snprintf(err, errlen, "the import table did not register");
         return 1;
     }
-    covers(WR->natives, n);
+    moycore_wasm_covers(WR->natives, n);
     if (moy_app_wasm_natives != NULL) {
         uint32_t an = 0;
         const NativeSymbol *rows = (const NativeSymbol *)moy_app_wasm_natives(&an);
@@ -659,9 +618,6 @@ static int wo_call(void *user, int what, float dt, char *err, size_t errlen)
         return moy_wasm_update(&WR->w, dt, err, errlen) || world_step(err, errlen);
     }
     mx_backdrop(&WR->w);
-#if MOY_WASM
-    if (RUN.c.con.has_bg && moy_glass_k_cover != NULL) cover();
-#endif
     return moy_wasm_draw(&WR->w, err, errlen);
 #else
     // The page's engine calls the cart's three hooks alone: no `_layout`.

@@ -24,7 +24,6 @@ void moy_banded_init(moy_banded_t *b, const moy_banded_ops_t *ops, int nfbs,
     b->turn = MOY_BANDED_SHELL;
     b->ahead = b->over = false;
     b->bare = 0;
-    b->covered = 0;
     b->skip_y = b->skip_h = 0;
     b->copies = 0;
 }
@@ -130,12 +129,7 @@ static bool turned(moy_banded_t *b, uint8_t front) {
         return false;
     }
     b->ground = (int8_t)front;
-    b->covered = b->bare > 0 ? 0 : (uint16_t)(b->covered + 1u);
-    if (b->bare == 0 && b->covered < MOY_BANDED_PROBE) {
-        return false;
-    }
-    b->covered = 0;
-    return true;
+    return b->bare > 0;
 }
 
 int moy_banded_present(moy_banded_t *b) {
