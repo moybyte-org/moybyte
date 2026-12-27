@@ -17,8 +17,8 @@
 // off. moy_input_begin_frame is the merge's one author: it takes the latches
 // once per frame, unions them into the table (PSRAM on a board), and computes
 // the edges. A button pressed and let go between two merges is held for one
-// frame, so a frame as long as a game's start loses no press. A read between a write and the next begin_frame answers for the
-// frame still current.
+// frame, so a frame as long as a game's start loses no press. A read between a
+// write and the next begin_frame answers for the frame still current.
 //
 // THE KEY. A source's key is a level (the byte it holds now) and the table's
 // last_key follows the source that typed most recently: a new nonzero value
@@ -70,7 +70,8 @@
 // THE POINTER. A source may also hold a pointer sample -- a place, down, the
 // press edge and whether the hardware measured it this frame -- written like
 // its buttons. The frame's sample is the merge: the newest sample of a source
-// that is down, else the newest of any; an edge is delivered once. The touch
+// that is down, else the newest of any; an edge is delivered once, at the place
+// of the press and as a frame down, a finger already up included. The touch
 // driver and the dev channel's gestures are two such sources, so a scripted
 // tap reaches the pointer the way a finger does.
 //

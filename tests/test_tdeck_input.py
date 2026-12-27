@@ -12,6 +12,8 @@ is pinned in tests/test_board_routing.py.
 
 from pathlib import Path
 
+import pytest
+
 from runtime import moy_input as mi
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -456,6 +458,72 @@ def test_touch_reads_track_the_gate_and_stage_one_sample_a_frame():
     t.pass_()                                            # not ready
     assert t.touching
     assert t.poll() is None
+
+
+UP = (0x80, b"")
+
+
+def _at(*pts):                                           # a report of the fingers at pts
+    recs = [_rec(239 - y, x) for x, y in pts]
+    return (0x80 | len(pts), b"".join(r.ljust(8, b"\0") for r in recs))
+
+
+def _long_frame(*reports):
+    """The polls after a frame in which the passes read `reports`."""
+    t, _ = _touch(list(reports))
+    for _r in reports:
+        t.pass_()
+    return t, [t.poll() for _r in range(5)]
+
+
+@pytest.mark.parametrize("reports,want", [
+    # a tap that slid a little: the press where it began, where it ended, up
+    ((_at((50, 60)), _at((52, 60)), _at((55, 61)), UP),
+     [(50, 60, True), (55, 61, False), None, None, None]),
+    # a drag that starts in it: the press where it began, then the newest place
+    ((_at((50, 60)), _at((70, 60)), _at((90, 60))),
+     [(50, 60, True), (90, 60, False)]),
+    # two whole taps are one, the first; the second, still held, is a press
+    ((_at((50, 60)), UP, _at((200, 100)), UP), [(50, 60, True), None, None, None, None]),
+    ((_at((50, 60)), UP, _at((200, 100))), [(50, 60, True), None, (200, 100, True)]),
+    ((_at((50, 60)), UP, _at((52, 60))), [(50, 60, True), None, (52, 60, True)]),
+])
+def test_a_long_frame_keeps_what_the_finger_did_in_it(reports, want):
+    _t, got = _long_frame(*reports)
+    assert got[:len(want)] == want
+
+
+def test_a_finger_lifted_and_tapped_elsewhere_in_one_long_frame_does_both():
+    t, _ = _touch([_at((50, 60)), UP, _at((200, 100)), UP])
+    t.pass_()
+    assert t.poll() == (50, 60, True)
+    for _ in range(3):
+        t.pass_()
+    assert [t.poll() for _ in range(3)] == [None, (200, 100, True), None]
+
+
+def test_a_second_fingers_short_tap_in_a_long_frame_is_its_own_contact():
+    # the stick's thumb stays down
+    t, _ = _touch([_at((40, 200)), _at((40, 200), (280, 200)), _at((42, 200))])
+    t.pass_()
+    t.poll()
+    t.pass_()
+    t.pass_()
+    t.poll()
+    assert [(x, y) for x, y, _i, _f in t.table_contacts()] == [(40, 200), (280, 200)]
+    assert t.poll() == (42, 200, False)
+    assert [(x, y) for x, y, _i, _f in t.table_contacts()] == [(42, 200)]
+
+
+def test_passes_oftener_than_polls_keep_no_backlog():
+    t, _ = _touch([_at((50 + i, 60)) for i in range(40)])
+    t.pass_()
+    assert t.poll() == (50, 60, True)
+    for i in range(12):
+        for _ in range(3):
+            t.pass_()
+        assert t.poll() == (53 + 3 * i, 60, False)
+    assert t._s.staged == 0
 
 
 class _TimedGT911(_GT911):

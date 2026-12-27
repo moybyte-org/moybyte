@@ -422,6 +422,29 @@ static int ft_pass_read(moy_touchdev_t *d, const moy_i2c_t *bus, moy_touch_raw_t
     return six_byte_points(&b[1], b[0] & 0x0F, true, raw, n);
 }
 
+// A report into THE STAGE (moy_drivers.h), under the lock.
+static void stage(moy_touchdev_t *d, const moy_touch_raw_t *raw, uint8_t n, bool large) {
+    uint8_t at = d->staged;
+    if (at > 0 && n == d->staged_n[at - 1]) {
+        if (n == 0) {
+            return;                     // still up
+        }
+        if (n == (at > 1 ? d->staged_n[at - 2] : d->fingers)) {
+            at--;                       // the last one only moved too
+        }
+    }
+    if (at == MOY_TOUCH_STAGED) {
+        if (n != 0) {
+            return;                     // the fingers report again after a poll
+        }
+        at--;
+    }
+    d->staged = at + 1;
+    d->staged_n[at] = n;
+    d->staged_large[at] = large;
+    memcpy(d->staged_raw[at], raw, n * sizeof(raw[0]));
+}
+
 void moy_touchdev_pass(moy_touchdev_t *d, const moy_i2c_t *bus) {
     if (!d->available) {
         if ((d->kind == MOY_TOUCH_AXS || d->kind == MOY_TOUCH_FT6X36)
@@ -453,22 +476,12 @@ void moy_touchdev_pass(moy_touchdev_t *d, const moy_i2c_t *bus) {
             rv = axs_pass_read(d, bus, raw, &n);
             break;
     }
-    if (rv == MOY_RAW_UP) {
-        d->touching = false;
-    } else if (rv == MOY_RAW_POINT) {
-        d->touching = true;
+    if (rv == MOY_RAW_NONE) {
+        return;
     }
+    d->touching = rv == MOY_RAW_POINT;
     MOY_DRV_LOCK(&d->lock);
-    if (rv == MOY_RAW_UP) {
-        d->st_up = true;
-        d->st_fingers = 0;
-    } else if (rv == MOY_RAW_POINT) {
-        d->st_point = true;
-        d->st_n = n;
-        d->st_large = large;
-        memcpy(d->st_raw, raw, n * sizeof(raw[0]));
-        d->st_fingers = n;
-    }
+    stage(d, raw, d->touching ? n : 0, d->touching && large);
     MOY_DRV_UNLOCK(&d->lock);
 }
 
@@ -501,17 +514,18 @@ void moy_touchdev_poll(moy_touchdev_t *d, uint32_t now, moy_touch_pt_t *out) {
     bool large = false;
     moy_touch_raw_t raw[MOY_TOUCH_CONTACTS];
     MOY_DRV_LOCK(&d->lock);
-    if (d->st_point) {
-        d->st_point = false;
-        rv = MOY_RAW_POINT;
-        n = d->st_n;
-        large = d->st_large;
-        memcpy(raw, d->st_raw, n * sizeof(raw[0]));
-        d->fingers = d->st_fingers;
-    } else if (d->st_up) {
-        d->st_up = false;
-        rv = MOY_RAW_UP;
-        d->fingers = 0;
+    if (d->staged != 0) {
+        n = d->staged_n[0];
+        rv = n != 0 ? MOY_RAW_POINT : MOY_RAW_UP;
+        large = d->staged_large[0];
+        memcpy(raw, d->staged_raw[0], n * sizeof(raw[0]));
+        d->fingers = n;
+        d->staged--;
+        for (uint8_t i = 0; i < d->staged; i++) {
+            d->staged_n[i] = d->staged_n[i + 1];
+            d->staged_large[i] = d->staged_large[i + 1];
+            memcpy(d->staged_raw[i], d->staged_raw[i + 1], d->staged_n[i] * sizeof(raw[0]));
+        }
     }
     MOY_DRV_UNLOCK(&d->lock);
     if (rv == MOY_RAW_POINT) {

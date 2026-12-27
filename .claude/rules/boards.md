@@ -352,11 +352,13 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   SRAM, only the first band carries a command (what "a full-screen flush must
   be a single `tx_color`" meant), and a band fits one SPI DMA transaction — a
   compile-time assert.
-- **The T-Deck's input task is paced by the FRAME, never a timer.** The
+- **The T-Deck's input task is paced by the FRAME, never a timer alone.** The
   kernel's input task (`native/moy_input/moy_input_task.c`, core 0) owns every
   I2C0 transaction -- keyboard, GT911, the mode writes -- and runs one pass per
   `moy_input.kick()`, which the frame's tail calls after present, so a C3
-  clock-stretch blocks that task and never the loop (#69). A pass on a timer
+  clock-stretch blocks that task and never the loop (#69). A frame past 30 ms
+  gets passes of the task's own beside the kick's, so a tap shorter than the
+  frame is read (`OWN_MS`). A timer in place of the kick
   would read keys the frame never merges; under Brick Siege on 2026-09-23 the
   thread this replaced read a key twice a second, and lockstep netplay shipped
   that stale mask.

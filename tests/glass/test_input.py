@@ -3,7 +3,7 @@ microphone, the battery the bar reads and the LEDs a process holds."""
 
 import glass
 from glass import needs, check
-from on_glass import _sh
+from on_glass import _sh, _push_folder, RESCAN
 
 
 def home_shelf_fling(board, x0, x1, y):
@@ -44,6 +44,86 @@ def test_the_touch_controller_answers(board):
     if screen is not None and (screen[0] == "portrait") != (size[1] > size[0]):
         size = size[::-1]          # turned this start (Settings' Screen)
     assert list(got) == [True, 0] + list(size), got
+
+
+# A cart that keeps every press and lift `touch()` tells it of.
+TAPS = {"manifest.json": '{"title": "Taps", "main": "main.py", "target": {"w": 320, "h": 240}}',
+        "config.json": "{}",
+        "main.py": """at = []
+down = False
+def _draw():
+    global down
+    cls(1)
+    p = touch()
+    if p and p[2]:
+        at.append(("press", p[0], p[1]))
+    if down and not (p and p[3]):
+        at.append(("lift",))
+    down = bool(p and p[3])
+"""}
+# A tap that begins and ends inside a frame of 200 ms, sliding 6 px.
+IN_ONE_FRAME = """def _f():
+    import time
+    s = ws._g['_tap_src']
+    time.sleep_ms(60)
+    s.point(%d, %d, True, True)
+    time.sleep_ms(40)
+    s.point(%d, %d, True)
+    s.point(%d, %d, False)
+    time.sleep_ms(100)
+_f()"""
+# The touch controller's passes inside one frame of `ms`, read or skipped: one
+# expression, so one command's frame.
+PASSES = ("(lambda n, a: (__import__('time').sleep_ms(%d), n() - a)[1])"
+          "(*(lambda n: (n, n()))(lambda: touch.stat_n + touch.stat_skipped))")
+
+
+@needs("console")
+def test_a_tap_shorter_than_a_frame_is_one_press_and_one_lift(board, tmp_path):
+    """A press and its lift inside one long frame reach the game as a frame
+    down, where the press began, then the lift (moy_input.h, THE POINTER). On
+    a board with an input task the controller is read inside that frame, a
+    bounded number of times (moy_input_task.c, OWN_MS), and not while the
+    panel is dark."""
+    for name, text in TAPS.items():
+        path = tmp_path / "taps.moy" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board.board_dir, str(tmp_path / "taps.moy"), root + "/taps.moy")
+    board.pyval(RESCAN, timeout=60)
+    w, h = board.pyval("(ws.sys_canvas.w, ws.sys_canvas.h)", strict=True)
+    try:
+        line = board.cmd("run taps", wait_for="REMOTE run")
+        assert line is not None and "no cart match" not in line, line
+        board.drain(2.0)
+        board.pyexec("ws._g['_tap_src'] = ws.input.source('ble')", strict=True)
+        x, y = w // 2, h // 3
+        for _ in range(3):
+            board.pyexec("ws.run.player.ns['at'].clear()", strict=True)
+            board.pyexec(IN_ONE_FRAME % (x, y, x + 6, y, x + 6, y), strict=True)
+            board.drain(0.6)
+            at = board.pyval("list(ws.run.player.ns['at'])", strict=True)
+            assert [k[0] for k in at] == ["press", "lift"], at
+            board.pyexec("ws.run.player.ns['at'].clear()", strict=True)
+            board.pyexec("ws._g['_tap_src'].point(%d, %d, True, True)" % (x, y), strict=True)
+            board.drain(0.3)
+            board.pyexec("ws._g['_tap_src'].point(%d, %d, False)" % (x, y), strict=True)
+            board.drain(0.3)
+            still = board.pyval("list(ws.run.player.ns['at'])", strict=True)
+            assert still[0][1:] == at[0][1:], (at, still)     # where it began
+        if board.pyval("__import__('moy_input').task_stack_free()", strict=True):
+            got = {ms: board.pyval(PASSES % ms, strict=True) for ms in (20, 200, 900)}
+            assert got[20] <= 1 and 4 <= got[200] <= 7 and got[900] <= 9, got
+            # Dark from its frame's end; the next command's frame, which wakes
+            # the panel at its end, is the dark one.
+            board.pyval("__import__('moy_loop').power(False)", strict=True)
+            dark = board.pyval(PASSES % 200, strict=True)
+            assert dark <= 1, dark
+    finally:
+        board.pyexec("ws._g.pop('_tap_src', None)")
+        board.pyexec("__import__('moy_loop').power(True)")
+        board.leave_cart()
 
 
 # 1024 samples a quarter second into a recording, the ring's older ones thrown

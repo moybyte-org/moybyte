@@ -2,6 +2,7 @@
 under the sanitizers, the latches a board's writers use, and the native
 module on the desktop MicroPython agreeing with the host's binding."""
 
+import ctypes
 import os
 import shutil
 import subprocess
@@ -63,6 +64,56 @@ def test_a_button_let_go_before_the_merge_is_held_for_one_frame():
     t.release_all()                 # every button dropped: the press too
     t.begin_frame()
     assert not t.held("a") and not t.pressed("a")
+
+
+class _Sample(ctypes.Structure):             # moy_input_sample_t
+    _fields_ = [(n, ctypes.c_bool) for n in ("any", "down", "edge", "fresh", "cancel")] \
+        + [("x", ctypes.c_int32), ("y", ctypes.c_int32)]
+
+
+def _merged(t):
+    s = _Sample()
+    t.begin_frame()
+    mi._lib().moy_input_sample(ctypes.c_void_p(t._t), ctypes.byref(s))
+    return s
+
+
+@pytest.mark.parametrize("writes,want", [
+    # pressed and let go: a frame down where it was pressed, then up where it ended
+    ([(50, 60, True, True), (55, 61, False, False)],
+     [(True, True, 50, 60), (False, False, 55, 61), (False, False, 55, 61)]),
+    # a drag that starts in it: the press where it began, then where it is
+    ([(50, 60, True, True), (90, 60, True, False)],
+     [(True, True, 50, 60), (True, False, 90, 60)]),
+    # two whole taps are one, the first
+    ([(50, 60, True, True), (50, 60, False, False), (200, 100, True, True),
+      (200, 100, False, False)],
+     [(True, True, 50, 60), (False, False, 200, 100)]),
+])
+def test_a_pointer_press_between_two_merges_is_held_for_one_frame(writes, want):
+    t = mi.InputTable()
+    src, mouse = t.source("touch"), t.source("mouse")
+    for x, y, down, edge in writes:
+        src.point(x, y, down, edge)
+    mouse.point(300, 200, False)            # a mouse that only moves outranks no press
+    got = []
+    for i in range(len(want)):
+        s = _merged(t)
+        if i == 0:
+            mouse.point(300, 200, False)
+            src.point(*writes[-1][:3])
+        got.append((s.down, s.edge, s.x, s.y))
+    assert got == want
+
+
+def test_a_cancelled_press_between_two_merges_is_no_press():
+    t = mi.InputTable()
+    src = t.source("touch")
+    src.point(50, 60, True, True)
+    src.point(50, 60, False)
+    src.point_cancel()
+    s = _merged(t)
+    assert not s.down and not s.edge
 
 
 def test_a_level_write_drops_the_sources_queue():

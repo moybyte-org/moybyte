@@ -123,6 +123,7 @@ enum {
     MOY_RAW_POINT = 2,
 };
 
+#define MOY_TOUCH_STAGED 3       // reports a long frame keeps (THE STAGE, below)
 #define MOY_TOUCH_SAFETY_MS 250  // a gated GT911 still reads at ~4 Hz
 #define MOY_GSL_PAGE 129         // a GSL3680 firmware page: its number, then its 32 words
 #define MOY_GSL_TRIES 2          // a GSL3680 bring-up whose signature is wrong runs once more
@@ -152,15 +153,19 @@ typedef struct {
     uint32_t gsl_ms;            // the last bring-up's time, reset to the 0xB0 read
     uint8_t gsl_tries;          // the bring-ups moy_gsl_init ran
     uint16_t reprobe;
-    // staged by the passes, taken by the frame: the report's contacts in the
-    // controller's own space, and its palm flag
+    // THE STAGE: the reports the passes leave for the frames, the oldest first,
+    // each poll taking one: its contacts in the controller's own space (none:
+    // every finger up) and its palm flag. More passes than one run in a long
+    // frame. A report where a finger came or went waits its turn, so a press
+    // and its release are two frames, the press where it began; one where they
+    // only moved takes the place of the last such. Past MOY_TOUCH_STAGED
+    // changes in one frame only the release at the end is kept: two whole taps
+    // inside one frame are one, the first.
     moy_drv_lock_t lock;
-    bool st_point;
-    bool st_up;
-    bool st_large;
-    uint8_t st_n;
-    moy_touch_raw_t st_raw[MOY_TOUCH_CONTACTS];
-    uint8_t st_fingers;
+    uint8_t staged;                 // reports waiting
+    uint8_t staged_n[MOY_TOUCH_STAGED];
+    bool staged_large[MOY_TOUCH_STAGED];
+    moy_touch_raw_t staged_raw[MOY_TOUCH_STAGED][MOY_TOUCH_CONTACTS];
     // the frame side
     moy_touch_map_t map;
     moy_touch_held_t held;          // the primary's: the pointer
@@ -261,7 +266,8 @@ size_t moy_pad3_sizeof(void);
 // -- the board half (moy_input_task.c) -------------------------------------------
 
 // The board's drivers on the input task, which a frame's kick runs one pass
-// of. Each returns false where the board has no such device.
+// of, and a long frame a few more (moy_input_task.c, OWN_MS). Each returns
+// false where the board has no such device.
 bool moy_input_board_kbd(moy_kbd_t **k);
 bool moy_input_board_touch(moy_touchdev_t **d, int32_t w, int32_t h);
 bool moy_input_board_ball(moy_ball_t **b, bool *click);

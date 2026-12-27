@@ -24,7 +24,8 @@
 //   MOY_INPUT_TOUCH_FW, _FW_LEN, _FW_PAGES
 //                                  the GSL3680's firmware, compiled in
 //   MOY_INPUT_TASK                 the drivers' passes run on a core-0 task of
-//                                  MOY_INPUT_TASK_STACK bytes, one per kick;
+//                                  MOY_INPUT_TASK_STACK bytes, one per kick and,
+//                                  in a long frame, by its own clock (OWN_MS);
 //                                  without it a kick runs the pass inline
 //
 // The task exists for the T-Deck (#69): its keyboard clock-stretches for tens
@@ -63,6 +64,7 @@
 #include "freertos/task.h"
 
 #include "moy_board.h"
+#include "moy_loop.h"            // the idle ladder: is the panel dark
 #include "moy_screen.h"
 #include "moy_bus.h"
 
@@ -251,10 +253,28 @@ static void one_pass(void) {
 #ifdef MOY_INPUT_TASK
 static TaskHandle_t s_task;
 
+// A frame longer than OWN_MS gets passes of the task's own that far apart, so a
+// tap shorter than the frame is read. A frame that keeps a game's pace ends
+// before the first: a pass still waiting for the T-Deck's keyboard at the tail
+// would make the kick's own late. They stop OWN_PASSES after the last kick, so
+// what a finger does during a load does not land on the screen the load ends
+// at, and there are none while the panel is dark.
+#define OWN_MS 30
+#define OWN_PASSES 8
+
 static void input_task(void *arg) {
     (void)arg;
+    int own = 0;
     for (;;) {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        TickType_t wait = own > 0 ? pdMS_TO_TICKS(OWN_MS) : portMAX_DELAY;
+        if (ulTaskNotifyTake(pdTRUE, wait) != 0) {
+            own = OWN_PASSES;
+        } else {
+            own--;
+        }
+        if (moy_loop_idle()->state >= MOY_IDLE_BLANK) {
+            own = 0;
+        }
         one_pass();
     }
 }

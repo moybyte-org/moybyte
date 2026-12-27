@@ -45,6 +45,7 @@ typedef struct {
     int32_t qlast;                  // the key the queue delivered last frame
     uint8_t pflags;                 // the pointer sample: P_SET | P_DOWN | P_EDGE | P_FRESH | P_CANCEL
     int16_t px, py;
+    int16_t ex, ey;                 // where the press P_EDGE stands for was
     uint32_t pseq;                  // when it was written, for the newest-wins merge
 } moy_input_latch_t;
 
@@ -700,6 +701,10 @@ int moy_input_point(moy_input_t *t, uint32_t h, int32_t x, int32_t y, bool down,
     }
     l->px = cx;
     l->py = cy;
+    if (edge && !(l->pflags & P_EDGE)) {
+        l->ex = cx;
+        l->ey = cy;
+    }
     l->pflags = (uint8_t)(P_SET | (down ? P_DOWN : 0) | (edge ? P_EDGE : 0) | (fresh ? P_FRESH : 0)
                           | (l->pflags & P_EDGE) | (down ? 0 : (l->pflags & P_CANCEL)));
     l->pseq = ++t->front->pseq;
@@ -1187,14 +1192,15 @@ size_t moy_input_pending(moy_input_t *t, int r) {
 
 // -- the frame -------------------------------------------------------------------
 
-// Is a's sample the better one: a source that is down beats one that is not,
-// then the newer wins (pseq wraps; differences stay small).
+// Is a's sample the better one: a source that is down, or was pressed since the
+// last merge, beats one that is not, then the newer wins (pseq wraps;
+// differences stay small).
 static bool better(const moy_input_latch_t *a, const moy_input_latch_t *b) {
     if (b == NULL) {
         return true;
     }
-    bool ad = (a->pflags & P_DOWN) != 0;
-    bool bd = (b->pflags & P_DOWN) != 0;
+    bool ad = (a->pflags & (P_DOWN | P_EDGE)) != 0;
+    bool bd = (b->pflags & (P_DOWN | P_EDGE)) != 0;
     if (ad != bd) {
         return ad;
     }
@@ -1293,7 +1299,7 @@ void moy_input_begin_frame(moy_input_t *t, uint32_t now) {
         }
         // news: a button going down, a new key, or a press of its pointer
         if ((lh & ~t->was[i]) || (l->key != 0 && l->key != t->was_key[i])
-            || (l->pflags & (P_DOWN | P_EDGE)) == (P_DOWN | P_EDGE)) {
+            || (l->pflags & (P_EDGE | P_CANCEL)) == P_EDGE) {
             t->news = (uint8_t)(i + 1);
         }
         was[i] = t->was[i];
@@ -1303,12 +1309,17 @@ void moy_input_begin_frame(moy_input_t *t, uint32_t now) {
     }
     if (best != NULL) {
         smp.any = true;
+        smp.edge = (best->pflags & P_EDGE) != 0 && !(best->pflags & P_CANCEL);
         smp.down = (best->pflags & P_DOWN) != 0;
-        smp.edge = smp.down && (best->pflags & P_EDGE) != 0;
         smp.fresh = (best->pflags & P_FRESH) != 0;
         smp.cancel = !smp.down && (best->pflags & P_CANCEL) != 0;
         smp.x = best->px;
         smp.y = best->py;
+        if (smp.edge) {                     // a press between merges is held for
+            smp.down = smp.fresh = true;    // one too, where it was
+            smp.x = best->ex;
+            smp.y = best->ey;
+        }
     }
     for (uint8_t i = 0; i < t->nsrc; i++) {
         t->front->src[i].pflags &= (uint8_t)~(P_EDGE | P_CANCEL);
