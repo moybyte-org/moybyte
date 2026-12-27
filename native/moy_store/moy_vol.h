@@ -252,6 +252,21 @@ int moy_vol_rename(const moy_vol_t *v, const char *src, const char *dst);
 // `src` over `dst`: the medium's own atomic rename where it has one (littlefs,
 // POSIX), and on FAT the rename after `dst` is removed.
 int moy_vol_replace(const moy_vol_t *v, const char *src, const char *dst);
+// A FAT RENAME THE POWER CUT. FAT writes the new name, then takes the old one
+// away; cut between the two, both name one chain of clusters, and removing or
+// writing one frees the other's bytes. Two things keep the bytes:
+//
+//   * Every rename on the volume, C's and Python's, first notes in one sector
+//     where its two names are (tools/patch_fatfs_move.py). moy_vol_fat_moves,
+//     called once after a mount and before anything else, finds or makes that
+//     sector's file ("/moybyte/.move"), and finishes the rename it names: 0,
+//     or an errno, with the volume then as FAT has it.
+//   * moy_vol_untwin takes `name` away where it is a second name of `keep`'s
+//     chain, the chain staying `keep`'s: 0, else MOY_ENOENT (they are no such
+//     pair, or the volume is no FAT). A writer asks it before it writes or
+//     removes a staging file: a card may hold a pair from before it had a note.
+int moy_vol_fat_moves(void *fs);
+int moy_vol_untwin(const moy_vol_t *v, const char *keep, const char *name);
 // The bytes the volume of the folder `dir` has free for new blocks, where
 // its medium counts them from its own records: 0 and *bytes on littlefs (a
 // walk of its metadata, lfs2_fs_size, the count its statvfs answers with;

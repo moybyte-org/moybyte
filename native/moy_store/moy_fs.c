@@ -432,6 +432,15 @@ static int rename2(const char *src, const char *dst, int replace) {
     return replace ? moy_vol_replace(&a, ra, rb) : moy_vol_rename(&a, ra, rb);
 }
 
+// `name` away where it is a second name of `keep`'s bytes (moy_vol_untwin).
+static void untwin(const char *keep, const char *name) {
+    moy_vol_t a, b;
+    const char *ra, *rb;
+    if (resolve(keep, &a, &ra) == 0 && resolve(name, &b, &rb) == 0 && a.fs == b.fs) {
+        moy_vol_untwin(&a, ra, rb);
+    }
+}
+
 int moy_fs_rename(const char *src, const char *dst) {
     return rename2(src, dst, 0);
 }
@@ -442,6 +451,7 @@ int moy_fs_write_bytes(const char *path, const void *data, size_t n) {
     if (tmp == NULL) {
         return MOY_ENOMEM;
     }
+    untwin(path, tmp);
     int rc = moy_fs_write(tmp, data, n);
     if (rc == 0) {
         rc = rename2(tmp, path, 1);

@@ -218,6 +218,7 @@ static int card_mount(uint32_t sectors) {
     }
     card.cache.base = (uint32_t)v->fatfs.database;
     card.cache.every = v->fatfs.csize;
+    (void)moy_vol_fat_moves(&v->fatfs);     // a card that refuses the note mounts all the same
     if (card_native()) {
         moy_vol_table_set("/sd", MOY_VOL_KIND_FAT, &v->fatfs);
     }

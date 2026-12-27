@@ -383,6 +383,15 @@ static int fs_rename(const char *src, const char *dst) {
     return moy_vol_rename(&v, rs, rd);
 }
 
+// `name` away where it is a second name of `keep`'s bytes (moy_vol_untwin).
+static void fs_untwin(const char *keep, const char *name) {
+    moy_vol_t v, v2;
+    const char *rk, *rn;
+    if (vol(keep, &v, &rk) == 0 && vol(name, &v2, &rn) == 0) {
+        moy_vol_untwin(&v, rk, rn);
+    }
+}
+
 typedef struct {
     bset_t *names;                      // the entries, as their bytes
     bset_t *dirs;                       // and which of them are folders
@@ -480,12 +489,19 @@ static void recover(moy_files_t *f) {
             // b the staging file's name first: a write on its way ends its own.
             if (join(a, sizeof(a), f->dir, (const char *)e, n, "") == 0
                 && join(b, sizeof(b), f->dir, (const char *)e, n - SUFFIX, PART) == 0
-                && !staging(b, NULL)
-                && join(b, sizeof(b), f->dir, (const char *)e, n - SUFFIX, "") == 0) {
-                fs_replace(a, b);
+                && !staging(b, NULL)) {
+                fs_untwin(a, b);
+                if (join(b, sizeof(b), f->dir, (const char *)e, n - SUFFIX, "") == 0) {
+                    fs_untwin(a, b);
+                    fs_replace(a, b);
+                }
             }
         } else if (ends(e, n, PART)) {
-            if (join(a, sizeof(a), f->dir, (const char *)e, n, "") == 0 && !staging(a, NULL)) {
+            if (join(a, sizeof(a), f->dir, (const char *)e, n, "") == 0 && !staging(a, NULL)
+                && join(b, sizeof(b), f->dir, (const char *)e, n - SUFFIX, DONE) == 0) {
+                fs_untwin(b, a);        // the finished write's other name, or
+                b[strlen(b) - SUFFIX] = 0;
+                fs_untwin(b, a);        // that write's since put in its place
                 fs_remove(a);
             }
         }

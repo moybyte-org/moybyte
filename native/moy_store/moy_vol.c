@@ -35,6 +35,9 @@
 #pragma weak f_unlink
 #pragma weak f_rename
 #pragma weak f_chdir
+#pragma weak f_mount
+#pragma weak f_settle
+#pragma weak f_untwin
 #endif
 #define FF(fn) fn
 #endif
@@ -1479,6 +1482,63 @@ int moy_vol_rename(const moy_vol_t *v, const char *src, const char *dst) {
     op_out(OP_RENAME, op);
     return changed(rc, dst);
 }
+
+int moy_vol_untwin(const moy_vol_t *v, const char *keep, const char *name) {
+    int rc = MOY_ENOENT;
+    #if MOY_VOL_FAT
+    if (v->kind == MOY_VOL_KIND_FAT) {
+        uint32_t op = op_in();
+        rc = fat_err(FF(f_untwin)((FATFS *)v->fs, keep, name));
+        op_out(OP_REMOVE, op);
+        return changed(rc, name);
+    }
+    #endif
+    (void)v, (void)keep, (void)name;
+    return rc;
+}
+
+#if MOY_VOL_FAT
+#define MOVES_DIR "/moybyte"
+#define MOVES MOVES_DIR "/.move"
+#define NOTE FF_MAX_SS
+
+int moy_vol_fat_moves(void *fs) {
+    FIL *f = moy_store_alloc(sizeof *f);
+    if (f == NULL) {
+        return MOY_ENOMEM;
+    }
+    moy_store_lock();
+    UINT n = 0;
+    FRESULT r = FF(f_open)(fs, f, MOVES, FA_READ | FA_WRITE | FA_OPEN_EXISTING);
+    if (r != FR_OK) {
+        FF(f_mkdir)(fs, MOVES_DIR);
+        r = FF(f_open)(fs, f, MOVES, FA_READ | FA_WRITE | FA_OPEN_ALWAYS);
+    }
+    if (r == FR_OK && f->obj.objsize < NOTE) {
+        static const uint8_t none[16];
+        for (int i = 0; i < NOTE / 16 && r == FR_OK; i++) {
+            r = FF(f_write)(f, none, sizeof none, &n);
+        }
+    }
+    // A full card makes the file with no sector to it: the next mount asks again.
+    uint32_t at = r == FR_OK && f->obj.objsize >= NOTE ? f->obj.sclust : 0u;
+    if (r == FR_OK) {
+        r = FF(f_close)(f);
+    }
+    if (r == FR_OK && at >= 2u) {
+        FATFS *v = fs;
+        r = FF(f_settle)(v, v->database + (at - 2u) * v->csize);
+    }
+    if (r != FR_OK && r != FR_NOT_ENOUGH_CORE) {
+        // A card that refuses a write leaves it in FatFS's window, and every
+        // read after would write it first: mounted again, the card reads.
+        FF(f_mount)(fs);
+    }
+    moy_store_unlock();
+    moy_store_free(f, sizeof *f);
+    return fat_err(r);
+}
+#endif
 
 int moy_vol_replace(const moy_vol_t *v, const char *src, const char *dst) {
     uint32_t op = op_in();

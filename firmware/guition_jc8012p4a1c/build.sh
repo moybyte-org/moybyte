@@ -188,6 +188,9 @@ moybyte_patch_fatfs_close
 # A FAT volume's names are UTF-8: every board that carries FAT takes it
 # (tools/patch_fatfs_names.py).
 moybyte_patch_fatfs_names
+# A FAT rename the power cuts is finished at the next mount: every board that
+# carries FAT takes it (tools/patch_fatfs_move.py).
+moybyte_patch_fatfs_move
 # A found extensible built-in enters sys.modules: every board takes it,
 # and tools/patch_import_cache.py carries the measurement.
 moybyte_patch_import_cache

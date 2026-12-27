@@ -65,6 +65,9 @@ moybyte_patch_fatfs_close
 # A FAT volume's names are UTF-8: every board that carries FAT takes it
 # (tools/patch_fatfs_names.py).
 moybyte_patch_fatfs_names
+# A FAT rename the power cuts is finished at the next mount: every board that
+# carries FAT takes it (tools/patch_fatfs_move.py).
+moybyte_patch_fatfs_move
 moybyte_patch_import_cache
 # The firmware's qstr pools are sorted by hash and searched by it: every board
 # takes it, and tools/patch_qstr_hash_order.py carries the measurement.

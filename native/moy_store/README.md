@@ -39,7 +39,13 @@ the lock meter and the heap meter.
 | `host/py/mpconfig.h` | the FAT settings oofatfs reads, for the host builds |
 | `micropython.cmake`, `micropython.mk` | the boards', and the desktop's and browser's, builds |
 
-Two rules the matrix found and the store keeps: an EMPTY unstamped backup is
+Three rules the matrix found and the store keeps. A FAT rename is two writes,
+and a cut between them leaves two names of one file's clusters, where removing
+or writing one frees the other's bytes: every rename notes its two entries in
+the sector of `/moybyte/.move` first, the mount finishes the one it names, and
+a staging name is asked whether it is such a second name before it is written
+or removed (`moy_vol.h`, A FAT RENAME THE POWER CUT;
+`tools/patch_fatfs_move.py`). An EMPTY unstamped backup is
 refused (FAT lands a new file's entry before its bytes), and on littlefs a
 claim across folders declines, so the journal writes its own copy (littlefs
 2.11 cut between the two commits of a cross-folder rename drops the source

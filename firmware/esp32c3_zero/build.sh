@@ -68,6 +68,7 @@ moybyte_patch_stack_margin
 #    no FAT (mpconfigboard.h, the XIAO's reason).
 # DECLINED moybyte_patch_fatfs_close -- no FAT file to close, for that reason.
 # DECLINED moybyte_patch_fatfs_names -- no FAT name, for that reason.
+# DECLINED moybyte_patch_fatfs_move -- no FAT rename, for that reason.
 moybyte_patch_import_cache
 # The firmware's qstr pools are sorted by hash and searched by it: every board
 # takes it, and tools/patch_qstr_hash_order.py carries the measurement.

@@ -320,6 +320,9 @@ host-mpy-cross:
 # A FAT volume's names are UTF-8, as on every board with a card
 # (tools/patch_fatfs_names.py).
 	@$(PYTHON) tools/patch_fatfs_names.py $(UNIX_MP_SRC)
+# A FAT rename the power cuts is finished at the next mount, as on every board
+# with a card (tools/patch_fatfs_move.py).
+	@$(PYTHON) tools/patch_fatfs_move.py $(UNIX_MP_SRC)
 # The console boards' map growth (tools/patch_map_load.py): a lookup's probe
 # length is part of what a frame costs, so the model grows its maps as they do.
 	@$(PYTHON) tools/patch_map_load.py $(UNIX_MP_SRC)
