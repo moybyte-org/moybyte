@@ -154,6 +154,8 @@ function moybyte.key_shared(...) end
 function moybyte.secret_set(...) end
 --- moybyte.secret_has(name: str): the row moybyte.secret_has
 function moybyte.secret_has(...) end
+--- moybyte.lit(): the row moybyte.lit
+function moybyte.lit(...) end
 --- moybyte.clock(local: int): the row moybyte.clock
 function moybyte.clock(...) end
 --- moybyte.lobby(): the row moybyte.lobby

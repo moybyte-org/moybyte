@@ -155,3 +155,4 @@
 148 moy_present_hold | int moy_present_hold(int on)
 149 moy_secret_set | int32_t moy_secret_set(const char *name, const char *address, const void *header, size_t header_len)
 150 moy_secret_has | int32_t moy_secret_has(const char *name)
+151 moy_lit | int32_t moy_lit(void)

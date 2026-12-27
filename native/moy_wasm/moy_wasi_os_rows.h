@@ -52,6 +52,7 @@
     X(key_make, "(*~*~)i") \
     X(key_public, "(*~*~)i") \
     X(key_shared, "(*~*~*~)i") \
+    X(lit, "()i") \
     X(lobby, "()i") \
     X(log, "(i*~)i") \
     X(match_digest, "(ii)i") \
@@ -512,6 +513,10 @@ static int32_t w_os_secret_set(wasm_exec_env_t e, const char *name, uint32_t nam
 static int32_t w_os_secret_has(wasm_exec_env_t e, const char *name, uint32_t name_n) {
     const os_arg_t a[1] = { OS_S(name, name_n) };
     return os_call(e, "moybyte.secret_has", a, 1);
+}
+
+static int32_t w_os_lit(wasm_exec_env_t e) {
+    return os_call(e, "moybyte.lit", NULL, 0);
 }
 
 static int32_t w_os_clock(wasm_exec_env_t e, int32_t local) {

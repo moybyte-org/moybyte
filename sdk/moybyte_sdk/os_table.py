@@ -3,7 +3,7 @@
 reaches on each tier, with the permissions each answers under (any one of
 them), from native/os_calls.json."""
 
-VERSION = 151
+VERSION = 152
 SPEC_NAMES = ('print',)
 
 # a wasm app's "moybyte.app" imports
@@ -50,6 +50,7 @@ WASM_APP = {
     'moybyte_key_make': (),
     'moybyte_key_public': (),
     'moybyte_key_shared': (),
+    'moybyte_lit': (),
     'moybyte_lobby': (),
     'moybyte_log': (),
     'moybyte_match_digest': (),
@@ -165,6 +166,7 @@ WASM_OS = {
     'key_make': (),
     'key_public': (),
     'key_shared': (),
+    'lit': (),
     'lobby': (),
     'log': (),
     'match_digest': (),
@@ -343,6 +345,7 @@ ELF = {
     148: ('moy_present_hold', ()),
     149: ('moy_secret_set', ()),
     150: ('moy_secret_has', ()),
+    151: ('moy_lit', ()),
 }
 
 # the ordinals whose rows are gone
@@ -456,6 +459,7 @@ PY = {
     'moybyte.key_shared': (),
     'moybyte.lease': ('lease',),
     'moybyte.leds': ('leds',),
+    'moybyte.lit': (),
     'moybyte.lobby': (),
     'moybyte.log': (),
     'moybyte.lora': ('lora',),
@@ -537,6 +541,7 @@ LUA = {
     'moybyte.key_public': (),
     'moybyte.key_shared': (),
     'moybyte.leds': ('leds',),
+    'moybyte.lit': (),
     'moybyte.lobby': (),
     'moybyte.log': (),
     'moybyte.lora': ('lora',),

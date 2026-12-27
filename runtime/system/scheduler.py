@@ -198,6 +198,7 @@ _CALLS = {
     "moybyte.key_shared": _moybyte.key_shared,
     "moybyte.secret_set": _moybyte.secret_set,
     "moybyte.secret_has": _moybyte.secret_has,
+    "moybyte.lit": _moybyte.lit,
     "moybyte.clock": _moybyte.clock,
     "moybyte.lobby": _moybyte.lobby,
     "moybyte.match_digest": _moybyte.match_digest,

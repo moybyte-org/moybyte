@@ -105,3 +105,12 @@ def test_the_saver_never_covers_a_running_cart(tmp_path):
     open_cart(ws, "Star Catcher")
     ws.saver_state(True)
     assert ws.saver is None
+
+
+def test_an_app_asks_whether_the_light_is_full(monkeypatch):
+    """`moybyte.lit()`: a picture that moves by itself moves while it is 1, and not on a rung of
+    the ladder (dimmed, the saver, off)."""
+    from runtime import moybyte
+    for state in (0, 1, 2, 3):
+        monkeypatch.setattr(L, "idle_state", lambda: state)
+        assert moybyte.lit() == (state == 0)

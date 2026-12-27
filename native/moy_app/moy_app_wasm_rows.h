@@ -6,7 +6,7 @@
 // says (run(), moy_app_wasm.c); a direct row is the UI engine's own
 // (native/moy_uitree), weak here, so an image without it answers NULL for it.
 
-#define MOY_APP_WASM_N 111
+#define MOY_APP_WASM_N 112
 
 int32_t moy_uitree_wasm_state(void *, const uint8_t *, uint32_t, int32_t, const uint8_t *,
                               uint32_t) UI_WEAK;
@@ -417,6 +417,9 @@ static int32_t w_moybyte_secret_has(void *e, const uint8_t *name, uint32_t name_
     span_t f[1] = { { name, name_n } };
     return run(e, HOP, MOY_T_MOYBYTE_SECRET_HAS, f, 1, NULL, 0);
 }
+static int32_t w_moybyte_lit(void *e) {
+    return run(e, HOP, MOY_T_MOYBYTE_LIT, NULL, 0, NULL, 0);
+}
 static int32_t w_moybyte_clock(void *e, int32_t local) {
     uint8_t q_local[4];
     span_t f[1] = { NUM(q_local, local) };
@@ -481,6 +484,7 @@ static const moy_app_native_t NATIVES[MOY_APP_WASM_N] = {
     { "moybyte_key_make", FN(w_moybyte_key_make), "(*~*~)i", NULL },
     { "moybyte_key_public", FN(w_moybyte_key_public), "(*~*~)i", NULL },
     { "moybyte_key_shared", FN(w_moybyte_key_shared), "(*~*~*~)i", NULL },
+    { "moybyte_lit", FN(w_moybyte_lit), "()i", NULL },
     { "moybyte_lobby", FN(w_moybyte_lobby), "()i", NULL },
     { "moybyte_log", FN(w_moybyte_log), "(i*~)i", NULL },
     { "moybyte_match_digest", FN(w_moybyte_match_digest), "(ii)i", NULL },
@@ -564,10 +568,10 @@ static const int16_t NATIVE_ROWS[MOY_APP_WASM_N] = {
     MOY_T_MOYBYTE_ED25519_SIGN, MOY_T_MOYBYTE_ED25519_VERIFY, MOY_T_MOYBYTE_EVERY,
     MOY_T_MOYBYTE_HMAC_SHA256, MOY_T_MOYBYTE_ITEM_READ, MOY_T_MOYBYTE_ITEM_WRITE,
     MOY_T_MOYBYTE_KEY_MAKE, MOY_T_MOYBYTE_KEY_PUBLIC, MOY_T_MOYBYTE_KEY_SHARED,
-    MOY_T_MOYBYTE_LOBBY, MOY_T_MOYBYTE_LOG, MOY_T_MOYBYTE_MATCH_DIGEST, MOY_T_MOYBYTE_MENUITEM,
-    MOY_T_MOYBYTE_NAME, MOY_T_MOYBYTE_NOTIFY, MOY_T_MOYBYTE_ON, MOY_T_MOYBYTE_OPEN_WITH,
-    MOY_T_MOYBYTE_PICK, MOY_T_MOYBYTE_PROGRESS, MOY_T_MOYBYTE_RANDOM, MOY_T_MOYBYTE_RECV,
-    MOY_T_MOYBYTE_SECRET_HAS, MOY_T_MOYBYTE_SECRET_SET, MOY_T_MOYBYTE_SEND,
+    MOY_T_MOYBYTE_LIT, MOY_T_MOYBYTE_LOBBY, MOY_T_MOYBYTE_LOG, MOY_T_MOYBYTE_MATCH_DIGEST,
+    MOY_T_MOYBYTE_MENUITEM, MOY_T_MOYBYTE_NAME, MOY_T_MOYBYTE_NOTIFY, MOY_T_MOYBYTE_ON,
+    MOY_T_MOYBYTE_OPEN_WITH, MOY_T_MOYBYTE_PICK, MOY_T_MOYBYTE_PROGRESS, MOY_T_MOYBYTE_RANDOM,
+    MOY_T_MOYBYTE_RECV, MOY_T_MOYBYTE_SECRET_HAS, MOY_T_MOYBYTE_SECRET_SET, MOY_T_MOYBYTE_SEND,
     MOY_T_MOYBYTE_SERVICE_RUNNING, MOY_T_MOYBYTE_SERVICE_START, MOY_T_MOYBYTE_SERVICE_STOP,
     MOY_T_MOYBYTE_SHA256, MOY_T_MOYBYTE_SHARE, MOY_T_MOYBYTE_STATUS_PANEL,
     MOY_T_MOYBYTE_STATUS_REMOVE, MOY_T_MOYBYTE_STATUS_SHOW, MOY_T_MOYBYTE_STATUS_STATE,

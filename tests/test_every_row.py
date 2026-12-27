@@ -1000,6 +1000,9 @@ STORIES = {
         (("moybyte.secret_set", "ha", "", ""), 1),
         (("moybyte.secret_has", "ha"), 0),
     )),
+    "the screen's light": (("python", "lua", "wasm", "wasi", "elf"), (), (
+        (("moybyte.lit",), 1),
+    )),
     "its own service": (("python", "lua", "wasm"), (SERVICE,), (
         (("moybyte.service_running",), 0),
         (("moybyte.service_start",), 0),

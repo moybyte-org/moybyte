@@ -284,7 +284,7 @@ API_LEVEL = 29
 # is red. docs/api_reference.md says the level each name came at.
 API_FROZEN = True
 # Level 29 is unreleased, so a merge that moves a table pins it again in place.
-# API fingerprint: level 29 sha256 18adf41d1f1f6a8611c49c3674544acee297cead6208c110a398b6a96639cbf3
+# API fingerprint: level 29 sha256 9c63f6d789004d9095a3b6db18e605bef072c6ba0d2a7754d18e711447179fc2
 API_LOWEST = 1
 
 # Names the console had and what to use instead: what a cart that still says

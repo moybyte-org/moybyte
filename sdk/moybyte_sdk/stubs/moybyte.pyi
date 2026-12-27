@@ -148,6 +148,9 @@ def secret_set(*args: Any, **kwargs: Any) -> Any:
 def secret_has(*args: Any, **kwargs: Any) -> Any:
     """moybyte.secret_has(name: str): the row moybyte.secret_has"""
 
+def lit(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.lit(): the row moybyte.lit"""
+
 def clock(*args: Any, **kwargs: Any) -> Any:
     """moybyte.clock(local: int): the row moybyte.clock"""
 

@@ -226,5 +226,6 @@ int moy_os_moy_rows_convert(int how, void *dst, size_t room, const void *src, si
 int moy_os_moy_present_hold(int on);
 int32_t moy_os_moy_secret_set(const char *name, const char *address, const void *header, size_t header_len);
 int32_t moy_os_moy_secret_has(const char *name);
+int32_t moy_os_moy_lit(void);
 
 #endif // MOY_OS_ROWS_H

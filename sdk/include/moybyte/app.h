@@ -17,7 +17,7 @@
 extern "C" {
 #endif
 
-#define MOYBYTE_APP_VERSION 151
+#define MOYBYTE_APP_VERSION 152
 
 #define MOYBYTE_APP_IMPORT(name) __attribute__((import_module("moybyte.app"), import_name(#name)))
 
@@ -231,6 +231,8 @@ int32_t moybyte_secret_set(const char *name, uint32_t name_n, const char *addres
 // moybyte.secret_has
 int32_t moybyte_secret_has(const char *name,
                            uint32_t name_n) MOYBYTE_APP_IMPORT(moybyte_secret_has);
+// moybyte.lit
+int32_t moybyte_lit(void) MOYBYTE_APP_IMPORT(moybyte_lit);
 // moybyte.clock
 int32_t moybyte_clock(int32_t local) MOYBYTE_APP_IMPORT(moybyte_clock);
 // moybyte.lobby

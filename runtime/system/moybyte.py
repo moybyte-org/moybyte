@@ -1108,6 +1108,16 @@ def ed25519_verify(pub, msg, sig):
     return _app().ed25519_verify(pub, msg, sig)
 
 
+def lit():
+    """1 where the screen shows its full light, 0 where the idle ladder dimmed it, covered it or
+    put it out (runtime/shell/idle_ladder.py)."""
+    try:
+        import moy_loop
+    except ImportError:         # a console with no ladder
+        return 1
+    return 1 if moy_loop.idle_state() == 0 else 0
+
+
 def clock_synced():
     import wallclock
     return wallclock.synced()

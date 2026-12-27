@@ -19,7 +19,7 @@ extern "C" {
 
 // The OS table this header was made from: a module built against it runs
 // on a console whose table has every row the module calls.
-#define MOY_OS_VERSION 151
+#define MOY_OS_VERSION 152
 
 // THE EVENT DESCRIPTOR (docs/os_2026-11/processes.md section 1, the service
 // model): the process's event queue, readable while a message is queued.
@@ -818,6 +818,17 @@ static inline int32_t moy_secret_has(const char *name) {
     return (int32_t)r;
 }
 
+int32_t __moy_os_lit(void)
+    __attribute__((import_module("moybyte.os"), import_name("lit")));
+static inline int32_t moy_lit(void) {
+    int32_t r = __moy_os_lit();
+    if (r < 0) {
+        errno = (int)-r;
+        return -1;
+    }
+    return (int32_t)r;
+}
+
 int32_t __moy_os_clock(int32_t local)
     __attribute__((import_module("moybyte.os"), import_name("clock")));
 static inline int32_t moy_clock(int32_t local) {
@@ -966,6 +977,7 @@ int32_t moy_key_public(const char *name, void *key, size_t key_cap);   // moybyt
 int32_t moy_key_shared(const char *name, const char *peer, void *shared, size_t shared_cap);   // moybyte.key_shared
 int32_t moy_secret_set(const char *name, const char *address, const void *header, size_t header_len);   // moybyte.secret_set
 int32_t moy_secret_has(const char *name);   // moybyte.secret_has
+int32_t moy_lit(void);   // moybyte.lit
 
 #endif // __wasm__
 

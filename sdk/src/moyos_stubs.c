@@ -1489,3 +1489,13 @@ int32_t moy_secret_has(const char *name)
     return ((moy_os_fn_moy_secret_has *)__moy_os->fn[150])(name);
 }
 #endif
+
+#if MOY_OS_ROW(151)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_lit(void);
+MOY_OS_USED(151);
+int32_t moy_lit(void)
+{
+    return ((moy_os_fn_moy_lit *)__moy_os->fn[151])();
+}
+#endif

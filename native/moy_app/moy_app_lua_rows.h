@@ -101,6 +101,7 @@ enum {
     X("key_shared") \
     X("secret_set") \
     X("secret_has") \
+    X("lit") \
     X("clock") \
     X("lobby") \
     X("match_digest") \

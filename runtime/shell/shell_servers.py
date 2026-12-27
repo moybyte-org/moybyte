@@ -866,6 +866,9 @@ class ConsoleCalls:
         t = _moybyte.clock(bool(local))
         return _DOOR_ABSENT if t is None else t
 
+    def lit(self, g):
+        return _moybyte.lit()
+
     def key_make(self, g, name, cap):
         return self._key(g, cap, _moybyte.key_make, name)
 
@@ -1028,6 +1031,7 @@ DOOR_ARGS = {
     "moybyte.key_shared": "ssi",
     "moybyte.secret_set": "ssb",
     "moybyte.secret_has": "s",
+    "moybyte.lit": "",
     "moybyte.clock": "i",
     "moybyte.lobby": "",
     "moybyte.menuitem": "io",
