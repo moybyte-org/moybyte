@@ -126,6 +126,10 @@ int32_t moy_snd(const int16_t *pcm, int32_t n) {
     return n;
 }
 
+void moy_cart_blit_hold(int on) {
+    (void)on;
+}
+
 int moy_cart_blit565_sized(const uint16_t *frame, int w, int h, int x, int y, int rw, int rh) {
     (void)x, (void)y, (void)rw, (void)rh;
     g_picture = frame;

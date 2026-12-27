@@ -1042,7 +1042,19 @@ void update(float dt) {
     }
 }
 
+// Whether what draw() blits next stands until the next one is shown: a picture
+// of the ring does, drawn into again two pictures on, and the one scale() has
+// is drawn into at once.
+static void hold(int on) {
+#ifndef __wasm__
+    moy_cart_blit_hold(on);
+#else
+    (void)on;
+#endif
+}
+
 void draw(void) {
+    hold(0);
     if (moy_rg_room_draw()) {
         return;
     }
@@ -1066,6 +1078,7 @@ void draw(void) {
     on_glass = g_newest;
 #endif
     if (CENTRED && g_ow == W) {
+        hold(1);
         if (g_num[g_own_at]) {
             moy_blit((const uint8_t *)g_pic[g_own_at], g_lut[g_own_at][0]);
         } else {
