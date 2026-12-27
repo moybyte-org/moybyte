@@ -192,13 +192,15 @@ GEN_PARTS = ["rest", "68k", "z80", "vdp", "fm", "psg", "mix", "wait"]        # p
 # (--plain NAME takes it out, which is the reference check_gen.py plays):
 # the 68000's direct way to memory (port/gen_bus.h), MAME's Z80
 # (port/gen_z80.cpp, the one part that is not to the core's own result, but to
-# the chip's: gen_z80_check.py), a line
+# the chip's: gen_z80_check.py), the turns of its loops that only wait gone
+# over at once, a line
 # drawn a tile row at a time (port/gen_lines.c), the FM chip's sound from a
 # chip of its own, a run of samples at a time (port/gen_fm.c), the PSG's a
 # level at a time (port/gen_psg.c), and the thread that makes the FM's and
 # draws the lines (port/gen_beside.c).
 GEN_FAST = {"68k": ([], ["-DGEN_PLAIN_68K"]),
             "z80": ([], ["-DGEN_PLAIN_Z80"]),
+            "waits": ([], ["-DGEN_PLAIN_WAITS"]),
             "vdp": (["-DCLOWNMDEMU_VRAM_HOOK"], ["-DGEN_PLAIN_VDP"]),
             "fm": ([], ["-DGEN_PLAIN_FM"]),
             "psg": ([], ["-DGEN_PLAIN_PSG"]),

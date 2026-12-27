@@ -8,6 +8,9 @@ interrupts on and off and the interrupt line up and down: registers, flags,
 program counter, memory and T-states must agree but where KNOWN says they do
 not. A difference that is not in it fails, and so does one of its that is gone.
 
+Then random loops run turn by turn and with the turns of those that only wait
+gone over (port/gen_z80.cpp): the same registers, memory and time after.
+
 In each of them MAME's is the one the Z80's papers support. "The manual" is
 Zilog's Z80 CPU User Manual (UM0080), whose tables have every time below;
 "ZEXALL" is the exerciser z80_check.py plays through this same MAME core,
@@ -89,7 +92,12 @@ def main():
         sys.exit("experiments/retro_go/.clownmdemu or .mame is missing: run fetch.sh")
     expect = {(p, o): name for name, row in KNOWN.items() for p in row[1] for o in row[2]}
     with tempfile.TemporaryDirectory(prefix="gen_z80_") as tmp:
-        rows = subprocess.check_output([compile_check(tmp)], text=True).splitlines()
+        exe = compile_check(tmp)
+        rows = subprocess.check_output([exe], text=True).splitlines()
+        waits = subprocess.run([exe, "waits"], stdout=subprocess.PIPE, text=True)
+        print(waits.stdout.strip())
+        if waits.returncode != 0:
+            sys.exit("a loop that only waits ends otherwise with its turns gone over")
     bad, seen, quiet, same = [], collections.Counter(), 0, 0
     for row in rows:
         prefix, op, *n = row.split()
