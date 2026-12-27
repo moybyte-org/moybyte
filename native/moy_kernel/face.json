@@ -158,6 +158,7 @@
       {"py": "reset()", "c": "moy_lease_reset", "example": []},
       {"py": "Wifi", "hand": true},
       {"py": "wifi_reset()", "c": "moy_lease_wifi_reset", "example": []},
+      {"py": "wifi_rests(on)", "c": "moy_lease_wifi_rests", "example": [0]},
       {"py": "WIFI_TAGS", "hand": true}
     ]
   },

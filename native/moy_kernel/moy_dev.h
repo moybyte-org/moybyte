@@ -102,10 +102,18 @@
 //            tag "http", from its first handle to its last, moy_lease.h's
 //            THE RADIO): cfg url (required) cap (a body kept up to cap
 //            bytes, 16384) or window (a body of any length through a window
-//            of that many bytes, from byte start=<n> on); set at=<n>: the
+//            of that many bytes, from byte start=<n> on), or method=<GET, POST,
+//            PUT, PATCH or DELETE> with head=<n>, body=<n> and secret=<name>
+//            (moy_net's moy_vault.h; DENIED where the app keeps none of that
+//            name for the url's address), a request sent once
+//            that many bytes of headers (lines `Name: value`) and then of
+//            body are written, its reply kept whole; write: the next of
+//            them (BAD for a header the client refuses, and for more than it said);
+//            set at=<n>: the
 //            byte of a kept body the next read starts at; read: the body's
 //            next bytes, 0 while it runs and at its end; get status (0 while it runs, the HTTP
-//            status, IO where it got no response), errno (why), length (a
+//            status, IO where it got no response, FULL where a request's
+//            reply is past its cap), errno (why), length (a
 //            kept body's), available, ended (a window's); BAD for a URL that does not
 //            parse and for https where nothing verifies it, FULL with every
 //            request of the client's taken. Many handles a process

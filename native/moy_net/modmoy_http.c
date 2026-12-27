@@ -6,17 +6,22 @@
 //
 //   open(owner, url, cap) -> h | -errno   tls() -> 1 where https verifies, else 0
 //   stream(owner, url, window) -> h | -errno   take(h, buf) -> n | -errno
-//   stream_from(owner, url, window, start) -> h | -errno
+//   stream_from(owner, url, window, start, secret) -> h | -errno
+//   request(owner, url, method, head_n, body_n, cap, secret) -> h | -errno
+//   put(h, data) -> 0 | -errno
 //   state(h) -> (state, status, n, err) | -errno
 //   read(h, off, buf) -> n | -errno     close(h)   sweep(owner) -> n
 //   count(owner) -> n   source() -> src   run()   present()   reset()
-//   QUEUED RUNNING DONE FAILED STREAM, CAP_MAX, ETLS, ECERT
+//   vault_set(app, name, address, line) -> 0 | -errno   vault_has(app, name)
+//   vault_forget(app) -> n   vault_reset()   (moy_vault.h: none reads a line)
+//   QUEUED RUNNING DONE FAILED STREAM FILLING, CAP_MAX, ETLS, ECERT
 
 #include "moy_cold.h"
 #include "py/runtime.h"
 
 #include "moy_fetch.h"
 #include "moy_ota.h"
+#include "moy_vault.h"
 
 #include "modmoy_http_face.h"
 

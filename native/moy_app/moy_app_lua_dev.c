@@ -179,6 +179,11 @@ static const char *words(lua_State *L, const call_t *c, size_t *n, int *data, in
             case 'D': case 'T':
                 *data = arg;
                 break;
+            case 't': case 'n':         // written after the open (l_http_open)
+                luaL_optlstring(L, arg, "", &len);
+                snprintf(t, sizeof t, "%u", (unsigned)len);
+                luaL_addstring(&b, t);
+                break;
             case 'c':
                 d = opt ? luaL_optinteger(L, arg, d) : luaL_checkinteger(L, arg);
                 luaL_argcheck(L, d > 0 && d <= (64 << 20), arg, "a capacity");
@@ -1006,7 +1011,15 @@ static int l_http_wake(lua_State *L) {
     return 0;
 }
 
-// get(url[, cap[, on_done]]), stream(url[, window[, start]]): a request.
+// Argument `i` of a request, its headers or its body, written to it.
+static int32_t send_arg(lua_State *L, int32_t h, int i) {
+    size_t n;
+    const char *s = luaL_optlstring(L, i, "", &n);
+    return n > 0 ? put(L, WRITE, h, s, n) : 0;
+}
+
+// get(url[, cap[, on_done]]), stream(url[, window[, start]]),
+// request(url[, method[, headers[, body[, cap[, secret[, on_done]]]]]]): a request.
 static int l_http_open(lua_State *L) {
     const call_t *c = lua_touserdata(L, ROW);
     size_t n;
@@ -1016,7 +1029,8 @@ static int l_http_open(lua_State *L) {
     if (w == NULL) {
         return moy_app_lua_refuse(L, MOY_DEV_EBAD);
     }
-    int done = c->then[0] == 'g' && lua_type(L, 3) == LUA_TFUNCTION;
+    int on_done = c->then[0] == 'g' ? 3 : c->then[0] == 'r' ? 7 : 0;
+    int done = on_done && lua_type(L, on_done) == LUA_TFUNCTION;
     if (done && lua_getfield(L, ST, "on") == LUA_TNIL) {    // listening before one can end
         lua_pushnil(L);
         lua_pushvalue(L, ST);
@@ -1028,16 +1042,22 @@ static int l_http_open(lua_State *L) {
     req_t *q = lua_newuserdatauv(L, sizeof *q, 0);
     *q = (req_t){ 0, 0, c->then[0] == 's' };
     luaL_setmetatable(L, REQ);
-    int32_t h = open_as(L, face(L), w, n);
-    if (h < 0) {
-        http_rest(L);
-        return moy_app_lua_refuse(L, h);
+    int32_t r = open_as(L, face(L), w, n);
+    if (r > 0) {
+        q->h = r;
+        if (c->then[0] == 'r' && ((r = send_arg(L, q->h, 3)) < 0 || (r = send_arg(L, q->h, 4)) < 0)) {
+            put(L, CLOSE, q->h, NULL, 0);
+            q->h = 0;
+        }
     }
-    q->h = h;
+    if (r < 0) {
+        http_rest(L);
+        return moy_app_lua_refuse(L, r);
+    }
     if (done) {
         kept(L, "waits");
         lua_pushvalue(L, -2);
-        lua_pushvalue(L, 3);
+        lua_pushvalue(L, on_done);
         lua_rawset(L, -3);
         lua_pop(L, 1);
     }

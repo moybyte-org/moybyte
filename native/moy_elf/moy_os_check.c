@@ -702,6 +702,20 @@ static int u_check_147(const moy_u_space_t *u, int how, void *dst, size_t room, 
         && U_BUF(src, u_n((size_t)n, 1), MOY_U_R);
 }
 
+// 149 moy_secret_set
+_Static_assert(U_REGS(const char *) + U_REGS(const char *) + U_REGS(const void *) + U_REGS(size_t) <= 7, "moy_secret_set's registers");
+static int u_check_149(const moy_u_space_t *u, const char *name, const char *address, const void *header, size_t header_len) {
+    return U_STR(name)
+        && U_STR(address)
+        && U_BUF(header, u_n((size_t)header_len, 1), MOY_U_R);
+}
+
+// 150 moy_secret_has
+_Static_assert(U_REGS(const char *) <= 7, "moy_secret_has's registers");
+static int u_check_150(const moy_u_space_t *u, const char *name) {
+    return U_STR(name);
+}
+
 int moy_os_check(const moy_u_space_t *u, uint32_t row, const uint32_t *a) {
     u_check_fn *fn;
     switch (row) {
@@ -805,6 +819,8 @@ int moy_os_check(const moy_u_space_t *u, uint32_t row, const uint32_t *a) {
     case 145: fn = (u_check_fn *)(void *)u_check_145; break;
     case 146: fn = (u_check_fn *)(void *)u_check_146; break;
     case 147: fn = (u_check_fn *)(void *)u_check_147; break;
+    case 149: fn = (u_check_fn *)(void *)u_check_149; break;
+    case 150: fn = (u_check_fn *)(void *)u_check_150; break;
     default: return 1;
     }
     return fn(u, a[0], a[1], a[2], a[3], a[4], a[5], a[6]);

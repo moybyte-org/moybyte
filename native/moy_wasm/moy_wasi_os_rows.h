@@ -69,6 +69,8 @@
     X(progress, "(*~i)i") \
     X(random, "(i*~)i") \
     X(screen, "(**)i") \
+    X(secret_has, "(*~)i") \
+    X(secret_set, "(*~*~*~)i") \
     X(send, "(*~*~*~)i") \
     X(service_running, "()i") \
     X(service_start, "()i") \
@@ -498,6 +500,18 @@ static int32_t w_os_key_shared(wasm_exec_env_t e, const char *name, uint32_t nam
                                uint32_t shared_cap) {
     const os_arg_t a[3] = { OS_O(name, name_n), OS_O(peer, peer_n), OS_CAP(shared_cap) };
     return os_role(e, MOY_T_MOYBYTE_KEY_SHARED, OS_HOP, a, 3, shared, shared_cap);
+}
+
+static int32_t w_os_secret_set(wasm_exec_env_t e, const char *name, uint32_t name_n,
+                               const char *address, uint32_t address_n, const uint8_t *header,
+                               uint32_t header_n) {
+    const os_arg_t a[3] = { OS_O(name, name_n), OS_O(address, address_n), OS_O((const char *)header, header_n) };
+    return os_role(e, MOY_T_MOYBYTE_SECRET_SET, OS_HOP, a, 3, NULL, 0);
+}
+
+static int32_t w_os_secret_has(wasm_exec_env_t e, const char *name, uint32_t name_n) {
+    const os_arg_t a[1] = { OS_S(name, name_n) };
+    return os_call(e, "moybyte.secret_has", a, 1);
 }
 
 static int32_t w_os_clock(wasm_exec_env_t e, int32_t local) {

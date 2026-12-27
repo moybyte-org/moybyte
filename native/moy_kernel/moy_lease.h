@@ -77,6 +77,15 @@
 // a VM stop with the table; a VM's fresh start (not a return start) lets
 // them go with moy_lease_wifi_reset.
 //
+// THE REST. A program that asks the web every half minute lets its "http" hold
+// go after each answer, and the station that powered down with it takes the
+// caller's frame a sixth of a second to start and joins the network anew. While
+// a board's fetch worker lives (moy_lease_wifi_rests), a process's "http"
+// released stays in the book, resting: its next hold takes it back, and the
+// worker's end, its process's end or a release for every owner lets it go.
+// board.toml [net] radio_rest_ms (MOY_NET_RADIO_REST_MS, moy_fetch.h) says how
+// long, on a board that runs from the wall; one that says nothing rests none.
+//
 // EDGES. moy_lease_edge opens a held pin's edges as a ring source of the
 // kernel's input table: on a board moy_edge.h's ISR source (BAD on one that
 // stages no moy_input, the Zero), on the host a stand-in whose edges
@@ -159,6 +168,7 @@ typedef struct {
     uint32_t edge[MOY_LEASE_EDGES];     // ring source handles, 0: none
     uint8_t edge_pin[MOY_LEASE_EDGES];
     uint32_t tags;                      // a WIFI row: its holders' tag bits
+    uint32_t rest;                      // ...of them those released and resting (THE REST)
     uint8_t cls;
     uint8_t unit;
     uint8_t flags;
@@ -222,6 +232,8 @@ int moy_lease_wifi_release(uint32_t owner, const char *tag, size_t n, uint32_t *
 uint32_t moy_lease_wifi_mask(void);
 int moy_lease_wifi_holder(uint32_t i, uint32_t *owner, uint32_t *tags);
 void moy_lease_wifi_reset(void);
+// THE REST from here on (true), or no more: what rests is let go.
+void moy_lease_wifi_rests(bool on);
 
 // Pin `pin` of lease `h` as an edge source of `depth` records; a `loop` pin is
 // an output too (moy_edge.h). *src is the ring source's handle.

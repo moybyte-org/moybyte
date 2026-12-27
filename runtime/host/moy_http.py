@@ -13,5 +13,5 @@ from moy_http_face import *  # noqa: F401,F403
 _NET = os.path.join(native_build.ROOT, "native", "moy_net")
 _INPUT = os.path.join(native_build.ROOT, "native", "moy_input")
 
-PART = native_build.Part("http", ("moy_fetch.h", "moy_fetch.c", "moy_fetch_dev.c"), (_NET, _INPUT))
+PART = native_build.Part("http", ("moy_fetch.h", "moy_fetch.c", "moy_fetch_dev.c", "moy_vault.h", "moy_vault.c"), (_NET, _INPUT))
 

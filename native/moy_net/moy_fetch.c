@@ -6,12 +6,14 @@
 #include "moy_platform.h"
 
 #include "moy_fetch.h"
+#include "moy_lease.h"
 
 #include <stdio.h>
 #include <string.h>
 
 #include "moy_net.h"
 #include "moy_ota.h"
+#include "moy_vault.h"
 
 #if defined(__has_include)
 #if __has_include("moy_input.h")
@@ -49,6 +51,11 @@ typedef struct {
     int hc;                         // a stream's connection while its body comes, else 0
     uint32_t wn, rn;                // a stream's bytes in, bytes taken
     uint32_t from;                  // a stream's first byte asked for
+    char method[8];                 // a request's (moy_fetch_request), "" for a GET or a stream
+    char *send;                     // its headers, their lines ended as sent, then its body
+    uint32_t head_n, body_n, put_n; // as asked for; how much of both is in
+    uint32_t lines_n;               // the headers' bytes as sent
+    char *secret;                   // its secret's line (moy_vault.h), MOY_VAULT_LINE_MAX + 3
 } slot_t;
 
 static slot_t *s_slot;                  // MOY_FETCH_SLOTS, kernel memory at the first open
@@ -76,6 +83,16 @@ static void slot_free(slot_t *s) {
     s->wn = s->rn = 0;
     moy_net_free(s->url);
     moy_net_free(s->body);
+    if (s->send != NULL) {              // the headers may hold a credential
+        memset(s->send, 0, 2u * s->head_n + 2u);
+        moy_net_free(s->send);
+    }
+    if (s->secret != NULL) {
+        memset(s->secret, 0, MOY_VAULT_LINE_MAX + 3u);
+        moy_net_free(s->secret);
+    }
+    s->send = s->secret = NULL;
+    s->method[0] = '\0';
     s->url = NULL;
     s->body = NULL;
     s->n = 0;
@@ -87,6 +104,7 @@ static void slot_free(slot_t *s) {
 // The holder told its records wait (moy_evq.h): weak, for an image without it.
 #include "moy_evq.h"
 #pragma weak moy_evq_tell
+#pragma weak moy_evq_app
 
 static void post(uint32_t h, uint8_t state, int status) {
     if (moy_evq_tell != NULL) {
@@ -158,8 +176,8 @@ static void stream_head(int i) {
     slot_t *s = &s_slot[i];
     int status = 0;
     uint32_t clen = 0;                  // the window takes the body whatever it says
-    int hc = moy_httpc_open_from(s->url, MOY_FETCH_AGENT, MOY_HTTPC_WORKER, s->from, &status,
-                                 &clen);
+    int hc = moy_httpc_open_with(s->url, MOY_FETCH_AGENT, MOY_HTTPC_WORKER, s->from, s->secret,
+                                 &status, &clen);
     if (s->closing) {
         s->hc = hc > 0 ? hc : 0;
         slot_free(s);                   // closed while its head came
@@ -225,8 +243,16 @@ static void serve(int i) {
     int status = 0;
     char *body = NULL;
     size_t n = 0;
-    int rc = moy_httpc_get_ex(s->url, MOY_FETCH_AGENT, MOY_HTTPC_WORKER, s->cap, &status,
-                              &body, &n);
+    int rc;
+    if (s->method[0] != '\0') {
+        moy_httpc_req_t q = { s->method, s->send, s->lines_n, s->secret, s->send + 2u * s->head_n + 2u,
+                              s->body_n };
+        rc = moy_httpc_request(s->url, MOY_FETCH_AGENT, MOY_HTTPC_WORKER, &q, s->cap, &status,
+                               &body, &n);
+    } else {
+        rc = moy_httpc_get_ex(s->url, MOY_FETCH_AGENT, MOY_HTTPC_WORKER, s->cap, &status, &body,
+                              &n);
+    }
     uint32_t h = handle_of(i);
     LOCK();
     if (s->closing) {
@@ -294,8 +320,11 @@ static int worker_ends(void) {
 static void worker(void *arg) {
     (void)arg;
     for (;;) {
-        if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(MOY_FETCH_IDLE_MS)) == 0 && worker_ends()) {
+        if (ulTaskNotifyTake(pdTRUE, moy_ticks(MOY_FETCH_IDLE_MS)) == 0 && worker_ends()) {
             moy_httpc_pool_flush();     // moy_ota.h's THE POOL ends with the worker
+            if (MOY_NET_RADIO_REST_MS > 0u) {
+                moy_lease_wifi_rests(false);
+            }
             moy_task_delete(MOY_TASK_FETCH, NULL);
         }
         while (run_once()) {
@@ -321,6 +350,9 @@ static int start(void) {
         LOCK();
         s_task = t;
         UNLOCK();
+        if (MOY_NET_RADIO_REST_MS > 0u) {
+            moy_lease_wifi_rests(true);
+        }
     }
     xTaskNotifyGive(t);
     #endif
@@ -339,14 +371,22 @@ int moy_fetch_tls(void) {
     return moy_conn_verifies();
 }
 
+// What a request sends: NULL for a GET; a stream's holds a secret alone.
+typedef struct {
+    const char *method;
+    uint32_t head_n, body_n;
+    char *secret;                   // the slot's once it is taken
+} ask_t;
+
 static int open_slot(uint32_t owner, const char *url, uint32_t cap, int stream, uint32_t from,
-                     uint32_t *h);
+                     ask_t *q, uint32_t *h);
+static int with_secret(uint32_t owner, const char *url, uint32_t cap, int stream, uint32_t from,
+                       ask_t *q, const char *secret, uint32_t *h);
 
 // The client's lock, the lease table's (moy_lease.h, weak: an image without
 // the kernel's table has one client task): the face on the VM's task and a
 // compiled program's handle on its own (moy_fetch_dev.c) take and give slots
 // under it. The worker changes a slot's state under LOCK alone.
-#include "moy_lease.h"
 #pragma weak moy_lease_lock
 #pragma weak moy_lease_unlock
 
@@ -364,25 +404,176 @@ static void client_unlock(void) {
 
 int moy_fetch_open(uint32_t owner, const char *url, uint32_t cap, uint32_t *h) {
     client_lock();
-    int r = open_slot(owner, url, cap, 0, 0, h);
+    int r = open_slot(owner, url, cap, 0, 0, NULL, h);
     client_unlock();
     return r;
 }
 
 int moy_fetch_stream(uint32_t owner, const char *url, uint32_t window, uint32_t *h) {
-    return moy_fetch_stream_from(owner, url, window, 0, h);
+    return moy_fetch_stream_from(owner, url, window, 0, "", h);
 }
 
 int moy_fetch_stream_from(uint32_t owner, const char *url, uint32_t window, uint32_t start,
-                          uint32_t *h) {
+                          const char *secret, uint32_t *h) {
+    ask_t q = { "", 0, 0, NULL };
+    return with_secret(owner, url, window, 1, start, &q, secret, h);
+}
+
+// -- a request (moy_fetch_request) ------------------------------------------------
+
+static const char *const METHODS[] = { "GET", "POST", "PUT", "PATCH", "DELETE" };
+static const char *const OURS[] = { "host", "connection", "content-length", "transfer-encoding",
+                                    "user-agent" };
+
+static int is_ours(const char *p, size_t n) {
+    for (size_t i = 0; i < sizeof(OURS) / sizeof(OURS[0]); i++) {
+        size_t k = 0;
+        while (k < n && OURS[i][k] == (p[k] >= 'A' && p[k] <= 'Z' ? p[k] + 32 : p[k])) {
+            k++;
+        }
+        if (k == n && OURS[i][k] == '\0') {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// A header's name is a token (RFC 9110 5.6.2).
+static int is_token(char c) {
+    return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+           || (c != '\0' && strchr("!#$%&'*+-.^_`|~", c) != NULL);
+}
+
+// The headers as the program wrote them, `n` bytes at `p`, checked and copied
+// to `out` (room for 2 * n + 2) with each line ended by CRLF: how many bytes,
+// or -1 for one that is refused. A NULL `out` only checks.
+static int32_t lines(const char *p, uint32_t n, char *out) {
+    uint32_t at = 0, k = 0;
+    while (at < n) {
+        const char *line = p + at;
+        const char *e = memchr(line, '\n', n - at);
+        size_t len = e != NULL ? (size_t)(e - line) : n - at;
+        size_t name = 0;
+        while (name < len && is_token(line[name])) {
+            name++;
+        }
+        if (name == 0 || name == len || line[name] != ':' || is_ours(line, name)) {
+            return -1;
+        }
+        for (size_t i = name + 1u; i < len; i++) {
+            unsigned char c = (unsigned char)line[i];
+            if ((c < ' ' && c != '\t') || c == 127) {
+                return -1;
+            }
+        }
+        if (out != NULL) {
+            memcpy(out + k, line, len);
+            memcpy(out + k + len, "\r\n", 2);
+        }
+        k += (uint32_t)len + 2u;
+        at += (uint32_t)len + 1u;
+    }
+    return (int32_t)k;
+}
+
+int moy_fetch_head_ok(const char *p, uint32_t n) {
+    return lines(p, n, NULL) >= 0;
+}
+
+// The line of `owner`'s app's secret `name` for `url`, made: 0, or -errno.
+static int secret_of(uint32_t owner, const char *name, const char *url, char **line) {
+#ifdef MOY_NO_VAULT
+    (void)owner, (void)name, (void)url, (void)line;
+    return -MOY_FETCH_EACCES;
+#else
+    const char *app = moy_evq_app != NULL ? moy_evq_app(owner) : NULL;
+    if (app == NULL) {
+        return -MOY_FETCH_EACCES;
+    }
+    char *b = moy_net_alloc(MOY_VAULT_LINE_MAX + 3u);
+    if (b == NULL) {
+        return -MOY_FETCH_ENOMEM;
+    }
+    if (moy_vault_line(app, name, url, b) == 0) {
+        moy_net_free(b);
+        return -MOY_FETCH_EACCES;
+    }
+    *line = b;
+    return 0;
+#endif
+}
+
+static int with_secret(uint32_t owner, const char *url, uint32_t cap, int stream, uint32_t from,
+                       ask_t *q, const char *secret, uint32_t *h) {
+    if (secret[0] != '\0' && strcmp(secret, "-") != 0) {
+        int rc = secret_of(owner, secret, url, &q->secret);
+        if (rc != 0) {
+            return rc;
+        }
+    }
     client_lock();
-    int r = open_slot(owner, url, window, 1, start, h);
+    int r = open_slot(owner, url, cap, stream, from, q, h);
+    client_unlock();
+    if (q->secret != NULL) {            // no slot took it
+        memset(q->secret, 0, MOY_VAULT_LINE_MAX + 3u);
+        moy_net_free(q->secret);
+    }
+    return r;
+}
+
+int moy_fetch_request(uint32_t owner, const char *url, const char *method, uint32_t head_n,
+                      uint32_t body_n, uint32_t cap, const char *secret, uint32_t *h) {
+    size_t i = 0;
+    while (i < sizeof(METHODS) / sizeof(METHODS[0]) && strcmp(METHODS[i], method) != 0) {
+        i++;
+    }
+    if (i == sizeof(METHODS) / sizeof(METHODS[0]) || head_n > MOY_FETCH_HEAD_MAX
+        || body_n > MOY_FETCH_BODY_MAX) {
+        return -MOY_FETCH_EINVAL;
+    }
+    ask_t q = { METHODS[i], head_n, body_n, NULL };
+    return with_secret(owner, url, cap, 0, 0, &q, secret, h);
+}
+
+// The headers stand at `send`'s second half while they come, so their lines
+// are made in place: `send` is 2 * head_n + 2 bytes for them, then the body.
+static int put_(uint32_t h, const void *data, uint32_t n) {
+    slot_t *s = slot_at(h);
+    if (s == NULL || s->closing || s->state != MOY_FETCH_FILLING) {
+        return -MOY_FETCH_EBADF;
+    }
+    if (n > s->head_n + s->body_n - s->put_n) {
+        return -MOY_FETCH_EINVAL;
+    }
+    char *raw = s->send + s->head_n + 2u;
+    uint32_t was = s->put_n;
+    memcpy(raw + was, data, n);
+    s->put_n += n;
+    if (was < s->head_n && s->put_n >= s->head_n) {
+        int32_t k = lines(raw, s->head_n, s->send);
+        if (k < 0) {
+            return -MOY_FETCH_EINVAL;
+        }
+        s->lines_n = (uint32_t)k;
+    }
+    if (s->put_n < s->head_n + s->body_n) {
+        return 0;
+    }
+    LOCK();
+    s->state = MOY_FETCH_QUEUED;
+    UNLOCK();
+    return start();
+}
+
+int moy_fetch_put(uint32_t h, const void *data, uint32_t n) {
+    client_lock();
+    int r = put_(h, data, n);
     client_unlock();
     return r;
 }
 
 static int open_slot(uint32_t owner, const char *url, uint32_t cap, int stream, uint32_t from,
-                     uint32_t *h) {
+                     ask_t *q, uint32_t *h) {
     int tls;
     char host[MOY_URL_HOST_MAX];
     uint16_t port;
@@ -433,6 +624,24 @@ static int open_slot(uint32_t owner, const char *url, uint32_t cap, int stream, 
             return -MOY_FETCH_ENOMEM;
         }
     }
+    if (q != NULL && stream) {
+        s->secret = q->secret;
+        q->secret = NULL;
+    } else if (q != NULL) {
+        uint32_t k = 2u * q->head_n + 2u + q->body_n;
+        s->send = moy_net_alloc(k);
+        if (s->send == NULL) {
+            moy_net_free(s->url);
+            s->url = NULL;
+            return -MOY_FETCH_ENOMEM;
+        }
+        strcpy(s->method, q->method);
+        s->head_n = q->head_n;
+        s->body_n = q->body_n;
+        s->put_n = s->lines_n = 0;
+        s->secret = q->secret;
+        q->secret = NULL;
+    }
     open_source();
     s->owner = owner;
     s->cap = cap;
@@ -447,10 +656,14 @@ static int open_slot(uint32_t owner, const char *url, uint32_t cap, int stream, 
     s->hc = 0;
     s->wn = s->rn = 0;
     s->from = from;
+    int fill = q != NULL && q->head_n + q->body_n > 0;
     LOCK();
-    s->state = MOY_FETCH_QUEUED;
+    s->state = fill ? MOY_FETCH_FILLING : MOY_FETCH_QUEUED;
     UNLOCK();
     *h = handle_of(i);
+    if (fill) {
+        return 0;
+    }
     int rc = start();
     if (rc != 0) {
         slot_free(s);

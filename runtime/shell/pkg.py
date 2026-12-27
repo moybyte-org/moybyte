@@ -72,6 +72,7 @@ import moy_carts as _store
 from moy_store_base import _sibling_path, cart_path as _cart_path
 import moy_store
 import app_keys as _keys
+import app_secrets as _secrets
 import app_perms as _perms
 import code_area as _code
 import lua_code as _lua
@@ -357,7 +358,7 @@ def removed(inst, *folders):
     """`yield from` it, a step a frame: the cart in each of `folders` taken
     off the shelf, its own service stopped first, with what it wrote
     (cart_index.remove_steps, a store op a step), the consents they were installed with forgotten in one write of
-    the records, their keys and prefs deleted (app_keys.forget,
+    the records, their keys, secrets and prefs deleted (app_keys.forget, app_secrets.forget,
     `_forget_prefs`), its Editor Junior stars forgotten (`_forget_stars`),
     and the shelf re-read there; an optional built-in's removal recorded first, so the seed never
     writes it again, and the browser console's, so the board never fetches it
@@ -384,6 +385,7 @@ def removed(inst, *folders):
         if aid is not None:
             yield
             inst.op(lambda: _keys.forget(inst.root(), aid))
+            _secrets.forget(aid)
             _forget_prefs(inst, aid)
         yield
         inst.rescan(folder)

@@ -741,6 +741,7 @@ typedef struct {
     size_t head_n;                  // the final response's head
     size_t rest, rest_n;            // the body bytes still in `head`
     char host[MOY_URL_HOST_MAX];
+    char named[8];                  // ":port" where it is not the scheme's own, else ""
 } client_t;
 
 static client_t *s_cl;                  // MOY_HTTPC_SLOTS of them, kernel memory
@@ -986,14 +987,21 @@ size_t moy_httpc_head_room(int h) {
 // The request sent on c->conn and its response's head read into c->head: 0,
 // or -errno; `*n` the bytes that came either way.
 static int ask(client_t *c, const char *path, const char *agent, uint32_t flags,
-               const char *range, moy_http_resp_t *r, size_t *n) {
+               const char *range, const moy_httpc_req_t *q, moy_http_resp_t *r, size_t *n) {
     *n = 0;
     int k;
+    char len[40] = "";
+    if (q != NULL && (q->body_n > 0 || strcmp(q->method, "GET") != 0)) {
+        snprintf(len, sizeof(len), "Content-Length: %lu\r\n", (unsigned long)q->body_n);
+    }
     for (;;) {
         k = snprintf(c->head, c->cap,
-                     "GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: %s\r\n%s%sConnection: %s\r\n\r\n",
-                     path, c->host, agent, (flags & MOY_HTTPC_ICY) ? "Icy-MetaData: 1\r\n" : "",
-                     range, MOY_HTTPC_POOL > 0 ? "keep-alive" : "close");
+                     "%s %s HTTP/1.0\r\nHost: %s%s\r\nUser-Agent: %s\r\n%s%sConnection: %s\r\n%s%.*s%s\r\n",
+                     q != NULL ? q->method : "GET", path, c->host, c->named,
+                     agent, (flags & MOY_HTTPC_ICY) ? "Icy-MetaData: 1\r\n" : "",
+                     range, MOY_HTTPC_POOL > 0 ? "keep-alive" : "close", len,
+                     q != NULL ? (int)q->head_n : 0, q != NULL ? q->head : "",
+                     q != NULL && q->more != NULL ? q->more : "");
         if (k <= 0 || k >= MOY_HTTPC_HEAD_MAX) {
             return -EINVAL_;
         }
@@ -1006,6 +1014,12 @@ static int ask(client_t *c, const char *path, const char *agent, uint32_t flags,
         }
     }
     int rc = moy_conn_write(c->conn, c->head, (size_t)k);
+    if (q != NULL) {
+        memset(c->head, 0, (size_t)k);  // a caller's header may be a credential
+        if (rc == 0 && q->body_n > 0) {
+            rc = moy_conn_write(c->conn, q->body, q->body_n);
+        }
+    }
     if (rc != 0) {
         return rc;
     }
@@ -1030,10 +1044,10 @@ static int ask(client_t *c, const char *path, const char *agent, uint32_t flags,
     }
 }
 
-// One GET: a connection, a kept one where the pool has it, with its head read
-// into c->head. 0, or -errno.
+// One GET, or `q`: a connection, a kept one where the pool has it, with its head
+// read into c->head. 0, or -errno.
 static int get_once(client_t *c, const char *url, const char *agent, uint32_t flags,
-                    const char *range, moy_http_resp_t *r) {
+                    const char *range, const moy_httpc_req_t *q, moy_http_resp_t *r) {
     char host[MOY_URL_HOST_MAX];
     int tls;
     uint16_t port;
@@ -1050,8 +1064,12 @@ static int get_once(client_t *c, const char *url, const char *agent, uint32_t fl
     c->mode = (uint8_t)mode;
     c->port = port;
     memcpy(c->host, host, sizeof(c->host));
+    c->named[0] = '\0';
+    if (port != (tls ? 443 : 80)) {
+        snprintf(c->named, sizeof(c->named), ":%u", (unsigned)port);
+    }
     size_t n;
-    for (int fresh = 0;; fresh = 1) {
+    for (int fresh = q != NULL && strcmp(q->method, "GET") != 0;; fresh = 1) {
         c->conn = fresh ? NULL : pool_take(mode, host, port);
         int kept = c->conn != NULL;
         if (!kept) {
@@ -1061,7 +1079,7 @@ static int get_once(client_t *c, const char *url, const char *agent, uint32_t fl
                 return rc;
             }
         }
-        int rc = ask(c, path, agent, flags, range, r, &n);
+        int rc = ask(c, path, agent, flags, range, q, r, &n);
         if (rc == 0) {
             break;
         }
@@ -1099,11 +1117,11 @@ int moy_httpc_open(const char *url, const char *agent, int *status,
 }
 
 static int open_with(const char *url, const char *agent, uint32_t flags, const char *range,
-                     int *status, uint32_t *clen);
+                     const moy_httpc_req_t *q, int *status, uint32_t *clen);
 
 int moy_httpc_open_ex(const char *url, const char *agent, uint32_t flags, int *status,
                       uint32_t *clen) {
-    return open_with(url, agent, flags, "", status, clen);
+    return open_with(url, agent, flags, "", NULL, status, clen);
 }
 
 int moy_httpc_open_range(const char *url, const char *agent, uint32_t start, uint32_t n,
@@ -1114,17 +1132,22 @@ int moy_httpc_open_range(const char *url, const char *agent, uint32_t start, uin
     }
     snprintf(range, sizeof(range), "Range: bytes=%lu-%lu\r\n", (unsigned long)start,
              (unsigned long)(start + n - 1u));
-    return open_with(url, agent, 0, range, status, clen);
+    return open_with(url, agent, 0, range, NULL, status, clen);
 }
 
 int moy_httpc_open_from(const char *url, const char *agent, uint32_t flags, uint32_t start,
                         int *status, uint32_t *clen) {
-    char range[32];
-    if (start == 0) {
-        return open_with(url, agent, flags, "", status, clen);
+    return moy_httpc_open_with(url, agent, flags, start, NULL, status, clen);
+}
+
+int moy_httpc_open_with(const char *url, const char *agent, uint32_t flags, uint32_t start,
+                        const char *more, int *status, uint32_t *clen) {
+    char range[32] = "";
+    moy_httpc_req_t q = { .method = "GET", .head = "", .more = more };
+    if (start > 0) {
+        snprintf(range, sizeof(range), "Range: bytes=%lu-\r\n", (unsigned long)start);
     }
-    snprintf(range, sizeof(range), "Range: bytes=%lu-\r\n", (unsigned long)start);
-    return open_with(url, agent, flags, range, status, clen);
+    return open_with(url, agent, flags, range, more != NULL ? &q : NULL, status, clen);
 }
 
 // A redirect's connection done with, the Location copied out of its head:
@@ -1146,8 +1169,9 @@ static void hop_end(client_t *c) {
     conn_end(c);
 }
 
-static int open_with(const char *url, const char *agent, uint32_t flags, const char *range,
-                     int *status, uint32_t *clen) {
+// A free client of `flags`' caller, its head buffer made, into `*at`: 0, or
+// -errno.
+static int client_take(uint32_t flags, int *at) {
     if (moy_httpc_init() != 0) {
         return -ENOMEM_;
     }
@@ -1161,31 +1185,42 @@ static int open_with(const char *url, const char *agent, uint32_t flags, const c
         return -EBADF_;
     }
     client_t *c = &s_cl[i];
+    c->head = moy_net_alloc(MOY_HTTPC_HEAD_FIRST);
+    if (c->head == NULL) {
+        return -ENOMEM_;
+    }
+    c->cap = MOY_HTTPC_HEAD_FIRST;
+    c->open = 1;
+    *at = i;
+    return 0;
+}
+
+static int open_with(const char *url, const char *agent, uint32_t flags, const char *range,
+                     const moy_httpc_req_t *q, int *status, uint32_t *clen) {
     size_t ul = strlen(url);
     if (ul >= URL_MAX) {
         return -EINVAL_;
     }
+    int i, rc = client_take(flags, &i);
+    if (rc != 0) {
+        return rc;
+    }
+    client_t *c = &s_cl[i];
     char *cur = moy_net_alloc(ul + 1u);
-    c->head = moy_net_alloc(MOY_HTTPC_HEAD_FIRST);
-    c->cap = MOY_HTTPC_HEAD_FIRST;
-    if (cur == NULL || c->head == NULL) {
-        moy_net_free(cur);
-        moy_net_free(c->head);
-        c->head = NULL;
+    if (cur == NULL) {
+        client_drop(c);
         return -ENOMEM_;
     }
-    c->open = 1;
     memcpy(cur, url, ul + 1u);
-    int rc;
     for (int hop = 0;; hop++) {
         moy_http_resp_t r;
-        rc = get_once(c, cur, agent, flags, range, &r);
+        rc = get_once(c, cur, agent, flags, range, q, &r);
         if (rc != 0) {
             break;
         }
         int redirect = r.status == 301 || r.status == 302 || r.status == 303
                        || r.status == 307 || r.status == 308;
-        if (!redirect || r.loc == NULL || r.loc_n == 0 || hop >= MOY_HTTPC_HOPS) {
+        if (!redirect || q != NULL || r.loc == NULL || r.loc_n == 0 || hop >= MOY_HTTPC_HOPS) {
             *status = r.status;
             *clen = r.clen;
             break;
@@ -1367,6 +1402,63 @@ int moy_httpc_get_ex(const char *url, const char *agent, uint32_t flags, size_t 
         return rc;
     }
     b[got] = '\0';
+    *body = b;
+    *n = got;
+    return 0;
+}
+
+// What of a request's reply is its body, into `b` (room for cap + 1): 0 with
+// `*n`, or -errno.
+static int reply_read(int h, const moy_http_resp_t *r, char *b, size_t cap, size_t *n) {
+    if (r->status == 204 || r->status == 304) {
+        return 0;                       // neither has a body, whatever its head says
+    }
+    if (r->coded) {
+        return -EIO_;                   // to an HTTP/1.0 request no server may
+    }
+    if (r->sized && r->clen > cap) {
+        return -MOY_HTTPC_ENOSPC;
+    }
+    size_t want = r->sized ? r->clen : cap + 1u;    // one past the cap tells of more
+    while (*n < want) {
+        int k = moy_httpc_read(h, b + *n, want - *n);
+        if (k < 0) {
+            return k;
+        }
+        if (k == 0) {
+            return r->sized ? -EIO_ : 0;
+        }
+        *n += (size_t)k;
+    }
+    return *n > cap ? -MOY_HTTPC_ENOSPC : 0;
+}
+
+int moy_httpc_request(const char *url, const char *agent, uint32_t flags,
+                      const moy_httpc_req_t *q, size_t cap, int *status, char **body,
+                      size_t *n) {
+    *body = NULL;
+    *n = 0;
+    int i, rc = client_take(flags, &i);
+    if (rc != 0) {
+        return rc;
+    }
+    client_t *c = &s_cl[i];
+    moy_http_resp_t r;
+    rc = get_once(c, url, agent, flags, "", q, &r);
+    char *b = NULL;
+    size_t got = 0;
+    if (rc == 0) {
+        size_t room = r.sized && r.clen < cap ? r.clen : cap;
+        b = moy_net_alloc(room + 2u);
+        rc = b == NULL ? -ENOMEM_ : reply_read(handle_of(i), &r, b, cap, &got);
+    }
+    client_drop(c);
+    if (rc != 0) {
+        moy_net_free(b);
+        return rc;
+    }
+    b[got] = '\0';
+    *status = r.status;
     *body = b;
     *n = got;
     return 0;

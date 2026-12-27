@@ -19,7 +19,7 @@ extern "C" {
 
 // The OS table this header was made from: a module built against it runs
 // on a console whose table has every row the module calls.
-#define MOY_OS_VERSION 149
+#define MOY_OS_VERSION 151
 
 // THE EVENT DESCRIPTOR (docs/os_2026-11/processes.md section 1, the service
 // model): the process's event queue, readable while a message is queued.
@@ -796,6 +796,28 @@ static inline int32_t moy_key_shared(const char *name, const char *peer, void *s
     return (int32_t)r;
 }
 
+int32_t __moy_os_secret_set(const char *name, size_t name_len, const char *address, size_t address_len, const void *header, size_t header_len)
+    __attribute__((import_module("moybyte.os"), import_name("secret_set")));
+static inline int32_t moy_secret_set(const char *name, const char *address, const void *header, size_t header_len) {
+    int32_t r = __moy_os_secret_set(name, name ? __builtin_strlen(name) : 0, address, address ? __builtin_strlen(address) : 0, header, header_len);
+    if (r < 0) {
+        errno = (int)-r;
+        return -1;
+    }
+    return (int32_t)r;
+}
+
+int32_t __moy_os_secret_has(const char *name, size_t name_len)
+    __attribute__((import_module("moybyte.os"), import_name("secret_has")));
+static inline int32_t moy_secret_has(const char *name) {
+    int32_t r = __moy_os_secret_has(name, name ? __builtin_strlen(name) : 0);
+    if (r < 0) {
+        errno = (int)-r;
+        return -1;
+    }
+    return (int32_t)r;
+}
+
 int32_t __moy_os_clock(int32_t local)
     __attribute__((import_module("moybyte.os"), import_name("clock")));
 static inline int32_t moy_clock(int32_t local) {
@@ -942,6 +964,8 @@ int32_t moy_dev_get(int32_t h, const char *what, void *value, size_t value_cap);
 int32_t moy_key_make(const char *name, void *key, size_t key_cap);   // moybyte.key_make
 int32_t moy_key_public(const char *name, void *key, size_t key_cap);   // moybyte.key_public
 int32_t moy_key_shared(const char *name, const char *peer, void *shared, size_t shared_cap);   // moybyte.key_shared
+int32_t moy_secret_set(const char *name, const char *address, const void *header, size_t header_len);   // moybyte.secret_set
+int32_t moy_secret_has(const char *name);   // moybyte.secret_has
 
 #endif // __wasm__
 

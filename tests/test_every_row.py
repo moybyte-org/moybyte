@@ -989,6 +989,17 @@ STORIES = {
         (("moybyte.key_shared", "ada", "none"), "BAD"),
         (("moybyte.key_make", "../x"), "BAD"),
     )),
+    "an app's secrets": (("python", "lua", "wasm", "wasi", "elf"), (), (
+        (("moybyte.secret_has", "ha"), 0),
+        (("moybyte.secret_set", "ha", "http://127.0.0.1:1", "X-Key: 1"), 1),
+        (("moybyte.secret_has", "ha"), 1),
+        (("moybyte.secret_set", "ha", "http://127.0.0.1:1/x", "X-Key: 1"), "BAD"),
+        (("moybyte.secret_set", "ha", "http://127.0.0.1:1", "Host: x"), "BAD"),
+        (("moybyte.secret_set", "ha", "http://127.0.0.1:1", "X-Key: " + "k" * 505), 1),
+        (("moybyte.secret_set", "ha", "http://127.0.0.1:1", "X-Key: " + "k" * 506), "BAD"),
+        (("moybyte.secret_set", "ha", "", ""), 1),
+        (("moybyte.secret_has", "ha"), 0),
+    )),
     "its own service": (("python", "lua", "wasm"), (SERVICE,), (
         (("moybyte.service_running",), 0),
         (("moybyte.service_start",), 0),

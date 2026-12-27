@@ -1235,10 +1235,11 @@ def input_defines(board_dir):
 
 
 # board.toml [net]: the network's parameters a board overrides, each a compile
-# definition every native module sees (native/moy_net/moy_ota.h has the
-# defaults).
+# definition every native module sees (native/moy_net/moy_ota.h and
+# moy_fetch.h have the defaults).
 NET_PARAMS = {
     "http_pool": "MOY_HTTPC_POOL",
+    "radio_rest_ms": "MOY_NET_RADIO_REST_MS",
 }
 
 

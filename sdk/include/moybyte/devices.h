@@ -174,6 +174,16 @@ MOYBYTE_WEAK int32_t moybyte_dev_let(int k) {
     moybyte_dev_h[k] = 0;
     return h > 0 ? MOYBYTE_DEV_RC(moy_dev_close(h)) : 0;
 }
+// `n` bytes a request sends, written to its new handle `h`: `h`, or the refusal
+// with the handle closed.
+MOYBYTE_WEAK int32_t moybyte_dev_sent(int32_t h, const void *d, uint32_t n) {
+    int32_t r = h > 0 && n > 0u ? MOYBYTE_DEV_RC(moy_dev_write(h, d, n)) : 0;
+    if (r < 0) {
+        moy_dev_close(h);
+        return r;
+    }
+    return h;
+}
 // Number `what` of open handle `h`: 0 or more, else the refusal.
 MOYBYTE_WEAK int32_t moybyte_dev_number(int32_t h, const char *what) {
     int32_t v = 0, r = MOYBYTE_DEV_RC(moy_dev_get(h, what, &v, 4u));
@@ -510,7 +520,7 @@ MOYBYTE_WEAK int32_t moy_http_get(const char *url, int32_t cap) {
     moybyte_word_i(&w, cap);
     return moybyte_words_ok(&w) ? MOYBYTE_DEV_RC(moy_dev_open("http", w.s)) : MOY_DEV_BAD;
 }
-MOYBYTE_WEAK int32_t moy_http_stream(const char *url, int32_t window, int32_t start) {
+MOYBYTE_WEAK int32_t moy_http_stream(const char *url, int32_t window, int32_t start, const char *secret) {
     moybyte_words_t w = { .n = 0 };
     moybyte_word(&w, "url=");
     moybyte_word_s(&w, url, 0);
@@ -518,7 +528,28 @@ MOYBYTE_WEAK int32_t moy_http_stream(const char *url, int32_t window, int32_t st
     moybyte_word_i(&w, window);
     moybyte_word(&w, " start=");
     moybyte_word_i(&w, start);
+    moybyte_word(&w, " secret=");
+    moybyte_word_s(&w, secret, 0);
     return moybyte_words_ok(&w) ? MOYBYTE_DEV_RC(moy_dev_open("http", w.s)) : MOY_DEV_BAD;
+}
+MOYBYTE_WEAK int32_t moy_http_request(const char *url, const char *method, const char *headers, const void *body, uint32_t body_n, int32_t cap, const char *secret) {
+    moybyte_words_t w = { .n = 0 };
+    moybyte_word(&w, "url=");
+    moybyte_word_s(&w, url, 0);
+    moybyte_word(&w, " method=");
+    moybyte_word_s(&w, method, 0);
+    moybyte_word(&w, " head=");
+    moybyte_word_i(&w, (int32_t)(uint32_t)__builtin_strlen(headers));
+    moybyte_word(&w, " body=");
+    moybyte_word_i(&w, (int32_t)body_n);
+    moybyte_word(&w, " cap=");
+    moybyte_word_i(&w, cap);
+    moybyte_word(&w, " secret=");
+    moybyte_word_s(&w, secret, 0);
+    int32_t h = moybyte_words_ok(&w) ? MOYBYTE_DEV_RC(moy_dev_open("http", w.s)) : MOY_DEV_BAD;
+    h = moybyte_dev_sent(h, headers, (uint32_t)__builtin_strlen(headers));
+    h = moybyte_dev_sent(h, body, body_n);
+    return h;
 }
 
 // -- media ---------------------------------------------------------------------------

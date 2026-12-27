@@ -16,7 +16,7 @@ NEEDS = {"lora": "defined(MOY_LORA_STACK) || defined(__EMSCRIPTEN__)",
 OPS = "SFPWRGQOCN"
 # What a device answers when it refuses (native/moy_kernel/moy_dev.h).
 REFUSALS = ("DENIED", "BUSY", "BAD", "ABSENT", "FULL", "NOMEM", "IO")
-CONV = re.compile(r"%([ibxhuseDTc])(\d+|\{[^}]*\})?")
+CONV = re.compile(r"%([ibxhuseDTctn])(\d+|\{[^}]*\})?")
 
 
 def dev_calls(src):
@@ -252,6 +252,16 @@ MOYBYTE_WEAK int32_t moybyte_dev_let(int k) {
     moybyte_dev_h[k] = 0;
     return h > 0 ? MOYBYTE_DEV_RC(moy_dev_close(h)) : 0;
 }
+// `n` bytes a request sends, written to its new handle `h`: `h`, or the refusal
+// with the handle closed.
+MOYBYTE_WEAK int32_t moybyte_dev_sent(int32_t h, const void *d, uint32_t n) {
+    int32_t r = h > 0 && n > 0u ? MOYBYTE_DEV_RC(moy_dev_write(h, d, n)) : 0;
+    if (r < 0) {
+        moy_dev_close(h);
+        return r;
+    }
+    return h;
+}
 // Number `what` of open handle `h`: 0 or more, else the refusal.
 MOYBYTE_WEAK int32_t moybyte_dev_number(int32_t h, const char *what) {
     int32_t v = 0, r = MOYBYTE_DEV_RC(moy_dev_get(h, what, &v, 4u));
@@ -264,7 +274,7 @@ def _c_call(k, d, c):
     dev, name = d["name"], c["name"]
     fn = "moy_%s_%s" % (dev, name)
     args = list(c.get("in", ()))
-    params, steps, data, at = [], [], None, 0
+    params, steps, data, at, sent = [], [], None, 0, []
     words = c.get("words", "")
 
     def text(s):
@@ -280,6 +290,11 @@ def _c_call(k, d, c):
         elif t == "T":
             data = (a, "(uint32_t)__builtin_strlen(%s)" % a)
             params.append("const char *%s" % a)
+        elif t in "tn":                 # its length in the words, itself written after the open
+            n = "(uint32_t)__builtin_strlen(%s)" % a if t == "t" else "%s_n" % a
+            params += ["const char *%s" % a] if t == "t" else ["const void *%s" % a, "uint32_t %s_n" % a]
+            steps.append("    moybyte_word_i(&w, (int32_t)%s);" % n)
+            sent.append((a, n))
         elif t == "c":
             data = (a, "cap")
             params += ["void *%s" % a, "uint32_t cap"]
@@ -331,7 +346,14 @@ def _c_call(k, d, c):
         if steps:
             o += ["    moybyte_words_t w = { .n = 0 };"] + steps
         if op == "N":
-            o.append('    return moybyte_words_ok(&w) ? MOYBYTE_DEV_RC(moy_dev_open("%s", w.s)) : MOY_DEV_BAD;' % dev)
+            opens = 'moybyte_words_ok(&w) ? MOYBYTE_DEV_RC(moy_dev_open("%s", w.s)) : MOY_DEV_BAD;' % dev
+            if not sent:
+                o.append("    return " + opens)
+            else:
+                o.append("    int32_t h = " + opens)
+                for a, n in sent:
+                    o.append("    h = moybyte_dev_sent(h, %s, %s);" % (a, n))
+                o.append("    return h;")
         else:
             r = ('moybyte_dev_words(%d, "%s", "%s", &w)' % (k, dev, d["open"])) if steps else handle
             if op == "W":

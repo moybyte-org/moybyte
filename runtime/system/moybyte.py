@@ -230,6 +230,7 @@ class Wakes:
         self.digest = None          # fn(pid, ticks, digest) -> `match_digest`
         self.keys = None            # fn(pid, verb, name, peer) -> key_<verb>'s
                                     # answer (the scheduler's `keys`)
+        self.secrets = None         # fn(pid, verb, *args) -> secret_<verb>'s
         self._rbuf = None
 
     def bind(self, table):
@@ -903,6 +904,19 @@ def dev_get(h, what):
 def _keys(verb, name, peer=None):
     fn = WAKES.keys
     return fn(_pid(), verb, name, peer) if fn is not None else None
+
+
+def _secret(verb, *args):
+    fn = WAKES.secrets
+    return fn(_pid(), verb, *args) if fn is not None else None
+
+
+def secret_set(name, address, header):
+    return _secret("set", name, address, header)
+
+
+def secret_has(name):
+    return _secret("has", name)
 
 
 def key_make(name):

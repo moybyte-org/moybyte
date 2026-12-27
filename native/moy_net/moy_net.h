@@ -67,6 +67,8 @@ typedef struct {
     size_t loc_n;
     size_t head_end;        // the byte past the blank line
     uint8_t keep;           // the connection outlives the response (below)
+    uint8_t sized;          // its Content-Length read
+    uint8_t coded;          // it names a Transfer-Encoding
 } moy_http_resp_t;
 
 // A response head off the first `n` bytes of `buf`: MOY_HTTP_OK with `r`

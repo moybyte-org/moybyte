@@ -7,9 +7,10 @@ import ctypes as _c
 import face_ctypes as _f
 
 __all__ = (
-    "open", "state", "read", "stream", "stream_from", "take", "tls", "close", "sweep", "count",
-    "source", "run", "present", "reset", "QUEUED", "RUNNING", "DONE", "FAILED", "STREAM",
-    "CAP_MAX", "ETLS", "ECERT",
+    "open", "state", "read", "stream", "stream_from", "request", "put", "take", "tls", "close",
+    "sweep", "count", "source", "run", "vault_set", "vault_has", "vault_forget", "vault_reset",
+    "present", "reset", "QUEUED", "RUNNING", "DONE", "FAILED", "STREAM", "FILLING", "CAP_MAX",
+    "ETLS", "ECERT",
 )
 
 QUEUED = 1
@@ -17,6 +18,7 @@ RUNNING = 2
 DONE = 3
 FAILED = 4
 STREAM = 5
+FILLING = 6
 CAP_MAX = 262144
 ETLS = 93
 ECERT = 129
@@ -27,7 +29,9 @@ _SIGS = (
     ("moy_fetch_state", [_c.c_uint32, _c.POINTER(_c.c_int), _c.POINTER(_c.c_uint32), _c.POINTER(_c.c_int)], _c.c_int),
     ("moy_fetch_read", [_c.c_uint32, _c.c_uint32, _c.c_void_p, _c.c_uint32], _c.c_int),
     ("moy_fetch_stream", [_c.c_uint32, _c.c_char_p, _c.c_uint32, _c.POINTER(_c.c_uint32)], _c.c_int),
-    ("moy_fetch_stream_from", [_c.c_uint32, _c.c_char_p, _c.c_uint32, _c.c_uint32, _c.POINTER(_c.c_uint32)], _c.c_int),
+    ("moy_fetch_stream_from", [_c.c_uint32, _c.c_char_p, _c.c_uint32, _c.c_uint32, _c.c_char_p, _c.POINTER(_c.c_uint32)], _c.c_int),
+    ("moy_fetch_request", [_c.c_uint32, _c.c_char_p, _c.c_char_p, _c.c_uint32, _c.c_uint32, _c.c_uint32, _c.c_char_p, _c.POINTER(_c.c_uint32)], _c.c_int),
+    ("moy_fetch_put", [_c.c_uint32, _c.c_void_p, _c.c_uint32], _c.c_int),
     ("moy_fetch_take", [_c.c_uint32, _c.c_void_p, _c.c_uint32], _c.c_int),
     ("moy_fetch_tls", [], _c.c_int),
     ("moy_fetch_close", [_c.c_uint32], _c.c_int),
@@ -35,6 +39,10 @@ _SIGS = (
     ("moy_fetch_count", [_c.c_uint32], _c.c_uint32),
     ("moy_fetch_source", [], _c.c_uint32),
     ("moy_fetch_run", [], None),
+    ("moy_vault_set", [_c.c_char_p, _c.c_char_p, _c.c_char_p, _c.c_char_p], _c.c_int),
+    ("moy_vault_has", [_c.c_char_p, _c.c_char_p], _c.c_int),
+    ("moy_vault_forget", [_c.c_char_p], _c.c_int),
+    ("moy_vault_reset", [], None),
     ("moy_fetch_present", [], _c.c_int),
     ("moy_fetch_reset", [], None),
 )
@@ -69,10 +77,21 @@ def stream(owner, url, window):
     return rc_ if rc_ < 0 else h.value
 
 
-def stream_from(owner, url, window, start):
+def stream_from(owner, url, window, start, secret):
     h = _c.c_uint32()
-    rc_ = _lib().moy_fetch_stream_from(int(owner), _f.cstr(url), int(window), int(start), _c.byref(h))
+    rc_ = _lib().moy_fetch_stream_from(int(owner), _f.cstr(url), int(window), int(start), _f.cstr(secret), _c.byref(h))
     return rc_ if rc_ < 0 else h.value
+
+
+def request(owner, url, method, head_n, body_n, cap, secret):
+    h = _c.c_uint32()
+    rc_ = _lib().moy_fetch_request(int(owner), _f.cstr(url), _f.cstr(method), int(head_n), int(body_n), int(cap), _f.cstr(secret), _c.byref(h))
+    return rc_ if rc_ < 0 else h.value
+
+
+def put(h, data):
+    data_b = _f.span(data)
+    return _lib().moy_fetch_put(int(h), data_b, len(data_b))
 
 
 def take(h, buf):
@@ -102,6 +121,22 @@ def source():
 
 def run():
     _lib().moy_fetch_run()
+
+
+def vault_set(app, name, address, line):
+    return _lib().moy_vault_set(_f.cstr(app), _f.cstr(name), _f.cstr(address), _f.cstr(line))
+
+
+def vault_has(app, name):
+    return _lib().moy_vault_has(_f.cstr(app), _f.cstr(name))
+
+
+def vault_forget(app):
+    return _lib().moy_vault_forget(_f.cstr(app))
+
+
+def vault_reset():
+    _lib().moy_vault_reset()
 
 
 def present():

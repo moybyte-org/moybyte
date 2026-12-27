@@ -428,6 +428,8 @@ Bytes in and bytes out, one C body on every tier (`docs/app_api_v1.md` §10).
 | `moybyte.key_make(name)` | the public key, 64 hex digits, of an X25519 pair the console keeps for the app under `name`, made the first time; its secret never leaves the console | all | — | 1 | `mine = moybyte.key_make("chat")` |
 | `moybyte.key_public(name)` | that public key, `None` where none was made | all | — | 1 | `moybyte.key_public("chat")` |
 | `moybyte.key_shared(name, peer)` | the pair's shared secret with public key `peer`, in hex | all | — | 1 | `moybyte.key_shared("chat", moybyte.key_make("chat"))` |
+| `moybyte.secret_set(name, address, header)` | keeps a header line, `Authorization: Bearer ...`, for your app under `name`, for one address (`http://192.168.1.5:8123`: scheme, host and port) and for `moybyte.http.request`'s `secret=`, which sends it. No call reads it back (`app_api_v1.md` §5, Secrets). An empty header forgets it; `None` on a console that keeps none | all | — | 29 | `moybyte.secret_set("home", "http://192.168.1.5:8123", "X-Key: 1")` |
+| `moybyte.secret_has(name)` | 1 where your app keeps a secret of that name, else 0 | all | — | 29 | `moybyte.secret_has("home")` |
 
 ## Sound of your own
 
@@ -520,7 +522,8 @@ what it would, as `docs/app_api_v1.md` §10 lays its records out.
 | call | does |
 |---|---|
 | `get(url, cap=16384, on_done=None)` | a GET, its body kept to `cap` bytes: a request, on which `state()` is `None` while it runs, else `(status, length)`, `read(cap)` the body's next bytes, `body()` all of them, `close()` the end, and in Python `readinto(buf, off=0)` fills a buffer (Lua's are `req:state()`; C's request is a handle, its status `moy_dev_get(req, "status", ...)`); `on_done(req)` is called as it finishes. `https` verifies the server |
-| `stream(url, window=65536, start=0)` | a GET of any length through a window: beside those, `available()` bytes wait and `ended()` says it has all come |
+| `stream(url, window=65536, start=0, secret="")` | a GET of any length through a window, `secret` as `request`'s (a redirect is then the answer): beside those, `available()` bytes wait and `ended()` says it has all come |
+| `request(url, method="GET", headers="", body=b"", cap=16384, secret="", on_done=None)` | a request of any method (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`) with your own headers, one `Name: value` a line, at most 2 KB, and body, at most 64 KB (C gives its length: `moy_http_request(url, method, headers, body, body_n, cap, secret)`), and the `secret` your app gave `moybyte.secret_set` for the url's address, refused (DENIED) for any other. The reply's body is kept whatever its status, whole or not at all: past `cap` it is an error, FULL. The console writes `Host`, `Content-Length`, `Connection`, `Transfer-Encoding` and `User-Agent` itself and refuses yours. A redirect is not followed but answered, so your headers reach the address you named and no other; only a `GET` is ever sent again |
 | `tls()` | whether this console's `https` verifies; one that cannot refuses it |
 
 ### `moybyte.mic`

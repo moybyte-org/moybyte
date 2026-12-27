@@ -1469,3 +1469,23 @@ int moy_present_hold(int on)
     return ((moy_os_fn_moy_present_hold *)__moy_os->fn[148])(on);
 }
 #endif
+
+#if MOY_OS_ROW(149)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_secret_set(const char *name, const char *address, const void *header, size_t header_len);
+MOY_OS_USED(149);
+int32_t moy_secret_set(const char *name, const char *address, const void *header, size_t header_len)
+{
+    return ((moy_os_fn_moy_secret_set *)__moy_os->fn[149])(name, address, header, header_len);
+}
+#endif
+
+#if MOY_OS_ROW(150)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_secret_has(const char *name);
+MOY_OS_USED(150);
+int32_t moy_secret_has(const char *name)
+{
+    return ((moy_os_fn_moy_secret_has *)__moy_os->fn[150])(name);
+}
+#endif

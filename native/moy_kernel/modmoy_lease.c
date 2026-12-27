@@ -23,6 +23,7 @@
 //                        a tag outside WIFI_TAGS is a ValueError, a non-str a
 //                        TypeError
 //   wifi_reset()         every holder let go (a fresh start)
+//   wifi_rests(on)       a process's released "http" rests while on (THE REST)
 //   GPIO UART SPI WIFI, WIFI_TAGS, VM PINS, PIN_IN PIN_OUT PIN_PU PIN_PD PIN_PERIPH PIN_SAFE, ROWS_MAX,
 //   SHELL (the console's own radio holds' owner)
 

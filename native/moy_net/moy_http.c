@@ -237,6 +237,8 @@ int moy_http_resp_parse(const char *buf, size_t n, moy_http_resp_t *r) {
         p = eol + 2;
     }
     r->keep = (uint8_t)(keep && !close && sized && !coded);
+    r->sized = (uint8_t)sized;
+    r->coded = (uint8_t)coded;
     return MOY_HTTP_OK;
 }
 

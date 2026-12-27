@@ -261,7 +261,8 @@ pad's other buttons, the manifest's `"buttons"` (level 13, moy-spec's SPEC.md
 7.3); the manifest's `read_only` (9), its `modules` (12) and their `wasm` (16),
 `match` (19), `heap` (20) and `heaps` (23); its `world` (21); and at level 24
 `cfg("wide_frames")` and what went: `net`, `on_net`, Python's `wifi`, `moybyte.menuitem` in a script, and
-the native rows retired before it; a module's `start` (26). A console
+the native rows retired before it; a module's `start` (26); `moybyte.http`'s `request` and `moybyte.secret_set`
+with its `secret` (29). A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -1374,6 +1375,21 @@ that becomes an app keeps its rows, and beside it a Lua game's granted device
 permissions, which its handles answer under (Devices by handle, §10) as a
 Python game's device faces answer under its run's; a compiled game imports them from
 `"moybyte.prefs"` (`docs/moy_cart_api.md`, "A compiled cart's Moybyte verbs").
+
+**Secrets.** A token or a password for a server is no pref: prefs cross to
+the browser console and go into backups. `moybyte.secret_set("home",
+"http://192.168.1.5:8123", "Authorization: Bearer ...")` gives the console
+one header line under a name, for one address, and from then on
+`moybyte.http.request(url, "GET", "", "", 16384, "home")` sends it; no call
+reads it back, and a request to any other scheme, host or port is refused. The
+console holds 8, each at most 512 bytes, in the board's own flash and not on
+its card; they go when the cart is removed from the console.
+What it does not stop: the flash is not encrypted, so who has the board and a
+USB cable can read it; a Python app, which is trusted, can reach
+it; over plain `http` it crosses your network in the clear, as any header
+does; and an app you gave it to can do with that server what the
+token allows. Ask for a token that may do little. The host simulator keeps
+secrets until it closes, the browser console keeps none.
 
 **A cart's own files** need no permission either: any cart, app or game,
 reads its own folder and writes the paths its manifest declares `writable`

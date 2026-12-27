@@ -2047,6 +2047,8 @@ void moy_kernel_game_light(void) {
 
 void moy_pages_boot(void);
 #pragma weak moy_pages_boot
+void moy_vault_load(void);
+#pragma weak moy_vault_load
 #include "moy_hot.h"
 #pragma weak moy_hot_boot
 
@@ -2084,6 +2086,9 @@ void app_main(void) {
     // MOY: the crash intake, before anything can overwrite the evidence.
     moy_kernel_intake();
     moy_kernel_notes_start();
+    if (moy_vault_load != NULL) {
+        moy_vault_load();           // moy_net's, read here, on an internal stack
+    }
 
     // MOY: a game's start (moy_game_boot.c) makes no VM and no VM task. One with no room for
     // its own starts again, into the console.

@@ -107,7 +107,8 @@ static const call_t leds_CALLS[] = {
 
 static const call_t http_CALLS[] = {
     { "get", 'N', "url=%s cap=%i16384", "g", l_http_open },
-    { "stream", 'N', "url=%s window=%i65536 start=%i0", "s", l_http_open },
+    { "stream", 'N', "url=%s window=%i65536 start=%i0 secret=%s{-}", "s", l_http_open },
+    { "request", 'N', "url=%s method=%s{GET} head=%t body=%n cap=%i16384 secret=%s{-}", "r", l_http_open },
     { "tls", '\0', "", NULL, l_http_tls },
 };
 #define HTTP_FACE(X) X(http, "", NULL)

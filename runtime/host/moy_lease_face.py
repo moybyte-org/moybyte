@@ -10,8 +10,8 @@ import face_ctypes as _f
 __all__ = (
     "offer", "drop", "sweep", "vm_stop", "live", "held", "of_pin", "edge", "edge_close",
     "pin_state", "device_name", "sim_pin", "sim_level", "sim_get", "reset", "wifi_reset",
-    "WIFI", "GPIO", "UART", "SPI", "VM", "PINS", "PIN_IN", "PIN_OUT", "PIN_PU", "PIN_PD",
-    "PIN_PERIPH", "PIN_SAFE", "ROWS_MAX", "EDGES", "PIN_MAX", "SHELL",
+    "wifi_rests", "WIFI", "GPIO", "UART", "SPI", "VM", "PINS", "PIN_IN", "PIN_OUT", "PIN_PU",
+    "PIN_PD", "PIN_PERIPH", "PIN_SAFE", "ROWS_MAX", "EDGES", "PIN_MAX", "SHELL",
 )
 
 WIFI = 8
@@ -50,6 +50,7 @@ class moy_lease_row_t(_c.Structure):
         ("edge", _c.c_uint32 * 4),
         ("edge_pin", _c.c_uint8 * 4),
         ("tags", _c.c_uint32),
+        ("rest", _c.c_uint32),
         ("cls", _c.c_uint8),
         ("unit", _c.c_uint8),
         ("flags", _c.c_uint8),
@@ -83,6 +84,7 @@ _SIGS = (
     ("moy_lease_sim_get", [_c.c_int], _c.c_int),
     ("moy_lease_reset", [], None),
     ("moy_lease_wifi_reset", [], None),
+    ("moy_lease_wifi_rests", [_c.c_bool], None),
 )
 
 
@@ -154,3 +156,7 @@ def reset():
 
 def wifi_reset():
     _lib().moy_lease_wifi_reset()
+
+
+def wifi_rests(on):
+    _lib().moy_lease_wifi_rests(bool(on))

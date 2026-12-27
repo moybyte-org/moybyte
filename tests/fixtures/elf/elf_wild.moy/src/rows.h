@@ -131,6 +131,8 @@ static const wild_row_t WILD_ROWS[] = {
     { 145, "moy_key_public", 3, { A_STR, A_BUF, A_VAL }, { -1, 2, -1 } },
     { 146, "moy_key_shared", 4, { A_STR, A_STR, A_BUF, A_VAL }, { -1, -1, 3, -1 } },
     { 147, "moy_rows_convert", 7, { A_VAL, A_BUF, A_VAL, A_BUF, A_VAL, A_VAL, A_VAL }, { -1, 2, -1, 4, -1, -1, -1 } },
+    { 149, "moy_secret_set", 4, { A_STR, A_STR, A_BUF, A_VAL }, { -1, -1, 3, -1 } },
+    { 150, "moy_secret_has", 1, { A_STR }, { -1 } },
 };
 
 #define WILD_NROWS (sizeof WILD_ROWS / sizeof WILD_ROWS[0])

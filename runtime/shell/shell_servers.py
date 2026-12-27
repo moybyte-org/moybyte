@@ -868,6 +868,21 @@ class ConsoleCalls:
     def key_shared(self, g, name, peer, cap):
         return self._key(g, cap, _moybyte.key_shared, name, peer)
 
+    def secret_set(self, g, name, address, header):
+        return self._secret(g, _moybyte.secret_set, name, address, header)
+
+    def secret_has(self, g, name):
+        return self._secret(g, _moybyte.secret_has, name)
+
+    def _secret(self, g, fn, *args):
+        try:
+            got = self._as(g, fn, *args)
+        except ValueError:
+            return _DOOR_BAD
+        except OSError as e:
+            return _DOOR_FULL if e.args[0] == 28 else -face_errors.IO
+        return _DOOR_ABSENT if got is None else int(got)
+
     def _key(self, g, cap, fn, *args):
         try:
             hexes = self._as(g, fn, *args)
@@ -1004,6 +1019,8 @@ DOOR_ARGS = {
     "moybyte.key_make": "si",
     "moybyte.key_public": "si",
     "moybyte.key_shared": "ssi",
+    "moybyte.secret_set": "ssb",
+    "moybyte.secret_has": "s",
     "moybyte.clock": "i",
     "moybyte.lobby": "",
     "moybyte.menuitem": "io",

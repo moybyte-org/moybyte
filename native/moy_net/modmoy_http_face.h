@@ -53,11 +53,35 @@ static mp_obj_t face_moy_http_stream_from(size_t n_args, const mp_obj_t *argv) {
     const char *url = mp_obj_str_get_str(argv[1]);
     uint32_t window = (uint32_t)mp_obj_get_int(argv[2]);
     uint32_t start = (uint32_t)mp_obj_get_int(argv[3]);
+    const char *secret = mp_obj_str_get_str(argv[4]);
     uint32_t h = 0;
-    int rc_ = moy_fetch_stream_from(owner, url, window, start, &h);
+    int rc_ = moy_fetch_stream_from(owner, url, window, start, secret, &h);
     return mp_obj_new_int(rc_ < 0 ? rc_ : (mp_int_t)h);
 }
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(face_moy_http_stream_from_obj, 4, 4, face_moy_http_stream_from);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(face_moy_http_stream_from_obj, 5, 5, face_moy_http_stream_from);
+
+static mp_obj_t face_moy_http_request(size_t n_args, const mp_obj_t *argv) {
+    uint32_t owner = (uint32_t)mp_obj_get_int(argv[0]);
+    const char *url = mp_obj_str_get_str(argv[1]);
+    const char *method = mp_obj_str_get_str(argv[2]);
+    uint32_t head_n = (uint32_t)mp_obj_get_int(argv[3]);
+    uint32_t body_n = (uint32_t)mp_obj_get_int(argv[4]);
+    uint32_t cap = (uint32_t)mp_obj_get_int(argv[5]);
+    const char *secret = mp_obj_str_get_str(argv[6]);
+    uint32_t h = 0;
+    int rc_ = moy_fetch_request(owner, url, method, head_n, body_n, cap, secret, &h);
+    return mp_obj_new_int(rc_ < 0 ? rc_ : (mp_int_t)h);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(face_moy_http_request_obj, 7, 7, face_moy_http_request);
+
+static mp_obj_t face_moy_http_put(mp_obj_t a0, mp_obj_t a1) {
+    uint32_t h = (uint32_t)mp_obj_get_int(a0);
+    mp_buffer_info_t data_b;
+    mp_get_buffer_raise(a1, &data_b, MP_BUFFER_READ);
+    size_t data_n = data_b.len;
+    return mp_obj_new_int(moy_fetch_put(h, (const void *)data_b.buf, (uint32_t)data_n));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(face_moy_http_put_obj, face_moy_http_put);
 
 static mp_obj_t face_moy_http_take(mp_obj_t a0, mp_obj_t a1) {
     uint32_t h = (uint32_t)mp_obj_get_int(a0);
@@ -102,6 +126,34 @@ static mp_obj_t face_moy_http_run(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_run_obj, face_moy_http_run);
 
+static mp_obj_t face_moy_http_vault_set(size_t n_args, const mp_obj_t *argv) {
+    const char *app = mp_obj_str_get_str(argv[0]);
+    const char *name = mp_obj_str_get_str(argv[1]);
+    const char *address = mp_obj_str_get_str(argv[2]);
+    const char *line = mp_obj_str_get_str(argv[3]);
+    return mp_obj_new_int(moy_vault_set(app, name, address, line));
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(face_moy_http_vault_set_obj, 4, 4, face_moy_http_vault_set);
+
+static mp_obj_t face_moy_http_vault_has(mp_obj_t a0, mp_obj_t a1) {
+    const char *app = mp_obj_str_get_str(a0);
+    const char *name = mp_obj_str_get_str(a1);
+    return mp_obj_new_int(moy_vault_has(app, name));
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(face_moy_http_vault_has_obj, face_moy_http_vault_has);
+
+static mp_obj_t face_moy_http_vault_forget(mp_obj_t a0) {
+    const char *app = mp_obj_str_get_str(a0);
+    return mp_obj_new_int(moy_vault_forget(app));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(face_moy_http_vault_forget_obj, face_moy_http_vault_forget);
+
+static mp_obj_t face_moy_http_vault_reset(void) {
+    moy_vault_reset();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_vault_reset_obj, face_moy_http_vault_reset);
+
 static mp_obj_t face_moy_http_present(void) {
     return mp_obj_new_bool(moy_fetch_present());
 }
@@ -119,6 +171,8 @@ static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_reset_obj, face_moy_http_reset);
     { MP_ROM_QSTR(MP_QSTR_read), MP_ROM_PTR(&face_moy_http_read_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_stream), MP_ROM_PTR(&face_moy_http_stream_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_stream_from), MP_ROM_PTR(&face_moy_http_stream_from_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_request), MP_ROM_PTR(&face_moy_http_request_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_put), MP_ROM_PTR(&face_moy_http_put_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_take), MP_ROM_PTR(&face_moy_http_take_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_tls), MP_ROM_PTR(&face_moy_http_tls_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_close), MP_ROM_PTR(&face_moy_http_close_obj) }, \
@@ -126,6 +180,10 @@ static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_reset_obj, face_moy_http_reset);
     { MP_ROM_QSTR(MP_QSTR_count), MP_ROM_PTR(&face_moy_http_count_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_source), MP_ROM_PTR(&face_moy_http_source_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_run), MP_ROM_PTR(&face_moy_http_run_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_vault_set), MP_ROM_PTR(&face_moy_http_vault_set_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_vault_has), MP_ROM_PTR(&face_moy_http_vault_has_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_vault_forget), MP_ROM_PTR(&face_moy_http_vault_forget_obj) }, \
+    { MP_ROM_QSTR(MP_QSTR_vault_reset), MP_ROM_PTR(&face_moy_http_vault_reset_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_present), MP_ROM_PTR(&face_moy_http_present_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_reset), MP_ROM_PTR(&face_moy_http_reset_obj) }, \
     { MP_ROM_QSTR(MP_QSTR_QUEUED), MP_ROM_INT(MOY_FETCH_QUEUED) }, \
@@ -133,6 +191,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(face_moy_http_reset_obj, face_moy_http_reset);
     { MP_ROM_QSTR(MP_QSTR_DONE), MP_ROM_INT(MOY_FETCH_DONE) }, \
     { MP_ROM_QSTR(MP_QSTR_FAILED), MP_ROM_INT(MOY_FETCH_FAILED) }, \
     { MP_ROM_QSTR(MP_QSTR_STREAM), MP_ROM_INT(MOY_FETCH_STREAM) }, \
+    { MP_ROM_QSTR(MP_QSTR_FILLING), MP_ROM_INT(MOY_FETCH_FILLING) }, \
     { MP_ROM_QSTR(MP_QSTR_CAP_MAX), MP_ROM_INT(MOY_FETCH_CAP_MAX) }, \
     { MP_ROM_QSTR(MP_QSTR_ETLS), MP_ROM_INT(MOY_HTTPC_ETLS) }, \
     { MP_ROM_QSTR(MP_QSTR_ECERT), MP_ROM_INT(MOY_HTTPC_ECERT) },

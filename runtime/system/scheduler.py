@@ -196,6 +196,8 @@ _CALLS = {
     "moybyte.key_make": _moybyte.key_make,
     "moybyte.key_public": _moybyte.key_public,
     "moybyte.key_shared": _moybyte.key_shared,
+    "moybyte.secret_set": _moybyte.secret_set,
+    "moybyte.secret_has": _moybyte.secret_has,
     "moybyte.clock": _moybyte.clock,
     "moybyte.lobby": _moybyte.lobby,
     "moybyte.match_digest": _moybyte.match_digest,
@@ -282,6 +284,7 @@ class Scheduler:
         self.wakes.service = self.own
         self.wakes.named = self.console_name
         self.wakes.keys = self.keys
+        self.wakes.secrets = self.secret
         self.python = PythonProcs(self)
         self.lua = LuaServices(self)
         self.compiled = CompiledServices(self)
@@ -823,6 +826,16 @@ class Scheduler:
             fn = lambda: _keys.shared(root, app, name, peer)  # noqa: E731
         store = getattr(ws, "store", None)
         return store.call(fn) if store is not None else fn()
+
+    def secret(self, pid, verb, *args):
+        """moybyte's `secret_<verb>` as process `pid`, under its app
+        (native/moy_net/moy_vault.h). None for the shell, a process of no
+        app, and a console without the http device."""
+        app = self.app_id(pid) if pid != SHELL else None
+        if app is None:
+            return None
+        import app_secrets
+        return app_secrets.call(app, verb, *args)
 
     def own(self, pid, verb):
         """moybyte's `service_<verb>` as process `pid` (AN APP'S OWN
@@ -1568,6 +1581,7 @@ def attach(ws, sched=None):
     sched.ws = ws
     sched.wakes.named = sched.console_name
     sched.wakes.keys = sched.keys
+    sched.wakes.secrets = sched.secret
     sched.store = getattr(ws, "system", None)
     procs = getattr(ws, "procs", None)
     sched.app_of = getattr(procs, "app_id", None)

@@ -200,6 +200,13 @@ baud           = 921600
 otadata_offset = "0x1d000"
 otadata_size   = "0x2000"
 
+[net]
+# A program's radio stays joined this long after its last request
+# (native/moy_kernel/moy_lease.h's THE REST), so one that asks every half
+# minute takes no frame to start the station each time. This board runs from
+# the wall.
+radio_rest_ms = 45000
+
 [input]
 # The input table's parameters, each a compile definition
 # (tools/board_config.py INPUT_PARAMS). An ISR's event ring is internal RAM

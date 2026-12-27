@@ -741,6 +741,8 @@ class Services:
         if name == "moybyte.name":
             from zero_host import board_name
             return board_name()
+        if name in ("moybyte.secret_set", "moybyte.secret_has"):
+            return None                 # no window asks its person for one (moy_vault.h, WHERE)
         app = self._app_of(pid)
         if app is not None and name in ("moybyte.key_make", "moybyte.key_public",
                                         "moybyte.key_shared"):

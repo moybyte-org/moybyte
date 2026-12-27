@@ -3,7 +3,7 @@
 reaches on each tier, with the permissions each answers under (any one of
 them), from native/os_calls.json."""
 
-VERSION = 149
+VERSION = 151
 SPEC_NAMES = ('print',)
 
 # a wasm app's "moybyte.app" imports
@@ -62,6 +62,8 @@ WASM_APP = {
     'moybyte_progress': (),
     'moybyte_random': (),
     'moybyte_recv': (),
+    'moybyte_secret_has': (),
+    'moybyte_secret_set': (),
     'moybyte_send': (),
     'moybyte_service_running': (),
     'moybyte_service_start': (),
@@ -180,6 +182,8 @@ WASM_OS = {
     'progress': (),
     'random': (),
     'screen': (),
+    'secret_has': (),
+    'secret_set': (),
     'send': (),
     'service_running': (),
     'service_start': (),
@@ -337,6 +341,8 @@ ELF = {
     146: ('moy_key_shared', ()),
     147: ('moy_rows_convert', ()),
     148: ('moy_present_hold', ()),
+    149: ('moy_secret_set', ()),
+    150: ('moy_secret_has', ()),
 }
 
 # the ordinals whose rows are gone
@@ -357,6 +363,7 @@ DEVICES = {
     'moy_ble_subscribe': ('ble',),
     'moy_ble_write': ('ble',),
     'moy_http_get': ('http',),
+    'moy_http_request': ('http',),
     'moy_http_stream': ('http',),
     'moy_leds_brightness': ('leds',),
     'moy_leds_close': ('leds',),
@@ -463,6 +470,8 @@ PY = {
     'moybyte.pick': ('front',),
     'moybyte.progress': (),
     'moybyte.random': (),
+    'moybyte.secret_has': (),
+    'moybyte.secret_set': (),
     'moybyte.send': (),
     'moybyte.service_running': (),
     'moybyte.service_start': (),
@@ -542,6 +551,8 @@ LUA = {
     'moybyte.pick': ('front',),
     'moybyte.progress': (),
     'moybyte.random': (),
+    'moybyte.secret_has': (),
+    'moybyte.secret_set': (),
     'moybyte.send': (),
     'moybyte.service_running': (),
     'moybyte.service_start': (),

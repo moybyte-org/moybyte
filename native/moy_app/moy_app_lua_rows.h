@@ -99,6 +99,8 @@ enum {
     X("key_make") \
     X("key_public") \
     X("key_shared") \
+    X("secret_set") \
+    X("secret_has") \
     X("clock") \
     X("lobby") \
     X("match_digest") \

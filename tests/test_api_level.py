@@ -103,7 +103,7 @@ def test_every_public_table_moves_the_fingerprint_and_prose_does_not():
     assert api_level.fingerprint(_tables_with("os_calls", same)) == base
 
 
-def test_the_api_is_frozen_at_level_28_with_the_image_verbs():
+def test_the_api_is_frozen_at_level_29_with_the_image_verbs():
     """Level 1 is the API before the image verbs; level 2 adds them, and
     the game table holds them, so neither moves without a bump; level 3
     adds the OS row moy_present_lut; level 4 the text editor's look="ring";
@@ -122,8 +122,8 @@ def test_the_api_is_frozen_at_level_28_with_the_image_verbs():
     every front (format level 6), cfg("wide_frames") and the names that went; level 25 pictures on buttons, toggles and
     wordless tabs, cells' colors= and h=, and cards' cols= and most=; level 26
     a module's "start"; level 27 the OS row moy_rows_convert; level 28 the OS
-    row moy_present_hold."""
-    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (28, True)
+    row moy_present_hold; level 29 http.request, and an app's secrets."""
+    assert (moy_store_base.API_LEVEL, moy_store_base.API_FROZEN) == (29, True)
     assert "read_only" in moy_store_base.VENDOR_FIELDS
     assert "modules" in moy_store_base.VENDOR_FIELDS
     assert api_level.format_table() == 6
@@ -342,6 +342,11 @@ def _cart(tmp_path, files, api=None):
     ({"src/main.c": "void draw(void) { image_spr(h, 0, 0); }\n"}, 1),
     ({"src/main.c": "void init(void) { image_background(image(\"a\", 1)); }\n"}, 24),
     ({"main.lua": "function _update() moybyte.mic.read(64) end\n"}, 24),
+    ({"main.lua": "local r = moybyte.http.request('http://a/', 'POST')\n"}, 29),
+    ({"main.py": "import moybyte\nr = moybyte.http.request('http://a/')\n"}, 29),
+    ({"main.lua": "moybyte.secret_set('k', 'http://a', 'A: b')\nmoybyte.http.request('http://a/')\n"}, 29),
+    ({"src/main.c": "void init(void) { moy_secret_has(\"k\"); }\n"}, 29),
+    ({"src/main.c": "void init(void) { moy_http_request(u, \"GET\", \"\", 0, 0, 9); }\n"}, 29),
     ({"main.wasm": _wasm_importing(("moybyte.images", "image_sspr"))}, 2),
     ({"main.py": "def _init():\n    menuitem(1, 'Reset', _init)\n"}, 21),
     ({"p8.lua": "function menuitem(i, l, f) end\n", "main.lua": "menuitem(1, 'x')\n"}, 1),

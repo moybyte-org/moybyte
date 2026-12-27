@@ -142,6 +142,12 @@ def key_public(*args: Any, **kwargs: Any) -> Any:
 def key_shared(*args: Any, **kwargs: Any) -> Any:
     """moybyte.key_shared(name: str, peer: str): the row moybyte.key_shared"""
 
+def secret_set(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.secret_set(name: str, address: str, header: bytes): the row moybyte.secret_set"""
+
+def secret_has(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.secret_has(name: str): the row moybyte.secret_has"""
+
 def clock(*args: Any, **kwargs: Any) -> Any:
     """moybyte.clock(local: int): the row moybyte.clock"""
 

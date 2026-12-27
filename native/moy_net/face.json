@@ -2,10 +2,10 @@
   "moy_http": {
     "about": "the http device API's fetches, native/moy_net/moy_fetch.h",
     "host": "moy_http",
-    "headers": ["moy_fetch.h", "moy_ota.h"],
+    "headers": ["moy_fetch.h", "moy_ota.h", "moy_vault.h"],
     "consts": [
       "MOY_FETCH_QUEUED as QUEUED", "MOY_FETCH_RUNNING as RUNNING", "MOY_FETCH_DONE as DONE",
-      "MOY_FETCH_FAILED as FAILED", "MOY_FETCH_STREAM as STREAM",
+      "MOY_FETCH_FAILED as FAILED", "MOY_FETCH_STREAM as STREAM", "MOY_FETCH_FILLING as FILLING",
       "MOY_FETCH_CAP_MAX as CAP_MAX", "MOY_HTTPC_ETLS as ETLS", "MOY_HTTPC_ECERT as ECERT"
     ],
     "rows": [
@@ -13,7 +13,9 @@
       {"py": "state(h)", "c": "moy_fetch_state", "out": {"status": null, "n": null, "err": null}, "neg_out": "tuple", "example": [12345]},
       {"py": "read(h, off, buf)", "c": "moy_fetch_read", "wbuf": ["buf"], "example": [77, 0, {"bytearray": 8}]},
       {"py": "stream(owner, url, window)", "c": "moy_fetch_stream", "out": {"h": null}, "neg_out": true, "example": [3, "ftp://x", 1024]},
-      {"py": "stream_from(owner, url, window, start)", "c": "moy_fetch_stream_from", "out": {"h": null}, "neg_out": true, "example": [3, "ftp://x", 1024, 10]},
+      {"py": "stream_from(owner, url, window, start, secret)", "c": "moy_fetch_stream_from", "out": {"h": null}, "neg_out": true, "example": [3, "ftp://x", 1024, 10, "-"]},
+      {"py": "request(owner, url, method, head_n, body_n, cap, secret)", "c": "moy_fetch_request", "out": {"h": null}, "neg_out": true, "example": [3, "ftp://x", "POST", 0, 0, 1024, "-"]},
+      {"py": "put(h, data)", "c": "moy_fetch_put", "span": ["data"], "example": [77, {"bytes": [65]}]},
       {"py": "take(h, buf)", "c": "moy_fetch_take", "wbuf": ["buf"], "example": [77, {"bytearray": 8}]},
       {"py": "tls()", "c": "moy_fetch_tls", "example": []},
       {"py": "close(h)", "c": "moy_fetch_close", "example": [77]},
@@ -21,6 +23,10 @@
       {"py": "count(owner)", "c": "moy_fetch_count", "example": [3]},
       {"py": "source()", "c": "moy_fetch_source", "example": []},
       {"py": "run()", "c": "moy_fetch_run", "example": []},
+      {"py": "vault_set(app, name, address, line)", "c": "moy_vault_set", "example": ["t.app", "k", "http://x/y", "A: b"]},
+      {"py": "vault_has(app, name)", "c": "moy_vault_has", "example": ["t.app", "k"]},
+      {"py": "vault_forget(app)", "c": "moy_vault_forget", "example": ["t.app"]},
+      {"py": "vault_reset()", "c": "moy_vault_reset", "example": []},
       {"py": "present()", "c": "moy_fetch_present", "ret": "bool", "example": []},
       {"py": "reset()", "c": "moy_fetch_reset", "example": []}
     ]
