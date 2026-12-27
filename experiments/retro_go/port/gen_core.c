@@ -7,6 +7,11 @@
 // each part.
 // A linker's --wrap would do the same, but not across a module that is
 // compiled as one program.
+#include "gen_pages.h"
+// A cartridge in pages has no buffer: what the bus reads of it, for the video
+// chip's DMA too, comes from its pages.
+#define CLOWNMDEMU_CARTRIDGE_WORD(clownmdemu, index) \
+    (gen_paged ? gen_page((index) / (GEN_PAGE / 2))[(index) % (GEN_PAGE / 2)] : (clownmdemu)->cartridge_buffer[index])
 #include "clownmdemu.h"
 #include "bus-common.h"
 

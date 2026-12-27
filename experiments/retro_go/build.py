@@ -157,8 +157,8 @@ def port_files(stem, chip):
     elif stem == "snes":
         own = ["faust/snes.c", "faust/rt.c", "faust/pages.cpp", "moy_rg_match.c", "moy_rg_save.c"]
     elif stem == "gen":
-        own = ["gen.c", "gen_beside.c", "gen_core.c", "gen_fm.c", "gen_lines.c", "gen_m68k.c", "gen_psg.c",
-               "moy_rg_match.c", "moy_rg_save.c"] + ([] if "z80" in PLAIN else ["gen_z80.cpp"])
+        own = ["gen.c", "gen_beside.c", "gen_core.c", "gen_fm.c", "gen_lines.c", "gen_m68k.c", "gen_pages.c",
+               "gen_psg.c", "moy_rg_match.c", "moy_rg_save.c"] + ([] if "z80" in PLAIN else ["gen_z80.cpp"])
         return own + (["moy_wasi.c"] if chip == "wasm" else ["moy_rg_room.c"])
     else:
         return ["moy_sdl.c", "moy_rg_display.c", "moy_rg_input.c", "moy_rg_system.c",
@@ -429,6 +429,7 @@ def gen_sources(chip):
 # An S3's code loads its constants from at most 256 KB below it, which is less
 # than this module's: they lie among its functions.
 S3_LITERALS = ["-mtext-section-literals"]
+GEN_S3 = ["-DGEN_AHEAD"]        # the emulator's own thread draws every second frame (port/ahead.h)
 
 
 def gen_defs(chip):
@@ -438,7 +439,8 @@ def gen_defs(chip):
 
 
 def gen_flags(chip):
-    return gen_defs(chip) + AHEAD + STATE + PROF + [
+    ahead = GEN_S3 if chip == "esp32s3" and not AHEAD else AHEAD
+    return gen_defs(chip) + ahead + STATE + PROF + [
         "-I" + d for d in (PORT, CLOWN, os.path.join(CLOWN, "source"), MUSASHI, musashi_ops(),
                            os.path.join(PORT, "mame"), MAME)]
 

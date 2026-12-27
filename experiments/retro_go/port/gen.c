@@ -29,6 +29,7 @@
 #define open_lobby moy_lobby
 #endif
 #include "gen_beside.h"
+#include "gen_pages.h"
 #include "gen_psg.h"
 #include "moy_rg.h"
 #include "moy_wait.h"
@@ -38,6 +39,7 @@
 #define SND_RATE 22050
 #define SND_RING 4096
 #define ROM_MAX (8u << 20)
+#define PAGES_LEAST ((768u << 10) / GEN_PAGE)   // of a cartridge in pages, those held at the least
 #ifndef STATS_FRAMES
 #define STATS_FRAMES 3600
 #endif
@@ -144,13 +146,53 @@ static int g_rate = 60;                 // the console's frames a second: 50 for
 #define SMD_HEAD 512
 #define SMD_BLOCK 16384
 
-static cc_u16l *g_words;
+static cc_u16l *g_words;                // NULL where it is in pages (gen_pages.h)
 static uint32_t g_word_n;
+static int g_smd;
 
 static int32_t rom_read(uint32_t at, uint8_t *dst, uint32_t n) {
     int32_t got = moy_read(g_rom, (int32_t)strlen(g_rom), (int32_t)at, dst, (int32_t)n);
     return got < 0 ? 0 : got;
 }
+
+static cc_u16f rom_word(uint32_t at) {
+    return g_words != NULL ? g_words[at / 2] : gen_page(at / GEN_PAGE)[at % GEN_PAGE / 2];
+}
+
+// `n` bytes of the file, from a whole block of a copier's on, made the
+// cartridge's words where they are. `block`, a copier's file's only, is
+// SMD_BLOCK bytes.
+static void rom_words(cc_u16l *to, uint32_t n, uint8_t *block) {
+    for (uint32_t b = 0; g_smd && b < n; b += SMD_BLOCK) {
+        memcpy(block, (uint8_t *)to + b, SMD_BLOCK);
+        for (uint32_t i = 0; i < SMD_BLOCK / 2; i++) {
+            to[b / 2 + i] = (cc_u16l)(block[SMD_BLOCK / 2 + i] << 8 | block[i]);
+        }
+    }
+    for (uint32_t i = 0; !g_smd && i < (n + 1) / 2; i++) {
+        const uint8_t *at = (const uint8_t *)&to[i];
+        to[i] = (cc_u16l)(at[0] << 8 | at[1]);
+    }
+}
+
+static uint8_t *g_block[2];             // the emulator's, and the reader's (gen_pages.c)
+#ifndef __wasm__
+static int page_read(uint32_t from, cc_u16l *to, uint32_t n) {
+    if (rom_read(from + (g_smd ? SMD_HEAD : 0), (uint8_t *)to, n) != (int32_t)n) {
+        return 0;
+    }
+    rom_words(to, n, g_block[1]);
+    return 1;
+}
+
+static void page_must(uint32_t from, cc_u16l *to, uint32_t n) {
+    moy_rg_fetch(g_rom, from + (g_smd ? SMD_HEAD : 0), to, n);
+    rom_words(to, n, g_block[0]);
+}
+#else
+#define page_read NULL
+#define page_must NULL
+#endif
 
 static int rom_load(void) {
     int32_t size = moy_read(g_rom, (int32_t)strlen(g_rom), 0, NULL, 0);
@@ -159,27 +201,40 @@ static int rom_load(void) {
         g_why = "This is not a Mega Drive ROM.";
         return 0;
     }
-    int smd = size % SMD_BLOCK == SMD_HEAD && head[8] == 0xAA && head[9] == 0xBB;
-    uint32_t bytes = smd ? (uint32_t)size - SMD_HEAD : (uint32_t)size;
+    g_smd = size % SMD_BLOCK == SMD_HEAD && head[8] == 0xAA && head[9] == 0xBB;
+    uint32_t bytes = g_smd ? (uint32_t)size - SMD_HEAD : (uint32_t)size;
     g_word_n = (bytes + 1) / 2;
-    g_words = calloc(g_word_n, sizeof *g_words);
-    uint8_t *block = malloc(SMD_BLOCK);
-    if (g_words == NULL || block == NULL) {
-        return 0;
-    }
-    for (uint32_t at = 0; at < bytes; at += SMD_BLOCK) {
-        uint32_t n = (uint32_t)rom_read(at + (smd ? SMD_HEAD : 0), block, SMD_BLOCK);
-        cc_u16l *out = g_words + at / 2;
-        for (uint32_t i = 0; i < SMD_BLOCK / 2 && at / 2 + i < g_word_n; i++) {
-            unsigned hi = smd ? block[SMD_BLOCK / 2 + i] : block[2 * i];
-            unsigned lo = smd ? block[i] : block[2 * i + 1];
-            out[i] = (cc_u16l)(2 * i < n ? hi << 8 | lo : 0);
+    for (int i = 0; g_smd && i < 2; i++) {
+        if ((g_block[i] = malloc(SMD_BLOCK)) == NULL) {
+            return 0;
         }
     }
-    free(block);
+    // All of it in one block, or, where the console made room for less, or no
+    // block is that long, in pages.
+    const int kib = moy_rg_opened_kib();
+    if (kib < 0 || (uint32_t)kib * 1024u >= bytes) {
+        if (kib >= 0) {
+            moy_rg_room_spare(g_word_n * sizeof *g_words);
+        }
+        g_words = calloc(g_word_n, sizeof *g_words);
+        moy_rg_room_spare(0);
+    }
+    if (g_words != NULL) {
+        for (uint32_t at = 0; at < bytes; at += SMD_BLOCK) {
+            uint32_t n = bytes - at < SMD_BLOCK ? bytes - at : SMD_BLOCK;
+            rom_read(at + (g_smd ? SMD_HEAD : 0), (uint8_t *)g_words + at, n);
+            rom_words(g_words + at / 2, n, g_block[0]);
+        }
+    } else {
+        static const gen_pages_file_t FILE_OF = {page_read, page_must};
+        const uint32_t slots = kib < 0 ? 0 : (uint32_t)kib * 1024u / GEN_PAGE;
+        if (!gen_pages_open(&FILE_OF, bytes, slots, slots < PAGES_LEAST ? slots : PAGES_LEAST)) {
+            return 0;
+        }
+    }
     // A cartridge's header says "SEGA" where the console's lock looks for it.
-    if ((g_words[0x100 / 2] != 0x5345 || g_words[0x102 / 2] != 0x4741) &&
-        (g_words[0x100 / 2] != 0x2053 || g_words[0x102 / 2] != 0x4547)) {
+    if ((rom_word(0x100) != 0x5345 || rom_word(0x102) != 0x4741) &&
+        (rom_word(0x100) != 0x2053 || rom_word(0x102) != 0x4547)) {
         g_why = "This is not a Mega Drive ROM.";
         return 0;
     }
@@ -193,11 +248,11 @@ static int rom_load(void) {
 static void region(ClownMDEmu_Configuration *c) {
     unsigned at = 0;
     for (int i = 0; i < 3; i++) {
-        unsigned ch = (g_words[(0x1F0 + i) / 2] >> (i & 1 ? 0 : 8)) & 0xFFu;
+        unsigned ch = (rom_word(0x1F0 + (uint32_t)i) >> (i & 1 ? 0 : 8)) & 0xFFu;
         at |= ch == 'J' ? 1u : ch == 'U' ? 4u : ch == 'E' ? 8u : 0u;
     }
     if (at == 0) {
-        unsigned ch = g_words[0x1F0 / 2] >> 8;
+        unsigned ch = rom_word(0x1F0) >> 8;
         at = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10u : 0u;
     }
     c->region = CLOWNMDEMU_REGION_OVERSEAS;
@@ -629,15 +684,16 @@ static void proof_sound(const int16_t *pcm, uint32_t n);
 // only delay, loses one sample of 200 to the one before it.
 static int g_even;                      // the emulator has its thread
 static uint32_t sound_even(int16_t *pcm, uint32_t n) {
-    static const int16_t quiet[2 * SND_RATE / 60];
+    static const int16_t quiet[4 * SND_RATE / 60];
+    const int lead = gen_paged ? 4 : 2;     // the frames of sound kept: more where one may wait for the card
     static int32_t depth;
     static uint32_t at;
     int32_t room = moy_snd(pcm, 0);
     depth = depth == 0 ? room : depth;
     if (room == depth) {
-        moy_snd(quiet, 2 * SND_RATE / 60);
+        moy_snd(quiet, lead * SND_RATE / 60);
     }
-    if (depth - room <= 4 * SND_RATE / 60) {
+    if (depth - room <= (lead + 2) * SND_RATE / 60) {
         return n;
     }
     uint32_t kept = 0;
@@ -878,6 +934,19 @@ static uint32_t g_begun_pics;           // the emulator's: the pictures it began
 static uint32_t g_newest;               // the update's: of them, the one it shows
 static int g_size[PICS][2];             // each one's width and height
 
+// Of a cartridge in pages, a line of the log: how the reading kept up.
+static void say_pages(void) {
+    if (gen_paged) {
+        const gen_pages_said_t p = gen_pages_said();
+        fprintf(stderr, "gen: pages: waited %u times, %u us, %u the longest; %u read ahead\n", (unsigned)p.missed,
+                (unsigned)p.waited, (unsigned)p.longest, (unsigned)p.ahead);
+    }
+}
+
+static void iterate(void) {
+    ClownMDEmu_Iterate(g_emu);
+}
+
 static void play(int shown) {
 #ifdef GEN_PROF
     prof_from();
@@ -887,7 +956,11 @@ static void play(int shown) {
         g_cur = (int)(g_begun_pics % PICS);
         g_pw = 0;
     }
-    ClownMDEmu_Iterate(g_emu);
+    // A frame whose cartridge can't be read any more ends there (moy_rg.h).
+    if (!moy_rg_play(iterate)) {
+        g_ready = 0;
+        return;
+    }
     moy_rg_save_frame();
     if (shown) {
         picture_end();
@@ -1038,6 +1111,7 @@ void update(float dt) {
     if (g_emulated >= STATS_FRAMES) {
         fprintf(stderr, "gen: %u frames, %u drawn in %u ms\n", (unsigned)g_emulated, (unsigned)g_shown,
                 (unsigned)(g_secs * 1000.0f));
+        say_pages();
         g_emulated = g_shown = 0;
         g_secs = 0;
     }

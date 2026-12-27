@@ -68,9 +68,9 @@ static void bus_write(unsigned int address, cc_bool high, cc_bool low, cc_u16f w
 #define direct_ram(address) ((cc_u16l *)NULL)
 #endif
 
-// The 64 KB a word of 24 bits' address lies in, or NULL: most of what is read.
+// The block a word of 24 bits' address lies in, or NULL: most of what is read.
 #ifndef GEN_PLAIN_68K
-#define block_of(address) g_gen_bus.block[(address) >> 16]
+#define block_of(address) g_gen_bus.block[(address) / GEN_BLOCK]
 #else
 #define block_of(address) ((const cc_u16l *)NULL)
 #endif
@@ -83,7 +83,7 @@ static __attribute__((noinline)) cc_u16f read_other(unsigned int address, cc_boo
 unsigned int m68k_read_memory_8(unsigned int address) {
     const cc_u16l *block = block_of(address);
     if (block != NULL) {
-        return *((const cc_u8l *)block + ((address & 0xFFFFu) ^ 1u));   // a word's high byte is the even one
+        return *((const cc_u8l *)block + (address % GEN_BLOCK ^ 1u));   // a word's high byte is the even one
     }
     cc_bool odd = (address & 1u) != 0;
     return (read_other(address, !odd, odd) >> (odd ? 0 : 8)) & 0xFFu;
@@ -91,7 +91,7 @@ unsigned int m68k_read_memory_8(unsigned int address) {
 
 unsigned int m68k_read_memory_16(unsigned int address) {
     const cc_u16l *block = block_of(address);
-    return block != NULL ? block[(address & 0xFFFFu) / 2] : read_other(address, cc_true, cc_true) & 0xFFFFu;
+    return block != NULL ? block[address % GEN_BLOCK / 2] : read_other(address, cc_true, cc_true) & 0xFFFFu;
 }
 
 unsigned int m68k_read_memory_32(unsigned int address) {
@@ -166,7 +166,10 @@ unsigned int m68k_code_fetch_16(unsigned int pc) {
     if (word == NULL) {
         return bus_read(address, cc_true, cc_true) & 0xFFFFu;
     }
-    if (address < 0x400000u) {
+    if (address < 0x400000u && gen_paged) {
+        gen_page_code((g_gen_bus.banks[w] * GEN_WINDOW + address % GEN_WINDOW) / GEN_PAGE);
+        m68k_code_window(word - address % GEN_BLOCK / 2, pc - address % GEN_BLOCK, GEN_BLOCK);
+    } else if (address < 0x400000u) {
         m68k_code_window(g_gen_bus.words[w], pc - address % GEN_WINDOW, g_gen_bus.bytes[w]);
     } else {
         m68k_code_window(g_gen_bus.ram, pc & ~0xFFFFu, 0x10000);
@@ -187,15 +190,30 @@ void gen_bus_remap(const ClownMDEmu *emu) {
     for (unsigned int w = 0; w < 8; w++) {
         cc_u32f from = g_gen_bus.banks[w] * (cc_u32f)GEN_WINDOW;
         cc_bool ours = g_gen_bus.in && from < rom && !(w >= 4 && g_gen_bus.save);
-        g_gen_bus.words[w] = ours ? emu->cartridge_buffer + from / 2 : NULL;
+        g_gen_bus.words[w] = ours && !gen_paged ? emu->cartridge_buffer + from / 2 : NULL;
         g_gen_bus.bytes[w] = !ours ? 0 : rom - from < GEN_WINDOW ? (cc_u32l)(rom - from) : GEN_WINDOW;
-        for (unsigned int b = 0; b < GEN_WINDOW >> 16; b++) {
-            g_gen_bus.block[w * (GEN_WINDOW >> 16) + b] =
-                (b + 1) << 16 <= g_gen_bus.bytes[w] ? g_gen_bus.words[w] + (b << 15) : NULL;
+        for (unsigned int b = 0; b < GEN_WINDOW / GEN_BLOCK; b++) {
+            g_gen_bus.block[w * (GEN_WINDOW / GEN_BLOCK) + b] =
+                !gen_paged && (b + 1) * GEN_BLOCK <= g_gen_bus.bytes[w] ? g_gen_bus.words[w] + b * GEN_BLOCK / 2 : NULL;
         }
     }
-    for (unsigned int b = 0xE0; b < 0x100; b++) {
-        g_gen_bus.block[b] = g_gen_bus.ram;
+    for (unsigned int at = 0xE00000u; at < 0x1000000u; at += GEN_BLOCK) {
+        g_gen_bus.block[at / GEN_BLOCK] = g_gen_bus.ram + (at & 0xFFFFu) / 2;
+    }
+}
+
+const cc_u16l *gen_bus_page(unsigned int address) {
+    const unsigned int w = address / GEN_WINDOW;
+    return g_gen_bus.block[address / GEN_BLOCK] =
+        gen_page((g_gen_bus.banks[w] * GEN_WINDOW + address % GEN_WINDOW) / GEN_PAGE);
+}
+
+void gen_bus_unmap(uint32_t page) {
+    for (unsigned int w = 0; w < 8; w++) {
+        uint32_t in = page - g_gen_bus.banks[w] * (GEN_WINDOW / GEN_PAGE);
+        if (in < GEN_WINDOW / GEN_PAGE) {
+            g_gen_bus.block[w * (GEN_WINDOW / GEN_BLOCK) + in] = NULL;
+        }
     }
 }
 

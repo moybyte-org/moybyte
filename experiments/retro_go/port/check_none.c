@@ -3,6 +3,7 @@
 // card (moy_rg_save.c, moy_rg_match.c), and calls none but moy_cfg, whose
 // console set nothing, and the last.
 #include <stdlib.h>
+#include <string.h>
 
 #include "moybyte/cart.h"
 
@@ -12,8 +13,13 @@ int32_t moybyte_menuitem(int32_t index, const char *label, uint32_t label_n) {
 }
 
 int32_t moy_cfg(const char *key, int32_t key_len, char *dst, int32_t n) {
-    (void)key, (void)key_len, (void)dst, (void)n;
-    return -1;
+    // The memory for the game's file, OPENED_KIB of the run's own.
+    const char *kib = getenv("OPENED_KIB");
+    if (kib == NULL || key_len != 10 || memcmp(key, "opened_kib", 10) != 0 || (int32_t)strlen(kib) > n) {
+        return -1;
+    }
+    memcpy(dst, kib, strlen(kib));
+    return (int32_t)strlen(kib);
 }
 
 int32_t moy_erase(const char *path, int32_t n) {

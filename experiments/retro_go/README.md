@@ -35,7 +35,7 @@ so a core is a row in `build.py`'s `CORES` and one in the manifest's
 | Master System, Game Gear | `.sms` `.gg` | SMS Plus (Retro-Go), MAME's Z80 | GPL-2.0 | the same |
 | PC Engine | `.pce` | PCE-GO (Retro-Go) | GPL-2.0 | the same |
 | Super Nintendo | `.sfc` `.smc` | Supafaust | GPL-2.0 | every board with a screen, the browser |
-| Mega Drive | `.md` `.gen` `.smd` `.bin` | clownmdemu, Musashi, MAME's Z80 | AGPL-3.0 | the P4s, the browser |
+| Mega Drive | `.md` `.gen` `.smd` `.bin` | clownmdemu, Musashi, MAME's Z80 | AGPL-3.0 | every board with a screen (an S3 draws every second frame), the browser |
 | Game Boy Advance | `.gba` | gpSP | GPL-3.0 | every board with a screen (an S3 slows in heavy scenes), the browser |
 | PlayStation | `.cue` `.iso` `.pbp` | PCSX ReARMed | GPL-3.0 | the P4s, the browser |
 
@@ -58,13 +58,13 @@ ROM readable as `open.<ext>`. Opening a ROM from Files goes the same way.
 A Mega Drive ROM is a `.gen` or `.smd` file anywhere, and in the Roms folder
 a `.md` or `.bin` one too (`runtime/system/intents.py`'s `ROM_NAMES`: those
 are a note's name and any raw file's); the library lists a `.md` or `.bin`
-that has a cartridge's header. Mega Drive and PlayStation
+that has a cartridge's header. PlayStation
 games run natively on the P4s alone, and an S3 says it needs a faster console:
-the manifest names no `esp32s3` module for them (`build.py gen --chip esp32s3`
-still builds one, to measure with). A Super Nintendo cartridge is held whole,
-but on an S3 one of more than 2 MB: as much of it as there is room for, a
-megabyte at least, and the rest read from its file as the game comes to it
-(`port/faust/pages.h`).
+the manifest names no `esp32s3` module for them. A Super Nintendo cartridge is
+held whole, but on an S3 one of more than 2 MB: as much of it as there is room
+for, a megabyte at least, and the rest read from its file as the game comes to
+it (`port/faust/pages.h`). A Mega Drive one is held in the same way on an S3
+that has no room for all of it, 768 KB at least (`port/gen_pages.h`).
 
 A game the library opened ends at the library (the pause card's Quit, the
 stop card's Home, the lobby's Quit, on a desk board in the game's window;
@@ -180,6 +180,7 @@ sanitizer.
 | `port/gen_beside.c`, `port/gen_beside.h` | the Mega Drive module's second thread: a drawn frame's lines, from a video memory of its own that the emulator's writes come to in a list, and the FM chip's sound from a second chip that takes the first's writes with the samples between them, while the emulator's own keeps the timers and the busy flag a game reads (`--plain fm`, `--plain beside`) |
 | `port/gen_bus.h` | the cartridge and the work RAM as the 68000 and the Z80 read them with no call into the core's bus, and when a half megabyte of the cartridge may be (`build.py --plain 68k`: the 68000 on the bus alone) |
 | `clownmdemu.patch` | what `fetch.sh` applies to clownmdemu, each part under a define of its own, which `build.py` sets: its Mega CD's memory not kept, and the frontend called with each byte written to video memory and to the chip's copy of the sprite table |
+| `port/gen_pages.c`, `port/gen_pages.h` | a cartridge the console has no room for, in pages of 8 KB read from its file as the CPUs come to them, the next ones ahead of them on a thread of its own |
 | `port/gen_m68k.c`, `port/gen_m68kconf.h` | the Mega Drive module's 68000: Musashi behind the interface clownmdemu asks its own CPU for (`clown68000.h`), which is not compiled: it leaves a faulting instruction by `longjmp`, and a module has no `setjmp` |
 | `mame.patch` | what `fetch.sh` applies to MAME's Z80: the flags of an addition and a subtraction worked out and not read from two tables of 128 KB, under a define `port/gen_z80.cpp` sets (`port/moy_z80.cpp` keeps the tables) |
 | `musashi.patch` | what `fetch.sh` applies to Musashi: its FPU, its MMU and the SoftFloat they are made of out (a 68000 has neither, and SoftFloat's terms are its own), its bus error's `setjmp` with the registers it saved every instruction, and the table of an instruction's cycles kept for as many CPUs as a build asks for; and, each under a define `port/gen_m68kconf.h` sets, an instruction's words read in place, its handler and its cycles in one table, and the turns of a loop that only waits run at once, to the same machine (`build.py --plain 68k`: none of them; `check_gen.py`'s `waits`); and an interrupt taken with no instruction run (`m68k_take_irq`), so the core's acknowledgement is always of the level taken (`check_gen.py`'s `interrupts`) |
@@ -251,7 +252,7 @@ sanitizer.
 | `leave_check.py` | the library, a game, its pause card's row and Quit back to the library on the ROM picked, on the host console, native or `--wasm`, over the two ROMs `--roms` names |
 | `lockstep_check.py` | each homebrew ROM's frames under `node_host.mjs` as a match plays it, at 60 and 30 Hz, the same whatever the clock |
 | `gen_z80_check.py`, `port/gen_z80_check.cpp` | the Mega Drive's two Z80s, MAME's and the core's own, every opcode from random registers and memory: what they do not agree on is a list with names, and which side the Z80's papers are on; and random loops with the turns of those that only wait gone over |
-| `check_gen.py`, `port/gen_check.c` | the Mega Drive frontend and core built for this machine with no console, once with every fast way off and once with each, over the core's own Z80 and over MAME's: a homebrew game and cartridges it writes itself (video memory, bank switches, save RAM, the Z80's bus, a DMA that stops the 68000, the FM chip's timer and reset; and random pictures in every mode, changed mid-frame) play the same, memory, pictures and sound, the second thread held up or not, and built to run ahead, in a match or out of one, where the picture the console shows stands while the emulator runs |
+| `check_gen.py`, `port/gen_check.c` | the Mega Drive frontend and core built for this machine with no console, once with every fast way off and once with each, over the core's own Z80 and over MAME's: a homebrew game and cartridges it writes itself (video memory, bank switches, save RAM, the Z80's bus, a DMA that stops the 68000, the FM chip's timer and reset; and random pictures in every mode, changed mid-frame) play the same, memory, pictures and sound, the second thread held up or not, the cartridge whole or in pages, and built to run ahead, in a match or out of one, where the picture the console shows stands while the emulator runs |
 | `check_lines.py`, `port/lines_check.c` | the GBA frontend and core built for this machine with no console, a homebrew game played twice over the same presses, the emulator drawing every line and the thread drawing them late, from the game's video memory and, a frame late, from the renderer's own: every picture and the sound the same |
 | `check_gba_cpu.py`, `port/gba_cpu_check.cc` | random instructions one at a time on gpSP's own interpreter and on `port/gba_cpu.cc`, from the same random machine: the registers, cycles and memories the same after each |
 | `check_jit.py` | the GBA module's P4 build, its JIT among it, run by qemu's user mode, a homebrew game played with memory to spare, with none left once it is open, and with tables it fills: never left to the interpreter, every picture and the sound the same |
