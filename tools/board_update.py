@@ -36,6 +36,7 @@ SPARE = 2 << 20                 # free on the card beside what is sent
 QUIET_S = 180                   # the quiet check's length ...
 QUIET_STEP_S = 20               # ... and its looks
 TRIALS = "trials.json"          # what this PC sent to which console
+LOST_MAX = 8                    # connections a file may lose on its way
 BACK_S = 300                    # install and boot, at most
 BAD = re.compile(r"^\S+ (?:emerg|alert|crit|err) |Traceback|panic")     # a line of the shell's `log`
 
@@ -104,22 +105,47 @@ def _sent(board, raw, text):
     board_net._write(TRIALS, json.dumps(got, indent=1, sort_keys=True) + "\n")
 
 
-def send(b, files, say):
-    """`files` ((name, bytes) ...) into the card's update folder, in order."""
+def send(open_board, files, say, sleep=time.sleep):
+    """`files` ((name, bytes) ...) into the card's update folder, in order. A
+    connection that ends on the way is opened again and the file goes on from
+    where it was: megabytes over Wi-Fi to a board that writes them to its card
+    meanwhile meet one that stalls."""
     import push_cart as pc
-    if not pc.install(b, pc.HELPERS + pc.NET_HELPERS):
-        raise UpdateError("the console did not take the copy's helpers: %s" % b.last_error)
-    b.pyexec("import os\ntry:\n    _gated(lambda: os.mkdir('/sd/update'))\nexcept OSError:\n    pass")
-    for name, raw in files:
-        dst = "/sd/update/" + name
-        say("sending %s, %d KB" % (name, len(raw) // 1024))
-        got = pc._upload_net(b, raw, dst, pc.NetLink(), name, False)
-        if got != hashlib.sha256(raw).hexdigest()[:12]:
-            raise UpdateError("%s did not arrive whole" % name)
-        ok = b.pyexec("import os\ndef _go():\n    try:\n        os.remove(%r)\n    except OSError:\n"
-                      "        pass\n    os.rename(%r, %r)\n_gated(_go)" % (dst, dst + ".new", dst))
-        if not ok:
-            raise UpdateError("%s did not take its name on the card: %s" % (name, b.last_error))
+    b = None
+    try:
+        for name, raw in files:
+            dst = "/sd/update/" + name
+            want = hashlib.sha256(raw).hexdigest()[:12]
+            say("sending %s, %d KB" % (name, len(raw) // 1024))
+            sent, lost = [0], 0
+            while True:
+                try:
+                    if b is None:
+                        b = open_board()
+                        if not pc.install(b, pc.HELPERS + pc.NET_HELPERS):
+                            raise UpdateError("the console did not take the copy's helpers: %s" % b.last_error)
+                        b.pyexec("import os\ntry:\n    _gated(lambda: os.mkdir('/sd/update'))\n"
+                                 "except OSError:\n    pass")
+                    if lost and b.pyval("ws._g['_sha'](%r, %d)" % (dst, len(raw)), timeout=90) == want:
+                        break               # it had its name before the connection ended
+                    if pc._upload_net(b, raw, dst, pc.NetLink(), name, False, sent) != want:
+                        raise UpdateError("%s did not arrive whole" % name)
+                    if not b.pyexec("import os\ndef _go():\n    try:\n        os.remove(%r)\n    except OSError:\n"
+                                    "        pass\n    os.rename(%r, %r)\n_gated(_go)" % (dst, dst + ".new", dst)):
+                        raise UpdateError("%s did not take its name on the card: %s" % (name, b.last_error))
+                    break
+                except board_net.NetRefused as exc:
+                    lost += 1
+                    if lost > LOST_MAX:
+                        raise
+                    say("%s, at %d of %d KB: once more" % (exc, sent[0] // 1024, len(raw) // 1024))
+                    if b is not None:
+                        b.close()
+                        b = None
+                    sleep(10)
+    finally:
+        if b is not None:
+            b.close()
 
 
 def try_(board, image, manifest, was, open_board, say=print):
@@ -140,11 +166,7 @@ def try_(board, image, manifest, was, open_board, say=print):
     if 0 <= st["free"] < need:
         raise UpdateError("the card there has %d MB free and three images need %d MB more" % (
             st["free"] >> 20, need >> 20))
-    b = open_board()
-    try:
-        send(b, files, say)
-    finally:
-        b.close()
+    send(open_board, files, say)
     rc, said = ask(board, "update try")
     if rc != 0:
         raise UpdateError("the console refused it, and nothing changed there")
@@ -171,11 +193,7 @@ def send_back(board, was, open_board, say=print):
         raise UpdateError(st["said"])
     if was:
         old, text = pair(board, *was)
-        b = open_board()
-        try:
-            send(b, [("was.bin", old), ("was.json", text)], say)
-        finally:
-            b.close()
+        send(open_board, [("was.bin", old), ("was.json", text)], say)
     elif not st["old"]:
         raise UpdateError("the card there lost the old version: give its signed pair, --was IMAGE MANIFEST")
     try:

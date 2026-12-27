@@ -406,6 +406,7 @@ def pc(tmp_path, monkeypatch):
     monkeypatch.setenv("MOYBYTE_SESSION_DIR", str(tmp_path / "sessions"))
     monkeypatch.setattr(board_net, "SSH", [sys.executable, os.path.join(ROOT, "tests", "remote_peer.py")])
     monkeypatch.setattr(board_net, "_PERMITS", {})
+    monkeypatch.setattr(board_net, "_lookup", lambda host: "192.0.2.7")
     monkeypatch.setenv("PEER_QUIET", "-1")
     monkeypatch.setenv("PEER_CLOCK", "23:15")
     monkeypatch.setenv("PEER_LOG", str(tmp_path / "log"))
@@ -555,3 +556,18 @@ def test_pairing_asks_the_console_and_keeps_its_key(pc, monkeypatch, capsys, ws)
     monkeypatch.setitem(S._state, "serving", False)
     assert board.main(["guition_p4", "pair"]) == 0 and "SSH is off now" in capsys.readouterr().out
     assert board_net.console("guition_p4")["host"] == S.hostname(ws) + ".local"
+
+
+def test_a_name_that_goes_unheard_leaves_the_address_it_had(pc, monkeypatch):
+    asked = []
+
+    def answer(host):
+        asked.append(host)
+        if len(asked) == 3:
+            return "192.0.2.9"
+        raise OSError("not known")
+    monkeypatch.setattr(board_net, "_lookup", answer)
+    monkeypatch.setattr(board_net, "time", types.SimpleNamespace(sleep=lambda s: None))
+    assert board_net.address("guition_p4") == "192.0.2.9" and len(asked) == 3
+    assert board_net.address("guition_p4") == "192.0.2.9" and len(asked) == 4
+    assert board_net.argv("guition_p4")[-1] == "moy@192.0.2.9"

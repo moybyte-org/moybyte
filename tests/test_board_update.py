@@ -172,20 +172,32 @@ def test_a_lost_old_version_is_said_and_sent_again(far, capsys):
 
 
 def test_the_copy_lands_under_its_name(pc, monkeypatch):    # noqa: F811
-    """`send` itself, over the peer: whole, and renamed once whole."""
-    raw = os.urandom(30000)
+    """`send` itself, over the peer: whole, and renamed once whole, though
+    its connection ends twice on the way."""
+    raw = os.urandom(50000)
     board_net.permit("guition_p4", "update try")
-    b = board.attach("guition_p4", board.boards(), "net:guition_p4", True)
-    real = b.pyexec, b.pyval
     folder = str(pc.dir / "carts")
+    ends = [3, 9]                       # the pieces after which one ends
+    opened, pieces, said = [], [], []
 
-    def here(fn):
-        return lambda code, *a, **kw: fn(code.replace("/sd/update", folder), *a, **kw)
-    b.pyexec, b.pyval = here(real[0]), here(real[1])
-    try:
-        U.send(b, [("try.bin", raw)], lambda s: None)
-        U.send(b, [("try.bin", raw[:9000])], lambda s: None)
-    finally:
-        b.close()
-    assert os.listdir(folder) == ["try.bin"]
+    def there():
+        b = board.attach("guition_p4", board.boards(), "net:guition_p4", True)
+        opened.append(b)
+        real = b.pyexec, b.pyval
+
+        def val(code, *a, **kw):
+            if "_add" in code:
+                pieces.append(code[:60])
+                if len(pieces) in ends:
+                    raise board_net.NetRefused("guition_p4 closed the connection")
+            return real[1](code.replace("/sd/update", folder), *a, **kw)
+        b.pyexec = lambda code, *a, **kw: real[0](code.replace("/sd/update", folder), *a, **kw)
+        b.pyval = val
+        return b
+    U.send(there, [("try.bin", raw), ("try.json", b"{}")], said.append, sleep=lambda s: None)
+    assert len(opened) == 2 and any("once more" in line for line in said), said
+    assert sorted(os.listdir(folder)) == ["try.bin", "try.json"]
+    assert (pc.dir / "carts" / "try.bin").read_bytes() == raw
+    assert len(pieces) == 7             # five pieces and one again, and the manifest
+    U.send(there, [("try.bin", raw[:9000])], lambda s: None)
     assert (pc.dir / "carts" / "try.bin").read_bytes() == raw[:9000]

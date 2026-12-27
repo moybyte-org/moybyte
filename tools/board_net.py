@@ -8,6 +8,8 @@ consoles (`console_key`), their pinned host keys (`console_hosts`) and
 
     {"guition_p4": {"host": "NAME.local", "port": 22, "hours": ["07:00", "22:00"]}}
 
+and `address`, where its name last answered.
+
 `tools/board.py BOARD pair`, with the console on its cable, writes all three.
 No message names the host: an address of somebody's home stays out of logs.
 
@@ -30,6 +32,7 @@ import json
 import os
 import queue
 import re
+import socket
 import subprocess
 import threading
 import time
@@ -139,6 +142,29 @@ def permit(board, verb, asked=False, in_use=False):
 # -- the connection -----------------------------------------------------------------
 
 
+def _lookup(host):
+    return socket.getaddrinfo(host, None, socket.AF_INET)[0][4][0]
+
+
+def address(board, tries=5):
+    """Where the console is: what its name answers now, kept (`address`), or
+    the one kept. A `.local` name can go unheard on a network that answers,
+    and the pinned host key says whether it is the console that is there."""
+    c = console(board)
+    for _ in range(1 if c.get("address") else tries):
+        try:
+            at = _lookup(c["host"])
+        except OSError:
+            time.sleep(1)
+            continue
+        if at != c.get("address"):
+            got = consoles()
+            got[board]["address"] = at
+            _write(CONSOLES, json.dumps(got, indent=1, sort_keys=True) + "\n")
+        return at
+    return c.get("address") or c["host"]
+
+
 def argv(board, line=None):
     c = console(board)
     return SSH + [
@@ -146,8 +172,8 @@ def argv(board, line=None):
         "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "PreferredAuthentications=publickey",
         "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=" + path(HOSTS),
         "-o", "HostKeyAlias=" + alias(board), "-o", "CheckHostIP=no", "-o", "LogLevel=ERROR",
-        "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=3",
-        "moy@" + c["host"]] + ([line] if line else [])
+        "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=6",
+        "moy@" + address(board)] + ([line] if line else [])
 
 
 def alias(board):
@@ -167,8 +193,7 @@ def said(board, err):
         return ("%s answers with another host key than the paired one: pair it again by its cable "
                 "if its card or store was replaced" % board)
     if "Could not resolve hostname" in err:
-        return ("%s was not found by its name on the network. It may be off, or the name was not "
-                "heard this once: ask again" % board)
+        return "%s was not found by its name on the network: it may be off" % board
     if not err or ENDED.search(err) and "kex_exchange" not in err:
         return "%s closed the connection" % board
     return err
@@ -300,7 +325,6 @@ def shell(board, line, stdout=None):
 def public_key():
     """This PC's key for consoles, made at its first pairing: its public half."""
     if not os.path.exists(path(KEY)):
-        import socket
         os.makedirs(folder(), exist_ok=True)
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C",
                         "board.py on " + socket.gethostname(), "-f", path(KEY)], check=True)

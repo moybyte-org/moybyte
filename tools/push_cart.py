@@ -621,18 +621,22 @@ def _add(p, at, s):
 """
 
 
-def _upload_net(b, raw, dst, link, name, verbose):
+def _upload_net(b, raw, dst, link, name, verbose, sent=None):
     """`_upload`'s for a NetLink: each piece written at its own offset, so
-    one asked for twice changes nothing."""
+    one asked for twice changes nothing. `sent` is a list of one number, the
+    bytes there already, moved on with each piece: a caller whose connection
+    ended goes on from it over the next."""
+    sent = [0] if sent is None else sent
     import base64
     tmp = dst + ".new"
-    for at in range(0, max(len(raw), 1), link.window):
+    for at in range(sent[0], max(len(raw), 1), link.window):
         piece = base64.b64encode(raw[at:at + link.window]).decode()
-        if b.pyval("ws._g['_add'](%r, %d, %r)" % (tmp, at, piece), timeout=30) != 1:
+        if b.pyval("ws._g['_add'](%r, %d, %r)" % (tmp, at, piece), timeout=90) != 1:
             why = str(getattr(b, "last_error", None))
             if "28" in why:
                 raise StoreFull("%s did not fit: the board's store is full" % name)
             raise RuntimeError("%s: the console did not take the piece at %d: %s" % (name, at, why))
+        sent[0] = at + link.window
         if verbose:
             print("     %d/%d" % (min(at + link.window, len(raw)), len(raw)))
     return b.pyval("ws._g['_sha'](%r, %d)" % (tmp, len(raw)), timeout=30.0 + len(raw) / READ_BACK_BPS)
