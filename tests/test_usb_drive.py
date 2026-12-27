@@ -67,7 +67,6 @@ def card():
 
 vfs.VfsFat.mkfs(Plain())
 vfs.mount(card(), "/sd")
-os.mkdir("/sd/moybyte")
 with open("/sd/moybyte/kept.txt", "w") as f:
     f.write("from the console")
 print("HOLD_WHILE_MOUNTED", errno(lambda: moy_store.card_hold(True)))
@@ -120,7 +119,7 @@ def test_the_store_is_held_closed_while_the_card_is_on_usb(tmp_path):
         assert lines[verb] == ebusy, (verb, lines)
     assert lines["STORE_WRITE"] == "True"
     assert lines["HELD_AFTER"] == "False"
-    assert lines["FILES"] == "from_usb.txt,kept.txt"
+    assert lines["FILES"] == ".move,from_usb.txt,kept.txt"  # the renames' note (moy_vol.h)
     assert lines["COMPUTER"] == "from the computer"
     assert lines["CONSOLE"] == "from the console"
     assert lines["AFTER"] == "open again"

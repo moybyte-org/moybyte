@@ -469,7 +469,9 @@ else:
     moy_store.kvol_load(None)
     vfs.mount(moy_store.KVfs(), "/v")
 D = moy_ufiles.file_kind_dir("docs", "/v/moybyte/carts")
-for d in ("/v/moybyte", "/v/moybyte/carts", "/v/moybyte/files", D):
+if FS != "fat":                     # a card has it from its mount (moy_vol_fat_moves)
+    os.mkdir("/v/moybyte")
+for d in ("/v/moybyte/carts", "/v/moybyte/files", D):
     os.mkdir(d)
 for i in range(@N@):
     with open(D + "/doc%03d.md" % i, "w") as f:
