@@ -2464,6 +2464,17 @@ def test_a_changed_impl_hook_starts_genhdr_afresh(tmp_path):
     assert _config_guard(bd, out, MOY_INDEX_IMPL="py", CI="1") is True  # not a hook
 
 
+def test_the_frame_meters_switch_starts_genhdr_afresh_both_ways(tmp_path):
+    bd, out = _config_board(tmp_path)
+    _config_guard(bd, out)
+    for on in ("1", ""):
+        (out / "genhdr").mkdir()
+        assert _config_guard(bd, out, MOYBYTE_STEAL_METER=on) is False
+        (out / "genhdr").mkdir()
+        assert _config_guard(bd, out, MOYBYTE_STEAL_METER=on) is True
+        (out / "genhdr").rmdir()
+
+
 def test_a_changed_board_header_starts_genhdr_afresh(tmp_path):
     """mpconfigboard.h turning a port module off (MICROPY_PY_BLUETOOTH 0) left
     `undefined reference to mp_module_bluetooth` until genhdr was deleted."""
