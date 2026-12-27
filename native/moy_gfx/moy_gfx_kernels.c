@@ -609,7 +609,11 @@ void mg_blit565_resize(uint16_t *dst, size_t dcap, int dw, int dh,
             memcpy(out, out - dw, (size_t)n * 2u);
             continue;
         }
-        mg_resize_row(out, n, src + (size_t)row * (size_t)sw, u0, sx);
+        if (tw == sw) {                          /* at its own width: a copy */
+            memcpy(out, src + (size_t)row * (size_t)sw + (x0 - dx), (size_t)n * 2u);
+        } else {
+            mg_resize_row(out, n, src + (size_t)row * (size_t)sw, u0, sx);
+        }
         last = row;
     }
 }

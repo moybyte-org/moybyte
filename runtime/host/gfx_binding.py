@@ -94,6 +94,8 @@ _SIGS = (
     ("mg_fill_rect", [_P, _Z, _I, _I, _I, _I, _I, _I], None),
     ("mg_backdrop", [_P, _Z, _I, _I, _I, _I, _I, _P, _Z, ctypes.c_uint16, _I,
                      _I, _I, _I, _I], _I),
+    ("mg_drawing", [_P, _I, _I, _P, _Z, _I, _I, _I, _I, _I], _I),
+    ("mg_drawing_moved", [_P, _Z, _P, _Z, _I, _I, _P], _I),
     ("mg_fill_spans", [_P, _Z, _I, _P, _I, _I, _I, _I, _P,
                        _I, _I, _I, _I, _I, _I], None),
     ("mg_scroll_rect", [_P, _Z, _I, _I, _I, _I, _I, _I, _I], None),
@@ -265,6 +267,23 @@ def backdrop(buf, stride, ox, oy, w, h, rec, bg, swap, cx0, cy0, cx1, cy1):
     return _lib().mg_backdrop(ctypes.cast(arr, _P), cap, int(stride), int(ox), int(oy),
                               int(w), int(h), rec, len(rec), int(bg) & 0xFFFF,
                               1 if swap else 0, int(cx0), int(cy0), int(cx1), int(cy1))
+
+
+def drawing(buf, w, h, file, swap, cx0, cy0, cx1, cy1):
+    """A drawing's file (native/moy_gfx/moy_backdrop.h) into the w x h buffer
+    within the clip: the shapes drawn, or -1."""
+    arr, cap = _buf(buf)
+    assert cap >= w * h
+    return _lib().mg_drawing(ctypes.cast(arr, _P), int(w), int(h), bytes(file), len(file),
+                             1 if swap else 0, int(cx0), int(cy0), int(cx1), int(cy1))
+
+
+def drawing_moved(a, b, w, h):
+    """Where two drawings differ at w x h, (x0, y0, x1, y1), or None: whole."""
+    box = (ctypes.c_int * 4)()
+    ok = _lib().mg_drawing_moved(bytes(a), len(a), bytes(b), len(b), int(w), int(h),
+                                 ctypes.cast(box, _P))
+    return tuple(box) if ok else None
 
 
 def fill_spans(dst, dw, dh, arr, n, ox, oy, col, pal, cam_x, cam_y,

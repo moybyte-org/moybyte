@@ -90,6 +90,13 @@ def test_a_slot_is_a_dashed_outline_and_no_plate(tmp_path):
     assert 0.3 < sum(side) / len(side) < 0.8 and sum(a != b for a, b in zip(side, side[1:])) > 8
 
 
+def test_a_cells_picture_lies_under_it_and_no_look_dims_it(tmp_path):
+    im = _page(tmp_path, 'look = "open", image = "pic"', 'ui.label("Out")', picture_dim=0.5)
+    r, g, b = im.getpixel((150, 300))
+    assert abs(r - 40) < 10 and abs(g - 90) < 10 and abs(b - 200) < 10
+    assert _ink(im) > 1000
+
+
 def test_a_look_of_rules_has_no_plate_and_a_line_between_cells(tmp_path):
     plates, rules = (_page(tmp_path / c, 'look = "card"', "", cards=c).convert("L") for c in ("plates", "rules"))
     y = 250

@@ -32,12 +32,19 @@ target_sources(usermod_moy_gfx INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/moy_gfx_dma.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_gfx_base.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_text.c
-    ${CMAKE_CURRENT_LIST_DIR}/moy_backdrop.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_shape.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_path.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_scr.c
     ${CMAKE_CURRENT_LIST_DIR}/libmoy_kernels.c
 )
+
+# A theme's backdrop, an app's drawing and the toolkit's large smooth letters: the widget
+# toolkit's, so an image without it (the XIAO Zero) has none of them.
+if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/../moy_ui)
+    target_sources(usermod_moy_gfx INTERFACE ${CMAKE_CURRENT_LIST_DIR}/moy_backdrop.c)
+else()
+    target_compile_definitions(usermod_moy_gfx INTERFACE MOY_GFX_NO_TOOLKIT=1)
+endif()
 
 target_include_directories(usermod_moy_gfx INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}

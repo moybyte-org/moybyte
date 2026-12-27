@@ -1,9 +1,11 @@
 """A page on which only a picture moved draws the picture's place alone (`uit_frame`), whatever
 the app is written in, and the glass holds the page drawn whole: a picture put again, one put
-the first time, a picture shown in several places, as a control's icon; and a page with a popover or a dialog over it, or a pointer."""
+the first time, a drawing whose shapes moved, a picture shown in several places, under words,
+as a control's icon; and a page with a popover or a dialog over it, or a pointer."""
 import json
 import os
 import shutil
+import struct
 import sys
 
 import pytest
@@ -15,12 +17,13 @@ sys.path[:0] = [HERE]
 from test_app_page_rest import _is_whole  # noqa: E402
 
 
-def _sky(x):
-    """A sky with one round cloud at x (thousandths)."""
-    from runtime import moy_carts
-    b = moy_carts.encode_moyimg(48, 48, bytes(7 if (i % 48 - x * 48 // 1000) ** 2 + (i // 48 - 14) ** 2 < 36 else 12
-                                              for i in range(48 * 48)))
-    return b.encode() if isinstance(b, str) else b
+def _drawing(x):
+    """A sky with one round cloud at x (thousandths) and a still hill."""
+    def shape(kind, rgb, *at):
+        return struct.pack("<BBBBBB", kind, 0, 0, 255, 1, len(at)) + struct.pack("<hBBB", 0, *rgb) \
+            + struct.pack("<%dh" % len(at), *at)
+    return (b"MSHP\x01" + bytes((90, 140, 200)) + shape(4, (90, 140, 200), 0, 0, 1000, 1000, 0)
+            + shape(2, (250, 240, 220), x, 300, 90) + shape(3, (60, 120, 60), 500, 1000, 600, 250))
 
 
 def _dots(n):
@@ -32,12 +35,12 @@ def _dots(n):
 # what a step does, one each sixth frame (`_step`): a key and the bytes put under it (or its drop), or a state and
 # what it is.
 # "late" is put the first time at the fourth.
-STEPS = [("sky", _sky(200)), ("dot", _dots(1)), ("sky", _sky(230)), ("late", _dots(2)), ("dot", _dots(3)),
-         ("sky", _sky(260)), ("late", _dots(4)), ("sky", _sky(900)),
-         ("menu", True), ("sky", _sky(300)), ("dot", _dots(5)), ("menu", False), ("sky", _sky(330)),
-         ("ask", True), ("sky", _sky(360)), ("late", _dots(6)), ("ask", False), ("sky", _sky(390)),
-         ("dot", b"no picture"), ("sky", _sky(420)), ("dot", _dots(7)), ("sky", _sky(450)),
-         ("dot", "drop"), ("sky", _sky(480)), ("dot", _dots(8)), ("late", _dots(9))]
+STEPS = [("sky", _drawing(200)), ("dot", _dots(1)), ("sky", _drawing(230)), ("late", _dots(2)), ("dot", _dots(3)),
+         ("sky", _drawing(260)), ("late", _dots(4)), ("sky", _drawing(900)),
+         ("menu", True), ("sky", _drawing(300)), ("dot", _dots(5)), ("menu", False), ("sky", _drawing(330)),
+         ("ask", True), ("sky", _drawing(360)), ("late", _dots(6)), ("ask", False), ("sky", _drawing(390)),
+         ("dot", b"no picture"), ("sky", _drawing(420)), ("dot", _dots(7)), ("sky", _drawing(450)),
+         ("dot", "drop"), ("sky", _drawing(480)), ("dot", _dots(8)), ("late", _dots(9))]
 
 LUA = '''ui.app("Spot", { icon = "calc" })
 local s = ui.state { sky = ui.IMAGE, dot = ui.IMAGE, late = ui.IMAGE, menu = false, ask = false,
@@ -62,9 +65,9 @@ ui.hook("opened", function()
 end)
 ui.page("p", function()
   ui.split({ dir = "col", sizes = { 90, "1*" } }, function()
-    ui.group("", function()
-      ui.picture("sky", { side = 60 })
-      ui.label("Words under it")
+    ui.group("", { look = "open", image = "sky" }, function()
+      ui.label("Words over the sky")
+      ui.label("and a second line")
     end)
     ui.group("", function()
       ui.picture("dot", { side = 40 })
@@ -122,9 +125,9 @@ ui.hook("opened", opened)
 def build():
     with ui.page("Spot"):
         with ui.split("col", sizes=(90, "1*")):
-            with ui.group(""):
-                ui.picture("sky", side=60)
-                ui.label("Words under it")
+            with ui.group("", look="open", image="sky"):
+                ui.label("Words over the sky")
+                ui.label("and a second line")
             with ui.group(""):
                 ui.picture("dot", side=40)
                 ui.button("go", icon="own:dot", label="Go")
@@ -289,9 +292,11 @@ def test_a_pictures_place_alone_is_drawn_and_the_glass_holds_the_whole_page(fron
         drew[0] = ws.frame_state.frames_drawn
     _run(tmp_path, front, each)
     assert len(spots) >= 15 and len(looks) > 12, (len(spots), len(looks), spots)
+    # a cloud that moved: the place it left and the one it came to, no more of the sky
+    assert any(b[2] - b[0] < 40 and b[3] - b[1] < 40 for b in spots), spots
 
 
-SKY = [("sky", _sky(200 + 20 * i)) for i in range(8)]
+SKY = [("sky", _drawing(200 + 20 * i)) for i in range(8)]
 
 
 @pytest.mark.parametrize("front", ["python", "lua", "compiled"])
@@ -324,3 +329,42 @@ def test_a_pointer_over_the_picture_stays(front, tmp_path):
                 _is_whole(ws, drv)
     _run(tmp_path, front, each, SKY)
     assert len(spots) >= 6, spots
+
+
+@pytest.mark.parametrize("bufs", (1, 2, 3))
+@pytest.mark.parametrize("front", ["python", "lua", "compiled"])
+def test_a_change_of_the_app_s_own_is_one_frame_whichever_buffer_is_shown(front, bufs, tmp_path):
+    """The glass's buffers presented in turn, as a board's: a picture that moved is one frame of its
+    window and none of the desk about it, and a buffer that was away for the steps between shows
+    them all, with nothing beside the picture's place touched. (A Python app's change still asks for
+    the desk's frame, and the compiled one here is stepped by a key, whose frames follow it.)"""
+    held, spots, more, drew = [], [], [], [0]
+
+    def each(ws, drv, k):
+        root = ws.sys_canvas
+        if k == 0:
+            root.RETAINED_FRAMES = bufs
+            ws.pointer.visible = False
+        n = ws.frame_state.frames_drawn
+        if n == drew[0]:
+            return
+        shot, got = bytes(root._buf), _spot(ws)
+        if got and k > 11:
+            x, y = ws.wm.windows["desktop"].content_rect()[:2]
+            x0, y0, x1, y1 = got[0] + x, got[1] + y, got[2] + x, got[3] + y
+            for r in range(root.h):
+                a, b = shot[r * root.w * 2:(r + 1) * root.w * 2], held[-1][r * root.w * 2:(r + 1) * root.w * 2]
+                if y0 <= r < y1:
+                    assert a[:x0 * 2] + a[x1 * 2:] == b[:x0 * 2] + b[x1 * 2:], (k, r)
+                else:
+                    assert a == b, (k, r)
+            spots.append(k)
+        elif spots:
+            more.append((k, tuple(ws.run.player.face.change)))
+        drew[0] = n
+        held[:] = (held or [shot] * bufs)[1 - bufs or None:] + [shot] if bufs > 1 else [shot]
+        if bufs > 1:
+            root._comp.last = shot
+            root._buf[:] = held[0]
+    _run(tmp_path, front, each, SKY)
+    assert len(spots) >= 6 and (front != "lua" or not more), (spots, more)

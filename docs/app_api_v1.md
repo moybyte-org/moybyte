@@ -798,14 +798,18 @@ console's store (`"drawings/Cat"`), `image.own("KEY")` one your app puts,
 `image.cart(PATH)` a cart's cover. An image state or model field
 (`ui.IMAGE`) holds one or none, and a card's `image=` names it (`".pic"`),
 as `picture(image)`'s head does. Your own pictures are
-`ui.pictures.put(KEY, ...)`: its bytes (`data=`, a cover PNG, a JPEG or a
-`.moyimg`), an indexed drawing in the console's 64 colours (`w=`, `h=`,
-`pixels=`), or a drawer the engine calls at the card's size (`render=`, a
+`ui.pictures.put(KEY, ...)`: its bytes (`data=`, a cover PNG, a JPEG, a
+`.moyimg` or a drawing), an indexed drawing in the console's 64 colours (`w=`,
+`h=`, `pixels=`), or a drawer the engine calls at the card's size (`render=`, a
 function of `(w, h)` answering a layer that size, `None` where it cannot);
 `ui.pictures.drop(KEY)` takes one back, and `ui.pictures.changed("KIND/NAME")`
 says a store file was written. A put or a drop runs in a handler (S06).
+A drawing (level 29) is a file of shapes, `"MSHP"` then the records
+`native/moy_gfx/moy_backdrop.h` lays out, smooth at any size and dithered
+where the glass has fewer colours.
 A picture put over one the page shows stands until the new one is decoded, one a
-frame; a page on which nothing else moved then draws that picture's place alone.
+frame; a page on which nothing else moved then draws that picture's place alone,
+and of a drawing the box where the two differ.
 
 - **Python:** `ui.image.own("KEY")`, `pic=ui.IMAGE` in a model,
   `ui.pictures.put("KEY", render=draw)`, `render(w, h)` answering a canvas

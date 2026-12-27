@@ -589,6 +589,10 @@ static void glyph2(pass_t *p, int b, int x, int y) {
     int x0 = gx > t->cx0 ? gx : t->cx0, x1 = gx1 < t->cx1 ? gx1 : t->cx1;
     int y0 = gy > t->cy0 ? gy : t->cy0, y1 = gy1 < t->cy1 ? gy1 : t->cy1;
     int known = gx >= p->xr && x0 >= p->kx0 && x1 <= p->kx1 && y0 >= p->ky0 && y1 <= p->ky1;
+    #ifdef MOY_GFX_NO_TOOLKIT
+    mg_glyph_cov(t->px, t->cap, t->dw, f->cov + u24_at(g), g[3], g[4], f->bpp, gx, gy, &p->ink,
+                 known, scale, t->cx0, t->cy0, t->cx1, t->cy1);
+    #else
     int face = p->r->outline;
     if (t->light) {
         face = face == MOY_PATH_SANS_BOLD ? MOY_PATH_SANS : face == MOY_PATH_INTER ? MOY_PATH_INTER_BOOK : face;
@@ -604,6 +608,7 @@ static void glyph2(pass_t *p, int b, int x, int y) {
     (t->smooth && scale > 1 ? mg_glyph_smooth : mg_glyph_cov)(
         t->px, t->cap, t->dw, f->cov + u24_at(g), g[3], g[4], f->bpp, gx, gy, &p->ink,
         known, scale, t->cx0, t->cy0, t->cx1, t->cy1);
+    #endif
     s_lanes[known || p->whole ? 0 : 1]++;
     if (gx1 > p->xr) {
         p->xr = gx1;
