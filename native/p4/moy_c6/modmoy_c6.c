@@ -58,6 +58,7 @@
 #include "esp_hosted.h"
 
 #include "espnow_shim_proto.h"
+#include "moy_kmem.h"
 #include "moy_c6.h"
 
 #define MOYC6_PEERS_MAX     (8)     // broadcast + a match peer + slack
@@ -130,6 +131,13 @@ typedef struct {
 
 // An item's bytes for frames up to `frame`: the queue copies no more.
 #define MOYC6_TX_ITEM(frame) (offsetof(moyc6_tx_item_t, payload) + (frame))
+
+// The item a caller queues and the one the TX task took, off their stacks and
+// made at the first link for good: only the CPU copies them, so PSRAM.
+typedef struct {
+    moyc6_tx_item_t out, in;
+} moyc6_tx_items_t;
+static moyc6_tx_items_t *s_items;
 
 static QueueHandle_t s_tx_queue;
 static uint8_t *s_batch;            // MOYC6_BATCH_BYTES, the TX task's own
@@ -214,19 +222,19 @@ static void moyc6_tx_batch(moyc6_tx_item_t *item) {
 
 static void moyc6_tx_task(void *arg) {
     (void)arg;
-    static moyc6_tx_item_t item;     // one consumer; off the task stack
+    moyc6_tx_item_t *item = &s_items->in;       // one consumer
     for (;;) {
-        if (xQueueReceive(s_tx_queue, &item, portMAX_DELAY) != pdTRUE) {
+        if (xQueueReceive(s_tx_queue, item, portMAX_DELAY) != pdTRUE) {
             continue;
         }
-        if (item.payload_len == MOYC6_TX_END) {
+        if (item->payload_len == MOYC6_TX_END) {
             break;
         }
         if (s_batch != NULL) {
-            moyc6_tx_batch(&item);
+            moyc6_tx_batch(item);
         } else {
-            moyc6_tx_done(moyc6_rpc(&item.msg, sizeof(item.msg),
-                item.payload, item.payload_len), 1);
+            moyc6_tx_done(moyc6_rpc(&item->msg, sizeof(item->msg),
+                item->payload, item->payload_len), 1);
         }
     }
     xSemaphoreGive(s_tx_gone);
@@ -264,10 +272,10 @@ static bool moyc6_tx_reap(TickType_t wait) {
 
 // Queued sends dropped, then the end queued behind the one in flight.
 static void moyc6_tx_end(void) {
-    static moyc6_tx_item_t end;     // the queue copies it; off the VM's stack
+    moyc6_tx_item_t *end = &s_items->out;       // the queue copies it
     xQueueReset(s_tx_queue);        // queued sends die with the session
-    end.payload_len = MOYC6_TX_END;
-    xQueueSend(s_tx_queue, &end, 0);  // just emptied: room for one
+    end->payload_len = MOYC6_TX_END;
+    xQueueSend(s_tx_queue, end, 0);   // just emptied: room for one
     s_tx_ending = true;
     moyc6_tx_reap(pdMS_TO_TICKS(MOYC6_TX_END_MS));
 }
@@ -455,6 +463,12 @@ esp_err_t esp_now_init(void) {
     if (err != ESP_OK) {
         return err;
     }
+    if (s_items == NULL) {
+        s_items = moy_kalloc(sizeof *s_items, MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
+        if (s_items == NULL) {
+            return ESP_ERR_NO_MEM;
+        }
+    }
     if (s_tx_queue == NULL) {
         if (moyc6_shim() >= MOYC6_SHIM_BATCH) {
             s_batch = heap_caps_malloc(MOYC6_BATCH_BYTES, MALLOC_CAP_SPIRAM);
@@ -527,23 +541,23 @@ esp_err_t esp_now_send(const uint8_t *peer_addr, const uint8_t *data, size_t len
     if (len > s_frame) {
         return ESP_ERR_ESPNOW_ARG;
     }
-    static moyc6_tx_item_t item;    // modespnow is the sole caller (MP task)
-    memset(&item.msg, 0, sizeof(item.msg));
-    item.msg.hdr.proto = MOYC6_PROTO_VERSION;
-    item.msg.hdr.verb = MOYC6_V_SEND;
-    item.msg.dst_valid = peer_addr != NULL;
+    moyc6_tx_item_t *item = &s_items->out;      // modespnow is the sole caller (MP task)
+    memset(&item->msg, 0, sizeof(item->msg));
+    item->msg.hdr.proto = MOYC6_PROTO_VERSION;
+    item->msg.hdr.verb = MOYC6_V_SEND;
+    item->msg.dst_valid = peer_addr != NULL;
     if (peer_addr != NULL) {
-        memcpy(item.msg.dst, peer_addr, 6);
+        memcpy(item->msg.dst, peer_addr, 6);
     }
-    item.msg.len = (uint16_t)len;
-    item.payload_len = (uint16_t)len;
+    item->msg.len = (uint16_t)len;
+    item->payload_len = (uint16_t)len;
     if (len > 0) {
-        memcpy(item.payload, data, len);
+        memcpy(item->payload, data, len);
     }
     portENTER_CRITICAL(&s_lock);
     s_tx_owed++;                    // before the queue: the task may take it at once
     portEXIT_CRITICAL(&s_lock);
-    if (xQueueSend(s_tx_queue, &item, 0) != pdTRUE) {
+    if (xQueueSend(s_tx_queue, item, 0) != pdTRUE) {
         portENTER_CRITICAL(&s_lock);
         s_tx_owed--;
         s_tx_qfull++;
