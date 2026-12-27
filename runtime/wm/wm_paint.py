@@ -624,9 +624,14 @@ class WindowPaint:
         if tp.on:
             cx, cy, cw, ch = win.content_rect()
             ox, oy, scale = vp
-            gc = self.ws.run.canvas
+            gw = self.ws.run.canvas.w
+            gh = self.ws.run.canvas.h
+            gv = self._view_src()
+            if gv:                      # the rect the window's paint places it beside
+                gw = gv[2]
+                gh = gv[3]
             if tp.place(_tpad.BESIDE, _SHADOW, cx, cy, cw, ch, ox, oy,
-                        int(gc.w * scale), int(gc.h * scale)) and not tp.still():
+                        int(gw * scale), int(gh * scale)) and not tp.still():
                 return None
         return vp
 

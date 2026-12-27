@@ -193,7 +193,6 @@ _DIRS = ((D_LEFT, "left"), (D_RIGHT, "right"), (D_UP, "up"), (D_DOWN, "down"))
 # its room and where not, A and B, pause, and the gap around each.
 STICK_MM, STICK_MIN_MM = 20, 9
 BTN_MM = 11
-BAND_MM = 14                    # the least band beside a game: A or B and a gap each side
 PAUSE_MM = 7
 GAP_MM = 1.5
 WAY_MM = 8                      # Junior's two buttons' height
@@ -1240,11 +1239,13 @@ class TouchPad:
         itself, after the composite (`over`): no compositor's plane carries
         them."""
         parts = 0
-        if self.top and self.shows() and not self._covered(self.bx, self.by):
+        if self.top and self.shows():
             if self._thumbed() or self._hints():
                 parts = _STICK
             if self.whole:
                 parts |= _A | _B | _PAUSE
+            if parts and self._covered(self.bx, self.by):
+                parts = 0
         if parts:
             g = self.grab
             sec = self._sec

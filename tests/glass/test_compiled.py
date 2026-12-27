@@ -2888,9 +2888,10 @@ def _front_frame_proof(kind, shift):
         fbw, fbh = comp.size()
         fb = comp._fbs[(comp._back - 1) % len(comp._fbs)]
         x0, y0, w, h = ox, oy, int(gw * scale), int(gh * scale)
+        down = shift if oy + h + shift <= fbh else 0     # or across, where it fills the height
         dst = moy_alloc.alloc(2 * fbw * fbh, moy_alloc.MEMORY_SPIRAM | moy_alloc.MEMORY_DMA)
         try:
-            moy_ppa.blit_scale(dst, fbw, fbh, ox, oy + shift, kept, gw, gh, scale)
+            moy_ppa.blit_scale(dst, fbw, fbh, ox + shift - down, oy + down, kept, gw, gh, scale)
             bad = _ff_diff(fb, dst, fbw, x0, y0, w, h)
         finally:
             moy_alloc.free(dst)

@@ -24,7 +24,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from runtime import host_canvas, layout_base, ui_draw
+from runtime import host_canvas, layout_base, touch_pad, ui_draw
 from test_touch_pad import _pad_px as _pad_squares
 from ws_helpers import build_ws, make_drv, open_cart
 
@@ -143,6 +143,10 @@ def _console(shape, tmp_path, mp, desk=False):
     trim.mkdir()
     (trim / "manifest.json").write_text(TRIM_MANIFEST)
     (trim / "main.lua").write_text(TRIM_MAIN)
+    whole = carts / "whole.moy"
+    whole.mkdir()
+    (whole / "manifest.json").write_text(TRIM_MANIFEST.replace("Trim", "Whole"))
+    (whole / "main.lua").write_text(TRIM_MAIN.replace("view(128, 120)", ""))
     ws = build_ws(tmp_path, font_scale=1, **kw)
     drv = make_drv(ws)
     ws.use_inputs(list(TOUCH))
@@ -405,3 +409,66 @@ def test_a_trimmed_small_canvas_takes_the_front_on_the_320x240_tier(tmp_path, mp
     assert g[:6] == (gc._buf, 128, 128, 32, 0, 2)
     assert g[9:] == (128, 120, 4, 120), "the view and the rows the console shows"
     assert mp.front_frame(0, 33333) >= 0, "the front kept the run it was bound for"
+
+
+# A glass each: what builds its console, whether its compositor folds, and
+# whether its canvas takes sixteenths.
+REST = {
+    "cores3": ({"pad": True}, True, False),
+    "guition_s3": (SHAPES["guition_s3"][0], True, False),
+    "guition_s3 sideways": ({"sys_size": (480, 320), "panel_diagonal_in": 3.5}, True, False),
+    "p4": (SHAPES["p4"][0], False, True),
+    "guition_p4": ({"sys_size": (1280, 800), "windowed": True, "panel_diagonal_in": 10.1},
+                   False, True),
+    "p4 upright": ({"sys_size": (600, 1024), "windowed": True, "panel_diagonal_in": 7.0},
+                   False, True),
+    "guition_p4 upright": ({"sys_size": (800, 1280), "windowed": True,
+                            "panel_diagonal_in": 10.1}, False, True),
+}
+
+
+@pytest.mark.parametrize("shape, top", [
+    pytest.param(shape, top, id=shape + (" on top" if top else " beside"))
+    for shape in sorted(REST) for top in (True, False)
+    if top or shape != "cores3"])       # whose games leave it no room beside
+def test_a_pad_at_rest_is_laid_out_once_and_leaves_a_game_to_the_front(
+        tmp_path, mp, monkeypatch, shape, top):
+    """A game with the pad shown and no finger on it, on each glass: every
+    caller names the pad one place, so it is laid out once and comes to rest,
+    and the kernel's front takes a VM-free game: a PICO-8 import that trims
+    itself, a whole one (a small canvas, which a banded panel's front alone
+    shows), and one of the console's own size. A Python game has the same rest."""
+    kw, fold, s16 = REST[shape]
+    monkeypatch.setitem(SHAPES, shape, (kw, fold))
+    ws, drv, _glass = _console(shape, tmp_path, mp)
+    if s16:
+        ws.sys_canvas.SCALE_16THS = True
+    ws.toggles._set_toggle("pad_top", top, False)
+    clock, frame = [1000], drv.frame
+    monkeypatch.setattr(touch_pad, "_ticks_ms", lambda: clock[0])
+
+    def ticking(dt):
+        clock[0] += 33
+        return frame(dt)
+
+    drv.frame = ticking
+    bind, tp = ws.front_bind, ws.tpad
+    for title, lua in (("Trim", True), ("Whole", True), ("Bullet Storm", True),
+                       ("Moy's Jump", False)):
+        ws.front_bind = lambda: False
+        open_cart(ws, title)
+        ws.cart["input"] = ["buttons"]
+        _frames(ws, drv, 80)            # past the ring a game starts with (HINT_MS)
+        assert tp.shows(), (shape, title)
+        laid = tp._laid
+        for _ in range(30):
+            _frames(ws, drv, 1)
+            ws.wm.play_viewport(True)   # what the binder asks each frame it may take
+        assert tp._laid == laid, "%s: laid out again %d times at rest" % (title, tp._laid - laid)
+        assert tp.still(), "%s: the pad never comes to rest" % title
+        ws.front_bind = bind
+        if lua and (fold or title == "Bullet Storm"):
+            pl = _until_front(ws, drv)
+            assert pl.front and mp.front_live(), "%s: not in the front" % title
+            mp.front_end(mp.END_MENU)
+            _frames(ws, drv, 4)

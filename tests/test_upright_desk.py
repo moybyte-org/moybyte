@@ -214,8 +214,7 @@ def test_an_upright_game_takes_the_largest_sixteenth_that_fits(tmp_path):
 
 def test_crisp_pixels_alone_keeps_a_wide_upright_glass_at_whole_pixels(tmp_path):
     """800 wide: 2.5x and the glass's whole width, 2x with the setting on.
-    Held sideways the largest sixteenth that leaves the pad a band, 3x with
-    the setting on."""
+    Held sideways it is 3x either way."""
     ws = _ws(tmp_path, *UPRIGHT[0], console=True)
     open_cart(ws, "Star Catcher")
     ws.sys_canvas.SCALE_16THS = True
@@ -226,9 +225,9 @@ def test_crisp_pixels_alone_keeps_a_wide_upright_glass_at_whole_pixels(tmp_path)
     ws = _ws(tmp_path / "side", (1280, 800), 10.1, console=True)
     open_cart(ws, "Star Catcher")
     ws.sys_canvas.SCALE_16THS = True
-    assert _viewport(ws, True) == (110, 2, 3.3125)
-    ws.toggles.set_crisp_pixels(True, persist=False)
-    assert _viewport(ws, True) == (160, 40, 3)
+    for crisp in (False, True):
+        ws.toggles.set_crisp_pixels(crisp, persist=False)
+        assert _viewport(ws, True) == (160, 40, 3)
 
 
 @pytest.mark.parametrize("size, diag, stick, button", [
