@@ -27,7 +27,9 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   raster, presenters, audio or frame loop fails the build), the static
   DRAM pin of a board that sets one (`[image] static_dram_max`, the C3's:
   `tools/image_ledger.py dram` fails an image over it, or under it by more
-  than its slack until the pin is lowered) and, outside
+  than its slack until the pin is lowered), the P4s' limit on static code
+  and data in SRAM (`SRAM_MAX` there: over it a build fails and names what
+  grew) and, outside
   CI, the one ccache every checkout and worktree shares (`moybyte_ccache`). What stays per
   board is its patch ladder and its sdkconfig facts. **Every build runs in
   the board image** (the `board` stage of `tools/ci_image/Dockerfile`, entered

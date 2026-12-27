@@ -3,6 +3,7 @@
 #   part_of          which part of the image a linked input is
 #   loaded_sections  the ELF's sections that take flash
 #   static_dram      the internal RAM an image's C keeps for good, and its pin
+#   sram_use         a P4 image's static code and data, by object, and its limit
 #   map_inputs       the linker map's inputs, by size
 #   frozen_module    which frozen module a section belongs to
 #   breakdown        an image split by part, C module and frozen module
@@ -31,7 +32,8 @@
     python3 tools/image_ledger.py dram BOARD_DIR BUILD_DIR
                                                fail a build whose static DRAM
                                                is off its board's pin (THE
-                                               STATIC DRAM)
+                                               STATIC DRAM), or a P4 image over
+                                               SRAM_MAX (THE STATIC SRAM)
     python3 tools/image_ledger.py record BOARD_DIR BUILD_DIR APP_BIN
                                                what every board's build runs
                                                before its size guard; it
@@ -128,6 +130,8 @@ OTHER = "other"
 PART_ORDER = [p for p, _ in PARTS] + [STRINGS, FILL, OTHER, OVERHEAD]
 TOP_NATIVE = 12
 TOP_FROZEN = 16
+SRAM_TOP = 12
+SRAM_DAYS = 7                           # the ledger's growth is over this long
 MOVERS = 12
 
 
@@ -211,10 +215,29 @@ def static_dram(elf_path):
     return sum(got) if got else None
 
 
-def sram_room(map_path):
-    """What an image's static code and data leave of the one SRAM region they
-    may lie in, in bytes: a P4's `sram_low`, which its link cannot pass
-    (native/moy_kernel/moy_l2.c). None for a chip whose linker script has no
+# THE STATIC SRAM. A P4's code and data that lie in SRAM for good share one
+# region, `sram_low`, which its link cannot pass (native/moy_kernel/moy_l2.c).
+# An image over SRAM_MAX fails its build, with what grew since the last one
+# under it, by object. The limit is every P4's and a little above the largest
+# of them: raising it is a line of its commit, with its reason.
+SRAM_MAX = 166_400
+SRAM_SMALL = 256                        # an object's bytes a record names it from
+SMALL = "(objects under %d bytes, and fill)" % SRAM_SMALL
+_SRAM_OUT = re.compile(r"^\.(?:iram|dram)0\.")
+
+
+def _object(path):
+    """A linked object as a reader knows it: `moy_c6/modmoy_c6.c`,
+    `freertos/tasks.c`."""
+    m = re.search(r"lib([^/]+)\.a\((.+?)\.o(?:bj)?\)$", path)
+    if m:
+        return "%s/%s" % m.groups()
+    return re.sub(r"\.o(?:bj)?$", "", "/".join(path.split("/")[-2:]))
+
+
+def sram_use(map_path):
+    """What an image's static code and data take of `sram_low`: {"used", "room",
+    "objects": {object: bytes}}, None for a chip whose linker script has no
     such region."""
     with open(map_path, errors="replace") as f:
         text = f.read()
@@ -222,9 +245,47 @@ def sram_room(map_path):
     if region is None:
         return None
     at, size = (int(g, 16) for g in region.groups())
-    ends = [int(a, 16) + int(n, 16) for a, n in re.findall(
-        r"^\.(?:iram|dram)0\.\w+\s+0x([0-9a-f]+)\s+0x([0-9a-f]+)", text, re.M)]
-    return at + size - max(e for e in ends if at <= e <= at + size)
+    outs = [(n, int(a, 16) + int(b, 16)) for n, a, b in re.findall(
+        r"^(\.\S+)\s+0x([0-9a-f]+)\s+0x([0-9a-f]+)", text, re.M) if _SRAM_OUT.match(n)]
+    used = max(e for _n, e in outs if at <= e <= at + size) - at
+    by_out, objects = {}, {}
+    for out, sec, addr, n, obj in map_inputs(map_path, {n for n, _e in outs}):
+        if at <= addr < at + size:
+            by_out.setdefault(out, []).append((addr, n, sec, obj))
+    for entries in by_out.values():
+        for _sec, obj, n in _spans(entries):
+            name = SMALL if obj is None else _object(obj)
+            objects[name] = objects.get(name, 0) + n
+    named = {k: v for k, v in objects.items() if v >= SRAM_SMALL and k != SMALL}
+    rest = used - sum(named.values())
+    return {"used": used, "room": size - used, "objects": dict(named, **({SMALL: rest} if rest else {}))}
+
+
+def sram_verdict(board, use, recs, limit=None):
+    """(ok, message) for a P4 build's static SRAM against SRAM_MAX; over it,
+    what grew since the latest of the board's records under it."""
+    limit = SRAM_MAX if limit is None else limit
+    if use["used"] <= limit:
+        return True, "Static SRAM: %s bytes of the P4s' limit of %s; %s left of the region" % (
+            _b(use["used"]), _b(limit), _b(use["room"]))
+    out = ["!! Moybyte BUILD FAILED: %s's static code and data take %s bytes of SRAM, %s over "
+           "the P4s' limit of %s (tools/image_ledger.py, SRAM_MAX): move it to flash or PSRAM, "
+           "or raise the limit with its reason." % (
+               board, _b(use["used"]), _b(use["used"] - limit), _b(limit))]
+    was = [r["sram"] for r in recs if r.get("sram") and r["sram"]["used"] <= limit]
+    if was:
+        out += sram_grown(was[-1], use)
+    else:
+        out += ["  %-48s %9s" % (n, _b(v)) for n, v in
+                sorted(use["objects"].items(), key=lambda kv: -kv[1])[:SRAM_TOP]]
+    return False, "\n".join(out)
+
+
+def sram_grown(was, use):
+    """The objects that take more than in `was`, the largest growth first."""
+    grown = [(n, x, y) for n, x, y in _moves(was["objects"], use["objects"]) if (y or 0) > (x or 0)]
+    return ["  %-48s %+9d  (%s -> %s)" % (n, y - (x or 0), _bn(x), _bn(y))
+            for n, x, y in grown[:SRAM_TOP]]
 
 
 def dram_verdict(board, dram, pin):
@@ -256,9 +317,11 @@ def dram_main(argv):
                            board_config.static_dram_max(a.board_dir))
     if msg:
         print(msg, file=sys.stdout if ok else sys.stderr)
-    room = sram_room(os.path.join(a.build_dir, "micropython.map"))
-    if room is not None:
-        print("Static SRAM: %s bytes left of the one region a P4's image has" % _b(room))
+    use = sram_use(os.path.join(a.build_dir, "micropython.map"))
+    if use is not None:
+        fits, msg = sram_verdict(ota, use, records(ota, history_dir()))
+        print(msg, file=sys.stdout if fits else sys.stderr)
+        ok = ok and fits
     return 0 if ok else 1
 
 
@@ -488,7 +551,7 @@ def make_record(board_dir, build_dir, app_bin, date=None, commit=None):
         "partitions": [list(r) for r in rows],
         "addon": _addon(app_bin),
         "dram": static_dram(os.path.join(build_dir, "micropython.elf")),
-        "sram_room": sram_room(os.path.join(build_dir, "micropython.map")),
+        "sram": sram_use(os.path.join(build_dir, "micropython.map")),
         **got,
     }
 
@@ -609,7 +672,41 @@ def summary(picked):
                   right=range(2, 9))
 
 
-def board_section(b, r):
+def sram_before(directory, picked):
+    """{board: the record its static SRAM's growth is over}: the latest
+    SRAM_DAYS before the one shown, else the first that has the figure."""
+    out = {}
+    for b, r in picked:
+        if not r.get("sram"):
+            continue
+        week = (datetime.datetime.fromisoformat(r["date"])
+                - datetime.timedelta(days=SRAM_DAYS)).isoformat(timespec="seconds")
+        recs = [x for x in records(b, directory) if x.get("sram") and x["date"] < r["date"]]
+        if recs:
+            out[b] = ([x for x in recs if x["date"] <= week] or recs[:1])[-1]
+    return out
+
+
+def sram_section(r, before):
+    use = r["sram"]
+    out = ["", "Static code and data in SRAM: %s B of the P4s' limit of %s B (`SRAM_MAX`), %s B left of "
+           "the region (`native/moy_kernel/moy_l2.c`)." % (
+               _b(use["used"]), _b(SRAM_MAX), _b(use["room"])), ""]
+    top = sorted(((n, v) for n, v in use["objects"].items() if n != SMALL),
+                 key=lambda kv: (-kv[1], kv[0]))[:SRAM_TOP]
+    out.append(_table(["object", "bytes"], [["`%s`" % n, _b(v)] for n, v in top], right=(1,)))
+    if before is not None:
+        grown = [(n, x or 0, y) for n, x, y in _moves(before["sram"]["objects"], use["objects"])
+                 if (y or 0) > (x or 0)][:SRAM_TOP]
+        out += ["", "Since `%s` of %s it takes %+d B; what grew:" % (
+            before["commit"], before["date"][:10], use["used"] - before["sram"]["used"]), ""]
+        out.append(_table(["object", "more", "bytes"], [
+            ["`%s`" % n if n != SMALL else n, "%+d" % (y - x), _b(y)] for n, x, y in grown],
+            right=(1, 2)) if grown else "Nothing.")
+    return out
+
+
+def board_section(b, r, before=None):
     out = ["## %s" % b, "",
            "Built from `%s` on %s. Slot %s B, image %s B, headroom %s B (%s), "
            "floor %s." % (r["commit"], r["date"].replace("T", " ")[:16],
@@ -617,9 +714,6 @@ def board_section(b, r):
                           _pct(headroom(r), r["slot"]),
                           _kib(r["floor"]) if r["floor"] else "0"),
            ""]
-    if r.get("sram_room") is not None:
-        out += ["Its static code and data leave %s B of the SRAM they may lie in "
-                "(`native/moy_kernel/moy_l2.c`): past it the link fails." % _b(r["sram_room"]), ""]
     parts = sorted(r["parts"].items(),
                    key=lambda kv: (kv[0] == OVERHEAD, -kv[1]))
     out.append(_table(["part", "bytes", "of the image"],
@@ -644,6 +738,8 @@ def board_section(b, r):
         out += ["", "The frozen Python console by module (its bytecode, tables and "
                 "constants, the strings among them):", "",
                 _table(["module", "bytes"], rows, right=(1,))]
+    if r.get("sram"):
+        out += sram_section(r, before)
     flash = [[n, "%s/%s" % (t, s), "0x%X" % off, "0x%X" % size, _b(size)]
              for n, t, s, off, size in r["partitions"]]
     out += ["", "The flash (the board's partition CSV):", "",
@@ -657,7 +753,7 @@ def args_line(picked):
         "%s@%s" % (b, r["date"]) for b, r in picked))
 
 
-def render(picked):
+def render(picked, before=None):
     out = [GENERATED, args_line(picked), "",
            "# Image ledger", "",
            "GENERATED by `tools/image_ledger.py` from the records every board "
@@ -673,7 +769,7 @@ def render(picked):
            "below is in it once per slot.",
            "", summary(picked), ""]
     for b, r in picked:
-        out += [board_section(b, r), ""]
+        out += [board_section(b, r, (before or {}).get(b)), ""]
     return "\n".join(out)
 
 
@@ -709,7 +805,7 @@ def check(path, directory):
         print("image_ledger: the records %s names for %s are gone; check skipped"
               % (path, ", ".join(gone)))
         return 0
-    want = render(picked)
+    want = render(picked, sram_before(directory, picked))
     with open(path) as f:
         now = f.read()
     if now == want:
@@ -844,7 +940,7 @@ def main(argv=None):
         return 2
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     with open(a.out, "w") as f:
-        f.write(render(picked))
+        f.write(render(picked, sram_before(directory, picked)))
     print("image_ledger: wrote %s (%s)" % (
         a.out, ", ".join("%s %s" % (b, r["commit"]) for b, r in picked)))
     return 0

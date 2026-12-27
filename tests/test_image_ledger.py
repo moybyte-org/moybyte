@@ -105,17 +105,46 @@ def test_static_dram_is_the_data_and_the_bss(tmp_path):
     assert il.static_dram(elf) is None
 
 
-def test_the_sram_room_is_what_a_p4_s_region_has_left(tmp_path):
+SRAM_MAP = """\
+sram_low         0x4ff00000         0x0002cbd0         xrw
+
+Linker script and memory map
+
+.iram0.text     0x4ff00000     0x1200
+ .iram1.0       0x4ff00000     0x1000 esp-idf/freertos/libfreertos.a(tasks.c.obj)
+ *fill*         0x4ff01000        0x4
+ .iram1.1       0x4ff01004       0x40 esp-idf/hal/libhal.a(mmu_hal.c.obj)
+.dram0.bss      0x4ff01200     0x%x
+ .bss.item      0x4ff01200     0x%x CMakeFiles/x.dir/work/native/.staged/moy_c6/modmoy_c6.c.obj
+.dram1.bss      0x4ff40000        0x0
+.flash.text     0x40000020   0x100000
+"""
+
+
+def _sram(tmp_path, n):
     m = tmp_path / "micropython.map"
-    m.write_text("sram_low         0x4ff00000         0x0002cbd0         xrw\n"
-                 "\n.iram0.text     0x4ff00000    0x19028\n"
-                 ".dram0.data     0x4ff19080     0x3738\n"
-                 ".dram0.bss      0x4ff1c7c0     0xe868\n"
-                 ".dram1.bss      0x4ff40000        0x0\n"
-                 ".flash.text     0x40000020   0x100000\n")
-    assert il.sram_room(str(m)) == 0x2cbd0 - 0x2b028
+    m.write_text(SRAM_MAP % (n, n))
+    return il.sram_use(str(m))
+
+
+def test_the_static_sram_is_a_p4_s_code_and_data_by_object(tmp_path):
+    use = _sram(tmp_path, 0x600)
+    assert use["used"] == 0x1800 and use["room"] == 0x2cbd0 - 0x1800
+    assert use["objects"] == {"freertos/tasks.c": 0x1000, "moy_c6/modmoy_c6.c": 0x600,
+                              il.SMALL: 0x200}
+    m = tmp_path / "micropython.map"
     m.write_text("dram0_0_seg      0x3fc88000         0x00061710         rw\n")
-    assert il.sram_room(str(m)) is None
+    assert il.sram_use(str(m)) is None
+
+
+def test_a_p4_image_over_the_limit_fails_with_what_grew(tmp_path):
+    was, use = _sram(tmp_path, 0x600), _sram(tmp_path, 0x900)
+    assert il.sram_verdict("p4", was, [], 0x1800)[0]
+    ok, msg = il.sram_verdict("p4", use, [{"sram": was}, {"sram": use}, {}], 0x1800)
+    assert not ok and "768 over" in msg
+    assert msg.splitlines()[1].split()[:2] == ["moy_c6/modmoy_c6.c", "+768"]
+    assert len(msg.splitlines()) == 2
+    assert "freertos/tasks.c" in il.sram_verdict("p4", use, [], 0x1800)[1]
 
 
 def test_the_static_dram_pin_is_a_ratchet():
