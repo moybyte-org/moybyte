@@ -2884,14 +2884,15 @@ class Pictures:
         self.store_gen = {}         # a store path -> the times its file changed (`changed`)
 
     def _held(self, verb, key):
-        """The running engine's pictures and their gens, for `verb` of `key`."""
+        """The running engine's pictures, their gens and its count of puts,
+        for `verb` of `key`."""
         bad = _gate(OP_PICTURE, "pictures.%s(%r)" % (verb, key))
         if bad is not None:
             raise bad
         app = _NOW.app
         own = getattr(app, "own_pics", None)
         if own is None:
-            own = app.own_pics = ({}, {})       # (key -> its source, key -> its gen)
+            own = app.own_pics = ({}, {}, [0])  # (key -> its source, key -> its gen, the puts so far)
         return own
 
     def source(self, app, key):
@@ -2901,7 +2902,8 @@ class Pictures:
         return own[0].get(key) if own else None
 
     def gen_of(self, app, key):
-        """What moves with engine `app`'s own picture `key`: its puts and drops."""
+        """What moves with engine `app`'s own picture `key`: which of the
+        app's puts it is, 0 once dropped."""
         own = getattr(app, "own_pics", None)
         return own[1].get(key, 0) if own else 0
 
@@ -2911,7 +2913,7 @@ class Pictures:
         if clear is not False and (clear is not True or render is None):
             raise UIError("S02", "pictures.put(%r): clear=True is a drawn picture's (render=)" % key,
                           found="clear=%r" % (clear,), fix='pictures.put(KEY, render=FN, clear=True)')
-        src, gen = self._held("put", key)
+        src, gen, puts = self._held("put", key)
         if pixels is not None:
             if type(w) is not int or type(h) is not int or len(pixels) != w * h:
                 raise UIError("S02", "pictures.put(%r): pixels are w * h palette indices" % key,
@@ -2924,15 +2926,16 @@ class Pictures:
             src[key] = ("render", render, clear)
         else:
             src[key] = ("bytes", bytes(data))
-        gen[key] = gen.get(key, 0) + 1
+        puts[0] += 1
+        gen[key] = puts[0]
         a = _NOW.app
         if getattr(a, "pics", None) is not None and a.pics.forget_own(key):
             a.pics_let_go()
 
     def drop(self, key):
-        src, gen = self._held("drop", key)
+        src, gen, _puts = self._held("drop", key)
         src.pop(key, None)
-        gen[key] = gen.get(key, 0) + 1
+        gen.pop(key, None)
         a = _NOW.app
         if getattr(a, "pics", None) is not None and a.pics.forget_own(key):
             a.pics_let_go()

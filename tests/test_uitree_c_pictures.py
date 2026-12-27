@@ -150,3 +150,27 @@ def test_a_picture_key_is_its_apps_alone():
     assert (S.pictures.gen_of(a, "cover:x"), S.pictures.gen_of(b, "cover:x")) == (1, 2)
     with pytest.raises(S.UIError, match="S06"):
         S.pictures.put("cover:x", data=b"c")
+
+
+def test_a_dropped_picture_leaves_nothing_and_its_key_used_again_is_another():
+    """An app that names every picture afresh holds the ones it has; a card
+    that drew a key's last picture is told by the key's next (`gen_of`)."""
+    import uitree as S
+    a = type("A", (), {"gate": lambda self, op, k: None})()
+    was = S._NOW.app
+    S._NOW.app = a
+    try:
+        for i in range(50):
+            S.pictures.put("cover:%d" % i, data=b"png")
+            S.pictures.drop("cover:%d" % i)
+        S.pictures.drop("cover:never")
+        assert not a.own_pics[0] and not a.own_pics[1]
+        gens = []
+        for _ in range(3):
+            S.pictures.put("cover:x", data=b"png")
+            gens.append(S.pictures.gen_of(a, "cover:x"))
+            S.pictures.drop("cover:x")
+            assert S.pictures.gen_of(a, "cover:x") == 0
+        assert len(set(gens)) == 3 and 0 not in gens
+    finally:
+        S._NOW.app = was
