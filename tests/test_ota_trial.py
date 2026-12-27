@@ -6,10 +6,9 @@ makes.
 a channel to fetch from. What decides runs as the board runs it: the trial's
 boot (moy_trial.c), the installer's install, ladder and restore (moy_install.c)
 and the card's renames and checks (Trial) are the real ones; the flash, the
-boot data, the card and the resets are the model's. Two bodies are copied here
-because they are a board's alone, and a test holds each copy to its source:
-the installer's renames (installer_card.c, card_consume) and the order
-moy_trial_board.c writes in.
+boot data, the card and the resets are the model's. The order
+moy_trial_board.c writes in is a copy, since it is a board's alone, and a test
+holds it to its source; the field installer's renames are one too.
 
 A write is one change that lasts: a sector of boot data, an NVS commit, one
 rename or remove on the card. A cut inside FAT's own rename is not modelled."""
@@ -53,6 +52,15 @@ def ctrial(tmp_path_factory):
     return d
 
 
+HAS = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_char_p)
+RENAME = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p)
+
+
+class CardOps(ctypes.Structure):
+    """moy_install.h's moy_inst_card_t."""
+    _fields_ = [("ctx", ctypes.c_void_p), ("has", HAS), ("drop", HAS), ("rename", RENAME)]
+
+
 class Rec(ctypes.Structure):
     _fields_ = [("ver", ctypes.c_uint8), ("phase", ctypes.c_uint8), ("why", ctypes.c_uint8),
                 ("starts", ctypes.c_uint8), ("old_size", ctypes.c_uint32),
@@ -76,9 +84,10 @@ class Image:
 
 
 OLD, OLDER, CHANNEL = Image("old"), Image("older"), Image("channel")
+NEXT = Image("next")
 GOOD, CRASH, HANG = Image("good"), Image("crash", "crashes"), Image("hang", "hangs")
 ALONE, STEP = Image("alone", "alone"), Image("step", "store")
-IMAGES = {i.elf: i for i in (OLD, OLDER, CHANNEL, GOOD, CRASH, HANG, ALONE, STEP)}
+IMAGES = {i.elf: i for i in (OLD, OLDER, CHANNEL, NEXT, GOOD, CRASH, HANG, ALONE, STEP)}
 
 
 class Off(BaseException):
@@ -185,7 +194,8 @@ class Kernel:
 
 
 class World:
-    def __init__(self, lib, ctrial, cut=None, wifi=True):
+    def __init__(self, lib, ctrial, cut=None, wifi=True, field=False):
+        self.field = field              # an installer of before moy_install_consume
         self.lib, self.ctrial = lib, ctrial
         self.slot, self.state, self.to_slot = OLD, VALID, True
         self.nvs = {}
@@ -198,6 +208,8 @@ class World:
         self.boots = []                 # each boot: the installer, or an image's name
         self.fault = False
         self.kernel = self.trial = None
+        self.knows = lambda image: True     # whether an image's OS has the trial's code
+        self.pending = None                 # moy_ota_health's marker: the image that asked for an update
 
     # -- what lasts ---------------------------------------------------------------------
 
@@ -215,12 +227,32 @@ class World:
 
     # -- the installer ------------------------------------------------------------------
 
-    def _pair_move(self, a, b):
-        for ext in (".bin", ".json"):
-            if b + ext in self.card:
-                self.write(lambda: self.card.pop(b + ext))
-            if a + ext in self.card:
-                self.write(lambda: self.card.__setitem__(b + ext, self.card.pop(a + ext)))
+    def _consume(self, previous=False):
+        if self.field and previous:
+            return
+        if self.field:
+            for a, b in (("cur", "old"), ("new", "cur")):
+                for ext in (".bin", ".json"):
+                    if b + ext in self.card:
+                        self.write(lambda: self.card.pop(b + ext))
+                    if a + ext in self.card:
+                        self.write(lambda: self.card.__setitem__(b + ext, self.card.pop(a + ext)))
+            return
+
+        def step(do):
+            try:
+                self.write(do)
+                return 0
+            except Off:
+                return -1
+
+        def name(b):
+            return b.decode()
+        ops = CardOps(None, HAS(lambda _c, n: not self.dead and name(n) in self.card),
+                      HAS(lambda _c, n: step(lambda: self.card.pop(name(n)))),
+                      RENAME(lambda _c, a, b: step(
+                          lambda: self.card.__setitem__(name(b), self.card.pop(name(a))))))
+        (self.lib.moy_install_restored if previous else self.lib.moy_install_consume)(ctypes.byref(ops))
 
     def _install(self, data, text, consume):
         """moy_install_run over this world: its answer. A cut inside a callback
@@ -259,10 +291,9 @@ class World:
             return last(lambda: setattr(w, "slot", IMAGES[data[176:208]] if whole else None))
 
         def used(_c):
-            if consume and not w.dead:
+            if consume is not None and not w.dead:
                 try:
-                    w._pair_move("cur", "old")
-                    w._pair_move("new", "cur")
+                    w._consume(consume == "old")
                 except Off:
                     pass
 
@@ -292,7 +323,7 @@ class World:
         """One pass of installer_main.c's loop: True where the console waits."""
         new = self._found("new")
         if new:
-            rc = self._install(new[0], new[1], True)
+            rc = self._install(new[0], new[1], "new")
             if rc == inst.DONE:
                 if self.nvs.get("restored"):
                     self.write(lambda: self.nvs.__setitem__("restored", 0))
@@ -310,12 +341,12 @@ class World:
         old = self._found("old")
         tag = hashlib.sha256(old[1]).digest()[0] + 1 if old else 0
         if self.lib.moy_install_restore(to, tag, self.nvs.get("restored", 0)):
-            rc = self._install(old[0], old[1], False)
+            rc = self._install(old[0], old[1], "old")
             self.write(lambda: self.nvs.__setitem__("restored", tag))
             if rc == inst.DONE:
                 raise Reset
         if self.wifi and self.slot is not CHANNEL:
-            assert self._install(CHANNEL.data, CHANNEL.text, False) == inst.DONE
+            assert self._install(CHANNEL.data, CHANNEL.text, None) == inst.DONE
             raise Reset
         return True
 
@@ -333,12 +364,16 @@ class World:
         me = self.slot
         self.kernel = k = Kernel(self)
         self.trial = None
-        k.begin(me.elf)
+        if self.knows(me):
+            k.begin(me.elf)
         if me.does in ("crashes", "hangs"):
             raise Reset
         t = moy_ota_trial.Trial(self.updater(), kernel=k, files=Files(self))
         t._elf = me.elf
-        t.settle()
+        if self.knows(me):
+            t.settle()
+            if self.pending == me.name:     # boot_check's "rolled_back"
+                t.tidy()
         self.trial = t
         if k.phase == ON:
             if me.does == "store":
@@ -353,6 +388,8 @@ class World:
         elif self.state != VALID:
             self.write(lambda: self.boot_data(NONE))
             self.write(lambda: self.boot_data(VALID))
+        if self.pending is not None and k.phase != ON:
+            self.write(lambda: setattr(self, "pending", None))
         t._u.confirmed = self.state == VALID
 
     def on(self, most=60):
@@ -390,6 +427,23 @@ class World:
         except StopIteration as e:
             return e.value
 
+    def update(self, image):
+        """An ordinary update, as Settings makes one: the pair staged, its
+        manifest last, the marker, the installer's boot; and run to rest."""
+        def put(name, data):
+            self.write(lambda: self.card.__setitem__(name, data))
+        try:
+            for name in ("new.json", "new.bin"):
+                if name in self.card:
+                    self.write(lambda: self.card.pop(name))
+            put("new.bin", image.data)
+            put("new.json", image.text)
+            self.write(lambda: setattr(self, "pending", self.slot.name))
+            self.write(lambda: self.boot_data(NONE))
+        except Off:
+            self.fault = False
+        return self.on()
+
     def settled(self):
         """A console with nothing to put right: what runs is confirmed, whole
         and signed under `cur`."""
@@ -398,8 +452,10 @@ class World:
         assert "new.json" not in self.card
 
 
-@pytest.fixture
-def world(lib, ctrial, monkeypatch):  # noqa: F811
+@pytest.fixture(params=["installer", "field-installer"])
+def world(lib, ctrial, monkeypatch, request):  # noqa: F811
+    """Over this tree's installer, and over the one consoles got before
+    `moy_install_consume`: an OS update does not replace it."""
     net = types.SimpleNamespace(
         ota_judge=nb.ota_judge, ota_layout=lambda: LAYOUT, ota_c6_version=lambda: 1,
         ota_installer_current=lambda size, sha: sha == "11")
@@ -409,7 +465,7 @@ def world(lib, ctrial, monkeypatch):  # noqa: F811
     import moy_ota_trial  # noqa: F401  (over this net)
 
     def make(cut=None, wifi=True):
-        w = World(lib, ctrial, wifi=wifi)
+        w = World(lib, ctrial, wifi=wifi, field=request.param != "installer")
 
         def boot(_none):
             w.write(lambda: w.boot_data(NONE))
@@ -487,14 +543,15 @@ def test_the_power_cut_after_any_write(world, image):
 
 @pytest.mark.parametrize("image", [CRASH, HANG], ids=lambda i: i.name)
 def test_the_power_cut_after_any_write_of_an_image_that_never_starts(world, image):
-    """Row 5: only a cut inside the installer's renaming can cost the previous
-    image, and then the channel's is fetched."""
+    """Row 5: no cut costs the previous image. With a field installer one
+    inside its renaming can, and then the channel's is fetched."""
     lost = 0
     for k in range(1, _writes(world, image) + 1):
         w = world(cut=k)
         ran = attempt(w, image)
         if ran is CHANNEL:
             lost += 1
+            assert w.field
             assert w.state == VALID and w.kernel.phase == OTHER
         else:
             _went_well(w, image, ran)
@@ -536,9 +593,10 @@ def test_two_cuts_never_strand_a_console(world):
             if attempt(w, ALONE) is OLD:
                 w.settled()
                 continue
-            # The first cut inside the installer's renaming, the second before
+            # A field installer: the first cut inside the installer's renaming, the second before
             # the image could finish it: the previous image is lost, and the
             # one that runs stays and says so.
+            assert w.field, "this tree's installer loses nothing"
             assert w.slot is ALONE and w.kernel.held and b - a <= 2, (a, b, w.boots)
             assert "old.json" not in w.card or "old.bin" not in w.card
             _lost_and_found(w)
@@ -685,26 +743,129 @@ def test_a_crashing_image_and_a_failed_card_take_the_channel_s(world):
     assert _card_fails_in_the_trial(w, CRASH) is None
 
 
+# ---- the names, by themselves ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("images", [CRASH, HANG, ALONE], ids=lambda i: i.name)
+def test_any_two_cuts_of_a_bad_image_end_on_the_old_one(world, images):
+    """This tree's installer: whatever the image does, and wherever the power
+    goes twice, the version before it comes back from the card alone."""
+    if world(wifi=False).field:
+        pytest.skip("a field installer can lose it: the tests above")
+    for a in range(1, _writes(world, images, wifi=False) + 1):
+        for b in range(a + 1, a + 14):
+            w = world(cut=(a, b), wifi=False)
+            assert attempt(w, images) is OLD, (a, b, w.boots)
+            w.settled()
+
+
+def test_names_moved_from_anywhere_a_cut_left_them(world):
+    """moy_install_consume run again after a cut at each step, and a third
+    time: the same two pairs, whole."""
+    for k in range(1, 7):
+        w = world()
+        if w.field:
+            pytest.skip("the shared body's")
+        w.card.update({"new.bin": GOOD.data, "new.json": GOOD.text})
+        w.writes, w.cut = 0, k
+        w._consume()
+        w.dead, w.cut = False, None
+        w._consume()
+        w._consume()
+        assert w.card == {"old.bin": OLD.data, "old.json": OLD.text,
+                          "cur.bin": GOOD.data, "cur.json": GOOD.text}, k
+
+
+def test_half_a_new_pair_never_becomes_the_previous_one(world):
+    """`cur.bin` with no `cur.json` is an image a cut left there: the next
+    install replaces it, and the previous pair stays."""
+    w = world()
+    if w.field:
+        pytest.skip("the shared body's")
+    w.card = {"old.bin": OLD.data, "old.json": OLD.text, "cur.bin": ALONE.data,
+              "new.bin": GOOD.data, "new.json": GOOD.text}
+    w._consume()
+    assert w.card["old.bin"] == OLD.data and w.card["cur.bin"] == GOOD.data
+
+
 # ---- the first trap: `cur` is the bad image after going back ----------------------------------------
 
 
 def test_after_going_back_the_running_image_is_cur_again(world):
-    """The installer writes `old` back and renames nothing: left so, the next
-    update would save the bad image as the one to go back to."""
+    """A field installer writes `old` back and renames nothing: left so, the
+    next update would save the bad image as the one to go back to."""
     w = world()
-    settle = sys.modules["moy_ota_trial"].Trial.settle
-    sys.modules["moy_ota_trial"].Trial.settle = lambda self: None
+    Trial = sys.modules["moy_ota_trial"].Trial
+    settle, Trial.settle = Trial.settle, lambda self: None
     try:
         assert attempt(w, ALONE) is OLD
-        assert w.card["cur.bin"] == ALONE.data and w.card["old.bin"] == OLD.data
+        if w.field:
+            assert w.card["cur.bin"] == ALONE.data and w.card["old.bin"] == OLD.data
         # `try` alone puts it right too, by what the files hold
         assert attempt(w, HANG) is OLD
-        assert w.card["old.bin"] == OLD.data
+        if w.field:
+            assert w.card["old.bin"] == OLD.data
     finally:
-        sys.modules["moy_ota_trial"].Trial.settle = settle
+        Trial.settle = settle
     assert w.on() is OLD
     w.settled()
     assert attempt(w, GOOD) is GOOD and w.card["old.bin"] == OLD.data
+
+
+RUNS = [(CRASH, OLD), (GOOD, GOOD), (HANG, GOOD), (CRASH, GOOD), (NEXT, NEXT), (HANG, NEXT)]
+
+
+@pytest.mark.parametrize("knows", [lambda i: True, lambda i: False, lambda i: i is not OLD],
+                         ids=["new-os", "old-os", "old-os-then-new"])
+def test_ordinary_updates_that_fail_land_on_a_version_that_ran(world, knows):
+    """No trial and no power cut: updates from Settings, some of them bad,
+    twice in a row too. Only an old OS over a field installer still gets it
+    wrong, at the second failure in a row."""
+    w = world(wifi=False)
+    w.knows = knows
+    for image, ran in RUNS:
+        got = w.update(image)
+        if w.field and not knows(ran) and got is not ran:
+            # Written back: the bad one, saved as the good. With no network it waits.
+            assert image is CRASH and got is None and w.boots.count("hang") > 4, w.boots
+            return
+        assert got is ran, (image.name, w.boots[-8:])
+        if not w.field or knows(ran):
+            w.settled()
+    assert not w.field or knows(GOOD)
+
+
+def test_two_bad_updates_in_a_row_with_the_power_cut_anywhere(world):
+    """The first failure's way back cut after every write, then a second one."""
+    w = world(wifi=False)
+    w.update(CRASH)
+    for k in range(1, w.writes + 1):
+        w = world(cut=k, wifi=False)
+        got = w.update(CRASH)
+        if got is not OLD:
+            assert w.field and got is None, (k, w.boots)        # the renames of row 5
+            continue
+        w.cut = None
+        assert w.update(HANG) is OLD, (k, w.boots)
+        assert w.update(GOOD) is GOOD and w.update(CRASH) is GOOD, k
+
+
+def test_a_cut_way_back_heals_with_no_help_from_the_os(world):
+    """moy_install_restored stopped after every step, and the next install's
+    renames after it: the good image is the one to go back to."""
+    if world().field:
+        pytest.skip("the shared body's")
+    for k in range(1, 5):
+        w = world()
+        w.card = {"cur.bin": CRASH.data, "cur.json": CRASH.text,
+                  "old.bin": OLD.data, "old.json": OLD.text}
+        w.writes, w.cut = 0, k
+        w._consume(previous=True)
+        w.dead, w.cut = False, None
+        w.card.update({"new.bin": GOOD.data, "new.json": GOOD.text})
+        w._consume()
+        assert w.card["old.bin"] == OLD.data and w.card["old.json"] == OLD.text, k
+        assert w.card["cur.bin"] == GOOD.data and w.card["cur.json"] == GOOD.text
 
 
 def test_a_card_without_the_running_image_takes_it_from_the_computer(world):
@@ -996,14 +1157,12 @@ def _body(path, name):
     return text[:text.index("\n}\n")]
 
 
-def test_the_installer_renames_as_the_model_does():
+def test_the_installer_leaves_the_names_to_moy_install():
     consume = _body("native/moy_installer/app/main/installer_card.c", "card_consume")
-    assert consume.index('pair_move("cur", "old")') < consume.index('pair_move("new", "cur")')
-    move = _body("native/moy_installer/app/main/installer_card.c", "pair_move")
-    assert '{".bin", ".json"}' in move
-    assert move.index("f_unlink(b)") < move.index("f_rename(a, b)")
+    assert "moy_install_consume(&ops)" in consume
     keep = _body("native/moy_installer/app/main/installer_main.c", "src_consume")
-    assert "!s_src.previous" in keep, "an image written back renames nothing"
+    assert "card_consume(s_src.previous)" in keep
+    assert "moy_install_restored(&ops)" in consume
 
 
 def test_the_board_writes_in_the_model_s_order():
