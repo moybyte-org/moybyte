@@ -105,9 +105,10 @@
 // memory. The whole frame is copied, cropped or not, so the scratch holds a
 // copy of what the cart blitted that the binding can write into the screen
 // later (moy_wasm_presented's `kept`). The GDMA wants 64-aligned ends and a
-// cart's frame sits wherever its allocator put it, so the copy is the
-// 64-aligned span around it, and the frame starts a few bytes into the
-// scratch; a palette frame's colours ride at the scratch's tail.
+// cart's frame sits wherever its allocator put it, so the frame starts as many
+// bytes into the scratch as it does past a 64-byte line, the engine copies the
+// lines that are all the frame's and the CPU the few bytes either side; a
+// palette frame's colours ride at the scratch's tail.
 
 #ifndef MOYBYTE_MOY_FOLD_H
 #define MOYBYTE_MOY_FOLD_H
@@ -234,13 +235,12 @@ bool moy_fold_arm_snap(const uint8_t *live, size_t live_len, size_t live_off,
 // VM side. Snapshot a compiled cart's frame and arm over the snapshot: the
 // frame is `gw` x `gh` pixels of `fmt` (LE565 or IDX8, with `lut` its 256 wire
 // colours) at `frame`, and the rectangle shown is `vw` x `vh` at (`sx`, `sy`)
-// of it. The whole frame is copied -- its 64-aligned span -- into `scratch`;
-// `*kept_off` is where the frame's first byte landed in it, `*async_out`
-// whether the copy is a DMA in flight. `rects` holds `nrects` (x, y, w, h)
+// of it. The whole frame is copied into `scratch`; `*kept_off` is where its first
+// byte landed in it, `*async_out` whether the copy is a DMA in flight. `rects` holds `nrects` (x, y, w, h)
 // quads in the frame's pixels whose content comes from `canvas` instead -- the
 // game canvas, wire order, gw pixels a row -- copied into the scratch now. The
-// scratch holds the span, MOY_FOLD_LUT_BYTES and the patches' pixels; a
-// `frame` that already sits where the copy would land in it (the last frame
+// scratch holds the 64-aligned span around the frame, MOY_FOLD_LUT_BYTES and the
+// patches' pixels; a `frame` that already sits where the copy would land in it (the last frame
 // shown, shown again) is not copied. FALSE = refused, and nothing was copied
 // or latched. The caller has fenced
 // (`moy_fold_fence`), as for `moy_fold_arm_snap`.

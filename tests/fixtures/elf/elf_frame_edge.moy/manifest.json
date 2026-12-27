@@ -1,0 +1,13 @@
+{
+  "format": "moy-3",
+  "title": "Frame Edge",
+  "id": "elf.frame_edge",
+  "runtime": "wasm",
+  "main": "main.wasm",
+  "memory": 4,
+  "moybyte": {
+    "type": "game",
+    "native": [],
+    "permissions": ["full_access"]
+  }
+}

@@ -258,13 +258,24 @@ bool moy_fold_arm_frame(const uint8_t *frame, size_t frame_len, int fmt,
         return false;
     }
     moy_fold_snap_fence();
-    // The span, not the frame: the engine takes 64-aligned ends only, and the
-    // bytes either side of the frame are read and never used. A frame already
-    // where the copy would land -- the last frame shown, shown again -- is
-    // not copied at all.
+    // The engine takes 64-aligned ends, and what it takes is written back from
+    // the cache first. A line another core is at work in while that goes on is
+    // spoilt on an ESP32-S3 (esp_rom's ESP_ROM_HAS_CACHE_WRITEBACK_BUG): a word
+    // written there reads back as what it was before, or as bytes of the frame
+    // (tests/fixtures/elf/elf_frame_edge.moy). A cart's data may share the
+    // frame's first line and its last with a thread at work, so the engine has
+    // the lines that are all the frame's and the CPU copies the bytes either
+    // side of them. A frame already where the copy would land -- the last
+    // frame shown, shown again -- is not copied at all.
+    const uintptr_t end = (uintptr_t)frame + n;
+    const uintptr_t lo = ((uintptr_t)frame + MOY_FOLD_SNAP_ALIGN - 1)
+                         & ~(uintptr_t)(MOY_FOLD_SNAP_ALIGN - 1);
+    const uintptr_t hi = end & ~(uintptr_t)(MOY_FOLD_SNAP_ALIGN - 1);
     if (frame == scratch + off) {
         // in place
-    } else if (moy_fold_snap_start(scratch, (const uint8_t *)a0, span)) {
+    } else if (hi > lo && moy_fold_snap_start(scratch + (lo - a0), (const uint8_t *)lo, hi - lo)) {
+        memcpy(scratch + off, frame, lo - (uintptr_t)frame);
+        memcpy(scratch + (hi - a0), (const void *)hi, end - hi);
         moy_fold.snaps++;
         *async_out = true;
     } else {

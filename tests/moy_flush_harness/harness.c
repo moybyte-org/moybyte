@@ -690,6 +690,8 @@ static int g_dma_refuse;
 static int64_t g_dma_fixed_us = 100;
 static int64_t g_dma_us_per_kb = 23;     // 153,600 B -> ~3.5 ms: the measured 3.4
 static int64_t g_dma_busy_until;
+static const void *g_dma_src;
+static size_t g_dma_n;
 
 typedef struct {
     void *dst;
@@ -736,6 +738,7 @@ esp_err_t esp_async_memcpy_uninstall(async_memcpy_handle_t mcp) {
     return ESP_OK;
 }
 int h_dma_submits(void) { return g_dma_submits; }
+void h_dma_last(const void **src, size_t *n) { *src = g_dma_src, *n = g_dma_n; }
 int64_t h_dma_lands_at(void) { return g_dma_busy_until; }
 
 esp_err_t esp_async_memcpy_install(const async_memcpy_config_t *config,
@@ -756,6 +759,8 @@ esp_err_t esp_async_memcpy(async_memcpy_handle_t mcp, void *dst, void *src,
         h_fail("esp_async_memcpy on an engine that was never installed");
     }
     g_dma_submits++;
+    g_dma_src = src;
+    g_dma_n = n;
     if (g_dma_refuse != 0) {
         return g_dma_refuse;
     }

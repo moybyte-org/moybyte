@@ -1,7 +1,7 @@
 # Map (grep -n a name to jump there):
 #   -- WASI commands in the shell     wasi_commands_run
 #   -- the shortfall posted off the VM's task  a_posted_shortfall_is_served_on_the_vms_task
-#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_vectors, elf_publishes_code, elf_runs_in_place(_s3)
+#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_vectors, elf_publishes_code, elf_frame_edge, elf_runs_in_place(_s3)
 #   -- an unsigned module's admission  wasm_unsigned_cart_follows_its_consent
 #   -- a native module Moybyte signed  signed_native_runs_by_default
 #   -- a cart too big for the board   wasm_too_big_cart_opens_the_notice
@@ -1017,6 +1017,48 @@ def elf_code_race(board, board_dir, chip, signed):
     assert got[0][:2] == [1, 2000], got
     assert got[1][2] > 0, ("no turn waited on the other core", got)
     return tuple(got[1]) + tuple(got[0][2:])
+
+
+def elf_frame_edge(board, board_dir):
+    """The Frame Edge game: a second thread writes the words either
+    side of the frame the first one shows and reads them back, while the frame
+    lies on whole cache lines and then while it shares its first and last with
+    them. Its (frames, wrong on lines of its own, wrong on shared ones, the
+    thread's rounds in thousands, wrong ones that were pixels)."""
+    import shutil
+    import tempfile
+    import time as _t
+    from tools import elf_cart, wasm_cart
+    from tools.board import PMEM
+    chip = _wasm_chip(board_dir)
+    if not elf_cart.available(chip):
+        pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
+    src = str(ROOT / "tests" / "fixtures" / "elf" / "elf_frame_edge.moy")
+    tmp = tempfile.mkdtemp(prefix="moy_edge_")
+    out = os.path.join(tmp, "elf_frame_edge.moy")
+    elf_cart.build(src, out, [chip], signed=key_named())
+    wasm_cart.build(src, os.path.join(tmp, "w.moy"), chips=())
+    shutil.copy(os.path.join(tmp, "w.moy", "main.wasm"), os.path.join(out, "main.wasm"))
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    _push_folder(board, board_dir, out, root + "/elf_frame_edge.moy")
+    board.pyval(RESCAN, timeout=60)
+    if not key_named():
+        native_opt(board, "elf_frame_edge.moy")
+    cells = []
+
+    def _watch(b):
+        end = _t.monotonic() + 100
+        while _t.monotonic() < end:
+            cells[:] = b.pyval("list(%s)[:6]" % PMEM, timeout=30, strict=True)
+            if cells[0]:
+                break
+            _t.sleep(0.5)
+    _runs_clean(board, "Frame Edge", check=_watch)
+    assert cells[1] > 0, ("it showed no frame: its native module did not run", cells)
+    assert cells[0] == 1, ("its frames were not all shown", cells)
+    assert cells[2:4] == [0, 0], ("words beside a frame did not keep what a thread wrote", cells)
+    assert cells[4] > 0, ("the thread did no work", cells)
+    return tuple(cells[1:])
 
 
 def elf_lane_cores(board, board_dir):
@@ -3430,6 +3472,13 @@ def test_a_game_s_lane_computes_off_the_game_s_core(board):
     cores = elf_lane_cores(board, glass.BOARD_DIR)
     print("\nLANE CORES %s" % cores)
     assert len(cores) >= 12 and set(cores) == {1}, cores
+
+
+@needs("console", "elf")
+def test_a_frame_s_copy_leaves_the_words_beside_it_alone(board):
+    got = elf_frame_edge(board, glass.BOARD_DIR)
+    print("\nFRAME EDGE frames %d, wrong beside whole lines %d and shared ones %d, %d thousand rounds, %d of pixels"
+          % got)
 
 
 @needs("console", "elf", "esp32p4")

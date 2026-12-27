@@ -2451,8 +2451,7 @@ static void sc_fold_snap_crop_bands_match_the_raster(void) {
 // in its linear memory -- blit's index bytes with 256 colours, or blit565's
 // little-endian RGB565 -- snapshotted whole and resolved as each band is
 // synthesized. The frame sits wherever the cart's allocator put it, so it is
-// placed `skew` bytes past a 64-byte boundary, with room either side for the
-// aligned span the engine copies. The oracle is written from the cart's bytes
+// placed `skew` bytes past a 64-byte boundary. The oracle is written from the cart's bytes
 // and the palette alone, never from the scratch.
 
 #define FRAME_MAX (320 * 240 * 2)
@@ -2553,6 +2552,12 @@ static void frame_check(int fmt, int skew, int gw, int gh, int sx, int sy,
     CHECK(frame_arm_or_fail(fmt, fr, gw, gh, sx, sy, vw, vh, ox, oy, scale,
                             fb_w, fb_h, &kept));
     CHECK_EQ(kept, (size_t)skew);
+    // The engine's bytes are the frame's own: a line it shares with what lies
+    // beside it is the CPU's to copy (moy_fold_arm_frame).
+    const void *read;
+    size_t bytes;
+    h_dma_last(&read, &bytes);
+    CHECK((const uint8_t *)read >= fr && (const uint8_t *)read + bytes <= fr + frame_bytes(fmt, gw, gh));
     ref_composite_frame(f_ref, fb_w, fb_h, fmt, fr, gw, sx, sy, vw, vh, ox,
                         oy, scale);
     char what[120];
