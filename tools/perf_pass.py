@@ -239,8 +239,10 @@ COMPILED_OPT = ("[ws.consent.opt(__import__('app_perms').app_id(c), 'full_access
                 "for c in ws.carts.all if (c.get('path') or '').rstrip('/')"
                 ".endswith('/' + %r)]" % COMPILED_FOLDER)
 # The Retro bench's consent for the folder it pushes Retro to: full access
-# (its modules are unsigned) and the Roms grant its manifest asks for.
-RETRO_OPT = ("[ws.consent.opt(__import__('app_perms').app_id(c), p, True) "
+# (its modules are unsigned) and the Roms grant its manifest asks for. A module
+# that asks for a start of its own runs under the console until the next start:
+# the bench reads it over the console's channel.
+RETRO_OPT = ("setattr(ws, 'own_start', False) or [ws.consent.opt(__import__('app_perms').app_id(c), p, True) "
              "for c in ws.carts.all if (c.get('path') or '').rstrip('/')"
              ".endswith('/' + %r) for p in ('full_access', 'files:roms')]")
 # A ROM opened as Files opens a file: the intents' route, asked as the shell.
