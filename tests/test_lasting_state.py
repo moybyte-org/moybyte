@@ -114,8 +114,8 @@ MADE_AGAIN_FROM = (
     "editor",
 )
 MADE_AGAIN = 27 * 1024
-# On the desk, measured 2026-12-21 over nine runs: 40 to 50 KiB over the
-# whole session.
+# On the desk, measured 2026-12-27 over thirty runs: 47 to 60 KiB over the
+# whole session, one at 92.
 DESK_MADE_AGAIN_FROM = (
     # about 74 KiB alone, more than the whole: Music, built again at each
     # open and kept built while its session holds work (`holds_work`), and
@@ -133,7 +133,10 @@ DESK_MADE_AGAIN_FROM = (
     # never goes home
     "carts",
 )
-DESK_MADE_AGAIN = 46 * 1024
+# A block counts when it stands at an address free after round 2, so the total
+# moves with where a remade canvas lands while the live bytes stay; a context
+# kept each round is SLACK_BYTES' to fail (its buffer counts as live).
+DESK_MADE_AGAIN = 52 * 1024
 # ...and what the total may move from run to run: the wall clock's frames (a
 # toast's end, the settle) and the driver's own answers; on the desk also
 # whether a closed window's buffer canvas (5.5 KiB) is still alive.
