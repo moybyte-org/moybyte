@@ -31,7 +31,8 @@
 // says MOY_INPUT_TASK gives it to the task and reads it a frame later. The
 // T-Deck does (#69): its keyboard clock-stretches for tens of milliseconds on
 // a bus it shares with the GT911, and a stall must block the task, never a
-// frame.
+// frame. So does the CoreS3: a native game's threads have the console's rank on
+// an S3, and each wait for the bus there can lose it a tick.
 //
 // The ISRs are IRAM and touch only their counters, which are internal RAM.
 // The VM's soft reset sweeps only the pins a Python handler holds
