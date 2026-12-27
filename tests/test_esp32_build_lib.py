@@ -3300,6 +3300,7 @@ _KEYED = (
     ("patch_gc_shrink_tail", lambda: _GC_SHRINK_STOCK, ("MARKER", "LENT_MARKER")),
     ("patch_gc_solo", lambda: _gc_stock_of("patch_gc_solo"), ("MARKER",)),
     ("patch_gc_empty_area", lambda: _gc_stock_of("patch_gc_empty_area"), ("MARKER",)),
+    ("patch_gc_last_block", lambda: _gc_stock_of("patch_gc_last_block"), ("MARKER",)),
     ("patch_stack_margin", lambda: _gc_stock_of("patch_stack_margin"), ("MARKER",)),
     ("patch_fatfs_names", lambda: _fatfs_names_stock(), ("MARKER",)),
     ("patch_fatfs_move", lambda: _gc_stock_of("patch_fatfs_move"), ("MARKER",)),

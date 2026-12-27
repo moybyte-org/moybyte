@@ -229,6 +229,8 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   2 KB, and the collect a request
   makes keeps the empty area it fits (`moybyte_patch_gc_empty_area`): given
   back there, the same request grew it again at once.
+  A block grown in place to its area's end keeps the collect inside the area
+  (`moybyte_patch_gc_last_block`).
   Every area is a block of the PSRAM ledger's HEAP row, taken as 64 KB pages
   where it can be (`moybyte_patch_gc_ledger`; `native/moy_kernel/moy_mem.h`,
   THE HEAP; the design is `native/moy_kernel/memory_budget.md`), and a growth

@@ -988,6 +988,16 @@ moybyte_patch_gc_empty_area() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_empty_area.py" "${MPY_DIR}" || exit 1
 }
 
+# The last block of an area a block was grown in. MicroPython's gc_realloc
+# names the one after it, and a collect over an area grown to its end read
+# past the finaliser table and took the memory behind the area for an object.
+# tools/patch_gc_last_block.py names the last block, as gc_alloc does. Every
+# board takes it.
+moybyte_patch_gc_last_block() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_last_block.py" "${MPY_DIR}" || exit 1
+}
+
 # The mark's bounds check. A split heap finds the area of every word the mark
 # scans by walking the area list, and a word that points into none (a NULL, a
 # buffer's bytes) walks all of them, so each area a grown heap adds lengthens

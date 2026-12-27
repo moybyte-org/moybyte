@@ -791,6 +791,19 @@ def test_every_board_frees_a_grown_area_only_when_none_of_it_is_live():
     for build in _esp32_builds():
         assert _opts_in(build, "moybyte_patch_gc_empty_area"), build
 
+
+def test_every_build_keeps_a_collect_inside_a_grown_blocks_area():
+    """MicroPython's gc_realloc sends a collect past the area of a block grown
+    in place to its end (tests/test_gc_last_block.py): every board's build, the
+    browser's and the unix one take the patch."""
+    for build in _esp32_builds():
+        assert _opts_in(build, "moybyte_patch_gc_last_block"), build
+    for path in ("firmware/web_runner/build.sh", "Makefile"):
+        text = Path(path).read_text(encoding="utf-8")
+        assert any("tools/patch_gc_last_block.py" in line and not line.lstrip().startswith("#")
+                   for line in text.splitlines()), path
+
+
 # The gc mark stack (#363). A board with PSRAM takes
 # tools/patch_gc_stack_psram.py, which keeps the stack in one PSRAM block 4096
 # entries deep, and sets no depth of its own; a board without PSRAM declines
