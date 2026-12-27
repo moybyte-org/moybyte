@@ -1118,12 +1118,17 @@ static void sound_kept_up(void) {
 }
 
 // The core asks as a game starts a picture whether to skip it: where the
-// emulator is late and would wait for the renderer, which has two to draw.
+// renderer has two to draw, which the emulator would wait for, and a frame is
+// owed beyond the one that runs. How many are owed says no more than that: a
+// console's update brings as many as it took, and those past AHEAD_OWED are
+// lost. Never two in a row, so a game moves in steps of a picture or two.
 static int skip_next(void) {
+    static int skipped;
     if (!g_ahead) {
         return pl_rearmed_cbs.fskip_force;
     }
-    return late() && gpu_async_flips_owed(&gpu) > 1;
+    skipped = !skipped && g_due - g_ran > 1 && gpu_async_flips_owed(&gpu) > 1;
+    return skipped;
 }
 #endif
 
