@@ -109,6 +109,12 @@ of its own (docs/os_2026-11/hardware.md section 1) and its images compile no
 device driver, so `moybyte.http` answers None there."""
 
 [[modules.shared.deny]]
+file = "dev_socket.py"
+kind = "tier"
+why  = """
+A device API's face, as dev_http.py's: `moybyte.socket` answers None there."""
+
+[[modules.shared.deny]]
 file = "dev_lora.py"
 kind = "tier"
 why  = """

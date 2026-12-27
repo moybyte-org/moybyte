@@ -14,6 +14,11 @@
 //   count(owner) -> n   source() -> src   run()   present()   reset()
 //   vault_set(app, name, address, line) -> 0 | -errno   vault_has(app, name)
 //   vault_forget(app) -> n   vault_reset()   (moy_vault.h: none reads a line)
+//   sock_open(owner, url, first_n, cap, secret) -> h | -errno   sock_send(h, data)
+//   sock_state(h) -> (state, why, number) | -errno   sock_next(h) -> (kind, n) | -errno
+//   sock_read(h, buf) -> n | -errno   sock_close(h)   sock_sweep(owner)
+//   sock_count(owner)   sock_source()   sock_present()
+//   sock_run()   sock_reset()   (a WebSocket held open: moy_sock.h)
 //   QUEUED RUNNING DONE FAILED STREAM FILLING, CAP_MAX, ETLS, ECERT
 
 #include "moy_cold.h"
@@ -21,6 +26,7 @@
 
 #include "moy_fetch.h"
 #include "moy_ota.h"
+#include "moy_sock.h"
 #include "moy_vault.h"
 
 #include "modmoy_http_face.h"

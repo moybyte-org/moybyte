@@ -66,6 +66,7 @@ every lock is empty and nothing blocks.
 | `moy_audio`, `moy_mic`, `midi` | the mixer, the microphone's ring, a MIDI port's ring | the output's mixer lock (`moy_aud_out.c`), a critical section (`moy_mic.c`), one writer per ring (`moy_midi.c`) |
 | `moy_media` | its stream's state and buffers | the stream's mutex (`moy_media.c`) |
 | `moy_fetch`, `moy_lora`, `usbdisk` | their request rows | a critical section (`moy_fetch.c`), the radio's timed mutex (`moy_lora.c`), a binary semaphore (`moy_usbdisk.c`); each woken by a task notification |
+| `moy_sock`, one an open WebSocket | its slot: the connection, the messages both ways | the lease lock, which its app's calls hold too; woken through a loopback socket its `select()` waits on (`moy_ota.h`, THE WAKE) |
 | `moy_svc` (a Lua service), `moy_elf` (a compiled program's thread) | the kernel's tables through their APIs: status, notes, items, devices, leases | `moy_sync.h`'s lock, the lease lock; the VM only by a hop |
 | `moy_sh` (a shell runner), a terminal's face (SSH, serial, web) | the store, the process table, their session | the store's lock (`moy_store_lock`); the VM only by a hop |
 | `moy_web`, the webhost's server (a console's while it serves) | its sockets, its request buffers, the store | the store's lock and its bus gate; the hand-off to the VM (the parked request, its answer, the shelf) under the webhost's own lock, the VM's control calls between its passes (`moy_webhost.c`, THE SERVER'S TASK); the VM never |

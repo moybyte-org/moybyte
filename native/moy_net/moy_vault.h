@@ -7,7 +7,8 @@
 // the store on a card or without. So a card pulled out, a backup, the web sync
 // and the store's files hold none, and neither does a log or a crash record:
 // no call here answers a line's text but moy_vault_line, whose one caller is
-// moy_fetch, which wipes its copy with the request. NVS is not encrypted: who
+// moy_fetch_secret: a request's line, or the value a WebSocket's first message
+// carries (moy_sock.h), each copy wiped once it is sent. NVS is not encrypted: who
 // holds the board and a cable reads it, and so can a Python app, which runs in
 // the shell's one VM (docs/os_2026-11/threat_model.md).
 // The host and the unix port keep them in RAM, gone with the process. A board

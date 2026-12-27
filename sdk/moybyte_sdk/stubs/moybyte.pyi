@@ -56,6 +56,8 @@ def service_running(*args: Any, **kwargs: Any) -> Any:
 
 http: Any   # the device, None where the board has none; needs http
 
+socket: Any   # the device, None where the board has none; needs http
+
 mic: Any   # the device, None where the board has none; needs mic
 
 lora: Any   # the device, None where the board has none; needs lora

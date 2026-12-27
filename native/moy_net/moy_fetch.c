@@ -480,8 +480,7 @@ int moy_fetch_head_ok(const char *p, uint32_t n) {
     return lines(p, n, NULL) >= 0;
 }
 
-// The line of `owner`'s app's secret `name` for `url`, made: 0, or -errno.
-static int secret_of(uint32_t owner, const char *name, const char *url, char **line) {
+int moy_fetch_secret(uint32_t owner, const char *name, const char *url, char **line) {
 #ifdef MOY_NO_VAULT
     (void)owner, (void)name, (void)url, (void)line;
     return -MOY_FETCH_EACCES;
@@ -506,7 +505,7 @@ static int secret_of(uint32_t owner, const char *name, const char *url, char **l
 static int with_secret(uint32_t owner, const char *url, uint32_t cap, int stream, uint32_t from,
                        ask_t *q, const char *secret, uint32_t *h) {
     if (secret[0] != '\0' && strcmp(secret, "-") != 0) {
-        int rc = secret_of(owner, secret, url, &q->secret);
+        int rc = moy_fetch_secret(owner, secret, url, &q->secret);
         if (rc != 0) {
             return rc;
         }

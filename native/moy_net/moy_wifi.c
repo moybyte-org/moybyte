@@ -11,6 +11,7 @@
 #include "moy_net.h"
 #include "moy_lease.h"
 #include "moy_fetch.h"
+#include "moy_sock.h"
 #include "moy_link.h"
 #include "moy_ota.h"
 
@@ -540,7 +541,7 @@ static int driver(void) {
 // about 40 KB of internal SRAM, which the desk has back from here. A link
 // riding the radio, or the access point beside it, keeps it. Through a
 // companion radio (the P4s' C6) that memory is the companion's, and the
-// driver stays initialised. So does it while the fetch worker lives: a
+// driver stays initialised. So does it while the fetch worker or an open WebSocket's task lives: a
 // connection it still holds (a request closed mid-flight, one kept in the
 // pool) frees its receive buffers into the driver when it closes, and a
 // driver ended under it panics the board (LoadProhibited in wifi_free, the
@@ -554,7 +555,7 @@ static void driver_end(void) {
     if (!s_st.driver || s_ap != NULL) {
         return;
     }
-    if (moy_fetch_worker_live()) {
+    if (moy_fetch_worker_live() || moy_sock_live()) {
         s_end_owed = 1;
         return;
     }
@@ -921,7 +922,7 @@ void moy_wifi_book(uint32_t mask) {
         return;
     }
     uint32_t dial = moy_lease_wifi_bit("http", 4) | moy_lease_wifi_bit("media", 5)
-                    | moy_lease_wifi_bit("sh", 2);
+                    | moy_lease_wifi_bit("sh", 2) | moy_lease_wifi_bit("socket", 6);
     if ((mask & dial) && !(was & dial) && s_st.on && !s_join.want && !s_st.connected) {
         moy_wifi_connect_kept();
     }

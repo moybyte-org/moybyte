@@ -232,6 +232,7 @@
     {"name": "moybyte.service_stop", "server": "c", "perm": null, "py": ["moybyte.service_stop"], "lua": ["moybyte.service_stop"], "in": [], "ret": "int", "how": "here", "door": true, "wasm": true, "wasi": true, "elf": 98, "example": []},
     {"name": "moybyte.service_running", "server": "c", "perm": null, "py": ["moybyte.service_running"], "lua": ["moybyte.service_running"], "in": [], "ret": "int", "how": "here", "door": true, "wasm": true, "wasi": true, "elf": 99, "example": []},
     {"name": "moybyte.http", "server": "python", "perm": "http", "py": ["moybyte.http"]},
+    {"name": "moybyte.socket", "server": "python", "perm": "http", "py": ["moybyte.socket"]},
     {"name": "moybyte.mic", "server": "python", "perm": "mic", "py": ["moybyte.mic"]},
     {"name": "moybyte.lora", "server": "python", "perm": "lora", "py": ["moybyte.lora"]},
     {"name": "moybyte.ble", "server": "python", "perm": "ble", "py": ["moybyte.ble"]},
@@ -403,6 +404,9 @@
       {"name": "stream", "op": "N", "words": "url=%s window=%i65536 start=%i0 secret=%s{-}", "then": "s", "in": ["url", "window", "start", "secret"], "fn": "l_http_open"},
       {"name": "request", "op": "N", "words": "url=%s method=%s{GET} head=%t body=%n cap=%i16384 secret=%s{-}", "then": "r", "in": ["url", "method", "headers", "body", "cap", "secret"], "fn": "l_http_open"},
       {"name": "tls", "op": "own", "fn": "l_http_tls"}
+    ]},
+    {"name": "socket", "open": "", "calls": [
+      {"name": "open", "op": "N", "words": "url=%s first=%t cap=%i65536 secret=%s{-}", "in": ["url", "first", "cap", "secret"], "fn": "l_socket_open"}
     ]},
     {"name": "media", "open": "", "calls": [
       {"name": "open", "op": "O", "only": "c"},

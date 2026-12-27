@@ -514,6 +514,7 @@ what it would, as `docs/app_api_v1.md` §10 lays its records out.
 | call | does | in | needs | since | example |
 |---|---|---|---|---|---|
 | `moybyte.http` | the web, fetched beside the program | all | `http` | 1; Lua, C 24 | `req = moybyte.http.get("http://example.com/")` |
+| `moybyte.socket` | a WebSocket held open: a server that tells you as things happen. `None` on a console with no screen of its own and in the browser | all | `http` | 29 | `s = moybyte.socket.open("ws://192.168.1.5:8123/api/websocket")` |
 | `moybyte.mic` | the microphone, one program's at a time; the console shows that it records | all | `mic` | 1; Lua, C 24 | `moybyte.mic.read(bytearray(512))` |
 | `moybyte.lora` | the LoRa radio, raw packets and LoRaWAN, one program's at a time | all | `lora` | 1; Lua, C 24 | `moybyte.lora.send(b"hello")` |
 | `moybyte.ble` | Bluetooth LE. Every call answers at once; what it did is an event | all | `ble` | 1; Lua, C 24 | `moybyte.ble.scan(3000)` |
@@ -531,6 +532,62 @@ what it would, as `docs/app_api_v1.md` §10 lays its records out.
 | `stream(url, window=65536, start=0, secret="")` | a GET of any length through a window, `secret` as `request`'s (a redirect is then the answer): beside those, `available()` bytes wait and `ended()` says it has all come |
 | `request(url, method="GET", headers="", body=b"", cap=16384, secret="", on_done=None)` | a request of any method (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`) with your own headers, one `Name: value` a line, at most 2 KB, and body, at most 64 KB (C gives its length: `moy_http_request(url, method, headers, body, body_n, cap, secret)`), and the `secret` your app gave `moybyte.secret_set` for the url's address, refused (DENIED) for any other. The reply's body is kept whatever its status, whole or not at all: past `cap` it is an error, FULL. The console writes `Host`, `Content-Length`, `Connection`, `Transfer-Encoding` and `User-Agent` itself and refuses yours. A redirect is not followed but answered, so your headers reach the address you named and no other; only a `GET` is ever sent again |
 | `tls()` | whether this console's `https` verifies; one that cannot refuses it |
+
+### `moybyte.socket`
+
+| call | does |
+|---|---|
+| `open(url, first="", cap=65536, secret="")` | connects to `ws://` or `wss://` (one that cannot verify `wss://` refuses it) and sends `first`, a text, before anything else; a message may be `cap` bytes, at most 256 KB. `secret` names what your app gave `moybyte.secret_set` for the same address (`http://` there is `ws://` here): each `{secret}` in `first` is replaced by its value, without a leading `Bearer `, escaped for JSON. Answers a socket at once, connected or not |
+
+On a socket (Lua's are `s:state()`; C's is a handle, `moy_socket_open(url, first, cap, secret)`, read
+with `moy_dev_get(s, "next", ...)` and `moy_dev_read`):
+
+- `state()`: `"opening"`, `"open"` or `"closed"`, and closed why and a number: `"network"` (no connection; its errno), `"certificate"`, `"refused"` (the server answered something else; its HTTP status), `"server"` (the server closed it; its close code), `"lost"` (it broke, or stopped answering), `"protocol"` (the server broke the rules; the close code sent), `"memory"`. Python answers all three each time
+- `read()`: the oldest message, whole: a text, or Python's `bytes` and Lua's `s, "binary"` for a binary one; `None` for none. One past `cap` is told and gone: Lua's `nil, "long", n`, Python's `OSError` EMSGSIZE. Read until `None`, after a close too: what came before it is kept
+- `send(text)`: one text message, also while it still opens; refused (Lua `nil` and why, Python `OSError` ENOSPC) while 64 KB wait to go, and once it is closed
+- `close()`: the end; a program's end closes what it left
+
+Nothing is dropped: with 64 KB or 64 messages unread the console stops reading and the server
+waits. The message `"socket"` (`moybyte.on("socket", fn)`) comes when something arrived or the
+state moved.
+
+A closed socket stays closed, and connecting again is your program's: it knows what to ask the
+server for again. Wait longer after each try that failed, up to a minute, and start over at a second once
+the server has taken you. Never try again by yourself after a refused sign-in: servers count wrong
+tokens and shut the address out, so ask your person for another one.
+
+```lua
+wait = 1000                             -- ms before the next try
+
+function connect()
+  s = moybyte.socket.open("ws://192.168.1.5:8123/api/websocket",
+    '{"type":"auth","access_token":"{secret}"}', 65536, "home")
+  if not s then again() end
+end
+
+function again()
+  moybyte.after(wait, connect)
+  wait = math.min(wait * 2, 60000)
+end
+
+moybyte.on("socket", function()
+  while s do
+    local m, how = s:read()
+    if m then
+      if m:find('"auth_ok"', 1, true) then wait = 1000; subscribe() end
+      if m:find('"auth_invalid"', 1, true) then refused = true end
+      heard(m)
+    elseif how ~= "long" then
+      break
+    end
+  end
+  if s and s:state() == "closed" then
+    s:close()
+    s = nil
+    if not refused then again() end
+  end
+end)
+```
 
 ### `moybyte.mic`
 

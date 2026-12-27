@@ -278,12 +278,13 @@ _LEVEL_24_LUA = re.compile(r"(?<![.:\w])(list_files)\s*\(|"
                            r"\bmoybyte\s*\.\s*(mic|lora|ble|usb|midi|leds|http|media)\b")
 _LEVEL_24_PY = re.compile(r"\bmoybyte\s*\.\s*(dev_open)\s*\(")
 _LEVEL_24_NATIVE = re.compile(r"\b(moy_list_files|image_background|world_after|world_within)\b")
-# Level 29, the http device's request: by its C name in a native source (a wasm
+# Level 29, the http device's request and the socket: by its C name in a native source (a wasm
 # module imports moybyte_dev_* alone, so its cart names the level itself).
-_LEVEL_29 = re.compile(r"\b(?:http\s*\.\s*(?=request)|moybyte\s*\.\s*(?=secret_))"
-                       r"(request|secret_set|secret_has)\s*\("
+_LEVEL_29 = re.compile(r"\b(?:http\s*\.\s*(?=request)|moybyte\s*\.\s*(?=secret_|socket|lit|installed|cover|idle|front))"
+                       r"(request|secret_set|secret_has|socket|lit|installed|cover|idle|front)\b"
                        r"|\b(set_theme)\s*\(\s*[\"'][^\"']*(?:/|\.json)")     # an app's own look
-_LEVEL_29_NATIVE = re.compile(r"\b(moy_http_request|moy(?:byte)?_secret_(?:set|has))\b")
+_LEVEL_29_NATIVE = re.compile(r"\b(moy_http_request|moy_socket_open|moy(?:byte)?_(?:secret_set|secret_has|lit|installed"
+                              r"|cover|idle|front))\b")
 _SOURCE = (".py", ".lua")
 _NATIVE_SOURCE = (".c", ".h", ".cc", ".cpp", ".rs", ".zig", ".wat")
 

@@ -272,6 +272,9 @@ function moybyte.http.get(url, cap) end
 function moybyte.http.stream(url, window, start, secret) end
 function moybyte.http.request(url, method, headers, body, cap, secret) end
 function moybyte.http.tls(...) end
+--- moybyte.socket: the device, nil where the board has none; needs http
+moybyte.socket = {}
+function moybyte.socket.open(url, first, cap, secret) end
 --- moybyte.media: the device, nil where the board has none; needs media or media:url
 moybyte.media = {}
 function moybyte.media.play(src) end

@@ -2,11 +2,13 @@
   "moy_http": {
     "about": "the http device API's fetches, native/moy_net/moy_fetch.h",
     "host": "moy_http",
-    "headers": ["moy_fetch.h", "moy_ota.h", "moy_vault.h"],
+    "headers": ["moy_fetch.h", "moy_ota.h", "moy_sock.h", "moy_vault.h"],
     "consts": [
       "MOY_FETCH_QUEUED as QUEUED", "MOY_FETCH_RUNNING as RUNNING", "MOY_FETCH_DONE as DONE",
       "MOY_FETCH_FAILED as FAILED", "MOY_FETCH_STREAM as STREAM", "MOY_FETCH_FILLING as FILLING",
-      "MOY_FETCH_CAP_MAX as CAP_MAX", "MOY_HTTPC_ETLS as ETLS", "MOY_HTTPC_ECERT as ECERT"
+      "MOY_FETCH_CAP_MAX as CAP_MAX", "MOY_HTTPC_ETLS as ETLS", "MOY_HTTPC_ECERT as ECERT",
+      "MOY_SOCK_OPENING as SOCK_OPENING", "MOY_SOCK_OPEN as SOCK_OPEN", "MOY_SOCK_CLOSED as SOCK_CLOSED",
+      "MOY_SOCK_NONE as SOCK_NONE", "MOY_SOCK_BINARY as SOCK_BINARY", "MOY_SOCK_LONG as SOCK_LONG"
     ],
     "rows": [
       {"py": "open(owner, url, cap)", "c": "moy_fetch_open", "out": {"h": null}, "neg_out": true, "example": [3, "ftp://x", 1024]},
@@ -27,6 +29,18 @@
       {"py": "vault_has(app, name)", "c": "moy_vault_has", "example": ["t.app", "k"]},
       {"py": "vault_forget(app)", "c": "moy_vault_forget", "example": ["t.app"]},
       {"py": "vault_reset()", "c": "moy_vault_reset", "example": []},
+      {"py": "sock_open(owner, url, first_n, cap, secret)", "c": "moy_sock_open", "out": {"h": null}, "neg_out": true, "example": [3, "ftp://x", 0, 1024, "-"]},
+      {"py": "sock_send(h, data)", "c": "moy_sock_send", "span": ["data"], "example": [77, {"bytes": [65]}]},
+      {"py": "sock_state(h)", "c": "moy_sock_state", "out": {"why": null, "number": null}, "neg_out": "tuple", "example": [12345]},
+      {"py": "sock_next(h)", "c": "moy_sock_next", "out": {"n": null}, "neg_out": "tuple", "example": [77]},
+      {"py": "sock_read(h, buf)", "c": "moy_sock_read", "wbuf": ["buf"], "example": [77, {"bytearray": 8}]},
+      {"py": "sock_close(h)", "c": "moy_sock_close", "example": [77]},
+      {"py": "sock_sweep(owner)", "c": "moy_sock_sweep", "example": [3]},
+      {"py": "sock_count(owner)", "c": "moy_sock_count", "example": [3]},
+      {"py": "sock_source()", "c": "moy_sock_source", "example": []},
+      {"py": "sock_run()", "c": "moy_sock_run", "example": []},
+      {"py": "sock_present()", "c": "moy_sock_present", "ret": "bool", "example": []},
+      {"py": "sock_reset()", "c": "moy_sock_reset", "example": []},
       {"py": "present()", "c": "moy_fetch_present", "ret": "bool", "example": []},
       {"py": "reset()", "c": "moy_fetch_reset", "example": []}
     ]

@@ -88,6 +88,10 @@ int moy_fetch_stream_from(uint32_t owner, const char *url, uint32_t window, uint
 // name for the address `url` goes to.
 int moy_fetch_request(uint32_t owner, const char *url, const char *method, uint32_t head_n,
                       uint32_t body_n, uint32_t cap, const char *secret, uint32_t *h);
+// The line of `owner`'s app's secret `name` for `url` (http or https) into a
+// block of MOY_VAULT_LINE_MAX + 3 bytes, the caller's to wipe and free: 0, or
+// -errno (EACCES for none kept for that address). moy_sock.h's caller too.
+int moy_fetch_secret(uint32_t owner, const char *name, const char *url, char **line);
 // 1 for `n` bytes of header lines a request takes, else 0.
 int moy_fetch_head_ok(const char *p, uint32_t n);
 // The next `n` bytes of what a FILLING request sends: 0, or -errno (EINVAL for

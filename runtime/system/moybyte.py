@@ -37,7 +37,7 @@ answers, its permission and an example; here is what it leaves to this file.
   key_*(name)        X25519 pairs kept for the calling app
                      (runtime/system/app_keys.py); a process of no app (the
                      shell) is answered None
-  http, mic, lora, ble, usb, midi, camera, media, leds
+  http, socket, mic, lora, ble, usb, midi, camera, media, leds
                      the device APIs (runtime/system/devices.py)
   dev_*              the handles' rows (runtime/system/dev_handles.py)
   snd_open(frames=0) the processes' render-ahead audio ring (hardware.md

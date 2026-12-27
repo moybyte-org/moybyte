@@ -261,8 +261,8 @@ pad's other buttons, the manifest's `"buttons"` (level 13, moy-spec's SPEC.md
 7.3); the manifest's `read_only` (9), its `modules` (12) and their `wasm` (16),
 `match` (19), `heap` (20) and `heaps` (23); its `world` (21); and at level 24
 `cfg("wide_frames")` and what went: `net`, `on_net`, Python's `wifi`, `moybyte.menuitem` in a script, and
-the native rows retired before it; a module's `start` (26); `moybyte.http`'s `request` and `moybyte.secret_set`
-with its `secret`, and `open_app` on an installed game (29). A console
+the native rows retired before it; a module's `start` (26); `moybyte.http`'s `request`, `moybyte.secret_set`
+with its `secret`, `moybyte.socket`, and `open_app` on an installed game (29). A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -1402,8 +1402,9 @@ Python game's device faces answer under its run's; a compiled game imports them 
 the browser console and go into backups. `moybyte.secret_set("home",
 "http://192.168.1.5:8123", "Authorization: Bearer ...")` gives the console
 one header line under a name, for one address, and from then on
-`moybyte.http.request(url, "GET", "", "", 16384, "home")` sends it; no call
-reads it back, and a request to any other scheme, host or port is refused. The
+`moybyte.http.request(url, "GET", "", "", 16384, "home")` sends it, and a
+`moybyte.socket` puts its value where its first message says `{secret}`; no call
+reads it back, and a request or a socket to any other scheme, host or port is refused. The
 console holds 8, each at most 512 bytes, in the board's own flash and not on
 its card; they go when the cart is removed from the console.
 What it does not stop: the flash is not encrypted, so who has the board and a

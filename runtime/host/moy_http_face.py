@@ -9,8 +9,11 @@ import face_ctypes as _f
 __all__ = (
     "open", "state", "read", "stream", "stream_from", "request", "put", "take", "tls", "close",
     "sweep", "count", "source", "run", "vault_set", "vault_has", "vault_forget", "vault_reset",
+    "sock_open", "sock_send", "sock_state", "sock_next", "sock_read", "sock_close",
+    "sock_sweep", "sock_count", "sock_source", "sock_run", "sock_present", "sock_reset",
     "present", "reset", "QUEUED", "RUNNING", "DONE", "FAILED", "STREAM", "FILLING", "CAP_MAX",
-    "ETLS", "ECERT",
+    "ETLS", "ECERT", "SOCK_OPENING", "SOCK_OPEN", "SOCK_CLOSED", "SOCK_NONE", "SOCK_BINARY",
+    "SOCK_LONG",
 )
 
 QUEUED = 1
@@ -22,6 +25,12 @@ FILLING = 6
 CAP_MAX = 262144
 ETLS = 93
 ECERT = 129
+SOCK_OPENING = 1
+SOCK_OPEN = 2
+SOCK_CLOSED = 3
+SOCK_NONE = 0
+SOCK_BINARY = 2
+SOCK_LONG = 3
 
 
 _SIGS = (
@@ -43,6 +52,18 @@ _SIGS = (
     ("moy_vault_has", [_c.c_char_p, _c.c_char_p], _c.c_int),
     ("moy_vault_forget", [_c.c_char_p], _c.c_int),
     ("moy_vault_reset", [], None),
+    ("moy_sock_open", [_c.c_uint32, _c.c_char_p, _c.c_uint32, _c.c_uint32, _c.c_char_p, _c.POINTER(_c.c_uint32)], _c.c_int),
+    ("moy_sock_send", [_c.c_uint32, _c.c_void_p, _c.c_uint32], _c.c_int),
+    ("moy_sock_state", [_c.c_uint32, _c.POINTER(_c.c_int), _c.POINTER(_c.c_int)], _c.c_int),
+    ("moy_sock_next", [_c.c_uint32, _c.POINTER(_c.c_uint32)], _c.c_int),
+    ("moy_sock_read", [_c.c_uint32, _c.c_void_p, _c.c_uint32], _c.c_int),
+    ("moy_sock_close", [_c.c_uint32], _c.c_int),
+    ("moy_sock_sweep", [_c.c_uint32], _c.c_uint32),
+    ("moy_sock_count", [_c.c_uint32], _c.c_uint32),
+    ("moy_sock_source", [], _c.c_uint32),
+    ("moy_sock_run", [], None),
+    ("moy_sock_present", [], _c.c_int),
+    ("moy_sock_reset", [], None),
     ("moy_fetch_present", [], _c.c_int),
     ("moy_fetch_reset", [], None),
 )
@@ -137,6 +158,63 @@ def vault_forget(app):
 
 def vault_reset():
     _lib().moy_vault_reset()
+
+
+def sock_open(owner, url, first_n, cap, secret):
+    h = _c.c_uint32()
+    rc_ = _lib().moy_sock_open(int(owner), _f.cstr(url), int(first_n), int(cap), _f.cstr(secret), _c.byref(h))
+    return rc_ if rc_ < 0 else h.value
+
+
+def sock_send(h, data):
+    data_b = _f.span(data)
+    return _lib().moy_sock_send(int(h), data_b, len(data_b))
+
+
+def sock_state(h):
+    why = _c.c_int()
+    number = _c.c_int()
+    rc_ = _lib().moy_sock_state(int(h), _c.byref(why), _c.byref(number))
+    return rc_ if rc_ < 0 else (rc_, why.value, number.value)
+
+
+def sock_next(h):
+    n = _c.c_uint32()
+    rc_ = _lib().moy_sock_next(int(h), _c.byref(n))
+    return rc_ if rc_ < 0 else (rc_, n.value)
+
+
+def sock_read(h, buf):
+    buf_b = _f.wbuf(buf)
+    return _lib().moy_sock_read(int(h), buf_b, len(buf_b))
+
+
+def sock_close(h):
+    return _lib().moy_sock_close(int(h))
+
+
+def sock_sweep(owner):
+    return _lib().moy_sock_sweep(int(owner))
+
+
+def sock_count(owner):
+    return _lib().moy_sock_count(int(owner))
+
+
+def sock_source():
+    return _lib().moy_sock_source()
+
+
+def sock_run():
+    _lib().moy_sock_run()
+
+
+def sock_present():
+    return bool(_lib().moy_sock_present())
+
+
+def sock_reset():
+    _lib().moy_sock_reset()
 
 
 def present():

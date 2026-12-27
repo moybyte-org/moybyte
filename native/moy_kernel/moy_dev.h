@@ -118,6 +118,23 @@
 //            kept body's), available, ended (a window's); BAD for a URL that does not
 //            parse and for https where nothing verifies it, FULL with every
 //            request of the client's taken. Many handles a process
+//   socket   a WebSocket held open (native/moy_net/moy_sock.h; the permission
+//            `http`, the radio's book under the tag "socket" while it has or
+//            makes a connection): cfg url=ws://... or wss://... (required)
+//            first=<n> (its first message's bytes, 0) cap=<n> (a message's,
+//            65536) secret=<name> (put in place of {secret} in the first
+//            message; DENIED where the app keeps none of that name for the
+//            url's address); write: the first message's bytes, then each
+//            write one text message (BAD for no UTF-8 or more than 64 KB,
+//            FULL while its queue has no room, ABSENT once it is closed);
+//            read: the oldest message, whole (FULL where `cap` holds less,
+//            which leaves it; 0 bytes for one past the socket's cap, which
+//            is then gone); get next (the oldest message's length, -1 for
+//            none), binary and long (1 where it is one, long's next the
+//            length it had), state (1 connecting, 2 open, 3 closed), why
+//            (MOY_SOCK_W*: 1 network, 2 certificate, 3 refused, 4 server, 5
+//            lost, 6 protocol, 7 memory) and number (its errno, status or
+//            close code). Many handles a process
 //   ble      general Bluetooth LE (native/moy_input/moy_gatt.h; its one holder
 //            the lease table's MOY_LEASE_BLE, shared with the process's
 //            `moybyte.ble`, BUSY while another process holds it, kept
@@ -192,7 +209,7 @@
 //            word checked before any applies; fill, then the LED, then the
 //            brightness); get count. Its close and its process's end turn
 //            them dark
-// THE MESSAGES. A process that listens on "ble", "usb", "midi" or "http" is
+// THE MESSAGES. A process that listens on "ble", "usb", "midi", "http" or "socket" is
 // posted the name, no argument, when its handle has something to read or a
 // request has ended: one message waits at most, and none is made for a
 // process that does not listen (moy_evq_tell). "lora" is posted for every

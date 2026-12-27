@@ -191,6 +191,15 @@ int64_t moy_clock_civil(int year, int month, int day, int hour, int min, int sec
 // table does not name).
 const char *moy_http_reason(int status);
 
+// A WebSocket's upgrade, for the webhost's end and moy_sock's: a header's
+// value in the head p[0, n), its name matched without case (NULL for none);
+// and the Sec-WebSocket-Accept that answers `key` into out[MOY_WS_ACCEPT],
+// its length, 0 for a key too long.
+#define MOY_WS_KEY_MAX 64
+#define MOY_WS_ACCEPT 32
+const char *moy_http_header(const char *p, size_t n, const char *name, size_t *vn);
+size_t moy_ws_accept(const char *key, size_t kn, char *out);
+
 // A complete response head, Connection: close, for a body of `body_n` bytes:
 // writes at most `cap` bytes (no NUL) and returns the length the whole needs.
 size_t moy_http_head(char *out, size_t cap, int status, const char *ctype,

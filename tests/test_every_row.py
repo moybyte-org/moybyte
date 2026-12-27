@@ -1234,7 +1234,7 @@ def test_every_row_a_tier_projects_has_an_example_and_a_probe():
 ELSEWHERE = {
     "pins": "test_verb_fronts", "console": "test_text_console",
     "moybyte.lease": "test_leases", "moybyte.camera": "test_dev_camera",
-    **dict.fromkeys(("moybyte.http", "moybyte.mic", "moybyte.lora", "moybyte.ble", "moybyte.usb",
+    **dict.fromkeys(("moybyte.http", "moybyte.socket", "moybyte.mic", "moybyte.lora", "moybyte.ble", "moybyte.usb",
                      "moybyte.midi", "moybyte.leds", "moybyte.media"), "test_device_objects"),
     "moy_term_size": "test_elf_commands", "moy_code_publish": "glass/test_compiled",
     "moy_screen": "test_elf_player", "moy_present": "test_elf_player",

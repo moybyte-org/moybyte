@@ -577,7 +577,7 @@ static bool pin_rows_held(void) {
 
 static const char *const wifi_tags[MOY_LEASE_WIFI_TAGS] = {
     "web", "update", "settings", "link", "carts", "dev", "http", "media", "ssh",
-    "native", "net", "kstop", "sh",
+    "native", "net", "kstop", "sh", "socket",
 };
 
 const char *moy_lease_wifi_tag(uint32_t i) {

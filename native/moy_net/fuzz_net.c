@@ -2,13 +2,15 @@
 // queries and batch bodies, with every returned span held inside its buffer,
 // and every encoded batch decoded back to the fields it was given; the
 // updater's pure half (moy_ota.c): response heads, URLs and manifests, with
-// the canonical text and the judge never reading past what they were given.
+// the canonical text and the judge never reading past what they were given;
+// a WebSocket server's frames (moy_sock_in.c), good, mutated and cut anywhere:
+// the messages are the same however the bytes arrive, none past the cap.
 //
 //   cc -std=c99 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all \
 //      -I native/moy_net -I native/moy_spine native/moy_net/fuzz_net.c \
 //      native/moy_net/moy_http.c native/moy_net/moy_sync.c \
 //      native/moy_net/moy_link.c native/moy_net/moy_ota.c \
-//      native/moy_net/moy_gpio.c native/moy_net/moy_dns.c \
+//      native/moy_net/moy_gpio.c native/moy_net/moy_dns.c native/moy_net/moy_sock_in.c \
 //      native/moy_spine/moy_json.c -o fuzz_net
 //   ./fuzz_net SEED ROUNDS
 
@@ -21,6 +23,7 @@
 #include "moy_link.h"
 #include "moy_net.h"
 #include "moy_ota.h"
+#include "moy_sock.h"
 
 // The platform moy_ota.c is linked against: memory, and no connection or slot.
 void *moy_net_alloc(size_t n) {
@@ -429,6 +432,84 @@ static void ring_walk(long rounds) {
     free(buf);
 }
 
+// p[0, n) read in pieces of at most `piece` bytes: a digest of what came of
+// it, how it ended among it.
+static uint32_t frames(const uint8_t *p, size_t n, size_t piece, uint32_t cap) {
+    moy_sock_in_t in = { .cap = cap };
+    uint32_t d = 17;
+    size_t at = 0;
+    while (at < n) {
+        size_t k = 1 + rnd() % piece, used = 0;
+        k = k < n - at ? k : n - at;
+        uint8_t *b = malloc(k);
+        memcpy(b, p + at, k);
+        int op = moy_sock_in(&in, b, k, &used);
+        free(b);
+        CHECK(used <= k && (op != 0 || used == k));
+        at += used;
+        if (op < 0) {
+            CHECK(op == -1002 || op == -1007);
+            d = d * 31u + (uint32_t)-op;
+            break;
+        }
+        if (op == 1 || op == 2) {
+            CHECK(in.m != NULL);
+            d = d * 31u + in.m->n * 4u + in.m->kind;
+            CHECK((in.m->kind == MOY_SOCK_LONG) == (in.m->n > cap));
+            for (uint32_t i = 0; in.m->kind != MOY_SOCK_LONG && i < in.m->n; i++) {
+                d = d * 31u + in.m->data[i];
+            }
+            CHECK(in.m->kind != MOY_SOCK_TEXT || moy_utf8_valid(in.m->data, in.m->n));
+            moy_sock_in_free(&in);
+        } else if (op >= 8) {
+            CHECK(op <= 10 && in.cn <= 125);
+            for (int i = 0; i < in.cn; i++) {
+                d = d * 31u + in.ctl[i];
+            }
+        }
+    }
+    moy_sock_in_free(&in);
+    return d;
+}
+
+static void socket_walk(long rounds) {
+    static uint8_t buf[4096], key[4];
+    char out[256];
+    for (long i = 0; i < rounds; i++) {
+        size_t n = 0;
+        int inside_one = 0;
+        for (int k = (int)(rnd() % 12); k >= 0; k--) {
+            uint8_t f[MOY_SOCK_HEAD + 300], p[300];
+            size_t pn = rnd() % 4 ? rnd() % 130 : rnd() % 300;
+            int fin = rnd() % 3 != 0, op = inside_one ? 0 : 1 + (int)(rnd() % 2);
+            if (rnd() % 5 == 0) {
+                op = 9 + (int)(rnd() % 2);
+                fin = 1;
+                pn %= 126;
+            } else {
+                inside_one = !fin;
+            }
+            memset(p, 'a' + (int)(rnd() % 26), pn);
+            // a client's frame made a server's: its mask of zeros taken out
+            size_t fn = moy_sock_frame(f, op, key, p, pn), hn = fn - pn;
+            f[0] = (uint8_t)((fin ? 0x80 : 0) | op);
+            f[1] &= 0x7f;
+            memcpy(buf + n, f, hn - 4);
+            memcpy(buf + n + hn - 4, p, pn);
+            n += fn - 4;
+        }
+        for (int k = rnd() % 2 ? (int)(rnd() % 4) : 0; k > 0; k--) {
+            buf[rnd() % n] ^= (uint8_t)(1u << rnd() % 8);
+        }
+        uint32_t cap = 1 + rnd() % 600, whole = frames(buf, n, n, cap);
+        CHECK(frames(buf, n, 1, cap) == whole && frames(buf, n, 40, cap) == whole);
+        char line[64];
+        snprintf(line, sizeof line, "A: %s%.*s", rnd() % 2 ? "Bearer " : "", (int)(rnd() % 20), "\\\"\ta{secret}\"\\\\\"xyzuvw");
+        size_t want = moy_sock_first(NULL, "<{secret}|{secret}{secre", 24, line);
+        CHECK(want < sizeof out && moy_sock_first(out, "<{secret}|{secret}{secre", 24, line) == want);
+    }
+}
+
 int main(int argc, char **argv) {
     rng = argc > 1 ? (uint32_t)strtoul(argv[1], NULL, 10) | 1u : 1u;
     long rounds = argc > 2 ? strtol(argv[2], NULL, 10) : 20000;
@@ -444,6 +525,7 @@ int main(int argc, char **argv) {
         one(buf, n);
     }
     ring_walk(rounds * 4);
+    socket_walk(rounds);
     // SHA-256 against its published vectors, fed in uneven pieces.
     static const char *abc = "abc";
     uint8_t d[32];

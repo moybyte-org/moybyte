@@ -2342,90 +2342,6 @@ static int route(out_t *o, const char *m, size_t mn, const char *t, size_t tn,
 
 // -- the web terminal's WebSocket (native/moy_tty/moy_tty_ws.c) ------------------------
 
-typedef struct {
-    uint32_t h[5];
-    uint8_t b[64];
-} sha1_t;
-
-static uint32_t rol(uint32_t v, int k) {
-    return (v << k) | (v >> (32 - k));
-}
-
-static void sha1_block(sha1_t *c) {
-    uint32_t w[80];
-    for (int i = 0; i < 16; i++) {
-        w[i] = (uint32_t)c->b[4 * i] << 24 | (uint32_t)c->b[4 * i + 1] << 16
-               | (uint32_t)c->b[4 * i + 2] << 8 | c->b[4 * i + 3];
-    }
-    for (int i = 16; i < 80; i++) {
-        w[i] = rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
-    }
-    uint32_t a = c->h[0], b = c->h[1], cc = c->h[2], d = c->h[3], e = c->h[4];
-    for (int i = 0; i < 80; i++) {
-        uint32_t f, k;
-        if (i < 20) {
-            f = (b & cc) | (~b & d), k = 0x5A827999u;
-        } else if (i < 40) {
-            f = b ^ cc ^ d, k = 0x6ED9EBA1u;
-        } else if (i < 60) {
-            f = (b & cc) | (b & d) | (cc & d), k = 0x8F1BBCDCu;
-        } else {
-            f = b ^ cc ^ d, k = 0xCA62C1D6u;
-        }
-        uint32_t t = rol(a, 5) + f + e + k + w[i];
-        e = d, d = cc, cc = rol(b, 30), b = a, a = t;
-    }
-    c->h[0] += a, c->h[1] += b, c->h[2] += cc, c->h[3] += d, c->h[4] += e;
-}
-
-static void sha1(const char *p, size_t n, uint8_t out[20]) {
-    sha1_t c = {{0x67452301u, 0xEFCDAB89u, 0x98BADCFEu, 0x10325476u, 0xC3D2E1F0u}, {0}};
-    size_t k = 0;
-    for (size_t i = 0; i < n; i++) {
-        c.b[k++] = (uint8_t)p[i];
-        if (k == 64) {
-            sha1_block(&c);
-            k = 0;
-        }
-    }
-    uint64_t bits = (uint64_t)n * 8u;
-    c.b[k++] = 0x80;
-    if (k > 56) {
-        memset(c.b + k, 0, 64 - k);
-        sha1_block(&c);
-        k = 0;
-    }
-    memset(c.b + k, 0, 56 - k);
-    for (int i = 0; i < 8; i++) {
-        c.b[56 + i] = (uint8_t)(bits >> (56 - 8 * i));
-    }
-    sha1_block(&c);
-    for (int i = 0; i < 20; i++) {
-        out[i] = (uint8_t)(c.h[i / 4] >> (24 - 8 * (i % 4)));
-    }
-}
-
-// A header's value in the head [p, p+n), its name matched without case.
-static const char *header(const char *p, size_t n, const char *name, size_t *vn) {
-    size_t ln = strlen(name);
-    for (size_t i = 0; i + ln + 1 < n; i++) {
-        if ((i == 0 || p[i - 1] == '\n') && strncasecmp(p + i, name, ln) == 0
-            && p[i + ln] == ':') {
-            const char *v = p + i + ln + 1;
-            while (v < p + n && *v == ' ') {
-                v++;
-            }
-            const char *e = v;
-            while (e < p + n && *e != '\r' && *e != '\n') {
-                e++;
-            }
-            *vn = (size_t)(e - v);
-            return v;
-        }
-    }
-    return NULL;
-}
-
 static int query_int(const char *t, size_t tn, const char *name, int dflt) {
     const char *v;
     size_t vn;
@@ -2441,15 +2357,10 @@ static int query_int(const char *t, size_t tn, const char *name, int dflt) {
 // when the page asks for it: 0 when sent.
 static int upgrade(out_t *o, const moy_http_req_t *r, const char *key, size_t kn,
                    const char *proto) {
-    char cat[64 + 36];
-    memcpy(cat, key, kn);
-    memcpy(cat + kn, "258EAFA5-E914-47DA-95CA-C5AB0DC85B11", 36);
-    uint8_t dg[20];
-    sha1(cat, kn + 36, dg);
-    char acc[32];
-    size_t an = moy_b64_encode(dg, 20, acc, 0);
+    char acc[MOY_WS_ACCEPT];
+    size_t an = moy_ws_accept(key, kn, acc);
     size_t pn = 0, want = strlen(proto);
-    const char *asked = header(W->req, r->head_end, "Sec-WebSocket-Protocol", &pn);
+    const char *asked = moy_http_header(W->req, r->head_end, "Sec-WebSocket-Protocol", &pn);
     const char *at = asked != NULL && pn >= want ? strstr(asked, proto) : NULL;
     int echo = at != NULL && (size_t)(at - asked) + want <= pn;
     char head[200];
@@ -2478,7 +2389,7 @@ static int stream(out_t *o, const moy_http_req_t *r, int which) {
         return 0;
     }
     size_t kn, sn;
-    const char *key = header(W->req, r->head_end, "Sec-WebSocket-Key", &kn), *sv;
+    const char *key = moy_http_header(W->req, r->head_end, "Sec-WebSocket-Key", &kn), *sv;
     int live = which == MOY_WA_LIVE;
     int signin = live && key != NULL && !moy_wa_open()
                  && !moy_http_query(r->target, r->target_n, "s", 1, &sv, &sn);
@@ -2631,7 +2542,7 @@ static int lout_ended_head(out_t *o) {
     }
     lv->status = (uint16_t)(e > 12 && memcmp(h, "HTTP/1.", 7) == 0 ? atoi(h + 9) : 500);
     size_t cn = 0;
-    const char *ct = header(h, e, "Content-Type", &cn);
+    const char *ct = moy_http_header(h, e, "Content-Type", &cn);
     lv->cn = (uint8_t)(ct == NULL ? 0 : cn < LIVE_CTYPE ? cn : LIVE_CTYPE);
     memcpy(lv->ctype, ct != NULL ? ct : "", lv->cn);
     lv->head = 1;
