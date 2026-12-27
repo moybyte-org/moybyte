@@ -2824,11 +2824,11 @@ def world_play(loop):
 '''
 
 
-def _stage_fonts(dest):
-    """The fonts and the pointer's art, as an image carries them."""
+def _stage_fonts(dest, board=TDECK):
+    """The fonts and the pointer's art, as `board`'s image carries them."""
     from tools import make_font
     (dest / "fakes" / "fonts_data.py").write_text(
-        make_font.render_module(make_font.board_fonts(TDECK)))
+        make_font.render_module(make_font.board_fonts(board)))
 
 
 POINTER_LATE = r'''
@@ -2843,6 +2843,13 @@ def pointer_late(loop):
     loop.step()
     loop.step()
     info["shown"] = p.visible and ws.pointer_box() is not None
+    # a font in another's place, for what a person changes, is no mistake
+    ws.look.set_pointer_size(True, persist=False)
+    ws.look.set_theme("blocks", persist=False)
+    for _ in range(10):
+        p.move(1, 0)
+        loop.step()
+    info["theme"] = ws.look.theme_name
     print("RESULT " + json.dumps(info))
 '''
 
@@ -2851,10 +2858,12 @@ def test_a_pointer_first_shown_after_the_boot_makes_no_lasting_block(tmp_path):
     """A pointer at rest is hidden after two seconds, so a boot that takes
     longer paints its first frame without it: its font is loaded by then all
     the same, and the roll that shows it makes no block that lasts (THE LATE
-    CHECK, native/moy_kernel/moy_kmem.h, would end the run)."""
+    CHECK, native/moy_kernel/moy_kmem.h, would end the run). A theme and a
+    pointer size picked then load theirs."""
     info, text = _run(tmp_path, entry="pointer_late", more=POINTER_LATE, stage=_stage_fonts,
                       why="This is the only check that the pointer's font is the boot's.")
     assert info["hidden"] and info["frames"] > 0 and info["shown"], text[-3000:]
+    assert info["theme"] == "blocks", text[-3000:]
 
 
 def test_a_world_cart_s_frames_with_spawns_in_play_allocate_nothing(tmp_path):

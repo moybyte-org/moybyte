@@ -1099,6 +1099,9 @@ def test_the_late_sites_name_a_file_and_its_function_exactly():
     prefix of its name, or the file alone does not."""
     assert mm.late_listed("modmoy_spine.c", "spine_alloc")
     assert not mm.late_listed("moy_spine.c", "spine_alloc")
+    assert mm.late_listed("moy_text.c", "font_changed")
+    assert mm.late_listed("moy_text.c", "font_opened")
+    assert not mm.late_listed("moy_text.c", "moy_font_load")
     assert not mm.late_listed("modmoy_spine.c", "spine_all")
     assert not mm.late_listed("modmoy_spine.c", "")
     assert not mm.late_listed("moy_mem_host.c", "moy_mem_host_board_take")

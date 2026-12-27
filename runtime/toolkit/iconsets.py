@@ -255,14 +255,14 @@ def pixel_image(kind, swap=None):
     return img
 
 
-def _font(name):
+def _font(name, when=0):
     fid = _FONTS.get(name)
     if fid and _ui_draw.font_info(fid) is not None:
         return fid
     src = _fontset.icon_file(name)
     fid = 0
     if src is not None:
-        rc, got = _ui_draw.font_load(src)
+        rc, got = _ui_draw.font_load(src, when)
         fid = got if rc == 0 and got is not None else 0
     _FONTS[name] = fid
     return fid
@@ -284,12 +284,13 @@ def _pick(set_name, box, again=False):
                             else not again):
         return got
     got = [0, 0, 0]
+    when = _ui_draw.FONT_CHANGED if again else 0
     for size in SIZES:
         if size > box and size != SIZES[-1]:
             continue
-        fid = _font("%s-%d.fnt" % (set_name, size))
+        fid = _font("%s-%d.fnt" % (set_name, size), when)
         if fid:
-            got = [fid, size, _font("%s.fill-%d.fnt" % (set_name, size))]
+            got = [fid, size, _font("%s.fill-%d.fnt" % (set_name, size), when)]
             break
     by[box] = got
     return got
@@ -511,6 +512,8 @@ def use_parts(spec_):
     f16 = f24 = 0
     name = spec_[1] if spec_ is not None and spec_[0] == "smooth" else None
     if name is not None:
+        for size in SIZES:              # every size the shell draws, with the look
+            _pick(name, size, True)
         for n in (name, DEFAULT_SET):
             f16 = f16 or _pick(n, 16, True)[0]
             got = _pick(n, 24, True)
@@ -534,14 +537,14 @@ def junior(cv, name, x, y, ink):
         return False
     fid = _JUNIOR[0]
     if fid < 0:
-        fid = _JUNIOR[0] = _font(_JUNIOR_FILE)
+        fid = _JUNIOR[0] = _font(_JUNIOR_FILE, _ui_draw.FONT_OPENED)
     if not fid:
         return False
     try:
         _ui_draw._C.icon_mask(cv, fid, FIRST + n, x, y, ink)
     except ValueError:
         _FONTS.pop(_JUNIOR_FILE, None)
-        fid = _JUNIOR[0] = _font(_JUNIOR_FILE)
+        fid = _JUNIOR[0] = _font(_JUNIOR_FILE, _ui_draw.FONT_OPENED)
         if not fid:
             return False
         _ui_draw._C.icon_mask(cv, fid, FIRST + n, x, y, ink)

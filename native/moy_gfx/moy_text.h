@@ -98,9 +98,13 @@ typedef struct {
     int bpp, version;
 } moy_font_info_t;
 
+// When a font is loaded: at the start; for a look, a text size or a pointer
+// put on in the session; or at the first opening of the app that draws it.
+typedef enum { MOY_FONT_START, MOY_FONT_CHANGED, MOY_FONT_OPENED } moy_font_when_t;
+
 // Check font file `src` (n bytes, at any address) and load it into a row of
 // its own. MOY_FONT_OK with *id set, or a refusal with nothing loaded.
-int moy_font_load(const uint8_t *src, size_t n, uint32_t *id);
+int moy_font_load(const uint8_t *src, size_t n, moy_font_when_t when, uint32_t *id);
 
 // Free a loaded font's row; its id is refused from then on. 1, or 0 for an id
 // that names no loaded font (petme128 is never freed).

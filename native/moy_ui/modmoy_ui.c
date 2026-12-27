@@ -813,18 +813,18 @@ static mp_obj_t ui_theme_tints(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(ui_theme_tints_obj, ui_theme_tints);
 
-// font_load(src) -> (rc, font): src a font file's bytes (moy_text.h); font
-// the loaded row's id, or None when refused.
-static mp_obj_t ui_font_load(mp_obj_t src) {
+// font_load(src[, when]) -> (rc, font): src a font file's bytes, when a
+// moy_font_when_t (moy_text.h); font the loaded row's id, or None when refused.
+static mp_obj_t ui_font_load(size_t n_args, const mp_obj_t *a) {
     mp_buffer_info_t b;
-    mp_get_buffer_raise(src, &b, MP_BUFFER_READ);
+    mp_get_buffer_raise(a[0], &b, MP_BUFFER_READ);
     uint32_t id = 0;
-    int rc = moy_font_load(b.buf, b.len, &id);
+    int rc = moy_font_load(b.buf, b.len, n_args > 1 ? mp_obj_get_int(a[1]) : MOY_FONT_START, &id);
     mp_obj_t out[2] = {MP_OBJ_NEW_SMALL_INT(rc),
                        rc == MOY_FONT_OK ? mp_obj_new_int_from_uint(id) : mp_const_none};
     return mp_obj_new_tuple(2, out);
 }
-static MP_DEFINE_CONST_FUN_OBJ_1(ui_font_load_obj, ui_font_load);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_font_load_obj, 1, 2, ui_font_load);
 
 // font_free(font) -> bool: False for an id that names no loaded font.
 static mp_obj_t ui_font_free(mp_obj_t font) {

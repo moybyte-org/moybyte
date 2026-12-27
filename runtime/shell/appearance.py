@@ -847,21 +847,29 @@ class Appearance:
 
     def note_font(self):
         """The font a note's text view draws in (runtime/editors/editor_handle.py,
-        `ui.text_view`'s `font`): on the desk the live `mono` face's family
-        at 15 pixels, where the image carries it (tools/make_font.py's
-        NOTE); 0, the `mono` role's own, on the handheld, for petme128 and
-        for a face of a theme's own."""
+        `ui.text_view`'s `font`): on the desk the live `mono` face's note
+        face (`_note_key`), which `_install_fonts` loads with the look; 0,
+        the `mono` role's own, on the handheld and where it has none."""
         if getattr(self.ws, "metric_class", None) != _layout_base.DESK:
             return 0
         fid = _ui_draw.font("mono")[0]
         if not fid:
             return 0
         for key in _FONTS:
-            if _FONTS[key] == fid and key[0] is None and _fontset.face(key[1]):
-                parts = key[1][:-4].split("-")
-                f = "-".join((parts[0], "15", parts[2], "4")) + ".fnt"
-                return self._font_id((None, f)) if has_font(f) else 0
+            if _FONTS[key] == fid:
+                note = self._note_key(key)
+                return self._font_id(note) if note else 0
         return 0
+
+    def _note_key(self, key):
+        """The font a note draws in under `mono` font `key`: its family at 15
+        pixels, where the image carries it (tools/make_font.py's NOTE); None
+        for petme128 and for a face of a theme's own."""
+        if key is None or key[0] is not None or not _fontset.face(key[1]):
+            return None
+        parts = key[1][:-4].split("-")
+        f = "-".join((parts[0], "15", parts[2], "4")) + ".fnt"
+        return (None, f) if has_font(f) else None
 
     def _code_font_preset(self):
         """The CODE FONT preset the live `mono` font is, None for a font of
@@ -2002,6 +2010,7 @@ class Appearance:
         tap = not desk and getattr(self.ws, "chrome_floor", 1) > 1
         files = role_fonts(name, self.theme_variant, desk, own, tap)
         was = {role: _ui_draw.font(role)[0] for role in _FONT_ROLES + ("hero",)}
+        files["note"] = self._note_key(files.get("mono")) if desk else None
         want = set(files.values())
         for key in list(_FONTS):
             if key not in want:
@@ -2012,9 +2021,9 @@ class Appearance:
             # empty slots.
             _FULL[0] = False
             ids = {}
-            for role in _FONT_ROLES + ("hero",) + _TAP_ROLES:
+            for role in _FONT_ROLES + ("hero", "note") + _TAP_ROLES:
                 f = files.get(role)
-                ids[role] = self._font_id(f) if f else 0
+                ids[role] = self._font_id(f, _ui_draw.FONT_CHANGED) if f else 0
             if not _FULL[0]:
                 break
         changed = False
@@ -2077,10 +2086,10 @@ class Appearance:
             self.pixel_sheet = _iconsets.pixel_sheet_of(src)
         self.pixels_moved()
 
-    def _font_id(self, key):
+    def _font_id(self, key, when=0):
         """The loaded id of font `key`, (package, file): a store package's
         file from its folder, a seed's (package None) from the image; loaded
-        once, 0 when it cannot be."""
+        once, 0 when it cannot be. `when`: `ui_draw.font_load`'s."""
         fid = _FONTS.get(key)
         if fid is not None and _ui_draw.font_info(fid) is not None:
             return fid
@@ -2095,14 +2104,14 @@ class Appearance:
                 src = font_file(f)         # a face custom was made without
         if src is None:
             return 0
-        rc, fid = _ui_draw.font_load(src)
+        rc, fid = _ui_draw.font_load(src, when)
         if rc == _FONT_FULL:
             # The slots are the process's: where no kernel frees them with
             # the VM (a host, a test), the theme's are all they keep.
             _ui_draw.font_reset()
             _FONTS.clear()
             _FULL[0] = True
-            rc, fid = _ui_draw.font_load(src)
+            rc, fid = _ui_draw.font_load(src, when)
         if fid is None:
             return 0
         _FONTS[key] = fid
