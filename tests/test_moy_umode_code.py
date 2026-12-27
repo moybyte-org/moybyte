@@ -49,6 +49,8 @@ int main(int argc, char **argv) {
             moy_u_ext_t got = {0, 0, 0};
             const uint32_t none[1] = {0};
             r = moy_u_access(&p, a, MOY_U_W, none, 1, 0, p.gen, &got) == MOY_U_TURN;
+        } else if (strncmp(argv[i], "at", 2) == 0) {
+            r = moy_u_code_at(&p, a, (uint32_t)strtoul(argv[i] + 2, 0, 0)) < 0 ? -1 : 0;
         }
         printf("%d", r);
         for (uint32_t k = 0; k < p.n; k++) {
@@ -193,9 +195,10 @@ typedef struct {
 
 static int g_blind;             // the rule broken: a core told it is current
 static int g_late;              // the way in broken: it looks, then marks
+static int g_unseen;            // the slots broken: a turn reads the other core's as empty
 static moy_u_proc_t g_me;       // what a mark names (the world is copied)
 static unsigned long g_ends, g_kills, g_both, g_wrong, g_stale, g_hang, g_most, g_skips,
-    g_plain;
+    g_plain, g_waits;
 
 // The way into U-mode: the header's own, the mark over a name that outlives
 // the world's copies.
@@ -205,6 +208,18 @@ static void reload(world_t *w, core_t *c) {
         c->slot = c->perm = 0;
         c->seen = w->p.gen;
     }
+}
+
+// Core i's turn from generation `was`, in its hold: whether to wait for the
+// other core, and its own one window set where the rest are current.
+static int turned(world_t *w, int i, uint32_t was) {
+    core_t *c = &w->c[i], *o = &w->c[!i];
+    const uint32_t none = 0;
+    if (w->p.gen != was && c->seen == was) {
+        c->perm = c->slot == LO ? w->p.ext[0].perm : c->perm;
+        c->seen = w->p.gen;
+    }
+    return moy_u_in_read(&o->in, &g_me, g_unseen ? &none : &o->slot, 1, LO);
 }
 
 static uint32_t wants(char op) {
@@ -225,7 +240,7 @@ static void step(world_t w, int i) {
             g_plain += w.p.gen == gen;  // RX already: no turn, the wait all the same
             c->publishing = 1;
             c->in = NULL;
-            c->wait = moy_u_in_read(&o->in, &g_me);
+            c->wait = turned(&w, i, gen);
             c->state = IPC;
             break;
         }
@@ -254,7 +269,7 @@ static void step(world_t w, int i) {
         break;
     case TRAP: {
         want = wants(*c->at);
-        uint32_t perm = w.p.ext[0].perm;
+        uint32_t perm = w.p.ext[0].perm, was = w.p.gen;
         int r = moy_u_access(&w.p, LO, want, &c->slot, 1, 0, g_blind ? w.p.gen : c->seen, &got);
         if (r == MOY_U_FAULT) {
             g_kills++;
@@ -267,7 +282,7 @@ static void step(world_t w, int i) {
             c->slot = got.lo;
             c->perm = got.perm;
         }
-        c->wait = r == MOY_U_TURN && moy_u_in_read(&o->in, &g_me);
+        c->wait = r == MOY_U_TURN && turned(&w, i, was);
         c->state = r == MOY_U_TURN ? IPC : BACK;
         break;
     }
@@ -276,6 +291,7 @@ static void step(world_t w, int i) {
             reload(&w, o);
         }
         g_skips += !c->wait;
+        g_waits += c->wait;
         if (c->publishing) {
             c->publishing = 0;
             c->at++;
@@ -367,7 +383,8 @@ static void go(world_t w) {
 
 int main(int argc, char **argv) {
     // argv: the mapping's perm at the start (rx, rw), each core's program,
-    // `blind`. Each core has the mapping loaded as it stands.
+    // a rule broken, `without`. Each core has the mapping loaded as it stands,
+    // the second one not where it starts `without`.
     world_t w;
     memset(&w, 0, sizeof w);
     g_met = calloc(SEEN_MAX, sizeof *g_met);
@@ -381,9 +398,13 @@ int main(int argc, char **argv) {
     }
     g_blind = argc > 4 && strcmp(argv[4], "blind") == 0;
     g_late = argc > 4 && strcmp(argv[4], "late") == 0;
+    g_unseen = argc > 4 && strcmp(argv[4], "unseen") == 0;
+    if (argc > 4 && strcmp(argv[4], "without") == 0) {
+        w.c[1].slot = w.c[1].perm = 0;
+    }
     go(w);
-    printf("%lu %lu %lu %lu %lu %lu %lu %lu %lu\n", g_ends, g_kills, g_both, g_wrong, g_stale,
-           g_hang, g_most, g_skips, g_plain);
+    printf("%lu %lu %lu %lu %lu %lu %lu %lu %lu %lu\n", g_ends, g_kills, g_both, g_wrong, g_stale,
+           g_hang, g_most, g_skips, g_plain, g_waits);
     return 0;
 }
 """
@@ -401,7 +422,7 @@ def race(tmp_path_factory):
     def go(*args):
         out = subprocess.run([str(exe), *args], capture_output=True, text=True, check=True).stdout
         return dict(zip(("ends", "kills", "both", "wrong", "stale", "hang", "most",
-                         "skips", "plain"),
+                         "skips", "plain", "waits"),
                         (int(x) for x in out.split())))
     return go
 
@@ -461,6 +482,30 @@ def test_a_turn_waits_only_for_a_core_in_u_mode(race):
     r = race("rx", "SP", "SP")
     _held(r)
     assert r["skips"] > 0, r
+
+
+@pytest.mark.parametrize("a,b", [("PSPF", ""), ("SPSPF", ""), ("PSPF", "F"), ("SPF", "S"),
+                                 ("PSP", "SPF")])
+def test_a_core_without_the_mapping_is_not_waited_for(race, a, b):
+    """A game's drawing thread: in U-mode in the process, the code in none of
+    its slots. It is waited for only from its own first access on."""
+    r = race("rx", a, b, "without")
+    _held(r)
+    assert r["skips"] > 0, r
+    assert (r["waits"] == 0) == (b == ""), r
+
+
+def test_the_model_sees_a_slot_a_turn_does_not_read(race):
+    r = race("rx", "SP", "FF", "unseen")
+    assert r["stale"] > 0, r
+
+
+@pytest.mark.parametrize("a,n,at", [(0x40000, 0x40000, 0), (0x7fff0, 0x10, 0), (0x7fff0, 0x11, -1),
+                                    (0x3fff0, 0x20, -1), (0x20000, 8, -1), (0x80000, 0, 0),
+                                    (0x40010, 0xffffffff, -1)])
+def test_a_range_is_code_only_whole_inside_the_published_mapping(run, a, n, at):
+    s = run(("publish", CODE_MAP[0]), ("at%d" % n, a))[-1]
+    assert s["r"] == at
 
 
 def test_the_model_sees_a_way_in_that_marks_after_it_looks(race):

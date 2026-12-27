@@ -36,22 +36,15 @@ bool moy_view_up(moy_view_t *v, uint32_t pid, int w, int h, uint16_t bezel) {
     v->bezel = bezel;
     v->scale = g.w / w < g.h / h ? g.w / w : g.h / h;
     v->back = 1;
-    v->snap_at = -1;
+    v->last = v->held = -1;
     if (v->scale < 1) {
         return false;
     }
     v->ox = (g.w - w * v->scale) / 2;
     v->oy = (g.h - h * v->scale) / 2;
-    size_t px = (size_t)w * (size_t)h * 2u;
-    size_t most = (size_t)MOY_SCREEN_SLOT_SIZED_MAX * 512u * 2u;
-    v->snap_n = (px > most ? px : most) + 2u * MOY_CACHE_LINE;
-    // on this start's own cache line, as the engine takes it
-    uint8_t *snap = room(v->snap_n + MOY_CACHE_LINE);
-    v->snap = snap == NULL ? NULL
-              : (uint8_t *)(((uintptr_t)snap + MOY_CACHE_MASK) & ~MOY_CACHE_MASK);
-    v->rgb = room(px);
+    v->rgb = room((size_t)w * (size_t)h * 2u);
     v->around = room((size_t)v->gw * (size_t)v->gh * 2u);
-    if (v->snap == NULL || v->rgb == NULL || v->around == NULL) {
+    if (v->rgb == NULL || v->around == NULL) {
         return false;
     }
     moy_view_pad(v, false, false);
@@ -83,17 +76,24 @@ static void owe(moy_view_t *v, int x, int y, int w, int h) {
     }
 }
 
+// A rect of the glass as it is seen, in the panel's buffer.
+static moy_view_rect_t turned(const moy_view_t *v, int x, int y, int w, int h) {
+    int px = x, py = y, pw = w, ph = h;
+    if (v->rot == 90) {
+        px = y, py = v->gw - x - w, pw = h, ph = w;
+    } else if (v->rot == 270) {
+        px = v->gh - y - h, py = x, pw = h, ph = w;
+    }
+    return (moy_view_rect_t){ (int16_t)px, (int16_t)py, (int16_t)(px + pw), (int16_t)(py + ph) };
+}
+
 // The w by h block at (bx, by) of `src`, `sw` a row, at (x, y) of the glass.
 static bool put(const moy_view_t *v, uint16_t *fb, const uint16_t *src, int sw, int sh, int bx,
                 int by, int w, int h, int x, int y, int s16x, int s16y) {
     const int blk[4] = { bx, by, w, h };
-    int ow = w * s16x / 16, oh = h * s16y / 16, dx = x, dy = y;
-    if (v->rot == 90) {
-        dx = y, dy = v->gw - x - ow;
-    } else if (v->rot == 270) {
-        dx = v->gh - y - oh, dy = x;
-    }
-    return moy_ppa_k_place(fb, v->fw, v->fh, dx, dy, src, sw, sh, blk, s16x, s16y, v->rot) == 0;
+    moy_view_rect_t r = turned(v, x, y, w * s16x / 16, h * s16y / 16);
+    return moy_ppa_k_place(fb, v->fw, v->fh, r.x0, r.y0, src, sw, sh, blk, s16x, s16y,
+                           v->rot) == 0;
 }
 
 // -- the pad ---------------------------------------------------------------------------
@@ -199,8 +199,23 @@ void moy_view_card_at(const moy_view_t *v, int *x, int *y) {
     *y = (v->gh - v->card.head->h) / 2;
 }
 
-static bool flip(moy_view_t *v) {
-    uint16_t *fb = moy_dsi_kfbn(v->back);
+// The picture of the held buffer into `fb`, each channel halved under the card.
+static void held_draw(const moy_view_t *v, uint16_t *fb, bool dim) {
+    const uint16_t *from = moy_dsi_kfbn(v->held);
+    moy_view_rect_t r = turned(v, v->place.x, v->place.y, v->place.w, v->place.h);
+    for (int y = r.y0; y < r.y1; y++) {
+        size_t row = (size_t)y * (size_t)v->fw;
+        for (int x = r.x0; x < r.x1; x++) {
+            uint16_t c = from[row + (size_t)x];
+            fb[row + (size_t)x] = dim ? (c >> 1) & 0x7befu : c;
+        }
+    }
+    esp_cache_msync(fb, (size_t)v->fw * (size_t)v->fh * 2u,
+                    ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+}
+
+// What the drawn buffer is owed of `around`.
+static bool owed_draw(moy_view_t *v, uint16_t *fb) {
     bool ok = true;
     pad_draw(v);
     for (int half = 0; half < MOY_VIEW_HALVES; half++) {
@@ -211,22 +226,18 @@ static bool flip(moy_view_t *v) {
         }
         r->x1 = r->x0 = 0;
     }
-    if (v->snap_at >= 0) {
-        ok &= put(v, fb, (const uint16_t *)(v->snap + v->snap_at), v->sw, v->sh, 0, 0, v->sw,
-                  v->sh, v->place.x, v->place.y, v->place.sx, v->place.sy);
-    }
-    if (v->card_px != NULL) {
-        int x, y, w = v->card.head->w, h = v->card.head->h;
-        moy_view_card_at(v, &x, &y);
-        ok &= put(v, fb, v->card_px, w, h, 0, 0, w, h, x, y, 16, 16);
-        owe(v, x, y, w, h);
-    } else {
-        ring_draw(v, fb);
-    }
-    if (!ok || moy_dsi_kshow(fb) != 0) {
+    return ok;
+}
+
+// The drawn buffer to the panel, and the next one to draw: never the held one.
+static bool flip(moy_view_t *v, bool ok) {
+    if (!ok || moy_dsi_kshow(moy_dsi_kfbn(v->back)) != 0) {
         return false;
     }
-    v->back = (v->back + 1) % MOY_VIEW_BUFS;
+    v->last = v->back;
+    do {
+        v->back = (v->back + 1) % MOY_VIEW_BUFS;
+    } while (v->back == v->held);
     return true;
 }
 
@@ -240,26 +251,27 @@ bool moy_view_frame(moy_view_t *v, int rc, const uint16_t *wire) {
             px = moy_screen_slot_pixels(v->pid, &w, &h, &depth);
         } else if (moy_screen_slot_wire(v->pid, v->rgb, v->w, wire, 0) == 0) {
             px = (const uint8_t *)v->rgb;
+            moy_screen_slot_let_go(v->pid);     // its indices are read
         }
     }
     moy_sized_t p;
-    long at = px == NULL || !moy_sized_place(g, v->ox, v->oy, v->scale * 16, &p) ? -1
-              : moy_ppa_k_snap(v->snap, v->snap_n, px, (size_t)g[0] * (size_t)g[1] * 2u);
-    if (at < 0) {
+    if (px == NULL || !moy_sized_place(g, v->ox, v->oy, v->scale * 16, &p)) {
         v->why = px == NULL ? "no picture" : "its place";
-        moy_screen_slot_shown(v->pid, NULL);
+        moy_screen_slot_let_go(v->pid);
         return false;
     }
-    moy_ppa_k_snap_wait();
-    moy_screen_slot_shown(v->pid, v->snap + at);        // its pixels are the game's again
     if (memcmp(&v->place, &p, sizeof p) != 0) {
         owe(v, v->ox, v->oy, v->w * v->scale, v->h * v->scale);     // round a smaller picture
         v->place = p;
     }
-    v->snap_at = at;
-    v->sw = g[0];
-    v->sh = g[1];
-    if (!flip(v)) {
+    uint16_t *fb = moy_dsi_kfbn(v->back);
+    bool ok = owed_draw(v, fb);
+    int64_t t = moy_now_us();
+    ok &= put(v, fb, (const uint16_t *)px, g[0], g[1], 0, 0, g[0], g[1], p.x, p.y, p.sx, p.sy);
+    v->read_us += (uint32_t)(moy_now_us() - t);
+    moy_screen_slot_let_go(v->pid);             // the engine is done: the game's again
+    ring_draw(v, fb);
+    if (!flip(v, ok)) {
         v->why = "the engine";
         return false;
     }
@@ -268,13 +280,26 @@ bool moy_view_frame(moy_view_t *v, int rc, const uint16_t *wire) {
 }
 
 bool moy_view_card(moy_view_t *v, uint16_t *px) {
-    if (px != NULL && v->card_px == NULL && v->snap_at >= 0) {
-        uint16_t *d = (uint16_t *)(v->snap + v->snap_at);       // each channel halved
-        for (size_t i = 0; i < (size_t)v->sw * (size_t)v->sh; i++) {
-            d[i] = (d[i] >> 1) & 0x7befu;
+    if (v->held < 0) {
+        v->held = v->last;
+        if (v->back == v->held) {
+            v->back = (v->back + 1) % MOY_VIEW_BUFS;
         }
     }
-    v->card_px = px;
-    return flip(v);
+    uint16_t *fb = moy_dsi_kfbn(v->back);
+    bool ok = owed_draw(v, fb);
+    if (v->held >= 0) {
+        held_draw(v, fb, px != NULL);
+    }
+    if (px != NULL) {
+        int x, y, w = v->card.head->w, h = v->card.head->h;
+        moy_view_card_at(v, &x, &y);
+        ok &= put(v, fb, px, w, h, 0, 0, w, h, x, y, 16, 16);
+        owe(v, x, y, w, h);
+    } else {
+        v->held = -1;
+        ring_draw(v, fb);
+    }
+    return flip(v, ok);
 }
 #endif

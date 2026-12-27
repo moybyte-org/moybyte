@@ -139,6 +139,9 @@ void moy_screen_slot_lend(uint32_t pid, int on);
 // a lent frame go now, or NULL for none, which copies it into the slot. A
 // held frame's own address: the console reads it from there.
 void moy_screen_slot_shown(uint32_t pid, const uint8_t *kept);
+// ...and a console that reads no frame twice (a game's own start): the lent
+// frame goes with nothing kept or copied, the slot's pixels the ones before.
+void moy_screen_slot_let_go(uint32_t pid);
 // The console's task: whether the frame lent is a held one (THE HOLD).
 bool moy_screen_slot_held(uint32_t pid);
 // The console's task: `done`, which returns once the board reads no held

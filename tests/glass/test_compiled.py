@@ -1,7 +1,7 @@
 # Map (grep -n a name to jump there):
 #   -- WASI commands in the shell     wasi_commands_run
 #   -- the shortfall posted off the VM's task  a_posted_shortfall_is_served_on_the_vms_task
-#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_vectors, elf_publishes_code, elf_frame_edge, elf_held_frames, elf_runs_in_place(_s3)
+#   -- native (ELF) commands in the shell  elf_commands_run, elf_umode_isolates, elf_vectors, elf_publishes_code, elf_frame_edge, elf_held_frames, moy_rows_convert, elf_runs_in_place(_s3)
 #   -- an unsigned module's admission  wasm_unsigned_cart_follows_its_consent
 #   -- a native module Moybyte signed  signed_native_runs_by_default
 #   -- a cart too big for the board   wasm_too_big_cart_opens_the_notice
@@ -3561,6 +3561,27 @@ def test_a_game_s_held_picture_is_shown_from_its_memory(board):
 @needs("console", "elf", "esp32p4")
 def test_the_vector_unit_stays_inside_its_module(board):
     elf_vectors(board, glass.BOARD_DIR)
+
+
+@needs("console", "elf", "esp32p4")
+def test_the_chip_turns_15_bit_rows_as_the_module_does(board):
+    """moy_rows_convert (native/moy_elf/moy_rows565.h) over tests/fixtures/elf/
+    elf_rows.moy: every colour, a PlayStation's sizes, what is refused, and
+    that it gives back what it took."""
+    import tempfile
+    from tools import elf_cart
+    chip = _wasm_chip(glass.BOARD_DIR)
+    if not elf_cart.available(chip):
+        pytest.skip("no %s toolchain under ~/.espressif for the native modules" % chip)
+    root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
+    out = os.path.join(tempfile.mkdtemp(prefix="moy_elf_"), "elf_rows.moy")
+    elf_cart.build(str(ROOT / "tests" / "fixtures" / "elf" / "elf_rows.moy"), out, [chip], signed=key_named())
+    _push_folder(board, glass.BOARD_DIR, out, root + "/elf_rows.moy")
+    board.pyval(RESCAN, timeout=60)
+    for _ in range(2):
+        st, got = _sh(board, "elf.rows/rows", timeout=60)
+        print("\n" + "\n".join(got))
+        assert st == 0 and got[-1] == "rows right" and len(got) == 21, (st, got)
 
 
 @needs("console", "elf", "esp32p4")

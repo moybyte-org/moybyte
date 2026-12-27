@@ -54,7 +54,7 @@
           "esp32p4"
         ],
         "memory": 32,
-        "match": "9ac2dcdf",
+        "match": "8a6b4157",
         "heap": [
           1950,
           712,
@@ -72,7 +72,7 @@
           "esp32p4"
         ],
         "memory": 40,
-        "match": "23b5ac13",
+        "match": "48a3a129",
         "heap": [
           1550,
           530,
@@ -90,7 +90,7 @@
           "esp32p4"
         ],
         "memory": 32,
-        "match": "3014ae95",
+        "match": "70e609fb",
         "heap": [
           2450,
           780,
@@ -107,7 +107,7 @@
           "esp32p4"
         ],
         "memory": 40,
-        "match": "070c4200",
+        "match": "3e58b743",
         "heap": [
           1650,
           520,
@@ -125,7 +125,7 @@
         ],
         "memory": 160,
         "wasm": "browser",
-        "match": "3fc04ee9",
+        "match": "059a8253",
         "heap": [
           9100,
           4160,
@@ -150,7 +150,7 @@
         ],
         "memory": 128,
         "wasm": "browser",
-        "match": "3d729798",
+        "match": "03c1efba",
         "heap": [
           2100,
           4160,
@@ -178,7 +178,7 @@
         ],
         "memory": 128,
         "wasm": "browser",
-        "match": "21338850",
+        "match": "a2f9821c",
         "heap": [
           14256,
           2240,
@@ -198,7 +198,7 @@
         ],
         "memory": 192,
         "wasm": "browser",
-        "match": "66c1a97c",
+        "match": "fd4f7af1",
         "heap": [
           1500,
           1300,
@@ -214,7 +214,7 @@
         }
       }
     },
-    "api": 26
+    "api": 28
   },
   "buttons": [
     "x",

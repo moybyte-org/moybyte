@@ -7,6 +7,11 @@
 // The glass AROUND the game (its border, the pad beside it) stands in one
 // picture, `around`, which moy_tpad.c draws into. A rect of it that changed is
 // owed to each buffer until it has been put there.
+//
+// A frame is scaled from the game's own memory: its present returns once the
+// PPA has read it, and no copy of it is made. What a pause shows is therefore
+// the buffer the panel showed last, `held`: nothing draws into it while the
+// card is up, and the other two take the picture from it.
 #ifndef MOY_GAME_VIEW_H
 #define MOY_GAME_VIEW_H
 
@@ -27,11 +32,7 @@ typedef struct {
     uint32_t pid;
     int w, h, scale, ox, oy;            // the game's screen on the glass, as it is seen
     int gw, gh, fw, fh, rot;            // the glass as it is seen, and its buffer
-    uint8_t *snap;                      // the frame's copy, which the PPA reads
-    size_t snap_n;
-    long snap_at;                       // where in it the frame lies, -1 before the first
-    int sw, sh;                         // its size
-    moy_sized_t place;
+    moy_sized_t place;                  // the last picture's, w 0 before the first
     uint16_t *rgb;                      // an indexed frame's colours
     uint16_t *around;
     uint16_t bezel;
@@ -40,10 +41,10 @@ typedef struct {
     uint32_t pad_n[2];
     bool pad_on, pad_top;
     moy_card_t card;
-    uint16_t *card_px;                  // the card as it stands, NULL where none is up
-    int back;
+    int back, last, held;               // buffers: drawn next, shown, kept (-1: none)
     const char *why;    // what kept the last frame that was not shown
     uint32_t shown;
+    uint32_t read_us;                   // how long the PPA read the game's pictures, in all
 } moy_view_t;
 
 // Its buffers, for a game of w by h in process `pid`; false: no room.

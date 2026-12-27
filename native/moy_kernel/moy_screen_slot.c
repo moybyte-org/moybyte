@@ -497,6 +497,19 @@ void moy_screen_slot_reads(uint32_t pid, void (*done)(void *ctx), void *ctx) {
     }
 }
 
+void moy_screen_slot_let_go(uint32_t pid) {
+    slot_t *s = slot_of(pid);
+    if (s == NULL) {
+        return;
+    }
+    read_out(s);
+    MOY_SYNC_LOCK(&s_lock);
+    s->lent = NULL;
+    s->kept = NULL;
+    MOY_SYNC_UNLOCK(&s_lock);
+    moy_sync_wake(&s->room, s->presenter);
+}
+
 // The wait half of a frame call: up to `max_ms` for a present, the
 // program's hops served meanwhile; `out` the mask so far.
 static int slot_await(slot_t *s, int out, uint32_t max_ms) {

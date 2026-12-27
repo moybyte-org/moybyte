@@ -81,8 +81,8 @@ GPSP_JIT = ["cpu_threaded.c"] + ["riscv/" + f for f in (
     "rv32_thumb_exit_shared.S")]
 # The PlayStation module: midworld/pcsx-esp32 (.pcsx/, fetch.sh), PCSX
 # ReARMed with its RV32 recompiler, under port/ps1.c as its frontend; the
-# sources are its components/pcsx/CMakeLists.txt's, without the P4's vector
-# (PIE) paths, which U-mode does not take.
+# sources are its components/pcsx/CMakeLists.txt's, of the P4's vector (PIE)
+# paths those PCSX_PIE names.
 PCSX = os.path.join(TREES, ".pcsx", "components", "pcsx")
 PCSX_CORE = ["core/libpcsxcore/" + f for f in (
     "cdriso.c", "cdrom.c", "cdrom-async.c", "cheat.c", "database.c", "decode_xa.c", "mdec.c",
@@ -101,6 +101,21 @@ PCSX_CORE = ["core/libpcsxcore/" + f for f in (
 PCSX_POLYS = ["unai/unai_poly.c", "cspace/cspace_rgb565.c"]
 PCSX_ROWS = ["unai/unai_poly_rows.S", "unai/unai_poly_gt.S", "unai/unai_poly_gt_8.S", "unai/unai_poly_gt_b0.S", "unai/unai_poly_rows_il.S",
              "unai/unai_poly_gt_il.S"]
+# ... and its vector passes, on a console that keeps the vector unit for a
+# module (PLAIN's "pie" leaves them out): the sound's mixing.
+PCSX_PIE = ["spu/spu_mix.c", "spu/spu_mix_esp_pie.S"]
+# What those take of ESP-IDF, for their first call's check against the C.
+PCSX_IDF = {
+    "sdkconfig.h": "#define CONFIG_PCSX_RV32REC 1\n",
+    "esp_cpu.h": "#define esp_cpu_get_cycle_count() 0u\n",
+    "esp_timer.h": "#define esp_timer_get_time() 0\n",
+    "esp_log.h": "#ifdef PS1_SCRIPT\n#define ESP_LOGI(tag, ...) fprintf(stderr, __VA_ARGS__), fprintf(stderr, \"\\n\")\n"
+                 "#else\n#define ESP_LOGI(tag, ...) ((void)0)\n#endif\n"
+                 "#define ESP_LOGE(tag, ...) fprintf(stderr, __VA_ARGS__), fprintf(stderr, \"\\n\")\n",
+    "esp_heap_caps.h": "#include <sys/mman.h>\n#define heap_caps_aligned_alloc(to, size, caps) "
+                       "mmap(0, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)\n"
+                       "#define heap_caps_free(p) munmap(p, sizeof *(p))\n",
+}
 PCSX_INTERP = ["core/libpcsxcore/new_dynarec/emu_if.c"]
 # The core's GPU drawn on a thread of its own (port/ps1.c, THE RENDERER),
 # where a module has threads.
@@ -131,6 +146,9 @@ MUSASHI = os.path.join(TREES, ".musashi")
 # What a P4's core runs and its JITs emit, the boards' v1.3 silicon being the
 # least: Zcb, and no Zba, Zbb or Zbs, which trap there (they come with v3).
 P4_ISA = "-march=rv32imafc_zicsr_zifencei_zcb"
+# The assembler alone takes the vector unit, in v1's encodings (which its
+# `.option arch` does not give): the compiler makes no use of it.
+P4_ASM = "-Wa,-march=rv32imafc_zicsr_zifencei_zcb_xesppie"
 # An emulator's module is built for speed: a P4 module's default is size
 # (tools/elf_cart.py's chip table, for the modules that run in place), and
 # these two are relocated.
@@ -326,6 +344,8 @@ def build_gba(chip, out):
 # 8 MB is a firmware's with nothing beside it: here the core's own memory (about
 # 9 MB) and the console share the PSRAM.
 PCSX_CODE_KB, PCSX_CODE_LEAST_KB = 4096, 2048
+# The core's blocks of 16 KB or more, whole: one window on a P4 (moy_rg.h).
+PCSX_WINDOW_KB = 7736
 
 # The RV32 recompiler in the interpreter's interface's place, on the P4; its
 # platform half (rv32rec_esp.c) is port/ps1.c's, over the console's code
@@ -338,7 +358,8 @@ def ps1_sources(chip):
     files = [os.path.join(PCSX, f) for f in PCSX_CORE + (
         PCSX_REC if chip == "esp32p4" else PCSX_INTERP) + (
         [] if chip == "wasm" else PCSX_ASYNC) + (
-        [] if "polys" in PLAIN else PCSX_POLYS + (PCSX_ROWS if chip == "esp32p4" else []))]
+        [] if "polys" in PLAIN else PCSX_POLYS + (PCSX_ROWS if chip == "esp32p4" else [])) + (
+        PCSX_PIE if chip == "esp32p4" and "pie" not in PLAIN else [])]
     return files + [os.path.join(PORT, f) for f in port_files("ps1", chip)]
 
 
@@ -353,6 +374,9 @@ def revision_h():
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "revision.h"), "w") as f:
         f.write('#define REV "%s"\n' % rev)
+    for name, text in PCSX_IDF.items():
+        with open(os.path.join(out, name), "w") as f:
+            f.write("#pragma once\n" + text)
     # What the C files take from their firmware's build, and an .S does not;
     # and what an .S takes for the chip (port/ps1_zb.inc).
     # A budget build's drawing goes through ps1_script.c's meter: the core's
@@ -376,8 +400,8 @@ def ps1_defs(chip):
         ["-DPS1_PLAIN"] if "polys" in PLAIN else
         ["-DPCSX_UNAI_FAST_POLYS", "-DPCSX_VRAM_STRIDE=1056", "-DHAVE_bgr555_to_rgb565"] + (
             ["-DPCSX_UNAI_ROWS_ASM"] if chip == "esp32p4" else [])) + (
-        [P4_ISA, P4_OPT, "-DRV32REC", "-DRV32REC_NO_ZB", "-DRV32REC_PIE_V1", "-DPCSX_CPU0_STACK_REGS", "-DRV32REC_CODE_KB=%d" % PCSX_CODE_KB,
-         "-DRV32REC_CODE_LEAST_KB=%d" % PCSX_CODE_LEAST_KB, "-DRV32REC_INSN_ROOM=512", "-DGTE_CTC2_HOOK=rv32rec_gte_ctc2",
+        ([] if "pie" in PLAIN else ["-DPCSX_SPU_MIX"]) + [P4_ISA, P4_ASM, P4_OPT, "-DRV32REC", "-DRV32REC_NO_ZB", "-DRV32REC_PIE_V1", "-DPCSX_CPU0_STACK_REGS", "-DRV32REC_CODE_KB=%d" % PCSX_CODE_KB,
+         "-DRV32REC_CODE_LEAST_KB=%d" % PCSX_CODE_LEAST_KB, "-DMOY_RG_WINDOW", "-DPS1_WINDOW_KB=%d" % PCSX_WINDOW_KB, "-DRV32REC_INSN_ROOM=512", "-DGTE_CTC2_HOOK=rv32rec_gte_ctc2",
          "-Dstrcasestr=ps1_strcasestr"]
         if chip == "esp32p4" else ["-DDRC_DISABLE"]) + (
         ["-D_WASI_EMULATED_SIGNAL", "-D_WASI_EMULATED_MMAN"] if chip == "wasm" else ["-DUSE_ASYNC_GPU", "-DUSE_ASYNC_SPU"])
@@ -386,7 +410,7 @@ def ps1_defs(chip):
 def ps1_flags(chip):
     inc = [revision_h()] + [os.path.join(PCSX, d) for d in (
         "core/deps/libretro-common/include", "core/include", "core/libpcsxcore",
-        "core/deps/libchdr/deps/miniz-3.1.2", "unai")] + [PORT]        # port/semaphore.h
+        "core/deps/libchdr/deps/miniz-3.1.2", "unai", "pie", "spu")] + [PORT]        # port/semaphore.h
     return ps1_defs(chip) + STATE + FLIPS + ["-I" + d for d in inc]
 
 
@@ -401,7 +425,7 @@ def build_ps1(chip, out):
     cmd += ["--cflag=" + f for f in ps1_flags(chip)]
     cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc,--wrap=calloc"]
     if chip == "esp32p4":
-        cmd += ["--relocated", "--cflag=-Wl,-Bsymbolic"]
+        cmd += ["--relocated", "--cflag=-Wl,-Bsymbolic,--wrap=free"]
     return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_on_p4(out))
 
 

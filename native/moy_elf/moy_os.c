@@ -1351,6 +1351,45 @@ int moy_os_moy_present_hold(int on) {
     return r;
 }
 
+// 15-bit pixels, red low, into RGB565 words, by hand.
+static void rows_555_565(uint16_t *dst, const uint8_t *src, size_t pitch, size_t w, size_t h) {
+    for (; h > 0; h--, src += pitch) {
+        const uint16_t *s = (const uint16_t *)(const void *)src;
+        for (size_t x = 0; x < w; x++) {
+            uint32_t c = s[x];
+            *dst++ = (uint16_t)((c & 31u) << 11 | (c & 0x3e0u) << 1 | (c >> 10 & 31u));
+        }
+    }
+}
+
+// Rows of pixels in another format, one after another at `dst`. The rows are
+// those that `n` bytes hold whole. A P4's chip makes them where it can
+// (moy_rows565.h), the thread asleep meanwhile; elsewhere, and what the chip
+// does not take or is at for another, the thread itself.
+#define ROWS_ENGINE 4096u               // pixels: fewer are done before the chip is asked
+int moy_os_moy_rows_convert(int how, void *dst, size_t room, const void *src, size_t n, int pitch, int w) {
+    thr_t *t = moy_os_enter();
+    int r = -1;
+    size_t row = w > 0 && w <= INT16_MAX ? (size_t)w * 2u : 0, step = pitch > 0 ? (size_t)pitch : 0;
+    size_t h = row != 0 && step >= row && n >= row ? (n - row) / step + 1u : 0;
+    uintptr_t to = (uintptr_t)dst, from = (uintptr_t)src;
+    if (t == NULL || how != MOY_ROWS_555_565 || h == 0 || h > room / row || ((to | from | step) & 1u) != 0
+        || (to < from + n && from < to + room)) {
+        moy_os_errno_set(EINVAL);
+    } else {
+#ifdef MOY_OS_UMODE
+        if (h * (size_t)w < ROWS_ENGINE || h > INT16_MAX
+            || moy_rows565(t->p->pid, dst, room, src, step, w, (int)h) != 0)
+#endif
+        {
+            rows_555_565(dst, src, step, (size_t)w, h);
+        }
+        r = (int)h;
+    }
+    moy_os_leave(t);
+    return r;
+}
+
 // A palette frame whose 256 colours lie apart from its indices
 // (moy_screen_slot_present_lut): `lut_n` is their 512 bytes.
 int moy_os_moy_present_lut(const void *px, size_t n, const void *lut, size_t lut_n) {
@@ -1844,19 +1883,25 @@ int moy_os_moy_code_publish(void *code, size_t n) {
         moy_os_errno_set(EPERM);
 #if defined(MOY_OS_UMODE) && defined(MOY_OS_EXEC)
     } else if (t->p->u != NULL) {
+        // A JIT publishes each range it writes, a hundred a frame: a mapping
+        // that is code already is found without the table's lock.
         uint32_t a = (uint32_t)code, lo = 0;
-        moy_os_lock();
-        for (map_t *m = t->p->maps; m != NULL; m = m->next) {
-            uint32_t mlo = (uint32_t)m->mem;
-            if (a >= mlo && a - mlo <= m->len && n <= m->len - (a - mlo)) {
-                lo = mlo;
-                break;
+        int got = moy_u_publish(t->u, a, n, 0);
+        if (got != 0) {
+            moy_os_lock();
+            for (map_t *m = t->p->maps; m != NULL; m = m->next) {
+                uint32_t mlo = (uint32_t)m->mem;
+                if (a >= mlo && a - mlo <= m->len && n <= m->len - (a - mlo)) {
+                    lo = mlo;
+                    break;
+                }
             }
+            moy_os_unlock();
+            got = lo != 0 ? moy_u_publish(t->u, a, n, lo) : -1;
         }
-        moy_os_unlock();
-        if (lo == 0) {
+        if (got != 0) {
             moy_os_errno_set(EINVAL);
-        } else if (moy_exec_sync(a, n) != 0 || moy_u_publish(t->p->u, lo) != 0) {
+        } else if (moy_exec_sync(a, n) != 0) {
             moy_os_errno_set(EIO);
         } else {
             r = 0;

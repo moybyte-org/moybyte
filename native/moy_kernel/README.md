@@ -117,6 +117,12 @@ manifest, and Settings' Faster games allows it (on until turned off).
   at a pause and at its end. Wi-Fi, services and the dev channel are not there.
   The pause card (`moy_game_card.h`) holds it: Resume, Restart, Volume,
   Brightness, where the stick stands, Quit.
+  The PPA scales a picture from the game's own memory (`moy_game_view.h`), so
+  no picture is copied and a present returns once the PPA has read it; what
+  stands under the pause card is the panel buffer shown last. The panel is
+  refreshed 60 times a second at most (`moy_dsi_line_more`,
+  `native/p4/moy_dsi/moy_dsi_panel.h`), as each refresh reads a frame of the
+  PSRAM the game runs from; the console's start has the panel's own rate again.
 - **Out.** The game's end, a crash, a hang (the watchdog) or a power cut: each
   next start is the console's. It reads how the game ended, takes over what the
   pause card set (`game_boot.settle`), and lands where a run the VM stopped for

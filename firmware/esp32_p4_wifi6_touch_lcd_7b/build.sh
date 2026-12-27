@@ -122,6 +122,7 @@ moybyte_patch_p4_usb_keep
 #     accelerator) in the main component's REQUIRES.
 moybyte_idf_component esp_lcd
 moybyte_idf_component esp_driver_ppa
+moybyte_idf_component esp_driver_bitscrambler
 
 # 2c') ESP-Hosted 2.7.0 -> 2.12.12 -- the espnow-on-p4 track. The shared lib
 #      carries the argument and the glass verdict; wifi measured at RX parity

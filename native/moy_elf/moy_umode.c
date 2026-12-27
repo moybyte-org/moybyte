@@ -196,21 +196,33 @@ static IRAM_ATTR void windows_load(const moy_u_space_t *s, int core) {
     s_id[core] = s->id;
     s_gen[core] = p->gen;
     s_next[core] = 0;
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);    // the slots shut before they are given back
     for (int k = 0; k < SLOTS; k++) {
         s_slot_lo[core][k] = 0;
     }
 }
 
-// The core to wait for after a turn of p, read in the turn's hold of the lock:
-// -1 for none.
-static IRAM_ATTR int code_wait_for(const moy_u_proc_t *p) {
+// After a turn of extent `x` of s's process from generation `was` (its own where
+// nothing turned), in the turn's hold of the lock: the core to wait for, -1 for
+// none. This core sets the one window where its others are s's and were current,
+// or its way back reloads them all. In flash: no turn comes from an interrupt.
+static __attribute__((noinline)) int turned(const moy_u_space_t *s, const moy_u_ext_t *x, uint32_t was) {
+    const moy_u_proc_t *p = s->proc;
+    int core = esp_cpu_get_core_id();
+    if (was != p->gen && s_id[core] == s->id && s_gen[core] == was) {
+        for (int k = 0; k < SLOTS; k++) {
+            if (s_slot_lo[core][k] == x->lo) {
+                cfg_set(5 + 2 * k + 1, PMP_TOR | pmp_perm(x->perm));
+            }
+        }
+        s_gen[core] = p->gen;
+    }
 #if !CONFIG_FREERTOS_UNICORE
-    int other = !esp_cpu_get_core_id();
-    return moy_u_in_read(&moy_u_in[other], p) ? other : -1;
-#else
-    (void)p;
-    return -1;
+    if (moy_u_in_read(&moy_u_in[!core], p, s_slot_lo[!core], SLOTS, x->lo)) {
+        return !core;
+    }
 #endif
+    return -1;
 }
 
 // A trapped access decided (moy_u_access), its extent put in the next slot
@@ -221,16 +233,19 @@ static IRAM_ATTR int window_fault(const moy_u_space_t *s, int core, uint32_t add
     moy_u_ext_t x = {0, 0, 0};
     int n = slots_of(p);
     portENTER_CRITICAL_SAFE(&s_mux);
+    uint32_t was = p->gen;
     int r = moy_u_access(p, addr, perm, s_slot_lo[core], n, s->slo, s_gen[core], &x);
-    *wait = r == MOY_U_TURN ? code_wait_for(p) : -1;
+    *wait = r == MOY_U_TURN ? turned(s, &x, was) : -1;
+    int k = (int)s_next[core];
+    if (r == MOY_U_LOAD) {
+        s_next[core] = (uint32_t)(k + 1) % (uint32_t)n;
+        s_slot_lo[core][k] = x.lo;      // seen by a turn on the other core from here on
+    }
     portEXIT_CRITICAL_SAFE(&s_mux);
     if (r != MOY_U_LOAD) {
         return r;
     }
     uint32_t lo = x.lo, hi = x.hi, got = x.perm;
-    int k = (int)s_next[core];
-    s_next[core] = (uint32_t)(k + 1) % (uint32_t)n;
-    s_slot_lo[core][k] = lo;
     int e = 5 + 2 * k;
     cfg_set(e + 1, 0);
     addr_set(e, lo >> 2);
@@ -279,13 +294,21 @@ static void code_other_core(moy_u_proc_t *p, int other) {
     }
 }
 
-int moy_u_publish(moy_u_proc_t *p, uint32_t lo) {
+// The other core is waited for whether this turned anything or not: a turn of
+// another thread's may still be on its way there.
+int moy_u_publish(const moy_u_space_t *s, uint32_t a, uint32_t n, uint32_t lo) {
+    moy_u_proc_t *p = s->proc;
+    int other = -1;
     portENTER_CRITICAL_SAFE(&s_mux);
-    int r = moy_u_code_set(p, lo, 1);
-    int other = r == 0 ? code_wait_for(p) : -1;
+    int i = lo != 0 && moy_u_code_set(p, lo, 1) != 0 ? -1 : moy_u_code_at(p, a, n);
+    if (i >= 0) {
+        uint32_t was = p->gen;
+        (void)moy_u_code_set(p, p->ext[i].lo, 1);
+        other = turned(s, &p->ext[i], was);
+    }
     portEXIT_CRITICAL_SAFE(&s_mux);
     code_other_core(p, other);
-    return r;
+    return i >= 0 ? 0 : -1;
 }
 
 // The region of the process holding p with perm: its end, or 0.
@@ -535,7 +558,7 @@ IRAM_ATTR int moy_u_fault(uint32_t *f, uint32_t mcause, uint32_t mtval, uint32_t
     int wait = -1;
     uint32_t want = code == 1 ? MOY_U_X : code == 5 ? MOY_U_R : code == 7 ? MOY_U_W : 0;
     int r = want ? window_fault(s, core, code == 1 ? f[0] : mtval, want, &wait) : MOY_U_FAULT;
-    if (r == MOY_U_TURN) {
+    if (r == MOY_U_TURN && wait >= 0) {
         // The trap closed first and no lock held, as a row's is, for the
         // IPC's wait: the other core may be trapping on this mapping too.
         guard_on(uctx_of(f));
