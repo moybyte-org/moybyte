@@ -406,8 +406,9 @@ Neither picks an antenna (the module is the MINI-1U, whose antenna is on a
 connector) nor sets a transmit power, and the country block is an example's,
 off by default. Two things differ: a 2.3.2 slave joins by a sweep of every
 channel and takes the strongest access point, whatever the host asks, where
-2.12.12 does what the host asks (`moy_wifi_connect` asks nothing, so the first
-one found); and ours keeps the BLE controller awake (`sdkconfig.moybyte`).
+2.12.12 does what the host asks (`moy_wifi_near_t`, `native/moy_net/moy_net.h`:
+a sweep, or straight to the last one); and ours keeps the BLE controller awake
+(`sdkconfig.moybyte`).
 
 No C6 boot line reaches the P4: the P4 drives `C6_CHIP_PU` (GPIO54) and
 reads `C6_IO2` (GPIO6), but `C6_IO9` (the boot strap, pulled up by R88) and

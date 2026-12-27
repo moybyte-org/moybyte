@@ -67,6 +67,33 @@ uint32_t moy_net_host_wifi_pause(uint32_t since, unsigned n) {
     return moy_wifi_pause(since, n);
 }
 
+// Which access point (moy_wifi_near_t), as the bytes a test holds.
+size_t moy_net_host_near_size(void) {
+    return sizeof(moy_wifi_near_t);
+}
+
+void moy_net_host_near_ask(void *n, int same, uint32_t now) {
+    moy_wifi_near_ask((moy_wifi_near_t *)n, same, now);
+}
+
+// The attempt's way: 0 a sweep, else the last byte of the access point.
+int moy_net_host_near_next(void *n, int match) {
+    moy_wifi_near_t *p = (moy_wifi_near_t *)n;
+    return moy_wifi_near_sweeps(p, match) ? 0 : p->ap[5];
+}
+
+void moy_net_host_near_joined(void *n, const char *ap, int ch, uint32_t now) {
+    moy_wifi_near_joined((moy_wifi_near_t *)n, (const uint8_t *)ap, (uint8_t)ch, now);
+}
+
+void moy_net_host_near_lost(void *n, int was, int why, const char *ap) {
+    moy_wifi_near_lost((moy_wifi_near_t *)n, was, why, (const uint8_t *)ap);
+}
+
+void moy_net_host_near_stalled(void *n) {
+    moy_wifi_near_stalled((moy_wifi_near_t *)n);
+}
+
 // The join (moy_wifi_join_t) as the bytes a test holds.
 size_t moy_net_host_join_size(void) {
     return sizeof(moy_wifi_join_t);

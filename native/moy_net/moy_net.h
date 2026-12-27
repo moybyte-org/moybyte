@@ -979,6 +979,78 @@ static inline uint32_t moy_wifi_pause(uint32_t since, unsigned n) {
     return MOY_WIFI_PAUSE_MS << (n < 4u ? n : 4u);
 }
 
+// WHICH ACCESS POINT. A home with a repeater has several under one name, and
+// the driver left alone joins the first it finds, which may be the weak one.
+// So an attempt sweeps every channel and takes the strongest; that is ~2 s
+// more, so an attempt goes straight to the last one instead
+// (moy_wifi_near_t, `ap`) where the choice is still good or not free:
+//   - an ask for the network joined under MOY_WIFI_SWEPT_MS after a sweep (a
+//     console's radio goes down between two requests)
+//   - the one attempt after a sweep whose pick was found and refused, which
+//     is not looked for again over every channel; the next one sweeps
+//   - every attempt while the ESP-NOW link is up: a match stands on the
+//     station's channel, and another access point's would end it
+// A loss sweeps: the last one may be what went.
+#define MOY_WIFI_SWEPT_MS 600000u
+#define MOY_WIFI_NO_AP 201              // WIFI_REASON_NO_AP_FOUND
+#define MOY_WIFI_LEFT 8                 // WIFI_REASON_ASSOC_LEAVE: the station's own disconnect
+
+typedef struct {
+    uint8_t ap[6];          // the last one joined, or found and refused
+    uint8_t ch;             // its channel, 0 where the refusal does not say
+    uint8_t known : 1;      // `ap` is one
+    uint8_t quick : 1;      // the next attempt may go straight to it
+    uint8_t swept : 1;      // the attempt under way sweeps
+    uint32_t at;            // the last joining sweep's moy_net_ms()
+} moy_wifi_near_t;
+
+// An ask at `now`; `same` when it is for the network last asked for.
+static inline void moy_wifi_near_ask(moy_wifi_near_t *n, int same, uint32_t now) {
+    n->known = n->known && same;
+    n->quick = n->known && n->ch != 0 && now - n->at < MOY_WIFI_SWEPT_MS;
+}
+
+// The attempt reached no address: `ap` is not gone straight to again.
+static inline void moy_wifi_near_stalled(moy_wifi_near_t *n) {
+    n->quick = 0;
+}
+
+// Whether the next attempt sweeps, else goes to `ap`; `match`: the link is up.
+static inline int moy_wifi_near_sweeps(moy_wifi_near_t *n, int match) {
+    n->swept = !(n->known && (n->quick || match));
+    return n->swept;
+}
+
+static inline void moy_wifi_near_joined(moy_wifi_near_t *n, const uint8_t *ap, uint8_t ch,
+                                        uint32_t now) {
+    memcpy(n->ap, ap, sizeof n->ap);
+    n->ch = ch;
+    n->known = 1;
+    if (n->swept) {
+        n->at = now;
+    }
+}
+
+// A disconnect from the network asked for: `was` joined (a loss), else the
+// attempt's end, with its reason and the access point it names. The station's
+// own leave, which a connect's disconnect sends after the connect, says
+// nothing of either.
+static inline void moy_wifi_near_lost(moy_wifi_near_t *n, int was, int why, const uint8_t *ap) {
+    static const uint8_t none[6];
+    if (why == MOY_WIFI_LEFT) {
+        return;
+    }
+    int refused = !was && n->swept && why != MOY_WIFI_NO_AP && memcmp(ap, none, 6) != 0;
+    n->quick = refused != 0;
+    if (refused) {
+        if (memcmp(n->ap, ap, 6) != 0) {
+            memcpy(n->ap, ap, 6);
+            n->ch = 0;
+        }
+        n->known = 1;
+    }
+}
+
 // WHAT THE LOG SAYS OF THE STATION: a loss, that it is still away after 5 min
 // and then at twice the time, hourly past an hour (a night without the access
 // point costs the log's ring a dozen lines), and its return. Never a network's
