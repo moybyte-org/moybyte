@@ -30,7 +30,7 @@ import pytest
 import glass
 import push_cart
 from glass import needs, chaos
-from on_glass import (a_cart_error_names_its_line, a_held_stick_keeps_the_front, CART_ERRORS, cart_up, KEEPS, ROOT, push_tiny_dash, a_picture_painted_once_stays, a_painted_ground_costs_no_copy, WASM_RUN_SRAM_MAX, _Keeps, _clear_to_console, _door,
+from on_glass import (a_cart_error_names_its_line, a_held_stick_keeps_the_front, CART_ERRORS, cart_up, KEEPS, ROOT, push_tiny_dash, a_picture_painted_once_stays, a_painted_ground_costs_no_copy, a_lent_canvas_is_the_plain_composite, WASM_RUN_SRAM_MAX, _Keeps, _clear_to_console, _door,
                       _home_desk, _in_the_room, _internal_heap, _runs_clean, run_gone, launched, can_front,
                       a_vm_free_frame_makes_no_crossing, push_fixture, _push_folder, RESCAN,
                       Background, less_service)
@@ -1012,6 +1012,12 @@ def test_a_small_game_keeps_its_speed_after_a_key(board, tmp_path):
 @pytest.mark.parametrize("lang", ("python", "lua", "blocks"))
 def test_a_picture_painted_once_stays(board, tmp_path, lang):
     a_picture_painted_once_stays(board, glass.BOARD_DIR, tmp_path, lang)
+
+
+# Only the S3's fold takes a game's canvas (moy_fold.h).
+@needs("console", "flush")
+def test_a_lent_canvas_is_the_plain_composite(board, tmp_path):
+    a_lent_canvas_is_the_plain_composite(board, glass.BOARD_DIR, tmp_path)
 
 
 @needs("console")

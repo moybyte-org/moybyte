@@ -1130,6 +1130,9 @@
   {"test": "tests/glass/test_panel.py::test_a_clear_begun_ahead_is_whole_when_it_lands", "board": "guition_s3", "target": "glass:tests/glass/test_panel.py::test_a_clear_begun_ahead_is_whole_when_it_lands"},
   {"test": "tests/glass/test_panel.py::test_a_clear_begun_ahead_is_whole_when_it_lands", "board": "cores3", "target": "glass:tests/glass/test_panel.py::test_a_clear_begun_ahead_is_whole_when_it_lands"},
   {"test": "tests/glass/test_panel.py::test_a_clear_begun_ahead_is_whole_when_it_lands", "board": "p4", "target": "glass:tests/glass/test_panel.py::test_a_clear_begun_ahead_is_whole_when_it_lands"},
-  {"test": "tests/glass/test_panel.py::test_a_clear_begun_ahead_is_whole_when_it_lands", "board": "guition_p4", "target": "glass:tests/glass/test_panel.py::test_a_clear_begun_ahead_is_whole_when_it_lands"}
+  {"test": "tests/glass/test_panel.py::test_a_clear_begun_ahead_is_whole_when_it_lands", "board": "guition_p4", "target": "glass:tests/glass/test_panel.py::test_a_clear_begun_ahead_is_whole_when_it_lands"},
+  {"test": "tests/glass/test_carts.py::test_a_lent_canvas_is_the_plain_composite", "board": "tdeck", "target": "glass:tests/glass/test_carts.py::test_a_lent_canvas_is_the_plain_composite"},
+  {"test": "tests/glass/test_carts.py::test_a_lent_canvas_is_the_plain_composite", "board": "guition_s3", "target": "glass:tests/glass/test_carts.py::test_a_lent_canvas_is_the_plain_composite"},
+  {"test": "tests/glass/test_carts.py::test_a_lent_canvas_is_the_plain_composite", "board": "cores3", "target": "glass:tests/glass/test_carts.py::test_a_lent_canvas_is_the_plain_composite"}
  ]
 }

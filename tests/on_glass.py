@@ -1525,8 +1525,95 @@ def a_painted_ground_costs_no_copy(board, board_dir, tmp_path, seconds=3.0):
             push_cart.drop_folders(board, [folder])
 
 
-def _trail_push(board, board_dir, tmp_path, host_app, folder, title, src, lua):
-    kw = {"runtime": "lua", "main": "main.lua"} if lua else {}
+# A small game on a declared colour, whose page holds it when `want` is set.
+LENT_PY = """
+s = ui.state(held=0)
+n = 0
+want = False
+def _init():
+    background(col("dark_blue"))
+def pause():
+    with ui.page(""):
+        with ui.popover("pause", w=100):
+            ui.label("HELD")
+def _update(dt):
+    global n, want
+    n += 1
+    if want:
+        want = False
+        ui.push(pause)
+def _draw():
+    rect(n * 3 % 150, n % 100, 9, 9, 8 + n % 7)
+    print(str(n), 4, 4, 7)
+"""
+# (the canvas lent, bytes the fold's bands differ in from the plain composite
+# of the same canvas drawn `shift` pixels off), between two frames.
+LENT_PROOF = """
+def _lent(shift):
+    comp, sc, gc = ws.comp, ws.sys_canvas, ws.run.canvas
+    ox, oy, scale = ws.wm.viewport()
+    sc.blit_game(gc, ox, oy, scale)
+    lent = gc.lent is not None
+    fb = comp._fbs[comp._back]
+    sc._gfx.fill(fb, sc.w * sc.h, sc.bezel_wire())
+    sc._gfx.blit565_scale(fb, sc.w, sc.h, ox + shift, oy, gc._buf, gc.w, gc.h, scale)
+    return lent, comp._lcd.fold_test(comp._back)
+"""
+
+
+def a_lent_canvas_is_the_plain_composite(board, board_dir, tmp_path, seconds=3.0):
+    """A small game on a declared colour lends its canvas to the fold
+    (moy_fold.h, A LENT CANVAS): the bands are the composite the other tiers
+    draw, in either buffer, and no frame is copied. A page that holds the game
+    ends the lending and keeps the picture; the game goes on lending after."""
+    import push_cart
+    from runtime import host_app
+    folder = "lent.moy"
+    _trail_push(board, board_dir, tmp_path, host_app, folder, "Lent Canvas", LENT_PY, False,
+                canvas=(160, 120), extensions=["moybyte.uitree"])
+    proof = lambda shift=0: board.pyval("ws._g['_lent'](%d)" % shift, timeout=60, strict=True)
+    count = "(sum(ws.comp.snap_stats()[:2]), ws.comp.fold_count)"
+    holds = "ws.run.player.game_ui is not None and ws.run.player.game_ui.holds()"
+    try:
+        _trail_run(board, "lent canvas")
+        assert not board.state().get("cart_error")
+        assert board.pyexec(LENT_PROOF, strict=True)
+        got = []
+        for _ in range(12):
+            got.append(proof())
+            board.drain(0.23)
+        off = proof(1)
+        c0, f0 = board.pyval(count, strict=True)
+        board.drain(seconds)
+        c1, f1 = board.pyval(count, strict=True)
+        print("\nLENT %d copies in %d folds, proofs %s, one pixel off %s" % (c1 - c0, f1 - f0, got, off))
+        assert got == [(True, 0)] * len(got) and off[1] > 0
+        assert f1 - f0 > 15 * seconds and c1 == c0
+        board.pyexec("ws.ns['want'] = True", strict=True)
+        board.drain(1.0)
+        assert board.pyval(holds, strict=True)
+        held = [proof(), proof()]
+        n = board.pyval("ws.ns['n']", strict=True)
+        board.drain(1.0)
+        held.append(proof())
+        assert held == [(False, 0)] * 3, held
+        assert board.pyval("ws.ns['n']", strict=True) == n
+        for on in (True, False):
+            board.pyval("ws.input.set_held('b', %s)" % on, strict=True)
+            board.drain(0.4)
+        board.drain(0.6)
+        assert not board.pyval(holds, strict=True)
+        assert proof() == (True, 0)
+        assert not board.state().get("cart_error")
+    finally:
+        board.leave_cart()
+        board.pyexec("ws._g.pop('_lent', None)")
+        push_cart.drop_folders(board, [folder])
+
+
+def _trail_push(board, board_dir, tmp_path, host_app, folder, title, src, lua, **kw):
+    if lua:
+        kw.update(runtime="lua", main="main.lua")
     cart = host_app.moy_carts.create(title, str(tmp_path), src=src, type="game", **kw)
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
     _push_folder(board, board_dir, cart["path"], root + "/" + folder)
