@@ -205,6 +205,12 @@ def _font(family, px):
     return fid
 
 
+def load(family, px):
+    """The font of `family` at `px` loaded, for the frames that draw it."""
+    if px:
+        _font(family, px)
+
+
 def draw(cv, family, shape, x, y, px, fill=None):
     """Pointer `shape` of `family` at `px`, its hotspot at (x, y), its fill
     in palette index `fill` where given (`tint`). False where the image

@@ -1482,6 +1482,14 @@ class Appearance:
             k[0], k[1] = self.look_gen, scale
         return self._ptr
 
+    def load_pointer(self):
+        """The pointer's font loaded, on a console with a pointer. The boot
+        calls it with the first frame, whether that frame draws the pointer
+        or not (it hides after two seconds at rest): the font lasts, so it
+        is made before the mark (native/moy_kernel/moy_kmem.h)."""
+        if getattr(self.ws, "pointer", None) is not None:
+            _pointers.load(*self.pointer_at(self.effective_chrome_scale()))
+
     def set_pointer(self, family, persist=True):
         """Appearance -> POINTER: `family` one of `pointers.FAMILIES` (a
         renamed family's old id read as its new one, `pointers.RENAMED`), or

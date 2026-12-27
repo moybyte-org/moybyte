@@ -78,12 +78,17 @@ class FakeWs:
         self.armed = 0
         self.announced = 0
         self.notices = self          # the console's notices, answered here
+        self.pointer_loads = 0
+        self.look = types.SimpleNamespace(load_pointer=self.load_pointer)
 
     def arm_splash(self):
         self.armed += 1
 
     def announce_update(self):
         self.announced += 1
+
+    def load_pointer(self):
+        self.pointer_loads += 1
 
 
 class FakeStore:
@@ -284,6 +289,7 @@ def test_the_desktop_takes_the_glass_and_the_splash_stops_painting(capsys):
     ws.frame_state.frames_drawn = 1
     assert boot.first_frame(ws) is True
     assert boot.first_frame(ws) is False       # once, not every frame
+    assert ws.pointer_loads == 1               # its font lasts: made with the boot
 
     boot.note("this must not reach the glass")
     assert canvas.paints == before

@@ -233,6 +233,7 @@ class DeviceBoot(BootCarts):
             return False
         self.done = True
         self.say("first frame in %dms" % _ticks_diff(_ticks_ms(), self._first_at))
+        ws.look.load_pointer()
         boot_ok(ws)
         try:
             import card_format
