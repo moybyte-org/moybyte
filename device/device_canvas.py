@@ -1433,8 +1433,8 @@ class DeviceCanvas:
         # it is the first thing to hand to the DMA engine (#155).
         pf = self._ppa_fill
         if pf is not None and pf(self._ox, self._oy, self.w, self.h, col):
-            return False
-        fly = False
+            return None
+        fly = None                     # a cart's `cls` answers nothing
         _t0 = _ticks_us()              # #66 DRAW2: fill bucket (cls is its big half)
         if self._ox == 0 and self._oy == 0 and self.w == self._stride:
             if ahead:
