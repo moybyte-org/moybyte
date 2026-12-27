@@ -41,6 +41,7 @@
 #include <unistd.h>
 
 #include "moybyte/cart.h"
+#include "moybyte/os.h"
 #include "../frontend/plugin_lib.h"
 #include "ps1_vram.h"
 
@@ -92,6 +93,22 @@ int32_t moybyte_menuitem(int32_t index, const char *label, uint32_t label_n) {
     return 1;
 }
 int32_t moybyte_match_digest(int32_t ticks, int32_t digest) { (void)ticks; (void)digest; return 0; }
+
+// A P4's own way of a picture, in C.
+int moy_rows_convert(int how, void *dst, size_t room, const void *src, size_t n, int pitch, int w) {
+    int h = (int)((n - (size_t)w * 2u) / (size_t)pitch) + 1;
+    if (how != MOY_ROWS_555_565 || room < (size_t)(w * h * 2)) {
+        abort();
+    }
+    uint16_t *d = dst;
+    for (int y = 0; y < h; y++) {
+        const uint16_t *s = (const uint16_t *)((const uint8_t *)src + (size_t)y * (size_t)pitch);
+        for (int x = 0; x < w; x++) {
+            *d++ = (uint16_t)((s[x] & 31u) << 11 | (s[x] & 0x3e0u) << 1 | (s[x] >> 10 & 31u));
+        }
+    }
+    return h;
+}
 
 int32_t moy_cfg(const char *key, int32_t key_len, char *dst, int32_t n) {
     static const char *const SAYS[][2] = {{"wide_frames", "1"}, {"room_kib", "65536"}};

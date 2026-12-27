@@ -100,6 +100,7 @@ ALLOWED = {
         "the Lua state's allocator over its own pool (lua_Alloc's realloc contract)",
     ("moy_elf/moy_os.c", "mutex"):
         "a compiled program's pthread and semaphore calls, which it creates and owns",
+    ("moy_elf/moy_rows565.c", "mutex"): "a binary semaphore: the DMA interrupt's done signal",
     ("moy_audio/moy_aud_out.c", "mutex"):
         "made at start and deleted at stop: NULL is the stopped output",
     ("moy_net/moy_lora.c", "mutex"): "the radio's lock is taken with a timeout",

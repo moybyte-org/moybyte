@@ -137,6 +137,7 @@ target_link_libraries(usermod_moy_elf INTERFACE moy_elf_loader)
 # allocation as a module's block.
 if(CONFIG_IDF_TARGET_ESP32P4)
     target_sources(usermod_moy_elf INTERFACE
+        ${CMAKE_CURRENT_LIST_DIR}/moy_rows565.c
         ${CMAKE_CURRENT_LIST_DIR}/moy_umode.c
         ${CMAKE_CURRENT_LIST_DIR}/moy_umode.S
         ${CMAKE_CURRENT_LIST_DIR}/moy_os_check.c

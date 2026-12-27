@@ -31,6 +31,7 @@
 #include "moy_screen_slot.h"
 #include "moy_vmq.h"
 
+#include "moy_rows565.h"
 #ifdef MOY_OS_UMODE
 #include "moy_umode.h"
 #ifdef MOY_OS_EXEC

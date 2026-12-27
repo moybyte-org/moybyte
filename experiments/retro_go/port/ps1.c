@@ -42,7 +42,11 @@ void ps1_script_took(void);
 #define STATS_FRAMES 3600
 #endif
 
-static uint16_t g_first[W * H];
+// A picture's words start and end on a cache line of a game's start on a P4,
+// whose chip can then make them (moy_rows_convert).
+#define LINE 128u
+#define LINED(n) (((n) + LINE / 2u - 1u) & ~(size_t)(LINE / 2u - 1u))
+static uint16_t g_first[W * H + LINE / 2u];
 static uint16_t *g_screen = g_first;    // the picture draw() shows
 static char g_disc[160] = "rom.cue";
 static int g_ready;
@@ -85,6 +89,7 @@ static void unmap(void *ptr, size_t size, enum psxMapTag tag) {
 }
 
 #ifndef __wasm__
+#include "moybyte/os.h"
 // What the console could give beyond what the manifest states this module takes
 // (runtime/system/cart_modules.py's `heap`), in bytes; 0 where it does not say.
 static size_t beyond(void) {
@@ -100,8 +105,6 @@ static size_t beyond(void) {
 #include <strings.h>
 #include <sys/mman.h>
 #include <time.h>
-
-#include "moybyte/os.h"
 
 static void *g_code_map;
 static size_t g_code_len;
@@ -463,7 +466,7 @@ void scond_signal(struct scond *c) {
 #define WIDE_H 256
 
 #define SHOTS 3
-static uint16_t g_second[W * H], g_third[W * H];
+static uint16_t g_second[W * H + LINE / 2u], g_third[W * H + LINE / 2u];
 static struct shot {
     uint16_t *px, *screen;              // the picture's words, and W x H of its own
     int w, h;
@@ -485,6 +488,10 @@ static const struct pl_vout_frame *g_asked;     // the picture the thread is at
 
 typedef uint32_t __attribute__((may_alias)) pair_t;     // two pixels
 
+static uint16_t *lined(void *p) {
+    return (uint16_t *)(((uintptr_t)p + LINE - 1u) & ~(uintptr_t)(LINE - 1u));
+}
+
 // Whether `s` holds `n` words, taken now where it does not. With no memory
 // for them every picture from here on is the screen's size.
 static int shot_room(struct shot *s, size_t n) {
@@ -494,13 +501,13 @@ static int shot_room(struct shot *s, size_t n) {
     free(s->own);
     s->px = s->screen;
     s->room = W * H;
-    s->own = calloc(n + 32u, sizeof *s->px);
+    s->own = calloc(LINED(n) + LINE / 2u, sizeof *s->px);
     if (s->own == NULL) {
         __atomic_store_n(&g_wide, 0, __ATOMIC_RELAXED);
         return 0;
     }
-    s->px = (uint16_t *)(((uintptr_t)s->own + 63u) & ~(uintptr_t)63u);      // the console copies whole lines
-    s->room = n;
+    s->px = lined(s->own);
+    s->room = LINED(n);
     return 1;
 }
 
@@ -540,6 +547,14 @@ static int picture(const struct pl_vout_frame *f, const uint8_t *vram, int offse
         of[0] = fw, of[1] = x, of[2] = w;
     }
     uint16_t *const screen = g_work->px;
+    // A whole picture of its own size, by the chip.
+    if (fw == tw && fh == th && x == 0 && w == fw && y == 0 && h >= fh && offset + (fh - 1) * step + w * 2 <= 512 * row
+            && moy_rows_convert(MOY_ROWS_555_565, screen, LINED((size_t)tw * (size_t)th) * sizeof *screen, vram + offset,
+                                (size_t)(fh - 1) * (size_t)step + (size_t)w * 2u, step, w) == fh) {
+        g_work->w = tw;
+        g_work->h = th;
+        return 1;
+    }
     int last = -1;
     for (int line = 0; line < th; line++) {
         uint16_t *dst = screen + (size_t)line * (size_t)tw;
@@ -681,6 +696,10 @@ static void renderer_start(void) {
                                 + (RV32REC_CODE_KB - RV32REC_CODE_LEAST_KB) * 1024u
 #endif
         ;
+    for (int i = 0; i < SHOTS; i++) {
+        g_shot[i].px = g_shot[i].screen = lined(g_shot[i].screen);
+    }
+    g_screen = g_shot[0].screen;
     bell_init(&g_made);
     g_set_mode = pl_rearmed_cbs.pl_vout_set_mode;
     pl_rearmed_cbs.pl_vout_set_mode = set_mode;

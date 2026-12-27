@@ -105,6 +105,7 @@ moybyte_patch_p4_usb_keep
 #     accelerator) in the main component's REQUIRES.
 moybyte_idf_component esp_lcd
 moybyte_idf_component esp_driver_ppa
+moybyte_idf_component esp_driver_bitscrambler
 
 # 2c) ESP-Hosted 2.7.0 -> 2.12.12 -- the espnow-on-p4 track (shared lib). On
 #     THIS board the C6 runs Guition's factory slave; hosted 2.12 against it is

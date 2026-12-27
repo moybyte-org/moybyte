@@ -1449,3 +1449,13 @@ int32_t moy_key_shared(const char *name, const char *peer, void *shared, size_t 
     return ((moy_os_fn_moy_key_shared *)__moy_os->fn[146])(name, peer, shared, shared_cap);
 }
 #endif
+
+#if MOY_OS_ROW(147)
+#include "moybyte/os.h"
+typedef int moy_os_fn_moy_rows_convert(int how, void *dst, size_t room, const void *src, size_t n, int pitch, int w);
+MOY_OS_USED(147);
+int moy_rows_convert(int how, void *dst, size_t room, const void *src, size_t n, int pitch, int w)
+{
+    return ((moy_os_fn_moy_rows_convert *)__moy_os->fn[147])(how, dst, room, src, n, pitch, w);
+}
+#endif
