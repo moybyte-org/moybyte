@@ -218,7 +218,15 @@ static uint16_t g_pal[VDP_TOTAL_COLOURS];
 static int g_pal_moved;                 // a colour changed since a line last kept them
 #define PICS 3
 static uint16_t g_pic[PICS][W * H];
-static uint16_t g_screen[W * H];
+// A PICTURE THAT IS THE CANVAS. An S3's console scales none of its own: it
+// would copy the picture into its screen first. There a picture of the
+// canvas's width lies centred in one of the canvas's size, the rows around
+// it black, and is shown from where it lies.
+#ifdef __XTENSA__
+enum { CENTRED = 1 };
+#else
+enum { CENTRED = 0 };
+#endif
 static int g_cur;                       // the picture the emulator draws into
 static int g_pw, g_ph;                  // its size, the frame's first line's
 static const uint16_t *g_own;           // the last picture drawn, for draw(), g_ow by g_oh
@@ -240,8 +248,13 @@ static void colour(void *user, cc_u16f index, cc_u16f c) {
 // draws nothing, not what an older picture had there.
 static int g_rows;                      // the lines the picture has so far
 
+// The rows above a picture of this size in its buffer.
+static int rows_above(int w, int h) {
+    return CENTRED && w == W ? (H - h) / 2 : 0;
+}
+
 static uint16_t *line_at(int y, int w) {
-    uint16_t *dst = g_pic[g_cur] + (size_t)y * (size_t)g_pw;
+    uint16_t *dst = g_pic[g_cur] + (size_t)(rows_above(g_pw, g_ph) + y) * (size_t)g_pw;
     if (w < g_pw) {
         memset(dst + w, 0, (size_t)(g_pw - w) * sizeof *dst);
     }
@@ -251,8 +264,17 @@ static uint16_t *line_at(int y, int w) {
 
 static void picture_end(void) {
     if (g_pw > 0 && g_rows < g_ph) {
-        memset(g_pic[g_cur] + (size_t)g_rows * (size_t)g_pw, 0,
+        memset(g_pic[g_cur] + (size_t)(rows_above(g_pw, g_ph) + g_rows) * (size_t)g_pw, 0,
                (size_t)(g_ph - g_rows) * (size_t)g_pw * sizeof g_pic[0][0]);
+    }
+}
+
+// The rows around it, where the last picture in this buffer was of another size.
+static void picture_around(const int had[2]) {
+    int above = rows_above(g_pw, g_ph);
+    if (above > 0 && (had[0] != g_pw || had[1] != g_ph)) {
+        memset(g_pic[g_cur], 0, (size_t)above * W * sizeof g_pic[0][0]);
+        memset(g_pic[g_cur] + (size_t)(above + g_ph) * W, 0, (size_t)(H - above - g_ph) * W * sizeof g_pic[0][0]);
     }
 }
 
@@ -357,13 +379,17 @@ void gen_vdp_end_scanline(VDP *vdp, cc_u16f scanline, VDP_ScanlineRenderedCallba
 }
 
 // The picture at the canvas's width, centred in its height: 256 columns
-// make 320, four pixels five, the first doubled.
-static void scale(void) {
+// make 320, four pixels five, the first doubled. NULL with no memory for it.
+static const uint16_t *scale(void) {
+    static uint16_t *screen;
     int top = (H - g_oh) / 2;
-    memset(g_screen, 0, sizeof g_screen);
+    if (screen == NULL && (screen = malloc(W * H * sizeof *screen)) == NULL) {
+        return NULL;
+    }
+    memset(screen, 0, W * H * sizeof *screen);
     for (int y = 0; y < g_oh; y++) {
         const uint16_t *src = g_own + (size_t)y * (size_t)g_ow;
-        uint16_t *dst = g_screen + (size_t)(top + y) * W;
+        uint16_t *dst = screen + (size_t)(top + y) * W;
         if (g_ow == W) {
             memcpy(dst, src, W * sizeof *dst);
             continue;
@@ -376,6 +402,7 @@ static void scale(void) {
             dst[4] = src[x + 3];
         }
     }
+    return screen;
 }
 
 // -- the sound: each chip at its own rate in, mono at the stream's out ---------
@@ -758,6 +785,7 @@ static void play(int shown) {
     moy_rg_save_frame();
     if (shown) {
         picture_end();
+        picture_around(g_size[g_cur]);
         g_size[g_cur][0] = g_pw;
         g_size[g_cur][1] = g_pw > 0 ? g_ph : 0;
         g_begun_pics++;
@@ -776,9 +804,9 @@ static void newest(void) {
     uint32_t done = gen_pictures();
     int at = (int)((done - 1) % PICS);
     if (done != g_newest && g_size[at][0] > 0) {
-        g_own = g_pic[at];
         g_ow = g_size[at][0];
         g_oh = g_size[at][1];
+        g_own = g_pic[at] + rows_above(g_ow, g_oh) * W;
         g_shown++;
     }
     __atomic_store_n(&g_newest, done, __ATOMIC_SEQ_CST);
@@ -921,6 +949,11 @@ void draw(void) {
         moy_rg_save_draw();
         return;
     }
+    if (rows_above(g_ow, g_oh) > 0) {
+        moy_blit565(g_own - rows_above(g_ow, g_oh) * W);
+        moy_rg_save_draw();
+        return;
+    }
 #ifndef __wasm__
     // A save's notice is drawn over a frame of the canvas's size: nothing
     // draws over one the console scales.
@@ -931,7 +964,11 @@ void draw(void) {
         g_sized = 0;                    // this console scales none: the CPU's from here
     }
 #endif
-    scale();
-    moy_blit565(g_screen);
+    const uint16_t *screen = scale();
+    if (screen == NULL) {
+        moy_cls(0);
+    } else {
+        moy_blit565(screen);
+    }
     moy_rg_save_draw();
 }
