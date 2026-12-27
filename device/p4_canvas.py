@@ -55,10 +55,9 @@ class P4SystemCanvas(SystemCanvas):
     # PPA error demotes to the CPU kernel globally. None = CPU-only (blit565).
     _ppa = None
 
-    # The PSRAM (L2) cache line every snapshot span is aligned to: the build's
-    # CONFIG_CACHE_L2_CACHE_LINE_SIZE, which enable_ppa reads from
-    # moy_ppa.CACHE_LINE. 64 is the P4 boards' line, the host's stand-in, and
-    # tests/test_p4_display.py pins the two equal.
+    # The PSRAM (L2) cache line every snapshot span is aligned to: the start's
+    # (moy_l2.h's MOY_L2_LINE), which enable_ppa reads from
+    # moy_ppa.CACHE_LINE; tests/test_p4_display.py pins the two equal.
     CACHE_LINE = 64
 
     @classmethod

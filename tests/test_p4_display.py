@@ -10,6 +10,7 @@ boards; this is the same argument for the boards whose panel SCANS. Both run
 against the stubbed `moy_dsi`/`moy_ppa` below exactly as they do on glass.
 """
 
+import re
 import contextlib
 import ctypes
 import gc
@@ -2492,36 +2493,36 @@ def test_the_rotated_copy_last_copies_the_other_paint_buffer():
         assert ppa.syncs == syncs + 1
 
 
-def _p4_l2_lines():
-    """Each P4 board's L2 line, as its sdkconfig.board leaves it: the
-    128-byte line only where the board selects it, IDF's 64 otherwise."""
-    lines = {}
-    for cfg in sorted(ROOT.glob("firmware/*/boards/*/sdkconfig.board")):
-        text = cfg.read_text()
-        if "CONFIG_CACHE_L2_" not in text:
-            continue
-        line = 128 if "CONFIG_CACHE_L2_CACHE_LINE_128B=y" in text else 64
-        lines[cfg.parent.parent.parent.name] = line
-    return lines
+def _p4_boards():
+    """The boards whose sdkconfig.board names an L2 cache."""
+    return [cfg.parent.parent.parent.name
+            for cfg in sorted(ROOT.glob("firmware/*/boards/*/sdkconfig.board"))
+            if "CONFIG_CACHE_L2_" in cfg.read_text()]
 
 
 def test_every_p4_board_keeps_the_radio_link_s_stacks_in_psram():
     """ESP-Hosted's six stacks are 28 KB of internal SRAM on a board that
     leaves them where they start."""
-    boards = list(_p4_l2_lines())
+    boards = _p4_boards()
     assert len(boards) == 3
     for name in boards:
         cfg, = ROOT.glob("firmware/%s/boards/*/sdkconfig.board" % name)
         assert "\nCONFIG_ESP_HOSTED_DFLT_TASK_FROM_SPIRAM=y\n" in cfg.read_text(), name
 
 
-def test_the_canvas_cache_line_is_the_boards_l2_line():
-    lines = _p4_l2_lines()
-    assert {"esp32_p4_wifi6_touch_lcd_7b", "guition_jc8012p4a1c"} <= set(lines)
+def test_every_buffer_is_aligned_to_the_line_a_start_has_and_not_the_linked_one():
+    """The image is linked for 512 KB of cache and its 128-byte line, and a
+    start sets 64 (moy_l2.c). A PPA verb that asked for 128 refused every
+    buffer the heap put between two of them, and the CPU did its work."""
     P = _p4_canvas_class()
-    assert set(lines.values()) == {P.CACHE_LINE}
+    line = int(re.search(r"#define MOY_L2_LINE (\d+)",
+                         (ROOT / "native/moy_kernel/moy_l2.h").read_text()).group(1))
+    start = (ROOT / "native/moy_kernel/moy_l2.c").read_text()
+    assert "CACHE_LINE_SIZE_%dB" % line in start and P.CACHE_LINE == line
     header = (ROOT / "native/p4/moy_ppa/moy_ppa.h").read_text()
-    assert "#define MOY_CACHE_LINE CONFIG_CACHE_L2_CACHE_LINE_SIZE" in header
+    assert "#define MOY_CACHE_LINE MOY_L2_LINE" in header
+    for src in sorted((ROOT / "native").rglob("*.[ch]")):
+        assert "CONFIG_CACHE_L2_CACHE_LINE_SIZE" not in src.read_text(errors="replace"), src
     mod = (ROOT / "native/p4/moy_ppa/modmoy_ppa.c").read_text()
     assert ("{ MP_ROM_QSTR(MP_QSTR_CACHE_LINE), MP_ROM_INT(MOY_CACHE_LINE) }"
             in mod)

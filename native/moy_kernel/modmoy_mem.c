@@ -32,6 +32,7 @@
 #endif
 
 #include "moy_kmem.h"
+#include "moy_l2.h"
 #include "moy_mem.h"
 
 #include "modmoy_mem_face.h"
@@ -52,12 +53,7 @@
 
 // A P4's GDMA and PPA read and write PSRAM by whole cache lines, so a buffer
 // there starts and ends on one.
-#if defined(ESP_PLATFORM) && defined(CONFIG_CACHE_L2_CACHE_LINE_SIZE) \
-    && CONFIG_CACHE_L2_CACHE_LINE_SIZE > 64
-#define BUF_LINE CONFIG_CACHE_L2_CACHE_LINE_SIZE
-#else
-#define BUF_LINE 64
-#endif
+#define BUF_LINE MOY_L2_LINE
 
 // THE CACHES (moy_mem.h): cache(n, order) is a Buf whose block is a ledger
 // cache of `order`, made only from headroom. A refused one, and one the

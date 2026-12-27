@@ -20,6 +20,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "moy_l2.h"
 #include "moy_screen_slot.h"           // moy_sized_t
 #if __has_include("sdkconfig.h")
 #include "sdkconfig.h"
@@ -267,13 +268,8 @@ enum {
 #define MOY_ROT_BOUNCE_MIN_PX (384L * 1024L)
 // An RGB565 picture the PPA writes is this many pixels wide a row at least
 // as often: its rows start and end on the PSRAM cache line (moy_ppa.h's
-// MOY_CACHE_LINE, the same config value). A build with no L2 lays it out at
-// the P4's default 64-byte line.
-#ifdef CONFIG_CACHE_L2_CACHE_LINE_SIZE
-#define MOY_ROT_ALIGN_PX (CONFIG_CACHE_L2_CACHE_LINE_SIZE / 2)
-#else
-#define MOY_ROT_ALIGN_PX 32
-#endif
+// MOY_CACHE_LINE, the same line).
+#define MOY_ROT_ALIGN_PX (MOY_L2_LINE / 2)
 
 typedef struct {
     void (*show)(void *ctx, int n);
