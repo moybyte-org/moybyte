@@ -83,13 +83,23 @@ class AppHost:
     move leaves is painted, then nothing. `app` is the app's id (its
     buttons take the theme's `app_buttons[app]`); `surface`, the app's
     surface role, is where `point` reads `down` when its caller names none
-    (the console builds a shipped app's `ctx.ui` with it)."""
+    (the console builds a shipped app's `ctx.ui` with it).
+
+    ITS CONTEXT (`ctx`, UI_SIZE bytes outside the gc heap) is made at the first
+    thing asked of it, the page's first frame, so a page nobody opened holds
+    none; it then stays for the host's life. A request drops the caches before
+    it is refused. A page refused (a program holds the memory, and the pause
+    menu opens over it) draws on one of two spares made at boot, a menu and a
+    question over it at once; a third takes the one whose page began least
+    recently, which starts afresh. Opened again, a page asks for its own."""
 
     # split_frame's answers (moy_ui_api.h's MOY_UI_SF_*)
     SPLIT_WHOLE, SPLIT_ALONE, SPLIT_LAGS = 0, 1, 2
 
     def __init__(self, app=None, surface=None):
-        self.ctx = ui_context()
+        self._made = False              # whether it has a context
+        self._spare = None              # ...and the spare it is, by its last begin's number
+        self._lent = 0
         self.inp = array("i", [0] * UI_IN_LEN)
         # What the frames before left of the page in their buffers, the
         # plan and the lag are the context's (moy_ui_api_host_begin); its
@@ -99,6 +109,35 @@ class AppHost:
         self._began = -1                # the painted frame it began last
         self._fresh = False             # `reset` waits for the next begin
         self._fields(app, surface)
+
+    def __getattr__(self, name):
+        # asked only for what the host lacks: `ctx`, until it has one
+        if name != "ctx":
+            raise AttributeError(name)
+        try:
+            c = ui_context()
+        except MemoryError as exc:
+            print("ui: a page draws on a spare context:", exc)
+            s = _SPARES[0] if _SPARES[0][1] <= _SPARES[1][1] else _SPARES[1]
+            self._spare = s
+            self._stamp()
+            c = s[0]
+            ui_context_reset(c)
+        self.ctx = c
+        self._made = True
+        return c
+
+    def _stamp(self):
+        _LENT[0] += 1
+        self._lent = self._spare[1] = _LENT[0]
+
+    def _leave(self):
+        """Off its spare: the next thing asked makes a context."""
+        if self._spare[1] == self._lent:
+            self._spare[1] = 0
+        self._spare = None
+        self._made = False
+        del self.ctx
 
     def renew(self, app=None, surface=None):
         """The host as a new one for `app` and `surface`, its context and
@@ -155,7 +194,9 @@ class AppHost:
         the context is made fresh at its next begin."""
         if self._began == _PAINT[0]:
             self._fresh = True
-        else:
+        elif self._spare is not None:
+            self._leave()
+        elif self._made:
             ui_context_reset(self.ctx)
         self.clear()
 
@@ -419,6 +460,11 @@ class AppHost:
         `edge`: the key in `a` is a press edge already; `tap`: the pointer's
         tap state (`begin`'s), 0 none; `deaf`: the keys are another window's,
         so the frame does not take them (`steps_dead` asks the one that does)."""
+        if self._spare is not None:
+            if self._fresh or self._spare[1] != self._lent:
+                self._leave()           # opened again, or another page has it
+            else:
+                self._stamp()
         ctx = self.ctx
         if self._fresh:
             self._fresh = False
@@ -1159,3 +1205,8 @@ from ui_draw import (
     ui_context_reset,
     window_frame, within)
 from ui_scroll import PaintRing
+
+# The contexts for pages refused their own (AppHost, ITS CONTEXT), each with
+# the number of its page's last begin.
+_SPARES = ([ui_context(), 0], [ui_context(), 0])
+_LENT = [0]

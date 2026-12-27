@@ -1314,6 +1314,16 @@ COVERS_WARM = "bool(getattr(getattr(ws, 'covers', None), '_seen', False))"
 WARM_SECS = 60.0
 # moy_life_t's numbers (native/moy_kernel/moy_kmem.h).
 LIVES = {1: "BOARD", 2: "KEPT", 3: "RUN", 4: "BRIEF"}
+# Every page host that stands at the boot asked for its drawing context
+# (runtime/toolkit/ui_host.py, AppHost's ITS CONTEXT).
+PAGES = """
+for _h in list(ws.kept_hosts.values()) + [
+        ws.pause._host, ws.confirm._host, ws.play_sheet._host, ws.menu_ui._host,
+        ws.menu_ui.about.host, ws.script_console.page._ui, ws.launcher._bpage._ui,
+        ws.launcher_layer.bar_zone.engine._ui]:
+    _h.ctx
+"""
+
 # kalloc_sites' row limit (modmoy_kernel.c, KALLOC_ROWS): a census that long
 # may have left sites out.
 KMEM_ROWS = 48
@@ -1696,6 +1706,23 @@ class Stage:
         got = heap_metrics(b.cmd("heapcaps", wait_for="HEAPCAPS", timeout=20.0))
         out = {k: got[k] for k in ("heap sram free", "heap sram largest")}
         out.update(sram_metrics(b.cmd("sram", wait_for="SRAM", timeout=20.0))[0])
+        return out
+
+    def session_pages(self):
+        """{name: metric} the heaps and PSRAM's owners once every page that
+        stands at the boot has the context its first frame makes (PAGES),
+        with the census by function taken again: the drift's start. A context
+        is made once and stays, so what a session ends short of this reading
+        by, something else kept."""
+        b = self.b
+        b.pyexec(PAGES, strict=True)
+        b.pyexec("import gc\ngc.collect()", strict=True)
+        got = heap_metrics(b.cmd("heapcaps", wait_for="HEAPCAPS", timeout=20.0))
+        out = {k: m for k, m in got.items() if not k.startswith("heap sram")}
+        out.update(owners_metrics(b.cmd("owners", wait_for="OWNERS", timeout=20.0)))
+        read = dict(self.metrics)
+        self.kmem()                     # its census; its figures stay the probe's
+        self.metrics = read
         return out
 
     def room(self):

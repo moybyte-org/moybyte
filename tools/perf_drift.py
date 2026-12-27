@@ -3,7 +3,8 @@ metrics the perf gate holds (tests/glass/test_perf.py's drift checks).
 
 A session's drift is its end probe less its start probe (tests/glass/perf.py,
 THE PROBE), internal SRAM's from the start's reading with the speaker up
-(perf_pass.Stage.session_sram). Two bounds hold it:
+(perf_pass.Stage.session_sram) and PSRAM's from the one with every standing
+page's drawing context made (session_pages). Two bounds hold it:
 
 THE ALLOWANCE (`ALLOWANCE`, `judge`): the most each console may end a session
 down, per metric: the worst of the board's records on the day the owner named

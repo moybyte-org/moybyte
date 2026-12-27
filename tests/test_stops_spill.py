@@ -1,8 +1,8 @@
 """A frame records every stop its views show, up to MOY_UI_API_STOPS, while a
 context's own bytes hold MOY_UI_API_OWN of them (native/moy_ui/moy_ui_api.h):
-every app host keeps its context in the Python heap, so a frame that records
-more takes one of its instance's spills, outside it, and gives it back once
-its frames fit again. A spill given to another context takes the stops the
+every page opened holds a context for its host's life, so a frame that
+records more takes one of its instance's spills, outside it, and gives it
+back once its frames fit again. A spill given to another context takes the stops the
 first recorded last with it, and that context's next frame says so in
 `api_lost`, the count the UI checks fail a frame on."""
 
@@ -42,9 +42,8 @@ def _fresh(k):
 
 
 def test_a_context_holds_its_own_tables_not_a_frames_whole_room():
-    # 8872 bytes on a 64-bit host; the room's two tables of 128 inline made it 15880,
-    # 7040 more in every app host's context on a board
-    assert ui_draw.UI_SIZE < 10 * 1024, ui_draw.UI_SIZE
+    # what the shell's pages need is at most 28 stops and 6 kept states
+    assert ui_draw.UI_SIZE < 7680, ui_draw.UI_SIZE
 
 
 def test_a_frame_past_its_own_tables_records_every_stop():

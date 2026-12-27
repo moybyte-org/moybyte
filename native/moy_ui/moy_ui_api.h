@@ -33,7 +33,7 @@
                                     // view whole) and the nearest past them (mua_beyond),
                                     // however long a page runs; a stop past them is drawn and
                                     // takes no input, which the host suite's UI checks fail
-#define MOY_UI_API_OWN 48           // of them, what a context's own bytes hold for its frame and
+#define MOY_UI_API_OWN 32           // of them, what a context's own bytes hold for its frame and
                                     // the one before; a frame that records more takes one of its
                                     // instance's spills for as long as its frames need it
 #define MOY_UI_API_SPILLS 4         // the spills an instance lends at once (its contexts with
@@ -41,7 +41,7 @@
                                     // context began least recently given up for another
 #define MOY_UI_API_MODAL 8          // of them, a dialog's or a popover's alone: the page under it
                                     // (a long shelf of cards) never takes their room
-#define MOY_UI_API_KEEP 16          // the ids whose state is kept in a context's own bytes
+#define MOY_UI_API_KEEP 8           // the ids whose state is kept in a context's own bytes
 #define MOY_UI_API_KEPT 64          // the ids one frame keeps state for: past its own, in a block
                                     // its instance lends it; a page with more says so (overfull)
 #define MOY_UI_API_KEPTS 16         // the blocks an instance lends at once, each made when it is
@@ -736,7 +736,7 @@ typedef struct {
     // The stops last frame recorded and this one's: the context's own tables
     // (own[0], own[1]; room MOY_UI_API_OWN), or its spill's while its frames
     // record more (room MOY_UI_API_STOPS), kept outside the context's bytes,
-    // which every app host holds in the Python heap. A spill given to another
+    // which every open page holds. A spill given to another
     // context before this one began again takes its stops with it, counted
     // lost at its next begin (spill_gone).
     moy_ui_stop_t *prev, *cur;
