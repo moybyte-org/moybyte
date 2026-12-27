@@ -15,5 +15,16 @@
       {"py": "SELF", "hand": true},
       {"py": "FRAMES", "hand": true}
     ]
+  },
+  "moy_steal": {
+    "about": "the frame meter of an S3's bench image (modmoy_steal.c), in no shipped one",
+    "host": null,
+    "rows": [
+      {"py": "start()", "hand": true},
+      {"py": "stop()", "hand": true},
+      {"py": "frames(i, n)", "hand": true},
+      {"py": "tasks()", "hand": true},
+      {"py": "sites()", "hand": true}
+    ]
   }
 }

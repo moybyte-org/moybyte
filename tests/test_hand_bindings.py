@@ -77,6 +77,8 @@ HAND_WRITTEN = {
                   "the receive path fills; board only (MOY_IMPROV)",
     "moy_prof": "starts a timer ISR's sampler and answers its tables; board only; "
                 "every name is a `hand` row of its face",
+    "moy_steal": "reads the frame meter's tables; a bench image's alone; every "
+                 "name is a `hand` row of its face",
     # -- devices and streams, not yet converted -------------------------------
     "moy_gatt": "the BLE central and the sim_* rows that drive its stand-in ops; "
                 "not yet converted",

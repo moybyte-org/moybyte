@@ -1099,6 +1099,15 @@ moybyte_board_impls() {
   done < <("${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" impls "${SCRIPT_DIR}")
 }
 
+# moybyte_bench_switch FILE VAR VALUE: a module's bench switch, which its
+# micropython.cmake reads from FILE when CMake configures. FILE is written
+# only when the value moved, so a build without the switch configures again.
+moybyte_bench_switch() {
+  [ -d "$(dirname "$1")" ] || return 0
+  local line="set($2 \"$3\")"
+  [ "$(cat "$1" 2>/dev/null)" = "${line}" ] || printf '%s\n' "${line}" > "$1"
+}
+
 # Stage the shared native modules per board.toml [native.shared] and generate
 # the web-console blob INTO THE STAGED COPY (never into the shared native/
 # tree two builds read). Reads SCRIPT_DIR, REPO_ROOT, BUILD_PYTHON. A missing
@@ -1115,14 +1124,12 @@ moybyte_stage_native() {
   local dest
   dest="$("${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" native-dest "${SCRIPT_DIR}")"
   local staged="${SCRIPT_DIR}/${dest}"
-  # The USB host's bench switch (native/moy_usb/micropython.cmake), read
-  # when CMake configures: its include moves only when MOYBYTE_USB_DEBUG does.
-  if [ -d "${staged}/moy_usb" ]; then
-    local usb_dbg="set(MOY_USB_DEBUG \"${MOYBYTE_USB_DEBUG:-}\")"
-    if [ "$(cat "${staged}/moy_usb/moy_usb_debug.gen.cmake" 2>/dev/null)" != "${usb_dbg}" ]; then
-      printf '%s\n' "${usb_dbg}" > "${staged}/moy_usb/moy_usb_debug.gen.cmake"
-    fi
-  fi
+  # The USB host's bench switch (native/moy_usb/micropython.cmake) and the
+  # frame meter's (native/moy_prof/micropython.cmake).
+  moybyte_bench_switch "${staged}/moy_usb/moy_usb_debug.gen.cmake" \
+    MOY_USB_DEBUG "${MOYBYTE_USB_DEBUG:-}"
+  moybyte_bench_switch "${staged}/moy_prof/moy_steal.gen.cmake" \
+    MOY_STEAL_METER "${MOYBYTE_STEAL_METER:-}"
   # The tag the board's saved compiled copies carry (moy_code.build): the
   # patched MicroPython sources their machine code depends on, never the
   # image's layout (tools/code_abi.py).
@@ -1563,13 +1570,13 @@ moybyte_kernel_entry() {
 }
 
 # The build's native configuration, as one line: the native modules this board
-# stages (board.toml's takes and denials) and every MOY_*_IMPL hook in the
-# environment (tools/native_check.py names them).
+# stages (board.toml's takes and denials), every MOY_*_IMPL hook in the
+# environment (tools/native_check.py names them), and the frame meter's switch.
 # Reads BUILD_PYTHON SCRIPT_DIR.
 moybyte_native_config() {
   {
     "${BUILD_PYTHON}" "${REPO_ROOT}/tools/board_config.py" list-native "${SCRIPT_DIR}"
-    env | { grep -E '^MOY_[A-Z]+_IMPL=' || true; } | sort
+    env | { grep -E '^(MOY_[A-Z]+_IMPL=|MOYBYTE_STEAL_METER=.)' || true; } | sort
     # The board's own switches (MICROPY_PY_BLUETOOTH, MOY_NET_*) decide which
     # modules a source registers, as surely as a take or a deny does.
     if [ -n "${BOARD_DIR:-}" ] && [ -f "${BOARD_DIR}/mpconfigboard.h" ]; then
