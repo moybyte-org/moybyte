@@ -1117,6 +1117,55 @@ def test_a_second_keyboards_radio_starts_at_boot_only_for_a_picked_keyboard(
 
 
 
+def test_a_start_beside_a_game_moves_once_nobody_uses_it():
+    """THE MOVE: a host that came up beside a game stops and starts again with
+    the game gone and nothing linked, linking or being paired."""
+    _table, _stack, m = _machine()
+    assert not m.moves()                    # the host is not up
+    m.started(True)
+    assert m.state == "choose" and m.moves()
+    assert not m.moves(beside=False)        # a start at the desk stays
+    assert not m.moves(game=True)           # the game, or the next one right after it
+    assert not m.moves(page=True)           # the pairing page open
+    m.discover()
+    assert m.state == "scanning" and not m.moves()          # the picker's scan
+    m.scan_result(ADDR, -40, HID_ADV)
+    assert m.pick(ADDR) and not m.moves()   # picked, its scan not over yet
+    m.on_scan_done()
+    assert m.state == "connecting" and not m.moves()
+    m.on_connect_failed()
+    assert m.moves()
+
+
+def test_a_start_beside_a_game_stays_while_a_device_is_linked():
+    _table, _stack, m = _machine()
+    _pick(m)
+    m.connected(3, ADDR)
+    assert m.state == "discovering" and not m.moves()
+    m.on_disconnect(3)
+    assert m.moves()                        # its background scan is nobody's
+    _table, _stack, m = _machine()
+    _ready(m)
+    assert not m.moves()
+    m.on_disconnect(3)
+    assert m.moves()
+
+
+def test_settings_says_when_its_pairing_page_is_open(monkeypatch):
+    import settings_layer
+    svc = type("Svc", (), {"said": [], "start": lambda s: True,
+                           "pairing_page": lambda s, on: s.said.append(on)})()
+    layer = object.__new__(settings_layer.SettingsLayer)
+    layer._bt = type("Bt", (), {"keyboard": lambda s: svc})()
+    layer._bt_refresh = lambda: None
+    monkeypatch.setattr(settings_layer.SettingsLayer, "pages",
+                        type("Pages", (), {"open": lambda s, name: None})())
+    layer._bt_open()
+    layer._bt_leave()
+    assert svc.said == [True, False]
+    assert settings_layer._PAGES["bt"][2] is settings_layer.SettingsLayer._bt_leave
+
+
 def test_every_console_takes_the_kernels_central_and_no_bluetooth_module():
     for board in ("lilygo_t_deck_plus_mainline", "guition_jc3248w535",
                   "esp32_p4_wifi6_touch_lcd_7b", "guition_jc8012p4a1c"):

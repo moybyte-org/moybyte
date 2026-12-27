@@ -25,9 +25,10 @@ enum {
 // task's lock: a status, never a decision.
 moy_hid_t *moy_ble_hid(void);
 // Bring the NimBLE host up (the controller first, on a hosted board). The
-// console starts it once and never stops it (Settings' switch is a verb that
-// keeps the host up); stop is the on-glass suites', and answers whether it
-// took a running host down.
+// console starts it and keeps it up (Settings' switch is a verb that leaves the
+// host running) but for one restart: a start that came up beside a game stops
+// and starts again once the game is gone and nobody uses it (moy_hid_moves).
+// stop answers whether it took a running host down.
 //
 // On a chip whose radio is its own the start is THE SRAM BUDGET's
 // (native/moy_play/moy_play.h, BLE): with too little internal SRAM nothing is
@@ -40,10 +41,11 @@ bool moy_ble_start(void);
 // parked (moy_ble_task.c, THE HOST TASK).
 void moy_ble_reserve(void);
 // Once a console frame, on the VM's task: the machine's frame (moy_hid_frame),
-// and a start that waits tried again each second.
+// a start that waits tried again each second, and the restart above.
 void moy_ble_frame(moy_hid_t *h);
 bool moy_ble_stop(void);
 bool moy_ble_up(void);
+void moy_ble_page(bool on);             // Settings' pairing page opened or closed
 // Queue a verb for the host task.
 bool moy_ble_verb(uint8_t verb, const moy_hid_addr_t *addr);
 

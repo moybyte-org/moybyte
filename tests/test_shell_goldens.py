@@ -2542,6 +2542,9 @@ class _GoldenBt:
     def start(self):
         pass
 
+    def pairing_page(self, on):
+        pass
+
     def settings_status(self):
         return (True, "ready", "Keys-To-Go", "a1", None)
 

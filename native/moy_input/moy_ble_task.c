@@ -760,6 +760,8 @@ moy_hid_t *moy_ble_hid(void) {
 // a paired peripheral, Settings' and the shell's; a cart's `ble` device needs
 // the host up already (moy_gatt.h).
 static bool s_waits;                    // refused for memory, wanted still
+static bool s_beside;                   // it came up beside a game (THE MOVE)
+static bool s_page;                     // Settings' pairing page is open
 static uint32_t s_asked_ms;             // the last time it was asked
 #define START_AGAIN_MS 1000u
 
@@ -779,9 +781,37 @@ static bool room(void) {
     s_asked_ms = (uint32_t)moy_now_ms();
     return !s_waits;
 }
+
+// THE MOVE. A start beside a game takes its blocks between the game's, and
+// they part the free internal SRAM once the game's are gone. The host stops
+// and starts again then, once, where nobody uses it (moy_hid_moves).
+#pragma weak moy_play_title
+const char *moy_play_title(void);
+
+static bool game(void) {
+    return moy_play_title != NULL && moy_play_title()[0] != 0;
+}
+
+static void move(moy_hid_t *h) {
+    if (s_beside && s_up && s_nverbs == 0 && moy_gatt_owner() == 0
+        && moy_hid_moves(h, s_beside, game(), s_page)) {
+        s_beside = false;
+        if (moy_ble_stop()) {
+            (void)moy_ble_start();
+        }
+    }
+}
 #else
 static bool room(void) {
     return true;
+}
+
+static bool game(void) {
+    return false;                       // the radio's memory is the C6's
+}
+
+static void move(moy_hid_t *h) {
+    (void)h;
 }
 #endif
 
@@ -793,6 +823,7 @@ void moy_ble_frame(moy_hid_t *h) {
             (void)moy_ble_start();
         }
     }
+    move(h);
     moy_hid_frame(h);
 }
 
@@ -857,6 +888,7 @@ bool moy_ble_start(void) {
     ble_npl_event_init(&B->app_ev, app_run, NULL);
     B->app_req = 0;
     moy_scan_init(&B->scan, &s_scan_ops, NULL);
+    s_beside = game();
     host_spawn();
     s_up = true;
     return true;
@@ -914,6 +946,10 @@ bool moy_ble_up(void) {
     return s_up;
 }
 
+void moy_ble_page(bool on) {
+    s_page = on;
+}
+
 bool moy_ble_verb(uint8_t verb, const moy_hid_addr_t *addr) {
     static const uint8_t MAP[] = {
         [MOY_BLE_ENABLE] = V_ENABLE, [MOY_BLE_DISABLE] = V_DISABLE,
@@ -966,6 +1002,10 @@ void moy_ble_frame(moy_hid_t *h) {
 
 bool moy_ble_up(void) {
     return false;
+}
+
+void moy_ble_page(bool on) {
+    (void)on;
 }
 
 bool moy_ble_verb(uint8_t verb, const moy_hid_addr_t *addr) {

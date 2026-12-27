@@ -29,7 +29,7 @@ one is who may have internal memory, and what happens when it runs short.
 |---|---|---|---|
 | the panel's slots, the kernel's tasks | the boot | no | never |
 | Wi-Fi | when something holds the radio | yes, on an S3 | when the last holder lets go |
-| Bluetooth | the boot, for a paired peripheral or on a board with no keyboard; else when Settings opens its page or turns it on | yes, on an S3 | at the restart: Settings' switch leaves the host up |
+| Bluetooth | the boot, for a paired peripheral or on a board with no keyboard; else when Settings opens its page or turns it on | yes, on an S3 | at the restart: Settings' switch leaves the host up. One that came up beside a game starts again once the game is gone (`moy_hid_moves`) |
 | the speaker | the boot on an S3, sound or none; the first sound on a P4 | yes, for music | never |
 | an app's service | its start | yes | its stop |
 | a Lua game's heap | as it grows | above the Lua floor, to `MOYCORE_SRAM_CAP` | its end |

@@ -1952,6 +1952,14 @@ static mp_obj_t ble_set_enabled(mp_obj_t self_in, mp_obj_t on) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(ble_set_enabled_obj, ble_set_enabled);
 
+// pairing_page(on): Settings' pairing page opened or closed (moy_hid.h, THE MOVE)
+static mp_obj_t ble_pairing_page(mp_obj_t self_in, mp_obj_t on) {
+    (void)self_in;
+    moy_ble_page(mp_obj_is_true(on));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(ble_pairing_page_obj, ble_pairing_page);
+
 static mp_obj_t ble_discover(mp_obj_t self_in) {
     return mp_obj_new_bool(ble_of(self_in)->enabled && moy_ble_verb(MOY_BLE_DISCOVER, NULL));
 }
@@ -2083,6 +2091,7 @@ static const mp_rom_map_elem_t ble_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_settings_status), MP_ROM_PTR(&ble_settings_status_obj) },
     { MP_ROM_QSTR(MP_QSTR_settings_devices), MP_ROM_PTR(&ble_settings_devices_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_enabled), MP_ROM_PTR(&ble_set_enabled_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pairing_page), MP_ROM_PTR(&ble_pairing_page_obj) },
     { MP_ROM_QSTR(MP_QSTR_discover_devices), MP_ROM_PTR(&ble_discover_obj) },
     { MP_ROM_QSTR(MP_QSTR_connect_device), MP_ROM_PTR(&ble_connect_device_obj) },
     { MP_ROM_QSTR(MP_QSTR_forget), MP_ROM_PTR(&ble_forget_obj) },

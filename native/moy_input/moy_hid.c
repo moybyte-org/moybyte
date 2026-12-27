@@ -665,6 +665,20 @@ void moy_hid_stopped(moy_hid_t *h) {
     h->state = MOY_HID_OFF;
 }
 
+bool moy_hid_moves(const moy_hid_t *h, bool beside, bool game, bool page) {
+    if (!beside || game || page || !h->available || h->has_cand || h->pending_connect
+        || h->pending_scan > 0 || h->state == MOY_HID_FOUND || h->state == MOY_HID_CONNECTING
+        || (h->state == MOY_HID_SCANNING && h->scan_picker)) {
+        return false;
+    }
+    for (int i = 0; i < h->nlinks_max; i++) {
+        if (h->links[i].conn >= 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 void moy_hid_tick(moy_hid_t *h) {
     uint32_t t = now(h);
     if (h->dirty) {

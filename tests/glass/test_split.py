@@ -352,6 +352,53 @@ def test_a_late_start_leaves_the_free_space_whole(board, boots, name):
     boots["fresh"] = True
 
 
+@needs("console", "caches", "lua", "ble")
+def test_bluetooth_started_beside_a_game_leaves_the_free_space_whole(board, boots):
+    """Bluetooth turned on for the first time while a game runs: its blocks lie
+    between the game's until the game ends, then it starts again by itself
+    (native/moy_input/moy_ble_task.c, THE MOVE) and stands where a start at
+    the desk puts it."""
+    from glass.test_sram import grown
+    if glass.has("esp32p4"):
+        pytest.skip("this board's radio takes none of its internal memory")
+    _fresh(board, boots)
+    ble, floor = STARTS["bluetooth"], None
+    was = ble.up(board)
+    if not was and not _ble("settings_status()[0]")(board):
+        pytest.skip("Bluetooth is turned off in this board's Settings")
+    on_glass.sram_grow_push(board, glass.BOARD_DIR)
+    try:
+        if not was:
+            ble.on(board)
+            assert ble.up(board), "Bluetooth did not start at the desk"
+        free, big = board.pyval(HEAP, strict=True)
+        ble.off(board)
+        line = board.pyval("__import__('moy_play').sram()", strict=True)
+        need = line[0] + line[1 + board.pyval("__import__('moy_play').SRAM_BLE", strict=True)]
+        floor = board.pyval("__import__('moycore').sram_report()[2]", strict=True) // 1024
+        board.pyval("__import__('moycore').set_sram_floor(%d)" % (need // 1024 + 6), strict=True)
+        with grown(board, "SRAM Grow"):
+            ble.on(board)
+            assert ble.up(board), "Bluetooth did not start beside the game"
+            beside = board.pyval(HEAP, strict=True)
+            made = board.pyval("__import__('time').ticks_ms()", strict=True)
+        board.drain(4.0)
+        assert ble.up(board), "Bluetooth is not back after the game"
+        end = board.pyval(HEAP, strict=True)
+        parted = splitters(board)
+        print("BLE BESIDE at the desk %d of %d, beside the game %d of %d (at %d ms), after it %d of %d"
+              % (big, free, beside[1], beside[0], made, end[1], end[0]))
+        assert not parted and big - end[1] <= CLASS, (big, end, parted)
+    finally:
+        if floor is not None:
+            board.pyval("__import__('moycore').set_sram_floor(%d)" % floor, timeout=20)
+        if ble.up(board) and not was:
+            ble.off(board)
+        elif was and not ble.up(board):
+            ble.on(board)
+    boots["fresh"] = True
+
+
 @needs("console", "caches", "speaker", "net", "ble")
 def test_radios_inside_a_stream_leave_the_free_space_whole(board, boots):
     """Both radios come up while a compiled cart's sound streams, and stay
