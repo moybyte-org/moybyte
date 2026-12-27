@@ -4,8 +4,7 @@
   "moybyte": {
     "type": "command",
     "permissions": [
-      "full_access",
-      "files"
+      "full_access"
     ]
   }
 }
