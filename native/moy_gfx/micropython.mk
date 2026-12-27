@@ -26,6 +26,7 @@ MOY_GFX_MOD_DIR := $(USERMOD_DIR)
 
 SRC_USERMOD += $(MOY_GFX_MOD_DIR)/modmoy_gfx.c
 SRC_USERMOD += $(MOY_GFX_MOD_DIR)/moy_gfx_kernels.c
+SRC_USERMOD += $(MOY_GFX_MOD_DIR)/moy_gfx_dma.c
 SRC_USERMOD += $(MOY_GFX_MOD_DIR)/moy_gfx_base.c
 SRC_USERMOD += $(MOY_GFX_MOD_DIR)/moy_text.c
 SRC_USERMOD += $(MOY_GFX_MOD_DIR)/moy_backdrop.c

@@ -532,8 +532,9 @@ it's painting **more pixels than the frame needs**. Five habits keep any cart sm
 
 1. **Better yet: declare the background, don't draw it.** `background(col("dark_blue"))`
    (or `background(image("bg"))` for a painted backdrop) once in `_init` and the
-   engine repaints it every frame for you — on the device the restore rides the
-   async copy engine, so the backdrop costs (almost) nothing. The habits below are
+   engine repaints it every frame for you, ahead of your `_update`: on an S3 a
+   picture is copied and a colour filled by the DMA engine while `_update` runs,
+   so the backdrop costs a fraction of a `cls()`. The habits below are
    for when you draw the backdrop yourself:
 2. **Your background IS the clear color.** `cls(col("dark_blue"))` already paints
    every pixel — don't follow it with a full-screen backdrop `rect()`. That paints

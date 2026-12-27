@@ -136,7 +136,7 @@ class P4SystemCanvas(SystemCanvas):
         self._paint_frame_fn = self._paint_frame
         _room(self)                       # device_canvas._MAP_SIZES says why
 
-    def cls(self, c=0):
+    def cls(self, c=0, ahead=False):
         # Counted, because a clear is the one whole-surface write the native
         # gates cannot see: on the PPA it is moy_ppa.fill, on the CPU a direct
         # moy_gfx.fill -- neither is a gated verb. The PLAY world's letterbox
@@ -146,7 +146,7 @@ class P4SystemCanvas(SystemCanvas):
         # the bezel: the flicker behind a fullscreen game (owner, Guition P4,
         # 2026-09-09).
         self._clears += 1
-        SystemCanvas.cls(self, c)
+        return SystemCanvas.cls(self, c, ahead)
 
     def set_crisp_scale(self, on):
         """Settings -> CRISP PIXELS (probed by the console's crisp-pixels

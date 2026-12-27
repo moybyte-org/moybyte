@@ -244,6 +244,15 @@ def fill(buf, npix, color):
     _lib().mg_fill(ctypes.cast(arr, _P), cap, int(npix), int(color) & 0xFFFF)
 
 
+def fill_start(buf, npix, color):
+    fill(buf, npix, color)      # no engine here: done, never on its way
+    return False
+
+
+def fill_land():
+    pass
+
+
 def fill_rect(buf, stride, x, y, w, h, color):
     arr, cap = _buf(buf)
     _lib().mg_fill_rect(ctypes.cast(arr, _P), cap, int(stride), int(x), int(y),

@@ -208,6 +208,88 @@ for cv in (plain, dma):
 assert Dma.asked == [(0, 0, 200, 100), (0, 120, 300, 100)], Dma.asked
 assert bytes(plain._buf) == bytes(dma._buf)
 print("OK dma gate")
+
+# A clear begun `ahead` is waited for by every verb that draws or reads. This
+# build's stand-in engine (moy_gfx_dma.c) writes it only when it is landed, so
+# a verb that goes past the door is drawn over or reads what was there before.
+import moy_image
+from array import array
+
+
+class Sheet:
+    def __init__(self, n):
+        self.w = self.h = n
+        self.pix = bytearray((x ^ y) % 16 for y in range(n) for x in range(n))
+        self.gen = 0
+
+    def tile_image(self, n, colorkey=-1):
+        return img
+
+class Map:
+    w = h = 8
+    cells = bytearray(i % 9 for i in range(64))
+    gen = 0
+
+img = moy_image.Image(8, 8, bytearray(i % 16 for i in range(64)), 0)
+sheet, tiles = Sheet(128), Map()
+pix = bytes(range(256)) * 2
+quads = array("h", [4, 4, 30, 9, 3, 60, 20, 9, 40, 12])
+
+
+def layer(cv):
+    lay = cv.new_layer(320, 240)
+    lay.cls(4)
+    lay.rect(5, 5, 60, 40, 9)
+    return lay
+
+
+OPS = {
+    "rect": lambda cv: cv.rect(10, 10, 50, 40, 3),
+    "rect at the gate": lambda cv: cv.rect(-4, -4, 9, 9, 3),
+    "rectb": lambda cv: cv.rectb(10, 10, 50, 40, 3),
+    "line": lambda cv: cv.line(0, 0, 200, 150, 3),
+    "circ": lambda cv: cv.circ(50, 50, 20, 3),
+    "circb": lambda cv: cv.circb(50, 50, 20, 3),
+    "tri": lambda cv: cv.tri(5, 5, 90, 30, 40, 80, 3),
+    "trib": lambda cv: cv.trib(5, 5, 90, 30, 40, 80, 3),
+    "oval": lambda cv: cv.oval(5, 5, 90, 30, 3),
+    "ovalb": lambda cv: cv.ovalb(5, 5, 90, 30, 3),
+    "pix": lambda cv: cv.pix(3, 3, 5),
+    "pix read": lambda cv: cv.pix(9, 9, 5 if cv.pix(3, 3) == 1 else 9),
+    "spr": lambda cv: cv.spr(img, 20, 20, 3),
+    "sspr": lambda cv: cv.sspr(sheet, 0, 0, 16, 16, 30, 30, 40, 40),
+    "map": lambda cv: cv.map(tiles, sheet, 0, 0, 8, 8, 10, 10),
+    "tline": lambda cv: cv.tline(tiles, sheet, 0, 9, 90, 40, 0, 0, 1000, 700),
+    "batch": lambda cv: (cv.spr_tile(sheet, 3, 40, 40), cv.flush_batch()),
+    "print": lambda cv: cv.print("door", 10, 10, 7),
+    "blit565": lambda cv: cv.blit565(pix, 16, 16, 9, 9, 2),
+    "fill_rects": lambda cv: cv.fill_rects(quads, 2),
+    "patterned": lambda cv: (cv.fillp(0x5A5A, 2), cv.rect(9, 9, 60, 60, 3), cv.fillp()),
+    "fill565": lambda cv: cv.fill565(4, 4, 50, 50, 0x1234),
+    "layer": lambda cv: cv.blit_window_from(cv._lay, 0, 0),
+    "strip": lambda cv: cv.blit_strip(cv._lay, 0, 100),
+    "scroll": lambda cv: cv.scroll_rect(20, 20, 100, 90, 3, -4),
+    "copy": lambda cv: moy_gfx.copy(cv._buf, 64, bytes(range(64)), 0, 64),
+    "clear": lambda cv: cv.cls(6),
+    "clear ahead": lambda cv: cv.cls(6, True),
+}
+late, now = device_canvas.DeviceCanvas(FakeComp(320, 240)), device_canvas.DeviceCanvas(FakeComp(320, 240))
+for name in sorted(OPS):
+    moy_gfx.fill_defer(False)
+    for cv in (late, now):
+        cv.reset_state()
+        cv.cls(8)
+        cv._lay = layer(cv)
+    moy_gfx.fill_defer(True)
+    before = bytes(late._buf[:4])
+    assert late.cls(1, True) and bytes(late._buf[:4]) == before, "the stand-in wrote at once"
+    OPS[name](late)
+    late.cls_land()
+    moy_gfx.fill_defer(False)
+    assert not now.cls(1, True)
+    OPS[name](now)
+    assert bytes(late._buf) == bytes(now._buf), name
+print("OK door")
 '''
 
 
@@ -229,6 +311,7 @@ def test_the_native_rect_gate_hands_a_big_block_to_the_canvas(tmp_path):
     script.write_text(src)
     out = subprocess.run([exe, str(script)], capture_output=True, text=True, timeout=120)
     assert "OK dma gate" in out.stdout, out.stdout + out.stderr
+    assert "OK door" in out.stdout, out.stdout + out.stderr
 
 
 def test_a_p4_layer_retains_one_frame(p4):

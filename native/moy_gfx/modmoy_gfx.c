@@ -58,6 +58,8 @@
 // and GCC refuses to inline across a mismatch in optimization attributes, so a
 // header pulled in at -O2 would turn the per-row fill into a per-row call.
 #include "moy_gfx_kernels.h"
+#include "moy_gfx_dma.h"
+#include "moy_canvas.h"
 #include "moy_text.h"
 #include "moy_backdrop.h"
 #include "moy_shape.h"
@@ -68,8 +70,9 @@
 // per-frame draw_layer background restore (~7ms CPU for a full screen) can run
 // WHILE the cart's _update executes. Guarded so this file stays VM-neutral: the
 // unix-port build has no esp_async_memcpy.h, and its
-// layer restore refuses the engine and copies synchronously.
-#if defined(__has_include)
+// layer restore refuses the engine and copies synchronously. An S3's copies are
+// moy_gfx_dma.h's, on the one pair its fills share.
+#if defined(__has_include) && !CONFIG_IDF_TARGET_ESP32S3
 #if __has_include("esp_async_memcpy.h")
 #include "esp_async_memcpy.h"
 #define MOY_GFX_HAS_ASYNC_COPY 1
@@ -78,6 +81,7 @@
 
 static inline uint16_t *moy_gfx_buf_w(mp_obj_t obj, size_t *npix) {
     mp_buffer_info_t bi;
+    moy_fill_door();
     mp_get_buffer_raise(obj, &bi, MP_BUFFER_WRITE);
     *npix = bi.len / 2u;
     return (uint16_t *)bi.buf;
@@ -85,6 +89,7 @@ static inline uint16_t *moy_gfx_buf_w(mp_obj_t obj, size_t *npix) {
 
 static inline const uint16_t *moy_gfx_buf_r(mp_obj_t obj, size_t *npix) {
     mp_buffer_info_t bi;
+    moy_fill_door();
     mp_get_buffer_raise(obj, &bi, MP_BUFFER_READ);
     *npix = bi.len / 2u;
     return (const uint16_t *)bi.buf;
@@ -98,6 +103,37 @@ static mp_obj_t moy_gfx_fill(mp_obj_t buf_obj, mp_obj_t npix_obj, mp_obj_t color
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_3(moy_gfx_fill_obj, moy_gfx_fill);
+
+// fill_start(buf, npix, color) -> True when the fill is on its way by DMA
+// (moy_gfx_dma.h), False when it is done; fill_land() waits for it. Every verb
+// here waits for it itself.
+static mp_obj_t moy_gfx_fill_start(mp_obj_t buf_obj, mp_obj_t npix_obj, mp_obj_t color_obj) {
+    size_t cap;
+    uint16_t *px = moy_gfx_buf_w(buf_obj, &cap);
+    int n = mp_obj_get_int(npix_obj);
+    int c = mp_obj_get_int(color_obj);
+    if (n > 0 && moy_gfx_dma_fill(px, (size_t)n < cap ? (size_t)n : cap, (uint16_t)c)) {
+        return mp_const_true;
+    }
+    mg_fill(px, cap, n, c);
+    return mp_const_false;
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(moy_gfx_fill_start_obj, moy_gfx_fill_start);
+
+static mp_obj_t moy_gfx_fill_land(void) {
+    moy_fill_door();
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(moy_gfx_fill_land_obj, moy_gfx_fill_land);
+
+#ifndef MOY_ON_BOARD
+void moy_gfx_dma_defer(bool on);
+static mp_obj_t moy_gfx_fill_defer(mp_obj_t on) {       // for the tests (moy_gfx_dma.c)
+    moy_gfx_dma_defer(mp_obj_is_true(on));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(moy_gfx_fill_defer_obj, moy_gfx_fill_defer);
+#endif
 
 // fill_rect(buf, stride_px, x, y, w, h, color) in an RGB565 buffer.
 static mp_obj_t moy_gfx_fill_rect(size_t n_args, const mp_obj_t *a) {
@@ -554,8 +590,7 @@ static bool lr_start(uint16_t *dst, const uint16_t *src, size_t npix) {
     }
     return true;
     #else
-    (void)dst; (void)src; (void)npix;
-    return false;
+    return moy_gfx_dma_copy(dst, src, npix);
     #endif
 }
 
@@ -563,7 +598,7 @@ static bool lr_wait(void) {
     #ifdef MOY_GFX_HAS_ASYNC_COPY
     return moy_gfx_copy_wait() == mp_const_true;
     #else
-    return true;
+    return moy_gfx_dma_land();
     #endif
 }
 
@@ -662,11 +697,7 @@ bool moy_gfx_k_copy(uint16_t *dst, const uint16_t *src, size_t npix) {
 // The kernel's teardown (native/moy_glass): no async copy still writes a
 // buffer the VM is about to free. True when none is in flight.
 bool moy_gfx_k_copy_wait(void) {
-    #ifdef MOY_GFX_HAS_ASYNC_COPY
-    return moy_gfx_copy_wait() == mp_const_true;
-    #else
-    return true;
-    #endif
+    return lr_wait();
 }
 
 // Moybyte #66: synchronous byte copy between buffer-protocol objects at byte
@@ -676,6 +707,7 @@ bool moy_gfx_k_copy_wait(void) {
 // bands), a plain memcpy ~0.15ms. VM-neutral, no esp-idf dependency.
 static mp_obj_t moy_gfx_copy(size_t n_args, const mp_obj_t *args) {
     mp_buffer_info_t dst, src;
+    moy_fill_door();
     mp_get_buffer_raise(args[0], &dst, MP_BUFFER_WRITE);
     mp_int_t dst_off = mp_obj_get_int(args[1]);
     mp_get_buffer_raise(args[2], &src, MP_BUFFER_READ);
@@ -2540,6 +2572,11 @@ static const mp_rom_map_elem_t moy_gfx_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__),   MP_OBJ_NEW_QSTR(MP_QSTR_moy_gfx) },
     { MP_ROM_QSTR(MP_QSTR_native_code_free_all), MP_ROM_PTR(&moy_gfx_native_code_free_all_obj) },
     { MP_ROM_QSTR(MP_QSTR_fill),       MP_ROM_PTR(&moy_gfx_fill_obj) },
+    { MP_ROM_QSTR(MP_QSTR_fill_start), MP_ROM_PTR(&moy_gfx_fill_start_obj) },
+    { MP_ROM_QSTR(MP_QSTR_fill_land), MP_ROM_PTR(&moy_gfx_fill_land_obj) },
+    #ifndef MOY_ON_BOARD
+    { MP_ROM_QSTR(MP_QSTR_fill_defer), MP_ROM_PTR(&moy_gfx_fill_defer_obj) },
+    #endif
     { MP_ROM_QSTR(MP_QSTR_fill_rect),  MP_ROM_PTR(&moy_gfx_fill_rect_obj) },
     { MP_ROM_QSTR(MP_QSTR_backdrop),  MP_ROM_PTR(&moy_gfx_backdrop_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit565),    MP_ROM_PTR(&moy_gfx_blit565_obj) },

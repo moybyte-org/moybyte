@@ -472,6 +472,41 @@ def test_the_saver_comes_and_its_wake_repaints(board):
     idle_saver_and_wake(board)
 
 
+# Each colour's clear of a layer begun and landed, then every row read, the
+# last one first: [taken by the engine, rows with another colour in them].
+CLEARS = """def _f():
+    import moy_gfx
+    lay = ws.sys_canvas.new_layer(320, 240)
+    out = []
+    try:
+        lay.cls(7)
+        for c in (0, 5, 5, 12, 0, 9):
+            went = moy_gfx.fill_start(lay._buf, 320 * 240, 0x1234 + c)
+            moy_gfx.fill_land()
+            px = memoryview(lay._buf)
+            row = bytes((0x34 + c, 0x12)) * 320
+            bad = sum(1 for y in range(239, -1, -1) if bytes(px[y * 640:y * 640 + 640]) != row)
+            out.append((went, bad))
+    finally:
+        lay.release()
+    ws._g['_clears'] = out
+_f()"""
+
+
+@needs("console")
+def test_a_clear_begun_ahead_is_whole_when_it_lands(board):
+    """The S3's DMA fill (native/moy_gfx/moy_gfx_dma.h) is taken and has
+    written every pixel when it is landed; elsewhere the CPU did."""
+    from on_glass import _wasm_chip
+    try:
+        board.pyexec(CLEARS, strict=True)
+        got = board.pyval("ws._g['_clears']", strict=True)
+    finally:
+        board.pyexec("ws._g.pop('_clears', None)")
+    s3 = _wasm_chip(glass.BOARD_DIR) == "esp32s3"
+    assert got == [(s3, 0)] * 6, got
+
+
 @needs("console", "dsi")
 def test_no_display_underruns(board):
     display_underruns_are_zero(board)

@@ -433,6 +433,7 @@ class Player(PlayerDiag):
         self._files = None            # a Python run's files (_open_files)
                                       # when the run is not guarded
         self._restore_bg = None       # #63: the api's declared-background restore hook
+        self._filling = False         # its clear begun and not landed (_land)
         self._flag_put = None         # flag_edits' applier for the running cart
         self._wasm = False            # the run is a compiled cart's
         self.lua = None              # #67: the running runtime cart's state -- the
@@ -2457,11 +2458,18 @@ class Player(PlayerDiag):
                     render = self._tick_cart(ws, dt, render, _perf, _was)
             except BaseException as exc:  # noqa: BLE001 -- as the start's
                 _cart_text(_was)
+                if self._filling:
+                    self._land()
                 if isinstance(exc, KeyboardInterrupt):
                     raise
                 if not self.left(exc):
                     self.capture_frame_error(ws, exc)
         self._tick_tail(ws, render)
+
+    def _land(self):
+        """The backdrop's clear, begun ahead of the update, is done."""
+        self._filling = False
+        self.run.canvas.cls_land()
 
     def _rate(self):
         """The runaway watch's rate for a tick of this run: 0 unpaced."""
@@ -2524,8 +2532,7 @@ class Player(PlayerDiag):
         # a page pauses the game: its frame is held (a match's page steps in its tick)
         held = gt is not None and gt.holds()
         rb = self._restore_bg
-        if render and rb is not None and not held:
-            rb()
+        fly = self._filling = render and rb is not None and not held and rb(True)
         bg = _ticks_diff(_ticks_us(), _tb) if _perf else 0
         # The Editor's flag edits since the last frame, into the run's
         # own table (E-02: the cart's fset stays the run's).
@@ -2552,6 +2559,8 @@ class Player(PlayerDiag):
         else:
             self._run_ticks(1, self._loop_dt(dt), render)
         _tm = _ticks_us()
+        if fly:                         # the backdrop, begun above
+            self._land()
         if gt is not None and np is not None and not stalled:
             gt.told(np)
         if held:

@@ -21,6 +21,7 @@
 #ifndef MOY_CANVAS_H
 #define MOY_CANVAS_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -79,11 +80,26 @@ int moy_canvas_release(uint32_t h);
 const moy_htab_t *moy_canvas_table(void);
 uint32_t moy_canvas_word(uint32_t h);
 
+// THE FILL'S DOOR. A canvas may have a fill in flight on a DMA engine
+// (native/moy_gfx/moy_gfx_dma.h, which sets both words): whatever draws into it
+// or reads it waits here first, through moy_canvas_check or moy_canvas_get; a
+// holder of the bare pixels (a Lua or compiled run, a flush) is handed them
+// only after the fill is landed. An image with no such engine never closes it.
+extern volatile bool moy_fill_flying;
+extern void (*moy_fill_land)(void);
+
+static inline void moy_fill_door(void) {
+    if (__builtin_expect(moy_fill_flying, 0)) {
+        moy_fill_land();
+    }
+}
+
 static inline moy_canvas_row_t *moy_canvas_check(const moy_htab_t *t,
                                                  uint32_t slot, uint32_t word) {
     if (t == NULL || slot >= t->used || t->meta[slot] != word) {
         return (moy_canvas_row_t *)0;
     }
+    moy_fill_door();
     return (moy_canvas_row_t *)moy_htab_row(t, slot);
 }
 

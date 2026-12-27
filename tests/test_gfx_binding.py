@@ -174,6 +174,9 @@ fill(buf, 999, 0x0777)
 fill(buf, -5, 0x1111)
 fill(buf, 0, 0x2222)
 fill(buf, 128, 0x3333)
+fill_start(buf, 100, 0x5678)      # the same bytes, by a DMA engine where there is one
+fill_land()
+fill_start(buf, -5, 0x1111)
 # -- fill_rect: each clamp branch, plus the two early refusals ---------------
 fill_rect(buf, 16, 20, 1, 4, 2, 0x2345)
 fill_rect(buf, 16, 1, 40, 4, 2, 0x3456)
@@ -948,6 +951,8 @@ def _shot():
           for v in struct.unpack("<%dH" % (W * (H + ARENA_ROWS)), bytes(arena))))
 
 def fill(*a): moy_gfx.fill(*a); _shot()
+def fill_start(*a): moy_gfx.fill_start(*a); _shot()
+def fill_land(): moy_gfx.fill_land(); _shot()
 def fill_rect(*a): moy_gfx.fill_rect(*a); _shot()
 def backdrop(*a): moy_gfx.backdrop(*a); _shot()
 def fill_spans(*a): moy_gfx.fill_spans(*a); _shot()

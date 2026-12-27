@@ -1402,8 +1402,12 @@ class DeviceCanvas:
         else:
             self._gfx.fill_rect(self._buf, self._stride, x0, y0, x1 - x0, y1 - y0, col)
 
-    def cls(self, c=0):
-        # Full-surface reset: ignores camera/clip (like TIC-80) but honours pal.
+    def cls(self, c=0, ahead=False):
+        """The whole surface, camera and clip aside (as TIC-80's), in `c`
+        through the palette. `ahead`: it may be on its way when this returns
+        (native/moy_gfx/moy_gfx_dma.h), which True says; every draw verb waits
+        for it, and the caller lands it (`cls_land`) before the bare pixels
+        are read or drawn into."""
         self.clears += 1
         if self._bare:
             self.run_cover()               # sprites still queued draw where it covers
@@ -1417,16 +1421,25 @@ class DeviceCanvas:
         # it is the first thing to hand to the DMA engine (#155).
         pf = self._ppa_fill
         if pf is not None and pf(self._ox, self._oy, self.w, self.h, col):
-            return
+            return False
+        fly = False
         _t0 = _ticks_us()              # #66 DRAW2: fill bucket (cls is its big half)
         if self._ox == 0 and self._oy == 0 and self.w == self._stride:
-            self._gfx.fill(self._buf, self.w * self.h, col)
+            if ahead:
+                fly = self._gfx.fill_start(self._buf, self.w * self.h, col)
+            else:
+                self._gfx.fill(self._buf, self.w * self.h, col)
         else:
             # #155: "full-surface" means the VIEWPORT -- a windowed layer
             # clearing itself must not wipe the desktop it draws on.
             self._gfx.fill_rect(self._buf, self._stride,
                                 self._ox, self._oy, self.w, self.h, col)
         self._t_fill_us += _ticks_diff(_ticks_us(), _t0)
+        return fly
+
+    def cls_land(self):
+        """A clear begun `ahead` is done when this returns."""
+        self._gfx.fill_land()
 
     def pix(self, x, y, c=None):
         # TIC-80 pix: read the index with two args, set it with three. Reads are

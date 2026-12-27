@@ -570,7 +570,8 @@ def _verbs():
     # ns["_moy_restore_bg"] hook. An Image bakes into one hidden full-screen layer,
     # the run's own; the per-frame restore is one draw_layer window copy -- the
     # full-screen shape the async GDMA restore predicts, so on-device the
-    # backdrop costs ~0 visible ms.
+    # backdrop costs ~0 visible ms. A color is a clear the Player begins before
+    # the update and lands before _draw, by DMA on an S3 (moy_gfx_dma.h).
     _bg = [None, None]      # what the frame starts from; the layer an Image bakes into
 
     def background(x=None):
@@ -585,13 +586,18 @@ def _verbs():
         else:
             _bg[0] = ("c", color(x))
 
-    def _restore_bg():
+    def _restore_bg(ahead=False):
+        # `ahead`: a colour may still be on its way, which True says
+        # (DeviceCanvas.cls); the caller lands it.
         b = _bg[0]
         if b is not None:
-            if b[0] == "c":
-                canvas.cls(b[1])
-            else:
+            if b[0] != "c":
                 draw_layer(b[1], 0, 0)
+            elif ahead:
+                return canvas.cls(b[1], True)
+            else:
+                canvas.cls(b[1])
+        return False
 
     # Multiplayer input (#65): btn/btnp take an optional player slot. Player 0 is
     # the local console -- it calls input.held/pressed DIRECTLY, byte-for-byte as

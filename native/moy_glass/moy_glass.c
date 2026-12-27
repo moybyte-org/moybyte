@@ -28,6 +28,9 @@ static glass_t G;
 static uint16_t s_block[MOY_CANVAS_BLOCK];   // the theme's block, wire order
 static uint16_t s_nowhere[1];                // where a canvas whose row went draws
 
+volatile bool moy_fill_flying;               // the fill's door (moy_canvas.h)
+void (*moy_fill_land)(void);
+
 int moy_glass_ready(void) {
     return G.bufs != NULL;
 }
@@ -62,6 +65,7 @@ int moy_glass_init(const moy_htab_mem_t *mem, const moy_glass_px_t *px,
 static void unpoint(uint32_t h);
 
 static void free_px(moy_buf_row_t *r) {
+    moy_fill_door();                    // it may be what the fill writes
     if (r->px != NULL) {
         G.px->release(r->px, r->nbytes);
         r->px = NULL;
@@ -537,6 +541,7 @@ void moy_canvas_block(const uint16_t block[MOY_CANVAS_BLOCK]) {
 }
 
 int moy_canvas_get(uint32_t h, moy_canvas_row_t **row) {
+    moy_fill_door();
     if (G.canvases == NULL) {
         return MOY_GLASS_STALE;
     }
