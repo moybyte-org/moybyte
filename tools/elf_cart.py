@@ -395,29 +395,30 @@ def pure_libc(chip):
                   lambda tmp: _make_pure_libc(chip, libc, libgcc, tmp))
 
 
+def _symbols(chip, archive):
+    """({member: the symbols it defines}, {member: those it needs}) of `archive`."""
+    nm = _tool(chip, "nm")
+    defined, undefined = {}, {}
+    member = None
+    for line in _run([nm, "-A", archive]).splitlines():
+        parts = line.rsplit(" ", 2)
+        where = parts[0].split(":")
+        if len(where) < 2:
+            continue
+        member = where[-2]
+        kind, sym = parts[-2], parts[-1]
+        if kind == "U":
+            undefined.setdefault(member, set()).add(sym)
+        elif kind.upper() in "TDRBWVC" and kind != "w":
+            defined.setdefault(member, set()).add(sym)
+    return defined, undefined
+
+
 def _make_pure_libc(chip, libc, libgcc, tmp):
     ar = toolchain(chip)[1]
-    nm = _tool(chip, "nm")
-
-    def table(archive):
-        defined, undefined = {}, {}
-        member = None
-        for line in _run([nm, "-A", archive]).splitlines():
-            parts = line.rsplit(" ", 2)
-            where = parts[0].split(":")
-            if len(where) < 2:
-                continue
-            member = where[-2]
-            kind, sym = parts[-2], parts[-1]
-            if kind == "U":
-                undefined.setdefault(member, set()).add(sym)
-            elif kind.upper() in "TDRBWVC" and kind != "w":
-                defined.setdefault(member, set()).add(sym)
-        return defined, undefined
-
-    defined, undefined = table(libc)
+    defined, undefined = _symbols(chip, libc)
     take = sorted(m for m, syms in defined.items() if syms & set(PURE))
-    gcc_defined = set().union(*table(libgcc)[0].values())
+    gcc_defined = set().union(*_symbols(chip, libgcc)[0].values())
     have = set().union(*(defined[m] for m in take))
     for m in take:
         stray = undefined.get(m, set()) - have - gcc_defined
@@ -429,18 +430,32 @@ def _make_pure_libc(chip, libc, libgcc, tmp):
 
 
 def libgcc(chip):
-    """libgcc as a module for board `chip` links it: the toolchain's, or
-    where the chip is "bare_libgcc", a copy without `.eh_frame` (built once
-    per toolchain into .build/sdk/)."""
-    if not CHIPS[chip]["bare_libgcc"]:
+    """libgcc as a module for board `chip` links it, a copy built once per
+    toolchain into .build/sdk/: where the chip is "bare_libgcc", without
+    `.eh_frame`; on RISC-V, without the members sdk/libc/lc_rv32.c stands
+    for, whose callers in libgcc itself would take them from it first."""
+    spec = CHIPS[chip]
+    riscv = spec["prefix"].startswith("riscv32")
+    if not spec["bare_libgcc"] and not riscv:
         return "-lgcc"
-    cc = toolchain(chip)[0]
-    src = _run([cc] + CHIPS[chip]["flags"] + ["-print-libgcc-file-name"]).strip()
-    h = hashlib.sha256(repr((src, os.path.getsize(src))).encode()).hexdigest()[:16]
-    return cached(os.path.join(CACHE, chip, "libgcc-" + h), "libgcc.a",
-                  lambda tmp: _run([_tool(chip, "objcopy"), "--remove-section=.eh_frame",
-                                    "--remove-section=.rela.eh_frame",
-                                    src, os.path.join(tmp, "libgcc.a")]))
+    cc, ar, _strip = toolchain(chip)
+    src = _run([cc] + spec["flags"] + ["-print-libgcc-file-name"]).strip()
+    own = []
+    if riscv:
+        with open(os.path.join(SDK, "libc", "lc_rv32.c"), encoding="utf-8") as f:
+            own = sorted(set(re.findall(r"^LC_API \w+ H\((\w+)\)", f.read(), re.M)))
+    h = hashlib.sha256(repr((src, os.path.getsize(src), own)).encode()).hexdigest()[:16]
+
+    def make(tmp):
+        out = os.path.join(tmp, "libgcc.a")
+        if riscv:
+            defined = _symbols(chip, src)[0]
+            shutil.copy(src, out)
+            _run([ar, "d", out] + sorted(m for m, syms in defined.items() if syms & set(own)))
+        else:
+            _run([_tool(chip, "objcopy"), "--remove-section=.eh_frame",
+                  "--remove-section=.rela.eh_frame", src, out])
+    return cached(os.path.join(CACHE, chip, "libgcc-" + h), "libgcc.a", make)
 
 
 def sig_scheme():

@@ -209,8 +209,18 @@ def test_the_programs_link_for_each_board(chip, tmp_path):
 
 
 # Each links libgcc's 64-bit division and removes its only caller: the heap's
-# through lc_stdlib's assert and the printf family, the other its own.
+# through lc_stdlib's assert and the printf family, the other its own. The
+# third's double takes libgcc members that count zeros, and its heap the
+# SDK's count (lc_rv32.c), so a RISC-V link has both to choose from.
 LEAN = {
+    "heap_and_double": "#include <stdlib.h>\n"
+                       "int main(int n, char **v) {\n"
+                       "    double *p = malloc(16);\n"
+                       "    (void)v;\n"
+                       "    p[0] = n * 1.5;\n"
+                       "    p[1] = p[0] * p[0];\n"
+                       "    return (int)p[1] == 2 ? 0 : 1;\n"
+                       "}\n",
     "heap": "#include <stdlib.h>\n"
             "int main(void) {\n"
             "    char *p = malloc(32), *q = calloc(4, 8);\n"
@@ -228,7 +238,7 @@ LEAN = {
 
 @pytest.mark.parametrize("name", sorted(LEAN))
 @pytest.mark.parametrize("chip", ["esp32s3", "esp32p4"])
-def test_a_module_that_removes_a_libgcc_caller_links_and_loads(chip, name, check, tmp_path):
+def test_a_module_that_leans_on_libgcc_links_and_loads(chip, name, check, tmp_path):
     from tools import elf_cart
     if not elf_cart.available(chip):
         pytest.skip("no %s toolchain" % chip)
