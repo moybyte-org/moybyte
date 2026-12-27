@@ -435,6 +435,7 @@ int moy_ui_api_host_begin(moy_ui_ctx_t *c, int32_t *in, moy_ui_box_t surface, in
         host_stood(c);
     }
     h->stand = h->kept = 0;
+    h->spot[2] = 0;
     in[MOY_UI_IN_DT] = pf[MOY_UI_PF_DT];
     int settled = moy_ui_api_begin(c, in, surface, flags, fs);
     int tr = hp[MOY_UI_HP_TAP_ROW];
@@ -545,6 +546,12 @@ void moy_ui_api_host_kept(moy_ui_ctx_t *c) {
     c->host.kept = 1;
 }
 
+void moy_ui_api_host_spot(moy_ui_ctx_t *c, const int32_t r[4]) {
+    for (int i = 0; i < 4; i++) {
+        c->host.spot[i] = (int16_t)r[i];
+    }
+}
+
 int moy_ui_api_floor_box(const moy_ui_ctx_t *c, int32_t out[4]) {
     if (!c->fl.on || c->fl.stage == 0 || c->fl.n == 0) {
         return 0;
@@ -602,6 +609,12 @@ int moy_ui_api_change_box(const moy_ui_ctx_t *c, int32_t out[8]) {
     if (c->host.stand == 2) {
         memset(out, 0, 6 * sizeof *out);        // nothing, anywhere on its canvas
         out[6] = out[7] = INT16_MAX;
+        return 1;
+    }
+    if (c->host.spot[2] > 0) {
+        const int16_t *s = c->host.spot;
+        out[0] = s[0], out[1] = s[1], out[2] = s[0] + s[2], out[3] = s[1] + s[3];
+        out[4] = out[5] = 0, out[6] = out[7] = INT16_MAX;
         return 1;
     }
     if (!c->fl.on || c->fl.stage == 0 || c->sh.plan == MOY_UI_SHIFT_NONE) {

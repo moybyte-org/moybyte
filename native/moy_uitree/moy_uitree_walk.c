@@ -8559,12 +8559,12 @@ static int focus_owed(const uit_t *e)
     return e->fresh && e->nids;
 }
 
-// Whether the page shows what the frame drawn last did, whatever the input does with it.
-static int shows_same(uit_t *e, int x, int y, int w, int h, int flags, int fs, int input)
+// Whether the page shows what the frame drawn last did but for its pictures, whatever the input
+// does with it.
+static int shows_same_page(uit_t *e, int x, int y, int w, int h, int flags, int fs, int input)
 {
     uit_docs_sync(e);
-    if (!e->still_ok || !e->nnodes || focus_owed(e) || e->want || e->evat < e->nevs || e->trace_at < e->trace.n
-        || uit_pics_owed(e))
+    if (!e->still_ok || !e->nnodes || focus_owed(e) || e->want || e->evat < e->nevs)
         return 0;
     if ((flags & (UIT_F_UP | UIT_F_DOWN)) || flags != e->flags || fs != e->fs || input != e->input
         || x != e->cx || y != e->cy || w != e->cw || h != e->ch)
@@ -8576,6 +8576,12 @@ static int shows_same(uit_t *e, int x, int y, int w, int h, int flags, int fs, i
                                    && strcmp(e->focused.id, e->still_focus.id) == 0));
 }
 
+static int shows_same(uit_t *e, int x, int y, int w, int h, int flags, int fs, int input)
+{
+    return e->trace_at >= e->trace.n && !e->spotted && !uit_pics_owed(e)
+           && shows_same_page(e, x, y, w, h, flags, fs, input);
+}
+
 int uit_still(uit_t *e, const moy_ui_ctx_t *c, int x, int y, int w, int h, int flags, int fs, int input)
 {
     return shows_same(e, x, y, w, h, flags, fs, input) && moy_ui_api_calm(c);
@@ -8584,7 +8590,7 @@ int uit_still(uit_t *e, const moy_ui_ctx_t *c, int x, int y, int w, int h, int f
 int uit_due(uit_t *e)
 {
     return !e->still_ok || focus_owed(e) || e->want || e->evat < e->nevs || still_sum(e) != e->still_ver
-           || uit_pics_owed(e);
+           || e->spotted || uit_pics_owed(e);
 }
 
 // Whether node `k` is shown and a split or a grid, or a switch whose shown case holds one: the
@@ -8648,6 +8654,7 @@ static int frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y
         role_key(e, UIT_A_ROLE_MENU, "twin menu on");      // the menu button tapped: Select+A's
     e->sink = s;
     uit_pics_frame(e);
+    e->spotted = 0;
     e->cx = (int16_t)x, e->cy = (int16_t)y, e->cw = (int16_t)w, e->ch = (int16_t)h;
     e->scratch.n = 0;
     e->dmoved = 1;              // the size classes, @input and the focus a derive may read
@@ -8943,6 +8950,8 @@ ids:;
     }
     uit_buf_free(&hb);
     // (a page lays out by what its frame before measured: one that shows a change is drawn once more)
+    uit_pics_framed(e, !c->host.spot[2] && (!c->fl.on || !c->fl.stage || c->sh.plan == MOY_UI_SHIFT_NONE
+                                            || c->sh.dy || c->sh.in_dy));
     uint32_t sum = still_sum(e);
     e->still_ok = !owe && sum == e->still_ver && !c->owed;
     e->still_ver = sum;
@@ -8957,23 +8966,41 @@ ids:;
     return (e->nevs - e->evat) | (owe ? 1 << 16 : 0);
 }
 
+// The frame, its canvas's pixels round `r` (x, y, w, h) left as they are.
+static int clipped(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int32_t r[4], int x, int y,
+                   int w, int h, int flags, int fs, int input)
+{
+    int32_t *st = ((moy_canvas_row_t *)s->dst)->st, was[4];
+    memcpy(was, &st[MOY_ST_CX0], sizeof was);
+    int x0 = r[0] - (int)st[MOY_ST_CAM_X], y0 = r[1] - (int)st[MOY_ST_CAM_Y];
+    st[MOY_ST_CX0] = x0 > was[0] ? x0 : was[0];
+    st[MOY_ST_CY0] = y0 > was[1] ? y0 : was[1];
+    st[MOY_ST_CX1] = x0 + r[2] < was[2] ? x0 + r[2] : was[2];
+    st[MOY_ST_CY1] = y0 + r[3] < was[3] ? y0 + r[3] : was[3];
+    int got = frame(e, c, s, x, y, w, h, flags, fs, input);
+    memcpy(&st[MOY_ST_CX0], was, sizeof was);
+    return got;
+}
+
 int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
               int flags, int fs, int input)
 {
     moy_ui_box_t b;
+    if (e->spotted && c->host.kept && moy_ui_api_calm(c) && uit_dialog(e) < 0
+        && popover_of(e) < 0 && shows_same_page(e, x, y, w, h, flags, fs, input)) {
+        // its pictures alone moved: what lies round them stands
+        const int32_t r[4] = {e->spot[0], e->spot[1], e->spot[2] - e->spot[0], e->spot[3] - e->spot[1]};
+        moy_ui_api_host_spot(c, r);
+        moy_ui_api_shift_break(c);          // all that lies in it, not the rows its regions would
+        return clipped(e, c, s, r, x, y, w, h, flags, fs, input);
+    }
+    if (e->spotted)
+        moy_ui_api_shift_break(c);          // where they lie, its regions' rows would not reach
     if (!moy_ui_api_scrolled(c, &b) || !shows_same(e, x, y, w, h, flags, fs, input))
         return frame(e, c, s, x, y, w, h, flags, fs, input);
     // a scroll of a page that shows what it did: what lies round the region it moves stands
-    int32_t *st = ((moy_canvas_row_t *)s->dst)->st, was[4];
-    memcpy(was, &st[MOY_ST_CX0], sizeof was);
-    int x0 = b.x - (int)st[MOY_ST_CAM_X], y0 = b.y - (int)st[MOY_ST_CAM_Y];
-    st[MOY_ST_CX0] = x0 > was[0] ? x0 : was[0];
-    st[MOY_ST_CY0] = y0 > was[1] ? y0 : was[1];
-    st[MOY_ST_CX1] = x0 + b.w < was[2] ? x0 + b.w : was[2];
-    st[MOY_ST_CY1] = y0 + b.h < was[3] ? y0 + b.h : was[3];
-    int r = frame(e, c, s, x, y, w, h, flags, fs, input);
-    memcpy(&st[MOY_ST_CX0], was, sizeof was);
-    return r;
+    const int32_t r[4] = {b.x, b.y, b.w, b.h};
+    return clipped(e, c, s, r, x, y, w, h, flags, fs, input);
 }
 
 // -- a row lent to a site ---------------------------------------------------------

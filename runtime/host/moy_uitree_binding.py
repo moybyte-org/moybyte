@@ -102,7 +102,6 @@ _SIGS = (
     ("uit_node_action", [_P, _I, _I], _I),
     ("uit_on_draw", [_P, _P, _P], None),
     ("uit_on_pic", [_P, _P, _P], None),
-    ("uit_pics_moved", [_P], None),
     ("uit_pics_on", [_P, _P, _P, c.c_uint32], _I),
     ("uit_pics_card", [_P, _I, c.POINTER(c.c_char), _Z, _I32], _I),
     ("uit_pics_budget", [_P, c.c_uint32], None),
@@ -617,9 +616,6 @@ class Engine:
         except BaseException as e:      # noqa: B036 -- ctypes would print and drop it
             self._raised = e
             return 0
-
-    def pics_moved(self):
-        self._L.uit_pics_moved(self._e)
 
     def pics_on(self, fn, budget):
         """The picture body as the store's pictures (uit_pics_on), `budget` bytes: `fn(pic, w, h,

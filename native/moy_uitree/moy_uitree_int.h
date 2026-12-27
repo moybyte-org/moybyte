@@ -515,6 +515,8 @@ struct uit {
     // the frame drawn last, for uit_still: the versions it read and its focus
     uint32_t still_ver;
     uit_id_t still_focus;
+    int16_t spot[4];            // the pictures alone moved since (moy_uitree_pics.c): x0, y0, x1, y1
+    uint8_t spotted;
     uint8_t still_ok, still_had, still_marks;   // (still_marks: whether focus drew its mark, moy_ui_marks_shown)
 };
 
@@ -576,6 +578,9 @@ void uit_trace(uit_t *e, const char *kind, const char *name, const char *fmt, ..
 // The picture body's (moy_uitree_pics.c): its blocks let go; a frame begins (nothing seen or owed).
 void uit_pics_free(uit_t *e);
 void uit_pics_frame(uit_t *e);
+// The frame drew: a picture it drew no place of shows at none (`whole`: it drew the page whole, or
+// moved some of it), or where the frame before had it.
+void uit_pics_framed(uit_t *e, int whole);
 int uit_event(uit_t *e, int kind, int a, int b, int c, const char *text, size_t n);
 void uit_repr_of(uit_buf_t *b, const char *s, size_t n, int unseen);
 void uit_slot_repr(uit_t *e, uit_buf_t *b, int slot);

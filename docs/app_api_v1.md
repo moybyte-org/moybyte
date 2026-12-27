@@ -803,6 +803,8 @@ as `picture(image)`'s head does. Your own pictures are
 function of `(w, h)` answering a layer that size, `None` where it cannot);
 `ui.pictures.drop(KEY)` takes one back, and `ui.pictures.changed("KIND/NAME")`
 says a store file was written. A put or a drop runs in a handler (S06).
+A picture put over one the page shows stands until the new one is decoded, one a
+frame; a page on which nothing else moved then draws that picture's place alone.
 
 - **Python:** `ui.image.own("KEY")`, `pic=ui.IMAGE` in a model,
   `ui.pictures.put("KEY", render=draw)`, `render(w, h)` answering a canvas

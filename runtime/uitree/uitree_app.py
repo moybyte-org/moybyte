@@ -179,19 +179,10 @@ class Engine(S.Builder):
         shows every picture it holds."""
         return self.pics is not None and self.pics.idle_owed
 
-    def pics_let_go(self):
-        """A picture a card showed was let go: every gen moves (the card
-        draws its tile again)."""
-        x = getattr(self, "_x", None)
-        if x is not None:
-            x.pics_moved()
-
     def idle_step(self):
-        """A frame with nothing to paint: one owed picture decoded, the card
-        showing it from the next frame (every gen moves). Answers whether
-        one landed."""
+        """A frame with nothing to paint: one owed picture decoded, which the
+        next frame shows. Answers whether one landed."""
         if self.pics is not None and self.pics.idle_step():
-            self._x.pics_moved()
             self._damage.all()
             return True
         return False

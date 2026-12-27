@@ -2789,7 +2789,11 @@ int mua_clip_row(moy_ui_ctx_t *c, clip_t *k, const moy_ui_sink_t *s, moy_ui_box_
         over_band(c, s, b, stacked, in);
     }
     if (!mua_armed(c)) {
-        return stacked ? mua_clip_in(k, s, in) : 1;
+        if (!stacked || mua_clip_in(k, s, in)) {
+            return 1;
+        }
+        mua_clip_out(k);            // none of it shows in the clip the canvas holds
+        return 0;
     }
     if (c->fl.mute && c->fl.stage == 1) {
         return 0;                   // a dialog unlike the one planned draws nothing
@@ -3722,6 +3726,22 @@ void mua_table_floor(moy_ui_ctx_t *c, int base, int rh, int was, int was_mark, i
     c->fl.early = (uint8_t)floor_reach(c, 0, 0, base, rh, pic);
 }
 
+// Whether a stop this pass drew before R opened reaches into R with its marks where the floor then
+// held none of R for it to draw through.
+static int cut_reach(const moy_ui_ctx_t *c) {
+    int reach = mua_mark_room(c);
+    for (int i = 0; i < c->n_cur; i++) {
+        const moy_ui_stop_t *v = &c->cur[i];
+        moy_ui_box_t b = {(int16_t)(v->b.x - reach), (int16_t)(v->b.y - reach),
+                          (int16_t)(v->b.w + 2 * reach), (int16_t)(v->b.h + 2 * reach)};
+        if ((v->st & MARKS) && !(v->flags & STOP_PAGE) && mua_rc_meets(mua_rc_of(b), mua_rc_of(c->sh.r))
+            && !mua_floor_holds(c, b)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void floor_open(moy_ui_ctx_t *c, const moy_ui_keep_t *k, moy_ui_box_t ct, int scroll,
                        const moy_ui_over_t *o, moy_ui_box_t outer) {
     moy_ui_box_t r = c->sh.r;
@@ -3738,6 +3758,10 @@ static void floor_open(moy_ui_ctx_t *c, const moy_ui_keep_t *k, moy_ui_box_t ct,
         || ct.x != r.x || ct.y != r.y || ct.w != r.w || ct.h != r.h
         || scroll - k->drawn != -dy || c->fl.p0 + c->fl.pn > c->n_prev) {
         c->fl.unlike = 1;
+        if (cut_reach(c)) {
+            c->fl.dirty = 1;        // it is grounded over: the next frame draws whole
+            c->owe = 1;
+        }
         mua_floor_rows(c, top, foot, 1);
         return;
     }

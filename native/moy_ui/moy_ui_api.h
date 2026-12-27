@@ -105,6 +105,7 @@ typedef struct {
     int32_t over[MOY_UI_HOST_RING][4];
     uint8_t whole[MOY_UI_HOST_RING], over_on[MOY_UI_HOST_RING];
     uint8_t ri, rn, shifting, again, stand, kept;
+    int16_t spot[4];                    // all the frame begun last draws (moy_ui_api_host_spot), w 0 none
     int32_t hist[MOY_UI_HOST_HIST * MOY_UI_LAG_SLOT(MOY_UI_HOST_BANDS)];
     int32_t began1;
     int16_t dy, mv_dy;
@@ -2254,6 +2255,9 @@ void moy_ui_api_host_rest(moy_ui_ctx_t *c);
 // The canvas of the frame begun last is one buffer only its page draws, and holds that page as
 // the frame before drew it, with nothing over it: a frame draws there no more than what moved.
 void moy_ui_api_host_kept(moy_ui_ctx_t *c);
+// On such a canvas the frame begun last draws inside `r` (x, y, w, h) alone: what it changed
+// (moy_ui_api_change_box).
+void moy_ui_api_host_spot(moy_ui_ctx_t *c, const int32_t r[4]);
 // The frame draws whole from here: a host saw an op that ignores the floor
 // (a cart's cls) land on its page. The pass after it draws every stop.
 void moy_ui_api_shift_break(moy_ui_ctx_t *c);

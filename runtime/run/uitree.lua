@@ -2317,7 +2317,7 @@ function _update()
   if not opened then return end
   start()
   started = true
-  if GEN ~= shown or R.pending_focus or BACK.waits() then BACK.moved() end
+  if GEN ~= shown or R.pending_focus then BACK.moved() end
 end
 
 function _draw()
@@ -2329,7 +2329,7 @@ function _draw()
   shown = GEN
   BACK.frame(stack[#stack])
   run_queue()
-  if run_works() or GEN ~= shown or R.pending_focus or BACK.waits() then BACK.moved() end
+  if run_works() or GEN ~= shown or R.pending_focus then BACK.moved() end
   if pmem then pmem(60, T.stats.builds); pmem(61, T.stats.frames); pmem(62, T.stats.handlers) end
 end
 

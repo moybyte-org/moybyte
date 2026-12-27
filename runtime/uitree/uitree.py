@@ -2929,16 +2929,16 @@ class Pictures:
         puts[0] += 1
         gen[key] = puts[0]
         a = _NOW.app
-        if getattr(a, "pics", None) is not None and a.pics.forget_own(key):
-            a.pics_let_go()
+        if getattr(a, "pics", None) is not None:
+            a.pics.forget_own(key)
 
     def drop(self, key):
         src, gen, _puts = self._held("drop", key)
         src.pop(key, None)
         gen.pop(key, None)
         a = _NOW.app
-        if getattr(a, "pics", None) is not None and a.pics.forget_own(key):
-            a.pics_let_go()
+        if getattr(a, "pics", None) is not None:
+            a.pics.forget_own(key)
 
     def changed(self, path):
         """The store file `image.store(path)` names was written since the
@@ -2949,8 +2949,8 @@ class Pictures:
                           fix='pictures.changed("drawings/Cat")')
         self.store_gen[path] = self.store_gen.get(path, 0) + 1
         a = _NOW.app
-        if a is not None and getattr(a, "pics", None) is not None and a.pics.forget_store(path):
-            a.pics_let_go()
+        if a is not None and getattr(a, "pics", None) is not None:
+            a.pics.forget_store(path)
 
 
 pictures = Pictures()

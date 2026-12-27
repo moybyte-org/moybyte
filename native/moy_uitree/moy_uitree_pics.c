@@ -42,6 +42,10 @@ typedef struct {
     uint32_t owed;              // 0, else its place in the owed order
     int16_t pw, ph;             // the pixels' size
     uint16_t *px;
+    uint8_t moved;              // its source moved, its pixels shown until they follow
+    uint8_t nat;                // the places it shows at (255 at most, 0 none known), what they
+    uint8_t fresh;              // span (x0, y0, x1, y1), and whether this frame drew them
+    int16_t at[4];
     uint32_t bytes;
     uint32_t tick;              // the last draw (the least recent let go first)
 } ent_t;
@@ -170,8 +174,8 @@ static void pics_begin(pics_t *P)
     int k = 0;
     for (int i = 0; i < P->nents; i++) {
         ent_t *E = &P->ents[i];
-        E->seen = 0, E->owed = 0;
-        if (E->form != F_NONE || E->refused)
+        E->seen = 0, E->owed = 0, E->fresh = 0;
+        if (E->form != F_NONE || E->refused || E->nat)
             P->ents[k++] = *E;
     }
     P->nents = k;
@@ -301,6 +305,45 @@ static pics_t *made(uit_t *e)
     return e->pics;
 }
 
+// The frame drew (or owes) E at r, the part of it in r's clip.
+static void place(ent_t *E, const int32_t *r)
+{
+    if (!E)
+        return;
+    int32_t x0 = r[0] > r[4] ? r[0] : r[4], y0 = r[1] > r[5] ? r[1] : r[5];
+    int32_t x1 = r[0] + r[2] < r[4] + r[6] ? r[0] + r[2] : r[4] + r[6];
+    int32_t y1 = r[1] + r[3] < r[5] + r[7] ? r[1] + r[3] : r[5] + r[7];
+    if (x0 >= x1 || y0 >= y1)
+        return;
+    int16_t *at = E->at;
+    if (!E->fresh)
+        E->nat = 0, E->fresh = 1;
+    if (!E->nat)
+        at[0] = (int16_t)x0, at[1] = (int16_t)y0, at[2] = (int16_t)x1, at[3] = (int16_t)y1;
+    else
+        at[0] = (int16_t)(x0 < at[0] ? x0 : at[0]), at[1] = (int16_t)(y0 < at[1] ? y0 : at[1]),
+        at[2] = (int16_t)(x1 > at[2] ? x1 : at[2]), at[3] = (int16_t)(y1 > at[3] ? y1 : at[3]);
+    E->nat += E->nat < 255;
+}
+
+// E's pixels moved: the page's next frame draws where they lie, and the page whole where that
+// isn't known.
+static void moved_at(uit_t *e, const ent_t *E)
+{
+    if (!E->nat) {
+        uit_pics_moved(e);
+        return;
+    }
+    const int16_t *b = E->at;
+    int16_t *s = e->spot;
+    if (!e->spotted)
+        memcpy(s, b, sizeof e->spot);
+    else
+        s[0] = b[0] < s[0] ? b[0] : s[0], s[1] = b[1] < s[1] ? b[1] : s[1],
+        s[2] = b[2] > s[2] ? b[2] : s[2], s[3] = b[3] > s[3] ? b[3] : s[3];
+    e->spotted = 1;
+}
+
 static int pics_fn(void *ud, int node, const char *pic, size_t n, const int32_t *r)
 {
     uit_t *e = (uit_t *)ud;
@@ -324,6 +367,7 @@ static int pics_fn(void *ud, int node, const char *pic, size_t n, const int32_t 
     int qw = wh && wh[0] >= 0 ? wh[0] : r[2], qh = wh && wh[0] >= 0 ? wh[1] : r[3];
     const uint16_t *px = NULL;
     ent_t *E = peek(e, pi, qw, qh, &px);
+    place(ent_find(P, pi, qw, qh), r);
     if (!E)
         return 0;
     draw(e, E, px, r, r + 4);
@@ -614,10 +658,19 @@ int uit_pics_step(uit_t *e)
     }
     char why[96];
     why[0] = 0;
+    int was = E->moved;
     ent_t got;
     memset(&got, 0, sizeof got);
     got.w = (int16_t)w, got.h = (int16_t)h;
     int rc = decode(&got, &s, why, sizeof why);
+    if (was) {              // what it showed goes as the new one comes, or fails to
+        let_go(P, E);
+        if (rc == D_ROOM) {                 // without the old one there may be room
+            E->owed = ++P->seq;
+            uit_pics_moved(e);
+            return 1;
+        }
+    }
     if (rc == D_FAIL) {
         p->fail_gen = p->gen;
         P->stats[UIT_PICS_FAILED]++;
@@ -632,7 +685,9 @@ int uit_pics_step(uit_t *e)
     if (!room(e, got.bytes)) {
         UIT_FREE(got.px);
         refuse(e, E, "the pictures in view fill the budget");
-        return 0;
+        if (was)
+            uit_pics_moved(e);              // what it showed went
+        return was;
     }
     E = ent_find(P, pi, w, h);
     E->form = got.form, E->pw = got.pw, E->ph = got.ph, E->px = got.px, E->bytes = got.bytes;
@@ -641,7 +696,7 @@ int uit_pics_step(uit_t *e)
     P->stats[UIT_PICS_DECODED]++;
     uit_trace(e, "image", "", "%s %dx%d decoded, %u bytes (cache %d, %u of %u bytes)", p->s, w, h,
               (unsigned)got.bytes, held_count(P), (unsigned)P->used, (unsigned)e->pics_budget);
-    uit_pics_moved(e);
+    moved_at(e, E);
     return 1;
 }
 
@@ -692,6 +747,19 @@ void uit_pics_frame(uit_t *e)
         pics_begin(e->pics);
 }
 
+void uit_pics_framed(uit_t *e, int whole)
+{
+    pics_t *P = e->pic_fn == pics_fn ? e->pics : NULL;
+    for (int i = 0; P && whole && i < P->nents; i++) {
+        ent_t *E = &P->ents[i];
+        if (E->fresh)
+            continue;
+        E->nat = 0;
+        if (E->moved && !E->seen)
+            let_go(P, E);               // a picture of before, which nothing shows now
+    }
+}
+
 void uit_pics_budget(uit_t *e, uint32_t budget)
 {
     e->pics_budget = budget;
@@ -711,15 +779,24 @@ int uit_pics_changed(uit_t *e, const char *pic, size_t n)
     if (pi < 0)
         return 0;
     P->pics[pi].gen++;
-    int held = 0;
+    int held = 0, known = 0;
     for (int i = 0; i < P->nents; i++) {
         ent_t *E = &P->ents[i];
-        if (E->pic == pi && E->form != F_NONE && E->form != F_LENT) {
-            let_go(P, E);
-            held = 1;
+        if (E->pic != pi || E->form == F_LENT)
+            continue;
+        known |= E->nat != 0;
+        if (E->form == F_NONE) {
+            if (E->nat && !P->pics[pi].lent)
+                owe(P, E);              // a place that showed none, a picture for it now
+            continue;
         }
+        held = 1;
+        E->moved = 1;                   // shown as it was until the step has the new one
+        E->refused = 0;
+        if (E->nat)
+            owe(P, E);
     }
-    if (held)
+    if (!known)                         // where it shows, if it does, only a page drawn whole says
         uit_pics_moved(e);
     return held;
 }
