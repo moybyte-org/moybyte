@@ -10,6 +10,7 @@
 #include "moy_dev_kinds.h"
 #include "moy_fetch.h"
 #include "moy_lease.h"
+#include "moy_net.h"
 #include "moy_vault.h"
 
 #define TAG "http"
@@ -198,7 +199,8 @@ static int32_t http_get(uint32_t slot, uint32_t pid, const char *what, size_t n,
     uint32_t len = 0;
     int a = answer(r, &status, &len, &err);
     if (moy_dev_is(what, n, "status")) {
-        return a < 0 ? (err == MOY_FETCH_ENOSPC ? MOY_DEV_EFULL : MOY_DEV_EIO)
+        return a < 0 ? (err == MOY_FETCH_ENOSPC ? MOY_DEV_EFULL
+                        : err == MOY_NET_ENET ? MOY_DEV_EABSENT : MOY_DEV_EIO)
                      : moy_dev_value(v, a == 0 ? 0 : status);
     }
     if (moy_dev_is(what, n, "errno")) {

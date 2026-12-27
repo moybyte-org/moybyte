@@ -112,7 +112,8 @@
 //            set at=<n>: the
 //            byte of a kept body the next read starts at; read: the body's
 //            next bytes, 0 while it runs and at its end; get status (0 while it runs, the HTTP
-//            status, IO where it got no response, FULL where a request's
+//            status, IO where it got no response, ABSENT where the console
+//            has no network, FULL where a request's
 //            reply is past its cap), errno (why), length (a
 //            kept body's), available, ended (a window's); BAD for a URL that does not
 //            parse and for https where nothing verifies it, FULL with every
