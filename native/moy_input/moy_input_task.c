@@ -63,7 +63,6 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
-#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 #include "moy_board.h"
@@ -296,8 +295,7 @@ void moy_input_board_kick(void) {
 // waits for one under way, a millisecond at most. A kick notes its time and
 // wakes the task only from its rest, so a frame that keeps its pace costs the
 // kick no switch.
-static StaticSemaphore_t s_turn_mem;
-static SemaphoreHandle_t s_turn;
+static moy_mutex_t s_turn = MOY_MUTEX_INIT;
 static uint32_t s_kick_n;
 static uint32_t s_kick_us;
 static bool s_rest = true;
@@ -319,7 +317,7 @@ static void input_task(void *arg) {
             seen = n;
             own = OWN_PASSES;
             uint32_t age = ((uint32_t)moy_now_us() - __atomic_load_n(&s_kick_us, __ATOMIC_RELAXED)) / 1000u;
-            vTaskDelay(age < OWN_MS ? pdMS_TO_TICKS(OWN_MS - age) + 1 : 1);
+            vTaskDelay(age < OWN_MS ? moy_ticks(OWN_MS - age + 1) : 1);
             continue;
         }
         if (own == 0 || dark()) {
@@ -327,9 +325,9 @@ static void input_task(void *arg) {
             continue;
         }
         own--;
-        if (xSemaphoreTake(s_turn, 0) == pdTRUE) {
+        if (moy_mutex_trylock(&s_turn)) {
             one_pass();
-            xSemaphoreGive(s_turn);
+            moy_mutex_unlock(&s_turn);
         }
         vTaskDelay(pdMS_TO_TICKS(OWN_MS));
     }
@@ -340,9 +338,9 @@ void moy_input_board_kick(void) {
         one_pass();
         return;
     }
-    xSemaphoreTake(s_turn, portMAX_DELAY);
+    moy_mutex_lock(&s_turn);
     one_pass();
-    xSemaphoreGive(s_turn);
+    moy_mutex_unlock(&s_turn);
     __atomic_store_n(&s_kick_us, (uint32_t)moy_now_us(), __ATOMIC_RELAXED);
     __atomic_add_fetch(&s_kick_n, 1u, __ATOMIC_SEQ_CST);
     if (__atomic_load_n(&s_rest, __ATOMIC_SEQ_CST)) {
@@ -355,9 +353,6 @@ static void task_up(void) {
     if (s_task != NULL) {
         return;
     }
-    #ifndef MOY_INPUT_TASK
-    s_turn = xSemaphoreCreateMutexStatic(&s_turn_mem);
-    #endif
     moy_task_spawn(MOY_TASK_INPUT, input_task, NULL, &s_task);
 }
 
