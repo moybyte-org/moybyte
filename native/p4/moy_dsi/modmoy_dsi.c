@@ -30,6 +30,7 @@
 // The panel's facts (moy_dsi_panel.h, shared with the installer's screen);
 // the rest of this file is the silicon's.
 #include "moy_dsi_panel.h"
+#include "../moy_kernel/moy_l2.h"
 #if defined(MOY_DSI_PANEL_EK79007)
 #define MOY_DSI_PANEL_QSTR   MP_QSTR_ek79007
 #else
@@ -149,6 +150,9 @@ static esp_err_t moy_dsi_bringup(const char **what) {
 #ifdef MOY_DSI_VSYNC_PW
     dpi_cfg.video_timing.vsync_pulse_width = MOY_DSI_VSYNC_PW;
 #endif
+    if (moy_l2_is_game()) {
+        dpi_cfg.video_timing.hsync_front_porch += moy_dsi_line_more(&dpi_cfg.video_timing, MOY_DSI_DPI_MHZ * 1000000u);
+    }
     moy_dsi_vendor_config_t vendor_cfg = {
         .mipi_config = {
             .dsi_bus = s_bus,
@@ -183,6 +187,11 @@ static esp_err_t moy_dsi_bringup(const char **what) {
 int moy_dsi_kinit(void) {
     const char *what = "";
     return moy_dsi_bringup(&what);
+}
+
+// The panel's refreshes since it came up.
+uint32_t moy_dsi_krefreshes(void) {
+    return s_refreshes;
 }
 
 uint16_t *moy_dsi_kfb(void) {

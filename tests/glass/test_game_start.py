@@ -10,6 +10,7 @@ console runs meanwhile, so the launch file carries what the check asks of it
 
 import json
 import os
+import re
 import tempfile
 
 import pytest
@@ -106,9 +107,21 @@ def _put_away(board):
     on_glass._home_desk(board)
 
 
+def _refreshes(board):
+    """The panel's refreshes a second at the console."""
+    return board.pyval("(lambda d, t: (lambda a, b: (t.sleep_ms(1000), (d.refreshes() - a) * 1000 / "
+                       "t.ticks_diff(t.ticks_ms(), b))[1])(d.refreshes(), t.ticks_ms()))"
+                       "(__import__('moy_dsi'), __import__('time'))", timeout=20, strict=True)
+
+
 @needs("console", "elf", "esp32p4")
 def test_a_game_left_gives_the_console_back(board, shelf):
+    rate = _refreshes(board)
     got, said = started(board, "leave")
+    assert abs(_refreshes(board) - rate) < 1.5, "the console's panel has its own rate again"
+    for m in re.finditer(r"picture=(\d+) leave=(\d+) now=\d+ refreshes=(\d+)", "\n".join(said)):
+        up, left, n = (int(x) for x in m.groups())
+        assert n * 1000 / (left - up) < min(62, rate + 2), "a game's panel is no faster than 60"
     assert got[:4] == [3, 1, 0, ""], said
     assert board.pyval("ws.run.player.cart_error", strict=True) is None
     size = board.pyval("__import__('machine').mem32[0x3ff10278] & 0xffff", strict=True)

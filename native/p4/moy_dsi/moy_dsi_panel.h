@@ -65,6 +65,19 @@ typedef jd9365_vendor_config_t moy_dsi_vendor_config_t;
 #error "moy_dsi: the board must name its panel in mpconfigboard.cmake (MICROPY_DEF_BOARD MOY_DSI_PANEL_EK79007=1 or MOY_DSI_PANEL_JD9365=1)"
 #endif
 
+// The clocks a line takes more in a game's own start (native/moy_kernel, "A
+// game's start"), for 60 refreshes a second: a game makes 60 pictures at most,
+// and each refresh reads a whole frame of the PSRAM the game runs from. None
+// where the panel is no faster than that. The console keeps the panel's own
+// rate, which a window drag is as fast as; each start sets its own.
+#define MOY_DSI_GAME_HZ 60u
+static inline uint32_t moy_dsi_line_more(const esp_lcd_video_timing_t *t, uint32_t clock_hz) {
+    uint32_t line = t->h_size + t->hsync_pulse_width + t->hsync_back_porch + t->hsync_front_porch;
+    uint32_t lines = t->v_size + t->vsync_pulse_width + t->vsync_back_porch + t->vsync_front_porch;
+    uint32_t most = clock_hz / (MOY_DSI_GAME_HZ * lines);
+    return most > line ? most - line : 0u;
+}
+
 #define MOY_DSI_PHY_LDO_CHAN 3    // MIPI DSI PHY power rail (both boards)
 #define MOY_DSI_PHY_LDO_MV   2500
 
