@@ -84,6 +84,9 @@ moybyte_patch_p4_pie_state
 #     The low SRAM's heap priority on a rev < v3 P4 (the lib says why).
 moybyte_patch_p4_heap_low_sram
 
+#     The link's one SRAM region (the lib says why).
+moybyte_patch_p4_one_sram_region
+
 #     The PPA transactions' internal-RAM share (the lib says why).
 moybyte_patch_p4_ppa_trans_context
 

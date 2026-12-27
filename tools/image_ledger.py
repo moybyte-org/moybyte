@@ -211,6 +211,22 @@ def static_dram(elf_path):
     return sum(got) if got else None
 
 
+def sram_room(map_path):
+    """What an image's static code and data leave of the one SRAM region they
+    may lie in, in bytes: a P4's `sram_low`, which its link cannot pass
+    (native/moy_kernel/moy_l2.c). None for a chip whose linker script has no
+    such region."""
+    with open(map_path, errors="replace") as f:
+        text = f.read()
+    region = re.search(r"^sram_low\s+0x([0-9a-f]+)\s+0x([0-9a-f]+)", text, re.M)
+    if region is None:
+        return None
+    at, size = (int(g, 16) for g in region.groups())
+    ends = [int(a, 16) + int(n, 16) for a, n in re.findall(
+        r"^\.(?:iram|dram)0\.\w+\s+0x([0-9a-f]+)\s+0x([0-9a-f]+)", text, re.M)]
+    return at + size - max(e for e in ends if at <= e <= at + size)
+
+
 def dram_verdict(board, dram, pin):
     """(ok, message) for a build's static DRAM against its board's pin (THE
     STATIC DRAM); a board with no pin passes."""
@@ -240,6 +256,9 @@ def dram_main(argv):
                            board_config.static_dram_max(a.board_dir))
     if msg:
         print(msg, file=sys.stdout if ok else sys.stderr)
+    room = sram_room(os.path.join(a.build_dir, "micropython.map"))
+    if room is not None:
+        print("Static SRAM: %s bytes left of the one region a P4's image has" % _b(room))
     return 0 if ok else 1
 
 
@@ -469,6 +488,7 @@ def make_record(board_dir, build_dir, app_bin, date=None, commit=None):
         "partitions": [list(r) for r in rows],
         "addon": _addon(app_bin),
         "dram": static_dram(os.path.join(build_dir, "micropython.elf")),
+        "sram_room": sram_room(os.path.join(build_dir, "micropython.map")),
         **got,
     }
 
@@ -597,6 +617,9 @@ def board_section(b, r):
                           _pct(headroom(r), r["slot"]),
                           _kib(r["floor"]) if r["floor"] else "0"),
            ""]
+    if r.get("sram_room") is not None:
+        out += ["Its static code and data leave %s B of the SRAM they may lie in "
+                "(`native/moy_kernel/moy_l2.c`): past it the link fails." % _b(r["sram_room"]), ""]
     parts = sorted(r["parts"].items(),
                    key=lambda kv: (kv[0] == OVERHEAD, -kv[1]))
     out.append(_table(["part", "bytes", "of the image"],

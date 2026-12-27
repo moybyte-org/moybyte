@@ -397,11 +397,13 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   patches are `patches/p4_esp_lcd_dsi_underrun_hook.patch` behind
   `moybyte_patch_p4_dsi_underrun` and `patches/p4_ppa_srm_mb_order_bypass.patch`
   (the SRM deadlock a rotate with a sub-FIFO last unit hits) behind
-  `moybyte_patch_p4_ppa_srm_mb_order`. Three more patch ESP-IDF v5.5.6 for
+  `moybyte_patch_p4_ppa_srm_mb_order`. Four more patch ESP-IDF v5.5.6 for
   a rev < v3 chip: `p4_coredump_dram_mapped_once.patch`
   (`moybyte_patch_p4_coredump_dram`), `p4_heap_low_sram_priority.patch`
   (`moybyte_patch_p4_heap_low_sram`: the low SRAM serves plain internal
-  allocations first, or the high SRAM loses its large blocks) and
+  allocations first, or the high SRAM loses its large blocks),
+  `p4_one_sram_region.patch` (`moybyte_patch_p4_one_sram_region`: the link
+  uses the whole of its one SRAM region) and
   `p4_ppa_trans_context_internal_only.patch`
   (`moybyte_patch_p4_ppa_trans_context`). `p4_clk_switch_out_of_line.patch`
   (`moybyte_patch_p4_clk_switch`) keeps the startup CPU clock switch, which

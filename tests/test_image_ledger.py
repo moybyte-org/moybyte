@@ -105,6 +105,19 @@ def test_static_dram_is_the_data_and_the_bss(tmp_path):
     assert il.static_dram(elf) is None
 
 
+def test_the_sram_room_is_what_a_p4_s_region_has_left(tmp_path):
+    m = tmp_path / "micropython.map"
+    m.write_text("sram_low         0x4ff00000         0x0002cbd0         xrw\n"
+                 "\n.iram0.text     0x4ff00000    0x19028\n"
+                 ".dram0.data     0x4ff19080     0x3738\n"
+                 ".dram0.bss      0x4ff1c7c0     0xe868\n"
+                 ".dram1.bss      0x4ff40000        0x0\n"
+                 ".flash.text     0x40000020   0x100000\n")
+    assert il.sram_room(str(m)) == 0x2cbd0 - 0x2b028
+    m.write_text("dram0_0_seg      0x3fc88000         0x00061710         rw\n")
+    assert il.sram_room(str(m)) is None
+
+
 def test_the_static_dram_pin_is_a_ratchet():
     """Over the pin fails; under it by more than the slack fails too, until
     the pin is lowered to the figure; a board with no pin passes."""

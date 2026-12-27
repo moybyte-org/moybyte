@@ -104,6 +104,21 @@ moybyte_patch_p4_heap_low_sram() {
   fi
 }
 
+# The ESP32-P4 link's one SRAM region (every P4 board, marker-guarded like the
+# ones above). A rev < v3 P4's SRAM is two regions around the ROM's, and
+# ESP-IDF lets the linker spill from the first to the second
+# (--enable-non-contiguous-regions). An image linked for a 512 KB cache
+# (native/moy_kernel/moy_l2.c) has the first alone, and the option costs it:
+# the linker then places the sections at their length before relaxation, and
+# 7 KB of the 183 stay unused.
+moybyte_patch_p4_one_sram_region() {
+  local f="${IDF_DIR}/components/esp_system/CMakeLists.txt"
+  if [ -f "${f}" ] && ! grep -q "Moybyte P4: linked for a 512 KB cache" "${f}"; then
+    echo "== applying P4 one-SRAM-region link patch"
+    patch -d "${IDF_DIR}" -p1 < "${REPO_ROOT}/patches/p4_one_sram_region.patch"
+  fi
+}
+
 # The ESP32-P4 PPA transaction patch (both P4 boards, marker-guarded like the
 # ones above). ESP-IDF allocates each of a PPA client's transaction elements
 # whole from internal RAM because one part of it, the 2D-DMA transaction
@@ -433,6 +448,7 @@ moybyte_idf_patches() {
   moybyte_patch_p4_ppa_trans_context
   moybyte_patch_p4_coredump_dram
   moybyte_patch_p4_heap_low_sram
+  moybyte_patch_p4_one_sram_region
   moybyte_patch_heap_alloc_top
   moybyte_patch_p4_lasting_dma
   moybyte_patch_i2s_ring
