@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# Map (grep -n a name to jump there):
+#   -- the C            what goes into ff.c before f_rename: the note, its settling, f_replace, f_move
+#   -- the hunks        where the stock files call it
+#   apply               the patch, all of it or nothing
 """A FAT rename the power cuts is finished at the next mount.
 
     python3 tools/patch_fatfs_move.py <micropython checkout>
@@ -13,8 +17,18 @@ the rename) left both the old bytes and the new unreadable.
 A FILE OVER ANOTHER. FatFs refuses a rename to a name in use, and removing
 that file first leaves neither name while the power may go. `f_replace` writes
 the file's place and size into the entry that is there: 32 bytes of one sector,
-so the name has the old bytes whole or the new ones. Python's os.rename over a
-file is it, and the store's (moy_vol.c, `moy_vol_replace`).
+so the name has the old bytes whole or the new ones. `f_move` is it and
+f_rename on a medium that refuses a write now and then: each is asked again,
+and a rename that fails for good leaves its half to be settled before the
+volume is next written, so removing or writing the one name does not free the
+other's bytes. Python's os.rename is it, and the store's (moy_vol.c).
+
+A FILE OPEN MEANWHILE. FatFs has no locks here (FF_FS_LOCK 0), and a file open
+for writing wrote its entry and its clusters whoever had them by then: the
+saver's, which lets the store go between two pieces while a push may replace
+the file (moy_fs.c, `flat_next`), or a program's. Each write now looks whether
+the entry is the file's own still, where an entry or a chain went since it
+last did (`file_ours`), and is refused where it is not: FR_LOCKED.
 
 THE NOTE. Before the new entry can reach the medium, f_rename writes one
 sector of its own that says where the two entries are and which chain they
@@ -24,7 +38,7 @@ goes and the chain stays the new one's; a folder's `..` is set right first. A
 note of a rename that finished finds no such pair, so none is ever cleared. An
 exFAT entry's place and size are in two entries under one sum, and where a
 sector ends between them f_replace takes two writes: its note says it was one,
-and the mount writes them again.
+and the mount writes them again. With no note on the medium it refuses there.
 The note's sector is a file's (moy_vol.c, `moy_vol_fat_moves`), and is written
 only while it still begins with the note's magic: a computer may have deleted
 that file and another taken its cluster. A rename that goes without its note
@@ -56,6 +70,8 @@ import sys
 import patch_key
 
 MARKER = "Moybyte: the move note"
+
+# -- the C -------------------------------------------------------------------------
 
 NOTE = r"""
 /*-----------------------------------------------------------------------*/
@@ -92,22 +108,32 @@ static void move_put (BYTE* b, const DIR* dp)
     st_dword(b + 20, dp->dptr);
 }
 
+/* A rare way with a name buffer on its stack, which no common one is to hold. */
+#define MOVE_APART __attribute__((noinline))
+
+#if FF_FS_REENTRANT
+#define MOVE_LET_GO(fs, res)    unlock_fs(fs, res)
+#else
+#define MOVE_LET_GO(fs, res)    (void)0
+#endif
 /* What stops one note is told in `movelost` and stops no other: a medium that
 /  refuses it is asked again at the next rename, and a sector that is no longer
-/  the note's is given up for its file to be made anew (moy_vol.c). */
-static void move_note (FATFS* fs, const DIR* djo, const DIR* djn, DWORD clst, DWORD over)
+/  the note's is given up for its file to be made anew (moy_vol.c). FR_OK with
+/  the note on the medium, FR_NO_FILE with none to write in. */
+static FRESULT move_note (FATFS* fs, const DIR* djo, const DIR* djn, DWORD clst, DWORD over)
 {
     BYTE *b = fs->movebuf;
 
-    if (fs->movesect == 0 || (clst < 2 && !over)) return;
+    fs->movenoted = 0;
+    if (fs->movesect == 0 || (clst < 2 && !over)) return FR_NO_FILE;
     if (disk_read(fs->drv, b, fs->movesect, 1) != RES_OK) {
         fs->movelost = 1;
-        return;
+        return FR_DISK_ERR;
     }
     if (ld_dword(b) != FF_MOVE_MAGIC) {
         fs->movesect = 0;
         fs->movelost = 1;
-        return;
+        return FR_NO_FILE;
     }
     st_dword(b + 4, clst);
     move_put(b + MOVE_NEW, djn);
@@ -115,7 +141,26 @@ static void move_note (FATFS* fs, const DIR* djo, const DIR* djn, DWORD clst, DW
     st_dword(b + MOVE_SUM, move_sum(b, MOVE_SUM));
     st_dword(b + MOVE_OVER, over);
     st_dword(b + MOVE_SUM2, move_sum(b, MOVE_SUM2));
-    if (disk_write(fs->drv, b, fs->movesect, 1) != RES_OK) fs->movelost = 1;
+    if (disk_write(fs->drv, b, fs->movesect, 1) != RES_OK) {
+        fs->movelost = 1;
+        return FR_DISK_ERR;
+    }
+    fs->movenoted = 1;
+    return FR_OK;
+}
+
+/* A folder's `..` made its folder `up`'s (on exFAT it has none). */
+static FRESULT move_dots (FATFS* fs, DWORD clst, DWORD up)
+{
+    FRESULT res;
+
+    if (FF_FS_EXFAT && fs->fs_type == FS_EXFAT) return FR_OK;
+    res = move_window(fs, clst2sect(fs, clst));
+    if (res == FR_OK && fs->win[SZDIRE + 1] == '.') {
+        st_clust(fs, fs->win + SZDIRE, up);
+        fs->wflag = 1;
+    }
+    return res;
 }
 
 /* A FAT entry's block holds its long name and no more: an entry that is not of
@@ -203,63 +248,84 @@ static void move_names_gone (FATFS* fs)
     (void)fs;
 }
 
-/* The note's sector is `sect` from here on; what it says of a rename that was
-/  cut is finished. Its file's maker wrote the magic there: a sector without it
-/  is not the note's, and is not written (FR_INT_ERR). A note cut in half fails
-/  its sum, and its rename had not begun. */
+/* What the note in `sect` says of a rename that was cut is finished. Its file's
+/  maker wrote the magic there: a sector without it is not the note's, and is
+/  not written (FR_INT_ERR). A note cut in half fails its sum, and its rename
+/  had not begun. `*done`: the new entry has the chain, and the old is gone. */
+static FRESULT move_settle (FATFS* fs, DWORD sect, UINT* done)
+{
+    FRESULT res = FR_OK;
+    DIR djo, djn;
+    DWORD clst, to, from;
+    BYTE *b = fs->movebuf;
+#if FF_FS_EXFAT
+    BYTE head[SZDIRE * 2];
+#endif
+
+    *done = 0;
+    if (disk_read(fs->drv, b, sect, 1) != RES_OK) return FR_DISK_ERR;
+    if (ld_dword(b) != FF_MOVE_MAGIC) return FR_INT_ERR;
+    if (ld_dword(b + MOVE_SUM) != move_sum(b, MOVE_SUM)) return FR_OK;
+    clst = ld_dword(b + 4);
+    to = move_at(fs, &djn, b + MOVE_NEW);
+    from = move_at(fs, &djo, b + MOVE_OLD);
+    if (from != MOVE_NONE && djo.sect == djn.sect && djo.dptr == djn.dptr) return FR_OK;
+#if FF_FS_EXFAT
+    if (to == MOVE_NONE && from == clst && fs->fs_type == FS_EXFAT && ld_dword(b + MOVE_OVER) != 0
+        && ld_dword(b + MOVE_SUM2) == move_sum(b, MOVE_SUM2)) {
+        mem_cpy(head, fs->dirbuf, sizeof head);
+        res = move_mend(fs, &djn, b + MOVE_NEW, head);
+        if (res == FR_OK) res = sync_window(fs);
+        if (res == FR_OK) to = clst;
+        if (res == FR_NO_FILE) res = FR_OK;     /* Not a block this note's replace cut */
+    }
+#endif
+    if (res != FR_OK || clst < 2 || to != clst) return res;
+    if (from == clst) {
+        if ((djo.obj.attr & AM_DIR) && djo.obj.sclust != djn.obj.sclust) res = move_dots(fs, clst, djn.obj.sclust);
+        if (res == FR_OK) res = move_window(fs, djo.sect);
+        if (res == FR_OK && !(FF_FS_EXFAT && fs->fs_type == FS_EXFAT)) move_block(fs, &djo);
+        if (res == FR_OK) res = dir_remove(&djo);
+        if (res == FR_OK) res = sync_fs(fs);
+    }
+    if (res == FR_OK) *done = 1;
+    return res;
+}
+
+/* A rename the medium refused half way, before the volume is written again:
+/  whatever would free one name's clusters finds the pair settled first. */
+MOVE_APART static FRESULT move_due (FATFS* fs)
+{
+    FRESULT res;
+    UINT done;
+    DEF_NAMBUF
+
+    fs->movedue = 0;
+    if (fs->movesect == 0) return FR_OK;
+    INIT_NAMBUF(fs);
+    res = move_settle(fs, fs->movesect, &done);
+    FREE_NAMBUF();
+    move_names_gone(fs);
+    if (res != FR_DISK_ERR) return FR_OK;
+    fs->wflag = 0; fs->winsect = 0xFFFFFFFF;
+    fs->movedue = 1;
+    return res;
+}
+
+/* The note's sector is `sect` from here on, and what it says is settled. */
 FRESULT f_settle (
     FATFS *fs,
     DWORD sect
 )
 {
     FRESULT res;
-    DIR djo, djn;
-    DWORD clst, to;
-    BYTE *b = fs->movebuf;
-#if FF_FS_EXFAT
-    BYTE head[SZDIRE * 2];
-#endif
+    UINT done;
     DEF_NAMBUF
 
     res = find_volume(fs, FA_WRITE);
     if (res == FR_OK) {
         INIT_NAMBUF(fs);
-        if (disk_read(fs->drv, b, sect, 1) != RES_OK) {
-            res = FR_DISK_ERR;
-        } else if (ld_dword(b) != FF_MOVE_MAGIC) {
-            res = FR_INT_ERR;
-        } else if (ld_dword(b + MOVE_SUM) == move_sum(b, MOVE_SUM)
-                   && mem_cmp(b + MOVE_NEW, b + MOVE_OLD, MOVE_SUM - MOVE_OLD) != 0) {
-            clst = ld_dword(b + 4);
-            to = move_at(fs, &djn, b + MOVE_NEW);
-#if FF_FS_EXFAT
-            if (to == MOVE_NONE && fs->fs_type == FS_EXFAT && ld_dword(b + MOVE_OVER) != 0
-                && ld_dword(b + MOVE_SUM2) == move_sum(b, MOVE_SUM2)
-                && move_at(fs, &djo, b + MOVE_OLD) == clst) {
-                mem_cpy(head, fs->dirbuf, sizeof head);
-                res = move_mend(fs, &djn, b + MOVE_NEW, head);
-                if (res == FR_OK) res = sync_window(fs);
-                if (res == FR_OK) to = clst;
-                if (res == FR_NO_FILE) res = FR_OK;     /* Not a block this note's replace cut */
-            }
-#endif
-            if (res == FR_OK && clst >= 2 && to == clst && move_at(fs, &djo, b + MOVE_OLD) == clst) {
-                if ((djo.obj.attr & AM_DIR) && djo.obj.sclust != djn.obj.sclust
-                    && !(FF_FS_EXFAT && fs->fs_type == FS_EXFAT)) {
-                    res = move_window(fs, clst2sect(fs, clst));     /* The folder's .. */
-                    if (res == FR_OK && fs->win[SZDIRE + 1] == '.') {
-                        st_clust(fs, fs->win + SZDIRE, djn.obj.sclust);
-                        fs->wflag = 1;
-                    }
-                }
-                if (res == FR_OK && !(FF_FS_EXFAT && fs->fs_type == FS_EXFAT)) {
-                    res = move_window(fs, djo.sect);
-                    if (res == FR_OK) move_block(fs, &djo);
-                }
-                if (res == FR_OK) res = dir_remove(&djo);
-                if (res == FR_OK) res = sync_fs(fs);
-            }
-        }
+        res = move_settle(fs, sect, &done);
         if (res == FR_OK) fs->movesect = sect;
         FREE_NAMBUF();
         move_names_gone(fs);
@@ -278,7 +344,7 @@ FRESULT f_untwin (
 {
     FRESULT res;
     DIR dj;
-    DWORD clst[2] = {0, 0}, sect = 0, ofs = 0;
+    DWORD clst[2] = {0, 0}, sect = 0, ofs = 0, up = 0;
     DEF_NAMBUF
 
     res = find_volume(fs, FA_WRITE);
@@ -295,9 +361,13 @@ FRESULT f_untwin (
             clst[i] = ld_clust(fs, dj.dir);
             if (clst[i] < 2 || (i && (clst[1] != clst[0] || (dj.sect == sect && dj.dptr == ofs)))) res = FR_NO_FILE;
             sect = dj.sect; ofs = dj.dptr;
+            if (i == 0) up = dj.obj.sclust;
         }
-        if (res == FR_OK) res = dir_remove(&dj);
-        if (res == FR_OK) res = sync_fs(fs);
+        if (res == FR_OK) {
+            if (dj.obj.attr & AM_DIR) res = move_dots(fs, clst[0], up);
+            if (res == FR_OK) res = dir_remove(&dj);
+            if (res == FR_OK) res = sync_fs(fs);
+        }
         FREE_NAMBUF();
         move_names_gone(fs);
     }
@@ -309,7 +379,10 @@ FRESULT f_untwin (
 /  its entry from its own bytes to the other's, so the name has the one or the
 /  other whole whenever the power goes. A cut after it leaves two names of the
 /  new bytes, for the note; one while the old ones are freed loses their room
-/  and no file. Only where both are there, and files: FR_NO_FILE, FR_EXIST. */
+/  and no file, as a medium that refuses that does. Only where both are there,
+/  and files: FR_NO_FILE, FR_EXIST. An exFAT entry whose first two parts lie in
+/  two sectors takes two writes, and stays as it is with no note to finish them
+/  by (FR_DENIED). */
 FRESULT f_replace (
     FATFS *fs,
     const TCHAR* path_old,
@@ -353,33 +426,36 @@ FRESULT f_replace (
             if (fs->fs_type == FS_EXFAT) init_alloc_info(fs, &was); else
 #endif
             was.sclust = ld_clust(fs, djn.dir);
-            if (clst < 2 || was.sclust != clst) {       /* else the two names of a cut are there already */
-                move_note(fs, &djo, &djn, clst, 1);
+            res = move_note(fs, &djo, &djn, clst, 1);
 #if FF_FS_EXFAT
-                if (fs->fs_type == FS_EXFAT) {
-                    BYTE ns = fs->dirbuf[XDIR_NumSec], nn = fs->dirbuf[XDIR_NumName];
-                    WORD nh = ld_word(fs->dirbuf + XDIR_NameHash);
+            if (fs->fs_type == FS_EXFAT) {
+                BYTE ns = fs->dirbuf[XDIR_NumSec], nn = fs->dirbuf[XDIR_NumName];
+                WORD nh = ld_word(fs->dirbuf + XDIR_NameHash);
 
+                if (res != FR_OK && djn.blk_ofs %% SS(fs) == SS(fs) - SZDIRE) {
+                    if (res != FR_DISK_ERR) res = FR_DENIED;
+                } else {
                     mem_cpy(fs->dirbuf, buf, SZDIRE * 2);
                     fs->dirbuf[XDIR_NumSec] = ns; fs->dirbuf[XDIR_NumName] = nn;
                     st_word(fs->dirbuf + XDIR_NameHash, nh);
                     fs->dirbuf[XDIR_Attr] |= AM_ARC;
                     res = store_xdir(&djn);
-                } else
-#endif
-                {
-                    mem_cpy(djn.dir + 13, buf + 13, SZDIRE - 13);
-                    djn.dir[DIR_Attr] = buf[DIR_Attr] | AM_ARC;
-                    fs->wflag = 1;
                 }
-                if (res == FR_OK) res = sync_window(fs);
-            } else {
-                was.sclust = 0;
+            } else
+#endif
+            {
+                mem_cpy(djn.dir + 13, buf + 13, SZDIRE - 13);
+                djn.dir[DIR_Attr] = buf[DIR_Attr] | AM_ARC;
+                fs->wflag = 1;
+                res = FR_OK;                    /* A FAT card with no note goes on */
             }
-            if (res == FR_OK) res = dir_remove(&djo);
             if (res == FR_OK) res = sync_window(fs);
-            if (res == FR_OK && was.sclust >= 2) res = remove_chain(&was, was.sclust, 0);
+            if (res == FR_OK) res = dir_remove(&djo);
             if (res == FR_OK) res = sync_fs(fs);
+            /* Of one chain already: two names a cut left, the one written anew
+            /  since, or not. The entry's size is taken, and nothing is freed. */
+            if (res == FR_OK && was.sclust >= 2 && was.sclust != clst
+                && remove_chain(&was, was.sclust, 0) == FR_OK) sync_fs(fs);
         }
         FREE_NAMBUF();
         move_names_gone(fs);
@@ -388,7 +464,105 @@ FRESULT f_replace (
     LEAVE_FF(fs, res);
 }
 
+#define MOVE_TRIES  3
+
+/* After a try the medium refused: what the note says of it done, or on the
+/  `last` what was not written let go, and `res` its answer. */
+MOVE_APART static FRESULT move_again (FATFS* fs, UINT last, FRESULT res, UINT* done)
+{
+    FRESULT r = find_volume(fs, 0);
+
+    if (r == FR_OK) {
+        DEF_NAMBUF
+        INIT_NAMBUF(fs);
+        if (fs->movenoted) move_settle(fs, fs->movesect, done);
+        FREE_NAMBUF();
+        move_names_gone(fs);
+        if (!*done && last) {
+            fs->wflag = 0; fs->winsect = 0xFFFFFFFF;
+            fs->movedue = 1;
+            r = res;
+        }
+    }
+    LEAVE_FF(fs, r);
+}
+
+/* f_rename, or with `over` f_rename and f_replace, on a medium that may refuse
+/  a write: tried again, what the note says of the last try done, and at the end
+/  what was not written is let go. A pair that may stand on the medium then is
+/  settled before the volume is written again (`movedue`). */
+FRESULT f_move (
+    FATFS *fs,
+    const TCHAR* path_old,
+    const TCHAR* path_new,
+    BYTE over
+)
+{
+    UINT done = 0;
+    FRESULT now, res = find_volume(fs, FA_WRITE);
+
+    if (res == FR_OK) res = sync_window(fs);    /* Another's, and not this one's to let go */
+    fs->movenoted = 0;
+    MOVE_LET_GO(fs, res);
+    for (UINT i = 0; res == FR_OK && !done && i < MOVE_TRIES; i++) {
+        now = f_rename(fs, path_old, path_new);
+        if (now == FR_EXIST && over) now = f_replace(fs, path_old, path_new);
+        if (now != FR_DISK_ERR && now != FR_INT_ERR) return now;
+        if (!fs->movenoted && f_untwin(fs, path_new, path_old) == FR_OK) return FR_OK;
+        res = move_again(fs, i + 1 == MOVE_TRIES, now, &done);
+    }
+    return res;
+}
+
+/* A sum of a file's entry as it stands: its name, place, size and time. */
+static DWORD file_sum (FATFS* fs, const BYTE* dir)
+{
+#if FF_FS_EXFAT
+    if (fs->fs_type == FS_EXFAT) return move_sum(fs->dirbuf, SZDIRE * 2);
+#endif
+    (void)fs;
+    return move_sum(dir, SZDIRE);
+}
+
+/* Whether the entry a file open for writing was opened by is its own still: it
+/  is looked at when anything of the volume was freed or renamed since. One that
+/  is another's now, or nobody's, is not written, nor are the file's clusters,
+/  which are as free (FR_LOCKED): the file is closed for its writer. */
+MOVE_APART static FRESULT file_ours (FATFS* fs, FIL* fp)
+{
+    FRESULT res;
+    DWORD sum = 0;
+
+#if FF_FS_EXFAT
+    if (fs->fs_type == FS_EXFAT) {
+        DIR dj;
+        DEF_NAMBUF
+
+        INIT_NAMBUF(fs);
+        res = load_obj_xdir(&dj, &fp->obj);
+        if (res == FR_OK) sum = file_sum(fs, 0);
+        FREE_NAMBUF();
+        move_names_gone(fs);
+        if (res == FR_INT_ERR) res = FR_OK;
+    } else
+#endif
+    {
+        res = move_window(fs, fp->dir_sect);
+        if (res == FR_OK) sum = file_sum(fs, fp->dir_ptr);
+    }
+    if (res == FR_OK) {
+        if (sum != fp->own_sum) {
+            fp->obj.fs = 0;
+            return FR_LOCKED;
+        }
+        fp->own_freed = fs->freed;
+    }
+    return res;
+}
+
 """ % MARKER
+
+# -- the hunks ---------------------------------------------------------------------
 
 RENAME_HEAD = (
     "/*-----------------------------------------------------------------------*/\n"
@@ -401,11 +575,20 @@ HUNKS = [
      "    DWORD   movesect;       /* %s's sector, 0:none (tools/patch_fatfs_move.py) */\n"
      "    BYTE    movebuf[FF_MAX_SS];\n"
      "    BYTE    movelost;       /* A rename went without its note since this was cleared */\n"
+     "    BYTE    movenoted;      /* The last rename's note is on the medium */\n"
+     "    BYTE    movedue;        /* A rename the medium refused is to be settled before a write */\n"
+     "    DWORD   freed;          /* Counts the entries and chains that went: file_ours */\n"
      "    DWORD   winsect;        /* Current sector appearing in the win[] */\n" % MARKER),
+    ("lib/oofatfs/ff.h", "file",
+     "    BYTE*   dir_ptr;        /* Pointer to the directory entry in the win[] (not used at exFAT) */\n",
+     "    BYTE*   dir_ptr;        /* Pointer to the directory entry in the win[] (not used at exFAT) */\n"
+     "    DWORD   own_sum;        /* Its entry's sum as this file last had it (file_ours) */\n"
+     "    DWORD   own_freed;      /* The volume's count when that was so */\n"),
     ("lib/oofatfs/ff.h", "api",
      "FRESULT f_rename (FATFS *fs, const TCHAR* path_old, const TCHAR* path_new);",
      "#define FF_MOVE_MAGIC 0x4D59424DUL  /* The first four bytes of the note's sector, its file's maker's to write */\n"
      "FRESULT f_replace (FATFS *fs, const TCHAR* path_old, const TCHAR* path_new);   /* A file over another, in one write */\n"
+     "FRESULT f_move (FATFS *fs, const TCHAR* path_old, const TCHAR* path_new, BYTE over);   /* Either, on a medium that may refuse a write */\n"
      "FRESULT f_settle (FATFS *fs, DWORD sect);  /* Finish the rename a power cut left, by the note in the sector */\n"
      "FRESULT f_untwin (FATFS *fs, const TCHAR* keep, const TCHAR* name);    /* Drop one of two names of a chain */\n"
      "FRESULT f_rename (FATFS *fs, const TCHAR* path_old, const TCHAR* path_new);"),
@@ -425,7 +608,7 @@ HUNKS = [
      "    fs->fs_type = 0;                    /* Clear new fs object */\n",
      "    fs->fs_type = 0;                    /* Clear new fs object */\n"
      "    fs->movesect = 0;\n"
-     "    fs->movelost = 0;\n"),
+     "    fs->movelost = fs->movenoted = fs->movedue = 0;\n"),
     ("lib/oofatfs/ff.c", "exfat",
      "/* Start of critical section where an interruption can cause a cross-link */\n"
      "                        res = store_xdir(&djn);\n",
@@ -436,14 +619,82 @@ HUNKS = [
      "                        dir = djn.dir;                  /* Copy directory entry of the object except name */\n",
      "                        move_note(fs, &djo, &djn, ld_clust(fs, buf), 0);\n"
      "                        dir = djn.dir;                  /* Copy directory entry of the object except name */\n"),
+    ("lib/oofatfs/ff.c", "due",
+     "static FRESULT find_volume (    /* FR_OK(0): successful, !=0: an error occurred */\n",
+     "static FRESULT move_due (FATFS* fs);\n"
+     "static FRESULT file_ours (FATFS* fs, FIL* fp);\n"
+     "static DWORD file_sum (FATFS* fs, const BYTE* dir);\n"
+     "#define FILE_OURS(fs, fp) ((!((fp)->flag & FA_WRITE) || (fp)->own_freed == (fs)->freed) ? FR_OK : file_ours(fs, fp))\n\n"
+     "static FRESULT find_volume (    /* FR_OK(0): successful, !=0: an error occurred */\n"),
+    ("lib/oofatfs/ff.c", "volume",
+     "            return FR_OK;               /* The filesystem object is valid */\n",
+     "            return (mode && fs->movedue) ? move_due(fs) : FR_OK;    /* The filesystem object is valid */\n"),
+    ("lib/oofatfs/ff.c", "chain",
+     "    if (clst < 2 || clst >= fs->n_fatent) return FR_INT_ERR;    /* Check if in valid range */\n\n"
+     "    /* Mark the previous cluster 'EOC' on the FAT if it exists */\n",
+     "    if (clst < 2 || clst >= fs->n_fatent) return FR_INT_ERR;    /* Check if in valid range */\n"
+     "    if (pclst == 0) fs->freed++;\n\n"
+     "    /* Mark the previous cluster 'EOC' on the FAT if it exists */\n"),
+    ("lib/oofatfs/ff.c", "entry",
+     "    DWORD last = dp->dptr;\n\n"
+     "    res = (dp->blk_ofs == 0xFFFFFFFF)",
+     "    DWORD last = dp->dptr;\n\n"
+     "    fs->freed++;\n"
+     "    res = (dp->blk_ofs == 0xFFFFFFFF)"),
+    ("lib/oofatfs/ff.c", "open",
+     "            fp->obj.fs = fs;        /* Validate the file object */\n",
+     "            fp->own_sum = file_sum(fs, dj.dir);\n"
+     "            fp->own_freed = fs->freed;\n"
+     "            fp->obj.fs = fs;        /* Validate the file object */\n"),
+    ("lib/oofatfs/ff.c", "write",
+     "    if (!(fp->flag & FA_WRITE)) LEAVE_FF(fs, FR_DENIED);    /* Check access mode */\n\n"
+     "    /* Check fptr wrap-around",
+     "    if (!(fp->flag & FA_WRITE)) LEAVE_FF(fs, FR_DENIED);    /* Check access mode */\n"
+     "    if ((res = FILE_OURS(fs, fp)) != FR_OK) LEAVE_FF(fs, res);\n\n"
+     "    /* Check fptr wrap-around"),
+    ("lib/oofatfs/ff.c", "truncate",
+     "    if (!(fp->flag & FA_WRITE)) LEAVE_FF(fs, FR_DENIED);    /* Check access mode */\n\n"
+     "    if (fp->fptr < fp->obj.objsize) {",
+     "    if (!(fp->flag & FA_WRITE)) LEAVE_FF(fs, FR_DENIED);    /* Check access mode */\n"
+     "    if ((res = FILE_OURS(fs, fp)) != FR_OK) LEAVE_FF(fs, res);\n\n"
+     "    if (fp->fptr < fp->obj.objsize) {"),
+    ("lib/oofatfs/ff.c", "seek",
+     "    if (res == FR_OK) res = (FRESULT)fp->err;\n"
+     "#if FF_FS_EXFAT && !FF_FS_READONLY\n",
+     "    if (res == FR_OK) res = (FRESULT)fp->err;\n"
+     "    if (res == FR_OK) res = FILE_OURS(fs, fp);\n"
+     "#if FF_FS_EXFAT && !FF_FS_READONLY\n"),
+    ("lib/oofatfs/ff.c", "sync",
+     "        if (fp->flag & FA_MODIFIED) {   /* Is there any change to the file? */\n",
+     "        if (fp->flag & FA_MODIFIED) {   /* Is there any change to the file? */\n"
+     "            if ((res = FILE_OURS(fs, fp)) != FR_OK) LEAVE_FF(fs, res);\n"),
+    ("lib/oofatfs/ff.c", "synced exfat",
+     "                        res = store_xdir(&dj);  /* Restore it to the directory */\n",
+     "                        res = store_xdir(&dj);  /* Restore it to the directory */\n"
+     "                        fp->own_sum = file_sum(fs, 0);\n"),
+    ("lib/oofatfs/ff.c", "synced",
+     "                    st_word(dir + DIR_LstAccDate, 0);\n"
+     "                    fs->wflag = 1;\n"
+     "                    res = sync_fs(fs);",
+     "                    st_word(dir + DIR_LstAccDate, 0);\n"
+     "                    fp->own_sum = file_sum(fs, dir);\n"
+     "                    fs->wflag = 1;\n"
+     "                    res = sync_fs(fs);"),
     ("extmod/vfs_fat.c", "over",
+     "    FRESULT res = f_rename(&self->fatfs, old_path, new_path);\n"
+     "    if (res == FR_EXIST) {\n"
      "        // if new_path exists then try removing it (but only if it's a file)\n"
      "        fat_vfs_remove_internal(vfs_in, path_out, 0); // 0 == file attribute\n"
      "        // try to rename again\n"
-     "        res = f_rename(&self->fatfs, old_path, new_path);\n",
-     "        // a file goes over a file in one write, and over a folder not at all\n"
-     "        // (%s, tools/patch_fatfs_move.py)\n"
-     "        res = f_replace(&self->fatfs, old_path, new_path);\n" % MARKER),
+     "        res = f_rename(&self->fatfs, old_path, new_path);\n"
+     "    }\n",
+     "    // a file goes over a file in one write, and over a folder not at all\n"
+     "    // (%s, tools/patch_fatfs_move.py)\n"
+     "    FRESULT res = f_move(&self->fatfs, old_path, new_path, 1);\n"
+     "    MP_WEAK void moy_vol_fat_noted(void *fs);\n"
+     "    if (moy_vol_fat_noted != NULL) {\n"
+     "        moy_vol_fat_noted(&self->fatfs);\n"
+     "    }\n" % MARKER),
 ]
 
 

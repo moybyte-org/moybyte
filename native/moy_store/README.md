@@ -40,7 +40,7 @@ the lock meter and the heap meter.
 | `micropython.cmake`, `micropython.mk` | the boards', and the desktop's and browser's, builds |
 
 Four rules the matrix found and the store keeps. A file goes over another on
-FAT in one write of the entry that is there (`f_replace`, `os.rename`'s too),
+FAT in one write of the entry that is there (`f_move`, `os.rename`'s too),
 never by removing it first: between the two the name has no file, and nothing
 puts the staging one back. A FAT rename to a new name is two writes,
 and a cut between them leaves two names of one file's clusters, where removing

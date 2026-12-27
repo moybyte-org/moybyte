@@ -36,6 +36,7 @@
 #pragma weak f_rename
 #pragma weak f_chdir
 #pragma weak f_mount
+#pragma weak f_move
 #pragma weak f_settle
 #pragma weak f_untwin
 #endif
@@ -446,7 +447,7 @@ static void unlink_open(moy_vol_file_t *f) {
 static const uint8_t fat_errno[] = {
     0, MOY_EIO, MOY_EIO, MOY_EBUSY, 2, 2, MOY_EINVAL, MOY_EACCES, MOY_EEXIST,
     MOY_EINVAL, MOY_EROFS, MOY_ENODEV, MOY_ENODEV, MOY_ENODEV, MOY_EIO,
-    MOY_EIO, MOY_EIO, MOY_ENOMEM, MOY_EMFILE, MOY_EINVAL,
+    MOY_EIO, MOY_EBUSY, MOY_ENOMEM, MOY_EMFILE, MOY_EINVAL,
 };
 
 static int fat_err(FRESULT r) {
@@ -1239,7 +1240,7 @@ static int native_rename(const moy_vol_t *v, const char *src, const char *dst) {
     switch (v->kind) {
         #if MOY_VOL_FAT
         case MOY_VOL_KIND_FAT:
-            return fat_err(FF(f_rename)((FATFS *)v->fs, src, dst));
+            return fat_err(FF(f_move)((FATFS *)v->fs, src, dst, 0));
         #endif
         #if MOY_VOL_LFS2
         case MOY_VOL_KIND_LFS2:
@@ -1275,26 +1276,15 @@ static int vol_untwin(const moy_vol_t *v, const char *keep, const char *name) {
     return MOY_ENOENT;
 }
 
-// FAT's rename refuses a name in use; f_replace puts the one file over the
-// other in one write. A rename whose write the card refused may have named
-// `src`'s bytes all the same, and then it is done.
+// Onto a name in use on every volume that lets a rename do that, and on FAT by
+// one write of the entry there (tools/patch_fatfs_move.py, f_move).
 static int vol_replace(const moy_vol_t *v, const char *src, const char *dst) {
-    int rc = native_rename(v, src, dst);
     #if MOY_VOL_FAT
-    for (int i = 0; v->kind == MOY_VOL_KIND_FAT && rc != 0; i++) {
-        if (rc == MOY_EEXIST) {
-            rc = fat_err(FF(f_replace)((FATFS *)v->fs, src, dst));
-        }
-        if (rc == 0 || vol_untwin(v, dst, src) == 0) {
-            return 0;
-        }
-        if (rc != MOY_EIO || i == 2) {
-            break;
-        }
-        rc = native_rename(v, src, dst);
+    if (v->kind == MOY_VOL_KIND_FAT) {
+        return fat_err(FF(f_move)((FATFS *)v->fs, src, dst, 1));
     }
     #endif
-    return rc;
+    return native_rename(v, src, dst);
 }
 
 // -- every call under the store's lock ------------------------------------------
@@ -1506,7 +1496,7 @@ int moy_vol_room(const moy_vol_t *v, const char *dir, uint64_t *bytes) {
 
 // The note's file, made or found, its sector beginning with the note's magic,
 // and what the note says done. A sector is written through its file alone.
-static FRESULT moves(FATFS *fs, FIL *f) {
+static FRESULT moves(FATFS *fs, FIL *f, int again) {
     UINT n = 0;
     BYTE b[16] = { 0 };
     FRESULT r = FF(f_open)(fs, f, MOVES, FA_READ | FA_WRITE | FA_OPEN_EXISTING);
@@ -1519,10 +1509,15 @@ static FRESULT moves(FATFS *fs, FIL *f) {
     }
     uint32_t magic = FF_MOVE_MAGIC;
     r = FF(f_read)(f, b, sizeof b, &n);
-    if (r == FR_OK && (f->obj.objsize < NOTE || memcmp(b, &magic, sizeof magic) != 0)) {
-        memset(b, 0, sizeof b);
+    if (r == FR_OK && f->obj.objsize != 0
+        && (f->obj.objsize < NOTE || memcmp(b, &magic, sizeof magic) != 0)) {
+        // Another's bytes, or clusters another file has too: kept, unwritten.
+        FF(f_close)(f);
+        r = again ? FF(f_rename)(fs, MOVES, MOVES ".old") : FR_EXIST;
+        return r == FR_OK ? moves(fs, f, 0) : r;
+    }
+    if (r == FR_OK && f->obj.objsize == 0) {
         memcpy(b, &magic, sizeof magic);
-        r = FF(f_lseek)(f, 0);
         for (int i = 0; i < NOTE / 16 && r == FR_OK; i++) {
             r = FF(f_write)(f, b, sizeof b, &n);
             memset(b, 0, sizeof magic);
@@ -1553,7 +1548,7 @@ static FRESULT moves_file(FATFS *fs) {
     if (f == NULL) {
         return FR_NOT_ENOUGH_CORE;
     }
-    FRESULT r = moves(fs, f);
+    FRESULT r = moves(fs, f, 1);
     moy_store_free(f, sizeof *f);
     return r;
 }
@@ -1564,7 +1559,7 @@ int moy_vol_fat_moves(void *fs) {
     if (r != FR_OK) {
         say("KERNEL card: no note of its renames (moy_vol.h)");
     }
-    if (r != FR_OK && r != FR_NOT_ENOUGH_CORE && r != FR_DENIED) {
+    if (r != FR_OK && r != FR_NOT_ENOUGH_CORE && r != FR_DENIED && r != FR_EXIST) {
         // A card that refuses a write leaves it in FatFS's window, and every
         // read after would write it first: mounted again, the card reads.
         FF(f_mount)(fs);
@@ -1575,14 +1570,23 @@ int moy_vol_fat_moves(void *fs) {
 
 // After a rename that went without its note: said, and the note's file made
 // anew where the sector was no longer its own.
+void moy_vol_fat_noted(void *fatfs) {
+    FATFS *fs = fatfs;
+    if (!fs->movelost) {
+        return;
+    }
+    moy_store_lock();
+    fs->movelost = 0;
+    say("KERNEL card: a rename went without its note (moy_vol.h)");
+    if (fs->movesect == 0) {
+        moves_file(fs);
+    }
+    moy_store_unlock();
+}
+
 static void noted(const moy_vol_t *v) {
-    FATFS *fs = v->fs;
-    if (v->kind == MOY_VOL_KIND_FAT && fs->movelost) {
-        fs->movelost = 0;
-        say("KERNEL card: a rename went without its note (moy_vol.h)");
-        if (fs->movesect == 0) {
-            moves_file(fs);
-        }
+    if (v->kind == MOY_VOL_KIND_FAT) {
+        moy_vol_fat_noted(v->fs);
     }
 }
 #else

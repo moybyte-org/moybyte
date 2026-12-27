@@ -860,7 +860,8 @@ int moy_fs_publish_mark(const char *path, const char *data, size_t n) {
 // A save that fails on a file that was not there (a full volume's refusal)
 // leaves none of it: not the file cut short, not its backup, not the marker
 // that names it. One that fails over an older text keeps the scheme's own
-// state, whose backup a read heals from.
+// state, whose backup a read heals from. One whose file another task replaced
+// between two pieces (EBUSY) leaves that file, and its own backup goes.
 int moy_fs_publish_from(const char *path, moy_fs_src_t *src) {
     uint32_t chars, crc;
     src_stamp(src, &chars, &crc);
@@ -870,8 +871,10 @@ int moy_fs_publish_from(const char *path, moy_fs_src_t *src) {
     if (rc == 0) {
         rc = write_src(path, NULL, 0, src);
     }
-    if (rc != 0 && !was) {
-        moy_fs_remove(path);
+    if (rc == MOY_EBUSY || (rc != 0 && !was)) {
+        if (rc != MOY_EBUSY) {
+            moy_fs_remove(path);
+        }
         moy_fs_forget_bak(path);
         moy_fs_unmark(path);
     }

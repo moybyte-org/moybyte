@@ -250,7 +250,7 @@ int moy_vol_remove(const moy_vol_t *v, const char *path);
 // `dst` must not exist, on every backend, as FAT has it: EEXIST.
 int moy_vol_rename(const moy_vol_t *v, const char *src, const char *dst);
 // `src` over `dst`: the medium's own atomic rename where it has one (littlefs,
-// POSIX), and on FAT one write of the entry `dst` has (f_replace), so the name
+// POSIX), and on FAT one write of the entry `dst` has (f_move), so the name
 // has the old bytes or the new ones whole whenever the power goes. Files: a
 // folder in either place is EEXIST.
 int moy_vol_replace(const moy_vol_t *v, const char *src, const char *dst);
@@ -270,6 +270,7 @@ int moy_vol_replace(const moy_vol_t *v, const char *src, const char *dst);
 //     pair, or the volume is no FAT). A writer asks it before it writes or
 //     removes a staging file: a card may hold a pair from before it had a note.
 int moy_vol_fat_moves(void *fs);
+void moy_vol_fat_noted(void *fs);       // after a rename of Python's (extmod/vfs_fat.c)
 int moy_vol_untwin(const moy_vol_t *v, const char *keep, const char *name);
 // `stage`, whose replace of `path` failed, taken away where `path` is there;
 // where it is not, `stage` is the only copy and stays.

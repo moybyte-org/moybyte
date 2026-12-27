@@ -345,9 +345,12 @@ def test_a_fat_name_in_any_script_lists_and_opens_under_its_name(tmp_path):
 OVER = """
 import os, vfs, moy_store
 class Card:
-    def __init__(self, image, lands=-1): self.disk = bytearray(image); self.lands = lands; self.n = 0
+    def __init__(self, image, lands=-1): self.disk = bytearray(image); self.lands = lands; self.n = 0; self.no = ()
     def read(self, b, buf, n): buf[:] = memoryview(self.disk)[b * 512:(b + n) * 512]
     def write(self, b, buf, n):
+        if self.no and self.no[0] <= self.n < self.no[1]:
+            self.n += 1
+            raise OSError(5)
         for i in range(n):
             if self.lands < 0 or self.n < self.lands:
                 memoryview(self.disk)[(b + i) * 512:(b + i + 1) * 512] = memoryview(buf)[i * 512:(i + 1) * 512]
@@ -385,6 +388,31 @@ while True:
     if done: break
     k += 1
 print("".join(c for i, c in enumerate(seen) if i == 0 or seen[i - 1] != c), k > 3)
+bad, told = "", 0
+for many in (1, 2, 9, 10000):
+    k = 0
+    while True:
+        d = Card(image)
+        up(d)
+        d.n, d.no = 0, (k, k + many)
+        err = 0
+        try: os.rename("/sd/a/x.new", "/sd/a/x")
+        except OSError as e: err = e.errno
+        done, d.no = d.n <= k, ()
+        told += err != 0
+        if err:
+            try: os.remove("/sd/a/x.new")
+            except OSError: pass
+        if of("/sd/a/x") != new and not (err and of("/sd/a/x") == old): bad += "x"
+        with open("/sd/a/x.new", "wb") as f: f.write(b"3" * 5000)
+        os.rename("/sd/a/x.new", "/sd/a/x")
+        vfs.umount("/sd")
+        up(d)
+        if of("/sd/a/x") != b"3" * 5000 or sorted(os.listdir("/sd/a")) != ["dir", "x"]: bad += "l"
+        vfs.umount("/sd")
+        if done: break
+        k += 1
+print("refused", repr(bad), told > 0)
 """
 
 
@@ -393,11 +421,14 @@ def test_python_s_rename_over_a_file_has_the_old_or_the_new_at_every_cut(tmp_pat
     a cut there left the name with nothing (tools/patch_fatfs_move.py, A FILE
     OVER ANOTHER). Cut at every block it writes, the name reads as the old
     file and then as the new one, and no second name of either is left. A
-    folder is not gone over, and what was to go there stays."""
+    folder is not gone over, and what was to go there stays. On a card that
+    refuses writes, one or many, the program is told or the file is there; it
+    takes its own away, and the next rename finds the volume sound."""
     exe = require_unix_mp("moy_store", why="os.rename over a file on a FAT volume")
     script = tmp_path / "over.py"
     script.write_text(OVER.replace("@SMALL@", str(SMALL)), encoding="utf-8")
     done = subprocess.run([exe, "-X", "heapsize=32M", str(script)], capture_output=True,
                           text=True, timeout=60)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert done.stdout.splitlines() == ["folder 17 ['dir', 'x', 'x.new']", "on True"], done.stdout
+    assert done.stdout.splitlines() == [
+        "folder 17 ['dir', 'x', 'x.new']", "on True", "refused '' True"], done.stdout
