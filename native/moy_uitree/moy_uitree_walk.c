@@ -1603,7 +1603,7 @@ static void label_rows_m(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int 
     // however long unwrapped, none for an empty text cut by character
     if ((t & LT_WRAP) == LT_CHAR && !n1)
         return;
-    int face = ((t >> LT_FACE_SHIFT) & 7) - 1;
+    int face = (t & LT_DISPLAY) ? MOY_UI_FONT_DISPLAY : ((t >> LT_FACE_SHIFT) & 7) - 1;
     if ((t & LT_TEXT) && face < 0)
         face = MOY_UI_FONT_UI;          // size="text": drawn in the face it is measured in (`natural`)
     if ((t & LT_FIT) && face >= 0) {
@@ -1704,6 +1704,38 @@ static int col_h(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int m
         }
     }
     return h;
+}
+
+// What a group of size="large" draws through: the frame's sink with `large` set, or `s` itself.
+// large_off undoes it, `was` what the context answered.
+typedef struct {
+    moy_ui_sink_t s;
+    int was, seek;
+    const moy_ui_sink_t *sink;
+} large_t;
+
+static const moy_ui_sink_t *large_on(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, large_t *l)
+{
+    l->was = -1;
+    if (NODE(k)->kind != UIT_GROUP || !(NODE(k)->nbtn & GR_LARGE) || s->large)
+        return s;
+    l->s = *s;
+    l->s.large = 1;
+    l->was = moy_ui_api_large(c, 1);
+    l->seek = e->seek_row;
+    e->seek_row = moy_ui_api_seek_row(c);
+    l->sink = e->sink;
+    e->sink = &l->s;
+    return &l->s;
+}
+
+static void large_off(uit_t *e, moy_ui_ctx_t *c, const large_t *l)
+{
+    if (l->was < 0)
+        return;
+    moy_ui_api_large(c, l->was);
+    e->seek_row = l->seek;
+    e->sink = l->sink;
 }
 
 static void walk(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row);
@@ -3434,8 +3466,20 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         if (NODE(g)->lit == 1) {        // look="card": its card's plate behind the cell
             moy_ui_api_at(c, cell[0], cell[1], cell[2], cell[3]);
             moy_ui_api_card_at(c, s);
+        } else if (NODE(g)->lit == 3) { // look="night"
+            moy_ui_night(s, (moy_ui_box_t){(int16_t)cell[0], (int16_t)cell[1], (int16_t)cell[2], (int16_t)cell[3]});
         }
-        moy_ui_api_at(c, cell[0], cell[1], cell[2], cell[3]);
+        // its own pad= in from the card, and align= by the height it drew at last: a column
+        // shorter than its cell is a region of its own height, set in the middle or at the end
+        int32_t in = space_unit(e) * NODE(g)->btn, box[4];
+        moy_ui_inset32(cell, in, in, box);
+        int32_t high = box[3], drew = 0;
+        int lies = NODE(g)->nbtn & GR_ALIGN;
+        if (lies && (drew = moy_ui_api_scroll_rows(c, span_of(sid, strlen(sid)))) > 0 && drew < high) {
+            box[1] += lies == 1 ? (high - drew) / 2 : high - drew;
+            box[3] -= box[1] - cell[1] - in;
+        }
+        moy_ui_api_at(c, box[0], box[1], box[2], box[3]);
         int32_t cg = (e->flags & UIT_F_GEN) && gen_ok(e) ? uit_cell_gen(e, g) : -1;
         moy_ui_over_t go;           // the region carries a gen of its own, as a cards list's does
         moy_ui_over_none(&go);
@@ -3445,19 +3489,30 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         uint8_t was = e->in_cell;
         int32_t room[4];
         memcpy(room, e->rect, sizeof room);
-        memcpy(e->rect, cell, sizeof cell);     // a split in it is laid out in its cell
+        memcpy(e->rect, box, sizeof box);       // a split in it is laid out in its cell
         e->in_cell = 1;
-        if (across && (N->lit & SP_ALIGN) == 1) {
-            int used = col_h(e, c, s, g, model, row);
-            if (used >= 0)
-                moy_ui_api_space(c, (cell[3] - used) / 2);
+        large_t big;
+        const moy_ui_sink_t *gs = large_on(e, c, s, g, &big);
+        moy_ui_sink_t night;
+        if (NODE(g)->lit == 3) {
+            night = *gs;
+            night.night = 1;
+            gs = &night;
         }
-        walk(e, c, s, g, model, row);
+        if (across && (N->lit & SP_ALIGN) == 1) {
+            int used = col_h(e, c, gs, g, model, row);
+            if (used >= 0)
+                moy_ui_api_space(c, (box[3] - used) / 2);
+        }
+        walk(e, c, gs, g, model, row);
+        large_off(e, c, &big);
         e->in_cell = was;
         e->on_plate = plate;
         memcpy(e->rect, room, sizeof room);
         moy_ui_api_end(c, s);
         moy_ui_api_scroll(c, s, span_of("", 0), NULL);
+        if (lies && moy_ui_api_scroll_rows(c, span_of(sid, strlen(sid))) != drew)
+            c->owe = 1;                 // it lies where its new height sets it next frame
         moy_ui_api_at(c, e->rect[0], e->rect[1], e->rect[2], e->rect[3]);
     }
     if (over > 0) {
@@ -4128,11 +4183,13 @@ static int32_t col_gap(uit_t *e, int k, int model, int row)
     return space_of(e, NODE(k)->t_value, model, row, dflt);
 }
 
+// A flowing group's margin: its card's, and its own pad=.
 static int32_t col_card_pad(const uit_t *e, int k)
 {
+    int32_t own = NODE(k)->kind == UIT_GROUP ? space_unit(e) * NODE(k)->btn : 0;
     if (NODE(k)->lit != 1)
-        return 0;
-    return (e->flags & UIT_F_DESK) ? 8 : 6 * e->fs;
+        return own;
+    return own + ((e->flags & UIT_F_DESK) ? 8 : 6 * e->fs);
 }
 
 static int32_t te_ring_pad(const uit_t *e, int k)
@@ -4153,9 +4210,12 @@ static int32_t col_h_at(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k
     int32_t iw = w - 2 * pad > 1 ? w - 2 * pad : 1;
     int32_t h = 0;
     int n = 0;
+    large_t big;
+    s = large_on(e, c, s, k, &big);
     KIDS(k, g)
     if (flow_shown(e, g, model, row))
         h += flow_h(e, c, s, g, model, row, x + pad, y + pad, iw) + (n++ ? col_gap(e, k, model, row) : 0);
+    large_off(e, c, &big);
     return n ? h + 2 * pad : 0;
 }
 
@@ -4263,7 +4323,7 @@ static void col_draw(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, i
                      const int32_t r[4])
 {
     int32_t pad = col_card_pad(e, k);
-    if (pad > 0) {
+    if (NODE(k)->lit == 1) {
         moy_ui_box_t box = {(int16_t)r[0], (int16_t)r[1], (int16_t)r[2], (int16_t)r[3]};
         int desk = (c->cls ? (MOY_UI_DESK | MOY_UI_CARDED) : 0) | (c->win == 1 ? MOY_UI_WINDOW : 0);
         int32_t saved[4];
@@ -4276,6 +4336,8 @@ static void col_draw(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, i
     }
     int32_t ix = r[0] + pad, iw = r[2] - 2 * pad > 1 ? r[2] - 2 * pad : 1;
     int32_t y = r[1] + pad;
+    large_t big;
+    s = large_on(e, c, s, k, &big);
     KIDS(k, g) {
         if (!flow_shown(e, g, model, row))
             continue;
@@ -4287,6 +4349,7 @@ static void col_draw(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, i
         flow_draw(e, c, s, g, model, row, cell);
         y += h + col_gap(e, k, model, row);
     }
+    large_off(e, c, &big);
 }
 
 static int scroll_clip_push(const moy_ui_ctx_t *c, const moy_ui_sink_t *s, int32_t saved[4])
@@ -5572,7 +5635,9 @@ static void draw_node(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, 
             moy_ui_api_group_rules(c, s);       // look="rules": its rows ruled apart
         else
             moy_ui_api_group(c, s, sspan(e, a1, n1), NULL);
-        walk(e, c, s, k, model, row);
+        large_t big;
+        walk(e, c, large_on(e, c, s, k, &big), k, model, row);
+        large_off(e, c, &big);
         moy_ui_api_group(c, s, span_of("", 0), NULL);
         break;
     }
@@ -6145,6 +6210,12 @@ static uint32_t role_font(int role, moy_font_info_t *fi)
     return moy_ui_font(moy_ui_cart_on(), role, fi);
 }
 
+// ...as the frame's sink draws it, a large group's a role up.
+static uint32_t sink_font(const uit_t *e, int role, moy_font_info_t *fi)
+{
+    return role_font(e->sink && e->sink->large ? moy_ui_large_role(role) : role, fi);
+}
+
 // A text editor's line pitch: a version 2 mono face's glyph box, else its line and a lead.
 static int32_t pitch(const uit_t *e)
 {
@@ -6607,7 +6678,7 @@ static int32_t natural(uit_t *e, int k, int model, int row, int32_t h)
         // its label in the face and at the scale it draws in, and its plate's pads and icon
         moy_font_info_t fi;
         at = text(e, k, 0, model, row, &n);
-        return text_px(role_font(MOY_UI_FONT_UI, &fi), e->scratch.p + at, n, e->fs) + 28 * e->fs;
+        return text_px(sink_font(e, MOY_UI_FONT_UI, &fi), e->scratch.p + at, n, e->fs) + 28 * e->fs;
     }
     if (N->kind == UIT_STATUS) {
         at = text(e, k, 0, model, row, &n);
@@ -6618,7 +6689,7 @@ static int32_t natural(uit_t *e, int k, int model, int row, int32_t h)
                 return -1;              // a line of fields grows
         moy_font_info_t fi;
         int mn, pad = moy_ui_metrics(MOY_UI_K_STATUS, &mn)[1] * e->fs;
-        return text_px(role_font(MOY_UI_FONT_UI, &fi), p, n, e->fs) + 2 * pad + 2;
+        return text_px(sink_font(e, MOY_UI_FONT_UI, &fi), p, n, e->fs) + 2 * pad + 2;
     }
     if (N->kind == UIT_SLIDER && (N->lit & NL_BLOCKS)) {
         // a meter with no label: 10 units a step and 12 more (its blocks' margins); labelled, a fill
@@ -6647,7 +6718,7 @@ static int32_t natural(uit_t *e, int k, int model, int row, int32_t h)
             ic = n ? (16 + ((e->flags & UIT_F_DESK) ? 6 : 4)) * e->fs : 0;
         }
         at = text(e, k, 0, model, row, &n);
-        return text_px(role_font(MOY_UI_FONT_UI, &fi), e->scratch.p + at, n, e->fs) + 8 * e->fs + ic;
+        return text_px(sink_font(e, MOY_UI_FONT_UI, &fi), e->scratch.p + at, n, e->fs) + 8 * e->fs + ic;
     }
     if (N->kind == UIT_CANVAS && N->t_value >= 0 && !(N->lit & CV_GROW)) {
         if (e->tmpls[N->t_value].lit && !int_of(e, N->t_value, model, row, 0))

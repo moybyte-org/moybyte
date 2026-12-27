@@ -121,3 +121,13 @@
 120 mic
 121 handbook
 122 terminal
+123 cloud
+124 sun_cloud
+125 rain
+126 snow
+127 storm
+128 fog
+129 wind
+130 timer
+131 bell
+132 drop

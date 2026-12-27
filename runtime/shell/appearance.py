@@ -2104,14 +2104,14 @@ class Appearance:
                 src = font_file(f)         # a face custom was made without
         if src is None:
             return 0
-        rc, fid = _ui_draw.font_load(src, when)
+        rc, fid = _ui_draw.font_load(src, when, f if _fontset.face(f) else None)
         if rc == _FONT_FULL:
             # The slots are the process's: where no kernel frees them with
             # the VM (a host, a test), the theme's are all they keep.
             _ui_draw.font_reset()
             _FONTS.clear()
             _FULL[0] = True
-            rc, fid = _ui_draw.font_load(src, when)
+            rc, fid = _ui_draw.font_load(src, when, f if _fontset.face(f) else None)
         if fid is None:
             return 0
         _FONTS[key] = fid

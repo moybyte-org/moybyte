@@ -1781,16 +1781,16 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
     if (kind == UIT_LABEL && (!strcmp(name, "wrap") || !strcmp(name, "face") || !strcmp(name, "align") ||
                               !strcmp(name, "lines"))) {
         static const char *const WRAPS[] = {"cut", "word", "char"}, *const ALIGNS[] = {"start", "center", "end"};
-        static const char *const FACES[] = {"ui", "title", "mono", "caption", "key", "op", "result"};
+        static const char *const FACES[] = {"ui", "title", "mono", "caption", "key", "op", "result", "display"};
         static const uint8_t CENTRE[] = {0, 1, 4};
-        int i = name[0] == 'w' ? lit_index(src, WRAPS, 3) : name[0] == 'f' ? lit_index(src, FACES, 7)
+        int i = name[0] == 'w' ? lit_index(src, WRAPS, 3) : name[0] == 'f' ? lit_index(src, FACES, 8)
                 : name[0] == 'a' ? lit_index(src, ALIGNS, 3) : (int)strtol(src, NULL, 10);
         if (i < 0)
             return uit_fail(e, UIT_E_KIND, UIT_MSG("label %s=%s", "%s %s"), name, src);
         if (name[0] == 'w')
             N->nbtn = (uint16_t)((N->nbtn & ~LT_WRAP) | i);
         else if (name[0] == 'f')
-            N->nbtn |= (uint16_t)((i + 1) << LT_FACE_SHIFT);
+            N->nbtn |= (uint16_t)(i == 7 ? LT_DISPLAY : (i + 1) << LT_FACE_SHIFT);
         else if (name[0] == 'a')
             N->nbtn |= (uint16_t)(CENTRE[i] << LT_ALIGN_SHIFT);
         else
@@ -1876,7 +1876,8 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
             N->lit |= bit;
         return add_prop(e, node, name, src, repr, PK_LIT, (N->lit & bit) != 0);
     }
-    if ((kind == UIT_SPLIT || kind == UIT_GRID) && (!strcmp(name, "pad") || !strcmp(name, "gap"))) {
+    if ((kind == UIT_SPLIT || kind == UIT_GRID || (kind == UIT_GROUP && name[0] == 'p')) &&
+        (!strcmp(name, "pad") || !strcmp(name, "gap"))) {
         // an int at 1x (the engine scales it), given as a literal
         long v = -1;
         if (*src >= '0' && *src <= '9') {
@@ -2355,9 +2356,23 @@ int uit_prop(uit_t *e, int node, const char *name, const char *src, const char *
     }
     if (!strcmp(name, "cols") && kind == UIT_TABLE)
         return add_prop(e, node, name, src, repr, PK_LIT, 0);      // a column's header, one prop each
+    if (kind == UIT_GROUP && !strcmp(name, "align")) {
+        static const char *const ALIGNS[] = {"start", "center", "end"};
+        int i = lit_index(src, ALIGNS, 3);
+        if (i < 0)
+            return uit_fail(e, UIT_E_KIND, UIT_MSG("group %s=%s", "%s %s"), name, src);
+        N->nbtn = (uint16_t)((N->nbtn & ~GR_ALIGN) | i);
+        return add_prop(e, node, name, src, repr, PK_LIT, i);
+    }
+    if (kind == UIT_GROUP && !strcmp(name, "size")) {
+        // "large": its rows and controls a finger's size from standing, its words a role up
+        N->nbtn = (uint16_t)(!strcmp(src, "large") ? N->nbtn | GR_LARGE : N->nbtn & ~GR_LARGE);
+        return add_prop(e, node, name, src, repr, PK_LIT, (N->nbtn & GR_LARGE) != 0);
+    }
     if (!strcmp(name, "look") && kind == UIT_GROUP) {
-        // "card": a captionless group drawn as a card (lit 1); "rules": its rows ruled apart (2)
-        N->lit = (uint8_t)(!strcmp(src, "card") ? 1 : !strcmp(src, "rules") ? 2 : 0);
+        // "card": a captionless group drawn as a card (lit 1); "rules": its rows ruled apart (2);
+        // "night": a split's cell black in every theme, its words quiet (3)
+        N->lit = (uint8_t)(!strcmp(src, "card") ? 1 : !strcmp(src, "rules") ? 2 : !strcmp(src, "night") ? 3 : 0);
         return add_prop(e, node, name, src, repr, PK_LIT, N->lit);
     }
     if (!strcmp(name, "look") && kind == UIT_FOOT) {
@@ -2540,12 +2555,19 @@ static void mark_tree(const uit_t *e, int k, uint8_t *m, int cur, int hint_only)
         mark_tree(e, g, m, cur, hint_only);
 }
 
-// Whether a split's cell `g` lies on more than the page's ground: a card's plate. A region there
-// cannot be drawn again alone, over that ground: it, and what stands in it, carries no gen, and
-// the page's counts what it reads.
+// Whether a split's cell `g` lies on more than the page's ground: a card's plate, a slot, the
+// night or a picture. A region there cannot be drawn again alone, over that ground: it, and what
+// stands in it, carries no gen, and the page's counts what it reads.
 int uit_plated(const uit_t *e, int g)
 {
-    return e->nodes[g].kind == UIT_GROUP && e->nodes[g].lit == 1;
+    if (e->nodes[g].kind != UIT_GROUP)
+        return 0;
+    if (e->nodes[g].lit == 1 || e->nodes[g].lit == 3 || e->nodes[g].lit == 4)
+        return 1;
+    for (int p = e->nodes[g].props; p != (int)UIT_NONE; p = e->props[p].next)
+        if (!strcmp(uit_str(e, e->props[p].name), "image"))
+            return 1;
+    return 0;
 }
 
 // What lies outside the page's cells (a cards list each, but one in the page's flow): each node's reads but a cur='s, and

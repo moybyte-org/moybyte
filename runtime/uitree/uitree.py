@@ -1569,7 +1569,7 @@ _C = {"shown": "cond"}
 SCHEMA = {
     "page": {"title": "text", "status": "text", "shown": "action0", "arg": "lit", "world": "lit", "back": "lit",
              "rect": "ints"},
-    "group": dict(_C, caption="text", close="action0", look="lit", gap="int"),
+    "group": dict(_C, caption="text", close="action0", look="lit", gap="int", size="lit", pad="lit", align="lit"),
     "label": dict(_C, text="text", tone="text", wrap="lit", face="lit", size="lit", icon="text",
                   lines="lit", align="lit", scale="int", w="int"),
     "rule": dict(_C),
@@ -1817,6 +1817,10 @@ def page(title, **p):
 
 
 def group(caption="", **p):
+    """A column of rows under its caption: `look="card"` on a card, `"rules"`
+    ruled apart; `size="large"` its rows and controls a finger's size from
+    standing and its words a type role up; `pad=` its own margin; `align=`
+    where a column shorter than its split's cell lies."""
     return _node("group", None, dict(p, caption=caption), _caller())
 
 

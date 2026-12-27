@@ -1138,11 +1138,23 @@
      "level": 2
     },
     "look": {
-     "type": "word:card,rules",
+     "type": "word:card,rules,night",
      "level": 2
     },
     "gap": {
      "type": "int",
+     "level": 2
+    },
+    "size": {
+     "type": "word:large",
+     "level": 2
+    },
+    "pad": {
+     "type": "int",
+     "level": 2
+    },
+    "align": {
+     "type": "word:start,center,end",
      "level": 2
     }
    }
@@ -1244,7 +1256,7 @@
      "level": 1
     },
     "face": {
-     "type": "word:ui,title,mono,caption,result",
+     "type": "word:ui,title,mono,caption,result,display",
      "level": 1
     },
     "size": {

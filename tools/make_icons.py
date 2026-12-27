@@ -20,6 +20,10 @@ Every set fills the slots of `pixel/slots.txt`.
   pixel art in every set. Redo is undo's mirror, in both kinds: its
   source is never read.
 
+THE OUTLINES are the weather's, the timer's and the bell's line art as filled
+shapes, for an icon beside a display label's text, in every theme:
+tools/icon_outlines.py, whose OUTLINED lists them.
+
   build    every set -> native/moy_ui/icons/<set>[.fill]-<size>.fnt and
            set.json (the files, the sets each tier takes, the slots, the
            rasteriser's version), the pixel set from pixel_icons.py, the
@@ -75,6 +79,8 @@ import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import icon_outlines  # noqa: E402
 ICONS = os.path.join(ROOT, "native", "moy_ui", "icons")
 THEMES = os.path.join(ROOT, "native", "moy_ui", "themes")
 PIXEL = os.path.join(ICONS, "pixel", "system_icons.moygfx")
@@ -109,7 +115,10 @@ FILLS = {
              "export": "#f5c542", "warn": "#f5c542", "brush": "#e2582e", "pointer": "#ffffff",
              "grid": "#9fd0ff", "volume": "#c9d3e6", "trophy": "#f5c542", "lock": "#f5c542",
              "heart": "#e2582e", "spark": "#f5c542", "smile": "#f5c542", "key": "#f5c542",
-             "sun": "#f5c542", "mic": "#c9d3e6", "handbook": "#e2582e", "terminal": "#c9d3e6"},
+             "sun": "#f5c542", "mic": "#c9d3e6", "handbook": "#e2582e", "terminal": "#c9d3e6",
+             "cloud": "#d5e6f7", "sun_cloud": "#d5e6f7", "rain": "#d5e6f7", "snow": "#d5e6f7",
+             "storm": "#b8c0cc", "fog": "#d5e6f7", "timer": "#ffffff", "bell": "#f5c542",
+             "drop": "#9fd0ff"},
 }
 
 
@@ -186,6 +195,7 @@ def junior_file(size):
     return "junior-%d.fnt" % size
 
 
+OUTLINES = os.path.join(os.pardir, "moy_ui_icon_paths.h")
 JUNIOR_PICS = os.path.join("junior", "junior.moyjr")
 JUNIOR_CLEAR = 255
 JUNIOR_COLS = 8
@@ -307,6 +317,13 @@ def build_font(set_name, layer, size, names=None, source=None):
     return data[:12] + struct.pack("<I", len(data)) + data[16:]
 
 
+def outlines():
+    def read(slot):
+        with open(os.path.join(ICONS, "smooth", DEFAULT_SET, slot + ".svg")) as f:
+            return f.read()
+    return icon_outlines.header(slots(), read).encode()
+
+
 def _pointers():
     sys.path.insert(0, os.path.join(ICONS, "pointer"))
     try:
@@ -424,6 +441,7 @@ def build_all():
         junior[fn[:-4]] = {"size": size, "bytes": len(files[fn])}
     tiers[JUNIOR_TIER] = tiers[JUNIOR_TIER] + sorted(junior)
     files[JUNIOR_PICS] = junior_pictures()
+    files[OUTLINES] = outlines()
     pt = _pointers()
     ptrs = {}
     for family in pt.FAMILIES:

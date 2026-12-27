@@ -605,10 +605,13 @@ def install(m, lib, h, counts, glyphs, kinds, states, tokens):
         lib.moy_canvas_cart(1 if m else 0)      # the canvases' colour mask with it
         return lib.moy_ui_cart_text(m)
 
-    def font_load(src, when=0):
+    def font_load(src, when=0, name=None):
         b = bytes(src)
         fid = c.c_uint32()
         rc = lib.moy_font_load(b, len(b), when, c.byref(fid))
+        if rc == 0 and name is not None:
+            f = name.encode()
+            lib.moy_font_named(fid.value, f, len(f))
         return rc, (fid.value if rc == 0 else None)
 
     def font_free(font):

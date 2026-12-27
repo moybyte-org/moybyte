@@ -338,9 +338,15 @@ int mg_path_fill(uint16_t *dst, size_t cap, int dw, const int32_t *pts, int npts
 
 // -- the faces --------------------------------------------------------------------
 
+#pragma weak moy_path_inter
+
 static const moy_path_face_t *face_of(int face, int size) {
     if (face < 0 || face >= MOY_PATH_FACES || size <= 0 || size > MOY_PATH_SIZE_MAX) {
         return NULL;
+    }
+    if (face >= MOY_PATH_FIGURES) {
+        const moy_path_face_t *lent = moy_path_inter;
+        return lent == NULL ? NULL : lent + (face - MOY_PATH_FIGURES);
     }
     return &PF_FACES[face];
 }
@@ -585,6 +591,26 @@ int mg_path_text(uint16_t *dst, size_t cap, int dw, int face, int size, int x, i
     return pen;
 }
 
+int mg_path_glyph(uint16_t *dst, size_t cap, int dw, int face, int size, int x, int y, int b,
+                  int col, int cam_x, int cam_y, int cx0, int cy0, int cx1, int cy1) {
+    const moy_path_face_t *f = face_of(face, size);
+    if (f == NULL) {
+        return -1;
+    }
+    if (b < 0x20 || b > 0xff || (b > 0x7e && b < 0xa0) || f->glyphs[b - 0x20].adv == 0) {
+        return 0;
+    }
+    int ne = 0, bx0, by0, bx1, by1;
+    if (!glyph_edges(f, b, size, x - cam_x * ONE, y - cam_y * ONE, &ne)) {
+        return -1;
+    }
+    if (bounds(ne, dw, cap, cx0, cy0, cx1, cy1, &bx0, &by0, &bx1, &by1)
+            && raster(dst, cap, dw, ne, bx0, by0, bx1, by1, (uint16_t)col) < 0) {
+        return -1;
+    }
+    return 1;
+}
+
 int moy_path_width(int face, int size, const uint8_t *s, size_t n) {
     const moy_path_face_t *f = face_of(face, size);
     if (f == NULL) {
@@ -604,13 +630,27 @@ int moy_path_width(int face, int size, const uint8_t *s, size_t n) {
     return pen;
 }
 
+int moy_path_covers(int face, const uint8_t *s, size_t n) {
+    const moy_path_face_t *f = face_of(face, 1);
+    if (f == NULL) {
+        return 0;
+    }
+    for (size_t i = 0; i < n;) {
+        if (f->glyphs[next_byte(s, n, &i) - 0x20].adv == 0) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 int moy_path_metrics(int face, int out[3]) {
-    if (face < 0 || face >= MOY_PATH_FACES) {
+    const moy_path_face_t *f = face_of(face, 1);
+    if (f == NULL) {
         out[0] = out[1] = out[2] = 0;
         return 0;
     }
-    out[0] = PF_FACES[face].upm;
-    out[1] = PF_FACES[face].ascent;
-    out[2] = PF_FACES[face].descent;
+    out[0] = f->upm;
+    out[1] = f->ascent;
+    out[2] = f->descent;
     return 1;
 }

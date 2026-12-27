@@ -6,6 +6,9 @@
 
 #include "moy_codec.h"
 #include "moy_text.h"
+#include "moy_path.h"
+
+#pragma weak mg_path_glyph
 #include "moy_gfx_base.h"
 #include "moy_gfx_kernels.h"
 #include "moy.h"
@@ -40,11 +43,13 @@ typedef struct {
     mg_font_t f;
     font2_t f2;
     uint8_t version, line, ascent;
+    int8_t outline;             // moy_font_named: its family's MOY_PATH_* face, -1 none
+    uint8_t em;                 // ...and the size its bitmaps are of
 } row_t;
 
 static const row_t PETME128 = {{moy_font_data, NULL, MOY_TEXT_CELL, MOY_TEXT_CELL, 1,
                                 FONT_FIRST, FONT_GLYPHS},
-                               {0}, 0, MOY_TEXT_CELL, MOY_TEXT_ASCENT};
+                               {0}, 0, MOY_TEXT_CELL, MOY_TEXT_ASCENT, -1, 0};
 
 // A loaded font: the file, owned, and the row read out of it. An id is the
 // slot's number (1 up) in its low byte and the slot's generation above, which
@@ -239,6 +244,32 @@ static void read_row(row_t *r, const uint8_t *buf) {
     f->h = r->ascent + deep;
 }
 
+void moy_font_named(uint32_t font, const uint8_t *name, size_t n) {
+    static const struct { const char *fam; uint8_t face, bold; } FAMS[] = {
+        {"atkinson-", MOY_PATH_SANS, MOY_PATH_SANS_BOLD},
+        {"inter-", MOY_PATH_INTER_BOOK, MOY_PATH_INTER}};
+    if (font_row(font) == NULL || (font & 0xff) == 0) {
+        return;
+    }
+    row_t *r = &s_fonts[(font & 0xff) - 1].r;
+    for (size_t i = 0; i < sizeof FAMS / sizeof FAMS[0]; i++) {
+        size_t k = strlen(FAMS[i].fam);
+        if (n < k + 6 || memcmp(name, FAMS[i].fam, k) != 0) {
+            continue;
+        }
+        int num[2] = {0, 0};
+        for (int w = 0; w < 2; w++, k++) {
+            for (; k < n && name[k] >= '0' && name[k] <= '9'; k++) {
+                num[w] = num[w] * 10 + name[k] - '0';
+            }
+        }
+        if (num[0] > 0 && num[0] < 256) {
+            r->em = (uint8_t)num[0];
+            r->outline = (int8_t)(num[1] >= 600 ? FAMS[i].bold : FAMS[i].face);
+        }
+    }
+}
+
 // The two moments a session loads a font at (moy_text.h): each block is a late
 // site of its own (moy_kmem_late.h), where any other font loaded after the
 // mark is a mistake THE LATE CHECK stops at.
@@ -272,6 +303,7 @@ int moy_font_load(const uint8_t *src, size_t n, moy_font_when_t when, uint32_t *
     sl->buf = buf;
     sl->n = (uint32_t)n;
     read_row(&sl->r, buf);
+    sl->r.outline = -1;
     sl->gen = (sl->gen + 1) & 0xffffffu;
     if (sl->gen == 0) {
         sl->gen = 1;
@@ -557,8 +589,21 @@ static void glyph2(pass_t *p, int b, int x, int y) {
     int x0 = gx > t->cx0 ? gx : t->cx0, x1 = gx1 < t->cx1 ? gx1 : t->cx1;
     int y0 = gy > t->cy0 ? gy : t->cy0, y1 = gy1 < t->cy1 ? gy1 : t->cy1;
     int known = gx >= p->xr && x0 >= p->kx0 && x1 <= p->kx1 && y0 >= p->ky0 && y1 <= p->ky1;
-    mg_glyph_cov(t->px, t->cap, t->dw, f->cov + u24_at(g), g[3], g[4], f->bpp, gx, gy, &p->ink,
-                 known, scale, t->cx0, t->cy0, t->cx1, t->cy1);
+    int face = p->r->outline;
+    if (t->light) {
+        face = face == MOY_PATH_SANS_BOLD ? MOY_PATH_SANS : face == MOY_PATH_INTER ? MOY_PATH_INTER_BOOK : face;
+    }
+    if (t->smooth && scale > 1 && face >= 0 && mg_path_glyph != NULL
+            && mg_path_glyph(t->px, t->cap, t->dw, face, p->r->em * scale * 64, x * 64,
+                             (y + p->r->ascent * scale) * 64, b, p->ink.col, t->cam_x, t->cam_y,
+                             t->cx0, t->cy0, t->cx1, t->cy1) == 1) {
+        s_lanes[1]++;
+        p->xr = gx1 > p->xr ? gx1 : p->xr;
+        return;
+    }
+    (t->smooth && scale > 1 ? mg_glyph_smooth : mg_glyph_cov)(
+        t->px, t->cap, t->dw, f->cov + u24_at(g), g[3], g[4], f->bpp, gx, gy, &p->ink,
+        known, scale, t->cx0, t->cy0, t->cx1, t->cy1);
     s_lanes[known || p->whole ? 0 : 1]++;
     if (gx1 > p->xr) {
         p->xr = gx1;

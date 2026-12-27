@@ -1962,7 +1962,7 @@ static moy_text_target_t ctx_text_target(const moy_gfx_draw_ctx_obj_t *c) {
     const int32_t *st = c->st;
     moy_text_target_t t = {c->px, (size_t)c->cap, (int)st[ST_W], (int)st[ST_CAM_X],
                            (int)st[ST_CAM_Y], (int)st[ST_CX0], (int)st[ST_CY0],
-                           (int)st[ST_CX1], (int)st[ST_CY1]};
+                           (int)st[ST_CX1], (int)st[ST_CY1], 0, 0};
     return t;
 }
 

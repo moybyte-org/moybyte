@@ -106,6 +106,11 @@ typedef enum { MOY_FONT_START, MOY_FONT_CHANGED, MOY_FONT_OPENED } moy_font_when
 // its own. MOY_FONT_OK with *id set, or a refusal with nothing loaded.
 int moy_font_load(const uint8_t *src, size_t n, moy_font_when_t when, uint32_t *id);
 
+// Say which face of the font set a loaded font is, `name` its file's (`inter-15-500-4.fnt`): where
+// moy_path.h has that family's outline, a target's `smooth` draws each letter from it at the scale,
+// at the place the font gives it.
+void moy_font_named(uint32_t font, const uint8_t *name, size_t n);
+
 // Free a loaded font's row; its id is refused from then on. 1, or 0 for an id
 // that names no loaded font (petme128 is never freed).
 int moy_font_free(uint32_t font);
@@ -137,13 +142,17 @@ int64_t moy_text_print_font_use(uint32_t font);
 void moy_text_lanes(uint32_t out[2]);
 
 // Where text lands: an RGB565 buffer `dw` pixels wide holding `cap` pixels,
-// the camera and the clip (buffer space, exclusive right and bottom).
+// the camera and the clip (buffer space, exclusive right and bottom). `smooth`:
+// a version 2 font at a scale of 2 up draws its edges between its pixels
+// (mg_glyph_smooth), none of its measures moved.
 typedef struct {
     uint16_t *px;
     size_t cap;
     int dw;
     int cam_x, cam_y;
     int cx0, cy0, cx1, cy1;
+    int smooth;
+    int light;                  // `smooth`: a semibold font from its family's regular outline
 } moy_text_target_t;
 
 // Fill a rect into a target: camera-offset, clipped to the clip and the

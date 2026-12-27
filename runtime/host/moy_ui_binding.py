@@ -84,6 +84,7 @@ _SIGS = (
     ("moy_text_cut_px", [c.c_uint32, _P, _Z, _I, _I, c.POINTER(_I)], _Z),
     ("moy_text_covers", [c.c_uint32, _P, _Z], _I),
     ("moy_font_load", [_P, _Z, c.c_int, c.POINTER(c.c_uint32)], _I),
+    ("moy_font_named", [c.c_uint32, _P, _Z], None),
     ("moy_font_free", [c.c_uint32], _I),
     ("moy_ui_font_free", [c.c_uint32], _I),
     ("moy_font_info", [c.c_uint32, c.c_void_p], _I),

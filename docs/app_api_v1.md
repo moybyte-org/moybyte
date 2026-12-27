@@ -1255,7 +1255,7 @@ has a menu; `rename` F2, `new` N and Ctrl+N, `duplicate` Ctrl+D, `delete` Del an
 / and Ctrl+F on a desk keyboard, the T-Deck reaching rename, duplicate and delete in the
 row's menu; Shift+F10 and the Menu key are M; `swipe_left` and `swipe_right` a finger or a
 pointer pressed and let go well to that side, which then taps nothing under it: the page
-beside this one, `moy_ui_api_swipes`). A verb is a role, never a letter, so every
+beside this one, `moy_ui_api_swipes`; level 29). A verb is a role, never a letter, so every
 app's F2 is Rename (docs/history/input_review_2026-12.md §5.2). One engine rule runs these keys on
 every tier (`native/moy_uitree/moy_uitree.h`'s `uit_role_keys`): on the focused row where
 the action hangs from a list's node, else on the page, never into a field's open edit or

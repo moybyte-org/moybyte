@@ -49,7 +49,7 @@ _SOURCES = ("moy_buf.h", "moy_canvas.h", "moy_present.h", "moy_screen_slot.h",
             "moy_ui.h", "moy_ui.c", "moy_ui_glyph.c", "moy_ui_draw.c", "moy_ui_paint.c", "moy_ui_depth.c", "moy_ui_parts.c",
             "moy_ui_interact.c", "moy_ui_api.h", "moy_ui_over_keys.h", "moy_ui_api_int.h", "moy_ui_api.c", "moy_ui_api_text.c",
             "moy_ui_api_kept.c", "moy_ui_api_table.c", "moy_ui_api_pop.c", "moy_ui_api_host.c",
-            "moy_ui_text.h", "moy_ui_text.c",
+            "moy_ui_text.h", "moy_ui_icon_paths.h", "moy_ui_inter_faces.h", "moy_ui_text.c",
             "moy_ui_sink.c", "moy_theme.h", "moy_theme.c", "moy_json.h", "moy_json.c",
             "moy_ui_tables.h",
             "moy_ui_tables.c", "moy_str.h", "moy_str.c", "moy_str_table.h", "moy_str_table.c",
@@ -57,7 +57,7 @@ _SOURCES = ("moy_buf.h", "moy_canvas.h", "moy_present.h", "moy_screen_slot.h",
             # builds them (libmoy at RGB565: the flag is in build() below)
             "moy_text.h", "moy_text.c", "moy_gfx_kernels.h", "moy_gfx_kernels.c",
             "moy_gfx_base.h", "moy_gfx_base.c",
-            "moy_shape.h", "moy_shape.c",
+            "moy_shape.h", "moy_shape.c", "moy_path.h", "moy_path.c", "moy_path_faces.h",
             "moy.h", "moy_pixel.h", "moy_canvas.c", "moy_sprite.c", "moy_data.c")
 
 ROLE_LAYER, ROLE_BAKE, ROLE_SCRATCH, ROLE_CACHE, ROLE_PAINT, ROLE_POOL = range(1, 7)

@@ -52,23 +52,39 @@ int mua_row_h(const moy_ui_ctx_t *c) {
     return metric(c->cls ? MOY_UI_M_ROW_STACK_DESK : MOY_UI_M_ROW_STACK) * c->fs;
 }
 
+static int large_unit(const moy_ui_ctx_t *c) {
+    return c->cls ? 2 : c->fs;
+}
+
 // A value row's height (an info, a link, a toggle, a slider, a cycle, a seg,
 // swatches, tabs), and a menu's row's: the stacked row's, MOY_UI_TAP_ROW at least under the board's tap
 // floor, as a list's rows are, so a card's rows keep one rhythm.
 int mua_vrow_h(const moy_ui_ctx_t *c) {
     int h = mua_row_h(c);
-    int least = !c->tap ? 0 : c->tap_row ? c->tap_row : MOY_UI_TAP_ROW;
+    int least = c->large ? MOY_UI_LARGE_ROW * large_unit(c)
+                : !c->tap ? 0 : c->tap_row ? c->tap_row : MOY_UI_TAP_ROW;
     return h < least ? least : h;
 }
 
 // A button's and a field's height: the stacked row's, a finger's at least under the board's tap floor.
 int mua_ctl_h(const moy_ui_ctx_t *c) {
     int h = mua_row_h(c);
+    if (c->large) {
+        int least = MOY_UI_LARGE_CTL * large_unit(c);
+        return h < least ? least : h;
+    }
     return c->tap && !c->cls && h < MOY_UI_TAP_CTL ? MOY_UI_TAP_CTL : h;
 }
 
 int moy_ui_api_seek_row(const moy_ui_ctx_t *c) {
-    return c->cls ? MOY_UI_SEEK_ROW_DESK : c->tap ? MOY_UI_SEEK_ROW_TAP : MOY_UI_SEEK_ROW;
+    return c->large ? MOY_UI_SEEK_ROW_TAP * (c->cls ? 2 : 1)
+           : c->cls ? MOY_UI_SEEK_ROW_DESK : c->tap ? MOY_UI_SEEK_ROW_TAP : MOY_UI_SEEK_ROW;
+}
+
+int moy_ui_api_large(moy_ui_ctx_t *c, int on) {
+    int was = c->large;
+    c->large = (uint8_t)(on != 0);
+    return was;
 }
 
 int mua_inside(moy_ui_box_t b, int x, int y) {
@@ -1536,6 +1552,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     c->elsewhere = (uint8_t)((flags & MOY_UI_ELSEWHERE) ? 1 : 0);
     c->tap = (uint8_t)((flags & MOY_UI_TAP) ? 1 : 0);
     c->tap_row = 0;
+    c->large = 0;
     if (c->elsewhere) {
         // the keys another surface's (the shell's bar): no stop holds focus, and the one that
         // held it takes it back when they come back while it still draws
@@ -4393,6 +4410,10 @@ int moy_ui_api_button(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
             }
             moy_ui_bar_item(s, ib, fl, &bt);
         } else {
+            if (s->night) {
+                bt.colors[0] = 0;
+                bt.colors[1] = bt.colors[2] = MOY_UI_NIGHT_DIM;
+            }
             moy_ui_button(s, b, kid, fl, mua_interact(st), &bt, MOY_UI_PHASE_ALL);
             if (stacked && c->grp_open) {
                 // where it is the group's last row, it is drawn again over
@@ -5119,6 +5140,10 @@ int32_t moy_ui_api_list(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t l
     if (c->tap && rh < MOY_UI_TAP_ROW) {
         rh = MOY_UI_TAP_ROW;        // a row a finger aims at meets the board's floor
     }
+    if (c->large) {
+        int least = two ? MOY_UI_LARGE_ROW2 * large_unit(c) : mua_vrow_h(c);
+        rh = rh < least ? least : rh;
+    }
     int placed = c->has_at;
     if (label.n && !placed) {
         moy_ui_api_label(c, s, label, NULL);
@@ -5278,6 +5303,9 @@ int moy_ui_api_value2(moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_ui_span_t lab
     int rh = moy_ui_row2_h(c->fs, pflags);
     if (c->tap && rh < MOY_UI_TAP_ROW) {
         rh = MOY_UI_TAP_ROW;
+    }
+    if (c->large && rh < MOY_UI_LARGE_ROW2 * large_unit(c)) {
+        rh = MOY_UI_LARGE_ROW2 * large_unit(c);
     }
     int stacked;
     moy_ui_box_t b = mua_place(c, rh, &stacked);
@@ -6378,6 +6406,14 @@ int32_t moy_ui_api_scroll_y(const moy_ui_ctx_t *c, moy_ui_span_t id) {
     }
     const moy_ui_keep_t *k = mua_keep_of((moy_ui_ctx_t *)c, mua_hash(id.p, id.n, SCROLL_SALT));
     return k != NULL ? k->scroll : 0;
+}
+
+int32_t moy_ui_api_scroll_rows(const moy_ui_ctx_t *c, moy_ui_span_t id) {
+    if (c == NULL || id.n == 0) {
+        return 0;
+    }
+    const moy_ui_keep_t *k = mua_keep_of((moy_ui_ctx_t *)c, mua_hash(id.p, id.n, SCROLL_SALT));
+    return k != NULL ? k->rows : 0;
 }
 
 void moy_ui_api_scroll_to(moy_ui_ctx_t *c, moy_ui_span_t id, int32_t y) {

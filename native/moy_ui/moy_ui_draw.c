@@ -75,12 +75,17 @@ typedef struct {
     tfont_t f;                  // the font text draws in
     int run;                    // a compiled run's canvas: petme128 whatever the role
     int cart;                   // the sink's app-cart boundary
+    int large;                  // the sink's large group
     int look;
     const moy_ui_shape_t *sh;   // the theme's shape
     // The part being drawn: its text effect and that effect's colour, and the
     // pressed-label offset (use_part). Zero until a primitive names its part.
     int fx, fx_c, pdx, pdy;
 } draw_t;
+
+static tfont_t sink_font(const draw_t *d, int role) {
+    return role_font(d->cart, d->large ? moy_ui_large_role(role) : role);
+}
 
 static void open_quiet(const moy_ui_sink_t *s, draw_t *d) {
     moy_canvas_row_t *row = (moy_canvas_row_t *)s->dst;
@@ -95,10 +100,13 @@ static void open_quiet(const moy_ui_sink_t *s, draw_t *d) {
     d->t.cy0 = (int)st[MOY_ST_CY0];
     d->t.cx1 = (int)st[MOY_ST_CX1];
     d->t.cy1 = (int)st[MOY_ST_CY1];
+    d->t.smooth = s->large;
+    d->t.light = s->large == MOY_UI_LARGE_LIGHT;
     d->tfs = s->fs;
     d->run = s->kind == MOY_UI_SINK_RUN;
     d->cart = s->cart;
-    d->f = d->run ? petme() : role_font(d->cart, MOY_UI_FONT_UI);
+    d->large = s->large;
+    d->f = d->run ? petme() : sink_font(d, MOY_UI_FONT_UI);
     d->look = s->look;
     d->sh = moy_ui_shape();
     d->fx = d->fx_c = d->pdx = d->pdy = 0;
@@ -112,7 +120,7 @@ static void open_draw(const moy_ui_sink_t *s, draw_t *d) {
 // Text that follows draws in `role`'s font.
 static void use_font(draw_t *d, int role) {
     if (!d->run) {
-        d->f = role_font(d->cart, role);
+        d->f = sink_font(d, role);
     }
 }
 
@@ -1477,6 +1485,8 @@ int moy_ui_button(const moy_ui_sink_t *s, moy_ui_box_t b, int kind, int flags, i
             tfont_t kf = role_font(d.cart, bs.font == 0 ? MOY_UI_FONT_KEY : MOY_UI_FONT_OP);
             int fl = kf.id != MOY_FONT_PETME128 ? kf.line * d.tfs : 0;
             side = fl > side && fl <= h ? fl : side;
+        } else if (!ln && d.large) {    // alone on a large group's: the larger mask
+            side = 24 * fs * 3 / 2 <= h ? 24 * fs : side;
         }
         // before its label, or after it where the button trails it (a menu button's chevron)
         int ix = !ln ? x + moy_ui_fdiv(w - side, 2)
@@ -1589,7 +1599,7 @@ int moy_ui_bar_item(const moy_ui_sink_t *s, moy_ui_box_t b, int flags, const moy
     }
     int icon = (flags & MOY_UI_F_ICON) && (k->icon >= 0 || k->glyph >= 0);
     int labelled = icon && k->label.n;
-    int side = bar_side(labelled, b.h, fs), u = side / 16;
+    int side = bar_side(labelled || s->large, b.h, fs), u = side / 16;
     int x0 = 0, x1 = side;
     if (icon) {
         moy_ui_icon_ink(k->icon, side, &x0, &x1);
@@ -1610,7 +1620,8 @@ int moy_ui_bar_item(const moy_ui_sink_t *s, moy_ui_box_t b, int flags, const moy
         ln = 0, ell = 0, lw = 0;
     }
     int cw = icon ? iw + (lw ? gap + lw : 0) : lw;
-    int cx = icon && !lw ? b.x + moy_ui_fdiv(b.w - iw, 2) : b.x;
+    // a large group's in the middle of its box, a finger's wide
+    int cx = (icon && !lw) || s->large ? b.x + moy_ui_fdiv(b.w - cw, 2) : b.x;
     int iy = b.y + moy_ui_fdiv(b.h - side, 2);
     int mi = -1;
     if (flags & MOY_UI_F_ON) {

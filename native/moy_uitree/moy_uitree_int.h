@@ -184,9 +184,11 @@ enum { CV_GROW = 1, CV_KEYS = 2, CV_NOMARK = 4, CV_READS = 8 };  // a canvas's l
                                                   // basis; a stop whose keys are its keys='s; such a stop with no
                                                   // ring (mark=False); one that names the states it draws (reads=)
 enum { SP_ALIGN = 3, SP_RULE = 16 };
+enum { GR_ALIGN = 3, GR_LARGE = 4 };     // a group's nbtn: its align= index; size="large" (its pad= in btn)
 enum { TE_RING = 1 };       // a text editor's lit: look="ring"   // a split's lit: its align= index; rule=True
 enum { LT_WORD = 1, LT_CHAR = 2, LT_WRAP = 3, LT_FACE_SHIFT = 2, LT_ALIGN_SHIFT = 5, LT_LINES = 256,
        LT_FIT = 512,       // size="fit": its face only where its text fits the page's width
+       LT_DISPLAY = 2048,   // face="display": MOY_UI_FONT_DISPLAY
        LT_TEXT = 1024 };   // size="text": in a placed row, as wide as its text
 
 typedef struct {

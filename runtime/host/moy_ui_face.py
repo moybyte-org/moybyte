@@ -150,6 +150,8 @@ class moy_ui_sink_t(_c.Structure):
         ("dst", _c.c_void_p),
         ("cart", _c.c_uint8),
         ("shown", _c.c_uint8),
+        ("large", _c.c_uint8),
+        ("night", _c.c_uint8),
     ]
 
 

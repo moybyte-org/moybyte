@@ -383,6 +383,8 @@ static void open_dd(const moy_ui_sink_t *s, dd_t *d, int crossing) {
     d->t.cy0 = (int)st[MOY_ST_CY0];
     d->t.cx1 = (int)st[MOY_ST_CX1];
     d->t.cy1 = (int)st[MOY_ST_CY1];
+    d->t.smooth = 0;
+    d->t.light = 0;
     d->look = s->look;
 }
 

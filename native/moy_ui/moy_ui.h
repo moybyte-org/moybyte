@@ -179,6 +179,14 @@ enum {
     MOY_UI_FONT_UI = 0, MOY_UI_FONT_TITLE = 1, MOY_UI_FONT_MONO = 2, MOY_UI_FONT_CAPTION = 3,
     MOY_UI_FONT_KEY = 4, MOY_UI_FONT_OP = 5, MOY_UI_FONT_RESULT = 6
 };
+// What is read across a room (a clock, a temperature, a recipe's step), no
+// font of a theme's but the outline sans bold (native/moy_gfx/moy_path.h) at
+// any size, so it costs an image nothing: its capitals MOY_UI_DISPLAY_H
+// pixels tall a scale, smaller where its row is too narrow for a line, or
+// where it wraps for a word. A build without the outlines draws it in
+// `result`'s face.
+#define MOY_UI_FONT_DISPLAY 15
+#define MOY_UI_DISPLAY_H 11
 // Past the theme's roles, the console's own three: the tap floor's (MOY_UI_TAP)
 // body and caption faces, a bubble's words and head on a 3.5-inch glass read
 // at arm's length (the console installs them where the floor stands, from
@@ -195,6 +203,9 @@ int moy_ui_font_use(int role, uint32_t font);
 // The font `role` draws in, its metrics into *out; inside the boundary
 // (`cart`, below) petme128.
 uint32_t moy_ui_font(int cart, int role, moy_font_info_t *out);
+// The role `role` draws in inside a large group: a row's words in the title's face, its
+// value and its second line in the row's.
+int moy_ui_large_role(int role);
 // The app-cart boundary (§4.7): while a cart's code runs, every role draws in
 // petme128 and so does the print font (moy_text.h), which comes back when the
 // cart's code returns, and a colour index is masked to 0..63 (a cart's
@@ -283,7 +294,10 @@ typedef struct {
     void *dst;
     uint8_t cart;
     uint8_t shown;
+    uint8_t large;                  // a large group's: its text a type role up (moy_ui_large_role)
+    uint8_t night;                  // a night group's: its inks MOY_UI_NIGHT_*, whatever the theme
 } moy_ui_sink_t;
+enum { MOY_UI_LARGE_LIGHT = 2 };          // `large`: its text in its regular weight
 int moy_ui_sink_row(moy_ui_sink_t *s, uint32_t canvas, int look);
 // A glyph through a sink (moy_ui_glyph_draw's raster, a fill per span).
 // A palette's cells (moy_ui_api_cells): `count` of the MOY64 colours from
@@ -977,6 +991,17 @@ enum { MOY_UI_DESK = 1, MOY_UI_WINDOW = 2, MOY_UI_TAP = 8, MOY_UI_PANEL = 32, MO
 #define MOY_UI_SEEK_ROW 24
 #define MOY_UI_SEEK_ROW_DESK 28
 #define MOY_UI_SEEK_ROW_TAP 32
+// A large group's (ui.group's `size`), at the scale: a page used standing before it, a wall's.
+// Its rows are MOY_UI_LARGE_ROW tall at least, a button and a field MOY_UI_LARGE_CTL, a seek
+// bar's row MOY_UI_SEEK_ROW_TAP, whatever the board's tap floor.
+#define MOY_UI_LARGE_ROW 34
+#define MOY_UI_LARGE_ROW2 46            // one of two lines
+#define MOY_UI_LARGE_CTL 30
+// A night group (ui.group's look="night"): black in every theme, its words and its buttons'
+// two quiet inks of MOY64, for a glass that is on in a dark room.
+#define MOY_UI_NIGHT_INK 13
+#define MOY_UI_NIGHT_DIM 5
+void moy_ui_night(const moy_ui_sink_t *s, moy_ui_box_t b);
 // moy_ui_api_begin's: the keys are another surface's this frame (a cart's
 // editor handle holds them), so no stop holds focus.
 #define MOY_UI_ELSEWHERE 4

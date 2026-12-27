@@ -16,7 +16,7 @@ from tools import make_font  # noqa: E402
 
 
 def test_the_committed_faces_are_the_generators():
-    if not all(os.path.exists(make_font.ttf_path(f)) for f in ("atkinson", "jbmono")):
+    if not all(os.path.exists(make_font.ttf_path(f)) for f in ("atkinson", "jbmono", "inter")):
         pytest.skip("the pinned TrueType files are not fetched (tools/make_font.py fetch)")
     out = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "make_outline_faces.py"),
                           "check"], capture_output=True, text=True)
@@ -30,7 +30,13 @@ def test_a_width_scales_with_the_size_and_kerns():
     assert g.path_width(1, 64 * 64, b"AV") < g.path_width(1, 64 * 64, b"A") + \
         g.path_width(1, 64 * 64, b"V")
     assert g.path_width(2, 64 * 64, b"iii") == g.path_width(2, 64 * 64, b"WWW")
-    assert g.path_width(3, 64 * 64, b"a") == -1 and g.path_width(0, 0, b"a") == -1
+    assert g.path_width(6, 64 * 64, b"a") == -1 and g.path_width(0, 0, b"a") == -1
+
+
+def test_the_figures_have_no_letters_and_every_figure_as_wide_as_the_next():
+    one = [g.path_width(3, 64 * 64, bytes([c])) for c in b"0123456789"]
+    assert min(one) > 0 and g.path_width(3, 64 * 64, b"a") == 0
+    assert g.path_width(4, 64 * 64, b"Kitchen") > g.path_width(5, 64 * 64, b"Kitchen") > 0
 
 
 def test_a_codepoint_past_latin1_draws_as_a_question_mark():

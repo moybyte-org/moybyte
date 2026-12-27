@@ -702,6 +702,7 @@ typedef struct {
     uint8_t tap;                    // the board's tap floor (moy_ui.h's MOY_UI_TAP)
     uint8_t tap_row;                // ...its rows' height, px, where the host says (0: MOY_UI_TAP_ROW)
     uint8_t swipes, swiped;         // the page answers swipes; the one the last release made
+    uint8_t large;                  // inside a large group (moy_ui_api_large)
     uint8_t app;                    // its buttons' row of app_buttons + 1, 0 none
     uint8_t n_prev, n_cur, has_at, gesture;    // gesture: 0 none, 1 down, 2 a scroll, 3 sideways
     // The stops last frame recorded and this one's: the context's own tables
@@ -1845,6 +1846,11 @@ int moy_ui_api_moved(const moy_ui_ctx_t *c);
 int moy_ui_api_taps(const moy_ui_ctx_t *c);
 // A seek bar's row in units of the scale: the desk's, a finger's under the tap floor, or plain.
 int moy_ui_api_seek_row(const moy_ui_ctx_t *c);
+// What draws until it is off again is a large group's (moy_ui.h's MOY_UI_LARGE_ROW): `on` 1 or
+// 0; answers what it was. The caller draws it through a sink whose `large` says the same.
+int moy_ui_api_large(moy_ui_ctx_t *c, int on);
+// The height of what scroll region `id` holds as it last drew, 0 before it did.
+int32_t moy_ui_api_scroll_rows(const moy_ui_ctx_t *c, moy_ui_span_t id);
 // Whether a page of the context moves on its own -- a fling coasts or a
 // glide eases -- so the next frame is due though no input comes: the
 // declared animation (docs/surface_model_v1.md §3's Class B) a host's frame

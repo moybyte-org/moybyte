@@ -348,7 +348,7 @@ void moy_chrome_raster(const moy_chrome_list_t *l, uint16_t *px, int w, int h,
                 // The canvas's own font scale: a print's scale argument is
                 // ignored on every tier (SPEC.md 6). The one text path, which
                 // refuses a LIT op.
-                moy_text_target_t t = {px, cap, w, 0, 0, 0, 0, w, h};
+                moy_text_target_t t = {px, cap, w, 0, 0, 0, 0, w, h, 0, 0};
                 moy_text(&t, MOY_FONT_PETME128, o->src, (const uint8_t *)l->text + o->s, o->n,
                          o->x, o->y, (uint16_t)col, fs, MOY_TEXT_LEFT, -1);
                 break;
@@ -356,7 +356,7 @@ void moy_chrome_raster(const moy_chrome_list_t *l, uint16_t *px, int w, int h,
             case MOY_CH_GLYPH: {
                 // The one glyph raster (native/moy_ui); an unknown glyph draws
                 // nothing.
-                moy_text_target_t t = {px, cap, w, 0, 0, 0, 0, w, h};
+                moy_text_target_t t = {px, cap, w, 0, 0, 0, 0, w, h, 0, 0};
                 moy_ui_glyph_draw(&t, moy_ui_glyph_id(l->text + o->s, o->n), o->x, o->y, o->w,
                                   o->h, (uint16_t)col, o->scale ? o->scale : fs);
                 break;
@@ -479,7 +479,7 @@ bool moy_chrome_overlay_draw(uint16_t *px, int w, int h, const uint16_t *pal, ui
     memcpy(&row.pal[MOY_CANVAS_BLOCK], moy_canvas_block_words(),
            MOY_CANVAS_BLOCK * sizeof(uint16_t));
     moy_ui_sink_t s = {MOY_UI_SINK_ROW, 1, MOY_UI_LOOK_KERNEL, &row, 0,
-                       (uint8_t)moy_ui_marks_shown()};
+                       (uint8_t)moy_ui_marks_shown(), 0, 0};
     int was = moy_ui_cart_text(0);
     if (K.up) {
         size_t n = strlen(K.notice_icon);

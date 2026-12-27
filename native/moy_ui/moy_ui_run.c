@@ -152,6 +152,8 @@ static int open_run(run_t *r, moy_canvas *c) {
         r->s.cart = (uint8_t)moy_ui_cart_on();
     }
     r->s.shown = (uint8_t)moy_ui_marks_shown();
+    r->s.large = 0;
+    r->s.night = 0;
     return 0;
 }
 
