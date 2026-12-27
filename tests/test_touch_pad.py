@@ -1638,3 +1638,38 @@ def test_start_with_select_on_the_pills_opens_the_pause_menu(tmp_path):
     _second(ws, x, y, mi.contact_id(), True)
     _frames(ws, drv, 2)
     assert ws.pause.open
+
+
+def test_the_pad_goes_into_a_block_and_comes_back_for_a_start_with_no_console(tmp_path):
+    """`TouchPad.packed` (run/game_boot.py): the geometry, the pen and the
+    faces as the front has them, the stick beside and on top, then pause; the
+    kernel takes a whole block and no damaged one, and the console's pad
+    stands again after."""
+    from moy_input_face import _f, _lib, tpad_at, tpad_geo
+    from wm_paint import bezel
+    ws, drv = _play(tmp_path)
+    tp = ws.tpad
+    pause = tp.pause
+    beside, top = tp.packed(bezel(ws), 192, 60, 640, 480)
+    assert beside and top and beside != top
+    lib = _lib()
+    side = pause[2]
+    for block in (beside, top):
+        whole = block[:len(block) - 2 * side * side]
+        buf = _f.wbuf(bytearray(whole))
+        assert lib.moy_tpad_load(buf, len(whole), 1024, 600) == 0
+        assert tpad_at(pause[0] + side // 2, pause[1] + side // 2) == 4
+        out = bytearray(len(whole))
+        assert lib.moy_tpad_pack(_f.wbuf(out), len(out)) == len(whole)
+        assert out == whole
+        assert lib.moy_tpad_load(buf, len(whole) - 2, 1024, 600) == -1
+        assert lib.moy_tpad_load(buf, len(whole), 800, 480) == -1
+        assert tpad_at(pause[0] + side // 2, pause[1] + side // 2) == 0
+    tpad_geo(bytearray(2 * len(tp._geo)))
+    _frames(ws, drv, 4)
+    assert tp.shows() and tp.pause == pause
+
+
+def test_a_console_nobody_touches_packs_no_pad(tmp_path):
+    ws, _drv = _play(tmp_path, inputs=(("keyboard", "keys"),))
+    assert ws.tpad.packed(0, 192, 60, 640, 480) == [b"", b""]

@@ -183,6 +183,18 @@ int moy_tpad_over(uint8_t *buf, size_t n, int stride);
 // the front drew), else 0.
 int moy_tpad_hand(int arm, uint8_t *kept, size_t n);
 
+// -- a game's start's (native/moy_kernel/moy_game_boot.c) ---------------------------
+
+// The pad as one block of bytes, for a start with no console to draw it: its
+// geometry, its pen and every face it needs, as they stand. The bytes it takes,
+// written into `out` where `cap` holds them; 0 with a face not taken yet.
+size_t moy_tpad_pack(uint8_t *out, size_t cap);
+// Such a block taken as the pad: 0, or -1 for one that is not whole or whose
+// geometry does not lie on a glass of `w` by `h` (then there is no pad).
+int moy_tpad_load(const uint8_t *b, size_t n, int w, int h);
+// Every control owes its picture to `nbufs` presents again.
+void moy_tpad_owe(void);
+
 // -- the front's ------------------------------------------------------------------
 
 // The frame's fingers (glass pixels): the pointer sample `p` and the other

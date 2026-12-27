@@ -9,6 +9,7 @@
 #   TouchPad._layout    the geometry handed to moy_tpad: one hit test for the console and the front
 #   TouchPad.paint      its pixels, painted only while a buffer lacks them
 #   TouchPad.arm_front  the kernel's front takes its fingers and draws it (moy_tpad)
+#   TouchPad.packed     it as a game's start with no console shows it, for the kernel
 #   TouchPad.from_front  the console takes the frame back, and the holds the front made
 """The touch controls beside a game (owner, 2026-12-01: Junior's Q9 and
 first-run's Q1): a console played by finger alone has no arrows, no A or B
@@ -147,7 +148,7 @@ the layout and the hit rects are kept and rewritten in place on a change.
 from array import array
 
 from moy_input import (C_EDGE, C_PRIMARY, CONTACTS, TPAD_GEO, TPAD_KEPT, tpad_at, tpad_face,
-                       tpad_geo, tpad_hand, tpad_lay, tpad_over, tpad_pen, tpad_stick)
+                       tpad_geo, tpad_hand, tpad_lay, tpad_over, tpad_pack, tpad_pen, tpad_stick)
 import moy_play as _moy_play
 import ui_draw as _ui
 import layout_base as _lb
@@ -1419,6 +1420,41 @@ class TouchPad:
             self._rest()
         self._wipe = self._buffers()
         self._changed()
+
+    def packed(self, bg, gx, gy, gw, gh):
+        """The pad beside a game at that rect of the glass as a start with no
+        console shows it (run/game_boot.py): with the stick in the band and
+        on top of the game, a block for the kernel each (moy_tpad_pack's,
+        then pause's picture), b"" for one that does not stand there. The pad
+        is let go after, and laid again by the next frame that shows it."""
+        ws = self.ws
+        sc = ws.sys_canvas
+        was = self.on, self.mouse, ws.pad_top
+        got = []
+        lay = sc.new_layer(sc.w, sc.h) if self.available() else None
+        for top in (False, True):
+            block = b""
+            if lay is not None:
+                self.on = True
+                self.mouse = False
+                ws.pad_top = top
+                self._released = -1
+                self._key[0] = None
+                lay.cls(bg)
+                if self.place(BESIDE, bg, 0, 0, sc.w, sc.h, gx, gy, gw, gh) and self.full:
+                    self._faced[1] = None
+                    self.paint(lay)
+                    out = bytearray(tpad_pack(bytearray(0)))
+                    x, y, s, _h = self.pause
+                    if out and tpad_pack(out) and (self.top or not top):
+                        px = memoryview(lay._buf)
+                        st = lay._stride
+                        block = bytes(out) + b"".join([bytes(px[2 * (st * r + x):2 * (st * r + x + s)])
+                                                       for r in range(y, y + s)])
+            got.append(block)
+        self.on, self.mouse, ws.pad_top = was
+        self.release()
+        return got
 
     def _button(self, cv, r, ox, oy, i, on, bg, fill, edge, ink, hot, w):
         """Button `i` (0 B, 1 A): a disc, its letter in the theme's face; on
