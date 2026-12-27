@@ -40,6 +40,7 @@ _SIGS = (
     ("moy_screen_slot_present", [_U, _P, ctypes.c_size_t], _I),
     ("moy_screen_slot_lend", [_U, _I], None),
     ("moy_screen_slot_shown", [_U, _P], None),
+    ("moy_screen_slot_let_go", [_U], None),
     ("moy_screen_slot_hold", [_U, _I], _I),
     ("moy_screen_slot_held", [_U], ctypes.c_bool),
     ("moy_screen_slot_reads", [_U, _DONE, _P], None),
@@ -128,6 +129,20 @@ def test_the_reading_ends_before_a_frame_that_is_not_held_lets_go(slot):
     assert rc == [0] and s.done == [bytes([1]) * 8]
     s.lib.moy_screen_slot_lend(PID, 0)
     assert len(s.done) == 1, "the reading ended twice"
+
+
+def test_the_reading_ends_before_a_frame_let_go_with_nothing_kept(slot):
+    s = slot()
+    s.lib.moy_screen_slot_hold(PID, 1)
+    s.show(_pic(1))
+    t, rc = s.present(_pic(2))
+    try:
+        assert moy_evq.screen_frame(PID, 0, 0, 0, 2000) & 2
+        assert s.done == [] and t.is_alive()
+        s.lib.moy_screen_slot_let_go(PID)
+    finally:
+        t.join(5)
+    assert rc == [0] and s.done == [bytes([1]) * 8]
 
 
 def test_the_lends_end_waits_and_copies_it_in(slot):
