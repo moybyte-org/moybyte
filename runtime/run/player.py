@@ -909,7 +909,7 @@ class Player(PlayerDiag):
         self.run.view = None
         self.run.backdrop = None
         pic, self.run.picture = getattr(self.run, "picture", None), None
-        if pic is not None:
+        if pic:
             pic.release()
         self.run.buttons = None         # nor its button order: no game reads one
         # Nor its per-run cart canvas (SPEC.md 1/3.1) -- whoever ran us draws

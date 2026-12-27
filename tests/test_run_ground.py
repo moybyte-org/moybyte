@@ -403,6 +403,23 @@ def test_a_game_put_aside_comes_back_to_its_own_picture(play, paused):
     assert ws.run.picture is None
 
 
+def test_a_game_put_aside_with_no_room_for_its_picture_comes_back_on_black(play, monkeypatch):
+    """Not on the launcher's pixels, which its next frames would add to."""
+    ws, comp, frames = play("py", _source("py", "once"), "two")
+    frames(5)
+    ws.sys_canvas.sync_back()
+    monkeypatch.setattr(type(ws.sys_canvas), "run_keep", lambda _cv: False)
+    assert ws.procs.minimise()
+    for _ in range(4):
+        ws.sys_canvas.sync_back()
+        ws.mark_dirty()
+        ws.frame(1 / 30)
+    ws.sys_canvas.sync_back()
+    ws.procs.switch(ws.procs.list[0])
+    assert ws.run.picture is None
+    assert not any(bytes(ws.sys_canvas._buf))
+
+
 @pytest.mark.parametrize("lang,name", [("py", "once"), ("lua", "once"), ("py", "cls"),
                                        ("lua", "cls"), ("py", "title"), ("py", "late")])
 def test_the_pointer_over_a_game_leaves_no_trace_and_costs_no_copy(play, lang, name):

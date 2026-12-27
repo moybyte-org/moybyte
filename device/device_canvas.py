@@ -920,18 +920,22 @@ class DeviceCanvas:
 
     def run_keep(self):
         """The run's picture, its frame just begun, as a layer `run_put`
-        takes back, or None where there is no memory for it. The ledger may
+        takes back, or False where there is no memory for it. The ledger may
         refuse it, as a cache, and never drops it."""
         self.run_drawn()
         lay = self.new_cache(self.w, self.h, _mem.SNAPSHOT)
         if not lay.keep(-1):
-            return None
+            return False
         self._gfx.copy_block(lay._buf, self.w, self._buf, self.w, 0, 0, 0, 0, self.w, self.h)
         return lay
 
     def run_put(self, lay):
-        """The run is back: its picture under its next frame."""
+        """The run is back: its picture under its next frame, black where
+        there was no memory for it, not the screen it comes back from."""
         self.run_shell()
+        if not lay:
+            self._gfx.fill(self._buf, self.w * self.h, 0)
+            return
         self._gfx.copy_block(self._buf, self.w, lay._buf, self.w, 0, 0, 0, 0, self.w, self.h)
         lay.release()
 
