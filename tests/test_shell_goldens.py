@@ -3067,7 +3067,7 @@ def _junior_over_plan(ws):
         x, y = middle(("tile", 0, -1))
         drv.touch(x, y)
         drv.frame(_DT)
-        with stopped_clock(_TICKS + 1000):
+        with stopped_clock(jr._press[2] + 1000):     # held a second, whatever clock the caller runs
             drv.frame(_DT)
         assert jr.held is not None
 

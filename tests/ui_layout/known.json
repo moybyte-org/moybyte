@@ -525,6 +525,17 @@
     "crowd runtime.settings_ui usb_page label|label label#1|label#2 \"here.|The serial port comes back when it is off.\" @guition_s3_320x480_fs1/pages",
     "crowd runtime.settings_ui usb_page label|label label#1|label#2 \"here.|The serial port comes back when it is off.\" @tdeck_320x240_fs1/pages"
    ]
+  },
+  {
+   "why": "A long rule of Editor Junior slid between its two arrows: the tile at the view's edge is half out and its word is cut with it, as a card of a row that scrolls across (`ui_layout.ACROSS`). Junior slides the row on its list's canvas, so the check sees a canvas's text.",
+   "keys": [
+    "clipped runtime.junior_list build canvas 0/strip \"goes\" @elecrow_p4_1024x600_fs1/junior_over",
+    "clipped runtime.junior_list build canvas 0/strip \"jump 3\" @elecrow_p4_1024x600_fs1/junior_over",
+    "clipped runtime.junior_list build canvas 0/strip \"goes\" @guition_p4_1280x800_fs1/junior_over",
+    "clipped runtime.junior_list build canvas 0/strip \"jump 3\" @guition_p4_1280x800_fs1/junior_over",
+    "clipped runtime.junior_list build canvas 0/strip \"goes\" @p4_1024x600_fs1/junior_over",
+    "clipped runtime.junior_list build canvas 0/strip \"jump 3\" @p4_1024x600_fs1/junior_over"
+   ]
   }
  ]
 }
