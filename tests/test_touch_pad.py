@@ -1688,6 +1688,8 @@ def test_a_start_of_its_own_packs_the_pad_in_the_shell_s_colours(tmp_path, monke
                                None, None, "")
     th = ws.theme_colors
     assert max(th["surface_alt"], th["border"], th["ink"]) >= 64
+    start()                             # the outlines' pen is set by the first that lays them
+    wrote.clear()
     start()
     was = ui_draw.cart_text(True)
     try:
