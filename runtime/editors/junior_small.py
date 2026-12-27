@@ -27,6 +27,7 @@ from junior_map import MAX_LEVELS
 from junior_paint import SIZES, SWATCHES
 import junior_rules as R
 import junior_way as W
+import moy_mem as _mem
 import touch_pad
 import ui_draw as _ui
 import uitree as ui
@@ -883,8 +884,9 @@ class Small(PageHost, Layer):
 
     # A strip is drawn into a picture of its own by the page's `_sync`, where
     # what it shows moved, and its canvas copies that: a scroll draws no tile,
-    # and a tile's drawing never stands on the tree's own calls (the VM's
-    # stack). A strip the glass shows before it has one is empty a frame.
+    # and a tile's drawing stands on the tree's own calls (the VM's stack)
+    # only where the ledger refused the picture or dropped it. A strip the
+    # glass shows before its sync is empty a frame.
 
     def _keep(self, rid):
         """Strip `rid`'s picture as it now looks; its number, which moves
@@ -897,14 +899,19 @@ class Small(PageHost, Layer):
         if kept is not None and (kept[0].w, kept[0].h) != size:
             self._drop(rid)
             kept = None
-        if kept is None:
-            kept = self._kept[rid] = [self.ws.sys_canvas.new_layer(size[0], size[1]), None, 0]
+        if kept is None or not kept[0].live:
+            lay = self.ws.sys_canvas.new_cache(size[0], size[1], _mem.RETAINED)
+            if kept is None:
+                kept = self._kept[rid] = [lay, None, 0]
+            elif lay.live:
+                kept[0], kept[1] = lay, None
         shows = self._shows(j, rid)
         if kept[1] != shows:
             lay = kept[0]
-            lay.clip()
-            lay.rect(0, 0, size[0], size[1], j.th[self.GROUND])
-            self._draw_row(lay, 0, 0, size[0], size[1], rid)
+            if lay.live:
+                lay.clip()
+                lay.rect(0, 0, size[0], size[1], j.th[self.GROUND])
+                self._draw_row(lay, 0, 0, size[0], size[1], rid)
             sv = j._pans.get(self._key(j, rid))
             kept[1] = shows[:-1] + (sv and sv.offset,)      # its slide as the draw settled it
             self._ver += 1
@@ -964,6 +971,9 @@ class Small(PageHost, Layer):
         kept = self._kept.get(rid)
         if kept is None or (kept[0].w, kept[0].h) != (w, h):
             self._synced = None                 # the next frame has it
+            return
+        if not kept[0].live:
+            self._draw_row(cv, x, y, w, h, rid)
             return
         cx, cy = cv._clip_x0 - cv._ox, cv._clip_y0 - cv._oy
         cv.blit_strip_rect(kept[0], x, y, cx, cy, cv._clip_x1 - cv._ox - cx, cv._clip_y1 - cv._oy - cy)
