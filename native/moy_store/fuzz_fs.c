@@ -112,6 +112,8 @@ static uint8_t plog[PLOG_SECTORS * MOY_PLOG_SECTOR];
 static int torn;                        // the cut leaves the first half (1) or the last (2) of the
 static uint32_t note;                   // move note's sector, where it falls on it
 static int refuses;                     // the card takes no write
+static long fail_at = -1;               // the one write the card refuses, and says so
+static int said_no;                     // it did, in the run under check
 static int notes = 1, cut_notes = 1;    // whether the firmware makes the move note, and the
                                         // one the power goes under
 
@@ -124,6 +126,10 @@ static int lands(void) {
 static int ram_io(void *ctx, uint32_t start, uint8_t *buf, uint32_t n, int write) {
     (void)ctx;
     if ((size_t)start + n > SECTORS) {
+        return 1;
+    }
+    if (write && fail_at >= writes && fail_at < writes + (long)n) {
+        writes = fail_at + 1;
         return 1;
     }
     for (uint32_t i = 0; i < n; i++) {
@@ -964,7 +970,7 @@ static void save_write(const char *v, size_t n) {
     CHECK(f != NULL);
     int32_t got = moy_files_write(f, (const uint8_t *)SAVE, strlen(SAVE), (const uint8_t *)v,
                                   (uint32_t)n);
-    CHECK(cut_at >= 0 || got == 0);
+    CHECK(cut_at >= 0 || fail_at >= 0 || got == 0);
     moy_files_close(f);
 }
 
@@ -1008,6 +1014,9 @@ static void sound_dir(const char *dir) {
             f_closedir(&sub);
             sound_dir(p);
             continue;
+        }
+        if (said_no && strchr(i.fname, '~') != NULL) {
+            continue;                   // a staging file whose removal the card refused half way
         }
         static uint8_t got[SECTOR];
         FIL f;
@@ -1268,7 +1277,7 @@ static void verify(int had_v1) {
         } else {
             // FAT's rename does not replace: between the remove and the rename
             // the new bytes are whole beside it, and nothing else is lost.
-            CHECK(CARD);
+            CHECK(CARD && !said_no);        // one refused write is tried again
             CHECK(moy_fs_read_file(FILE_B ".tmp", (size_t)-1, &b) == 0);
             CHECK(same(&b, v2, n2));
             moy_buf_free(&b);
@@ -1330,6 +1339,30 @@ static void cut_twice(int had_v1) {
     }
 }
 
+// The card refuses one write, each of the sequence's in turn, and goes on: the
+// console tidies up after it, writes again in the same visit where `more`, and
+// starts again.
+static long every_refusal(int had_v1, long total) {
+    said_no = 1;
+    for (int more = 0; more < 2; more++) {
+        for (long k = 0; k < total; k++) {
+            load_image();
+            mount();
+            writes = 0;
+            fail_at = last_cut = k;
+            sequence();
+            if (more) {
+                sequence();
+            }
+            fail_at = -1;
+            unmount_cold();
+            verify(had_v1);
+        }
+    }
+    said_no = 0;
+    return 2 * total;
+}
+
 // Every cut of one sequence: the number of cuts made.
 static long every_cut(void) {
     int had_v1 = scase != 3 && scase != 7;
@@ -1366,7 +1399,7 @@ static long every_cut(void) {
             verify(had_v1);
         }
     }
-    return total + 1;
+    return total + 1 + (CARD && NAMES(scase) ? every_refusal(had_v1, total) : 0);
 }
 
 // A card with a pair of names and no room, then one that takes no write: each

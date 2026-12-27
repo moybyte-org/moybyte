@@ -384,12 +384,11 @@ static int fs_rename(const char *src, const char *dst) {
 }
 
 // `name` away where it is a second name of `keep`'s bytes (moy_vol_untwin).
-static void fs_untwin(const char *keep, const char *name) {
+static int fs_untwin(const char *keep, const char *name) {
     moy_vol_t v, v2;
     const char *rk, *rn;
-    if (vol(keep, &v, &rk) == 0 && vol(name, &v2, &rn) == 0) {
-        moy_vol_untwin(&v, rk, rn);
-    }
+    return vol(keep, &v, &rk) == 0 && vol(name, &v2, &rn) == 0 ? moy_vol_untwin(&v, rk, rn)
+                                                              : MOY_ENODEV;
 }
 
 typedef struct {
@@ -471,10 +470,40 @@ static int ends(const uint8_t *s, size_t n, const char *suffix) {
     return n >= SUFFIX && memcmp(s + n - SUFFIX, suffix, SUFFIX) == 0;
 }
 
+static int fs_exists(const char *path) {
+    moy_vol_t v;
+    const char *r;
+    moy_vol_stat_t st;
+    return vol(path, &v, &r) == 0 && moy_vol_stat(&v, r, &st) == 0;
+}
+
+// The key a staging file `part` is for, with `suffix`, in `out` (of FULL).
+static void named(char *out, const char *part, const char *suffix) {
+    size_t n = strlen(part) - SUFFIX;
+    memcpy(out, part, n);
+    strcpy(out + n, suffix);
+}
+
+// The write before the one `part` stages, where a cut or a card that refused
+// a write left it between its renames: `part` as a second name of its file
+// goes, and a "~done" is put in its place.
+static void finish(const char *part) {
+    char done[FULL], base[FULL];
+    named(done, part, DONE);
+    named(base, part, "");
+    if (fs_exists(part)) {
+        fs_untwin(done, part);
+        fs_untwin(base, part);
+    }
+    if (fs_exists(done)) {
+        fs_replace(done, base);
+    }
+}
+
 // What a power loss left, put right, and what is written, known.
 static void recover(moy_files_t *f) {
     bset_t names = { 0 }, dirs = { 0 };
-    char a[FULL], b[FULL];
+    char a[FULL];
     moy_files_settle(f->dir);
     if (list_dir(f->dir, &names, &dirs) != 0) {
         bset_free(&names);
@@ -485,24 +514,13 @@ static void recover(moy_files_t *f) {
     for (uint32_t i = 0; i < names.n; i++) {
         const uint8_t *e = names.v[i] + 2;
         size_t n = blen(names.v[i]);
-        if (ends(e, n, DONE)) {
-            // b the staging file's name first: a write on its way ends its own.
-            if (join(a, sizeof(a), f->dir, (const char *)e, n, "") == 0
-                && join(b, sizeof(b), f->dir, (const char *)e, n - SUFFIX, PART) == 0
-                && !staging(b, NULL)) {
-                fs_untwin(a, b);
-                if (join(b, sizeof(b), f->dir, (const char *)e, n - SUFFIX, "") == 0) {
-                    fs_untwin(a, b);
-                    fs_replace(a, b);
+        if (ends(e, n, DONE) || ends(e, n, PART)) {
+            if (join(a, sizeof(a), f->dir, (const char *)e, n - SUFFIX, PART) == 0
+                && !staging(a, NULL)) {
+                finish(a);
+                if (ends(e, n, PART)) {
+                    fs_remove(a);
                 }
-            }
-        } else if (ends(e, n, PART)) {
-            if (join(a, sizeof(a), f->dir, (const char *)e, n, "") == 0 && !staging(a, NULL)
-                && join(b, sizeof(b), f->dir, (const char *)e, n - SUFFIX, DONE) == 0) {
-                fs_untwin(b, a);        // the finished write's other name, or
-                b[strlen(b) - SUFFIX] = 0;
-                fs_untwin(b, a);        // that write's since put in its place
-                fs_remove(a);
             }
         }
     }
@@ -748,19 +766,15 @@ static int32_t stage(const char *part, const uint8_t *data, uint32_t len) {
 // over "<key>".
 static int32_t publish(const char *part) {
     char base[FULL], done[FULL];
-    size_t n = strlen(part);
-    if (n < SUFFIX || n >= FULL || !ends((const uint8_t *)part, n, PART)) {
-        return MOY_FILES_FAILED;
-    }
-    memcpy(base, part, n - SUFFIX);
-    base[n - SUFFIX] = 0;
-    memcpy(done, base, n - SUFFIX);
-    memcpy(done + n - SUFFIX, DONE, SUFFIX + 1);
+    named(done, part, DONE);
+    named(base, part, "");
     // The lock let go between the steps as between the pieces: on a card
     // behind the panel's bus (the T-Deck) a frame waits for one, not for all.
     moy_store_yield();
-    fs_remove(done);
-    int rc = fs_rename(part, done);
+    int rc = fs_rename(part, done);     // no "~done" is in its way: `finish`
+    if (rc != 0 && fs_untwin(done, part) == 0) {
+        rc = 0;                         // named, by a rename the card refused after
+    }
     if (rc == 0) {
         moy_store_yield();
         rc = fs_replace(done, base);
@@ -779,13 +793,15 @@ int32_t moy_files_write_bytes(const char *part, const uint8_t *data, uint32_t le
             at = i;
         }
     }
-    if (at < 0 || staging(part, NULL)) {
+    size_t pn = strlen(part);
+    if (at < 0 || pn >= FULL || !ends((const uint8_t *)part, pn, PART) || staging(part, NULL)) {
         return MOY_FILES_FAILED;        // another write of the file is on its way
     }
     const char *name = strrchr(part, '/');
     s_staging[at].part = hash(part, strlen(part));
     s_staging[at].dir = hash(part, name != NULL ? (size_t)(name - part) : 0u);
     s_staging[at].who = me;
+    finish(part);
     int32_t got = stage(part, data, len);
     if (got == 0) {
         got = publish(part);

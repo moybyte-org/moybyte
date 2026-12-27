@@ -495,11 +495,11 @@ static int stream_close_here(struct moy_sh_obj *o) {
     int r = moy_vol_close(o->held);
     o->held = NULL;
     if (o->tmp != NULL && moy_vol_at(o->tmp, &v, &from) == 0) {
-        if (r == 0 && !o->failed && moy_vol_at(o->path, &w, &to) == 0) {
-            r = moy_vol_replace(&v, from, to);
-        }
         if (r != 0 || o->failed) {
             moy_vol_remove(&v, from);
+        } else if ((r = moy_vol_at(o->path, &w, &to)) == 0
+                   && (r = moy_vol_replace(&v, from, to)) != 0) {
+            moy_vol_give_up(&v, from, to);
         }
     }
     moy_vol_gate_leave(entered);

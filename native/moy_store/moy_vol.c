@@ -1265,10 +1265,34 @@ static int vol_rename(const moy_vol_t *v, const char *src, const char *dst) {
     return native_rename(v, src, dst);
 }
 
+static int vol_untwin(const moy_vol_t *v, const char *keep, const char *name) {
+    #if MOY_VOL_FAT
+    if (v->kind == MOY_VOL_KIND_FAT) {
+        return fat_err(FF(f_untwin)((FATFS *)v->fs, keep, name));
+    }
+    #endif
+    (void)v, (void)keep, (void)name;
+    return MOY_ENOENT;
+}
+
+// On FAT `dst` goes only where it is in the way, and never where it names
+// `src`'s own bytes: a rename whose write the card refused may have named it
+// all the same, and then it is done.
 static int vol_replace(const moy_vol_t *v, const char *src, const char *dst) {
     int rc = native_rename(v, src, dst);
-    if (rc != 0 && v->kind == MOY_VOL_KIND_FAT) {
-        moy_vol_remove(v, dst);
+    if (v->kind != MOY_VOL_KIND_FAT) {
+        return rc;
+    }
+    for (int i = 0; rc != 0; i++) {
+        if (vol_untwin(v, dst, src) == 0) {
+            return 0;
+        }
+        if (i == 2) {
+            break;
+        }
+        if (rc == MOY_EEXIST) {
+            vol_remove(v, dst);
+        }
         rc = native_rename(v, src, dst);
     }
     return rc;
@@ -1484,16 +1508,18 @@ int moy_vol_rename(const moy_vol_t *v, const char *src, const char *dst) {
 }
 
 int moy_vol_untwin(const moy_vol_t *v, const char *keep, const char *name) {
-    int rc = MOY_ENOENT;
-    #if MOY_VOL_FAT
-    if (v->kind == MOY_VOL_KIND_FAT) {
-        uint32_t op = op_in();
-        rc = fat_err(FF(f_untwin)((FATFS *)v->fs, keep, name));
-        op_out(OP_REMOVE, op);
-        return changed(rc, name);
+    uint32_t op = op_in();
+    int rc = vol_untwin(v, keep, name);
+    op_out(OP_REMOVE, op);
+    return changed(rc, name);
+}
+
+int moy_vol_give_up(const moy_vol_t *v, const char *stage, const char *path) {
+    moy_vol_stat_t st;
+    int rc = moy_vol_stat(v, path, &st);
+    if (rc == 0 && moy_vol_untwin(v, path, stage) != 0) {
+        rc = moy_vol_remove(v, stage);
     }
-    #endif
-    (void)v, (void)keep, (void)name;
     return rc;
 }
 

@@ -453,11 +453,14 @@ int moy_fs_write_bytes(const char *path, const void *data, size_t n) {
     }
     untwin(path, tmp);
     int rc = moy_fs_write(tmp, data, n);
-    if (rc == 0) {
-        rc = rename2(tmp, path, 1);
-    }
     if (rc != 0) {
         moy_fs_remove(tmp);         // no staging file outlives a refused write
+    } else if ((rc = rename2(tmp, path, 1)) != 0) {
+        moy_vol_t v, w;
+        const char *rt, *rp;
+        if (resolve(tmp, &v, &rt) == 0 && resolve(path, &w, &rp) == 0) {
+            moy_vol_give_up(&v, rt, rp);
+        }
     }
     moy_store_free(tmp, tn);
     return rc;
