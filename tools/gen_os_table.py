@@ -139,13 +139,15 @@ def outputs(src=None):
             (FACE_ERRORS, gen_face_errors(src)),
             (APP_CONTEXT, gen_app_context(src)), (APP_PERMS, gen_app_perms(src)),
             (SHELL_SERVERS, gen_door_args(src)), (SCHEDULER, gen_calls(src)),
-            (LUA_EXT, gen_lua_ext(src)), (PAGE, gen_reference(src)),
+            (LUA_EXT, gen_lua_ext(src)),
             (PLUGIN_TABLE, gen_plugin_table(src)), (APP_WASM_SDK_H, gen_app_wasm_h(src)),
             (LUA_STUB, gen_lua_stub(src))] + list(zip(PY_STUBS, gen_py_stubs(src)))
     outs += face.outputs() + over.outputs() + style.outputs()
     outs += ui.outputs()
     whole(outs)
-    return outs
+    yield from outs
+    # last: it reads the console's own modules, which load over what is above
+    yield PAGE, gen_reference(src)
 
 
 def main(argv=None):
