@@ -295,7 +295,6 @@ def _ls(d):
     return _gated(go)
 def _put(tmp, dst):
     def go():
-        _rm(dst)
         os.rename(tmp, dst)
         _rm(__import__('moy_store').bak_path(dst))
         return 1

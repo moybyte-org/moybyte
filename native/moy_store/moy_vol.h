@@ -250,7 +250,9 @@ int moy_vol_remove(const moy_vol_t *v, const char *path);
 // `dst` must not exist, on every backend, as FAT has it: EEXIST.
 int moy_vol_rename(const moy_vol_t *v, const char *src, const char *dst);
 // `src` over `dst`: the medium's own atomic rename where it has one (littlefs,
-// POSIX), and on FAT the rename after `dst` is removed, where it is in the way.
+// POSIX), and on FAT one write of the entry `dst` has (f_replace), so the name
+// has the old bytes or the new ones whole whenever the power goes. Files: a
+// folder in either place is EEXIST.
 int moy_vol_replace(const moy_vol_t *v, const char *src, const char *dst);
 // A FAT RENAME THE POWER CUT. FAT writes the new name, then takes the old one
 // away; cut between the two, both name one chain of clusters, and removing or
@@ -260,7 +262,9 @@ int moy_vol_replace(const moy_vol_t *v, const char *src, const char *dst);
 //     where its two names are (tools/patch_fatfs_move.py). moy_vol_fat_moves,
 //     called once after a mount and before anything else, finds or makes that
 //     sector's file ("/moybyte/.move"), and finishes the rename it names: 0,
-//     or an errno, with the volume then as FAT has it.
+//     or an errno, with the volume then as FAT has it. A rename that goes
+//     without its note is said on the console, and the note's file is made
+//     anew where its sector was no longer its own.
 //   * moy_vol_untwin takes `name` away where it is a second name of `keep`'s
 //     chain, the chain staying `keep`'s: 0, else MOY_ENOENT (they are no such
 //     pair, or the volume is no FAT). A writer asks it before it writes or

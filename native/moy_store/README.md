@@ -39,7 +39,10 @@ the lock meter and the heap meter.
 | `host/py/mpconfig.h` | the FAT settings oofatfs reads, for the host builds |
 | `micropython.cmake`, `micropython.mk` | the boards', and the desktop's and browser's, builds |
 
-Three rules the matrix found and the store keeps. A FAT rename is two writes,
+Four rules the matrix found and the store keeps. A file goes over another on
+FAT in one write of the entry that is there (`f_replace`, `os.rename`'s too),
+never by removing it first: between the two the name has no file, and nothing
+puts the staging one back. A FAT rename to a new name is two writes,
 and a cut between them leaves two names of one file's clusters, where removing
 or writing one frees the other's bytes: every rename notes its two entries in
 the sector of `/moybyte/.move` first, the mount finishes the one it names, and
