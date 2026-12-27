@@ -1637,7 +1637,8 @@ takes), the overlays' snapshots, the home's retained frame (its
 switches: the home is console mode's root and hot on return), the layers a
 modal keeps what lies under it in (a dialog's held page and the frame under
 the pause card, `ui_host.Hold`), the drag backdrop, the bar's strips, the
-wallpaper's bake and the shelf's covers. The ledger drops when a take or
+wallpaper's bake, the shelf's covers and the letters filled from their
+outlines (`native/moy_gfx/moy_path.c`). The ledger drops when a take or
 the Python heap's growth finds no room, and when the Player reserves a
 compiled or native cart's need (`moy_mem.need`) before it refuses one. What reads a cache across
 frames holds it: the backdrop through a drag or a resize and the overlays'

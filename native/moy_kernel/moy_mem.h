@@ -135,7 +135,8 @@ enum {
     MOY_MEM_STRIP = 6,          // the bar's strip
     MOY_MEM_BAKE = 7,           // the wallpaper's bake
     MOY_MEM_COVER = 8,          // a shelf cover
-    MOY_MEM_ORDERS = 9,
+    MOY_MEM_LETTERS = 9,        // letters filled from their outlines (moy_path.c)
+    MOY_MEM_ORDERS = 10,
 };
 
 enum { MOY_MEM_CHAOS_OFF = 0, MOY_MEM_CHAOS_DROP = 1, MOY_MEM_CHAOS_REFUSE = 2 };

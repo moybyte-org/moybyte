@@ -90,7 +90,7 @@ typedef struct {
 
 static const char *const ORDER_NAMES[MOY_MEM_ORDERS] = {
     "pool", "stamp", "snapshot", "retained", "held page", "backdrop", "strip", "bake",
-    "cover",
+    "cover", "letters",
 };
 
 static const char *const KIND_NAMES[MOY_MEM_KINDS] = {
