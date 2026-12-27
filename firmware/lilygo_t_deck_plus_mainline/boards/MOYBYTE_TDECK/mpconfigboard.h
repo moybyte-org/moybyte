@@ -211,10 +211,9 @@
 // Input's drivers (native/moy_input/moy_input_task.c): the C3 keyboard, the
 // trackball's four pulse pins and its click (board.toml's `trackball` row),
 // and the GT911 (board.toml's [profile.touch]), all passed on the input task
-// (#69), whose stack is the measured high water plus a margin.
+// (#69).
 #define MOY_INPUT_KBD_TDECK                 (1)
 #define MOY_INPUT_TASK                      (1)
-#define MOY_INPUT_TASK_STACK                (2560)
 
 // The glass's layer pool (native/moy_glass/moy_buf.h): the most bytes of
 // released layer buffers it keeps for the next run, inside the kernel's 1 MiB

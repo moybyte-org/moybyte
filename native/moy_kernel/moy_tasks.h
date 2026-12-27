@@ -44,7 +44,7 @@
 #define MOY_NIMBLE_HOST_CORE 0
 #endif
 #ifndef MOY_INPUT_TASK_STACK
-#define MOY_INPUT_TASK_STACK 3072          // a board names its own (mpconfigboard.h)
+#define MOY_INPUT_TASK_STACK 2560          // the measured high water plus a margin
 #endif
 #define MOY_MEDIA_STACK (20u * 1024u)       // a frame's decode takes 16.7 KB of it
 // The media task decodes what the speaker plays next, a few hundred ms ahead
@@ -160,14 +160,16 @@
 // (THE SRAM BUDGET, native/moy_play/moy_play.h).
 // The input task (native/moy_input/moy_input_task.c) has its stack in PSRAM on
 // the S3s: its passes read the touch and keyboard buses and touch no flash,
-// and it lives from the boot to the reboot, beside both radios.
+// and it lives from the boot to the reboot, beside both radios. It runs above
+// the Lua services and the live socket's bridge, whose core it shares on the
+// P4s: at their rank a busy one makes its passes a tick late each.
 // The `http` API's fetch (native/moy_net/moy_fetch.c) and the LoRa radio's
 // task (native/moy_net/moy_lora.c) have PSRAM stacks for the same reason:
 // neither touches flash, the radio's SPI moves its own buffers (never one
 // on the stack), and both live as long as the desk holds the API.
 #define MOY_TASKS(X) \
     X(LOOP, "moy_loop", MOY_LOOP_TASK_STACK, MOY_VM_PRIO, MOY_TASK_CALLER, 0) \
-    X(INPUT, "moy_input", MOY_INPUT_TASK_STACK, ESP_TASK_PRIO_MIN + 2, 0, MOY_TASK_INPUT_PSRAM) \
+    X(INPUT, "moy_input", MOY_INPUT_TASK_STACK, ESP_TASK_PRIO_MIN + 3, 0, MOY_TASK_INPUT_PSRAM) \
     X(CURSOR, "moy_cursor", 3072, ESP_TASK_PRIO_MIN + 3, MOY_TASK_CALLER, 1) \
     X(BOUNCE, "moy_rb", 4096, 10, 1, 1) \
     X(AUDIO, "moy_audio", MOY_TASK_GIVEN, MOY_AUDIO_PRIO, MOY_AUDIO_CORE, 1) \

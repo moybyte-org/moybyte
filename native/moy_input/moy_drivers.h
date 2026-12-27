@@ -1,5 +1,5 @@
 // moy_input's drivers: the T-Deck keyboard and the touch controllers, each
-// writing the kernel's input table from the input task, never a Python object
+// writing the kernel's input table, never a Python object
 // (docs/history/kernel_survival_2026-10.md section 4.2).
 //
 // A driver's protocol is pure C over moy_i2c_t, so the host runs it against a
@@ -7,10 +7,11 @@
 // and a board runs it over the kernel's bus (moy_input_task.c). Pins,
 // interrupts and the task itself are the board half, in moy_input_task.c.
 //
-// TWO SIDES. A driver's PASS runs on the input task: one bus transaction set,
-// staged into the driver under its lock (the keyboard writes its source's
-// latch directly). Its FRAME side runs on the VM's task once a frame: the touch
-// takes what the passes staged and runs the no-news contract (moy_touch.h).
+// TWO SIDES. A driver's PASS runs on a frame's kick or on the input task
+// (moy_input_task.c): one bus transaction set, staged into the driver under
+// its lock (the keyboard writes its source's latch directly). Its FRAME side
+// runs on the VM's task once a frame: the touch takes what the passes staged
+// and runs the no-news contract (moy_touch.h).
 
 #ifndef MOY_DRIVERS_H
 #define MOY_DRIVERS_H
@@ -265,9 +266,9 @@ size_t moy_pad3_sizeof(void);
 
 // -- the board half (moy_input_task.c) -------------------------------------------
 
-// The board's drivers on the input task, which a frame's kick runs one pass
-// of, and a long frame a few more (moy_input_task.c, OWN_MS). Each returns
-// false where the board has no such device.
+// The board's drivers: a frame's kick runs one pass of them, and the input task
+// a few more in a long frame (moy_input_task.c, OWN_MS). Each returns false
+// where the board has no such device.
 bool moy_input_board_kbd(moy_kbd_t **k);
 bool moy_input_board_touch(moy_touchdev_t **d, int32_t w, int32_t h);
 bool moy_input_board_ball(moy_ball_t **b, bool *click);

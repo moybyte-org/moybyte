@@ -491,7 +491,7 @@ that a handheld on the shared SPI panel needs:
 #define MOY_KERNEL_PANEL_W                  (320)
 #define MOY_KERNEL_PANEL_H                  (240)
 #define MOY_GLASS_BANDED                    (1)   // the kernel's banded compositor
-#define MOY_INPUT_TASK                      (1)   // the kernel's input task reads the bus
+#define MOY_INPUT_TASK                      (1)   // a frame's bus reads run on the kernel's input task
 #define MOY_INPUT_PAD3                      (1)   // the Faces Gamepad3's driver
 #define MOY_INPUT_BLE                       (1)   // a BLE keyboard beside it
 #define MOY_SHARES_BOARD                    "cores3"
@@ -822,8 +822,8 @@ Leave touch out everywhere it is declared, and the rest follows:
 
 Every input source is a driver in the kernel (`native/moy_input/`), whose
 protocol is plain C over the kernel's I2C bus (`moy_drivers.h` is the
-contract), read by the kernel's input task and written into one input
-table. A driver never reaches Python, and the host runs the same C against
+contract), read at each frame's start or, on a slow bus, on the kernel's
+input task (`moy_input_task.c`), and written into one input table. A driver never reaches Python, and the host runs the same C against
 a fake bus. Two shipped patterns:
 
 - **A keyboard behind its own microcontroller** (the T-Deck's ESP32-C3,

@@ -1426,8 +1426,8 @@ static MP_DEFINE_CONST_FUN_OBJ_1(input_slots_tick_obj, input_slots_tick);
 //   pointer sample the way every touch driver did, [x, y, press_edge] (one list,
 //   the driver's own, rewritten by the next poll) or None, `fresh` beside it.
 // trackball() -> Trackball or None: poll() -> [[up, down, left, right], click].
-// kick(): one pass of the board's drivers (on the input task where the board
-//   has one); the frame's input stage calls it once.
+// kick(): one pass of the board's drivers, here or on the input task
+//   (moy_input_task.c, MOY_INPUT_TASK); the frame's input stage calls it once.
 
 #if MOY_INPUT_DRIVERS
 
@@ -2196,8 +2196,8 @@ static MP_DEFINE_CONST_FUN_OBJ_0(input_task_stack_free_obj, input_task_stack_fre
 // loop_bind(pointer, touch=None, ble=None, ball=None, kick_at_tail=False): the
 // objects the loop's input stage reads, held as root pointers for the VM's
 // life (the kernel keeps no VM object: native/moy_kernel/moy_kernel.h).
-// The stage is one C pass a frame: the input task's kick (at the head, or at
-// the tail where the board's task reads while the frame paces), the BLE
+// The stage is one C pass a frame: the kick (at the head, or at the tail where
+// the board's input task runs the kick's pass, as the frame paces), the BLE
 // keyboard's reports and its mouse, the touch's sample, the merge, the
 // trackball, the pointer's sample. The trackball's pulses and its click are
 // the console's to spend (a caret's arrows, a surface's W A S D and Enter,

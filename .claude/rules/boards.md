@@ -363,7 +363,8 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   frame is read (`OWN_MS`). A timer in place of the kick
   would read keys the frame never merges; under Brick Siege on 2026-09-23 the
   thread this replaced read a key twice a second, and lockstep netplay shipped
-  that stale mask.
+  that stale mask. Every other board has the task too, for its long frames; one
+  that does not say `MOY_INPUT_TASK` reads its controllers in the kick itself.
 - **The T-Deck keyboard (a separate ESP32-C3) is read as its raw matrix on
   every surface**: a game reads the held key and its buttons, a text surface
   the press edges as typed bytes. Its ASCII mode is only for firmware that

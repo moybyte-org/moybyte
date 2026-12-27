@@ -89,7 +89,6 @@
 // task once a frame: the Gamepad3, gated by its IRQ (the i2c0 row's pad_int),
 // and the FT6336U (board.toml's [profile.touch]).
 #define MOY_INPUT_TASK                      (1)
-#define MOY_INPUT_TASK_STACK                (2560)
 #define MOY_INPUT_PAD3                      (1)
 
 #define MOY_GLASS_POOL_BYTES                (160 * 1024)
