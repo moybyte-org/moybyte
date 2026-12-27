@@ -762,6 +762,7 @@ function ModelMT:put(row)
   model_write(self, at)
   local c = copy_row(self, row, at, "the row put into " .. q(self.name))
   local i = self.index[c[self.key]]
+  if i and not diff(self.ty.order, self.rows[i], c) then return end
   if i then self.rows[i] = c else self.rows[#self.rows + 1] = c end
   index_rows(self)
   model_changed(self, "put " .. show(c[self.key]))
@@ -2109,6 +2110,7 @@ end
 -- each live work whose due= holds: one step, as a handler; one trace line when a run of
 -- frames begins and one when it ends, not one a step
 local function run_works()
+  local ran = false
   for _, w in ipairs(WORKS) do
     if live(w) then
       local run = w.run
@@ -2126,6 +2128,7 @@ local function run_works()
           w.run = run
           trace("work", w.name, "due (" .. w.due .. "), budget " .. w.budget .. " ms a frame")
         end
+        ran = true
         run.frames = run.frames + 1
         local vers = {}
         for k, v in pairs(VER) do vers[k] = v end
@@ -2143,6 +2146,7 @@ local function run_works()
       end
     end
   end
+  return ran
 end
 
 -- a service reaches the app by posting a hook, run before the next frame
@@ -2306,14 +2310,28 @@ local function start()
   run_queue()
 end
 
+local started = false           -- this tick's start ran, in _update
+local shown = -1                -- GEN as the last frame drew it
+
+-- a tick: what fell due runs whether the frame draws or not (runtime/run/player_face.py's
+-- AppFace.rest), which it owes where that moved what the page shows
+function _update()
+  if not opened then return end
+  start()
+  started = true
+  if GEN ~= shown or R.pending_focus or BACK.waits() then BACK.moved() end
+end
+
 function _draw()
   frame_no = frame_no + 1
   T.stats.frames = T.stats.frames + 1
   if not opened then opened = true; open() end
-  start()
+  if not started then start() end
+  started = false
+  shown = GEN
   BACK.frame(stack[#stack])
   run_queue()
-  run_works()
+  if run_works() or GEN ~= shown or R.pending_focus or BACK.waits() then BACK.moved() end
   if pmem then pmem(60, T.stats.builds); pmem(61, T.stats.frames); pmem(62, T.stats.handlers) end
 end
 

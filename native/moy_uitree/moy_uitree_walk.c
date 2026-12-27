@@ -25,7 +25,7 @@ static void canvas_draw(uit_t *e, int k, int model, int row, int x, int y, int w
 // drew is drawn whole; reads= names what it draws, `canvas_drew`).
 static int gen_ok(const uit_t *e)
 {
-    return e->gen_safe && !e->canvas_last;
+    return e->gen_safe && !e->canvas_last && !e->on_plate;
 }
 
 // Whether node `k` is a carousel (`ui.cards(look="carousel")`); whether it is a cards list of a
@@ -3416,7 +3416,9 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         // each case of a switch in its cell keeps a place of its own
         snprintf(sid, sizeof sid, NODE(g)->parent == k ? "split %s %d" : "split %s %d.%d", uit_str(e, N->key),
                  i, g - k);
-        if (NODE(g)->lit == 1) {        // look="card": its card's plate behind the cell
+        uint8_t plate = e->on_plate;
+        e->on_plate |= (uint8_t)uit_plated(e, g);
+        if (uit_plated(e, g)) {         // look="card": its card's plate behind the cell
             moy_ui_api_at(c, cell[0], cell[1], cell[2], cell[3]);
             moy_ui_api_card_at(c, s);
         }
@@ -3439,6 +3441,7 @@ static UIT_OWN_FRAME void draw_split(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
         }
         walk(e, c, s, g, model, row);
         e->in_cell = was;
+        e->on_plate = plate;
         memcpy(e->rect, room, sizeof room);
         moy_ui_api_end(c, s);
         moy_ui_api_scroll(c, s, span_of("", 0), NULL);
@@ -8550,25 +8553,38 @@ static uint32_t still_sum(const uit_t *e)
     return g;
 }
 
-int uit_still(uit_t *e, const moy_ui_ctx_t *c, int x, int y, int w, int h, int flags, int fs, int input)
+// Whether the page's first focus still waits for the next frame: one with no stop has none to land.
+static int focus_owed(const uit_t *e)
+{
+    return e->fresh && e->nids;
+}
+
+// Whether the page shows what the frame drawn last did, whatever the input does with it.
+static int shows_same(uit_t *e, int x, int y, int w, int h, int flags, int fs, int input)
 {
     uit_docs_sync(e);
-    if (!e->still_ok || !e->nnodes || e->fresh || e->want || e->evat < e->nevs || e->trace_at < e->trace.n)
+    if (!e->still_ok || !e->nnodes || focus_owed(e) || e->want || e->evat < e->nevs || e->trace_at < e->trace.n
+        || uit_pics_owed(e))
         return 0;
     if ((flags & (UIT_F_UP | UIT_F_DOWN)) || flags != e->flags || fs != e->fs || input != e->input
         || x != e->cx || y != e->cy || w != e->cw || h != e->ch)
         return 0;
-    if (still_sum(e) != e->still_ver || e->has_focused != e->still_had
-        || (e->has_focused && (e->focused.node != e->still_focus.node || e->focused.row != e->still_focus.row
-                               || e->focused.gen != e->still_focus.gen
-                               || strcmp(e->focused.id, e->still_focus.id))))
-        return 0;
-    const int32_t *in = c->in;
-    if (in[MOY_UI_IN_BTNP] || in[MOY_UI_IN_KEY] || in[MOY_UI_IN_REP] || in[MOY_UI_IN_KEYREP]
-        || in[MOY_UI_IN_WHEEL_X] || in[MOY_UI_IN_WHEEL_Y] || (in[MOY_UI_IN_PTR] & (MOY_UI_P_HELD | MOY_UI_P_EDGE))
-        || c->act || c->press)
-        return 0;
-    return !moy_ui_api_moved(c) && !moy_ui_api_moving(c) && !moy_ui_api_owes(c);
+    return still_sum(e) == e->still_ver && e->still_marks == (moy_ui_marks_shown() != 0)
+           && e->has_focused == e->still_had
+           && (!e->has_focused || (e->focused.node == e->still_focus.node && e->focused.row == e->still_focus.row
+                                   && e->focused.gen == e->still_focus.gen
+                                   && strcmp(e->focused.id, e->still_focus.id) == 0));
+}
+
+int uit_still(uit_t *e, const moy_ui_ctx_t *c, int x, int y, int w, int h, int flags, int fs, int input)
+{
+    return shows_same(e, x, y, w, h, flags, fs, input) && moy_ui_api_calm(c);
+}
+
+int uit_due(uit_t *e)
+{
+    return !e->still_ok || focus_owed(e) || e->want || e->evat < e->nevs || still_sum(e) != e->still_ver
+           || uit_pics_owed(e);
 }
 
 // Whether node `k` is shown and a split or a grid, or a switch whose shown case holds one: the
@@ -8615,8 +8631,8 @@ int uit_deep(const uit_t *e)
     return e->deep;
 }
 
-int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
-              int flags, int fs, int input)
+static int frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
+                 int flags, int fs, int input)
 {
     e->deep = 0;
     if (!e->nnodes)
@@ -8682,7 +8698,7 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
     }
     e->page_gen = -1;
     e->canvas_last = e->canvas_now;
-    e->canvas_now = 0;
+    e->canvas_now = e->on_plate = 0;
     e->te_now = -1;
     if ((flags & UIT_F_GEN) && gen_ok(e)) {
         uint32_t g = (uint32_t)e->gen + e->edits + e->gv;
@@ -8926,16 +8942,38 @@ ids:;
         uit_buf_free(&hb2);
     }
     uit_buf_free(&hb);
-    e->still_ver = still_sum(e);
+    // (a page lays out by what its frame before measured: one that shows a change is drawn once more)
+    uint32_t sum = still_sum(e);
+    e->still_ok = !owe && sum == e->still_ver && !c->owed;
+    e->still_ver = sum;
+    e->still_marks = moy_ui_marks_shown() != 0;
     e->still_focus = e->focused;
     e->still_had = (uint8_t)e->has_focused;
-    e->still_ok = !owe;
     if (e->fits_on)
         moy_ui_fit_tap(NULL, NULL);
     if (flags & UIT_F_BACK)             // the way back the host's back takes (uit_run_backed)
         moy_ui_api_way(c, pages > 1 || uit_dialog(e) >= 0 || popover_of(e) >= 0 || pn_grown(e) ||
                               role_action(e, UIT_A_ROLE_BACK) >= 0);
     return (e->nevs - e->evat) | (owe ? 1 << 16 : 0);
+}
+
+int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
+              int flags, int fs, int input)
+{
+    moy_ui_box_t b;
+    if (!moy_ui_api_scrolled(c, &b) || !shows_same(e, x, y, w, h, flags, fs, input))
+        return frame(e, c, s, x, y, w, h, flags, fs, input);
+    // a scroll of a page that shows what it did: what lies round the region it moves stands
+    int32_t *st = ((moy_canvas_row_t *)s->dst)->st, was[4];
+    memcpy(was, &st[MOY_ST_CX0], sizeof was);
+    int x0 = b.x - (int)st[MOY_ST_CAM_X], y0 = b.y - (int)st[MOY_ST_CAM_Y];
+    st[MOY_ST_CX0] = x0 > was[0] ? x0 : was[0];
+    st[MOY_ST_CY0] = y0 > was[1] ? y0 : was[1];
+    st[MOY_ST_CX1] = x0 + b.w < was[2] ? x0 + b.w : was[2];
+    st[MOY_ST_CY1] = y0 + b.h < was[3] ? y0 + b.h : was[3];
+    int r = frame(e, c, s, x, y, w, h, flags, fs, input);
+    memcpy(&st[MOY_ST_CX0], was, sizeof was);
+    return r;
 }
 
 // -- a row lent to a site ---------------------------------------------------------

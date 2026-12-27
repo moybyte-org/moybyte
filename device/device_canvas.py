@@ -589,7 +589,7 @@ class DeviceCanvas:
     # board, a console's own where a process runs several.
     _owners = _OWNERS
     # What `shift_last` costs against the raster it saves: per mille of a
-    # row's raster each row it copies costs, so a frame whose move leaves
+    # row's raster at font scale 1 each row it copies costs, so a frame whose move leaves
     # less than that much of R undrawn draws whole instead, and a text view
     # moving inside a still page draws its rows instead (`host_pays`,
     # `view_pays` in native/moy_ui/moy_ui_api_host.c). None where nobody measured

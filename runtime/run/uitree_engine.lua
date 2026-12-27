@@ -1080,6 +1080,10 @@ I.BACK.frame = function(p)
   focused()
 end
 
+-- the page's next frame shows what its last did not, a picture still to come among it
+I.BACK.moved = function() if X then X:moved() end end
+I.BACK.waits = function() return X ~= nil and X:pics_owed() end
+
 -- -- a game's pages (uitree_game.lua) ------------------------------------------------
 
 local PAINTED = nil             -- the page a running game's layer holds

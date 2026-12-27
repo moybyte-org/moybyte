@@ -104,7 +104,7 @@ typedef struct {
     int32_t key[MOY_UI_HOST_RING];
     int32_t over[MOY_UI_HOST_RING][4];
     uint8_t whole[MOY_UI_HOST_RING], over_on[MOY_UI_HOST_RING];
-    uint8_t ri, rn, shifting, again, stand;
+    uint8_t ri, rn, shifting, again, stand, kept;
     int32_t hist[MOY_UI_HOST_HIST * MOY_UI_LAG_SLOT(MOY_UI_HOST_BANDS)];
     int32_t began1;
     int16_t dy, mv_dy;
@@ -899,8 +899,14 @@ typedef struct {
     // The way back the frame drawn last offers a front that takes the
     // host's back through the toolkit (moy_ui_api_way), and whether the
     // host took it since (moy_ui_api_way_taken answers it once).
-    uint8_t way_on, way_taken;
+    uint8_t way_on, way_taken, way_was; // (way_was: the frame before's, which a frame that stands keeps)
     char page_title[MOY_UI_API_TIP];    // the top page's title this frame ("" none)
+    char title_was[MOY_UI_API_TIP];     // ...the frame before's, likewise
+    // What moy_ui_api_calm answers by: whether the frame begun last took input that acts, whether
+    // the pass before it owed it, and the gesture of a held pointer that is on no stop (a scroll's
+    // drag, a press on bare page), this frame's and the frame before's.
+    uint8_t settled, owed, idle, idle_was;
+    uint8_t alike;                      // the frame begun last is the size, the scale and the kind of the one before
     // A shift frame (docs/history/scroll_and_text_2026-10.md §3.3): the region R that
     // moved (its keep's id and its box as the last frame drew it), the move
     // (dy, the shift_last a host makes: -1 x what the scroll moved), the plan
@@ -2154,7 +2160,8 @@ int moy_ui_api_floor_box(const moy_ui_ctx_t *c, int32_t out[4]);
 // the floor alone, or the page holding R where that page drew under the
 // gen it drew under the last frame, still and with no picture of no gen
 // (what it draws outside R draws as it did; a dialog's rows frame's: the
-// surface). 1, or 0 where the pass drew whole.
+// surface; a frame that stands: any canvas's whole). 1, or 0 where the pass
+// drew whole.
 int moy_ui_api_change_box(const moy_ui_ctx_t *c, int32_t out[8]);
 // A host's lag history (docs/history/scroll_and_text_2026-10.md §3.4): `slots`
 // slots of MOY_UI_LAG_SLOT(`bands`) words, a frame's in slot f % slots -- the
@@ -2227,11 +2234,26 @@ int moy_ui_api_host_begin(moy_ui_ctx_t *c, int32_t *in, moy_ui_box_t surface, in
 int moy_ui_api_host_arm(moy_ui_ctx_t *c);
 // The frame begun next draws whole (AppHost.whole, AppHost.again).
 void moy_ui_api_host_whole(moy_ui_ctx_t *c);
+// Whether nothing the frame begun last took shows on its page: begun as the one before it was, no input that acts, no focus, scroll
+// or page moved, no frame owed, and a held pointer only where it drags what doesn't scroll or went
+// down on no stop, as it did in the frame before (the first frame of a drag draws the mark its
+// press left off).
+int moy_ui_api_calm(const moy_ui_ctx_t *c);
+// Whether a scroll is all the frame begun last took, on a canvas that kept its page
+// (moy_ui_api_host_kept), and a shift frame's: `box` then holds every pixel it changes of a page
+// that shows what it did (R, which its rows, its thumb and its fades lie in).
+int moy_ui_api_scrolled(const moy_ui_ctx_t *c, moy_ui_box_t *box);
 // The frame begun last draws none of its page (its buffers hold it as the
 // last frame drew it): where no pass of the frame draws it after all, the
 // stops, the captions and the kept state the frame before left stand into
 // the next frame, as though this one had drawn them.
 void moy_ui_api_host_stand(moy_ui_ctx_t *c);
+// The frame begun last is the one before it: no pass of it draws, and what
+// that one left (its stops, its title, its way back) is this one's from now.
+void moy_ui_api_host_rest(moy_ui_ctx_t *c);
+// The canvas of the frame begun last is one buffer only its page draws, and holds that page as
+// the frame before drew it, with nothing over it: a frame draws there no more than what moved.
+void moy_ui_api_host_kept(moy_ui_ctx_t *c);
 // The frame draws whole from here: a host saw an op that ignores the floor
 // (a cart's cls) land on its page. The pass after it draws every stop.
 void moy_ui_api_shift_break(moy_ui_ctx_t *c);

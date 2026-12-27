@@ -347,8 +347,15 @@ class AppHost:
         nothing), and its region R, inside which alone it drew no more than
         that, into `out[4:8]` (`moy_ui_api_change_box`); `out` an
         array('i') of eight. False where the frame drew whole: what it
-        changed is not known."""
-        return self.shifting and _C.api_change_box(self.ctx, out)
+        changed is not known. Nothing, on any canvas, where it is the one
+        before it (`rest`)."""
+        return _C.api_change_box(self.ctx, out)
+
+    @property
+    def holds(self):
+        """Whether the canvas and the theme of the frame begun last are the
+        ones of the frame before it."""
+        return self._hp[_HP_SAME] == 3
 
     def resume(self, cv, th):
         """Point the verbs at this context again, on `cv` under theme `th`,
@@ -531,6 +538,16 @@ class AppHost:
         it after all, its stops, its focus and its kept state stand into the
         next frame as though this one had drawn them."""
         _C.api_host_stand(self.ctx)
+
+    def rest(self):
+        """The frame begun is the one before it: no pass of it draws, and that one's stops, title and
+        way back are this one's (`uit_still`'s answer for a tree's page)."""
+        _C.api_host_rest(self.ctx)
+
+    def kept(self):
+        """The canvas is one buffer only the page draws and holds it as the frame before drew it: a
+        scroll of a tree's page draws its region alone (`uit_frame`)."""
+        _C.api_host_kept(self.ctx)
 
     def again(self):
         """The pass changed what it had drawn before the change (a page it

@@ -363,6 +363,15 @@ def test_a_canvas_whose_copy_costs_the_raster_draws_whole(tmp_path, cost):
         assert share < _settings_session(q)
 
 
+def test_a_copy_costs_less_beside_larger_letters(tmp_path):
+    """The cost is a font scale 1 row's: larger, a row takes longer to draw and as
+    long to copy, so a canvas that draws whole at 1 shifts."""
+    p = Pair(tmp_path, "settings", 2, big=True)
+    p.a.sys_canvas.SHIFT_COST = 1000
+    _settings_session(p)
+    assert p.a.sys_canvas.font_scale > 1 and "shift" in p.kinds, p.kinds
+
+
 def test_a_move_that_leaves_pictures_undrawn_pays_whatever_the_copy_costs(tmp_path):
     """A picture's rows cost more to draw than any copy (`host_pays`):
     My Art's drawings, dragged on a canvas whose copy costs a whole row's

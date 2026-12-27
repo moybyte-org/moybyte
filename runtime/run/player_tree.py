@@ -285,7 +285,14 @@ class CartTree:
         pl = self.pl
         cv = pl.run.canvas
         desk = pl.run.app_full_canvas and _lb.metric_class() == _lb.DESK
-        self.engine.paint(self.dt, cv, pl.ws.theme_colors, pl.face.ui_room(), desk)
+        room = pl.face.ui_room()
+        kept = pl.face.may_stand()
+        if kept and self.engine.still(room, desk):
+            self._host.rest()          # nothing the frame took shows on the page
+        else:
+            if kept:
+                self._host.kept()
+            self.engine.paint(self.dt, cv, pl.ws.theme_colors, room, desk)
         eds = pl.editors
         for i in range(len(eds)):
             if eds[i].live:

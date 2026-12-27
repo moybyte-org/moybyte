@@ -22,6 +22,10 @@
 //     }
 //     EXPORT(_draw) void _draw(void) { ut_frame(); }
 //
+// `_draw` runs where the page has something new to show: a state moved, input, a page in motion.
+// `_update` runs on every tick, and what a canvas shows lives in the states (an app whose manifest
+// says "animates" draws every frame).
+//
 // A page is a function: ut_push(fn) from a handler builds it over this one,
 // and the bar's Back (or ut_pop) builds the one under it again. A page that
 // takes a row (ut_push_row) keeps it: the Back onto it sets its cursor again.

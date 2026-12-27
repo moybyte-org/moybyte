@@ -14,6 +14,7 @@
 #include "moy_theme.h"
 #include "moy_ui_run.h"
 #include "moycore_run.h"
+#include "moy_gfx_kernels.h"
 
 // The RUN sink lends an RGB565 canvas as a row (a compile-time check, not a
 // preprocessor one: MicroPython's qstr pass preprocesses without the build's
@@ -175,6 +176,15 @@ static size_t s_paste_n;
 static int32_t s_rep, s_keyrep;            // moy_ui_run_steps', likewise
 static int s_taken;                        // moy_ui_run_keys_taken's, likewise
 static int32_t s_pad;                      // moy_ui_run_pad's, likewise
+static int32_t s_pf[MOY_UI_PF_LEN];        // moy_ui_run_keeps': the console's frame words,
+static int s_keeps, s_cost;                // ...whether the canvas keeps the page, what a move costs it
+static const void *s_kept_pix;             // the canvas the frame begun last drew on,
+static uint32_t s_kept_gen;                // ...and the theme's gen it drew under
+static int s_holds;                        // moy_ui_run_holds' answer
+static int (*s_due_fn)(void *);            // moy_ui_run_duer's
+static void *s_due_e;
+static uint32_t s_due_serial;
+static int s_moved;                        // moy_ui_run_moved's: the next frame takes it
 static int s_acts;                         // the frame begun last took input that acts after its pass
 static int s_own;                          // moy_ui_run_own's, likewise: 1 its pass is owed
 static int32_t s_own_in[3];
@@ -203,6 +213,50 @@ static int32_t role_key_of(int32_t ev) {
         return (code | 0x20) >= 'a' && (code | 0x20) <= 'z' ? code & 0x1F : 0;
     }
     return code;
+}
+
+// The board's engine for a move inside one picture (native/p4/moy_ppa); 0 where it takes none.
+extern int moy_ppa_k_shift(uint16_t *px, size_t bytes, int stride, int x, int y, int w, int h, int dy)
+    __attribute__((weak));
+
+// Begin the run's frame as an app host's (moy_ui_api_host_begin): where its canvas keeps the
+// page as the last frame drew it (moy_ui_run_keeps), a scroll's frame moves those pixels and
+// draws the floor alone. Whether it is settled.
+static int run_begin(const moy_canvas *c, int32_t *in, moy_ui_box_t surf, int flags) {
+    int32_t hp[MOY_UI_HP_LEN];
+    int keeps = s_keeps && c != NULL && !s_own;
+    memset(hp, 0, MOY_UI_HP_MOVES * sizeof *hp);
+    hp[MOY_UI_HP_RETAINED] = 1;
+    hp[MOY_UI_HP_COST] = s_cost;
+    hp[MOY_UI_HP_SAME] = (c != NULL && c->pix == s_kept_pix) | (s_kept_gen == s_gen) << 1;
+    s_kept_pix = c != NULL ? c->pix : NULL;
+    s_kept_gen = s_gen;
+    s_pf[MOY_UI_PF_WIN] = keeps && (hp[MOY_UI_HP_SAME] & 1) ? 2 : 1;
+    s_holds = keeps && hp[MOY_UI_HP_SAME] == 3;
+    s_pf[MOY_UI_PF_DT] = in[MOY_UI_IN_DT];
+    s_keeps = 0;
+    int fs = face_fs(run_face());
+    int r = moy_ui_api_host_begin(s_ctx, in, surf, flags, fs, s_pf, hp);
+    if (r & MOY_UI_HB_DUP) {
+        (void)moy_ui_api_dup(s_ctx);
+        r = moy_ui_api_host_begin(s_ctx, in, surf, flags, fs, s_pf, hp);
+    }
+    if ((r & MOY_UI_HB_SHIFT) && !(r & MOY_UI_HB_HELD)) {
+        const int32_t *m = hp + MOY_UI_HP_MOVES;
+        for (int i = 0; i < hp[MOY_UI_HP_N]; i++, m += 5) {
+            if (m[4] == 0) {
+                continue;               // in place: it stands where it is
+            }
+            if (moy_ppa_k_shift == NULL
+                || !moy_ppa_k_shift((uint16_t *)c->pix, (size_t)c->w * (size_t)c->h * 2u, c->w, m[0], m[1],
+                                    m[2], m[3], m[4])) {
+                mg_scroll_rect((uint16_t *)c->pix, (size_t)c->w * (size_t)c->h, c->w, m[0], m[1], m[2], m[3],
+                               0, m[4]);
+            }
+        }
+        moy_ui_api_host_arm(s_ctx);
+    }
+    return (r & MOY_UI_HB_SETTLED) != 0;
 }
 
 static moy_ui_ctx_t *run_ctx(const void *target) {
@@ -293,7 +347,8 @@ static moy_ui_ctx_t *run_ctx(const void *target) {
                 }
             }
         }
-        s_acts = moy_ui_api_begin(s_ctx, in, surf, flags, face_fs(run_face())) == 0;
+        s_moved = 0;
+        s_acts = !run_begin(c, in, surf, flags);
         if (s_paste_n > 0) {
             moy_ui_api_paste(s_ctx, s_paste, s_paste_n);
             s_paste_n = 0;
@@ -367,6 +422,37 @@ int moy_ui_run_owes(void) {
     return c != NULL && (s_acts || moy_ui_api_owes(c));
 }
 
+void moy_ui_run_keeps(const int32_t *pf, int cost) {
+    memcpy(s_pf, pf, sizeof s_pf);
+    s_cost = cost;
+    s_keeps = 1;
+}
+
+int moy_ui_run_changed(int32_t out[8]) {
+    moy_ui_ctx_t *c = run_ctx_now();
+    return c != NULL ? moy_ui_api_change_box(c, out) : 0;
+}
+
+void moy_ui_run_moved(void) {
+    s_moved = 1;
+}
+
+int moy_ui_run_due(void) {
+    moy_ui_ctx_t *c = run_ctx_now();
+    return c == NULL || s_moved || s_acts || moy_ui_api_owes(c) || moy_ui_api_moving(c)
+           || s_due_fn == NULL || s_due_serial != s_serial || s_due_fn(s_due_e);
+}
+
+void moy_ui_run_duer(int (*fn)(void *e), void *e) {
+    s_due_fn = fn;
+    s_due_e = e;
+    s_due_serial = s_serial;
+}
+
+int moy_ui_run_holds(void) {
+    return s_holds;
+}
+
 const char *moy_ui_run_page_title(void) {
     moy_ui_ctx_t *c = run_ctx_now();
     return c == NULL ? NULL : moy_ui_api_page_title(c);
@@ -385,6 +471,10 @@ void moy_ui_run_keyer(int (*fn)(void *e, const int32_t *in, int32_t press), void
 }
 
 void moy_ui_run_forget(void *e) {
+    if (s_due_e == e) {
+        s_due_fn = NULL;
+        s_due_e = NULL;
+    }
     if (s_key_e == e) {
         s_key_fn = NULL;
         s_key_e = NULL;

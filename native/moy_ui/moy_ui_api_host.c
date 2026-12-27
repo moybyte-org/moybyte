@@ -257,12 +257,19 @@ static int host_over_floor(moy_ui_ctx_t *c, int ox, int oy, int n) {
     return 1;
 }
 
+// What a canvas says its copy costs, at the frame's font scale: a row's raster
+// grows with it (larger letters), its copy does not.
+static int copy_cost(const moy_ui_ctx_t *c, int cost) {
+    return cost > 0 && c->fs > 1 ? cost / c->fs : cost;
+}
+
 // Whether moving region R (plan p) out of the last frame costs the canvas
 // less than drawing what of R the floor does not: `cost` per mille of a
-// plain row's raster each row it copies costs (-1 unknown: it moves). A
-// picture's rows cost more to draw than any copy, so a move that leaves one
-// undrawn pays. A rows frame moves nothing (at most the bands the rows
-// frames since drew, which a whole frame draws again too): it pays.
+// plain row's raster each row it copies costs at font scale 1 (-1 unknown: it
+// moves; copy_cost). A picture's rows cost more to draw than any copy, so a
+// move that leaves one undrawn pays. A rows frame moves nothing (at most the
+// bands the rows frames since drew, which a whole frame draws again too): it
+// pays.
 static int host_pays(int cost, const int32_t *p, int moves) {
     return cost < 0 || !moves || p[6] > 0 || p[5] * 1000 + cost * p[3] < 1000 * p[3];
 }
@@ -308,6 +315,7 @@ static int host_plan(moy_ui_ctx_t *c, const int32_t *pf, int32_t *hp) {
     int again = h->again;
     h->again = 0;
     int i = h->ri, ok;
+    cost = copy_cost(c, cost);
     if (w) {
         // the windowed WM's shown ring vouches for the buffer
         ok = w >= 2 && h->rn && h->whole[i] && (same & 2) && h->key[i] == key;
@@ -423,10 +431,10 @@ int moy_ui_api_host_begin(moy_ui_ctx_t *c, int32_t *in, moy_ui_box_t surface, in
         moy_ui_api_lag_note(c, h->hist, MOY_UI_HOST_HIST, MOY_UI_HOST_BANDS, h->began1 - 1,
                             h->shifting && (drawn || clean) ? (h->dy ? 2 : 1) : 0);
     }
-    if (h->stand && c->n_cur == 0) {
+    if (h->stand == 1 && c->n_cur == 0) {
         host_stood(c);
     }
-    h->stand = 0;
+    h->stand = h->kept = 0;
     in[MOY_UI_IN_DT] = pf[MOY_UI_PF_DT];
     int settled = moy_ui_api_begin(c, in, surface, flags, fs);
     int tr = hp[MOY_UI_HP_TAP_ROW];
@@ -487,6 +495,29 @@ void moy_ui_api_host_stand(moy_ui_ctx_t *c) {
     c->host.stand = 1;
 }
 
+// Nothing the frame took but, maybe, a scroll shows on its page.
+static int quiet(const moy_ui_ctx_t *c) {
+    const int32_t *in = c->in;
+    if (in[MOY_UI_IN_BTNP] || in[MOY_UI_IN_KEY] || in[MOY_UI_IN_REP] || in[MOY_UI_IN_KEYREP]
+        || in[MOY_UI_IN_WHEEL_X] || in[MOY_UI_IN_WHEEL_Y] || (in[MOY_UI_IN_PTR] & MOY_UI_P_EDGE)
+        || c->act || c->press || c->owed || !c->alike) {
+        return 0;
+    }
+    return c->settled || (c->idle && c->idle == c->idle_was);
+}
+
+int moy_ui_api_calm(const moy_ui_ctx_t *c) {
+    return quiet(c) && !c->moved && !moy_ui_api_moving(c) && !moy_ui_api_owes(c);
+}
+
+int moy_ui_api_scrolled(const moy_ui_ctx_t *c, moy_ui_box_t *box) {
+    if (!c->host.kept || !c->fl.on || c->sh.dlg || c->sh.plan == MOY_UI_SHIFT_NONE || !(c->sh.dy || c->sh.in_dy) || !quiet(c)) {
+        return 0;
+    }
+    *box = c->sh.r;
+    return 1;
+}
+
 // The frame begun last let its page stand and no pass of it drew the page:
 // what the frame before left stands in its place.
 static void host_stood(moy_ui_ctx_t *c) {
@@ -501,6 +532,17 @@ static void host_stood(moy_ui_ctx_t *c) {
             c->keep[i].seen = 1;
         }
     }
+}
+
+void moy_ui_api_host_rest(moy_ui_ctx_t *c) {
+    c->host.stand = 2;
+    host_stood(c);
+    memcpy(c->page_title, c->title_was, sizeof(c->page_title));
+    c->way_on = c->way_was;
+}
+
+void moy_ui_api_host_kept(moy_ui_ctx_t *c) {
+    c->host.kept = 1;
 }
 
 int moy_ui_api_floor_box(const moy_ui_ctx_t *c, int32_t out[4]) {
@@ -557,6 +599,11 @@ static const moy_ui_keep_t *holder_now(const moy_ui_ctx_t *c) {
 }
 
 int moy_ui_api_change_box(const moy_ui_ctx_t *c, int32_t out[8]) {
+    if (c->host.stand == 2) {
+        memset(out, 0, 6 * sizeof *out);        // nothing, anywhere on its canvas
+        out[6] = out[7] = INT16_MAX;
+        return 1;
+    }
     if (!c->fl.on || c->fl.stage == 0 || c->sh.plan == MOY_UI_SHIFT_NONE) {
         return 0;
     }

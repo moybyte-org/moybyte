@@ -386,7 +386,8 @@ gens; nothing is inferred from the pass:
    the pass's start where a stop drawn before R reaches into it, so that
    stop's part of R draws through the floor in a whole frame's order (what
    a stop outside R drew into R is floor where R moved or its marks
-   changed: surface model §14.7). The app's pass runs: every verb runs its layout,
+   changed: surface model §14.7, which also has the page whose canvas is its
+   own: its scroll draws nothing outside R). The app's pass runs: every verb runs its layout,
    focus and hit-testing and the engine RECORDS each stop's draw; a stop
    wholly outside the floor answers 0-size; **the floor only widens**: at
    the first stop whose id or order differs from frame n−1's, the floor
