@@ -552,6 +552,7 @@ TASKS = {
     "SH": ("moy_sh/moy_sh_board.c", "a shell run's, over with it"),
     "SVC": ("moycore/moycore_svc.c", "a service's, over when it is turned off"),
     "TLS": ("moy_net/moy_tls_srv.c", "the secure door's, over when the console serves no page"),
+    "TRIAL": ("moy_kernel/moy_trial_board.c", "a new version's clock, over once it is kept or sent back"),
     # The face's, the web terminal's bridge's and the SSH server's and client's:
     # parked between sessions, on a console that opened one.
     "TTY": ("moy_tty/moy_tty_sys.c", LATE),

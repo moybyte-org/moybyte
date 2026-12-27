@@ -116,7 +116,7 @@ static void trial_task(void *arg) {
     if (!atomic_load(&s_held)) {
         moy_trial_end(MOY_TRIAL_TIME);
     }
-    vTaskDelete(NULL);
+    moy_task_delete(MOY_TASK_TRIAL, NULL);
 }
 
 void moy_trial_begin(void) {
