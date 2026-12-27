@@ -3,7 +3,7 @@ for `tools/board.py` with a console it has no cable to
 (docs/os_2026-11/system.md §3).
 
 It serves only a session signed in by a key on Settings' Computers page, and
-only while that page's Developer access is on (`ssh_service.dev_refusal`): a
+only while that page's Developer access is on (`ssh_computers.dev_refusal`): a
 password's session, and every console whose switch was never touched, is told
 why not. What such a computer reaches it already reaches as a shell user
 (`python -c` runs in the same VM), so the switch opens a face, not a right.
@@ -21,7 +21,7 @@ on while it waits, and a line runs between two frames as the cable's does.
 """
 
 import devices as _D
-import ssh_service as _ssh
+import ssh_computers as _pcs
 import sh_door as _door
 from ticks import _ticks_ms, _ticks_diff
 
@@ -118,7 +118,7 @@ def dev(d, a):
     if a:
         d.err("usage", "dev")
         return 2
-    why = _ssh.dev_refusal(ws)
+    why = _pcs.dev_refusal(ws)
     ch = getattr(ws, "devch", None)
     if why is None and ch is None:
         why = "this console has no dev channel"
@@ -158,8 +158,8 @@ def _serve(d, ws, ch):
             continue
         if line == "bye":
             return 0
-        if _ssh.dev_refusal(ws) is not None:
-            d.err("dev", _ssh.dev_refusal(ws))
+        if _pcs.dev_refusal(ws) is not None:
+            d.err("dev", _pcs.dev_refusal(ws))
             return 1
         out = _one(ws, ch, line)
         for k in range(0, len(out), CHUNK):

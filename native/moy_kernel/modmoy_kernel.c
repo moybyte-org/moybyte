@@ -148,6 +148,7 @@ static mp_obj_t mod_app(void) {
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_app_obj, mod_app);
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_boot_ok_obj, mod_boot_ok);
 
+#if MOY_TRIAL
 // -- an image on trial (moy_trial.h) --------------------------------------------
 
 // trial() -> (phase, why, starts, seconds since this start, seconds a start
@@ -205,6 +206,7 @@ static mp_obj_t mod_trial_end(mp_obj_t why) {
     return trial_answer(moy_trial_end(mp_obj_get_int(why)));
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(mod_trial_end_obj, mod_trial_end);
+#endif
 
 // splash() -> the splash's palette as bytes (moy_scr.h's words, native
 // order), the one first light drew with; None on a board with no panel.
@@ -870,10 +872,12 @@ static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_time_imports), MP_ROM_PTR(&mod_time_imports_obj) },
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_kernel) },
     { MP_ROM_QSTR(MP_QSTR_boot_ok), MP_ROM_PTR(&mod_boot_ok_obj) },
+    #if MOY_TRIAL
     { MP_ROM_QSTR(MP_QSTR_trial), MP_ROM_PTR(&mod_trial_obj) },
     { MP_ROM_QSTR(MP_QSTR_trial_arm), MP_ROM_PTR(&mod_trial_arm_obj) },
     { MP_ROM_QSTR(MP_QSTR_trial_keep), MP_ROM_PTR(&mod_trial_keep_obj) },
     { MP_ROM_QSTR(MP_QSTR_trial_end), MP_ROM_PTR(&mod_trial_end_obj) },
+    #endif
     { MP_ROM_QSTR(MP_QSTR_kstop), MP_ROM_PTR(&mod_kstop_obj) },
     { MP_ROM_QSTR(MP_QSTR_lit), MP_ROM_PTR(&mod_lit_obj) },
     { MP_ROM_QSTR(MP_QSTR_light), MP_ROM_PTR(&mod_light_obj) },

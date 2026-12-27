@@ -1,5 +1,5 @@
 """A console over the home network (docs/os_2026-11/system.md §3): who SSH
-lets in by a key (runtime/system/ssh_service.py, THE COMPUTERS), `dev`
+lets in by a key (runtime/system/ssh_computers.py), `dev`
 (runtime/shell/remote_dev.py), the mark on the glass while a computer is
 signed in, and this PC's side of it (tools/board_net.py under
 tools/board.py), whose `ssh` here is tests/remote_peer.py."""
@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import board                                                    # noqa: E402
 import board_net                                                # noqa: E402
 from runtime import devices, host_app, moy_sync, net_item       # noqa: E402
-from runtime import remote_dev, scheduler, sh_roles, ssh_service as S  # noqa: E402
+from runtime import remote_dev, scheduler, sh_roles, ssh_computers as C, ssh_service as S  # noqa: E402
 
 DT = 1 / 30
 
@@ -76,37 +76,37 @@ def frames(ws, n=3):
 
 def test_a_key_waits_until_the_console_lets_it_in(ws):
     a, b = key(1), key(2, "old laptop", options='from="10.0.0.1",no-pty ')
-    assert S.ask(ws, a) == "waiting" and S.ask(ws, a) == "waiting" and S.ask(ws, b) == "waiting"
-    (fa, na), (fb, nb) = S.waiting(ws)
+    assert C.ask(ws, a) == "waiting" and C.ask(ws, a) == "waiting" and C.ask(ws, b) == "waiting"
+    (fa, na), (fb, nb) = C.waiting(ws)
     assert (na, nb) == ("nora@workshop", "old laptop") and fa.startswith("SHA256:") and fa != fb
-    assert S.keys(ws) == []
-    assert S.admit(ws, fb) and S.keys(ws) == [(fb, nb)] and S.waiting(ws) == [(fa, na)]
-    with open(S._path(ws, S.KEYS)) as f:
+    assert C.keys(ws) == []
+    assert C.admit(ws, fb) and C.keys(ws) == [(fb, nb)] and C.waiting(ws) == [(fa, na)]
+    with open(S._path(ws, C.KEYS)) as f:
         assert f.read() == b + "\n"         # the line whole, its options with it
-    assert S.ask(ws, b) == "in"
-    assert S.refuse(ws, fa) and S.waiting(ws) == []
-    assert not S.admit(ws, fa)
+    assert C.ask(ws, b) == "in"
+    assert C.refuse(ws, fa) and C.waiting(ws) == []
+    assert not C.admit(ws, fa)
     for junk in ("", "# ssh-ed25519 AAAA", "ssh-ed25519 !!", "ssh-ed25519 AAAA x", a + "\n" + b):
-        assert S.ask(ws, junk) is None, junk
+        assert C.ask(ws, junk) is None, junk
 
 
 def test_a_removed_key_ends_its_own_session_and_keeps_the_rest(ws):
-    S._write(ws, S.KEYS, "")
-    with open(S._path(ws, S.KEYS), "w") as f:
+    S._write(ws, C.KEYS, "")
+    with open(S._path(ws, C.KEYS), "w") as f:
         f.write("# mine\n%s\n%s" % (key(1), key(2, "old laptop")))
-    one, two = S.keys(ws)
+    one, two = C.keys(ws)
     ws.server.fp = two[0]
     ws.system.set(S.SWITCH, True)
-    assert S.forget(ws, one[0]) and ws.server.fp == two[0]
-    assert S.forget(ws, two[0]) and ws.server.fp is None
-    with open(S._path(ws, S.KEYS)) as f:
+    assert C.forget(ws, one[0]) and ws.server.fp == two[0]
+    assert C.forget(ws, two[0]) and ws.server.fp is None
+    with open(S._path(ws, C.KEYS)) as f:
         assert f.read() == "# mine\n"
 
 
 def test_a_sign_in_is_noted_once_a_day(ws, monkeypatch):
-    S.ask(ws, key(1))
-    fp = S.waiting(ws)[0][0]
-    S.admit(ws, fp)
+    C.ask(ws, key(1))
+    fp = C.waiting(ws)[0][0]
+    C.admit(ws, fp)
     wrote = []
     real = S._write
     monkeypatch.setattr(S, "_write", lambda w, name, text: (wrote.append(name), real(w, name, text)))
@@ -115,13 +115,13 @@ def test_a_sign_in_is_noted_once_a_day(ws, monkeypatch):
         frames(ws)
         ws.server.fp = None
         frames(ws)
-    assert list(S.used(ws)) == [fp] and wrote == [S.USED]
+    assert list(C.used(ws)) == [fp] and wrote == [C.USED]
 
 
 def test_developer_access_is_this_console_s_to_turn_on():
     """Settings that cross with a sync or a browser's page never carry it."""
-    assert moy_sync.key_class(S.DEV) == moy_sync.BOARD
-    assert moy_sync.key_class(S.DEV, headless=True) == moy_sync.BOARD
+    assert moy_sync.key_class(C.DEV) == moy_sync.BOARD
+    assert moy_sync.key_class(C.DEV, headless=True) == moy_sync.BOARD
 
 
 # -- dev -----------------------------------------------------------------------------
@@ -171,10 +171,10 @@ def opened(ws):
     Developer access on."""
     from runtime.dev_channel import DevChannel
     DevChannel(ws, ws.pointer)
-    S.ask(ws, key(1))
-    S.admit(ws, S.waiting(ws)[0][0])
-    S.set_dev(ws, True)
-    ws.server.fp = S.keys(ws)[0][0]
+    C.ask(ws, key(1))
+    C.admit(ws, C.waiting(ws)[0][0])
+    C.set_dev(ws, True)
+    ws.server.fp = C.keys(ws)[0][0]
     return ws
 
 
@@ -191,13 +191,13 @@ def test_dev_is_refused_to_everybody_the_console_did_not_let_in(opened):
     refused("removed")
     ws.server.fp = None
     refused("signed in over SSH")
-    ws.server.fp = S.keys(ws)[0][0]
-    S.set_dev(ws, False)
+    ws.server.fp = C.keys(ws)[0][0]
+    C.set_dev(ws, False)
     refused("Developer access is off")
 
 
 def test_a_console_nobody_touched_has_developer_access_off(ws):
-    assert S.dev_on(ws) is False
+    assert C.dev_on(ws) is False
 
 
 def test_dev_runs_the_channel_s_words_and_nothing_else(opened, capsys):
@@ -288,7 +288,7 @@ def test_a_session_ends_when_its_computer_goes_or_is_removed(opened):
     d = door(opened)
     gen = sh_roles.r_dev(d, [])
     next(gen)
-    S.set_dev(opened, False)
+    C.set_dev(opened, False)
     d.io.inp = b"py 1\n"
     assert finish(gen) == 1 and b"PY" not in d.io.out
 
@@ -299,7 +299,7 @@ sys.path[:0] = [@TREE@]
 import moy_input as I
 import moybyte
 moybyte.bind(I.HostInputTable())
-import ssh_service, remote_dev, sh_door
+import ssh_computers, remote_dev, sh_door
 from dev_channel import DevChannel
 
 
@@ -322,7 +322,7 @@ class WS:
 
 
 ws = WS()
-ssh_service.dev_refusal = lambda ws: None
+ssh_computers.dev_refusal = lambda ws: None
 DevChannel(ws, None)
 io = IO(b"py 6 * 7\npy ['h\xc3\xa9', (1, 2)]\npy print('a', 'b', sep='-') or 1\npy 1 / 0\nquit\n"
         b"py 'x' * 9000\nbye\n")
@@ -542,12 +542,13 @@ def test_pairing_asks_the_console_and_keeps_its_key(pc, monkeypatch, capsys, ws)
     assert board.main(["guition_p4", "pair", "--host", "elsewhere.local"]) == 0
     out = capsys.readouterr().out
     assert "Settings, Computers, Add" in out and "elsewhere" not in out
-    assert len(S.waiting(ws)) == 1 and S.keys(ws) == []
+    assert len(C.waiting(ws)) == 1 and C.keys(ws) == []
     key_file = pc.dir / "cfg" / board_net.KEY
     assert oct(key_file.stat().st_mode & 0o777) == "0o600"
     assert not any("PRIVATE" in line for line in wire.sent)
-    assert (pc.dir / "cfg" / board_net.HOSTS).read_text() == "moybyte-guition_p4 %s\n" % S.host_key(ws)
+    assert (pc.dir / "cfg" / board_net.HOSTS).read_text() == "moybyte-guition_p4 %s\n" % C.host_key(ws)
     assert board_net.console("guition_p4")["host"] == "elsewhere.local"
-    S.admit(ws, S.waiting(ws)[0][0])
-    assert board.main(["guition_p4", "pair", "--host", "elsewhere.local"]) == 0
+    C.admit(ws, C.waiting(ws)[0][0])
+    assert board.main(["guition_p4", "pair"]) == 0
     assert "lets this PC in already" in capsys.readouterr().out
+    assert board_net.console("guition_p4")["host"] == S.hostname(ws) + ".local"

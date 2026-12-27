@@ -20,10 +20,11 @@ THE REMOTE MARK: while a computer is signed in over SSH, and LINGER_MS after,
 `devices.REMOTE` is up, and a screen with no bar (a game full screen, a
 full-screen window) shows the item's icon in its corner (`wm.overlay_sig`,
 `Notices._draw_remote`), so nobody wonders why the console moves by itself.
-A sign-in is also where the key it used is noted (`ssh_service.note_use`).
+A sign-in is also where the key it used is noted (`ssh_computers.note_use`).
 """
 
 import status_items as _status
+import ssh_computers as _pcs
 import ssh_service as _ssh
 from devices import REMOTE as _REMOTE
 from ticks import _ticks_ms, _ticks_add, _ticks_diff
@@ -79,7 +80,7 @@ class NetItem:
             was, self.seen = self.seen, st
             self._show(st)
             if st & SSH_SIGNED and not was & SSH_SIGNED:
-                _ssh.note_use(self.ws)
+                _pcs.note_use(self.ws)
                 self._mark(1)
             elif was & SSH_SIGNED and not st & SSH_SIGNED:
                 self.until = _ticks_add(_ticks_ms(), LINGER_MS)

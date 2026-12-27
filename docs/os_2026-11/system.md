@@ -358,7 +358,7 @@ shell's `ssh USER@HOST` opens a session on another machine, on a board with
 PSRAM (`native/moy_ssh/README.md`, The client).
 
 **A computer let in by its key** is on Settings' Computers page
-(`settings_ui.py`, over `ssh_service.py`'s THE COMPUTERS): each key of
+(`settings_ui.py`, over `ssh_computers.py`): each key of
 `system/authorized_keys` by its name, its fingerprint and the day it was last
 used, each with Remove. A computer asks by a line in `authorized_keys.new`
 and a person at the console adds it. The page's **Developer access**, off on

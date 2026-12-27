@@ -27,6 +27,10 @@
 // frame's watchdog was armed (moy_wd.c), or that sits on the recovery floor,
 // goes back too. The decisions are moy_trial.c, compiled on the
 // host too; the NVS, the boot data and the card are moy_trial_board.c.
+//
+// Built where the board has an installer to write an image back (MOY_TRIAL,
+// from board.toml's [installer], tools/board_config.py): on the rest nothing is
+// ever on trial, and moy_kernel has no `trial`.
 
 #ifndef MOY_TRIAL_H
 #define MOY_TRIAL_H
@@ -86,6 +90,7 @@ typedef struct {
     bool held;                              // its time is up and the card does not read
 } moy_trial_info_t;
 
+#if MOY_TRIAL
 // The boot's, before the VM starts: the record read, and on a trial its clock
 // started.
 void moy_trial_begin(void);
@@ -97,5 +102,12 @@ int moy_trial_disarm(void);
 int moy_trial_keep(void);
 // The trial ended now, for `why`: does not return where the image goes back.
 int moy_trial_end(int why);
+#else
+static inline void moy_trial_begin(void) {
+}
+static inline bool moy_trial_on(void) {
+    return false;
+}
+#endif
 
 #endif // MOY_TRIAL_H

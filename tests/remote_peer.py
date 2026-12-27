@@ -57,14 +57,14 @@ class Door:
 
 
 def dev():
-    from runtime import remote_dev, ssh_service
+    from runtime import remote_dev, ssh_computers, ssh_service
     from runtime.dev_channel import DevChannel
     from test_board_cli import WS
     ws = WS(windowed=True)
     ws.carts_root = os.environ.get("PEER_ROOT", "")
     ws.carts.synced = lambda names=None: list(ws.carts.all)
-    ws.system = {ssh_service.DEV: True}
-    ssh_service.dev_refusal = lambda _ws: None
+    ws.system = {ssh_computers.DEV: True}
+    ssh_computers.dev_refusal = lambda _ws: None
     quiet, clock = os.environ["PEER_QUIET"], os.environ["PEER_CLOCK"]
     left = [0]
 

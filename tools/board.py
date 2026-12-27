@@ -594,13 +594,13 @@ def cmd_pair(b, a):
     (tools/board_net.py, PAIRING), and keeps its host key and its name. The
     yes is a tap at the console."""
     need_console(b, a.board)
-    ssh = "__import__('ssh_service')."
-    host_key = b.pyval(ssh + "host_key(ws)", timeout=20)
+    pcs = "__import__('ssh_computers')."
+    host_key = b.pyval(pcs + "host_key(ws)", timeout=20)
     if not host_key:
         raise BoardError("%s has no SSH host key yet: set a Console password and turn SSH on in its "
                          "Settings, then pair again" % a.board)
-    host = a.host or b.pyval(ssh + "hostname(ws)", timeout=20) + ".local"
-    got = b.pyval(ssh + "ask(ws, %r)" % board_net.public_key(), timeout=20)
+    host = a.host or b.pyval("__import__('ssh_service').hostname(ws)", timeout=20) + ".local"
+    got = b.pyval(pcs + "ask(ws, %r)" % board_net.public_key(), timeout=20)
     if got is None:
         raise BoardError("%s did not take the key: %s" % (a.board, b.last_error))
     board_net.remember(a.board, host, host_key)

@@ -10,7 +10,7 @@ in its sub page's frame (`SettingsPages`):
   the SSH host key's fingerprint, for checking a first SSH connection
   reached this console.
 - Computers: the computers SSH lets in by their key, those that asked to be,
-  and Developer access (ssh_service.py's THE COMPUTERS): Add and Remove
+  and Developer access (ssh_computers.py): Add and Remove
   are taps here, so only somebody at the console lets one in.
 - Bluetooth: the input switch and the central's state; the paired devices,
   choosing one showing its group (its state, Connect while it has no link,
@@ -31,6 +31,7 @@ the hosting console makes; the Bluetooth and USB pages' state is
 import uitree as ui
 import uitree_app
 import wallclock as _wc
+import ssh_computers as _pcs
 import ssh_service as _ssh
 
 NONE_PAIRED = "None. Turn on Browser console and scan its code to pair one."
@@ -162,32 +163,32 @@ DEV_LINE = ("A computer added here can also see the screen, tap it and open cart
 
 def read_computers():
     ws = uitree_app.env()
-    used = _ssh.used(ws)
-    s.askers = [{"fp": fp, "name": name} for fp, name in _ssh.waiting(ws)]
+    used = _pcs.used(ws)
+    s.askers = [{"fp": fp, "name": name} for fp, name in _pcs.waiting(ws)]
     s.computers = [{"fp": fp, "name": name, "seen": "Used " + used[fp] if fp in used else "Not used yet"}
-                   for fp, name in _ssh.keys(ws)]
-    s.dev_on = _ssh.dev_on(ws)
+                   for fp, name in _pcs.keys(ws)]
+    s.dev_on = _pcs.dev_on(ws)
 
 
 def admit(row):
-    _ssh.admit(uitree_app.env(), row.fp)
+    _pcs.admit(uitree_app.env(), row.fp)
     read_computers()
 
 
 def refuse_all():
     ws = uitree_app.env()
-    for fp, _name in _ssh.waiting(ws):
-        _ssh.refuse(ws, fp)
+    for fp, _name in _pcs.waiting(ws):
+        _pcs.refuse(ws, fp)
     read_computers()
 
 
 def remove_computer(row):
-    _ssh.forget(uitree_app.env(), row.fp)
+    _pcs.forget(uitree_app.env(), row.fp)
     read_computers()
 
 
 def dev_set():
-    _ssh.set_dev(uitree_app.env(), s.dev_on)
+    _pcs.set_dev(uitree_app.env(), s.dev_on)
 
 
 ui.hook("computers_opened", read_computers)

@@ -186,6 +186,7 @@ def _access(ws, sl, page, out):
     server) and an app's service (Moy Mesh on the stand-in radio), with no
     password and then with one."""
     import password_ui as pw
+    import ssh_computers
     import ssh_service
     import uitree as ui
     from runtime.host import lora_sim
@@ -232,15 +233,15 @@ def _access(ws, sl, page, out):
         out["computers_none"] = page(sl._sub)
         sl.close_page()
         for n, name in enumerate(("nora@workshop", "old laptop")):
-            ssh_service.ask(ws, "ssh-ed25519 %s %s" % (_PUBLIC[n], name))
-        ssh_service.admit(ws, ssh_service.waiting(ws)[1][0])
-        ssh_service.set_dev(ws, True)
+            ssh_computers.ask(ws, "ssh-ed25519 %s %s" % (_PUBLIC[n], name))
+        ssh_computers.admit(ws, ssh_computers.waiting(ws)[1][0])
+        ssh_computers.set_dev(ws, True)
         sl.open_page("computers")
         out["computers"] = page(sl._sub)
         sl.close_page()
     finally:
-        ssh_service.set_dev(ws, False)
-        for name in (ssh_service.KEYS, ssh_service.NEW_KEYS):
+        ssh_computers.set_dev(ws, False)
+        for name in (ssh_computers.KEYS, ssh_computers.NEW_KEYS):
             path = ssh_service._path(ws, name)
             if os.path.exists(path):
                 os.remove(path)

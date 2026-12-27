@@ -1183,3 +1183,25 @@ def test_the_trial_counts_as_the_installer_s_ladder_does(ctrial):
     text = (KERNEL / "moy_trial.h").read_text()
     assert int(re.search(r"MOY_TRIAL_BUDGET (\d+)", text)[1]) == inst.RETRIES * inst.FAULT == BUDGET
     assert not ctrial.moy_trial_due(599) and ctrial.moy_trial_due(600)
+
+
+def test_only_a_board_with_an_installer_carries_the_trial(tmp_path):
+    """The headless boards have nothing to write an image back with: no code of
+    a trial, and none of the computers a person at a screen lets in."""
+    from tools import board_config
+    has = {}
+    for toml in sorted((ROOT / "firmware").glob("*/board.toml")):
+        board = tmp_path / toml.parent.name
+        board.mkdir()
+        (board / "board.toml").write_text(toml.read_text())
+        board_config.stage_native(board, quiet=True)
+        cmake = board / "native" / ".staged" / "micropython.cmake"
+        if not cmake.exists():          # the browser: no image, no native module
+            continue
+        staged = cmake.read_text()
+        has[toml.parent.name] = "MOY_TRIAL=1" in staged
+        assert staged.count("MOY_TRIAL=1") in (0, 2), "the compiler's and the qstr scan's"
+        assert has[toml.parent.name] == ("[installer]" in toml.read_text().splitlines())
+        if not has[toml.parent.name]:
+            assert "ssh_computers" not in toml.read_text()
+    assert {b for b, t in has.items() if not t} == {"esp32c3_zero", "seeed_xiao_esp32s3_zero"}

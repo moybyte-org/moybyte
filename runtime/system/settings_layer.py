@@ -49,6 +49,7 @@ pointer this layer is routed.
 from widgets import rect_in as _rect_in
 import layout_base as _lb
 from crash_guard import clear_core_dump, core_dump, crash_available, crash_lines, last_crash
+import ssh_computers as _pcs
 import ssh_service as _ssh
 from layers import Layer
 from settings_model import SETTINGS_TOGGLES, level as _level, set_level as _set_level, version_words, board_name
@@ -971,7 +972,7 @@ class SettingsLayer(Layer):
         n = console_services.count_on(self.ws)
         self._svc_word = "%d on" % n if n else "None on"
         if _ssh.available():
-            asked, n = len(_ssh.waiting(self.ws)), len(_ssh.keys(self.ws))
+            asked, n = len(_pcs.waiting(self.ws)), len(_pcs.keys(self.ws))
             self._pc_word = "%d asking" % asked if asked else str(n) if n else "None"
 
     def _pw_done(self, what):

@@ -3,6 +3,8 @@
 
 #include "moy_trial.h"
 
+#if MOY_TRIAL
+
 #include <errno.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -215,3 +217,5 @@ int moy_trial_keep(void) {
     atomic_store(&s_held, false);
     return esp_ota_mark_app_valid_cancel_rollback() == ESP_OK ? 0 : -EIO;
 }
+
+#endif // MOY_TRIAL

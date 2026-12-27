@@ -1508,6 +1508,11 @@ def stage_native(board_dir, root=ROOT, quiet=False):
         # A unit that probes for the VM's headers fails where they are
         # missing (native/moy_app/moy_app_lua.c).
         lines.append("target_compile_definitions(usermod INTERFACE MOY_HAS_LUA=1)")
+    if "installer" in load(board_dir):
+        # An OS image can be tried where an installer writes the one before it
+        # back (native/moy_kernel/moy_trial.h); the qstr scan's too, as above.
+        lines.append("target_compile_definitions(usermod INTERFACE MOY_TRIAL=1)")
+        lines.append("list(APPEND MICROPY_CPP_DEF_EXTRA MOY_TRIAL=1)")
     for define, v in [("MOY_CODE_LUA_PUB", lua_pub_define())] + _signing_tools()[1].defines():
         lines.append('target_compile_definitions(usermod INTERFACE "%s=%s")' % (define, v))
     spec = lease_spec(board_dir)
