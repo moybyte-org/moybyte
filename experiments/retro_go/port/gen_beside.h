@@ -15,8 +15,8 @@ int gen_beside_start(ClownMDEmu *emu);
 // A record to fill for the next line, then the line is given to be drawn.
 gen_line_t *gen_line_next(void);
 void gen_line_give(void);
-// Waits until every line given is drawn, drawing them too.
-void gen_lines_settle(void);
+// Waits until every line given is drawn, drawing them too: the drawer's chip.
+VDP *gen_lines_settle(void);
 // A picture's last line is given: it is done once every line before is drawn,
 // which nobody waits for here. The pictures done, a count, and a wait for the
 // one after the first `seen`, which must have been begun.

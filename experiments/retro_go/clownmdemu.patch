@@ -26,20 +26,31 @@ index 192d810..b56f099 100644
  			cc_bool dmna, ret;
  		} word_ram;
 diff --git a/source/vdp.c b/source/vdp.c
-index 363d91d..563df7b 100644
+index 363d91d..c2f5121 100644
 --- a/source/vdp.c
 +++ b/source/vdp.c
-@@ -128,6 +128,10 @@ static void WriteVRAM(VDP* const vdp, const cc_u32f address, const cc_u8f value)
+@@ -137,13 +137,21 @@ static void WriteVRAM(VDP* const vdp, const cc_u32f address, const cc_u8f value)
+ 		cc_u8l* const cache_bytes = state->sprite_table_cache[sprite_table_index / 8];
  
- 	const cc_u32f decoded_address = DecodeVRAMAddress(state, address);
- 
+ 		cache_bytes[sprite_table_index & 3] = value;
 +#ifdef CLOWNMDEMU_VRAM_HOOK
-+	gen_vram_write();
++		gen_vram_write(0x10000 + sprite_table_index, value); /* The chip's own copy of the sprite table. */
 +#endif
-+
- 	/* Update sprite cache if we're writing to the sprite table */
- 	/* TODO: Do DMA fills and copies do this? */
- 	const cc_u32f sprite_table_index = address - GetSpriteTableAddress(state);
+ 
+ 		state->sprite_row_cache.needs_updating = cc_true;
+ 	}
+ 
+ 	/* Only write data that is within the first 64KiB bank, since a real Mega Drive is missing a second 64KiB VRAM chip. */
+ 	if (decoded_address < CC_COUNT_OF(state->vram))
++	{
+ 		state->vram[decoded_address] = value;
++#ifdef CLOWNMDEMU_VRAM_HOOK
++		gen_vram_write(decoded_address, value);
++#endif
++	}
+ }
+ 
+ static void IncrementAccessAddressRegister(VDP_State* const state)
 diff --git a/source/vdp.h b/source/vdp.h
 index 3993a7e..3ca03fb 100644
 --- a/source/vdp.h

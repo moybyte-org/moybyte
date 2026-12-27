@@ -285,7 +285,7 @@ static void line(void *user, cc_u16f y, const cc_u8l *px, cc_u16f left, cc_u16f 
 #ifndef GEN_PLAIN_VDP
 // The colours each line taken has: a copy a line shares with the last until
 // one changes, of PALS in turn.
-#define PALS 16
+#define PALS 32
 static uint16_t g_pals[PALS][VDP_TOTAL_COLOURS];
 static uint32_t g_pal_at, g_pals_used;
 
@@ -329,7 +329,7 @@ static void line_post(VDP *vdp, unsigned y) {
     const VDP_State *s = &vdp->state;
     unsigned w = VDP_GetScreenWidthInPixels(s);
     gen_line_t *l = gen_line_next();
-    gen_line_take(vdp, l, y, gen_lines_settle);
+    gen_line_take(vdp, l, y);
     l->dst = line_place(y, w, (VDP_GetScreenHeightInTiles(s) * 8u) << s->double_resolution_enabled);
     l->room = (uint16_t)g_pw;
     l->pal = line_pal(s->background_colour);
@@ -349,9 +349,10 @@ void gen_vdp_end_scanline(VDP *vdp, cc_u16f scanline, VDP_ScanlineRenderedCallba
         gen_prof(was);
         return;
     }
-    gen_lines_settle();
-#endif
+    gen_line_core(vdp, gen_lines_settle(), scanline, done, user);
+#else
     VDP_EndScanline(vdp, scanline, done, user);
+#endif
     gen_prof(was);
 }
 

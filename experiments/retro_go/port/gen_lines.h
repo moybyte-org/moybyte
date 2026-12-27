@@ -19,18 +19,22 @@ typedef struct {
                                         // no plane or sprite shows, is the background's
     uint16_t *dst;                      // NULL: a line that is not shown, whose sprites count
     uint16_t y, room;                   // the line, and the pixels dst has
+    uint32_t writes;                    // the writes to video memory before it, a count (gen_beside.c)
+    int sprites;                        // the sprite table changed before it
     int end;                            // no line: the lines before it were a picture (gen_picture_end)
 } gen_line_t;
 
 // Whether gen_line_draw draws what the chip is set to; the core does the rest
 // (its 128 KB mode, its debug register).
 int gen_line_can(const VDP *vdp);
-// The line's record, taken by the emulator at the line's end. The sprites'
-// rows are made anew first where the sprite table has changed, `settle`
-// called before they are.
-void gen_line_take(VDP *vdp, gen_line_t *line, unsigned y, void (*settle)(void));
-// Draws it, from the record, the video memory and the sprites' rows. The
+// The line's record, taken from the emulator's chip at the line's end.
+void gen_line_take(VDP *vdp, gen_line_t *line, unsigned y);
+// The rows of `drawer`'s sprites made anew, where the table changed before
+// this line, then the line drawn from the record and `drawer`'s memory. The
 // lines are drawn in their order: a line's sprites leave a word for the next.
-void gen_line_draw(VDP *vdp, const gen_line_t *line);
+void gen_line_sprites(VDP *drawer, const gen_line_t *line);
+void gen_line_draw(VDP *drawer, const gen_line_t *line);
+// A line the core draws itself, between those: no line is behind.
+void gen_line_core(VDP *vdp, VDP *drawer, cc_u16f scanline, VDP_ScanlineRenderedCallback done, const void *user);
 
 #endif

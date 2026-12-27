@@ -12,7 +12,8 @@
 // GEN_PLAIN_VDP build draws the core's way, the reference check_gen.py
 // holds this one to.
 #ifdef CLOWNMDEMU_VRAM_HOOK
-void gen_vram_write(void);              // gen.c: before any byte of video memory changes
+#include <stdint.h>
+void gen_vram_write(uint32_t where, uint32_t value);    // gen_beside.c: each byte of it that changes
 #endif
 #include "source/vdp.c"
 
@@ -36,17 +37,38 @@ int gen_line_can(const VDP *vdp) {
     return !s->extended_vram_enabled && !s->debug.hide_layers && s->debug.forced_layer == 0;
 }
 
-void gen_line_take(VDP *vdp, gen_line_t *line, unsigned y, void (*settle)(void)) {
-    if (vdp->state.sprite_row_cache.needs_updating) {
-        settle();
-        UpdateSpriteCache(vdp);
-    }
+void gen_line_take(VDP *vdp, gen_line_t *line, unsigned y) {
+    line->sprites = vdp->state.sprite_row_cache.needs_updating;
+    vdp->state.sprite_row_cache.needs_updating = cc_false;
     memcpy(line->head.regs, &vdp->state, sizeof line->head.regs);
     memcpy(line->full, vdp->state.vsram_cache, sizeof line->full);
     if (vdp->state.vscroll_mode != VDP_VSCROLL_MODE_FULL) {
         memcpy(line->vsram, vdp->state.vsram, sizeof line->vsram);
     }
     line->y = (uint16_t)y;
+}
+
+void gen_line_sprites(VDP *drawer, const gen_line_t *line) {
+    if (line->sprites) {
+        cc_bool masking = drawer->state.allow_sprite_masking;   // the last line's, and in the registers' head
+        memcpy(&drawer->state, line->head.regs, sizeof line->head.regs);
+        drawer->state.allow_sprite_masking = masking;
+        drawer->state.sprite_row_cache.needs_updating = cc_true;
+        UpdateSpriteCache(drawer);
+    }
+}
+
+// What the sprites of the lines before left goes to the core's chip and back:
+// their rows, which stand through a change of the registers they were made by.
+static void sprites_give(VDP_State *to, const VDP_State *from) {
+    memcpy(to->sprite_row_cache.rows, from->sprite_row_cache.rows, sizeof to->sprite_row_cache.rows);
+    to->allow_sprite_masking = from->allow_sprite_masking;
+}
+
+void gen_line_core(VDP *vdp, VDP *drawer, cc_u16f scanline, VDP_ScanlineRenderedCallback done, const void *user) {
+    sprites_give(&vdp->state, &drawer->state);
+    VDP_EndScanline(vdp, scanline, done, user);
+    sprites_give(&drawer->state, &vdp->state);
 }
 
 static inline unsigned word_at(const uint8_t *vram, unsigned at) {
