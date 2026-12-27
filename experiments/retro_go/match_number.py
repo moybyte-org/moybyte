@@ -35,10 +35,10 @@ RETRO = (["PIN"], ["moybyte.patch"])
 TREES = {
     "gbc": RETRO, "pce": RETRO,
     "nes": (["PIN", "NESTOPIA_PIN"], ["moybyte.patch", "nes_database.py"]),
-    "sms": (["PIN", "MAME_PIN"], ["moybyte.patch"]),
+    "sms": (["PIN", "MAME_PIN"], ["moybyte.patch", "mame.patch"]),
     "gba": (["GPSP_PIN"], ["gpsp.patch"]),
     "ps1": (["PCSX_PIN"], ["pcsx.patch"]),
-    "gen": (["CLOWN_PIN", "MUSASHI_PIN", "MAME_PIN"], ["clownmdemu.patch", "musashi.patch"]),
+    "gen": (["CLOWN_PIN", "MUSASHI_PIN", "MAME_PIN"], ["clownmdemu.patch", "musashi.patch", "mame.patch"]),
     "snes": (["FAUST_PIN"], ["faust.patch"]),
 }
 # The build's switches that play the same game: the state match_check.py

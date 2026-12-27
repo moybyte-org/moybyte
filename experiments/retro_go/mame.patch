@@ -1,0 +1,100 @@
+--- a/z80.cpp
++++ b/z80.cpp
+@@ -190,8 +190,16 @@
+ static UINT8 SZHV_inc[256]; /* zero, sign, half carry and overflow flags INC r8 */
+ static UINT8 SZHV_dec[256]; /* zero, sign, half carry and overflow flags DEC r8 */
+ 
++#ifndef Z80_FLAGS_WORKED_OUT
+ static UINT8 SZHVC_add[2*256*256];
+ static UINT8 SZHVC_sub[2*256*256];
++#define FLAGS_ADD(c, ah, val, res)  SZHVC_add[(c) << 16 | (ah) | (res)]
++#define FLAGS_SUB(c, ah, val, res)  SZHVC_sub[(c) << 16 | (ah) | (res)]
++#else
++/* The same from the operands: a build with little memory has no 256 KB for the tables. */
++#define FLAGS_ADD(c, ah, val, res)  flags_add((ah) >> 8, val, ((ah) >> 8) + (val) + (c))
++#define FLAGS_SUB(c, ah, val, res)  flags_sub((ah) >> 8, val, ((ah) >> 8) - (val) - (c))
++#endif
+ 
+ static const UINT8 cc_op[0x100] = {
+ 	4,10, 7, 6, 4, 4, 7, 4, 4,11, 7, 6, 4, 4, 7, 4,
+@@ -782,6 +790,19 @@
+ 	F = (F & CF) | SZP[A];
+ }
+ 
++#ifdef Z80_FLAGS_WORKED_OUT
++/* `sum` and `left` are the results before they are cut to a byte. */
++static inline UINT8 flags_add(UINT32 a, UINT32 val, UINT32 sum)
++{
++	return SZ[sum & 0xff] | ((a ^ val ^ sum) & HF) | ((sum >> 8) & CF) | (((a ^ sum) & (val ^ sum) & 0x80) >> 5);
++}
++
++static inline UINT8 flags_sub(UINT32 a, UINT32 val, UINT32 left)
++{
++	return SZ[left & 0xff] | NF | ((a ^ val ^ left) & HF) | ((left >> 8) & CF) | (((a ^ val) & (a ^ left) & 0x80) >> 5);
++}
++#endif
++
+ /***************************************************************
+  * ADD  A,n
+  ***************************************************************/
+@@ -789,7 +810,7 @@
+ {
+ 	UINT32 ah = AFD & 0xff00;
+ 	UINT32 res = (UINT8)((ah >> 8) + value);
+-	F = SZHVC_add[ah | res];
++	F = FLAGS_ADD(0, ah, value, res);
+ 	A = res;
+ }
+ 
+@@ -800,7 +821,7 @@
+ {
+ 	UINT32 ah = AFD & 0xff00, c = AFD & 1;
+ 	UINT32 res = (UINT8)((ah >> 8) + value + c);
+-	F = SZHVC_add[(c << 16) | ah | res];
++	F = FLAGS_ADD(c, ah, value, res);
+ 	A = res;
+ }
+ 
+@@ -811,7 +832,7 @@
+ {
+ 	UINT32 ah = AFD & 0xff00;
+ 	UINT32 res = (UINT8)((ah >> 8) - value);
+-	F = SZHVC_sub[ah | res];
++	F = FLAGS_SUB(0, ah, value, res);
+ 	A = res;
+ }
+ 
+@@ -822,7 +843,7 @@
+ {
+ 	UINT32 ah = AFD & 0xff00, c = AFD & 1;
+ 	UINT32 res = (UINT8)((ah >> 8) - value - c);
+-	F = SZHVC_sub[(c<<16) | ah | res];
++	F = FLAGS_SUB(c, ah, value, res);
+ 	A = res;
+ }
+ 
+@@ -890,7 +911,7 @@
+ 	unsigned val = value;
+ 	UINT32 ah = AFD & 0xff00;
+ 	UINT32 res = (UINT8)((ah >> 8) - val);
+-	F = (SZHVC_sub[ah | res] & ~(YF | XF)) |
++	F = (FLAGS_SUB(0, ah, val, res) & ~(YF | XF)) |
+ 		(val & (YF | XF));
+ }
+ 
+@@ -3280,6 +3301,7 @@
+ {
+ 	if( !tables_initialised )
+ 	{
++#ifndef Z80_FLAGS_WORKED_OUT
+ 		UINT8 *padd = &SZHVC_add[  0*256];
+ 		UINT8 *padc = &SZHVC_add[256*256];
+ 		UINT8 *psub = &SZHVC_sub[  0*256];
+@@ -3325,6 +3347,7 @@
+ 				psbc++;
+ 			}
+ 		}
++#endif
+ 
+ 		for (int i = 0; i < 256; i++)
+ 		{

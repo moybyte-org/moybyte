@@ -1,5 +1,5 @@
 // The Mega Drive's Z80: MAME's (.mame/z80.cpp, fetch.sh; BSD-3-Clause,
-// Juergen Buchmueller), as MAME has it, between port/mame/ and
+// Juergen Buchmueller), between port/mame/ and
 // port/gen_core.c, which stands it where clownmdemu runs its own. Its
 // interrupts and prefixes are timed as clownmdemu times them; the
 // instructions the two do not agree on, gen_z80_check.py names.
@@ -19,6 +19,7 @@
 // is run. So do those of a DJNZ on itself, B with them.
 #include <string.h>
 
+#define Z80_FLAGS_WORKED_OUT            // mame.patch: no 256 KB of tables
 #include "cpu/z80.h"
 #undef Z80
 
