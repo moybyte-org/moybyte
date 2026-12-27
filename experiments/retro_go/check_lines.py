@@ -15,7 +15,10 @@ here on some fifty pictures.
 
 Then the same over two frames an update, the first drawn and its picture taken
 after the second, once by the emulator and once by the thread from the video
-memory an ESP32-S3's renderer has of its own (.gpsp/video_line.h).
+memory an ESP32-S3's renderer has of its own (.gpsp/video_line.h). And as an
+ESP32-S3 plays, the emulator on a thread too and four frames an update: the
+pictures of the canvas's size that its lines are widened into are the
+emulator's own, scaled.
 """
 
 import argparse
@@ -68,6 +71,7 @@ def main():
         exe = compile_all(tmp)
         late = compile_all(os.path.join(tmp, "late"), ["-DGBA_LATE"])
         own = compile_all(os.path.join(tmp, "own"), ["-DGBA_LATE", "-DGPSP_VIDEO_OWN"])
+        ahead = compile_all(os.path.join(tmp, "ahead"), ["-DGBA_LATE", "-DGPSP_VIDEO_OWN", "-DGBA_AHEAD"])
         # The frontend's name for its ROM is short, and the core keeps a
         # game's save beside it: a link in the program's folder.
         os.symlink(os.path.abspath(args.rom), os.path.join(tmp, "rom.gba"))
@@ -81,15 +85,21 @@ def main():
         thread = play(LINES_LAG=str(args.lag))
         late_inline = play(late, LINES_INLINE="1", LINES_FRAMES="2")
         late_own = play(own, LINES_LAG=str(args.lag), LINES_FRAMES="2")
+        # The emulator's thread draws every second frame at most: from the
+        # second update on the first of each. Its sound is evened (sound()).
+        wide_inline = play(late, LINES_INLINE="1", LINES_FRAMES="4", LINES_WIDE="1")[1:-1]
+        wide = [x for x in play(ahead, LINES_LAG=str(args.lag), LINES_FRAMES="4")[:-1] if not x.startswith("0 ")]
     for want, got, what in ((inline, thread, "the thread's"),
-                            (late_inline, late_own, "those of the renderer's own video memory, a frame late,")):
+                            (late_inline, late_own, "those of the renderer's own video memory, a frame late,"),
+                            (wide_inline + ["-"], wide + ["-"], "those widened as an ESP32-S3 draws them,")):
         differ = [a.split()[0] for a, b in zip(want, got) if a != b]
         if len(want) < 2:
             sys.exit("%s drew no picture" % args.rom)
         if len(want) != len(got) or differ:
             sys.exit("%s pictures differ from the emulator's own: %d of %d (%s)" % (
                 what, len(differ), len(want) - 1, " ".join(differ[:12])))
-        print("%d pictures and the sound: %s are the emulator's own" % (len(want) - 1, what))
+        print("%d pictures%s: %s are the emulator's own" % (
+            len(want) - 1, " and the sound" if want[-1].startswith("sound") else "", what))
 
 
 if __name__ == "__main__":

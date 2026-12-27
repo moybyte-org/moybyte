@@ -35,7 +35,10 @@ the writes mark and a line's record brings up to date (video_line.h).
 
 And a line is drawn into two lines of its renderer's own and copied from there:
 the core lays an OBJ window's inside out in the place of the next line, which
-the other thread may have drawn already.
+the other thread may have drawn already. A frontend that asks for them
+(video_line_drawn) has a line's pixels there, and none are copied.
+
+And the blocks a ROM is held in may be smaller than 1 MB (GAMEPAK_BLOCK_SIZE).
 
 diff --git a/cpu.cc b/cpu.cc
 index ebc86e3..bd05214 100644
@@ -413,7 +416,7 @@ index 0e5e340..2603b62 100644
 +  /* Moybyte: no table grows (rv32_tables_reserve). */
  }
 diff --git a/gba_memory.c b/gba_memory.c
-index 924e300..2636a57 100644
+index 924e300..2e4421d 100644
 --- a/gba_memory.c
 +++ b/gba_memory.c
 @@ -399,7 +399,7 @@ const u32 def_seq_cycles[16][2] =
@@ -425,9 +428,12 @@ index 924e300..2636a57 100644
  
  // Up to 128kb, store SRAM, flash ROM, or EEPROM here.
  u8 gamepak_backup[1024 * 128];
-@@ -422,19 +422,29 @@ bool gamepak_header_nonstandard;
+@@ -420,21 +420,32 @@ static u8 *gamepak_mini_rom;
+ bool gamepak_mini_materialized;
+ bool gamepak_header_nonstandard;
  // We allocate in 1MB chunks.
- const unsigned gamepak_buffer_blocksize = 1024*1024;
+-const unsigned gamepak_buffer_blocksize = 1024*1024;
++const unsigned gamepak_buffer_blocksize = GAMEPAK_BLOCK_SIZE;
  
 -// Clock replacement over the 32KB slots of the loaded blocks. The hand
 +// Clock replacement over the page-sized slots of the loaded blocks. The hand
@@ -435,7 +441,8 @@ index 924e300..2636a57 100644
  // maps it again without a file read, which marks the page as used.
 -s16 gamepak_slot_page[1024];  /* ROM page in each slot, or -1 */
 -s16 gamepak_page_slot[1024];  /* Slot holding each ROM page, or -1 */
-+s16 gamepak_slot_page[ROM_BUFFER_SIZE * GAMEPAK_BLOCK_PAGES];  /* ROM page in each slot, or -1 */
++_Static_assert(ROM_BUFFER_SIZE * GAMEPAK_BLOCKS_MIB <= 32, "gamepak_buffers");
++s16 gamepak_slot_page[ROM_BUFFER_SIZE * GAMEPAK_BLOCKS_MIB * GAMEPAK_BLOCK_PAGES];  /* ROM page in each slot, or -1 */
 +s16 gamepak_page_slot[GAMEPAK_PAGES];  /* Slot holding each ROM page, or -1 */
 +#ifdef GPSP_PORT_CPU
 +u8 *gamepak_map[GAMEPAK_PAGES];
@@ -458,7 +465,7 @@ index 924e300..2636a57 100644
  
  // This is global so that it can be kept open for large ROMs to swap
  // pages from, so there's no slowdown with opening and closing the file
-@@ -453,9 +463,7 @@ static u32 rom_page_seen[1024 / 32];
+@@ -453,9 +464,7 @@ static u32 rom_page_seen[1024 / 32];
  
  static inline u32 rom_page_cycle_count(void)
  {
@@ -469,7 +476,7 @@ index 924e300..2636a57 100644
  }
  
  static inline void rom_page_mark_seen(u32 idx)
-@@ -708,13 +716,12 @@ void function_cc write_eeprom(u32 unused_address, u32 value)
+@@ -708,13 +717,12 @@ void function_cc write_eeprom(u32 unused_address, u32 value)
  }
  
  #define read_memory_gamepak(type)                                             \
@@ -486,7 +493,7 @@ index 924e300..2636a57 100644
  
  
  #define unmapped_rom_read8(addr)                                              \
-@@ -732,8 +739,10 @@ void function_cc write_eeprom(u32 unused_address, u32 value)
+@@ -732,8 +740,10 @@ void function_cc write_eeprom(u32 unused_address, u32 value)
     same address, recursing without bound and overflowing the host stack.
     Detect a prefetch address that would itself land on open bus and fall
     back to the latched bus value instead of recursing. */
@@ -497,7 +504,7 @@ index 924e300..2636a57 100644
     ((((a) >> 24) == 0x00) && ((a) >= 0x4000)))
  
  #define read_open8()                                                          \
-@@ -1761,7 +1770,7 @@ static u8 encode_bcd(u8 value)
+@@ -1761,7 +1771,7 @@ static u8 encode_bcd(u8 value)
  void update_gpio_romregs() {
    if (rtc_enabled || rumble_enabled) {
      // Update the registers in the ROM mapped buffer.
@@ -506,7 +513,7 @@ index 924e300..2636a57 100644
      if (map) {
        if (gpio_regs[2]) {
          // Registers are visible, readable:
-@@ -1941,6 +1950,28 @@ void function_cc write_gpio(u32 address, u32 value) {
+@@ -1941,6 +1951,28 @@ void function_cc write_gpio(u32 address, u32 value) {
  
  #define write_gpio32()                                                        \
  
@@ -535,7 +542,7 @@ index 924e300..2636a57 100644
  #define write_memory(type)                                                    \
    switch(address >> 24)                                                       \
    {                                                                           \
-@@ -1960,6 +1991,7 @@ void function_cc write_gpio(u32 address, u32 value) {
+@@ -1960,6 +1992,7 @@ void function_cc write_gpio(u32 address, u32 value) {
                                                                                \
      case 0x05:                                                                \
        /* palette RAM */                                                       \
@@ -543,7 +550,7 @@ index 924e300..2636a57 100644
        write_palette##type(address & 0x3FF, value);                            \
        break;                                                                  \
                                                                                \
-@@ -1969,12 +2001,14 @@ void function_cc write_gpio(u32 address, u32 value) {
+@@ -1969,12 +2002,14 @@ void function_cc write_gpio(u32 address, u32 value) {
        if(address >= 0x18000)                                                  \
          address -= 0x8000;                                                    \
                                                                                \
@@ -558,7 +565,7 @@ index 924e300..2636a57 100644
          reg[OAM_UPDATED] = 1;                                                 \
          address##type(oam_ram, address & 0x3FF) = eswap##type(value);         \
        }                                                                       \
-@@ -2226,21 +2260,21 @@ const dma_region_type dma_region_map[17] =
+@@ -2226,21 +2261,21 @@ const dma_region_type dma_region_map[17] =
  #define dma_oam_ram_src()
  
  #define dma_segmented_load_src()                                              \
@@ -584,7 +591,7 @@ index 924e300..2636a57 100644
    if(type##_new_region != type##_current_region)                              \
    {                                                                           \
      type##_current_region = type##_new_region;                                \
-@@ -2248,7 +2282,7 @@ const dma_region_type dma_region_map[17] =
+@@ -2248,7 +2283,7 @@ const dma_region_type dma_region_map[17] =
      if(type##_address_block == NULL)                                          \
      {                                                                         \
        type##_address_block =                                                  \
@@ -593,7 +600,7 @@ index 924e300..2636a57 100644
      }                                                                         \
    }                                                                           \
  
-@@ -2276,7 +2310,7 @@ const dma_region_type dma_region_map[17] =
+@@ -2276,7 +2311,7 @@ const dma_region_type dma_region_map[17] =
  #define dma_read_gamepak(type, tfsize)                                        \
    dma_gamepak_check_region(type);                                             \
    read_value = readaddress##tfsize(type##_address_block,                      \
@@ -602,7 +609,7 @@ index 924e300..2636a57 100644
  
  // DMAing from the BIOS/open zone causes previous DMA values to be read
  
-@@ -2325,7 +2359,8 @@ const dma_region_type dma_region_map[17] =
+@@ -2325,7 +2360,8 @@ const dma_region_type dma_region_map[17] =
  
  #define dma_write_ewram(type, tfsize) {                                       \
    u##tfsize *dst = &address##tfsize(ewram, type##_ptr & 0x3FFFF);             \
@@ -612,7 +619,7 @@ index 924e300..2636a57 100644
      dma_write_code(dst, 0x02000000 | (type##_ptr & 0x3FFFF), tfsize)          \
    else                                                                        \
      *dst = eswap##tfsize(read_value);                                         \
-@@ -2577,6 +2612,30 @@ static const int dma_stride[4] = {1, -1, 0, 1};
+@@ -2577,6 +2613,30 @@ static const int dma_stride[4] = {1, -1, 0, 1};
  static cpu_alert_type dma_transfer_copy(
    dma_transfer_type *dmach, u32 src_ptr, u32 dest_ptr, u32 length)
  {
@@ -643,7 +650,7 @@ index 924e300..2636a57 100644
    if (dmach->source_direction < 3)
    {
      int dst_stride = dma_stride[dmach->dest_direction];
-@@ -2672,6 +2731,13 @@ cpu_alert_type dma_transfer(unsigned dma_chan, int *usedcycles)
+@@ -2672,6 +2732,13 @@ cpu_alert_type dma_transfer(unsigned dma_chan, int *usedcycles)
  
  // Be sure to do this after loading ROMs.
  
@@ -657,7 +664,7 @@ index 924e300..2636a57 100644
  #define map_rom_entry(type, idx, ptr, mirror_blocks) {                        \
    unsigned mcount;                                                            \
    for(mcount = 0; mcount < 1024; mcount += (mirror_blocks)) {                 \
-@@ -2683,6 +2749,8 @@ cpu_alert_type dma_transfer(unsigned dma_chan, int *usedcycles)
+@@ -2683,6 +2750,8 @@ cpu_alert_type dma_transfer(unsigned dma_chan, int *usedcycles)
    }                                                                           \
  }
  
@@ -666,7 +673,7 @@ index 924e300..2636a57 100644
  #define map_region(type, start, end, mirror_blocks, region)                   \
    for(map_offset = (start) / 0x8000; map_offset <                             \
     ((end) / 0x8000); map_offset++)                                            \
-@@ -2718,12 +2786,13 @@ static void reset_gamepak_slots(void)
+@@ -2718,12 +2787,13 @@ static void reset_gamepak_slots(void)
  
  static u8 *gamepak_slot_ptr(u32 slot)
  {
@@ -682,7 +689,7 @@ index 924e300..2636a57 100644
    while (1)
    {
      u32 slot = gamepak_clock_hand;
-@@ -2736,8 +2805,8 @@ static u32 evict_gamepak_page(void)
+@@ -2736,8 +2806,8 @@ static u32 evict_gamepak_page(void)
      if (gamepak_sb_test(phyrom))
        continue;
      // Mapped means used since the hand last passed: unmap and keep it
@@ -693,7 +700,7 @@ index 924e300..2636a57 100644
        continue;
      }
  
-@@ -2747,9 +2816,35 @@ static u32 evict_gamepak_page(void)
+@@ -2747,9 +2817,35 @@ static u32 evict_gamepak_page(void)
    }
  }
  
@@ -730,7 +737,7 @@ index 924e300..2636a57 100644
    if (rom_blocks == 0)
      return &gamepak_buffers[0][0];
  
-@@ -2789,14 +2884,9 @@ u8 *load_gamepak_page(u32 physical_index)
+@@ -2789,14 +2885,9 @@ u8 *load_gamepak_page(u32 physical_index)
  
    u32 file_index = physical_index;
    if (gamepak_mirror_1m && gamepak_file_blocks != 0)
@@ -747,7 +754,23 @@ index 924e300..2636a57 100644
  
    // Map it to the read handlers now
    map_rom_entry(read, physical_index, swap_location, rom_blocks);
-@@ -3240,6 +3330,7 @@ static s32 load_gamepak_raw(const char *name)
+@@ -2812,13 +2903,13 @@ u8 *load_gamepak_page(u32 physical_index)
+   return swap_location;
+ }
+ 
+-static unsigned gamepak_buffer_limit = ROM_BUFFER_SIZE;
++static unsigned gamepak_buffer_limit = ROM_BUFFER_SIZE * GAMEPAK_BLOCKS_MIB;
+ 
+ bool gpsp_set_rom_buffer_limit(unsigned mib)
+ {
+   if (!mib || mib > ROM_BUFFER_SIZE || mib > 32 || gamepak_buffer_count)
+     return false;
+-  gamepak_buffer_limit = mib;
++  gamepak_buffer_limit = mib * GAMEPAK_BLOCKS_MIB;
+   return true;
+ }
+ 
+@@ -3240,6 +3331,7 @@ static s32 load_gamepak_raw(const char *name)
        return -1;
      }
      raw_size = (u32)fsize;
@@ -755,7 +778,7 @@ index 924e300..2636a57 100644
  
      // Round size to 32KB pages
      raw_size = (raw_size + 0x7FFF) & ~0x7FFF;
-@@ -3251,16 +3342,14 @@ static s32 load_gamepak_raw(const char *name)
+@@ -3251,16 +3343,14 @@ static s32 load_gamepak_raw(const char *name)
      // materialize a dedicated 4MiB ROM image and map it directly.
      if (gamepak_mirror_1m)
      {
@@ -774,7 +797,7 @@ index 924e300..2636a57 100644
          memcpy(gamepak_mini_rom + 0x100000, gamepak_mini_rom, 0x100000);
          memcpy(gamepak_mini_rom + 0x200000, gamepak_mini_rom, 0x100000);
          memcpy(gamepak_mini_rom + 0x300000, gamepak_mini_rom, 0x100000);
-@@ -3269,10 +3358,12 @@ static s32 load_gamepak_raw(const char *name)
+@@ -3269,10 +3359,12 @@ static s32 load_gamepak_raw(const char *name)
          if (gamepak_buffer_count > 0)
            memcpy(gamepak_buffers[0], gamepak_mini_rom, gamepak_buffer_blocksize);
  
@@ -788,7 +811,7 @@ index 924e300..2636a57 100644
            map_rom_entry(read, phyn, blkptr, map_blocks);
          }
          update_gpio_romregs();
-@@ -3299,7 +3390,7 @@ static s32 load_gamepak_raw(const char *name)
+@@ -3299,7 +3391,7 @@ static s32 load_gamepak_raw(const char *name)
      // Load stuff in 1MB chunks
      fit_gamepak_buffer(raw_size);
      u32 buf_blocks = (raw_size + gamepak_buffer_blocksize-1) / (gamepak_buffer_blocksize);
@@ -797,7 +820,7 @@ index 924e300..2636a57 100644
      u32 ldblks = buf_blocks < gamepak_buffer_count ?
                      buf_blocks : gamepak_buffer_count;
  
-@@ -3315,7 +3406,11 @@ static s32 load_gamepak_raw(const char *name)
+@@ -3315,7 +3407,11 @@ static s32 load_gamepak_raw(const char *name)
      }
  
      // Unmap the ROM space since we will re-map it now
@@ -809,7 +832,7 @@ index 924e300..2636a57 100644
      reset_gamepak_slots();
  #if defined(__riscv)
      memset(rom_page_seen, 0, sizeof(rom_page_seen));
-@@ -3325,17 +3420,14 @@ static s32 load_gamepak_raw(const char *name)
+@@ -3325,17 +3421,14 @@ static s32 load_gamepak_raw(const char *name)
      for (i = 0; i < ldblks; i++)
      {
        // Load 1MB chunk and map it
@@ -834,8 +857,61 @@ index 924e300..2636a57 100644
  #if defined(__riscv)
          rom_page_mark_seen(phyn);
  #endif
+@@ -3350,16 +3443,23 @@ static s32 load_gamepak_raw(const char *name)
+   return -1;
+ }
+ 
+-static bool rom_has_signature(const u8 *rom, u32 rom_size, const char *sig)
++// In the ROM's first rom_size bytes, which the blocks hold in order.
++static bool rom_has_signature(u32 rom_size, const char *sig)
+ {
+-  u32 i;
++  u32 i, j;
+   u32 sig_len = (u32)strlen(sig);
+   if (rom_size < sig_len)
+     return false;
+ 
+   for (i = 0; i + sig_len <= rom_size; i++)
+   {
+-    if (memcmp(&rom[i], sig, sig_len) == 0)
++    const u8 *rom = &gamepak_buffers[i / GAMEPAK_BLOCK_SIZE][i % GAMEPAK_BLOCK_SIZE];
++    if (*rom != (u8)*sig)
++      continue;
++    for (j = 1; j < sig_len; j++)
++      if (gamepak_buffers[(i + j) / GAMEPAK_BLOCK_SIZE][(i + j) % GAMEPAK_BLOCK_SIZE] != (u8)sig[j])
++        break;
++    if (j == sig_len)
+       return true;
+   }
+ 
+@@ -3414,11 +3514,11 @@ static void normalize_blank_backup_for_detected_type(void)
+ 
+ static void detect_backup_subcircuit(const u8 *rom, u32 rom_size)
+ {
+-  bool has_eeprom = rom_has_signature(rom, rom_size, "EEPROM_V");
+-  bool has_sram = rom_has_signature(rom, rom_size, "SRAM_V");
+-  bool has_flash1m = rom_has_signature(rom, rom_size, "FLASH1M_V");
+-  bool has_flash5 = rom_has_signature(rom, rom_size, "FLASH512_V") ||
+-                    rom_has_signature(rom, rom_size, "FLASH_V");
++  bool has_eeprom = rom_has_signature(rom_size, "EEPROM_V");
++  bool has_sram = rom_has_signature(rom_size, "SRAM_V");
++  bool has_flash1m = rom_has_signature(rom_size, "FLASH1M_V");
++  bool has_flash5 = rom_has_signature(rom_size, "FLASH512_V") ||
++                    rom_has_signature(rom_size, "FLASH_V");
+   u32 file_sigs = 0;
+ 
+   if (!has_eeprom && !has_sram && !has_flash1m && !has_flash5 &&
+@@ -3538,6 +3638,8 @@ u32 load_gamepak(const struct retro_game_info* info, const char *name,
+    if (backup_type_reset == BACKUP_UNKN)
+    {
+       u32 scan_size = gamepak_size < (1024*1024) ? gamepak_size : (1024*1024);
++      if (scan_size > gamepak_buffer_count * GAMEPAK_BLOCK_SIZE)
++        scan_size = gamepak_buffer_count * GAMEPAK_BLOCK_SIZE;
+       detect_backup_subcircuit(gamepak_buffers[0], scan_size);
+    }
+ 
 diff --git a/gba_memory.h b/gba_memory.h
-index 1582be5..73eb9ac 100644
+index 1582be5..bb9e0cb 100644
 --- a/gba_memory.h
 +++ b/gba_memory.h
 @@ -361,9 +361,15 @@ extern u32 palette_ram_expanded[512];
@@ -856,7 +932,7 @@ index 1582be5..73eb9ac 100644
  extern u8 iwram[1024 * 32 * 2];
  
  extern u8 *memory_map_read[8 * 1024];
-@@ -408,6 +414,28 @@ extern u8 gamepak_backup[1024 * 128];
+@@ -408,6 +414,34 @@ extern u8 gamepak_backup[1024 * 128];
  /* Raw .sav size of the detected save type (see include/gpsp_backup.h). */
  size_t gpsp_backup_size(void);
  
@@ -878,7 +954,13 @@ index 1582be5..73eb9ac 100644
 +#endif
 +#define GAMEPAK_PAGE_SIZE (1u << GAMEPAK_PAGE_SHIFT)
 +#define GAMEPAK_PAGES (0x2000000u >> GAMEPAK_PAGE_SHIFT)
-+#define GAMEPAK_BLOCK_PAGES (0x100000u >> GAMEPAK_PAGE_SHIFT)
++/* What the blocks a ROM is held in are: 1 MB, or a part of one where the
++ * memory has no room for that much in one piece. */
++#ifndef GAMEPAK_BLOCK_SIZE
++#define GAMEPAK_BLOCK_SIZE 0x100000u
++#endif
++#define GAMEPAK_BLOCKS_MIB (0x100000u / GAMEPAK_BLOCK_SIZE)
++#define GAMEPAK_BLOCK_PAGES (GAMEPAK_BLOCK_SIZE >> GAMEPAK_PAGE_SHIFT)
 +#define gamepak_page_of(address)                                              \
 +  (((address) & 0x1FFFFFF) >> GAMEPAK_PAGE_SHIFT)
 +
@@ -1318,7 +1400,7 @@ index 3994cf8..09d2cae 100644
      io_irq_check 0x208, .Lslow\@
      addi RV_BUDGET, RV_BUDGET, -1
 diff --git a/video.cc b/video.cc
-index 4e3fc3e..6f32933 100644
+index 4e3fc3e..05ab705 100644
 --- a/video.cc
 +++ b/video.cc
 @@ -33,9 +33,7 @@ static u32 render_cycles;
@@ -1332,7 +1414,7 @@ index 4e3fc3e..6f32933 100644
  }
  #define render_cycles_begin() u32 render_start = render_cycle_count()
  #define render_cycles_end() \
-@@ -45,6 +43,71 @@ static inline u32 render_cycle_count(void)
+@@ -45,6 +43,72 @@ static inline u32 render_cycle_count(void)
  #define render_cycles_end() ((void)0)
  #endif
  
@@ -1343,6 +1425,7 @@ index 4e3fc3e..6f32933 100644
 +uint8_t video_vram_new[128];
 +uint8_t video_vram[1024 * 96] __attribute__((aligned(16)));
 +uint16_t video_oam[512], video_palette[512];
++void (*video_line_drawn)(const video_line *line, const uint16_t *pixels);
 +#if defined(GPSP_RV32_JIT)
 +#error "the JIT's stores mark nothing of video memory"
 +#endif
@@ -1404,7 +1487,7 @@ index 4e3fc3e..6f32933 100644
  uint32_t gpsp_video_render_cycles(void)
  {
  #if defined(__riscv) && !defined(GPSP_BENCHMARK)
-@@ -67,6 +130,7 @@ uint16_t *gpsp_screen_set_buffer(uint16_t *pixels)
+@@ -67,6 +131,7 @@ uint16_t *gpsp_screen_set_buffer(uint16_t *pixels)
      gba_screen_pixels = pixels;
    return previous;
  }
@@ -1412,7 +1495,7 @@ index 4e3fc3e..6f32933 100644
  
  #define get_screen_pixels()   gba_screen_pixels
  #define get_screen_pitch()    GBA_SCREEN_PITCH
-@@ -147,15 +211,6 @@ typedef struct
+@@ -147,15 +212,6 @@ typedef struct
  #define REND_CYC_SCANLINE      1210
  #define REND_CYC_REDUCED        954
  
@@ -1428,7 +1511,7 @@ index 4e3fc3e..6f32933 100644
  
  static const u32 map_widths[] = { 256, 512, 256, 512 };
  
-@@ -167,8 +222,32 @@ typedef enum
+@@ -167,8 +223,32 @@ typedef enum
    PIXCOPY     // Special mode used for sprites, to allow for obj-window drawing
  } rendtype;
  
@@ -1461,7 +1544,7 @@ index 4e3fc3e..6f32933 100644
  
  static inline s32 signext28(u32 value)
  {
-@@ -176,20 +255,22 @@ static inline s32 signext28(u32 value)
+@@ -176,20 +256,22 @@ static inline s32 signext28(u32 value)
    return ret >> 4;
  }
  
@@ -1488,7 +1571,7 @@ index 4e3fc3e..6f32933 100644
  
  // A zero nibble (4bpp) or byte (8bpp) marks a transparent pixel. These test
  // a whole tile row (or half row for 8bpp) at once.
-@@ -819,8 +900,8 @@ static inline void render_affine_background(
+@@ -819,8 +901,8 @@ static inline void render_affine_background(
    s32 dx = (s16)read_ioreg(REG_BGxPA(layer));
    s32 dy = (s16)read_ioreg(REG_BGxPC(layer));
  
@@ -1499,7 +1582,7 @@ index 4e3fc3e..6f32933 100644
  
    // Maps are squared, four sizes available (128x128 to 1024x1024)
    u32 width_height = 128 << map_size;
-@@ -1062,8 +1143,8 @@ static inline void render_scanline_bitmap(
+@@ -1062,8 +1144,8 @@ static inline void render_scanline_bitmap(
  ) {
    s32 dx = (s16)read_ioreg(REG_BG2PA);
    s32 dy = (s16)read_ioreg(REG_BG2PC);
@@ -1510,7 +1593,7 @@ index 4e3fc3e..6f32933 100644
  
    // Premature abort render optimization if bitmap out of Y coordinate.
    if ((rdmode != ROTATED) && ((u32)(source_y >> 8)) >= height)
-@@ -1659,7 +1740,7 @@ inline static void render_sprite(
+@@ -1659,7 +1741,7 @@ inline static void render_sprite(
  // Renders objects on a scanline for a given priority.
  // This function assumes that order_obj has been called to prepare the objects.
  template <typename stype, rendtype rdtype>
@@ -1519,7 +1602,7 @@ index 4e3fc3e..6f32933 100644
    u32 priority, u32 start, u32 end, void *raw_ptr, const u16* palptr
  ) {
    stype *scanline = (stype*)raw_ptr;
-@@ -1751,14 +1832,15 @@ void render_scanline_objs(
+@@ -1751,14 +1833,15 @@ void render_scanline_objs(
  // into a sorted list by priority for the current row.
  // Invisible objects are discarded. ST-objects are flagged. Cycle counting is
  // performed to discard excessive objects (to match HW capabilities).
@@ -1537,7 +1620,7 @@ index 4e3fc3e..6f32933 100644
    u16 max_rend_cycles = !sprite_limit ? REND_CYC_MAX :
                           hblank_free  ? REND_CYC_REDUCED :
                                          REND_CYC_SCANLINE;
-@@ -1856,8 +1938,8 @@ static void order_obj(u32 video_mode)
+@@ -1856,8 +1939,8 @@ static void order_obj(u32 video_mode)
    }
  }
  
@@ -1548,7 +1631,7 @@ index 4e3fc3e..6f32933 100644
  
  // Sorts active BG/OBJ layers and generates an ordered list of layers.
  // Things are drawn back to front, so lowest priority goes first.
-@@ -2083,7 +2165,7 @@ static void merge_brightness(u32 start, u32 end, u16 *srcdst) {
+@@ -2083,7 +2166,7 @@ static void merge_brightness(u32 start, u32 end, u16 *srcdst) {
  
  // Fills a segment using the backdrop color (in the right mode).
  template<rendtype rdmode, typename dsttype>
@@ -1557,7 +1640,7 @@ index 4e3fc3e..6f32933 100644
    dsttype bgcol = palette_ram_converted[0];
    u16 bg_comb = color_flags(5);
    while (start < end)
-@@ -2127,7 +2209,7 @@ static void render_backdrop(u32 start, u32 end, u16 *scanline) {
+@@ -2127,7 +2210,7 @@ static void render_backdrop(u32 start, u32 end, u16 *scanline) {
  // Walks the list of layers in visibility order and renders them in the
  // specified mode (taking into consideration the first layer, etc).
  template<rendtype bgmode, rendtype objmode, typename dsttype>
@@ -1566,7 +1649,7 @@ index 4e3fc3e..6f32933 100644
    u32 lnum;
    u32 base_done = 0;
    u16 dispcnt = read_ioreg(REG_DISPCNT);
-@@ -2333,8 +2415,8 @@ static const bitmap_layer_render_struct idx32_bmrend[3][2] =
+@@ -2333,8 +2416,8 @@ static const bitmap_layer_render_struct idx32_bmrend[3][2] =
  static void render_mode4_blit_backdrop(u32 start, u32 end, u16 *scanline)
  {
    const u16 bgcol = palette_ram_converted[0];
@@ -1577,7 +1660,7 @@ index 4e3fc3e..6f32933 100644
    u16 *dst_ptr = scanline + start;
    u32 count = end - start;
    u32 skip = 0, pixcnt = 0;
-@@ -2558,7 +2640,7 @@ static void render_windowobj_pass(u16 *scanline, u32 start, u32 end)
+@@ -2558,7 +2641,7 @@ static void render_windowobj_pass(u16 *scanline, u32 start, u32 end)
  
  // If the window Y coordinates are out of the window range we can skip
  // rendering the inside of the window.
@@ -1586,7 +1669,7 @@ index 4e3fc3e..6f32933 100644
    // TODO: check if these are reversed when top-bottom are also reversed.
    if (top > 227)     // This causes the window to be invisible
      return false;
-@@ -2675,102 +2757,137 @@ static const u8 active_layers[] = {
+@@ -2675,102 +2758,144 @@ static const u8 active_layers[] = {
    0,
  };
  
@@ -1740,7 +1823,13 @@ index 4e3fc3e..6f32933 100644
 -#if defined(GPSP_BENCHMARK) && defined(GPSP_BENCHMARK_VIDEO_DETAIL)
 -  gpsp_benchmark_video_detail_add(GPSP_BENCHMARK_VIDEO_DRAW,
 -    gpsp_benchmark_video_detail_now() - phase_start);
--#endif
++#ifdef GPSP_VIDEO_OWN
++  if(video_line_drawn)
++  {
++    video_line_drawn(line, lines);
++    return;
++  }
+ #endif
 +  memcpy(get_screen_pixels() + (vcount * get_screen_pitch()), lines, GBA_SCREEN_PITCH * sizeof(u16));
 +}
  
@@ -1812,10 +1901,10 @@ index e7ca137..e48b63a 100644
  
 diff --git a/video_line.h b/video_line.h
 new file mode 100644
-index 0000000..020f806
+index 0000000..e07ef4d
 --- /dev/null
 +++ b/video_line.h
-@@ -0,0 +1,80 @@
+@@ -0,0 +1,85 @@
 +/* THE LINE (Moybyte). A visible line is drawn from its record: the video
 + * registers and the affine latches as its hblank found them, and whether OAM
 + * changed since the line before. So a frontend can draw a frame's lines on a
@@ -1889,6 +1978,11 @@ index 0000000..020f806
 +extern uint8_t video_vram_new[128];
 +extern uint8_t video_vram[];
 +extern uint16_t video_oam[], video_palette[];
++
++/* A frontend that sets video_line_drawn has each line's 240 pixels once they
++ * are drawn, on the thread that drew them, and the screen is not written: the
++ * pixels stand until that renderer's next line. */
++extern void (*video_line_drawn)(const video_line *line, const uint16_t *pixels);
 +#endif
 +
 +#ifdef __cplusplus
