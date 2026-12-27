@@ -919,22 +919,21 @@ class DeviceCanvas:
         return self._comp.run_bare
 
     def run_keep(self):
-        """The run's picture, its frame just begun, as a buffer `run_put`
-        takes back, or None where there is no memory for it."""
+        """The run's picture, its frame just begun, as a layer `run_put`
+        takes back, or None where there is no memory for it. The ledger may
+        refuse it, as a cache, and never drops it."""
         self.run_drawn()
-        n = self.w * self.h * 2
-        try:
-            b = _glass_mod.buf(n, _glass_mod.ROLE_SCRATCH, 0)
-        except MemoryError:
+        lay = self.new_cache(self.w, self.h, _mem.SNAPSHOT)
+        if not lay.keep(-1):
             return None
-        self._gfx.copy_block(b.view, self.w, self._buf, self.w, 0, 0, 0, 0, self.w, self.h)
-        return b
+        self._gfx.copy_block(lay._buf, self.w, self._buf, self.w, 0, 0, 0, 0, self.w, self.h)
+        return lay
 
-    def run_put(self, b):
+    def run_put(self, lay):
         """The run is back: its picture under its next frame."""
         self.run_shell()
-        self._gfx.copy_block(self._buf, self.w, b.view, self.w, 0, 0, 0, 0, self.w, self.h)
-        b.release()
+        self._gfx.copy_block(self._buf, self.w, lay._buf, self.w, 0, 0, 0, 0, self.w, self.h)
+        lay.release()
 
     def run_over(self, sure):
         """The console draws over the run's frame from here; `sure`: the
