@@ -57,6 +57,17 @@ until a panic writes one; and so is the pmem log's partition (`pmem`,
 native/moy_store/moy_plog.h), erased whole where the image's table places it
 anew, so no record of an old store's carts outlives the store.
 
+THE IMAGE IS THIS CHECKOUT'S (`refusal`, `replaces_table`), or the flash says
+whose it is. Before the port is opened: the image's `ota_build.json` names the
+commit it was built from, tracked changes on top or not, and a commit that is
+not HEAD is refused until `--image-of COMMIT` names it (an old release, put back
+on purpose; `?` for an image with no stamp). A main checkout that worktrees hang
+off is refused without `--main`: a `cd` into a worktree that is gone lands
+there, on whatever was built there last. Before anything is erased: a board that
+holds a Moybyte partition table keeps it, or `--new-table` says it goes, since
+another one empties the store and may empty NVS. A board with a maker's table
+takes the image as it is.
+
 NVS IS KEPT. The merged image spans the NVS partition, and its bytes there
 are all 0xFF: written whole, every cable flash reset NVS, and with it the
 paired Bluetooth keyboard (NimBLE's bonds and the `moy_ble` peer list,
@@ -126,6 +137,7 @@ survives for the legacy Makefile variants that still name it.
 """
 
 import argparse
+import json
 import os
 import struct
 import subprocess
@@ -137,6 +149,59 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from tools import board_config  # noqa: E402
+
+
+def in_main_checkout(root=ROOT):
+    """True when `root` is the repository's main checkout and worktrees hang
+    off it (a stale entry counts): the checkout other sessions flash from. A
+    worktree, or a clone with none, is False."""
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--path-format=absolute",
+             "--git-dir", "--git-common-dir"],
+            capture_output=True, text=True, check=True).stdout.split()
+        trees = subprocess.run(
+            ["git", "-C", str(root), "worktree", "list", "--porcelain"],
+            capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return False
+    main = len(out) == 2 and os.path.realpath(out[0]) == os.path.realpath(out[1])
+    return main and sum(l.startswith("worktree ") for l in trees.splitlines()) > 1
+
+
+def image_commit(image):
+    """The commit `image` was built from, a `+` after it for tracked changes on
+    top, of the `ota_build.json` beside it; `?` where no build stamped one."""
+    try:
+        with open(os.path.join(os.path.dirname(image), "ota_build.json")) as f:
+            return json.load(f).get("commit") or "?"
+    except (OSError, ValueError):
+        return "?"
+
+
+def refusal(board_dir, image_of=None, main=False, root=None):
+    """Why the image `board_dir` declares is not to be flashed from this
+    checkout (the module header), or "". Opens no port."""
+    root = root or ROOT
+    if not main and in_main_checkout(root):
+        return ("this is the main checkout, and worktrees hang off it: its dist/ holds "
+                "whatever was built here last, and a `cd` into a worktree that is gone "
+                "lands here. Flash from a worktree, or pass --main")
+    image = board_config.load(board_dir)["flash"]["image"]
+    built = image_commit(os.path.join(root, image))
+    base = built.rstrip("+")
+    if image_of is not None:
+        if base == image_of or (min(len(base), len(image_of)) >= 7
+                                and (base.startswith(image_of) or image_of.startswith(base))):
+            return ""
+        return "%s was built from %s, not from %s" % (image, built, image_of)
+    head = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"],
+                          capture_output=True, text=True).stdout.strip()
+    if not head or (len(base) >= 7 and head.startswith(base)):
+        return ""
+    return ("%s was built from %s, and this checkout is at %s: build it (`flash --build`), "
+            "or name the commit whose image goes on: --image-of %s"
+            % (image, built, head[:9], base))
 
 
 def _esptool(chip, port, baud, *args, stub=None):
@@ -187,6 +252,14 @@ def parse_table(blob):
         entries.append((label.split(b"\0", 1)[0].decode("ascii", "replace"),
                         typ, sub, off, size))
     return entries
+
+
+def replaces_table(board_table, image_table):
+    """Whether the board holds a Moybyte partition table (its labels say so)
+    and the image brings another."""
+    old = parse_table(board_table)
+    return (any(e[0] in ("pmem", "vfs") for e in old)
+            and old != parse_table(image_table))
 
 
 def store_of(entries):
@@ -403,9 +476,8 @@ def _verify_identity(board_dir, port):
         print("board on %s confirmed: %s" % (port, got))
 
 
-def flash(board_dir, port, verify=True, wipe_nvs=False):
-    if verify:
-        _verify_identity(board_dir, port)
+def flash(board_dir, port, verify=True, wipe_nvs=False, image_of=None, main=False,
+          new_table=False):
     cfg = board_config.load(board_dir)
     chip = cfg["board"]["chip"]
     fl = cfg.get("flash")
@@ -415,6 +487,11 @@ def flash(board_dir, port, verify=True, wipe_nvs=False):
     if not image.exists():
         sys.exit("no image at %s -- build it first (make firmware-build-...)"
                  % image)
+    why = refusal(board_dir, image_of, main)
+    if why:
+        sys.exit("not flashed: " + why)
+    if verify:
+        _verify_identity(board_dir, port)
     baud = fl.get("baud")
     stub = fl.get("stub")
     # 0) where the image puts the store, against where the board has it.
@@ -425,6 +502,14 @@ def flash(board_dir, port, verify=True, wipe_nvs=False):
         rc, board_table = read_table(chip, port, baud, fl.get("before"), stub)
         if rc:
             return rc
+        if replaces_table(board_table, image_table) and not new_table:
+            _esptool(chip, port, baud, "--after", str(fl.get("after", "hard_reset")),
+                     "read_mac", stub=stub)
+            sys.exit("not flashed: this image has another partition table than the board, "
+                     "whose store it would empty (board: store %s; image: %s). Build it from "
+                     "the tree the board runs, or pass --new-table"
+                     % (_describe_store(store_of(parse_table(board_table))),
+                        _describe_store(store_of(parse_table(image_table)))))
         new_store = moved_store(board_table, image_table)
         if new_store:
             print("!! this image's partition table moves the store (board: %s, "
@@ -807,6 +892,25 @@ def monitor(board_dir, port):
     return subprocess.call(cmd)
 
 
+def flash_flags(ap, main=True):
+    """The flags that say in words what a flash refuses otherwise."""
+    ap.add_argument("--image-of", metavar="COMMIT",
+                    help="flash the image in dist/ though this checkout is at another "
+                         "commit: it was built from COMMIT")
+    ap.add_argument("--new-table", action="store_true",
+                    help="flash an image whose partition table is not the board's: its "
+                         "store is made new")
+    if main:
+        ap.add_argument("--main", action="store_true",
+                        help="from a main checkout with worktrees anyway")
+
+
+def flash_args(a):
+    """flash_flags' answers as arguments again."""
+    return ((["--image-of", a.image_of] if a.image_of is not None else [])
+            + (["--new-table"] if a.new_table else []) + (["--main"] if a.main else []))
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("verb", choices=("flash", "monitor", "addon", "carts"))
@@ -818,10 +922,12 @@ def main(argv):
                     help="addon/carts: leave the board at its REPL after the install")
     ap.add_argument("--wipe-nvs", action="store_true",
                     help="flash: write the image over NVS too, so it starts empty")
+    flash_flags(ap)
     a = ap.parse_args(argv[1:])
     if a.verb == "flash":
         return flash(a.board_dir, a.port, verify=not a.no_verify,
-                     wipe_nvs=a.wipe_nvs)
+                     wipe_nvs=a.wipe_nvs, image_of=a.image_of, main=a.main,
+                     new_table=a.new_table)
     if a.verb == "addon":
         return install_addon(a.board_dir, a.port, reset=not a.no_reset)
     if a.verb == "carts":

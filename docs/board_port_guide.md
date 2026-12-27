@@ -95,7 +95,7 @@ tools/board.py pass cores3 --build-only
 
 The pass builds in your clone as it is. (It refuses one kind of checkout:
 a main checkout that worktrees hang off, which on a machine several people
-or agents share is the one everyone flashes from; `--main` overrides it.)
+or agents share holds whatever was built there last; `--main` overrides it.)
 The first run is slow: it builds the board image, the browser
 console (whose wasm toolchain it fetches into `firmware/web_runner/.build/`)
 and every object; later builds reuse the image and share one compiler

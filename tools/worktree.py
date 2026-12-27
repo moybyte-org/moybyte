@@ -53,8 +53,10 @@ links first, removes the tree with every build output in it, deletes the
 branch when nothing on it is unmerged, drops the CI container's volumes for
 it (tools/ci_image/run.sh), and prints the space freed.
 
-`prune` removes every worktree `rm` would remove without `--force` and that
-no running process has its working directory in (a worker's live tree).
+`prune` removes every worktree `rm` would remove without `--force`, but one in
+use: a running process works in it, or names it on its command line or in the
+script it runs (`in_use`); or it was used in the last hours (`last_used`),
+since a worker between two commands holds no process.
 
 Run either from the main checkout or from any worktree: the main checkout is
 found through git.
@@ -368,13 +370,25 @@ def named(refs):
     return " or ".join(refs)
 
 
+def _script(cwd, word):
+    """What a script named on a command line says, b"" for any other word."""
+    path = os.path.join(cwd, os.fsdecode(word))
+    try:
+        if path.endswith((".sh", ".py")) and os.path.getsize(path) < 1 << 20:
+            with open(path, "rb") as f:
+                return f.read()
+    except (OSError, ValueError):
+        pass
+    return b""
+
+
 def in_use(wt, proc="/proc"):
     """Pids of running processes working in `wt`: their working directory is
-    inside it, or their command line names a path inside it (a measurement
-    run from another tree with this tree's tools)."""
+    inside it, or their command line, or a script it names, has a path inside
+    it (a measurement run from another tree with this tree's tools)."""
     pids = []
     roots = {os.path.abspath(wt).rstrip(os.sep), os.path.realpath(wt)}
-    marks = [(r + os.sep).encode() for r in roots]
+    names = re.compile(b"(?:%s)(?![\\w.-])" % b"|".join(re.escape(r.encode()) for r in roots))
     for pid in os.listdir(proc) if os.path.isdir(proc) else ():
         if not pid.isdigit():
             continue
@@ -384,25 +398,34 @@ def in_use(wt, proc="/proc"):
             cwd = ""
         try:
             with open(os.path.join(proc, pid, "cmdline"), "rb") as f:
-                argv = f.read().replace(b"\0", b" ") + b" "
+                argv = f.read().split(b"\0")
         except OSError:
-            argv = b""
+            argv = []
         if any((cwd + os.sep).startswith(r + os.sep) for r in roots) or \
-                any(m in argv or m[:-1] + b" " in argv for m in marks):
+                any(names.search(w) or names.search(_script(cwd, w)) for w in argv):
             pids.append(int(pid))
     return pids
 
 
-def made(wt):
-    """When `wt` was made: its HEAD reflog's first entry (git rewrites the
-    tree's `.git` file, so no file mtime holds it)."""
+def last_used(wt):
+    """When `wt` was last worked in, as far as it says: made, committed to or
+    moved (its HEAD reflog's last entry), an image built (the build's stamp in
+    dist/), a board driven or flashed (tools/board_session.py's USED)."""
+    times = [0.0]
     log = os.path.join(git("rev-parse", "--absolute-git-dir", cwd=wt),
                        "logs", "HEAD")
     try:
         with open(log) as f:
-            return float(f.readline().split(">", 1)[1].split()[0])
+            times.append(float(f.readlines()[-1].split(">", 1)[1].split()[0]))
     except (OSError, IndexError, ValueError):
-        return 0.0
+        pass
+    for path in glob.glob(os.path.join(wt, "dist", "*", "ota_build.json")) + [
+            os.path.join(wt, ".build", "board_used")]:
+        try:
+            times.append(os.path.getmtime(path))
+        except OSError:
+            pass
+    return max(times)
 
 
 def blockers(wt, into):
@@ -469,9 +492,9 @@ def cmd_prune(a, main):
         pids = in_use(wt)
         if pids:
             why.append("in use by pid %s" % ", ".join(map(str, pids[:3])))
-        age = time.time() - made(wt)
+        age = time.time() - last_used(wt)
         if age < a.min_age * 60:
-            why.append("made %d min ago" % (age // 60))
+            why.append("used %d min ago" % (age // 60))
         if why:
             kept += 1
             print("kept %s: %s" % (name, " and ".join(why)))
@@ -504,9 +527,9 @@ def parser():
     p.add_argument("--dry-run", action="store_true", help="say, remove nothing")
     p.add_argument("--into", default="dev",
                    help="the branch its commits count as merged into, beside master")
-    p.add_argument("--min-age", type=int, default=120, metavar="MIN",
-                   help="keep a tree made fewer than MIN minutes ago: a "
-                        "worker between commands holds no process (120)")
+    p.add_argument("--min-age", type=int, default=240, metavar="MIN",
+                   help="keep a tree last used fewer than MIN minutes ago: a "
+                        "worker between commands holds no process (240)")
     p = sub.add_parser("furthest", help="print the furthest copy of a branch")
     p.add_argument("branch")
     return ap

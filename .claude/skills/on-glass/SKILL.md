@@ -175,9 +175,9 @@ pass that builds builds the browser console first, because every image names
 the tree's own (a board built without one fails its suite's add-on check), and
 a pass that flashes installs the add-on that fits (`tools/board.py BOARD
 addon`). Run it
-from a worktree (`tools/worktree.py new NAME`): in a main checkout worktrees hang off a build is
-refused without `--main`, because its `dist/` is what every other session
-flashes. It skips a board whose port is held, naming the holder, and leaves
+from a worktree (`tools/worktree.py new NAME`): in a main checkout worktrees hang off a build and
+a flash are refused without `--main`, because its `dist/` holds whatever was
+built there last. It skips a board whose port is held, naming the holder, and leaves
 each board at its launcher, every console at volume 0 (set before its flash, so no reset in the pass plays the boot chime). `--all` is the console
 boards; the two Zeros are passed by name (`pass xiao_zero c3_zero`: build,
 flash, a reset to the boot line, and the suite), whose numbers (internal RAM
@@ -213,6 +213,8 @@ optimisation's before and after go in its issue.
 ```bash
 tools/board.py p4 flash --build     # build.sh, board_flash.py with its [flash] facts, wait for the desk
 tools/board.py p4 flash --wipe-nvs  # a flash keeps NVS (BT pairings, Wi-Fi); this resets it too
+tools/board.py p4 flash --image-of 3178ae9f   # dist/ holds another commit's image: say whose
+tools/board.py p4 flash --new-table # the image's partition table is not the board's: its store is made new
 tools/board.py p4 addon             # the browser console add-on this image names, into its store
 tools/board.py guition_s3 reboot    # attach-only: esptool --after hard_reset; P4: the RTS pulse
 tools/board.py tdeck reboot --soft  # Ctrl-C, then Ctrl-D: for a board sitting at >>>

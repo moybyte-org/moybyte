@@ -77,7 +77,12 @@ def test_the_main_checkout_is_refused_for_a_build_and_says_why():
     assert "--main" in str(e.value)
 
 
-@pytest.mark.parametrize("flag", ["--main", "--skip-build", "--no-flash"])
+def test_the_main_checkout_flashes_no_image_built_there_before():
+    with pytest.raises(board_pass.PassError, match="built here last"):
+        board_pass.plan(args("tdeck", "--skip-build"), DIRS, main_checkout=True)
+
+
+@pytest.mark.parametrize("flag", ["--main", "--no-flash"])
 def test_the_main_checkout_runs_what_builds_nothing_or_was_asked(flag):
     assert board_pass.plan(args("tdeck", flag), DIRS, main_checkout=True) == ["tdeck"]
 
@@ -229,6 +234,8 @@ def bench(tmp_path, monkeypatch):
     image.write_bytes(b"\0")
     monkeypatch.setattr(board_pass, "image_path", lambda d: str(image))
     monkeypatch.setattr(board_pass, "image_stamp", lambda d: "c2d35a0c")
+    monkeypatch.setattr(board_pass.board_flash, "refusal", lambda d, image_of, main: (
+        "" if image_of == "c2d35a0c" else "another commit's image"))
     monkeypatch.setattr(board, "resolve", lambda n, dirs: ("/dev/fake-" + n, "t"))
     monkeypatch.setattr(board, "stable", lambda p: p)
     monkeypatch.setattr(board, "holders", lambda p: [])
@@ -599,16 +606,18 @@ def test_a_failed_browser_build_stops_every_board_that_builds(bench, capsys):
 
 def test_skip_build_flashes_and_no_flash_only_runs_the_suite(bench):
     steps = FakeSteps()
-    run_pass(bench, steps, "tdeck", "--skip-build")
+    run_pass(bench, steps, "tdeck", "--skip-build", "--image-of", "c2d35a0c")
     assert not [c for c, _e in steps.cmds if c[0] == "bash"]
-    assert [c for c, _e in steps.cmds if "flash" in c]
+    flash, = [c for c, _e in steps.cmds if "flash" in c]
+    assert flash[flash.index("--image-of") + 1] == "c2d35a0c"
     steps = FakeSteps()
     run_pass(bench, steps, "tdeck", "--no-flash")
     assert not [c for c, _e in steps.cmds if c[0] == "bash" or "flash" in c]
     assert [c for c, _e in steps.cmds if "pytest" in c]
 
 
-@pytest.mark.parametrize("flags", [("--no-flash",), ("--skip-build",)])
+@pytest.mark.parametrize("flags", [("--no-flash",),
+                                   ("--skip-build", "--image-of", "c2d35a0c")])
 @pytest.mark.parametrize("page", ["online", "addon"])
 def test_a_console_restarts_once_its_light_is_down(bench, monkeypatch, flags, page):
     """What a script left on it goes, and the settings page the light loaded:

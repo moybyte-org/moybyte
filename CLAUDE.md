@@ -150,9 +150,9 @@ tools/ship.py --body REPORT   # a work branch to origin, then gitlab, and its pu
 - **A worktree goes once its work lands** (owner, 2026-11-15): each is ~700 MB
   before its board builds, and 35 left behind filled the disk. A push runs
   `tools/worktree.py prune` (`.claude/settings.json`'s hook); it keeps a tree
-  with changes, unlanded commits, a process working in it or running its
-  tools, or one made in the last two hours (a worker between commands holds
-  no process). A push of dev or master then runs `tools/prune_branches.py`,
+  with changes, unlanded commits, a process working in it or running a script
+  that names it, or one used in the last four hours: made, committed to, an
+  image built, a board driven (a worker between commands holds no process). A push of dev or master then runs `tools/prune_branches.py`,
   which deletes on origin, gitlab and here every branch whose tip is on
   origin/dev or origin/master, but master, dev, next and a branch a worktree
   has checked out.

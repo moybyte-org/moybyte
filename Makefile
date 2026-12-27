@@ -697,11 +697,12 @@ firmware-flash-lilygo-micropython-no-reset:
 
 # The canonical cable flash: facts (chip/offset/baud/otadata/reset strategy)
 # come from the board's board.toml [flash] section via tools/board_flash.py
-# (#202 Phase A) -- the Makefile no longer restates any of them.
+# (#202 Phase A) -- the Makefile no longer restates any of them. FLASH_ARGS
+# reaches every board's flash: `--main`, `--image-of COMMIT`, `--new-table`.
 firmware-flash-tdeck-mainline:
 	$(REQUIRE_PORT)
 	$(REQUIRE_ESPTOOL)
-	$(PYTHON) tools/board_flash.py flash firmware/lilygo_t_deck_plus_mainline --port $(PORT)
+	$(PYTHON) tools/board_flash.py flash firmware/lilygo_t_deck_plus_mainline --port $(PORT) $(FLASH_ARGS)
 
 firmware-flash-lilygo-micropython-full: firmware-flash-tdeck-mainline	## alias (fork-era name)
 
@@ -744,7 +745,7 @@ firmware-build-p4:
 firmware-flash-p4:
 	$(REQUIRE_PORT)
 	$(REQUIRE_ESPTOOL)
-	$(PYTHON) tools/board_flash.py flash firmware/esp32_p4_wifi6_touch_lcd_7b --port $(PORT)
+	$(PYTHON) tools/board_flash.py flash firmware/esp32_p4_wifi6_touch_lcd_7b --port $(PORT) $(FLASH_ARGS)
 
 # The web console the board serves RIDES THE FIRMWARE IMAGE (moy_web /
 # tools/gen_web_blob.py): baking it was ruled out while the bundle was ~1.13MB
@@ -766,7 +767,7 @@ firmware-build-guition-s3:
 firmware-flash-guition-s3:
 	$(REQUIRE_PORT)
 	$(REQUIRE_ESPTOOL)
-	$(PYTHON) tools/board_flash.py flash firmware/guition_jc3248w535 --port $(PORT)
+	$(PYTHON) tools/board_flash.py flash firmware/guition_jc3248w535 --port $(PORT) $(FLASH_ARGS)
 
 firmware-monitor-guition-s3:
 	$(REQUIRE_PORT)
@@ -783,7 +784,7 @@ firmware-build-cores3:
 firmware-flash-cores3:
 	$(REQUIRE_PORT)
 	$(REQUIRE_ESPTOOL)
-	$(PYTHON) tools/board_flash.py flash firmware/m5stack_cores3_se --port $(PORT)
+	$(PYTHON) tools/board_flash.py flash firmware/m5stack_cores3_se --port $(PORT) $(FLASH_ARGS)
 
 firmware-monitor-cores3:
 	$(REQUIRE_PORT)
@@ -801,7 +802,7 @@ firmware-build-guition-p4:
 firmware-flash-guition-p4:
 	$(REQUIRE_PORT)
 	$(REQUIRE_ESPTOOL)
-	$(PYTHON) tools/board_flash.py flash firmware/guition_jc8012p4a1c --port $(PORT)
+	$(PYTHON) tools/board_flash.py flash firmware/guition_jc8012p4a1c --port $(PORT) $(FLASH_ARGS)
 
 firmware-monitor-guition-p4:
 	$(REQUIRE_PORT)
@@ -819,7 +820,7 @@ firmware-build-elecrow-p4:
 firmware-flash-elecrow-p4:
 	$(REQUIRE_PORT)
 	$(REQUIRE_ESPTOOL)
-	$(PYTHON) tools/board_flash.py flash firmware/elecrow_crowpanel_p4_10_1 --port $(PORT)
+	$(PYTHON) tools/board_flash.py flash firmware/elecrow_crowpanel_p4_10_1 --port $(PORT) $(FLASH_ARGS)
 
 firmware-monitor-elecrow-p4:
 	$(REQUIRE_PORT)
@@ -841,7 +842,7 @@ firmware-build-zero:
 firmware-flash-zero:
 	$(REQUIRE_PORT)
 	$(REQUIRE_ESPTOOL)
-	$(PYTHON) tools/board_flash.py flash firmware/seeed_xiao_esp32s3_zero --port $(PORT)
+	$(PYTHON) tools/board_flash.py flash firmware/seeed_xiao_esp32s3_zero --port $(PORT) $(FLASH_ARGS)
 
 firmware-monitor-zero:
 	$(REQUIRE_PORT)
@@ -857,7 +858,7 @@ firmware-build-c3-zero:
 firmware-flash-c3-zero:
 	$(REQUIRE_PORT)
 	$(REQUIRE_ESPTOOL)
-	$(PYTHON) tools/board_flash.py flash firmware/esp32c3_zero --port $(PORT)
+	$(PYTHON) tools/board_flash.py flash firmware/esp32c3_zero --port $(PORT) $(FLASH_ARGS)
 
 firmware-monitor-c3-zero:
 	$(REQUIRE_PORT)
