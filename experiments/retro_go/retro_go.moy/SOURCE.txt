@@ -121,8 +121,11 @@ them and stay under its licence:
     Supafaust, GPL version 2 or any later version;
   port/gba_cpu.cc and port/gba_cpu_check.cc, partly from gpSP, GPL version 2
     or any later version;
-  port/ahead.h, port/bell.h, port/faust/pages.h, port/faust/pages.cpp and
-    port/faust/parts.h, Moybyte's own, GPL version 2 or any later version;
+  port/ahead.h, port/bell.h, port/longer.h, port/faust/pages.h,
+    port/faust/pages.cpp and port/faust/parts.h, Moybyte's own, GPL version 2
+    or any later version;
+  port/gen_pages.h and port/gen_pages.c, Moybyte's own, the Affero GPL version
+    3 or any later version;
   port/moy_z80.cpp, port/mame/z80.h and port/cpu/z80.h, partly from MAME,
     BSD-3-Clause;
   each patch to a program above, under the licence of the file it changes.

@@ -1617,6 +1617,34 @@ index a513cb3..6a55fc4 100644
 +.Lgt_fix_b:
 +	litfix	ra, .Lgt_lit_o
  	.size unai_poly_gt_rv, . - unai_poly_gt_rv
+diff --git a/components/pcsx/unai/unai_poly_gt_8.S b/components/pcsx/unai/unai_poly_gt_8.S
+new file mode 100644
+index 0000000..b6bc891
+--- /dev/null
++++ b/components/pcsx/unai/unai_poly_gt_8.S
+@@ -0,0 +1,8 @@
++/* Copyright (C) 2026 Midworld Kim
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++/* The 8 bpp form of unai_poly_gt.S: unai_poly_gt_8_rv. Added for Moybyte,
++   December 2026. */
++#define UNAI_GT_8
++#include "unai_poly_gt.S"
+diff --git a/components/pcsx/unai/unai_poly_gt_b0.S b/components/pcsx/unai/unai_poly_gt_b0.S
+new file mode 100644
+index 0000000..3d6073f
+--- /dev/null
++++ b/components/pcsx/unai/unai_poly_gt_b0.S
+@@ -0,0 +1,8 @@
++/* Copyright (C) 2026 Midworld Kim
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++/* The form of unai_poly_gt.S blended with mode 0, 4 bpp: unai_poly_gt_b0_rv.
++   Added for Moybyte, December 2026. */
++#define UNAI_GT_BLEND
++#include "unai_poly_gt.S"
 diff --git a/components/pcsx/unai/unai_poly_rows.S b/components/pcsx/unai/unai_poly_rows.S
 index 00228b2..49951c9 100644
 --- a/components/pcsx/unai/unai_poly_rows.S
