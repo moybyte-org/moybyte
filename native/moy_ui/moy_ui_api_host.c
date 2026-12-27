@@ -426,7 +426,7 @@ int moy_ui_api_host_begin(moy_ui_ctx_t *c, int32_t *in, moy_ui_box_t surface, in
     if (h->stand == 1 && c->n_cur == 0) {
         host_stood(c);
     }
-    h->stand = 0;
+    h->stand = h->kept = 0;
     in[MOY_UI_IN_DT] = pf[MOY_UI_PF_DT];
     int settled = moy_ui_api_begin(c, in, surface, flags, fs);
     int tr = hp[MOY_UI_HP_TAP_ROW];
@@ -487,17 +487,27 @@ void moy_ui_api_host_stand(moy_ui_ctx_t *c) {
     c->host.stand = 1;
 }
 
-int moy_ui_api_calm(const moy_ui_ctx_t *c) {
+// Nothing the frame took but, maybe, a scroll shows on its page.
+static int quiet(const moy_ui_ctx_t *c) {
     const int32_t *in = c->in;
     if (in[MOY_UI_IN_BTNP] || in[MOY_UI_IN_KEY] || in[MOY_UI_IN_REP] || in[MOY_UI_IN_KEYREP]
         || in[MOY_UI_IN_WHEEL_X] || in[MOY_UI_IN_WHEEL_Y] || (in[MOY_UI_IN_PTR] & MOY_UI_P_EDGE)
         || c->act || c->press || c->owed || !c->alike) {
         return 0;
     }
-    if (!c->settled && !(c->idle && c->idle == c->idle_was)) {
+    return c->settled || (c->idle && c->idle == c->idle_was);
+}
+
+int moy_ui_api_calm(const moy_ui_ctx_t *c) {
+    return quiet(c) && !c->moved && !moy_ui_api_moving(c) && !moy_ui_api_owes(c);
+}
+
+int moy_ui_api_scrolled(const moy_ui_ctx_t *c, moy_ui_box_t *box) {
+    if (!c->host.kept || !c->fl.on || c->sh.dlg || c->sh.plan == MOY_UI_SHIFT_NONE || !(c->sh.dy || c->sh.in_dy) || !quiet(c)) {
         return 0;
     }
-    return !c->moved && !moy_ui_api_moving(c) && !moy_ui_api_owes(c);
+    *box = c->sh.r;
+    return 1;
 }
 
 // The frame begun last let its page stand and no pass of it drew the page:
@@ -521,6 +531,10 @@ void moy_ui_api_host_rest(moy_ui_ctx_t *c) {
     host_stood(c);
     memcpy(c->page_title, c->title_was, sizeof(c->page_title));
     c->way_on = c->way_was;
+}
+
+void moy_ui_api_host_kept(moy_ui_ctx_t *c) {
+    c->host.kept = 1;
 }
 
 int moy_ui_api_floor_box(const moy_ui_ctx_t *c, int32_t out[4]) {

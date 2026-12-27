@@ -2539,6 +2539,14 @@ static void mark_tree(const uit_t *e, int k, uint8_t *m, int cur, int hint_only)
         mark_tree(e, g, m, cur, hint_only);
 }
 
+// Whether a split's cell `g` lies on more than the page's ground: a card's plate. A region there
+// cannot be drawn again alone, over that ground: it, and what stands in it, carries no gen, and
+// the page's counts what it reads.
+int uit_plated(const uit_t *e, int g)
+{
+    return e->nodes[g].kind == UIT_GROUP && e->nodes[g].lit == 1;
+}
+
 // What lies outside the page's cells (a cards list each, but one in the page's flow): each node's reads but a cur='s, and
 // every hint= inside a cell too.
 static void mark_rest(const uit_t *e, int k, uint8_t *m)
@@ -2553,6 +2561,8 @@ static void mark_rest(const uit_t *e, int k, uint8_t *m)
     for (int g = e->nodes[k].kid; g != (int)UIT_NONE; g = e->nodes[g].next)
         if (e->nodes[k].kind != UIT_SPLIT || e->nodes[g].kind != UIT_GROUP)
             mark_rest(e, g, m);         // a split's group is a region: its reads are its own gen's
+        else if (uit_plated(e, g))
+            mark_tree(e, g, m, 0, 0);
 }
 
 static void mark_cells(const uit_t *e, int k, uint8_t *m)

@@ -104,7 +104,7 @@ typedef struct {
     int32_t key[MOY_UI_HOST_RING];
     int32_t over[MOY_UI_HOST_RING][4];
     uint8_t whole[MOY_UI_HOST_RING], over_on[MOY_UI_HOST_RING];
-    uint8_t ri, rn, shifting, again, stand;
+    uint8_t ri, rn, shifting, again, stand, kept;
     int32_t hist[MOY_UI_HOST_HIST * MOY_UI_LAG_SLOT(MOY_UI_HOST_BANDS)];
     int32_t began1;
     int16_t dy, mv_dy;
@@ -2239,6 +2239,10 @@ void moy_ui_api_host_whole(moy_ui_ctx_t *c);
 // down on no stop, as it did in the frame before (the first frame of a drag draws the mark its
 // press left off).
 int moy_ui_api_calm(const moy_ui_ctx_t *c);
+// Whether a scroll is all the frame begun last took, on a canvas that kept its page
+// (moy_ui_api_host_kept), and a shift frame's: `box` then holds every pixel it changes of a page
+// that shows what it did (R, which its rows, its thumb and its fades lie in).
+int moy_ui_api_scrolled(const moy_ui_ctx_t *c, moy_ui_box_t *box);
 // The frame begun last draws none of its page (its buffers hold it as the
 // last frame drew it): where no pass of the frame draws it after all, the
 // stops, the captions and the kept state the frame before left stand into
@@ -2247,6 +2251,9 @@ void moy_ui_api_host_stand(moy_ui_ctx_t *c);
 // The frame begun last is the one before it: no pass of it draws, and what
 // that one left (its stops, its title, its way back) is this one's from now.
 void moy_ui_api_host_rest(moy_ui_ctx_t *c);
+// The canvas of the frame begun last is one buffer only its page draws, and holds that page as
+// the frame before drew it, with nothing over it: a frame draws there no more than what moved.
+void moy_ui_api_host_kept(moy_ui_ctx_t *c);
 // The frame draws whole from here: a host saw an op that ignores the floor
 // (a cart's cls) land on its page. The pass after it draws every stop.
 void moy_ui_api_shift_break(moy_ui_ctx_t *c);

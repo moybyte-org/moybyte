@@ -445,6 +445,7 @@ struct uit {
     int32_t draw_clip[4];       // a table part's clip while its canvas draws (`uit_draw_clip`)
     uint8_t draw_clip_on;
     uint8_t menu_keys;          // the last menu drawn showed its items' letters (`draw_menu`)
+    uint8_t on_plate;           // what draws now lies on a plate no region's ground is (`gen_ok`)
     uint8_t in_cell;            // drawing a split's column: a button takes its natural width
     uit_pic_fn pic_fn;          // a card's or a picture's image, the front end's
     void *pic_ud;
@@ -529,6 +530,7 @@ enum { GV_FOCUS = 1, GV_INPUT = 2 };
 // A region's gen (a cards list's, a scroll region's, a split group's) (`_cell_gens`): the builds and edits, and the versions of what its
 // rows read; -1 past UIT_GEN_SLOTS.
 int32_t uit_cell_gen(uit_t *e, int k);
+int uit_plated(const uit_t *e, int g);
 // What template `t` reads, as a key: the versions of the states it reads summed; `*engine` set
 // where it reads an engine value (@focus, @input, a system bool, current=), which no key holds.
 uint32_t uit_tmpl_key(const uit_t *e, int t, int *engine);

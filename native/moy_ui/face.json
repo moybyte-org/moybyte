@@ -118,6 +118,7 @@
       {"api": "host_whole"},
       {"api": "host_stand"},
       {"api": "host_rest"},
+      {"api": "host_kept"},
       {"api": "keys_back"},
       {"api": "pop_box", "buf": {"out": 4}, "ret": "bool"},
       {"api": "text_view", "hand": true},

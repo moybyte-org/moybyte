@@ -94,9 +94,12 @@ static int frame_on_run(void *ud, moy_ui_ctx_t *c, const moy_ui_sink_t *s, moy_u
     moy_ui_run_hinter(run_hints, a->e);         // its band, for the console's system menu
     moy_ui_run_keyer(run_keys, a->e);           // its text editor's keys, at the next tick's begin
     moy_ui_run_duer(run_due, a->e);
-    if (moy_ui_run_holds() && uit_still(a->e, c, surf.x, surf.y, surf.w, surf.h, flags, fs, input)) {
-        moy_ui_api_host_rest(c);
-        return 0;
+    if (moy_ui_run_holds()) {
+        if (uit_still(a->e, c, surf.x, surf.y, surf.w, surf.h, flags, fs, input)) {
+            moy_ui_api_host_rest(c);
+            return 0;
+        }
+        moy_ui_api_host_kept(c);
     }
     return uit_frame(a->e, c, s, surf.x, surf.y, surf.w, surf.h, flags, fs, input);
 }

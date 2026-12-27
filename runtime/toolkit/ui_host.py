@@ -544,6 +544,11 @@ class AppHost:
         way back are this one's (`uit_still`'s answer for a tree's page)."""
         _C.api_host_rest(self.ctx)
 
+    def kept(self):
+        """The canvas is one buffer only the page draws and holds it as the frame before drew it: a
+        scroll of a tree's page draws its region alone (`uit_frame`)."""
+        _C.api_host_kept(self.ctx)
+
     def again(self):
         """The pass changed what it had drawn before the change (a page it
         opened, a place it picked): the next frame is owed, as one the
