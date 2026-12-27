@@ -788,6 +788,7 @@ static void newest(void) {
 static int may_ask(void) {
     return g_begun_pics == __atomic_load_n(&g_newest, __ATOMIC_SEQ_CST);
 }
+#define AHEAD_IDLE gen_beside_help
 #include "ahead.h"
 #else
 enum { g_ahead = 0 };

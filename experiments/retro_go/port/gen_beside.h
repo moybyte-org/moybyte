@@ -10,6 +10,9 @@
 // to be had, does the work from here; the emulator does it all where not.
 // False with no memory.
 int gen_beside_start(ClownMDEmu *emu);
+// A piece of that work done by the emulator's thread, with nothing else to
+// do: false where there is none, or the other is at it.
+int gen_beside_help(void);
 
 // -- the lines
 // A record to fill for the next line, then the line is given to be drawn.

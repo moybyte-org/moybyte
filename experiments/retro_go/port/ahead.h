@@ -17,6 +17,9 @@
 //
 // A match's update waits for its frames: each is of that tick's buttons.
 //
+// With no frame due the thread may do other work of the module's a piece at a
+// time (AHEAD_IDLE, what does one and says whether there was any).
+//
 // The file that takes it has, before it: play(shown), which runs a frame, its
 // sound and its save, and may_ask(), whether the console has every picture asked
 // for. So two places do: the console is done with the last one's before the
@@ -57,6 +60,11 @@ static void ahead_frames(void) {
         bell_ring(&g_done);
         bell_ring(&g_begun);
         if (__atomic_load_n(&g_over, __ATOMIC_SEQ_CST)) return;
+#ifdef AHEAD_IDLE
+        while (__atomic_load_n(&g_due, __ATOMIC_SEQ_CST) == g_ran && !__atomic_load_n(&g_over, __ATOMIC_SEQ_CST) &&
+               AHEAD_IDLE()) {
+        }
+#endif
         bell_say(&g_go);
         if (__atomic_load_n(&g_due, __ATOMIC_SEQ_CST) == g_ran && !__atomic_load_n(&g_over, __ATOMIC_SEQ_CST)) {
             bell_sleep(&g_go);

@@ -125,7 +125,7 @@
         ],
         "memory": 160,
         "wasm": "browser",
-        "match": "1502d3b7",
+        "match": "69324d03",
         "heap": [
           9100,
           4160,
@@ -149,7 +149,7 @@
         ],
         "memory": 128,
         "wasm": "browser",
-        "match": "1b67cae7",
+        "match": "09f91869",
         "heap": [
           2100,
           4160,
@@ -168,7 +168,7 @@
         ],
         "memory": 128,
         "wasm": "browser",
-        "match": "44435824",
+        "match": "de0a0f6b",
         "heap": [
           14256,
           2240,
@@ -188,7 +188,7 @@
         ],
         "memory": 192,
         "wasm": "browser",
-        "match": "90f78d19",
+        "match": "02e1c3a7",
         "heap": [
           1500,
           1300,

@@ -441,6 +441,10 @@ static void *beside(void *arg) {
 }
 #endif
 
+int gen_beside_help(void) {
+    return line_draw(EMULATOR) || fm_make(EMULATOR, GEN_FM_RUN);
+}
+
 int gen_beside_start(ClownMDEmu *emu) {
     g_line = calloc(LINES, sizeof *g_line);
     g_do = calloc(DOS, sizeof *g_do);
