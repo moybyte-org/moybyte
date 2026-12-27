@@ -180,7 +180,7 @@ def _step_block():
 
 def test_a_failed_step_says_its_tests_first_and_keeps_them(repo):
     """The names ahead of the diff that would hide them, and a line beside
-    the stamps with the commit and whether the tree was its own."""
+    the stamps with the commit and whether the tree was its own; all it said in a file it names."""
     (repo["wt"] / "out.txt").write_text(OUTPUT)
     (repo["wt"] / "a.txt").write_text("changed\n")
     script = ("PY=%s fails=0 failed=()\n" % sys.executable + _step_block()
@@ -200,6 +200,9 @@ def test_a_failed_step_says_its_tests_first_and_keeps_them(repo):
     assert kept[0]["failed"] == ["tests/test_a.py::test_x[one two]", "tests/test_a.py::test_y",
                                  "tests/test_b.py"]
     assert kept[1]["failed"] == [] and kept[1]["said"] == ["stale"]
+    whole = [ln.split(": ", 1)[1] for ln in out.splitlines() if ln.startswith("   all of it: ")]
+    assert [os.path.basename(p) for p in whole] == [k["output"] for k in kept]
+    assert [open(p).read() for p in whole] == [OUTPUT, "stale\n"]
 
 
 def _quick(repo, red=""):

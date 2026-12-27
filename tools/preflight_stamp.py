@@ -24,8 +24,10 @@ posts it once the push has landed.
 
 A step that fails is kept there too, a line each in `failed.jsonl`: {"sha",
 "dirty" (tracked changes), "date", "step", "failed" (its tests' ids), "said"
-(the last lines of one that named none)}. `failed` prints the step's failed
-tests ahead of the end of its output, which a long assertion fills.
+(the last lines of one that named none), "output" (the file beside it with all
+the step said, the newest OUTPUTS kept)}. `failed` prints the step's failed
+tests ahead of the end of its output, which a long assertion fills, and that
+file's path.
 
 `tools/release.py` stamps its release commit: preflight passed the merge,
 and the commit on top changes `device/moy_ota.py`'s version and name only.
@@ -39,6 +41,7 @@ and the commit on top changes `device/moy_ota.py`'s version and name only.
 
 import argparse
 import datetime
+import glob
 import json
 import os
 import re
@@ -60,6 +63,7 @@ ZERO = "0" * 40
 FAILED_TEST = re.compile(r"^(?:FAILED|ERROR) (tests/.+?)(?: - .*)?$")
 FAILED_SHOWN = 40
 TAIL = 25
+OUTPUTS = 60
 
 
 def git(cwd, *args):
@@ -99,8 +103,8 @@ def read(sha, cwd="."):
 
 def failed(step, output, cwd=".", out=None):
     """Say why `step` failed, from its `output`: its failed tests, then the
-    end of the rest; and keep the tests' ids with the commit. Returns the
-    record."""
+    end of the rest; and keep the tests' ids with the commit and the whole
+    output in a file of its own. Returns the record."""
     out = out or sys.stdout
     lines = output.splitlines()
     named = [ln for ln in lines if FAILED_TEST.match(ln)]
@@ -110,15 +114,25 @@ def failed(step, output, cwd=".", out=None):
         shown.append("... and %d more" % (len(named) - len(shown)))
     for ln in shown + rest[-TAIL:]:
         print("   | " + ln, file=out)
-    out.flush()
-    rec = {"sha": git(cwd, "rev-parse", "HEAD"),
-           "dirty": bool(git(cwd, "status", "--porcelain", "--untracked-files=no")),
-           "date": datetime.datetime.now().isoformat(timespec="seconds"), "step": step,
-           "failed": [FAILED_TEST.match(ln).group(1) for ln in named]}
-    if not named:
-        rec["said"] = rest[-5:]
+    now, sha = datetime.datetime.now(), git(cwd, "rev-parse", "HEAD")
     folder = stamp_dir(cwd)
     os.makedirs(folder, exist_ok=True)
+    whole = os.path.join(folder, "failed-%s-%s-%s.txt" % (
+        now.strftime("%Y%m%d-%H%M%S"), (sha or "none")[:9],
+        re.sub(r"[^a-z0-9]+", "-", step.lower()).strip("-")))
+    with open(whole, "w", encoding="utf-8") as f:
+        f.write(output)
+    for old in sorted(glob.glob(os.path.join(glob.escape(folder), "failed-*.txt")))[:-OUTPUTS]:
+        os.remove(old)
+    print("   all of it: " + whole, file=out)
+    out.flush()
+    rec = {"sha": sha,
+           "dirty": bool(git(cwd, "status", "--porcelain", "--untracked-files=no")),
+           "date": now.isoformat(timespec="seconds"), "step": step,
+           "failed": [FAILED_TEST.match(ln).group(1) for ln in named],
+           "output": os.path.basename(whole)}
+    if not named:
+        rec["said"] = rest[-5:]
     with open(os.path.join(folder, "failed.jsonl"), "a", encoding="utf-8") as f:
         f.write(json.dumps(rec) + "\n")
     return rec

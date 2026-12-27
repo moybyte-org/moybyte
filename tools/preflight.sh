@@ -75,7 +75,8 @@
 #
 # A STEP THAT FAILS says its failed tests first, one a line, then the end of
 # its output, and keeps the names beside the stamps with the commit
-# (`failed.jsonl`, tools/preflight_stamp.py).
+# (`failed.jsonl`, tools/preflight_stamp.py) and all it said in a file there,
+# which it names.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
