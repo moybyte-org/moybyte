@@ -188,6 +188,11 @@ class SettingsToggles:
         if hook is not None:
             hook(on)
 
+    def set_own_start(self, on, persist=True):
+        """Settings -> Faster games: a cart that asks for it plays in a start
+        of its own (runtime/run/game_boot.py)."""
+        self._set_toggle("own_start", bool(on), persist)
+
     def set_pad_top(self, on, persist=True):
         """Settings -> Touch controls: the stick on top of the game, or
         beside it (touch_pad.py). A start's apply with nothing stored takes

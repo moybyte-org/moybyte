@@ -104,7 +104,7 @@ FS = Component(
                          "moy_save.h", "moy_save.c"],
     ("fuzz_fs.c", ["moy_cache.c", "moy_vol.c", "moy_fs.c", "moy_pmem.c", "moy_plog.c", "moy_cat.c", "moy_seed.c", "moy_journal.c",
                    "moy_pack.c",
-                   "moy_json.c", "moy_ufiles.c", "moy_img.c", "moy_png.c",
+                   "moy_json.c", "moy_ufiles.c", "moy_files.c", "moy_img.c", "moy_png.c",
                    "ff.c", "ffunicode.c", "lfs2.c", "lfs2_util.c", "tinflate.c",
                    "adler32.c", "crc32.c", "lz77.c", "header.c"]),
     r"\((mod)?moy_(store|vol|fs)\.c\.obj\)$|/(mod)?moy_(store|vol|fs)\.c\.obj$",

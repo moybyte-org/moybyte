@@ -102,6 +102,9 @@ class _Keyboard(object):
     def set_game_mode(self, on):
         pass
 
+    def pairing_page(self, on):
+        pass
+
     def settings_status(self):
         return (True, "ready", "Keychron K3", "AA:BB:CC:DD:EE:FF", None)
 

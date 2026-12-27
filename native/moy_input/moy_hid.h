@@ -412,6 +412,11 @@ void moy_hid_init(moy_hid_t *h, const moy_hid_ops_t *ops, moy_input_t *table, ui
 // table's BLE up or down (moy_input_radio).
 void moy_hid_started(moy_hid_t *h, bool ok, const char *why);
 void moy_hid_stopped(moy_hid_t *h);
+// THE MOVE (moy_ble_task.c): whether a host whose start came up beside a game
+// (`beside`) stops and starts again now: no game lives (`game`), nothing is
+// linked or on its way to a link, and nobody is pairing (the picker's scan,
+// `page` Settings' pairing page open).
+bool moy_hid_moves(const moy_hid_t *h, bool beside, bool game, bool page);
 void moy_hid_tick(moy_hid_t *h);                    // timeouts and retries, ~2 Hz
 void moy_hid_set_enabled(moy_hid_t *h, bool on);
 void moy_hid_discover(moy_hid_t *h);                // the picker's scan

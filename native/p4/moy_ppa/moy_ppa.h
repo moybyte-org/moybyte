@@ -12,15 +12,15 @@
 
 // The PSRAM cache line (the L2's): what every DMA end, every strict
 // esp_cache_msync range and every PPA out picture is aligned to.
-#define MOY_CACHE_LINE MOY_L2_LINE
+#define MOY_CACHE_LINE (moy_l2_is_game() ? MOY_L2_GAME_LINE : MOY_L2_LINE)
 #define MOY_CACHE_MASK ((uintptr_t)MOY_CACHE_LINE - 1u)
 #define MOY_LINE_PX (MOY_CACHE_LINE / 2)   // the RGB565 pixels a line holds
-_Static_assert((MOY_CACHE_LINE & (MOY_CACHE_LINE - 1)) == 0, "a cache line is a power of two");
 
 // What a k entry answers before init(): no PPA to be had, which is not an
 // error (the driver's errors are ESP_FAIL, -1, and the positive ESP_ERR_*).
 #define MOY_PPA_K_OFF (-2)
 
+bool moy_ppa_k_init(void);      // init()'s, with no VM: whether the engine is there
 // `s16`: the scale in sixteenths, the engine's step.
 int moy_ppa_k_scale(uint16_t *dst, int dw, int dh, int dx, int dy, const uint16_t *src, int sw,
                     int sh, int s16);
@@ -37,6 +37,10 @@ int moy_ppa_k_rotate_sized(uint16_t *dst, int dw, int dh, int dx, int dy, const 
                            int sw, int sh, int s16x, int s16y, int angle, bool nb);
 // Move a box inside one picture by dy rows; 0 where it takes none.
 int moy_ppa_k_shift(uint16_t *px, size_t bytes, int stride, int x, int y, int w, int h, int dy);
+// The block `blk` (x, y, w, h) of the sw by sh picture `src`, scaled and turned by `angle`
+// (0, 90 or 270 counter-clockwise), at (dx, dy) of `dst`; done when it returns.
+int moy_ppa_k_place(uint16_t *dst, int dw, int dh, int dx, int dy, const uint16_t *src, int sw,
+                    int sh, const int *blk, int s16x, int s16y, int angle);
 void moy_ppa_k_copied(void);
 void moy_ppa_k_sync(void);
 void moy_ppa_k_snap_wait(void);

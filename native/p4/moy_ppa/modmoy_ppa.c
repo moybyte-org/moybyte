@@ -46,7 +46,7 @@
 #include "moy_gfx_kernels.h"
 #include "moy_text.h"
 
-_Static_assert(MOY_ROT_ALIGN_PX == MOY_LINE_PX, "the rotated compositor lays rows out on this line");
+_Static_assert(MOY_ROT_ALIGN_PX == MOY_L2_LINE / 2, "the rotated compositor lays rows out on this line");
 
 // The least block the DMA fill takes from moy_gfx's target: P4SystemCanvas's
 // PPA_FILL_MIN_PX, below which the submit costs more than the CPU's fill.
@@ -198,9 +198,9 @@ static bool fb_make(void);
 
 // init() -> True once the SRM client is registered (idempotent). False on
 // failure (no PPA / OOM), so the caller can fall back to the CPU kernel.
-static mp_obj_t moy_ppa_init(void) {
+bool moy_ppa_k_init(void) {
     if (s_srm != NULL) {
-        return mp_const_true;
+        return true;
     }
     ppa_client_config_t cfg = {
         .oper_type = PPA_OPERATION_SRM,
@@ -220,7 +220,7 @@ static mp_obj_t moy_ppa_init(void) {
     esp_err_t err = ppa_register_client(&cfg, &s_srm);
     if (err != ESP_OK) {
         s_srm = NULL;
-        return mp_const_false;
+        return false;
     }
     if (s_submit_lock == NULL) {
         s_submit_lock = xSemaphoreCreateMutex();
@@ -252,6 +252,10 @@ static mp_obj_t moy_ppa_init(void) {
     rb_task_make();
     fb_make();
     return mp_const_true;
+    return true;
+}
+static mp_obj_t moy_ppa_init(void) {
+    return mp_obj_new_bool(moy_ppa_k_init());
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(moy_ppa_init_obj, moy_ppa_init);
 
@@ -817,6 +821,14 @@ static void rb_submit(ppa_srm_oper_config_t *op, volatile bool *busy) {
 // kernel's frame job (moy_ppa_k_copy_scale) is a snapshot as snap()'s is.
 static uint32_t s_snaps, s_snaps_sync;
 
+// The rows a CPU copy reads for the engine that did not: this core's cache may
+// hold them from an earlier job, so what it holds goes. Written back first: the
+// span is rounded out to whole lines, whose ends are other blocks' too.
+static bool rb_src_fresh(const uint8_t *src, size_t n) {
+    return esp_cache_msync((void *)src, n, ESP_CACHE_MSYNC_FLAG_DIR_C2M
+                           | ESP_CACHE_MSYNC_FLAG_INVALIDATE) == ESP_OK;
+}
+
 // RB_COPY_SCALE: the copy, then the scale from it. The copy's transaction is
 // retired once the scale is in the engine's queue, so a wait(1) behind the
 // job returns when the source may be written again, and nothing the caller
@@ -835,9 +847,8 @@ static void rb_copy_scale(const rb_job_t *job) {
         }
     }
     if (!copied) {
-        // As a band's: this core's cache may hold the source from an earlier
-        // job, and the engine reads the copy from memory.
-        if (esp_cache_msync((void *)job->src, n, ESP_CACHE_MSYNC_FLAG_DIR_M2C) != ESP_OK) {
+        // As a band's, and the engine reads the copy from memory.
+        if (!rb_src_fresh(job->src, n)) {
             s_rb_stalls++;
         }
         memcpy(job->scr, job->src, n);
@@ -953,9 +964,7 @@ static void rb_worker(void *arg) {
                 }
             }
             if (!copied) {
-                // This core's cache may hold the rows from an earlier job.
-                // M2C takes whole lines alone, which these are.
-                if (esp_cache_msync((void *)from, n, ESP_CACHE_MSYNC_FLAG_DIR_M2C) != ESP_OK) {
+                if (!rb_src_fresh(from, n)) {
                     s_rb_stalls++;
                 }
                 memcpy(band, from, n);
@@ -1687,13 +1696,16 @@ static mp_obj_t moy_ppa_snap_stats(void) {
 static MP_DEFINE_CONST_FUN_OBJ_0(moy_ppa_snap_stats_obj, moy_ppa_snap_stats);
 
 // The block `blk` of the sw x sh picture `src`, scaled and turned by `rot`
-// into rows dy to dy + oh of `dst`, dw pixels a row, at dx.
-static esp_err_t rs_do(void *dst, mp_int_t dw, mp_int_t dx, mp_int_t dy, mp_int_t oh,
+// into rows dy to dy + oh of `dst`, dw by dh pixels, at dx: the engine is given
+// the whole cache lines those rows lie in.
+static esp_err_t rs_do(void *dst, mp_int_t dw, mp_int_t dh, mp_int_t dx, mp_int_t dy, mp_int_t oh,
                        const void *src, mp_int_t sw, mp_int_t sh, const mp_int_t *blk,
                        float scale_x, float scale_y, ppa_srm_rotation_angle_t rot, bool nb,
                        bool wb) {
-    uint8_t *rows = (uint8_t *)dst + (size_t)dy * (size_t)dw * 2;   // see rotate()
-    size_t rows_len = (size_t)oh * (size_t)dw * 2;
+    int32_t r0 = (int32_t)dy, r1 = (int32_t)(dy + oh);
+    moy_line_span(moy_line_rows((int32_t)dw, MOY_CACHE_LINE), (int32_t)dh, &r0, &r1);
+    uint8_t *rows = (uint8_t *)dst + (size_t)r0 * (size_t)dw * 2;   // see rotate()
+    size_t rows_len = (size_t)(r1 - r0) * (size_t)dw * 2;
     ppa_srm_oper_config_t op = {
         .in = {
             .buffer = src,
@@ -1709,9 +1721,9 @@ static esp_err_t rs_do(void *dst, mp_int_t dw, mp_int_t dx, mp_int_t dy, mp_int_
             .buffer = rows,
             .buffer_size = (uint32_t)rows_len,
             .pic_w = (uint32_t)dw,
-            .pic_h = (uint32_t)oh,
+            .pic_h = (uint32_t)(r1 - r0),
             .block_offset_x = (uint32_t)dx,
-            .block_offset_y = 0,
+            .block_offset_y = (uint32_t)(dy - r0),
             .srm_cm = PPA_SRM_COLOR_MODE_RGB565,
         },
         .rotation_angle = rot,
@@ -1790,7 +1802,7 @@ static mp_obj_t moy_ppa_rotate_scale(size_t n_args, const mp_obj_t *args) {
             || (mp_int_t)dst.len < dw * dh * 2) {
         mp_raise_ValueError(MP_ERROR_TEXT("rotate_scale dst block"));
     }
-    esp_err_t err = rs_do(dst.buf, dw, dx, dy, oh, src.buf, sw, sh, blk, (float)s16 / 16.0f,
+    esp_err_t err = rs_do(dst.buf, dw, dh, dx, dy, oh, src.buf, sw, sh, blk, (float)s16 / 16.0f,
                           (float)s16 / 16.0f, rot, nb, wb);
     if (err != ESP_OK) {
         mp_raise_msg_varg(&mp_type_OSError,
@@ -2099,8 +2111,25 @@ int moy_ppa_k_rotate_sized(uint16_t *dst, int dw, int dh, int dx, int dy, const 
         return ESP_ERR_INVALID_ARG;
     }
     mp_int_t blk[4] = { 0, 0, sw, sh };
-    return (int)rs_do(dst, dw, dx, dy, oh, src, sw, sh, blk, (float)s16x / 16.0f,
+    return (int)rs_do(dst, dw, dh, dx, dy, oh, src, sw, sh, blk, (float)s16x / 16.0f,
                       (float)s16y / 16.0f, rb_angle(angle), nb, false);
+}
+
+int moy_ppa_k_place(uint16_t *dst, int dw, int dh, int dx, int dy, const uint16_t *src, int sw,
+                    int sh, const int *blk, int s16x, int s16y, int angle) {
+    if (s_srm == NULL) {
+        return MOY_PPA_K_OFF;
+    }
+    bool turned = angle == 90 || angle == 270;
+    int w = blk[2] * s16x / 16, h = blk[3] * s16y / 16, ow = turned ? h : w, oh = turned ? w : h;
+    if ((angle != 0 && !turned) || blk[0] < 0 || blk[1] < 0 || blk[2] < 1 || blk[3] < 1
+            || blk[0] + blk[2] > sw || blk[1] + blk[3] > sh || s16x < 1 || s16y < 1 || s16x > 255
+            || s16y > 255 || ow < 1 || oh < 1 || dx < 0 || dy < 0 || dx + ow > dw || dy + oh > dh) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    mp_int_t b[4] = { blk[0], blk[1], blk[2], blk[3] };
+    return (int)rs_do(dst, dw, dh, dx, dy, oh, src, sw, sh, b, (float)s16x / 16.0f,
+                      (float)s16y / 16.0f, rb_angle(angle), false, false);
 }
 
 // The copy of moy_ppa_k_copy_scale's job has landed and its scale is the
@@ -2407,7 +2436,7 @@ static const mp_rom_map_elem_t moy_ppa_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_moy_ppa) },
     { MP_ROM_QSTR(MP_QSTR_init), MP_ROM_PTR(&moy_ppa_init_obj) },
     { MP_ROM_QSTR(MP_QSTR_deinit), MP_ROM_PTR(&moy_ppa_deinit_obj) },
-    { MP_ROM_QSTR(MP_QSTR_CACHE_LINE), MP_ROM_INT(MOY_CACHE_LINE) },
+    { MP_ROM_QSTR(MP_QSTR_CACHE_LINE), MP_ROM_INT(MOY_L2_LINE) },
     { MP_ROM_QSTR(MP_QSTR_blit_scale), MP_ROM_PTR(&moy_ppa_blit_scale_obj) },
     { MP_ROM_QSTR(MP_QSTR_fill), MP_ROM_PTR(&moy_ppa_fill_obj) },
     { MP_ROM_QSTR(MP_QSTR_blit_async), MP_ROM_PTR(&moy_ppa_blit_async_obj) },

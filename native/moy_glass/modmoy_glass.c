@@ -120,8 +120,15 @@ static const moy_glass_px_t glass_px = { px_alloc, px_release, px_reuse, px_cach
 #endif
 
 static void buf_dropped(uint32_t h);
+static glass_buf_obj_t **buf_at;        // below, at the Buf
 
 static void ready(void) {
+    if (buf_at == NULL) {
+        buf_at = tab_alloc(MOY_GLASS_ROWS * sizeof(*buf_at));
+        if (buf_at == NULL) {
+            mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("glass: no tables"));
+        }
+    }
     if (!moy_glass_ready()) {
         if (moy_glass_init(&glass_mem, &glass_px, MOY_GLASS_POOL_BYTES) != MOY_GLASS_OK) {
             mp_raise_msg(&mp_type_MemoryError, MP_ERROR_TEXT("glass: no tables"));
@@ -165,10 +172,10 @@ static const mp_obj_type_t glass_buf_type;
 #error "moy_glass: a Buf's finaliser takes it out of buf_at before it is freed"
 #endif
 
-// The Buf holding each BUF slot's row, so an owner's end or reclaim neuters the
-// views of the rows it returned before anything can draw through them. Not a
-// gc root: a Buf's finaliser takes it out (buf_drop) before it is freed.
-static glass_buf_obj_t *buf_at[MOY_GLASS_ROWS];
+// buf_at: the Buf holding each BUF slot's row (MOY_GLASS_ROWS of them, made with
+// the glass's tables), so an owner's end or reclaim neuters the views of the
+// rows it returned before anything can draw through them. Not a gc root: a
+// Buf's finaliser takes it out (buf_drop) before it is freed.
 
 static uint32_t buf_slot(uint32_t h) {
     return h & (MOY_GLASS_ROWS - 1u);
@@ -939,7 +946,9 @@ void moy_glass_vm_stop(void) {
 // given back, its buf_at entry gone); the lifetimes it named are ended, and
 // buf_at names nothing of the freed heap.
 void moy_glass_vm_swept(void) {
-    memset(buf_at, 0, sizeof(buf_at));
+    if (buf_at != NULL) {
+        memset(buf_at, 0, MOY_GLASS_ROWS * sizeof(*buf_at));
+    }
     if (moy_glass_ready()) {
         moy_glass_end_owners();
     }

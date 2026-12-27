@@ -56,6 +56,7 @@
 #include "py/stream.h"
 #include "py/binary.h"
 #include "py/builtin.h"
+#include "py/objstr.h"
 
 #include "esp_heap_caps.h"
 #include "moy_kmem.h"
@@ -74,6 +75,7 @@
 #include "moy_log.h"
 #include "moy_loop.h"
 #include "moy_sh.h"
+#include "../moy_store/moy_vol.h"
 #if defined(MOY_OS_UMODE) || CONFIG_IDF_TARGET_ESP32S3
 #define ELF_XIP 1                           // modules run in place: IN PLACE below
 #include "esp_cache.h"
@@ -727,12 +729,29 @@ static void unload(void *loaded) {
     moy_kfree(elf);
 }
 
+// The block a module's file of `size` bytes is read into, moy_kfree's to take.
+static uint8_t *file_block(size_t size) {
+#ifdef MOY_OS_UMODE
+    // aligned for an in-place text's window (moy_umode.h), its tail zeroed
+    uint8_t *buf = heap_caps_aligned_alloc(MOY_U_ALIGN, MOY_U_UP(size), PSRAM_CAPS);
+    if (buf != NULL) {
+        memset(buf + size, 0, MOY_U_UP(size) - size);
+    }
+    return buf;
+#else
+    return moy_kalloc(size, MOY_LIFE_RUN, MOY_KMEM_PSRAM);
+#endif
+}
+
 // The file at `path` read, admitted (`flags`' MOY_OS_UNSIGNED: the cart's
 // consent), checked and relocated into *m for process `pid`, and its place
 // recorded for a core dump (moy_elf_maps.h): 0, or -1 with the reason in err.
 // Raises only when the file cannot be read. The file's copy and the loader
 // go back through moy_kfree, which takes them off the PSRAM ledger where
 // moy_kalloc booked them.
+static int load_buf(mp_obj_t path, uint8_t *buf, size_t size, uint32_t flags, uint32_t pid,
+                    moy_os_module_t *m, size_t free_before, int64_t t0, char *err, size_t errlen);
+
 static int load(mp_obj_t path, uint32_t flags, uint32_t pid, moy_os_module_t *m, char *err,
                 size_t errlen) {
     memset(m, 0, sizeof *m);
@@ -758,15 +777,7 @@ static int load(mp_obj_t path, uint32_t flags, uint32_t pid, moy_os_module_t *m,
         snprintf(err, errlen, "the module is empty, unreadable or too big");
         return -1;
     }
-#ifdef MOY_OS_UMODE
-    // aligned for an in-place text's window (moy_umode.h), its tail zeroed
-    uint8_t *buf = heap_caps_aligned_alloc(MOY_U_ALIGN, MOY_U_UP(size), PSRAM_CAPS);
-    if (buf != NULL) {
-        memset(buf + size, 0, MOY_U_UP(size) - (size_t)size);
-    }
-#else
-    uint8_t *buf = moy_kalloc((size_t)size, MOY_LIFE_RUN, MOY_KMEM_PSRAM);
-#endif
+    uint8_t *buf = file_block((size_t)size);
     if (buf == NULL) {
         mp_stream_close(f);
         snprintf(err, errlen, "out of memory: no PSRAM for the module file");
@@ -779,7 +790,15 @@ static int load(mp_obj_t path, uint32_t flags, uint32_t pid, moy_os_module_t *m,
         snprintf(err, errlen, "the module would not read");
         return -1;
     }
-    size_t len = (size_t)size;
+    return load_buf(path, buf, (size_t)size, flags, pid, m, free_before, t0, err, errlen);
+}
+
+// The module's file `buf` (its own block, let go or the run's either way),
+// read from `path` since t0, admitted, checked and started into *m.
+static int load_buf(mp_obj_t path, uint8_t *buf, size_t size, uint32_t flags, uint32_t pid,
+                    moy_os_module_t *m, size_t free_before, int64_t t0, char *err,
+                    size_t errlen) {
+    size_t len = size;
     int64_t t1 = moy_now_us();
 #ifdef ELF_XIP
     int warm = xip_found(path, buf, (size_t)size, pid, m, err, errlen);
@@ -1076,6 +1095,54 @@ static mp_obj_t mod_game(size_t n_args, const mp_obj_t *args) {
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_game_obj, 6, 12, mod_game);
+
+// A game started with no VM (native/moy_kernel/moy_game_boot.c): the file at
+// `path` read through the kernel's volumes, then admitted and started as
+// game() does. 0, or -1 with the reason.
+int moy_elf_game_k(const char *path, uint32_t flags, uint32_t pid, const char *id, int w, int h,
+                   const void *data, size_t n, const char *dir, const char *writable, size_t wn,
+                   int snd, char *err, size_t errlen) {
+#ifdef MOY_OS_UMODE
+    if (moy_u_ready() != 0) {
+        snprintf(err, errlen, "refused: this console cannot isolate a module");
+        return -1;
+    }
+#endif
+    size_t free_before = heap_caps_get_free_size(MALLOC_CAP_8BIT);
+    int64_t t0 = moy_now_us();
+    moy_vol_t v;
+    const char *rest;
+    moy_vol_file_t *f = NULL;
+    uint32_t size = 0;
+    size_t got = 0;
+    if (moy_vol_table_at(path, &v, &rest) != 0
+        || moy_vol_open(&v, rest, MOY_VOL_READ, &f) != 0) {
+        snprintf(err, errlen, "its module is not there");
+        return -1;
+    }
+    uint8_t *buf = NULL;
+    if (moy_vol_size(f, &size) == 0 && size > 0 && size <= FILE_MAX) {
+        buf = file_block(size);
+    }
+    bool read = buf != NULL && moy_vol_read(f, buf, size, &got) == 0 && got == size;
+    moy_vol_close(f);
+    if (!read) {
+        moy_kfree(buf);
+        snprintf(err, errlen, buf == NULL ? "no room for its module" : "its module would not read");
+        return -1;
+    }
+    // The path as the loader names it: a str that no heap holds.
+    mp_obj_str_t name = { { &mp_type_str }, 0, strlen(path), (const byte *)path };
+    moy_os_module_t m;
+    memset(&m, 0, sizeof m);
+    if (load_buf(MP_OBJ_FROM_PTR(&name), buf, size, flags, pid, &m, free_before, t0, err,
+                 errlen) != 0) {
+        return -1;
+    }
+    return moy_os_game(&m, NULL, pid, id, w, h, MOY_SCREEN_SLOT_MIXED, NULL, data, n, dir,
+                       writable, wn, snd > 0 && moy_audio_snd != NULL ? moy_audio_snd : NULL,
+                       snd, err, errlen) != NULL ? 0 : -1;
+}
 
 // game_sound(pid, out) -> the audio verbs game `pid` queued since the last
 // ask, MOY_OS_SOUND_ROW int32 each into the array('i') `out` (moy_os_game_sound).

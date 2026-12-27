@@ -171,6 +171,7 @@
           "application/x-iso9660-image",
           "application/x-psp-eboot"
         ],
+        "start": "own",
         "native": [
           "host",
           "esp32p4"

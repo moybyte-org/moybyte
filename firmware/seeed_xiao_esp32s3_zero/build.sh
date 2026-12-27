@@ -87,6 +87,7 @@ moybyte_patch_stack_margin
 # no FAT (mpconfigboard.h).
 # DECLINED moybyte_patch_fatfs_close -- no FAT file to close, for that reason.
 # DECLINED moybyte_patch_fatfs_names -- no FAT name, for that reason.
+# DECLINED moybyte_patch_fatfs_move -- no FAT rename, for that reason.
 # A found extensible built-in enters sys.modules: every board takes it,
 # and tools/patch_import_cache.py carries the measurement.
 moybyte_patch_import_cache
@@ -154,6 +155,9 @@ moybyte_patch_gc_skip_used
 # A sweep frees a grown area only when no block of it is live: every board
 # takes it (tools/patch_gc_empty_area.py, #389).
 moybyte_patch_gc_empty_area
+# A block grown in place to its area's end sent a collect past the area.
+# Every board takes it (tools/patch_gc_last_block.py).
+moybyte_patch_gc_last_block
 # The mark stack in PSRAM, 4096 deep: every board with PSRAM takes it
 # (tools/patch_gc_stack_psram.py, #363).
 moybyte_patch_gc_stack_psram

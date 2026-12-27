@@ -507,6 +507,7 @@ class SettingsLayer(Layer):
         disturbed (found on glass)."""
         svc = self._bt_service()
         if svc is not None:
+            svc.pairing_page(True)
             try:
                 svc.start()
             except Exception:  # noqa: BLE001 -- _bt_refresh reports the state
@@ -517,6 +518,11 @@ class SettingsLayer(Layer):
         self.bt_chosen = None
         self._bt_refresh()
         self.pages.open("bt")
+
+    def _bt_leave(self):
+        svc = self._bt_service()
+        if svc is not None:
+            svc.pairing_page(False)
 
     def _bt_refresh(self):
         svc = self._bt_service()
@@ -1377,6 +1383,8 @@ class SettingsLayer(Layer):
         the Wi-Fi panel's radio lease ends with the visit."""
         self.commit_name()
         self._drop("wifi")
+        if self.showing("bt"):
+            self._bt_leave()
         self.setup_alone = False      # Settings is going already
         self._drop("setup")
         if self._rows is not None:
@@ -1686,7 +1694,7 @@ class SettingsLayer(Layer):
 _L = SettingsLayer
 _PAGES = {
     "wifi": ("wifi", _L._wifi_open, _L.wifi_leave, _L._wifi_draw, "wifi", _L._wifi_step),
-    "bt": ("bt", _L._bt_open, None, _L._bt_draw, "bluetooth", None),
+    "bt": ("bt", _L._bt_open, _L._bt_leave, _L._bt_draw, "bluetooth", None),
     "crash": ("crash", _L._crash_open, None, _L._crash_draw, "crash", None),
     "tz": ("tz", _L._tz_open, None, _L._tz_page, "tz", None),
     "paired": ("paired", _L._paired_open, _L._paired_close, _L._paired_page,

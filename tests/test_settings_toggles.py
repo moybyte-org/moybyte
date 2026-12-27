@@ -255,7 +255,7 @@ class _FingersPage:
     gen = 0
 
 
-def test_a_granted_gate_adds_its_row_in_registry_order(tmp_path):
+def test_a_granted_gate_adds_its_row_in_registry_order(tmp_path, monkeypatch):
     """Grant every capability and the block is the registry, in order,
     directly after NAME. This is the order the Settings goldens rest on:
     2 PLAYERS above STEADY, CRISP PIXELS below it."""
@@ -266,6 +266,8 @@ def test_a_granted_gate_adds_its_row_in_registry_order(tmp_path):
     ws.toggles.card_keep = lambda: _Kept()
     ws.page = _FingersPage()
     ws.use_inputs((("touch", "touch"),))
+    import game_boot
+    monkeypatch.setattr(game_boot, "able", lambda: True)
     rows = ws.settings_layer._settings_rows()
     keys = [r[0] for r in rows]
     start = keys.index("name") + 1

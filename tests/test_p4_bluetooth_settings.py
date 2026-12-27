@@ -29,6 +29,9 @@ class FakeBluetoothKeyboard:
     def set_game_mode(self, _on):
         return
 
+    def pairing_page(self, _on):
+        return
+
     def settings_devices(self):
         return tuple(self.rows)
 

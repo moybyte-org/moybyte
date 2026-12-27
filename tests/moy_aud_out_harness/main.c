@@ -242,6 +242,7 @@ int main(int argc, char **argv) {
     size_t speaker = g_tx->ring;
     struct h_chan *ran = g_tx;
     CHECK(speaker == (size_t)DMA_DESC * DMA_FRAMES * OUT_CH * 2u && g_rx->ring == 0);
+    CHECK(speaker * 1000u / (g_board.speaker.rate * OUT_CH * 2u) == (moy_l2_is_game() ? 69u : 139u));
 
     // Recordings: a ring while each lasts, the speaker never touched.
     for (int i = 0; i < 3; i++) {

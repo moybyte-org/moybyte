@@ -14,8 +14,9 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
-from ws_helpers import things                     # noqa: E402
+from ws_helpers import settle_badges, things      # noqa: E402
 from runtime import moy_journal, host_app                    # noqa: E402
+from runtime.moy_play import Tick                            # noqa: E402
 from runtime import junior_rules as R           # noqa: E402
 from runtime import junior_kinds as K           # noqa: E402
 from runtime import junior_hints as Hn          # noqa: E402
@@ -294,10 +295,14 @@ def _frames(ws, drv, n=4):
 
 
 @pytest.fixture
-def junior(tmp_path):
+def junior(tmp_path, monkeypatch):
+    # The game beside Junior ticks at no cost: with a tick this machine is slow
+    # at, its scheduler leaves frames undrawn (#217) that a test counts on.
+    monkeypatch.setattr(Tick, "note_tick", lambda self, seconds: None)
     ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
                                     panel_diagonal_in=7.0, font_scale=1, windowed=True,
                                     first_variant=os.environ.get("JUNIOR_VARIANT", "dark"))
+    ws.bar_layer.clock_text = lambda: "10:30"       # a minute that turns draws a whole frame
     ws.home.open_desk()
     cart = [c for c in ws.carts.all if c.get("title") == "Moy's Jump"][0]
     ws.open_in_editor(cart)
@@ -922,6 +927,111 @@ def test_more_rules_than_fit_are_reached_by_the_keys_and_by_a_finger(junior):
     _swipe(ws, drv, x + w // 2, y + h // 2, x + w // 2, y - 280)
     _shot(ws, "rules-many")
     assert shown() == [3, 4, 5, 6, 7] and j.pick is None
+
+
+def test_the_rules_follow_a_finger_coast_on_and_stop_under_the_next_press(junior):
+    """The list moves by pixels, as every page's does: what is cut at its
+    edge is a target as far as it shows, a flick coasts, the press that stops
+    it takes no tile, and a picker brings its strip whole into view."""
+    ws, drv = junior
+    j = _j(ws)
+    for key in ("press:a", "press:b", "held:up", "held:down", "press:left", "press:right"):
+        j.edit(R.add_rule, "moy", key, [R.make_action(j.program(), "jump")])
+    _frames(ws, drv, 2)
+    sv = j.strips_view
+    ox, oy = ws.editor_desk._origin()
+    (x, y, w, h), = [r for r, t in j._targets if t == ("tile", 3, -1)]
+    x, y = ox + x + w // 2, oy + y + h // 2
+    drv.touch(x, y)
+    drv.frame(DT)
+    for k in (20, 40, 40, 40, 40):
+        drv.touch_drag(x, y - k)
+        drv.frame(DT)
+    drv.touch_up()
+    _frames(ws, drv, 3)
+    assert sv.offset == 40 and not j.list.moving, "let go at rest it stays"
+    top, foot = sv.view[1], sv.view[1] + sv.view[3]
+    cut = [r for r, t in j._targets if t[0] == "tile" and r[3] < h]
+    assert len(cut) >= 2 and all(top <= r[1] and r[1] + r[3] <= foot for r in cut)
+    drv.touch(x, y)
+    drv.frame(DT)
+    for k in range(1, 4):
+        drv.touch_drag(x, y - 25 * k)
+        drv.frame(DT)
+    drv.touch_up()
+    drv.frame(DT)
+    was = sv.offset
+    drv.frame(DT)
+    assert j.list.moving and sv.offset > was
+    drv.touch(x, y)
+    drv.frame(DT)
+    drv.touch_up()
+    _frames(ws, drv, 2)
+    assert j.pick is None and not j.list.moving
+    sv.offset = 40
+    j.tap(("tile", 0, 0))
+    _frames(ws, drv, 2)
+    assert j.pick["strip"] == 0 and sv.offset == 0
+
+
+@pytest.mark.parametrize("words, way", ((False, range(20, 160, 20)), (True, (30, 60, *range(70, 100), *range(100, 60, -1)))))
+def test_a_scroll_draws_the_strips_it_uncovers_and_nothing_else(junior, monkeypatch, words, way):
+    """A frame that only scrolls the list is the list's alone
+    (`EditorDesk._junior`): the engine moves the last frame's pixels, the
+    strips it uncovers are painted, and the glass and the targets are what
+    a whole frame there leaves, each word down to its foot."""
+    from runtime.junior import Junior
+    ws, drv = junior
+    j = _j(ws)
+    for key in ("press:a", "press:b", "held:up", "held:down", "press:left", "press:right"):
+        j.edit(R.add_rule, "moy", key, [R.make_action(j.program(), "jump")])
+    drv.touch_up()
+    settle_badges(ws)
+    j.words = words
+    ws.toast_until = j.restarted = 0                # what the edits told goes by the wall clock
+    _frames(ws, drv, 90)
+    whole, strips = [], []
+    draw, paint = Junior.draw, Junior.paint_strip
+    monkeypatch.setattr(Junior, "draw", lambda self, *a: whole.append(1) or draw(self, *a))
+    monkeypatch.setattr(Junior, "paint_strip", lambda self, cv, i, x, y: strips.append(i) or paint(self, cv, i, x, y))
+    ox, oy = ws.editor_desk._origin()
+    (x, y, w, h), = [r for r, t in j._targets if t == ("tile", 3, -1)]
+    x, y = ox + x + w // 2, oy + y + h // 2
+    seen = []
+
+    def step(what):
+        del whole[:], strips[:]
+        what()
+        drv.frame(DT)
+        seen.append((len(whole), len(strips)))
+        glass, stops = bytes(ws.glass_canvas._buf), list(j._targets)
+        ws.editor_desk._surround = None             # a whole frame of the same
+        ws.mark_dirty()
+        drv.frame(DT)
+        assert bytes(ws.glass_canvas._buf) == glass and j._targets == stops
+    drv.touch(x, y)
+    _frames(ws, drv, 2)
+    for up in way:
+        step(lambda: drv.touch_drag(x, y - up))
+    drv.touch_up()
+    assert j.strips_view.offset > 50
+    assert not any([n for n, _s in seen[1:]])
+    assert max([n for _n, n in seen[1:]]) <= 3, "one uncovered, two under the foot's fade"
+    _frames(ws, drv, 90)
+    at = j.strips_view.offset
+    del whole[:]
+    j.list.wheel(1)
+    ws.mark_dirty()
+    drv.frame(DT)
+    while j.list.busy:
+        ws.mark_dirty()
+        drv.frame(DT)
+    ws.mark_dirty()                                 # it rests: the frame after its last step
+    drv.frame(DT)
+    assert j.strips_view.offset != at and not whole
+    ws.mark_dirty()                                 # and one for a reason of its own
+    drv.frame(DT)
+    assert whole
 
 
 def test_a_row_of_counters_slides_to_the_one_the_keys_are_on(junior):
@@ -1621,6 +1731,61 @@ def test_keys_stamp_on_the_page_at_their_cell(jmap):
     drv.press("up")                                 # and past it: the level pages
     _frames(ws, drv, 2)
     assert j.focus[0] == 1
+
+
+@pytest.mark.parametrize("least", (False, True))
+def test_no_word_stands_under_what_is_drawn_after_it(junior, monkeypatch, least):
+    """With Words on, every pixel a word drew is still there at the frame's
+    end and clear of the words beside it, on every page, full screen and in
+    the window's least size."""
+    from runtime.junior import Junior
+    ws, drv = junior
+    if least:
+        win = ws.wm.windows["menu"]
+        if win.saved is not None:
+            ws.wm.toggle_max(win)
+        ws.wm.resize_window(win, 1, 1)
+        _frames(ws, drv)
+    j = _j(ws)
+    j.words = True
+    word, draw, drawn, gone, met = Junior._word, Junior.draw, [], [], []
+
+    def pixels(cv, r):
+        x, y, w, h = r
+        x, y = x + cv._ox, y + cv._oy
+        return {(px, py): bytes(cv._buf[(py * cv.w + px) * 2:(py * cv.w + px) * 2 + 2])
+                for py in range(max(0, y), min(cv.h, y + h))
+                for px in range(max(0, x), min(cv.w, x + w))}
+
+    def worded(self, cv, th, r, text, u, *past, **lead):
+        under = (r[0] - 12, r[1] + r[3] + 1, r[2] + 46, 15)
+        was = pixels(cv, under)
+        word(self, cv, th, r, text, u, *past, **lead)
+        now = pixels(cv, under)
+        drawn.append((text, under[1] + cv._oy, {k: v for k, v in now.items() if v != was[k]}))
+
+    def framed(self, cv, th, lay, dt):
+        del drawn[:]
+        draw(self, cv, th, lay, dt)
+        for text, _top, ink in drawn:
+            if any(bytes(cv._buf[(py * cv.w + px) * 2:(py * cv.w + px) * 2 + 2]) != v for (px, py), v in ink.items()):
+                gone.append((self.tab, self.page, text))
+        spans = sorted((top, min(ink)[0], max(ink)[0], text) for text, top, ink in drawn if ink)
+        met.extend((self.tab, a[3], b[3]) for a, b in zip(spans, spans[1:]) if a[0] == b[0] and b[1] - a[2] < 4)
+    monkeypatch.setattr(Junior, "_word", worded)
+    monkeypatch.setattr(Junior, "draw", framed)
+    seen = 0
+    for tab, page in (("rules", "coin"), ("rules", R.LEVEL), ("rules", "moy"), ("paint", None),
+                      ("paint", K.PICTURE), ("map", None), ("music", None)):
+        j.tab = tab
+        if tab == "rules":
+            j.page = page
+        elif page is not None:
+            j.paintview().open(page)
+        ws.mark_dirty()
+        _frames(ws, drv, 2)
+        seen += len([1 for _t, _r, ink in drawn if ink])
+    assert seen > 30 and not gone and not met
 
 
 def test_words_go_under_the_stamps_and_moy_hints_the_stamp(jmap):
@@ -2897,10 +3062,10 @@ def test_the_wheel_scrolls_the_cards_a_row_a_notch(crowded):
     j.tap(("rule", -1, -1))
     _frames(ws, drv)
     drv.wheel(0, 1)
-    _frames(ws, drv, 2)
+    _frames(ws, drv, 20)
     assert j.cards_view.offset == 74 and j.pick is not None
     drv.wheel(0, -1)
-    _frames(ws, drv, 2)
+    _frames(ws, drv, 20)
     assert j.cards_view.offset == 0
 
 

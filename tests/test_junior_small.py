@@ -321,6 +321,52 @@ def test_a_scroll_copies_the_strips_and_every_picture_goes_back(small):
     assert not L._kept and len(back) == len(held)
 
 
+def test_a_strip_with_no_room_for_its_picture_is_drawn_as_it_is(small, monkeypatch):
+    """The strips' pictures are the ledger's to refuse and to drop: a page
+    without them looks the same, and it draws them again with room. None is
+    drawn on the tree's own calls, where the VM's stack has no room for it."""
+    ws, drv = small
+    L = ws.junior_layer
+    strip, row, inside = L.draw_strip, L._draw_row, []
+
+    def in_tree(*a):
+        inside.append(1)
+        strip(*a)
+        inside.pop()
+
+    def drawn(*a):
+        assert not inside
+        row(*a)
+    monkeypatch.setattr(L, "draw_strip", in_tree)
+    monkeypatch.setattr(L, "_draw_row", drawn)
+
+    def glass():
+        L.sheet("more")                 # over the page and gone: it is painted whole
+        _run(drv)
+        L.back()
+        _run(drv, 8)
+        return bytes(ws.glass_canvas._buf)
+    want, cv = glass(), type(ws.sys_canvas)
+    held = [k[0] for k in L._kept.values()]
+    assert held and all(lay.live for lay in held)
+    cache = cv.new_cache
+
+    def refused(self, w, h, order):
+        lay = cache(self, w, h, order)
+        lay.release()
+        return lay
+    monkeypatch.setattr(cv, "new_cache", refused)
+    for lay in held:
+        lay.release()                   # what a drop leaves: a layer with no pixels
+    assert glass() == want and not any(k[0].live for k in L._kept.values())
+    was = [k[2] for k in L._kept.values()]
+    ws.mark_dirty()
+    _run(drv)
+    assert [k[2] for k in L._kept.values()] == was, "a strip refused again has not moved"
+    monkeypatch.setattr(cv, "new_cache", cache)
+    assert glass() == want and all(k[0].live for k in L._kept.values())
+
+
 def test_a_tap_on_rules_is_answered_before_its_strips_are_drawn(small):
     """The page's first frame shows the tab; the next one its strips."""
     ws, drv = small

@@ -235,9 +235,14 @@ class PageHost:
             self._due = None
             self.run(due)
         pg.paint(dt, cv, th, r, lay.desk)
+        self.painted(cv)
         self._host.end()
         if late or self._behind() or not self._host.still():
             ws.request_frame()
+
+    def painted(self, cv):
+        """The page's tree has painted and returned, its frame not yet ended:
+        what a canvas of it left to draw with the VM's stack to spare."""
 
     def at_top(self):
         """The page's keys went past its top, no popover open: an up goes

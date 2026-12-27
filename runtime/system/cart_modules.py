@@ -51,12 +51,18 @@ with the notice that names both amounts; the largest block counts only where
 the console cannot make it of pages. A chip whose build takes another amount
 has its own, `"heaps": {"esp32s3": [KB, KB]}`, read there in place of `heap`
 (API level 23; a console below it reads `heap`).
+
+A module that plays faster with the console away says `"start": "own"`: a
+P4 whose Faster games is on restarts into the one game, without Python and
+with the chip's whole cache, and back to where the player was
+(runtime/run/game_boot.py). Every other console plays it as any module (API
+level 26; one below it reads nothing).
 """
 
 import json
 
 # A module's fields (tools/api_level.py's manifest table holds them).
-FIELDS = ("types", "native", "memory", "wasm", "match", "heap", "heaps")
+FIELDS = ("types", "native", "memory", "wasm", "match", "heap", "heaps", "start")
 
 # A module's run that took the place of its cart's own main carries this
 # mark: left by its own door, it ends at that main (`Spine.end_run`).
@@ -97,6 +103,8 @@ def run_of(cart, mime, path):
                     run["memory"] = int(m["memory"])
                 if m.get("wasm") == "browser":
                     run["wasm"] = "browser"
+                if m.get("start") == "own":
+                    run["start"] = "own"
                 if m.get("match"):
                     run["match"] = _number(m["match"])
                 heap = _chips(m.get("heaps")) or m.get("heap")

@@ -58,6 +58,7 @@
 
 #include "moy_tasks.h"
 
+#include "moy_l2.h"
 #include "moy_platform.h"
 
 #include <stdio.h>
@@ -103,7 +104,8 @@
 #define STREAM_BLOCK 128
 #define STREAM_DESC 4
 #define MIX_CHUNK 32
-#define DMA_DESC (6 * OUT_UP)
+// A game's start has half the ring's room (moy_l2.h).
+#define DMA_DESC (6 * OUT_UP / (moy_l2_is_game() ? 2 : 1))
 #define DMA_FRAMES 512
 #define OUT_SAMPLES (BLOCK_FRAMES * OUT_UP * OUT_CH)
 #define WRITE_TIMEOUT_MS 100

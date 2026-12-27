@@ -535,7 +535,7 @@ def run(a):
             man["moybyte"]["modules"] = {s: man["moybyte"]["modules"][s] for s in systems}
             missing = cart(bd.chip, "stats", man, os.path.join(work, FOLDER))
             push_cart.push_folder(b, bd.dir, os.path.join(work, FOLDER), FOLDER)
-            b.pyval("[ws.consent.opt(%r, 'files:roms', True)] and 1" % ID, timeout=20, strict=True)
+            b.pyval("setattr(ws, 'own_start', False) or [ws.consent.opt(%r, 'files:roms', True)] and 1" % ID, timeout=20, strict=True)
             b.pyval("ws._g['_mkdirs'](%r)" % ([bd.root + "/Roms", folder],), timeout=30, strict=True)
             b.pyexec(_HELPER, strict=True)
             link = push_cart.raw_link(b, bd.cfg["serial"])

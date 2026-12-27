@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """ESP-Hosted's copy of each received network frame lives in PSRAM, not in
-internal SRAM.
+internal SRAM, and its transport's buffers start on the chip's cache line.
 
     python3 tools/patch_hosted_rx_psram.py <micropython checkout>
 
@@ -20,6 +20,12 @@ transport, not lwIP, allocates it.
 The patch takes the copy from PSRAM, and from internal SRAM only where PSRAM
 has no room. The block goes to lwIP's task and the socket's reader, never to
 an interrupt, and free() returns it to either heap.
+
+The transport's buffers, which the SDIO host's DMA fills and drains, are
+aligned to 64 bytes by a constant of the component's port. A P4's image is
+linked for a 128-byte line (native/moy_kernel/moy_l2.c), which a game's start
+has, and a buffer that shares its line with other data loses one of the two
+at the cache's write-back. The constant becomes the configured line.
 
 Applied by `moybyte_patch_hosted_rx_psram` in tools/esp32_build_lib.sh to the
 component manager's copy,
@@ -50,6 +56,11 @@ HUNKS = (
      '#include "string.h"\n#include "esp_heap_caps.h"\n#include "sdio_drv.h"\n'),
 )
 
+LINE_FILE = ("ports/esp32/managed_components/espressif__esp_hosted/host/port/esp/"
+             "freertos/include/port_esp_hosted_host_os.h")
+LINE_HUNK = ("#define HOSTED_MEM_ALIGNMENT_64     64\n",
+             "#define HOSTED_MEM_ALIGNMENT_64     CONFIG_CACHE_L2_CACHE_LINE_SIZE /* Moybyte */\n")
+
 
 def patch_text(text):
     """The patched source, or SystemExit naming the hunk that does not match
@@ -71,13 +82,22 @@ def apply(mpy_dir):
     if not os.path.isfile(path):
         sys.exit("!! ESP-Hosted RX PSRAM patch: %s is not there (the component "
                  "manager has not fetched espressif/esp_hosted)" % path)
+    line = os.path.join(mpy_dir, LINE_FILE)
     with open(path, encoding="utf-8") as fh:
         text = fh.read()
-    if MARKER in text:
+    with open(line, encoding="utf-8") as fh:
+        head = fh.read()
+    if MARKER in text and LINE_HUNK[1] in head:
         return "already"
-    text = patch_text(text)
+    if head.count(LINE_HUNK[0]) + head.count(LINE_HUNK[1]) != 1:
+        sys.exit("!! ESP-Hosted RX PSRAM patch did not apply -- %s names its buffers' "
+                 "alignment another way (the component changed shape); nothing written" % LINE_FILE)
+    if MARKER not in text:
+        text = patch_text(text)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
+    with open(line, "w", encoding="utf-8") as fh:
+        fh.write(head.replace(*LINE_HUNK))
     return "patched"
 
 
@@ -88,7 +108,7 @@ def main(argv=None):
                                     "esp_hosted component is patched")
     a = ap.parse_args(argv)
     if apply(a.mpy_dir) == "patched":
-        print("== patched %s: a received frame's copy is PSRAM" % FILE)
+        print("== patched %s: a received frame's copy is PSRAM, a buffer starts on a cache line" % FILE)
 
 
 if __name__ == "__main__":

@@ -432,6 +432,15 @@ static int rename2(const char *src, const char *dst, int replace) {
     return replace ? moy_vol_replace(&a, ra, rb) : moy_vol_rename(&a, ra, rb);
 }
 
+// `name` away where it is a second name of `keep`'s bytes (moy_vol_untwin).
+static void untwin(const char *keep, const char *name) {
+    moy_vol_t a, b;
+    const char *ra, *rb;
+    if (resolve(keep, &a, &ra) == 0 && resolve(name, &b, &rb) == 0 && a.fs == b.fs) {
+        moy_vol_untwin(&a, ra, rb);
+    }
+}
+
 int moy_fs_rename(const char *src, const char *dst) {
     return rename2(src, dst, 0);
 }
@@ -442,12 +451,16 @@ int moy_fs_write_bytes(const char *path, const void *data, size_t n) {
     if (tmp == NULL) {
         return MOY_ENOMEM;
     }
+    untwin(path, tmp);
     int rc = moy_fs_write(tmp, data, n);
-    if (rc == 0) {
-        rc = rename2(tmp, path, 1);
-    }
     if (rc != 0) {
         moy_fs_remove(tmp);         // no staging file outlives a refused write
+    } else if ((rc = rename2(tmp, path, 1)) != 0) {
+        moy_vol_t v, w;
+        const char *rt, *rp;
+        if (resolve(tmp, &v, &rt) == 0 && resolve(path, &w, &rp) == 0) {
+            moy_vol_give_up(&v, rt, rp);
+        }
     }
     moy_store_free(tmp, tn);
     return rc;
@@ -847,7 +860,8 @@ int moy_fs_publish_mark(const char *path, const char *data, size_t n) {
 // A save that fails on a file that was not there (a full volume's refusal)
 // leaves none of it: not the file cut short, not its backup, not the marker
 // that names it. One that fails over an older text keeps the scheme's own
-// state, whose backup a read heals from.
+// state, whose backup a read heals from. One whose file another task replaced
+// between two pieces (EBUSY) leaves that file, and its own backup goes.
 int moy_fs_publish_from(const char *path, moy_fs_src_t *src) {
     uint32_t chars, crc;
     src_stamp(src, &chars, &crc);
@@ -857,8 +871,10 @@ int moy_fs_publish_from(const char *path, moy_fs_src_t *src) {
     if (rc == 0) {
         rc = write_src(path, NULL, 0, src);
     }
-    if (rc != 0 && !was) {
-        moy_fs_remove(path);
+    if (rc == MOY_EBUSY || (rc != 0 && !was)) {
+        if (rc != MOY_EBUSY) {
+            moy_fs_remove(path);
+        }
         moy_fs_forget_bak(path);
         moy_fs_unmark(path);
     }

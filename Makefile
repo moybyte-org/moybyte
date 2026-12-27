@@ -320,6 +320,9 @@ host-mpy-cross:
 # A FAT volume's names are UTF-8, as on every board with a card
 # (tools/patch_fatfs_names.py).
 	@$(PYTHON) tools/patch_fatfs_names.py $(UNIX_MP_SRC)
+# A FAT rename the power cuts is finished at the next mount, as on every board
+# with a card (tools/patch_fatfs_move.py).
+	@$(PYTHON) tools/patch_fatfs_move.py $(UNIX_MP_SRC)
 # The console boards' map growth (tools/patch_map_load.py): a lookup's probe
 # length is part of what a frame costs, so the model grows its maps as they do.
 	@$(PYTHON) tools/patch_map_load.py $(UNIX_MP_SRC)
@@ -353,6 +356,9 @@ host-mpy-cross:
 # A sweep frees a grown area only when no block of it is live, as every
 # board's does (tools/patch_gc_empty_area.py).
 	@$(PYTHON) tools/patch_gc_empty_area.py $(UNIX_MP_SRC)
+# A block grown in place to its area's end names its own last block, as on
+# every board (tools/patch_gc_last_block.py).
+	@$(PYTHON) tools/patch_gc_last_block.py $(UNIX_MP_SRC)
 # Each area keeps where its runs of free blocks start, as every board's does
 # (tools/patch_gc_run_hints.py): part of the header a growth pays for.
 	@$(PYTHON) tools/patch_gc_run_hints.py $(UNIX_MP_SRC)

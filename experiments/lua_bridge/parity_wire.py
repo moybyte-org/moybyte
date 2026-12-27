@@ -236,6 +236,8 @@ def lua_run(ws, ns, src):
 
 
 class _Canvas:
+    _bare = False                       # no run's frame open on a panel's own buffers
+
     def __init__(self, w=320, h=240):
         self.w, self.h = w, h
         self._buf = bytearray(w * h * 2)   # RGB565, the run's framebuffer

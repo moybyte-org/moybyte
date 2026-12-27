@@ -95,14 +95,14 @@ CELL, CELL_GAP, CLIPS = 80, 10, 4
 # margins); the gap between rows. A short work area takes the gaps down to
 # GAP_MIN first, then the chords, the beats and the instruments together.
 CHORD_H, BEAT_H, INST_H, RULE_H, PANEL_ADD = 96, 80, 92, 78, 70
-GAP, GAP_MIN = 20, 14
+GAP, GAP_MIN, GAP_WORDS = 20, 14, 18       # GAP_WORDS the least with a word under each tile
 BEAT_PITCH = 66
 
 
-def fit(h, u):
+def fit(h, u, words=False):
     """(gap, chord row, beat, instrument row) heights in a work area `h` tall."""
     flex = CHORD_H + BEAT_H + INST_H
-    g = max(GAP_MIN * u, min(GAP * u, (h - (flex + RULE_H + PANEL_ADD) * u) // 3))
+    g = max((GAP_WORDS if words else GAP_MIN) * u, min(GAP * u, (h - (flex + RULE_H + PANEL_ADD) * u) // 3))
     rest = h - 3 * g - (RULE_H + PANEL_ADD) * u
     if rest >= flex * u:
         return g, CHORD_H * u, BEAT_H * u, INST_H * u
@@ -726,7 +726,7 @@ class JuniorMusic(_ClipHost):
         recorded on the Junior, a row of focus stops each."""
         j = self.j
         song = self.song()
-        g, ch, bh, ih = fit(h, u)
+        g, ch, bh, ih = fit(h, u, j.words)
         if song is None:
             j._grey(cv, th, None, (x, y, 96 * u, 96 * u), u)
             _ui.label(cv, (x + 110 * u, y, w - 110 * u, 96 * u),
@@ -803,7 +803,7 @@ class JuniorMusic(_ClipHost):
         if f is not None and not lit:
             self.flash = None
         pad, dot, _i = j.plate(True)
-        big = 12 * u if bh >= 60 * u else 6 * u
+        big = 12 * u if bh >= 54 * u else 6 * u
         out = []
         for b in range(BEATS):
             r = (x + b * pitch, y, pitch - gap, bh)
@@ -837,7 +837,7 @@ class JuniorMusic(_ClipHost):
         T = 60 * u
         rule = self._rule()
         cv.rrect(x, y, w, RULE_H * u, 14 * u, th["surface"], th["border"], u)
-        r = (x + 12 * u, y + 9 * u, T, T)
+        r = (x + 12 * u, y + (3 if j.words else 9) * u, T, T)
         j._when(cv, th, "start", r, u)
         j.mark(cv, "then", (r[0] + T + 6 * u, r[1], 26 * u, T), th["ink_dim"])
         a = (r[0] + T + 38 * u, r[1], T, T)

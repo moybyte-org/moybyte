@@ -517,6 +517,10 @@ CONFIGS = {
     "p4_1024x600_cs2_fs1_junior_window": dict(
         sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
         diagonal_in=7.0, plan="junior_window"),
+    # Editor Junior with more than fits, slid, and what is drawn over its page
+    "p4_1024x600_cs2_fs1_junior_over": dict(
+        sys_size=(1024, 600), font_scale=1, windowed=True, variant="dark",
+        diagonal_in=7.0, plan="junior_over"),
     # Editor Junior on a handheld (docs/media/junior_small_2026-12.md)
     "tdeck_320x240_fs1_junior": dict(
         sys_size=None, font_scale=1, windowed=False, variant="dark",
@@ -930,6 +934,8 @@ def _surface_plan(ws, cfg):
         return _junior_plan(ws)
     if cfg.get("plan") == "junior_window":
         return _junior_window_plan(ws)
+    if cfg.get("plan") == "junior_over":
+        return _junior_over_plan(ws)
     if cfg.get("plan") == "junior_small":
         return _junior_small_plan(ws)
     if cfg.get("plan") == "touchpad":
@@ -2542,6 +2548,9 @@ class _GoldenBt:
     def start(self):
         pass
 
+    def pairing_page(self, on):
+        pass
+
     def settings_status(self):
         return (True, "ready", "Keys-To-Go", "a1", None)
 
@@ -2939,6 +2948,192 @@ def _junior_window_plan(ws):
             ("junior_win_min_music", music)]
 
 
+JUNIOR_OVER_SURFACES = ("junior_o_strips", "junior_o_strips_end", "junior_o_strips_keys",
+                        "junior_o_strip_words", "junior_o_hand", "junior_o_hand_picker",
+                        "junior_o_carried", "junior_o_move", "junior_o_word", "junior_o_rule",
+                        "junior_o_tabs", "junior_o_counters", "junior_o_picker",
+                        "junior_o_picker_end")
+
+
+def _junior_over_plan(ws):
+    """Editor Junior over Moy's Jump, its game held on one frame, with more
+    than its page holds: more rules than show, slid part of the way, to the
+    end and by the keys; the hand on the page and in a picker; a stamp a
+    drag carries and one's move panel; a held tile's word; and at the
+    window's least size a long rule, the tabs, the counters and a picker's
+    cards slid."""
+    from runtime import host_app
+    from runtime import junior_rules as R
+    drv = host_app.ConsoleDriver(ws)
+
+    def j():
+        return ws.editor_desk.junior_view()
+
+    def held():
+        for _ in range(3):
+            drv.frame(_DT)
+        ws.run.player.update = None      # the frame's game held where it is
+        j().restarted = 0
+        j().flash = None
+        ws.mark_dirty()
+        drv.frame(_DT)
+
+    def middle(t):
+        ox, oy = ws.editor_desk._origin()
+        x, y, w, h = [r for r, got in j()._targets if got == t][0]
+        return ox + x + w // 2, oy + y + h // 2
+
+    def drag(t, dx, dy, let_go=True):
+        x, y = middle(t)
+        drv.touch(x, y)
+        drv.frame(_DT)
+        for k in (1, 2, 3, 4, 4, 4, 4):     # at rest where it is let go
+            drv.touch_drag(x + dx * k // 4, y + dy * k // 4)
+            drv.frame(_DT)
+        if let_go:
+            drv.touch_up()
+        for _ in range(3):
+            drv.frame(_DT)
+
+    def strips():
+        ws.home.open_desk()
+        ws.open_in_editor(_cart_by_title(ws, "Moy's Jump"))
+        held()
+        jr = j()
+        assert ws.editor_app.junior
+        jr.page = "moy"
+        for when in ("press:a", "press:b", "held:up", "held:down", "held:left", "held:right"):
+            jr.edit(R.add_rule, "moy", when, [R.make_action(jr.program(), "jump")])
+        held()
+        drag(("tile", 1, -1), 0, -100)
+
+    def strips_end():
+        drag(("tile", 5, -1), 0, -300)
+
+    def strips_keys():
+        jr = j()
+        jr.keys = True
+        jr.focus = (2, 0)
+        jr.ws.mark_dirty()
+        for _ in range(3):
+            drv.press("down")
+            drv.frame(_DT)
+
+    def strip_words():
+        j().keys = False
+        ws.editor_app.open_zone_tab("words")
+        held()
+
+    def hand():
+        jr = j()
+        ws.editor_app.open_zone_tab("words")
+        jr.play_level(1)
+        held()
+        jr.hints.stuck()
+        jr.follow_hint()
+        assert jr.hints.pointed() is not None
+
+    def hand_picker():
+        jr = j()
+        jr.tap([t for r, t in jr._targets if r == jr.hints.pointed()[0]][0])
+        held()
+        assert jr.pick is not None and jr.hints.pointed() is not None
+
+    def carried():
+        jr = j()
+        jr.hints.dismiss()
+        jr.pick = None
+        jr.tab = "map"
+        held()
+        t = [t for _r, t in jr._targets if t[0] == "stamp" and t[1] not in (-1, "moy")][0]
+        drag(t, 200, -60, False)
+        assert jr.carry is not None
+
+    def move():
+        jr = j()
+        drv.touch_up()
+        drv.frame(_DT)
+        r, t = [(r, t) for r, t in jr._targets
+                if t[0] == "stamp" and t[1] not in (-1, "moy")][0]
+        jr.pick = {"kind": "move", "key": t[1], "strip": -1, "tile": -1, "at": r}
+        held()
+
+    def word():
+        jr = j()
+        jr.pick = None
+        jr.tab = "rules"
+        jr.page = "coin"
+        held()
+        x, y = middle(("tile", 0, -1))
+        drv.touch(x, y)
+        drv.frame(_DT)
+        with stopped_clock(jr._press[2] + 1000):     # held a second, whatever clock the caller runs
+            drv.frame(_DT)
+        assert jr.held is not None
+
+    def least():
+        drv.touch_up()
+        drv.frame(_DT)
+        win = ws.wm.windows["menu"]
+        if win.saved is not None:
+            ws.wm.toggle_max(win)
+        ws.wm.resize_window(win, 1, 1)
+        ws.wm._move_window(win, 0, ws.wm.desk_rect()[1])
+        jr = j()
+        for name in ("jump", "again", "jump", "again", "jump", "again", "jump"):
+            jr.edit(lambda p: R.strips(p, "coin")[0].acts.append(R.make_action(p, name)))
+        held()
+
+    def rule():
+        least()
+        drag(("tile", 0, 0), -90, 0)
+
+    def tabs():
+        jr = j()
+        jr.tab = "map"
+        m = jr.mapview()
+        m.drawer = "things"
+        held()
+        for n, key in enumerate([t[1] for _r, t in jr._targets if t[0] == "stamp" and t[1] != -1]):
+            m.stamp = key
+            jr.stamp_at((4 + n, 2))
+        jr.tab = "rules"
+        ws.editor_app.open_zone_tab("words")
+        held()
+        drag(("page", "coin"), -60, 0)
+        assert jr._pans["pages"].offset
+
+    def counters():
+        jr = j()
+        ws.editor_app.open_zone_tab("words")
+        jr.page = R.LEVEL
+        for _ in range(5):
+            jr.edit(R.add_counter, jr.counter_pictures()[0])
+        held()
+        t = [t for _r, t in jr._targets if t[0] == "counter"][1]
+        drag(t, -70, 0)
+
+    def picker():
+        jr = j()
+        for _ in range(10):
+            jr.edit(R.add_counter, jr.counter_pictures()[0])
+        jr.page = "moy"
+        held()
+        jr.tap(("rule", -1, -1))
+        held()
+        drag([t for _r, t in jr._targets if t[0] == "pick"][0], 0, -90)
+
+    def picker_end():
+        drag([t for _r, t in j()._targets if t[0] == "pick"][-1], 0, -200)
+
+    return [("junior_o_strips", strips), ("junior_o_strips_end", strips_end),
+            ("junior_o_strips_keys", strips_keys), ("junior_o_strip_words", strip_words),
+            ("junior_o_hand", hand), ("junior_o_hand_picker", hand_picker),
+            ("junior_o_carried", carried), ("junior_o_move", move), ("junior_o_word", word),
+            ("junior_o_rule", rule), ("junior_o_tabs", tabs), ("junior_o_counters", counters),
+            ("junior_o_picker", picker), ("junior_o_picker_end", picker_end)]
+
+
 JUNIOR_SMALL_SURFACES = ("junior_s_rules", "junior_s_picker", "junior_s_number", "junior_s_level",
                          "junior_s_keys", "junior_s_words", "junior_s_paint", "junior_s_pictures",
                          "junior_s_map", "junior_s_levels", "junior_s_music", "junior_s_sheet",
@@ -3254,6 +3449,8 @@ def surface_names(config_name):
         return list(JUNIOR_SURFACES)
     if cfg.get("plan") == "junior_window":
         return list(JUNIOR_WINDOW_SURFACES)
+    if cfg.get("plan") == "junior_over":
+        return list(JUNIOR_OVER_SURFACES)
     if cfg.get("plan") == "junior_small":
         return list(JUNIOR_SMALL_SURFACES)
     if cfg.get("plan") == "touchpad":

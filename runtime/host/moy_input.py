@@ -1367,6 +1367,7 @@ _HID_SIGS = (
     ("moy_hid_peer", [_PHID, _U8, _PADDR, ctypes.c_char_p, ctypes.POINTER(_U8)], _B),
     ("moy_hid_started", [_PHID, _B, ctypes.c_char_p], None),
     ("moy_hid_stopped", [_PHID], None),
+    ("moy_hid_moves", [_PHID, _B, _B, _B], _B),
     ("moy_hid_tick", [_PHID], None),
     ("moy_hid_set_enabled", [_PHID, _B], None),
     ("moy_hid_discover", [_PHID], None),
@@ -1495,6 +1496,9 @@ class HidMachine:
 
     def started(self, ok=True, why=None):
         _lib().moy_hid_started(self.h, ok, (why or "").encode())
+
+    def moves(self, beside=True, game=False, page=False):
+        return _lib().moy_hid_moves(self.h, beside, game, page)
 
     def scan(self):
         return _lib().moy_hid_scan(self.h)

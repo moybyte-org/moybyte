@@ -1638,3 +1638,102 @@ def test_start_with_select_on_the_pills_opens_the_pause_menu(tmp_path):
     _second(ws, x, y, mi.contact_id(), True)
     _frames(ws, drv, 2)
     assert ws.pause.open
+
+
+def test_the_pad_goes_into_a_block_and_comes_back_for_a_start_with_no_console(tmp_path):
+    """`TouchPad.packed` (run/game_boot.py): the geometry, the pen and the
+    faces as the front has them, the stick beside and on top, then pause; the
+    kernel takes a whole block and no damaged one, and the console's pad
+    stands again after."""
+    from moy_input_face import _f, _lib, tpad_at, tpad_geo
+    from wm_paint import bezel
+    ws, drv = _play(tmp_path)
+    tp = ws.tpad
+    pause = tp.pause
+    beside, top = tp.packed(bezel(ws), 192, 60, 640, 480)
+    assert beside and top and beside != top
+    lib = _lib()
+    side = pause[2]
+    for block in (beside, top):
+        whole = block[:len(block) - 2 * side * side]
+        buf = _f.wbuf(bytearray(whole))
+        assert lib.moy_tpad_load(buf, len(whole), 1024, 600) == 0
+        assert tpad_at(pause[0] + side // 2, pause[1] + side // 2) == 4
+        out = bytearray(len(whole))
+        assert lib.moy_tpad_pack(_f.wbuf(out), len(out)) == len(whole)
+        assert out == whole
+        assert lib.moy_tpad_load(buf, len(whole) - 2, 1024, 600) == -1
+        assert lib.moy_tpad_load(buf, len(whole), 800, 480) == -1
+        assert tpad_at(pause[0] + side // 2, pause[1] + side // 2) == 0
+    tpad_geo(bytearray(2 * len(tp._geo)))
+    _frames(ws, drv, 4)
+    assert tp.shows() and tp.pause == pause
+
+
+def test_a_start_of_its_own_packs_the_pad_in_the_shell_s_colours(tmp_path, monkeypatch):
+    """A game starts under the cart's colour mask, which leaves the shell's
+    colours (64 and up) their low six bits: the launch file is packed out of
+    it, and the run has it back, also after a failure."""
+    import types
+    import game_boot
+    import moy_loop
+    ws, _drv = _play(tmp_path)
+    monkeypatch.setattr(moy_loop, "light_top", lambda: 90, raising=False)
+    monkeypatch.setattr(game_boot, "moy_kernel", types.SimpleNamespace(game=lambda *a: None))
+    wrote = []
+    monkeypatch.setattr(game_boot, "_written", lambda buf: wrote.append(bytes(buf)) or len(buf))
+
+    def start():
+        return game_boot.start(ws, {"title": "Pong"}, "/sd/x/main.esp32p4.elf", False, 128, 128,
+                               None, None, "")
+    th = ws.theme_colors
+    assert max(th["surface_alt"], th["border"], th["ink"]) >= 64
+    start()                             # the outlines' pen is set by the first that lays them
+    wrote.clear()
+    start()
+    was = ui_draw.cart_text(True)
+    try:
+        start()
+        assert ws.sys_canvas._col(64) == ws.sys_canvas._col(0), "the run's mask is back"
+        monkeypatch.setattr(ws.tpad, "packed", lambda *a: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            start()
+        assert ws.sys_canvas._col(64) == ws.sys_canvas._col(0)
+    finally:
+        ui_draw.cart_text(was)
+    assert len(wrote) == 2 and wrote[0] == wrote[1]
+
+
+@pytest.mark.parametrize("size,tops", [((1024, 600), True), ((800, 1280), False)])
+def test_a_start_of_its_own_always_has_the_pad_it_asks_for(tmp_path, monkeypatch, size, tops):
+    """On top of a game is for a glass held sideways; upright the console
+    shows the pad under the game, and so does the start: a launch file that
+    asked for a pad it does not hold left a game with no pause."""
+    import types
+    import game_boot
+    import moy_loop
+    ws = build_desktop_ws(tmp_path, sys_size=size, panel_diagonal_in=10.1)
+    drv = make_drv(ws)
+    ws.use_inputs(list(TOUCH))
+    ws.wm.enter_console()
+    _frames(ws, drv)
+    open_cart(ws, "Moy's Jump")
+    _frames(ws, drv, 4)
+    ws.toggles.set_pad_top(True)
+    monkeypatch.setattr(moy_loop, "light_top", lambda: 90, raising=False)
+    monkeypatch.setattr(game_boot, "moy_kernel", types.SimpleNamespace(game=lambda *a: None))
+    wrote = []
+    monkeypatch.setattr(game_boot, "_written", lambda buf: wrote.append(bytes(buf)) or len(buf))
+    pads = []
+    packed = ws.tpad.packed
+    monkeypatch.setattr(ws.tpad, "packed", lambda *a: pads.append(packed(*a)) or pads[-1])
+    game_boot.start(ws, {"title": "Pong"}, "/sd/x/main.esp32p4.elf", False, 320, 240,
+                    None, None, "")
+    (beside, top), flags = pads[0], wrote[0][21]
+    assert beside and bool(top) == tops
+    assert bool(flags & game_boot.TOP) == tops
+
+
+def test_a_console_nobody_touches_packs_no_pad(tmp_path):
+    ws, _drv = _play(tmp_path, inputs=(("keyboard", "keys"),))
+    assert ws.tpad.packed(0, 192, 60, 640, 480) == [b"", b""]

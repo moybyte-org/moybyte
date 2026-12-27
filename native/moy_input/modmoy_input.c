@@ -1426,8 +1426,8 @@ static MP_DEFINE_CONST_FUN_OBJ_1(input_slots_tick_obj, input_slots_tick);
 //   pointer sample the way every touch driver did, [x, y, press_edge] (one list,
 //   the driver's own, rewritten by the next poll) or None, `fresh` beside it.
 // trackball() -> Trackball or None: poll() -> [[up, down, left, right], click].
-// kick(): one pass of the board's drivers (on the input task where the board
-//   has one); the frame's input stage calls it once.
+// kick(): one pass of the board's drivers, here or on the input task
+//   (moy_input_task.c, MOY_INPUT_TASK); the frame's input stage calls it once.
 
 #if MOY_INPUT_DRIVERS
 
@@ -1952,6 +1952,14 @@ static mp_obj_t ble_set_enabled(mp_obj_t self_in, mp_obj_t on) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(ble_set_enabled_obj, ble_set_enabled);
 
+// pairing_page(on): Settings' pairing page opened or closed (moy_hid.h, THE MOVE)
+static mp_obj_t ble_pairing_page(mp_obj_t self_in, mp_obj_t on) {
+    (void)self_in;
+    moy_ble_page(mp_obj_is_true(on));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(ble_pairing_page_obj, ble_pairing_page);
+
 static mp_obj_t ble_discover(mp_obj_t self_in) {
     return mp_obj_new_bool(ble_of(self_in)->enabled && moy_ble_verb(MOY_BLE_DISCOVER, NULL));
 }
@@ -2083,6 +2091,7 @@ static const mp_rom_map_elem_t ble_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_settings_status), MP_ROM_PTR(&ble_settings_status_obj) },
     { MP_ROM_QSTR(MP_QSTR_settings_devices), MP_ROM_PTR(&ble_settings_devices_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_enabled), MP_ROM_PTR(&ble_set_enabled_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pairing_page), MP_ROM_PTR(&ble_pairing_page_obj) },
     { MP_ROM_QSTR(MP_QSTR_discover_devices), MP_ROM_PTR(&ble_discover_obj) },
     { MP_ROM_QSTR(MP_QSTR_connect_device), MP_ROM_PTR(&ble_connect_device_obj) },
     { MP_ROM_QSTR(MP_QSTR_forget), MP_ROM_PTR(&ble_forget_obj) },
@@ -2187,8 +2196,8 @@ static MP_DEFINE_CONST_FUN_OBJ_0(input_task_stack_free_obj, input_task_stack_fre
 // loop_bind(pointer, touch=None, ble=None, ball=None, kick_at_tail=False): the
 // objects the loop's input stage reads, held as root pointers for the VM's
 // life (the kernel keeps no VM object: native/moy_kernel/moy_kernel.h).
-// The stage is one C pass a frame: the input task's kick (at the head, or at
-// the tail where the board's task reads while the frame paces), the BLE
+// The stage is one C pass a frame: the kick (at the head, or at the tail where
+// the board's input task runs the kick's pass, as the frame paces), the BLE
 // keyboard's reports and its mouse, the touch's sample, the merge, the
 // trackball, the pointer's sample. The trackball's pulses and its click are
 // the console's to spend (a caret's arrows, a surface's W A S D and Enter,

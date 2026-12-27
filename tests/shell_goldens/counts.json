@@ -526,23 +526,39 @@
     "launcher_mine": [0, 0]
   },
   "p4_1024x600_cs2_fs1_junior": {
-    "junior_bumps": [1, 0],
-    "junior_counters": [1, 0],
+    "junior_bumps": [135, 21],
+    "junior_counters": [214, 18],
     "junior_grown": [0, 0],
-    "junior_keys": [1, 0],
-    "junior_map": [1, 0],
-    "junior_map_backdrop": [1, 0],
-    "junior_map_keys": [1, 0],
-    "junior_map_show": [1, 0],
-    "junior_map_things": [1, 0],
-    "junior_map_undo": [1, 0],
-    "junior_music": [1, 0],
-    "junior_number": [1, 0],
-    "junior_paint": [1, 0],
-    "junior_picker": [1, 0],
-    "junior_rules": [1, 0],
-    "junior_sounds": [1, 0],
-    "junior_words": [1, 0]
+    "junior_keys": [200, 18],
+    "junior_map": [176, 23],
+    "junior_map_backdrop": [173, 25],
+    "junior_map_keys": [181, 22],
+    "junior_map_show": [189, 25],
+    "junior_map_things": [170, 25],
+    "junior_map_undo": [176, 24],
+    "junior_music": [78, 29],
+    "junior_number": [213, 17],
+    "junior_paint": [52, 21],
+    "junior_picker": [191, 17],
+    "junior_rules": [188, 17],
+    "junior_sounds": [409, 19],
+    "junior_words": [186, 26]
+  },
+  "p4_1024x600_cs2_fs1_junior_over": {
+    "junior_o_carried": [201, 16],
+    "junior_o_counters": [1, 6],
+    "junior_o_hand": [272, 11],
+    "junior_o_hand_picker": [275, 11],
+    "junior_o_move": [202, 19],
+    "junior_o_picker": [1, 6],
+    "junior_o_picker_end": [0, 0],
+    "junior_o_rule": [0, 0],
+    "junior_o_strip_words": [284, 25],
+    "junior_o_strips": [305, 12],
+    "junior_o_strips_end": [281, 10],
+    "junior_o_strips_keys": [258, 16],
+    "junior_o_tabs": [1, 6],
+    "junior_o_word": [187, 11]
   },
   "p4_1024x600_cs2_fs1_junior_window": {
     "junior_win_min_map": [0, 0],
@@ -551,7 +567,7 @@
     "junior_win_min_picker": [0, 0],
     "junior_win_min_rules": [0, 0],
     "junior_win_narrow": [0, 0],
-    "junior_win_wide": [1, 0]
+    "junior_win_wide": [177, 5]
   },
   "p4_1024x600_cs2_fs1_kids": {
     "desk": [0, 0],
@@ -748,7 +764,7 @@
   "p4_1024x600_cs2_fs1_touchpad": {
     "touchpad_console": [0, 0],
     "touchpad_console_stick": [0, 0],
-    "touchpad_junior": [1, 0],
+    "touchpad_junior": [194, 17],
     "touchpad_pause_only": [0, 0],
     "touchpad_shelf_needs": [0, 0],
     "touchpad_window": [8, 6]

@@ -307,7 +307,7 @@ def test_a_card_that_missed_the_start_and_came_back_keeps_every_cart(monkeypatch
     with pytest.warns(UserWarning) as said:
         with on_glass.session("/dev/ttyACM2", board_dir=TDECK) as b:
             _push(b, "stuck_lua.moy")
-            monkeypatch.setattr(on_glass, "at_the_start", lambda board: None)
+            monkeypatch.setattr(on_glass, "at_the_start", lambda board, window=False: None)
             b.attach_only = False                       # its reset is the fake's own
             b.where = ("/sd/moybyte/carts", 1946119, 848138026)
             b.store, b.marked = list(card), set()
@@ -505,7 +505,7 @@ def test_two_lines_in_one_read_are_both_found_in_order():
 def test_a_restart_by_the_console_hears_a_start_that_came_in_one_read(monkeypatch):
     """The Waveshare P4 restarts and runs its desk within one read of the
     lines, and the restart's line begins with `KERNEL test`."""
-    monkeypatch.setattr(on_glass, "at_the_start", lambda board: None)
+    monkeypatch.setattr(on_glass, "at_the_start", lambda board, window=False: None)
     monkeypatch.setattr(on_glass, "_first_frame", lambda board: None)
     start = "KERNEL test 3 armed, restarting\nKERNEL boot play frames=1\ndesktop running\n"
     by = "__import__('moy_kernel').test('wake')"

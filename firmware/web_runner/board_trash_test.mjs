@@ -27,9 +27,19 @@ globalThis.fetch = async (url, o) => {
 };
 Object.defineProperty(globalThis, "navigator", { value: {}, configurable: true });
 
-// The board moves files as this looks: one gone between the two is no file.
+// The board moves files as this looks: one gone between the two is no file,
+// and a folder gone while it is read is looked at again.
+const names = () => {
+    for (;;) {
+        try {
+            return readdirSync(dir, { recursive: true });
+        } catch (e) {
+            if (e.code !== "ENOENT" || !existsSync(dir)) throw e;
+        }
+    }
+};
 const isFile = (p) => { const s = statSync(p, { throwIfNoEntry: false }); return !!s && s.isFile(); };
-const tree = () => readdirSync(dir, { recursive: true }).filter((p) => !p.includes(".moybak")
+const tree = () => names().filter((p) => !p.includes(".moybak")
     && !p.includes(".history") && isFile(dir + "/" + p)).sort();
 const has = (rel) => existsSync(dir + "/" + rel);
 const bytes = (rel) => readFileSync(dir + "/" + rel);

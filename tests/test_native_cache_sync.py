@@ -114,6 +114,72 @@ def test_the_check_sees_an_unlocked_sync_and_a_branch_no_p4_compiles():
     assert unlocked(p4_text(locked)) == ["cache_hal_writeback_addr"]
 
 
+# Where the P4's copy engine times out, the CPU copies its rows (moy_ppa's two
+# fallbacks). The span is whole cache lines around the picture, so the first and
+# last line can hold another block's bytes, written and not yet in memory.
+PPA = os.path.join(ROOT, "native", "p4", "moy_ppa", "modmoy_ppa.c")
+FRESH = """
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+#define ESP_OK 0
+#define ESP_CACHE_MSYNC_FLAG_INVALIDATE 1
+#define ESP_CACHE_MSYNC_FLAG_UNALIGNED 2
+#define ESP_CACHE_MSYNC_FLAG_DIR_C2M 4
+#define ESP_CACHE_MSYNC_FLAG_DIR_M2C 8
+#define LINE 64
+static uint8_t mem[4 * LINE], cache[4 * LINE];  // what the engines see, what this core sees
+static bool dirty[4];
+static int esp_cache_msync(void *p, size_t n, int flags) {
+    size_t at = (size_t)((uint8_t *)p - cache);
+    if (at %% LINE || n %% LINE) {
+        return -1;
+    }
+    for (size_t l = at / LINE; l < (at + n) / LINE; l++) {
+        if (dirty[l] && (flags & ESP_CACHE_MSYNC_FLAG_DIR_C2M)) {
+            memcpy(mem + l * LINE, cache + l * LINE, LINE);
+            dirty[l] = false;
+        }
+        if (flags & (ESP_CACHE_MSYNC_FLAG_DIR_M2C | ESP_CACHE_MSYNC_FLAG_INVALIDATE)) {
+            memcpy(cache + l * LINE, mem + l * LINE, LINE);
+            dirty[l] = false;
+        }
+    }
+    return 0;
+}
+%s
+int main(void) {
+    memset(mem + 8, 0x55, 2 * LINE);            // the picture an engine wrote, from byte 8
+    cache[4] = 0x77;                            // the block before it, in its first line
+    dirty[0] = true;
+    memcpy(cache + 8, mem + 8, LINE - 8);       // that line read after the engine wrote it
+    if (!rb_src_fresh(cache, 3 * LINE)) {
+        return 1;
+    }
+    return cache[4] != 0x77 ? 2 : cache[8] != 0x55 || cache[LINE] != 0x55 ? 3 : 0;
+}
+"""
+
+
+def _function(text, name):
+    at = text.index(name if "(" in name else name + "(")
+    at = text.rindex("\nstatic ", 0, at) + 1
+    return text[at:text.index("\n}\n", at) + 3]
+
+
+def test_a_cpu_copy_for_the_ppa_keeps_its_neighbours_bytes(tmp_path):
+    with open(PPA, encoding="utf-8") as f:
+        text = f.read()
+    src, exe = tmp_path / "fresh.c", tmp_path / "fresh"
+    src.write_text(FRESH % _function(text, "rb_src_fresh"))
+    subprocess.run([CC, "-Wall", "-Werror", "-o", str(exe), str(src)], check=True)
+    assert subprocess.run([str(exe)]).returncode == 0
+    for head in ("rb_copy_scale(const rb_job_t *job) {", "rb_worker(void *arg) {"):
+        body = _function(text, head[:-1])
+        assert "rb_src_fresh(" in body and "DIR_M2C" not in body, head
+
+
 # A RISC-V core may run instructions it fetched before a store to them, so a
 # module's text needs a fence.i between its relocation and its first
 # instruction: the P4's is the loader's flush (esp_elf_arch_flush, which

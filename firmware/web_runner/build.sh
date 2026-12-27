@@ -54,6 +54,8 @@
 #     (tools/patch_attr_del.py, the VM patch every board takes).
 #   - py/map.c: a hash map grows at three quarters full
 #     (tools/patch_map_load.py, as every console board does).
+#   - py/gc.c: a block grown in place to its area's end keeps a collect inside
+#     the area (tools/patch_gc_last_block.py, as every board does).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -203,6 +205,8 @@ PYEOF
   "${PY}" "${REPO_ROOT}/tools/patch_attr_del.py" "${MPY_DIR}"
   # A world's actor is a value, as on every console board.
   "${PY}" "${REPO_ROOT}/tools/patch_actor_value.py" "${MPY_DIR}"
+  # A block grown in place names its own last block, as on every board.
+  "${PY}" "${REPO_ROOT}/tools/patch_gc_last_block.py" "${MPY_DIR}"
   # frozen_content.c is written again when the C build's qstrs move, as on
   # every board.
   "${PY}" "${REPO_ROOT}/tools/patch_frozen_qstrs.py" "${MPY_DIR}"

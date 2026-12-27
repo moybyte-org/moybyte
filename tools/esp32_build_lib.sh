@@ -727,6 +727,16 @@ moybyte_patch_fatfs_names() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_fatfs_names.py" "${MPY_DIR}" || exit 1
 }
 
+# A FAT rename the power cuts is finished at the next mount: FAT writes the new
+# name before it takes the old one away, and a cut between the two leaves two
+# names of one file, where removing one frees the other's bytes.
+# tools/patch_fatfs_move.py is the patch; all-or-nothing, idempotent. Every
+# board that carries FAT takes it.
+moybyte_patch_fatfs_move() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_fatfs_move.py" "${MPY_DIR}" || exit 1
+}
+
 # A native function raises where bytecode raises, and names its line: a cart
 # function that reads an unbound local (a global it forgot to declare) raises
 # NameError instead of faulting the board on a NULL object, and an error in
@@ -976,6 +986,16 @@ moybyte_patch_gc_solo() {
 moybyte_patch_gc_empty_area() {
   [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_empty_area.py" "${MPY_DIR}" || exit 1
+}
+
+# The last block of an area a block was grown in. MicroPython's gc_realloc
+# names the one after it, and a collect over an area grown to its end read
+# past the finaliser table and took the memory behind the area for an object.
+# tools/patch_gc_last_block.py names the last block, as gc_alloc does. Every
+# board takes it.
+moybyte_patch_gc_last_block() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_gc_last_block.py" "${MPY_DIR}" || exit 1
 }
 
 # The mark's bounds check. A split heap finds the area of every word the mark

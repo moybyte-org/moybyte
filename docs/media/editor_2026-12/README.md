@@ -417,8 +417,10 @@ ring on the step.
 - **More than fits slides** (`Junior._slide`). A rule longer than its strip
   slides past its trigger, between ‹ and › (a tap moves two tiles), with a
   thin mark under it of how much shows; so do the level's counters and a
-  long row of whose rules. More rules than fit slide up and down. A finger
-  slides either, and the keys bring the stop they are on into view.
+  long row of whose rules. More rules than fit scroll up and down, by
+  pixels, with the toolkit's bar beside them. A finger moves either and a
+  flick coasts (`ui_scroll.ScrollRegion`); the keys bring the stop they are
+  on into view, and an open picker its strip.
 - **The number picker** (`junior_rules-number`) hangs under the edited
   strip, so the strip and its trigger stay in view. It shows the number big
   and ten cells of dots in two rows of five, each 64 px.

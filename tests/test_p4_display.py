@@ -2518,13 +2518,14 @@ def test_every_buffer_is_aligned_to_the_line_a_start_has_and_not_the_linked_one(
     line = int(re.search(r"#define MOY_L2_LINE (\d+)",
                          (ROOT / "native/moy_kernel/moy_l2.h").read_text()).group(1))
     start = (ROOT / "native/moy_kernel/moy_l2.c").read_text()
-    assert "CACHE_LINE_SIZE_%dB" % line in start and P.CACHE_LINE == line
+    assert "(CACHE_SIZE_256K, 8, CACHE_LINE_SIZE_%dB)" % line in start and P.CACHE_LINE == line
     header = (ROOT / "native/p4/moy_ppa/moy_ppa.h").read_text()
-    assert "#define MOY_CACHE_LINE MOY_L2_LINE" in header
+    assert ("#define MOY_CACHE_LINE (moy_l2_is_game() ? MOY_L2_GAME_LINE : MOY_L2_LINE)"
+            in header)
     for src in sorted((ROOT / "native").rglob("*.[ch]")):
         assert "CONFIG_CACHE_L2_CACHE_LINE_SIZE" not in src.read_text(errors="replace"), src
     mod = (ROOT / "native/p4/moy_ppa/modmoy_ppa.c").read_text()
-    assert ("{ MP_ROM_QSTR(MP_QSTR_CACHE_LINE), MP_ROM_INT(MOY_CACHE_LINE) }"
+    assert ("{ MP_ROM_QSTR(MP_QSTR_CACHE_LINE), MP_ROM_INT(MOY_L2_LINE) }"
             in mod)
 
 

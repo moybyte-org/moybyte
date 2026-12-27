@@ -526,7 +526,7 @@
     "launcher_mine": "be95231b36ae8224c515f1d54a9e16d6f69c5449cc4f1e39720617b826ec6ad2"
   },
   "p4_1024x600_cs2_fs1_junior": {
-    "junior_bumps": "4f4221af3028ef3294a150f12faa255b310bf81413f639e36a1149c89d28285e",
+    "junior_bumps": "cab30567394acc90b72ac2e7f40a6fe4e689ff4cefdf24353f6d899c5c904eb8",
     "junior_counters": "42ca1ccd18c702d693696001ea6f93ae9f72c682138bb141f9a266297421dc82",
     "junior_grown": "88217be45ebbda5791ad0f431018df121f81451485918f8f91d5e15fa4e15a71",
     "junior_keys": "1ee8255a66ec77299b28d7c911acc0e8c4adef525c2eeee0e18c5e6af82a2537",
@@ -542,7 +542,23 @@
     "junior_picker": "fe35d6294af163437c555817774d2a1627aaa9781c434ea7d4cde30ac9355c5a",
     "junior_rules": "fc5aa86c2272ced8efb2bf0506e788d18075725e3ae73bfef084e929399e213d",
     "junior_sounds": "770a536350715bfa90f3d280a9e6253c4b231eede8a221b2e0c1bc92413ae045",
-    "junior_words": "12b4036adcd0b18fdd65b9d61161210bab68dc8900de142591f86293cba504ac"
+    "junior_words": "61bbff45e005bc463b579fa20626a77f5de7bb10dffd20f506403648f8015e16"
+  },
+  "p4_1024x600_cs2_fs1_junior_over": {
+    "junior_o_carried": "26c1032161a099625e7aa495e9abc238f1faad985218e18368afb7f6b191c63d",
+    "junior_o_counters": "db178c73837190395962d65a6cbcaa31b2584d5c5c918eea3758e11c6122bac5",
+    "junior_o_hand": "5ac230816983b91bcecdad4f3b3e9b9a5f21ce62494ac6565bcb1103464d41c1",
+    "junior_o_hand_picker": "abca45ea81c3db1612a5de844133487472c30f64f3957a236973676982166cc7",
+    "junior_o_move": "2141ca7c03a6f9b605c314cf046e1d03904e222967e04c03373d9290d3376ac5",
+    "junior_o_picker": "fb683a22c323cef9d4b65cd0d9f127dd85b0fb56c789b9bd27220d232ea0fc89",
+    "junior_o_picker_end": "1b206f245771b41333d604a0cd802e1e4ad5f32154209f4a0451a11c6d25dff1",
+    "junior_o_rule": "bf3bc66608ed62bd548bdf025227eb27bf2a598385162cccac7ef86378836922",
+    "junior_o_strip_words": "f14c71a20bd30454c64358767ad3e989ccd3ab339257e25275bfa1164e453945",
+    "junior_o_strips": "af9f08e411ba437644acdbaa0cafcf23ee3acab40a55fc81349714822bd511d1",
+    "junior_o_strips_end": "d4b8ff64ac75491bbbc4ebc8b1a7ceca8c1c391e6879c8a4d5e86543542a546e",
+    "junior_o_strips_keys": "7ea48da7a4ca55cc23fd2584a3bfe79a9c77a544c456d6c03a8599eecd17d035",
+    "junior_o_tabs": "aff3aa6415a3b16eee2b974abae813b3bdc19661e07398fb402741b0e961f665",
+    "junior_o_word": "2d41d2dd56f7fd08e26601605849fa45df787f1b07e08c450181699ad599b520"
   },
   "p4_1024x600_cs2_fs1_junior_window": {
     "junior_win_min_map": "40ea44670f5112a38ed24441c1a5206e5f65499151b3872b320cced52712d8e1",

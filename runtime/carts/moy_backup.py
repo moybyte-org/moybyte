@@ -109,6 +109,5 @@ def archive(root=CARTS_DIR, dest=None, name=NAME):
         n = _store.pack_paths(base, members(root), TOP, part, True)
     finally:
         _remove(base + "/" + MANIFEST)
-    _remove(dest)
     os.rename(part, dest)
     return dest, n

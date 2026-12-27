@@ -229,6 +229,8 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   2 KB, and the collect a request
   makes keeps the empty area it fits (`moybyte_patch_gc_empty_area`): given
   back there, the same request grew it again at once.
+  A block grown in place to its area's end keeps the collect inside the area
+  (`moybyte_patch_gc_last_block`).
   Every area is a block of the PSRAM ledger's HEAP row, taken as 64 KB pages
   where it can be (`moybyte_patch_gc_ledger`; `native/moy_kernel/moy_mem.h`,
   THE HEAP; the design is `native/moy_kernel/memory_budget.md`), and a growth
@@ -363,7 +365,8 @@ ports, flash, push, reboot, screenshots — are the `on-glass` skill
   frame is read (`OWN_MS`). A timer in place of the kick
   would read keys the frame never merges; under Brick Siege on 2026-09-23 the
   thread this replaced read a key twice a second, and lockstep netplay shipped
-  that stale mask.
+  that stale mask. Every other board has the task too, for its long frames; one
+  that does not say `MOY_INPUT_TASK` reads its controllers in the kick itself.
 - **The T-Deck keyboard (a separate ESP32-C3) is read as its raw matrix on
   every surface**: a game reads the held key and its buttons, a text surface
   the press edges as typed bytes. Its ASCII mode is only for firmware that

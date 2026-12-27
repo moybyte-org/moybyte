@@ -27,6 +27,7 @@ from junior_map import MAX_LEVELS
 from junior_paint import SIZES, SWATCHES
 import junior_rules as R
 import junior_way as W
+import moy_mem as _mem
 import touch_pad
 import ui_draw as _ui
 import uitree as ui
@@ -491,6 +492,7 @@ class Small(PageHost, Layer):
         self._tapped = False        # this frame is a tab's first: its strips are the next one's
         self._kept = {}             # strip id -> [its picture, what of, its number]
         self._ids = []              # the rows' strips, in order
+        self._bare = []             # this frame's strips without a picture: (clip, rect, id)
         self._sizes = {}            # `_size_key` -> the size
         self._rowed = [80, 44, False]       # the first strip's top, their height, the row over them has a switch
         self._ss = None             # the page's strips as last read (`_strips`)
@@ -884,7 +886,9 @@ class Small(PageHost, Layer):
     # A strip is drawn into a picture of its own by the page's `_sync`, where
     # what it shows moved, and its canvas copies that: a scroll draws no tile,
     # and a tile's drawing never stands on the tree's own calls (the VM's
-    # stack). A strip the glass shows before it has one is empty a frame.
+    # stack). A strip whose picture the ledger refused or dropped is drawn
+    # once the tree has returned (`painted`). A strip the glass shows before
+    # its sync is empty a frame.
 
     def _keep(self, rid):
         """Strip `rid`'s picture as it now looks; its number, which moves
@@ -897,14 +901,19 @@ class Small(PageHost, Layer):
         if kept is not None and (kept[0].w, kept[0].h) != size:
             self._drop(rid)
             kept = None
-        if kept is None:
-            kept = self._kept[rid] = [self.ws.sys_canvas.new_layer(size[0], size[1]), None, 0]
+        if kept is None or not kept[0].live:
+            lay = self.ws.sys_canvas.new_cache(size[0], size[1], _mem.RETAINED)
+            if kept is None:
+                kept = self._kept[rid] = [lay, None, 0]
+            elif lay.live:
+                kept[0], kept[1] = lay, None
         shows = self._shows(j, rid)
         if kept[1] != shows:
             lay = kept[0]
-            lay.clip()
-            lay.rect(0, 0, size[0], size[1], j.th[self.GROUND])
-            self._draw_row(lay, 0, 0, size[0], size[1], rid)
+            if lay.live:
+                lay.clip()
+                lay.rect(0, 0, size[0], size[1], j.th[self.GROUND])
+                self._draw_row(lay, 0, 0, size[0], size[1], rid)
             sv = j._pans.get(self._key(j, rid))
             kept[1] = shows[:-1] + (sv and sv.offset,)      # its slide as the draw settled it
             self._ver += 1
@@ -966,7 +975,24 @@ class Small(PageHost, Layer):
             self._synced = None                 # the next frame has it
             return
         cx, cy = cv._clip_x0 - cv._ox, cv._clip_y0 - cv._oy
-        cv.blit_strip_rect(kept[0], x, y, cx, cy, cv._clip_x1 - cv._ox - cx, cv._clip_y1 - cv._oy - cy)
+        cw, ch = cv._clip_x1 - cv._clip_x0, cv._clip_y1 - cv._clip_y0
+        if kept[0].live:
+            cv.blit_strip_rect(kept[0], x, y, cx, cy, cw, ch)
+        else:
+            self._bare.append((cx, cy, cw, ch, x, y, w, h, rid))
+
+    def painted(self, cv):
+        """The strips without a picture, each in the clip its canvas had, and
+        the list's fade over the one its foot cuts."""
+        if self._bare:
+            was = cv._clip_x0 - cv._ox, cv._clip_y0 - cv._oy, cv._clip_x1 - cv._clip_x0, cv._clip_y1 - cv._clip_y0
+            for cx, cy, cw, ch, x, y, w, h, rid in self._bare:
+                cv.clip(cx, cy, cw, ch)
+                self._draw_row(cv, x, y, w, h, rid)
+                if y + h > cy + ch and rid not in ("who", "tray"):
+                    _ui.fade(cv, (x + GAP, cy + ch - 10, w - 2 * GAP, 10), self.junior.th[self.GROUND])
+            del self._bare[:]
+            cv.clip(*was)
 
     def _draw_row(self, cv, x, y, w, h, rid):
         """Strip `rid` drawn in a rect of `cv`."""

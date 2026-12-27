@@ -130,6 +130,8 @@ static void face_rc(int f, int *x, int *y, int *w, int *h) {
     *w = *h = s;
 }
 
+static void changed(int g);
+
 static bool lit(int g) {
     return P.h.grab == g || SEC(g) != 0;
 }
@@ -407,6 +409,82 @@ int moy_tpad_face(int face, int op, uint8_t *buf, size_t n, int stride, int dx, 
     P.faced |= 1u << face;
     f = P.face[face];
     return f[(h / 2) * w + w / 2] == f[0];
+}
+
+// -- as one block ---------------------------------------------------------------------
+
+size_t moy_tpad_pack(uint8_t *out, size_t cap) {
+    uint32_t wanted = P.g[MOY_TPAD_G_FITS] && P.g[MOY_TPAD_G_FULL] ? faces_wanted() : 0;
+    if ((P.faced & wanted) != wanted) {
+        return 0;
+    }
+    size_t n = sizeof(P.g) + sizeof(P.pen);
+    for (int pass = 0; pass < 2; pass++) {
+        size_t at = sizeof(P.g) + sizeof(P.pen);
+        for (int f = 0; f < MOY_TPAD_FACES; f++) {
+            int x, y, w, h;
+            if ((wanted >> f) & 1u) {
+                face_rc(f, &x, &y, &w, &h);
+                size_t size = (size_t)w * (size_t)h * 2u;
+                if (pass) {
+                    memcpy(out + at, P.face[f], size);
+                }
+                at += size;
+            }
+        }
+        n = at;
+        if (out == NULL || n > cap) {
+            return n;
+        }
+    }
+    memcpy(out, P.g, sizeof(P.g));
+    memcpy(out + sizeof(P.g), P.pen, sizeof(P.pen));
+    return n;
+}
+
+int moy_tpad_load(const uint8_t *b, size_t n, int gw, int gh) {
+    static const uint8_t none[sizeof(P.g)];
+    size_t at = sizeof(P.g) + sizeof(P.pen);
+    if (b == NULL || n < at || gw < 1 || gh < 1) {
+        moy_tpad_geo(none, sizeof none);
+        return -1;
+    }
+    memcpy(P.g, b, sizeof(P.g));
+    bool ok = P.g[MOY_TPAD_G_FITS] == 1 && P.g[MOY_TPAD_G_FULL] == 1;
+    uint32_t wanted = faces_wanted();
+    for (int f = 0; ok && f < MOY_TPAD_FACES; f++) {
+        int x, y, w, h;
+        if ((wanted >> f) & 1u) {
+            face_rc(f, &x, &y, &w, &h);
+            ok = w > 0 && h > 0 && x >= 0 && y >= 0 && x + w <= gw && y + h <= gh;
+            at += ok ? (size_t)w * (size_t)h * 2u : 0;
+        }
+    }
+    if (!ok || at != n || moy_tpad_geo(b, n) != 0) {
+        moy_tpad_geo(none, sizeof none);
+        return -1;
+    }
+    memcpy(P.pen, b + sizeof(P.g), sizeof(P.pen));
+    at = sizeof(P.g) + sizeof(P.pen);
+    for (int f = 0; f < MOY_TPAD_FACES; f++) {
+        int x, y, w, h;
+        if ((wanted >> f) & 1u) {
+            face_rc(f, &x, &y, &w, &h);
+            size_t size = (size_t)w * (size_t)h * 2u;
+            memcpy(P.face[f], b + at, size);
+            at += size;
+        }
+    }
+    P.faced = wanted;
+    return 0;
+}
+
+void moy_tpad_owe(void) {
+    for (int g = MOY_TPAD_STICK; g < MOY_TPAD_CONTROLS; g++) {
+        if (g != MOY_TPAD_PAUSE) {
+            changed(g);
+        }
+    }
 }
 
 int moy_tpad_hand(int arm, uint8_t *kept, size_t n) {

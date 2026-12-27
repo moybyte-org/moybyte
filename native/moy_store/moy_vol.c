@@ -35,6 +35,10 @@
 #pragma weak f_unlink
 #pragma weak f_rename
 #pragma weak f_chdir
+#pragma weak f_mount
+#pragma weak f_move
+#pragma weak f_settle
+#pragma weak f_untwin
 #endif
 #define FF(fn) fn
 #endif
@@ -443,7 +447,7 @@ static void unlink_open(moy_vol_file_t *f) {
 static const uint8_t fat_errno[] = {
     0, MOY_EIO, MOY_EIO, MOY_EBUSY, 2, 2, MOY_EINVAL, MOY_EACCES, MOY_EEXIST,
     MOY_EINVAL, MOY_EROFS, MOY_ENODEV, MOY_ENODEV, MOY_ENODEV, MOY_EIO,
-    MOY_EIO, MOY_EIO, MOY_ENOMEM, MOY_EMFILE, MOY_EINVAL,
+    MOY_EIO, MOY_EBUSY, MOY_ENOMEM, MOY_EMFILE, MOY_EINVAL,
 };
 
 static int fat_err(FRESULT r) {
@@ -1236,7 +1240,7 @@ static int native_rename(const moy_vol_t *v, const char *src, const char *dst) {
     switch (v->kind) {
         #if MOY_VOL_FAT
         case MOY_VOL_KIND_FAT:
-            return fat_err(FF(f_rename)((FATFS *)v->fs, src, dst));
+            return fat_err(FF(f_move)((FATFS *)v->fs, src, dst, 0));
         #endif
         #if MOY_VOL_LFS2
         case MOY_VOL_KIND_LFS2:
@@ -1262,13 +1266,25 @@ static int vol_rename(const moy_vol_t *v, const char *src, const char *dst) {
     return native_rename(v, src, dst);
 }
 
-static int vol_replace(const moy_vol_t *v, const char *src, const char *dst) {
-    int rc = native_rename(v, src, dst);
-    if (rc != 0 && v->kind == MOY_VOL_KIND_FAT) {
-        moy_vol_remove(v, dst);
-        rc = native_rename(v, src, dst);
+static int vol_untwin(const moy_vol_t *v, const char *keep, const char *name) {
+    #if MOY_VOL_FAT
+    if (v->kind == MOY_VOL_KIND_FAT) {
+        return fat_err(FF(f_untwin)((FATFS *)v->fs, keep, name));
     }
-    return rc;
+    #endif
+    (void)v, (void)keep, (void)name;
+    return MOY_ENOENT;
+}
+
+// Onto a name in use on every volume that lets a rename do that, and on FAT by
+// one write of the entry there (tools/patch_fatfs_move.py, f_move).
+static int vol_replace(const moy_vol_t *v, const char *src, const char *dst) {
+    #if MOY_VOL_FAT
+    if (v->kind == MOY_VOL_KIND_FAT) {
+        return fat_err(FF(f_move)((FATFS *)v->fs, src, dst, 1));
+    }
+    #endif
+    return native_rename(v, src, dst);
 }
 
 // -- every call under the store's lock ------------------------------------------
@@ -1473,16 +1489,140 @@ int moy_vol_room(const moy_vol_t *v, const char *dir, uint64_t *bytes) {
     return rc;
 }
 
+#if MOY_VOL_FAT
+#define MOVES_DIR "/moybyte"
+#define MOVES MOVES_DIR "/.move"
+#define NOTE FF_MAX_SS
+
+// The note's file, made or found, its sector beginning with the note's magic,
+// and what the note says done. A sector is written through its file alone.
+static FRESULT moves(FATFS *fs, FIL *f, int again) {
+    UINT n = 0;
+    BYTE b[16] = { 0 };
+    FRESULT r = FF(f_open)(fs, f, MOVES, FA_READ | FA_WRITE | FA_OPEN_EXISTING);
+    if (r != FR_OK) {
+        FF(f_mkdir)(fs, MOVES_DIR);
+        r = FF(f_open)(fs, f, MOVES, FA_READ | FA_WRITE | FA_OPEN_ALWAYS);
+    }
+    if (r != FR_OK) {
+        return r;
+    }
+    uint32_t magic = FF_MOVE_MAGIC;
+    r = FF(f_read)(f, b, sizeof b, &n);
+    if (r == FR_OK && f->obj.objsize != 0
+        && (f->obj.objsize < NOTE || memcmp(b, &magic, sizeof magic) != 0)) {
+        // Another's bytes, or clusters another file has too: kept, unwritten.
+        FF(f_close)(f);
+        r = again ? FF(f_rename)(fs, MOVES, MOVES ".old") : FR_EXIST;
+        return r == FR_OK ? moves(fs, f, 0) : r;
+    }
+    if (r == FR_OK && f->obj.objsize == 0) {
+        memcpy(b, &magic, sizeof magic);
+        for (int i = 0; i < NOTE / 16 && r == FR_OK; i++) {
+            r = FF(f_write)(f, b, sizeof b, &n);
+            memset(b, 0, sizeof magic);
+        }
+    }
+    // A full card makes the file with no sector to it: the next mount asks again.
+    uint32_t at = r == FR_OK && f->obj.objsize >= NOTE ? f->obj.sclust : 0u;
+    FRESULT shut = FF(f_close)(f);
+    r = r == FR_OK ? shut : r;
+    if (r == FR_OK) {
+        r = at < 2u ? FR_DENIED
+                    : FF(f_settle)(fs, fs->database + (at - 2u) * fs->csize);
+    }
+    return r;
+}
+
+#pragma weak moy_kernel_say
+void moy_kernel_say(const char *line);
+
+static void say(const char *line) {
+    if (moy_kernel_say != NULL) {
+        moy_kernel_say(line);
+    }
+}
+
+static FRESULT moves_file(FATFS *fs) {
+    FIL *f = moy_store_alloc(sizeof *f);
+    if (f == NULL) {
+        return FR_NOT_ENOUGH_CORE;
+    }
+    FRESULT r = moves(fs, f, 1);
+    moy_store_free(f, sizeof *f);
+    return r;
+}
+
+int moy_vol_fat_moves(void *fs) {
+    moy_store_lock();
+    FRESULT r = moves_file(fs);
+    if (r != FR_OK) {
+        say("KERNEL card: no note of its renames (moy_vol.h)");
+    }
+    if (r != FR_OK && r != FR_NOT_ENOUGH_CORE && r != FR_DENIED && r != FR_EXIST) {
+        // A card that refuses a write leaves it in FatFS's window, and every
+        // read after would write it first: mounted again, the card reads.
+        FF(f_mount)(fs);
+    }
+    moy_store_unlock();
+    return fat_err(r);
+}
+
+// After a rename that went without its note: said, and the note's file made
+// anew where the sector was no longer its own.
+void moy_vol_fat_noted(void *fatfs) {
+    FATFS *fs = fatfs;
+    if (!fs->movelost) {
+        return;
+    }
+    moy_store_lock();
+    fs->movelost = 0;
+    say("KERNEL card: a rename went without its note (moy_vol.h)");
+    if (fs->movesect == 0) {
+        moves_file(fs);
+    }
+    moy_store_unlock();
+}
+
+static void noted(const moy_vol_t *v) {
+    if (v->kind == MOY_VOL_KIND_FAT) {
+        moy_vol_fat_noted(v->fs);
+    }
+}
+#else
+static void noted(const moy_vol_t *v) {
+    (void)v;
+}
+#endif
+
 int moy_vol_rename(const moy_vol_t *v, const char *src, const char *dst) {
     uint32_t op = op_in();
     int rc = vol_rename(v, src, dst);
+    noted(v);
     op_out(OP_RENAME, op);
     return changed(rc, dst);
+}
+
+int moy_vol_untwin(const moy_vol_t *v, const char *keep, const char *name) {
+    uint32_t op = op_in();
+    int rc = vol_untwin(v, keep, name);
+    op_out(OP_REMOVE, op);
+    return changed(rc, name);
+}
+
+int moy_vol_give_up(const moy_vol_t *v, const char *stage, const char *path) {
+    moy_vol_stat_t st;
+    int rc = moy_vol_stat(v, path, &st);
+    if (rc == 0 && moy_vol_untwin(v, path, stage) != 0) {
+        rc = moy_vol_remove(v, stage);
+    }
+    return rc;
 }
 
 int moy_vol_replace(const moy_vol_t *v, const char *src, const char *dst) {
     uint32_t op = op_in();
     int rc = vol_replace(v, src, dst);
+    noted(v);
     op_out(OP_RENAME, op);
     return changed(rc, dst);
 }

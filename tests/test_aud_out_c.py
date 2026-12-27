@@ -17,6 +17,9 @@ HARNESS = ROOT / "tests" / "moy_aud_out_harness"
 BOARDS = {
     # the P4s with an ES8311: 44.1 kHz stereo to a mono DAC
     "stereo": ["-DMOY_AUDIO_STEREO=1", "-DMOY_AUDIO_DAC_MONO=1", "-DCONFIG_IDF_TARGET_ESP32P4=1"],
+    # ...and in a game's start with no console, whose ring is half as long (moy_l2.h)
+    "game": ["-DMOY_AUDIO_STEREO=1", "-DMOY_AUDIO_DAC_MONO=1", "-DCONFIG_IDF_TARGET_ESP32P4=1",
+             "-DH_GAME=1"],
     # the CoreS3: 22.05 kHz mono, its master clock a whole division
     "mono": ["-DCONFIG_IDF_TARGET_ESP32S3=1"],
 }

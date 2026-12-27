@@ -1040,11 +1040,11 @@ class EditorDesk(Layer):
     @property
     def HELD(self):
         """The desk speaks the shown protocol on every frame of its
-        workspaces (Junior's draws its own way): a frame that is not a
-        pane's own draws whole and says so (`changed`), so a whole frame
-        whose target lags nothing renders straight into the glass, as a
-        pane's own frame does, with no stamp of the window after it."""
-        return self.key != P.JUNIOR
+        workspaces: a frame that is not a pane's own draws whole and says so
+        (`changed`), so a whole frame whose target lags nothing renders
+        straight into the glass, as a pane's own frame does, with no stamp
+        of the window after it."""
+        return True
 
     def retained(self, known, x0, y0, x1, y1):
         r = self._ret
@@ -1384,12 +1384,11 @@ class EditorDesk(Layer):
         self.follow()
         self._play_tabs()
         if self.key == P.JUNIOR:
-            self._changed = None
-            self._still_at = None
-            self.junior_view().draw(ws.sys_canvas, ws.theme_colors, ws.layout, dt)
-            ws.bar_layer.draw_status_strip("menu")
-            self._dock()
-            self._dock_book()
+            try:
+                self._junior(dt)
+            finally:
+                self._ret[0] = 0
+                self._vouch = 0
             return
         if not self._warm_due and self.key in P.KEYS \
                 and self._warm_for != self._warm_mark(self._area(), self._unit()):
@@ -1406,6 +1405,39 @@ class EditorDesk(Layer):
             self._ret[0] = 0
             self._vouch = 0
             self._moves = None
+
+    def _junior(self, dt):
+        """Editor Junior's frame: whole, its list named as the one pane of
+        its workspace, or that pane's split frame where the frame only
+        scrolls the list (`Junior.slides`)."""
+        ws = self.ws
+        cv = ws.sys_canvas
+        host, ret, b = self._host, self._ret, self._box
+        j = self.junior_view()
+        key = j.surround()
+        if key != self._surround:
+            self._surround = key
+            self._gen = (self._gen + 1) & 0x3FFFFFFF
+        v = host.split_frame(self._gen, ret[0] != 0 and j.slides(), 0, ret[1:], b)
+        self._changed = [b[0], b[1], b[0] + b[2], b[1] + b[3]]
+        if v == host.SPLIT_ALONE:
+            j.scroll_frame(dt, max(1, self._vouch))
+            return
+        if v == host.SPLIT_WHOLE:
+            self._changed = [0, 0, cv.w, cv.h]
+        self._still_at = None
+        j.draw(cv, ws.theme_colors, ws.layout, dt)
+        ws.bar_layer.draw_status_strip("menu")
+        self._dock()
+        self._dock_book()
+        host.begin(cv, ws.theme_colors, (0, 0, cv.w, cv.h), True, True, elsewhere=True)
+        r = j.list_rect()
+        if r is not None:
+            page = self._page(P.JUNIOR, r)
+            page.place(r)
+            page.pane_cur = page.arranged[0][0][0].key
+            page.draw_splits()
+        host.end()
 
     def _draw(self, dt):
         ws = self.ws

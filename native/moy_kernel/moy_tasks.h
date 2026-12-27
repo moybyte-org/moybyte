@@ -28,6 +28,8 @@
 // The USB host's two (native/moy_usb/moy_usb_host.c), in the host's own block.
 #define MOY_USB_LIB_STACK 3072
 #define MOY_USB_CLI_STACK 4096
+// A game's start, in the VM's task's place (native/moy_kernel/moy_game_boot.c).
+#define MOY_GAME_STACK 12288
 // NimBLE's host task, as ESP-IDF's nimble_port_freertos.h sizes and pins it
 // (NIMBLE_HS_STACK_SIZE, NIMBLE_CORE). The P4s make it once, at the boot
 // (native/moy_input/moy_ble_task.c); the S3s keep NimBLE's own.
@@ -42,7 +44,7 @@
 #define MOY_NIMBLE_HOST_CORE 0
 #endif
 #ifndef MOY_INPUT_TASK_STACK
-#define MOY_INPUT_TASK_STACK 3072          // a board names its own (mpconfigboard.h)
+#define MOY_INPUT_TASK_STACK 2560          // the measured high water plus a margin
 #endif
 #define MOY_MEDIA_STACK (20u * 1024u)       // a frame's decode takes 16.7 KB of it
 // The media task decodes what the speaker plays next, a few hundred ms ahead
@@ -116,11 +118,9 @@
 #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_FREERTOS_NUMBER_OF_CORES == 1
 #define MOY_TASK_SVC_CORE 0
 #define MOY_TASK_SVC_PSRAM 0
-#define MOY_TASK_INPUT_PSRAM 0
 #else
 #define MOY_TASK_SVC_CORE 1
 #define MOY_TASK_SVC_PSRAM 1
-#define MOY_TASK_INPUT_PSRAM 1
 #endif
 
 // The USB host (native/moy_usb/moy_usb_host.c): the host library's
@@ -156,16 +156,18 @@
 // its own DMA ring, the task touches no flash, and it lives from the
 // boot to the reboot, beside both radios on the chip's own internal heap
 // (THE SRAM BUDGET, native/moy_play/moy_play.h).
-// The input task (native/moy_input/moy_input_task.c) has its stack in PSRAM on
-// the S3s: its passes read the touch and keyboard buses and touch no flash,
-// and it lives from the boot to the reboot, beside both radios.
+// The input task (native/moy_input/moy_input_task.c) has its stack in PSRAM:
+// its passes read the touch and keyboard buses and touch no flash,
+// and it lives from the boot to the reboot, beside both radios. It runs above
+// the Lua services and the live socket's bridge, whose core it shares on the
+// P4s: at their rank a busy one makes its passes a tick late each.
 // The `http` API's fetch (native/moy_net/moy_fetch.c) and the LoRa radio's
 // task (native/moy_net/moy_lora.c) have PSRAM stacks for the same reason:
 // neither touches flash, the radio's SPI moves its own buffers (never one
 // on the stack), and both live as long as the desk holds the API.
 #define MOY_TASKS(X) \
     X(LOOP, "moy_loop", MOY_LOOP_TASK_STACK, MOY_VM_PRIO, MOY_TASK_CALLER, 0) \
-    X(INPUT, "moy_input", MOY_INPUT_TASK_STACK, ESP_TASK_PRIO_MIN + 2, 0, MOY_TASK_INPUT_PSRAM) \
+    X(INPUT, "moy_input", MOY_INPUT_TASK_STACK, ESP_TASK_PRIO_MIN + 3, 0, 1) \
     X(CURSOR, "moy_cursor", 3072, ESP_TASK_PRIO_MIN + 3, MOY_TASK_CALLER, 1) \
     X(BOUNCE, "moy_rb", 4096, 10, 1, 1) \
     X(AUDIO, "moy_audio", MOY_TASK_GIVEN, MOY_AUDIO_PRIO, MOY_AUDIO_CORE, 1) \
@@ -188,7 +190,9 @@
     X(ELF, "moy_elf", MOY_TASK_GIVEN, MOY_TASK_GIVEN, MOY_TASK_GIVEN, 1) \
     X(SAVE, "moy_save", 8192, ESP_TASK_PRIO_MIN + 1, 0, 1) \
     X(BOOT, "moy_boot", MOY_BOOT_PLAY_STACK, ESP_TASK_PRIO_MIN + 1, 0, MOY_BOOT_PLAY_PSRAM) \
-    X(NIMBLE, "nimble_host", MOY_NIMBLE_HOST_STACK, configMAX_PRIORITIES - 4, MOY_NIMBLE_HOST_CORE, 0)
+    X(NIMBLE, "nimble_host", MOY_NIMBLE_HOST_STACK, configMAX_PRIORITIES - 4, MOY_NIMBLE_HOST_CORE, 0) \
+    X(GAME, "moy_game", MOY_GAME_STACK, MOY_VM_PRIO, 1, 0) \
+    X(GAMEPLUG, "moy_plug", 3072, MOY_VM_PRIO, 1, 0)
 
 typedef enum {
     #define MOY_TASK_ID(id, name, stack, prio, core, psram) MOY_TASK_##id,

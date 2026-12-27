@@ -49,6 +49,8 @@
 // start after it is a plain one (moy_boot_plain).
 
 #include "moy_kernel_int.h"
+#include "moy_game_back.h"
+#include "moy_l2.h"
 #include "moy_conline.h"
 #include "moy_board.h"
 #include "moy_screen.h"
@@ -937,6 +939,7 @@ static void moy_kernel_first_light(void) {
     #if MOY_KERNEL_BOOT_PLAY
     // A START boot plays the boot animation, which lights the glass itself.
     if (s_mode == MOY_BOOT_START && !plain && g.scratch != NULL && moy_kernel_boot_anim_kept()
+        && !moy_game_returning()
         && moy_boot_play_begin(&g, moy_k_splash_pal(), moy_kernel_volume_kept(), light)) {
         s_lit = true;
         moy_k_lit_read();
@@ -945,7 +948,10 @@ static void moy_kernel_first_light(void) {
         return;
     }
     #endif
-    int fails = moy_boot_logo_render(fb, &g, moy_k_splash_pal());
+    // A game's start, and the console's from one: the game's name and cover,
+    // no animation, at the light the console had (moy_game_back.h).
+    bool quiet = (moy_l2_is_game() || moy_game_returning()) && moy_game_screen(fb);
+    int fails = quiet ? 0 : moy_boot_logo_render(fb, &g, moy_k_splash_pal());
     if (fails != 0) {
         moy_k_printf("KERNEL first light: draw fails=%d\r\n", fails);
     }
@@ -954,11 +960,11 @@ static void moy_kernel_first_light(void) {
         moy_k_printf("KERNEL first light: present err=0x%x\r\n", e);
         return;
     }
-    MOY_KERNEL_PANEL(backlight)(light);
+    MOY_KERNEL_PANEL(backlight)(quiet && moy_game_back()->light ? moy_game_back()->light : light);
     s_lit = true;
     moy_k_lit_read();
     s_lit_ms = (uint32_t)(moy_now_us() / 1000);
-    moy_k_printf("KERNEL first light at %u ms\r\n", (unsigned)s_lit_ms);
+    moy_k_printf("KERNEL first light at %u ms%s\r\n", (unsigned)s_lit_ms, quiet ? " (quiet)" : "");
     #endif
 }
 
@@ -1053,6 +1059,16 @@ void moy_kernel_stamp(int part) {
 
 const uint32_t *moy_kernel_stamps(void) {
     return s_stamps;
+}
+
+// The console's start from a game's is a RETURN start: its launcher lands
+// where the launch file's resume record names (moy_game_back.h).
+static void moy_k_game_return(void) {
+    if (moy_game_returning()) {
+        const char *text = moy_game_resume();
+        moy_kernel_resume_set(text, strlen(text));
+        s_start = MOY_START_RETURN;
+    }
 }
 
 static void *kernel_psram(size_t n) {
@@ -1761,6 +1777,7 @@ static void moy_vm_task(void *pvParameter) {
     // areas in place, would sit inside the free run the VM's stop leaves and
     // split it (docs/history/kernel_cartpath_2026-10.md section 5.2).
     moy_kernel_reserve();
+    moy_k_game_return();
 
     // MOY: a missing first area lands on the floor instead of restarting.
     void *mp_task_heap = d.test == MOY_TEST_HEAP ? NULL
@@ -2008,6 +2025,26 @@ static void moy_k_app_began(void) {
     }
 }
 
+#ifdef MOY_GAME_STARTS
+// What moy_vm_task brings up before its VM, for a game's start: no boot
+// decision (it proves no console) and no animation.
+void moy_kernel_game_up(void) {
+    #if MICROPY_HW_ESP_USB_SERIAL_JTAG
+    usb_serial_jtag_init();
+    #endif
+    #if MICROPY_HW_ENABLE_UART_REPL
+    uart_stdout_init();
+    #endif
+    esp_event_loop_create_default();
+    s_mode = MOY_BOOT_REPL;
+    moy_kernel_reserve();
+}
+
+void moy_kernel_game_light(void) {
+    moy_kernel_first_light();
+}
+#endif
+
 void moy_pages_boot(void);
 #pragma weak moy_pages_boot
 #include "moy_hot.h"
@@ -2047,6 +2084,15 @@ void app_main(void) {
     // MOY: the crash intake, before anything can overwrite the evidence.
     moy_kernel_intake();
     moy_kernel_notes_start();
+
+    // MOY: a game's start (moy_game_boot.c) makes no VM and no VM task. One with no room for
+    // its own starts again, into the console.
+    if (moy_l2_is_game()) {
+        if (!moy_game_boot()) {
+            esp_restart();
+        }
+        return;
+    }
 
     // Create and transfer control to the MicroPython task.
     xTaskCreatePinnedToCore(moy_vm_task, "mp_task", MICROPY_TASK_STACK_SIZE / sizeof(StackType_t), NULL, MP_TASK_PRIORITY, &mp_main_task_handle, MP_TASK_COREID);

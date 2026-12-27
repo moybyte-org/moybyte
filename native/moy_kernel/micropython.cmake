@@ -35,6 +35,10 @@ target_sources(usermod_moy_kernel INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/moy_recovery_floor.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_wd.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_l2.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_game_boot.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_game_card.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_game_file.c
+    ${CMAKE_CURRENT_LIST_DIR}/moy_game_view.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_kmem.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_kmem_who.c
     ${CMAKE_CURRENT_LIST_DIR}/moy_mem.c
@@ -93,7 +97,8 @@ target_link_options(usermod_moy_kernel INTERFACE "-Wl,--wrap=esp_panic_handler"
 # A P4's L2 cache, sized by each start and not by the image (moy_l2.c).
 if(CONFIG_IDF_TARGET_ESP32P4 AND CONFIG_CACHE_L2_CACHE_512KB)
     target_link_options(usermod_moy_kernel INTERFACE "-Wl,--wrap=cache_hal_init"
-        "-Wl,--wrap=soc_get_available_memory_regions")
+        "-Wl,--wrap=soc_get_available_memory_regions"
+        "-Wl,--wrap=esp_psram_extram_reserve_dma_pool")
 endif()
 
 # The frame's hot code at the head of the S3's flash text (moy_hot.c): the

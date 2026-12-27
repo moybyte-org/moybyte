@@ -25,6 +25,7 @@
 #include "lib/oofatfs/diskio.h"
 #include "moy_cache.h"
 #include "moy_cat.h"
+#include "moy_files.h"
 #include "moy_fs.h"
 #include "moy_journal.h"
 #include "moy_json.h"
@@ -43,7 +44,8 @@
         } \
 } while (0)
 
-static int medium, scase;
+static int medium, scase;       // 0 a FAT card (FAT12), 1 littlefs, 2 an exFAT card, 3 a FAT32 card
+#define CARD (medium != 1)
 static long cut_at = -1;        // -1: no cut
 static long writes;
 static long last_cut = -1;   // the cut the sequence under check was made with             // block writes made since the medium was armed
@@ -96,15 +98,56 @@ void moy_store_free(void *q, size_t n) {
 // -- the media -------------------------------------------------------------------------
 
 #define SECTOR 512u
-#define SECTORS 512u
+// exFAT's least volume, and one of FAT32's least number of clusters.
+#define SECTORS (medium == 3 ? SECTORS_MOST : medium == 2 ? 4096u : 512u)
+#define SECTORS_MOST 70000u
 #define LBLOCK 512u
 #define LBLOCKS 256u
 
-static uint8_t disk[SECTORS * SECTOR];
+// The RAM card, the sectors ever written: one never written reads as zeros.
+#define POOL 4096u
+typedef struct {
+    uint16_t at[SECTORS_MOST];          // the sector's place in `px`, 0 none
+    uint16_t n;
+    uint8_t px[POOL + 1u][SECTOR];
+} disk_t;
+static disk_t disk;
+
+static void disk_copy(disk_t *to, const disk_t *from) {
+    memcpy(to->at, from->at, SECTORS * sizeof to->at[0]);
+    memcpy(to->px, from->px, (from->n + 1u) * SECTOR);
+    to->n = from->n;
+}
+
+static uint8_t *disk_at(uint32_t s) {
+    if (disk.at[s] == 0) {
+        CHECK(disk.n < POOL);
+        disk.at[s] = ++disk.n;
+        memset(disk.px[disk.n], 0, SECTOR);
+    }
+    return disk.px[disk.at[s]];
+}
+
 static uint8_t flash[LBLOCKS * LBLOCK];
 #define PLOG_SECTORS 4u
 #define LOG_CASE(c) ((c) >= 18)  // with the pmem log on the flash medium
 static uint8_t plog[PLOG_SECTORS * MOY_PLOG_SECTOR];
+
+static int torn;                        // the cut leaves the first half (1) or the last (2) of the
+static uint32_t note;                   // move note's sector, where it falls on it
+static uint32_t unread;                 // the card does not read this sector
+static int refuses;                     // the card takes no write
+static long fail_at = -1;               // the first write the card refuses, and says so
+static long fail_for = 1;               // how many it refuses from there
+static int said_no;                     // it did, in the run under check
+static int notes = 1, cut_notes = 1;    // whether the firmware makes the move note, and the
+                                        // one the power goes under
+
+static int lies;                        // what is wrong with the note after the cut (lie())
+
+// Whether the mount after a cut can tell a pair: there was a note, and it says
+// where the two are.
+#define SETTLES (notes && cut_notes && lies != 2 && !(lies != 0 && medium == 2))
 
 static int lands(void) {
     long k = writes++;
@@ -117,12 +160,25 @@ static int ram_io(void *ctx, uint32_t start, uint8_t *buf, uint32_t n, int write
     if ((size_t)start + n > SECTORS) {
         return 1;
     }
+    if (!write && unread != 0 && start <= unread && unread < start + n) {
+        return 1;
+    }
+    if (write && fail_at >= 0 && writes + (long)n > fail_at && writes < fail_at + fail_for) {
+        writes = writes < fail_at ? fail_at + 1 : writes + 1;
+        return 1;
+    }
     for (uint32_t i = 0; i < n; i++) {
-        uint8_t *at = disk + ((size_t)start + i) * SECTOR;
+        const uint8_t *from = buf + (size_t)i * SECTOR;
         if (!write) {
-            memcpy(buf + (size_t)i * SECTOR, at, SECTOR);
+            memcpy(buf + (size_t)i * SECTOR, disk.px[disk.at[start + i]], SECTOR);
         } else if (lands()) {
-            memcpy(at, buf + (size_t)i * SECTOR, SECTOR);
+            if (disk.at[start + i] != 0 || memcmp(from, disk.px[0], SECTOR) != 0) {
+                memcpy(disk_at(start + i), from, SECTOR);
+            }
+        } else if (torn != 0 && writes - 1 == cut_at && note != 0 && start + i == note) {
+            size_t half = SECTOR / 16u;         // inside what the note says
+            memcpy(disk_at(start + i) + (torn == 2) * half, buf + (size_t)i * SECTOR + (torn == 2) * half,
+                   torn == 2 ? SECTOR - half : half);
         }
     }
     return 0;
@@ -141,6 +197,9 @@ DRESULT disk_read(void *drv, BYTE *buff, DWORD sector, UINT count) {
 }
 
 DRESULT disk_write(void *drv, const BYTE *buff, DWORD sector, UINT count) {
+    if (refuses) {
+        return RES_WRPRT;
+    }
     (void)drv;
     return moy_cache_write(&cache, buff, sector, count) == 0 ? RES_OK : RES_PARERR;
 }
@@ -241,27 +300,29 @@ static const struct lfs2_config lcfg = {
 static FATFS fatfs;
 static lfs2_t lfs;
 static int mounted;
+static int old_card;                    // the firmware makes no move note (moy_vol.h)
 
 int moy_vol_at(const char *path, moy_vol_t *v, const char **rest) {
     if (!mounted) {
         return MOY_ENODEV;
     }
-    v->kind = medium == 0 ? MOY_VOL_KIND_FAT : MOY_VOL_KIND_LFS2;
-    v->fs = medium == 0 ? (void *)&fatfs : (void *)&lfs;
+    v->kind = CARD ? MOY_VOL_KIND_FAT : MOY_VOL_KIND_LFS2;
+    v->fs = CARD ? (void *)&fatfs : (void *)&lfs;
     *rest = path;
     return 0;
 }
 
 static void format(void) {
     cut_at = -1;
-    if (medium == 0) {
+    if (CARD) {
         moy_cache_drop_all(&cache);
         cache.every = 0;
         static uint8_t work[SECTOR];
-        memset(disk, 0, sizeof disk);
+        memset(disk.at, 0, sizeof disk.at);
+        disk.n = 0;
         memset(&fatfs, 0, sizeof fatfs);
         fatfs.drv = NULL;
-        CHECK(f_mkfs(&fatfs, FM_FAT | FM_SFD, 0, work, sizeof work) == FR_OK);
+        CHECK(f_mkfs(&fatfs, (medium == 3 ? FM_FAT32 : medium == 2 ? FM_EXFAT : FM_FAT) | FM_SFD, 0, work, sizeof work) == FR_OK);
     } else {
         memset(flash, 0xff, sizeof flash);
         CHECK(lfs2_format(&lfs, &lcfg) == 0);
@@ -270,13 +331,18 @@ static void format(void) {
 }
 
 static void mount(void) {
-    if (medium == 0) {
+    if (CARD) {
         moy_cache_drop_all(&cache);
         cache.every = 0;
         memset(&fatfs, 0, sizeof fatfs);
         CHECK(f_mount(&fatfs) == FR_OK);
         cache.base = (uint32_t)fatfs.database;
         cache.every = fatfs.csize;
+        if (!old_card) {
+            int rc = moy_vol_fat_moves(&fatfs);
+            note = fatfs.movesect;
+            CHECK(cut_at >= 0 || (rc == 0 && fatfs.movesect != 0));
+        }
     } else {
         memset(&lfs, 0, sizeof lfs);
         CHECK(lfs2_mount(&lfs, &lcfg) == 0);
@@ -341,7 +407,7 @@ static void scan_all(const char *root) {
         snprintf(p, sizeof p, "/carts/c%d.moy", i);
         moy_cat_load(p, 0, count_cart, NULL, NULL);
     }
-    if (medium == 0) {
+    if (CARD) {
         CHECK(fatfs.cdir == cdir);
     }
     CHECK(scratch == 0);
@@ -492,10 +558,14 @@ static void run_cat(const uint8_t *data, size_t size) {
 #define DEST "/carts/a.moy/.journal/0001.snap"
 #define DEST_HERE "/carts/a.moy/0001.snap"
 
-#define NCASES 28
+#define NCASES 30
+#define SAVE_CASE 28                    // a compiled cart's written file (moy_files.h)
+#define MOVE_CASE 29                    // a folder moved into another
+#define AGAIN(c) ((c) <= 6 || (c) == SAVE_CASE) // writes that may run twice
+#define NAMES(c) ((c) == 2 || (c) >= SAVE_CASE) // two names of one file while it lasts
 #define UF_CASE(c) ((c) >= 12 && (c) <= 15)
 #define PM_CASE(c) ((c) >= 16 && (c) <= 21)
-#define JR_CASE(c) ((c) >= 22)
+#define JR_CASE(c) ((c) >= 22 && (c) <= 27)
 
 static char v1[3000], v2[3000];
 static size_t n1, n2;
@@ -930,12 +1000,145 @@ static void jr_verify(void) {
     CHECK(jr_version() & 2);
 }
 
+// -- a cart's written file: case 28 ---------------------------------------------------
+
+#define SAVE "saves/card.sav"
+
+static void save_write(const char *v, size_t n) {
+    moy_files_t *f = moy_files_open(JCART);
+    CHECK(f != NULL);
+    int32_t got = moy_files_write(f, (const uint8_t *)SAVE, strlen(SAVE), (const uint8_t *)v,
+                                  (uint32_t)n);
+    // With no note an exFAT card may refuse to put a file over another.
+    CHECK(cut_at >= 0 || fail_at >= 0 || got == 0 || (medium == 2 && !(notes && cut_notes)));
+    moy_files_close(f);
+}
+
+// Whole, of either version, in the file the cart's next start reads.
+static void save_verify(void) {
+    static uint8_t got[4096];
+    moy_files_t *f = moy_files_open(JCART);
+    CHECK(f != NULL);
+    int32_t n = moy_files_read_written(f, (const uint8_t *)SAVE, strlen(SAVE), 0, got, sizeof got);
+    CHECK((n == (int32_t)n1 && memcmp(got, v1, n1) == 0)
+          || (n == (int32_t)n2 && memcmp(got, v2, n2) == 0));
+    moy_files_close(f);
+}
+
+// -- the FAT volume's soundness ---------------------------------------------------------
+
+#define HEADS 256
+static DWORD heads[HEADS];
+static int nheads;
+
+static void head(DWORD c) {
+    for (int i = 0; i < nheads; i++) {
+        CHECK(heads[i] != c);           // two names of one chain
+    }
+    CHECK(nheads < HEADS);
+    heads[nheads++] = c;
+}
+
+// Every file under `dir` reads to its size, and no chain has two names.
+static void sound_dir(const char *dir) {
+    FF_DIR d;
+    FILINFO i;
+    CHECK(f_opendir(&fatfs, &d, dir) == FR_OK);
+    while (f_readdir(&d, &i) == FR_OK && i.fname[0] != 0) {
+        char p[256];
+        CHECK(snprintf(p, sizeof p, "%s/%s", dir, i.fname) < (int)sizeof p);
+        if (i.fattrib & AM_DIR) {
+            FF_DIR sub;
+            CHECK(f_opendir(&fatfs, &sub, p) == FR_OK);
+            head(sub.obj.sclust);
+            f_closedir(&sub);
+            sound_dir(p);
+            continue;
+        }
+        static uint8_t got[SECTOR];
+        FIL f;
+        UINT n = 0;
+        FSIZE_t all = 0;
+        CHECK(f_open(&fatfs, &f, p, FA_READ) == FR_OK);
+        if (f.obj.sclust != 0) {
+            head(f.obj.sclust);
+        }
+        do {
+            CHECK(f_read(&f, got, sizeof got, &n) == FR_OK);
+            all += n;
+        } while (n != 0);
+        CHECK(all == i.fsize);
+        f_close(&f);
+    }
+    f_closedir(&d);
+}
+
+static void sound(void) {
+    if (CARD && SETTLES) {
+        nheads = 0;
+        sound_dir("");
+    }
+}
+
+// The empty files before a folder's others: where two names of one file sit in
+// two sectors of the folder moves with them.
+static unsigned pad;
+
+static void padded(const char *dir) {
+    for (unsigned i = 0; i < pad; i++) {
+        char p[64];
+        snprintf(p, sizeof p, "%s/p%u", dir, i);
+        CHECK(moy_fs_write(p, "", 0) == 0);
+    }
+}
+
+// -- a folder moved into another: case 29 ------------------------------------------------
+
+static void move_before(void) {
+    CHECK(moy_fs_mkdir("/from") == 0 && moy_fs_mkdir("/to") == 0);
+    CHECK(moy_fs_write("/from/mark", "/from", 5) == 0 && moy_fs_write("/to/mark", "/to", 3) == 0);
+    padded("/from");
+    padded("/to");
+    CHECK(moy_fs_mkdir("/from/d") == 0 && moy_fs_write("/from/d/f", v1, n1) == 0);
+}
+
+// In the one or the other, its file whole; in one alone, and that one what its
+// `..` names, where the card has its note.
+static void move_verify(void) {
+    static const char *const in[] = { "/from", "/to" };
+    int at = 0;
+    for (int i = 0; i < 2; i++) {
+        char p[32];
+        moy_buf_t b;
+        snprintf(p, sizeof p, "%s/d/f", in[i]);
+        if (moy_fs_read_file(p, (size_t)-1, &b) != 0) {
+            continue;
+        }
+        at++;
+        CHECK(same(&b, v1, n1));
+        moy_buf_free(&b);
+        if (CARD && medium != 2 && SETTLES) {
+            snprintf(p, sizeof p, "%s/d/../mark", in[i]);
+            CHECK(moy_fs_read_file(p, (size_t)-1, &b) == 0);
+            CHECK(strcmp(b.p, in[i]) == 0);
+            moy_buf_free(&b);
+        }
+    }
+    CHECK(at == 1 || (at == 2 && !SETTLES));
+}
+
 static void before(int with_v1) {
     format();
     mount();
     moy_fs_root(ROOT);
     CHECK(moy_fs_mkdir(ROOT) == 0);
     CHECK(moy_fs_mkdir("/carts/a.moy") == 0);
+    if (AGAIN(scase)) {
+        CHECK(moy_fs_mkdir("/apps") == 0 && moy_fs_mkdir("/apps/a") == 0);
+        padded(ROOT);
+        padded("/carts/a.moy");
+        padded("/apps/a");
+    }
     CHECK(moy_fs_mkdir("/carts/a.moy/.journal") == 0);
     if (with_v1) {
         CHECK(moy_fs_publish(FILE_A, v1, n1) == 0);
@@ -970,6 +1173,12 @@ static void before(int with_v1) {
     if (JR_CASE(scase)) {
         jr_before();
     }
+    if (scase == SAVE_CASE) {
+        save_write(v1, n1);
+    }
+    if (scase == MOVE_CASE) {
+        move_before();
+    }
     unmount_cold();
 }
 
@@ -987,6 +1196,7 @@ static void before(int with_v1) {
 //   16 pmem records written over one           17 pmem records where there was none
 //   22 a save of three files, journaled as one step (jr_sequence)
 //   23 undo over it   24 a save with a recording   25 undo over that   26 a thinning
+//   28 a compiled cart's save over its last  29 a folder moved into another
 static void sequence(void) {
     if (scase != 1) {
         moy_fs_root(ROOT);
@@ -997,6 +1207,14 @@ static void sequence(void) {
     }
     if (JR_CASE(scase)) {
         jr_sequence();
+        return;
+    }
+    if (scase == SAVE_CASE) {
+        save_write(v2, n2);
+        return;
+    }
+    if (scase == MOVE_CASE) {
+        moy_fs_rename("/from/d", "/to/d");
         return;
     }
     if (UF_CASE(scase)) {
@@ -1046,14 +1264,28 @@ static void sequence(void) {
     }
 }
 
+// The empty files are all there still.
+static void pads_verify(const char *dir) {
+    for (unsigned i = 0; i < pad; i++) {
+        char p[64];
+        moy_buf_t b;
+        snprintf(p, sizeof p, "%s/p%u", dir, i);
+        CHECK(moy_fs_read_file(p, (size_t)-1, &b) == 0);
+        moy_buf_free(&b);
+    }
+}
+
 // After the power came back: every file reads as before or as written.
 static void verify(int had_v1) {
     mount();
+    sound();
     if (scase != 1) {
         moy_fs_root(ROOT);
     }
     moy_buf_t b;
-    if (PM_CASE(scase)) {
+    if (scase == SAVE_CASE) {
+        save_verify();
+    } else if (PM_CASE(scase)) {
         pm_verify();
     } else if (JR_CASE(scase)) {
         jr_verify();
@@ -1128,18 +1360,11 @@ static void verify(int had_v1) {
         CHECK(strcmp(b.p, "[1]") == 0);
         moy_buf_free(&b);
     } else if (scase == 2) {
-        int rc = moy_fs_read_file(FILE_B, (size_t)-1, &b);
-        if (rc == 0) {
-            CHECK(same(&b, v1, n1) || same(&b, v2, n2));
-            moy_buf_free(&b);
-        } else {
-            // FAT's rename does not replace: between the remove and the rename
-            // the new bytes are whole beside it, and nothing else is lost.
-            CHECK(medium == 0);
-            CHECK(moy_fs_read_file(FILE_B ".tmp", (size_t)-1, &b) == 0);
-            CHECK(same(&b, v2, n2));
-            moy_buf_free(&b);
-        }
+        CHECK(moy_fs_read_file(FILE_B, (size_t)-1, &b) == 0);
+        CHECK(same(&b, v1, n1) || same(&b, v2, n2));
+        moy_buf_free(&b);
+    } else if (scase == MOVE_CASE) {
+        move_verify();
     } else {
         for (int pass = 0; pass < 2; pass++) {      // the second read: healed
             int rc = moy_fs_read(FILE_A, NULL, &b);
@@ -1156,28 +1381,121 @@ static void verify(int had_v1) {
             moy_buf_free(&b);
         }
     }
+    if (CARD && scase == MOVE_CASE) {
+        pads_verify("/from");
+        pads_verify("/to");
+    } else if (CARD && AGAIN(scase)) {
+        pads_verify("/carts/a.moy");
+        pads_verify("/apps/a");
+    }
     scan_all(ROOT);
     unmount_cold();
 }
 
-static uint8_t image_before[sizeof disk > sizeof flash ? sizeof disk : sizeof flash];
-static uint8_t plog_before[sizeof plog];
+static disk_t image_before, image_cut;
+static uint8_t flash_before[sizeof flash], plog_before[sizeof plog];
 
 static void save_image(void) {
-    memcpy(image_before, medium == 0 ? disk : flash, medium == 0 ? sizeof disk
-                                                                  : sizeof flash);
+    if (CARD) {
+        disk_copy(&image_before, &disk);
+    } else {
+        memcpy(flash_before, flash, sizeof flash);
+    }
     memcpy(plog_before, plog, sizeof plog);
 }
 
 static void load_image(void) {
-    memcpy(medium == 0 ? disk : flash, image_before, medium == 0 ? sizeof disk
-                                                                  : sizeof flash);
+    if (CARD) {
+        disk_copy(&disk, &image_before);
+    } else {
+        memcpy(flash, flash_before, sizeof flash);
+    }
     memcpy(plog, plog_before, sizeof plog);
+}
+
+// The power goes a second time, at each write of the start that puts the first
+// cut right.
+static void cut_twice(int had_v1) {
+    disk_copy(&image_cut, &disk);
+    writes = 0;
+    verify(had_v1);
+    long total = writes;
+    for (long j = 0; j < total; j++) {
+        disk_copy(&disk, &image_cut);
+        writes = 0;
+        cut_at = j;
+        mount();
+        if (scase == SAVE_CASE) {
+            moy_files_close(moy_files_open(JCART));
+        }
+        cut_at = -1;
+        unmount_cold();
+        verify(had_v1);
+    }
+}
+
+// The card refuses one write, each of the sequence's in turn, and goes on: the
+// console tidies up after it, writes again in the same visit where `more`, and
+// starts again.
+static long every_refusal(int had_v1, long total) {
+    said_no = 1;
+    for (int more = 0; more < 2; more++) {
+        for (long k = 0; k < total; k++) {
+            load_image();
+            mount();
+            writes = 0;
+            fail_at = last_cut = k;
+            sequence();
+            if (more) {
+                sequence();
+            }
+            fail_at = -1;
+            CHECK(!CARD || fatfs.movesect != 0 || !notes);     // one refused, and the next is noted
+            unmount_cold();
+            verify(had_v1);
+        }
+    }
+    said_no = 0;
+    return 2 * total;
+}
+
+// What the note says is not what the folder holds: 1, the old entry's block
+// begins at the folder's first entry, other files' among them; 2, the old
+// entry is the new one.
+static uint32_t note_sum(const uint8_t *b, size_t n) {
+    uint32_t h = 0x811c9dc5u;
+    for (size_t i = 0; i < n; i++) {
+        h = (h ^ b[i]) * 16777619u;
+    }
+    return h;
+}
+
+static void lie(void) {
+    uint8_t *b = disk_at(note);
+    if (memcmp(b + 8, b + 32, 24) == 0) {
+        return;                         // no rename noted yet
+    }
+    uint32_t top;
+    memcpy(&top, b + 8 + 16, 4);
+    if (medium == 2 && top % SECTOR == SECTOR - 32u) {
+        return;                         // the one entry that needs its note whole
+    }
+    if (lies == 1) {
+        memset(b + 32 + 16, 0, 4);
+    } else {
+        memcpy(b + 32, b + 8, 24);
+        b[32 + 8] ^= 1u;                // the same place, said another way
+    }
+    uint32_t sum = note_sum(b, 56);
+    memcpy(b + 56, &sum, 4);
+    sum = note_sum(b, 64);
+    memcpy(b + 64, &sum, 4);
 }
 
 // Every cut of one sequence: the number of cuts made.
 static long every_cut(void) {
     int had_v1 = scase != 3 && scase != 7;
+    old_card = !notes;
     before(had_v1);
     save_image();
     mount();                    // uncut, to count its writes
@@ -1190,32 +1508,372 @@ static long every_cut(void) {
     verify(had_v1);
     for (long k = 0; k <= total; k++) {
         load_image();
+        old_card = !cut_notes;
         mount();
         writes = 0;
         cut_at = last_cut = k;
         sequence();
         cut_at = -1;
         unmount_cold();
-        verify(had_v1);
+        old_card = !notes;
+        if (lies != 0) {
+            lie();
+        }
+        if (CARD && NAMES(scase)) {
+            cut_twice(had_v1);
+        } else {
+            verify(had_v1);
+        }
+        if (AGAIN(scase)) {         // the next run writes again, uncut
+            mount();
+            sequence();
+            unmount_cold();
+            verify(had_v1);
+        }
     }
-    return total + 1;
+    return total + 1 + (CARD && NAMES(scase) ? every_refusal(had_v1, total) : 0);
 }
 
-static long matrix(void) {
+// A card with a pair of names and no room, then one that takes no write: each
+// mounts and reads, and the first gets its note once it has room.
+static void refused(void) {
+    medium = 0;
+    scase = SAVE_CASE;
+    n1 = 700;
+    n2 = 1900;
+    fill(v1, n1, 7u, 1);
+    fill(v2, n2, 99u, 1);
+    old_card = 1;
+    before(1);
+    mount();
+    static uint8_t some[SECTOR];
+    FIL f;
+    UINT n = 1;
+    CHECK(f_open(&fatfs, &f, "/fill", FA_WRITE | FA_CREATE_ALWAYS) == FR_OK);
+    while (n != 0) {
+        CHECK(f_write(&f, some, sizeof some, &n) == FR_OK);
+    }
+    CHECK(f_close(&f) == FR_OK);
+    unmount_cold();
+    old_card = 0;
+    for (int pass = 0; pass < 3; pass++) {      // full, read only, and with room again
+        refuses = pass == 1;
+        memset(&fatfs, 0, sizeof fatfs);
+        moy_cache_drop_all(&cache);
+        cache.every = 0;
+        CHECK(f_mount(&fatfs) == FR_OK);
+        moy_vol_fat_moves(&fatfs);
+        CHECK((fatfs.movesect != 0) == (pass == 2));
+        mounted = 1;
+        save_verify();
+        sound();
+        if (pass == 1) {
+            refuses = 0;
+            CHECK(f_unlink(&fatfs, "/fill") == FR_OK);
+        }
+        unmount_cold();
+    }
+}
+
+// The first mount of a card with no note, cut at each of its writes, twice
+// over; the note's file taken away while the card is mounted; and its sector
+// not read once. Each time the renames have their note again.
+static long first_notes(void) {
+    long cuts = 0;
+    scase = 2;
+    n1 = 700;
+    n2 = 1900;
+    fill(v1, n1, 7u, 1);
+    fill(v2, n2, 99u, 1);
+    for (medium = 0; medium < 4; medium += medium == 0 ? 2 : 1) {
+        old_card = 1;
+        before(1);
+        old_card = 0;
+        save_image();
+        writes = 0;
+        mount();
+        long total = writes;
+        CHECK(total > 0);
+        unmount_cold();
+        for (long k = 0; k <= total; k++, cuts++) {
+            load_image();
+            writes = 0;
+            cut_at = last_cut = k;
+            mount();
+            cut_at = -1;
+            unmount_cold();
+            cut_twice(1);
+        }
+        last_cut = -1;
+
+        load_image();
+        mount();
+        CHECK(f_unlink(&fatfs, "/moybyte/.move") == FR_OK);
+        for (int i = 0; i < 9; i++) {           // another file has its sector
+            char p[16];
+            snprintf(p, sizeof p, "/q%d", i);
+            CHECK(moy_fs_write(p, v1, n1) == 0);
+        }
+        memcpy(disk_at(note), v1, 16);
+        moy_cache_drop_all(&cache);
+        sequence();
+        CHECK(fatfs.movesect != 0 && !fatfs.movelost);
+        unmount_cold();
+        verify(1);
+
+        load_image();
+        mount();
+        unread = note;
+        moy_cache_drop_all(&cache);
+        sequence();
+        unread = 0;
+        CHECK(fatfs.movesect == note && !fatfs.movelost);
+        unmount_cold();
+        verify(1);
+    }
+    return cuts;
+}
+
+// -- a program's own files, by FatFs alone -----------------------------------------------
+
+#define MOVE_OVER_FILE(src, dst) f_move(&fatfs, src, dst, 1)   // MicroPython's os.rename
+
+static FRESULT put_file(const char *path, const char *v, size_t n) {
+    FIL f;
+    UINT got = 0;
+    FRESULT r = f_open(&fatfs, &f, path, FA_WRITE | FA_CREATE_ALWAYS);
+    if (r == FR_OK) {
+        r = f_write(&f, v, (UINT)n, &got);
+        FRESULT shut = f_close(&f);
+        r = r != FR_OK ? r : got != n ? FR_DENIED : shut;
+    }
+    return r;
+}
+
+static int is_file(const char *path, const char *v, size_t n) {
+    static uint8_t got[4096];
+    FIL f;
+    UINT k = 0;
+    if (f_open(&fatfs, &f, path, FA_READ) != FR_OK) {
+        return 0;
+    }
+    CHECK(f_read(&f, got, sizeof got, &k) == FR_OK && k == f.obj.objsize);
+    f_close(&f);
+    return k == n && memcmp(got, v, n) == 0;
+}
+
+static void own_folder(void) {
+    format();
+    mount();
+    CHECK(f_mkdir(&fatfs, "/a") == FR_OK);
+    for (unsigned i = 0; i < pad; i++) {
+        char p[16];
+        snprintf(p, sizeof p, "/a/p%u", i);
+        CHECK(put_file(p, "", 0) == FR_OK);
+    }
+    CHECK(put_file("/a/x", v1, n1) == FR_OK && put_file("/a/keep", v1, n1) == FR_OK);
+}
+
+// The card refuses the writes of a rename over a file, `fail_for` of them from
+// each: the program is told or the file is there, takes its own away as told,
+// writes another and tries again.
+static long rename_refused(void) {
+    static const long runs[] = { 1, 2, 3, 7, 1000000 };
+    static char v3[300];
+    long cuts = 0;
+    fill(v3, sizeof v3, 5u, 1);
+    for (size_t m = 0; m < sizeof runs / sizeof runs[0]; m++) {
+        own_folder();
+        CHECK(put_file("/a/x.new", v2, n2) == FR_OK);
+        unmount_cold();
+        save_image();
+        for (long k = 0, more = 1; more; k++, cuts++) {
+            load_image();
+            mount();
+            writes = 0;
+            last_cut = k;
+            fail_at = k;
+            fail_for = runs[m];
+            FRESULT r = MOVE_OVER_FILE("/a/x.new", "/a/x");
+            more = writes > k;
+            fail_at = -1;
+            if (k & 1) {
+                CHECK(is_file("/a/x", v2, n2) || (r != FR_OK && is_file("/a/x", v1, n1)));
+            }
+            CHECK(r != FR_OK || is_file("/a/x", v2, n2));
+            if (r != FR_OK) {
+                f_unlink(&fatfs, "/a/x.new");
+            }
+            CHECK(is_file("/a/x", v2, n2) || (r != FR_OK && is_file("/a/x", v1, n1)));
+            CHECK(put_file("/a/x.new", v3, sizeof v3) == FR_OK);
+            CHECK(MOVE_OVER_FILE("/a/x.new", "/a/x") == FR_OK);
+            unmount_cold();
+            mount();
+            CHECK(is_file("/a/x", v3, sizeof v3) && is_file("/a/keep", v1, n1));
+            sound();
+            unmount_cold();
+        }
+        fail_for = 1;
+    }
+    last_cut = -1;
+    return cuts;
+}
+
+// Two names an older version left, and a program that writes the one anew,
+// longer or shorter, and puts it over the other.
+static long leftover_pair(void) {
+    long pairs = 0;
+    old_card = 1;
+    own_folder();
+    CHECK(f_rename(&fatfs, "/a/x", "/a/x.new") == FR_OK);
+    unmount_cold();
+    save_image();
+    for (long k = 0, more = 1; more; k++) {
+        old_card = 1;
+        load_image();
+        mount();
+        writes = 0;
+        cut_at = last_cut = k;
+        CHECK(f_rename(&fatfs, "/a/x.new", "/a/x") == FR_OK);
+        more = writes > k;
+        cut_at = -1;
+        unmount_cold();
+        old_card = 0;
+        mount();
+        if (is_file("/a/x", v1, n1) && is_file("/a/x.new", v1, n1)) {
+            pairs++;
+            CHECK(put_file("/a/x.new", v2, n2) == FR_OK);
+            CHECK(MOVE_OVER_FILE("/a/x.new", "/a/x") == FR_OK);
+            CHECK(is_file("/a/x", v2, n2) && is_file("/a/keep", v1, n1));
+            sound();
+        }
+        unmount_cold();
+    }
+    last_cut = -1;
+    return pairs;
+}
+
+// A file open for writing while another task puts one over it, or removes it
+// and makes another in its place: what the late writes hold goes nowhere, and
+// the writer is told.
+static void open_meanwhile(void) {
+    for (int how = 0; how < 8; how++) {
+        own_folder();
+        CHECK(put_file("/a/x.new", v2, n2) == FR_OK);
+        FIL f;
+        UINT n;
+        CHECK(f_open(&fatfs, &f, how & 4 ? "/a/new" : "/a/x", FA_WRITE | FA_CREATE_ALWAYS) == FR_OK);
+        const char *at = how & 4 ? "/a/new" : "/a/x";
+        CHECK(f_write(&f, v1, 600, &n) == FR_OK);
+        if (how & 1) {
+            CHECK(f_sync(&f) == FR_OK);
+        }
+        if (how & 2) {
+            CHECK(f_unlink(&fatfs, at) == FR_OK);
+            CHECK(put_file(at, v2, n2) == FR_OK);
+        } else {
+            CHECK(MOVE_OVER_FILE("/a/x.new", at) == FR_OK);
+        }
+        CHECK(put_file("/a/late", v2, n2) == FR_OK);
+        FRESULT r = f_write(&f, v1, 600, &n);
+        FRESULT shut = f_close(&f);
+        CHECK(is_file(at, v2, n2) && is_file("/a/late", v2, n2) && is_file("/a/keep", v1, n1));
+        CHECK(r != FR_OK || shut != FR_OK);
+        unmount_cold();
+        mount();
+        CHECK(is_file(at, v2, n2) && is_file("/a/late", v2, n2) && is_file("/a/keep", v1, n1));
+        sound();
+        unmount_cold();
+    }
+}
+
+// The note's file is another's, by name or by the clusters it names.
+static void note_not_ours(void) {
+    old_card = 1;
+    own_folder();
+    CHECK(f_mkdir(&fatfs, "/moybyte") == FR_OK && put_file("/moybyte/.move", v2, n2) == FR_OK);
+    unmount_cold();
+    old_card = 0;
+    mount();
+    CHECK(fatfs.movesect != 0);
+    CHECK(is_file("/moybyte/.move.old", v2, n2));
+    sound();
+    unmount_cold();
+}
+
+static long programs(void) {
+    long cuts = 0, pairs = 0;
+    scase = 0;
+    n1 = 1900;
+    n2 = 700;
+    fill(v1, n1, 7u, 1);
+    fill(v2, n2, 99u, 1);
+    for (int i = 0; i < 6; i++) {
+        medium = i % 3 == 0 ? 0 : i % 3 + 1;
+        if (i == 3) {                   // the new one the longer
+            n1 = 700;
+            n2 = 1900;
+        }
+        for (pad = 0; pad < 16u; pad++) {
+            pairs += leftover_pair();
+            cuts += rename_refused();
+        }
+        pad = 0;
+        open_meanwhile();
+        note_not_ours();
+    }
+    CHECK(pairs > 0);
+    return cuts;
+}
+
+#define ROUNDS 15
+
+// One round of the matrix, or with -1 all of them.
+static long matrix(int only) {
     static const size_t sizes[][2] = { {700, 1900}, {1900, 700}, {1200, 1200},
                                        {0, 300} };
     long cuts = 0;
-    for (medium = 0; medium < 2; medium++) {
+    // Rounds 3 and 4 are a FAT card whose cut write had no move note: under a
+    // firmware that makes none before and after, a pair stays and is read and
+    // written over as the store does it; and with the card in a console that
+    // does before and after, its note is of an older rename. Rounds 5 and 6 cut
+    // the note's own sector in two. Round 7 is a FAT32 card, and in rounds 8
+    // to 13 the note says what the folder does not hold (lie()), on each FAT.
+    // Round 14 is an exFAT card with no note.
+    if (only <= 0) {
+        refused();
+        cuts += first_notes();
+        cuts += programs();
+    }
+    for (int round = 0; round < ROUNDS; round++) {
+        if (only >= 0 && round != only) {
+            continue;
+        }
+        notes = round != 3 && round != 14;
+        cut_notes = notes && round != 4;
+        torn = round == 5 || round == 6 ? round - 4 : 0;
+        lies = round < 8 || round == 14 ? 0 : (round & 1) + 1;
+        medium = round < 3 ? round : round == 7 || round > 11 ? 3 : round > 9 ? 2 : 0;
+        medium = round == 14 ? 2 : medium;
         for (scase = 0; scase < NCASES; scase++) {
-            for (size_t s = 0; s < sizeof sizes / sizeof sizes[0]; s++) {
+            if (round >= 2 && !NAMES(scase)) {
+                continue;
+            }
+            for (size_t s = 0; s < (round >= 2 ? 1u : sizeof sizes / sizeof sizes[0]); s++) {
                 n1 = sizes[s][0];
                 n2 = sizes[s][1];
                 fill(v1, n1, 7u + (unsigned)s, 1);
                 fill(v2, n2, 99u + (unsigned)s, 1);
-                cuts += every_cut();
+                pad = CARD && AGAIN(scase) && !NAMES(scase) ? 5u * (unsigned)s : 0u;
+                do {
+                    cuts += every_cut();
+                } while (CARD && s == 0 && NAMES(scase) && (pad += round == 0 || round == 2 ? 1u : 3u) < 16u);
+                pad = 0;
             }
         }
     }
+    notes = cut_notes = 1;
+    torn = lies = 0;
     medium = scase = 0;
     return cuts;
 }
@@ -1259,7 +1917,7 @@ static void run(const uint8_t *data, size_t size) {
 #if defined(MOY_FS_FUZZ_MAIN)
 int main(int argc, char **argv) {
     if (argc > 1 && strcmp(argv[1], "--matrix") == 0) {
-        long cuts = matrix();
+        long cuts = matrix(argc > 2 ? atoi(argv[2]) : -1);
         printf("fuzz_fs: matrix of %ld cuts, ok; card cache %lu hits checked, "
                "%lu zero runs\n", cuts, (unsigned long)cache.hits, (unsigned long)cache.runs);
         return 0;

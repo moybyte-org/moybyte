@@ -116,10 +116,6 @@ def make(root, app, name):
         part = path + PART
         with open(part, "wb") as f:
             f.write(secret)
-        try:
-            os.remove(path)
-        except OSError:
-            pass
         os.rename(part, path)
     return _hex(c.x25519(secret))
 

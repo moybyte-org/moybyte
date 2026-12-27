@@ -13,6 +13,8 @@
 //   moy_kernel.light()             (what the panel's light read as it was first lit, and reads now)
 //   moy_kernel.app()               ms after a power-on app_main began (RTC clock), or None
 //   moy_kernel.start()             'boot', or 'return' after a VM stop
+//   moy_kernel.game(light, n, crc) a P4's: restart into one game (moy_game_back.h)
+//   moy_kernel.game_back()         a P4's: how that game ended, or None
 //   moy_kernel.stop()              the loop ends at this frame and the VM stops
 //                                  for the run the Player launched
 //   moy_kernel.resume([text])      the resume record: set it, or read it (None)
@@ -103,6 +105,7 @@
 #include "moy_screen.h"
 #include "moy_boot_anim.h"
 #include "moy_crash.h"
+#include "moy_game_back.h"
 #include "moy_kernel.h"
 #include "moy_kmem.h"
 
@@ -752,7 +755,40 @@ static mp_obj_t mod_threads(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(mod_threads_obj, mod_threads);
 
+#ifdef MOY_GAME_STARTS
+// game(light, n, crc) restarts into a game's start over the launch file of n
+// bytes the console wrote (moy_game_back.h). Returns only where it cannot.
+static mp_obj_t mod_game(mp_obj_t light, mp_obj_t n, mp_obj_t crc) {
+    moy_game_go(mp_obj_get_int(light), (uint32_t)mp_obj_get_int(n),
+                (uint32_t)mp_obj_get_int_truncated(crc));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_3(mod_game_obj, mod_game);
+
+// game_back() -> how the game's start this one comes from ended, (state, end,
+// code, err, ms, and what its pause card set, -1 where nothing: the volume, the
+// brightness, the stick on top 1 or beside 0); None for any other start.
+static mp_obj_t mod_game_back(void) {
+    const moy_game_back_t *b = moy_game_back();
+    if (b->state == MOY_BACK_NONE || moy_l2_is_game()) {
+        return mp_const_none;
+    }
+    mp_obj_t t[8] = {
+        MP_OBJ_NEW_SMALL_INT(b->state), MP_OBJ_NEW_SMALL_INT(b->end), mp_obj_new_int(b->code),
+        mp_obj_new_str(b->err, strlen(b->err)), mp_obj_new_int_from_uint(b->left_ms),
+        MP_OBJ_NEW_SMALL_INT(b->volume - 1), MP_OBJ_NEW_SMALL_INT(b->bright - 1),
+        MP_OBJ_NEW_SMALL_INT(b->pad - 1),
+    };
+    return mp_obj_new_tuple(8, t);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(mod_game_back_obj, mod_game_back);
+#endif
+
 static const mp_rom_map_elem_t moy_kernel_globals_table[] = {
+    #ifdef MOY_GAME_STARTS
+    { MP_ROM_QSTR(MP_QSTR_game), MP_ROM_PTR(&mod_game_obj) },
+    { MP_ROM_QSTR(MP_QSTR_game_back), MP_ROM_PTR(&mod_game_back_obj) },
+    #endif
     { MP_ROM_QSTR(MP_QSTR_kalloc_sites), MP_ROM_PTR(&mod_kalloc_sites_obj) },
     { MP_ROM_QSTR(MP_QSTR_sram_pool), MP_ROM_PTR(&mod_sram_pool_obj) },
     { MP_ROM_QSTR(MP_QSTR_kalloc_late), MP_ROM_PTR(&mod_kalloc_late_obj) },

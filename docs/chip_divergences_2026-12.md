@@ -28,7 +28,7 @@ not a gap; a row nobody chose is.
 | Hot code in internal RAM | the Lua VM's loop and lookups in `.iram1` (`MOY_HOT`); FreeRTOS's and the ring buffer's non-ISR code in flash on the consoles | `MOY_HOT` is empty (it keys on `__XTENSA__`); FreeRTOS in IRAM (IDF default) | FreeRTOS, heap and ring buffer in flash | `MOY_HOT` DECIDED for the S3 (`600810c35`, A/B'd on the T-Deck: flash and PSRAM share one bus there), unmeasured on the P4; the IRAM diet DECIDED per board (#276) | an unmeasured lever on the P4 (its flash and PSRAM have separate controllers but share the L2 cache) |
 | The frame's hot flash code and data | packed first in flash text and rodata (`native/moy_kernel/moy_hot.ld`, the linker's section ordering); on the T-Deck and the Guition S3 their pages are served from PSRAM (`MOY_HOT_PSRAM`, `moy_hot.c`) | not packed: the ordering is the S3's link alone, and a P4's flash MMU maps only flash, so its code reaches PSRAM only at link time (`docs/perf/levers.md`, code and rodata from PSRAM on the Guition P4) | none | DECIDED, A/B'd (#77): T-Deck 2026-12-18, Guition S3 2026-12-27; the CoreS3 packs and serves from flash | the octal PSRAM of both boards pays; the CoreS3's quad PSRAM is as slow as its flash |
 | The speaker's I2S interrupt with the cache off | `CONFIG_I2S_ISR_IRAM_SAFE` and `on_ovf` in IRAM on the T-Deck and the CoreS3 | the same on all three | no speaker | DECIDED: the P4s in `bee9efd8f` (measured on the Waveshare), the S3s in each `sdkconfig.board` (#371) | none |
-| PSRAM and caches | octal 120 MHz (T-Deck, Guition S3, with the #169 retune), quad 120 MHz (CoreS3), octal 80 MHz (XIAO); I/D cache 32/64 KB on the consoles, 16/32 KB on the XIAO | hex 200 MHz (the DSI scan-out's floor); L2 cache 256 KB (#159) | none | DECIDED in each `sdkconfig.board`; the XIAO's cache sizes are ESP-IDF's defaults | none on a console; the XIAO runs no frame |
+| PSRAM and caches | octal 120 MHz (T-Deck, Guition S3, with the #169 retune), quad 120 MHz (CoreS3), octal 80 MHz (XIAO); I/D cache 32/64 KB on the consoles, 16/32 KB on the XIAO | hex 200 MHz (the DSI scan-out's floor); linked for an L2 cache of 512 KB, which each start sets to 256 KB (#159, `native/moy_kernel/moy_l2.c`) | none | DECIDED in each `sdkconfig.board`; the XIAO's cache sizes are ESP-IDF's defaults | none on a console; the XIAO runs no frame |
 | PSRAM memtest at boot | off | off (`sdkconfig.p4`) | none | DECIDED in each `sdkconfig.board` ("closes an inherited asymmetry"; the XIAO's #371) | the boot's bad-PSRAM detector |
 | Optimisation level | `-O2`; the XIAO `-Os` | `-O2` | `-Os` with `-msave-restore` | consoles and XIAO DECIDED (`sdkconfig.board`); C3's `-Os` INHERITED from MicroPython's `sdkconfig.riscv`, which the P4 does not take, its shared register saves DECIDED for its one 2.125 MB slot; per-module `-Os` (shell, SSH, loaders) is chip-agnostic | none; the C3's matches the XIAO's reason |
 | Core pinning | the VM core 1; audio feeder core 0 on the T-Deck and the CoreS3 (A/B'd 2026-12-13), core 1 on the Guition S3; a native module and a service core 1; input, flush, radio core 0 | the VM core 1; audio feeder core 0 (A/B'd 2026-11-05); modules and services core 0 | one core | DECIDED: `native/moy_kernel/moy_tasks.h`, each P4 `mpconfigboard.h`, `native/moy_elf/moy_os_proc.c` | none |
@@ -67,6 +67,14 @@ Each file outside the vendored trees that branches on the chip
 - `native/moy_wasm/micropython.cmake`, `native/moy_wasm/modmoy_wasm.c`: the
   WAMR target and its text placement, the provenance key's chip, a service's
   core.
+- `native/moy_kernel/moy_l2.c`: the P4's cache size and line, set by the start,
+  and the SRAM a smaller cache leaves given to the heap; no other chip's cache
+  shares its SRAM that way.
+- `native/moy_kernel/moy_l2.h`: a P4's start of one game with no console, and
+  its line; every other chip has the console's start alone.
+- `native/moy_gfx/moy_gfx_dma.c`, `native/moy_gfx/modmoy_gfx.c`: the S3's
+  layer copies and colour fills share one GDMA pair of their own; elsewhere a
+  copy is ESP-IDF's `esp_async_memcpy` where it exists.
 - `native/moy_kernel/moy_tasks.h`: a Lua service's core and stack.
 - `native/moy_kernel/moy_kmem.h`: the P4's internal caps carry DMA.
 - `native/moy_kernel/moy_kmem_who.c`: how a block's maker is named, by the
