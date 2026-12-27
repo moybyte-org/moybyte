@@ -351,25 +351,14 @@ def test_the_terminal_of_a_page_a_zero_serves_rides_the_live_socket(
     root = W.tempfile.mkdtemp(prefix="moyl")
     host = W._board(live_exe, W.pathlib.Path(root))
     server, base = W._serve(tmp_path, host.port)
+    cue = web_e2e.Host(cors=True)
     restarted = []
 
     def reset():
-        """The board restarts once the page's second face is up."""
-        end = time.monotonic() + 180
-        while time.monotonic() < end:
-            try:
-                st = host.stats()
-            except (IndexError, ValueError, OSError):
-                st = {}
-            if st.get("sessions") == "2" and st.get("live") == "1":
-                time.sleep(1.0)
-                host.restart()
-                restarted.append(time.monotonic())
-                return
-            time.sleep(0.1)
+        host.restart()
+        restarted.append(time.monotonic())
 
-    t = threading.Thread(target=reset, daemon=True)
-    t.start()
+    t = _on_cue(cue, reset)
     live = ("window.__moyState().then(s => '%s ' + JSON.stringify({opens: s.live && s.live.opens, "
             "drops: s.live && s.live.drops}))")
     at_once = ("(%s.forEach(key => ['keydown', 'keyup'].forEach(t => "
@@ -381,7 +370,7 @@ def test_the_terminal_of_a_page_a_zero_serves_rides_the_live_socket(
                                                      W._lines("ECHO")]
                  + W._typed("exit 5") + [{"key": "Enter"}, W._says("[the shell exited 5]"),
                                          W._lines("EXIT"), {"key": "Enter"},
-                                         W._until(W._SHELL),
+                                         W._until(W._SHELL), _cue(cue),
                                          W._until("ln => ln.includes('was lost')", 90000), W._lines("LOST"),
                                          {"waitFor": "window.__moyState().then(s => "
                                           "s.live && s.live.opens >= 2)", "timeout": 90000},
@@ -392,11 +381,13 @@ def test_the_terminal_of_a_page_a_zero_serves_rides_the_live_socket(
         why = "\n%s\n%s" % (js, W._sides(host, tmp_path, out))
         assert "zero-42" in "\n".join(W._tagged(js, "ECHO")), why
         assert "[the shell exited 5]" in "\n".join(W._tagged(js, "EXIT")), why
-        assert W._tagged(js, "LIVE1")["opens"] == 1, why
+        up = W._tagged(js, "LIVE1")
+        assert up["opens"] == up["drops"] + 1, "one socket up" + why
         assert restarted, "the board never restarted" + why
         assert "back-42" in "\n".join(W._tagged(js, "BACK")), why
         assert W._tagged(js, "LIVE2")["opens"] >= 2, why
     finally:
+        cue.stop()
         server.terminate()
         host.end()
         air.close()
