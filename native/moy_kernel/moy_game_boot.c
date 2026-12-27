@@ -540,7 +540,7 @@ static void play(moy_game_back_t *b) {
     moy_screen_slot_lend(GAME_PID, 1);
     int32_t words[MOY_OS_FRAME_WORDS] = { 0 };
     words[MOY_OS_FRAME_IN_PLAYERS] = 1;
-    uint32_t pressed = 0, ms = 0, frames = 0, last_shown = 0, missed = 0;
+    uint32_t pressed = 0, ms = 0, frames = 0, last_shown = 0, missed = 0, last_read = 0;
     const int64_t begun = moy_now_us();
     int64_t t = begun, saved = t, said = t, first = 0, touched = 0;
     bool leave = false, ended = false;      // ended: by itself, and not by the player
@@ -609,12 +609,15 @@ static void play(moy_game_back_t *b) {
             uint32_t c[5] = { 0 };
             int open = 0;
             (void)moy_aud_snd_counts(snd, c, &open);
-            snprintf(x, sizeof s_g->text, "shown=%u in %u ms missed=%u %s loops=%u snd=%u,%u,%u,%u,%u pads=%u",
-                     (unsigned)(v->shown - last_shown), (unsigned)((now - said) / 1000),
+            uint32_t n = v->shown - last_shown;
+            snprintf(x, sizeof s_g->text, "shown=%u in %u ms read=%u us missed=%u %s loops=%u snd=%u,%u,%u,%u,%u pads=%u",
+                     (unsigned)n, (unsigned)((now - said) / 1000),
+                     (unsigned)(n ? (v->read_us - last_read) / n : 0u),
                      (unsigned)missed, missed ? v->why : "", (unsigned)frames, (unsigned)c[0], (unsigned)c[1],
                      (unsigned)c[2], (unsigned)c[3], (unsigned)c[4], (unsigned)moy_usb_pads());
             moy_kernel_heaps("GAMEBOOT", "plays", x);
             last_shown = v->shown;
+            last_read = v->read_us;
             said = now;
         }
     }

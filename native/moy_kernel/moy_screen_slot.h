@@ -122,6 +122,9 @@ void moy_screen_slot_lend(uint32_t pid, int on);
 // words) the console keeps until its next show or the lend's end, which lets
 // a lent frame go now, or NULL for none, which copies it into the slot.
 void moy_screen_slot_shown(uint32_t pid, const uint8_t *kept);
+// ...and a console that reads no frame twice (a game's own start): the lent
+// frame goes with nothing kept or copied, the slot's pixels the ones before.
+void moy_screen_slot_let_go(uint32_t pid);
 
 // The VM's task, once a frame: the frame message posted unless one waits
 // unread, or whatever waits where the frame is a match's, each a tick its

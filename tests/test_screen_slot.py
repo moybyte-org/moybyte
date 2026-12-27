@@ -27,6 +27,7 @@ _SIGS = (
                                      ctypes.c_char_p], ctypes.c_int),
     ("moy_screen_slot_lend", [ctypes.c_uint32, ctypes.c_int], None),
     ("moy_screen_slot_shown", [ctypes.c_uint32, ctypes.c_char_p], None),
+    ("moy_screen_slot_let_go", [ctypes.c_uint32], None),
     ("moy_screen_slot_glass", [ctypes.c_uint32, ctypes.c_int], None),
     ("moy_screen_slot_await", [ctypes.c_uint32, ctypes.c_uint32], ctypes.c_int),
     ("moy_screen_slot_sized", [ctypes.c_uint32] + [ctypes.c_int] * 6, ctypes.c_int),
@@ -157,6 +158,27 @@ def test_a_lent_frame_the_console_keeps_no_copy_of_is_copied_in(slot):
     finally:
         t.join(5)
         slot.moy_screen_slot_lend(PID, 0)
+
+
+def test_a_lent_frame_let_go_is_the_program_s_with_nothing_copied(slot):
+    first = ctypes.create_string_buffer(b"\x03" * 8, 8)
+    assert slot.moy_screen_slot_present(PID, first, 8) == 0 and _frame(50)     # copied in
+    slot.moy_screen_slot_lend(PID, 1)
+    buf = ctypes.create_string_buffer(b"\x05" * 8, 8)
+    for _ in range(2):
+        t, rc = _present_in_thread(slot, buf, 8)
+        try:
+            assert _frame(1000)
+            assert bytes(moy_evq.screen_pixels(PID)) == b"\x05" * 8     # where it lies
+            t.join(0.05)
+            assert t.is_alive()
+        finally:
+            slot.moy_screen_slot_let_go(PID)
+            t.join(5)
+        assert rc == [0]
+        assert bytes(moy_evq.screen_pixels(PID)) == b"\x03" * 8         # the slot's own, as before
+    slot.moy_screen_slot_lend(PID, 0)
+    assert bytes(moy_evq.screen_pixels(PID)) == b"\x03" * 8
 
 
 def test_a_lent_frame_still_lent_when_the_lend_ends_is_copied_in(slot):
