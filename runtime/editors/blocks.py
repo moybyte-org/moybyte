@@ -1390,18 +1390,21 @@ _HELPERS = (
 
 
 def _calls(code, name):
-    """Whether `code` calls `name` (not a longer name ending in it)."""
-    i = code.find(name + "(")
-    while i >= 0:
-        c = code[i - 1] if i else " "
-        if not (c.isalpha() or c.isdigit() or c in "_."):
-            return True
-        i = code.find(name + "(", i + 1)
+    """Whether one of the texts `code` calls `name` (not a longer name ending
+    in it)."""
+    call = name + "("
+    for text in code:
+        i = text.find(call)
+        while i >= 0:
+            c = text[i - 1] if i else " "
+            if not (c.isalpha() or c.isdigit() or c in "_."):
+                return True
+            i = text.find(call, i + 1)
     return False
 
 
 def _helpers_for(code):
-    """`yield from` it: the helpers' texts `code` calls, each once, in `_HELPERS`' order, with
+    """`yield from` it: the helpers' texts the texts `code` call, each once, in `_HELPERS`' order, with
     the helpers they call: what a cart's code needs and nothing more. A
     scan of the made text for each name's call, so no tree walk."""
     want = set()
@@ -1928,6 +1931,19 @@ _HAT_WORDS = {"on_start": "start", "on_update": "update", "on_draw": "draw",
 _COLUMNS = 60
 
 
+def _text_of(head, *more):
+    """`yield from` it: line `head` and the lines in `more`, each folded
+    (`_fold`), as one text. The program is kept as such texts, one a
+    function: a list of its lines, or a second text of the whole of it, asks
+    the gc heap for a piece an edit does not find on a long session's heap."""
+    out = _fold(head)
+    for lines in more:
+        for line in lines:
+            out += _fold(line)
+            yield
+    return "\n".join(out)
+
+
 def _global_lines(names, pad):
     """`global` statements for `names`, as many to a line as fit
     `_COLUMNS`."""
@@ -2288,10 +2304,9 @@ def compile_steps(program):
         if name in timed:
             _generator(body_lines)
         proc_out.append("")
-        proc_out.append("def " + name + "(" + ", ".join(params) + "):")
-        proc_out += _global_lines(_hoisted(ctx, known_vars, known_lists, set(params)),
-                                  _INDENT)
-        proc_out += body_lines
+        proc_out.append((yield from _text_of(
+            "def " + name + "(" + ", ".join(params) + "):",
+            _global_lines(_hoisted(ctx, known_vars, known_lists, set(params)), _INDENT), body_lines)))
 
     # the threads' generators, their globals declared with the variables
     thread_out = []
@@ -2309,9 +2324,9 @@ def compile_steps(program):
         yield from _emit_body(hat.get("c") or [], ctx, 1, body_lines)
         _generator(body_lines)
         thread_out.append("")
-        thread_out.append("def _t%d(%s):" % (k, av or ""))
-        thread_out += _global_lines(_hoisted(ctx, known_vars, known_lists), _INDENT)
-        thread_out += body_lines
+        thread_out.append((yield from _text_of(
+            "def _t%d(%s):" % (k, av or ""),
+            _global_lines(_hoisted(ctx, known_vars, known_lists), _INDENT), body_lines)))
         if CATALOG[hat["t"]]["lifecycle"] == "_init" or _event_line(hat, tag):
             later.append((k, tag))
 
@@ -2393,10 +2408,11 @@ def compile_steps(program):
         # mutation -- .append/_lset/_lremove -- touches the existing object, so it needs
         # none. Order: vars first then lists, matching the module-level inits.
         life_out.append("")
-        life_out.append("def " + fn + "(dt):" if fn == "_update" else "def " + fn + "():")
-        life_out += _global_lines(_hoisted(ctx, known_vars, known_lists) + own, _INDENT)
         # if the whole function ended up empty (no hat had a body), `pass` it.
-        life_out += body_lines or [_INDENT + "pass"]
+        life_out.append((yield from _text_of(
+            "def " + fn + "(dt):" if fn == "_update" else "def " + fn + "():",
+            _global_lines(_hoisted(ctx, known_vars, known_lists) + own, _INDENT),
+            body_lines or [_INDENT + "pass"])))
 
     # each object's script functions, the object's together
     obj_out = []
@@ -2418,9 +2434,9 @@ def compile_steps(program):
                 yield from _emit_body(kids, ctx, 2, body_lines)
             else:
                 yield from _emit_body(kids, ctx, 1, body_lines)
-            obj_out.append("def " + fnames[id(h)] + "(" + av + "):")
-            obj_out += _global_lines(_hoisted(ctx, known_vars, known_lists), _INDENT)
-            obj_out += body_lines
+            obj_out.append((yield from _text_of(
+                "def " + fnames[id(h)] + "(" + av + "):",
+                _global_lines(_hoisted(ctx, known_vars, known_lists), _INDENT), body_lines)))
             obj_out.append("")
         if named:
             obj_out.pop()
@@ -2451,23 +2467,20 @@ def compile_steps(program):
         name = _free_name(_HAT_WORDS[hat["t"]] + "_" + base, taken)
         taken.add(name)
         event_out.append("")
-        event_out.append(_event_line(hat, tag))
-        event_out.append("def " + name + "(" + (av or "_stage")
-                         + (", _player" if hat["t"] == "on_key" else "") + "):")
-        event_out += _global_lines(_hoisted(ctx, known_vars, known_lists) + own, _INDENT)
-        event_out += body_lines
+        event_out.append((yield from _text_of(_event_line(hat, tag))))
+        event_out.append((yield from _text_of(
+            "def " + name + "(" + (av or "_stage")
+            + (", _player" if hat["t"] == "on_key" else "") + "):",
+            _global_lines(_hoisted(ctx, known_vars, known_lists) + own, _INDENT), body_lines)))
 
     if proc_out:
         proc_out[0] = "# My Blocks"
         proc_out.insert(0, "")
 
     yield
-    code = []
-    for line in life_out + event_out + obj_out + proc_out + thread_out:
-        code += _fold(line)
-        yield
-    helpers = yield from _helpers_for("\n".join(code))
-    kinds = (yield from _kinds(tags, used, "\n".join(helpers + code))) if in_world else []
+    code = life_out + event_out + obj_out + proc_out + thread_out
+    helpers = yield from _helpers_for(code)
+    kinds = (yield from _kinds(tags, used, helpers + code)) if in_world else []
     yield
     starts = _counter_starts(use_trees) if known_vars else {}
     yield
@@ -2493,7 +2506,8 @@ def compile_steps(program):
         for text in helpers:
             out.append("")
             out.append(text.rstrip("\n"))
-    return "\n".join(out) + "\n"
+    out.append("")
+    return "\n".join(out)
 
 
 # ============================================================================
@@ -2599,11 +2613,17 @@ def made_digest(src):
     return digest_of(normalize_for_roundtrip(src))
 
 
-def digest_of(text):
-    """`made_digest`'s of the code that `text` is, normalized."""
+def digest_of(*texts):
+    """`made_digest`'s of the code that `texts` are, line after line,
+    normalized."""
     import hashlib
     from binascii import hexlify
-    return hexlify(hashlib.sha256(text.encode()).digest()[:8]).decode()
+    h = hashlib.sha256()
+    for i, text in enumerate(texts):
+        if i:
+            h.update(b"\n")
+        h.update(text.encode())
+    return hexlify(h.digest()[:8]).decode()
 
 
 def source_roundtrips(program, src):

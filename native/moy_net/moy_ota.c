@@ -1395,7 +1395,7 @@ typedef struct {
     uint8_t want[32];
     uint8_t check_sha;
     uint8_t first;                  // the sink has had no byte yet
-    char *buf;                      // DL_BUF, the step's bytes
+    char *buf;                      // DL_BUF, the step's bytes, held while a download is open
     uint8_t *carry;                 // the C6 sink's partial chunk
     uint32_t carry_n;
     void *file;                     // the file sink's open file (moy_vol_file_t)
@@ -1490,11 +1490,15 @@ static void drop_sink(void) {
     s_u.carry_n = 0;
 }
 
+// The download's connection and its buffer given back: every way out of one
+// ends here. The reads and the sinks are done with the buffer when they return.
 static void close_stream(void) {
     if (s_u.h > 0) {
         moy_httpc_close(s_u.h);
         s_u.h = 0;
     }
+    moy_net_free(s_u.buf);
+    s_u.buf = NULL;
 }
 
 static int dl_failed(void) {
@@ -1559,13 +1563,6 @@ int moy_ota_check(const char *url, const char *board, int require_sig,
     return needs;
 }
 
-static int ensure_buf(void) {
-    if (s_u.buf == NULL) {
-        s_u.buf = moy_net_alloc(DL_BUF);
-    }
-    return s_u.buf != NULL;
-}
-
 int moy_ota_dl_begin(const char *url, uint32_t size, const char *sha_hex,
                      int sink) {
     if (!ota_ready()) {
@@ -1590,20 +1587,22 @@ int moy_ota_dl_begin(const char *url, uint32_t size, const char *sha_hex,
     if (sn > 0 && !moy_hex_decode(sha_hex, sn, s_u.want, 32)) {
         return fail("bad sha256");
     }
-    if (!ensure_buf()) {
+    s_u.buf = moy_net_alloc(DL_BUF);
+    if (s_u.buf == NULL) {
         return fail("no memory");
     }
     int status = 0;
     uint32_t clen = 0;
     int h = moy_httpc_open_ex(url, AGENT, MOY_HTTPC_SIGNED, &status, &clen);
     if (h < 0) {
+        close_stream();
         return fail("net error %d", -h);
     }
+    s_u.h = h;
     if (status != 200) {
-        moy_httpc_close(h);
+        close_stream();
         return fail("http %d", status);
     }
-    s_u.h = h;
     s_u.st.dl_total = size ? size : clen;
     s_u.st.total = s_u.st.dl_total;
     if (sink == MOY_OTA_SINK_SLOT || sink == MOY_OTA_SINK_INSTALLER) {

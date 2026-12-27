@@ -26,7 +26,8 @@ by its chip and Alt+Tab, then closed by its X; a game from full screen into
 a window and back; and the system menu beside the bar's popovers.
 After each round it collects and reads the heap block by block
 (native/moy_kernel/moy_gcwalk.c, the board's gc walk built into the host):
-the live blocks, their bytes, and the largest free run.
+the live blocks, their bytes, and the largest free run. The buffers outside
+that heap (`moy_mem.bufs`: a page's drawing context) count among the live.
 
 WHAT IT PINS. From the second round (the first makes what a first visit
 makes once: the lasting state each app keeps by design) to the last:
@@ -38,7 +39,7 @@ makes once: the lasting state each app keeps by design) to the last:
     run's edge one round and elsewhere the next, while a run that keeps
     shrinking shrinks in both);
   * what the later rounds make again and keep (alive at the end, not alive
-    after round 2: a new ui context per visit, a layer built again per open)
+    after round 2: a page's rows, a layer built again per open)
     stays within MADE_AGAIN (the desk's DESK_MADE_AGAIN), pinned with
     MADE_AGAIN_FROM, the reasoned list of what does so today.
 
@@ -113,8 +114,8 @@ MADE_AGAIN_FROM = (
     "editor",
 )
 MADE_AGAIN = 27 * 1024
-# On the desk, measured 2026-12-21 over nine runs: 40 to 50 KiB over the
-# whole session.
+# On the desk, measured 2026-12-27 over thirty runs: 47 to 60 KiB over the
+# whole session, one at 92.
 DESK_MADE_AGAIN_FROM = (
     # about 74 KiB alone, more than the whole: Music, built again at each
     # open and kept built while its session holds work (`holds_work`), and
@@ -132,11 +133,13 @@ DESK_MADE_AGAIN_FROM = (
     # never goes home
     "carts",
 )
-DESK_MADE_AGAIN = 46 * 1024
+# A block counts when it stands at an address free after round 2, so the total
+# moves with where a remade canvas lands while the live bytes stay; a context
+# kept each round is SLACK_BYTES' to fail (its buffer counts as live).
+DESK_MADE_AGAIN = 52 * 1024
 # ...and what the total may move from run to run: the wall clock's frames (a
 # toast's end, the settle) and the driver's own answers; on the desk also
-# whether a closed window's buffer canvas (5.5 KiB) is still alive. A new
-# 8928 B context per visit shows above it.
+# whether a closed window's buffer canvas (5.5 KiB) is still alive.
 MADE_AGAIN_NOISE = {"handheld": 3 * 1024, "desk": 6 * 1024}
 # A total this far under its pin means an entry is gone: take it out.
 MADE_AGAIN_FALL = 8 * 1024
@@ -551,6 +554,7 @@ def lasting(loop):
     import array
     import moy_gcwalk as G
     import moy_loop
+    import moy_mem
     ws = loop.ws
     # The loop paces a frame to no less than a millisecond, not the
     # board's 60 a second: the session's frames are counted, and its
@@ -573,11 +577,12 @@ def lasting(loop):
             types2 = G.types()
             types2 = G.types()
         c = G.census()
-        got[4 * r] = c[0]
-        got[4 * r + 1] = c[1]
+        held = [n for _at, n in moy_mem.bufs()]     # the buffers outside the heap
+        got[4 * r] = c[0] + len(held)
+        got[4 * r + 1] = c[1] + sum(held)
         got[4 * r + 2] = c[2]
         got[4 * r + 3] = c[3]
-        c = None
+        c = held = None
         if r == 1:
             G.snap()
     types = G.types()

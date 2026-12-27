@@ -77,10 +77,12 @@ ALLOWANCE = {
     # Internal SRAM from the start read with the speaker up on (2026-12-25): a
     # session keeps nothing in it. PSRAM from 4771a81c on (the T-Deck and the
     # Waveshare P4 from 142915a6): the session's reading less 31 KiB, so that with the margin
-    # the 49 KiB the cover cache swings its end by fits (f07a0551, 679795b2).
+    # the 49 KiB the cover cache swings its end by fits (f07a0551, 679795b2);
+    # the T-Deck's, and the 43.75 of the five drawing contexts a session's
+    # pages keep (`moy_mem.buf`).
     "tdeck": {"before": "aad966de",
               "heap sram free": -0.47, "heap sram largest": -4.0,
-              PSRAM: -15.0, "heap gc held": 512.13,
+              PSRAM: -58.75, "heap gc held": 512.13,
               "sram radio": 0.0, "sram usb": 0.0, "sram audio": 0.0,
               "sram display": 0.0, "sram vm": 0.0, "sram kernel": 0.0,
               "sram system": 0.0, "sram unnamed": 0.81},

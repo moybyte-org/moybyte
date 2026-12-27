@@ -321,7 +321,9 @@ typedef struct {
     moy_wa_seal_t pseal;            // its answer's seal
     moy_wa_seal_t hseal;            // moy_web_handle's parked request's
     char *req;                      // the request in hand: `head`, or `big` for a longer one
-    char *head;                     // HEAD_CAP + 1 bytes, kept
+    // THE BUFFERS (`bufs`), 20 KB: while the host listens or a call needs them
+    // (`unhold`), else NULL.
+    char *head;                     // HEAD_CAP + 1 bytes
     char *big;                      // a longer request's own, until it ends; NULL when none
     char *chunk;                    // CHUNK_HEAD + CHUNK_MIN + 2
     char *io;                       // READ_CHUNK + 4 (a UTF-8 carry)
@@ -381,18 +383,6 @@ static int ensure(void) {
     if (w == NULL) {
         return 0;
     }
-    w->req = w->head = moy_net_alloc(HEAD_CAP + 1u);
-    w->chunk = moy_net_alloc(CHUNK_ALLOC);
-    w->io = moy_net_alloc(READ_CHUNK + 4u);
-    w->b64 = moy_net_alloc(BIN_CHUNK / 3u * 4u + 4u);
-    if (w->head == NULL || w->chunk == NULL || w->io == NULL || w->b64 == NULL) {
-        moy_net_free(w->head);
-        moy_net_free(w->chunk);
-        moy_net_free(w->io);
-        moy_net_free(w->b64);
-        moy_net_free(w);
-        return 0;
-    }
     w->lfd = w->cur = w->pfd = w->afd = -1;
     w->asi = -1;
     for (int i = 0; i < SIGNINS; i++) {
@@ -404,6 +394,30 @@ static int ensure(void) {
     moy_turn_init(&w->run);
     moy_mutex_init(&w->mu, false);
     W = w;
+    return 1;
+}
+
+static void bufs_free(void) {
+    moy_net_free(W->head);
+    moy_net_free(W->chunk);
+    moy_net_free(W->io);
+    moy_net_free(W->b64);
+    W->req = W->head = W->chunk = W->io = W->b64 = NULL;
+}
+
+// The passes' buffers, for whoever holds `run`: 0 with no memory for them.
+static int bufs(void) {
+    if (W->head != NULL) {
+        return 1;
+    }
+    W->req = W->head = moy_net_alloc(HEAD_CAP + 1u);
+    W->chunk = moy_net_alloc(CHUNK_ALLOC);
+    W->io = moy_net_alloc(READ_CHUNK + 4u);
+    W->b64 = moy_net_alloc(BIN_CHUNK / 3u * 4u + 4u);
+    if (W->head == NULL || W->chunk == NULL || W->io == NULL || W->b64 == NULL) {
+        bufs_free();
+        return 0;
+    }
     return 1;
 }
 
@@ -500,7 +514,12 @@ static void hold(void) {
     __atomic_store_n(&W->ask, 0, __ATOMIC_RELEASE);
 }
 
+// `run` let go of, and the buffers with it once the host has stopped and no
+// request is in hand.
 static void unhold(void) {
+    if (W->lfd < 0 && !W->closing && W->cur < 0 && !parked() && W->afd < 0) {
+        bufs_free();
+    }
     moy_turn_give(&W->run);
 }
 
@@ -513,7 +532,7 @@ int moy_web_start(const moy_web_cfg_t *cfg) {
         return MOY_ENOMEM;
     }
     hold();
-    int rc = start(cfg);
+    int rc = bufs() ? start(cfg) : MOY_ENOMEM;
     task_spawn();
     unhold();
     return rc;
@@ -556,7 +575,7 @@ int moy_web_bind(uint16_t port) {
         return MOY_ENOMEM;
     }
     hold();
-    int rc = bind_at(port);
+    int rc = bufs() ? bind_at(port) : MOY_ENOMEM;
     task_spawn();
     unhold();
     return rc;
@@ -3339,7 +3358,7 @@ static void task_body(void) {
         moy_turn_take(&W->run);
         if (!W->want_task || (W->lfd < 0 && !W->closing)) {
             W->tasked = 0;
-            moy_turn_give(&W->run);
+            unhold();
             return;
         }
         place_task();
@@ -3424,7 +3443,7 @@ int moy_web_poll(void) {
     }
     moy_turn_take(&W->run);
     int did = pass(MOY_WEB_POLL_MAX);
-    moy_turn_give(&W->run);
+    unhold();
     return did;
 }
 
@@ -3503,7 +3522,7 @@ void moy_web_answer(const void *resp, size_t n) {
     if (!__atomic_load_n(&W->want_task, __ATOMIC_ACQUIRE)) {
         moy_turn_take(&W->run);
         deliver();
-        moy_turn_give(&W->run);
+        unhold();
     }
 }
 
@@ -3517,6 +3536,10 @@ int moy_web_handle(const char *method, size_t method_n, const char *target,
     }
     out_t o = {.fd = -1};
     hold();
+    if (!bufs()) {
+        unhold();
+        return 0;
+    }
     W->peer = 0;
     moy_seal_wipe(&W->hseal, sizeof W->hseal);
     unprefix(&o, &target, &target_n);
@@ -3550,8 +3573,13 @@ int moy_web_handle_answer(const char *resp, size_t n, char **out, size_t *out_n)
         return MOY_ENOMEM;
     }
     out_t o = {.fd = -1, .seal = W->hseal.on ? &W->hseal : NULL};
-    answer_vm(&o, resp, n);
+    moy_turn_take(&W->run);
+    o.err = !bufs();
+    if (!o.err) {
+        answer_vm(&o, resp, n);
+    }
     moy_seal_wipe(&W->hseal, sizeof W->hseal);
+    unhold();
     *out = o.buf;
     *out_n = o.n;
     return o.err ? MOY_ENOMEM : 0;
@@ -3566,7 +3594,10 @@ int moy_web_pack(const char *root, const char *kinds, int bytes, char **out,
     }
     out_t o = {.fd = -1};
     hold();
-    pack(&o, root, kinds, bytes);
+    o.err = !bufs();
+    if (!o.err) {
+        pack(&o, root, kinds, bytes);
+    }
     unhold();
     *out = o.buf;
     *out_n = o.n;

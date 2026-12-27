@@ -866,9 +866,11 @@ static void table_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
         s->pointer = v;
     } else if (v == MP_OBJ_NULL) {
         mp_map_t *m = mp_obj_dict_get_map(s->dict);
-        if (mp_map_lookup(m, MP_OBJ_NEW_QSTR(attr), MP_MAP_LOOKUP_REMOVE_IF_FOUND) == NULL) {
+        mp_map_elem_t *gone = mp_map_lookup(m, MP_OBJ_NEW_QSTR(attr), MP_MAP_LOOKUP_REMOVE_IF_FOUND);
+        if (gone == NULL) {
             return;
         }
+        gone->value = MP_OBJ_NULL;      // the slot lets go of it
     } else {
         mp_obj_dict_store(s->dict, MP_OBJ_NEW_QSTR(attr), v);
     }

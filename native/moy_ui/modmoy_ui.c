@@ -2416,7 +2416,7 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(ui_dragtap_obj, 13, 13, ui_dragtap);
 
 // -- the UI API (moy_ui_api.h; runtime/toolkit/ui_draw.py and the UI tree's Python call it) ---
 //
-// Each verb takes the app's context (a bytearray of api_size() bytes), the
+// Each verb takes the app's context (a writable buffer of api_size() bytes), the
 // canvas and look it draws in, its arguments, and `o`: the override block
 // (moy_ui_api.h's words and id) as bytes, or None.
 

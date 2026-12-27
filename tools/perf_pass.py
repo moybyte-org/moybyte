@@ -264,6 +264,9 @@ NATIVE_FOLDER = "elf_game.moy"
 # and native tiers' are built here (COMPILED, NATIVE).
 CYCLES = 5
 CYCLE_SECS = 3.0
+# What the last read waits first: a cart's close may save a file, whose text
+# the saver holds until it has been idle SAVE_IDLE_MS (moy_save.c, 2 s).
+CYCLE_REST_SECS = 3.0
 CYCLE_CARTS = (("python", "Star Catcher"), ("lua", "Sakura Lua"),
                ("wasm", COMPILED), ("elf", NATIVE))
 
@@ -1815,8 +1818,10 @@ class Stage:
         import perf_drift
         self.open_close(title)
         reads = [self.memory()]
-        for _ in range(n):
+        for i in range(n):
             self.open_close(title)
+            if i == n - 1:
+                self.b.drain(CYCLE_REST_SECS)
             reads.append(self.memory())
         self.metrics.update(perf_drift.cycle_metrics(runtime, reads))
         self.log("%s cycle (%s, %d): %s" % (runtime, title, n, ", ".join(

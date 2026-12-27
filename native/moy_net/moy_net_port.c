@@ -61,6 +61,7 @@ void moy_net_sha256(const void *p, size_t n, uint8_t out[32]) {
     mbedtls_sha256(p, n, out, 0);
 }
 #elif MOY_NET_POSIX
+#include <malloc.h>
 #include <stdlib.h>
 #include <time.h>
 
@@ -77,15 +78,24 @@ void moy_net_sleep_ms(uint32_t ms) {
     nanosleep(&t, NULL);
 }
 
+// The bytes the module's allocator has out, for the host's tests to read.
+uint64_t moy_net_host_out;
+
+static void *counted(void *p) {
+    __atomic_add_fetch(&moy_net_host_out, malloc_usable_size(p), __ATOMIC_RELAXED);
+    return p;
+}
+
 void *moy_net_alloc(size_t n) {
-    return moy_kalloc(n ? n : 1, MOY_LIFE_KEPT, MOY_KMEM_ZERO);
+    return counted(moy_kalloc(n ? n : 1, MOY_LIFE_KEPT, MOY_KMEM_ZERO));
 }
 
 void *moy_net_alloc_lasting(size_t n) {
-    return moy_kalloc(n ? n : 1, MOY_LIFE_BOARD, MOY_KMEM_ZERO);
+    return counted(moy_kalloc(n ? n : 1, MOY_LIFE_BOARD, MOY_KMEM_ZERO));
 }
 
 void moy_net_free(void *p) {
+    __atomic_sub_fetch(&moy_net_host_out, malloc_usable_size(p), __ATOMIC_RELAXED);
     moy_kfree(p);
 }
 

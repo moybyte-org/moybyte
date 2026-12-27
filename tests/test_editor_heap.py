@@ -10,8 +10,9 @@ A Guition S3 shares 8 MB of PSRAM between the Python heap and the C side,
 and a visit that kept its parts left the heap a page short of growing.
 
 So this opens the Editor on Star Catcher, walks every tab the cart offers,
-goes home, and reads the live heap and the C engine's bytes
-(`moy_uitree.mem`) against what they were before the visit, then visits
+goes home, and reads the live heap, the C engine's bytes
+(`moy_uitree.mem`) and the buffers' (`moy_mem.bufs`, the pages' drawing
+contexts among them) against what they were before the visit, then visits
 again. The modules a visit imports are imported before the first reading:
 on a board they are frozen, and here their bytecode would be the reading.
 What the first visit keeps is what the console keeps once a process: its
@@ -42,7 +43,7 @@ MODULES = ("block_editor_ui", "block_pictures", "cards_layer", "clip_record", "c
 
 DRIVER = r'''
 def visits(loop):
-    import gc, sys, json, moy_uitree
+    import gc, sys, json, moy_mem, moy_uitree
     ws = loop.ws
 
     def steps(n):
@@ -52,7 +53,7 @@ def visits(loop):
     def live():
         gc.collect()
         gc.collect()
-        return [gc.mem_alloc(), moy_uitree.mem()[0]]
+        return [gc.mem_alloc(), moy_uitree.mem()[0], sum([n for _at, n in moy_mem.bufs()])]
 
     steps(40)
     for m in MODULES:
@@ -82,10 +83,9 @@ def visits(loop):
     print("RESULT " + json.dumps(out))
 '''
 
-# What the first visit keeps, Python heap and the C engine's: 130,752 B and
-# 22,492 B when this was written, 234,304 B and 111,033 B while the parts
-# were kept.
-FIRST_KEPT = 144 * 1024
+# What the first visit keeps, Python heap and the C engine's: 69,120 B and
+# 7,828 B, the pages' drawing contexts outside both (`moy_mem.buf`).
+FIRST_KEPT = 80 * 1024
 FIRST_KEPT_C = 28 * 1024
 SLACK = 2 * 1024
 
@@ -123,6 +123,7 @@ def test_the_first_visit_gives_back_all_but_the_console_s_caches(result):
 
 
 def test_the_visits_settle_at_giving_back_everything(result):
+    assert result["visits"][0]["left"][2] > result["visits"][0]["before"][2]    # the buffers are read
     v = result["visits"][-1]
-    py, c = (v["left"][i] - v["before"][i] for i in (0, 1))
-    assert py <= SLACK and c <= SLACK, v
+    py, c, bufs = (v["left"][i] - v["before"][i] for i in (0, 1, 2))
+    assert py <= SLACK and c <= SLACK and bufs == 0, v

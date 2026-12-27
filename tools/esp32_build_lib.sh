@@ -774,6 +774,15 @@ moybyte_patch_map_load() {
   "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_map_load.py" "${MPY_DIR}" || exit 1
 }
 
+# An attribute deleted lets go of what it held: stock leaves the value in the
+# table's slot, where the collector keeps it and all it reaches.
+# tools/patch_attr_del.py is the patch: all-or-nothing, idempotent. Every
+# board takes it.
+moybyte_patch_attr_del() {
+  [ -n "${BUILD_PYTHON:-}" ] || moybyte_resolve_build_python
+  "${BUILD_PYTHON}" "${REPO_ROOT}/tools/patch_attr_del.py" "${MPY_DIR}" || exit 1
+}
+
 # An immediate object past True is a world's actor (native/moy_world): a value
 # with no memory of its own. tools/patch_actor_value.py is the patch:
 # all-or-nothing, idempotent, one branch of the type lookup. A board that

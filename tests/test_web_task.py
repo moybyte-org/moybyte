@@ -6,6 +6,7 @@ never wait on a client, a silent or trickling client holds no other
 request, and a stop ends the task. The waiting connections and the request
 deadlines hold on the caller's own polls too (a Zero's loop)."""
 
+import ctypes
 import json
 import os
 import socket
@@ -282,6 +283,43 @@ def test_a_stop_ends_the_task_and_a_start_makes_it_again(tmp_path):
     h.start(ip="127.0.0.1")
     try:
         assert b'"sync":1' in _ask(h.port, b"GET /sync HTTP/1.1\r\n\r\n")
+    finally:
+        h.stop()
+
+
+@pytest.mark.parametrize("task", [True, False])
+def test_a_stopped_host_holds_no_buffers(tmp_path, task):
+    """The passes' four buffers (20,519 B) stand while the host listens and go
+    with it, and a second round leaves nothing more."""
+    mallinfo = ctypes.CDLL(None).mallinfo2
+    mallinfo.restype = type("Info", (ctypes.Structure,), {
+        "_fields_": [(k, ctypes.c_size_t) for k in (
+            "arena", "ordblks", "smblks", "hblks", "hblkhd", "usmblks", "fsmblks",
+            "uordblks", "fordblks", "keepcost")]})
+
+    def settled(want):
+        end = time.monotonic() + 3
+        while not want(mallinfo().uordblks) and time.monotonic() < end:
+            nb.web_poll()
+            time.sleep(0.01)
+        return mallinfo().uordblks
+
+    h = _host(tmp_path, task=task)
+    h.stop()
+    time.sleep(0.2)                             # the first round makes the host's own state
+    rest = settled(lambda n: False)
+    for _ in range(3):
+        time.sleep(0.05)                        # the task's wait lets go of the old socket
+        h.start(ip="127.0.0.1")
+        up = settled(lambda n: n - rest > 20000)
+        assert up - rest > 20000
+        h.stop()
+        assert settled(lambda n: n - rest < 4000) - rest < 4000
+    time.sleep(0.05)
+    h.start(ip="127.0.0.1")
+    try:
+        if task:
+            assert b'"sync":1' in _ask(h.port, b"GET /sync HTTP/1.1\r\n\r\n")
     finally:
         h.stop()
 

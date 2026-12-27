@@ -730,6 +730,18 @@ def test_a_level_played_again_is_nothing_to_undo(small):
     assert j.can_undo()
 
 
+def test_junior_draws_in_the_same_context_at_each_visit(small):
+    ws, drv = small
+    first = ws.junior_layer._host
+    for _ in range(2):
+        ws.home.go_home()
+        _run(drv)
+        ws.open_in_editor([c for c in ws.carts.all if c.get("title") == "Moy's Jump"][0])
+        _run(drv, 4)
+        L = ws.junior_layer
+        assert L._host is first and L._host.ctx is first.ctx and _box(L, "who") is not None
+
+
 def test_a_strip_scrolled_away_takes_no_tap_over_the_bar(small):
     ws, drv = small
     L, j = _long(ws, drv)
