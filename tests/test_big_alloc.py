@@ -139,6 +139,22 @@ def bigs(loop):
         moy_mem.free(got)
     _counted(loop, out, "page", page)
 
+    # a dialog's page, where the ledger refuses: on the gc heap
+    class Refusing:
+        GC_BIG = moy_mem.GC_BIG
+        Buf = moy_mem.Buf
+
+        def buf(n):
+            raise MemoryError(n)
+    m = moy_mem.GC_BIG - 1
+    small = uitree_aot.pack(bytes(20) + m.to_bytes(4, "little") + bytes(m - 24))
+    uitree_aot._mem = Refusing
+    try:
+        out["small_page"] = len(uitree_aot.unpack(small)) == m
+    except MemoryError:
+        out["small_page"] = False
+    uitree_aot._mem = moy_mem
+
     def picture():
         pix = moy_mem.buf(160 * 120)
         ws.sys_canvas.image(Image(160, 120, pix), 0, 0, 160, 120, 0, 0)
@@ -220,6 +236,7 @@ def test_the_paths_ran(counted):
     assert counted["pause_open"] is True
     assert {"cards", "code", "paint", "map"} <= set(counted["tabs"]), counted["tabs"]
     assert counted["paint_top"] == "artwork"
+    assert counted["small_page"] is True
 
 
 @pytest.mark.parametrize("path", PATHS)
