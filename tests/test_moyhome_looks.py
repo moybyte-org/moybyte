@@ -289,6 +289,27 @@ def test_the_setup_is_a_finger_high_at_text_size_1(small):
     _all_a_finger(small.keys(.1)[-1:], 1)
 
 
+def test_a_window_made_large_as_the_app_opens_has_the_large_page(tmp_path):
+    """The look it wears as it opens has the desk make its window again, at the size it had."""
+    import try_moyhome
+    from runtime import host_app
+    ws, home = try_moyhome.console("800x1280", theme="window:light", font_scale=1, save_dir=str(tmp_path), desk=True)
+    drv = host_app.ConsoleDriver(ws)
+    try:
+        drv.frame(1 / 30)
+        ws.wm.toggle_max(ws.wm.windows["desktop"])
+        for _ in range(8):
+            drv.frame(1 / 30)
+        room = ws.app_content_rect()
+        assert room[2:] == (800, 1240)
+        lua = ws.run.player.lua
+        assert lua.exec("local _, _, w, h = content_rect(); ROOM = w .. 'x' .. h", "ask") is None
+        assert lua.get_global("ROOM") == "800x1240"
+    finally:
+        ws.spine.exit()
+        home.close()
+
+
 def test_the_pages_are_built_again_for_a_larger_window(tmp_path):
     """On the desk the app opens in a window, and its pages are built again once it has the glass."""
     a = Hand(tmp_path, size="800x1280", theme="window:light", font_scale=1, desk=True)

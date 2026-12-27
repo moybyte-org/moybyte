@@ -957,6 +957,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                         refused = [g] if refused is None else refused + [g]
                     else:
                         self.windows[g] = win
+                        if g == "desktop" and self.ws.run.app_window_canvas:
+                            self.ws.surface_write()     # its rect, not one it would open at
             if refused is not None:
                 kept = []
                 for g in keys:
