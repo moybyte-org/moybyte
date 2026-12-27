@@ -192,7 +192,7 @@ static struct {
 } g_had;
 
 static void had(const VDP *vdp, const gen_line_t *line) {
-    const VDP_State *r = (const VDP_State *)(const void *)line->head.regs;
+    const VDP_State *r = (const VDP_State *)(const void *)line->is->head.regs;
     const VDP_SpriteRowCacheRow *row = &vdp->state.sprite_row_cache.rows[line->y];
     unsigned table = r->sprite_table_address & (~0x1FFu << r->h40_enabled), wide = 0, hides = 0;
     for (unsigned i = 0; i < row->total; i++) {
@@ -451,6 +451,15 @@ int main(int argc, char **argv) {
                    (unsigned long long)picture(), (unsigned)g_emu->fm.state.status);
         }
     }
+#ifdef GEN_AHEAD
+    if (g_ahead) {                      // its thread ends, whose part of the work the flush is
+        __atomic_store_n(&g_over, 1, __ATOMIC_SEQ_CST);
+        bell_ring(&g_go);
+        while (__atomic_load_n(&g_over, __ATOMIC_SEQ_CST) != 2) {
+            usleep(20);
+        }
+    }
+#endif
 #ifndef GEN_PLAIN_FM
     gen_fm_flush(1);
 #endif

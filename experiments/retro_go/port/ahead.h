@@ -39,7 +39,8 @@ static uint32_t g_before;               // the update's as it was before the las
 static bell_t g_go, g_done, g_begun;
 static uint32_t g_pics_begun;           // the thread's: the pictures it is to draw
 static int g_ahead;                     // the thread runs
-static int g_over;                      // the console's frames ended, where they are the thread's
+static int g_over;                      // the frames end: the console's did, where they are the thread's; 2, the
+                                        // emulator's thread has
 
 static uint32_t ran(void) { return __atomic_load_n(&g_ran, __ATOMIC_SEQ_CST); }
 
@@ -75,6 +76,7 @@ static void ahead_frames(void) {
 static void *ahead_thread(void *arg) {
     (void)arg;
     ahead_frames();
+    __atomic_store_n(&g_over, 2, __ATOMIC_SEQ_CST);
     return NULL;
 }
 

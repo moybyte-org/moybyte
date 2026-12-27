@@ -574,11 +574,13 @@ def wrong(names, words):
 
 def compile_all(out_dir, plain, ahead=False, centred=False):
     """gen_check in out_dir, built with the `plain` parts the core's own, or
-    with the pictures an S3 has (`centred`)."""
+    with the pictures an S3 has and its way of drawing them, its vector loops in
+    C (`centred`)."""
     os.makedirs(out_dir)
     build.PLAIN[:] = plain
     build.AHEAD[:] = ["-DGEN_AHEAD"] if ahead else []
-    flags = build.gen_flags("host") + (["-DGEN_CENTRED"] if centred else []) + ["-O2", "-I" + os.path.join(build.ROOT, "sdk", "include")]
+    flags = build.gen_flags("host") + (["-DGEN_CENTRED", "-DGEN_VECTOR_C"] if centred else [])
+    flags += ["-O2", "-I" + os.path.join(build.ROOT, "sdk", "include")]
     sources = [s for s in build.gen_sources("host") if os.path.basename(s) != "gen.c"]
     sources += [os.path.join(build.PORT, f) for f in ("gen_check.c", "check_none.c")]
     jobs, objects = [], []

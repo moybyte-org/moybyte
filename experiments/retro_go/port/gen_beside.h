@@ -17,6 +17,8 @@ int gen_beside_help(void);
 // -- the lines
 // A record to fill for the next line, then the line is given to be drawn.
 gen_line_t *gen_line_next(void);
+// A place for a line's registers, where they are not the last line's.
+gen_regs_t *gen_regs_next(void);
 void gen_line_give(void);
 // Waits until every line given is drawn, drawing them too: the drawer's chip.
 VDP *gen_lines_settle(void);

@@ -92,6 +92,7 @@ static void wake(void) {
 #define LINES 256                       // over a frame's 240
 #define WAKE_LINES 8
 static gen_line_t *g_line;
+static gen_regs_t *g_regs;              // LINES + 1, so one is written again once no line behind has it
 uint32_t g_gen_lines_given, g_gen_lines_drawn;     // the emulator's count, and the drawer's under the lock
 static lock_t g_drawing;
 static VDP *g_drawer;                   // the drawer's chip, under the lock: its memory and its sprites
@@ -180,6 +181,12 @@ gen_line_t *gen_line_next(void) {
     return line;
 }
 
+gen_regs_t *gen_regs_next(void) {
+    static unsigned at;
+    at = at < LINES ? at + 1 : 0;
+    return &g_regs[at];
+}
+
 void gen_line_give(void) {
     __atomic_store_n(&g_gen_lines_given, g_gen_lines_given + 1, __ATOMIC_SEQ_CST);
     if (!g_thread) {
@@ -247,12 +254,13 @@ void gen_vram_write(uint32_t where, uint32_t value) {
 // -- the FM chip ----------------------------------------------------------------
 //
 // A ring of what the second chip is to do: a kind in the low two bits, then
-// the samples to make, or the port and byte written.
+// the samples to make, a WAKE_SAMPLES and an instruction's at the most, or the
+// port and byte written.
 enum { DO_RUN, DO_ADDRESS, DO_DATA, DO_RESET };
 #define DOS 8192
 #define WAKE_SAMPLES 128
 #define TRAIL_MAX 1776                  // the samples an update may leave to make: two frames' worth
-static uint32_t *g_do;
+static uint16_t *g_do;
 static uint32_t g_asked, g_done;        // counts: the emulator's, and the maker's
 static lock_t g_making;
 static uint32_t g_unasked;              // the samples run since the last asked for
@@ -317,7 +325,7 @@ static void ask(uint32_t what) {
         wake();
         fm_make(EMULATOR, 0);
     }
-    g_do[g_asked % DOS] = what;
+    g_do[g_asked % DOS] = (uint16_t)what;
     __atomic_store_n(&g_asked, g_asked + 1, __ATOMIC_RELEASE);
 }
 
@@ -447,10 +455,11 @@ int gen_beside_help(void) {
 
 int gen_beside_start(ClownMDEmu *emu) {
     g_line = calloc(LINES, sizeof *g_line);
+    g_regs = calloc(LINES + 1, sizeof *g_regs);
     g_do = calloc(DOS, sizeof *g_do);
     g_write = calloc(WRITES, sizeof *g_write);
     VDP *drawer = malloc(sizeof *drawer);
-    if (g_line == NULL || g_do == NULL || g_write == NULL || drawer == NULL) {
+    if (g_line == NULL || g_regs == NULL || g_do == NULL || g_write == NULL || drawer == NULL) {
         return 0;
     }
     *drawer = emu->vdp;

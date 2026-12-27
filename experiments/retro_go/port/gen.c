@@ -231,7 +231,7 @@ static void region(ClownMDEmu_Configuration *c) {
 static uint16_t g_pal[VDP_TOTAL_COLOURS];
 static int g_pal_moved;                 // a colour changed since a line last kept them
 #define PICS 3
-static uint16_t g_pic[PICS][W * H];
+static uint16_t g_pic[PICS][W * H] __attribute__((aligned(16)));
 // A PICTURE THAT IS THE CANVAS. An S3's console scales none of its own: it
 // would copy the picture into its screen first. There a picture of the
 // canvas's width lies centred in one of the canvas's size, the rows around
