@@ -41,7 +41,6 @@ local frame_no, GEN, sealed = 0, 0, false
 -- last frame, a focus a handler asked for
 local R = { focused = nil, pending_focus = nil }
 local VER = {}              -- a state's writes, counted: the C back end pushes what moved
-local USES = {}
 local STATE_AT = {}
 T.stats = { builds = 0, frames = 0, handlers = 0 }
 
@@ -930,7 +929,6 @@ local function use_action(name, hands, at, what, person, code)
     for k, x in pairs(ACTIONS) do if x.label == name and not x.hook then lab = k end end
   end
   rule("site", at, what, name, act, hands, building and ROWCTX and ROWCTX.name or nil, person == true, lab, names, code or "A02")
-  USES[#USES + 1] = { name = name, at = at, what = what }
   return a
 end
 
@@ -2360,7 +2358,7 @@ function T._check()
       end
     else err(e2) end
   end
-  report.uses, report.actions, report.state_at, report.decl, report.page_order = USES, ACTIONS, STATE_AT, DECL, PAGE_ORDER
+  report.actions, report.state_at, report.decl, report.page_order = ACTIONS, STATE_AT, DECL, PAGE_ORDER
   report.labels = LABELS
   return report
 end

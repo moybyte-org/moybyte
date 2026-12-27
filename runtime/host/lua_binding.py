@@ -212,6 +212,7 @@ _SIGS = (
     ("hl_heap_bytes", [_P], _I),
     ("hl_heap_peak_bytes", [_P], _I),
     ("hl_heap_live", [_P], _I),
+    ("hl_heap_held", [_P], _I),
     ("hl_handle", [_P], _U32),
     ("hl_runs", [], _I),
     ("hl_get_view", [_P, ctypes.POINTER(_I), ctypes.POINTER(_I)], _I),
@@ -716,6 +717,10 @@ class HostLuaRun:
     def heap(self):
         """The run's Lua heap in bytes, Lua's own count: exact, no collect."""
         return self._d.hl_heap_live(self._r) if getattr(self, "_r", None) else 0
+
+    def held(self):
+        """`heap()` after a full collect: what the run holds on to."""
+        return self._d.hl_heap_held(self._r) if getattr(self, "_r", None) else 0
 
     def close(self):
         if getattr(self, "_r", None):

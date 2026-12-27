@@ -615,6 +615,16 @@ int hl_heap_live(host_lua *r)
     return row != NULL ? (int)moycore_run_heap(row) : 0;
 }
 
+/* The same after a full collect: what the run holds on to. */
+int hl_heap_held(host_lua *r)
+{
+    moycore_run *row = r != NULL && r->h ? moycore_run_of(r->h) : NULL;
+    if (row == NULL) return 0;
+    lua_gc(row->L, LUA_GCCOLLECT);
+    lua_gc(row->L, LUA_GCCOLLECT);      /* what a finaliser let go */
+    return (int)moycore_run_heap(row);
+}
+
 /* How many runs are open, Lua and compiled. */
 int hl_runs(void) { return moycore_run_count(); }
 
