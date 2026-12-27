@@ -51,9 +51,6 @@ def front_of():
     def make(tmp_path, mode):
         ws = _twins(tmp_path, mode=mode)
         made.append(ws)
-        mp.chrome_notice("", "", "check", 0)
-        mp.chrome_toast_arm("", "", "", False, 0)
-        mp.chrome_note("", "", "", 0)
         buf = (ctypes.c_uint16 * (W * H))()
         presents, frames = [], []
         return ws, buf, presents, frames

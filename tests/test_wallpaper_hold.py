@@ -25,7 +25,7 @@ import pytest
 
 from runtime import host_app, launcher_layer
 from tools import wasm_cart
-from ws_helpers import build_desktop_ws, no_unlock_banner, quiesce
+from ws_helpers import build_desktop_ws, hold_ticks, no_unlock_banner, quiesce
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HELLO = os.path.join(ROOT, "tests", "fixtures", "wasm", "hello.moy")
@@ -178,6 +178,7 @@ def test_a_held_wallpaper_s_band_frames_are_the_full_paint_s_pixels(tmp_path, mo
     shots = []
     for ref in (False, True):
         with monkeypatch.context() as m:
+            hold_ticks(m, [1000])
             ws, drv = _handheld(tmp_path / str(ref), (480, 320), bufs, ref, m)
             _live(ws)
             frame = _presenter(ws, drv, bufs)

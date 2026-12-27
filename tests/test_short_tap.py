@@ -129,10 +129,6 @@ def test_a_tap_between_two_ticks_keeps_its_place_in_front(tmp_path):
     _cart(tmp_path / "carts", "lua")
     ws = build_ws(tmp_path)
     ws.input = InputTable()
-    # an overlay an earlier test armed on the real clock is not the game's
-    mp.chrome_notice("", "", "check", 0)
-    mp.chrome_toast_arm("", "", "", False, 0)
-    mp.chrome_note("", "", "", 0)
     buf = (ctypes.c_uint16 * (W * H))()
     ws.front_bind = lambda: mp.front_ops(buf, W, H, [])
     try:

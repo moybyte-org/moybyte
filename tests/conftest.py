@@ -36,6 +36,7 @@ import importlib.machinery
 import os
 import sys
 import tempfile
+import time
 
 import pytest
 
@@ -201,6 +202,54 @@ def _audio_reset(before=()):
     na = au._NA[0]
     if na:
         na.volume(7)
+
+
+@pytest.fixture(autouse=True)
+def _banners_down():
+    """The kernel's banners (native/moy_play/moy_chrome.h) are one per
+    process and go by the real clock, so one a test raised, a badge's for
+    MOY_CHROME_TOAST_MS, stood over the next test's game: each is taken down
+    with its test."""
+    yield
+    mp = sys.modules.get("runtime.moy_play")
+    if mp is not None and mp._CREADY[0]:
+        mp.chrome_notice("", "", "check", 0)
+        mp.chrome_toast_arm("", "", "", False, 0)
+        mp.chrome_note("", "", "", 0)
+
+
+@pytest.fixture(autouse=True)
+def _steady_console():
+    """What a console reads of the machine under it stands still in a test:
+    a game's tick costs nothing, where one the machine was slow at has the
+    game's scheduler leave frames undrawn (native/moy_play/moy_tick.c),
+    and the wall clock stays at the test's start, where a minute that turns
+    draws the bar's clock again. A test of either sets its own over this
+    (`wallclock._now`, the Player's `sched`). The ticks still run
+    (`ws_helpers.hold_ticks` holds them)."""
+    with pytest.MonkeyPatch.context() as mp:        # its own: a test may undo `monkeypatch`
+        player = sys.modules.get("runtime.player")
+        if player is not None:
+            class FreeTicks(player.TickScheduler):
+                __slots__ = ()
+
+                def plan(self, dt):
+                    self.note_tick(0.0)
+                    return super().plan(dt)
+
+            mp.setattr(player, "TickScheduler", FreeTicks)
+        wc = sys.modules.get("runtime.wallclock")
+        if wc is not None:
+            mp.setattr(wc, "_now", lambda now=wc._now(): now)
+        yield
+
+
+@pytest.fixture
+def running_clock(_steady_console, monkeypatch):
+    """The wall clock runs in this test, for one that holds it against the
+    machine's own."""
+    from runtime import wallclock
+    monkeypatch.setattr(wallclock, "_now", lambda: int(time.time()))
 
 
 @pytest.fixture(autouse=True)

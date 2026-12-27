@@ -239,7 +239,7 @@ def test_a_compiled_app_talks_to_a_service_notifies_awards_and_hears_its_alarm(t
 
 
 @pytest.mark.parametrize("synced", [True, False])
-def test_a_compiled_app_reads_the_wall_clock_and_its_local_time(talk, synced):
+def test_a_compiled_app_reads_the_wall_clock_and_its_local_time(talk, synced, running_clock):
     """moybyte_clock: the wall clock in Unix seconds, answered where it is
     called; with 1 the console's local time, the door's Python half's
     (runtime/system/wallclock.py's zone), ABSENT while NTP has not answered."""

@@ -11,6 +11,7 @@ import time
 import pytest
 
 from runtime import native_build
+from ws_helpers import hold_ticks
 
 if native_build.cc() is None:
     pytest.skip("no C compiler", allow_module_level=True)
@@ -577,12 +578,14 @@ def test_a_desk_draws_no_key_row(tmp_path):
         app.close_session()
 
 
-def test_the_trackball_walks_the_tdeck_row_and_back(tmp_path):
+def test_the_trackball_walks_the_tdeck_row_and_back(tmp_path, monkeypatch):
     """On the T-Deck the trackball moves the caret and walks the history; down
     past the newest line enters the key row, along it a roll moves, Enter
     presses the key, and up goes back to the prompt."""
     from runtime import ui_draw
     from runtime.host_app import build_workstation, ConsoleDriver
+    now = [1000]
+    hold_ticks(monkeypatch, now)
     ws = build_workstation(str(tmp_path / "carts"))
     drv = ConsoleDriver(ws)
     ws.spine.open_app(ws.app("terminal"))
@@ -594,7 +597,7 @@ def test_the_trackball_walks_the_tdeck_row_and_back(tmp_path):
     ui_draw.hint_kind("tdeck")
 
     def roll(dx, dy):
-        time.sleep(0.16)                # a hand's pause: the roll's axis is forgotten
+        now[0] += 160                   # a hand's pause: the roll's axis is forgotten
         drv.pan(dx, dy)
         drv.frame(1 / 30)
         drv.frame(1 / 30)

@@ -141,9 +141,6 @@ def test_the_recording_indicator_stands_while_a_process_holds_the_microphone():
     pal = [0x1000 + i for i in range(64)]     # every index a colour of its own
     th = theme_colors("moy", "dark")
     chrome_ops.chrome_inks(th, NAMES)
-    moy_play.chrome_notice("", "", "check", 0)        # an earlier test's, taken down
-    moy_play.chrome_note("", "", "", 0)
-    moy_play.chrome_toast_arm("", "", "", False, 0)
     now = moy_play.kernel_ms()
     raw = (ctypes.c_uint16 * (w * h))()
     assert devices.MIC[0] == 0

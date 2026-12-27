@@ -20,7 +20,7 @@ from runtime import host_app, moy_carts  # noqa: E402
 from runtime import achievements as A  # noqa: E402
 
 
-from ws_helpers import build_ws as _ws, settle_badges
+from ws_helpers import build_ws as _ws, hold_ticks, settle_badges
 
 
 def _tap(drv, rect):
@@ -261,7 +261,8 @@ def test_a_goal_says_how_far(tmp_path):
 
 # -- Easter eggs ------------------------------------------------------------
 
-def test_konami_egg_fires_and_awards(tmp_path):
+def test_konami_egg_fires_and_awards(tmp_path, monkeypatch):
+    hold_ticks(monkeypatch, [1000])          # the banner is up for a time by the clock
     carts = str(tmp_path / "carts")
     ws = host_app.build_workstation(carts)
     drv = host_app.ConsoleDriver(ws)

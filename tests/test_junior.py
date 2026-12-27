@@ -16,7 +16,6 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 from ws_helpers import settle_badges, things      # noqa: E402
 from runtime import moy_journal, host_app                    # noqa: E402
-from runtime.moy_play import Tick                            # noqa: E402
 from runtime import junior_rules as R           # noqa: E402
 from runtime import junior_kinds as K           # noqa: E402
 from runtime import junior_hints as Hn          # noqa: E402
@@ -295,14 +294,10 @@ def _frames(ws, drv, n=4):
 
 
 @pytest.fixture
-def junior(tmp_path, monkeypatch):
-    # The game beside Junior ticks at no cost: with a tick this machine is slow
-    # at, its scheduler leaves frames undrawn (#217) that a test counts on.
-    monkeypatch.setattr(Tick, "note_tick", lambda self, seconds: None)
+def junior(tmp_path):
     ws = host_app.build_workstation(str(tmp_path / "carts"), sys_size=(1024, 600),
                                     panel_diagonal_in=7.0, font_scale=1, windowed=True,
                                     first_variant=os.environ.get("JUNIOR_VARIANT", "dark"))
-    ws.bar_layer.clock_text = lambda: "10:30"       # a minute that turns draws a whole frame
     ws.home.open_desk()
     cart = [c for c in ws.carts.all if c.get("title") == "Moy's Jump"][0]
     ws.open_in_editor(cart)

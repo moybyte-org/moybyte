@@ -343,7 +343,7 @@ def test_a_wasi_service_s_app_rows_answer_under_its_permissions(svc, perms):
 
 
 @pytest.mark.parametrize("synced", [True, False])
-def test_a_wasi_service_reads_the_wall_clock_and_its_local_time(svc, synced):
+def test_a_wasi_service_reads_the_wall_clock_and_its_local_time(svc, synced, running_clock):
     """moybyte.os `clock`: the wall clock in Unix seconds, answered on the
     service's own task; with 1 the console's local time, the door's Python
     half's (runtime/system/wallclock.py's zone), NOENT while NTP has not

@@ -18,10 +18,6 @@ ROOT = Path(__file__).resolve().parent.parent
 from runtime import host_app  # noqa: E402
 from ws_helpers import settle_badges  # noqa: E402
 
-# Exact repaint counts against the wall clock, whose minute rollover the
-# bar's clock repaints on: the file runs alone.
-pytestmark = pytest.mark.serial
-
 DT = 1.0 / 30
 
 
@@ -173,7 +169,6 @@ def test_live_wallpaper_keeps_launcher_animating(tmp_path):
         if ws.wallpaper._wp_update is not None:
             break
     else:
-        import pytest
         pytest.skip("no live (animating) wallpaper cart seeded")
     settle_badges(ws)
     ws.toast_until = 0
@@ -190,7 +185,6 @@ def test_navigation_updates_pixels(tmp_path):
     skip optimisation must never leave a stale frame on a real change."""
     ws, drv = _static_launcher(tmp_path)
     if len(ws.launcher.items) < 2:
-        import pytest
         pytest.skip("need >=2 carts to move the selection")
     _settle(ws, drv)
     before_pixels = hashlib.md5(drv.rgb888()).hexdigest()

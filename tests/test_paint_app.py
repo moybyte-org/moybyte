@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from runtime import host_app, moy_carts, moy_mem
-from ws_helpers import select_on_home, settle_badges  # noqa: E402
+from ws_helpers import hold_ticks, select_on_home, settle_badges  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1076,9 +1076,11 @@ def test_a_stroke_frame_paints_what_a_whole_frame_paints(tmp_path, monkeypatch, 
     t = {"brush": paint_app.BRUSH, "eraser": paint_app.ERASER, "spray": paint_app.SPRAY,
          "shape": paint_app.SHAPE, "keys": paint_app.BRUSH}[tool]
     k = tool == "keys"
+    hold_ticks(monkeypatch, [1000])
     whole, none, pix0 = _stroke_glass(tmp_path / "a", monkeypatch, desk, False, t, bufs=bufs,
                                       keys=k)
     monkeypatch.undo()
+    hold_ticks(monkeypatch, [1000])
     part, made, pix1 = _stroke_glass(tmp_path / "b", monkeypatch, desk, True, t, bufs=bufs,
                                      keys=k)
     assert none[0] == 0

@@ -106,9 +106,6 @@ def test_a_run_the_kernel_drives_shows_the_banners_until_their_deadlines(ws):
     th = ws.theme_colors
     for _ in range(toolkit._RING_MAX + 1):
         toolkit.state_colors({"surface": 8, "panel": 8, "ink": 8}, "row", toolkit.REST)
-    # The kernel's banners are process state: a notice an earlier test armed
-    # may still be up.
-    moy_play.chrome_notice("", "", "check", 0)
     ui.chrome_inks(th, NAMES)
     moy_play.chrome_toast_arm("You found a badge!", "Map Maker", "map", False, 2600)
     now = moy_play.kernel_ms()
@@ -159,8 +156,6 @@ def test_a_busy_notice_s_tile_shows_work_going_on(ws):
     w, h = cv.w, cv.h
     pal = [cv._wire[cv._pal_map[i]] for i in range(64)]
     ui.chrome_inks(ws.theme_colors, NAMES)
-    moy_play.chrome_toast_arm("", "", "", False, 0)     # an earlier test's, taken down
-    moy_play.chrome_note("", "", "", 0)
     drawn, shell = {}, {}
     for kind in ("ok", "busy", "bad", "busy"):
         ws.notices.notice("Importing c.p8", "Writing the cart", kind)

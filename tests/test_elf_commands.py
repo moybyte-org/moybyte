@@ -131,7 +131,7 @@ def test_app_calls_answer_under_the_command_s_permissions(term):
     assert not ws.ach.has("elf.app", "far")
 
 
-def test_a_native_command_reads_the_wall_clock_and_its_local_time(term):
+def test_a_native_command_reads_the_wall_clock_and_its_local_time(term, running_clock):
     """`moy_clock` (elf_app.moy's `app clock`): the wall clock in Unix
     seconds, answered on the command's own task; with 1 the console's local
     time, the door's Python half's (runtime/system/wallclock.py's zone),

@@ -5,8 +5,9 @@ by the T-Deck's keys, each through the driver's real input."""
 import moy_store
 import pytest
 
-from runtime import host_app, moybyte
+from runtime import host_app, moybyte, ticks
 from runtime import junior_rules as R
+from ws_helpers import hold_ticks
 
 DT = 1 / 30.0
 WIDE, TALL, BROAD = (320, 240), (320, 480), (480, 320)
@@ -737,13 +738,13 @@ def test_an_edit_is_on_the_glass_before_it_is_saved_and_saved_before_the_next_pr
         assert _state(ws) == was
 
 
-@pytest.mark.serial  # an edit's work is cut into frames by the wall clock
-def test_an_edits_picture_is_whole_when_it_comes(small):
+def test_an_edits_picture_is_whole_when_it_comes(small, monkeypatch):
     """The passes of an edit's press and strips leave the screen as it was,
     and the next one's picture is all of the edit."""
     ws, drv = small
     L = ws.junior_layer
     j = L.junior
+    hold_ticks(monkeypatch, [ticks._ticks_ms()])
     screen = lambda: bytes(ws.sys_canvas.to_rgb888())
     ws.pointer.visible = False
     # the first of them lights Undo in the bar

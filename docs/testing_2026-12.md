@@ -539,7 +539,7 @@ Appendix B marks each move. Most have a host test already:
 `serial` tests deselected, then the `serial` tests alone, and GitHub Actions'
 host suite (`.github/workflows/ci.yml`: nightly on dev, by hand, and on a
 release tag; owner, 2026-12-15) schedules it the same way. A test
-that needs wall-clock quiet declares the mark (`tests/test_redraw_on_change.py`
+that needs wall-clock quiet declares the mark (`tests/test_island_cart.py`
 does). Preflight's browser lane schedules its suites the same way: the boot
 chime's beat (`tests/test_web_chime_e2e.py`) is heard late when other
 Chromes starve its audio thread. A serial CI beside an xdist preflight is how
@@ -551,7 +551,12 @@ a timing pin passed in one and failed in the other.
   preflight printed are kept in `failed.jsonl` beside the stamps
   (`tools/preflight_stamp.py`), which is what the list is chosen from.
 - A pin on time becomes a pin on a count wherever a counter exists, as the
-  frame counters already allow.
+  frame counters already allow. What a console reads of the machine under it
+  stands still in every host test: a game's tick costs nothing, the wall clock
+  stays at the test's start, and the kernel's banners go down with the test
+  that raised them (`tests/conftest.py`'s `_steady_console` and
+  `_banners_down`). A test over a deadline holds the ticks too
+  (`ws_helpers.hold_ticks`).
 - The host suite runs under Python 3.11 alone, the CI image's, in preflight
   and on Actions; 3.10, the floor `pyproject.toml`'s `requires-python` names,
   runs nowhere (owner, 2026-12-15: CI stays light).

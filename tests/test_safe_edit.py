@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from ws_helpers import build_ws_with_cart
+from ws_helpers import build_ws_with_cart, hold_ticks
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -433,15 +433,15 @@ def _caret_mid_view(ws, drv, row):
     return ed.top
 
 
-@pytest.mark.serial  # a typed burst is one undo by the wall clock
 @pytest.mark.parametrize("desk", [False, True], ids=["handheld", "desk"])
-def test_an_undo_leaves_the_caret_and_the_lines_in_view_where_they_were(tmp_path, desk):
+def test_an_undo_leaves_the_caret_and_the_lines_in_view_where_they_were(tmp_path, monkeypatch, desk):
     """#379: Ctrl+Z undid, but the code moved under the caret. The
     in-RAM undo rewrote the buffer from its first line and scrolled back
     only as far as the caret, which then sat at the view's edge; a journal
     walk's rebuilt tab drew its view from the first line on a handheld, and
     on the desk scrolled the reloaded buffer by the tab's layout rather than
     the pane's. Either way the caret and the view stay put, frames on."""
+    hold_ticks(monkeypatch, [1000])         # a typed burst is one undo by the clock
     ws, drv = _code_tab(tmp_path, desk)
     assert ws.saves.save_code() is True                 # the journal's floor
     # -- in RAM: a typed burst, undone

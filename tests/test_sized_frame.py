@@ -91,9 +91,6 @@ def front(tmp_path):
     except RuntimeError as exc:
         pytest.skip(str(exc))
     ws = _ws(tmp_path)
-    mp.chrome_notice("", "", "check", 0)
-    mp.chrome_toast_arm("", "", "", False, 0)
-    mp.chrome_note("", "", "", 0)
     buf = (ctypes.c_uint16 * (W * H))()
     presents, frames = [], []
     from ws_helpers import open_cart, quiesce

@@ -63,10 +63,10 @@
 #     not rebuilt by a bundle rebuild. Out of order, `tests/test_web_blob.py`
 #     fails with a digest mismatch that reads like a generator bug. (Its own
 #     assertion message says so, which is how that afternoon ended.)
-#   * the redraw tests run ALONE: they assert exact repaint counts against real
-#     wall-clock deadlines, and the top-bar clock legitimately repaints on a
-#     minute rollover, so a long shared run can straddle :00. CI splits them for
-#     this reason; so does this.
+#   * the tests marked `serial` run ALONE: what they measure is real time on a
+#     machine with nothing else to do. What a console alone reads of the
+#     machine (a game's tick cost, the bar's minute) stands still in every
+#     test (tests/conftest.py's `_steady_console`), so those need no mark.
 #   * the headless tour gets a FRESH save dir. A warm `~/.moybyte/projects`
 #     holds carts from whatever was seeded months ago -- one of them still calls
 #     `spr_batch`, retired 2026-08-14 -- so the tour fails on this machine and
