@@ -988,6 +988,10 @@ static void start(void) {
     }
     g_disc[n > 0 && n < (int32_t)sizeof(g_disc) ? n : (int32_t)strlen(g_disc)] = 0;
     cue_to_track();
+#ifdef MOY_RG_WINDOW
+    size_t more = (RV32REC_CODE_KB - RV32REC_CODE_LEAST_KB) * 1024u;
+    moy_rg_window(PS1_WINDOW_KB * 1024u, RV32REC_CODE_LEAST_KB * 1024u + (beyond() < more ? 0 : more) + 256u);
+#endif
     psxMapHook = map;
     psxUnmapHook = unmap;
     retro_set_environment(environment);

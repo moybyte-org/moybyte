@@ -196,8 +196,53 @@ static int refuse(size_t n) {
 #define refuse(n) 0
 #endif
 
+// ONE WINDOW (moy_rg.h). A block of WINDOW_LEAST or more is the next piece of
+// the mapping while it has room, and is never given back.
+#ifdef MOY_RG_WINDOW
+#include <sys/mman.h>
+#define WINDOW_LEAST 16384u
+static char *g_window, *g_window_at, *g_window_end;
+
+void __real_free(void *p);
+
+static void *mapped(size_t n) {
+    void *p = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    return p == MAP_FAILED ? NULL : p;
+}
+
+void moy_rg_window(size_t n, size_t beside) {
+    char *w = mapped(n);
+    void *b = w != NULL ? mapped(beside) : NULL;
+    if (b != NULL) {
+        munmap(b, beside);
+        g_window = g_window_at = w;
+        g_window_end = w + n;
+    } else if (w != NULL) {
+        munmap(w, n);
+    }
+}
+
+static void *taken_block(size_t n, size_t size) {
+    size_t room = (n * size + 127u) & ~(size_t)127u;
+    if (n * size < WINDOW_LEAST || room > (size_t)(g_window_end - g_window_at)) {
+        return __real_calloc(n, size);
+    }
+    void *p = g_window_at;
+    g_window_at += room;
+    return p;
+}
+
+void __wrap_free(void *p) {
+    if (g_window == NULL || (char *)p < g_window || (char *)p >= g_window_end) {
+        __real_free(p);
+    }
+}
+#else
+#define taken_block __real_calloc
+#endif
+
 static void *block(size_t n, size_t size) {
-    void *p = refuse(n * size) || past_heap(n * size) ? NULL : __real_calloc(n, size);
+    void *p = refuse(n * size) || past_heap(n * size) ? NULL : taken_block(n, size);
     if (p == NULL && n != 0 && size != 0 && n * size != g_spare) {
         moy_rg_room_short(n * size);
     }

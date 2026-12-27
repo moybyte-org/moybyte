@@ -342,6 +342,8 @@ def build_gba(chip, out):
 # 8 MB is a firmware's with nothing beside it: here the core's own memory (about
 # 9 MB) and the console share the PSRAM.
 PCSX_CODE_KB, PCSX_CODE_LEAST_KB = 4096, 2048
+# The core's blocks of 16 KB or more, whole: one window on a P4 (moy_rg.h).
+PCSX_WINDOW_KB = 7736
 
 # The RV32 recompiler in the interpreter's interface's place, on the P4; its
 # platform half (rv32rec_esp.c) is port/ps1.c's, over the console's code
@@ -397,7 +399,7 @@ def ps1_defs(chip):
         ["-DPCSX_UNAI_FAST_POLYS", "-DPCSX_VRAM_STRIDE=1056", "-DHAVE_bgr555_to_rgb565"] + (
             ["-DPCSX_UNAI_ROWS_ASM"] if chip == "esp32p4" else [])) + (
         ([] if "pie" in PLAIN else ["-DPCSX_SPU_MIX"]) + [P4_ISA, P4_ASM, P4_OPT, "-DRV32REC", "-DRV32REC_NO_ZB", "-DRV32REC_PIE_V1", "-DPCSX_CPU0_STACK_REGS", "-DRV32REC_CODE_KB=%d" % PCSX_CODE_KB,
-         "-DRV32REC_CODE_LEAST_KB=%d" % PCSX_CODE_LEAST_KB, "-DRV32REC_INSN_ROOM=512", "-DGTE_CTC2_HOOK=rv32rec_gte_ctc2",
+         "-DRV32REC_CODE_LEAST_KB=%d" % PCSX_CODE_LEAST_KB, "-DMOY_RG_WINDOW", "-DPS1_WINDOW_KB=%d" % PCSX_WINDOW_KB, "-DRV32REC_INSN_ROOM=512", "-DGTE_CTC2_HOOK=rv32rec_gte_ctc2",
          "-Dstrcasestr=ps1_strcasestr"]
         if chip == "esp32p4" else ["-DDRC_DISABLE"]) + (
         ["-D_WASI_EMULATED_SIGNAL", "-D_WASI_EMULATED_MMAN"] if chip == "wasm" else ["-DUSE_ASYNC_GPU", "-DUSE_ASYNC_SPU"])
@@ -421,7 +423,7 @@ def build_ps1(chip, out):
     cmd += ["--cflag=" + f for f in ps1_flags(chip)]
     cmd += ["--cflag=-Wl,--wrap=open,--wrap=read,--wrap=lseek,--wrap=close,--wrap=time,--wrap=malloc,--wrap=calloc"]
     if chip == "esp32p4":
-        cmd += ["--relocated", "--cflag=-Wl,-Bsymbolic"]
+        cmd += ["--relocated", "--cflag=-Wl,-Bsymbolic,--wrap=free"]
     return subprocess.call(cmd, cwd=ROOT) or (chip == "esp32p4" and runs_on_p4(out))
 
 
