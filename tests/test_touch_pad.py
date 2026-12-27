@@ -1670,6 +1670,38 @@ def test_the_pad_goes_into_a_block_and_comes_back_for_a_start_with_no_console(tm
     assert tp.shows() and tp.pause == pause
 
 
+def test_a_start_of_its_own_packs_the_pad_in_the_shell_s_colours(tmp_path, monkeypatch):
+    """A game starts under the cart's colour mask, which leaves the shell's
+    colours (64 and up) their low six bits: the launch file is packed out of
+    it, and the run has it back, also after a failure."""
+    import types
+    import game_boot
+    import moy_loop
+    ws, _drv = _play(tmp_path)
+    monkeypatch.setattr(moy_loop, "light_top", lambda: 90, raising=False)
+    monkeypatch.setattr(game_boot, "moy_kernel", types.SimpleNamespace(game=lambda *a: None))
+    wrote = []
+    monkeypatch.setattr(game_boot, "_written", lambda buf: wrote.append(bytes(buf)) or len(buf))
+
+    def start():
+        return game_boot.start(ws, {"title": "Pong"}, "/sd/x/main.esp32p4.elf", False, 128, 128,
+                               None, None, "")
+    th = ws.theme_colors
+    assert max(th["surface_alt"], th["border"], th["ink"]) >= 64
+    start()
+    was = ui_draw.cart_text(True)
+    try:
+        start()
+        assert ws.sys_canvas._col(64) == ws.sys_canvas._col(0), "the run's mask is back"
+        monkeypatch.setattr(ws.tpad, "packed", lambda *a: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            start()
+        assert ws.sys_canvas._col(64) == ws.sys_canvas._col(0)
+    finally:
+        ui_draw.cart_text(was)
+    assert len(wrote) == 2 and wrote[0] == wrote[1]
+
+
 def test_a_console_nobody_touches_packs_no_pad(tmp_path):
     ws, _drv = _play(tmp_path, inputs=(("keyboard", "keys"),))
     assert ws.tpad.packed(0, 192, 60, 640, 480) == [b"", b""]

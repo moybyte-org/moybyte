@@ -142,6 +142,7 @@ def start(ws, cart, path, unsigned, w, h, data, writable, resume):
     from binascii import crc32
     import moy_loop
     import game_card
+    import ui_draw as _ui
     from settings_model import level
     from wm import bezel
     left = ws.keep_everything()         # it goes with the restart (player_pace.py)
@@ -155,12 +156,18 @@ def start(ws, cart, path, unsigned, w, h, data, writable, resume):
     k = min(sc.w // w, sc.h // h)
     around = bezel(ws)
     tp = ws.tpad
-    pads = tp.packed(around, (sc.w - w * k) // 2, (sc.h - h * k) // 2, w * k, h * k)
+    # in the shell's colours: the run's setting cuts them to a cart's
+    was = _ui.cart_text(False)
+    try:
+        pads = tp.packed(around, (sc.w - w * k) // 2, (sc.h - h * k) // 2, w * k, h * k)
+        edge = sc._col(around)
+    finally:
+        _ui.cart_text(was)
     flags = (UNSIGNED if unsigned else 0) | (PAD if tp.on else 0) | (TOP if ws.pad_top else 0)
     title = cart.get("title") or ""
     buf, crc = packed(
         (w, h, flags, level(ws, "volume")[0], TESTS.index(test), int(cart.get("audio_ring") or 0),
-         int(getattr(ws.run, "cart_buttons", 0) or 0), sc._col(around)),
+         int(getattr(ws.run, "cart_buttons", 0) or 0), edge),
         [_text(path), _text(cart.get("id") or "game"), _text(title), _text(cart.get("path")),
          _text(pmem), _text(_resumes(resume)),
          b"\0".join([e.encode() for e in writable]) + b"\0" if writable else b"",
