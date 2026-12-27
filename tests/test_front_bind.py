@@ -90,9 +90,11 @@ class _Glass:
         self.binds.append((comp, g, frames, _pad_px(sc, self.ws.tpad)))
         if g is None:
             return self.mp.front_ops(self.buf, 320, 240)
+        view = tuple(g[9:13]) if len(g) == 13 else (g[8], g[9], 0, g[2])
+        self.buf = (ctypes.c_uint16 * (g[1] * g[2])).from_buffer(g[0])
         return self.mp.front_ops(self.buf, g[1], g[2],
                                  glass=(sc._buf, sc._stride, sc._bh, g[3], g[4], g[5]),
-                                 view=tuple(g[9:13]) if len(g) == 13 else None)
+                                 view=view)
 
 
 def _pad_px(sc, tp):
@@ -125,6 +127,11 @@ TRIM_MANIFEST = ('{"format": "moy-1", "title": "Trim", "main": "main.lua", '
 TRIM_MAIN = ("function _init() view(128, 120) end\n"
              "function _update() end\n"
              "function _draw() cls(1) end\n")
+# ...and one whose ticks and pictures count: its colour is the count's.
+SMALL_MAIN = ("n = 0\n"
+              "function _init() view(128, 120) end\n"
+              "function _update() n = n + 1 end\n"
+              "function _draw() cls(1 + n % 15) end\n")
 
 
 def _console(shape, tmp_path, mp, desk=False):
@@ -143,10 +150,13 @@ def _console(shape, tmp_path, mp, desk=False):
     trim.mkdir()
     (trim / "manifest.json").write_text(TRIM_MANIFEST)
     (trim / "main.lua").write_text(TRIM_MAIN)
-    whole = carts / "whole.moy"
-    whole.mkdir()
-    (whole / "manifest.json").write_text(TRIM_MANIFEST.replace("Trim", "Whole"))
-    (whole / "main.lua").write_text(TRIM_MAIN.replace("view(128, 120)", ""))
+    for name, main, keys in (("Whole", TRIM_MAIN.replace("view(128, 120)", ""), False),
+                             ("Small", SMALL_MAIN, False), ("Typed", SMALL_MAIN, True)):
+        d = carts / (name.lower() + ".moy")
+        d.mkdir()
+        (d / "manifest.json").write_text(TRIM_MANIFEST.replace("Trim", name).replace(
+            '"buttons"', '"keyboard", "buttons"' if keys else '"buttons"'))
+        (d / "main.lua").write_text(main + ("textmode(true)\n" if keys else ""))
     ws = build_ws(tmp_path, font_scale=1, **kw)
     drv = make_drv(ws)
     ws.use_inputs(list(TOUCH))
@@ -223,8 +233,8 @@ def test_a_vm_free_game_takes_the_front_through_the_boards_binder(tmp_path, mp, 
             "the fold keeps the glass the pad stands in, the bezel its fallback"
         assert g[9:] == (0, 0, 0, gc.h), "no view: every row of the canvas"
     else:
-        assert len(g) == 8 and g[6:] == (bz, True), \
-            "the bands hold the pad: no bezel cleared"
+        assert len(g) == 10 and g[6:] == (bz, True, 0, 0), \
+            "the bands hold the pad: no bezel cleared, no view declared"
 
 
 @pytest.mark.parametrize("over", ("Star Catcher", "Brick Siege Lua"))
@@ -294,7 +304,7 @@ def test_a_frame_past_the_scratch_gets_its_room_at_the_next_bind(room):
     sc = SimpleNamespace(frame_scratch=scratch, bezel_wire=lambda: 0)
 
     def run():
-        ws.run = SimpleNamespace(canvas=game, cart_frame=SimpleNamespace(
+        ws.run = SimpleNamespace(canvas=game, view=None, cart_frame=SimpleNamespace(
             wide=None, still=lambda comp: None))
 
     bind = desktop_spine._front_binder(ws, comp, game, sc, glass, None)
@@ -436,8 +446,8 @@ def test_a_pad_at_rest_is_laid_out_once_and_leaves_a_game_to_the_front(
     """A game with the pad shown and no finger on it, on each glass: every
     caller names the pad one place, so it is laid out once and comes to rest,
     and the kernel's front takes a VM-free game: a PICO-8 import that trims
-    itself, a whole one (a small canvas, which a banded panel's front alone
-    shows), and one of the console's own size. A Python game has the same rest."""
+    itself, a whole one, and one of the console's own size. A Python game has
+    the same rest."""
     kw, fold, s16 = REST[shape]
     monkeypatch.setitem(SHAPES, shape, (kw, fold))
     ws, drv, _glass = _console(shape, tmp_path, mp)
@@ -467,8 +477,195 @@ def test_a_pad_at_rest_is_laid_out_once_and_leaves_a_game_to_the_front(
         assert tp._laid == laid, "%s: laid out again %d times at rest" % (title, tp._laid - laid)
         assert tp.still(), "%s: the pad never comes to rest" % title
         ws.front_bind = bind
-        if lua and (fold or title == "Bullet Storm"):
+        if lua:
             pl = _until_front(ws, drv)
             assert pl.front and mp.front_live(), "%s: not in the front" % title
             mp.front_end(mp.END_MENU)
             _frames(ws, drv, 4)
+
+
+def _count(ws):
+    return int(ws.run.player.lua.get_global("n"))
+
+
+def _shown(ws):
+    """The game's picture stands on the glass, its canvas's pixels in the
+    rect the WM names, and nowhere left of it."""
+    gc, sc = ws.run.canvas, ws.sys_canvas
+    own = memoryview(gc._buf).cast("B").cast("H")
+    ox, oy, s = ws.wm.viewport()
+    vx, vy, w, h = ws.wm._view_src() or (0, 0, gc.w, gc.h)
+    s = int(s)                          # the host's canvas draws whole steps
+    px = memoryview(sc._buf).cast("B").cast("H")
+    return (all(px[int(oy + (y + .5) * s) * sc._stride + int(ox + (x + .5) * s)]
+                == own[(vy + y) * gc.w + vx + x]
+                for x in (w // 3, w // 2, w * 2 // 3) for y in (h // 4, h // 3, h // 2))
+            and (ox < 2 or px[sc._stride * (sc._bh // 2) + ox - 2] != own[gc.w * (gc.h // 2)]))
+
+
+def _console_shows(ws, drv):
+    """The console's own frames, the front withheld, show the game."""
+    bind = ws.front_bind
+    ws.front_bind = lambda: False
+    try:
+        _frames(ws, drv, 4)
+        assert _shown(ws), "the console's frame shows another picture"
+    finally:
+        ws.front_bind = bind
+
+
+def _small(shape, top, tmp_path, mp, monkeypatch, title="Small", desk=False):
+    """`title`, a small canvas with a view, in the front of `shape`'s console."""
+    kw, fold, s16 = REST[shape]
+    monkeypatch.setitem(SHAPES, shape, (kw, fold))
+    ws, drv, glass = _console(shape, tmp_path, mp, desk)
+    if s16:
+        ws.sys_canvas.SCALE_16THS = True
+    ws.toggles._set_toggle("pad_top", top, False)
+    ws.pointer.visible = False          # a desk's mouse, resting on the picture
+    ui_draw.input_kind("touch")
+    clock, frame = [1000], drv.frame
+    monkeypatch.setattr(touch_pad, "_ticks_ms", lambda: clock[0])
+
+    def ticking(dt):
+        clock[0] += 33
+        return frame(dt)
+
+    drv.frame = ticking
+    open_cart(ws, title)
+    assert _until_front(ws, drv, 90).front and mp.front_live(), "not in the front"
+    return ws, drv, glass
+
+
+def _front_runs(ws, mp, n=6):
+    """The kernel's frames move the game on."""
+    was = _count(ws)
+    for i in range(n):
+        assert mp.front_frame(33 * (i + 1), 33333) >= 0, "the front gave the run back"
+    assert _count(ws) > was
+    return _count(ws)
+
+
+WAYS = [pytest.param(shape, top, id=shape + (" on top" if top else " beside"))
+        for shape in sorted(REST) for top in (True, False) if top or shape != "cores3"]
+
+
+@pytest.mark.parametrize("shape, top", WAYS)
+def test_a_small_canvas_comes_back_from_the_front_for_a_pause(tmp_path, mp, monkeypatch,
+                                                              shape, top):
+    """Super's press: the console has the game's last picture under the card,
+    the game stands while it is up, and goes on in the front after it."""
+    ws, drv, _glass = _small(shape, top, tmp_path, mp, monkeypatch)
+    n = _front_runs(ws, mp)
+    assert mp.front_back()
+    drv.frame(DT)
+    assert not ws.run.player.front and not mp.front_live()
+    _console_shows(ws, drv)
+    ws.pause.show()
+    _frames(ws, drv, 4)
+    held = _count(ws)
+    _frames(ws, drv, 6)
+    assert ws.pause.open and _count(ws) == held >= n
+    ws.pause.close()
+    assert _until_front(ws, drv, 90).front and mp.front_live(), "the resume took no front"
+    assert _front_runs(ws, mp) > held
+
+
+@pytest.mark.parametrize("shape, top", WAYS)
+def test_a_small_canvas_leaves_the_front_for_the_home(tmp_path, mp, monkeypatch, shape, top):
+    """A run that ends in the front leaves the home on the glass, and the
+    next play starts over in it."""
+    ws, drv, _glass = _small(shape, top, tmp_path, mp, monkeypatch)
+    _front_runs(ws, mp, 20)
+    assert mp.front_end(mp.END_MENU)
+    _frames(ws, drv, 6)
+    assert not ws.wm.top_is_player() and not mp.front_live()
+    open_cart(ws, "Small")
+    _frames(ws, drv, 1)
+    assert _until_front(ws, drv, 90).front and mp.front_live()
+    assert ws.run.player.cart_error is None
+
+
+@pytest.mark.parametrize("shape, top", WAYS)
+def test_a_notice_over_a_small_canvas_in_the_front(tmp_path, mp, monkeypatch, shape, top):
+    """The kernel draws the banner over the game's frame and leaves none of
+    it; a press on it gives the console the frame."""
+    ws, drv, _glass = _small(shape, top, tmp_path, mp, monkeypatch)
+    _front_runs(ws, mp)
+    px = memoryview(ws.run.canvas._buf).cast("B").cast("H")
+    mp.chrome_note("Files", "Copied", "", 60000)
+    try:
+        at = mp.kernel_ms()                     # the frames on the kernel's clock
+        assert mp.front_frame(at, 33333) == 1
+        assert len(set(px)) > 1, "no banner over the game"
+        gc, finger = ws.run.canvas, ws.input.source("glass")
+        ox, oy, s = ws.wm.viewport()
+        sy = (ws.wm._view_src() or (0, 0))[1]
+        # a finger under the banner's first row
+        y = next(y for y in range(sy, gc.h)
+                 if len(set(px[y * gc.w:(y + 1) * gc.w])) > 2) + 8 - sy
+        finger.point(int(ox + gc.w * s / 2), int(oy + (y + .5) * s), True, edge=True)
+        ws.input.begin_frame()
+        assert mp.front_frame(at + 40, 33333) == -1, "a press on the banner stayed the game's"
+        finger.point(0, 0, False)
+    finally:
+        mp.chrome_note("", "", "", 0)
+    drv.frame(DT)
+    _console_shows(ws, drv)
+    assert len(set(px)) == 1, "the banner is still in the picture"
+    assert _until_front(ws, drv, 90).front and mp.front_live()
+    _front_runs(ws, mp)
+
+
+@pytest.mark.parametrize("shape, top", WAYS)
+def test_a_small_canvas_minimised_from_the_front_comes_back(tmp_path, mp, monkeypatch,
+                                                            shape, top):
+    """Held while it is away, whole when it is back, and in the front again:
+    a handheld's pause card's Minimise, a desk's window."""
+    desk = bool(REST[shape][0].get("windowed"))
+    ws, drv, _glass = _small(shape, top, tmp_path, mp, monkeypatch, desk=desk)
+    n = _front_runs(ws, mp)
+    assert mp.front_back()
+    drv.frame(DT)
+    if desk:
+        win = ws.wm.windows["desktop"]
+        ws.wm.minimize(win, True)
+        _frames(ws, drv, 6)
+        assert win.minimized and not mp.front_live()
+        ws.wm.minimize(win, False)
+    else:
+        ws.pause.show()
+        _frames(ws, drv, 2)
+        assert ws.procs.minimise()
+        _frames(ws, drv, 6)
+        assert not ws.wm.top_is_player() and not mp.front_live()
+        open_cart(ws, "Small")          # its tile brings the run back
+    _frames(ws, drv, 1)
+    assert _until_front(ws, drv, 90).front and mp.front_live(), "back, but not in the front"
+    assert n <= _count(ws) < n + 100, "the run started over, or ran on while it was away"
+    _front_runs(ws, mp)
+    assert mp.front_back()
+    drv.frame(DT)
+    _console_shows(ws, drv)
+
+
+@pytest.mark.parametrize("shape", [n for n in sorted(REST) if REST[n][2]])
+def test_the_keyboard_beside_a_small_canvas_in_the_front(tmp_path, mp, monkeypatch, shape):
+    """A game that types: the front draws it in the room the keyboard leaves
+    and none of the keys; the keyboard away, it has the whole room. A P4's:
+    a glass that folds keeps such a game in the console's frames."""
+    ws, drv, glass = _small(shape, True, tmp_path, mp, monkeypatch, "Typed")
+    osk = ws.osk
+    assert osk.shown, "the keyboard is up with a game that types"
+    ox, oy, s = ws.wm.viewport()
+    assert oy + 128 * s <= osk.rect[1]
+    assert glass.binds[-1][1][3:6] == (ox, oy, s)
+    _front_runs(ws, mp)
+    assert mp.front_back()
+    drv.frame(DT)
+    _console_shows(ws, drv)
+    osk.hide()
+    _frames(ws, drv, 2)
+    assert not osk.shown and _until_front(ws, drv, 90).front
+    assert glass.binds[-1][1][3:6] == ws.wm.viewport()
+    _front_runs(ws, mp)
