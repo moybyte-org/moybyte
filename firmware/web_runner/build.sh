@@ -50,6 +50,8 @@
 #     (tools/patch_slice_store.py, the VM patch every board takes).
 #   - py/obj.c: an immediate object past True is a world's actor
 #     (tools/patch_actor_value.py, as every console board does).
+#   - py/objtype.c: an attribute deleted lets go of what it held
+#     (tools/patch_attr_del.py, the VM patch every board takes).
 #   - py/map.c: a hash map grows at three quarters full
 #     (tools/patch_map_load.py, as every console board does).
 set -euo pipefail
@@ -197,6 +199,8 @@ PYEOF
   "${PY}" "${REPO_ROOT}/tools/patch_qstr_hash_order.py" "${MPY_DIR}"
   # A hash map grows at three quarters full, as on every console board.
   "${PY}" "${REPO_ROOT}/tools/patch_map_load.py" "${MPY_DIR}"
+  # An attribute deleted lets go of what it held, as on every board.
+  "${PY}" "${REPO_ROOT}/tools/patch_attr_del.py" "${MPY_DIR}"
   # A world's actor is a value, as on every console board.
   "${PY}" "${REPO_ROOT}/tools/patch_actor_value.py" "${MPY_DIR}"
   # frozen_content.c is written again when the C build's qstrs move, as on

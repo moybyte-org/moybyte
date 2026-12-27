@@ -175,6 +175,9 @@ moybyte_patch_gc_stack_psram
 # An equal-length slice store moves no tail: every board takes it, and
 # tools/patch_slice_store.py carries the measurement.
 moybyte_patch_slice_store
+# An attribute deleted lets go of what it held: every board takes it
+# (tools/patch_attr_del.py).
+moybyte_patch_attr_del
 # A recursion at its limit keeps the stack its C needs: every board takes it
 # (tools/patch_stack_margin.py).
 moybyte_patch_stack_margin
