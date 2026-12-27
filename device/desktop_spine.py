@@ -206,7 +206,7 @@ def _front_binder(ws, comp, game, sys_canvas, glass, loop):
     banded panel larger than the game canvas folds it into console mode's
     rect through the flush (the scratch is the system canvas's fold
     snapshot, blit_game's), keeping the glass around it while the touch pad
-    stands there; a DSI board scales the game canvas into that
+    stands there; a DSI board scales the run's canvas into that
     rect. A compiled run's frame goes from the cart's memory where the run
     has a CartFrame and the system canvas a `frame_scratch` (the scratch its
     present_frame snapshots into, which the front's snapshot shares), which
@@ -215,13 +215,13 @@ def _front_binder(ws, comp, game, sys_canvas, glass, loop):
     rect is the WM's `play_viewport`: console mode's fullscreen game, or a
     game full screen on the desk once the glass around it is still, whose
     surround the bind keeps (no bezel cleared), as it keeps console mode's
-    bands while the touch pad stands in them. On a folding panel the canvas
-    is the run's own (a small canvas on the 320x240 panels folds into console
-    mode's rect too), and a cart-declared view the console shows as a band of
-    its rows (a trim: `wm.view_rows`) is the bind's, with the declaration it
-    was made for: the kernel keeps the run in front while the cart declares
-    that one (moy_play.h's `view` op). A window's run and any other view leave
-    the run to the console. A bind that took pushes
+    bands while the touch pad stands in them. The canvas
+    is the run's own, a small one too, and the view the cart declares is the
+    bind's: on a folding panel the console may show a band of the canvas's
+    rows for it (a trim: `wm.view_rows`), elsewhere the whole canvas. The
+    kernel keeps the run in front while the cart declares that view
+    (moy_play.h's `view` op). A window's run and any other view leave the run
+    to the console. A bind that took pushes
     the console's half of the PERF line once for the run: the console's
     frame does not run while it is in front."""
     fold = getattr(comp, "snap_scale_fold", None) is not None
@@ -244,7 +244,7 @@ def _front_binder(ws, comp, game, sys_canvas, glass, loop):
         cf = ws.run.cart_frame
         if cf is None or frame_scratch is None:
             return None
-        gc = ws.run.canvas if fold else game
+        gc = ws.run.canvas
         if cf.wide is None:             # the run's first bind
             cf.wide = 0
             if ws.front_wider is not None:
@@ -258,8 +258,10 @@ def _front_binder(ws, comp, game, sys_canvas, glass, loop):
         return frame_scratch(cf, gc.w, gc.h)
 
     def bind():
-        gc = ws.run.canvas if fold else game
+        gc = ws.run.canvas
         if gc is sys_canvas:
+            if not fold:
+                return False            # no game's: a P4 scales one from a canvas of its own
             took = glass.front(comp, None, frames())
         else:
             vp = getattr(ws.wm, "play_viewport", None)
@@ -271,12 +273,12 @@ def _front_binder(ws, comp, game, sys_canvas, glass, loop):
             # the letterbox the console paints around a game (wm.bezel)
             sys_canvas.bezel = _wm_bezel(ws)
             bz = sys_canvas.bezel_wire()
+            v = ws.run.view
+            dw, dh = (int(v[0]), int(v[1])) if v else (0, 0)
             if fold:
                 rows = ws.wm.view_rows()
                 if rows is None:
                     return False
-                v = ws.run.view
-                dw, dh = (int(v[0]), int(v[1])) if v else (0, 0)
                 # the touch pad standing in the bands is the glass the fold keeps
                 scr = sys_canvas.front_scratch(gc.w, gc.h)
                 took = glass.front(comp, (gc._buf, gc.w, gc.h, ox, oy, scale, scr,
@@ -285,8 +287,8 @@ def _front_binder(ws, comp, game, sys_canvas, glass, loop):
             else:
                 # the touch pad standing in the bands is the console's glass
                 keep = getattr(ws.wm, "mode", None) == "desktop" or ws.tpad.shows()
-                took = glass.front(comp, (game._buf, game.w, game.h, ox, oy, scale, bz,
-                                          keep), frames())
+                took = glass.front(comp, (gc._buf, gc.w, gc.h, ox, oy, scale, bz,
+                                          keep, dw, dh), frames())
         if took:
             ws.perf.perf_push(loop, front=True)
         return took

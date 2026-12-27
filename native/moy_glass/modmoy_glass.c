@@ -1119,15 +1119,17 @@ bool moy_glass_loop_overlap(uint32_t v[7], uint8_t *has) {
 // the two ends of a run in the loop's foreground: where the run's frame is
 // drawn and how it reaches the glass. A banded compositor's game canvas IS the
 // panel, drawn straight into the back buffer and presented as the console
-// presents it (`game` None). A DSI compositor's run draws into the game canvas
-// `game` -- (buf, w, h, ox, oy, scale, bezel, keep) -- which each present
+// presents it (`game` None). A DSI compositor's run draws into its canvas, of
+// any size, `game` -- (buf, w, h, ox, oy, scale, bezel, keep, vw, vh) -- which each present
 // composites into the back buffer (the game composite, moy_present_game.c:
 // CRISP PIXELS or the PPA's bilinear scale, the CPU kernel where the PPA does
 // not take it), then the switch; the rotated compositor takes the same tuple.
 // `bezel` is the console's letterbox colour as the glass holds it (the
 // theme's desktop, wm.bezel), which every scan buffer is cleared to once,
 // unless `keep`: the glass around the game is the console's to keep (a
-// full-screen window on the desk, every scan buffer already holding it). A
+// full-screen window on the desk, every scan buffer already holding it).
+// `vw` x `vh` is the cart's declared view (0 x 0 for none), of which the
+// console shows every row here: the front keeps the run while it declares it. A
 // banded panel larger than its game canvas (the Guition S3's) takes `game`
 // and the fold's `scratch` -- (buf, w, h, ox, oy, scale, scratch, bezel,
 // keep[, vw, vh, sy, rows]) -- and each present snapshots the canvas into the
@@ -1740,14 +1742,19 @@ static bool front_game_map(void *ctx, int32_t *x, int32_t *y) {
     return in;
 }
 
-#if MOY_GLASS_BANDED
 static bool front_game_view(void *ctx, int w, int h, int *sy, int *vh) {
     (void)ctx;
     *sy = G.vsy;
     *vh = G.vgh;
     return w == G.dw && h == G.dh;
 }
-#endif
+
+// The view the bind is made for: `v`, its width and height (0 x 0 none).
+static void front_viewed(const mp_obj_t *v) {
+    G.dw = (int)mp_obj_get_int(v[0]);
+    G.dh = (int)mp_obj_get_int(v[1]);
+    G.ops.view = front_game_view;
+}
 
 static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
     if (moy_play_front_ops == NULL) {
@@ -1847,7 +1854,7 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         mp_obj_t *g;
         size_t ng;
         mp_obj_get_array(a[1], &ng, &g);
-        if (ng != 8) {
+        if (ng != 10) {
             mp_raise_ValueError(MP_ERROR_TEXT("front: game"));
         }
         size_t n;
@@ -1892,12 +1899,13 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         G.ops.canvas = front_dsi_canvas;
         G.ops.present = front_dsi_present;
         G.ops.map = front_game_map;
+        front_viewed(g + 8);
         MP_STATE_VM(moy_glass_front_game) = g[0];
     } else if (mp_obj_is_type(a[0], &glass_rot_type) && n_args > 1) {
         mp_obj_t *g;
         size_t ng;
         mp_obj_get_array(a[1], &ng, &g);
-        if (ng != 8) {
+        if (ng != 10) {
             mp_raise_ValueError(MP_ERROR_TEXT("front: game"));
         }
         size_t n;
@@ -1943,6 +1951,7 @@ static mp_obj_t glass_front(size_t n_args, const mp_obj_t *a) {
         G.ops.canvas = front_dsi_canvas;
         G.ops.present = front_rot_present;
         G.ops.map = front_game_map;
+        front_viewed(g + 8);
         MP_STATE_VM(moy_glass_front_game) = g[0];
     } else {
         return mp_const_false;
