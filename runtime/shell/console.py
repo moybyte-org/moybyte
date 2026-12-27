@@ -1429,6 +1429,8 @@ class Workstation:
         self.cursor_layer = L("cursor", "system", draw=lambda dt: self._draw_cursor())
         self._ptr_under = _pointers.Under()     # what lies under the pointer, per buffer
         self._ptr_in = None         # the buffer of a game's picture the pointer is stamped in
+        self._chip_under = _pointers.Under()    # the same of the FPS chip over such a picture
+        self._chip_in = None
         self._ptr_drawn = [[0, 0, 0, 0] for _ in range(3)]  # its last stamps' boxes
         self._ptr_i = 0
 
@@ -3540,14 +3542,49 @@ class Workstation:
 
     def _run_ground(self, sc):
         """The front game's frame starts on its last picture, the pointer
-        taken off a copy of it (one the game draws on in place loses it as
-        the next is drawn, `_draw_cursor`)."""
-        under = self._ptr_under
-        was, self._ptr_in = self._ptr_in, None
+        and the FPS chip taken off a copy of it (one the game draws on in
+        place loses each as the next is drawn, `_draw_cursor`, `_chip_off`)."""
+        was, chip = self._ptr_in, self._chip_in
+        if was is None and chip is None:
+            sc.run_frame()
+            return
+        self._ptr_in = self._chip_in = None
+        under, below = self._ptr_under, self._chip_under
         y, h = under.rows(was)
-        if sc.run_frame(y, h) and h:
-            under.copied(was, sc._buf)
-            under.put_back(sc)
+        y1, h1 = below.rows(chip)
+        if h1:
+            end = max(y + h, y1 + h1)
+            y = min(y, y1) if h else y1
+            h = end - y
+        if sc.run_frame(y, h):
+            if was is not None:
+                under.copied(was, sc._buf)
+                under.put_back(sc)
+            if chip is not None:
+                below.copied(chip, sc._buf)
+                below.put_back(sc)
+        elif chip is not None and not self.show_fps:
+            self._chip_off(sc)
+
+    def _chip_off(self, sc):
+        """The FPS chip off the picture in `sc`'s buffer, the pointer drawn
+        over it first."""
+        self._ptr_under.put_back(sc)
+        self._chip_under.put_back(sc)
+
+    def _chip_on(self, sc, at):
+        """The FPS chip is about to be drawn on the front game's own picture,
+        as the pointer is: what lies under it is taken first (`at`, the buffer
+        the game's frame began in)."""
+        below = self._chip_under
+        if sc._buf is at:
+            self._chip_off(sc)
+        else:
+            below.forget(sc)                    # the game painted it whole
+            self._ptr_under.forget(sc)
+        b = self.perf_ui.box()
+        below.keep(sc, b[0], b[1], b[2], b[3])
+        self._chip_in = sc._buf
 
     def keep_picture(self):
         """The front game leaves the glass it draws on for another screen:
@@ -3557,7 +3594,7 @@ class Workstation:
         if (run.canvas is sc and getattr(sc, "keeps_ground", False)
                 and run.player.on_ground() and sc.run_adds()):
             self._run_ground(sc)
-            self._ptr_under.put_back(sc)
+            self._chip_off(sc)
             run.picture = sc.run_keep()
 
     def _over_run(self, player, at):
@@ -3573,6 +3610,8 @@ class Workstation:
         under = self._ptr_under
         if sc._buf is at:
             under.put_back(sc)
+            if self._chip_in is None:
+                self._chip_under.put_back(sc)
         sc.run_over(cf is None and player.covers_next())
         under.forget(sc)
 
@@ -4435,7 +4474,7 @@ class Workstation:
                 self._run_ground(_sc)
                 _at = _sc._buf
             else:
-                self._ptr_in = None
+                self._ptr_in = self._chip_in = None
                 _sc.run_shell()
         # A hidden cursor's last stamp in this buffer goes back before
         # anything paints: what the layers paint over its box then stays, as
@@ -4447,8 +4486,12 @@ class Workstation:
         for layer in _stack:
             if _modal is not None and layer.id in _modal:
                 _ui_draw.marks(True)
+            _chip = False
             if _own and layer.id != "desktop":
-                if layer is not self.cursor_layer:
+                if layer is self.perf_layer and run.cart_frame is None:
+                    self._chip_on(_sc, _at)
+                    _chip = True
+                elif layer is not self.cursor_layer:
                     self._over_run(player, _at)
                     _own = False
                 elif _sc._buf is not _at:
@@ -4486,6 +4529,8 @@ class Workstation:
                 _lb()
                 _lb_done = True
             _bar.draw_surface(layer, dt, True)
+            if _chip:
+                self._chip_under.drawn(_sc)
             _prev_domain = layer.domain
         if _game_open:                              # game was the TOP layer
             _view()

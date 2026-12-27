@@ -70,11 +70,7 @@ class PerfHud:
         ws = self.ws
         run = ws.run
         cv = run.canvas
-        a = self._args
-        fps = int(ws.frame_state.fps + 0.5)
-        a[_FPS] = fps if fps > 0 else 0
-        a[_RIGHT] = cv.w - 4
-        a[_BOTTOM] = cv.h - 4
+        self._set(ws, cv)
         if ws.perf_hud or run.cart_frame is not None:
             self._over(ws, run, cv)
         else:
@@ -83,6 +79,27 @@ class PerfHud:
         if pl is not None and pl.ui is not None:
             b = self._box
             pl.face.overdrew(cv, b[0], b[1], b[2], b[3])
+
+    def _set(self, ws, cv):
+        a = self._args
+        fps = int(ws.frame_state.fps + 0.5)
+        a[_FPS] = fps if fps > 0 else 0
+        a[_RIGHT] = cv.w - 4
+        a[_BOTTOM] = cv.h - 4
+
+    def box(self):
+        """(x, y, w, h) of what `draw` draws over this frame, its card with
+        it where that shows, written in place."""
+        ws = self.ws
+        cv = ws.run.canvas
+        a = self._args
+        self._set(ws, cv)
+        a[_DRAW] = 0
+        a[_DETAIL] = 1 if ws.perf_hud else 0
+        self._chip(cv, ws.theme_colors)
+        a[_DRAW] = 1
+        a[_DETAIL] = 0
+        return self._box
 
     def _over(self, ws, run, cv):
         """The chip with its card, or over a compiled cart's frame: the card's

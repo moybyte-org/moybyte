@@ -113,6 +113,8 @@ PY = {
     "never": "n = 0\ndef _draw():\n    global n\n    n += 1\n" + DOT,
     # some frames paint it all, some add to it
     "title": "n = 0\ndef _draw():\n    global n\n    if n < 5 or n == 9:\n        cls(n)\n    n += 1\n" + DOT,
+    # paints it all until its copies are past, then only adds
+    "stops": "n = 0\ndef _draw():\n    global n\n    if n < 16:\n        cls(1)\n    n += 1\n" + DOT,
     # draws first and covers afterwards
     "late": "n = 0\ndef _draw():\n    global n\n    rect(0, 0, 200, 90, n)\n    pix(n, 3, 7)\n"
             "    if n % 3:\n        cls(1)\n    n += 1\n" + DOT,
@@ -347,7 +349,7 @@ def test_a_game_that_draws_before_it_covers_never_draws_on_what_the_panel_reads(
 
 
 @pytest.mark.parametrize("lang,name", [("py", "once"), ("lua", "once"), ("blocks", "once"),
-                                       ("py", "cls"), ("lua", "cls"), ("py", "title"),
+                                       ("py", "cls"), ("lua", "cls"), ("py", "title"), ("py", "stops"),
                                        ("py", "ground"), ("lua", "ground")])
 def test_what_the_console_draws_over_a_game_leaves_no_trace(play, lang, name):
     src = _source(lang, name)
@@ -425,6 +427,30 @@ def test_the_pointer_over_a_game_leaves_no_trace_and_costs_no_copy(play, lang, n
         return
     ws.pointer.visible = False
     _same(frames(4)[2:], want[22:])
+
+
+@pytest.mark.parametrize("lang,name", [("py", "once"), ("lua", "once"), ("py", "cls"),
+                                       ("lua", "cls"), ("py", "stops"), ("py", "mapfull")])
+@pytest.mark.parametrize("card", (False, True))
+def test_the_fps_chip_over_a_game_leaves_no_trace_and_costs_no_copy(play, lang, name, card):
+    """Stamped on the game's picture as the pointer is, the pointer over it."""
+    src = _source(lang, name)
+    want = play(lang, src, "own")[2](44)
+    ws, comp, frames = play(lang, src, "two", pointer=True)
+    ws.show_fps, ws.perf_hud = True, card
+    n = None
+    for i in range(30):
+        ws.pointer.x, ws.pointer.y = 290 + i % 9, 215 + i % 7       # over the chip
+        x0, y0, x1, y1 = _where(frames(1)[0], want[i])
+        assert x0 >= (90 if card else 240) and y0 >= (90 if card else 200), (i, x0, y0)
+        if i == 12:
+            n = comp.copies
+    if name in ("cls", "mapfull"):
+        assert comp.copies == n
+    ws.pointer.visible = False
+    x0, y0, x1, y1 = _where(frames(4)[3], want[33])
+    ws.show_fps = ws.perf_hud = False
+    _same(frames(10)[2:], want[36:])
 
 
 @pytest.mark.parametrize("name", list(LUA))

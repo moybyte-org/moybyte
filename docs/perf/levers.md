@@ -175,7 +175,10 @@ miss; a method cache keyed by (type, name) is what would remove it.
   split is on #66.
 - **The double game canvas on the P4** (`26e1f9f`, 2026-07-27): copy-on-swap
   to make the deferred composite fence-free; the fence was nearly free and the
-  swap's retention copy was not (`docs/perf_native_gap_v1.md` §6).
+  swap's retention copy was not (`docs/perf_native_gap_v1.md` §6). The kept
+  ground of the T-Deck and the CoreS3 (`native/moy_glass/moy_present.h`, THE
+  RUN'S GROUND) is not that: it is there for the picture of a game that paints
+  once and adds to it, and copies only for the frames that do not cover.
 - **A canvas game scaled from a DMA copy on a flat P4** (tried on the Guition
   P4 upright and dropped, 2026-12-26): a Python or Lua game's quiet frame
   waits out what is left of its scale before the next tick, as the scale reads

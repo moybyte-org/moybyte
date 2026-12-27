@@ -886,7 +886,9 @@ class DeviceCanvas:
         """A run's frame starts here: this canvas holds its last picture, the
         pointer stamped in its rows (y, h). Whether it is a copy of that
         picture."""
-        self._target(self._comp.run_frame(y, h))
+        buf = self._comp.run_frame(y, h)
+        if buf is not self._buf:
+            self._target(buf)
         self._bare = True
         # A rect of the canvas's size comes back from the gate to `_fill`,
         # which knows whether it covers.
@@ -902,7 +904,9 @@ class DeviceCanvas:
         """Everything is about to be painted over (the callers test `_bare`)."""
         self._bare = False
         self._gate_state[_ST_DMA_MIN] = 0
-        self._target(self._comp.run_cover())
+        buf = self._comp.run_cover()
+        if buf is not self._buf:
+            self._target(buf)
 
     def run_drawn(self):
         """The run's own C may have covered: this canvas draws where it did."""
