@@ -15,6 +15,7 @@ gate on a board whose card shares the panel's bus. The board suites and the
 on-glass gates of docs/history/kernel_survival_2026-10.md section 6.9 own those.
 """
 
+import ctypes
 import hashlib
 import json
 import sys
@@ -1806,6 +1807,82 @@ def inst_part(one_slot):
     nb._inst_part(cap=1310720)
     yield one_slot
     nb._inst_part(cap=1310720)
+
+
+def _held():
+    """The bytes the network module's allocator has out now."""
+    return ctypes.c_uint64.in_dll(nb._lib(), "moy_net_host_out").value
+
+
+# Each way out of a download: what is served, what the sink is, and what ends
+# it. `why`: the reason it leaves, None for an image verified or a cancel.
+WAYS_OUT = {
+    "done": {},
+    "done_in_a_file": {"sink": "file"},
+    "done_in_the_installer": {"sink": "installer"},
+    "done_in_the_radio": {"sink": "c6"},
+    "wrong_hash": {"sha": "0" * 64, "why": "sha256 mismatch"},
+    "wrong_hash_in_a_file": {"sink": "file", "sha": "0" * 64, "why": "sha256 mismatch"},
+    "broken_off": {"more": 10, "why": "size 30001/30011"},
+    "not_an_image": {"magic": 0, "why": "not an app image"},
+    "flash_refuses": {"room": 20000, "why": "Not enough room for it."},
+    "radio_refuses": {"sink": "c6", "fail_at": 1, "why": "c6 write refused"},
+    "too_big": {"cap": 8192, "why": "image 29K > slot 8K"},
+    "http_404": {"url": "/none", "why": "http 404"},
+    "no_server": {"url": "http://127.0.0.1:1/x", "why": "net error"},
+    "cancelled": {"stop": "ota_cancel"},
+    "vm_stopped": {"stop": "net_vm_stop"},
+}
+
+
+@pytest.mark.parametrize("way", WAYS_OUT)
+def test_a_download_s_buffer_goes_with_it(inst_part, way):
+    """The step's 16 KB stands while a download is open and goes on every way
+    out of it, and the next try after it has one again."""
+    net, w = inst_part.mod.moy_net, WAYS_OUT[way]
+    sink = w.get("sink", "slot")
+    blob = (installer_image(NEW_INST, payload=30000) if sink == "installer"
+            else app_image(30000, w.get("magic", 0xE9)))
+    (inst_part.sd / "update").mkdir()
+
+    def begin(url, size, sha, to):
+        if to == "file":
+            net.ota_dl_file(url, size, sha, str(inst_part.sd / "update" / "new.bin"))
+        elif to == "installer":
+            net.ota_dl_installer(url, size, sha, NEW_INST)
+        else:
+            net.ota_dl_begin(url, size, sha, {"slot": 1, "c6": 2}[to])
+
+    def leave():
+        nb._slot_reset(cap=0 if sink == "installer" else w.get("cap", 4 << 20),
+                       room=w.get("room", 0xFFFFFFFF))
+        nb._c6(enabled=True, fail_at=w.get("fail_at"))
+        url = w.get("url", "/fw.bin")
+        try:
+            begin(url if "://" in url else srv.url(url), len(blob) + w.get("more", 0),
+                  w.get("sha", hashlib.sha256(blob).hexdigest()), sink)
+        except ValueError as exc:
+            return str(exc)
+        assert net.ota_dl_step(4096) >= 0 or w.get("why")
+        if "stop" in w:
+            getattr(nb, w["stop"])()
+            return None
+        while net.ota_dl_step(4096) > 0:
+            pass
+        return None if net.ota_dl_finish() else nb._ota_err()
+
+    with Server({"/fw.bin": (200, {}, blob), "/ok": (200, {}, app_image(30000))}) as srv:
+        for _ in range(3):
+            nb._slot_reset()
+            begin(srv.url("/ok"), 30001, "", "slot")
+            assert net.ota_dl_step(4096) == 1
+            up = _held()
+            net.ota_cancel()
+            rest = _held()
+            assert up - rest >= 16384
+            why = leave()
+            assert (why or "").startswith(w.get("why", "")) and bool(why) == ("why" in w), why
+            assert _held() - rest < 4096         # (the radio's chunk, made once)
 
 
 def test_an_update_writes_the_installer_first_then_stages_through_it(inst_part):
