@@ -969,11 +969,12 @@ def test_the_rules_follow_a_finger_coast_on_and_stop_under_the_next_press(junior
     assert j.pick["strip"] == 0 and sv.offset == 0
 
 
-def test_a_scroll_draws_the_strips_it_uncovers_and_nothing_else(junior, monkeypatch):
+@pytest.mark.parametrize("words, way", ((False, range(20, 160, 20)), (True, (30, 60, *range(70, 100), *range(100, 60, -1)))))
+def test_a_scroll_draws_the_strips_it_uncovers_and_nothing_else(junior, monkeypatch, words, way):
     """A frame that only scrolls the list is the list's alone
     (`EditorDesk._junior`): the engine moves the last frame's pixels, the
     strips it uncovers are painted, and the glass and the targets are what
-    a whole frame there leaves."""
+    a whole frame there leaves, each word down to its foot."""
     from runtime.junior import Junior
     ws, drv = junior
     j = _j(ws)
@@ -981,6 +982,7 @@ def test_a_scroll_draws_the_strips_it_uncovers_and_nothing_else(junior, monkeypa
         j.edit(R.add_rule, "moy", key, [R.make_action(j.program(), "jump")])
     drv.touch_up()
     settle_badges(ws)
+    j.words = words
     ws.toast_until = j.restarted = 0                # what the edits told goes by the wall clock
     _frames(ws, drv, 90)
     whole, strips = [], []
@@ -1004,11 +1006,12 @@ def test_a_scroll_draws_the_strips_it_uncovers_and_nothing_else(junior, monkeypa
         assert bytes(ws.glass_canvas._buf) == glass and j._targets == stops
     drv.touch(x, y)
     _frames(ws, drv, 2)
-    for k in range(1, 8):
-        step(lambda: drv.touch_drag(x, y - 20 * k))
+    for up in way:
+        step(lambda: drv.touch_drag(x, y - up))
     drv.touch_up()
-    assert j.strips_view.offset > 80
-    assert [n for n, _s in seen[1:]] == [0] * 6 and max([n for _n, n in seen[1:]]) <= 2, seen
+    assert j.strips_view.offset > 50
+    assert not any([n for n, _s in seen[1:]])
+    assert max([n for _n, n in seen[1:]]) <= 3, "one uncovered, two under the foot's fade"
     _frames(ws, drv, 90)
     at = j.strips_view.offset
     del whole[:]

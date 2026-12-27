@@ -96,6 +96,7 @@ TAB_PITCH, TAB_TOP, TAB_MIN = 100, 14, 52
 HIST_H, HIST_PITCH = 64, 72
 TILE, STRIP_H, STRIP_GAP, WHO_H = 60, 78, 8, 44
 SOLID_W, SOLID_H = 72, 64        # a thing's solid switch: its picture, then the switch
+WORDS_FOOT = 4                   # what a word or a key's cap under a tile reaches below its strip
 HOW_W = 84                       # a counter's look in the game, beside its tile
 COUNTERS = -2                    # a picker's `strip` while it is the counters row's
 # The narrowest work area a page lays out in (Music's four chords and its
@@ -2004,7 +2005,7 @@ class Junior:
             at = at[0] if at else None
         tx, vx, vw = self._slide(cv, th, "counters", (x, y, w, H), len(have) * step + H, at, u)
         if vw < w:
-            cv.clip(vx, y, vw, H + (16 if self.words else 0) * u)
+            cv.clip(vx, y, vw, H + (15 + WORDS_FOOT if self.words else 0) * u)
         for c in have:
             var = c["var"]
             on = p is not None and p.get("var") == var
@@ -2089,12 +2090,13 @@ class Junior:
         dx = x - self._geo[0]
         T = TILE * u
         ty = y + (3 if self.words else 9) * u
+        foot = y + (STRIP_H + (WORDS_FOOT if self.words else 0)) * u
         clip = (cv._clip_x0 - cv._ox, cv._clip_y0 - cv._oy, cv._clip_x1 - cv._clip_x0, cv._clip_y1 - cv._clip_y0)
         flash = self.flash is not None and self.flash[1] == i
         edited = self.pick is not None and self.pick["strip"] == i
         cv.rrect(x, y, w, STRIP_H * u, 14 * u, th["surface"],
                  th["value"] if edited or flash else th["border"], (2 if edited or flash else 1) * u)
-        if clip[1] + clip[3] <= ty or clip[1] >= (y + STRIP_H * u if self.words or sv is not None else ty + T):
+        if clip[1] + clip[3] <= ty or clip[1] >= (foot if self.words or sv is not None else ty + T):
             return                                  # a scroll uncovers its edge alone
         t, tx = tiles[0][:2]
         self.stop(cv, th, t, (tx + dx, ty, T, T), u, s, lead=34)
@@ -2109,7 +2111,7 @@ class Junior:
                 self.small(cv, name, (r[0] + dx, y, r[2], r[3]), th["ink"] if live else th["ink_dim"])
             if not self.words:                      # how much of it shows, and where
                 self.slid_bar(cv, th, sv, dx, y + 73 * u, u)
-            y0, y1 = max(y, clip[1]), min(y + STRIP_H * u, clip[1] + clip[3])
+            y0, y1 = max(y, clip[1]), min(foot, clip[1] + clip[3])
             cv.clip(vx + dx - 4 * u, y0, vw + 8 * u, max(0, y1 - y0))
         for t, tx, x0, x1 in tiles[1:]:
             if x1 > x0:
