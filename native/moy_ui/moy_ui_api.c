@@ -22,6 +22,9 @@ void moy_ui_inst_free(moy_ui_inst_t *I) {
     for (int i = 0; i < MOY_UI_API_SPILLS; i++) {
         KEPT_FREE(I->spill[i]);
     }
+    for (int i = 0; i < MOY_UI_API_KEPTS; i++) {
+        KEPT_FREE(I->more[i]);
+    }
     KEPT_FREE(I->kept);
     KEPT_FREE(I->text);
     KEPT_FREE(I->blocks);
@@ -507,6 +510,98 @@ static void stops_turn(moy_ui_ctx_t *c) {
     c->n_cur = 0;
 }
 
+// -- the kept states past a context's own (moy_ui_ctx_t's more) ---------------------
+
+// A block of them, lent by its instance to one context at a time (owner, NULL lent to
+// none). One given to another context since takes its states with it: its owner's are new.
+struct mua_more {
+    const moy_ui_ctx_t *owner;
+    uint32_t used;                  // the instance's spill_used at the owner's last begin
+    moy_ui_keep_t k[MOY_UI_API_KEPT - MOY_UI_API_KEEP];
+};
+
+int mua_kept_n(const moy_ui_ctx_t *c) {
+    return c->more != NULL && c->more->owner == c ? MOY_UI_API_KEPT : MOY_UI_API_KEEP;
+}
+
+moy_ui_keep_t *mua_kept(const moy_ui_ctx_t *c, int i) {
+    return i < MOY_UI_API_KEEP ? (moy_ui_keep_t *)&c->keep[i] : &c->more->k[i - MOY_UI_API_KEEP];
+}
+
+// The index of state `k` of c's.
+static int8_t kept_at(const moy_ui_ctx_t *c, const moy_ui_keep_t *k) {
+    int i = 0;
+    while (mua_kept(c, i) != k) {
+        i++;
+    }
+    return (int8_t)i;
+}
+
+static void kept_return(moy_ui_inst_t *I, const moy_ui_ctx_t *c) {
+    for (int i = 0; i < MOY_UI_API_KEPTS; i++) {
+        if (I->more[i] != NULL && I->more[i]->owner == c) {
+            I->more[i]->owner = NULL;
+        }
+    }
+}
+
+// A block for context c, whose own states are all held: one lent to none, else a new one,
+// else the one whose context began least recently. 0: none could be had.
+static int kept_more(moy_ui_ctx_t *c) {
+    moy_ui_inst_t *I = c->inst;
+    struct mua_more *m = NULL, *old = NULL;
+    int empty = -1;
+    for (int i = 0; i < MOY_UI_API_KEPTS && m == NULL; i++) {
+        struct mua_more *b = I->more[i];
+        if (b == NULL) {
+            empty = empty < 0 ? i : empty;
+        } else if (b->owner == NULL) {
+            m = b;
+        } else if (old == NULL || b->used < old->used) {
+            old = b;
+        }
+    }
+    if (m == NULL && empty >= 0) {
+        m = I->more[empty] = (struct mua_more *)KEPT_ALLOC(I, sizeof(struct mua_more));
+    }
+    m = m != NULL ? m : old;
+    if (m == NULL) {
+        return 0;
+    }
+    memset(m->k, 0, sizeof(m->k));
+    m->owner = c;
+    m->used = ++I->spill_used;
+    c->more = m;
+    return 1;
+}
+
+// At a frame's begin: a state the frame before asked for stays, the rest go, and the block
+// goes back once it holds none.
+static void kept_turn(moy_ui_ctx_t *c) {
+    int n = mua_kept_n(c), far = 0;
+    c->more_gone = c->more == NULL || c->more->owner == c ? 0 : c->more_gone < 2 ? c->more_gone + 1 : 2;
+    for (int i = 0; i < n; i++) {
+        moy_ui_keep_t *k = mua_kept(c, i);
+        if (k->id && !k->seen) {
+            if (k->kind == MOY_UI_KEEP_FIELD) {
+                mua_edits_drop(c->inst, c, k->id);      // its edit goes with it
+            }
+            k->id = 0;
+        }
+        k->seen = 0;
+        far += i >= MOY_UI_API_KEEP && k->id != 0;
+    }
+    if (n > MOY_UI_API_KEEP) {
+        c->more->used = ++c->inst->spill_used;
+        if (!far) {
+            c->more->owner = NULL;
+        }
+    }
+    if (!far) {
+        c->more = NULL;
+    }
+}
+
 void moy_ui_api_reset_in(moy_ui_ctx_t *c, moy_ui_inst_t *I) {
     if (I == NULL) {
         I = &s_main;
@@ -516,6 +611,7 @@ void moy_ui_api_reset_in(moy_ui_ctx_t *c, moy_ui_inst_t *I) {
     mua_kept_drop(c);
     mua_edits_drop(I, c, 0);        // its fields' edits go with it
     stops_return(I, c);
+    kept_return(I, c);
     memset(c, 0, sizeof(*c));
     c->magic = MAGIC;
     c->inst = I;
@@ -877,8 +973,8 @@ static int step_order(const moy_ui_stop_t *v, int n, int from, int back) {
 
 moy_ui_keep_t *mua_keep(moy_ui_ctx_t *c, uint32_t id, int kind) {
     moy_ui_keep_t *free_ = NULL;
-    for (int i = 0; i < MOY_UI_API_KEEP; i++) {
-        moy_ui_keep_t *k = &c->keep[i];
+    for (int i = 0; i < mua_kept_n(c); i++) {
+        moy_ui_keep_t *k = mua_kept(c, i);
         if (k->id == id) {
             k->seen = 1;
             return k;
@@ -890,10 +986,14 @@ moy_ui_keep_t *mua_keep(moy_ui_ctx_t *c, uint32_t id, int kind) {
     if (!kind) {
         return NULL;
     }
+    if (free_ == NULL && mua_kept_n(c) == MOY_UI_API_KEEP && kept_more(c)) {
+        free_ = mua_kept(c, MOY_UI_API_KEEP);
+    }
     if (free_ == NULL) {
-        if (c->keep_lost < 0xff) {
+        if (c->keep_lost < 0xff && c->keep_last != id) {
             c->keep_lost++;             // drawn with no kept state: said once (moy_ui_api_lost)
         }
+        c->keep_last = id;
         return NULL;
     }
     memset(free_, 0, sizeof(*free_));
@@ -904,9 +1004,9 @@ moy_ui_keep_t *mua_keep(moy_ui_ctx_t *c, uint32_t id, int kind) {
 }
 
 moy_ui_keep_t *mua_keep_of(moy_ui_ctx_t *c, uint32_t id) {
-    for (int i = 0; i < MOY_UI_API_KEEP; i++) {
-        if (c->keep[i].id == id) {
-            return &c->keep[i];
+    for (int i = 0; i < mua_kept_n(c); i++) {
+        if (mua_kept(c, i)->id == id) {
+            return mua_kept(c, i);
         }
     }
     return NULL;
@@ -1074,8 +1174,8 @@ static moy_ui_keep_t *view_holder(moy_ui_ctx_t *c, const moy_ui_stop_t *v, int n
     int ti = (int)(ts - v);
     moy_ui_keep_t *got = NULL;
     int32_t area = 0;
-    for (int i = 0; i < MOY_UI_API_KEEP; i++) {
-        moy_ui_keep_t *k = &c->keep[i];
+    for (int i = 0; i < mua_kept_n(c); i++) {
+        moy_ui_keep_t *k = mua_kept(c, i);
         if (k->id == 0 || k == t || (k->kd & (MOY_UI_KD_PAGE | MOY_UI_KD_TABLE)) != MOY_UI_KD_PAGE
             || (k->kd & (MOY_UI_KD_DRAWN | MOY_UI_KD_GEN | MOY_UI_KD_BAD))
                    != (MOY_UI_KD_DRAWN | MOY_UI_KD_GEN)
@@ -1141,8 +1241,8 @@ static void shift_plan(moy_ui_ctx_t *c, int owed, int over) {
     int moved = 0;
     int32_t area = -1;
     moy_ui_keep_t *best = NULL;
-    for (int i = 0; i < MOY_UI_API_KEEP; i++) {
-        moy_ui_keep_t *k = &c->keep[i];
+    for (int i = 0; i < mua_kept_n(c); i++) {
+        moy_ui_keep_t *k = mua_kept(c, i);
         if (k->id == 0 || !(k->kd & MOY_UI_KD_PAGE)) {
             continue;
         }
@@ -1333,8 +1433,8 @@ static void dialog_plan(moy_ui_ctx_t *c, int owed, int same) {
         || c->step_y || (p & (MOY_UI_P_LIVE | MOY_UI_P_EDGE | MOY_UI_P_MIDDLE))) {
         return;
     }
-    for (int i = 0; i < MOY_UI_API_KEEP; i++) {
-        const moy_ui_keep_t *k = &c->keep[i];
+    for (int i = 0; i < mua_kept_n(c); i++) {
+        const moy_ui_keep_t *k = mua_kept(c, i);
         if (k->id && (k->kd & MOY_UI_KD_PAGE) && k->scroll != k->drawn) {
             return;                     // its body scrolled
         }
@@ -1458,6 +1558,7 @@ static void pass_clear(moy_ui_ctx_t *c) {
     c->step_x = c->step_y = 0;
     c->dup = 0;
     c->lost = c->keep_lost = 0;
+    c->keep_last = 0;
     c->grp_open = c->grp_n = c->grp_any = 0;
     c->icon_slot = c->icon_glyph = c->row_slot = c->row_glyph = -1;
     c->icon_pic = c->row_pic = 0;
@@ -1522,15 +1623,7 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     c->inst->dims |= MOY_UI_DIMS_BEGUN;
     int was_held = (c->last_ptr & MOY_UI_P_LIVE) && (c->last_ptr & MOY_UI_P_HELD);
     memcpy(c->in, in, sizeof(c->in));
-    for (int i = 0; i < MOY_UI_API_KEEP; i++) {
-        if (c->keep[i].id && !c->keep[i].seen) {
-            if (c->keep[i].kind == MOY_UI_KEEP_FIELD) {
-                mua_edits_drop(c->inst, c, c->keep[i].id);    // its edit goes with it
-            }
-            c->keep[i].id = 0;
-        }
-        c->keep[i].seen = 0;
-    }
+    kept_turn(c);
     stops_turn(c);
     c->bey_pg = NO_PAGE;
     c->bey_gap = 0;
@@ -2256,8 +2349,8 @@ int moy_ui_api_begin(moy_ui_ctx_t *c, const int32_t *in, moy_ui_box_t surface, i
     c->reveal_id = 0;
     // Every page's motion steps on the frame's clock; with none, it lands. A carousel that
     // a step or a tap re-aims this frame takes its one step from where it is, in its pass.
-    for (int i = 0; i < MOY_UI_API_KEEP; i++) {
-        moy_ui_keep_t *k = &c->keep[i];
+    for (int i = 0; i < mua_kept_n(c); i++) {
+        moy_ui_keep_t *k = mua_kept(c, i);
         if (k->id == 0 || !moy_ui_scroll_moving(&k->sc)
             || (k->car && ((c->focus == k->id && (c->step_x || c->step_y)) || c->act == k->id))) {
             continue;
@@ -2308,7 +2401,7 @@ int mua_ground_of(const moy_ui_ctx_t *c) {
 }
 
 moy_ui_keep_t *mua_page_keep(moy_ui_ctx_t *c) {
-    return c->page_keep >= 0 ? &c->keep[c->page_keep] : NULL;
+    return c->page_keep >= 0 && c->page_keep < mua_kept_n(c) ? mua_kept(c, c->page_keep) : NULL;
 }
 
 // A row of an open popover's body laid out at `t`, `h` tall, where the
@@ -3848,7 +3941,7 @@ static void open_page(moy_ui_ctx_t *c, uint32_t id, moy_ui_box_t ct, int flags,
         k->rest = (uint8_t)(follow && k->scroll >= most);
         c->scroll = (int16_t)k->scroll;
         k->rows = 0;
-        c->page_keep = (int8_t)(k - c->keep);
+        c->page_keep = kept_at(c, k);
         if (mua_armed(c) && c->fl.stage == 0 && id == c->sh.id) {
             moy_ui_box_t r = ct;
             r.h = (int16_t)(r.h - foot);
@@ -6197,6 +6290,21 @@ int moy_ui_api_stop_box(const moy_ui_ctx_t *c, int i, int32_t out[5]) {
     press_box(c, i, out);
     out[4] = (int32_t)c->cur[i].flags;
     return 1;
+}
+
+int moy_ui_api_overfull(const moy_ui_ctx_t *c) {
+    if (c->more_gone > 1) {
+        return MOY_UI_KEPT_TAKEN;
+    }
+    if (c->keep_lost == 0) {
+        return 0;
+    }
+    for (int i = 0; i < mua_kept_n(c); i++) {
+        if (mua_kept(c, i)->id == 0 || !mua_kept(c, i)->seen) {
+            return 0;                   // the frame before's: the next begin lets it go
+        }
+    }
+    return mua_kept_n(c) == MOY_UI_API_KEEP ? MOY_UI_KEPT_NONE : MOY_UI_API_KEPT + c->keep_lost;
 }
 
 int moy_ui_api_lost(moy_ui_ctx_t *c) {

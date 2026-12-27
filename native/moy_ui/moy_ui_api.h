@@ -41,7 +41,12 @@
                                     // context began least recently given up for another
 #define MOY_UI_API_MODAL 8          // of them, a dialog's or a popover's alone: the page under it
                                     // (a long shelf of cards) never takes their room
-#define MOY_UI_API_KEEP 16          // the ids whose state is kept
+#define MOY_UI_API_KEEP 16          // the ids whose state is kept in a context's own bytes
+#define MOY_UI_API_KEPT 64          // the ids one frame keeps state for: past its own, in a block
+                                    // its instance lends it; a page with more says so (overfull)
+#define MOY_UI_API_KEPTS 16         // the blocks an instance lends at once, each made when it is
+                                    // first asked for; past them the context that began least
+                                    // recently gives its own up (a page closed long ago)
 #define MOY_UI_API_BEYOND 8         // the words of the bits that note the stops drawn past a view
 #define MOY_UI_API_CAPS 16          // the group captions one frame records, its views' (cap_note)
 #define MOY_UI_API_NAME 32          // the focused id's text, NUL-terminated
@@ -429,6 +434,9 @@ struct moy_ui_inst {               // moy_ui_inst_t (moy_ui_text.h)
     // was used least recently.
     struct mua_spill *spill[MOY_UI_API_SPILLS];
     uint32_t spill_used;
+    // The blocks its contexts keep state in past MOY_UI_API_KEEP ids
+    // (moy_ui_ctx_t's more), each taken at its first use as the spills are.
+    struct mua_more *more[MOY_UI_API_KEPTS];
 };
 
 // The main instance; an instance's size, for a face that owns it as bytes; a
@@ -717,6 +725,8 @@ typedef struct {
     uint8_t room, spill_gone;
     moy_ui_stop_t own[2][MOY_UI_API_OWN];
     moy_ui_keep_t keep[MOY_UI_API_KEEP];
+    struct mua_more *more;          // the block lent for the ids past them, NULL none (mua_kept)
+    uint8_t more_gone;              // the frames in a row that began with it given to another
     // The group captions drawn last frame and this one: where on screen, and
     // the page stop they lie on (a scroll into view keeps them whole).
     moy_ui_cap_t cap_prev[MOY_UI_API_CAPS], cap_cur[MOY_UI_API_CAPS];
@@ -955,9 +965,10 @@ typedef struct {
     moy_ui_inst_t *inst;
     uint32_t scope;
     uint8_t no_foot;
-    // The widgets that asked for kept state past the MOY_UI_API_KEEP ids this
+    // The widgets that asked for kept state past the MOY_UI_API_KEPT ids this
     // frame (each drawn with none; 255 at most), and the count told last.
     uint8_t keep_lost, keep_lost_told;
+    uint32_t keep_last;             // the id that asked last and got none, counted once
     moy_ui_car_t car;
     // The console's paste this frame (moy_ui_api_paste): the focused field
     // takes it; 0 none, and none once a frame begins.
@@ -2099,9 +2110,15 @@ int moy_ui_api_stop_box(const moy_ui_ctx_t *c, int i, int32_t out[5]);
 const char *moy_ui_api_dup(moy_ui_ctx_t *c);
 // The stops the frame drew past the room it records them in (mua_stop_room; each drawn,
 // and taking no focus or input), and from bit 16 the widgets that asked for
-// kept state past the MOY_UI_API_KEEP ids it keeps (each drawn with none),
+// kept state past the MOY_UI_API_KEPT ids it keeps (each drawn with none),
 // once per answer that differs from the one told last; 0 otherwise.
 int moy_ui_api_lost(moy_ui_ctx_t *c);
+// Whether this frame drew widgets that keep state and got none: 0 where all fit, and where ids
+// of the frame before took the room, which the next begin lets go; their count where they are
+// more than the MOY_UI_API_KEPT a page holds; MOY_UI_KEPT_NONE where memory had no block for
+// them, MOY_UI_KEPT_TAKEN where other contexts take this one's block frame after frame.
+enum { MOY_UI_KEPT_NONE = -1, MOY_UI_KEPT_TAKEN = -2 };
+int moy_ui_api_overfull(const moy_ui_ctx_t *c);
 
 // What the pass drew over the app's own rows (a text view's overlay) into
 // out (x, y, w, h; w 0: none): the popover's card, or the whole surface

@@ -1318,7 +1318,7 @@ CASES = {
 # "verb missing: L2 doc").
 NOT_RAISABLE = {"X01", "S12"}
 # what only a frame raises, cased on the console above
-RUN_CASES = {"N08", "R01"}       # and U08, which the back end raises (uitree_engine.lua)
+RUN_CASES = {"N08", "N10", "R01"}       # and U08, which the back end raises (uitree_engine.lua)
 
 
 def test_every_code_the_layer_raises_has_a_case():

@@ -9163,6 +9163,21 @@ ids:;
     return (e->nevs - e->evat) | (owe ? 1 << 16 : 0);
 }
 
+// A frame's answer, or N10 where its page drew widgets that keep state and got none
+// (moy_ui_api_overfull): one of them would take a press and answer nothing.
+static int kept_all(uit_t *e, const moy_ui_ctx_t *c, int r)
+{
+    int n = r < 0 ? 0 : moy_ui_api_overfull(c);
+    if (n == MOY_UI_KEPT_NONE)
+        return uit_check_fail(e, "N10", UIT_MSG("no memory for the parts that keep state past the first %d", "past %d"),
+                              MOY_UI_API_KEEP);
+    if (n == MOY_UI_KEPT_TAKEN)
+        return uit_check_fail(e, "N10", UIT_MSG("its parts lose their state each frame: over %d pages of more than %d draw at once",
+                                                "taken by %d of %d"), MOY_UI_API_KEPTS, MOY_UI_API_KEEP);
+    return !n ? r : uit_check_fail(e, "N10", UIT_MSG("%d parts that keep state (tables, scrolls, splits, fields): a page holds %d",
+                                                    "%d of %d"), n, MOY_UI_API_KEPT);
+}
+
 // The frame, its canvas's pixels round `r` (x, y, w, h) left as they are.
 static int clipped(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int32_t r[4], int x, int y,
                    int w, int h, int flags, int fs, int input)
@@ -9176,7 +9191,7 @@ static int clipped(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, const int3
     st[MOY_ST_CY1] = y0 + r[3] < was[3] ? y0 + r[3] : was[3];
     int got = frame(e, c, s, x, y, w, h, flags, fs, input);
     memcpy(&st[MOY_ST_CX0], was, sizeof was);
-    return got;
+    return kept_all(e, c, got);
 }
 
 int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, int w, int h,
@@ -9194,7 +9209,7 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
     if (e->spotted)
         moy_ui_api_shift_break(c);          // where they lie, its regions' rows would not reach
     if (!moy_ui_api_scrolled(c, &b) || !shows_same(e, x, y, w, h, flags, fs, input))
-        return frame(e, c, s, x, y, w, h, flags, fs, input);
+        return kept_all(e, c, frame(e, c, s, x, y, w, h, flags, fs, input));
     // a scroll of a page that shows what it did: what lies round the region it moves stands
     const int32_t r[4] = {b.x, b.y, b.w, b.h};
     return clipped(e, c, s, r, x, y, w, h, flags, fs, input);

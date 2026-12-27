@@ -1054,6 +1054,7 @@ end
 
 -- a frame's end, `r` its answer: its units shown, its events, its focus
 local function framed(r)
+  if r == E_CHECK then check(r, "the page " .. q(LOWERED.def.name), LOWERED.def.at) end
   if r < 0 then fail("X01", "frame", "the C engine's frame found no run open", "a run", "none") end
   live_units()
   drain()

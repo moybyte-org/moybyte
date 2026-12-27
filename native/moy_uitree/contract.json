@@ -496,6 +496,18 @@
    },
    "as_run": ""
   },
+  "N10": {
+   "stage": [
+    "run"
+   ],
+   "meaning": "a page shows more parts that keep state (tables, scrolls, splits, an open field) than the 64 a page holds, or the console has no room to keep them",
+   "fix": {
+    "python": "fewer shown at a time: a page of their own, or one table for many",
+    "lua": "as Python",
+    "c": "as Python"
+   },
+   "as_run": ""
+  },
   "O01": {
    "stage": [
     "build"

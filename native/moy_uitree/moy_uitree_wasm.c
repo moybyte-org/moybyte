@@ -858,7 +858,8 @@ int32_t moy_uitree_wasm_frame(void *x, int32_t flags) {
     int depth = a->depth < 1 ? 1 : a->depth > 255 ? 255 : a->depth;
     int r = uit_run_frame(a->e, target, UIT_F_BAND | UIT_F_TRACE | UIT_F_BACK | depth << UIT_F_PAGES_SHIFT);
     if (r < 0) {
-        return refuse(a, r, "frame", "", "no compiled run is open");
+        return refuse(a, r, "frame", r == UIT_E_CHECK ? a->title : "",
+                      r == UIT_E_CHECK ? NULL : "no compiled run is open");
     }
     if (a->trapped) {
         return refuse(a, UIT_E_ARG, "frame", "", "the app's _uitree_draw trapped");

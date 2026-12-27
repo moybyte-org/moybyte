@@ -116,6 +116,9 @@ moy_ui_keep_t *mua_keep(moy_ui_ctx_t *c, uint32_t id, int kind);
 // (id not 0) field id's (moy_ui_api_table.c).
 void mua_edits_drop(moy_ui_inst_t *I, const moy_ui_ctx_t *c, uint32_t id);
 moy_ui_keep_t *mua_keep_of(moy_ui_ctx_t *c, uint32_t id);
+// The states context c keeps, by index below mua_kept_n: its own, then its lent block's.
+int mua_kept_n(const moy_ui_ctx_t *c);
+moy_ui_keep_t *mua_kept(const moy_ui_ctx_t *c, int i);
 // Whether the keys type in field stop `f` (its record `k`, or NULL): its edit is open, or it is an
 // edit="open" field whose edit opens as it draws.
 int mua_field_types(const moy_ui_stop_t *f, const moy_ui_keep_t *k);

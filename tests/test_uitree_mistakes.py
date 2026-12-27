@@ -105,6 +105,8 @@ NO_PAIR = {
            "tests/test_uitree_codes.py (Python) and tests/test_uitree_lua.py (Lua)",
     "U08": "raised at a frame where a key reaches two shown units' actions, which no checker run "
            "draws; cased in tests/test_uitree_c_text_editor.py (Python) and tests/test_uitree_lua.py (Lua)",
+    "N10": "raised at a frame that draws more than a page holds, which no checker run draws; cased in "
+           "tests/test_uitree_overfull.py (Python, Lua and compiled)",
     "N08": "raised at a frame after a handler's ui.focus, which no checker run fires; cased in "
            "tests/test_uitree_c_run_codes.py (Python) and tests/test_uitree_lua.py (Lua)",
     "D04": "Lua's checker raises it for a cart with no app declaration; Python's at hosting "

@@ -273,6 +273,7 @@ class CEngine(Engine):
         self._loaded = False    # the store came from a compiled page whose build is not yet counted
         self._units = b""       # the nodes bound to a unit, int16 each (`uit_live`)...
         self._unit_names = ()   # ...and each one's unit
+        self._page_at = None    # where the lowered page is written (N10)
         self._lend_at = {}      # a lent row's node -> its line (L03 names the second)
         self._live = None       # the units mask uitree.LIVE was made from; None: never made here
 
@@ -759,6 +760,7 @@ class CEngine(Engine):
         for a refusal."""
         x = self._x
         x.build_begin(self._page_id())
+        self._page_at = root.where
         draws = self._draws = {}
         self._canvas_keys = {}
         if not self._drawing:
@@ -1132,6 +1134,8 @@ class CEngine(Engine):
         x.set_scale(self.scale or _lb.scale(fs))
         r = x.frame(t[0], cv, t[2], content[0], content[1], content[2], content[3], self._flags(desk), fs,
                     INPUTS.index(self.input))
+        if r < 0:
+            self._fail(r, "the page %r" % self._page_id().split(" ", 1)[-1], self._page_at)
         if asked is not None and x.focus_missed() < 0:
             self._fail(E_CHECK, "ui.focus(%r)" % asked[0], asked[1])
         self._buttons = 0

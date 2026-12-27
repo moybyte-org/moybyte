@@ -528,9 +528,9 @@ static void host_stood(moy_ui_ctx_t *c) {
     c->n_cap_cur = c->n_cap_prev;
     memcpy(c->bey_ids, c->bey_was, sizeof(c->bey_ids));
     c->twin_cur = c->twin_prev;
-    for (int i = 0; i < MOY_UI_API_KEEP; i++) {
-        if (c->keep[i].id) {
-            c->keep[i].seen = 1;
+    for (int i = 0; i < mua_kept_n(c); i++) {
+        if (mua_kept(c, i)->id) {
+            mua_kept(c, i)->seen = 1;
         }
     }
 }
@@ -584,8 +584,8 @@ static const moy_ui_keep_t *holder_now(const moy_ui_ctx_t *c) {
     }
     const moy_ui_keep_t *got = NULL;
     int32_t area = 0;
-    for (int i = 0; ri >= 0 && i < MOY_UI_API_KEEP; i++) {
-        const moy_ui_keep_t *k = &c->keep[i];
+    for (int i = 0; ri >= 0 && i < mua_kept_n(c); i++) {
+        const moy_ui_keep_t *k = mua_kept(c, i);
         if (k->id == 0 || k->id == c->sh.id || !(k->kd & MOY_UI_KD_PAGE) || k->s0 < 1
             || ri < k->s0 || ri >= k->s0 + k->sn || k->s0 - 1 >= c->n_cur
             || c->cur[k->s0 - 1].id != k->id) {

@@ -152,6 +152,10 @@ static const char *const MOY_KMEM_LATE_SITES[] = {
     "moy_theme.c:moy_theme_install",
     // a ui instance's kept-paint rings, made at its first context that keeps
     "moy_ui_api_kept.c:kept_mem",
+    // what a ui instance lends a context whose frames outgrow its own bytes: its stops'
+    // tables and its parts' states, each made at the first frame that needs one
+    "moy_ui_api.c:stops_spill",
+    "moy_ui_api.c:kept_more",
     // the main ui instance's text-edit table (each field's undo and dropped
     // typing), made at the first focus on a text field, once, in the region
     "moy_ui_api_table.c:edit_of",

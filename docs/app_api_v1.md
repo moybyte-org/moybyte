@@ -974,6 +974,7 @@ Python and once in Lua.
 | N07 | `split`: no weight, or a bare `0`; `panes`: not exactly one child grows | `sizes=[112, "1*"]` |
 | N08 | `focus(KEY)` names no node, or more than one, in the handler's unit | a key the unit's nodes have |
 | N09 | an app names a kind, prop, word or app field the contract marks the shell's (`slot`, `lent`, `tools lend=`, `card fill=`, `cards look="column"`, `ui.app slots=`) | an app's own: `cards look="icons"` |
+| N10 | a page shows more parts that keep state (tables, scrolls, splits, an open field) than the 64 a page holds, or the console has no room to keep them | fewer shown at a time: a page of their own, or one table for many |
 | O01 | an action or a control that can be off (`when=` or `row=`) with no `off=` | `off="hide"` |
 | O02 | `off=` with neither `when=` nor `row=` | drop `off=` |
 | O04 | `when=` or `off=` on a node that is neither an action's site nor a two-way control | `when=` on the action |

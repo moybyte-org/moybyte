@@ -571,6 +571,7 @@ static const char *const FIXES[][2] = {
     {"N03", "move it where it may stand: an item in a menu or a list's row, one card in a cards' body, a table's columns in it, after the page's scroll its foot and its overlays"},
     {"N06", "an anchor is a node's key (a state's name, an action, a pane's key), or KEY.PART: a list's cur, a text editor's caret or word, a pane's head, a tabs' tab"},
     {"N07", "exactly one child of ui.panes grows; the others hold size= and start="},
+    {"N10", "fewer tables, scrolls, splits and fields shown at a time: a page of their own, or one table for many"},
     {"L03", "lend to two sites, or show one of the two rows at a time"},
 };
 
