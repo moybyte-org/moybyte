@@ -23,14 +23,15 @@
 //                                  or the GSL's address strap) and touch_rst
 //   MOY_INPUT_TOUCH_FW, _FW_LEN, _FW_PAGES
 //                                  the GSL3680's firmware, compiled in
-//   MOY_INPUT_TASK                 the drivers' passes run on a core-0 task of
-//                                  MOY_INPUT_TASK_STACK bytes, one per kick and,
-//                                  in a long frame, by its own clock (OWN_MS);
-//                                  without it a kick runs the pass inline
+//   MOY_INPUT_TASK                 a kick's pass runs on the input task too
 //
-// The task exists for the T-Deck (#69): its keyboard clock-stretches for tens
-// of milliseconds on a bus it shares with the GT911, and a stall must block
-// this task, never a frame. A board without it pays no stack.
+// Every board has the input task, on core 0 with MOY_INPUT_TASK_STACK bytes:
+// it passes the drivers by its own clock in a long frame (OWN_MS). A kick's
+// pass runs where the kick is, so its report is the frame's own; a board that
+// says MOY_INPUT_TASK gives it to the task and reads it a frame later. The
+// T-Deck does (#69): its keyboard clock-stretches for tens of milliseconds on
+// a bus it shares with the GT911, and a stall must block the task, never a
+// frame.
 //
 // The ISRs are IRAM and touch only their counters, which are internal RAM.
 // The VM's soft reset sweeps only the pins a Python handler holds
@@ -61,6 +62,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 #include "moy_board.h"
@@ -250,7 +252,6 @@ static void one_pass(void) {
     #endif
 }
 
-#ifdef MOY_INPUT_TASK
 static TaskHandle_t s_task;
 
 // A frame longer than OWN_MS gets passes of the task's own that far apart, so a
@@ -262,6 +263,11 @@ static TaskHandle_t s_task;
 #define OWN_MS 30
 #define OWN_PASSES 8
 
+static bool dark(void) {
+    return moy_loop_idle()->state >= MOY_IDLE_BLANK;
+}
+
+#ifdef MOY_INPUT_TASK
 static void input_task(void *arg) {
     (void)arg;
     int own = 0;
@@ -272,39 +278,90 @@ static void input_task(void *arg) {
         } else {
             own--;
         }
-        if (moy_loop_idle()->state >= MOY_IDLE_BLANK) {
+        if (dark()) {
             own = 0;
         }
         one_pass();
     }
 }
 
-static void task_up(void) {
-    if (s_task == NULL) {
-        moy_task_spawn(MOY_TASK_INPUT, input_task, NULL, &s_task);
+void moy_input_board_kick(void) {
+    if (s_task != NULL) {
+        xTaskNotifyGive(s_task);
     }
+}
+#else
+// The kick's pass and the task's take turns: the task's gives way, and a kick
+// waits for one under way, a millisecond at most. A kick notes its time and
+// wakes the task only from its rest, so a frame that keeps its pace costs the
+// kick no switch.
+static StaticSemaphore_t s_turn_mem;
+static SemaphoreHandle_t s_turn;
+static uint32_t s_kick_n;
+static uint32_t s_kick_us;
+static bool s_rest = true;
+
+static void input_task(void *arg) {
+    (void)arg;
+    uint32_t seen = 0;
+    int own = 0;
+    for (;;) {
+        if (own == 0) {
+            __atomic_store_n(&s_rest, true, __ATOMIC_SEQ_CST);
+            if (__atomic_load_n(&s_kick_n, __ATOMIC_SEQ_CST) == seen) {
+                ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+            }
+            __atomic_store_n(&s_rest, false, __ATOMIC_SEQ_CST);
+        }
+        uint32_t n = __atomic_load_n(&s_kick_n, __ATOMIC_SEQ_CST);
+        if (n != seen) {
+            seen = n;
+            own = OWN_PASSES;
+            uint32_t age = ((uint32_t)moy_now_us() - __atomic_load_n(&s_kick_us, __ATOMIC_RELAXED)) / 1000u;
+            vTaskDelay(age < OWN_MS ? pdMS_TO_TICKS(OWN_MS - age) + 1 : 1);
+            continue;
+        }
+        if (own == 0 || dark()) {
+            own = 0;
+            continue;
+        }
+        own--;
+        if (xSemaphoreTake(s_turn, 0) == pdTRUE) {
+            one_pass();
+            xSemaphoreGive(s_turn);
+        }
+        vTaskDelay(pdMS_TO_TICKS(OWN_MS));
+    }
+}
+
+void moy_input_board_kick(void) {
+    if (s_task == NULL) {
+        one_pass();
+        return;
+    }
+    xSemaphoreTake(s_turn, portMAX_DELAY);
+    one_pass();
+    xSemaphoreGive(s_turn);
+    __atomic_store_n(&s_kick_us, (uint32_t)moy_now_us(), __ATOMIC_RELAXED);
+    __atomic_add_fetch(&s_kick_n, 1u, __ATOMIC_SEQ_CST);
+    if (__atomic_load_n(&s_rest, __ATOMIC_SEQ_CST)) {
+        xTaskNotifyGive(s_task);
+    }
+}
+#endif
+
+static void task_up(void) {
+    if (s_task != NULL) {
+        return;
+    }
+    #ifndef MOY_INPUT_TASK
+    s_turn = xSemaphoreCreateMutexStatic(&s_turn_mem);
+    #endif
+    moy_task_spawn(MOY_TASK_INPUT, input_task, NULL, &s_task);
 }
 
 uint32_t moy_input_board_stack_free(void) {
     return s_task ? (uint32_t)uxTaskGetStackHighWaterMark(s_task) : 0;
-}
-#else
-static void task_up(void) {
-}
-
-uint32_t moy_input_board_stack_free(void) {
-    return 0;
-}
-#endif
-
-void moy_input_board_kick(void) {
-    #ifdef MOY_INPUT_TASK
-    if (s_task != NULL) {
-        xTaskNotifyGive(s_task);
-    }
-    #else
-    one_pass();
-    #endif
 }
 
 // -- bring-up ----------------------------------------------------------------------
