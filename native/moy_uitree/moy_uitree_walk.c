@@ -8553,11 +8553,17 @@ static uint32_t still_sum(const uit_t *e)
     return g;
 }
 
+// Whether the page's first focus still waits for the next frame: one with no stop has none to land.
+static int focus_owed(const uit_t *e)
+{
+    return e->fresh && e->nids;
+}
+
 // Whether the page shows what the frame drawn last did, whatever the input does with it.
 static int shows_same(uit_t *e, int x, int y, int w, int h, int flags, int fs, int input)
 {
     uit_docs_sync(e);
-    if (!e->still_ok || !e->nnodes || e->fresh || e->want || e->evat < e->nevs || e->trace_at < e->trace.n
+    if (!e->still_ok || !e->nnodes || focus_owed(e) || e->want || e->evat < e->nevs || e->trace_at < e->trace.n
         || uit_pics_owed(e))
         return 0;
     if ((flags & (UIT_F_UP | UIT_F_DOWN)) || flags != e->flags || fs != e->fs || input != e->input
@@ -8577,7 +8583,7 @@ int uit_still(uit_t *e, const moy_ui_ctx_t *c, int x, int y, int w, int h, int f
 
 int uit_due(uit_t *e)
 {
-    return !e->still_ok || e->fresh || e->want || e->evat < e->nevs || still_sum(e) != e->still_ver
+    return !e->still_ok || focus_owed(e) || e->want || e->evat < e->nevs || still_sum(e) != e->still_ver
            || uit_pics_owed(e);
 }
 

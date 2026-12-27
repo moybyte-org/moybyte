@@ -112,7 +112,7 @@ EXPORT(_draw) void _draw(void) { ut_frame(); }
 '''
 
 
-def _install(carts, tmp, front, long, card=False):
+def _install(carts, tmp, front, long, card=False, text=None):
     if front == "compiled":
         from runtime import moy_wasm
         from tools import wasm_cart
@@ -127,8 +127,9 @@ def _install(carts, tmp, front, long, card=False):
         return "Keypad"
     folder = os.path.join(carts, "local.keys.moy")
     os.makedirs(folder)
-    main, text = ("main.py", PY_LONG if long else PY) if front == "python" else (
+    main, own = ("main.py", PY_LONG if long else PY) if front == "python" else (
         "main.lua", LUA_LONG if long else LUA)
+    text = text or own
     if card:                                # the rows' group on a plate
         text = text.replace('ui.group(""):\n                with', 'ui.group("", look="card"):\n                with')
         text = text.replace('ui.group("", function()\n      ui.rows', 'ui.group("", { look = "card" }, function()\n      ui.rows')
@@ -152,12 +153,12 @@ def scroller(request, tmp_path):
     yield from _open(tmp_path, request.param, True)
 
 
-def _open(tmp_path, front, long, card=False):
+def _open(tmp_path, front, long, card=False, text=None):
     from runtime import host_app
     from ws_helpers import open_cart, quiesce
     carts = str(tmp_path / "carts")
     host_app.moy_carts.ensure_dirs(carts)
-    title = _install(carts, tmp_path, front, long, card)
+    title = _install(carts, tmp_path, front, long, card, text)
     ws = host_app.build_workstation(carts, sys_size=(1024, 600), windowed=True, panel_diagonal_in=7.0)
     ws.bar_layer.clock_text = lambda: "10:30"
     drv = host_app.ConsoleDriver(ws)
@@ -257,6 +258,16 @@ def test_a_scroll_draws_its_region_alone(scroller, request):
         drv.frame(1 / 30)
         if k % 8 == 7:
             _is_whole(ws, drv)
+
+
+def test_a_page_with_nothing_to_focus_rests_too(tmp_path):
+    opened = _open(tmp_path, "lua", False, text='''ui.app("Keys", { icon = "calc" })
+ui.page("words", function() ui.label("Nothing to press here") end, { title = "Words" })
+''')
+    ws, drv = next(opened)
+    assert _painted(ws, drv, 60) == 0
+    for _ in opened:
+        pass
 
 
 @pytest.mark.parametrize("front", ["python", "lua"])
