@@ -118,11 +118,9 @@
 #if CONFIG_IDF_TARGET_ESP32P4 || CONFIG_FREERTOS_NUMBER_OF_CORES == 1
 #define MOY_TASK_SVC_CORE 0
 #define MOY_TASK_SVC_PSRAM 0
-#define MOY_TASK_INPUT_PSRAM 0
 #else
 #define MOY_TASK_SVC_CORE 1
 #define MOY_TASK_SVC_PSRAM 1
-#define MOY_TASK_INPUT_PSRAM 1
 #endif
 
 // The USB host (native/moy_usb/moy_usb_host.c): the host library's
@@ -158,8 +156,8 @@
 // its own DMA ring, the task touches no flash, and it lives from the
 // boot to the reboot, beside both radios on the chip's own internal heap
 // (THE SRAM BUDGET, native/moy_play/moy_play.h).
-// The input task (native/moy_input/moy_input_task.c) has its stack in PSRAM on
-// the S3s: its passes read the touch and keyboard buses and touch no flash,
+// The input task (native/moy_input/moy_input_task.c) has its stack in PSRAM:
+// its passes read the touch and keyboard buses and touch no flash,
 // and it lives from the boot to the reboot, beside both radios. It runs above
 // the Lua services and the live socket's bridge, whose core it shares on the
 // P4s: at their rank a busy one makes its passes a tick late each.
@@ -169,7 +167,7 @@
 // on the stack), and both live as long as the desk holds the API.
 #define MOY_TASKS(X) \
     X(LOOP, "moy_loop", MOY_LOOP_TASK_STACK, MOY_VM_PRIO, MOY_TASK_CALLER, 0) \
-    X(INPUT, "moy_input", MOY_INPUT_TASK_STACK, ESP_TASK_PRIO_MIN + 3, 0, MOY_TASK_INPUT_PSRAM) \
+    X(INPUT, "moy_input", MOY_INPUT_TASK_STACK, ESP_TASK_PRIO_MIN + 3, 0, 1) \
     X(CURSOR, "moy_cursor", 3072, ESP_TASK_PRIO_MIN + 3, MOY_TASK_CALLER, 1) \
     X(BOUNCE, "moy_rb", 4096, 10, 1, 1) \
     X(AUDIO, "moy_audio", MOY_TASK_GIVEN, MOY_AUDIO_PRIO, MOY_AUDIO_CORE, 1) \
