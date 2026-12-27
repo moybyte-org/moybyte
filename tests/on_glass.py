@@ -1502,23 +1502,27 @@ def a_picture_painted_once_stays(board, tmp_path, lang):
 
 
 def a_painted_ground_costs_no_copy(board, tmp_path, seconds=3.0):
-    """A game that paints its ground every frame copies nothing, once its first frames are past."""
+    """A game that paints its ground every frame, with cls or with a rect over
+    all of it, copies nothing once its first frames are past."""
     import push_cart
     from runtime import host_app
     if not board.pyval("getattr(ws.comp, 'keeps_ground', False) and ws.run.canvas is ws.sys_canvas"):
         pytest.skip("its games have a canvas of their own")
-    _trail_push(board, tmp_path, host_app, "trail_cls.moy", "Trail cls",
-                TRAIL_PY % "    cls(1)\n", False)
-    try:
-        _trail_run(board, "trail cls")
-        c0, n0 = board.pyval("(ws.comp.ground_copies, __import__('moy_loop').drawn())", strict=True)
-        board.drain(seconds)
-        c1, n1 = board.pyval("(ws.comp.ground_copies, __import__('moy_loop').drawn())", strict=True)
-        print("\nTRAIL cls     %d copies in %d frames" % (c1 - c0, n1 - n0))
-        assert n1 - n0 > 20 * seconds and c1 == c0
-    finally:
-        board.leave_cart()
-        push_cart.drop_folders(board, ["trail_cls.moy"])
+    for name, src in (("cls", TRAIL_PY % "    cls(1)\n"),
+                      ("rect", TRAIL_LUA.replace("_draw()\n", "_draw()\n  rect(0, 0, W, H, 1)\n"))):
+        folder = "trail_%s.moy" % name
+        _trail_push(board, tmp_path, host_app, folder, "Trail " + name, src, name == "rect")
+        try:
+            _trail_run(board, "trail " + name)
+            count = "(ws.comp.ground_copies, __import__('moy_loop').drawn())"
+            c0, n0 = board.pyval(count, strict=True)
+            board.drain(seconds)
+            c1, n1 = board.pyval(count, strict=True)
+            print("\nTRAIL %-7s %d copies in %d frames" % (name, c1 - c0, n1 - n0))
+            assert n1 - n0 > 20 * seconds and c1 == c0
+        finally:
+            board.leave_cart()
+            push_cart.drop_folders(board, [folder])
 
 
 def _trail_push(board, tmp_path, host_app, folder, title, src, lua):
