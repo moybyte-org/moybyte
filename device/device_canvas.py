@@ -607,6 +607,14 @@ class DeviceCanvas:
     # frame is open on this canvas and nothing has covered it yet.
     keeps_ground = False
     _bare = False
+    # THE LENT CANVAS (blit_game): a game canvas whose run's next frame starts
+    # with a clear in the colour `ahead` (-1: it may not; the Player says after
+    # each draw) is read by the fold where it lies, and `lent` is the buffer
+    # that frame draws into. `laid`: the wire colour this canvas was moved to
+    # already cleared in (`turn`), until its next clear.
+    ahead = -1
+    lent = None
+    laid = -1
     # The clears this canvas took (`cls`): an editor handle's rows read it
     # beside the gate counters, since a clear is no gated verb.
     clears = 0
@@ -869,7 +877,7 @@ class DeviceCanvas:
             # DRAW2 timing gate, synced once per frame (console.py flips _prof by
             # direct attribute store, so there is no setter to hook).
             self._gate_state[_ST_PROF] = 1 if self._prof else 0
-        if self._lrs_layer is not None or self._lrs_run is not None:
+        if self.lent is None and (self._lrs_layer is not None or self._lrs_run is not None):
             if self.keeps_ground and not self._comp.run_spare():
                 self._gfx.layer_drain(self._lrs)   # a run's picture is there: no copy over it
             elif not self._gfx.layer_kick(self._lrs, self._buf):
@@ -1417,6 +1425,10 @@ class DeviceCanvas:
                                           # for a frame that ISN'T drawing the layer
                                           # (screen switch) -- drain, don't race
         col = self._col(c)
+        laid = self.laid
+        self.laid = -1
+        if ahead and laid == col:
+            return True                    # begun when the canvas was lent
         # A whole-surface clear is the biggest single fill the console issues, so
         # it is the first thing to hand to the DMA engine (#155).
         pf = self._ppa_fill
@@ -1607,11 +1619,38 @@ class DeviceCanvas:
             if fn is not None:
                 fn()
         self._snap_live = False
+        if self._bg_gc is not None:
+            self._bg_gc.lent = None
         for name in ("_snap_scratch", "_view_scratch"):
             scr = getattr(self, name)
             if scr is not None:
                 setattr(self, name, None)
                 scr.release()
+
+    def _lend(self, gc, scr):
+        """`gc`, the fold's source just armed, is read where it lies: `scr`
+        takes the clear its run's next frame starts with, on its way by the
+        time the frame begins."""
+        if gc.lent is None:
+            gc.lent = scr
+            scr.laid = c = gc._wire[gc.ahead & 63]
+            self._gfx.fill_start(scr._buf, gc.w * gc.h, c)
+
+    def turn(self, gc, covered):
+        """A run's frame begins on the lent `gc`. `covered`: with the clear
+        it was lent for, so it moves to the other buffer, and the fold's
+        source is the scratch from here. Without it the frame goes on in the
+        same picture, once the panel's feed has read it."""
+        scr = gc.lent
+        gc.lent = None
+        if not covered or scr._b is None:
+            self._comp.fold_fence()
+            return
+        comp = gc._comp
+        comp._b, scr._b = scr._b, comp._b
+        comp._buf, scr._buf = scr._buf, comp._buf
+        gc._target(comp._buf)
+        gc.laid = scr.laid
 
     def blit_game(self, gc, ox, oy, scale, defer=False, src=None):
         """FullscreenStackWM's device composite for a cart-declared small canvas
@@ -1685,10 +1724,14 @@ class DeviceCanvas:
                 if scr is not None:
                     scr.release()
                 scr = self._snap_scratch = _LayerComp(gw, vh, g, 0, _ROLE_SCRATCH)
+            lend = (gc.ahead >= 0 and scr._h == gc.h and gc._lrs_layer is None
+                    and gc._lrs_run is None)
             try:
-                if snap(src_buf, sy * gw * 2, scr.framebuffer(), vw, vh, sx, gw,
-                        ox, oy, scale):
+                if snap(src_buf, sy * gw * 2, src_buf if lend else scr.framebuffer(),
+                        vw, vh, sx, gw, ox, oy, scale):
                     self._snap_live = True
+                if lend:
+                    self._lend(gc, scr)
                 return True
             except ValueError:
                 pass
@@ -3322,6 +3365,8 @@ class _LayerComp:
     #54 GDMA async window-copy. A buffer of a dead program's size comes back out
     of the pool; when PSRAM refuses even after the pool is evicted, the glass
     falls back to the gc heap (compacting first for a big one) and counts it."""
+
+    laid = -1                   # the clear begun in a lent canvas's other buffer
 
     def __init__(self, w, h, gfx, owner=0, role=_ROLE_LAYER, order=-1):
         self._w = w

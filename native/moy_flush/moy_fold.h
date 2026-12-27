@@ -55,6 +55,14 @@
 // canvas snapshots into a flush-private scratch rather than handing over the
 // live game canvas, which the next cart frame would draw over mid-band.
 //
+// A LENT CANVAS is handed over all the same: a run that declares a colour
+// backdrop starts its next frame with a clear, so nothing of this one is
+// needed under it. The arm names the live canvas as its own scratch, nothing
+// is copied, and the next frame is drawn in the other buffer, the two having
+// changed places (device_canvas.py's `turn`); its clear is on its way there
+// from the arm on. A frame that begins without the clear stays in the lent
+// buffer and waits for the feed first.
+//
 // THE SNAPSHOT IS THE DMA ENGINE'S (2026-09-08). Measured on glass, that
 // snapshot was the whole of `cmp`: a 153,600 B PSRAM->PSRAM copy costs the
 // VM core ~5.1 ms on either S3 through the write-allocate cache (a 32 KB p8
@@ -225,7 +233,9 @@ bool moy_fold_arm(const uint8_t *src, size_t len, int vw, int vh,
 // `moy_fold_snap_fence` before `live` is written again) or landed here.
 // FALSE = the geometry was refused; nothing was copied or latched. The caller
 // must have fenced (`moy_fold_fence`): the previous flush is done reading
-// `scratch` and the previous snapshot has landed.
+// `scratch` and the previous snapshot has landed. `scratch` == `live` lends the
+// canvas: it is read where it lies, and the caller draws elsewhere until the
+// next fence.
 bool moy_fold_arm_snap(const uint8_t *live, size_t live_len, size_t live_off,
                        uint8_t *scratch, size_t scratch_len,
                        int vw, int vh, int sx, int sstride,

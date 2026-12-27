@@ -2532,7 +2532,13 @@ class Player(PlayerDiag):
         # a page pauses the game: its frame is held (a match's page steps in its tick)
         held = gt is not None and gt.holds()
         rb = self._restore_bg
-        fly = self._filling = render and rb is not None and not held and rb(True)
+        cv = self.run.canvas
+        cover = render and rb is not None and not held
+        if getattr(cv, "lent", None) is not None:       # the fold reads it (blit_game)
+            ws.sys_canvas.turn(cv, cover)
+        if render and cv is not None:
+            cv.ahead = -1               # until this frame is drawn
+        fly = self._filling = cover and rb(True)
         bg = _ticks_diff(_ticks_us(), _tb) if _perf else 0
         # The Editor's flag edits since the last frame, into the run's
         # own table (E-02: the cart's fset stays the run's).
@@ -2574,6 +2580,10 @@ class Player(PlayerDiag):
                 self._ui_close()
             if gt is not None:
                 gt.drawn(ws, self.run.canvas, dt)
+            if cover and (gt is None or not gt.holds()):
+                b = self.run.backdrop       # None: the game declared none
+                if b is not None and b[0] is not None and b[0][0] == "c":
+                    cv.ahead = b[0][1]
         _cart_text(_was)
         _td = _ticks_us()
         self.us_draw += _ticks_diff(_td, _tm)

@@ -289,13 +289,14 @@ def test_a_runs_end_gives_the_fold_scratch_back_behind_its_fences():
     def scratch(tag):
         return SimpleNamespace(release=lambda: log.append("release " + tag))
 
-    cv = SimpleNamespace(_comp=Comp(), _snap_scratch=scratch("snap"),
+    game = SimpleNamespace(lent=object())
+    cv = SimpleNamespace(_comp=Comp(), _snap_scratch=scratch("snap"), _bg_gc=game,
                          _view_scratch=scratch("view"), _snap_live=True)
     dc.DeviceCanvas.release_fold(cv)
     assert log == ["fold_release", "fold_fence", "snap_fence", "disarm_scale_fold",
                    "release snap", "release view"]
     assert cv._snap_scratch is None and cv._view_scratch is None
-    assert cv._snap_live is False
+    assert cv._snap_live is False and game.lent is None
     log.clear()
     dc.DeviceCanvas.release_fold(cv)        # nothing held: only the engine goes
     assert log == ["fold_release"]

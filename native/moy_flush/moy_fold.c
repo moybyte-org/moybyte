@@ -194,6 +194,11 @@ bool moy_fold_arm_snap(const uint8_t *live, size_t live_len, size_t live_off,
     // The caller fenced; this is the belt for a caller that did not, and it is
     // one compare when they did.
     moy_fold_snap_fence();
+    if (scratch == live) {              // LENT: read where it lies
+        moy_fold_latch(live + live_off, vw, vh, sx, sstride, ox, oy, scale,
+                       MOY_FOLD_WIRE, NULL);
+        return true;
+    }
     if (moy_fold_snap_start(scratch, live + live_off, len)) {
         moy_fold.snaps++;
         *async_out = true;

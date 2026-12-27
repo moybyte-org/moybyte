@@ -80,6 +80,7 @@ and `PERF` lines split it by stage, `HITCH` names the stage of a frame over
 | REPR_C unboxed floats | a float is not a heap object, which ended the float-boxing micro-stutter | `3cdfc3056` 2026-07-04 (#66) | every console board's `mpconfigboard.h` / build patch |
 | `background()` | a declared backdrop the engine repaints before `_draw`: the no-`cls` idiom as a verb | `d0219623c` 2026-07-07 (#63) | `runtime/run/cart_api.py`; the habits in `docs/moy_cart_api.md` "Make it fast" |
 | A colour backdrop's clear by DMA (S3) | `background(colour)` is begun before the update and landed before the draw: the GDMA writes one internal row over the canvas while the cart's `_update` runs, where a CPU fill reads every cache line in before it writes it. Holding the clear back and dropping it where the first draw covers the picture was the simpler idea, and helps only a cart whose first draw is an opaque full-screen map. A cart's own `cls` stays the CPU's: its next draw follows at once, and a Lua or compiled run holds the bare pixels | 2026-12-27 (#77) | `native/moy_gfx/moy_gfx_dma.h`; the door every draw waits at is `native/moy_glass/moy_canvas.h`'s |
+| A lent game canvas (S3 fold) | a run with a colour backdrop hands the fold its canvas itself, with no snapshot, and draws the next frame in the scratch, whose clear the DMA starts at the handover and not at the next frame's start | 2026-12-27 (#77) | `device/device_canvas.py` (`blit_game`, `turn`); `native/moy_flush/moy_fold.h`, A LENT CANVAS |
 | Pictures drawn, not baked | a cart's `spr(img, ...)` and `sspr(img, ...)` (and a compiled cart's `image_spr`/`image_sspr`) are libmoy's `moy_bitmap_sspr` over the picture's indices on every call, under the palettes of that moment: no per-tint or per-scale RGB565 copy, no first-draw bake, a whole-number scale resolved once per source pixel; it replaced the pal-state variant cache (`dbe6e053c`, #63/#72) | 2026-12-08 | `DeviceCanvas.image` in `device/device_canvas.py`; `moy_bitmap_sspr` in `native/moy_gfx/libmoy/moy_sprite.c` |
 | Layer pool | layer buffers are pooled per owner and reclaimed when the cart exits | `e56323dac` 2026-07-07 (#63) | `device/device_canvas.py` |
 | Auto-native carts | the loader compiles every cart def with `@micropython.native`, with a probe, a fallback and the crash-line remap; native code checks a local is bound where the compiler cannot prove it (a compare and a branch) and names its lines from a PC-to-line table in its prelude, read only when an exception unwinds it, so its code stays the size of stock (`tools/patch_native_lines.py`) | `f9dac8379` 2026-07-07 (#67) | `runtime/run/player.py` |
@@ -180,6 +181,10 @@ miss; a method cache keyed by (type, name) is what would remove it.
   ground of the T-Deck and the CoreS3 (`native/moy_glass/moy_present.h`, THE
   RUN'S GROUND) is not that: it is there for the picture of a game that paints
   once and adds to it, and copies only for the frames that do not cover.
+  Nor is the lent canvas of the Guition S3 (the table above): it changes
+  buffers only before a frame that starts with a declared clear, so it retains
+  nothing and copies nothing, and what it ends is a copy and a wait measured
+  there at about 1 ms each, not a free fence.
 - **A canvas game scaled from a DMA copy on a flat P4** (tried on the Guition
   P4 upright and dropped, 2026-12-26): a Python or Lua game's quiet frame
   waits out what is left of its scale before the next tick, as the scale reads

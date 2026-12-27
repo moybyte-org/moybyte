@@ -236,3 +236,56 @@ def test_the_fronts_bezel_is_the_one_the_console_paints():
     assert bytes(comp.glass) == _plain(gc, 32, 24, 2, bezel=12)
     cv.sync_back()
     dc._owner_done("fold_front")
+
+
+def test_a_lent_canvas_shows_every_frame_whole():
+    """A run whose next frame starts with a clear in a declared colour lends
+    its canvas to the fold: no copy, the frame drawn in the other buffer. The
+    panel may read the last picture as late as the next frame is drawn, and
+    it is that picture; a frame that does not clear goes on in it."""
+    comp, cv = _folding()
+    gc, twin = _game(128, 128, owner="fold_lent"), _game(128, 128)
+    cv.take_fold(128, 128)
+    seen = set()
+    #        the clear, what the run declares for the next frame, an overlay
+    plan = [(None, 3, False), (3, 3, False), (3, 3, True), (3, 5, False), (5, 6, False),
+            (9, 6, False),          # another colour than the one it was lent for
+            (None, 6, False),       # no clear: the picture under it stays
+            (None, -1, False), (None, -1, False), (4, 4, False), (4, 4, False)]
+    want = None
+    for n, (clear, ahead, over) in enumerate(plan):
+        gc.sync_back()
+        cv.sync_back()
+        if clear is None and want is not None:
+            comp.flush()                    # the feed the frame waits for
+            assert bytes(comp.glass) == want, n
+        if gc.lent is not None:
+            cv.turn(gc, clear is not None)
+        if clear is not None:
+            gc.cls(clear, True)
+            gc.cls_land()
+            twin.cls(clear)
+        for c in (gc, twin):
+            c.rect(n * 9, n * 5, 20, 12, 1 + n)
+        if clear is not None and want is not None:
+            comp.flush()                    # as late as it can be
+            assert bytes(comp.glass) == want, n
+        assert bytes(gc._buf) == bytes(twin._buf), n
+        gc.ahead = ahead
+        cv.blit_game(gc, 32, 0, 1)
+        cv.blit_game(gc, 32, 0, 1)          # a repaint with no new frame
+        assert (gc.lent is not None) is (ahead >= 0), n
+        want = _plain(gc, 32, 0, 1)
+        if over:
+            comp.disarm_scale_fold()
+            assert bytes(cv._buf) == want, n
+        seen.add(id(gc._buf))
+    assert len(seen) == 2 and comp.folded >= len(plan) - 2
+    assert gc.ahead == 4 and gc.lent is not None
+    cv.release_fold()                       # the run ends with its canvas lent
+    assert gc.lent is None
+    gc.cls(4, True)                         # and the next one clears it itself
+    gc.cls_land()
+    twin.cls(4)
+    assert bytes(gc._buf) == bytes(twin._buf)
+    dc._owner_done("fold_lent")
