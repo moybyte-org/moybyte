@@ -147,6 +147,22 @@ miss; a method cache keyed by (type, name) is what would remove it.
   console's start sets 256 (`native/moy_kernel/moy_l2.c`). A game that asks
   for a start of its own runs on all 512 with no console beside it
   (`native/moy_kernel/README.md`, "A game's start").
+- **A P4's cache prefetch over an emulator's memory** (the data cache's and the
+  L2 cache's autoload over the game's RAM, its video memory and the generated
+  code; A/B'd with the Retro cart's PlayStation module on the Waveshare P4,
+  2026-12-27, the figures are on #467): the data cache's changed nothing at
+  512 KB of L2 cache and cost a little at 256 KB, the L2 cache's cost more.
+- **The PlayStation's sound mixed by a P4's vector unit** (pcsx-esp32's
+  `spu/spu_mix.c`, in the encodings of a P4 before v3; two commercial games on
+  the Waveshare P4, 2026-12-27, frames 4,201 to 6,000, two runs each, frames a
+  second): a platformer 43.3 without and 43.2 with, a racer 39.1 and 39.6, and
+  no less sound missing. A game's voices are a small part of its frame.
+- **The PlayStation's renderer drawing on while the chip converts a picture**
+  (a thread of the module's waits for `moy_rows_convert`, and the commands
+  behind the picture that touch none of it are drawn meanwhile; the same games
+  and frames, two runs each): a platformer 48.3 without and 49.4 with, a racer
+  41.2 and 41.3, and no more pictures shown (15.1 and 14.9, 18.8 and 18.7).
+  That is not worth a thread and a patch to the core's queue.
 - **The GDMA async layer copy against a flush that reads PSRAM** (disabled
   `1e06abb93`, re-enabled under the SRAM-bounce flush `2b07f0ea3`, both
   2026-07-03): it starves the panel's own PSRAM read. It is safe only while the
