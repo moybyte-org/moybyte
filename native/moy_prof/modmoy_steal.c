@@ -39,17 +39,17 @@
 #include "esp_cpu.h"
 #include "esp_cpu_utils.h"
 #include "esp_debug_helpers.h"
-#include "esp_heap_caps.h"
 #include "esp_private/cache_utils.h"
 #include "esp_private/freertos_debug.h"
-#include "esp_timer.h"
 #include "eri.h"
 #include "xtensa_context.h"
 #include "xtensa-debug-module.h"
 
 #include "moy_idle.h"
+#include "moy_kmem.h"
 #include "moy_loop.h"
 #include "moy_perf.h"
+#include "moy_platform.h"
 
 #define TASKS 24
 #define SITES 24
@@ -107,7 +107,7 @@ static frame_t *s_ring;
 static uint32_t s_n;
 
 static inline IRAM_ATTR uint32_t now_us(void) {
-    uint32_t t = (uint32_t)esp_timer_get_time();
+    uint32_t t = (uint32_t)moy_now_us();
     return t ? t : 1;
 }
 
@@ -348,7 +348,7 @@ static mp_obj_t steal_start(void) {
     S.on = false;
     vTaskDelay(2);
     if (s_ring == NULL) {
-        s_ring = heap_caps_malloc(FRAMES * sizeof(frame_t), MALLOC_CAP_SPIRAM);
+        s_ring = moy_kalloc(FRAMES * sizeof(frame_t), MOY_LIFE_KEPT, MOY_KMEM_PSRAM);
         if (s_ring == NULL) {
             mp_raise_OSError(MP_ENOMEM);
         }
