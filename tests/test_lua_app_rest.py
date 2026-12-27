@@ -170,4 +170,5 @@ def test_what_a_timer_writes_is_no_frame_of_the_desk(app):
         time.sleep(0.02)
         if got[1]:
             seen.append((got, ws.wm._full_debt))
-    assert seen and set(seen) == {((1, 1), 0)}, seen
+    # one frame shows it, and one lays the page out by what that one measured
+    assert seen == [((1, 1), 0)] * 2

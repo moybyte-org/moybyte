@@ -488,10 +488,10 @@ class AppFace:
         _run_pan(self.pan)
         self._page_due()
         self._note_saw(st, pl.deaf or pl.detached)
-        if due or self._input_active(ws.input):
+        if self._input_active(ws.input):
             self._owe = 2
-        elif self._owe:
-            self._owe -= 1
+        else:                           # its page says when it is done, so it owes no frame past that
+            self._owe = 1 if due else max(0, self._owe - 1)
         title = _ui_draw.page_title(_ui_draw.RUN_UI)
         way = self._app_back(False)
         if title != self._title or way != self._way:
