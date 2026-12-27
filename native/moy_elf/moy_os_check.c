@@ -716,6 +716,19 @@ static int u_check_150(const moy_u_space_t *u, const char *name) {
     return U_STR(name);
 }
 
+// 152 moy_installed
+_Static_assert(U_REGS(void *) + U_REGS(size_t) <= 7, "moy_installed's registers");
+static int u_check_152(const moy_u_space_t *u, void *list, size_t list_cap) {
+    return U_BUF(list, u_n((size_t)list_cap, 1), MOY_U_W);
+}
+
+// 153 moy_cover
+_Static_assert(U_REGS(const char *) + U_REGS(void *) + U_REGS(size_t) <= 7, "moy_cover's registers");
+static int u_check_153(const moy_u_space_t *u, const char *id, void *png, size_t png_cap) {
+    return U_STR(id)
+        && U_BUF(png, u_n((size_t)png_cap, 1), MOY_U_W);
+}
+
 int moy_os_check(const moy_u_space_t *u, uint32_t row, const uint32_t *a) {
     u_check_fn *fn;
     switch (row) {
@@ -821,6 +834,8 @@ int moy_os_check(const moy_u_space_t *u, uint32_t row, const uint32_t *a) {
     case 147: fn = (u_check_fn *)(void *)u_check_147; break;
     case 149: fn = (u_check_fn *)(void *)u_check_149; break;
     case 150: fn = (u_check_fn *)(void *)u_check_150; break;
+    case 152: fn = (u_check_fn *)(void *)u_check_152; break;
+    case 153: fn = (u_check_fn *)(void *)u_check_153; break;
     default: return 1;
     }
     return fn(u, a[0], a[1], a[2], a[3], a[4], a[5], a[6]);

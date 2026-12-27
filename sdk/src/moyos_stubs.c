@@ -1499,3 +1499,23 @@ int32_t moy_lit(void)
     return ((moy_os_fn_moy_lit *)__moy_os->fn[151])();
 }
 #endif
+
+#if MOY_OS_ROW(152)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_installed(void *list, size_t list_cap);
+MOY_OS_USED(152);
+int32_t moy_installed(void *list, size_t list_cap)
+{
+    return ((moy_os_fn_moy_installed *)__moy_os->fn[152])(list, list_cap);
+}
+#endif
+
+#if MOY_OS_ROW(153)
+#include "moybyte/os.h"
+typedef int32_t moy_os_fn_moy_cover(const char *id, void *png, size_t png_cap);
+MOY_OS_USED(153);
+int32_t moy_cover(const char *id, void *png, size_t png_cap)
+{
+    return ((moy_os_fn_moy_cover *)__moy_os->fn[153])(id, png, png_cap);
+}
+#endif

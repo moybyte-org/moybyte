@@ -537,10 +537,10 @@ class HostLuaRun:
                 return 0
             out[0] = len(r)
             return 5
-        if isinstance(r, str):
+        if isinstance(r, (str, bytes)):
             # PINNED on the instance: sout[0] points into this bytes object
             # until hl_tramp copies it, during this same call.
-            self._sret = r.encode("utf-8")
+            self._sret = r.encode("utf-8") if isinstance(r, str) else r
             sout[0] = self._sret
             out[0] = len(self._sret)
             return 2

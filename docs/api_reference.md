@@ -350,7 +350,7 @@ What no compiled program has a row for:
 | `moybyte.pick(mime, mode="r")` | the console's file picker over the user's files of that type; the one picked reaches `moy_open`. `False` where there is none | all | `front` from the background | 1 | `moybyte.pick("image/*")` |
 | `moybyte.item_read(item, data)` | an item handed to a compiled program, read by its handle: its length | wasm, WASI, native | — | 1 | `n = moybyte_item_read(h, buf, sizeof buf);` |
 | `moybyte.item_write(item, data)` | the same item written, where it was handed `"rw"` | wasm, WASI, native | — | 1 | `moybyte_item_write(h, text, n);` |
-| `open_app(id)` | opens another app by its registered id: `False` where this console has none | Python, Lua, wasm `nav_open_app`, WASI `moy_nav_open_app`, native `moy_nav_open_app` | `launch`; `front` from the background | 1 | `open_app("files")` |
+| `open_app(id)` | opens another app by its registered id, or an installed app or game by its folder (`moybyte.installed()`'s ids): `False` where this console has none | Python, Lua, wasm `nav_open_app`, WASI `moy_nav_open_app`, native `moy_nav_open_app` | `launch`; `front` from the background | 1 | `open_app("files")` |
 | `moybyte.service_start()` | starts the app's own service: its pid where it runs, else 0 and it starts at the next tick; `moybyte.ABSENT` (-8) where the app has none | all | — | 1 | `moybyte.service_start()` |
 | `moybyte.service_stop()` | stops it at the next tick: 1, or 0 where it does not run | all | — | 1 | `moybyte.service_stop()` |
 | `moybyte.service_running()` | its pid, else 0 | all | — | 1 | `moybyte.service_running()` |
@@ -432,6 +432,8 @@ Bytes in and bytes out, one C body on every tier (`docs/app_api_v1.md` §10).
 | `moybyte.secret_set(name, address, header)` | keeps a header line, `Authorization: Bearer ...`, for your app under `name`, for one address (`http://192.168.1.5:8123`: scheme, host and port) and for `moybyte.http.request`'s `secret=`, which sends it. No call reads it back (`app_api_v1.md` §5, Secrets). An empty header forgets it; `None` on a console that keeps none | all | — | 29 | `moybyte.secret_set("home", "http://192.168.1.5:8123", "X-Key: 1")` |
 | `moybyte.secret_has(name)` | 1 where your app keeps a secret of that name, else 0 | all | — | 29 | `moybyte.secret_has("home")` |
 | `moybyte.lit()` | 1 while the screen is on at its full light (while it is on, where the light has no levels), 0 while it is dimmed, under the screensaver or off, and on a board with no screen: a picture that moves by itself moves while it is 1 | all | — | 29 | `moybyte.lit()` |
+| `moybyte.installed()` | the other apps and games installed here, a line each: the id `open_app` takes, `app` or `game`, and the name | all | `installed` | 29 | `moybyte.installed()` |
+| `moybyte.cover(id)` | the picture of the app or game of that id, a PNG's bytes, which `ui.pictures.put` takes: `None` where it has none | all | `installed` | 29 | `moybyte.cover("paint")` |
 
 ## Sound of your own
 
@@ -773,13 +775,14 @@ text file from Files with (Notes).
 | `files`, `files:<folder>` | `files` (§5), `open_editor` (§3), Lua's `io` and `os` in the folder | python, lua, wasm, elf |
 | `prefs` | `prefs` (§5) | python, lua, wasm, elf |
 | `appearance` | `set_theme(name)`, `themes()` | python, lua, wasm |
-| `launch` | `open_app(id)`: another app, by its registered id | python, lua, wasm, elf |
+| `launch` | `open_app(id)`: another app by its registered id, or an installed app or game by its folder | python, lua, wasm, elf |
 | `clipboard` | `clipboard`, the console's clipboard, which the editor handle uses too (§5) | python, lua, wasm, elf |
 | `network` | a native module's sockets | elf |
 | `multiplayer` | a match with a nearby console (`docs/moy_cart_api.md`, Multiplayer) and a radio port, `dev_open("net", ...)` | python, lua, wasm, elf |
 | `pins` | `pin_write`, `pin_read` (`docs/moy_cart_api.md`, Pins); by handle on the compiled tiers (§10, Devices by handle) | python, lua, wasm, elf |
 | `console` | `print` writes to the text console's scrollback instead of drawing (a script's, the terminal's) | python, lua |
 | `notifications` | `moybyte.notify` posts (below) | python, lua, wasm, elf |
+| `installed` | `moybyte.installed()` and `moybyte.cover(id)`: the console's own apps and games, by name and picture | python, lua, wasm, elf |
 | `front` | nothing by name: from the background, `open_app`, `open_with`, `share` and `pick` go straight through (§5) | python, lua, wasm, elf |
 | `autostart` | a service starts with the console (§7) | python, lua, wasm, elf |
 | `lease:<resource>` | `moybyte.lease(name)`: a board resource (a UART, a pin) as MicroPython's own object (`docs/os_2026-11/hardware.md` §1); by handle on the compiled tiers (§10) | python, lua, wasm, elf |

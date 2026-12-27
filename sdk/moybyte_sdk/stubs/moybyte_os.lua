@@ -156,6 +156,10 @@ function moybyte.secret_set(...) end
 function moybyte.secret_has(...) end
 --- moybyte.lit(): the row moybyte.lit
 function moybyte.lit(...) end
+--- moybyte.installed(): the row moybyte.installed; needs installed
+function moybyte.installed(...) end
+--- moybyte.cover(id: str): the row moybyte.cover; needs installed
+function moybyte.cover(...) end
 --- moybyte.clock(local: int): the row moybyte.clock
 function moybyte.clock(...) end
 --- moybyte.lobby(): the row moybyte.lobby

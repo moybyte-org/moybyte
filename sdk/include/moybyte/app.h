@@ -17,7 +17,7 @@
 extern "C" {
 #endif
 
-#define MOYBYTE_APP_VERSION 152
+#define MOYBYTE_APP_VERSION 154
 
 #define MOYBYTE_APP_IMPORT(name) __attribute__((import_module("moybyte.app"), import_name(#name)))
 
@@ -233,6 +233,11 @@ int32_t moybyte_secret_has(const char *name,
                            uint32_t name_n) MOYBYTE_APP_IMPORT(moybyte_secret_has);
 // moybyte.lit
 int32_t moybyte_lit(void) MOYBYTE_APP_IMPORT(moybyte_lit);
+// moybyte.installed: installed
+int32_t moybyte_installed(void *list, uint32_t list_cap) MOYBYTE_APP_IMPORT(moybyte_installed);
+// moybyte.cover: installed
+int32_t moybyte_cover(const char *id, uint32_t id_n, void *png,
+                      uint32_t png_cap) MOYBYTE_APP_IMPORT(moybyte_cover);
 // moybyte.clock
 int32_t moybyte_clock(int32_t local) MOYBYTE_APP_IMPORT(moybyte_clock);
 // moybyte.lobby

@@ -1003,6 +1003,11 @@ STORIES = {
     "the screen's light": (("python", "lua", "wasm", "wasi", "elf"), (), (
         (("moybyte.lit",), 1),
     )),
+    "what is installed": (("python", "lua", "wasm", "wasi", "elf"), ("installed",), (
+        (("moybyte.installed",), ANY),
+        (("moybyte.cover", "files"), ANY),
+        (("moybyte.cover", "no.such.app"), None),
+    )),
     "its own service": (("python", "lua", "wasm"), (SERVICE,), (
         (("moybyte.service_running",), 0),
         (("moybyte.service_start",), 0),
@@ -1325,6 +1330,8 @@ def test_the_python_probe_answers_alike_on_the_boards_object_model(tmp_path):
     for r in py_rows():
         a = outcome(r, "python", host[r["name"]])
         b = outcome(r, "python", board[r["name"]])
+        if r["name"] == "moybyte.installed":        # the two stores hold other carts
+            a, b = [(x[0], x[1][:x[1].index(b"\n")]) for x in (a, b)]
         if not agree(r, a, b):
             differ["board " + r["name"]] = "cpython %r, board %r" % (a, b)
     assert not differ, "the board's Python differs:\n" + "\n".join(

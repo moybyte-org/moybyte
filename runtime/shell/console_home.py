@@ -145,6 +145,48 @@ class Home:
             return
         ws.open(sel)
 
+    def installed(self):
+        """`(id, kind, cart)` of what a person can open here, as the home
+        shows it: Apps, then the games and Mine, those a finger plays first.
+        The id is a registered app's, else the cart's folder; the kind "app"
+        or "game". Not a cart that will not parse."""
+        ws = self.ws
+        apps, games = [], []
+        for tab in ("apps", "games", "mine"):
+            for c in self.launcher_items(ws.carts.all, tab):
+                path = c.get("path")
+                if not path or c.get("broken"):
+                    continue
+                app = ws.spine.app_of(c)
+                if app is not None:
+                    apps.append((app.id, "app", c))
+                elif tab == "apps" or c.get("type") in ("app", "tool"):
+                    apps.append((path.rsplit("/", 1)[-1], "app", c))
+                else:
+                    games.append((path.rsplit("/", 1)[-1], "game", c))
+        for first in (True, False):
+            for g in games:
+                if ("touch" in (g[2].get("input") or ())) == first:
+                    apps.append(g)
+        return apps
+
+    def installed_cart(self, name):
+        """The installed cart of id `name` (`installed`), or None."""
+        for i, _kind, c in self.installed():
+            if i == name:
+                return c
+        return None
+
+    def shelf(self, pid, verb, name=None):
+        """`moybyte.installed()` ("list": process `pid`'s own cart left out)
+        and `moybyte.cover(id)` ("cover")."""
+        if verb == "list":
+            mine = (self.ws.procs.who(pid)[1] or {}).get("path")
+            return "\n".join(["\t".join((i, kind, " ".join(str(c.get("title") or i).split())))
+                              for i, kind, c in self.installed() if c["path"] != mine])
+        c = self.installed_cart(name)
+        return None if c is None else _moy_carts.load_cover(c["path"])
+
     def launch_named(self, name):
         """Run the cart `name` names, and return its TITLE (None if none match).
 

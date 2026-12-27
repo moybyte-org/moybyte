@@ -231,6 +231,7 @@ class Wakes:
         self.keys = None            # fn(pid, verb, name, peer) -> key_<verb>'s
                                     # answer (the scheduler's `keys`)
         self.secrets = None         # fn(pid, verb, *args) -> secret_<verb>'s
+        self.shelf = None           # fn(pid, verb, *args): what is installed (the console's home)
         self._rbuf = None
 
     def bind(self, table):
@@ -1116,6 +1117,25 @@ def lit():
     except ImportError:         # a console with no ladder
         return 1
     return 1 if moy_loop.idle_state() == 0 else 0
+
+
+def installed():
+    """The other apps and games installed here, as the home shows them: a line each, its id (`open_app`'s
+    and `cover`'s), `app` or `game` and its name, a tab between them; games a finger plays first.
+    Under the `installed` permission."""
+    return _shelf("list")
+
+
+def cover(id):
+    """The picture of installed `id`, a PNG's bytes, or None: `installed`'s permission."""
+    return _shelf("cover", id)
+
+
+def _shelf(verb, *args):
+    import devices
+    pid = devices.need("installed")
+    fn = WAKES.shelf
+    return fn(pid, verb, *args) if fn is not None else None
 
 
 def clock_synced():

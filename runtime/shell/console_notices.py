@@ -718,13 +718,18 @@ class Notices:
         if c and c.get("entry") and c.get("path"):
             c = next((a for a in ws.carts.all if a.get("path") == c["path"]), None)
         if c and c.get("path") and c.get("type") != "service":
-            procs = ws.procs
-            if procs.handheld():
-                if ws.wm.top_is(ws.TASKS):
-                    ws.close_tasks()
-                if not procs.front_runs(c):
-                    procs.minimise()
-            ws.open(c)
+            self.open_beside(c)
+
+    def open_beside(self, c):
+        """Cart `c` opened with the run in front put aside, not replaced."""
+        ws = self.ws
+        procs = ws.procs
+        if procs.handheld():
+            if ws.wm.top_is(ws.TASKS):
+                ws.close_tasks()
+            if not procs.front_runs(c):
+                procs.minimise()
+        ws.open(c)
 
     def open_status_app(self, item):
         """Status item `item`, which has no menu, was tapped: its process's

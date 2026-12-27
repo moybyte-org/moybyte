@@ -102,6 +102,8 @@ enum {
     X("secret_set") \
     X("secret_has") \
     X("lit") \
+    X("installed") \
+    X("cover") \
     X("clock") \
     X("lobby") \
     X("match_digest") \

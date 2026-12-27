@@ -156,3 +156,5 @@
 149 moy_secret_set | int32_t moy_secret_set(const char *name, const char *address, const void *header, size_t header_len)
 150 moy_secret_has | int32_t moy_secret_has(const char *name)
 151 moy_lit | int32_t moy_lit(void)
+152 moy_installed | int32_t moy_installed(void *list, size_t list_cap)
+153 moy_cover | int32_t moy_cover(const char *id, void *png, size_t png_cap)

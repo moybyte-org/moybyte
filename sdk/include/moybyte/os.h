@@ -19,7 +19,7 @@ extern "C" {
 
 // The OS table this header was made from: a module built against it runs
 // on a console whose table has every row the module calls.
-#define MOY_OS_VERSION 152
+#define MOY_OS_VERSION 154
 
 // THE EVENT DESCRIPTOR (docs/os_2026-11/processes.md section 1, the service
 // model): the process's event queue, readable while a message is queued.
@@ -829,6 +829,28 @@ static inline int32_t moy_lit(void) {
     return (int32_t)r;
 }
 
+int32_t __moy_os_installed(void *list, size_t list_cap)
+    __attribute__((import_module("moybyte.os"), import_name("installed")));
+static inline int32_t moy_installed(void *list, size_t list_cap) {
+    int32_t r = __moy_os_installed(list, list_cap);
+    if (r < 0) {
+        errno = (int)-r;
+        return -1;
+    }
+    return (int32_t)r;
+}
+
+int32_t __moy_os_cover(const char *id, size_t id_len, void *png, size_t png_cap)
+    __attribute__((import_module("moybyte.os"), import_name("cover")));
+static inline int32_t moy_cover(const char *id, void *png, size_t png_cap) {
+    int32_t r = __moy_os_cover(id, id ? __builtin_strlen(id) : 0, png, png_cap);
+    if (r < 0) {
+        errno = (int)-r;
+        return -1;
+    }
+    return (int32_t)r;
+}
+
 int32_t __moy_os_clock(int32_t local)
     __attribute__((import_module("moybyte.os"), import_name("clock")));
 static inline int32_t moy_clock(int32_t local) {
@@ -978,6 +1000,8 @@ int32_t moy_key_shared(const char *name, const char *peer, void *shared, size_t 
 int32_t moy_secret_set(const char *name, const char *address, const void *header, size_t header_len);   // moybyte.secret_set
 int32_t moy_secret_has(const char *name);   // moybyte.secret_has
 int32_t moy_lit(void);   // moybyte.lit
+int32_t moy_installed(void *list, size_t list_cap);   // moybyte.installed
+int32_t moy_cover(const char *id, void *png, size_t png_cap);   // moybyte.cover
 
 #endif // __wasm__
 

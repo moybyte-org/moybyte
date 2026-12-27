@@ -239,6 +239,7 @@ def test_a_native_run_is_judged_as_the_launch_judges_it(tmp_path):
 OFF_FRONT = {
     "launch": "the app it opens opens in the console's own frame",
     "front": "it lets a launch through from the background: the same frame",
+    "installed": "the list is the home's own, the console's Python",
     "appearance": "a theme is the console's; no native row",
     "console": "a script's print; no native row",
     "autostart": "a service's; a game is none",
@@ -256,7 +257,7 @@ def test_a_native_game_holds_every_permission_its_own_thread_serves(tmp_path):
     for r in table["rows"]:
         if r.get("elf") is not None and r.get("perm") and r.get("server") not in (None, "c"):
             python.update([r["perm"]] if isinstance(r["perm"], str) else r["perm"])
-    assert python == {"front"}
+    assert python == {"front", "installed"}
     for p in table["permissions"]:
         perm = "lease:uart1" if p["perm"] == "lease" else p["perm"]
         man = {"format": "moy-1", "title": "T", "runtime": "elf", "main": "main.elf",

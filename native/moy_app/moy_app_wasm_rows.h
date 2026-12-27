@@ -6,7 +6,7 @@
 // says (run(), moy_app_wasm.c); a direct row is the UI engine's own
 // (native/moy_uitree), weak here, so an image without it answers NULL for it.
 
-#define MOY_APP_WASM_N 112
+#define MOY_APP_WASM_N 114
 
 int32_t moy_uitree_wasm_state(void *, const uint8_t *, uint32_t, int32_t, const uint8_t *,
                               uint32_t) UI_WEAK;
@@ -420,6 +420,17 @@ static int32_t w_moybyte_secret_has(void *e, const uint8_t *name, uint32_t name_
 static int32_t w_moybyte_lit(void *e) {
     return run(e, HOP, MOY_T_MOYBYTE_LIT, NULL, 0, NULL, 0);
 }
+static int32_t w_moybyte_installed(void *e, uint8_t *list, uint32_t list_cap) {
+    uint8_t q_list[4];
+    span_t f[1] = { NUM(q_list, list_cap) };
+    return run(e, HOP, MOY_T_MOYBYTE_INSTALLED, f, 1, list, list_cap);
+}
+static int32_t w_moybyte_cover(void *e, const uint8_t *id, uint32_t id_n, uint8_t *png,
+                               uint32_t png_cap) {
+    uint8_t q_png[4];
+    span_t f[2] = { { id, id_n }, NUM(q_png, png_cap) };
+    return run(e, HOP, MOY_T_MOYBYTE_COVER, f, 2, png, png_cap);
+}
 static int32_t w_moybyte_clock(void *e, int32_t local) {
     uint8_t q_local[4];
     span_t f[1] = { NUM(q_local, local) };
@@ -467,6 +478,7 @@ static const moy_app_native_t NATIVES[MOY_APP_WASM_N] = {
     { "moybyte_award", FN(w_moybyte_award), "(*~)i", NULL },
     { "moybyte_cancel", FN(w_moybyte_cancel), "(i)i", NULL },
     { "moybyte_clock", FN(w_moybyte_clock), "(i)i", NULL },
+    { "moybyte_cover", FN(w_moybyte_cover), "(*~*~)i", NULL },
     { "moybyte_dev_close", FN(w_moybyte_dev_close), "(i)i", NULL },
     { "moybyte_dev_get", FN(w_moybyte_dev_get), "(i*~*~)i", NULL },
     { "moybyte_dev_open", FN(w_moybyte_dev_open), "(*~*~)i", NULL },
@@ -479,6 +491,7 @@ static const moy_app_native_t NATIVES[MOY_APP_WASM_N] = {
     { "moybyte_ed25519_verify", FN(w_moybyte_ed25519_verify), "(*~*~*~)i", NULL },
     { "moybyte_every", FN(w_moybyte_every), "(i)i", NULL },
     { "moybyte_hmac_sha256", FN(w_moybyte_hmac_sha256), "(*~*~*~)i", NULL },
+    { "moybyte_installed", FN(w_moybyte_installed), "(*~)i", NULL },
     { "moybyte_item_read", FN(w_moybyte_item_read), "(i*~)i", NULL },
     { "moybyte_item_write", FN(w_moybyte_item_write), "(i*~)i", NULL },
     { "moybyte_key_make", FN(w_moybyte_key_make), "(*~*~)i", NULL },
@@ -562,23 +575,24 @@ static const int16_t NATIVE_ROWS[MOY_APP_WASM_N] = {
     MOY_T_FILES_RENAME, MOY_T_FILES_RESTORE, MOY_T_FILES_SAVE, MOY_T_MOYBYTE_AES_CCM_OPEN,
     MOY_T_MOYBYTE_AES_CCM_SEAL, MOY_T_MOYBYTE_AES_CTR, MOY_T_MOYBYTE_AES_GCM_OPEN,
     MOY_T_MOYBYTE_AES_GCM_SEAL, MOY_T_MOYBYTE_AFTER, MOY_T_MOYBYTE_AT, MOY_T_MOYBYTE_AWARD,
-    MOY_T_MOYBYTE_CANCEL, MOY_T_MOYBYTE_CLOCK, MOY_T_MOYBYTE_DEV_CLOSE, MOY_T_MOYBYTE_DEV_GET,
-    MOY_T_MOYBYTE_DEV_OPEN, MOY_T_MOYBYTE_DEV_READ, MOY_T_MOYBYTE_DEV_SET,
-    MOY_T_MOYBYTE_DEV_WRITE, MOY_T_MOYBYTE_DEV_XFER, MOY_T_MOYBYTE_ED25519_PUBLIC,
-    MOY_T_MOYBYTE_ED25519_SIGN, MOY_T_MOYBYTE_ED25519_VERIFY, MOY_T_MOYBYTE_EVERY,
-    MOY_T_MOYBYTE_HMAC_SHA256, MOY_T_MOYBYTE_ITEM_READ, MOY_T_MOYBYTE_ITEM_WRITE,
-    MOY_T_MOYBYTE_KEY_MAKE, MOY_T_MOYBYTE_KEY_PUBLIC, MOY_T_MOYBYTE_KEY_SHARED,
-    MOY_T_MOYBYTE_LIT, MOY_T_MOYBYTE_LOBBY, MOY_T_MOYBYTE_LOG, MOY_T_MOYBYTE_MATCH_DIGEST,
-    MOY_T_MOYBYTE_MENUITEM, MOY_T_MOYBYTE_NAME, MOY_T_MOYBYTE_NOTIFY, MOY_T_MOYBYTE_ON,
-    MOY_T_MOYBYTE_OPEN_WITH, MOY_T_MOYBYTE_PICK, MOY_T_MOYBYTE_PROGRESS, MOY_T_MOYBYTE_RANDOM,
-    MOY_T_MOYBYTE_RECV, MOY_T_MOYBYTE_SECRET_HAS, MOY_T_MOYBYTE_SECRET_SET, MOY_T_MOYBYTE_SEND,
-    MOY_T_MOYBYTE_SERVICE_RUNNING, MOY_T_MOYBYTE_SERVICE_START, MOY_T_MOYBYTE_SERVICE_STOP,
-    MOY_T_MOYBYTE_SHA256, MOY_T_MOYBYTE_SHARE, MOY_T_MOYBYTE_STATUS_PANEL,
-    MOY_T_MOYBYTE_STATUS_REMOVE, MOY_T_MOYBYTE_STATUS_SHOW, MOY_T_MOYBYTE_STATUS_STATE,
-    MOY_T_MOYBYTE_X25519, MOY_T_NAV_OPEN_APP, MOY_T_PREFS_CLEAR, MOY_T_PREFS_GET,
-    MOY_T_PREFS_SET, MOY_T_THEME_EDIT_FILE, MOY_T_THEME_GEN, MOY_T_THEME_LIGHT,
-    MOY_T_THEME_NAME, MOY_T_THEME_NAMES, MOY_T_THEME_SET, MOY_T_THEME_SET_VARIANT,
-    MOY_T_THEME_TOKEN, MOY_T_THEME_VARIANT, MOY_T_UITREE_ACTION, MOY_T_UITREE_ACTION_CHARS,
+    MOY_T_MOYBYTE_CANCEL, MOY_T_MOYBYTE_CLOCK, MOY_T_MOYBYTE_COVER, MOY_T_MOYBYTE_DEV_CLOSE,
+    MOY_T_MOYBYTE_DEV_GET, MOY_T_MOYBYTE_DEV_OPEN, MOY_T_MOYBYTE_DEV_READ,
+    MOY_T_MOYBYTE_DEV_SET, MOY_T_MOYBYTE_DEV_WRITE, MOY_T_MOYBYTE_DEV_XFER,
+    MOY_T_MOYBYTE_ED25519_PUBLIC, MOY_T_MOYBYTE_ED25519_SIGN, MOY_T_MOYBYTE_ED25519_VERIFY,
+    MOY_T_MOYBYTE_EVERY, MOY_T_MOYBYTE_HMAC_SHA256, MOY_T_MOYBYTE_INSTALLED,
+    MOY_T_MOYBYTE_ITEM_READ, MOY_T_MOYBYTE_ITEM_WRITE, MOY_T_MOYBYTE_KEY_MAKE,
+    MOY_T_MOYBYTE_KEY_PUBLIC, MOY_T_MOYBYTE_KEY_SHARED, MOY_T_MOYBYTE_LIT, MOY_T_MOYBYTE_LOBBY,
+    MOY_T_MOYBYTE_LOG, MOY_T_MOYBYTE_MATCH_DIGEST, MOY_T_MOYBYTE_MENUITEM, MOY_T_MOYBYTE_NAME,
+    MOY_T_MOYBYTE_NOTIFY, MOY_T_MOYBYTE_ON, MOY_T_MOYBYTE_OPEN_WITH, MOY_T_MOYBYTE_PICK,
+    MOY_T_MOYBYTE_PROGRESS, MOY_T_MOYBYTE_RANDOM, MOY_T_MOYBYTE_RECV, MOY_T_MOYBYTE_SECRET_HAS,
+    MOY_T_MOYBYTE_SECRET_SET, MOY_T_MOYBYTE_SEND, MOY_T_MOYBYTE_SERVICE_RUNNING,
+    MOY_T_MOYBYTE_SERVICE_START, MOY_T_MOYBYTE_SERVICE_STOP, MOY_T_MOYBYTE_SHA256,
+    MOY_T_MOYBYTE_SHARE, MOY_T_MOYBYTE_STATUS_PANEL, MOY_T_MOYBYTE_STATUS_REMOVE,
+    MOY_T_MOYBYTE_STATUS_SHOW, MOY_T_MOYBYTE_STATUS_STATE, MOY_T_MOYBYTE_X25519,
+    MOY_T_NAV_OPEN_APP, MOY_T_PREFS_CLEAR, MOY_T_PREFS_GET, MOY_T_PREFS_SET,
+    MOY_T_THEME_EDIT_FILE, MOY_T_THEME_GEN, MOY_T_THEME_LIGHT, MOY_T_THEME_NAME,
+    MOY_T_THEME_NAMES, MOY_T_THEME_SET, MOY_T_THEME_SET_VARIANT, MOY_T_THEME_TOKEN,
+    MOY_T_THEME_VARIANT, MOY_T_UITREE_ACTION, MOY_T_UITREE_ACTION_CHARS,
     MOY_T_UITREE_ACTION_ROW, MOY_T_UITREE_ARG, MOY_T_UITREE_BUILD, MOY_T_UITREE_BUILD_END,
     MOY_T_UITREE_DRAW_ROW, MOY_T_UITREE_DUMP, MOY_T_UITREE_ERROR, MOY_T_UITREE_FIELD_ENUM,
     MOY_T_UITREE_FOCUS, MOY_T_UITREE_FRAME, MOY_T_UITREE_GET_CELL, MOY_T_UITREE_GET_INT,

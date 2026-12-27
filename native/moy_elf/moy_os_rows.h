@@ -227,5 +227,7 @@ int moy_os_moy_present_hold(int on);
 int32_t moy_os_moy_secret_set(const char *name, const char *address, const void *header, size_t header_len);
 int32_t moy_os_moy_secret_has(const char *name);
 int32_t moy_os_moy_lit(void);
+int32_t moy_os_moy_installed(void *list, size_t list_cap);
+int32_t moy_os_moy_cover(const char *id, void *png, size_t png_cap);
 
 #endif // MOY_OS_ROWS_H

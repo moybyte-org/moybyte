@@ -262,7 +262,7 @@ pad's other buttons, the manifest's `"buttons"` (level 13, moy-spec's SPEC.md
 `match` (19), `heap` (20) and `heaps` (23); its `world` (21); and at level 24
 `cfg("wide_frames")` and what went: `net`, `on_net`, Python's `wifi`, `moybyte.menuitem` in a script, and
 the native rows retired before it; a module's `start` (26); `moybyte.http`'s `request` and `moybyte.secret_set`
-with its `secret` (29). A console
+with its `secret`, and `open_app` on an installed game (29). A console
 built before a level reads a cart that needs it as needing a newer firmware.
 
 A cart names the level it needs as `"moybyte": {"api": N}`, the lowest level
@@ -1482,6 +1482,15 @@ with no `files` permission; the one picked reaches `moy_open(h)` the same way
 cancel, and it answers `False` where no file has the type. A Lua service
 holds `open_with` and `share`. `docs/os_2026-11/between_apps.md` §1 has the
 routing.
+
+**What is installed** is the `installed` permission ("See what is
+installed"): `moybyte.installed()` answers a line for each app and game the
+home shows but your own, its id, `app` or `game` and its name with a tab
+between them, all apps before any game and what a finger plays before what
+needs buttons; `moybyte.cover(id)` is its cover, for `ui.pictures.put`. `open_app(id)`, the `launch`
+permission's, opens any of them; your app is put aside and kept, as another
+app's is when you open a second. The list has no other cart's files, settings
+or records in it.
 
 **From the background** (a service, or an app the player left) these verbs
 and `open_app` ask first: the player gets a notification ("Wants to open

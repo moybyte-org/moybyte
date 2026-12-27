@@ -3,7 +3,7 @@
 reaches on each tier, with the permissions each answers under (any one of
 them), from native/os_calls.json."""
 
-VERSION = 152
+VERSION = 154
 SPEC_NAMES = ('print',)
 
 # a wasm app's "moybyte.app" imports
@@ -33,6 +33,7 @@ WASM_APP = {
     'moybyte_award': (),
     'moybyte_cancel': (),
     'moybyte_clock': (),
+    'moybyte_cover': ('installed',),
     'moybyte_dev_close': ('lease', 'http', 'lora', 'mic', 'ble', 'usb', 'midi', 'camera', 'media', 'media:url', 'leds', 'pins', 'multiplayer'),
     'moybyte_dev_get': ('lease', 'http', 'lora', 'mic', 'ble', 'usb', 'midi', 'camera', 'media', 'media:url', 'leds', 'pins', 'multiplayer'),
     'moybyte_dev_open': ('lease', 'http', 'lora', 'mic', 'ble', 'usb', 'midi', 'camera', 'media', 'media:url', 'leds', 'pins', 'multiplayer'),
@@ -45,6 +46,7 @@ WASM_APP = {
     'moybyte_ed25519_verify': (),
     'moybyte_every': (),
     'moybyte_hmac_sha256': (),
+    'moybyte_installed': ('installed',),
     'moybyte_item_read': (),
     'moybyte_item_write': (),
     'moybyte_key_make': (),
@@ -138,6 +140,7 @@ WASM_OS = {
     'clipboard_seq': ('clipboard',),
     'clipboard_text': ('clipboard',),
     'clock': (),
+    'cover': ('installed',),
     'dev_close': ('lease', 'http', 'lora', 'mic', 'ble', 'usb', 'midi', 'camera', 'media', 'media:url', 'leds', 'pins', 'multiplayer'),
     'dev_get': ('lease', 'http', 'lora', 'mic', 'ble', 'usb', 'midi', 'camera', 'media', 'media:url', 'leds', 'pins', 'multiplayer'),
     'dev_open': ('lease', 'http', 'lora', 'mic', 'ble', 'usb', 'midi', 'camera', 'media', 'media:url', 'leds', 'pins', 'multiplayer'),
@@ -161,6 +164,7 @@ WASM_OS = {
     'files_restore': ('files',),
     'files_save': ('files',),
     'hmac_sha256': (),
+    'installed': ('installed',),
     'item_read': (),
     'item_write': (),
     'key_make': (),
@@ -346,6 +350,8 @@ ELF = {
     149: ('moy_secret_set', ()),
     150: ('moy_secret_has', ()),
     151: ('moy_lit', ()),
+    152: ('moy_installed', ('installed',)),
+    153: ('moy_cover', ('installed',)),
 }
 
 # the ordinals whose rows are gone
@@ -441,6 +447,7 @@ PY = {
     'moybyte.camera': ('camera',),
     'moybyte.cancel': (),
     'moybyte.clock': (),
+    'moybyte.cover': ('installed',),
     'moybyte.dev_close': ('lease', 'http', 'lora', 'mic', 'ble', 'usb', 'midi', 'camera', 'media', 'media:url', 'leds', 'pins', 'multiplayer'),
     'moybyte.dev_get': ('lease', 'http', 'lora', 'mic', 'ble', 'usb', 'midi', 'camera', 'media', 'media:url', 'leds', 'pins', 'multiplayer'),
     'moybyte.dev_open': ('lease', 'http', 'lora', 'mic', 'ble', 'usb', 'midi', 'camera', 'media', 'media:url', 'leds', 'pins', 'multiplayer'),
@@ -454,6 +461,7 @@ PY = {
     'moybyte.every': (),
     'moybyte.hmac_sha256': (),
     'moybyte.http': ('http',),
+    'moybyte.installed': ('installed',),
     'moybyte.key_make': (),
     'moybyte.key_public': (),
     'moybyte.key_shared': (),
@@ -524,6 +532,7 @@ LUA = {
     'moybyte.ble': ('ble',),
     'moybyte.cancel': (),
     'moybyte.clock': (),
+    'moybyte.cover': ('installed',),
     'moybyte.dev_close': ('lease', 'http', 'lora', 'mic', 'ble', 'usb', 'midi', 'camera', 'media', 'media:url', 'leds', 'pins', 'multiplayer'),
     'moybyte.dev_get': ('lease', 'http', 'lora', 'mic', 'ble', 'usb', 'midi', 'camera', 'media', 'media:url', 'leds', 'pins', 'multiplayer'),
     'moybyte.dev_open': ('lease', 'http', 'lora', 'mic', 'ble', 'usb', 'midi', 'camera', 'media', 'media:url', 'leds', 'pins', 'multiplayer'),
@@ -537,6 +546,7 @@ LUA = {
     'moybyte.every': (),
     'moybyte.hmac_sha256': (),
     'moybyte.http': ('http',),
+    'moybyte.installed': ('installed',),
     'moybyte.key_make': (),
     'moybyte.key_public': (),
     'moybyte.key_shared': (),

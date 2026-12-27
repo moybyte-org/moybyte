@@ -743,6 +743,8 @@ class Services:
         if name == "moybyte.name":
             from zero_host import board_name
             return board_name()
+        if name in ("moybyte.installed", "moybyte.cover"):
+            return None                 # no shelf: nothing here is opened by a finger
         if name in ("moybyte.secret_set", "moybyte.secret_has"):
             return None                 # no window asks its person for one (moy_vault.h, WHERE)
         app = self._app_of(pid)

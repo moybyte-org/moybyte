@@ -151,6 +151,12 @@ def secret_has(*args: Any, **kwargs: Any) -> Any:
 def lit(*args: Any, **kwargs: Any) -> Any:
     """moybyte.lit(): the row moybyte.lit"""
 
+def installed(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.installed(): the row moybyte.installed; needs installed"""
+
+def cover(*args: Any, **kwargs: Any) -> Any:
+    """moybyte.cover(id: str): the row moybyte.cover; needs installed"""
+
 def clock(*args: Any, **kwargs: Any) -> Any:
     """moybyte.clock(local: int): the row moybyte.clock"""
 
