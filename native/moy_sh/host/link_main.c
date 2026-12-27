@@ -82,7 +82,17 @@ int main(void) {
     show("a key while closed sends nothing");
     keys("\r");
     show("Enter asks again");
+    keys("ls");
+    show("keys typed while it connects wait");
+    moy_sh_link_state(MOY_SH_LINK_OPEN, 0);
+    show("open: they are sent");
     moy_sh_link_state(MOY_SH_LINK_LOST, 0);
+    keys("no\rpwd");
+    show("lost: Enter asks, what follows it waits");
+    moy_sh_link_state(MOY_SH_LINK_UNREACHABLE, 0);
+    keys("\r");
+    moy_sh_link_state(MOY_SH_LINK_OPEN, 0);
+    show("no answer, then open: what waited is gone");
     moy_sh_link_state(MOY_SH_LINK_UNREACHABLE, 0);
     show("lost, then no answer");
     moy_sh_link_state(MOY_SH_LINK_REFUSED, 0);

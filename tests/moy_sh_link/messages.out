@@ -108,13 +108,57 @@ drew=1
 |\e[2mConnecting to the board...\e[0m
 |
 want=1 size=40x8 sized=0 out=0
-== lost, then no answer
-drew=1
+== keys typed while it connects wait
+drew=0
+|files$ vi
+|\e[2mThe connection to the board was lost. Pr\e[0m
+|\e[2mr to connect again.\e[0m
+|files$
+|\e[2m[the shell exited 3] Press Enter for a n\e[0m
 |\e[2mew session.\e[0m
 |\e[2mConnecting to the board...\e[0m
 |
+want=0 size=40x8 sized=0 out=0
+== open: they are sent
+drew=1
+|files$ vi
+|\e[2mThe connection to the board was lost. Pr\e[0m
+|\e[2mr to connect again.\e[0m
+|files$
+|\e[2m[the shell exited 3] Press Enter for a n\e[0m
+|\e[2mew session.\e[0m
+|
+|
+want=0 size=40x8 sized=0 out=2
+== lost: Enter asks, what follows it waits
+drew=1
+|files$
+|\e[2m[the shell exited 3] Press Enter for a n\e[0m
+|\e[2mew session.\e[0m
+|
 |\e[2mThe connection to the board was lost. Pr\e[0m
 |\e[2mess Enter to connect again.\e[0m
+|\e[2mConnecting to the board...\e[0m
+|
+want=1 size=40x8 sized=0 out=0
+== no answer, then open: what waited is gone
+drew=1
+|
+|\e[2mThe connection to the board was lost. Pr\e[0m
+|\e[2mess Enter to connect again.\e[0m
+|\e[2mConnecting to the board...\e[0m
+|\e[2mThe board does not answer. Press Enter t\e[0m
+|\e[2mo try again.\e[0m
+|
+|
+want=1 size=40x8 sized=0 out=0
+== lost, then no answer
+drew=1
+|\e[2mThe connection to the board was lost. Pr\e[0m
+|\e[2mess Enter to connect again.\e[0m
+|\e[2mConnecting to the board...\e[0m
+|\e[2mThe board does not answer. Press Enter t\e[0m
+|\e[2mo try again.\e[0m
 |\e[2mThe board does not answer. Press Enter t\e[0m
 |\e[2mo try again.\e[0m
 |

@@ -15,8 +15,9 @@ it: the console sees it leave the game at once.
     MOYBYTE_WEB_E2E=1 .venv/bin/python -m pytest tests/test_web_live_e2e.py
 """
 
-import os
 import hashlib
+import json
+import os
 import random
 import shutil
 import sys
@@ -341,7 +342,7 @@ def test_the_terminal_of_a_page_a_zero_serves_rides_the_live_socket(
     (native/moy_tty/moy_tty_live.c): the Terminal's keys and the shell's
     bytes cross the one socket the page holds, its exit says the status,
     and after the board restarts under it the socket comes back and Enter
-    opens a new face on it."""
+    opens a new face on it, what is typed while it connects its first line."""
     import test_live_link as L
     import test_web_term_e2e as W
     air = L.Air()
@@ -371,6 +372,9 @@ def test_the_terminal_of_a_page_a_zero_serves_rides_the_live_socket(
     t.start()
     live = ("window.__moyState().then(s => '%s ' + JSON.stringify({opens: s.live && s.live.opens, "
             "drops: s.live && s.live.drops}))")
+    at_once = ("(%s.forEach(key => ['keydown', 'keyup'].forEach(t => "
+               "cv.dispatchEvent(new KeyboardEvent(t, {key: key, bubbles: true})))), 1)"
+               % json.dumps(["Enter", *"echo back-$((6*7))", "Enter"]))
     try:
         steps = ([W._until(W._SHELL), W._lines("OPEN"), {"js": live % "LIVE1"}]
                  + W._typed("echo zero-$((6*7))") + [{"key": "Enter"}, W._says("zero-42"),
@@ -381,9 +385,8 @@ def test_the_terminal_of_a_page_a_zero_serves_rides_the_live_socket(
                                          W._until("ln => ln.includes('was lost')", 90000), W._lines("LOST"),
                                          {"waitFor": "window.__moyState().then(s => "
                                           "s.live && s.live.opens >= 2)", "timeout": 90000},
-                                         {"key": "Enter"}, W._until(W._SHELL, 60000)]
-                 + W._typed("echo back-$((6*7))") + [{"key": "Enter"}, W._says("back-42"),
-                                                     W._lines("BACK"), {"js": live % "LIVE2"}])
+                                         {"js": at_once}, W._says("back-42"),
+                                         W._lines("BACK"), {"js": live % "LIVE2"}])
         out, js = W._play(tmp_path, "term_live", base, steps, after=W._qr_fragment(host))
         t.join(5)
         why = "\n%s\n%s" % (js, W._sides(host, tmp_path, out))

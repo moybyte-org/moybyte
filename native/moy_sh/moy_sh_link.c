@@ -69,8 +69,8 @@ int moy_sh_link_want(int *cols, int *rows, int *sized) {
 
 size_t moy_sh_link_out(char *buf, size_t cap) {
     link_t *l = link_of();
-    if (l == NULL) {
-        return 0;
+    if (l == NULL || l->state != MOY_SH_LINK_OPEN) {
+        return 0;                       // typed ahead: sent once it is open
     }
     size_t n = l->out_n < cap ? l->out_n : cap;
     memcpy(buf, l->out, n);
@@ -155,7 +155,6 @@ void moy_sh_link_state(int state, int n) {
         break;
     case MOY_SH_LINK_OPEN:
         l->in_n = 0;
-        l->out_n = 0;
         snprintf(msg, sizeof msg, "\x1b[A\x1b[2K");    // the "Connecting" line
         break;
     case MOY_SH_LINK_ENDED:
@@ -205,10 +204,8 @@ void moy_sh_link_state(int state, int n) {
 // -- the remote app -------------------------------------------------------------------
 
 static void ask(link_t *l) {
-    if (l->state == MOY_SH_LINK_NONE) {
-        return;
-    }
     l->want = MOY_SH_LINK_WANT_OPEN;
+    l->out_n = 0;
     moy_sh_link_state(MOY_SH_LINK_CONNECTING, 0);
 }
 
@@ -231,17 +228,24 @@ static int r_open(moy_sh_app_t *a, void *st, int argc, char **argv) {
     return 0;
 }
 
+// Keys go to the far shell, those typed while it connects at its open. Where
+// no session is, Enter asks for one and what follows it is typed ahead.
 static int r_keys(moy_sh_app_t *a, void *st, const char *p, size_t n) {
     (void)a;
     (void)st;
     link_t *l = link_of();
-    if (l->state == MOY_SH_LINK_OPEN) {
-        size_t k = OUT_CAP - l->out_n < n ? OUT_CAP - l->out_n : n;
-        memcpy(l->out + l->out_n, p, k);
-        l->out_n += k;
-    } else if (l->state != MOY_SH_LINK_CONNECTING && memchr(p, '\r', n) != NULL) {
+    if (l->state != MOY_SH_LINK_OPEN && l->state != MOY_SH_LINK_CONNECTING) {
+        const char *cr = memchr(p, '\r', n);
+        if (cr == NULL || l->state == MOY_SH_LINK_NONE) {
+            return MOY_SH_APP_GO;
+        }
         ask(l);
+        n -= (size_t)(cr + 1 - p);
+        p = cr + 1;
     }
+    size_t k = OUT_CAP - l->out_n < n ? OUT_CAP - l->out_n : n;
+    memcpy(l->out + l->out_n, p, k);
+    l->out_n += k;
     return MOY_SH_APP_GO;
 }
 

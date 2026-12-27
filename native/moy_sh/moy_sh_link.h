@@ -42,7 +42,8 @@ enum {
 
 // MOY_SH_LINK_WANT_*, once; the grid's size, and whether it changed.
 int moy_sh_link_want(int *cols, int *rows, int *sized);
-// The keys typed since the last call, up to `cap`.
+// The keys typed since the last call, up to `cap`; none until the connection
+// is open, which those typed while it opened wait for.
 size_t moy_sh_link_out(char *buf, size_t cap);
 // The far shell's bytes: how many were taken (the rest waits for a tick).
 size_t moy_sh_link_in(const char *p, size_t n);
