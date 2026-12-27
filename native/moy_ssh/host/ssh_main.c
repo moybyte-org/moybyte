@@ -23,6 +23,8 @@
 // PW [USER@HOST]` starts the client's session to moy@127.0.0.1, or to USER
 // at HOST (moy_ssh.h, THE CLIENT),
 // `clisend`, `cliclose` and `clistop` drive it, its output `CLI out <hex>`.
+// `stop` and `start` are the console's own (its Settings' switch), a RUN line
+// once each has returned.
 // Usage: ssh_main PORT SYSTEM_DIR
 
 #include <errno.h>
@@ -334,6 +336,8 @@ int __wrap_moy_tty_pair(int fds[2]) {
 // a board.
 #define CONSOLE_TICK_US 2000
 
+static int s_run_ask;                   // `start` 1 or `stop` 2, asked on standard input
+
 static void *console(void *arg) {
     (void)arg;
     console_tid = pthread_self();
@@ -346,6 +350,12 @@ static void *console(void *arg) {
     fflush(stdout);
     for (;;) {
         moy_tty_tail();
+        int ask = __atomic_exchange_n(&s_run_ask, 0, __ATOMIC_ACQ_REL);
+        if (ask != 0) {
+            ask == 2 ? moy_ssh_run_stop() : (void)moy_ssh_run_start(s_port);
+            printf("RUN %s\n", ask == 2 ? "stop" : "start");
+            fflush(stdout);
+        }
         usleep(CONSOLE_TICK_US);
     }
     return NULL;
@@ -437,6 +447,8 @@ int main(int argc, char **argv) {
             } else if (strcmp(line, "cliclose") == 0 && cli_fd >= 0) {
                 close(cli_fd);
                 cli_fd = -1;
+            } else if (strcmp(line, "stop") == 0 || strcmp(line, "start") == 0) {
+                __atomic_store_n(&s_run_ask, line[2] == 'o' ? 2 : 1, __ATOMIC_RELEASE);
             } else if (strcmp(line, "clistop") == 0) {
                 moy_ssh_cli_stop();
             } else if (strcmp(line, "noweb") == 0 && web_fd >= 0) {

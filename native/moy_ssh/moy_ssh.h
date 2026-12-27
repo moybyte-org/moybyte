@@ -36,8 +36,9 @@
 // THE RUN (moy_ssh_run.c): the console starts and stops the server's task
 // and the server's hold on the face task (moy_tty_hold). The server's task
 // is made at the first start and parks between a stop and the next start,
-// never deleted (README.md, What runs where). A stop ends it after the
-// session it serves. Asked from a session's own command (`passwd -d` over
+// never deleted (README.md, What runs where). A stop ends the session it
+// serves within a second or so (moy_ssh_drop), whose client reads that the
+// console closed it: the console waits meanwhile and draws no frame. Asked from a session's own command (`passwd -d` over
 // SSH, inside a hop) a stop cannot wait for that session, so it stands until
 // the session ends; a start asked in the same session (`passwd x` next)
 // withdraws it, and the server serves on. What the session needs to finish
@@ -83,6 +84,10 @@ void moy_ssh_stats(moy_ssh_stats_t *out);
 int moy_ssh_in_session(void);
 // The store's system folder setup was given.
 const char *moy_ssh_system(void);
+
+// Whether the session served is ended, and each after it, until it is off
+// again (any task).
+void moy_ssh_drop(int on);
 
 // The run, on the console's task: serving on `port` (the face's shell set
 // first, moy_tty_set_shell), 0, MOY_SSH_EADDRINUSE or MOY_SSH_ENOMEM;

@@ -55,7 +55,8 @@ it (the mbedTLS Curve25519 a console image carries is the apps'
 The server's task is made at the first start and parks between a stop and
 the next start, never deleted, for the face task's reason
 (`native/moy_tty/README.md`, What runs where).
-A stop asked from a face's own command (`passwd -d` over SSH or the web
+A stop ends the session served, whose terminal reads "the console closed
+this session". One asked from a face's own command (`passwd -d` over SSH or the web
 terminal) stands until that session ends, and a start in the same session
 (`passwd`) withdraws it (`moy_ssh.h`, THE RUN). The console keeps the
 radio and the mDNS name until `moy_ssh.parked()` says the server has parked

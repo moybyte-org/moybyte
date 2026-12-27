@@ -954,6 +954,42 @@ def test_passwd_in_a_session_stops_the_server_after_it_and_a_new_one_withdraws_t
         end(h)
 
 
+@pytest.mark.parametrize("what", ["terminal", "command", "silent"])
+def test_the_console_s_stop_ends_the_session_served(built, tmp_path, what):
+    """The console draws no frame while it stops the server, so the session
+    served ends then, whatever it runs or before it signed in: not when its
+    client chooses to. It is told why, and a start serves the next one."""
+    _out, exe = built
+    h = serve(exe, tmp_path)
+    p = None
+    try:
+        if what == "terminal":
+            p = opened(h)
+        elif what == "command":
+            p = subprocess.Popen(["ssh"] + options(h) + [
+                "-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=password",
+                "moy@127.0.0.1", "echo on; sleep 60"], env=env_of(h, PASSWORD),
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            _until(p.stdout.fileno(), bytearray(), b"on\n")
+        else:
+            c = socket.create_connection(("127.0.0.1", h["port"]), timeout=5)
+            c.recv(64)
+        t0 = time.time()
+        say(h, "stop", "RUN stop")
+        assert time.time() - t0 < 4
+        if p is not None:
+            out = p.communicate(timeout=5)[0]
+            assert b"the console closed this session" in out, out
+        assert refused(h)
+        say(h, "start", "RUN start")
+        r = ssh(h, PASSWORD, "moy@127.0.0.1", "echo again")
+        assert r.returncode == 0 and r.stdout == b"again\n", r.stderr
+    finally:
+        if p is not None and p.poll() is None:
+            p.kill()
+        end(h)
+
+
 def test_a_stop_from_a_session_parks_only_once_that_session_has_ended(built, tmp_path):
     """The run reports the tasks parked (what ssh_service waits on to let the
     radio and the mDNS name go) only after the session that ran `passwd -d`

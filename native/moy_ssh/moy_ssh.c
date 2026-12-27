@@ -63,6 +63,7 @@ typedef struct {
     char sys[SYS_PATH];         // the store's system folder
     char *keys;                 // the connection's authorized keys, or NULL
     size_t keys_n;
+    int drop;                   // the console ends the session served (moy_ssh_drop)
     int set_up;
     int lasting;                // what raw_alloc makes now is the server's own
     // the session globals a second connection takes (THE TAKEOVER'S PAIR),
@@ -592,6 +593,7 @@ void moy_ssh_winch(pid_t pid, int cols, int rows) {
 // served session as it was. One at a time: a third waits in the backlog.
 
 #define TAKEN_SAYS "\r\nanother session signed in; this one is closing\r\n"
+#define DROP_SAYS "\r\nthe console closed this session\r\n"
 // What a second connection's sign-in must find free beside a session on a
 // board without PSRAM, whose one internal heap the served session, its face
 // and WiFi share: room for its handshake (about a session's own Dropbear
@@ -705,10 +707,11 @@ static void next_begin(void) {
     }
 }
 
-// The served session ended for the one that signed in beside it: told so on
-// each channel, what it queued sent (a second at most), then closed.
-static void take_over(void) {
-    moy_channels_end(TAKEN_SAYS);
+// The served session ended, for one that signed in beside it or by the
+// console: told so on each channel, what it queued sent (a second at most),
+// then closed.
+static void end_served(const char *says, const char *why) {
+    moy_channels_end(says);
     uint32_t t0 = moy_tty_ms();
     while (!isempty(&ses.writequeue) && moy_tty_ms() - t0 < 1000) {
         fd_set w;
@@ -719,20 +722,26 @@ static void take_over(void) {
             write_packet();
         }
     }
-    dropbear_close("another session signed in");
+    dropbear_close(why);
+}
+
+void moy_ssh_drop(int on) {
+    if (g != NULL) {
+        __atomic_store_n(&g->drop, on, __ATOMIC_RELEASE);
+    }
 }
 
 int moy_ssh_loop_fds(fd_set *readfd, fd_set *writefd, struct timeval *timeout, int maxfd) {
     next_t *n = &g->next;
+    if (timeout->tv_sec > 1) {
+        timeout->tv_sec = 1;            // moy_ssh_drop, and a second session's timeouts
+    }
     if (n->fd < 0) {
         if (g->lfd >= 0) {
             FD_SET(g->lfd, readfd);
             maxfd = g->lfd > maxfd ? g->lfd : maxfd;
         }
         return maxfd;
-    }
-    if (timeout->tv_sec > 1) {
-        timeout->tv_sec = 1;            // its timeouts are looked at every loop
     }
     volatile int top = maxfd;
     as_next(1);
@@ -748,6 +757,9 @@ int moy_ssh_loop_fds(fd_set *readfd, fd_set *writefd, struct timeval *timeout, i
 }
 
 void moy_ssh_loop_heard(fd_set *readfd, fd_set *writefd) {
+    if (__atomic_load_n(&g->drop, __ATOMIC_ACQUIRE)) {
+        end_served(DROP_SAYS, "the console closed it");
+    }
     next_t *n = &g->next;
     if (n->fd < 0) {
         if (g->lfd >= 0 && FD_ISSET(g->lfd, readfd)) {
@@ -768,7 +780,7 @@ void moy_ssh_loop_heard(fd_set *readfd, fd_set *writefd) {
         return;
     }
     if (in) {
-        take_over();
+        end_served(TAKEN_SAYS, "another session signed in");
     }
 }
 

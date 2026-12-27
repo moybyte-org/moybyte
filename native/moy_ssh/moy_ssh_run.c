@@ -138,6 +138,7 @@ int moy_ssh_run_start(int port) {
     if (r->lfd < 0) {
         return MOY_SSH_EADDRINUSE;
     }
+    moy_ssh_drop(0);
     put(&r->stop, RUN);
     if (moy_tty_hold(MOY_TTY_SSH, 1) != 0
             || !wake(&r->server, &r->done, server_task, "moy_ssh", SERVER_STACK)) {
@@ -158,6 +159,7 @@ void moy_ssh_run_stop(void) {
     swap(&s_r->stop, RUN, STOP);
     // asked from a face's own command, the stop stands until it ends
     if (!moy_tty_serving()) {
+        moy_ssh_drop(1);
         wait_parked();
     }
 }
