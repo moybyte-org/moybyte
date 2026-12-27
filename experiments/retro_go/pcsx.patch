@@ -30,6 +30,9 @@ for a Zba, Zbb or Zbs instruction (port/ps1_zb.inc has the rest), and in
 8 bpp (unai_poly_gt_8.S) and blended (unai_poly_gt_b0.S). Whether to skip a
 picture asked of the frontend as the game starts it (fskip_next). And its
 picture's buffer at RGB565's size (VOUT_RGB565), all port/ps1.c takes.
+Its vector mixing of the sound (spu/spu_mix.c) where the console keeps the
+unit for a module, checked at the first mix and told to the recompiler, which
+keeps values in the unit's registers.
 And a disc's sheet, its index or its commands to the GPU that say more than
 the core has room for, which a broken file's do, are refused or cut there.
 
@@ -162,6 +165,33 @@ index e257e62..da1bd49 100644
  			sbi_sectors[s >> 3] |= 1 << (s&7);
  			good_sectors++;
  		}
+diff --git a/components/pcsx/core/plugins/dfsound/spu.c b/components/pcsx/core/plugins/dfsound/spu.c
+index d82c6d0..1b829d6 100644
+--- a/components/pcsx/core/plugins/dfsound/spu.c
++++ b/components/pcsx/core/plugins/dfsound/spu.c
+@@ -1365,7 +1365,12 @@ static void SetupStreams(void)
+  spu.pSpuBuffer = (unsigned char *)malloc(32768);      // alloc mixing buffer
+ #ifdef PCSX_SPU_MIX
+  // 16-byte aligned for spu_mix()
++#ifdef RV32REC_PIE_V1 /* by the frontend's malloc (Moybyte) */
++ static int SSumLR[NSSIZE * 2] __attribute__((aligned(16)));
++ spu.SSumLR = SSumLR;
++#else
+  spu.SSumLR = aligned_alloc(16, NSSIZE * 2 * sizeof(spu.SSumLR[0]));
++#endif
+  if (spu.SSumLR)
+   memset(spu.SSumLR, 0, NSSIZE * 2 * sizeof(spu.SSumLR[0]));
+ #else
+@@ -1390,7 +1395,9 @@ static void RemoveStreams(void)
+ { 
+  free(spu.pSpuBuffer);                                 // free mixing buffer
+  spu.pSpuBuffer = NULL;
++#if !(defined(PCSX_SPU_MIX) && defined(RV32REC_PIE_V1))
+  free(spu.SSumLR);
++#endif
+  spu.SSumLR = NULL;
+  free(spu.XAStart);                                    // free XA buffer
+  spu.XAStart = NULL;
 diff --git a/components/pcsx/core/plugins/gpu_unai/gpu_raster_line.h b/components/pcsx/core/plugins/gpu_unai/gpu_raster_line.h
 index 5a3c4f2..82bc732 100644
 --- a/components/pcsx/core/plugins/gpu_unai/gpu_raster_line.h
@@ -983,6 +1013,43 @@ index 78f71e4..c888442 100644
  
  /* q4-q6 = rotation matrix rows from CP2C 0-4 (x10 scratch) */
  static void pie_rows(struct gen *g)
+diff --git a/components/pcsx/spu/spu_mix.c b/components/pcsx/spu/spu_mix.c
+index 1952d7e..f20d808 100644
+--- a/components/pcsx/spu/spu_mix.c
++++ b/components/pcsx/spu/spu_mix.c
+@@ -7,7 +7,14 @@
+ #ifdef ESP_PLATFORM
+ #include "sdkconfig.h"
+ #endif
+-#if defined(CONFIG_PCSX_RV32REC) && CONFIG_PCSX_RV32REC
++#ifdef RV32REC_PIE_V1
++/* Moybyte: a module's sound is mixed on the emulator's thread alone, by its
++   kernel where the console keeps the unit for a module, checked at the first
++   mix. */
++#include "../rv32rec/rv32rec_gte.h"
++#define GTE_PIE_USED()	rv32rec_gte_q_forget()
++extern int rv32rec_vectors(void);
++#elif defined(CONFIG_PCSX_RV32REC) && CONFIG_PCSX_RV32REC
+ #include "../rv32rec/rv32rec_gte.h"
+ #define GTE_PIE_USED()	rv32rec_gte_pie_used()
+ #else
+@@ -35,6 +42,16 @@ static int checked, failed;
+ 
+ int spu_mix(int *sum, const int *src, int count, int lv, int rv)
+ {
++#ifdef RV32REC_PIE_V1
++    static int asked;
++
++    if (__builtin_expect(!asked, 0))
++    {
++        asked = 1;
++        if (rv32rec_vectors())
++            spu_mix_check();
++    }
++#endif
+     if (!checked || (((uintptr_t)sum | (uintptr_t)src) & 15) || count <= 0 || (count & 7)
+             || (unsigned)lv > 0x3fff || (unsigned)rv > 0x3fff)
+         return 0;
 diff --git a/components/pcsx/unai/unai_poly.c b/components/pcsx/unai/unai_poly.c
 index ffc7fbc..a5496a4 100644
 --- a/components/pcsx/unai/unai_poly.c

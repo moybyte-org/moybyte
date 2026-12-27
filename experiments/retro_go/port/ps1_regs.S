@@ -30,3 +30,17 @@ rv32rec_gte_known:
 rv32rec_gte_unr:
     .space 4
     .size rv32rec_gte_unr, 4
+
+/* The configuration of the vector unit, which the checks of the core's vector
+   passes compare (.pcsx's pie/pie_cfg.h). */
+    .text
+    .globl pie_cfg_read
+    .type pie_cfg_read, @function
+pie_cfg_read:
+    esp.movx.r.cfg a0
+    ret
+    .globl pie_cfg_write
+    .type pie_cfg_write, @function
+pie_cfg_write:
+    esp.movx.w.cfg a0
+    ret
