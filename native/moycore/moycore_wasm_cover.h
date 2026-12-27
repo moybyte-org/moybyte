@@ -19,6 +19,7 @@ uint16_t *moy_glass_k_cover(const uint16_t *px);
 static struct {
     void (*cls)(wasm_exec_env_t, int32_t);
     void (*rect)(wasm_exec_env_t, int32_t, int32_t, int32_t, int32_t, int32_t);
+    void (*layer)(wasm_exec_env_t, int32_t, int32_t, int32_t);
     void (*blit)(wasm_exec_env_t, uint32_t, uint32_t);
     void (*blit565)(wasm_exec_env_t, uint32_t);
 } g_covers;
@@ -50,6 +51,16 @@ static void x_rect(wasm_exec_env_t e, int32_t x, int32_t y, int32_t w, int32_t h
     g_covers.rect(e, x, y, w, h, c);
 }
 
+static void x_layer(wasm_exec_env_t e, int32_t h, int32_t x, int32_t y)
+{
+    moy_wasm *w = cover_run(e);
+    if (w != NULL && h > 0 && h <= w->n_layers && w->layers[h - 1].w >= w->screen->w
+        && w->layers[h - 1].h >= w->screen->h) {
+        moycore_wasm_cover(w);
+    }
+    g_covers.layer(e, h, x, y);
+}
+
 static void x_blit(wasm_exec_env_t e, uint32_t f, uint32_t p)
 {
     moycore_wasm_cover(cover_run(e));
@@ -68,6 +79,7 @@ static void moycore_wasm_covers(NativeSymbol *t, uint32_t n)
     const struct { const char *name; void *fn; void **keep; } rows[] = {
         {"cls", (void *)x_cls, (void **)&g_covers.cls},
         {"rect", (void *)x_rect, (void **)&g_covers.rect},
+        {"draw_layer", (void *)x_layer, (void **)&g_covers.layer},
         {"blit", (void *)x_blit, (void **)&g_covers.blit},
         {"blit565", (void *)x_blit565, (void **)&g_covers.blit565},
     };

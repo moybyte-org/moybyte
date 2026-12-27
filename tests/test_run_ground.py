@@ -190,6 +190,8 @@ def _wat(draw, every=True, init=""):
   (import "moy" "clip" (func $clip (param i32 i32 i32 i32)))
   (import "moy" "camera" (func $camera (param i32 i32 i32)))
   (import "moy" "background" (func $background (param i32)))
+  (import "moy" "make_layer" (func $make_layer (param i32 i32) (result i32)))
+  (import "moy" "draw_layer" (func $draw_layer (param i32 i32 i32)))
   (memory (export "memory") 1 1)
   (global $n (mut i32) (i32.const 0))
   (func (export "_init") %s)
@@ -204,6 +206,8 @@ def _wat(draw, every=True, init=""):
 WASM = {
     "once": _wat(_call("cls", 1), every=False),
     "cls": _wat(_call("cls", 1)),
+    "layerall": _wat(_call("draw_layer", 1, 0, 0), init="(drop %s)" % _call("make_layer", 320, 240)),
+    "small": _wat(_call("draw_layer", 1, 0, 0), init="(drop %s)" % _call("make_layer", 320, 100)),
     "ground": _wat("", init=_call("background", 1)),
     "rect": _wat(_call("rect", 0, 0, 320, 240, 1)),
     "camcover": _wat(_call("camera", 40, 9, 0) + _call("rect", 40, 9, 320, 240, 1)
