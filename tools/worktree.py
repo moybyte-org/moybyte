@@ -488,13 +488,17 @@ def cmd_prune(a, main):
         if not wt.startswith(home):
             continue
         name = os.path.basename(wt)
-        why = blockers(wt, into)
-        pids = in_use(wt)
-        if pids:
-            why.append("in use by pid %s" % ", ".join(map(str, pids[:3])))
+        # The cheapest question first, and one reason is enough: comparing a
+        # branch's patches with every landing takes seconds a tree, and the
+        # push hook gives the whole prune 300.
         age = time.time() - last_used(wt)
+        pids = [] if age < a.min_age * 60 else in_use(wt)
         if age < a.min_age * 60:
-            why.append("used %d min ago" % (age // 60))
+            why = ["used %d min ago" % (age // 60)]
+        elif pids:
+            why = ["in use by pid %s" % ", ".join(map(str, pids[:3]))]
+        else:
+            why = blockers(wt, into)
         if why:
             kept += 1
             print("kept %s: %s" % (name, " and ".join(why)))
