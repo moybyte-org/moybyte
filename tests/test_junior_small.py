@@ -323,9 +323,22 @@ def test_a_scroll_copies_the_strips_and_every_picture_goes_back(small):
 
 def test_a_strip_with_no_room_for_its_picture_is_drawn_as_it_is(small, monkeypatch):
     """The strips' pictures are the ledger's to refuse and to drop: a page
-    without them looks the same, and it draws them again with room."""
+    without them looks the same, and it draws them again with room. None is
+    drawn on the tree's own calls, where the VM's stack has no room for it."""
     ws, drv = small
     L = ws.junior_layer
+    strip, row, inside = L.draw_strip, L._draw_row, []
+
+    def in_tree(*a):
+        inside.append(1)
+        strip(*a)
+        inside.pop()
+
+    def drawn(*a):
+        assert not inside
+        row(*a)
+    monkeypatch.setattr(L, "draw_strip", in_tree)
+    monkeypatch.setattr(L, "_draw_row", drawn)
 
     def glass():
         L.sheet("more")                 # over the page and gone: it is painted whole

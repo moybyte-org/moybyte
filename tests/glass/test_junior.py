@@ -5,7 +5,7 @@ takes; and the same beside both radios and a song."""
 
 import time
 
-from glass import needs
+from glass import chaos, needs
 from on_glass import RESCAN, _ble, _desk_back, mark_pushed, station_up
 from glass.test_sram import MARGIN_KB, _song
 
@@ -73,18 +73,16 @@ def _jr_deep():
         at[2] = su()
         real(dt)
     def draw(dt):
+        try:
+            under(at[0], dt)
+        except RuntimeError:            # at the first depth: none to spare
+            del L.draw
+            L._synced = None
+            ws._jr_ms = [at[1] if at[0] else at[2], at[2]]
+            ws.request_frame()
+            return
         if at[0] == 0:
-            under(0, dt)
             at[1] = at[2]
-        else:
-            try:
-                under(at[0], dt)
-            except RuntimeError:
-                del L.draw
-                L._synced = None
-                ws._jr_ms = at[1:]
-                ws.request_frame()
-                return
         at[0] += 1
         L._synced = None
         ws.request_frame()
@@ -279,9 +277,11 @@ def test_junior_answers_a_finger(board):
         _desk_back(board)
 
 
+@chaos
 @needs("console", "esp32s3")
 def test_junior_draws_with_stack_to_spare(board):
-    """Each page, its words out and the keys' ring on it, and the sheets."""
+    """Each page, its words out and the keys' ring on it, and the sheets;
+    under the chaos lever's `refuse` each strip drawn without its picture."""
     board.pyexec(_ON_THE_CONSOLE, strict=True)
     left = {}
 
