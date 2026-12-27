@@ -56,7 +56,7 @@ enum { P_REST, P_68K, P_Z80, P_VDP, P_FM, P_PSG, P_MIX, P_WAIT, P_N };
 #ifdef GEN_PROF
 #define PROF_FRAMES 300
 static int g_part;
-static uint32_t g_part_from, g_part_calls;
+static uint32_t g_part_from, g_part_core, g_part_calls;
 static uint64_t g_part_ticks[P_N];
 
 static int64_t prof_now(void) {
@@ -67,7 +67,8 @@ static int64_t prof_now(void) {
 
 // The parts are timed in ticks: the core's cycle counter where a module may
 // read one, since a part changes thousands of times a frame and an S3's
-// clock call takes over 2 us. PROF_TICKS to the microsecond.
+// clock call takes over 2 us. PROF_TICKS to the microsecond. Each core has its
+// own, so a part the thread changed cores in counts none of its time.
 #ifdef __XTENSA__
 #define PROF_TICKS 240
 static inline uint32_t prof_tick(void) {
@@ -75,12 +76,24 @@ static inline uint32_t prof_tick(void) {
     __asm__ volatile("rsr.ccount %0" : "=a"(c));
     return c;
 }
+static inline uint32_t prof_core(void) {
+    uint32_t c;
+    __asm__ volatile("rsr.prid %0" : "=a"(c));
+    return c;
+}
 #else
 #define PROF_TICKS 1
 static inline uint32_t prof_tick(void) {
     return (uint32_t)prof_now();
 }
+static inline uint32_t prof_core(void) {
+    return 0;
+}
 #endif
+static void prof_from(void) {
+    g_part_core = prof_core();
+    g_part_from = prof_tick();
+}
 
 // The parts timed, a bit each (build.py --prof PART,...): a P4 module may
 // read no cycle counter and its clock call takes 4 us, so there a few are
@@ -93,10 +106,11 @@ int gen_prof(int part) {
     if (part == g_part || !(GEN_PROF_ONLY >> part & 1)) {
         return g_part;
     }
-    uint32_t now = prof_tick();
+    uint32_t now = prof_tick(), core = prof_core();
     int was = g_part;
-    g_part_ticks[was] += now - g_part_from;
+    g_part_ticks[was] += core == g_part_core ? now - g_part_from : 0;
     g_part_from = now;
+    g_part_core = core;
     g_part = part;
     g_part_calls++;
     return was;
@@ -849,7 +863,7 @@ static void prof_frame(void) {
     memset(g_part_ticks, 0, sizeof g_part_ticks);
     frames = drawn = 0;
     gen_prof(P_REST);
-    g_part_from = prof_tick();
+    prof_from();
 }
 #endif
 
@@ -865,7 +879,7 @@ static int g_size[PICS][2];             // each one's width and height
 
 static void play(int shown) {
 #ifdef GEN_PROF
-    g_part_from = prof_tick();
+    prof_from();
 #endif
     g_drawn = shown;
     if (shown) {
