@@ -647,6 +647,7 @@ def _sends_for(h, chunks):
     return out, int(ended(h, n + 1)["face_sends"]) - before
 
 
+@pytest.mark.serial             # two sessions' sends compared: a loaded PC splits one's start over more 250 ms ticks
 def test_a_still_full_screen_app_sends_nothing_while_it_waits(harness):
     """The face shows a full-screen app each 250 ms tick: its changed rows,
     then its cursor only where the cursor moved. The two idle seconds are
