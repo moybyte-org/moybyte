@@ -186,8 +186,16 @@ def _title():
     return ui_draw.page_title(ui_draw.RUN_UI)
 
 
-def _set_up(a):
-    """The address and the token typed, and what was found taken as it is."""
+def _until(a, true, most=15.0):
+    t = time.time()
+    while not true() and time.time() - t < most:
+        a.frames()
+        time.sleep(0.005)
+    assert true()
+
+
+def _connect(a):
+    """The address and the token typed, and Connect."""
     def typed(text):
         for c in text:
             a.drv.type_char(ord(c))
@@ -199,10 +207,12 @@ def _set_up(a):
     a.tap(W_ - 190, 203)
     typed(a.home.token)
     a.tap(W_ // 2, 330)                 # Connect
-    t = time.time()
-    while _title() != "Your home" and time.time() - t < 8:
-        a.frames()
-        time.sleep(0.005)
+
+
+def _set_up(a):
+    """What was found at that address taken as it is."""
+    _connect(a)
+    _until(a, lambda: _title() == "Your home")
     a.frames(10)
     for _ in range(3):                  # Make my home, at the page's end
         for y in (700, 600, 400, 150):
@@ -226,6 +236,43 @@ def test_the_setup_asks_nobody_by_itself_and_opens_again(tmp_path):
         a.tap(*SETUP)
         assert _title() == "Moy Home"
     finally:
+        a.ws.spine.exit()
+        a.home.close()
+
+
+def test_a_console_with_no_wifi_says_so_and_goes_on_once_it_has_one(tmp_path):
+    from runtime.host import net_binding as nb
+    a = Hand(tmp_path, setup=True)
+    try:
+        nb._station(True)
+        _connect(a)
+        _until(a, lambda: "has no Wi-Fi" in a.value("setup_now()"))
+        assert _title() == "Moy Home"
+        nb._link("192.168.1.9")
+        a.ws.spine.exit_to_caller()     # by way of the console's Settings
+        a.frames(3)
+        a.ws.home.launch_named("Moy Home")
+        a.frames(12)
+        a.tap(W_ // 2, 330)             # Connect, with the address and the token it kept
+        _until(a, lambda: _title() == "Your home")
+    finally:
+        nb._station(False)
+        nb._link(None)
+        a.ws.spine.exit()
+        a.home.close()
+
+
+def test_the_house_says_when_the_console_has_no_wifi(tmp_path):
+    from runtime.host import net_binding as nb
+    a = Hand(tmp_path)
+    try:
+        nb._station(True)
+        _until(a, lambda: a.value("setup_now()").startswith("wifi"))
+        nb._link("192.168.1.9")
+        _until(a, lambda: a.value("setup_now()").startswith("ok"))
+    finally:
+        nb._station(False)
+        nb._link(None)
         a.ws.spine.exit()
         a.home.close()
 

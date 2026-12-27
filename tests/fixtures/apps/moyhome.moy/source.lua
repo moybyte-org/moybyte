@@ -15,7 +15,7 @@
 --   src:examples()         sentences it surely answers, whatever the home has,
 --                          for somebody to tap, and their language
 --   src:picture(id, done)  its picture's bytes
---   src.link               "start", "ok", "lost" (it tries again by itself)
+--   src.link               "start", "ok", "lost" or, the console itself on no network, "wifi" (it tries again by itself)
 --                          or "refused" (it does not: the token is wrong)
 --   src.heard(item)        called with each item that came, whole
 --
@@ -217,7 +217,7 @@ function Src:over(j, got, why, lost)
     self.r, self.job_now = nil, nil
     if lost then
         self.tries = math.min(self.tries + 1, #AGAIN)
-        self.link, self.wait = "lost", self.now + AGAIN[self.tries]
+        self.link, self.wait = why == "ABSENT" and "wifi" or "lost", self.now + AGAIN[self.tries]
         if not j.once and not j.list then return end        -- a poll comes round again
         -- what a person asked for is told lost, and never sent again
     end
@@ -236,7 +236,8 @@ function Src:answer()
     local status, bad = r:state()          -- nil and an error's name, or nil while it runs
     if not status and bad then return self:over(j, nil, bad, true) end
     if not status then
-        if self.now - self.job_t > 20000 then self:over(j, nil, "no answer", true) end
+        -- (a request waits up to 30 s for the console to join its network)
+        if self.now - self.job_t > 35000 then self:over(j, nil, "no answer", true) end
         return
     end
     if status == 401 or status == 403 then
@@ -244,7 +245,7 @@ function Src:answer()
         if status == 401 then self.link, self.jobs = "refused", {} end
         return
     end
-    if self.link == "lost" then             -- everything is asked for anew
+    if self.tries > 0 then                  -- everything is asked for anew
         for id in pairs(self.due) do self.due[id] = 0 end
     end
     self.tries, self.link = 0, "ok"

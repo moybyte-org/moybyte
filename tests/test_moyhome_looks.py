@@ -32,10 +32,12 @@ def worn(hand):
 def until(hand, true, most=5.0):
     """The page's beat is the clock's, not the frame's."""
     t = time.time()
-    while time.time() - t < most and not true():
+    while not true():
+        if time.time() - t > most:
+            return False
         hand.frames()
         time.sleep(0.005)
-    return true()
+    return True
 
 
 def test_a_look_is_picked_from_its_picture_and_kept(hand):
@@ -108,16 +110,18 @@ def test_no_line_of_a_small_picture_is_lost(tmp_path, size):
         assert _title() == "Look"
         a.frames(20)
         a.ws.pointer.visible = False
-        a.ws.mark_dirty()
-        a.frames(3)
-        im = look_shots._image(a.ws).convert("L")
-        px = im.load()
-        dark = [y for y in range(150, h - 120) if all(px[x, y] < 90 for x in range(60, w // 2 - 60))]
-        rows = [y for y in dark if y - 1 not in dark]
-        assert len(rows) >= 2, rows             # under the bar, and under the clock
-        # the offline room's four sides, right of the middle
-        left = [x for x in range(w // 2, w // 2 + 60) if 6 < sum(px[x, y] < 130 for y in range(rows[-1], h - 150))]
-        assert left, "no dashes stand upright"
+
+        def lines():
+            """The rows and the columns that a line begins on: the printed page's rules, the dashes' sides."""
+            a.ws.mark_dirty()
+            a.frames(2)
+            px = look_shots._image(a.ws).convert("L").load()
+            dark = [y for y in range(150, h - 120) if all(px[x, y] < 90 for x in range(60, w // 2 - 60))]
+            rows = [y for y in dark if y - 1 not in dark]
+            return rows, [x for x in range(w // 2, w // 2 + 60)
+                          if rows and 6 < sum(px[x, y] < 130 for y in range(rows[-1], h - 150))]
+        # one rule under the bar and one under the clock; what is offline comes with the house's answers
+        assert until(a, lambda: len(lines()[0]) >= 2 and lines()[1]), lines()
     finally:
         a.ws.spine.exit()
         a.home.close()

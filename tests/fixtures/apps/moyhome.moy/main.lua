@@ -24,6 +24,7 @@ IDLE = 60000                        -- without a touch, back to Home
 ui.app("Moy Home", { icon = "home" })
 ui.labels("LINKS", { setup = "", start = "Looking for your home", ok = "",
                      lost = "No connection to your home. Trying again.",
+                     wifi = "This console has no Wi-Fi. Trying again.",
                      refused = "Your home no longer takes this screen's token." })
 ui.labels("LIGHT", { day = "Day", night = "Night", hour = "By hour" })
 local STATE = {
@@ -38,7 +39,7 @@ local STATE = {
     moving = true, painted = false, -- whether it moves, and whether the look has one
     looks = ui.model { key = "id", id = "", name = "", says = "", pic = ui.IMAGE }, worn = "",
     light = ui.enum("day", "night", "hour", { init = "hour" }),
-    link = ui.enum("setup", "start", "ok", "lost", "refused", { init = "setup" }),
+    link = ui.enum("setup", "start", "ok", "lost", "wifi", "refused", { init = "setup" }),
     roam = false,                   -- on one of the three places, nothing over it
     -- asking
     question = "", asked = "", answer = "", waiting = "", said = ui.enum("ask", "wait", "told", { init = "ask" }),
@@ -1357,7 +1358,9 @@ local WHAT = { temp = "Temperature", sky = "Weather", player = "Speaker" }
 local function looked(list, why)
     if not list then
         s.link = "setup"
-        s.trouble = why == "refused" and "Your home did not take this token." or "No answer from " .. s.address
+        s.trouble = why == "refused" and "Your home did not take this token."
+            or why == "ABSENT" and "This console has no Wi-Fi. Choose your network in the console's Settings, then come back and connect."
+            or "No answer from " .. s.address
         return
     end
     local rows, talkers = {}, { { id = "-", name = "Nobody" } }
@@ -1391,6 +1394,7 @@ ui.action("connect", "Connect", function()
             return
         end
     end
+    if prefs.get("things") == nil then prefs.set("address", address) end     -- there again if this place is left to choose a network
     connect()
     s.link = "start"
     src:look(looked)
@@ -1433,8 +1437,8 @@ ui.page("setup", function()
         ui.label("This token lets the app reach your whole home, locks and garage doors too.",
                  { wrap = "word", lines = 3, icon = "warn" })
         ui.label("{trouble}", { wrap = "word", lines = 3, tone = "danger", shown = "trouble" })
-        ui.label("Looking for your things\u{2026}", { shown = "link=start" })
         ui.button("connect", { kind = "primary" })
+        ui.label("Looking for your things\u{2026}", { shown = "link=start" })
         ui.label("The clock here says {time}. If that is hours off, choose your time zone in the console's Settings.",
                  { wrap = "word", lines = 3, icon = "timer", shown = "no_zone" })
         ui.label("It shows temperatures, the weather and speakers, and moves only the speakers. In Home Assistant, make a "
@@ -1543,7 +1547,7 @@ ui.hook("beat", function()
         s.time, s.date = "--:--", "The clock isn't set yet"
         s.date_short = s.date
     end
-    local stands = (s.timing or s.link == "lost" or s.link == "refused") and "yes" or "no"
+    local stands = (s.timing or s.link == "lost" or s.link == "wifi" or s.link == "refused") and "yes" or "no"
     if s.over ~= stands then s.over = stands end
     if s.said == "wait" then
         local gone = moybyte.clock() - waited
