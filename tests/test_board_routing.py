@@ -537,8 +537,8 @@ def test_the_pre_kernel_guards_are_one_body():
     assert kernels.count("mg_solid_prologue(") == 4
     assert "mg_solid_prologue(" not in usermod, \
         "modmoy_gfx.c: a solid verb's body is written out again"
-    # tline/blit_map (the usermod's one is DrawCtx.set_map_src's registration).
-    assert kernels.count("mg_map_ok(") == 2
+    # tline/blit_map/map_covers (the usermod's one is DrawCtx.set_map_src's registration).
+    assert kernels.count("mg_map_ok(") == 3
     assert usermod.count("mg_map_ok(") <= 1, \
         "modmoy_gfx.c: the map-cells guard is written out again"
     for src in (kernels, usermod):
