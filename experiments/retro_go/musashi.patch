@@ -342,7 +342,7 @@ index 4c9981f..b80dabe 100644
 +
 +/* Changed for Moybyte by musashi.patch, December 2026. */
 diff --git a/m68kcpu.h b/m68kcpu.h
-index a743cdb..d82ed11 100644
+index a743cdb..b3c9500 100644
 --- a/m68kcpu.h
 +++ b/m68kcpu.h
 @@ -41,8 +41,12 @@ extern "C" {
@@ -501,7 +501,7 @@ index a743cdb..d82ed11 100644
   */
 +#ifdef M68K_TOUCHED
 +/* THE LOOPS THAT ONLY WAIT. A branch back to where the last one went, with
-+ * nothing written and nothing asked of the bus since (M68K_TOUCHED, which the
++ * nothing changed in RAM and nothing asked of the bus since (M68K_TOUCHED, which the
 + * host counts up for either, its own writes too), is one turn of a loop; with
 + * every register and flag as they were, the turns after it are the same turn
 + * until something else writes. m68ki_loop_again counts those that fit in the

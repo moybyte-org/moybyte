@@ -271,10 +271,11 @@ def waits():
     through its window or one of the two interrupts does; on the beam and the
     video chip's status, which the bus answers; on the Z80's bus; in delays on
     themselves and round others; round a subroutine that opens and closes the
-    interrupts' mask, and round writes of what is there already; one whose turns differ by a flag; from the
-    cartridge and from work RAM; and over DMAs. Some leave how many turns they took, in work RAM or in the
-    video chip's place. As each ends it notes the beam's place, so one that ends a turn
-    early or late leaves another memory."""
+    interrupts' mask, and round writes of what is there already; in one whose
+    turns differ by a flag; from the cartridge and from work RAM; and over
+    DMAs. Some leave how many turns they took, in work RAM or in the video
+    chip's place. As each ends it notes the beam's place, so one that ends a
+    turn early or late leaves another memory."""
     p = Program(0x400)
     p.put(0x46FC, 0x2700)
     # Display and both interrupts on, one of them every 24 lines.
