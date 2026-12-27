@@ -20,6 +20,7 @@ font file is untrusted data a kid may trade.
 import ctypes
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -35,6 +36,7 @@ from on_glass import (FONT_FIXTURE, FONT_FIXTURES_V2, FONT_PROBE, font_answer,  
                       font_corpus)
 from unix_mp import require_unix_mp  # noqa: E402
 
+TREE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OK, BIG, SHORT, MAGIC, NEWER, BAD, FULL = 0, 1, 2, 3, 4, 5, 6
 SLOTS = 16
 
@@ -51,7 +53,7 @@ def _lib():
                              ctypes.c_char_p, ctypes.c_size_t, ctypes.c_int,
                              ctypes.c_int, ctypes.c_uint16, ctypes.c_int,
                              ctypes.c_int, ctypes.c_int]
-    lib.moy_font_load.argtypes = [ctypes.c_void_p, ctypes.c_size_t,
+    lib.moy_font_load.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int,
                                   ctypes.POINTER(ctypes.c_uint32)]
     return lib
 
@@ -207,7 +209,8 @@ def test_a_source_at_any_address_is_read_alike():
     for off in (1, 2, 3, 5):
         buf = ctypes.create_string_buffer(b"\xaa" * off + good)
         fid = ctypes.c_uint32()
-        assert lib.moy_font_load(ctypes.addressof(buf) + off, len(good), ctypes.byref(fid)) == OK
+        assert lib.moy_font_load(ctypes.addressof(buf) + off, len(good), 0,
+                                 ctypes.byref(fid)) == OK
         assert moy_ui.font_info(fid.value) == (6, 9, 11, 8, 32, 95)
         assert moy_ui.font_free(fid.value)
 
@@ -719,3 +722,41 @@ def test_the_code_tab_hit_tests_at_the_mono_faces_7px_cell(tmp_path):
     finally:
         moy_ui.use_font("mono", 0)
         moy_ui.font_free(fid)
+
+
+def test_a_desk_s_session_loads_no_font_as_the_start_s(tmp_path, monkeypatch):
+    """A P4 desk past its first frame: a note's text view, an editor and
+    Editor Junior draw in fonts the start loaded, or in the app's own, loaded
+    at its opening and said to be (`ui_draw.font_load`'s `when`). THE LATE
+    CHECK holds a MicroPython host to the same; its desk is no DESK class."""
+    from runtime import layout_base, ui_draw
+    from ws_helpers import build_ws, make_drv, open_cart
+    carts = tmp_path / "carts"
+    carts.mkdir()
+    for n in ("notes", "moys_jump", "star_catcher"):
+        shutil.copytree(os.path.join(TREE, "system_carts", "moybyte.%s.moy" % n),
+                        str(carts / ("moybyte.%s.moy" % n)))
+    ws = build_ws(tmp_path, font_scale=1, sys_size=(1024, 600), windowed=True,
+                  panel_diagonal_in=7.0)
+    drv = make_drv(ws)
+
+    def frames(n):
+        for _ in range(n):
+            drv.frame(1 / 30)
+
+    ws.pointer.visible = False
+    frames(3)
+    ws.look.load_pointer()                  # the boot's last (device_boot.first_frame)
+    late, load = [], ui_draw.font_load
+    monkeypatch.setattr(ui_draw, "font_load",
+                        lambda src, when=0: late.append((len(src), when)) or load(src, when))
+    assert ws.metric_class == layout_base.DESK
+    ws.pointer.move(4, 4)
+    open_cart(ws, "Notes")
+    frames(6)
+    assert ws.look.note_font()
+    for title in ("Star Catcher", "Moy's Jump"):
+        ws.open_in_editor([c for c in ws.carts.all if c.get("title") == title][0])
+        frames(12)
+    assert ws.editor_app.junior
+    assert late and all(when == ui_draw.FONT_OPENED for _n, when in late), late

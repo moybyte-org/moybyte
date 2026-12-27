@@ -239,7 +239,18 @@ static void read_row(row_t *r, const uint8_t *buf) {
     f->h = r->ascent + deep;
 }
 
-int moy_font_load(const uint8_t *src, size_t n, uint32_t *id) {
+// The two moments a session loads a font at (moy_text.h): each block is a late
+// site of its own (moy_kmem_late.h), where any other font loaded after the
+// mark is a mistake THE LATE CHECK stops at.
+static uint8_t *font_changed(size_t n) {
+    return FONT_ALLOC(n);
+}
+
+static uint8_t *font_opened(size_t n) {
+    return FONT_ALLOC(n);
+}
+
+int moy_font_load(const uint8_t *src, size_t n, moy_font_when_t when, uint32_t *id) {
     int rc = font_check(src, n);
     if (rc != MOY_FONT_OK) {
         return rc;
@@ -252,7 +263,8 @@ int moy_font_load(const uint8_t *src, size_t n, uint32_t *id) {
         return MOY_FONT_FULL;
     }
     font_slot_t *sl = &s_fonts[k];
-    uint8_t *buf = FONT_ALLOC(n);
+    uint8_t *buf = when == MOY_FONT_CHANGED ? font_changed(n)
+                   : when == MOY_FONT_OPENED ? font_opened(n) : FONT_ALLOC(n);
     if (buf == NULL) {
         return MOY_FONT_NOMEM;
     }

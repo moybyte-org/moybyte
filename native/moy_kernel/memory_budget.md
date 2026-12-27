@@ -401,6 +401,7 @@ frame's drop meets would take several covers (#386 has the readings).
 | a put-aside game's last picture, where its games draw into the panel's buffers and it adds to its picture (`run_keep`, `device/device_canvas.py`) | none | a GLASS row, SCRATCH: 153,600 bytes until the game is back or ends, never dropped; with no room the game goes on without it |
 | WM hold layers, retained frame, stamps, snapshots, backdrop | glass layers, released by `release_cache` | caches through `new_cache` |
 | the shelf's covers | `moy_mem.buf` payloads, decoded in place (`runtime/shell/cover_cache.py`) | caches through `moy_mem.cache` |
+| the shell's fonts and icon masks | file copies in PSRAM (`native/moy_gfx/moy_text.c`), sixteen at most | `BOARD` blocks in the kernel's region, no row: the look's, its icon set's and the pointer's from the start and with each look put on (on a P4 desk a note's 15 px face, 11 KB, and the 20 px masks, 15 KB, among them), Editor Junior's 9 KB from its opening |
 | sprite sheets, map cells | `moy_mem.buf` handles (`runtime/carts/editors_sheet.py`), given back when the run, the Editor's parts and a desk window's project have all let them go | BUFS rows |
 | Paint's pages and the map editor's temporaries | `moy_mem.buf` (`runtime/toolkit/paint_doc.py`, `runtime/editors/editors_paint_map.py`) | BUFS rows |
 | the PICO-8 machine | a BUFS pair (`device/moycore_glue.py`, `_p8_pair`) | the run's PROCS row |

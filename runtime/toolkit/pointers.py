@@ -194,15 +194,23 @@ def _font(family, px):
     f = _FONT
     if f[0] is not None and f[0][0] == family and f[0][1] == px and (f[1] or f[2] is False):
         return f[1]
+    when = 0
     if f[1]:
+        when = _ui_draw.FONT_CHANGED
         _ui_draw.font_free(f[1])
     src = _fontset.icon_file("ptr-%s-%d.fnt" % (family, px))
     fid = 0
     if src is not None:
-        rc, got = _ui_draw.font_load(src)
+        rc, got = _ui_draw.font_load(src, when)
         fid = got if rc == 0 and got is not None else 0
     f[0], f[1], f[2] = (family, px), fid, False if src is None else src if fid else None
     return fid
+
+
+def load(family, px):
+    """The font of `family` at `px` loaded, for the frames that draw it."""
+    if px:
+        _font(family, px)
 
 
 def draw(cv, family, shape, x, y, px, fill=None):

@@ -347,10 +347,17 @@ def theme_tints():
     return _C.theme_tints()
 
 
-def font_load(src):
+FONT_CHANGED = 1        # moy_text.h's moy_font_when_t
+FONT_OPENED = 2
+
+
+def font_load(src, when=0):
     """(rc, font): load a font file's bytes into a row of its own
-    (native/moy_gfx/moy_text.h); font is None when refused."""
-    return _C.font_load(src)
+    (native/moy_gfx/moy_text.h); font is None when refused. `when`: 0 at the
+    start, FONT_CHANGED for a look, a text size or a pointer put on,
+    FONT_OPENED at the first opening of the app that draws it; a font loaded
+    in the session as the start's is a mistake a host build stops at."""
+    return _C.font_load(src, when)
 
 
 def font_info(fid):

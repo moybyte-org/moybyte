@@ -58,7 +58,7 @@ import shutil
 
 import pytest
 
-from test_frame_alloc import ROOT, _run
+from test_frame_alloc import P4, ROOT, TDECK, _run, _stage_fonts
 
 # MicroPython's collector reads the C stacks and the heap's blocks word by
 # word, and a word left over, or a number, that reads as an address keeps what
@@ -601,9 +601,10 @@ def lasting(loop):
 '''
 
 
-def _stage_more(dest):
-    """Every shipped app and the carts a round plays, beside what _run
-    stages."""
+def _stage_more(dest, desk):
+    """Every shipped app, the carts a round plays and the fonts of the
+    tier's image, beside what _run stages."""
+    _stage_fonts(dest, P4 if desk else TDECK)
     from runtime.shell.app_decls import APPS
     names = [a["folder"] for a in APPS] + ["moybyte.calc", "moybyte.sakura_lua",
                                            "moybyte.bullet_storm"]
@@ -630,7 +631,7 @@ def session(request, tmp_path_factory, once):
 
     def run():
         info, text = _run(tmp_path_factory.mktemp("lasting_" + tier), entry="lasting",
-                          more=driver, stage=_stage_more, desk=desk,
+                          more=driver, stage=lambda dest: _stage_more(dest, desk), desk=desk,
                           why="This is the only check that a session keeps nothing new "
                               "on the boards' Python heap round after round; a board finds "
                               "it only as a shrinking largest free run, fifty minutes in.")

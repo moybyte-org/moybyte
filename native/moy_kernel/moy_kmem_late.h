@@ -144,6 +144,10 @@ static const char *const MOY_KMEM_LATE_SITES[] = {
     // the theme's three package scratches (a chain's walk, an install's parse,
     // its undo), each made at its first use
     "moy_theme.c:scratch",
+    // the fonts of a look or a pointer put on in the session, in the region
+    "moy_text.c:font_changed",
+    // an app's own font, made at its first opening and kept, in the region
+    "moy_text.c:font_opened",
     // the installed theme's one slot, made at the first install
     "moy_theme.c:moy_theme_install",
     // a ui instance's kept-paint rings, made at its first context that keeps
