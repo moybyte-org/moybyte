@@ -3115,8 +3115,8 @@ class Workstation:
 
     def keep_everything(self):
         """Every surface that can hold an edit writes it now and stays as it is
-        (`Layer.keep`), and so do the look, a Name still typed and the
-        settings a write-behind holds: the titles of those whose storage
+        (`Layer.keep`), and so do the look, a Name still typed, the
+        launches' rows and the settings a write-behind holds: the titles of those whose storage
         refused, [] when nothing is at risk."""
         left = []
         ed = self._editor_app
@@ -3137,6 +3137,7 @@ class Workstation:
             if self._settings_layer is not None:
                 self._settings_layer.commit_name()
             look = self.look.commit()
+            self.carts.flush_recent()
             if not self.prefs.write_now() or look is False:
                 left.append("Settings")
         except Exception as exc:  # noqa: BLE001

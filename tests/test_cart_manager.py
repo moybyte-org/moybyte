@@ -712,6 +712,19 @@ def test_a_launcher_run_records_the_cart_as_recent(tmp_path):
     assert ws.carts.plays(cart)[0] == 1
 
 
+def test_a_restart_keeps_the_launch_it_ends(tmp_path):
+    """The row a launch changed waits in memory for the run's end, which a
+    restart (an update, a game's own start) never reaches."""
+    ws = build_ws(tmp_path)
+    cart = next(it for it in ws.launcher.items if it.get("path"))
+    ws.carts.note_recent(cart)
+    kept = lambda: "plays" in "".join(
+        p.read_text() for p in tmp_path.rglob("settings") if p.is_file())
+    assert not kept()
+    assert ws.keep_everything() == []
+    assert kept()
+
+
 # -- the frame loop -----------------------------------------------------------
 
 def _workstation_method(name):
