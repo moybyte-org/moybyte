@@ -1479,7 +1479,7 @@ def _trail_blocks():            # its dots go on past the glass's edge
     return B.compile_blocks(q)
 
 
-def a_picture_painted_once_stays(board, tmp_path, lang):
+def a_picture_painted_once_stays(board, board_dir, tmp_path, lang):
     """A game that paints its ground once and then only adds to it keeps
     every dot, on the glass and under its next frame (moy_present.h, THE RUN'S
     GROUND)."""
@@ -1487,7 +1487,7 @@ def a_picture_painted_once_stays(board, tmp_path, lang):
     from runtime import host_app
     folder = "trail_%s.moy" % lang
     src = {"python": TRAIL_PY % "", "lua": TRAIL_LUA}.get(lang) or _trail_blocks()
-    _trail_push(board, tmp_path, host_app, folder, "Trail " + lang, src, lang == "lua")
+    _trail_push(board, board_dir, tmp_path, host_app, folder, "Trail " + lang, src, lang == "lua")
     try:
         _trail_run(board, "trail " + lang)
         board.pyexec(TRAIL_READ, strict=True)
@@ -1501,7 +1501,7 @@ def a_picture_painted_once_stays(board, tmp_path, lang):
         push_cart.drop_folders(board, [folder])
 
 
-def a_painted_ground_costs_no_copy(board, tmp_path, seconds=3.0):
+def a_painted_ground_costs_no_copy(board, board_dir, tmp_path, seconds=3.0):
     """A game that paints its ground every frame, with cls or with a rect over
     all of it, copies nothing once its first frames are past."""
     import push_cart
@@ -1511,7 +1511,7 @@ def a_painted_ground_costs_no_copy(board, tmp_path, seconds=3.0):
     for name, src in (("cls", TRAIL_PY % "    cls(1)\n"),
                       ("rect", TRAIL_LUA.replace("_draw()\n", "_draw()\n  rect(0, 0, W, H, 1)\n"))):
         folder = "trail_%s.moy" % name
-        _trail_push(board, tmp_path, host_app, folder, "Trail " + name, src, name == "rect")
+        _trail_push(board, board_dir, tmp_path, host_app, folder, "Trail " + name, src, name == "rect")
         try:
             _trail_run(board, "trail " + name)
             count = "(ws.comp.ground_copies, __import__('moy_loop').drawn())"
@@ -1525,12 +1525,12 @@ def a_painted_ground_costs_no_copy(board, tmp_path, seconds=3.0):
             push_cart.drop_folders(board, [folder])
 
 
-def _trail_push(board, tmp_path, host_app, folder, title, src, lua):
+def _trail_push(board, board_dir, tmp_path, host_app, folder, title, src, lua):
     kw = {"runtime": "lua", "main": "main.lua"} if lua else {}
     cart = host_app.moy_carts.create(title, str(tmp_path), src=src, type="game", **kw)
     root = str(board.pyval("str(ws.carts_root)", timeout=20, strict=True)).rstrip("/")
-    _push_folder(board, glass.BOARD_DIR, cart["path"], root + "/" + folder)
-    board.pyval("len(ws.carts.synced() or ())", timeout=60)
+    _push_folder(board, board_dir, cart["path"], root + "/" + folder)
+    board.pyval(RESCAN, timeout=60)
 
 
 def _trail_run(board, title):

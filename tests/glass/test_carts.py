@@ -1011,12 +1011,12 @@ def test_a_small_game_keeps_its_speed_after_a_key(board, tmp_path):
 @needs("console")
 @pytest.mark.parametrize("lang", ("python", "lua", "blocks"))
 def test_a_picture_painted_once_stays(board, tmp_path, lang):
-    a_picture_painted_once_stays(board, tmp_path, lang)
+    a_picture_painted_once_stays(board, glass.BOARD_DIR, tmp_path, lang)
 
 
 @needs("console")
 def test_a_painted_ground_costs_no_copy(board, tmp_path):
-    a_painted_ground_costs_no_copy(board, tmp_path)
+    a_painted_ground_costs_no_copy(board, glass.BOARD_DIR, tmp_path)
 
 
 @needs("console")
