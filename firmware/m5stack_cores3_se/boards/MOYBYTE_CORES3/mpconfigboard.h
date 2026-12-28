@@ -86,7 +86,7 @@
 #define MOY_INPUT_BLE                       (1)
 #define MICROPY_PY_BLUETOOTH                (0)
 // Input's drivers (native/moy_input/moy_input_task.c), passed on the input
-// task once a frame: the Gamepad3, gated by its IRQ (the i2c0 row's pad_int),
+// task once a frame: the Faces Gamepad3 or Keyboard3, gated by its IRQ (the i2c0 row's pad_int),
 // and the FT6336U (board.toml's [profile.touch]).
 #define MOY_INPUT_TASK                      (1)
 #define MOY_INPUT_PAD3                      (1)
@@ -105,6 +105,12 @@
 #define MOY_UI_PAD_TABS                     "Select dpad_lr"
 #define MOY_UI_PAD_MORE                     "Select B"
 #define MOY_UI_PAD_OPTIONS                  "Select A"
+// The Faces Keyboard3 has the T-Deck's keys, but ALT is its console key, and
+// its arrows are FN's.
+#define MOY_UI_KBD_START                    "Alt"
+#define MOY_UI_KBD_LR                       ""
+#define MOY_UI_KBD_TEXT_LR                  "FN left right"
+#define MOY_UI_KBD_TEXT_MOVE                "FN up down"
 // ...and a kids' device draws that chord's twin: the menu button on the
 // focused row or card (moy_ui_twin).
 #define MOY_UI_MENU_TWIN                    (1)

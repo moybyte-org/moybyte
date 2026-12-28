@@ -1,10 +1,10 @@
-# M5Stack CoreS3 SE with the Faces Bottom3 and Faces Gamepad3 (`cores3`)
+# M5Stack CoreS3 SE with the Faces Bottom3 and a Faces Gamepad3 or Keyboard3 (`cores3`)
 
 The T-Deck's tier (320x240, one canvas, fullscreen) on M5Stack's CoreS3 SE,
 the first console board whose keys are a gamepad. The panel is the shared
 SPI driver (`native/moy_lcd`, `MOY_LCD_PANEL_ILI9342` with this board's
 hooks), the card shares the panel's SPI2 as the T-Deck's does
-(`device/bus_store.py`), and the Gamepad3 and the FT6336U are the kernel's
+(`device/bus_store.py`), and the faces and the FT6336U are the kernel's
 input drivers. What is this board's own is `board.toml`,
 `boards/MOYBYTE_CORES3/`, `modules/` and `native/moy_cores3/` (the AXP2101,
 the AW9523, the BM8563 and the LED bar).
@@ -32,13 +32,14 @@ operations, the light), [M5Unified](https://github.com/m5stack/M5Unified)
 | panel reset, touch reset | AW9523 P1 bit 1 and P0 bit 0, pulsed low 10 ms at bring-up | M5GFX `pmic_ops` |
 | backlight | AXP2101 DLDO1: reg 0x90 bit 7 on, reg 0x99 the voltage, codes 20..28 | M5GFX `Light_M5StackCoreS3` |
 | microSD | SPI2, CS 4; its MISO is the panel's D/C pad, turned to the card's input for a card session (`native/moy_lcd`, M5GFX's `Panel_M5StackCoreS3::cs_control`) | M5Unified, M5GFX |
-| internal I2C | SDA 12, SCL 11, 400 kHz: AXP2101 0x34, AW9523 0x58, FT6336U 0x38, AW88298 0x36, ES7210 0x40, BM8563 0x51, the Gamepad3 0x08 | M5Unified, M5Faces |
+| internal I2C | SDA 12, SCL 11, 400 kHz: AXP2101 0x34, AW9523 0x58, FT6336U 0x38, AW88298 0x36, ES7210 0x40, BM8563 0x51, the face 0x08 | M5Unified, M5Faces |
 | touch | FT6336U at 0x38, read every pass (its INT reaches GPIO 21 only through the AW9523) | M5Unified |
 | touch controls | outlines over the game, which fills the glass (`pad_top`, `runtime/shell/touch_pad.py`'s ON TOP), while touch plays and no pad has been pressed | Settings' Touch controls turns them off |
 | speaker | AW88298 over I2S: BCK 34, WS 33, DOUT 13, MCLK 0; AW9523 P0 bit 2 its enable | M5Unified `Speaker_Class` |
 | microphone | ES7210 over the speaker's I2S, DIN 14 | M5Unified `Mic_Class` |
 | clock | BM8563 at 0x51, UTC, its VL bit the "lost" flag | M5Unified `RTC8563_Class` |
 | Faces Gamepad3 | 0x08; IRQ on G10; keys at reg 0x00, active low (bit 0 up, 1 down, 2 left, 3 right, 4 A, 5 B, 6 Select, 7 Start); model 0x03 at 0xD0 | M5Faces `M5Faces_Gamepad3` |
+| Faces Keyboard3 | 0x08; IRQ on G10; model 0x02 at 0xD0; its Direct mode (0xF0 = 1) sends a 10-byte frame of the whole matrix once per change, cleared by its read (`native/moy_input/moy_drivers.h`, THE KEYBOARD3) | [its firmware](https://github.com/m5stack/M5Faces-Keyboard3-Internal-FW) (MIT), M5Faces `M5Faces_Keyboard3` |
 | Faces Bottom3 LED bar | ten SK6812, five a side; the base's LED IO switch puts their data on M-Bus pin 8 (G5) or pin 23 (G13, the speaker's I2S data) | the Bottom3's schematic (A168), the CoreS3's M-Bus map |
 
 The power-on sequence (`moy_lcd_board_up`, before the panel's bus): the
@@ -59,6 +60,14 @@ output and the mix at the rates it gives (2026-11-27). `moy_cores3.reg(0x36,
 
 ## Input
 
+The driver asks the face for its model at the boot and takes either one
+(`native/moy_input/moy_face.c`). Switch the console off to change the face:
+it stands on the bus of the power chip, the touch and the speaker, and a
+change under power has not been measured. With no face at the boot the driver
+looks for one every couple of seconds.
+
+### The Gamepad3
+
 | on the pad | the console's button | |
 |---|---|---|
 | d-pad | up down left right | |
@@ -74,6 +83,29 @@ The hints draw these chords (`MOY_UI_PAD_TABS`, `MOY_UI_PAD_MORE`,
 pad the focused row or card draws Select+A's twin, a menu button a tap opens
 the same menu with (`MOY_UI_MENU_TWIN`). Touch works beside the pad, and a
 paired BLE keyboard is a desk keyboard.
+
+### The Keyboard3
+
+Its 35 keys stand where the T-Deck's do, so it is the T-Deck's keyboard to the
+console (`native/moy_input/moy_kbd.c`: the same letters, game keys and Sym
+layer), and there is no on-screen keyboard while it is on.
+
+| on the keyboard | the console's button | |
+|---|---|---|
+| W A S D | up left down right | also where letters do not type: the home, a list, a menu |
+| FN + K, N, M, $ | up left down right | the arrows printed on them, in text too |
+| L or Space, K | `a`, `b` | |
+| O, I, Q, E, $ | `x`, `y`, `l`, `r`, `select` | in a game |
+| Enter | `run` | a game's Start |
+| ALT | `start` | the console's key, the T-Deck's Mic: a tap the system menu or the pause card, held the task manager; with Backspace back inside text, with Q or E the screens, with Z, Y, X, C, V or A in text that letter's Ctrl |
+| Del | | back where nothing is typed |
+
+aA is Shift, SYM and FN its symbol layers, all three held with the key (the
+face's own firmware makes them sticky, which Direct mode leaves out). FN also
+has Tab (Z), Home (X), End (C), PgUp (V) and PgDn (B); SYM + 0 is Esc, and SYM
+tapped alone asks for completion. A key keeps the layer it went down in until
+it is let go. The hints name these keys (`MOY_UI_KBD_START` and its neighbours
+in `mpconfigboard.h`); the Handbook built for this board names the gamepad's.
 
 The card is the store's when its volume mounts: FAT or exFAT, on an MBR
 partition table or none. A card the console cannot read (no filesystem, an

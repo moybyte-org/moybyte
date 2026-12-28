@@ -4239,6 +4239,18 @@ static const char *const ACT_NAMES[MOY_UI_ACTS] = {"confirm", "back", "change", 
 #ifndef MOY_UI_PAD_OPTIONS
 #define MOY_UI_PAD_OPTIONS "X"
 #endif
+// The keys of a console's own keyboard are the T-Deck's, and a board whose
+// keyboard differs from it names what does: its console key, and the
+// directions beside its letters, after them where they move and alone where
+// they type (the CoreS3's Faces Keyboard3: ALT, no trackball, FN's arrows).
+#ifndef MOY_UI_KBD_START
+#define MOY_UI_KBD_START "Mic"
+#endif
+#ifndef MOY_UI_KBD_LR
+#define MOY_UI_KBD_LR " ball_lr"
+#define MOY_UI_KBD_TEXT_LR "ball_lr"
+#define MOY_UI_KBD_TEXT_MOVE "ball"
+#endif
 // Such a board draws the menu chord's twin on screen, the menu button on the
 // focused row or card (moy_ui_twin), where it defines MOY_UI_MENU_TWIN.
 #ifndef MOY_UI_MENU_TWIN
@@ -4265,7 +4277,8 @@ void moy_ui_set_menu_twin(int on) {
 static const char *const ACT_KEYS[MOY_UI_INPUTS][MOY_UI_ACTS] = {
     {"enter", "Esc", "left right", "Q E", KEYS_START, "Esc", "F V", "R", "left right up down",
      "Del", "Ctrl C", "M", "/", "up down left right", "up down", "M", "Z", "X", "left", "right", "up", "down"},
-    {"enter", "backspace", "A D ball_lr", "Q E", "Mic", "Mic backspace", "F V", "R", "", "backspace", "", "M", "Sym G",
+    {"enter", "backspace", "A D" MOY_UI_KBD_LR, "Q E", MOY_UI_KBD_START,
+     MOY_UI_KBD_START " backspace", "F V", "R", "", "backspace", "", "M", "Sym G",
      "WASD", "W S", "M", "L", "K", "A", "D", "W", "S"},
     {"A", "B", "dpad_lr", MOY_UI_PAD_TABS, "Start", "B", "", "", "", "", "", MOY_UI_PAD_MORE, "",
      "up down left right", "up down", MOY_UI_PAD_OPTIONS, "A", "B", "left", "right", "up",
@@ -4291,14 +4304,14 @@ const char *moy_ui_hint_keys(int input, int act) {
         return "";
     }
     if (input == MOY_UI_INPUT_TDECK && act == MOY_UI_ACT_BACK && s_text) {
-        return "Mic backspace";
+        return MOY_UI_KBD_START " backspace";
     }
     if (input == MOY_UI_INPUT_TDECK && s_typing) {
         if (act == MOY_UI_ACT_MOVE || act == MOY_UI_ACT_SCROLL) {
-            return "ball";
+            return MOY_UI_KBD_TEXT_MOVE;
         }
         if (act == MOY_UI_ACT_CHANGE) {
-            return "ball_lr";
+            return MOY_UI_KBD_TEXT_LR;
         }
     }
     return ACT_KEYS[input][act];

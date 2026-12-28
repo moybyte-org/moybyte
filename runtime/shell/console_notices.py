@@ -54,7 +54,8 @@ def notice_icon(kind):
 
 
 # How a full-screen game is paused, said once by a console played with keys
-# (`Notices.tell_pause`), by the input in use.
+# (`Notices.tell_pause`), by the input in use; Mic is the console key as this
+# board's own keyboard has it (`ui_draw.start_key`).
 PAUSE_HINT = {"keys": "Esc pauses the game", "tdeck": "Mic pauses the game",
               "pad": "Start pauses the game"}
 PAUSE_HINT_MS = 5000
@@ -264,12 +265,12 @@ class Notices:
             return
         ws.pause_hint = False
         ws.system.delete("pause_hint")
-        self.notice(hint, "", "back", PAUSE_HINT_MS)
+        self.notice(hint.replace("Mic", _ui_draw.start_key()), "", "back", PAUSE_HINT_MS)
 
     def pause_found(self):
         """The pause card opens: a notice naming its key goes from over it."""
         up = self.ws.notice_up
-        if up is not None and (up[0] in PAUSE_HINT.values() or up[2] in KEY_KINDS):
+        if up is not None and (up[0].endswith(PAUSE_HINT["pad"][5:]) or up[2] in KEY_KINDS):
             self.withdraw(up[0])
 
     def owe_pause_hint(self):
