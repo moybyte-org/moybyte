@@ -89,6 +89,9 @@ int moy_vault_grant(const char *app, const char *name, const char *address, cons
 int moy_vault_grant_yes(const char *app, const char *name);
 // The refresh token the server gave in place of the last, kept before it is used.
 int moy_vault_grant_turn(const char *app, const char *name, const char *refresh);
+// PENDING again, to be taken back at the server, and what it shadowed gone as
+// for moy_vault_grant_drop: 0, or -errno, ACTIVE as it was.
+int moy_vault_grant_back(const char *app, const char *name);
 // Gone: 0, or -errno, ACTIVE as it was where a secret it shadowed would come back.
 int moy_vault_grant_drop(const char *app, const char *name);
 enum { MOY_VAULT_NONE = 0, MOY_VAULT_PENDING, MOY_VAULT_ACTIVE };

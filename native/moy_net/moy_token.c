@@ -1,0 +1,537 @@
+// The console's half of a sign-in: moy_token.h has the contract.
+
+#include "moy_cold.h"
+#include <stdio.h>
+#include <string.h>
+
+#include "moy_fetch.h"
+#include "moy_json.h"
+#include "moy_net.h"
+#include "moy_seal.h"
+#include "moy_signin.h"
+#include "moy_token.h"
+#include "moy_vault.h"
+
+#define EAGAIN_ 11
+#define ANSWER 4096u                    // the most a token's answer is
+#define OWNER 0xFFFFFFFEu               // its requests' holder: no process
+#define FORM (3u * MOY_VAULT_TOKEN + 3u * MOY_VAULT_CLIENT + 512u)
+
+enum { A_NONE = 0, A_CODE, A_REFRESH, A_REVOKE, A_ORPHAN };
+
+typedef struct {
+    uint8_t want, out, tries;           // out: the server ended it; tries: failed in a row
+    uint8_t have;                       // an access token, until `due` at its best
+    uint64_t next, due, end;            // ask not before; make it again; it ends
+    char *held;                         // a refresh token given and not yet kept
+} row_t;
+
+static struct {
+    uint8_t ask, signin, why;           // the request under way; the sign-in's state, and why
+    int row;                            // the request's row
+    int mine;                           // the vault's row the sign-in asks about
+    uint32_t h;
+    uint64_t since;
+    char app[65], name[MOY_VAULT_NAME], home[MOY_VAULT_ADDRESS], client[MOY_VAULT_CLIENT];
+    char *access;                       // the sign-in's, until the yes
+    uint64_t access_end;
+    char *orphan;                       // a refresh token no row holds
+    char orphan_home[MOY_VAULT_ADDRESS];
+    uint8_t orphan_tries;
+    uint64_t orphan_next;
+    char left[MOY_VAULT_ADDRESS];
+    row_t g[MOY_VAULT_GRANTS];
+} S = { .mine = -1 };
+
+static void drop(char **p) {
+    if (*p != NULL) {
+        moy_seal_wipe(*p, MOY_VAULT_TOKEN);
+        moy_net_free(*p);
+        *p = NULL;
+    }
+}
+
+static int keep(char **p, const char *text) {
+    drop(p);
+    *p = moy_net_alloc(MOY_VAULT_TOKEN);
+    if (*p == NULL) {
+        return -MOY_VAULT_ENOMEM;
+    }
+    snprintf(*p, MOY_VAULT_TOKEN, "%s", text);
+    return 0;
+}
+
+static uint32_t patience(int tries, int refused) {
+    static const uint32_t MS[] = { 5000u, 15000u, 60000u, 300000u };
+    int i = tries < 4 ? tries : 3;
+    return refused && i == 3 ? 3600000u : MS[i];
+}
+
+static void later(uint8_t *tries, uint64_t *next, int refused) {
+    *next = moy_net_ms64() + patience(*tries, refused);
+    *tries = *tries < 200 ? (uint8_t)(*tries + 1u) : *tries;
+}
+
+static void row_clear(int i) {
+    drop(&S.g[i].held);
+    memset(&S.g[i], 0, sizeof S.g[i]);
+}
+
+// The row of `app`'s sign-in `name`, or -1; what it is into `out`, the caller's to wipe.
+static int row_of(const char *app, const char *name, moy_vault_grant_t *out, int *state) {
+    for (int i = 0; i < MOY_VAULT_GRANTS; i++) {
+        *state = moy_vault_grant_at(i, out);
+        if (*state != MOY_VAULT_NONE && strcmp(out->app, app) == 0 && strcmp(out->name, name) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// -- a request -----------------------------------------------------------------------------
+
+static size_t field(char *out, size_t at, size_t cap, const char *key, const char *v) {
+    static const char HEX[] = "0123456789ABCDEF";
+    size_t kn = strlen(key);
+    if (at + kn + 3u * strlen(v) + 3u > cap) {
+        return cap;                     // none is that long: the vault's own rooms
+    }
+    if (at > 0) {
+        out[at++] = '&';
+    }
+    memcpy(out + at, key, kn);
+    at += kn;
+    out[at++] = '=';
+    for (; *v; v++) {
+        unsigned char c = (unsigned char)*v;
+        if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+            || c == '-' || c == '_' || c == '.' || c == '~') {
+            out[at++] = (char)c;
+        } else {
+            out[at++] = '%';
+            out[at++] = HEX[c >> 4];
+            out[at++] = HEX[c & 15];
+        }
+    }
+    return at;
+}
+
+// `form` (n bytes, wiped here) posted to `home`'s `path`: 0, or -errno.
+static int post(int what, int row, const char *home, const char *path, char *form, size_t n) {
+    static const char TYPE[] = "Content-Type: application/x-www-form-urlencoded";
+    char url[MOY_VAULT_ADDRESS + 24];
+    uint32_t h = 0;
+    snprintf(url, sizeof url, "%s%s", home, path);
+    int rc = n == 0 || n >= FORM ? -MOY_FETCH_EINVAL
+             : moy_fetch_request(OWNER, url, "POST", sizeof TYPE - 1u, (uint32_t)n, ANSWER, "", &h);
+    if (rc == 0) {
+        moy_fetch_private(h);
+        rc = moy_fetch_put(h, TYPE, sizeof TYPE - 1u);
+        rc = rc == 0 ? moy_fetch_put(h, form, (uint32_t)n) : rc;
+        if (rc != 0) {
+            moy_fetch_close(h);
+        }
+    }
+    moy_seal_wipe(form, FORM);
+    moy_net_free(form);
+    if (rc == 0) {
+        S.ask = (uint8_t)what;
+        S.row = row;
+        S.h = h;
+    }
+    return rc;
+}
+
+static int revoke(int what, int row, const char *home, const char *token) {
+    char *form = moy_net_alloc(FORM);
+    if (form == NULL) {
+        return -MOY_VAULT_ENOMEM;
+    }
+    return post(what, row, home, "/auth/revoke", form, field(form, 0, FORM, "token", token));
+}
+
+static int refresh(int row, const moy_vault_grant_t *g) {
+    char *form = moy_net_alloc(FORM);
+    if (form == NULL) {
+        return -MOY_VAULT_ENOMEM;
+    }
+    size_t n = field(form, 0, FORM, "grant_type", "refresh_token");
+    n = field(form, n, FORM, "refresh_token", g->refresh);
+    n = field(form, n, FORM, "client_id", g->client);
+    return post(A_REFRESH, row, g->address, "/auth/token", form, n);
+}
+
+// A text of the answer a header line can carry whole, into `out`: 1, else 0.
+static int text(const char *s, const char *e, const char *key, char *out, size_t cap) {
+    const char *v, *ve;
+    if (!moy_json_get(s, e, key, &v, &ve) || moy_json_kind(v, ve) != MOY_JSON_STR) {
+        return 0;
+    }
+    size_t n = moy_json_strlen(v, ve);
+    if (n == 0 || n >= cap) {
+        return 0;
+    }
+    moy_json_str(v, ve, out);
+    out[n] = '\0';
+    for (size_t i = 0; i < n; i++) {
+        if ((unsigned char)out[i] <= ' ' || (unsigned char)out[i] > '~') {
+            moy_seal_wipe(out, cap);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+typedef struct {
+    int status;                         // the HTTP one, 0 for no answer
+    int json;
+    char access[MOY_VAULT_TOKEN], refresh[MOY_VAULT_TOKEN], error[32];
+    uint32_t ms;                        // how long the access token is good
+} said_t;
+
+static void read_answer(said_t *a) {
+    int err = 0;
+    uint32_t n = 0;
+    memset(a, 0, sizeof *a);
+    if (moy_fetch_state(S.h, &a->status, &n, &err) != MOY_FETCH_DONE) {
+        a->status = 0;
+        return;
+    }
+    char *b = n > 0 ? moy_net_alloc(n + 1u) : NULL;
+    if (b != NULL && moy_fetch_read(S.h, 0, b, n) == (int)n && moy_json_valid(b, n) == MOY_JSON_OK) {
+        const char *s = moy_json_ws(b, b + n), *e = b + n, *v, *ve;
+        int64_t secs;
+        if (s < e && *s == '{') {
+            a->json = 1;
+            text(s, e, "access_token", a->access, sizeof a->access);
+            text(s, e, "refresh_token", a->refresh, sizeof a->refresh);
+            text(s, e, "error", a->error, sizeof a->error);
+            if (moy_json_get(s, e, "expires_in", &v, &ve) && moy_json_int(v, ve, &secs) == 1 && secs > 0) {
+                a->ms = secs > 86400 ? 86400000u : (uint32_t)secs * 1000u;
+            }
+        }
+    }
+    if (b != NULL) {
+        moy_seal_wipe(b, n + 1u);
+        moy_net_free(b);
+    }
+}
+
+// -- the sign-in -----------------------------------------------------------------------------
+
+static void ended(int state, int why) {
+    drop(&S.access);
+    S.signin = (uint8_t)state;
+    S.why = (uint8_t)why;
+    S.mine = -1;
+}
+
+// A refresh token no row holds: the server is asked to forget it, a few times.
+static void orphan(const char *home, const char *token) {
+    if (keep(&S.orphan, token) == 0) {
+        snprintf(S.orphan_home, sizeof S.orphan_home, "%s", home);
+        S.orphan_tries = 0;
+        S.orphan_next = 0;
+    }
+}
+
+static void left(const char *home) {
+    snprintf(S.left, sizeof S.left, "%s", home);
+}
+
+int moy_token_left(char *out, size_t cap) {
+    if (S.left[0] == '\0') {
+        return 0;
+    }
+    snprintf(out, cap, "%s", S.left);
+    S.left[0] = '\0';
+    return 1;
+}
+
+int moy_token_begin(const char *app, const char *name) {
+    if (S.ask != A_NONE) {
+        if (S.ask == A_CODE) {
+            return -EAGAIN_;
+        }
+        moy_fetch_close(S.h);           // asked again in its time
+        S.ask = A_NONE;
+    }
+    moy_signin_code_t c;
+    if (!moy_signin_take(&c)) {
+        return -EAGAIN_;
+    }
+    moy_token_no();
+    char *form = moy_net_alloc(FORM);
+    int rc = form == NULL ? -MOY_VAULT_ENOMEM : 0;
+    if (rc == 0) {
+        size_t n = field(form, 0, FORM, "grant_type", "authorization_code");
+        n = field(form, n, FORM, "code", c.code);
+        n = field(form, n, FORM, "client_id", c.client);
+        if (c.verifier[0] != '\0') {
+            n = field(form, n, FORM, "code_verifier", c.verifier);
+        }
+        snprintf(S.app, sizeof S.app, "%s", app);
+        snprintf(S.name, sizeof S.name, "%s", name);
+        snprintf(S.home, sizeof S.home, "%s", c.home);
+        snprintf(S.client, sizeof S.client, "%s", c.client);
+        rc = post(A_CODE, -1, c.home, "/auth/token", form, n);
+    }
+    moy_seal_wipe(&c, sizeof c);
+    ended(rc == 0 ? MOY_TOKEN_CODE : MOY_TOKEN_FAILED, rc == 0 ? MOY_TOKEN_WNONE : MOY_TOKEN_WNETWORK);
+    return rc;
+}
+
+// The code's tokens are here: the refresh token goes into the vault first.
+static void coded(said_t *a) {
+    int refused = a->status != 0 && a->json && a->error[0] != '\0';
+    if (a->status != 200 || !a->json || !a->access[0] || !a->refresh[0] || a->ms == 0) {
+        if (a->refresh[0]) {
+            orphan(S.home, a->refresh);
+        }
+        ended(MOY_TOKEN_FAILED, a->status == 0 ? MOY_TOKEN_WNETWORK : refused ? MOY_TOKEN_WCODE : MOY_TOKEN_WANSWER);
+        return;
+    }
+    moy_vault_grant_t g;
+    int st, rc = moy_vault_grant(S.app, S.name, S.home, S.client, a->refresh);
+    for (int i = 0; rc == -MOY_VAULT_ENOSPC && i < MOY_VAULT_GRANTS; i++) {
+        // room from a row whose server was asked and did not answer
+        if (moy_vault_grant_at(i, &g) == MOY_VAULT_PENDING && S.g[i].tries > 0
+            && moy_vault_grant_drop(g.app, g.name) == 0) {
+            left(g.address);
+            row_clear(i);
+            rc = moy_vault_grant(S.app, S.name, S.home, S.client, a->refresh);
+        }
+    }
+    int i = rc == 0 ? row_of(S.app, S.name, &g, &st) : -1;
+    if (i < 0 || keep(&S.access, a->access) != 0) {
+        if (i < 0) {
+            orphan(S.home, a->refresh);     // else its row is taken back
+        }
+        ended(MOY_TOKEN_FAILED, MOY_TOKEN_WKEEP);
+    } else {
+        row_clear(i);
+        S.mine = i;
+        S.signin = MOY_TOKEN_ASK;
+        S.since = moy_net_ms64();
+        S.access_end = S.since + a->ms;
+    }
+    moy_seal_wipe(&g, sizeof g);
+}
+
+int moy_token_signin(int *why) {
+    if (why != NULL) {
+        *why = S.why;
+    }
+    return S.signin;
+}
+
+static void good_for(int i, const moy_vault_grant_t *g, const char *access, uint64_t end) {
+    uint64_t now = moy_net_ms64();
+    uint32_t ms = end > now ? (uint32_t)(end - now) : 0;
+    row_t *r = &S.g[i];
+    r->have = ms > 0 && moy_vault_access(g->app, g->name, access, ms) == 0;
+    r->tries = 0;
+    r->next = 0;
+    r->end = end;
+    r->due = end - ms / 6u;
+}
+
+int moy_token_yes(void) {
+    if (S.signin != MOY_TOKEN_ASK) {
+        return -MOY_VAULT_EINVAL;
+    }
+    int i = S.mine, rc = moy_vault_grant_yes(S.app, S.name);
+    if (rc < 0) {
+        ended(MOY_TOKEN_FAILED, MOY_TOKEN_WKEEP);       // its row is still pending
+        return rc;
+    }
+    moy_vault_grant_t g;
+    if (moy_vault_grant_at(i, &g) == MOY_VAULT_ACTIVE) {
+        good_for(i, &g, S.access, S.access_end);
+    }
+    moy_seal_wipe(&g, sizeof g);
+    ended(MOY_TOKEN_DONE, MOY_TOKEN_WNONE);
+    return rc;
+}
+
+void moy_token_no(void) {
+    if (S.signin == MOY_TOKEN_CODE && S.ask == A_CODE) {
+        return;                         // what its answer brings is taken back
+    }
+    if (S.signin == MOY_TOKEN_ASK) {
+        ended(MOY_TOKEN_FAILED, MOY_TOKEN_WNO);
+    }
+}
+
+// -- the grants ------------------------------------------------------------------------------
+
+int moy_token_want(const char *app, const char *name, int on) {
+    moy_vault_grant_t g;
+    int st, i = row_of(app, name, &g, &st);
+    moy_seal_wipe(&g, sizeof g);
+    if (i < 0 || st != MOY_VAULT_ACTIVE) {
+        return MOY_TOKEN_GNONE;
+    }
+    if (on == 2 && S.g[i].have && moy_net_ms64() + 60000u < S.g[i].end) {
+        moy_vault_access(app, name, "", 0);
+        S.g[i].have = 0;
+        later(&S.g[i].tries, &S.g[i].next, 0);      // one it refuses again comes no faster
+    }
+    S.g[i].want = on != 0;
+    return moy_token_state(app, name);
+}
+
+int moy_token_state(const char *app, const char *name) {
+    moy_vault_grant_t g;
+    int st, i = row_of(app, name, &g, &st);
+    moy_seal_wipe(&g, sizeof g);
+    if (i < 0 || st != MOY_VAULT_ACTIVE) {
+        return MOY_TOKEN_GNONE;
+    }
+    const row_t *r = &S.g[i];
+    return r->out ? MOY_TOKEN_OUT : r->have && moy_net_ms64() < r->end ? MOY_TOKEN_READY
+           : r->tries > 0 ? MOY_TOKEN_LATER : MOY_TOKEN_SOON;
+}
+
+int moy_token_out(const char *app, const char *name) {
+    moy_vault_grant_t g;
+    int st, i = row_of(app, name, &g, &st), rc = -MOY_VAULT_ENOENT;
+    if (i >= 0) {
+        rc = st == MOY_VAULT_PENDING ? 0 : moy_vault_grant_back(app, name);
+        if (rc == 0) {
+            row_clear(i);
+        }
+    }
+    moy_seal_wipe(&g, sizeof g);
+    return rc;
+}
+
+static void refreshed(int i, const moy_vault_grant_t *g, said_t *a) {
+    row_t *r = &S.g[i];
+    if (a->status == 200 && a->json && a->access[0] && a->ms > 0) {
+        if (a->refresh[0] && strcmp(a->refresh, g->refresh) != 0
+            && moy_vault_grant_turn(g->app, g->name, a->refresh) != 0) {
+            keep(&r->held, a->refresh);     // kept before anything it gave is used
+            later(&r->tries, &r->next, 0);
+            return;
+        }
+        good_for(i, g, a->access, moy_net_ms64() + a->ms);
+        return;
+    }
+    if (a->status == 400 && strcmp(a->error, "invalid_grant") == 0) {
+        r->out = 1;
+        r->have = 0;
+        moy_vault_access(g->app, g->name, "", 0);
+        return;
+    }
+    later(&r->tries, &r->next, a->status >= 400 && a->status < 500);
+}
+
+// The request under way has its answer, or none.
+static void answered(void) {
+    said_t a;
+    moy_vault_grant_t g;
+    int what = S.ask, i = S.row;
+    read_answer(&a);
+    moy_fetch_close(S.h);
+    S.ask = A_NONE;
+    if (what == A_CODE) {
+        coded(&a);
+    } else if (what == A_ORPHAN) {
+        if (a.status != 0) {
+            drop(&S.orphan);
+        }
+    } else {
+        int st = moy_vault_grant_at(i, &g);
+        if (what == A_REFRESH && st == MOY_VAULT_ACTIVE) {
+            refreshed(i, &g, &a);
+        } else if (what == A_REVOKE && st == MOY_VAULT_PENDING) {
+            if (a.status == 0 || a.status >= 500 || moy_vault_grant_drop(g.app, g.name) != 0) {
+                later(&S.g[i].tries, &S.g[i].next, 0);
+            } else {
+                row_clear(i);
+            }
+        }
+        moy_seal_wipe(&g, sizeof g);
+    }
+    moy_seal_wipe(&a, sizeof a);
+}
+
+// Row `i`'s next request, where it is time for one: 1 when one is under way.
+static int row_ask(int i, uint64_t now, int *busy) {
+    row_t *r = &S.g[i];
+    moy_vault_grant_t g;
+    int st = moy_vault_grant_at(i, &g), rc = 1;
+    if (st == MOY_VAULT_NONE) {
+        if (r->want || r->tries || r->have || r->out || r->held != NULL) {
+            row_clear(i);
+        }
+    } else if (st == MOY_VAULT_PENDING && i != S.mine) {
+        *busy = 1;
+        if (now >= r->next) {
+            rc = revoke(A_REVOKE, i, g.address, g.refresh);
+        }
+    } else if (st == MOY_VAULT_ACTIVE && r->want && !r->out) {
+        *busy = 1;
+        if (now >= r->next && (!r->have || now >= r->due)) {
+            if (r->held != NULL && moy_vault_grant_turn(g.app, g.name, r->held) == 0) {
+                snprintf(g.refresh, sizeof g.refresh, "%s", r->held);
+                drop(&r->held);
+            }
+            rc = r->held != NULL ? -MOY_VAULT_EIO : refresh(i, &g);
+        }
+    }
+    if (rc < 0) {
+        later(&r->tries, &r->next, 0);
+    }
+    moy_seal_wipe(&g, sizeof g);
+    return rc == 0;
+}
+
+int moy_token_tick(void) {
+    if (S.ask != A_NONE) {
+        uint32_t n;
+        int status, err, st = moy_fetch_state(S.h, &status, &n, &err);
+        if (st == MOY_FETCH_QUEUED || st == MOY_FETCH_RUNNING || st == MOY_FETCH_FILLING) {
+            return 1;
+        }
+        answered();
+        return 1;
+    }
+    uint64_t now = moy_net_ms64();
+    if (S.signin == MOY_TOKEN_ASK && (now - S.since >= MOY_TOKEN_ASK_MS || now >= S.access_end)) {
+        moy_token_no();
+    }
+    int busy = S.signin == MOY_TOKEN_ASK;
+    if (S.orphan != NULL) {
+        busy = 1;
+        if (S.orphan_tries >= 4u) {
+            left(S.orphan_home);
+            drop(&S.orphan);
+        } else if (now >= S.orphan_next) {
+            later(&S.orphan_tries, &S.orphan_next, 0);
+            if (revoke(A_ORPHAN, -1, S.orphan_home, S.orphan) == 0) {
+                return 1;
+            }
+        }
+    }
+    for (int i = 0; i < MOY_VAULT_GRANTS; i++) {
+        if (row_ask(i, now, &busy)) {
+            return 1;
+        }
+    }
+    return busy;
+}
+
+void moy_token_reset(void) {
+    if (S.ask != A_NONE) {
+        moy_fetch_close(S.h);
+    }
+    drop(&S.access);
+    drop(&S.orphan);
+    for (int i = 0; i < MOY_VAULT_GRANTS; i++) {
+        row_clear(i);
+    }
+    memset(&S, 0, sizeof S);
+    S.mine = -1;
+}

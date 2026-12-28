@@ -250,6 +250,7 @@ typedef struct {
     const char *more;               // NUL-ended
     const char *body;
     size_t body_n;
+    int wipe;                       // the client's own copies of what comes back are wiped
 } moy_httpc_req_t;
 #define MOY_HTTPC_ENOSPC 28         // a reply past the caller's cap
 int moy_httpc_request(const char *url, const char *agent, uint32_t flags,

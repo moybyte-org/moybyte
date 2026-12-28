@@ -973,6 +973,7 @@ static int head_shrink(client_t *c) {
     if (c->cap <= MOY_HTTPC_HEAD_FIRST) {
         return 0;
     }
+    memset(c->head, 0, c->cap);         // the body's start may be a secret's
     moy_net_free(c->head);
     c->head = moy_net_alloc(MOY_HTTPC_HEAD_FIRST);
     c->cap = c->head != NULL ? MOY_HTTPC_HEAD_FIRST : 0;
@@ -1446,14 +1447,20 @@ int moy_httpc_request(const char *url, const char *agent, uint32_t flags,
     moy_http_resp_t r;
     rc = get_once(c, url, agent, flags, "", q, &r);
     char *b = NULL;
-    size_t got = 0;
+    size_t got = 0, room = 0;
     if (rc == 0) {
-        size_t room = r.sized && r.clen < cap ? r.clen : cap;
+        room = r.sized && r.clen < cap ? r.clen : cap;
         b = moy_net_alloc(room + 2u);
         rc = b == NULL ? -ENOMEM_ : reply_read(handle_of(i), &r, b, cap, &got);
     }
+    if (q->wipe && c->head != NULL) {
+        memset(c->head, 0, c->cap);     // the body's start came with the head
+    }
     client_drop(c);
     if (rc != 0) {
+        if (q->wipe && b != NULL) {
+            memset(b, 0, room);
+        }
         moy_net_free(b);
         return rc;
     }

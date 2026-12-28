@@ -55,6 +55,7 @@ typedef struct {
     char *send;                     // its headers, their lines ended as sent, then its body
     uint32_t head_n, body_n, put_n; // as asked for; how much of both is in
     uint32_t lines_n;               // the headers' bytes as sent
+    uint8_t wipe;                   // moy_fetch_private
     char *secret;                   // its secret's line (moy_vault.h), MOY_VAULT_LINE_MAX + 3
 } slot_t;
 
@@ -82,11 +83,15 @@ static void slot_free(slot_t *s) {
     s->stream = 0;
     s->wn = s->rn = 0;
     moy_net_free(s->url);
+    if (s->wipe && s->body != NULL) {
+        memset(s->body, 0, s->n);
+    }
     moy_net_free(s->body);
     if (s->send != NULL) {              // the headers may hold a credential
-        memset(s->send, 0, 2u * s->head_n + 2u);
+        memset(s->send, 0, 2u * s->head_n + 2u + (s->wipe ? s->body_n : 0u));
         moy_net_free(s->send);
     }
+    s->wipe = 0;
     if (s->secret != NULL) {
         memset(s->secret, 0, MOY_VAULT_LINE_MAX + 3u);
         moy_net_free(s->secret);
@@ -246,7 +251,7 @@ static void serve(int i) {
     int rc;
     if (s->method[0] != '\0') {
         moy_httpc_req_t q = { s->method, s->send, s->lines_n, s->secret, s->send + 2u * s->head_n + 2u,
-                              s->body_n };
+                              s->body_n, s->wipe };
         rc = moy_httpc_request(s->url, MOY_FETCH_AGENT, MOY_HTTPC_WORKER, &q, s->cap, &status,
                                &body, &n);
     } else {
@@ -257,7 +262,8 @@ static void serve(int i) {
     LOCK();
     if (s->closing) {
         UNLOCK();
-        moy_net_free(body);
+        s->body = body;
+        s->n = body != NULL ? (uint32_t)n : 0;
         slot_free(s);
         return;
     }
@@ -562,6 +568,15 @@ static int put_(uint32_t h, const void *data, uint32_t n) {
     s->state = MOY_FETCH_QUEUED;
     UNLOCK();
     return start();
+}
+
+void moy_fetch_private(uint32_t h) {
+    client_lock();
+    slot_t *s = slot_at(h);
+    if (s != NULL && s->state == MOY_FETCH_FILLING) {
+        s->wipe = 1;
+    }
+    client_unlock();
 }
 
 int moy_fetch_put(uint32_t h, const void *data, uint32_t n) {

@@ -432,6 +432,17 @@ int moy_vault_grant_turn(const char *app, const char *name, const char *refresh)
     return token_ok(refresh, MOY_VAULT_TOKEN) ? grant_put(i, refresh, state) : -MOY_VAULT_EINVAL;
 }
 
+int moy_vault_grant_back(const char *app, const char *name) {
+    moy_vault_load();
+    int i = grant_of(app, name);
+    if (i < 0) {
+        return -MOY_VAULT_ENOENT;
+    }
+    access_put(i, NULL, 0);
+    int rc = state_of(s_grant[i].r) == 'a' ? moy_vault_set(app, name, "", "") : 0;
+    return rc != 0 ? rc : grant_put(i, NULL, "p");
+}
+
 int moy_vault_grant_drop(const char *app, const char *name) {
     int i = grant_of(app, name);
     if (i < 0) {

@@ -1,0 +1,77 @@
+// moy_token: the console's half of a person's sign-in (moy_signin.h is their
+// phone's): the code made into tokens at the server's /auth/token, the refresh
+// token kept in the vault (moy_vault.h, A GRANT) and the access token made
+// again from it before it ends, and the sign-in taken back at /auth/revoke.
+//
+// Every call is the VM's task's. A request is one of moy_fetch's, one at a
+// time for the whole console, and moy_token_tick takes it further: no call here
+// waits for a server. What a request sends and what it is answered is wiped
+// where it lay (moy_fetch_private), and no token is printed, logged or answered
+// to a caller.
+//
+// THE SIGN-IN: moy_token_begin takes the phone's code. The refresh token is
+// kept PENDING before anything else is done with it, so a power cut from there
+// on leaves a row that is taken back at the next boot and never one the server
+// knows and the console forgot; one that can't be kept is taken back at once.
+// Then it is ASK until the person says yes on the glass, no, or nothing for
+// MOY_TOKEN_ASK_MS, which is no.
+//
+// THE ACCESS TOKEN is made again with a sixth of its time left, while something
+// wants it (moy_token_want). A server counts a refused refresh as a failed
+// login and may shut the console out for it, so: `invalid_grant` is the end,
+// the person has to sign in again (OUT); everything else (no answer, 403, 5xx,
+// a body that is no JSON) is asked again later, at 5 s, 15 s, 1 min, then
+// every 5 min, and every hour where the server answered and refused. A refresh
+// token the server gave in place of the last is kept before its access token
+// is used.
+//
+// TAKING BACK: a PENDING row that no sign-in is asking about is sent to
+// /auth/revoke, with the same patience, and its row goes once the server has
+// answered. That answer is 200 whatever it did (RFC 7009), so it proves nothing.
+// A row whose server no longer answers stays, and makes room for a new sign-in
+// once it was asked and did not answer: moy_token_left then says which server
+// may still know this console.
+
+#ifndef MOY_TOKEN_H
+#define MOY_TOKEN_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define MOY_TOKEN_ASK_MS 300000u
+
+// The sign-in's.
+enum { MOY_TOKEN_NONE = 0, MOY_TOKEN_CODE, MOY_TOKEN_ASK, MOY_TOKEN_DONE, MOY_TOKEN_FAILED };
+// Why it failed: the server did not answer, it refused the code, its answer is
+// none of Home Assistant's, the console could not keep it, the person said no
+// or nothing.
+enum { MOY_TOKEN_WNONE = 0, MOY_TOKEN_WNETWORK, MOY_TOKEN_WCODE, MOY_TOKEN_WANSWER, MOY_TOKEN_WKEEP, MOY_TOKEN_WNO };
+
+// A grant's: no such row, its access token is there, it is being made, the
+// server does not give one now, the sign-in ended there.
+enum { MOY_TOKEN_GNONE = 0, MOY_TOKEN_READY, MOY_TOKEN_SOON, MOY_TOKEN_LATER, MOY_TOKEN_OUT };
+
+// The phone's code (moy_signin_take) for `app`'s sign-in `name`: 0, EAGAIN
+// (-11) while there is none, or -errno. One before it that was not answered is no.
+int moy_token_begin(const char *app, const char *name);
+int moy_token_signin(int *why);
+// The person's answer on the glass, while it is ASK: 0, or -errno, with the
+// sign-in FAILED and taken back. moy_token_yes answers 1 where a typed token
+// of that name stayed in the flash (moy_vault_grant_yes).
+int moy_token_yes(void);
+void moy_token_no(void);
+// While `on`, the app's sign-in `name` has an access token: moy_token_state
+// says how far it is. `on` 2: the server refused the one there is.
+int moy_token_want(const char *app, const char *name, int on);
+int moy_token_state(const char *app, const char *name);
+// The app's sign-in is taken back from now on (its row is PENDING): 0, or -errno.
+int moy_token_out(const char *app, const char *name);
+// The address of a server that was given up before it answered, once: 1, else 0.
+int moy_token_left(char *out, size_t cap);
+// What is under way goes a step on: every pass of the console's loop, or a few
+// a second. 1 while there is something to do.
+int moy_token_tick(void);
+// All of it forgotten, the vault's rows as they are (a test).
+void moy_token_reset(void);
+
+#endif // MOY_TOKEN_H

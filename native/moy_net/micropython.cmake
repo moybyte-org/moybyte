@@ -81,7 +81,8 @@ endif()
 if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/../moy_ui)
     target_sources(usermod_moy_net INTERFACE ${CMAKE_CURRENT_LIST_DIR}/moy_vault.c)
     # ...and a person's sign-in to their Home Assistant on their phone.
-    target_sources(usermod_moy_net INTERFACE ${CMAKE_CURRENT_LIST_DIR}/moy_signin.c)
+    target_sources(usermod_moy_net INTERFACE ${CMAKE_CURRENT_LIST_DIR}/moy_signin.c
+        ${CMAKE_CURRENT_LIST_DIR}/moy_token.c)
     # An app's open WebSocket too: a board with no window runs none that would hold one.
     target_sources(usermod_moy_net INTERFACE ${CMAKE_CURRENT_LIST_DIR}/moy_sock.c
         ${CMAKE_CURRENT_LIST_DIR}/moy_sock_in.c ${CMAKE_CURRENT_LIST_DIR}/moy_sock_dev.c)

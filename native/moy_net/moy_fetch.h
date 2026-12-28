@@ -94,6 +94,9 @@ int moy_fetch_request(uint32_t owner, const char *url, const char *method, uint3
 int moy_fetch_secret(uint32_t owner, const char *name, const char *url, char **line);
 // 1 for `n` bytes of header lines a request takes, else 0.
 int moy_fetch_head_ok(const char *p, uint32_t n);
+// What request `h`, still FILLING, sends and is answered is wiped where it lay
+// before its memory is given back.
+void moy_fetch_private(uint32_t h);
 // The next `n` bytes of what a FILLING request sends: 0, or -errno (EINVAL for
 // more than it asked for, and for headers it refuses, told with their last
 // byte; EBADF for a handle that is not filling).
