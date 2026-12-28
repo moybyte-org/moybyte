@@ -213,6 +213,9 @@ def test_a_backup_says_what_would_not_read_and_replaces_no_whole_one(root, where
                 store.pack(root + "/me.game.moy", "me.game.moy", str(base / "c.zip"), False)
     assert path == str(base / "b-partial.zip") and 0 < short < n
     assert "moybyte/" + where in capsys.readouterr().out
+    said = (base / "b-partial.txt").read_text()
+    assert said.startswith("This backup is not whole.") and "b-partial.zip does not have" in said
+    assert "\n  %s\n" % where in said, said
     assert Path(dest).read_bytes() == before
     assert not [p for p in base.iterdir() if p.suffix == ".part"]
     if where.startswith("carts/me.game.moy"):
@@ -308,6 +311,7 @@ def test_a_folder_that_is_not_there_is_an_empty_one(tmp_path, capsys):
     assert shelf == ["moybyte.star.moy"]
     assert capsys.readouterr().out == ""
     assert _start(root, SEED) == (shelf, [])
+    assert not list(tmp_path.rglob("*partial*"))
 
 
 def test_an_old_copy_comes_back_only_where_its_cart_is_gone(root):

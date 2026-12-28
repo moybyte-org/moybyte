@@ -27,6 +27,11 @@ Thumbnails are left out (the wire's rule, moy_store_skip); they are made
 again. The archive lands in the user files' `Backups/`, where the USB drive
 and SFTP reach it. Putting it back is unzipping its top folder over the
 store's folder and booting: the door steps its older format again.
+
+What a damaged card holds and will not read is left out, and such an archive is
+`<name>-partial.zip`, never written over a whole one. `<name>-partial.txt`
+beside it says so and names each thing it lacks, for whoever puts one back:
+Files opens it on the console.
 MicroPython-safe.
 """
 
@@ -45,6 +50,15 @@ import moy_seed
 
 FORMAT = "moybyte-backup-v1"
 MANIFEST = "backup.json"
+PARTIAL = """This backup is not whole.
+
+The card would not read these files and folders, so %s does not have them:
+
+%s
+
+It has everything else. Another backup in this folder without "partial" in its
+name was whole when it was made: look there for what is missing.
+"""
 TOP = "moybyte"
 BACKUPS = "Backups"
 NAME = "moybyte-backup.zip"
@@ -102,9 +116,9 @@ def members(root=CARTS_DIR):
 def archive(root=CARTS_DIR, dest=None, name=NAME):
     """The store at `root` written as one archive: at `dest`, else `name` in
     backups_dir(). Returns (its path, the files in it). It is written beside
-    its place and renamed over it, so a cut leaves the previous archive. What
-    a damaged card holds and will not read is said and left out, and such an
-    archive goes to `<name>-partial.zip`, never over one that is whole."""
+    its place and renamed over it, so a cut leaves the previous archive. One
+    short of what a damaged card would not read is `<name>-partial.zip`, its
+    `.txt` beside it (above)."""
     base = root.rstrip("/").rsplit("/", 1)[0]
     if dest is None:
         _mkdir(_sibling_path(root, FILES_DIR))
@@ -124,5 +138,7 @@ def archive(root=CARTS_DIR, dest=None, name=NAME):
         print("backup: %d would not read and are not in it: %s%s" % (
             len(unread), ", ".join(unread[:4]), " ..." if len(unread) > 4 else ""))
         dest = (dest[:-4] if dest.endswith(".zip") else dest) + "-partial.zip"
+        _write(dest[:-4] + ".txt", PARTIAL % (
+            dest.rsplit("/", 1)[-1], "\n".join("  " + n[len(TOP) + 1:] for n in unread)))
     os.rename(part, dest)
     return dest, n
