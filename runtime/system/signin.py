@@ -42,10 +42,11 @@ step but the last has its own time.
 The kernel's work goes on without the page: an access token is made again
 while an app wants it, a sign-in nobody said yes to is taken back
 (`moy_token_tick`), from a timer of the shell's that is gone while there is
-nothing to do. The radio is held while the page is up, and for a moment after
-it, after a sign-out and at a start that finds a sign-in to give back; a home
-that does not answer then is asked again whenever something else has the radio
-on.
+nothing to do. The radio is held and the saved network joined (`_hold`) while
+the page is up, while an app waits for its access token (it opens its own
+connection only with one), and for a moment after the page, after a sign-out
+and at a start that finds a sign-in to give back; a home that does not answer
+then is asked again whenever something else has the radio on.
 """
 
 import moybyte as _moybyte
@@ -63,6 +64,7 @@ except ImportError:  # pragma: no cover -- the same
     _L = None
 
 import devices as _D
+from dev_http import dial as _dial
 
 PAGE_MS = 200
 IDLE_MS = 1000
@@ -77,6 +79,7 @@ BUSY, HOME, SILENT, CERT, TLS, MOVED, OTHER, NEW = range(1, 9)
 T_NONE, T_CODE, T_WHO, T_ASK, T_DONE, T_FAILED = range(6)
 W_NETWORK, W_CODE, W_ANSWER, W_KEEP, W_NO, W_ADMIN = range(1, 7)
 OFF, SHOWN, CLAIMED, BACK, ENDED = range(5)
+G_SOON, G_LATER = 2, 3
 P_NONE, P_OTHER, P_YES, P_CHECKED = range(4)        # moy_proof.h's
 CODE_YES, CODE_CHECKED = 1, 2                       # moy_vault.h's MOY_VAULT_SAID_YES, _CHECKED
 E_TIME, E_DENIED = 1, 2
@@ -126,7 +129,7 @@ NOTHING = "", "", ""
 
 _timer = [None]
 _shown = [None, ()]                     # the console, the sign-ins at the last beat
-_radio = [None, 0]                      # (the console that holds it, the beats left)
+_radio = [None, 0, 0]                   # (the console that holds it, the beats left, those gone)
 
 
 _wants = {}                             # (app id, name) -> the processes that use it
@@ -293,6 +296,8 @@ def state(pid, name):
     if st:
         _wants.setdefault((app, name), set()).add(pid)
         _go(ws)
+        if st in (G_SOON, G_LATER) and (_radio[0] is None or _radio[1] < GIVE_BACK):
+            _hold(ws, GIVE_BACK)
     return (0, 1, 2, 2, 3)[st]
 
 
@@ -375,15 +380,21 @@ def _tick():
         _shown[0].mark_dirty()              # Settings may show the list
     if _radio[0] is not None:
         _radio[1] -= 1
+        _radio[2] += 1
         if not busy or _radio[1] <= 0:
             _let_go()
+        elif _radio[2] % GIVE_BACK == 0:
+            _dial()                         # a network that wasn't there the last time
     if not busy:
         stop()
 
 
 def _hold(ws, beats):
+    """The radio held for `beats`, the saved network joined."""
     if _radio[0] is None:
         ws.spine.wifi_hold(TAG)
+        _radio[2] = 0
+        _dial()
     _radio[0], _radio[1] = ws, beats
 
 
@@ -453,6 +464,7 @@ class SignIn:
         """Try again, or a new code for another phone."""
         _N.signin_no()
         _N.signin_stop()
+        _dial()
         if _N.signin_look(self.typed) == 0:
             self._start()
         self.ws.mark_dirty()
