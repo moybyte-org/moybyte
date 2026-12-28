@@ -1188,6 +1188,8 @@
   {"test": "tests/glass/test_services.py::test_nobody_reaches_a_fresh_console_over_the_network", "board": "elecrow_p4", "target": "glass:tests/glass/test_services.py::test_nobody_reaches_a_fresh_console_over_the_network"},
   {"test": "tests/glass/test_radio.py::test_wifi_waits_for_a_games_memory", "board": "tdeck", "target": "glass:tests/glass/test_radio.py::test_wifi_waits_for_a_games_memory"},
   {"test": "tests/glass/test_radio.py::test_wifi_waits_for_a_games_memory", "board": "guition_s3", "target": "glass:tests/glass/test_radio.py::test_wifi_waits_for_a_games_memory"},
-  {"test": "tests/glass/test_radio.py::test_wifi_waits_for_a_games_memory", "board": "cores3", "target": "glass:tests/glass/test_radio.py::test_wifi_waits_for_a_games_memory"}
+  {"test": "tests/glass/test_radio.py::test_wifi_waits_for_a_games_memory", "board": "cores3", "target": "glass:tests/glass/test_radio.py::test_wifi_waits_for_a_games_memory"},
+  {"test": "tests/glass/test_web.py::test_wifi_join_asks_at_the_ssh_prompt_and_a_no_stays", "board": "xiao_zero", "target": "glass:tests/glass/test_web.py::test_wifi_join_asks_at_the_ssh_prompt_and_a_no_stays"},
+  {"test": "tests/glass/test_web.py::test_wifi_join_asks_at_the_ssh_prompt_and_a_no_stays", "board": "c3_zero", "target": "glass:tests/glass/test_web.py::test_wifi_join_asks_at_the_ssh_prompt_and_a_no_stays"}
  ]
 }

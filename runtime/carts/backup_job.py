@@ -1,7 +1,10 @@
 # Map (grep -n a name to jump there):
 #   Backup       a backup a person asks for, a piece a step
 #   Restore      one put back: looked at whole, then swapped in a cart at a time
+#   Unit         one thing a restore replaces whole: a cart, a file, a save
 #   backups      the archives in Backups/, as the page lists them
+#   Changed      a file that changed while it was copied
+#   Refused      an archive or a moment no restore goes on with
 """A backup of the store made while the console runs on (Settings' Backups
 page, runtime/system/backups_ui.py): moy_backup.archive's archive, byte for
 byte, written a piece a resume, so no frame waits for more than one of them.
@@ -29,7 +32,7 @@ from moy_docs import PREFS_NAME
 from moy_fs import _exists, _mkdir, _read, _remove, _write
 from moy_fs import _native as _store
 from moy_store_base import (CART_EXT, CARTS_DIR, FILES_DIR, _gone, _is_dir, _names, _sibling_path,
-                            id_in_folder, is_builtin, builtin_ns, vendor, USER_NS, VENDOR_KEY)
+                            cart_path, id_in_folder, is_builtin, builtin_ns, vendor, USER_NS, VENDOR_KEY)
 from ticks import _ticks_ms, _ticks_diff
 
 PIECE = 8192
@@ -512,7 +515,7 @@ class Restore:
             save = key + "/" + _mb._SAVES
             kept = [i for i in u.items if i[0] == save]
             core = moy_seed.is_core(folder.lower())
-            if kept and not core and is_builtin(self.root + "/" + folder) and _is_dir(self.base + "/" + key):
+            if kept and not core and is_builtin(cart_path(self.root, folder)) and _is_dir(self.base + "/" + key):
                 by[save] = Unit(save, False)
                 by[save].items = kept
             if not core and any(i[0].startswith(key + "/" + _mb._JOURNAL + "/") for i in u.items):
@@ -852,7 +855,7 @@ class Restore:
         man = _store.entry(at)          # the shelf's own reader: the id it will go by
         cid = man.get("id") if man else None
         ids = [folder[:-len(CART_EXT)]]
-        gone = [] if self.ours else [ids[0], id_in_folder(cid, self.root + "/" + folder)]
+        gone = [] if self.ours else [ids[0], id_in_folder(cid, cart_path(self.root, folder))]
         for i in (cid, u.id):
             if isinstance(i, str) and i not in ids:
                 ids.append(i)
@@ -891,7 +894,7 @@ class Restore:
 
     def _keeps(self, u):
         """Whether cart `u` goes back with nothing of its asked again."""
-        return self.ours and (is_builtin(self.root + "/" + u.rel.rsplit("/", 1)[-1]) or self._asked_for(u))
+        return self.ours and (is_builtin(cart_path(self.root, u.rel.rsplit("/", 1)[-1])) or self._asked_for(u))
 
     def _own(self, u, at):
         """The copy unpacked at `at` made the person's: a cart of their own
