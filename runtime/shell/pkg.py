@@ -588,7 +588,10 @@ def revocations(inst, revoked):
             out.append(folder)
         elif gone.get(entry.get("id")):
             import signin                   # a version before this one may be the one withdrawn
-            signin.landed(_perms.app_id(inst.find(folder) or {"id": entry.get("id")}), entry.get("files") or {})
+            try:
+                signin.landed(_perms.app_id(inst.find(folder) or {"id": entry.get("id")}), entry.get("files") or {})
+            except (ValueError, TypeError, AttributeError) as e:        # a record somebody else wrote: the rest go on
+                print("Moybyte pkg: %s's install record can't be read: %r" % (folder, e))
     return out
 
 
