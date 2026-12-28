@@ -530,6 +530,55 @@ static void socket_walk(long rounds) {
     }
 }
 
+#include "moy_seal.h"
+#include "moy_signin.h"
+
+void moy_seal_random(void *p, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        ((uint8_t *)p)[i] = (uint8_t)rnd();
+    }
+}
+
+void moy_seal_sha256(const void *p, size_t n, uint8_t out[32]) {
+    moy_net_sha256(p, n, out);
+}
+
+// The phone's requests, whole, changed and cut: every answer whole and alone
+// in its headers, and no code taken but from the way back as it was given.
+static void signin_walk(long rounds) {
+    char url[MOY_SIGNIN_URL], req[1024], out[MOY_SIGNIN_ANSWER];
+    for (long i = 0; i < rounds; i++) {
+        CHECK(moy_signin_start("http://ha.local:8123", "10.0.0.7", (int)(rnd() & 1u)) == 0 && moy_signin_url(url));
+        char *path = strstr(url, "/s/"), said[33] = "", key[33] = "";
+        for (int step = 0; step < 6; step++) {
+            int back = (int)(rnd() % 3u), whole = rnd() % 4u != 0, why;
+            size_t n = (size_t)snprintf(req, sizeof req, "GET %s%s%s HTTP/1.1\r\nHost: 10.0.0.7\r\nCookie: a=b; moy_s=%s\r\n\r\n",
+                                        path, back ? "/back?code=abc123&state=" : "", back ? said : "", key);
+            n = whole ? n : mutate(req, n, sizeof req);
+            char *head = malloc(n);             // its end is the sanitizer's to watch
+            memcpy(head, req, n);
+            int was = moy_signin_state(&why);
+            size_t k = moy_signin_answer(head, n, out);
+            free(head);
+            CHECK(k > 0 && k < sizeof out && k == strlen(out) && strstr(out, "\r\n\r\n") != NULL);
+            CHECK(strstr(out, "Referrer-Policy: no-referrer") != NULL && strstr(out, "Access-Control") == NULL);
+            const char *c = strstr(out, "moy_s="), *s = strstr(out, "&state=");
+            if (c != NULL && s != NULL) {
+                CHECK(was == MOY_SIGNIN_SHOWN || was == MOY_SIGNIN_CLAIMED);
+                memcpy(key, c + 6, 32);
+                memcpy(said, s + 7, 32);
+            }
+            moy_signin_code_t got;
+            if (moy_signin_take(&got)) {
+                CHECK(was == MOY_SIGNIN_CLAIMED && back && key[0] != '\0');
+                CHECK(!moy_signin_take(&got));
+            }
+        }
+        moy_signin_stop();
+        CHECK(!moy_signin_on() && !moy_signin_url(url));
+    }
+}
+
 int main(int argc, char **argv) {
     rng = argc > 1 ? (uint32_t)strtoul(argv[1], NULL, 10) | 1u : 1u;
     long rounds = argc > 2 ? strtol(argv[2], NULL, 10) : 20000;
@@ -546,6 +595,7 @@ int main(int argc, char **argv) {
     }
     ring_walk(rounds * 4);
     socket_walk(rounds);
+    signin_walk(rounds / 10);
     // SHA-256 against its published vectors, fed in uneven pieces.
     static const char *abc = "abc";
     uint8_t d[32];
