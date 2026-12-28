@@ -303,6 +303,28 @@ def test_a_shared_foot_splits_its_width_under_its_line(tmp_path, config):
         assert y + h + 20 <= eng.content[1] + eng.content[3], (eng.foot_r, eng.content)   # the band under it
 
 
+@pytest.mark.parametrize("config", ("tdeck_320x240_fs1_dark", "p4_1024x600_fs2_dark"))
+@pytest.mark.parametrize("large", (False, True))
+def test_a_foots_buttons_leave_room_for_the_focus_ring(tmp_path, config, large):
+    """Beside each other and at the glass's edge; under a group of
+    size="large" they are a finger's size from standing."""
+    import uitree_app
+    import uitree_foot_room as F
+    cls = uitree_app.app_layer("foot_room", "Ask", F.ask_large if large else F.ask)
+    seen = {}
+
+    def opened(ws):
+        seen["app"] = P.host(ws, cls)
+    P.frames(config, opened, ["f:2"], str(tmp_path / "carts"))
+    eng = seen["app"].engine
+    no, yes = eng._ui.box("no"), eng._ui.box("yes")
+    x, _y, w, _h = eng.foot_r
+    fs = 2 if "fs2" in config else 1
+    reach = 3 * fs                                      # the default look's ring
+    assert yes[0] - (no[0] + no[2]) >= reach + 4 * fs and x + w - (yes[0] + yes[2]) >= reach + 4 * fs, (no, yes)
+    assert (no[3] >= 30 * fs and no[2] >= 72 * fs) if large else no[3] == 20 * fs, no
+
+
 def test_a_table_is_named_by_its_key_before_it_draws(tmp_path):
     """A table is one stop, its key its id: `ui.focus(TABLE)` and a cur=
     the opening writes resolve to it before its first frame, so the key
