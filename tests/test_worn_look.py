@@ -19,6 +19,10 @@ ui.page("p", function() ui.label("Hello") end)
 
 @pytest.fixture
 def desk(tmp_path):
+    return _console(tmp_path, (640, 480))
+
+
+def _console(tmp_path, size, **kw):
     from runtime import app_perms, host_app
     root = tmp_path / "carts"
     host_app.moy_carts.ensure_dirs(str(root))
@@ -31,7 +35,7 @@ def desk(tmp_path):
         "format": "moy-1", "title": "Fig", "runtime": "lua", "main": "main.lua", "sources": ["main.lua"],
         "extensions": ["moybyte.uitree"], "moybyte": {"type": "app", "permissions": ["appearance"]}}))
     (tmp_path / "carts" / "secret.json").write_text(json.dumps(LOOK))
-    ws = no_unlock_banner(host_app.build_workstation(str(root), sys_size=(640, 480), font_scale=2))
+    ws = no_unlock_banner(host_app.build_workstation(str(root), sys_size=size, **dict({"font_scale": 2}, **kw)))
     ws.look.set_theme("blocks", variant="light")
     drv = host_app.ConsoleDriver(ws)
     quiesce(ws)
@@ -174,3 +178,15 @@ def test_a_theme_of_the_same_name_in_the_store_is_itself_again(desk):
     assert ws.look.live.look != own
     assert ws.lua("set_theme('')") == ("figlook", "light")
     assert ws.look.live.look == own
+
+
+def test_a_minimised_app_leaves_the_desk_its_own_look(tmp_path):
+    ws = _console(tmp_path, (1280, 800), windowed=True, font_scale=1)
+    ws.lua("set_theme('looks/a.json', 'light')")
+    assert ws.look.theme_name == "figlook"
+    for hidden, theme in ((True, "blocks"), (False, "figlook")):
+        ws.wm.minimize(ws.wm.windows["desktop"], hidden)
+        ws.mark_dirty()
+        ws.frames()
+        assert ws.look.theme_name == theme
+        assert ws.wm.windows["desktop"].minimized is hidden     # through the relayout of other letters

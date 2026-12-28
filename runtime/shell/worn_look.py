@@ -83,7 +83,8 @@ class WornLook:
         a, ws = self.asked, self.look.ws
         if a is None:
             return False
-        self.over = (ws.wm.top_is_player() and ws.run.player.pid == a[0]
+        win = getattr(ws.wm, "windows", {}).get("desktop")
+        self.over = (ws.wm.top_is_player() and ws.run.player.pid == a[0] and not (win and win.minimized)
                      or self.over and ws.wm.shows_from(a[0]))
         return self.over and not ws.wm.top_is("appearance") and not (
             ws.wm.top_is("menu") and ws.text.editing_theme)

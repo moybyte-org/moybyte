@@ -190,8 +190,8 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
         self.windows = {}               # slot key -> _Win
         # Where each window stood when a relayout dropped it, by kind: (the
         # scales it was built at, `_scales`; x, y, w, h; its restore rect
-        # where full screen). Its rebuild at the same scales stands there
-        # again (`_make_window`).
+        # where full screen; whether it was minimised). Its rebuild at the
+        # same scales stands there again, and hidden at any (`_make_window`).
         self._places = {}
         self._prewarm_failed = set()  # window kinds whose prewarm draw has been reported
         # Two orders of the same slots: `_kinds` is the back-stack's above the
@@ -518,7 +518,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             self._places = {}
             for key, win in self.windows.items():
                 self._places[key] = (win.scales, win.x, win.y, win.w, win.h, win.saved,
-                                     win.lent)
+                                     win.lent, win.minimized)
         self._drop_wins()
         self._kinds = []
         self.z_order = []
@@ -1107,6 +1107,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
                 win.lent = place[6]
                 self._set_full(win)
             self._build_content(win)
+            win.minimized = place[7]
             if warm:
                 self.prewarm(win)
             return win
@@ -1116,6 +1117,7 @@ class WindowedWM(WindowPaint, WindowChrome, WindowOverlays, WindowRoute,
             x, y, w, h = self._cascade(kind, w, h, title_h, depth, fs)
         x, y = self._clear_of_subject(x, y, w, h, fs)
         win = _Win(kind, x, y, w, h, title_h)
+        win.minimized = place is not None and place[7]
         win.scales = scales
         win.proc = proc
         if self._opens_full(kind) if place is None else place[5] is not None:
