@@ -562,8 +562,12 @@ int moy_ui_api_marked(const moy_ui_ctx_t *c, int32_t r[4]) {
     return any != 0;
 }
 
+int moy_ui_api_shifts(const moy_ui_ctx_t *c) {
+    return c->fl.on && !c->sh.dlg && c->sh.plan != MOY_UI_SHIFT_NONE && (c->sh.dy || c->sh.in_dy);
+}
+
 int moy_ui_api_scrolled(const moy_ui_ctx_t *c, moy_ui_box_t *box) {
-    if (!c->host.kept || !c->fl.on || c->sh.dlg || c->sh.plan == MOY_UI_SHIFT_NONE || !(c->sh.dy || c->sh.in_dy) || !quiet(c)) {
+    if (!c->host.kept || !moy_ui_api_shifts(c) || !quiet(c)) {
         return 0;
     }
     *box = c->sh.r;

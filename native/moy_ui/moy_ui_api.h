@@ -2333,6 +2333,9 @@ int moy_ui_api_calm(const moy_ui_ctx_t *c);
 // where what it does isn't a stop's alone (a key, a scroll, a dialog, a popover, a tooltip, an
 // owed frame).
 int moy_ui_api_marked(const moy_ui_ctx_t *c, int32_t r[4]);
+// Whether the frame begun last is a shift frame, its scroll's pixels moved: the look and the
+// picture under it are the last frame's.
+int moy_ui_api_shifts(const moy_ui_ctx_t *c);
 // Whether a scroll is all the frame begun last took, on a canvas that kept its page
 // (moy_ui_api_host_kept), and a shift frame's: `box` then holds every pixel it changes of a page
 // that shows what it did (R, which its rows, its thumb and its fades lie in).

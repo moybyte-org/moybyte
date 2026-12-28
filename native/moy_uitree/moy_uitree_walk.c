@@ -3047,6 +3047,24 @@ static int32_t row_w(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, i
     return w;
 }
 
+// `row_w` of a split's cell, measured once for as long as the page shows the same: a list's every
+// row is measured, drawn or not.
+static int32_t wide_w(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row,
+                      int value)
+{
+    uit_wide_t *W = e->wide, *end = e->wide + e->nwide;
+    while (W < end && (W->k != k || W->model != model || W->row != row || W->value != value))
+        W++;
+    if (W < end && e->as_was)
+        return W->w;
+    int32_t w = row_w(e, c, s, k, model, row, value);
+    if (W < e->wide + UIT_WIDES) {
+        e->nwide += W == end;
+        *W = (uit_wide_t){(int16_t)k, (int16_t)model, (int16_t)value, row, w};
+    }
+    return w;
+}
+
 static int32_t row_need(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row,
                         int32_t h, int least);
 static int32_t button_w(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model, int row);
@@ -3086,7 +3104,7 @@ static void fit_spans(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, const i
     int any = 0;
     for (int i = 0; i < nk && i < nz; i++)
         if (NODE(kids[i])->kind == UIT_GROUP)
-            any |= (need[i] = row_w(e, c, s, kids[i], model, row, 1)) > 0;
+            any |= (need[i] = wide_w(e, c, s, kids[i], model, row, 1)) > 0;
         else if (NODE(kids[i])->kind == UIT_ROW)
             any |= (need[i] = row_need(e, c, s, kids[i], model, row, h, 0)) > 0;
         else if (NODE(kids[i])->kind == UIT_SEG)
@@ -3096,7 +3114,7 @@ static void fit_spans(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, const i
     for (int j = 0; j < nz; j++) {
         int32_t least = j >= nk ? need[j]
                         : NODE(kids[j])->kind == UIT_ROW ? row_need(e, c, s, kids[j], model, row, h, 1)
-                        : NODE(kids[j])->kind == UIT_GROUP ? row_w(e, c, s, kids[j], model, row, 0)
+                        : NODE(kids[j])->kind == UIT_GROUP ? wide_w(e, c, s, kids[j], model, row, 0)
                         : need[j];
         floor[j] = spans[j] / 2 > least ? spans[j] / 2 : least;
     }
@@ -8920,6 +8938,8 @@ static inline __attribute__((always_inline)) int frame(uit_t *e, moy_ui_ctx_t *c
     e->deep = 0;
     if (!e->nnodes)
         return 0;
+    if (!e->as_was)
+        e->nwide = 0;
     uit_docs_sync(e);
     if (c->host.kept && !e->less && (e->less = UIT_MALLOC(sizeof *e->less)))
         memset(e->less, 0, sizeof *e->less);
@@ -9401,7 +9421,8 @@ static UIT_OWN_FRAME int frame_cut(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_
     }
     if (e->spotted)
         moy_ui_api_shift_break(c);      // where they lie, its regions' rows would not reach
-    if (!moy_ui_api_scrolled(c, &b) || !shows_same(e, x, y, w, h, flags, fs, input))
+    e->as_was = moy_ui_api_shifts(c) && shows_same(e, x, y, w, h, flags, fs, input);
+    if (!e->as_was || !moy_ui_api_scrolled(c, &b))
         return CUT_WHOLE;
     // a scroll of a page that shows what it did: what lies round the region it moves stands
     r[0] = b.x, r[1] = b.y, r[2] = b.w, r[3] = b.h;
@@ -9417,6 +9438,7 @@ int uit_frame(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int x, int y, i
     if (cut == CUT_NONE)
         return (e->nevs - e->evat) | 1 << 16;
     int r = frame(e, c, s, x, y, w, h, flags, fs, input);
+    e->as_was = 0;
     if (cut == CUT_PART)
         memcpy(&((moy_canvas_row_t *)s->dst)->st[MOY_ST_CX0], e->clip_was, sizeof e->clip_was);
     return kept_all(e, c, r);
