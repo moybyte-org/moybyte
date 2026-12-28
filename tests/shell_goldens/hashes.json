@@ -275,6 +275,11 @@
     "unlock_banner": "84e93074b6959cd9b8f73470851959501e442e6dd14a95344c280b315fbb90d2",
     "web_console": "df3b3a4df0635618a762efd7be6d86f94b0e554b38445a0afb762c42f3df85b0"
   },
+  "guition_p4_800x1280_upright_pages": {
+    "upright_myart": "6f264236debd176942f049c7642f5d1bea41112e9e090b03a9cc8bb67b354313",
+    "upright_paint": "3ce810a324124318534bb863cfb7d48333027d18677403d6f968afc781727ea5",
+    "upright_paint_shape": "dc498a46804acd2f1bc951cf7ec362e94b06bb3f314bedca018ec6cc469d2d9c"
+  },
   "guition_tapfloor_dark": {
     "about": "d5b713924238423296c6326f228e790db9907fc789f33604949548a7a8db18df",
     "app_appearance": "6f805689e5626843a491c0d3d2c0eead01ef5275534eacbd5e749e12e0f02a2e",
@@ -1052,24 +1057,24 @@
   },
   "p4_600x1024_upright": {
     "about": "27971642ec4201810609d8076a6e801e74c519bbc245fd491a788c91f95a9fcf",
-    "app_appearance": "85584929323f64336b919a564820256472c96468b5f953221b6e0be416118cc0",
-    "app_artwork": "d431848a1c1db2af45ac894634e3c48c3995a3103c5da4b1d2dbaa1af1fd23b2",
-    "app_calc": "811603da98b2736165ceaf9a787089afdba0550e15cf9d036fd876b3a9a457e6",
-    "app_files": "0f41746b267985577ce674dd4b415438b57ae28e07a8498184f602617d833376",
+    "app_appearance": "a60b1f568cf4dbe9e584cf8c85da09320594caba73de8cd6399161169619c1f7",
+    "app_artwork": "7a81c940ba9b2437535784e2194593e505bc44e88164746bf32d8651e8328f43",
+    "app_calc": "34317198602fa99a5290d1b4d098a2f9b609cc6a9bfeb41ecf9889c19be22b2a",
+    "app_files": "59667a1b8c31a5cb3a86fed6e3eee0b3bbd3d30d0bc0384958cd1248a47fbd7c",
     "app_files_document": "5ebe9e78271f4e63dadf53cefe637416cc41038f8420e15d93af6c55892344c1",
-    "app_getcarts": "b0edbf4e7d4018e8a82190e4d9c65fe7e568d82887f7d7241840c9f6af96b427",
-    "app_getcarts_consent": "fa56bb0a52cd2d387314f3d84a909bcd9263c81951ed2266b886a10ff5b41542",
-    "app_handbook": "168ce136a78f70e5c7c5b8156c69c4ba6e99898d5d7c2f3b8a036597f8fea8ce",
-    "app_jukebox": "288b3608424fe57c958b2e62a6eabb531471f350b4cc80d1ee0f33f71030d2ed",
+    "app_getcarts": "9a57430c3e4442fbdf57e93d6dfe762611f8b7efa9530eec1e08f0bb64683c45",
+    "app_getcarts_consent": "be9da9f554dd4a3716e62eb9c3e234eb48b30ab0bad7a8bd630c0620db9ca786",
+    "app_handbook": "44dc13439a29c4013a6713ca00aff3ca99e0243f6c7d2add50dd4b21d0cf48e6",
+    "app_jukebox": "d1991bb529710233dbbfd494f5618bb153ccbf70b5b1cf7d3f4d4c5c3b9733db",
     "app_moymesh": "944d053361d6625303453ebaff5e6872523713b88080c11573520ee810d2fdd5",
     "app_moymesh_details": "5f8c860767bf3d99ecac00ab92c0e3a03f2582ae9b6ef7dce4dce0e5e87f4656",
     "app_moymesh_radio": "0819f903e8b7d0ab008fb5eac3edd2cca4436b673ebbcff3d4e94399850093b9",
     "app_moymesh_thread": "3ec9a0e202c9811326b7c209616a10199796a73bda2e3c569ce7aebcd6d2d2d6",
-    "app_myart": "4bddc2e851a6862dc15bea80b81d3f3c62c0df76bcef42cf958c8995e7ceb42d",
-    "app_notes": "0ce92125ef4a84f4ce968e6a09b85a0f7ff3fae8bc861e98d5781aa8d4311bbd",
-    "app_notes_note": "2aaf990abc4634fa41681b612d327856449607b6cb630318822bb089558a6570",
-    "app_notes_script": "cb09b1d5a7717db07c28049ba01802f675f0f8e55db4aff5884ca9d9c7c1be99",
-    "app_storybook": "77c97693c8e79afa43918c8db649ae9d84e9109def9994d015f81af2ca7aaa8c",
+    "app_myart": "fda0cf5c4d0b6bf2b33586d6d109d7f5ad195af5a2dbda8ee2c6020d27d26136",
+    "app_notes": "4235a3a4347686d58f1903ab5c026ac2ef1a46d0be11b656a7f204c2115907b4",
+    "app_notes_note": "93982d55ae0305507c388f683f25cd9bb74795fec16da8f1862cf204ed4ccf6b",
+    "app_notes_script": "9bcfb8bf9f72e78a49aa6714e12000bfcc81958e3e846133e95a666eebacf448",
+    "app_storybook": "c87eaf38a216a510f4c92e15ab55c8cc5bec1366190f696dddef52d0022322a4",
     "app_terminal": "de43ee663debbce29573ff189af9d83fb0c7375025baba1773dc324069b8e248",
     "desk": "4cf6d2e7c2ee283afb5f88238fdc003cddb70601b1be73b85500c69ccebaada5",
     "desk_two_windows": "4a5a6f19604918145057fe6e2c76665a6be7ac967f21d68691ee716adfbb171c",
@@ -1095,6 +1100,11 @@
     "settings_permissions": "6e0b5a98501c9e8a1501beed5966019e3a54c77e3066230e0c25f90ab7d456e7",
     "unlock_banner": "da464f50ccdfae8154e17875a62cafa978bfb5f6a7139c7fc8dfbef6bb73f608",
     "web_console": "7a1c2f2c4beda055e951606a7c74ba14a10dfd1e7aa1f8f160676599dc377634"
+  },
+  "p4_600x1024_upright_pages": {
+    "upright_myart": "c24e0f8233c79c9894c8ffd36f3ba761502667016e2cf2187253f06c67f9e9ba",
+    "upright_paint": "e8e3644fa0aa3bc07fe875a312bc74878f24e69d86483c1183deb05964494716",
+    "upright_paint_shape": "7c096d7002289012e57c5ef9319ea795e1a7bbfbd9dbaa166ec3bb6561f1db36"
   },
   "tdeck_320x240_fs1_blocks": {
     "about": "cf17b7c1ca7edafd3a6c92bdecbde96d337e7e7ae6255127902f2a2531c92e6c",
