@@ -5443,6 +5443,25 @@ static UIT_OWN_FRAME void draw_empty(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sin
     empty_controls(e, c, s, k, model, row, m[0], m[2], y);
 }
 
+// Whether what stands in `k` is there to be chosen from: a menu, or a model's rows of links.
+static int chosen_from(const uit_t *e, int k)
+{
+    KIDS(k, i)
+    {
+        int kind = NODE(i)->kind;
+        if (kind == UIT_MENU || (kind == UIT_GROUP && chosen_from(e, i))
+            || (kind == UIT_ROWS && NODE(i)->kid != UIT_NONE && NODE(NODE(i)->kid)->kind == UIT_LINK))
+            return 1;
+    }
+    return 0;
+}
+
+// Whether dialog k of nb buttons is answered by its rows: one button to leave them.
+static int rows_answer(const uit_t *e, int k, int nb)
+{
+    return nb == 1 && chosen_from(e, k);
+}
+
 // A dialog (`ui.dialog`): its body walked between its title and its buttons.
 static UIT_OWN_FRAME void draw_dialog(uit_t *e, moy_ui_ctx_t *c, const moy_ui_sink_t *s, int k, int model,
                                       int row)
@@ -5468,9 +5487,10 @@ static UIT_OWN_FRAME void draw_dialog(uit_t *e, moy_ui_ctx_t *c, const moy_ui_si
     if (b.p)
         upper((uint8_t *)b.p, (uint32_t)b.n);
     // the labels joined by NULs: b.n counts them (uit_buf_printf of "%c", 0 adds one byte)
-    // the verb's kind, the toolkit's: primary (1), or with kind="danger" danger (3)
+    // the verb's kind, the toolkit's: primary (1), or with kind="danger" danger (3); normal (0)
+    // where the rows are the choice and the one button is the way out
     int pick = moy_ui_api_dialog(c, s, sspan(e, a1, n1), (const uint8_t *)(b.p ? b.p : ""), b.n,
-                                 (N->lit & DL_DANGER) ? 3 : 1, NULL);
+                                 (N->lit & DL_DANGER) ? 3 : rows_answer(e, k, nb) ? 0 : 1, NULL);
     uit_buf_free(&b);
     walk(e, c, s, k, model, row);
     moy_ui_api_dialog(c, s, span_of("", 0), (const uint8_t *)"", 0, 0, NULL);
