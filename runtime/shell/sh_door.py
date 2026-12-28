@@ -460,7 +460,6 @@ class ShellDoor:
         self.exits = []                 # [(pid, code)] of background commands
         self.jobs = {}                  # JOB -> (name, generator): role commands going on
         self.job = None                 # the session the role command started last runs in
-        self._asked = {}                # app id -> what its open "Open it?" is about (`_mark`)
 
     def __call__(self, args):
         fields = bytes(args).split(b"\0")
@@ -660,17 +659,12 @@ class ShellDoor:
         import app_perms
         if rec is not app_perms.UNASKED or bg or self.io is None:
             return rec
-        aid = app_perms.app_id(run)
         mark = self._mark(run)
         if getattr(self.io, "ask", None) is not None:
-            line = self.io.answer()
-            # Two sessions may have asked about one command: a yes counts
-            # where each was asked about this one.
-            asked = self._asked.pop(aid, None)
-            if line is None or line.strip().lower() in ("y", "yes") and asked != {mark}:
-                self._asked[aid] = {mark} | (asked if asked and line is None else set())
+            line = self.io.answer(mark)
+            if line is None:
                 self.out("".join(ln + "\n" for ln in app_perms.prompt(run)))
-                self.io.ask("Open it? [y/N] ")
+                self.io.ask("Open it? [y/N] ", False, mark)
                 return ASKED
         else:
             self.out("".join(ln + "\n" for ln in app_perms.prompt(run)))
@@ -681,13 +675,15 @@ class ShellDoor:
         if line.strip().lower() not in ("y", "yes") or self._mark(run) != mark:
             return rec
         consent = self.ws.consent
+        aid = app_perms.app_id(run)
         consent.record(aid, app_perms.perms_of(run))
         return consent.get(aid)
 
     def _mark(self, run):
-        """What a question about command `run` is about: its permissions, how
-        often the console let go of consents (a restore puts other bytes in
-        place then), and each file at its folder's top, the main one's bytes."""
+        """What a question about command `run` is about, as text: its id and
+        permissions, how often the console let go of consents (a restore puts
+        other bytes in place then), and each file at its folder's top, the
+        main one's bytes."""
         import hashlib
         import os
         import app_perms
@@ -708,7 +704,7 @@ class ShellDoor:
             got = self.ws.store.call(look)
         except (OSError, AttributeError):       # no folder of its own, or none by now
             got = None
-        return tuple(app_perms.perms_of(run)), self.ws.consent.lets_go, got
+        return repr((app_perms.app_id(run), tuple(app_perms.perms_of(run)), self.ws.consent.lets_go, got))
 
     def run_compiled(self, cart, name, argv, bg, job=None):
         """Compiled command `cart` run as `argv`: a WASI module's `_start`

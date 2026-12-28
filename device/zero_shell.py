@@ -360,9 +360,10 @@ class Door:
             # answer); a session that asks nothing (a stream face) says how
             # to say yes
             try:
-                said = self.io.answer()
+                q = "Leave %s for %s? [y/N] " % (on, a[0])
+                said = self.io.answer(q)
                 if said is None:
-                    self.io.ask("Leave %s for %s? [y/N] " % (on, a[0]), False)
+                    self.io.ask(q, False)
                     return NOT_RUN
             except (AttributeError, OSError):
                 self.err("wifi", "it asks first: -y says yes")
