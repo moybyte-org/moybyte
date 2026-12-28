@@ -1163,6 +1163,12 @@
   {"test": "tests/glass/test_panel.py::test_a_clear_begun_ahead_is_whole_when_it_lands", "board": "guition_p4", "target": "glass:tests/glass/test_panel.py::test_a_clear_begun_ahead_is_whole_when_it_lands"},
   {"test": "tests/glass/test_carts.py::test_a_lent_canvas_is_the_plain_composite", "board": "tdeck", "target": "glass:tests/glass/test_carts.py::test_a_lent_canvas_is_the_plain_composite"},
   {"test": "tests/glass/test_carts.py::test_a_lent_canvas_is_the_plain_composite", "board": "guition_s3", "target": "glass:tests/glass/test_carts.py::test_a_lent_canvas_is_the_plain_composite"},
-  {"test": "tests/glass/test_carts.py::test_a_lent_canvas_is_the_plain_composite", "board": "cores3", "target": "glass:tests/glass/test_carts.py::test_a_lent_canvas_is_the_plain_composite"}
+  {"test": "tests/glass/test_carts.py::test_a_lent_canvas_is_the_plain_composite", "board": "cores3", "target": "glass:tests/glass/test_carts.py::test_a_lent_canvas_is_the_plain_composite"},
+  {"test": "tests/glass/test_socket.py::test_a_lua_app_holds_a_socket_open_and_leaves_nothing", "board": "tdeck", "target": "glass:tests/glass/test_socket.py::test_a_lua_app_holds_a_socket_open_and_leaves_nothing"},
+  {"test": "tests/glass/test_socket.py::test_a_lua_app_holds_a_socket_open_and_leaves_nothing", "board": "guition_s3", "target": "glass:tests/glass/test_socket.py::test_a_lua_app_holds_a_socket_open_and_leaves_nothing"},
+  {"test": "tests/glass/test_socket.py::test_a_lua_app_holds_a_socket_open_and_leaves_nothing", "board": "cores3", "target": "glass:tests/glass/test_socket.py::test_a_lua_app_holds_a_socket_open_and_leaves_nothing"},
+  {"test": "tests/glass/test_socket.py::test_a_lua_app_holds_a_socket_open_and_leaves_nothing", "board": "p4", "target": "glass:tests/glass/test_socket.py::test_a_lua_app_holds_a_socket_open_and_leaves_nothing"},
+  {"test": "tests/glass/test_socket.py::test_a_lua_app_holds_a_socket_open_and_leaves_nothing", "board": "guition_p4", "target": "glass:tests/glass/test_socket.py::test_a_lua_app_holds_a_socket_open_and_leaves_nothing"},
+  {"test": "tests/glass/test_socket.py::test_a_lua_app_holds_a_socket_open_and_leaves_nothing", "board": "elecrow_p4", "target": "glass:tests/glass/test_socket.py::test_a_lua_app_holds_a_socket_open_and_leaves_nothing"}
  ]
 }

@@ -39,6 +39,7 @@
 #define TAG_N 6u
 #define RX 4096u                        // read at once, a handshake's answer whole
 #define BYE 1000                        // our own close's code
+#define BYE_MS 50u
 
 // A frame ready for the wire.
 typedef struct frame {
@@ -53,6 +54,7 @@ typedef struct {
     uint8_t state, why, closing, pinged;
     uint8_t live;                       // its task runs: it alone frees the slot
     uint8_t let;                        // closed, and the radio's hold settled
+    uint8_t bye;                        // closed by its app, its goodbye not out yet
     int number;
     uint32_t heard;                     // moy_net_ms of the last bytes, or of our ping
     char *line;                         // its secret's, until `first` is whole
@@ -154,11 +156,14 @@ static void slot_free(int i) {
 }
 
 // Under the lock: the owner's hold on the radio let go with its last socket
-// that has or makes a connection.
+// that has or makes a connection. One an app closed is its app's no more, and
+// an app that ends lets every hold go: the console's own keeps the radio on
+// until the server has been told (`bye`).
 static void settle(uint32_t owner) {
     for (int i = 0; i < MOY_SOCK_SLOTS; i++) {
         const sock_t *s = s_sock[i];
-        if (s != NULL && s->owner == owner && !s->closing && s->state != MOY_SOCK_CLOSED) {
+        if (s != NULL && ((s->owner == owner && !s->closing && s->state != MOY_SOCK_CLOSED)
+                          || (s->bye && owner == MOY_LEASE_SHELL))) {
             return;
         }
     }
@@ -448,12 +453,19 @@ static void serve(sock_t *s) {
 static void task(void *arg) {
     sock_t *s = arg;
     serve(s);
+    if (s->bye) {
+        moy_net_sleep_ms(BYE_MS);       // on its way before the radio may go
+    }
     lock();
     moy_wake_close(s->wake);
     s->wake = -1;
     s->live = 0;
+    int bye = s->bye;
     if (s->closing) {
         slot_free(index_of(s));
+    }
+    if (bye) {
+        settle(MOY_LEASE_SHELL);
     }
     unlock();
     moy_task_delete(MOY_TASK_SOCK, NULL);
@@ -715,6 +727,9 @@ static void close_at(int i) {
     s->live = 0;
     #endif
     if (s->live) {
+        uint32_t mask;
+        s->bye = s->state == MOY_SOCK_OPEN
+                 && moy_lease_wifi_hold(MOY_LEASE_SHELL, TAG, TAG_N, &mask) == MOY_LEASE_OK;
         s->closing = 1;
         in_drop(s);
         moy_wake_give(s->wake);
