@@ -85,6 +85,8 @@ void i2s_ll_rx_set_raw_clk_div(i2s_dev_t *hw, uint32_t n, uint32_t x, uint32_t y
 void i2s_ll_share_bck_ws(i2s_dev_t *hw, bool on);
 void i2s_ll_tx_enable_clock(i2s_dev_t *hw);
 void i2s_ll_tx_disable_clock(i2s_dev_t *hw);
+void i2s_ll_rx_enable_clock(i2s_dev_t *hw);
+void i2s_ll_rx_disable_clock(i2s_dev_t *hw);
 typedef int soc_module_clk_t;
 #define I2S_CLK_SRC_DEFAULT 0
 #define ESP_CLK_TREE_SRC_FREQ_PRECISION_CACHED 0

@@ -36,8 +36,10 @@ one is who may have internal memory, and what happens when it runs short.
 
 An S3 makes the speaker's 7 KB at the boot because it stays once made: made at
 the first sound it took its place under whatever ran then, and halved the
-largest free block until the restart (`moy_aud_out_reserve`). Only a console
-that never sounds, its boot chime off, holds memory it does not use.
+largest free block until the restart (`moy_aud_out_reserve`). A microphone on
+the speaker's clocks has its receive half set up with it; its ring is held only
+while it records. Only a console that never sounds, its boot chime off, holds
+memory it does not use.
 
 On a P4 both radios are the C6's, and what they take of the P4's own memory is
 made at the boot, so neither start is refused there.

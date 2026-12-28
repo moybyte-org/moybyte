@@ -112,17 +112,17 @@
 
 static i2s_chan_handle_t s_tx;
 
-// The microphone's receive half, where it shares the speaker's clocks (a
-// P4's and the CoreS3's ES7210: only DIN of its own,
-// native/moy_audio/moy_mic.h). The channel opens full duplex, its receive
-// half set up at the mic's first enable. Its stereo DMA ring is internal
-// SRAM, held while the mic is and given back at its close (rx_stop); the
-// half itself stays. ESP-IDF's set-up of a receive half moves MCLK onto the
+// The microphone's receive half, where it shares the speaker's clocks (a P4's
+// and the CoreS3's ES7210: only DIN of its own, native/moy_audio/moy_mic.h).
+// The channel opens full duplex, its receive half set up with it (rx_mode): the
+// driver's records of that half last as long as the channel, so the boot's
+// reserve makes them, not the first recording among a running console's blocks.
+// Its stereo DMA ring is internal SRAM, held while the mic is and given back at
+// its close (rx_stop). ESP-IDF's set-up of a receive half moves MCLK onto the
 // receive clock (i2s_hal_set_rx_clock) and its delete stops that clock, so a
-// half deleted beside a playing speaker takes the codec's master clock with
-// it. The ring alone is the driver's own two calls below, which write no
-// clock and nothing of the speaker's. s_rx_lock orders a read
-// against both.
+// half deleted beside a playing speaker takes the codec's master clock with it.
+// The ring alone is the driver's own two calls below, which write no clock and
+// nothing of the speaker's. s_rx_lock orders a read against both.
 #if defined(MOY_API_MIC) && defined(MOY_HAS_MIC_DIN) && !defined(MOY_HAS_MIC_SCK)
 #define AUD_DUPLEX 1
 static i2s_chan_handle_t s_rx;
@@ -130,6 +130,7 @@ static SemaphoreHandle_t s_rx_lock;
 static volatile int s_rx_on;
 static int s_rx_ready;                  // the receive half's mode is set up
 static i2s_std_config_t s_rx_cfg;       // ... from this, the speaker's clocks
+static int rx_mode(void);
 static int rx_start(void);
 // Its ring: 46 ms, the T-Deck's own mic channel's (moy_mic.c), in reads of its
 // reader's size.
@@ -243,8 +244,9 @@ static void chan_whole(void) {
     s_rate = (int)((hz + 128u * n) / (256u * n));
 }
 
-// The transmit clock and the master clock pin with it, which the driver's
-// set-up leaves running: off between an S3's reserve and its first sound.
+// The channel's clocks and the master clock pin with them (on the receive
+// clock where there is that half), which the driver's set-up leaves running:
+// off between an S3's reserve and its first sound.
 static void chan_clock(bool on) {
 #if CONFIG_IDF_TARGET_ESP32S3
     if (on) {
@@ -252,6 +254,13 @@ static void chan_clock(bool on) {
     } else {
         i2s_ll_tx_disable_clock(I2S_LL_GET_HW(s_i2s));
     }
+#ifdef AUD_DUPLEX
+    if (on) {
+        i2s_ll_rx_enable_clock(I2S_LL_GET_HW(s_i2s));
+    } else {
+        i2s_ll_rx_disable_clock(I2S_LL_GET_HW(s_i2s));
+    }
+#endif
 #else
     (void)on;
 #endif
@@ -332,35 +341,36 @@ static int chan_open(void) {
     }
 #ifdef AUD_DUPLEX
     // The receive half on the same clocks, both slots: the ES7210's MIC1 and
-    // MIC2, set up at the first recording (rx_start).
+    // MIC2. One that has no memory now is tried again by rx_start.
     s_rx_cfg = sc;
     s_rx_cfg.slot_cfg = (i2s_std_slot_config_t)I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(
         I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
     s_rx_cfg.gpio_cfg.dout = I2S_GPIO_UNUSED;
     s_rx_cfg.gpio_cfg.din = (gpio_num_t)moy_board_pin("mic", "din");
     s_rx_ready = 0;
+    (void)rx_mode();
 #endif
     return 0;
 }
 
 #ifdef AUD_DUPLEX
-// The receive half running, its ring made: its mode with it, once a channel's
-// life, after the speaker's half is running, the order its clocks were proven
-// in.
-static int rx_start(void) {
-    if (s_rx == NULL) {
+// The receive half's mode, once a channel's life, after the speaker's half's:
+// the later one takes the other's clocks. The ring its set-up makes goes back.
+static int rx_mode(void) {
+    if (i2s_channel_init_std_mode(s_rx, &s_rx_cfg) != ESP_OK) {
         return -1;
     }
-    if (s_rx_ready) {
-        if (i2s_alloc_dma_desc(s_rx, RX_BYTES) != ESP_OK) {
-            return -1;
-        }
-    } else {
-        if (i2s_channel_init_std_mode(s_rx, &s_rx_cfg) != ESP_OK) {
-            return -1;
-        }
-        chan_whole();           // the receive half's set-up wrote the shared divider again
-        s_rx_ready = 1;
+    chan_whole();               // its set-up wrote the shared divider again
+    i2s_free_dma_desc(s_rx);
+    s_rx_ready = 1;
+    return 0;
+}
+
+// The receive half running, its ring made.
+static int rx_start(void) {
+    if (s_rx == NULL || (!s_rx_ready && rx_mode() != 0)
+        || i2s_alloc_dma_desc(s_rx, RX_BYTES) != ESP_OK) {
+        return -1;
     }
     if (i2s_channel_enable(s_rx) != ESP_OK) {
         i2s_free_dma_desc(s_rx);
